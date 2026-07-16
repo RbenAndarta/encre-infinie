@@ -58,9 +58,10 @@ skill `perf-hot-path`) sur le diff.
 ## Ordre de construction (une étape = test Reda = feu vert = suivante)
 
 1. **Encre vivante** — dessin plein écran, perfect-freehand + pression,
-   latence imperceptible, 50 traits rapides sans accroc. ← **EN COURS**
+   latence imperceptible, 50 traits rapides sans accroc. ✅ (feu vert Reda
+   2026-07-17 ; tessellateur maison quads+disques, spline adaptative)
 2. **Caméra infinie** — pan, zoom calibré EP vers le curseur, origine
-   flottante + zoom composé (~10^12), Thickness Lock.
+   flottante + zoom composé (~10^12), Thickness Lock. ← **EN COURS**
 3. **Tenue en charge** — 100 000 traits, culling + tuiles/LOD, HUD fps.
 4. **Outils** — gomme, lasso, 4 brosses (Pen, Paint Brush, Technical Pen,
    Highlighter), taille/couleur, undo-redo illimité.

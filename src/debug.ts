@@ -3,6 +3,22 @@
  * de simples incréments, le DOM n'est touché qu'au plus toutes les 200 ms et
  * seulement quand l'overlay est visible.
  */
+
+function formatZoom(zoom: number): string {
+  if (zoom >= 1000 || zoom <= 0.001) return `10^${Math.log10(zoom).toFixed(1)}`
+  return zoom.toFixed(2)
+}
+
+export interface DebugFrameInfo {
+  fps: number
+  strokes: number
+  visibleStrokes: number
+  livePoints: number
+  pointerType: string
+  zoom: number
+  thicknessLock: boolean
+}
+
 export class DebugOverlay {
   private el = document.getElementById('debug') as HTMLDivElement
   private visible = false
@@ -26,7 +42,7 @@ export class DebugOverlay {
     this.lastPressure = e.pressure
   }
 
-  frame(fps: number, strokes: number, livePoints: number, pointerType: string): void {
+  frame(info: DebugFrameInfo): void {
     if (!this.visible) return
     const now = performance.now()
     if (now - this.lastRender < 200) return
@@ -40,12 +56,14 @@ export class DebugOverlay {
       this.lastFlush = now
     }
     this.el.textContent =
-      `fps        ${fps.toFixed(0)}\n` +
-      `pointer    ${pointerType}\n` +
+      `fps        ${info.fps.toFixed(0)}\n` +
+      `zoom       ×${formatZoom(info.zoom)}\n` +
+      `verrou ép. ${info.thicknessLock ? 'ON' : 'off'}\n` +
+      `pointer    ${info.pointerType}\n` +
       `pression   ${this.lastPressure.toFixed(3)}\n` +
       `events/s   ${this.hz}\n` +
       `points/s   ${this.pointsRate}\n` +
-      `pts trait  ${livePoints}\n` +
-      `traits     ${strokes}`
+      `pts trait  ${info.livePoints}\n` +
+      `traits     ${info.visibleStrokes}/${info.strokes} visibles`
   }
 }

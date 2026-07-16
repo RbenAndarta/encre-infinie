@@ -1,0 +1,135 @@
+import type { Camera } from './camera'
+
+/**
+ * Navigation : molette/pincement (calibrage du viewer EP), pan trackpad,
+ * espace+glisser / clic molette, deux doigts tactiles. Écouteurs natifs
+ * non-passifs — la page ne zoome/défile jamais.
+ *
+ * Calibrage zoom (analyse-zoom-endlesspaper.md) : normalisation deltaMode,
+ * correction par périphérique (souris à crans → ±100, trackpad → ×0,625),
+ * facteur 1 − 0,0025·Δ clampé [0,7 ; 1,3] par événement, zoom vers le
+ * curseur, lissage temporel dans Camera.update.
+ */
+
+export interface NavHooks {
+  isDrawing(): boolean
+  cancelStroke(): void
+}
+
+export interface Navigation {
+  /** Vrai si ce pointerdown appartient à la navigation (le dessin doit l'ignorer). */
+  capturesPointer(e: PointerEvent): boolean
+}
+
+export function installNavigation(
+  surface: HTMLCanvasElement,
+  camera: Camera,
+  hooks: NavHooks,
+): Navigation {
+  // --- molette / pincement trackpad ---
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      if (hooks.isDrawing()) return
+      const mode = e.deltaMode
+      const norm = (d: number) => (mode === 1 ? d * 16 : mode === 2 ? d * camera.viewH : d)
+      let dy = norm(e.deltaY)
+      const dx = norm(e.deltaX)
+      // Souris à crans : gros deltas entiers verticaux (ou deltaMode LINE).
+      const notched = mode === 1 || (Math.abs(dy) >= 100 && Number.isInteger(dy) && dx === 0)
+      if (e.ctrlKey || e.metaKey || notched) {
+        if (dy > 120) dy = 120
+        else if (dy < -120) dy = -120
+        const d = notched ? Math.sign(dy) * 100 : dy * 0.625
+        let f = 1 - 0.0025 * d
+        if (f < 0.7) f = 0.7
+        else if (f > 1.3) f = 1.3
+        camera.zoomAt(e.clientX, e.clientY, f)
+      } else {
+        camera.panBy(dx, dy)
+      }
+    },
+    { passive: false, capture: true },
+  )
+
+  // --- espace+glisser / clic molette = pan à la souris ---
+  let spaceHeld = false
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      spaceHeld = true
+      e.preventDefault()
+    }
+  })
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') spaceHeld = false
+  })
+
+  let panPointer = -1
+  let lastPX = 0
+  let lastPY = 0
+
+  // --- deux doigts tactiles = pan + pincement 1:1 ---
+  const touches = new Map<number, { x: number; y: number }>()
+
+  const isMousePan = (e: PointerEvent) =>
+    (e.pointerType === 'mouse' || e.pointerType === 'pen') &&
+    (e.button === 1 || (e.button === 0 && spaceHeld))
+
+  surface.addEventListener('pointerdown', (e) => {
+    if (isMousePan(e)) {
+      panPointer = e.pointerId
+      lastPX = e.clientX
+      lastPY = e.clientY
+      surface.setPointerCapture(e.pointerId)
+      e.preventDefault()
+      return
+    }
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.size === 2) hooks.cancelStroke()
+    }
+  })
+
+  surface.addEventListener('pointermove', (e) => {
+    if (e.pointerId === panPointer) {
+      camera.panDirect(lastPX - e.clientX, lastPY - e.clientY)
+      lastPX = e.clientX
+      lastPY = e.clientY
+      return
+    }
+    if (e.pointerType === 'touch' && touches.has(e.pointerId) && touches.size === 2) {
+      let ox = 0
+      let oy = 0
+      for (const [id, t] of touches) {
+        if (id !== e.pointerId) {
+          ox = t.x
+          oy = t.y
+        }
+      }
+      const prev = touches.get(e.pointerId)!
+      const pcx = (prev.x + ox) / 2
+      const pcy = (prev.y + oy) / 2
+      const pd = Math.hypot(prev.x - ox, prev.y - oy)
+      const ncx = (e.clientX + ox) / 2
+      const ncy = (e.clientY + oy) / 2
+      const nd = Math.hypot(e.clientX - ox, e.clientY - oy)
+      camera.panDirect(pcx - ncx, pcy - ncy)
+      if (pd > 30 && nd > 30) camera.zoomAtDirect(ncx, ncy, nd / pd)
+      prev.x = e.clientX
+      prev.y = e.clientY
+    }
+  })
+
+  const release = (e: PointerEvent): void => {
+    if (e.pointerId === panPointer) panPointer = -1
+    touches.delete(e.pointerId)
+  }
+  surface.addEventListener('pointerup', release)
+  surface.addEventListener('pointercancel', release)
+
+  return {
+    // Un doigt seul dessine ; à partir de deux doigts c'est de la navigation.
+    capturesPointer: (e) => isMousePan(e) || (e.pointerType === 'touch' && touches.size >= 2),
+  }
+}

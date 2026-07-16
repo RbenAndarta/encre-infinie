@@ -26,6 +26,16 @@
         display: block;
         touch-action: none;
       }
+      #hint {
+        position: fixed;
+        bottom: 8px;
+        left: 10px;
+        font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: rgba(43, 43, 43, 0.55);
+        pointer-events: none;
+        user-select: none;
+        z-index: 10;
+      }
       #debug {
         position: fixed;
         top: 8px;
@@ -46,6 +56,11 @@
   <body>
     <div id="app"></div>
     <div id="debug"></div>
+    <div id="hint">
+      pincer / ctrl+molette : zoom &nbsp;·&nbsp; scroll 2 doigts : pan
+      &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp; l : verrou épaisseur
+      &nbsp;·&nbsp; d : debug
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

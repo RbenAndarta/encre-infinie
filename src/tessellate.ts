@@ -16,6 +16,8 @@ export interface BrushOptions {
   thinning: number
   streamline: number
   simulatePressure: boolean
+  /** Rayon plancher (défaut 0,35). À mettre à l'échelle pour le Thickness Lock. */
+  minRadius?: number
 }
 
 export interface StrokeGeometry {
@@ -213,7 +215,7 @@ export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): Str
       pressure = simPressure
     }
     const r = opts.size * (0.5 - opts.thinning * (0.5 - pressure))
-    rawR[i] = Math.max(r, 0.35)
+    rawR[i] = Math.max(r, opts.minRadius ?? 0.35)
   }
 
   // Passe 2 — lissage spline de la ligne centrale.
