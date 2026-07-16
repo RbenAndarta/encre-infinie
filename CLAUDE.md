@@ -1,0 +1,77 @@
+# Encre Infinie — clone web d'un canvas infini de dessin
+
+Canvas infini pour dessiner à main levée avec zoom quasi illimité, inspiré des
+comportements d'Endless Paper (réimplémentés, jamais copiés). Nom neutre
+partout : **jamais « Endless Paper » dans le code ou l'UI**.
+
+## RÈGLE N°1 — LA SENSATION D'ABORD
+
+Le seul critère de succès : **dessiner doit être un plaisir immédiat**.
+Trait sous la pointe en < 10 ms, zoom qui glisse, rien ne bloque jamais.
+**Le juge de paix est le test manuel de Reda dans son navigateur** — jamais
+une CI verte. On ne passe JAMAIS à l'étape suivante sans son feu vert ressenti.
+Utiliser le skill `gate-etape` à chaque fin d'étape.
+
+## Documents de référence (à la racine)
+
+- `analyse-endlesspaper-app.md` — inventaire complet des fonctionnalités EP
+  (brosses, gomme, calques, bookmarks, exports, thèmes…).
+- `analyse-zoom-endlesspaper.md` — calibrage EXACT du zoom du viewer web EP.
+  Chiffres clés : listener wheel natif `{passive:false, capture:true}` +
+  `preventDefault` ; normalisation deltaMode + par périphérique ; facteur
+  `1 − 0.0025 × delta` clampé [0,7 ; 1,3] par événement ; zoom vers le
+  curseur ; lissage par interpolation exponentielle sur rAF (~90 ms).
+- `ENDLESS_PAPER_RECHERCHE_COMPLETE_POUR_CLAUDE.md` — ABSENT du dossier
+  (référencé par le brief mais jamais fourni).
+
+## Architecture imposée (leçons d'une v1 qui a échoué sur la sensation)
+
+- **Un seul canvas WebGL plein écran** (PixiJS v8), boucle rAF, 60 fps
+  garantis / 120 opportunistes.
+- **Zéro React/DOM dans le chemin pointeur→pixel.** Pointer events natifs sur
+  le canvas. React (éventuel) uniquement pour la barre d'outils.
+- **Données plates et mutables** pendant le dessin. Le trait en cours est
+  rendu à CHAQUE frame depuis le buffer brut de points.
+- **Terminer un trait = tesseller son outline (perfect-freehand) et
+  l'AJOUTER à la scène.** Rien d'autre.
+- **Culling spatial** (grille) dès l'étape 3 : on ne rend que le visible.
+
+## Anti-patterns INTERDITS (ce qui a tué la v1)
+
+- Canonicalisation / hash cryptographique du document dans la boucle de dessin.
+- Reconstruction complète de la scène après un trait.
+- React / framework UI entre le pointeur et le pixel.
+- Des semaines d'infrastructure avant le premier trait agréable.
+- Tests automatiques verts pendant que l'expérience réelle est cassée.
+
+Avant tout commit touchant `src/`, lancer l'agent `hot-path-guard` (ou le
+skill `perf-hot-path`) sur le diff.
+
+## Ordre de construction (une étape = test Reda = feu vert = suivante)
+
+1. **Encre vivante** — dessin plein écran, perfect-freehand + pression,
+   latence imperceptible, 50 traits rapides sans accroc. ← **EN COURS**
+2. **Caméra infinie** — pan, zoom calibré EP vers le curseur, origine
+   flottante + zoom composé (~10^12), Thickness Lock.
+3. **Tenue en charge** — 100 000 traits, culling + tuiles/LOD, HUD fps.
+4. **Outils** — gomme, lasso, 4 brosses (Pen, Paint Brush, Technical Pen,
+   Highlighter), taille/couleur, undo-redo illimité.
+5. **Persistance locale** — IndexedDB, autosave débouncé hors chemin chaud,
+   JSON versionné simple.
+6. **Reste du manuel EP** — bookmarks + dossiers, export PNG, PDF vectoriel,
+   calques, thèmes.
+
+## Stack & contraintes
+
+- Vite + TypeScript strict, PixiJS v8, perfect-freehand. Tout MIT/gratuit.
+  PAS de Next.js, PAS de tldraw, PAS de SDK canvas propriétaire.
+- Machine cible : MacBook Air 8 Go — sobre en mémoire, tester ici.
+- Reda a une tablette Wacom : la pression/robustesse stylet se testent avec
+  lui. Mode debug d'entrée : touche `d` (overlay pointerType, pression,
+  events/s, points/s, fps).
+- Tranches courtes committées ; messages de commit en français.
+
+## Commandes
+
+- `npm run dev` — serveur local (http://localhost:5173)
+- `npm run build` — typecheck (tsc) + build
