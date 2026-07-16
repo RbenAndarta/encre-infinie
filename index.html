@@ -26,6 +26,26 @@
         display: block;
         touch-action: none;
       }
+      #palette {
+        position: fixed;
+        top: 10px;
+        right: 12px;
+        display: flex;
+        gap: 8px;
+        z-index: 10;
+      }
+      #palette button {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        border: 2px solid rgba(0, 0, 0, 0.12);
+        cursor: pointer;
+        padding: 0;
+      }
+      #palette button.actif {
+        border-color: #4a90d9;
+        transform: scale(1.15);
+      }
       #hint {
         position: fixed;
         bottom: 8px;
@@ -56,10 +76,11 @@
   <body>
     <div id="app"></div>
     <div id="debug"></div>
+    <div id="palette"></div>
     <div id="hint">
       pincer / ctrl+molette : zoom &nbsp;·&nbsp; scroll 2 doigts : pan
-      &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp; l : verrou épaisseur
-      &nbsp;·&nbsp; d : debug
+      &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp; 1-6 : couleurs
+      &nbsp;·&nbsp; l : verrou épaisseur &nbsp;·&nbsp; d : debug
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -31,8 +31,6 @@ export interface StrokeGeometry {
 
 const JOIN_SEGMENTS = 12
 const MAX_SPLINE_STEPS = 10
-/** cos du seuil d'angle au-delà duquel un joint rond est nécessaire (~14°). */
-const JOIN_COS_THRESHOLD = 0.97
 /** Rayon d'arrondi max (px) d'un virage : les angles vifs entre longs segments restent vifs. */
 const CORNER_CLAMP = 16
 
@@ -234,33 +232,23 @@ export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): Str
     const y = subY[i]!
     const r = subR[i]!
 
-    // Disque : cap aux extrémités, joint rond seulement dans les virages —
-    // entre segments quasi alignés les quads se recouvrent déjà sans couture.
-    let needDisk = i === 0 || i === m - 1
-    if (!needDisk) {
-      const d1x = x - subX[i - 1]!
-      const d1y = y - subY[i - 1]!
-      const d2x = subX[i + 1]! - x
-      const d2y = subY[i + 1]! - y
-      const l1 = Math.hypot(d1x, d1y)
-      const l2 = Math.hypot(d2x, d2y)
-      needDisk = l1 < 1e-4 || l2 < 1e-4 || (d1x * d2x + d1y * d2y) / (l1 * l2) < JOIN_COS_THRESHOLD
-    }
-    if (needDisk) {
-      const c = v
-      pos[v * 2] = x
-      pos[v * 2 + 1] = y
+    // Disque à CHAQUE point : cap aux extrémités, joint rond partout ailleurs.
+    // Le trou d'onglet entre deux quads est proportionnel au rayon (et
+    // multiplié par le zoom) : seul le disque systématique est étanche à
+    // toutes les épaisseurs et tous les niveaux de zoom.
+    const c = v
+    pos[v * 2] = x
+    pos[v * 2 + 1] = y
+    v++
+    for (let k = 0; k < JOIN_SEGMENTS; k++) {
+      pos[v * 2] = x + COS[k]! * r
+      pos[v * 2 + 1] = y + SIN[k]! * r
       v++
-      for (let k = 0; k < JOIN_SEGMENTS; k++) {
-        pos[v * 2] = x + COS[k]! * r
-        pos[v * 2 + 1] = y + SIN[k]! * r
-        v++
-      }
-      for (let k = 0; k < JOIN_SEGMENTS; k++) {
-        idx[ii++] = c
-        idx[ii++] = c + 1 + k
-        idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
-      }
+    }
+    for (let k = 0; k < JOIN_SEGMENTS; k++) {
+      idx[ii++] = c
+      idx[ii++] = c + 1 + k
+      idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
     }
 
     // Quad vers le point suivant.

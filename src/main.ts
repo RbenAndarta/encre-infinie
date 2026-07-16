@@ -1,5 +1,6 @@
 import { Application, Container, MeshSimple, Texture } from 'pixi.js'
 import { DebugOverlay } from './debug'
+import { COULEURS, installPalette } from './palette'
 import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 import { Camera } from './camera'
 import { installNavigation } from './nav'
@@ -11,7 +12,6 @@ import { installNavigation } from './nav'
 // mouvement de caméra — pas de nesting Pixi, pas de perte de précision.
 
 const PAPER = 0xf7f5f0
-const INK = '#1c1c1e'
 
 const app = new Application()
 await app.init({
@@ -27,16 +27,22 @@ await app.init({
 app.stage.eventMode = 'none'
 document.getElementById('app')!.appendChild(app.canvas)
 
-// Texture unie couleur encre : les meshes n'ont pas besoin de tint.
-const inkTexture = (() => {
-  const c = document.createElement('canvas')
-  c.width = 2
-  c.height = 2
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = INK
-  ctx.fillRect(0, 0, 2, 2)
-  return Texture.from(c)
-})()
+// Textures unies par couleur (cache) : les meshes n'ont pas besoin de tint.
+const textureCache = new Map<string, Texture>()
+function textureFor(color: string): Texture {
+  let t = textureCache.get(color)
+  if (!t) {
+    const c = document.createElement('canvas')
+    c.width = 2
+    c.height = 2
+    const ctx = c.getContext('2d')!
+    ctx.fillStyle = color
+    ctx.fillRect(0, 0, 2, 2)
+    t = Texture.from(c)
+    textureCache.set(color, t)
+  }
+  return t
+}
 
 const camera = new Camera(window.innerWidth, window.innerHeight)
 window.addEventListener('resize', () => {
@@ -54,6 +60,7 @@ interface StrokeRec {
   /** Points en px « écran de dessin », relatifs au premier point (pour re-tessellation). */
   points: number[][]
   brush: BrushOptions
+  color: string
   /** BBox locale des centres (marge de rayon ajoutée à l'écran). */
   minX: number
   minY: number
@@ -70,7 +77,7 @@ app.stage.addChild(strokesLayer)
 // pointeur→pixel le plus court possible. Converti en référentiel monde à la
 // finalisation seulement.
 const liveMesh = new MeshSimple({
-  texture: inkTexture,
+  texture: textureFor(COULEURS[0]),
   vertices: new Float32Array(6),
   uvs: new Float32Array(6),
   indices: new Uint32Array(3),
@@ -110,6 +117,12 @@ let liveType = 'mouse'
 let liveDirty = false
 let drawing = false
 let thicknessLock = false
+let currentColor: string = COULEURS[0]
+let liveColor: string = currentColor
+
+installPalette((c) => {
+  currentColor = c
+})
 
 const debug = new DebugOverlay()
 const surface = app.canvas
@@ -131,6 +144,10 @@ surface.addEventListener('pointerdown', (e) => {
   surface.setPointerCapture(e.pointerId)
   drawing = true
   liveType = e.pointerType
+  if (liveColor !== currentColor) {
+    liveColor = currentColor
+    liveMesh.texture = textureFor(liveColor)
+  }
   livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
   liveDirty = true
   debug.sample(e, 1)
@@ -192,7 +209,7 @@ function endStroke(): void {
     const geo = tessellateStroke(pts, brush)
     if (geo.indexCount > 0) {
       const mesh = new MeshSimple({
-        texture: inkTexture,
+        texture: textureFor(liveColor),
         vertices: geo.positions.slice(0, geo.vertexCount * 2),
         uvs: new Float32Array(geo.vertexCount * 2),
         indices: geo.indices.slice(0, geo.indexCount),
@@ -220,6 +237,7 @@ function endStroke(): void {
         tessAtZoom: camera.zoom,
         points: pts,
         brush,
+        color: liveColor,
         minX,
         minY,
         maxX,
