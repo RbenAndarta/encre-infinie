@@ -1,13 +1,12 @@
-import { Application, Container, Graphics } from 'pixi.js'
-import { getStroke, type StrokeOptions } from 'perfect-freehand'
+import { Application, Container, MeshSimple, Texture } from 'pixi.js'
 import { DebugOverlay } from './debug'
+import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 
 // Étape 1 — encre vivante. Un seul canvas WebGL plein écran, pointer events
-// natifs, trait en cours rendu à chaque frame depuis le buffer brut de points.
+// natifs, trait en cours re-tessellé à chaque frame depuis le buffer brut.
 
 const PAPER = 0xf7f5f0
-const INK = 0x1c1c1e
-const BASE_SIZE = 6
+const INK = '#1c1c1e'
 
 const app = new Application()
 await app.init({
@@ -23,32 +22,47 @@ await app.init({
 app.stage.eventMode = 'none'
 document.getElementById('app')!.appendChild(app.canvas)
 
-const strokesLayer = new Container()
-const liveGfx = new Graphics()
-app.stage.addChild(strokesLayer, liveGfx)
+// Texture unie couleur encre : les meshes n'ont pas besoin de tint.
+const inkTexture = (() => {
+  const c = document.createElement('canvas')
+  c.width = 2
+  c.height = 2
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = INK
+  ctx.fillRect(0, 0, 2, 2)
+  return Texture.from(c)
+})()
 
-function optionsFor(pointerType: string, last: boolean): StrokeOptions {
-  return {
-    size: BASE_SIZE,
-    thinning: 0.55,
-    smoothing: 0.5,
-    // Stylet : pression réelle, streamline léger pour rester collé à la pointe.
-    // Souris/doigt : pression simulée par la vitesse, streamline plus fort.
-    streamline: pointerType === 'pen' ? 0.2 : 0.4,
-    simulatePressure: pointerType !== 'pen',
-    last,
-  }
+const strokesLayer = new Container()
+app.stage.addChild(strokesLayer)
+
+// Mesh du trait en cours : buffers GPU mis à jour en place à chaque frame.
+const liveMesh = new MeshSimple({
+  texture: inkTexture,
+  vertices: new Float32Array(6),
+  uvs: new Float32Array(6),
+  indices: new Uint32Array(3),
+})
+liveMesh.autoUpdate = false
+liveMesh.visible = false
+app.stage.addChild(liveMesh)
+
+function uploadLive(geo: StrokeGeometry): void {
+  const g = liveMesh.geometry
+  g.getBuffer('aPosition').data = geo.positions.subarray(0, geo.vertexCount * 2)
+  g.getBuffer('aUV').data = geo.uvs.subarray(0, geo.vertexCount * 2)
+  g.indexBuffer.data = geo.indices.subarray(0, geo.indexCount)
 }
 
-function paintOutline(g: Graphics, outline: number[][]): void {
-  if (outline.length < 3) return
-  const flat = new Array<number>(outline.length * 2)
-  for (let i = 0; i < outline.length; i++) {
-    const pt = outline[i]!
-    flat[i * 2] = pt[0]!
-    flat[i * 2 + 1] = pt[1]!
+function brushFor(pointerType: string): BrushOptions {
+  return {
+    size: 6,
+    thinning: 0.55,
+    // Stylet : pression réelle, streamline léger pour rester collé à la pointe.
+    // Souris/doigt : pression simulée par la vitesse, streamline plus fort.
+    streamline: pointerType === 'pen' ? 0.2 : 0.35,
+    simulatePressure: pointerType !== 'pen',
   }
-  g.poly(flat).fill(INK)
 }
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
@@ -90,13 +104,21 @@ surface.addEventListener('pointermove', (e) => {
 function endStroke(): void {
   if (!drawing) return
   drawing = false
-  // Finaliser = tesseller l'outline et l'AJOUTER à la scène. Rien d'autre.
-  const g = new Graphics()
-  paintOutline(g, getStroke(livePoints, optionsFor(liveType, true)))
-  strokesLayer.addChild(g)
-  strokeCount++
+  // Finaliser = tesseller et AJOUTER à la scène. Rien d'autre.
+  const geo = tessellateStroke(livePoints, brushFor(liveType))
+  if (geo.indexCount > 0) {
+    const mesh = new MeshSimple({
+      texture: inkTexture,
+      vertices: geo.positions.slice(0, geo.vertexCount * 2),
+      uvs: new Float32Array(geo.vertexCount * 2),
+      indices: geo.indices.slice(0, geo.indexCount),
+    })
+    mesh.autoUpdate = false
+    strokesLayer.addChild(mesh)
+    strokeCount++
+  }
   livePoints = []
-  liveGfx.clear()
+  liveMesh.visible = false
   liveDirty = false
 }
 
@@ -106,8 +128,11 @@ surface.addEventListener('pointercancel', endStroke)
 // Trait en cours : re-tessellé à chaque frame depuis le buffer brut.
 app.ticker.add(() => {
   if (drawing && liveDirty) {
-    liveGfx.clear()
-    paintOutline(liveGfx, getStroke(livePoints, optionsFor(liveType, false)))
+    const geo = tessellateStroke(livePoints, brushFor(liveType))
+    if (geo.indexCount > 0) {
+      uploadLive(geo)
+      liveMesh.visible = true
+    }
     liveDirty = false
   }
   debug.frame(app.ticker.FPS, strokeCount, livePoints.length, liveType)

@@ -21,8 +21,16 @@ Utiliser le skill `gate-etape` à chaque fin d'étape.
   `preventDefault` ; normalisation deltaMode + par périphérique ; facteur
   `1 − 0.0025 × delta` clampé [0,7 ; 1,3] par événement ; zoom vers le
   curseur ; lissage par interpolation exponentielle sur rAF (~90 ms).
-- `ENDLESS_PAPER_RECHERCHE_COMPLETE_POUR_CLAUDE.md` — ABSENT du dossier
-  (référencé par le brief mais jamais fourni).
+- `ENDLESS_PAPER_RECHERCHE_COMPLETE_POUR_CLAUDE.md` — recherche complète de
+  Reda. À retenir pour les étapes 2-3 : le viewer WebXP utilise une
+  **hiérarchie de référentiels spatiaux** (nœuds `centerMost`, coordonnées
+  locales petites par nœud, bascule parent/enfant quand le zoom local sort de
+  sa plage stable) + tuiles raster à la demande ; pipeline d'encrage = ruban
+  provisoire à faible latence → segmentation → LOD → index spatial →
+  remplacement par la géométrie définitive → persistance en arrière-plan ;
+  budget 120 Hz = 8,33 ms/frame ; « ne jamais retesseller le document entier
+  à chaque frame ». ⚠️ Sa recommandation tldraw/Next.js est OBSOLÈTE :
+  le brief final de Reda l'interdit explicitement.
 
 ## Architecture imposée (leçons d'une v1 qui a échoué sur la sensation)
 
