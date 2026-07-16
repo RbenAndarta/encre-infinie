@@ -257,24 +257,42 @@ function endStroke(): void {
 surface.addEventListener('pointerup', endStroke)
 surface.addEventListener('pointercancel', endStroke)
 
-// Re-tessellation paresseuse des traits verrouillés (épaisseur écran
-// constante) : au plus 3 par frame, seulement les visibles dont le zoom a
-// suffisamment changé.
+// Re-tessellation paresseuse (LOD) : quand le zoom s'éloigne du niveau de
+// tessellation d'un trait visible, il est re-tessellé avec la finesse
+// adaptée (disques plus ronds, spline plus fine). Les traits verrouillés
+// (épaisseur écran constante) suivent le même chemin avec un seuil plus fin.
+// Budget borné par frame : jamais de travail lourd dans la boucle.
 let retessCursor = 0
-function retessLocked(): void {
-  let budget = 3
-  for (let k = 0; k < strokes.length && budget > 0; k++) {
-    retessCursor = (retessCursor + 1) % strokes.length
+function retessVisible(): void {
+  let budget = 2
+  const n = strokes.length
+  for (let k = 0; k < n && budget > 0; k++) {
+    retessCursor = (retessCursor + 1) % n
     const s = strokes[retessCursor]!
-    if (!s.locked || !s.mesh.visible) continue
-    if (Math.abs(Math.log(camera.zoom / s.tessAtZoom)) < 0.08) continue
-    let mult = s.drawZoom / camera.zoom
-    if (mult < 1e-9) mult = 1e-9
-    else if (mult > 1e9) mult = 1e9
+    if (!s.mesh.visible) continue
+    const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
+    if (drift < (s.locked ? 0.08 : 0.3)) continue
+    const sc = camera.zoom / s.drawZoom
+    // Trait quasi invisible à l'écran : inutile de raffiner.
+    if (!s.locked && sc * s.brush.size < 0.75) {
+      s.tessAtZoom = camera.zoom
+      continue
+    }
+    let mult = 1
+    let minR = 0.35
+    let detail = Math.min(Math.max(sc, 1), 1e6)
+    if (s.locked) {
+      mult = s.drawZoom / camera.zoom
+      if (mult < 1e-9) mult = 1e-9
+      else if (mult > 1e9) mult = 1e9
+      minR = 0.35 * mult
+      detail = 1 // épaisseur constante à l'écran : finesse de base suffit
+    }
     const geo = tessellateStroke(s.points, {
       ...s.brush,
       size: s.brush.size * mult,
-      minRadius: 0.35 * mult,
+      minRadius: minR,
+      detail,
     })
     if (geo.indexCount > 0) {
       writeMesh(s.mesh, geo)
@@ -297,9 +315,9 @@ app.ticker.add(() => {
   }
   if (camera.dirty) {
     layoutAll()
-    retessLocked()
     camera.dirty = false
   }
+  retessVisible()
   if (drawing && liveDirty) {
     const geo = tessellateStroke(livePoints, brushFor(liveType))
     if (geo.indexCount > 0) {

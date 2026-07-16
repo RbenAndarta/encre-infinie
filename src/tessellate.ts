@@ -18,6 +18,12 @@ export interface BrushOptions {
   simulatePressure: boolean
   /** Rayon plancher (défaut 0,35). À mettre à l'échelle pour le Thickness Lock. */
   minRadius?: number
+  /**
+   * Facteur de zoom apparent (zoom courant / zoom de dessin, défaut 1).
+   * Augmente le nombre de segments des disques et la finesse de la spline
+   * pour que les bords restent ronds quand on zoome sur le trait (LOD).
+   */
+  detail?: number
 }
 
 export interface StrokeGeometry {
@@ -29,17 +35,34 @@ export interface StrokeGeometry {
   indexCount: number
 }
 
-const JOIN_SEGMENTS = 12
-const MAX_SPLINE_STEPS = 10
+const BASE_SPLINE_STEPS = 10
 /** Rayon d'arrondi max (px) d'un virage : les angles vifs entre longs segments restent vifs. */
 const CORNER_CLAMP = 16
 
-const COS: number[] = []
-const SIN: number[] = []
-for (let k = 0; k < JOIN_SEGMENTS; k++) {
-  const a = (k / JOIN_SEGMENTS) * Math.PI * 2
-  COS.push(Math.cos(a))
-  SIN.push(Math.sin(a))
+/** Paliers de finesse des disques (LOD) et LUT sin/cos par palier. */
+const SEGMENT_TIERS = [12, 16, 24, 32, 48, 64, 96]
+const LUTS = new Map<number, { cos: Float64Array; sin: Float64Array }>()
+function lutFor(n: number): { cos: Float64Array; sin: Float64Array } {
+  let lut = LUTS.get(n)
+  if (!lut) {
+    lut = { cos: new Float64Array(n), sin: new Float64Array(n) }
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2
+      lut.cos[k] = Math.cos(a)
+      lut.sin[k] = Math.sin(a)
+    }
+    LUTS.set(n, lut)
+  }
+  return lut
+}
+
+/** Nombre de segments pour que l'erreur de silhouette apparente reste < ~0,75 px. */
+function segmentsFor(maxRadius: number, detail: number): number {
+  const rApp = maxRadius * detail
+  for (const n of SEGMENT_TIERS) {
+    if (rApp * (1 - Math.cos(Math.PI / n)) < 0.75) return n
+  }
+  return SEGMENT_TIERS[SEGMENT_TIERS.length - 1]!
 }
 
 // --- buffers scratch ---
@@ -95,7 +118,7 @@ function ensureSub(points: number): void {
  * proportionnelle à l'angle du virage — les lignes droites ne coûtent rien.
  * Retourne le nombre de points lissés.
  */
-function smoothCenterline(n: number): number {
+function smoothCenterline(n: number, quality: number): number {
   if (n <= 2) {
     ensureSub(n)
     for (let i = 0; i < n; i++) {
@@ -105,7 +128,8 @@ function smoothCenterline(n: number): number {
     }
     return n
   }
-  ensureSub((n - 2) * (MAX_SPLINE_STEPS + 1) + 2)
+  const maxSteps = Math.min(80, Math.ceil(BASE_SPLINE_STEPS * quality))
+  ensureSub((n - 2) * (maxSteps + 1) + 2)
   subX[0] = rawX[0]!
   subY[0] = rawY[0]!
   subR[0] = rawR[0]!
@@ -166,8 +190,8 @@ function smoothCenterline(n: number): number {
       m++
     }
 
-    let steps = 1 + Math.floor(angle * 5)
-    if (steps > MAX_SPLINE_STEPS) steps = MAX_SPLINE_STEPS
+    let steps = 1 + Math.floor(angle * 5 * quality)
+    if (steps > maxSteps) steps = maxSteps
     for (let s = 1; s <= steps; s++) {
       const t = s / steps
       const u = 1 - t
@@ -197,10 +221,12 @@ export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): Str
     return { positions: scratchPos, uvs: scratchUv, indices: scratchIdx, vertexCount: 0, indexCount: 0 }
   }
   ensureRaw(n)
+  const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
 
   // Passe 1 — centres + rayon par point (pression réelle ou simulée par la
   // vitesse, même dynamique que perfect-freehand).
   let simPressure = 0.5
+  let maxR = 0
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
     rawX[i] = p.point[0]!
@@ -212,14 +238,20 @@ export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): Str
       simPressure = Math.min(1, simPressure + (rp - simPressure) * (sp / 2))
       pressure = simPressure
     }
-    const r = opts.size * (0.5 - opts.thinning * (0.5 - pressure))
-    rawR[i] = Math.max(r, opts.minRadius ?? 0.35)
+    const r = Math.max(
+      opts.size * (0.5 - opts.thinning * (0.5 - pressure)),
+      opts.minRadius ?? 0.35,
+    )
+    rawR[i] = r
+    if (r > maxR) maxR = r
   }
 
-  // Passe 2 — lissage spline de la ligne centrale.
-  const m = smoothCenterline(n)
+  // Passe 2 — lissage spline de la ligne centrale (finesse ∝ √zoom apparent).
+  const m = smoothCenterline(n, Math.min(8, Math.sqrt(detail)))
 
   // Passe 3 — géométrie (borne haute : un disque par point + un quad par segment).
+  const JOIN_SEGMENTS = segmentsFor(maxR, detail)
+  const { cos: COS, sin: SIN } = lutFor(JOIN_SEGMENTS)
   const quads = Math.max(0, m - 1)
   ensureGeometry((m * (JOIN_SEGMENTS + 1) + quads * 4) * 2, m * JOIN_SEGMENTS * 3 + quads * 6)
   const pos = scratchPos
