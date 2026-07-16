@@ -1,10 +1,11 @@
 import { getStrokePoints } from 'perfect-freehand'
 
 /**
- * Tessellation d'un trait en triangles : un quad par segment + un disque par
- * point (joints et caps ronds). Contrairement au remplissage earcut du contour
- * perfect-freehand, l'auto-intersection (zigzags, boucles, gribouillis) ne
- * produit ici que du recouvrement opaque — jamais de zones parasites remplies.
+ * Tessellation d'un trait en triangles : lissage spline de la ligne centrale
+ * (courbes quadratiques par points milieux, subdivision adaptative à l'angle),
+ * puis un quad par segment + des disques ronds aux extrémités et dans les
+ * virages serrés (joints). L'auto-intersection (zigzags, boucles, gribouillis)
+ * ne produit que du recouvrement opaque — jamais de zones parasites remplies.
  *
  * Buffers scratch réutilisés entre les appels : zéro allocation en régime
  * établi pendant le dessin.
@@ -27,6 +28,12 @@ export interface StrokeGeometry {
 }
 
 const JOIN_SEGMENTS = 12
+const MAX_SPLINE_STEPS = 10
+/** cos du seuil d'angle au-delà duquel un joint rond est nécessaire (~14°). */
+const JOIN_COS_THRESHOLD = 0.97
+/** Rayon d'arrondi max (px) d'un virage : les angles vifs entre longs segments restent vifs. */
+const CORNER_CLAMP = 16
+
 const COS: number[] = []
 const SIN: number[] = []
 for (let k = 0; k < JOIN_SEGMENTS; k++) {
@@ -35,15 +42,24 @@ for (let k = 0; k < JOIN_SEGMENTS; k++) {
   SIN.push(Math.sin(a))
 }
 
+// --- buffers scratch ---
 let posCap = 1 << 15
 let idxCap = 1 << 15
-let radCap = 1 << 12
 let scratchPos = new Float32Array(posCap)
 let scratchUv = new Float32Array(posCap) // jamais écrit : que des zéros
 let scratchIdx = new Uint32Array(idxCap)
-let scratchRad = new Float32Array(radCap)
 
-function ensureCapacity(floats: number, indices: number, points: number): void {
+let rawCap = 1 << 12
+let rawX = new Float32Array(rawCap)
+let rawY = new Float32Array(rawCap)
+let rawR = new Float32Array(rawCap)
+
+let subCap = 1 << 13
+let subX = new Float32Array(subCap)
+let subY = new Float32Array(subCap)
+let subR = new Float32Array(subCap)
+
+function ensureGeometry(floats: number, indices: number): void {
   if (floats > posCap) {
     while (posCap < floats) posCap *= 2
     scratchPos = new Float32Array(posCap)
@@ -53,29 +69,142 @@ function ensureCapacity(floats: number, indices: number, points: number): void {
     while (idxCap < indices) idxCap *= 2
     scratchIdx = new Uint32Array(idxCap)
   }
-  if (points > radCap) {
-    while (radCap < points) radCap *= 2
-    scratchRad = new Float32Array(radCap)
+}
+
+function ensureRaw(points: number): void {
+  if (points > rawCap) {
+    while (rawCap < points) rawCap *= 2
+    rawX = new Float32Array(rawCap)
+    rawY = new Float32Array(rawCap)
+    rawR = new Float32Array(rawCap)
   }
+}
+
+function ensureSub(points: number): void {
+  if (points > subCap) {
+    while (subCap < points) subCap *= 2
+    subX = new Float32Array(subCap)
+    subY = new Float32Array(subCap)
+    subR = new Float32Array(subCap)
+  }
+}
+
+/**
+ * Lisse rawX/rawY/rawR[0..n) vers subX/subY/subR : la courbe passe par les
+ * points milieux avec les points d'entrée comme contrôles. La subdivision est
+ * proportionnelle à l'angle du virage — les lignes droites ne coûtent rien.
+ * Retourne le nombre de points lissés.
+ */
+function smoothCenterline(n: number): number {
+  if (n <= 2) {
+    ensureSub(n)
+    for (let i = 0; i < n; i++) {
+      subX[i] = rawX[i]!
+      subY[i] = rawY[i]!
+      subR[i] = rawR[i]!
+    }
+    return n
+  }
+  ensureSub((n - 2) * (MAX_SPLINE_STEPS + 1) + 2)
+  subX[0] = rawX[0]!
+  subY[0] = rawY[0]!
+  subR[0] = rawR[0]!
+  let m = 1
+  for (let i = 1; i < n - 1; i++) {
+    const cx = rawX[i]!
+    const cy = rawY[i]!
+    const cr = rawR[i]!
+    const first = i === 1
+    const last = i === n - 2
+
+    // Ancres de l'arrondi : à mi-segment au plus, bornées à CORNER_CLAMP px
+    // du sommet pour que les angles vifs entre longs segments restent vifs.
+    const pxv = rawX[i - 1]!
+    const pyv = rawY[i - 1]!
+    const prv = rawR[i - 1]!
+    const nxv = rawX[i + 1]!
+    const nyv = rawY[i + 1]!
+    const nrv = rawR[i + 1]!
+    const l1 = Math.hypot(cx - pxv, cy - pyv)
+    const l2 = Math.hypot(nxv - cx, nyv - cy)
+    if (l1 < 1e-4 && l2 < 1e-4) continue
+
+    // Angle du virage (sur les segments bruts).
+    let angle = 0
+    if (l1 > 1e-4 && l2 > 1e-4) {
+      let dot = ((cx - pxv) * (nxv - cx) + (cy - pyv) * (nyv - cy)) / (l1 * l2)
+      if (dot < -1) dot = -1
+      else if (dot > 1) dot = 1
+      angle = Math.acos(dot)
+    }
+
+    // Arrondi adaptatif : virage doux (geste courbe) → arrondi complet à
+    // mi-segment ; virage brutal (pointe voulue) → arrondi serré CORNER_CLAMP.
+    let dmax = Number.POSITIVE_INFINITY
+    if (angle > 0.6) {
+      const t = Math.min(1, (angle - 0.6) / 0.6)
+      dmax = CORNER_CLAMP + (1 - t) * 60
+    }
+    const d1 = Math.min(l1 / 2, dmax)
+    const d2 = Math.min(l2 / 2, dmax)
+    const t1 = l1 > 1e-4 ? d1 / l1 : 0
+    const t2 = l2 > 1e-4 ? d2 / l2 : 0
+    const sx = first ? rawX[0]! : cx - (cx - pxv) * t1
+    const sy = first ? rawY[0]! : cy - (cy - pyv) * t1
+    const sr = first ? rawR[0]! : cr - (cr - prv) * t1
+    const ex = last ? nxv : cx + (nxv - cx) * t2
+    const ey = last ? nyv : cy + (nyv - cy) * t2
+    const er = last ? nrv : cr + (nrv - cr) * t2
+
+    // Point d'entrée de l'arrondi (le segment droit précédent s'y raccorde).
+    const lx = subX[m - 1]!
+    const ly = subY[m - 1]!
+    if (Math.hypot(sx - lx, sy - ly) > 0.01) {
+      subX[m] = sx
+      subY[m] = sy
+      subR[m] = sr
+      m++
+    }
+
+    let steps = 1 + Math.floor(angle * 5)
+    if (steps > MAX_SPLINE_STEPS) steps = MAX_SPLINE_STEPS
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps
+      const u = 1 - t
+      const w0 = u * u
+      const w1 = 2 * u * t
+      const w2 = t * t
+      subX[m] = w0 * sx + w1 * cx + w2 * ex
+      subY[m] = w0 * sy + w1 * cy + w2 * ey
+      subR[m] = w0 * sr + w1 * cr + w2 * er
+      m++
+    }
+  }
+  // Dernier point exact du trait.
+  if (Math.hypot(rawX[n - 1]! - subX[m - 1]!, rawY[n - 1]! - subY[m - 1]!) > 0.01) {
+    subX[m] = rawX[n - 1]!
+    subY[m] = rawY[n - 1]!
+    subR[m] = rawR[n - 1]!
+    m++
+  }
+  return m
 }
 
 export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): StrokeGeometry {
   const pts = getStrokePoints(rawPoints, { size: opts.size, streamline: opts.streamline })
   const n = pts.length
-  const quads = Math.max(0, n - 1)
-  ensureCapacity(
-    (n * (JOIN_SEGMENTS + 1) + quads * 4) * 2,
-    n * JOIN_SEGMENTS * 3 + quads * 6,
-    n,
-  )
-  const pos = scratchPos
-  const idx = scratchIdx
+  if (n === 0) {
+    return { positions: scratchPos, uvs: scratchUv, indices: scratchIdx, vertexCount: 0, indexCount: 0 }
+  }
+  ensureRaw(n)
 
-  // Passe 1 — rayon par point (pression réelle ou simulée par la vitesse,
-  // même dynamique que perfect-freehand).
+  // Passe 1 — centres + rayon par point (pression réelle ou simulée par la
+  // vitesse, même dynamique que perfect-freehand).
   let simPressure = 0.5
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
+    rawX[i] = p.point[0]!
+    rawY[i] = p.point[1]!
     let pressure = p.pressure
     if (opts.simulatePressure) {
       const sp = Math.min(1, p.distance / opts.size)
@@ -84,46 +213,65 @@ export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): Str
       pressure = simPressure
     }
     const r = opts.size * (0.5 - opts.thinning * (0.5 - pressure))
-    scratchRad[i] = Math.max(r, 0.35)
+    rawR[i] = Math.max(r, 0.35)
   }
 
-  // Passe 2 — géométrie.
+  // Passe 2 — lissage spline de la ligne centrale.
+  const m = smoothCenterline(n)
+
+  // Passe 3 — géométrie (borne haute : un disque par point + un quad par segment).
+  const quads = Math.max(0, m - 1)
+  ensureGeometry((m * (JOIN_SEGMENTS + 1) + quads * 4) * 2, m * JOIN_SEGMENTS * 3 + quads * 6)
+  const pos = scratchPos
+  const idx = scratchIdx
   let v = 0
   let ii = 0
-  for (let i = 0; i < n; i++) {
-    const p = pts[i]!
-    const x = p.point[0]!
-    const y = p.point[1]!
-    const r = scratchRad[i]!
 
-    // Disque : cap au premier/dernier point, joint rond partout ailleurs.
-    const c = v
-    pos[v * 2] = x
-    pos[v * 2 + 1] = y
-    v++
-    for (let k = 0; k < JOIN_SEGMENTS; k++) {
-      pos[v * 2] = x + COS[k]! * r
-      pos[v * 2 + 1] = y + SIN[k]! * r
-      v++
+  for (let i = 0; i < m; i++) {
+    const x = subX[i]!
+    const y = subY[i]!
+    const r = subR[i]!
+
+    // Disque : cap aux extrémités, joint rond seulement dans les virages —
+    // entre segments quasi alignés les quads se recouvrent déjà sans couture.
+    let needDisk = i === 0 || i === m - 1
+    if (!needDisk) {
+      const d1x = x - subX[i - 1]!
+      const d1y = y - subY[i - 1]!
+      const d2x = subX[i + 1]! - x
+      const d2y = subY[i + 1]! - y
+      const l1 = Math.hypot(d1x, d1y)
+      const l2 = Math.hypot(d2x, d2y)
+      needDisk = l1 < 1e-4 || l2 < 1e-4 || (d1x * d2x + d1y * d2y) / (l1 * l2) < JOIN_COS_THRESHOLD
     }
-    for (let k = 0; k < JOIN_SEGMENTS; k++) {
-      idx[ii++] = c
-      idx[ii++] = c + 1 + k
-      idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
+    if (needDisk) {
+      const c = v
+      pos[v * 2] = x
+      pos[v * 2 + 1] = y
+      v++
+      for (let k = 0; k < JOIN_SEGMENTS; k++) {
+        pos[v * 2] = x + COS[k]! * r
+        pos[v * 2 + 1] = y + SIN[k]! * r
+        v++
+      }
+      for (let k = 0; k < JOIN_SEGMENTS; k++) {
+        idx[ii++] = c
+        idx[ii++] = c + 1 + k
+        idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
+      }
     }
 
     // Quad vers le point suivant.
-    if (i < n - 1) {
-      const q = pts[i + 1]!
-      const x2 = q.point[0]!
-      const y2 = q.point[1]!
+    if (i < m - 1) {
+      const x2 = subX[i + 1]!
+      const y2 = subY[i + 1]!
       const dx = x2 - x
       const dy = y2 - y
       const len = Math.hypot(dx, dy)
       if (len > 0.0005) {
         const nx = -dy / len
         const ny = dx / len
-        const r2 = scratchRad[i + 1]!
+        const r2 = subR[i + 1]!
         const a = v
         pos[v * 2] = x + nx * r
         pos[v * 2 + 1] = y + ny * r
