@@ -45,6 +45,8 @@ interface BakeJob {
 
 export class TileField {
   readonly layer = new Container()
+  /** Vrai quand toutes les tuiles du niveau courant sont cuites et affichées. */
+  coverageComplete = true
   private tiles = new Map<string, Tile>()
   private job: BakeJob | null = null
   private clock = 0
@@ -54,7 +56,9 @@ export class TileField {
     private index: SpatialIndex<StrokeRec>,
     private strokes: StrokeRec[],
     private textureFor: (color: string) => Texture,
-  ) {}
+  ) {
+    this.layer.sortableChildren = true
+  }
 
   private static levelFor(zoom: number): number {
     return Math.max(-48, Math.min(48, Math.ceil(Math.log2(zoom))))
@@ -104,6 +108,7 @@ export class TileField {
 
     const shown = new Set<string>()
     let bestWanted: { level: number; tx: number; ty: number; d: number } | null = null
+    let missing = 0
 
     if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 64) {
       for (let ty = ty0; ty <= ty1; ty++) {
@@ -115,6 +120,7 @@ export class TileField {
             tile.lastUsed = this.clock
             continue
           }
+          missing++
           // Ancêtre déjà cuit en attendant (plus flou mais présent).
           for (let up = 1; up <= 5; up++) {
             const ak = `${L - up}:${Math.floor(tx / 2 ** up)}:${Math.floor(ty / 2 ** up)}`
@@ -130,6 +136,22 @@ export class TileField {
           const dcy = (ty + 0.5) * w - camera.y
           const d = dcx * dcx + dcy * dcy
           if (!bestWanted || d < bestWanted.d) bestWanted = { level: L, tx, ty, d }
+        }
+      }
+    }
+    this.coverageComplete = missing === 0
+
+    // En attendant la cuisson : montrer aussi les tuiles existantes d'autres
+    // niveaux qui intersectent la vue (en dézoom, seuls des DESCENDANTS plus
+    // fins existent — mieux qu'un écran blanc).
+    if (missing > 0) {
+      for (const [key, t] of this.tiles) {
+        if (shown.has(key)) continue
+        const ts = 2 ** t.level
+        const tw = TILE_PX / ts
+        if (t.tx * tw <= wx1 && (t.tx + 1) * tw >= wx0 && t.ty * tw <= wy1 && (t.ty + 1) * tw >= wy0) {
+          shown.add(key)
+          t.lastUsed = this.clock
         }
       }
     }
@@ -169,8 +191,9 @@ export class TileField {
     const s = 2 ** level
     const w = TILE_PX / s
     const ids: number[] = []
-    // Un demi-pixel de tuile comme taille plancher.
-    this.index.query(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.5 / s, (id) => {
+    // Seuil très bas : les traits sub-pixel restent visibles (rendus en un
+    // quad chacun) — sinon un dézoom extrême blanchit tout le nuage.
+    this.index.query(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s, (id) => {
       if (ids.length < MAX_STROKES_PER_TILE) ids.push(id)
     })
     this.job = { key: `${level}:${tx}:${ty}`, level, tx, ty, ids, cursor: 0, byColor: new Map() }
@@ -204,6 +227,20 @@ export class TileField {
     }
     const pos = batch.pos
     const idx = batch.idx
+
+    // Trait quasi sub-pixel à cette échelle : un seul quad sur sa bbox —
+    // 10× moins de géométrie et le nuage lointain reste dense.
+    const appSize = rec.wSize * s
+    if (appSize < 2.5) {
+      const cx = ((rec.wx0 + rec.wx1) / 2 - ox) * s
+      const cy = ((rec.wy0 + rec.wy1) / 2 - oy) * s
+      const h = Math.max(appSize, 0.9) / 2
+      const v = pos.length / 2
+      pos.push(cx - h, cy - h, cx + h, cy - h, cx - h, cy + h, cx + h, cy + h)
+      idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
+      return 1
+    }
+
     const pts = rec.points
     const n = pts.length / 3
     let quads = 0
@@ -262,6 +299,7 @@ export class TileField {
     container.destroy({ children: true })
     const sprite = new Sprite(texture)
     sprite.visible = false
+    sprite.zIndex = job.level // les tuiles fines par-dessus les grossières
     this.layer.addChild(sprite)
     this.tiles.set(job.key, {
       key: job.key,

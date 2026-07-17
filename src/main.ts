@@ -70,11 +70,20 @@ app.stage.addChild(tiles.layer)
 const strokesLayer = new Container()
 app.stage.addChild(strokesLayer)
 
-function writeMesh(mesh: MeshSimple, geo: StrokeGeometry): void {
-  const g = mesh.geometry
-  g.getBuffer('aPosition').data = geo.positions.slice(0, geo.vertexCount * 2)
-  g.getBuffer('aUV').data = new Float32Array(geo.vertexCount * 2)
-  g.indexBuffer.data = geo.indices.slice(0, geo.indexCount)
+/**
+ * Mesh figé depuis une géométrie. On ne mute JAMAIS les buffers d'un mesh en
+ * scène (hors trait live) : l'état de batch interne de Pixi se désynchronise
+ * quand la taille change — on remplace le mesh entier à la place.
+ */
+function meshFromGeo(geo: StrokeGeometry, color: string): MeshSimple {
+  const mesh = new MeshSimple({
+    texture: textureFor(color),
+    vertices: geo.positions.slice(0, geo.vertexCount * 2),
+    uvs: new Float32Array(geo.vertexCount * 2),
+    indices: geo.indices.slice(0, geo.indexCount),
+  })
+  mesh.autoUpdate = false
+  return mesh
 }
 
 function tessOptionsFor(s: StrokeRec): BrushOptions {
@@ -103,18 +112,9 @@ function layoutStroke(s: StrokeRec): void {
 function mountStroke(s: StrokeRec): void {
   const geo = tessellateStroke(s.points, tessOptionsFor(s))
   if (geo.indexCount === 0) return
-  // Pas de pool : le recyclage de meshes laisse un état de batch Pixi
-  // invalide au remontage. Création/destruction franches, budgétées.
-  const mesh = new MeshSimple({
-    texture: textureFor(s.color),
-    vertices: geo.positions.slice(0, geo.vertexCount * 2),
-    uvs: new Float32Array(geo.vertexCount * 2),
-    indices: geo.indices.slice(0, geo.indexCount),
-  })
-  mesh.autoUpdate = false
-  s.mesh = mesh
+  s.mesh = meshFromGeo(geo, s.color)
   s.tessAtZoom = camera.zoom
-  strokesLayer.addChild(mesh)
+  strokesLayer.addChild(s.mesh)
   layoutStroke(s)
 }
 
@@ -142,7 +142,9 @@ function refreshVisible(): void {
   const wy1 = camera.y + camera.viewH / 2 / camera.zoom + margin
   const minWorld = BASE_MIN_PX / camera.zoom
 
-  farMode = index.count(wx0, wy0, wx1, wy1, minWorld, MAX_MOUNTED + 1) > MAX_MOUNTED
+  // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
+  // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
+  farMode = index.count(wx0, wy0, wx1, wy1, 0, MAX_MOUNTED + 1) > MAX_MOUNTED
   if (!farMode) {
     index.query(wx0, wy0, wx1, wy1, minWorld, (id) => {
       const s = strokes[id]!
@@ -154,10 +156,15 @@ function refreshVisible(): void {
       }
     })
   } else {
-    // Mode tuiles : seuls les traits récents restent montés (visibles avant
-    // que leurs tuiles soient recuites).
+    // Mode tuiles : les traits récents restent montés (visibles avant que
+    // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas
+    // la vue, on garde AUSSI les meshes déjà montés — jamais d'écran blanc
+    // pendant la cuisson.
     for (const s of recentStrokes) {
       if (s.wx0 <= wx1 && s.wx1 >= wx0 && s.wy0 <= wy1 && s.wy1 >= wy0) s.epoch = epoch
+    }
+    if (!tiles.coverageComplete) {
+      for (const s of mounted) s.epoch = epoch
     }
   }
   // Les traits verrouillés ont une taille écran constante : jamais filtrés
@@ -397,7 +404,11 @@ function retessVisible(): void {
     if (drift < (s.locked ? 0.08 : 0.3)) continue
     const geo = tessellateStroke(s.points, tessOptionsFor(s))
     if (geo.indexCount > 0) {
-      writeMesh(s.mesh, geo)
+      strokesLayer.removeChild(s.mesh)
+      s.mesh.destroy()
+      s.mesh = meshFromGeo(geo, s.color)
+      strokesLayer.addChild(s.mesh)
+      layoutStroke(s)
       s.tessAtZoom = camera.zoom
     }
     budget--

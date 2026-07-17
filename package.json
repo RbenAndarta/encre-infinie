@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
-    "pixi.js": "^8.6.6"
+    "pixi.js": "^8.19.0"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
