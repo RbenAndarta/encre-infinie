@@ -87,9 +87,9 @@ const index = new SpatialIndex<StrokeRec>(strokes)
 
 const tiles = new TileField(app.renderer, index, strokes, textureFor)
 app.stage.addChild(tiles.layer)
-// Moteur chunké expérimental (tranche A) : activé par ?chunks=1, l'ancien
-// moteur par mesh individuel reste le défaut.
-const useChunks = new URLSearchParams(location.search).has('chunks')
+// Moteur chunké PAR DÉFAUT (décision Reda 2026-07-18). Repli de secours :
+// ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
+const useChunks = !new URLSearchParams(location.search).has('legacy')
 const chunkField = new ChunkField(strokes, (s, detail) =>
   tessellateStroke(s.points, { ...s.brush, detail }),
 )

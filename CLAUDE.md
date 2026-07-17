@@ -111,3 +111,17 @@ projet — à METTRE À JOUR à chaque nouveau bug corrigé).
 
 - `npm run dev` — serveur local (http://localhost:5173)
 - `npm run build` — typecheck (tsc) + build
+
+## État moteur (2026-07-18, décisions Reda)
+
+- **Moteur chunké = DÉFAUT** (depth buffer, LOD, tuiles). Repli de secours :
+  `?legacy=1` = ancien moteur par mesh individuel (validé à 100k).
+- Artefact restant CONNU : transitoire de « zone froide » (première cuisson
+  d'une zone jamais visitée) — sera traité par la **tranche D** (continuum
+  de LOD, docs/moteur-millions.md). Validé chaud par Reda (test croix
+  violette : émergence naturelle, position exacte).
+- PROCHAIN CHANTIER : **vague 3 — calques** (docs/plan-vagues.md) sur la
+  fondation chunkée : FBO par calque, panneau calques, opacité/calque,
+  blend modes (Normal→Multiply→Screen→Add→Overlay), Alpha Lock, gomme pixel.
+- Analyse de vidéos de Reda : `.mov` sur le Bureau → ffmpeg extrait des
+  frames vers le scratchpad → Read. Dire « vidéo sur le Bureau » suffit.
