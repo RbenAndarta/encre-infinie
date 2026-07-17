@@ -113,7 +113,11 @@ export class ChunkField {
       list.push(entry)
       this.layer.addChild(entry.chunk.mesh)
     }
-    const slot = entry.chunk.append(this.convert(s, geo, entry), packColor(s.color, s.alpha))
+    const slot = entry.chunk.append(
+      this.convert(s, geo, entry),
+      packColor(s.color, s.alpha),
+      Chunk.depthFor(s.id),
+    )
     entry.slots.set(s.id, slot)
     this.byStroke.set(s.id, { entry, slot })
     if (s.id < entry.lastId) entry.disordered = true
@@ -170,6 +174,13 @@ export class ChunkField {
    */
   maintain(camera: Camera, allowWork: boolean): void {
     if (!allowWork) return
+    // jusqu'à 3 recuissons/frame (LOD réactif — retour Reda « saccades »)
+    for (let pass = 0; pass < 3; pass++) {
+      if (!this.maintainOne(camera)) break
+    }
+  }
+
+  private maintainOne(camera: Camera): boolean {
     let best: ChunkEntry | null = null
     let bestScore = 0
     for (const list of this.entries.values()) {
@@ -178,8 +189,9 @@ export class ChunkField {
         const desired = Math.min(Math.max(camera.zoom / e.scale, 1), 1e6)
         const drift = Math.abs(Math.log(desired / e.tessDetail))
         let score = 0
-        if (e.disordered) score = 1000 + e.slots.size
-        else if (drift > 0.35) score = drift
+        // le depth buffer gère l'ordre : la recuisson ne sert plus qu'au LOD
+        // et à la compaction
+        if (drift > 0.35) score = drift
         else if (e.chunk.deadIdx > e.chunk.usedIdx * 0.5) score = 0.5 // compaction
         if (score > bestScore) {
           bestScore = score
@@ -188,6 +200,7 @@ export class ChunkField {
       }
     }
     if (best) this.rebake(best, camera)
+    return best !== null
   }
 
   /** Recuit un chunk : slots triés par id, détail courant, buffers neufs. */
@@ -214,7 +227,11 @@ export class ChunkField {
         this.add(s, geo, desired)
         continue
       }
-      const slot = fresh.append(this.convert(s, geo, e), packColor(s.color, s.alpha))
+      const slot = fresh.append(
+        this.convert(s, geo, e),
+        packColor(s.color, s.alpha),
+        Chunk.depthFor(s.id),
+      )
       e.slots.set(id, slot)
       this.byStroke.set(id, { entry: e, slot })
     }

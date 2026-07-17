@@ -19,6 +19,7 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
   precision highp float;
   in vec2 aPosition;
   in vec4 aColor;
+  in float aDepth;
   out vec4 vColor;
 
   uniform mat3 uProjectionMatrix;
@@ -28,7 +29,9 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
 
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
-    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+    // profondeur = ordre de création : le GPU impose l'empilement au pixel
+    // près, quel que soit l'ordre de dessin des chunks
+    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, aDepth, 1.0);
     vColor = aColor * uWorldColorAlpha;
   }
 `
@@ -73,9 +76,11 @@ export class Chunk {
   mesh: Mesh<Geometry, Shader>
   private pos: Float32Array
   private col: Uint32Array
+  private dep: Float32Array
   private idx: Uint32Array
   private posBuf: Buffer
   private colBuf: Buffer
+  private depBuf: Buffer
   private idxBuf: Buffer
   usedVerts = 0
   usedIdx = 0
@@ -94,6 +99,11 @@ export class Chunk {
       data: this.col,
       usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
     })
+    this.dep = new Float32Array(vertexCapacity)
+    this.depBuf = new Buffer({
+      data: this.dep,
+      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+    })
     this.idxBuf = new Buffer({
       data: this.idx,
       usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
@@ -102,10 +112,14 @@ export class Chunk {
       attributes: {
         aPosition: { buffer: this.posBuf, format: 'float32x2' },
         aColor: { buffer: this.colBuf, format: 'unorm8x4' },
+        aDepth: { buffer: this.depBuf, format: 'float32' },
       },
       indexBuffer: this.idxBuf,
     })
     this.mesh = new Mesh({ geometry, shader: chunkShader() })
+    // profondeur = ordre de création (leçon n°12/16) : test + écriture
+    this.mesh.state.depthTest = true
+    this.mesh.state.depthMask = true
   }
 
   get vertexCapacity(): number {
@@ -127,13 +141,14 @@ export class Chunk {
    * Ajoute un trait tessellé. `positions` du trait sont RELATIVES à l'origine
    * du chunk (l'appelant fait la conversion). Retourne son emplacement.
    */
-  append(geo: StrokeGeometry, packedColor: number): ChunkSlot {
+  append(geo: StrokeGeometry, packedColor: number, depth: number): ChunkSlot {
     const vStart = this.usedVerts
     const iStart = this.usedIdx
     const vc = geo.vertexCount
     const ic = geo.indexCount
     this.pos.set(geo.positions.subarray(0, vc * 2), vStart * 2)
     this.col.fill(packedColor, vStart, vStart + vc)
+    this.dep.fill(depth, vStart, vStart + vc)
     for (let i = 0; i < ic; i++) {
       this.idx[iStart + i] = geo.indices[i]! + vStart
     }
@@ -142,9 +157,16 @@ export class Chunk {
     // upload partiel : uniquement les octets réellement utilisés
     this.posBuf.update(this.usedVerts * 8)
     this.colBuf.update(this.usedVerts * 4)
+    this.depBuf.update(this.usedVerts * 4)
     this.idxBuf.update(this.usedIdx * 4)
     this.syncDrawRange()
     return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc }
+  }
+
+  /** Profondeur d'un trait depuis son id de création (plus récent = devant). */
+  static depthFor(id: number): number {
+    const d = 1 - (id + 1) * 1e-7
+    return d < 1e-4 ? 1e-4 : d
   }
 
   /** Supprime un trait : ses triangles deviennent dégénérés (invisibles). */

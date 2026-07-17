@@ -989,9 +989,12 @@ app.ticker.add(() => {
   // Les chunks se remplissent en différé (file budgétée) : layout chaque
   // frame — un transform par chunk, négligeable.
   if (useChunks) {
+    // au dézoom dense, les tuiles couvrent tout : cacher les chunks évite
+    // les blocs incohérents (les deux modes ne cohabitent jamais à l'écran)
+    chunkField.layer.visible = !(farMode && tiles.coverageComplete)
     chunkField.layout(camera)
-    // recuisson budgétée : ordre de création, LOD, compaction (tranche B)
-    chunkField.maintain(camera, !drawing)
+    // recuisson budgétée : LOD + compaction (tranche B/C)
+    chunkField.maintain(camera, !drawing && chunkField.layer.visible)
   }
   processMountQueue()
   retessVisible()

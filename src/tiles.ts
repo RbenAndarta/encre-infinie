@@ -13,8 +13,8 @@ import type { Camera } from './camera'
 
 const TILE_PX = 512
 const MAX_TILES = 64
-/** Segments (quads) ajoutés à la cuisson par frame. */
-const BAKE_BUDGET = 2000
+/** Segments (quads) ajoutés à la cuisson par frame (vue globale réactive). */
+const BAKE_BUDGET = 8000
 /** Traits max par tuile (les plus petits sont déjà filtrés par minWorldSize). */
 const MAX_STROKES_PER_TILE = 60000
 
