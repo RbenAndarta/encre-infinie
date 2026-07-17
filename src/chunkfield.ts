@@ -175,7 +175,7 @@ export class ChunkField {
   maintain(camera: Camera, allowWork: boolean): void {
     if (!allowWork) return
     // jusqu'à 3 recuissons/frame (LOD réactif — retour Reda « saccades »)
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 6; pass++) {
       if (!this.maintainOne(camera)) break
     }
   }
@@ -191,7 +191,7 @@ export class ChunkField {
         let score = 0
         // le depth buffer gère l'ordre : la recuisson ne sert plus qu'au LOD
         // et à la compaction
-        if (drift > 0.35) score = drift
+        if (drift > 0.15) score = drift
         else if (e.chunk.deadIdx > e.chunk.usedIdx * 0.5) score = 0.5 // compaction
         if (score > bestScore) {
           bestScore = score

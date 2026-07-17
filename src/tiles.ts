@@ -12,7 +12,7 @@ import type { Camera } from './camera'
  */
 
 const TILE_PX = 512
-const MAX_TILES = 64
+const MAX_TILES = 128
 /** Segments (quads) ajoutés à la cuisson par frame (vue globale réactive). */
 const BAKE_BUDGET = 8000
 /** Traits max par tuile (les plus petits sont déjà filtrés par minWorldSize). */
@@ -211,12 +211,20 @@ export class TileField {
   private startBake(level: number, tx: number, ty: number): void {
     const s = 2 ** level
     const w = TILE_PX / s
-    const ids: number[] = []
+    let ids: number[] = []
     // Seuil très bas : les traits sub-pixel restent visibles (rendus en un
     // quad chacun) — sinon un dézoom extrême blanchit tout le nuage.
     this.index.query(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s, (id) => {
-      if (ids.length < MAX_STROKES_PER_TILE) ids.push(id)
+      ids.push(id)
     })
+    // Au-delà du plafond : sous-échantillonnage UNIFORME (1 sur N) — jamais
+    // de troncature spatiale (leçon : les « escaliers » blancs du quadtree).
+    if (ids.length > MAX_STROKES_PER_TILE) {
+      const stride = Math.ceil(ids.length / MAX_STROKES_PER_TILE)
+      const sampled: number[] = []
+      for (let i = 0; i < ids.length; i += stride) sampled.push(ids[i]!)
+      ids = sampled
+    }
     ids.sort((a, b) => a - b) // ordre de création = ordre d'empilement
     this.job = { key: `${level}:${tx}:${ty}`, level, tx, ty, ids, cursor: 0, byColor: new Map() }
   }
