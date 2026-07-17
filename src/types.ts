@@ -1,11 +1,17 @@
 import type { MeshSimple } from 'pixi.js'
 import type { BrushOptions } from './tessellate'
 
+export type BrushKind = 'pen' | 'paint' | 'tech' | 'highlight'
+
 export interface StrokeRec {
   /** Numéro de création — fait foi pour l'ordre d'empilement, toujours. */
   id: number
   /** Mesh monté, ou null si le trait est hors vue (dormant). */
   mesh: MeshSimple | null
+  /** Effacé (gomme/lasso) mais conservé pour l'undo illimité. */
+  deleted: boolean
+  /** Translucidité uniforme (surligneur) — 1 = opaque. */
+  alpha: number
   /** Origine monde (f64, relative à l'origine flottante). */
   originX: number
   originY: number

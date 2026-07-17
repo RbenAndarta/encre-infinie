@@ -1,4 +1,4 @@
-import { Application, Container, MeshSimple, Texture } from 'pixi.js'
+import { AlphaFilter, Application, Container, Graphics, MeshSimple, Texture } from 'pixi.js'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
 import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
@@ -7,13 +7,14 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
+import { Tools } from './tools'
+import { History } from './history'
 import type { StrokeRec } from './types'
 
-// Étape 3 — tenue en charge. Un seul canvas WebGL plein écran, pointer events
-// natifs. Les traits vivent dans un quadtree « loose » (toutes échelles) ;
-// seuls les visibles sont montés en scène, via un pool de meshes et une file
-// de montage budgétée. Le seuil de taille apparente s'auto-régule pour borner
-// le nombre de meshes vivants.
+// Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
+// Quadtree + meshes à la demande + tuiles (étape 3), et maintenant : 4
+// brosses façon EP, gomme au passage, lasso (sélection/déplacement/suppr.),
+// undo/redo illimité. Toute l'UI est en DOM, hors du chemin pointeur→pixel.
 
 const PAPER = 0xf7f5f0
 /** Nombre max de traits montés en scène (mémoire + draw calls bornés). */
@@ -54,6 +55,10 @@ function textureFor(color: string): Texture {
   return t
 }
 
+// Translucidité uniforme du surligneur : filtre partagé (rendu du mesh à
+// plat PUIS composé — pas d'assombrissement aux recouvrements internes).
+const highlightFilter = new AlphaFilter({ alpha: 0.45 })
+
 const camera = new Camera(window.innerWidth, window.innerHeight)
 window.addEventListener('resize', () => {
   camera.setViewport(window.innerWidth, window.innerHeight)
@@ -73,11 +78,6 @@ const strokesLayer = new Container()
 strokesLayer.sortableChildren = true
 app.stage.addChild(strokesLayer)
 
-/**
- * Mesh figé depuis une géométrie. On ne mute JAMAIS les buffers d'un mesh en
- * scène (hors trait live) : l'état de batch interne de Pixi se désynchronise
- * quand la taille change — on remplace le mesh entier à la place.
- */
 function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSimple {
   const mesh = new MeshSimple({
     texture: textureFor(color),
@@ -113,10 +113,14 @@ function layoutStroke(s: StrokeRec): void {
   s.mesh.scale.set(sc)
 }
 
+const selected = new Set<StrokeRec>()
+
 function mountStroke(s: StrokeRec): void {
   const geo = tessellateStroke(s.points, tessOptionsFor(s))
   if (geo.indexCount === 0) return
   s.mesh = meshFromGeo(geo, s.color, s.id)
+  if (s.alpha < 1) s.mesh.filters = [highlightFilter]
+  if (selected.has(s)) s.mesh.alpha = 0.55
   s.tessAtZoom = camera.zoom
   strokesLayer.addChild(s.mesh)
   layoutStroke(s)
@@ -165,7 +169,9 @@ function refreshVisible(): void {
     // la vue, on garde AUSSI les meshes déjà montés — jamais d'écran blanc
     // pendant la cuisson.
     for (const s of recentStrokes) {
-      if (s.wx0 <= wx1 && s.wx1 >= wx0 && s.wy0 <= wy1 && s.wy1 >= wy0) s.epoch = epoch
+      if (!s.deleted && s.wx0 <= wx1 && s.wx1 >= wx0 && s.wy0 <= wy1 && s.wy1 >= wy0) {
+        s.epoch = epoch
+      }
     }
     if (!tiles.coverageComplete) {
       for (const s of mounted) s.epoch = epoch
@@ -174,6 +180,7 @@ function refreshVisible(): void {
   // Les traits verrouillés ont une taille écran constante : jamais filtrés
   // par la taille apparente, marge en unités monde = rayon écran / zoom.
   for (const s of lockedStrokes) {
+    if (s.deleted) continue
     const mr = s.brush.size / camera.zoom
     if (
       s.originX + s.maxX / s.drawZoom + mr >= wx0 &&
@@ -192,11 +199,10 @@ function refreshVisible(): void {
   // Démonte ce qui est sorti du champ (ou passé sous le seuil).
   const still: StrokeRec[] = []
   for (const s of mounted) {
-    if (s.epoch === epoch) still.push(s)
+    if (s.epoch === epoch && !s.deleted) still.push(s)
     else unmountStroke(s)
   }
   mounted = still
-
 }
 
 function processMountQueue(): void {
@@ -204,7 +210,7 @@ function processMountQueue(): void {
   while (budget > 0 && mountQueue.length > 0) {
     const s = mountQueue.pop()!
     s.queued = false
-    if (s.epoch !== epoch || s.mesh) continue
+    if (s.epoch !== epoch || s.mesh || s.deleted) continue
     if (mounted.length >= MAX_MOUNTED * 1.2) break // garde-fou dur
     mountStroke(s)
     if (s.mesh) {
@@ -217,6 +223,14 @@ function processMountQueue(): void {
 function layoutMounted(): void {
   for (const s of mounted) layoutStroke(s)
 }
+
+// --- outils / palette ---
+const tools = new Tools()
+
+let currentColor: string = COULEURS[0]
+installPalette((c) => {
+  currentColor = c
+})
 
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
 // pointeur→pixel le plus court possible.
@@ -237,16 +251,23 @@ function uploadLive(geo: StrokeGeometry): void {
   g.indexBuffer.data = geo.indices.subarray(0, geo.indexCount)
 }
 
-function brushFor(pointerType: string): BrushOptions {
-  return {
-    size: 6,
-    thinning: 0.55,
-    // Stylet : pression réelle, streamline léger pour rester collé à la pointe.
-    // Souris/doigt : pression simulée par la vitesse, streamline plus fort.
-    streamline: pointerType === 'pen' ? 0.2 : 0.35,
-    simulatePressure: pointerType !== 'pen',
-  }
+// Visuels d'outillage (hors chemin chaud) : curseur de gomme, tracé du lasso,
+// cadre de sélection.
+const eraserGfx = new Graphics()
+const lassoGfx = new Graphics()
+const selGfx = new Graphics()
+app.stage.addChild(selGfx, lassoGfx, eraserGfx)
+
+function updateEraserCursor(x: number, y: number): void {
+  eraserGfx.clear()
+  if (tools.tool !== 'eraser') return
+  eraserGfx.circle(x, y, tools.eraserSize).stroke({ color: 0x666666, width: 1.5 })
 }
+
+tools.install(() => {
+  updateEraserCursor(-100, -100)
+  if (tools.tool !== 'lasso') clearSelection()
+})
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
@@ -254,12 +275,24 @@ let liveType = 'mouse'
 let liveDirty = false
 let drawing = false
 let thicknessLock = false
-let currentColor: string = COULEURS[0]
 let liveColor: string = currentColor
+let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
+let liveAlpha = 1
 
-installPalette((c) => {
-  currentColor = c
-})
+function makeBrush(pointerType: string): { brush: BrushOptions; alpha: number } {
+  const p = tools.brushParams()
+  return {
+    brush: {
+      size: p.size,
+      thinning: p.thinning,
+      // Stylet : pression réelle, streamline léger pour rester collé à la
+      // pointe. Souris/doigt : pression simulée par la vitesse.
+      streamline: pointerType === 'pen' ? 0.2 : 0.35,
+      simulatePressure: p.pressureFromPen ? pointerType !== 'pen' : false,
+    },
+    alpha: p.alpha,
+  }
+}
 
 const debug = new DebugOverlay()
 const surface = app.canvas
@@ -272,26 +305,265 @@ function cancelStroke(): void {
 }
 
 const nav = installNavigation(surface, camera, {
-  isDrawing: () => drawing,
+  isDrawing: () => drawing || erasing || lassoActive || movingSel,
   cancelStroke,
 })
 
+// --- historique (undo/redo illimité) ---
+function removeStroke(id: number): void {
+  const s = strokes[id]!
+  if (s.deleted) return
+  s.deleted = true
+  index.remove(id)
+  unmountStroke(s)
+  const mi = mounted.indexOf(s)
+  if (mi >= 0) mounted.splice(mi, 1)
+  selected.delete(s)
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  camera.dirty = true
+}
+
+function restoreStroke(id: number): void {
+  const s = strokes[id]!
+  if (!s.deleted) return
+  s.deleted = false
+  index.insert(id)
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  camera.dirty = true
+}
+
+function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = true): void {
+  for (const id of ids) {
+    const s = strokes[id]!
+    if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    index.remove(id)
+    s.originX += dx
+    s.originY += dy
+    s.wx0 += dx
+    s.wx1 += dx
+    s.wy0 += dy
+    s.wy1 += dy
+    index.insert(id)
+    if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    if (s.mesh) layoutStroke(s)
+  }
+  camera.dirty = true
+}
+
+const history = new History({ removeStroke, restoreStroke, moveStrokes })
+
+// --- gomme : efface le trait au premier passage ---
+let erasing = false
+let eraseHits: number[] = []
+
+function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): boolean {
+  const lx = (wx - s.originX) * s.drawZoom
+  const ly = (wy - s.originY) * s.drawZoom
+  const r = rWorld * s.drawZoom + s.brush.size * 0.5
+  const r2 = r * r
+  const pts = s.points
+  const n = pts.length / 3
+  let ax = pts[0]!
+  let ay = pts[1]!
+  if (n === 1) {
+    const dx = ax - lx
+    const dy = ay - ly
+    return dx * dx + dy * dy < r2
+  }
+  for (let i = 1; i < n; i++) {
+    const bx = pts[i * 3]!
+    const by = pts[i * 3 + 1]!
+    const vx = bx - ax
+    const vy = by - ay
+    const len2 = vx * vx + vy * vy
+    let t = len2 > 0 ? ((lx - ax) * vx + (ly - ay) * vy) / len2 : 0
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    const dx = lx - (ax + vx * t)
+    const dy = ly - (ay + vy * t)
+    if (dx * dx + dy * dy < r2) return true
+    ax = bx
+    ay = by
+  }
+  return false
+}
+
+function eraseAt(px: number, py: number): void {
+  const [wx, wy] = camera.screenToWorld(px, py)
+  const rw = tools.eraserSize / camera.zoom
+  const hits: number[] = []
+  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+    if (strokeHitAt(strokes[id]!, wx, wy, rw)) hits.push(id)
+  })
+  for (const id of hits) {
+    removeStroke(id)
+    eraseHits.push(id)
+  }
+}
+
+// --- lasso : sélection / déplacement / suppression ---
+let lassoActive = false
+let lassoPts: number[] = []
+let movingSel = false
+let moveLastX = 0
+let moveLastY = 0
+let moveTotalX = 0
+let moveTotalY = 0
+
+function pointInPoly(px: number, py: number, poly: number[]): boolean {
+  let inside = false
+  const n = poly.length / 2
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = poly[i * 2]!
+    const yi = poly[i * 2 + 1]!
+    const xj = poly[j * 2]!
+    const yj = poly[j * 2 + 1]!
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+
+function strokeToScreen(s: StrokeRec, i: number): [number, number] {
+  const sc = camera.zoom / s.drawZoom
+  const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+  const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  return [sx + s.points[i * 3]! * sc, sy + s.points[i * 3 + 1]! * sc]
+}
+
+function selectByLasso(poly: number[]): void {
+  clearSelection()
+  for (const s of mounted) {
+    if (s.deleted) continue
+    const n = s.points.length / 3
+    const step = Math.max(1, Math.floor(n / 10))
+    for (let i = 0; i < n; i += step) {
+      const [sx, sy] = strokeToScreen(s, i)
+      if (pointInPoly(sx, sy, poly)) {
+        selected.add(s)
+        if (s.mesh) s.mesh.alpha = 0.55
+        break
+      }
+    }
+  }
+}
+
+function clearSelection(): void {
+  for (const s of selected) {
+    if (s.mesh) s.mesh.alpha = 1
+  }
+  selected.clear()
+  selGfx.clear()
+}
+
+function selectionBBoxWorld(): [number, number, number, number] | null {
+  if (selected.size === 0) return null
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const s of selected) {
+    if (s.wx0 < x0) x0 = s.wx0
+    if (s.wy0 < y0) y0 = s.wy0
+    if (s.wx1 > x1) x1 = s.wx1
+    if (s.wy1 > y1) y1 = s.wy1
+  }
+  return [x0, y0, x1, y1]
+}
+
+function drawSelectionBox(): void {
+  selGfx.clear()
+  const b = selectionBBoxWorld()
+  if (!b) return
+  const x0 = (b[0] - camera.x) * camera.zoom + camera.viewW / 2
+  const y0 = (b[1] - camera.y) * camera.zoom + camera.viewH / 2
+  const x1 = (b[2] - camera.x) * camera.zoom + camera.viewW / 2
+  const y1 = (b[3] - camera.y) * camera.zoom + camera.viewH / 2
+  selGfx.rect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8).stroke({ color: 0x2662d9, width: 1.5 })
+}
+
+function deleteSelection(): void {
+  if (selected.size === 0) return
+  const ids = [...selected].map((s) => s.id)
+  for (const id of ids) removeStroke(id)
+  history.push({ type: 'erase', ids })
+  clearSelection()
+}
+
+// --- entrées pointeur : dispatch par outil ---
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
   surface.setPointerCapture(e.pointerId)
+  e.preventDefault()
+
+  if (tools.tool === 'eraser') {
+    erasing = true
+    eraseHits = []
+    eraseAt(e.clientX, e.clientY)
+    return
+  }
+  if (tools.tool === 'lasso') {
+    const b = selectionBBoxWorld()
+    if (b) {
+      const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
+      const m = 8 / camera.zoom
+      if (wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
+        movingSel = true
+        moveLastX = e.clientX
+        moveLastY = e.clientY
+        moveTotalX = 0
+        moveTotalY = 0
+        return
+      }
+      clearSelection()
+    }
+    lassoActive = true
+    lassoPts = [e.clientX, e.clientY]
+    return
+  }
+
+  // brosses
   drawing = true
   liveType = e.pointerType
+  const mb = makeBrush(e.pointerType)
+  liveBrush = mb.brush
+  liveAlpha = mb.alpha
   if (liveColor !== currentColor) {
     liveColor = currentColor
     liveMesh.texture = textureFor(liveColor)
   }
+  liveMesh.filters = liveAlpha < 1 ? [highlightFilter] : []
   livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
   liveDirty = true
   debug.sample(e, 1)
-  e.preventDefault()
 })
 
 surface.addEventListener('pointermove', (e) => {
+  if (tools.tool === 'eraser') {
+    updateEraserCursor(e.clientX, e.clientY)
+    if (erasing) eraseAt(e.clientX, e.clientY)
+    return
+  }
+  if (movingSel) {
+    const dx = (e.clientX - moveLastX) / camera.zoom
+    const dy = (e.clientY - moveLastY) / camera.zoom
+    moveLastX = e.clientX
+    moveLastY = e.clientY
+    moveTotalX += dx
+    moveTotalY += dy
+    moveStrokes(
+      [...selected].map((s) => s.id),
+      dx,
+      dy,
+      false, // tuiles invalidées une fois, au lâcher
+    )
+    return
+  }
+  if (lassoActive) {
+    lassoPts.push(e.clientX, e.clientY)
+    lassoGfx.clear()
+    if (lassoPts.length >= 4) lassoGfx.poly(lassoPts, false).stroke({ color: 0x2662d9, width: 1.5 })
+    return
+  }
   if (!drawing) return
   const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : []
   if (coalesced.length > 0) {
@@ -314,6 +586,7 @@ function addStroke(
   brush: BrushOptions,
   color: string,
   locked: boolean,
+  alpha: number,
 ): StrokeRec {
   let minX = 0
   let minY = 0
@@ -336,6 +609,8 @@ function addStroke(
   const rec: StrokeRec = {
     id: strokes.length,
     mesh: null,
+    deleted: false,
+    alpha,
     originX,
     originY,
     drawZoom,
@@ -356,9 +631,8 @@ function addStroke(
     epoch: 0,
     queued: false,
   }
-  const id = strokes.length
   strokes.push(rec)
-  index.insert(id)
+  index.insert(rec.id)
   if (locked) lockedStrokes.push(rec)
   return rec
 }
@@ -368,7 +642,7 @@ function endStroke(): void {
   drawing = false
   if (livePoints.length > 0) {
     // Finaliser = compacter en Float32Array local, tesseller, AJOUTER à la
-    // scène et à l'index spatial. Rien d'autre.
+    // scène, à l'index spatial et à l'historique. Rien d'autre.
     const first = livePoints[0]!
     const fx = first[0]!
     const fy = first[1]!
@@ -380,21 +654,62 @@ function endStroke(): void {
       pts[i * 3 + 2] = p[2]!
     }
     const [wx, wy] = camera.screenToWorld(fx, fy)
-    const rec = addStroke(pts, wx, wy, camera.zoom, brushFor(liveType), liveColor, thicknessLock)
+    const rec = addStroke(pts, wx, wy, camera.zoom, liveBrush, liveColor, thicknessLock, liveAlpha)
     rec.epoch = epoch
     mountStroke(rec)
     if (rec.mesh) mounted.push(rec)
     recentStrokes.push(rec)
     if (recentStrokes.length > 64) recentStrokes.shift()
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    history.push({ type: 'add', id: rec.id })
   }
   livePoints = []
   liveMesh.visible = false
   liveDirty = false
 }
 
-surface.addEventListener('pointerup', endStroke)
-surface.addEventListener('pointercancel', endStroke)
+surface.addEventListener('pointerup', (e) => {
+  if (erasing) {
+    erasing = false
+    if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
+    eraseHits = []
+    return
+  }
+  if (movingSel) {
+    movingSel = false
+    if (moveTotalX !== 0 || moveTotalY !== 0) {
+      const ids = [...selected].map((s) => s.id)
+      history.push({ type: 'move', ids, dx: moveTotalX, dy: moveTotalY })
+      // Invalidation des tuiles en une passe (zone de départ + arrivée).
+      const b = selectionBBoxWorld()
+      if (b) {
+        tiles.invalidate(
+          Math.min(b[0], b[0] - moveTotalX),
+          Math.min(b[1], b[1] - moveTotalY),
+          Math.max(b[2], b[2] - moveTotalX),
+          Math.max(b[3], b[3] - moveTotalY),
+        )
+      }
+    }
+    return
+  }
+  if (lassoActive) {
+    lassoActive = false
+    lassoGfx.clear()
+    if (lassoPts.length >= 6) selectByLasso(lassoPts)
+    lassoPts = []
+    return
+  }
+  void e
+  endStroke()
+})
+surface.addEventListener('pointercancel', () => {
+  erasing = false
+  movingSel = false
+  lassoActive = false
+  lassoGfx.clear()
+  endStroke()
+})
 
 // Re-tessellation paresseuse (LOD) des traits montés, budget 2/frame.
 let retessCursor = 0
@@ -412,6 +727,8 @@ function retessVisible(): void {
       strokesLayer.removeChild(s.mesh)
       s.mesh.destroy()
       s.mesh = meshFromGeo(geo, s.color, s.id)
+      if (s.alpha < 1) s.mesh.filters = [highlightFilter]
+      if (selected.has(s)) s.mesh.alpha = 0.55
       strokesLayer.addChild(s.mesh)
       layoutStroke(s)
       s.tessAtZoom = camera.zoom
@@ -426,21 +743,21 @@ function retessVisible(): void {
   const count = param ? Math.min(1_000_000, Math.max(0, Number(param) || 0)) : 0
   if (count > 0) {
     const t0 = performance.now()
-    const brush = brushFor('seed')
+    const brush: BrushOptions = { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false }
     for (const s of generateSeed(count)) {
-      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false)
+      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false, 1)
     }
     camera.dirty = true
     console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
   }
 }
 
-// Boucle : caméra lissée (gelée pendant un trait), origine flottante,
+// Boucle : caméra lissée (gelée pendant un geste), origine flottante,
 // visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
 let tickMsEma = 0
 app.ticker.add(() => {
   const tickStart = performance.now()
-  if (!drawing) camera.update(app.ticker.deltaMS)
+  if (!drawing && !movingSel && !lassoActive) camera.update(app.ticker.deltaMS)
   const shift = camera.rebaseIfNeeded()
   if (shift) {
     for (const s of strokes) {
@@ -462,8 +779,9 @@ app.ticker.add(() => {
   processMountQueue()
   retessVisible()
   tiles.update(camera, farMode || mountQueue.length > 0, !drawing)
+  if (selected.size > 0) drawSelectionBox()
   if (drawing && liveDirty) {
-    const geo = tessellateStroke(livePoints, brushFor(liveType))
+    const geo = tessellateStroke(livePoints, liveBrush)
     if (geo.indexCount > 0) {
       uploadLive(geo)
       liveMesh.visible = true
@@ -488,8 +806,20 @@ document.addEventListener('gesturestart', (e) => e.preventDefault())
 surface.addEventListener('contextmenu', (e) => e.preventDefault())
 
 window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault()
+    if (e.shiftKey) history.redo()
+    else history.undo()
+    return
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key === 'd') debug.toggle()
   if (e.key === 'l') thicknessLock = !thicknessLock
+  if ((e.key === 'Backspace' || e.key === 'Delete') && selected.size > 0) {
+    e.preventDefault()
+    deleteSelection()
+  }
+  if (e.key === 'Escape') clearSelection()
 })
 
 // Hook de dev (tests automatisés, inspection console).
@@ -499,5 +829,7 @@ window.addEventListener('keydown', (e) => {
   app,
   tiles,
   index,
-  state: () => ({ farMode, mounted: mounted.length, queue: mountQueue.length }),
+  tools,
+  history,
+  state: () => ({ farMode, mounted: mounted.length, queue: mountQueue.length, selection: selected.size }),
 }

@@ -64,9 +64,10 @@ skill `perf-hot-path`) sur le diff.
    flottante + zoom composé (~10^12), Thickness Lock. ✅ (feu vert Reda
    2026-07-17 ; + palette 6 couleurs, LOD re-tessellation adaptative au zoom)
 3. **Tenue en charge** — 100 000 traits, culling + tuiles/LOD, HUD fps.
-   ← **EN COURS**
+   ✅ (feu vert Reda 2026-07-17 ; quadtree loose, meshes à la demande,
+   tuiles raster du champ lointain, zIndex = ordre de création, Pixi 8.19)
 4. **Outils** — gomme, lasso, 4 brosses (Pen, Paint Brush, Technical Pen,
-   Highlighter), taille/couleur, undo-redo illimité.
+   Highlighter), taille/couleur, undo-redo illimité. ← **EN COURS**
 5. **Persistance locale** — IndexedDB, autosave débouncé hors chemin chaud,
    JSON versionné simple.
 6. **Reste du manuel EP** — bookmarks + dossiers, export PNG, PDF vectoriel,
