@@ -1,5 +1,5 @@
 import { AlphaFilter, Application, Container, Graphics, MeshSimple, Rectangle, Texture } from 'pixi.js'
-import { quickShape } from './quickshape'
+import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
 import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
@@ -305,6 +305,7 @@ function makeBrush(pointerType: string): { brush: BrushOptions; alpha: number } 
       simulatePressure: p.pressureOn ? pointerType !== 'pen' : false,
       taperStart: p.taperStart,
       taperEnd: p.taperEnd,
+      tip: p.tip,
     },
     alpha: p.alpha,
   }
@@ -412,13 +413,15 @@ function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): bool
 function eraseAt(px: number, py: number): void {
   const [wx, wy] = camera.screenToWorld(px, py)
   const rw = tools.eraserSize / camera.zoom
-  const hits: number[] = []
+  // N'efface que le trait le PLUS RÉCENT sous la gomme (celui du dessus) —
+  // on pèle la pile trait par trait au lieu de tout emporter d'un coup.
+  let top = -1
   index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
-    if (strokeHitAt(strokes[id]!, wx, wy, rw)) hits.push(id)
+    if (id > top && strokeHitAt(strokes[id]!, wx, wy, rw)) top = id
   })
-  for (const id of hits) {
-    removeStroke(id)
-    eraseHits.push(id)
+  if (top >= 0) {
+    removeStroke(top)
+    eraseHits.push(top)
   }
 }
 
@@ -511,11 +514,14 @@ function deleteSelection(): void {
 }
 
 // --- entrées pointeur : dispatch par outil ---
-// QuickShape : maintien immobile en fin de geste → forme parfaite.
+// QuickShape : maintien immobile en fin de geste → forme parfaite, puis
+// édition tant que la pointe reste posée (haut/bas = taille, gauche/droite =
+// aspect pour l'ellipse ; l'extrémité suit la pointe pour la ligne).
 let holdX = 0
 let holdY = 0
 let lastInputT = 0
 let quickShaped = false
+let shapeState: (ShapeResult & { snapX: number; snapY: number }) | null = null
 
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
@@ -586,6 +592,7 @@ surface.addEventListener('pointerdown', (e) => {
   livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
   liveDirty = true
   quickShaped = false
+  shapeState = null
   holdX = e.clientX
   holdY = e.clientY
   lastInputT = performance.now()
@@ -620,6 +627,28 @@ surface.addEventListener('pointermove', (e) => {
     return
   }
   if (!drawing) return
+  // Forme déjà cristallisée : la pointe posée ÉDITE la forme.
+  if (quickShaped && shapeState) {
+    if (shapeState.kind === 'line') {
+      livePoints = linePoints(shapeState.x0, shapeState.y0, e.clientX, e.clientY, shapeState.press)
+    } else {
+      const dyv = e.clientY - shapeState.snapY
+      const dxv = e.clientX - shapeState.snapX
+      const u = Math.exp(-dyv / 250) // monter = agrandir, descendre = rétrécir
+      const h = Math.exp(dxv / 350) // droite = élargir, gauche = aplatir
+      livePoints = ellipsePoints(
+        shapeState.ex,
+        shapeState.ey,
+        Math.max(4, shapeState.rx * u * h),
+        Math.max(4, shapeState.ry * (u / h)),
+        shapeState.a0,
+        shapeState.dir,
+        shapeState.press,
+      )
+    }
+    liveDirty = true
+    return
+  }
   const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : []
   if (coalesced.length > 0) {
     for (const ev of coalesced) {
@@ -636,7 +665,6 @@ surface.addEventListener('pointermove', (e) => {
     holdX = e.clientX
     holdY = e.clientY
     lastInputT = performance.now()
-    quickShaped = false
   }
   liveDirty = true
 })
@@ -886,7 +914,8 @@ app.ticker.add(() => {
     quickShaped = true
     const shaped = quickShape(livePoints)
     if (shaped) {
-      livePoints = shaped
+      livePoints = shaped.points
+      shapeState = { ...shaped, snapX: holdX, snapY: holdY }
       liveDirty = true
     }
   }

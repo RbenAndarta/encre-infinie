@@ -28,6 +28,8 @@ export interface BrushOptions {
   taperStart?: number
   /** Fuseau de fin de trait (px de dessin) — la largeur redescend vers 0. */
   taperEnd?: number
+  /** Embout : 'round' (défaut) ou 'flat' (rectangulaire, façon marqueur). */
+  tip?: 'round' | 'flat'
 }
 
 export interface StrokeGeometry {
@@ -290,6 +292,7 @@ export function tessellateStroke(
   ensureGeometry((m * (JOIN_SEGMENTS + 1) + quads * 4) * 2, m * JOIN_SEGMENTS * 3 + quads * 6)
   const pos = scratchPos
   const idx = scratchIdx
+  const flat = opts.tip === 'flat'
   let v = 0
   let ii = 0
 
@@ -302,38 +305,60 @@ export function tessellateStroke(
     // Le trou d'onglet entre deux quads est proportionnel au rayon (et
     // multiplié par le zoom) : seul le disque systématique est étanche à
     // toutes les épaisseurs et tous les niveaux de zoom.
-    const c = v
-    pos[v * 2] = x
-    pos[v * 2 + 1] = y
-    v++
-    for (let k = 0; k < JOIN_SEGMENTS; k++) {
-      pos[v * 2] = x + COS[k]! * r
-      pos[v * 2 + 1] = y + SIN[k]! * r
+    // Embout plat : pas de disque aux extrémités (le quad est prolongé en
+    // cap carré à la place) — le rendu marqueur du surligneur.
+    const skipDisk = flat && (i === 0 || i === m - 1) && m > 1
+    if (!skipDisk) {
+      const c = v
+      pos[v * 2] = x
+      pos[v * 2 + 1] = y
       v++
-    }
-    for (let k = 0; k < JOIN_SEGMENTS; k++) {
-      idx[ii++] = c
-      idx[ii++] = c + 1 + k
-      idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
+      for (let k = 0; k < JOIN_SEGMENTS; k++) {
+        pos[v * 2] = x + COS[k]! * r
+        pos[v * 2 + 1] = y + SIN[k]! * r
+        v++
+      }
+      for (let k = 0; k < JOIN_SEGMENTS; k++) {
+        idx[ii++] = c
+        idx[ii++] = c + 1 + k
+        idx[ii++] = c + 1 + ((k + 1) % JOIN_SEGMENTS)
+      }
     }
 
     // Quad vers le point suivant.
     if (i < m - 1) {
-      const x2 = subX[i + 1]!
-      const y2 = subY[i + 1]!
-      const dx = x2 - x
-      const dy = y2 - y
+      let x2 = subX[i + 1]!
+      let y2 = subY[i + 1]!
+      let x1 = x
+      let y1 = y
+      const dx0 = x2 - x1
+      const dy0 = y2 - y1
+      const len0 = Math.hypot(dx0, dy0)
+      if (flat && len0 > 0.0005) {
+        // caps carrés : le premier/dernier quad déborde d'un demi-rayon
+        if (i === 0) {
+          x1 -= (dx0 / len0) * r
+          y1 -= (dy0 / len0) * r
+        }
+        if (i === m - 2) {
+          const r2f = subR[i + 1]!
+          x2 += (dx0 / len0) * r2f
+          y2 += (dy0 / len0) * r2f
+        }
+      }
+      const dx = x2 - x1
+      const dy = y2 - y1
       const len = Math.hypot(dx, dy)
       if (len > 0.0005) {
         const nx = -dy / len
         const ny = dx / len
         const r2 = subR[i + 1]!
         const a = v
-        pos[v * 2] = x + nx * r
-        pos[v * 2 + 1] = y + ny * r
+        pos[v * 2] = x1 + nx * r
+        pos[v * 2 + 1] = y1 + ny * r
         v++
-        pos[v * 2] = x - nx * r
-        pos[v * 2 + 1] = y - ny * r
+        pos[v * 2] = x1 - nx * r
+        pos[v * 2 + 1] = y1 - ny * r
         v++
         pos[v * 2] = x2 + nx * r2
         pos[v * 2 + 1] = y2 + ny * r2

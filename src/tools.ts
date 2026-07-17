@@ -30,7 +30,16 @@ const BRUSHES: Record<BrushKind, BrushDef> = {
   pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.35, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4 },
   paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2 },
   tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0 },
-  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: false, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0 },
+  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0 },
+}
+
+const NOMS: Record<ToolKind, string> = {
+  pen: 'Stylo',
+  paint: 'Pinceau',
+  tech: 'Technique',
+  highlight: 'Surligneur',
+  eraser: 'Gomme',
+  lasso: 'Lasso',
 }
 
 const KEYS: Record<string, ToolKind> = {
@@ -70,6 +79,8 @@ export class Tools {
   private streamlineSlider!: HTMLInputElement
   private pressureBtn!: HTMLButtonElement
   private slidersRow!: HTMLDivElement
+  private labelsRow!: HTMLDivElement
+  private nameEl!: HTMLDivElement
 
   /** Paramètres du trait à dessiner avec l'outil courant. */
   brushParams(): {
@@ -80,10 +91,11 @@ export class Tools {
     streamline: number
     taperStart: number
     taperEnd: number
+    tip: 'round' | 'flat'
   } {
     const kind = this.tool
     if (kind === 'eraser' || kind === 'lasso') {
-      return { size: this.settings.pen.size, thinning: 0.35, alpha: 1, pressureOn: true, streamline: 0.3, taperStart: 0, taperEnd: 0 }
+      return { size: this.settings.pen.size, thinning: 0.35, alpha: 1, pressureOn: true, streamline: 0.3, taperStart: 0, taperEnd: 0, tip: 'round' }
     }
     const s = this.settings[kind]
     const d = BRUSHES[kind]
@@ -95,6 +107,8 @@ export class Tools {
       streamline: s.streamline,
       taperStart: d.taperStart * s.size,
       taperEnd: d.taperEnd * s.size,
+      // embout rectangulaire du surligneur, rond partout ailleurs
+      tip: kind === 'highlight' ? 'flat' : 'round',
     }
   }
 
@@ -137,12 +151,28 @@ export class Tools {
     })
     host.appendChild(this.pressureBtn)
 
-    // deux curseurs : taille + opacité
+    // libellés T / O / L au-dessus des curseurs
+    const labels = document.createElement('div')
+    labels.className = 'labels'
+    for (const [txt, title] of [
+      ['T', 'Taille du trait'],
+      ['O', 'Opacité'],
+      ['L', 'Lissage (StreamLine)'],
+    ] as const) {
+      const sp = document.createElement('span')
+      sp.textContent = txt
+      sp.title = title
+      labels.appendChild(sp)
+    }
+    host.appendChild(labels)
+    this.labelsRow = labels
+
+    // trois curseurs : taille + opacité + lissage
     this.slidersRow = document.createElement('div')
     this.slidersRow.className = 'sliders'
     this.sizeSlider = document.createElement('input')
     this.sizeSlider.type = 'range'
-    this.sizeSlider.title = 'Taille'
+    this.sizeSlider.title = 'Taille du trait'
     this.sizeSlider.addEventListener('input', () => {
       const v = Number(this.sizeSlider.value)
       if (this.tool === 'eraser') this.eraserSize = v
@@ -179,6 +209,11 @@ export class Tools {
     }
     host.appendChild(this.slidersRow)
 
+    // nom de l'outil courant, en bas de la barre
+    this.nameEl = document.createElement('div')
+    this.nameEl.className = 'nom-outil'
+    host.appendChild(this.nameEl)
+
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const t = KEYS[e.key]
@@ -197,12 +232,15 @@ export class Tools {
 
   private refreshControls(): void {
     const kind = this.tool
+    this.nameEl.textContent = NOMS[kind]
     if (kind === 'lasso') {
       this.slidersRow.style.display = 'none'
+      this.labelsRow.style.display = 'none'
       this.pressureBtn.style.display = 'none'
       return
     }
     this.slidersRow.style.display = ''
+    this.labelsRow.style.display = kind === 'eraser' ? 'none' : ''
     if (kind === 'eraser') {
       this.pressureBtn.style.display = 'none'
       this.opacitySlider.style.display = 'none'

@@ -11,7 +11,46 @@ function meanPressure(points: number[][]): number {
   return s / points.length
 }
 
-export function quickShape(points: number[][]): number[][] | null {
+export type ShapeResult =
+  | { kind: 'line'; points: number[][]; x0: number; y0: number; press: number }
+  | {
+      kind: 'ellipse'
+      points: number[][]
+      ex: number
+      ey: number
+      rx: number
+      ry: number
+      a0: number
+      dir: number
+      press: number
+    }
+
+export function linePoints(x0: number, y0: number, x1: number, y1: number, press: number): number[][] {
+  const out: number[][] = []
+  for (let i = 0; i <= 16; i++) {
+    out.push([x0 + ((x1 - x0) * i) / 16, y0 + ((y1 - y0) * i) / 16, press])
+  }
+  return out
+}
+
+export function ellipsePoints(
+  ex: number,
+  ey: number,
+  rx: number,
+  ry: number,
+  a0: number,
+  dir: number,
+  press: number,
+): number[][] {
+  const out: number[][] = []
+  for (let i = 0; i <= 64; i++) {
+    const a = a0 + dir * (i / 64) * Math.PI * 2
+    out.push([ex + Math.cos(a) * rx, ey + Math.sin(a) * ry, press])
+  }
+  return out
+}
+
+export function quickShape(points: number[][]): ShapeResult | null {
   const n = points.length
   if (n < 8) return null
   const first = points[0]!
@@ -33,11 +72,13 @@ export function quickShape(points: number[][]): number[][] | null {
       if (d > maxDev) maxDev = d
     }
     if (maxDev < Math.max(10, chord * 0.055)) {
-      const out: number[][] = []
-      for (let i = 0; i <= 16; i++) {
-        out.push([first[0]! + (cx * i) / 16, first[1]! + (cy * i) / 16, press])
+      return {
+        kind: 'line',
+        points: linePoints(first[0]!, first[1]!, last[0]!, last[1]!, press),
+        x0: first[0]!,
+        y0: first[1]!,
+        press,
       }
-      return out
     }
   }
 
@@ -76,12 +117,17 @@ export function quickShape(points: number[][]): number[][] | null {
   if (err < 0.18 && Math.abs(coverage) > Math.PI * 1.5) {
     const a0 = Math.atan2((first[1]! - ey) / ry, (first[0]! - ex) / rx)
     const dir = Math.sign(coverage) || 1
-    const out: number[][] = []
-    for (let i = 0; i <= 64; i++) {
-      const a = a0 + dir * (i / 64) * Math.PI * 2
-      out.push([ex + Math.cos(a) * rx, ey + Math.sin(a) * ry, press])
+    return {
+      kind: 'ellipse',
+      points: ellipsePoints(ex, ey, rx, ry, a0, dir, press),
+      ex,
+      ey,
+      rx,
+      ry,
+      a0,
+      dir,
+      press,
     }
-    return out
   }
   return null
 }
