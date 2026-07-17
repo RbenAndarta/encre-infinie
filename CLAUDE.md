@@ -125,3 +125,12 @@ projet — à METTRE À JOUR à chaque nouveau bug corrigé).
   blend modes (Normal→Multiply→Screen→Add→Overlay), Alpha Lock, gomme pixel.
 - Analyse de vidéos de Reda : `.mov` sur le Bureau → ffmpeg extrait des
   frames vers le scratchpad → Read. Dire « vidéo sur le Bureau » suffit.
+
+**RÉVISION DE CAP (2026-07-18, fin de session)** : les parasites résiduels
+sur ?seed=500000 sont des FLASHS transitoires < 1 s (invisibles sur frames
+échantillonnées à 6 s — vidéo 01.27.05 analysée) = artefacts de chargement
+zone froide/remplissage. Ressenti dégradé pour Reda → la **TRANCHE D
+(continuum de LOD) passe AVANT la vague 3 calques**. Prochaine session :
+1) tranche D (docs/moteur-millions.md §5), protocole 8 zooms + analyse
+vidéo comme validation ; 2) puis vague 3. Pour un diagnostic vidéo fin :
+extraire à 2-4 fps autour du timestamp indiqué par Reda.
