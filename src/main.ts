@@ -63,7 +63,9 @@ function alphaFilterFor(alpha: number): AlphaFilter {
   const key = Math.round(alpha * 20) / 20
   let f = alphaFilters.get(key)
   if (!f) {
-    f = new AlphaFilter({ alpha: key })
+    // antialias + résolution héritée : sans ça, la passe intermédiaire du
+    // filtre crénelle les bords du trait (l'« escalier » vu au zoom).
+    f = new AlphaFilter({ alpha: key, antialias: 'on', resolution: 'inherit' })
     alphaFilters.set(key, f)
   }
   return f
@@ -295,10 +297,12 @@ function makeBrush(pointerType: string): { brush: BrushOptions; alpha: number } 
     brush: {
       size: p.size,
       thinning: p.thinning,
-      // Stylet : pression réelle, streamline léger pour rester collé à la
-      // pointe. Souris/doigt : pression simulée par la vitesse.
-      streamline: pointerType === 'pen' ? 0.2 : 0.35,
+      // StreamLine réglable par brosse (curseur). Stylet : pression réelle ;
+      // souris/doigt : pression simulée par la vitesse.
+      streamline: p.streamline,
       simulatePressure: p.pressureOn ? pointerType !== 'pen' : false,
+      taperStart: p.taperStart,
+      taperEnd: p.taperEnd,
     },
     alpha: p.alpha,
   }

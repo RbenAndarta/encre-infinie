@@ -24,6 +24,10 @@ export interface BrushOptions {
    * pour que les bords restent ronds quand on zoome sur le trait (LOD).
    */
   detail?: number
+  /** Fuseau du début de trait (px de dessin) — la largeur monte de 0 à plein. */
+  taperStart?: number
+  /** Fuseau de fin de trait (px de dessin) — la largeur redescend vers 0. */
+  taperEnd?: number
 }
 
 export interface StrokeGeometry {
@@ -238,7 +242,11 @@ export function tessellateStroke(
   const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
 
   // Passe 1 — centres + rayon par point (pression réelle ou simulée par la
-  // vitesse, même dynamique que perfect-freehand).
+  // vitesse, même dynamique que perfect-freehand), puis fuseaux d'extrémités.
+  const total = pts[n - 1]!.runningLength
+  // Sur un trait court, les fuseaux se réduisent pour ne jamais l'avaler.
+  const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)
+  const tEnd = Math.min(opts.taperEnd ?? 0, total * 0.4)
   let simPressure = 0.5
   let maxR = 0
   for (let i = 0; i < n; i++) {
@@ -252,10 +260,22 @@ export function tessellateStroke(
       simPressure = Math.min(1, simPressure + (rp - simPressure) * (sp / 2))
       pressure = simPressure
     }
-    const r = Math.max(
+    let r = Math.max(
       opts.size * (0.5 - opts.thinning * (0.5 - pressure)),
       opts.minRadius ?? 0.35,
     )
+    if (tStart > 0 && p.runningLength < tStart) {
+      const t = p.runningLength / tStart
+      r *= t * (2 - t)
+    }
+    if (tEnd > 0) {
+      const rem = total - p.runningLength
+      if (rem < tEnd) {
+        const t = rem / tEnd
+        r *= t * (2 - t)
+      }
+    }
+    if (r < 0.05) r = 0.05
     rawR[i] = r
     if (r > maxR) maxR = r
   }

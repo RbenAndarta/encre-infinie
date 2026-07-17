@@ -20,13 +20,17 @@ interface BrushDef {
   thinning: number
   defPressure: boolean
   defOpacity: number
+  defStreamline: number
+  /** fuseaux d'extrémités (× la taille de brosse) */
+  taperStart: number
+  taperEnd: number
 }
 
 const BRUSHES: Record<BrushKind, BrushDef> = {
-  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.35, defPressure: true, defOpacity: 1 },
-  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1 },
-  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1 },
-  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: false, defOpacity: 0.45 },
+  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.35, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4 },
+  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2 },
+  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0 },
+  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: false, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0 },
 }
 
 const KEYS: Record<string, ToolKind> = {
@@ -42,36 +46,55 @@ interface BrushSettings {
   size: number
   opacity: number
   pressure: boolean
+  streamline: number
+}
+
+function defaultsFor(kind: BrushKind): BrushSettings {
+  const d = BRUSHES[kind]
+  return { size: d.def, opacity: d.defOpacity, pressure: d.defPressure, streamline: d.defStreamline }
 }
 
 export class Tools {
   tool: ToolKind = 'pen'
   settings: Record<BrushKind, BrushSettings> = {
-    pen: { size: BRUSHES.pen.def, opacity: 1, pressure: true },
-    paint: { size: BRUSHES.paint.def, opacity: 1, pressure: true },
-    tech: { size: BRUSHES.tech.def, opacity: 1, pressure: false },
-    highlight: { size: BRUSHES.highlight.def, opacity: 0.45, pressure: false },
+    pen: defaultsFor('pen'),
+    paint: defaultsFor('paint'),
+    tech: defaultsFor('tech'),
+    highlight: defaultsFor('highlight'),
   }
   eraserSize = 14
 
   private buttons = new Map<ToolKind, HTMLButtonElement>()
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
+  private streamlineSlider!: HTMLInputElement
   private pressureBtn!: HTMLButtonElement
   private slidersRow!: HTMLDivElement
 
   /** Paramètres du trait à dessiner avec l'outil courant. */
-  brushParams(): { size: number; thinning: number; alpha: number; pressureOn: boolean } {
+  brushParams(): {
+    size: number
+    thinning: number
+    alpha: number
+    pressureOn: boolean
+    streamline: number
+    taperStart: number
+    taperEnd: number
+  } {
     const kind = this.tool
     if (kind === 'eraser' || kind === 'lasso') {
-      return { size: this.settings.pen.size, thinning: 0.35, alpha: 1, pressureOn: true }
+      return { size: this.settings.pen.size, thinning: 0.35, alpha: 1, pressureOn: true, streamline: 0.3, taperStart: 0, taperEnd: 0 }
     }
     const s = this.settings[kind]
+    const d = BRUSHES[kind]
     return {
       size: s.size,
-      thinning: s.pressure ? BRUSHES[kind].thinning : 0,
+      thinning: s.pressure ? d.thinning : 0,
       alpha: s.opacity,
       pressureOn: s.pressure,
+      streamline: s.streamline,
+      taperStart: d.taperStart * s.size,
+      taperEnd: d.taperEnd * s.size,
     }
   }
 
@@ -138,7 +161,19 @@ export class Tools {
       }
       onChange()
     })
-    for (const s of [this.sizeSlider, this.opacitySlider]) {
+    this.streamlineSlider = document.createElement('input')
+    this.streamlineSlider.type = 'range'
+    this.streamlineSlider.title = 'Lissage (StreamLine)'
+    this.streamlineSlider.min = '0'
+    this.streamlineSlider.max = '0.75'
+    this.streamlineSlider.step = '0.05'
+    this.streamlineSlider.addEventListener('input', () => {
+      if (this.tool !== 'eraser' && this.tool !== 'lasso') {
+        this.settings[this.tool].streamline = Number(this.streamlineSlider.value)
+      }
+      onChange()
+    })
+    for (const s of [this.sizeSlider, this.opacitySlider, this.streamlineSlider]) {
       s.addEventListener('pointerdown', (ev) => ev.stopPropagation())
       this.slidersRow.appendChild(s)
     }
@@ -171,6 +206,7 @@ export class Tools {
     if (kind === 'eraser') {
       this.pressureBtn.style.display = 'none'
       this.opacitySlider.style.display = 'none'
+      this.streamlineSlider.style.display = 'none'
       this.sizeSlider.min = '6'
       this.sizeSlider.max = '60'
       this.sizeSlider.step = '1'
@@ -179,6 +215,7 @@ export class Tools {
     }
     this.pressureBtn.style.display = ''
     this.opacitySlider.style.display = ''
+    this.streamlineSlider.style.display = ''
     const d = BRUSHES[kind]
     const s = this.settings[kind]
     this.pressureBtn.classList.toggle('actif', s.pressure)
@@ -187,5 +224,6 @@ export class Tools {
     this.sizeSlider.step = String(d.step)
     this.sizeSlider.value = String(s.size)
     this.opacitySlider.value = String(s.opacity)
+    this.streamlineSlider.value = String(s.streamline)
   }
 }
