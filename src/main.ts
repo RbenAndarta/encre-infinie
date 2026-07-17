@@ -90,7 +90,9 @@ app.stage.addChild(tiles.layer)
 // Moteur chunké expérimental (tranche A) : activé par ?chunks=1, l'ancien
 // moteur par mesh individuel reste le défaut.
 const useChunks = new URLSearchParams(location.search).has('chunks')
-const chunkField = new ChunkField()
+const chunkField = new ChunkField(strokes, (s, detail) =>
+  tessellateStroke(s.points, { ...s.brush, detail }),
+)
 if (useChunks) app.stage.addChild(chunkField.layer)
 const strokesLayer = new Container()
 // L'ordre de création fait foi : zIndex = id de trait, quel que soit l'ordre
@@ -141,7 +143,9 @@ function mountStroke(s: StrokeRec): void {
   // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
   // démontage (le chunk est résident).
   if (useChunks && !s.locked) {
-    if (!chunkField.has(s.id)) chunkField.add(s, geo)
+    if (!chunkField.has(s.id)) {
+      chunkField.add(s, geo, Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6))
+    }
     return
   }
   s.mesh = meshFromGeo(geo, s.color, s.id)
@@ -984,7 +988,11 @@ app.ticker.add(() => {
   }
   // Les chunks se remplissent en différé (file budgétée) : layout chaque
   // frame — un transform par chunk, négligeable.
-  if (useChunks) chunkField.layout(camera)
+  if (useChunks) {
+    chunkField.layout(camera)
+    // recuisson budgétée : ordre de création, LOD, compaction (tranche B)
+    chunkField.maintain(camera, !drawing)
+  }
   processMountQueue()
   retessVisible()
   tiles.update(camera, farMode || mountQueue.length > 0, !drawing)
