@@ -1,0 +1,169 @@
+import { Buffer, BufferUsage, Geometry, Mesh, Shader } from 'pixi.js'
+import type { StrokeGeometry } from './tessellate'
+
+/**
+ * Moteur chunké (tranche A — voir docs/moteur-millions.md) : la géométrie de
+ * centaines de traits fusionnée dans UN mesh par chunk, couleur ET opacité
+ * par sommet (rgba8 prémultiplié), un draw call par chunk. 12 octets/sommet.
+ *
+ * Append incrémental : écriture dans les typed arrays + update partiel des
+ * buffers. Croissance : buffers remplacés (jamais de mutation hasardeuse d'un
+ * mesh en scène au-delà du chemin éprouvé du mesh live). Suppression : les
+ * indices du trait sont dégénérés (0,0,0) — compaction paresseuse plus tard.
+ */
+
+const VERTEX_SRC = /* glsl */ `
+  in vec2 aPosition;
+  in vec4 aColor;
+  out vec4 vColor;
+
+  uniform globalUniforms {
+    mat3 uProjectionMatrix;
+    mat3 uWorldTransformMatrix;
+    vec4 uWorldColorAlpha;
+    vec4 uResolution;
+  };
+
+  void main() {
+    mat3 mvp = uProjectionMatrix * uWorldTransformMatrix;
+    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+    vColor = aColor * uWorldColorAlpha;
+  }
+`
+
+const FRAGMENT_SRC = /* glsl */ `
+  in vec4 vColor;
+  out vec4 finalColor;
+  void main() {
+    finalColor = vColor;
+  }
+`
+
+let sharedShader: Shader | null = null
+function chunkShader(): Shader {
+  if (!sharedShader) {
+    sharedShader = Shader.from({ gl: { vertex: VERTEX_SRC, fragment: FRAGMENT_SRC } })
+  }
+  return sharedShader
+}
+
+/** Emplacement d'un trait dans un chunk (pour suppression/re-tessellation). */
+export interface ChunkSlot {
+  indexStart: number
+  indexCount: number
+  vertexStart: number
+  vertexCount: number
+}
+
+/** rgba8 prémultiplié depuis '#rrggbb' + alpha. */
+export function packColor(hex: string, alpha: number): number {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  const v = m ? parseInt(m[1]!, 16) : 0
+  const a = Math.max(0, Math.min(1, alpha))
+  const r = Math.round(((v >> 16) & 255) * a)
+  const g = Math.round(((v >> 8) & 255) * a)
+  const b = Math.round((v & 255) * a)
+  return (Math.round(a * 255) << 24) | (b << 16) | (g << 8) | r // little-endian ABGR
+}
+
+export class Chunk {
+  mesh: Mesh<Geometry, Shader>
+  private pos: Float32Array
+  private col: Uint32Array
+  private idx: Uint32Array
+  private posBuf: Buffer
+  private colBuf: Buffer
+  private idxBuf: Buffer
+  usedVerts = 0
+  usedIdx = 0
+  /** Sommets/indices morts (traits supprimés) — déclenche la compaction. */
+  deadIdx = 0
+
+  constructor(vertexCapacity = 1 << 13, indexCapacity = 1 << 14) {
+    this.pos = new Float32Array(vertexCapacity * 2)
+    this.col = new Uint32Array(vertexCapacity)
+    this.idx = new Uint32Array(indexCapacity)
+    this.posBuf = new Buffer({
+      data: this.pos,
+      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+    })
+    this.colBuf = new Buffer({
+      data: this.col,
+      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+    })
+    this.idxBuf = new Buffer({
+      data: this.idx,
+      usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
+    })
+    const geometry = new Geometry({
+      attributes: {
+        aPosition: { buffer: this.posBuf, format: 'float32x2' },
+        aColor: { buffer: this.colBuf, format: 'unorm8x4' },
+      },
+      indexBuffer: this.idxBuf,
+    })
+    this.mesh = new Mesh({ geometry, shader: chunkShader() })
+  }
+
+  get vertexCapacity(): number {
+    return this.col.length
+  }
+
+  get indexCapacity(): number {
+    return this.idx.length
+  }
+
+  canFit(geo: StrokeGeometry): boolean {
+    return (
+      this.usedVerts + geo.vertexCount <= this.vertexCapacity &&
+      this.usedIdx + geo.indexCount <= this.indexCapacity
+    )
+  }
+
+  /**
+   * Ajoute un trait tessellé. `positions` du trait sont RELATIVES à l'origine
+   * du chunk (l'appelant fait la conversion). Retourne son emplacement.
+   */
+  append(geo: StrokeGeometry, packedColor: number): ChunkSlot {
+    const vStart = this.usedVerts
+    const iStart = this.usedIdx
+    const vc = geo.vertexCount
+    const ic = geo.indexCount
+    this.pos.set(geo.positions.subarray(0, vc * 2), vStart * 2)
+    this.col.fill(packedColor, vStart, vStart + vc)
+    for (let i = 0; i < ic; i++) {
+      this.idx[iStart + i] = geo.indices[i]! + vStart
+    }
+    this.usedVerts += vc
+    this.usedIdx += ic
+    // upload partiel : uniquement les octets réellement utilisés
+    this.posBuf.update(this.usedVerts * 8)
+    this.colBuf.update(this.usedVerts * 4)
+    this.idxBuf.update(this.usedIdx * 4)
+    this.syncDrawRange()
+    return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc }
+  }
+
+  /** Supprime un trait : ses triangles deviennent dégénérés (invisibles). */
+  clearSlot(slot: ChunkSlot): void {
+    this.idx.fill(0, slot.indexStart, slot.indexStart + slot.indexCount)
+    this.idxBuf.update(this.usedIdx * 4)
+    this.deadIdx += slot.indexCount
+  }
+
+  /** Réécrit la couleur d'un trait (sélection, opacité) sans re-tesseller. */
+  recolorSlot(slot: ChunkSlot, packedColor: number): void {
+    this.col.fill(packedColor, slot.vertexStart, slot.vertexStart + slot.vertexCount)
+    this.colBuf.update(this.usedVerts * 4)
+  }
+
+  private syncDrawRange(): void {
+    // Pixi dessine la taille du buffer d'indices : on borne via data pleine
+    // capacité déjà zérotée (triangles dégénérés en (0,0,0) inoffensifs tant
+    // que le sommet 0 existe) — usedVerts ≥ 1 dès le premier append.
+  }
+
+  destroy(): void {
+    this.mesh.destroy()
+  }
+}

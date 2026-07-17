@@ -97,7 +97,9 @@ skill `perf-hot-path`) sur le diff.
 
 - Vite + TypeScript strict, PixiJS v8, perfect-freehand. Tout MIT/gratuit.
   PAS de Next.js, PAS de tldraw, PAS de SDK canvas propriétaire.
-- Machine cible : MacBook Air 8 Go — sobre en mémoire, tester ici.
+- Machine cible : MacBook Air 8 Go = PLANCHER de conception (tester ici,
+  fluide ici = fluide partout). Budgets mémoire ADAPTATIFS (accord Reda
+  2026-07-17) : quotas élargis automatiquement sur 16 Go et plus.
 - Reda a une tablette Wacom : la pression/robustesse stylet se testent avec
   lui. Mode debug d'entrée : touche `d` (overlay pointerType, pression,
   events/s, points/s, fps).
