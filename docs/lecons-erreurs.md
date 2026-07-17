@@ -1,0 +1,66 @@
+# Leçons & erreurs — à ne JAMAIS reproduire
+
+> Registre vivant de toutes les erreurs commises depuis le début du projet,
+> avec cause racine et règle à appliquer. À relire avant tout chantier moteur
+> ou rendu. Mis à jour : 2026-07-18.
+
+## 1. Géométrie & tessellation
+
+| # | Erreur | Cause racine | Règle |
+|---|---|---|---|
+| 1 | Triangles fantômes + gribouillis rempli en pavé noir | Contour perfect-freehand rempli comme UN polygone via earcut, qui ne gère pas l'auto-intersection | **earcut interdit** sur tout contour de trait ; tessellation ruban (quads + disques), l'auto-recouvrement opaque est invisible |
+| 2 | Cercles « à facettes » au tracé rapide | Points d'entrée espacés reliés en segments droits | Spline (quadratiques par points milieux) avec subdivision **adaptative à l'angle** |
+| 3 | Zigzags voulus arrondis en vagues | Arrondi de spline non borné | Arrondi **adaptatif** : virage doux → complet, pointe brutale → serré (16 px) |
+| 4 | Entailles blanches dans les traits épais / encoches au zoom | Disques de jointure émis seulement > 14° ; le trou d'onglet est ∝ rayon × zoom | Disque à **CHAQUE** point — seule couverture étanche à toute épaisseur et tout zoom |
+| 5 | Petites dents sur les bords au zoom | Disques = 12-gones ; l'erreur polygone/cercle (~3 % du rayon) est multipliée par le zoom | **Toute finesse fixe casse à un certain zoom** → LOD obligatoire (12→96 segments, re-tessellation budgétée) |
+
+## 2. Pixi / GPU (les plus coûteuses en debug)
+
+| # | Erreur | Cause racine | Règle |
+|---|---|---|---|
+| 6 | Crash `alphaMode null` + écrans figés | `mesh.destroy(true)` détruisait les **textures de couleur partagées** | Jamais `destroy(true)` sur un objet portant une ressource partagée |
+| 7 | Crash `updateElement null` récurrent | Pool de meshes recyclés + mutation des buffers d'un mesh en scène → état de batch Pixi corrompu | **Pas de pool de meshes** ; ne jamais muter les buffers d'un mesh monté (sauf le mesh live, jamais démonté) : on **remplace** le mesh ; Pixi ≥ 8.19 |
+| 8 | Chunks : rien ne s'affiche, **zéro erreur console** | Bloc UBO `globalUniforms` au layout incompatible → liaison silencieuse à zéro ; et `#version 300 es` requis dans le fragment | Pour un shader custom : **lire le source de Pixi** (contrat réel : uniformes simples synchronisés par nom, `uTransformMatrix` du mesh au groupe 101) au lieu de deviner l'API |
+| 9 | Chunks invisibles (position 0,0) | Layout seulement sur `camera.dirty`, alors que les chunks se remplissent en différé | Ce qui se remplit en différé se **layoute chaque frame** |
+| 10 | Build cassé (dev OK) | Top-level await sans cible moderne | `vite.config.ts` : target es2022 partout |
+| 11 | Crash au boot (TDZ) | `tools.install()` appelé avant la déclaration de `eraserGfx` | Attention à l'ordre d'initialisation des modules à effets |
+
+## 3. Rendu multi-modes (meshes / tuiles / chunks)
+
+| # | Erreur | Cause racine | Règle |
+|---|---|---|---|
+| 12 | Traits anciens PAR-DESSUS les récents (2×) | Ordre d'ajout à la scène ≠ ordre de création (montage à la demande, retess qui re-addChild) | **L'ordre de création fait foi, toujours** : zIndex = id ; tout chemin de rendu doit le préserver |
+| 13 | Écran blanc au dézoom extrême | Détection « dense » filtrée par taille apparente ; tuiles jetant les traits sub-pixel ; aucun fallback pendant la cuisson | Densité mesurée **sans** filtre ; sub-pixel → 1 quad ; pendant une cuisson, garder l'existant affiché (jamais de trou) |
+| 14 | Le violet qui change de teinte | Tuiles cuisant les traits translucides en opaque → saut de teinte à chaque bascule meshes↔tuiles | Tout mode de rendu doit produire la **même couleur perçue** (opacité pré-mélangée vers le papier dans les tuiles) |
+| 15 | Escalier sur les bords translucides | Passe intermédiaire d'AlphaFilter sans antialiasing | `antialias:'on' + resolution:'inherit'` sur tout filtre |
+| 16 | (EN COURS, tranche B) vieux traits par-dessus la flèche en mode chunks | Ordre intra-chunk = ordre d'**insertion**, or le remplissage différé insère de vieux traits après les nouveaux | Recuisson du chunk **triée par id** quand un append arrive « en retard » |
+| 17 | (EN COURS, tranche B) facettes au zoom en mode chunks | LOD par chunk pas encore implémenté | Pas de bascule de moteur par défaut avant parité LOD |
+
+## 4. Sensation & outils (le juge = la main de Reda)
+
+| # | Erreur | Cause racine | Règle |
+|---|---|---|---|
+| 18 | « La pression ne marche pas » (2×) | Design trop rigide (fidélité EP : pression désactivée) puis plage trop subtile (0,35) | Tout réglage de brosse doit être **réglable par l'utilisateur** ; une réponse imperceptible = inexistante pour la main |
+| 19 | La gomme « efface tout » | Chaque micro-tremblement du clic re-déclenchait un effacement ; tous les traits touchés partaient | Un clic = **un** trait (le dessus) ; seuil de vrai déplacement pour continuer |
+| 20 | UI cryptique (curseur mystère) | Contrôles sans nom ni libellé | Chaque contrôle : libellé + infobulle + nom de l'outil affiché |
+
+## 5. Méthode & tests (méta-leçons)
+
+| # | Erreur | Cause racine | Règle |
+|---|---|---|---|
+| 21 | Heures perdues sur des « bugs » fantômes | Onglet Chrome caché → **rAF suspendu** (zoom figé, écrans noirs) | Tests navigateur : piloter `ticker.update()` manuellement, ne jamais dépendre du rAF |
+| 22 | Ancrage zoom « cassé » dans les tests | Chrome **arrondit clientX/Y à l'entier** sur les événements synthétiques | Les invariants se testent en calcul direct, pas via événements synthétiques fractionnaires |
+| 23 | QuickShape « en échec » au test | Mon geste de test partait du CENTRE du cercle (irréaliste) | Tester avec des **gestes réalistes** ; si la détection échoue, vérifier d'abord les données de test |
+| 24 | Tests sur le canvas persistant de Reda | La persistance rend chaque trait de test permanent | Toujours **annuler (undo) ses traits de test** après un passage sur le canvas réel |
+| 25 | Optimisations prématurées → bugs (pool, disques conditionnels) | Optimiser avant de mesurer | **Simple et correct d'abord** ; optimiser sur mesure, avec bancs (`?seed=`) |
+| 26 | Recommandation de séquencement inversée (calques vs moteur) | Intuition non vérifiée contre les dépendances réelles | Les ordres de chantier se décident par **analyse des dépendances**, et on assume de réviser |
+| 27 | Régression annoncée « corrigée » réapparue sous un autre moteur | Un correctif dans un chemin de rendu ne couvre pas les autres | Toute règle (ordre, couleur, LOD) doit être testée **dans chaque mode de rendu** |
+
+## Réflexes avant chaque chantier
+
+1. Relire ce document + `CLAUDE.md` (anti-patterns du chemin chaud).
+2. Nouveau chemin de rendu = re-vérifier : ordre de création, couleur/opacité
+   identique, LOD, culling, comportement au dézoom extrême.
+3. Nouveau code Pixi bas niveau = lire le source de Pixi d'abord.
+4. Valider au banc (`?seed=100000` / `500000`) ET à la main de Reda —
+   les deux, jamais l'un sans l'autre.
