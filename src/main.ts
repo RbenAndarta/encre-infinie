@@ -1,4 +1,5 @@
-import { AlphaFilter, Application, Container, Graphics, MeshSimple, Texture } from 'pixi.js'
+import { AlphaFilter, Application, Container, Graphics, MeshSimple, Rectangle, Texture } from 'pixi.js'
+import { quickShape } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
 import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
@@ -241,7 +242,7 @@ function layoutMounted(): void {
 const tools = new Tools()
 
 let currentColor: string = COULEURS[0]
-installPalette((c) => {
+const paletteApi = installPalette((c) => {
   currentColor = c
 })
 
@@ -322,6 +323,8 @@ function cancelStroke(): void {
 const nav = installNavigation(surface, camera, {
   isDrawing: () => drawing || erasing || lassoActive || movingSel,
   cancelStroke,
+  undo: () => history.undo(),
+  redo: () => history.redo(),
 })
 
 // --- historique (undo/redo illimité) ---
@@ -508,9 +511,39 @@ function deleteSelection(): void {
 }
 
 // --- entrées pointeur : dispatch par outil ---
+// QuickShape : maintien immobile en fin de geste → forme parfaite.
+let holdX = 0
+let holdY = 0
+let lastInputT = 0
+let quickShaped = false
+
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
-  surface.setPointerCapture(e.pointerId)
+
+  // Pipette : alt+clic prélève la couleur sous le curseur.
+  if (e.altKey) {
+    e.preventDefault()
+    try {
+      const out = app.renderer.extract.pixels({
+        target: app.stage,
+        frame: new Rectangle(e.clientX, e.clientY, 1, 1),
+        resolution: 1,
+      })
+      const d = out.pixels
+      const hex =
+        '#' + [d[0]!, d[1]!, d[2]!].map((v) => v.toString(16).padStart(2, '0')).join('')
+      paletteApi.setColor(hex)
+    } catch {
+      // extraction indisponible : on ignore
+    }
+    return
+  }
+
+  try {
+    surface.setPointerCapture(e.pointerId)
+  } catch {
+    // pointeur déjà relâché (stylet sorti de proximité, événement synthétique)
+  }
   e.preventDefault()
 
   if (tools.tool === 'eraser') {
@@ -552,6 +585,10 @@ surface.addEventListener('pointerdown', (e) => {
   liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
   liveDirty = true
+  quickShaped = false
+  holdX = e.clientX
+  holdY = e.clientY
+  lastInputT = performance.now()
   debug.sample(e, 1)
 })
 
@@ -592,6 +629,14 @@ surface.addEventListener('pointermove', (e) => {
   } else {
     livePoints.push([e.clientX, e.clientY, e.pressure || 0.5])
     debug.sample(e, 1)
+  }
+  // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
+  // tremblement naturel de la pointe)
+  if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > 3) {
+    holdX = e.clientX
+    holdY = e.clientY
+    lastInputT = performance.now()
+    quickShaped = false
   }
   liveDirty = true
 })
@@ -836,6 +881,15 @@ app.ticker.add(() => {
   retessVisible()
   tiles.update(camera, farMode || mountQueue.length > 0, !drawing)
   if (selected.size > 0) drawSelectionBox()
+  // QuickShape : la pointe est immobile depuis > 550 ms → forme parfaite.
+  if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550) {
+    quickShaped = true
+    const shaped = quickShape(livePoints)
+    if (shaped) {
+      livePoints = shaped
+      liveDirty = true
+    }
+  }
   if (drawing && liveDirty) {
     const geo = tessellateStroke(livePoints, liveBrush)
     if (geo.indexCount > 0) {

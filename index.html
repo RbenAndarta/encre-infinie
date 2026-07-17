@@ -73,8 +73,17 @@
         top: 10px;
         right: 12px;
         display: flex;
+        flex-direction: column;
+        align-items: flex-end;
         gap: 8px;
         z-index: 10;
+      }
+      #palette .pastilles {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+        max-width: 220px;
       }
       #palette button {
         width: 26px;
@@ -87,6 +96,55 @@
       #palette button.actif {
         border-color: #4a90d9;
         transform: scale(1.15);
+      }
+      #couleur-actuelle {
+        width: 38px !important;
+        height: 38px !important;
+        border-width: 3px !important;
+      }
+      #selecteur-couleur {
+        background: rgba(255, 255, 255, 0.96);
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        border-radius: 10px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #selecteur-couleur canvas {
+        border-radius: 6px;
+        cursor: crosshair;
+        touch-action: none;
+      }
+      #selecteur-couleur input.teinte {
+        width: 200px;
+      }
+      #selecteur-couleur .ligne {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      #selecteur-couleur .apercu {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        flex: none;
+      }
+      #selecteur-couleur input[type='text'] {
+        width: 84px;
+        font: 12px ui-monospace, monospace;
+        padding: 3px 6px;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        border-radius: 6px;
+      }
+      #selecteur-couleur button {
+        width: auto !important;
+        height: 24px !important;
+        border-radius: 6px !important;
+        font-size: 11px;
+        padding: 0 8px !important;
+        background: #fff;
       }
       #hint {
         position: fixed;

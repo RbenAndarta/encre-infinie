@@ -14,6 +14,10 @@ import type { Camera } from './camera'
 export interface NavHooks {
   isDrawing(): boolean
   cancelStroke(): void
+  /** tap bref à 2 doigts */
+  undo(): void
+  /** tap bref à 3 doigts */
+  redo(): void
 }
 
 export interface Navigation {
@@ -69,8 +73,12 @@ export function installNavigation(
   let lastPX = 0
   let lastPY = 0
 
-  // --- deux doigts tactiles = pan + pincement 1:1 ---
+  // --- deux doigts tactiles = pan + pincement 1:1 ; tap bref 2/3 doigts =
+  // undo/redo (façon Procreate) ---
   const touches = new Map<number, { x: number; y: number }>()
+  let tapMax = 0
+  let tapStart = 0
+  let tapMoved = false
 
   const isMousePan = (e: PointerEvent) =>
     (e.pointerType === 'mouse' || e.pointerType === 'pen') &&
@@ -87,6 +95,12 @@ export function installNavigation(
     }
     if (e.pointerType === 'touch') {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.size === 1) {
+        tapMax = 1
+        tapStart = performance.now()
+        tapMoved = false
+      }
+      if (touches.size > tapMax) tapMax = touches.size
       if (touches.size === 2) hooks.cancelStroke()
     }
   })
@@ -114,6 +128,7 @@ export function installNavigation(
       const ncx = (e.clientX + ox) / 2
       const ncy = (e.clientY + oy) / 2
       const nd = Math.hypot(e.clientX - ox, e.clientY - oy)
+      if (Math.abs(pcx - ncx) + Math.abs(pcy - ncy) > 1.5 || Math.abs(nd - pd) > 3) tapMoved = true
       camera.panDirect(pcx - ncx, pcy - ncy)
       if (pd > 30 && nd > 30) camera.zoomAtDirect(ncx, ncy, nd / pd)
       prev.x = e.clientX
@@ -123,7 +138,14 @@ export function installNavigation(
 
   const release = (e: PointerEvent): void => {
     if (e.pointerId === panPointer) panPointer = -1
-    touches.delete(e.pointerId)
+    if (touches.delete(e.pointerId) && touches.size === 0 && tapMax >= 2) {
+      const dt = performance.now() - tapStart
+      if (!tapMoved && dt < 350) {
+        if (tapMax === 2) hooks.undo()
+        else hooks.redo()
+      }
+      tapMax = 0
+    }
   }
   surface.addEventListener('pointerup', release)
   surface.addEventListener('pointercancel', release)

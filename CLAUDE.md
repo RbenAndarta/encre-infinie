@@ -66,14 +66,16 @@ skill `perf-hot-path`) sur le diff.
 3. **Tenue en charge** — 100 000 traits, culling + tuiles/LOD, HUD fps.
    ✅ (feu vert Reda 2026-07-17 ; quadtree loose, meshes à la demande,
    tuiles raster du champ lointain, zIndex = ordre de création, Pixi 8.19)
-4. **Outils** — gomme, lasso, 4 brosses (Pen, Paint Brush, Technical Pen,
-   Highlighter), taille/couleur, undo-redo illimité. ← **EN COURS**
-   Extension actée avec Reda : système d'outils complet type Procreate,
-   par vagues — voir `docs/recherche-procreate.md` (§6, feuille de route
-   valeur/effort en 3 vagues ; faire tôt : gomme unifiée au moteur de brosse
-   et StreamLine). Opacité + pression réglables par brosse : déjà fait.
-5. **Persistance locale** — IndexedDB, autosave débouncé hors chemin chaud,
-   JSON versionné simple.
+4. **Outils** — LIVRÉ, à valider par Reda : 4 brosses EP + réglages type
+   Procreate (taille/opacité/pression/StreamLine par brosse, taper), gomme
+   au passage, lasso, undo-redo illimité (⌘Z + taps 2/3 doigts), sélecteur
+   couleur HSB/hex + palettes perso (localStorage), pipette alt+clic,
+   QuickShape (maintien = ligne/ellipse parfaite). Suite : vague 3 de
+   `docs/recherche-procreate.md` (calques, fusion) — gomme pixel unifiée
+   repoussée à la vague calques (exige compositing).
+5. **Persistance locale** — LIVRÉ, à valider : IndexedDB versionné, autosave
+   débouncé 800 ms hors chemin chaud, caméra restaurée, purge des effacés au
+   chargement, désactivée en mode ?seed=.
 6. **Reste du manuel EP** — bookmarks + dossiers, export PNG, PDF vectoriel,
    calques, thèmes.
 
