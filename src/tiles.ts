@@ -138,7 +138,7 @@ export class TileField {
           }
           missing++
           // Ancêtre déjà cuit en attendant (plus flou mais présent).
-          for (let up = 1; up <= 5; up++) {
+          for (let up = 1; up <= 2; up++) {
             const ak = `${L - up}:${Math.floor(tx / 2 ** up)}:${Math.floor(ty / 2 ** up)}`
             const anc = this.tiles.get(ak)
             if (anc) {
@@ -163,6 +163,9 @@ export class TileField {
     if (missing > 0) {
       for (const [key, t] of this.tiles) {
         if (shown.has(key)) continue
+        // Jamais plus de 2 niveaux d'écart : au-delà, l'agrandissement ×4+
+        // produit des fantômes flous (les « traits parasites » de Reda).
+        if (Math.abs(t.level - L) > 2) continue
         const ts = 2 ** t.level
         const tw = TILE_PX / ts
         if (t.tx * tw <= wx1 && (t.tx + 1) * tw >= wx0 && t.ty * tw <= wy1 && (t.ty + 1) * tw >= wy0) {

@@ -25,7 +25,7 @@ const MAX_MOUNTED = 3500
 /** Montages (tessellations) max par frame. */
 const MOUNT_BUDGET = 60
 /** Taille apparente plancher (px écran) pour qu'un trait soit monté. */
-const BASE_MIN_PX = 0.75
+const BASE_MIN_PX = 0.2
 
 const app = new Application()
 await app.init({
