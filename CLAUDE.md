@@ -79,6 +79,20 @@ skill `perf-hot-path`) sur le diff.
 6. **Reste du manuel EP** — bookmarks + dossiers, export PNG, PDF vectoriel,
    calques, thèmes.
 
+**Décisions de cap (2026-07-17, avec Reda)** :
+- Les vagues suivantes seront re-planifiées d'après le crawl exhaustif du
+  handbook Procreate → `docs/procreate-handbook/` (tout sauf 3D painting et
+  Animation, ajoutés plus tard). L'UI/UX sera restylée façon Procreate à
+  terme (pour l'instant : outils et cœur d'abord).
+- Chantier moteur « millions de traits vectoriels vivants » (équiv. Fractile
+  web) : conception dans `docs/moteur-millions.md`. Séquencement RÉVISÉ après
+  conception (à confirmer par Reda) : le moteur chunké PRÉCÈDE la vague 3
+  calques, mais conçu calque-aware (seam « un render target par calque »
+  stubé dès les tranches A/B) — bâtir les calques sur l'engine actuel
+  multiplierait un coût déjà limitant puis imposerait la réécriture. Point
+  ressenti à trancher avec Reda : retrait de l'AlphaFilter → léger
+  assombrissement du surligneur sur ses auto-recouvrements.
+
 ## Stack & contraintes
 
 - Vite + TypeScript strict, PixiJS v8, perfect-freehand. Tout MIT/gratuit.
