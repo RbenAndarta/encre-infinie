@@ -33,8 +33,8 @@
 | 13 | Écran blanc au dézoom extrême | Détection « dense » filtrée par taille apparente ; tuiles jetant les traits sub-pixel ; aucun fallback pendant la cuisson | Densité mesurée **sans** filtre ; sub-pixel → 1 quad ; pendant une cuisson, garder l'existant affiché (jamais de trou) |
 | 14 | Le violet qui change de teinte | Tuiles cuisant les traits translucides en opaque → saut de teinte à chaque bascule meshes↔tuiles | Tout mode de rendu doit produire la **même couleur perçue** (opacité pré-mélangée vers le papier dans les tuiles) |
 | 15 | Escalier sur les bords translucides | Passe intermédiaire d'AlphaFilter sans antialiasing | `antialias:'on' + resolution:'inherit'` sur tout filtre |
-| 16 | (EN COURS, tranche B) vieux traits par-dessus la flèche en mode chunks | Ordre intra-chunk = ordre d'**insertion**, or le remplissage différé insère de vieux traits après les nouveaux | Recuisson du chunk **triée par id** quand un append arrive « en retard » |
-| 17 | (EN COURS, tranche B) facettes au zoom en mode chunks | LOD par chunk pas encore implémenté | Pas de bascule de moteur par défaut avant parité LOD |
+| 16 | CORRIGÉ (tranche B) — vieux traits par-dessus la flèche en mode chunks | Ordre intra-chunk = ordre d'**insertion**, or le remplissage différé insère de vieux traits après les nouveaux | Recuisson du chunk **triée par id** quand un append arrive « en retard » |
+| 17 | CORRIGÉ (tranche B) — facettes au zoom en mode chunks | LOD par chunk pas encore implémenté | Pas de bascule de moteur par défaut avant parité LOD |
 
 ## 4. Sensation & outils (le juge = la main de Reda)
 
