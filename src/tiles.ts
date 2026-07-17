@@ -33,6 +33,22 @@ interface ColorBatch {
   idx: number[]
 }
 
+/**
+ * Approximation de l'opacité dans les tuiles : couleur pré-mélangée vers le
+ * papier. Exact au-dessus du papier, approché au-dessus d'encre — mais la
+ * teinte ne SAUTE plus quand la vue bascule meshes ↔ tuiles.
+ */
+function mixToPaper(hex: string, alpha: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m || alpha >= 1) return hex
+  const v = parseInt(m[1]!, 16)
+  const mix = (c: number, p: number) => Math.round(c * alpha + p * (1 - alpha))
+  const r = mix((v >> 16) & 255, 0xf7)
+  const g = mix((v >> 8) & 255, 0xf5)
+  const b = mix(v & 255, 0xf0)
+  return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')
+}
+
 interface BakeJob {
   key: string
   level: number
@@ -221,10 +237,12 @@ export class TileField {
     const bx = (rec.originX - ox) * s
     const by = (rec.originY - oy) * s
     const half = Math.max(rec.brush.size * sc, 0.9) / 2
-    let batch = job.byColor.get(rec.color)
+    // clef de lot = couleur résolue (opacité pré-mélangée vers le papier)
+    const key = rec.alpha < 1 ? mixToPaper(rec.color, Math.round(rec.alpha * 20) / 20) : rec.color
+    let batch = job.byColor.get(key)
     if (!batch) {
       batch = { pos: [], idx: [] }
-      job.byColor.set(rec.color, batch)
+      job.byColor.set(key, batch)
     }
     const pos = batch.pos
     const idx = batch.idx
