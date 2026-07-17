@@ -80,10 +80,10 @@ skill `perf-hot-path`) sur le diff.
    calques, thèmes.
 
 **Décisions de cap (2026-07-17, avec Reda)** :
-- Les vagues suivantes seront re-planifiées d'après le crawl exhaustif du
-  handbook Procreate → `docs/procreate-handbook/` (tout sauf 3D painting et
-  Animation, ajoutés plus tard). L'UI/UX sera restylée façon Procreate à
-  terme (pour l'instant : outils et cœur d'abord).
+- Feuille de route re-planifiée : voir `docs/plan-vagues.md` (moteur chunké
+  → calques → sensation/entrée pro → couleurs avancées → sélections/
+  transform → gallery/format natif → texte/guides → adjustments → thème
+  Procreate). Sources : `docs/procreate-handbook/` (12 sections analysées).
 - Chantier moteur « millions de traits vectoriels vivants » (équiv. Fractile
   web) : conception dans `docs/moteur-millions.md`. Séquencement RÉVISÉ après
   conception (à confirmer par Reda) : le moteur chunké PRÉCÈDE la vague 3
