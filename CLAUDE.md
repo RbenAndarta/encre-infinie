@@ -68,6 +68,10 @@ skill `perf-hot-path`) sur le diff.
    tuiles raster du champ lointain, zIndex = ordre de création, Pixi 8.19)
 4. **Outils** — gomme, lasso, 4 brosses (Pen, Paint Brush, Technical Pen,
    Highlighter), taille/couleur, undo-redo illimité. ← **EN COURS**
+   Extension actée avec Reda : système d'outils complet type Procreate,
+   par vagues — voir `docs/recherche-procreate.md` (§6, feuille de route
+   valeur/effort en 3 vagues ; faire tôt : gomme unifiée au moteur de brosse
+   et StreamLine). Opacité + pression réglables par brosse : déjà fait.
 5. **Persistance locale** — IndexedDB, autosave débouncé hors chemin chaud,
    JSON versionné simple.
 6. **Reste du manuel EP** — bookmarks + dossiers, export PNG, PDF vectoriel,
