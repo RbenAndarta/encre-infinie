@@ -28,6 +28,16 @@ Le juge de paix de ce projet n'est pas la CI : c'est la main de Reda. Une
    jour la ligne « EN COURS » de l'ordre de construction dans CLAUDE.md, puis
    annoncer l'étape suivante.
 
+## Protocole « 8 zooms » (obligatoire pour tout changement moteur/rendu)
+
+Reproduire le geste de Reda en frames pilotées (`ticker.update`) : dessiner
+→ zoomer ×8 → dessiner → … sur 8 niveaux (zoom cumulé ~×10^7), en alternant
+TOUTES les brosses en place + gomme (+ lasso/QuickShape si concernés), puis
+remontée complète jusqu'à la vue globale. Vérifier à chaque palier : bords
+lisses (LOD), ordre d'empilement stable (rien ne « bouge »), cohérence des
+couleurs entre modes de rendu, console propre. Adapter la liste d'outils
+testés à chaque nouvel outil ajouté.
+
 ## Interdits
 
 - Déclarer une étape finie sur la seule foi de tests automatiques.
