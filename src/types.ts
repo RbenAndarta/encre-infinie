@@ -2,6 +2,8 @@ import type { MeshSimple } from 'pixi.js'
 import type { BrushOptions } from './tessellate'
 
 export interface StrokeRec {
+  /** Numéro de création — fait foi pour l'ordre d'empilement, toujours. */
+  id: number
   /** Mesh monté, ou null si le trait est hors vue (dormant). */
   mesh: MeshSimple | null
   /** Origine monde (f64, relative à l'origine flottante). */

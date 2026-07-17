@@ -68,6 +68,9 @@ const index = new SpatialIndex<StrokeRec>(strokes)
 const tiles = new TileField(app.renderer, index, strokes, textureFor)
 app.stage.addChild(tiles.layer)
 const strokesLayer = new Container()
+// L'ordre de création fait foi : zIndex = id de trait, quel que soit l'ordre
+// de montage/démontage/re-tessellation.
+strokesLayer.sortableChildren = true
 app.stage.addChild(strokesLayer)
 
 /**
@@ -75,7 +78,7 @@ app.stage.addChild(strokesLayer)
  * scène (hors trait live) : l'état de batch interne de Pixi se désynchronise
  * quand la taille change — on remplace le mesh entier à la place.
  */
-function meshFromGeo(geo: StrokeGeometry, color: string): MeshSimple {
+function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSimple {
   const mesh = new MeshSimple({
     texture: textureFor(color),
     vertices: geo.positions.slice(0, geo.vertexCount * 2),
@@ -83,6 +86,7 @@ function meshFromGeo(geo: StrokeGeometry, color: string): MeshSimple {
     indices: geo.indices.slice(0, geo.indexCount),
   })
   mesh.autoUpdate = false
+  mesh.zIndex = zIndex
   return mesh
 }
 
@@ -112,7 +116,7 @@ function layoutStroke(s: StrokeRec): void {
 function mountStroke(s: StrokeRec): void {
   const geo = tessellateStroke(s.points, tessOptionsFor(s))
   if (geo.indexCount === 0) return
-  s.mesh = meshFromGeo(geo, s.color)
+  s.mesh = meshFromGeo(geo, s.color, s.id)
   s.tessAtZoom = camera.zoom
   strokesLayer.addChild(s.mesh)
   layoutStroke(s)
@@ -330,6 +334,7 @@ function addStroke(
   const wx1 = originX + (maxX + m) / drawZoom
   const wy1 = originY + (maxY + m) / drawZoom
   const rec: StrokeRec = {
+    id: strokes.length,
     mesh: null,
     originX,
     originY,
@@ -406,7 +411,7 @@ function retessVisible(): void {
     if (geo.indexCount > 0) {
       strokesLayer.removeChild(s.mesh)
       s.mesh.destroy()
-      s.mesh = meshFromGeo(geo, s.color)
+      s.mesh = meshFromGeo(geo, s.color, s.id)
       strokesLayer.addChild(s.mesh)
       layoutStroke(s)
       s.tessAtZoom = camera.zoom

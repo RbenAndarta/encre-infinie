@@ -196,6 +196,7 @@ export class TileField {
     this.index.query(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s, (id) => {
       if (ids.length < MAX_STROKES_PER_TILE) ids.push(id)
     })
+    ids.sort((a, b) => a - b) // ordre de création = ordre d'empilement
     this.job = { key: `${level}:${tx}:${ty}`, level, tx, ty, ids, cursor: 0, byColor: new Map() }
   }
 
