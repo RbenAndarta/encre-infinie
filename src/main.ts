@@ -8,6 +8,7 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
+import { ChunkField } from './chunkfield'
 import { Tools } from './tools'
 import { History } from './history'
 import { Persistence } from './persist'
@@ -86,6 +87,11 @@ const index = new SpatialIndex<StrokeRec>(strokes)
 
 const tiles = new TileField(app.renderer, index, strokes, textureFor)
 app.stage.addChild(tiles.layer)
+// Moteur chunké expérimental (tranche A) : activé par ?chunks=1, l'ancien
+// moteur par mesh individuel reste le défaut.
+const useChunks = new URLSearchParams(location.search).has('chunks')
+const chunkField = new ChunkField()
+if (useChunks) app.stage.addChild(chunkField.layer)
 const strokesLayer = new Container()
 // L'ordre de création fait foi : zIndex = id de trait, quel que soit l'ordre
 // de montage/démontage/re-tessellation.
@@ -132,6 +138,12 @@ const selected = new Set<StrokeRec>()
 function mountStroke(s: StrokeRec): void {
   const geo = tessellateStroke(s.points, tessOptionsFor(s))
   if (geo.indexCount === 0) return
+  // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
+  // démontage (le chunk est résident).
+  if (useChunks && !s.locked) {
+    if (!chunkField.has(s.id)) chunkField.add(s, geo)
+    return
+  }
   s.mesh = meshFromGeo(geo, s.color, s.id)
   if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   if (selected.has(s)) s.mesh.alpha = 0.55
@@ -172,7 +184,7 @@ function refreshVisible(): void {
       const s = strokes[id]!
       if (s.locked) return // traités à part (taille écran constante)
       s.epoch = epoch
-      if (!s.mesh && !s.queued) {
+      if (!s.queued && !(useChunks ? chunkField.has(s.id) : !!s.mesh)) {
         s.queued = true
         mountQueue.push(s)
       }
@@ -220,11 +232,21 @@ function refreshVisible(): void {
 }
 
 function processMountQueue(): void {
-  let budget = MOUNT_BUDGET
+  // Mode chunké : pas de coût scène par trait — seul le coût de tessellation
+  // borne le budget, on remplit plus vite.
+  let budget = useChunks ? 150 : MOUNT_BUDGET
   while (budget > 0 && mountQueue.length > 0) {
     const s = mountQueue.pop()!
     s.queued = false
-    if (s.epoch !== epoch || s.mesh || s.deleted) continue
+    if (s.epoch !== epoch || s.deleted) continue
+    if (useChunks && !s.locked) {
+      if (!chunkField.has(s.id)) {
+        mountStroke(s)
+        budget--
+      }
+      continue // résident en chunk : pas de liste mounted, pas de démontage
+    }
+    if (s.mesh) continue
     if (mounted.length >= MAX_MOUNTED * 1.2) break // garde-fou dur
     mountStroke(s)
     if (s.mesh) {
@@ -334,6 +356,7 @@ function removeStroke(id: number): void {
   if (s.deleted) return
   s.deleted = true
   index.remove(id)
+  if (useChunks) chunkField.remove(id)
   unmountStroke(s)
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
@@ -358,6 +381,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     const s = strokes[id]!
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     index.remove(id)
+    if (useChunks) chunkField.remove(id) // re-inséré à la nouvelle cellule via refresh
     s.originX += dx
     s.originY += dy
     s.wx0 += dx
@@ -456,9 +480,32 @@ function strokeToScreen(s: StrokeRec, i: number): [number, number] {
   return [sx + s.points[i * 3]! * sc, sy + s.points[i * 3 + 1]! * sc]
 }
 
+function selectionCandidates(poly: number[]): StrokeRec[] {
+  if (!useChunks) return mounted
+  // Mode chunké : pas de liste « mounted » — candidats via l'index spatial
+  // sur la bbox monde du polygone de lasso.
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let i = 0; i < poly.length; i += 2) {
+    if (poly[i]! < x0) x0 = poly[i]!
+    if (poly[i]! > x1) x1 = poly[i]!
+    if (poly[i + 1]! < y0) y0 = poly[i + 1]!
+    if (poly[i + 1]! > y1) y1 = poly[i + 1]!
+  }
+  const [wx0, wy0] = camera.screenToWorld(x0, y0)
+  const [wx1, wy1] = camera.screenToWorld(x1, y1)
+  const out: StrokeRec[] = []
+  index.query(wx0, wy0, wx1, wy1, 0, (id) => {
+    if (out.length < 20000) out.push(strokes[id]!)
+  })
+  return out
+}
+
 function selectByLasso(poly: number[]): void {
   clearSelection()
-  for (const s of mounted) {
+  for (const s of selectionCandidates(poly)) {
     if (s.deleted) continue
     const n = s.points.length / 3
     const step = Math.max(1, Math.floor(n / 10))
@@ -467,6 +514,7 @@ function selectByLasso(poly: number[]): void {
       if (pointInPoly(sx, sy, poly)) {
         selected.add(s)
         if (s.mesh) s.mesh.alpha = 0.55
+        if (useChunks) chunkField.recolor(s.id, s.color, s.alpha * 0.45)
         break
       }
     }
@@ -476,6 +524,7 @@ function selectByLasso(poly: number[]): void {
 function clearSelection(): void {
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
+    if (useChunks) chunkField.recolor(s.id, s.color, s.alpha)
   }
   selected.clear()
   selGfx.clear()
@@ -933,6 +982,9 @@ app.ticker.add(() => {
     camera.dirty = false
     persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
   }
+  // Les chunks se remplissent en différé (file budgétée) : layout chaque
+  // frame — un transform par chunk, négligeable.
+  if (useChunks) chunkField.layout(camera)
   processMountQueue()
   retessVisible()
   tiles.update(camera, farMode || mountQueue.length > 0, !drawing)
@@ -1008,5 +1060,6 @@ window.addEventListener('keydown', (e) => {
   index,
   tools,
   history,
+  chunkField,
   state: () => ({ farMode, mounted: mounted.length, queue: mountQueue.length, selection: selected.size }),
 }

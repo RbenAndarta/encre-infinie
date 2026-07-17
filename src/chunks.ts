@@ -12,26 +12,29 @@ import type { StrokeGeometry } from './tessellate'
  * indices du trait sont dégénérés (0,0,0) — compaction paresseuse plus tard.
  */
 
-const VERTEX_SRC = /* glsl */ `
+// Contrat GL du pipe Mesh de Pixi v8 : uniformes simples synchronisés par
+// nom depuis les bind groups 100 (globaux) et 101 (locaux — uTransformMatrix
+// est le transform du mesh, donc du chunk).
+const VERTEX_SRC = /* glsl */ `#version 300 es
+  precision highp float;
   in vec2 aPosition;
   in vec4 aColor;
   out vec4 vColor;
 
-  uniform globalUniforms {
-    mat3 uProjectionMatrix;
-    mat3 uWorldTransformMatrix;
-    vec4 uWorldColorAlpha;
-    vec4 uResolution;
-  };
+  uniform mat3 uProjectionMatrix;
+  uniform mat3 uWorldTransformMatrix;
+  uniform vec4 uWorldColorAlpha;
+  uniform mat3 uTransformMatrix;
 
   void main() {
-    mat3 mvp = uProjectionMatrix * uWorldTransformMatrix;
+    mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
     gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
     vColor = aColor * uWorldColorAlpha;
   }
 `
 
-const FRAGMENT_SRC = /* glsl */ `
+const FRAGMENT_SRC = /* glsl */ `#version 300 es
+  precision mediump float;
   in vec4 vColor;
   out vec4 finalColor;
   void main() {
