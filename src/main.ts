@@ -9,6 +9,7 @@ import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { Tools } from './tools'
 import { History } from './history'
+import { Persistence } from './persist'
 import type { StrokeRec } from './types'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
@@ -335,6 +336,7 @@ function removeStroke(id: number): void {
   selected.delete(s)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
+  persist.markDirty(id)
 }
 
 function restoreStroke(id: number): void {
@@ -344,6 +346,7 @@ function restoreStroke(id: number): void {
   index.insert(id)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
+  persist.markDirty(id)
 }
 
 function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = true): void {
@@ -360,6 +363,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     index.insert(id)
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     if (s.mesh) layoutStroke(s)
+    persist.markDirty(id)
   }
   camera.dirty = true
 }
@@ -676,6 +680,7 @@ function endStroke(): void {
     if (recentStrokes.length > 64) recentStrokes.shift()
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     history.push({ type: 'add', id: rec.id })
+    persist.markDirty(rec.id)
   }
   livePoints = []
   liveMesh.visible = false
@@ -751,11 +756,29 @@ function retessVisible(): void {
   }
 }
 
-// --- semis de test : ?seed=100000 ---
+// --- persistance locale (désactivée en mode semis) + semis de test ---
+const persist = new Persistence((id) => {
+  const s = strokes[id]
+  if (!s) return null
+  return {
+    v: 1,
+    id: s.id,
+    ox: s.originX,
+    oy: s.originY,
+    drawZoom: s.drawZoom,
+    brush: s.brush,
+    color: s.color,
+    locked: s.locked,
+    alpha: s.alpha,
+    deleted: s.deleted,
+    points: s.points,
+  }
+})
 {
   const param = new URLSearchParams(location.search).get('seed')
   const count = param ? Math.min(1_000_000, Math.max(0, Number(param) || 0)) : 0
   if (count > 0) {
+    persist.enabled = false
     const t0 = performance.now()
     const brush: BrushOptions = { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false }
     for (const s of generateSeed(count)) {
@@ -763,6 +786,23 @@ function retessVisible(): void {
     }
     camera.dirty = true
     console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
+  } else {
+    try {
+      const { strokes: saved, camera: savedCam } = await persist.init()
+      for (const r of saved) {
+        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha)
+      }
+      if (savedCam) {
+        camera.x = camera.tx = savedCam.x
+        camera.y = camera.ty = savedCam.y
+        camera.zoom = camera.tzoom = savedCam.zoom
+      }
+      camera.dirty = true
+      if (saved.length > 0) console.log(`[encre] canvas restauré : ${saved.length} traits`)
+    } catch (err) {
+      console.warn('[encre] persistance indisponible', err)
+      persist.enabled = false
+    }
   }
 }
 
@@ -781,6 +821,7 @@ app.ticker.add(() => {
       s.wx1 -= shift.dx
       s.wy0 -= shift.dy
       s.wy1 -= shift.dy
+      persist.markDirty(s.id) // l'origine flottante change le repère persisté
     }
     index.shift(shift.dx, shift.dy)
     tiles.clear()
@@ -789,6 +830,7 @@ app.ticker.add(() => {
     refreshVisible()
     layoutMounted()
     camera.dirty = false
+    persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
   }
   processMountQueue()
   retessVisible()
