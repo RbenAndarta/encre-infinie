@@ -377,6 +377,8 @@ const history = new History({ removeStroke, restoreStroke, moveStrokes })
 // --- gomme : efface le trait au premier passage ---
 let erasing = false
 let eraseHits: number[] = []
+let lastEraseX = 0
+let lastEraseY = 0
 
 function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): boolean {
   const lx = (wx - s.originX) * s.drawZoom
@@ -521,7 +523,18 @@ let holdX = 0
 let holdY = 0
 let lastInputT = 0
 let quickShaped = false
-let shapeState: (ShapeResult & { snapX: number; snapY: number }) | null = null
+let shapeState:
+  | (ShapeResult & {
+      snapX: number
+      snapY: number
+      rot: number
+      rotating: boolean
+      rotStart: number
+      rotBase: number
+      curRx: number
+      curRy: number
+    })
+  | null = null
 
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
@@ -555,6 +568,8 @@ surface.addEventListener('pointerdown', (e) => {
   if (tools.tool === 'eraser') {
     erasing = true
     eraseHits = []
+    lastEraseX = e.clientX
+    lastEraseY = e.clientY
     eraseAt(e.clientX, e.clientY)
     return
   }
@@ -602,7 +617,13 @@ surface.addEventListener('pointerdown', (e) => {
 surface.addEventListener('pointermove', (e) => {
   if (tools.tool === 'eraser') {
     updateEraserCursor(e.clientX, e.clientY)
-    if (erasing) eraseAt(e.clientX, e.clientY)
+    // Un clic = UN trait effacé. En glissant, on n'efface à nouveau qu'après
+    // un vrai déplacement — le tremblement du clic n'emporte plus la pile.
+    if (erasing && Math.hypot(e.clientX - lastEraseX, e.clientY - lastEraseY) > Math.max(6, tools.eraserSize * 0.6)) {
+      lastEraseX = e.clientX
+      lastEraseY = e.clientY
+      eraseAt(e.clientX, e.clientY)
+    }
     return
   }
   if (movingSel) {
@@ -629,22 +650,29 @@ surface.addEventListener('pointermove', (e) => {
   if (!drawing) return
   // Forme déjà cristallisée : la pointe posée ÉDITE la forme.
   if (quickShaped && shapeState) {
-    if (shapeState.kind === 'line') {
-      livePoints = linePoints(shapeState.x0, shapeState.y0, e.clientX, e.clientY, shapeState.press)
+    const st = shapeState
+    if (st.kind === 'line') {
+      livePoints = linePoints(st.x0, st.y0, e.clientX, e.clientY, st.press)
+    } else if (e.shiftKey || e.ctrlKey) {
+      // Shift/Ctrl maintenu : la pointe fait TOURNER la forme autour de son
+      // centre (l'orientation demandée par Reda).
+      const a = Math.atan2(e.clientY - st.ey, e.clientX - st.ex)
+      if (!st.rotating) {
+        st.rotating = true
+        st.rotStart = a
+        st.rotBase = st.rot
+      }
+      st.rot = st.rotBase + (a - st.rotStart)
+      livePoints = ellipsePoints(st.ex, st.ey, st.curRx, st.curRy, st.a0, st.dir, st.press, st.rot)
     } else {
-      const dyv = e.clientY - shapeState.snapY
-      const dxv = e.clientX - shapeState.snapX
+      st.rotating = false
+      const dyv = e.clientY - st.snapY
+      const dxv = e.clientX - st.snapX
       const u = Math.exp(-dyv / 250) // monter = agrandir, descendre = rétrécir
       const h = Math.exp(dxv / 350) // droite = élargir, gauche = aplatir
-      livePoints = ellipsePoints(
-        shapeState.ex,
-        shapeState.ey,
-        Math.max(4, shapeState.rx * u * h),
-        Math.max(4, shapeState.ry * (u / h)),
-        shapeState.a0,
-        shapeState.dir,
-        shapeState.press,
-      )
+      st.curRx = Math.max(4, st.rx * u * h)
+      st.curRy = Math.max(4, st.ry * (u / h))
+      livePoints = ellipsePoints(st.ex, st.ey, st.curRx, st.curRy, st.a0, st.dir, st.press, st.rot)
     }
     liveDirty = true
     return
@@ -915,7 +943,17 @@ app.ticker.add(() => {
     const shaped = quickShape(livePoints)
     if (shaped) {
       livePoints = shaped.points
-      shapeState = { ...shaped, snapX: holdX, snapY: holdY }
+      shapeState = {
+        ...shaped,
+        snapX: holdX,
+        snapY: holdY,
+        rot: 0,
+        rotating: false,
+        rotStart: 0,
+        rotBase: 0,
+        curRx: shaped.kind === 'ellipse' ? shaped.rx : 0,
+        curRy: shaped.kind === 'ellipse' ? shaped.ry : 0,
+      }
       liveDirty = true
     }
   }

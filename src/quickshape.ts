@@ -41,11 +41,16 @@ export function ellipsePoints(
   a0: number,
   dir: number,
   press: number,
+  rot = 0,
 ): number[][] {
+  const cr = Math.cos(rot)
+  const sr = Math.sin(rot)
   const out: number[][] = []
   for (let i = 0; i <= 64; i++) {
     const a = a0 + dir * (i / 64) * Math.PI * 2
-    out.push([ex + Math.cos(a) * rx, ey + Math.sin(a) * ry, press])
+    const px = Math.cos(a) * rx
+    const py = Math.sin(a) * ry
+    out.push([ex + px * cr - py * sr, ey + px * sr + py * cr, press])
   }
   return out
 }
