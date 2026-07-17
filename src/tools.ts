@@ -1,8 +1,10 @@
 import type { BrushKind } from './types'
 
 /**
- * Barre d'outils DOM (hors chemin chaud) : 4 brosses façon EP, gomme, lasso,
- * curseur de taille par outil. Raccourcis : p/b/t/h brosses, e gomme, v lasso.
+ * Barre d'outils DOM (hors chemin chaud) : 4 brosses façon EP, gomme, lasso.
+ * Chaque brosse a ses réglages (esprit Procreate) : taille, opacité, et
+ * pression activable/désactivable. Raccourcis : p/b/t/h brosses, e gomme,
+ * v lasso.
  */
 
 export type ToolKind = BrushKind | 'eraser' | 'lasso'
@@ -14,15 +16,17 @@ interface BrushDef {
   max: number
   step: number
   def: number
+  /** réponse à la pression quand elle est activée */
+  thinning: number
+  defPressure: boolean
+  defOpacity: number
 }
 
-/** Comportements façon EP : Pen stable, Paint Brush très sensible à la
- *  pression, Technical Pen constant (13 tailles), Highlighter translucide. */
 const BRUSHES: Record<BrushKind, BrushDef> = {
-  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6 },
-  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12 },
-  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5 },
-  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22 },
+  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.35, defPressure: true, defOpacity: 1 },
+  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1 },
+  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1 },
+  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: false, defOpacity: 0.45 },
 }
 
 const KEYS: Record<string, ToolKind> = {
@@ -34,32 +38,40 @@ const KEYS: Record<string, ToolKind> = {
   v: 'lasso',
 }
 
+interface BrushSettings {
+  size: number
+  opacity: number
+  pressure: boolean
+}
+
 export class Tools {
   tool: ToolKind = 'pen'
-  sizes: Record<BrushKind, number> = {
-    pen: BRUSHES.pen.def,
-    paint: BRUSHES.paint.def,
-    tech: BRUSHES.tech.def,
-    highlight: BRUSHES.highlight.def,
+  settings: Record<BrushKind, BrushSettings> = {
+    pen: { size: BRUSHES.pen.def, opacity: 1, pressure: true },
+    paint: { size: BRUSHES.paint.def, opacity: 1, pressure: true },
+    tech: { size: BRUSHES.tech.def, opacity: 1, pressure: false },
+    highlight: { size: BRUSHES.highlight.def, opacity: 0.45, pressure: false },
   }
   eraserSize = 14
 
   private buttons = new Map<ToolKind, HTMLButtonElement>()
-  private slider!: HTMLInputElement
+  private sizeSlider!: HTMLInputElement
+  private opacitySlider!: HTMLInputElement
+  private pressureBtn!: HTMLButtonElement
+  private slidersRow!: HTMLDivElement
 
-  /** Paramètres de pinceau du trait à dessiner. */
-  brushParams(): { size: number; thinning: number; alpha: number; pressureFromPen: boolean } {
-    switch (this.tool) {
-      case 'pen':
-        return { size: this.sizes.pen, thinning: 0.35, alpha: 1, pressureFromPen: true }
-      case 'paint':
-        return { size: this.sizes.paint, thinning: 0.8, alpha: 1, pressureFromPen: true }
-      case 'tech':
-        return { size: this.sizes.tech, thinning: 0, alpha: 1, pressureFromPen: false }
-      case 'highlight':
-        return { size: this.sizes.highlight, thinning: 0, alpha: 0.45, pressureFromPen: false }
-      default:
-        return { size: this.sizes.pen, thinning: 0.35, alpha: 1, pressureFromPen: true }
+  /** Paramètres du trait à dessiner avec l'outil courant. */
+  brushParams(): { size: number; thinning: number; alpha: number; pressureOn: boolean } {
+    const kind = this.tool
+    if (kind === 'eraser' || kind === 'lasso') {
+      return { size: this.settings.pen.size, thinning: 0.35, alpha: 1, pressureOn: true }
+    }
+    const s = this.settings[kind]
+    return {
+      size: s.size,
+      thinning: s.pressure ? BRUSHES[kind].thinning : 0,
+      alpha: s.opacity,
+      pressureOn: s.pressure,
     }
   }
 
@@ -87,17 +99,50 @@ export class Tools {
       this.buttons.set(kind, b)
     }
 
-    this.slider = document.createElement('input')
-    this.slider.type = 'range'
-    this.slider.title = 'Taille'
-    this.slider.addEventListener('input', () => {
-      const v = Number(this.slider.value)
-      if (this.tool === 'eraser') this.eraserSize = v
-      else if (this.tool !== 'lasso') this.sizes[this.tool] = v
+    // pression on/off pour la brosse courante
+    this.pressureBtn = document.createElement('button')
+    this.pressureBtn.textContent = '✑'
+    this.pressureBtn.title = 'Pression → épaisseur (on/off)'
+    this.pressureBtn.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      const kind = this.tool
+      if (kind === 'eraser' || kind === 'lasso') return
+      this.settings[kind].pressure = !this.settings[kind].pressure
+      this.refreshControls()
       onChange()
     })
-    this.slider.addEventListener('pointerdown', (ev) => ev.stopPropagation())
-    host.appendChild(this.slider)
+    host.appendChild(this.pressureBtn)
+
+    // deux curseurs : taille + opacité
+    this.slidersRow = document.createElement('div')
+    this.slidersRow.className = 'sliders'
+    this.sizeSlider = document.createElement('input')
+    this.sizeSlider.type = 'range'
+    this.sizeSlider.title = 'Taille'
+    this.sizeSlider.addEventListener('input', () => {
+      const v = Number(this.sizeSlider.value)
+      if (this.tool === 'eraser') this.eraserSize = v
+      else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      onChange()
+    })
+    this.opacitySlider = document.createElement('input')
+    this.opacitySlider.type = 'range'
+    this.opacitySlider.title = 'Opacité'
+    this.opacitySlider.min = '0.05'
+    this.opacitySlider.max = '1'
+    this.opacitySlider.step = '0.05'
+    this.opacitySlider.addEventListener('input', () => {
+      if (this.tool !== 'eraser' && this.tool !== 'lasso') {
+        this.settings[this.tool].opacity = Number(this.opacitySlider.value)
+      }
+      onChange()
+    })
+    for (const s of [this.sizeSlider, this.opacitySlider]) {
+      s.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+      this.slidersRow.appendChild(s)
+    }
+    host.appendChild(this.slidersRow)
 
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -111,23 +156,36 @@ export class Tools {
   private select(kind: ToolKind, onChange: () => void): void {
     this.tool = kind
     for (const [k, b] of this.buttons) b.classList.toggle('actif', k === kind)
-    if (kind === 'lasso') {
-      this.slider.style.display = 'none'
-    } else {
-      this.slider.style.display = ''
-      if (kind === 'eraser') {
-        this.slider.min = '6'
-        this.slider.max = '60'
-        this.slider.step = '1'
-        this.slider.value = String(this.eraserSize)
-      } else {
-        const d = BRUSHES[kind]
-        this.slider.min = String(d.min)
-        this.slider.max = String(d.max)
-        this.slider.step = String(d.step)
-        this.slider.value = String(this.sizes[kind])
-      }
-    }
+    this.refreshControls()
     onChange()
+  }
+
+  private refreshControls(): void {
+    const kind = this.tool
+    if (kind === 'lasso') {
+      this.slidersRow.style.display = 'none'
+      this.pressureBtn.style.display = 'none'
+      return
+    }
+    this.slidersRow.style.display = ''
+    if (kind === 'eraser') {
+      this.pressureBtn.style.display = 'none'
+      this.opacitySlider.style.display = 'none'
+      this.sizeSlider.min = '6'
+      this.sizeSlider.max = '60'
+      this.sizeSlider.step = '1'
+      this.sizeSlider.value = String(this.eraserSize)
+      return
+    }
+    this.pressureBtn.style.display = ''
+    this.opacitySlider.style.display = ''
+    const d = BRUSHES[kind]
+    const s = this.settings[kind]
+    this.pressureBtn.classList.toggle('actif', s.pressure)
+    this.sizeSlider.min = String(d.min)
+    this.sizeSlider.max = String(d.max)
+    this.sizeSlider.step = String(d.step)
+    this.sizeSlider.value = String(s.size)
+    this.opacitySlider.value = String(s.opacity)
   }
 }

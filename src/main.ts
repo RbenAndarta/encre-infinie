@@ -55,9 +55,19 @@ function textureFor(color: string): Texture {
   return t
 }
 
-// Translucidité uniforme du surligneur : filtre partagé (rendu du mesh à
-// plat PUIS composé — pas d'assombrissement aux recouvrements internes).
-const highlightFilter = new AlphaFilter({ alpha: 0.45 })
+// Translucidité uniforme (opacité par brosse) : filtres partagés par palier
+// (rendu du mesh à plat PUIS composé — pas d'assombrissement aux
+// recouvrements internes du trait).
+const alphaFilters = new Map<number, AlphaFilter>()
+function alphaFilterFor(alpha: number): AlphaFilter {
+  const key = Math.round(alpha * 20) / 20
+  let f = alphaFilters.get(key)
+  if (!f) {
+    f = new AlphaFilter({ alpha: key })
+    alphaFilters.set(key, f)
+  }
+  return f
+}
 
 const camera = new Camera(window.innerWidth, window.innerHeight)
 window.addEventListener('resize', () => {
@@ -119,7 +129,7 @@ function mountStroke(s: StrokeRec): void {
   const geo = tessellateStroke(s.points, tessOptionsFor(s))
   if (geo.indexCount === 0) return
   s.mesh = meshFromGeo(geo, s.color, s.id)
-  if (s.alpha < 1) s.mesh.filters = [highlightFilter]
+  if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   if (selected.has(s)) s.mesh.alpha = 0.55
   s.tessAtZoom = camera.zoom
   strokesLayer.addChild(s.mesh)
@@ -288,7 +298,7 @@ function makeBrush(pointerType: string): { brush: BrushOptions; alpha: number } 
       // Stylet : pression réelle, streamline léger pour rester collé à la
       // pointe. Souris/doigt : pression simulée par la vitesse.
       streamline: pointerType === 'pen' ? 0.2 : 0.35,
-      simulatePressure: p.pressureFromPen ? pointerType !== 'pen' : false,
+      simulatePressure: p.pressureOn ? pointerType !== 'pen' : false,
     },
     alpha: p.alpha,
   }
@@ -531,7 +541,7 @@ surface.addEventListener('pointerdown', (e) => {
     liveColor = currentColor
     liveMesh.texture = textureFor(liveColor)
   }
-  liveMesh.filters = liveAlpha < 1 ? [highlightFilter] : []
+  liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
   liveDirty = true
   debug.sample(e, 1)
@@ -727,7 +737,7 @@ function retessVisible(): void {
       strokesLayer.removeChild(s.mesh)
       s.mesh.destroy()
       s.mesh = meshFromGeo(geo, s.color, s.id)
-      if (s.alpha < 1) s.mesh.filters = [highlightFilter]
+      if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       if (selected.has(s)) s.mesh.alpha = 0.55
       strokesLayer.addChild(s.mesh)
       layoutStroke(s)
