@@ -186,10 +186,15 @@ export class TileField {
       }
     }
 
-    // Cuisson incrémentale.
+    // Cuisson incrémentale (accélérée tant que la couverture est incomplète :
+    // c'est la phase où l'utilisateur attend la vue globale).
     if (allowBake) {
       if (!this.job && bestWanted) this.startBake(bestWanted.level, bestWanted.tx, bestWanted.ty)
       if (this.job) this.processBake()
+      if (missing > 1) {
+        if (this.job) this.processBake()
+        if (this.job) this.processBake()
+      }
     }
 
     // Éviction LRU (jamais une tuile affichée).

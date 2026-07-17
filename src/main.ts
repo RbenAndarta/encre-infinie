@@ -993,8 +993,9 @@ app.ticker.add(() => {
     // les blocs incohérents (les deux modes ne cohabitent jamais à l'écran)
     chunkField.layer.visible = !(farMode && tiles.coverageComplete)
     chunkField.layout(camera)
-    // recuisson budgétée : LOD + compaction (tranche B/C)
-    chunkField.maintain(camera, !drawing && chunkField.layer.visible)
+    // recuisson budgétée : LOD + compaction — JAMAIS en vue dense (les
+    // chunks troués en attente des tuiles ne doivent pas bouger)
+    chunkField.maintain(camera, !drawing && !farMode)
   }
   processMountQueue()
   retessVisible()
