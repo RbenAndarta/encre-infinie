@@ -214,8 +214,22 @@ function smoothCenterline(n: number, quality: number): number {
   return m
 }
 
-export function tessellateStroke(rawPoints: number[][], opts: BrushOptions): StrokeGeometry {
-  const pts = getStrokePoints(rawPoints, { size: opts.size, streamline: opts.streamline })
+export function tessellateStroke(
+  rawPoints: number[][] | Float32Array,
+  opts: BrushOptions,
+): StrokeGeometry {
+  let input: number[][]
+  if (Array.isArray(rawPoints)) {
+    input = rawPoints
+  } else {
+    // triplets x, y, pression compactés (traits stockés)
+    const count = rawPoints.length / 3
+    input = new Array<number[]>(count)
+    for (let i = 0; i < count; i++) {
+      input[i] = [rawPoints[i * 3]!, rawPoints[i * 3 + 1]!, rawPoints[i * 3 + 2]!]
+    }
+  }
+  const pts = getStrokePoints(input, { size: opts.size, streamline: opts.streamline })
   const n = pts.length
   if (n === 0) {
     return { positions: scratchPos, uvs: scratchUv, indices: scratchIdx, vertexCount: 0, indexCount: 0 }

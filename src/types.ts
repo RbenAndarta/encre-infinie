@@ -1,0 +1,31 @@
+import type { MeshSimple } from 'pixi.js'
+import type { BrushOptions } from './tessellate'
+
+export interface StrokeRec {
+  /** Mesh monté, ou null si le trait est hors vue (dormant). */
+  mesh: MeshSimple | null
+  /** Origine monde (f64, relative à l'origine flottante). */
+  originX: number
+  originY: number
+  drawZoom: number
+  locked: boolean
+  tessAtZoom: number
+  /** triplets x, y, pression en px « écran de dessin », relatifs au premier point. */
+  points: Float32Array
+  brush: BrushOptions
+  color: string
+  /** BBox locale des centres (px de dessin). */
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+  /** BBox monde (marge de rayon incluse) + taille — pour l'index spatial. */
+  wx0: number
+  wy0: number
+  wx1: number
+  wy1: number
+  wSize: number
+  /** Marquage de visibilité de la passe courante. */
+  epoch: number
+  queued: boolean
+}

@@ -11,6 +11,8 @@ function formatZoom(zoom: number): string {
 
 export interface DebugFrameInfo {
   fps: number
+  /** coût CPU de notre boucle par frame (moyenne mobile, ms). */
+  tickMs: number
   strokes: number
   visibleStrokes: number
   livePoints: number
@@ -57,6 +59,7 @@ export class DebugOverlay {
     }
     this.el.textContent =
       `fps        ${info.fps.toFixed(0)}\n` +
+      `tick       ${info.tickMs.toFixed(2)} ms\n` +
       `zoom       ×${formatZoom(info.zoom)}\n` +
       `verrou ép. ${info.thicknessLock ? 'ON' : 'off'}\n` +
       `pointer    ${info.pointerType}\n` +

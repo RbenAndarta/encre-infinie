@@ -1,0 +1,276 @@
+import { Container, MeshSimple, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js'
+import type { StrokeRec } from './types'
+import type { SpatialIndex } from './spatial'
+import type { Camera } from './camera'
+
+/**
+ * Champ lointain en tuiles raster (le « secret » des millions de traits) :
+ * quand la vue contient trop de traits pour des meshes individuels, on rend
+ * des tuiles 512² par niveau de zoom (pyramide façon carte), cuites à la
+ * demande avec un budget par frame, cachées en LRU. Les traits y sont rendus
+ * en rubans simplifiés — à ces échelles un trait fait quelques pixels.
+ */
+
+const TILE_PX = 512
+const MAX_TILES = 64
+/** Segments (quads) ajoutés à la cuisson par frame. */
+const BAKE_BUDGET = 2000
+/** Traits max par tuile (les plus petits sont déjà filtrés par minWorldSize). */
+const MAX_STROKES_PER_TILE = 60000
+
+interface Tile {
+  key: string
+  level: number
+  tx: number
+  ty: number
+  texture: RenderTexture
+  sprite: Sprite
+  lastUsed: number
+}
+
+interface ColorBatch {
+  pos: number[]
+  idx: number[]
+}
+
+interface BakeJob {
+  key: string
+  level: number
+  tx: number
+  ty: number
+  ids: number[]
+  cursor: number
+  byColor: Map<string, ColorBatch>
+}
+
+export class TileField {
+  readonly layer = new Container()
+  private tiles = new Map<string, Tile>()
+  private job: BakeJob | null = null
+  private clock = 0
+
+  constructor(
+    private renderer: Renderer,
+    private index: SpatialIndex<StrokeRec>,
+    private strokes: StrokeRec[],
+    private textureFor: (color: string) => Texture,
+  ) {}
+
+  private static levelFor(zoom: number): number {
+    return Math.max(-48, Math.min(48, Math.ceil(Math.log2(zoom))))
+  }
+
+  /** Invalide les tuiles touchées par une bbox monde (nouveau trait). */
+  invalidate(wx0: number, wy0: number, wx1: number, wy1: number): void {
+    for (const [key, t] of this.tiles) {
+      const s = 2 ** t.level
+      const w = TILE_PX / s
+      if (t.tx * w <= wx1 && (t.tx + 1) * w >= wx0 && t.ty * w <= wy1 && (t.ty + 1) * w >= wy0) {
+        this.dropTile(key, t)
+      }
+    }
+    if (this.job) this.job = null // au pire on recuit, c'est rare
+  }
+
+  /** Origine flottante déplacée : la grille monde a changé, tout recuit. */
+  clear(): void {
+    for (const [key, t] of this.tiles) this.dropTile(key, t)
+    this.job = null
+  }
+
+  private dropTile(key: string, t: Tile): void {
+    this.layer.removeChild(t.sprite)
+    t.sprite.destroy()
+    t.texture.destroy(true)
+    this.tiles.delete(key)
+  }
+
+  update(camera: Camera, active: boolean, allowBake: boolean): void {
+    this.clock++
+    this.layer.visible = active
+    if (!active) return
+
+    const L = TileField.levelFor(camera.zoom)
+    const s = 2 ** L
+    const w = TILE_PX / s
+    const wx0 = camera.x - camera.viewW / 2 / camera.zoom
+    const wy0 = camera.y - camera.viewH / 2 / camera.zoom
+    const wx1 = camera.x + camera.viewW / 2 / camera.zoom
+    const wy1 = camera.y + camera.viewH / 2 / camera.zoom
+    const tx0 = Math.floor(wx0 / w)
+    const ty0 = Math.floor(wy0 / w)
+    const tx1 = Math.floor(wx1 / w)
+    const ty1 = Math.floor(wy1 / w)
+
+    const shown = new Set<string>()
+    let bestWanted: { level: number; tx: number; ty: number; d: number } | null = null
+
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 64) {
+      for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+          const key = `${L}:${tx}:${ty}`
+          const tile = this.tiles.get(key)
+          if (tile) {
+            shown.add(key)
+            tile.lastUsed = this.clock
+            continue
+          }
+          // Ancêtre déjà cuit en attendant (plus flou mais présent).
+          for (let up = 1; up <= 5; up++) {
+            const ak = `${L - up}:${Math.floor(tx / 2 ** up)}:${Math.floor(ty / 2 ** up)}`
+            const anc = this.tiles.get(ak)
+            if (anc) {
+              shown.add(ak)
+              anc.lastUsed = this.clock
+              break
+            }
+          }
+          // Candidate à la cuisson, la plus proche du centre d'abord.
+          const dcx = (tx + 0.5) * w - camera.x
+          const dcy = (ty + 0.5) * w - camera.y
+          const d = dcx * dcx + dcy * dcy
+          if (!bestWanted || d < bestWanted.d) bestWanted = { level: L, tx, ty, d }
+        }
+      }
+    }
+
+    // Affiche/positionne les tuiles retenues, cache les autres.
+    for (const [key, t] of this.tiles) {
+      const vis = shown.has(key)
+      t.sprite.visible = vis
+      if (vis) {
+        const ts = 2 ** t.level
+        const tw = TILE_PX / ts
+        const sx = (t.tx * tw - camera.x) * camera.zoom + camera.viewW / 2
+        const sy = (t.ty * tw - camera.y) * camera.zoom + camera.viewH / 2
+        t.sprite.position.set(sx, sy)
+        t.sprite.scale.set(camera.zoom / ts)
+      }
+    }
+
+    // Cuisson incrémentale.
+    if (allowBake) {
+      if (!this.job && bestWanted) this.startBake(bestWanted.level, bestWanted.tx, bestWanted.ty)
+      if (this.job) this.processBake()
+    }
+
+    // Éviction LRU (jamais une tuile affichée).
+    if (this.tiles.size > MAX_TILES) {
+      let oldest: Tile | null = null
+      for (const t of this.tiles.values()) {
+        if (t.sprite.visible) continue
+        if (!oldest || t.lastUsed < oldest.lastUsed) oldest = t
+      }
+      if (oldest) this.dropTile(oldest.key, oldest)
+    }
+  }
+
+  private startBake(level: number, tx: number, ty: number): void {
+    const s = 2 ** level
+    const w = TILE_PX / s
+    const ids: number[] = []
+    // Un demi-pixel de tuile comme taille plancher.
+    this.index.query(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.5 / s, (id) => {
+      if (ids.length < MAX_STROKES_PER_TILE) ids.push(id)
+    })
+    this.job = { key: `${level}:${tx}:${ty}`, level, tx, ty, ids, cursor: 0, byColor: new Map() }
+  }
+
+  private processBake(): void {
+    const job = this.job!
+    const s = 2 ** job.level
+    const w = TILE_PX / s
+    const ox = job.tx * w
+    const oy = job.ty * w
+    let budget = BAKE_BUDGET
+    while (budget > 0 && job.cursor < job.ids.length) {
+      const rec = this.strokes[job.ids[job.cursor]!]!
+      job.cursor++
+      budget -= this.appendStroke(job, rec, ox, oy, s)
+    }
+    if (job.cursor >= job.ids.length) this.finishBake(job)
+  }
+
+  /** Ruban simplifié en pixels de tuile. Retourne le nombre de quads émis. */
+  private appendStroke(job: BakeJob, rec: StrokeRec, ox: number, oy: number, s: number): number {
+    const sc = s / rec.drawZoom
+    const bx = (rec.originX - ox) * s
+    const by = (rec.originY - oy) * s
+    const half = Math.max(rec.brush.size * sc, 0.9) / 2
+    let batch = job.byColor.get(rec.color)
+    if (!batch) {
+      batch = { pos: [], idx: [] }
+      job.byColor.set(rec.color, batch)
+    }
+    const pos = batch.pos
+    const idx = batch.idx
+    const pts = rec.points
+    const n = pts.length / 3
+    let quads = 0
+    let px = bx + pts[0]! * sc
+    let py = by + pts[1]! * sc
+    if (n === 1) {
+      const v = pos.length / 2
+      pos.push(px - half, py - half, px + half, py - half, px - half, py + half, px + half, py + half)
+      idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
+      return 1
+    }
+    for (let i = 1; i < n; i++) {
+      const cx = bx + pts[i * 3]! * sc
+      const cy = by + pts[i * 3 + 1]! * sc
+      const dx = cx - px
+      const dy = cy - py
+      const len = Math.hypot(dx, dy)
+      if (len > 1e-6) {
+        const nx = (-dy / len) * half
+        const ny = (dx / len) * half
+        // quad étiré d'un demi-rayon aux deux bouts : couvre les joints
+        const ex = (dx / len) * half
+        const ey = (dy / len) * half
+        const v = pos.length / 2
+        pos.push(
+          px - ex + nx, py - ey + ny,
+          px - ex - nx, py - ey - ny,
+          cx + ex + nx, cy + ey + ny,
+          cx + ex - nx, cy + ey - ny,
+        )
+        idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
+        quads++
+      }
+      px = cx
+      py = cy
+    }
+    return Math.max(1, quads)
+  }
+
+  private finishBake(job: BakeJob): void {
+    this.job = null
+    const container = new Container()
+    for (const [color, batch] of job.byColor) {
+      if (batch.idx.length === 0) continue
+      const mesh = new MeshSimple({
+        texture: this.textureFor(color),
+        vertices: Float32Array.from(batch.pos),
+        uvs: new Float32Array(batch.pos.length),
+        indices: Uint32Array.from(batch.idx),
+      })
+      mesh.autoUpdate = false
+      container.addChild(mesh)
+    }
+    const texture = RenderTexture.create({ width: TILE_PX, height: TILE_PX })
+    this.renderer.render({ container, target: texture, clear: true })
+    container.destroy({ children: true })
+    const sprite = new Sprite(texture)
+    sprite.visible = false
+    this.layer.addChild(sprite)
+    this.tiles.set(job.key, {
+      key: job.key,
+      level: job.level,
+      tx: job.tx,
+      ty: job.ty,
+      texture,
+      sprite,
+      lastUsed: this.clock,
+    })
+  }
+}

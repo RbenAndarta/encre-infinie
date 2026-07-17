@@ -1,0 +1,198 @@
+/**
+ * Index spatial : quadtree « loose » sur les bboxes monde (f64), racine
+ * auto-extensible en puissances de deux. Route toutes les échelles (un trait
+ * dessiné à ×10^9 comme une montagne dessinée à ×1) en O(log).
+ *
+ * L'origine flottante est gérée par un offset O(1) (`shift`) : les nœuds ne
+ * bougent jamais, les requêtes convertissent monde → repère du tree.
+ */
+
+export interface SpatialItem {
+  wx0: number
+  wy0: number
+  wx1: number
+  wy1: number
+  /** max(largeur, hauteur) monde — précalculé pour le filtre de taille. */
+  wSize: number
+}
+
+interface Node {
+  cx: number
+  cy: number
+  half: number
+  items: number[]
+  c0: Node | null
+  c1: Node | null
+  c2: Node | null
+  c3: Node | null
+}
+
+const MAX_DEPTH = 60
+
+function makeNode(cx: number, cy: number, half: number): Node {
+  return { cx, cy, half, items: [], c0: null, c1: null, c2: null, c3: null }
+}
+
+export class SpatialIndex<T extends SpatialItem> {
+  private root = makeNode(0, 0, 4096)
+  private nodeOf = new Map<number, Node>()
+  /** repère du tree = monde + (ox, oy) */
+  private ox = 0
+  private oy = 0
+
+  constructor(private store: T[]) {}
+
+  /** Origine flottante : le monde vient d'être décalé de (-dx, -dy). */
+  shift(dx: number, dy: number): void {
+    this.ox += dx
+    this.oy += dy
+  }
+
+  insert(id: number): void {
+    const it = this.store[id]!
+    const x0 = it.wx0 + this.ox
+    const y0 = it.wy0 + this.oy
+    const x1 = it.wx1 + this.ox
+    const y1 = it.wy1 + this.oy
+
+    // Étend la racine vers l'item tant qu'il déborde.
+    while (
+      x0 < this.root.cx - this.root.half ||
+      x1 > this.root.cx + this.root.half ||
+      y0 < this.root.cy - this.root.half ||
+      y1 > this.root.cy + this.root.half
+    ) {
+      const r = this.root
+      const dx = x0 + x1 > 2 * r.cx ? 1 : -1
+      const dy = y0 + y1 > 2 * r.cy ? 1 : -1
+      const parent = makeNode(r.cx + dx * r.half, r.cy + dy * r.half, r.half * 2)
+      if (r.cx < parent.cx) {
+        if (r.cy < parent.cy) parent.c0 = r
+        else parent.c2 = r
+      } else {
+        if (r.cy < parent.cy) parent.c1 = r
+        else parent.c3 = r
+      }
+      this.root = parent
+    }
+
+    // Descente : tant que l'item est nettement plus petit que le nœud.
+    const w = it.wSize
+    const icx = (x0 + x1) / 2
+    const icy = (y0 + y1) / 2
+    let node = this.root
+    let depth = 0
+    while (depth < MAX_DEPTH && w < node.half / 2 && node.half > 1e-12) {
+      const east = icx >= node.cx
+      const south = icy >= node.cy
+      const h = node.half / 2
+      const ccx = node.cx + (east ? h : -h)
+      const ccy = node.cy + (south ? h : -h)
+      if (east) {
+        if (south) node = node.c3 ?? (node.c3 = makeNode(ccx, ccy, h))
+        else node = node.c1 ?? (node.c1 = makeNode(ccx, ccy, h))
+      } else {
+        if (south) node = node.c2 ?? (node.c2 = makeNode(ccx, ccy, h))
+        else node = node.c0 ?? (node.c0 = makeNode(ccx, ccy, h))
+      }
+      depth++
+    }
+    node.items.push(id)
+    this.nodeOf.set(id, node)
+  }
+
+  remove(id: number): void {
+    const node = this.nodeOf.get(id)
+    if (!node) return
+    const i = node.items.indexOf(id)
+    if (i >= 0) node.items.splice(i, 1)
+    this.nodeOf.delete(id)
+  }
+
+  /**
+   * Appelle cb pour chaque item dont la bbox monde intersecte le rect monde
+   * et dont la taille monde est ≥ minWorldSize. Les sous-arbres dont tous les
+   * items sont forcément plus petits que minWorldSize sont élagués — c'est ce
+   * qui rend la vue d'ensemble d'un canvas dense interrogeable par frame.
+   */
+  query(
+    wx0: number,
+    wy0: number,
+    wx1: number,
+    wy1: number,
+    minWorldSize: number,
+    cb: (id: number) => void,
+  ): void {
+    this.queryNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, cb)
+  }
+
+  /**
+   * Compte les items intersectant le rect (taille ≥ minWorldSize), avec
+   * arrêt anticipé dès que `limit` est atteint — sert à décider si la vue
+   * est « dense » (mode tuiles) sans énumérer tout le canvas.
+   */
+  count(wx0: number, wy0: number, wx1: number, wy1: number, minWorldSize: number, limit: number): number {
+    return this.countNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, limit, 0)
+  }
+
+  private countNode(
+    n: Node,
+    tx0: number,
+    ty0: number,
+    tx1: number,
+    ty1: number,
+    wx0: number,
+    wy0: number,
+    wx1: number,
+    wy1: number,
+    minSize: number,
+    limit: number,
+    acc: number,
+  ): number {
+    if (acc >= limit) return acc
+    const m = n.half * 1.5
+    if (tx0 > n.cx + m || tx1 < n.cx - m || ty0 > n.cy + m || ty1 < n.cy - m) return acc
+    const items = n.items
+    for (let i = 0; i < items.length && acc < limit; i++) {
+      const it = this.store[items[i]!]!
+      if (it.wSize < minSize) continue
+      if (it.wx0 <= wx1 && it.wx1 >= wx0 && it.wy0 <= wy1 && it.wy1 >= wy0) acc++
+    }
+    if (n.half / 2 < minSize) return acc
+    if (n.c0) acc = this.countNode(n.c0, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
+    if (n.c1) acc = this.countNode(n.c1, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
+    if (n.c2) acc = this.countNode(n.c2, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
+    if (n.c3) acc = this.countNode(n.c3, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
+    return acc
+  }
+
+  private queryNode(
+    n: Node,
+    tx0: number,
+    ty0: number,
+    tx1: number,
+    ty1: number,
+    wx0: number,
+    wy0: number,
+    wx1: number,
+    wy1: number,
+    minSize: number,
+    cb: (id: number) => void,
+  ): void {
+    const m = n.half * 1.5 // marge « loose »
+    if (tx0 > n.cx + m || tx1 < n.cx - m || ty0 > n.cy + m || ty1 < n.cy - m) return
+    const items = n.items
+    for (let i = 0; i < items.length; i++) {
+      const id = items[i]!
+      const it = this.store[id]!
+      if (it.wSize < minSize) continue
+      if (it.wx0 <= wx1 && it.wx1 >= wx0 && it.wy0 <= wy1 && it.wy1 >= wy0) cb(id)
+    }
+    // Les items des enfants ont une taille < half/2 : élagage par minSize.
+    if (n.half / 2 < minSize) return
+    if (n.c0) this.queryNode(n.c0, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
+    if (n.c1) this.queryNode(n.c1, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
+    if (n.c2) this.queryNode(n.c2, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
+    if (n.c3) this.queryNode(n.c3, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
+  }
+}

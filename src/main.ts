@@ -4,14 +4,24 @@ import { COULEURS, installPalette } from './palette'
 import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 import { Camera } from './camera'
 import { installNavigation } from './nav'
+import { SpatialIndex } from './spatial'
+import { generateSeed } from './seed'
+import { TileField } from './tiles'
+import type { StrokeRec } from './types'
 
-// Étape 2 — caméra infinie. Un seul canvas WebGL plein écran, pointer events
-// natifs, trait en cours re-tessellé à chaque frame depuis le buffer brut.
-// Chaque trait fini vit dans son propre référentiel (origine monde f64 +
-// zoom de dessin) : sa transform écran est recalculée en f64 à chaque
-// mouvement de caméra — pas de nesting Pixi, pas de perte de précision.
+// Étape 3 — tenue en charge. Un seul canvas WebGL plein écran, pointer events
+// natifs. Les traits vivent dans un quadtree « loose » (toutes échelles) ;
+// seuls les visibles sont montés en scène, via un pool de meshes et une file
+// de montage budgétée. Le seuil de taille apparente s'auto-régule pour borner
+// le nombre de meshes vivants.
 
 const PAPER = 0xf7f5f0
+/** Nombre max de traits montés en scène (mémoire + draw calls bornés). */
+const MAX_MOUNTED = 3500
+/** Montages (tessellations) max par frame. */
+const MOUNT_BUDGET = 60
+/** Taille apparente plancher (px écran) pour qu'un trait soit monté. */
+const BASE_MIN_PX = 0.75
 
 const app = new Application()
 await app.init({
@@ -49,33 +59,156 @@ window.addEventListener('resize', () => {
   camera.setViewport(window.innerWidth, window.innerHeight)
 })
 
-interface StrokeRec {
-  mesh: MeshSimple
-  /** Origine monde (f64, relative à l'origine flottante). */
-  originX: number
-  originY: number
-  drawZoom: number
-  locked: boolean
-  tessAtZoom: number
-  /** Points en px « écran de dessin », relatifs au premier point (pour re-tessellation). */
-  points: number[][]
-  brush: BrushOptions
-  color: string
-  /** BBox locale des centres (marge de rayon ajoutée à l'écran). */
-  minX: number
-  minY: number
-  maxX: number
-  maxY: number
-}
 const strokes: StrokeRec[] = []
-let visibleCount = 0
+const lockedStrokes: StrokeRec[] = []
+/** Derniers traits dessinés : toujours montés, même en mode tuiles. */
+const recentStrokes: StrokeRec[] = []
+const index = new SpatialIndex<StrokeRec>(strokes)
 
+const tiles = new TileField(app.renderer, index, strokes, textureFor)
+app.stage.addChild(tiles.layer)
 const strokesLayer = new Container()
 app.stage.addChild(strokesLayer)
 
+function writeMesh(mesh: MeshSimple, geo: StrokeGeometry): void {
+  const g = mesh.geometry
+  g.getBuffer('aPosition').data = geo.positions.slice(0, geo.vertexCount * 2)
+  g.getBuffer('aUV').data = new Float32Array(geo.vertexCount * 2)
+  g.indexBuffer.data = geo.indices.slice(0, geo.indexCount)
+}
+
+function tessOptionsFor(s: StrokeRec): BrushOptions {
+  let mult = 1
+  let minR = 0.35
+  let detail = Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6)
+  if (s.locked) {
+    mult = s.drawZoom / camera.zoom
+    if (mult < 1e-9) mult = 1e-9
+    else if (mult > 1e9) mult = 1e9
+    minR = 0.35 * mult
+    detail = 1 // épaisseur constante à l'écran : finesse de base suffit
+  }
+  return { ...s.brush, size: s.brush.size * mult, minRadius: minR, detail }
+}
+
+function layoutStroke(s: StrokeRec): void {
+  if (!s.mesh) return
+  const sc = camera.zoom / s.drawZoom
+  const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+  const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  s.mesh.position.set(sx, sy)
+  s.mesh.scale.set(sc)
+}
+
+function mountStroke(s: StrokeRec): void {
+  const geo = tessellateStroke(s.points, tessOptionsFor(s))
+  if (geo.indexCount === 0) return
+  // Pas de pool : le recyclage de meshes laisse un état de batch Pixi
+  // invalide au remontage. Création/destruction franches, budgétées.
+  const mesh = new MeshSimple({
+    texture: textureFor(s.color),
+    vertices: geo.positions.slice(0, geo.vertexCount * 2),
+    uvs: new Float32Array(geo.vertexCount * 2),
+    indices: geo.indices.slice(0, geo.indexCount),
+  })
+  mesh.autoUpdate = false
+  s.mesh = mesh
+  s.tessAtZoom = camera.zoom
+  strokesLayer.addChild(mesh)
+  layoutStroke(s)
+}
+
+function unmountStroke(s: StrokeRec): void {
+  if (!s.mesh) return
+  strokesLayer.removeChild(s.mesh)
+  // Ne JAMAIS destroy(true) : la texture de couleur est partagée entre traits.
+  s.mesh.destroy()
+  s.mesh = null
+}
+
+// --- visibilité : requête quadtree + file de montage budgétée ---
+let mounted: StrokeRec[] = []
+const mountQueue: StrokeRec[] = []
+let epoch = 0
+/** Vue trop dense pour des meshes individuels → tuiles raster. */
+let farMode = false
+
+function refreshVisible(): void {
+  epoch++
+  const margin = 32 / camera.zoom
+  const wx0 = camera.x - camera.viewW / 2 / camera.zoom - margin
+  const wy0 = camera.y - camera.viewH / 2 / camera.zoom - margin
+  const wx1 = camera.x + camera.viewW / 2 / camera.zoom + margin
+  const wy1 = camera.y + camera.viewH / 2 / camera.zoom + margin
+  const minWorld = BASE_MIN_PX / camera.zoom
+
+  farMode = index.count(wx0, wy0, wx1, wy1, minWorld, MAX_MOUNTED + 1) > MAX_MOUNTED
+  if (!farMode) {
+    index.query(wx0, wy0, wx1, wy1, minWorld, (id) => {
+      const s = strokes[id]!
+      if (s.locked) return // traités à part (taille écran constante)
+      s.epoch = epoch
+      if (!s.mesh && !s.queued) {
+        s.queued = true
+        mountQueue.push(s)
+      }
+    })
+  } else {
+    // Mode tuiles : seuls les traits récents restent montés (visibles avant
+    // que leurs tuiles soient recuites).
+    for (const s of recentStrokes) {
+      if (s.wx0 <= wx1 && s.wx1 >= wx0 && s.wy0 <= wy1 && s.wy1 >= wy0) s.epoch = epoch
+    }
+  }
+  // Les traits verrouillés ont une taille écran constante : jamais filtrés
+  // par la taille apparente, marge en unités monde = rayon écran / zoom.
+  for (const s of lockedStrokes) {
+    const mr = s.brush.size / camera.zoom
+    if (
+      s.originX + s.maxX / s.drawZoom + mr >= wx0 &&
+      s.originX + s.minX / s.drawZoom - mr <= wx1 &&
+      s.originY + s.maxY / s.drawZoom + mr >= wy0 &&
+      s.originY + s.minY / s.drawZoom - mr <= wy1
+    ) {
+      s.epoch = epoch
+      if (!s.mesh && !s.queued) {
+        s.queued = true
+        mountQueue.push(s)
+      }
+    }
+  }
+
+  // Démonte ce qui est sorti du champ (ou passé sous le seuil).
+  const still: StrokeRec[] = []
+  for (const s of mounted) {
+    if (s.epoch === epoch) still.push(s)
+    else unmountStroke(s)
+  }
+  mounted = still
+
+}
+
+function processMountQueue(): void {
+  let budget = MOUNT_BUDGET
+  while (budget > 0 && mountQueue.length > 0) {
+    const s = mountQueue.pop()!
+    s.queued = false
+    if (s.epoch !== epoch || s.mesh) continue
+    if (mounted.length >= MAX_MOUNTED * 1.2) break // garde-fou dur
+    mountStroke(s)
+    if (s.mesh) {
+      mounted.push(s)
+      budget--
+    }
+  }
+}
+
+function layoutMounted(): void {
+  for (const s of mounted) layoutStroke(s)
+}
+
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
-// pointeur→pixel le plus court possible. Converti en référentiel monde à la
-// finalisation seulement.
+// pointeur→pixel le plus court possible.
 const liveMesh = new MeshSimple({
   texture: textureFor(COULEURS[0]),
   vertices: new Float32Array(6),
@@ -91,13 +224,6 @@ function uploadLive(geo: StrokeGeometry): void {
   g.getBuffer('aPosition').data = geo.positions.subarray(0, geo.vertexCount * 2)
   g.getBuffer('aUV').data = geo.uvs.subarray(0, geo.vertexCount * 2)
   g.indexBuffer.data = geo.indices.subarray(0, geo.indexCount)
-}
-
-function writeMesh(mesh: MeshSimple, geo: StrokeGeometry): void {
-  const g = mesh.geometry
-  g.getBuffer('aPosition').data = geo.positions.slice(0, geo.vertexCount * 2)
-  g.getBuffer('aUV').data = new Float32Array(geo.vertexCount * 2)
-  g.indexBuffer.data = geo.indices.slice(0, geo.indexCount)
 }
 
 function brushFor(pointerType: string): BrushOptions {
@@ -169,85 +295,86 @@ surface.addEventListener('pointermove', (e) => {
   liveDirty = true
 })
 
-function layoutStroke(s: StrokeRec): void {
-  const sc = camera.zoom / s.drawZoom
-  const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-  const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
-  // Marge = rayon de brosse : constante à l'écran si verrouillé, sinon zoomée.
-  const mr = s.locked ? s.brush.size : s.brush.size * sc
-  const x0 = sx + s.minX * sc - mr
-  const y0 = sy + s.minY * sc - mr
-  const x1 = sx + s.maxX * sc + mr
-  const y1 = sy + s.maxY * sc + mr
-  const vis = x1 > -8 && y1 > -8 && x0 < camera.viewW + 8 && y0 < camera.viewH + 8
-  if (vis !== s.mesh.visible) s.mesh.visible = vis
-  if (vis) {
-    s.mesh.position.set(sx, sy)
-    s.mesh.scale.set(sc)
+function addStroke(
+  points: Float32Array,
+  originX: number,
+  originY: number,
+  drawZoom: number,
+  brush: BrushOptions,
+  color: string,
+  locked: boolean,
+): StrokeRec {
+  let minX = 0
+  let minY = 0
+  let maxX = 0
+  let maxY = 0
+  const n = points.length / 3
+  for (let i = 0; i < n; i++) {
+    const x = points[i * 3]!
+    const y = points[i * 3 + 1]!
+    if (x < minX) minX = x
+    else if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    else if (y > maxY) maxY = y
   }
-}
-
-function layoutAll(): void {
-  visibleCount = 0
-  for (const s of strokes) {
-    layoutStroke(s)
-    if (s.mesh.visible) visibleCount++
+  const m = brush.size
+  const wx0 = originX + (minX - m) / drawZoom
+  const wy0 = originY + (minY - m) / drawZoom
+  const wx1 = originX + (maxX + m) / drawZoom
+  const wy1 = originY + (maxY + m) / drawZoom
+  const rec: StrokeRec = {
+    mesh: null,
+    originX,
+    originY,
+    drawZoom,
+    locked,
+    tessAtZoom: drawZoom,
+    points,
+    brush,
+    color,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    wx0,
+    wy0,
+    wx1,
+    wy1,
+    wSize: Math.max(wx1 - wx0, wy1 - wy0),
+    epoch: 0,
+    queued: false,
   }
+  const id = strokes.length
+  strokes.push(rec)
+  index.insert(id)
+  if (locked) lockedStrokes.push(rec)
+  return rec
 }
 
 function endStroke(): void {
   if (!drawing) return
   drawing = false
   if (livePoints.length > 0) {
-    // Finaliser = passer en coordonnées locales (premier point), tesseller,
-    // AJOUTER à la scène avec son référentiel monde. Rien d'autre.
+    // Finaliser = compacter en Float32Array local, tesseller, AJOUTER à la
+    // scène et à l'index spatial. Rien d'autre.
     const first = livePoints[0]!
     const fx = first[0]!
     const fy = first[1]!
-    const pts = livePoints.map((p) => [p[0]! - fx, p[1]! - fy, p[2]!])
-    const brush = brushFor(liveType)
-    const geo = tessellateStroke(pts, brush)
-    if (geo.indexCount > 0) {
-      const mesh = new MeshSimple({
-        texture: textureFor(liveColor),
-        vertices: geo.positions.slice(0, geo.vertexCount * 2),
-        uvs: new Float32Array(geo.vertexCount * 2),
-        indices: geo.indices.slice(0, geo.indexCount),
-      })
-      mesh.autoUpdate = false
-      let minX = 0
-      let minY = 0
-      let maxX = 0
-      let maxY = 0
-      for (const p of pts) {
-        const x = p[0]!
-        const y = p[1]!
-        if (x < minX) minX = x
-        else if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        else if (y > maxY) maxY = y
-      }
-      const [wx, wy] = camera.screenToWorld(fx, fy)
-      const rec: StrokeRec = {
-        mesh,
-        originX: wx,
-        originY: wy,
-        drawZoom: camera.zoom,
-        locked: thicknessLock,
-        tessAtZoom: camera.zoom,
-        points: pts,
-        brush,
-        color: liveColor,
-        minX,
-        minY,
-        maxX,
-        maxY,
-      }
-      layoutStroke(rec)
-      strokesLayer.addChild(mesh)
-      strokes.push(rec)
-      if (rec.mesh.visible) visibleCount++
+    const pts = new Float32Array(livePoints.length * 3)
+    for (let i = 0; i < livePoints.length; i++) {
+      const p = livePoints[i]!
+      pts[i * 3] = p[0]! - fx
+      pts[i * 3 + 1] = p[1]! - fy
+      pts[i * 3 + 2] = p[2]!
     }
+    const [wx, wy] = camera.screenToWorld(fx, fy)
+    const rec = addStroke(pts, wx, wy, camera.zoom, brushFor(liveType), liveColor, thicknessLock)
+    rec.epoch = epoch
+    mountStroke(rec)
+    if (rec.mesh) mounted.push(rec)
+    recentStrokes.push(rec)
+    if (recentStrokes.length > 64) recentStrokes.shift()
+    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
   }
   livePoints = []
   liveMesh.visible = false
@@ -257,43 +384,18 @@ function endStroke(): void {
 surface.addEventListener('pointerup', endStroke)
 surface.addEventListener('pointercancel', endStroke)
 
-// Re-tessellation paresseuse (LOD) : quand le zoom s'éloigne du niveau de
-// tessellation d'un trait visible, il est re-tessellé avec la finesse
-// adaptée (disques plus ronds, spline plus fine). Les traits verrouillés
-// (épaisseur écran constante) suivent le même chemin avec un seuil plus fin.
-// Budget borné par frame : jamais de travail lourd dans la boucle.
+// Re-tessellation paresseuse (LOD) des traits montés, budget 2/frame.
 let retessCursor = 0
 function retessVisible(): void {
   let budget = 2
-  const n = strokes.length
+  const n = mounted.length
   for (let k = 0; k < n && budget > 0; k++) {
     retessCursor = (retessCursor + 1) % n
-    const s = strokes[retessCursor]!
-    if (!s.mesh.visible) continue
+    const s = mounted[retessCursor]!
+    if (!s.mesh) continue
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
     if (drift < (s.locked ? 0.08 : 0.3)) continue
-    const sc = camera.zoom / s.drawZoom
-    // Trait quasi invisible à l'écran : inutile de raffiner.
-    if (!s.locked && sc * s.brush.size < 0.75) {
-      s.tessAtZoom = camera.zoom
-      continue
-    }
-    let mult = 1
-    let minR = 0.35
-    let detail = Math.min(Math.max(sc, 1), 1e6)
-    if (s.locked) {
-      mult = s.drawZoom / camera.zoom
-      if (mult < 1e-9) mult = 1e-9
-      else if (mult > 1e9) mult = 1e9
-      minR = 0.35 * mult
-      detail = 1 // épaisseur constante à l'écran : finesse de base suffit
-    }
-    const geo = tessellateStroke(s.points, {
-      ...s.brush,
-      size: s.brush.size * mult,
-      minRadius: minR,
-      detail,
-    })
+    const geo = tessellateStroke(s.points, tessOptionsFor(s))
     if (geo.indexCount > 0) {
       writeMesh(s.mesh, geo)
       s.tessAtZoom = camera.zoom
@@ -302,22 +404,48 @@ function retessVisible(): void {
   }
 }
 
+// --- semis de test : ?seed=100000 ---
+{
+  const param = new URLSearchParams(location.search).get('seed')
+  const count = param ? Math.min(1_000_000, Math.max(0, Number(param) || 0)) : 0
+  if (count > 0) {
+    const t0 = performance.now()
+    const brush = brushFor('seed')
+    for (const s of generateSeed(count)) {
+      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false)
+    }
+    camera.dirty = true
+    console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
+  }
+}
+
 // Boucle : caméra lissée (gelée pendant un trait), origine flottante,
-// layout des traits, trait en cours re-tessellé depuis le buffer brut.
+// visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
+let tickMsEma = 0
 app.ticker.add(() => {
+  const tickStart = performance.now()
   if (!drawing) camera.update(app.ticker.deltaMS)
   const shift = camera.rebaseIfNeeded()
   if (shift) {
     for (const s of strokes) {
       s.originX -= shift.dx
       s.originY -= shift.dy
+      s.wx0 -= shift.dx
+      s.wx1 -= shift.dx
+      s.wy0 -= shift.dy
+      s.wy1 -= shift.dy
     }
+    index.shift(shift.dx, shift.dy)
+    tiles.clear()
   }
   if (camera.dirty) {
-    layoutAll()
+    refreshVisible()
+    layoutMounted()
     camera.dirty = false
   }
+  processMountQueue()
   retessVisible()
+  tiles.update(camera, farMode || mountQueue.length > 0, !drawing)
   if (drawing && liveDirty) {
     const geo = tessellateStroke(livePoints, brushFor(liveType))
     if (geo.indexCount > 0) {
@@ -326,10 +454,12 @@ app.ticker.add(() => {
     }
     liveDirty = false
   }
+  tickMsEma += (performance.now() - tickStart - tickMsEma) * 0.05
   debug.frame({
     fps: app.ticker.FPS,
+    tickMs: tickMsEma,
     strokes: strokes.length,
-    visibleStrokes: visibleCount,
+    visibleStrokes: mounted.length,
     livePoints: livePoints.length,
     pointerType: liveType,
     zoom: camera.zoom,
@@ -347,4 +477,11 @@ window.addEventListener('keydown', (e) => {
 })
 
 // Hook de dev (tests automatisés, inspection console).
-;(window as unknown as Record<string, unknown>).__encre = { camera, strokes }
+;(window as unknown as Record<string, unknown>).__encre = {
+  camera,
+  strokes,
+  app,
+  tiles,
+  index,
+  state: () => ({ farMode, mounted: mounted.length, queue: mountQueue.length }),
+}

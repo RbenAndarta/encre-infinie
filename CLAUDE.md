@@ -61,8 +61,10 @@ skill `perf-hot-path`) sur le diff.
    latence imperceptible, 50 traits rapides sans accroc. ✅ (feu vert Reda
    2026-07-17 ; tessellateur maison quads+disques, spline adaptative)
 2. **Caméra infinie** — pan, zoom calibré EP vers le curseur, origine
-   flottante + zoom composé (~10^12), Thickness Lock. ← **EN COURS**
+   flottante + zoom composé (~10^12), Thickness Lock. ✅ (feu vert Reda
+   2026-07-17 ; + palette 6 couleurs, LOD re-tessellation adaptative au zoom)
 3. **Tenue en charge** — 100 000 traits, culling + tuiles/LOD, HUD fps.
+   ← **EN COURS**
 4. **Outils** — gomme, lasso, 4 brosses (Pen, Paint Brush, Technical Pen,
    Highlighter), taille/couleur, undo-redo illimité.
 5. **Persistance locale** — IndexedDB, autosave débouncé hors chemin chaud,
