@@ -4,6 +4,7 @@ import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
 import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 import { Camera } from './camera'
+import { setChunkClock } from './chunks'
 import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
@@ -137,14 +138,18 @@ function layoutStroke(s: StrokeRec): void {
 
 const selected = new Set<StrokeRec>()
 
-function mountStroke(s: StrokeRec): void {
-  const geo = tessellateStroke(s.points, tessOptionsFor(s))
+function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
+  // File en surcharge : montage GROSSIER (détail 1) — l'important est de
+  // couvrir vite, la recuisson LOD raffinera (continuum net ← flou).
+  const opts = tessOptionsFor(s)
+  const detail = coarse ? 1 : opts.detail
+  const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
   if (geo.indexCount === 0) return
   // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
   // démontage (le chunk est résident).
   if (useChunks && !s.locked) {
     if (!chunkField.has(s.id)) {
-      chunkField.add(s, geo, Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6))
+      chunkField.add(s, geo, detail ?? 1, fade)
     }
     return
   }
@@ -236,16 +241,22 @@ function refreshVisible(): void {
 }
 
 function processMountQueue(): void {
-  // Mode chunké : pas de coût scène par trait — seul le coût de tessellation
-  // borne le budget, on remplit plus vite.
-  let budget = useChunks ? 150 : MOUNT_BUDGET
-  while (budget > 0 && mountQueue.length > 0) {
+  // Budget TEMPS (pas un compte fixe) : le remplissage d'une zone froide ne
+  // vole jamais la frame — c'était une source majeure de saccades. En
+  // surcharge (> 400 en attente), montage grossier : couvrir d'abord,
+  // le LOD raffine ensuite.
+  const deadline = performance.now() + (useChunks ? 2.5 : 1.5)
+  let budget = useChunks ? 300 : MOUNT_BUDGET
+  const coarse = mountQueue.length > 400
+  while (budget > 0 && mountQueue.length > 0 && performance.now() < deadline) {
     const s = mountQueue.pop()!
     s.queued = false
     if (s.epoch !== epoch || s.deleted) continue
     if (useChunks && !s.locked) {
       if (!chunkField.has(s.id)) {
-        mountStroke(s)
+        // montage différé (zone froide) : le trait émerge en fondu — jamais
+        // d'apparition sèche pendant un zoom (les « traits fantômes »)
+        mountStroke(s, true, coarse)
         budget--
       }
       continue // résident en chunk : pas de liste mounted, pas de démontage
@@ -963,8 +974,16 @@ const persist = new Persistence((id) => {
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
 // visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
 let tickMsEma = 0
+/** Instrumentation par phase (max glissant, remis à zéro à la lecture) —
+ * hors chemin chaud : quelques performance.now() par frame. */
+const perf = { refresh: 0, chunks: 0, mount: 0, tiles: 0, autres: 0 }
+/** Continuum (tranche D) : les tuiles restent actives 400 ms après le
+ * dernier besoin — l'oscillation de la file de montage autour de zéro ne
+ * fait plus pomper la base raster pendant un remplissage de zone froide. */
+let tilesNeededUntil = 0
 app.ticker.add(() => {
   const tickStart = performance.now()
+  setChunkClock(tickStart / 1000) // horloge du fondu d'apparition des chunks
   if (!drawing && !movingSel && !lassoActive) camera.update(app.ticker.deltaMS)
   const shift = camera.rebaseIfNeeded()
   if (shift) {
@@ -980,12 +999,15 @@ app.ticker.add(() => {
     index.shift(shift.dx, shift.dy)
     tiles.clear()
   }
+  const t1 = performance.now()
   if (camera.dirty) {
     refreshVisible()
     layoutMounted()
     camera.dirty = false
     persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
   }
+  const t2 = performance.now()
+  if (t2 - t1 > perf.refresh) perf.refresh = t2 - t1
   // Les chunks se remplissent en différé (file budgétée) : layout chaque
   // frame — un transform par chunk, négligeable.
   if (useChunks) {
@@ -997,9 +1019,20 @@ app.ticker.add(() => {
     // chunks troués en attente des tuiles ne doivent pas bouger)
     chunkField.maintain(camera, !drawing && !farMode)
   }
+  const t3 = performance.now()
+  if (t3 - t2 > perf.chunks) perf.chunks = t3 - t2
   processMountQueue()
+  const t4 = performance.now()
+  if (t4 - t3 > perf.mount) perf.mount = t4 - t3
   retessVisible()
-  tiles.update(camera, farMode || mountQueue.length > 0, !drawing)
+  // Tuiles UNIQUEMENT en champ lointain : à l'échelle de travail leur modèle
+  // (requête bbox + sous-échantillonnage + rubans à largeur constante) MENT —
+  // c'était la source des « traits fantômes » pendant le remplissage d'une
+  // zone froide. Là, le continuum = papier + émergence fondue des chunks.
+  if (farMode) tilesNeededUntil = tickStart + 400
+  tiles.update(camera, tickStart < tilesNeededUntil, farMode, !drawing, app.ticker.deltaMS)
+  const t5 = performance.now()
+  if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
   if (selected.size > 0) drawSelectionBox()
   // QuickShape : la pointe est immobile depuis > 550 ms → forme parfaite.
   if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550) {
@@ -1074,4 +1107,9 @@ window.addEventListener('keydown', (e) => {
   history,
   chunkField,
   state: () => ({ farMode, mounted: mounted.length, queue: mountQueue.length, selection: selected.size }),
+  perf: () => {
+    const out = { ...perf }
+    perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.autres = 0
+    return out
+  },
 }

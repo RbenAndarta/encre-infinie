@@ -126,11 +126,26 @@ projet — à METTRE À JOUR à chaque nouveau bug corrigé).
 - Analyse de vidéos de Reda : `.mov` sur le Bureau → ffmpeg extrait des
   frames vers le scratchpad → Read. Dire « vidéo sur le Bureau » suffit.
 
-**RÉVISION DE CAP (2026-07-18, fin de session)** : les parasites résiduels
-sur ?seed=500000 sont des FLASHS transitoires < 1 s (invisibles sur frames
-échantillonnées à 6 s — vidéo 01.27.05 analysée) = artefacts de chargement
-zone froide/remplissage. Ressenti dégradé pour Reda → la **TRANCHE D
-(continuum de LOD) passe AVANT la vague 3 calques**. Prochaine session :
-1) tranche D (docs/moteur-millions.md §5), protocole 8 zooms + analyse
-vidéo comme validation ; 2) puis vague 3. Pour un diagnostic vidéo fin :
-extraire à 2-4 fps autour du timestamp indiqué par Reda.
+**TRANCHE D VALIDÉE (feu vert ressenti Reda, 2026-07-18)** :
+continuum de LOD implémenté (docs/moteur-millions.md §5 tranche D) :
+tuiles opaques + relève hiérarchique (ancêtres ≤ 2, descendants ≤ 8) +
+fondus 150/220 ms + tuiles réservées au champ lointain + fondu d'apparition
+par trait dans le shader de chunk (`aBirth`/`uNow`) + √stride (densité
+constante) + abandon des cuissons périmées. **Cause racine des « traits
+fantômes » identifiée et corrigée (leçon n°31)** : tuiles cuites au niveau
+courant à l'échelle de travail = contenu mensonger. Validé par
+planches-contact à 500k ET 1M (zéro fantôme ×0,03 → ×2 651 ; contours
+opaques lisses ; gomme OK). Seconde passe après test manuel Reda : tuiles
+résolution Retina, cap spline 8→20 (encoches), TOUT le travail différé
+budgété par le temps (montage, recuisson en tranches de coulisse, collecte
+et rendu de tuile incrémentaux) — zoom avant mesuré 0 frame > 8,33 ms.
+`__encre.perf()` = instrumentation par phase. Troisième passe (retour
+Reda « zoom/dézoom parfaits ») : LOD figé corrigé (leçon n°33 — la
+recuisson s'auto-annulait en boucle via add(), désormais routage), relève
+par ancêtre limitée au mode dense (fin des mini-fantômes de transition).
+Restent (docs/moteur-millions.md) : surligneur à fort zoom (→ vague 3
+calques), bande papier transitoire après dessin en vue globale. Question
+fusion des traits (Procreate, réponse recherchée en session) : fusion
+visuelle OK en opaque, sémantique « glaze » du translucide = vague 3
+calques ; fusion raster réelle explicitement repoussée (incompatible zoom
+infini vectoriel). PROCHAIN CHANTIER : **vague 3 — calques**.

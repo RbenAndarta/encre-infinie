@@ -20,19 +20,24 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
   in vec2 aPosition;
   in vec4 aColor;
   in float aDepth;
+  in float aBirth;
   out vec4 vColor;
 
   uniform mat3 uProjectionMatrix;
   uniform mat3 uWorldTransformMatrix;
   uniform vec4 uWorldColorAlpha;
   uniform mat3 uTransformMatrix;
+  uniform float uNow;
 
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
     // profondeur = ordre de création : le GPU impose l'empilement au pixel
     // près, quel que soit l'ordre de dessin des chunks
     gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, aDepth, 1.0);
-    vColor = aColor * uWorldColorAlpha;
+    // fondu d'apparition (tranche D) : un trait monté en différé ÉMERGE en
+    // ~150 ms au lieu de surgir — aBirth = 0 pour un trait déjà établi
+    float ramp = clamp((uNow - aBirth) * 6.667, 0.0, 1.0);
+    vColor = aColor * uWorldColorAlpha * ramp;
   }
 `
 
@@ -48,9 +53,22 @@ const FRAGMENT_SRC = /* glsl */ `#version 300 es
 let sharedShader: Shader | null = null
 function chunkShader(): Shader {
   if (!sharedShader) {
-    sharedShader = Shader.from({ gl: { vertex: VERTEX_SRC, fragment: FRAGMENT_SRC } })
+    sharedShader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: FRAGMENT_SRC },
+      // Groupe d'uniformes custom, synchronisé par nom à chaque bind (contrat
+      // GlShaderSystem/GlMeshAdaptor — groupes 100/101 réservés au pipe).
+      resources: { chunkAnim: { uNow: { value: 1e9, type: 'f32' } } },
+    })
   }
   return sharedShader
+}
+
+/** Horloge du fondu d'apparition, en secondes (une écriture par frame,
+ * partagée par tous les chunks via le shader unique). */
+export function setChunkClock(seconds: number): void {
+  if (sharedShader) {
+    ;(sharedShader.resources.chunkAnim as { uniforms: { uNow: number } }).uniforms.uNow = seconds
+  }
 }
 
 /** Emplacement d'un trait dans un chunk (pour suppression/re-tessellation). */
@@ -59,6 +77,8 @@ export interface ChunkSlot {
   indexCount: number
   vertexStart: number
   vertexCount: number
+  /** Instant de naissance (s) du fondu d'apparition — 0 = déjà établi. */
+  birth: number
 }
 
 /** rgba8 prémultiplié depuis '#rrggbb' + alpha. */
@@ -77,10 +97,12 @@ export class Chunk {
   private pos: Float32Array
   private col: Uint32Array
   private dep: Float32Array
+  private birth: Float32Array
   private idx: Uint32Array
   private posBuf: Buffer
   private colBuf: Buffer
   private depBuf: Buffer
+  private birthBuf: Buffer
   private idxBuf: Buffer
   usedVerts = 0
   usedIdx = 0
@@ -104,6 +126,11 @@ export class Chunk {
       data: this.dep,
       usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
     })
+    this.birth = new Float32Array(vertexCapacity)
+    this.birthBuf = new Buffer({
+      data: this.birth,
+      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+    })
     this.idxBuf = new Buffer({
       data: this.idx,
       usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
@@ -113,6 +140,7 @@ export class Chunk {
         aPosition: { buffer: this.posBuf, format: 'float32x2' },
         aColor: { buffer: this.colBuf, format: 'unorm8x4' },
         aDepth: { buffer: this.depBuf, format: 'float32' },
+        aBirth: { buffer: this.birthBuf, format: 'float32' },
       },
       indexBuffer: this.idxBuf,
     })
@@ -141,7 +169,7 @@ export class Chunk {
    * Ajoute un trait tessellé. `positions` du trait sont RELATIVES à l'origine
    * du chunk (l'appelant fait la conversion). Retourne son emplacement.
    */
-  append(geo: StrokeGeometry, packedColor: number, depth: number): ChunkSlot {
+  append(geo: StrokeGeometry, packedColor: number, depth: number, birth = 0): ChunkSlot {
     const vStart = this.usedVerts
     const iStart = this.usedIdx
     const vc = geo.vertexCount
@@ -149,6 +177,7 @@ export class Chunk {
     this.pos.set(geo.positions.subarray(0, vc * 2), vStart * 2)
     this.col.fill(packedColor, vStart, vStart + vc)
     this.dep.fill(depth, vStart, vStart + vc)
+    this.birth.fill(birth, vStart, vStart + vc)
     for (let i = 0; i < ic; i++) {
       this.idx[iStart + i] = geo.indices[i]! + vStart
     }
@@ -158,9 +187,10 @@ export class Chunk {
     this.posBuf.update(this.usedVerts * 8)
     this.colBuf.update(this.usedVerts * 4)
     this.depBuf.update(this.usedVerts * 4)
+    this.birthBuf.update(this.usedVerts * 4)
     this.idxBuf.update(this.usedIdx * 4)
     this.syncDrawRange()
-    return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc }
+    return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc, birth }
   }
 
   /** Profondeur d'un trait depuis son id de création (plus récent = devant). */
@@ -189,6 +219,12 @@ export class Chunk {
   }
 
   destroy(): void {
+    // mesh.destroy() seul DÉTACHE la geometry sans la détruire → les 5
+    // buffers GPU resteraient dans le hash du renderer jusqu'au GC Pixi.
+    // Avec la recuisson continue, ça s'accumule : destruction explicite.
+    // Buffers PAR-CHUNK, jamais partagés ; le shader partagé n'est pas touché.
+    const geometry = this.mesh.geometry
     this.mesh.destroy()
+    geometry.destroy(true)
   }
 }

@@ -37,10 +37,24 @@ interface ChunkEntry {
   tessDetail: number
 }
 
+/** Recuisson en tranches : le chunk de coulisse se remplit sur plusieurs
+ * frames pendant que l'ancien reste affiché (leçon n°13 — jamais de trou),
+ * puis bascule atomique. Annulée si l'entrée est modifiée entre-temps. */
+interface RebakeJob {
+  entry: ChunkEntry
+  fresh: Chunk
+  ids: number[]
+  births: Map<number, number>
+  appended: Array<[number, ChunkSlot]>
+  cursor: number
+  desired: number
+}
+
 export class ChunkField {
   readonly layer = new Container()
   private entries = new Map<string, ChunkEntry[]>()
   private byStroke = new Map<number, { entry: ChunkEntry; slot: ChunkSlot }>()
+  private job: RebakeJob | null = null
 
   constructor(
     private strokes: StrokeRec[],
@@ -73,7 +87,9 @@ export class ChunkField {
     }
   }
 
-  add(s: StrokeRec, geo: StrokeGeometry, detail = 1): void {
+  /** `fade` : montage différé (zone froide) → le trait émerge en fondu
+   * (~150 ms, shader). Jamais pour un trait qui vient d'être dessiné. */
+  add(s: StrokeRec, geo: StrokeGeometry, detail = 1, fade = false): void {
     const level = ChunkField.levelFor(s.drawZoom)
     const scale = 2 ** level
     const cpx = s.originX * scale
@@ -89,6 +105,11 @@ export class ChunkField {
     }
     let entry: ChunkEntry | undefined
     for (const e of list) {
+      // JAMAIS l'entrée en cours de recuisson : un append dans son ancien
+      // chunk serait perdu à la bascule. (L'annuler créait pire : le
+      // débordement de recuisson ré-ajoutait dans la même cellule → job
+      // annulé en boucle → LOD figé à jamais — les facettes de Reda.)
+      if (this.job && this.job.entry === e) continue
       if (e.slots.size < MAX_STROKES_PER_CHUNK && e.chunk.canFit(geo)) {
         entry = e
         break
@@ -117,6 +138,7 @@ export class ChunkField {
       this.convert(s, geo, entry),
       packColor(s.color, s.alpha),
       Chunk.depthFor(s.id),
+      fade ? performance.now() / 1000 : 0,
     )
     entry.slots.set(s.id, slot)
     this.byStroke.set(s.id, { entry, slot })
@@ -128,6 +150,7 @@ export class ChunkField {
   remove(id: number): void {
     const loc = this.byStroke.get(id)
     if (!loc) return
+    if (this.job && this.job.entry === loc.entry) this.cancelJob()
     loc.entry.chunk.clearSlot(loc.slot)
     loc.entry.slots.delete(id)
     this.byStroke.delete(id)
@@ -139,7 +162,18 @@ export class ChunkField {
 
   recolor(id: number, color: string, alpha: number): void {
     const loc = this.byStroke.get(id)
-    if (loc) loc.entry.chunk.recolorSlot(loc.slot, packColor(color, alpha))
+    if (!loc) return
+    if (this.job && this.job.entry === loc.entry) this.cancelJob()
+    loc.entry.chunk.recolorSlot(loc.slot, packColor(color, alpha))
+  }
+
+  /** La suppression/recoloration d'un trait de l'entrée en cours de
+   * recuisson annule la recuisson (elle repartira d'un état frais). Les
+   * AJOUTS, eux, sont routés vers une autre entrée de la cellule (add). */
+  private cancelJob(): void {
+    if (!this.job) return
+    this.job.fresh.destroy()
+    this.job = null
   }
 
   /** Layout par frame : un transform par chunk (f64 → écran), culling bbox. */
@@ -169,18 +203,24 @@ export class ChunkField {
   }
 
   /**
-   * Entretien budgété (1 recuisson/frame, hors tracé) : d'abord les chunks
-   * visibles désordonnés, puis ceux dont le LOD a dérivé.
+   * Entretien budgété PAR LE TEMPS (hors tracé) : la recuisson LOD/compaction
+   * avance en TRANCHES dans un chunk de coulisse — l'ancien reste affiché
+   * (leçon n°13), bascule atomique à la fin. Plus jamais 256 tessellations
+   * dans une seule frame.
    */
-  maintain(camera: Camera, allowWork: boolean): void {
+  maintain(camera: Camera, allowWork: boolean, budgetMs = 2.5): void {
     if (!allowWork) return
-    // jusqu'à 3 recuissons/frame (LOD réactif — retour Reda « saccades »)
-    for (let pass = 0; pass < 6; pass++) {
-      if (!this.maintainOne(camera)) break
+    const deadline = performance.now() + budgetMs
+    while (performance.now() < deadline) {
+      if (!this.job && !this.pickRebake(camera)) return
+      this.stepRebake(camera, deadline)
+      if (this.job) return // budget épuisé en cours de tranche
     }
   }
 
-  private maintainOne(camera: Camera): boolean {
+  /** Choisit le chunk visible le plus dérivé (LOD) ou le plus troué
+   * (compaction) et ouvre sa recuisson de coulisse. */
+  private pickRebake(camera: Camera): boolean {
     let best: ChunkEntry | null = null
     let bestScore = 0
     for (const list of this.entries.values()) {
@@ -199,48 +239,83 @@ export class ChunkField {
         }
       }
     }
-    if (best) this.rebake(best, camera)
-    return best !== null
+    if (!best) return false
+    const births = new Map<number, number>()
+    for (const [id, slot] of best.slots) births.set(id, slot.birth)
+    const desired = Math.min(Math.max(camera.zoom / best.scale, 1), 1e6)
+    // Plus de détail = plus de sommets : capacité doublée (bornée) pour que
+    // la recuisson fine ne fasse pas migrer la moitié des traits à chaque fois.
+    let vcap = best.chunk.vertexCapacity
+    let icap = best.chunk.indexCapacity
+    if (desired > best.tessDetail * 2) {
+      vcap = Math.min(vcap * 2, 1 << 16)
+      icap = Math.min(icap * 2, 1 << 17)
+    }
+    this.job = {
+      entry: best,
+      fresh: new Chunk(vcap, icap),
+      ids: [...best.slots.keys()].sort((a, b) => a - b),
+      births,
+      appended: [],
+      cursor: 0,
+      desired,
+    }
+    return true
   }
 
-  /** Recuit un chunk : slots triés par id, détail courant, buffers neufs. */
-  private rebake(e: ChunkEntry, camera: Camera): void {
-    const ids = [...e.slots.keys()].sort((a, b) => a - b)
-    const desired = Math.min(Math.max(camera.zoom / e.scale, 1), 1e6)
-    const old = e.chunk
-    const fresh = new Chunk(old.vertexCapacity, old.indexCapacity)
-    fresh.mesh.visible = old.mesh.visible
-    fresh.mesh.position.copyFrom(old.mesh.position)
-    fresh.mesh.scale.copyFrom(old.mesh.scale)
-    fresh.mesh.zIndex = old.mesh.zIndex
-    e.slots.clear()
-    e.chunk = fresh
-    for (const id of ids) {
+  /** Avance la recuisson jusqu'à la deadline ; bascule atomique à la fin. */
+  private stepRebake(camera: Camera, deadline: number): void {
+    const job = this.job!
+    const e = job.entry
+    while (job.cursor < job.ids.length) {
+      // deadline en TÊTE d'itération : les chemins deleted/vide/débordement
+      // doivent aussi la respecter (sinon un chunk plein re-tesselle tout
+      // son reste dans une seule tranche — la saccade qu'on combat)
+      if (performance.now() >= deadline) return
+      const id = job.ids[job.cursor]!
+      job.cursor++
       const s = this.strokes[id]!
       if (s.deleted) continue
       const geo = this.tessellate(s, Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6))
       if (geo.indexCount === 0) continue
-      if (!fresh.canFit(geo)) {
-        // plus de détail = plus de sommets : réinsertion par le chemin
-        // standard (nouveau chunk de la même cellule)
+      if (!job.fresh.canFit(geo)) {
+        // plus de détail = plus de sommets : réinsertion ROUTÉE par add()
+        // vers un AUTRE chunk de la même cellule (jamais l'entrée jobbée).
+        // Garde défensive : si un jour un chemin re-annule le job, on sort.
         this.byStroke.delete(id)
-        this.add(s, geo, desired)
+        this.add(s, geo, job.desired)
+        if (!this.job) return
         continue
       }
-      const slot = fresh.append(
+      const slot = job.fresh.append(
         this.convert(s, geo, e),
         packColor(s.color, s.alpha),
         Chunk.depthFor(s.id),
+        job.births.get(id) ?? 0,
       )
+      job.appended.push([id, slot])
+    }
+    // --- terminé : bascule atomique (l'ancien n'a jamais cessé d'être affiché) ---
+    const old = e.chunk
+    job.fresh.mesh.visible = old.mesh.visible
+    job.fresh.mesh.position.copyFrom(old.mesh.position)
+    job.fresh.mesh.scale.copyFrom(old.mesh.scale)
+    job.fresh.mesh.zIndex = old.mesh.zIndex
+    e.chunk = job.fresh
+    e.slots.clear()
+    let lastId = -1
+    for (const [id, slot] of job.appended) {
       e.slots.set(id, slot)
       this.byStroke.set(id, { entry: e, slot })
+      if (id > lastId) lastId = id
     }
-    e.lastId = ids.length > 0 ? ids[ids.length - 1]! : -1
+    e.lastId = lastId
     e.disordered = false
-    e.tessDetail = desired
-    this.layer.addChild(fresh.mesh)
+    e.tessDetail = job.desired
+    this.layer.addChild(job.fresh.mesh)
     this.layer.removeChild(old.mesh)
     old.destroy()
+    this.job = null
   }
 
   get chunkCount(): number {

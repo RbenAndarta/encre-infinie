@@ -373,7 +373,113 @@ des benchs `?seed=`.
   à ×10^12 sans écran blanc ; `?seed=1000000` tenu plusieurs minutes. Feu vert
   Reda.
 
-### Tranche D (optionnelle) — Bascule WebGPU
+### Tranche D — Continuum de LOD (ressenti zones froides)
+
+Constat (analyse vidéo 2026-07-18, décision Reda) : les parasites résiduels
+sur `?seed=500000` sont des **flashs transitoires < 1 s** au chargement d'une
+zone froide. Trois mécanismes en cause : bascules **binaires** de couches
+(chunks ↔ tuiles, une frame suffit pour faire apparaître/disparaître un plan
+entier) ; bouche-trous de tuiles **arbitraires** (« toute tuile en cache qui
+intersecte la vue », sélection instable → fantômes qui surgissent puis
+disparaissent) ; **trou blanc** entre l'épuisement du fallback (borné à 2
+niveaux) et la fin du remplissage des chunks.
+
+Principe (§2.6) : toute région visible a TOUJOURS une représentation, du
+plus grossier au plus fin, et chaque remplacement est hiérarchique et fondu :
+
+- **Tuiles opaques (fond papier)** : la pyramide se recouvre proprement
+  (descendant par-dessus ancêtre), plus de fantômes par transparence.
+- **Relève strictement hiérarchique** : une tuile manquante est couverte par
+  son **ancêtre cuit le plus proche** (borné à 2 niveaux : au-delà, la tuile
+  agrandie — sous-échantillonnée + compensée en largeur — montre des traits
+  qui n'existent pas à cette échelle = traits parasites, retour Reda en
+  direct 2026-07-18) et/ou ses **descendants directs** (≤ 8 niveaux :
+  contenu réel plus fin, jamais fantôme) — jamais une tuile quelconque de la
+  vue. Zone froide au-delà de 2 niveaux : papier + émergence des chunks
+  (comportement validé), pas de mensonge raster.
+- **Fondus** (150 ms in / 220 ms out) au lieu des bascules binaires de
+  visibilité ; hystérésis 400 ms sur le besoin de tuiles (l'oscillation de
+  la file de montage ne fait plus pomper la couche).
+- **Les chunks vectoriels dessinent PAR-DESSUS la base raster** : le
+  remplissage d'une zone froide se lit comme une **mise au point** (net
+  remplace flou), pas comme une apparition.
+- La couverture (`coverageComplete`) ne compte une tuile que **fondue à
+  100 %** → les chunks ne se cachent qu'après le fondu terminé.
+- **Tuiles UNIQUEMENT en champ lointain (`farMode`)**. À l'échelle de
+  travail, le modèle tuile (requête bbox + sous-échantillonnage + rubans à
+  largeur constante) MENT : une tuile profonde peut perdre le trait couvrant
+  et montrer des fragments de voisins → c'étaient LES « traits fantômes »
+  historiques pendant le remplissage d'une zone froide (diagnostic par
+  planche-contact, 2026-07-18). Le continuum à l'échelle de travail =
+  papier + émergence des chunks.
+- **Fondu d'apparition PAR TRAIT dans le shader de chunk** : attribut
+  `aBirth` (f32/sommet, naissance en s) + uniforme partagé `uNow` (une
+  écriture/frame sur le shader unique) → tout trait monté en différé émerge
+  en ~150 ms. Coût CPU nul, aucune retouche de buffer. Le trait qui vient
+  d'être dessiné et les recuissons LOD gardent `birth` (pas de re-flash).
+- **Sous-échantillonnage compensé** : tuile dense 1 trait sur N → largeur
+  ×√N (masse d'encre perçue constante d'un niveau à l'autre — fini la vue
+  globale délavée). **Jobs de cuisson périmés abandonnés** dès que le
+  niveau courant change (sinon un dézoom rapide sérialise des cuissons
+  obsolètes et la couverture « n'arrive jamais »).
+
+Validé par planche-contact (captures toutes les 5 frames pilotées) sur
+`?seed=500000` ET `?seed=1000000` : zéro fantôme sur ×0,03 → ×2 651 ;
+contours opaques lisses à tous les paliers (dessin + re-zoom ×8 par niveau).
+
+Seconde passe (retour test manuel Reda — contours dégradés à la frontière
+dense↔travail, encoches à fort zoom, saccades) :
+- **Tuiles à résolution Retina** : niveau de pyramide décalé de log2(dpr)
+  (un texel ≈ un pixel machine) — la base raster n'est plus floue/crénelée
+  ×2 sur l'écran cible.
+- **Cap de finesse de spline 8 → 20** : les encoches en dents de scie des
+  courbes intérieures à ×100-200 (flèche de corde > 1 px écran) disparaissent.
+- **TOUT le travail différé est budgété PAR LE TEMPS** : file de montage
+  (2,5 ms, montage grossier si > 400 en attente — le LOD raffine ensuite),
+  recuisson de chunk EN TRANCHES dans un chunk de coulisse (bascule atomique,
+  l'ancien reste affiché — leçon n°13), collecte de cuisson de tuile
+  incrémentale (curseur quadtree résumable — fini la pointe ~110 ms à 1M),
+  rendu de tuile par LOT DE COULEUR (clear:false) au lieu d'un rendu
+  monolithique de ~60 k quads, lots en typed arrays (fini les pointes GC des
+  number[] géants). Zoom avant mesuré : 0 frame > 8,33 ms sur 90 frames.
+- Instrumentation par phase exposée : `__encre.perf()` (max glissants
+  refresh/chunks/mount/tiles, remis à zéro à la lecture).
+
+Points connus restants :
+- **Surligneur** : chapelet de disques visible à fort zoom (retrait de
+  l'AlphaFilter, §2.3) — résolution à la composition par calque (vague 3).
+- Bande de papier transitoire en vue globale quand un dessin invalide des
+  tuiles (recuisson < 1 s, accélérée ×3).
+- Pointe ~10-20 ms possible au premier `refreshVisible` après bascule de
+  mode dense (requête bornée mais profonde) — à lisser si ressenti.
+- Les mesures GPU (rendu de tuile) dans une fenêtre Chrome OCCLUSE ne sont
+  pas représentatives (compositeur déprioritisé) — seule la fenêtre au
+  premier plan de Reda fait foi.
+- CORRIGÉ (passe finale) : `Chunk.destroy()` détruit désormais explicitement
+  la geometry et ses 5 buffers GPU (par-chunk, jamais partagés — le shader
+  partagé n'est pas touché) ; `mesh.destroy()` seul ne faisait que détacher,
+  et la recuisson continue aurait accumulé de la VRAM entre GC Pixi.
+- `aBirth`/`uNow` en secondes f32 → escalier de fondu visible seulement
+  après plusieurs jours de session (cosmétique).
+
+Troisième passe (retour Reda « zoom et dézoom parfaits, restent les
+contours et de petits fantômes à froid ») :
+- **LOD figé corrigé** (leçon n°33) : la recuisson fine débordait la
+  capacité → le trait débordant repassait par add() → qui annulait la
+  recuisson de sa propre cellule → boucle d'annulation silencieuse → détail
+  grossier à jamais (chapeaux à facettes). Désormais add() ROUTE vers une
+  autre entrée (jamais l'entrée en recuisson) ; capacité de coulisse doublée
+  (bornée 1<<16 sommets) quand le détail monte.
+- **Relève par ancêtre limitée au mode dense** : près de la frontière, les
+  traits sub-pixel cuits en mini-carrés (plancher 0,9 px) agrandis ×2-4
+  faisaient les « tout petits traits fantômes » du zoom à froid.
+
+- **Validation finale** : protocole « 8 zooms » + planches-contact +
+  chapeaux ronds convergés vérifiés à ×30/×271 ; **FEU VERT ressenti Reda
+  le 2026-07-18** (« zoom et dézoom parfaits », puis « c'est ok pour moi »
+  après les correctifs contours/fantômes).
+
+### Tranche E (optionnelle) — Bascule WebGPU
 
 - Jumeau WGSL du shader de chunk ; `preference: 'webgpu'` **avec repli WebGL2** ;
   mesurer. Tessellation compute **seulement** si la cuisson CPU est le mur prouvé.

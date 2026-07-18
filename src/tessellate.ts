@@ -283,7 +283,10 @@ export function tessellateStroke(
   }
 
   // Passe 2 — lissage spline de la ligne centrale (finesse ∝ √zoom apparent).
-  const m = smoothCenterline(n, Math.min(8, Math.sqrt(detail)))
+  // Cap 20 (et non 8) : à ×100-200 de zoom apparent, le cap à 8 laissait des
+  // encoches en dents de scie sur les courbes intérieures (retour Reda,
+  // tranche D) — la flèche de corde dépassait le pixel écran.
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)))
 
   // Passe 3 — géométrie (borne haute : un disque par point + un quad par segment).
   const JOIN_SEGMENTS = segmentsFor(maxR, detail)

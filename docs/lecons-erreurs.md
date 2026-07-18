@@ -2,7 +2,7 @@
 
 > Registre vivant de toutes les erreurs commises depuis le début du projet,
 > avec cause racine et règle à appliquer. À relire avant tout chantier moteur
-> ou rendu. Mis à jour : 2026-07-18.
+> ou rendu. Mis à jour : 2026-07-18 (tranche D — leçons 28-33).
 
 ## 1. Géométrie & tessellation
 
@@ -35,6 +35,12 @@
 | 15 | Escalier sur les bords translucides | Passe intermédiaire d'AlphaFilter sans antialiasing | `antialias:'on' + resolution:'inherit'` sur tout filtre |
 | 16 | CORRIGÉ (tranche B) — vieux traits par-dessus la flèche en mode chunks | Ordre intra-chunk = ordre d'**insertion**, or le remplissage différé insère de vieux traits après les nouveaux | Recuisson du chunk **triée par id** quand un append arrive « en retard » |
 | 17 | CORRIGÉ (tranche B) — facettes au zoom en mode chunks | LOD par chunk pas encore implémenté | Pas de bascule de moteur par défaut avant parité LOD |
+| 28 | CORRIGÉ (tranche D) — couverture de tuiles qui « n'arrive jamais » au dézoom profond | Un zoom rapide traverse plusieurs niveaux ; chaque niveau laissait un job de cuisson (~50 k traits) qui devait FINIR avant le suivant → le niveau courant affamé | Tout travail différé lié à un niveau/à une vue doit être **abandonné dès qu'il est périmé** (job.level ≠ L → drop) |
+| 29 | CORRIGÉ (tranche D) — vue globale délavée (rupture de densité entre niveaux) | Sous-échantillonnage 1/N des tuiles denses sans compensation : la masse d'encre perçue chute avec N | Tout sous-échantillonnage visuel doit **conserver la masse perçue** (1 trait sur N → largeur ×√N) |
+| 30 | CORRIGÉ (tranche D) — écran blanc latent sur très grande fenêtre | Garde de grille (≤ 64 tuiles) dépassée → aucune tuile affichée MAIS couverture déclarée complète → chunks cachés aussi | Un chemin de rendu qui renonce doit le **signaler** (couverture incomplète), jamais prétendre avoir couvert |
+| 31 | CORRIGÉ (tranche D) — LES « traits fantômes » historiques au zoom (mini-traits impossibles qui surgissent puis disparaissent) | Tuiles cuites AU NIVEAU COURANT à l'échelle de travail pendant un remplissage : requête bbox + sous-échantillonnage 1/N → la tuile perd le trait couvrant et montre des fragments de voisins, en opaque, le temps que les chunks montent | Un chemin de rendu approximatif ne doit JAMAIS s'afficher à une échelle où son approximation ment — tuiles réservées au champ lointain (`farMode`) ; à l'échelle de travail : papier + émergence fondue des chunks (`aBirth`/`uNow`) |
+| 32 | Diagnostic — les flashs < 1 s sont invisibles sur captures espacées | Échantillonnage 1-2 s (outil de capture lent) pendant que l'artefact dure < 1 s ; et l'œil de Reda les voit en direct | Traquer un transitoire = **planche-contact** : frames pilotées (`ticker.update`) + `renderer.extract` toutes les ~5 frames, composée en grille et lue d'un coup |
+| 33 | CORRIGÉ (tranche D) — LOD figé à jamais en zoom profond (chapeaux à facettes, encoches) | La recuisson fine déborde la capacité du chunk → le trait débordant repasse par `add()` → qui ANNULAIT la recuisson de la même cellule → reprise → re-débordement → boucle d'annulation silencieuse | Un travail de fond ne doit jamais être annulé par un effet de bord de son propre déroulement : **router** les conflits (add ignore l'entrée en recuisson) au lieu d'annuler |
 
 ## 4. Sensation & outils (le juge = la main de Reda)
 

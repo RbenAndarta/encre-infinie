@@ -33,6 +33,20 @@ function makeNode(cx: number, cy: number, half: number): Node {
   return { cx, cy, half, items: [], c0: null, c1: null, c2: null, c3: null }
 }
 
+/** État d'une requête résumable (voir queryStart/queryStep). */
+export interface SpatialCursor {
+  stack: Node[]
+  tx0: number
+  ty0: number
+  tx1: number
+  ty1: number
+  wx0: number
+  wy0: number
+  wx1: number
+  wy1: number
+  minSize: number
+}
+
 export class SpatialIndex<T extends SpatialItem> {
   private root = makeNode(0, 0, 4096)
   private nodeOf = new Map<number, Node>()
@@ -124,6 +138,51 @@ export class SpatialIndex<T extends SpatialItem> {
     cb: (id: number) => void,
   ): void {
     this.queryNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, cb)
+  }
+
+  /**
+   * Requête RÉSUMABLE : parcours par pile explicite, tranché par budget
+   * d'items visités — une collecte d'un million de traits (cuisson de tuile
+   * dense) s'étale sur plusieurs frames au lieu d'une pointe de ~100 ms.
+   */
+  queryStart(wx0: number, wy0: number, wx1: number, wy1: number, minWorldSize: number): SpatialCursor {
+    return {
+      stack: [this.root],
+      tx0: wx0 + this.ox,
+      ty0: wy0 + this.oy,
+      tx1: wx1 + this.ox,
+      ty1: wy1 + this.oy,
+      wx0,
+      wy0,
+      wx1,
+      wy1,
+      minSize: minWorldSize,
+    }
+  }
+
+  /** Avance le curseur d'au plus `budget` items visités. Retourne true quand
+   * le parcours est terminé. */
+  queryStep(cur: SpatialCursor, budget: number, cb: (id: number) => void): boolean {
+    let visited = 0
+    while (cur.stack.length > 0 && visited < budget) {
+      const n = cur.stack.pop()!
+      const m = n.half * 1.5
+      if (cur.tx0 > n.cx + m || cur.tx1 < n.cx - m || cur.ty0 > n.cy + m || cur.ty1 < n.cy - m) continue
+      const items = n.items
+      for (let i = 0; i < items.length; i++) {
+        const id = items[i]!
+        const it = this.store[id]!
+        if (it.wSize < cur.minSize) continue
+        if (it.wx0 <= cur.wx1 && it.wx1 >= cur.wx0 && it.wy0 <= cur.wy1 && it.wy1 >= cur.wy0) cb(id)
+      }
+      visited += items.length + 1
+      if (n.half / 2 < cur.minSize) continue
+      if (n.c0) cur.stack.push(n.c0)
+      if (n.c1) cur.stack.push(n.c1)
+      if (n.c2) cur.stack.push(n.c2)
+      if (n.c3) cur.stack.push(n.c3)
+    }
+    return cur.stack.length === 0
   }
 
   /**
