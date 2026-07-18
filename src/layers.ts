@@ -398,9 +398,13 @@ export class LayerStack {
       depth: true,
       stencil: true,
     })
-    this.blitSprite = new Sprite(new Texture({ source: this.msaaRT.colorTexture }))
+    // dynamic: true OBLIGATOIRE — sans lui, les sprites n'écoutent pas les
+    // mises à jour de frame/UVs de leur texture : après un redimensionnement
+    // de fenêtre, leurs quads gardent l'ANCIENNE taille et tout le dessin se
+    // compose décalé/agrandi (le « décalage pointe/trait » de Reda).
+    this.blitSprite = new Sprite(new Texture({ source: this.msaaRT.colorTexture, dynamic: true }))
     this.blitRoot.addChild(this.blitSprite)
-    this.accum = RenderTexture.create({ width: w, height: h, resolution: res })
+    this.accum = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
     this.accumSprite = new Sprite(this.accum)
   }
 }
