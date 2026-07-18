@@ -69,6 +69,12 @@ export class LayerStack {
   // Ressources de composition partagées (paresseuses, jamais par calque).
   private msaaRT: RenderTarget | null = null
   private blitSprite: Sprite | null = null
+  /** Parent du sprite de blit : le blendMode de la RACINE d'une passe de
+   * rendu est ignoré par Pixi (groupBlendMode n'est calculé que via la
+   * chaîne parent, updateRenderGroupTransforms) — on rend donc TOUJOURS ce
+   * conteneur, jamais le sprite nu. Bug trouvé par Reda (« aucune
+   * différence entre les modes »). */
+  private blitRoot = new Container()
   private accum: RenderTexture | null = null
   private accumSprite: Sprite | null = null
   private nothing = new Container()
@@ -312,18 +318,25 @@ export class LayerStack {
     let first = true
     for (const sc of this.scenes) {
       if (!sc.rec.visible || sc.rec.opacity <= 0) continue
+      // Calque sans le moindre contenu à dessiner (chunks cachés/vides,
+      // pas de meshes, pas de trait en cours) : sauter ses DEUX passes
+      // plein écran — une passe MSAA par calque vide, c'est le « lag au
+      // dézoom profond » ressenti par Reda.
+      const liveHere = this.live !== null && this.live.parent === sc.root && this.live.visible
+      const chunksToDraw = sc.chunks.layer.visible && sc.chunks.layer.children.length > 0
+      if (!chunksToDraw && sc.meshes.children.length === 0 && !liveHere) continue
       renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
       this.blitSprite!.alpha = sc.rec.opacity
       this.blitSprite!.blendMode = this.farMode ? 'normal' : sc.rec.blend
       renderer.render({
-        container: this.blitSprite!,
+        container: this.blitRoot,
         target: this.accum!,
         clear: first,
         clearColor: base,
       })
       first = false
     }
-    // aucun calque visible : accumulateur = base nue
+    // aucun calque dessiné : accumulateur = base nue (une passe légère)
     if (first) {
       renderer.render({ container: this.nothing, target: this.accum!, clear: true, clearColor: base })
     }
@@ -386,6 +399,7 @@ export class LayerStack {
       stencil: true,
     })
     this.blitSprite = new Sprite(new Texture({ source: this.msaaRT.colorTexture }))
+    this.blitRoot.addChild(this.blitSprite)
     this.accum = RenderTexture.create({ width: w, height: h, resolution: res })
     this.accumSprite = new Sprite(this.accum)
   }
