@@ -126,7 +126,10 @@ projet — à METTRE À JOUR à chaque nouveau bug corrigé).
 - Analyse de vidéos de Reda : `.mov` sur le Bureau → ffmpeg extrait des
   frames vers le scratchpad → Read. Dire « vidéo sur le Bureau » suffit.
 
-**TRANCHE D VALIDÉE (feu vert ressenti Reda, 2026-07-18)** :
+**TRANCHE D VALIDÉE (feu vert final Reda « on est bon », 2026-07-18 ;
+commits 1a0152e + 4e7d51a — le second éradique les fantômes de
+superposition : tramage Bayer, montage dessus-d'abord, chunk placé à la
+naissance, leçons 34-35)** :
 continuum de LOD implémenté (docs/moteur-millions.md §5 tranche D) :
 tuiles opaques + relève hiérarchique (ancêtres ≤ 2, descendants ≤ 8) +
 fondus 150/220 ms + tuiles réservées au champ lointain + fondu d'apparition
