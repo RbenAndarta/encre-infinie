@@ -211,9 +211,22 @@ export class Chunk {
     return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc, birth }
   }
 
-  /** Profondeur d'un trait depuis son id de création (plus récent = devant). */
+  /**
+   * Profondeur d'un trait depuis son id de création (plus récent = devant).
+   *
+   * PAS DE 8e-7 OBLIGATOIRE (leçon n°42) : la transformation de viewport GL
+   * divise gl_Position.z par 2 ((z+1)/2), et le depth buffer D24 quantifie
+   * par pas de ~5,96e-8. Avec l'ancien pas de 1e-7 (soit 5e-8 effectif —
+   * SOUS le quantum), deux traits d'ids voisins tombaient souvent dans le
+   * même casier → le plus récent était rejeté au croisement au lieu de
+   * blender (croisements translucides « plats », aléatoires par paire —
+   * le bug fantôme de Reda). 8e-7 → ~6,7 quanta effectifs : jamais de
+   * collision. Portée : ~1,2 M de traits avant le plancher (au-delà, les
+   * plus anciens partagent la profondeur du fond — re-normalisation par
+   * recuisson à prévoir si on vise 10 M).
+   */
   static depthFor(id: number): number {
-    const d = 1 - (id + 1) * 1e-7
+    const d = 1 - (id + 1) * 8e-7
     return d < 1e-4 ? 1e-4 : d
   }
 
