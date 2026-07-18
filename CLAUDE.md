@@ -183,10 +183,22 @@ pistes : passe allégée quand rien ne change, MSAA adaptatif) ;
 récupération forensique du trait perdu (sauvegarde LevelDB au scratchpad
 de la session du 2026-07-18).
 
-PROCHAIN CHANTIER : **vague 3 tranche B, façon Procreate**
-(docs/vague3-calques.md §2) : panneau calques Procreate (vignettes live,
-badge de mode N/M/S…, interactions), vraie gomme pixel (depth-trick par
-calque), Alpha Lock, duplicate/merge down, Overlay/Darken puis HSL
-(shader sur l'accumulateur), sidebar latérale Taille/Opacité + Undo/Redo
-(avancée de vague 4) ; puis tranche C : Clipping Mask, Primary/Secondary,
-Cut/Copy/Paste → calque.
+**VAGUE 3B.1 VALIDÉE (« tous les tests sont ok » — Reda, 2026-07-18 ;
+commits 3079e1a → e06e99a)** : vraie GOMME PIXEL vectorielle (bande de
+profondeur ERASE_Z dessinée avant l'opaque — ordre de rendu par calque :
+gomme → cellules opaques → flux translucide STREAM_Z ; aperçu live =
+mesh transparent depth-write en tête de root ; mode Pixel/Trait ;
+legacy = trait seul) ; Dupliquer / Fusionner vers le bas (visuel
+préservé) / Vider / Solo (maintien, alt+clic, ou menu) ; menu d'options
+de calque au clic droit ; vignettes = instantanés du point de vue
+rafraîchis au repos caméra et après montage. Leçons 40-42 = trilogie des
+bugs translucides (ordre intra-cellule, flux inter-cellules,
+quantification D24 — pas de profondeur 8e-7). La coquille Procreate
+(3 blocs, sidebar, icônes SVG originales) est en place ; les visuels du
+handbook restent en référence locale hors dépôt (.gitignore).
+
+PROCHAIN CHANTIER : **vague 3B.2** (docs/vague3-calques.md §2) :
+Alpha Lock (blend DST_ALPHA custom, flux ordonné), blend modes complets
+(Overlay, Darken/Lighten, groupes entiers puis HSL — shader sur
+l'accumulateur), fond de canvas / Fill Layer ; puis tranche C :
+Clipping Mask, Primary/Secondary, Cut/Copy/Paste → calque.
