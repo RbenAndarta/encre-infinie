@@ -29,23 +29,41 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
   uniform mat3 uTransformMatrix;
   uniform float uNow;
 
+  out float vRamp;
+
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
     // profondeur = ordre de création : le GPU impose l'empilement au pixel
     // près, quel que soit l'ordre de dessin des chunks
     gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, aDepth, 1.0);
-    // fondu d'apparition (tranche D) : un trait monté en différé ÉMERGE en
-    // ~150 ms au lieu de surgir — aBirth = 0 pour un trait déjà établi
-    float ramp = clamp((uNow - aBirth) * 6.667, 0.0, 1.0);
-    vColor = aColor * uWorldColorAlpha * ramp;
+    vColor = aColor * uWorldColorAlpha;
+    // fondu d'apparition (tranche D) : progression 0→1 en ~150 ms —
+    // aBirth = 0 pour un trait déjà établi (vRamp ≥ 1 aussitôt)
+    vRamp = (uNow - aBirth) * 6.667;
   }
 `
 
 const FRAGMENT_SRC = /* glsl */ `#version 300 es
   precision mediump float;
   in vec4 vColor;
+  in float vRamp;
   out vec4 finalColor;
+
   void main() {
+    // Émergence par TRAMAGE (Bayer 4×4), pas par alpha : un fragment écarté
+    // n'écrit NI couleur NI profondeur — un trait en cours d'apparition ne
+    // peut donc jamais « trouer » les traits plus anciens sous lui via le
+    // depth test (les recouvrements qui disparaissaient au zoom, retour Reda).
+    if (vRamp < 1.0) {
+      const float bayer[16] = float[16](
+        0.5, 8.5, 2.5, 10.5,
+        12.5, 4.5, 14.5, 6.5,
+        3.5, 11.5, 1.5, 9.5,
+        15.5, 7.5, 13.5, 5.5
+      );
+      ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
+      if (vRamp * 16.0 < bayer[p.x + p.y * 4]) discard;
+    }
     finalColor = vColor;
   }
 `

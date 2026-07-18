@@ -2,7 +2,7 @@
 
 > Registre vivant de toutes les erreurs commises depuis le début du projet,
 > avec cause racine et règle à appliquer. À relire avant tout chantier moteur
-> ou rendu. Mis à jour : 2026-07-18 (tranche D — leçons 28-33).
+> ou rendu. Mis à jour : 2026-07-18 (tranche D — leçons 28-35).
 
 ## 1. Géométrie & tessellation
 
@@ -41,6 +41,8 @@
 | 31 | CORRIGÉ (tranche D) — LES « traits fantômes » historiques au zoom (mini-traits impossibles qui surgissent puis disparaissent) | Tuiles cuites AU NIVEAU COURANT à l'échelle de travail pendant un remplissage : requête bbox + sous-échantillonnage 1/N → la tuile perd le trait couvrant et montre des fragments de voisins, en opaque, le temps que les chunks montent | Un chemin de rendu approximatif ne doit JAMAIS s'afficher à une échelle où son approximation ment — tuiles réservées au champ lointain (`farMode`) ; à l'échelle de travail : papier + émergence fondue des chunks (`aBirth`/`uNow`) |
 | 32 | Diagnostic — les flashs < 1 s sont invisibles sur captures espacées | Échantillonnage 1-2 s (outil de capture lent) pendant que l'artefact dure < 1 s ; et l'œil de Reda les voit en direct | Traquer un transitoire = **planche-contact** : frames pilotées (`ticker.update`) + `renderer.extract` toutes les ~5 frames, composée en grille et lue d'un coup |
 | 33 | CORRIGÉ (tranche D) — LOD figé à jamais en zoom profond (chapeaux à facettes, encoches) | La recuisson fine déborde la capacité du chunk → le trait débordant repasse par `add()` → qui ANNULAIT la recuisson de la même cellule → reprise → re-débordement → boucle d'annulation silencieuse | Un travail de fond ne doit jamais être annulé par un effet de bord de son propre déroulement : **router** les conflits (add ignore l'entrée en recuisson) au lieu d'annuler |
+| 34 | CORRIGÉ (tranche D) — mini-traits fantômes d'UNE frame au remplissage (récidive de la leçon n°9) | Un chunk CRÉÉ après le layout de la frame (file de montage, débordement de recuisson) était rendu une frame au transform par défaut : tous ses traits à l'échelle 1 en haut-gauche | La leçon n°9 s'applique aussi à la CRÉATION : tout objet ajouté à la scène après le layout doit être positionné À LA CRÉATION (derniers paramètres caméra mémorisés), jamais « au prochain layout » |
+| 35 | CORRIGÉ (tranche D) — les recouvrements « disparaissent » pendant un remplissage à froid | (a) Fondu par alpha + depth buffer : un trait semi-transparent ÉCRIT sa profondeur à pleine empreinte → il élimine les traits plus anciens sous lui dès sa 1re frame ; (b) ordre de montage arbitraire : un trait de fond apparaissait seul puis se faisait recouvrir | (a) Fondu d'apparition par **TRAMAGE** (Bayer + discard : ni couleur ni profondeur écrites tant qu'écarté) — jamais de fondu alpha sous depth test ; (b) monter **le dessus de la pile d'abord** (ids décroissants) : l'ancien arrive toujours SOUS le récent |
 
 ## 4. Sensation & outils (le juge = la main de Reda)
 

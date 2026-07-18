@@ -198,6 +198,12 @@ function refreshVisible(): void {
         mountQueue.push(s)
       }
     })
+    // Remplissage dans l'ordre de la pile, DESSUS D'ABORD (pop prend la fin
+    // → ids croissants en file = récents montés en premier). Un trait plus
+    // ancien arrive ensuite SOUS le récent (depth buffer) : son recouvrement
+    // n'est jamais montré — fini le trait qui apparaît puis « disparaît à
+    // la superposition » pendant un remplissage à froid (retour Reda).
+    if (mountQueue.length > 1) mountQueue.sort((a, b) => a.id - b.id)
   } else {
     // Mode tuiles : les traits récents restent montés (visibles avant que
     // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas

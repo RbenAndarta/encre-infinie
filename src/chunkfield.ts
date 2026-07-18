@@ -55,6 +55,14 @@ export class ChunkField {
   private entries = new Map<string, ChunkEntry[]>()
   private byStroke = new Map<number, { entry: ChunkEntry; slot: ChunkSlot }>()
   private job: RebakeJob | null = null
+  /** Derniers paramètres caméra vus par layout() : un chunk créé APRÈS le
+   * layout de la frame est positionné immédiatement avec eux (sinon il
+   * serait rendu une frame au transform par défaut — leçon n°9/34). */
+  private camZoom = 0
+  private camX = 0
+  private camY = 0
+  private camW = 0
+  private camH = 0
 
   constructor(
     private strokes: StrokeRec[],
@@ -131,6 +139,20 @@ export class ChunkField {
         disordered: false,
         tessDetail: detail,
       }
+      // Créé après le layout de la frame courante : positionné TOUT DE
+      // SUITE avec les derniers paramètres caméra — jamais rendu au
+      // transform par défaut (échelle 1, origine → mini-traits fantômes,
+      // leçon n°9/34). Sans caméra connue (boot) : naît invisible.
+      if (this.camZoom > 0) {
+        const sc = this.camZoom / entry.scale
+        entry.chunk.mesh.position.set(
+          (entry.wx - this.camX) * this.camZoom + this.camW / 2,
+          (entry.wy - this.camY) * this.camZoom + this.camH / 2,
+        )
+        entry.chunk.mesh.scale.set(sc)
+      } else {
+        entry.chunk.mesh.visible = false
+      }
       list.push(entry)
       this.layer.addChild(entry.chunk.mesh)
     }
@@ -178,6 +200,11 @@ export class ChunkField {
 
   /** Layout par frame : un transform par chunk (f64 → écran), culling bbox. */
   layout(camera: Camera): number {
+    this.camZoom = camera.zoom
+    this.camX = camera.x
+    this.camY = camera.y
+    this.camW = camera.viewW
+    this.camH = camera.viewH
     let visible = 0
     for (const list of this.entries.values()) {
       for (const e of list) {
