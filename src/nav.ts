@@ -34,6 +34,10 @@ export function installNavigation(
   window.addEventListener(
     'wheel',
     (e) => {
+      // Molette au-dessus de l'UI (panneaux, popovers, listes) : défilement
+      // NATIF — le zoom ne confisque la molette que sur le canvas
+      // (retour Reda : « simplifier le scroll dans la partie »).
+      if (e.target !== surface) return
       e.preventDefault()
       if (hooks.isDrawing()) return
       const mode = e.deltaMode

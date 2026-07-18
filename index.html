@@ -377,8 +377,20 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
-        max-height: 320px;
+        max-height: calc(100vh - 150px);
         overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
+      }
+      #calques .rangées::-webkit-scrollbar {
+        width: 6px;
+      }
+      #calques .rangées::-webkit-scrollbar-thumb {
+        background: var(--surface-haute);
+        border-radius: 3px;
+      }
+      #calques .rangées::-webkit-scrollbar-track {
+        background: transparent;
       }
       #calques .rangée {
         display: flex;

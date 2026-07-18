@@ -30,8 +30,12 @@ export interface LayerRec {
   blend: BlendKind
 }
 
-/** Nombre max de calques (plancher MacBook Air 8 Go, façon Procreate). */
-export const MAX_LAYERS = 8
+/** Nombre max de calques. La mémoire de composition est CONSTANTE quel
+ * que soit le nombre (RT partagé + accumulateurs) et les calques vides
+ * sont sautés à la composition — le coût réel suit le CONTENU visible,
+ * pas le compte. 64 = garde-fou anti-pathologique, pas une limite d'usage
+ * (demande Reda : « autant que je veux »). */
+export const MAX_LAYERS = 64
 
 /** Papier — identique au fond de scène et aux tuiles. */
 const PAPER_RGBA: [number, number, number, number] = [0xf7 / 255, 0xf5 / 255, 0xf0 / 255, 1]
