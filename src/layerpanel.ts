@@ -215,6 +215,11 @@ export function installLayerPanel(
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeFloats()
   })
+  // replier le panneau Calques (touche L, bouton) referme AUSSI ses
+  // satellites — jamais de modal de fusion orphelin (retour Reda)
+  new MutationObserver(() => {
+    if (!host.classList.contains('ouvert')) closeFloats()
+  }).observe(host, { attributes: true, attributeFilter: ['class'] })
 
   // ——— menu contextuel (clic droit) — options de calque façon Procreate ———
   let menuFor = -1
