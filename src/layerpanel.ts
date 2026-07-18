@@ -145,6 +145,7 @@ export function installLayerPanel(
   menuItem('Renommer', (id) => renamers.get(id)?.())
   const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
   const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
+  menuItem('Solo — afficher seul (re-cliquer : sortir)', (id) => hooks.onSolo(id))
   menuItem('Vider le calque', (id) => hooks.onClear(id))
   const delBtn = menuItem('Supprimer', (id) => hooks.onDelete(id))
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
@@ -195,9 +196,11 @@ export function installLayerPanel(
     vis.type = 'checkbox'
     vis.checked = rec.visible
     vis.title =
-      (rec.visible ? 'Masquer le calque' : 'Afficher le calque') + ' — maintenir : Solo'
-    // maintien 450 ms = Solo (façon Procreate) ; le relâchement long ne
-    // bascule PAS la visibilité
+      (rec.visible ? 'Masquer le calque' : 'Afficher le calque') +
+      ' — alt+clic ou maintenir : Solo'
+    // Solo : alt+clic (convention desktop) OU maintien 450 ms (façon
+    // Procreate, valable au clic souris maintenu comme au doigt) ; ni
+    // l'un ni l'autre ne bascule la visibilité
     let soloTimer: ReturnType<typeof setTimeout> | null = null
     let soloFired = false
     const soloStop = (): void => {
@@ -207,6 +210,11 @@ export function installLayerPanel(
     vis.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       soloFired = false
+      if (e.altKey) {
+        soloFired = true
+        hooks.onSolo(rec.id)
+        return
+      }
       soloTimer = setTimeout(() => {
         soloFired = true
         hooks.onSolo(rec.id)
