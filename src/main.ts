@@ -32,6 +32,8 @@ const MOUNT_BUDGET = 60
 /** Taille apparente plancher (px écran) pour qu'un trait soit monté. */
 const BASE_MIN_PX = 0.2
 
+console.log(`[encre] version ${__ENCRE_BUILD__}`)
+
 const app = new Application()
 await app.init({
   preference: 'webgl',

@@ -58,6 +58,7 @@ export class DebugOverlay {
       this.lastFlush = now
     }
     this.el.textContent =
+      `build      ${__ENCRE_BUILD__}\n` +
       `fps        ${info.fps.toFixed(0)}\n` +
       `tick       ${info.tickMs.toFixed(2)} ms\n` +
       `zoom       ×${formatZoom(info.zoom)}\n` +
