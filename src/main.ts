@@ -275,6 +275,7 @@ function processMountQueue(): void {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
         mountStroke(s, true, coarse)
+        stack.touch(s.layerId) // vignette à jour quand le montage aboutit
         budget--
       }
       continue // résident en chunk : pas de liste mounted, pas de démontage
@@ -284,6 +285,7 @@ function processMountQueue(): void {
     mountStroke(s)
     if (s.mesh) {
       mounted.push(s)
+      stack.touch(s.layerId)
       budget--
     }
   }
@@ -1258,6 +1260,11 @@ const perf = { refresh: 0, chunks: 0, mount: 0, tiles: 0, compose: 0, autres: 0 
  * dernier besoin — l'oscillation de la file de montage autour de zéro ne
  * fait plus pomper la base raster pendant un remplissage de zone froide. */
 let tilesNeededUntil = 0
+/** Détection du repos caméra (rafraîchissement des vignettes). */
+let lastCamX = NaN
+let lastCamY = NaN
+let lastCamZoom = NaN
+let camMoved = false
 app.ticker.add(() => {
   const tickStart = performance.now()
   setChunkClock(tickStart / 1000) // horloge du fondu d'apparition des chunks
@@ -1352,7 +1359,19 @@ app.ticker.add(() => {
   if (t7 - t6 > perf.compose) perf.compose = t7 - t6
   // vignettes du panneau : une au plus, throttlée, JAMAIS pendant un geste
   // (dessin, gomme, lasso, déplacement) ni pendant que la caméra glisse —
-  // le readback GPU attend le repos complet (revue hot-path-guard)
+  // le readback GPU attend le repos complet (revue hot-path-guard).
+  // Les vignettes sont des instantanés du POINT DE VUE : au premier repos
+  // après un déplacement de caméra, tout est marqué à rafraîchir (sinon
+  // une vignette périmée montre un calque « vide » — retour Reda).
+  const camChanged = camera.x !== lastCamX || camera.y !== lastCamY || camera.zoom !== lastCamZoom
+  if (camChanged) camMoved = true
+  else if (camMoved) {
+    camMoved = false
+    stack.touchAll()
+  }
+  lastCamX = camera.x
+  lastCamY = camera.y
+  lastCamZoom = camera.zoom
   stack.updateThumbs(
     (id, cv) => panel.drawThumb(id, cv),
     !(drawing || erasing || lassoActive || movingSel) &&
