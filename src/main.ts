@@ -412,6 +412,16 @@ function makeBrush(pointerType: string): { brush: BrushOptions; alpha: number } 
 const debug = new DebugOverlay()
 const surface = app.canvas
 
+// Toast transitoire (messages d'usage : calque masqué…) — DOM, hors chemin chaud.
+const toastEl = document.getElementById('toast') as HTMLDivElement
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+function toast(msg: string): void {
+  toastEl.textContent = msg
+  toastEl.classList.add('visible')
+  if (toastTimer !== null) clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2400)
+}
+
 function cancelStroke(): void {
   drawing = false
   liveIsErase = false
@@ -733,6 +743,23 @@ surface.addEventListener('pointerdown', (e) => {
     // pointeur déjà relâché (stylet sorti de proximité, événement synthétique)
   }
   e.preventDefault()
+
+  // Dessiner/gommer/sélectionner sur un calque INVISIBLE = piège silencieux
+  // (retour Reda : « impossible de dessiner dedans ») : masqué par le Solo
+  // → on sort du Solo automatiquement ; masqué à l'œil → alerte claire.
+  {
+    const activeRec = stack.active
+    if (!stack.effVisible(activeRec)) {
+      if (stack.soloId !== null && activeRec.visible) {
+        stack.toggleSolo(stack.soloId)
+        tiles.clear()
+        camera.dirty = true
+      } else {
+        toast('Calque masqué — cochez sa case dans le panneau Calques pour dessiner')
+        return
+      }
+    }
+  }
 
   if (tools.tool === 'eraser' && tools.eraserMode === 'stroke') {
     erasing = true

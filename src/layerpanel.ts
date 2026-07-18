@@ -103,6 +103,17 @@ export function installLayerPanel(
   header.className = 'entete'
   const title = document.createElement('span')
   title.textContent = 'Calques'
+  // indicateur Solo : visible dès qu'un Solo est actif, cliquer = sortir
+  const soloChip = document.createElement('button')
+  soloChip.className = 'solo-chip'
+  soloChip.textContent = 'Solo — sortir'
+  soloChip.title = 'Un calque est affiché seul (Solo). Cliquer pour tout réafficher.'
+  soloChip.style.display = 'none'
+  soloChip.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (stack.soloId !== null) hooks.onSolo(stack.soloId)
+  })
   const addBtn = document.createElement('button')
   addBtn.textContent = '＋'
   addBtn.addEventListener('pointerdown', (e) => {
@@ -110,7 +121,7 @@ export function installLayerPanel(
     e.preventDefault()
     hooks.onAdd()
   })
-  header.append(title, addBtn)
+  header.append(title, soloChip, addBtn)
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
@@ -178,13 +189,27 @@ export function installLayerPanel(
   }
 
   function openBlendPop(id: number, anchor: HTMLElement): void {
+    // re-cliquer la même lettre = FERMER (aller-retour simple)
+    if (blendPop.style.display === 'block' && blendFor === id) {
+      blendPop.style.display = 'none'
+      return
+    }
     blendFor = id
     const r = anchor.getBoundingClientRect()
     blendPop.style.display = 'block'
-    blendPop.style.top = `${Math.min(r.top, innerHeight - 220)}px`
+    blendPop.style.top = `${Math.min(r.top, innerHeight - 420)}px`
     blendPop.style.left = `${r.left - 212}px`
     refreshBlendPop()
   }
+
+  const closeFloats = (): void => {
+    blendPop.style.display = 'none'
+    menu.style.display = 'none'
+  }
+  // Échap ferme toujours ce qui flotte
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeFloats()
+  })
 
   // ——— menu contextuel (clic droit) — options de calque façon Procreate ———
   let menuFor = -1
@@ -336,6 +361,7 @@ export function installLayerPanel(
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
       e.stopPropagation()
+      closeFloats() // naviguer dans les rangées referme les popovers
       const pid = e.pointerId
       const startY = e.clientY
       let dragging = false
@@ -384,6 +410,7 @@ export function installLayerPanel(
     rowCanvases.clear()
     renamers.clear()
     const list = stack.layers()
+    soloChip.style.display = stack.soloId === null ? 'none' : ''
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
       if (!list.some((l) => l.id === id)) thumbCache.delete(id)

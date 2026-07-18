@@ -342,6 +342,37 @@
         font-size: 15px;
         background: var(--surface);
       }
+      #calques .entete .solo-chip {
+        width: auto;
+        height: 22px;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 0 8px;
+        background: var(--accent);
+        color: #fff;
+        margin-left: auto;
+        margin-right: 6px;
+      }
+      #toast {
+        position: fixed;
+        top: 56px;
+        left: 50%;
+        transform: translateX(-50%) translateY(-8px);
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 8px;
+        padding: 8px 14px;
+        font: 12px -apple-system, sans-serif;
+        z-index: 50;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s, transform 0.18s;
+      }
+      #toast.visible {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
       #calques .rangées {
         display: flex;
         flex-direction: column;
@@ -594,6 +625,7 @@
     <div id="calques" class="popover"></div>
     <div id="blend-pop"></div>
     <div id="calque-menu"></div>
+    <div id="toast"></div>
     <div id="hint">
       pincer / ctrl+molette : zoom &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp;
       1-6 : couleurs &nbsp;·&nbsp; p/b/t/h : brosses &nbsp;·&nbsp; e : gomme
