@@ -486,6 +486,18 @@
       #blend-pop .modes {
         max-height: 320px;
         overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
+      }
+      #blend-pop .modes::-webkit-scrollbar {
+        width: 6px;
+      }
+      #blend-pop .modes::-webkit-scrollbar-thumb {
+        background: var(--surface-haute);
+        border-radius: 3px;
+      }
+      #blend-pop .modes::-webkit-scrollbar-track {
+        background: transparent;
       }
       #blend-pop .groupe {
         font-size: 10px;

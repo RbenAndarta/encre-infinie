@@ -195,10 +195,15 @@ export function installLayerPanel(
       return
     }
     blendFor = id
-    const r = anchor.getBoundingClientRect()
+    void anchor
+    // ancré au PANNEAU (même haut, collé à sa gauche) — pas à la lettre :
+    // le modal s'aligne avec le modal calques (retour Reda), et la liste
+    // s'étire sur la hauteur disponible pour minimiser le défilement
+    const panelRect = host.getBoundingClientRect()
     blendPop.style.display = 'block'
-    blendPop.style.top = `${Math.min(r.top, innerHeight - 420)}px`
-    blendPop.style.left = `${r.left - 212}px`
+    blendPop.style.top = `${panelRect.top}px`
+    blendPop.style.left = `${panelRect.left - 212}px`
+    modeList.style.maxHeight = `${Math.max(220, innerHeight - panelRect.top - 110)}px`
     refreshBlendPop()
   }
 
