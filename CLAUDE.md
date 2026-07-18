@@ -153,7 +153,10 @@ visuelle OK en opaque, sémantique « glaze » du translucide = vague 3
 calques ; fusion raster réelle explicitement repoussée (incompatible zoom
 infini vectoriel).
 
-**VAGUE 3 TRANCHE A — LIVRÉE, À VALIDER PAR REDA (2026-07-18)** :
+**VAGUE 3 TRANCHE A — VALIDÉE (feu vert Reda « tout est bon » 2026-07-18 ;
+commits 795c22d + 2027723 + 8b3b376)** — son test manuel a débusqué 3 vrais
+bugs (leçons 36, 38, 39 : collision d'ids persistance, blendMode de racine
+ignoré, textures non-dynamic après resize) :
 calques (docs/vague3-calques.md) : un ChunkField par calque, composition
 RT MSAA+depth partagé → accumulateur papier (mémoire constante quel que
 soit le nombre de calques, ~210 Mo alloués seulement à partir de 2
@@ -167,6 +170,10 @@ de persistance corrigé (renumérotation des ids au chargement vs clefs
 éparses de la base → un nouveau trait écrasait un ancien) — compaction au
 chargement ; un trait du canvas de test de Reda a été perdu en le
 découvrant (sauvegarde LevelDB dans le scratchpad si récupération voulue).
-Restent (tranches B/C, docs/vague3-calques.md §2) : Overlay/Darken/HSL,
-Alpha Lock, vraie gomme pixel (dépth-trick par calque), vignettes,
-duplicate/merge down, Clipping Mask, Cut/Copy/Paste → calque.
+PROCHAIN CHANTIER : **vague 3 tranche B** (docs/vague3-calques.md §2) :
+Overlay/Darken/HSL (shader sur l'accumulateur — le backdrop est déjà là),
+Alpha Lock, vraie gomme pixel (depth-trick par calque), vignettes live,
+duplicate/merge down ; puis tranche C : Clipping Mask, Primary/Secondary,
+Cut/Copy/Paste → calque. À surveiller au ressenti : dézoom profond
+multi-calques (coût composite), indice UI « couleur sombre sur calque
+Addition = invisible » (demandé en option par Reda).

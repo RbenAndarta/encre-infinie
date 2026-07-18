@@ -97,7 +97,7 @@ traits qui en dépendent.
 
 ## 2. Tranches
 
-### Tranche A — Fondation (CETTE tranche)
+### Tranche A — Fondation ✅ (feu vert Reda 2026-07-18)
 
 Modèle + panneau (DOM, hors chemin chaud) : créer/supprimer/renommer/
 réordonner, visibilité, **opacité par calque**, blend Normal/Multiply/
