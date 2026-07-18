@@ -26,6 +26,8 @@ export interface LayerPanelHooks {
   onClear(id: number): void
   /** Solo (maintien sur la case de visibilité, façon Procreate). */
   onSolo(id: number): void
+  /** Bascule l'Alpha Lock du calque. */
+  onAlphaLock(id: number): void
 }
 
 /** Les 25 modes, groupés façon Procreate : [mode, badge, libellé]. */
@@ -240,6 +242,8 @@ export function installLayerPanel(
   menuItem('Renommer', (id) => renamers.get(id)?.())
   const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
   const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
+  const lockBtn = menuItem('Alpha Lock', (id) => hooks.onAlphaLock(id))
+  lockBtn.title = 'Ne peindre que sur l’encre déjà posée du calque'
   menuItem('Solo — afficher seul (re-cliquer : sortir)', (id) => hooks.onSolo(id))
   menuItem('Vider le calque', (id) => hooks.onClear(id))
   const delBtn = menuItem('Supprimer', (id) => hooks.onDelete(id))
@@ -280,6 +284,14 @@ export function installLayerPanel(
     blend.className = 'blend'
     blend.textContent = BLENDS.find(([v]) => v === rec.blend)?.[1] ?? 'N'
     blend.title = 'Mode de fusion et opacité du calque'
+    if (rec.alphaLock) {
+      const badge = document.createElement('span')
+      badge.className = 'alock'
+      badge.textContent = 'α'
+      badge.title = 'Alpha Lock actif — ne peint que sur l’encre existante (clic droit pour désactiver)'
+      row.classList.add('verrou-alpha')
+      blend.before(badge)
+    }
     blend.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
@@ -359,6 +371,7 @@ export function installLayerPanel(
       delBtn.disabled = total <= 1
       dupBtn.disabled = total >= MAX_LAYERS
       mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
+      lockBtn.textContent = rec.alphaLock ? 'Alpha Lock ✓ (désactiver)' : 'Alpha Lock'
       menu.style.display = 'block'
       menu.style.left = `${Math.min(e.clientX, innerWidth - 190)}px`
       menu.style.top = `${Math.min(e.clientY, innerHeight - 170)}px`

@@ -65,6 +65,10 @@ interface ChunkEntry {
   lastId: number
   /** Un id inséré « en retard » : l'ordre de dessin ≠ ordre de création. */
   disordered: boolean
+  /** Chunk de traits ALPHA-LOCKED : blend (DST_ALPHA, 1−αs), pas
+   * d'écriture de profondeur (un tracé masqué invisible ne doit jamais
+   * occulter un tracé futur). Homogène par chunk. */
+  locked: boolean
   /** Retirée de la scène (bascule, purge) — invalide le cache de tête. */
   dead: boolean
   /** détail (zoom apparent) utilisé à la dernière cuisson */
@@ -88,6 +92,7 @@ interface FreshChunk {
   scale: number
   ox: number
   oy: number
+  locked: boolean
   bx0: number
   by0: number
   bx1: number
@@ -163,11 +168,12 @@ export class ChunkField {
     }
   }
 
-  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number): ChunkEntry {
+  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number, locked = false): ChunkEntry {
     const scale = 2 ** level
     const entry: ChunkEntry = {
       chunk: new Chunk(vcap, icap),
       cellKey,
+      locked,
       level,
       wx: (cellX * CELL) / scale,
       wy: (cellY * CELL) / scale,
@@ -197,8 +203,17 @@ export class ChunkField {
     } else {
       entry.chunk.mesh.visible = false
     }
+    if (locked) ChunkField.applyLockedState(entry.chunk)
     this.layer.addChild(entry.chunk.mesh)
     return entry
+  }
+
+  /** État GPU d'un chunk alpha-locked : blend custom + pas de depth write. */
+  private static applyLockedState(chunk: Chunk): void {
+    // 'alpha-lock' est enregistré dans blendModesMap au boot (main.ts) —
+    // le pipe mesh l'applique via groupBlendMode
+    ;(chunk.mesh as unknown as { blendMode: string }).blendMode = 'alpha-lock'
+    chunk.mesh.state.depthMask = false
   }
 
   /** `fade` : montage différé (zone froide) → le trait émerge en fondu
@@ -208,9 +223,11 @@ export class ChunkField {
     const scale = 2 ** level
     const cellX = Math.floor((s.originX * scale) / CELL)
     const cellY = Math.floor((s.originY * scale) / CELL)
-    // Translucide → flux ordonné (leçon n°41) ; opaque → cellule spatiale ;
-    // gomme pixel → cellules dédiées de la bande AVANT (voir ERASE_Z).
-    const translucent = s.alpha < 1 && !s.erase
+    // Translucide OU alpha-locked → flux ordonné (leçons n°41 : le blend
+    // dépend du backdrop, l'ordre de dessin = l'ordre de création) ;
+    // opaque → cellule spatiale ; gomme → bande AVANT (ERASE_Z).
+    const locked = s.alphaLocked && !s.erase
+    const translucent = (s.alpha < 1 || locked) && !s.erase
     const key = s.erase
       ? `E:${level}:${cellX}:${cellY}`
       : translucent
@@ -245,6 +262,7 @@ export class ChunkField {
         top &&
         top.slots.size < MAX_STROKES_PER_CHUNK &&
         top.chunk.canFit(geo) &&
+        top.locked === locked &&
         (!translucent ||
           (top.level === level &&
             Math.abs(s.originX * scale - top.ox) < STREAM_DIST &&
@@ -260,7 +278,7 @@ export class ChunkField {
       const baseI = translucent ? 1 << 12 : 1 << 14
       const need = Math.max(baseV, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
       const needIdx = Math.max(baseI, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
-      entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail)
+      entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked)
       list.push(entry)
     }
     this.topCache.set(key, entry)
@@ -543,6 +561,7 @@ export class ChunkField {
       scale: 2 ** level,
       ox,
       oy,
+      locked: job.cellKey === STREAM && s.alphaLocked && !s.erase,
       bx0: Infinity,
       by0: Infinity,
       bx1: -Infinity,
@@ -579,6 +598,7 @@ export class ChunkField {
           const level = ChunkField.levelFor(s.drawZoom)
           split =
             level !== f.level ||
+            f.locked !== (s.alphaLocked && !s.erase) ||
             Math.abs(s.originX * f.scale - f.ox) >= STREAM_DIST ||
             Math.abs(s.originY * f.scale - f.oy) >= STREAM_DIST
         }
@@ -621,6 +641,7 @@ export class ChunkField {
       const entry: ChunkEntry = {
         chunk: f.chunk,
         cellKey: job.cellKey,
+        locked: f.locked,
         level: f.level,
         wx: f.ox / f.scale,
         wy: f.oy / f.scale,
@@ -657,6 +678,7 @@ export class ChunkField {
       }
       f.chunk.mesh.zIndex =
         (job.cellKey.startsWith('E:') ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastId
+      if (f.locked) ChunkField.applyLockedState(f.chunk)
       this.layer.addChild(f.chunk.mesh)
       for (const [id, slot] of f.slots) this.byStroke.set(id, { entry, slot })
       newEntries.push(entry)

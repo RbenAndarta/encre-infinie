@@ -20,6 +20,8 @@ export interface SavedStroke {
   layerId?: number
   /** Trait de gomme pixel (absent avant la vague 3B → false). */
   erase?: boolean
+  /** Trait tracé sous Alpha Lock (absent avant la 3B.2 → false). */
+  alock?: boolean
   ox: number
   oy: number
   drawZoom: number

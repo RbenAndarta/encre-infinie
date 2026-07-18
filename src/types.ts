@@ -16,6 +16,9 @@ export interface StrokeRec {
    * profondeur — les traits plus anciens du calque sont rejetés au depth
    * test là où il passe. Vectoriel, valable à tout zoom. */
   erase: boolean
+  /** Tracé sous ALPHA LOCK (vague 3B.2) : blend (DST_ALPHA, 1−αs) — ne
+   * peint que là où le calque a déjà de l'encre. Capturé au tracé. */
+  alphaLocked: boolean
   /** Translucidité uniforme (surligneur) — 1 = opaque. */
   alpha: number
   /** Origine monde (f64, relative à l'origine flottante). */

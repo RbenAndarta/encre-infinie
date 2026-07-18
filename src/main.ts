@@ -48,6 +48,32 @@ await app.init({
 app.stage.eventMode = 'none'
 document.getElementById('app')!.appendChild(app.canvas)
 
+// Blend custom « alpha-lock » : peint uniquement là où la destination a
+// déjà de l'alpha (masque = encre existante du calque). Enregistré dans la
+// table GL de Pixi (contrat vérifié : GlStateSystem.blendModesMap, lookup
+// par nom ; getAdjustedBlendModeBlend laisse passer les noms inconnus).
+{
+  const r = app.renderer as unknown as {
+    gl: WebGL2RenderingContext
+    state: { blendModesMap: Record<string, number[]> }
+    runners: { contextChange: { add(o: { contextChange(): void }): void } }
+  }
+  const register = (): void => {
+    const gl = r.gl
+    r.state.blendModesMap['alpha-lock'] = [
+      gl.DST_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      gl.DST_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+    ]
+  }
+  register()
+  // la table est RECONSTRUITE à toute perte/restauration de contexte GL,
+  // et un nom inconnu retombe en silence sur 'normal' (revue hot-path) :
+  // ré-enregistrement systématique (ce runner s'exécute après GlStateSystem)
+  r.runners.contextChange.add({ contextChange: register })
+}
+
 // Textures unies par couleur (cache) : les meshes n'ont pas besoin de tint.
 const textureCache = new Map<string, Texture>()
 function textureFor(color: string): Texture {
@@ -386,6 +412,8 @@ let liveDirty = false
 let drawing = false
 /** Trait en cours = gomme pixel (aperçu sur liveEraseMesh, finalisé erase). */
 let liveIsErase = false
+/** Trait en cours sous Alpha Lock (capturé au départ). */
+let liveLocked = false
 let thicknessLock = false
 let liveColor: string = currentColor
 let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
@@ -793,6 +821,10 @@ surface.addEventListener('pointerdown', (e) => {
   // transparent à écriture de profondeur ; QuickShape valable aussi)
   drawing = true
   liveIsErase = tools.tool === 'eraser'
+  // Alpha Lock du calque actif capturé au départ du trait ; l'aperçu live
+  // est masqué pareil (même blend custom) — pas de saut au lâcher
+  liveLocked = !liveIsErase && stack.active.alphaLock === true
+  ;(liveMesh as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
   liveType = e.pointerType
   if (liveIsErase) {
     liveBrush = {
@@ -923,6 +955,7 @@ function addStroke(
   alpha: number,
   layerId: number,
   erase = false,
+  alphaLocked = false,
 ): StrokeRec {
   let minX = 0
   let minY = 0
@@ -948,6 +981,7 @@ function addStroke(
     mesh: null,
     deleted: false,
     erase,
+    alphaLocked,
     alpha,
     originX,
     originY,
@@ -1004,7 +1038,9 @@ function endStroke(): void {
       liveAlpha,
       stack.activeId,
       liveIsErase,
+      liveLocked,
     )
+    if (liveLocked) stack.notifyLockedContent()
     rec.epoch = epoch
     mountStroke(rec)
     if (rec.mesh) mounted.push(rec)
@@ -1100,6 +1136,7 @@ const persist = new Persistence((id) => {
     id: s.id,
     layerId: s.layerId,
     erase: s.erase,
+    alock: s.alphaLocked,
     ox: s.originX,
     oy: s.originY,
     drawZoom: s.drawZoom,
@@ -1130,7 +1167,8 @@ const persist = new Persistence((id) => {
       for (const r of saved) {
         // v:1 (avant les calques) ou calque disparu → calque du bas
         const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
-        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false)
+        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false)
+        if (r.alock) stack.notifyLockedContent()
       }
       // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
       // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
@@ -1225,7 +1263,7 @@ const panel = installLayerPanel(stack, {
     const newIds: number[] = []
     for (const s of src) {
       // les points (Float32Array) sont immuables : partagés, pas copiés
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -1245,7 +1283,7 @@ const panel = installLayerPanel(stack, {
     const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
     const newIds: number[] = []
     for (const s of src) {
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase, s.alphaLocked)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -1271,6 +1309,12 @@ const panel = installLayerPanel(stack, {
     stack.toggleSolo(id)
     tiles.clear()
     camera.dirty = true
+  },
+  onAlphaLock: (id) => {
+    const rec = stack.layers().find((l) => l.id === id)
+    if (!rec) return
+    stack.setAlphaLock(id, !rec.alphaLock)
+    persist.markLayers(stack.layers())
   },
 })
 panelRef = panel

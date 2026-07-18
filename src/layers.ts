@@ -28,6 +28,8 @@ export interface LayerRec {
   /** 0..1 — appliquée au calque APLATI (sémantique « glaze »). */
   opacity: number
   blend: BlendKind
+  /** Alpha Lock : les tracés ne peignent que sur l'encre existante. */
+  alphaLock?: boolean
 }
 
 /** Nombre max de calques. La mémoire de composition est CONSTANTE quel
@@ -253,6 +255,24 @@ export class LayerStack {
     this.syncMode()
     this.onChange?.()
   }
+
+  setAlphaLock(id: number, v: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.alphaLock = v
+    if (v) this.lockEver = true
+    this.syncMode()
+    this.onChange?.()
+  }
+
+  /** Le document contient des traits verrouillés (dessinés ou chargés) :
+   * le blend DST_ALPHA exige un render target par calque → composite. */
+  notifyLockedContent(): void {
+    if (this.lockEver) return
+    this.lockEver = true
+    this.syncMode()
+  }
+  private lockEver = false
 
   rename(id: number, name: string): void {
     const sc = this.byId.get(id)
@@ -486,7 +506,9 @@ export class LayerStack {
     const wantComposite =
       this.scenes.length > 1 ||
       this.scenes[0]!.rec.opacity < 1 ||
-      this.scenes[0]!.rec.blend !== 'normal'
+      this.scenes[0]!.rec.blend !== 'normal' ||
+      this.lockEver ||
+      this.scenes.some((sc) => sc.rec.alphaLock === true)
     this.composite = wantComposite
     this.host.removeChildren()
     if (wantComposite) {
