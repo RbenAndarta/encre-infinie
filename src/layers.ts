@@ -1,4 +1,4 @@
-import { Container, RenderTarget, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js'
+import { Container, Rectangle, RenderTarget, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
@@ -344,6 +344,45 @@ export class LayerStack {
 
   get isComposite(): boolean {
     return this.composite
+  }
+
+  // ------------------------------------------------------------- vignettes
+
+  private thumbDirty = new Set<number>()
+  private lastThumbAt = 0
+
+  /** Contenu du calque modifié → vignette à rafraîchir. */
+  touch(layerId: number): void {
+    this.thumbDirty.add(layerId)
+  }
+
+  touchAll(): void {
+    for (const sc of this.scenes) this.thumbDirty.add(sc.rec.id)
+  }
+
+  /**
+   * Vignettes du panneau : UNE par appel maximum, throttlées (≥ 400 ms),
+   * jamais pendant un tracé. Readback GPU minuscule (≈ 88×60 px) — hors
+   * chemin chaud par construction.
+   */
+  updateThumbs(onThumb: (id: number, canvas: HTMLCanvasElement) => void, allow: boolean): void {
+    if (!allow || this.thumbDirty.size === 0) return
+    const now = performance.now()
+    if (now - this.lastThumbAt < 400) return
+    const id = this.thumbDirty.values().next().value as number
+    this.thumbDirty.delete(id)
+    const sc = this.byId.get(id)
+    if (!sc) return
+    this.lastThumbAt = now
+    const w = this.renderer.screen.width
+    const h = this.renderer.screen.height
+    if (w <= 0 || h <= 0) return
+    const canvas = this.renderer.extract.canvas({
+      target: sc.root,
+      frame: new Rectangle(0, 0, w, h),
+      resolution: 88 / w,
+    }) as HTMLCanvasElement
+    onThumb(id, canvas)
   }
 
   // ---------------------------------------------------------------- privé

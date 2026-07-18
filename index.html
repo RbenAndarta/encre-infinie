@@ -8,6 +8,19 @@
     />
     <title>Encre</title>
     <style>
+      /* ————— Thème « charbon » façon Procreate : artwork au premier plan,
+         trois blocs aux coins, accent bleu pour l'état actif. ————— */
+      :root {
+        --charbon: rgba(28, 28, 31, 0.94);
+        --charbon-plein: #1c1c1f;
+        --surface: #2a2a2e;
+        --surface-haute: #38383d;
+        --texte: #ececf0;
+        --texte-doux: rgba(236, 236, 240, 0.55);
+        --accent: #2f6ee0;
+        --bord: rgba(255, 255, 255, 0.09);
+        --rayon: 10px;
+      }
       html,
       body {
         margin: 0;
@@ -15,6 +28,7 @@
         overflow: hidden;
         overscroll-behavior: none;
         background: #f7f5f0;
+        font: 13px -apple-system, BlinkMacSystemFont, sans-serif;
       }
       #app {
         position: fixed;
@@ -26,94 +40,237 @@
         display: block;
         touch-action: none;
       }
-      #toolbar {
+      button {
+        font: inherit;
+        color: var(--texte);
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        border-radius: 8px;
+        padding: 0;
+      }
+      button:disabled {
+        opacity: 0.32;
+        cursor: default;
+      }
+
+      /* ————— Barre haute ————— */
+      #topbar {
         position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 44px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 10px;
+        background: var(--charbon);
+        backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--bord);
+        z-index: 20;
+        user-select: none;
+      }
+      #topbar .zone {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #topbar button {
+        min-width: 38px;
+        height: 34px;
+        padding: 0 10px;
+        font-size: 15px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #topbar button:hover:not(:disabled) {
+        background: var(--surface);
+      }
+      #topbar button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      #topbar #btn-galerie {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      #topbar .sep {
+        width: 1px;
+        height: 22px;
+        background: var(--bord);
+        margin: 0 6px;
+      }
+      #pastille-couleur {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        display: inline-block;
+        background: #1c1c1e;
+      }
+
+      /* ————— Sidebar (Taille / Modify / Opacité + Undo-Redo) ————— */
+      #sidebar {
+        position: fixed;
+        left: 8px;
         top: 50%;
-        left: 10px;
         transform: translateY(-50%);
+        width: 40px;
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        z-index: 10;
-        background: rgba(255, 255, 255, 0.88);
-        border: 1px solid rgba(0, 0, 0, 0.08);
-        border-radius: 10px;
-        padding: 8px 6px;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 0;
+        background: var(--charbon);
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        z-index: 20;
+        user-select: none;
       }
-      #toolbar button {
-        width: 34px;
-        height: 34px;
-        border-radius: 8px;
-        border: 1px solid rgba(0, 0, 0, 0.1);
-        background: #fff;
-        font-size: 16px;
-        cursor: pointer;
-        padding: 0;
-        color: #2b2b2b;
-      }
-      #toolbar button.actif {
-        background: #2662d9;
-        color: #fff;
-        border-color: #2662d9;
-      }
-      #toolbar .sliders {
-        display: flex;
-        gap: 2px;
-        margin-top: 0;
-      }
-      #toolbar .labels {
-        display: flex;
-        gap: 2px;
-        margin-top: 2px;
-      }
-      #toolbar .labels span {
-        width: 16px;
-        text-align: center;
-        font: 9px ui-monospace, monospace;
-        color: rgba(43, 43, 43, 0.6);
-        cursor: help;
-      }
-      #toolbar .nom-outil {
-        font: 10px -apple-system, sans-serif;
-        color: rgba(43, 43, 43, 0.75);
-        text-align: center;
-        margin-top: 2px;
-        max-width: 52px;
-      }
-      #toolbar input[type='range'] {
+      #sidebar input[type='range'] {
         writing-mode: vertical-lr;
         direction: rtl;
-        height: 90px;
-        width: 16px;
+        width: 22px;
+        height: 120px;
         margin: 0;
+        accent-color: var(--accent);
+        cursor: ns-resize;
+      }
+      #sidebar .etiquette {
+        font-size: 9px;
+        color: var(--texte-doux);
+        letter-spacing: 0.04em;
+      }
+      #sidebar button {
+        width: 30px;
+        height: 30px;
+        font-size: 15px;
+      }
+      #sidebar button:hover {
+        background: var(--surface);
+      }
+      #sidebar button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      #sidebar .undo-redo {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        border-top: 1px solid var(--bord);
+        padding-top: 8px;
+      }
+
+      /* ————— Popovers (brosses, couleur, calques) ————— */
+      .popover {
+        position: fixed;
+        top: 50px;
+        background: var(--charbon);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        padding: 10px;
+        z-index: 25;
+        color: var(--texte);
+        box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+        display: none;
+      }
+      .popover.ouvert {
+        display: block;
+      }
+      #brosses {
+        right: 176px;
+        width: 216px;
       }
       #palette {
-        position: fixed;
-        top: 10px;
-        right: 12px;
+        right: 10px;
+      }
+      #calques {
+        right: 60px;
+        width: 232px;
+      }
+
+      /* — popover brosses — */
+      #brosses .grille {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      #brosses .grille button {
+        height: 42px;
+        font-size: 18px;
+        background: var(--surface);
+      }
+      #brosses .grille button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      #brosses .reglage {
         display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 6px 0;
+      }
+      #brosses .reglage label {
+        width: 64px;
+        font-size: 11px;
+        color: var(--texte-doux);
+      }
+      #brosses .reglage input[type='range'] {
+        flex: 1;
+        accent-color: var(--accent);
+        margin: 0;
+      }
+      #brosses .pied {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+      }
+      #brosses .pied .nom-outil {
+        font-size: 12px;
+        color: var(--texte-doux);
+      }
+      #brosses .pied button {
+        padding: 3px 9px;
+        background: var(--surface);
+        font-size: 13px;
+      }
+      #brosses .pied button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      /* — popover couleur (sélecteur existant, en sombre) — */
+      #palette {
+        display: none;
         flex-direction: column;
         align-items: flex-end;
         gap: 8px;
-        z-index: 10;
+      }
+      #palette.ouvert {
+        display: flex;
       }
       #palette .pastilles {
         display: flex;
         flex-wrap: wrap;
         justify-content: flex-end;
         gap: 8px;
-        max-width: 220px;
+        max-width: 216px;
       }
-      #palette button {
+      #palette .pastilles button,
+      #palette #couleur-actuelle {
         width: 26px;
         height: 26px;
         border-radius: 50%;
-        border: 2px solid rgba(0, 0, 0, 0.12);
-        cursor: pointer;
-        padding: 0;
+        border: 2px solid rgba(255, 255, 255, 0.18);
       }
       #palette button.actif {
-        border-color: #4a90d9;
+        border-color: var(--accent);
         transform: scale(1.15);
       }
       #couleur-actuelle {
@@ -122,10 +279,6 @@
         border-width: 3px !important;
       }
       #selecteur-couleur {
-        background: rgba(255, 255, 255, 0.96);
-        border: 1px solid rgba(0, 0, 0, 0.1);
-        border-radius: 10px;
-        padding: 10px;
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -137,6 +290,7 @@
       }
       #selecteur-couleur input.teinte {
         width: 200px;
+        accent-color: var(--accent);
       }
       #selecteur-couleur .ligne {
         display: flex;
@@ -147,168 +301,264 @@
         width: 24px;
         height: 24px;
         border-radius: 50%;
-        border: 1px solid rgba(0, 0, 0, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.2);
         flex: none;
       }
       #selecteur-couleur input[type='text'] {
         width: 84px;
         font: 12px ui-monospace, monospace;
         padding: 3px 6px;
-        border: 1px solid rgba(0, 0, 0, 0.15);
+        border: 1px solid var(--bord);
         border-radius: 6px;
+        background: var(--surface);
+        color: var(--texte);
       }
       #selecteur-couleur button {
-        width: auto !important;
-        height: 24px !important;
-        border-radius: 6px !important;
+        height: 24px;
+        border-radius: 6px;
         font-size: 11px;
-        padding: 0 8px !important;
-        background: #fff;
+        padding: 0 8px;
+        background: var(--surface);
       }
-      #calques {
-        position: fixed;
-        right: 12px;
-        bottom: 36px;
-        width: 190px;
-        z-index: 10;
-        background: rgba(255, 255, 255, 0.92);
-        border: 1px solid rgba(0, 0, 0, 0.08);
-        border-radius: 10px;
-        padding: 8px;
-        font: 12px -apple-system, sans-serif;
-        color: #2b2b2b;
-      }
+
+      /* — panneau calques façon Procreate — */
       #calques .entete {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-weight: 600;
-        margin-bottom: 6px;
+        font-weight: 700;
+        font-size: 13px;
+        margin-bottom: 8px;
       }
-      #calques button {
-        border: 1px solid rgba(0, 0, 0, 0.1);
-        background: #fff;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 12px;
-        padding: 2px 7px;
-        color: #2b2b2b;
-      }
-      #calques button:disabled {
-        opacity: 0.35;
-        cursor: default;
+      #calques .entete button {
+        width: 26px;
+        height: 26px;
+        font-size: 15px;
+        background: var(--surface);
       }
       #calques .rangées {
         display: flex;
         flex-direction: column;
-        gap: 3px;
-        max-height: 220px;
+        gap: 4px;
+        max-height: 320px;
         overflow-y: auto;
-        margin-bottom: 6px;
       }
       #calques .rangée {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 4px 6px;
-        border-radius: 6px;
+        gap: 8px;
+        padding: 5px 6px;
+        border-radius: 8px;
         cursor: pointer;
+        background: var(--surface);
         border: 1px solid transparent;
+        position: relative;
       }
       #calques .rangée.actif {
-        background: rgba(38, 98, 217, 0.12);
-        border-color: rgba(38, 98, 217, 0.55);
+        background: var(--accent);
       }
-      #calques .rangée.masque .nom {
-        opacity: 0.4;
+      #calques .rangée.actif .nom {
+        color: #fff;
       }
-      #calques .rangée .oeil {
-        width: 26px;
-        padding: 2px 0;
+      #calques .rangée.glisse {
+        opacity: 0.45;
+      }
+      #calques .rangée .vignette {
+        width: 44px;
+        height: 30px;
+        border-radius: 4px;
+        background:
+          repeating-conic-gradient(rgba(255, 255, 255, 0.14) 0 25%, transparent 0 50%) 0 0 / 12px
+          12px,
+          #f7f5f0;
         flex: none;
+        overflow: hidden;
+      }
+      #calques .rangée .vignette canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
       }
       #calques .rangée .nom {
         flex: 1;
+        font-size: 12px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         user-select: none;
       }
+      #calques .rangée.masque .nom,
+      #calques .rangée.masque .vignette {
+        opacity: 0.38;
+      }
+      #calques .rangée .blend {
+        width: 24px;
+        height: 24px;
+        font-size: 11px;
+        font-weight: 700;
+        background: rgba(255, 255, 255, 0.1);
+        flex: none;
+      }
+      #calques .rangée.actif .blend {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+      }
+      #calques .rangée input[type='checkbox'] {
+        accent-color: var(--accent);
+        width: 15px;
+        height: 15px;
+        margin: 0;
+        flex: none;
+        cursor: pointer;
+      }
       #calques .rangée input[type='text'] {
         flex: 1;
         min-width: 0;
         font: 12px -apple-system, sans-serif;
-        border: 1px solid rgba(38, 98, 217, 0.55);
+        border: 1px solid var(--accent);
         border-radius: 4px;
         padding: 2px 4px;
+        background: var(--surface-haute);
+        color: var(--texte);
       }
-      #calques .reglages {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-        border-top: 1px solid rgba(0, 0, 0, 0.08);
-        padding-top: 6px;
+      #calques .insertion {
+        height: 2px;
+        border-radius: 1px;
+        background: var(--accent);
+        margin: 1px 4px;
+        display: none;
       }
-      #calques .reglages .libelle {
+      /* popover blend + opacité (façon Procreate : la lettre ouvre mode + opacité) */
+      #blend-pop {
+        position: fixed;
+        width: 200px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        padding: 8px;
+        z-index: 30;
+        box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+        display: none;
+        color: var(--texte);
+      }
+      #blend-pop .libelle {
         font-size: 11px;
-        color: rgba(43, 43, 43, 0.75);
+        color: var(--texte-doux);
+        margin: 2px 0 4px;
       }
-      #calques .reglages input[type='range'] {
+      #blend-pop input[type='range'] {
         width: 100%;
-        margin: 0;
+        accent-color: var(--accent);
+        margin: 0 0 6px;
       }
-      #calques .reglages select {
+      #blend-pop .mode {
+        display: block;
         width: 100%;
-        font: 12px -apple-system, sans-serif;
-        border: 1px solid rgba(0, 0, 0, 0.12);
+        text-align: left;
+        padding: 6px 8px;
+        font-size: 12px;
         border-radius: 6px;
-        padding: 2px 4px;
-        background: #fff;
       }
-      #calques .actions {
-        display: flex;
-        gap: 5px;
-        justify-content: flex-end;
+      #blend-pop .mode:hover {
+        background: var(--surface);
       }
+      #blend-pop .mode.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      /* menu contextuel calque */
+      #calque-menu {
+        position: fixed;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: 8px;
+        padding: 4px;
+        z-index: 31;
+        display: none;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      }
+      #calque-menu button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 6px 12px;
+        font-size: 12px;
+        border-radius: 6px;
+      }
+      #calque-menu button:hover:not(:disabled) {
+        background: var(--surface);
+      }
+
+      /* ————— Divers ————— */
       #hint {
         position: fixed;
         bottom: 8px;
-        left: 10px;
+        left: 56px;
         font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: rgba(43, 43, 43, 0.55);
+        color: rgba(43, 43, 43, 0.5);
         pointer-events: none;
         user-select: none;
         z-index: 10;
       }
       #debug {
         position: fixed;
-        top: 8px;
+        top: 52px;
         left: 8px;
         font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: #2b2b2b;
-        background: rgba(255, 255, 255, 0.88);
-        border: 1px solid rgba(0, 0, 0, 0.08);
+        color: var(--texte);
+        background: var(--charbon);
+        border: 1px solid var(--bord);
         padding: 6px 10px;
         border-radius: 6px;
         pointer-events: none;
         white-space: pre;
         display: none;
-        z-index: 10;
+        z-index: 40;
       }
     </style>
   </head>
   <body>
     <div id="app"></div>
     <div id="debug"></div>
-    <div id="palette"></div>
-    <div id="toolbar"></div>
-    <div id="calques"></div>
+    <div id="topbar">
+      <div class="zone">
+        <button id="btn-galerie" title="Galerie — à venir (vague 7)" disabled>Galerie</button>
+        <span class="sep"></span>
+        <button id="btn-actions" title="Actions — à venir" disabled>⚙</button>
+        <button id="btn-ajust" title="Ajustements — à venir (vague 9)" disabled>✨</button>
+        <button id="btn-selection" title="Sélection — lasso (S)">S</button>
+        <button id="btn-transform" title="Déplacer la sélection au lasso (V)">➤</button>
+      </div>
+      <div class="zone">
+        <button id="btn-brosse" title="Brosses (B)">🖌</button>
+        <button id="btn-doigt" title="Doigt (mélange) — à venir" disabled>👆</button>
+        <button id="btn-gomme" title="Gomme (E)">◨</button>
+        <button id="btn-calques" title="Calques (L)">▣</button>
+        <button id="btn-couleur" title="Couleur (C)"><span id="pastille-couleur"></span></button>
+      </div>
+    </div>
+    <div id="sidebar">
+      <span class="etiquette" title="Taille de brosse">T</span>
+      <input type="range" id="curseur-taille" title="Taille de brosse — glisser" />
+      <button id="btn-modify" title="Pipette — prochain clic sur le canvas prélève la couleur (ou alt+clic direct)">⊙</button>
+      <input type="range" id="curseur-opacite" title="Opacité de la brosse — glisser" min="0.05" max="1" step="0.05" />
+      <span class="etiquette" title="Opacité">O</span>
+      <div class="undo-redo">
+        <button id="btn-undo" title="Annuler (⌘Z) — maintenir : rafale">⟲</button>
+        <button id="btn-redo" title="Rétablir (⇧⌘Z) — maintenir : rafale">⟳</button>
+      </div>
+    </div>
+    <div id="brosses" class="popover"></div>
+    <div id="palette" class="popover"></div>
+    <div id="calques" class="popover"></div>
+    <div id="blend-pop"></div>
+    <div id="calque-menu"></div>
     <div id="hint">
-      pincer / ctrl+molette : zoom &nbsp;·&nbsp; scroll 2 doigts : pan
-      &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp; 1-6 : couleurs
-      &nbsp;·&nbsp; p/b/t/h : brosses &nbsp;·&nbsp; e : gomme &nbsp;·&nbsp;
-      v : lasso &nbsp;·&nbsp; ⌘Z / ⇧⌘Z : annuler / rétablir &nbsp;·&nbsp;
-      l : verrou épaisseur &nbsp;·&nbsp; d : debug &nbsp;·&nbsp; calques ↘
+      pincer / ctrl+molette : zoom &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp;
+      1-6 : couleurs &nbsp;·&nbsp; p/b/t/h : brosses &nbsp;·&nbsp; e : gomme
+      &nbsp;·&nbsp; s/v : lasso &nbsp;·&nbsp; L : calques &nbsp;·&nbsp; C :
+      couleurs &nbsp;·&nbsp; ⌘Z/⇧⌘Z : annuler/rétablir &nbsp;·&nbsp; k : verrou
+      épaisseur &nbsp;·&nbsp; d : debug
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

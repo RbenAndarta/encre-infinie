@@ -1,10 +1,11 @@
 import type { BrushKind } from './types'
 
 /**
- * Barre d'outils DOM (hors chemin chaud) : 4 brosses façon EP, gomme, lasso.
- * Chaque brosse a ses réglages (esprit Procreate) : taille, opacité, et
- * pression activable/désactivable. Raccourcis : p/b/t/h brosses, e gomme,
- * v lasso.
+ * Coquille d'interface façon Procreate (DOM, hors chemin chaud) :
+ * barre haute (édition à gauche, peinture à droite), sidebar
+ * Taille/Modify/Opacité + Undo/Redo (maintien = rafale), popover brosses.
+ * Un seul popover ouvert à la fois (brosses / couleur / calques).
+ * Raccourcis : p/b/t/h brosses, e gomme, s/v lasso.
  */
 
 export type ToolKind = BrushKind | 'eraser' | 'lasso'
@@ -49,6 +50,7 @@ const KEYS: Record<string, ToolKind> = {
   h: 'highlight',
   e: 'eraser',
   v: 'lasso',
+  s: 'lasso',
 }
 
 interface BrushSettings {
@@ -63,6 +65,24 @@ function defaultsFor(kind: BrushKind): BrushSettings {
   return { size: d.def, opacity: d.defOpacity, pressure: d.defPressure, streamline: d.defStreamline }
 }
 
+export interface ShellHooks {
+  onUndo(): void
+  onRedo(): void
+  /** Arme la pipette pour le prochain clic sur le canvas. */
+  onPipette(): void
+}
+
+const POPOVERS = ['brosses', 'palette', 'calques'] as const
+
+/** Un seul popover ouvert à la fois (comportement Procreate). */
+export function togglePopover(id: (typeof POPOVERS)[number] | null): void {
+  for (const p of POPOVERS) {
+    const el = document.getElementById(p)!
+    if (p === id) el.classList.toggle('ouvert')
+    else el.classList.remove('ouvert')
+  }
+}
+
 export class Tools {
   tool: ToolKind = 'pen'
   settings: Record<BrushKind, BrushSettings> = {
@@ -73,13 +93,18 @@ export class Tools {
   }
   eraserSize = 14
 
-  private buttons = new Map<ToolKind, HTMLButtonElement>()
+  private lastBrush: BrushKind = 'pen'
+  private brushButtons = new Map<BrushKind, HTMLButtonElement>()
+  private topBrush!: HTMLButtonElement
+  private topEraser!: HTMLButtonElement
+  private topSelect!: HTMLButtonElement
+  private topTransform!: HTMLButtonElement
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
   private streamlineSlider!: HTMLInputElement
   private pressureBtn!: HTMLButtonElement
-  private slidersRow!: HTMLDivElement
-  private labelsRow!: HTMLDivElement
+  private sideSize!: HTMLInputElement
+  private sideOpacity!: HTMLInputElement
   private nameEl!: HTMLDivElement
 
   /** Paramètres du trait à dessiner avec l'outil courant. */
@@ -112,120 +137,184 @@ export class Tools {
     }
   }
 
-  install(onChange: () => void): void {
-    const host = document.getElementById('toolbar') as HTMLDivElement
-
-    const defs: Array<[ToolKind, string, string]> = [
-      ['pen', BRUSHES.pen.label, BRUSHES.pen.title],
-      ['paint', BRUSHES.paint.label, BRUSHES.paint.title],
-      ['tech', BRUSHES.tech.label, BRUSHES.tech.title],
-      ['highlight', BRUSHES.highlight.label, BRUSHES.highlight.title],
-      ['eraser', '◌', 'Gomme — efface au passage (e)'],
-      ['lasso', '⬡', 'Lasso — sélection / déplacement / suppr. (v)'],
-    ]
-    for (const [kind, label, title] of defs) {
-      const b = document.createElement('button')
-      b.textContent = label
-      b.title = title
-      b.addEventListener('pointerdown', (ev) => {
+  install(onChange: () => void, shell: ShellHooks): void {
+    const press = (el: HTMLElement, fn: () => void): void => {
+      el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
         ev.preventDefault()
-        this.select(kind, onChange)
+        fn()
       })
-      host.appendChild(b)
-      this.buttons.set(kind, b)
     }
 
-    // pression on/off pour la brosse courante
-    this.pressureBtn = document.createElement('button')
-    this.pressureBtn.textContent = '✑'
-    this.pressureBtn.title = 'Pression → épaisseur (on/off)'
-    this.pressureBtn.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation()
-      ev.preventDefault()
-      const kind = this.tool
-      if (kind === 'eraser' || kind === 'lasso') return
-      this.settings[kind].pressure = !this.settings[kind].pressure
+    // ——— barre haute ———
+    this.topBrush = document.getElementById('btn-brosse') as HTMLButtonElement
+    this.topEraser = document.getElementById('btn-gomme') as HTMLButtonElement
+    this.topSelect = document.getElementById('btn-selection') as HTMLButtonElement
+    this.topTransform = document.getElementById('btn-transform') as HTMLButtonElement
+    press(this.topBrush, () => {
+      // façon Procreate : re-taper l'outil actif ouvre sa bibliothèque
+      if (this.tool === this.lastBrush || this.tool === 'eraser') {
+        if (this.isBrush()) togglePopover('brosses')
+        else this.select(this.lastBrush, onChange)
+      } else this.select(this.lastBrush, onChange)
+      if (this.isBrush() && this.tool !== this.lastBrush) togglePopover(null)
+    })
+    press(this.topEraser, () => {
+      if (this.tool === 'eraser') togglePopover('brosses')
+      else this.select('eraser', onChange)
+    })
+    press(this.topSelect, () => this.select('lasso', onChange))
+    press(this.topTransform, () => this.select('lasso', onChange))
+    press(document.getElementById('btn-calques')!, () => togglePopover('calques'))
+    press(document.getElementById('btn-couleur')!, () => togglePopover('palette'))
+
+    // ——— sidebar : taille / pipette / opacité + undo-redo rafale ———
+    this.sideSize = document.getElementById('curseur-taille') as HTMLInputElement
+    this.sideOpacity = document.getElementById('curseur-opacite') as HTMLInputElement
+    for (const s of [this.sideSize, this.sideOpacity]) {
+      s.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+    }
+    this.sideSize.addEventListener('input', () => {
+      const v = Number(this.sideSize.value)
+      if (this.tool === 'eraser') this.eraserSize = v
+      else if (this.tool !== 'lasso') this.settings[this.tool].size = v
       this.refreshControls()
       onChange()
     })
-    host.appendChild(this.pressureBtn)
+    this.sideOpacity.addEventListener('input', () => {
+      if (this.isBrush()) {
+        this.settings[this.tool as BrushKind].opacity = Number(this.sideOpacity.value)
+        this.refreshControls()
+        onChange()
+      }
+    })
+    press(document.getElementById('btn-modify')!, () => shell.onPipette())
 
-    // libellés T / O / L au-dessus des curseurs
-    const labels = document.createElement('div')
-    labels.className = 'labels'
-    for (const [txt, title] of [
-      ['T', 'Taille du trait'],
-      ['O', 'Opacité'],
-      ['L', 'Lissage (StreamLine)'],
-    ] as const) {
-      const sp = document.createElement('span')
-      sp.textContent = txt
-      sp.title = title
-      labels.appendChild(sp)
+    // maintien = rafale (350 ms puis toutes les 90 ms), façon Procreate
+    const rafale = (el: HTMLElement, fn: () => void): void => {
+      let delay: ReturnType<typeof setTimeout> | null = null
+      let rep: ReturnType<typeof setInterval> | null = null
+      const stop = (): void => {
+        if (delay !== null) clearTimeout(delay)
+        if (rep !== null) clearInterval(rep)
+        delay = null
+        rep = null
+      }
+      el.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation()
+        ev.preventDefault()
+        stop() // un second doigt ne doit jamais orpheliner les timers
+        fn()
+        delay = setTimeout(() => {
+          rep = setInterval(fn, 90)
+        }, 350)
+      })
+      el.addEventListener('pointerup', stop)
+      el.addEventListener('pointerleave', stop)
+      el.addEventListener('pointercancel', stop)
     }
-    host.appendChild(labels)
-    this.labelsRow = labels
+    rafale(document.getElementById('btn-undo')!, shell.onUndo)
+    rafale(document.getElementById('btn-redo')!, shell.onRedo)
 
-    // trois curseurs : taille + opacité + lissage
-    this.slidersRow = document.createElement('div')
-    this.slidersRow.className = 'sliders'
-    this.sizeSlider = document.createElement('input')
-    this.sizeSlider.type = 'range'
-    this.sizeSlider.title = 'Taille du trait'
+    // ——— popover brosses ———
+    const host = document.getElementById('brosses') as HTMLDivElement
+    const grid = document.createElement('div')
+    grid.className = 'grille'
+    for (const kind of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) {
+      const b = document.createElement('button')
+      b.textContent = BRUSHES[kind].label
+      b.title = BRUSHES[kind].title
+      press(b, () => this.select(kind, onChange))
+      grid.appendChild(b)
+      this.brushButtons.set(kind, b)
+    }
+    host.appendChild(grid)
+
+    const reglage = (libelle: string, titre: string): HTMLInputElement => {
+      const row = document.createElement('div')
+      row.className = 'reglage'
+      const lab = document.createElement('label')
+      lab.textContent = libelle
+      lab.title = titre
+      const input = document.createElement('input')
+      input.type = 'range'
+      input.title = titre
+      input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+      row.append(lab, input)
+      host.appendChild(row)
+      return input
+    }
+    this.sizeSlider = reglage('Taille', 'Taille du trait')
+    this.opacitySlider = reglage('Opacité', 'Opacité de la brosse')
+    this.opacitySlider.min = '0.05'
+    this.opacitySlider.max = '1'
+    this.opacitySlider.step = '0.05'
+    this.streamlineSlider = reglage('Lissage', 'StreamLine — lissage du tracé')
+    this.streamlineSlider.min = '0'
+    this.streamlineSlider.max = '0.75'
+    this.streamlineSlider.step = '0.05'
     this.sizeSlider.addEventListener('input', () => {
       const v = Number(this.sizeSlider.value)
       if (this.tool === 'eraser') this.eraserSize = v
       else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      this.refreshControls()
       onChange()
     })
-    this.opacitySlider = document.createElement('input')
-    this.opacitySlider.type = 'range'
-    this.opacitySlider.title = 'Opacité'
-    this.opacitySlider.min = '0.05'
-    this.opacitySlider.max = '1'
-    this.opacitySlider.step = '0.05'
     this.opacitySlider.addEventListener('input', () => {
-      if (this.tool !== 'eraser' && this.tool !== 'lasso') {
-        this.settings[this.tool].opacity = Number(this.opacitySlider.value)
+      if (this.isBrush()) {
+        this.settings[this.tool as BrushKind].opacity = Number(this.opacitySlider.value)
+        this.refreshControls()
+        onChange()
       }
-      onChange()
     })
-    this.streamlineSlider = document.createElement('input')
-    this.streamlineSlider.type = 'range'
-    this.streamlineSlider.title = 'Lissage (StreamLine)'
-    this.streamlineSlider.min = '0'
-    this.streamlineSlider.max = '0.75'
-    this.streamlineSlider.step = '0.05'
     this.streamlineSlider.addEventListener('input', () => {
-      if (this.tool !== 'eraser' && this.tool !== 'lasso') {
-        this.settings[this.tool].streamline = Number(this.streamlineSlider.value)
+      if (this.isBrush()) {
+        this.settings[this.tool as BrushKind].streamline = Number(this.streamlineSlider.value)
+        onChange()
       }
-      onChange()
     })
-    for (const s of [this.sizeSlider, this.opacitySlider, this.streamlineSlider]) {
-      s.addEventListener('pointerdown', (ev) => ev.stopPropagation())
-      this.slidersRow.appendChild(s)
-    }
-    host.appendChild(this.slidersRow)
 
-    // nom de l'outil courant, en bas de la barre
+    const pied = document.createElement('div')
+    pied.className = 'pied'
     this.nameEl = document.createElement('div')
     this.nameEl.className = 'nom-outil'
-    host.appendChild(this.nameEl)
+    this.pressureBtn = document.createElement('button')
+    this.pressureBtn.textContent = '✑ pression'
+    this.pressureBtn.title = 'Pression → épaisseur (on/off)'
+    press(this.pressureBtn, () => {
+      if (!this.isBrush()) return
+      const kind = this.tool as BrushKind
+      this.settings[kind].pressure = !this.settings[kind].pressure
+      this.refreshControls()
+      onChange()
+    })
+    pied.append(this.nameEl, this.pressureBtn)
+    host.appendChild(pied)
 
+    // ——— raccourcis clavier outils ———
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      const t = KEYS[e.key]
-      if (t) this.select(t, onChange)
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
+      const kind = KEYS[e.key]
+      if (kind) this.select(kind, onChange)
     })
 
     this.select('pen', onChange)
   }
 
+  private isBrush(): boolean {
+    return this.tool !== 'eraser' && this.tool !== 'lasso'
+  }
+
   private select(kind: ToolKind, onChange: () => void): void {
     this.tool = kind
-    for (const [k, b] of this.buttons) b.classList.toggle('actif', k === kind)
+    if (this.isBrush()) this.lastBrush = kind as BrushKind
+    for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
+    this.topBrush.classList.toggle('actif', this.isBrush())
+    this.topEraser.classList.toggle('actif', kind === 'eraser')
+    this.topSelect.classList.toggle('actif', kind === 'lasso')
+    this.topTransform.classList.toggle('actif', kind === 'lasso')
     this.refreshControls()
     onChange()
   }
@@ -233,35 +322,45 @@ export class Tools {
   private refreshControls(): void {
     const kind = this.tool
     this.nameEl.textContent = NOMS[kind]
-    if (kind === 'lasso') {
-      this.slidersRow.style.display = 'none'
-      this.labelsRow.style.display = 'none'
-      this.pressureBtn.style.display = 'none'
-      return
-    }
-    this.slidersRow.style.display = ''
-    this.labelsRow.style.display = kind === 'eraser' ? 'none' : ''
+    // sidebar : reflète l'outil courant
     if (kind === 'eraser') {
-      this.pressureBtn.style.display = 'none'
-      this.opacitySlider.style.display = 'none'
-      this.streamlineSlider.style.display = 'none'
+      this.sideSize.min = '6'
+      this.sideSize.max = '60'
+      this.sideSize.step = '1'
+      this.sideSize.value = String(this.eraserSize)
+      this.sideOpacity.disabled = true
+    } else if (kind !== 'lasso') {
+      const d = BRUSHES[kind]
+      const s = this.settings[kind]
+      this.sideSize.min = String(d.min)
+      this.sideSize.max = String(d.max)
+      this.sideSize.step = String(d.step)
+      this.sideSize.value = String(s.size)
+      this.sideOpacity.disabled = false
+      this.sideOpacity.value = String(s.opacity)
+    }
+    // popover : mêmes valeurs
+    if (kind === 'eraser') {
       this.sizeSlider.min = '6'
       this.sizeSlider.max = '60'
       this.sizeSlider.step = '1'
       this.sizeSlider.value = String(this.eraserSize)
-      return
+      this.opacitySlider.disabled = true
+      this.streamlineSlider.disabled = true
+      this.pressureBtn.style.visibility = 'hidden'
+    } else if (kind !== 'lasso') {
+      const d = BRUSHES[kind]
+      const s = this.settings[kind]
+      this.sizeSlider.min = String(d.min)
+      this.sizeSlider.max = String(d.max)
+      this.sizeSlider.step = String(d.step)
+      this.sizeSlider.value = String(s.size)
+      this.opacitySlider.disabled = false
+      this.opacitySlider.value = String(s.opacity)
+      this.streamlineSlider.disabled = false
+      this.streamlineSlider.value = String(s.streamline)
+      this.pressureBtn.style.visibility = ''
+      this.pressureBtn.classList.toggle('actif', s.pressure)
     }
-    this.pressureBtn.style.display = ''
-    this.opacitySlider.style.display = ''
-    this.streamlineSlider.style.display = ''
-    const d = BRUSHES[kind]
-    const s = this.settings[kind]
-    this.pressureBtn.classList.toggle('actif', s.pressure)
-    this.sizeSlider.min = String(d.min)
-    this.sizeSlider.max = String(d.max)
-    this.sizeSlider.step = String(d.step)
-    this.sizeSlider.value = String(s.size)
-    this.opacitySlider.value = String(s.opacity)
-    this.streamlineSlider.value = String(s.streamline)
   }
 }

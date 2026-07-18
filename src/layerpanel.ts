@@ -2,18 +2,20 @@ import type { BlendKind, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS } from './layers'
 
 /**
- * Panneau calques (DOM, hors chemin pointeur→pixel). Rangées haut → bas =
- * calque du dessus → calque du fond. Toute la logique (historique, tuiles,
- * persistance) vit dans main.ts via les hooks — ici : uniquement l'UI.
+ * Panneau calques façon Procreate (DOM, hors chemin pointeur→pixel) :
+ * rangées [vignette | nom | lettre de blend | case visibilité], calque
+ * actif en bleu, la LETTRE ouvre le popover « mode de fusion + opacité »
+ * (le pattern Procreate), glisser une rangée = réordonner, clic droit =
+ * menu. Toute la logique (historique, tuiles, persistance) vit dans
+ * main.ts via les hooks.
  */
 
 export interface LayerPanelHooks {
   onAdd(): void
   onDelete(id: number): void
-  onMove(id: number, dir: 1 | -1): void
-  /** Pendant le glissement (aperçu temps réel, pas d'historique). */
+  /** Réordonne vers l'index de pile (0 = fond). */
+  onMoveTo(id: number, toIndex: number): void
   onOpacityLive(id: number, v: number): void
-  /** Fin de geste : historique + persistance. */
   onOpacityCommit(id: number, from: number, to: number): void
   onBlend(id: number, from: BlendKind, to: BlendKind): void
   onToggleVisible(id: number): void
@@ -21,15 +23,27 @@ export interface LayerPanelHooks {
   onActivate(id: number): void
 }
 
-const BLENDS: Array<[BlendKind, string]> = [
-  ['normal', 'Normal'],
-  ['multiply', 'Multiplier (assombrit)'],
-  ['screen', 'Écran (éclaircit)'],
-  ['add', 'Addition (lumière)'],
+const BLENDS: Array<[BlendKind, string, string]> = [
+  ['normal', 'N', 'Normal'],
+  ['multiply', 'M', 'Multiplier (assombrit)'],
+  ['screen', 'É', 'Écran (éclaircit)'],
+  ['add', 'A', 'Addition (lumière)'],
 ]
 
-export function installLayerPanel(stack: LayerStack, hooks: LayerPanelHooks): { refresh(): void } {
+const THUMB_W = 88
+const THUMB_H = 60
+
+export function installLayerPanel(
+  stack: LayerStack,
+  hooks: LayerPanelHooks,
+): { refresh(): void; drawThumb(layerId: number, source: CanvasImageSource): void } {
   const host = document.getElementById('calques') as HTMLDivElement
+  const blendPop = document.getElementById('blend-pop') as HTMLDivElement
+  const menu = document.getElementById('calque-menu') as HTMLDivElement
+
+  /** Cache des vignettes (survit aux refresh du DOM). */
+  const thumbCache = new Map<number, HTMLCanvasElement>()
+  const rowCanvases = new Map<number, HTMLCanvasElement>()
 
   const header = document.createElement('div')
   header.className = 'entete'
@@ -37,7 +51,6 @@ export function installLayerPanel(stack: LayerStack, hooks: LayerPanelHooks): { 
   title.textContent = 'Calques'
   const addBtn = document.createElement('button')
   addBtn.textContent = '＋'
-  addBtn.title = 'Nouveau calque (au-dessus du calque actif)'
   addBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
@@ -47,111 +60,133 @@ export function installLayerPanel(stack: LayerStack, hooks: LayerPanelHooks): { 
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
+  host.append(header, rows)
 
-  // --- contrôles du calque actif ---
-  const controls = document.createElement('div')
-  controls.className = 'reglages'
-
-  const opacityLabel = document.createElement('div')
-  opacityLabel.className = 'libelle'
-  const opacity = document.createElement('input')
-  opacity.type = 'range'
-  opacity.min = '0.05'
-  opacity.max = '1'
-  opacity.step = '0.05'
-  opacity.title = 'Opacité du calque actif'
-  let opacityFrom = 1
-  opacity.addEventListener('pointerdown', (e) => {
+  // ——— popover blend + opacité (ouvert par la lettre, façon Procreate) ———
+  let blendFor = -1
+  const opLabel = document.createElement('div')
+  opLabel.className = 'libelle'
+  const opSlider = document.createElement('input')
+  opSlider.type = 'range'
+  opSlider.min = '0.05'
+  opSlider.max = '1'
+  opSlider.step = '0.05'
+  opSlider.title = 'Opacité du calque'
+  let opFrom = 1
+  opSlider.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
-    opacityFrom = stack.active.opacity
+    opFrom = stack.layers().find((l) => l.id === blendFor)?.opacity ?? 1
   })
-  opacity.addEventListener('input', () => {
-    const v = Number(opacity.value)
-    opacityLabel.textContent = `Opacité ${Math.round(v * 100)} %`
-    hooks.onOpacityLive(stack.activeId, v)
+  opSlider.addEventListener('input', () => {
+    const v = Number(opSlider.value)
+    opLabel.textContent = `Opacité ${Math.round(v * 100)} %`
+    hooks.onOpacityLive(blendFor, v)
   })
-  opacity.addEventListener('change', () => {
-    const v = Number(opacity.value)
-    if (v !== opacityFrom) hooks.onOpacityCommit(stack.activeId, opacityFrom, v)
+  opSlider.addEventListener('change', () => {
+    const v = Number(opSlider.value)
+    if (v !== opFrom) hooks.onOpacityCommit(blendFor, opFrom, v)
   })
-
-  const blendSel = document.createElement('select')
-  blendSel.title = 'Mode de fusion du calque actif'
-  for (const [value, label] of BLENDS) {
-    const o = document.createElement('option')
-    o.value = value
-    o.textContent = label
-    blendSel.appendChild(o)
+  const modeBtns: Array<[BlendKind, HTMLButtonElement]> = []
+  blendPop.append(opLabel, opSlider)
+  for (const [value, lettre, label] of BLENDS) {
+    const b = document.createElement('button')
+    b.className = 'mode'
+    b.textContent = `${lettre} — ${label}`
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      const rec = stack.layers().find((l) => l.id === blendFor)
+      if (rec && rec.blend !== value) hooks.onBlend(blendFor, rec.blend, value)
+      refreshBlendPop()
+    })
+    blendPop.appendChild(b)
+    modeBtns.push([value, b])
   }
-  blendSel.addEventListener('pointerdown', (e) => e.stopPropagation())
-  blendSel.addEventListener('change', () => {
-    const from = stack.active.blend
-    const to = blendSel.value as BlendKind
-    if (from !== to) hooks.onBlend(stack.activeId, from, to)
-  })
+  blendPop.addEventListener('pointerdown', (e) => e.stopPropagation())
 
-  const actions = document.createElement('div')
-  actions.className = 'actions'
-  const upBtn = document.createElement('button')
-  upBtn.textContent = '▲'
-  upBtn.title = 'Monter le calque actif'
-  const downBtn = document.createElement('button')
-  downBtn.textContent = '▼'
-  downBtn.title = 'Descendre le calque actif'
+  function refreshBlendPop(): void {
+    const rec = stack.layers().find((l) => l.id === blendFor)
+    if (!rec) return
+    opLabel.textContent = `Opacité ${Math.round(rec.opacity * 100)} %`
+    opSlider.value = String(rec.opacity)
+    for (const [value, b] of modeBtns) b.classList.toggle('actif', rec.blend === value)
+  }
+
+  function openBlendPop(id: number, anchor: HTMLElement): void {
+    blendFor = id
+    const r = anchor.getBoundingClientRect()
+    blendPop.style.display = 'block'
+    blendPop.style.top = `${Math.min(r.top, innerHeight - 220)}px`
+    blendPop.style.left = `${r.left - 212}px`
+    refreshBlendPop()
+  }
+
+  // ——— menu contextuel (clic droit) ———
+  let menuFor = -1
   const delBtn = document.createElement('button')
-  delBtn.textContent = '🗑'
-  delBtn.title = 'Supprimer le calque actif (annulable, ⌘Z)'
-  upBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    hooks.onMove(stack.activeId, 1)
-  })
-  downBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    hooks.onMove(stack.activeId, -1)
-  })
+  delBtn.textContent = 'Supprimer le calque'
   delBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
-    hooks.onDelete(stack.activeId)
+    menu.style.display = 'none'
+    hooks.onDelete(menuFor)
   })
-  actions.append(upBtn, downBtn, delBtn)
+  menu.appendChild(delBtn)
+  menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
-  controls.append(opacityLabel, opacity, blendSel, actions)
-  host.append(header, rows, controls)
+  // clic ailleurs : fermer popover blend + menu (early-return : le départ
+  // d'un trait sur le canvas reste strictement zéro écriture DOM)
+  document.addEventListener('pointerdown', () => {
+    if (blendPop.style.display !== 'block' && menu.style.display !== 'block') return
+    blendPop.style.display = 'none'
+    menu.style.display = 'none'
+  })
 
-  function makeRow(rec: LayerRec): HTMLDivElement {
+  // ——— rangées ———
+  function makeRow(rec: LayerRec, displayIndex: number, total: number): HTMLDivElement {
     const row = document.createElement('div')
     row.className = 'rangée'
     if (rec.id === stack.activeId) row.classList.add('actif')
     if (!rec.visible) row.classList.add('masque')
+    row.title = 'Clic : activer — glisser : réordonner — double-clic nom : renommer — clic droit : menu'
 
-    const eye = document.createElement('button')
-    eye.className = 'oeil'
-    eye.textContent = rec.visible ? '👁' : '—'
-    eye.title = rec.visible ? 'Masquer le calque' : 'Afficher le calque'
-    eye.addEventListener('pointerdown', (e) => {
-      e.stopPropagation()
-      e.preventDefault()
-      hooks.onToggleVisible(rec.id)
-    })
+    const vig = document.createElement('div')
+    vig.className = 'vignette'
+    const cv = document.createElement('canvas')
+    cv.width = THUMB_W
+    cv.height = THUMB_H
+    vig.appendChild(cv)
+    rowCanvases.set(rec.id, cv)
+    const cached = thumbCache.get(rec.id)
+    if (cached) cv.getContext('2d')!.drawImage(cached, 0, 0)
 
     const name = document.createElement('span')
     name.className = 'nom'
     name.textContent = rec.name
-    name.title = 'Clic : activer — double-clic : renommer'
 
-    row.addEventListener('pointerdown', (e) => {
+    const blend = document.createElement('button')
+    blend.className = 'blend'
+    blend.textContent = BLENDS.find(([v]) => v === rec.blend)?.[1] ?? 'N'
+    blend.title = 'Mode de fusion et opacité du calque'
+    blend.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
+      e.preventDefault()
       hooks.onActivate(rec.id)
+      openBlendPop(rec.id, blend)
     })
+
+    const vis = document.createElement('input')
+    vis.type = 'checkbox'
+    vis.checked = rec.visible
+    vis.title = rec.visible ? 'Masquer le calque' : 'Afficher le calque'
+    vis.addEventListener('pointerdown', (e) => e.stopPropagation())
+    vis.addEventListener('change', () => hooks.onToggleVisible(rec.id))
+
     name.addEventListener('dblclick', () => {
       const input = document.createElement('input')
       input.type = 'text'
       input.value = rec.name
       input.maxLength = 24
-      // les raccourcis clavier (brosses, couleurs…) ne volent pas la saisie
       input.addEventListener('keydown', (e) => {
         e.stopPropagation()
         if (e.key === 'Enter') input.blur()
@@ -171,30 +206,104 @@ export function installLayerPanel(stack: LayerStack, hooks: LayerPanelHooks): { 
       input.select()
     })
 
-    row.append(eye, name)
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      menuFor = rec.id
+      delBtn.disabled = total <= 1
+      menu.style.display = 'block'
+      menu.style.left = `${Math.min(e.clientX, innerWidth - 180)}px`
+      menu.style.top = `${Math.min(e.clientY, innerHeight - 60)}px`
+    })
+
+    // clic = activer ; glisser verticalement = réordonner (façon Procreate).
+    // Nettoyage STRICT des écouteurs (pointerId filtré + pointercancel) :
+    // un drag annulé ne doit jamais laisser un up() fantôme sur window
+    // qui réordonnerait des calques à la fin d'un trait (revue hot-path).
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      const pid = e.pointerId
+      const startY = e.clientY
+      let dragging = false
+      const rowH = row.getBoundingClientRect().height + 4
+      const cleanup = (): void => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        window.removeEventListener('pointercancel', cancel)
+        row.classList.remove('glisse')
+      }
+      const move = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        if (!dragging && Math.abs(ev.clientY - startY) > 6) {
+          dragging = true
+          row.classList.add('glisse')
+        }
+      }
+      const cancel = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        cleanup()
+      }
+      const up = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        cleanup()
+        if (!dragging) {
+          hooks.onActivate(rec.id)
+          return
+        }
+        // déplacement en rangées entières ; affichage haut-première →
+        // index de pile = total-1-displayIndex
+        const delta = Math.round((ev.clientY - startY) / rowH)
+        const newDisplay = Math.max(0, Math.min(total - 1, displayIndex + delta))
+        if (newDisplay !== displayIndex) hooks.onMoveTo(rec.id, total - 1 - newDisplay)
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+      window.addEventListener('pointercancel', cancel)
+    })
+
+    row.append(vig, name, blend, vis)
     return row
   }
 
   function refresh(): void {
     rows.textContent = ''
+    rowCanvases.clear()
     const list = stack.layers()
-    // haut de pile en haut du panneau
-    for (let i = list.length - 1; i >= 0; i--) rows.appendChild(makeRow(list[i]!))
-    const active = stack.active
-    opacityLabel.textContent = `Opacité ${Math.round(active.opacity * 100)} %`
-    opacity.value = String(active.opacity)
-    blendSel.value = active.blend
-    const idx = stack.orderIndex(active.id)
-    upBtn.disabled = idx >= list.length - 1
-    downBtn.disabled = idx <= 0
-    delBtn.disabled = list.length <= 1
+    // éviction des vignettes de calques disparus (pas de fuite lente)
+    for (const id of [...thumbCache.keys()]) {
+      if (!list.some((l) => l.id === id)) thumbCache.delete(id)
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+      rows.appendChild(makeRow(list[i]!, list.length - 1 - i, list.length))
+    }
     addBtn.disabled = list.length >= MAX_LAYERS
     addBtn.title =
       list.length >= MAX_LAYERS
         ? `Plafond de ${MAX_LAYERS} calques atteint`
         : 'Nouveau calque (au-dessus du calque actif)'
+    if (blendPop.style.display === 'block') refreshBlendPop()
+  }
+
+  function drawThumb(layerId: number, source: CanvasImageSource): void {
+    let cache = thumbCache.get(layerId)
+    if (!cache) {
+      cache = document.createElement('canvas')
+      cache.width = THUMB_W
+      cache.height = THUMB_H
+      thumbCache.set(layerId, cache)
+    }
+    const cctx = cache.getContext('2d')!
+    cctx.clearRect(0, 0, THUMB_W, THUMB_H)
+    cctx.drawImage(source, 0, 0, THUMB_W, THUMB_H)
+    const cv = rowCanvases.get(layerId)
+    if (cv) {
+      const ctx = cv.getContext('2d')!
+      ctx.clearRect(0, 0, THUMB_W, THUMB_H)
+      ctx.drawImage(cache, 0, 0)
+    }
   }
 
   refresh()
-  return { refresh }
+  return { refresh, drawThumb }
 }

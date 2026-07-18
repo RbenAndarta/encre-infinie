@@ -11,7 +11,7 @@ import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { LayerStack } from './layers'
 import { installLayerPanel } from './layerpanel'
-import { Tools } from './tools'
+import { Tools, togglePopover } from './tools'
 import { History } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
@@ -287,12 +287,16 @@ function layoutMounted(): void {
   for (const s of mounted) layoutStroke(s)
 }
 
-// --- outils / palette ---
+// --- outils / palette / coquille ---
 const tools = new Tools()
+/** Pipette armée par le bouton Modify de la sidebar (un coup). */
+let pipetteArmed = false
 
 let currentColor: string = COULEURS[0]
 const paletteApi = installPalette((c) => {
   currentColor = c
+  const dot = document.getElementById('pastille-couleur')
+  if (dot) dot.style.background = c
 })
 
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
@@ -329,10 +333,20 @@ function updateEraserCursor(x: number, y: number): void {
   eraserGfx.circle(x, y, tools.eraserSize).stroke({ color: 0x666666, width: 1.5 })
 }
 
-tools.install(() => {
-  updateEraserCursor(-100, -100)
-  if (tools.tool !== 'lasso') clearSelection()
-})
+tools.install(
+  () => {
+    updateEraserCursor(-100, -100)
+    if (tools.tool !== 'lasso') clearSelection()
+  },
+  {
+    onUndo: () => history.undo(),
+    onRedo: () => history.redo(),
+    onPipette: () => {
+      pipetteArmed = true
+      document.getElementById('btn-modify')?.classList.add('actif')
+    },
+  },
+)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
@@ -393,6 +407,7 @@ function removeStroke(id: number): void {
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
   persist.markDirty(id)
+  stack.touch(s.layerId)
 }
 
 function restoreStroke(id: number): void {
@@ -403,6 +418,7 @@ function restoreStroke(id: number): void {
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
   persist.markDirty(id)
+  stack.touch(s.layerId)
 }
 
 function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = true): void {
@@ -421,6 +437,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     if (s.mesh) layoutStroke(s)
     persist.markDirty(id)
+    stack.touch(s.layerId)
   }
   camera.dirty = true
 }
@@ -653,8 +670,10 @@ let shapeState:
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
 
-  // Pipette : alt+clic prélève la couleur sous le curseur.
-  if (e.altKey) {
+  // Pipette : alt+clic, ou armée par le bouton Modify de la sidebar.
+  if (e.altKey || pipetteArmed) {
+    pipetteArmed = false
+    document.getElementById('btn-modify')?.classList.remove('actif')
     e.preventDefault()
     try {
       const out = app.renderer.extract.pixels({
@@ -908,6 +927,7 @@ function endStroke(): void {
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
+    stack.touch(rec.layerId)
   }
   livePoints = []
   liveMesh.visible = false
@@ -1038,6 +1058,7 @@ const persist = new Persistence((id) => {
         camera.zoom = camera.tzoom = savedCam.zoom
       }
       camera.dirty = true
+      stack.touchAll()
       if (saved.length > 0) console.log(`[encre] canvas restauré : ${saved.length} traits`)
     } catch (err) {
       console.warn('[encre] persistance indisponible', err)
@@ -1066,11 +1087,10 @@ const panel = installLayerPanel(stack, {
       persist.markLayers(stack.layers())
     }
   },
-  onMove: (id, dir) => {
+  onMoveTo: (id, toIndex) => {
     const from = stack.orderIndex(id)
-    const to = from + dir
-    if (stack.moveLayerIndex(from, to)) {
-      history.push({ type: 'layer-move', from, to })
+    if (stack.moveLayerIndex(from, toIndex)) {
+      history.push({ type: 'layer-move', from, to: toIndex })
       tiles.clear()
       camera.dirty = true
       persist.markLayers(stack.layers())
@@ -1211,6 +1231,16 @@ app.ticker.add(() => {
   stack.compose()
   const t7 = performance.now()
   if (t7 - t6 > perf.compose) perf.compose = t7 - t6
+  // vignettes du panneau : une au plus, throttlée, JAMAIS pendant un geste
+  // (dessin, gomme, lasso, déplacement) ni pendant que la caméra glisse —
+  // le readback GPU attend le repos complet (revue hot-path-guard)
+  stack.updateThumbs(
+    (id, cv) => panel.drawThumb(id, cv),
+    !(drawing || erasing || lassoActive || movingSel) &&
+      camera.zoom === camera.tzoom &&
+      camera.x === camera.tx &&
+      camera.y === camera.ty,
+  )
   tickMsEma += (performance.now() - tickStart - tickMsEma) * 0.05
   debug.frame({
     fps: app.ticker.FPS,
@@ -1236,13 +1266,21 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
   if (e.key === 'd') debug.toggle()
-  if (e.key === 'l') thicknessLock = !thicknessLock
+  // raccourcis façon Procreate : L = calques, C = couleurs (verrou → k)
+  if (e.key === 'l' || e.key === 'L') togglePopover('calques')
+  if (e.key === 'c' || e.key === 'C') togglePopover('palette')
+  if (e.key === 'k') thicknessLock = !thicknessLock
   if ((e.key === 'Backspace' || e.key === 'Delete') && selected.size > 0) {
     e.preventDefault()
     deleteSelection()
   }
-  if (e.key === 'Escape') clearSelection()
+  if (e.key === 'Escape') {
+    clearSelection()
+    togglePopover(null)
+  }
 })
 
 // Hook de dev (tests automatisés, inspection console).
