@@ -1431,9 +1431,10 @@ app.ticker.add(() => {
   // vignettes du panneau : une au plus, throttlée, JAMAIS pendant un geste
   // (dessin, gomme, lasso, déplacement) ni pendant que la caméra glisse —
   // le readback GPU attend le repos complet (revue hot-path-guard).
-  // Les vignettes sont des instantanés du POINT DE VUE : au premier repos
-  // après un déplacement de caméra, tout est marqué à rafraîchir (sinon
-  // une vignette périmée montre un calque « vide » — retour Reda).
+  // Cadrées CONTENU (boîte englobante du calque, retour Reda) : le repos
+  // après un déplacement re-marque tout, une vignette cadrée partiellement
+  // se répare dès que le contenu revient en vue ; hors vue, on garde la
+  // dernière bonne vignette au lieu de la vider.
   const camChanged = camera.x !== lastCamX || camera.y !== lastCamY || camera.zoom !== lastCamZoom
   if (camChanged) camMoved = true
   else if (camMoved) {
@@ -1449,6 +1450,7 @@ app.ticker.add(() => {
       camera.zoom === camera.tzoom &&
       camera.x === camera.tx &&
       camera.y === camera.ty,
+    camera,
   )
   tickMsEma += (performance.now() - tickStart - tickMsEma) * 0.05
   debug.frame({

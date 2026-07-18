@@ -56,6 +56,7 @@
 | 18 | « La pression ne marche pas » (2×) | Design trop rigide (fidélité EP : pression désactivée) puis plage trop subtile (0,35) | Tout réglage de brosse doit être **réglable par l'utilisateur** ; une réponse imperceptible = inexistante pour la main |
 | 19 | La gomme « efface tout » | Chaque micro-tremblement du clic re-déclenchait un effacement ; tous les traits touchés partaient | Un clic = **un** trait (le dessus) ; seuil de vrai déplacement pour continuer |
 | 20 | UI cryptique (curseur mystère) | Contrôles sans nom ni libellé | Chaque contrôle : libellé + infobulle + nom de l'outil affiché |
+| 43 | « Les calques se vident quand je zoome » (trouvé par Reda, vague 3B) | Les vignettes du panneau étaient des instantanés du POINT DE VUE (cadre = écran courant) : zoom profond ailleurs → contenu du calque hors vue → vignette capturée BLANCHE — l'utilisateur croit son calque effacé alors que la géométrie est intacte | Une vignette de calque montre le **CONTENU** (boîte englobante de l'encre, O(chunks) via les bbox d'entrées), jamais la vue caméra ; contenu hors vue = on **garde la dernière bonne vignette** (rafraîchie au retour en vue) ; tout indicateur d'état doit refléter le document, pas la caméra |
 
 ## 4bis. Persistance
 
@@ -75,6 +76,7 @@
 | 25 | Optimisations prématurées → bugs (pool, disques conditionnels) | Optimiser avant de mesurer | **Simple et correct d'abord** ; optimiser sur mesure, avec bancs (`?seed=`) |
 | 26 | Recommandation de séquencement inversée (calques vs moteur) | Intuition non vérifiée contre les dépendances réelles | Les ordres de chantier se décident par **analyse des dépendances**, et on assume de réviser |
 | 27 | Régression annoncée « corrigée » réapparue sous un autre moteur | Un correctif dans un chemin de rendu ne couvre pas les autres | Toute règle (ordre, couleur, LOD) doit être testée **dans chaque mode de rendu** |
+| 44 | Fausses mesures en série sur le « bug » de zoom (3 protocoles avant le bon, vague 3B) | (a) Frames pilotées SANS `ticker.stop()` : le rAF réel tourne en parallèle et le lissage caméra se rattrape entre deux scripts — mesures incohérentes ; (b) sonde au milieu GÉOMÉTRIQUE d'un trait sous Alpha Lock : il ne dépose d'encre QUE sur l'encre sous-jacente — « papier » y est CORRECT ; (c) sonde à position écran fixe pendant un zoom : le contenu défile dessous | Avant de mesurer un transitoire : **`ticker.stop()` + horloge factice espacée** (complément leçon 21) ; sonder des points MONDE dont l'encre attendue est prouvée au repos d'abord ; un zoom profond sur du papier qui « vide l'écran » peut être la géométrie VRAIE — vérifier l'état interne (chunks/détail/culling) avant de déclarer un bug |
 
 ## Réflexes avant chaque chantier
 

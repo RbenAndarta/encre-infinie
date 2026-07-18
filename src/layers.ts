@@ -460,27 +460,74 @@ export class LayerStack {
 
   /**
    * Vignettes du panneau : UNE par appel maximum, throttlées (≥ 400 ms),
-   * jamais pendant un tracé. Readback GPU minuscule (≈ 88×60 px) — hors
+   * jamais pendant un tracé. Readback GPU minuscule (≈ 88 px) — hors
    * chemin chaud par construction.
+   *
+   * Cadrage CONTENU (retour Reda) : la vignette montre la boîte englobante
+   * de l'encre du calque, pas la vue caméra. Comme l'extraction ne peut
+   * lire que ce qui est effectivement rendu, un calque dont le contenu est
+   * hors vue (zoom profond ailleurs) GARDE sa dernière vignette au lieu de
+   * se vider — il reste marqué sale et se rafraîchit au prochain passage
+   * en vue globale.
    */
-  updateThumbs(onThumb: (id: number, canvas: HTMLCanvasElement) => void, allow: boolean): void {
-    if (!allow || this.thumbDirty.size === 0) return
+  updateThumbs(
+    onThumb: (id: number, canvas: HTMLCanvasElement) => void,
+    allow: boolean,
+    camera: { x: number; y: number; zoom: number },
+  ): void {
+    if (!allow || this.farMode || this.thumbDirty.size === 0) return
     const now = performance.now()
     if (now - this.lastThumbAt < 400) return
-    const id = this.thumbDirty.values().next().value as number
-    this.thumbDirty.delete(id)
-    const sc = this.byId.get(id)
-    if (!sc) return
+    // un balayage même infructueux consomme la fenêtre (revue hot-path :
+    // sinon, contenu hors vue = O(calques × chunks) à chaque frame)
     this.lastThumbAt = now
     const w = this.renderer.screen.width
     const h = this.renderer.screen.height
     if (w <= 0 || h <= 0) return
-    const canvas = this.renderer.extract.canvas({
-      target: sc.root,
-      frame: new Rectangle(0, 0, w, h),
-      resolution: 88 / w,
-    }) as HTMLCanvasElement
-    onThumb(id, canvas)
+    for (const id of this.thumbDirty) {
+      const sc = this.byId.get(id)
+      if (!sc) {
+        this.thumbDirty.delete(id)
+        continue
+      }
+      const box = sc.chunks.contentBounds()
+      if (!box) {
+        // calque vide → vignette vierge (état vrai)
+        this.thumbDirty.delete(id)
+        const blank = document.createElement('canvas')
+        blank.width = 88
+        blank.height = 62
+        onThumb(id, blank)
+        return
+      }
+      const z = camera.zoom
+      const sx0 = (box.x0 - camera.x) * z + w / 2
+      const sy0 = (box.y0 - camera.y) * z + h / 2
+      const sx1 = (box.x1 - camera.x) * z + w / 2
+      const sy1 = (box.y1 - camera.y) * z + h / 2
+      const bw = Math.max(sx1 - sx0, 1)
+      const bh = Math.max(sy1 - sy0, 1)
+      const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
+      const iy = Math.max(0, Math.min(sy1, h) - Math.max(sy0, 0))
+      // contenu essentiellement hors vue → on garde l'ancienne vignette
+      if ((ix * iy) / (bw * bh) < 0.65) continue
+      const pad = Math.max(bw, bh) * 0.06
+      const fx = Math.max(0, sx0 - pad)
+      const fy = Math.max(0, sy0 - pad)
+      const fw = Math.min(w, sx1 + pad) - fx
+      const fh = Math.min(h, sy1 + pad) - fy
+      if (fw < 1 || fh < 1) continue
+      this.thumbDirty.delete(id)
+      const canvas = this.renderer.extract.canvas({
+        target: sc.root,
+        frame: new Rectangle(fx, fy, fw, fh),
+        // petit contenu re-rendu net (vectoriel), plafonné en largeur ET
+        // en hauteur pour la mémoire (contenu filiforme vertical)
+        resolution: Math.min(88 / fw, 352 / fh, 4),
+      }) as HTMLCanvasElement
+      onThumb(id, canvas)
+      return
+    }
   }
 
   // ---------------------------------------------------------------- privé

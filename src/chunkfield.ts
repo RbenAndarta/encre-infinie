@@ -300,12 +300,12 @@ export class ChunkField {
     else entry.lastId = s.id
     const zTarget = (s.erase ? ERASE_Z : translucent ? STREAM_Z : 0) + s.id
     if (firstAppend || entry.chunk.mesh.zIndex < zTarget) entry.chunk.mesh.zIndex = zTarget
-    if (translucent) {
-      if (s.wx0 < entry.bx0) entry.bx0 = s.wx0
-      if (s.wy0 < entry.by0) entry.by0 = s.wy0
-      if (s.wx1 > entry.bx1) entry.bx1 = s.wx1
-      if (s.wy1 > entry.by1) entry.by1 = s.wy1
-    }
+    // bbox de contenu sur TOUTES les entrées : culling pour le flux,
+    // cadrage des vignettes (contentBounds) pour le reste
+    if (s.wx0 < entry.bx0) entry.bx0 = s.wx0
+    if (s.wy0 < entry.by0) entry.by0 = s.wy0
+    if (s.wx1 > entry.bx1) entry.bx1 = s.wx1
+    if (s.wy1 > entry.by1) entry.by1 = s.wy1
   }
 
   remove(id: number): void {
@@ -701,6 +701,30 @@ export class ChunkField {
     let n = 0
     for (const list of this.entries.values()) n += list.length
     return n
+  }
+
+  /**
+   * Boîte englobante MONDE du contenu encré (gomme exclue : elle n'a pas
+   * d'encre propre). O(chunks) — pour le cadrage des vignettes de calque.
+   * Approximation par excès : les bornes ne se resserrent qu'à la recuisson
+   * (un trait effacé peut laisser la boîte un peu large — sans gravité).
+   */
+  contentBounds(): { x0: number; y0: number; x1: number; y1: number } | null {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const [key, list] of this.entries) {
+      if (key.startsWith('E:')) continue
+      for (const e of list) {
+        if (e.bx1 < e.bx0 || e.slots.size === 0) continue
+        if (e.bx0 < x0) x0 = e.bx0
+        if (e.by0 < y0) y0 = e.by0
+        if (e.bx1 > x1) x1 = e.bx1
+        if (e.by1 > y1) y1 = e.by1
+      }
+    }
+    return x1 < x0 ? null : { x0, y0, x1, y1 }
   }
 
   /**
