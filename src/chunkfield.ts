@@ -6,25 +6,42 @@ import type { StrokeGeometry } from './tessellate'
 
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
- * groupés par cellule spatiale à leur échelle, fusionnés en un mesh/cellule.
+ * OPAQUES groupés par cellule spatiale à leur échelle ; traits TRANSLUCIDES
+ * dans un FLUX ordonné par id, dessiné après l'opaque.
  *
- * INVARIANT D'ORDRE (leçon n°40) : au sein d'une cellule, l'ordre de DESSIN
- * doit converger vers l'ordre de CRÉATION — le depth buffer ne protège que
- * l'opaque, les traits TRANSLUCIDES blendent dans l'ordre de dessin. D'où :
- * - le routage des nouveaux traits ne vise que le chunk de TÊTE de la
- *   cellule (plus grand lastId) — jamais un chunk ancien qui a de la place ;
- * - la recuisson opère sur la CELLULE ENTIÈRE : tous ses chunks refondus,
- *   triés par id, redécoupés en chunks aux plages CONTIGUËS (zIndex = max
- *   id de chaque chunk → dessin en ordre de création par construction) ;
- *   les chunks vides résiduels disparaissent au passage ;
- * - une insertion « en retard » (remplissage différé) marque la cellule
- *   désordonnée → recuite en priorité douce.
+ * INVARIANT D'ORDRE (leçons n°40-41) : le depth buffer n'assure l'empilement
+ * que pour l'OPAQUE — les translucides blendent dans l'ordre de DESSIN. Donc :
+ * - opaque → cellules spatiales, ordre de dessin quelconque (depth), culling
+ *   par grille ;
+ * - translucide → cellule « T » unique : chunks aux plages d'ids CONTIGUËS
+ *   (zIndex = id max), dessin en ordre de création PAR CONSTRUCTION, y
+ *   compris entre zones éloignées ; découpe par niveau/distance (précision
+ *   des coordonnées locales) ; culling par bbox de chunk ;
+ * - opaque↔translucide : le depth tranche dans les deux sens (l'opaque plus
+ *   récent recouvre, le plus ancien est recouvert) ;
+ * - une insertion « en retard » (remplissage différé, undo) marque la
+ *   cellule désordonnée → recuite en priorité douce, triée par id.
  * Budget : recuisson en tranches budgétées PAR LE TEMPS dans des chunks de
  * coulisse (l'ancien reste affiché, bascule atomique — leçon n°13).
  */
 
 const CELL = 2048
 const MAX_STROKES_PER_CHUNK = 256
+/** Clef de la cellule-flux des translucides. */
+const STREAM = 'T'
+/** Distance max (en unités de cellule) entre l'ancre d'un chunk du flux et
+ * l'origine d'un trait : au-delà, nouveau chunk (précision des f32 locaux). */
+const STREAM_DIST = CELL * 2
+/** Bande de zIndex du flux translucide : TOUJOURS dessiné après l'opaque —
+ * un opaque ancien dessiné après un translucide récent serait rejeté par le
+ * depth au lieu d'être glacé. L'opaque d'abord, le depth tranche le reste. */
+const STREAM_Z = 1 << 30
+/** Taille max (en traits) d'un SEGMENT de recuisson du flux : la cellule
+ * « T » agrège tout le document — sans segmentation, le tri à l'ouverture
+ * et la bascule seraient O(tous les translucides) dans une frame. Les
+ * chaînes de recouvrement d'ids sont toujours incluses en entier (l'ordre
+ * ne se répare qu'ensemble). */
+const STREAM_SEGMENT = 4096
 
 interface ChunkEntry {
   chunk: Chunk
@@ -37,41 +54,64 @@ interface ChunkEntry {
   oy: number
   slots: Map<number, ChunkSlot>
   /** Bornes d'ids APPROXIMATIVES (jamais resserrées à la suppression) —
-   * suffisantes pour le contrôle de contiguïté en O(chunks), jamais
-   * O(traits) (revue hot-path). Conservateur : au pire une recuisson en
-   * trop, jamais un désordre manqué. */
+   * contrôle de contiguïté en O(chunks), jamais O(traits). */
   firstId: number
   lastId: number
   /** Un id inséré « en retard » : l'ordre de dessin ≠ ordre de création. */
   disordered: boolean
+  /** Retirée de la scène (bascule, purge) — invalide le cache de tête. */
+  dead: boolean
   /** détail (zoom apparent) utilisé à la dernière cuisson */
   tessDetail: number
+  /** BBox monde des traits (flux uniquement — culling par bbox). */
+  bx0: number
+  by0: number
+  bx1: number
+  by1: number
 }
 
-/** Recuisson d'une CELLULE en tranches : les chunks de coulisse se
- * remplissent sur plusieurs frames pendant que les anciens restent affichés
- * (leçon n°13), puis bascule atomique de toute la cellule. */
+/** Recuisson d'une CELLULE en tranches (spatiale ou flux) : les chunks de
+ * coulisse se remplissent sur plusieurs frames pendant que les anciens
+ * restent affichés (leçon n°13), puis bascule atomique. */
+interface FreshChunk {
+  chunk: Chunk
+  slots: Map<number, ChunkSlot>
+  firstId: number
+  lastId: number
+  level: number
+  scale: number
+  ox: number
+  oy: number
+  bx0: number
+  by0: number
+  bx1: number
+  by1: number
+}
+
 interface RebakeJob {
   cellKey: string
-  /** Chunks de la cellule au démarrage du job (seuls eux seront remplacés —
+  /** Chunks du SEGMENT au démarrage du job (seuls eux seront remplacés —
    * une entrée créée PENDANT le job survit à la bascule). */
   snapshot: ChunkEntry[]
-  /** Chunks de coulisse terminés + celui en cours de remplissage. */
-  freshDone: Array<{ chunk: Chunk; slots: Map<number, ChunkSlot>; firstId: number; lastId: number }>
-  fresh: Chunk
-  freshSlots: Map<number, ChunkSlot>
-  freshFirstId: number
-  freshLastId: number
+  /** Appartenance O(1) (routage d'add() et bascule). */
+  snapshotSet: Set<ChunkEntry>
+  freshDone: FreshChunk[]
+  fresh: FreshChunk | null
   ids: number[]
   births: Map<number, number>
   cursor: number
   desired: number
+  baseVcap: number
+  baseIcap: number
 }
 
 export class ChunkField {
   readonly layer = new Container()
   private entries = new Map<string, ChunkEntry[]>()
   private byStroke = new Map<number, { entry: ChunkEntry; slot: ChunkSlot }>()
+  /** Chunk de tête par cellule (routage O(1) en fin de trait — revue
+   * hot-path) ; invalidé par le drapeau `dead` des entrées retirées. */
+  private topCache = new Map<string, ChunkEntry>()
   private job: RebakeJob | null = null
   /** Derniers paramètres caméra vus par layout() : un chunk créé APRÈS le
    * layout de la frame est positionné immédiatement avec eux (sinon il
@@ -94,7 +134,11 @@ export class ChunkField {
   }
 
   /** Convertit une géométrie draw-px vers l'espace du chunk. */
-  private convert(s: StrokeRec, geo: StrokeGeometry, e: { scale: number; ox: number; oy: number }): StrokeGeometry {
+  private convert(
+    s: StrokeRec,
+    geo: StrokeGeometry,
+    e: { scale: number; ox: number; oy: number },
+  ): StrokeGeometry {
     const k = e.scale / s.drawZoom
     const bx = s.originX * e.scale - e.ox
     const by = s.originY * e.scale - e.oy
@@ -113,15 +157,7 @@ export class ChunkField {
     }
   }
 
-  private makeEntry(
-    cellKey: string,
-    level: number,
-    cellX: number,
-    cellY: number,
-    vcap: number,
-    icap: number,
-    detail: number,
-  ): ChunkEntry {
+  private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number): ChunkEntry {
     const scale = 2 ** level
     const entry: ChunkEntry = {
       chunk: new Chunk(vcap, icap),
@@ -136,7 +172,12 @@ export class ChunkField {
       firstId: Infinity,
       lastId: -1,
       disordered: false,
+      dead: false,
       tessDetail: detail,
+      bx0: Infinity,
+      by0: Infinity,
+      bx1: -Infinity,
+      by1: -Infinity,
     }
     // Créé après le layout de la frame courante : positionné TOUT DE SUITE
     // avec les derniers paramètres caméra (leçon n°9/34).
@@ -161,7 +202,9 @@ export class ChunkField {
     const scale = 2 ** level
     const cellX = Math.floor((s.originX * scale) / CELL)
     const cellY = Math.floor((s.originY * scale) / CELL)
-    const key = `${level}:${cellX}:${cellY}`
+    // Translucide → flux ordonné (leçon n°41) ; opaque → cellule spatiale.
+    const translucent = s.alpha < 1
+    const key = translucent ? STREAM : `${level}:${cellX}:${cellY}`
 
     let list = this.entries.get(key)
     if (!list) {
@@ -170,25 +213,46 @@ export class ChunkField {
     }
     // ROUTAGE : uniquement le chunk de TÊTE (plus grand lastId) — insérer
     // dans un chunk ancien qui a de la place détruirait l'ordre de dessin
-    // inter-chunks (leçon n°40). Cellule en recuisson : le snapshot est
-    // interdit (un append y serait perdu à la bascule), mais les entrées
-    // nées PENDANT le job restent routables.
+    // inter-chunks (leçon n°40). Cache de tête O(1) (fin de trait = chemin
+    // sensible) ; re-scan uniquement si la tête est morte/inconnue/du
+    // snapshot d'un job (un append dans le snapshot serait perdu à la
+    // bascule — les entrées nées pendant le job restent routables). Flux :
+    // la tête doit aussi partager le niveau du trait et rester proche de
+    // son ancre (précision des coordonnées locales f32).
     let entry: ChunkEntry | undefined
     {
-      const jobHere = this.job && this.job.cellKey === key ? this.job : null
-      let top: ChunkEntry | undefined
-      for (const e of list) {
-        if (jobHere && jobHere.snapshot.includes(e)) continue
-        if (!top || e.lastId > top.lastId) top = e
+      const snap = this.job && this.job.cellKey === key ? this.job.snapshotSet : null
+      let top = this.topCache.get(key)
+      if (!top || top.dead || (snap && snap.has(top))) {
+        top = undefined
+        for (const e of list) {
+          if (e.dead || (snap && snap.has(e))) continue
+          if (!top || e.lastId > top.lastId) top = e
+        }
       }
-      if (top && top.slots.size < MAX_STROKES_PER_CHUNK && top.chunk.canFit(geo)) entry = top
+      if (
+        top &&
+        top.slots.size < MAX_STROKES_PER_CHUNK &&
+        top.chunk.canFit(geo) &&
+        (!translucent ||
+          (top.level === level &&
+            Math.abs(s.originX * scale - top.ox) < STREAM_DIST &&
+            Math.abs(s.originY * scale - top.oy) < STREAM_DIST))
+      ) {
+        entry = top
+      }
     }
     if (!entry) {
-      const need = Math.max(1 << 13, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
-      const needIdx = Math.max(1 << 14, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
+      // flux : base plus petite (les bascules de zone/niveau créent des
+      // chunks frais — pas de gros minimum × alternances sur 8 Go)
+      const baseV = translucent ? 1 << 11 : 1 << 13
+      const baseI = translucent ? 1 << 12 : 1 << 14
+      const need = Math.max(baseV, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
+      const needIdx = Math.max(baseI, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
       entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail)
       list.push(entry)
     }
+    this.topCache.set(key, entry)
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),
       packColor(s.color, s.alpha),
@@ -200,7 +264,14 @@ export class ChunkField {
     if (s.id < entry.firstId) entry.firstId = s.id
     if (s.id < entry.lastId) entry.disordered = true
     else entry.lastId = s.id
-    if (entry.chunk.mesh.zIndex < s.id) entry.chunk.mesh.zIndex = s.id
+    const zTarget = (translucent ? STREAM_Z : 0) + s.id
+    if (entry.chunk.mesh.zIndex < zTarget) entry.chunk.mesh.zIndex = zTarget
+    if (translucent) {
+      if (s.wx0 < entry.bx0) entry.bx0 = s.wx0
+      if (s.wy0 < entry.by0) entry.by0 = s.wy0
+      if (s.wx1 > entry.bx1) entry.bx1 = s.wx1
+      if (s.wy1 > entry.by1) entry.by1 = s.wy1
+    }
   }
 
   remove(id: number): void {
@@ -229,11 +300,12 @@ export class ChunkField {
   private cancelJob(): void {
     if (!this.job) return
     for (const f of this.job.freshDone) f.chunk.destroy()
-    this.job.fresh.destroy()
+    this.job.fresh?.chunk.destroy()
     this.job = null
   }
 
-  /** Layout par frame : un transform par chunk (f64 → écran), culling bbox. */
+  /** Layout par frame : un transform par chunk (f64 → écran), culling par
+   * grille (cellules) ou par bbox de traits (flux translucide). */
   layout(camera: Camera): number {
     this.camZoom = camera.zoom
     this.camX = camera.x
@@ -241,18 +313,31 @@ export class ChunkField {
     this.camW = camera.viewW
     this.camH = camera.viewH
     let visible = 0
-    for (const list of this.entries.values()) {
+    for (const [key, list] of this.entries) {
+      const stream = key === STREAM
       for (const e of list) {
         const sc = camera.zoom / e.scale
         const sx = (e.wx - camera.x) * camera.zoom + camera.viewW / 2
         const sy = (e.wy - camera.y) * camera.zoom + camera.viewH / 2
-        const size = CELL * sc
-        const margin = 64 * sc + 32
-        const vis =
-          sx + size + margin > 0 &&
-          sy + size + margin > 0 &&
-          sx - margin < camera.viewW &&
-          sy - margin < camera.viewH
+        let vis: boolean
+        if (stream) {
+          if (e.bx1 < e.bx0) vis = false
+          else {
+            const x0 = (e.bx0 - camera.x) * camera.zoom + camera.viewW / 2
+            const y0 = (e.by0 - camera.y) * camera.zoom + camera.viewH / 2
+            const x1 = (e.bx1 - camera.x) * camera.zoom + camera.viewW / 2
+            const y1 = (e.by1 - camera.y) * camera.zoom + camera.viewH / 2
+            vis = x1 > -32 && y1 > -32 && x0 < camera.viewW + 32 && y0 < camera.viewH + 32
+          }
+        } else {
+          const size = CELL * sc
+          const margin = 64 * sc + 32
+          vis =
+            sx + size + margin > 0 &&
+            sy + size + margin > 0 &&
+            sx - margin < camera.viewW &&
+            sy - margin < camera.viewH
+        }
         e.chunk.mesh.visible = vis
         if (vis) {
           e.chunk.mesh.position.set(sx, sy)
@@ -290,6 +375,7 @@ export class ChunkField {
       for (let i = list.length - 1; i >= 0; i--) {
         const e = list[i]!
         if (e.slots.size === 0) {
+          e.dead = true
           this.layer.removeChild(e.chunk.mesh)
           e.chunk.destroy()
           list.splice(i, 1)
@@ -330,7 +416,7 @@ export class ChunkField {
       let score = 0
       if (drift > 0.15) score = drift
       else if (deadIdx > usedIdx * 0.5) score = 0.5 // compaction
-      else if (disorder) score = 0.45 // ordre translucide (leçon n°40)
+      else if (disorder) score = 0.45 // ordre translucide (leçons n°40-41)
       if (score > bestScore) {
         bestScore = score
         bestKey = key
@@ -338,20 +424,60 @@ export class ChunkField {
     }
     if (!bestKey) return false
     const list = this.entries.get(bestKey)!
+    // SEGMENTATION du flux (revue hot-path) : la cellule « T » agrège tout
+    // le document — le job ne prend qu'un segment borné d'entrées, choisi
+    // en ordre de dessin, en incluant TOUJOURS les chaînes de recouvrement
+    // d'ids en entier (l'ordre ne se répare qu'ensemble). Les cellules
+    // spatiales (bornées par nature) partent entières.
+    let snapshot: ChunkEntry[]
+    if (bestKey === STREAM && list.length > 1) {
+      const byZ = [...list].sort((a, b) => a.chunk.mesh.zIndex - b.chunk.mesh.zIndex)
+      const needy: boolean[] = new Array(byZ.length)
+      let prevMax = -1
+      for (let i = 0; i < byZ.length; i++) {
+        const e = byZ[i]!
+        const desired = Math.min(Math.max(camera.zoom / e.scale, 1), 1e6)
+        needy[i] =
+          e.disordered ||
+          Math.abs(Math.log(desired / e.tessDetail)) > 0.15 ||
+          e.chunk.deadIdx > e.chunk.usedIdx * 0.5
+        if (e.firstId < prevMax) {
+          needy[i] = true
+          if (i > 0) needy[i - 1] = true
+        }
+        if (e.lastId > prevMax) prevMax = e.lastId
+      }
+      let start = needy.indexOf(true)
+      if (start < 0) start = 0
+      let end = start
+      let maxId = byZ[start]!.lastId
+      let count = byZ[start]!.slots.size
+      while (end + 1 < byZ.length) {
+        const nxt = byZ[end + 1]!
+        const overlap = nxt.firstId <= maxId
+        if (!overlap && !(count < STREAM_SEGMENT && needy[end + 1])) break
+        end++
+        count += nxt.slots.size
+        if (nxt.lastId > maxId) maxId = nxt.lastId
+      }
+      snapshot = byZ.slice(start, end + 1)
+    } else {
+      snapshot = [...list]
+    }
     const births = new Map<number, number>()
     const ids: number[] = []
-    for (const e of list) {
+    for (const e of snapshot) {
       for (const [id, slot] of e.slots) {
         ids.push(id)
         births.set(id, slot.birth)
       }
     }
     ids.sort((a, b) => a - b)
-    const sample = list[0]!
+    const sample = snapshot[0]!
     const desired = Math.min(Math.max(camera.zoom / sample.scale, 1), 1e6)
     let vcap = 0
     let icap = 0
-    for (const e of list) {
+    for (const e of snapshot) {
       vcap = Math.max(vcap, e.chunk.vertexCapacity)
       icap = Math.max(icap, e.chunk.indexCapacity)
     }
@@ -361,30 +487,63 @@ export class ChunkField {
     }
     this.job = {
       cellKey: bestKey,
-      snapshot: [...list],
+      snapshot,
+      snapshotSet: new Set(snapshot),
       freshDone: [],
-      fresh: new Chunk(vcap, icap),
-      freshSlots: new Map(),
-      freshFirstId: Infinity,
-      freshLastId: -1,
+      fresh: null,
       ids,
       births,
       cursor: 0,
       desired,
+      baseVcap: vcap,
+      baseIcap: icap,
     }
     return true
   }
 
+  /** Ouvre un chunk de coulisse pour `s` (paramètres spatiaux du trait pour
+   * le flux ; ceux de la cellule pour une cellule spatiale). */
+  private openFresh(job: RebakeJob, s: StrokeRec, vcap: number, icap: number): FreshChunk {
+    let level: number
+    let ox: number
+    let oy: number
+    if (job.cellKey === STREAM) {
+      level = ChunkField.levelFor(s.drawZoom)
+      const scale = 2 ** level
+      ox = Math.floor((s.originX * scale) / CELL) * CELL
+      oy = Math.floor((s.originY * scale) / CELL) * CELL
+    } else {
+      const sample = job.snapshot[0]!
+      level = sample.level
+      ox = sample.ox
+      oy = sample.oy
+    }
+    return {
+      chunk: new Chunk(vcap, icap),
+      slots: new Map(),
+      firstId: Infinity,
+      lastId: -1,
+      level,
+      scale: 2 ** level,
+      ox,
+      oy,
+      bx0: Infinity,
+      by0: Infinity,
+      bx1: -Infinity,
+      by1: -Infinity,
+    }
+  }
+
   /** Avance la recuisson jusqu'à la deadline ; bascule atomique à la fin.
-   * Les ids sont remplis en ordre CROISSANT ; un débordement ouvre un
-   * NOUVEAU chunk de coulisse (plages contiguës par construction — plus
-   * jamais de migration qui entrelace les plages, leçon n°40). */
+   * Les ids sont remplis en ordre CROISSANT ; un débordement (capacité,
+   * niveau, distance) ouvre un NOUVEAU chunk de coulisse — plages
+   * contiguës par construction (leçons n°40-41). */
   private stepRebake(deadline: number): void {
     const job = this.job!
-    const sample = job.snapshot[0]!
+    const stream = job.cellKey === STREAM
     while (job.cursor < job.ids.length) {
       // deadline en TÊTE d'itération : les chemins deleted/vide/débordement
-      // doivent aussi la respecter (leçon revue hot-path)
+      // doivent aussi la respecter (revue hot-path)
       if (performance.now() >= deadline) return
       const id = job.ids[job.cursor]!
       job.cursor++
@@ -396,84 +555,100 @@ export class ChunkField {
         this.byStroke.delete(id)
         continue
       }
-      if (!job.fresh.canFit(geo)) {
-        if (job.freshSlots.size > 0) {
-          // chunk de coulisse plein → on le clôt et on en ouvre un autre
-          job.freshDone.push({
-            chunk: job.fresh,
-            slots: job.freshSlots,
-            firstId: job.freshFirstId,
-            lastId: job.freshLastId,
-          })
-          const vcap = Math.max(job.fresh.vertexCapacity, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
-          const icap = Math.max(job.fresh.indexCapacity, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
-          job.fresh = new Chunk(vcap, icap)
-          job.freshSlots = new Map()
-          job.freshFirstId = Infinity
-          job.freshLastId = -1
-        } else {
-          // un seul trait plus gros que la capacité : chunk sur mesure
-          const vcap = 1 << Math.ceil(Math.log2(geo.vertexCount + 1))
-          const icap = 1 << Math.ceil(Math.log2(geo.indexCount + 1))
-          job.fresh.destroy()
-          job.fresh = new Chunk(Math.max(vcap, 1 << 13), Math.max(icap, 1 << 14))
+      // faut-il clore le chunk de coulisse courant ?
+      let f = job.fresh
+      if (f) {
+        let split = !f.chunk.canFit(geo) || f.slots.size >= MAX_STROKES_PER_CHUNK
+        if (!split && stream) {
+          const level = ChunkField.levelFor(s.drawZoom)
+          split =
+            level !== f.level ||
+            Math.abs(s.originX * f.scale - f.ox) >= STREAM_DIST ||
+            Math.abs(s.originY * f.scale - f.oy) >= STREAM_DIST
+        }
+        if (split) {
+          if (f.slots.size > 0) job.freshDone.push(f)
+          else f.chunk.destroy()
+          f = null
         }
       }
-      const slot = job.fresh.append(
-        this.convert(s, geo, sample),
+      if (!f) {
+        const vcap = Math.max(job.baseVcap, 1 << Math.ceil(Math.log2(geo.vertexCount + 1)))
+        const icap = Math.max(job.baseIcap, 1 << Math.ceil(Math.log2(geo.indexCount + 1)))
+        f = this.openFresh(job, s, vcap, icap)
+        job.fresh = f
+      }
+      const slot = f.chunk.append(
+        this.convert(s, geo, f),
         packColor(s.color, s.alpha),
         Chunk.depthFor(id),
         job.births.get(id) ?? 0,
       )
-      job.freshSlots.set(id, slot)
-      if (id < job.freshFirstId) job.freshFirstId = id
-      job.freshLastId = id
+      f.slots.set(id, slot)
+      if (id < f.firstId) f.firstId = id
+      f.lastId = id
+      if (s.wx0 < f.bx0) f.bx0 = s.wx0
+      if (s.wy0 < f.by0) f.by0 = s.wy0
+      if (s.wx1 > f.bx1) f.bx1 = s.wx1
+      if (s.wy1 > f.by1) f.by1 = s.wy1
     }
     // --- terminé : bascule atomique de la CELLULE (les anciens chunks
     // n'ont jamais cessé d'être affichés) ---
-    if (job.freshSlots.size > 0 || job.freshDone.length === 0) {
-      job.freshDone.push({
-        chunk: job.fresh,
-        slots: job.freshSlots,
-        firstId: job.freshFirstId,
-        lastId: job.freshLastId,
-      })
-    } else {
-      job.fresh.destroy()
+    if (job.fresh) {
+      if (job.fresh.slots.size > 0) job.freshDone.push(job.fresh)
+      else job.fresh.chunk.destroy()
+      job.fresh = null
     }
     const list = this.entries.get(job.cellKey)!
-    const sampleEntry = job.snapshot[0]!
-    const ref = sampleEntry.chunk.mesh
     const newEntries: ChunkEntry[] = []
     for (const f of job.freshDone) {
       const entry: ChunkEntry = {
         chunk: f.chunk,
         cellKey: job.cellKey,
-        level: sampleEntry.level,
-        wx: sampleEntry.wx,
-        wy: sampleEntry.wy,
-        scale: sampleEntry.scale,
-        ox: sampleEntry.ox,
-        oy: sampleEntry.oy,
+        level: f.level,
+        wx: f.ox / f.scale,
+        wy: f.oy / f.scale,
+        scale: f.scale,
+        ox: f.ox,
+        oy: f.oy,
         slots: f.slots,
         firstId: f.firstId,
         lastId: f.lastId,
         disordered: false,
-        tessDetail: job.desired,
+        dead: false,
+        // détail calculé avec l'ÉCHELLE PROPRE du chunk — un flux
+        // multi-niveaux à détail unique se re-cuirait à l'infini (revue
+        // hot-path : livelock masqué par le budget)
+        tessDetail: Math.min(Math.max(this.camZoom > 0 ? this.camZoom / f.scale : 1, 1), 1e6),
+        bx0: f.bx0,
+        by0: f.by0,
+        bx1: f.bx1,
+        by1: f.by1,
       }
-      f.chunk.mesh.visible = ref.visible
-      f.chunk.mesh.position.copyFrom(ref.position)
-      f.chunk.mesh.scale.copyFrom(ref.scale)
-      f.chunk.mesh.zIndex = f.lastId
+      // positionné À LA CRÉATION avec les derniers paramètres caméra
+      // (leçon n°9/34) — les chunks du flux peuvent avoir des origines
+      // différentes, pas de copie d'un transform de référence
+      if (this.camZoom > 0) {
+        const sc = this.camZoom / entry.scale
+        f.chunk.mesh.position.set(
+          (entry.wx - this.camX) * this.camZoom + this.camW / 2,
+          (entry.wy - this.camY) * this.camZoom + this.camH / 2,
+        )
+        f.chunk.mesh.scale.set(sc)
+        f.chunk.mesh.visible = true
+      } else {
+        f.chunk.mesh.visible = false
+      }
+      f.chunk.mesh.zIndex = (stream ? STREAM_Z : 0) + f.lastId
       this.layer.addChild(f.chunk.mesh)
       for (const [id, slot] of f.slots) this.byStroke.set(id, { entry, slot })
       newEntries.push(entry)
     }
     // retire et détruit UNIQUEMENT le snapshot ; les entrées nées pendant
     // le job restent (ids plus récents → dessinées après, ordre correct)
-    const snapshot = new Set(job.snapshot)
     for (let i = list.length - 1; i >= 0; i--) {
-      if (snapshot.has(list[i]!)) {
+      if (job.snapshotSet.has(list[i]!)) {
+        list[i]!.dead = true
         this.layer.removeChild(list[i]!.chunk.mesh)
         list[i]!.chunk.destroy()
         list.splice(i, 1)
@@ -491,10 +666,10 @@ export class ChunkField {
 
   /**
    * Origine flottante déplacée : décale les entrées (wx/wy monde, ox/oy en
-   * unités de cellule). Les SOMMETS restent valides tels quels — ils sont
-   * relatifs à l'origine du chunk, qui bouge du même offset. Les clefs de
-   * cellule deviennent périmées (les prochains add créeront de nouvelles
-   * entrées à côté) : sans conséquence visuelle, juste des chunks en plus.
+   * unités de cellule, bbox monde). Les SOMMETS restent valides tels quels —
+   * ils sont relatifs à l'origine du chunk, qui bouge du même offset. Les
+   * clefs de cellule deviennent périmées (les prochains add créeront de
+   * nouvelles entrées à côté) : sans conséquence visuelle.
    */
   shift(dx: number, dy: number): void {
     this.cancelJob() // les coulisses convertissent avec ox/oy : repartir sain
@@ -504,6 +679,10 @@ export class ChunkField {
         e.wy -= dy
         e.ox -= dx * e.scale
         e.oy -= dy * e.scale
+        e.bx0 -= dx
+        e.bx1 -= dx
+        e.by0 -= dy
+        e.by1 -= dy
       }
     }
   }
@@ -514,11 +693,13 @@ export class ChunkField {
     this.cancelJob()
     for (const list of this.entries.values()) {
       for (const e of list) {
+        e.dead = true
         this.layer.removeChild(e.chunk.mesh)
         e.chunk.destroy()
       }
     }
     this.entries.clear()
     this.byStroke.clear()
+    this.topCache.clear()
   }
 }
