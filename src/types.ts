@@ -12,6 +12,10 @@ export interface StrokeRec {
   mesh: MeshSimple | null
   /** Effacé (gomme/lasso) mais conservé pour l'undo illimité. */
   deleted: boolean
+  /** Trait de GOMME PIXEL (vague 3B) : couleur (0,0,0,0) mais écrit sa
+   * profondeur — les traits plus anciens du calque sont rejetés au depth
+   * test là où il passe. Vectoriel, valable à tout zoom. */
+  erase: boolean
   /** Translucidité uniforme (surligneur) — 1 = opaque. */
   alpha: number
   /** Origine monde (f64, relative à l'origine flottante). */

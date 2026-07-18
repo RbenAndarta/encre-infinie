@@ -17,6 +17,8 @@ export type HistoryOp =
   | { type: 'layer-move'; from: number; to: number }
   | { type: 'layer-opacity'; layerId: number; from: number; to: number }
   | { type: 'layer-blend'; layerId: number; from: BlendKind; to: BlendKind }
+  | { type: 'layer-duplicate'; rec: LayerRec; index: number; strokeIds: number[] }
+  | { type: 'layer-merge'; rec: LayerRec; index: number; srcIds: number[]; newIds: number[] }
 
 export interface HistoryHooks {
   removeStroke(id: number): void
@@ -93,6 +95,27 @@ export class History {
         break
       case 'layer-blend':
         this.hooks.layerBlend(op.layerId, inverse ? op.from : op.to)
+        break
+      case 'layer-duplicate':
+        if (inverse) {
+          for (const id of op.strokeIds) this.hooks.removeStroke(id)
+          this.hooks.layerRemove(op.rec.id)
+        } else {
+          this.hooks.layerRestore(op.rec, op.index)
+          for (const id of op.strokeIds) this.hooks.restoreStroke(id)
+        }
+        break
+      case 'layer-merge':
+        if (inverse) {
+          // ré-ouvre le calque source, ses traits reviennent, les copies partent
+          this.hooks.layerRestore(op.rec, op.index)
+          for (const id of op.srcIds) this.hooks.restoreStroke(id)
+          for (const id of op.newIds) this.hooks.removeStroke(id)
+        } else {
+          for (const id of op.newIds) this.hooks.restoreStroke(id)
+          for (const id of op.srcIds) this.hooks.removeStroke(id)
+          this.hooks.layerRemove(op.rec.id)
+        }
         break
     }
   }

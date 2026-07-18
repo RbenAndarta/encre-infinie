@@ -109,10 +109,20 @@ travaillant sur calque dédié), bancs 500k/1M inchangés, reload fidèle.
 
 ### Tranche B — Compositing avancé
 
-Overlay, Darken/Lighten (+ HSL ensuite) via shader sur l'accumulateur ;
-**Alpha Lock** ; **vraie gomme pixel** (trait « (0,0,0,0) qui écrit sa
-profondeur » dans le chunk = gomme vectorielle au zoom infini, par calque) ;
-vignettes live dans le panneau ; dupliquer / **merge down**.
+**3B.1 LIVRÉE (2026-07-18, à valider par Reda)** : vraie **gomme pixel**
+(traits « (0,0,0,0) qui écrivent leur profondeur », bande dédiée dessinée
+AVANT l'opaque — l'ancien est rejeté/effacé, le plus récent repasse
+par-dessus ; aperçu live = mesh transparent depth-write en tête de root ;
+mode Pixel/Trait dans le popover gomme ; legacy = trait seul) ;
+**dupliquer** / **fusionner vers le bas** (recopie ordonnée, visuel
+préservé, undo exact) / **vider le calque** / **Solo** (maintien 450 ms
+sur la case de visibilité) ; menu d'options de calque (clic droit).
+Ordre de rendu par calque : gomme (ERASE_Z) → cellules opaques → flux
+translucide (STREAM_Z).
+
+Reste (3B.2) : Overlay, Darken/Lighten (+ groupes complets puis HSL) via
+shader sur l'accumulateur ; **Alpha Lock** (blend DST_ALPHA custom, flux
+ordonné) ; fond de canvas / Fill Layer.
 
 ### Tranche C — Sélections inter-calques
 

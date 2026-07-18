@@ -146,6 +146,9 @@ function layoutStroke(s: StrokeRec): void {
 const selected = new Set<StrokeRec>()
 
 function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
+  // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
+  // legacy), le trait de gomme n'a aucun effet — on ne le monte pas.
+  if (!useChunks && s.erase) return
   // File en surcharge : montage GROSSIER (détail 1) — l'important est de
   // couvrir vite, la recuisson LOD raffinera (continuum net ← flou).
   const opts = tessOptionsFor(s)
@@ -200,6 +203,7 @@ function refreshVisible(): void {
     index.query(wx0, wy0, wx1, wy1, minWorld, (id) => {
       const s = strokes[id]!
       if (s.locked) return // traités à part (taille écran constante)
+      if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
       s.epoch = epoch
       if (!s.queued && !(useChunks ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
         s.queued = true
@@ -315,8 +319,31 @@ liveMesh.visible = false
 // (sémantique « glaze » du surligneur), le chemin pointeur→pixel est inchangé.
 stack.attachLive(liveMesh)
 
-function uploadLive(geo: StrokeGeometry): void {
-  const g = liveMesh.geometry
+// Aperçu de la GOMME PIXEL : mesh TRANSPARENT qui écrit sa profondeur.
+// Rendu en PREMIER enfant du root actif (avant les chunks) : le z=0 du pipe
+// standard (→ 0,5 au depth buffer) passe devant tous les traits — tout ce
+// qui se dessine ensuite est rejeté là où la gomme passe. Effacement live,
+// zéro travail par pixel.
+const transparentTex = (() => {
+  const c = document.createElement('canvas')
+  c.width = 2
+  c.height = 2
+  return Texture.from(c)
+})()
+const liveEraseMesh = new MeshSimple({
+  texture: transparentTex,
+  vertices: new Float32Array(6),
+  uvs: new Float32Array(6),
+  indices: new Uint32Array(3),
+})
+liveEraseMesh.autoUpdate = false
+liveEraseMesh.visible = false
+liveEraseMesh.state.depthTest = true
+liveEraseMesh.state.depthMask = true
+stack.attachLiveErase(liveEraseMesh)
+
+function uploadLive(mesh: MeshSimple, geo: StrokeGeometry): void {
+  const g = mesh.geometry
   g.getBuffer('aPosition').data = geo.positions.subarray(0, geo.vertexCount * 2)
   g.getBuffer('aUV').data = geo.uvs.subarray(0, geo.vertexCount * 2)
   g.indexBuffer.data = geo.indices.subarray(0, geo.indexCount)
@@ -355,6 +382,8 @@ let livePoints: number[][] = []
 let liveType = 'mouse'
 let liveDirty = false
 let drawing = false
+/** Trait en cours = gomme pixel (aperçu sur liveEraseMesh, finalisé erase). */
+let liveIsErase = false
 let thicknessLock = false
 let liveColor: string = currentColor
 let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
@@ -383,8 +412,10 @@ const surface = app.canvas
 
 function cancelStroke(): void {
   drawing = false
+  liveIsErase = false
   livePoints = []
   liveMesh.visible = false
+  liveEraseMesh.visible = false
   liveDirty = false
 }
 
@@ -525,8 +556,8 @@ function eraseAt(px: number, py: number): void {
   // Scopée au calque ACTIF (comportement Procreate).
   let top = -1
   index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
-    if (id > top && strokes[id]!.layerId === stack.activeId && strokeHitAt(strokes[id]!, wx, wy, rw))
-      top = id
+    const s = strokes[id]!
+    if (id > top && !s.erase && s.layerId === stack.activeId && strokeHitAt(s, wx, wy, rw)) top = id
   })
   if (top >= 0) {
     removeStroke(top)
@@ -589,8 +620,9 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 function selectByLasso(poly: number[]): void {
   clearSelection()
   for (const s of selectionCandidates(poly)) {
-    // sélection scopée au calque ACTIF (comme la gomme)
-    if (s.deleted || s.layerId !== stack.activeId) continue
+    // sélection scopée au calque ACTIF (comme la gomme) ; les traits de
+    // gomme pixel sont invisibles → jamais sélectionnables
+    if (s.deleted || s.erase || s.layerId !== stack.activeId) continue
     const n = s.points.length / 3
     const step = Math.max(1, Math.floor(n / 10))
     for (let i = 0; i < n; i += step) {
@@ -700,7 +732,7 @@ surface.addEventListener('pointerdown', (e) => {
   }
   e.preventDefault()
 
-  if (tools.tool === 'eraser') {
+  if (tools.tool === 'eraser' && tools.eraserMode === 'stroke') {
     erasing = true
     eraseHits = []
     lastEraseX = e.clientX
@@ -728,17 +760,32 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
 
-  // brosses
+  // brosses — et GOMME PIXEL (même chemin de tracé, aperçu sur le mesh
+  // transparent à écriture de profondeur ; QuickShape valable aussi)
   drawing = true
+  liveIsErase = tools.tool === 'eraser'
   liveType = e.pointerType
-  const mb = makeBrush(e.pointerType)
-  liveBrush = mb.brush
-  liveAlpha = mb.alpha
-  if (liveColor !== currentColor) {
-    liveColor = currentColor
-    liveMesh.texture = textureFor(liveColor)
+  if (liveIsErase) {
+    liveBrush = {
+      size: tools.eraserSize,
+      thinning: 0.3,
+      streamline: 0.3,
+      simulatePressure: e.pointerType !== 'pen',
+      taperStart: 0,
+      taperEnd: 0,
+      tip: 'round',
+    }
+    liveAlpha = 1
+  } else {
+    const mb = makeBrush(e.pointerType)
+    liveBrush = mb.brush
+    liveAlpha = mb.alpha
+    if (liveColor !== currentColor) {
+      liveColor = currentColor
+      liveMesh.texture = textureFor(liveColor)
+    }
+    liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
-  liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
   liveDirty = true
   quickShaped = false
@@ -752,14 +799,18 @@ surface.addEventListener('pointerdown', (e) => {
 surface.addEventListener('pointermove', (e) => {
   if (tools.tool === 'eraser') {
     updateEraserCursor(e.clientX, e.clientY)
-    // Un clic = UN trait effacé. En glissant, on n'efface à nouveau qu'après
-    // un vrai déplacement — le tremblement du clic n'emporte plus la pile.
-    if (erasing && Math.hypot(e.clientX - lastEraseX, e.clientY - lastEraseY) > Math.max(6, tools.eraserSize * 0.6)) {
-      lastEraseX = e.clientX
-      lastEraseY = e.clientY
-      eraseAt(e.clientX, e.clientY)
+    if (tools.eraserMode === 'stroke') {
+      // Un clic = UN trait effacé. En glissant, on n'efface à nouveau
+      // qu'après un vrai déplacement — le tremblement du clic n'emporte
+      // plus la pile.
+      if (erasing && Math.hypot(e.clientX - lastEraseX, e.clientY - lastEraseY) > Math.max(6, tools.eraserSize * 0.6)) {
+        lastEraseX = e.clientX
+        lastEraseY = e.clientY
+        eraseAt(e.clientX, e.clientY)
+      }
+      return
     }
-    return
+    // mode pixel : le tracé continue plus bas (chemin de dessin partagé)
   }
   if (movingSel) {
     const dx = (e.clientX - moveLastX) / camera.zoom
@@ -842,6 +893,7 @@ function addStroke(
   locked: boolean,
   alpha: number,
   layerId: number,
+  erase = false,
 ): StrokeRec {
   let minX = 0
   let minY = 0
@@ -866,6 +918,7 @@ function addStroke(
     layerId,
     mesh: null,
     deleted: false,
+    erase,
     alpha,
     originX,
     originY,
@@ -916,10 +969,12 @@ function endStroke(): void {
       wy,
       camera.zoom,
       liveBrush,
-      liveColor,
-      thicknessLock,
+      liveIsErase ? '#000000' : liveColor,
+      // la gomme pixel n'est jamais verrouillée en épaisseur
+      liveIsErase ? false : thicknessLock,
       liveAlpha,
       stack.activeId,
+      liveIsErase,
     )
     rec.epoch = epoch
     mountStroke(rec)
@@ -933,6 +988,8 @@ function endStroke(): void {
   }
   livePoints = []
   liveMesh.visible = false
+  liveEraseMesh.visible = false
+  liveIsErase = false
   liveDirty = false
 }
 
@@ -1013,6 +1070,7 @@ const persist = new Persistence((id) => {
     v: 2,
     id: s.id,
     layerId: s.layerId,
+    erase: s.erase,
     ox: s.originX,
     oy: s.originY,
     drawZoom: s.drawZoom,
@@ -1043,7 +1101,7 @@ const persist = new Persistence((id) => {
       for (const r of saved) {
         // v:1 (avant les calques) ou calque disparu → calque du bas
         const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
-        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId)
+        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false)
       }
       // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
       // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
@@ -1126,6 +1184,64 @@ const panel = installLayerPanel(stack, {
     if (id === stack.activeId) return
     clearSelection()
     stack.setActive(id)
+  },
+  onDuplicate: (id) => {
+    const srcRec = stack.layers().find((l) => l.id === id)
+    if (!srcRec) return
+    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
+    const idx = stack.orderIndex(id) + 1
+    const rec = stack.addLayer(undefined, idx)
+    if (!rec) return
+    stack.rename(rec.id, srcRec.name)
+    const newIds: number[] = []
+    for (const s of src) {
+      // les points (Float32Array) sont immuables : partagés, pas copiés
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase)
+      newIds.push(c.id)
+      persist.markDirty(c.id)
+    }
+    tiles.clear()
+    camera.dirty = true
+    stack.touch(rec.id)
+    history.push({ type: 'layer-duplicate', rec: { ...rec }, index: idx, strokeIds: newIds })
+    persist.markLayers(stack.layers())
+  },
+  onMergeDown: (id) => {
+    const idx = stack.orderIndex(id)
+    if (idx <= 0) return
+    const below = stack.layers()[idx - 1]!
+    clearSelection()
+    // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
+    // le calque du dessous (l'ordre id = l'empilement), puis l'original part
+    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
+    const newIds: number[] = []
+    for (const s of src) {
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase)
+      newIds.push(c.id)
+      persist.markDirty(c.id)
+    }
+    const srcIds = src.map((s) => s.id)
+    for (const sid of srcIds) removeStroke(sid)
+    const res = stack.deleteLayer(id)
+    if (res) {
+      history.push({ type: 'layer-merge', rec: { ...res.rec }, index: res.index, srcIds, newIds })
+    }
+    tiles.clear()
+    camera.dirty = true
+    stack.touch(below.id)
+    persist.markLayers(stack.layers())
+  },
+  onClear: (id) => {
+    const ids = strokes.filter((s) => s.layerId === id && !s.deleted).map((s) => s.id)
+    if (ids.length === 0) return
+    clearSelection()
+    for (const sid of ids) removeStroke(sid)
+    history.push({ type: 'erase', ids })
+  },
+  onSolo: (id) => {
+    stack.toggleSolo(id)
+    tiles.clear()
+    camera.dirty = true
   },
 })
 panelRef = panel
@@ -1222,8 +1338,9 @@ app.ticker.add(() => {
   if (drawing && liveDirty) {
     const geo = tessellateStroke(livePoints, liveBrush)
     if (geo.indexCount > 0) {
-      uploadLive(geo)
-      liveMesh.visible = true
+      const target = liveIsErase ? liveEraseMesh : liveMesh
+      uploadLive(target, geo)
+      target.visible = true
     }
     liveDirty = false
   }

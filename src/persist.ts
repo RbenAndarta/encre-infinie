@@ -18,6 +18,8 @@ export interface SavedStroke {
   id: number
   /** Calque d'appartenance (absent sur les v:1 → calque du bas). */
   layerId?: number
+  /** Trait de gomme pixel (absent avant la vague 3B → false). */
+  erase?: boolean
   ox: number
   oy: number
   drawZoom: number

@@ -92,6 +92,9 @@ export class Tools {
     highlight: defaultsFor('highlight'),
   }
   eraserSize = 14
+  /** Gomme : « pixel » (efface au passage, façon Procreate) ou « trait »
+   * (retire le trait entier — le mode vectoriel historique). */
+  eraserMode: 'pixel' | 'stroke' = 'pixel'
 
   private lastBrush: BrushKind = 'pen'
   private brushButtons = new Map<BrushKind, HTMLButtonElement>()
@@ -106,6 +109,9 @@ export class Tools {
   private sideSize!: HTMLInputElement
   private sideOpacity!: HTMLInputElement
   private nameEl!: HTMLDivElement
+  private eraserRow!: HTMLDivElement
+  private eraserPixelBtn!: HTMLButtonElement
+  private eraserStrokeBtn!: HTMLButtonElement
 
   /** Paramètres du trait à dessiner avec l'outil courant. */
   brushParams(): {
@@ -274,6 +280,32 @@ export class Tools {
       }
     })
 
+    // mode de gomme (visible quand la gomme est active)
+    this.eraserRow = document.createElement('div')
+    this.eraserRow.className = 'reglage'
+    const eraserLab = document.createElement('label')
+    eraserLab.textContent = 'Gomme'
+    eraserLab.title = 'Mode de la gomme'
+    this.eraserPixelBtn = document.createElement('button')
+    this.eraserPixelBtn.textContent = 'Pixel'
+    this.eraserPixelBtn.title = 'Efface au passage, comme un pinceau (façon Procreate)'
+    this.eraserStrokeBtn = document.createElement('button')
+    this.eraserStrokeBtn.textContent = 'Trait'
+    this.eraserStrokeBtn.title = 'Retire le trait entier touché (gomme vectorielle)'
+    for (const [btn, mode] of [
+      [this.eraserPixelBtn, 'pixel'],
+      [this.eraserStrokeBtn, 'stroke'],
+    ] as Array<[HTMLButtonElement, 'pixel' | 'stroke']>) {
+      btn.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
+      press(btn, () => {
+        this.eraserMode = mode
+        this.refreshControls()
+        onChange()
+      })
+    }
+    this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)
+    host.appendChild(this.eraserRow)
+
     const pied = document.createElement('div')
     pied.className = 'pied'
     this.nameEl = document.createElement('div')
@@ -340,7 +372,10 @@ export class Tools {
       this.sideOpacity.value = String(s.opacity)
     }
     // popover : mêmes valeurs
+    this.eraserRow.style.display = kind === 'eraser' ? '' : 'none'
     if (kind === 'eraser') {
+      this.eraserPixelBtn.classList.toggle('actif', this.eraserMode === 'pixel')
+      this.eraserStrokeBtn.classList.toggle('actif', this.eraserMode === 'stroke')
       this.sizeSlider.min = '6'
       this.sizeSlider.max = '60'
       this.sizeSlider.step = '1'

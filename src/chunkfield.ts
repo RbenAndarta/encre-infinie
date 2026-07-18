@@ -36,6 +36,12 @@ const STREAM_DIST = CELL * 2
  * un opaque ancien dessiné après un translucide récent serait rejeté par le
  * depth au lieu d'être glacé. L'opaque d'abord, le depth tranche le reste. */
 const STREAM_Z = 1 << 30
+/** Bande de zIndex de la GOMME PIXEL : TOUJOURS dessinée en PREMIER — un
+ * effacement par profondeur n'agit que sur ce qui se dessine APRÈS lui.
+ * Sa profondeur posée d'entrée : l'ancien est rejeté (effacé), le plus
+ * récent (profondeur plus proche) repasse par-dessus. Ordre de rendu par
+ * calque : gomme → cellules opaques → flux translucide. */
+const ERASE_Z = -(1 << 30)
 /** Taille max (en traits) d'un SEGMENT de recuisson du flux : la cellule
  * « T » agrège tout le document — sans segmentation, le tri à l'ouverture
  * et la bascule seraient O(tous les translucides) dans une frame. Les
@@ -202,9 +208,14 @@ export class ChunkField {
     const scale = 2 ** level
     const cellX = Math.floor((s.originX * scale) / CELL)
     const cellY = Math.floor((s.originY * scale) / CELL)
-    // Translucide → flux ordonné (leçon n°41) ; opaque → cellule spatiale.
-    const translucent = s.alpha < 1
-    const key = translucent ? STREAM : `${level}:${cellX}:${cellY}`
+    // Translucide → flux ordonné (leçon n°41) ; opaque → cellule spatiale ;
+    // gomme pixel → cellules dédiées de la bande AVANT (voir ERASE_Z).
+    const translucent = s.alpha < 1 && !s.erase
+    const key = s.erase
+      ? `E:${level}:${cellX}:${cellY}`
+      : translucent
+        ? STREAM
+        : `${level}:${cellX}:${cellY}`
 
     let list = this.entries.get(key)
     if (!list) {
@@ -255,17 +266,22 @@ export class ChunkField {
     this.topCache.set(key, entry)
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),
-      packColor(s.color, s.alpha),
+      s.erase ? 0 : packColor(s.color, s.alpha),
       Chunk.depthFor(s.id),
       fade ? performance.now() / 1000 : 0,
     )
+    // premier append de l'entrée : zIndex de bande posé INCONDITIONNELLEMENT
+    // (le cliquet « < » ne s'engage jamais vers la bande négative de la
+    // gomme depuis le 0 par défaut — revue hot-path : le trait id 0 était
+    // ineffaçable avant recuisson)
+    const firstAppend = entry.lastId === -1
     entry.slots.set(s.id, slot)
     this.byStroke.set(s.id, { entry, slot })
     if (s.id < entry.firstId) entry.firstId = s.id
     if (s.id < entry.lastId) entry.disordered = true
     else entry.lastId = s.id
-    const zTarget = (translucent ? STREAM_Z : 0) + s.id
-    if (entry.chunk.mesh.zIndex < zTarget) entry.chunk.mesh.zIndex = zTarget
+    const zTarget = (s.erase ? ERASE_Z : translucent ? STREAM_Z : 0) + s.id
+    if (firstAppend || entry.chunk.mesh.zIndex < zTarget) entry.chunk.mesh.zIndex = zTarget
     if (translucent) {
       if (s.wx0 < entry.bx0) entry.bx0 = s.wx0
       if (s.wy0 < entry.by0) entry.by0 = s.wy0
@@ -580,7 +596,7 @@ export class ChunkField {
       }
       const slot = f.chunk.append(
         this.convert(s, geo, f),
-        packColor(s.color, s.alpha),
+        s.erase ? 0 : packColor(s.color, s.alpha),
         Chunk.depthFor(id),
         job.births.get(id) ?? 0,
       )
@@ -639,7 +655,8 @@ export class ChunkField {
       } else {
         f.chunk.mesh.visible = false
       }
-      f.chunk.mesh.zIndex = (stream ? STREAM_Z : 0) + f.lastId
+      f.chunk.mesh.zIndex =
+        (job.cellKey.startsWith('E:') ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastId
       this.layer.addChild(f.chunk.mesh)
       for (const [id, slot] of f.slots) this.byStroke.set(id, { entry, slot })
       newEntries.push(entry)

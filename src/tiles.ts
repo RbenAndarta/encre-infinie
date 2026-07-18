@@ -452,9 +452,14 @@ export class TileField {
     const by = (rec.originY - oy) * s
     const half = (Math.max(rec.brush.size * sc, 0.9) / 2) * job.widthBoost
     // clef de lot = couleur résolue (opacité trait × calque pré-mélangée
-    // vers le papier)
+    // vers le papier). Gomme pixel : ruban PAPIER (approximation à plat du
+    // champ lointain — cohérente avec les blends approximés en Normal).
     const eff = rec.alpha * layerAlpha
-    const key = eff < 1 ? mixToPaper(rec.color, Math.round(eff * 20) / 20) : rec.color
+    const key = rec.erase
+      ? '#f7f5f0'
+      : eff < 1
+        ? mixToPaper(rec.color, Math.round(eff * 20) / 20)
+        : rec.color
     let batch = job.byColor.get(key)
     if (!batch) {
       batch = { pos: new Float32Array(1 << 12), posN: 0, idx: new Uint32Array(1 << 12), idxN: 0 }

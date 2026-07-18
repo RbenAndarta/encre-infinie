@@ -59,6 +59,13 @@ export class LayerStack {
   private orderById = new Map<number, number>()
   private nextId = 0
   private live: Container | null = null
+  /** Aperçu de la gomme pixel : rendu AVANT les chunks (premier enfant du
+   * root actif) — il écrit sa profondeur, les traits dessinés ensuite sont
+   * rejetés là où il passe (effacement live). */
+  private liveErase: Container | null = null
+  /** Solo (maintien sur la case de visibilité) : état de VUE, ni persisté
+   * ni historisé — null = pas de solo. */
+  soloId: number | null = null
   private maintainCursor = 0
   private composite = false
   /** Vue dense couverte par les tuiles : chunks cachés, accumulateur en
@@ -106,10 +113,10 @@ export class LayerStack {
     return this.orderById.get(id) ?? -1
   }
 
-  /** Opacité effective pour les tuiles : 0 si masqué. */
+  /** Opacité effective pour les tuiles : 0 si masqué (Solo compris). */
   alphaOf(id: number): number {
     const sc = this.byId.get(id)
-    return sc && sc.rec.visible ? sc.rec.opacity : 0
+    return sc && this.effVisible(sc.rec) ? sc.rec.opacity : 0
   }
 
   has(id: number): boolean {
@@ -140,6 +147,7 @@ export class LayerStack {
     this.scenes.splice(at, 0, scene)
     this.byId.set(r.id, scene)
     this.reindex()
+    this.applyVisibility()
     this.setActive(r.id)
     this.syncMode()
     this.onChange?.()
@@ -161,6 +169,9 @@ export class LayerStack {
     }
     // le liveMesh ne nous appartient pas : jamais détruit avec un calque
     if (this.live && this.live.parent === scene.root) this.live.removeFromParent()
+    if (this.liveErase && this.liveErase.parent === scene.root) this.liveErase.removeFromParent()
+    if (this.soloId === id) this.soloId = null
+    this.applyVisibility()
     // Ressources GPU du calque : chunks détruits explicitement (geometry +
     // buffers — mesh.destroy() seul ne suffit pas, méta-piège n°6).
     scene.chunks.destroy()
@@ -184,7 +195,9 @@ export class LayerStack {
   setActive(id: number): void {
     if (!this.byId.has(id)) return
     this.activeId = id
-    if (this.live) this.byId.get(id)!.root.addChild(this.live)
+    const root = this.byId.get(id)!.root
+    if (this.liveErase) root.addChildAt(this.liveErase, 0)
+    if (this.live) root.addChild(this.live)
     this.onChange?.()
   }
 
@@ -199,8 +212,24 @@ export class LayerStack {
     const sc = this.byId.get(id)
     if (!sc) return
     sc.rec.visible = v
-    sc.root.visible = v
+    this.applyVisibility()
     this.onChange?.()
+  }
+
+  /** Visibilité effective (Solo prime sur la case). */
+  effVisible(rec: LayerRec): boolean {
+    return this.soloId === null ? rec.visible : rec.id === this.soloId
+  }
+
+  /** Bascule le Solo (re-solo du même calque = sortie). */
+  toggleSolo(id: number): void {
+    this.soloId = this.soloId === id ? null : id
+    this.applyVisibility()
+    this.onChange?.()
+  }
+
+  private applyVisibility(): void {
+    for (const sc of this.scenes) sc.root.visible = this.effVisible(sc.rec)
   }
 
   setBlend(id: number, b: BlendKind): void {
@@ -222,6 +251,8 @@ export class LayerStack {
   restoreAll(recs: LayerRec[]): void {
     if (recs.length === 0) return
     this.live?.removeFromParent()
+    this.liveErase?.removeFromParent()
+    this.soloId = null
     for (const sc of this.scenes) {
       sc.chunks.destroy()
       sc.root.destroy({ children: true })
@@ -236,7 +267,9 @@ export class LayerStack {
     }
     this.reindex()
     this.activeId = this.scenes[this.scenes.length - 1]!.rec.id
-    if (this.live) this.byId.get(this.activeId)!.root.addChild(this.live)
+    const root = this.byId.get(this.activeId)!.root
+    if (this.liveErase) root.addChildAt(this.liveErase, 0)
+    if (this.live) root.addChild(this.live)
     this.syncMode()
     this.onChange?.()
   }
@@ -260,6 +293,12 @@ export class LayerStack {
   attachLive(live: Container): void {
     this.live = live
     this.byId.get(this.activeId)!.root.addChild(live)
+  }
+
+  /** L'aperçu de gomme pixel vit en PREMIER enfant du root actif. */
+  attachLiveErase(mesh: Container): void {
+    this.liveErase = mesh
+    this.byId.get(this.activeId)!.root.addChildAt(mesh, 0)
   }
 
   /** Origine flottante déplacée : décale tous les champs de chunks. */
@@ -317,7 +356,7 @@ export class LayerStack {
     const base: [number, number, number, number] = this.farMode ? [0, 0, 0, 0] : PAPER_RGBA
     let first = true
     for (const sc of this.scenes) {
-      if (!sc.rec.visible || sc.rec.opacity <= 0) continue
+      if (!this.effVisible(sc.rec) || sc.rec.opacity <= 0) continue
       // Calque sans le moindre contenu à dessiner (chunks cachés/vides,
       // pas de meshes, pas de trait en cours) : sauter ses DEUX passes
       // plein écran — une passe MSAA par calque vide, c'est le « lag au

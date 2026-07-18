@@ -21,6 +21,11 @@ export interface LayerPanelHooks {
   onToggleVisible(id: number): void
   onRename(id: number, name: string): void
   onActivate(id: number): void
+  onDuplicate(id: number): void
+  onMergeDown(id: number): void
+  onClear(id: number): void
+  /** Solo (maintien sur la case de visibilité, façon Procreate). */
+  onSolo(id: number): void
 }
 
 const BLENDS: Array<[BlendKind, string, string]> = [
@@ -121,17 +126,27 @@ export function installLayerPanel(
     refreshBlendPop()
   }
 
-  // ——— menu contextuel (clic droit) ———
+  // ——— menu contextuel (clic droit) — options de calque façon Procreate ———
   let menuFor = -1
-  const delBtn = document.createElement('button')
-  delBtn.textContent = 'Supprimer le calque'
-  delBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation()
-    e.preventDefault()
-    menu.style.display = 'none'
-    hooks.onDelete(menuFor)
-  })
-  menu.appendChild(delBtn)
+  /** Déclencheurs de renommage inline par calque (posés par makeRow). */
+  const renamers = new Map<number, () => void>()
+  const menuItem = (label: string, fn: (id: number) => void): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.textContent = label
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      menu.style.display = 'none'
+      fn(menuFor)
+    })
+    menu.appendChild(b)
+    return b
+  }
+  menuItem('Renommer', (id) => renamers.get(id)?.())
+  const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
+  const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
+  menuItem('Vider le calque', (id) => hooks.onClear(id))
+  const delBtn = menuItem('Supprimer', (id) => hooks.onDelete(id))
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
   // clic ailleurs : fermer popover blend + menu (early-return : le départ
@@ -147,8 +162,9 @@ export function installLayerPanel(
     const row = document.createElement('div')
     row.className = 'rangée'
     if (rec.id === stack.activeId) row.classList.add('actif')
-    if (!rec.visible) row.classList.add('masque')
-    row.title = 'Clic : activer — glisser : réordonner — double-clic nom : renommer — clic droit : menu'
+    if (!stack.effVisible(rec)) row.classList.add('masque')
+    row.title =
+      'Clic : activer — glisser : réordonner — double-clic nom : renommer — clic droit : options — maintenir la case : Solo'
 
     const vig = document.createElement('div')
     vig.className = 'vignette'
@@ -178,11 +194,36 @@ export function installLayerPanel(
     const vis = document.createElement('input')
     vis.type = 'checkbox'
     vis.checked = rec.visible
-    vis.title = rec.visible ? 'Masquer le calque' : 'Afficher le calque'
-    vis.addEventListener('pointerdown', (e) => e.stopPropagation())
-    vis.addEventListener('change', () => hooks.onToggleVisible(rec.id))
+    vis.title =
+      (rec.visible ? 'Masquer le calque' : 'Afficher le calque') + ' — maintenir : Solo'
+    // maintien 450 ms = Solo (façon Procreate) ; le relâchement long ne
+    // bascule PAS la visibilité
+    let soloTimer: ReturnType<typeof setTimeout> | null = null
+    let soloFired = false
+    const soloStop = (): void => {
+      if (soloTimer !== null) clearTimeout(soloTimer)
+      soloTimer = null
+    }
+    vis.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      soloFired = false
+      soloTimer = setTimeout(() => {
+        soloFired = true
+        hooks.onSolo(rec.id)
+      }, 450)
+    })
+    vis.addEventListener('pointerup', soloStop)
+    vis.addEventListener('pointerleave', soloStop)
+    vis.addEventListener('pointercancel', soloStop)
+    vis.addEventListener('change', () => {
+      if (soloFired) {
+        vis.checked = rec.visible // le Solo n'altère pas la case
+        return
+      }
+      hooks.onToggleVisible(rec.id)
+    })
 
-    name.addEventListener('dblclick', () => {
+    const startRename = (): void => {
       const input = document.createElement('input')
       input.type = 'text'
       input.value = rec.name
@@ -204,16 +245,20 @@ export function installLayerPanel(
       name.replaceWith(input)
       input.focus()
       input.select()
-    })
+    }
+    name.addEventListener('dblclick', startRename)
+    renamers.set(rec.id, startRename)
 
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       e.stopPropagation()
       menuFor = rec.id
       delBtn.disabled = total <= 1
+      dupBtn.disabled = total >= MAX_LAYERS
+      mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
       menu.style.display = 'block'
-      menu.style.left = `${Math.min(e.clientX, innerWidth - 180)}px`
-      menu.style.top = `${Math.min(e.clientY, innerHeight - 60)}px`
+      menu.style.left = `${Math.min(e.clientX, innerWidth - 190)}px`
+      menu.style.top = `${Math.min(e.clientY, innerHeight - 170)}px`
     })
 
     // clic = activer ; glisser verticalement = réordonner (façon Procreate).
@@ -269,6 +314,7 @@ export function installLayerPanel(
   function refresh(): void {
     rows.textContent = ''
     rowCanvases.clear()
+    renamers.clear()
     const list = stack.layers()
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
