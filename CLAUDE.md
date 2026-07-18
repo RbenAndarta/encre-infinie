@@ -151,4 +151,22 @@ calques), bande papier transitoire après dessin en vue globale. Question
 fusion des traits (Procreate, réponse recherchée en session) : fusion
 visuelle OK en opaque, sémantique « glaze » du translucide = vague 3
 calques ; fusion raster réelle explicitement repoussée (incompatible zoom
-infini vectoriel). PROCHAIN CHANTIER : **vague 3 — calques**.
+infini vectoriel).
+
+**VAGUE 3 TRANCHE A — LIVRÉE, À VALIDER PAR REDA (2026-07-18)** :
+calques (docs/vague3-calques.md) : un ChunkField par calque, composition
+RT MSAA+depth partagé → accumulateur papier (mémoire constante quel que
+soit le nombre de calques, ~210 Mo alloués seulement à partir de 2
+calques), chemin direct mono-calque strictement inchangé (bancs ?seed
+intacts). Panneau DOM (créer/supprimer/renommer/réordonner, œil, opacité,
+blend Normal/Multiply/Screen/Add natifs GL), gomme/lasso/dessin scopés au
+calque actif, undo des opérations de calque, persistance (meta layers +
+layerId v:2), tuiles cuites à plat en ordre (calque, id). Rebase des
+chunks corrigé au passage (ChunkField.shift). ⚠️ Leçon n°36 : bug LATENT
+de persistance corrigé (renumérotation des ids au chargement vs clefs
+éparses de la base → un nouveau trait écrasait un ancien) — compaction au
+chargement ; un trait du canvas de test de Reda a été perdu en le
+découvrant (sauvegarde LevelDB dans le scratchpad si récupération voulue).
+Restent (tranches B/C, docs/vague3-calques.md §2) : Overlay/Darken/HSL,
+Alpha Lock, vraie gomme pixel (dépth-trick par calque), vignettes,
+duplicate/merge down, Clipping Mask, Cut/Copy/Paste → calque.

@@ -1,18 +1,32 @@
+import type { BlendKind, LayerRec } from './layers'
+
 /**
  * Undo/redo illimité (session). Les traits ne sont jamais vraiment détruits :
  * `deleted` bascule, l'index spatial et les tuiles sont mis à jour par les
- * callbacks fournis par main.ts.
+ * callbacks fournis par main.ts. Vague 3 : les opérations de calque sont
+ * historisées aussi — la LIFO garantit qu'un calque est toujours restauré
+ * avant les traits qui en dépendent.
  */
 
 export type HistoryOp =
   | { type: 'add'; id: number }
   | { type: 'erase'; ids: number[] }
   | { type: 'move'; ids: number[]; dx: number; dy: number }
+  | { type: 'layer-add'; rec: LayerRec; index: number }
+  | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
+  | { type: 'layer-move'; from: number; to: number }
+  | { type: 'layer-opacity'; layerId: number; from: number; to: number }
+  | { type: 'layer-blend'; layerId: number; from: BlendKind; to: BlendKind }
 
 export interface HistoryHooks {
   removeStroke(id: number): void
   restoreStroke(id: number): void
   moveStrokes(ids: number[], dx: number, dy: number): void
+  layerRestore(rec: LayerRec, index: number): void
+  layerRemove(id: number): void
+  layerMove(from: number, to: number): void
+  layerOpacity(id: number, v: number): void
+  layerBlend(id: number, b: BlendKind): void
 }
 
 export class History {
@@ -57,6 +71,29 @@ export class History {
         this.hooks.moveStrokes(op.ids, op.dx * k, op.dy * k)
         break
       }
+      case 'layer-add':
+        if (inverse) this.hooks.layerRemove(op.rec.id)
+        else this.hooks.layerRestore(op.rec, op.index)
+        break
+      case 'layer-delete':
+        if (inverse) {
+          this.hooks.layerRestore(op.rec, op.index)
+          for (const id of op.strokeIds) this.hooks.restoreStroke(id)
+        } else {
+          for (const id of op.strokeIds) this.hooks.removeStroke(id)
+          this.hooks.layerRemove(op.rec.id)
+        }
+        break
+      case 'layer-move':
+        if (inverse) this.hooks.layerMove(op.to, op.from)
+        else this.hooks.layerMove(op.from, op.to)
+        break
+      case 'layer-opacity':
+        this.hooks.layerOpacity(op.layerId, inverse ? op.from : op.to)
+        break
+      case 'layer-blend':
+        this.hooks.layerBlend(op.layerId, inverse ? op.from : op.to)
+        break
     }
   }
 }

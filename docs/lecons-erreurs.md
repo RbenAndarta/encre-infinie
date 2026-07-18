@@ -2,7 +2,7 @@
 
 > Registre vivant de toutes les erreurs commises depuis le début du projet,
 > avec cause racine et règle à appliquer. À relire avant tout chantier moteur
-> ou rendu. Mis à jour : 2026-07-18 (tranche D — leçons 28-35).
+> ou rendu. Mis à jour : 2026-07-18 (vague 3 tranche A — leçons 36-37).
 
 ## 1. Géométrie & tessellation
 
@@ -51,6 +51,13 @@
 | 18 | « La pression ne marche pas » (2×) | Design trop rigide (fidélité EP : pression désactivée) puis plage trop subtile (0,35) | Tout réglage de brosse doit être **réglable par l'utilisateur** ; une réponse imperceptible = inexistante pour la main |
 | 19 | La gomme « efface tout » | Chaque micro-tremblement du clic re-déclenchait un effacement ; tous les traits touchés partaient | Un clic = **un** trait (le dessus) ; seuil de vrai déplacement pour continuer |
 | 20 | UI cryptique (curseur mystère) | Contrôles sans nom ni libellé | Chaque contrôle : libellé + infobulle + nom de l'outil affiché |
+
+## 4bis. Persistance
+
+| # | Erreur | Cause racine | Règle |
+|---|---|---|---|
+| 36 | **UN TRAIT DU CANVAS DE REDA PERDU** (écrasé, 2026-07-18) | Au chargement, les traits sont renumérotés 0..N-1 mais la base garde les anciens ids ÉPARS (trous des purges passées) ; le trait suivant prend l'id N = une clef déjà occupée → `put()` écrase silencieusement un ancien enregistrement. Bug LATENT depuis l'étape 5, révélé par un trait de test | Les clefs de la base doivent TOUJOURS égaler les ids de session : **compaction au chargement** dès qu'une renumérotation est détectée (réécriture sous les nouveaux ids + suppression des clefs ≥ N, une transaction). Plus généralement : jamais deux espaces d'ids (mémoire/disque) sans ré-alignement explicite |
+| 37 | Nettoyage de test raté sur le canvas persistant (undo après rechargement = sans effet) | L'historique ne survit PAS à la session : un plan « je testerai puis j'annulerai » est invalide si un rechargement intervient entre les deux | Sur le canvas persistant : nettoyer AVANT tout rechargement, ou passer par les outils réels (suppression de calque…) après ; et snapshoter la base LevelDB (copie du dossier IndexedDB) AVANT tout test d'écriture — c'est la seule assurance de récupération |
 
 ## 5. Méthode & tests (méta-leçons)
 

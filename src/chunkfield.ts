@@ -350,4 +350,36 @@ export class ChunkField {
     for (const list of this.entries.values()) n += list.length
     return n
   }
+
+  /**
+   * Origine flottante déplacée : décale les entrées (wx/wy monde, ox/oy en
+   * unités de cellule). Les SOMMETS restent valides tels quels — ils sont
+   * relatifs à l'origine du chunk, qui bouge du même offset. Les clefs de
+   * cellule deviennent périmées (les prochains add créeront de nouvelles
+   * entrées à côté) : sans conséquence visuelle, juste des chunks en plus.
+   */
+  shift(dx: number, dy: number): void {
+    for (const list of this.entries.values()) {
+      for (const e of list) {
+        e.wx -= dx
+        e.wy -= dy
+        e.ox -= dx * e.scale
+        e.oy -= dy * e.scale
+      }
+    }
+  }
+
+  /** Suppression du calque : libère TOUTES les ressources GPU des chunks
+   * (geometry + buffers — mesh.destroy() seul ne les détruit pas). */
+  destroy(): void {
+    this.cancelJob()
+    for (const list of this.entries.values()) {
+      for (const e of list) {
+        this.layer.removeChild(e.chunk.mesh)
+        e.chunk.destroy()
+      }
+    }
+    this.entries.clear()
+    this.byStroke.clear()
+  }
 }

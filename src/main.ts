@@ -1,4 +1,4 @@
-import { AlphaFilter, Application, Container, Graphics, MeshSimple, Rectangle, Texture } from 'pixi.js'
+import { AlphaFilter, Application, Graphics, MeshSimple, Rectangle, Texture } from 'pixi.js'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
@@ -9,7 +9,8 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
-import { ChunkField } from './chunkfield'
+import { LayerStack } from './layers'
+import { installLayerPanel } from './layerpanel'
 import { Tools } from './tools'
 import { History } from './history'
 import { Persistence } from './persist'
@@ -19,6 +20,9 @@ import type { StrokeRec } from './types'
 // Quadtree + meshes à la demande + tuiles (étape 3), et maintenant : 4
 // brosses façon EP, gomme au passage, lasso (sélection/déplacement/suppr.),
 // undo/redo illimité. Toute l'UI est en DOM, hors du chemin pointeur→pixel.
+// Vague 3 : pile de calques (docs/vague3-calques.md) — un ChunkField par
+// calque, composition RT partagé + accumulateur, dessin/gomme/lasso scopés
+// au calque actif.
 
 const PAPER = 0xf7f5f0
 /** Nombre max de traits montés en scène (mémoire + draw calls bornés). */
@@ -86,20 +90,21 @@ const lockedStrokes: StrokeRec[] = []
 const recentStrokes: StrokeRec[] = []
 const index = new SpatialIndex<StrokeRec>(strokes)
 
-const tiles = new TileField(app.renderer, index, strokes, textureFor)
-app.stage.addChild(tiles.layer)
 // Moteur chunké PAR DÉFAUT (décision Reda 2026-07-18). Repli de secours :
 // ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
 const useChunks = !new URLSearchParams(location.search).has('legacy')
-const chunkField = new ChunkField(strokes, (s, detail) =>
+// Pile de calques (vague 3) : chaque calque possède son ChunkField et son
+// conteneur de meshes (zIndex = id — l'ordre de création fait foi DANS le
+// calque, l'empilement inter-calques prime).
+const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
   tessellateStroke(s.points, { ...s.brush, detail }),
 )
-if (useChunks) app.stage.addChild(chunkField.layer)
-const strokesLayer = new Container()
-// L'ordre de création fait foi : zIndex = id de trait, quel que soit l'ordre
-// de montage/démontage/re-tessellation.
-strokesLayer.sortableChildren = true
-app.stage.addChild(strokesLayer)
+const tiles = new TileField(app.renderer, index, strokes, textureFor, {
+  order: (layerId) => stack.orderIndex(layerId),
+  alpha: (layerId) => stack.alphaOf(layerId),
+})
+app.stage.addChild(tiles.layer)
+app.stage.addChild(stack.host)
 
 function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSimple {
   const mesh = new MeshSimple({
@@ -146,10 +151,11 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
   if (geo.indexCount === 0) return
   // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
-  // démontage (le chunk est résident).
+  // démontage (le chunk est résident) — dans le champ du calque du trait.
   if (useChunks && !s.locked) {
-    if (!chunkField.has(s.id)) {
-      chunkField.add(s, geo, detail ?? 1, fade)
+    const field = stack.fieldFor(s.layerId)
+    if (!field.has(s.id)) {
+      field.add(s, geo, detail ?? 1, fade)
     }
     return
   }
@@ -157,13 +163,13 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   if (selected.has(s)) s.mesh.alpha = 0.55
   s.tessAtZoom = camera.zoom
-  strokesLayer.addChild(s.mesh)
+  stack.meshHostFor(s.layerId).addChild(s.mesh)
   layoutStroke(s)
 }
 
 function unmountStroke(s: StrokeRec): void {
   if (!s.mesh) return
-  strokesLayer.removeChild(s.mesh)
+  s.mesh.removeFromParent()
   // Ne JAMAIS destroy(true) : la texture de couleur est partagée entre traits.
   s.mesh.destroy()
   s.mesh = null
@@ -193,7 +199,7 @@ function refreshVisible(): void {
       const s = strokes[id]!
       if (s.locked) return // traités à part (taille écran constante)
       s.epoch = epoch
-      if (!s.queued && !(useChunks ? chunkField.has(s.id) : !!s.mesh)) {
+      if (!s.queued && !(useChunks ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
         s.queued = true
         mountQueue.push(s)
       }
@@ -259,7 +265,7 @@ function processMountQueue(): void {
     s.queued = false
     if (s.epoch !== epoch || s.deleted) continue
     if (useChunks && !s.locked) {
-      if (!chunkField.has(s.id)) {
+      if (!stack.fieldFor(s.layerId).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
         mountStroke(s, true, coarse)
@@ -299,7 +305,9 @@ const liveMesh = new MeshSimple({
 })
 liveMesh.autoUpdate = false
 liveMesh.visible = false
-app.stage.addChild(liveMesh)
+// Le trait en cours vit DANS le calque actif : il est composé avec lui
+// (sémantique « glaze » du surligneur), le chemin pointeur→pixel est inchangé.
+stack.attachLive(liveMesh)
 
 function uploadLive(geo: StrokeGeometry): void {
   const g = liveMesh.geometry
@@ -377,7 +385,7 @@ function removeStroke(id: number): void {
   if (s.deleted) return
   s.deleted = true
   index.remove(id)
-  if (useChunks) chunkField.remove(id)
+  if (useChunks) stack.fieldFor(s.layerId).remove(id)
   unmountStroke(s)
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
@@ -402,7 +410,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     const s = strokes[id]!
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     index.remove(id)
-    if (useChunks) chunkField.remove(id) // re-inséré à la nouvelle cellule via refresh
+    if (useChunks) stack.fieldFor(s.layerId).remove(id) // re-inséré à la nouvelle cellule via refresh
     s.originX += dx
     s.originY += dy
     s.wx0 += dx
@@ -417,7 +425,40 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
   camera.dirty = true
 }
 
-const history = new History({ removeStroke, restoreStroke, moveStrokes })
+// Le panneau est installé plus bas (après la persistance) : référence tardive.
+let panelRef: { refresh(): void } | null = null
+
+const history = new History({
+  removeStroke,
+  restoreStroke,
+  moveStrokes,
+  // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
+  // le calque est restauré avant les traits qui en dépendent.
+  layerRestore: (rec, index) => {
+    stack.addLayer(rec, index)
+    persist.markLayers(stack.layers())
+  },
+  layerRemove: (id) => {
+    stack.deleteLayer(id)
+    persist.markLayers(stack.layers())
+  },
+  layerMove: (from, to) => {
+    stack.moveLayerIndex(from, to)
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
+  layerOpacity: (id, v) => {
+    stack.setOpacity(id, v)
+    tiles.clear()
+    persist.markLayers(stack.layers())
+    panelRef?.refresh()
+  },
+  layerBlend: (id, b) => {
+    stack.setBlend(id, b)
+    persist.markLayers(stack.layers())
+  },
+})
 
 // --- gomme : efface le trait au premier passage ---
 let erasing = false
@@ -462,9 +503,11 @@ function eraseAt(px: number, py: number): void {
   const rw = tools.eraserSize / camera.zoom
   // N'efface que le trait le PLUS RÉCENT sous la gomme (celui du dessus) —
   // on pèle la pile trait par trait au lieu de tout emporter d'un coup.
+  // Scopée au calque ACTIF (comportement Procreate).
   let top = -1
   index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
-    if (id > top && strokeHitAt(strokes[id]!, wx, wy, rw)) top = id
+    if (id > top && strokes[id]!.layerId === stack.activeId && strokeHitAt(strokes[id]!, wx, wy, rw))
+      top = id
   })
   if (top >= 0) {
     removeStroke(top)
@@ -527,7 +570,8 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 function selectByLasso(poly: number[]): void {
   clearSelection()
   for (const s of selectionCandidates(poly)) {
-    if (s.deleted) continue
+    // sélection scopée au calque ACTIF (comme la gomme)
+    if (s.deleted || s.layerId !== stack.activeId) continue
     const n = s.points.length / 3
     const step = Math.max(1, Math.floor(n / 10))
     for (let i = 0; i < n; i += step) {
@@ -535,7 +579,7 @@ function selectByLasso(poly: number[]): void {
       if (pointInPoly(sx, sy, poly)) {
         selected.add(s)
         if (s.mesh) s.mesh.alpha = 0.55
-        if (useChunks) chunkField.recolor(s.id, s.color, s.alpha * 0.45)
+        if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
         break
       }
     }
@@ -545,7 +589,7 @@ function selectByLasso(poly: number[]): void {
 function clearSelection(): void {
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
-    if (useChunks) chunkField.recolor(s.id, s.color, s.alpha)
+    if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
   }
   selected.clear()
   selGfx.clear()
@@ -776,6 +820,7 @@ function addStroke(
   color: string,
   locked: boolean,
   alpha: number,
+  layerId: number,
 ): StrokeRec {
   let minX = 0
   let minY = 0
@@ -797,6 +842,7 @@ function addStroke(
   const wy1 = originY + (maxY + m) / drawZoom
   const rec: StrokeRec = {
     id: strokes.length,
+    layerId,
     mesh: null,
     deleted: false,
     alpha,
@@ -843,7 +889,17 @@ function endStroke(): void {
       pts[i * 3 + 2] = p[2]!
     }
     const [wx, wy] = camera.screenToWorld(fx, fy)
-    const rec = addStroke(pts, wx, wy, camera.zoom, liveBrush, liveColor, thicknessLock, liveAlpha)
+    const rec = addStroke(
+      pts,
+      wx,
+      wy,
+      camera.zoom,
+      liveBrush,
+      liveColor,
+      thicknessLock,
+      liveAlpha,
+      stack.activeId,
+    )
     rec.epoch = epoch
     mountStroke(rec)
     if (rec.mesh) mounted.push(rec)
@@ -914,12 +970,12 @@ function retessVisible(): void {
     if (drift < (s.locked ? 0.08 : 0.3)) continue
     const geo = tessellateStroke(s.points, tessOptionsFor(s))
     if (geo.indexCount > 0) {
-      strokesLayer.removeChild(s.mesh)
+      s.mesh.removeFromParent()
       s.mesh.destroy()
       s.mesh = meshFromGeo(geo, s.color, s.id)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       if (selected.has(s)) s.mesh.alpha = 0.55
-      strokesLayer.addChild(s.mesh)
+      stack.meshHostFor(s.layerId).addChild(s.mesh)
       layoutStroke(s)
       s.tessAtZoom = camera.zoom
     }
@@ -932,8 +988,9 @@ const persist = new Persistence((id) => {
   const s = strokes[id]
   if (!s) return null
   return {
-    v: 1,
+    v: 2,
     id: s.id,
+    layerId: s.layerId,
     ox: s.originX,
     oy: s.originY,
     drawZoom: s.drawZoom,
@@ -953,15 +1010,27 @@ const persist = new Persistence((id) => {
     const t0 = performance.now()
     const brush: BrushOptions = { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false }
     for (const s of generateSeed(count)) {
-      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false, 1)
+      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false, 1, stack.activeId)
     }
     camera.dirty = true
     console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
   } else {
     try {
-      const { strokes: saved, camera: savedCam } = await persist.init()
+      const { strokes: saved, camera: savedCam, layers: savedLayers } = await persist.init()
+      if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
       for (const r of saved) {
-        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha)
+        // v:1 (avant les calques) ou calque disparu → calque du bas
+        const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
+        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId)
+      }
+      // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
+      // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
+      if (saved.some((r, i) => r.id !== i)) {
+        persist.compact(
+          strokes.length,
+          saved.map((r) => r.id),
+        )
+        console.log('[encre] persistance compactée (ids renumérotés)')
       }
       if (savedCam) {
         camera.x = camera.tx = savedCam.x
@@ -977,12 +1046,76 @@ const persist = new Persistence((id) => {
   }
 }
 
+// --- panneau calques (DOM, hors chemin chaud) ---
+const panel = installLayerPanel(stack, {
+  onAdd: () => {
+    const rec = stack.addLayer()
+    if (!rec) return
+    history.push({ type: 'layer-add', rec: { ...rec }, index: stack.orderIndex(rec.id) })
+    persist.markLayers(stack.layers())
+  },
+  onDelete: (id) => {
+    if (stack.count() <= 1) return
+    clearSelection()
+    const strokeIds: number[] = []
+    for (const s of strokes) if (s.layerId === id && !s.deleted) strokeIds.push(s.id)
+    for (const sid of strokeIds) removeStroke(sid)
+    const res = stack.deleteLayer(id)
+    if (res) {
+      history.push({ type: 'layer-delete', rec: { ...res.rec }, index: res.index, strokeIds })
+      persist.markLayers(stack.layers())
+    }
+  },
+  onMove: (id, dir) => {
+    const from = stack.orderIndex(id)
+    const to = from + dir
+    if (stack.moveLayerIndex(from, to)) {
+      history.push({ type: 'layer-move', from, to })
+      tiles.clear()
+      camera.dirty = true
+      persist.markLayers(stack.layers())
+    }
+  },
+  onOpacityLive: (id, v) => stack.setOpacity(id, v),
+  onOpacityCommit: (id, from, to) => {
+    stack.setOpacity(id, to)
+    history.push({ type: 'layer-opacity', layerId: id, from, to })
+    tiles.clear()
+    persist.markLayers(stack.layers())
+  },
+  onBlend: (id, from, to) => {
+    stack.setBlend(id, to)
+    history.push({ type: 'layer-blend', layerId: id, from, to })
+    persist.markLayers(stack.layers())
+  },
+  onToggleVisible: (id) => {
+    const rec = stack.layers().find((l) => l.id === id)
+    if (!rec) return
+    stack.setVisible(id, !rec.visible)
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
+  onRename: (id, name) => {
+    stack.rename(id, name)
+    persist.markLayers(stack.layers())
+  },
+  onActivate: (id) => {
+    if (id === stack.activeId) return
+    clearSelection()
+    stack.setActive(id)
+  },
+})
+panelRef = panel
+stack.onChange = () => panel.refresh()
+panel.refresh()
+
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
 // visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
 let tickMsEma = 0
 /** Instrumentation par phase (max glissant, remis à zéro à la lecture) —
  * hors chemin chaud : quelques performance.now() par frame. */
-const perf = { refresh: 0, chunks: 0, mount: 0, tiles: 0, autres: 0 }
+const perf = { refresh: 0, chunks: 0, mount: 0, tiles: 0, compose: 0, autres: 0 }
 /** Continuum (tranche D) : les tuiles restent actives 400 ms après le
  * dernier besoin — l'oscillation de la file de montage autour de zéro ne
  * fait plus pomper la base raster pendant un remplissage de zone froide. */
@@ -1003,6 +1136,9 @@ app.ticker.add(() => {
       persist.markDirty(s.id) // l'origine flottante change le repère persisté
     }
     index.shift(shift.dx, shift.dy)
+    // les chunks aussi : entrées décalées (sommets valides, relatifs à
+    // l'origine du chunk) — sans ça, tout le dessin chunké saute à côté
+    stack.shift(shift.dx, shift.dy)
     tiles.clear()
   }
   const t1 = performance.now()
@@ -1014,16 +1150,17 @@ app.ticker.add(() => {
   }
   const t2 = performance.now()
   if (t2 - t1 > perf.refresh) perf.refresh = t2 - t1
+  // Au dézoom dense, les tuiles couvrent tout : chunks cachés, et la
+  // composition passe en base transparente (les tuiles restent visibles
+  // sous les meshes verrouillés/récents — jamais de bascule binaire).
+  stack.setFarHidden(farMode && tiles.coverageComplete)
   // Les chunks se remplissent en différé (file budgétée) : layout chaque
   // frame — un transform par chunk, négligeable.
   if (useChunks) {
-    // au dézoom dense, les tuiles couvrent tout : cacher les chunks évite
-    // les blocs incohérents (les deux modes ne cohabitent jamais à l'écran)
-    chunkField.layer.visible = !(farMode && tiles.coverageComplete)
-    chunkField.layout(camera)
+    stack.layout(camera)
     // recuisson budgétée : LOD + compaction — JAMAIS en vue dense (les
     // chunks troués en attente des tuiles ne doivent pas bouger)
-    chunkField.maintain(camera, !drawing && !farMode)
+    stack.maintain(camera, !drawing && !farMode)
   }
   const t3 = performance.now()
   if (t3 - t2 > perf.chunks) perf.chunks = t3 - t2
@@ -1068,6 +1205,12 @@ app.ticker.add(() => {
     }
     liveDirty = false
   }
+  // Composition des calques (≥ 2 calques uniquement — sinon chemin direct) :
+  // en toute fin de ticker, contenu à jour, avant le rendu de la scène.
+  const t6 = performance.now()
+  stack.compose()
+  const t7 = performance.now()
+  if (t7 - t6 > perf.compose) perf.compose = t7 - t6
   tickMsEma += (performance.now() - tickStart - tickMsEma) * 0.05
   debug.frame({
     fps: app.ticker.FPS,
@@ -1111,11 +1254,19 @@ window.addEventListener('keydown', (e) => {
   index,
   tools,
   history,
-  chunkField,
-  state: () => ({ farMode, mounted: mounted.length, queue: mountQueue.length, selection: selected.size }),
+  layers: stack,
+  state: () => ({
+    farMode,
+    mounted: mounted.length,
+    queue: mountQueue.length,
+    selection: selected.size,
+    calques: stack.layers().map((l) => ({ ...l })),
+    actif: stack.activeId,
+    composite: stack.isComposite,
+  }),
   perf: () => {
     const out = { ...perf }
-    perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.autres = 0
+    perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0
     return out
   },
 }

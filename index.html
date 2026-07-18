@@ -165,6 +165,111 @@
         padding: 0 8px !important;
         background: #fff;
       }
+      #calques {
+        position: fixed;
+        right: 12px;
+        bottom: 36px;
+        width: 190px;
+        z-index: 10;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        border-radius: 10px;
+        padding: 8px;
+        font: 12px -apple-system, sans-serif;
+        color: #2b2b2b;
+      }
+      #calques .entete {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      #calques button {
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        background: #fff;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 12px;
+        padding: 2px 7px;
+        color: #2b2b2b;
+      }
+      #calques button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      #calques .rangées {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        max-height: 220px;
+        overflow-y: auto;
+        margin-bottom: 6px;
+      }
+      #calques .rangée {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 6px;
+        border-radius: 6px;
+        cursor: pointer;
+        border: 1px solid transparent;
+      }
+      #calques .rangée.actif {
+        background: rgba(38, 98, 217, 0.12);
+        border-color: rgba(38, 98, 217, 0.55);
+      }
+      #calques .rangée.masque .nom {
+        opacity: 0.4;
+      }
+      #calques .rangée .oeil {
+        width: 26px;
+        padding: 2px 0;
+        flex: none;
+      }
+      #calques .rangée .nom {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        user-select: none;
+      }
+      #calques .rangée input[type='text'] {
+        flex: 1;
+        min-width: 0;
+        font: 12px -apple-system, sans-serif;
+        border: 1px solid rgba(38, 98, 217, 0.55);
+        border-radius: 4px;
+        padding: 2px 4px;
+      }
+      #calques .reglages {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        border-top: 1px solid rgba(0, 0, 0, 0.08);
+        padding-top: 6px;
+      }
+      #calques .reglages .libelle {
+        font-size: 11px;
+        color: rgba(43, 43, 43, 0.75);
+      }
+      #calques .reglages input[type='range'] {
+        width: 100%;
+        margin: 0;
+      }
+      #calques .reglages select {
+        width: 100%;
+        font: 12px -apple-system, sans-serif;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 6px;
+        padding: 2px 4px;
+        background: #fff;
+      }
+      #calques .actions {
+        display: flex;
+        gap: 5px;
+        justify-content: flex-end;
+      }
       #hint {
         position: fixed;
         bottom: 8px;
@@ -197,12 +302,13 @@
     <div id="debug"></div>
     <div id="palette"></div>
     <div id="toolbar"></div>
+    <div id="calques"></div>
     <div id="hint">
       pincer / ctrl+molette : zoom &nbsp;·&nbsp; scroll 2 doigts : pan
       &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp; 1-6 : couleurs
       &nbsp;·&nbsp; p/b/t/h : brosses &nbsp;·&nbsp; e : gomme &nbsp;·&nbsp;
       v : lasso &nbsp;·&nbsp; ⌘Z / ⇧⌘Z : annuler / rétablir &nbsp;·&nbsp;
-      l : verrou épaisseur &nbsp;·&nbsp; d : debug
+      l : verrou épaisseur &nbsp;·&nbsp; d : debug &nbsp;·&nbsp; calques ↘
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

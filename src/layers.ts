@@ -1,0 +1,392 @@
+import { Container, RenderTarget, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js'
+import { ChunkField } from './chunkfield'
+import type { StrokeRec } from './types'
+import type { StrokeGeometry } from './tessellate'
+import type { Camera } from './camera'
+
+/**
+ * Vague 3 — calques (docs/vague3-calques.md). Chaque calque possède son
+ * ChunkField (chunks + depth par trait, inchangés) et son conteneur de
+ * meshes individuels (traits verrouillés + moteur legacy). La composition
+ * passe par UN RenderTarget MSAA+depth partagé (piège vérifié : une
+ * RenderTexture nue n'a PAS de depth buffer — le depth test des chunks
+ * serait silencieusement faux) et UN accumulateur effacé au papier, où
+ * chaque calque est blitté avec son opacité et son blend mode natif GL.
+ * Mémoire constante quel que soit le nombre de calques ; alloué
+ * paresseusement : zéro coût tant qu'un seul calque existe (chemin direct
+ * strictement identique à l'actuel — bancs ?seed inchangés).
+ */
+
+export type BlendKind = 'normal' | 'multiply' | 'screen' | 'add'
+
+export interface LayerRec {
+  /** Identifiant stable (persistance) — l'ordre vient de la liste. */
+  id: number
+  name: string
+  visible: boolean
+  /** 0..1 — appliquée au calque APLATI (sémantique « glaze »). */
+  opacity: number
+  blend: BlendKind
+}
+
+/** Nombre max de calques (plancher MacBook Air 8 Go, façon Procreate). */
+export const MAX_LAYERS = 8
+
+/** Papier — identique au fond de scène et aux tuiles. */
+const PAPER_RGBA: [number, number, number, number] = [0xf7 / 255, 0xf5 / 255, 0xf0 / 255, 1]
+
+interface LayerScene {
+  rec: LayerRec
+  /** [chunks.layer, meshes, (liveMesh si actif)] — rendu direct ou en RT. */
+  root: Container
+  chunks: ChunkField
+  /** Meshes individuels (verrouillés + legacy), zIndex = id. */
+  meshes: Container
+}
+
+export class LayerStack {
+  /** Seul enfant de la scène : root direct (1 calque) ou sprite composé. */
+  readonly host = new Container()
+  /** Notifié sur changement STRUCTUREL (liste/actif/nom/visibilité). */
+  onChange: (() => void) | null = null
+  activeId = 0
+
+  private scenes: LayerScene[] = []
+  private byId = new Map<number, LayerScene>()
+  /** id → position dans la pile, reconstruit aux seuls changements
+   * structurels : orderIndex() doit rester O(1) SANS closure (il est
+   * appelé par trait pendant la cuisson des tuiles — revue hot-path). */
+  private orderById = new Map<number, number>()
+  private nextId = 0
+  private live: Container | null = null
+  private maintainCursor = 0
+  private composite = false
+  /** Vue dense couverte par les tuiles : chunks cachés, accumulateur en
+   * base TRANSPARENTE (les tuiles restent visibles dessous — jamais de
+   * bascule binaire d'un plan entier, règle tranche D). */
+  private farMode = false
+
+  // Ressources de composition partagées (paresseuses, jamais par calque).
+  private msaaRT: RenderTarget | null = null
+  private blitSprite: Sprite | null = null
+  private accum: RenderTexture | null = null
+  private accumSprite: Sprite | null = null
+  private nothing = new Container()
+
+  constructor(
+    private renderer: Renderer,
+    private strokes: StrokeRec[],
+    private tessellate: (s: StrokeRec, detail: number) => StrokeGeometry,
+  ) {
+    this.addLayer() // calque par défaut (id 0)
+  }
+
+  // ---------------------------------------------------------------- modèle
+
+  /** Ordre bas → haut. */
+  layers(): readonly LayerRec[] {
+    return this.scenes.map((s) => s.rec)
+  }
+
+  get active(): LayerRec {
+    return this.byId.get(this.activeId)!.rec
+  }
+
+  count(): number {
+    return this.scenes.length
+  }
+
+  orderIndex(id: number): number {
+    return this.orderById.get(id) ?? -1
+  }
+
+  /** Opacité effective pour les tuiles : 0 si masqué. */
+  alphaOf(id: number): number {
+    const sc = this.byId.get(id)
+    return sc && sc.rec.visible ? sc.rec.opacity : 0
+  }
+
+  has(id: number): boolean {
+    return this.byId.has(id)
+  }
+
+  /** Crée un calque au-dessus de l'actif (ou à `index`, ou depuis `rec`
+   * pour un redo/restore). Retourne null si plafond atteint. */
+  addLayer(rec?: LayerRec, index?: number): LayerRec | null {
+    if (this.scenes.length >= MAX_LAYERS) return null
+    const r: LayerRec = rec
+      ? { ...rec }
+      : {
+          id: this.nextId,
+          name: `Calque ${this.nextId + 1}`,
+          visible: true,
+          opacity: 1,
+          blend: 'normal',
+        }
+    if (r.id >= this.nextId) this.nextId = r.id + 1
+    const at =
+      index !== undefined
+        ? Math.max(0, Math.min(index, this.scenes.length))
+        : this.scenes.length === 0
+          ? 0
+          : this.orderIndex(this.activeId) + 1
+    const scene = this.makeScene(r)
+    this.scenes.splice(at, 0, scene)
+    this.byId.set(r.id, scene)
+    this.reindex()
+    this.setActive(r.id)
+    this.syncMode()
+    this.onChange?.()
+    return r
+  }
+
+  /** Supprime un calque (ses traits doivent déjà être retirés par
+   * l'appelant). Refuse s'il n'en reste qu'un. */
+  deleteLayer(id: number): { rec: LayerRec; index: number } | null {
+    if (this.scenes.length <= 1) return null
+    const index = this.orderIndex(id)
+    if (index < 0) return null
+    const scene = this.scenes[index]!
+    this.scenes.splice(index, 1)
+    this.byId.delete(id)
+    this.reindex()
+    if (this.activeId === id) {
+      this.setActive(this.scenes[Math.min(index, this.scenes.length - 1)]!.rec.id)
+    }
+    // le liveMesh ne nous appartient pas : jamais détruit avec un calque
+    if (this.live && this.live.parent === scene.root) this.live.removeFromParent()
+    // Ressources GPU du calque : chunks détruits explicitement (geometry +
+    // buffers — mesh.destroy() seul ne suffit pas, méta-piège n°6).
+    scene.chunks.destroy()
+    scene.root.destroy({ children: true })
+    this.syncMode()
+    this.onChange?.()
+    return { rec: scene.rec, index }
+  }
+
+  /** Réordonne (indices dans la pile). Retourne false si sans effet. */
+  moveLayerIndex(from: number, to: number): boolean {
+    if (from === to || from < 0 || to < 0 || from >= this.scenes.length || to >= this.scenes.length)
+      return false
+    const [sc] = this.scenes.splice(from, 1)
+    this.scenes.splice(to, 0, sc!)
+    this.reindex()
+    this.onChange?.()
+    return true
+  }
+
+  setActive(id: number): void {
+    if (!this.byId.has(id)) return
+    this.activeId = id
+    if (this.live) this.byId.get(id)!.root.addChild(this.live)
+    this.onChange?.()
+  }
+
+  setOpacity(id: number, v: number): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.opacity = Math.max(0, Math.min(1, v))
+    this.syncMode()
+  }
+
+  setVisible(id: number, v: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.visible = v
+    sc.root.visible = v
+    this.onChange?.()
+  }
+
+  setBlend(id: number, b: BlendKind): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.blend = b
+    this.syncMode()
+    this.onChange?.()
+  }
+
+  rename(id: number, name: string): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.name = name
+    this.onChange?.()
+  }
+
+  /** Remplace toute la pile (chargement persistance — AVANT tout trait). */
+  restoreAll(recs: LayerRec[]): void {
+    if (recs.length === 0) return
+    this.live?.removeFromParent()
+    for (const sc of this.scenes) {
+      sc.chunks.destroy()
+      sc.root.destroy({ children: true })
+    }
+    this.scenes = []
+    this.byId.clear()
+    for (const r of recs.slice(0, MAX_LAYERS)) {
+      const scene = this.makeScene({ ...r })
+      this.scenes.push(scene)
+      this.byId.set(r.id, scene)
+      if (r.id >= this.nextId) this.nextId = r.id + 1
+    }
+    this.reindex()
+    this.activeId = this.scenes[this.scenes.length - 1]!.rec.id
+    if (this.live) this.byId.get(this.activeId)!.root.addChild(this.live)
+    this.syncMode()
+    this.onChange?.()
+  }
+
+  // ---------------------------------------------------------------- moteur
+
+  fieldFor(layerId: number): ChunkField {
+    return (this.byId.get(layerId) ?? this.scenes[0]!).chunks
+  }
+
+  meshHostFor(layerId: number): Container {
+    return (this.byId.get(layerId) ?? this.scenes[0]!).meshes
+  }
+
+  /** Calque de repli (bas de pile) pour un trait orphelin. */
+  bottomId(): number {
+    return this.scenes[0]!.rec.id
+  }
+
+  /** Le trait en cours vit dans le root du calque actif (au-dessus). */
+  attachLive(live: Container): void {
+    this.live = live
+    this.byId.get(this.activeId)!.root.addChild(live)
+  }
+
+  /** Origine flottante déplacée : décale tous les champs de chunks. */
+  shift(dx: number, dy: number): void {
+    for (const sc of this.scenes) sc.chunks.shift(dx, dy)
+  }
+
+  /** Un transform par chunk et par frame, tous calques. */
+  layout(camera: Camera): number {
+    let visible = 0
+    for (const sc of this.scenes) visible += sc.chunks.layout(camera)
+    return visible
+  }
+
+  /** Recuisson LOD/compaction : budget TEMPS partagé, départ tournant
+   * (jamais de famine d'un calque). */
+  maintain(camera: Camera, allowWork: boolean, budgetMs = 2.5): void {
+    if (!allowWork || this.scenes.length === 0) return
+    const deadline = performance.now() + budgetMs
+    const n = this.scenes.length
+    this.maintainCursor = (this.maintainCursor + 1) % n
+    for (let k = 0; k < n; k++) {
+      const remaining = deadline - performance.now()
+      if (remaining <= 0.1) return
+      this.scenes[(this.maintainCursor + k) % n]!.chunks.maintain(camera, true, remaining)
+    }
+  }
+
+  /** Vue dense couverte par les tuiles : cacher les CHUNKS de tous les
+   * calques (les meshes verrouillés restent visibles, comme avant). */
+  setFarHidden(hidden: boolean): void {
+    this.farMode = hidden
+    for (const sc of this.scenes) sc.chunks.layer.visible = !hidden
+  }
+
+  /**
+   * Fin de ticker, avant le rendu de la scène : en mode composite, rend
+   * chaque calque visible dans le RT MSAA partagé puis le blitte dans
+   * l'accumulateur (papier) avec opacité + blend. En mode direct : rien.
+   */
+  compose(): void {
+    if (!this.composite || !this.host.visible) return
+    this.ensureResources()
+    const renderer = this.renderer
+    const w = renderer.screen.width
+    const h = renderer.screen.height
+    const res = renderer.resolution
+    if (this.msaaRT!.width !== w || this.msaaRT!.height !== h || this.msaaRT!.resolution !== res) {
+      this.msaaRT!.resize(w, h, res)
+      this.accum!.resize(w, h, res)
+    }
+    // En vue dense (tuiles à l'écran) : base TRANSPARENTE — seuls les
+    // meshes (verrouillés, récents) se composent PAR-DESSUS les tuiles,
+    // les blend modes n'ont pas de backdrop valable → normal.
+    const base: [number, number, number, number] = this.farMode ? [0, 0, 0, 0] : PAPER_RGBA
+    let first = true
+    for (const sc of this.scenes) {
+      if (!sc.rec.visible || sc.rec.opacity <= 0) continue
+      renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
+      this.blitSprite!.alpha = sc.rec.opacity
+      this.blitSprite!.blendMode = this.farMode ? 'normal' : sc.rec.blend
+      renderer.render({
+        container: this.blitSprite!,
+        target: this.accum!,
+        clear: first,
+        clearColor: base,
+      })
+      first = false
+    }
+    // aucun calque visible : accumulateur = base nue
+    if (first) {
+      renderer.render({ container: this.nothing, target: this.accum!, clear: true, clearColor: base })
+    }
+  }
+
+  get isComposite(): boolean {
+    return this.composite
+  }
+
+  // ---------------------------------------------------------------- privé
+
+  private reindex(): void {
+    this.orderById.clear()
+    for (let i = 0; i < this.scenes.length; i++) this.orderById.set(this.scenes[i]!.rec.id, i)
+  }
+
+  private makeScene(rec: LayerRec): LayerScene {
+    const root = new Container()
+    const chunks = new ChunkField(this.strokes, this.tessellate)
+    const meshes = new Container()
+    meshes.sortableChildren = true
+    root.addChild(chunks.layer, meshes)
+    root.visible = rec.visible
+    return { rec, root, chunks, meshes }
+  }
+
+  /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les
+   * roots sont détachés et rendus manuellement dans compose(). */
+  private syncMode(): void {
+    const wantComposite =
+      this.scenes.length > 1 ||
+      this.scenes[0]!.rec.opacity < 1 ||
+      this.scenes[0]!.rec.blend !== 'normal'
+    this.composite = wantComposite
+    this.host.removeChildren()
+    if (wantComposite) {
+      this.ensureResources()
+      for (const sc of this.scenes) sc.root.removeFromParent()
+      this.host.addChild(this.accumSprite!)
+    } else {
+      this.host.addChild(this.scenes[0]!.root)
+    }
+  }
+
+  private ensureResources(): void {
+    if (this.msaaRT) return
+    const w = this.renderer.screen.width
+    const h = this.renderer.screen.height
+    const res = this.renderer.resolution
+    // MSAA×4 + depth + stencil : même qualité que le backbuffer (leçon
+    // n°15 — jamais de passe intermédiaire sans antialiasing), et le depth
+    // test des chunks reste valable dans le RT.
+    this.msaaRT = new RenderTarget({
+      width: w,
+      height: h,
+      resolution: res,
+      colorTextures: 1,
+      antialias: true,
+      depth: true,
+      stencil: true,
+    })
+    this.blitSprite = new Sprite(new Texture({ source: this.msaaRT.colorTexture }))
+    this.accum = RenderTexture.create({ width: w, height: h, resolution: res })
+    this.accumSprite = new Sprite(this.accum)
+  }
+}

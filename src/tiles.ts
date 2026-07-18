@@ -159,6 +159,11 @@ export class TileField {
     private index: SpatialIndex<StrokeRec>,
     private strokes: StrokeRec[],
     private textureFor: (color: string) => Texture,
+    /** Vague 3 : les tuiles cuisent le document À PLAT — ordre (calque,
+     * id), calques masqués sautés, opacité de calque pré-mélangée. Les
+     * blend modes sont approximés en Normal dans le champ lointain
+     * (documenté, docs/vague3-calques.md §1.7). */
+    private layerInfo: { order(layerId: number): number; alpha(layerId: number): number },
   ) {
     this.layer.sortableChildren = true
   }
@@ -373,7 +378,26 @@ export class TileField {
         // d'encre perçue ne saute plus d'un niveau de la pyramide à l'autre.
         job.widthBoost = Math.sqrt(stride)
       }
-      job.ids.sort((a, b) => a - b) // ordre de création = ordre d'empilement
+      // Ordre d'empilement À PLAT : d'abord le calque (bas → haut), puis
+      // l'ordre de création — l'empilement inter-calques prime sur les ids.
+      // Clé composite (ordre × 2^32 + id, exacte en f64) précalculée UNE
+      // fois par id, tri natif de TypedArray : jamais de résolution d'ordre
+      // dans le comparateur (~2 M d'appels sur une tuile dense — revue
+      // hot-path), zéro closure.
+      {
+        const K = 2 ** 32
+        const n = job.ids.length
+        const keys = new Float64Array(n)
+        for (let i = 0; i < n; i++) {
+          const id = job.ids[i]!
+          keys[i] = this.layerInfo.order(this.strokes[id]!.layerId) * K + id
+        }
+        keys.sort()
+        for (let i = 0; i < n; i++) {
+          const k = keys[i]!
+          job.ids[i] = k - Math.floor(k / K) * K
+        }
+      }
       return // le tri suffit pour cette passe — les quads attendront la suivante
     }
     // Phase 3 : rendu incrémental — un lot de couleur par appel.
@@ -420,12 +444,17 @@ export class TileField {
 
   /** Ruban simplifié en pixels de tuile. Retourne le nombre de quads émis. */
   private appendStroke(job: BakeJob, rec: StrokeRec, ox: number, oy: number, s: number): number {
+    // calque masqué : le trait n'existe pas dans le champ lointain
+    const layerAlpha = this.layerInfo.alpha(rec.layerId)
+    if (layerAlpha <= 0) return 0
     const sc = s / rec.drawZoom
     const bx = (rec.originX - ox) * s
     const by = (rec.originY - oy) * s
     const half = (Math.max(rec.brush.size * sc, 0.9) / 2) * job.widthBoost
-    // clef de lot = couleur résolue (opacité pré-mélangée vers le papier)
-    const key = rec.alpha < 1 ? mixToPaper(rec.color, Math.round(rec.alpha * 20) / 20) : rec.color
+    // clef de lot = couleur résolue (opacité trait × calque pré-mélangée
+    // vers le papier)
+    const eff = rec.alpha * layerAlpha
+    const key = eff < 1 ? mixToPaper(rec.color, Math.round(eff * 20) / 20) : rec.color
     let batch = job.byColor.get(key)
     if (!batch) {
       batch = { pos: new Float32Array(1 << 12), posN: 0, idx: new Uint32Array(1 << 12), idxN: 0 }

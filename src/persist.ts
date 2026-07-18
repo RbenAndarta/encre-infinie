@@ -1,18 +1,23 @@
 import type { BrushOptions } from './tessellate'
+import type { LayerRec } from './layers'
 
 /**
  * Persistance locale SIMPLE (IndexedDB), entièrement hors du chemin chaud :
  * les traits modifiés sont marqués sales, l'écriture est débouncée (800 ms
  * d'accalmie). Format versionné par enregistrement. La caméra est sauvée à
- * part (meta) pour rouvrir le canvas là où on l'a laissé.
+ * part (meta) pour rouvrir le canvas là où on l'a laissé. Vague 3 : la
+ * pile de calques vit dans meta['layers'] et chaque trait porte son
+ * layerId (v:2 ; les v:1 chargés vont au calque du bas).
  */
 
 const DB_NAME = 'encre-infinie'
 const DB_VERSION = 1
 
 export interface SavedStroke {
-  v: 1
+  v: 1 | 2
   id: number
+  /** Calque d'appartenance (absent sur les v:1 → calque du bas). */
+  layerId?: number
   ox: number
   oy: number
   drawZoom: number
@@ -48,13 +53,18 @@ export class Persistence {
   private db: IDBDatabase | null = null
   private dirty = new Set<number>()
   private cameraDirty: SavedCamera | null = null
+  private layersDirty: LayerRec[] | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
 
   constructor(private snapshot: (id: number) => SavedStroke | null) {}
 
-  async init(): Promise<{ strokes: SavedStroke[]; camera: SavedCamera | null }> {
+  async init(): Promise<{
+    strokes: SavedStroke[]
+    camera: SavedCamera | null
+    layers: LayerRec[] | null
+  }> {
     this.db = await openDb()
     const db = this.db
     return new Promise((resolve, reject) => {
@@ -72,6 +82,7 @@ export class Persistence {
         }
       }
       const camReq = tx.objectStore('meta').get('camera')
+      const layersReq = tx.objectStore('meta').get('layers')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -79,7 +90,11 @@ export class Persistence {
           for (const id of purge) tx2.objectStore('strokes').delete(id)
         }
         out.sort((a, b) => a.id - b.id)
-        resolve({ strokes: out, camera: (camReq.result as SavedCamera | undefined) ?? null })
+        resolve({
+          strokes: out,
+          camera: (camReq.result as SavedCamera | undefined) ?? null,
+          layers: (layersReq.result as LayerRec[] | undefined) ?? null,
+        })
       }
       tx.onerror = () => reject(tx.error as Error)
     })
@@ -97,6 +112,35 @@ export class Persistence {
     this.schedule()
   }
 
+  /** Pile de calques (ordonnée bas → haut) — copie défensive. */
+  markLayers(layers: readonly LayerRec[]): void {
+    if (!this.enabled) return
+    this.layersDirty = layers.map((l) => ({ ...l }))
+    this.schedule()
+  }
+
+  /**
+   * Ré-aligne la base sur les ids de session après renumérotation. Au
+   * chargement, les traits sont re-numérotés 0..N-1 alors que la base garde
+   * les anciens ids ÉPARS (trous laissés par les purges) : sans compaction,
+   * le prochain trait dessiné prend l'id N et son écriture ÉCRASE
+   * silencieusement l'ancien enregistrement qui occupait cette clef —
+   * perte de données réelle (leçon n°36). Une seule transaction : tout est
+   * réécrit sous les nouveaux ids, puis les anciennes clefs ≥ N supprimées.
+   */
+  compact(count: number, oldIds: number[]): void {
+    if (!this.db || !this.enabled) return
+    const tx = this.db.transaction('strokes', 'readwrite')
+    const store = tx.objectStore('strokes')
+    for (let i = 0; i < count; i++) {
+      const snap = this.snapshot(i)
+      if (snap) store.put(snap)
+    }
+    for (const id of oldIds) {
+      if (id >= count) store.delete(id)
+    }
+  }
+
   private schedule(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
@@ -106,7 +150,7 @@ export class Persistence {
   }
 
   private flush(): void {
-    if (!this.db || (!this.dirty.size && !this.cameraDirty)) return
+    if (!this.db || (!this.dirty.size && !this.cameraDirty && !this.layersDirty)) return
     const tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
     const store = tx.objectStore('strokes')
     for (const id of this.dirty) {
@@ -117,6 +161,10 @@ export class Persistence {
     if (this.cameraDirty) {
       tx.objectStore('meta').put(this.cameraDirty, 'camera')
       this.cameraDirty = null
+    }
+    if (this.layersDirty) {
+      tx.objectStore('meta').put(this.layersDirty, 'layers')
+      this.layersDirty = null
     }
   }
 }
