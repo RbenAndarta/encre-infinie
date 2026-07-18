@@ -1,8 +1,11 @@
 import { Container, Rectangle, RenderTarget, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js'
 import { ChunkField } from './chunkfield'
+import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, type BlendKind } from './blendmodes'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
+
+export type { BlendKind } from './blendmodes'
 
 /**
  * Vague 3 — calques (docs/vague3-calques.md). Chaque calque possède son
@@ -16,8 +19,6 @@ import type { Camera } from './camera'
  * paresseusement : zéro coût tant qu'un seul calque existe (chemin direct
  * strictement identique à l'actuel — bancs ?seed inchangés).
  */
-
-export type BlendKind = 'normal' | 'multiply' | 'screen' | 'add'
 
 export interface LayerRec {
   /** Identifiant stable (persistance) — l'ordre vient de la liste. */
@@ -82,7 +83,16 @@ export class LayerStack {
    * conteneur, jamais le sprite nu. Bug trouvé par Reda (« aucune
    * différence entre les modes »). */
   private blitRoot = new Container()
-  private accum: RenderTexture | null = null
+  /** Accumulateurs en PING-PONG : les modes natifs blittent dans le
+   * courant ; un mode avancé lit le courant (backdrop) et écrit dans le
+   * jumeau, puis bascule. Le jumeau et la passe sont paresseux (zéro coût
+   * tant qu'aucun mode avancé n'est utilisé). */
+  private accumA: RenderTexture | null = null
+  private accumB: RenderTexture | null = null
+  private accumCur: 0 | 1 = 0
+  private blendPass: BlendPass | null = null
+  /** Parent du quad de fusion (même règle de racine que blitRoot). */
+  private blendRoot = new Container()
   private accumSprite: Sprite | null = null
   private nothing = new Container()
 
@@ -348,12 +358,16 @@ export class LayerStack {
     const res = renderer.resolution
     if (this.msaaRT!.width !== w || this.msaaRT!.height !== h || this.msaaRT!.resolution !== res) {
       this.msaaRT!.resize(w, h, res)
-      this.accum!.resize(w, h, res)
+      this.accumA!.resize(w, h, res)
+      this.accumB?.resize(w, h, res)
     }
     // En vue dense (tuiles à l'écran) : base TRANSPARENTE — seuls les
     // meshes (verrouillés, récents) se composent PAR-DESSUS les tuiles,
     // les blend modes n'ont pas de backdrop valable → normal.
     const base: [number, number, number, number] = this.farMode ? [0, 0, 0, 0] : PAPER_RGBA
+    this.accumCur = 0
+    const accums = (): [RenderTexture, RenderTexture | null] =>
+      this.accumCur === 0 ? [this.accumA!, this.accumB] : [this.accumB!, this.accumA]
     let first = true
     for (const sc of this.scenes) {
       if (!this.effVisible(sc.rec) || sc.rec.opacity <= 0) continue
@@ -365,20 +379,41 @@ export class LayerStack {
       const chunksToDraw = sc.chunks.layer.visible && sc.chunks.layer.children.length > 0
       if (!chunksToDraw && sc.meshes.children.length === 0 && !liveHere) continue
       renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
-      this.blitSprite!.alpha = sc.rec.opacity
-      this.blitSprite!.blendMode = this.farMode ? 'normal' : sc.rec.blend
-      renderer.render({
-        container: this.blitRoot,
-        target: this.accum!,
-        clear: first,
-        clearColor: base,
-      })
+      const blend: BlendKind = this.farMode ? 'normal' : sc.rec.blend
+      if (NATIVE_BLENDS.has(blend)) {
+        this.blitSprite!.alpha = sc.rec.opacity
+        this.blitSprite!.blendMode = blend as 'normal' | 'multiply' | 'screen' | 'add'
+        renderer.render({
+          container: this.blitRoot,
+          target: accums()[0],
+          clear: first,
+          clearColor: base,
+        })
+      } else {
+        // mode AVANCÉ : lit le backdrop → passe plein écran vers le jumeau
+        this.ensureAdvanced(w, h, res)
+        if (first) {
+          // backdrop valide requis : base nue dans l'accumulateur courant
+          renderer.render({ container: this.nothing, target: accums()[0], clear: true, clearColor: base })
+        }
+        const [cur] = accums()
+        this.blendPass!.set(cur.source, ADVANCED_MODE[blend] ?? 0, sc.rec.opacity, w, h)
+        this.accumCur = this.accumCur === 0 ? 1 : 0
+        renderer.render({
+          container: this.blendRoot,
+          target: accums()[0],
+          clear: true,
+          clearColor: [0, 0, 0, 0],
+        })
+      }
       first = false
     }
     // aucun calque dessiné : accumulateur = base nue (une passe légère)
     if (first) {
-      renderer.render({ container: this.nothing, target: this.accum!, clear: true, clearColor: base })
+      renderer.render({ container: this.nothing, target: accums()[0], clear: true, clearColor: base })
     }
+    const shown = accums()[0]
+    if (this.accumSprite!.texture !== shown) this.accumSprite!.texture = shown
   }
 
   get isComposite(): boolean {
@@ -482,7 +517,15 @@ export class LayerStack {
     // compose décalé/agrandi (le « décalage pointe/trait » de Reda).
     this.blitSprite = new Sprite(new Texture({ source: this.msaaRT.colorTexture, dynamic: true }))
     this.blitRoot.addChild(this.blitSprite)
-    this.accum = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
-    this.accumSprite = new Sprite(this.accum)
+    this.accumA = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
+    this.accumSprite = new Sprite(this.accumA)
+  }
+
+  /** Jumeau + passe de fusion, alloués au premier mode avancé utilisé. */
+  private ensureAdvanced(w: number, h: number, res: number): void {
+    if (this.accumB) return
+    this.accumB = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
+    this.blendPass = new BlendPass(this.accumA!.source, this.msaaRT!.colorTexture)
+    this.blendRoot.addChild(this.blendPass.mesh)
   }
 }

@@ -28,12 +28,61 @@ export interface LayerPanelHooks {
   onSolo(id: number): void
 }
 
-const BLENDS: Array<[BlendKind, string, string]> = [
-  ['normal', 'N', 'Normal'],
-  ['multiply', 'M', 'Multiplier (assombrit)'],
-  ['screen', 'É', 'Écran (éclaircit)'],
-  ['add', 'A', 'Addition (lumière)'],
+/** Les 25 modes, groupés façon Procreate : [mode, badge, libellé]. */
+const BLEND_GROUPS: Array<[string, Array<[BlendKind, string, string]>]> = [
+  ['', [['normal', 'N', 'Normal']]],
+  [
+    'Assombrir',
+    [
+      ['multiply', 'M', 'Multiplier'],
+      ['darken', 'Ob', 'Obscurcir'],
+      ['color-burn', 'D+', 'Densité couleur +'],
+      ['linear-burn', 'L+', 'Densité linéaire +'],
+      ['darker-color', 'Cs', 'Couleur plus sombre'],
+    ],
+  ],
+  [
+    'Éclaircir',
+    [
+      ['lighten', 'É', 'Éclaircir'],
+      ['screen', 'S', 'Superposition (Screen)'],
+      ['color-dodge', 'D-', 'Densité couleur −'],
+      ['add', 'A', 'Addition (lumière)'],
+      ['lighter-color', 'Cc', 'Couleur plus claire'],
+    ],
+  ],
+  [
+    'Contraste',
+    [
+      ['overlay', 'I', 'Incrustation (Overlay)'],
+      ['soft-light', 'Ld', 'Lumière douce'],
+      ['hard-light', 'Lc', 'Lumière crue'],
+      ['vivid-light', 'Lv', 'Lumière vive'],
+      ['linear-light', 'Ll', 'Lumière linéaire'],
+      ['pin-light', 'Lp', 'Lumière ponctuelle'],
+      ['hard-mix', 'Mx', 'Mélange maximal'],
+    ],
+  ],
+  [
+    'Différence',
+    [
+      ['difference', 'Df', 'Différence'],
+      ['exclusion', 'X', 'Exclusion'],
+      ['subtract', 'Sb', 'Soustraction'],
+      ['divide', 'Dv', 'Division'],
+    ],
+  ],
+  [
+    'Couleur',
+    [
+      ['hue', 'T', 'Teinte'],
+      ['saturation', 'St', 'Saturation'],
+      ['color', 'C', 'Couleur'],
+      ['luminosity', 'Lu', 'Luminosité'],
+    ],
+  ],
 ]
+const BLENDS: Array<[BlendKind, string, string]> = BLEND_GROUPS.flatMap(([, modes]) => modes)
 
 const THUMB_W = 88
 const THUMB_H = 60
@@ -93,20 +142,31 @@ export function installLayerPanel(
   })
   const modeBtns: Array<[BlendKind, HTMLButtonElement]> = []
   blendPop.append(opLabel, opSlider)
-  for (const [value, lettre, label] of BLENDS) {
-    const b = document.createElement('button')
-    b.className = 'mode'
-    b.textContent = `${lettre} — ${label}`
-    b.addEventListener('pointerdown', (e) => {
-      e.stopPropagation()
-      e.preventDefault()
-      const rec = stack.layers().find((l) => l.id === blendFor)
-      if (rec && rec.blend !== value) hooks.onBlend(blendFor, rec.blend, value)
-      refreshBlendPop()
-    })
-    blendPop.appendChild(b)
-    modeBtns.push([value, b])
+  const modeList = document.createElement('div')
+  modeList.className = 'modes'
+  for (const [groupe, modes] of BLEND_GROUPS) {
+    if (groupe) {
+      const h = document.createElement('div')
+      h.className = 'groupe'
+      h.textContent = groupe
+      modeList.appendChild(h)
+    }
+    for (const [value, lettre, label] of modes) {
+      const b = document.createElement('button')
+      b.className = 'mode'
+      b.textContent = `${lettre} — ${label}`
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        const rec = stack.layers().find((l) => l.id === blendFor)
+        if (rec && rec.blend !== value) hooks.onBlend(blendFor, rec.blend, value)
+        refreshBlendPop()
+      })
+      modeList.appendChild(b)
+      modeBtns.push([value, b])
+    }
   }
+  blendPop.appendChild(modeList)
   blendPop.addEventListener('pointerdown', (e) => e.stopPropagation())
 
   function refreshBlendPop(): void {
