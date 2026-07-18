@@ -1,5 +1,9 @@
 # Plan de vagues — re-planifié d'après le handbook Procreate (2026-07-17)
 
+> **2026-07-18** : cap V1 « parité Procreate » acté — voir
+> `docs/comparatif-procreate.md` (tableau de parité feature par feature +
+> ordre des vagues à jour). Ce fichier reste la vue d'ensemble d'origine.
+
 > Source : `docs/procreate-handbook/` (12 sections, ~75 pages analysées,
 > adaptabilité taguée DIRECT/ADAPTÉ/DIFFICILE) + `docs/moteur-millions.md`.
 > Déjà en place : 4 brosses réglables (taille/opacité/pression/StreamLine/
