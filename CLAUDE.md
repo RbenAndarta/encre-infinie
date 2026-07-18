@@ -170,10 +170,23 @@ de persistance corrigé (renumérotation des ids au chargement vs clefs
 éparses de la base → un nouveau trait écrasait un ancien) — compaction au
 chargement ; un trait du canvas de test de Reda a été perdu en le
 découvrant (sauvegarde LevelDB dans le scratchpad si récupération voulue).
-PROCHAIN CHANTIER : **vague 3 tranche B** (docs/vague3-calques.md §2) :
-Overlay/Darken/HSL (shader sur l'accumulateur — le backdrop est déjà là),
-Alpha Lock, vraie gomme pixel (depth-trick par calque), vignettes live,
-duplicate/merge down ; puis tranche C : Clipping Mask, Primary/Secondary,
-Cut/Copy/Paste → calque. À surveiller au ressenti : dézoom profond
-multi-calques (coût composite), indice UI « couleur sombre sur calque
-Addition = invisible » (demandé en option par Reda).
+**Décision de cap V1 (Reda, 2026-07-18)** : « implémenter les mêmes
+outils que Procreate avec la même gestion UI/UX, les mêmes présentations,
+fonctionnalités ». La parité Procreate (outils ET habillage/interactions)
+devient le fil conducteur des tranches suivantes — l'habillage n'attend
+plus la vague 10. Sources : docs/procreate-handbook/ +
+docs/recherche-procreate.md.
+
+BACKLOG V2 (mis de côté avec l'accord de Reda) : ressenti du dézoom
+profond multi-calques (coût composite — non perçu sur planche peu dense,
+pistes : passe allégée quand rien ne change, MSAA adaptatif) ;
+récupération forensique du trait perdu (sauvegarde LevelDB au scratchpad
+de la session du 2026-07-18).
+
+PROCHAIN CHANTIER : **vague 3 tranche B, façon Procreate**
+(docs/vague3-calques.md §2) : panneau calques Procreate (vignettes live,
+badge de mode N/M/S…, interactions), vraie gomme pixel (depth-trick par
+calque), Alpha Lock, duplicate/merge down, Overlay/Darken puis HSL
+(shader sur l'accumulateur), sidebar latérale Taille/Opacité + Undo/Redo
+(avancée de vague 4) ; puis tranche C : Clipping Mask, Primary/Secondary,
+Cut/Copy/Paste → calque.
