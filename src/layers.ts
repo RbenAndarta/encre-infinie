@@ -235,7 +235,15 @@ export class LayerStack {
     // le liveMesh ne nous appartient pas : jamais détruit avec un calque
     if (this.live && this.live.parent === scene.root) this.live.removeFromParent()
     if (this.liveErase && this.liveErase.parent === scene.root) this.liveErase.removeFromParent()
-    if (this.soloId === id) this.soloId = null
+    if (this.soloId === id) {
+      // Supprimer le calque en Solo réaffiche TOUTE la pile : `applyVisibility`
+      // va écrire `sc.root.visible` faux→vrai partout, donc changer le sujet
+      // des captures. Ça se passait déjà bien, mais par effet de bord (entrer
+      // en Solo avait touché tout le monde) — on rend la propriété DIRECTE
+      // plutôt qu'émergente. Chemin froid (leçon n°51).
+      this.soloId = null
+      for (const sc of this.scenes) this.touch(sc.rec.id)
+    }
     this.applyVisibility()
     // Ressources GPU du calque : chunks détruits explicitement (geometry +
     // buffers — mesh.destroy() seul ne suffit pas, méta-piège n°6).

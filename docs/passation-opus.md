@@ -248,6 +248,27 @@ pile dans `toggleSolo`, et `if (!this.effVisible(sc.rec)) continue` en tête
 de boucle. Bancs : calque masqué → vignette GARDÉE ; œil basculé à pose
 identique → mémo oublié et recapture ; Solo → les deux vignettes tiennent.
 
+**Audit complet des écrivains de `sc.root` (garde, 3e tour — à ne pas
+refaire)** : `syncMode` détache/rattache les racines mais l'extraction rend
+`sc.root` comme sa PROPRE racine dans les deux modes, donc sans effet — et
+c'est pour ça que `setOpacity`/`setBlend`/`setAlphaLock`/`setClip` ont
+RAISON de ne pas toucher (appliqués au composite, jamais sur root, comme
+Procreate) ; meshes live invisibles hors tracé et `allow` bloque pendant le
+tracé ; `mountStroke`/`unmountStroke` couverts par les touch de leurs
+appelants (le démontage par frame ne concerne que les traits verrouillés,
+absents de `contentBounds`) ; rebase d'origine flottante → `camera.x/y`
+changent, le mémo se périme seul (direction conservatrice) ;
+**`setFarHidden` protégé PAR CONSTRUCTION** — `this.farMode = hidden` est
+posé atomiquement avec le masquage des couches, et `updateThumbs` refuse
+tout sur `farMode`, donc aucun touch par frame n'est nécessaire.
+Dernier point corrigé : `deleteLayer` touche toute la pile quand on
+supprime le calque EN SOLO (la réaffichage général écrivait `root.visible`
+partout) — la propriété devient directe au lieu d'émergente. Mesuré.
+
+**QUESTION PRODUIT POUR REDA (pas un bug)** : un basculement de visibilité
+(œil, Solo) **n'est pas annulable par ⌘Z** — aucun appelant depuis
+l'historique. Procreate ne l'annule pas non plus ; à trancher par lui.
+
 **À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
 surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
 disparu, le diagnostic tombe et il faut rouvrir avec sa scène exacte.
