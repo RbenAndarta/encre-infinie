@@ -725,7 +725,12 @@ function selectByLasso(poly: number[]): void {
     // Secondary), pour que la transformation s'applique à tous — spec
     // Procreate §Organize. Le dessin et la gomme restent, eux, sur le seul
     // Primary. Les traits de gomme pixel sont invisibles → jamais pris.
+    // Et JAMAIS un calque masqué : le pointerdown garde le calque actif
+    // contre le dessin à l'aveugle, mais un Secondary masqué échappait à
+    // cette garde — on déplacerait de l'encre invisible, sans indicateur ni
+    // sortie (règle UX de Reda). Trouvé par la garde sur ce diff même.
     if (s.deleted || s.erase || !stack.inSelectionGroup(s.layerId)) continue
+    if (!stack.visibleById(s.layerId)) continue
     const n = s.points.length / 3
     const step = Math.max(1, Math.floor(n / 10))
     for (let i = 0; i < n; i += step) {
@@ -924,7 +929,19 @@ function copySelectionToNewLayer(cut: boolean): void {
   stack.touch(rec.id)
   history.push({ type: 'layer-paste', rec: { ...rec }, index: idx, newIds, cutIds })
   persist.markLayers(stack.layers())
-  toast(cut ? 'Sélection coupée vers un nouveau calque' : 'Sélection copiée vers un nouveau calque')
+  // Une sélection multi-calques atterrit dans UN seul calque : les
+  // propriétés propres à chacun (opacité, mode de fusion, écrêtage) sont
+  // perdues. On garde ce comportement — filtrer sur le seul calque actif
+  // perdrait la moitié de ce qui vient d'être lassoté — mais on rend la
+  // perte VISIBLE au lieu de la taire (revue de garde).
+  const calquesSources = new Set(src.map((s) => s.layerId))
+  if (calquesSources.size > 1) {
+    toast(
+      `${calquesSources.size} calques aplatis dans le nouveau calque — opacité, fusion et écrêtage de chacun sont perdus`,
+    )
+  } else {
+    toast(cut ? 'Sélection coupée vers un nouveau calque' : 'Sélection copiée vers un nouveau calque')
+  }
 }
 
 /**
@@ -1601,17 +1618,44 @@ const panel = installLayerPanel(stack, {
     // appartiennent à la MÊME chaîne et partagent la même base — la fusion
     // est alors ordinaire, le calque fusionné gardant son propre `clip`.
     const bakeClip = stack.isClipped(id) && !stack.isClipped(below.id)
+    if (bakeClip) {
+      // La cuisson n'est EXACTE que sur une base OPAQUE. Le blend du verrou
+      // cloue l'alpha de destination (outA = dstA) : sur une base
+      // translucide, la couleur de la base disparaît sous les traits migrés
+      // — mesuré, 53/53 pixels changés, le vert d'un surligneur remplacé
+      // par du papier. Or ne PAS cuire redonne le débord. Aucune des deux
+      // options ne préserve le visuel : on refuse plutôt que d'abîmer le
+      // dessin en silence (trouvé par la garde).
+      const baseTranslucide = strokes.some(
+        (s) => s.layerId === below.id && !s.deleted && !s.erase && s.alpha < 1,
+      )
+      if (baseTranslucide) {
+        toast('Fusion impossible : la base contient de l’encre translucide — l’écrêtage ne peut pas être conservé sans altérer les couleurs')
+        return
+      }
+    } else if (stack.isClipped(below.id)) {
+      // Cas miroir : une source NON écrêtée héritera de l'écrêtage de la
+      // destination, donc son contenu sera masqué alors qu'il ne l'était
+      // pas. C'est la sémantique normale de la fusion (le calque du dessous
+      // impose ses propriétés), mais elle change le dessin : on le dit.
+      toast('Le calque fusionné hérite de l’écrêtage du calque du dessous')
+    }
     // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
     const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
     const newIds: number[] = []
+    let encreVerrouillee = false
     for (const s of src) {
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase, s.alphaLocked || bakeClip)
+      const lock = s.alphaLocked || bakeClip
+      if (lock && !s.erase) encreVerrouillee = true
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase, lock)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
-    // le blend DST_ALPHA du verrou exige un render target par calque
-    if (bakeClip) stack.notifyLockedContent()
+    // le blend DST_ALPHA du verrou exige un render target par calque — mais
+    // le verrou est INERTE sur une gomme : un calque écrêté qui ne contient
+    // que des gommes ne doit pas forcer le composite pour rien
+    if (encreVerrouillee) stack.notifyLockedContent()
     const srcIds = src.map((s) => s.id)
     for (const sid of srcIds) removeStroke(sid)
     const res = stack.deleteLayer(id)

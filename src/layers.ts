@@ -313,6 +313,13 @@ export class LayerStack {
     return this.soloId === null ? rec.visible : rec.id === this.soloId
   }
 
+  /** Visibilité effective par id, en O(1) — pour le chemin de sélection,
+   * qui la teste par TRAIT et ne peut pas se permettre de chercher le rec. */
+  visibleById(layerId: number): boolean {
+    const sc = this.byId.get(layerId)
+    return sc !== undefined && this.effVisible(sc.rec)
+  }
+
   /** Bascule le Solo (re-solo du même calque = sortie). */
   toggleSolo(id: number): void {
     this.soloId = this.soloId === id ? null : id
