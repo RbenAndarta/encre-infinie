@@ -255,6 +255,12 @@ function refreshVisible(): void {
         s.epoch = epoch
       }
     }
+    // Traits en cours de DÉPLACEMENT : leur epoch n'est rafraîchi que par la
+    // requête quadtree, absente ici. Sans ça, dès que les tuiles couvrent la
+    // vue, la purge ci-dessous démonte leurs meshes ALORS qu'ils ne sont plus
+    // dans le champ de chunks : la sélection redevient invisible en plein
+    // geste (le bug d'origine, déplacé vers les vues denses).
+    for (const s of mounted) if (s.dragging) s.epoch = epoch
     if (!tiles.coverageComplete) {
       for (const s of mounted) s.epoch = epoch
     }
@@ -298,7 +304,10 @@ function processMountQueue(): void {
   while (budget > 0 && mountQueue.length > 0 && performance.now() < deadline) {
     const s = mountQueue.pop()!
     s.queued = false
-    if (s.epoch !== epoch || s.deleted) continue
+    // `dragging` : le trait a pu être mis en file AVANT le début du geste ;
+    // le monter maintenant écraserait `s.mesh` sans démonter l'ancien →
+    // mesh orphelin visible à jamais à l'ancienne position (leçons 34-35).
+    if (s.epoch !== epoch || s.deleted || s.dragging) continue
     if (useChunks && !s.locked) {
       if (!stack.fieldFor(s.layerId).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
@@ -488,6 +497,9 @@ function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
   s.deleted = true
+  // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
+  // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
+  s.dragging = false
   index.remove(id)
   if (!s.erase) stack.noteInk(s.layerId, -1)
   if (useChunks) stack.fieldFor(s.layerId).remove(id)
@@ -528,9 +540,10 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     index.insert(id)
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     if (s.mesh) layoutStroke(s)
-    persist.markDirty(id)
+    persist.markDirtyQuiet(id) // une seule programmation, après la boucle
     stack.touch(s.layerId)
   }
+  persist.schedulePending()
   camera.dirty = true
 }
 
@@ -644,6 +657,9 @@ let moveLastX = 0
 let moveLastY = 0
 let moveTotalX = 0
 let moveTotalY = 0
+/** Ids de la sélection déplacée, figés au départ du geste : les recalculer
+ * par pointermove allouait deux tableaux à chaque événement. */
+let moveIds: number[] = []
 
 function pointInPoly(px: number, py: number, poly: number[]): boolean {
   let inside = false
@@ -731,12 +747,18 @@ function clearSelection(): void {
  */
 function beginSelectionDrag(): void {
   if (!useChunks) return // legacy : déjà des meshes individuels
+  // Grosse sélection : tessellation GROSSIÈRE (détail 1) le temps du geste —
+  // même compromis que le montage en surcharge (« couvrir vite, la recuisson
+  // LOD raffine »). Le coût de départ/fin reste O(sélection) : c'est la
+  // limite connue de ce chemin, mesurée et consignée.
+  const coarse = selected.size > 64
   for (const s of selected) {
     if (s.dragging || s.locked) continue // verrouillé = déjà un mesh
     s.dragging = true
     stack.fieldFor(s.layerId).remove(s.id)
     if (s.mesh) continue
-    const geo = tessellateStroke(s.points, tessOptionsFor(s))
+    const opts = tessOptionsFor(s)
+    const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
     if (geo.indexCount === 0) continue
     s.mesh = meshFromGeo(geo, s.color, s.id)
     if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
@@ -755,25 +777,32 @@ function beginSelectionDrag(): void {
 function endSelectionDrag(): void {
   if (!useChunks) return
   let any = false
+  const coarse = selected.size > 64
   for (const s of selected) {
     if (!s.dragging) continue
     any = true
     s.dragging = false
+    if (s.deleted) {
+      unmountStroke(s)
+      continue
+    }
     const field = stack.fieldFor(s.layerId)
     if (!field.has(s.id)) {
       const opts = tessOptionsFor(s)
-      const geo = tessellateStroke(s.points, opts)
-      if (geo.indexCount > 0) field.add(s, geo, opts.detail ?? 1, false)
+      const detail = coarse ? 1 : (opts.detail ?? 1)
+      const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+      if (geo.indexCount > 0) field.add(s, geo, detail, false)
     }
     field.recolor(s.id, s.color, s.alpha * 0.45) // la sélection reste teintée
     unmountStroke(s)
-    const mi = mounted.indexOf(s)
-    if (mi >= 0) mounted.splice(mi, 1)
     stack.touch(s.layerId)
   }
   // appelée aussi par clearSelection (changement d'outil, Échap…) : ne rien
   // salir quand il n'y avait pas de déplacement en cours
-  if (any) camera.dirty = true
+  if (!any) return
+  // purge en UNE passe : un indexOf par trait coûtait O(sélection × montés)
+  mounted = mounted.filter((s) => s.mesh !== null)
+  camera.dirty = true
 }
 
 function selectionBBoxWorld(): [number, number, number, number] | null {
@@ -1021,6 +1050,7 @@ surface.addEventListener('pointerdown', (e) => {
         moveLastY = e.clientY
         moveTotalX = 0
         moveTotalY = 0
+        moveIds = [...selected].map((s) => s.id)
         beginSelectionDrag()
         return
       }
@@ -1094,12 +1124,7 @@ surface.addEventListener('pointermove', (e) => {
     moveLastY = e.clientY
     moveTotalX += dx
     moveTotalY += dy
-    moveStrokes(
-      [...selected].map((s) => s.id),
-      dx,
-      dy,
-      false, // tuiles invalidées une fois, au lâcher
-    )
+    moveStrokes(moveIds, dx, dy, false) // tuiles invalidées une fois, au lâcher
     return
   }
   if (lassoActive) {
@@ -1285,8 +1310,8 @@ surface.addEventListener('pointerup', (e) => {
     movingSel = false
     endSelectionDrag()
     if (moveTotalX !== 0 || moveTotalY !== 0) {
-      const ids = [...selected].map((s) => s.id)
-      history.push({ type: 'move', ids, dx: moveTotalX, dy: moveTotalY })
+      // mêmes ids que ceux réellement déplacés (figés au départ du geste)
+      history.push({ type: 'move', ids: moveIds, dx: moveTotalX, dy: moveTotalY })
       // Invalidation des tuiles en une passe (zone de départ + arrivée).
       const b = selectionBBoxWorld()
       if (b) {

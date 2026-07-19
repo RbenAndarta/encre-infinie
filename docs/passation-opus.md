@@ -137,6 +137,30 @@ persistance coupée). Résultat :
   blanche de #1**. Aucune inversion d'ordre mesurée : multiply et overlay
   restent exacts au pixel, l'ordre bas→haut de `compose()` est respecté.
 
+**2e passe — la garde du chemin chaud a trouvé 5 trous dans le correctif
+du drag ; tous corrigés et re-mesurés** (leçon n°49) : (a) vue dense, les
+traits déplacés perdaient leur epoch → invisibles en plein geste (le bug
+d'origine déplacé vers le champ lointain) — mesuré APRÈS correctif : 6/6
+étapes visibles à 8 000 traits en mode tuiles ; (b) trait déjà en file de
+montage → mesh orphelin permanent (garde `s.dragging` dans
+processMountQueue) ; (c) Suppr la pointe posée → géométrie d'un trait
+supprimé réinsérée dans le chunk (`removeStroke` remet `dragging` à faux) —
+mesuré : 0 trait supprimé dans les chunks, aucun fantôme ; (d) `indexOf`
+par trait au lâcher = O(sélection × montés) → purge en une passe ;
+(e) tessellation pleine par trait → détail 1 au-delà de 64 traits.
+Deux points pré-existants corrigés au passage : deux tableaux alloués par
+pointermove (ids figés au départ du geste) et un clearTimeout/setTimeout de
+persistance PAR TRAIT et PAR FRAME (`markDirtyQuiet` + un seul
+`schedulePending()`).
+
+**LIMITE CONNUE, chiffrée (à soumettre à Reda)** : le déplacement d'une
+TRÈS grosse sélection coûte O(sélection) aux deux extrémités du geste —
+mesuré sur 1 527 traits : **52 ms au poser, 39 ms au lâcher, 2,3 ms par
+déplacement** (le par-frame est donc dans le budget ; ce sont les deux
+extrémités qui accrochent). Cause : un objet GPU par trait. Si Reda le
+sent, la suite est un **mesh proxy fusionné** pour le geste (une seule
+géométrie translatée) — chantier à part, pas à empiler pendant le gate.
+
 **À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
 surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
 disparu, le diagnostic tombe et il faut rouvrir avec sa scène exacte.

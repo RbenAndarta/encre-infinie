@@ -120,6 +120,21 @@ export class Persistence {
     this.schedule()
   }
 
+  /** Marque SANS reprogrammer l'écriture — pour les lots (déplacement d'une
+   * sélection) : appeler `schedulePending()` une seule fois après la boucle.
+   * Sinon c'est un clearTimeout+setTimeout par trait ET par frame, soit des
+   * centaines de milliers d'opérations de timer par seconde sur une grosse
+   * sélection glissée. */
+  markDirtyQuiet(id: number): void {
+    if (!this.enabled) return
+    this.dirty.add(id)
+  }
+
+  schedulePending(): void {
+    if (!this.enabled) return
+    this.schedule()
+  }
+
   markCamera(cam: SavedCamera): void {
     if (!this.enabled) return
     this.cameraDirty = cam
