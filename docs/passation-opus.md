@@ -41,6 +41,12 @@ boucle de fond, fondu/geste, vérité document). L'appliquer À CHAQUE diff
 - Toute erreur nouvelle → une ligne dans `docs/lecons-erreurs.md`, à chaud.
 - Cap V1 (décision Reda 2026-07-18) : parité Procreate — outils ET
   UI/UX/présentation. Sources : `docs/procreate-handbook/` (12 sections).
+- **Outillage : tout est DANS le dépôt, rien à installer.** Les skills
+  `gate-etape` et `perf-hot-path` (`.claude/skills/`) et l'agent
+  `hot-path-guard` (`.claude/agents/`) sont committés : n'importe quel
+  modèle (Opus, Codex piloté…) ouvrant une session dans ce dossier les a
+  d'office. La mémoire persistante (`MEMORY.md` + fiches) est liée au
+  DOSSIER projet, pas au modèle : elle se charge pareil pour tous.
 
 ## 2. Protocole de test navigateur (le banc reproductible)
 
@@ -327,16 +333,34 @@ séquence de Reda, puis re-gate avec lui.
 
 ## 4. Ce qui reste à faire (dans l'ordre)
 
-1. **Gate 3C** : test manuel de Reda (liste dans le message de gate de la
-   session du 2026-07-19). Points à lui faire juger explicitement :
+1. **Gate 3C** : test manuel de Reda EN COURS (script de 6 tests donné le
+   2026-07-20 : gomme pixel mono-calque, gomme après fusion, fusion écrêtée,
+   les 3 refus expliqués, lasso de groupe, copier/couper multi-calques).
+   DÉJÀ CONFIRMÉ par Reda (2026-07-20) : gomme pixel mono-calque OK, et le
+   premier coup est ressenti INSTANTANÉ — pas d'accroc à l'allocation du
+   composite, aucune bascule anticipée au pointerdown à faire.
+   Points restants à lui faire juger explicitement :
    a) champ lointain d'un calque écrêté (approximation normal non-écrêté),
-   b) « Fusionner vers le bas » d'un calque écrêté NE cuit PAS le masque
-   (fusion vectorielle — le résultat se désécrête ; cuisson raster refusée
-   par principe : incompatible zoom infini),
+   b) « Fusionner vers le bas » d'un calque écrêté CUIT l'écrêtage dans les
+   traits via le verrou alpha (commit 2e7d410 — vectoriel, visuel préservé,
+   valable à tout zoom) ; cas impossibles à préserver = REFUS expliqué
+   (base translucide ; source non écrêtée sur destination écrêtée ; copie
+   d'un calque écrêté) — c'est à Reda de juger si le refus est le bon geste,
    c) Fill sans Alpha Lock = vue courante (sémantique choisie),
    d) ressenti du drag groupé et du ⌘clic.
    Itérer sur ses retours JUSQU'AU feu vert, puis mettre à jour CLAUDE.md
    (statut 3C validée) comme les tranches précédentes.
+1bis. **DEMANDE REDA (2026-07-20) — transformation de la sélection.**
+   Après une sélection au lasso, offrir les transformations à la Procreate :
+   rotation, échelle, retournement… (aujourd'hui : déplacement seul).
+   C'est la vague « sélections/transform » de `docs/plan-vagues.md`, tirée
+   vers l'avant à sa demande — à ouvrir APRÈS le feu vert 3C, en relisant
+   d'abord `docs/lecons-erreurs.md` + le handbook §Selections/Transform.
+   Pistes moteur : le geste = transform du mesh individuel (même mécanique
+   que le déplacement, leçon n°47) ; la validation = ré-écrire les POINTS
+   (rotation/échelle appliquées aux Float32Array, re-tessellation) + op
+   d'historique inverse exacte ; attention aux tuiles (invalider départ +
+   arrivée en une passe, comme le move).
 2. **Reste vague 3** (docs/vague3-calques.md §2) : « groupes de calques »
    seulement SI le besoin se confirme avec Reda (sinon les marquer
    explicitement remis à plus tard).
