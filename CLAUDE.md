@@ -52,10 +52,12 @@ Utiliser le skill `gate-etape` à chaque fin d'étape.
 - Des semaines d'infrastructure avant le premier trait agréable.
 - Tests automatiques verts pendant que l'expérience réelle est cassée.
 
-Avant tout commit touchant `src/`, lancer l'agent `hot-path-guard` (ou le
-skill `perf-hot-path`) sur le diff. Avant tout chantier moteur/rendu,
-relire `docs/lecons-erreurs.md` (registre vivant de toutes les erreurs du
-projet — à METTRE À JOUR à chaque nouveau bug corrigé).
+Avant tout commit touchant `src/` : suivre `docs/protocole-modif.md`
+(OBLIGATOIRE — auto-checklist des 6 classes d'erreurs, puis agent
+`hot-path-guard` EN BLOQUANT avant le commit avec le prompt-type du §4,
+puis banc de mesure du §5). Avant tout chantier moteur/rendu, relire
+`docs/lecons-erreurs.md` (registre vivant de toutes les erreurs du projet
+— à METTRE À JOUR à chaque nouveau bug corrigé).
 
 ## Ordre de construction (une étape = test Reda = feu vert = suivante)
 

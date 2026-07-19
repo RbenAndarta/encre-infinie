@@ -17,6 +17,14 @@
 5. La mémoire persistante (`MEMORY.md` du dossier memory) — préférences de
    Reda et décisions de cap.
 
+## 0bis. AVANT TOUT DIFF : `docs/protocole-modif.md`
+
+Créé après les 9 problèmes du gate 3C attrapés en aval. Il rend la
+relecture adverse BLOQUANTE avant commit et donne l'auto-checklist des 6
+classes d'erreurs qui ont réellement mordu (unités, état transitoire, TDZ,
+boucle de fond, fondu/geste, vérité document). L'appliquer À CHAQUE diff
+`src/` — c'est lui qui remplace « on corrige après la revue ».
+
 ## 1. La méthode (ce qui ne doit PAS changer avec le modèle)
 
 - **Le juge de paix est le test manuel de Reda**, jamais une CI verte ni un
