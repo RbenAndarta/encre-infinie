@@ -281,6 +281,14 @@ export class ChunkField {
       entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked)
       list.push(entry)
     }
+    // Entrée EXISTANTE réutilisée : elle garde son `tessDetail` alors qu'on y
+    // cuit une géométrie plus GROSSIÈRE (montage en surcharge, lâcher d'une
+    // grosse sélection déplacée). Le test de recuisson compare le détail
+    // souhaité à `tessDetail` : sans cet abaissement il ne se lève jamais et
+    // le grossier devient PERMANENT — facettes et encoches à fort zoom
+    // (leçon n°5). Abaisser la prétention rend le drift visible : la cellule
+    // se recuit au bon détail.
+    if (detail < entry.tessDetail) entry.tessDetail = detail
     this.topCache.set(key, entry)
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),

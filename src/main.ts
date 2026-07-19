@@ -170,6 +170,13 @@ function layoutStroke(s: StrokeRec): void {
 }
 
 const selected = new Set<StrokeRec>()
+/** Déplacement d'une sélection en cours + ids figés au départ du geste.
+ * Déclarés ICI et pas avec le reste de l'état du lasso : `clearSelection`
+ * les remet à zéro et il est appelé dès `tools.install()`, bien avant que
+ * le module atteigne la section lasso — TDZ garanti sinon (leçon n°11,
+ * troisième récidive : eraserGfx, puis selBarShown, puis movingSel). */
+let movingSel = false
+let moveIds: number[] = []
 
 function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
@@ -255,12 +262,6 @@ function refreshVisible(): void {
         s.epoch = epoch
       }
     }
-    // Traits en cours de DÉPLACEMENT : leur epoch n'est rafraîchi que par la
-    // requête quadtree, absente ici. Sans ça, dès que les tuiles couvrent la
-    // vue, la purge ci-dessous démonte leurs meshes ALORS qu'ils ne sont plus
-    // dans le champ de chunks : la sélection redevient invisible en plein
-    // geste (le bug d'origine, déplacé vers les vues denses).
-    for (const s of mounted) if (s.dragging) s.epoch = epoch
     if (!tiles.coverageComplete) {
       for (const s of mounted) s.epoch = epoch
     }
@@ -284,10 +285,15 @@ function refreshVisible(): void {
     }
   }
 
-  // Démonte ce qui est sorti du champ (ou passé sous le seuil).
+  // Démonte ce qui est sorti du champ (ou passé sous le seuil). Un trait en
+  // cours de DÉPLACEMENT est épinglé : il n'est plus dans le champ de chunks
+  // et son seul rendu est ce mesh. Le démonter (sortie de l'écran pendant le
+  // geste, ou vue dense où la requête quadtree ne tourne pas) le rendrait
+  // invisible jusqu'au lâcher — le bug d'origine par un autre chemin.
+  // `removeStroke` remet `dragging` à faux : aucun supprimé ne survit ici.
   const still: StrokeRec[] = []
   for (const s of mounted) {
-    if (s.epoch === epoch && !s.deleted) still.push(s)
+    if (s.dragging || (s.epoch === epoch && !s.deleted)) still.push(s)
     else unmountStroke(s)
   }
   mounted = still
@@ -528,6 +534,11 @@ function restoreStroke(id: number): void {
 function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = true): void {
   for (const id of ids) {
     const s = strokes[id]!
+    // Un trait supprimé pendant le geste (⌘Z ou Suppr la pointe posée) ne
+    // doit pas être re-inséré dans l'index spatial : `insert` n'y dédoublonne
+    // pas, le doublon resterait coincé à jamais. En relecture d'historique le
+    // cas ne se présente pas (l'ordre LIFO restaure avant de re-déplacer).
+    if (s.deleted) continue
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     index.remove(id)
     if (useChunks) stack.fieldFor(s.layerId).remove(id) // re-inséré à la nouvelle cellule via refresh
@@ -652,14 +663,11 @@ function eraseAt(px: number, py: number): void {
 // --- lasso : sélection / déplacement / suppression ---
 let lassoActive = false
 let lassoPts: number[] = []
-let movingSel = false
+// movingSel / moveIds : déclarés plus haut (TDZ — voir leçon n°11)
 let moveLastX = 0
 let moveLastY = 0
 let moveTotalX = 0
 let moveTotalY = 0
-/** Ids de la sélection déplacée, figés au départ du geste : les recalculer
- * par pointermove allouait deux tableaux à chaque événement. */
-let moveIds: number[] = []
 
 function pointInPoly(px: number, py: number, poly: number[]): boolean {
   let inside = false
@@ -727,6 +735,11 @@ function selectByLasso(poly: number[]): void {
 
 function clearSelection(): void {
   endSelectionDrag() // Échap pendant un déplacement : jamais de trait laissé hors chunks
+  // Le geste de déplacement MEURT avec la sélection : sans ça, `movingSel`
+  // restait vrai et les pointermove suivants continuaient d'appliquer
+  // `moveIds` (figé au départ) à des traits désélectionnés ou supprimés.
+  movingSel = false
+  moveIds = []
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
     if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
@@ -754,20 +767,24 @@ function beginSelectionDrag(): void {
   const coarse = selected.size > 64
   for (const s of selected) {
     if (s.dragging || s.locked) continue // verrouillé = déjà un mesh
+    // On ne sort le trait du champ QU'UNE FOIS son mesh en place : sinon un
+    // trait sans géométrie exploitable resterait « dragging », hors chunks et
+    // sans mesh — invisible pour de bon.
+    if (!s.mesh) {
+      const opts = tessOptionsFor(s)
+      const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+      if (geo.indexCount === 0) continue
+      s.mesh = meshFromGeo(geo, s.color, s.id)
+      if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
+      s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
+      s.tessAtZoom = camera.zoom
+      stack.meshHostFor(s.layerId).addChild(s.mesh)
+      layoutStroke(s)
+      mounted.push(s)
+    }
+    s.epoch = epoch
     s.dragging = true
     stack.fieldFor(s.layerId).remove(s.id)
-    if (s.mesh) continue
-    const opts = tessOptionsFor(s)
-    const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
-    if (geo.indexCount === 0) continue
-    s.mesh = meshFromGeo(geo, s.color, s.id)
-    if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-    s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
-    s.tessAtZoom = camera.zoom
-    s.epoch = epoch
-    stack.meshHostFor(s.layerId).addChild(s.mesh)
-    layoutStroke(s)
-    mounted.push(s)
   }
   camera.dirty = true
 }

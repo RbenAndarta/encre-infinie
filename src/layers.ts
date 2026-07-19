@@ -685,8 +685,19 @@ export class LayerStack {
       const bh = Math.max(sy1 - sy0, 1)
       const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
       const iy = Math.max(0, Math.min(sy1, h) - Math.max(sy0, 0))
-      // contenu essentiellement hors vue → on garde l'ancienne vignette
-      if ((ix * iy) / (bw * bh) < 0.65) continue
+      // Exiger 65 % du contenu à l'écran laissait la vignette vierge À VIE
+      // dès que le contenu déborde de la vue — il ne PEUT alors jamais
+      // atteindre le seuil (trouvé par Reda : traits plus longs que l'écran,
+      // 0,644 mesuré contre 0,65 ; puis traits sortant par la droite,
+      // 0,58 — « les traits noirs n'apparaissent plus »). On accepte donc un
+      // EXTRAIT dès qu'il est représentatif : une part notable du contenu à
+      // l'écran, OU du contenu qui remplit l'écran. Ce qu'on refuse reste ce
+      // que visait la leçon n°43 : capturer alors que le contenu est
+      // essentiellement HORS vue (on garde la dernière bonne vignette). Le
+      // cadrage suit toujours le CONTENU borné à l'écran, jamais la vue nue.
+      const visFrac = (ix * iy) / (bw * bh) // part du contenu à l'écran
+      const screenFrac = (ix * iy) / (w * h) // part de l'écran couverte
+      if (visFrac < 0.35 && screenFrac < 0.25) continue
       const pad = Math.max(bw, bh) * 0.06
       const fx = Math.max(0, sx0 - pad)
       const fy = Math.max(0, sy0 - pad)
