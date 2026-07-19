@@ -339,7 +339,7 @@ export class ChunkField {
   }
 
   /** Layout par frame : un transform par chunk (f64 → écran), culling par
-   * grille (cellules) ou par bbox de traits (flux translucide). */
+   * bbox d'ENCRE réelle de chaque entrée — flux ET cellules spatiales. */
   layout(camera: Camera): number {
     this.camZoom = camera.zoom
     this.camX = camera.x
@@ -347,35 +347,29 @@ export class ChunkField {
     this.camW = camera.viewW
     this.camH = camera.viewH
     let visible = 0
-    for (const [key, list] of this.entries) {
-      const stream = key === STREAM
+    for (const [, list] of this.entries) {
       for (const e of list) {
-        const sc = camera.zoom / e.scale
-        const sx = (e.wx - camera.x) * camera.zoom + camera.viewW / 2
-        const sy = (e.wy - camera.y) * camera.zoom + camera.viewH / 2
+        // Culling par la bbox d'ENCRE (marge de rayon incluse dans les
+        // bornes de trait). Le rectangle de cellule MENT (leçon n°45) : un
+        // trait rangé par son origine peut déborder de centaines de px
+        // monde dans les cellules voisines — caméra sur le débord à fort
+        // zoom = chunk culled, trait « disparu ».
         let vis: boolean
-        if (stream) {
-          if (e.bx1 < e.bx0) vis = false
-          else {
-            const x0 = (e.bx0 - camera.x) * camera.zoom + camera.viewW / 2
-            const y0 = (e.by0 - camera.y) * camera.zoom + camera.viewH / 2
-            const x1 = (e.bx1 - camera.x) * camera.zoom + camera.viewW / 2
-            const y1 = (e.by1 - camera.y) * camera.zoom + camera.viewH / 2
-            vis = x1 > -32 && y1 > -32 && x0 < camera.viewW + 32 && y0 < camera.viewH + 32
-          }
-        } else {
-          const size = CELL * sc
-          const margin = 64 * sc + 32
-          vis =
-            sx + size + margin > 0 &&
-            sy + size + margin > 0 &&
-            sx - margin < camera.viewW &&
-            sy - margin < camera.viewH
+        if (e.bx1 < e.bx0) vis = false
+        else {
+          const x0 = (e.bx0 - camera.x) * camera.zoom + camera.viewW / 2
+          const y0 = (e.by0 - camera.y) * camera.zoom + camera.viewH / 2
+          const x1 = (e.bx1 - camera.x) * camera.zoom + camera.viewW / 2
+          const y1 = (e.by1 - camera.y) * camera.zoom + camera.viewH / 2
+          vis = x1 > -32 && y1 > -32 && x0 < camera.viewW + 32 && y0 < camera.viewH + 32
         }
         e.chunk.mesh.visible = vis
         if (vis) {
-          e.chunk.mesh.position.set(sx, sy)
-          e.chunk.mesh.scale.set(sc)
+          e.chunk.mesh.position.set(
+            (e.wx - camera.x) * camera.zoom + camera.viewW / 2,
+            (e.wy - camera.y) * camera.zoom + camera.viewH / 2,
+          )
+          e.chunk.mesh.scale.set(camera.zoom / e.scale)
           visible++
         }
       }
