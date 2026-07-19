@@ -908,40 +908,65 @@ function copySelectionToNewLayer(cut: boolean): void {
   if (selected.size === 0) return
   const src = [...selected].sort((a, b) => a.id - b.id)
   const box = selectionBBoxWorld()!
-  const idx = stack.orderIndex(stack.activeId) + 1
-  const rec = stack.addLayer(undefined, idx)
-  if (!rec) {
+  // UN calque copié PAR calque source. Tout aplatir dans un seul calque
+  // perdait l'opacité et le mode de fusion de chacun — la même rupture du
+  // contrat « visuel préservé » que la fusion (demande Reda).
+  const parSource = new Map<number, StrokeRec[]>()
+  for (const s of src) {
+    let l = parSource.get(s.layerId)
+    if (!l) {
+      l = []
+      parSource.set(s.layerId, l)
+    }
+    l.push(s)
+  }
+  // ordre de pile croissant : les copies s'empilent comme leurs sources
+  const sources = [...parSource.keys()].sort((a, b) => stack.orderIndex(a) - stack.orderIndex(b))
+  // Un calque écrêté tire sa forme de SA base, qui ne part pas avec lui :
+  // la copie ne pourrait pas la reproduire.
+  if (sources.some((lid) => stack.isClipped(lid))) {
+    toast('Copie impossible : un des calques sélectionnés est écrêté — sa forme dépend de son calque de base, qui ne serait pas copié avec lui')
+    return
+  }
+  if (stack.count() + sources.length > MAX_LAYERS) {
     toast(`Plafond de ${MAX_LAYERS} calques atteint`)
     return
   }
-  stack.rename(rec.id, 'De la sélection')
-  const newIds: number[] = []
-  for (const s of src) {
-    const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
-    newIds.push(c.id)
-    persist.markDirty(c.id)
-  }
   const cutIds = cut ? src.map((s) => s.id) : []
+  const ops: HistoryOp[] = []
+  let at = stack.orderIndex(stack.activeId) + 1
+  for (const lid of sources) {
+    const srcRec = stack.layers().find((l) => l.id === lid)!
+    const rec = stack.addLayer(undefined, at)
+    if (!rec) break
+    stack.rename(rec.id, sources.length > 1 ? `De la sélection — ${srcRec.name}` : 'De la sélection')
+    stack.setOpacity(rec.id, srcRec.opacity)
+    stack.setBlend(rec.id, srcRec.blend)
+    const newIds: number[] = []
+    for (const s of parSource.get(lid)!) {
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
+      newIds.push(c.id)
+      persist.markDirty(c.id)
+    }
+    stack.touch(rec.id)
+    // les traits coupés ne sont portés QUE par la première op : le batch
+    // s'annule en ordre inverse, ils sont donc restaurés en dernier
+    ops.push({ type: 'layer-paste', rec: { ...rec }, index: at, newIds, cutIds: ops.length === 0 ? cutIds : [] })
+    at++
+  }
   clearSelection() // AVANT les retraits : la surbrillance des originaux se défait
   if (cut) for (const id of cutIds) removeStroke(id)
   tiles.invalidate(box[0], box[1], box[2], box[3])
   camera.dirty = true
-  stack.touch(rec.id)
-  history.push({ type: 'layer-paste', rec: { ...rec }, index: idx, newIds, cutIds })
+  history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
   persist.markLayers(stack.layers())
-  // Une sélection multi-calques atterrit dans UN seul calque : les
-  // propriétés propres à chacun (opacité, mode de fusion, écrêtage) sont
-  // perdues. On garde ce comportement — filtrer sur le seul calque actif
-  // perdrait la moitié de ce qui vient d'être lassoté — mais on rend la
-  // perte VISIBLE au lieu de la taire (revue de garde).
-  const calquesSources = new Set(src.map((s) => s.layerId))
-  if (calquesSources.size > 1) {
-    toast(
-      `${calquesSources.size} calques aplatis dans le nouveau calque — opacité, fusion et écrêtage de chacun sont perdus`,
-    )
-  } else {
-    toast(cut ? 'Sélection coupée vers un nouveau calque' : 'Sélection copiée vers un nouveau calque')
-  }
+  toast(
+    sources.length > 1
+      ? `${sources.length} calques copiés — opacité et fusion de chacun préservées`
+      : cut
+        ? 'Sélection coupée vers un nouveau calque'
+        : 'Sélection copiée vers un nouveau calque',
+  )
 }
 
 /**
@@ -1634,11 +1659,20 @@ const panel = installLayerPanel(stack, {
         return
       }
     } else if (stack.isClipped(below.id)) {
-      // Cas miroir : une source NON écrêtée héritera de l'écrêtage de la
-      // destination, donc son contenu sera masqué alors qu'il ne l'était
-      // pas. C'est la sémantique normale de la fusion (le calque du dessous
-      // impose ses propriétés), mais elle change le dessin : on le dit.
-      toast('Le calque fusionné hérite de l’écrêtage du calque du dessous')
+      // Cas miroir : une source NON écrêtée hériterait de l'écrêtage de la
+      // destination — son contenu serait masqué alors qu'il ne l'était pas.
+      // Rien ne permet de l'en exempter (il n'existe pas de dé-verrou
+      // alpha), donc on refuse au lieu d'altérer.
+      toast('Fusion impossible : le calque du dessous est écrêté — le contenu fusionné serait masqué par sa base alors qu’il ne l’est pas')
+      return
+    }
+    // GOMME PIXEL : mesuré, une gomme migrée par la fusion cesse d'agir (le
+    // trou qu'elle avait ouvert se referme). Le visuel n'est donc pas
+    // préservé. Tant que la cause n'est pas traitée (chantier « la gomme
+    // survit à la fusion »), on refuse plutôt que de reboucher son travail.
+    if (strokes.some((s) => s.layerId === id && !s.deleted && s.erase)) {
+      toast('Fusion impossible : ce calque contient des coups de gomme, qui seraient perdus à la fusion')
+      return
     }
     // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
