@@ -197,8 +197,7 @@ quantification D24 — pas de profondeur 8e-7). La coquille Procreate
 (3 blocs, sidebar, icônes SVG originales) est en place ; les visuels du
 handbook restent en référence locale hors dépôt (.gitignore).
 
-**VAGUE 3B.2 LIVRÉE (2026-07-19, fond de canvas À VALIDER par Reda ;
-blends/Alpha Lock/indicateurs déjà validés en cours de route)** :
+**VAGUE 3B.2 VALIDÉE (feu vert final Reda « tout est ok », 2026-07-19)** :
 25 blend modes (shader W3C sur accumulateur ping-pong, bit-exact) ;
 Alpha Lock (blend DST_ALPHA custom + re-registration contextChange,
 aperçu live masqué) ; indicateurs S/α sur la rangée quand actifs (clic
