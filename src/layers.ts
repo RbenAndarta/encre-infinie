@@ -87,6 +87,19 @@ export class LayerStack {
   /** Solo (maintien sur la case de visibilité) : état de VUE, ni persisté
    * ni historisé — null = pas de solo. */
   soloId: number | null = null
+  /** Sélection SECONDAIRE (modèle Procreate Primary/Secondary) : état de
+   * VUE comme le Solo, ni persisté ni historisé. Le Primary est `activeId`
+   * et n'y figure jamais. Vit ICI et non dans le panneau parce que l'OUTIL
+   * de sélection doit le lire : la transformation s'applique à tous les
+   * calques choisis (handbook Procreate §Organize). */
+  readonly secondary = new Set<number>()
+
+  /** Calque concerné par les opérations en LOT — transformation au lasso,
+   * suppression et réordonnancement de calques. Le dessin, la gomme et le
+   * copier/couper restent sur le seul Primary (même handbook). */
+  inSelectionGroup(layerId: number): boolean {
+    return layerId === this.activeId || this.secondary.has(layerId)
+  }
   /** Fond de canvas (rangée « Background » de Procreate) : couleur + œil.
    * Masqué → mode composite forcé (base transparente) + damier dessous. */
   readonly background = { color: '#f7f5f0', visible: true }
@@ -228,6 +241,7 @@ export class LayerStack {
     const scene = this.scenes[index]!
     this.scenes.splice(index, 1)
     this.byId.delete(id)
+    this.secondary.delete(id) // jamais de calque mort dans la sélection
     this.reindex()
     if (this.activeId === id) {
       this.setActive(this.scenes[Math.min(index, this.scenes.length - 1)]!.rec.id)
@@ -268,6 +282,7 @@ export class LayerStack {
   setActive(id: number): void {
     if (!this.byId.has(id)) return
     this.activeId = id
+    this.secondary.delete(id) // le Primary n'est jamais aussi Secondary
     const root = this.byId.get(id)!.root
     if (this.liveErase) root.addChildAt(this.liveErase, 0)
     if (this.live) root.addChild(this.live)
@@ -402,6 +417,7 @@ export class LayerStack {
     this.live?.removeFromParent()
     this.liveErase?.removeFromParent()
     this.soloId = null
+    this.secondary.clear()
     for (const sc of this.scenes) {
       sc.chunks.destroy()
       sc.root.destroy({ children: true })

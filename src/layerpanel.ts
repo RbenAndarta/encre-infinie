@@ -115,10 +115,11 @@ export function installLayerPanel(
   const thumbCache = new Map<number, HTMLCanvasElement>()
   const rowCanvases = new Map<number, HTMLCanvasElement>()
 
-  /** Sélection SECONDAIRE (3C, modèle Procreate Primary/Secondary) :
-   * ⌘clic (ou ctrl+clic) ajoute/retire un calque — état de VUE, ni
-   * persisté ni historisé. Le Primary reste le calque actif. */
-  const secondary = new Set<number>()
+  /** Sélection SECONDAIRE (modèle Procreate Primary/Secondary) : ⌘clic
+   * ajoute/retire un calque. L'état vit dans la PILE (`stack.secondary`),
+   * pas ici : l'outil de sélection au lasso doit le lire lui aussi, pour
+   * que la transformation s'applique à tous les calques choisis. */
+  const secondary = stack.secondary
   const groupIds = (): number[] => [...new Set([stack.activeId, ...secondary])]
   const inGroup = (id: number): boolean =>
     secondary.size > 0 && (secondary.has(id) || id === stack.activeId)
