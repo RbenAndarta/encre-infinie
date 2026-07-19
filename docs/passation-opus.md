@@ -103,6 +103,54 @@ Fichiers touchés : `src/blendmodes.ts` (shader + SHADER_MODE + clip),
 `src/layerpanel.ts` (secondary + menu), `src/main.ts` (fill, paste, barre,
 hooks), `index.html` (CSS + barre + hint).
 
+## 4bis. GATE 3C — retours de Reda (2026-07-19, captures en session) : À CORRIGER EN PRIORITÉ
+
+Quatre signalements, AUCUN feu vert. Protocole : leçon n°45 — autopsie
+d'état interne (`__encre.state()`, `strokes[].layerId`, `fieldFor(id).has`,
+ordre `layers()` vs panneau, extract de clipTex) AVANT toute explication.
+Reproduire de préférence la SÉQUENCE COMPLÈTE de Reda dans une même session
+`?seed=1` (traits multi-calques → lasso → Couper/Copier → calque →
+suppressions groupées → undo batch → nouvelle scène) : les bugs 3/4
+découlent peut-être d'un état corrompu par les NOUVELLES ops (layer-paste,
+batch, reorder), pas du rendu.
+
+1. **Vignette de calque vide alors que le calque a du contenu** (capture
+   « Rien ?? » : Calque 3 actif, vignette blanche, contenu vert à l'écran ;
+   idem Calque 2 plus tard). Piste forte : `updateThumbs` →
+   `chunks.contentBounds()` — les traits pas ENCORE montés en chunks
+   (montage différé, contenu hors vue) donnent `null` → la branche
+   « calque vide → vignette vierge » AFFIRME un faux état et consomme le
+   dirty. Fix pressenti : ne déclarer « vide » que si AUCUN stroke
+   non-deleted n'a ce layerId (vérité = tableau strokes), sinon garder la
+   dernière vignette (extension de la leçon n°43).
+2. **Déplacer une sélection au lasso : l'encre ne suit pas pendant le drag**
+   (« la sélection est vide » — cadre bleu qui bouge, contenu invisible).
+   Cause pressentie : en moteur chunks, `moveStrokes` retire l'entrée du
+   field à chaque pointermove ; le remontage passe par la file différée +
+   fondu de naissance → invisible pendant TOUT le drag, réapparition après
+   le lâcher. Fix pressenti : pendant `movingSel`, matérialiser les traits
+   sélectionnés en meshes individuels temporaires (chemin legacy existant,
+   `layoutStroke` suit le drag) et ne réinsérer dans le field qu'au lâcher.
+3. **Écrêtage : la forme du calque du haut disparaît ENTIÈREMENT** quand on
+   active le masque — y compris la partie qui chevauche l'encre de la base
+   (captures losange gris / barre noire). NON reproduit par le banc T1
+   (même geste, ça passe) → autopsier la scène réelle : maskValid,
+   `chainAbove`, extract de clipTex (l'alpha de la base y est-il ?), et
+   surtout si le contenu du calque écrêté est bien DANS son chunkfield
+   (voir bug 4 — si les chunks du losange sont ailleurs/perdus, tout
+   s'explique).
+4. **« Problème d'affichage des calques », récurrent selon Reda** : sur la
+   même scène, désécrêté, le losange du calque du HAUT apparaît DERRIÈRE
+   la barre du calque du BAS (seul le débord dépasse), et sa vignette est
+   vide. Le contenu semble ne plus être rendu dans/avec son calque.
+   Suspects : appartenance des chunks après les nouvelles ops (paste /
+   suppression groupée / undo batch / reorder), ou ordre de compose vs
+   scenes. C'est LE bug à élucider en premier — il explique sans doute 1
+   et 3.
+
+Rappel : ne PAS re-valider au banc seulement — chaque fix se rejoue sur la
+séquence de Reda, puis re-gate avec lui.
+
 ## 4. Ce qui reste à faire (dans l'ordre)
 
 1. **Gate 3C** : test manuel de Reda (liste dans le message de gate de la

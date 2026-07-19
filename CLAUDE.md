@@ -211,8 +211,10 @@ cellule → culling par bbox d'ENCRE réelle — « le bleu disparaît au
 zoom ») + protocole « point à cheval » ajouté au gate-etape.
 Fill Layer (remplir un calque de la couleur) repoussé à la 3C.
 
-**TRANCHE 3C LIVRÉE (2026-07-19, testée au pixel dans Chrome — à valider
-par Reda, gate en cours)** : Clipping Mask (chaîne positionnelle, passe
+**TRANCHE 3C LIVRÉE (2026-07-19) — GATE OUVERT, 4 SIGNALEMENTS DE REDA À
+CORRIGER AVANT TOUT (docs/passation-opus.md §4bis : vignettes vides à
+tort, sélection invisible pendant le drag, écrêtage qui efface tout,
+contenu d'un calque rendu sous le calque du dessous)** : Clipping Mask (chaîne positionnelle, passe
 shader unifiée × alpha du calque de base, shader W3C alpha-correct),
 Primary/Secondary (⌘clic, chip, drag groupé, suppression en lot = 1 undo),
 Cut/Copy → nouveau calque « De la sélection » (barre de sélection + ⌘C/⌘X),
