@@ -211,5 +211,18 @@ cellule → culling par bbox d'ENCRE réelle — « le bleu disparaît au
 zoom ») + protocole « point à cheval » ajouté au gate-etape.
 Fill Layer (remplir un calque de la couleur) repoussé à la 3C.
 
-PROCHAIN CHANTIER : **tranche 3C** (docs/vague3-calques.md §2) :
-Clipping Mask, Primary/Secondary, Cut/Copy/Paste → calque, Fill Layer.
+**TRANCHE 3C LIVRÉE (2026-07-19, testée au pixel dans Chrome — à valider
+par Reda, gate en cours)** : Clipping Mask (chaîne positionnelle, passe
+shader unifiée × alpha du calque de base, shader W3C alpha-correct),
+Primary/Secondary (⌘clic, chip, drag groupé, suppression en lot = 1 undo),
+Cut/Copy → nouveau calque « De la sélection » (barre de sélection + ⌘C/⌘X),
+Fill Layer (trait-rectangle plat : Alpha Lock = recolore l'encre, sinon =
+vue courante). Nouvelles ops d'historique : layer-clip, layer-reorder,
+layer-paste, batch. Leçon n°46 (sondes multi-appels re-dérivées du monde)
++ récidive n°11 corrigée. À faire juger par Reda : champ lointain écrêté
+approximé en normal ; fusion d'un calque écrêté sans cuisson du masque ;
+sémantique du Fill sans Alpha Lock. Groupes de calques : si besoin confirmé.
+
+**PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
+(méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
+via agents Codex pilotés, à la demande de Reda (économie de tokens Fable).

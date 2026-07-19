@@ -9,10 +9,10 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
-import { LayerStack } from './layers'
+import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel } from './layerpanel'
 import { Tools, togglePopover } from './tools'
-import { History } from './history'
+import { History, type HistoryOp } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
 
@@ -390,6 +390,20 @@ function updateEraserCursor(x: number, y: number): void {
   eraserGfx.circle(x, y, tools.eraserSize).stroke({ color: 0x666666, width: 1.5 })
 }
 
+// Barre d'actions de sélection (3C, le « Copy & Paste » de la barre
+// Procreate) : DOM discret, mis à jour SEULEMENT quand l'état change —
+// aucun travail au départ d'un trait (revue hot-path). Déclarée AVANT
+// tools.install (qui déclenche clearSelection → syncSelectionBar) :
+// l'ordre d'initialisation des modules à effets, leçon n°11.
+const selBar = document.getElementById('selection-bar') as HTMLDivElement
+let selBarShown = false
+function syncSelectionBar(): void {
+  const want = selected.size > 0
+  if (want === selBarShown) return
+  selBarShown = want
+  selBar.style.display = want ? 'flex' : 'none'
+}
+
 tools.install(
   () => {
     updateEraserCursor(-100, -100)
@@ -548,6 +562,18 @@ const history = new History({
     stack.setBlend(id, b)
     persist.markLayers(stack.layers())
   },
+  layerClip: (id, v) => {
+    stack.setClip(id, v)
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
+  layerReorder: (order) => {
+    stack.reorder(order)
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
 })
 
 // --- gomme : efface le trait au premier passage ---
@@ -675,6 +701,7 @@ function selectByLasso(poly: number[]): void {
       }
     }
   }
+  syncSelectionBar()
 }
 
 function clearSelection(): void {
@@ -684,6 +711,7 @@ function clearSelection(): void {
   }
   selected.clear()
   selGfx.clear()
+  syncSelectionBar()
 }
 
 function selectionBBoxWorld(): [number, number, number, number] | null {
@@ -718,6 +746,129 @@ function deleteSelection(): void {
   for (const id of ids) removeStroke(id)
   history.push({ type: 'erase', ids })
   clearSelection()
+}
+
+/**
+ * Copier (ou couper) la sélection au lasso vers un NOUVEAU calque — le
+ * « Copy & Paste » de la barre de sélection Procreate : le calque « De la
+ * sélection » naît au-dessus du calque actif et devient actif. Un seul pas
+ * d'undo (op layer-paste). Les points (Float32Array) sont partagés, jamais
+ * copiés — même convention que Dupliquer.
+ */
+function copySelectionToNewLayer(cut: boolean): void {
+  if (selected.size === 0) return
+  const src = [...selected].sort((a, b) => a.id - b.id)
+  const box = selectionBBoxWorld()!
+  const idx = stack.orderIndex(stack.activeId) + 1
+  const rec = stack.addLayer(undefined, idx)
+  if (!rec) {
+    toast(`Plafond de ${MAX_LAYERS} calques atteint`)
+    return
+  }
+  stack.rename(rec.id, 'De la sélection')
+  const newIds: number[] = []
+  for (const s of src) {
+    const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
+    newIds.push(c.id)
+    persist.markDirty(c.id)
+  }
+  const cutIds = cut ? src.map((s) => s.id) : []
+  clearSelection() // AVANT les retraits : la surbrillance des originaux se défait
+  if (cut) for (const id of cutIds) removeStroke(id)
+  tiles.invalidate(box[0], box[1], box[2], box[3])
+  camera.dirty = true
+  stack.touch(rec.id)
+  history.push({ type: 'layer-paste', rec: { ...rec }, index: idx, newIds, cutIds })
+  persist.markLayers(stack.layers())
+  toast(cut ? 'Sélection coupée vers un nouveau calque' : 'Sélection copiée vers un nouveau calque')
+}
+
+/**
+ * Fill Layer (3C, menu du calque). Sur canvas infini, « tout le canvas »
+ * n'existe pas — deux sémantiques fidèles à l'usage Procreate :
+ * — Alpha Lock ACTIF : recolore l'encre existante (le remplissage ne se
+ *   dépose que sur l'alpha du calque) → rectangle couvrant l'emprise
+ *   d'encre, tracé sous verrou alpha ;
+ * — sinon : remplit la VUE courante (le « canvas » du moment).
+ * Dans les deux cas le remplissage est un TRAIT ordinaire (2 points,
+ * embout plat = un quad exact, net à tout zoom) : undo, gomme, lasso et
+ * persistance marchent d'office.
+ */
+function fillLayer(layerId: number): void {
+  const rec = stack.layers().find((l) => l.id === layerId)
+  if (!rec) return
+  const alock = rec.alphaLock === true
+  let x0: number
+  let y0: number
+  let x1: number
+  let y1: number
+  if (alock) {
+    x0 = Infinity
+    y0 = Infinity
+    x1 = -Infinity
+    y1 = -Infinity
+    for (const s of strokes) {
+      if (s.layerId !== layerId || s.deleted || s.erase) continue
+      if (s.wx0 < x0) x0 = s.wx0
+      if (s.wy0 < y0) y0 = s.wy0
+      if (s.wx1 > x1) x1 = s.wx1
+      if (s.wy1 > y1) y1 = s.wy1
+    }
+    if (x0 > x1) {
+      toast('Calque vide — sous Alpha Lock, le remplissage ne couvre que l’encre existante')
+      return
+    }
+  } else {
+    const [ax, ay] = camera.screenToWorld(0, 0)
+    const [bx, by] = camera.screenToWorld(camera.viewW, camera.viewH)
+    x0 = Math.min(ax, bx)
+    x1 = Math.max(ax, bx)
+    y0 = Math.min(ay, by)
+    y1 = Math.max(ay, by)
+  }
+  const w = x1 - x0
+  const h = y1 - y0
+  if (!(w > 0) || !(h > 0)) return
+  // Trait-rectangle : ruban le long du GRAND axe, épaisseur = petit axe.
+  // Échelle de dessin bornée (≤ 600 px de dessin) : précision f32 sûre
+  // quelle que soit l'étendue monde de l'emprise.
+  const horiz = w >= h
+  const size = horiz ? h : w
+  const scale = 600 / Math.max(w, h)
+  const r = size / 2
+  // extrémités rentrées d'un demi-ruban : le cap carré « flat » déborde de
+  // r — l'emprise est couverte exactement. Emprise carrée : segment plancher
+  // (l'infime débord est invisible ; sans lui, géométrie dégénérée vide).
+  let inset = r
+  const minSeg = Math.max(w, h) * 1e-4
+  if ((horiz ? w : h) - 2 * inset < minSeg) inset = ((horiz ? w : h) - minSeg) / 2
+  const p0x = horiz ? x0 + inset : (x0 + x1) / 2
+  const p0y = horiz ? (y0 + y1) / 2 : y0 + inset
+  const p1x = horiz ? x1 - inset : p0x
+  const p1y = horiz ? p0y : y1 - inset
+  const pts = new Float32Array([0, 0, 0.5, (p1x - p0x) * scale, (p1y - p0y) * scale, 0.5])
+  const brush: BrushOptions = {
+    size: size * scale,
+    thinning: 0,
+    streamline: 0,
+    simulatePressure: false,
+    taperStart: 0,
+    taperEnd: 0,
+    tip: 'flat',
+  }
+  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, false, alock)
+  if (alock) stack.notifyLockedContent()
+  fill.epoch = epoch
+  mountStroke(fill)
+  if (fill.mesh) mounted.push(fill)
+  recentStrokes.push(fill)
+  if (recentStrokes.length > 64) recentStrokes.shift()
+  tiles.invalidate(fill.wx0, fill.wy0, fill.wx1, fill.wy1)
+  history.push({ type: 'add', id: fill.id })
+  persist.markDirty(fill.id)
+  stack.touch(layerId)
+  camera.dirty = true
+  toast(alock ? 'Encre du calque recolorée (Alpha Lock)' : 'Calque rempli sur la vue courante')
 }
 
 // --- entrées pointeur : dispatch par outil ---
@@ -1327,6 +1478,56 @@ const panel = installLayerPanel(stack, {
     stack.setAlphaLock(id, !rec.alphaLock)
     persist.markLayers(stack.layers())
   },
+  onClip: (id) => {
+    const rec = stack.layers().find((l) => l.id === id)
+    if (!rec) return
+    const to = rec.clip !== true
+    if (to && stack.orderIndex(id) === 0) return // rangée du bas : pas de base
+    stack.setClip(id, to)
+    history.push({ type: 'layer-clip', layerId: id, to })
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
+  onFill: (id) => fillLayer(id),
+  onDeleteMany: (ids) => {
+    if (ids.length === 0) return
+    clearSelection()
+    // suppression du HAUT vers le BAS : les index consignés restent
+    // cohérents pour la restauration LIFO du batch (le bas d'abord)
+    const ordered = [...ids].sort((a, b) => stack.orderIndex(b) - stack.orderIndex(a))
+    const ops: HistoryOp[] = []
+    for (const id of ordered) {
+      if (stack.count() <= 1) {
+        toast('Il doit rester au moins un calque — le dernier n’a pas été supprimé')
+        break
+      }
+      const strokeIds: number[] = []
+      for (const s of strokes) if (s.layerId === id && !s.deleted) strokeIds.push(s.id)
+      for (const sid of strokeIds) removeStroke(sid)
+      const res = stack.deleteLayer(id)
+      if (res) ops.push({ type: 'layer-delete', rec: { ...res.rec }, index: res.index, strokeIds })
+    }
+    if (ops.length === 0) return
+    history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+    persist.markLayers(stack.layers())
+  },
+  onMoveGroup: (ids, toIndex) => {
+    // le groupe (Primary + Secondary) est extrait puis réinséré d'un bloc,
+    // ordre relatif préservé — un seul pas d'undo (layer-reorder)
+    const before = stack.layers().map((l) => l.id)
+    const moving = before.filter((id) => ids.includes(id))
+    if (moving.length === 0) return
+    const rest = before.filter((id) => !ids.includes(id))
+    const at = Math.max(0, Math.min(toIndex, rest.length))
+    const after = [...rest.slice(0, at), ...moving, ...rest.slice(at)]
+    if (after.every((id, i) => id === before[i])) return
+    if (!stack.reorder(after)) return
+    history.push({ type: 'layer-reorder', before, after })
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
   onBackgroundPick: () => {
     // sélecteur ciblé sur le fond (bandeau visible tant que le popover est
     // ouvert) : APERÇU gratuit pendant les drags, COMMIT au relâcher
@@ -1366,6 +1567,19 @@ function commitBackgroundColor(hex: string): void {
 panelRef = panel
 stack.onChange = () => panel.refresh()
 panel.refresh()
+
+// ——— barre de sélection (3C) : copier/couper vers un calque, supprimer ———
+for (const [bid, fn] of [
+  ['btn-sel-copier', () => copySelectionToNewLayer(false)],
+  ['btn-sel-couper', () => copySelectionToNewLayer(true)],
+  ['btn-sel-suppr', () => deleteSelection()],
+] as Array<[string, () => void]>) {
+  document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    fn()
+  })
+}
 
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
 // visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
@@ -1522,6 +1736,16 @@ window.addEventListener('keydown', (e) => {
     else history.undo()
     return
   }
+  // ⌘C / ⌘X sur une sélection au lasso : copier/couper vers un nouveau
+  // calque (sans sélection, on laisse le navigateur faire son copier)
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && selected.size > 0) {
+    const k = e.key.toLowerCase()
+    if (k === 'c' || k === 'x') {
+      e.preventDefault()
+      copySelectionToNewLayer(k === 'x')
+      return
+    }
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
@@ -1563,5 +1787,15 @@ window.addEventListener('keydown', (e) => {
     const out = { ...perf }
     perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0
     return out
+  },
+  /** Sonde de pixel (tests) : rgba du COMPOSITE à l'écran — les modes de
+   * fusion/écrêtage se valident par mesure, jamais par l'état (leçon n°38). */
+  pick: (x: number, y: number) => {
+    const out = app.renderer.extract.pixels({
+      target: app.stage,
+      frame: new Rectangle(x, y, 1, 1),
+      resolution: 1,
+    })
+    return [out.pixels[0]!, out.pixels[1]!, out.pixels[2]!, out.pixels[3]!]
   },
 }

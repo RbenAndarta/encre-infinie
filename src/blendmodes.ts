@@ -1,4 +1,4 @@
-import { Geometry, Mesh, Shader, type TextureSource } from 'pixi.js'
+import { Geometry, Mesh, Shader, Texture, type TextureSource } from 'pixi.js'
 
 /**
  * Modes de fusion de calques (vague 3B.2). Quatre modes sont des états de
@@ -8,8 +8,13 @@ import { Geometry, Mesh, Shader, type TextureSource } from 'pixi.js'
  * calque, applique la formule (spec W3C compositing-and-blending) et écrit
  * dans l'accumulateur jumeau (ping-pong, blend 'none').
  *
- * Simplification structurelle : le backdrop est TOUJOURS opaque (base
- * papier) → co = mix(Cb, B(Cb,Cs), αs), αo = 1.
+ * Tranche 3C : la passe applique la formule COMPLÈTE de la spec (backdrop
+ * d'alpha quelconque, résultat prémultiplié) — strictement identique à
+ * l'ancienne simplification quand le backdrop est opaque (αb = 1), et
+ * désormais juste aussi sur fond masqué (damier). Elle porte en plus le
+ * MASQUE D'ÉCRÊTAGE (Clipping Mask) : l'alpha du calque de base restreint
+ * la source (uClipTex/uClip) ; pour cela les 4 modes natifs existent aussi
+ * dans le shader (un calque écrêté passe toujours par la passe).
  */
 
 export type BlendKind =
@@ -69,6 +74,16 @@ export const ADVANCED_MODE: Readonly<Partial<Record<BlendKind, number>>> = {
   luminosity: 21,
 }
 
+/** Index shader pour TOUS les modes — la passe d'écrêtage fait passer même
+ * les modes natifs par le shader (le masque exige la lecture du backdrop). */
+export const SHADER_MODE = {
+  ...ADVANCED_MODE,
+  multiply: 22,
+  screen: 23,
+  add: 24,
+  normal: 25,
+} as Readonly<Record<BlendKind, number>>
+
 const VERTEX_SRC = /* glsl */ `#version 300 es
   precision highp float;
   in vec2 aPosition;
@@ -92,8 +107,10 @@ const FRAGMENT_SRC = /* glsl */ `#version 300 es
 
   uniform sampler2D uBackdrop;
   uniform sampler2D uSrc;
+  uniform sampler2D uClipTex;
   uniform float uMode;
   uniform float uOpacity;
+  uniform float uClip;
 
   float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 
@@ -155,22 +172,33 @@ const FRAGMENT_SRC = /* glsl */ `#version 300 es
     if (mode == 18) return setLum(setSat(Cs, sat3(Cb)), lum(Cb)); // teinte
     if (mode == 19) return setLum(setSat(Cb, sat3(Cs)), lum(Cb)); // saturation
     if (mode == 20) return setLum(Cs, lum(Cb));              // couleur
-    return setLum(Cb, lum(Cs));                              // luminosité
+    if (mode == 21) return setLum(Cb, lum(Cs));              // luminosité
+    // modes natifs, requis quand la passe sert de masque d'écrêtage
+    if (mode == 22) return Cb * Cs;                          // multiplier
+    if (mode == 23) return Cb + Cs - Cb * Cs;                // superposition
+    if (mode == 24) return min(Cb + Cs, 1.0);                // addition
+    return Cs;                                               // normal
   }
 
   void main() {
     vec4 back = texture(uBackdrop, vUV);
     vec4 src = texture(uSrc, vUV);
-    // backdrop opaque (base papier) ; source prémultipliée → couleur droite
-    vec3 Cb = back.rgb;
-    float as = src.a * uOpacity;
+    // masque d'écrêtage : l'alpha du calque de base restreint la source
+    float mask = mix(1.0, texture(uClipTex, vUV).a, uClip);
+    float as = src.a * uOpacity * mask;
     if (as <= 0.0) {
-      finalColor = vec4(Cb, 1.0);
+      finalColor = back;
       return;
     }
+    // textures prémultipliées → couleurs droites ; formule COMPLÈTE W3C
+    // (backdrop d'alpha quelconque) : identique à l'ancienne simplification
+    // quand αb = 1 (base papier), juste aussi sur fond masqué (damier)
+    float ab = back.a;
+    vec3 Cb = back.rgb / max(ab, 1e-6);
     vec3 Cs = src.rgb / max(src.a, 1e-6);
     vec3 B = blendAdvanced(Cb, clamp(Cs, 0.0, 1.0), int(uMode + 0.5));
-    finalColor = vec4(mix(Cb, B, as), 1.0);
+    vec3 co = as * (1.0 - ab) * Cs + as * ab * B + (1.0 - as) * ab * Cb;
+    finalColor = vec4(co, as + ab * (1.0 - as));
   }
 `
 
@@ -194,9 +222,12 @@ export class BlendPass {
       resources: {
         uBackdrop: backdrop,
         uSrc: src,
+        // sampler toujours lié : blanc opaque = masque neutre (uClip = 0)
+        uClipTex: Texture.WHITE.source,
         blendUniforms: {
           uMode: { value: 0, type: 'f32' },
           uOpacity: { value: 1, type: 'f32' },
+          uClip: { value: 0, type: 'f32' },
         },
       },
     })
@@ -208,12 +239,26 @@ export class BlendPass {
     this.mesh.state.depthTest = false
   }
 
-  /** Prépare la passe : backdrop courant, mode, opacité, taille écran. */
-  set(backdrop: TextureSource, mode: number, opacity: number, w: number, h: number): void {
+  /** Prépare la passe : backdrop courant, mode, opacité, taille écran,
+   * et masque d'écrêtage éventuel (alpha du calque de base). */
+  set(
+    backdrop: TextureSource,
+    mode: number,
+    opacity: number,
+    w: number,
+    h: number,
+    clip: TextureSource | null = null,
+  ): void {
     this.mesh.shader!.resources.uBackdrop = backdrop
-    const u = (this.mesh.shader!.resources.blendUniforms as { uniforms: { uMode: number; uOpacity: number } }).uniforms
+    this.mesh.shader!.resources.uClipTex = clip ?? Texture.WHITE.source
+    const u = (
+      this.mesh.shader!.resources.blendUniforms as {
+        uniforms: { uMode: number; uOpacity: number; uClip: number }
+      }
+    ).uniforms
     u.uMode = mode
     u.uOpacity = opacity
+    u.uClip = clip ? 1 : 0
     this.mesh.scale.set(w, h)
   }
 }

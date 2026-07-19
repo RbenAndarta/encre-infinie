@@ -32,6 +32,16 @@ export interface LayerPanelHooks {
   onBackgroundPick(): void
   /** Fond de canvas : afficher/masquer (masqué = damier de transparence). */
   onBackgroundToggle(): void
+  // ——— tranche 3C ———
+  /** Bascule le masque d'écrêtage (écrête au calque du dessous). */
+  onClip(id: number): void
+  /** Remplit le calque de la couleur courante (Alpha Lock : recolore). */
+  onFill(id: number): void
+  /** Supprime plusieurs calques (Primary + Secondary) en UN pas d'undo. */
+  onDeleteMany(ids: number[]): void
+  /** Déplace un groupe de calques (Primary + Secondary) vers l'index de
+   * pile donné (0 = fond), ordre relatif préservé. */
+  onMoveGroup(ids: number[], toIndex: number): void
 }
 
 /** Les 25 modes, groupés façon Procreate : [mode, badge, libellé]. */
@@ -105,10 +115,31 @@ export function installLayerPanel(
   const thumbCache = new Map<number, HTMLCanvasElement>()
   const rowCanvases = new Map<number, HTMLCanvasElement>()
 
+  /** Sélection SECONDAIRE (3C, modèle Procreate Primary/Secondary) :
+   * ⌘clic (ou ctrl+clic) ajoute/retire un calque — état de VUE, ni
+   * persisté ni historisé. Le Primary reste le calque actif. */
+  const secondary = new Set<number>()
+  const groupIds = (): number[] => [...new Set([stack.activeId, ...secondary])]
+  const inGroup = (id: number): boolean =>
+    secondary.size > 0 && (secondary.has(id) || id === stack.activeId)
+
   const header = document.createElement('div')
   header.className = 'entete'
   const title = document.createElement('span')
   title.textContent = 'Calques'
+  // indicateur de sélection multiple : visible dès qu'un Secondary existe,
+  // cliquer = tout désélectionner (jamais d'état sans indicateur ni sortie)
+  const selChip = document.createElement('button')
+  selChip.className = 'sel-chip'
+  selChip.style.display = 'none'
+  selChip.title =
+    'Calques sélectionnés (⌘clic sur une rangée : ajouter/retirer). Cliquer pour tout désélectionner.'
+  selChip.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    secondary.clear()
+    refresh()
+  })
   // indicateur Solo : visible dès qu'un Solo est actif, cliquer = sortir
   const soloChip = document.createElement('button')
   soloChip.className = 'solo-chip'
@@ -127,7 +158,7 @@ export function installLayerPanel(
     e.preventDefault()
     hooks.onAdd()
   })
-  header.append(title, soloChip, addBtn)
+  header.append(title, selChip, soloChip, addBtn)
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
@@ -248,9 +279,23 @@ export function installLayerPanel(
   const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
   const lockBtn = menuItem('Alpha Lock', (id) => hooks.onAlphaLock(id))
   lockBtn.title = 'Ne peindre que sur l’encre déjà posée du calque'
+  const clipBtn = menuItem('Masque d’écrêtage', (id) => hooks.onClip(id))
+  clipBtn.title =
+    'Écrête ce calque à l’encre du calque en dessous (façon Procreate) — indisponible sur la rangée du bas'
+  const fillBtn = menuItem('Remplir le calque', (id) => hooks.onFill(id))
+  fillBtn.title =
+    'Remplit de la couleur courante — Alpha Lock actif : recolore l’encre existante, sinon remplit la vue'
   menuItem('Solo — afficher seul (re-cliquer : sortir)', (id) => hooks.onSolo(id))
   menuItem('Vider le calque', (id) => hooks.onClear(id))
-  const delBtn = menuItem('Supprimer', (id) => hooks.onDelete(id))
+  const delBtn = menuItem('Supprimer', (id) => {
+    // clic droit sur un calque de la sélection multiple : tout supprimer
+    // en UN pas d'undo ; sinon, suppression simple
+    if (inGroup(id)) {
+      const ids = groupIds()
+      secondary.clear()
+      hooks.onDeleteMany(ids)
+    } else hooks.onDelete(id)
+  })
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
   // clic ailleurs : fermer popover blend + menu (early-return : le départ
@@ -266,9 +311,21 @@ export function installLayerPanel(
     const row = document.createElement('div')
     row.className = 'rangée'
     if (rec.id === stack.activeId) row.classList.add('actif')
+    if (secondary.has(rec.id)) row.classList.add('secondaire')
     if (!stack.effVisible(rec)) row.classList.add('masque')
     row.title =
-      'Clic : activer — glisser : réordonner — double-clic nom : renommer — clic droit : options — S : solo — α : verrou alpha'
+      'Clic : activer — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options'
+
+    // calque écrêté (effectif) : rangée décalée + flèche vers sa base,
+    // le langage visuel Procreate du Clipping Mask
+    let clipArrow: HTMLSpanElement | null = null
+    if (stack.isClipped(rec.id)) {
+      row.classList.add('clippe')
+      clipArrow = document.createElement('span')
+      clipArrow.className = 'clip-fleche'
+      clipArrow.textContent = '↓'
+      clipArrow.title = 'Écrêté à l’encre du calque du dessous (clic droit : désactiver)'
+    }
 
     const vig = document.createElement('div')
     vig.className = 'vignette'
@@ -395,13 +452,18 @@ export function installLayerPanel(
       e.preventDefault()
       e.stopPropagation()
       menuFor = rec.id
+      const multi = inGroup(rec.id)
       delBtn.disabled = total <= 1
+      delBtn.textContent = multi ? `Supprimer la sélection (${groupIds().length})` : 'Supprimer'
       dupBtn.disabled = total >= MAX_LAYERS
       mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
       lockBtn.textContent = rec.alphaLock ? 'Alpha Lock ✓ (désactiver)' : 'Alpha Lock'
+      clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
+      clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
+      fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (Alpha Lock)' : 'Remplir le calque'
       menu.style.display = 'block'
       menu.style.left = `${Math.min(e.clientX, innerWidth - 190)}px`
-      menu.style.top = `${Math.min(e.clientY, innerHeight - 170)}px`
+      menu.style.top = `${Math.min(e.clientY, innerHeight - 210)}px`
     })
 
     // clic = activer ; glisser verticalement = réordonner (façon Procreate).
@@ -412,6 +474,16 @@ export function installLayerPanel(
       if (e.button !== 0) return
       e.stopPropagation()
       closeFloats() // naviguer dans les rangées referme les popovers
+      // ⌘clic (ou ctrl+clic hors macOS) : sélection SECONDAIRE — le
+      // Primary (calque actif) ne se désélectionne pas ainsi
+      if (e.metaKey || e.ctrlKey) {
+        if (rec.id !== stack.activeId) {
+          if (secondary.has(rec.id)) secondary.delete(rec.id)
+          else secondary.add(rec.id)
+          refresh()
+        }
+        return
+      }
       const pid = e.pointerId
       const startY = e.clientY
       let dragging = false
@@ -437,20 +509,29 @@ export function installLayerPanel(
         if (ev.pointerId !== pid) return
         cleanup()
         if (!dragging) {
+          // clic simple : Primary + sortie de la sélection multiple
+          const hadSel = secondary.size > 0
+          secondary.clear()
           hooks.onActivate(rec.id)
+          if (hadSel && rec.id === stack.activeId) refresh() // onActivate n'a rien rafraîchi
           return
         }
         // déplacement en rangées entières ; affichage haut-première →
         // index de pile = total-1-displayIndex
         const delta = Math.round((ev.clientY - startY) / rowH)
         const newDisplay = Math.max(0, Math.min(total - 1, displayIndex + delta))
-        if (newDisplay !== displayIndex) hooks.onMoveTo(rec.id, total - 1 - newDisplay)
+        if (newDisplay === displayIndex) return
+        // glisser une rangée de la sélection multiple = déplacer le GROUPE
+        // (Primary + Secondary, façon Procreate), ordre relatif préservé
+        if (inGroup(rec.id)) hooks.onMoveGroup(groupIds(), total - 1 - newDisplay)
+        else hooks.onMoveTo(rec.id, total - 1 - newDisplay)
       }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancel)
     })
 
+    if (clipArrow) row.append(clipArrow)
     row.append(vig, name)
     if (soloBtn) row.append(soloBtn)
     if (alockBtn) row.append(alockBtn)
@@ -498,6 +579,13 @@ export function installLayerPanel(
     renamers.clear()
     const list = stack.layers()
     soloChip.style.display = stack.soloId === null ? 'none' : ''
+    // sélection secondaire : purge des ids disparus et du Primary (il ne
+    // peut pas être Secondary), puis chip d'état
+    for (const id of [...secondary]) {
+      if (id === stack.activeId || !list.some((l) => l.id === id)) secondary.delete(id)
+    }
+    selChip.style.display = secondary.size === 0 ? 'none' : ''
+    selChip.textContent = `Sélection : ${secondary.size + 1} — annuler`
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
       if (!list.some((l) => l.id === id)) thumbCache.delete(id)

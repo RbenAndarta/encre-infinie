@@ -126,8 +126,29 @@ ordonné) ; fond de canvas / Fill Layer.
 
 ### Tranche C — Sélections inter-calques
 
-Clipping Mask ; sélection Primary/Secondary ; Cut/Copy & Paste → nouveau
-calque ; groupes (si le besoin se confirme).
+**3C LIVRÉE (2026-07-19, testée au pixel, à valider par Reda)** :
+- **Clipping Mask** : drapeau `clip` positionnel (rangée du bas jamais
+  écrêtée ; base = premier calque non-écrêté dessous ; chaîne = calques
+  `clip` consécutifs). Rendu : le calque écrêté passe TOUJOURS par la passe
+  shader (les 4 modes natifs y ont des index 22-25), source × alpha de
+  `clipTex` (copie du calque de base, RT paresseuse). Le shader applique la
+  formule W3C complète (backdrop d'alpha quelconque, prémultiplié) —
+  bit-exact avec l'ancien quand le backdrop est opaque. Solo = calque brut ;
+  champ lointain = approximé normal NON-écrêté (comme les blend modes).
+  UI : rangée indentée + flèche ↓, menu clic droit (désactivé rangée du bas).
+- **Primary/Secondary** : ⌘clic = sélection secondaire (bleu sombre), chip
+  « Sélection : N — annuler », glisser = déplacement groupé (op
+  `layer-reorder`), « Supprimer la sélection (N) » en UN pas d'undo (`batch`).
+- **Cut/Copy → nouveau calque** : barre de sélection flottante + ⌘C/⌘X →
+  calque « De la sélection » au-dessus de l'actif (op `layer-paste`).
+- **Fill Layer** : trait-rectangle 2 points embout `flat` (un quad, net à
+  tout zoom) — Alpha Lock actif : emprise d'encre, tracé alphaLocked
+  (recolore l'encre) ; sinon : la VUE courante (adaptation canvas infini).
+
+Approximations connues à faire juger : fusion vers le bas d'un calque
+écrêté = le masque n'est PAS cuit (vectoriel assumé) ; écrêtage non
+appliqué dans le champ lointain. Groupes de calques : SEULEMENT si le
+besoin se confirme avec Reda.
 
 ## 3. Garde-fous (leçons)
 

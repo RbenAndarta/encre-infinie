@@ -353,6 +353,21 @@
         margin-left: auto;
         margin-right: 6px;
       }
+      /* chip « Sélection : N » (Primary/Secondary, 3C) */
+      #calques .entete .sel-chip {
+        width: auto;
+        height: 22px;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 0 8px;
+        background: var(--surface-haute);
+        color: var(--texte);
+        margin-left: auto;
+        margin-right: 6px;
+      }
+      #calques .entete .sel-chip + .solo-chip {
+        margin-left: 0;
+      }
       #toast {
         position: fixed;
         top: 56px;
@@ -407,6 +422,25 @@
         background: var(--accent);
       }
       #calques .rangée.actif .nom {
+        color: #fff;
+      }
+      /* sélection SECONDAIRE (⌘clic) : bleu sombre, façon Procreate */
+      #calques .rangée.secondaire {
+        background: rgba(47, 110, 224, 0.3);
+        border-color: var(--accent);
+      }
+      /* calque écrêté : rangée décalée + flèche vers sa base */
+      #calques .rangée.clippe {
+        margin-left: 16px;
+      }
+      #calques .rangée .clip-fleche {
+        color: var(--texte-doux);
+        font-size: 13px;
+        flex: none;
+        margin-right: -4px;
+        user-select: none;
+      }
+      #calques .rangée.actif .clip-fleche {
         color: #fff;
       }
       #calques .rangée.glisse {
@@ -604,6 +638,32 @@
         background: var(--surface);
       }
 
+      /* ————— Barre de sélection (lasso actif, 3C) ————— */
+      #selection-bar {
+        position: fixed;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        gap: 6px;
+        background: var(--charbon);
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        padding: 6px;
+        z-index: 20;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+        user-select: none;
+      }
+      #selection-bar button {
+        padding: 6px 12px;
+        font-size: 12px;
+        background: var(--surface);
+      }
+      #selection-bar button:hover {
+        background: var(--surface-haute);
+      }
+
       /* ————— Divers ————— */
       #hint {
         position: fixed;
@@ -692,12 +752,24 @@
     <div id="blend-pop"></div>
     <div id="calque-menu"></div>
     <div id="toast"></div>
+    <!-- Barre de sélection (3C) : visible quand un lasso est validé — le
+         « Copy & Paste » de la barre de sélection Procreate. -->
+    <div id="selection-bar">
+      <button id="btn-sel-copier" title="Copier la sélection vers un nouveau calque (⌘C)">
+        Copier → calque
+      </button>
+      <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
+        Couper → calque
+      </button>
+      <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
+    </div>
     <div id="hint">
       pincer / ctrl+molette : zoom &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp;
       1-6 : couleurs &nbsp;·&nbsp; p/b/t/h : brosses &nbsp;·&nbsp; e : gomme
-      &nbsp;·&nbsp; s/v : lasso &nbsp;·&nbsp; L : calques &nbsp;·&nbsp; C :
-      couleurs &nbsp;·&nbsp; ⌘Z/⇧⌘Z : annuler/rétablir &nbsp;·&nbsp; k : verrou
-      épaisseur &nbsp;·&nbsp; d : debug
+      &nbsp;·&nbsp; s/v : lasso &nbsp;·&nbsp; ⌘C/⌘X : sélection → calque
+      &nbsp;·&nbsp; L : calques &nbsp;·&nbsp; ⌘clic rangée : sélection multiple
+      &nbsp;·&nbsp; C : couleurs &nbsp;·&nbsp; ⌘Z/⇧⌘Z : annuler/rétablir
+      &nbsp;·&nbsp; k : verrou épaisseur &nbsp;·&nbsp; d : debug
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

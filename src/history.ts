@@ -19,6 +19,15 @@ export type HistoryOp =
   | { type: 'layer-blend'; layerId: number; from: BlendKind; to: BlendKind }
   | { type: 'layer-duplicate'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-merge'; rec: LayerRec; index: number; srcIds: number[]; newIds: number[] }
+  // ——— tranche 3C ———
+  | { type: 'layer-clip'; layerId: number; to: boolean }
+  /** Réordonnancement complet (déplacement groupé Primary/Secondary) :
+   * l'ordre AVANT et APRÈS, en ids bas → haut. */
+  | { type: 'layer-reorder'; before: number[]; after: number[] }
+  /** Copier/Couper la sélection vers un nouveau calque (cutIds vide = copie). */
+  | { type: 'layer-paste'; rec: LayerRec; index: number; newIds: number[]; cutIds: number[] }
+  /** Groupe d'opérations = UN pas d'annulation (suppression multiple…). */
+  | { type: 'batch'; ops: HistoryOp[] }
 
 export interface HistoryHooks {
   removeStroke(id: number): void
@@ -29,6 +38,8 @@ export interface HistoryHooks {
   layerMove(from: number, to: number): void
   layerOpacity(id: number, v: number): void
   layerBlend(id: number, b: BlendKind): void
+  layerClip(id: number, v: boolean): void
+  layerReorder(order: number[]): void
 }
 
 export class History {
@@ -115,6 +126,31 @@ export class History {
           for (const id of op.newIds) this.hooks.restoreStroke(id)
           for (const id of op.srcIds) this.hooks.removeStroke(id)
           this.hooks.layerRemove(op.rec.id)
+        }
+        break
+      case 'layer-clip':
+        this.hooks.layerClip(op.layerId, inverse ? !op.to : op.to)
+        break
+      case 'layer-reorder':
+        this.hooks.layerReorder(inverse ? op.before : op.after)
+        break
+      case 'layer-paste':
+        if (inverse) {
+          for (const id of op.newIds) this.hooks.removeStroke(id)
+          this.hooks.layerRemove(op.rec.id)
+          for (const id of op.cutIds) this.hooks.restoreStroke(id)
+        } else {
+          for (const id of op.cutIds) this.hooks.removeStroke(id)
+          this.hooks.layerRestore(op.rec, op.index)
+          for (const id of op.newIds) this.hooks.restoreStroke(id)
+        }
+        break
+      case 'batch':
+        // l'inverse d'une séquence = les inverses en ordre INVERSE (LIFO)
+        if (inverse) {
+          for (let i = op.ops.length - 1; i >= 0; i--) this.apply(op.ops[i]!, true)
+        } else {
+          for (const o of op.ops) this.apply(o, false)
         }
         break
     }

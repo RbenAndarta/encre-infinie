@@ -9,7 +9,7 @@ import {
   type Renderer,
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
-import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, type BlendKind } from './blendmodes'
+import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
@@ -39,6 +39,11 @@ export interface LayerRec {
   blend: BlendKind
   /** Alpha Lock : les tracés ne peignent que sur l'encre existante. */
   alphaLock?: boolean
+  /** Masque d'écrêtage (3C) : le calque n'est visible que sur l'encre du
+   * calque de base en dessous (premier non-écrêté). Le drapeau est POSÉ sur
+   * le calque ; l'effet est POSITIONNEL (rangée du bas = jamais écrêtée,
+   * redevient actif dès qu'un calque repasse dessous — façon Procreate). */
+  clip?: boolean
 }
 
 /** Nombre max de calques. La mémoire de composition est CONSTANTE quel
@@ -112,6 +117,9 @@ export class LayerStack {
   private blendPass: BlendPass | null = null
   /** Damier de transparence sous l'accumulateur (fond de canvas masqué). */
   private checker: TilingSprite | null = null
+  /** Masque d'écrêtage : copie du calque de BASE de la chaîne courante
+   * (alpha lu par la passe de fusion). Paresseux — zéro coût sans écrêtage. */
+  private clipTex: RenderTexture | null = null
   /** Parent du quad de fusion (même règle de racine que blitRoot). */
   private blendRoot = new Container()
   private accumSprite: Sprite | null = null
@@ -144,10 +152,36 @@ export class LayerStack {
     return this.orderById.get(id) ?? -1
   }
 
-  /** Opacité effective pour les tuiles : 0 si masqué (Solo compris). */
+  /** Opacité effective pour les tuiles : 0 si masqué (Solo compris). Un
+   * calque écrêté dont la base est masquée est invisible aussi — le champ
+   * lointain approxime l'écrêtage en normal (comme les blend modes, leçon
+   * n°31 : les tuiles ne vivent qu'aux échelles où l'à-peu-près ne ment
+   * pas trop), mais il respecte la visibilité. */
   alphaOf(id: number): number {
     const sc = this.byId.get(id)
-    return sc && this.effVisible(sc.rec) ? sc.rec.opacity : 0
+    if (!sc || !this.effVisible(sc.rec)) return 0
+    if (this.soloId === null && this.isClipped(id)) {
+      const base = this.clipBaseRec(id)
+      if (base && !this.effVisible(base)) return 0
+    }
+    return sc.rec.opacity
+  }
+
+  /** Écrêtage EFFECTIF (positionnel) : drapeau posé ET pas rangée du bas. */
+  isClipped(id: number): boolean {
+    const i = this.orderIndex(id)
+    return i > 0 && this.scenes[i]!.rec.clip === true
+  }
+
+  /** Calque de BASE d'un calque écrêté : premier non-écrêté en dessous
+   * (existe toujours — la rangée du bas n'est jamais écrêtée). */
+  clipBaseRec(id: number): LayerRec | null {
+    let i = this.orderIndex(id)
+    if (i <= 0 || this.scenes[i]!.rec.clip !== true) return null
+    for (i--; i > 0; i--) {
+      if (this.scenes[i]!.rec.clip !== true) break
+    }
+    return this.scenes[i]!.rec
   }
 
   has(id: number): boolean {
@@ -278,6 +312,30 @@ export class LayerStack {
     if (v) this.lockEver = true
     this.syncMode()
     this.onChange?.()
+  }
+
+  setClip(id: number, v: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.clip = v
+    this.syncMode()
+    this.onChange?.()
+  }
+
+  /** Réordonne TOUTE la pile selon une liste d'ids (bas → haut) — undo du
+   * déplacement groupé Primary/Secondary. Refuse une liste incohérente. */
+  reorder(order: number[]): boolean {
+    const next: LayerScene[] = []
+    for (const id of order) {
+      const sc = this.byId.get(id)
+      if (!sc || next.includes(sc)) return false
+      next.push(sc)
+    }
+    if (next.length !== this.scenes.length) return false
+    this.scenes = next
+    this.reindex()
+    this.onChange?.()
+    return true
   }
 
   /** Le document contient des traits verrouillés (dessinés ou chargés) :
@@ -426,6 +484,7 @@ export class LayerStack {
       this.msaaRT!.resize(w, h, res)
       this.accumA!.resize(w, h, res)
       this.accumB?.resize(w, h, res)
+      this.clipTex?.resize(w, h, res)
     }
     // En vue dense (tuiles à l'écran) : base TRANSPARENTE — seuls les
     // meshes (verrouillés, récents) se composent PAR-DESSUS les tuiles,
@@ -443,19 +502,54 @@ export class LayerStack {
     this.accumCur = 0
     const accums = (): [RenderTexture, RenderTexture | null] =>
       this.accumCur === 0 ? [this.accumA!, this.accumB] : [this.accumB!, this.accumA]
+    // Écrêtage : hors champ lointain (approximé en normal, comme les blend
+    // modes — leçon n°31, l'à-peu-près réservé aux échelles où il ne ment
+    // pas trop) et hors Solo (le calque isolé se montre BRUT).
+    const clipOn = !this.farMode && this.soloId === null
+    /** Le masque (clipTex) contient la base VIVANTE de la chaîne courante. */
+    let maskValid = false
     let first = true
-    for (const sc of this.scenes) {
+    for (let i = 0; i < this.scenes.length; i++) {
+      const sc = this.scenes[i]!
+      const isClip = clipOn && i > 0 && sc.rec.clip === true
+      // tout calque non-écrêté ouvre une nouvelle chaîne potentielle
+      if (!isClip) maskValid = false
       if (!this.effVisible(sc.rec) || sc.rec.opacity <= 0) continue
       // Calque sans le moindre contenu à dessiner (chunks cachés/vides,
-      // pas de meshes, pas de trait en cours) : sauter ses DEUX passes
-      // plein écran — une passe MSAA par calque vide, c'est le « lag au
-      // dézoom profond » ressenti par Reda.
-      const liveHere = this.live !== null && this.live.parent === sc.root && this.live.visible
-      const chunksToDraw = sc.chunks.layer.visible && sc.chunks.layer.children.length > 0
-      if (!chunksToDraw && sc.meshes.children.length === 0 && !liveHere) continue
+      // pas de meshes, pas de trait en cours) : sauter ses passes plein
+      // écran — une passe MSAA par calque vide, c'est le « lag au dézoom
+      // profond » ressenti par Reda.
+      if (!this.sceneDrawable(sc)) continue
+      // base masquée ou vide → sa chaîne écrêtée n'a aucun support
+      if (isClip && !maskValid) continue
       renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
+      // Base d'une chaîne écrêtée : copier son contenu BRUT dans le masque
+      // AVANT son blit (l'opacité du calque ne rogne pas le masque).
+      if (!isClip && clipOn && this.chainAbove(i)) {
+        this.ensureClipTex()
+        this.blitSprite!.alpha = 1
+        this.blitSprite!.blendMode = 'normal'
+        renderer.render({ container: this.blitRoot, target: this.clipTex!, clear: true, clearColor: [0, 0, 0, 0] })
+        maskValid = true
+      }
       const blend: BlendKind = this.farMode ? 'normal' : sc.rec.blend
-      if (NATIVE_BLENDS.has(blend)) {
+      if (isClip) {
+        // Calque écrêté : TOUS les modes (natifs compris) passent par la
+        // passe de fusion — le masque exige la lecture du backdrop.
+        this.ensureAdvanced(w, h, res)
+        if (first) {
+          renderer.render({ container: this.nothing, target: accums()[0], clear: true, clearColor: base })
+        }
+        const [cur] = accums()
+        this.blendPass!.set(cur.source, SHADER_MODE[blend], sc.rec.opacity, w, h, this.clipTex!.source)
+        this.accumCur = this.accumCur === 0 ? 1 : 0
+        renderer.render({
+          container: this.blendRoot,
+          target: accums()[0],
+          clear: true,
+          clearColor: [0, 0, 0, 0],
+        })
+      } else if (NATIVE_BLENDS.has(blend)) {
         this.blitSprite!.alpha = sc.rec.opacity
         this.blitSprite!.blendMode = blend as 'normal' | 'multiply' | 'screen' | 'add'
         renderer.render({
@@ -472,7 +566,7 @@ export class LayerStack {
           renderer.render({ container: this.nothing, target: accums()[0], clear: true, clearColor: base })
         }
         const [cur] = accums()
-        this.blendPass!.set(cur.source, ADVANCED_MODE[blend] ?? 0, sc.rec.opacity, w, h)
+        this.blendPass!.set(cur.source, ADVANCED_MODE[blend] ?? 0, sc.rec.opacity, w, h, null)
         this.accumCur = this.accumCur === 0 ? 1 : 0
         renderer.render({
           container: this.blendRoot,
@@ -588,6 +682,36 @@ export class LayerStack {
     for (let i = 0; i < this.scenes.length; i++) this.orderById.set(this.scenes[i]!.rec.id, i)
   }
 
+  /** Le calque a-t-il quelque chose à dessiner cette frame ? */
+  private sceneDrawable(sc: LayerScene): boolean {
+    const liveHere = this.live !== null && this.live.parent === sc.root && this.live.visible
+    const chunksToDraw = sc.chunks.layer.visible && sc.chunks.layer.children.length > 0
+    return chunksToDraw || sc.meshes.children.length > 0 || liveHere
+  }
+
+  /** Y a-t-il, juste au-dessus de la scène i, une chaîne écrêtée qui va
+   * réellement se dessiner ? (borne la copie du masque aux frames utiles) */
+  private chainAbove(i: number): boolean {
+    for (let k = i + 1; k < this.scenes.length; k++) {
+      const sc = this.scenes[k]!
+      if (sc.rec.clip !== true) return false
+      if (this.effVisible(sc.rec) && sc.rec.opacity > 0 && this.sceneDrawable(sc)) return true
+    }
+    return false
+  }
+
+  /** RT du masque d'écrêtage — allouée au premier usage, jamais détruite
+   * en cours de session (pool partagé, méta-piège n°6). */
+  private ensureClipTex(): void {
+    if (this.clipTex) return
+    this.clipTex = RenderTexture.create({
+      width: this.renderer.screen.width,
+      height: this.renderer.screen.height,
+      resolution: this.renderer.resolution,
+      dynamic: true,
+    })
+  }
+
   private makeScene(rec: LayerRec): LayerScene {
     const root = new Container()
     const chunks = new ChunkField(this.strokes, this.tessellate)
@@ -607,7 +731,7 @@ export class LayerStack {
       this.scenes[0]!.rec.blend !== 'normal' ||
       this.lockEver ||
       !this.background.visible ||
-      this.scenes.some((sc) => sc.rec.alphaLock === true)
+      this.scenes.some((sc) => sc.rec.alphaLock === true || sc.rec.clip === true)
     this.composite = wantComposite
     this.host.removeChildren()
     if (wantComposite) {
