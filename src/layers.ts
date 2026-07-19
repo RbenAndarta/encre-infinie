@@ -384,6 +384,23 @@ export class LayerStack {
   }
   private lockEver = false
 
+  /** Le document contient de la GOMME PIXEL (dessinée, chargée ou copiée).
+   * Son mécanisme est le DEPTH BUFFER : la bande de gomme écrit sa
+   * profondeur avant l'opaque, et les traits plus anciens sont rejetés là
+   * où elle passe. Or le chemin direct rend dans le backbuffer, qui n'offre
+   * pas ce tampon — la gomme n'y fait alors RIEN, en silence.
+   * MESURÉ (bug trouvé par Reda via une fusion) : sur un document à UN
+   * calque, un coup de gomme n'ouvrait aucun trou ; ajouter un calque —
+   * donc basculer en composite — le faisait apparaître aussitôt. Même
+   * raison que `lockEver` pour l'Alpha Lock : la fonction exige un render
+   * target par calque, donc le composite. */
+  notifyEraseContent(): void {
+    if (this.eraseEver) return
+    this.eraseEver = true
+    this.syncMode()
+  }
+  private eraseEver = false
+
   /** Aperçu de couleur du fond PENDANT un drag du sélecteur : compose()
    * lit bgRGBA par frame, l'aperçu est gratuit — AUCUNE notification
    * (pas de refresh du panneau par pointermove, revue hot-path). */
@@ -856,6 +873,7 @@ export class LayerStack {
       this.scenes[0]!.rec.opacity < 1 ||
       this.scenes[0]!.rec.blend !== 'normal' ||
       this.lockEver ||
+      this.eraseEver ||
       !this.background.visible ||
       this.scenes.some((sc) => sc.rec.alphaLock === true || sc.rec.clip === true)
     this.composite = wantComposite

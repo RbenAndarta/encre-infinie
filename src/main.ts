@@ -1377,6 +1377,8 @@ function endStroke(): void {
       liveLocked,
     )
     if (liveLocked) stack.notifyLockedContent()
+    // la gomme pixel exige le depth buffer, donc un render target par calque
+    if (liveIsErase) stack.notifyEraseContent()
     rec.epoch = epoch
     mountStroke(rec)
     if (rec.mesh) mounted.push(rec)
@@ -1520,6 +1522,7 @@ const persist = new Persistence((id) => {
         const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
         addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false)
         if (r.alock) stack.notifyLockedContent()
+        if (r.erase) stack.notifyEraseContent()
       }
       // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
       // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
@@ -1666,14 +1669,10 @@ const panel = installLayerPanel(stack, {
       toast('Fusion impossible : le calque du dessous est écrêté — le contenu fusionné serait masqué par sa base alors qu’il ne l’est pas')
       return
     }
-    // GOMME PIXEL : mesuré, une gomme migrée par la fusion cesse d'agir (le
-    // trou qu'elle avait ouvert se referme). Le visuel n'est donc pas
-    // préservé. Tant que la cause n'est pas traitée (chantier « la gomme
-    // survit à la fusion »), on refuse plutôt que de reboucher son travail.
-    if (strokes.some((s) => s.layerId === id && !s.deleted && s.erase)) {
-      toast('Fusion impossible : ce calque contient des coups de gomme, qui seraient perdus à la fusion')
-      return
-    }
+    // (La gomme survit désormais à la fusion : sa disparition venait du
+    // retour au chemin DIRECT quand il ne restait qu'un calque, où le
+    // backbuffer n'offre pas de depth buffer. `notifyEraseContent` force le
+    // composite dès qu'il existe un coup de gomme — voir layers.ts.)
     // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
     const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
