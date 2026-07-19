@@ -265,9 +265,11 @@ Dernier point corrigé : `deleteLayer` touche toute la pile quand on
 supprime le calque EN SOLO (la réaffichage général écrivait `root.visible`
 partout) — la propriété devient directe au lieu d'émergente. Mesuré.
 
-**QUESTION PRODUIT POUR REDA (pas un bug)** : un basculement de visibilité
-(œil, Solo) **n'est pas annulable par ⌘Z** — aucun appelant depuis
-l'historique. Procreate ne l'annule pas non plus ; à trancher par lui.
+**TRANCHÉ PAR REDA (2026-07-19) : NON — un basculement de visibilité (œil,
+Solo) ne doit PAS être annulable par ⌘Z.** C'est déjà le comportement (aucun
+appelant de `setVisible`/`toggleSolo` depuis l'historique), et il s'aligne
+sur Procreate. Ne pas « corriger » ce manque d'op d'historique : c'est un
+choix, pas un oubli.
 
 **À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
 surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
