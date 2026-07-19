@@ -278,6 +278,10 @@ export class LayerStack {
     if (!sc) return
     sc.rec.visible = v
     this.applyVisibility()
+    // `applyVisibility` écrit sur `sc.root`, la CIBLE même de l'extraction
+    // des vignettes : sans ce touch, le mémo d'intérim ferait traverser le
+    // basculement de l'œil à une vignette périmée (caméra garée).
+    this.touch(id)
     this.onChange?.()
   }
 
@@ -290,6 +294,9 @@ export class LayerStack {
   toggleSolo(id: number): void {
     this.soloId = this.soloId === id ? null : id
     this.applyVisibility()
+    // le Solo change la visibilité EFFECTIVE de TOUTE la pile, pas d'un
+    // seul calque : toutes les vignettes sont à ré-examiner (cf. setVisible)
+    for (const sc of this.scenes) this.touch(sc.rec.id)
     this.onChange?.()
   }
 
@@ -599,6 +606,13 @@ export class LayerStack {
 
   private thumbDirty = new Set<number>()
   private lastThumbAt = 0
+  /** Pose caméra de la dernière capture d'INTÉRIM, par calque. Un calque
+   * bloqué en intérim reste sale exprès ; sans ce mémo il repayait, toutes
+   * les 400 ms et indéfiniment, un contentBounds + une lecture GPU
+   * synchrone — hors chemin pointeur, mais pile dans la fenêtre
+   * INTER-TRAIT d'un croquis en zoom profond, où le readback cale le
+   * pipeline juste au départ du trait suivant (revue de la garde). */
+  private interimPose = new Map<number, { x: number; y: number; z: number }>()
 
   /** Nombre de traits ENCRÉS vivants par calque (gomme exclue). Tenu à
    * jour par main.ts aux trois seuls points où l'appartenance change
@@ -617,9 +631,13 @@ export class LayerStack {
     return (this.ink.get(layerId) ?? 0) <= 0
   }
 
-  /** Contenu du calque modifié → vignette à rafraîchir. */
+  /** Contenu du calque modifié → vignette à rafraîchir. Le mémo d'intérim
+   * tombe avec : la pose caméra n'a peut-être pas bougé, mais le CONTENU
+   * si — sans cet oubli, un trait dessiné en zoom profond ne rafraîchirait
+   * plus jamais sa vignette. */
   touch(layerId: number): void {
     this.thumbDirty.add(layerId)
+    this.interimPose.delete(layerId)
   }
 
   touchAll(): void {
@@ -656,8 +674,23 @@ export class LayerStack {
       const sc = this.byId.get(id)
       if (!sc) {
         this.thumbDirty.delete(id)
+        this.interimPose.delete(id)
         continue
       }
+      // Calque MASQUÉ (œil décoché ou écarté par un Solo) : `sc.root.visible`
+      // est faux, et l'extraction Pixi ne rend alors RIEN — mesuré : une
+      // vignette pleine passe à blanc puis revient au ré-affichage. Capturer
+      // ici afficherait donc « calque vide » d'un calque qui a du contenu
+      // (leçon n°43). On garde la dernière bonne vignette, le calque reste
+      // sale et se recapture au ré-affichage. Sortie O(1), avant tout coût.
+      if (!this.effVisible(sc.rec)) continue
+      // Extrait d'intérim DÉJÀ pris sous cette pose caméra exacte, contenu
+      // inchangé depuis (touch() oublie le mémo) : refaire la capture
+      // donnerait le pixel identique. On sort avant contentBounds ET avant
+      // la lecture GPU. `allow` garantit déjà la caméra au repos, la
+      // comparaison est donc exacte et O(1).
+      const pose = this.interimPose.get(id)
+      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom) continue
       const box = sc.chunks.contentBounds()
       if (!box) {
         // Pas de bornes de chunks ≠ calque vide : un trait pas encore
@@ -715,7 +748,10 @@ export class LayerStack {
       this.thumbDirty.delete(id)
       // delete PUIS re-add : le calque repart en FIN de rotation du Set —
       // les autres vignettes sales passent d'abord (pas de famine)
-      if (interim) this.thumbDirty.add(id)
+      if (interim) {
+        this.thumbDirty.add(id)
+        this.interimPose.set(id, { x: camera.x, y: camera.y, z: camera.zoom })
+      } else this.interimPose.delete(id)
       const canvas = this.renderer.extract.canvas({
         target: sc.root,
         frame: new Rectangle(fx, fy, fw, fh),
@@ -724,6 +760,12 @@ export class LayerStack {
         resolution: Math.min(88 / fw, 352 / fh, 4),
       }) as HTMLCanvasElement
       onThumb(id, canvas)
+      // Ce `return` est PORTEUR DE CORRECTION, pas une optimisation : on
+      // vient de muter `thumbDirty` (delete + re-add) PENDANT son itération.
+      // Sémantique des Set : l'élément ré-ajouté repart en fin et SERAIT
+      // revisité par le même itérateur. Traiter plusieurs vignettes par
+      // appel sans revoir ce point ferait boucler à l'infini sur un calque
+      // en intérim, dans une seule frame (revue de la garde).
       return
     }
   }
