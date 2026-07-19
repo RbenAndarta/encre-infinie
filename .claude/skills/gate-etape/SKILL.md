@@ -38,6 +38,20 @@ lisses (LOD), ordre d'empilement stable (rien ne « bouge »), cohérence des
 couleurs entre modes de rendu, console propre. Adapter la liste d'outils
 testés à chaque nouvel outil ajouté.
 
+**Test du point à cheval (demande de Reda, obligatoire)** : un trait opaque
+épais (le « contour »), puis un point SURLIGNEUR à cheval — moitié sur le
+contour, moitié sur le papier nu. Suivre la frontière sur toute l'échelle
+(×1 → ×4096 au moins) : les deux moitiés doivent garder des couleurs
+IDENTIQUES au bit près à tous les paliers (teinte claire sur papier, teinte
+assombrie sur le contour), frontière nette et immobile. Référence validée
+2026-07-19 : 153,179,230 / 101,142,224 constants de ×1 à ×4096.
+
+Pièges de mesure (leçon n°44) : `extract.pixels` n'est fiable qu'en mode
+COMPOSITE (≥ 2 calques — en direct, le papier lit 0,0,0 transparent) ;
+sonder des points MONDE prouvés encrés au repos ; `ticker.stop()` + horloge
+factice pour toute mesure en frames pilotées ; en cas de doute, capture
+d'écran réelle avant de conclure à un bug de rendu.
+
 ## Interdits
 
 - Déclarer une étape finie sur la seule foi de tests automatiques.
