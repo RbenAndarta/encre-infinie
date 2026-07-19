@@ -448,15 +448,21 @@
         background: rgba(255, 255, 255, 0.1);
         flex: none;
       }
-      #calques .rangée .alock {
+      #calques .rangée .mini-solo,
+      #calques .rangée .mini-alock {
+        width: 20px;
+        height: 20px;
+        padding: 0;
         font-size: 11px;
         font-weight: 700;
-        color: var(--accent);
-        flex: none;
-        cursor: help;
-      }
-      #calques .rangée.actif .alock {
+        background: var(--accent);
         color: #fff;
+        flex: none;
+      }
+      #calques .rangée.actif .mini-solo,
+      #calques .rangée.actif .mini-alock {
+        background: #fff;
+        color: var(--accent);
       }
       #calques .rangée.actif .blend {
         background: rgba(255, 255, 255, 0.22);

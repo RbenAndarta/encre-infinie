@@ -264,7 +264,7 @@ export function installLayerPanel(
     if (rec.id === stack.activeId) row.classList.add('actif')
     if (!stack.effVisible(rec)) row.classList.add('masque')
     row.title =
-      'Clic : activer — glisser : réordonner — double-clic nom : renommer — clic droit : options — maintenir la case : Solo'
+      'Clic : activer — glisser : réordonner — double-clic nom : renommer — clic droit : options — S : solo — α : verrou alpha'
 
     const vig = document.createElement('div')
     vig.className = 'vignette'
@@ -284,20 +284,43 @@ export function installLayerPanel(
     blend.className = 'blend'
     blend.textContent = BLENDS.find(([v]) => v === rec.blend)?.[1] ?? 'N'
     blend.title = 'Mode de fusion et opacité du calque'
-    if (rec.alphaLock) {
-      const badge = document.createElement('span')
-      badge.className = 'alock'
-      badge.textContent = 'α'
-      badge.title = 'Alpha Lock actif — ne peint que sur l’encre existante (clic droit pour désactiver)'
-      row.classList.add('verrou-alpha')
-      blend.before(badge)
-    }
     blend.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
       hooks.onActivate(rec.id)
       openBlendPop(rec.id, blend)
     })
+
+    // Indicateurs S (Solo) et α (Alpha Lock) sur la rangée (demande Reda) :
+    // visibles UNIQUEMENT quand la fonction est active — l'indicateur dit
+    // l'état, et le cliquer désactive (jamais d'état sans indicateur ni
+    // sortie, règle UX)
+    let soloBtn: HTMLButtonElement | null = null
+    if (stack.soloId === rec.id) {
+      soloBtn = document.createElement('button')
+      soloBtn.className = 'mini-solo'
+      soloBtn.textContent = 'S'
+      soloBtn.title = 'Solo actif — ce calque est affiché seul (cliquer pour tout réafficher)'
+      soloBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        hooks.onSolo(rec.id)
+      })
+    }
+    let alockBtn: HTMLButtonElement | null = null
+    if (rec.alphaLock) {
+      alockBtn = document.createElement('button')
+      alockBtn.className = 'mini-alock'
+      alockBtn.textContent = 'α'
+      alockBtn.title =
+        'Alpha Lock actif — ne peint que sur l’encre existante (cliquer pour désactiver)'
+      alockBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        hooks.onAlphaLock(rec.id)
+      })
+      row.classList.add('verrou-alpha')
+    }
 
     const vis = document.createElement('input')
     vis.type = 'checkbox'
@@ -424,7 +447,10 @@ export function installLayerPanel(
       window.addEventListener('pointercancel', cancel)
     })
 
-    row.append(vig, name, blend, vis)
+    row.append(vig, name)
+    if (soloBtn) row.append(soloBtn)
+    if (alockBtn) row.append(alockBtn)
+    row.append(blend, vis)
     return row
   }
 
