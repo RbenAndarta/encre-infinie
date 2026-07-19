@@ -193,6 +193,34 @@ géométrie translatée) — chantier à part, pas à empiler pendant le gate.
   meta['thumb:<layerId>'] », avec vérif préalable du cas calque masqué/Solo
   envoyé à l'extraction.
 
+**4e passe — application de `docs/protocole-modif.md` au commit bd7b292
+(2026-07-19, Opus 4.8)**. Ce commit avait été poussé sans garde (le
+protocole venait d'être écrit) : dette soldée par les bancs du §5, tous
+verts. Résultats mesurés, à rejouer tels quels en cas de doute :
+- **Vignettes, les 4 cas** : contenu débordant → CONTENU ; 3× ⌘Z → CONTENU
+  (le cas exact que Reda incriminait) ; caméra très loin → dernière bonne
+  vignette GARDÉE (jamais blanchie) ; zoom profond → extrait d'intérim
+  (72 px) avec calque qui RESTE sale, puis remplacé par le cadrage complet
+  (600 px) et nettoyé au retour en vue globale.
+- **Geste, dense** (`?seed=8000` dézoomé, farMode) : 1269 traits
+  sélectionnés, drag visible 8/8, Échap restaure les 8000 positions au
+  flottant près, 0 trait laissé `dragging`.
+- **Geste, legacy** (`?legacy=1`) : drag 8/8, Échap restaure, drag normal
+  lâché conservé ET annulable par ⌘Z.
+- **Chunks/recuisson** au zoom log2 FRACTIONNAIRE (1,3 — la bande des
+  ~28 % où l'ancienne ligne `tessDetail` bouclait) : `perf.chunks` retombe
+  de 2,70 à 0,10 ms et reste plat ; « un trait de plus » ne relance rien.
+  C'est la preuve par la mesure que la régression n°50 est bien éteinte.
+- **Chaîne d'affichage des vignettes** (maillon jamais testé avant) : le
+  canvas RÉELLEMENT affiché dans la rangée du panneau est lu au pixel —
+  après dessin puis 4 déplacements successifs dans la même zone (le geste
+  décrit par Reda), il contient toujours l'encre (~1460 px opaques). Le
+  signalement « les traits déplacés disparaissent de la vignette » NE SE
+  REPRODUIT PAS sur ce build ; sa capture datait d'avant bd7b292.
+
+Reste dû sur ce commit : le verdict de la garde (relancée deux fois, muette
+à ce stade). Aucun commit `src/` ne doit partir avant sa réponse.
+
 **À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
 surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
 disparu, le diagnostic tombe et il faut rouvrir avec sa scène exacte.
