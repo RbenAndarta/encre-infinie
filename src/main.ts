@@ -721,7 +721,11 @@ function selectByLasso(poly: number[]): void {
   for (const s of selectionCandidates(poly)) {
     // sélection scopée au calque ACTIF (comme la gomme) ; les traits de
     // gomme pixel sont invisibles → jamais sélectionnables
-    if (s.deleted || s.erase || s.layerId !== stack.activeId) continue
+    // Portée du lasso : le GROUPE de calques sélectionnés (Primary +
+    // Secondary), pour que la transformation s'applique à tous — spec
+    // Procreate §Organize. Le dessin et la gomme restent, eux, sur le seul
+    // Primary. Les traits de gomme pixel sont invisibles → jamais pris.
+    if (s.deleted || s.erase || !stack.inSelectionGroup(s.layerId)) continue
     const n = s.points.length / 3
     const step = Math.max(1, Math.floor(n / 10))
     for (let i = 0; i < n; i += step) {
@@ -1583,15 +1587,31 @@ const panel = installLayerPanel(stack, {
     if (idx <= 0) return
     const below = stack.layers()[idx - 1]!
     clearSelection()
+    // ÉCRÊTAGE CUIT DANS LES TRAITS. Le drapeau `clip` vit sur le CALQUE :
+    // fusionner le faisait disparaître avec lui et les traits débordaient
+    // de leur base — la fusion altérait le dessin en silence, alors que son
+    // contrat est « visuel préservé » (bug trouvé par Reda). On le rabat
+    // donc au niveau du TRAIT via le verrou alpha, qui a exactement la même
+    // sémantique un cran plus bas : ne déposer d'encre que là où le calque
+    // en a déjà. Les traits migrés étant dessinés APRÈS ceux de la base
+    // (ids en tête), l'alpha de destination au moment du tracé EST celui de
+    // la base. Rien n'est cuit en raster : ça reste vectoriel et valable à
+    // tout zoom.
+    // Exception : si la destination est elle-même écrêtée, les deux calques
+    // appartiennent à la MÊME chaîne et partagent la même base — la fusion
+    // est alors ordinaire, le calque fusionné gardant son propre `clip`.
+    const bakeClip = stack.isClipped(id) && !stack.isClipped(below.id)
     // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
     const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
     const newIds: number[] = []
     for (const s of src) {
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase, s.alphaLocked)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase, s.alphaLocked || bakeClip)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
+    // le blend DST_ALPHA du verrou exige un render target par calque
+    if (bakeClip) stack.notifyLockedContent()
     const srcIds = src.map((s) => s.id)
     for (const sid of srcIds) removeStroke(sid)
     const res = stack.deleteLayer(id)
