@@ -45,4 +45,10 @@ export interface StrokeRec {
   /** Marquage de visibilité de la passe courante. */
   epoch: number
   queued: boolean
+  /** Déplacement au lasso EN COURS (3C) : le trait quitte le champ de
+   * chunks le temps du geste et vit sur un mesh individuel qui suit la
+   * pointe. Sans ça, chaque pointermove le retirait/réinsérait dans le
+   * chunk avec un fondu de naissance qui redémarre → invisible pendant
+   * tout le déplacement (« la sélection est vide », retour Reda). */
+  dragging: boolean
 }

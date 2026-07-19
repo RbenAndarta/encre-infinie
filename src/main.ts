@@ -183,7 +183,9 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   if (geo.indexCount === 0) return
   // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
   // démontage (le chunk est résident) — dans le champ du calque du trait.
-  if (useChunks && !s.locked) {
+  // Un trait en cours de DÉPLACEMENT est exclu : il vit sur un mesh qui
+  // suit la pointe (sinon, fondu de naissance redémarré à chaque frame).
+  if (useChunks && !s.locked && !s.dragging) {
     const field = stack.fieldFor(s.layerId)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
@@ -231,6 +233,7 @@ function refreshVisible(): void {
       if (s.locked) return // traités à part (taille écran constante)
       if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
       s.epoch = epoch
+      if (s.dragging) return // mesh temporaire du déplacement : jamais remis en file
       if (!s.queued && !(useChunks ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
         s.queued = true
         mountQueue.push(s)
@@ -486,6 +489,7 @@ function removeStroke(id: number): void {
   if (s.deleted) return
   s.deleted = true
   index.remove(id)
+  if (!s.erase) stack.noteInk(s.layerId, -1)
   if (useChunks) stack.fieldFor(s.layerId).remove(id)
   unmountStroke(s)
   const mi = mounted.indexOf(s)
@@ -502,6 +506,7 @@ function restoreStroke(id: number): void {
   if (!s.deleted) return
   s.deleted = false
   index.insert(id)
+  if (!s.erase) stack.noteInk(s.layerId, 1)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
   persist.markDirty(id)
@@ -705,6 +710,7 @@ function selectByLasso(poly: number[]): void {
 }
 
 function clearSelection(): void {
+  endSelectionDrag() // Échap pendant un déplacement : jamais de trait laissé hors chunks
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
     if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
@@ -712,6 +718,62 @@ function clearSelection(): void {
   selected.clear()
   selGfx.clear()
   syncSelectionBar()
+}
+
+/**
+ * Début d'un déplacement de sélection : les traits sélectionnés QUITTENT
+ * le champ de chunks et prennent un mesh individuel, qui suit la pointe
+ * par un simple transform (layoutStroke). Sinon, `moveStrokes` les
+ * retirait/réinsérait dans leur chunk à CHAQUE pointermove, et le fondu
+ * de naissance repartait de zéro à chaque frame : l'encre restait
+ * invisible pendant tout le geste (« la sélection est vide » — mesuré :
+ * pixel = papier à chaque étape du drag).
+ */
+function beginSelectionDrag(): void {
+  if (!useChunks) return // legacy : déjà des meshes individuels
+  for (const s of selected) {
+    if (s.dragging || s.locked) continue // verrouillé = déjà un mesh
+    s.dragging = true
+    stack.fieldFor(s.layerId).remove(s.id)
+    if (s.mesh) continue
+    const geo = tessellateStroke(s.points, tessOptionsFor(s))
+    if (geo.indexCount === 0) continue
+    s.mesh = meshFromGeo(geo, s.color, s.id)
+    if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
+    s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
+    s.tessAtZoom = camera.zoom
+    s.epoch = epoch
+    stack.meshHostFor(s.layerId).addChild(s.mesh)
+    layoutStroke(s)
+    mounted.push(s)
+  }
+  camera.dirty = true
+}
+
+/** Fin du déplacement : retour au champ de chunks SANS fondu (l'encre ne
+ * doit pas clignoter au lâcher), puis le mesh temporaire est libéré. */
+function endSelectionDrag(): void {
+  if (!useChunks) return
+  let any = false
+  for (const s of selected) {
+    if (!s.dragging) continue
+    any = true
+    s.dragging = false
+    const field = stack.fieldFor(s.layerId)
+    if (!field.has(s.id)) {
+      const opts = tessOptionsFor(s)
+      const geo = tessellateStroke(s.points, opts)
+      if (geo.indexCount > 0) field.add(s, geo, opts.detail ?? 1, false)
+    }
+    field.recolor(s.id, s.color, s.alpha * 0.45) // la sélection reste teintée
+    unmountStroke(s)
+    const mi = mounted.indexOf(s)
+    if (mi >= 0) mounted.splice(mi, 1)
+    stack.touch(s.layerId)
+  }
+  // appelée aussi par clearSelection (changement d'outil, Échap…) : ne rien
+  // salir quand il n'y avait pas de déplacement en cours
+  if (any) camera.dirty = true
 }
 
 function selectionBBoxWorld(): [number, number, number, number] | null {
@@ -959,6 +1021,7 @@ surface.addEventListener('pointerdown', (e) => {
         moveLastY = e.clientY
         moveTotalX = 0
         moveTotalY = 0
+        beginSelectionDrag()
         return
       }
       clearSelection()
@@ -1153,9 +1216,11 @@ function addStroke(
     wSize: Math.max(wx1 - wx0, wy1 - wy0),
     epoch: 0,
     queued: false,
+    dragging: false,
   }
   strokes.push(rec)
   index.insert(rec.id)
+  if (!erase) stack.noteInk(layerId, 1)
   if (locked) lockedStrokes.push(rec)
   return rec
 }
@@ -1218,6 +1283,7 @@ surface.addEventListener('pointerup', (e) => {
   }
   if (movingSel) {
     movingSel = false
+    endSelectionDrag()
     if (moveTotalX !== 0 || moveTotalY !== 0) {
       const ids = [...selected].map((s) => s.id)
       history.push({ type: 'move', ids, dx: moveTotalX, dy: moveTotalY })
@@ -1246,7 +1312,10 @@ surface.addEventListener('pointerup', (e) => {
 })
 surface.addEventListener('pointercancel', () => {
   erasing = false
-  movingSel = false
+  if (movingSel) {
+    movingSel = false
+    endSelectionDrag()
+  }
   lassoActive = false
   lassoGfx.clear()
   endStroke()

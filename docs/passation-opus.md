@@ -103,7 +103,47 @@ Fichiers touchés : `src/blendmodes.ts` (shader + SHADER_MODE + clip),
 `src/layerpanel.ts` (secondary + menu), `src/main.ts` (fill, paste, barre,
 hooks), `index.html` (CSS + barre + hint).
 
-## 4bis. GATE 3C — retours de Reda (2026-07-19, captures en session) : À CORRIGER EN PRIORITÉ
+## 4bis-RÉSOLU. Gate 3C, 1re passe d'autopsie (2026-07-19)
+
+Les 4 signalements ont été mesurés un par un dans Chrome (`?seed=1`,
+persistance coupée). Résultat :
+
+- **#2 sélection « vide » au déplacement → VRAI BUG, CORRIGÉ** (leçon
+  n°47). Preuve : `champ après move = false / après tick = true`, pixel =
+  papier aux 8 étapes du drag. Cause : `moveStrokes` retire le trait du
+  chunk à chaque pointermove, la file différée le remonte avec un fondu de
+  naissance qui redémarre. Correctif : `StrokeRec.dragging` +
+  `beginSelectionDrag` / `endSelectionDrag` (mesh individuel suivi par
+  transform pendant le geste, réinsertion unique SANS fondu au lâcher).
+  Re-mesuré : encre visible 8/8 étapes, aucun clignotement au lâcher,
+  legacy 6/6.
+- **#1 vignette blanche à tort → VRAI BUG, CORRIGÉ** (leçon n°48). Pas
+  reproduit en séquence propre, mais la cause de classe est certaine :
+  `contentBounds() === null` était pris pour la preuve d'un calque vide.
+  Correctif : compteur d'encre par calque (`LayerStack.noteInk`, O(1),
+  alimenté par addStroke/removeStroke/restoreStroke) — la vacuité se prouve
+  sur le DOCUMENT ; sans preuve, on garde la dernière bonne vignette.
+  Vérifié : « Vider le calque » donne toujours une vignette blanche (état
+  vrai), l'undo la remplit.
+- **#3 écrêtage qui « efface la forme » → COMPORTEMENT CORRECT, mesuré.**
+  La forme de Reda était au SURLIGNEUR (α 0,45) sombre : sur la barre
+  noire, `0,45×28 + 0,55×28 = 28` — identique à la barre, invisible par
+  construction. Sa seule part visible était le débord sur le papier, que
+  l'écrêtage retire précisément. Mesures : sans clip papier=149/148/146,
+  avec clip papier=247/245/240, sur barre 28/28/30 inchangé. Avec un trait
+  OPAQUE : sur l'encre de base 224/74/63 conservé, hors base papier. ✅
+- **#4 « contenu du calque du haut sous celui du bas » → même explication
+  que #3** (translucide sombre invisible sur du noir) **+ la vignette
+  blanche de #1**. Aucune inversion d'ordre mesurée : multiply et overlay
+  restent exacts au pixel, l'ordre bas→haut de `compose()` est respecté.
+
+**À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
+surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
+disparu, le diagnostic tombe et il faut rouvrir avec sa scène exacte.
+Piste UX si le comportement est jugé déroutant : indicateur de contenu
+écrêté hors masque, ou aperçu du masque.
+
+## 4ter. GATE 3C — signalements d'origine (archive)
 
 Quatre signalements, AUCUN feu vert. Protocole : leçon n°45 — autopsie
 d'état interne (`__encre.state()`, `strokes[].layerId`, `fieldFor(id).has`,

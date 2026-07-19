@@ -393,6 +393,12 @@ export class LayerStack {
     }
     this.scenes = []
     this.byId.clear()
+    // les compteurs d'encre se recomptent depuis le document (un seul
+    // balayage, au chargement — jamais dans une frame)
+    this.ink.clear()
+    for (const s of this.strokes) {
+      if (!s.deleted && !s.erase) this.noteInk(s.layerId, 1)
+    }
     for (const r of recs.slice(0, MAX_LAYERS)) {
       const scene = this.makeScene({ ...r })
       this.scenes.push(scene)
@@ -594,6 +600,23 @@ export class LayerStack {
   private thumbDirty = new Set<number>()
   private lastThumbAt = 0
 
+  /** Nombre de traits ENCRÉS vivants par calque (gomme exclue). Tenu à
+   * jour par main.ts aux trois seuls points où l'appartenance change
+   * (création, suppression, restauration) : c'est la VÉRITÉ du document,
+   * là où le champ de chunks n'est qu'un état de rendu (un trait pas
+   * encore monté, verrouillé ou en cours de déplacement n'y figure pas).
+   * O(1) — jamais de balayage des traits pour répondre « vide ? ». */
+  private ink = new Map<number, number>()
+
+  noteInk(layerId: number, delta: number): void {
+    this.ink.set(layerId, (this.ink.get(layerId) ?? 0) + delta)
+  }
+
+  /** Le calque est-il RÉELLEMENT vide (aucune encre au document) ? */
+  private isEmpty(layerId: number): boolean {
+    return (this.ink.get(layerId) ?? 0) <= 0
+  }
+
   /** Contenu du calque modifié → vignette à rafraîchir. */
   touch(layerId: number): void {
     this.thumbDirty.add(layerId)
@@ -637,13 +660,21 @@ export class LayerStack {
       }
       const box = sc.chunks.contentBounds()
       if (!box) {
-        // calque vide → vignette vierge (état vrai)
-        this.thumbDirty.delete(id)
-        const blank = document.createElement('canvas')
-        blank.width = 88
-        blank.height = 62
-        onThumb(id, blank)
-        return
+        // Pas de bornes de chunks ≠ calque vide : un trait pas encore
+        // monté (zone froide), verrouillé (mesh) ou en cours de
+        // déplacement n'est pas dans le champ. On ne VIDE la vignette que
+        // si le document dit le calque réellement vide — sinon on garde la
+        // dernière bonne (leçon n°43 : un indicateur d'état ne doit jamais
+        // affirmer un état faux ; le « calque vidé » vu par Reda).
+        if (this.isEmpty(id)) {
+          this.thumbDirty.delete(id)
+          const blank = document.createElement('canvas')
+          blank.width = 88
+          blank.height = 62
+          onThumb(id, blank)
+          return
+        }
+        continue // contenu réel non encore monté : on retentera
       }
       const z = camera.zoom
       const sx0 = (box.x0 - camera.x) * z + w / 2
