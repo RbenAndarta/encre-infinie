@@ -698,6 +698,14 @@ export class LayerStack {
       const visFrac = (ix * iy) / (bw * bh) // part du contenu à l'écran
       const screenFrac = (ix * iy) / (w * h) // part de l'écran couverte
       if (visFrac < 0.35 && screenFrac < 0.25) continue
+      // Extrait d'INTÉRIM (peu du contenu visible mais l'écran est couvert,
+      // ex. zoom profond dans un coin du dessin) : la vignette est mise à
+      // jour mais le calque RESTE sale — un cadrage plus complet la
+      // remplacera dès que possible. Sans ça, un gros plan de trois traits
+      // se figeait comme vignette « à jour » du calque entier (revue de la
+      // garde — le miroir de la leçon n°43 : vignette fausse au lieu de
+      // vignette blanche).
+      const interim = visFrac < 0.35
       const pad = Math.max(bw, bh) * 0.06
       const fx = Math.max(0, sx0 - pad)
       const fy = Math.max(0, sy0 - pad)
@@ -705,6 +713,9 @@ export class LayerStack {
       const fh = Math.min(h, sy1 + pad) - fy
       if (fw < 1 || fh < 1) continue
       this.thumbDirty.delete(id)
+      // delete PUIS re-add : le calque repart en FIN de rotation du Set —
+      // les autres vignettes sales passent d'abord (pas de famine)
+      if (interim) this.thumbDirty.add(id)
       const canvas = this.renderer.extract.canvas({
         target: sc.root,
         frame: new Rectangle(fx, fy, fw, fh),

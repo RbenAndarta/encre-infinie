@@ -281,14 +281,15 @@ export class ChunkField {
       entry = this.makeEntry(key, level, cellX, cellY, need, needIdx, detail, locked)
       list.push(entry)
     }
-    // Entrée EXISTANTE réutilisée : elle garde son `tessDetail` alors qu'on y
-    // cuit une géométrie plus GROSSIÈRE (montage en surcharge, lâcher d'une
-    // grosse sélection déplacée). Le test de recuisson compare le détail
-    // souhaité à `tessDetail` : sans cet abaissement il ne se lève jamais et
-    // le grossier devient PERMANENT — facettes et encoches à fort zoom
-    // (leçon n°5). Abaisser la prétention rend le drift visible : la cellule
-    // se recuit au bon détail.
-    if (detail < entry.tessDetail) entry.tessDetail = detail
+    // NE PAS « abaisser tessDetail » ici quand `detail` est plus grossier :
+    // ça a été tenté (gate 3C) et c'était une RÉGRESSION — `detail` est
+    // relatif au drawZoom du TRAIT, `tessDetail` recuit est relatif à
+    // l'échelle du CHUNK (écart jusqu'à ×1,414 par l'arrondi de niveau) →
+    // recuisson en boucle de la cellule à chaque trait dessiné sur ~28 %
+    // des zooms (leçon n°50). Le vrai correctif du « LOD menteur » (du
+    // grossier cuit dans une entrée qui se prétend fine, jamais raffiné)
+    // sera un drapeau `coarse` posé par les chemins de surcharge et scoré
+    // par pickRebake — chantier à froid, pas d'arithmétique inter-unités.
     this.topCache.set(key, entry)
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),

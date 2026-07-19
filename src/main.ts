@@ -534,10 +534,12 @@ function restoreStroke(id: number): void {
 function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = true): void {
   for (const id of ids) {
     const s = strokes[id]!
-    // Un trait supprimé pendant le geste (⌘Z ou Suppr la pointe posée) ne
-    // doit pas être re-inséré dans l'index spatial : `insert` n'y dédoublonne
-    // pas, le doublon resterait coincé à jamais. En relecture d'historique le
-    // cas ne se présente pas (l'ordre LIFO restaure avant de re-déplacer).
+    // Un trait supprimé ne doit JAMAIS être re-inséré dans l'index spatial :
+    // `insert` n'y dédoublonne pas, le doublon resterait coincé à jamais.
+    // Nécessaire pendant le geste (⌘Z/Suppr la pointe posée) ET en relecture
+    // d'historique : une op `move` peut légitimement nommer un trait qu'une
+    // op ultérieure annulée a supprimé (revue de la garde) — seule cette
+    // garde protège le replay.
     if (s.deleted) continue
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     index.remove(id)
@@ -733,13 +735,30 @@ function selectByLasso(poly: number[]): void {
   syncSelectionBar()
 }
 
-function clearSelection(): void {
-  endSelectionDrag() // Échap pendant un déplacement : jamais de trait laissé hors chunks
-  // Le geste de déplacement MEURT avec la sélection : sans ça, `movingSel`
-  // restait vrai et les pointermove suivants continuaient d'appliquer
-  // `moveIds` (figé au départ) à des traits désélectionnés ou supprimés.
+/**
+ * Interrompt un déplacement de sélection EN COURS : la sélection revient à
+ * sa position de départ (décision Reda — un geste interrompu s'annule,
+ * comme Procreate), puis le geste meurt. Sans la remise en place, le
+ * déplacement partiel restait appliqué SANS op d'historique : impossible à
+ * annuler. Le pointerup normal, lui, ne passe pas ici (il pousse l'op move).
+ */
+function cancelSelectionMove(): void {
+  if (!movingSel) return
+  if (moveTotalX !== 0 || moveTotalY !== 0) {
+    moveStrokes(moveIds, -moveTotalX, -moveTotalY)
+    moveTotalX = 0
+    moveTotalY = 0
+  }
+  // Le geste MEURT avec la sélection : sans ça, `movingSel` restait vrai et
+  // les pointermove suivants continuaient d'appliquer `moveIds` (figé au
+  // départ) à des traits désélectionnés ou supprimés.
   movingSel = false
   moveIds = []
+}
+
+function clearSelection(): void {
+  cancelSelectionMove() // geste interrompu = sélection remise à sa place
+  endSelectionDrag() // jamais de trait laissé hors chunks
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
     if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
@@ -850,6 +869,9 @@ function drawSelectionBox(): void {
 
 function deleteSelection(): void {
   if (selected.size === 0) return
+  // Suppr en plein glissement : la sélection est d'abord REMISE À SA PLACE,
+  // puis supprimée là — l'undo (op erase) la restaure à sa vraie position.
+  cancelSelectionMove()
   const ids = [...selected].map((s) => s.id)
   for (const id of ids) removeStroke(id)
   history.push({ type: 'erase', ids })
@@ -1355,7 +1377,7 @@ surface.addEventListener('pointerup', (e) => {
 surface.addEventListener('pointercancel', () => {
   erasing = false
   if (movingSel) {
-    movingSel = false
+    cancelSelectionMove() // geste interrompu par le système = annulé aussi
     endSelectionDrag()
   }
   lassoActive = false

@@ -161,6 +161,30 @@ extrémités qui accrochent). Cause : un objet GPU par trait. Si Reda le
 sent, la suite est un **mesh proxy fusionné** pour le geste (une seule
 géométrie translatée) — chantier à part, pas à empiler pendant le gate.
 
+**3e passe (audit Fable + décisions Reda, 2026-07-19 soir)** :
+- **RÉGRESSION tessDetail RETIRÉE** (chunkfield.ts, leçon n°50 mise à jour) :
+  l'« abaissement » comparait des détails d'unités différentes (trait vs
+  chunk, écart ×1,414) → recuisson en boucle par trait sur ~28 % des zooms.
+  Le vrai correctif du LOD menteur = drapeau `coarse` scoré par pickRebake —
+  BACKLOG, chantier à froid, jamais d'arithmétique inter-unités.
+- **Vignette d'intérim** : extrait accepté (zoom profond, écran couvert)
+  SANS marquer le calque propre (delete+re-add = fin de rotation, pas de
+  famine) ; un cadrage complet le remplace et nettoie. Mesuré.
+- **Décision Reda : Échap/Suppr/interruption pendant un déplacement =
+  sélection REMISE À SA PLACE** (cancelSelectionMove — moveStrokes inverse
+  avant la mort du geste ; Suppr remet en place PUIS supprime, l'undo
+  restaure à la vraie position). Mesuré : Échap→origine, ⌘Z après drag→
+  origine, Suppr-pendant-drag+⌘Z→origine.
+- Commentaire menteur de moveStrokes corrigé (la garde `deleted` protège
+  AUSSI le replay d'historique — contre-exemple de la garde).
+- **Écrêtage « qui efface la forme » : CLOS PROVISOIREMENT** (Reda ne sait
+  plus si c'était le surligneur ; comportement mesuré correct) — rouvrir
+  seulement s'il le revoit avec une brosse opaque.
+- Diagnostic Codex validé (vignettes jamais persistées + 4 cas incapables) :
+  BACKLOG « vignettes indépendantes de la caméra + persistance
+  meta['thumb:<layerId>'] », avec vérif préalable du cas calque masqué/Solo
+  envoyé à l'extraction.
+
 **À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
 surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
 disparu, le diagnostic tombe et il faut rouvrir avec sa scène exacte.
