@@ -468,6 +468,32 @@
         background: rgba(255, 255, 255, 0.22);
         color: #fff;
       }
+      /* rangée « Fond de canvas » (3B.2) — sous la pile, non déplaçable */
+      #calques .rangée.fond {
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        margin-top: 4px;
+        padding-top: 8px;
+        border-radius: 0 0 10px 10px;
+      }
+      #calques .rangée.fond .fond-pastille {
+        width: 100%;
+        height: 100%;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+      }
+      #calques .rangée.fond .fond-pastille.damier {
+        background:
+          repeating-conic-gradient(#d2d2d2 0% 25%, #e9e9e9 0% 50%) 0 0 / 12px 12px;
+      }
+      #palette .cible-bandeau {
+        background: var(--accent);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 5px 9px;
+        border-radius: 7px;
+        margin-bottom: 7px;
+      }
       #calques .rangée input[type='checkbox'] {
         accent-color: var(--accent);
         width: 15px;

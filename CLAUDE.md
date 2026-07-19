@@ -197,8 +197,20 @@ quantification D24 — pas de profondeur 8e-7). La coquille Procreate
 (3 blocs, sidebar, icônes SVG originales) est en place ; les visuels du
 handbook restent en référence locale hors dépôt (.gitignore).
 
-PROCHAIN CHANTIER : **vague 3B.2** (docs/vague3-calques.md §2) :
-Alpha Lock (blend DST_ALPHA custom, flux ordonné), blend modes complets
-(Overlay, Darken/Lighten, groupes entiers puis HSL — shader sur
-l'accumulateur), fond de canvas / Fill Layer ; puis tranche C :
-Clipping Mask, Primary/Secondary, Cut/Copy/Paste → calque.
+**VAGUE 3B.2 LIVRÉE (2026-07-19, fond de canvas À VALIDER par Reda ;
+blends/Alpha Lock/indicateurs déjà validés en cours de route)** :
+25 blend modes (shader W3C sur accumulateur ping-pong, bit-exact) ;
+Alpha Lock (blend DST_ALPHA custom + re-registration contextChange,
+aperçu live masqué) ; indicateurs S/α sur la rangée quand actifs (clic
+= désactiver) ; fond de canvas (rangée Procreate en bas du panneau :
+couleur via sélecteur ciblé pickFor + bandeau, œil → damier de
+transparence [composite forcé], tuiles recuites vers le fond
+[mixToBg], meta 'background' persistée). En chemin, 2 bugs moteur de
+fond débusqués par Reda : leçon n°43 (vignettes = point de vue →
+cadrage CONTENU par bbox d'entrées) et n°45 (culling par rectangle de
+cellule → culling par bbox d'ENCRE réelle — « le bleu disparaît au
+zoom ») + protocole « point à cheval » ajouté au gate-etape.
+Fill Layer (remplir un calque de la couleur) repoussé à la 3C.
+
+PROCHAIN CHANTIER : **tranche 3C** (docs/vague3-calques.md §2) :
+Clipping Mask, Primary/Secondary, Cut/Copy/Paste → calque, Fill Layer.

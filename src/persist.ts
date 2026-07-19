@@ -40,6 +40,12 @@ export interface SavedCamera {
   zoom: number
 }
 
+/** Fond de canvas (3B.2) — meta 'background'. */
+export interface SavedBackground {
+  color: string
+  visible: boolean
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
@@ -58,6 +64,7 @@ export class Persistence {
   private dirty = new Set<number>()
   private cameraDirty: SavedCamera | null = null
   private layersDirty: LayerRec[] | null = null
+  private backgroundDirty: SavedBackground | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
@@ -68,6 +75,7 @@ export class Persistence {
     strokes: SavedStroke[]
     camera: SavedCamera | null
     layers: LayerRec[] | null
+    background: SavedBackground | null
   }> {
     this.db = await openDb()
     const db = this.db
@@ -87,6 +95,7 @@ export class Persistence {
       }
       const camReq = tx.objectStore('meta').get('camera')
       const layersReq = tx.objectStore('meta').get('layers')
+      const bgReq = tx.objectStore('meta').get('background')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -98,6 +107,7 @@ export class Persistence {
           strokes: out,
           camera: (camReq.result as SavedCamera | undefined) ?? null,
           layers: (layersReq.result as LayerRec[] | undefined) ?? null,
+          background: (bgReq.result as SavedBackground | undefined) ?? null,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -120,6 +130,13 @@ export class Persistence {
   markLayers(layers: readonly LayerRec[]): void {
     if (!this.enabled) return
     this.layersDirty = layers.map((l) => ({ ...l }))
+    this.schedule()
+  }
+
+  /** Fond de canvas — copie défensive. */
+  markBackground(bg: SavedBackground): void {
+    if (!this.enabled) return
+    this.backgroundDirty = { ...bg }
     this.schedule()
   }
 
@@ -154,7 +171,11 @@ export class Persistence {
   }
 
   private flush(): void {
-    if (!this.db || (!this.dirty.size && !this.cameraDirty && !this.layersDirty)) return
+    if (
+      !this.db ||
+      (!this.dirty.size && !this.cameraDirty && !this.layersDirty && !this.backgroundDirty)
+    )
+      return
     const tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
     const store = tx.objectStore('strokes')
     for (const id of this.dirty) {
@@ -169,6 +190,10 @@ export class Persistence {
     if (this.layersDirty) {
       tx.objectStore('meta').put(this.layersDirty, 'layers')
       this.layersDirty = null
+    }
+    if (this.backgroundDirty) {
+      tx.objectStore('meta').put(this.backgroundDirty, 'background')
+      this.backgroundDirty = null
     }
   }
 }

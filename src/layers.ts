@@ -1,4 +1,13 @@
-import { Container, Rectangle, RenderTarget, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js'
+import {
+  Container,
+  Rectangle,
+  RenderTarget,
+  RenderTexture,
+  Sprite,
+  Texture,
+  TilingSprite,
+  type Renderer,
+} from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, type BlendKind } from './blendmodes'
 import type { StrokeRec } from './types'
@@ -73,6 +82,10 @@ export class LayerStack {
   /** Solo (maintien sur la case de visibilité) : état de VUE, ni persisté
    * ni historisé — null = pas de solo. */
   soloId: number | null = null
+  /** Fond de canvas (rangée « Background » de Procreate) : couleur + œil.
+   * Masqué → mode composite forcé (base transparente) + damier dessous. */
+  readonly background = { color: '#f7f5f0', visible: true }
+  private bgRGBA: [number, number, number, number] = PAPER_RGBA
   private maintainCursor = 0
   private composite = false
   /** Vue dense couverte par les tuiles : chunks cachés, accumulateur en
@@ -97,6 +110,8 @@ export class LayerStack {
   private accumB: RenderTexture | null = null
   private accumCur: 0 | 1 = 0
   private blendPass: BlendPass | null = null
+  /** Damier de transparence sous l'accumulateur (fond de canvas masqué). */
+  private checker: TilingSprite | null = null
   /** Parent du quad de fusion (même règle de racine que blitRoot). */
   private blendRoot = new Container()
   private accumSprite: Sprite | null = null
@@ -274,6 +289,33 @@ export class LayerStack {
   }
   private lockEver = false
 
+  /** Aperçu de couleur du fond PENDANT un drag du sélecteur : compose()
+   * lit bgRGBA par frame, l'aperçu est gratuit — AUCUNE notification
+   * (pas de refresh du panneau par pointermove, revue hot-path). */
+  setBackgroundPreview(color: string): void {
+    const m = /^#?([0-9a-f]{6})$/i.exec(color.trim())
+    if (!m) return
+    const v = parseInt(m[1]!, 16)
+    this.background.color = '#' + m[1]!.toLowerCase()
+    this.bgRGBA = [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, 1]
+  }
+
+  /** Couleur du fond de canvas (hex #rrggbb), engagement définitif. Le
+   * renderer.background (mode direct) et les tuiles du champ lointain
+   * sont resynchronisés par main. */
+  setBackground(color: string): void {
+    this.setBackgroundPreview(color)
+    this.onChange?.()
+  }
+
+  /** Fond masqué = base transparente (composite forcé) + damier dessous. */
+  setBackgroundVisible(v: boolean): void {
+    if (this.background.visible === v) return
+    this.background.visible = v
+    this.syncMode()
+    this.onChange?.()
+  }
+
   rename(id: number, name: string): void {
     const sc = this.byId.get(id)
     if (!sc) return
@@ -387,8 +429,17 @@ export class LayerStack {
     }
     // En vue dense (tuiles à l'écran) : base TRANSPARENTE — seuls les
     // meshes (verrouillés, récents) se composent PAR-DESSUS les tuiles,
-    // les blend modes n'ont pas de backdrop valable → normal.
-    const base: [number, number, number, number] = this.farMode ? [0, 0, 0, 0] : PAPER_RGBA
+    // les blend modes n'ont pas de backdrop valable → normal. Fond masqué :
+    // base transparente aussi, le damier (dessous) montre la transparence.
+    const base: [number, number, number, number] =
+      this.farMode || !this.background.visible ? [0, 0, 0, 0] : this.bgRGBA
+    if (this.checker) {
+      this.checker.visible = !this.background.visible && !this.farMode
+      if (this.checker.visible && (this.checker.width !== w || this.checker.height !== h)) {
+        this.checker.width = w
+        this.checker.height = h
+      }
+    }
     this.accumCur = 0
     const accums = (): [RenderTexture, RenderTexture | null] =>
       this.accumCur === 0 ? [this.accumA!, this.accumB] : [this.accumB!, this.accumA]
@@ -555,13 +606,16 @@ export class LayerStack {
       this.scenes[0]!.rec.opacity < 1 ||
       this.scenes[0]!.rec.blend !== 'normal' ||
       this.lockEver ||
+      !this.background.visible ||
       this.scenes.some((sc) => sc.rec.alphaLock === true)
     this.composite = wantComposite
     this.host.removeChildren()
     if (wantComposite) {
       this.ensureResources()
       for (const sc of this.scenes) sc.root.removeFromParent()
-      this.host.addChild(this.accumSprite!)
+      // damier SOUS l'accumulateur : visible uniquement quand le fond est
+      // masqué (compose() gère sa visibilité par frame)
+      this.host.addChild(this.checker!, this.accumSprite!)
     } else {
       this.host.addChild(this.scenes[0]!.root)
     }
@@ -592,6 +646,17 @@ export class LayerStack {
     this.blitRoot.addChild(this.blitSprite)
     this.accumA = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
     this.accumSprite = new Sprite(this.accumA)
+    // damier de transparence (fond masqué) — texture 2×2 cases, écran fixe
+    const cnv = document.createElement('canvas')
+    cnv.width = cnv.height = 32
+    const ctx = cnv.getContext('2d')!
+    ctx.fillStyle = '#e9e9e9'
+    ctx.fillRect(0, 0, 32, 32)
+    ctx.fillStyle = '#d2d2d2'
+    ctx.fillRect(0, 0, 16, 16)
+    ctx.fillRect(16, 16, 16, 16)
+    this.checker = new TilingSprite({ texture: Texture.from(cnv), width: w, height: h })
+    this.checker.visible = false
   }
 
   /** Jumeau + passe de fusion, alloués au premier mode avancé utilisé. */

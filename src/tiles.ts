@@ -32,8 +32,6 @@ const BAKE_BUDGET = 8000
 const COLLECT_BUDGET = 30000
 /** Traits max par tuile (les plus petits sont déjà filtrés par minWorldSize). */
 const MAX_STROKES_PER_TILE = 60000
-/** Fond papier des tuiles (identique au fond de scène) : tuiles OPAQUES. */
-const PAPER = 0xf7f5f0
 /**
  * Relève par ANCÊTRE bornée à 2 niveaux (×4) : au-delà, la tuile agrandie
  * (sous-échantillonnée + compensée en largeur) montre des traits qui
@@ -112,17 +110,18 @@ function pushQuad(
 
 /**
  * Approximation de l'opacité dans les tuiles : couleur pré-mélangée vers le
- * papier. Exact au-dessus du papier, approché au-dessus d'encre — mais la
- * teinte ne SAUTE plus quand la vue bascule meshes ↔ tuiles.
+ * FOND de canvas (papier par défaut). Exact au-dessus du fond, approché
+ * au-dessus d'encre — mais la teinte ne SAUTE plus quand la vue bascule
+ * meshes ↔ tuiles. `bg` = fond en entier 0xrrggbb.
  */
-function mixToPaper(hex: string, alpha: number): string {
+function mixToBg(hex: string, alpha: number, bg: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
   if (!m || alpha >= 1) return hex
   const v = parseInt(m[1]!, 16)
   const mix = (c: number, p: number) => Math.round(c * alpha + p * (1 - alpha))
-  const r = mix((v >> 16) & 255, 0xf7)
-  const g = mix((v >> 8) & 255, 0xf5)
-  const b = mix(v & 255, 0xf0)
+  const r = mix((v >> 16) & 255, (bg >> 16) & 255)
+  const g = mix((v >> 8) & 255, (bg >> 8) & 255)
+  const b = mix(v & 255, bg & 255)
   return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')
 }
 
@@ -166,6 +165,19 @@ export class TileField {
     private layerInfo: { order(layerId: number): number; alpha(layerId: number): number },
   ) {
     this.layer.sortableChildren = true
+  }
+
+  /** Fond de canvas des tuiles (3B.2) : les cuissons futures l'utilisent —
+   * l'appelant fait `clear()` pour recuire l'existant. Un fond MASQUÉ garde
+   * sa couleur dans le champ lointain (approximation documentée : pas de
+   * damier raster à cette échelle). */
+  private bgHex = '#f7f5f0'
+  private bgInt = 0xf7f5f0
+  setBackground(hex: string): void {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+    if (!m) return
+    this.bgHex = '#' + m[1]!.toLowerCase()
+    this.bgInt = parseInt(m[1]!, 16)
   }
 
   private static levelFor(zoom: number): number {
@@ -432,10 +444,10 @@ export class TileField {
       budget -= this.appendStroke(job, rec, ox, oy, s)
     }
     if (job.cursor >= job.ids.length) {
-      // fond papier OPAQUE tout de suite (la pyramide se recouvre proprement,
+      // fond OPAQUE tout de suite (la pyramide se recouvre proprement,
       // sans fantômes par transparence), puis un lot de couleur par frame
       job.texture = RenderTexture.create({ width: TILE_PX, height: TILE_PX })
-      const bg = new Graphics().rect(0, 0, TILE_PX, TILE_PX).fill(PAPER)
+      const bg = new Graphics().rect(0, 0, TILE_PX, TILE_PX).fill(this.bgInt)
       this.renderer.render({ container: bg, target: job.texture, clear: true })
       bg.destroy()
       job.renderQueue = [...job.byColor]
@@ -452,13 +464,13 @@ export class TileField {
     const by = (rec.originY - oy) * s
     const half = (Math.max(rec.brush.size * sc, 0.9) / 2) * job.widthBoost
     // clef de lot = couleur résolue (opacité trait × calque pré-mélangée
-    // vers le papier). Gomme pixel : ruban PAPIER (approximation à plat du
-    // champ lointain — cohérente avec les blends approximés en Normal).
+    // vers le fond). Gomme pixel : ruban couleur du FOND (approximation à
+    // plat du champ lointain — cohérente avec les blends approximés Normal).
     const eff = rec.alpha * layerAlpha
     const key = rec.erase
-      ? '#f7f5f0'
+      ? this.bgHex
       : eff < 1
-        ? mixToPaper(rec.color, Math.round(eff * 20) / 20)
+        ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt)
         : rec.color
     let batch = job.byColor.get(key)
     if (!batch) {

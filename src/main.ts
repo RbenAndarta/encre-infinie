@@ -1162,8 +1162,19 @@ const persist = new Persistence((id) => {
     console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
   } else {
     try {
-      const { strokes: saved, camera: savedCam, layers: savedLayers } = await persist.init()
+      const {
+        strokes: saved,
+        camera: savedCam,
+        layers: savedLayers,
+        background: savedBg,
+      } = await persist.init()
       if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
+      if (savedBg) {
+        stack.setBackground(savedBg.color)
+        stack.setBackgroundVisible(savedBg.visible !== false)
+        app.renderer.background.color = stack.background.color
+        tiles.setBackground(stack.background.color)
+      }
       for (const r of saved) {
         // v:1 (avant les calques) ou calque disparu → calque du bas
         const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
@@ -1316,7 +1327,42 @@ const panel = installLayerPanel(stack, {
     stack.setAlphaLock(id, !rec.alphaLock)
     persist.markLayers(stack.layers())
   },
+  onBackgroundPick: () => {
+    // sélecteur ciblé sur le fond (bandeau visible tant que le popover est
+    // ouvert) : APERÇU gratuit pendant les drags, COMMIT au relâcher
+    // (recuisson des tuiles + panneau + persistance — revue hot-path :
+    // jamais de tiles.clear() par pointermove)
+    paletteApi.pickFor(
+      'Couleur du fond de canvas',
+      (c, final) => (final ? commitBackgroundColor(c) : previewBackgroundColor(c)),
+      stack.background.color,
+    )
+    if (!document.getElementById('palette')!.classList.contains('ouvert')) togglePopover('palette')
+  },
+  onBackgroundToggle: () => {
+    stack.setBackgroundVisible(!stack.background.visible)
+    persist.markBackground({ ...stack.background })
+    camera.dirty = true
+  },
 })
+
+/** Aperçu pendant le drag du sélecteur : compose() lit la base par frame
+ * et le fond du renderer est un simple état — coût nul, rien d'invalidé. */
+function previewBackgroundColor(hex: string): void {
+  stack.setBackgroundPreview(hex)
+  app.renderer.background.color = stack.background.color
+}
+
+/** Engagement (relâcher/choix direct) : composition, mode direct et champ
+ * lointain restent d'accord. Événement DISCRET — hors chemin chaud. */
+function commitBackgroundColor(hex: string): void {
+  stack.setBackground(hex)
+  app.renderer.background.color = stack.background.color
+  tiles.setBackground(stack.background.color)
+  tiles.clear() // les tuiles cuites au vieil arrière-plan mentent → recuisson
+  persist.markBackground({ ...stack.background })
+  camera.dirty = true
+}
 panelRef = panel
 stack.onChange = () => panel.refresh()
 panel.refresh()

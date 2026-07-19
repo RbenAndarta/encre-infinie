@@ -28,6 +28,10 @@ export interface LayerPanelHooks {
   onSolo(id: number): void
   /** Bascule l'Alpha Lock du calque. */
   onAlphaLock(id: number): void
+  /** Fond de canvas (3B.2) : choisir la couleur (ouvre le sélecteur). */
+  onBackgroundPick(): void
+  /** Fond de canvas : afficher/masquer (masqué = damier de transparence). */
+  onBackgroundToggle(): void
 }
 
 /** Les 25 modes, groupés façon Procreate : [mode, badge, libellé]. */
@@ -454,6 +458,40 @@ export function installLayerPanel(
     return row
   }
 
+  /** Rangée « Fond de canvas » (façon Procreate : Background color tout en
+   * bas) : pastille couleur (clic = sélecteur) + œil. Ni draggable, ni
+   * renommable, pas de menu contextuel. */
+  function makeBackgroundRow(): HTMLDivElement {
+    const bg = stack.background
+    const row = document.createElement('div')
+    row.className = 'rangée fond'
+    row.title = 'Fond de canvas — clic : couleur, case : afficher/masquer'
+    const vig = document.createElement('div')
+    vig.className = 'vignette'
+    const sw = document.createElement('div')
+    sw.className = 'fond-pastille'
+    if (bg.visible) sw.style.background = bg.color
+    else sw.classList.add('damier')
+    vig.appendChild(sw)
+    const name = document.createElement('span')
+    name.className = 'nom'
+    name.textContent = 'Fond de canvas'
+    const vis = document.createElement('input')
+    vis.type = 'checkbox'
+    vis.checked = bg.visible
+    vis.title = bg.visible ? 'Masquer le fond (transparence)' : 'Afficher le fond'
+    vis.addEventListener('pointerdown', (e) => e.stopPropagation())
+    vis.addEventListener('change', () => hooks.onBackgroundToggle())
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      closeFloats()
+      hooks.onBackgroundPick()
+    })
+    row.append(vig, name, vis)
+    return row
+  }
+
   function refresh(): void {
     rows.textContent = ''
     rowCanvases.clear()
@@ -467,6 +505,7 @@ export function installLayerPanel(
     for (let i = list.length - 1; i >= 0; i--) {
       rows.appendChild(makeRow(list[i]!, list.length - 1 - i, list.length))
     }
+    rows.appendChild(makeBackgroundRow())
     addBtn.disabled = list.length >= MAX_LAYERS
     addBtn.title =
       list.length >= MAX_LAYERS

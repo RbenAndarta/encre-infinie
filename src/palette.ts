@@ -51,6 +51,12 @@ function hexToHsv(hex: string): [number, number, number] | null {
 export interface PaletteApi {
   setColor(color: string): void
   getColor(): string
+  /** Ciblage temporaire (3B.2) : les choix de couleur vont à `apply` (ex.
+   * fond de canvas) au lieu de la brosse, jusqu'à la fermeture du popover.
+   * Bandeau visible pendant tout le ciblage (règle UX : état + sortie).
+   * `final=false` pendant un drag (aperçu bon marché attendu), true au
+   * relâcher/choix direct (commit : tuiles, persistance… — revue hot-path). */
+  pickFor(label: string, apply: (color: string, final: boolean) => void, initial?: string): void
 }
 
 export function installPalette(onChange: (color: string) => void): PaletteApi {
@@ -70,7 +76,21 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
   const dotsHost = document.createElement('div')
   dotsHost.className = 'pastilles'
 
-  const setColor = (color: string): void => {
+  // ciblage temporaire : bandeau + destination de remplacement (fond…)
+  const bandeau = document.createElement('div')
+  bandeau.className = 'cible-bandeau'
+  bandeau.style.display = 'none'
+  let targetApply: ((c: string, final: boolean) => void) | null = null
+  const clearTarget = (): void => {
+    targetApply = null
+    bandeau.style.display = 'none'
+  }
+
+  const setColor = (color: string, final = true): void => {
+    if (targetApply) {
+      targetApply(color, final)
+      return
+    }
     current = color
     swatch.style.background = color
     for (const [c, b] of dotButtons) b.classList.toggle('actif', c === color)
@@ -163,12 +183,15 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
     return rgbToHex(r, g, b)
   }
 
-  const applyPicker = (): void => {
+  /** `final=false` pendant les drags (aperçu) ; le relâcher recommet en
+   * final=true — indispensable au ciblage fond (recuisson des tuiles au
+   * commit seulement, revue hot-path). */
+  const applyPicker = (final = true): void => {
     drawSv()
     const hex = currentHex()
     preview.style.background = hex
     hexInput.value = hex
-    setColor(hex)
+    setColor(hex, final)
   }
 
   let svDrag = false
@@ -176,7 +199,7 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
     const r = sv.getBoundingClientRect()
     sat = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
     val = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height))
-    applyPicker()
+    applyPicker(false)
   }
   sv.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -187,12 +210,20 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
   sv.addEventListener('pointermove', (e) => {
     if (svDrag) svPick(e)
   })
-  sv.addEventListener('pointerup', () => {
+  const svCommit = (): void => {
+    if (!svDrag) return
     svDrag = false
-  })
+    setColor(currentHex(), true)
+  }
+  sv.addEventListener('pointerup', svCommit)
+  sv.addEventListener('pointercancel', svCommit)
   hueInput.addEventListener('input', () => {
     hue = Number(hueInput.value)
-    applyPicker()
+    applyPicker(false)
+  })
+  hueInput.addEventListener('change', () => {
+    hue = Number(hueInput.value)
+    applyPicker(true)
   })
   hueInput.addEventListener('pointerdown', (e) => e.stopPropagation())
   hexInput.addEventListener('change', () => {
@@ -233,7 +264,34 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
     }
   })
 
-  host.append(swatch, dotsHost, pop)
+  host.append(bandeau, swatch, dotsHost, pop)
+
+  // fin du ciblage à la fermeture du popover (classe « ouvert » retirée
+  // par tools.togglePopover) — même pattern d'observation que le panneau
+  // calques pour ses flottants
+  new MutationObserver(() => {
+    if (!host.classList.contains('ouvert')) clearTarget()
+  }).observe(host, { attributes: true, attributeFilter: ['class'] })
+
+  const pickFor = (
+    label: string,
+    apply: (color: string, final: boolean) => void,
+    initial?: string,
+  ): void => {
+    targetApply = apply
+    bandeau.textContent = label
+    bandeau.style.display = ''
+    const seed = initial ?? current
+    const hsv = hexToHsv(seed)
+    if (hsv) {
+      ;[hue, sat, val] = hsv
+      hueInput.value = String(Math.round(hue))
+    }
+    drawSv()
+    preview.style.background = seed
+    hexInput.value = seed
+    pop.style.display = '' // sélecteur complet ouvert direct (façon Procreate)
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -243,5 +301,5 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
 
   renderDots()
   setColor(COULEURS[0])
-  return { setColor, getColor: () => current }
+  return { setColor, getColor: () => current, pickFor }
 }
