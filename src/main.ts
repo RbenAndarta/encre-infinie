@@ -170,13 +170,18 @@ function layoutStroke(s: StrokeRec): void {
 }
 
 const selected = new Set<StrokeRec>()
-/** Déplacement d'une sélection en cours + ids figés au départ du geste.
- * Déclarés ICI et pas avec le reste de l'état du lasso : `clearSelection`
- * les remet à zéro et il est appelé dès `tools.install()`, bien avant que
- * le module atteigne la section lasso — TDZ garanti sinon (leçon n°11,
- * troisième récidive : eraserGfx, puis selBarShown, puis movingSel). */
+/** ÉTAT COMPLET du déplacement d'une sélection, regroupé ICI et non avec le
+ * reste du lasso : `clearSelection` le remet à zéro et il est appelé dès
+ * `tools.install()`, bien avant que le module atteigne la section lasso.
+ * Éclaté, cet état fabrique le piège de la leçon n°11 (déjà trois
+ * récidives : eraserGfx, selBarShown, movingSel) — le garder d'un bloc
+ * au-dessus de l'installation est ce qui l'éteint. */
 let movingSel = false
 let moveIds: number[] = []
+let moveLastX = 0
+let moveLastY = 0
+let moveTotalX = 0
+let moveTotalY = 0
 
 function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
@@ -665,11 +670,8 @@ function eraseAt(px: number, py: number): void {
 // --- lasso : sélection / déplacement / suppression ---
 let lassoActive = false
 let lassoPts: number[] = []
-// movingSel / moveIds : déclarés plus haut (TDZ — voir leçon n°11)
-let moveLastX = 0
-let moveLastY = 0
-let moveTotalX = 0
-let moveTotalY = 0
+// L'état du déplacement (movingSel, moveIds, moveLastX/Y, moveTotalX/Y) est
+// déclaré d'un bloc en tête de module — TDZ, leçon n°11.
 
 function pointInPoly(px: number, py: number, poly: number[]): boolean {
   let inside = false
@@ -743,9 +745,17 @@ function selectByLasso(poly: number[]): void {
  * annuler. Le pointerup normal, lui, ne passe pas ici (il pousse l'op move).
  */
 function cancelSelectionMove(): void {
+  // Cette garde est PORTEUSE DE CORRECTION au-delà de sa logique : appelée
+  // depuis `clearSelection`, donc dès `tools.install()`, elle sort avant de
+  // lire `moveTotalX/Y` et `persist` (via moveStrokes) — tous déclarés plus
+  // bas dans le module. Ne jamais mettre d'accès avant elle (leçon n°11).
   if (!movingSel) return
   if (moveTotalX !== 0 || moveTotalY !== 0) {
-    moveStrokes(moveIds, -moveTotalX, -moveTotalY)
+    // `false` : les tuiles n'ont pas été invalidées pendant le geste (le
+    // pointermove passe false, le pointerup invalide une fois). Le monde
+    // revenant exactement à son état d'origine, les invalider ici ne
+    // provoquerait qu'une recuisson inutile de la zone.
+    moveStrokes(moveIds, -moveTotalX, -moveTotalY, false)
     moveTotalX = 0
     moveTotalY = 0
   }

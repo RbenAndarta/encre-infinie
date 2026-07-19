@@ -218,8 +218,35 @@ verts. Résultats mesurés, à rejouer tels quels en cas de doute :
   signalement « les traits déplacés disparaissent de la vignette » NE SE
   REPRODUIT PAS sur ce build ; sa capture datait d'avant bd7b292.
 
-Reste dû sur ce commit : le verdict de la garde (relancée deux fois, muette
-à ce stade). Aucun commit `src/` ne doit partir avant sa réponse.
+**Verdict de la garde sur bd7b292 : aucune violation du chemin chaud**, les
+5 mécanismes corrects (TDZ couvert par la garde `if (!movingSel) return` —
+elle protège aussi l'accès à `persist` ; ordre cancel→endDrag correct dans
+les 3 modes ; double annulation no-op ; pas de famine des vignettes ;
+retrait de tessDetail mécaniquement identique au pré-régression). Elle a
+signalé 3 durcissements, appliqués et mesurés :
+- **Mémo d'intérim** (`interimPose`) : un calque bloqué en intérim payait
+  un `contentBounds` + une **lecture GPU synchrone toutes les 400 ms, à
+  vie** — hors chemin pointeur mais pile dans la fenêtre INTER-TRAIT d'un
+  croquis en zoom profond. Mesuré après : **0 extraction** caméra garée,
+  et un trait dessiné sous la même pose rafraîchit quand même.
+- `return` d'`updateThumbs` documenté comme **porteur de correction** (le
+  Set est muté pendant son itération ; sans lui, boucle infinie en une
+  frame si on traite plusieurs vignettes par appel).
+- `cancelSelectionMove` passe `false` à `moveStrokes` (pas de recuisson de
+  tuiles inutile) ; `moveLastX/Y`/`moveTotalX/Y` hissés en tête de module
+  avec `movingSel`/`moveIds` — l'éclatement de cet état est ce qui
+  fabriquait le piège de la leçon n°11.
+
+**Puis la garde a trouvé un trou DANS ce durcissement (leçon n°51)** :
+`setVisible`/`toggleSolo` écrivent `sc.root.visible`, la cible même de
+l'extraction, sans appeler `touch` → caméra garée, la vignette traversait
+le basculement de l'œil. Et un bug pré-existant du même nid : `updateThumbs`
+n'excluait pas les calques masqués, or l'extraction Pixi **respecte**
+`root.visible = false` (mesuré : 350 px → 0 → 350) — vignette blanche pour
+un calque qui a du contenu. Corrigé : `touch` dans `setVisible`, toute la
+pile dans `toggleSolo`, et `if (!this.effVisible(sc.rec)) continue` en tête
+de boucle. Bancs : calque masqué → vignette GARDÉE ; œil basculé à pose
+identique → mémo oublié et recapture ; Solo → les deux vignettes tiennent.
 
 **À faire confirmer par Reda** : que #3/#4 correspondent bien à un dab au
 surligneur (et non à une forme opaque). Si sa forme était OPAQUE et a
