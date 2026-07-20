@@ -404,6 +404,21 @@ Une fois (A) et (B) faits + garde `hot-path-guard` + re-test Reda → feu
 vert VAGUE 3, mettre à jour CLAUDE.md (vague 3 A→3D validée), PUIS ouvrir
 la **tranche 3E** (transformation de sélection, plan-transform-selection.md).
 
+### Questions de convention — À VALIDER AVEC DES BETA-TESTEURS (fin de projet)
+
+Décisions volontairement REPORTÉES par Reda (2026-07-20) : ne pas trancher
+seul, recueillir le retour d'utilisateurs réels quand le produit est mûr.
+
+- **Copier→groupe vs calques libres** (point 5 du gate 3D). Aujourd'hui,
+  ⌘C d'une sélection multi-calques crée un GROUPE « De la sélection » (les
+  copies emballées dans un dossier). Reda n'est pas sûr que ce soit LA
+  convention attendue (Procreate/Illustrator : le collage crée plutôt des
+  calques libres, le groupe étant une action séparée « Grouper »). Rappel
+  utile : « Grouper » groupe déjà des calques vivants sans rien dupliquer.
+  → Garder tel quel POUR L'INSTANT ; question à poser aux beta-testeurs :
+  « le copier-coller doit-il produire un groupe, ou des calques libres ? »
+  Changement trivial (retirer le bloc `assignGroup` de `copySelectionToNewLayer`).
+
 ### Historique du gate (archive)
 
 1. **Gate 3C** : 2e passe du 2026-07-20. VERDICT REDA sur le script de
