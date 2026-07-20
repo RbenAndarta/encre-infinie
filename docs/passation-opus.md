@@ -361,16 +361,20 @@ séquence de Reda, puis re-gate avec lui.
    Itérer JUSQU'AU feu vert, puis mettre à jour CLAUDE.md (statut 3C
    validée) comme les tranches précédentes.
 1bis. **DEMANDE REDA (2026-07-20) — transformation de la sélection.**
-   Après une sélection au lasso, offrir les transformations à la Procreate :
-   rotation, échelle, retournement… (aujourd'hui : déplacement seul).
-   C'est la vague « sélections/transform » de `docs/plan-vagues.md`, tirée
-   vers l'avant à sa demande — à ouvrir APRÈS le feu vert 3C, en relisant
-   d'abord `docs/lecons-erreurs.md` + le handbook §Selections/Transform.
-   Pistes moteur : le geste = transform du mesh individuel (même mécanique
-   que le déplacement, leçon n°47) ; la validation = ré-écrire les POINTS
-   (rotation/échelle appliquées aux Float32Array, re-tessellation) + op
-   d'historique inverse exacte ; attention aux tuiles (invalider départ +
-   arrivée en une passe, comme le move).
+   Plan d'exécution COMPLET : `docs/plan-transform-selection.md` (périmètre
+   V1, architecture en 6 points, pièges du registre, gate de clôture) — à
+   suivre tel quel, après le feu vert 3C.
+1ter. **DEMANDE REDA (2026-07-20, à trancher avec lui) — collage APLATI.**
+   Il veut que « Copier → calque » d'une sélection multi-calques donne UN
+   seul calque (sinon ≈ dupliquer). Proposition faite (en attente de son
+   accord) : tenter l'aplatissement vectoriel en un calque quand il est
+   sans perte (blends identiques Normal, opacités égales, pas de trou de
+   gomme au-dessus d'encre du dessous) ; sinon retomber sur N calques avec
+   toast explicatif. ⚠️ Limite documentée à cette occasion : la fusion
+   actuelle fait qu'une bande de gomme migrée perce AUSSI l'encre plus
+   ancienne du calque d'accueil (la gomme n'est scopable qu'en id, pas en
+   calque d'origine) — vrai aussi pour « Fusionner vers le bas » ; à dire
+   à Reda si son test le croise.
 2. **Reste vague 3** (docs/vague3-calques.md §2) : « groupes de calques »
    seulement SI le besoin se confirme avec Reda (sinon les marquer
    explicitement remis à plus tard).
