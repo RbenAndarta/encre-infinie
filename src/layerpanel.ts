@@ -115,7 +115,11 @@ const THUMB_H = 60
 export function installLayerPanel(
   stack: LayerStack,
   hooks: LayerPanelHooks,
-): { refresh(): void; drawThumb(layerId: number, source: CanvasImageSource): void } {
+): {
+  refresh(): void
+  drawThumb(layerId: number, source: CanvasImageSource): void
+  drawGroupThumb(gid: number, source: CanvasImageSource): void
+} {
   const host = document.getElementById('calques') as HTMLDivElement
   const blendPop = document.getElementById('blend-pop') as HTMLDivElement
   const menu = document.getElementById('calque-menu') as HTMLDivElement
@@ -123,6 +127,10 @@ export function installLayerPanel(
   /** Cache des vignettes (survit aux refresh du DOM). */
   const thumbCache = new Map<number, HTMLCanvasElement>()
   const rowCanvases = new Map<number, HTMLCanvasElement>()
+  /** Idem pour les vignettes de GROUPES REPLIÉS (composite des membres),
+   * clefées par id de GROUPE — distinctes des vignettes de calque. */
+  const groupThumbCache = new Map<number, HTMLCanvasElement>()
+  const groupCanvases = new Map<number, HTMLCanvasElement>()
 
   /** Sélection SECONDAIRE (modèle Procreate Primary/Secondary) : ⌘clic
    * ajoute/retire un calque. L'état vit dans la PILE (`stack.secondary`),
@@ -419,14 +427,14 @@ export function installLayerPanel(
     const vig = document.createElement('div')
     vig.className = 'vignette'
     if (g.collapsed) {
-      // replié : l'entête PORTE la vignette du membre le plus haut (sa
-      // rangée n'existe pas — pas de conflit dans rowCanvases)
+      // replié : l'entête PORTE le COMPOSITE des membres, clefé par id de
+      // GROUPE (alimenté par updateGroupThumbs → drawGroupThumb)
       const cv = document.createElement('canvas')
       cv.width = THUMB_W
       cv.height = THUMB_H
       vig.appendChild(cv)
-      rowCanvases.set(top, cv)
-      const cached = thumbCache.get(top)
+      groupCanvases.set(g.id, cv)
+      const cached = groupThumbCache.get(g.id)
       if (cached) cv.getContext('2d')!.drawImage(cached, 0, 0)
     } else {
       const folder = document.createElement('div')
@@ -801,6 +809,7 @@ export function installLayerPanel(
   function refresh(): void {
     rows.textContent = ''
     rowCanvases.clear()
+    groupCanvases.clear()
     renamers.clear()
     gRenamers.clear()
     const list = stack.layers()
@@ -816,6 +825,10 @@ export function installLayerPanel(
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
       if (!list.some((l) => l.id === id)) thumbCache.delete(id)
+    }
+    // idem pour les composites de groupes dissous
+    for (const gid of [...groupThumbCache.keys()]) {
+      if (!stack.groups.has(gid)) groupThumbCache.delete(gid)
     }
     // haut → bas ; l'entête d'un groupe s'émet au premier membre rencontré
     // (le plus HAUT), les membres suivent indentés — repliés = absents
@@ -861,6 +874,27 @@ export function installLayerPanel(
     }
   }
 
+  /** Vignette de GROUPE REPLIÉ (composite fourni par updateGroupThumbs).
+   * Identique à drawThumb, clefée par id de groupe. */
+  function drawGroupThumb(gid: number, source: CanvasImageSource): void {
+    let cache = groupThumbCache.get(gid)
+    if (!cache) {
+      cache = document.createElement('canvas')
+      cache.width = THUMB_W
+      cache.height = THUMB_H
+      groupThumbCache.set(gid, cache)
+    }
+    const cctx = cache.getContext('2d')!
+    cctx.clearRect(0, 0, THUMB_W, THUMB_H)
+    cctx.drawImage(source, 0, 0, THUMB_W, THUMB_H)
+    const cv = groupCanvases.get(gid)
+    if (cv) {
+      const ctx = cv.getContext('2d')!
+      ctx.clearRect(0, 0, THUMB_W, THUMB_H)
+      ctx.drawImage(cache, 0, 0)
+    }
+  }
+
   refresh()
-  return { refresh, drawThumb }
+  return { refresh, drawThumb, drawGroupThumb }
 }

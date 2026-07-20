@@ -2126,14 +2126,14 @@ app.ticker.add(() => {
   lastCamX = camera.x
   lastCamY = camera.y
   lastCamZoom = camera.zoom
-  stack.updateThumbs(
-    (id, cv) => panel.drawThumb(id, cv),
+  const thumbsAllow =
     !(drawing || erasing || lassoActive || movingSel) &&
-      camera.zoom === camera.tzoom &&
-      camera.x === camera.tx &&
-      camera.y === camera.ty,
-    camera,
-  )
+    camera.zoom === camera.tzoom &&
+    camera.x === camera.tx &&
+    camera.y === camera.ty
+  stack.updateThumbs((id, cv) => panel.drawThumb(id, cv), thumbsAllow, camera)
+  // composite des groupes REPLIÉS (même budget, même repos caméra)
+  stack.updateGroupThumbs((gid, cv) => panel.drawGroupThumb(gid, cv), thumbsAllow, camera)
   tickMsEma += (performance.now() - tickStart - tickMsEma) * 0.05
   debug.frame({
     fps: app.ticker.FPS,

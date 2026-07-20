@@ -371,6 +371,7 @@ export class LayerStack {
       const sc = this.byId.get(mid)
       if (sc) sc.rec.groupId = id
     }
+    this.markGroupDirty(id)
     this.onChange?.()
     return g
   }
@@ -381,6 +382,9 @@ export class LayerStack {
       if (sc.rec.groupId === gid) delete sc.rec.groupId
     }
     this.groups.delete(gid)
+    // plus de groupe → plus de vignette d'entête à entretenir
+    this.groupThumbDirty.delete(gid)
+    this.groupInterimPose.delete(gid)
     this.onChange?.()
   }
 
@@ -388,8 +392,12 @@ export class LayerStack {
   setLayerGroup(layerId: number, gid: number | undefined): void {
     const sc = this.byId.get(layerId)
     if (!sc) return
+    const old = sc.rec.groupId
     if (gid === undefined) delete sc.rec.groupId
     else sc.rec.groupId = gid
+    // le membre-set change des DEUX côtés du déplacement
+    if (old !== undefined) this.markGroupDirty(old)
+    if (gid !== undefined) this.markGroupDirty(gid)
     this.onChange?.()
   }
 
@@ -415,6 +423,8 @@ export class LayerStack {
     const g = this.groups.get(gid)
     if (!g) return
     g.collapsed = v
+    // replié → l'entête doit porter le composite frais des membres
+    this.markGroupDirty(gid)
     this.onChange?.()
   }
 
@@ -787,6 +797,15 @@ export class LayerStack {
    * pipeline juste au départ du trait suivant (revue de la garde). */
   private interimPose = new Map<number, { x: number; y: number; z: number }>()
 
+  /** Vignettes de GROUPES REPLIÉS (3D) : jumelles des vignettes simples,
+   * mais chaque entrée est le COMPOSITE des membres visibles (empilés
+   * bas→haut). Même budget (une par appel, throttle 400 ms, jamais pendant
+   * un tracé) et mêmes gardes (leçons 43/48/54). Le mémo d'intérim évite de
+   * repayer N lectures GPU au repos quand rien n'a changé. */
+  private groupThumbDirty = new Set<number>()
+  private lastGroupThumbAt = 0
+  private groupInterimPose = new Map<number, { x: number; y: number; z: number }>()
+
   /** Nombre de traits ENCRÉS vivants par calque (gomme exclue). Tenu à
    * jour par main.ts aux trois seuls points où l'appartenance change
    * (création, suppression, restauration) : c'est la VÉRITÉ du document,
@@ -811,10 +830,21 @@ export class LayerStack {
   touch(layerId: number): void {
     this.thumbDirty.add(layerId)
     this.interimPose.delete(layerId)
+    // contenu d'un membre modifié → le composite du groupe REPLIÉ change
+    const gid = this.byId.get(layerId)?.rec.groupId
+    if (gid !== undefined) this.markGroupDirty(gid)
   }
 
   touchAll(): void {
     for (const sc of this.scenes) this.thumbDirty.add(sc.rec.id)
+  }
+
+  /** Vignette d'un groupe REPLIÉ à refaire. Le mémo d'intérim tombe avec —
+   * comme touch() pour les vignettes simples, tout écrivain du sujet capturé
+   * doit invalider le mémo (leçon n°51). */
+  private markGroupDirty(gid: number): void {
+    this.groupThumbDirty.add(gid)
+    this.groupInterimPose.delete(gid)
   }
 
   /**
@@ -948,6 +978,143 @@ export class LayerStack {
       // revisité par le même itérateur. Traiter plusieurs vignettes par
       // appel sans revoir ce point ferait boucler à l'infini sur un calque
       // en intérim, dans une seule frame (revue de la garde).
+      return
+    }
+  }
+
+  /**
+   * Vignettes des groupes REPLIÉS : le COMPOSITE de tous les membres
+   * VISIBLES, empilés bas→haut au MÊME cadre et à la MÊME résolution.
+   * Jumelle de `updateThumbs` — un groupe par appel, throttlée (≥ 400 ms),
+   * jamais pendant un tracé (garanti par `allow`). Opacité/blend par calque
+   * ignorés (cohérent avec la vignette simple, qui extrait `sc.root` brut).
+   * Le cadrage suit le CONTENU (union des bbox d'encre), jamais la vue nue,
+   * et refuse tout état faux (garde la dernière bonne vignette dans le
+   * doute — leçons 43/48/54).
+   */
+  updateGroupThumbs(
+    onGroupThumb: (gid: number, canvas: HTMLCanvasElement) => void,
+    allow: boolean,
+    camera: { x: number; y: number; zoom: number },
+  ): void {
+    if (!allow || this.farMode || this.groupThumbDirty.size === 0) return
+    const now = performance.now()
+    if (now - this.lastGroupThumbAt < 400) return
+    this.lastGroupThumbAt = now
+    const w = this.renderer.screen.width
+    const h = this.renderer.screen.height
+    if (w <= 0 || h <= 0) return
+    for (const gid of this.groupThumbDirty) {
+      const g = this.groups.get(gid)
+      // Groupe disparu ou DÉPLIÉ : plus de vignette de groupe à entretenir
+      // (déplié = chaque membre affiche la sienne via updateThumbs). O(1).
+      if (!g || !g.collapsed) {
+        this.groupThumbDirty.delete(gid)
+        this.groupInterimPose.delete(gid)
+        continue
+      }
+      // Groupe MASQUÉ (œil du groupe décoché) : l'extraction ne rendrait RIEN
+      // → on garde la dernière bonne, le groupe reste sale (leçon n°43).
+      if (!g.visible) continue
+      // Membres VISIBLES en ordre de pile (bas→haut : this.scenes l'est).
+      const members: LayerScene[] = []
+      for (const sc of this.scenes) {
+        if (sc.rec.groupId === gid && this.effVisible(sc.rec)) members.push(sc)
+      }
+      // Aucun membre affiché (Solo hors du groupe, tous les œils décochés) :
+      // garder la dernière bonne, rester sale (même esprit que n°43).
+      if (members.length === 0) continue
+      // Un membre ENCORE EN MOUVEMENT (montage différé, undo, zone froide) :
+      // capturer lirait du papier et se figerait vide (leçon n°54). On
+      // diffère avant tout coût GPU ; le groupe reste sale.
+      let moving = false
+      for (const sc of members) {
+        if (performance.now() - sc.chunks.lastAddAt < 300) {
+          moving = true
+          break
+        }
+      }
+      if (moving) continue
+      // Composite DÉJÀ pris sous cette pose caméra exacte, rien touché depuis
+      // (markGroupDirty oublie le mémo) : refaire donnerait le même pixel —
+      // on sort avant l'union ET avant les N lectures GPU. O(1).
+      const pose = this.groupInterimPose.get(gid)
+      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom) continue
+      // Union monde des bbox d'encre des membres (un membre sans bornes de
+      // chunks ne contribue rien — pas une preuve de vacuité, cf. n°48).
+      let x0 = Infinity
+      let y0 = Infinity
+      let x1 = -Infinity
+      let y1 = -Infinity
+      for (const sc of members) {
+        const box = sc.chunks.contentBounds()
+        if (!box) continue
+        if (box.x0 < x0) x0 = box.x0
+        if (box.y0 < y0) y0 = box.y0
+        if (box.x1 > x1) x1 = box.x1
+        if (box.y1 > y1) y1 = box.y1
+      }
+      if (x1 < x0) {
+        // Aucune borne pour aucun membre. Vide RÉEL (document) → vignette
+        // vierge ; sinon contenu non encore monté → on retentera (n°48).
+        if (members.every((sc) => this.isEmpty(sc.rec.id))) {
+          this.groupThumbDirty.delete(gid)
+          const blank = document.createElement('canvas')
+          blank.width = 88
+          blank.height = 62
+          onGroupThumb(gid, blank)
+          return
+        }
+        continue
+      }
+      // Projection écran + gardes IDENTIQUES à la vignette simple.
+      const z = camera.zoom
+      const sx0 = (x0 - camera.x) * z + w / 2
+      const sy0 = (y0 - camera.y) * z + h / 2
+      const sx1 = (x1 - camera.x) * z + w / 2
+      const sy1 = (y1 - camera.y) * z + h / 2
+      const bw = Math.max(sx1 - sx0, 1)
+      const bh = Math.max(sy1 - sy0, 1)
+      const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
+      const iy = Math.max(0, Math.min(sy1, h) - Math.max(sy0, 0))
+      const visFrac = (ix * iy) / (bw * bh)
+      const screenFrac = (ix * iy) / (w * h)
+      if (visFrac < 0.35 && screenFrac < 0.25) continue
+      const interim = visFrac < 0.35
+      const pad = Math.max(bw, bh) * 0.06
+      const fx = Math.max(0, sx0 - pad)
+      const fy = Math.max(0, sy0 - pad)
+      const fw = Math.min(w, sx1 + pad) - fx
+      const fh = Math.min(h, sy1 + pad) - fy
+      if (fw < 1 || fh < 1) continue
+      this.groupThumbDirty.delete(gid)
+      if (interim) {
+        this.groupThumbDirty.add(gid)
+        this.groupInterimPose.set(gid, { x: camera.x, y: camera.y, z: camera.zoom })
+      } else this.groupInterimPose.delete(gid)
+      // Extraire chaque membre au MÊME frame + MÊME résolution → dimensions
+      // identiques, empilables au pixel. Composer bas→haut.
+      const frame = new Rectangle(fx, fy, fw, fh)
+      const resolution = Math.min(88 / fw, 352 / fh, 4)
+      let composite: HTMLCanvasElement | null = null
+      let cctx: CanvasRenderingContext2D | null = null
+      for (const sc of members) {
+        const layerCanvas = this.renderer.extract.canvas({
+          target: sc.root,
+          frame,
+          resolution,
+        }) as HTMLCanvasElement
+        if (!composite) {
+          composite = document.createElement('canvas')
+          composite.width = layerCanvas.width
+          composite.height = layerCanvas.height
+          cctx = composite.getContext('2d')
+        }
+        cctx?.drawImage(layerCanvas, 0, 0)
+      }
+      if (composite) onGroupThumb(gid, composite)
+      // Même raison que updateThumbs : on a muté groupThumbDirty pendant son
+      // itération (delete + éventuel re-add) — on sort après un groupe.
       return
     }
   }
