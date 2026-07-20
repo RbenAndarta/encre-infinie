@@ -346,12 +346,18 @@ séquence de Reda, puis re-gate avec lui.
    — refus levé, drapeau clip reproduit sur la copie (chaîne identique si
    la base est copiée aussi, sinon écrêtage positionnel sur la nouvelle
    base). Le masque d'écrêtage SURVIT au déplacement groupé (confirmé).
-   À RE-TESTER par Reda : n°5 (déplacement multi-calques avec gomme —
-   transitoire assumé : les trous s'éclipsent PENDANT le geste, reviennent
-   au lâcher ; le cadre bleu peut dépasser l'encre si une bande de gomme
-   déborde) et n°6 (copie avec calque écrêté, avec et sans sa base).
-   Points encore jamais jugés explicitement : champ lointain écrêté
-   (approximation normal), Fill sans Alpha Lock = vue courante.
+   3e passe (2026-07-20) : Reda a validé champ lointain écrêté et Fill vue
+   courante (« c'est ok ») et confirmé la sémantique voulue du collage :
+   TOUT se retrouve à l'identique (écrêtage, gomme, opacité, blend) — un
+   collage de calques entiers ≡ dupliquer avec leurs modifs. Son test a
+   trouvé la leçon n°54 (vignette d'un calque collé restée vide jusqu'au
+   basculement d'œil — course capture/montage différé/fondu de naissance),
+   CORRIGÉE commit f3fea4f, vérifiée au banc (3 paires copie/source
+   pixel-identiques). À RE-TESTER par Reda : n°5 (déplacement
+   multi-calques avec gomme — transitoire assumé : les trous s'éclipsent
+   PENDANT le geste, reviennent au lâcher ; le cadre bleu peut dépasser
+   l'encre si une bande de gomme déborde), n°6 (copie avec calque écrêté,
+   avec et sans sa base) et la vignette du collage (plus jamais vide).
    Itérer JUSQU'AU feu vert, puis mettre à jour CLAUDE.md (statut 3C
    validée) comme les tranches précédentes.
 1bis. **DEMANDE REDA (2026-07-20) — transformation de la sélection.**
