@@ -26,6 +26,13 @@ export type HistoryOp =
   | { type: 'layer-reorder'; before: number[]; after: number[] }
   /** Copier/Couper la sélection vers un nouveau calque (cutIds vide = copie). */
   | { type: 'layer-paste'; rec: LayerRec; index: number; newIds: number[]; cutIds: number[] }
+  // ——— tranche 3D : groupes ———
+  /** Création d'un groupe (les membres sont déjà consécutifs — le
+   * réordonnancement éventuel est une op layer-reorder du même batch). */
+  | { type: 'group-create'; gid: number; name: string; memberIds: number[] }
+  | { type: 'group-dissolve'; gid: number; name: string; memberIds: number[] }
+  /** Un calque entre (to) ou sort (to=undefined) d'un groupe — drop du drag. */
+  | { type: 'layer-group'; layerId: number; from: number | undefined; to: number | undefined }
   /** Groupe d'opérations = UN pas d'annulation (suppression multiple…). */
   | { type: 'batch'; ops: HistoryOp[] }
 
@@ -40,6 +47,9 @@ export interface HistoryHooks {
   layerBlend(id: number, b: BlendKind): void
   layerClip(id: number, v: boolean): void
   layerReorder(order: number[]): void
+  groupAssign(gid: number, name: string, memberIds: number[]): void
+  groupDissolve(gid: number): void
+  layerGroup(layerId: number, gid: number | undefined): void
 }
 
 export class History {
@@ -144,6 +154,17 @@ export class History {
           this.hooks.layerRestore(op.rec, op.index)
           for (const id of op.newIds) this.hooks.restoreStroke(id)
         }
+        break
+      case 'group-create':
+        if (inverse) this.hooks.groupDissolve(op.gid)
+        else this.hooks.groupAssign(op.gid, op.name, op.memberIds)
+        break
+      case 'group-dissolve':
+        if (inverse) this.hooks.groupAssign(op.gid, op.name, op.memberIds)
+        else this.hooks.groupDissolve(op.gid)
+        break
+      case 'layer-group':
+        this.hooks.layerGroup(op.layerId, inverse ? op.from : op.to)
         break
       case 'batch':
         // l'inverse d'une séquence = les inverses en ordre INVERSE (LIFO)

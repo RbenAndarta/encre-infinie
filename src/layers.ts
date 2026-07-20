@@ -44,6 +44,22 @@ export interface LayerRec {
    * le calque ; l'effet est POSITIONNEL (rangée du bas = jamais écrêtée,
    * redevient actif dès qu'un calque repasse dessous — façon Procreate). */
   clip?: boolean
+  /** Groupe (3D, dossiers Procreate) : id du groupe d'appartenance.
+   * INVARIANT : les membres d'un groupe sont CONSÉCUTIFS dans la pile
+   * (maintenu par les opérations, jamais par normalisation silencieuse). */
+  groupId?: number
+}
+
+/** Groupe de calques (3D) — décision Reda 2026-07-20 : zéro cuisson, zéro
+ * perte. Le groupe est PASS-THROUGH pour la composition (chaque membre
+ * garde son blend/opacité sur le fond, comme Procreate) : seul son œil
+ * entre dans la visibilité effective des membres. */
+export interface LayerGroup {
+  id: number
+  name: string
+  visible: boolean
+  /** Replié dans le panneau (état d'UI, persisté comme Procreate). */
+  collapsed: boolean
 }
 
 /** Nombre max de calques. La mémoire de composition est CONSTANTE quel
@@ -310,7 +326,116 @@ export class LayerStack {
 
   /** Visibilité effective (Solo prime sur la case). */
   effVisible(rec: LayerRec): boolean {
-    return this.soloId === null ? rec.visible : rec.id === this.soloId
+    if (this.soloId !== null) return rec.id === this.soloId
+    if (!rec.visible) return false
+    // l'œil du GROUPE éteint tous ses membres (pass-through sinon)
+    if (rec.groupId !== undefined) {
+      const g = this.groups.get(rec.groupId)
+      if (g && !g.visible) return false
+    }
+    return true
+  }
+
+  // ------------------------------------------------------- groupes (3D)
+
+  /** Groupes par id. Un enregistrement peut survivre VIDE le temps de la
+   * session (l'undo d'une suppression de calques doit retrouver le groupe) ;
+   * seuls les groupes habités sont persistés/affichés. */
+  readonly groups = new Map<number, LayerGroup>()
+  private nextGroupId = 1
+
+  groupOf(layerId: number): LayerGroup | null {
+    const sc = this.byId.get(layerId)
+    if (!sc || sc.rec.groupId === undefined) return null
+    return this.groups.get(sc.rec.groupId) ?? null
+  }
+
+  /** Membres d'un groupe, en ordre de pile (bas → haut). */
+  membersOf(gid: number): number[] {
+    const out: number[] = []
+    for (const sc of this.scenes) if (sc.rec.groupId === gid) out.push(sc.rec.id)
+    return out
+  }
+
+  /** Assigne un groupe à des calques (SUPPOSÉS consécutifs — le caller
+   * réordonne d'abord). gid explicite = restauration par l'historique. */
+  assignGroup(memberIds: number[], name: string, gid?: number): LayerGroup {
+    const id = gid ?? this.nextGroupId++
+    if (id >= this.nextGroupId) this.nextGroupId = id + 1
+    let g = this.groups.get(id)
+    if (!g) {
+      g = { id, name, visible: true, collapsed: false }
+      this.groups.set(id, g)
+    }
+    for (const mid of memberIds) {
+      const sc = this.byId.get(mid)
+      if (sc) sc.rec.groupId = id
+    }
+    this.onChange?.()
+    return g
+  }
+
+  /** Dissout un groupe : les calques restent, seuls les liens partent. */
+  dissolveGroup(gid: number): void {
+    for (const sc of this.scenes) {
+      if (sc.rec.groupId === gid) delete sc.rec.groupId
+    }
+    this.groups.delete(gid)
+    this.onChange?.()
+  }
+
+  /** Fait entrer/sortir UN calque d'un groupe (drop dans/hors du bloc). */
+  setLayerGroup(layerId: number, gid: number | undefined): void {
+    const sc = this.byId.get(layerId)
+    if (!sc) return
+    if (gid === undefined) delete sc.rec.groupId
+    else sc.rec.groupId = gid
+    this.onChange?.()
+  }
+
+  setGroupVisible(gid: number, v: boolean): void {
+    const g = this.groups.get(gid)
+    if (!g) return
+    g.visible = v
+    this.applyVisibility()
+    // même raison que setVisible : la cible des captures change pour tous
+    // les membres — leurs vignettes sont à ré-examiner
+    for (const mid of this.membersOf(gid)) this.touch(mid)
+    this.onChange?.()
+  }
+
+  renameGroup(gid: number, name: string): void {
+    const g = this.groups.get(gid)
+    if (!g) return
+    g.name = name
+    this.onChange?.()
+  }
+
+  setGroupCollapsed(gid: number, v: boolean): void {
+    const g = this.groups.get(gid)
+    if (!g) return
+    g.collapsed = v
+    this.onChange?.()
+  }
+
+  /** Groupes HABITÉS, pour la persistance (les vides ne survivent pas à
+   * la session). */
+  groupsList(): LayerGroup[] {
+    const inhabited = new Set<number>()
+    for (const sc of this.scenes) {
+      if (sc.rec.groupId !== undefined) inhabited.add(sc.rec.groupId)
+    }
+    return [...this.groups.values()].filter((g) => inhabited.has(g.id)).map((g) => ({ ...g }))
+  }
+
+  /** Restauration au chargement. */
+  loadGroups(groups: LayerGroup[]): void {
+    this.groups.clear()
+    for (const g of groups) {
+      this.groups.set(g.id, { ...g })
+      if (g.id >= this.nextGroupId) this.nextGroupId = g.id + 1
+    }
+    this.applyVisibility()
   }
 
   /** Visibilité effective par id, en O(1) — pour le chemin de sélection,

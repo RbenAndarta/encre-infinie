@@ -152,6 +152,20 @@
 | **9 — Adjustments** | corrections couleur (HSB/Balance/Curves/Gradient Map) puis effets (Blur/Bloom/Halftone/Glitch/…), glisser = valeur %, Liquify ensuite | post-traitement |
 | **10 — Polish & préférences** | mode clair, sidebar configurable, Gesture Controls + conflits, plein écran 4 doigts, accessibilité (Cards/noms/Dynamic Type), time-lapse, Canvas Information | la finition Procreate |
 
+## 2bis. Derniers items (croisement handbook OFFICIEL en ligne, 2026-07-20)
+
+Vérification d'exhaustivité contre help.procreate.com — couverture quasi
+complète ; restaient ces items fins, désormais consignés :
+
+| Item officiel | Décision | Vague |
+|---|---|---|
+| Actions > Help (Help Center, support, communauté, migration de brosses) | ⬜ adapté : panneau « Aide » (raccourcis, lien manuel, à-propos) | 10 |
+| Apple Pencil Pro : Squeeze (geste générique) + Barrel Roll (entrée de brosse, Liquify) | 🔶 matériel Apple — équivalent Wacom : rotation « twist » des pointer events, en OPTION avec le tilt | 4+ |
+| Advanced Settings (orientation mémorisée, fit options, simplified undos, permissions) | ⬜ versés aux préférences | 10 |
+| Bibliothèque : format .brushlibrary, Brush Search (recherche globale), icône/emoji de set | ⬜ versés au chantier bibliothèque | 4 |
+| Reference companion : FacePaint/vidéo, fond caméra | ✖ hors périmètre (webcam AR) — l'onglet Image reste | 7 |
+| Gallery : renommer un Stack, rotation 2 doigts de l'aperçu | ⬜ versés à la vague Gallery | 7 |
+
 ## 3. Hors périmètre V1 (documenté, assumé)
 
 Smudge/estompe (chantier pixel — option après la vague 4 si le ressenti le

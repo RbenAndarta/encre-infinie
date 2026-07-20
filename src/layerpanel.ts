@@ -1,4 +1,4 @@
-import type { BlendKind, LayerRec, LayerStack } from './layers'
+import type { BlendKind, LayerGroup, LayerRec, LayerStack } from './layers'
 import { MAX_LAYERS } from './layers'
 
 /**
@@ -42,6 +42,15 @@ export interface LayerPanelHooks {
   /** Déplace un groupe de calques (Primary + Secondary) vers l'index de
    * pile donné (0 = fond), ordre relatif préservé. */
   onMoveGroup(ids: number[], toIndex: number): void
+  // ——— tranche 3D : groupes (dossiers Procreate) ———
+  /** Crée un groupe à partir des calques donnés (réordonnés contigus). */
+  onGroupCreate(ids: number[]): void
+  /** Dissout le groupe : les calques restent, les liens partent. */
+  onGroupDissolve(gid: number): void
+  /** Œil du groupe (pas d'undo — même décision que l'œil des calques). */
+  onGroupToggleVisible(gid: number): void
+  onGroupRename(gid: number, name: string): void
+  onGroupCollapse(gid: number, collapsed: boolean): void
 }
 
 /** Les 25 modes, groupés façon Procreate : [mode, badge, libellé]. */
@@ -141,6 +150,21 @@ export function installLayerPanel(
     secondary.clear()
     refresh()
   })
+  // « Grouper » : visible dès qu'une sélection multiple existe — le geste
+  // Procreate (Group sur la sélection). Le groupe se forme à la place du
+  // membre le plus haut, les autres remontent se coller dessous.
+  const groupChip = document.createElement('button')
+  groupChip.className = 'sel-chip'
+  groupChip.textContent = 'Grouper'
+  groupChip.style.display = 'none'
+  groupChip.title = 'Réunir les calques sélectionnés dans un groupe (dossier)'
+  groupChip.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    const ids = groupIds()
+    secondary.clear()
+    hooks.onGroupCreate(ids)
+  })
   // indicateur Solo : visible dès qu'un Solo est actif, cliquer = sortir
   const soloChip = document.createElement('button')
   soloChip.className = 'solo-chip'
@@ -159,7 +183,7 @@ export function installLayerPanel(
     e.preventDefault()
     hooks.onAdd()
   })
-  header.append(title, selChip, soloChip, addBtn)
+  header.append(title, selChip, groupChip, soloChip, addBtn)
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
@@ -248,6 +272,8 @@ export function installLayerPanel(
   const closeFloats = (): void => {
     blendPop.style.display = 'none'
     menu.style.display = 'none'
+    const gm = document.getElementById('groupe-menu')
+    if (gm) gm.style.display = 'none'
   }
   // Échap ferme toujours ce qui flotte
   window.addEventListener('keydown', (e) => {
@@ -278,6 +304,13 @@ export function installLayerPanel(
   menuItem('Renommer', (id) => renamers.get(id)?.())
   const dupBtn = menuItem('Dupliquer', (id) => hooks.onDuplicate(id))
   const mergeBtn = menuItem('Fusionner vers le bas', (id) => hooks.onMergeDown(id))
+  // Combine Down de Procreate : réunit ce calque et celui du dessous dans
+  // un GROUPE (rien n'est fusionné — l'alternative sans perte)
+  const combineBtn = menuItem('Combiner vers le bas (groupe)', (id) => {
+    const below = stack.layers()[stack.orderIndex(id) - 1]
+    if (below) hooks.onGroupCreate([below.id, id])
+  })
+  combineBtn.title = 'Réunir ce calque et celui du dessous dans un groupe — sans fusionner'
   const lockBtn = menuItem('Alpha Lock', (id) => hooks.onAlphaLock(id))
   lockBtn.title = 'Ne peindre que sur l’encre déjà posée du calque'
   const clipBtn = menuItem('Masque d’écrêtage', (id) => hooks.onClip(id))
@@ -299,21 +332,213 @@ export function installLayerPanel(
   })
   menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
-  // clic ailleurs : fermer popover blend + menu (early-return : le départ
+  // ——— menu contextuel des GROUPES (3D) ———
+  const gmenu = document.createElement('div')
+  gmenu.id = 'groupe-menu'
+  document.body.appendChild(gmenu)
+  let gmenuFor = -1
+  const gRenamers = new Map<number, () => void>()
+  const gmenuItem = (label: string, fn: (gid: number) => void): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.textContent = label
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      gmenu.style.display = 'none'
+      fn(gmenuFor)
+    })
+    gmenu.appendChild(b)
+    return b
+  }
+  gmenuItem('Renommer', (gid) => gRenamers.get(gid)?.())
+  gmenuItem('Dissoudre le groupe', (gid) => hooks.onGroupDissolve(gid))
+  const gDelBtn = gmenuItem('Supprimer le groupe', (gid) => {
+    const ms = stack.membersOf(gid)
+    secondary.clear()
+    hooks.onDeleteMany(ms)
+  })
+  gmenu.addEventListener('pointerdown', (e) => e.stopPropagation())
+
+  // clic ailleurs : fermer popover blend + menus (early-return : le départ
   // d'un trait sur le canvas reste strictement zéro écriture DOM)
   document.addEventListener('pointerdown', () => {
-    if (blendPop.style.display !== 'block' && menu.style.display !== 'block') return
+    if (
+      blendPop.style.display !== 'block' &&
+      menu.style.display !== 'block' &&
+      gmenu.style.display !== 'block'
+    )
+      return
     blendPop.style.display = 'none'
     menu.style.display = 'none'
+    gmenu.style.display = 'none'
   })
 
   // ——— rangées ———
+
+  /** Index de pile visé par un drop à `clientY` : la rangée AFFICHÉE la
+   * plus proche (les entêtes de groupe et les membres repliés faussaient
+   * l'ancien calcul « delta × hauteur de rangée »). */
+  function dropTargetIndex(clientY: number): number {
+    let best = -1
+    let bestD = Infinity
+    for (const el of rows.children) {
+      const ds = (el as HTMLElement).dataset.stack
+      if (ds === undefined) continue
+      const r = (el as HTMLElement).getBoundingClientRect()
+      const d = Math.abs(clientY - (r.top + r.bottom) / 2)
+      if (d < bestD) {
+        bestD = d
+        best = Number(ds)
+      }
+    }
+    return best
+  }
+
+  /** Entête de groupe (dossier Procreate) : flèche plier/déplier, vignette
+   * (repliée : celle du membre le plus haut), nom · compte, œil. */
+  function makeGroupRow(g: LayerGroup, members: number[]): HTMLDivElement {
+    const row = document.createElement('div')
+    row.className = 'rangée groupe'
+    if (!g.visible) row.classList.add('masque')
+    const top = members[members.length - 1]!
+    // drop sur l'entête = juste AU-DESSUS du bloc (jamais dedans)
+    row.dataset.stack = String(stack.orderIndex(top))
+    row.title =
+      'Groupe — clic : sélectionner tous ses calques — flèche : plier/déplier — glisser : déplacer le bloc — clic droit : options'
+
+    const arrow = document.createElement('button')
+    arrow.className = 'pli'
+    arrow.textContent = g.collapsed ? '▸' : '▾'
+    arrow.title = g.collapsed ? 'Déplier le groupe' : 'Replier le groupe'
+    arrow.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      hooks.onGroupCollapse(g.id, !g.collapsed)
+    })
+
+    const vig = document.createElement('div')
+    vig.className = 'vignette'
+    if (g.collapsed) {
+      // replié : l'entête PORTE la vignette du membre le plus haut (sa
+      // rangée n'existe pas — pas de conflit dans rowCanvases)
+      const cv = document.createElement('canvas')
+      cv.width = THUMB_W
+      cv.height = THUMB_H
+      vig.appendChild(cv)
+      rowCanvases.set(top, cv)
+      const cached = thumbCache.get(top)
+      if (cached) cv.getContext('2d')!.drawImage(cached, 0, 0)
+    } else {
+      const folder = document.createElement('div')
+      folder.className = 'dossier'
+      folder.textContent = '🗂'
+      vig.appendChild(folder)
+    }
+
+    const name = document.createElement('span')
+    name.className = 'nom'
+    name.textContent = `${g.name} · ${members.length}`
+    const startRename = (): void => {
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.value = g.name
+      input.maxLength = 24
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') input.blur()
+        if (e.key === 'Escape') {
+          input.value = g.name
+          input.blur()
+        }
+      })
+      input.addEventListener('pointerdown', (e) => e.stopPropagation())
+      input.addEventListener('blur', () => {
+        const v = input.value.trim()
+        if (v && v !== g.name) hooks.onGroupRename(g.id, v)
+        else refresh()
+      })
+      name.replaceWith(input)
+      input.focus()
+      input.select()
+    }
+    name.addEventListener('dblclick', startRename)
+    gRenamers.set(g.id, startRename)
+
+    const vis = document.createElement('input')
+    vis.type = 'checkbox'
+    vis.checked = g.visible
+    vis.title = g.visible ? 'Masquer le groupe entier' : 'Afficher le groupe'
+    vis.addEventListener('pointerdown', (e) => e.stopPropagation())
+    vis.addEventListener('change', () => hooks.onGroupToggleVisible(g.id))
+
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      gmenuFor = g.id
+      gDelBtn.textContent = `Supprimer le groupe (${members.length} calques)`
+      gDelBtn.disabled = members.length >= stack.count()
+      gmenu.style.display = 'block'
+      gmenu.style.left = `${Math.min(e.clientX, innerWidth - 210)}px`
+      gmenu.style.top = `${Math.min(e.clientY, innerHeight - 130)}px`
+    })
+
+    // clic = sélectionner le GROUPE (Primary sur le membre du haut +
+    // Secondary sur les autres : lasso, drag et suppressions en héritent
+    // sans mécanique nouvelle) ; glisser = déplacer le bloc entier
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      closeFloats()
+      const pid = e.pointerId
+      const startY = e.clientY
+      let dragging = false
+      const cleanup = (): void => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        window.removeEventListener('pointercancel', cancel)
+        row.classList.remove('glisse')
+      }
+      const move = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        if (!dragging && Math.abs(ev.clientY - startY) > 6) {
+          dragging = true
+          row.classList.add('glisse')
+        }
+      }
+      const cancel = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        cleanup()
+      }
+      const up = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        cleanup()
+        if (!dragging) {
+          secondary.clear()
+          for (const m of members) if (m !== top) secondary.add(m)
+          hooks.onActivate(top)
+          refresh()
+          return
+        }
+        const target = dropTargetIndex(ev.clientY)
+        if (target >= 0) hooks.onMoveGroup(members, target)
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+      window.addEventListener('pointercancel', cancel)
+    })
+
+    row.append(arrow, vig, name, vis)
+    return row
+  }
+
   function makeRow(rec: LayerRec, displayIndex: number, total: number): HTMLDivElement {
     const row = document.createElement('div')
     row.className = 'rangée'
+    row.dataset.stack = String(total - 1 - displayIndex)
     if (rec.id === stack.activeId) row.classList.add('actif')
     if (secondary.has(rec.id)) row.classList.add('secondaire')
     if (!stack.effVisible(rec)) row.classList.add('masque')
+    if (rec.groupId !== undefined && stack.groups.has(rec.groupId)) row.classList.add('membre')
     row.title =
       'Clic : activer — ⌘clic : sélection multiple — glisser : réordonner — double-clic nom : renommer — clic droit : options'
 
@@ -458,6 +683,7 @@ export function installLayerPanel(
       delBtn.textContent = multi ? `Supprimer la sélection (${groupIds().length})` : 'Supprimer'
       dupBtn.disabled = total >= MAX_LAYERS
       mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
+      combineBtn.disabled = displayIndex >= total - 1 || stack.groupOf(rec.id) !== null
       lockBtn.textContent = rec.alphaLock ? 'Alpha Lock ✓ (désactiver)' : 'Alpha Lock'
       clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
       clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
@@ -488,7 +714,6 @@ export function installLayerPanel(
       const pid = e.pointerId
       const startY = e.clientY
       let dragging = false
-      const rowH = row.getBoundingClientRect().height + 4
       const cleanup = (): void => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
@@ -517,15 +742,14 @@ export function installLayerPanel(
           if (hadSel && rec.id === stack.activeId) refresh() // onActivate n'a rien rafraîchi
           return
         }
-        // déplacement en rangées entières ; affichage haut-première →
-        // index de pile = total-1-displayIndex
-        const delta = Math.round((ev.clientY - startY) / rowH)
-        const newDisplay = Math.max(0, Math.min(total - 1, displayIndex + delta))
-        if (newDisplay === displayIndex) return
-        // glisser une rangée de la sélection multiple = déplacer le GROUPE
+        // cible = la rangée affichée la plus proche du point de dépôt
+        // (les entêtes de groupe rendaient le calcul par delta faux)
+        const target = dropTargetIndex(ev.clientY)
+        if (target < 0 || target === total - 1 - displayIndex) return
+        // glisser une rangée de la sélection multiple = déplacer le LOT
         // (Primary + Secondary, façon Procreate), ordre relatif préservé
-        if (inGroup(rec.id)) hooks.onMoveGroup(groupIds(), total - 1 - newDisplay)
-        else hooks.onMoveTo(rec.id, total - 1 - newDisplay)
+        if (inGroup(rec.id)) hooks.onMoveGroup(groupIds(), target)
+        else hooks.onMoveTo(rec.id, target)
       }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
@@ -578,6 +802,7 @@ export function installLayerPanel(
     rows.textContent = ''
     rowCanvases.clear()
     renamers.clear()
+    gRenamers.clear()
     const list = stack.layers()
     soloChip.style.display = stack.soloId === null ? 'none' : ''
     // sélection secondaire : purge des ids disparus et du Primary (il ne
@@ -587,12 +812,26 @@ export function installLayerPanel(
     }
     selChip.style.display = secondary.size === 0 ? 'none' : ''
     selChip.textContent = `Sélection : ${secondary.size + 1} — annuler`
+    groupChip.style.display = secondary.size === 0 ? 'none' : ''
     // éviction des vignettes de calques disparus (pas de fuite lente)
     for (const id of [...thumbCache.keys()]) {
       if (!list.some((l) => l.id === id)) thumbCache.delete(id)
     }
+    // haut → bas ; l'entête d'un groupe s'émet au premier membre rencontré
+    // (le plus HAUT), les membres suivent indentés — repliés = absents
+    const emitted = new Set<number>()
     for (let i = list.length - 1; i >= 0; i--) {
-      rows.appendChild(makeRow(list[i]!, list.length - 1 - i, list.length))
+      const rec = list[i]!
+      const gid = rec.groupId
+      const g = gid !== undefined ? stack.groups.get(gid) : undefined
+      if (g) {
+        if (!emitted.has(g.id)) {
+          emitted.add(g.id)
+          rows.appendChild(makeGroupRow(g, stack.membersOf(g.id)))
+        }
+        if (g.collapsed) continue
+      }
+      rows.appendChild(makeRow(rec, list.length - 1 - i, list.length))
     }
     rows.appendChild(makeBackgroundRow())
     addBtn.disabled = list.length >= MAX_LAYERS

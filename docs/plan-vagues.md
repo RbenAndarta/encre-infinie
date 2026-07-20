@@ -24,14 +24,18 @@ collage). Groupes de calques : remis à plus tard sauf besoin confirmé.
 
 ## Intercalé (demandes Reda 2026-07-20, avant la vague 4)
 
-1. **GROUPES de calques** (décision Reda — passation §4.1ter) : dossiers
-   à la Procreate, zéro cuisson zéro perte ; le collage multi-calques
-   crée UN groupe. Remplace l'idée d'aplatissement, écartée.
-2. **Transformation de sélection** (plan complet :
-   `docs/plan-transform-selection.md`) : poignées échelle/rotation/flip
-   sur la sélection lasso — le noyau de la vague 6, tiré vers l'avant.
-   S'appuie sur les groupes (transformer un groupe = transformer un
-   calque composé).
+1. **GROUPES de calques (tranche 3D) — LIVRÉE, à valider par Reda** :
+   dossiers à la Procreate (entête repliable, œil, drag de bloc, renommer,
+   dissoudre, supprimer en un undo, Grouper depuis la sélection multiple,
+   Combiner vers le bas), collage multi-calques → UN groupe « De la
+   sélection », adoption au drop (déposé dans un bloc = il y entre),
+   persistance meta 'groups'. Zéro cuisson, zéro perte — remplace
+   l'aplatissement, écarté.
+2. **Transformation de sélection (tranche 3E)** — prochain chantier
+   (plan complet : `docs/plan-transform-selection.md`) : poignées
+   échelle/rotation/flip sur la sélection lasso. La sélection par entête
+   de groupe (Primary+Secondary) rend le « calque composé » transformable
+   sans mécanique nouvelle.
 
 ## Vague 4 — Sensation & entrée pro
 

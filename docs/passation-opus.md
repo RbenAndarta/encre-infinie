@@ -374,11 +374,22 @@ séquence de Reda, puis re-gate avec lui.
    retoucher. Le besoin « groupes » (remis à « si besoin confirmé » en
    vague 3) est CONFIRMÉ → chantier à part entière, à ouvrir APRÈS le feu
    vert 3C et AVANT la transformation (le transform d'un groupe en
-   découle). Périmètre V1 : créer/dissoudre un groupe, plier/déplier,
-   œil du groupe, drag du groupe entier, suppression = lot (1 undo),
-   collage multi-calques → groupe, persistance (parentId dans meta),
-   portée lasso = groupe sélectionné. Hors V1 : opacité/blend de groupe
-   (sémantique pass-through d'abord), groupes imbriqués (à trancher).
+   découle). TRANCHE 3D LIVRÉE (2026-07-20, bancs scriptés passés au
+   pixel, à valider par Reda) : LayerGroup (Map + groupId sur LayerRec,
+   invariant « membres consécutifs » maintenu par adoption au drop +
+   réparation dans onMoveGroup — jamais par normalisation cachée) ;
+   effVisible tient compte de l'œil du groupe (pass-through sinon) ;
+   panneau : entête (flèche pli, vignette du membre haut quand replié,
+   nom · N, œil, drag de bloc, menu Renommer/Dissoudre/Supprimer),
+   bouton Grouper sur la sélection multiple, Combiner vers le bas ;
+   clic entête = Primary sur le membre haut + Secondary sur le reste
+   (lasso/drag/suppression en héritent sans mécanique neuve) ; collage
+   multi-calques → groupe « De la sélection » (1 seul undo, batch) ;
+   ops group-create / group-dissolve / layer-group ; persistance meta
+   'groups' (rétro-compatible, groupes vides non persistés) ; ciblage
+   de drop par rangée réelle (dataset.stack — l'ancien delta × hauteur
+   mentait dès qu'une entête s'intercalait). Hors V1 : opacité/blend de
+   groupe (pass-through), groupes imbriqués (refusés avec toast).
    ⚠️ Limite documentée au passage (indépendante des groupes) : dans
    « Fusionner vers le bas », une bande de gomme migrée perce AUSSI
    l'encre plus ancienne du calque d'accueil (la gomme n'est scopable

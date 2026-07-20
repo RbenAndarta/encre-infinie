@@ -610,6 +610,27 @@ const history = new History({
     camera.dirty = true
     persist.markLayers(stack.layers())
   },
+  // Groupes (3D) — l'œil du groupe change la visibilité effective des
+  // membres, mais sa création/dissolution ne touche AUCUN pixel : pas
+  // d'invalidation de tuiles ici.
+  groupAssign: (gid, name, memberIds) => {
+    stack.assignGroup(memberIds, name, gid)
+    persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList())
+    panelRef?.refresh()
+  },
+  groupDissolve: (gid) => {
+    stack.dissolveGroup(gid)
+    persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList())
+    panelRef?.refresh()
+  },
+  layerGroup: (layerId, gid) => {
+    stack.setLayerGroup(layerId, gid)
+    persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList())
+    panelRef?.refresh()
+  },
 })
 
 // --- gomme : efface le trait au premier passage ---
@@ -955,6 +976,14 @@ function copySelectionToNewLayer(cut: boolean): void {
   const cutIds = cut ? src.map((s) => s.id) : []
   const ops: HistoryOp[] = []
   let at = stack.orderIndex(stack.activeId) + 1
+  // le calque actif est MEMBRE d'un groupe : coller à « actif + 1 »
+  // scinderait son bloc (membre médian). Les copies naissent AU-DESSUS du
+  // bloc entier — jamais dedans, jamais d'imbrication (revue de garde).
+  const hostGroup = stack.groupOf(stack.activeId)
+  if (hostGroup) {
+    const ms = stack.membersOf(hostGroup.id)
+    at = stack.orderIndex(ms[ms.length - 1]!) + 1
+  }
   for (const lid of sources) {
     const srcRec = stack.layers().find((l) => l.id === lid)!
     const rec = stack.addLayer(undefined, at)
@@ -978,13 +1007,22 @@ function copySelectionToNewLayer(cut: boolean): void {
   }
   clearSelection() // AVANT les retraits : la surbrillance des originaux se défait
   if (cut) for (const id of cutIds) removeStroke(id)
+  // COLLAGE MULTI-CALQUES → UN GROUPE (décision Reda 2026-07-20) : un seul
+  // objet dans le panneau, zéro cuisson, zéro perte — les copies gardent
+  // opacité/blend/écrêtage/gommes et restent retouchables une à une.
+  if (ops.length > 1) {
+    const memberIds = ops.map((o) => (o.type === 'layer-paste' ? o.rec.id : -1)).filter((v) => v >= 0)
+    const g = stack.assignGroup(memberIds, 'De la sélection')
+    ops.push({ type: 'group-create', gid: g.id, name: g.name, memberIds })
+    persist.markGroups(stack.groupsList())
+  }
   tiles.invalidate(box[0], box[1], box[2], box[3])
   camera.dirty = true
   history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
   persist.markLayers(stack.layers())
   toast(
     sources.length > 1
-      ? `${sources.length} calques ${cut ? 'coupés' : 'copiés'} — opacité, fusion et écrêtage de chacun préservés`
+      ? `${sources.length} calques ${cut ? 'coupés' : 'copiés'} dans un groupe — opacité, fusion et écrêtage préservés`
       : cut
         ? 'Sélection coupée vers un nouveau calque'
         : 'Sélection copiée vers un nouveau calque',
@@ -1530,9 +1568,13 @@ const persist = new Persistence((id) => {
         strokes: saved,
         camera: savedCam,
         layers: savedLayers,
+        groups: savedGroups,
         background: savedBg,
       } = await persist.init()
       if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
+      // APRÈS les calques : les recs portent déjà leur groupId, il ne
+      // manque que les enregistrements de groupe (nom, œil, replié)
+      if (savedGroups && savedGroups.length > 0) stack.loadGroups(savedGroups)
       if (savedBg) {
         stack.setBackground(savedBg.color)
         stack.setBackgroundVisible(savedBg.visible !== false)
@@ -1571,10 +1613,28 @@ const persist = new Persistence((id) => {
 }
 
 // --- panneau calques (DOM, hors chemin chaud) ---
+/** Règle d'adoption au DROP (3D, façon Procreate) : une rangée posée
+ * STRICTEMENT entre deux membres d'un même groupe le rejoint ; posée au
+ * bord ou ailleurs, elle est dehors. Locale et prévisible — c'est elle qui
+ * maintient l'invariant « membres consécutifs » sans normalisation cachée. */
+function groupAtPosition(id: number): number | undefined {
+  const list = stack.layers()
+  const idx = stack.orderIndex(id)
+  const below = idx > 0 ? list[idx - 1] : undefined
+  const above = idx < list.length - 1 ? list[idx + 1] : undefined
+  return below?.groupId !== undefined && below.groupId === above?.groupId
+    ? below.groupId
+    : undefined
+}
+
 const panel = installLayerPanel(stack, {
   onAdd: () => {
     const rec = stack.addLayer()
     if (!rec) return
+    // né au milieu d'un groupe = il y entre (le rec de l'op porte le lien :
+    // l'undo/redo restaure l'appartenance avec le calque)
+    const g = groupAtPosition(rec.id)
+    if (g !== undefined) stack.setLayerGroup(rec.id, g)
     history.push({ type: 'layer-add', rec: { ...rec }, index: stack.orderIndex(rec.id) })
     persist.markLayers(stack.layers())
   },
@@ -1592,8 +1652,17 @@ const panel = installLayerPanel(stack, {
   },
   onMoveTo: (id, toIndex) => {
     const from = stack.orderIndex(id)
+    const fromGroup = stack.layers().find((l) => l.id === id)?.groupId
     if (stack.moveLayerIndex(from, toIndex)) {
-      history.push({ type: 'layer-move', from, to: toIndex })
+      const ops: HistoryOp[] = [{ type: 'layer-move', from, to: toIndex }]
+      // adoption au drop : dans un bloc = il entre ; dehors = il sort
+      const toGroup = groupAtPosition(id)
+      if (toGroup !== fromGroup) {
+        stack.setLayerGroup(id, toGroup)
+        ops.push({ type: 'layer-group', layerId: id, from: fromGroup, to: toGroup })
+        persist.markGroups(stack.groupsList())
+      }
+      history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
       tiles.clear()
       camera.dirty = true
       persist.markLayers(stack.layers())
@@ -1636,6 +1705,9 @@ const panel = installLayerPanel(stack, {
     const rec = stack.addLayer(undefined, idx)
     if (!rec) return
     stack.rename(rec.id, srcRec.name)
+    // dupliquer un membre : la copie naît dans le même groupe (elle est
+    // posée juste au-dessus de l'original, donc dans le bloc)
+    if (srcRec.groupId !== undefined) stack.setLayerGroup(rec.id, srcRec.groupId)
     const newIds: number[] = []
     for (const s of src) {
       // les points (Float32Array) sont immuables : partagés, pas copiés
@@ -1773,22 +1845,110 @@ const panel = installLayerPanel(stack, {
     if (ops.length === 0) return
     history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
     persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList()) // un groupe vidé sort du meta
   },
   onMoveGroup: (ids, toIndex) => {
-    // le groupe (Primary + Secondary) est extrait puis réinséré d'un bloc,
-    // ordre relatif préservé — un seul pas d'undo (layer-reorder)
+    // le lot (Primary + Secondary, ou un GROUPE entier par son entête) est
+    // extrait puis réinséré d'un bloc, ordre relatif préservé — un pas d'undo
     const before = stack.layers().map((l) => l.id)
     const moving = before.filter((id) => ids.includes(id))
     if (moving.length === 0) return
     const rest = before.filter((id) => !ids.includes(id))
-    const at = Math.max(0, Math.min(toIndex, rest.length))
+    let at = Math.max(0, Math.min(toIndex, rest.length))
+    // JAMAIS déposé au MILIEU d'un groupe étranger (pas d'imbrication en
+    // V1, et ça éclaterait son bloc) : accroché au bord le plus proche
+    const gidOf = (id: number | undefined): number | undefined =>
+      id === undefined ? undefined : stack.layers().find((l) => l.id === id)?.groupId
+    const gBelow = gidOf(rest[at - 1])
+    const gAbove = gidOf(rest[at])
+    // dépôt INTÉRIEUR toléré seulement si TOUT le lot appartient au groupe
+    // (réordonner dedans) — un lot mixte déposé dans le bloc l'éclaterait :
+    // ses membres stationnaires resteraient séparés, hors de portée de la
+    // réparation qui ne regarde que les calques déplacés (revue de garde)
+    if (gBelow !== undefined && gBelow === gAbove && !moving.every((m) => gidOf(m) === gBelow)) {
+      let lo = at
+      while (lo > 0 && gidOf(rest[lo - 1]) === gBelow) lo--
+      let hi = at
+      while (hi < rest.length && gidOf(rest[hi]) === gBelow) hi++
+      at = at - lo <= hi - at ? lo : hi
+    }
     const after = [...rest.slice(0, at), ...moving, ...rest.slice(at)]
     if (after.every((id, i) => id === before[i])) return
     if (!stack.reorder(after)) return
-    history.push({ type: 'layer-reorder', before, after })
+    const ops: HistoryOp[] = [{ type: 'layer-reorder', before, after }]
+    // réparation d'appartenance : un membre emporté LOIN de son bloc en
+    // sort (l'invariant « membres consécutifs » ne se répare jamais en
+    // silence, il se paie par une op d'historique visible)
+    for (const id of moving) {
+      const fromG = gidOf(id)
+      if (fromG === undefined) continue
+      const members = stack.membersOf(fromG)
+      const idxs = members.map((m) => stack.orderIndex(m)).sort((a, b) => a - b)
+      const contiguous = idxs.every((v, i) => i === 0 || v === idxs[i - 1]! + 1)
+      if (!contiguous) {
+        stack.setLayerGroup(id, undefined)
+        ops.push({ type: 'layer-group', layerId: id, from: fromG, to: undefined })
+      }
+    }
+    history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
     tiles.clear()
     camera.dirty = true
     persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList())
+  },
+  // ——— tranche 3D : groupes ———
+  onGroupCreate: (ids) => {
+    if (ids.length < 2) return
+    if (ids.some((id) => stack.groupOf(id) !== null)) {
+      toast('Un des calques appartient déjà à un groupe — dissoudre d’abord (pas de groupes imbriqués)')
+      return
+    }
+    const before = stack.layers().map((l) => l.id)
+    const inOrder = before.filter((id) => ids.includes(id))
+    // le bloc se forme À LA PLACE du membre le plus haut, les autres
+    // remontent se coller dessous (comportement Procreate)
+    const topIdx = stack.orderIndex(inOrder[inOrder.length - 1]!)
+    const rest = before.filter((id) => !ids.includes(id))
+    const at = before.slice(0, topIdx).filter((id) => !ids.includes(id)).length
+    const after = [...rest.slice(0, at), ...inOrder, ...rest.slice(at)]
+    const ops: HistoryOp[] = []
+    if (!after.every((id, i) => id === before[i])) {
+      if (!stack.reorder(after)) return
+      ops.push({ type: 'layer-reorder', before, after })
+      tiles.clear()
+      camera.dirty = true
+    }
+    const g = stack.assignGroup(inOrder, 'Groupe')
+    ops.push({ type: 'group-create', gid: g.id, name: g.name, memberIds: inOrder })
+    history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+    persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList())
+  },
+  onGroupDissolve: (gid) => {
+    const g = stack.groups.get(gid)
+    if (!g) return
+    const memberIds = stack.membersOf(gid)
+    stack.dissolveGroup(gid)
+    history.push({ type: 'group-dissolve', gid, name: g.name, memberIds })
+    persist.markLayers(stack.layers())
+    persist.markGroups(stack.groupsList())
+  },
+  // visibilité : même décision Reda que l'œil des calques — PAS d'undo
+  onGroupToggleVisible: (gid) => {
+    const g = stack.groups.get(gid)
+    if (!g) return
+    stack.setGroupVisible(gid, !g.visible)
+    tiles.clear()
+    camera.dirty = true
+    persist.markGroups(stack.groupsList())
+  },
+  onGroupRename: (gid, name) => {
+    stack.renameGroup(gid, name)
+    persist.markGroups(stack.groupsList())
+  },
+  onGroupCollapse: (gid, v) => {
+    stack.setGroupCollapsed(gid, v)
+    persist.markGroups(stack.groupsList())
   },
   onBackgroundPick: () => {
     // sélecteur ciblé sur le fond (bandeau visible tant que le popover est

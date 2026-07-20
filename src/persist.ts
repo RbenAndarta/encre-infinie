@@ -1,5 +1,5 @@
 import type { BrushOptions } from './tessellate'
-import type { LayerRec } from './layers'
+import type { LayerGroup, LayerRec } from './layers'
 
 /**
  * Persistance locale SIMPLE (IndexedDB), entièrement hors du chemin chaud :
@@ -64,6 +64,7 @@ export class Persistence {
   private dirty = new Set<number>()
   private cameraDirty: SavedCamera | null = null
   private layersDirty: LayerRec[] | null = null
+  private groupsDirty: LayerGroup[] | null = null
   private backgroundDirty: SavedBackground | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
@@ -75,6 +76,7 @@ export class Persistence {
     strokes: SavedStroke[]
     camera: SavedCamera | null
     layers: LayerRec[] | null
+    groups: LayerGroup[] | null
     background: SavedBackground | null
   }> {
     this.db = await openDb()
@@ -95,6 +97,7 @@ export class Persistence {
       }
       const camReq = tx.objectStore('meta').get('camera')
       const layersReq = tx.objectStore('meta').get('layers')
+      const groupsReq = tx.objectStore('meta').get('groups')
       const bgReq = tx.objectStore('meta').get('background')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
@@ -107,6 +110,7 @@ export class Persistence {
           strokes: out,
           camera: (camReq.result as SavedCamera | undefined) ?? null,
           layers: (layersReq.result as LayerRec[] | undefined) ?? null,
+          groups: (groupsReq.result as LayerGroup[] | undefined) ?? null,
           background: (bgReq.result as SavedBackground | undefined) ?? null,
         })
       }
@@ -145,6 +149,13 @@ export class Persistence {
   markLayers(layers: readonly LayerRec[]): void {
     if (!this.enabled) return
     this.layersDirty = layers.map((l) => ({ ...l }))
+    this.schedule()
+  }
+
+  /** Groupes de calques (3D) — copie défensive, meta 'groups'. */
+  markGroups(groups: LayerGroup[]): void {
+    if (!this.enabled) return
+    this.groupsDirty = groups.map((g) => ({ ...g }))
     this.schedule()
   }
 
@@ -188,7 +199,11 @@ export class Persistence {
   private flush(): void {
     if (
       !this.db ||
-      (!this.dirty.size && !this.cameraDirty && !this.layersDirty && !this.backgroundDirty)
+      (!this.dirty.size &&
+        !this.cameraDirty &&
+        !this.layersDirty &&
+        !this.groupsDirty &&
+        !this.backgroundDirty)
     )
       return
     const tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
@@ -205,6 +220,10 @@ export class Persistence {
     if (this.layersDirty) {
       tx.objectStore('meta').put(this.layersDirty, 'layers')
       this.layersDirty = null
+    }
+    if (this.groupsDirty) {
+      tx.objectStore('meta').put(this.groupsDirty, 'groups')
+      this.groupsDirty = null
     }
     if (this.backgroundDirty) {
       tx.objectStore('meta').put(this.backgroundDirty, 'background')
