@@ -233,6 +233,21 @@ layer-paste, batch. Leçon n°46 (sondes multi-appels re-dérivées du monde)
 approximé en normal ; fusion d'un calque écrêté sans cuisson du masque ;
 sémantique du Fill sans Alpha Lock. Groupes de calques : si besoin confirmé.
 
+**TRANCHE 3D — GROUPES/DOSSIERS de calques VALIDÉE + GATE VAGUE 3 FERMÉ
+(feu vert final Reda « c'est bon » 2026-07-21, commits 4ac7d29 + 48b03c2)** :
+groupes de calques (zéro cuisson, membres consécutifs, œil de groupe
+pass-through, replier/déplier, glisser le bloc, gomme + écrêtage OK). Le test
+de Reda du 2026-07-20 a laissé 2 correctifs, tous deux livrés et testés :
+**(A)** vignette d'un groupe REPLIÉ = COMPOSITE de tous les membres visibles
+(passe `updateGroupThumbs` jumelle budgétée de `updateThumbs`, union des bbox
+d'encre, extraction de chaque `sc.root` au même frame, empilement bas→haut ;
+gardes leçons 43/48/54, mémo d'intérim par groupe) ; **(B)** glisser-déposer
+de rangée = FANTÔME visible qui suit le curseur + ESPACE pointillé à la
+destination (helper partagé `beginRowDrag`, `dropTargetIndex` INCHANGÉ —
+`clearGaps()` avant chaque mesure, leçon n°55 : parité même en multi-touch).
+PROCHAIN CHANTIER : **tranche 3E — transformation de sélection**
+(`docs/plan-transform-selection.md`).
+
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
 via agents Codex pilotés, à la demande de Reda (économie de tokens Fable).

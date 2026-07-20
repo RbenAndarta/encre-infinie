@@ -333,7 +333,18 @@ séquence de Reda, puis re-gate avec lui.
 
 ## 4. Ce qui reste à faire (dans l'ordre)
 
-### 0. PRIORITÉ IMMÉDIATE — 2 chantiers ouverts par le gate VAGUE 3 (test Reda 2026-07-20, tranche 3D groupes)
+### 0. RÉSOLU 2026-07-21 — GATE VAGUE 3 FERMÉ (commits 4ac7d29 (A) + 48b03c2 (B))
+
+**(A) et (B) livrés, testés au banc + hot-path-guard RAS + feu vert manuel
+Reda « c'est bon ».** (A) = vignette de groupe REPLIÉ composite
+(`updateGroupThumbs` dans layers.ts, `drawGroupThumb` dans layerpanel.ts).
+(B) = glisser-déposer avec fantôme visible + espace de dépôt (helper
+`beginRowDrag`, `dropTargetIndex` inchangé, leçon n°55 sur le multi-touch).
+CLAUDE.md à jour (gate vague 3 fermé). **PROCHAINE PRIORITÉ : tranche 3E —
+transformation de sélection (`docs/plan-transform-selection.md`).** Le détail
+historique des 2 correctifs est conservé ci-dessous pour référence.
+
+### 0-archive. Le gate VAGUE 3 (test Reda 2026-07-20, tranche 3D groupes)
 
 Reda a testé la tranche 3D (groupes/dossiers, commit 5339582). VERDICT :
 groupes OK (fonctionnent avec gomme ET masque d'écrêtage), points 2/3/7
