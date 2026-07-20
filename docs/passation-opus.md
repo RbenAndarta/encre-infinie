@@ -333,6 +333,79 @@ séquence de Reda, puis re-gate avec lui.
 
 ## 4. Ce qui reste à faire (dans l'ordre)
 
+### 0. PRIORITÉ IMMÉDIATE — 2 chantiers ouverts par le gate VAGUE 3 (test Reda 2026-07-20, tranche 3D groupes)
+
+Reda a testé la tranche 3D (groupes/dossiers, commit 5339582). VERDICT :
+groupes OK (fonctionnent avec gomme ET masque d'écrêtage), points 2/3/7
+du script confirmés (œil du groupe, clic-entête = sélection + drag de
+bloc, gomme qui suit la sélection). **DEUX correctifs restent avant le
+feu vert vague 3 :**
+
+**(A) BUG — vignette d'un groupe REPLIÉ = seulement le calque du haut,
+doit être le COMPOSITE de tous les membres** (captures de Reda : replié =
+« one » bleu seul ; déplié = les 3 calques noir/bleu/rouge). Cause :
+`layerpanel.ts makeGroupRow`, branche `g.collapsed` fait
+`rowCanvases.set(top, cv)` → l'entête reçoit la vignette du seul membre
+le plus haut, via le pipeline de vignette normal.
+Correctif visé (sans raster, cohérent avec la vignette simple qui extrait
+`sc.root` brut, opacité/blend par calque ignorés — acceptable) :
+  - `layers.ts` : nouvelle passe budgétée `updateGroupThumbs(onGroupThumb,
+    allow, camera)` appelée au repos depuis la boucle (comme `updateThumbs`).
+    Pour chaque groupe REPLIÉ « sale » : bbox monde UNION des membres
+    visibles (`contentBounds()` de chaque `sc.chunks`), projetée à l'écran
+    (même math que la vignette simple), extraire CHAQUE `sc.root` de membre
+    avec le MÊME frame + MÊME résolution, composer bas→haut (drawImage) sur
+    un canvas → `onGroupThumb(gid, canvas)`.
+  - Marquer sale : `touch(layerId)` ajoute le groupe du calque à un
+    `groupThumbDirty:Set<number>` ; idem `setGroupCollapsed`/`setGroupVisible`/
+    changements d'appartenance (`assignGroup`/`setLayerGroup`/`dissolveGroup`).
+  - Gardes (leçons 43/54) : différer (rester sale) si un membre a
+    `field.lastAddAt < 300 ms` ou si l'union est essentiellement hors écran
+    (mêmes seuils que la vignette simple). Ne composer QUE les groupes
+    `collapsed` (déplié = les membres affichent leurs propres vignettes).
+  - `layerpanel.ts` : `groupCanvases:Map` + `groupThumbCache:Map` +
+    `drawGroupThumb(gid, source)` exposé ; `makeGroupRow` collapsed enregistre
+    le canvas d'entête sous `gid` (retirer le hack `rowCanvases.set(top, cv)`).
+  - `main.ts` : appeler `stack.updateGroupThumbs((gid,cv)=>panel.drawGroupThumb(gid,cv), allow, camera)` après `updateThumbs`.
+
+**(B) UX — glisser-déposer d'un calque : le rendre VISIBLE + ouvrir un
+ESPACE à la destination** (demande Reda point 6). Actuel : `.glisse` =
+`opacity: 0.45` (calque déplacé quasi invisible), drop via
+`dropTargetIndex(clientY)` (rangée réelle la plus proche — logique
+ÉPROUVÉE, Reda confirme que le reorder marche : NE PAS y toucher).
+Correctif visé (panel DOM, hors chemin chaud) : helper `beginRowDrag`
+partagé par `makeRow` + `makeGroupRow` :
+  - un « fantôme » (clone de la/des rangée(s), `position:fixed`,
+    `pointer-events:none`, pleinement visible) SUIT `clientY` ;
+  - un placeholder « espace » (div pointillés, hauteur de rangée) inséré
+    dans `.rangées` à la position de drop, recalculé à chaque pointermove,
+    placé du même côté que la rangée `dropTargetIndex` selon clientY vs son
+    midpoint (cohérent avec le drop) ;
+  - rangée(s) source masquée(s)/dimmée(s) pendant le geste ;
+  - pointerup : retirer fantôme+placeholder, drop via `dropTargetIndex`
+    INCHANGÉ ; pointercancel : cleanup sans drop ; nettoyage strict
+    (pointerId filtré, retrait des écouteurs window — comme l'existant).
+  - Groupe : le fantôme = clone de l'entête (badge N) ; le bloc entier suit.
+  - CSS `index.html` : remplacer `.glisse{opacity:.45}` par un style
+    « soulevé » + styler `.drop-gap` et `.drag-ghost`.
+
+**Clarifications à redonner à Reda (pas des bugs)** :
+  - Point 4 : clic DROIT sur l'ENTÊTE de groupe = Renommer/Dissoudre/
+    Supprimer ; « Combiner vers le bas » (menu d'un calque) = le grouper
+    avec celui du dessous sans fusionner.
+  - Point 5 : « Grouper » groupe déjà des calques VIVANTS (rien dupliqué)
+    = la convention Procreate/Illustrator ; le copier→groupe (⌘C) est une
+    COPIE distincte. Les deux coexistent. (Proposer de rendre le
+    copier→groupe optionnel — calques libres — s'il préfère.)
+  - Point 8 : c'était un test de non-régression (vignette de collage vide,
+    leçon n°54) — rien à faire, validé de fait par son test de collage.
+
+Une fois (A) et (B) faits + garde `hot-path-guard` + re-test Reda → feu
+vert VAGUE 3, mettre à jour CLAUDE.md (vague 3 A→3D validée), PUIS ouvrir
+la **tranche 3E** (transformation de sélection, plan-transform-selection.md).
+
+### Historique du gate (archive)
+
 1. **Gate 3C** : 2e passe du 2026-07-20. VERDICT REDA sur le script de
    6 tests : 1-4 ✅ (gomme mono-calque instantanée ; trous conservés à la
    fusion ; débords écrêtés cuits sans réapparition ; fusion écrêtée
