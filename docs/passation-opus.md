@@ -333,23 +333,27 @@ séquence de Reda, puis re-gate avec lui.
 
 ## 4. Ce qui reste à faire (dans l'ordre)
 
-1. **Gate 3C** : test manuel de Reda EN COURS (script de 6 tests donné le
-   2026-07-20 : gomme pixel mono-calque, gomme après fusion, fusion écrêtée,
-   les 3 refus expliqués, lasso de groupe, copier/couper multi-calques).
-   DÉJÀ CONFIRMÉ par Reda (2026-07-20) : gomme pixel mono-calque OK, et le
-   premier coup est ressenti INSTANTANÉ — pas d'accroc à l'allocation du
-   composite, aucune bascule anticipée au pointerdown à faire.
-   Points restants à lui faire juger explicitement :
-   a) champ lointain d'un calque écrêté (approximation normal non-écrêté),
-   b) « Fusionner vers le bas » d'un calque écrêté CUIT l'écrêtage dans les
-   traits via le verrou alpha (commit 2e7d410 — vectoriel, visuel préservé,
-   valable à tout zoom) ; cas impossibles à préserver = REFUS expliqué
-   (base translucide ; source non écrêtée sur destination écrêtée ; copie
-   d'un calque écrêté) — c'est à Reda de juger si le refus est le bon geste,
-   c) Fill sans Alpha Lock = vue courante (sémantique choisie),
-   d) ressenti du drag groupé et du ⌘clic.
-   Itérer sur ses retours JUSQU'AU feu vert, puis mettre à jour CLAUDE.md
-   (statut 3C validée) comme les tranches précédentes.
+1. **Gate 3C** : 2e passe du 2026-07-20. VERDICT REDA sur le script de
+   6 tests : 1-4 ✅ (gomme mono-calque instantanée ; trous conservés à la
+   fusion ; débords écrêtés cuits sans réapparition ; fusion écrêtée
+   acceptée dans ses cas réels). Tests 5-6 = 2 retours, CORRIGÉS
+   (commit e24ffcd, garde RAS) :
+   a) BUG (leçon n°53) : déplacer une sélection multi-calques laissait les
+   bandes de gomme sur place (« la gomme disparaît, ⌘Z la ramène ») — le
+   lasso transporte désormais les traits erase (sans teinte ni mesh de
+   drag ; copie et suppression les transportent aussi) ;
+   b) DÉCISION REDA : la copie d'un calque écrêté ne doit PAS être refusée
+   — refus levé, drapeau clip reproduit sur la copie (chaîne identique si
+   la base est copiée aussi, sinon écrêtage positionnel sur la nouvelle
+   base). Le masque d'écrêtage SURVIT au déplacement groupé (confirmé).
+   À RE-TESTER par Reda : n°5 (déplacement multi-calques avec gomme —
+   transitoire assumé : les trous s'éclipsent PENDANT le geste, reviennent
+   au lâcher ; le cadre bleu peut dépasser l'encre si une bande de gomme
+   déborde) et n°6 (copie avec calque écrêté, avec et sans sa base).
+   Points encore jamais jugés explicitement : champ lointain écrêté
+   (approximation normal), Fill sans Alpha Lock = vue courante.
+   Itérer JUSQU'AU feu vert, puis mettre à jour CLAUDE.md (statut 3C
+   validée) comme les tranches précédentes.
 1bis. **DEMANDE REDA (2026-07-20) — transformation de la sélection.**
    Après une sélection au lasso, offrir les transformations à la Procreate :
    rotation, échelle, retournement… (aujourd'hui : déplacement seul).
