@@ -24,12 +24,14 @@ collage). Groupes de calques : remis à plus tard sauf besoin confirmé.
 
 ## Intercalé (demandes Reda 2026-07-20, avant la vague 4)
 
-1. **Collage aplati** (décision Reda attendue — passation §4.1ter) :
-   « Copier → calque » tente UN calque fusionné sans perte, sinon N
-   calques + toast explicatif.
+1. **GROUPES de calques** (décision Reda — passation §4.1ter) : dossiers
+   à la Procreate, zéro cuisson zéro perte ; le collage multi-calques
+   crée UN groupe. Remplace l'idée d'aplatissement, écartée.
 2. **Transformation de sélection** (plan complet :
    `docs/plan-transform-selection.md`) : poignées échelle/rotation/flip
    sur la sélection lasso — le noyau de la vague 6, tiré vers l'avant.
+   S'appuie sur les groupes (transformer un groupe = transformer un
+   calque composé).
 
 ## Vague 4 — Sensation & entrée pro
 

@@ -364,17 +364,26 @@ séquence de Reda, puis re-gate avec lui.
    Plan d'exécution COMPLET : `docs/plan-transform-selection.md` (périmètre
    V1, architecture en 6 points, pièges du registre, gate de clôture) — à
    suivre tel quel, après le feu vert 3C.
-1ter. **DEMANDE REDA (2026-07-20, à trancher avec lui) — collage APLATI.**
-   Il veut que « Copier → calque » d'une sélection multi-calques donne UN
-   seul calque (sinon ≈ dupliquer). Proposition faite (en attente de son
-   accord) : tenter l'aplatissement vectoriel en un calque quand il est
-   sans perte (blends identiques Normal, opacités égales, pas de trou de
-   gomme au-dessus d'encre du dessous) ; sinon retomber sur N calques avec
-   toast explicatif. ⚠️ Limite documentée à cette occasion : la fusion
-   actuelle fait qu'une bande de gomme migrée perce AUSSI l'encre plus
-   ancienne du calque d'accueil (la gomme n'est scopable qu'en id, pas en
-   calque d'origine) — vrai aussi pour « Fusionner vers le bas » ; à dire
-   à Reda si son test le croise.
+1ter. **DÉCISION REDA (2026-07-20) — GROUPES de calques, pas d'aplatissement.**
+   L'aplatissement du collage multi-calques (proposé puis écarté) est
+   REMPLACÉ par sa contre-proposition, meilleure : des GROUPES (dossiers
+   Procreate). Coller une sélection multi-calques → UN groupe « De la
+   sélection » contenant les copies ; zéro cuisson, zéro perte (écrêtage,
+   gomme, blends, opacités intacts, vectoriel intégral), repliable dans le
+   panneau, déplaçable/masquable/transformable d'un bloc, dépliable pour
+   retoucher. Le besoin « groupes » (remis à « si besoin confirmé » en
+   vague 3) est CONFIRMÉ → chantier à part entière, à ouvrir APRÈS le feu
+   vert 3C et AVANT la transformation (le transform d'un groupe en
+   découle). Périmètre V1 : créer/dissoudre un groupe, plier/déplier,
+   œil du groupe, drag du groupe entier, suppression = lot (1 undo),
+   collage multi-calques → groupe, persistance (parentId dans meta),
+   portée lasso = groupe sélectionné. Hors V1 : opacité/blend de groupe
+   (sémantique pass-through d'abord), groupes imbriqués (à trancher).
+   ⚠️ Limite documentée au passage (indépendante des groupes) : dans
+   « Fusionner vers le bas », une bande de gomme migrée perce AUSSI
+   l'encre plus ancienne du calque d'accueil (la gomme n'est scopable
+   qu'en id, pas en calque d'origine) — à dire à Reda si son test le
+   croise ; les groupes évitent justement d'avoir à fusionner.
 2. **Reste vague 3** (docs/vague3-calques.md §2) : « groupes de calques »
    seulement SI le besoin se confirme avec Reda (sinon les marquer
    explicitement remis à plus tard).
