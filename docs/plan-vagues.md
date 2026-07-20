@@ -11,20 +11,25 @@
 > undo illimité (⌘Z + taps 2/3 doigts), QuickShape éditable (taille/aspect/
 > rotation Shift), persistance IndexedDB, quadtree+tuiles, Thickness Lock.
 
-## Chantier moteur (EN COURS — précède tout)
+## Chantier moteur — ✅ TERMINÉ (tranche D validée 2026-07-18)
 
-Chunks à couleur/opacité par sommet (tranche A.0 commitée), insertion
-incrémentale, LOD par chunk, seam calques stubé. Bancs : `?seed=500000`
-puis `?seed=1000000`. Point ressenti à trancher avec Reda : surligneur
-sans AlphaFilter (léger assombrissement aux auto-recouvrements).
+Continuum de LOD, tuiles champ lointain, fondu de naissance, budget temps.
+Voir `docs/moteur-millions.md`. Bancs 500k/1M passés, feu vert Reda.
 
-## Vague 3 — Calques & compositing *(débloquée par le moteur)*
+## Vague 3 — Calques & compositing — ✅ QUASI CLOSE (gate 3C en cours)
 
-FBO par calque ; panneau calques (vignettes live, visibilité + solo,
-rename, duplicate, merge down, groupes) ; opacité par calque ; blend modes
-prio : Normal → Multiply → Screen → Add → Overlay → Darken/Lighten (HSL en
-second) ; Alpha Lock ; Clipping Mask ; **vraie gomme pixel** ; sélection
-Primary/Secondary de calques ; Cut/Copy & Paste → nouveau calque.
+A + 3B.1 + 3B.2 validées ; 3C codée et corrigée (leçons 47-54), re-tests
+Reda en attente (déplacement multi-calques avec gomme, vignettes du
+collage). Groupes de calques : remis à plus tard sauf besoin confirmé.
+
+## Intercalé (demandes Reda 2026-07-20, avant la vague 4)
+
+1. **Collage aplati** (décision Reda attendue — passation §4.1ter) :
+   « Copier → calque » tente UN calque fusionné sans perte, sinon N
+   calques + toast explicatif.
+2. **Transformation de sélection** (plan complet :
+   `docs/plan-transform-selection.md`) : poignées échelle/rotation/flip
+   sur la sélection lasso — le noyau de la vague 6, tiré vers l'avant.
 
 ## Vague 4 — Sensation & entrée pro
 
