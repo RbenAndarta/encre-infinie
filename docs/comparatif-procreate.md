@@ -25,7 +25,7 @@
 | Menu Copy/Paste flottant (6 actions) | ⬜ | 6 |
 | Gesture Controls reconfigurables + détection de conflits | ⬜ | 10 |
 | Raccourcis clavier complets (B/E/S/V/L/C, `[`/`]` paliers 1/5/10 %, X, flèches nudge, espace) | 🔶 B/E/S/V/L/C + p/b/t/h + 1-6 + ⌘Z faits | 4 |
-| Accessibilité : Color Cards, noms de couleurs, Dynamic Type | ⬜ | 10 |
+| Accessibilité : Color Cards, noms de couleurs, Dynamic Type + VoiceOver/ARIA, Feedback Sounds, Tap Assistance, Single Touch Companion | ⬜ (élargie — oubli corrigé) | 10 |
 
 ### Brosses & Brush Studio
 
@@ -42,8 +42,16 @@
 | Taper (pression/vitesse, début/fin) | 🔶 taper fixe par brosse | 4 |
 | Pressure Graph (courbe éditable) + courbe globale | ⬜ | 4 |
 | Dynamics (vitesse→taille/opacité, jitter) | ⬜ | 4 |
-| Rendering par trait : Glaze/accumulation vs Blending | 🔶 sémantique glaze via calques ; par-trait | 4 |
+| **Color Dynamics** (jitter Teinte/Sat/Lum par stamp/trait, Color Pressure/Tilt) | ⬜ (oubli corrigé 2026-07-20) | 4 |
+| Properties (bornes Max/Min des curseurs taille/opacité, Orient to Screen, aperçu stamp) | ⬜ (oubli corrigé) | 4 |
+| Brush Cursor (contour de pointe au survol, None/Contrast/Active) | ⬜ (oubli corrigé) | 4 |
+| Brush scaling (Dynamic / Relative canvas / Relative screen) + Rapid Undo Delay | ⬜ (oubli corrigé — cousins du Thickness Lock) | 4 |
+| Tilt/azimuth du stylet (pointer events tiltX/Y — Wacom de Reda) | ⬜ (oubli corrigé) | 4 |
+| About this Brush / Reset Brush (métadonnées + point de restauration) | ⬜ (oubli corrigé) | 4 |
+| Rendering par trait : 6 modes (Light/Uniformed/Intense/Heavy Glaze, Uniform/Intense Blending) + Wet Edges, Burnt Edges, Alpha Threshold, Luminance | 🔶 sémantique glaze via calques ; par-trait à préciser | 4 |
+| **Dual Brush** (2 brosses combinées, Combine Mode) | ⬜ (oubli corrigé) | 8+ |
 | Shape + Grain (textures de pointe) | ⬜ Shape simple (rond/plat fait) ; grain « Texturized » | 8+ |
+| Bibliothèque : formats .brush/.brushset (nôtres), lecture .abr à l'étude ; Recent (8) / Pinned | ⬜ précisé | 4 |
 | Wet Mix, grain Moving, Materials 3D | ✖ hors périmètre (documenté) | — |
 
 ### Calques
@@ -58,11 +66,16 @@
 | Vraie gomme pixel (au sein du calque) | ⬜ (depth-trick prêt) | 3B |
 | Dupliquer / Merge down / pincer pour fusionner | ⬜ | 3B |
 | Solo visibility (press-hold) / Fill Layer / Clear | ⬜ | 3B |
-| Clipping Mask / Layer Mask (niveaux de gris) | ⬜ | 3C |
-| Primary + Secondary (swipe), opérations en lot, groupes | ⬜ | 3C |
+| Clipping Mask | ✅ (3C) | — |
+| Layer Mask (niveaux de gris, peignable) | ⬜ reporté avec justification : usage couvert à 90 % par Clipping+Alpha Lock ; exige un sous-système « encre de masque » | 6 |
+| Primary + Secondary (⌘clic), opérations en lot | ✅ (3C) | — |
+| **Groupes de calques** (dossiers repliables) + collage multi-calques → groupe | ⬜ EN COURS (tranche 3D, décision Reda 2026-07-20) | 3D |
+| Combine Down (calque + dessous → groupe) | ⬜ (oubli corrigé — trivial une fois 3D en place) | 3D |
+| Layer Lock (cadenas d'édition, distinct d'Alpha Lock) | ⬜ (oubli corrigé) | 3D |
+| Invert (couleurs du calque en complémentaire) | ⬜ (oubli corrigé — shader de recoloration) | 9 |
 | Layer Select (toucher le canvas) | ⬜ | 6 |
 | Reference layer + ColorDrop borné | ⬜ (avec remplissage) | 5 |
-| Background color / fond transparent | ⬜ | 3B |
+| Background color / fond transparent | ✅ (3B.2) | — |
 | Calque privé (hors exports) | ⬜ | 7 |
 
 ### Couleurs
@@ -74,31 +87,40 @@
 | Disc / Harmony (5 modes) / Value complets | ⬜ | 5 |
 | History 10 couleurs + Primary/Secondary + X swap | ⬜ | 5 |
 | ColorDrop (remplissage) + seuil, Recolor | ⬜ | 5 |
+| SwatchDrop (glisser une swatch sur le canvas = remplir) | ⬜ (oubli corrigé) | 5 |
+| Palette depuis photo / caméra / fichier (couleurs dominantes) | ⬜ (oubli corrigé) | 5 |
+| Import/export de palettes (.swatches ; lecture .ASE/.ACO) | ⬜ (oubli corrigé) | 5 |
 | Panneau flottant/détachable, Compact/Cards + noms | ⬜ | 5 |
 
 ### Sélections & Transform
 
 | Feature Procreate | Encre Infinie | Vague |
 |---|---|---|
-| Freehand (lasso) + déplacement + suppression | ✅ | — |
-| 4 modes (Automatic, Freehand, Rectangle, Ellipse) + booléens | ⬜ | 6 |
-| Hachures animées, Feather, Save/Load, Select Layer Contents | ⬜ | 6 |
-| Transform : boîte à nœuds, Freeform/Uniform/Distort | ⬜ | 6 |
-| Warp mesh | ⬜ | 6+ |
-| Snapping (bleu calques / jaune canvas), magnétisme 15°, Flip, Rotate 45°, Fit | ⬜ | 6 |
+| Freehand (lasso) + déplacement + suppression | ✅ (+ gomme transportée, écrêtage préservé — leçons 53-54) | — |
+| 4 modes (Automatic, Freehand, Rectangle, Ellipse) + booléens Add/Remove/Invert | ⬜ | 6 |
+| Hachures animées + Selection Mask Visibility (translucidité réglable) | ⬜ (visibilité = oubli corrigé) | 6 |
+| Feather, Save/Load, Reload Previous (tap-hold), Select Layer Contents | ⬜ (Reload = oubli corrigé) | 6 |
+| Color Fill de la sélection (toggle : sélectionner = remplir) | ⬜ (oubli corrigé) | 6 |
+| Transform : poignées échelle + rotation, Flip H/V, Réinitialiser, crans Maj 15° | ⬜ EN CHANTIER (plan-transform-selection.md, tiré vers l'avant) | 3E |
+| Transform avancé : Distort, Warp (+ Advanced Mesh, front/middle/back par nœud), snapping Distance/Velocity (bleu calques / jaune canvas), Rotate 45°, Fit, angle numérique | ⬜ | 6 |
+| Interpolation (NN/Bilinéaire/Bicubique) | ✖ sans objet sur nos traits vectoriels ; à revoir avec l'import d'images (7) | 7 |
 
 ### Actions (⚙), Galerie, exports
 
 | Feature Procreate | Encre Infinie | Vague |
 |---|---|---|
 | Galerie (grille, Stacks, sélection en lot, preview) | ⬜ | 7 |
-| Custom Canvas (presets, dimensions, DPI) — adapté canvas infini | ⬜ | 7 |
-| Insert file/photo (import image en calque, drag-drop) | ⬜ | 7 |
-| Exports : PNG/JPEG, PDF (multi-pages), format natif (archive) | ⬜ format natif JSON vectoriel | 7 |
+| Custom Canvas (presets, dimensions, DPI, fond/transparent à la création) — adapté canvas infini | ⬜ | 7 |
+| Insert file/photo + Take a photo (caméra) + drag-drop | ⬜ (caméra = oubli corrigé) | 7 |
+| Exports : PNG/JPEG, PDF (qualité Good/Better/Best, multi-pages), format natif (archive JSON vectorielle) | ⬜ | 7 |
+| Interop PSD (import/export) | ⬜ (oubli corrigé — à l'ÉTUDE : l'export rasterise nos calques, l'import crée des calques image) | 7+ |
 | Partage de calques (PNG en lot, PDF pages) | ⬜ | 7 |
-| Time-lapse (enregistrement + export) | ⬜ replay WebM depuis l'historique | 10 |
+| Reference companion (fenêtre flottante Canvas/Image, pipette) — distinct du Reference layer | ⬜ (oubli corrigé) | 7 |
+| Préférences : Drag-and-drop export (format préféré), Rapid Undo Delay, brush scaling | ⬜ (oubli corrigé) | 4/7 |
+| Time-lapse (résolutions 1080p→4K, qualité, full vs 30 s) | ⬜ replay WebM depuis l'historique | 10 |
 | Canvas Information | ⬜ | 10 |
 | Crop & Resize, flip canvas | ⬜ | 7 |
+| i18n (interface multilingue — Procreate : 19 langues) | ⬜ (oubli corrigé — FR d'abord, EN ensuite) | 10 |
 | Animation (Assist, onion skin), 3D | ✖ hors périmètre (sur demande plus tard) | — |
 
 ### Texte, guides, Page Assist, Adjustments
@@ -106,10 +128,11 @@
 | Feature Procreate | Encre Infinie | Vague |
 |---|---|---|
 | Texte vectoriel éditable + Edit Style (Font/Style/Design/Attributes) + import de polices | ⬜ | 8 |
-| Guides : Symétrie (V/H/Quadrant/Radial) temps réel | ⬜ (idéal vectoriel — priorité de la vague) | 8 |
+| Guides : Symétrie (V/H/Quadrant/Radial) temps réel — Mirror ET Rotational distincts | ⬜ (précisé — idéal vectoriel, priorité de la vague) | 8 |
 | Grille 2D, isométrique, Perspective 1-3 points, Drawing Assist par calque | ⬜ | 8 |
-| Page Assist (page = calque, fond verrouillé) | ⬜ fusionné avec bookmarks/PDF | 7 |
+| Page Assist (page = calque, fond verrouillé, nav Next/Prev, Page Options dupliquer/supprimer) | ⬜ précisé — fusionné avec bookmarks/PDF | 7 |
 | Adjustments couleur (HSB, Balance, Curves, Gradient Map) | ⬜ Preview/Apply/Reset non destructif | 9 |
+| Adjustments : application Layer entier OU Pencil (peindre l'effet localement) | ⬜ (mode Pencil = oubli corrigé) | 9 |
 | Blur (Gaussian/Motion/Perspective), Sharpen, Noise, Bloom, Glitch, Halftone, Chromatic Aberration | ⬜ | 9 |
 | Liquify / Clone | ⬜ phase ultérieure de 9 | 9+ |
 
@@ -117,8 +140,10 @@
 
 | Vague | Contenu | Sortie pour Reda |
 |---|---|---|
-| **3B — Calques Procreate (suite)** | vraie gomme pixel, Alpha Lock, dupliquer/merge down/pincer-fusionner, Solo, Fill/Clear, blends Overlay + Darken/Lighten puis groupes complets (HSL en second), fond de canvas | le panneau calques complet, au niveau Procreate |
-| **3C — Calques avancés** | Clipping Mask, Layer Mask, Primary/Secondary + lots, groupes repliables | organisation pro des calques |
+| **3B — Calques Procreate (suite)** ✅ | gomme pixel, Alpha Lock, dupliquer/merge/Solo/Fill/Clear, 25 blends, fond de canvas | validée 2026-07-19 |
+| **3C — Calques avancés** ✅ (gate) | Clipping Mask, Primary/Secondary + lots, Cut/Copy→calque, Fill Layer | gate en cours 2026-07-20 |
+| **3D — Groupes (EN COURS)** | dossiers repliables (œil, drag, renommage), collage multi-calques → groupe, Combine Down, Layer Lock (cadenas) | le « calque composé » demandé par Reda |
+| **3E — Transform de sélection** | poignées échelle/rotation, Flip H/V, crans 15°, Réinitialiser (plan-transform-selection.md) | transformer un dessin composé |
 | **4 — Sensation & entrée pro** | Brush Studio (3 zones + Drawing Pad), Pressure Graph, Stabilization/Motion Filtering/Expression, Dynamics, taper pression, bibliothèque de brosses (sets, presets), QuickMenu radial, raccourcis complets, rotation canvas + fit, scrub-clear | la qualité de trait Procreate (tes flèches roses) |
 | **5 — Couleurs avancées** | Disc/Harmony/Value, History + Primary/Secondary + X, ColorDrop + Reference layer, panneau détachable, Cards/noms | le système couleur complet |
 | **6 — Sélections & Transform** | 4 modes + booléens + Feather + hachures, Transform Freeform/Uniform/Distort (puis Warp), snapping/magnétisme, menu Copy/Paste, Layer Select | manipulation pro |
