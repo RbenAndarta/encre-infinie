@@ -218,7 +218,14 @@ export class ChunkField {
 
   /** `fade` : montage différé (zone froide) → le trait émerge en fondu
    * (~150 ms, shader). Jamais pour un trait qui vient d'être dessiné. */
+  /** Heure (performance.now) du dernier trait AJOUTÉ au champ. Les traits
+   * montés en différé émergent en fondu de naissance (tramage Bayer) : une
+   * capture de vignette dans cette fenêtre lit du papier et se fige en
+   * « planche vide » (leçon n°54 — la n°41 appliquée aux vignettes). */
+  lastAddAt = 0
+
   add(s: StrokeRec, geo: StrokeGeometry, detail = 1, fade = false): void {
+    this.lastAddAt = performance.now()
     const level = ChunkField.levelFor(s.drawZoom)
     const scale = 2 ** level
     const cellX = Math.floor((s.originX * scale) / CELL)

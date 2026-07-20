@@ -732,6 +732,15 @@ export class LayerStack {
       // (leçon n°43). On garde la dernière bonne vignette, le calque reste
       // sale et se recapture au ré-affichage. Sortie O(1), avant tout coût.
       if (!this.effVisible(sc.rec)) continue
+      // Champ ENCORE EN MOUVEMENT : un trait vient d'y être ajouté (montage
+      // différé d'un collage, d'un undo, d'une zone froide…) et émerge en
+      // fondu de naissance (tramage Bayer ≤ 220 ms). Capturer maintenant
+      // lirait du papier et se figerait en « planche vide » définitive —
+      // mesuré au banc : collage de 3 calques, la copie portant la gomme
+      // capturée à +2 frames = 0 pixel, déclarée finale (leçon n°54, la
+      // n°41 appliquée aux vignettes ; bug trouvé par Reda). Le calque
+      // reste sale, on repasse quand le champ est au calme. Sortie O(1).
+      if (performance.now() - sc.chunks.lastAddAt < 300) continue
       // Extrait d'intérim DÉJÀ pris sous cette pose caméra exacte, contenu
       // inchangé depuis (touch() oublie le mémo) : refaire la capture
       // donnerait le pixel identique. On sort avant contentBounds ET avant
