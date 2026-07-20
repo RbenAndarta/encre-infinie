@@ -473,8 +473,30 @@
       #calques .rangée.actif .clip-fleche {
         color: #fff;
       }
+      /* rangée SOURCE pendant un glisser : laissée en place mais dimmée — le
+         fantôme la représente pleinement, l'espace pointillé montre où elle
+         atterrira. (Reste en flux : dropTargetIndex la mesure comme avant.) */
       #calques .rangée.glisse {
-        opacity: 0.45;
+        opacity: 0.3;
+      }
+      /* FANTÔME « soulevé » qui suit le curseur : clone hors flux (absolute
+         dans #calques → styles de rangée conservés), inerte, ombré. */
+      #calques .rangée.drag-ghost {
+        position: absolute;
+        z-index: 50;
+        pointer-events: none;
+        margin: 0;
+        opacity: 0.97;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+        transform: scale(1.03);
+      }
+      /* ESPACE de dépôt : emplacement dépointillé où le calque va atterrir. */
+      #calques .drop-gap {
+        border: 2px dashed var(--accent);
+        border-radius: 8px;
+        background: rgba(47, 110, 224, 0.12);
+        box-sizing: border-box;
+        flex: none;
       }
       #calques .rangée .vignette {
         width: 44px;
