@@ -94,9 +94,9 @@ export class LayerStack {
    * calques choisis (handbook Procreate §Organize). */
   readonly secondary = new Set<number>()
 
-  /** Calque concerné par les opérations en LOT — transformation au lasso,
-   * suppression et réordonnancement de calques. Le dessin, la gomme et le
-   * copier/couper restent sur le seul Primary (même handbook). */
+  /** Calque concerné par les opérations en LOT — lasso (sélection, dépla-
+   * cement, copier/couper vers calques, suppression) et réordonnancement de
+   * calques. Le TRACÉ (dessin, gomme) reste, lui, sur le seul Primary. */
   inSelectionGroup(layerId: number): boolean {
     return layerId === this.activeId || this.secondary.has(layerId)
   }

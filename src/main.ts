@@ -719,17 +719,21 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 function selectByLasso(poly: number[]): void {
   clearSelection()
   for (const s of selectionCandidates(poly)) {
-    // sélection scopée au calque ACTIF (comme la gomme) ; les traits de
-    // gomme pixel sont invisibles → jamais sélectionnables
     // Portée du lasso : le GROUPE de calques sélectionnés (Primary +
     // Secondary), pour que la transformation s'applique à tous — spec
     // Procreate §Organize. Le dessin et la gomme restent, eux, sur le seul
-    // Primary. Les traits de gomme pixel sont invisibles → jamais pris.
-    // Et JAMAIS un calque masqué : le pointerdown garde le calque actif
-    // contre le dessin à l'aveugle, mais un Secondary masqué échappait à
-    // cette garde — on déplacerait de l'encre invisible, sans indicateur ni
+    // Primary. Et JAMAIS un calque masqué : le pointerdown garde le calque
+    // actif contre le dessin à l'aveugle, mais un Secondary masqué échappait
+    // à cette garde — on déplacerait de l'encre invisible, sans indicateur ni
     // sortie (règle UX de Reda). Trouvé par la garde sur ce diff même.
-    if (s.deleted || s.erase || !stack.inSelectionGroup(s.layerId)) continue
+    // Les bandes de GOMME PIXEL font partie de la sélection (leçon n°53,
+    // bug trouvé par Reda) : elles sont invisibles mais SCULPTENT l'encre —
+    // déplacer l'encre sans ses gommes laissait les trous sur place et
+    // l'encre arrivait rebouchée. Elles suivent, mais ne se teintent jamais
+    // (invisibles par nature). Legacy : pas de depth buffer, gomme inerte —
+    // on ne transporte pas un trait qui n'a aucun effet.
+    if (s.deleted || !stack.inSelectionGroup(s.layerId)) continue
+    if (s.erase && !useChunks) continue
     if (!stack.visibleById(s.layerId)) continue
     const n = s.points.length / 3
     const step = Math.max(1, Math.floor(n / 10))
@@ -737,8 +741,10 @@ function selectByLasso(poly: number[]): void {
       const [sx, sy] = strokeToScreen(s, i)
       if (pointInPoly(sx, sy, poly)) {
         selected.add(s)
-        if (s.mesh) s.mesh.alpha = 0.55
-        if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+        if (!s.erase) {
+          if (s.mesh) s.mesh.alpha = 0.55
+          if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+        }
         break
       }
     }
@@ -780,7 +786,8 @@ function clearSelection(): void {
   endSelectionDrag() // jamais de trait laissé hors chunks
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
-    if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
+    // jamais de recolor d'une bande de gomme : elle doit rester invisible
+    if (useChunks && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
   }
   selected.clear()
   selGfx.clear()
@@ -805,6 +812,17 @@ function beginSelectionDrag(): void {
   const coarse = selected.size > 64
   for (const s of selected) {
     if (s.dragging || s.locked) continue // verrouillé = déjà un mesh
+    // GOMME PIXEL : pas de mesh de drag — la bande est invisible par nature
+    // et son effet passe par le depth buffer du champ, qu'un mesh individuel
+    // n'a pas. On la sort du champ (son trou disparaît LE TEMPS DU GESTE,
+    // transitoire assumé comme l'aperçu d'encre) et elle re-rentre au lâcher
+    // à sa nouvelle position via le chemin normal d'endSelectionDrag.
+    if (s.erase) {
+      s.epoch = epoch
+      s.dragging = true
+      stack.fieldFor(s.layerId).remove(s.id)
+      continue
+    }
     // On ne sort le trait du champ QU'UNE FOIS son mesh en place : sinon un
     // trait sans géométrie exploitable resterait « dragging », hors chunks et
     // sans mesh — invisible pour de bon.
@@ -848,7 +866,8 @@ function endSelectionDrag(): void {
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount > 0) field.add(s, geo, detail, false)
     }
-    field.recolor(s.id, s.color, s.alpha * 0.45) // la sélection reste teintée
+    // la sélection reste teintée — sauf la gomme, invisible par nature
+    if (!s.erase) field.recolor(s.id, s.color, s.alpha * 0.45)
     unmountStroke(s)
     stack.touch(s.layerId)
   }
@@ -922,12 +941,13 @@ function copySelectionToNewLayer(cut: boolean): void {
   }
   // ordre de pile croissant : les copies s'empilent comme leurs sources
   const sources = [...parSource.keys()].sort((a, b) => stack.orderIndex(a) - stack.orderIndex(b))
-  // Un calque écrêté tire sa forme de SA base, qui ne part pas avec lui :
-  // la copie ne pourrait pas la reproduire.
-  if (sources.some((lid) => stack.isClipped(lid))) {
-    toast('Copie impossible : un des calques sélectionnés est écrêté — sa forme dépend de son calque de base, qui ne serait pas copié avec lui')
-    return
-  }
+  // Un calque écrêté se copie AVEC son drapeau (décision Reda, gate 3C —
+  // le refus initial a été rejeté au test). L'écrêtage étant POSITIONNEL,
+  // la copie s'écrête sur ce qui se trouve sous ELLE à l'arrivée : si sa
+  // base fait partie de la sélection, les copies gardent leur adjacence
+  // (ordre croissant, insertions contiguës) et la chaîne se reproduit à
+  // l'identique ; sinon la copie s'écrête sur sa nouvelle base — même
+  // sémantique que déplacer un calque écrêté dans la pile (Procreate).
   if (stack.count() + sources.length > MAX_LAYERS) {
     toast(`Plafond de ${MAX_LAYERS} calques atteint`)
     return
@@ -942,6 +962,8 @@ function copySelectionToNewLayer(cut: boolean): void {
     stack.rename(rec.id, sources.length > 1 ? `De la sélection — ${srcRec.name}` : 'De la sélection')
     stack.setOpacity(rec.id, srcRec.opacity)
     stack.setBlend(rec.id, srcRec.blend)
+    // AVANT le { ...rec } de l'op : l'undo/redo doit restaurer le drapeau
+    if (stack.isClipped(lid)) stack.setClip(rec.id, true)
     const newIds: number[] = []
     for (const s of parSource.get(lid)!) {
       const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
@@ -962,7 +984,7 @@ function copySelectionToNewLayer(cut: boolean): void {
   persist.markLayers(stack.layers())
   toast(
     sources.length > 1
-      ? `${sources.length} calques copiés — opacité et fusion de chacun préservées`
+      ? `${sources.length} calques ${cut ? 'coupés' : 'copiés'} — opacité, fusion et écrêtage de chacun préservés`
       : cut
         ? 'Sélection coupée vers un nouveau calque'
         : 'Sélection copiée vers un nouveau calque',
