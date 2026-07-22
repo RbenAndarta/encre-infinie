@@ -856,19 +856,26 @@ function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: 
   return ts
 }
 
+/** Un sous-trait issu de la découpe : ses points (x, y, pression, px de dessin),
+ * s'il est INTÉRIEUR au lasso (→ sélectionné) et si chacune de ses extrémités
+ * provient d'une COUPURE (`startCut`/`endCut`) plutôt que d'une vraie extrémité
+ * du trait d'origine — pour ne PAS ré-amincir (taper) les bords tranchés. */
+interface ClipRun {
+  points: Float32Array
+  inside: boolean
+  startCut: boolean
+  endCut: boolean
+}
+
 /** Découpe la polyligne centrale d'un trait contre le polygone (référentiel
- * LOCAL du trait). Retourne les suites intérieures et extérieures ; chaque suite
+ * LOCAL du trait). Retourne les tronçons DANS L'ORDRE du tracé ; chaque tronçon
  * = triplets (x, y, pression) en px de dessin, la pression INTERPOLÉE aux
  * coupures. Robuste aux lassos concaves : classification de chaque tronçon par
  * son point MILIEU (jamais de dérive de parité). */
-function clipStrokeByPoly(
-  s: StrokeRec,
-  polyLocal: number[],
-): { inside: Float32Array[]; outside: Float32Array[] } {
+function clipStrokeByPoly(s: StrokeRec, polyLocal: number[]): ClipRun[] {
   const pts = s.points
   const n = pts.length / 3
-  const inside: number[][] = []
-  const outside: number[][] = []
+  const runs: ClipRun[] = []
   // 1) Points de rupture ordonnés : sommets de la polyligne + croisements.
   const bp: number[] = [pts[0]!, pts[1]!, pts[2]!]
   for (let i = 1; i < n; i++) {
@@ -884,12 +891,16 @@ function clipStrokeByPoly(
     bp.push(bx, by, bpr)
   }
   const m = bp.length / 3
-  if (m < 2) return { inside: [], outside: [] }
+  if (m < 2) return runs
   // 2) Chaque tronçon (bp[k-1] → bp[k]) est entièrement dedans ou dehors :
   //    classer par milieu, fusionner les tronçons de même classe en suites. Le
   //    point de coupure est PARTAGÉ (termine une suite, démarre la suivante).
+  //    startCut : le 1er tronçon démarre au 1er point du trait (vraie extrémité,
+  //    PAS une coupure) ; tous les suivants démarrent sur une COUPURE. De même le
+  //    dernier tronçon finit sur la vraie extrémité (endCut = false).
   let run: number[] = [bp[0]!, bp[1]!, bp[2]!]
   let runIn = pointInPoly((bp[0]! + bp[3]!) / 2, (bp[1]! + bp[4]!) / 2, polyLocal)
+  let startCut = false
   for (let k = 1; k < m; k++) {
     const x = bp[k * 3]!
     const y = bp[k * 3 + 1]!
@@ -900,16 +911,14 @@ function clipStrokeByPoly(
     if (midIn === runIn) {
       run.push(x, y, p)
     } else {
-      if (run.length >= 6) (runIn ? inside : outside).push(run)
+      if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, startCut, endCut: true })
       run = [px, py, bp[(k - 1) * 3 + 2]!, x, y, p]
       runIn = midIn
+      startCut = true
     }
   }
-  if (run.length >= 6) (runIn ? inside : outside).push(run)
-  return {
-    inside: inside.map((a) => Float32Array.from(a)),
-    outside: outside.map((a) => Float32Array.from(a)),
-  }
+  if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, startCut, endCut: false })
+  return runs
 }
 
 /** Crée un sous-trait à partir d'une suite de points (référentiel local du
@@ -918,7 +927,7 @@ function clipStrokeByPoly(
  * erase/alphaLock du parent → épaisseur et rendu identiques. Le monte et le
  * persiste comme un trait normal (aucun fondu de naissance : ce n'est pas une
  * apparition, c'est un remplacement en place — esprit leçon n°47). */
-function makeSubStroke(parent: StrokeRec, run: Float32Array): StrokeRec {
+function makeSubStroke(parent: StrokeRec, run: Float32Array, startCut: boolean, endCut: boolean): StrokeRec {
   const cnt = run.length / 3
   const fx = run[0]!
   const fy = run[1]!
@@ -930,8 +939,19 @@ function makeSubStroke(parent: StrokeRec, run: Float32Array): StrokeRec {
   }
   const wx = parent.originX + fx / parent.drawZoom
   const wy = parent.originY + fy / parent.drawZoom
+  // Bord de COUPE = FRANC : le taper du pinceau ne vaut que pour les VRAIES
+  // extrémités du trait d'origine. Sans ça, les deux moitiés s'amincissent au
+  // joint (chacune tapered à la coupure) et laissent un écart visible au zoom.
+  // On zéro-taper seulement l'extrémité tranchée ; l'autre garde le taper.
+  const brush = startCut || endCut
+    ? {
+        ...parent.brush,
+        taperStart: startCut ? 0 : parent.brush.taperStart,
+        taperEnd: endCut ? 0 : parent.brush.taperEnd,
+      }
+    : parent.brush
   const p = addStroke(
-    local, wx, wy, parent.drawZoom, parent.brush, parent.color,
+    local, wx, wy, parent.drawZoom, brush, parent.color,
     parent.locked, parent.alpha, parent.layerId, parent.erase, parent.alphaLocked,
   )
   p.epoch = epoch
@@ -987,15 +1007,16 @@ function selectByLasso(poly: number[]): void {
     if (!anyOut) { selected.add(s); tintSelected(s); continue } // entièrement dedans → entier
     // À CHEVAL → découpe vectorielle : l'intérieur devient la sélection, le
     // reste est gardé, l'original passe deleted (non détruit → undo l'entier).
-    const { inside, outside } = clipStrokeByPoly(s, polyLocal)
-    if (inside.length === 0) { selected.add(s); tintSelected(s); continue } // filet de sécurité
+    const runs = clipStrokeByPoly(s, polyLocal)
+    if (!runs.some((r) => r.inside)) { selected.add(s); tintSelected(s); continue } // filet de sécurité
     const pieceIds: number[] = []
-    for (const run of outside) pieceIds.push(makeSubStroke(s, run).id)
-    for (const run of inside) {
-      const p = makeSubStroke(s, run)
+    for (const r of runs) {
+      const p = makeSubStroke(s, r.points, r.startCut, r.endCut)
       pieceIds.push(p.id)
-      selected.add(p)
-      tintSelected(p)
+      if (r.inside) {
+        selected.add(p)
+        tintSelected(p)
+      }
     }
     removeStroke(s.id)
     splitGroups.push({ origId: s.id, pieceIds })
