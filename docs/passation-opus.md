@@ -344,6 +344,46 @@ CLAUDE.md à jour (gate vague 3 fermé). **PROCHAINE PRIORITÉ : tranche 3E —
 transformation de sélection (`docs/plan-transform-selection.md`).** Le détail
 historique des 2 correctifs est conservé ci-dessous pour référence.
 
+### 0ter. TRANCHE 3E — VALIDÉE (feu vert Reda « le test est ok » 2026-07-22, commit 14297b1)
+
+Transformation de sélection livrée d'un trait + testée au banc (échelle ×2
+pivot fixe, rotation centre fixe, flip H/V, réinitialiser, undo/redo
+BIT-EXACT, non-régression ?seed=100000 60 fps) + hot-path-guard RAS (2 passes)
++ feu vert manuel Reda. Décision UX (après avoir montré le modèle Procreate du
+handbook) : **Procreate fidèle** — nœuds BLEUS = échelle, nœud VERT = rotation
+au-dessus, **lecture d'angle temps réel**. Reda avait demandé « rotation aux
+coins » puis, voyant que c'est Figma/Illustrator (pas Procreate), a choisi la
+fidélité Procreate.
+
+**BACKLOG UX transform (accord Reda 2026-07-22, à reprendre si ressenti manquant)** :
+- **Nœud JAUNE (rotation de la boîte)** : n'a de sens qu'avec une SESSION de
+  transform PERSISTANTE (notre modèle valide chaque geste au lâcher). Refonte,
+  pas un ajout.
+- **Geste 2 doigts (twist)** : conflit avec le pinch-zoom calibré (`nav.ts`) —
+  demande un arbitrage « transform actif → 2 doigts tournent ».
+
+**BUG SIGNALÉ Reda 2026-07-22 (À INVESTIGUER, hors 3E)** : au PREMIER trait
+d'un pinceau (peut-être toutes les pointes), souci de pression — « la pression
+s'active davantage APRÈS avoir modifié la taille de la pointe », et remettre la
+même taille ne redonne PAS le même trait que le premier. Piste : état de brosse
+(taille/pression/simulatePressure) pas pleinement synchronisé au tout premier
+trait, jusqu'à ce que le curseur de taille émette un événement. Cf. leçon n°18
+(« la pression ne marche pas », 2×). À traiter par systematic-debugging.
+
+**BACKLOG 3E à reprendre en fin (demande Reda de tout consigner)** :
+- Observations garde tolérées (NON bloquantes) : petites allocations de tuples
+  par `xformPoint`/`layoutStrokeXform` PENDANT le geste (jamais en dessin) ;
+  `Record` de `handlePositions` par frame quand une sélection est au repos
+  (overlay UI lasso). À optimiser si un profil le justifie.
+- **SÉLECTION PARTIELLE (grosse demande Reda 2026-07-21)** : sélectionner la
+  MOITIÉ d'un tracé / d'une forme (aujourd'hui : lasso = trait ENTIER ou rien).
+  Faisable MAIS = nouvelle tranche : découpe VECTORIELLE des traits candidats
+  au bord du lasso (clip de la polyligne centrale contre le polygone → sous-
+  traits pour la partie intérieure, pression interpolée aux coupures, gomme
+  clippée aussi leçon 53). Vector-pur, zoom-proof. JAMAIS de masque raster
+  (contredit le zoom infini). Procreate le fait en raster (pixels) — nous en
+  découpe vectorielle (bord net à tout zoom). À chiffrer comme tranche 3F.
+
 ### 0-archive. Le gate VAGUE 3 (test Reda 2026-07-20, tranche 3D groupes)
 
 Reda a testé la tranche 3D (groupes/dossiers, commit 5339582). VERDICT :

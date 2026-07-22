@@ -248,6 +248,22 @@ destination (helper partagé `beginRowDrag`, `dropTargetIndex` INCHANGÉ —
 PROCHAIN CHANTIER : **tranche 3E — transformation de sélection**
 (`docs/plan-transform-selection.md`).
 
+**TRANCHE 3E — TRANSFORMATION DE SÉLECTION VALIDÉE (feu vert Reda « le test
+est ok » 2026-07-22, commit 14297b1)** : après un lasso, boîte de transform à
+la Procreate — échelle (8 poignées, coins uniforme/Maj libre, arêtes 1 axe),
+rotation (poignée dédiée, Maj crans 15°, lecture d'angle temps réel), flip H/V,
+réinitialiser. Pendant le geste, les traits suivent une MATRICE sur leur mesh
+(zéro re-tessellation/frame, leçon 47) ; au lâcher, réécriture des POINTS
+(échelle uniforme → drawZoom/s, non uniforme → drawZoom/√(sx·sy)). Undo/redo
+BIT-EXACT (op `transform`, re-swap de Float32Array, jamais de matrice inverse).
+Signalétique Procreate : nœuds BLEUS = échelle, VERT = rotation (décision Reda
+« Procreate fidèle »). Gomme incluse (leçon 53), multi-calques. Correctif TDZ
+leçon n°11 au passage. BACKLOG (accord Reda) : nœud jaune (rotation de boîte
+→ session persistante), geste 2 doigts (arbitrage pinch-zoom), **sélection
+PARTIELLE vectorielle = tranche 3F** (découper les traits au bord du lasso,
+zéro raster). BUG à investiguer (hors 3E) : pression au premier trait (cf.
+passation §0ter).
+
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
 via agents Codex pilotés, à la demande de Reda (économie de tokens Fable).
