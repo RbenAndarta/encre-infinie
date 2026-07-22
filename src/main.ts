@@ -1658,16 +1658,11 @@ surface.addEventListener('pointerdown', (e) => {
   ;(liveMesh as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
   liveType = e.pointerType
   if (liveIsErase) {
-    liveBrush = {
-      size: tools.eraserSize,
-      thinning: 0.3,
-      streamline: 0.3,
-      simulatePressure: e.pointerType !== 'pen',
-      taperStart: 0,
-      taperEnd: 0,
-      tip: 'round',
-    }
-    liveAlpha = 1
+    // Gomme = vraie brosse (4.1) : même voie que les brosses (makeBrush →
+    // tools.brushParams() renvoie le profil de gomme réglable). Fin du hardcode.
+    const mb = makeBrush(e.pointerType)
+    liveBrush = mb.brush
+    liveAlpha = mb.alpha
   } else {
     const mb = makeBrush(e.pointerType)
     liveBrush = mb.brush

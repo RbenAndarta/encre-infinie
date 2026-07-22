@@ -34,6 +34,11 @@ const BRUSHES: Record<BrushKind, BrushDef> = {
   highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0 },
 }
 
+/** Forme de la GOMME (vague 4.1) : une brosse à part entière, réglable comme
+ * les autres. Taper 0 / embout rond pour l'instant (taper réglable = vague 4.3 ;
+ * opacité/force de gomme partielle = vague 4.4). */
+const ERASER_DEF = { min: 6, max: 60, step: 1, def: 14, thinning: 0.3, taperStart: 0, taperEnd: 0, tip: 'round' as const }
+
 const NOMS: Record<ToolKind, string> = {
   pen: 'Stylo',
   paint: 'Pinceau',
@@ -91,7 +96,14 @@ export class Tools {
     tech: defaultsFor('tech'),
     highlight: defaultsFor('highlight'),
   }
-  eraserSize = 14
+  /** Réglages PROPRES de la gomme (vague 4.1) — la gomme est une brosse
+   * indépendante : sa taille/pression/streamline ne suivent pas la brosse de
+   * peinture. `opacity` n'est PAS utilisée (opacité de gomme = vague 4.4). */
+  eraserSettings: BrushSettings = { size: 14, opacity: 1, pressure: true, streamline: 0.3 }
+  /** Compat lecture (curseur/hit dans main.ts) : alias de la taille de gomme. */
+  get eraserSize(): number {
+    return this.eraserSettings.size
+  }
   /** Gomme : « pixel » (efface au passage, façon Procreate) ou « trait »
    * (retire le trait entier — le mode vectoriel historique). */
   eraserMode: 'pixel' | 'stroke' = 'pixel'
@@ -125,8 +137,23 @@ export class Tools {
     tip: 'round' | 'flat'
   } {
     const kind = this.tool
-    if (kind === 'eraser' || kind === 'lasso') {
-      return { size: this.settings.pen.size, thinning: 0.35, alpha: 1, pressureOn: true, streamline: 0.3, taperStart: 0, taperEnd: 0, tip: 'round' }
+    if (kind === 'eraser') {
+      // La gomme = vraie brosse : profil tiré de ses propres réglages (4.1).
+      // Opacité = pleine (soft eraser → vague 4.4). Taper = 0 (→ vague 4.3).
+      const s = this.eraserSettings
+      return {
+        size: s.size,
+        thinning: s.pressure ? ERASER_DEF.thinning : 0,
+        alpha: 1,
+        pressureOn: s.pressure,
+        streamline: s.streamline,
+        taperStart: ERASER_DEF.taperStart,
+        taperEnd: ERASER_DEF.taperEnd,
+        tip: ERASER_DEF.tip,
+      }
+    }
+    if (kind === 'lasso') {
+      return { size: 6, thinning: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, tip: 'round' }
     }
     const s = this.settings[kind]
     const d = BRUSHES[kind]
@@ -182,7 +209,7 @@ export class Tools {
     }
     this.sideSize.addEventListener('input', () => {
       const v = Number(this.sideSize.value)
-      if (this.tool === 'eraser') this.eraserSize = v
+      if (this.tool === 'eraser') this.eraserSettings.size = v
       else if (this.tool !== 'lasso') this.settings[this.tool].size = v
       this.refreshControls()
       onChange()
@@ -261,7 +288,7 @@ export class Tools {
     this.streamlineSlider.step = '0.05'
     this.sizeSlider.addEventListener('input', () => {
       const v = Number(this.sizeSlider.value)
-      if (this.tool === 'eraser') this.eraserSize = v
+      if (this.tool === 'eraser') this.eraserSettings.size = v
       else if (this.tool !== 'lasso') this.settings[this.tool].size = v
       this.refreshControls()
       onChange()
@@ -274,10 +301,11 @@ export class Tools {
       }
     })
     this.streamlineSlider.addEventListener('input', () => {
-      if (this.isBrush()) {
-        this.settings[this.tool as BrushKind].streamline = Number(this.streamlineSlider.value)
-        onChange()
-      }
+      const v = Number(this.streamlineSlider.value)
+      if (this.tool === 'eraser') this.eraserSettings.streamline = v
+      else if (this.isBrush()) this.settings[this.tool as BrushKind].streamline = v
+      else return
+      onChange()
     })
 
     // mode de gomme (visible quand la gomme est active)
@@ -314,6 +342,12 @@ export class Tools {
     this.pressureBtn.textContent = '✑ pression'
     this.pressureBtn.title = 'Pression → épaisseur (on/off)'
     press(this.pressureBtn, () => {
+      if (this.tool === 'eraser') {
+        this.eraserSettings.pressure = !this.eraserSettings.pressure
+        this.refreshControls()
+        onChange()
+        return
+      }
       if (!this.isBrush()) return
       const kind = this.tool as BrushKind
       this.settings[kind].pressure = !this.settings[kind].pressure
@@ -376,13 +410,16 @@ export class Tools {
     if (kind === 'eraser') {
       this.eraserPixelBtn.classList.toggle('actif', this.eraserMode === 'pixel')
       this.eraserStrokeBtn.classList.toggle('actif', this.eraserMode === 'stroke')
-      this.sizeSlider.min = '6'
-      this.sizeSlider.max = '60'
-      this.sizeSlider.step = '1'
-      this.sizeSlider.value = String(this.eraserSize)
+      this.sizeSlider.min = String(ERASER_DEF.min)
+      this.sizeSlider.max = String(ERASER_DEF.max)
+      this.sizeSlider.step = String(ERASER_DEF.step)
+      this.sizeSlider.value = String(this.eraserSettings.size)
+      // opacité de gomme = vague 4.4 ; les autres réglages sont vivants (4.1)
       this.opacitySlider.disabled = true
-      this.streamlineSlider.disabled = true
-      this.pressureBtn.style.visibility = 'hidden'
+      this.streamlineSlider.disabled = false
+      this.streamlineSlider.value = String(this.eraserSettings.streamline)
+      this.pressureBtn.style.visibility = ''
+      this.pressureBtn.classList.toggle('actif', this.eraserSettings.pressure)
     } else if (kind !== 'lasso') {
       const d = BRUSHES[kind]
       const s = this.settings[kind]
