@@ -388,6 +388,20 @@
         opacity: 1;
         transform: translateX(-50%) translateY(0);
       }
+      /* lecture d'angle temps réel pendant une rotation de sélection (3E) */
+      #xform-angle {
+        position: fixed;
+        display: none;
+        transform: translate(-50%, -50%);
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        padding: 3px 8px;
+        font: 600 12px -apple-system, sans-serif;
+        z-index: 50;
+        pointer-events: none;
+      }
       #calques .rangées {
         display: flex;
         flex-direction: column;
@@ -807,6 +821,7 @@
     <div id="blend-pop"></div>
     <div id="calque-menu"></div>
     <div id="toast"></div>
+    <div id="xform-angle"></div>
     <!-- Barre de sélection (3C) : visible quand un lasso est validé — le
          « Copy & Paste » de la barre de sélection Procreate. -->
     <div id="selection-bar">
@@ -815,6 +830,11 @@
       </button>
       <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
         Couper → calque
+      </button>
+      <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
+      <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
+      <button id="btn-sel-reset" title="Réinitialiser la sélection (annuler les transformations)">
+        Réinitialiser
       </button>
       <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
     </div>

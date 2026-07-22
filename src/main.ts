@@ -12,7 +12,7 @@ import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel } from './layerpanel'
 import { Tools, togglePopover } from './tools'
-import { History, type HistoryOp } from './history'
+import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
 
@@ -162,11 +162,19 @@ function tessOptionsFor(s: StrokeRec): BrushOptions {
 
 function layoutStroke(s: StrokeRec): void {
   if (!s.mesh) return
+  // Pendant un geste de transformation, un trait sélectionné suit la MATRICE
+  // (position + rotation + échelle du mesh Pixi — pas de re-tessellation par
+  // frame). `activeXform` null hors geste = ce test court-circuite aussitôt.
+  if (activeXform && selected.has(s)) {
+    layoutStrokeXform(s, activeXform)
+    return
+  }
   const sc = camera.zoom / s.drawZoom
   const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
   const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
   s.mesh.position.set(sx, sy)
   s.mesh.scale.set(sc)
+  s.mesh.rotation = 0
 }
 
 const selected = new Set<StrokeRec>()
@@ -182,6 +190,37 @@ let moveLastX = 0
 let moveLastY = 0
 let moveTotalX = 0
 let moveTotalY = 0
+
+/** État d'une TRANSFORMATION de sélection (3E : échelle/rotation), regroupé
+ * ICI d'un bloc pour la même raison que le déplacement (leçon n°11 :
+ * `clearSelection` l'éteint dès `tools.install()`). La matrice courante est
+ * un pivot monde + rotation + échelle x/y + translation ; les poignées la
+ * pilotent, le lâcher réécrit les points. */
+type XformHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate'
+interface XformState {
+  pivotX: number
+  pivotY: number
+  theta: number
+  sx: number
+  sy: number
+  tx: number
+  ty: number
+}
+let xforming = false
+let xHandle: XformHandle | null = null
+/** Non-null UNIQUEMENT pendant un geste de transformation : `layoutStroke`
+ * s'en sert pour placer les meshes sélectionnés via la matrice (au lieu du
+ * simple scale). Null le reste du temps = zéro surcoût hors geste. */
+let activeXform: XformState | null = null
+let xStartBox: [number, number, number, number] = [0, 0, 0, 0]
+let xStartAngle = 0
+/** Géométrie d'origine de la sélection courante (bouton « Réinitialiser ») :
+ * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
+const selOriginal = new Map<number, StrokeGeom>()
+/** Bulle DOM de lecture d'angle (rotation). Déclarée ICI et non près de
+ * `drawSelectionBox` : `clearSelection`→`cancelXform`→`hideXformAngle` la lit
+ * dès `tools.install()`, bien avant la section transform (TDZ, leçon n°11). */
+const xformAngleEl = document.getElementById('xform-angle') as HTMLDivElement
 
 function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
@@ -572,6 +611,15 @@ const history = new History({
   removeStroke,
   restoreStroke,
   moveStrokes,
+  // Transform (3E) undo/redo : re-swap bit-exact des géométries (le trait
+  // n'est jamais en cours de drag ici → setStrokeGeometry).
+  transformGeom: (ids, geoms) => {
+    for (let i = 0; i < ids.length; i++) {
+      const s = strokes[ids[i]!]
+      if (s) setStrokeGeometry(s, geoms[i]!)
+    }
+    camera.dirty = true
+  },
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
   // le calque est restauré avant les traits qui en dépendent.
   layerRestore: (rec, index) => {
@@ -770,6 +818,9 @@ function selectByLasso(poly: number[]): void {
       }
     }
   }
+  // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
+  selOriginal.clear()
+  for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
 }
 
@@ -804,6 +855,7 @@ function cancelSelectionMove(): void {
 
 function clearSelection(): void {
   cancelSelectionMove() // geste interrompu = sélection remise à sa place
+  cancelXform() // transform en cours = abandonné (points inchangés, cf. cancelXform)
   endSelectionDrag() // jamais de trait laissé hors chunks
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
@@ -811,6 +863,7 @@ function clearSelection(): void {
     if (useChunks && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
   }
   selected.clear()
+  selOriginal.clear()
   selGfx.clear()
   syncSelectionBar()
 }
@@ -915,15 +968,387 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
   return [x0, y0, x1, y1]
 }
 
-function drawSelectionBox(): void {
-  selGfx.clear()
-  const b = selectionBBoxWorld()
-  if (!b) return
+// ————————————————————— transformation de sélection (3E) —————————————————————
+
+const HANDLE_HIT = 12 // rayon d'accroche écran d'une poignée
+const ROT_OFFSET = 28 // poignée de rotation, px écran au-dessus du haut
+const XROT_GREEN = 0x34c759 // nœud de rotation (vert, signalétique Procreate)
+
+function snapshotGeom(s: StrokeRec): StrokeGeom {
+  return { points: s.points, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+}
+
+/** Recalcule bbox locale + monde (mêmes formules qu'addStroke) après un
+ * changement de points/origine/drawZoom. */
+function recomputeBounds(s: StrokeRec): void {
+  let minX = 0
+  let minY = 0
+  let maxX = 0
+  let maxY = 0
+  const n = s.points.length / 3
+  for (let i = 0; i < n; i++) {
+    const x = s.points[i * 3]!
+    const y = s.points[i * 3 + 1]!
+    if (x < minX) minX = x
+    else if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    else if (y > maxY) maxY = y
+  }
+  const m = s.brush.size
+  s.minX = minX
+  s.minY = minY
+  s.maxX = maxX
+  s.maxY = maxY
+  s.wx0 = s.originX + (minX - m) / s.drawZoom
+  s.wy0 = s.originY + (minY - m) / s.drawZoom
+  s.wx1 = s.originX + (maxX + m) / s.drawZoom
+  s.wy1 = s.originY + (maxY + m) / s.drawZoom
+  s.wSize = Math.max(s.wx1 - s.wx0, s.wy1 - s.wy0)
+}
+
+/** Applique la matrice (pivot, échelle, rotation, translation) à un point monde. */
+function xformPoint(wx: number, wy: number, tf: XformState): [number, number] {
+  const dx = (wx - tf.pivotX) * tf.sx
+  const dy = (wy - tf.pivotY) * tf.sy
+  const cs = Math.cos(tf.theta)
+  const sn = Math.sin(tf.theta)
+  return [tf.pivotX + dx * cs - dy * sn + tf.tx, tf.pivotY + dx * sn + dy * cs + tf.ty]
+}
+
+/** Place le mesh d'un trait sélectionné selon la matrice (pas de
+ * re-tessellation) : position = origine transformée à l'écran, rotation = θ,
+ * échelle = zoom·(sx,sy)/drawZoom. Dérivation : le point local p (px dessin)
+ * arrive à l'écran en pos + R·diag(sx,sy)·p·(zoom/drawZoom). */
+function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
+  if (!s.mesh) return
+  const [wox, woy] = xformPoint(s.originX, s.originY, tf)
+  s.mesh.position.set(
+    (wox - camera.x) * camera.zoom + camera.viewW / 2,
+    (woy - camera.y) * camera.zoom + camera.viewH / 2,
+  )
+  s.mesh.rotation = tf.theta
+  const k = camera.zoom / s.drawZoom
+  s.mesh.scale.set(k * tf.sx, k * tf.sy)
+}
+
+/** Géométrie NEUVE d'un trait après application de la matrice : échelle
+ * uniforme s → drawZoom/s (l'épaisseur suit, LOD intact) ; non uniforme →
+ * drawZoom/√(sx·sy) (approximation honnête) ; rotation absorbée dans les
+ * points. Buffer NEUF (l'ancien reste référencé par l'op d'undo). */
+function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
+  const geomScale = Math.sqrt(Math.abs(tf.sx * tf.sy)) || 1
+  const newDrawZoom = s.drawZoom / geomScale
+  const [nox, noy] = xformPoint(s.originX, s.originY, tf)
+  const n = s.points.length / 3
+  const np = new Float32Array(s.points.length)
+  for (let i = 0; i < n; i++) {
+    const wx = s.originX + s.points[i * 3]! / s.drawZoom
+    const wy = s.originY + s.points[i * 3 + 1]! / s.drawZoom
+    const [nwx, nwy] = xformPoint(wx, wy, tf)
+    np[i * 3] = (nwx - nox) * newDrawZoom
+    np[i * 3 + 1] = (nwy - noy) * newDrawZoom
+    np[i * 3 + 2] = s.points[i * 3 + 2]!
+  }
+  return { points: np, originX: nox, originY: noy, drawZoom: newDrawZoom }
+}
+
+/** Installe une géométrie sur un trait NON en cours de drag (transform
+ * instantané / undo-redo / legacy) : retrait du champ/mesh, réécriture des
+ * points, recalcul, re-tessellation. Invalide les tuiles départ + arrivée. */
+function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
+  const inField = useChunks && !s.locked && !s.dragging && !s.deleted
+  index.remove(s.id)
+  if (inField) stack.fieldFor(s.layerId).remove(s.id)
+  s.points = geom.points
+  s.originX = geom.originX
+  s.originY = geom.originY
+  s.drawZoom = geom.drawZoom
+  recomputeBounds(s)
+  if (!s.deleted) {
+    index.insert(s.id)
+    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
+  }
+  if (s.mesh) {
+    // trait verrouillé / legacy : reconstruire le mesh depuis les points neufs
+    s.mesh.removeFromParent()
+    s.mesh.destroy()
+    s.mesh = null
+    if (!s.deleted) {
+      const geo = tessellateStroke(s.points, tessOptionsFor(s))
+      if (geo.indexCount > 0) {
+        s.mesh = meshFromGeo(geo, s.color, s.id)
+        if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
+        if (selected.has(s)) s.mesh.alpha = 0.55
+        stack.meshHostFor(s.layerId).addChild(s.mesh)
+        s.tessAtZoom = camera.zoom
+        layoutStroke(s)
+      }
+    }
+  } else if (inField && !s.deleted) {
+    const opts = tessOptionsFor(s)
+    const geo = tessellateStroke(s.points, opts)
+    if (geo.indexCount > 0) {
+      stack.fieldFor(s.layerId).add(s, geo, opts.detail ?? 1, false)
+      if (selected.has(s) && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+    }
+  }
+  s.tessAtZoom = camera.zoom
+  persist.markDirty(s.id)
+  stack.touch(s.layerId)
+}
+
+/** Applique une matrice à TOUTE la sélection et pousse UNE op d'historique
+ * (bit-exact). Traits en cours de drag (chunk) → réécriture en place puis
+ * endSelectionDrag (retour au champ sans fondu) ; sinon → setStrokeGeometry. */
+function applyTransformOp(tf: XformState): void {
+  const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
+  if (ids.length === 0) return
+  const before = ids.map((id) => snapshotGeom(strokes[id]!))
+  let anyDragging = false
+  for (const id of ids) {
+    const s = strokes[id]!
+    const geom = applyXformToStroke(s, tf)
+    if (s.dragging) {
+      anyDragging = true
+      tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+      s.points = geom.points
+      s.originX = geom.originX
+      s.originY = geom.originY
+      s.drawZoom = geom.drawZoom
+      recomputeBounds(s)
+      index.remove(id)
+      index.insert(id)
+      tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    } else {
+      setStrokeGeometry(s, geom)
+    }
+  }
+  if (anyDragging) endSelectionDrag() // retour au champ depuis les points NEUFS
+  const after = ids.map((id) => snapshotGeom(strokes[id]!))
+  history.push({ type: 'transform', ids, before, after })
+  persist.schedulePending()
+  camera.dirty = true
+}
+
+/** Coordonnées écran des 8 poignées d'échelle + rotation, depuis la bbox monde. */
+function handlePositions(b: [number, number, number, number]): Record<XformHandle, [number, number]> {
   const x0 = (b[0] - camera.x) * camera.zoom + camera.viewW / 2
   const y0 = (b[1] - camera.y) * camera.zoom + camera.viewH / 2
   const x1 = (b[2] - camera.x) * camera.zoom + camera.viewW / 2
   const y1 = (b[3] - camera.y) * camera.zoom + camera.viewH / 2
-  selGfx.rect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8).stroke({ color: 0x2662d9, width: 1.5 })
+  const mx = (x0 + x1) / 2
+  const my = (y0 + y1) / 2
+  return {
+    nw: [x0, y0], n: [mx, y0], ne: [x1, y0], e: [x1, my],
+    se: [x1, y1], s: [mx, y1], sw: [x0, y1], w: [x0, my],
+    rotate: [mx, y0 - ROT_OFFSET],
+  }
+}
+
+/** Poignée sous le curseur (null si aucune) : rotation d'abord, coins, arêtes. */
+function hitTestHandle(cx: number, cy: number, b: [number, number, number, number]): XformHandle | null {
+  const p = handlePositions(b)
+  const order: XformHandle[] = ['rotate', 'nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']
+  for (const h of order) {
+    const pos = p[h]
+    if (Math.hypot(cx - pos[0], cy - pos[1]) <= HANDLE_HIT) return h
+  }
+  return null
+}
+
+/** Position MONDE d'une poignée (le coin/arête saisi). */
+function handleWorldPos(h: XformHandle, b: [number, number, number, number]): [number, number] {
+  const mx = (b[0] + b[2]) / 2
+  const my = (b[1] + b[3]) / 2
+  switch (h) {
+    case 'nw': return [b[0], b[1]]
+    case 'n': return [mx, b[1]]
+    case 'ne': return [b[2], b[1]]
+    case 'e': return [b[2], my]
+    case 'se': return [b[2], b[3]]
+    case 's': return [mx, b[3]]
+    case 'sw': return [b[0], b[3]]
+    case 'w': return [b[0], my]
+    default: return [mx, my]
+  }
+}
+
+/** Pivot MONDE d'un geste d'échelle = coin/arête opposé ; rotation = centre. */
+function pivotFor(h: XformHandle, b: [number, number, number, number]): [number, number] {
+  const mx = (b[0] + b[2]) / 2
+  const my = (b[1] + b[3]) / 2
+  switch (h) {
+    case 'nw': return [b[2], b[3]]
+    case 'n': return [mx, b[3]]
+    case 'ne': return [b[0], b[3]]
+    case 'e': return [b[0], my]
+    case 'se': return [b[0], b[1]]
+    case 's': return [mx, b[1]]
+    case 'sw': return [b[2], b[1]]
+    case 'w': return [b[2], my]
+    default: return [mx, my]
+  }
+}
+
+const scalesX = (h: XformHandle): boolean =>
+  h === 'nw' || h === 'ne' || h === 'se' || h === 'sw' || h === 'e' || h === 'w'
+const scalesY = (h: XformHandle): boolean =>
+  h === 'nw' || h === 'ne' || h === 'se' || h === 'sw' || h === 'n' || h === 's'
+const isCorner = (h: XformHandle): boolean => h === 'nw' || h === 'ne' || h === 'se' || h === 'sw'
+function clampScale(v: number): number {
+  if (!Number.isFinite(v)) return 1
+  return Math.max(0.05, Math.min(Math.abs(v), 40))
+}
+
+function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, number, number]): void {
+  xforming = true
+  xHandle = h
+  xStartBox = [b[0], b[1], b[2], b[3]]
+  const [pvx, pvy] = pivotFor(h, b)
+  const [wx, wy] = camera.screenToWorld(cx, cy)
+  xStartAngle = Math.atan2(wy - pvy, wx - pvx)
+  activeXform = { pivotX: pvx, pivotY: pvy, theta: 0, sx: 1, sy: 1, tx: 0, ty: 0 }
+  beginSelectionDrag()
+  camera.dirty = true
+}
+
+/** Bulle de lecture d'angle près du haut de la boîte (transformée). */
+function showXformAngle(theta: number): void {
+  const b = selectionBBoxWorld()
+  if (!b || !activeXform) return
+  const [twx, twy] = xformPoint((b[0] + b[2]) / 2, b[1], activeXform)
+  let deg = Math.round((theta * 180) / Math.PI)
+  deg = (((deg % 360) + 360) % 360) // → [0, 360)
+  if (deg > 180) deg -= 360 // → (-180, 180]
+  xformAngleEl.textContent = `${deg}°`
+  xformAngleEl.style.left = `${(twx - camera.x) * camera.zoom + camera.viewW / 2}px`
+  xformAngleEl.style.top = `${(twy - camera.y) * camera.zoom + camera.viewH / 2 - 40}px`
+  xformAngleEl.style.display = 'block'
+}
+function hideXformAngle(): void {
+  xformAngleEl.style.display = 'none'
+}
+
+function updateXform(cx: number, cy: number, shift: boolean): void {
+  if (!activeXform || !xHandle) return
+  const tf = activeXform
+  const [wx, wy] = camera.screenToWorld(cx, cy)
+  if (xHandle === 'rotate') {
+    let ang = Math.atan2(wy - tf.pivotY, wx - tf.pivotX) - xStartAngle
+    if (shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) // crans 15°
+    tf.theta = ang
+    tf.sx = 1
+    tf.sy = 1
+    showXformAngle(ang) // lecture d'angle temps réel (Procreate)
+  } else {
+    const [hx, hy] = handleWorldPos(xHandle, xStartBox)
+    const dpx0 = hx - tf.pivotX
+    const dpy0 = hy - tf.pivotY
+    const dpx1 = wx - tf.pivotX
+    const dpy1 = wy - tf.pivotY
+    if (isCorner(xHandle) && !shift) {
+      const d0 = Math.hypot(dpx0, dpy0)
+      const d1 = Math.hypot(dpx1, dpy1)
+      const u = clampScale(d0 === 0 ? 1 : d1 / d0)
+      tf.sx = u
+      tf.sy = u
+    } else {
+      tf.sx = scalesX(xHandle) ? clampScale(dpx0 === 0 ? 1 : dpx1 / dpx0) : 1
+      tf.sy = scalesY(xHandle) ? clampScale(dpy0 === 0 ? 1 : dpy1 / dpy0) : 1
+    }
+    tf.theta = 0
+  }
+  camera.dirty = true
+}
+
+function commitXform(): void {
+  const tf = activeXform
+  const was = xforming
+  xforming = false
+  xHandle = null
+  activeXform = null
+  hideXformAngle()
+  if (!was || !tf) return
+  const identity = tf.theta === 0 && tf.sx === 1 && tf.sy === 1 && tf.tx === 0 && tf.ty === 0
+  if (identity) {
+    endSelectionDrag() // rien à réécrire : les traits reviennent au champ tels quels
+    camera.dirty = true
+    return
+  }
+  applyTransformOp(tf)
+}
+
+/** Interrompt un geste de transformation SANS commit (Échap, changement
+ * d'outil, désélection) : les points n'ont pas changé ; `endSelectionDrag`
+ * (appelé juste après par le caller) remet les traits au champ tels quels. */
+function cancelXform(): void {
+  xforming = false
+  xHandle = null
+  activeXform = null
+  hideXformAngle()
+}
+
+/** Retourne la sélection (bouton barre) autour de son centre — op immédiate. */
+function flipSelection(horizontal: boolean): void {
+  const b = selectionBBoxWorld()
+  if (!b) return
+  applyTransformOp({
+    pivotX: (b[0] + b[2]) / 2,
+    pivotY: (b[1] + b[3]) / 2,
+    theta: 0,
+    sx: horizontal ? -1 : 1,
+    sy: horizontal ? 1 : -1,
+    tx: 0,
+    ty: 0,
+  })
+}
+
+/** Réinitialise la sélection à sa géométrie d'origine (au moment du lasso). */
+function resetSelection(): void {
+  const ids = [...selected].filter((s) => !s.deleted && selOriginal.has(s.id)).map((s) => s.id)
+  if (ids.length === 0) return
+  const before = ids.map((id) => snapshotGeom(strokes[id]!))
+  if (before.every((g, i) => g.points === selOriginal.get(ids[i]!)!.points)) return // déjà à l'origine
+  for (const id of ids) setStrokeGeometry(strokes[id]!, selOriginal.get(id)!)
+  const after = ids.map((id) => snapshotGeom(strokes[id]!))
+  history.push({ type: 'transform', ids, before, after })
+  persist.schedulePending()
+  camera.dirty = true
+}
+
+function drawSelectionBox(): void {
+  selGfx.clear()
+  const b = selectionBBoxWorld()
+  if (!b) return
+  const toScreen = (wx: number, wy: number): [number, number] => {
+    let x = wx
+    let y = wy
+    if (activeXform) [x, y] = xformPoint(wx, wy, activeXform)
+    return [
+      (x - camera.x) * camera.zoom + camera.viewW / 2,
+      (y - camera.y) * camera.zoom + camera.viewH / 2,
+    ]
+  }
+  // cadre : 4 coins transformés par la matrice pendant un geste (le rectangle
+  // tourne/s'échelle avec le contenu, façon Procreate)
+  const c0 = toScreen(b[0], b[1])
+  const c1 = toScreen(b[2], b[1])
+  const c2 = toScreen(b[2], b[3])
+  const c3 = toScreen(b[0], b[3])
+  selGfx
+    .poly([c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]], true)
+    .stroke({ color: 0x2662d9, width: 1.5 })
+  // poignées : seulement au repos (pendant un geste le pointeur est capturé).
+  // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT = rotation.
+  if (xforming) return
+  const p = handlePositions(b)
+  selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.rotate[0], p.rotate[1]).stroke({ color: XROT_GREEN, width: 1.5 })
+  for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as XformHandle[]) {
+    const pos = p[h]
+    selGfx.circle(pos[0], pos[1], 5.5).fill({ color: 0x2662d9 }).stroke({ color: 0xffffff, width: 1.5 })
+  }
+  selGfx.circle(p.rotate[0], p.rotate[1], 6).fill({ color: XROT_GREEN }).stroke({ color: 0xffffff, width: 1.5 })
 }
 
 function deleteSelection(): void {
@@ -1197,6 +1622,13 @@ surface.addEventListener('pointerdown', (e) => {
   if (tools.tool === 'lasso') {
     const b = selectionBBoxWorld()
     if (b) {
+      // Poignée de transformation (échelle/rotation) AVANT le test « intérieur
+      // = déplacement » (leçon : ordre du hit-test, plan §6).
+      const h = hitTestHandle(e.clientX, e.clientY, b)
+      if (h) {
+        startXform(h, e.clientX, e.clientY, b)
+        return
+      }
       const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
       const m = 8 / camera.zoom
       if (wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
@@ -1271,6 +1703,10 @@ surface.addEventListener('pointermove', (e) => {
       return
     }
     // mode pixel : le tracé continue plus bas (chemin de dessin partagé)
+  }
+  if (xforming) {
+    updateXform(e.clientX, e.clientY, e.shiftKey)
+    return
   }
   if (movingSel) {
     const dx = (e.clientX - moveLastX) / camera.zoom
@@ -1463,6 +1899,10 @@ surface.addEventListener('pointerup', (e) => {
     eraseHits = []
     return
   }
+  if (xforming) {
+    commitXform() // réécrit les points, pousse l'op transform, invalide les tuiles
+    return
+  }
   if (movingSel) {
     movingSel = false
     endSelectionDrag()
@@ -1494,6 +1934,10 @@ surface.addEventListener('pointerup', (e) => {
 })
 surface.addEventListener('pointercancel', () => {
   erasing = false
+  if (xforming) {
+    cancelXform() // transform interrompu = abandonné (points inchangés)
+    endSelectionDrag()
+  }
   if (movingSel) {
     cancelSelectionMove() // geste interrompu par le système = annulé aussi
     endSelectionDrag()
@@ -1994,6 +2438,9 @@ panel.refresh()
 for (const [bid, fn] of [
   ['btn-sel-copier', () => copySelectionToNewLayer(false)],
   ['btn-sel-couper', () => copySelectionToNewLayer(true)],
+  ['btn-sel-fliph', () => flipSelection(true)],
+  ['btn-sel-flipv', () => flipSelection(false)],
+  ['btn-sel-reset', () => resetSelection()],
   ['btn-sel-suppr', () => deleteSelection()],
 ] as Array<[string, () => void]>) {
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {

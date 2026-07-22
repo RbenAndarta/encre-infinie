@@ -1,5 +1,16 @@
 import type { BlendKind, LayerRec } from './layers'
 
+/** Géométrie complète d'un trait (tranche 3E). Les Float32Array sont
+ * immuables/partagés dans ce moteur : une transformation crée des buffers
+ * NEUFS et l'op référence les anciens — undo = re-swap, JAMAIS de matrice
+ * inverse rejouée (dérive flottante à chaque cycle). */
+export interface StrokeGeom {
+  points: Float32Array
+  originX: number
+  originY: number
+  drawZoom: number
+}
+
 /**
  * Undo/redo illimité (session). Les traits ne sont jamais vraiment détruits :
  * `deleted` bascule, l'index spatial et les tuiles sont mis à jour par les
@@ -12,6 +23,9 @@ export type HistoryOp =
   | { type: 'add'; id: number }
   | { type: 'erase'; ids: number[] }
   | { type: 'move'; ids: number[]; dx: number; dy: number }
+  /** Transformation de sélection (3E) : échelle/rotation/flip. Undo/redo par
+   * re-swap des géométries avant/après (bit-exact, cf. StrokeGeom). */
+  | { type: 'transform'; ids: number[]; before: StrokeGeom[]; after: StrokeGeom[] }
   | { type: 'layer-add'; rec: LayerRec; index: number }
   | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-move'; from: number; to: number }
@@ -40,6 +54,8 @@ export interface HistoryHooks {
   removeStroke(id: number): void
   restoreStroke(id: number): void
   moveStrokes(ids: number[], dx: number, dy: number): void
+  /** Réécrit la géométrie des traits (3E) — pour undo/redo d'un transform. */
+  transformGeom(ids: number[], geoms: StrokeGeom[]): void
   layerRestore(rec: LayerRec, index: number): void
   layerRemove(id: number): void
   layerMove(from: number, to: number): void
@@ -94,6 +110,9 @@ export class History {
         this.hooks.moveStrokes(op.ids, op.dx * k, op.dy * k)
         break
       }
+      case 'transform':
+        this.hooks.transformGeom(op.ids, inverse ? op.before : op.after)
+        break
       case 'layer-add':
         if (inverse) this.hooks.layerRemove(op.rec.id)
         else this.hooks.layerRestore(op.rec, op.index)
