@@ -550,6 +550,9 @@ function removeStroke(id: number): void {
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
+  // un trait retiré n'est plus sélectionné : la teinte ne doit pas resurgir
+  // s'il est ressuscité par un redo (3F) alors qu'il n'est plus dans `selected`.
+  s.selTint = false
   index.remove(id)
   if (!s.erase) stack.noteInk(s.layerId, -1)
   if (useChunks) stack.fieldFor(s.layerId).remove(id)
@@ -620,6 +623,10 @@ const history = new History({
     }
     camera.dirty = true
   },
+  // Découpe partielle (3F) : undo/redo change l'identité des traits → vider la
+  // sélection. `clearSelection` est une déclaration de fonction (hoistée), donc
+  // référençable ici malgré sa définition plus bas (pas de TDZ, leçon n°11).
+  clearSelection: () => clearSelection(),
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
   // le calque est restauré avant les traits qui en dépendent.
   layerRestore: (rec, index) => {
@@ -785,43 +792,224 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
   return out
 }
 
-function selectByLasso(poly: number[]): void {
-  clearSelection()
-  for (const s of selectionCandidates(poly)) {
-    // Portée du lasso : le GROUPE de calques sélectionnés (Primary +
-    // Secondary), pour que la transformation s'applique à tous — spec
-    // Procreate §Organize. Le dessin et la gomme restent, eux, sur le seul
-    // Primary. Et JAMAIS un calque masqué : le pointerdown garde le calque
-    // actif contre le dessin à l'aveugle, mais un Secondary masqué échappait
-    // à cette garde — on déplacerait de l'encre invisible, sans indicateur ni
-    // sortie (règle UX de Reda). Trouvé par la garde sur ce diff même.
-    // Les bandes de GOMME PIXEL font partie de la sélection (leçon n°53,
-    // bug trouvé par Reda) : elles sont invisibles mais SCULPTENT l'encre —
-    // déplacer l'encre sans ses gommes laissait les trous sur place et
-    // l'encre arrivait rebouchée. Elles suivent, mais ne se teintent jamais
-    // (invisibles par nature). Legacy : pas de depth buffer, gomme inerte —
-    // on ne transporte pas un trait qui n'a aucun effet.
-    if (s.deleted || !stack.inSelectionGroup(s.layerId)) continue
-    if (s.erase && !useChunks) continue
-    if (!stack.visibleById(s.layerId)) continue
-    const n = s.points.length / 3
-    const step = Math.max(1, Math.floor(n / 10))
-    for (let i = 0; i < n; i += step) {
-      const [sx, sy] = strokeToScreen(s, i)
-      if (pointInPoly(sx, sy, poly)) {
-        selected.add(s)
-        if (!s.erase) {
-          if (s.mesh) s.mesh.alpha = 0.55
-          if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
-        }
-        break
-      }
+// ————————————————————— sélection PARTIELLE : découpe vectorielle (3F) —————————————————————
+
+/** Teinte de sélection d'un trait (mesh legacy ou entrée de champ chunké). La
+ * gomme reste invisible par nature (leçon n°53) — jamais teintée. */
+function tintSelected(s: StrokeRec): void {
+  if (s.erase) return
+  s.selTint = true // lu à la cuisson (survit aux recuissons / à l'ajout différé)
+  if (s.mesh) s.mesh.alpha = 0.55
+  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+}
+
+/** Un point échantillon (1/10) du trait tombe-t-il dans le lasso (test écran,
+ * comme la sélection ENTIÈRE de la 3E) ? Sert à la gomme et aux traits d'un
+ * seul point, qu'on ne découpe pas. */
+function strokeSampleInside(s: StrokeRec, poly: number[]): boolean {
+  const n = s.points.length / 3
+  const step = Math.max(1, Math.floor(n / 10))
+  for (let i = 0; i < n; i += step) {
+    const [sx, sy] = strokeToScreen(s, i)
+    if (pointInPoly(sx, sy, poly)) return true
+  }
+  return false
+}
+
+/** Projette le polygone du lasso (px écran) dans le référentiel LOCAL d'un trait
+ * (px de dessin, relatifs à son origine) : local = (écran − origineÉcran) ×
+ * drawZoom / zoom. Transformation affine → un bord droit reste droit, la découpe
+ * se fait donc dans le MÊME espace que les points (pression = 3ᵉ coordonnée,
+ * interpolée sans conversion). */
+function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
+  const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+  const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  const inv = s.drawZoom / camera.zoom
+  const out = new Array<number>(poly.length)
+  for (let i = 0; i < poly.length; i += 2) {
+    out[i] = (poly[i]! - osx) * inv
+    out[i + 1] = (poly[i + 1]! - osy) * inv
+  }
+  return out
+}
+
+/** Paramètres t ∈ (0,1) le long du segment AB où il croise un bord du polygone,
+ * triés. Bord semi-ouvert côté polygone (u ∈ [0,1)) pour ne pas compter deux
+ * fois un croisement tombant sur un sommet partagé. */
+function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: number[]): number[] {
+  const ts: number[] = []
+  const rx = bx - ax
+  const ry = by - ay
+  const m = poly.length / 2
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const cx = poly[j * 2]!
+    const cy = poly[j * 2 + 1]!
+    const sx = poly[i * 2]! - cx
+    const sy = poly[i * 2 + 1]! - cy
+    const denom = rx * sy - ry * sx
+    if (denom === 0) continue // parallèle
+    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
+    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
+    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) ts.push(t)
+  }
+  ts.sort((p, q) => p - q)
+  return ts
+}
+
+/** Découpe la polyligne centrale d'un trait contre le polygone (référentiel
+ * LOCAL du trait). Retourne les suites intérieures et extérieures ; chaque suite
+ * = triplets (x, y, pression) en px de dessin, la pression INTERPOLÉE aux
+ * coupures. Robuste aux lassos concaves : classification de chaque tronçon par
+ * son point MILIEU (jamais de dérive de parité). */
+function clipStrokeByPoly(
+  s: StrokeRec,
+  polyLocal: number[],
+): { inside: Float32Array[]; outside: Float32Array[] } {
+  const pts = s.points
+  const n = pts.length / 3
+  const inside: number[][] = []
+  const outside: number[][] = []
+  // 1) Points de rupture ordonnés : sommets de la polyligne + croisements.
+  const bp: number[] = [pts[0]!, pts[1]!, pts[2]!]
+  for (let i = 1; i < n; i++) {
+    const ax = pts[(i - 1) * 3]!
+    const ay = pts[(i - 1) * 3 + 1]!
+    const ap = pts[(i - 1) * 3 + 2]!
+    const bx = pts[i * 3]!
+    const by = pts[i * 3 + 1]!
+    const bpr = pts[i * 3 + 2]!
+    for (const t of segPolyCrossings(ax, ay, bx, by, polyLocal)) {
+      bp.push(ax + (bx - ax) * t, ay + (by - ay) * t, ap + (bpr - ap) * t)
+    }
+    bp.push(bx, by, bpr)
+  }
+  const m = bp.length / 3
+  if (m < 2) return { inside: [], outside: [] }
+  // 2) Chaque tronçon (bp[k-1] → bp[k]) est entièrement dedans ou dehors :
+  //    classer par milieu, fusionner les tronçons de même classe en suites. Le
+  //    point de coupure est PARTAGÉ (termine une suite, démarre la suivante).
+  let run: number[] = [bp[0]!, bp[1]!, bp[2]!]
+  let runIn = pointInPoly((bp[0]! + bp[3]!) / 2, (bp[1]! + bp[4]!) / 2, polyLocal)
+  for (let k = 1; k < m; k++) {
+    const x = bp[k * 3]!
+    const y = bp[k * 3 + 1]!
+    const p = bp[k * 3 + 2]!
+    const px = bp[(k - 1) * 3]!
+    const py = bp[(k - 1) * 3 + 1]!
+    const midIn = pointInPoly((px + x) / 2, (py + y) / 2, polyLocal)
+    if (midIn === runIn) {
+      run.push(x, y, p)
+    } else {
+      if (run.length >= 6) (runIn ? inside : outside).push(run)
+      run = [px, py, bp[(k - 1) * 3 + 2]!, x, y, p]
+      runIn = midIn
     }
   }
-  // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
+  if (run.length >= 6) (runIn ? inside : outside).push(run)
+  return {
+    inside: inside.map((a) => Float32Array.from(a)),
+    outside: outside.map((a) => Float32Array.from(a)),
+  }
+}
+
+/** Crée un sous-trait à partir d'une suite de points (référentiel local du
+ * parent), en le RÉ-ANCRANT sur son 1er point (convention : points relatifs au
+ * premier point, cf. endStroke). Hérite brush/couleur/alpha/verrou/calque/
+ * erase/alphaLock du parent → épaisseur et rendu identiques. Le monte et le
+ * persiste comme un trait normal (aucun fondu de naissance : ce n'est pas une
+ * apparition, c'est un remplacement en place — esprit leçon n°47). */
+function makeSubStroke(parent: StrokeRec, run: Float32Array): StrokeRec {
+  const cnt = run.length / 3
+  const fx = run[0]!
+  const fy = run[1]!
+  const local = new Float32Array(run.length)
+  for (let i = 0; i < cnt; i++) {
+    local[i * 3] = run[i * 3]! - fx
+    local[i * 3 + 1] = run[i * 3 + 1]! - fy
+    local[i * 3 + 2] = run[i * 3 + 2]!
+  }
+  const wx = parent.originX + fx / parent.drawZoom
+  const wy = parent.originY + fy / parent.drawZoom
+  const p = addStroke(
+    local, wx, wy, parent.drawZoom, parent.brush, parent.color,
+    parent.locked, parent.alpha, parent.layerId, parent.erase, parent.alphaLocked,
+  )
+  p.epoch = epoch
+  mountStroke(p)
+  if (p.mesh) mounted.push(p)
+  recentStrokes.push(p)
+  if (recentStrokes.length > 64) recentStrokes.shift()
+  tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+  persist.markDirty(p.id)
+  return p
+}
+
+function selectByLasso(poly: number[]): void {
+  clearSelection()
+  // Snapshot des candidats : en legacy `selectionCandidates` renvoie la liste
+  // VIVANTE `mounted`, or `makeSubStroke` y pousse — sans copie, les morceaux
+  // neufs seraient re-parcourus comme candidats.
+  const cands = selectionCandidates(poly).slice()
+  const splitGroups: { origId: number; pieceIds: number[] }[] = []
+  for (const s of cands) {
+    // Portée : le GROUPE de calques sélectionnés (Primary + Secondary), jamais
+    // un calque masqué (règle UX de Reda) — cf. 3E.
+    if (s.deleted || !stack.inSelectionGroup(s.layerId)) continue
+    if (!stack.visibleById(s.layerId)) continue
+    // GOMME PIXEL : fait partie de la sélection (leçon n°53) mais JAMAIS
+    // découpée en 3F.1 — la découper créerait des ids neufs (plus hauts) et elle
+    // effacerait de l'encre plus RÉCENTE (corruption de l'ordre d'effacement,
+    // ordonné par id). Décision d'exactitude différée (recherche en cours) :
+    // sélection ENTIÈRE si un point est dedans, comme en 3E (sans teinte,
+    // invisible). Legacy : pas de depth buffer → gomme inerte, non transportée.
+    if (s.erase) {
+      if (useChunks && strokeSampleInside(s, poly)) selected.add(s)
+      continue
+    }
+    const n = s.points.length / 3
+    // Trait d'un seul point (dab) : pas de découpe possible → entier.
+    if (n < 2) {
+      if (strokeSampleInside(s, poly)) { selected.add(s); tintSelected(s) }
+      continue
+    }
+    // Classification rapide dedans/dehors dans le référentiel local du trait
+    // (early-out dès qu'on voit les deux → seuls les traits À CHEVAL paient la
+    // découpe complète).
+    const polyLocal = polyToStrokeLocal(s, poly)
+    let anyIn = false
+    let anyOut = false
+    for (let i = 0; i < n; i++) {
+      if (pointInPoly(s.points[i * 3]!, s.points[i * 3 + 1]!, polyLocal)) anyIn = true
+      else anyOut = true
+      if (anyIn && anyOut) break
+    }
+    if (!anyIn) continue // entièrement dehors
+    if (!anyOut) { selected.add(s); tintSelected(s); continue } // entièrement dedans → entier
+    // À CHEVAL → découpe vectorielle : l'intérieur devient la sélection, le
+    // reste est gardé, l'original passe deleted (non détruit → undo l'entier).
+    const { inside, outside } = clipStrokeByPoly(s, polyLocal)
+    if (inside.length === 0) { selected.add(s); tintSelected(s); continue } // filet de sécurité
+    const pieceIds: number[] = []
+    for (const run of outside) pieceIds.push(makeSubStroke(s, run).id)
+    for (const run of inside) {
+      const p = makeSubStroke(s, run)
+      pieceIds.push(p.id)
+      selected.add(p)
+      tintSelected(p)
+    }
+    removeStroke(s.id)
+    splitGroups.push({ origId: s.id, pieceIds })
+  }
+  if (splitGroups.length > 0) {
+    history.push({ type: 'split', groups: splitGroups })
+    persist.schedulePending()
+  }
+  // géométrie d'origine (bouton Réinitialiser) — chaque morceau a son propre
+  // buffer (immuable) ; la référence suffit.
   selOriginal.clear()
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
+  camera.dirty = true
 }
 
 /**
@@ -859,6 +1047,7 @@ function clearSelection(): void {
   endSelectionDrag() // jamais de trait laissé hors chunks
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
+    s.selTint = false // la cuisson repartira de l'alpha plein
     // jamais de recolor d'une bande de gomme : elle doit rester invisible
     if (useChunks && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
   }
@@ -1833,6 +2022,7 @@ function addStroke(
     epoch: 0,
     queued: false,
     dragging: false,
+    selTint: false,
   }
   strokes.push(rec)
   index.insert(rec.id)

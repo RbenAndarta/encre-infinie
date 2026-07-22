@@ -300,7 +300,7 @@ export class ChunkField {
     this.topCache.set(key, entry)
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),
-      s.erase ? 0 : packColor(s.color, s.alpha),
+      s.erase ? 0 : packColor(s.color, s.selTint ? s.alpha * 0.45 : s.alpha),
       Chunk.depthFor(s.id),
       fade ? performance.now() / 1000 : 0,
     )
@@ -626,7 +626,7 @@ export class ChunkField {
       }
       const slot = f.chunk.append(
         this.convert(s, geo, f),
-        s.erase ? 0 : packColor(s.color, s.alpha),
+        s.erase ? 0 : packColor(s.color, s.selTint ? s.alpha * 0.45 : s.alpha),
         Chunk.depthFor(id),
         job.births.get(id) ?? 0,
       )

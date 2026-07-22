@@ -51,4 +51,10 @@ export interface StrokeRec {
    * chunk avec un fondu de naissance qui redémarre → invisible pendant
    * tout le déplacement (« la sélection est vide », retour Reda). */
   dragging: boolean
+  /** Teinte de SÉLECTION (3F) : quand vrai, le trait est CUIT à 45 % de son
+   * alpha (retour visuel « sélectionné »). Lu à la cuisson pour survivre aux
+   * recuissons budgétées — un simple recolor du slot GPU ne suffit pas pour un
+   * trait NEUF (l'ajout au champ est différé : le recolor immédiat ne trouve
+   * pas encore l'entrée, et toute recuisson repartirait de s.alpha plein). */
+  selTint: boolean
 }

@@ -26,6 +26,12 @@ export type HistoryOp =
   /** Transformation de sélection (3E) : échelle/rotation/flip. Undo/redo par
    * re-swap des géométries avant/après (bit-exact, cf. StrokeGeom). */
   | { type: 'transform'; ids: number[]; before: StrokeGeom[]; after: StrokeGeom[] }
+  /** Sélection PARTIELLE (3F) : chaque trait à cheval sur le bord du lasso est
+   * DÉCOUPÉ — l'original passe `deleted` (non détruit → undo bit-exact, son
+   * buffer n'est jamais muté) et est remplacé par des sous-traits neufs
+   * (parties intérieure sélectionnée + extérieure gardée). Un seul pas d'undo
+   * pour toute la découpe d'un lasso. */
+  | { type: 'split'; groups: { origId: number; pieceIds: number[] }[] }
   | { type: 'layer-add'; rec: LayerRec; index: number }
   | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-move'; from: number; to: number }
@@ -56,6 +62,9 @@ export interface HistoryHooks {
   moveStrokes(ids: number[], dx: number, dy: number): void
   /** Réécrit la géométrie des traits (3E) — pour undo/redo d'un transform. */
   transformGeom(ids: number[], geoms: StrokeGeom[]): void
+  /** Vide la sélection courante (3F) — après un undo/redo de découpe, les
+   * traits sélectionnés n'existent plus sous la même identité. */
+  clearSelection(): void
   layerRestore(rec: LayerRec, index: number): void
   layerRemove(id: number): void
   layerMove(from: number, to: number): void
@@ -112,6 +121,25 @@ export class History {
       }
       case 'transform':
         this.hooks.transformGeom(op.ids, inverse ? op.before : op.after)
+        break
+      case 'split':
+        // undo : ressusciter les originaux, retirer les morceaux ; redo :
+        // l'inverse. Les traits ne sont jamais détruits (deleted bascule), donc
+        // c'est bit-exact. La découpe change l'IDENTITÉ des traits (1 original →
+        // N morceaux) : la sélection courante (qui référençait des morceaux)
+        // n'a plus de sens après l'annulation → on la vide.
+        if (inverse) {
+          for (const g of op.groups) {
+            for (const id of g.pieceIds) this.hooks.removeStroke(id)
+            this.hooks.restoreStroke(g.origId)
+          }
+        } else {
+          for (const g of op.groups) {
+            this.hooks.removeStroke(g.origId)
+            for (const id of g.pieceIds) this.hooks.restoreStroke(id)
+          }
+        }
+        this.hooks.clearSelection()
         break
       case 'layer-add':
         if (inverse) this.hooks.layerRemove(op.rec.id)
