@@ -362,13 +362,32 @@ fidélité Procreate.
 - **Geste 2 doigts (twist)** : conflit avec le pinch-zoom calibré (`nav.ts`) —
   demande un arbitrage « transform actif → 2 doigts tournent ».
 
-**BUG SIGNALÉ Reda 2026-07-22 (À INVESTIGUER, hors 3E)** : au PREMIER trait
-d'un pinceau (peut-être toutes les pointes), souci de pression — « la pression
-s'active davantage APRÈS avoir modifié la taille de la pointe », et remettre la
-même taille ne redonne PAS le même trait que le premier. Piste : état de brosse
-(taille/pression/simulatePressure) pas pleinement synchronisé au tout premier
-trait, jusqu'à ce que le curseur de taille émette un événement. Cf. leçon n°18
-(« la pression ne marche pas », 2×). À traiter par systematic-debugging.
+**PRESSION AU PREMIER TRAIT — DIAGNOSTIQUÉ 2026-07-22 (systematic-debugging,
+NON un bug de notre code — Option A retenue par Reda : backlog + on avance)** :
+les ~4 premiers traits au stylet après un `cmd+R` n'ont pas de pression, le
+5ᵉ marche ; le réglage « Toucher de la pointe » du PILOTE Wacom influe. →
+**chauffe du pilote Wacom + Chrome** (le navigateur reçoit la pression via
+l'OS ; la chaîne met quelques traits à la délivrer après un reload). PREUVE que
+ce n'est PAS notre code : au banc, traits synthétiques 1 et 2 **bit-identiques**
+(params/géométrie déterministes) ; `onChange`/`refreshControls` des curseurs ne
+touchent RIEN au dessin (donc « toucher la taille répare » = coïncidence /
+interaction stylet qui aide la chauffe) ; `setPointerCapture` + `touch-action:
+none` déjà en place. Seul point de code confirmé : premier point forcé à `0,5`
+(`e.pressure || 0.5` main.ts) = le « rond noir » de l'aperçu, masqué par le
+taper sur le trait final — cosmétique. **MITIGATION B DISPO SI DEMANDÉE**
+(hot-path, à faire tester) : un trait stylet SANS aucune pression (chauffe)
+bascule en pression simulée par la vitesse → trait dynamique au lieu de plat
+0,5 ; compromis : le 1er trait d'un stylet déjà chaud pourrait partir en simulé.
+Contournements : 2-3 traits d'échauffement après un reload, pilote à jour.
+**PARTIEL (Reda 2026-07-22) : « Toucher de la pointe » Wacom sur FERME améliore
+(≈ 2 traits sur 3 OK au lieu de ~1 sur 5) mais ne FIABILISE PAS à 100 %** — la
+chauffe reste stochastique côté pilote. Reda note aussi que la VITESSE de
+départ du trait / le premier contact tablette influe (cohérent avec un réveil
+pilote au contact). Si Reda veut du 100 %, seule la mitigation B (bascule
+vitesse par-point quand la pression stylet = 0) peut aider — hot-path, à
+concevoir soigneusement (leçon 18). **DÉCISION Reda 2026-07-22 : DÉFÉRÉ — il
+retestera avec une AUTRE tablette pour isoler si c'est spécifique à sa Wacom
+avant tout code.** Non bloquant, séparé de la 3E (validée), pré-existant.
 
 **BACKLOG 3E à reprendre en fin (demande Reda de tout consigner)** :
 - Observations garde tolérées (NON bloquantes) : petites allocations de tuples
