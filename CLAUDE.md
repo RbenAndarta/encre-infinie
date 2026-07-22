@@ -264,6 +264,26 @@ PARTIELLE vectorielle = tranche 3F** (découper les traits au bord du lasso,
 zéro raster). BUG à investiguer (hors 3E) : pression au premier trait (cf.
 passation §0ter).
 
+**TRANCHE 3F.1 (sélection PARTIELLE) TENTÉE puis REVERTÉE DE MAIN (2026-07-22,
+décision Reda).** Le lasso découpait la moitié d'un tracé (clip vectoriel de la
+polyligne). Mergée un temps, puis Reda a débusqué sur son canvas DEUX bugs de
+fond (leçon n°56) : **(a)** découper un tracé à pression SIMULÉE le DÉFORME en
+gros pâtés (chaque court morceau re-simule la pression depuis la vitesse) ;
+**(b)** dé-gommage + réordre (les morceaux prennent des ids neufs, id = zIndex =
+profondeur). `main` remise à l'état 3E propre (sélection = trait ENTIER, validée).
+Le code 3F.1 est gardé sur la branche `tranche-3f` (tag `tranche-3f-ok`). À
+REFAIRE proprement plus tard (pression bakée par point + ordre découplé de l'id
++ courts morceaux) — **avec la refonte de la gomme**, pas avant.
+
+**CAP ACTUEL (Reda 2026-07-22) : VAGUE 4 — BROSSES.** La gomme n'étant pas prête
+(hack moteur, leçon 52) et bloquant la sélection, on refond les brosses d'abord.
+Ordre validé : **4.1 gomme = vraie brosse** (EN COURS, sur branche `vague-4`) →
+4.2 Pressure Graph (taille) + Dynamics → 4.3 stabilisation + taper réglable →
+4.4 CHANTIER opacité/flow par point → 4.5 Brush Studio → 4.6 bibliothèque →
+4.7 tilt/azimut + finitions. Détail : conversation + `docs/plan-vagues.md`.
+La refonte gomme (4.x) débloquera le redo de la sélection partielle. Deux
+deep-research faites (Apple Pencil ; sélection partielle+gomme dans les apps).
+
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
 via agents Codex pilotés, à la demande de Reda (économie de tokens Fable).
