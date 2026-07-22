@@ -275,14 +275,24 @@ Le code 3F.1 est gardé sur la branche `tranche-3f` (tag `tranche-3f-ok`). À
 REFAIRE proprement plus tard (pression bakée par point + ordre découplé de l'id
 + courts morceaux) — **avec la refonte de la gomme**, pas avant.
 
-**CAP ACTUEL (Reda 2026-07-22) : VAGUE 4 — BROSSES.** La gomme n'étant pas prête
-(hack moteur, leçon 52) et bloquant la sélection, on refond les brosses d'abord.
-Ordre validé : **4.1 gomme = vraie brosse** (EN COURS, sur branche `vague-4`) →
-4.2 Pressure Graph (taille) + Dynamics → 4.3 stabilisation + taper réglable →
-4.4 CHANTIER opacité/flow par point → 4.5 Brush Studio → 4.6 bibliothèque →
-4.7 tilt/azimut + finitions. Détail : conversation + `docs/plan-vagues.md`.
-La refonte gomme (4.x) débloquera le redo de la sélection partielle. Deux
-deep-research faites (Apple Pencil ; sélection partielle+gomme dans les apps).
+**CAP ACTUEL (Reda 2026-07-22).** La gomme n'étant pas prête et la sélection
+partielle (3F.1) buggée à la racine, Reda a suivi ma reco : **gomme 4.1 →
+chantier MOTEUR-ORDRE (découpler l'ordre de l'id) → découpe partielle REFAITE
+dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
+- **Gomme 4.1 = vraie brosse** : FAIT (banc vert, à gater), sur la branche de
+  travail `moteur-ordre`.
+- **MOTEUR-ORDRE** (`docs/moteur-ordre.md`) : champ `order` séparé de l'`id`
+  (id = identité `strokes[]`/persistance ; order = empilement/profondeur/gomme).
+  **Temps 1 FAIT** (plomberie bit-identique, order=id routé partout, garde RAS,
+  banc OK). **Temps 2 EN COURS** = le VISIBLE : séparer les 2 tris couplés
+  (recuisson/tuiles), persister `order`, **pression BAKÉE par point** (fix
+  déformation), **morceaux à `order` hérité** (fix dé-gommage), réintégrer la
+  découpe (algo sur `tranche-3f`). Branche `moteur-ordre`, gaté par test Reda.
+- Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;
+  et sélection diverse (booléens) sur la fondation ordre. `docs/plan-vagues.md`.
+- `main` = **3E propre** (sélection = trait entier). 3F.1 revertée (leçon 56),
+  code sur `tranche-3f`. Deux deep-research faites (Apple Pencil ; sélection
+  partielle+gomme). REPRISE post-clear : `docs/prompts-reprise.md`.
 
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
