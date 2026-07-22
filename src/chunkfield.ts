@@ -61,8 +61,8 @@ interface ChunkEntry {
   slots: Map<number, ChunkSlot>
   /** Bornes d'ids APPROXIMATIVES (jamais resserrées à la suppression) —
    * contrôle de contiguïté en O(chunks), jamais O(traits). */
-  firstId: number
-  lastId: number
+  firstOrder: number
+  lastOrder: number
   /** Un id inséré « en retard » : l'ordre de dessin ≠ ordre de création. */
   disordered: boolean
   /** Chunk de traits ALPHA-LOCKED : blend (DST_ALPHA, 1−αs), pas
@@ -86,8 +86,8 @@ interface ChunkEntry {
 interface FreshChunk {
   chunk: Chunk
   slots: Map<number, ChunkSlot>
-  firstId: number
-  lastId: number
+  firstOrder: number
+  lastOrder: number
   level: number
   scale: number
   ox: number
@@ -181,8 +181,8 @@ export class ChunkField {
       ox: cellX * CELL,
       oy: cellY * CELL,
       slots: new Map(),
-      firstId: Infinity,
-      lastId: -1,
+      firstOrder: Infinity,
+      lastOrder: -1,
       disordered: false,
       dead: false,
       tessDetail: detail,
@@ -246,7 +246,7 @@ export class ChunkField {
       list = []
       this.entries.set(key, list)
     }
-    // ROUTAGE : uniquement le chunk de TÊTE (plus grand lastId) — insérer
+    // ROUTAGE : uniquement le chunk de TÊTE (plus grand lastOrder) — insérer
     // dans un chunk ancien qui a de la place détruirait l'ordre de dessin
     // inter-chunks (leçon n°40). Cache de tête O(1) (fin de trait = chemin
     // sensible) ; re-scan uniquement si la tête est morte/inconnue/du
@@ -262,7 +262,7 @@ export class ChunkField {
         top = undefined
         for (const e of list) {
           if (e.dead || (snap && snap.has(e))) continue
-          if (!top || e.lastId > top.lastId) top = e
+          if (!top || e.lastOrder > top.lastOrder) top = e
         }
       }
       if (
@@ -301,20 +301,20 @@ export class ChunkField {
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),
       s.erase ? 0 : packColor(s.color, s.alpha),
-      Chunk.depthFor(s.id),
+      Chunk.depthFor(s.order),
       fade ? performance.now() / 1000 : 0,
     )
     // premier append de l'entrée : zIndex de bande posé INCONDITIONNELLEMENT
     // (le cliquet « < » ne s'engage jamais vers la bande négative de la
     // gomme depuis le 0 par défaut — revue hot-path : le trait id 0 était
     // ineffaçable avant recuisson)
-    const firstAppend = entry.lastId === -1
+    const firstAppend = entry.lastOrder === -1
     entry.slots.set(s.id, slot)
     this.byStroke.set(s.id, { entry, slot })
-    if (s.id < entry.firstId) entry.firstId = s.id
-    if (s.id < entry.lastId) entry.disordered = true
-    else entry.lastId = s.id
-    const zTarget = (s.erase ? ERASE_Z : translucent ? STREAM_Z : 0) + s.id
+    if (s.order < entry.firstOrder) entry.firstOrder = s.order
+    if (s.order < entry.lastOrder) entry.disordered = true
+    else entry.lastOrder = s.order
+    const zTarget = (s.erase ? ERASE_Z : translucent ? STREAM_Z : 0) + s.order
     if (firstAppend || entry.chunk.mesh.zIndex < zTarget) entry.chunk.mesh.zIndex = zTarget
     // bbox de contenu sur TOUTES les entrées : culling pour le flux,
     // cadrage des vignettes (contentBounds) pour le reste
@@ -452,8 +452,8 @@ export class ChunkField {
       if (list.length > 1) {
         const byZ = [...list].sort((a, b) => a.chunk.mesh.zIndex - b.chunk.mesh.zIndex)
         for (const e of byZ) {
-          if (e.firstId < prevMax) disorder = true
-          if (e.lastId > prevMax) prevMax = e.lastId
+          if (e.firstOrder < prevMax) disorder = true
+          if (e.lastOrder > prevMax) prevMax = e.lastOrder
         }
       }
       if (!anyVisible || strokes === 0) continue
@@ -485,24 +485,24 @@ export class ChunkField {
           e.disordered ||
           Math.abs(Math.log(desired / e.tessDetail)) > 0.15 ||
           e.chunk.deadIdx > e.chunk.usedIdx * 0.5
-        if (e.firstId < prevMax) {
+        if (e.firstOrder < prevMax) {
           needy[i] = true
           if (i > 0) needy[i - 1] = true
         }
-        if (e.lastId > prevMax) prevMax = e.lastId
+        if (e.lastOrder > prevMax) prevMax = e.lastOrder
       }
       let start = needy.indexOf(true)
       if (start < 0) start = 0
       let end = start
-      let maxId = byZ[start]!.lastId
+      let maxOrder = byZ[start]!.lastOrder
       let count = byZ[start]!.slots.size
       while (end + 1 < byZ.length) {
         const nxt = byZ[end + 1]!
-        const overlap = nxt.firstId <= maxId
+        const overlap = nxt.firstOrder <= maxOrder
         if (!overlap && !(count < STREAM_SEGMENT && needy[end + 1])) break
         end++
         count += nxt.slots.size
-        if (nxt.lastId > maxId) maxId = nxt.lastId
+        if (nxt.lastOrder > maxOrder) maxOrder = nxt.lastOrder
       }
       snapshot = byZ.slice(start, end + 1)
     } else {
@@ -516,6 +516,14 @@ export class ChunkField {
         births.set(id, slot.birth)
       }
     }
+    // MOTEUR-ORDRE (Temps 1) : ce tri fixe l'ordre de RÉ-APPEND des traits dans
+    // les chunks frais → ordre peintre des translucides (leçons 40-42) et
+    // `f.lastOrder = s.order` (inconditionnel) suppose un tri ASCENDANT en ordre.
+    // Ici `ids` sert à la fois de clé de tri ET de lookup `strokes[id]` → jumeau
+    // de tiles.ts. `order = id` ⇒ bit-identique. TEMPS 2 (order fractionnaire) :
+    // trier par `s.order` en gardant `id` pour le lookup (permutation d'indices,
+    // OU order en point-fixe entier) — sinon translucides mé-ordonnés + bornes
+    // de contiguïté fausses.
     ids.sort((a, b) => a - b)
     const sample = snapshot[0]!
     const desired = Math.min(Math.max(camera.zoom / sample.scale, 1), 1e6)
@@ -565,8 +573,8 @@ export class ChunkField {
     return {
       chunk: new Chunk(vcap, icap),
       slots: new Map(),
-      firstId: Infinity,
-      lastId: -1,
+      firstOrder: Infinity,
+      lastOrder: -1,
       level,
       scale: 2 ** level,
       ox,
@@ -627,12 +635,12 @@ export class ChunkField {
       const slot = f.chunk.append(
         this.convert(s, geo, f),
         s.erase ? 0 : packColor(s.color, s.alpha),
-        Chunk.depthFor(id),
+        Chunk.depthFor(s.order),
         job.births.get(id) ?? 0,
       )
       f.slots.set(id, slot)
-      if (id < f.firstId) f.firstId = id
-      f.lastId = id
+      if (s.order < f.firstOrder) f.firstOrder = s.order
+      f.lastOrder = s.order
       if (s.wx0 < f.bx0) f.bx0 = s.wx0
       if (s.wy0 < f.by0) f.by0 = s.wy0
       if (s.wx1 > f.bx1) f.bx1 = s.wx1
@@ -659,8 +667,8 @@ export class ChunkField {
         ox: f.ox,
         oy: f.oy,
         slots: f.slots,
-        firstId: f.firstId,
-        lastId: f.lastId,
+        firstOrder: f.firstOrder,
+        lastOrder: f.lastOrder,
         disordered: false,
         dead: false,
         // détail calculé avec l'ÉCHELLE PROPRE du chunk — un flux
@@ -687,7 +695,7 @@ export class ChunkField {
         f.chunk.mesh.visible = false
       }
       f.chunk.mesh.zIndex =
-        (job.cellKey.startsWith('E:') ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastId
+        (job.cellKey.startsWith('E:') ? ERASE_Z : stream ? STREAM_Z : 0) + f.lastOrder
       if (f.locked) ChunkField.applyLockedState(f.chunk)
       this.layer.addChild(f.chunk.mesh)
       for (const [id, slot] of f.slots) this.byStroke.set(id, { entry, slot })

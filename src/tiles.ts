@@ -396,6 +396,13 @@ export class TileField {
       // fois par id, tri natif de TypedArray : jamais de résolution d'ordre
       // dans le comparateur (~2 M d'appels sur une tuile dense — revue
       // hot-path), zéro closure.
+      // MOTEUR-ORDRE (Temps 1) : ici l'`id` sert à la fois de clé de tri ET
+      // est dépacké pour le lookup `strokes[id]` ci-dessous. Comme `order = id`
+      // à ce stade, le tri par id ≡ tri par order → bit-identique. TEMPS 2
+      // (order fractionnaire hérité à la découpe) : trier par `s.order` en
+      // gardant l'`id` pour le lookup (clé haute = order, basse = id, OU tableau
+      // parallèle) — sinon les morceaux découpés se mé-ordonnent en champ
+      // lointain. Un seul endroit à toucher, isolé.
       {
         const K = 2 ** 32
         const n = job.ids.length

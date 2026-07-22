@@ -243,7 +243,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
     }
     return
   }
-  s.mesh = meshFromGeo(geo, s.color, s.id)
+  s.mesh = meshFromGeo(geo, s.color, s.order)
   if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   if (selected.has(s)) s.mesh.alpha = 0.55
   s.tessAtZoom = camera.zoom
@@ -295,7 +295,7 @@ function refreshVisible(): void {
     // ancien arrive ensuite SOUS le récent (depth buffer) : son recouvrement
     // n'est jamais montré — fini le trait qui apparaît puis « disparaît à
     // la superposition » pendant un remplissage à froid (retour Reda).
-    if (mountQueue.length > 1) mountQueue.sort((a, b) => a.id - b.id)
+    if (mountQueue.length > 1) mountQueue.sort((a, b) => a.order - b.order)
   } else {
     // Mode tuiles : les traits récents restent montés (visibles avant que
     // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas
@@ -904,7 +904,7 @@ function beginSelectionDrag(): void {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount === 0) continue
-      s.mesh = meshFromGeo(geo, s.color, s.id)
+      s.mesh = meshFromGeo(geo, s.color, s.order)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
       s.tessAtZoom = camera.zoom
@@ -1077,7 +1077,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     if (!s.deleted) {
       const geo = tessellateStroke(s.points, tessOptionsFor(s))
       if (geo.indexCount > 0) {
-        s.mesh = meshFromGeo(geo, s.color, s.id)
+        s.mesh = meshFromGeo(geo, s.color, s.order)
         if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
         if (selected.has(s)) s.mesh.alpha = 0.55
         stack.meshHostFor(s.layerId).addChild(s.mesh)
@@ -1371,7 +1371,7 @@ function deleteSelection(): void {
  */
 function copySelectionToNewLayer(cut: boolean): void {
   if (selected.size === 0) return
-  const src = [...selected].sort((a, b) => a.id - b.id)
+  const src = [...selected].sort((a, b) => a.order - b.order)
   const box = selectionBBoxWorld()!
   // UN calque copié PAR calque source. Tout aplatir dans un seul calque
   // perdait l'opacité et le mode de fusion de chacun — la même rupture du
@@ -1802,6 +1802,9 @@ function addStroke(
   const wy1 = originY + (maxY + m) / drawZoom
   const rec: StrokeRec = {
     id: strokes.length,
+    // moteur-ordre : à la création, l'ordre = l'id (bit-identique). La découpe
+    // (à venir) donnera aux morceaux un `order` hérité, décorrélé de l'id.
+    order: strokes.length,
     layerId,
     mesh: null,
     deleted: false,
@@ -1957,7 +1960,7 @@ function retessVisible(): void {
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
       s.mesh.destroy()
-      s.mesh = meshFromGeo(geo, s.color, s.id)
+      s.mesh = meshFromGeo(geo, s.color, s.order)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       if (selected.has(s)) s.mesh.alpha = 0.55
       stack.meshHostFor(s.layerId).addChild(s.mesh)
@@ -2139,7 +2142,7 @@ const panel = installLayerPanel(stack, {
   onDuplicate: (id) => {
     const srcRec = stack.layers().find((l) => l.id === id)
     if (!srcRec) return
-    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
+    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
     const idx = stack.orderIndex(id) + 1
     const rec = stack.addLayer(undefined, idx)
     if (!rec) return
@@ -2208,7 +2211,7 @@ const panel = installLayerPanel(stack, {
     // composite dès qu'il existe un coup de gomme — voir layers.ts.)
     // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
-    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
+    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
     const newIds: number[] = []
     let encreVerrouillee = false
     for (const s of src) {
