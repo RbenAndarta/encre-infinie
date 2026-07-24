@@ -112,8 +112,10 @@ sous-tranche courte à la fois, gatée :
      nouveau `src/order.ts` (contrat point-fixe d'`order`, tri par comparateur
      pour la recuisson, tri par base pour les tuiles, repli compté). Preuve de
      non-régression DANS le code : `__encre.orderSort()`. Banc + garde OK ;
-  2) persister `order` (schéma v:2 → v:3, champ optionnel, défaut = id ; NE PAS
-     recompacter au chargement — récidive leçon 36, cf. moteur-ordre.md) ;
+  2) FAIT (2026-07-25) — `order` persisté (v:3, champ optionnel, défaut = id
+     ENREGISTRÉ), compteur de document `nextOrder` (les ids se compactent au
+     chargement, PAS les ordres → un trait neuf doit se poser DESSUS, pas au
+     milieu), tri de `persist.init()` par `order` (3e site couplé) ;
   3) pression BAKÉE par point à la découpe (rejouer la sim vitesse → largeur
      effective → simulatePressure=false sur les morceaux) — fix déformation ;
   4) morceaux à `order` hérité (parent.order + ε·i, ε ≳ 0,15 pour la profondeur

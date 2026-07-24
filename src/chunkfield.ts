@@ -8,20 +8,25 @@ import { sortIdsByOrder } from './order'
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
  * OPAQUES groupés par cellule spatiale à leur échelle ; traits TRANSLUCIDES
- * dans un FLUX ordonné par id, dessiné après l'opaque.
+ * dans un FLUX ordonné par `order`, dessiné après l'opaque.
+ *
+ * MOTEUR-ORDRE : dans tout ce fichier, l'empilement est piloté par
+ * `StrokeRec.order`, JAMAIS par l'`id` — qui n'est plus qu'une identité
+ * (index `strokes[]`, clef de slot). Un morceau découpé porte un id neuf et
+ * un `order` hérité de son parent : les deux ne sont plus co-monotones.
  *
  * INVARIANT D'ORDRE (leçons n°40-41) : le depth buffer n'assure l'empilement
  * que pour l'OPAQUE — les translucides blendent dans l'ordre de DESSIN. Donc :
  * - opaque → cellules spatiales, ordre de dessin quelconque (depth), culling
  *   par grille ;
- * - translucide → cellule « T » unique : chunks aux plages d'ids CONTIGUËS
- *   (zIndex = id max), dessin en ordre de création PAR CONSTRUCTION, y
- *   compris entre zones éloignées ; découpe par niveau/distance (précision
- *   des coordonnées locales) ; culling par bbox de chunk ;
+ * - translucide → cellule « T » unique : chunks aux plages d'`order`
+ *   CONTIGUËS (zIndex = `order` max), dessin en ordre d'empilement PAR
+ *   CONSTRUCTION, y compris entre zones éloignées ; découpe par
+ *   niveau/distance (précision des coordonnées locales) ; culling par bbox ;
  * - opaque↔translucide : le depth tranche dans les deux sens (l'opaque plus
  *   récent recouvre, le plus ancien est recouvert) ;
  * - une insertion « en retard » (remplissage différé, undo) marque la
- *   cellule désordonnée → recuite en priorité douce, triée par id.
+ *   cellule désordonnée → recuite en priorité douce, triée par `order`.
  * Budget : recuisson en tranches budgétées PAR LE TEMPS dans des chunks de
  * coulisse (l'ancien reste affiché, bascule atomique — leçon n°13).
  */

@@ -288,7 +288,11 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
   tris couplés sont séparés (`src/order.ts` : contrat point-fixe d'`order`,
   tri par base pour les tuiles, repli compté, auto-test `__encre.orderSort()`
   qui prouve ≡ ancienne clé composite) ; leçons 57-58, garde en 2 passes.
-  Reste : persister `order`, **pression BAKÉE par point** (fix déformation),
+  Sous-tranche 2 FAITE : `order` persisté (schéma v:3, champ optionnel,
+  défaut = id ENREGISTRÉ) + compteur de document `nextOrder` — au chargement
+  les ids se compactent (leçon 36) mais PAS les ordres, donc un trait neuf
+  doit se poser DESSUS et non au milieu de la pile.
+  Reste : **pression BAKÉE par point** (fix déformation),
   **morceaux à `order` hérité** (fix dé-gommage), réintégrer la découpe (algo
   sur `tranche-3f`). Branche `moteur-ordre`, gaté par test Reda.
 - Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;

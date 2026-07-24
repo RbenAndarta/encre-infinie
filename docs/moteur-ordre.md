@@ -133,10 +133,63 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
    la pression EFFECTIVE par point dans les morceaux, `simulatePressure = false`
    dessus → largeur préservée, plus de pâtés. (Un tracé stylet réel garde sa
    pression stockée — déjà correct.)
-4. **Persistance** : le schéma `v:2` sérialise `id` mais PAS `order` ; le
-   chargement re-dérive `order = id`. Temps 2 : **persister `order`** (champ
-   optionnel, défaut = id pour les vieux traits) et l'honorer au chargement,
-   sinon l'empilement des traits découpés est perdu entre sessions.
+4. ✅ **Persistance** — FAIT (2026-07-25). Schéma `v:3`, champ `order`
+   OPTIONNEL ; à la lecture, `order = rec.order ?? rec.id` — l'id
+   **ENREGISTRÉ**, jamais le nouveau (il vient d'être compacté).
+
+   Le vrai piège de cette sous-tranche n'était pas la sérialisation, c'était
+   sa conséquence : **au chargement les ids sont compactés (leçon n°36,
+   obligatoire) mais les `order` ne le sont PAS** — ils restent creux, avec
+   les trous des traits purgés. Un trait neuf ne peut donc plus prendre
+   `strokes.length` comme ordre : il s'insérerait AU MILIEU de la pile. D'où
+   un **compteur de document `nextOrder`** (main.ts, en tête de module —
+   leçon n°11) et un `orderOverride` sur `addStroke` réservé à la
+   restauration. Mesuré : document d'ordres 0..9 dont 8 traits supprimés →
+   rechargement → ids `0,1` / ordres `0,9` / trait neuf à l'ordre **10**,
+   par-dessus (avec l'ancien schéma il aurait pris l'ordre 2, donc SOUS un
+   trait existant).
+
+   Troisième site couplé trouvé au passage : `persist.init()` triait les
+   enregistrements lus **par id**, or cet ordre d'itération FIXE les nouveaux
+   ids — il trie désormais par `order`, pour que les ids compactés suivent la
+   pile (bit-identique tant qu'aucun trait n'est découpé).
+
+   Migration vérifiée : document `v:2` à ids épars `0,4,17` → ordres
+   `0,4,17`, ids `0,1,2`, base réécrite en `v:3`, empilement conservé. Gomme
+   vérifiée aussi (le trou reste à sa place au pixel après rechargement) —
+   c'est le cas qui compte, une gomme n'entame que les `order` inférieurs.
+
+   **Dérive à surveiller** : les `order` ne se recompactent jamais tout seuls
+   (dessiner 1000, en effacer 900, recharger → 100 traits d'ordres jusqu'à
+   1000). Les deux amplificateurs NETS sont la **fusion vers le bas** et
+   **couper → calque** : ils consomment N `order` ET détruisent N traits, donc
+   le compteur monte sans que le document grossisse — et ça persiste
+   désormais entre sessions. Ordre de grandeur : ~1 200 fusions d'un calque de
+   1 000 traits atteignent le plancher de profondeur (`Chunk.depthFor`,
+   ~1,2 M). Aucun chemin par frame (vérifié : `addStroke` n'est atteint que
+   par `endStroke` sur `pointerup`, Fill, semis, chargement, 3 copies).
+   Une recompaction EXPLICITE et différée est à prévoir — jamais à chaud — et
+   son déclencheur doit être `nextOrder` **en absolu**, pas son écart avec
+   `strokes.length` (cet écart mélange deux unités et s'inversera dès la
+   découpe : un morceau prend un `order` fractionnaire, donc `strokes.length`
+   avance sans que `nextOrder` bouge). Suivi : `__encre.state().nextOrder` et
+   `.plancherOrdre`. C'est exactement le couple `Compress ZIndexes` /
+   `Fix Broken ZIndexes` d'Endless Paper (§ ci-dessus).
+
+   **Contrainte dure pour le point 2 (dimensionnement de ε)** : `ORDER_UNIT`
+   = 64 ne laisse que **63 créneaux** entre deux `order` entiers. Un trait
+   recoupé plus de ~64 fois épuise son créneau et produit des ÉGALITÉS
+   d'`order` (ordre indéterminé). ε doit être dimensionné là-dessus, ou le
+   créneau renormalisé à la découpe.
+
+   **Trouvé au passage, HORS de cette tranche (pré-existant, pas une
+   régression — à trancher avec Reda)** : à la **fusion vers le bas**, le bloc
+   fusionné atterrit au-dessus de l'encre préexistante du calque destination,
+   donc une gomme du calque du haut reçoit un `order` supérieur à cette encre
+   et se met à la mordre. Procreate ne fait pas ça (là-bas la gomme de A rend
+   A transparent, elle ne touche pas B). Protocole de reproduction : calque A
+   = un trait + une gomme par-dessus ; calque B = un trait passant SOUS la
+   zone gommée ; fusionner A vers B ; le trait de B doit rester intact.
 5. **Découpe** (reprend l'algo de `tranche-3f`, tag `tranche-3f-ok`) : clip de la
    polyligne contre le lasso, bords francs (taper coupé aux coupures), op
    d'historique `split` bit-exacte — MAIS morceaux avec `order` hérité (pas id

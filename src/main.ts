@@ -114,6 +114,26 @@ window.addEventListener('resize', () => {
 })
 
 const strokes: StrokeRec[] = []
+/**
+ * MOTEUR-ORDRE : prochain `order` à attribuer. Compteur de DOCUMENT, à ne pas
+ * confondre avec `strokes.length` — au chargement les ids sont compactés
+ * (leçon n°36, obligatoire : deux espaces d'ids désalignés ont déjà écrasé un
+ * trait de Reda) alors que les `order` sont restitués TELS QUELS, creux. Cet
+ * espace creux est le but : c'est lui qui permettra à un morceau découpé de se
+ * glisser ENTRE deux voisins sans déplacer personne.
+ *
+ * Déclaré ici, en tête de module : toute variable lue par une fonction
+ * d'initialisation est un piège à TDZ (leçon n°11, 3 récidives).
+ *
+ * Conséquence à surveiller : les `order` ne se recompactent JAMAIS tout seuls,
+ * donc ils dérivent vers le haut au fil des sessions (dessiner 1000, en
+ * effacer 900, recharger → 100 traits d'`order` jusqu'à 1000). Le plancher est
+ * la profondeur (`Chunk.depthFor`, ~1,2 M). Une recompaction EXPLICITE et
+ * différée est prévue — jamais une renumérotation à chaud (c'est exactement le
+ * couple `Compress ZIndexes` / `Fix Broken ZIndexes` d'Endless Paper, cf.
+ * docs/moteur-ordre.md §« Confirmation empirique »). Suivi : `__encre.state()`.
+ */
+let nextOrder = 0
 const lockedStrokes: StrokeRec[] = []
 /** Derniers traits dessinés : toujours montés, même en mode tuiles. */
 const recentStrokes: StrokeRec[] = []
@@ -123,7 +143,7 @@ const index = new SpatialIndex<StrokeRec>(strokes)
 // ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
 const useChunks = !new URLSearchParams(location.search).has('legacy')
 // Pile de calques (vague 3) : chaque calque possède son ChunkField et son
-// conteneur de meshes (zIndex = id — l'ordre de création fait foi DANS le
+// conteneur de meshes (zIndex = `order`, PAS l'id — l'empilement fait foi DANS le
 // calque, l'empilement inter-calques prime).
 const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
   tessellateStroke(s.points, { ...s.brush, detail }),
@@ -1782,6 +1802,10 @@ function addStroke(
   layerId: number,
   erase = false,
   alphaLocked = false,
+  /** Ordre d'empilement IMPOSÉ (restauration de la persistance uniquement) :
+   * un document rechargé doit retrouver l'ordre exact qu'il avait, pas un
+   * ordre re-dérivé de ses nouveaux ids. Partout ailleurs : compteur. */
+  orderOverride?: number,
 ): StrokeRec {
   let minX = 0
   let minY = 0
@@ -1801,11 +1825,17 @@ function addStroke(
   const wy0 = originY + (minY - m) / drawZoom
   const wx1 = originX + (maxX + m) / drawZoom
   const wy1 = originY + (maxY + m) / drawZoom
+  const order = orderOverride ?? nextOrder
+  if (order >= nextOrder) nextOrder = order + 1
   const rec: StrokeRec = {
     id: strokes.length,
-    // moteur-ordre : à la création, l'ordre = l'id (bit-identique). La découpe
-    // (à venir) donnera aux morceaux un `order` hérité, décorrélé de l'id.
-    order: strokes.length,
+    // moteur-ordre : l'ordre vient d'un COMPTEUR DE DOCUMENT, pas de
+    // `strokes.length`. Sur un document neuf les deux coïncident (donc
+    // bit-identique), mais après un rechargement les `order` restitués sont
+    // CREUX (trous des traits purgés) alors que les ids ont été compactés :
+    // repartir de `strokes.length` insérerait le trait neuf AU MILIEU de la
+    // pile au lieu de le poser dessus.
+    order,
     layerId,
     mesh: null,
     deleted: false,
@@ -1977,8 +2007,9 @@ const persist = new Persistence((id) => {
   const s = strokes[id]
   if (!s) return null
   return {
-    v: 2,
+    v: 3,
     id: s.id,
+    order: s.order,
     layerId: s.layerId,
     erase: s.erase,
     alock: s.alphaLocked,
@@ -2027,7 +2058,10 @@ const persist = new Persistence((id) => {
       for (const r of saved) {
         // v:1 (avant les calques) ou calque disparu → calque du bas
         const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
-        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false)
+        // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
+        // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
+        // d'être compacté, et un document découpé y perdrait son empilement.
+        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
         if (r.alock) stack.notifyLockedContent()
         if (r.erase) stack.notifyEraseContent()
       }
@@ -2652,6 +2686,15 @@ window.addEventListener('keydown', (e) => {
     composite: stack.isComposite,
     /** Replis du tri d'empilement (moteur-ordre) : doit rester à 0. */
     orderFallbacks: orderFallbackCount(),
+    /** Compteur d'ordre du document, et sa consommation du PLANCHER DE
+     * PROFONDEUR (`Chunk.depthFor` sature vers 1,2 M d'unités d'`order`).
+     * On mesure `nextOrder` en absolu, pas son écart avec `strokes.length` :
+     * l'écart mélange deux unités et s'INVERSERA dès la découpe (un morceau
+     * prend un `order` fractionnaire dans le créneau du parent, donc
+     * `strokes.length` avance sans que `nextOrder` bouge). C'est ce seuil
+     * absolu qui déclenchera la recompaction explicite. */
+    nextOrder,
+    plancherOrdre: +(nextOrder / 1.2e6).toFixed(5),
   }),
   /** Auto-test du tri d'empilement des tuiles (moteur-ordre Temps 2) : le tri
    * par base doit être ÉGAL au comparateur de référence sur des `order`
