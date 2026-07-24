@@ -14,26 +14,42 @@ banc (bit-identique) — pas de ressenti à gater, mais garde + banc obligatoire
 
 ## Modèle & délégation (économie de tokens Fable — décision Reda 2026-07-24)
 
-La session tourne sur **Fable** (raisonnement d'orchestration). Fable ne code
-PAS lui-même : il **délègue** pour préserver ses tokens (la boucle principale
-repaie son contexte à chaque tour — le gros du coût est là ; les sous-agents ont
-un contexte frais, facturé chez Opus). Répartition (= protocole-modif.md §6) :
+Constat : **la boucle de session repaie son contexte à CHAQUE tour** (CLAUDE.md
++ mémoire + historique qui grossit). Donc le modèle de la BOUCLE est ce qui
+coûte le plus. Les sous-agents, eux, ont un contexte frais et jetable. D'où deux
+modes ; les alias `opus`/`fable` résolvent toujours vers le dernier modèle de
+leur famille (rien à changer quand une version sort).
 
-- **Fable (boucle)** : décide la sous-tranche avec Reda, écrit un mini-cahier des
-  charges, dispatch les sous-agents, arbitre leurs retours, gate avec Reda, et
-  **committe** lui-même (français, sur `moteur-ordre`) une fois le feu vert.
-- **Agent `implementeur-canvas` (Opus, auto = dernier Opus)** : lit le contexte,
-  écrit LE petit diff, typecheck, remplit l'auto-checklist §2, décrit le banc.
-  Il NE committe PAS, NE gate PAS, NE merge PAS. `.claude/agents/`.
-- **Agent `hot-path-guard` (Opus)** : relecture adverse BLOQUANTE du diff non
-  committé, avant tout commit. Verdict « RAS » exigé.
-- **Reda** : le juge de paix — test manuel, « c'est bon ».
+### MODE A — Opus en boucle, Fable consultant (RECOMMANDÉ, éco Fable maximale)
 
-Boucle type d'une sous-tranche : Fable cadre → `implementeur-canvas` code +
-typecheck + banc décrit → `hot-path-guard` relit (si violations → renvoyer à
-l'implémenteur) → Fable fait jouer le banc/gate à Reda → sur « c'est bon », Fable
-committe. Les alias `opus`/`fable` résolvent toujours vers le dernier modèle de
-la famille — rien à changer quand une nouvelle version sort.
+Le vrai zéro-Fable. La session tourne sur **Opus** ; il code en direct (il EST
+déjà Opus, inutile de déléguer le code). Fable n'est **convoqué qu'à la demande**
+sur une vraie décision d'archi — facturé seulement sur le brief, pas sur tout
+l'historique.
+
+- **Opus (boucle)** : cadre la sous-tranche avec Reda, code en appliquant
+  `docs/protocole-modif.md` (auto-checklist §2, zones minées, typecheck),
+  décrit/fait jouer le banc, gate avec Reda, committe (français, `moteur-ordre`).
+- **`fable-arbitre` (sous-agent Fable)** : convoqué UNIQUEMENT sur un arbitrage
+  d'architecture (choix d'algo/structure/séquencement). Reçoit une question
+  CADRÉE + options + contexte, rend UN verdict. Ne code pas, ne gate pas.
+- **`hot-path-guard` (sous-agent Opus)** : relecture adverse BLOQUANTE du diff
+  non committé (séparation auteur ≠ relecteur préservée même si Opus code ET
+  committe). Verdict « RAS » exigé.
+- **Reda** : juge de paix — test manuel, « c'est bon ».
+- *Option* : pour garder la boucle Opus légère sur une longue session, elle peut
+  déléguer un gros diff à `implementeur-canvas` (Opus) — mais ce n'est pas requis.
+
+⚠️ Compromis assumé : un Fable convoqué raisonne depuis le brief, PAS depuis la
+session vécue (ce « vécu » est précisément le contexte qu'on refuse de payer).
+Idéal pour l'arbitrage cadré ; ne pas lui demander de « se souvenir » du fil.
+
+### MODE B — Fable en boucle, Opus code (alternative)
+
+Fable orchestre et délègue TOUT le code à `implementeur-canvas` (Opus), fait
+relire par `hot-path-guard`, gate avec Reda, committe. Fable paie son contexte à
+chaque tour → à choisir seulement si Reda veut Fable « aux commandes » en continu.
+Répartition détaillée : `docs/protocole-modif.md` §6.
 
 ## Schéma git (isolation + rollback à tout moment)
 
@@ -71,25 +87,24 @@ la famille — rien à changer quand une nouvelle version sort.
 
 ```
 Projet Encre Infinie (canvas infini de dessin, PixiJS v8). Reprise après clear.
-Tu tournes sur FABLE : tu ORCHESTRES, tu ne codes pas src/ toi-même.
 
 Recharge le contexte : lis docs/moteur-ordre.md (LE plan technique du chantier
 en cours), CLAUDE.md, docs/lecons-erreurs.md (surtout leçon 56), docs/passation-
 opus.md, docs/prompts-reprise.md (dont la section « Modèle & délégation »).
 Mémoire projet déjà chargée.
 
+Modèle : détecte ton mode (cf. « Modèle & délégation »).
+- Si tu tournes sur OPUS (MODE A, recommandé) : tu CODES en direct en appliquant
+  docs/protocole-modif.md ; convoque le sous-agent `fable-arbitre` UNIQUEMENT sur
+  une vraie décision d'archi ; fais relire chaque diff par `hot-path-guard`
+  (Opus) AVANT commit ; committe toi-même après mon feu vert.
+- Si tu tournes sur FABLE (MODE B) : tu ORCHESTRES, tu ne codes pas — délègue
+  chaque diff à `implementeur-canvas` (Opus), fais relire par `hot-path-guard`,
+  committe après mon feu vert.
+
 Branche de travail : `moteur-ordre` (vérifie : git branch --show-current ; sinon
 git checkout moteur-ordre). État : Temps 1 FAIT (order ≠ id, bit-identique). Ne
 PAS re-router l'ordre — c'est fait et prouvé.
-
-Délégation (économie Fable) : pour CHAQUE sous-tranche de code, dispatch l'agent
-`implementeur-canvas` (Opus) — il lit le contexte, écrit le petit diff,
-typecheck, remplit l'auto-checklist §2, décrit le banc, et s'arrête AVANT le
-commit. Puis dispatch `hot-path-guard` (Opus) en relecture adverse bloquante du
-diff non committé. Si violations → renvoie à l'implémenteur. Si « RAS » → fais-moi
-jouer le banc et gate-moi. Sur mon « c'est bon », c'est TOI (Fable) qui committe
-en français sur `moteur-ordre`. Tu ne lis/codes src/ en direct que pour un
-arbitrage ponctuel, jamais pour l'implémentation.
 
 Chantier : MOTEUR-ORDRE TEMPS 2 (docs/moteur-ordre.md §« Temps 2 »), une
 sous-tranche courte à la fois, gatée :
