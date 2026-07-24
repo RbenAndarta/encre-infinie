@@ -6,3 +6,6 @@ dist/
 # Références locales d'étude UNIQUEMENT — visuels Savage (Procreate),
 # jamais dans le dépôt ni dans l'app (règle : réimplémenter, jamais copier)
 docs/procreate-handbook/photos/
+
+# Binaire d'app tiers (IPA chiffré FairPlay) — étude locale, JAMAIS versionné
+docs/native/

@@ -36,6 +36,13 @@ banc (bit-identique) — pas de ressenti à gater, mais garde + banc obligatoire
 - **Fait** : gomme 4.1 (branche) ; moteur-ordre **Temps 1** (plomberie
   bit-identique, commit de368f0, garde RAS, banc opaque/translucide/gomme/dense
   OK). **PROCHAIN = Temps 2** (le VISIBLE).
+- **2026-07-24 — analyse native EP 2.0.7** (Codex, dossier séparé hors dépôt
+  `endless paper ` AVEC espace final ; rien déchiffré, cf. son §10). Elle
+  **confirme empiriquement la conception du Temps 2** : leur diagnostic expose
+  `Compress ZIndexes` + `Fix Broken ZIndexes` ⇒ ordre creux, découplé de
+  l'identité, recompaction différée. Détail dans docs/moteur-ordre.md
+  §« Confirmation empirique ». **Clipper2** (open source, dans leurs deps) =
+  candidat pour le clip de polyligne du point 5 et la sélection booléenne.
 
 ## PROMPT DE REPRISE (à coller après le `/clear`)
 

@@ -24,6 +24,44 @@ id « entre » deux existants (c'est un index de tableau).
   à la DÉCOUPE, les morceaux héritent `order = parent.order + ε·i` → ils se
   glissent dans le créneau du parent (empilement + gomme préservés).
 
+## Confirmation empirique (analyse native EP 2.0.7, 2026-07-24)
+
+Une analyse du bundle Endless Paper 2.0.7 (par Codex, dossier SÉPARÉ hors dépôt
+`~/Bureau - MacBook Air de Reda/endless paper ` — **avec espace final**) a été
+menée **sans rien déchiffrer** : ressources non chiffrées du bundle, table
+d'imports `__LINKEDIT`, `default.metallib`, NIB/storyboards, syslog de l'iPad,
+viewer WebXP public. FairPlay chiffre `0x4000`→`0xC6C000` ; ce n'a pas été
+touché, et ça n'a rien coûté au résultat.
+
+**Leur panneau de diagnostic contient `Compress ZIndexes` et `Fix Broken
+ZIndexes`.** Ces deux boutons prouvent la conception ci-dessous :
+
+- « Compress » n'aurait rien à compresser si le z-index dérivait de l'ordre de
+  création (déjà dense) → leur ordre est **creux, avec des trous** ;
+- « Fix Broken » n'aurait aucun sens sur un ordre calculé → c'est un **état de
+  document autoritaire, découplé de l'identité** ;
+- c'est une **maintenance différée** dans des réglages, pas un coût par
+  insertion → insérer entre deux objets est gratuit, la recompaction est rare.
+
+Conséquences pour le Temps 2 : garder `order` **creux** (pas dense), ne JAMAIS
+recompacter au chargement (ce serait muter le document — récidive de la leçon
+36, qui autorise la compaction des `id` mais pas des `order`), et prévoir une
+recompaction **explicite et différée** plutôt qu'une renumérotation à chaud.
+
+Autres points utiles : ordre à deux étages chez eux (4 calques FIXES `1 Bottom`
+→ `4 Top` + z-index fin par objet — on est déjà au-delà côté calques) ; picking
+GPU hors écran (`computeDoesPickVertex/Fragment`) ; persistance par **journal
+d'événements** (`Record Events`, `lastSavedLogOffset`, révisions) ; tuiles
+confirmées à l'exécution (`tile count: 10414`, 297 avec contenu, tuile GPU max
+512 pt) + `Move Origin`/`Prune Tiles` = même forme que notre moteur chunké.
+
+**Clipper2** (booléens/offsets de polygones, open source) est dans leurs
+dépendances, avec libtess2, Cu2qu, VTracer, xxHash. C'est la brique qui manque
+au point 5 ci-dessous (clip robuste de la polyligne) et à la « sélection
+diverse » (lasso booléen Add/Remove/Invert). À évaluer en portage WASM/JS.
+⚠️ Clipper2 fait la GÉOMÉTRIE seule : il ne règle ni la pression (point 3) ni
+l'ordre (point 4) — les trois pièces ensemble font la découpe correcte.
+
 ## Temps 1 — plomberie BIT-IDENTIQUE ✅ (commit de368f0)
 
 Champ `order` (= id) routé partout où l'ordre se calcule : `depthFor(order)`,
