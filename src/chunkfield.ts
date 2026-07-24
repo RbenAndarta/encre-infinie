@@ -3,6 +3,7 @@ import { Chunk, packColor, type ChunkSlot } from './chunks'
 import type { StrokeRec } from './types'
 import type { Camera } from './camera'
 import type { StrokeGeometry } from './tessellate'
+import { sortIdsByOrder } from './order'
 
 /**
  * Gestion des chunks (tranches A+B+D, docs/moteur-millions.md §2) : traits
@@ -516,15 +517,14 @@ export class ChunkField {
         births.set(id, slot.birth)
       }
     }
-    // MOTEUR-ORDRE (Temps 1) : ce tri fixe l'ordre de RÉ-APPEND des traits dans
+    // MOTEUR-ORDRE (Temps 2) : ce tri fixe l'ordre de RÉ-APPEND des traits dans
     // les chunks frais → ordre peintre des translucides (leçons 40-42) et
     // `f.lastOrder = s.order` (inconditionnel) suppose un tri ASCENDANT en ordre.
-    // Ici `ids` sert à la fois de clé de tri ET de lookup `strokes[id]` → jumeau
-    // de tiles.ts. `order = id` ⇒ bit-identique. TEMPS 2 (order fractionnaire) :
-    // trier par `s.order` en gardant `id` pour le lookup (permutation d'indices,
-    // OU order en point-fixe entier) — sinon translucides mé-ordonnés + bornes
-    // de contiguïté fausses.
-    ids.sort((a, b) => a - b)
+    // On trie donc SUR `order` (fractionnaire dès la découpe) ; `id` ne sert
+    // plus que de lookup `strokes[id]`. Un ChunkField appartient à UN calque :
+    // pas de dimension calque ici (contrairement à tiles.ts, qui cuit à plat).
+    // Lot petit (≤ quelques milliers) → comparateur, cf. src/order.ts.
+    sortIdsByOrder(ids, this.strokes)
     const sample = snapshot[0]!
     const desired = Math.min(Math.max(camera.zoom / sample.scale, 1), 1e6)
     let vcap = 0

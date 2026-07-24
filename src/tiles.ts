@@ -2,6 +2,7 @@ import { Container, Graphics, MeshSimple, RenderTexture, Sprite, type Renderer, 
 import type { StrokeRec } from './types'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
+import { sortIdsByLayerThenOrder } from './order'
 
 /**
  * Champ lointain en tuiles raster (le « secret » des millions de traits) :
@@ -166,6 +167,10 @@ export class TileField {
   ) {
     this.layer.sortableChildren = true
   }
+
+  /** Lié une fois pour toutes : le tri d'empilement le reçoit à chaque cuisson
+   * de tuile, on ne veut pas d'une closure neuve par cuisson. */
+  private layerOrderOf = (layerId: number): number => this.layerInfo.order(layerId)
 
   /** Fond de canvas des tuiles (3B.2) : les cuissons futures l'utilisent —
    * l'appelant fait `clear()` pour recuire l'existant. Un fond MASQUÉ garde
@@ -391,32 +396,17 @@ export class TileField {
         job.widthBoost = Math.sqrt(stride)
       }
       // Ordre d'empilement À PLAT : d'abord le calque (bas → haut), puis
-      // l'ordre de création — l'empilement inter-calques prime sur les ids.
-      // Clé composite (ordre × 2^32 + id, exacte en f64) précalculée UNE
-      // fois par id, tri natif de TypedArray : jamais de résolution d'ordre
-      // dans le comparateur (~2 M d'appels sur une tuile dense — revue
-      // hot-path), zéro closure.
-      // MOTEUR-ORDRE (Temps 1) : ici l'`id` sert à la fois de clé de tri ET
-      // est dépacké pour le lookup `strokes[id]` ci-dessous. Comme `order = id`
-      // à ce stade, le tri par id ≡ tri par order → bit-identique. TEMPS 2
-      // (order fractionnaire hérité à la découpe) : trier par `s.order` en
-      // gardant l'`id` pour le lookup (clé haute = order, basse = id, OU tableau
-      // parallèle) — sinon les morceaux découpés se mé-ordonnent en champ
-      // lointain. Un seul endroit à toucher, isolé.
-      {
-        const K = 2 ** 32
-        const n = job.ids.length
-        const keys = new Float64Array(n)
-        for (let i = 0; i < n; i++) {
-          const id = job.ids[i]!
-          keys[i] = this.layerInfo.order(this.strokes[id]!.layerId) * K + id
-        }
-        keys.sort()
-        for (let i = 0; i < n; i++) {
-          const k = keys[i]!
-          job.ids[i] = k - Math.floor(k / K) * K
-        }
-      }
+      // l'`order` du trait — l'empilement inter-calques prime.
+      // MOTEUR-ORDRE (Temps 2) : l'`id` n'est PLUS la clé de tri (il le restait
+      // en Temps 1, bit-identique tant que `order === id`) — un morceau découpé
+      // porte un `order` fractionnaire hérité du parent et un `id` neuf, donc
+      // trier par id le mé-ordonnerait en champ lointain. Tri par base sur
+      // permutation d'indices (src/order.ts) : pas de comparateur (~1 M
+      // d'appels sur une tuile dense), pas d'allocation. Coût vs le tri natif
+      // entier qu'il remplace : au pire +5 µs sur une tuile quasi vide (0,17 %
+      // du budget de cuisson), gain net dès n ≈ 500, ×2,2 à 60 000. Tableau
+      // complet et protocole dans src/order.ts.
+      sortIdsByLayerThenOrder(job.ids, this.strokes, this.layerOrderOf)
       return // le tri suffit pour cette passe — les quads attendront la suivante
     }
     // Phase 3 : rendu incrémental — un lot de couleur par appel.

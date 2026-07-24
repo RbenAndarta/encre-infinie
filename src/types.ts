@@ -14,7 +14,12 @@ export interface StrokeRec {
    * À la création : `order = id`. À la DÉCOUPE : les morceaux héritent
    * `order = parent.order + ε·i` (ils se glissent dans le créneau du parent →
    * empilement et gomme préservés). Un trait plus récent a un `order` plus grand
-   * (devant) ; une gomme n'efface que les `order` INFÉRIEURS au sien. */
+   * (devant) ; une gomme n'efface que les `order` INFÉRIEURS au sien.
+   *
+   * CONTRAT NUMÉRIQUE (Temps 2) : positif, multiple de `1/ORDER_UNIT`, borné
+   * par `ORDER_MAX` — c'est ce qui garde le tri d'empilement des tuiles en tri
+   * par base sur clé entière (chemin budgété, 60 000 traits). Détail, mesures
+   * et repli explicite : `src/order.ts`. */
   order: number
   /** Calque d'appartenance (vague 3) — l'empilement inter-calques prime. */
   layerId: number

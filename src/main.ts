@@ -15,6 +15,7 @@ import { Tools, togglePopover } from './tools'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
+import { orderSortSelfTest, orderFallbackCount } from './order'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
 // Quadtree + meshes à la demande + tuiles (étape 3), et maintenant : 4
@@ -2649,7 +2650,13 @@ window.addEventListener('keydown', (e) => {
     calques: stack.layers().map((l) => ({ ...l })),
     actif: stack.activeId,
     composite: stack.isComposite,
+    /** Replis du tri d'empilement (moteur-ordre) : doit rester à 0. */
+    orderFallbacks: orderFallbackCount(),
   }),
+  /** Auto-test du tri d'empilement des tuiles (moteur-ordre Temps 2) : le tri
+   * par base doit être ÉGAL au comparateur de référence sur des `order`
+   * fractionnaires — que le document courant n'en contient pas encore. */
+  orderSort: (cases?: number) => orderSortSelfTest(cases),
   perf: () => {
     const out = { ...perf }
     perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0

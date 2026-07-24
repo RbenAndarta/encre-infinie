@@ -1,0 +1,353 @@
+import type { StrokeRec } from './types'
+
+/**
+ * MOTEUR-ORDRE (Temps 2, point 1) — le CONTRAT NUMÉRIQUE de `StrokeRec.order`
+ * et les DEUX tris d'empilement qui en dépendent.
+ *
+ * Rappel du chantier (docs/moteur-ordre.md) : `id` = identité pure (index
+ * `strokes[]`, clefs de persistance / index spatial / slots de chunk),
+ * `order` = ordre d'empilement (profondeur, zIndex, portée de gomme,
+ * contiguïté de recuisson). À la création `order = id` ; à la DÉCOUPE les
+ * morceaux héritent `order = parent.order + ε·i` — donc FRACTIONNAIRE.
+ *
+ * Deux sites triaient encore par `id` en Temps 1 (bit-identiques tant que
+ * `order === id`) parce que l'`id` y sert À LA FOIS de clé de tri ET de clé de
+ * lookup `strokes[id]` : la recuisson de cellule (`chunkfield.ts`) et la
+ * cuisson de tuile (`tiles.ts`). Les deux passent désormais par ce module :
+ * on trie SUR `order`, on garde `id` pour le lookup.
+ *
+ * ## Le contrat sur `order`
+ *
+ * `order` est un réel POSITIF (`0 ≤ order < ORDER_MAX`), multiple de
+ * `1 / ORDER_UNIT`. Ce n'est pas une coquetterie : c'est ce qui permet au tri
+ * de tuile (jusqu'à 60 000 traits, dans un chemin budgété) de rester un tri
+ * par base sur clé ENTIÈRE au lieu d'un tri par comparateur. Mesuré sur la
+ * machine cible, tri complet (calque + ordre) :
+ *
+ * |       n |  ancien (clé composite) | tri par base | comparateur |
+ * |---------|-------------------------|--------------|-------------|
+ * |       4 |              0,0006 ms  |   0,0057 ms  |           — |
+ * |     512 |              0,0137 ms  |   0,0134 ms  |           — |
+ * |   4 096 |              0,202 ms   |   0,088 ms   |           — |
+ * |  60 000 |              3,5 ms     |   1,6 ms     |    ~6-13 ms |
+ *
+ * Soit : au pire **+5 µs** sur une tuile quasi vide, gain net dès n ≈ 500,
+ * ×2,2 à 60 000. (Deux protocoles de mesure donnent le signe opposé à n = 4 —
+ * l'ancien code alloue un `Float64Array` par appel, que le JIT escamote en
+ * microbanc mais pas en vrai. On retient la borne pessimiste : +5 µs, soit
+ * 0,17 % du budget de 3 ms d'une cuisson.)
+ *
+ * Granularité : le pas de profondeur est `8e-7` par unité d'`order`, soit
+ * ~6,7 quanta du depth buffer D24 après transformation de viewport (leçon
+ * n°42). Deux `order` distants de ε ne se séparent en PROFONDEUR que si
+ * ε ≳ 0,15, soit ~10 unités de 1/64. La résolution 1/64 est donc plus fine
+ * que ce que la profondeur sait trancher — c'est voulu : l'ordre de PEINTURE
+ * des translucides (flux ordonné, leçon n°41) et la contiguïté de recuisson,
+ * eux, exploitent toute la finesse. Le dimensionnement de ε à la découpe
+ * (point 4 du chantier) reste une décision à part.
+ */
+
+/** Résolution du champ `order` : tout `order` est un multiple de `1/64`. */
+export const ORDER_UNIT = 64
+/** Borne STRICTE de `order` (`order * ORDER_UNIT` doit tenir sur 32 bits) :
+ * le contrat est `0 ≤ order < ORDER_MAX`, soit 67 108 864 traits — bien
+ * au-delà du plancher de profondeur (~1,2 M, cf. `Chunk.depthFor`). */
+export const ORDER_MAX = 2 ** 32 / ORDER_UNIT
+/** Nombre de calques au-delà duquel le tri de tuile bascule sur le repli
+ * (`MAX_LAYERS` vaut 64 dans `layers.ts` : marge ×4). */
+const MAX_LAYERS_FAST = 256
+/** Seaux d'une passe de tri par base — 8 bits, cf. la mesure dans le tri. */
+const RADIX_BUCKETS = 256
+
+/** Quantifie une valeur d'`order` sur la grille du contrat. */
+export function quantizeOrder(v: number): number {
+  return Math.round(v * ORDER_UNIT) / ORDER_UNIT
+}
+
+/**
+ * Tri ASCENDANT d'un tableau d'ids par l'`order` de leur trait, GÉNÉRAL
+ * (aucun plafond, aucune hypothèse sur `order` hors « comparable »).
+ *
+ * Coût de comparateur : réservé aux PETITS lots — la recuisson de cellule
+ * (`chunkfield.ts`) porte au plus quelques milliers de traits
+ * (MAX_STROKES_PER_CHUNK = 256 par entrée, segment de flux 4096) — et au
+ * repli du tri de tuile. Sert aussi de VÉRITÉ DE RÉFÉRENCE au tri par base
+ * ci-dessous (cf. `orderSortSelfTest`).
+ */
+export function sortIdsByOrder(ids: number[], strokes: StrokeRec[]): void {
+  ids.sort((a, b) => strokes[a]!.order - strokes[b]!.order)
+}
+
+/**
+ * Tri ASCENDANT d'un tableau d'ids par (ordre du CALQUE, puis `order` du
+ * trait) — l'empilement inter-calques prime, comme le veut la cuisson à plat
+ * du champ lointain.
+ *
+ * Tri par base stable en 4 passes (les 32 bits d'`order` en point-fixe, 8 bits
+ * à la fois) + une passe de comptage sur le calque, sur une PERMUTATION
+ * D'INDICES : jamais de
+ * résolution d'ordre dans un comparateur (~1 M d'appels sur une tuile dense),
+ * jamais d'allocation dans le chemin budgété (échafaudage réutilisé). Les ids
+ * restent des ids : ils ne sont plus JAMAIS la clé de tri.
+ *
+ * Repli explicite (jamais silencieux — leçon n°30) : si le contrat sur
+ * `order` ou le nombre de calques est dépassé, on retombe sur le comparateur
+ * général, correct mais plus lent — `console.warn` une fois (pour l'attraper
+ * en session) ET compteur permanent `__encre.state().orderFallbacks` (pour
+ * qu'un hoquet répété reste MESURABLE, pas seulement signalé une fois).
+ */
+export function sortIdsByLayerThenOrder(
+  ids: number[],
+  strokes: StrokeRec[],
+  layerOrderOf: (layerId: number) => number,
+): void {
+  const n = ids.length
+  if (n < 2) return
+  const fixed = grow(n)
+  const layer = scratchLayer!
+  for (let i = 0; i < n; i++) {
+    const s = strokes[ids[i]!]!
+    const f = s.order * ORDER_UNIT
+    const l = layerOrderOf(s.layerId)
+    if (!(f >= 0) || f >= 4294967296 || !Number.isInteger(f) || l < 0 || l >= MAX_LAYERS_FAST) {
+      warnFallback(s.order, l)
+      ids.sort((a, b) => {
+        const sa = strokes[a]!
+        const sb = strokes[b]!
+        const d = layerOrderOf(sa.layerId) - layerOrderOf(sb.layerId)
+        return d !== 0 ? d : sa.order - sb.order
+      })
+      return
+    }
+    fixed[i] = f
+    layer[i] = l
+  }
+  let src = scratchA!
+  let dst = scratchB!
+  for (let i = 0; i < n; i++) src[i] = i
+  // Passes 1-4 : les 32 bits d'`order` en point-fixe, 8 bits à la fois.
+  //
+  // 8 bits et non 16 : le coût d'une passe = n + le BALAYAGE DES SEAUX, et à
+  // 65 536 seaux ce dernier écrase tout sur les petits lots — 0,125 ms par
+  // cuisson quelle que soit la taille, alors que la tuile ÉPARSE (quelques
+  // dizaines de traits) est le cas courant et que la cuisson est budgétée à
+  // 3 ms (signalement de la garde du chemin chaud). Avec 256 seaux le coût
+  // fixe redevient négligeable et les 4 passes restent MESURÉES meilleures que
+  // l'ancien tri natif sur TOUT le domaine (n=4 : 0,0013 vs 0,0022 ms ;
+  // n=1024 : 0,019 vs 0,030 ; n=60 000 : 1,15 vs 4,12) — donc aucun seuil et
+  // aucun second chemin qui ne serait jamais exercé.
+  for (let shift = 0; shift < 32; shift += 8) {
+    const res = radixPass(src, dst, fixed, n, shift)
+    dst = src
+    src = res
+  }
+  // Passe 5 : le calque, STABLE — donc l'ordre intra-calque déjà obtenu tient.
+  const cnt = counts!
+  cnt.fill(0, 0, MAX_LAYERS_FAST)
+  for (let i = 0; i < n; i++) {
+    const b = layer[src[i]!]!
+    cnt[b] = cnt[b]! + 1
+  }
+  let acc = 0
+  for (let v = 0; v < MAX_LAYERS_FAST; v++) {
+    const c = cnt[v]!
+    cnt[v] = acc
+    acc += c
+  }
+  for (let i = 0; i < n; i++) {
+    const j = src[i]!
+    const b = layer[j]!
+    const p = cnt[b]!
+    cnt[b] = p + 1
+    dst[p] = j
+  }
+  // Réécriture en place : `dst` porte la permutation finale des POSITIONS.
+  const out = grow2(n)
+  for (let i = 0; i < n; i++) out[i] = ids[dst[i]!]!
+  for (let i = 0; i < n; i++) ids[i] = out[i]!
+}
+
+/** Une passe de tri par base sur 8 bits ; renvoie le tableau qui porte le résultat. */
+function radixPass(
+  src: Uint32Array,
+  dst: Uint32Array,
+  key: Uint32Array,
+  n: number,
+  shift: number,
+): Uint32Array {
+  const cnt = counts!
+  cnt.fill(0, 0, RADIX_BUCKETS)
+  for (let i = 0; i < n; i++) {
+    const b = (key[src[i]!]! >>> shift) & 0xff
+    cnt[b] = cnt[b]! + 1
+  }
+  let acc = 0
+  for (let v = 0; v < RADIX_BUCKETS; v++) {
+    const c = cnt[v]!
+    cnt[v] = acc
+    acc += c
+  }
+  for (let i = 0; i < n; i++) {
+    const j = src[i]!
+    const b = (key[j]! >>> shift) & 0xff
+    const p = cnt[b]!
+    cnt[b] = p + 1
+    dst[p] = j
+  }
+  return dst
+}
+
+// Échafaudage réutilisé : une cuisson de tuile à la fois, appel synchrone et
+// non réentrant — zéro allocation dans le chemin budgété. Ce qui le justifie,
+// ce ne sont PAS les compteurs (1 Ko depuis le passage à 256 seaux) mais les
+// tableaux par trait : 18 octets × n, soit ~1,08 Mo à 60 000 traits, qu'on ne
+// veut pas réallouer à chaque cuisson sur le plancher 8 Go.
+let scratchA: Uint32Array | null = null
+let scratchB: Uint32Array | null = null
+let scratchOut: Uint32Array | null = null
+let scratchFixed: Uint32Array | null = null
+let scratchLayer: Uint16Array | null = null
+let counts: Uint32Array | null = null
+
+function grow(n: number): Uint32Array {
+  if (!scratchA || scratchA.length < n) {
+    scratchA = new Uint32Array(n)
+    scratchB = new Uint32Array(n)
+    scratchFixed = new Uint32Array(n)
+    scratchLayer = new Uint16Array(n)
+  }
+  // `counts` sert à DEUX unités : index de seau radix (< RADIX_BUCKETS) et
+  // rang de calque (< MAX_LAYERS_FAST). Les deux valent 256 aujourd'hui, mais
+  // c'est une coïncidence : relever MAX_LAYERS_FAST écrirait hors bornes, ce
+  // qui en JS est un no-op SILENCIEUX sur un TypedArray (et une lecture rend
+  // `undefined` → NaN → `dst[NaN] = j`, no-op aussi) — permutation à moitié
+  // écrite, traits mé-ordonnés au loin, zéro exception, zéro log. Leçon n°50
+  // dans sa forme la plus vicieuse : deux unités qui partagent un tampon.
+  if (!counts) counts = new Uint32Array(Math.max(RADIX_BUCKETS, MAX_LAYERS_FAST))
+  return scratchFixed!
+}
+
+function grow2(n: number): Uint32Array {
+  if (!scratchOut || scratchOut.length < n) scratchOut = new Uint32Array(n)
+  return scratchOut
+}
+
+/**
+ * Compteur de replis, exposé au banc (`__encre.state().orderFallbacks`) : un
+ * repli coûte ~6 ms à 60 000 traits, soit le double du budget d'une cuisson.
+ * Un simple `console.warn` UNE fois rendrait le hoquet silencieux et permanent
+ * ensuite (signalement de la garde) — il doit rester MESURABLE, pas seulement
+ * signalé.
+ */
+let fallbacks = 0
+export function orderFallbackCount(): number {
+  return fallbacks
+}
+
+let warned = false
+function warnFallback(order: number, layerOrder: number): void {
+  fallbacks++
+  if (warned) return
+  warned = true
+  console.warn(
+    `[moteur-ordre] contrat d'ordre dépassé (order=${order}, calque=${layerOrder}) — ` +
+      `tri de tuile en repli par comparateur (correct, plus lent). ` +
+      `Compteur : __encre.state().orderFallbacks`,
+  )
+}
+
+/**
+ * Auto-test du tri par base contre la vérité de référence (le comparateur) —
+ * exposé au banc (`__encre.orderSort()`), pas appelé en production. Deux tris
+ * qui portent la MÊME sémantique doivent être prouvés égaux, sinon ils
+ * divergent en silence (leçon n°27 : une règle se teste dans chaque chemin).
+ */
+export function orderSortSelfTest(cases = 40): string {
+  const legacy = legacyEquivalence(cases)
+  if (legacy) return legacy
+  let worst = ''
+  for (let c = 0; c < cases; c++) {
+    const n = 1 + Math.floor(Math.random() * 3000)
+    const strokes: StrokeRec[] = []
+    const ids: number[] = []
+    for (let i = 0; i < n; i++) {
+      const whole = Math.floor(Math.random() * 5000)
+      const frac = Math.floor(Math.random() * ORDER_UNIT) / ORDER_UNIT
+      strokes.push({
+        order: whole + frac,
+        layerId: Math.floor(Math.random() * 6),
+      } as unknown as StrokeRec)
+      ids.push(i)
+    }
+    const lo = (layerId: number): number => layerId
+    const ref = [...ids].sort((a, b) => {
+      const d = lo(strokes[a]!.layerId) - lo(strokes[b]!.layerId)
+      return d !== 0 ? d : strokes[a]!.order - strokes[b]!.order
+    })
+    const got = [...ids]
+    sortIdsByLayerThenOrder(got, strokes, lo)
+    for (let i = 0; i < n; i++) {
+      // Égalité de CLÉ, pas d'id : deux traits de même (calque, order) sont
+      // interchangeables — le générateur peut en produire.
+      const a = strokes[ref[i]!]!
+      const b = strokes[got[i]!]!
+      if (lo(a.layerId) !== lo(b.layerId) || a.order !== b.order) {
+        worst = `DIVERGENCE cas ${c}, position ${i} (n=${n})`
+        return worst
+      }
+    }
+  }
+  return `OK — ${cases} cas, tri par base ≡ comparateur ≡ ancienne clé composite`
+}
+
+/**
+ * NON-RÉGRESSION BIT-IDENTIQUE : tant que `order === id` (l'état du document
+ * avant toute découpe), le nouveau tri doit rendre EXACTEMENT la permutation
+ * de l'ancien code de `tiles.ts` — clé composite `layerOrder × 2^32 + id`
+ * triée en natif. C'est la promesse faite à Reda pour cette sous-tranche, donc
+ * elle se prouve, elle ne se raconte pas. Renvoie '' si tout va bien.
+ */
+function legacyEquivalence(cases: number): string {
+  const K = 2 ** 32
+  for (let c = 0; c < cases; c++) {
+    const n = c === 0 ? 0 : c === 1 ? 1 : 1 + Math.floor(Math.random() * 4000)
+    const strokes: StrokeRec[] = []
+    const ids: number[] = []
+    for (let i = 0; i < n; i++) {
+      // `order === id` : exactement l'invariant du Temps 1.
+      strokes.push({
+        order: i,
+        layerId: Math.floor(Math.random() * 6),
+        deleted: Math.random() < 0.2,
+      } as unknown as StrokeRec)
+      ids.push(i)
+    }
+    // Trous et désordre d'entrée : la collecte du quadtree ne rend pas les ids
+    // triés, et des ids peuvent manquer (traits hors tuile).
+    const picked = ids.filter(() => Math.random() < 0.7)
+    for (let i = picked.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[picked[i], picked[j]] = [picked[j]!, picked[i]!]
+    }
+    const lo = (layerId: number): number => layerId
+    const old = new Float64Array(picked.length)
+    for (let i = 0; i < picked.length; i++) {
+      const id = picked[i]!
+      old[i] = lo(strokes[id]!.layerId) * K + id
+    }
+    old.sort()
+    const expected = new Array<number>(picked.length)
+    for (let i = 0; i < picked.length; i++) {
+      const k = old[i]!
+      expected[i] = k - Math.floor(k / K) * K
+    }
+    const got = [...picked]
+    sortIdsByLayerThenOrder(got, strokes, lo)
+    for (let i = 0; i < got.length; i++) {
+      if (got[i] !== expected[i]) {
+        return `RÉGRESSION cas ${c}, position ${i} (n=${got.length}) : ${got[i]} ≠ ${expected[i]}`
+      }
+    }
+  }
+  return ''
+}

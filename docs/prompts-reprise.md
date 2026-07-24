@@ -108,9 +108,10 @@ PAS re-router l'ordre — c'est fait et prouvé.
 
 Chantier : MOTEUR-ORDRE TEMPS 2 (docs/moteur-ordre.md §« Temps 2 »), une
 sous-tranche courte à la fois, gatée :
-  1) séparer tri-ordre / lookup-id aux 2 sites couplés (chunkfield recuisson
-     `ids.sort` + tiles cuisson `layerOrder·2^32+id`) : trier par `order` en
-     gardant `id` pour le lookup (permutation d'indices OU order point-fixe) ;
+  1) FAIT (2026-07-25) — tri-ordre / lookup-id séparés aux 2 sites couplés :
+     nouveau `src/order.ts` (contrat point-fixe d'`order`, tri par comparateur
+     pour la recuisson, tri par base pour les tuiles, repli compté). Preuve de
+     non-régression DANS le code : `__encre.orderSort()`. Banc + garde OK ;
   2) persister `order` (schéma v:2 → v:3, champ optionnel, défaut = id ; NE PAS
      recompacter au chargement — récidive leçon 36, cf. moteur-ordre.md) ;
   3) pression BAKÉE par point à la découpe (rejouer la sim vitesse → largeur

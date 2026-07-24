@@ -284,10 +284,13 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
 - **MOTEUR-ORDRE** (`docs/moteur-ordre.md`) : champ `order` séparé de l'`id`
   (id = identité `strokes[]`/persistance ; order = empilement/profondeur/gomme).
   **Temps 1 FAIT** (plomberie bit-identique, order=id routé partout, garde RAS,
-  banc OK). **Temps 2 EN COURS** = le VISIBLE : séparer les 2 tris couplés
-  (recuisson/tuiles), persister `order`, **pression BAKÉE par point** (fix
-  déformation), **morceaux à `order` hérité** (fix dé-gommage), réintégrer la
-  découpe (algo sur `tranche-3f`). Branche `moteur-ordre`, gaté par test Reda.
+  banc OK). **Temps 2 EN COURS** : sous-tranche 1 FAITE (2026-07-25) — les 2
+  tris couplés sont séparés (`src/order.ts` : contrat point-fixe d'`order`,
+  tri par base pour les tuiles, repli compté, auto-test `__encre.orderSort()`
+  qui prouve ≡ ancienne clé composite) ; leçons 57-58, garde en 2 passes.
+  Reste : persister `order`, **pression BAKÉE par point** (fix déformation),
+  **morceaux à `order` hérité** (fix dé-gommage), réintégrer la découpe (algo
+  sur `tranche-3f`). Branche `moteur-ordre`, gaté par test Reda.
 - Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;
   et sélection diverse (booléens) sur la fondation ordre. `docs/plan-vagues.md`.
 - `main` = **3E propre** (sélection = trait entier). 3F.1 revertée (leçon 56),

@@ -79,10 +79,46 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
 
 ## Temps 2 — la découpe refaite (VISIBLE, à gater par Reda)
 
-1. **Séparer tri-ordre / lookup-id** aux 2 sites couplés (chunkfield recuisson +
-   tiles) : trier par `order` en gardant `id` pour le lookup. Fractionnaire →
-   PAS de clé composite entière ; utiliser une **permutation d'indices** (trier
-   un tableau d'index par `order`) OU un **`order` en point-fixe entier**.
+1. ✅ **Séparer tri-ordre / lookup-id** aux 2 sites couplés (chunkfield
+   recuisson + tiles). FAIT — nouveau module `src/order.ts` :
+   - **le contrat numérique d'`order`** : `0 ≤ order < ORDER_MAX`, multiple de
+     `1/ORDER_UNIT` (1/64). C'est la version « point-fixe » des deux options
+     envisagées, retenue sur MESURE : la permutation d'indices par comparateur
+     coûte 13 ms à 60 000 traits (une frame perdue dans un chemin budgété),
+     là où un tri par base sur clé entière coûte 1,15 ms — moins que les
+     3,9 ms du tri natif qu'il remplace ;
+   - `sortIdsByOrder` (comparateur, général) pour la recuisson de cellule
+     (petits lots, un ChunkField = un calque, donc pas de dimension calque) ;
+   - `sortIdsByLayerThenOrder` (tri par base, permutation d'indices) pour la
+     cuisson de tuile, qui cuit à plat (calque puis ordre). **4 passes de
+     8 bits, pas 2 de 16** : à 65 536 seaux le balayage des seaux coûte
+     0,125 ms par appel QUELLE QUE SOIT la taille, or la tuile éparse est le
+     cas courant (relevé par la garde du chemin chaud). À 256 seaux le tri
+     est meilleur que l'ancien sur TOUT le domaine → aucun seuil, aucun
+     second chemin jamais exercé ;
+   - **repli explicite** si le contrat est dépassé (comparateur, correct et
+     plus lent) + compteur `__encre.state().orderFallbacks` — un repli doit
+     rester mesurable, pas seulement signalé (leçon n°30) ;
+   - **preuve de non-régression dans le code** : `orderSortSelfTest`
+     (`__encre.orderSort()`) vérifie que le tri par base ≡ le comparateur de
+     référence sur des `order` FRACTIONNAIRES, ET ≡ l'ancienne clé composite
+     `layerOrder·2³² + id` tant que `order === id`.
+
+   À VERROUILLER au point 4 : `chunkfield.ts` porte des sentinelles
+   `lastOrder = -1` / `prevMax = -1` (`firstAppend = entry.lastOrder === -1`)
+   qui supposent `order ≥ 0` sans le vérifier — seul `tiles.ts` teste la
+   borne. Le dimensionnement de ε devra la garantir.
+   Banc de la sous-tranche 1 (`?seed=1` puis `?seed=100000`, caméra ÉPINGLÉE —
+   sinon le lissage exponentiel la fait dériver et les points sondés sortent
+   de l'écran) : empilement opaque correct, croisement translucide
+   BIT-IDENTIQUE sur deux vagues de recuisson (leçon n°40), undo→blanc→redo
+   identique au pixel (leçon n°41), gomme qui creuse jusqu'au papier et undo
+   qui restaure, `?legacy=1` OK, zéro erreur console, `orderFallbacks = 0`.
+   A/B de perf à 100 000 traits (2 runs par variante, dézoom + rezoom
+   chronométrés frame par frame) : les deux variantes sont **dans le bruit
+   l'une de l'autre** — pas de régression, et le gain du tri lui-même se lit
+   au micro-banc, pas dans ce scénario où la cuisson domine.
+
 2. **Profondeur des morceaux (garde)** : `depthFor` = `1 − (order+1)·8e-7` ≈ 6,7
    quanta D24 entre deux `order` ENTIERS. Deux `order` séparés de ε donnent
    Δprofondeur `ε·8e-7`, qui ne franchit un quantum que si **ε ≳ 0,15**. Les
