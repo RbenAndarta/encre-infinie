@@ -277,7 +277,23 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
 
    **Preuve principale** : profil complet du trait (22 px de haut × 890 px de
    long) comparé avant/après une découpe en 3 → **0 colonne différente sur
-   445**. La découpe est rigoureusement invisible.
+   445**. La découpe est rigoureusement invisible — **sur une brosse OPAQUE.
+   Voir la limite ci-dessous : elle ne l'est pas sur un translucide.**
+
+   **DÉFAUT PRÉ-EXISTANT MESURÉ (2026-07-25, trouvé en gatant le point 6 —
+   leçon n°62)** : découper un **SURLIGNEUR** est VISIBLE. Cadre de 260×180 px
+   à cheval sur le bord du trait, à l'abscisse de la coupure, avant/après :
+   **65 px différents à ×1, 983 à ×6, 1 342 à ×40** (écart max 22, écarts
+   répartis clair/sombre ≈ 50/50 = décalage SOUS-PIXEL du bord, pas une
+   couture). Et la primitive seule (`__encre.split`, sans aucun lasso) donne en
+   plus une vraie **couture SOMBRE** : 874 px dont 858 plus sombres à ×1. Le
+   même banc sur brosse opaque donne **0 partout** aux trois paliers.
+   Ce défaut est ANTÉRIEUR au point 6 : A/B mesuré, l'ancienne règle
+   pair-impair rend des chiffres RIGOUREUSEMENT identiques (65 / 983 / 1 342,
+   mêmes signes) sur le même geste. Le « 0 colonne sur 445 » ci-dessus valait
+   pour l'opaque et a été généralisé à tort. À trancher avec Reda ; piste :
+   le surligneur a `tip: 'flat'` et blende ses recouvrements, donc la règle
+   d'embout de coupure du point 5 ne suffit pas à le rendre neutre.
 
    Trois défauts trouvés et corrigés en route :
    - **ordre PARTAGÉ, pas étalé** (leçon n°61) : des `order` distincts séparent
