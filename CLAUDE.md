@@ -292,7 +292,12 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
   défaut = id ENREGISTRÉ) + compteur de document `nextOrder` — au chargement
   les ids se compactent (leçon 36) mais PAS les ordres, donc un trait neuf
   doit se poser DESSUS et non au milieu de la pile.
-  Reste : **pression BAKÉE par point** (fix déformation),
+  Sous-tranche 3 FAITE : **RAYON baké par point** (`bakeRadius`, drapeau
+  `bakedRadius` → le chemin baké ne rappelle plus perfect-freehand). Le plan
+  disait « pression » : insuffisant, écrit puis rejeté — la largeur dépend
+  aussi des fuseaux et du streamline (**leçon n°59** : figer la grandeur
+  FINALE, et tout banc de tracé doit contenir un DÉPART LENT).
+  Reste :
   **morceaux à `order` hérité** (fix dé-gommage), réintégrer la découpe (algo
   sur `tranche-3f`). Branche `moteur-ordre`, gaté par test Reda.
 - Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;

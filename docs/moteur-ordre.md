@@ -126,13 +126,52 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
    DIFFÉRENTS qui se chevauchent après plusieurs re-découpes. → **borner
    ε ≳ 0,15**, OU **renormaliser les `order` en entiers par recuisson** (déjà
    anticipé dans le commentaire de `depthFor`), OU pas plus grand / D32F.
-3. **Pression BAKÉE par point** (LE fix de la déformation, leçon 56) : un tracé à
-   pression SIMULÉE (souris/trackpad) n'a pas de largeur stockée — elle vient de
-   la vitesse à la tessellation. À la découpe : rejouer la simulation vitesse
-   sur les points de l'original (même accumulateur que `tessellate.ts`), stocker
-   la pression EFFECTIVE par point dans les morceaux, `simulatePressure = false`
-   dessus → largeur préservée, plus de pâtés. (Un tracé stylet réel garde sa
-   pression stockée — déjà correct.)
+3. ✅ **RAYON baké par point** — FAIT (2026-07-25). Le plan disait « pression
+   bakée » ; c'était insuffisant, et la version pression a été écrite, mesurée
+   « neutre », puis REJETÉE (leçon n°59). La largeur dépend du tracé ENTIER par
+   **trois** canaux, pas un :
+   - la récurrence de pression simulée (souris/trackpad) — le seul que la
+     pression couvre ;
+   - les **fuseaux d'extrémité**, fonction de la longueur parcourue : chaque
+     morceau se re-pinçait à ses deux bouts (rayon 0,05 px = r/24, « chapelet
+     de saucisses »). Ce défaut frappe AUSSI les tracés au stylet, qui n'ont
+     pourtant aucune pression à baker — mesuré ×74 d'écart local de largeur ;
+   - le lissage **streamline**.
+
+   Et le rebakage de la pression n'était même pas neutre : perfect-freehand
+   SAUTE les premiers points tant que la longueur parcourue n'atteint pas
+   `size`, et la distance enregistrée ne permet pas de reconstituer le saut —
+   sur un geste humain à départ lent, un point disparaît et la ligne centrale
+   glisse de 9,8 px. (Invisible sur mes premiers tracés de test, synthétiques
+   à espacement uniforme : le régime où le défaut n'existe pas.)
+
+   Solution retenue : **baker la grandeur FINALE**. `bakeRadius()` renvoie
+   `(x, y, rayon)` ; le drapeau `bakedRadius` fait prendre ces points tels
+   quels par la passe 1 (`buildProfile`) — plus aucun appel à perfect-freehand,
+   donc plus de lissage, de pression, de fuseau ni de longueur parcourue. Rien
+   ne dépend plus du RESTE du tracé : exact PAR CONSTRUCTION, et non plus
+   « exact sur les cas que le banc couvre ». Le rayon est stocké à l'échelle 1
+   et sans le plancher 0,05 px, le Thickness Lock le remettant à l'échelle au
+   rendu via `radiusScale`. Bénéfice de bord : les **bords francs** exigés au
+   point 5 sont acquis d'avance (un morceau du milieu n'a plus de fuseau).
+
+   **Effet de bord CORRIGÉ, à montrer à Reda (leçon n°60)** : mettre les deux
+   chemins en regard a révélé que le **verrou d'épaisseur était faux**. Il
+   passait par `size × mult`, or `size` sert aussi de seuil à perfect-freehand
+   et de dénominateur à la pression simulée — l'épaisseur à l'écran dérivait de
+   ±205 % (elle TRIPLAIT à ×2 de zoom) et la ligne centrale se dégradait
+   (78 → 61 points). Le facteur passe désormais par `radiusScale`, appliqué en
+   fin de calcul du rayon : épaisseur à l'écran constante à ±0,0000 %, et les
+   deux chemins coïncident au demi-ulp float32. Les traits NON verrouillés sont
+   inchangés (`scale = 1`), vérifié au pixel.
+
+   Mesuré (`__encre.bake()`, 5 tracés dont un départ lent et un stylet) :
+   `ecartSommets`, `ecartPosition`, `ecartRayon` = 0 partout ; découpe en 12 →
+   écart LOCAL de largeur naïf ×1,4 à ×74,4 contre **×1,0000** baké, aire
+   d'encre ×1,0000. La métrique elle-même a dû être refaite deux fois (leçon
+   n°59) : une moyenne fausse le dénominateur (points de jonction partagés),
+   une somme de pressions est aveugle aux fuseaux — seul l'écart LOCAL voit le
+   défaut, qu'une aire globale masque à ×1,01.
 4. ✅ **Persistance** — FAIT (2026-07-25). Schéma `v:3`, champ `order`
    OPTIONNEL ; à la lecture, `order = rec.order ?? rec.id` — l'id
    **ENREGISTRÉ**, jamais le nouveau (il vient d'être compacté).

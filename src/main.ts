@@ -2,7 +2,7 @@ import { AlphaFilter, Application, Graphics, MeshSimple, Rectangle, Texture } fr
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
-import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
+import { tessellateStroke, bakeSelfTest, type BrushOptions, type StrokeGeometry } from './tessellate'
 import { Camera } from './camera'
 import { setChunkClock } from './chunks'
 import { installNavigation } from './nav'
@@ -169,16 +169,26 @@ function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSi
 
 function tessOptionsFor(s: StrokeRec): BrushOptions {
   let mult = 1
-  let minR = 0.35
   let detail = Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6)
   if (s.locked) {
     mult = s.drawZoom / camera.zoom
-    if (mult < 1e-9) mult = 1e-9
+    // `!(mult >= 1e-9)` et non `mult < 1e-9` : la première forme attrape AUSSI
+    // NaN, que deux comparaisons `<`/`>` laissent passer intactes (il se
+    // propagerait ensuite jusqu'à des sommets NaN, sans la moindre erreur).
+    if (!(mult >= 1e-9)) mult = 1e-9
     else if (mult > 1e9) mult = 1e9
-    minR = 0.35 * mult
     detail = 1 // épaisseur constante à l'écran : finesse de base suffit
   }
-  return { ...s.brush, size: s.brush.size * mult, minRadius: minR, detail }
+  // THICKNESS LOCK : le facteur passe par `radiusScale`, PAS par `size`.
+  // `size` n'est pas qu'un facteur de rayon — il sert aussi de seuil à
+  // perfect-freehand (saut de longueur minimale) et de dénominateur à la
+  // récurrence de pression simulée. Le mettre à l'échelle déplaçait donc la
+  // ligne centrale et changeait la pression avec le zoom : le verrou était
+  // faux hors du zoom de dessin (mesuré 11 % d'écart de largeur à ×2, 26 % à
+  // ×10). Appliqué en fin de calcul du rayon, le facteur fait exactement ce
+  // que le verrou promet — épaisseur constante à l'écran — et les deux
+  // chemins (normal et rayon baké) coïncident au demi-ulp près.
+  return { ...s.brush, minRadius: 0.35, detail, radiusScale: mult }
 }
 
 function layoutStroke(s: StrokeRec): void {
@@ -2700,6 +2710,14 @@ window.addEventListener('keydown', (e) => {
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
   orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
+   * RÉELS du document : le bakage doit être neutre sur la géométrie, et
+   * neutraliser la déformation d'une découpe (leçons n°56 et 59). */
+  bake: (k = 12) =>
+    strokes
+      .filter((s) => !s.deleted && s.points.length >= 18)
+      .slice(0, 40)
+      .map((s) => ({ id: s.id, ...bakeSelfTest(s.points, s.brush, k) })),
   perf: () => {
     const out = { ...perf }
     perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0

@@ -116,8 +116,10 @@ sous-tranche courte à la fois, gatée :
      ENREGISTRÉ), compteur de document `nextOrder` (les ids se compactent au
      chargement, PAS les ordres → un trait neuf doit se poser DESSUS, pas au
      milieu), tri de `persist.init()` par `order` (3e site couplé) ;
-  3) pression BAKÉE par point à la découpe (rejouer la sim vitesse → largeur
-     effective → simulatePressure=false sur les morceaux) — fix déformation ;
+  3) FAIT (2026-07-25) — RAYON baké par point (`bakeRadius` + drapeau
+     `bakedRadius` : le chemin baké ne rappelle plus perfect-freehand du tout).
+     Le plan disait « pression » : insuffisant, écrit puis rejeté — la largeur
+     dépend AUSSI des fuseaux d'extrémité et du streamline (leçon n°59) ;
   4) morceaux à `order` hérité (parent.order + ε·i, ε ≳ 0,15 pour la profondeur
      D24, OU renormaliser) — fix dé-gommage/réordre ;
   5) réintégrer l'algo de découpe (branche tranche-3f : clip polyligne, bords
