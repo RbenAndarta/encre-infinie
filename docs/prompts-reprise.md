@@ -65,7 +65,44 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
-## ÉTAT ACTUEL (2026-07-25) — TEMPS 2 COMPLET, testé OK par Reda
+## ÉTAT ACTUEL (2026-07-26) — Temps 2 MERGÉ, chantier SÉLECTION ouvert
+
+- **`moteur-ordre` est MERGÉ sur `main`** (merge `--no-ff` b200a14, 14 commits :
+  gomme 4.1 + Temps 1 + les 5 sous-tranches du Temps 2). Feu vert de Reda du
+  2026-07-25. Dépôt LOCAL, aucun remote : rien à pousser.
+- Branche de travail COURANTE : **`selection-diverse`** (depuis `main`).
+- Les 3 questions de produit du Temps 2 sont TRANCHÉES par Reda :
+  **(a)** la sélection ne doit plus muter le document → **découpe DIFFÉRÉE**
+  (prochain chantier) ; **(b)** lasso auto-intersectant → **règle NON NULLE,
+  FAITE et VALIDÉE** (« c'est bon », 2026-07-26, d439352 + dbe5c57) ;
+  **(c)** `?legacy=1` gommes entières → **backlog assumé**.
+- Suite du cap après (a) : **sélection diverse** (lasso booléen Add/Remove/
+  Invert, Clipper2 candidat), puis **Vague 4 brosses** (4.2 → 4.7).
+
+### Deux défauts PRÉ-EXISTANTS mesurés en gatant (leçon n°62) — pas des régressions
+
+Tous deux A/B-prouvés antérieurs (en repassant `main.ts` en pair-impair, les
+chiffres sont rigoureusement identiques) :
+1. **Découper un SURLIGNEUR est VISIBLE** : 983 px différents à ×6, 1 342 à
+   ×40 ; la primitive seule ajoute une couture sombre (874 px dont 858 plus
+   sombres). La preuve « découpe INVISIBLE, 0 colonne sur 445 » avait été
+   faite sur une brosse OPAQUE et généralisée à tort.
+2. **Le garde anti-redécoupe FUIT sur document dense** : à 100 000 traits,
+   caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux
+   (16/14/12 avec la nouvelle règle). Défaut de PRÉCISION AU BORD ; la
+   découpe différée le ferme structurellement.
+
+### Rappels de banc re-payés le 2026-07-25 (rien de neuf, mais ça a coûté)
+
+- **Leçon n°46** : `innerHeight` est passé de 740 à 684 ENTRE deux évaluations
+  (bandeau d'automatisation Chrome), décalant de 28 px toutes les sondes
+  mémorisées en px écran → **tenir un banc dans UNE SEULE évaluation**.
+- **Leçon n°57** : sans épingler la caméra, deux passes du « même » lasso ne
+  portent pas sur la même géométrie.
+- **Leçon n°61** : mesurer à plusieurs paliers de zoom ET avec plusieurs
+  brosses (opaque ET translucide) — chaque axe peut invalider seul une preuve.
+
+## ÉTAT PRÉCÉDENT (2026-07-25) — TEMPS 2 COMPLET, testé OK par Reda
 
 - **Les 5 sous-tranches du Temps 2 sont FAITES et committées** sur
   `moteur-ordre` (512b072 → 44cc035). Reda a testé et dit « pour moi c'est ok

@@ -304,17 +304,44 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
   ordre PARTAGÉ par les morceaux — **leçon n°61** : des ordres distincts les
   séparent en profondeur et doublent le blend aux jonctions ; embouts de
   coupure ; garde anti-redécoupe ; relâché 3,5 s → 10,4 ms sur 100 000
-  traits). Découpe prouvée INVISIBLE (0 colonne différente sur 445).
-  **TEMPS 2 COMPLET — en attente du test manuel de Reda**, rien sur `main`.
-  3 points à lui faire juger : la sélection MUTE le document (pas d'undo
-  signalé à l'écran, Procreate ne fait pas ça) ; un lasso auto-intersectant
-  découpe là où on ne l'a pas voulu (pointInPoly pair-impair) ; `?legacy=1`
-  laisse les gommes entières. Détail : docs/moteur-ordre.md §5.
-- Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;
-  et sélection diverse (booléens) sur la fondation ordre. `docs/plan-vagues.md`.
-- `main` = **3E propre** (sélection = trait entier). 3F.1 revertée (leçon 56),
-  code sur `tranche-3f`. Deux deep-research faites (Apple Pencil ; sélection
-  partielle+gomme). REPRISE post-clear : `docs/prompts-reprise.md`.
+  traits). Découpe prouvée INVISIBLE sur brosse OPAQUE (0 colonne sur 445) —
+  **PAS sur un translucide**, voir le défaut pré-existant ci-dessous.
+  **TEMPS 2 COMPLET, TESTÉ OK par Reda le 2026-07-25 et MERGÉ sur `main`.**
+- **CHANTIER SÉLECTION (branche `selection-diverse`, ouverte 2026-07-25)** —
+  les 3 questions laissées ouvertes par le Temps 2 ont été tranchées par Reda :
+  - **(b) lasso auto-intersectant : FAIT et VALIDÉ** (« c'est bon », 2026-07-26,
+    commits d439352 + dbe5c57). `pointInPoly` passe de PAIR-IMPAIR à la règle
+    NON NULLE (nombre de tours) : une main qui referme en dépassant son point
+    de départ entourait une zone comptée DEUX fois, donc déclarée « dehors » —
+    depuis la découpe, ça TRANCHAIT les traits à des frontières fantômes.
+    Non-régression prouvée DANS le code (`__encre.polyRule()`) : sur polygone
+    SIMPLE les deux règles sont identiques, et l'intérieur ne peut que
+    GRANDIR (pair-impair dedans ⇒ non-nulle dedans), donc aucun morceau
+    perdu. Mesuré : 5 morceaux/2 sélectionnés → 3/1 ; 0 pixel différent sur
+    50 400 au zoom ×6 cadré sur la coupure (leçon n°61) ; 15,8 ms au relâché
+    sur 100 000 traits, ~7 % plus rapide.
+  - **(a) la sélection MUTE le document → tranché : DÉCOUPE DIFFÉRÉE**
+    (point 7 de docs/moteur-ordre.md). Un geste de sélection ne doit plus
+    rien muter ; la découpe n'a lieu qu'au premier geste qui l'exige
+    (déplacer, transformer, couper, copier, supprimer) — sémantique
+    Procreate. **PROCHAIN CHANTIER.**
+  - **(c) `?legacy=1` laisse les gommes entières → backlog assumé** (repli
+    de banc, décision Reda 2026-07-25).
+- **DEUX DÉFAUTS PRÉ-EXISTANTS MESURÉS en gatant (leçon n°62)**, tous deux
+  A/B-prouvés antérieurs au diff, à traiter plus tard :
+  - **découper un SURLIGNEUR est VISIBLE** (983 px différents à ×6, 1 342 à
+    ×40, plus une couture sombre par la primitive seule) — la preuve « 0
+    colonne sur 445 » avait été faite sur une brosse opaque puis généralisée ;
+  - **le garde anti-redécoupe FUIT sur document dense** : à 100 000 traits,
+    caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux
+    (16/14/12 avec la nouvelle règle). Défaut de PRÉCISION AU BORD ; la
+    découpe différée le ferme structurellement.
+- Puis : **sélection diverse** (lasso booléen Add/Remove/Invert, Clipper2
+  candidat) sur la fondation ordre, puis **Vague 4 brosses** (4.2 Pressure
+  Graph → … → 4.7), ordre validé Reda. `docs/plan-vagues.md`.
+- `main` = **Temps 2 complet mergé** + règle non nulle après feu vert.
+  3F.1 revertée (leçon 56), code sur `tranche-3f`. Deux deep-research faites
+  (Apple Pencil ; sélection partielle+gomme). REPRISE : `docs/prompts-reprise.md`.
 
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
