@@ -1,6 +1,7 @@
-# Prompt de reprise — chantier moteur-ordre (Temps 2) puis suite
+# Prompt de reprise — moteur-ordre TERMINÉ, suite du cap
 
-> Mis à jour 2026-07-22 (après revert de 3F.1 + fondation moteur-ordre Temps 1).
+> Mis à jour 2026-07-25 : le chantier MOTEUR-ORDRE (Temps 1 + Temps 2 complet)
+> est FAIT et testé OK par Reda. Voir « ÉTAT ACTUEL ».
 > Après un `/clear` : dire « exécute docs/prompts-reprise.md » (ou coller le
 > PROMPT DE REPRISE ci-dessous). CLAUDE.md + la mémoire projet se rechargent
 > tout seuls ; le reste est dans les docs.
@@ -55,14 +56,55 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
 
 - `main` = dernier état VALIDÉ par Reda = **3E propre** (sélection = trait
   ENTIER, validée). Ni découpe partielle, ni gomme 4.1 dessus.
-- `moteur-ordre` = branche de travail COURANTE (depuis main) = 3E + **gomme 4.1**
-  (vraie brosse, banc vert, à gater) + **moteur-ordre Temps 1** (order ≠ id,
-  bit-identique, vérifié). C'est ici qu'on code Temps 2.
+- `moteur-ordre` = branche de travail COURANTE (depuis main), **13 commits
+  d'avance**, TESTÉE OK par Reda le 2026-07-25 : 3E + **gomme 4.1** (vraie
+  brosse) + **moteur-ordre Temps 1** (order ≠ id, bit-identique) + **Temps 2
+  complet** (les 5 sous-tranches, découpe au lasso incluse). Merge sur `main`
+  à proposer à Reda — c'est la première tâche de la reprise.
 - `tranche-3f` (tag `tranche-3f-ok`) = code de la découpe partielle 3F.1
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
-## ÉTAT ACTUEL (2026-07-22)
+## ÉTAT ACTUEL (2026-07-25) — TEMPS 2 COMPLET, testé OK par Reda
+
+- **Les 5 sous-tranches du Temps 2 sont FAITES et committées** sur
+  `moteur-ordre` (512b072 → 44cc035). Reda a testé et dit « pour moi c'est ok
+  côté test » le 2026-07-25. La branche est donc VALIDÉE ; reste à décider du
+  merge sur `main` (voir « Première chose à faire » ci-dessous).
+- Les deux bugs qui avaient fait REVERTER la 3F.1 (leçon n°56) sont morts et
+  prouvés au pixel : la déformation en pâtés (rayon baké, point 3) et le
+  dé-gommage (`order` hérité, point 4, avec contre-preuve). La découpe au
+  lasso est mesurée INVISIBLE (0 colonne différente sur 445).
+- **5 leçons nouvelles, 57 à 61**, toutes attrapées AVANT commit par la garde
+  ou par le banc. La plus structurante : **n°61 — une sonde à un seul niveau
+  de zoom ne prouve rien sur un moteur à LOD** (j'ai réfuté à tort une
+  prédiction juste de la garde en mesurant à zoom 1).
+- Correctifs de bord livrés au passage : le **verrou d'épaisseur** ne
+  verrouillait rien (±205 % de dérive, leçon n°60) — corrigé, c'est un
+  changement d'apparence ; `persist.init()` triait par `id` (3e site couplé).
+- **3 questions de PRODUIT en attente de Reda** (aucune n'est un bug), détail
+  en fin du §5 de `docs/moteur-ordre.md` : (a) un geste de SÉLECTION mute
+  désormais le document et pousse un pas d'undo que rien à l'écran ne signale
+  — Procreate ne fait pas ça ; (b) un lasso AUTO-INTERSECTANT (fréquent à main
+  levée) découpe là où on ne l'a pas voulu (`pointInPoly` est pair-impair, le
+  remède est une règle non-nulle) ; (c) `?legacy=1` laisse les gommes entières
+  pendant que l'encre est découpée.
+- **Bug PRÉ-EXISTANT documenté, non corrigé** (accord Reda : après le
+  chantier) : à la **fusion vers le bas**, la gomme du calque du haut mord
+  l'encre du calque du bas. Reproduit au banc, et reproduit AUSSI sans le
+  diff — protocole dans `docs/moteur-ordre.md` §4.
+
+### Première chose à faire à la reprise
+
+1. Demander à Reda s'il veut **merger `moteur-ordre` sur `main`** (13 commits :
+   gomme 4.1 + Temps 1 + les 5 du Temps 2). Son feu vert de test porte sur
+   l'état de la branche.
+2. Puis trancher les 3 questions de produit ci-dessus.
+3. Puis la suite du cap : **sélection diverse** (lasso booléen Add/Remove/
+   Invert — Clipper2 reste le candidat) ou **Vague 4 brosses** (4.2 Pressure
+   Graph → 4.7). Ordre validé par Reda le 2026-07-22.
+
+## ÉTAT PRÉCÉDENT (2026-07-22, archive)
 
 - **3F.1 (découpe partielle) REVERTÉE** de main : Reda a vu sur son canvas 2 bugs
   de fond (leçon n°56) — (a) découper un tracé à pression SIMULÉE le DÉFORME en
@@ -88,10 +130,14 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
 ```
 Projet Encre Infinie (canvas infini de dessin, PixiJS v8). Reprise après clear.
 
-Recharge le contexte : lis docs/moteur-ordre.md (LE plan technique du chantier
-en cours), CLAUDE.md, docs/lecons-erreurs.md (surtout leçon 56), docs/passation-
-opus.md, docs/prompts-reprise.md (dont la section « Modèle & délégation »).
-Mémoire projet déjà chargée.
+Recharge le contexte : lis docs/prompts-reprise.md EN ENTIER (surtout « ÉTAT
+ACTUEL » et « Première chose à faire à la reprise »), CLAUDE.md,
+docs/lecons-erreurs.md (leçons 56 à 61), docs/moteur-ordre.md (le chantier est
+TERMINÉ — lis-le pour comprendre l'existant, pas pour le refaire),
+docs/passation-opus.md. Mémoire projet déjà chargée.
+
+⚠️ Le chantier moteur-ordre est FINI et je l'ai testé. Ne le recommence pas.
+Commence par me demander si on merge `moteur-ordre` sur `main`.
 
 Modèle : détecte ton mode (cf. « Modèle & délégation »).
 - Si tu tournes sur OPUS (MODE A, recommandé) : tu CODES en direct en appliquant
@@ -106,8 +152,11 @@ Branche de travail : `moteur-ordre` (vérifie : git branch --show-current ; sino
 git checkout moteur-ordre). État : Temps 1 FAIT (order ≠ id, bit-identique). Ne
 PAS re-router l'ordre — c'est fait et prouvé.
 
-Chantier : MOTEUR-ORDRE TEMPS 2 (docs/moteur-ordre.md §« Temps 2 »), une
-sous-tranche courte à la fois, gatée :
+⚠️ Le chantier MOTEUR-ORDRE est TERMINÉ et testé OK par moi (2026-07-25). Ne
+le recommence pas. Lis « ÉTAT ACTUEL » plus haut : ta première tâche est de me
+demander si on merge `moteur-ordre` sur `main`, puis de trancher les 3
+questions de produit laissées ouvertes. Historique des 5 sous-tranches, pour
+mémoire :
   1) FAIT (2026-07-25) — tri-ordre / lookup-id séparés aux 2 sites couplés :
      nouveau `src/order.ts` (contrat point-fixe d'`order`, tri par comparateur
      pour la recuisson, tri par base pour les tuiles, repli compté). Preuve de
