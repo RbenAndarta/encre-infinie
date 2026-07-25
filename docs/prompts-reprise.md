@@ -126,9 +126,14 @@ sous-tranche courte à la fois, gatée :
      réglé, prouvé au pixel avec contre-preuve. Défaut restant, pour le 5) :
      COUTURE plus claire aux jonctions d'un SURLIGNEUR (embout plat → le
      disque du point de coupure disparaît) ;
-  5) réintégrer l'algo de découpe (branche tranche-3f : clip polyligne, bords
-     francs, op `split`) avec order hérité + pression bakée. Évaluer Clipper2
-     (WASM/JS) pour le clip robuste + la future sélection booléenne.
+  5) FAIT (2026-07-25) — découpe au lasso : clip de la polyligne BAKÉE, ordre
+     PARTAGÉ par les morceaux (leçon n°61), embouts de coupure, garde
+     anti-redécoupe, relâché ramené de 3,5 s à 10,4 ms sur 100 000 traits.
+     Découpe prouvée INVISIBLE (0 colonne différente sur 445).
+     TEMPS 2 COMPLET → **en attente du test manuel de Reda** (gate-etape),
+     rien n'est mergé sur `main`. Trois points à lui faire juger, listés en
+     fin du §5 de docs/moteur-ordre.md. Clipper2 reste le candidat pour la
+     sélection booléenne (Add/Remove/Invert), pas nécessaire à cette tranche.
 
 Méthode obligatoire (inchangée) : banc ?seed=1 (jamais mon canvas), ?seed=100000
 non-régression bit-identique tant que rien n'est découpé, protocole docs/

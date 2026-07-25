@@ -299,11 +299,17 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
   FINALE, et tout banc de tracé doit contenir un DÉPART LENT).
   Sous-tranche 4 FAITE : **`order` HÉRITÉ** par les morceaux
   (`allocateSplitOrders` + primitive `splitStroke` + op d'historique `split`)
-  — dé-gommage réglé, prouvé au pixel AVEC contre-preuve. Reste **5/5** :
-  réintégrer la découpe au lasso (algo sur `tranche-3f`) + corriger la COUTURE
-  des surligneurs aux jonctions (embout plat → le disque du point de coupure
-  disparaît ; alpha −35 sur ~24 px, linéaire en nombre de coupures).
-  Branche `moteur-ordre`, gaté par test Reda.
+  — dé-gommage réglé, prouvé au pixel AVEC contre-preuve.
+  Sous-tranche 5 FAITE : **découpe au lasso** (clip de la polyligne BAKÉE,
+  ordre PARTAGÉ par les morceaux — **leçon n°61** : des ordres distincts les
+  séparent en profondeur et doublent le blend aux jonctions ; embouts de
+  coupure ; garde anti-redécoupe ; relâché 3,5 s → 10,4 ms sur 100 000
+  traits). Découpe prouvée INVISIBLE (0 colonne différente sur 445).
+  **TEMPS 2 COMPLET — en attente du test manuel de Reda**, rien sur `main`.
+  3 points à lui faire juger : la sélection MUTE le document (pas d'undo
+  signalé à l'écran, Procreate ne fait pas ça) ; un lasso auto-intersectant
+  découpe là où on ne l'a pas voulu (pointInPoly pair-impair) ; `?legacy=1`
+  laisse les gommes entières. Détail : docs/moteur-ordre.md §5.
 - Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;
   et sélection diverse (booléens) sur la fondation ordre. `docs/plan-vagues.md`.
 - `main` = **3E propre** (sélection = trait entier). 3F.1 revertée (leçon 56),

@@ -102,48 +102,34 @@ export function nextOrderAbove(order: number, strokes: StrokeRec[]): number {
  * ORDRES DES MORCEAUX D'UNE DÉCOUPE (moteur-ordre Temps 2, point 4 — LE fix du
  * dé-gommage, leçon n°56).
  *
- * Le premier morceau garde EXACTEMENT l'`order` du parent ; les suivants se
- * glissent juste au-dessus, sans jamais atteindre le trait qui suit. Tout ce
- * qui référençait la place du parent continue donc de fonctionner : une gomme
+ * Tous les morceaux gardent EXACTEMENT l'`order` du parent. Tout ce qui
+ * référençait sa place continue donc de fonctionner à l'identique : une gomme
  * d'`order` supérieur mord toujours les morceaux (plus de dé-gommage), un
  * trait qui recouvrait le parent le recouvre encore.
  *
- * Deux contraintes, de natures différentes :
- * - **ordre de PEINTURE** (translucides, flux ordonné — leçon n°41) : il suffit
- *   que les `order` soient DISTINCTS, donc espacés d'au moins `1/ORDER_UNIT` ;
- * - **ordre de PROFONDEUR** (opaque et gomme, depth buffer) : deux traits qui
- *   SE RECOUVRENT doivent être séparés d'au moins ~0,15 (le pas de profondeur
- *   vaut 8e-7 par unité d'`order`, soit ~6,7 quanta du D24 — leçon n°42).
- *   Les morceaux d'un MÊME parent sont disjoints : ils n'ont pas besoin d'être
- *   séparés en profondeur. Le risque serait entre morceaux de parents
- *   DIFFÉRENTS — d'où l'étalement borné à la MOITIÉ de l'espace libre, qui
- *   laisse toujours ≥ 0,5 entre deux familles voisines, soit 3× la marge.
+ * **Pourquoi un ordre PARTAGÉ et non un étalement** (leçon n°61) : les
+ * morceaux voisins se RECOUVRENT au point de jonction (disque de rayon `r`).
+ * Or l'`order` pilote la profondeur, et c'est le depth buffer qui empêche un
+ * trait translucide de s'auto-assombrir — tous ses fragments partagent une
+ * profondeur, donc `LESS` rejette les recouvrements. Donner des `order`
+ * DISTINCTS aux morceaux les sépare en profondeur : leurs recouvrements se
+ * blendent alors deux fois et chaque coupure laisse un demi-disque plus
+ * sombre (mesuré : alpha 29 → 45 sur un surligneur, +55 %, visible à l'œil au
+ * zoom de travail). Un ordre partagé les remet dans le régime d'un trait
+ * unique — ce qu'ils sont moralement.
  *
- * Épuisement (plus de place pour des `order` distincts) : SIGNALÉ et compté,
- * jamais silencieux (leçon n°30). Les morceaux excédentaires partagent alors
- * l'ordre du dernier — dégradation bornée et visible, pas une corruption.
+ * L'ordre de PEINTURE des translucides est préservé sans les distinguer : les
+ * tris d'empilement sont stables (ES2019 pour `Array.sort`, tri par base pour
+ * les tuiles) et les morceaux sont insérés dans l'ordre du tracé.
+ *
+ * `nextOrder` n'est plus utilisé, mais reste au contrat : il redeviendra
+ * nécessaire le jour où l'on voudra réordonner un morceau isolément (ce que
+ * Procreate ne permet pas non plus à l'intérieur d'un tracé).
  */
-export function allocateSplitOrders(parentOrder: number, count: number, nextOrder: number): number[] {
+export function allocateSplitOrders(parentOrder: number, count: number, _nextOrder: number): number[] {
   const out: number[] = []
-  if (count <= 0) return out
-  const q = 1 / ORDER_UNIT
-  const room = Math.max(0, (nextOrder - parentOrder) / 2)
-  // Pas quantifié sur la grille du contrat, au moins un cran.
-  let step = count > 1 ? Math.floor((room / (count - 1)) * ORDER_UNIT) / ORDER_UNIT : 0
-  if (count > 1 && step < q) step = q
-  const maxIndex = count > 1 ? Math.floor(room / step) : 0
-  if (count - 1 > maxIndex) splitCrowded += count - 1 - maxIndex
-  for (let i = 0; i < count; i++) {
-    const k = Math.min(i, maxIndex)
-    out.push(quantizeOrder(parentOrder + k * step))
-  }
+  for (let i = 0; i < count; i++) out.push(parentOrder)
   return out
-}
-
-/** Morceaux ayant dû partager un `order` faute de place (doit rester à 0). */
-let splitCrowded = 0
-export function splitCrowdedCount(): number {
-  return splitCrowded
 }
 
 /**

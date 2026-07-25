@@ -26,8 +26,6 @@ import {
   orderSortSelfTest,
   orderFallbackCount,
   allocateSplitOrders,
-  nextOrderAbove,
-  splitCrowdedCount,
 } from './order'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
@@ -587,8 +585,15 @@ const nav = installNavigation(surface, camera, {
 })
 
 // --- historique (undo/redo illimité) ---
+/** Un morceau à créer : ses points bakés + la nature de ses deux bouts. */
+interface SplitPiece {
+  points: Float32Array
+  capStart: boolean
+  capEnd: boolean
+}
+
 /**
- * DÉCOUPE (moteur-ordre Temps 2, points 3+4) : remplace un trait par N
+ * DÉCOUPE (moteur-ordre Temps 2, points 3+4+5) : remplace un trait par N
  * morceaux, l'original passant `deleted` (jamais détruit → l'undo est
  * bit-exact). C'est la SEULE primitive de découpe ; la géométrie des morceaux
  * lui est fournie par l'appelant (découpe au lasso en 5/5, par index au banc).
@@ -610,15 +615,25 @@ const nav = installNavigation(surface, camera, {
  * monter les morceaux AVANT de retirer l'original ne laisse ni double encre ni
  * trou d'une frame — tout se joue dans la même tâche JS, sans rAF intercalé.
  */
-function splitStroke(s: StrokeRec, pieces: Float32Array[]): number[] {
-  const orders = allocateSplitOrders(s.order, pieces.length, nextOrderAbove(s.order, strokes))
-  const brush = bakedBrush(s.brush)
+function splitStroke(s: StrokeRec, pieces: SplitPiece[]): number[] {
+  // `nextOrderAbove` n'est PLUS appelé : les morceaux partagent l'ordre du
+  // parent, donc aucun créneau à chercher. C'était un balayage O(traits) PAR
+  // TRAIT DÉCOUPÉ, sur le même relâché de lasso que le reste du travail.
+  const orders = allocateSplitOrders(s.order, pieces.length, 0)
+  const base = bakedBrush(s.brush)
   const ids: number[] = []
   for (let i = 0; i < pieces.length; i++) {
-    const pts = pieces[i]!
+    const piece = pieces[i]!
+    const pts = piece.points
     // `pts` compte des FLOATS, pas des points : 6 floats = 2 points, le
     // minimum pour un morceau qui a une longueur.
     if (pts.length < 6) continue
+    // Un bout COUPÉ n'est pas une extrémité de tracé : l'embout plat ne doit
+    // pas y supprimer son disque, sinon chaque coupure laisse une couture.
+    const brush =
+      piece.capStart && piece.capEnd
+        ? base
+        : { ...base, capStart: piece.capStart, capEnd: piece.capEnd }
     // Le repère d'un trait est relatif à SON premier point : on rebase.
     const fx = pts[0]!
     const fy = pts[1]!
@@ -868,11 +883,108 @@ function pointInPoly(px: number, py: number, poly: number[]): boolean {
   return inside
 }
 
-function strokeToScreen(s: StrokeRec, i: number): [number, number] {
-  const sc = camera.zoom / s.drawZoom
-  const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-  const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
-  return [sx + s.points[i * 3]! * sc, sy + s.points[i * 3 + 1]! * sc]
+/** Polygone de lasso (px ÉCRAN) → repère LOCAL d'un trait (px de dessin). */
+function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
+  const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+  const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  const inv = s.drawZoom / camera.zoom
+  const out = new Array<number>(poly.length)
+  for (let i = 0; i < poly.length; i += 2) {
+    out[i] = (poly[i]! - osx) * inv
+    out[i + 1] = (poly[i + 1]! - osy) * inv
+  }
+  return out
+}
+
+/** Paramètres t ∈ (0,1) le long du segment AB où il croise un bord du polygone,
+ * triés. Bord semi-ouvert côté polygone (u ∈ [0,1)) pour ne pas compter deux
+ * fois un croisement tombant sur un sommet partagé. */
+function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: number[]): number[] {
+  const ts: number[] = []
+  const rx = bx - ax
+  const ry = by - ay
+  const m = poly.length / 2
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const cx = poly[j * 2]!
+    const cy = poly[j * 2 + 1]!
+    const sx = poly[i * 2]! - cx
+    const sy = poly[i * 2 + 1]! - cy
+    const denom = rx * sy - ry * sx
+    if (denom === 0) continue // parallèle
+    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
+    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
+    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) ts.push(t)
+  }
+  ts.sort((p, q) => p - q)
+  return ts
+}
+
+/** Un tronçon issu de la découpe. `capStart`/`capEnd` disent si l'extrémité
+ * correspondante est une VRAIE extrémité du tracé d'origine (true) ou une
+ * COUPURE (false) — l'embout plat en dépend, sans quoi chaque coupure laisse
+ * une couture. */
+interface ClipRun {
+  points: Float32Array
+  inside: boolean
+  capStart: boolean
+  capEnd: boolean
+}
+
+/**
+ * Découpe une polyligne BAKÉE (triplets x, y, RAYON) contre le polygone de
+ * lasso, dans le repère local du trait. Renvoie les tronçons DANS L'ORDRE du
+ * tracé ; le rayon est INTERPOLÉ aux coupures, ce qui est exactement la bonne
+ * grandeur à interpoler depuis le bakage (point 3) — c'est la raison pour
+ * laquelle on clippe les points bakés et non les points bruts.
+ *
+ * Robuste aux lassos concaves : chaque tronçon est classé par son point
+ * MILIEU, jamais par une parité de croisements qui dériverait.
+ */
+function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
+  const n = baked.length / 3
+  const runs: ClipRun[] = []
+  if (n < 2) return runs
+  // 1) Points de rupture ordonnés : sommets de la polyligne + croisements.
+  const bp: number[] = [baked[0]!, baked[1]!, baked[2]!]
+  for (let i = 1; i < n; i++) {
+    const ax = baked[(i - 1) * 3]!
+    const ay = baked[(i - 1) * 3 + 1]!
+    const ar = baked[(i - 1) * 3 + 2]!
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    const br = baked[i * 3 + 2]!
+    for (const t of segPolyCrossings(ax, ay, bx, by, polyLocal)) {
+      bp.push(ax + (bx - ax) * t, ay + (by - ay) * t, ar + (br - ar) * t)
+    }
+    bp.push(bx, by, br)
+  }
+  const m = bp.length / 3
+  if (m < 2) return runs
+  // 2) Chaque tronçon (bp[k-1] → bp[k]) est entièrement dedans ou dehors : on
+  //    classe par milieu et on fusionne les tronçons de même classe. Le point
+  //    de coupure est PARTAGÉ (termine une suite, démarre la suivante) — sans
+  //    quoi il resterait un trou de la largeur du trait.
+  let run: number[] = [bp[0]!, bp[1]!, bp[2]!]
+  let runIn = pointInPoly((bp[0]! + bp[3]!) / 2, (bp[1]! + bp[4]!) / 2, polyLocal)
+  let capStart = true // la 1re suite démarre à la vraie extrémité du tracé
+  for (let k = 1; k < m; k++) {
+    const x = bp[k * 3]!
+    const y = bp[k * 3 + 1]!
+    const r = bp[k * 3 + 2]!
+    const px = bp[(k - 1) * 3]!
+    const py = bp[(k - 1) * 3 + 1]!
+    const midIn = pointInPoly((px + x) / 2, (py + y) / 2, polyLocal)
+    if (midIn === runIn) {
+      run.push(x, y, r)
+    } else {
+      if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: false })
+      run = [px, py, bp[(k - 1) * 3 + 2]!, x, y, r]
+      runIn = midIn
+      capStart = false
+    }
+  }
+  if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: true })
+  return runs
 }
 
 function selectionCandidates(poly: number[]): StrokeRec[] {
@@ -900,7 +1012,22 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 
 function selectByLasso(poly: number[]): void {
   clearSelection()
-  for (const s of selectionCandidates(poly)) {
+  const splitGroups: { origId: number; pieceIds: number[] }[] = []
+  // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
+  let polyX0 = Infinity
+  let polyY0 = Infinity
+  let polyX1 = -Infinity
+  let polyY1 = -Infinity
+  for (let i = 0; i < poly.length; i += 2) {
+    if (poly[i]! < polyX0) polyX0 = poly[i]!
+    if (poly[i]! > polyX1) polyX1 = poly[i]!
+    if (poly[i + 1]! < polyY0) polyY0 = poly[i + 1]!
+    if (poly[i + 1]! > polyY1) polyY1 = poly[i + 1]!
+  }
+  // Copie : en legacy, `selectionCandidates` renvoie la liste VIVANTE
+  // `mounted`, où `splitStroke` pousse les morceaux — sans copie, ils seraient
+  // re-parcourus comme candidats et redécoupés (piège hérité de la 3F.1).
+  for (const s of selectionCandidates(poly).slice()) {
     // Portée du lasso : le GROUPE de calques sélectionnés (Primary +
     // Secondary), pour que la transformation s'applique à tous — spec
     // Procreate §Organize. Le dessin et la gomme restent, eux, sur le seul
@@ -918,23 +1045,83 @@ function selectByLasso(poly: number[]): void {
     if (s.erase && !useChunks) continue
     if (!stack.visibleById(s.layerId)) continue
     const n = s.points.length / 3
-    const step = Math.max(1, Math.floor(n / 10))
-    for (let i = 0; i < n; i += step) {
-      const [sx, sy] = strokeToScreen(s, i)
-      if (pointInPoly(sx, sy, poly)) {
-        selected.add(s)
-        if (!s.erase) {
-          if (s.mesh) s.mesh.alpha = 0.55
-          if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
-        }
-        break
-      }
+    // Classification dedans/dehors en px ÉCRAN, contre le polygone d'origine.
+    //
+    // Deux précautions de coût, parce que ce balayage tourne sur TOUS les
+    // candidats (jusqu'à 20 000, filtre par bbox) au relâché du lasso :
+    // - **rejet par la bbox du polygone d'abord** : hors bbox ⇒ hors polygone,
+    //   c'est une implication, pas une approximation. Sans elle, un trait
+    //   entièrement DEHORS — le cas majoritaire — ne sort jamais en avance et
+    //   paie `points × sommets du lasso` (mesuré jusqu'à 3,5 s de gel sur un
+    //   document dense : un lasso à main levée fait ~300 sommets) ;
+    // - classification en ÉCRAN, donc **pas de copie du polygone par
+    //   candidat** (elle coûtait ~96 Mo transitoires par geste). Le repère
+    //   local n'est calculé que pour les traits À CHEVAL, qui seuls clippent.
+    const sc = camera.zoom / s.drawZoom
+    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    let anyIn = false
+    let anyOut = false
+    for (let i = 0; i < n; i++) {
+      const px = osx + s.points[i * 3]! * sc
+      const py = osy + s.points[i * 3 + 1]! * sc
+      if (px < polyX0 || px > polyX1 || py < polyY0 || py > polyY1) anyOut = true
+      else if (pointInPoly(px, py, poly)) anyIn = true
+      else anyOut = true
+      if (anyIn && anyOut) break
     }
+    if (!anyIn) continue // entièrement dehors
+    if (!anyOut || n < 2) {
+      // entièrement dedans (ou trait d'un seul point) → sélection ENTIÈRE
+      tintSelected(s)
+      continue
+    }
+    // À CHEVAL → découpe. On clippe les points BAKÉS : le rayon y est déjà figé
+    // (point 3), donc les morceaux gardent la largeur exacte du parent et le
+    // rayon s'interpole proprement à la coupure.
+    const polyLocal = polyToStrokeLocal(s, poly)
+    const runs = clipBakedByPoly(bakeRadius(s.points, s.brush), polyLocal)
+    // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
+    // Sans ce garde, REJOUER le même lasso re-découpe à l'infini — les bouts
+    // d'un morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
+    // `pointInPoly` est un tirage à pile ou face en flottant : le morceau se
+    // déclare « à cheval », le clip ne trouve aucun croisement, et on
+    // remplaçait quand même le trait par une copie de lui-même (ids neufs, op
+    // d'historique, écriture disque, et bouts coupés repassés en extrémités
+    // → changement d'apparence). Sélectionner puis re-sélectionner est un
+    // geste courant. Ce garde couvre aussi le cas « aucune suite intérieure ».
+    if (runs.length < 2 || !runs.some((r) => r.inside)) {
+      tintSelected(s)
+      continue
+    }
+    const pieceIds = splitStroke(s, runs)
+    if (pieceIds.length === 0) {
+      tintSelected(s)
+      continue
+    }
+    for (let i = 0; i < pieceIds.length; i++) {
+      if (runs[i]!.inside) tintSelected(strokes[pieceIds[i]!]!)
+    }
+    splitGroups.push({ origId: s.id, pieceIds })
+  }
+  if (splitGroups.length > 0) {
+    history.push({ type: 'split', groups: splitGroups })
+    persist.schedulePending()
+    camera.dirty = true
   }
   // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
   selOriginal.clear()
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
+}
+
+/** Ajoute un trait à la sélection et le teinte (jamais une gomme : invisible
+ * par nature, mais elle fait bien partie de la sélection — leçon n°53). */
+function tintSelected(s: StrokeRec): void {
+  selected.add(s)
+  if (s.erase) return
+  if (s.mesh) s.mesh.alpha = 0.55
+  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
 }
 
 /**
@@ -2778,8 +2965,6 @@ window.addEventListener('keydown', (e) => {
     composite: stack.isComposite,
     /** Replis du tri d'empilement (moteur-ordre) : doit rester à 0. */
     orderFallbacks: orderFallbackCount(),
-    /** Morceaux ayant dû partager un `order` faute de place : doit rester à 0. */
-    splitCrowded: splitCrowdedCount(),
     /** Compteur d'ordre du document, et sa consommation du PLANCHER DE
      * PROFONDEUR (`Chunk.depthFor` sature vers 1,2 M d'unités d'`order`).
      * On mesure `nextOrder` en absolu, pas son écart avec `strokes.length` :
@@ -2807,9 +2992,10 @@ window.addEventListener('keydown', (e) => {
     const n = baked.length / 3
     if (n < 2 || k < 2) return null
     const per = Math.max(2, Math.ceil(n / k))
-    const pieces: Float32Array[] = []
+    const pieces: SplitPiece[] = []
     for (let a = 0; a + 1 < n; a += per) {
-      pieces.push(baked.slice(a * 3, Math.min(n, a + per + 1) * 3))
+      const fin = Math.min(n, a + per + 1)
+      pieces.push({ points: baked.slice(a * 3, fin * 3), capStart: a === 0, capEnd: fin >= n })
     }
     const ids = splitStroke(s, pieces)
     if (ids.length > 0) {

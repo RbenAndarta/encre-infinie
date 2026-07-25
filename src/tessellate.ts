@@ -31,6 +31,19 @@ export interface BrushOptions {
   /** Embout : 'round' (défaut) ou 'flat' (rectangulaire, façon marqueur). */
   tip?: 'round' | 'flat'
   /**
+   * Ce bout est-il une VRAIE extrémité de tracé (défaut) ou une COUPURE ?
+   * Ne concerne que l'embout `flat`, qui traite une extrémité en supprimant
+   * son disque et en prolongeant le quad en cap carré. À une coupure, ce
+   * traitement laisse une COUTURE : le disque qui existait au point de
+   * jonction disparaît des DEUX côtés, et le surligneur y perd ~35 d'alpha
+   * sur ~24 px (mesuré, linéaire en nombre de coupures). Un bout coupé garde
+   * donc son disque et ne reçoit pas de cap : les deux morceaux se raccordent
+   * exactement comme le tracé d'origine. Même esprit que le fuseau, que le
+   * bakage du rayon (point 3) neutralise déjà.
+   */
+  capStart?: boolean
+  capEnd?: boolean
+  /**
    * Le 3e canal des points est le RAYON (px de dessin, échelle 1), et non la
    * pression : les points SONT la ligne centrale. La passe 1 les prend tels
    * quels — ni streamline, ni pression, ni fuseau (cf. `bakeRadius`).
@@ -631,6 +644,23 @@ export function tessellateStroke(
   const pos = scratchPos
   const idx = scratchIdx
   const flat = opts.tip === 'flat'
+  /**
+   * Bouts COUPÉS (découpe au lasso) : un bout tranché n'est pas une extrémité
+   * de tracé. Il garde donc son disque et ne reçoit PAS de cap carré — le
+   * traitement d'extrémité de l'embout plat y laisserait une couture (−35
+   * d'alpha sur un surligneur, mesuré).
+   *
+   * Les deux morceaux voisins dessinent chacun leur disque au point de
+   * jonction, et ça ne double PAS l'encre : ils partagent l'`order` du parent
+   * (cf. `allocateSplitOrders`), donc la même profondeur, donc `LESS` rejette
+   * le second exactement comme il rejette les auto-recouvrements d'un trait
+   * unique. Ne supprimer qu'un des deux disques ferait perdre son embout au
+   * morceau une fois DÉPLACÉ (fin tronquée à plat, asymétrique).
+   */
+  const cutStart = opts.capStart === false
+  const cutEnd = opts.capEnd === false
+  const flatStart = flat && !cutStart
+  const flatEnd = flat && !cutEnd
   let v = 0
   let ii = 0
 
@@ -645,7 +675,14 @@ export function tessellateStroke(
     // toutes les épaisseurs et tous les niveaux de zoom.
     // Embout plat : pas de disque aux extrémités (le quad est prolongé en
     // cap carré à la place) — le rendu marqueur du surligneur.
-    const skipDisk = flat && (i === 0 || i === m - 1) && m > 1
+    // Disque de fin sauté dès que l'embout est PLAT — vraie extrémité (cap
+    // carré à la place) comme bout coupé (le disque de départ du morceau
+    // suivant le fournit : exactement un par jonction, mesuré meilleur que
+    // deux, qui assombrissent de +35). Un embout ROND, lui, ne saute jamais
+    // rien : un morceau détaché puis DÉPLACÉ garde ainsi son bout arrondi au
+    // lieu de finir tronqué à plat, et le double disque y est gratuit
+    // (même `order` ⇒ même profondeur ⇒ rejet par `LESS`).
+    const skipDisk = ((i === 0 && flatStart) || (i === m - 1 && flat)) && m > 1
     if (!skipDisk) {
       const c = v
       pos[v * 2] = x
@@ -673,12 +710,13 @@ export function tessellateStroke(
       const dy0 = y2 - y1
       const len0 = Math.hypot(dx0, dy0)
       if (flat && len0 > 0.0005) {
-        // caps carrés : le premier/dernier quad déborde d'un demi-rayon
-        if (i === 0) {
+        // caps carrés : le premier/dernier quad déborde d'un demi-rayon —
+        // seulement aux VRAIES extrémités, jamais à une coupure.
+        if (i === 0 && flatStart) {
           x1 -= (dx0 / len0) * r
           y1 -= (dy0 / len0) * r
         }
-        if (i === m - 2) {
+        if (i === m - 2 && flatEnd) {
           const r2f = subR[i + 1]!
           x2 += (dx0 / len0) * r2f
           y2 += (dy0 / len0) * r2f

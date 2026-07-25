@@ -269,11 +269,55 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
    ma première mesure ne relevait que les écarts négatifs, donc elle n'aurait
    pas su départager. Toujours relever les deux signes.
 
-5. **Découpe** (reprend l'algo de `tranche-3f`, tag `tranche-3f-ok`) : clip de la
-   polyligne contre le lasso, bords francs (taper coupé aux coupures), op
-   d'historique `split` bit-exacte — MAIS morceaux avec `order` hérité (pas id
-   neuf) + pression bakée. → dé-gommage réglé (morceaux gardent `order` <
-   gomme), plus de déformation.
+5. ✅ **Découpe au lasso** — FAIT (2026-07-25). Clip de la polyligne BAKÉE
+   (x, y, RAYON) contre le lasso : le rayon s'interpole à la coupure, ce qui
+   est la bonne grandeur depuis le point 3. Un trait à cheval est remplacé par
+   ses morceaux ; seuls ceux de l'INTÉRIEUR entrent dans la sélection. Op
+   d'historique `split` bit-exacte.
+
+   **Preuve principale** : profil complet du trait (22 px de haut × 890 px de
+   long) comparé avant/après une découpe en 3 → **0 colonne différente sur
+   445**. La découpe est rigoureusement invisible.
+
+   Trois défauts trouvés et corrigés en route :
+   - **ordre PARTAGÉ, pas étalé** (leçon n°61) : des `order` distincts séparent
+     les morceaux en PROFONDEUR, et leurs recouvrements de jonction se blendent
+     alors deux fois — demi-disque plus sombre à chaque coupure (+55 % d'alpha
+     sur un surligneur). Le partage les remet dans le régime d'un trait unique,
+     où le depth buffer rejette les auto-recouvrements ;
+   - **embout de coupure** : un bout tranché n'est pas une extrémité. L'embout
+     plat y supprimait son disque des DEUX côtés → couture plus claire (−35).
+     Règle retenue après mesure des trois variantes : embout PLAT → disque de
+     fin sauté (celui du morceau suivant fournit la jonction, et une vraie
+     extrémité reçoit son cap carré) ; embout ROND → rien n'est jamais sauté,
+     pour qu'un morceau DÉPLACÉ garde son bout arrondi au lieu de finir tronqué
+     à plat. Mesuré : 0 assombrissement, contre +35 avec deux disques ;
+   - **relâché du lasso à 3,5 s** sur document dense (relevé par la garde) : la
+     classification dedans/dehors ne sortait jamais en avance pour un trait
+     entièrement DEHORS — le cas majoritaire sur 20 000 candidats — et copiait
+     le polygone par candidat (~96 Mo transitoires). Rejet par bbox du lasso
+     d'abord (implication exacte, pas une heuristique) + classification en px
+     ÉCRAN, le repère local n'étant calculé que pour les traits à cheval.
+     Mesuré : **10,4 ms** au relâché sur 100 000 traits, lasso de 300 sommets,
+     67 morceaux créés, 50 sélectionnés.
+
+   Et un garde : **rejouer le même lasso ne redécoupe plus**. Les bouts d'un
+   morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
+   `pointInPoly` est un tirage à pile ou face flottant : le morceau se
+   déclarait « à cheval », le clip ne trouvait aucun croisement, et on
+   remplaçait quand même le trait par une copie de lui-même (ids neufs, op
+   d'historique, écriture disque, bouts coupés repassés en extrémités donc
+   changement d'apparence). Une découpe qui ne coupe rien n'est pas une
+   découpe. Vérifié : 2e et 3e lasso identiques → 0 trait créé.
+
+   **À FAIRE JUGER PAR REDA** : (a) un geste de SÉLECTION mute désormais le
+   document et pousse un pas d'undo que rien à l'écran ne signale — Procreate
+   ne fait pas ça ; (b) `pointInPoly` est pair-impair, donc un lasso
+   AUTO-INTERSECTANT (fréquent à main levée) crée un trou dans sa propre zone
+   de recouvrement, et découpe donc à des endroits non voulus — le remède est
+   une règle non-nulle, hors de cette tranche ; (c) en `?legacy=1` les gommes
+   restent entières pendant que l'encre autour est découpée (leçon n°53
+   violée dans le repli).
 
 ## Ensuite (au-delà de Temps 2)
 
