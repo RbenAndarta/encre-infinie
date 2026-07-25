@@ -77,7 +77,8 @@ interface LayerScene {
   /** [chunks.layer, meshes, (liveMesh si actif)] — rendu direct ou en RT. */
   root: Container
   chunks: ChunkField
-  /** Meshes individuels (verrouillés + legacy), zIndex = id. */
+  /** Meshes individuels (verrouillés + legacy), zIndex = `order` (moteur-ordre :
+   * l'empilement est DÉCOUPLÉ de l'id — un morceau découpé a un id neuf). */
   meshes: Container
 }
 

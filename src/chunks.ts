@@ -225,8 +225,8 @@ export class Chunk {
    * plus anciens partagent la profondeur du fond — re-normalisation par
    * recuisson à prévoir si on vise 10 M).
    */
-  static depthFor(id: number): number {
-    const d = 1 - (id + 1) * 8e-7
+  static depthFor(order: number): number {
+    const d = 1 - (order + 1) * 8e-7
     return d < 1e-4 ? 1e-4 : d
   }
 

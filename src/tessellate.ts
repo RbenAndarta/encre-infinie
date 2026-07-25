@@ -30,6 +30,31 @@ export interface BrushOptions {
   taperEnd?: number
   /** Embout : 'round' (défaut) ou 'flat' (rectangulaire, façon marqueur). */
   tip?: 'round' | 'flat'
+  /**
+   * Ce bout est-il une VRAIE extrémité de tracé (défaut) ou une COUPURE ?
+   * Ne concerne que l'embout `flat`, qui traite une extrémité en supprimant
+   * son disque et en prolongeant le quad en cap carré. À une coupure, ce
+   * traitement laisse une COUTURE : le disque qui existait au point de
+   * jonction disparaît des DEUX côtés, et le surligneur y perd ~35 d'alpha
+   * sur ~24 px (mesuré, linéaire en nombre de coupures). Un bout coupé garde
+   * donc son disque et ne reçoit pas de cap : les deux morceaux se raccordent
+   * exactement comme le tracé d'origine. Même esprit que le fuseau, que le
+   * bakage du rayon (point 3) neutralise déjà.
+   */
+  capStart?: boolean
+  capEnd?: boolean
+  /**
+   * Le 3e canal des points est le RAYON (px de dessin, échelle 1), et non la
+   * pression : les points SONT la ligne centrale. La passe 1 les prend tels
+   * quels — ni streamline, ni pression, ni fuseau (cf. `bakeRadius`).
+   */
+  bakedRadius?: boolean
+  /**
+   * Multiplicateur du rayon baké (Thickness Lock). Sur le chemin normal, la
+   * mise à l'échelle passe par `size` et `minRadius` ; un rayon baké, lui, est
+   * déjà calculé — c'est ici qu'on le remet à l'échelle. Défaut 1.
+   */
+  radiusScale?: number
 }
 
 export interface StrokeGeometry {
@@ -99,6 +124,26 @@ function ensureGeometry(floats: number, indices: number): void {
     scratchIdx = new Uint32Array(idxCap)
   }
 }
+
+/**
+ * UN pas de l'accumulateur de pression SIMULÉE (souris/trackpad : la largeur
+ * vient de la vitesse, pas du stylet).
+ *
+ * C'est une RÉCURRENCE : la pression d'un point dépend de TOUS les précédents.
+ * D'où le bug de la leçon n°56 — un morceau découpé qui la rejoue depuis zéro
+ * repart de 0,5 (épais) et n'a pas la longueur nécessaire pour redescendre.
+ * C'est l'un des trois canaux par lesquels la largeur dépend du tracé entier
+ * (avec les fuseaux et le streamline) ; c'est pour ça qu'on bake le RAYON et
+ * non la pression (leçon n°59).
+ */
+function stepSimPressure(prev: number, distance: number, size: number): number {
+  const sp = Math.min(1, distance / size)
+  const rp = Math.min(1, 1 - sp)
+  return Math.min(1, prev + (rp - prev) * (sp / 2))
+}
+
+/** Valeur initiale de l'accumulateur (perfect-freehand). */
+const SIM_PRESSURE_START = 0.5
 
 function ensureRaw(points: number): void {
   if (points > rawCap) {
@@ -220,46 +265,329 @@ function smoothCenterline(n: number, quality: number): number {
   return m
 }
 
-export function tessellateStroke(
-  rawPoints: number[][] | Float32Array,
-  opts: BrushOptions,
-): StrokeGeometry {
-  let input: number[][]
-  if (Array.isArray(rawPoints)) {
-    input = rawPoints
-  } else {
-    // triplets x, y, pression compactés (traits stockés)
-    const count = rawPoints.length / 3
-    input = new Array<number[]>(count)
-    for (let i = 0; i < count; i++) {
-      input[i] = [rawPoints[i * 3]!, rawPoints[i * 3 + 1]!, rawPoints[i * 3 + 2]!]
-    }
+let warnedFlatten = false
+
+/**
+ * Tableau de points → triplets compactés (l'inverse de `toInput`).
+ *
+ * Le 3e canal manquant vaut 0 : contrairement à une pression, **un rayon n'a
+ * pas de valeur neutre** (0,5 est le milieu d'une échelle bornée, un rayon en
+ * px n'a pas de milieu). 0 → écrêté au plancher → un cheveu : conservateur,
+ * immédiatement lisible comme anormal, et surtout jamais un pâté. Mais c'est
+ * une dégradation, donc elle se SIGNALE — même norme que le repli de
+ * `order.ts` (leçon n°30). Pas de `throw` : cette fonction est atteignable
+ * depuis la boucle de rendu, et perdre le canvas sur une assertion serait un
+ * remède pire que le mal.
+ */
+function flattenPoints(pts: number[][]): Float32Array {
+  const out = new Float32Array(pts.length * 3)
+  let missing = 0
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]!
+    out[i * 3] = p[0]!
+    out[i * 3 + 1] = p[1]!
+    if (p[2] === undefined) missing++
+    out[i * 3 + 2] = p[2] ?? 0
   }
-  const pts = getStrokePoints(input, { size: opts.size, streamline: opts.streamline })
+  if (missing > 0 && !warnedFlatten) {
+    warnedFlatten = true
+    console.warn(
+      `[tessellate] ${missing} point(s) sans rayon en régime baké → écrêtés au plancher. ` +
+        `Un tracé baké porte (x, y, RAYON) — cf. bakeRadius().`,
+    )
+  }
+  return out
+}
+
+/** Triplets compactés (traits stockés) → tableau de points perfect-freehand. */
+function toInput(rawPoints: number[][] | Float32Array): number[][] {
+  if (Array.isArray(rawPoints)) return rawPoints
+  const count = rawPoints.length / 3
+  const input = new Array<number[]>(count)
+  for (let i = 0; i < count; i++) {
+    input[i] = [rawPoints[i * 3]!, rawPoints[i * 3 + 1]!, rawPoints[i * 3 + 2]!]
+  }
+  return input
+}
+
+/**
+ * BAKAGE DU RAYON (moteur-ordre Temps 2, point 3 — le fix de la déformation,
+ * leçon n°56).
+ *
+ * Problème : la largeur d'un trait n'est stockée NULLE PART. Elle est
+ * recalculée à chaque tessellation, et elle dépend du tracé ENTIER par trois
+ * canaux — la récurrence de pression simulée (souris/trackpad), les fuseaux
+ * d'extrémité (fonction de la longueur parcourue) et le lissage streamline.
+ * Découper produit donc des morceaux qui recalculent tout depuis leur propre
+ * début : la pression repart à 0,5 (épais) → « gros pâtés » ; les fuseaux se
+ * réappliquent à chaque bout → chaque morceau se termine en pointe d'aiguille.
+ *
+ * Solution : figer le RAYON EFFECTIF de chaque point avant de découper — et
+ * pas seulement la pression, qui ne suffit pas :
+ * - le fuseau ne se reconstruit pas depuis les points (il dépend de
+ *   `runningLength`, non reconstructible : perfect-freehand SAUTE les premiers
+ *   points d'un tracé tant que la longueur parcourue n'atteint pas `size`, et
+ *   la distance enregistrée ne permet pas de retrouver ce qui a été sauté) ;
+ * - ce même saut rend le rebakage NON NEUTRE : mesuré sur un geste humain à
+ *   départ lent, un point disparaît et la ligne centrale glisse de 9,8 px.
+ *
+ * Le tracé baké porte donc `(x, y, rayon)` et se retessellise avec
+ * `bakedBrush()` : la passe 1 le prend tel quel, sans jamais rappeler
+ * perfect-freehand. Plus rien ne dépend du reste du tracé — exact PAR
+ * CONSTRUCTION, et non plus « exact aux cas que le banc couvre ».
+ *
+ * Le rayon est stocké à l'échelle 1 et SANS le plancher de 0,05 px : le
+ * Thickness Lock (`radiusScale`) le remet à l'échelle au rendu, exactement
+ * comme il le faisait via `size` et `minRadius` sur le chemin normal.
+ *
+ * Hors chemin chaud : appelé au moment d'une DÉCOUPE (geste utilisateur),
+ * jamais par frame — d'où l'allocation assumée.
+ */
+export function bakeRadius(rawPoints: number[][] | Float32Array, opts: BrushOptions): Float32Array {
+  if (opts.bakedRadius) {
+    // Déjà baké : copie. Cas NOMINAL, pas une erreur — recouper un morceau
+    // déjà découpé doit marcher, et le rayon est déjà la bonne grandeur.
+    return Array.isArray(rawPoints) ? flattenPoints(rawPoints) : Float32Array.from(rawPoints)
+  }
+  // `radiusScale: 1` FORCÉ, pas seulement supposé : le contrat de cette
+  // fonction est « rayon stocké à l'échelle 1 », et toute l'algèbre du
+  // Thickness Lock en dépend. Or le geste naturel de l'appelant qui écrira la
+  // découpe est `bakeRadius(s.points, tessOptionsFor(s))` — dont l'`opts`
+  // porte `radiusScale = mult`. Le facteur serait alors CUIT dans le rayon
+  // puis réappliqué au rendu : à ×10 de zoom, un trait verrouillé découpé
+  // sortirait 100 fois trop épais. Contrat vrai par construction.
+  const n = buildProfile(rawPoints, { ...opts, radiusScale: 1 }, false)
+  const out = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) {
+    out[i * 3] = rawX[i]!
+    out[i * 3 + 1] = rawY[i]!
+    out[i * 3 + 2] = rawR[i]!
+  }
+  return out
+}
+
+/** Réglages de brosse à appliquer aux points issus de `bakeRadius`. */
+export function bakedBrush(opts: BrushOptions): BrushOptions {
+  return { ...opts, bakedRadius: true }
+}
+
+/** Extrait les points `[a, b)` d'un tableau de triplets (bornes incluses côté b). */
+function slicePoints(pts: Float32Array, a: number, b: number): Float32Array {
+  return pts.subarray(a * 3, Math.min(pts.length, b * 3))
+}
+
+/**
+ * AIRE D'ENCRE d'un tracé = Σ rayon × longueur d'arc. C'est la grandeur
+ * honnête pour comparer un tracé à ses morceaux, et elle a fallu deux
+ * itérations pour être trouvée :
+ *
+ * - une MOYENNE est fausse : les morceaux partagent leur point de jonction,
+ *   donc leur nombre total de points dépasse celui de l'original (60 → 71) et
+ *   la moyenne chute de 15 % sans qu'aucune encre ait bougé ;
+ * - une SOMME de pressions est aveugle : elle ignore les fuseaux, `minRadius`
+ *   et le plancher — elle déclarait « ×1,016, excellent » sur des morceaux
+ *   dont chaque extrémité était pincée à 0,05 px de rayon (relevé par la garde
+ *   du chemin chaud) ;
+ * - pondérer par la longueur d'ARC règle les deux d'un coup : un point de
+ *   jonction dupliqué porte une distance nulle et ne compte pas, et le rayon
+ *   fait entrer fuseaux et écrêtages dans la mesure.
+ */
+function inkArea(pts: Float32Array, opts: BrushOptions): number {
+  const n = buildProfile(pts, opts)
+  let a = 0
+  for (let i = 1; i < n; i++) {
+    const dx = rawX[i]! - rawX[i - 1]!
+    const dy = rawY[i]! - rawY[i - 1]!
+    a += ((rawR[i]! + rawR[i - 1]!) / 2) * Math.hypot(dx, dy)
+  }
+  return a
+}
+
+/**
+ * Preuve exécutable du bakage (banc : `__encre.bake()`), en deux affirmations
+ * qu'on ne veut pas se contenter de raconter :
+ *
+ * 1. **Le bakage ne déforme rien** : retesseller les points bakés donne la
+ *    MÊME géométrie que l'original (même nombre de sommets, écart de position
+ *    nul). Sinon le remède serait pire que le mal.
+ * 2. **Il corrige bien la découpe** : couper le tracé BRUT en `k` morceaux fait
+ *    exploser l'aire d'encre (chaque morceau rejoue la récurrence de pression
+ *    depuis 0,5 = épais et se re-pince aux deux bouts par ses fuseaux) — les
+ *    « gros pâtés » et le « chapelet de saucisses » ; couper le tracé BAKÉ la
+ *    conserve exactement.
+ */
+export function bakeSelfTest(
+  points: Float32Array,
+  opts: BrushOptions,
+  k = 12,
+): {
+  sommets: number
+  ecartSommets: number
+  ecartPosition: number
+  ecartRayon: number
+  aireOriginale: number
+  ratioNaif: number
+  ratioBake: number
+  ecartLocalNaif: number
+  ecartLocalBake: number
+} {
+  // Profil de référence de l'ORIGINAL : copié IMMÉDIATEMENT, avant tout autre
+  // appel à `buildProfile` — l'échafaudage `rawX/rawY/rawR` est partagé, et
+  // capturer ces repères plus bas les remplirait avec le profil BAKÉ, c'est-à-
+  // dire avec le chemin qu'on prétend juger. La métrique deviendrait circulaire
+  // (vérifié : un glissement de 20 px de la ligne centrale passait alors pour
+  // parfait — relevé par la garde du chemin chaud).
+  const refN = buildProfile(points, opts)
+  const refR = Float32Array.from(rawR.subarray(0, refN))
+  const oxs = Float32Array.from(rawX.subarray(0, refN))
+  const oys = Float32Array.from(rawY.subarray(0, refN))
+  const ref = tessellateStroke(points, opts)
+  const refPos = Float32Array.from(ref.positions.subarray(0, ref.vertexCount * 2))
+  const refCount = ref.vertexCount
+
+  const baked = bakeRadius(points, opts)
+  const bOpts = bakedBrush(opts)
+  const gotN = buildProfile(baked, bOpts)
+  let ecartR = 0
+  for (let i = 0; i < Math.min(refN, gotN); i++) {
+    const d = Math.abs(refR[i]! - rawR[i]!)
+    if (d > ecartR) ecartR = d
+  }
+  const got = tessellateStroke(baked, bOpts)
+  let ecart = 0
+  const common = Math.min(refCount, got.vertexCount) * 2
+  for (let i = 0; i < common; i++) {
+    const d = Math.abs(refPos[i]! - got.positions[i]!)
+    if (d > ecart) ecart = d
+  }
+
+  /**
+   * Découpe en `k` morceaux, puis écart LOCAL de largeur : pour chaque point
+   * d'un morceau, on compare son rayon à celui de l'original AU MÊME ENDROIT
+   * DU PAPIER (plus proche point de la ligne centrale d'origine).
+   *
+   * Local et pas global : le défaut de la découpe naïve est un morceau GONFLÉ
+   * au départ et PINCÉ aux bouts, et ces deux erreurs se compensent largement
+   * dans une aire totale (mesuré : ×0,72 à ×1,08, ce qui aurait laissé croire
+   * à un défaut mineur). L'œil, lui, voit les pâtés et les pointes.
+   */
+  const cut = (pts: Float32Array, o: BrushOptions): [number, number] => {
+    const n = pts.length / 3
+    const per = Math.max(2, Math.ceil(n / k))
+    let area = 0
+    let worst = 1
+    for (let s = 0; s + 1 < n; s += per) {
+      const seg = slicePoints(pts, s, Math.min(n, s + per + 1))
+      if (seg.length < 6) continue
+      area += inkArea(seg, o)
+      const m = buildProfile(seg, o)
+      for (let i = 0; i < m; i++) {
+        const px = rawX[i]!
+        const py = rawY[i]!
+        const pr = rawR[i]!
+        let best = 0
+        let bestD = Infinity
+        for (let j = 0; j < refN; j++) {
+          const d = (oxs[j]! - px) ** 2 + (oys[j]! - py) ** 2
+          if (d < bestD) {
+            bestD = d
+            best = refR[j]!
+          }
+        }
+        if (best > 1e-6) {
+          const ratio = pr > best ? pr / best : best / pr
+          if (ratio > worst) worst = ratio
+        }
+      }
+    }
+    return [area, worst]
+  }
+
+  const aire = inkArea(points, opts)
+  const [aNaif, wNaif] = cut(points, opts)
+  const [aBake, wBake] = cut(baked, bOpts)
+  return {
+    sommets: refCount,
+    ecartSommets: got.vertexCount - refCount,
+    ecartPosition: ecart,
+    ecartRayon: ecartR,
+    aireOriginale: aire,
+    ratioNaif: aire > 0 ? aNaif / aire : 0,
+    ratioBake: aire > 0 ? aBake / aire : 0,
+    /** Pire écart LOCAL de largeur d'un morceau vs l'original (1 = parfait). */
+    ecartLocalNaif: wNaif,
+    ecartLocalBake: wBake,
+  }
+}
+
+/** Rayon maximal du dernier profil construit (sortie secondaire de `buildProfile`). */
+let profileMaxR = 0
+
+/**
+ * PASSE 1 — remplit l'échafaudage `rawX/rawY/rawR` (ligne centrale + rayon par
+ * point) et renvoie le nombre de points. UNE seule implémentation, appelée par
+ * la tessellation ET par le bakage : deux copies de cette passe divergeraient
+ * en silence, et c'est exactement le genre d'écart qui a produit la leçon n°56.
+ *
+ * Deux régimes :
+ * - **normal** : perfect-freehand lisse la ligne (streamline), la pression est
+ *   réelle (stylet) ou SIMULÉE par la vitesse (souris) via une récurrence,
+ *   puis les fuseaux d'extrémité modulent le rayon selon la longueur parcourue ;
+ * - **baké** (`opts.bakedRadius`) : les points SONT déjà la ligne centrale et
+ *   portent leur rayon. On ne rappelle pas perfect-freehand du tout — ni
+ *   lissage, ni pression, ni fuseau, ni longueur parcourue. C'est ce qui rend
+ *   un morceau découpé exact : plus rien ne dépend du RESTE du tracé.
+ *
+ * `floorRadius = false` : ne pas appliquer le plancher dur de 0,05 px — réservé
+ * au bakage, qui doit stocker le rayon à l'échelle 1 pour que le Thickness Lock
+ * puisse le remettre à l'échelle au rendu.
+ */
+function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, floorRadius = true): number {
+  let maxR = 0
+  const scale = opts.radiusScale ?? 1
+  if (opts.bakedRadius) {
+    // `number[][]` accepté ici aussi : sans ça, un appelant qui en passe un
+    // tomberait dans le régime NORMAL et lirait le 3e canal comme une PRESSION
+    // au lieu d'un rayon — un résultat faux, sans erreur ni trace. Le coût
+    // (une conversion) ne concerne que ce cas, jamais le rendu d'un morceau.
+    const src = Array.isArray(rawPoints) ? flattenPoints(rawPoints) : rawPoints
+    const n = src.length / 3
+    if (n === 0) {
+      profileMaxR = 0
+      return 0
+    }
+    ensureRaw(n)
+    for (let i = 0; i < n; i++) {
+      rawX[i] = src[i * 3]!
+      rawY[i] = src[i * 3 + 1]!
+      let r = src[i * 3 + 2]! * scale
+      if (floorRadius && r < 0.05) r = 0.05
+      rawR[i] = r
+      if (r > maxR) maxR = r
+    }
+    profileMaxR = maxR
+    return n
+  }
+
+  const pts = getStrokePoints(toInput(rawPoints), { size: opts.size, streamline: opts.streamline })
   const n = pts.length
   if (n === 0) {
-    return { positions: scratchPos, uvs: scratchUv, indices: scratchIdx, vertexCount: 0, indexCount: 0 }
+    profileMaxR = 0
+    return 0
   }
   ensureRaw(n)
-  const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
-
-  // Passe 1 — centres + rayon par point (pression réelle ou simulée par la
-  // vitesse, même dynamique que perfect-freehand), puis fuseaux d'extrémités.
   const total = pts[n - 1]!.runningLength
   // Sur un trait court, les fuseaux se réduisent pour ne jamais l'avaler.
   const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)
   const tEnd = Math.min(opts.taperEnd ?? 0, total * 0.4)
-  let simPressure = 0.5
-  let maxR = 0
+  let simPressure = SIM_PRESSURE_START
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
     rawX[i] = p.point[0]!
     rawY[i] = p.point[1]!
     let pressure = p.pressure
     if (opts.simulatePressure) {
-      const sp = Math.min(1, p.distance / opts.size)
-      const rp = Math.min(1, 1 - sp)
-      simPressure = Math.min(1, simPressure + (rp - simPressure) * (sp / 2))
+      simPressure = stepSimPressure(simPressure, p.distance, opts.size)
       pressure = simPressure
     }
     let r = Math.max(
@@ -277,10 +605,30 @@ export function tessellateStroke(
         r *= t * (2 - t)
       }
     }
-    if (r < 0.05) r = 0.05
+    // Thickness Lock appliqué EN FIN de calcul, pas via `size` : voir le
+    // commentaire de `radiusScale`. `max(a,b)·s = max(a·s, b·s)` pour s > 0,
+    // donc l'ancienne mise à l'échelle de `size`/`minRadius` est reproduite à
+    // l'identique — mais SANS contaminer le seuil de longueur minimale ni la
+    // récurrence de pression, qui lisent `size` eux aussi.
+    r *= scale
+    if (floorRadius && r < 0.05) r = 0.05
     rawR[i] = r
     if (r > maxR) maxR = r
   }
+  profileMaxR = maxR
+  return n
+}
+
+export function tessellateStroke(
+  rawPoints: number[][] | Float32Array,
+  opts: BrushOptions,
+): StrokeGeometry {
+  const n = buildProfile(rawPoints, opts)
+  if (n === 0) {
+    return { positions: scratchPos, uvs: scratchUv, indices: scratchIdx, vertexCount: 0, indexCount: 0 }
+  }
+  const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
+  const maxR = profileMaxR
 
   // Passe 2 — lissage spline de la ligne centrale (finesse ∝ √zoom apparent).
   // Cap 20 (et non 8) : à ×100-200 de zoom apparent, le cap à 8 laissait des
@@ -296,6 +644,23 @@ export function tessellateStroke(
   const pos = scratchPos
   const idx = scratchIdx
   const flat = opts.tip === 'flat'
+  /**
+   * Bouts COUPÉS (découpe au lasso) : un bout tranché n'est pas une extrémité
+   * de tracé. Il garde donc son disque et ne reçoit PAS de cap carré — le
+   * traitement d'extrémité de l'embout plat y laisserait une couture (−35
+   * d'alpha sur un surligneur, mesuré).
+   *
+   * Les deux morceaux voisins dessinent chacun leur disque au point de
+   * jonction, et ça ne double PAS l'encre : ils partagent l'`order` du parent
+   * (cf. `allocateSplitOrders`), donc la même profondeur, donc `LESS` rejette
+   * le second exactement comme il rejette les auto-recouvrements d'un trait
+   * unique. Ne supprimer qu'un des deux disques ferait perdre son embout au
+   * morceau une fois DÉPLACÉ (fin tronquée à plat, asymétrique).
+   */
+  const cutStart = opts.capStart === false
+  const cutEnd = opts.capEnd === false
+  const flatStart = flat && !cutStart
+  const flatEnd = flat && !cutEnd
   let v = 0
   let ii = 0
 
@@ -310,7 +675,14 @@ export function tessellateStroke(
     // toutes les épaisseurs et tous les niveaux de zoom.
     // Embout plat : pas de disque aux extrémités (le quad est prolongé en
     // cap carré à la place) — le rendu marqueur du surligneur.
-    const skipDisk = flat && (i === 0 || i === m - 1) && m > 1
+    // Disque de fin sauté dès que l'embout est PLAT — vraie extrémité (cap
+    // carré à la place) comme bout coupé (le disque de départ du morceau
+    // suivant le fournit : exactement un par jonction, mesuré meilleur que
+    // deux, qui assombrissent de +35). Un embout ROND, lui, ne saute jamais
+    // rien : un morceau détaché puis DÉPLACÉ garde ainsi son bout arrondi au
+    // lieu de finir tronqué à plat, et le double disque y est gratuit
+    // (même `order` ⇒ même profondeur ⇒ rejet par `LESS`).
+    const skipDisk = ((i === 0 && flatStart) || (i === m - 1 && flat)) && m > 1
     if (!skipDisk) {
       const c = v
       pos[v * 2] = x
@@ -338,12 +710,13 @@ export function tessellateStroke(
       const dy0 = y2 - y1
       const len0 = Math.hypot(dx0, dy0)
       if (flat && len0 > 0.0005) {
-        // caps carrés : le premier/dernier quad déborde d'un demi-rayon
-        if (i === 0) {
+        // caps carrés : le premier/dernier quad déborde d'un demi-rayon —
+        // seulement aux VRAIES extrémités, jamais à une coupure.
+        if (i === 0 && flatStart) {
           x1 -= (dx0 / len0) * r
           y1 -= (dy0 / len0) * r
         }
-        if (i === m - 2) {
+        if (i === m - 2 && flatEnd) {
           const r2f = subR[i + 1]!
           x2 += (dx0 / len0) * r2f
           y2 += (dy0 / len0) * r2f

@@ -7,15 +7,27 @@ import type { LayerGroup, LayerRec } from './layers'
  * d'accalmie). Format versionné par enregistrement. La caméra est sauvée à
  * part (meta) pour rouvrir le canvas là où on l'a laissé. Vague 3 : la
  * pile de calques vit dans meta['layers'] et chaque trait porte son
- * layerId (v:2 ; les v:1 chargés vont au calque du bas).
+ * layerId (v:2 ; les v:1 chargés vont au calque du bas). v:3 ajoute `order`
+ * (moteur-ordre) : l'empilement ne se déduit plus de l'id.
  */
 
 const DB_NAME = 'encre-infinie'
 const DB_VERSION = 1
 
 export interface SavedStroke {
-  v: 1 | 2
+  v: 1 | 2 | 3
   id: number
+  /**
+   * ORDRE D'EMPILEMENT (moteur-ordre, v:3) — absent avant : on retombe alors
+   * sur l'`id` ENREGISTRÉ, qui portait l'ordre à lui seul jusqu'ici.
+   *
+   * Il DOIT être persisté séparément : au chargement les ids sont compactés
+   * (leçon n°36) et un `order` re-dérivé du nouvel id perdrait l'empilement
+   * d'un document contenant des traits découpés. Et il ne doit surtout PAS
+   * être recompacté au chargement — ce serait muter le document, la moitié
+   * de la leçon n°36 qui ne s'applique QU'aux ids.
+   */
+  order?: number
   /** Calque d'appartenance (absent sur les v:1 → calque du bas). */
   layerId?: number
   /** Trait de gomme pixel (absent avant la vague 3B → false). */
@@ -105,7 +117,14 @@ export class Persistence {
           const tx2 = db.transaction('strokes', 'readwrite')
           for (const id of purge) tx2.objectStore('strokes').delete(id)
         }
-        out.sort((a, b) => a.id - b.id)
+        // Tri par ORDRE d'empilement, pas par id (moteur-ordre) : l'ordre
+        // d'itération ici FIXE les nouveaux ids, et on veut que les ids
+        // compactés suivent la pile. Sur un document sans découpe c'est
+        // rigoureusement le même tri (`order` absent → l'id enregistré), donc
+        // bit-identique ; sur un document découpé, trier par id donnerait des
+        // ids dont l'ordre contredit l'empilement — un piège dormant pour
+        // toute lecture qui croirait encore les deux alignés.
+        out.sort((a, b) => (a.order ?? a.id) - (b.order ?? b.id) || a.id - b.id)
         resolve({
           strokes: out,
           camera: (camReq.result as SavedCamera | undefined) ?? null,

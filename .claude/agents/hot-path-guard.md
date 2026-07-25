@@ -1,6 +1,7 @@
 ---
 name: hot-path-guard
 description: Relit le diff courant (ou src/ entier) pour détecter les anti-patterns interdits dans le chemin pointeur→pixel du canvas de dessin. À lancer avant chaque commit qui touche src/. Retourne une liste de violations avec fichier:ligne, ou « RAS ».
+model: opus
 tools: Read, Grep, Glob, Bash
 ---
 

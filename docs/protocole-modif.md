@@ -106,12 +106,23 @@ dérivées du monde, fondu en temps réel, `?seed=1`).
 - Diff vignettes/panneau → les 4 cas : contenu débordant, ⌘Z ×3, caméra
   loin (dernière bonne gardée), zoom profond (intérim, calque reste sale).
 
-## 6. Répartition des rôles (décision Reda 2026-07-19)
+## 6. Répartition des rôles (décision Reda 2026-07-19, révisée 2026-07-24)
 
-- **Opus 4.8** : écrit le code dans la session, applique CE protocole.
-- **Garde (sous-agent opus)** : relecture adverse bloquante pré-commit.
+- **Fable (boucle de session)** : orchestre — cadre la sous-tranche avec Reda,
+  dispatch les sous-agents, arbitre leurs retours, gate avec Reda, et committe
+  (français). Ne code PAS src/ lui-même (économie de tokens : la boucle repaie
+  son contexte à chaque tour). Arbitrages d'architecture + audits ponctuels.
+- **Agent `implementeur-canvas` (Opus, alias = dernier Opus)** : écrit le code,
+  applique CE protocole, remplit l'auto-checklist §2, typecheck, décrit le banc.
+  S'arrête AVANT le commit (séparation auteur ≠ relecteur). `.claude/agents/`.
+- **Garde `hot-path-guard` (sous-agent Opus)** : relecture adverse bloquante
+  pré-commit du diff non committé.
 - **Codex** : second avis indépendant sur les diffs moteur + écriture/
   maintenance de la suite Playwright autonome (jamais Claude in Chrome,
   qu'il ne peut pas piloter).
-- **Fable** : arbitrages d'architecture et audits ponctuels uniquement.
 - **Reda** : le juge de paix — rien ne passe une étape sans son ressenti.
+
+> Historique : jusqu'au 2026-07-24, Opus 4.8 écrivait le code DANS la session et
+> Fable ne servait qu'aux arbitrages. Le code passe désormais par le sous-agent
+> `implementeur-canvas` pour préserver les tokens Fable, la boucle restant sur
+> Fable pour l'orchestration et les gates.

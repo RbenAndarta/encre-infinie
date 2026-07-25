@@ -4,8 +4,23 @@ import type { BrushOptions } from './tessellate'
 export type BrushKind = 'pen' | 'paint' | 'tech' | 'highlight'
 
 export interface StrokeRec {
-  /** Numéro de création — fait foi pour l'ordre d'empilement, toujours. */
+  /** IDENTITÉ : numéro unique = index dans `strokes[]`, clef de persistance,
+   * de l'index spatial, des slots de chunk. NE sert PLUS à l'ordre d'empilement
+   * (voir `order`) — un trait DÉCOUPÉ garde son identité mais reçoit un `order`
+   * hérité du parent. */
   id: number
+  /** ORDRE D'EMPILEMENT (moteur-ordre) : clé flottante qui pilote profondeur,
+   * zIndex, portée de gomme, contiguïté de recuisson — DÉCOUPLÉE de l'`id`.
+   * À la création : `order = id`. À la DÉCOUPE : les morceaux héritent
+   * `order = parent.order + ε·i` (ils se glissent dans le créneau du parent →
+   * empilement et gomme préservés). Un trait plus récent a un `order` plus grand
+   * (devant) ; une gomme n'efface que les `order` INFÉRIEURS au sien.
+   *
+   * CONTRAT NUMÉRIQUE (Temps 2) : positif, multiple de `1/ORDER_UNIT`, borné
+   * par `ORDER_MAX` — c'est ce qui garde le tri d'empilement des tuiles en tri
+   * par base sur clé entière (chemin budgété, 60 000 traits). Détail, mesures
+   * et repli explicite : `src/order.ts`. */
+  order: number
   /** Calque d'appartenance (vague 3) — l'empilement inter-calques prime. */
   layerId: number
   /** Mesh monté, ou null si le trait est hors vue (dormant). */

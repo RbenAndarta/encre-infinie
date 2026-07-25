@@ -2,7 +2,14 @@ import { AlphaFilter, Application, Graphics, MeshSimple, Rectangle, Texture } fr
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
-import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
+import {
+  tessellateStroke,
+  bakeSelfTest,
+  bakeRadius,
+  bakedBrush,
+  type BrushOptions,
+  type StrokeGeometry,
+} from './tessellate'
 import { Camera } from './camera'
 import { setChunkClock } from './chunks'
 import { installNavigation } from './nav'
@@ -15,6 +22,11 @@ import { Tools, togglePopover } from './tools'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
+import {
+  orderSortSelfTest,
+  orderFallbackCount,
+  allocateSplitOrders,
+} from './order'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
 // Quadtree + meshes à la demande + tuiles (étape 3), et maintenant : 4
@@ -113,6 +125,26 @@ window.addEventListener('resize', () => {
 })
 
 const strokes: StrokeRec[] = []
+/**
+ * MOTEUR-ORDRE : prochain `order` à attribuer. Compteur de DOCUMENT, à ne pas
+ * confondre avec `strokes.length` — au chargement les ids sont compactés
+ * (leçon n°36, obligatoire : deux espaces d'ids désalignés ont déjà écrasé un
+ * trait de Reda) alors que les `order` sont restitués TELS QUELS, creux. Cet
+ * espace creux est le but : c'est lui qui permettra à un morceau découpé de se
+ * glisser ENTRE deux voisins sans déplacer personne.
+ *
+ * Déclaré ici, en tête de module : toute variable lue par une fonction
+ * d'initialisation est un piège à TDZ (leçon n°11, 3 récidives).
+ *
+ * Conséquence à surveiller : les `order` ne se recompactent JAMAIS tout seuls,
+ * donc ils dérivent vers le haut au fil des sessions (dessiner 1000, en
+ * effacer 900, recharger → 100 traits d'`order` jusqu'à 1000). Le plancher est
+ * la profondeur (`Chunk.depthFor`, ~1,2 M). Une recompaction EXPLICITE et
+ * différée est prévue — jamais une renumérotation à chaud (c'est exactement le
+ * couple `Compress ZIndexes` / `Fix Broken ZIndexes` d'Endless Paper, cf.
+ * docs/moteur-ordre.md §« Confirmation empirique »). Suivi : `__encre.state()`.
+ */
+let nextOrder = 0
 const lockedStrokes: StrokeRec[] = []
 /** Derniers traits dessinés : toujours montés, même en mode tuiles. */
 const recentStrokes: StrokeRec[] = []
@@ -122,7 +154,7 @@ const index = new SpatialIndex<StrokeRec>(strokes)
 // ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
 const useChunks = !new URLSearchParams(location.search).has('legacy')
 // Pile de calques (vague 3) : chaque calque possède son ChunkField et son
-// conteneur de meshes (zIndex = id — l'ordre de création fait foi DANS le
+// conteneur de meshes (zIndex = `order`, PAS l'id — l'empilement fait foi DANS le
 // calque, l'empilement inter-calques prime).
 const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
   tessellateStroke(s.points, { ...s.brush, detail }),
@@ -148,16 +180,26 @@ function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSi
 
 function tessOptionsFor(s: StrokeRec): BrushOptions {
   let mult = 1
-  let minR = 0.35
   let detail = Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6)
   if (s.locked) {
     mult = s.drawZoom / camera.zoom
-    if (mult < 1e-9) mult = 1e-9
+    // `!(mult >= 1e-9)` et non `mult < 1e-9` : la première forme attrape AUSSI
+    // NaN, que deux comparaisons `<`/`>` laissent passer intactes (il se
+    // propagerait ensuite jusqu'à des sommets NaN, sans la moindre erreur).
+    if (!(mult >= 1e-9)) mult = 1e-9
     else if (mult > 1e9) mult = 1e9
-    minR = 0.35 * mult
     detail = 1 // épaisseur constante à l'écran : finesse de base suffit
   }
-  return { ...s.brush, size: s.brush.size * mult, minRadius: minR, detail }
+  // THICKNESS LOCK : le facteur passe par `radiusScale`, PAS par `size`.
+  // `size` n'est pas qu'un facteur de rayon — il sert aussi de seuil à
+  // perfect-freehand (saut de longueur minimale) et de dénominateur à la
+  // récurrence de pression simulée. Le mettre à l'échelle déplaçait donc la
+  // ligne centrale et changeait la pression avec le zoom : le verrou était
+  // faux hors du zoom de dessin (mesuré 11 % d'écart de largeur à ×2, 26 % à
+  // ×10). Appliqué en fin de calcul du rayon, le facteur fait exactement ce
+  // que le verrou promet — épaisseur constante à l'écran — et les deux
+  // chemins (normal et rayon baké) coïncident au demi-ulp près.
+  return { ...s.brush, minRadius: 0.35, detail, radiusScale: mult }
 }
 
 function layoutStroke(s: StrokeRec): void {
@@ -243,7 +285,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
     }
     return
   }
-  s.mesh = meshFromGeo(geo, s.color, s.id)
+  s.mesh = meshFromGeo(geo, s.color, s.order)
   if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   if (selected.has(s)) s.mesh.alpha = 0.55
   s.tessAtZoom = camera.zoom
@@ -295,7 +337,7 @@ function refreshVisible(): void {
     // ancien arrive ensuite SOUS le récent (depth buffer) : son recouvrement
     // n'est jamais montré — fini le trait qui apparaît puis « disparaît à
     // la superposition » pendant un remplissage à froid (retour Reda).
-    if (mountQueue.length > 1) mountQueue.sort((a, b) => a.id - b.id)
+    if (mountQueue.length > 1) mountQueue.sort((a, b) => a.order - b.order)
   } else {
     // Mode tuiles : les traits récents restent montés (visibles avant que
     // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas
@@ -543,6 +585,88 @@ const nav = installNavigation(surface, camera, {
 })
 
 // --- historique (undo/redo illimité) ---
+/** Un morceau à créer : ses points bakés + la nature de ses deux bouts. */
+interface SplitPiece {
+  points: Float32Array
+  capStart: boolean
+  capEnd: boolean
+}
+
+/**
+ * DÉCOUPE (moteur-ordre Temps 2, points 3+4+5) : remplace un trait par N
+ * morceaux, l'original passant `deleted` (jamais détruit → l'undo est
+ * bit-exact). C'est la SEULE primitive de découpe ; la géométrie des morceaux
+ * lui est fournie par l'appelant (découpe au lasso en 5/5, par index au banc).
+ *
+ * Les deux propriétés que le chantier existe pour obtenir :
+ * - **rayon BAKÉ** (point 3) : chaque morceau porte sa largeur point par point,
+ *   donc il ne re-simule ni la pression ni les fuseaux — plus de pâtés, plus de
+ *   pincements aux coupures (bords francs acquis par construction) ;
+ * - **`order` HÉRITÉ** (point 4) : le premier morceau garde EXACTEMENT l'ordre
+ *   du parent, les suivants se glissent juste au-dessus sans atteindre le trait
+ *   suivant. Une gomme plus récente continue donc de les mordre — c'est la fin
+ *   du dé-gommage de la leçon n°56 — et l'empilement est conservé.
+ *
+ * `pieces` : tableaux de triplets (x, y, RAYON) dans le repère LOCAL du parent
+ * (px de dessin, relatifs à son premier point) — c'est-à-dire des tranches de
+ * ce que rend `bakeRadius(parent)`.
+ *
+ * DOIT RESTER SYNCHRONE (aucun `await`) : c'est la seule raison pour laquelle
+ * monter les morceaux AVANT de retirer l'original ne laisse ni double encre ni
+ * trou d'une frame — tout se joue dans la même tâche JS, sans rAF intercalé.
+ */
+function splitStroke(s: StrokeRec, pieces: SplitPiece[]): number[] {
+  // `nextOrderAbove` n'est PLUS appelé : les morceaux partagent l'ordre du
+  // parent, donc aucun créneau à chercher. C'était un balayage O(traits) PAR
+  // TRAIT DÉCOUPÉ, sur le même relâché de lasso que le reste du travail.
+  const orders = allocateSplitOrders(s.order, pieces.length, 0)
+  const base = bakedBrush(s.brush)
+  const ids: number[] = []
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i]!
+    const pts = piece.points
+    // `pts` compte des FLOATS, pas des points : 6 floats = 2 points, le
+    // minimum pour un morceau qui a une longueur.
+    if (pts.length < 6) continue
+    // Un bout COUPÉ n'est pas une extrémité de tracé : l'embout plat ne doit
+    // pas y supprimer son disque, sinon chaque coupure laisse une couture.
+    const brush =
+      piece.capStart && piece.capEnd
+        ? base
+        : { ...base, capStart: piece.capStart, capEnd: piece.capEnd }
+    // Le repère d'un trait est relatif à SON premier point : on rebase.
+    const fx = pts[0]!
+    const fy = pts[1]!
+    const local = new Float32Array(pts.length)
+    for (let j = 0; j < pts.length / 3; j++) {
+      local[j * 3] = pts[j * 3]! - fx
+      local[j * 3 + 1] = pts[j * 3 + 1]! - fy
+      local[j * 3 + 2] = pts[j * 3 + 2]!
+    }
+    const p = addStroke(
+      local,
+      s.originX + fx / s.drawZoom,
+      s.originY + fy / s.drawZoom,
+      s.drawZoom,
+      brush,
+      s.color,
+      s.locked,
+      s.alpha,
+      s.layerId,
+      s.erase,
+      s.alphaLocked,
+      orders[i]!,
+    )
+    mountStroke(p)
+    if (p.mesh) mounted.push(p)
+    tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+    persist.markDirtyQuiet(p.id)
+    ids.push(p.id)
+  }
+  if (ids.length > 0) removeStroke(s.id)
+  return ids
+}
+
 function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
@@ -611,6 +735,10 @@ const history = new History({
   removeStroke,
   restoreStroke,
   moveStrokes,
+  // Indirection volontaire : `clearSelection` est déclarée plus bas dans le
+  // module et l'appel se fait bien après l'initialisation (leçon n°11, 3
+  // récidives par ce couloir exactement).
+  clearSelection: () => clearSelection(),
   // Transform (3E) undo/redo : re-swap bit-exact des géométries (le trait
   // n'est jamais en cours de drag ici → setStrokeGeometry).
   transformGeom: (ids, geoms) => {
@@ -755,11 +883,108 @@ function pointInPoly(px: number, py: number, poly: number[]): boolean {
   return inside
 }
 
-function strokeToScreen(s: StrokeRec, i: number): [number, number] {
-  const sc = camera.zoom / s.drawZoom
-  const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-  const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
-  return [sx + s.points[i * 3]! * sc, sy + s.points[i * 3 + 1]! * sc]
+/** Polygone de lasso (px ÉCRAN) → repère LOCAL d'un trait (px de dessin). */
+function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
+  const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+  const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  const inv = s.drawZoom / camera.zoom
+  const out = new Array<number>(poly.length)
+  for (let i = 0; i < poly.length; i += 2) {
+    out[i] = (poly[i]! - osx) * inv
+    out[i + 1] = (poly[i + 1]! - osy) * inv
+  }
+  return out
+}
+
+/** Paramètres t ∈ (0,1) le long du segment AB où il croise un bord du polygone,
+ * triés. Bord semi-ouvert côté polygone (u ∈ [0,1)) pour ne pas compter deux
+ * fois un croisement tombant sur un sommet partagé. */
+function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: number[]): number[] {
+  const ts: number[] = []
+  const rx = bx - ax
+  const ry = by - ay
+  const m = poly.length / 2
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const cx = poly[j * 2]!
+    const cy = poly[j * 2 + 1]!
+    const sx = poly[i * 2]! - cx
+    const sy = poly[i * 2 + 1]! - cy
+    const denom = rx * sy - ry * sx
+    if (denom === 0) continue // parallèle
+    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
+    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
+    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) ts.push(t)
+  }
+  ts.sort((p, q) => p - q)
+  return ts
+}
+
+/** Un tronçon issu de la découpe. `capStart`/`capEnd` disent si l'extrémité
+ * correspondante est une VRAIE extrémité du tracé d'origine (true) ou une
+ * COUPURE (false) — l'embout plat en dépend, sans quoi chaque coupure laisse
+ * une couture. */
+interface ClipRun {
+  points: Float32Array
+  inside: boolean
+  capStart: boolean
+  capEnd: boolean
+}
+
+/**
+ * Découpe une polyligne BAKÉE (triplets x, y, RAYON) contre le polygone de
+ * lasso, dans le repère local du trait. Renvoie les tronçons DANS L'ORDRE du
+ * tracé ; le rayon est INTERPOLÉ aux coupures, ce qui est exactement la bonne
+ * grandeur à interpoler depuis le bakage (point 3) — c'est la raison pour
+ * laquelle on clippe les points bakés et non les points bruts.
+ *
+ * Robuste aux lassos concaves : chaque tronçon est classé par son point
+ * MILIEU, jamais par une parité de croisements qui dériverait.
+ */
+function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
+  const n = baked.length / 3
+  const runs: ClipRun[] = []
+  if (n < 2) return runs
+  // 1) Points de rupture ordonnés : sommets de la polyligne + croisements.
+  const bp: number[] = [baked[0]!, baked[1]!, baked[2]!]
+  for (let i = 1; i < n; i++) {
+    const ax = baked[(i - 1) * 3]!
+    const ay = baked[(i - 1) * 3 + 1]!
+    const ar = baked[(i - 1) * 3 + 2]!
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    const br = baked[i * 3 + 2]!
+    for (const t of segPolyCrossings(ax, ay, bx, by, polyLocal)) {
+      bp.push(ax + (bx - ax) * t, ay + (by - ay) * t, ar + (br - ar) * t)
+    }
+    bp.push(bx, by, br)
+  }
+  const m = bp.length / 3
+  if (m < 2) return runs
+  // 2) Chaque tronçon (bp[k-1] → bp[k]) est entièrement dedans ou dehors : on
+  //    classe par milieu et on fusionne les tronçons de même classe. Le point
+  //    de coupure est PARTAGÉ (termine une suite, démarre la suivante) — sans
+  //    quoi il resterait un trou de la largeur du trait.
+  let run: number[] = [bp[0]!, bp[1]!, bp[2]!]
+  let runIn = pointInPoly((bp[0]! + bp[3]!) / 2, (bp[1]! + bp[4]!) / 2, polyLocal)
+  let capStart = true // la 1re suite démarre à la vraie extrémité du tracé
+  for (let k = 1; k < m; k++) {
+    const x = bp[k * 3]!
+    const y = bp[k * 3 + 1]!
+    const r = bp[k * 3 + 2]!
+    const px = bp[(k - 1) * 3]!
+    const py = bp[(k - 1) * 3 + 1]!
+    const midIn = pointInPoly((px + x) / 2, (py + y) / 2, polyLocal)
+    if (midIn === runIn) {
+      run.push(x, y, r)
+    } else {
+      if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: false })
+      run = [px, py, bp[(k - 1) * 3 + 2]!, x, y, r]
+      runIn = midIn
+      capStart = false
+    }
+  }
+  if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: true })
+  return runs
 }
 
 function selectionCandidates(poly: number[]): StrokeRec[] {
@@ -787,7 +1012,22 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 
 function selectByLasso(poly: number[]): void {
   clearSelection()
-  for (const s of selectionCandidates(poly)) {
+  const splitGroups: { origId: number; pieceIds: number[] }[] = []
+  // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
+  let polyX0 = Infinity
+  let polyY0 = Infinity
+  let polyX1 = -Infinity
+  let polyY1 = -Infinity
+  for (let i = 0; i < poly.length; i += 2) {
+    if (poly[i]! < polyX0) polyX0 = poly[i]!
+    if (poly[i]! > polyX1) polyX1 = poly[i]!
+    if (poly[i + 1]! < polyY0) polyY0 = poly[i + 1]!
+    if (poly[i + 1]! > polyY1) polyY1 = poly[i + 1]!
+  }
+  // Copie : en legacy, `selectionCandidates` renvoie la liste VIVANTE
+  // `mounted`, où `splitStroke` pousse les morceaux — sans copie, ils seraient
+  // re-parcourus comme candidats et redécoupés (piège hérité de la 3F.1).
+  for (const s of selectionCandidates(poly).slice()) {
     // Portée du lasso : le GROUPE de calques sélectionnés (Primary +
     // Secondary), pour que la transformation s'applique à tous — spec
     // Procreate §Organize. Le dessin et la gomme restent, eux, sur le seul
@@ -805,23 +1045,83 @@ function selectByLasso(poly: number[]): void {
     if (s.erase && !useChunks) continue
     if (!stack.visibleById(s.layerId)) continue
     const n = s.points.length / 3
-    const step = Math.max(1, Math.floor(n / 10))
-    for (let i = 0; i < n; i += step) {
-      const [sx, sy] = strokeToScreen(s, i)
-      if (pointInPoly(sx, sy, poly)) {
-        selected.add(s)
-        if (!s.erase) {
-          if (s.mesh) s.mesh.alpha = 0.55
-          if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
-        }
-        break
-      }
+    // Classification dedans/dehors en px ÉCRAN, contre le polygone d'origine.
+    //
+    // Deux précautions de coût, parce que ce balayage tourne sur TOUS les
+    // candidats (jusqu'à 20 000, filtre par bbox) au relâché du lasso :
+    // - **rejet par la bbox du polygone d'abord** : hors bbox ⇒ hors polygone,
+    //   c'est une implication, pas une approximation. Sans elle, un trait
+    //   entièrement DEHORS — le cas majoritaire — ne sort jamais en avance et
+    //   paie `points × sommets du lasso` (mesuré jusqu'à 3,5 s de gel sur un
+    //   document dense : un lasso à main levée fait ~300 sommets) ;
+    // - classification en ÉCRAN, donc **pas de copie du polygone par
+    //   candidat** (elle coûtait ~96 Mo transitoires par geste). Le repère
+    //   local n'est calculé que pour les traits À CHEVAL, qui seuls clippent.
+    const sc = camera.zoom / s.drawZoom
+    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    let anyIn = false
+    let anyOut = false
+    for (let i = 0; i < n; i++) {
+      const px = osx + s.points[i * 3]! * sc
+      const py = osy + s.points[i * 3 + 1]! * sc
+      if (px < polyX0 || px > polyX1 || py < polyY0 || py > polyY1) anyOut = true
+      else if (pointInPoly(px, py, poly)) anyIn = true
+      else anyOut = true
+      if (anyIn && anyOut) break
     }
+    if (!anyIn) continue // entièrement dehors
+    if (!anyOut || n < 2) {
+      // entièrement dedans (ou trait d'un seul point) → sélection ENTIÈRE
+      tintSelected(s)
+      continue
+    }
+    // À CHEVAL → découpe. On clippe les points BAKÉS : le rayon y est déjà figé
+    // (point 3), donc les morceaux gardent la largeur exacte du parent et le
+    // rayon s'interpole proprement à la coupure.
+    const polyLocal = polyToStrokeLocal(s, poly)
+    const runs = clipBakedByPoly(bakeRadius(s.points, s.brush), polyLocal)
+    // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
+    // Sans ce garde, REJOUER le même lasso re-découpe à l'infini — les bouts
+    // d'un morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
+    // `pointInPoly` est un tirage à pile ou face en flottant : le morceau se
+    // déclare « à cheval », le clip ne trouve aucun croisement, et on
+    // remplaçait quand même le trait par une copie de lui-même (ids neufs, op
+    // d'historique, écriture disque, et bouts coupés repassés en extrémités
+    // → changement d'apparence). Sélectionner puis re-sélectionner est un
+    // geste courant. Ce garde couvre aussi le cas « aucune suite intérieure ».
+    if (runs.length < 2 || !runs.some((r) => r.inside)) {
+      tintSelected(s)
+      continue
+    }
+    const pieceIds = splitStroke(s, runs)
+    if (pieceIds.length === 0) {
+      tintSelected(s)
+      continue
+    }
+    for (let i = 0; i < pieceIds.length; i++) {
+      if (runs[i]!.inside) tintSelected(strokes[pieceIds[i]!]!)
+    }
+    splitGroups.push({ origId: s.id, pieceIds })
+  }
+  if (splitGroups.length > 0) {
+    history.push({ type: 'split', groups: splitGroups })
+    persist.schedulePending()
+    camera.dirty = true
   }
   // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
   selOriginal.clear()
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
+}
+
+/** Ajoute un trait à la sélection et le teinte (jamais une gomme : invisible
+ * par nature, mais elle fait bien partie de la sélection — leçon n°53). */
+function tintSelected(s: StrokeRec): void {
+  selected.add(s)
+  if (s.erase) return
+  if (s.mesh) s.mesh.alpha = 0.55
+  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
 }
 
 /**
@@ -904,7 +1204,7 @@ function beginSelectionDrag(): void {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount === 0) continue
-      s.mesh = meshFromGeo(geo, s.color, s.id)
+      s.mesh = meshFromGeo(geo, s.color, s.order)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
       s.tessAtZoom = camera.zoom
@@ -1077,7 +1377,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     if (!s.deleted) {
       const geo = tessellateStroke(s.points, tessOptionsFor(s))
       if (geo.indexCount > 0) {
-        s.mesh = meshFromGeo(geo, s.color, s.id)
+        s.mesh = meshFromGeo(geo, s.color, s.order)
         if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
         if (selected.has(s)) s.mesh.alpha = 0.55
         stack.meshHostFor(s.layerId).addChild(s.mesh)
@@ -1371,7 +1671,7 @@ function deleteSelection(): void {
  */
 function copySelectionToNewLayer(cut: boolean): void {
   if (selected.size === 0) return
-  const src = [...selected].sort((a, b) => a.id - b.id)
+  const src = [...selected].sort((a, b) => a.order - b.order)
   const box = selectionBBoxWorld()!
   // UN calque copié PAR calque source. Tout aplatir dans un seul calque
   // perdait l'opacité et le mode de fusion de chacun — la même rupture du
@@ -1658,16 +1958,11 @@ surface.addEventListener('pointerdown', (e) => {
   ;(liveMesh as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
   liveType = e.pointerType
   if (liveIsErase) {
-    liveBrush = {
-      size: tools.eraserSize,
-      thinning: 0.3,
-      streamline: 0.3,
-      simulatePressure: e.pointerType !== 'pen',
-      taperStart: 0,
-      taperEnd: 0,
-      tip: 'round',
-    }
-    liveAlpha = 1
+    // Gomme = vraie brosse (4.1) : même voie que les brosses (makeBrush →
+    // tools.brushParams() renvoie le profil de gomme réglable). Fin du hardcode.
+    const mb = makeBrush(e.pointerType)
+    liveBrush = mb.brush
+    liveAlpha = mb.alpha
   } else {
     const mb = makeBrush(e.pointerType)
     liveBrush = mb.brush
@@ -1786,6 +2081,10 @@ function addStroke(
   layerId: number,
   erase = false,
   alphaLocked = false,
+  /** Ordre d'empilement IMPOSÉ (restauration de la persistance uniquement) :
+   * un document rechargé doit retrouver l'ordre exact qu'il avait, pas un
+   * ordre re-dérivé de ses nouveaux ids. Partout ailleurs : compteur. */
+  orderOverride?: number,
 ): StrokeRec {
   let minX = 0
   let minY = 0
@@ -1805,8 +2104,17 @@ function addStroke(
   const wy0 = originY + (minY - m) / drawZoom
   const wx1 = originX + (maxX + m) / drawZoom
   const wy1 = originY + (maxY + m) / drawZoom
+  const order = orderOverride ?? nextOrder
+  if (order >= nextOrder) nextOrder = order + 1
   const rec: StrokeRec = {
     id: strokes.length,
+    // moteur-ordre : l'ordre vient d'un COMPTEUR DE DOCUMENT, pas de
+    // `strokes.length`. Sur un document neuf les deux coïncident (donc
+    // bit-identique), mais après un rechargement les `order` restitués sont
+    // CREUX (trous des traits purgés) alors que les ids ont été compactés :
+    // repartir de `strokes.length` insérerait le trait neuf AU MILIEU de la
+    // pile au lieu de le poser dessus.
+    order,
     layerId,
     mesh: null,
     deleted: false,
@@ -1962,7 +2270,7 @@ function retessVisible(): void {
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
       s.mesh.destroy()
-      s.mesh = meshFromGeo(geo, s.color, s.id)
+      s.mesh = meshFromGeo(geo, s.color, s.order)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       if (selected.has(s)) s.mesh.alpha = 0.55
       stack.meshHostFor(s.layerId).addChild(s.mesh)
@@ -1978,8 +2286,9 @@ const persist = new Persistence((id) => {
   const s = strokes[id]
   if (!s) return null
   return {
-    v: 2,
+    v: 3,
     id: s.id,
+    order: s.order,
     layerId: s.layerId,
     erase: s.erase,
     alock: s.alphaLocked,
@@ -2028,7 +2337,10 @@ const persist = new Persistence((id) => {
       for (const r of saved) {
         // v:1 (avant les calques) ou calque disparu → calque du bas
         const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
-        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false)
+        // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
+        // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
+        // d'être compacté, et un document découpé y perdrait son empilement.
+        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
         if (r.alock) stack.notifyLockedContent()
         if (r.erase) stack.notifyEraseContent()
       }
@@ -2144,7 +2456,7 @@ const panel = installLayerPanel(stack, {
   onDuplicate: (id) => {
     const srcRec = stack.layers().find((l) => l.id === id)
     if (!srcRec) return
-    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
+    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
     const idx = stack.orderIndex(id) + 1
     const rec = stack.addLayer(undefined, idx)
     if (!rec) return
@@ -2213,7 +2525,7 @@ const panel = installLayerPanel(stack, {
     // composite dès qu'il existe un coup de gomme — voir layers.ts.)
     // visuel préservé : les traits du dessus renaissent EN TÊTE d'ids sur
     // le calque du dessous (l'ordre id = l'empilement), puis l'original part
-    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.id - b.id)
+    const src = strokes.filter((s) => s.layerId === id && !s.deleted).sort((a, b) => a.order - b.order)
     const newIds: number[] = []
     let encreVerrouillee = false
     for (const s of src) {
@@ -2651,7 +2963,53 @@ window.addEventListener('keydown', (e) => {
     calques: stack.layers().map((l) => ({ ...l })),
     actif: stack.activeId,
     composite: stack.isComposite,
+    /** Replis du tri d'empilement (moteur-ordre) : doit rester à 0. */
+    orderFallbacks: orderFallbackCount(),
+    /** Compteur d'ordre du document, et sa consommation du PLANCHER DE
+     * PROFONDEUR (`Chunk.depthFor` sature vers 1,2 M d'unités d'`order`).
+     * On mesure `nextOrder` en absolu, pas son écart avec `strokes.length` :
+     * l'écart mélange deux unités et s'INVERSERA dès la découpe (un morceau
+     * prend un `order` fractionnaire dans le créneau du parent, donc
+     * `strokes.length` avance sans que `nextOrder` bouge). C'est ce seuil
+     * absolu qui déclenchera la recompaction explicite. */
+    nextOrder,
+    plancherOrdre: +(nextOrder / 1.2e6).toFixed(5),
   }),
+  /** Auto-test du tri d'empilement des tuiles (moteur-ordre Temps 2) : le tri
+   * par base doit être ÉGAL au comparateur de référence sur des `order`
+   * fractionnaires — que le document courant n'en contient pas encore. */
+  orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
+   * RÉELS du document : le bakage doit être neutre sur la géométrie, et
+   * neutraliser la déformation d'une découpe (leçons n°56 et 59). */
+  /** Découpe le trait `id` en `k` morceaux PAR INDEX (banc du point 4 : on
+   * exerce la vraie primitive `splitStroke`, sans attendre la géométrie du
+   * lasso qui viendra au point 5). Renvoie les ids des morceaux. */
+  split: (id: number, k = 4) => {
+    const s = strokes[id]
+    if (!s || s.deleted) return null
+    const baked = bakeRadius(s.points, s.brush)
+    const n = baked.length / 3
+    if (n < 2 || k < 2) return null
+    const per = Math.max(2, Math.ceil(n / k))
+    const pieces: SplitPiece[] = []
+    for (let a = 0; a + 1 < n; a += per) {
+      const fin = Math.min(n, a + per + 1)
+      pieces.push({ points: baked.slice(a * 3, fin * 3), capStart: a === 0, capEnd: fin >= n })
+    }
+    const ids = splitStroke(s, pieces)
+    if (ids.length > 0) {
+      history.push({ type: 'split', groups: [{ origId: s.id, pieceIds: ids }] })
+      persist.schedulePending()
+    }
+    camera.dirty = true
+    return { origine: s.id, morceaux: ids, ordres: ids.map((i) => strokes[i]!.order) }
+  },
+  bake: (k = 12) =>
+    strokes
+      .filter((s) => !s.deleted && s.points.length >= 18)
+      .slice(0, 40)
+      .map((s) => ({ id: s.id, ...bakeSelfTest(s.points, s.brush, k) })),
   perf: () => {
     const out = { ...perf }
     perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0

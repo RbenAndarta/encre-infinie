@@ -275,14 +275,46 @@ Le code 3F.1 est gardé sur la branche `tranche-3f` (tag `tranche-3f-ok`). À
 REFAIRE proprement plus tard (pression bakée par point + ordre découplé de l'id
 + courts morceaux) — **avec la refonte de la gomme**, pas avant.
 
-**CAP ACTUEL (Reda 2026-07-22) : VAGUE 4 — BROSSES.** La gomme n'étant pas prête
-(hack moteur, leçon 52) et bloquant la sélection, on refond les brosses d'abord.
-Ordre validé : **4.1 gomme = vraie brosse** (EN COURS, sur branche `vague-4`) →
-4.2 Pressure Graph (taille) + Dynamics → 4.3 stabilisation + taper réglable →
-4.4 CHANTIER opacité/flow par point → 4.5 Brush Studio → 4.6 bibliothèque →
-4.7 tilt/azimut + finitions. Détail : conversation + `docs/plan-vagues.md`.
-La refonte gomme (4.x) débloquera le redo de la sélection partielle. Deux
-deep-research faites (Apple Pencil ; sélection partielle+gomme dans les apps).
+**CAP ACTUEL (Reda 2026-07-22).** La gomme n'étant pas prête et la sélection
+partielle (3F.1) buggée à la racine, Reda a suivi ma reco : **gomme 4.1 →
+chantier MOTEUR-ORDRE (découpler l'ordre de l'id) → découpe partielle REFAITE
+dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
+- **Gomme 4.1 = vraie brosse** : FAIT (banc vert, à gater), sur la branche de
+  travail `moteur-ordre`.
+- **MOTEUR-ORDRE** (`docs/moteur-ordre.md`) : champ `order` séparé de l'`id`
+  (id = identité `strokes[]`/persistance ; order = empilement/profondeur/gomme).
+  **Temps 1 FAIT** (plomberie bit-identique, order=id routé partout, garde RAS,
+  banc OK). **Temps 2 EN COURS** : sous-tranche 1 FAITE (2026-07-25) — les 2
+  tris couplés sont séparés (`src/order.ts` : contrat point-fixe d'`order`,
+  tri par base pour les tuiles, repli compté, auto-test `__encre.orderSort()`
+  qui prouve ≡ ancienne clé composite) ; leçons 57-58, garde en 2 passes.
+  Sous-tranche 2 FAITE : `order` persisté (schéma v:3, champ optionnel,
+  défaut = id ENREGISTRÉ) + compteur de document `nextOrder` — au chargement
+  les ids se compactent (leçon 36) mais PAS les ordres, donc un trait neuf
+  doit se poser DESSUS et non au milieu de la pile.
+  Sous-tranche 3 FAITE : **RAYON baké par point** (`bakeRadius`, drapeau
+  `bakedRadius` → le chemin baké ne rappelle plus perfect-freehand). Le plan
+  disait « pression » : insuffisant, écrit puis rejeté — la largeur dépend
+  aussi des fuseaux et du streamline (**leçon n°59** : figer la grandeur
+  FINALE, et tout banc de tracé doit contenir un DÉPART LENT).
+  Sous-tranche 4 FAITE : **`order` HÉRITÉ** par les morceaux
+  (`allocateSplitOrders` + primitive `splitStroke` + op d'historique `split`)
+  — dé-gommage réglé, prouvé au pixel AVEC contre-preuve.
+  Sous-tranche 5 FAITE : **découpe au lasso** (clip de la polyligne BAKÉE,
+  ordre PARTAGÉ par les morceaux — **leçon n°61** : des ordres distincts les
+  séparent en profondeur et doublent le blend aux jonctions ; embouts de
+  coupure ; garde anti-redécoupe ; relâché 3,5 s → 10,4 ms sur 100 000
+  traits). Découpe prouvée INVISIBLE (0 colonne différente sur 445).
+  **TEMPS 2 COMPLET — en attente du test manuel de Reda**, rien sur `main`.
+  3 points à lui faire juger : la sélection MUTE le document (pas d'undo
+  signalé à l'écran, Procreate ne fait pas ça) ; un lasso auto-intersectant
+  découpe là où on ne l'a pas voulu (pointInPoly pair-impair) ; `?legacy=1`
+  laisse les gommes entières. Détail : docs/moteur-ordre.md §5.
+- Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;
+  et sélection diverse (booléens) sur la fondation ordre. `docs/plan-vagues.md`.
+- `main` = **3E propre** (sélection = trait entier). 3F.1 revertée (leçon 56),
+  code sur `tranche-3f`. Deux deep-research faites (Apple Pencil ; sélection
+  partielle+gomme). REPRISE post-clear : `docs/prompts-reprise.md`.
 
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou
