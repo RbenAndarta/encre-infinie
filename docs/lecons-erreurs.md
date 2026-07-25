@@ -2,7 +2,7 @@
 
 > Registre vivant de toutes les erreurs commises depuis le début du projet,
 > avec cause racine et règle à appliquer. À relire avant tout chantier moteur
-> ou rendu. Mis à jour : 2026-07-25 (moteur-ordre Temps 2, sous-tranches 1 à 3 —
+> ou rendu. Mis à jour : 2026-07-25 (moteur-ordre Temps 2 COMPLET, 1 à 5 —
 > leçons 57 à 61, toutes attrapées AVANT commit).
 
 ## 1. Géométrie & tessellation
