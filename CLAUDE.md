@@ -297,9 +297,13 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
   disait « pression » : insuffisant, écrit puis rejeté — la largeur dépend
   aussi des fuseaux et du streamline (**leçon n°59** : figer la grandeur
   FINALE, et tout banc de tracé doit contenir un DÉPART LENT).
-  Reste :
-  **morceaux à `order` hérité** (fix dé-gommage), réintégrer la découpe (algo
-  sur `tranche-3f`). Branche `moteur-ordre`, gaté par test Reda.
+  Sous-tranche 4 FAITE : **`order` HÉRITÉ** par les morceaux
+  (`allocateSplitOrders` + primitive `splitStroke` + op d'historique `split`)
+  — dé-gommage réglé, prouvé au pixel AVEC contre-preuve. Reste **5/5** :
+  réintégrer la découpe au lasso (algo sur `tranche-3f`) + corriger la COUTURE
+  des surligneurs aux jonctions (embout plat → le disque du point de coupure
+  disparaît ; alpha −35 sur ~24 px, linéaire en nombre de coupures).
+  Branche `moteur-ordre`, gaté par test Reda.
 - Puis : **Vague 4 brosses** (4.2 Pressure Graph → … → 4.7), ordre validé Reda ;
   et sélection diverse (booléens) sur la fondation ordre. `docs/plan-vagues.md`.
 - `main` = **3E propre** (sélection = trait entier). 3F.1 revertée (leçon 56),

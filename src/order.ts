@@ -19,7 +19,7 @@ import type { StrokeRec } from './types'
  * ## Le contrat sur `order`
  *
  * `order` est un réel POSITIF (`0 ≤ order < ORDER_MAX`), multiple de
- * `1 / ORDER_UNIT`. Ce n'est pas une coquetterie : c'est ce qui permet au tri
+ * `1 / ORDER_UNIT` (1/1024). Ce n'est pas une coquetterie : c'est ce qui permet au tri
  * de tuile (jusqu'à 60 000 traits, dans un chemin budgété) de rester un tri
  * par base sur clé ENTIÈRE au lieu d'un tri par comparateur. Mesuré sur la
  * machine cible, tri complet (calque + ordre) :
@@ -47,8 +47,19 @@ import type { StrokeRec } from './types'
  * (point 4 du chantier) reste une décision à part.
  */
 
-/** Résolution du champ `order` : tout `order` est un multiple de `1/64`. */
-export const ORDER_UNIT = 64
+/**
+ * Résolution du champ `order` : tout `order` est un multiple de `1/1024`.
+ *
+ * 1024 et non 64 : avec 64, une découpe ne dispose que de 33 créneaux
+ * distincts dans un espace libre d'une unité — un lasso qui traverse plusieurs
+ * fois un zigzag dépasse ce plafond, et le compteur d'épuisement se mettrait à
+ * compter en usage NORMAL, perdant sa valeur d'alarme. 1024 en donne 513, et
+ * reste rétrocompatible (tout multiple de 1/64 est multiple de 1/1024).
+ * `ORDER_MAX` tombe à 4,19 M, toujours très au-dessus du plancher de
+ * profondeur (~1,2 M, cf. `Chunk.depthFor`), donc rien ne se resserre en
+ * pratique.
+ */
+export const ORDER_UNIT = 1024
 /** Borne STRICTE de `order` (`order * ORDER_UNIT` doit tenir sur 32 bits) :
  * le contrat est `0 ≤ order < ORDER_MAX`, soit 67 108 864 traits — bien
  * au-delà du plancher de profondeur (~1,2 M, cf. `Chunk.depthFor`). */
@@ -62,6 +73,77 @@ const RADIX_BUCKETS = 256
 /** Quantifie une valeur d'`order` sur la grille du contrat. */
 export function quantizeOrder(v: number): number {
   return Math.round(v * ORDER_UNIT) / ORDER_UNIT
+}
+
+/**
+ * Le plus petit `order` STRICTEMENT supérieur à `order`, borné à l'entier
+ * suivant. C'est la place disponible pour glisser des morceaux derrière un
+ * trait sans déranger personne.
+ *
+ * Balayage complet de `strokes` : hors chemin chaud (une découpe est un geste),
+ * et il n'existe pas d'index trié des `order` — en construire un coûterait plus
+ * cher que ce balayage pour le nombre de traits qu'un lasso peut couper.
+ */
+export function nextOrderAbove(order: number, strokes: StrokeRec[]): number {
+  let best = Math.floor(order) + 1
+  for (let i = 0; i < strokes.length; i++) {
+    // Les traits EFFACÉS comptent : `deleted` n'est qu'un drapeau, l'`order`
+    // reste RÉSERVÉ et un ⌘Z peut ressusciter le trait. Les sauter laisserait
+    // allouer des morceaux sur un créneau repris ensuite → deux traits au même
+    // casier de profondeur, soit exactement le bug de croisement translucide
+    // de la leçon n°42, fabriqué par nous.
+    const o = strokes[i]!.order
+    if (o > order && o < best) best = o
+  }
+  return best
+}
+
+/**
+ * ORDRES DES MORCEAUX D'UNE DÉCOUPE (moteur-ordre Temps 2, point 4 — LE fix du
+ * dé-gommage, leçon n°56).
+ *
+ * Le premier morceau garde EXACTEMENT l'`order` du parent ; les suivants se
+ * glissent juste au-dessus, sans jamais atteindre le trait qui suit. Tout ce
+ * qui référençait la place du parent continue donc de fonctionner : une gomme
+ * d'`order` supérieur mord toujours les morceaux (plus de dé-gommage), un
+ * trait qui recouvrait le parent le recouvre encore.
+ *
+ * Deux contraintes, de natures différentes :
+ * - **ordre de PEINTURE** (translucides, flux ordonné — leçon n°41) : il suffit
+ *   que les `order` soient DISTINCTS, donc espacés d'au moins `1/ORDER_UNIT` ;
+ * - **ordre de PROFONDEUR** (opaque et gomme, depth buffer) : deux traits qui
+ *   SE RECOUVRENT doivent être séparés d'au moins ~0,15 (le pas de profondeur
+ *   vaut 8e-7 par unité d'`order`, soit ~6,7 quanta du D24 — leçon n°42).
+ *   Les morceaux d'un MÊME parent sont disjoints : ils n'ont pas besoin d'être
+ *   séparés en profondeur. Le risque serait entre morceaux de parents
+ *   DIFFÉRENTS — d'où l'étalement borné à la MOITIÉ de l'espace libre, qui
+ *   laisse toujours ≥ 0,5 entre deux familles voisines, soit 3× la marge.
+ *
+ * Épuisement (plus de place pour des `order` distincts) : SIGNALÉ et compté,
+ * jamais silencieux (leçon n°30). Les morceaux excédentaires partagent alors
+ * l'ordre du dernier — dégradation bornée et visible, pas une corruption.
+ */
+export function allocateSplitOrders(parentOrder: number, count: number, nextOrder: number): number[] {
+  const out: number[] = []
+  if (count <= 0) return out
+  const q = 1 / ORDER_UNIT
+  const room = Math.max(0, (nextOrder - parentOrder) / 2)
+  // Pas quantifié sur la grille du contrat, au moins un cran.
+  let step = count > 1 ? Math.floor((room / (count - 1)) * ORDER_UNIT) / ORDER_UNIT : 0
+  if (count > 1 && step < q) step = q
+  const maxIndex = count > 1 ? Math.floor(room / step) : 0
+  if (count - 1 > maxIndex) splitCrowded += count - 1 - maxIndex
+  for (let i = 0; i < count; i++) {
+    const k = Math.min(i, maxIndex)
+    out.push(quantizeOrder(parentOrder + k * step))
+  }
+  return out
+}
+
+/** Morceaux ayant dû partager un `order` faute de place (doit rester à 0). */
+let splitCrowded = 0
+export function splitCrowdedCount(): number {
+  return splitCrowded
 }
 
 /**

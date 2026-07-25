@@ -229,6 +229,46 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
    A transparent, elle ne touche pas B). Protocole de reproduction : calque A
    = un trait + une gomme par-dessus ; calque B = un trait passant SOUS la
    zone gommée ; fusionner A vers B ; le trait de B doit rester intact.
+4bis. ✅ **`order` HÉRITÉ par les morceaux** — FAIT (2026-07-25), c'est LE fix du
+   dé-gommage (leçon n°56b). `allocateSplitOrders` : le premier morceau garde
+   EXACTEMENT l'ordre du parent, les suivants s'étalent au-dessus sans jamais
+   atteindre le trait suivant. `splitStroke` (main.ts) est la primitive unique ;
+   le point 5 lui fournira la géométrie du lasso. Op d'historique `split`
+   reprise de `tranche-3f` (bit-exacte : rien n'est détruit).
+
+   Mesuré : ligne + gomme au milieu + découpe en 5 → ordres `1, 1.125, 1.25,
+   1.375, 1.5`, tous sous la gomme (2) → **le trou TIENT**, undo/redo
+   identiques au pixel. CONTRE-PREUVE par actions réelles : un trait NEUF posé
+   sur le trou n'est PAS effacé — c'est le comportement des morceaux de la
+   3F.1, donc le test discrimine. Zigzag découpé en 13 vs témoin intact :
+   visuellement indiscernables. Chaîne avec la persistance : rechargement → ids
+   compactés, ordres fractionnaires préservés, la gomme se range en DERNIER
+   malgré l'id le plus élevé, le trou survit.
+
+   **DÉFAUT TROUVÉ, à traiter au point 5 — la COUTURE des translucides.**
+   Découper un surligneur laisse une trace plus CLAIRE à chaque jonction
+   (alpha 213 → 178 sur ~4 px). Mesuré linéaire en nombre de coupures
+   (2 morceaux → 4 px, 3 → 8, 6 → 20, 12 → 44) et d'amplitude CONSTANTE quelle
+   que soit la distance d'`order` : ce n'est donc pas un problème de
+   profondeur. Cause : le surligneur a `tip: 'flat'`, qui **supprime les
+   disques d'EXTRÉMITÉ** ; une coupure crée deux extrémités neuves au même
+   point, donc le disque qui s'y trouvait disparaît. Correctif au point 5 :
+   un morceau doit savoir lequel de ses bouts est une COUPURE (garder le
+   disque, ne pas poser le cap carré) et lequel est une vraie extrémité —
+   l'idée de « bord franc » que la 3F.1 appliquait déjà au fuseau, étendue à
+   l'embout.
+
+   Hypothèse concurrente RÉFUTÉE par la mesure, à ne pas ressortir : la garde
+   du chemin chaud prévoyait l'inverse — des jonctions plus SOMBRES, le disque
+   partagé étant blendé deux fois quand les morceaux sont séparés en
+   profondeur (+55 % d'alpha attendus). Relevé sur profil dense aux
+   espacements 0,5 / 0,125 / 0,03125 : **zéro** pixel plus sombre dans les
+   trois cas, y compris à 0,5 où le doublement était prédit à 100 %. Seuls des
+   pixels plus CLAIRS, à −35 constant. Corollaire de méthode : une prédiction
+   analytique sur le depth buffer ne remplace pas une lecture de pixels — et
+   ma première mesure ne relevait que les écarts négatifs, donc elle n'aurait
+   pas su départager. Toujours relever les deux signes.
+
 5. **Découpe** (reprend l'algo de `tranche-3f`, tag `tranche-3f-ok`) : clip de la
    polyligne contre le lasso, bords francs (taper coupé aux coupures), op
    d'historique `split` bit-exacte — MAIS morceaux avec `order` hérité (pas id

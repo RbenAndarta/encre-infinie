@@ -2,7 +2,14 @@ import { AlphaFilter, Application, Graphics, MeshSimple, Rectangle, Texture } fr
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
-import { tessellateStroke, bakeSelfTest, type BrushOptions, type StrokeGeometry } from './tessellate'
+import {
+  tessellateStroke,
+  bakeSelfTest,
+  bakeRadius,
+  bakedBrush,
+  type BrushOptions,
+  type StrokeGeometry,
+} from './tessellate'
 import { Camera } from './camera'
 import { setChunkClock } from './chunks'
 import { installNavigation } from './nav'
@@ -15,7 +22,13 @@ import { Tools, togglePopover } from './tools'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
-import { orderSortSelfTest, orderFallbackCount } from './order'
+import {
+  orderSortSelfTest,
+  orderFallbackCount,
+  allocateSplitOrders,
+  nextOrderAbove,
+  splitCrowdedCount,
+} from './order'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
 // Quadtree + meshes à la demande + tuiles (étape 3), et maintenant : 4
@@ -574,6 +587,71 @@ const nav = installNavigation(surface, camera, {
 })
 
 // --- historique (undo/redo illimité) ---
+/**
+ * DÉCOUPE (moteur-ordre Temps 2, points 3+4) : remplace un trait par N
+ * morceaux, l'original passant `deleted` (jamais détruit → l'undo est
+ * bit-exact). C'est la SEULE primitive de découpe ; la géométrie des morceaux
+ * lui est fournie par l'appelant (découpe au lasso en 5/5, par index au banc).
+ *
+ * Les deux propriétés que le chantier existe pour obtenir :
+ * - **rayon BAKÉ** (point 3) : chaque morceau porte sa largeur point par point,
+ *   donc il ne re-simule ni la pression ni les fuseaux — plus de pâtés, plus de
+ *   pincements aux coupures (bords francs acquis par construction) ;
+ * - **`order` HÉRITÉ** (point 4) : le premier morceau garde EXACTEMENT l'ordre
+ *   du parent, les suivants se glissent juste au-dessus sans atteindre le trait
+ *   suivant. Une gomme plus récente continue donc de les mordre — c'est la fin
+ *   du dé-gommage de la leçon n°56 — et l'empilement est conservé.
+ *
+ * `pieces` : tableaux de triplets (x, y, RAYON) dans le repère LOCAL du parent
+ * (px de dessin, relatifs à son premier point) — c'est-à-dire des tranches de
+ * ce que rend `bakeRadius(parent)`.
+ *
+ * DOIT RESTER SYNCHRONE (aucun `await`) : c'est la seule raison pour laquelle
+ * monter les morceaux AVANT de retirer l'original ne laisse ni double encre ni
+ * trou d'une frame — tout se joue dans la même tâche JS, sans rAF intercalé.
+ */
+function splitStroke(s: StrokeRec, pieces: Float32Array[]): number[] {
+  const orders = allocateSplitOrders(s.order, pieces.length, nextOrderAbove(s.order, strokes))
+  const brush = bakedBrush(s.brush)
+  const ids: number[] = []
+  for (let i = 0; i < pieces.length; i++) {
+    const pts = pieces[i]!
+    // `pts` compte des FLOATS, pas des points : 6 floats = 2 points, le
+    // minimum pour un morceau qui a une longueur.
+    if (pts.length < 6) continue
+    // Le repère d'un trait est relatif à SON premier point : on rebase.
+    const fx = pts[0]!
+    const fy = pts[1]!
+    const local = new Float32Array(pts.length)
+    for (let j = 0; j < pts.length / 3; j++) {
+      local[j * 3] = pts[j * 3]! - fx
+      local[j * 3 + 1] = pts[j * 3 + 1]! - fy
+      local[j * 3 + 2] = pts[j * 3 + 2]!
+    }
+    const p = addStroke(
+      local,
+      s.originX + fx / s.drawZoom,
+      s.originY + fy / s.drawZoom,
+      s.drawZoom,
+      brush,
+      s.color,
+      s.locked,
+      s.alpha,
+      s.layerId,
+      s.erase,
+      s.alphaLocked,
+      orders[i]!,
+    )
+    mountStroke(p)
+    if (p.mesh) mounted.push(p)
+    tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+    persist.markDirtyQuiet(p.id)
+    ids.push(p.id)
+  }
+  if (ids.length > 0) removeStroke(s.id)
+  return ids
+}
+
 function removeStroke(id: number): void {
   const s = strokes[id]!
   if (s.deleted) return
@@ -642,6 +720,10 @@ const history = new History({
   removeStroke,
   restoreStroke,
   moveStrokes,
+  // Indirection volontaire : `clearSelection` est déclarée plus bas dans le
+  // module et l'appel se fait bien après l'initialisation (leçon n°11, 3
+  // récidives par ce couloir exactement).
+  clearSelection: () => clearSelection(),
   // Transform (3E) undo/redo : re-swap bit-exact des géométries (le trait
   // n'est jamais en cours de drag ici → setStrokeGeometry).
   transformGeom: (ids, geoms) => {
@@ -2696,6 +2778,8 @@ window.addEventListener('keydown', (e) => {
     composite: stack.isComposite,
     /** Replis du tri d'empilement (moteur-ordre) : doit rester à 0. */
     orderFallbacks: orderFallbackCount(),
+    /** Morceaux ayant dû partager un `order` faute de place : doit rester à 0. */
+    splitCrowded: splitCrowdedCount(),
     /** Compteur d'ordre du document, et sa consommation du PLANCHER DE
      * PROFONDEUR (`Chunk.depthFor` sature vers 1,2 M d'unités d'`order`).
      * On mesure `nextOrder` en absolu, pas son écart avec `strokes.length` :
@@ -2713,6 +2797,28 @@ window.addEventListener('keydown', (e) => {
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */
+  /** Découpe le trait `id` en `k` morceaux PAR INDEX (banc du point 4 : on
+   * exerce la vraie primitive `splitStroke`, sans attendre la géométrie du
+   * lasso qui viendra au point 5). Renvoie les ids des morceaux. */
+  split: (id: number, k = 4) => {
+    const s = strokes[id]
+    if (!s || s.deleted) return null
+    const baked = bakeRadius(s.points, s.brush)
+    const n = baked.length / 3
+    if (n < 2 || k < 2) return null
+    const per = Math.max(2, Math.ceil(n / k))
+    const pieces: Float32Array[] = []
+    for (let a = 0; a + 1 < n; a += per) {
+      pieces.push(baked.slice(a * 3, Math.min(n, a + per + 1) * 3))
+    }
+    const ids = splitStroke(s, pieces)
+    if (ids.length > 0) {
+      history.push({ type: 'split', groups: [{ origId: s.id, pieceIds: ids }] })
+      persist.schedulePending()
+    }
+    camera.dirty = true
+    return { origine: s.id, morceaux: ids, ordres: ids.map((i) => strokes[i]!.order) }
+  },
   bake: (k = 12) =>
     strokes
       .filter((s) => !s.deleted && s.points.length >= 18)

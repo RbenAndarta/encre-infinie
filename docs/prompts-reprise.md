@@ -120,8 +120,12 @@ sous-tranche courte à la fois, gatée :
      `bakedRadius` : le chemin baké ne rappelle plus perfect-freehand du tout).
      Le plan disait « pression » : insuffisant, écrit puis rejeté — la largeur
      dépend AUSSI des fuseaux d'extrémité et du streamline (leçon n°59) ;
-  4) morceaux à `order` hérité (parent.order + ε·i, ε ≳ 0,15 pour la profondeur
-     D24, OU renormaliser) — fix dé-gommage/réordre ;
+  4) FAIT (2026-07-25) — morceaux à `order` hérité (`allocateSplitOrders` :
+     le 1er garde l'ordre du parent, les suivants sur la moitié de l'espace
+     libre) + primitive `splitStroke` + op d'historique `split`. Dé-gommage
+     réglé, prouvé au pixel avec contre-preuve. Défaut restant, pour le 5) :
+     COUTURE plus claire aux jonctions d'un SURLIGNEUR (embout plat → le
+     disque du point de coupure disparaît) ;
   5) réintégrer l'algo de découpe (branche tranche-3f : clip polyligne, bords
      francs, op `split`) avec order hérité + pression bakée. Évaluer Clipper2
      (WASM/JS) pour le clip robuste + la future sélection booléenne.
