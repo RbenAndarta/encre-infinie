@@ -277,7 +277,23 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
 
    **Preuve principale** : profil complet du trait (22 px de haut × 890 px de
    long) comparé avant/après une découpe en 3 → **0 colonne différente sur
-   445**. La découpe est rigoureusement invisible.
+   445**. La découpe est rigoureusement invisible — **sur une brosse OPAQUE.
+   Voir la limite ci-dessous : elle ne l'est pas sur un translucide.**
+
+   **DÉFAUT PRÉ-EXISTANT MESURÉ (2026-07-25, trouvé en gatant le point 6 —
+   leçon n°62)** : découper un **SURLIGNEUR** est VISIBLE. Cadre de 260×180 px
+   à cheval sur le bord du trait, à l'abscisse de la coupure, avant/après :
+   **65 px différents à ×1, 983 à ×6, 1 342 à ×40** (écart max 22, écarts
+   répartis clair/sombre ≈ 50/50 = décalage SOUS-PIXEL du bord, pas une
+   couture). Et la primitive seule (`__encre.split`, sans aucun lasso) donne en
+   plus une vraie **couture SOMBRE** : 874 px dont 858 plus sombres à ×1. Le
+   même banc sur brosse opaque donne **0 partout** aux trois paliers.
+   Ce défaut est ANTÉRIEUR au point 6 : A/B mesuré, l'ancienne règle
+   pair-impair rend des chiffres RIGOUREUSEMENT identiques (65 / 983 / 1 342,
+   mêmes signes) sur le même geste. Le « 0 colonne sur 445 » ci-dessus valait
+   pour l'opaque et a été généralisé à tort. À trancher avec Reda ; piste :
+   le surligneur a `tip: 'flat'` et blende ses recouvrements, donc la règle
+   d'embout de coupure du point 5 ne suffit pas à le rendre neutre.
 
    Trois défauts trouvés et corrigés en route :
    - **ordre PARTAGÉ, pas étalé** (leçon n°61) : des `order` distincts séparent
@@ -308,16 +324,69 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
    remplaçait quand même le trait par une copie de lui-même (ids neufs, op
    d'historique, écriture disque, bouts coupés repassés en extrémités donc
    changement d'apparence). Une découpe qui ne coupe rien n'est pas une
-   découpe. Vérifié : 2e et 3e lasso identiques → 0 trait créé.
+   découpe. Vérifié : 2e et 3e lasso identiques → 0 trait créé — **mais
+   seulement à `?seed=1`** (un trait, lasso de quelques dizaines de sommets).
 
-   **À FAIRE JUGER PAR REDA** : (a) un geste de SÉLECTION mute désormais le
-   document et pousse un pas d'undo que rien à l'écran ne signale — Procreate
-   ne fait pas ça ; (b) `pointInPoly` est pair-impair, donc un lasso
-   AUTO-INTERSECTANT (fréquent à main levée) crée un trou dans sa propre zone
-   de recouvrement, et découpe donc à des endroits non voulus — le remède est
-   une règle non-nulle, hors de cette tranche ; (c) en `?legacy=1` les gommes
-   restent entières pendant que l'encre autour est découpée (leçon n°53
-   violée dans le repli).
+   **FUITE DU GARDE, mesurée après coup (leçon n°62)** : sur `?seed=100000`,
+   lasso de 300 sommets, caméra ÉPINGLÉE (donc géométrie strictement identique
+   d'une passe à l'autre), rejouer le même lasso crée encore **62 puis 36**
+   morceaux. Un bout de coupure ne retombe pas EXACTEMENT sur le bord en
+   flottant ; dès qu'il dérive au-delà de l'epsilon de `segPolyCrossings`
+   (`t > 1e-7`), un vrai croisement réapparaît, `runs.length < 2` ne se
+   déclenche plus, et on rabote une lamelle par passe. Le point 6 divise la
+   fuite par ~4 (16 / 14 / 12) sans la fermer : c'est un défaut de PRÉCISION
+   AU BORD, orthogonal à la règle d'appartenance. Le remède n'est pas
+   d'élargir l'epsilon (le seuil se déplace, il ne disparaît pas) mais le
+   point 7 : une sélection qui ne mute rien ne peut pas accumuler.
+
+   **À FAIRE JUGER PAR REDA** : (a) un geste de SÉLECTION mute le document et
+   pousse un pas d'undo que rien à l'écran ne signale — Procreate ne fait pas
+   ça → **TRANCHÉ 2026-07-25 : découpe DIFFÉRÉE**, point 7 ; (b) lasso
+   auto-intersectant → **TRANCHÉ, FAIT**, point 6 ; (c) en `?legacy=1` les
+   gommes restent entières pendant que l'encre autour est découpée (leçon n°53
+   violée dans le repli) → **backlog assumé** (repli de banc, décision Reda
+   2026-07-25).
+
+6. ✅ **Règle NON NULLE pour l'appartenance au lasso** — FAIT (2026-07-25).
+   `pointInPoly` était pair-impair : la zone qu'une main entoure DEUX fois (on
+   referme en dépassant son point de départ — le cas courant à main levée)
+   comptait deux croisements et ressortait « dehors ». Tant que la sélection
+   portait sur le trait ENTIER ce trou fantôme passait ; depuis le point 5, il
+   TRANCHE les traits à des frontières que personne n'a voulues. Passage au
+   **nombre de tours** (croisements SIGNÉS) : deux tours dans le même sens font
+   2, jamais 0.
+
+   Deux propriétés portent la non-régression, prouvées DANS le code
+   (`polyRuleSelfTest`, `__encre.polyRule()`) : sur un polygone **simple** les
+   deux règles rendent le MÊME verdict (le geste courant ne bouge pas d'un
+   pixel), et en général « pair-impair dedans ⇒ non-nulle dedans » — l'ensemble
+   intérieur ne peut que GRANDIR, donc le changement ne peut pas faire perdre
+   un morceau. Le test échoue AUSSI s'il n'observe aucune divergence (un test
+   qui ne peut pas échouer ne prouve rien) ; plancher de 10 cas, la divergence
+   étant un tirage.
+
+   Orientation : le pair-impair y était insensible, pas le non-nul.
+   `polyToStrokeLocal` est une similitude à facteur `drawZoom / camZoom`
+   STRICTEMENT positif (le miroir d'un flip est cuit dans les POINTS, pas dans
+   `drawZoom`, qui passe par `Math.abs`) — et de toute façon `wn !== 0` est
+   invariant par réflexion comme par inversion du sens de parcours.
+
+   Mesuré. Banc dédié (trait horizontal en travers du trou fantôme d'un lasso
+   à 1,25 tour) : le pair-impair aurait fait **5 morceaux dont 2 sélectionnés**
+   en laissant DEHORS celui qui est visiblement au cœur de la boucle ; le
+   non-nul fait **3 morceaux, 1 sélectionné**, ordres tous partagés à 1
+   (leçon n°61), `orderFallbacks = 0`. Découpe **invisible** : 0 colonne
+   différente sur 600 à zoom 1 — et, une sonde à un seul zoom ne prouvant rien
+   sur un moteur à LOD (leçon n°61), **0 pixel différent sur 50 400** au zoom
+   de travail ×6 cadré sur la coupure. Sur 100 000 traits : relâché 15,8 ms
+   (~7 % plus rapide au micro-banc, le test perdant une division par arête),
+   `?legacy=1` identique, zéro erreur console.
+
+7. **Découpe DIFFÉRÉE** (tranché par Reda le 2026-07-25, à faire) : un geste de
+   sélection ne doit plus muter le document. La découpe n'a lieu qu'au premier
+   geste qui l'exige (déplacer, transformer, couper, copier, supprimer) —
+   sémantique Procreate. Bénéfice de bord : ferme la fuite du garde
+   anti-redécoupe (leçon n°62), qu'aucun élargissement d'epsilon ne fermerait.
 
 ## Ensuite (au-delà de Temps 2)
 

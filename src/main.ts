@@ -870,17 +870,137 @@ let lassoPts: number[] = []
 // L'état du déplacement (movingSel, moveIds, moveLastX/Y, moveTotalX/Y) est
 // déclaré d'un bloc en tête de module — TDZ, leçon n°11.
 
+/**
+ * Point dans le polygone du lasso — **règle NON NULLE** (nombre de tours),
+ * jamais pair-impair.
+ *
+ * Un lasso tracé à main levée se recroise très souvent (on referme en
+ * dépassant son point de départ). En pair-impair, la zone qu'on a entourée
+ * DEUX fois compte deux croisements et ressort donc « dehors » : elle fait un
+ * trou au milieu de ce que l'utilisateur a manifestement encerclé. Tant que la
+ * sélection portait sur le trait ENTIER, ce trou passait souvent inaperçu ;
+ * depuis la découpe (moteur-ordre, point 5), il TRANCHE les traits à ces
+ * frontières fantômes. La règle non nulle somme les croisements SIGNÉS : deux
+ * tours dans le même sens donnent 2, toujours ≠ 0, donc dedans.
+ *
+ * Non-régression : sur un polygone SIMPLE (non auto-intersectant), les deux
+ * règles sont identiques — le geste courant ne change pas d'un pixel. Et en
+ * général la zone « dedans » du non-nul CONTIENT celle du pair-impair (un
+ * nombre impair n'est jamais nul), donc ce changement ne peut que rendre au
+ * lasso des morceaux qu'il perdait. Les deux propriétés sont prouvées dans le
+ * code par `polyRuleSelfTest` (`__encre.polyRule()`).
+ *
+ * Coût : deux multiplications par arête franchie et AUCUNE division (la
+ * version pair-impair en faisait une) — ce test balaie tous les candidats au
+ * relâché du lasso, jusqu'à 20 000 traits.
+ */
 function pointInPoly(px: number, py: number, poly: number[]): boolean {
-  let inside = false
+  let wn = 0
   const n = poly.length / 2
   for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = poly[i * 2]!
-    const yi = poly[i * 2 + 1]!
     const xj = poly[j * 2]!
     const yj = poly[j * 2 + 1]!
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside
+    const xi = poly[i * 2]!
+    const yi = poly[i * 2 + 1]!
+    // Arête j→i. Bande semi-ouverte en y (`<=` d'un côté, `>` de l'autre) :
+    // un sommet exactement à la hauteur `py` n'est compté qu'une seule fois.
+    // `isLeft` = produit vectoriel (j→i) × (j→P) : > 0 ⇔ P est à gauche.
+    if (yj <= py) {
+      if (yi > py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) > 0) wn++
+    } else if (yi <= py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) < 0) wn--
   }
-  return inside
+  return wn !== 0
+}
+
+/**
+ * Preuve dans le code du passage pair-impair → non-nulle (`__encre.polyRule()`,
+ * jamais appelé en production). Trois propriétés, la première étant la
+ * promesse faite à Reda (« le lasso normal ne bouge pas ») :
+ *
+ * A. sur un polygone SIMPLE, les deux règles rendent le MÊME verdict ;
+ * B. sur un polygone QUELCONQUE, `pair-impair ⇒ non-nulle` (un nombre impair
+ *    n'est jamais nul) — donc le changement ne peut qu'AJOUTER de la surface
+ *    intérieure, jamais en retirer : aucun trait ne peut être perdu ;
+ * C. sur un lasso auto-intersectant, la divergence existe VRAIMENT (sinon le
+ *    correctif ne corrigerait rien — un test qui ne peut pas échouer ne
+ *    prouve rien, leçon n°58 sur les chemins jamais exercés).
+ */
+function polyRuleSelfTest(cases = 40): string {
+  // Plancher : (C) est PROBABILISTE (des sommets tirés au hasard ne se
+  // recroisent pas à tous les coups). Mesuré par la garde : à 1 cas, « TEST
+  // INOPÉRANT » sort 13,5 % du temps — un signal d'alarme qui ne dénonce que
+  // la petitesse de l'échantillon. À 10 cas et au-delà, jamais vu sur 2 000
+  // exécutions. Un test ne doit pas pouvoir crier au loup sur son propre bruit.
+  cases = Math.max(10, cases)
+  const evenOdd = (px: number, py: number, poly: number[]): boolean => {
+    let inside = false
+    const n = poly.length / 2
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = poly[i * 2]!
+      const yi = poly[i * 2 + 1]!
+      const xj = poly[j * 2]!
+      const yj = poly[j * 2 + 1]!
+      if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside
+    }
+    return inside
+  }
+  // Distance du point au bord : sur le bord, « dedans » n'est défini par
+  // AUCUNE des deux règles — une sonde qui y tombe ferait échouer le test au
+  // hasard du flottant. On les écarte explicitement plutôt que de tolérer un
+  // test intermittent.
+  const nearEdge = (px: number, py: number, poly: number[]): boolean => {
+    const n = poly.length / 2
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const ax = poly[j * 2]!
+      const ay = poly[j * 2 + 1]!
+      const dx = poly[i * 2]! - ax
+      const dy = poly[i * 2 + 1]! - ay
+      const l2 = dx * dx + dy * dy
+      const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2))
+      const ex = px - (ax + t * dx)
+      const ey = py - (ay + t * dy)
+      if (ex * ex + ey * ey < 1e-4) return true
+    }
+    return false
+  }
+  let divergences = 0
+  for (let c = 0; c < cases; c++) {
+    // (A) polygone ÉTOILÉ autour de son centre : angles strictement
+    //     croissants ⇒ simple par construction, concave compris.
+    const nv = 5 + Math.floor(Math.random() * 40)
+    const simple: number[] = []
+    for (let k = 0; k < nv; k++) {
+      const a = ((k + 0.15 + 0.7 * Math.random()) / nv) * Math.PI * 2
+      const r = 20 + Math.random() * 180
+      simple.push(200 + r * Math.cos(a), 200 + r * Math.sin(a))
+    }
+    // (C) polygone quelconque : sommets tirés au hasard, donc auto-intersectant
+    //     dans l'immense majorité des cas — le lasso à main levée qui se
+    //     recroise.
+    const messy: number[] = []
+    for (let k = 0; k < nv; k++) messy.push(Math.random() * 400, Math.random() * 400)
+    for (let p = 0; p < 400; p++) {
+      const px = Math.random() * 400
+      const py = Math.random() * 400
+      if (!nearEdge(px, py, simple)) {
+        if (pointInPoly(px, py, simple) !== evenOdd(px, py, simple)) {
+          return `RÉGRESSION cas ${c} : polygone SIMPLE, verdicts différents en (${px.toFixed(3)}, ${py.toFixed(3)})`
+        }
+      }
+      if (nearEdge(px, py, messy)) continue
+      const wn = pointInPoly(px, py, messy)
+      const eo = evenOdd(px, py, messy)
+      // (B) l'inclusion, dans le seul sens possible.
+      if (eo && !wn) {
+        return `INVARIANT ROMPU cas ${c} : pair-impair dit dedans, non-nulle dit dehors en (${px.toFixed(3)}, ${py.toFixed(3)})`
+      }
+      if (wn && !eo) divergences++
+    }
+  }
+  if (divergences === 0) {
+    return `TEST INOPÉRANT — ${cases} cas sans une seule divergence : la règle non nulle n'a rien changé, donc rien n'est prouvé`
+  }
+  return `OK — ${cases} cas : simple ≡ pair-impair, inclusion respectée, ${divergences} points RENDUS au lasso par la règle non nulle`
 }
 
 /** Polygone de lasso (px ÉCRAN) → repère LOCAL d'un trait (px de dessin). */
@@ -2979,6 +3099,10 @@ window.addEventListener('keydown', (e) => {
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
   orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
+   * sur les polygones SIMPLES (non-régression du geste courant), et divergente
+   * — dans le seul sens sûr — sur les lassos auto-intersectants. */
+  polyRule: (cases?: number) => polyRuleSelfTest(cases),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */
