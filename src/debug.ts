@@ -9,6 +9,17 @@ function formatZoom(zoom: number): string {
   return zoom.toFixed(2)
 }
 
+/** Drapeaux de `gestureActive` (main.ts), dans l'ordre des bits de
+ * `DebugFrameInfo.gesture`. */
+const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation']
+
+function formatGesture(mask: number): string {
+  if (mask === 0) return 'aucun'
+  const out: string[] = []
+  for (let i = 0; i < GESTES.length; i++) if (mask & (1 << i)) out.push(GESTES[i]!)
+  return `${out.join('+')} (⌘Z verrouillé)`
+}
+
 export interface DebugFrameInfo {
   fps: number
   /** coût CPU de notre boucle par frame (moyenne mobile, ms). */
@@ -19,6 +30,12 @@ export interface DebugFrameInfo {
   pointerType: string
   zoom: number
   thicknessLock: boolean
+  /** Masque des gestes en cours (bit 0 tracé, 1 gomme, 2 lasso, 3 déplacement,
+   * 4 transformation) — un ENTIER et non une chaîne : ce champ est construit à
+   * chaque frame, y compris overlay fermé, et le formatage ne doit pas allouer
+   * dans le ticker. C'est l'INDICATEUR du verrou undo/redo : un geste bloqué se
+   * voit ici au lieu de rendre ⌘Z muet en silence. */
+  gesture: number
 }
 
 export class DebugOverlay {
@@ -63,6 +80,7 @@ export class DebugOverlay {
       `tick       ${info.tickMs.toFixed(2)} ms\n` +
       `zoom       ×${formatZoom(info.zoom)}\n` +
       `verrou ép. ${info.thicknessLock ? 'ON' : 'off'}\n` +
+      `geste      ${formatGesture(info.gesture)}\n` +
       `pointer    ${info.pointerType}\n` +
       `pression   ${this.lastPressure.toFixed(3)}\n` +
       `events/s   ${this.hz}\n` +

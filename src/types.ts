@@ -66,4 +66,12 @@ export interface StrokeRec {
    * chunk avec un fondu de naissance qui redémarre → invisible pendant
    * tout le déplacement (« la sélection est vide », retour Reda). */
   dragging: boolean
+  /** DÉCOUPE DIFFÉRÉE (moteur-ordre point 7) : ce trait est le PARENT d'une
+   * découpe EN ATTENTE — le lasso l'a trouvé à cheval mais n'a rien muté. Il
+   * quitte le champ de chunks (comme `dragging`) et son rendu est assuré par
+   * un mesh d'aperçu PAR TRONÇON (`previewMeshes` dans main.ts : `mesh` n'en
+   * porte qu'un). Même discipline que `dragging` : aucune branche de montage
+   * ne doit le remettre en file, et le fondu de naissance ne le concerne
+   * jamais (il ne fait pas son apparition, il était déjà là — leçon n°47). */
+  previewSplit: boolean
 }
