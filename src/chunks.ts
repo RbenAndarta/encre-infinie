@@ -110,6 +110,96 @@ export function packColor(hex: string, alpha: number): number {
   return (Math.round(a * 255) << 24) | (b << 16) | (g << 8) | r // little-endian ABGR
 }
 
+/** Mesh d'un trait unique — même type que celui d'un chunk (shader partagé). */
+export type StrokeMesh = Mesh<Geometry, Shader>
+
+/**
+ * Mesh INDIVIDUEL d'un seul trait, monté sur le shader DES CHUNKS — donc avec
+ * profondeur par sommet et couleur empaquetée, exactement comme si le trait
+ * vivait dans un chunk.
+ *
+ * Le chemin mesh (aperçu de découpe, déplacement de sélection, traits à
+ * épaisseur verrouillée, moteur legacy) rendait jusqu'ici sur `MeshSimple`,
+ * dont le pipe standard écrit un z FIXE : deux conséquences, une seule cause.
+ * (a) La gomme pixel n'agit que par le depth buffer — un trait passé sur le
+ * chemin mesh échappait donc à ses bandes d'effacement, et le trou se
+ * REBOUCHAIT le temps du geste. (b) La teinte de sélection y était portée par
+ * `mesh.alpha` dans un conteneur filtré, convention différente de celle du
+ * champ (`recolor`), d'où deux nuances à l'écran.
+ *
+ * Un trait = un `order` = UNE profondeur : elle pourrait être un uniforme,
+ * mais l'attribut par sommet réutilise le shader PARTAGÉ tel quel (en legacy
+ * il y a un mesh par trait — un shader par mesh y serait ruineux), au prix de
+ * 4 octets/sommet, comme les chunks le font déjà.
+ */
+export function strokeMesh(
+  geo: StrokeGeometry,
+  packedColor: number,
+  depth: number,
+): Mesh<Geometry, Shader> {
+  const vc = geo.vertexCount
+  const col = new Uint32Array(vc)
+  col.fill(packedColor)
+  const dep = new Float32Array(vc)
+  dep.fill(depth)
+  const geometry = new Geometry({
+    attributes: {
+      aPosition: {
+        buffer: new Buffer({
+          data: geo.positions.slice(0, vc * 2),
+          usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+        }),
+        format: 'float32x2',
+      },
+      aColor: {
+        buffer: new Buffer({ data: col, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }),
+        format: 'unorm8x4',
+      },
+      aDepth: {
+        buffer: new Buffer({ data: dep, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }),
+        format: 'float32',
+      },
+      // birth = 0 : un trait du chemin mesh est ÉTABLI, jamais en fondu
+      // d'apparition (leçon n°47 — le fondu est réservé à ce qui APPARAÎT,
+      // et ce chemin sert précisément à ce qui se DÉPLACE).
+      aBirth: {
+        buffer: new Buffer({
+          data: new Float32Array(vc),
+          usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+        }),
+        format: 'float32',
+      },
+    },
+    indexBuffer: new Buffer({
+      data: geo.indices.slice(0, geo.indexCount),
+      usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
+    }),
+  })
+  const mesh = new Mesh({ geometry, shader: chunkShader() })
+  // Même contrat que le chunk : test ET écriture de profondeur.
+  mesh.state.depthTest = true
+  mesh.state.depthMask = true
+  return mesh
+}
+
+/** Réécrit la couleur d'un mesh individuel (teinte de sélection, opacité) —
+ * pendant du `recolorSlot` d'un chunk, même unité, même formule. */
+export function recolorStrokeMesh(mesh: Mesh<Geometry, Shader>, packedColor: number): void {
+  const buf = mesh.geometry.getBuffer('aColor')
+  ;(buf.data as Uint32Array).fill(packedColor)
+  buf.update(buf.data.byteLength)
+}
+
+/** Détruit un mesh individuel AVEC sa géométrie : ses 5 buffers lui sont
+ * propres (jamais partagés), et `mesh.destroy()` seul les laisserait dans le
+ * hash du renderer — même piège que `Chunk.destroy`. Le shader est partagé :
+ * jamais touché (leçon n°6). */
+export function destroyStrokeMesh(mesh: Mesh<Geometry, Shader>): void {
+  const geometry = mesh.geometry
+  mesh.destroy()
+  geometry.destroy(true)
+}
+
 export class Chunk {
   mesh: Mesh<Geometry, Shader>
   private pos: Float32Array

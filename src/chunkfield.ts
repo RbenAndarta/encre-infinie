@@ -41,13 +41,13 @@ const STREAM_DIST = CELL * 2
 /** Bande de zIndex du flux translucide : TOUJOURS dessiné après l'opaque —
  * un opaque ancien dessiné après un translucide récent serait rejeté par le
  * depth au lieu d'être glacé. L'opaque d'abord, le depth tranche le reste. */
-const STREAM_Z = 1 << 30
+export const STREAM_Z = 1 << 30
 /** Bande de zIndex de la GOMME PIXEL : TOUJOURS dessinée en PREMIER — un
  * effacement par profondeur n'agit que sur ce qui se dessine APRÈS lui.
  * Sa profondeur posée d'entrée : l'ancien est rejeté (effacé), le plus
  * récent (profondeur plus proche) repasse par-dessus. Ordre de rendu par
  * calque : gomme → cellules opaques → flux translucide. */
-const ERASE_Z = -(1 << 30)
+export const ERASE_Z = -(1 << 30)
 /** Taille max (en traits) d'un SEGMENT de recuisson du flux : la cellule
  * « T » agrège tout le document — sans segmentation, le tri à l'ouverture
  * et la bascule seraient O(tous les translucides) dans une frame. Les

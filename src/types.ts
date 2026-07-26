@@ -1,4 +1,4 @@
-import type { MeshSimple } from 'pixi.js'
+import type { StrokeMesh } from './chunks'
 import type { BrushOptions } from './tessellate'
 
 export type BrushKind = 'pen' | 'paint' | 'tech' | 'highlight'
@@ -24,7 +24,7 @@ export interface StrokeRec {
   /** Calque d'appartenance (vague 3) — l'empilement inter-calques prime. */
   layerId: number
   /** Mesh monté, ou null si le trait est hors vue (dormant). */
-  mesh: MeshSimple | null
+  mesh: StrokeMesh | null
   /** Effacé (gomme/lasso) mais conservé pour l'undo illimité. */
   deleted: boolean
   /** Trait de GOMME PIXEL (vague 3B) : couleur (0,0,0,0) mais écrit sa

@@ -19,7 +19,16 @@ import {
   type StrokeGeometry,
 } from './tessellate'
 import { Camera } from './camera'
-import { setChunkClock } from './chunks'
+import {
+  setChunkClock,
+  strokeMesh,
+  recolorStrokeMesh,
+  destroyStrokeMesh,
+  packColor,
+  Chunk,
+  type StrokeMesh,
+} from './chunks'
+import { ERASE_Z, STREAM_Z } from './chunkfield'
 import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
@@ -174,16 +183,63 @@ const tiles = new TileField(app.renderer, index, strokes, textureFor, {
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
 
-function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSimple {
-  const mesh = new MeshSimple({
-    texture: textureFor(color),
-    vertices: geo.positions.slice(0, geo.vertexCount * 2),
-    uvs: new Float32Array(geo.vertexCount * 2),
-    indices: geo.indices.slice(0, geo.indexCount),
-  })
-  mesh.autoUpdate = false
-  mesh.zIndex = zIndex
+/**
+ * TEINTE DE SÉLECTION — facteur d'opacité appliqué à la couleur du trait.
+ * UNE seule convention, partagée par le champ de chunks et par le mesh
+ * individuel. Les deux chemins portaient la même règle avec deux valeurs
+ * (0,45 par `recolor`, 0,55 par `mesh.alpha`) : deux nuances cohabitaient à
+ * l'écran selon qu'un trait sélectionné était cuit ou monté seul. Classique
+ * de la leçon n°60 — deux implémentations d'une même règle divergent en
+ * silence tant que rien ne les met côte à côte.
+ */
+const SEL_TINT = 0.45
+
+/**
+ * Mesh individuel d'un trait — profondeur et bande de rendu IDENTIQUES à ce
+ * que le champ de chunks lui donnerait (`ChunkField.add`) : c'est la seule
+ * façon que la gomme pixel (qui n'agit QUE par le depth buffer) continue de
+ * mordre un trait pendant qu'il vit hors du champ — aperçu de découpe,
+ * déplacement de sélection, épaisseur verrouillée, moteur legacy.
+ *
+ * Pas d'AlphaFilter ici, contrairement à l'ancien chemin : la profondeur
+ * tranche désormais les auto-recouvrements du ruban exactement comme dans un
+ * chunk (fragment plus ancien rejeté, jamais blendé deux fois). Le filtre
+ * ferait pire — sa passe intermédiaire n'a pas de depth buffer, elle
+ * annulerait la profondeur qu'on vient de poser.
+ */
+function meshFromGeo(geo: StrokeGeometry, s: StrokeRec, tinted: boolean): StrokeMesh {
+  const alpha = tinted ? s.alpha * SEL_TINT : s.alpha
+  // Gomme : couleur TRANSPARENTE, elle n'existe que par la profondeur qu'elle
+  // écrit (même valeur que `ChunkField.add` lui donne).
+  const mesh = strokeMesh(geo, s.erase ? 0 : packColor(s.color, alpha), Chunk.depthFor(s.order))
+  mesh.zIndex = zBandFor(s) + s.order
+  // ALPHA LOCK : même état GPU qu'un chunk alpha-locked (`applyLockedState`) —
+  // blend custom, et surtout PAS d'écriture de profondeur. Un tracé masqué est
+  // invisible : lui faire écrire sa profondeur le ferait occulter des traits
+  // futurs. C'est la contrepartie obligée du depth qu'on vient d'accorder au
+  // chemin mesh ; sans elle cette tranche introduirait le défaut.
+  if (s.alphaLocked && !s.erase) {
+    ;(mesh as unknown as { blendMode: string }).blendMode = 'alpha-lock'
+    mesh.state.depthMask = false
+  }
   return mesh
+}
+
+/** Bande de zIndex d'un trait — copie déclarée de la règle du champ
+ * (`chunkfield.ts` : gomme → opaque → flux translucide ordonné). Un translucide
+ * doit être dessiné APRÈS tout l'opaque pour le glacer au lieu de s'y faire
+ * rejeter par le depth (leçon n°41) ; une gomme AVANT tout (leçon n°52). Un
+ * trait ALPHA-LOCKED rejoint le flux pour la même raison que le translucide :
+ * son blend dépend du fond, donc l'ordre de DESSIN fait foi. */
+function zBandFor(s: StrokeRec): number {
+  return s.erase ? ERASE_Z : s.alpha < 1 || s.alphaLocked ? STREAM_Z : 0
+}
+
+/** Applique (ou retire) la teinte de sélection sur un mesh individuel —
+ * pendant exact du `recolor` du champ, même formule, même unité. */
+function tintMesh(s: StrokeRec, tinted: boolean): void {
+  if (!s.mesh || s.erase) return
+  recolorStrokeMesh(s.mesh, packColor(s.color, tinted ? s.alpha * SEL_TINT : s.alpha))
 }
 
 function tessOptionsFor(s: StrokeRec): BrushOptions {
@@ -277,9 +333,8 @@ const pendingSplits = new Map<number, ClipRun[]>()
 /**
  * PLAFOND d'aperçus vivants (traits à cheval d'UN lasso). Chaque parent traversé
  * coûte, À CHAQUE FRAME et tant que la sélection vit : un `Container` de plus
- * dans `meshes` (qui est `sortableChildren` → re-tri à chaque `addChild`), un
- * `MeshSimple` par tronçon, et une passe d'AlphaFilter si le trait est
- * translucide. Rien dans la géométrie d'un lasso ne borne ce nombre : un lasso
+ * dans `meshes` (qui est `sortableChildren` → re-tri à chaque `addChild`) et un
+ * mesh par tronçon. Rien dans la géométrie d'un lasso ne borne ce nombre : un lasso
  * jeté sur un gribouillis dense peut traverser des milliers de traits.
  *
  * 64 = le seuil que ce fichier utilise DÉJÀ pour déclarer une sélection
@@ -293,14 +348,16 @@ const PREVIEW_MAX = 64
  * Rendu d'aperçu d'UN trait parent : un mesh PAR TRONÇON (`StrokeRec.mesh`
  * n'en porte qu'un seul, on ne le tord pas), tous enfants du MÊME conteneur.
  *
- * Le conteneur n'est pas cosmétique : c'est lui qui porte l'unique AlphaFilter
- * du trait. Le contrat d'`alphaFilterFor` est « rendu à plat PUIS composé »
- * (cf. son commentaire) — un filtre par tronçon aurait composé les tronçons
- * ENTRE EUX, et leurs disques d'embout se recouvrent à chaque coupure : un
- * surligneur y aurait pris une couture SOMBRE que le résultat matérialisé n'a
- * pas (les morceaux partagent l'`order`, le depth les sépare — leçon n°61).
- * Il porte aussi la pose : un seul couple position/échelle place tous les
+ * Le conteneur porte la POSE : un seul couple position/échelle place tous les
  * tronçons, qui vivent dans le repère local du parent.
+ *
+ * Il portait aussi l'unique AlphaFilter du trait, retiré par la tranche
+ * « profondeur du chemin mesh » : les tronçons partagent l'`order` du parent,
+ * donc la même PROFONDEUR, et le depth test écarte leurs recouvrements de
+ * jonction exactement comme il le fait pour les morceaux matérialisés
+ * (leçon n°61). Ce que le filtre garantissait — pas de couture sombre sur un
+ * surligneur — est désormais garanti par le même mécanisme que le résultat,
+ * au lieu d'un mécanisme parallèle qui devait lui ressembler.
  */
 interface PreviewSplitView {
   host: Container
@@ -376,9 +433,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
     }
     return
   }
-  s.mesh = meshFromGeo(geo, s.color, s.order)
-  if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-  if (selected.has(s)) s.mesh.alpha = 0.55
+  s.mesh = meshFromGeo(geo, s, selected.has(s))
   s.tessAtZoom = camera.zoom
   stack.meshHostFor(s.layerId).addChild(s.mesh)
   layoutStroke(s)
@@ -387,8 +442,11 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
 function unmountStroke(s: StrokeRec): void {
   if (!s.mesh) return
   s.mesh.removeFromParent()
-  // Ne JAMAIS destroy(true) : la texture de couleur est partagée entre traits.
-  s.mesh.destroy()
+  // Buffers PROPRES au mesh (plus de texture de couleur partagée depuis le
+  // passage au shader des chunks) : la géométrie se détruit AVEC lui, sinon
+  // ses 5 buffers GPU restent dans le hash du renderer — le montage/démontage
+  // par la file de visibilité les accumulerait à chaque panoramique.
+  destroyStrokeMesh(s.mesh)
   s.mesh = null
 }
 
@@ -1442,8 +1500,8 @@ function selectByLasso(poly: number[]): void {
 function tintSelected(s: StrokeRec): void {
   selected.add(s)
   if (s.erase) return
-  if (s.mesh) s.mesh.alpha = 0.55
-  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+  tintMesh(s, true)
+  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * SEL_TINT)
 }
 
 // ————————————————— découpe DIFFÉRÉE du lasso (point 7) —————————————————
@@ -1522,6 +1580,7 @@ function beginPreviewSplit(s: StrokeRec, runs: ClipRun[]): boolean {
   // Le parent ne quitte le champ qu'UNE FOIS ses tronçons en place (même
   // précaution qu'au début d'un déplacement : jamais de trait sans rendu).
   previewSplits.set(s.id, { host, zoom: camera.zoom })
+  syncDepthMeshes()
   s.previewSplit = true
   s.epoch = epoch
   unmountStroke(s)
@@ -1538,12 +1597,12 @@ function beginPreviewSplit(s: StrokeRec, runs: ClipRun[]): boolean {
   return true
 }
 
-/** Construit le conteneur d'aperçu d'un trait : un mesh par tronçon, UN SEUL
- * AlphaFilter posé sur le conteneur. Null si rien n'est tessellable. */
+/** Construit le conteneur d'aperçu d'un trait : un mesh par tronçon. Null si
+ * rien n'est tessellable. */
 function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
   const base = { ...tessOptionsFor(s), bakedRadius: true }
   const host = new Container()
-  host.zIndex = s.order
+  host.zIndex = zBandFor(s) + s.order
   for (const r of runs) {
     // Mêmes options que celles qu'un morceau matérialisé recevra (`splitStroke`
     // → `bakedBrush` + embouts de coupure, puis `tessOptionsFor`) : l'aperçu et
@@ -1554,36 +1613,30 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
       r.capStart && r.capEnd ? base : { ...base, capStart: r.capStart, capEnd: r.capEnd }
     const geo = tessellateStroke(r.points, opts)
     if (geo.indexCount === 0) continue
-    const mesh = meshFromGeo(geo, s.color, s.order)
-    // Teinte de sélection, 0,55 : la convention du chemin MESH (drag,
-    // verrouillés, legacy). Elle ne coïncide PAS au pixel avec celle du champ
-    // de chunks (`recolor(color, s.alpha * 0.45)`), qui est ce qu'on obtient
-    // en matérialisant. Mesuré, aperçu vs matérialisé sur un SURLIGNEUR :
-    // 42 240 pixels différents sur 44 800 à ×6, l'aperçu plus clair.
+    // Teinte de sélection portée par la COULEUR DU SOMMET (`SEL_TINT`), la
+    // convention unique des deux chemins depuis cette tranche. L'aperçu et le
+    // morceau matérialisé sont donc la même chose au pixel : même géométrie
+    // (au demi-ulp près, ci-dessus), même couleur, même profondeur.
     //
-    // DEUX causes, aucune propre à cette tranche :
-    //  - 0,55 (mesh) vs 0,45 (chunk) : deux implémentations de la MÊME règle,
-    //    pré-existantes, dont l'une se dit « équivalente » à l'autre en
-    //    commentaire (leçon n°60) ;
-    //  - un `alpha` posé PAR MESH dans un conteneur filtré défait ce que le
-    //    filtre garantit — l'aplatissement à plat, sans assombrissement des
-    //    auto-recouvrements du ruban (cf. `alphaFilterFor`). Le champ, lui,
-    //    tranche ses auto-recouvrements au depth buffer.
-    // Corriger vraiment demande de refondre la teinte du chemin mesh (drag
-    // compris) : hors périmètre, un diff = un sujet. Essai de passer à 0,45
-    // fait ET MESURÉ : n'améliore pas (écart max 129 → 161 à ×6), donc rejeté
-    // plutôt que gardé sur une intuition. À trancher avec Reda.
-    if (r.inside) mesh.alpha = 0.55
-    host.addChild(mesh)
+    // Historique, pour que personne ne réintroduise l'ancien montage : le
+    // tronçon portait `mesh.alpha = 0.55` dans un conteneur sous AlphaFilter.
+    // Deux torts cumulés — la valeur (0,55 contre 0,45 au champ, leçon n°60)
+    // ET le principe (un alpha PAR MESH défait l'aplatissement que le filtre
+    // garantit). Mesuré alors, aperçu contre matérialisé sur un SURLIGNEUR :
+    // 42 240 pixels différents sur 44 800 à ×6. Passer la seule valeur à 0,45
+    // avait été tenté et MESURÉ non concluant (écart max 129 → 161) — normal,
+    // ça ne corrigeait qu'une moitié de la cause.
+    host.addChild(meshFromGeo(geo, s, r.inside))
   }
   if (host.children.length === 0) {
     host.destroy()
     return null
   }
-  // UN SEUL filtre, sur le trait ENTIER (cf. `PreviewSplitView`) : les tronçons
-  // sont aplatis ensemble avant composition, comme le mesh unique du parent
-  // l'était. Bénéfice de bord : une passe de filtre par trait, pas par tronçon.
-  if (s.alpha < 1) host.filters = [alphaFilterFor(s.alpha)]
+  // Plus d'AlphaFilter : la passe intermédiaire du filtre n'a pas de depth
+  // buffer, elle annulerait la profondeur que chaque tronçon écrit désormais
+  // — et c'est cette profondeur qui rend l'aperçu sensible à la gomme.
+  // L'aplatissement des auto-recouvrements, que le filtre assurait, est
+  // maintenant assuré par le depth test, comme dans un chunk.
   stack.meshHostFor(s.layerId).addChild(host)
   return host
 }
@@ -1598,14 +1651,33 @@ function endPreviewSplit(s: StrokeRec): void {
   if (!v) return
   previewSplits.delete(s.id)
   destroyPreviewHost(v.host)
+  syncDepthMeshes()
   camera.dirty = true
+}
+
+/**
+ * Déclare au compositeur combien de meshes exigent une cible AVEC depth.
+ *
+ * Un aperçu de découpe vit dans le conteneur de meshes, rendu APRÈS tout le
+ * champ de chunks du calque : sans depth buffer, un trait ANCIEN mis en aperçu
+ * repasse DEVANT les traits récents qui le recouvrent, et y reste tant que la
+ * sélection vit (mesuré : croisement 28,28,30 → 46,146,69 en mode direct).
+ * C'est la leçon n°52 appliquée à l'aperçu : une fonction qui repose sur une
+ * ressource du render target doit EXIGER le chemin qui la fournit, au lieu de
+ * marcher « là où on l'a développée » et de se taire ailleurs.
+ */
+function syncDepthMeshes(): void {
+  stack.setDepthMeshCount(previewSplits.size)
 }
 
 function destroyPreviewHost(host: Container): void {
   host.removeFromParent()
-  // jamais destroy(true) : la texture de couleur est partagée (leçon n°6) —
-  // les meshes se détruisent un à un, le conteneur n'en porte aucune.
-  for (const m of host.removeChildren()) m.destroy()
+  // Les tronçons se détruisent un à un AVEC leur géométrie (buffers propres
+  // depuis le passage au shader des chunks) ; jamais `destroy(true)` sur le
+  // conteneur, qui ne porte aucune ressource (leçon n°6). Un aperçu se
+  // reconstruit à chaque frame de LOD : sans destruction des buffers, ils
+  // s'accumuleraient dans le hash du renderer le temps du geste.
+  for (const m of host.removeChildren()) destroyStrokeMesh(m as StrokeMesh)
   host.destroy()
 }
 
@@ -1775,7 +1847,7 @@ function clearSelection(): void {
   endSelectionDrag() // jamais de trait laissé hors chunks
   cancelPendingSplits() // aperçus défaits, parents remis au champ SANS fondu
   for (const s of selected) {
-    if (s.mesh) s.mesh.alpha = 1
+    tintMesh(s, false)
     // jamais de recolor d'une bande de gomme : elle doit rester invisible
     if (useChunks && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
   }
@@ -1831,9 +1903,8 @@ function beginSelectionDrag(): void {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount === 0) continue
-      s.mesh = meshFromGeo(geo, s.color, s.order)
-      if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-      s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
+      // Teinté : le trait est dans la sélection par construction ici.
+      s.mesh = meshFromGeo(geo, s, true)
       s.tessAtZoom = camera.zoom
       stack.meshHostFor(s.layerId).addChild(s.mesh)
       layoutStroke(s)
@@ -2023,14 +2094,12 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   if (s.mesh) {
     // trait verrouillé / legacy : reconstruire le mesh depuis les points neufs
     s.mesh.removeFromParent()
-    s.mesh.destroy()
+    destroyStrokeMesh(s.mesh)
     s.mesh = null
     if (!s.deleted) {
       const geo = tessellateStroke(s.points, tessOptionsFor(s))
       if (geo.indexCount > 0) {
-        s.mesh = meshFromGeo(geo, s.color, s.order)
-        if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-        if (selected.has(s)) s.mesh.alpha = 0.55
+        s.mesh = meshFromGeo(geo, s, selected.has(s))
         stack.meshHostFor(s.layerId).addChild(s.mesh)
         s.tessAtZoom = camera.zoom
         layoutStroke(s)
@@ -3041,10 +3110,8 @@ function retessVisible(): void {
     const geo = tessellateStroke(s.points, tessOptionsFor(s))
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
-      s.mesh.destroy()
-      s.mesh = meshFromGeo(geo, s.color, s.order)
-      if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-      if (selected.has(s)) s.mesh.alpha = 0.55
+      destroyStrokeMesh(s.mesh)
+      s.mesh = meshFromGeo(geo, s, selected.has(s))
       stack.meshHostFor(s.layerId).addChild(s.mesh)
       layoutStroke(s)
       s.tessAtZoom = camera.zoom

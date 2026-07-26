@@ -9,12 +9,33 @@ import {
   type Renderer,
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
+import { destroyStrokeMesh, type StrokeMesh } from './chunks'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
 
 export type { BlendKind } from './blendmodes'
+
+/**
+ * Libère les meshes individuels d'un calque AVANT de détruire son root.
+ *
+ * `Container.destroy({ children: true })` détruit les objets d'affichage mais
+ * DÉTACHE leur géométrie sans la détruire (même piège que `Chunk.destroy`,
+ * méta-leçon n°6). Tant qu'un mesh de trait partageait une texture de couleur
+ * en cache, il n'y avait presque rien à libérer ; depuis qu'il porte ses
+ * PROPRES buffers (position, couleur, profondeur, naissance, indices), les
+ * oublier ferait fuir cinq buffers GPU par trait verrouillé à chaque
+ * suppression de calque — et par trait tout court en `?legacy=1`.
+ */
+function freeStrokeMeshes(meshes: Container): void {
+  for (const m of meshes.removeChildren()) {
+    // Un aperçu de découpe est un CONTENEUR de tronçons, pas un mesh.
+    const kids = m.children.length > 0 ? m.removeChildren() : [m]
+    for (const k of kids) destroyStrokeMesh(k as StrokeMesh)
+    if (kids[0] !== m) m.destroy()
+  }
+}
 
 /**
  * Vague 3 — calques (docs/vague3-calques.md). Chaque calque possède son
@@ -279,6 +300,7 @@ export class LayerStack {
     // Ressources GPU du calque : chunks détruits explicitement (geometry +
     // buffers — mesh.destroy() seul ne suffit pas, méta-piège n°6).
     scene.chunks.destroy()
+    freeStrokeMeshes(scene.meshes)
     scene.root.destroy({ children: true })
     this.syncMode()
     this.onChange?.()
@@ -537,6 +559,32 @@ export class LayerStack {
   }
   private eraseEver = false
 
+  /**
+   * Nombre de meshes individuels dont le rendu DÉPEND de la profondeur —
+   * aujourd'hui les aperçus de découpe au lasso. Même déclaration d'exigence
+   * que `lockEver` (Alpha Lock) et `eraseEver` (gomme pixel), et pour la même
+   * raison (leçon n°52) : le chemin DIRECT rend dans le backbuffer, qui n'a
+   * pas de depth buffer. Une profondeur écrite là est ignorée en silence, et
+   * l'ordre redevient celui du peintre.
+   *
+   * MESURÉ, c'est ce qui manquait : un trait ANCIEN mis en aperçu passait
+   * DEVANT un trait récent qui le recouvre (croisement 28,28,30 → 46,146,69)
+   * et y restait tant que la sélection vivait — le conteneur de meshes est
+   * rendu après tout le champ de chunks du calque. En composite, la
+   * profondeur reprend la main et l'ordre de création est respecté.
+   *
+   * COMPTEUR et non drapeau « Ever » : l'exigence est TRANSITOIRE (le temps
+   * d'une sélection), contrairement à la présence de gomme dans le document.
+   * Le mode redescend donc tout seul à la désélection.
+   */
+  private depthMeshes = 0
+  setDepthMeshCount(n: number): void {
+    if (n === this.depthMeshes) return
+    const was = this.depthMeshes > 0
+    this.depthMeshes = n
+    if (was !== n > 0) this.syncMode()
+  }
+
   /** Aperçu de couleur du fond PENDANT un drag du sélecteur : compose()
    * lit bgRGBA par frame, l'aperçu est gratuit — AUCUNE notification
    * (pas de refresh du panneau par pointermove, revue hot-path). */
@@ -580,6 +628,7 @@ export class LayerStack {
     this.secondary.clear()
     for (const sc of this.scenes) {
       sc.chunks.destroy()
+      freeStrokeMeshes(sc.meshes)
       sc.root.destroy({ children: true })
     }
     this.scenes = []
@@ -1176,6 +1225,7 @@ export class LayerStack {
       this.scenes[0]!.rec.blend !== 'normal' ||
       this.lockEver ||
       this.eraseEver ||
+      this.depthMeshes > 0 ||
       !this.background.visible ||
       this.scenes.some((sc) => sc.rec.alphaLock === true || sc.rec.clip === true)
     this.composite = wantComposite
