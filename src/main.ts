@@ -347,6 +347,16 @@ let xHandle: XformHandle | null = null
 let activeXform: XformState | null = null
 let xStartBox: [number, number, number, number] = [0, 0, 0, 0]
 let xStartAngle = 0
+/** Position du POSÉ sur une poignée (px ÉCRAN), pour le même seuil de vrai
+ * geste que le déplacement. `isIdentityXform` teste l'égalité EXACTE : sur une
+ * poignée de coin le rapport d'échelle sort de 1 au premier pixel de
+ * tremblement, et en rotation dès le premier `atan2` différent — attraper une
+ * poignée au stylet et la relâcher sans rien vouloir régler matérialisait donc
+ * la découpe (traits détruits/recréés, ids neufs, écriture disque) et poussait
+ * un `transform` d'échelle 0,999. C'était le « clic qui ne doit RIEN muter »
+ * laissé ouvert sur un des deux gestes. */
+let xDownX = 0
+let xDownY = 0
 /** Géométrie d'origine de la sélection courante (bouton « Réinitialiser ») :
  * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
 const selOriginal = new Map<number, StrokeGeom>()
@@ -640,8 +650,20 @@ tools.install(
     if (tools.tool !== 'lasso') clearSelection()
   },
   {
-    onUndo: () => history.undo(),
-    onRedo: () => history.redo(),
+    // MÊME verrou de geste que le clavier (⌘Z) et que le tap 2/3 doigts :
+    // ces deux boutons de la barre d'outils étaient les seules entrées à ne
+    // pas le porter. Or toute la sûreté de la fusion d'historique s'en réclame
+    // EXPLICITEMENT (`History.mergeTop`, et le scellement au lâcher) : un
+    // invariant invoqué comme preuve doit être tenu sur TOUS ses points
+    // d'entrée, sinon ce n'est pas un invariant. Scénario réel : glissement de
+    // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
+    // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
+    onUndo: () => {
+      if (!gestureActive()) history.undo()
+    },
+    onRedo: () => {
+      if (!gestureActive()) history.redo()
+    },
     onPipette: () => {
       pipetteArmed = true
       document.getElementById('btn-modify')?.classList.add('actif')
@@ -2006,7 +2028,16 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   // l'historique — ⌘Z d'un ancien `transform` dont le trait est devenu, depuis,
   // le parent d'un aperçu. Le trait revient au champ, la suite est le chemin
   // normal (qui l'en ressort pour le retesseller).
-  if (s.previewSplit) restorePreviewParent(s)
+  //
+  // La garde teste `pendingSplits`, PAS le drapeau `previewSplit` : une bande
+  // de GOMME à cheval est inscrite dans la Map puis sort de `beginPreviewSplit`
+  // AVANT que le drapeau soit levé (elle n'a pas d'aperçu — son trou doit
+  // continuer d'être cuit par le champ). Sur le seul drapeau, son clip périmé
+  // survivait donc au ⌘Z et découpait ensuite dans l'ANCIEN repère : le trou
+  // changeait de place et d'échelle, sans aucun pas d'undo qui le décrive.
+  // Règle générale : quand un état vit dans une structure, l'interroger ELLE,
+  // jamais un drapeau qui n'en est qu'un reflet partiel.
+  if (s.previewSplit || pendingSplits.has(s.id)) restorePreviewParent(s)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
   const inField = useChunks && !s.locked && !s.dragging && !s.deleted
   index.remove(s.id)
@@ -2163,6 +2194,8 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   const [pvx, pvy] = pivotFor(h, b)
   const [wx, wy] = camera.screenToWorld(cx, cy)
   xStartAngle = Math.atan2(wy - pvy, wx - pvx)
+  xDownX = cx
+  xDownY = cy
   activeXform = { pivotX: pvx, pivotY: pvy, theta: 0, sx: 1, sy: 1, tx: 0, ty: 0 }
   // Poignée SAISIE, rien de réglé : comme pour le déplacement, une poignée
   // qu'on prend sans bouger ne doit RIEN muter. `beginSelectionDrag` (et donc
@@ -2173,8 +2206,13 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   camera.dirty = true
 }
 
-/** La matrice de transformation ne fait-elle RIEN ? (même expression aux deux
- * points de décision : ouverture du geste et commit.) */
+/** La matrice de transformation ne fait-elle RIEN ?
+ *
+ * Lue aux deux points de décision, mais plus seule : l'OUVERTURE du geste
+ * exige en plus le seuil de `DRAG_EPS_PX`, et le COMMIT exige que le geste ait
+ * effectivement été ouvert (`xformStarted`). Les deux points restent d'accord
+ * — « rien à écrire » y a la même signification — mais aucun ne se contente de
+ * la matrice, qui sort de l'identité au premier pixel de tremblement. */
 function isIdentityXform(tf: XformState): boolean {
   return tf.theta === 0 && tf.sx === 1 && tf.sy === 1 && tf.tx === 0 && tf.ty === 0
 }
@@ -2198,6 +2236,23 @@ function hideXformAngle(): void {
 
 function updateXform(cx: number, cy: number, shift: boolean): void {
   if (!activeXform || !xHandle) return
+  // SOUS LE SEUIL, LE GESTE N'EXISTE PAS : on ne touche pas même à la matrice.
+  //
+  // La borner plus bas (à l'ouverture seule) ne suffisait pas : la matrice a
+  // d'autres lecteurs que la découpe. Le cadre de sélection la suit toujours
+  // (`drawSelectionBox`), l'angle s'affiche (`showXformAngle`), et surtout les
+  // traits qui vivent sur un MESH — épaisseur verrouillée, et TOUT en
+  // `?legacy=1` — la suivent aussi (`layoutStrokeXform`) alors que l'encre
+  // cuite en chunk, elle, ne bouge pas. On obtenait donc, sous le seuil, un
+  // cadre qui se déforme sur de l'encre immobile, une sélection mixte qui se
+  // DÉSOLIDARISE, puis un saut au franchissement. Et l'effet grandit quand la
+  // sélection est petite à l'écran : sur une boîte de 20 px, 6 px de pointe
+  // valent déjà ~30 % d'échelle.
+  //
+  // Le geste de DÉPLACEMENT est, lui, strictement invisible sous son seuil
+  // (rien ne lit son offset avant l'ouverture). Les deux gestes ont désormais
+  // la même règle : sous le seuil, il ne se passe RIEN.
+  if (!xformStarted && Math.hypot(cx - xDownX, cy - xDownY) <= DRAG_EPS_PX) return
   const tf = activeXform
   const [wx, wy] = camera.screenToWorld(cx, cy)
   if (xHandle === 'rotate') {
@@ -2228,6 +2283,10 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
   // Premier réglage RÉEL : c'est ici, et pas au posé de la poignée, que la
   // découpe devient réelle et que les traits quittent le champ. Une poignée
   // saisie puis relâchée sans rien régler laisse le document intact.
+  // Premier réglage RÉEL. Le seuil est déjà franchi (sortie anticipée en tête
+  // de fonction) ; reste à écarter le cas où la pointe a bougé sans que la
+  // matrice change — une poignée d'arête tirée le long de son propre axe, par
+  // exemple. Rien à écrire tant que la transformation ne fait rien.
   if (!xformStarted && !isIdentityXform(tf)) {
     xformStarted = true
     beginSelectionDrag()
@@ -2238,13 +2297,19 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
 function commitXform(): void {
   const tf = activeXform
   const was = xforming
+  // Le geste a-t-il RÉELLEMENT été ouvert ? C'est `xformStarted`, pas la
+  // matrice : depuis que l'ouverture exige aussi le seuil de `DRAG_EPS_PX`,
+  // une matrice peut être non identitaire alors que `beginSelectionDrag` n'a
+  // jamais tourné — les traits n'ont donc pas quitté le champ, et les réécrire
+  // ici les corromprait. Capturé AVANT la remise à zéro ci-dessous.
+  const started = xformStarted
   xforming = false
   xformStarted = false
   xHandle = null
   activeXform = null
   hideXformAngle()
   if (!was || !tf) return
-  const identity = isIdentityXform(tf)
+  const identity = !started || isIdentityXform(tf)
   if (identity) {
     endSelectionDrag() // rien à réécrire : les traits reviennent au champ tels quels
     sealPendingSplitOp() // la poignée saisie a pu matérialiser : op poussée seule
@@ -2612,6 +2677,15 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
   if (tools.tool === 'lasso') {
+    // Un SECOND pointeur posé pendant un geste en cours ne prend PAS la main.
+    // Le tactile était couvert par `nav.capturesPointer` (deux doigts = pan),
+    // mais un stylet ou une souris posés pendant qu'un doigt glisse
+    // traversaient jusqu'ici : ils réaffectaient le propriétaire et remettaient
+    // à zéro le cumul du déplacement (`moveTotal*`) et `moveIds`. Le pas `move`
+    // poussé au lâcher SOUS-DÉCLARAIT alors le déplacement déjà appliqué —
+    // ⌘Z laissait la sélection décalée. Un geste appartient à un pointeur, du
+    // posé au lâcher, sans exception (leçon n°55).
+    if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
     // Un NOUVEAU geste n'hérite jamais de l'intention de fusion d'un geste
     // précédent : sa découpe est déjà dans la pile (poussée à la mutation),
     // elle y reste comme son propre pas. Sans ça, un geste dont le lâcher
@@ -2718,7 +2792,11 @@ surface.addEventListener('pointermove', (e) => {
   // ne le termine pas — placé ici, ce filtre ne peut rien intercepter d'autre
   // (`movingSel`/`xforming` impliquent l'outil lasso, la branche gomme
   // ci-dessus est donc hors d'atteinte, et le dessin ne peut pas être en cours).
-  if ((movingSel || xforming) && e.pointerId !== gesturePointer) return
+  // `lassoActive` INCLUS : la phase de TRACÉ était le seul moment où un
+  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
+  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
+  // déclenchant une sélection sur un tracé à moitié fait.
+  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     updateXform(e.clientX, e.clientY, e.shiftKey)
     return
@@ -2933,6 +3011,16 @@ function endStroke(): void {
 }
 
 surface.addEventListener('pointerup', (e) => {
+  handlePointerUp(e)
+  // PROPRIÉTÉ RENDUE, en un seul point de sortie. `handlePointerUp` a cinq
+  // `return`, et aucun ne remettait `gesturePointer` à -1 : seul le chemin
+  // d'avortement le faisait, si bien qu'après un geste normal le propriétaire
+  // restait celui du geste PRÉCÉDENT. Plutôt que de répéter la remise à zéro
+  // sur chaque sortie (et d'en oublier une au prochain ajout), on la déduit de
+  // la vérité : plus aucun drapeau levé ⇒ plus de propriétaire.
+  if (!gestureActive()) gesturePointer = -1
+})
+function handlePointerUp(e: PointerEvent): void {
   if (erasing) {
     erasing = false
     if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
@@ -2946,7 +3034,11 @@ surface.addEventListener('pointerup', (e) => {
   // geste en cours (leçon n°55). Le filet de sécurité contre un geste bloqué
   // n'est plus ce `pointerup`-ci mais `abortGestures` (blur / relâché hors
   // canvas), qui a une sortie explicite au lieu d'un effet de bord.
-  if ((movingSel || xforming) && e.pointerId !== gesturePointer) return
+  // `lassoActive` INCLUS : la phase de TRACÉ était le seul moment où un
+  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
+  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
+  // déclenchant une sélection sur un tracé à moitié fait.
+  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     commitXform() // réécrit les points, pousse l'op transform, invalide les tuiles
     return
@@ -2989,7 +3081,7 @@ surface.addEventListener('pointerup', (e) => {
   // tous les autres cas.
   sealPendingSplitOp()
   endStroke()
-})
+}
 function abortGestures(): void {
   erasing = false
   if (xforming) {
@@ -3024,6 +3116,14 @@ window.addEventListener('pointerup', (e) => {
   // Relâché AILLEURS que sur le canvas (l'UI DOM, une marge) : le canvas a son
   // propre chemin, complet, et la capture y ramène les événements normaux.
   if (e.target === surface || !gestureActive()) return
+  // Le relâché d'un AUTRE pointeur que celui qui pilote ne termine rien : même
+  // filtre que les deux chemins du canvas (`pointermove` et `pointerup`), qui
+  // le portent déjà. Sans lui, taper un bouton de la sidebar avec un second
+  // doigt pendant qu'on glisse la sélection ramenait celle-ci à son point de
+  // départ EN PLEIN GESTE, et le glissement continuait dans le vide.
+  // `gesturePointer === -1` = aucun propriétaire (lasso en tracé) : le filet
+  // doit alors jouer normalement.
+  if (gesturePointer !== -1 && e.pointerId !== gesturePointer) return
   abortGestures()
 })
 
@@ -3571,6 +3671,15 @@ for (const [bid, fn] of [
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
+    // MÊME verrou de geste que ⌘C/⌘X, que le clavier et que les boutons
+    // Annuler/Rétablir : ces six-là étaient les derniers points d'entrée à
+    // muter la sélection sans le porter. Scénario réel : un doigt glisse la
+    // sélection (découpe déjà matérialisée, traits sortis du champ), un second
+    // tape « Retourner H » → les traits rentraient au champ SOUS le geste, qui
+    // continuait de les déplacer et poussait son propre pas par-dessus.
+    // Un invariant invoqué comme preuve doit être tenu sur TOUS ses points
+    // d'entrée : c'est écrit plus haut, ça vaut aussi ici.
+    if (gestureActive()) return
     fn()
   })
 }
