@@ -2280,10 +2280,10 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
     }
     tf.theta = 0
   }
-  // Premier réglage RÉEL : c'est ici, et pas au posé de la poignée, que la
-  // découpe devient réelle et que les traits quittent le champ. Une poignée
+  // Premier réglage RÉEL — c'est ici, et pas au posé de la poignée, que la
+  // découpe devient réelle et que les traits quittent le champ : une poignée
   // saisie puis relâchée sans rien régler laisse le document intact.
-  // Premier réglage RÉEL. Le seuil est déjà franchi (sortie anticipée en tête
+  // Le seuil est déjà franchi (sortie anticipée en tête
   // de fonction) ; reste à écarter le cas où la pointe a bougé sans que la
   // matrice change — une poignée d'arête tirée le long de son propre axe, par
   // exemple. Rien à écrire tant que la transformation ne fait rien.
