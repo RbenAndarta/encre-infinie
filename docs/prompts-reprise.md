@@ -65,7 +65,43 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
-## ÉTAT ACTUEL (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE, à gater
+## ÉTAT ACTUEL (2026-07-27) — découpe différée MERGÉE ; outil CUTTER à gater
+
+- **`main` = découpe différée assainie + frontière de sélection en pointillés**,
+  mergée après le test manuel de Reda du 2026-07-27 (merge `ce34c22`). Son test
+  a validé les 4 points, produit 1 correctif (la frontière) et 1 demande
+  d'outil (le cutter). Trois passes de garde adverse avaient trouvé 12 défauts
+  réels avant lui, tous dans le multi-pointeur et l'historique.
+- **`outil-cutter` = branche de travail COURANTE**, 2 commits (`319da8e`,
+  `f848d70`). NON GATÉ.
+  - On trace une ligne (rouge pointillé, bouton lame ou touche **K**), et au
+    relâché tout trait **du calque ACTIF** qu'elle croise est tranché. Coupe
+    immédiate, un seul pas d'undo (op `split`).
+  - La seule vraie difficulté tenait en une ligne : `segLineCrossings` part de
+    `i = 1` là où `segPolyCrossings` referme la boucle. Réutiliser le calcul du
+    lasso aurait tranché les traits le long d'un segment invisible reliant
+    l'arrivée au départ du geste.
+  - MESURÉ : coupe INVISIBLE (0 px différent sur 3 colonnes dont celle de la
+    coupure) ; un clic ne coupe rien ; une ligne dans le vide ne coupe rien ;
+    un seul ⌘Z rend le trait entier ; 100 000 traits → 39 morceaux, relâché
+    8,8 ms (une frame de hoquet au lâcher, À SURVEILLER).
+  - **Le premier test de Reda a dit « ça ne marche pas »** : ça marchait, mais
+    la PORTÉE était muette — sur son canvas à 7 calques, la ligne croisait de
+    l'encre d'un autre calque et il ne se passait RIEN, sans un mot. Corrigé
+    (`f848d70`) : bandeau explicite. Pire cas mesuré 5,6 ms.
+  - **DEUX QUESTIONS À TRANCHER AVEC REDA** : (1) la PORTÉE — calque actif seul
+    (comme le dessin et la gomme) ou tout ce qui est visible ? Son essai montre
+    que le choix actuel surprend ; (2) le SURLIGNEUR — découper un translucide
+    reste visible (défaut pré-existant, leçon n°62), vrai pour le lasso comme
+    pour le cutter.
+  - La passe de garde adverse sur le cutter n'a **jamais rendu son verdict**
+    (voir mémoire `encre-garde-adverse-relance` : elle finit puis se met en
+    veille ; ici deux relances sont restées sans réponse). Les deux questions
+    que je lui posais ont été vérifiées À LA MAIN : coût du nouveau test (5,6 ms
+    au pire cas) et justesse du message (19 traits annoncés = 19 traits
+    réellement croisés). **Une passe de garde reste DUE avant merge.**
+
+## ÉTAT PRÉCÉDENT (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE
 
 **Première chose à faire : demander à Reda son test manuel sur
 `selection-diverse` (liste ci-dessous). Rien ne part sur `main` sans son
