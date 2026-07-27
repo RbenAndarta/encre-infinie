@@ -1460,9 +1460,19 @@ function performCut(line: number[]): void {
     if (line[i + 1]! > ly1) ly1 = line[i + 1]!
   }
   const groups: { origId: number; pieceIds: number[] }[] = []
+  /** Traits VISIBLES sous la ligne, mais sur un AUTRE calque que l'actif.
+   * Comptés pour ne jamais laisser le geste sans réponse (règle UX de Reda :
+   * jamais d'état sans indicateur). C'est exactement ce qui a fait dire à Reda
+   * « le cutter ne marche pas » : sur son canvas à 7 calques, la ligne passait
+   * sur de l'encre d'un autre calque et il ne se passait RIEN, sans un mot. */
+  let horsCalque = 0
   for (const s of selectionCandidates(line).slice()) {
-    if (s.deleted || s.layerId !== stack.activeId) continue
+    if (s.deleted) continue
     if (!stack.visibleById(s.layerId)) continue
+    if (s.layerId !== stack.activeId) {
+      if (!s.erase && strokeCrossesLine(s, line)) horsCalque++
+      continue
+    }
     if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à trancher
     const n = s.points.length / 3
     if (n < 2) continue
@@ -1496,10 +1506,46 @@ function performCut(line: number[]): void {
     if (pieceIds.length === 0) continue
     groups.push({ origId: s.id, pieceIds })
   }
-  if (groups.length === 0) return
+  if (groups.length === 0) {
+    // Le geste RÉPOND toujours. Sans ça, une ligne tracée sur l'encre d'un
+    // autre calque ne produisait rien ni ne disait rien : « le cutter ne
+    // marche pas » (Reda, 2026-07-27, canvas à 7 calques).
+    if (horsCalque > 0) {
+      toast(
+        horsCalque === 1
+          ? 'Ce trait est sur un autre calque — le cutter ne coupe que le calque actif'
+          : `${horsCalque} traits sont sur d'autres calques — le cutter ne coupe que le calque actif`,
+      )
+    }
+    return
+  }
   history.push({ type: 'split', groups })
   persist.schedulePending()
   camera.dirty = true
+}
+
+/**
+ * La ligne de coupe croise-t-elle RÉELLEMENT ce trait ? (px écran, ligne
+ * centrale — pas l'épaisseur.) Sert uniquement à décider si l'utilisateur
+ * mérite une explication : on ne l'appelle que pour les traits d'un AUTRE
+ * calque, donc jamais sur le chemin qui coupe.
+ */
+function strokeCrossesLine(s: StrokeRec, line: number[]): boolean {
+  const n = s.points.length / 3
+  if (n < 2) return false
+  const sc = camera.zoom / s.drawZoom
+  const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+  const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  let px = osx + s.points[0]! * sc
+  let py = osy + s.points[1]! * sc
+  for (let i = 1; i < n; i++) {
+    const qx = osx + s.points[i * 3]! * sc
+    const qy = osy + s.points[i * 3 + 1]! * sc
+    if (segLineCrossings(px, py, qx, qy, line).length > 0) return true
+    px = qx
+    py = qy
+  }
+  return false
 }
 
 function selectionCandidates(poly: number[]): StrokeRec[] {
