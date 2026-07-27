@@ -65,6 +65,43 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
+## ⚠️ PREMIÈRE CHOSE À FAIRE À LA REPRISE (2026-07-27, avant tout code)
+
+**Reda dit que LE CUTTER NE MARCHE PAS chez lui sur localhost:5173**, y compris
+après le correctif du bandeau (`f848d70`). Au banc il marche. La cause n'est
+PAS établie — ne pas coder avant de l'avoir isolée, et ne rien supposer.
+
+**Vérifier dans cet ordre, en le lui demandant :**
+
+1. **La branche servie.** Le cutter n'existe QUE sur `outil-cutter`. Le serveur
+   Vite sert la branche COURANTE : sur `main`, le bouton n'existe pas et « ça
+   ne marche pas » est littéralement vrai. → `git branch --show-current`, et
+   si besoin `git checkout outil-cutter`.
+2. **Le rechargement.** Vite recharge à chaud, mais un module peut rester
+   périmé. → rechargement FORCÉ (⇧⌘R) avant tout jugement.
+3. **LA QUESTION DISCRIMINANTE, jamais posée** : quand il trace avec le
+   cutter, **voit-il la ligne ROUGE POINTILLÉE ?**
+   - **NON** → le geste n'atteint pas la branche `cut` : suspecter le
+     `pointerdown` (outil non sélectionné, `nav.capturesPointer`, calque actif
+     masqué qui sort par `toast('Calque masqué…')`), ou le bouton `btn-cutter`
+     absent (cf. point 1).
+   - **OUI mais rien n'est coupé** → c'est la PORTÉE ou la géométrie :
+     le trait visé est-il sur le calque ACTIF (surligné en bleu) ? Le bandeau
+     « Ce trait est sur un autre calque » s'affiche-t-il ? Si aucun bandeau
+     n'apparaît non plus, la ligne n'a pas croisé la ligne CENTRALE du trait
+     (elle a frôlé) — cas silencieux assumé, à revoir.
+4. **Le mode.** Son canvas réel (sans `?seed=`) a la persistance et plusieurs
+   calques ; le banc tourne à `?seed=1` sur un ou deux calques. Lui faire
+   essayer `http://localhost:5173/?seed=1` : si ça coupe là et pas sur son
+   canvas, c'est l'état de SON document (calques, verrous, masquages).
+
+**Hypothèse la plus probable, à confirmer et non à supposer** : la PORTÉE au
+calque actif. Reda a dit lui-même « les calques de mon côté étaient masqués ».
+Si c'est confirmé, la vraie correction n'est pas le bandeau mais **d'élargir
+le cutter à tous les calques VISIBLES** — un geste qui promet « je trace, ça
+coupe » ne peut pas ignorer ce que l'utilisateur voit. Décision à prendre AVEC
+lui (c'est la question 1 ci-dessous).
+
 ## ÉTAT ACTUEL (2026-07-27) — découpe différée MERGÉE ; outil CUTTER à gater
 
 - **`main` = découpe différée assainie + frontière de sélection en pointillés**,
