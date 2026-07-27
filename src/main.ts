@@ -319,6 +319,26 @@ const pendingInsideBox = new Map<number, [number, number, number, number]>()
  * fusion avec l'op de ce geste : découpe + geste = UN SEUL pas d'undo. */
 let pendingSplitOp: HistoryOp | null = null
 
+/**
+ * FRONTIÈRE DE SÉLECTION — le polygone du lasso, gardé affiché en pointillés
+ * tant que la sélection est au REPOS.
+ *
+ * Retour de Reda (2026-07-27, son test manuel) : « on ne sait pas où le trait
+ * est exactement sélectionné ». La teinte seule ne suffit pas — sur un zigzag,
+ * un gris sur du noir ne dit pas OÙ commence la portion prise ; un trait
+ * sélectionné ENTIER se lit bien, lui, parce qu'il n'y a pas de frontière à
+ * chercher. Le tracé était effacé au relâché : c'est la seule information qui
+ * répondait à la question, et on la jetait. Procreate garde la frontière.
+ *
+ * En coordonnées MONDE, jamais en px écran : elle doit rester collée au dessin
+ * quand la caméra bouge (les px écran de `lassoPts` glissent au premier zoom).
+ *
+ * Effacée à la MATÉRIALISATION : une fois la coupe faite et le geste engagé,
+ * la frontière ne décrit plus rien — elle dit « où la coupe PASSERA », pas
+ * « où elle est passée ». Et à toute désélection, par `clearSelection`.
+ */
+let selLassoWorld: number[] | null = null
+
 /** État d'une TRANSFORMATION de sélection (3E : échelle/rotation), regroupé
  * ICI d'un bloc pour la même raison que le déplacement (leçon n°11 :
  * `clearSelection` l'éteint dès `tools.install()`). La matrice courante est
@@ -1345,6 +1365,17 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 
 function selectByLasso(poly: number[]): void {
   clearSelection()
+  // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
+  // vient de l'effacer, et c'est ce geste-ci qui la définit.
+  {
+    const w = new Array<number>(poly.length)
+    for (let i = 0; i < poly.length; i += 2) {
+      const [wx, wy] = camera.screenToWorld(poly[i]!, poly[i + 1]!)
+      w[i] = wx
+      w[i + 1] = wy
+    }
+    selLassoWorld = w
+  }
   /** Traits à cheval RABATTUS sur « pris entiers » faute d'aperçu disponible. */
   let rabattus = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
@@ -1695,6 +1726,10 @@ function materializeSelection(forDrag = false): boolean {
   // de la précédente, qu'elle ait ou non quelque chose à découper.
   sealPendingSplitOp()
   if (pendingSplits.size === 0) return false
+  // La coupe devient RÉELLE : la frontière a fini son travail. Elle disait « où
+  // la coupe passera » ; la garder pendant qu'on déplace les morceaux la
+  // laisserait derrière eux, à décrire un état qui n'existe plus.
+  selLassoWorld = null
   const groups: { origId: number; pieceIds: number[] }[] = []
   for (const [id, runs] of [...pendingSplits]) {
     const s = strokes[id]!
@@ -1804,6 +1839,8 @@ function clearSelection(): void {
   selected.clear()
   selOriginal.clear()
   selGfx.clear()
+  selLassoWorld = null
+  lassoGfx.clear() // la frontière disparaît AVEC la sélection, pas une frame après
   syncSelectionBar()
 }
 
@@ -2360,6 +2397,50 @@ function resetSelection(): void {
   history.push({ type: 'transform', ids, before, after })
   persist.schedulePending()
   camera.dirty = true
+}
+
+/**
+ * Trace la FRONTIÈRE de sélection en pointillés (px écran, longueur constante
+ * quel que soit le zoom). Rendue depuis le MONDE à chaque frame : elle reste
+ * collée au dessin quand la caméra bouge.
+ *
+ * La PHASE des tirets traverse les sommets. Sans ça, un lasso à main levée —
+ * des centaines de micro-segments, souvent plus courts qu'un tiret — rendrait
+ * un trait PLEIN, ce qui ne le distinguerait pas du tracé en cours.
+ */
+function drawSelectionLasso(): void {
+  lassoGfx.clear()
+  const w = selLassoWorld
+  if (!w || w.length < 6) return
+  const DASH = 6
+  const GAP = 4
+  const n = w.length / 2
+  let phase = 0
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n // fermé : le dernier segment revient au premier point
+    const ax = (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2
+    const ay = (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+    const bx = (w[j * 2]! - camera.x) * camera.zoom + camera.viewW / 2
+    const by = (w[j * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+    const dx = bx - ax
+    const dy = by - ay
+    const len = Math.hypot(dx, dy)
+    if (!(len > 1e-6)) continue // `!(… > …)` attrape aussi NaN (cf. tessOptionsFor)
+    const ux = dx / len
+    const uy = dy / len
+    let t = 0
+    while (t < len) {
+      const on = phase < DASH
+      const step = Math.min(on ? DASH - phase : DASH + GAP - phase, len - t)
+      if (on) {
+        lassoGfx.moveTo(ax + ux * t, ay + uy * t)
+        lassoGfx.lineTo(ax + ux * (t + step), ay + uy * (t + step))
+      }
+      t += step
+      phase = (phase + step) % (DASH + GAP)
+    }
+  }
+  lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
 }
 
 function drawSelectionBox(): void {
@@ -3758,6 +3839,10 @@ app.ticker.add(() => {
   const t5 = performance.now()
   if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
   if (hasSelection()) drawSelectionBox()
+  // Frontière de sélection — jamais pendant le TRACÉ, qui dessine déjà dans le
+  // même Graphics et doit gagner (le trait plein montre le geste en cours, les
+  // pointillés montrent le résultat au repos).
+  if (!lassoActive) drawSelectionLasso()
   // QuickShape : la pointe est immobile depuis > 550 ms → forme parfaite.
   if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550) {
     quickShaped = true
