@@ -85,6 +85,27 @@ export class History {
     this.undone.length = 0
   }
 
+  /**
+   * Refond le SOMMET de la pile en `batch[expected, op]` — un geste qui a dû
+   * MUTER le document avant de s'exécuter (découpe différée matérialisée au
+   * pointerdown) ne doit coûter qu'UN pas d'undo, sans pour autant garder son
+   * op en RAM le temps du geste : elle a été poussée dès la mutation, pour que
+   * l'historique et le disque ne divergent jamais du document (leçon n°36).
+   *
+   * Garde : on REFUSE de fusionner si le sommet n'est plus `expected` (une
+   * autre op s'est glissée entre les deux) ou si `undone` n'est pas vide (un
+   * redo est en attente) — l'op du geste est alors poussée SÉPARÉMENT. Deux
+   * pas d'undo honnêtes valent mieux qu'un pas qui ment. Ce cas ne devrait pas
+   * se produire : les gestes verrouillent undo/redo (main.ts `gestureActive`).
+   */
+  mergeTop(expected: HistoryOp, op: HistoryOp): void {
+    if (this.undone.length === 0 && this.done[this.done.length - 1] === expected) {
+      this.done[this.done.length - 1] = { type: 'batch', ops: [expected, op] }
+      return
+    }
+    this.push(op)
+  }
+
   undo(): void {
     const op = this.done.pop()
     if (!op) return

@@ -14,6 +14,10 @@ import type { Camera } from './camera'
 export interface NavHooks {
   isDrawing(): boolean
   cancelStroke(): void
+  /** Un GESTE est en cours (tracé, gomme, lasso, déplacement, transformation).
+   * Distinct d'`isDrawing`, qui n'arbitre que la molette et ignore la
+   * transformation : celui-ci VERROUILLE undo/redo, comme Procreate. */
+  gestureActive(): boolean
   /** tap bref à 2 doigts */
   undo(): void
   /** tap bref à 3 doigts */
@@ -144,7 +148,11 @@ export function installNavigation(
     if (e.pointerId === panPointer) panPointer = -1
     if (touches.delete(e.pointerId) && touches.size === 0 && tapMax >= 2) {
       const dt = performance.now() - tapStart
-      if (!tapMoved && dt < 350) {
+      // Undo/redo VERROUILLÉS pendant un geste. Ce `pointerup` s'exécute AVANT
+      // celui de main.ts (la navigation est installée en premier) : un geste en
+      // cours n'y est pas encore retombé, et dépiler sous lui détruirait des
+      // ops au lâcher (le geste pousse la sienne après coup).
+      if (!tapMoved && dt < 350 && !hooks.gestureActive()) {
         if (tapMax === 2) hooks.undo()
         else hooks.redo()
       }

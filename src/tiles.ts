@@ -453,6 +453,12 @@ export class TileField {
 
   /** Ruban simplifié en pixels de tuile. Retourne le nombre de quads émis. */
   private appendStroke(job: BakeJob, rec: StrokeRec, ox: number, oy: number, s: number): number {
+    // Parent d'une découpe EN ATTENTE : il a quitté le champ de chunks et son
+    // rendu est assuré par ses meshes d'aperçu (tronçons pris atténués). Le
+    // cuire ENTIER le repeindrait à pleine couleur SOUS son propre aperçu —
+    // en champ lointain, la sélection ne se verrait plus (pendant exact de la
+    // leçon n°45). Même règle que `deleted`, que l'index spatial exclut déjà.
+    if (rec.previewSplit) return 0
     // calque masqué : le trait n'existe pas dans le champ lointain
     const layerAlpha = this.layerInfo.alpha(rec.layerId)
     if (layerAlpha <= 0) return 0

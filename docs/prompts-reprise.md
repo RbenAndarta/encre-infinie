@@ -65,7 +65,108 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
-## ÉTAT ACTUEL (2026-07-26) — Temps 2 MERGÉ, chantier SÉLECTION ouvert
+## ÉTAT ACTUEL (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE, à gater
+
+**Première chose à faire : demander à Reda son test manuel sur
+`selection-diverse` (liste ci-dessous). Rien ne part sur `main` sans son
+« c'est bon ».**
+
+- `main` = Temps 2 + règle non nulle, **validés par Reda**. Inchangée.
+- `selection-diverse` = branche de travail, 3 commits d'avance :
+  - `7471851` docs ; `b05cb8d` **leçon n°63** ; `5a55ce6` **les 6 défauts de
+    la garde adverse sur la découpe différée, + 1 trouvée sur mon correctif,
+    + 2 manques pré-existants de la même famille**.
+  - Reda a dit « c'est testé et c'est ok » sur la découpe différée elle-même
+    (2026-07-26) — mais AVANT que la garde ne trouve ces 6 défauts, qui
+    vivent tous dans le multi-pointeur et l'historique, hors de portée d'un
+    test à une seule main. Le feu vert est donc à REPRENDRE.
+- `profondeur-mesh` (commit `02a6bb1`) = tranche « profondeur du chemin mesh »
+  **PARQUÉE, NON MERGEABLE**. Elle éteint 4 défauts d'affichage (trou de gomme
+  rebouché pendant l'aperçu, deux teintes de sélection, portion non
+  sélectionnée éclaircie, trait ancien qui repasse devant) — tous mesurés en
+  A/B — mais la garde y a trouvé **5 violations**, dont deux de fond : le
+  chemin mesh et le champ de chunks **ne partagent pas un espace
+  d'empilement** (le conteneur de meshes est rendu après TOUT le champ,
+  structurellement), si bien qu'un trait passant sous un translucide plus
+  récent est REJETÉ au lieu d'être glacé, et que le retrait de l'AlphaFilter
+  n'est pas compensé là où le composite n'est pas forcé. **Le vrai correctif
+  est structurel : UN SEUL espace d'empilement trié par calque.** Détail
+  complet dans le message de commit.
+
+### CE QUI RESTE À FAIRE TESTER PAR REDA (branche `selection-diverse`)
+1. lasso qui traverse des traits → rien ne bouge dans le document, l'aperçu
+   montre la portion prise atténuée ;
+2. clic dans la sélection sans bouger → rien ne mute ; glisser → c'est là que
+   la découpe se matérialise ;
+3. **attraper une poignée de transformation et la relâcher sans rien régler
+   → il ne doit RIEN se passer, et rien ne doit bouger à l'écran pendant le
+   micro-mouvement** ; puis un vrai réglage → il passe normalement ;
+4. Échap et UN ⌘Z → le trait entier revient ;
+5. **écran tactile** : glisser la sélection d'un doigt et taper « Annuler »
+   (ou un bouton de la barre de sélection) de l'autre → le geste survit, le
+   bouton est ignoré. C'est le défaut le plus sérieux trouvé par la garde.
+
+### DÉFAUTS PRÉ-EXISTANTS mesurés, A/B-prouvés ANTÉRIEURS, à arbitrer
+- **un REDO de gomme ne rend pas son trou** (l'historique restaure le trait,
+  l'écran non) ;
+- **zoomer sur une sélection lui fait perdre sa teinte** (la recuisson LOD
+  réécrit la couleur d'origine sans savoir que le trait est sélectionné) ;
+- les deux de la 2e mise à jour ci-dessous (surligneur découpé visible, fuite
+  du garde anti-redécoupe) restent valables.
+
+## ÉTAT PRÉCÉDENT (2026-07-26, 2e mise à jour) — découpe DIFFÉRÉE codée, NON GATÉE
+
+**Première chose à faire : lire ce bloc, puis proposer à Reda la tranche
+« PROFONDEUR DU CHEMIN MESH » (ci-dessous). Ne PAS recommencer la découpe
+différée : elle est codée, mesurée et committée.**
+
+- `main` = Temps 2 + règle non nulle, **les deux validés par Reda**.
+- `selection-diverse` = branche de travail, commit **14892dc** =
+  **découpe DIFFÉRÉE** (le point 7 de docs/moteur-ordre.md). Un geste de
+  sélection ne mute plus le document ; la découpe n'a lieu qu'au premier
+  geste qui l'exige. **NON TESTÉE PAR REDA, NON MERGEABLE.**
+- Reste dû sur cette tranche : **3e passe de `hot-path-guard`** (les deux
+  premières ont trouvé 2 bloquants + 2 régressions de mes propres
+  correctifs, tous corrigés), puis le **test manuel de Reda**.
+
+### Ce qui est MESURÉ (banc seulement, jamais la main de Reda)
+Lasso ne crée rien (rejeu ×3 stable à 100 000) ; Échap et UN ⌘Z rendent le
+trait entier, **0 colonne différente sur 640** ; un CLIC pur et un
+déplacement de 3 px ne découpent rien ; poser 0,3 ms / 1re frame de
+mouvement 4,9 ms / suivantes 0,1 ms (budget 8,33) ; ⌘Z ignoré pendant un
+geste et l'op précédente survit ; legacy + vue dense OK.
+
+### PROCHAINE TRANCHE — « profondeur du chemin mesh » (demandée par Reda)
+Deux défauts restants ont **la même cause racine** : le chemin MESH
+(aperçu de sélection, drag, traits verrouillés, legacy) n'écrit pas la
+profondeur et porte sa propre convention de teinte (0,55 contre 0,45 en
+chunk). D'où :
+- **(a)** le trou d'une gomme se **rebouche pendant l'aperçu** — mesuré
+  732 → 253 → 732, donc transitoire, rien de permanent ;
+- **(b)** deux nuances de teinte de sélection cohabitent à l'écran.
+Une seule tranche corrige les deux **et** répare le même défaut sur le
+déplacement de sélection normal (ancien, jamais traité). Zone MINÉE
+(`layers.ts`/compose, leçons 27/38/39/52) : shader avec z par sommet issu
+de `Chunk.depthFor(order)`, état depth dans Pixi, et cible de rendu avec
+depth garantie dans CHAQUE mode (direct, composite, legacy, farMode).
+⚠️ Un essai de correction de la teinte seule a été écrit, **mesuré non
+concluant et RETIRÉ** — les chiffres sont dans le code (`buildPreviewHost`)
+pour que personne ne le retente en croyant avoir trouvé.
+
+### Test sur tablette (question de Reda, 2026-07-26)
+**Aucun environnement spécifique à créer.** C'est une app web Vite :
+`npm run dev -- --host` expose une adresse `http://192.168.x.x:5173` à
+ouvrir depuis la tablette sur le même Wi-Fi. Même code, même build. Sur
+Mac, 5 des 7 tests de la tranche sont déjà faisables (souris/Wacom) ; seuls
+le tap 2 doigts et les deux doigts simultanés exigent un écran tactile.
+
+### Plafond à faire juger
+64 traits découpés par lasso au maximum ; au-delà ils sont pris ENTIERS,
+avec un message à l'écran (jamais de troncature silencieuse). K choisi sur
+mesure CPU ; le coût **par frame** des 64 conteneurs n'a pas pu être mesuré
+sans navigateur — à confirmer ou abaisser au test.
+
+## ÉTAT PRÉCÉDENT (2026-07-26) — Temps 2 MERGÉ, chantier SÉLECTION ouvert
 
 - **`moteur-ordre` est MERGÉ sur `main`** (merge `--no-ff` b200a14, 14 commits :
   gomme 4.1 + Temps 1 + les 5 sous-tranches du Temps 2). Feu vert de Reda du

@@ -1,4 +1,12 @@
-import { AlphaFilter, Application, Graphics, MeshSimple, Rectangle, Texture } from 'pixi.js'
+import {
+  AlphaFilter,
+  Application,
+  Container,
+  Graphics,
+  MeshSimple,
+  Rectangle,
+  Texture,
+} from 'pixi.js'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import { COULEURS, installPalette } from './palette'
@@ -232,6 +240,104 @@ let moveLastX = 0
 let moveLastY = 0
 let moveTotalX = 0
 let moveTotalY = 0
+/** Position du POSÉ (px écran) et « le geste a-t-il VRAIMENT commencé ? ».
+ * Un clic dans la boîte de sélection ne doit RIEN muter : tant que la pointe
+ * n'a pas franchi `DRAG_EPS_PX`, aucune découpe n'est matérialisée, aucun trait
+ * ne quitte le champ, aucun pas d'undo n'est poussé. Même notion que le seuil
+ * de vrai déplacement de la gomme au trait (leçon n°19 : le tremblement d'un
+ * clic ne compte pas comme un geste). */
+let moveDownX = 0
+let moveDownY = 0
+let moveStarted = false
+/** Seuil de VRAI déplacement, px ÉCRAN (les deux membres de la comparaison
+ * sont des `clientX/Y`) — plancher partagé avec la gomme au trait. */
+const DRAG_EPS_PX = 6
+/** Pointeur PROPRIÉTAIRE du geste de sélection en cours (`-1` = aucun).
+ * Multi-touch : un second doigt (pan à deux doigts, tap undo) ne pilote pas et
+ * ne termine pas le geste du premier — sans ce filtre, `movingSel` retombait au
+ * PREMIER doigt relâché et `nav.ts` lisait `gestureActive()` déjà faux au
+ * second (leçon n°55 : plusieurs gestes concurrents, une seule surface). */
+let gesturePointer = -1
+
+/**
+ * DÉCOUPE DIFFÉRÉE (moteur-ordre point 7, décision Reda) — état regroupé ICI,
+ * en tête de module, pour la même raison que le déplacement : `clearSelection`
+ * l'éteint dès `tools.install()`, bien avant la section lasso (leçon n°11,
+ * trois récidives par ce couloir exactement).
+ *
+ * Un geste de SÉLECTION ne mute plus rien : un trait à cheval reste ENTIER, on
+ * mémorise seulement le clip (`pendingSplits`) et on affiche un APERÇU fidèle
+ * (tronçons intérieurs atténués, extérieurs pleins). `splitStroke` n'est appelé
+ * qu'au premier geste qui l'exige — déplacer, transformer, copier/couper,
+ * supprimer (`materializeSelection`). Bénéfice de bord : une sélection qui ne
+ * mute rien ne peut pas ACCUMULER, ce qui ferme la fuite du garde
+ * anti-redécoupe (leçon n°62), qu'aucun élargissement d'epsilon ne fermait.
+ */
+const pendingSplits = new Map<number, ClipRun[]>()
+/**
+ * PLAFOND d'aperçus vivants (traits à cheval d'UN lasso). Chaque parent traversé
+ * coûte, À CHAQUE FRAME et tant que la sélection vit : un `Container` de plus
+ * dans `meshes` (qui est `sortableChildren` → re-tri à chaque `addChild`), un
+ * `MeshSimple` par tronçon, et une passe d'AlphaFilter si le trait est
+ * translucide. Rien dans la géométrie d'un lasso ne borne ce nombre : un lasso
+ * jeté sur un gribouillis dense peut traverser des milliers de traits.
+ *
+ * 64 = le seuil que ce fichier utilise DÉJÀ pour déclarer une sélection
+ * « grosse » (`beginSelectionDrag` : au-delà, tessellation grossière le temps du
+ * geste). On ne fabrique pas un second seuil concurrent pour la même notion.
+ * Au-delà, les traits à cheval sont pris ENTIERS — comme quand l'aperçu est
+ * refusé — et l'utilisateur en est AVERTI (jamais de troncature silencieuse).
+ */
+const PREVIEW_MAX = 64
+/**
+ * Rendu d'aperçu d'UN trait parent : un mesh PAR TRONÇON (`StrokeRec.mesh`
+ * n'en porte qu'un seul, on ne le tord pas), tous enfants du MÊME conteneur.
+ *
+ * Le conteneur n'est pas cosmétique : c'est lui qui porte l'unique AlphaFilter
+ * du trait. Le contrat d'`alphaFilterFor` est « rendu à plat PUIS composé »
+ * (cf. son commentaire) — un filtre par tronçon aurait composé les tronçons
+ * ENTRE EUX, et leurs disques d'embout se recouvrent à chaque coupure : un
+ * surligneur y aurait pris une couture SOMBRE que le résultat matérialisé n'a
+ * pas (les morceaux partagent l'`order`, le depth les sépare — leçon n°61).
+ * Il porte aussi la pose : un seul couple position/échelle place tous les
+ * tronçons, qui vivent dans le repère local du parent.
+ */
+interface PreviewSplitView {
+  host: Container
+  /** Zoom caméra de la tessellation en place — dérive = LOD à refaire
+   * (`retessPreview` : les aperçus ne sont pas dans `mounted`). */
+  zoom: number
+}
+const previewSplits = new Map<number, PreviewSplitView>()
+/** Bornes LOCALES (px de dessin, marge de rayon incluse, mêmes formules
+ * qu'`addStroke`) des tronçons INTÉRIEURS d'une découpe en attente : c'est ce
+ * que la boîte de transform doit cadrer, et non le trait parent entier qui
+ * déborde largement du lasso. Stockées en LOCAL et non en monde — un ⌘Z de
+ * déplacement peut déplacer le parent, le repère local ne bouge pas. */
+const pendingInsideBox = new Map<number, [number, number, number, number]>()
+/** Op `split` produite par la matérialisation du geste EN COURS, en attente de
+ * fusion avec l'op de ce geste : découpe + geste = UN SEUL pas d'undo. */
+let pendingSplitOp: HistoryOp | null = null
+
+/**
+ * FRONTIÈRE DE SÉLECTION — le polygone du lasso, gardé affiché en pointillés
+ * tant que la sélection est au REPOS.
+ *
+ * Retour de Reda (2026-07-27, son test manuel) : « on ne sait pas où le trait
+ * est exactement sélectionné ». La teinte seule ne suffit pas — sur un zigzag,
+ * un gris sur du noir ne dit pas OÙ commence la portion prise ; un trait
+ * sélectionné ENTIER se lit bien, lui, parce qu'il n'y a pas de frontière à
+ * chercher. Le tracé était effacé au relâché : c'est la seule information qui
+ * répondait à la question, et on la jetait. Procreate garde la frontière.
+ *
+ * En coordonnées MONDE, jamais en px écran : elle doit rester collée au dessin
+ * quand la caméra bouge (les px écran de `lassoPts` glissent au premier zoom).
+ *
+ * Effacée à la MATÉRIALISATION : une fois la coupe faite et le geste engagé,
+ * la frontière ne décrit plus rien — elle dit « où la coupe PASSERA », pas
+ * « où elle est passée ». Et à toute désélection, par `clearSelection`.
+ */
+let selLassoWorld: number[] | null = null
 
 /** État d'une TRANSFORMATION de sélection (3E : échelle/rotation), regroupé
  * ICI d'un bloc pour la même raison que le déplacement (leçon n°11 :
@@ -249,6 +355,11 @@ interface XformState {
   ty: number
 }
 let xforming = false
+/** La poignée a-t-elle VRAIMENT réglé quelque chose ? Pendant qu'elle n'est que
+ * SAISIE (matrice identité), le geste ne mute rien : ni découpe matérialisée,
+ * ni sortie du champ de chunks — pendant de `moveStarted` pour l'échelle et la
+ * rotation. Remis à faux à CHAQUE entrée (`startXform`) et à chaque sortie. */
+let xformStarted = false
 let xHandle: XformHandle | null = null
 /** Non-null UNIQUEMENT pendant un geste de transformation : `layoutStroke`
  * s'en sert pour placer les meshes sélectionnés via la matrice (au lieu du
@@ -256,6 +367,16 @@ let xHandle: XformHandle | null = null
 let activeXform: XformState | null = null
 let xStartBox: [number, number, number, number] = [0, 0, 0, 0]
 let xStartAngle = 0
+/** Position du POSÉ sur une poignée (px ÉCRAN), pour le même seuil de vrai
+ * geste que le déplacement. `isIdentityXform` teste l'égalité EXACTE : sur une
+ * poignée de coin le rapport d'échelle sort de 1 au premier pixel de
+ * tremblement, et en rotation dès le premier `atan2` différent — attraper une
+ * poignée au stylet et la relâcher sans rien vouloir régler matérialisait donc
+ * la découpe (traits détruits/recréés, ids neufs, écriture disque) et poussait
+ * un `transform` d'échelle 0,999. C'était le « clic qui ne doit RIEN muter »
+ * laissé ouvert sur un des deux gestes. */
+let xDownX = 0
+let xDownY = 0
 /** Géométrie d'origine de la sélection courante (bouton « Réinitialiser ») :
  * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
 const selOriginal = new Map<number, StrokeGeom>()
@@ -327,6 +448,10 @@ function refreshVisible(): void {
       if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
       s.epoch = epoch
       if (s.dragging) return // mesh temporaire du déplacement : jamais remis en file
+      // Parent d'une découpe EN ATTENTE : hors champ, rendu par ses meshes
+      // d'aperçu. Le remonter le ferait apparaître EN DOUBLE (et en fondu de
+      // naissance) sous ses propres tronçons — même règle que `dragging`.
+      if (s.previewSplit) return
       if (!s.queued && !(useChunks ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
         s.queued = true
         mountQueue.push(s)
@@ -356,6 +481,10 @@ function refreshVisible(): void {
   // par la taille apparente, marge en unités monde = rayon écran / zoom.
   for (const s of lockedStrokes) {
     if (s.deleted) continue
+    // Un trait VERROUILLÉ n'est jamais dans le champ de chunks : son aperçu de
+    // découpe remplace son mesh, cette boucle ne doit donc pas le re-mettre en
+    // file (elle est le SEUL chemin de montage des verrouillés).
+    if (s.previewSplit) continue
     const mr = s.brush.size / camera.zoom
     if (
       s.originX + s.maxX / s.drawZoom + mr >= wx0 &&
@@ -396,10 +525,11 @@ function processMountQueue(): void {
   while (budget > 0 && mountQueue.length > 0 && performance.now() < deadline) {
     const s = mountQueue.pop()!
     s.queued = false
-    // `dragging` : le trait a pu être mis en file AVANT le début du geste ;
-    // le monter maintenant écraserait `s.mesh` sans démonter l'ancien →
-    // mesh orphelin visible à jamais à l'ancienne position (leçons 34-35).
-    if (s.epoch !== epoch || s.deleted || s.dragging) continue
+    // `dragging` / `previewSplit` : le trait a pu être mis en file AVANT le
+    // début du geste ; le monter maintenant écraserait `s.mesh` sans démonter
+    // l'ancien → mesh orphelin visible à jamais à l'ancienne position (leçons
+    // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
+    if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
     if (useChunks && !s.locked) {
       if (!stack.fieldFor(s.layerId).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
@@ -423,6 +553,25 @@ function processMountQueue(): void {
 
 function layoutMounted(): void {
   for (const s of mounted) layoutStroke(s)
+}
+
+/** Place l'aperçu d'UNE découpe en attente. Les tronçons sont exprimés dans le
+ * repère LOCAL DU PARENT (px de dessin) : un seul couple position/échelle, posé
+ * sur leur conteneur, les place tous — exactement comme `layoutStroke` place le
+ * mesh d'un trait. Appelé aussi À LA CRÉATION du conteneur : un objet ajouté à
+ * la scène après le layout de la frame doit être positionné tout de suite
+ * (leçons n°9 et 34), jamais « au prochain layout ». */
+function layoutPreviewOf(s: StrokeRec, host: Container): void {
+  host.position.set(
+    (s.originX - camera.x) * camera.zoom + camera.viewW / 2,
+    (s.originY - camera.y) * camera.zoom + camera.viewH / 2,
+  )
+  host.scale.set(camera.zoom / s.drawZoom)
+}
+
+function layoutPreview(): void {
+  if (previewSplits.size === 0) return // aucun aperçu : coût nul hors sélection
+  for (const [id, v] of previewSplits) layoutPreviewOf(strokes[id]!, v.host)
 }
 
 // --- outils / palette / coquille ---
@@ -501,8 +650,15 @@ function updateEraserCursor(x: number, y: number): void {
 // l'ordre d'initialisation des modules à effets, leçon n°11.
 const selBar = document.getElementById('selection-bar') as HTMLDivElement
 let selBarShown = false
+/** Y a-t-il une sélection VIVANTE ? Depuis la découpe différée, un trait à
+ * cheval est représenté par sa découpe EN ATTENTE et non par une entrée de
+ * `selected` (le parent entier n'est pas sélectionné, seuls ses tronçons
+ * intérieurs le seront) : tout test « il y a une sélection » passe par ici. */
+function hasSelection(): boolean {
+  return selected.size > 0 || pendingSplits.size > 0
+}
 function syncSelectionBar(): void {
-  const want = selected.size > 0
+  const want = hasSelection()
   if (want === selBarShown) return
   selBarShown = want
   selBar.style.display = want ? 'flex' : 'none'
@@ -514,8 +670,20 @@ tools.install(
     if (tools.tool !== 'lasso') clearSelection()
   },
   {
-    onUndo: () => history.undo(),
-    onRedo: () => history.redo(),
+    // MÊME verrou de geste que le clavier (⌘Z) et que le tap 2/3 doigts :
+    // ces deux boutons de la barre d'outils étaient les seules entrées à ne
+    // pas le porter. Or toute la sûreté de la fusion d'historique s'en réclame
+    // EXPLICITEMENT (`History.mergeTop`, et le scellement au lâcher) : un
+    // invariant invoqué comme preuve doit être tenu sur TOUS ses points
+    // d'entrée, sinon ce n'est pas un invariant. Scénario réel : glissement de
+    // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
+    // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
+    onUndo: () => {
+      if (!gestureActive()) history.undo()
+    },
+    onRedo: () => {
+      if (!gestureActive()) history.redo()
+    },
     onPipette: () => {
       pipetteArmed = true
       document.getElementById('btn-modify')?.classList.add('actif')
@@ -577,9 +745,27 @@ function cancelStroke(): void {
   liveDirty = false
 }
 
+/**
+ * Un GESTE est en cours. Undo/redo y sont VERROUILLÉS (comportement Procreate) :
+ * un geste peut avoir muté le document dès son pointerdown (découpe différée
+ * matérialisée) et ne pousser son op qu'au lâcher — dépiler entre les deux
+ * détruirait l'op poussée entre-temps, et `pushGestureOp` refonderait un
+ * sommet qui n'est plus le sien.
+ *
+ * Distinct d'`isDrawing` juste en dessous, qui n'arbitre que la navigation et
+ * ignore volontairement la transformation. Comme lui, cette fonction n'est lue
+ * que depuis des écouteurs d'événements : `erasing` et `lassoActive` sont
+ * déclarés plus bas dans le module (aucun appel à l'initialisation — leçon
+ * n°11 ; le contrôle est ici, pas dans le typecheck).
+ */
+function gestureActive(): boolean {
+  return drawing || erasing || lassoActive || movingSel || xforming
+}
+
 const nav = installNavigation(surface, camera, {
   isDrawing: () => drawing || erasing || lassoActive || movingSel,
   cancelStroke,
+  gestureActive,
   undo: () => history.undo(),
   redo: () => history.redo(),
 })
@@ -590,6 +776,10 @@ interface SplitPiece {
   points: Float32Array
   capStart: boolean
   capEnd: boolean
+  /** Ce morceau est-il DANS la sélection ? Renseigné par la découpe au lasso
+   * (`ClipRun`), absent au banc par index — il ne sert qu'à savoir lesquels
+   * partent en glissement (`forDrag`), jamais à la géométrie. */
+  inside?: boolean
 }
 
 /**
@@ -614,8 +804,15 @@ interface SplitPiece {
  * DOIT RESTER SYNCHRONE (aucun `await`) : c'est la seule raison pour laquelle
  * monter les morceaux AVANT de retirer l'original ne laisse ni double encre ni
  * trou d'une frame — tout se joue dans la même tâche JS, sans rAF intercalé.
+ *
+ * `forDrag` : l'appelant enchaîne sur un GLISSEMENT (`beginSelectionDrag`). Les
+ * morceaux intérieurs naissent alors directement sur un mesh individuel au lieu
+ * d'entrer dans le champ de chunks pour en être retirés et retessellés dans la
+ * foulée. Ni la géométrie, ni les `order`, ni l'op d'historique ne changent :
+ * seul le CHEMIN DE RENDU du morceau change, et il change pour celui qu'il
+ * allait prendre de toute façon une ligne plus loin.
  */
-function splitStroke(s: StrokeRec, pieces: SplitPiece[]): number[] {
+function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): number[] {
   // `nextOrderAbove` n'est PLUS appelé : les morceaux partagent l'ordre du
   // parent, donc aucun créneau à chercher. C'était un balayage O(traits) PAR
   // TRAIT DÉCOUPÉ, sur le même relâché de lasso que le reste du travail.
@@ -657,6 +854,22 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[]): number[] {
       s.alphaLocked,
       orders[i]!,
     )
+    // Ce morceau part DIRECTEMENT en glissement : il naît sur un mesh
+    // individuel (`mountStroke` prend cette voie dès que `dragging` est vrai)
+    // au lieu d'entrer dans le champ pour en être retiré et RETESSELLÉ aussitôt
+    // par `beginSelectionDrag`. Une tessellation au lieu de deux, et zéro
+    // couple add/remove de chunk par morceau.
+    //
+    // Conditions RECOPIÉES de `beginSelectionDrag`, qui seul décide qui prend un
+    // mesh de drag : la GOMME PIXEL n'en prend jamais (invisible, son effet
+    // passe par le depth du champ — un mesh la rendrait VISIBLE), un trait
+    // VERROUILLÉ vit déjà sur un mesh hors champ (le marquer ferait tenter à
+    // `endSelectionDrag` de l'insérer dans le champ), et en legacy rien ne
+    // « quitte le champ » puisqu'il n'y en a pas.
+    if (forDrag && piece.inside === true && useChunks && !s.erase && !s.locked) {
+      p.dragging = true
+      p.epoch = epoch // épinglé comme tout mesh de geste (leçon n°49, trou (a))
+    }
     mountStroke(p)
     if (p.mesh) mounted.push(p)
     tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
@@ -674,6 +887,15 @@ function removeStroke(id: number): void {
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
+  // Ce trait comptait-il dans la sélection ? Relevé AVANT de l'en sortir, et
+  // sur les deux formes qu'elle prend (trait entier / découpe en attente).
+  const wasSelected = selected.has(s) || pendingSplits.has(id)
+  // Découpe EN ATTENTE : un état de geste se remet à faux au point de SORTIE
+  // du trait, pas seulement à la fin du geste (leçon n°49). C'est aussi le
+  // chemin nominal de la matérialisation : `splitStroke` monte les morceaux
+  // PUIS retire le parent — l'aperçu tombe ici, dans la même tâche JS, donc
+  // sans une frame de double encre ni de trou.
+  endPreviewSplit(s)
   index.remove(id)
   if (!s.erase) stack.noteInk(s.layerId, -1)
   if (useChunks) stack.fieldFor(s.layerId).remove(id)
@@ -681,6 +903,17 @@ function removeStroke(id: number): void {
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
   selected.delete(s)
+  // La sélection peut se VIDER par ici (⌘Z sur l'`add` d'un trait sélectionné,
+  // gomme au trait, relecture d'historique) : le ticker ne redessine la boîte
+  // QUE tant qu'il y a une sélection, donc sans ce nettoyage elle restait
+  // affichée à l'écran pour toujours, avec sa barre. Conditionné à
+  // `wasSelected` : une suppression EN MASSE hors sélection (vider un calque,
+  // supprimer un calque — 100 000 appels) ne doit pas payer un `clear()` par
+  // trait pour un état qui ne bouge pas.
+  if (wasSelected && !hasSelection()) {
+    selGfx.clear()
+    syncSelectionBar()
+  }
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
   persist.markDirty(id)
@@ -1132,7 +1365,19 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
 
 function selectByLasso(poly: number[]): void {
   clearSelection()
-  const splitGroups: { origId: number; pieceIds: number[] }[] = []
+  // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
+  // vient de l'effacer, et c'est ce geste-ci qui la définit.
+  {
+    const w = new Array<number>(poly.length)
+    for (let i = 0; i < poly.length; i += 2) {
+      const [wx, wy] = camera.screenToWorld(poly[i]!, poly[i + 1]!)
+      w[i] = wx
+      w[i + 1] = wy
+    }
+    selLassoWorld = w
+  }
+  /** Traits à cheval RABATTUS sur « pris entiers » faute d'aperçu disponible. */
+  let rabattus = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -1145,8 +1390,11 @@ function selectByLasso(poly: number[]): void {
     if (poly[i + 1]! > polyY1) polyY1 = poly[i + 1]!
   }
   // Copie : en legacy, `selectionCandidates` renvoie la liste VIVANTE
-  // `mounted`, où `splitStroke` pousse les morceaux — sans copie, ils seraient
-  // re-parcourus comme candidats et redécoupés (piège hérité de la 3F.1).
+  // `mounted`, que `beginPreviewSplit` MUTE (le parent d'un aperçu en sort, son
+  // mesh étant remplacé par ceux de ses tronçons) — itérer la liste vivante
+  // sauterait des candidats. La copie protégeait déjà le même point quand la
+  // découpe était immédiate (`splitStroke` y poussait ses morceaux, piège
+  // hérité de la 3F.1).
   for (const s of selectionCandidates(poly).slice()) {
     // Portée du lasso : le GROUPE de calques sélectionnés (Primary +
     // Secondary), pour que la transformation s'applique à tous — spec
@@ -1196,9 +1444,11 @@ function selectByLasso(poly: number[]): void {
       tintSelected(s)
       continue
     }
-    // À CHEVAL → découpe. On clippe les points BAKÉS : le rayon y est déjà figé
-    // (point 3), donc les morceaux gardent la largeur exacte du parent et le
-    // rayon s'interpole proprement à la coupure.
+    // À CHEVAL → découpe DIFFÉRÉE (point 7). On clippe les points BAKÉS : le
+    // rayon y est déjà figé (point 3), donc les morceaux gardent la largeur
+    // exacte du parent et le rayon s'interpole proprement à la coupure. Mais
+    // RIEN n'est appliqué ici : le clip est mémorisé et affiché en aperçu ; le
+    // document ne bouge qu'au premier geste qui l'exige.
     const polyLocal = polyToStrokeLocal(s, poly)
     const runs = clipBakedByPoly(bakeRadius(s.points, s.brush), polyLocal)
     // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
@@ -1214,20 +1464,25 @@ function selectByLasso(poly: number[]): void {
       tintSelected(s)
       continue
     }
-    const pieceIds = splitStroke(s, runs)
-    if (pieceIds.length === 0) {
+    // PLAFOND d'aperçus : au-delà, le coût PAR FRAME de la sélection n'est plus
+    // borné (cf. `PREVIEW_MAX`). Les traits à cheval suivants sont pris
+    // ENTIERS — le même repli que l'aperçu refusé, donc un chemin déjà exercé
+    // et non un second chemin qui ne le serait jamais (leçon n°58).
+    if (previewSplits.size >= PREVIEW_MAX) {
+      rabattus++
       tintSelected(s)
       continue
     }
-    for (let i = 0; i < pieceIds.length; i++) {
-      if (runs[i]!.inside) tintSelected(strokes[pieceIds[i]!]!)
-    }
-    splitGroups.push({ origId: s.id, pieceIds })
+    // Aperçu refusé (rien de tessellable, aucun tronçon intérieur exploitable)
+    // → le trait est pris ENTIER, exactement comme quand la découpe immédiate
+    // ne produisait aucun morceau.
+    if (!beginPreviewSplit(s, runs)) tintSelected(s)
   }
-  if (splitGroups.length > 0) {
-    history.push({ type: 'split', groups: splitGroups })
-    persist.schedulePending()
-    camera.dirty = true
+  // Jamais de troncature SILENCIEUSE : l'utilisateur doit savoir que ces
+  // traits-là sont pris entiers, et la console garde la trace chiffrée.
+  if (rabattus > 0) {
+    console.warn(`[encre] découpe : ${rabattus} traits pris ENTIERS (plafond ${PREVIEW_MAX})`)
+    toast(`${rabattus} traits pris entiers (limite de découpe : ${PREVIEW_MAX})`)
   }
   // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
   selOriginal.clear()
@@ -1242,6 +1497,303 @@ function tintSelected(s: StrokeRec): void {
   if (s.erase) return
   if (s.mesh) s.mesh.alpha = 0.55
   if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+}
+
+// ————————————————— découpe DIFFÉRÉE du lasso (point 7) —————————————————
+
+/**
+ * Arme l'APERÇU d'une découpe en attente : le trait parent n'est ni modifié ni
+ * supprimé, mais il quitte le champ de chunks et se fait remplacer à l'écran
+ * par un mesh PAR TRONÇON — intérieurs à la teinte de sélection (alpha 0,55,
+ * l'équivalent en mesh du `recolor(…, alpha × 0,45)` d'un chunk), extérieurs à
+ * pleine couleur. Tous ces tronçons sont aplatis ENSEMBLE (un conteneur, un
+ * AlphaFilter, cf. `PreviewSplitView`), donc l'écran montre le même trait
+ * qu'avant, teinté par morceaux, pour un document strictement intact.
+ *
+ * Mécanisme repris de `beginSelectionDrag` (leçon n°47) : ce qui existe déjà ne
+ * doit JAMAIS transiter par la file de montage, dont le fondu de naissance
+ * redémarrerait — l'aperçu clignoterait ou resterait invisible.
+ *
+ * Renvoie `false` si le trait n'a finalement PAS d'aperçu exploitable :
+ * l'appelant le sélectionne alors ENTIER, comme le faisait la découpe
+ * immédiate quand `splitStroke` ne produisait aucun morceau.
+ */
+function beginPreviewSplit(s: StrokeRec, runs: ClipRun[]): boolean {
+  // Ré-entrance : `previewSplits.set` écraserait un conteneur sans le détruire
+  // → meshes orphelins visibles à jamais (trou (b) de la leçon n°49, qui a déjà
+  // mordu trois fois). L'invariant tient — `selectByLasso` commence par
+  // `clearSelection` — mais un invariant implicite sur ce mécanisme-là ne se
+  // laisse pas au hasard.
+  // (`pendingSplits` aussi bien que le drapeau : une GOMME à cheval est en
+  // attente sans jamais lever `previewSplit`, cf. plus bas.)
+  if (s.previewSplit || pendingSplits.has(s.id)) return true
+  // Bornes locales des tronçons INTÉRIEURS (mêmes formules qu'`addStroke` pour
+  // un morceau : min/max des points, marge `brush.size`) — la boîte de
+  // transform cadre ce qui sera réellement pris. Calculées AVANT toute sortie
+  // anticipée : une gomme à cheval n'a pas d'aperçu mais compte dans la boîte,
+  // exactement comme ses morceaux comptaient après une découpe immédiate.
+  let lx0 = Infinity
+  let ly0 = Infinity
+  let lx1 = -Infinity
+  let ly1 = -Infinity
+  for (const r of runs) {
+    // MÊME seuil que `splitStroke` (`pts.length < 6` : 6 floats = 2 points, le
+    // minimum pour un morceau qui a une longueur). Sans lui, un tronçon compté
+    // dans la boîte mais jamais matérialisé la ferait SAUTER à l'instant où
+    // l'utilisateur la saisit. `clipBakedByPoly` ne rend aujourd'hui que des
+    // suites ≥ 2 points, donc le cas est hors d'atteinte : c'est la PARITÉ des
+    // deux seuils qu'on rend explicite, pas un symptôme observé.
+    if (!r.inside || r.points.length < 6) continue
+    for (let i = 0; i < r.points.length; i += 3) {
+      const x = r.points[i]!
+      const y = r.points[i + 1]!
+      if (x < lx0) lx0 = x
+      if (x > lx1) lx1 = x
+      if (y < ly0) ly0 = y
+      if (y > ly1) ly1 = y
+    }
+  }
+  if (lx0 > lx1) return false // aucun tronçon intérieur : rien à découper
+  const m = s.brush.size
+  pendingSplits.set(s.id, runs)
+  pendingInsideBox.set(s.id, [lx0 - m, ly0 - m, lx1 + m, ly1 + m])
+  // GOMME PIXEL : aucun aperçu. Son effet passe par le depth buffer du CHAMP —
+  // l'en sortir ferait REVENIR l'encre qu'elle efface, et l'écran ne serait
+  // plus celui d'avant (leçon n°53 : invisible ≠ hors-jeu, mais on ne la
+  // teinte ni ne la démonte). Elle reste ENTIÈRE et intacte, et se découpera
+  // avec le reste à la matérialisation — `previewSplit` reste donc FAUX pour
+  // elle : son trou doit continuer d'être cuit dans les tuiles comme dans les
+  // chunks (c'est le drapeau qui l'en exclurait).
+  if (s.erase) return true
+  const host = buildPreviewHost(s, runs)
+  if (!host) {
+    // rien de tessellable : on ne touche à RIEN (le trait reste tel quel)
+    pendingSplits.delete(s.id)
+    pendingInsideBox.delete(s.id)
+    return false
+  }
+  // Le parent ne quitte le champ qu'UNE FOIS ses tronçons en place (même
+  // précaution qu'au début d'un déplacement : jamais de trait sans rendu).
+  previewSplits.set(s.id, { host, zoom: camera.zoom })
+  s.previewSplit = true
+  s.epoch = epoch
+  unmountStroke(s)
+  const mi = mounted.indexOf(s)
+  if (mi >= 0) mounted.splice(mi, 1)
+  if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+  // Le champ lointain doit oublier le parent ENTIER, sinon la tuile le repeint
+  // à pleine couleur SOUS son propre aperçu et la sélection ne se voit plus
+  // (`TileField.appendStroke` écarte `previewSplit`). Même symétrie que
+  // `removeStroke`/`restoreStroke`, qui invalident tous les deux.
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  layoutPreviewOf(s, host)
+  camera.dirty = true
+  return true
+}
+
+/** Construit le conteneur d'aperçu d'un trait : un mesh par tronçon, UN SEUL
+ * AlphaFilter posé sur le conteneur. Null si rien n'est tessellable. */
+function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
+  const base = { ...tessOptionsFor(s), bakedRadius: true }
+  const host = new Container()
+  host.zIndex = s.order
+  for (const r of runs) {
+    // Mêmes options que celles qu'un morceau matérialisé recevra (`splitStroke`
+    // → `bakedBrush` + embouts de coupure, puis `tessOptionsFor`) : l'aperçu et
+    // le résultat sont la même géométrie au demi-ulp près — le morceau réel
+    // rebase ses points sur SON premier point en Float32, ce qui déplace
+    // l'arrondi, et son détail LOD est celui du même `tessOptionsFor`.
+    const opts: BrushOptions =
+      r.capStart && r.capEnd ? base : { ...base, capStart: r.capStart, capEnd: r.capEnd }
+    const geo = tessellateStroke(r.points, opts)
+    if (geo.indexCount === 0) continue
+    const mesh = meshFromGeo(geo, s.color, s.order)
+    // Teinte de sélection, 0,55 : la convention du chemin MESH (drag,
+    // verrouillés, legacy). Elle ne coïncide PAS au pixel avec celle du champ
+    // de chunks (`recolor(color, s.alpha * 0.45)`), qui est ce qu'on obtient
+    // en matérialisant. Mesuré, aperçu vs matérialisé sur un SURLIGNEUR :
+    // 42 240 pixels différents sur 44 800 à ×6, l'aperçu plus clair.
+    //
+    // DEUX causes, aucune propre à cette tranche :
+    //  - 0,55 (mesh) vs 0,45 (chunk) : deux implémentations de la MÊME règle,
+    //    pré-existantes, dont l'une se dit « équivalente » à l'autre en
+    //    commentaire (leçon n°60) ;
+    //  - un `alpha` posé PAR MESH dans un conteneur filtré défait ce que le
+    //    filtre garantit — l'aplatissement à plat, sans assombrissement des
+    //    auto-recouvrements du ruban (cf. `alphaFilterFor`). Le champ, lui,
+    //    tranche ses auto-recouvrements au depth buffer.
+    // Corriger vraiment demande de refondre la teinte du chemin mesh (drag
+    // compris) : hors périmètre, un diff = un sujet. Essai de passer à 0,45
+    // fait ET MESURÉ : n'améliore pas (écart max 129 → 161 à ×6), donc rejeté
+    // plutôt que gardé sur une intuition. À trancher avec Reda.
+    if (r.inside) mesh.alpha = 0.55
+    host.addChild(mesh)
+  }
+  if (host.children.length === 0) {
+    host.destroy()
+    return null
+  }
+  // UN SEUL filtre, sur le trait ENTIER (cf. `PreviewSplitView`) : les tronçons
+  // sont aplatis ensemble avant composition, comme le mesh unique du parent
+  // l'était. Bénéfice de bord : une passe de filtre par trait, pas par tronçon.
+  if (s.alpha < 1) host.filters = [alphaFilterFor(s.alpha)]
+  stack.meshHostFor(s.layerId).addChild(host)
+  return host
+}
+
+/** Défait l'aperçu d'un trait (meshes détruits, drapeau éteint, découpe en
+ * attente oubliée) SANS toucher au champ ni au document. */
+function endPreviewSplit(s: StrokeRec): void {
+  pendingSplits.delete(s.id)
+  pendingInsideBox.delete(s.id)
+  s.previewSplit = false
+  const v = previewSplits.get(s.id)
+  if (!v) return
+  previewSplits.delete(s.id)
+  destroyPreviewHost(v.host)
+  camera.dirty = true
+}
+
+function destroyPreviewHost(host: Container): void {
+  host.removeFromParent()
+  // jamais destroy(true) : la texture de couleur est partagée (leçon n°6) —
+  // les meshes se détruisent un à un, le conteneur n'en porte aucune.
+  for (const m of host.removeChildren()) m.destroy()
+  host.destroy()
+}
+
+/** Abandonne une découpe en attente et REMET le parent en état de rendu
+ * normal : retour au champ de chunks SANS FONDU (l'encre ne doit pas
+ * clignoter — leçon n°47), ou remontage immédiat du mesh en legacy / trait
+ * verrouillé. Synchrone à dessein : un second lasso lancé juste après doit
+ * retrouver le trait dans `mounted` (le repli legacy y puise ses candidats). */
+function restorePreviewParent(s: StrokeRec): void {
+  const had = s.previewSplit
+  endPreviewSplit(s)
+  if (!had || s.deleted) return
+  // Le champ lointain doit RÉAPPRENDRE le parent entier, qu'il vient d'exclure
+  // (`appendStroke`) : symétrique de l'invalidation de `beginPreviewSplit`,
+  // exactement comme `restoreStroke` répond à `removeStroke`.
+  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  if (useChunks && !s.locked) {
+    const field = stack.fieldFor(s.layerId)
+    if (!field.has(s.id)) {
+      const opts = tessOptionsFor(s)
+      const geo = tessellateStroke(s.points, opts)
+      if (geo.indexCount > 0) field.add(s, geo, opts.detail ?? 1, false)
+    }
+    stack.touch(s.layerId)
+  } else if (!s.mesh) {
+    s.epoch = epoch
+    mountStroke(s)
+    if (s.mesh) mounted.push(s)
+  }
+  camera.dirty = true
+}
+
+/** Toutes les découpes en attente sont abandonnées (désélection, Échap,
+ * changement d'outil ou de calque…) : le document n'a jamais bougé, il n'y a
+ * donc rien à annuler. */
+function cancelPendingSplits(): void {
+  if (pendingSplits.size === 0) return
+  for (const id of [...pendingSplits.keys()]) restorePreviewParent(strokes[id]!)
+}
+
+/**
+ * MATÉRIALISE les découpes en attente : c'est ici, et seulement ici, que le
+ * document change. Appelée EN PREMIER par tout geste qui mute la sélection
+ * (déplacer, transformer, copier/couper, supprimer). Les morceaux intérieurs
+ * entrent dans `selected` ; l'op `split` est poussée IMMÉDIATEMENT — le
+ * document vient de changer et `persist` écrit sur disque en différé (800 ms) :
+ * l'historique ne doit jamais lui être en retard, fût-ce le temps d'un geste
+ * (ce projet a déjà perdu un trait de Reda, leçon n°36). Elle sera refondue
+ * avec l'op du geste par `pushGestureOp` → `History.mergeTop`, pour que ⌘Z
+ * ramène en UN pas l'état d'AVANT le geste (le trait ENTIER, à sa place).
+ *
+ * Renvoie `true` si quelque chose a réellement été découpé.
+ *
+ * `forDrag` : les morceaux INTÉRIEURS naissent directement en état de
+ * glissement (cf. `splitStroke`) — une tessellation au lieu de deux.
+ */
+function materializeSelection(forDrag = false): boolean {
+  // Reliquat d'un geste précédent : son op est déjà dans la pile, on oublie
+  // seulement l'intention de fusion (un pas d'undo ne mélange pas 2 gestes).
+  // AVANT la sortie « rien à matérialiser » : sans quoi un ⌘X en plein
+  // glissement (dont la découpe a déjà été matérialisée au premier vrai
+  // déplacement) faisait refondre le `split` du geste EN COURS avec l'op de
+  // collage, puis le lâcher poussait son `move` à part — deux pas d'undo qui
+  // se contredisent. Une mutation NOUVELLE clôt toujours l'intention de fusion
+  // de la précédente, qu'elle ait ou non quelque chose à découper.
+  sealPendingSplitOp()
+  if (pendingSplits.size === 0) return false
+  // La coupe devient RÉELLE : la frontière a fini son travail. Elle disait « où
+  // la coupe passera » ; la garder pendant qu'on déplace les morceaux la
+  // laisserait derrière eux, à décrire un état qui n'existe plus.
+  selLassoWorld = null
+  const groups: { origId: number; pieceIds: number[] }[] = []
+  for (const [id, runs] of [...pendingSplits]) {
+    const s = strokes[id]!
+    if (s.deleted) {
+      endPreviewSplit(s)
+      continue
+    }
+    // `splitStroke` monte les morceaux PUIS retire le parent (`removeStroke`
+    // → `endPreviewSplit`) : l'aperçu ne tombe qu'une fois remplacé.
+    const pieceIds = splitStroke(s, runs, forDrag)
+    if (pieceIds.length === 0) {
+      // rien n'a été créé → le trait reste ENTIER et rejoint la sélection
+      restorePreviewParent(s)
+      tintSelected(s)
+      continue
+    }
+    for (let i = 0; i < pieceIds.length; i++) {
+      if (runs[i]!.inside) tintSelected(strokes[pieceIds[i]!]!)
+    }
+    groups.push({ origId: s.id, pieceIds })
+  }
+  if (groups.length === 0) {
+    syncSelectionBar()
+    return false
+  }
+  pendingSplitOp = { type: 'split', groups }
+  history.push(pendingSplitOp) // le document a muté : l'historique le sait TOUT DE SUITE
+  persist.schedulePending()
+  camera.dirty = true
+  // géométrie d'origine des morceaux (bouton Réinitialiser) : ils naissent à
+  // l'instant, leur état courant EST leur état d'origine
+  for (const s of selected) if (!selOriginal.has(s.id)) selOriginal.set(s.id, snapshotGeom(s))
+  syncSelectionBar()
+  return true
+}
+
+/**
+ * Pousse l'op d'un geste en la REFONDANT avec la découpe qu'il a matérialisée :
+ * un seul pas d'undo. La découpe est DÉJÀ au sommet de la pile (poussée à
+ * l'instant de la mutation) ; `mergeTop` la remplace par `batch[split, geste]`,
+ * et REFUSE si le sommet a changé (les deux ops restent alors séparées plutôt
+ * que de mentir). `batch` s'annule en ordre INVERSE (history.ts) : le geste
+ * d'abord (les morceaux reviennent à leur place), la découpe ensuite (les
+ * morceaux disparaissent, le trait entier ressuscite) — l'état d'avant.
+ *
+ * Sûr parce qu'undo/redo sont VERROUILLÉS pendant un geste (`gestureActive`) :
+ * rien n'a pu toucher la pile entre la matérialisation et ce lâcher.
+ */
+function pushGestureOp(op: HistoryOp): void {
+  if (pendingSplitOp) {
+    const split = pendingSplitOp
+    pendingSplitOp = null
+    history.mergeTop(split, op)
+    return
+  }
+  history.push(op)
+}
+
+/** Le geste s'est terminé sans rien pousser (déplacement nul, transformation
+ * identité, copie refusée, Échap en plein glissement…) : la découpe, déjà
+ * poussée seule à l'instant où elle a muté le document, RESTE un pas d'undo à
+ * elle seule — il n'y a plus qu'à oublier l'intention de fusion. */
+function sealPendingSplitOp(): void {
+  pendingSplitOp = null
 }
 
 /**
@@ -1270,6 +1822,7 @@ function cancelSelectionMove(): void {
   // les pointermove suivants continuaient d'appliquer `moveIds` (figé au
   // départ) à des traits désélectionnés ou supprimés.
   movingSel = false
+  moveStarted = false
   moveIds = []
 }
 
@@ -1277,6 +1830,7 @@ function clearSelection(): void {
   cancelSelectionMove() // geste interrompu = sélection remise à sa place
   cancelXform() // transform en cours = abandonné (points inchangés, cf. cancelXform)
   endSelectionDrag() // jamais de trait laissé hors chunks
+  cancelPendingSplits() // aperçus défaits, parents remis au champ SANS fondu
   for (const s of selected) {
     if (s.mesh) s.mesh.alpha = 1
     // jamais de recolor d'une bande de gomme : elle doit rester invisible
@@ -1285,6 +1839,8 @@ function clearSelection(): void {
   selected.clear()
   selOriginal.clear()
   selGfx.clear()
+  selLassoWorld = null
+  lassoGfx.clear() // la frontière disparaît AVEC la sélection, pas une frame après
   syncSelectionBar()
 }
 
@@ -1298,6 +1854,16 @@ function clearSelection(): void {
  * pixel = papier à chaque étape du drag).
  */
 function beginSelectionDrag(): void {
+  // Un geste qui DÉPLACE (ou transforme) exige que la découpe soit réelle :
+  // c'est le premier des quatre points de matérialisation. AVANT la sortie
+  // legacy — sans quoi le repli n'aurait jamais de morceaux.
+  //
+  // N'est plus appelée au POSÉ : ses deux appelants (premier vrai déplacement,
+  // première poignée non identitaire) attendent que le geste ait réellement
+  // bougé. Un clic ne découpe donc rien, et le `pointerdown` ne paie rien.
+  // `true` : les morceaux intérieurs naissent en état de glissement, la boucle
+  // ci-dessous n'a plus qu'à les sauter (`s.dragging` → `continue`).
+  materializeSelection(true)
   if (!useChunks) return // legacy : déjà des meshes individuels
   // Grosse sélection : tessellation GROSSIÈRE (détail 1) le temps du geste —
   // même compromis que le montage en surcharge (« couvrir vite, la recuisson
@@ -1374,7 +1940,6 @@ function endSelectionDrag(): void {
 }
 
 function selectionBBoxWorld(): [number, number, number, number] | null {
-  if (selected.size === 0) return null
   let x0 = Infinity
   let y0 = Infinity
   let x1 = -Infinity
@@ -1385,6 +1950,25 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
     if (s.wx1 > x1) x1 = s.wx1
     if (s.wy1 > y1) y1 = s.wy1
   }
+  // Découpes EN ATTENTE : la boîte cadre les tronçons INTÉRIEURS, jamais les
+  // traits parents entiers (qui débordent largement du lasso). Les bornes sont
+  // mémorisées en px de dessin LOCAUX au parent et converties ici avec son
+  // origine COURANTE — la boîte reste juste si le parent a bougé entre-temps,
+  // et le coût reste O(découpes en attente) alors que `drawSelectionBox`
+  // appelle cette fonction à chaque frame.
+  for (const [id, box] of pendingInsideBox) {
+    const s = strokes[id]!
+    if (s.deleted) continue
+    const wx0 = s.originX + box[0] / s.drawZoom
+    const wy0 = s.originY + box[1] / s.drawZoom
+    const wx1 = s.originX + box[2] / s.drawZoom
+    const wy1 = s.originY + box[3] / s.drawZoom
+    if (wx0 < x0) x0 = wx0
+    if (wy0 < y0) y0 = wy0
+    if (wx1 > x1) x1 = wx1
+    if (wy1 > y1) y1 = wy1
+  }
+  if (x0 > x1) return null
   return [x0, y0, x1, y1]
 }
 
@@ -1476,6 +2060,21 @@ function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
  * instantané / undo-redo / legacy) : retrait du champ/mesh, réécriture des
  * points, recalcul, re-tessellation. Invalide les tuiles départ + arrivée. */
 function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
+  // Réécrire les points PÉRIME le clip d'une découpe en attente (il est
+  // exprimé dans l'ancien repère local) : on l'abandonne. Atteignable par
+  // l'historique — ⌘Z d'un ancien `transform` dont le trait est devenu, depuis,
+  // le parent d'un aperçu. Le trait revient au champ, la suite est le chemin
+  // normal (qui l'en ressort pour le retesseller).
+  //
+  // La garde teste `pendingSplits`, PAS le drapeau `previewSplit` : une bande
+  // de GOMME à cheval est inscrite dans la Map puis sort de `beginPreviewSplit`
+  // AVANT que le drapeau soit levé (elle n'a pas d'aperçu — son trou doit
+  // continuer d'être cuit par le champ). Sur le seul drapeau, son clip périmé
+  // survivait donc au ⌘Z et découpait ensuite dans l'ANCIEN repère : le trou
+  // changeait de place et d'échelle, sans aucun pas d'undo qui le décrive.
+  // Règle générale : quand un état vit dans une structure, l'interroger ELLE,
+  // jamais un drapeau qui n'en est qu'un reflet partiel.
+  if (s.previewSplit || pendingSplits.has(s.id)) restorePreviewParent(s)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
   const inField = useChunks && !s.locked && !s.dragging && !s.deleted
   index.remove(s.id)
@@ -1523,7 +2122,10 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
  * endSelectionDrag (retour au champ sans fondu) ; sinon → setStrokeGeometry. */
 function applyTransformOp(tf: XformState): void {
   const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
-  if (ids.length === 0) return
+  if (ids.length === 0) {
+    sealPendingSplitOp() // rien à transformer : la découpe reste annulable seule
+    return
+  }
   const before = ids.map((id) => snapshotGeom(strokes[id]!))
   let anyDragging = false
   for (const id of ids) {
@@ -1546,7 +2148,8 @@ function applyTransformOp(tf: XformState): void {
   }
   if (anyDragging) endSelectionDrag() // retour au champ depuis les points NEUFS
   const after = ids.map((id) => snapshotGeom(strokes[id]!))
-  history.push({ type: 'transform', ids, before, after })
+  // fusionnée avec la découpe que ce geste a matérialisée = UN pas d'undo
+  pushGestureOp({ type: 'transform', ids, before, after })
   persist.schedulePending()
   camera.dirty = true
 }
@@ -1628,9 +2231,27 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   const [pvx, pvy] = pivotFor(h, b)
   const [wx, wy] = camera.screenToWorld(cx, cy)
   xStartAngle = Math.atan2(wy - pvy, wx - pvx)
+  xDownX = cx
+  xDownY = cy
   activeXform = { pivotX: pvx, pivotY: pvy, theta: 0, sx: 1, sy: 1, tx: 0, ty: 0 }
-  beginSelectionDrag()
+  // Poignée SAISIE, rien de réglé : comme pour le déplacement, une poignée
+  // qu'on prend sans bouger ne doit RIEN muter. `beginSelectionDrag` (et donc
+  // la matérialisation de la découpe) attend le premier `updateXform` NON
+  // identitaire. `activeXform` reste l'identité d'ici là : `layoutStrokeXform`
+  // pose exactement ce que `layoutStroke` posait.
+  xformStarted = false
   camera.dirty = true
+}
+
+/** La matrice de transformation ne fait-elle RIEN ?
+ *
+ * Lue aux deux points de décision, mais plus seule : l'OUVERTURE du geste
+ * exige en plus le seuil de `DRAG_EPS_PX`, et le COMMIT exige que le geste ait
+ * effectivement été ouvert (`xformStarted`). Les deux points restent d'accord
+ * — « rien à écrire » y a la même signification — mais aucun ne se contente de
+ * la matrice, qui sort de l'identité au premier pixel de tremblement. */
+function isIdentityXform(tf: XformState): boolean {
+  return tf.theta === 0 && tf.sx === 1 && tf.sy === 1 && tf.tx === 0 && tf.ty === 0
 }
 
 /** Bulle de lecture d'angle près du haut de la boîte (transformée). */
@@ -1652,6 +2273,23 @@ function hideXformAngle(): void {
 
 function updateXform(cx: number, cy: number, shift: boolean): void {
   if (!activeXform || !xHandle) return
+  // SOUS LE SEUIL, LE GESTE N'EXISTE PAS : on ne touche pas même à la matrice.
+  //
+  // La borner plus bas (à l'ouverture seule) ne suffisait pas : la matrice a
+  // d'autres lecteurs que la découpe. Le cadre de sélection la suit toujours
+  // (`drawSelectionBox`), l'angle s'affiche (`showXformAngle`), et surtout les
+  // traits qui vivent sur un MESH — épaisseur verrouillée, et TOUT en
+  // `?legacy=1` — la suivent aussi (`layoutStrokeXform`) alors que l'encre
+  // cuite en chunk, elle, ne bouge pas. On obtenait donc, sous le seuil, un
+  // cadre qui se déforme sur de l'encre immobile, une sélection mixte qui se
+  // DÉSOLIDARISE, puis un saut au franchissement. Et l'effet grandit quand la
+  // sélection est petite à l'écran : sur une boîte de 20 px, 6 px de pointe
+  // valent déjà ~30 % d'échelle.
+  //
+  // Le geste de DÉPLACEMENT est, lui, strictement invisible sous son seuil
+  // (rien ne lit son offset avant l'ouverture). Les deux gestes ont désormais
+  // la même règle : sous le seuil, il ne se passe RIEN.
+  if (!xformStarted && Math.hypot(cx - xDownX, cy - xDownY) <= DRAG_EPS_PX) return
   const tf = activeXform
   const [wx, wy] = camera.screenToWorld(cx, cy)
   if (xHandle === 'rotate') {
@@ -1679,20 +2317,39 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
     }
     tf.theta = 0
   }
+  // Premier réglage RÉEL — c'est ici, et pas au posé de la poignée, que la
+  // découpe devient réelle et que les traits quittent le champ : une poignée
+  // saisie puis relâchée sans rien régler laisse le document intact.
+  // Le seuil est déjà franchi (sortie anticipée en tête
+  // de fonction) ; reste à écarter le cas où la pointe a bougé sans que la
+  // matrice change — une poignée d'arête tirée le long de son propre axe, par
+  // exemple. Rien à écrire tant que la transformation ne fait rien.
+  if (!xformStarted && !isIdentityXform(tf)) {
+    xformStarted = true
+    beginSelectionDrag()
+  }
   camera.dirty = true
 }
 
 function commitXform(): void {
   const tf = activeXform
   const was = xforming
+  // Le geste a-t-il RÉELLEMENT été ouvert ? C'est `xformStarted`, pas la
+  // matrice : depuis que l'ouverture exige aussi le seuil de `DRAG_EPS_PX`,
+  // une matrice peut être non identitaire alors que `beginSelectionDrag` n'a
+  // jamais tourné — les traits n'ont donc pas quitté le champ, et les réécrire
+  // ici les corromprait. Capturé AVANT la remise à zéro ci-dessous.
+  const started = xformStarted
   xforming = false
+  xformStarted = false
   xHandle = null
   activeXform = null
   hideXformAngle()
   if (!was || !tf) return
-  const identity = tf.theta === 0 && tf.sx === 1 && tf.sy === 1 && tf.tx === 0 && tf.ty === 0
+  const identity = !started || isIdentityXform(tf)
   if (identity) {
     endSelectionDrag() // rien à réécrire : les traits reviennent au champ tels quels
+    sealPendingSplitOp() // la poignée saisie a pu matérialiser : op poussée seule
     camera.dirty = true
     return
   }
@@ -1704,6 +2361,7 @@ function commitXform(): void {
  * (appelé juste après par le caller) remet les traits au champ tels quels. */
 function cancelXform(): void {
   xforming = false
+  xformStarted = false
   xHandle = null
   activeXform = null
   hideXformAngle()
@@ -1711,8 +2369,12 @@ function cancelXform(): void {
 
 /** Retourne la sélection (bouton barre) autour de son centre — op immédiate. */
 function flipSelection(horizontal: boolean): void {
+  materializeSelection() // le retournement MUTE : la découpe devient réelle
   const b = selectionBBoxWorld()
-  if (!b) return
+  if (!b) {
+    sealPendingSplitOp()
+    return
+  }
   applyTransformOp({
     pivotX: (b[0] + b[2]) / 2,
     pivotY: (b[1] + b[3]) / 2,
@@ -1735,6 +2397,50 @@ function resetSelection(): void {
   history.push({ type: 'transform', ids, before, after })
   persist.schedulePending()
   camera.dirty = true
+}
+
+/**
+ * Trace la FRONTIÈRE de sélection en pointillés (px écran, longueur constante
+ * quel que soit le zoom). Rendue depuis le MONDE à chaque frame : elle reste
+ * collée au dessin quand la caméra bouge.
+ *
+ * La PHASE des tirets traverse les sommets. Sans ça, un lasso à main levée —
+ * des centaines de micro-segments, souvent plus courts qu'un tiret — rendrait
+ * un trait PLEIN, ce qui ne le distinguerait pas du tracé en cours.
+ */
+function drawSelectionLasso(): void {
+  lassoGfx.clear()
+  const w = selLassoWorld
+  if (!w || w.length < 6) return
+  const DASH = 6
+  const GAP = 4
+  const n = w.length / 2
+  let phase = 0
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n // fermé : le dernier segment revient au premier point
+    const ax = (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2
+    const ay = (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+    const bx = (w[j * 2]! - camera.x) * camera.zoom + camera.viewW / 2
+    const by = (w[j * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+    const dx = bx - ax
+    const dy = by - ay
+    const len = Math.hypot(dx, dy)
+    if (!(len > 1e-6)) continue // `!(… > …)` attrape aussi NaN (cf. tessOptionsFor)
+    const ux = dx / len
+    const uy = dy / len
+    let t = 0
+    while (t < len) {
+      const on = phase < DASH
+      const step = Math.min(on ? DASH - phase : DASH + GAP - phase, len - t)
+      if (on) {
+        lassoGfx.moveTo(ax + ux * t, ay + uy * t)
+        lassoGfx.lineTo(ax + ux * (t + step), ay + uy * (t + step))
+      }
+      t += step
+      phase = (phase + step) % (DASH + GAP)
+    }
+  }
+  lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
 }
 
 function drawSelectionBox(): void {
@@ -1772,13 +2478,16 @@ function drawSelectionBox(): void {
 }
 
 function deleteSelection(): void {
-  if (selected.size === 0) return
+  if (!hasSelection()) return
+  // Supprimer MUTE : la découpe en attente devient réelle d'abord, sinon on
+  // effacerait les traits parents ENTIERS au lieu des seuls tronçons pris.
+  materializeSelection()
   // Suppr en plein glissement : la sélection est d'abord REMISE À SA PLACE,
   // puis supprimée là — l'undo (op erase) la restaure à sa vraie position.
   cancelSelectionMove()
   const ids = [...selected].map((s) => s.id)
   for (const id of ids) removeStroke(id)
-  history.push({ type: 'erase', ids })
+  pushGestureOp({ type: 'erase', ids }) // découpe + suppression = UN pas d'undo
   clearSelection()
 }
 
@@ -1790,7 +2499,14 @@ function deleteSelection(): void {
  * copiés — même convention que Dupliquer.
  */
 function copySelectionToNewLayer(cut: boolean): void {
-  if (selected.size === 0) return
+  if (!hasSelection()) return
+  // Copier/couper MUTE (le couper supprime, et la copie doit porter les seuls
+  // tronçons pris) : la découpe en attente devient réelle d'abord.
+  materializeSelection()
+  if (selected.size === 0) {
+    sealPendingSplitOp()
+    return
+  }
   const src = [...selected].sort((a, b) => a.order - b.order)
   const box = selectionBBoxWorld()!
   // UN calque copié PAR calque source. Tout aplatir dans un seul calque
@@ -1816,6 +2532,7 @@ function copySelectionToNewLayer(cut: boolean): void {
   // sémantique que déplacer un calque écrêté dans la pile (Procreate).
   if (stack.count() + sources.length > MAX_LAYERS) {
     toast(`Plafond de ${MAX_LAYERS} calques atteint`)
+    sealPendingSplitOp() // la copie est refusée, la découpe a bien eu lieu
     return
   }
   const cutIds = cut ? src.map((s) => s.id) : []
@@ -1863,7 +2580,8 @@ function copySelectionToNewLayer(cut: boolean): void {
   }
   tiles.invalidate(box[0], box[1], box[2], box[3])
   camera.dirty = true
-  history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+  // découpe + collage = UN pas d'undo (`pushGestureOp` fusionne en batch)
+  pushGestureOp(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
   persist.markLayers(stack.layers())
   toast(
     sources.length > 1
@@ -2040,6 +2758,24 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
   if (tools.tool === 'lasso') {
+    // Un SECOND pointeur posé pendant un geste en cours ne prend PAS la main.
+    // Le tactile était couvert par `nav.capturesPointer` (deux doigts = pan),
+    // mais un stylet ou une souris posés pendant qu'un doigt glisse
+    // traversaient jusqu'ici : ils réaffectaient le propriétaire et remettaient
+    // à zéro le cumul du déplacement (`moveTotal*`) et `moveIds`. Le pas `move`
+    // poussé au lâcher SOUS-DÉCLARAIT alors le déplacement déjà appliqué —
+    // ⌘Z laissait la sélection décalée. Un geste appartient à un pointeur, du
+    // posé au lâcher, sans exception (leçon n°55).
+    if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
+    // Un NOUVEAU geste n'hérite jamais de l'intention de fusion d'un geste
+    // précédent : sa découpe est déjà dans la pile (poussée à la mutation),
+    // elle y reste comme son propre pas. Sans ça, un geste dont le lâcher
+    // n'est jamais arrivé (pointeur perdu sans up ni cancel) ferait refondre
+    // SA découpe avec l'op du geste suivant — deux gestes en un pas d'undo.
+    sealPendingSplitOp()
+    // Propriétaire du geste (multi-touch) : posé pour les DEUX branches
+    // ci-dessous, poignée comme déplacement.
+    gesturePointer = e.pointerId
     const b = selectionBBoxWorld()
     if (b) {
       // Poignée de transformation (échelle/rotation) AVANT le test « intérieur
@@ -2052,13 +2788,22 @@ surface.addEventListener('pointerdown', (e) => {
       const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
       const m = 8 / camera.zoom
       if (wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
+        // Le geste est ARMÉ, pas commencé : un clic sans le moindre glissement
+        // ne doit RIEN muter (ni découpe, ni sortie du champ, ni pas d'undo) —
+        // c'est le premier `pointermove` au-delà de `DRAG_EPS_PX` qui l'ouvre
+        // vraiment. Bénéfice de bord : ce `pointerdown` ne coûte plus rien.
         movingSel = true
+        moveStarted = false
+        moveDownX = e.clientX
+        moveDownY = e.clientY
         moveLastX = e.clientX
         moveLastY = e.clientY
         moveTotalX = 0
         moveTotalY = 0
-        moveIds = [...selected].map((s) => s.id)
-        beginSelectionDrag()
+        // Vidés jusqu'à l'ouverture réelle : les ids du geste se figent sur les
+        // MORCEAUX, donc APRÈS la matérialisation (sinon le geste déplacerait
+        // des parents qui n'existent plus). D'ici là, rien à déplacer.
+        moveIds = []
         return
       }
       clearSelection()
@@ -2110,7 +2855,11 @@ surface.addEventListener('pointermove', (e) => {
       // Un clic = UN trait effacé. En glissant, on n'efface à nouveau
       // qu'après un vrai déplacement — le tremblement du clic n'emporte
       // plus la pile.
-      if (erasing && Math.hypot(e.clientX - lastEraseX, e.clientY - lastEraseY) > Math.max(6, tools.eraserSize * 0.6)) {
+      if (
+        erasing &&
+        Math.hypot(e.clientX - lastEraseX, e.clientY - lastEraseY) >
+          Math.max(DRAG_EPS_PX, tools.eraserSize * 0.6)
+      ) {
         lastEraseX = e.clientX
         lastEraseY = e.clientY
         eraseAt(e.clientX, e.clientY)
@@ -2119,11 +2868,32 @@ surface.addEventListener('pointermove', (e) => {
     }
     // mode pixel : le tracé continue plus bas (chemin de dessin partagé)
   }
+  // Multi-touch : un geste de sélection appartient au pointeur QUI L'A OUVERT.
+  // Un second doigt (pan/pincement à deux doigts, tap undo) ne le pilote pas et
+  // ne le termine pas — placé ici, ce filtre ne peut rien intercepter d'autre
+  // (`movingSel`/`xforming` impliquent l'outil lasso, la branche gomme
+  // ci-dessus est donc hors d'atteinte, et le dessin ne peut pas être en cours).
+  // `lassoActive` INCLUS : la phase de TRACÉ était le seul moment où un
+  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
+  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
+  // déclenchant une sélection sur un tracé à moitié fait.
+  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     updateXform(e.clientX, e.clientY, e.shiftKey)
     return
   }
   if (movingSel) {
+    // Le geste n'est qu'ARMÉ tant que la pointe n'a pas franchi le seuil de
+    // VRAI déplacement (leçon n°19) : sous ce seuil, on ne matérialise pas la
+    // découpe et on ne sort aucun trait du champ. Au franchissement, le premier
+    // delta appliqué part du POSÉ (et non du point de franchissement) : l'encre
+    // reste collée à la pointe, sans décalage résiduel de 6 px.
+    if (!moveStarted) {
+      if (Math.hypot(e.clientX - moveDownX, e.clientY - moveDownY) <= DRAG_EPS_PX) return
+      moveStarted = true
+      beginSelectionDrag() // matérialise les découpes, puis sort les traits du champ
+      moveIds = [...selected].map((s) => s.id)
+    }
     const dx = (e.clientX - moveLastX) / camera.zoom
     const dy = (e.clientY - moveLastY) / camera.zoom
     moveLastX = e.clientX
@@ -2261,6 +3031,7 @@ function addStroke(
     epoch: 0,
     queued: false,
     dragging: false,
+    previewSplit: false,
   }
   strokes.push(rec)
   index.insert(rec.id)
@@ -2321,22 +3092,50 @@ function endStroke(): void {
 }
 
 surface.addEventListener('pointerup', (e) => {
+  handlePointerUp(e)
+  // PROPRIÉTÉ RENDUE, en un seul point de sortie. `handlePointerUp` a cinq
+  // `return`, et aucun ne remettait `gesturePointer` à -1 : seul le chemin
+  // d'avortement le faisait, si bien qu'après un geste normal le propriétaire
+  // restait celui du geste PRÉCÉDENT. Plutôt que de répéter la remise à zéro
+  // sur chaque sortie (et d'en oublier une au prochain ajout), on la déduit de
+  // la vérité : plus aucun drapeau levé ⇒ plus de propriétaire.
+  if (!gestureActive()) gesturePointer = -1
+})
+function handlePointerUp(e: PointerEvent): void {
   if (erasing) {
     erasing = false
     if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
     eraseHits = []
     return
   }
+  // Multi-touch : seul le pointeur QUI A OUVERT le geste de sélection le
+  // termine. Sans ce filtre, le premier doigt relâché — fût-il le SECOND posé —
+  // faisait retomber `movingSel`, si bien qu'au relâché suivant `nav.ts` lisait
+  // `gestureActive()` déjà faux et déclenchait l'undo du tap 2 doigts SOUS le
+  // geste en cours (leçon n°55). Le filet de sécurité contre un geste bloqué
+  // n'est plus ce `pointerup`-ci mais `abortGestures` (blur / relâché hors
+  // canvas), qui a une sortie explicite au lieu d'un effet de bord.
+  // `lassoActive` INCLUS : la phase de TRACÉ était le seul moment où un
+  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
+  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
+  // déclenchant une sélection sur un tracé à moitié fait.
+  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     commitXform() // réécrit les points, pousse l'op transform, invalide les tuiles
     return
   }
   if (movingSel) {
     movingSel = false
+    moveStarted = false
     endSelectionDrag()
-    if (moveTotalX !== 0 || moveTotalY !== 0) {
+    if (moveTotalX === 0 && moveTotalY === 0) {
+      // déplacement nul : aucune op de geste à fusionner — la découpe
+      // matérialisée au pointerdown reste son propre pas d'undo
+      sealPendingSplitOp()
+    } else {
       // mêmes ids que ceux réellement déplacés (figés au départ du geste)
-      history.push({ type: 'move', ids: moveIds, dx: moveTotalX, dy: moveTotalY })
+      // découpe + déplacement = UN pas d'undo (⌘Z rend le trait ENTIER, en place)
+      pushGestureOp({ type: 'move', ids: moveIds, dx: moveTotalX, dy: moveTotalY })
       // Invalidation des tuiles en une passe (zone de départ + arrivée).
       const b = selectionBBoxWorld()
       if (b) {
@@ -2358,9 +3157,13 @@ surface.addEventListener('pointerup', (e) => {
     return
   }
   void e
+  // Geste avorté avant sa fin normale (Échap en plein glissement : `movingSel`
+  // est déjà retombé) — la découpe matérialisée reste annulable. No-op dans
+  // tous les autres cas.
+  sealPendingSplitOp()
   endStroke()
-})
-surface.addEventListener('pointercancel', () => {
+}
+function abortGestures(): void {
   erasing = false
   if (xforming) {
     cancelXform() // transform interrompu = abandonné (points inchangés)
@@ -2370,9 +3173,39 @@ surface.addEventListener('pointercancel', () => {
     cancelSelectionMove() // geste interrompu par le système = annulé aussi
     endSelectionDrag()
   }
+  sealPendingSplitOp() // une découpe matérialisée reste un pas d'undo
   lassoActive = false
   lassoGfx.clear()
-  endStroke()
+  gesturePointer = -1
+  endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
+}
+surface.addEventListener('pointercancel', abortGestures)
+/**
+ * FILET DE SÉCURITÉ du verrou de geste (règle UX de Reda : jamais d'état sans
+ * indicateur ni sortie). Les cinq drapeaux de `gestureActive` verrouillent ⌘Z
+ * et les taps 2/3 doigts ; s'ils restaient levés, ces commandes seraient mortes
+ * pour la SESSION, en silence. Deux fuites réelles : `setPointerCapture` peut
+ * échouer (stylet sorti de proximité — le `catch` du pointerdown), et le
+ * relâché arrive alors hors du canvas, sans `pointerup` ni `pointercancel` pour
+ * nous ; et un changement d'onglet en plein geste ne nous rend jamais la main.
+ * L'indicateur, lui, est la ligne `geste` de l'overlay debug (touche `d`).
+ */
+window.addEventListener('blur', () => {
+  if (gestureActive()) abortGestures()
+})
+window.addEventListener('pointerup', (e) => {
+  // Relâché AILLEURS que sur le canvas (l'UI DOM, une marge) : le canvas a son
+  // propre chemin, complet, et la capture y ramène les événements normaux.
+  if (e.target === surface || !gestureActive()) return
+  // Le relâché d'un AUTRE pointeur que celui qui pilote ne termine rien : même
+  // filtre que les deux chemins du canvas (`pointermove` et `pointerup`), qui
+  // le portent déjà. Sans lui, taper un bouton de la sidebar avec un second
+  // doigt pendant qu'on glisse la sélection ramenait celle-ci à son point de
+  // départ EN PLEIN GESTE, et le glissement continuait dans le vide.
+  // `gesturePointer === -1` = aucun propriétaire (lasso en tracé) : le filet
+  // doit alors jouer normalement.
+  if (gesturePointer !== -1 && e.pointerId !== gesturePointer) return
+  abortGestures()
 })
 
 // Re-tessellation paresseuse (LOD) des traits montés, budget 2/frame.
@@ -2398,6 +3231,47 @@ function retessVisible(): void {
       s.tessAtZoom = camera.zoom
     }
     budget--
+  }
+}
+
+/**
+ * Même LOD, pour les aperçus de découpe : ils vivent HORS de `mounted` (leur
+ * parent n'y est plus non plus), donc `retessVisible` ne les voit pas et leur
+ * tessellation resterait FIGÉE à celle du relâché du lasso — zoomer ×20 sur une
+ * sélection en attente montrerait les encoches que le moteur n'a plus depuis la
+ * tranche D. Mêmes seuils de dérive que ci-dessus, VERROUILLÉ COMPRIS
+ * (`0,08` : un trait à épaisseur écran constante dérive de 35 % d'épaisseur
+ * apparente avant 0,3 — c'est précisément pourquoi `retessVisible` lui met un
+ * seuil quatre fois plus serré, et un aperçu n'a aucune raison d'y échapper).
+ *
+ * UN parent par frame au maximum, et jamais pendant un geste : la Map est vide
+ * hors sélection (coût nul, sortie immédiate) et le travail est borné pendant.
+ * Ne se ré-arme pas : la reconstruction — ou l'échec — remet `zoom` à celui de
+ * la caméra, donc la dérive retombe à 0 et rien ne repart tant que la caméra ne
+ * bouge pas.
+ */
+function retessPreview(): void {
+  if (previewSplits.size === 0 || gestureActive()) return
+  for (const [id, v] of previewSplits) {
+    const s = strokes[id]!
+    if (Math.abs(Math.log(camera.zoom / v.zoom)) < (s.locked ? 0.08 : 0.3)) continue
+    const runs = pendingSplits.get(id)
+    if (s.deleted || !runs) continue
+    const host = buildPreviewHost(s, runs)
+    if (!host) {
+      // Rien de tessellable à ce détail : on GARDE l'aperçu en place, et on note
+      // la tentative au zoom courant. Sans cette note, ce parent serait réessayé
+      // — et échouerait — à CHAQUE frame, en tête de Map, affamant les autres :
+      // la borne « un parent par frame » ci-dessous n'aurait plus rien à borner.
+      // La reprise se fera à la prochaine dérive réelle de la caméra.
+      v.zoom = camera.zoom
+      return
+    }
+    destroyPreviewHost(v.host)
+    v.host = host
+    v.zoom = camera.zoom
+    layoutPreviewOf(s, host) // placé À LA CRÉATION (leçons n°9 et 34)
+    return // un seul par frame — les suivants passeront aux frames d'après
   }
 }
 
@@ -2878,6 +3752,15 @@ for (const [bid, fn] of [
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
+    // MÊME verrou de geste que ⌘C/⌘X, que le clavier et que les boutons
+    // Annuler/Rétablir : ces six-là étaient les derniers points d'entrée à
+    // muter la sélection sans le porter. Scénario réel : un doigt glisse la
+    // sélection (découpe déjà matérialisée, traits sortis du champ), un second
+    // tape « Retourner H » → les traits rentraient au champ SOUS le geste, qui
+    // continuait de les déplacer et poussait son propre pas par-dessus.
+    // Un invariant invoqué comme preuve doit être tenu sur TOUS ses points
+    // d'entrée : c'est écrit plus haut, ça vaut aussi ici.
+    if (gestureActive()) return
     fn()
   })
 }
@@ -2922,6 +3805,7 @@ app.ticker.add(() => {
   if (camera.dirty) {
     refreshVisible()
     layoutMounted()
+    layoutPreview() // meshes d'aperçu d'une découpe en attente (hors `mounted`)
     camera.dirty = false
     persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
   }
@@ -2945,6 +3829,7 @@ app.ticker.add(() => {
   const t4 = performance.now()
   if (t4 - t3 > perf.mount) perf.mount = t4 - t3
   retessVisible()
+  retessPreview() // LOD des aperçus de découpe (hors `mounted`), 1 par frame
   // Tuiles UNIQUEMENT en champ lointain : à l'échelle de travail leur modèle
   // (requête bbox + sous-échantillonnage + rubans à largeur constante) MENT —
   // c'était la source des « traits fantômes » pendant le remplissage d'une
@@ -2953,7 +3838,11 @@ app.ticker.add(() => {
   tiles.update(camera, tickStart < tilesNeededUntil, farMode, !drawing, app.ticker.deltaMS)
   const t5 = performance.now()
   if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
-  if (selected.size > 0) drawSelectionBox()
+  if (hasSelection()) drawSelectionBox()
+  // Frontière de sélection — jamais pendant le TRACÉ, qui dessine déjà dans le
+  // même Graphics et doit gagner (le trait plein montre le geste en cours, les
+  // pointillés montrent le résultat au repos).
+  if (!lassoActive) drawSelectionLasso()
   // QuickShape : la pointe est immobile depuis > 550 ms → forme parfaite.
   if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550) {
     quickShaped = true
@@ -3023,6 +3912,15 @@ app.ticker.add(() => {
     pointerType: liveType,
     zoom: camera.zoom,
     thicknessLock,
+    // Masque des drapeaux de `gestureActive` — mêmes cinq, dans l'ordre.
+    // Arithmétique pure : rien n'est alloué par frame (le libellé est composé
+    // par l'overlay, au plus toutes les 200 ms et seulement s'il est visible).
+    gesture:
+      (drawing ? 1 : 0) |
+      (erasing ? 2 : 0) |
+      (lassoActive ? 4 : 0) |
+      (movingSel ? 8 : 0) |
+      (xforming ? 16 : 0),
   })
 })
 
@@ -3033,16 +3931,26 @@ surface.addEventListener('contextmenu', (e) => e.preventDefault())
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault()
+    // Pendant un geste, la pile ne se dépile PAS (comportement Procreate) : le
+    // geste a pu muter le document à son pointerdown et ne pousse son op qu'au
+    // lâcher — cf. `gestureActive`. Le raccourci est simplement ignoré.
+    if (gestureActive()) return
     if (e.shiftKey) history.redo()
     else history.undo()
     return
   }
   // ⌘C / ⌘X sur une sélection au lasso : copier/couper vers un nouveau
   // calque (sans sélection, on laisse le navigateur faire son copier)
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && selected.size > 0) {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && hasSelection()) {
     const k = e.key.toLowerCase()
     if (k === 'c' || k === 'x') {
       e.preventDefault()
+      // VERROUILLÉ pendant un geste, comme undo/redo (`gestureActive`) : copier
+      // ou couper en plein glissement pousse une op AU MILIEU d'un geste qui
+      // poussera la sienne au lâcher, et le couper supprime sous le geste des
+      // traits que ce geste est en train de déplacer. Contrairement à Suppr, ce
+      // raccourci n'a jamais eu de sémantique définie en cours de geste.
+      if (gestureActive()) return
       copySelectionToNewLayer(k === 'x')
       return
     }
@@ -3055,7 +3963,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
   if (e.key === 'c' || e.key === 'C') togglePopover('palette')
   if (e.key === 'k') thicknessLock = !thicknessLock
-  if ((e.key === 'Backspace' || e.key === 'Delete') && selected.size > 0) {
+  // Suppr N'EST PAS verrouillé pendant un geste, contrairement à ⌘Z et ⌘X/⌘C :
+  // « Suppr la pointe posée » est un comportement VOULU et validé (3E — cf. le
+  // commentaire de `deleteSelection`, qui remet d'abord la sélection à sa
+  // place). Il est sûr depuis que `materializeSelection` scelle l'intention de
+  // fusion AVANT sa sortie « rien à découper » : la découpe reste son pas
+  // d'undo, la suppression est le suivant, et le lâcher ne pousse plus de
+  // `move` (le geste est mort avec la sélection).
+  if ((e.key === 'Backspace' || e.key === 'Delete') && hasSelection()) {
     e.preventDefault()
     deleteSelection()
   }
@@ -3080,6 +3995,10 @@ window.addEventListener('keydown', (e) => {
     mounted: mounted.length,
     queue: mountQueue.length,
     selection: selected.size,
+    /** Découpes EN ATTENTE (point 7) : un lasso à cheval en arme une par trait
+     * parent et ne mute RIEN — `strokes.length` doit rester inchangé tant que
+     * ce compteur n'est pas retombé à 0 par matérialisation. */
+    decoupesEnAttente: pendingSplits.size,
     calques: stack.layers().map((l) => ({ ...l })),
     actif: stack.activeId,
     composite: stack.isComposite,
