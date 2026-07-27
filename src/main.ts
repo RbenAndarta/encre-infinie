@@ -1032,7 +1032,17 @@ const history = new History({
   // ligne de coupe à passer — l'op `split` ne mémorise pas le geste, et la
   // reconstituer serait l'inventer : c'est la teinte des morceaux qui montre le
   // rétablissement.
-  showSplit: (pieceIds) => void showSplit(pieceIds, null),
+  showSplit: (pieceIds) => {
+    // Le `false` n'est pas jeté : `performCut` le rattrape par un toast, et le
+    // redo doit le rattraper AUSSI — sinon rétablir une coupe qui ne portait que
+    // des bandes de gomme (ou dont le calque a été masqué entre-temps) est
+    // silencieux, c'est-à-dire précisément le sous-cas que « la moitié des
+    // chemins qui tranchent resteraient muets » entendait fermer (asymétrie
+    // relevée par la garde adverse).
+    if (!showSplit(pieceIds, null)) {
+      toast('Découpe rétablie — rien de visible n’a changé (bandes de gomme, ou calque masqué)')
+    }
+  },
   // Transform (3E) undo/redo : re-swap bit-exact des géométries (le trait
   // n'est jamais en cours de drag ici → setStrokeGeometry).
   transformGeom: (ids, geoms) => {
@@ -1423,6 +1433,13 @@ function cutBakedByLine(baked: Float32Array, lineLocal: number[]): SplitPiece[] 
  * La lame croise-t-elle la ligne centrale de ce tracé BAKÉ ? Autrement dit :
  * `cutBakedByLine` en produirait-il au moins deux morceaux ?
  *
+ * COÛT CONSIGNÉ (garde adverse) : `segLineCrossings` alloue un tableau ET le
+ * trie PAR SEGMENT, là où on ne lit que `.length > 0`. Le plafond d'examen borne
+ * les CANDIDATS, pas les segments — d'où ~3 ms pour 300 candidats denses. Le
+ * remède propre est un tableau de sortie réutilisable passé à `segLineCrossings`,
+ * mais cette fonction est partagée avec la découpe RÉELLE : on ne touche pas au
+ * chemin nominal pour accélérer un chemin d'échec, dans la même tranche.
+ *
  * Écrit en APPELANT le même `segLineCrossings`, et non en recopiant son
  * prédicat : deux implémentations d'une même règle finissent toujours par
  * diverger (leçon n°60), et celle-ci sert à AFFIRMER à l'utilisateur qu'un trait
@@ -1650,14 +1667,22 @@ function performCut(line: number[]): void {
       examines++
       if (bakedCrossesLine(bakeRadius(s.points, s.brush), polyToStrokeLocal(s, line))) horsCalque++
     }
-    if (horsCalque === 0 && autresCalques.length > examines) {
+    // Troncature JAMAIS silencieuse, quel que soit le compte : le warn ne
+    // dépendait que du cas `horsCalque === 0`, si bien qu'un plafond tombé avec
+    // UN seul trouvé ne laissait aucune trace (relevé par la garde adverse).
+    const tronque = autresCalques.length > examines
+    if (tronque) {
       console.warn(
-        `[encre] cutter : ${autresCalques.length - examines} candidats d'autres calques NON examinés (plafond ${EXAM_MAX}) — message générique`,
+        `[encre] cutter : ${autresCalques.length - examines} candidats d'autres calques NON examinés (plafond ${EXAM_MAX}, ${horsCalque} croisement(s) trouvé(s))`,
       )
     }
+    // Et le message n'AFFIRME un compte que si la boucle l'a établi : plafond
+    // tombé avec un seul trouvé, on dit « au moins un » — l'action à faire
+    // (changer de calque) est la même, mais on ne certifie pas ce qu'on n'a pas
+    // compté.
     toast(
       horsCalque > 0
-        ? `Rien de tranché — ${horsCalque >= 2 ? 'des traits traversés sont' : 'un trait traversé est'} sur un autre calque : la lame ne coupe que le calque actif`
+        ? `Rien de tranché — ${horsCalque >= 2 ? 'des traits traversés sont' : tronque ? 'au moins un trait traversé est' : 'un trait traversé est'} sur un autre calque : la lame ne coupe que le calque actif`
         : 'Rien de tranché — la lame doit traverser un trait du calque ACTIF de part en part',
     )
     return
@@ -1742,7 +1767,23 @@ function showSplit(ids: number[], line: number[] | null): boolean {
     return s !== undefined && !s.deleted && !s.erase && stack.alphaOf(s.layerId) > 0
   })
   if (visibles.length === 0) return false
-  for (const id of visibles) tintSelected(strokes[id]!)
+  // APPARTENANCE ≠ VISIBILITÉ (leçon n°53, et la garde adverse a vu que je
+  // confondais les deux ici) : `visibles` sert à décider s'il y a quelque chose à
+  // MONTRER — c'est le `false` ci-dessus et le message qui en dépend. Mais la
+  // sélection doit contenir TOUS les morceaux, bandes de gomme comprises : elles
+  // sont invisibles et sculptent quand même l'encre. Sans elles, passer au lasso
+  // puis déplacer emportait l'encre en laissant les demi-bandes sur place — le
+  // trou se décollait de son encre, et ⌘Z ne le rattrapait pas d'un pas. C'est
+  // exactement ce que `materializeSelection` fait déjà pour le lasso.
+  // `tintSelected` court-circuite lui-même le recolor d'une gomme : elle entre
+  // dans la sélection sans jamais devenir visible.
+  for (const id of ids) {
+    const s = strokes[id]
+    if (s === undefined || s.deleted) continue
+    if (stack.alphaOf(s.layerId) <= 0) continue
+    if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à emporter
+    tintSelected(s)
+  }
   if (line !== null && line.length >= 4) {
     const w = new Array<number>(line.length)
     for (let i = 0; i < line.length; i += 2) {
@@ -2921,6 +2962,18 @@ function resetSelection(): void {
  * quel que soit le zoom). Rendue depuis le MONDE à chaque frame : elle reste
  * collée au dessin quand la caméra bouge.
  *
+ * COÛT MESURÉ, non corrigé dans cette tranche (relevé par la garde adverse, à
+ * consigner plutôt qu'à taire) : la géométrie est RECONSTRUITE à chaque frame,
+ * sans mémo de repère écran ni plafond — là où l'éclair de coupe supprimé, lui,
+ * ne retraçait que si la caméra avait bougé. Une lame de 1 à 3 s fait 120 à 600
+ * points, soit ~0,15 à 0,5 ms par frame tant que la sélection vit (mesuré par
+ * ailleurs : 2,66 ms/frame contre 1,28 sur 43 morceaux, boîte de transform
+ * comprise). Dans le budget de 8,33 ms, mais ce n'est plus une frontière qui
+ * n'apparaît qu'après un lasso : c'est maintenant l'état normal d'après-coupe.
+ * Le remède est le mémo de `drawCutFlash` (repère écran + frontière mémorisés) —
+ * il touche le chemin PARTAGÉ avec le lasso et ses cinq sites de `lassoGfx.clear()`,
+ * donc il vaut sa propre tranche, pas un « tant qu'on y est ».
+ *
  * La PHASE des tirets traverse les sommets. Sans ça, un lasso à main levée —
  * des centaines de micro-segments, souvent plus courts qu'un tiret — rendrait
  * un trait PLEIN, ce qui ne le distinguerait pas du tracé en cours.
@@ -2928,7 +2981,14 @@ function resetSelection(): void {
 function drawSelectionLasso(): void {
   lassoGfx.clear()
   const w = selLassoWorld
-  if (!w || w.length < 6) return
+  // Minimum de sommets : 3 pour une BOUCLE (un polygone en a besoin), mais 2
+  // suffisent pour une ligne de coupe OUVERTE. Le garde valait 6 dans les deux
+  // cas, si bien qu'une lame en flick — deux points, `showSplit` n'exige que
+  // `line.length >= 4` — coupait, teintait, et n'affichait AUCUN « où » : la
+  // moitié de la signalétique manquait sur le geste le plus rapide (relevé par la
+  // garde adverse ; le dépôt documente déjà ce régime pour le lasso, « geste LONG
+  // mais peu échantillonné, pointermove coalescés »).
+  if (!w || w.length < (selBoundaryOpen ? 4 : 6)) return
   const DASH = 6
   const GAP = 4
   const n = w.length / 2

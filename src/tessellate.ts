@@ -831,6 +831,13 @@ export function tessellateStroke(
   // par primitive d'appartenance, pas par plan. Test qui le montre : couper en
   // travers d'un trait qui fait une épingle à moins d'un rayon de brosse du
   // croisement.
+  //
+  // Le choix de l'ARC n'est pas une approximation de commodité (précision de la
+  // garde adverse) : la quantité qui décide vraiment est la distance PROJETÉE sur
+  // la normale du plan, et arc ≥ corde ≥ projection. La fenêtre est donc plus
+  // ÉTROITE que ne l'exigerait une borne exacte, et son erreur va dans le sens
+  // « on ne rabote pas » plutôt que « on rabote à tort » — c'est ce qui rend la
+  // limite ci-dessus unilatérale.
   const needArc = cutSOn || cutEOn
   let arcTotal = 0
   if (needArc) {
@@ -885,18 +892,21 @@ export function tessellateStroke(
         pos[v * 2 + 1] = y
       }
       v++
-      for (let k = 0; k < JOIN_SEGMENTS; k++) {
-        const rx = x + COS[k]! * r
-        const ry = y + SIN[k]! * r
-        if (anyClamp) {
-          applyCutClamp(rx, ry, clampS, clampE)
+      // Même hissage que pour les quads : le chemin nominal ne paie pas un test
+      // par sommet de couronne (jusqu'à 96 par disque, par sub-point, par frame).
+      if (anyClamp) {
+        for (let k = 0; k < JOIN_SEGMENTS; k++) {
+          applyCutClamp(x + COS[k]! * r, y + SIN[k]! * r, clampS, clampE)
           pos[v * 2] = clampedX
           pos[v * 2 + 1] = clampedY
-        } else {
-          pos[v * 2] = rx
-          pos[v * 2 + 1] = ry
+          v++
         }
-        v++
+      } else {
+        for (let k = 0; k < JOIN_SEGMENTS; k++) {
+          pos[v * 2] = x + COS[k]! * r
+          pos[v * 2 + 1] = y + SIN[k]! * r
+          v++
+        }
       }
       // Tous les triangles du fan sont émis, y compris ceux dont les deux
       // sommets de couronne sont rabattus. Une version les sautait comme
@@ -948,21 +958,38 @@ export function tessellateStroke(
         // premier quad démarre sur le point de coupure, mais son arête part
         // perpendiculairement au premier SUB-segment de la spline, qui peut
         // être légèrement tourné par rapport au plan — un coin déborderait.
-        for (let q = 0; q < 4; q++) {
-          const qx = q < 2 ? x1 : x2
-          const qy = q < 2 ? y1 : y2
-          const qr = q < 2 ? r : r2
-          const sg = q % 2 === 0 ? 1 : -1
-          const vx = qx + nx * qr * sg
-          const vy = qy + ny * qr * sg
-          if (anyClamp) {
-            applyCutClamp(vx, vy, clampS, clampE)
+        //
+        // BRANCHEMENT HISSÉ D'UN CRAN, et c'est mesuré, pas esthétique : la
+        // version qui écrivait les 4 coins par une boucle `q` (3 ternaires + un
+        // modulo + un test par coin) coûtait **+45 % sur la boucle de quads** —
+        // +0,024 ms à m = 1 200, +0,065 ms à m = 4 000 — pour un résultat
+        // BIT-IDENTIQUE sur tout trait ordinaire, à chaque frame du trait en
+        // cours (relevé et chiffré par la garde adverse). Le chemin nominal
+        // retrouve donc ses 4 écritures droites, et le tranchage vit dans sa
+        // propre branche.
+        if (anyClamp) {
+          for (let q = 0; q < 4; q++) {
+            const qx = q < 2 ? x1 : x2
+            const qy = q < 2 ? y1 : y2
+            const qr = q < 2 ? r : r2
+            const sg = q % 2 === 0 ? 1 : -1
+            applyCutClamp(qx + nx * qr * sg, qy + ny * qr * sg, clampS, clampE)
             pos[v * 2] = clampedX
             pos[v * 2 + 1] = clampedY
-          } else {
-            pos[v * 2] = vx
-            pos[v * 2 + 1] = vy
+            v++
           }
+        } else {
+          pos[v * 2] = x1 + nx * r
+          pos[v * 2 + 1] = y1 + ny * r
+          v++
+          pos[v * 2] = x1 - nx * r
+          pos[v * 2 + 1] = y1 - ny * r
+          v++
+          pos[v * 2] = x2 + nx * r2
+          pos[v * 2 + 1] = y2 + ny * r2
+          v++
+          pos[v * 2] = x2 - nx * r2
+          pos[v * 2 + 1] = y2 - ny * r2
           v++
         }
         idx[ii++] = a
