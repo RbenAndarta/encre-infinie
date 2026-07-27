@@ -1607,7 +1607,13 @@ function performCut(line: number[]): void {
 function flashPieces(ids: number[]): boolean {
   const visibles = ids.filter((id) => {
     const s = strokes[id]
-    return s !== undefined && !s.deleted && !s.erase
+    // `alphaOf` AUSSI, pas seulement `deleted`/`erase` : l'éclair s'éteint sur
+    // les quatre portes de visibilité, mais rien n'empêchait de le RALLUMER par
+    // la porte d'entrée — couper, masquer le calque, ⌘Z, ⇧⌘Z faisait briller de
+    // l'encre que personne ne voit (relevé par la garde). C'est aussi ce qui
+    // rend ce filtre conforme à son propre nom, et le `false` qu'il renvoie
+    // conforme au message qui en dépend.
+    return s !== undefined && !s.deleted && !s.erase && stack.alphaOf(s.layerId) > 0
   })
   if (visibles.length === 0) {
     killCutFlash()

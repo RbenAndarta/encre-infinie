@@ -14,8 +14,10 @@ import type { Camera } from './camera'
 export interface NavHooks {
   isDrawing(): boolean
   cancelStroke(): void
-  /** Un GESTE est en cours (tracé, gomme, lasso, déplacement, transformation).
-   * Distinct d'`isDrawing`, qui n'arbitre que la molette et ignore la
+  /** Un GESTE est en cours : tracé, gomme, lasso, CUTTER, déplacement,
+   * transformation — les six de `gestureActive`. L'énumération doit suivre le
+   * code (le cutter y manquait ; même correction que le masque de l'overlay
+   * debug). Distinct d'`isDrawing`, qui n'arbitre que la molette et ignore la
    * transformation : celui-ci VERROUILLE undo/redo, comme Procreate. */
   gestureActive(): boolean
   /** tap bref à 2 doigts */
