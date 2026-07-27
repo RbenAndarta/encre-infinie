@@ -388,6 +388,35 @@ car l'`id` y sert À LA FOIS de clé de tri ET de lookup (`strokes[id]`) :
    sémantique Procreate. Bénéfice de bord : ferme la fuite du garde
    anti-redécoupe (leçon n°62), qu'aucun élargissement d'epsilon ne fermerait.
 
+## OUTIL CUTTER — demandé par Reda (2026-07-27)
+
+Son test manuel a produit une demande d'OUTIL, pas un rapport de bug : « je
+trace une ligne, ça coupe le long ». Le lasso, lui, se comporte comme prévu —
+c'est une BOUCLE, refermée automatiquement (le segment droit qu'il voyait est
+la fermeture de son propre tracé), et il prend une RÉGION. Deux gestes
+différents, deux outils différents.
+
+**Le cutter** : on trace une polyligne libre ; au relâché, tout trait qu'elle
+CROISE est coupé aux points de croisement. Aucune sélection, aucun
+déplacement, aucun aperçu à maintenir.
+
+Fondation déjà en place, c'est le bénéfice du chantier moteur-ordre :
+- `segPolyCrossings` calcule déjà les croisements segment/polyligne ;
+- `splitStroke` + `allocateSplitOrders` découpent en préservant l'ORDRE
+  (pas de dé-gommage, pas de réordre — leçon n°56) ;
+- le RAYON est baké par point (`bakedRadius`), donc les morceaux courts ne se
+  re-simulent plus et ne se déforment plus (leçons n°59, remesurée le
+  2026-07-27 : 21 morceaux courts sur un zigzag à pression, épaisseur
+  conservée à ±1 échantillon) ;
+- les embouts de coupure existent déjà.
+
+Ce qui reste propre à l'outil : le geste (tracé + aperçu de la ligne), la
+sélection des traits candidats (bbox de la ligne), le fait que la coupe est
+IMMÉDIATE au relâché (donc un pas d'undo unique et explicite — pas de découpe
+différée ici, l'utilisateur a demandé la coupe), et la question du translucide
+(découper un surligneur reste VISIBLE — défaut pré-existant mesuré, leçon
+n°62 : à traiter ou à assumer avant de livrer l'outil).
+
 ## Ensuite (au-delà de Temps 2)
 
 Sélection « diverse » sur cette base : multi-morceaux, **lasso booléen**
