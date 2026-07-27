@@ -1,10 +1,66 @@
-# Prompt de reprise — moteur-ordre TERMINÉ, suite du cap
+# Prompt de reprise — finir le cutter, puis enchaîner les vagues
 
-> Mis à jour 2026-07-25 : le chantier MOTEUR-ORDRE (Temps 1 + Temps 2 complet)
-> est FAIT et testé OK par Reda. Voir « ÉTAT ACTUEL ».
-> Après un `/clear` : dire « exécute docs/prompts-reprise.md » (ou coller le
-> PROMPT DE REPRISE ci-dessous). CLAUDE.md + la mémoire projet se rechargent
-> tout seuls ; le reste est dans les docs.
+> Mis à jour **2026-07-27** après le test manuel de Reda sur le cutter.
+> Après un `/clear` : dire « exécute docs/prompts-reprise.md ». CLAUDE.md + la
+> mémoire projet se rechargent tout seuls ; le reste est dans les docs.
+> Réglages conseillés pour cette reprise : `opus[1m]`, effort `high`, mode
+> `auto`. Sous-agents `general-purpose` pour l'audit de parité (contexte
+> jetable), `hot-path-guard` bloquant avant chaque commit touchant `src/`.
+
+## ⏭️ À EXÉCUTER MAINTENANT (2026-07-27) — 4 étapes, dans cet ordre
+
+### ÉTAPE 1 — Finir l'outil CUTTER (branche `outil-cutter`, 5 commits, non mergée)
+
+Trois défauts constatés par Reda à son test manuel. **Périmètre : ces trois
+points, rien d'autre.** Ne refonds ni le lasso ni la sélection.
+
+1. **La coupe laisse un ARRONDI** à l'endroit tranché ; il veut une coupure
+   NETTE, droite. `splitStroke` passe pourtant déjà `capStart`/`capEnd` aux
+   morceaux exactement pour ça — trouver pourquoi l'embout reste rond et
+   corriger. Le tracé doit respecter le trait fait à la Wacom, à la pointe.
+2. **Ce qui vient d'être coupé n'est visible que 600 ms** (`cutFlash`). Il le
+   veut PERSISTANT : on voit ce qu'on a coupé jusqu'à ce qu'on change d'outil
+   ou qu'on fasse un autre geste. Reprendre la signalétique de la SÉLECTION
+   plutôt que d'inventer une troisième langue visuelle.
+3. **La PORTÉE revient au CALQUE ACTIF SEUL.** Reda annule sa décision du matin
+   (« tout ce qui est visible ») : on ne tranche que le calque sur lequel on
+   travaille, comme le dessin et la gomme. Le message d'échec doit le dire.
+
+`docs/protocole-modif.md` obligatoire (auto-checklist §2, `hot-path-guard`
+BLOQUANT avant commit, banc au pixel sur `?seed=1` ET `?legacy=1`). Puis skill
+`gate-etape`.
+
+### ÉTAPE 2 — Consigner la dette (après le feu vert de Reda sur l'étape 1)
+
+Le trio **CUTTER + LASSO + SÉLECTION est à retravailler ENSEMBLE**, et c'est
+déjà le périmètre de la **vague 6**. L'écrire dans `docs/plan-vagues.md` (§
+vague 6) et dans la mémoire projet : comportement du cutter à revoir « comme le
+lasso », coupe qui respecte le tracé à la pointe, lecture visuelle persistante —
+et la sélection partielle vectorielle (3F.1, leçon n°56) qui y revient aussi.
+Merge de `outil-cutter` sur `main` après son feu vert.
+
+### ÉTAPE 3 — Audit de parité AVANT de reprendre les vagues
+
+Déléguer à des sous-agents (contexte jetable, en parallèle) la vérification des
+features attendues pour un outil COMPLET, en croisant **trois** références :
+handbook Procreate (`docs/procreate-handbook/` + `docs/comparatif-procreate.md`),
+Endless Paper (`analyse-endlesspaper-app.md`, `docs/native/`), et **Adobe
+Illustrator** pour tout ce qui est vectoriel (couteau/ciseaux, sélection
+directe, tracés ouverts/fermés). Livrable : un tableau « attendu / présent /
+manquant / vague cible » qui MET À JOUR `docs/comparatif-procreate.md` — pas un
+document de plus.
+
+### ÉTAPE 4 — Enchaîner les vagues, tranche par tranche
+
+Ordre validé : **vague 4** (sensation & entrée pro) → **vague 5** (couleurs
+avancées) → **vague 6** (sélections & transform pro, où le cutter se refait).
+Découper chaque vague en tranches COURTES et visibles. Une tranche = un diff
+mono-sujet + garde adverse + banc + test manuel de Reda + son « c'est bon »
+avant la suivante.
+
+⚠️ **Une boucle qui enchaîne les vagues ne peut PAS être autonome de bout en
+bout** : la règle d'or ci-dessous fait de son test la fin de chaque tranche. La
+boucle enchaîne les tranches ; elle s'arrête à chacune.
 
 ## RÈGLE D'OR (non négociable)
 
@@ -77,12 +133,20 @@ d'échec** — succès et échec produisaient donc la même chose à l'écran, r
 Leçon n°64. La question qui a débloqué n'est pas « où est le bug » mais
 « comment sais-tu que ça n'a pas marché ? ».
 
-**Décisions produit de Reda dans la foulée** : portée = tout ce qui est VISIBLE
-(plus le calque actif seul) ; éclair de 600 ms en couleurs ALTERNÉES sur les
-morceaux ; message explicite quand rien n'est tranché ; **et un CLIC sur un
-trait doit le sélectionner** (contour + boîte de transformation 3E) — c'est
-ainsi qu'il récupère un morceau après la coupe. Les deux premiers sont livrés,
-le clic-sélection est la tranche suivante.
+**LIVRÉ le 2026-07-27** (5 commits sur `outil-cutter`, 20 défauts trouvés dont 7
+bloquants, deux passes de garde adverse) : éclair de 600 ms en couleurs
+ALTERNÉES sur les morceaux ; message explicite quand rien n'est tranché ; **CLIC
+= ce trait sélectionné** (contour + boîte de transformation 3E, empilement par
+calque puis `order` puis `id`), y compris pour re-désigner l'autre morceau ;
+`cutActive` réparé dans les 4 sites de geste (propriété multi-touch ×2,
+`camera.update`, `thumbsAllow`) ; raccourci `k` → `x` (`k` était le verrou
+d'épaisseur).
+
+**VERDICT DE REDA À SON TEST** : le déplacement / la rotation / la suppression
+d'un morceau **fonctionnent** (« clique une moitié → elle seule se teinte avec sa
+boîte ; clique l'autre → c'est elle »). Restent les 3 défauts de l'ÉTAPE 1
+ci-dessus — dont un REVIREMENT à respecter : **la portée redevient le CALQUE
+ACTIF SEUL**, la décision « tout ce qui est visible » du matin est annulée.
 
 **BACKLOG du cutter** (relevé par la garde adverse, non bloquant) : (a)
 `cutBakedByLine` n'a ni seuil de longueur ni fusion, contrairement à
