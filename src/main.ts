@@ -1826,6 +1826,70 @@ function selectByLasso(poly: number[]): void {
   syncSelectionBar()
 }
 
+/** Tolérance de visée du clic, en px ÉCRAN — la même que la marge « intérieur
+ * de la sélection » du déplacement, pour que viser veuille dire la même chose
+ * partout. `strokeHitAt` y ajoute la demi-épaisseur du trait : on attrape donc
+ * un gros trait sur toute sa largeur, et un trait fin sans avoir à être au
+ * pixel. */
+const CLICK_TOL_PX = 8
+
+/**
+ * CLIC = ce trait, sélectionné entier (demande de Reda, 2026-07-27).
+ *
+ * C'est ce qui rend un morceau MANIPULABLE après un coup de lame : la coupe ne
+ * sélectionne rien d'office — elle ne peut pas deviner lequel des deux côtés on
+ * veut — donc c'est le clic qui choisit, et la boîte de transformation (3E)
+ * apparaît sur ce seul trait : déplacer, tourner, supprimer.
+ *
+ * Empilement : on prend celui du DESSUS, au sens de `order` et non de l'`id`
+ * (moteur-ordre — les deux ne sont plus synonymes, et les morceaux d'une coupe
+ * partagent l'`order` de leur parent, leçon n°61 ; l'`id` ne départage donc que
+ * les ex æquo). `eraseAt` compare encore des ids, ce qui est un défaut de la
+ * gomme, pas un modèle à recopier.
+ *
+ * Les bandes de GOMME sont exclues : on ne peut pas cliquer ce qu'on ne voit
+ * pas. Elles restent prises par le lasso (leçon n°53), qui désigne une RÉGION
+ * et non un objet.
+ */
+function selectAt(px: number, py: number): void {
+  clearSelection()
+  const [wx, wy] = camera.screenToWorld(px, py)
+  const rw = CLICK_TOL_PX / camera.zoom
+  let best: StrokeRec | null = null
+  /** Touché, mais hors du groupe de sélection : sans ce relevé, cliquer un
+   * trait bien visible d'un autre calque ne ferait RIEN, sans un mot — le
+   * silence qui a coûté deux sessions au cutter (leçon n°64). */
+  let horsGroupe = false
+  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+    const s = strokes[id]!
+    if (s.deleted || s.erase) return
+    if (stack.alphaOf(s.layerId) <= 0) return
+    if (!strokeHitAt(s, wx, wy, rw)) return
+    if (!stack.inSelectionGroup(s.layerId)) {
+      horsGroupe = true
+      return
+    }
+    if (best === null || s.order > best.order || (s.order === best.order && s.id > best.id)) {
+      best = s
+    }
+  })
+  if (best === null) {
+    // Un clic dans le VIDE désélectionne, et c'est tout : ne rien dire est ici
+    // la bonne réponse, l'utilisateur voit bien qu'il n'a rien visé.
+    if (horsGroupe) {
+      toast('Ce trait est sur un autre calque — sélectionnez son calque pour le prendre')
+    }
+    return
+  }
+  tintSelected(best)
+  // Géométrie d'origine, pour le bouton « Réinitialiser » de la boîte de
+  // transformation — même contrat que `selectByLasso`, qui la pose aussi.
+  selOriginal.clear()
+  selOriginal.set((best as StrokeRec).id, snapshotGeom(best))
+  syncSelectionBar()
+  camera.dirty = true
+}
+
 /** Ajoute un trait à la sélection et le teinte (jamais une gomme : invisible
  * par nature, mais elle fait bien partie de la sélection — leçon n°53). */
 function tintSelected(s: StrokeRec): void {
@@ -3536,7 +3600,16 @@ function handlePointerUp(e: PointerEvent): void {
   if (lassoActive) {
     lassoActive = false
     lassoGfx.clear()
-    if (lassoPts.length >= 6) selectByLasso(lassoPts)
+    // CLIC ou LASSO ? Même arbitre que partout ailleurs (cutter, déplacement,
+    // poignées) : la LONGUEUR du tracé, pas son nombre de points. Un « clic »
+    // au stylet à 120 Hz produit facilement 6 points de tremblement, qui
+    // faisaient jusqu'ici un micro-lasso ne sélectionnant rien.
+    let len = 0
+    for (let i = 2; i < lassoPts.length; i += 2) {
+      len += Math.hypot(lassoPts[i]! - lassoPts[i - 2]!, lassoPts[i + 1]! - lassoPts[i - 1]!)
+    }
+    if (len > DRAG_EPS_PX && lassoPts.length >= 6) selectByLasso(lassoPts)
+    else selectAt(lassoPts[0]!, lassoPts[1]!)
     lassoPts = []
     return
   }
