@@ -1804,7 +1804,12 @@ function selectByLasso(poly: number[]): void {
     // on ne transporte pas un trait qui n'a aucun effet.
     if (s.deleted || !stack.inSelectionGroup(s.layerId)) continue
     if (s.erase && !useChunks) continue
-    if (!stack.visibleById(s.layerId)) continue
+    // `alphaOf` et non `visibleById`, comme la lame et le clic : ce dernier
+    // déclare VISIBLE un calque à opacité 0 ou écrêté sur une base masquée.
+    // Trois fonctions sœurs ne peuvent pas avoir deux définitions de « visible »
+    // (divergence relevée par la garde) — on ne transforme pas de l'encre que
+    // personne ne voit, règle UX de Reda.
+    if (stack.alphaOf(s.layerId) <= 0) continue
     const n = s.points.length / 3
     // Classification dedans/dehors en px ÉCRAN, contre le polygone d'origine.
     //
@@ -1898,11 +1903,17 @@ const CLICK_TOL_PX = 8
  * veut — donc c'est le clic qui choisit, et la boîte de transformation (3E)
  * apparaît sur ce seul trait : déplacer, tourner, supprimer.
  *
- * Empilement : on prend celui du DESSUS, au sens de `order` et non de l'`id`
- * (moteur-ordre — les deux ne sont plus synonymes, et les morceaux d'une coupe
- * partagent l'`order` de leur parent, leçon n°61 ; l'`id` ne départage donc que
- * les ex æquo). `eraseAt` compare encore des ids, ce qui est un défaut de la
- * gomme, pas un modèle à recopier.
+ * Empilement : on prend celui du DESSUS, avec la clé COMPLÈTE du projet —
+ * **le calque d'abord**, puis `order`, puis `id`. C'est celle de
+ * `sortIdsByLayerThenOrder` (order.ts) : « l'empilement inter-calques PRIME ».
+ * Comparer `order` seul serait juste sur un calque unique et faux ici, car la
+ * portée du clic est le GROUPE de sélection (Primary + Secondary) : un trait du
+ * calque du DESSOUS dessiné plus tard porte un `order` plus grand, et on
+ * choisirait celui que l'utilisateur ne vise pas. `eraseAt` compare encore des
+ * `id`, mais il est scopé au seul calque actif — il n'a jamais eu cette
+ * ambiguïté, et n'est donc pas le modèle à recopier (relevé par la garde).
+ * L'`id` ne départage que les ex æquo, fréquents depuis que les morceaux d'une
+ * coupe partagent l'`order` de leur parent (leçon n°61).
  *
  * Les bandes de GOMME sont exclues : on ne peut pas cliquer ce qu'on ne voit
  * pas. Elles restent prises par le lasso (leçon n°53), qui désigne une RÉGION
@@ -1913,6 +1924,7 @@ function selectAt(px: number, py: number): void {
   const [wx, wy] = camera.screenToWorld(px, py)
   const rw = CLICK_TOL_PX / camera.zoom
   let best: StrokeRec | null = null
+  let bestRang = -1
   /** Touché, mais hors du groupe de sélection : sans ce relevé, cliquer un
    * trait bien visible d'un autre calque ne ferait RIEN, sans un mot — le
    * silence qui a coûté deux sessions au cutter (leçon n°64). */
@@ -1926,8 +1938,14 @@ function selectAt(px: number, py: number): void {
       horsGroupe = true
       return
     }
-    if (best === null || s.order > best.order || (s.order === best.order && s.id > best.id)) {
+    const rang = stack.orderIndex(s.layerId) // position du calque, bas → haut
+    if (
+      best === null ||
+      rang > bestRang ||
+      (rang === bestRang && (s.order > best.order || (s.order === best.order && s.id > best.id)))
+    ) {
       best = s
+      bestRang = rang
     }
   })
   if (best === null) {
@@ -3621,6 +3639,18 @@ function handlePointerUp(e: PointerEvent): void {
       // déplacement nul : aucune op de geste à fusionner — la découpe
       // matérialisée au pointerdown reste son propre pas d'undo
       sealPendingSplitOp()
+      // CLIC SANS GLISSEMENT sur une sélection existante = RE-DÉSIGNER.
+      // C'est le geste de Reda lui-même : couper, cliquer une moitié, puis
+      // cliquer l'AUTRE. Le second clic tombait dans la boîte de la première
+      // sélection (les deux moitiés d'un trait oblique ont des bbox qui se
+      // chevauchent largement — le cas ordinaire), donc il armait un
+      // déplacement, et un déplacement nul ne faisait RIEN, sans un mot : la
+      // leçon n°64 rejouée sur le geste d'à côté, dans le chemin même que
+      // cette tranche ouvre (relevé par la garde). Les poignées de
+      // transformation restent prioritaires — elles sont testées avant, au
+      // pointerdown. Cliquer le vide DANS la boîte désélectionne, comme
+      // partout ailleurs.
+      selectAt(e.clientX, e.clientY)
     } else {
       // mêmes ids que ceux réellement déplacés (figés au départ du geste)
       // découpe + déplacement = UN pas d'undo (⌘Z rend le trait ENTIER, en place)
@@ -3665,8 +3695,15 @@ function handlePointerUp(e: PointerEvent): void {
     for (let i = 2; i < lassoPts.length; i += 2) {
       len += Math.hypot(lassoPts[i]! - lassoPts[i - 2]!, lassoPts[i + 1]! - lassoPts[i - 1]!)
     }
-    if (len > DRAG_EPS_PX && lassoPts.length >= 6) selectByLasso(lassoPts)
-    else selectAt(lassoPts[0]!, lassoPts[1]!)
+    // Trois issues, pas deux : un geste LONG mais peu échantillonné (flick
+    // rapide, pointermove coalescés) n'est ni un lasso exploitable ni un clic —
+    // le router vers `selectAt` sélectionnerait au point de DÉPART, dont
+    // l'utilisateur vient justement de s'éloigner (relevé par la garde).
+    if (len > DRAG_EPS_PX) {
+      if (lassoPts.length >= 6) selectByLasso(lassoPts)
+    } else {
+      selectAt(lassoPts[0]!, lassoPts[1]!)
+    }
     lassoPts = []
     return
   }
