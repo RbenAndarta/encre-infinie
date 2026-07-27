@@ -8,7 +8,7 @@ import type { BrushKind } from './types'
  * Raccourcis : p/b/t/h brosses, e gomme, s/v lasso.
  */
 
-export type ToolKind = BrushKind | 'eraser' | 'lasso'
+export type ToolKind = BrushKind | 'eraser' | 'lasso' | 'cut'
 
 interface BrushDef {
   label: string
@@ -46,6 +46,7 @@ const NOMS: Record<ToolKind, string> = {
   highlight: 'Surligneur',
   eraser: 'Gomme',
   lasso: 'Lasso',
+  cut: 'Cutter',
 }
 
 const KEYS: Record<string, ToolKind> = {
@@ -56,6 +57,7 @@ const KEYS: Record<string, ToolKind> = {
   e: 'eraser',
   v: 'lasso',
   s: 'lasso',
+  k: 'cut',
 }
 
 interface BrushSettings {
@@ -113,6 +115,7 @@ export class Tools {
   private topBrush!: HTMLButtonElement
   private topEraser!: HTMLButtonElement
   private topSelect!: HTMLButtonElement
+  private topCutter!: HTMLButtonElement
   private topTransform!: HTMLButtonElement
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
@@ -152,7 +155,7 @@ export class Tools {
         tip: ERASER_DEF.tip,
       }
     }
-    if (kind === 'lasso') {
+    if (kind === 'lasso' || kind === 'cut') {
       return { size: 6, thinning: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, tip: 'round' }
     }
     const s = this.settings[kind]
@@ -183,6 +186,7 @@ export class Tools {
     this.topBrush = document.getElementById('btn-brosse') as HTMLButtonElement
     this.topEraser = document.getElementById('btn-gomme') as HTMLButtonElement
     this.topSelect = document.getElementById('btn-selection') as HTMLButtonElement
+    this.topCutter = document.getElementById('btn-cutter') as HTMLButtonElement
     this.topTransform = document.getElementById('btn-transform') as HTMLButtonElement
     press(this.topBrush, () => {
       // façon Procreate : re-taper l'outil actif ouvre sa bibliothèque
@@ -197,6 +201,7 @@ export class Tools {
       else this.select('eraser', onChange)
     })
     press(this.topSelect, () => this.select('lasso', onChange))
+    press(this.topCutter, () => this.select('cut', onChange))
     press(this.topTransform, () => this.select('lasso', onChange))
     press(document.getElementById('btn-calques')!, () => togglePopover('calques'))
     press(document.getElementById('btn-couleur')!, () => togglePopover('palette'))
@@ -210,7 +215,7 @@ export class Tools {
     this.sideSize.addEventListener('input', () => {
       const v = Number(this.sideSize.value)
       if (this.tool === 'eraser') this.eraserSettings.size = v
-      else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      else if (this.tool !== 'lasso' && this.tool !== 'cut') this.settings[this.tool].size = v
       this.refreshControls()
       onChange()
     })
@@ -289,7 +294,7 @@ export class Tools {
     this.sizeSlider.addEventListener('input', () => {
       const v = Number(this.sizeSlider.value)
       if (this.tool === 'eraser') this.eraserSettings.size = v
-      else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      else if (this.tool !== 'lasso' && this.tool !== 'cut') this.settings[this.tool].size = v
       this.refreshControls()
       onChange()
     })
@@ -370,7 +375,7 @@ export class Tools {
   }
 
   private isBrush(): boolean {
-    return this.tool !== 'eraser' && this.tool !== 'lasso'
+    return this.tool !== 'eraser' && this.tool !== 'lasso' && this.tool !== 'cut'
   }
 
   private select(kind: ToolKind, onChange: () => void): void {
@@ -380,6 +385,7 @@ export class Tools {
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
     this.topSelect.classList.toggle('actif', kind === 'lasso')
+    this.topCutter.classList.toggle('actif', kind === 'cut')
     this.topTransform.classList.toggle('actif', kind === 'lasso')
     this.refreshControls()
     onChange()
@@ -395,7 +401,7 @@ export class Tools {
       this.sideSize.step = '1'
       this.sideSize.value = String(this.eraserSize)
       this.sideOpacity.disabled = true
-    } else if (kind !== 'lasso') {
+    } else if (kind !== 'lasso' && kind !== 'cut') {
       const d = BRUSHES[kind]
       const s = this.settings[kind]
       this.sideSize.min = String(d.min)
@@ -420,7 +426,7 @@ export class Tools {
       this.streamlineSlider.value = String(this.eraserSettings.streamline)
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', this.eraserSettings.pressure)
-    } else if (kind !== 'lasso') {
+    } else if (kind !== 'lasso' && kind !== 'cut') {
       const d = BRUSHES[kind]
       const s = this.settings[kind]
       this.sizeSlider.min = String(d.min)

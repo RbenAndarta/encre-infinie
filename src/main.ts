@@ -339,6 +339,21 @@ let pendingSplitOp: HistoryOp | null = null
  */
 let selLassoWorld: number[] | null = null
 
+/**
+ * OUTIL CUTTER (demandé par Reda le 2026-07-27) — tracé en cours, px ÉCRAN.
+ *
+ * Un geste, une règle : la ligne tranche TOUT trait qu'elle croise, au relâché,
+ * immédiatement. Rien à sélectionner, rien à déplacer, rien à confirmer.
+ * C'est l'inverse exact du lasso, qui est une BOUCLE et prend une RÉGION — et
+ * c'est bien pour ça qu'il en fallait un second : refermer automatiquement un
+ * trait de coupe (ce que fait le lasso) coupait le long d'une arête que
+ * personne n'avait tracée.
+ *
+ * Déclaré ICI, en tête de module, pour la raison habituelle (leçon n°11).
+ */
+let cutActive = false
+let cutPts: number[] = []
+
 /** État d'une TRANSFORMATION de sélection (3E : échelle/rotation), regroupé
  * ICI d'un bloc pour la même raison que le déplacement (leçon n°11 :
  * `clearSelection` l'éteint dès `tools.install()`). La matrice courante est
@@ -635,7 +650,10 @@ function uploadLive(mesh: MeshSimple, geo: StrokeGeometry): void {
 const eraserGfx = new Graphics()
 const lassoGfx = new Graphics()
 const selGfx = new Graphics()
-app.stage.addChild(selGfx, lassoGfx, eraserGfx)
+/** Tracé du cutter — Graphics DÉDIÉ : `lassoGfx` porte désormais la frontière
+ * de sélection au repos, les deux ne doivent pas se marcher dessus. */
+const cutGfx = new Graphics()
+app.stage.addChild(selGfx, lassoGfx, cutGfx, eraserGfx)
 
 function updateEraserCursor(x: number, y: number): void {
   eraserGfx.clear()
@@ -759,7 +777,7 @@ function cancelStroke(): void {
  * n°11 ; le contrôle est ici, pas dans le typecheck).
  */
 function gestureActive(): boolean {
-  return drawing || erasing || lassoActive || movingSel || xforming
+  return drawing || erasing || lassoActive || cutActive || movingSel || xforming
 }
 
 const nav = installNavigation(surface, camera, {
@@ -1272,6 +1290,84 @@ function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: 
   return ts
 }
 
+/**
+ * Croisements d'un segment avec une polyligne OUVERTE (le cutter).
+ *
+ * Jumelle de `segPolyCrossings`, à UNE différence qui est tout l'outil : la
+ * boucle part de `i = 1` au lieu de refermer (`j = m - 1`). Un lasso est une
+ * boucle — son arête de fermeture est une vraie frontière ; une ligne de coupe
+ * n'en est pas une, et lui en inventer une trancherait les traits le long d'un
+ * segment que personne n'a tracé, entre le point de départ et le point
+ * d'arrivée du geste.
+ *
+ * Même epsilon `t` que la jumelle : un croisement pile sur un sommet du tracé
+ * ne doit pas produire un morceau de longueur nulle.
+ */
+function segLineCrossings(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  line: number[],
+): number[] {
+  const ts: number[] = []
+  const rx = bx - ax
+  const ry = by - ay
+  const m = line.length / 2
+  for (let i = 1; i < m; i++) {
+    const cx = line[(i - 1) * 2]!
+    const cy = line[(i - 1) * 2 + 1]!
+    const sx = line[i * 2]! - cx
+    const sy = line[i * 2 + 1]! - cy
+    const denom = rx * sy - ry * sx
+    if (denom === 0) continue // parallèle
+    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
+    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
+    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) ts.push(t)
+  }
+  ts.sort((p, q) => p - q)
+  return ts
+}
+
+/**
+ * Tranche une polyligne BAKÉE (triplets x, y, RAYON) à CHAQUE croisement avec
+ * la ligne de coupe, dans le repère local du trait.
+ *
+ * Aucune notion de dedans/dehors ici, contrairement au lasso : tous les
+ * morceaux sont gardés, à égalité. Le point de coupure est PARTAGÉ — il termine
+ * un morceau et démarre le suivant — sinon chaque coupure laisserait un trou de
+ * la largeur du trait. Et le rayon y est interpolé, ce qui est exactement la
+ * grandeur à interpoler depuis le bakage : c'est ce qui garantit que couper ne
+ * déforme pas (leçon n°59, remesurée le 2026-07-27 sur 21 morceaux courts).
+ */
+function cutBakedByLine(baked: Float32Array, lineLocal: number[]): SplitPiece[] {
+  const n = baked.length / 3
+  const pieces: SplitPiece[] = []
+  if (n < 2) return pieces
+  let run: number[] = [baked[0]!, baked[1]!, baked[2]!]
+  let capStart = true // le 1er morceau démarre à la vraie extrémité du tracé
+  for (let i = 1; i < n; i++) {
+    const ax = baked[(i - 1) * 3]!
+    const ay = baked[(i - 1) * 3 + 1]!
+    const ar = baked[(i - 1) * 3 + 2]!
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    const br = baked[i * 3 + 2]!
+    for (const t of segLineCrossings(ax, ay, bx, by, lineLocal)) {
+      const cx = ax + (bx - ax) * t
+      const cy = ay + (by - ay) * t
+      const cr = ar + (br - ar) * t
+      run.push(cx, cy, cr)
+      if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: false })
+      run = [cx, cy, cr]
+      capStart = false
+    }
+    run.push(bx, by, br)
+  }
+  if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: true })
+  return pieces
+}
+
 /** Un tronçon issu de la découpe. `capStart`/`capEnd` disent si l'extrémité
  * correspondante est une VRAIE extrémité du tracé d'origine (true) ou une
  * COUPURE (false) — l'embout plat en dépend, sans quoi chaque coupure laisse
@@ -1338,6 +1434,72 @@ function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
   }
   if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: true })
   return runs
+}
+
+/**
+ * OUTIL CUTTER — tranche tous les traits que la ligne croise. Appelé au
+ * relâché, une fois, et c'est là que le document mute (pas de découpe différée
+ * ici : l'utilisateur a demandé la coupe, il ne l'a pas seulement désignée).
+ *
+ * PORTÉE : le calque ACTIF seul, comme le dessin et la gomme — on tranche ce
+ * sur quoi on travaille. Le lasso, lui, porte sur le groupe Primary+Secondary
+ * parce qu'il sert à TRANSFORMER. À faire juger par Reda.
+ *
+ * Un seul pas d'undo pour tout le geste (op `split`, celle du lasso).
+ */
+function performCut(line: number[]): void {
+  if (line.length < 4) return
+  let lx0 = Infinity
+  let ly0 = Infinity
+  let lx1 = -Infinity
+  let ly1 = -Infinity
+  for (let i = 0; i < line.length; i += 2) {
+    if (line[i]! < lx0) lx0 = line[i]!
+    if (line[i]! > lx1) lx1 = line[i]!
+    if (line[i + 1]! < ly0) ly0 = line[i + 1]!
+    if (line[i + 1]! > ly1) ly1 = line[i + 1]!
+  }
+  const groups: { origId: number; pieceIds: number[] }[] = []
+  for (const s of selectionCandidates(line).slice()) {
+    if (s.deleted || s.layerId !== stack.activeId) continue
+    if (!stack.visibleById(s.layerId)) continue
+    if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à trancher
+    const n = s.points.length / 3
+    if (n < 2) continue
+    // Rejet par bbox ÉCRAN d'abord : hors de la bbox de la ligne ⇒ aucun
+    // croisement possible. C'est une implication, pas une heuristique — même
+    // précaution de coût que le lasso, ce balayage voit tous les candidats.
+    const sc = camera.zoom / s.drawZoom
+    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    let bx0 = Infinity
+    let by0 = Infinity
+    let bx1 = -Infinity
+    let by1 = -Infinity
+    for (let i = 0; i < n; i++) {
+      const px = osx + s.points[i * 3]! * sc
+      const py = osy + s.points[i * 3 + 1]! * sc
+      if (px < bx0) bx0 = px
+      if (px > bx1) bx1 = px
+      if (py < by0) by0 = py
+      if (py > by1) by1 = py
+    }
+    if (bx1 < lx0 || bx0 > lx1 || by1 < ly0 || by0 > ly1) continue
+    const lineLocal = polyToStrokeLocal(s, line)
+    const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal)
+    // Moins de 2 morceaux = la ligne n'a rien tranché (elle frôle, ou elle
+    // croise hors de la matière). Remplacer le trait par une copie de lui-même
+    // coûterait des ids neufs, un pas d'undo et une écriture disque pour RIEN —
+    // c'est exactement le garde que le lasso a dû apprendre (leçon n°62).
+    if (pieces.length < 2) continue
+    const pieceIds = splitStroke(s, pieces)
+    if (pieceIds.length === 0) continue
+    groups.push({ origId: s.id, pieceIds })
+  }
+  if (groups.length === 0) return
+  history.push({ type: 'split', groups })
+  persist.schedulePending()
+  camera.dirty = true
 }
 
 function selectionCandidates(poly: number[]): StrokeRec[] {
@@ -2757,6 +2919,15 @@ surface.addEventListener('pointerdown', (e) => {
     eraseAt(e.clientX, e.clientY)
     return
   }
+  if (tools.tool === 'cut') {
+    // Même règle de propriété que le lasso : un geste appartient au pointeur
+    // qui l'a ouvert, du posé au lâcher (leçon n°55).
+    if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
+    gesturePointer = e.pointerId
+    cutActive = true
+    cutPts = [e.clientX, e.clientY]
+    return
+  }
   if (tools.tool === 'lasso') {
     // Un SECOND pointeur posé pendant un geste en cours ne prend PAS la main.
     // Le tactile était couvert par `nav.capturesPointer` (deux doigts = pan),
@@ -2901,6 +3072,17 @@ surface.addEventListener('pointermove', (e) => {
     moveTotalX += dx
     moveTotalY += dy
     moveStrokes(moveIds, dx, dy, false) // tuiles invalidées une fois, au lâcher
+    return
+  }
+  if (cutActive) {
+    cutPts.push(e.clientX, e.clientY)
+    cutGfx.clear()
+    // Rouge et pointillé : le geste ne DÉSIGNE pas, il DÉTRUIT — il ne doit
+    // pas se confondre avec le bleu de la sélection (règle UX de Reda : un
+    // état, un signal).
+    if (cutPts.length >= 4) {
+      cutGfx.poly(cutPts, false).stroke({ color: 0xd92662, width: 1.5 })
+    }
     return
   }
   if (lassoActive) {
@@ -3149,6 +3331,22 @@ function handlePointerUp(e: PointerEvent): void {
     }
     return
   }
+  if (cutActive) {
+    cutActive = false
+    cutGfx.clear()
+    // Un CLIC ne coupe pas : il faut un vrai tracé (deux points au moins, et
+    // une longueur au-delà du tremblement). Même principe que le seuil du
+    // déplacement et de la poignée — un geste qui n'a pas eu lieu ne mute rien.
+    if (cutPts.length >= 4) {
+      let len = 0
+      for (let i = 2; i < cutPts.length; i += 2) {
+        len += Math.hypot(cutPts[i]! - cutPts[i - 2]!, cutPts[i + 1]! - cutPts[i - 1]!)
+      }
+      if (len > DRAG_EPS_PX) performCut(cutPts)
+    }
+    cutPts = []
+    return
+  }
   if (lassoActive) {
     lassoActive = false
     lassoGfx.clear()
@@ -3176,6 +3374,12 @@ function abortGestures(): void {
   sealPendingSplitOp() // une découpe matérialisée reste un pas d'undo
   lassoActive = false
   lassoGfx.clear()
+  // Cutter interrompu (blur, pointercancel, relâché hors canvas) : le tracé est
+  // ABANDONNÉ, jamais appliqué. Couper est destructif — un geste dont on n'a
+  // pas vu la fin ne doit pas trancher le document.
+  cutActive = false
+  cutPts = []
+  cutGfx.clear()
   gesturePointer = -1
   endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
 }
