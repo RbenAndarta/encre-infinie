@@ -11,7 +11,7 @@ function formatZoom(zoom: number): string {
 
 /** Drapeaux de `gestureActive` (main.ts), dans l'ordre des bits de
  * `DebugFrameInfo.gesture`. */
-const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation']
+const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation', 'cutter']
 
 function formatGesture(mask: number): string {
   if (mask === 0) return 'aucun'

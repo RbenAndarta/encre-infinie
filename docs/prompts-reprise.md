@@ -65,11 +65,35 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
-## ⚠️ PREMIÈRE CHOSE À FAIRE À LA REPRISE (2026-07-27, avant tout code)
+## ✅ RÉSOLU (2026-07-27) — « le cutter ne marche pas » : il coupait
 
-**Reda dit que LE CUTTER NE MARCHE PAS chez lui sur localhost:5173**, y compris
-après le correctif du bandeau (`f848d70`). Au banc il marche. La cause n'est
-PAS établie — ne pas coder avant de l'avoir isolée, et ne rien supposer.
+Diagnostic clos en pilotant le navigateur de Reda (`?seed=1`, son document non
+touché). **La lame tranchait, chez lui aussi** : 1 trait → coup de lame → 2
+traits dans le document, **image identique au pixel** (1 580 px d'encre avant,
+1 580 après), puis un clic de gomme sur une seule moitié n'efface QUE cette
+moitié. La cause n'était dans aucune des cinq hypothèses ci-dessous : **une
+coupe réussie est invisible par construction, et le code ne parlait qu'en cas
+d'échec** — succès et échec produisaient donc la même chose à l'écran, rien.
+Leçon n°64. La question qui a débloqué n'est pas « où est le bug » mais
+« comment sais-tu que ça n'a pas marché ? ».
+
+**Décisions produit de Reda dans la foulée** : portée = tout ce qui est VISIBLE
+(plus le calque actif seul) ; éclair de 600 ms en couleurs ALTERNÉES sur les
+morceaux ; message explicite quand rien n'est tranché ; **et un CLIC sur un
+trait doit le sélectionner** (contour + boîte de transformation 3E) — c'est
+ainsi qu'il récupère un morceau après la coupe. Les deux premiers sont livrés,
+le clic-sélection est la tranche suivante.
+
+**BACKLOG du cutter** (relevé par la garde adverse, non bloquant) : (a)
+`cutBakedByLine` n'a ni seuil de longueur ni fusion, contrairement à
+`clipBakedByPoly` — une main qui oscille 7 fois en travers de la ligne crée 8
+morceaux dont 6 miettes de 0,05 unité, chacune un StrokeRec persisté (aucune
+perte de matière ni NaN : vérifié sur 14 cas) ; (b) le coût du relâché n'est
+pas borné par la longueur du tracé (`cutPts` sans décimation, et la bbox de
+rejet grandit avec la ligne).
+
+<details><summary>Plan de diagnostic d'origine (conservé pour la méthode — il
+n'a rien trouvé, et c'est ça l'enseignement)</summary>
 
 **Vérifier dans cet ordre, en le lui demandant :**
 
@@ -102,6 +126,8 @@ le cutter à tous les calques VISIBLES** — un geste qui promet « je trace, ç
 coupe » ne peut pas ignorer ce que l'utilisateur voit. Décision à prendre AVEC
 lui (c'est la question 1 ci-dessous).
 
+</details>
+
 ## ÉTAT ACTUEL (2026-07-27) — découpe différée MERGÉE ; outil CUTTER à gater
 
 - **`main` = découpe différée assainie + frontière de sélection en pointillés**,
@@ -111,8 +137,10 @@ lui (c'est la question 1 ci-dessous).
   réels avant lui, tous dans le multi-pointeur et l'historique.
 - **`outil-cutter` = branche de travail COURANTE**, 2 commits (`319da8e`,
   `f848d70`). NON GATÉ.
-  - On trace une ligne (rouge pointillé, bouton lame ou touche **K**), et au
-    relâché tout trait **du calque ACTIF** qu'elle croise est tranché. Coupe
+  - On trace une ligne (rouge pointillé, bouton lame ou touche **X** — `K`
+    était DÉJÀ le verrou d'épaisseur, collision relevée par la garde), et au
+    relâché tout trait **VISIBLE** (`alphaOf > 0`, tous calques) est tranché.
+    Coupe
     immédiate, un seul pas d'undo (op `split`).
   - La seule vraie difficulté tenait en une ligne : `segLineCrossings` part de
     `i = 1` là où `segPolyCrossings` referme la boucle. Réutiliser le calcul du
@@ -122,21 +150,26 @@ lui (c'est la question 1 ci-dessous).
     coupure) ; un clic ne coupe rien ; une ligne dans le vide ne coupe rien ;
     un seul ⌘Z rend le trait entier ; 100 000 traits → 39 morceaux, relâché
     8,8 ms (une frame de hoquet au lâcher, À SURVEILLER).
-  - **Le premier test de Reda a dit « ça ne marche pas »** : ça marchait, mais
-    la PORTÉE était muette — sur son canvas à 7 calques, la ligne croisait de
-    l'encre d'un autre calque et il ne se passait RIEN, sans un mot. Corrigé
-    (`f848d70`) : bandeau explicite. Pire cas mesuré 5,6 ms.
-  - **DEUX QUESTIONS À TRANCHER AVEC REDA** : (1) la PORTÉE — calque actif seul
-    (comme le dessin et la gomme) ou tout ce qui est visible ? Son essai montre
-    que le choix actuel surprend ; (2) le SURLIGNEUR — découper un translucide
-    reste visible (défaut pré-existant, leçon n°62), vrai pour le lasso comme
-    pour le cutter.
-  - La passe de garde adverse sur le cutter n'a **jamais rendu son verdict**
-    (voir mémoire `encre-garde-adverse-relance` : elle finit puis se met en
-    veille ; ici deux relances sont restées sans réponse). Les deux questions
-    que je lui posais ont été vérifiées À LA MAIN : coût du nouveau test (5,6 ms
-    au pire cas) et justesse du message (19 traits annoncés = 19 traits
-    réellement croisés). **Une passe de garde reste DUE avant merge.**
+  - **« Ça ne marche pas » = RÉSOLU** (voir en tête de ce document) : la lame
+    coupait ; c'est le SILENCE qui était le défaut. Livré le 2026-07-27 :
+    portée = tout ce qui est visible, ÉCLAIR de 600 ms sur les morceaux en
+    couleurs alternées, message quand rien n'est tranché. Mesuré : coupe
+    toujours invisible (1 580 px d'encre avant / après), éclair 380 px rouges +
+    376 bleus sans résidu, éclair collé au trait au pixel quand la caméra bouge
+    (colonne 59,5 → 129,5 après un pan de 70 px), relâché **4,6 ms sur 8 000
+    traits**, identique en `?legacy=1`.
+  - **La passe de garde adverse a ENFIN rendu son verdict** (2 relances) :
+    10 violations, 4 bloquantes, **toutes ANTÉRIEURES au diff du jour** —
+    `cutActive` absent des deux filtres de propriété multi-touch (un second
+    doigt nourrissait la ligne et pouvait DÉCLENCHER la coupe sur un tracé à
+    moitié fait) et d'`isDrawing` (molette pendant la coupe → coupe le long
+    d'un chemin jamais tracé) ; `strokeCrossesLine` coûtait **214 à 675 ms** au
+    relâché sur un document multi-calques (aucun rejet par bbox, un `.sort()`
+    par segment) — supprimé avec la portée élargie ; `k` collidait avec le
+    verrou d'épaisseur. Les 4 sont corrigées et re-mesurées.
+  - **RESTE À TRANCHER** : le SURLIGNEUR — découper un translucide reste
+    visible (défaut pré-existant, leçon n°62), vrai pour le lasso comme pour le
+    cutter.
 
 ## ÉTAT PRÉCÉDENT (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE
 

@@ -57,7 +57,13 @@ const KEYS: Record<string, ToolKind> = {
   e: 'eraser',
   v: 'lasso',
   s: 'lasso',
-  k: 'cut',
+  // PAS `k` : c'est déjà le verrou d'épaisseur (main.ts, « k : verrou
+  // épaisseur » dans l'aide en bas d'écran). Les deux écouteurs sont sur
+  // `window` et aucun n'arrête la propagation — choisir la lame au clavier
+  // basculait donc AUSSI un mode de dessin persistant, sans indicateur, qui
+  // change le rendu de tous les traits suivants (relevé par la garde).
+  // `x` pour la même raison que ⌘X : couper.
+  x: 'cut',
 }
 
 interface BrushSettings {

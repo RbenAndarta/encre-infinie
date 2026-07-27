@@ -354,6 +354,26 @@ let selLassoWorld: number[] | null = null
 let cutActive = false
 let cutPts: number[] = []
 
+/** Durée de l'éclair de coupe. Assez long pour être VU sans regarder (le geste
+ * finit les yeux sur la lame, pas sur le trait), assez court pour ne jamais
+ * gêner le geste suivant. */
+const CUT_FLASH_MS = 600
+/** Morceaux à faire clignoter, et l'instant du coup de lame (`performance.now`,
+ * millisecondes RÉELLES — jamais un compteur de frames, leçon n°47). `null`
+ * hors éclair : c'est le drapeau ET la donnée. */
+let cutFlash: {
+  ids: number[]
+  t0: number
+  /** Repère ÉCRAN sous lequel la géométrie a été tracée. `viewW/viewH` en font
+   * partie autant que la caméra : `osx` contient `camera.viewW / 2`, donc un
+   * redimensionnement de fenêtre décale l'éclair sans que la caméra bouge. */
+  camX: number
+  camY: number
+  camZoom: number
+  viewW: number
+  viewH: number
+} | null = null
+
 /** État d'une TRANSFORMATION de sélection (3E : échelle/rotation), regroupé
  * ICI d'un bloc pour la même raison que le déplacement (leçon n°11 :
  * `clearSelection` l'éteint dès `tools.install()`). La matrice courante est
@@ -653,7 +673,14 @@ const selGfx = new Graphics()
 /** Tracé du cutter — Graphics DÉDIÉ : `lassoGfx` porte désormais la frontière
  * de sélection au repos, les deux ne doivent pas se marcher dessus. */
 const cutGfx = new Graphics()
-app.stage.addChild(selGfx, lassoGfx, cutGfx, eraserGfx)
+/** ÉCLAIR DE COUPE — le seul retour d'un geste dont le résultat est INVISIBLE
+ * par construction (la coupe ne déplace pas un pixel : mesuré 0 px de
+ * différence). Sans lui, « ça marche » et « ça n'a rien fait » se ressemblent
+ * trait pour trait — c'est très exactement ce qui a fait dire à Reda « le
+ * cutter ne marche pas » alors qu'il tranchait (diagnostic du 2026-07-27,
+ * prouvé à l'écran : coupe puis gomme d'une seule moitié). */
+const cutFlashGfx = new Graphics()
+app.stage.addChild(selGfx, lassoGfx, cutGfx, cutFlashGfx, eraserGfx)
 
 function updateEraserCursor(x: number, y: number): void {
   eraserGfx.clear()
@@ -781,7 +808,11 @@ function gestureActive(): boolean {
 }
 
 const nav = installNavigation(surface, camera, {
-  isDrawing: () => drawing || erasing || lassoActive || movingSel,
+  // `cutActive` en fait partie : `cutPts` est en px ÉCRAN et n'est converti en
+  // monde qu'au RELÂCHÉ, avec l'état caméra de FIN. Une molette pendant la
+  // coupe rendrait donc faux tous les points antérieurs — la lame trancherait
+  // le long d'un chemin que personne n'a tracé (relevé par la garde).
+  isDrawing: () => drawing || erasing || lassoActive || cutActive || movingSel,
   cancelStroke,
   gestureActive,
   undo: () => history.undo(),
@@ -905,6 +936,17 @@ function removeStroke(id: number): void {
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
+  // ÉCLAIR DE COUPE : sa géométrie est figée tant que la caméra ne bouge pas,
+  // donc un morceau supprimé pendant les 600 ms (⌘Z immédiat, gomme, Suppr)
+  // continuerait de briller à un endroit où il n'y a plus rien. Un état
+  // transitoire s'éteint au point de SORTIE du trait (leçon n°49). Le test de
+  // nullité d'abord : sur une suppression en masse (vider un calque, 100 000
+  // appels) il n'y a alors rien à payer.
+  if (cutFlash !== null && cutFlash.ids.includes(id)) {
+    cutFlashGfx.clear()
+    cutFlashGfx.alpha = 1
+    cutFlash = null
+  }
   // Ce trait comptait-il dans la sélection ? Relevé AVANT de l'en sortir, et
   // sur les deux formes qu'elle prend (trait entier / découpe en attente).
   const wasSelected = selected.has(s) || pendingSplits.has(id)
@@ -1300,8 +1342,16 @@ function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: 
  * segment que personne n'a tracé, entre le point de départ et le point
  * d'arrivée du geste.
  *
- * Même epsilon `t` que la jumelle : un croisement pile sur un sommet du tracé
- * ne doit pas produire un morceau de longueur nulle.
+ * Même epsilon `t` que la jumelle. Ce qu'il fait EXACTEMENT (la garde a relevé
+ * que le commentaire précédent l'enjolivait, classe leçon n°60) : un croisement
+ * tombant pile sur un sommet du TRAIT est exclu des deux segments adjacents,
+ * donc la coupe y est ABANDONNÉE — et non « faite sans morceau nul ». La
+ * fenêtre vaut 1e-7 × la longueur du segment : inatteignable à la main, mais
+ * il faut le dire tel quel. Asymétrie du même ordre, côté LIGNE de coupe :
+ * `u ∈ [0, 1)` est juste pour un polygone FERMÉ (tout sommet appartient à une
+ * arête) ; sur une polyligne OUVERTE le dernier sommet n'appartient à aucune,
+ * si bien qu'une coupe qui se TERMINE pile sur un trait ne le coupe pas, là où
+ * une coupe qui en PART le coupe.
  */
 function segLineCrossings(
   ax: number,
@@ -1460,19 +1510,20 @@ function performCut(line: number[]): void {
     if (line[i + 1]! > ly1) ly1 = line[i + 1]!
   }
   const groups: { origId: number; pieceIds: number[] }[] = []
-  /** Traits VISIBLES sous la ligne, mais sur un AUTRE calque que l'actif.
-   * Comptés pour ne jamais laisser le geste sans réponse (règle UX de Reda :
-   * jamais d'état sans indicateur). C'est exactement ce qui a fait dire à Reda
-   * « le cutter ne marche pas » : sur son canvas à 7 calques, la ligne passait
-   * sur de l'encre d'un autre calque et il ne se passait RIEN, sans un mot. */
-  let horsCalque = 0
   for (const s of selectionCandidates(line).slice()) {
     if (s.deleted) continue
-    if (!stack.visibleById(s.layerId)) continue
-    if (s.layerId !== stack.activeId) {
-      if (!s.erase && strokeCrossesLine(s, line)) horsCalque++
-      continue
-    }
+    // PORTÉE : tout ce qui est VISIBLE, quel que soit son calque (décision Reda
+    // 2026-07-27). Le dessin et la gomme travaillent sur le calque ACTIF parce
+    // qu'ils AJOUTENT de la matière quelque part — il faut bien dire où. La
+    // lame, elle, ne pose rien : elle tranche ce qu'elle traverse. Restreindre
+    // au calque actif faisait passer la lame À TRAVERS de l'encre bien visible
+    // sans la couper, ce qu'aucun message ne rend acceptable.
+    //
+    // `alphaOf` et non `visibleById` : ce dernier ne regarde que l'œil, le Solo
+    // et l'œil de groupe — il déclare VISIBLE un calque à opacité 0 ou écrêté
+    // sur une base masquée (relevé par la garde). Trancher de l'encre que
+    // personne ne voit est exactement ce que cette portée entend interdire.
+    if (stack.alphaOf(s.layerId) <= 0) continue
     if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à trancher
     const n = s.points.length / 3
     if (n < 2) continue
@@ -1507,46 +1558,123 @@ function performCut(line: number[]): void {
     groups.push({ origId: s.id, pieceIds })
   }
   if (groups.length === 0) {
-    // Le geste RÉPOND toujours. Sans ça, une ligne tracée sur l'encre d'un
-    // autre calque ne produisait rien ni ne disait rien : « le cutter ne
-    // marche pas » (Reda, 2026-07-27, canvas à 7 calques).
-    if (horsCalque > 0) {
-      toast(
-        horsCalque === 1
-          ? 'Ce trait est sur un autre calque — le cutter ne coupe que le calque actif'
-          : `${horsCalque} traits sont sur d'autres calques — le cutter ne coupe que le calque actif`,
-      )
-    }
+    // Le geste RÉPOND toujours, y compris quand il ne fait rien : une lame qui
+    // FRÔLE un trait sans croiser sa ligne centrale ne coupe pas, et le silence
+    // était alors indistinguable d'une coupe réussie (elles sont toutes deux
+    // invisibles). Règle UX de Reda : jamais d'état sans indicateur.
+    // Le message nomme la cause ET la sortie : la lame ne teste que la LIGNE
+    // CENTRALE des traits, jamais leur épaisseur. Sur une grosse brosse, une
+    // lame qui entame l'encre près du bord la traverse visiblement sans rien
+    // couper — dire « aucun trait » serait faux à ses yeux (relevé par la
+    // garde). C'est le second visage du « ça ne marche pas », sur le calque
+    // actif cette fois.
+    toast('Rien de tranché — la lame doit traverser le trait de part en part')
     return
   }
   history.push({ type: 'split', groups })
+  // Les morceaux s'allument en couleurs ALTERNÉES : c'est la seule chose qui
+  // rend la coupure VISIBLE, puisque les deux morceaux se touchent exactement
+  // là où le trait passait avant.
+  cutFlash = {
+    ids: groups.flatMap((g) => g.pieceIds),
+    t0: performance.now(),
+    // Repère de la géométrie déjà tracée — NaN force la construction à la
+    // première frame (aucune caméra réelle n'est égale à NaN).
+    camX: NaN,
+    camY: NaN,
+    camZoom: NaN,
+    viewW: NaN,
+    viewH: NaN,
+  }
   persist.schedulePending()
   camera.dirty = true
 }
 
 /**
- * La ligne de coupe croise-t-elle RÉELLEMENT ce trait ? (px écran, ligne
- * centrale — pas l'épaisseur.) Sert uniquement à décider si l'utilisateur
- * mérite une explication : on ne l'appelle que pour les traits d'un AUTRE
- * calque, donc jamais sur le chemin qui coupe.
+ * Dessine l'éclair de coupe et l'éteint quand il a fait son temps.
+ *
+ * Hors chemin chaud (appelé depuis le ticker, jamais depuis un pointermove), et
+ * BORNÉ : une lame passée en travers d'un document dense peut créer des
+ * centaines de morceaux, or ce retour n'a pas à être exhaustif pour être
+ * compris. On saute des points, JAMAIS un morceau — c'est la COUPURE qu'il faut
+ * voir, pas la longueur du trait ; un morceau absent, lui, dirait « ce trait
+ * n'a pas été coupé », donc mentirait.
+ *
+ * Le budget est mesuré, pas deviné (banc du 2026-07-27, 8 000 traits) :
+ * construction + rendu d'un Graphics de 6 000 points = **12,6 ms**, soit une
+ * frame perdue ; 1 800 points = 1,3 ms ; le coût suit le nombre TOTAL de
+ * points et non le nombre de morceaux (400 morceaux de 3 points : 1,7 ms). Les
+ * frames suivantes ne paient plus rien (0,3 ms) puisque seule l'opacité bouge.
  */
-function strokeCrossesLine(s: StrokeRec, line: number[]): boolean {
-  const n = s.points.length / 3
-  if (n < 2) return false
-  const sc = camera.zoom / s.drawZoom
-  const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-  const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
-  let px = osx + s.points[0]! * sc
-  let py = osy + s.points[1]! * sc
-  for (let i = 1; i < n; i++) {
-    const qx = osx + s.points[i * 3]! * sc
-    const qy = osy + s.points[i * 3 + 1]! * sc
-    if (segLineCrossings(px, py, qx, qy, line).length > 0) return true
-    px = qx
-    py = qy
+function drawCutFlash(): void {
+  const f = cutFlash
+  if (!f) return
+  const e = (performance.now() - f.t0) / CUT_FLASH_MS
+  if (e >= 1) {
+    cutFlashGfx.clear()
+    cutFlashGfx.alpha = 1
+    cutFlash = null
+    return
   }
-  return false
+  // Décroissance douce : plein au premier instant (c'est là qu'on regarde),
+  // puis extinction — jamais de clignotement, qui ferait croire à une erreur.
+  cutFlashGfx.alpha = 1 - e * e
+  // La GÉOMÉTRIE ne se reconstruit que si la caméra a bougé. Un fondu est une
+  // affaire d'opacité : retracer des milliers de segments à chaque frame pour
+  // ne changer qu'un alpha, c'est du travail par frame ajouté au budget de
+  // 8,33 ms pour rien (règle n°1 : rien ne bloque jamais). Mais la re-tracer
+  // quand la caméra bouge n'est pas optionnel — ces points sont en px ÉCRAN,
+  // ils dériveraient du dessin au moindre pan.
+  if (
+    f.camX === camera.x &&
+    f.camY === camera.y &&
+    f.camZoom === camera.zoom &&
+    f.viewW === camera.viewW &&
+    f.viewH === camera.viewH
+  ) {
+    return
+  }
+  f.camX = camera.x
+  f.camY = camera.y
+  f.camZoom = camera.zoom
+  f.viewW = camera.viewW
+  f.viewH = camera.viewH
+  cutFlashGfx.clear()
+  // Part ÉGALE pour chacun, calculée d'avance. Un budget consommé au fil de la
+  // boucle serait pire qu'inutile : les premiers morceaux le mangeraient en
+  // entier et les derniers ne seraient pas tracés DU TOUT — un plafond
+  // silencieux, celui-là même que la garde reproche ailleurs. Le plancher de 2
+  // points garantit que chaque morceau existe à l'écran, même à 500 morceaux.
+  const parMorceau = Math.max(2, Math.floor(1500 / Math.max(1, f.ids.length)))
+  for (let k = 0; k < f.ids.length; k++) {
+    const s = strokes[f.ids[k]!]
+    if (!s || s.deleted) continue // ⌘Z pendant l'éclair : plus rien à montrer
+    const n = s.points.length / 3
+    if (n < 2) continue
+    const sc = camera.zoom / s.drawZoom
+    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    const stride = Math.max(1, Math.ceil((n - 1) / parMorceau))
+    cutFlashGfx.moveTo(osx + s.points[0]! * sc, osy + s.points[1]! * sc)
+    for (let i = stride; i < n; i += stride) {
+      cutFlashGfx.lineTo(osx + s.points[i * 3]! * sc, osy + s.points[i * 3 + 1]! * sc)
+    }
+    // Le DERNIER point toujours, quel que soit le pas : c'est lui qui touche la
+    // coupure, et le sauter afficherait deux morceaux séparés par un trou qui
+    // n'existe pas.
+    cutFlashGfx.lineTo(osx + s.points[(n - 1) * 3]! * sc, osy + s.points[(n - 1) * 3 + 1]! * sc)
+    // Couleurs alternées d'un morceau au suivant : deux bouts de MÊME couleur
+    // qui se touchent ne montreraient aucune coupure. Le bleu et le rouge sont
+    // déjà les deux couleurs du vocabulaire (sélection / lame).
+    // (l'extinction se joue sur `cutFlashGfx.alpha`, pas ici : la géométrie ne
+    // doit rien savoir du temps qui passe, sinon il faut la retracer)
+    cutFlashGfx.stroke({ color: k % 2 === 0 ? 0xd92662 : 0x2662d9, width: 2.5 })
+  }
 }
+
+// `strokeCrossesLine` a disparu avec la portée au calque actif : il ne servait
+// qu'à compter les traits qu'on refusait de couper pour s'en excuser. La lame
+// coupant désormais tout ce qui est visible, il n'y a plus rien à excuser.
 
 function selectionCandidates(poly: number[]): StrokeRec[] {
   if (!useChunks) return mounted
@@ -3094,7 +3222,13 @@ surface.addEventListener('pointermove', (e) => {
   // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
   // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
   // déclenchant une sélection sur un tracé à moitié fait.
-  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
+  // `cutActive` INCLUS pour la MÊME raison, et c'est plus grave ici : un lasso
+  // mal fermé ne mutait rien, une lame mal fermée TRANCHE. Le garde du
+  // `pointerdown` empêche seulement un pointeur étranger d'OUVRIR un geste — ni
+  // de nourrir ni de terminer celui en cours (leçon n°55, relevé par la garde).
+  if ((movingSel || xforming || lassoActive || cutActive) && e.pointerId !== gesturePointer) {
+    return
+  }
   if (xforming) {
     updateXform(e.clientX, e.clientY, e.shiftKey)
     return
@@ -3347,7 +3481,13 @@ function handlePointerUp(e: PointerEvent): void {
   // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
   // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
   // déclenchant une sélection sur un tracé à moitié fait.
-  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
+  // `cutActive` INCLUS pour la MÊME raison, et c'est plus grave ici : un lasso
+  // mal fermé ne mutait rien, une lame mal fermée TRANCHE. Le garde du
+  // `pointerdown` empêche seulement un pointeur étranger d'OUVRIR un geste — ni
+  // de nourrir ni de terminer celui en cours (leçon n°55, relevé par la garde).
+  if ((movingSel || xforming || lassoActive || cutActive) && e.pointerId !== gesturePointer) {
+    return
+  }
   if (xforming) {
     commitXform() // réécrit les points, pousse l'op transform, invalide les tuiles
     return
@@ -4093,6 +4233,9 @@ app.ticker.add(() => {
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
   // pointillés montrent le résultat au repos).
   if (!lassoActive) drawSelectionLasso()
+  // Éclair de coupe : hors du chemin pointeur→pixel, borné, et il s'éteint tout
+  // seul (no-op dès que `cutFlash` est nul, soit la quasi-totalité du temps).
+  drawCutFlash()
   // QuickShape : la pointe est immobile depuis > 550 ms → forme parfaite.
   if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550) {
     quickShaped = true
@@ -4162,7 +4305,11 @@ app.ticker.add(() => {
     pointerType: liveType,
     zoom: camera.zoom,
     thicknessLock,
-    // Masque des drapeaux de `gestureActive` — mêmes cinq, dans l'ordre.
+    // Masque des drapeaux de `gestureActive` — les SIX, dans l'ordre. `cutter`
+    // manquait : cet overlay est le seul indicateur du verrou ⌘Z / taps 2-3
+    // doigts, et un `cutActive` resté levé était donc le seul état capable de
+    // bloquer ces commandes pour la session en affichant « aucun » (relevé par
+    // la garde). Un diagnostic aveugle sur un cas est un diagnostic faux.
     // Arithmétique pure : rien n'est alloué par frame (le libellé est composé
     // par l'overlay, au plus toutes les 200 ms et seulement s'il est visible).
     gesture:
@@ -4170,7 +4317,8 @@ app.ticker.add(() => {
       (erasing ? 2 : 0) |
       (lassoActive ? 4 : 0) |
       (movingSel ? 8 : 0) |
-      (xforming ? 16 : 0),
+      (xforming ? 16 : 0) |
+      (cutActive ? 32 : 0),
   })
 })
 
