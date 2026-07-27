@@ -362,7 +362,12 @@ const CUT_FLASH_MS = 600
  * millisecondes RÉELLES — jamais un compteur de frames, leçon n°47). `null`
  * hors éclair : c'est le drapeau ET la donnée. */
 let cutFlash: {
+  /** Ordonné (les morceaux d'un même parent se suivent — c'est ce qui fait
+   * alterner les couleurs de part et d'autre d'une coupure) ET indexé : le
+   * `Set` sert à `removeStroke`, qui est un chemin d'appel MASSIF (vider un
+   * calque = 100 000 appels) et ne peut pas balayer un tableau à chaque fois. */
   ids: number[]
+  idSet: Set<number>
   t0: number
   /** Repère ÉCRAN sous lequel la géométrie a été tracée. `viewW/viewH` en font
    * partie autant que la caméra : `osx` contient `camera.viewW / 2`, donc un
@@ -942,11 +947,7 @@ function removeStroke(id: number): void {
   // transitoire s'éteint au point de SORTIE du trait (leçon n°49). Le test de
   // nullité d'abord : sur une suppression en masse (vider un calque, 100 000
   // appels) il n'y a alors rien à payer.
-  if (cutFlash !== null && cutFlash.ids.includes(id)) {
-    cutFlashGfx.clear()
-    cutFlashGfx.alpha = 1
-    cutFlash = null
-  }
+  if (cutFlash !== null && cutFlash.idSet.has(id)) killCutFlash()
   // Ce trait comptait-il dans la sélection ? Relevé AVANT de l'en sortir, et
   // sur les deux formes qu'elle prend (trait entier / découpe en attente).
   const wasSelected = selected.has(s) || pendingSplits.has(id)
@@ -1032,6 +1033,8 @@ const history = new History({
   // module et l'appel se fait bien après l'initialisation (leçon n°11, 3
   // récidives par ce couloir exactement).
   clearSelection: () => clearSelection(),
+  // Même indirection : `flashPieces` est déclarée plus bas (leçon n°11).
+  flashSplit: (pieceIds) => void flashPieces(pieceIds),
   // Transform (3E) undo/redo : re-swap bit-exact des géométries (le trait
   // n'est jamais en cours de drag ici → setStrokeGeometry).
   transformGeom: (ids, geoms) => {
@@ -1567,16 +1570,52 @@ function performCut(line: number[]): void {
     // lame qui entame l'encre près du bord la traverse visiblement sans rien
     // couper — dire « aucun trait » serait faux à ses yeux (relevé par la
     // garde). C'est le second visage du « ça ne marche pas », sur le calque
-    // actif cette fois.
-    toast('Rien de tranché — la lame doit traverser le trait de part en part')
+    // actif cette fois. « VISIBLE » couvre la seconde cause sans la nommer à
+    // tort : le trait peut aussi avoir été écarté par `alphaOf` (calque masqué,
+    // opacité 0, Solo, écrêté sur base masquée) — dire alors « traverse-le de
+    // part en part » enverrait sur une fausse piste (relevé par la garde).
+    toast('Rien de tranché — la lame doit traverser un trait VISIBLE de part en part')
     return
   }
   history.push({ type: 'split', groups })
   // Les morceaux s'allument en couleurs ALTERNÉES : c'est la seule chose qui
   // rend la coupure VISIBLE, puisque les deux morceaux se touchent exactement
   // là où le trait passait avant.
+  //
+  // Les morceaux de GOMME en sont exclus : une bande de gomme n'a pas de
+  // pixels à elle, et la faire briller dessinerait une ligne rouge/bleue là où
+  // l'utilisateur ne voit RIEN — l'éclair affirmerait une coupe invisible. Le
+  // silence de ce cas devient alors une réponse explicite, juste en dessous.
+  if (!flashPieces(groups.flatMap((g) => g.pieceIds))) {
+    // Trancher UNIQUEMENT des bandes de gomme mute le document (ids neufs, pas
+    // d'undo) sans changer un pixel : sans ce mot, le geste redevient
+    // exactement le silence que cette tranche existe pour tuer.
+    toast('Seules des bandes de gomme ont été tranchées — rien de visible n’a changé')
+  }
+  persist.schedulePending()
+  camera.dirty = true
+}
+
+/**
+ * Allume les morceaux d'une coupe. Renvoie `false` si aucun n'était visible.
+ *
+ * Partagé par le coup de lame et par le RÉTABLISSEMENT (⇧⌘Z) d'une découpe :
+ * un redo refait une coupe pour de bon, donc il doit la montrer comme le geste
+ * d'origine. Sans ça, la moitié des chemins qui coupent resteraient muets —
+ * c'est-à-dire la moitié de la leçon n°64 (relevé par la garde).
+ */
+function flashPieces(ids: number[]): boolean {
+  const visibles = ids.filter((id) => {
+    const s = strokes[id]
+    return s !== undefined && !s.deleted && !s.erase
+  })
+  if (visibles.length === 0) {
+    killCutFlash()
+    return false
+  }
   cutFlash = {
-    ids: groups.flatMap((g) => g.pieceIds),
+    ids: visibles,
+    idSet: new Set(visibles),
     t0: performance.now(),
     // Repère de la géométrie déjà tracée — NaN force la construction à la
     // première frame (aucune caméra réelle n'est égale à NaN).
@@ -1586,8 +1625,7 @@ function performCut(line: number[]): void {
     viewW: NaN,
     viewH: NaN,
   }
-  persist.schedulePending()
-  camera.dirty = true
+  return true
 }
 
 /**
@@ -1606,14 +1644,25 @@ function performCut(line: number[]): void {
  * points et non le nombre de morceaux (400 morceaux de 3 points : 1,7 ms). Les
  * frames suivantes ne paient plus rien (0,3 ms) puisque seule l'opacité bouge.
  */
+/** Éteint l'éclair sur-le-champ. Appelé dès qu'un morceau qui brille cesse
+ * d'exister (`removeStroke`) ou cesse d'être VISIBLE (œil d'un calque, Solo,
+ * œil de groupe, opacité tombée à 0) : sa géométrie étant figée tant que la
+ * caméra ne bouge pas, il continuerait sinon de briller jusqu'à 600 ms sur de
+ * l'encre qu'on ne voit plus. Un état transitoire s'éteint sur CHAQUE chemin de
+ * sortie, pas seulement sur celui qu'on avait en tête (leçon n°49). */
+function killCutFlash(): void {
+  if (cutFlash === null) return
+  cutFlashGfx.clear()
+  cutFlashGfx.alpha = 1
+  cutFlash = null
+}
+
 function drawCutFlash(): void {
   const f = cutFlash
   if (!f) return
   const e = (performance.now() - f.t0) / CUT_FLASH_MS
   if (e >= 1) {
-    cutFlashGfx.clear()
-    cutFlashGfx.alpha = 1
-    cutFlash = null
+    killCutFlash()
     return
   }
   // Décroissance douce : plein au premier instant (c'est là qu'on regarde),
@@ -1645,7 +1694,15 @@ function drawCutFlash(): void {
   // entier et les derniers ne seraient pas tracés DU TOUT — un plafond
   // silencieux, celui-là même que la garde reproche ailleurs. Le plancher de 2
   // points garantit que chaque morceau existe à l'écran, même à 500 morceaux.
-  const parMorceau = Math.max(2, Math.floor(1500 / Math.max(1, f.ids.length)))
+  //
+  // Budget DIVISÉ tant que la caméra glisse : c'est précisément là que la
+  // reconstruction se répète (jusqu'à 72 fois sur 600 ms à 120 Hz) et que le
+  // reste du moteur est le plus chargé — montage, recuisson, tuiles, tous
+  // budgétés au temps, donc tous repoussés par ce qu'on prend ici. Un éclair
+  // plus grossier pendant que l'image bouge ne se voit pas ; une frame perdue,
+  // si (règle n°1).
+  const glisse = camera.x !== camera.tx || camera.y !== camera.ty || camera.zoom !== camera.tzoom
+  const parMorceau = Math.max(2, Math.floor((glisse ? 400 : 1500) / Math.max(1, f.ids.length)))
   for (let k = 0; k < f.ids.length; k++) {
     const s = strokes[f.ids[k]!]
     if (!s || s.deleted) continue // ⌘Z pendant l'éclair : plus rien à montrer
@@ -3881,7 +3938,14 @@ const panel = installLayerPanel(stack, {
       persist.markLayers(stack.layers())
     }
   },
-  onOpacityLive: (id, v) => stack.setOpacity(id, v),
+  // Tout ce qui rend de l'encre INVISIBLE éteint l'éclair de coupe : sa
+  // géométrie est figée tant que la caméra ne bouge pas, il brillerait donc
+  // jusqu'à 600 ms sur ce qu'on vient de masquer (leçon n°49, relevé par les
+  // deux gardes). Quatre portes : opacité, œil de calque, œil de groupe, Solo.
+  onOpacityLive: (id, v) => {
+    killCutFlash()
+    stack.setOpacity(id, v)
+  },
   onOpacityCommit: (id, from, to) => {
     stack.setOpacity(id, to)
     history.push({ type: 'layer-opacity', layerId: id, from, to })
@@ -3896,6 +3960,7 @@ const panel = installLayerPanel(stack, {
   onToggleVisible: (id) => {
     const rec = stack.layers().find((l) => l.id === id)
     if (!rec) return
+    killCutFlash()
     stack.setVisible(id, !rec.visible)
     tiles.clear()
     camera.dirty = true
@@ -4015,6 +4080,7 @@ const panel = installLayerPanel(stack, {
     history.push({ type: 'erase', ids })
   },
   onSolo: (id) => {
+    killCutFlash()
     stack.toggleSolo(id)
     tiles.clear()
     camera.dirty = true
@@ -4150,6 +4216,7 @@ const panel = installLayerPanel(stack, {
   onGroupToggleVisible: (gid) => {
     const g = stack.groups.get(gid)
     if (!g) return
+    killCutFlash()
     stack.setGroupVisible(gid, !g.visible)
     tiles.clear()
     camera.dirty = true
@@ -4246,7 +4313,19 @@ let camMoved = false
 app.ticker.add(() => {
   const tickStart = performance.now()
   setChunkClock(tickStart / 1000) // horloge du fondu d'apparition des chunks
-  if (!drawing && !movingSel && !lassoActive) camera.update(app.ticker.deltaMS)
+  // `cutActive` ici AUSSI, et les deux gardes adverses l'ont relevé au même
+  // endroit : `isDrawing` (molette) ne bloque que les NOUVELLES entrées, alors
+  // que ce site-ci arrête un glissement DÉJÀ EN VOL. Un cran de molette lance
+  // une interpolation de ~90 ms de constante de temps ; poser la lame 30 ms
+  // après laisse encore 72 % du pas de zoom à venir, soit ~75 px de dérive à
+  // 400 px de l'ancre — l'ordre de grandeur de mon propre test de pan. Comme
+  // `cutPts` est en px écran et n'est converti qu'au relâché avec la caméra de
+  // FIN, la lame trancherait un chemin qui n'a existé à AUCUNE frame. C'est
+  // exactement pour ça que `lassoActive` y figure : `lassoPts` est la même
+  // donnée, avec une conséquence moins grave.
+  if (!drawing && !movingSel && !lassoActive && !cutActive) {
+    camera.update(app.ticker.deltaMS)
+  }
   const shift = camera.rebaseIfNeeded()
   if (shift) {
     for (const s of strokes) {
@@ -4360,8 +4439,15 @@ app.ticker.add(() => {
   lastCamX = camera.x
   lastCamY = camera.y
   lastCamZoom = camera.zoom
+  // `cutActive` inclus : ce garde attend le REPOS COMPLET parce que
+  // `updateThumbs` fait un readback GPU (`extract.canvas`) par vignette. Or
+  // pendant une coupe la caméra est au repos — seul le drapeau de geste
+  // manquait, et le readback tombait donc en plein milieu des pointermove. La
+  // portée élargie rend le cas probable au lieu d'exotique : une seule lame
+  // peut désormais salir jusqu'à 7 calques, soit autant de vignettes en file
+  // (une par appel, throttle 400 ms) derrière un geste rapide et répété.
   const thumbsAllow =
-    !(drawing || erasing || lassoActive || movingSel) &&
+    !(drawing || erasing || lassoActive || movingSel || cutActive) &&
     camera.zoom === camera.tzoom &&
     camera.x === camera.tx &&
     camera.y === camera.ty

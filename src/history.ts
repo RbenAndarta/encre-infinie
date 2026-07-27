@@ -62,6 +62,10 @@ export interface HistoryHooks {
   /** Vide la sélection : une découpe annulée/rétablie change l'identité des
    * traits, donc toute sélection qui les référençait devient un mensonge. */
   clearSelection(): void
+  /** Rallume l'éclair de coupe sur des morceaux RÉTABLIS (⇧⌘Z d'une découpe).
+   * Un redo refait la coupe pour de bon, et une coupe est invisible : sans ce
+   * signal, la moitié des chemins qui tranchent resteraient muets. */
+  flashSplit(pieceIds: number[]): void
   layerRestore(rec: LayerRec, index: number): void
   layerRemove(id: number): void
   layerMove(from: number, to: number): void
@@ -156,6 +160,8 @@ export class History {
             this.hooks.removeStroke(g.origId)
             for (const id of g.pieceIds) this.hooks.restoreStroke(id)
           }
+          // RÉTABLIR une découpe, c'est couper à nouveau : ça se montre.
+          this.hooks.flashSplit(op.groups.flatMap((g) => g.pieceIds))
         }
         this.hooks.clearSelection()
         break
