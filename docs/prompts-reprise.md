@@ -9,7 +9,39 @@
 
 ## ⏭️ À EXÉCUTER MAINTENANT (2026-07-27) — 4 étapes, dans cet ordre
 
-### ÉTAPE 1 — Finir l'outil CUTTER (branche `outil-cutter`, 5 commits, non mergée)
+### ÉTAPE 1 — Finir l'outil CUTTER — **LIVRÉE, EN ATTENTE DU TEST DE REDA**
+
+> **FAIT le 2026-07-27** (branche `outil-cutter`). Les trois défauts sont
+> corrigés et MESURÉS ; leçons **65 à 68** ajoutées. Ce qu'il faut savoir avant
+> de le lui faire tester :
+>
+> 1. **Coupe NETTE** : le bout coupé est TRANCHÉ par le plan de coupe (0 encre
+>    jusqu'à x=398, pleine hauteur à x=400 sur une brosse de rayon 21), et la
+>    coupe reste INVISIBLE quand les morceaux ne bougent pas (0 px différent sur
+>    9 600, avant ET après un aller-retour de zoom). Deux fausses pistes payées :
+>    supprimer le disque de bout ne fait RIEN (leçon 65), et le second
+>    constructeur d'options de tessellation défaisait le correctif à la première
+>    recuisson (leçon 66). **Réservé à l'encre OPAQUE** (`BrushOptions.netCut`) :
+>    sur du translucide, trancher la géométrie ouvre une couture claire mesurée
+>    (1 264 px contre 155) — le translucide garde donc EXACTEMENT le rendu
+>    d'avant, arrondi compris. **À faire arbitrer par Reda** (leçon 68).
+> 2. **Lecture PERSISTANTE** : plus d'éclair de 600 ms. Les morceaux sont
+>    SÉLECTIONNÉS (donc manipulables tout de suite, comme le couteau
+>    d'Illustrator) et la ligne de coupe reste en POINTILLÉS, ancrée au monde —
+>    la signalétique du lasso, pas une troisième langue. Mesuré : vivant après
+>    1 300 ms RÉELLES, collé au dessin au pixel après un pan de 70 px, effacé par
+>    Échap / changement d'outil / geste suivant (dès le POSÉ). ⚠️ La TEINTE de
+>    sélection, elle, est quasi invisible sur de l'encre opaque (0,45 → 251/255) —
+>    défaut PRÉ-EXISTANT du lasso comme de la lame (leçon 67), à arbitrer.
+> 3. **Portée = calque ACTIF seul** : prouvé (lame à travers deux calques → seul
+>    l'actif est tranché) et l'échec NOMME la portée (« N traits traversés sont
+>    sur un autre calque »), le test de croisement des autres calques n'étant payé
+>    que sur le chemin d'échec.
+>
+> Vérifié aussi : `?legacy=1` identique ; 100 000 traits → relâché 11,4 ms et
+> première frame 47 ms, tous DEUX meilleurs qu'avant le diff (16,7 et 57,9 ms,
+> A/B avec le diff remisé) ; coût par frame tant que la sélection est affichée
+> 2,66 ms contre 1,28 (43 morceaux) — dans le budget, à surveiller.
 
 Trois défauts constatés par Reda à son test manuel. **Périmètre : ces trois
 points, rien d'autre.** Ne refonds ni le lasso ni la sélection.
