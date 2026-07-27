@@ -62,10 +62,10 @@ export interface HistoryHooks {
   /** Vide la sélection : une découpe annulée/rétablie change l'identité des
    * traits, donc toute sélection qui les référençait devient un mensonge. */
   clearSelection(): void
-  /** Rallume l'éclair de coupe sur des morceaux RÉTABLIS (⇧⌘Z d'une découpe).
+  /** MONTRE des morceaux RÉTABLIS (⇧⌘Z d'une découpe) en les sélectionnant.
    * Un redo refait la coupe pour de bon, et une coupe est invisible : sans ce
    * signal, la moitié des chemins qui tranchent resteraient muets. */
-  flashSplit(pieceIds: number[]): void
+  showSplit(pieceIds: number[]): void
   layerRestore(rec: LayerRec, index: number): void
   layerRemove(id: number): void
   layerMove(from: number, to: number): void
@@ -160,8 +160,15 @@ export class History {
             this.hooks.removeStroke(g.origId)
             for (const id of g.pieceIds) this.hooks.restoreStroke(id)
           }
-          // RÉTABLIR une découpe, c'est couper à nouveau : ça se montre.
-          this.hooks.flashSplit(op.groups.flatMap((g) => g.pieceIds))
+          // RÉTABLIR une découpe, c'est couper à nouveau : ça se montre. La
+          // sélection est vidée par `showSplit` lui-même, en tête — l'appel
+          // explicite à `clearSelection` a donc été RETIRÉ ici (il faisait deux
+          // vidages, et son commentaire laissait croire que l'ORDRE des deux
+          // portait quelque chose : relevé par la garde adverse). L'op `split`
+          // change l'identité des traits, donc toute sélection qui les
+          // référençait doit tomber — c'est le contrat de `showSplit`.
+          this.hooks.showSplit(op.groups.flatMap((g) => g.pieceIds))
+          break
         }
         this.hooks.clearSelection()
         break
