@@ -194,7 +194,14 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
     setColor(hex, final)
   }
 
-  let svDrag = false
+  /** Pointeur PROPRIÉTAIRE du glissement dans le carré sat/val (-1 = aucun).
+   * Un booléen suffisait tant que les deux seules sorties étaient posées sur le
+   * carré lui-même ; le filet de secours vivant sur `window`, il faut désormais
+   * pouvoir refuser le relâché d'un pointeur ÉTRANGER (leçon n°55 : plusieurs
+   * gestes concurrents partagent une même surface de décision). Le `pointermove`
+   * se filtre pareil — les deux chemins portent le même porteur, comme au
+   * canvas (main.ts). */
+  let svPointer = -1
   const svPick = (e: PointerEvent): void => {
     const r = sv.getBoundingClientRect()
     sat = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
@@ -203,7 +210,15 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
   }
   sv.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
-    svDrag = true
+    // Le porteur ne se laisse pas VOLER : un second doigt posé sur le carré
+    // pendant un glissement n'en prend pas la main — même règle que les trois
+    // autres porteurs du projet (rafale d'Annuler/Rétablir, porteur de geste du
+    // canvas, pan). Sa propagation reste coupée : refusé ne veut pas dire laissé
+    // au canvas. Cette garde n'est sûre que PARCE QUE les sorties ci-dessous
+    // couvrent tous les chemins (leçon n°49) : sans elles, un porteur resté
+    // armé rendrait le sélecteur mort pour la session.
+    if (svPointer !== -1) return
+    svPointer = e.pointerId
     try {
       sv.setPointerCapture(e.pointerId)
     } catch {
@@ -212,15 +227,30 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
     svPick(e)
   })
   sv.addEventListener('pointermove', (e) => {
-    if (svDrag) svPick(e)
+    if (e.pointerId === svPointer) svPick(e)
   })
-  const svCommit = (): void => {
-    if (!svDrag) return
-    svDrag = false
+  /**
+   * Le commit n'est pas une simple extinction : il RECOMMET la couleur en
+   * `final=true`, sans quoi le glissement resterait en aperçu et le ciblage fond
+   * ne recuirait jamais ses tuiles. Il doit donc s'exécuter sur CHAQUE sortie,
+   * y compris celles qui n'atteignent pas le carré — capture échouée (le `catch`
+   * ci-dessus) puis relâché ailleurs, et changement d'onglet. Les écouteurs du
+   * carré restent : ils court-circuitent le cas nominal, et le passage par
+   * `window` est alors un no-op (le porteur est déjà retombé).
+   */
+  const svCommit = (e?: PointerEvent): void => {
+    if (svPointer === -1) return
+    if (e !== undefined && e.pointerId !== svPointer) return
+    svPointer = -1
     setColor(currentHex(), true)
   }
   sv.addEventListener('pointerup', svCommit)
   sv.addEventListener('pointercancel', svCommit)
+  window.addEventListener('pointerup', svCommit)
+  window.addEventListener('pointercancel', svCommit)
+  // Aucun pointeur n'émettra plus : extinction FORCÉE, sans filtre (même filet
+  // que les pastilles de la sidebar et que les gestes du canvas).
+  window.addEventListener('blur', () => svCommit())
   hueInput.addEventListener('input', () => {
     hue = Number(hueInput.value)
     applyPicker(false)

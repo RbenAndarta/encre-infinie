@@ -166,6 +166,40 @@ export function installNavigation(
   surface.addEventListener('pointerup', release)
   surface.addEventListener('pointercancel', release)
 
+  /**
+   * FILET DE SORTIE du pan (leçon n°49 : un état de geste se démonte sur CHAQUE
+   * sortie, pas seulement la nominale). `release` n'est posé que sur la surface,
+   * ce qui suppose que le relâché y revienne — vrai tant que la capture tient.
+   * Deux fuites RÉELLES, les mêmes que celles du filet de geste de main.ts :
+   * `setPointerCapture` peut échouer (stylet sorti de proximité, événement
+   * synthétique — le `catch` du posé), et le relâché tombe alors là où est le
+   * pointeur, hors du canvas ; et un changement d'onglet en plein pan ne nous
+   * rend jamais la main. `panPointer` resterait armé, donc CHAQUE `pointermove`
+   * panoramiquerait pour le reste de la session, sans indicateur ni sortie.
+   *
+   * Filtré par SON pointeur : le relâché d'un doigt étranger (un bouton tapé de
+   * l'autre main pendant le pan) ne termine rien — même règle que le porteur de
+   * geste de main.ts, et que le filet de la sidebar. Aucune propagation arrêtée,
+   * aucun `preventDefault` : ce filet ne fait que démonter son propre état.
+   * Le `blur`, lui, éteint INCONDITIONNELLEMENT (aucun événement de pointeur
+   * n'arrivera plus, il n'y a personne à filtrer).
+   */
+  const oublierPan = (e: PointerEvent): void => {
+    if (e.pointerId === panPointer) panPointer = -1
+  }
+  window.addEventListener('pointerup', oublierPan)
+  window.addEventListener('pointercancel', oublierPan)
+  window.addEventListener('blur', () => {
+    panPointer = -1
+    // TROISIÈME exemplaire du même latch : `spaceHeld` n'a de sortie que son
+    // `keyup`, et un onglet quitté Espace TENU ne le rend jamais. Le drapeau
+    // resterait vrai pour la session — et comme `isMousePan` le lit, le clic
+    // gauche suivant PANORAMIQUERAIT au lieu de dessiner, sans indicateur ni
+    // sortie. Rien à filtrer ici non plus : plus aucun événement clavier de
+    // cette touche n'arrivera.
+    spaceHeld = false
+  })
+
   return {
     // Un doigt seul dessine ; à partir de deux doigts c'est de la navigation.
     capturesPointer: (e) => isMousePan(e) || (e.pointerType === 'touch' && touches.size >= 2),
