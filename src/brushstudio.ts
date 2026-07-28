@@ -40,6 +40,15 @@
 
 import { closeAide } from './aide'
 import {
+  amplitude,
+  debut,
+  dynamiqueEditable,
+  facteur,
+  nouveauSuivi,
+  onDynamicsChange,
+  setAmplitude,
+} from './dynamics'
+import {
   ajouterNoeud,
   cleCourbeActive,
   deplacerNoeud,
@@ -65,7 +74,7 @@ export interface StudioHooks {
    * le canvas principal : l'essai ne peut pas diverger du vrai trait. Le
    * `pointerType` est celui du geste d'essai — comme au canvas, un stylet donne
    * la pression réelle et une souris la pression simulée. */
-  brush(pointerType: string): { brush: BrushOptions; alpha: number }
+  brush(pointerType: string): { brush: BrushOptions; alpha: number; pressureOn: boolean }
   /** Couleur d'encre courante. */
   color(): string
   /** Referme les popovers (bibliothèque, couleur, calques). Le Studio est un
@@ -129,13 +138,19 @@ const GRIS_GOMME = '#8a8a90'
 
 interface Essai {
   /**
-   * Points du geste, avec la pression BRUTE — c'est la seule différence de
-   * fond avec le canvas, et elle est voulue. Le canvas applique la courbe de
-   * pression à l'INGESTION (un trait posé ne bouge plus jamais) ; le bloc
-   * d'essai, lui, existe pour montrer l'effet d'un réglage qu'on est en train
-   * de tourner : il garde donc le brut et repasse par la MÊME fonction
-   * (`shapePressure`) à chaque redessin. Un seul chemin de transformation,
-   * deux moments d'application.
+   * Points du geste : `[x, y, pression BRUTE, horodatage]`. C'est la seule
+   * différence de fond avec le canvas, et elle est voulue. Le canvas applique
+   * les réglages d'entrée à l'INGESTION (un trait posé ne bouge plus jamais) ;
+   * le bloc d'essai, lui, existe pour montrer l'effet d'un réglage qu'on est en
+   * train de tourner : il garde donc le BRUT et rejoue les MÊMES fonctions
+   * (`shapePressure`, `facteur`) à chaque redessin. Un seul chemin de
+   * transformation, deux moments d'application.
+   *
+   * L'horodatage est ce qui permet de rejouer la VITESSE (4.5) : sans lui, le
+   * bloc ne pourrait montrer la dynamique qu'au moment du geste, et plus jamais
+   * pendant qu'on tire son curseur. `tessellateStroke` ne lit que les trois
+   * premières valeurs — la quatrième ne le dérange pas, mais `courber` rend de
+   * vrais triplets.
    */
   pts: number[][]
   /** Type de pointeur du geste — rejoué tel quel à chaque redessin. */
@@ -386,8 +401,8 @@ function dessinerPad(): void {
   if (ctx === null || sctx === null || scratch === null || hooks === null) return
   ctx.clearRect(0, 0, padW, padH)
   for (const e of essais) {
-    const { brush, alpha } = hooks.brush(e.type)
-    const geo = tessellateStroke(courber(e.pts), brush)
+    const { brush, alpha, pressureOn } = hooks.brush(e.type)
+    const geo = tessellateStroke(courber(e.pts, pressureOn), brush)
     if (geo.indexCount === 0) continue
     const pos = geo.positions
     const idx = geo.indices
@@ -430,23 +445,43 @@ function dessinerPad(): void {
   ctx.globalAlpha = 1
 }
 
+/** Suivi de vitesse PROPRE au bloc d'essai : le canvas a le sien, et un trait
+ * peut être en cours sous la main pendant qu'on rejoue ici (leçon n°55). */
+const suiviPad = nouveauSuivi()
+
 /**
- * Passe la pression des points d'un essai par la courbe de l'outil courant.
+ * Rejoue les DEUX réglages d'entrée sur les points bruts d'un essai — la courbe
+ * de pression (4.4) puis le facteur de vitesse (4.5), dans le même ordre et par
+ * les mêmes fonctions que `canalLargeur` du canvas.
  *
- * COURT-CIRCUIT quand la courbe est l'identité : `pts` repart tel quel, donc
- * zéro copie et un essai bit-identique à celui d'avant la tranche — c'est
- * l'état de tout le monde tant que personne n'a ouvert l'éditeur. Sinon on
- * copie : le brut doit rester intact pour que l'édition SUIVANTE reparte de
- * lui (transformer en place ferait composer la courbe avec elle-même à chaque
+ * COURT-CIRCUIT quand les deux sont neutres : `pts` repart tel quel, donc zéro
+ * copie et un essai bit-identique à celui d'avant les tranches — c'est l'état
+ * de tout le monde tant que personne n'a ouvert l'éditeur. Sinon on copie : le
+ * brut doit rester intact pour que l'édition SUIVANTE reparte de lui
+ * (transformer en place ferait composer le réglage avec lui-même à chaque
  * frame). La copie est bornée par `MAX_POINTS` et n'a lieu qu'au redessin d'un
  * panneau ouvert, jamais pendant qu'on dessine sur le canvas.
+ *
+ * ASYMÉTRIE ASSUMÉE des deux sorties, et c'est le PRIX du court-circuit : au
+ * neutre on rend les 4-uplets tels quels, sinon de vrais triplets. C'est
+ * légitime — `tessellateStroke` ne lit jamais au-delà de `p[2]` (contrat écrit
+ * sur `buildProfile`). Les homogénéiser coûterait une copie de tous les points
+ * à CHAQUE redessin dans le cas neutre, c'est-à-dire dans le cas de tout le
+ * monde, pour une uniformité que personne ne consomme.
  */
-function courber(pts: number[][]): number[][] {
-  if (pressionIdentite()) return pts
+function courber(pts: number[][], pressureOn: boolean): number[][] {
+  const a = amplitude()
+  if (pressionIdentite() && a === 0) return pts
   const out = new Array<number[]>(pts.length)
+  // Le rejeu repart du DÉBUT du geste, comme au canvas : la vitesse d'un essai
+  // ne doit rien devoir à l'essai précédent de la liste.
+  const p0 = pts[0]
+  if (p0 !== undefined) debut(suiviPad, p0[0]!, p0[1]!, p0[3]!)
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!
-    out[i] = [p[0]!, p[1]!, shapePressure(p[2]!)]
+    const f = facteur(suiviPad, p[0]!, p[1]!, p[3]!, a)
+    const base = a === 0 || pressureOn ? shapePressure(p[2]!) : 1
+    out[i] = [p[0]!, p[1]!, base * f]
   }
   return out
 }
@@ -491,8 +526,11 @@ function remplirLot(
   }
 }
 
+/** `[x, y, pression BRUTE, horodatage]` — cf. `Essai.pts`. L'horodatage vient
+ * de l'ÉVÉNEMENT (donc de chaque échantillon coalescé), jamais d'une horloge
+ * lue au traitement : c'est ce qui rend la vitesse rejouable à l'identique. */
 function pointEssai(e: PointerEvent, r: DOMRect): number[] {
-  return [e.clientX - r.left, e.clientY - r.top, e.pressure || 0.5]
+  return [e.clientX - r.left, e.clientY - r.top, e.pressure || 0.5, e.timeStamp]
 }
 
 /**
@@ -1039,10 +1077,32 @@ function construireSections(): void {
     }
   })
 
-  ajouterSection('dynamique', 'Dynamique', '4.5', (host) => {
+  ajouterSection('dynamique', 'Dynamique', null, (host) => {
     titre(host, 'Dynamique')
-    intro(host, "À VENIR (tranche 4.5) — la vitesse du geste pilotera la taille et l'opacité, avec leur part d'aléatoire (jitter). Aucun réglage de cette section n'existe encore : le bloc d'essai à droite reste fidèle à ce que fait le moteur aujourd'hui.")
-    return () => {}
+    intro(host, "La VITESSE du geste change l'épaisseur du trait. Le curseur va de −100 % à +100 % et son SIGNE choisit quel bout de la plage s'affine : à droite, les gestes RAPIDES s'affinent (le tracé enlevé se fait délié) ; à gauche, ce sont les gestes LENTS. Au milieu, rien ne change — le trait est exactement celui d'avant.")
+    const c = curseur(host, 'Vitesse → taille', 'Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.', (v) =>
+      setAmplitude(v),
+    )
+    c.input.min = '-1'
+    c.input.max = '1'
+    c.input.step = '0.05'
+    const sens = lecture(host, 'Effet')
+    intro(host, "La vitesse est mesurée à l'ÉCRAN et lissée sur quelques dizaines de millisecondes : le zoom ne change donc rien à la brosse, et un tremblement de la main non plus. Au posé, la pointe est à l'arrêt — un trait démarre du côté « lent » de ton réglage.")
+    intro(host, "VITESSE → OPACITÉ : pas encore. Notre moteur rend un trait comme UN ruban à opacité unique, pas comme une file de tampons : faire varier l'opacité le long du ruban rouvrirait les coutures de recouvrement que les leçons 40-42 ont fermées. C'est un chantier à part, pas un curseur.")
+    return () => {
+      const a = amplitude()
+      const ed = dynamiqueEditable()
+      c.input.value = String(a)
+      c.input.disabled = !ed
+      c.valeur.textContent = ed ? `${a > 0 ? '+' : ''}${Math.round(a * 100)} %` : '—'
+      sens.textContent = !ed
+        ? '—'
+        : a === 0
+          ? 'aucun (trait uniforme)'
+          : a > 0
+            ? 'les gestes rapides sont plus fins'
+            : 'les gestes lents sont plus fins'
+    }
   })
 
   ajouterSection('forme', 'Forme', null, (host) => {
@@ -1127,4 +1187,11 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   // qui bouge un réglage (curseur de la sidebar, `[`/`]`, changement d'outil)
   // le met à jour par ce seul canal.
   t.onRefresh(refresh)
+  // La dynamique a son propre modèle (comme les courbes de pression) : le bloc
+  // d'essai doit se refaire dès qu'on tire son curseur, c'est tout l'intérêt de
+  // l'éditer là.
+  onDynamicsChange(() => {
+    refresh()
+    planifierPad()
+  })
 }

@@ -28,6 +28,14 @@ import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel } from './layerpanel'
 import { Tools, togglePopover } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
+import {
+  debutTrace,
+  finTrace,
+  facteurVitesse,
+  dynamiqueNeutre,
+  dynamiquePiloteLargeur,
+  dynamicsSelfTest,
+} from './dynamics'
 import { installAide, toggleAide, closeAide } from './aide'
 import { installStudio, closeStudio, isCourbeDragging } from './brushstudio'
 import { History, type HistoryOp, type StrokeGeom } from './history'
@@ -827,23 +835,84 @@ let thicknessLock = false
 let liveColor: string = currentColor
 let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
 let liveAlpha = 1
+/**
+ * La brosse du trait EN COURS répond-elle à la pression ? FIGÉ au posé, avec le
+ * reste du profil (`liveBrush`, `liveAlpha`) — `makeBrush` le remonte.
+ *
+ * ASYMÉTRIE VOULUE avec le bloc d'essai du Studio, à ne pas « corriger » :
+ * ici le profil est figé au posé, parce qu'un trait qu'on est en train de tirer
+ * ne doit pas changer de nature sous la main si une autre entrée bouge un
+ * réglage — c'est la règle de tout ce fichier depuis la 4.1. Le bloc d'essai,
+ * lui, RELIT le réglage à chaque redessin : c'est sa raison d'être, montrer
+ * l'effet d'un curseur qu'on tourne sans avoir à retracer (cf. `courber` dans
+ * `brushstudio.ts`). Deux exigences opposées, deux comportements ; la FORMULE,
+ * elle, reste unique.
+ */
+let livePressureOn = true
 
-function makeBrush(pointerType: string): { brush: BrushOptions; alpha: number } {
+function makeBrush(pointerType: string): {
+  brush: BrushOptions
+  alpha: number
+  /** Remonté avec le reste du profil (4.5) : `canalLargeur` en a besoin à
+   * chaque point, et le lire par un SECOND `tools.brushParams()` au posé serait
+   * un objet alloué de plus par trait, pour une valeur que cette fonction vient
+   * déjà de lire. */
+  pressureOn: boolean
+} {
   const p = tools.brushParams()
+  /**
+   * DYNAMICS (4.5) : dès que le réglage n'est pas neutre, c'est LUI qui pilote
+   * le canal de largeur, et deux paramètres doivent lui céder la place. Voir
+   * `dynamiquePiloteLargeur` pour le raisonnement complet ; en deux mots :
+   * `simulatePressure` est une heuristique vitesse→largeur concurrente qui
+   * JETTE le canal du point, et un `thinning` à zéro annule l'amplitude de ce
+   * même canal. Neutre, rien de tout ceci ne s'exécute et le profil est
+   * exactement celui d'avant la tranche.
+   */
+  const dyn = dynamiquePiloteLargeur()
   return {
     brush: {
       size: p.size,
-      thinning: p.thinning,
+      // `thinning` EST l'amplitude du canal de largeur : à 0 (pression coupée)
+      // la dynamique ne pourrait rien exprimer. On rend alors à la brosse sa
+      // valeur propre — la vitesse y écrit à la place de la pression.
+      thinning: dyn && p.thinning === 0 ? p.thinningBrosse : p.thinning,
       // StreamLine réglable par brosse (curseur). Stylet : pression réelle ;
-      // souris/doigt : pression simulée par la vitesse.
+      // souris/doigt : pression simulée par la vitesse — sauf si la dynamique
+      // prend la main (elle fournit alors elle-même le canal, y compris à la
+      // souris, où la vitesse est la seule expression disponible).
       streamline: p.streamline,
-      simulatePressure: p.pressureOn ? pointerType !== 'pen' : false,
+      simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen' : false,
       taperStart: p.taperStart,
       taperEnd: p.taperEnd,
       tip: p.tip,
     },
     alpha: p.alpha,
+    pressureOn: p.pressureOn,
   }
+}
+
+/**
+ * Valeur RANGÉE dans le 3e canal d'un point, à l'ingestion — le seul endroit où
+ * la pression brute devient la grandeur définitive du trait.
+ *
+ * Composition des deux réglages d'entrée, dans cet ordre :
+ * `courbe(brut) × facteur de vitesse`. La courbe CALIBRE l'appareil (ce que la
+ * main voulait dire), la dynamique est un comportement de BROSSE appliqué à
+ * cette intention — même raisonnement que « globale d'abord, brosse ensuite »
+ * en 4.4. Les deux étant non linéaires, l'ordre se déclare.
+ *
+ * Quand la pression est COUPÉE sur la brosse et que la dynamique pilote, la
+ * base vaut 1 : le canal ne porte plus que la vitesse, ce qui est exactement ce
+ * que l'utilisateur a demandé en coupant l'une et en réglant l'autre.
+ */
+function canalLargeur(brut: number, x: number, y: number, tMs: number): number {
+  // Le neutre se lit sur le MODÈLE, jamais sur la valeur rendue : `facteurVitesse`
+  // rend 1 aussi quand la dynamique est ACTIVE et la pointe à l'arrêt, et
+  // déduire « neutre » de ce 1 ferait basculer la base de 1 à `courbe(brut)`
+  // au milieu d'un trait — une marche de largeur au premier point immobile.
+  if (dynamiqueNeutre()) return shapePressure(brut)
+  return (livePressureOn ? shapePressure(brut) : 1) * facteurVitesse(x, y, tMs)
 }
 
 const debug = new DebugOverlay()
@@ -862,6 +931,10 @@ function toast(msg: string): void {
 function cancelStroke(): void {
   drawing = false
   liveIsErase = false
+  // Le suivi de vitesse (4.5) se ferme sur CHAQUE sortie du trait, pas
+  // seulement la nominale (leçon n°49) : `debutTrace` le rouvrira de toute
+  // façon, mais un suivi laissé ouvert est un état de geste sans sortie.
+  finTrace()
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
@@ -3119,21 +3192,27 @@ surface.addEventListener('pointerdown', (e) => {
     const mb = makeBrush(e.pointerType)
     liveBrush = mb.brush
     liveAlpha = mb.alpha
+    livePressureOn = mb.pressureOn
   } else {
     const mb = makeBrush(e.pointerType)
     liveBrush = mb.brush
     liveAlpha = mb.alpha
+    livePressureOn = mb.pressureOn
     if (liveColor !== currentColor) {
       liveColor = currentColor
       liveMesh.texture = textureFor(liveColor)
     }
     liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
-  // LA courbe de pression s'applique ICI, à l'INGESTION (tranche 4.4) : ce qui
-  // est rangé dans le trait est déjà la pression effective, donc un trait posé
-  // ne bougera plus jamais si la courbe change. Identité par défaut = retour
-  // immédiat de l'argument, au bit près (cf. `pressure.ts`).
-  livePoints = [[e.clientX, e.clientY, shapePressure(e.pressure || 0.5)]]
+  // Le suivi de vitesse s'ouvre AVANT le premier point (4.5) : sans ça, le
+  // premier `facteurVitesse` du trait mesurerait le saut depuis la fin du trait
+  // PRÉCÉDENT — une vitesse énorme et fausse, pile au départ.
+  debutTrace(e.clientX, e.clientY, e.timeStamp)
+  // LES DEUX réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4 et 4.5) :
+  // ce qui est rangé dans le trait est déjà la grandeur définitive, donc un
+  // trait posé ne bougera plus jamais si l'un d'eux change. Tous deux neutres
+  // par défaut = retour immédiat de l'argument, au bit près (cf. `canalLargeur`).
+  livePoints = [[e.clientX, e.clientY, canalLargeur(e.pressure || 0.5, e.clientX, e.clientY, e.timeStamp)]]
   liveDirty = true
   quickShaped = false
   shapeState = null
@@ -3256,14 +3335,24 @@ surface.addEventListener('pointermove', (e) => {
   }
   const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : []
   if (coalesced.length > 0) {
-    // `shapePressure` sur CHAQUE échantillon coalescé, pas sur l'événement qui
-    // les porte : ce sont eux les points du trait (cf. le posé plus haut).
+    // Transformation sur CHAQUE échantillon coalescé, pas sur l'événement qui
+    // les porte : ce sont eux les points du trait (cf. le posé plus haut). Et
+    // chacun garde SON horodatage : les dater tous à l'instant du paquet
+    // écraserait la vitesse, qui est justement ce qu'on mesure (4.5).
     for (const ev of coalesced) {
-      livePoints.push([ev.clientX, ev.clientY, shapePressure(ev.pressure || 0.5)])
+      livePoints.push([
+        ev.clientX,
+        ev.clientY,
+        canalLargeur(ev.pressure || 0.5, ev.clientX, ev.clientY, ev.timeStamp),
+      ])
     }
     debug.sample(e, coalesced.length)
   } else {
-    livePoints.push([e.clientX, e.clientY, shapePressure(e.pressure || 0.5)])
+    livePoints.push([
+      e.clientX,
+      e.clientY,
+      canalLargeur(e.pressure || 0.5, e.clientX, e.clientY, e.timeStamp),
+    ])
     debug.sample(e, 1)
   }
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
@@ -3360,6 +3449,7 @@ function addStroke(
 function endStroke(): void {
   if (!drawing) return
   drawing = false
+  finTrace() // cf. `cancelStroke` : les deux sorties du trait le ferment
   if (livePoints.length > 0) {
     // Finaliser = compacter en Float32Array local, tesseller, AJOUTER à la
     // scène, à l'index spatial et à l'historique. Rien d'autre.
@@ -4513,6 +4603,11 @@ window.addEventListener('keydown', (e) => {
    * échantillonne. Sert aussi de déclaration d'état d'entrée à tout banc de
    * tracé (leçon n°67) : `identiteActive` dit si la courbe déforme. */
   pression: (cases?: number) => pressureSelfTest(cases),
+  /** Auto-test de la dynamique de vitesse (tranche 4.5) : le neutre doit rendre
+   * 1 EXACTEMENT quelle que soit la vitesse, les deux signes doivent amincir
+   * des bouts OPPOSÉS de la plage (parité handbook § 5.9), et le plancher doit
+   * tenir. Déclare aussi l'état d'entrée d'un banc de tracé (leçon n°67). */
+  dynamics: () => dynamicsSelfTest(),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */

@@ -1,5 +1,6 @@
 import { toggleStudio } from './brushstudio'
 import { setPressureTool } from './pressure'
+import { setDynamicsTool } from './dynamics'
 import type { BrushKind } from './types'
 
 /**
@@ -231,6 +232,11 @@ export class Tools {
   brushParams(): {
     size: number
     thinning: number
+    /** Réponse à la pression PROPRE à la brosse, indépendante du bouton
+     * on/off — `thinning` la met à 0 quand la pression est coupée, or c'est
+     * lui l'amplitude du canal de largeur. La dynamique de vitesse (4.5) a
+     * besoin de la valeur non annulée pour pouvoir s'exprimer sans pression. */
+    thinningBrosse: number
     alpha: number
     pressureOn: boolean
     streamline: number
@@ -246,6 +252,7 @@ export class Tools {
       return {
         size: s.size,
         thinning: s.pressure ? ERASER_DEF.thinning : 0,
+        thinningBrosse: ERASER_DEF.thinning,
         alpha: 1,
         pressureOn: s.pressure,
         streamline: s.streamline,
@@ -255,13 +262,14 @@ export class Tools {
       }
     }
     if (kind === 'lasso') {
-      return { size: 6, thinning: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, tip: 'round' }
+      return { size: 6, thinning: 0, thinningBrosse: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, tip: 'round' }
     }
     const s = this.settings[kind]
     const d = BRUSHES[kind]
     return {
       size: s.size,
       thinning: s.pressure ? d.thinning : 0,
+      thinningBrosse: d.thinning,
       alpha: s.opacity,
       pressureOn: s.pressure,
       streamline: s.streamline,
@@ -887,6 +895,7 @@ export class Tools {
     // pointeur de tableau, aucun recalcul : les tables ne se reconstruisent
     // qu'à l'édition de la courbe.
     setPressureTool(kind)
+    setDynamicsTool(kind) // même règle, même raison (4.5)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     this.topBrush.classList.toggle('actif', this.isBrush())

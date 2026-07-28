@@ -541,6 +541,15 @@ let profileMaxR = 0
  * `floorRadius = false` : ne pas appliquer le plancher dur de 0,05 px — réservé
  * au bakage, qui doit stocker le rayon à l'échelle 1 pour que le Thickness Lock
  * puisse le remettre à l'échelle au rendu.
+ *
+ * CONTRAT SUR LES POINTS, à ne pas resserrer sans raison : d'un tableau de
+ * tableaux, on ne lit QUE `p[0]`, `p[1]`, `p[2]` — ici comme dans
+ * `flattenPoints` et dans perfect-freehand. Tout ce qui suit est ignoré, et des
+ * points PLUS LONGS sont donc légitimes : le bloc d'essai du Brush Studio range
+ * des 4-uplets `(x, y, pression brute, horodatage)` pour pouvoir rejouer la
+ * VITESSE à chaque redessin (vague 4, tranches 4-5), et les passe tels quels
+ * quand aucun réglage d'entrée n'est actif. Un `Float32Array`, lui, reste
+ * strictement des triplets — c'est la forme rangée dans `StrokeRec.points`.
  */
 function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, floorRadius = true): number {
   let maxR = 0

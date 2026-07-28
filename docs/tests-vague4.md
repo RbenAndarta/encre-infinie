@@ -307,3 +307,86 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     change**, et c'est normal (pression simulée). À juger : faut-il l'écrire
     dans le panneau plus fort, ou étendre la courbe à la pression simulée
     dans une tranche ultérieure ?
+
+## Tranche 5 — Dynamique (la vitesse du geste change l'épaisseur)
+
+> Studio de brosse → section **Dynamique**. UN curseur, de −100 % à +100 %,
+> neutre au milieu. Contrairement à la courbe de pression, **celle-ci marche
+> AUSSI à la souris et au doigt** : la vitesse existe sans stylet. C'est donc la
+> tranche à tester des deux façons.
+>
+> Sens du réglage (c'est la parité Procreate, et elle surprend au début) : le
+> SIGNE ne dit pas « plus fin / plus épais », il dit **quel bout de la plage de
+> vitesse s'affine**. À droite, les gestes RAPIDES s'affinent. À gauche, ce sont
+> les LENTS. Le milieu ne fait rien du tout.
+
+1. **Le trait d'AVANT, d'abord.** Sans rien toucher, tracer quelques traits
+   habituels, vite et lentement. C'est la référence : **rien ne doit avoir
+   changé** (mesuré bit-identique au banc, mais c'est ta main qui tranche).
+2. **+100 % — le tracé « enlevé ».** Curseur à fond à DROITE, puis tracer un
+   geste qui part doucement et s'emballe : le début doit être plein, la fin
+   déliée. C'est le geste de calligraphie / de hachure rapide. **La question
+   qui compte : est-ce que ça arrive au bon MOMENT ?** Si le trait s'affine
+   trop tôt (dès qu'on bouge un peu) ou trop tard (seulement sur un geste
+   violent), c'est la vitesse de référence qu'il faut corriger — dis lequel
+   des deux, c'est un seul nombre dans le code.
+   **De COMBIEN ça s'affine, en px, à fond de curseur** (calculé, pas estimé —
+   le bout fin rapporté à la pleine largeur de la MÊME brosse) :
+
+   | brosse | plein | bout fin | reste |
+   |---|---|---|---|
+   | Pinceau (12 px) | 10,8 px | 1,97 px | 18 % |
+   | Stylo (6 px) | 4,8 px | 1,49 px | 31 % |
+   | Technique (5 px) | 3,75 px | 1,45 px | 39 % |
+   | Surligneur (22 px) | 15,95 px | 6,84 px | 43 % |
+   | Gomme (14 px) | 9,1 px | 5,24 px | 58 % |
+
+   **À juger, et c'est le point de fond** : à réglage ÉGAL l'effet est trois
+   fois plus marqué sur le Pinceau que sur la Gomme, parce que chaque brosse a
+   sa propre plage de largeur (son `thinning`) et que le curseur ne fait que la
+   parcourir. Est-ce que ça se ressent comme incohérent d'une brosse à l'autre ?
+   Si oui, il faudra normaliser l'amplitude par brosse — c'est un choix de
+   produit, pas un bug. Le trait ne peut jamais disparaître (le rayon plancher
+   vaut 1,2 px même au bout le plus fin).
+3. **−100 % — l'inverse.** Curseur à fond à GAUCHE : les gestes lents
+   deviennent fins, les gestes lancés restent pleins. Tracer une spirale qui
+   ralentit : elle doit s'affiner en ralentissant. À juger : est-ce que ce sens
+   sert à quelque chose pour toi, ou seul le premier a du sens ?
+4. **Les valeurs intermédiaires.** ±25 %, ±50 % : la progression doit être
+   régulière, sans palier ni saut. Un réglage qu'on ne sent qu'à fond serait
+   raté.
+5. **Le tremblement.** Tracer TRÈS lentement, en tremblant volontairement : le
+   trait ne doit pas se mettre à palpiter. La vitesse est lissée sur quelques
+   dizaines de millisecondes exprès ; si ça palpite quand même, dire à quel
+   régime — c'est cette constante-là qu'il faudra allonger.
+6. **Le départ.** Chaque trait démarre du côté « lent » du réglage (la pointe
+   est à l'arrêt au posé) : à +100 % il commence PLEIN, à −100 % il commence
+   FIN. Poser et repartir plusieurs fois : est-ce que ce départ est naturel, ou
+   faut-il une amorce ?
+7. **À la SOURIS et au DOIGT.** Le même réglage, tracé à la souris : il doit
+   agir pareil. C'est nouveau — la courbe de pression, elle, ne mord qu'au
+   stylet. Vérifier surtout que le trait à la souris ne s'est pas mis à
+   « respirer » bizarrement (avant cette tranche, la souris avait déjà une
+   simulation de pression par la vitesse, non réglable ; le curseur la remplace
+   dès qu'il n'est plus au neutre). **Si le trait souris te semble MOINS bon
+   qu'avant à réglage neutre, c'est un bug — dis-le.**
+8. **Avec la pression COUPÉE.** Éteindre « Pression → épaisseur » (section
+   Apple Pencil) et remettre la dynamique à +100 % : le trait doit continuer de
+   varier, mais **avec la vitesse seule**. C'est voulu. Sur le Stylo technique
+   (qui n'a jamais de pression), même test — à dire si une largeur variable y
+   est déplacée pour un outil « technique ».
+9. **Par brosse.** Régler le Pinceau à +100 %, passer au Stylo : le Stylo garde
+   SON réglage. Et le bloc d'essai se vide en changeant d'outil, comme avant.
+10. **Le bloc d'essai en DIRECT.** Tracer un trait qui accélère dans le bloc,
+    puis — sans retracer — tirer le curseur de dynamique : l'encre doit se
+    re-former sous le curseur, dans les deux sens. Remettre à 0 : on doit
+    retrouver **exactement** l'image de départ.
+11. **Ça survit au rechargement**, et **les traits déjà posés ne bougent
+    jamais** : poser un trait, changer le réglage, vérifier à l'œil que
+    l'ancien n'a pas bougé d'un pixel.
+12. **Vitesse → OPACITÉ : absente, et c'est écrit dans le panneau.** Procreate
+    l'a ; notre moteur rend un trait comme UN ruban à opacité unique, pas comme
+    une file de tampons, et faire varier l'opacité le long du ruban rouvrirait
+    les coutures de recouvrement des leçons 40-42. À arbitrer : est-ce un
+    manque ressenti ? Si oui, c'est un chantier (opacité par sommet + reprise du
+    compositing), pas un curseur.
