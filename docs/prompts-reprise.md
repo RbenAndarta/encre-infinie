@@ -38,6 +38,16 @@
 >    sur un autre calque »), le test de croisement des autres calques n'étant payé
 >    que sur le chemin d'échec.
 >
+> **Correctif du 2026-07-28 après son test** (commit 18d4e55, leçon n°69) : il a vu
+> un LISERÉ clair à la coupure — mon banc coupait des traits DROITS, le défaut
+> n'existe que si la brosse est plus ÉPAISSE que le rayon de courbure du tracé.
+> Cause : je PROJETAIS les sommets sur le plan, ce qui rentre le bord extérieur du
+> ruban. Ils GLISSENT désormais le long du cercle jusqu'à l'intersection
+> cercle ∩ plan, et les QUADS ne sont plus touchés du tout (un quad ne déborde
+> jamais à cause de la coupe — seulement par courbure, et cette encre lui
+> appartient). Mesuré : 8 px d'encre perdus → 4 px sur le cas extrême
+> (r/R = 0,89), trait droit inchangé, surligneur à la parité exacte.
+>
 > Vérifié aussi : `?legacy=1` identique ; 100 000 traits → relâché 11,4 ms et
 > première frame 47 ms, tous DEUX meilleurs qu'avant le diff (16,7 et 57,9 ms,
 > A/B avec le diff remisé) ; coût par frame tant que la sélection est affichée
