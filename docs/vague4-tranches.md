@@ -1,0 +1,49 @@
+# Vague 4 — Sensation & entrée pro : plan de tranches
+
+> **Régime spécial (décision Reda, 2026-07-28)** : la vague s'enchaîne en loop
+> AUTONOME. Pas d'arrêt pour test manuel entre les tranches — tous les tests
+> ressentis de Reda sont regroupés en FIN de vague (`gate-etape` global, liste
+> tenue dans `docs/tests-vague4.md`). Le filet technique par tranche reste
+> ENTIER : `docs/protocole-modif.md` (auto-checklist §2), `hot-path-guard`
+> BLOQUANT (relancer pour obtenir le verdict), banc mesuré, UN commit par
+> tranche sur `vague4-sensation`. **Rien ne touche `main` avant le feu vert
+> ressenti de fin de vague.**
+
+Périmètre-source : `docs/plan-vagues.md` § vague 4 + `docs/comparatif-procreate.md`
+(rangée vague 4 du §2, détails §1.1/§1.2/§1.3/§1.4). Ce fichier est l'état
+d'avancement VIVANT de la vague : mettre à jour la colonne Statut à chaque
+tranche committée.
+
+## Tranches, dans l'ordre
+
+| # | Tranche | Contenu | Statut |
+|---|---------|---------|--------|
+| 1 | Sidebar latérale | curseurs Taille (haut) / Opacité (bas) + bouton modifier + Annuler/Rétablir, appui long = rafale (~12-15/s, undo illimité conservé) | à faire |
+| 2 | Raccourcis complets | B/E/S/V/L/C, `[`/`]` paliers 1/5/10 %, flèches = nudge de sélection, panneau aide-mémoire `?` | à faire |
+| 3 | Brush Studio (coquille) | panneau 3 zones (liste réglages / propriétés / Drawing Pad d'essai) ; les réglages par brosse EXISTANTS re-logés dedans, pas un second état | à faire |
+| 4 | Pressure Graph | courbe de pression éditable par brosse + courbe GLOBALE en préférence ; s'insère dans le Studio | à faire |
+| 5 | Dynamics | vitesse→taille et vitesse→opacité par brosse | à faire |
+| 6 | Stabilisation | Motion Filtering (filtre de mouvement) EN PLUS du StreamLine, réglable par brosse | à faire |
+| 7 | Taper réglable | effilage des extrémités : longueur/asymétrie/pointe, par brosse | à faire |
+| 8 | Gomme pro | opacité de gomme + forme (parité « la gomme est une brosse », suite de la 4.1) | à faire |
+| 9 | Bibliothèque de brosses | sets (créer/renommer/réordonner), 4 presets par brosse, persistance | à faire |
+| 10 | QuickMenu radial | menu radial 6 actions configurables, geste d'ouverture + fermeture simple (règle UX Reda) | à faire |
+| 11 | Inertie du pan | lâcher = glisse amortie, calibrée sur EP | à faire |
+| 12 | Caméra pro | rotation du canvas (2 doigts + réinit), « fit » du contenu, indicateur Thickness Lock visible | à faire |
+| 13 | Tilt/azimut | inclinaison stylet → dynamique de brosse ; banc synthétique (le ressenti Wacom = fin de vague) | à faire |
+| 14 | Prédiction d'entrée | prédiction courte de la pointe + rétractation propre au vrai point (zone la plus minée : chemin chaud) | à faire |
+| 15 | Gestes utilitaires | scrub-clear (frotter = vider le calque), Ruler Snap | à faire |
+| 16 | Divergences EP | remettre au calibrage EP les écarts mesurés par l'audit (§1.2 du comparatif) | à faire |
+
+Ordre voulu : 1-2 = gains visibles immédiats ; 3 AVANT 4-7 (le Studio héberge
+leurs UI) ; 8-10 = systèmes d'UI ; 11-12 = caméra ; 13-14 = entrée avancée (le
+plus risqué en chemin chaud, en dernier pour ne pas fragiliser le reste de la
+vague) ; 15-16 = balayage final.
+
+## En fin de vague (dans la MÊME conversation avec Reda)
+
+1. `gate-etape` global : dérouler `docs/tests-vague4.md` en entier.
+2. Lui soumettre les arbitrages du comparatif §3 (A–H) — trois peuvent
+   rejoindre une « 4-bis » s'il les retient : A2 (largeur éditable, Width
+   Tool), C (lisser après coup), D (gomme par niveau de zoom).
+3. Merge de `vague4-sensation` sur `main` SEULEMENT après son « c'est bon ».
