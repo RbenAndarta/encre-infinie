@@ -1,3 +1,4 @@
+import { toggleStudio } from './brushstudio'
 import type { BrushKind } from './types'
 
 /**
@@ -51,6 +52,12 @@ const ERASER_DEF = { min: 6, max: 60, step: 1, def: 14, thinning: 0.3, taperStar
  * réellement produit un palier calculé sur la course d'un AUTRE outil. */
 const OPACITE_DEF = { min: 0.05, max: 1, step: 0.05 }
 
+/** Bornes du LISSAGE (StreamLine) — même règle qu'`OPACITE_DEF` : elles étaient
+ * écrites en dur sur le curseur du popover, donc invisibles à qui n'a pas le
+ * DOM sous les yeux. Le Brush Studio les demande ; deux littéraux auraient fait
+ * deux vérités. */
+const LISSAGE_DEF = { min: 0, max: 0.75, step: 0.05 }
+
 const NOMS: Record<ToolKind, string> = {
   pen: 'Stylo',
   paint: 'Pinceau',
@@ -75,6 +82,32 @@ interface BrushSettings {
   opacity: number
   pressure: boolean
   streamline: number
+}
+
+/** Une facette réglable de l'outil courant, telle que le Brush Studio la voit :
+ * ses bornes ET sa valeur, toutes deux tirées du MODÈLE. `actif` = faux quand
+ * l'outil courant n'a pas ce réglage (opacité de gomme, lasso). */
+export interface ToolFacet {
+  min: number
+  max: number
+  step: number
+  value: number
+  actif: boolean
+}
+
+/** Instantané complet de l'outil courant pour le Brush Studio. */
+export interface ToolFacets {
+  nom: string
+  size: ToolFacet
+  opacity: ToolFacet
+  streamline: ToolFacet
+  pressure: { value: boolean; actif: boolean }
+  /** Fuseaux d'extrémité, en px de dessin (réglables → tranche 4.7). */
+  taperStart: number
+  taperEnd: number
+  tip: 'round' | 'flat'
+  /** Mode de gomme, ou `null` si l'outil courant n'est pas la gomme. */
+  eraserMode: 'pixel' | 'stroke' | null
 }
 
 function defaultsFor(kind: BrushKind): BrushSettings {
@@ -106,13 +139,6 @@ export function togglePopover(id: (typeof POPOVERS)[number] | null): void {
     if (p === id) el.classList.toggle('ouvert')
     else el.classList.remove('ouvert')
   }
-  // Le bouton Modify de la sidebar montre si les réglages sont ouverts —
-  // depuis TOUTE entrée qui les ouvre ou les referme (bouton Brosses de la
-  // barre haute, Échap, changement de brosse), pas seulement depuis lui.
-  // Règle UX de Reda : jamais d'état sans indicateur.
-  document
-    .getElementById('btn-modify')
-    ?.classList.toggle('actif', document.getElementById('brosses')!.classList.contains('ouvert'))
 }
 
 /** Maintien d'Annuler/Rétablir = RAFALE (Procreate). ~13,3 coups/s : le pas de
@@ -378,9 +404,11 @@ export class Tools {
         onChange()
       }
     })
-    // Modify = ouvre/ferme les réglages de la brosse courante (le popover
-    // `brosses`, seul et même état que la barre haute — jamais une copie).
-    press(document.getElementById('btn-modify')!, () => togglePopover('brosses'))
+    // Modify = ouvre/ferme le BRUSH STUDIO (tranche 4.3), qui est désormais la
+    // maison des réglages de brosse. La bibliothèque (popover `brosses`, la
+    // grille des 4 brosses) reste sur le bouton Brosses de la barre haute :
+    // choisir et éditer sont deux gestes distincts, comme chez Procreate.
+    press(document.getElementById('btn-modify')!, () => toggleStudio())
 
     /**
      * Maintien = RAFALE façon Procreate : un coup au posé, puis ~13,3/s après
@@ -487,7 +515,12 @@ export class Tools {
       const b = document.createElement('button')
       b.textContent = BRUSHES[kind].label
       b.title = BRUSHES[kind].title
-      press(b, () => this.select(kind, onChange))
+      // Geste Procreate : la bibliothèque CHOISIT ; un second tap sur la brosse
+      // DÉJÀ active ouvre son éditeur (le Studio). Une entrée par intention.
+      press(b, () => {
+        if (this.tool === kind) toggleStudio()
+        else this.select(kind, onChange)
+      })
       grid.appendChild(b)
       this.brushButtons.set(kind, b)
     }
@@ -513,9 +546,9 @@ export class Tools {
     this.opacitySlider.max = String(OPACITE_DEF.max)
     this.opacitySlider.step = String(OPACITE_DEF.step)
     this.streamlineSlider = reglage('Lissage', 'StreamLine — lissage du tracé')
-    this.streamlineSlider.min = '0'
-    this.streamlineSlider.max = '0.75'
-    this.streamlineSlider.step = '0.05'
+    this.streamlineSlider.min = String(LISSAGE_DEF.min)
+    this.streamlineSlider.max = String(LISSAGE_DEF.max)
+    this.streamlineSlider.step = String(LISSAGE_DEF.step)
     this.sizeSlider.addEventListener('input', () => {
       const v = Number(this.sizeSlider.value)
       if (this.tool === 'eraser') this.eraserSettings.size = v
@@ -555,11 +588,7 @@ export class Tools {
       [this.eraserStrokeBtn, 'stroke'],
     ] as Array<[HTMLButtonElement, 'pixel' | 'stroke']>) {
       btn.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
-      press(btn, () => {
-        this.eraserMode = mode
-        this.refreshControls()
-        onChange()
-      })
+      press(btn, () => this.setEraserMode(mode))
     }
     this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)
     host.appendChild(this.eraserRow)
@@ -580,19 +609,7 @@ export class Tools {
     this.pressureBtn = document.createElement('button')
     this.pressureBtn.textContent = '✑ pression'
     this.pressureBtn.title = 'Pression → épaisseur (on/off)'
-    press(this.pressureBtn, () => {
-      if (this.tool === 'eraser') {
-        this.eraserSettings.pressure = !this.eraserSettings.pressure
-        this.refreshControls()
-        onChange()
-        return
-      }
-      if (!this.isBrush()) return
-      const kind = this.tool as BrushKind
-      this.settings[kind].pressure = !this.settings[kind].pressure
-      this.refreshControls()
-      onChange()
-    })
+    press(this.pressureBtn, () => this.togglePressure())
     pied.append(this.nameEl, pipetteBtn, this.pressureBtn)
     host.appendChild(pied)
 
@@ -753,6 +770,111 @@ export class Tools {
     p.el.style.display = 'none'
   }
 
+  /**
+   * ——— API du Brush Studio (vague 4, tranche 3) ———
+   *
+   * Le Studio ne stocke RIEN : il lit ici et il écrit ici. Un second jeu de
+   * valeurs à côté de `settings`/`eraserSettings` reproduirait exactement la
+   * faute que `sizeStep` avait commise sur les bornes — deux vérités qui
+   * divergent dès qu'un troisième chemin (raccourci, changement d'outil,
+   * chargement) touche l'une sans l'autre.
+   *
+   * `facets()` renvoie un objet RÉUTILISÉ : il est appelé à chaque `input` d'un
+   * curseur (jusqu'à ~120/s en glissement) et n'a aucune raison d'allouer. Ne
+   * pas en conserver la référence au-delà de la lecture.
+   */
+  private readonly facetes: ToolFacets = {
+    nom: '',
+    size: { min: 0, max: 1, step: 1, value: 0, actif: false },
+    opacity: { min: 0, max: 1, step: 1, value: 0, actif: false },
+    streamline: { min: 0, max: 1, step: 1, value: 0, actif: false },
+    pressure: { value: false, actif: false },
+    taperStart: 0,
+    taperEnd: 0,
+    tip: 'round',
+    eraserMode: null,
+  }
+
+  facets(): ToolFacets {
+    const f = this.facetes
+    const kind = this.tool
+    f.nom = NOMS[kind]
+    // Bornes lues sur le MODÈLE (`BRUSHES`/`ERASER_DEF`/`OPACITE_DEF`/
+    // `LISSAGE_DEF`), jamais sur un curseur : un curseur n'en est qu'un reflet,
+    // et l'interroger a réellement produit un palier calculé sur la course d'un
+    // AUTRE outil (cf. `sizeStep`).
+    const d = kind === 'eraser' ? ERASER_DEF : kind === 'lasso' ? null : BRUSHES[kind]
+    const s = kind === 'eraser' ? this.eraserSettings : kind === 'lasso' ? null : this.settings[kind]
+    f.size.actif = d !== null && s !== null
+    if (d !== null && s !== null) {
+      f.size.min = d.min
+      f.size.max = d.max
+      f.size.step = d.step
+      f.size.value = s.size
+    }
+    f.opacity.min = OPACITE_DEF.min
+    f.opacity.max = OPACITE_DEF.max
+    f.opacity.step = OPACITE_DEF.step
+    // opacité de gomme = tranche 4.8 (comme le curseur grisé de la sidebar)
+    f.opacity.actif = this.isBrush()
+    f.opacity.value = this.isBrush() ? this.settings[kind as BrushKind].opacity : 1
+    f.streamline.min = LISSAGE_DEF.min
+    f.streamline.max = LISSAGE_DEF.max
+    f.streamline.step = LISSAGE_DEF.step
+    f.streamline.actif = s !== null
+    f.streamline.value = s !== null ? s.streamline : 0
+    f.pressure.actif = s !== null
+    f.pressure.value = s !== null ? s.pressure : false
+    // Fuseaux et embout : constantes de la brosse (réglables → tranches 4.7 et
+    // au-delà). Mêmes formules qu'au `brushParams` qui les sert au moteur —
+    // le Studio en AFFICHE la valeur réelle, il ne la recalcule pas autrement.
+    const p = this.brushParams()
+    f.taperStart = p.taperStart
+    f.taperEnd = p.taperEnd
+    f.tip = p.tip
+    f.eraserMode = kind === 'eraser' ? this.eraserMode : null
+    return f
+  }
+
+  /** Écrit un réglage depuis le Studio, par le MÊME couple que les curseurs de
+   * la sidebar : modèle → `refreshControls` (tous les reflets) → moteur. */
+  setFacet(k: 'size' | 'opacity' | 'streamline', v: number): void {
+    if (k === 'opacity') {
+      if (!this.isBrush()) return
+      this.settings[this.tool as BrushKind].opacity = v
+    } else {
+      const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+      if (s === null) return
+      s[k] = v
+    }
+    this.refreshControls()
+    this.changed()
+  }
+
+  /** Pression → épaisseur. Sortie unique du bouton du popover ET du Studio. */
+  togglePressure(): void {
+    const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    if (s === null) return
+    s.pressure = !s.pressure
+    this.refreshControls()
+    this.changed()
+  }
+
+  setEraserMode(mode: 'pixel' | 'stroke'): void {
+    this.eraserMode = mode
+    this.refreshControls()
+    this.changed()
+  }
+
+  /** REFLETS externes du même modèle (Brush Studio) : `refreshControls` les
+   * appelle en fin de course. Un seul état, plusieurs reflets — jamais l'un qui
+   * recopie l'autre. Appelé une fois à l'inscription pour partir juste. */
+  onRefresh(fn: () => void): void {
+    this.reflets.push(fn)
+    fn()
+  }
+  private reflets: Array<() => void> = []
+
   private isBrush(): boolean {
     return this.tool !== 'eraser' && this.tool !== 'lasso'
   }
@@ -833,5 +955,9 @@ export class Tools {
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', s.pressure)
     }
+    // Reflets externes EN DERNIER : ils lisent `facets()`, donc le modèle, mais
+    // l'ordre garde la règle « le DOM local d'abord » et rend le coût du Studio
+    // strictement additif (il s'auto-court-circuite quand il est fermé).
+    for (const f of this.reflets) f()
   }
 }

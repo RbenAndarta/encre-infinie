@@ -28,6 +28,7 @@ import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel } from './layerpanel'
 import { Tools, togglePopover } from './tools'
 import { installAide, toggleAide, closeAide } from './aide'
+import { installStudio, closeStudio } from './brushstudio'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
@@ -4264,6 +4265,21 @@ app.ticker.add(() => {
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 
+/**
+ * BRUSH STUDIO (tranche 4.3) — la maison des réglages de brosse, cf.
+ * src/brushstudio.ts. Il ne reçoit AUCUN état : il lit et écrit le modèle de
+ * `tools`. Ses deux seuls crochets servent son bloc d'essai, et le premier est
+ * `makeBrush` LUI-MÊME — le constructeur unique du profil de trait du canvas.
+ * C'est ce qui rend l'essai fidèle par construction plutôt que par entretien
+ * (leçon n°66 : un drapeau de géométrie posé dans un seul constructeur sur deux
+ * se défait tout seul à la première recuisson).
+ */
+installStudio(tools, {
+  brush: (pointerType) => makeBrush(pointerType),
+  color: () => currentColor,
+  closePopovers: () => togglePopover(null),
+})
+
 // Sécurités navigateur (le wheel est géré par nav.ts).
 document.addEventListener('gesturestart', (e) => e.preventDefault())
 surface.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -4402,6 +4418,9 @@ window.addEventListener('keydown', (e) => {
     // L'aide-mémoire d'abord : Échap referme ce qui flotte PAR-DESSUS avant de
     // toucher au document (`closeAide` dit s'il avait quelque chose à fermer).
     if (closeAide()) return
+    // Puis le Brush Studio, même règle : un panneau modal se referme AVANT que
+    // la touche n'aille désélectionner quoi que ce soit derrière lui.
+    if (closeStudio()) return
     clearSelection()
     togglePopover(null)
     // Échap ferme TOUT état en attente : la pipette armée en est un, et le

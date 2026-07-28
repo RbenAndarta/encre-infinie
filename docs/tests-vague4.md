@@ -135,3 +135,110 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
    Échap, Suppr, espace+glisser, ⌘C/⌘X sur une sélection.
 10. **Le bandeau du bas a maigri** (il renvoie maintenant à `?`) : dire s'il
    manque quelque chose d'utile au quotidien.
+
+## Tranche 2bis / 2ter — les gestes qui restaient accrochés
+
+> Correctifs invisibles à l'œil : ils se voient à ce qui n'arrive PLUS.
+
+1. **Espace + glisser à la souris**, plusieurs fois, en relâchant tantôt sur le
+   canvas, tantôt AU-DESSUS d'un panneau. Après chaque lâcher, bouger la souris
+   sans rien tenir : la vue ne doit PLUS suivre. (Avant, elle pouvait rester
+   accrochée pour le reste de la session.)
+2. **Changer d'onglet EN TENANT la barre d'espace**, revenir, cliquer et tracer :
+   ça doit DESSINER, pas déplacer la vue. C'est le cas qui ne se répare qu'en
+   rechargeant la page, avant.
+3. **Carré de couleur du sélecteur** (le grand dégradé) : glisser dedans, sortir
+   du carré sans lâcher, lâcher dehors. Revenir bouger la souris au-dessus du
+   carré : la couleur ne doit PLUS suivre le curseur. Et le premier point du
+   glissement compte désormais dès le POSÉ (avant, il était perdu).
+4. **À deux doigts** (tablette) : un doigt tient le carré de couleur, l'autre
+   tape ailleurs dans le panneau — le premier garde la main, la couleur ne
+   saute pas.
+
+## Tranche 3 — Brush Studio (la coquille)
+
+> C'est une MAISON, pas encore des meubles : les réglages qui existaient déjà y
+> ont déménagé, et quatre sections annoncent « à venir » (les tranches 4 à 7 s'y
+> installeront). Ce qu'il faut juger ici : est-ce qu'on s'y retrouve, et est-ce
+> que le bloc d'essai dit la VÉRITÉ sur le trait.
+
+1. **Ouvrir / fermer.** Le bouton du MILIEU de la sidebar ouvre le Studio (il
+   s'allume) ; un second tap le referme. Puis Échap, puis la croix, puis un clic
+   n'importe où dehors — les quatre doivent fermer, et **le clic de fermeture ne
+   doit pas déposer de trait**. Enfin : ouvrir la bibliothèque de brosses (bouton
+   Brosses de la barre du haut) et **re-taper la brosse déjà active** → le Studio
+   s'ouvre. Taper une AUTRE brosse la choisit sans ouvrir le Studio.
+   ⚠️ **CHANGEMENT À JUGER** : le bouton du milieu ouvrait avant le petit
+   popover de réglages ; il ouvre maintenant le Studio. Le popover reste la
+   BIBLIOTHÈQUE (choisir sa brosse), sur le bouton Brosses. Dire si cette
+   séparation « choisir / éditer » est la bonne, ou si le popover doit
+   disparaître au profit du seul Studio.
+2. **Le bloc d'essai, à la Wacom.** Tracer dedans avec un DÉPART LENT puis en
+   accélérant : le trait doit avoir exactement l'allure de ce qu'on obtient sur
+   le canvas — même épaisseur, même réponse à la pression, mêmes bouts effilés.
+   **C'est le test le plus important de la tranche** : si l'essai ment, tout le
+   Studio ment. Comparer côte à côte : même geste dans le bloc, puis le même sur
+   le canvas à zoom 1.
+
+   > **CE QU'IL NE FAUT PAS JUGER SUR LE BLOC** (divergences ASSUMÉES, pas des
+   > bugs — le bloc est un canvas 2D séparé, il partage la géométrie du moteur,
+   > pas son rendu) :
+   > - **le lissé des bords** : le bloc s'appuie sur l'antialiasing du navigateur,
+   >   le canvas sur du MSAA. À très fort grossissement d'écran les bords peuvent
+   >   différer très légèrement. La FORME, elle, est la même — c'est elle qu'on juge.
+   > - **la superposition de DEUX traits d'essai** : dans le bloc ils s'empilent à
+   >   plat, sans la profondeur par `order` du moteur. Un surligneur qui en croise
+   >   un autre s'assombrira donc autrement que sur le canvas. En revanche, un
+   >   trait qui se recouvre LUI-MÊME (boucle, aller-retour) est correct : il ne
+   >   s'auto-assombrit pas, comme sur le canvas.
+   > - **le zoom** : le bloc est toujours à l'échelle 1. Il ne dit rien du LOD, ni
+   >   du verrou d'épaisseur, ni de ce qui se passe à ×40.
+   > - **la gomme** : le bloc montre la FORME de la gomme en gris, il ne simule
+   >   pas l'effacement (il n'y a rien à découvrir sous un bloc vierge).
+3. **Les réglages en DIRECT.** Tracer 2-3 traits dans le bloc, puis glisser
+   « Taille » : **les traits déjà tracés changent d'épaisseur sous les yeux**.
+   Idem avec « Opacité » et avec « Lissage » (section Stabilisation). Juger la
+   fluidité : est-ce que ça suit le doigt, ou est-ce que ça saccade ?
+4. **Une seule vérité.** Régler la taille DANS le Studio, le fermer : le curseur
+   du haut de la sidebar est déjà à la bonne valeur, et le trait suivant sur le
+   canvas a bien cette épaisseur. Inversement : bouger le curseur de la sidebar
+   (ou marteler `]`) pendant que le Studio est ouvert — son curseur suit. Rien
+   ne doit jamais afficher deux valeurs différentes.
+5. **Changer de brosse et d'outil.** Passer du stylo au surligneur : les bornes
+   de taille changent (2-12 px → 10-48 px) et **le bloc d'essai se vide** (il
+   montre la brosse qu'on édite). Passer à la GOMME : une section « Gomme »
+   apparaît dans la liste avec Pixel/Trait, et le bloc annonce « Forme de la
+   gomme » — l'essai s'y dessine en gris, c'est sa FORME qu'on regarde (une
+   gomme sur un bloc vierge n'effacerait rien de visible). Dire si c'est clair
+   ou déroutant.
+6. **Les sections « à venir ».** Les ouvrir toutes : Apple Pencil (4.4),
+   Dynamique (4.5), Stabilisation (4.6), Effilage (4.7). Chacune explique ce qui
+   arrive. Juger les NOMS et l'ORDRE de la liste (c'est la maison qu'on ne
+   rebâtira pas), et dire si des sections manquent ou sont de trop.
+7. **Lisibilité sur le MacBook Air.** Le panneau fait 880 × 520 px : les trois
+   colonnes tiennent-elles ? Le bloc d'essai est-il assez grand pour un vrai
+   geste ? Réduire la fenêtre puis l'agrandir, Studio ouvert : le bloc doit se
+   re-dimensionner sans se déformer.
+8. **Rien ne coûte quand c'est fermé.** Studio fermé, dessiner longuement et
+   regarder les fps (touche `d`) : rien ne doit avoir changé par rapport à
+   avant la tranche. C'est mesuré au banc (zéro rAF armé), mais le ressenti
+   reste le juge.
+8bis. **La PIPETTE, qui partage le bouton du milieu.** Elle vit toujours dans
+   la bibliothèque (« ⊙ pipette », à côté de « ✑ pression »). L'armer, puis :
+   le bouton du milieu porte un **cerclage** — bleu quand le Studio est fermé,
+   **blanc** quand il est ouvert (sur le fond bleu du bouton allumé). Vérifier
+   qu'on le voit dans les deux cas. Puis Échap : il ferme le Studio **sans**
+   désarmer la pipette ; un second Échap la désarme. Enfin, Studio ouvert et
+   pipette armée, cliquer sur le canvas : le premier clic **ferme le Studio et
+   ne prélève pas** (c'est le filet du clic dehors, comme pour l'aide-mémoire) —
+   le second prélève. Dire si ce double clic surprend.
+   ⚠️ **Défaut PRÉ-EXISTANT mesuré au passage** (pas dû à cette tranche) : le
+   *curseur de pipette* sur le canvas disparaît dès le premier mouvement de
+   souris au-dessus du canvas — Pixi réécrit le curseur de sa toile. Les deux
+   autres indicateurs (cerclage + bouton allumé) survivent, donc la pipette
+   reste repérable et annulable, mais l'indice le plus direct s'éteint. À
+   corriger séparément si ça gêne.
+9. **Deux mains.** Studio ouvert : tracer dans le bloc d'essai d'une main et
+   poser/relâcher un doigt ailleurs dans le panneau de l'autre — l'essai en
+   cours ne doit pas être coupé, et le second doigt ne doit pas en commencer un
+   deuxième.

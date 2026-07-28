@@ -867,6 +867,184 @@
         font-size: 11px;
         color: var(--texte-doux);
       }
+      /* ————— Brush Studio (vague 4, tranche 3) : l'éditeur de brosse à
+         3 zones de Procreate — sections à gauche, propriétés au centre,
+         bloc-notes d'essai à droite. Coquille écrite en dur, remplie par
+         src/brushstudio.ts. ————— */
+      #studio {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: min(880px, calc(100vw - 32px));
+        height: min(520px, calc(100vh - 96px));
+        background: var(--charbon);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        color: var(--texte);
+        box-shadow: 0 18px 54px rgba(0, 0, 0, 0.5);
+        z-index: 60;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      #studio.ouvert {
+        display: flex;
+      }
+      #studio .studio-barre {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--bord);
+        flex: none;
+      }
+      #studio .studio-titre {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      #studio .studio-titre span {
+        color: var(--texte-doux);
+        font-weight: 400;
+      }
+      #studio-fermer {
+        background: var(--surface);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        width: 26px;
+        height: 26px;
+        font-size: 14px;
+        line-height: 1;
+      }
+      #studio .studio-corps {
+        display: grid;
+        grid-template-columns: 176px 1fr 344px;
+        flex: 1;
+        min-height: 0;
+      }
+      #studio .studio-sections {
+        border-right: 1px solid var(--bord);
+        padding: 8px;
+        overflow: auto;
+      }
+      #studio .studio-sections button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 7px 9px;
+        margin-bottom: 2px;
+        font-size: 12px;
+        color: var(--texte-doux);
+      }
+      #studio .studio-sections button:hover {
+        background: var(--surface);
+      }
+      #studio .studio-sections button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      #studio .studio-sections button .a-venir {
+        float: right;
+        font-size: 10px;
+        opacity: 0.7;
+      }
+      #studio .studio-reglages {
+        padding: 12px 14px;
+        overflow: auto;
+      }
+      #studio .studio-reglages h3 {
+        margin: 0 0 2px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--texte-doux);
+      }
+      #studio .studio-intro {
+        margin: 0 0 12px;
+        font-size: 11px;
+        color: var(--texte-doux);
+        line-height: 1.5;
+      }
+      #studio .reglage {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 0;
+      }
+      #studio .reglage label {
+        width: 96px;
+        font-size: 11px;
+        color: var(--texte-doux);
+      }
+      #studio .reglage input[type='range'] {
+        flex: 1;
+        accent-color: var(--accent);
+        margin: 0;
+      }
+      #studio .reglage .valeur {
+        width: 56px;
+        text-align: right;
+        font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      #studio .reglage button {
+        padding: 4px 10px;
+        background: var(--surface);
+        border: 1px solid var(--bord);
+        font-size: 12px;
+      }
+      #studio .reglage button.actif {
+        background: var(--accent);
+        border-color: transparent;
+        color: #fff;
+      }
+      #studio .lecture {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--texte-doux);
+        margin: 7px 0;
+      }
+      #studio .lecture b {
+        color: var(--texte);
+        font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 400;
+      }
+      /* `studio-pad-cadre` (le conteneur) et `studio-pad` (la TOILE) : deux noms
+         distincts. Un `.studio-pad` de classe à côté d'un `#studio-pad` d'id
+         désignait deux choses différentes à une lettre près. */
+      #studio .studio-pad-cadre {
+        border-left: 1px solid var(--bord);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      #studio .studio-pad-barre {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        font-size: 11px;
+        color: var(--texte-doux);
+        flex: none;
+      }
+      #studio .studio-pad-barre button {
+        padding: 3px 9px;
+        background: var(--surface);
+        border: 1px solid var(--bord);
+        font-size: 11px;
+      }
+      #studio-pad {
+        flex: 1;
+        min-height: 0;
+        margin: 0 10px 10px;
+        border-radius: 8px;
+        background: #f7f5f0;
+        touch-action: none;
+        cursor: crosshair;
+        display: block;
+      }
       #debug {
         position: fixed;
         top: 52px;
@@ -1070,6 +1248,27 @@
             <dd>Overlay de diagnostic</dd>
           </dl>
         </section>
+      </div>
+    </div>
+    <!-- Brush Studio (vague 4, tranche 3) : la MAISON des réglages de brosse.
+         Coquille en dur (3 zones), garnie par src/brushstudio.ts ; les tranches
+         4 à 7 y emménagent. Quatre sorties : la croix, Échap, un clic dehors,
+         et le bouton « modifier » de la sidebar (2e tap = ferme). -->
+    <div id="studio">
+      <div class="studio-barre">
+        <div class="studio-titre">Studio de brosse — <span id="studio-outil"></span></div>
+        <button id="studio-fermer" title="Fermer (Échap)">×</button>
+      </div>
+      <div class="studio-corps">
+        <nav class="studio-sections" id="studio-sections"></nav>
+        <div class="studio-reglages" id="studio-reglages"></div>
+        <div class="studio-pad-cadre">
+          <div class="studio-pad-barre">
+            <span>Bloc d'essai — trace ici</span>
+            <button id="studio-pad-vider" title="Effacer le bloc d'essai">Effacer</button>
+          </div>
+          <canvas id="studio-pad"></canvas>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

@@ -10,6 +10,8 @@
  * sur une zone de dessin (cf. son `pointer-events: none` dans index.html).
  */
 
+import { closeStudio } from './brushstudio'
+
 let el: HTMLDivElement | null = null
 /** Miroir de la classe `ouvert`, tenu ICI : le filtre du clic dehors s'exécute
  * au posé de CHAQUE trait, il ne doit pas coûter une lecture du DOM. */
@@ -27,6 +29,12 @@ export function closeAide(): boolean {
 export function toggleAide(): void {
   if (el === null) return
   if (closeAide()) return
+  // Exclusion mutuelle des panneaux PLEINS (cf. le symétrique dans
+  // `toggleStudio`) : même `z-index`, tous deux opaques — celui qui s'ouvre
+  // ferme l'autre, sans quoi le premier resterait ouvert DERRIÈRE, sans
+  // indicateur. Cycle d'imports assumé et sûr : rien n'est appelé pendant
+  // l'évaluation des modules, les deux fonctions sont hoistées.
+  closeStudio()
   ouvert = true
   el.classList.add('ouvert')
 }
