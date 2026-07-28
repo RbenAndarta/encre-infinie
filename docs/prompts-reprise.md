@@ -1,87 +1,60 @@
-# Prompt de reprise — finir le cutter, puis enchaîner les vagues
+# Prompt de reprise — audit de parité, puis les vagues 4 → 5 → 6
 
-> Mis à jour **2026-07-27** après le test manuel de Reda sur le cutter.
-> Après un `/clear` : dire « exécute docs/prompts-reprise.md ». CLAUDE.md + la
-> mémoire projet se rechargent tout seuls ; le reste est dans les docs.
-> Réglages conseillés pour cette reprise : `opus[1m]`, effort `high`, mode
-> `auto`. Sous-agents `general-purpose` pour l'audit de parité (contexte
-> jetable), `hot-path-guard` bloquant avant chaque commit touchant `src/`.
+> Mis à jour **2026-07-28**. Après un `/clear` : dire « exécute
+> docs/prompts-reprise.md ». CLAUDE.md + la mémoire projet se rechargent tout
+> seuls ; le reste est dans les docs.
+> Réglages conseillés : `opus[1m]`, effort `high`, mode `auto`. Sous-agents
+> `general-purpose` pour l'audit de parité (contexte jetable, en parallèle),
+> `hot-path-guard` BLOQUANT avant chaque commit touchant `src/`.
 
-## ⏭️ À EXÉCUTER MAINTENANT (2026-07-27) — 4 étapes, dans cet ordre
+## ⏭️ À EXÉCUTER MAINTENANT (2026-07-28)
 
-### ÉTAPE 1 — Finir l'outil CUTTER — **LIVRÉE, EN ATTENTE DU TEST DE REDA**
+### ÉTAPE 1 — CUTTER : ✅ FAIT, TESTÉ, **PARQUÉ À LA FIN DU PROJET**
 
-> **FAIT le 2026-07-27** (branche `outil-cutter`). Les trois défauts sont
-> corrigés et MESURÉS ; leçons **65 à 68** ajoutées. Ce qu'il faut savoir avant
-> de le lui faire tester :
->
-> 1. **Coupe NETTE** : le bout coupé est TRANCHÉ par le plan de coupe (0 encre
->    jusqu'à x=398, pleine hauteur à x=400 sur une brosse de rayon 21), et la
->    coupe reste INVISIBLE quand les morceaux ne bougent pas (0 px différent sur
->    9 600, avant ET après un aller-retour de zoom). Deux fausses pistes payées :
->    supprimer le disque de bout ne fait RIEN (leçon 65), et le second
->    constructeur d'options de tessellation défaisait le correctif à la première
->    recuisson (leçon 66). **Réservé à l'encre OPAQUE** (`BrushOptions.netCut`) :
->    sur du translucide, trancher la géométrie ouvre une couture claire mesurée
->    (1 264 px contre 155) — le translucide garde donc EXACTEMENT le rendu
->    d'avant, arrondi compris. **À faire arbitrer par Reda** (leçon 68).
-> 2. **Lecture PERSISTANTE** : plus d'éclair de 600 ms. Les morceaux sont
->    SÉLECTIONNÉS (donc manipulables tout de suite, comme le couteau
->    d'Illustrator) et la ligne de coupe reste en POINTILLÉS, ancrée au monde —
->    la signalétique du lasso, pas une troisième langue. Mesuré : vivant après
->    1 300 ms RÉELLES, collé au dessin au pixel après un pan de 70 px, effacé par
->    Échap / changement d'outil / geste suivant (dès le POSÉ). ⚠️ La TEINTE de
->    sélection, elle, est quasi invisible sur de l'encre opaque (0,45 → 251/255) —
->    défaut PRÉ-EXISTANT du lasso comme de la lame (leçon 67), à arbitrer.
-> 3. **Portée = calque ACTIF seul** : prouvé (lame à travers deux calques → seul
->    l'actif est tranché) et l'échec NOMME la portée (« N traits traversés sont
->    sur un autre calque »), le test de croisement des autres calques n'étant payé
->    que sur le chemin d'échec.
->
-> **Correctif du 2026-07-28 après son test** (commit 18d4e55, leçon n°69) : il a vu
-> un LISERÉ clair à la coupure — mon banc coupait des traits DROITS, le défaut
-> n'existe que si la brosse est plus ÉPAISSE que le rayon de courbure du tracé.
-> Cause : je PROJETAIS les sommets sur le plan, ce qui rentre le bord extérieur du
-> ruban. Ils GLISSENT désormais le long du cercle jusqu'à l'intersection
-> cercle ∩ plan, et les QUADS ne sont plus touchés du tout (un quad ne déborde
-> jamais à cause de la coupe — seulement par courbure, et cette encre lui
-> appartient). Mesuré : 8 px d'encre perdus → 4 px sur le cas extrême
-> (r/R = 0,89), trait droit inchangé, surligneur à la parité exacte.
->
-> Vérifié aussi : `?legacy=1` identique ; 100 000 traits → relâché 11,4 ms et
-> première frame 47 ms, tous DEUX meilleurs qu'avant le diff (16,7 et 57,9 ms,
-> A/B avec le diff remisé) ; coût par frame tant que la sélection est affichée
-> 2,66 ms contre 1,28 (43 morceaux) — dans le budget, à surveiller.
+Verdict de Reda le 2026-07-28 : « tous les tests sont ok sauf un petit bug »
+(le liseré à la coupure, corrigé le jour même), puis **« on reviendra sur le
+cutter en fin de projet »**.
 
-Trois défauts constatés par Reda à son test manuel. **Périmètre : ces trois
-points, rien d'autre.** Ne refonds ni le lasso ni la sélection.
+**NE PAS Y RETOURNER, ET NE PAS MERGER.** La branche `outil-cutter` garde ses
+6 commits ; `main` ne bouge pas. Ce qui est dedans, pour mémoire :
 
-1. **La coupe laisse un ARRONDI** à l'endroit tranché ; il veut une coupure
-   NETTE, droite. `splitStroke` passe pourtant déjà `capStart`/`capEnd` aux
-   morceaux exactement pour ça — trouver pourquoi l'embout reste rond et
-   corriger. Le tracé doit respecter le trait fait à la Wacom, à la pointe.
-2. **Ce qui vient d'être coupé n'est visible que 600 ms** (`cutFlash`). Il le
-   veut PERSISTANT : on voit ce qu'on a coupé jusqu'à ce qu'on change d'outil
-   ou qu'on fasse un autre geste. Reprendre la signalétique de la SÉLECTION
-   plutôt que d'inventer une troisième langue visuelle.
-3. **La PORTÉE revient au CALQUE ACTIF SEUL.** Reda annule sa décision du matin
-   (« tout ce qui est visible ») : on ne tranche que le calque sur lequel on
-   travaille, comme le dessin et la gomme. Le message d'échec doit le dire.
+1. **Coupe NETTE** sur l'encre OPAQUE : le disque d'un bout coupé est clippé
+   LE LONG DU CERCLE jusqu'à l'intersection cercle ∩ plan (jamais projeté — c'est
+   la leçon n°69), et les QUADS ne sont jamais touchés (un quad ne déborde pas à
+   cause de la coupe, seulement par courbure, et cette encre lui appartient).
+   Mesuré : 0 encre jusqu'à x=398 et pleine hauteur à x=400 ; coupe INVISIBLE en
+   place, 0 px sur 9 600, avant ET après recuisson.
+2. **Lecture PERSISTANTE** : l'éclair de 600 ms est mort. Les morceaux sont
+   SÉLECTIONNÉS (bandes de gomme comprises — leçon n°53) et la ligne de coupe
+   reste en pointillés, ancrée au monde. Effacée par Échap, changement d'outil,
+   ou le geste suivant dès le POSÉ.
+3. **Portée = calque ACTIF seul**, et l'échec la NOMME (« des traits traversés
+   sont sur un autre calque »), le test des autres calques n'étant payé que sur
+   le chemin d'échec, borné (2 trouvés / 300 examinés, troncature journalisée).
 
-`docs/protocole-modif.md` obligatoire (auto-checklist §2, `hot-path-guard`
-BLOQUANT avant commit, banc au pixel sur `?seed=1` ET `?legacy=1`). Puis skill
-`gate-etape`.
+Vérifié : `?legacy=1` identique ; 8 zooms jusqu'à ×1,7·10⁷ (encre d'une seule
+teinte de part et d'autre de la coupure à tous les paliers) ; point à cheval
+×1 → ×4096 bit-identique ; 100 000 traits → relâché 11,4 ms et première frame
+47 ms, tous deux MEILLEURS qu'avant le diff. Trois passes de garde adverse :
+11 constats fondés, 2 faux positifs réfutés par citation.
 
-### ÉTAPE 2 — Consigner la dette (après le feu vert de Reda sur l'étape 1)
+**Ce qui reste ouvert est écrit dans `docs/plan-vagues.md` § vague 6** (dette du
+trio cutter + lasso + sélection), avec deux ARBITRAGES qui attendent Reda :
+- **surligneur tranché** : le tranchage y ouvre une couture claire (1 264 px
+  contre 155), donc `netCut` est réservé à l'opaque et un surligneur coupé garde
+  son arrondi ;
+- **teinte de sélection** quasi invisible sur de l'encre opaque (0,45 → 251/255),
+  défaut PRÉ-EXISTANT du lasso autant que de la lame.
+Et un résidu mesuré : **4 px** de liseré sur le cas extrême (brosse plus épaisse
+que le rayon de courbure du tracé).
 
-Le trio **CUTTER + LASSO + SÉLECTION est à retravailler ENSEMBLE**, et c'est
-déjà le périmètre de la **vague 6**. L'écrire dans `docs/plan-vagues.md` (§
-vague 6) et dans la mémoire projet : comportement du cutter à revoir « comme le
-lasso », coupe qui respecte le tracé à la pointe, lecture visuelle persistante —
-et la sélection partielle vectorielle (3F.1, leçon n°56) qui y revient aussi.
-Merge de `outil-cutter` sur `main` après son feu vert.
+### ÉTAPE 2 — Consigner la dette : ✅ FAIT (2026-07-28)
 
-### ÉTAPE 3 — Audit de parité AVANT de reprendre les vagues
+Écrite dans `docs/plan-vagues.md` § vague 6 (cinq points chiffrés) et dans le
+« CAP ACTUEL » de CLAUDE.md. Pas de merge : décision de Reda, le cutter se reprend
+en fin de projet, avec le lasso et la sélection.
+
+### ÉTAPE 3 — Audit de parité AVANT de reprendre les vagues ⬅️ **COMMENCER ICI**
 
 Déléguer à des sous-agents (contexte jetable, en parallèle) la vérification des
 features attendues pour un outil COMPLET, en croisant **trois** références :

@@ -61,6 +61,34 @@ nœuds (bleu scale / vert rotation), Freeform/Uniform/Distort (Warp mesh
 plus tard), snapping bleu (calques) / jaune (canvas), magnétisme 15°,
 Flip H/V, Rotate 45°, Fit to Screen, angle numérique.
 
+### Dette PARQUÉE ICI — le trio CUTTER + LASSO + SÉLECTION (décision Reda 2026-07-28)
+
+Le cutter est **livré, testé par Reda, et parqué à la FIN DU PROJET** : branche
+`outil-cutter` (6 commits, **NON mergée**, `main` reste au dernier état validé).
+Ses trois défauts du 2026-07-27 sont corrigés et mesurés, mais le trio ne se
+retravaille qu'ENSEMBLE, et c'est ici que ça se passe :
+
+- **coupe NETTE d'un bout tranché** : faite pour l'encre OPAQUE (clip du disque
+  le long du cercle ∩ plan, leçon n°69). **Résidu mesuré : 4 px** sur le cas
+  extrême (brosse plus épaisse que le rayon de courbure) — le bord extérieur d'un
+  ruban qui se recouvre lui-même n'est pas entièrement porté par les disques. Le
+  fermer demande de clipper les QUADS par appartenance, pas par plan ;
+- **encre TRANSLUCIDE** : le tranchage y ouvre une couture claire (1 264 px
+  contre 155), donc `netCut` est réservé à l'opaque et un surligneur coupé garde
+  son arrondi. **À arbitrer avec Reda** (leçon n°68) ;
+- **teinte de sélection quasi invisible sur de l'encre opaque** dans le chemin
+  chunké (0,45 → 251/255) : défaut PRÉ-EXISTANT qui touche le LASSO autant que la
+  lame, donc à traiter avec la refonte de la sélection (leçon n°67) ;
+- **manipuler le résultat exige de changer d'outil** (la branche `cut` du
+  pointerdown précède celle du lasso, seule à porter le hit-test de la boîte) :
+  à revoir quand les modes de sélection arrivent ;
+- **frontière reconstruite à chaque frame** sans mémo de repère écran (~0,15 à
+  0,5 ms/frame tant qu'une sélection vit) et `segLineCrossings` qui alloue et trie
+  par segment : les deux touchent le chemin PARTAGÉ avec le lasso, donc ils se
+  corrigent avec lui ;
+- **sélection PARTIELLE vectorielle** (3F.1 revertée, leçon n°56) revient ici
+  aussi, et **Clipper2** reste le candidat pour les booléens.
+
 ## Vague 7 — Gallery, format natif & multi-pages
 
 Écran Gallery (grille de projets, Stacks, select mode + actions en lot) ;
