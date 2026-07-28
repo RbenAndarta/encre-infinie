@@ -97,7 +97,11 @@ export function installNavigation(
       panPointer = e.pointerId
       lastPX = e.clientX
       lastPY = e.clientY
-      surface.setPointerCapture(e.pointerId)
+      try {
+        surface.setPointerCapture(e.pointerId)
+      } catch {
+        // pointeur déjà relâché (stylet sorti de proximité, événement synthétique)
+      }
       e.preventDefault()
       return
     }

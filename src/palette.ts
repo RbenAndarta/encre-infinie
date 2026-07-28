@@ -204,7 +204,11 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
   sv.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     svDrag = true
-    sv.setPointerCapture(e.pointerId)
+    try {
+      sv.setPointerCapture(e.pointerId)
+    } catch {
+      // pointeur déjà relâché (événement synthétique, stylet sorti)
+    }
     svPick(e)
   })
   sv.addEventListener('pointermove', (e) => {
