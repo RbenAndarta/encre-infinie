@@ -252,11 +252,19 @@ let moveStarted = false
 /** Seuil de VRAI déplacement, px ÉCRAN (les deux membres de la comparaison
  * sont des `clientX/Y`) — plancher partagé avec la gomme au trait. */
 const DRAG_EPS_PX = 6
-/** Pointeur PROPRIÉTAIRE du geste de sélection en cours (`-1` = aucun).
+/** Pointeur PROPRIÉTAIRE du geste EN COURS, quel qu'il soit (`-1` = aucun).
  * Multi-touch : un second doigt (pan à deux doigts, tap undo) ne pilote pas et
  * ne termine pas le geste du premier — sans ce filtre, `movingSel` retombait au
  * PREMIER doigt relâché et `nav.ts` lisait `gestureActive()` déjà faux au
- * second (leçon n°55 : plusieurs gestes concurrents, une seule surface). */
+ * second (leçon n°55 : plusieurs gestes concurrents, une seule surface).
+ *
+ * INVARIANT (tranche 1bis) : il couvre désormais les CINQ drapeaux de
+ * `gestureActive`, pas seulement les trois du lasso. `drawing` et `erasing`
+ * partaient sans propriétaire, si bien que le filet `window.pointerup` prenait
+ * le relâché de N'IMPORTE QUEL doigt sur N'IMPORTE QUEL élément d'interface
+ * pour la fin du trait et le TRONQUAIT (mesuré : 9 points au lieu de 17).
+ * Tout nouveau chemin qui lève un de ces drapeaux DOIT le renseigner — c'est la
+ * leçon n°49 appliquée au porteur lui-même. */
 let gesturePointer = -1
 
 /**
@@ -2795,6 +2803,7 @@ surface.addEventListener('pointerdown', (e) => {
 
   if (tools.tool === 'eraser' && tools.eraserMode === 'stroke') {
     erasing = true
+    gesturePointer = e.pointerId // porteur du geste (1bis) — cf. `gesturePointer`
     eraseHits = []
     lastEraseX = e.clientX
     lastEraseY = e.clientY
@@ -2860,6 +2869,7 @@ surface.addEventListener('pointerdown', (e) => {
   // brosses — et GOMME PIXEL (même chemin de tracé, aperçu sur le mesh
   // transparent à écriture de profondeur ; QuickShape valable aussi)
   drawing = true
+  gesturePointer = e.pointerId // porteur du geste (1bis) — cf. `gesturePointer`
   liveIsErase = tools.tool === 'eraser'
   // Alpha Lock du calque actif capturé au départ du trait ; l'aperçu live
   // est masqué pareil (même blend custom) — pas de saut au lâcher
@@ -3240,16 +3250,32 @@ window.addEventListener('blur', () => {
 window.addEventListener('pointerup', (e) => {
   // Relâché AILLEURS que sur le canvas (l'UI DOM, une marge) : le canvas a son
   // propre chemin, complet, et la capture y ramène les événements normaux.
-  if (e.target === surface || !gestureActive()) return
-  // Le relâché d'un AUTRE pointeur que celui qui pilote ne termine rien : même
-  // filtre que les deux chemins du canvas (`pointermove` et `pointerup`), qui
-  // le portent déjà. Sans lui, taper un bouton de la sidebar avec un second
-  // doigt pendant qu'on glisse la sélection ramenait celle-ci à son point de
-  // départ EN PLEIN GESTE, et le glissement continuait dans le vide.
-  // `gesturePointer === -1` = aucun propriétaire (lasso en tracé) : le filet
-  // doit alors jouer normalement.
-  if (gesturePointer !== -1 && e.pointerId !== gesturePointer) return
-  abortGestures()
+  if (e.target !== surface) {
+    // Le relâché d'un AUTRE pointeur que celui qui pilote ne termine rien : même
+    // filtre que les deux chemins du canvas (`pointermove` et `pointerup`), qui
+    // le portent déjà. Sans lui, taper un bouton de la sidebar avec un second
+    // doigt pendant qu'on glisse la sélection ramenait celle-ci à son point de
+    // départ EN PLEIN GESTE, et le glissement continuait dans le vide — et,
+    // depuis la 1bis, taper N'IMPORTE QUEL bouton pendant un TRAIT le tronquait
+    // (le porteur n'existait que pour le lasso : `gesturePointer` valait -1 en
+    // dessin, donc le filtre ne filtrait rien).
+    //
+    // Le repli `gesturePointer === -1` reste, et il est volontaire : si un futur
+    // chemin levait un drapeau sans se déclarer porteur, comparer à -1 ne
+    // matcherait AUCUN pointeur réel et le geste resterait bloqué pour la
+    // session (⌘Z mort en silence) — soit le pire des deux échecs. On retombe
+    // donc sur l'ancien comportement, qui privilégie le nettoyage.
+    if (gestureActive() && (gesturePointer === -1 || e.pointerId === gesturePointer)) {
+      abortGestures()
+    }
+  }
+  // PROPRIÉTÉ RENDUE, déduite de la vérité — même règle qu'au canvas : plus
+  // aucun drapeau levé ⇒ plus de porteur. HYGIÈNE, pas correctif : un porteur
+  // périmé n'était lu nulle part (tous ses lecteurs sont gardés par
+  // `gestureActive`, et le prochain `pointerdown` l'écrase). Elle est là pour
+  // que l'état affiché par l'overlay debug ne mente pas, et pour qu'un futur
+  // lecteur non gardé ne trouve pas un porteur fantôme.
+  if (!gestureActive()) gesturePointer = -1
 })
 
 // Re-tessellation paresseuse (LOD) des traits montés, budget 2/frame.
@@ -3965,6 +3991,9 @@ app.ticker.add(() => {
       (lassoActive ? 4 : 0) |
       (movingSel ? 8 : 0) |
       (xforming ? 16 : 0),
+    // Le PORTEUR, à côté de son masque : c'est ce qui rend l'invariant de la
+    // 1bis lisible à l'œil (« geste actif ⇒ porteur renseigné »).
+    gesturePointer,
   })
 })
 

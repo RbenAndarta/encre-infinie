@@ -13,11 +13,16 @@ function formatZoom(zoom: number): string {
  * `DebugFrameInfo.gesture`. */
 const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation']
 
-function formatGesture(mask: number): string {
-  if (mask === 0) return 'aucun'
+function formatGesture(mask: number, porteur: number): string {
+  if (mask === 0) return porteur === -1 ? 'aucun' : `aucun (porteur périmé @${porteur})`
   const out: string[] = []
   for (let i = 0; i < GESTES.length; i++) if (mask & (1 << i)) out.push(GESTES[i]!)
-  return `${out.join('+')} (⌘Z verrouillé)`
+  // Contrat de la tranche 1bis : tout geste actif a un pointeur PORTEUR. Un
+  // geste sans porteur n'est pas cosmétique — c'est le repli du filet
+  // `window.pointerup`, qui redevient alors avortable par n'importe quel doigt
+  // (le trait se coupe sur un tap d'interface). D'où le `@!` bien visible.
+  const p = porteur === -1 ? '@! SANS PORTEUR' : `@${porteur}`
+  return `${out.join('+')} ${p} (⌘Z verrouillé)`
 }
 
 export interface DebugFrameInfo {
@@ -36,6 +41,12 @@ export interface DebugFrameInfo {
    * dans le ticker. C'est l'INDICATEUR du verrou undo/redo : un geste bloqué se
    * voit ici au lieu de rendre ⌘Z muet en silence. */
   gesture: number
+  /** Pointeur PORTEUR du geste (`gesturePointer` de main.ts, `-1` = aucun).
+   * Un ENTIER, pour la même raison que `gesture` : construit à chaque frame,
+   * jamais formaté hors overlay visible. Rend OBSERVABLE l'invariant de la
+   * tranche 1bis — « geste actif ⇒ porteur renseigné » — dont la violation
+   * n'a aucun autre symptôme visible qu'un trait qui se coupe. */
+  gesturePointer: number
 }
 
 export class DebugOverlay {
@@ -80,7 +91,7 @@ export class DebugOverlay {
       `tick       ${info.tickMs.toFixed(2)} ms\n` +
       `zoom       ×${formatZoom(info.zoom)}\n` +
       `verrou ép. ${info.thicknessLock ? 'ON' : 'off'}\n` +
-      `geste      ${formatGesture(info.gesture)}\n` +
+      `geste      ${formatGesture(info.gesture, info.gesturePointer)}\n` +
       `pointer    ${info.pointerType}\n` +
       `pression   ${this.lastPressure.toFixed(3)}\n` +
       `events/s   ${this.hz}\n` +
