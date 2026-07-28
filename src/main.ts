@@ -266,6 +266,14 @@ const DRAG_EPS_PX = 6
  * Tout nouveau chemin qui lève un de ces drapeaux DOIT le renseigner — c'est la
  * leçon n°49 appliquée au porteur lui-même. */
 let gesturePointer = -1
+/** ÉVÉNEMENTS refusés à un pointeur qui n'est pas le porteur (posé, mouvement,
+ * annulation), CUMULÉS sur la session — jamais remis à zéro, pour qu'une main
+ * posée trente secondes plus tôt laisse encore sa trace. C'est le témoin des
+ * pointeurs concurrents dans l'overlay debug (touche `d`) : sans lui, la
+ * tranche 1ter n'a aucun symptôme visible, elle ne fait que ne PAS casser des
+ * choses. Un simple entier : le formatage n'a lieu que dans l'overlay, ouvert
+ * et au plus toutes les 200 ms. */
+let gestureRefusals = 0
 
 /**
  * DÉCOUPE DIFFÉRÉE (moteur-ordre point 7, décision Reda) — état regroupé ICI,
@@ -2777,6 +2785,30 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
 
+  // Un SECOND pointeur posé pendant un geste en cours ne prend PAS la main —
+  // pour TOUS les gestes, plus seulement le lasso (la garde vivait dans sa
+  // branche ; elle est ici, en tête, depuis la 1ter). Le tactile était couvert
+  // par `nav.capturesPointer` (deux doigts = navigation, et `cancelStroke`
+  // décide alors du sort du trait) ; ce qui traversait, c'est ce que la main de
+  // Reda produit vraiment : un stylet posé pendant qu'un doigt trace, deux
+  // stylets, souris + stylet. Mesuré AVANT ce diff : l'intrus RÉAFFECTAIT le
+  // porteur et repartait de zéro — un trait de 17 points tombait à 2 (ses
+  // huit premiers points jetés), et la gomme au trait perdait un hit de son
+  // pas d'undo (`eraseHits` remis à vide sous le geste).
+  //
+  // Placé AVANT `setPointerCapture` : capturer l'intrus détournerait aussi ses
+  // `pointermove`. Et refusé seulement s'il DIFFÈRE du porteur — un geste resté
+  // levé par accident se laisse ainsi reprendre par le même pointeur au lieu de
+  // bloquer le dessin pour la session (même repli qu'au filet, leçon n°49).
+  if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) {
+    gestureRefusals++
+    // Refusé ne veut pas dire « laissé au navigateur » : sans ça, un stylet
+    // posé pendant qu'on trace à la souris déclenche encore la sélection de
+    // texte native par-dessus le canvas.
+    e.preventDefault()
+    return
+  }
+
   try {
     surface.setPointerCapture(e.pointerId)
   } catch {
@@ -2811,15 +2843,13 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
   if (tools.tool === 'lasso') {
-    // Un SECOND pointeur posé pendant un geste en cours ne prend PAS la main.
-    // Le tactile était couvert par `nav.capturesPointer` (deux doigts = pan),
-    // mais un stylet ou une souris posés pendant qu'un doigt glisse
-    // traversaient jusqu'ici : ils réaffectaient le propriétaire et remettaient
-    // à zéro le cumul du déplacement (`moveTotal*`) et `moveIds`. Le pas `move`
-    // poussé au lâcher SOUS-DÉCLARAIT alors le déplacement déjà appliqué —
-    // ⌘Z laissait la sélection décalée. Un geste appartient à un pointeur, du
-    // posé au lâcher, sans exception (leçon n°55).
-    if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
+    // (La garde « un second pointeur ne prend pas la main » était ICI depuis la
+    // leçon n°55 — un stylet posé pendant qu'un doigt glisse réaffectait le
+    // propriétaire, remettait à zéro `moveTotal*`/`moveIds`, et le pas `move`
+    // du lâcher SOUS-DÉCLARAIT le déplacement déjà appliqué : ⌘Z laissait la
+    // sélection décalée. Elle est remontée en tête du handler en 1ter, avec la
+    // même condition mot pour mot, pour couvrir les cinq gestes.)
+    //
     // Un NOUVEAU geste n'hérite jamais de l'intention de fusion d'un geste
     // précédent : sa découpe est déjà dans la pile (poussée à la mutation),
     // elle y reste comme son propre pas. Sans ça, un geste dont le lâcher
@@ -2903,6 +2933,23 @@ surface.addEventListener('pointerdown', (e) => {
 })
 
 surface.addEventListener('pointermove', (e) => {
+  // PROPRIÉTÉ DU GESTE, en tête et pour les cinq drapeaux (1ter). Refuser le
+  // POSÉ de l'intrus ne suffisait pas : ses `pointermove` continuaient
+  // d'alimenter le trait d'une autre main — mesuré, un trait de 17 points en
+  // ressortait à 18 et 562 px de large, avec une lisière jusqu'au second
+  // stylet. Le filtre du bas ne couvrait que les trois gestes de sélection.
+  //
+  // CHEMIN CHAUD : conjonction ordonnée pour le cas dominant (le porteur
+  // lui-même), qui sort sur UNE comparaison d'entiers ; `gestureActive()` n'est
+  // évalué que pour un pointeur étranger. Aucune allocation. Coût réel de
+  // l'ordre de la nanoseconde : l'A/B au banc n'a rien pu isoler au-dessus du
+  // plancher de bruit de l'instrument (≤ 0,37 µs sur un `dispatchEvent` qui en
+  // coûte ~5). Il n'y a pas de budget à défendre ici — et pour un pointeur
+  // étranger, cette ligne RETIRE du travail au chemin chaud.
+  if (e.pointerId !== gesturePointer && gesturePointer !== -1 && gestureActive()) {
+    gestureRefusals++
+    return
+  }
   if (tools.tool === 'eraser') {
     updateEraserCursor(e.clientX, e.clientY)
     if (tools.eraserMode === 'stroke') {
@@ -2922,15 +2969,18 @@ surface.addEventListener('pointermove', (e) => {
     }
     // mode pixel : le tracé continue plus bas (chemin de dessin partagé)
   }
-  // Multi-touch : un geste de sélection appartient au pointeur QUI L'A OUVERT.
-  // Un second doigt (pan/pincement à deux doigts, tap undo) ne le pilote pas et
-  // ne le termine pas — placé ici, ce filtre ne peut rien intercepter d'autre
-  // (`movingSel`/`xforming` impliquent l'outil lasso, la branche gomme
-  // ci-dessus est donc hors d'atteinte, et le dessin ne peut pas être en cours).
-  // `lassoActive` INCLUS : la phase de TRACÉ était le seul moment où un
-  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
-  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
-  // déclenchant une sélection sur un tracé à moitié fait.
+  // Second rideau, conservé : le filtre de propriété PRINCIPAL est désormais en
+  // tête du handler (1ter) et couvre les cinq gestes. Celui-ci ne peut donc
+  // plus rien intercepter — sauf dans le cas, impossible depuis la 1bis, d'un
+  // geste de sélection SANS porteur, que le filtre de tête laisse passer par
+  // repli délibéré. Il ne coûte que trois lectures de booléens.
+  //
+  // NE PAS y ajouter `drawing` ni `erasing` pour « corriger l'asymétrie » :
+  // ces deux-là n'ont jamais eu de rideau ici, et leur en donner un ANNULERAIT
+  // précisément le repli du filtre de tête (un geste sans porteur redeviendrait
+  // impilotable au lieu de rester pilotable par n'importe quel pointeur). La
+  // liste s'arrête à trois parce que ces trois-là ont toujours été plus stricts
+  // que le repli, pas par oubli.
   if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     updateXform(e.clientX, e.clientY, e.shiftKey)
@@ -3156,24 +3206,30 @@ surface.addEventListener('pointerup', (e) => {
   if (!gestureActive()) gesturePointer = -1
 })
 function handlePointerUp(e: PointerEvent): void {
+  // Multi-touch : seul le pointeur QUI A OUVERT le geste le termine. Sans ce
+  // filtre, le premier doigt relâché — fût-il le SECOND posé — faisait retomber
+  // `movingSel`, si bien qu'au relâché suivant `nav.ts` lisait `gestureActive()`
+  // déjà faux et déclenchait l'undo du tap 2 doigts SOUS le geste en cours
+  // (leçon n°55). Le filet contre un geste bloqué n'est plus ce `pointerup`-ci
+  // mais `abortGestures` (blur / relâché hors canvas), qui a une sortie
+  // explicite au lieu d'un effet de bord.
+  //
+  // 1ter — il couvre les CINQ drapeaux et il est REMONTÉ AU-DESSUS du bloc
+  // `erasing`, qui lui échappait par le haut : le relâché d'un doigt étranger
+  // sur le canvas clôturait la gomme au trait d'une autre main (mesuré : le
+  // geste n'était plus en cours du tout), et le même relâché finalisait un
+  // TRAIT (17 points → 9). `drawing` n'était filtré nulle part.
+  // `lassoActive` INCLUS : sa phase de TRACÉ était le seul moment où un
+  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
+  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
+  // déclenchant une sélection sur un tracé à moitié fait.
+  if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
   if (erasing) {
     erasing = false
     if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
     eraseHits = []
     return
   }
-  // Multi-touch : seul le pointeur QUI A OUVERT le geste de sélection le
-  // termine. Sans ce filtre, le premier doigt relâché — fût-il le SECOND posé —
-  // faisait retomber `movingSel`, si bien qu'au relâché suivant `nav.ts` lisait
-  // `gestureActive()` déjà faux et déclenchait l'undo du tap 2 doigts SOUS le
-  // geste en cours (leçon n°55). Le filet de sécurité contre un geste bloqué
-  // n'est plus ce `pointerup`-ci mais `abortGestures` (blur / relâché hors
-  // canvas), qui a une sortie explicite au lieu d'un effet de bord.
-  // `lassoActive` INCLUS : la phase de TRACÉ était le seul moment où un
-  // pointeur étranger gardait la main. Il ajoutait ses coordonnées au polygone
-  // (un lasso qui part rejoindre l'autre doigt) et pouvait même le TERMINER,
-  // déclenchant une sélection sur un tracé à moitié fait.
-  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     commitXform() // réécrit les points, pousse l'op transform, invalide les tuiles
     return
@@ -3233,7 +3289,18 @@ function abortGestures(): void {
   gesturePointer = -1
   endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
 }
-surface.addEventListener('pointercancel', abortGestures)
+surface.addEventListener('pointercancel', (e) => {
+  // Même propriété que le relâché : l'annulation système d'un pointeur
+  // ÉTRANGER (un doigt posé au bord que l'OS reprend, un contact fantôme) ne
+  // tue pas le geste d'une autre main — mesuré avant la 1ter : elle tronquait
+  // le trait à 9 points sur 17. Celle du PORTEUR avorte comme avant.
+  // `window.blur`, lui, reste inconditionnel : il n'a aucun pointeur à opposer.
+  if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) {
+    gestureRefusals++
+    return
+  }
+  abortGestures()
+})
 /**
  * FILET DE SÉCURITÉ du verrou de geste (règle UX de Reda : jamais d'état sans
  * indicateur ni sortie). Les cinq drapeaux de `gestureActive` verrouillent ⌘Z
@@ -3992,8 +4059,10 @@ app.ticker.add(() => {
       (movingSel ? 8 : 0) |
       (xforming ? 16 : 0),
     // Le PORTEUR, à côté de son masque : c'est ce qui rend l'invariant de la
-    // 1bis lisible à l'œil (« geste actif ⇒ porteur renseigné »).
+    // 1bis lisible à l'œil (« geste actif ⇒ porteur renseigné »). Et le
+    // compteur de refus, témoin des pointeurs concurrents (1ter).
     gesturePointer,
+    gestureRefusals,
   })
 })
 

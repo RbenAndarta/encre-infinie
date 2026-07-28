@@ -63,3 +63,22 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
    tablette au-dessus de l'interface (hors zone de détection) en plein trait,
    le trait doit se terminer proprement et ⌘Z doit rester vivant. Vérifier
    qu'après un tel incident tout répond encore (annuler, redessiner).
+
+## Tranche 1ter — un geste appartient à un pointeur, sur le canvas aussi
+
+1. **Poser un doigt SUR LE CANVAS pendant un trait au stylet** (le geste le
+   plus courant sur tablette : la main qui s'appuie). Le trait doit continuer
+   sans broncher — ni saut vers le doigt, ni redémarrage, ni bout perdu — et
+   le doigt ne doit RIEN dessiner. Avant cette tranche, un trait de 17 points
+   tombait à 2, ses huit premiers points jetés.
+2. **Gomme au trait** : maintenir la gomme et effacer plusieurs traits d'affilée
+   en posant/levant un doigt sur le canvas au milieu. Au lâcher, **un seul ⌘Z
+   doit tout rendre** (avant : un des effacements était perdu de l'historique).
+3. **Deux doigts = navigation, INCHANGÉ** : commencer à tracer au doigt puis
+   poser un second doigt — le pan/pincement doit se comporter exactement comme
+   avant (le trait commencé est abandonné, c'est voulu). Vérifier aussi les
+   taps 2 doigts (annuler) et 3 doigts (rétablir).
+4. **Question ouverte pour Reda** : aujourd'hui c'est « premier posé, premier
+   servi ». Si un doigt touche le canvas AVANT que le stylet ne se pose, c'est
+   le doigt qui tient le geste et le stylet est ignoré. Procreate donne la
+   priorité au stylet. À dire si ça se ressent à l'usage.

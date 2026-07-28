@@ -13,8 +13,13 @@ function formatZoom(zoom: number): string {
  * `DebugFrameInfo.gesture`. */
 const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation']
 
-function formatGesture(mask: number, porteur: number): string {
-  if (mask === 0) return porteur === -1 ? 'aucun' : `aucun (porteur périmé @${porteur})`
+function formatGesture(mask: number, porteur: number, refus: number): string {
+  // Le compteur de refus est CUMULÉ sur la session (jamais remis à zéro) : une
+  // paume posée trente secondes plus tôt doit encore avoir laissé sa trace.
+  // D'où le « cumul » écrit en toutes lettres — un témoin qu'on croirait
+  // instantané se lirait à l'envers.
+  const r = ` · refusés ${refus} (cumul)`
+  if (mask === 0) return (porteur === -1 ? 'aucun' : `aucun (porteur périmé @${porteur})`) + r
   const out: string[] = []
   for (let i = 0; i < GESTES.length; i++) if (mask & (1 << i)) out.push(GESTES[i]!)
   // Contrat de la tranche 1bis : tout geste actif a un pointeur PORTEUR. Un
@@ -22,7 +27,7 @@ function formatGesture(mask: number, porteur: number): string {
   // `window.pointerup`, qui redevient alors avortable par n'importe quel doigt
   // (le trait se coupe sur un tap d'interface). D'où le `@!` bien visible.
   const p = porteur === -1 ? '@! SANS PORTEUR' : `@${porteur}`
-  return `${out.join('+')} ${p} (⌘Z verrouillé)`
+  return `${out.join('+')} ${p} (⌘Z verrouillé)${r}`
 }
 
 export interface DebugFrameInfo {
@@ -47,6 +52,11 @@ export interface DebugFrameInfo {
    * tranche 1bis — « geste actif ⇒ porteur renseigné » — dont la violation
    * n'a aucun autre symptôme visible qu'un trait qui se coupe. */
   gesturePointer: number
+  /** Événements refusés à un pointeur qui n'est pas le porteur (posé, mouvement,
+   * annulation), CUMULÉS sur la session — le témoin des pointeurs concurrents
+   * de la tranche 1ter, qui autrement ne se voit à rien : sa réussite, c'est
+   * l'ABSENCE de dégât. Entier, même discipline non allouante que `gesture`. */
+  gestureRefusals: number
 }
 
 export class DebugOverlay {
@@ -91,7 +101,7 @@ export class DebugOverlay {
       `tick       ${info.tickMs.toFixed(2)} ms\n` +
       `zoom       ×${formatZoom(info.zoom)}\n` +
       `verrou ép. ${info.thicknessLock ? 'ON' : 'off'}\n` +
-      `geste      ${formatGesture(info.gesture, info.gesturePointer)}\n` +
+      `geste      ${formatGesture(info.gesture, info.gesturePointer, info.gestureRefusals)}\n` +
       `pointer    ${info.pointerType}\n` +
       `pression   ${this.lastPressure.toFixed(3)}\n` +
       `events/s   ${this.hz}\n` +
