@@ -6,6 +6,11 @@ import type { BrushKind } from './types'
  * Taille/Modify/Opacité + Undo/Redo (maintien = rafale), popover brosses.
  * Un seul popover ouvert à la fois (brosses / couleur / calques).
  * Raccourcis : p/b/t/h brosses, e gomme, s/v lasso.
+ *
+ * Vague 4.1 — la sidebar : pastille de valeur pendant le glissement, bouton
+ * Modify = ouvre/ferme les réglages de la brosse courante, Annuler/Rétablir
+ * grisés quand leur pile est vide. Tout y est ÉVÉNEMENTIEL (aucune boucle,
+ * aucun observateur) et les écouteurs ne touchent que ses propres éléments.
  */
 
 export type ToolKind = BrushKind | 'eraser' | 'lasso'
@@ -71,9 +76,12 @@ function defaultsFor(kind: BrushKind): BrushSettings {
 }
 
 export interface ShellHooks {
-  onUndo(): void
-  onRedo(): void
-  /** Arme la pipette pour le prochain clic sur le canvas. */
+  /** Renvoient FAUX quand le pas a été REFUSÉ (geste en cours) : la rafale du
+   * maintien s'arrête alors au premier coup au lieu de tourner à vide, et
+   * l'appelant est seul juge du message à afficher. */
+  onUndo(): boolean
+  onRedo(): boolean
+  /** Bascule l'armement de la pipette pour le prochain clic sur le canvas. */
   onPipette(): void
 }
 
@@ -86,6 +94,31 @@ export function togglePopover(id: (typeof POPOVERS)[number] | null): void {
     if (p === id) el.classList.toggle('ouvert')
     else el.classList.remove('ouvert')
   }
+  // Le bouton Modify de la sidebar montre si les réglages sont ouverts —
+  // depuis TOUTE entrée qui les ouvre ou les referme (bouton Brosses de la
+  // barre haute, Échap, changement de brosse), pas seulement depuis lui.
+  // Règle UX de Reda : jamais d'état sans indicateur.
+  document
+    .getElementById('btn-modify')
+    ?.classList.toggle('actif', document.getElementById('brosses')!.classList.contains('ouvert'))
+}
+
+/** Maintien d'Annuler/Rétablir = RAFALE (Procreate). ~13,3 coups/s : le pas de
+ * 90 ms d'avant ne donnait que 11,1/s, sous la fourchette visée de 12-15/s. */
+const RAFALE_DELAI_MS = 350
+const RAFALE_PERIODE_MS = 75
+
+/** Hauteur du pouce natif d'un `input[type=range]` vertical, le long du rail.
+ * Sert à rentrer la course de la pastille d'un demi-pouce à chaque bout. */
+const POUCE_PX = 15
+
+/** Taille en px de DESSIN (le référentiel des `brush.size`, = px écran au zoom
+ * de dessin) ; opacité en %. Virgule décimale : l'UI est en français. */
+function libelleTaille(v: number): string {
+  return (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ',')) + ' px'
+}
+function libelleOpacite(v: number): string {
+  return Math.round(v * 100) + ' %'
 }
 
 export class Tools {
@@ -120,6 +153,20 @@ export class Tools {
   private pressureBtn!: HTMLButtonElement
   private sideSize!: HTMLInputElement
   private sideOpacity!: HTMLInputElement
+  private undoBtn!: HTMLButtonElement
+  private redoBtn!: HTMLButtonElement
+  /** Pastille flottante de valeur, UNE PAR CURSEUR. `owner` = le pointeur qui
+   * l'a allumée (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du
+   * curseur, lu UNE fois au posé (la sidebar est fixe pendant le geste), donc
+   * aucune lecture de layout par événement `input`. */
+  private pastilles = new Map<
+    HTMLInputElement,
+    { el: HTMLDivElement; owner: number; rect: DOMRect | null }
+  >()
+  /** Dernier état poussé par l'historique — mémoïsé pour n'écrire dans le DOM
+   * que sur un vrai changement (en régime établi : plus aucune écriture). */
+  private canUndoMemo = false
+  private canRedoMemo = false
   private nameEl!: HTMLDivElement
   private eraserRow!: HTMLDivElement
   private eraserPixelBtn!: HTMLButtonElement
@@ -201,30 +248,124 @@ export class Tools {
     press(document.getElementById('btn-calques')!, () => togglePopover('calques'))
     press(document.getElementById('btn-couleur')!, () => togglePopover('palette'))
 
-    // ——— sidebar : taille / pipette / opacité + undo-redo rafale ———
+    // ——— sidebar : taille / réglages / opacité + undo-redo rafale ———
+    const sidebarEl = document.getElementById('sidebar') as HTMLDivElement
     this.sideSize = document.getElementById('curseur-taille') as HTMLInputElement
     this.sideOpacity = document.getElementById('curseur-opacite') as HTMLInputElement
-    for (const s of [this.sideSize, this.sideOpacity]) {
-      s.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+
+    /**
+     * Un pointeur POSÉ sur la sidebar ne doit jamais atteindre le filet de
+     * sécurité `window.pointerup` de main.ts : celui-ci prend tout relâché hors
+     * canvas pour la fin du geste en cours et FINALISERAIT le trait qu'une
+     * autre main est en train de tracer (leçon n°55 — plusieurs gestes
+     * concurrents partagent une même surface de décision). On ne coupe QUE les
+     * pointeurs partis d'ici : un pointeur parti du canvas et relâché au-dessus
+     * de la sidebar (capture perdue) doit continuer d'armer le filet. Un
+     * ENSEMBLE, pas un drapeau : deux doigts peuvent tenir les deux curseurs.
+     *
+     * Le posé s'écoute en phase de CAPTURE (les enfants arrêtent déjà la
+     * propagation du leur), le relâché en phase de bulle (pour passer APRÈS le
+     * `stop()` de la rafale et AVANT `window`).
+     *
+     * Le nettoyage de secours est sur `window`, en bulle : il ne s'exécute donc
+     * QUE si le relâché n'a pas traversé la sidebar — c'est-à-dire exactement
+     * les cas de fuite (zones sans capture : étiquettes, fond nu, padding, et
+     * le `catch` de `setPointerCapture`). Sans lui, un id de souris — stable
+     * d'un clic à l'autre — restait dans l'ensemble et le relâché du TRAIT
+     * suivant au-dessus de la sidebar était avalé : le filet de main.ts n'était
+     * jamais atteint, les drapeaux de `gestureActive` restaient levés et ⌘Z
+     * mourait pour la session. `lostpointercapture` n'est PAS un déclencheur de
+     * retrait : « capture finie » n'est pas « doigt parti » (Chrome la retire
+     * quand un bouton devient `disabled`, pile épuisée, doigt encore posé).
+     */
+    const sidePointers = new Set<number>()
+    sidebarEl.addEventListener('pointerdown', (ev) => sidePointers.add(ev.pointerId), true)
+    const relache = (ev: PointerEvent): void => {
+      if (sidePointers.delete(ev.pointerId)) ev.stopPropagation()
     }
+    sidebarEl.addEventListener('pointerup', relache)
+    sidebarEl.addEventListener('pointercancel', relache)
+    const oublier = (ev: PointerEvent): void => void sidePointers.delete(ev.pointerId)
+    window.addEventListener('pointerup', oublier)
+    window.addEventListener('pointercancel', oublier)
+
+    /**
+     * Pastille de valeur : UNE PAR CURSEUR, chacune avec son propre pointeur
+     * propriétaire et son propre rectangle (leçon n°55, cas multi-instance).
+     * Deux doigts peuvent tenir les deux curseurs : aucune ne vole le rectangle
+     * de l'autre, aucune ne s'éteint au relâché du pointeur de l'autre. Le
+     * gabarit d'`index.html` est cloné pour le second — d'où la mise en forme
+     * par CLASSE (`.pastille-valeur`) et non par id : le clone garde ses
+     * attributs, donc sa classe, mais jamais l'id de son gabarit (mesuré : le
+     * clone stylé par id retombait EN FLUX, en haut de page à y = 8).
+     */
+    const gabarit = document.getElementById('sidebar-valeur') as HTMLDivElement
+    const secondeBulle = gabarit.cloneNode(false) as HTMLDivElement
+    secondeBulle.id = 'sidebar-valeur-2'
+    gabarit.parentNode!.insertBefore(secondeBulle, gabarit.nextSibling)
+    this.pastilles.set(this.sideSize, { el: gabarit, owner: -1, rect: null })
+    this.pastilles.set(this.sideOpacity, { el: secondeBulle, owner: -1, rect: null })
+
+    for (const s of [this.sideSize, this.sideOpacity]) {
+      s.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation()
+        this.showBubble(s, ev)
+      })
+      // Les DEUX sorties du pointeur, et elles seules : la pastille est liée au
+      // geste, pas au focus. (Un `blur` a été essayé puis retiré — le navigateur
+      // défocalise le curseur PRÉCÉDENT juste après le posé sur le suivant, ce
+      // qui éteignait la pastille au premier geste enchaîné : mesuré « 100 % »
+      // figé pendant un glissement à 45 %.) Le clavier n'affiche rien :
+      // `placeBubble` est un no-op tant qu'aucun posé n'a lu le rectangle.
+      s.addEventListener('pointerup', (ev) => this.hideBubble(s, ev))
+      s.addEventListener('pointercancel', (ev) => this.hideBubble(s, ev))
+    }
+    // Filet de la même famille que celui des gestes (main.ts, `window.blur`) :
+    // un changement d'onglet en plein glissement ne nous rend jamais la main,
+    // et la pastille resterait allumée sans aucune sortie. Extinction FORCÉE
+    // des deux (aucun événement : le pointeur n'en émettra plus).
+    window.addEventListener('blur', () => {
+      this.hideBubble(this.sideSize)
+      this.hideBubble(this.sideOpacity)
+    })
     this.sideSize.addEventListener('input', () => {
       const v = Number(this.sideSize.value)
       if (this.tool === 'eraser') this.eraserSettings.size = v
       else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      this.placeBubble(this.sideSize)
       this.refreshControls()
       onChange()
     })
     this.sideOpacity.addEventListener('input', () => {
       if (this.isBrush()) {
         this.settings[this.tool as BrushKind].opacity = Number(this.sideOpacity.value)
+        this.placeBubble(this.sideOpacity)
         this.refreshControls()
         onChange()
       }
     })
-    press(document.getElementById('btn-modify')!, () => shell.onPipette())
+    // Modify = ouvre/ferme les réglages de la brosse courante (le popover
+    // `brosses`, seul et même état que la barre haute — jamais une copie).
+    press(document.getElementById('btn-modify')!, () => togglePopover('brosses'))
 
-    // maintien = rafale (350 ms puis toutes les 90 ms), façon Procreate
-    const rafale = (el: HTMLElement, fn: () => void): void => {
+    /**
+     * Maintien = RAFALE façon Procreate : un coup au posé, puis ~13,3/s après
+     * 350 ms. Notre undo est illimité — la rafale n'a donc AUCUN plafond
+     * artificiel ; elle s'arrête sur le doigt (relâché, sortie du bouton,
+     * annulation système) ou sur l'épuisement de la pile, que
+     * `setHistoryState` a déjà traduit en bouton grisé.
+     *
+     * Le bouton s'approprie son pointeur (leçon n°55) : un second doigt posé
+     * dessus n'ouvre pas une seconde rafale et son relâché n'arrête pas celle
+     * du premier. La capture explicite garantit que le relâché revient ICI
+     * même si le doigt a quitté le bouton — et comme elle supprime
+     * `pointerleave`, la sortie se teste sur les COORDONNÉES, dans le
+     * rectangle lu au posé (px écran des deux membres, aucun layout par
+     * événement).
+     */
+    const rafale = (el: HTMLButtonElement, fn: () => boolean): void => {
+      let owner = -1
+      let box: DOMRect | null = null
       let delay: ReturnType<typeof setTimeout> | null = null
       let rep: ReturnType<typeof setInterval> | null = null
       const stop = (): void => {
@@ -232,22 +373,77 @@ export class Tools {
         if (rep !== null) clearInterval(rep)
         delay = null
         rep = null
+        owner = -1
+        box = null
+      }
+      /**
+       * Un coup, puis arrêt net dans les DEUX cas où il n'y a plus rien à
+       * faire : la pile vient de se vider (le bouton est grisé), ou le pas a
+       * été refusé parce qu'un geste est en cours. Ce second cas ne peut PAS
+       * se signaler par un grisage : ce serait une écriture DOM aux bornes de
+       * chaque trait, sur le chemin du trait. C'est l'appelant qui prévient
+       * (toast), une seule fois, puisque la rafale s'arrête là.
+       */
+      const coup = (): void => {
+        if (el.disabled) {
+          stop()
+          return
+        }
+        if (!fn()) {
+          stop()
+          return
+        }
+        if (el.disabled) stop()
       }
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
         ev.preventDefault()
-        stop() // un second doigt ne doit jamais orpheliner les timers
-        fn()
+        if (el.disabled || owner !== -1) return
+        owner = ev.pointerId
+        box = el.getBoundingClientRect()
+        try {
+          el.setPointerCapture(ev.pointerId)
+        } catch {
+          // pointeur déjà relâché (événement synthétique, stylet sorti)
+        }
+        coup()
+        if (owner === -1) return // pile épuisée dès le premier coup
         delay = setTimeout(() => {
-          rep = setInterval(fn, 90)
-        }, 350)
+          rep = setInterval(coup, RAFALE_PERIODE_MS)
+        }, RAFALE_DELAI_MS)
       })
-      el.addEventListener('pointerup', stop)
-      el.addEventListener('pointerleave', stop)
-      el.addEventListener('pointercancel', stop)
+      el.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== owner || box === null) return
+        if (
+          ev.clientX < box.left ||
+          ev.clientX > box.right ||
+          ev.clientY < box.top ||
+          ev.clientY > box.bottom
+        )
+          stop()
+      })
+      el.addEventListener('pointerup', (ev) => {
+        if (ev.pointerId === owner) stop()
+      })
+      el.addEventListener('pointercancel', (ev) => {
+        if (ev.pointerId === owner) stop()
+      })
+      // Dernière sortie : le navigateur retire la capture de son propre chef
+      // (pointeur disparu sans relâché). Sans elle, `owner` resterait posé et
+      // le bouton serait mort pour la session — un état de geste se démonte
+      // sur CHAQUE sortie, pas seulement sur la nominale (leçon n°49).
+      el.addEventListener('lostpointercapture', (ev) => {
+        if (ev.pointerId === owner) stop()
+      })
     }
-    rafale(document.getElementById('btn-undo')!, shell.onUndo)
-    rafale(document.getElementById('btn-redo')!, shell.onRedo)
+    this.undoBtn = document.getElementById('btn-undo') as HTMLButtonElement
+    this.redoBtn = document.getElementById('btn-redo') as HTMLButtonElement
+    // Rien n'a encore été fait : les deux piles sont vides (l'historique
+    // pousse son premier état plus tard, via `setHistoryState`).
+    this.undoBtn.disabled = true
+    this.redoBtn.disabled = true
+    rafale(this.undoBtn, shell.onUndo)
+    rafale(this.redoBtn, shell.onRedo)
 
     // ——— popover brosses ———
     const host = document.getElementById('brosses') as HTMLDivElement
@@ -338,6 +534,15 @@ export class Tools {
     pied.className = 'pied'
     this.nameEl = document.createElement('div')
     this.nameEl.className = 'nom-outil'
+    // Pipette : elle occupait le bouton Modify de la sidebar, que la parité
+    // Procreate demande d'affecter aux réglages. Elle vit donc ici, avec les
+    // autres réglages de la brosse — même hook `onPipette`, même id repris par
+    // main.ts pour l'indicateur « armée » (alt+clic reste le chemin direct).
+    const pipetteBtn = document.createElement('button')
+    pipetteBtn.id = 'btn-pipette'
+    pipetteBtn.textContent = '⊙ pipette'
+    pipetteBtn.title = 'Pipette — le prochain clic sur le canvas prélève la couleur (ou alt+clic)'
+    press(pipetteBtn, () => shell.onPipette())
     this.pressureBtn = document.createElement('button')
     this.pressureBtn.textContent = '✑ pression'
     this.pressureBtn.title = 'Pression → épaisseur (on/off)'
@@ -354,7 +559,7 @@ export class Tools {
       this.refreshControls()
       onChange()
     })
-    pied.append(this.nameEl, this.pressureBtn)
+    pied.append(this.nameEl, pipetteBtn, this.pressureBtn)
     host.appendChild(pied)
 
     // ——— raccourcis clavier outils ———
@@ -367,6 +572,77 @@ export class Tools {
     })
 
     this.select('pen', onChange)
+  }
+
+  /**
+   * Grise Annuler/Rétablir quand leur pile est vide (règle UX de Reda : jamais
+   * d'action morte sans indication) — et c'est aussi ce qui ARRÊTE la rafale à
+   * l'épuisement de l'historique. Poussé par `History.onChange` : événementiel,
+   * jamais sondé par frame ; mémoïsé, donc en régime établi (les deux piles
+   * non vides) plus une seule écriture DOM.
+   */
+  setHistoryState(canUndo: boolean, canRedo: boolean): void {
+    if (canUndo !== this.canUndoMemo) {
+      this.canUndoMemo = canUndo
+      this.undoBtn.disabled = !canUndo
+    }
+    if (canRedo !== this.canRedoMemo) {
+      this.canRedoMemo = canRedo
+      this.redoBtn.disabled = !canRedo
+    }
+  }
+
+  /**
+   * Place la pastille en face du pouce du curseur glissé : X juste à droite de
+   * la sidebar, Y déduit de la fraction min→max. Les curseurs sont VERTICAUX
+   * (`writing-mode: vertical-lr` + `direction: rtl`) : le maximum est en HAUT,
+   * donc la fraction se compte depuis le BAS du rail. Tous les nombres sont en
+   * px écran, comme le `position: fixed` de la pastille (leçon n°50 : même
+   * unité, même référentiel des deux côtés du signe =).
+   *
+   * Le pouce ne parcourt pas toute la hauteur : son CENTRE va de
+   * `bas − pouce/2` à `haut + pouce/2`. Sans cette rentrée, la pastille tirait
+   * de 7-8 px aux deux extrêmes.
+   */
+  private placeBubble(input: HTMLInputElement): void {
+    const p = this.pastilles.get(input)
+    if (p === undefined || p.rect === null) return
+    const r = p.rect
+    const min = Number(input.min)
+    const max = Number(input.max)
+    const v = Number(input.value)
+    const frac = max > min ? (v - min) / (max - min) : 0
+    const course = Math.max(0, r.height - POUCE_PX)
+    p.el.textContent = input === this.sideOpacity ? libelleOpacite(v) : libelleTaille(v)
+    p.el.style.left = `${r.right + 10}px`
+    p.el.style.top = `${r.bottom - POUCE_PX / 2 - frac * course}px`
+  }
+
+  /** Allume la pastille d'un curseur pour LE pointeur qui la demande. Un second
+   * doigt sur le même curseur ne prend pas la main (le premier reste maître). */
+  private showBubble(input: HTMLInputElement, ev: PointerEvent): void {
+    const p = this.pastilles.get(input)
+    if (p === undefined || input.disabled || p.owner !== -1) return
+    p.owner = ev.pointerId
+    p.rect = input.getBoundingClientRect()
+    p.el.style.display = 'block'
+    this.placeBubble(input)
+  }
+
+  /** Éteint la pastille d'un curseur. Avec un événement : seul SON pointeur
+   * propriétaire peut l'éteindre. Sans événement : extinction forcée (le
+   * curseur vient d'être grisé — un état sans sortie est interdit). */
+  private hideBubble(input: HTMLInputElement, ev?: PointerEvent): void {
+    const p = this.pastilles.get(input)
+    if (p === undefined) return
+    // Déjà éteinte : no-op EXPLICITE. `refreshControls` appelle cette fonction
+    // à chaque `input` sous la gomme (~120/s en glissement) — sans cette
+    // garde, on écrirait `display` dans le DOM à chaque événement pour rien.
+    if (p.owner === -1 && p.rect === null) return
+    if (ev !== undefined && ev.pointerId !== p.owner) return
+    p.owner = -1
+    p.rect = null
+    p.el.style.display = 'none'
   }
 
   private isBrush(): boolean {
@@ -394,7 +670,9 @@ export class Tools {
       this.sideSize.max = '60'
       this.sideSize.step = '1'
       this.sideSize.value = String(this.eraserSize)
+      this.sideSize.disabled = false
       this.sideOpacity.disabled = true
+      this.hideBubble(this.sideOpacity)
     } else if (kind !== 'lasso') {
       const d = BRUSHES[kind]
       const s = this.settings[kind]
@@ -402,8 +680,21 @@ export class Tools {
       this.sideSize.max = String(d.max)
       this.sideSize.step = String(d.step)
       this.sideSize.value = String(s.size)
+      this.sideSize.disabled = false
       this.sideOpacity.disabled = false
       this.sideOpacity.value = String(s.opacity)
+    } else {
+      // Lasso : aucune brosse active, les deux curseurs n'écriraient nulle
+      // part (les gestionnaires `input` les ignorent déjà). Un curseur qui
+      // bouge sans rien piloter est un mensonge d'interface — a fortiori
+      // depuis que la pastille en annonce la valeur.
+      this.sideSize.disabled = true
+      this.sideOpacity.disabled = true
+      // Un curseur grisé n'émettra plus ni `input` ni relâché : sa pastille
+      // n'aurait plus AUCUNE sortie et resterait figée pour la session si le
+      // grisage tombe en plein glissement (second pointeur qui change d'outil).
+      this.hideBubble(this.sideSize)
+      this.hideBubble(this.sideOpacity)
     }
     // popover : mêmes valeurs
     this.eraserRow.style.display = kind === 'eraser' ? '' : 'none'

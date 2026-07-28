@@ -18,7 +18,8 @@ tranche committée.
 
 | # | Tranche | Contenu | Statut |
 |---|---------|---------|--------|
-| 1 | Sidebar latérale | curseurs Taille (haut) / Opacité (bas) + bouton modifier + Annuler/Rétablir, appui long = rafale (~12-15/s, undo illimité conservé) | à faire |
+| 1 | Sidebar latérale | curseurs Taille (haut) / Opacité (bas) + bouton modifier + Annuler/Rétablir, appui long = rafale (~12-15/s, undo illimité conservé) | committée |
+| 1bis | Troncature de trait (bug pré-existant) | un relâché DOM hors sidebar tronque le trait en cours — filet `window.pointerup` (main.ts) qui filtre sur `gesturePointer` = −1 hors lasso ; confirmé pré-existant par la garde (passe 1, vérif b) | à faire |
 | 2 | Raccourcis complets | B/E/S/V/L/C, `[`/`]` paliers 1/5/10 %, flèches = nudge de sélection, panneau aide-mémoire `?` | à faire |
 | 3 | Brush Studio (coquille) | panneau 3 zones (liste réglages / propriétés / Drawing Pad d'essai) ; les réglages par brosse EXISTANTS re-logés dedans, pas un second état | à faire |
 | 4 | Pressure Graph | courbe de pression éditable par brosse + courbe GLOBALE en préférence ; s'insère dans le Studio | à faire |

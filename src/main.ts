@@ -576,8 +576,38 @@ function layoutPreview(): void {
 
 // --- outils / palette / coquille ---
 const tools = new Tools()
-/** Pipette armée par le bouton Modify de la sidebar (un coup). */
+/** Pipette armée par le bouton du popover de brosse (un coup). */
 let pipetteArmed = false
+/** Curseur de pipette (dessin ORIGINAL, jamais un asset copié) : la marque qui
+ * suit la pointe pendant que l'outil est armé. Point chaud à l'entrée du bec. */
+const PIPETTE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">' +
+  '<path d="M4 16v-2.5L12.6 4.9l2.5 2.5L6.5 16z" fill="#fff" stroke="#1c1c1f" stroke-width="1.3" stroke-linejoin="round"/>' +
+  '<path d="M13.4 4.1l1-1a1.8 1.8 0 0 1 2.5 2.5l-1 1z" fill="#fff" stroke="#1c1c1f" stroke-width="1.3" stroke-linejoin="round"/>' +
+  '</svg>'
+const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG)}") 4 16, crosshair`
+
+/**
+ * Arme / désarme la pipette EN UN SEUL POINT — l'état et ses trois indicateurs
+ * ne peuvent donc pas diverger. Deux d'entre eux survivent à la fermeture du
+ * popover où vit le bouton : la marque sur le bouton Modify de la sidebar
+ * (classe `pipette`, DISTINCTE d'`actif` que `togglePopover` pilote — sinon
+ * refermer les réglages effacerait la marque) et le curseur du canvas. Sorties :
+ * le clic qui prélève, un re-clic sur le bouton, Échap. Règle UX de Reda :
+ * jamais d'état sans indicateur NI sortie.
+ *
+ * Déclarée en tête de module (leçon n°11) : elle est passée à `tools.install`
+ * via `onPipette` et lit `surface`/`toast`, tous deux déclarés plus bas — sûr
+ * parce qu'aucun chemin d'initialisation ne l'appelle (seuls un écouteur de
+ * bouton et le clavier le font).
+ */
+function setPipette(on: boolean): void {
+  pipetteArmed = on
+  document.getElementById('btn-pipette')?.classList.toggle('actif', on)
+  document.getElementById('btn-modify')?.classList.toggle('pipette', on)
+  surface.style.cursor = on ? PIPETTE_CURSOR : ''
+  if (on) toast('Pipette armée — cliquez sur le canvas (Échap pour annuler)')
+}
 
 let currentColor: string = COULEURS[0]
 const paletteApi = installPalette((c) => {
@@ -679,15 +709,22 @@ tools.install(
     // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
     // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
     onUndo: () => {
-      if (!gestureActive()) history.undo()
+      if (gestureActive()) {
+        toast('Terminez le trait pour annuler')
+        return false
+      }
+      history.undo()
+      return true
     },
     onRedo: () => {
-      if (!gestureActive()) history.redo()
+      if (gestureActive()) {
+        toast('Terminez le trait pour rétablir')
+        return false
+      }
+      history.redo()
+      return true
     },
-    onPipette: () => {
-      pipetteArmed = true
-      document.getElementById('btn-modify')?.classList.add('actif')
-    },
+    onPipette: () => setPipette(!pipetteArmed),
   },
 )
 
@@ -1041,6 +1078,14 @@ const history = new History({
     panelRef?.refresh()
   },
 })
+
+// Les boutons Annuler/Rétablir de la sidebar se grisent dès que leur pile est
+// vide — c'est aussi ce qui arrête la rafale du maintien à l'épuisement de
+// l'historique. ÉVÉNEMENTIEL (poussé par l'historique, jamais sondé par frame)
+// et mémoïsé côté sidebar : zéro écriture DOM en régime établi. `tools` est
+// déclaré bien plus haut et `install` a déjà eu lieu — pas de TDZ (leçon n°11).
+history.onChange = () => tools.setHistoryState(history.canUndo(), history.canRedo())
+history.onChange()
 
 // --- gomme : efface le trait au premier passage ---
 let erasing = false
@@ -2704,10 +2749,9 @@ let shapeState:
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
 
-  // Pipette : alt+clic, ou armée par le bouton Modify de la sidebar.
+  // Pipette : alt+clic, ou armée par le bouton du popover de brosse.
   if (e.altKey || pipetteArmed) {
-    pipetteArmed = false
-    document.getElementById('btn-modify')?.classList.remove('actif')
+    setPipette(false)
     e.preventDefault()
     try {
       const out = app.renderer.extract.pixels({
@@ -3977,6 +4021,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     clearSelection()
     togglePopover(null)
+    // Échap ferme TOUT état en attente : la pipette armée en est un, et le
+    // popover qui porte son bouton vient justement de se refermer.
+    if (pipetteArmed) setPipette(false)
   }
 })
 

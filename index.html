@@ -155,12 +155,27 @@
         height: 30px;
         font-size: 15px;
       }
-      #sidebar button:hover {
+      #sidebar button:hover:not(:disabled) {
         background: var(--surface);
       }
       #sidebar button.actif {
         background: var(--accent);
         color: #fff;
+      }
+      /* Pipette ARMÉE : marque du bouton Modify qui survit à la fermeture du
+         popover portant son bouton. Cerclage — les deux états sont
+         indépendants et coexistent. Sur le fond plein d'`.actif` (réglages
+         ouverts) l'accent serait de l'accent sur de l'accent, donc INVISIBLE :
+         le cerclage passe alors au blanc, comme le glyphe. */
+      #sidebar button.pipette {
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+      #sidebar button.pipette.actif {
+        box-shadow: inset 0 0 0 2px #fff;
+      }
+      #sidebar input[type='range']:disabled {
+        opacity: 0.32;
+        cursor: default;
       }
       #sidebar .undo-redo {
         display: flex;
@@ -168,6 +183,26 @@
         gap: 2px;
         border-top: 1px solid var(--bord);
         padding-top: 8px;
+      }
+      /* Pastille de valeur pendant le glissement d'un curseur de la sidebar
+         (« 34 px », « 80 % ») : hors flux, inerte, créée une fois pour la
+         session — elle n'existe à l'écran que le temps du geste. Stylée par
+         CLASSE et non par id : il y en a UNE PAR CURSEUR (la seconde est un
+         clone, cf. tools.ts) pour que deux doigts ne se volent pas la pastille. */
+      .pastille-valeur {
+        position: fixed;
+        display: none;
+        transform: translateY(-50%);
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 7px;
+        padding: 3px 9px;
+        font: 600 12px -apple-system, sans-serif;
+        white-space: nowrap;
+        pointer-events: none;
+        user-select: none;
+        z-index: 26;
       }
 
       /* ————— Popovers (brosses, couleur, calques) ————— */
@@ -803,7 +838,9 @@
     <div id="sidebar">
       <span class="etiquette" title="Taille de brosse">T</span>
       <input type="range" id="curseur-taille" title="Taille de brosse — glisser" />
-      <button id="btn-modify" title="Pipette — prochain clic sur le canvas prélève la couleur (ou alt+clic direct)">⊙</button>
+      <button id="btn-modify" title="Réglages de la brosse — ouvrir / fermer">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 6h13M3.5 14h13"/><circle cx="7.5" cy="6" r="2"/><circle cx="12.5" cy="14" r="2"/></svg>
+      </button>
       <input type="range" id="curseur-opacite" title="Opacité de la brosse — glisser" min="0.05" max="1" step="0.05" />
       <span class="etiquette" title="Opacité">O</span>
       <div class="undo-redo">
@@ -815,6 +852,7 @@
         </button>
       </div>
     </div>
+    <div id="sidebar-valeur" class="pastille-valeur"></div>
     <div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>
     <div id="calques" class="popover"></div>

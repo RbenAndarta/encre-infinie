@@ -77,12 +77,30 @@ export interface HistoryHooks {
 export class History {
   private done: HistoryOp[] = []
   private undone: HistoryOp[] = []
+  /**
+   * Notifié quand l'une des deux piles change de contenu — la sidebar y grise
+   * ses boutons Annuler/Rétablir (vague 4.1). ÉVÉNEMENTIEL : rien ne sonde
+   * l'historique par frame. `mergeTop` n'appelle rien dans sa branche de
+   * fusion, et c'est exact : elle exige `undone` vide et remplace le sommet de
+   * `done` sans changer aucune des deux longueurs — les deux booléens
+   * ci-dessous sont donc inchangés ; son autre branche délègue à `push`.
+   */
+  onChange: (() => void) | null = null
 
   constructor(private hooks: HistoryHooks) {}
+
+  /** Y a-t-il quelque chose à annuler / rétablir ? (Illimité : aucun plafond.) */
+  canUndo(): boolean {
+    return this.done.length > 0
+  }
+  canRedo(): boolean {
+    return this.undone.length > 0
+  }
 
   push(op: HistoryOp): void {
     this.done.push(op)
     this.undone.length = 0
+    this.onChange?.()
   }
 
   /**
@@ -111,6 +129,7 @@ export class History {
     if (!op) return
     this.apply(op, true)
     this.undone.push(op)
+    this.onChange?.()
   }
 
   redo(): void {
@@ -118,6 +137,7 @@ export class History {
     if (!op) return
     this.apply(op, false)
     this.done.push(op)
+    this.onChange?.()
   }
 
   private apply(op: HistoryOp, inverse: boolean): void {
