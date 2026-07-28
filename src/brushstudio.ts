@@ -1236,10 +1236,21 @@ function construireSections(): void {
 
   ajouterSection('forme', 'Forme', null, (host) => {
     titre(host, 'Forme')
-    intro(host, "L'embout du ruban : rond partout, rectangulaire pour le surligneur (le moteur sait déjà faire les deux ; le choisir librement viendra avec la bibliothèque de brosses).")
-    const emb = lecture(host, 'Embout')
+    intro(host, "L'embout du ruban : ROND arrondit les extrémités et les virages, RECTANGULAIRE les coupe droit — c'est ce qui donne au surligneur son bord franc de marqueur. Le moteur sait faire les deux depuis toujours ; ils se choisissent maintenant par brosse, GOMME COMPRISE.")
+    const row = document.createElement('div')
+    row.className = 'reglage'
+    const lab = document.createElement('label')
+    lab.textContent = 'Embout'
+    row.appendChild(lab)
+    const bRond = bouton(row, 'Rond', 'Extrémités et virages arrondis', () => t().setTip('round'))
+    const bPlat = bouton(row, 'Rectangulaire', 'Extrémités coupées droit, façon marqueur', () => t().setTip('flat'))
+    host.appendChild(row)
     return () => {
-      emb.textContent = t().facets().tip === 'flat' ? 'rectangulaire' : 'rond'
+      const f = t().facets()
+      bRond.classList.toggle('actif', f.tip === 'round')
+      bPlat.classList.toggle('actif', f.tip === 'flat')
+      bRond.disabled = !f.tipActif
+      bPlat.disabled = !f.tipActif
     }
   })
 
@@ -1258,7 +1269,8 @@ function construireSections(): void {
       const bp = bouton(row, 'Pixel', 'Efface au passage, comme un pinceau', () => t().setEraserMode('pixel'))
       const bt = bouton(row, 'Trait', 'Retire le trait entier touché', () => t().setEraserMode('stroke'))
       host.appendChild(row)
-      intro(host, "À VENIR (tranche 4.8) — opacité de gomme et forme propre : la gomme finira de devenir une brosse comme les autres.")
+      intro(host, "La gomme est une brosse à part entière : sa taille, sa réponse à la pression et sa courbe, sa dynamique de vitesse, sa stabilisation, ses fuseaux et sa FORME d'embout se règlent dans les mêmes sections que les autres brosses.")
+      intro(host, "OPACITÉ DE GOMME (gommage partiel) : impossible en l'état, et ce n'est pas un oubli. Notre effacement est un TEST DE PROFONDEUR — une comparaison qui passe ou qui rejette, sans demi-mesure. Un gommage partiel devrait MÉLANGER, donc s'appliquer après l'encre qu'il ronge et avant celle qu'il épargne : une passe de rendu par trait de gomme ET PAR CALQUE, au lieu d'une seule bande pour tous. C'est un chantier de compositing, pas un curseur.")
       return () => {
         const m = t().facets().eraserMode
         bp.classList.toggle('actif', m === 'pixel')

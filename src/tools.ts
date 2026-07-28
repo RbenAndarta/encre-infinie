@@ -44,10 +44,17 @@ const BRUSHES: Record<BrushKind, BrushDef> = {
   highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0 },
 }
 
-/** Forme de la GOMME (vague 4.1) : une brosse à part entière, réglable comme
- * les autres. Taper 0 / embout rond pour l'instant (taper réglable = vague 4.3 ;
- * opacité/force de gomme partielle = vague 4.4). */
-const ERASER_DEF = { min: 6, max: 60, step: 1, def: 14, thinning: 0.3, taperStart: 0, taperEnd: 0, tip: 'round' as const }
+/**
+ * Bornes et réponse à la pression de la GOMME (vague 4.1) — une brosse à part
+ * entière, avec sa propre course de taille.
+ *
+ * Ses fuseaux et son embout ONT vécu ici ; ils n'y sont plus. Depuis les
+ * tranches 4.7 et 4.8 ce sont des réglages par brosse portés par
+ * `eraserSettings`, et les laisser en double ici aurait donné deux vérités
+ * pour la même chose — exactement ce que la règle du fichier interdit (les
+ * bornes se lisent au MODÈLE, un curseur n'en est qu'un reflet).
+ */
+const ERASER_DEF = { min: 6, max: 60, step: 1, def: 14, thinning: 0.3 }
 
 /** Bornes de l'OPACITÉ d'une brosse — une seule source, ici. Les deux curseurs
  * (sidebar et popover) les REÇOIVENT à l'installation ; `opacityStep` les lit
@@ -100,6 +107,9 @@ interface BrushSettings {
   taperTip: number
   /** « Link Tip Sizes » : les deux longueurs bougent ensemble. */
   taperLie: boolean
+  /** Forme du bout (4.8). Le moteur sait faire les deux depuis l'étape 1 — le
+   * surligneur est `flat` — mais seule la gomme le laissait en dur. */
+  tip: 'round' | 'flat'
 }
 
 /** Bornes des réglages d'effilage — au MODÈLE, comme `OPACITE_DEF` et
@@ -141,6 +151,8 @@ export interface ToolFacets {
   pointe: { min: number; max: number; step: number; value: number; actif: boolean }
   taperLie: boolean
   tip: 'round' | 'flat'
+  /** La forme est-elle réglable ? (faux pour le lasso) */
+  tipActif: boolean
   /** Mode de gomme, ou `null` si l'outil courant n'est pas la gomme. */
   eraserMode: 'pixel' | 'stroke' | null
 }
@@ -158,6 +170,7 @@ function defaultsFor(kind: BrushKind): BrushSettings {
     taperEnd: d.taperEnd,
     taperTip: 0,
     taperLie: false,
+    tip: kind === 'highlight' ? 'flat' : 'round',
   }
 }
 
@@ -228,7 +241,7 @@ export class Tools {
   /** Réglages PROPRES de la gomme (vague 4.1) — la gomme est une brosse
    * indépendante : sa taille/pression/streamline ne suivent pas la brosse de
    * peinture. `opacity` n'est PAS utilisée (opacité de gomme = vague 4.4). */
-  eraserSettings: BrushSettings = { size: 14, opacity: 1, pressure: true, streamline: 0.3, taperStart: 0, taperEnd: 0, taperTip: 0, taperLie: false }
+  eraserSettings: BrushSettings = { size: 14, opacity: 1, pressure: true, streamline: 0.3, taperStart: 0, taperEnd: 0, taperTip: 0, taperLie: false, tip: 'round' }
   /** Compat lecture (curseur/hit dans main.ts) : alias de la taille de gomme. */
   get eraserSize(): number {
     return this.eraserSettings.size
@@ -318,7 +331,7 @@ export class Tools {
         taperStart: s.taperStart * s.size,
         taperEnd: s.taperEnd * s.size,
         taperTip: s.taperTip,
-        tip: ERASER_DEF.tip,
+        tip: s.tip,
       }
       return {
         geo: geoG,
@@ -331,7 +344,7 @@ export class Tools {
         taperStart: geoG.taperStart!,
         taperEnd: geoG.taperEnd!,
         taperTip: geoG.taperTip!,
-        tip: ERASER_DEF.tip,
+        tip: geoG.tip!,
       }
     }
     if (kind === 'lasso') {
@@ -349,8 +362,9 @@ export class Tools {
       taperStart: s.taperStart * s.size,
       taperEnd: s.taperEnd * s.size,
       taperTip: s.taperTip,
-      // embout rectangulaire du surligneur, rond partout ailleurs
-      tip: kind === 'highlight' ? 'flat' : 'round',
+      // Embout : réglable depuis la 4.8 ; le surligneur naît `flat`, les autres
+      // `round` (cf. `defaultsFor`).
+      tip: s.tip,
     }
     return {
       geo,
@@ -894,6 +908,7 @@ export class Tools {
     pointe: { min: 0, max: 1, step: 1, value: 0, actif: false },
     taperLie: false,
     tip: 'round',
+    tipActif: false,
     eraserMode: null,
   }
 
@@ -945,6 +960,7 @@ export class Tools {
     f.pointe.actif = s !== null
     f.pointe.value = s !== null ? s.taperTip : 0
     f.taperLie = s !== null ? s.taperLie : false
+    f.tipActif = s !== null
     f.tip = p.tip
     f.eraserMode = kind === 'eraser' ? this.eraserMode : null
     return f
@@ -999,6 +1015,23 @@ export class Tools {
   }
 
   /**
+   * FORME DU BOUT (4.8) — même couple que les autres réglages de brosse :
+   * modèle → `refreshControls` → moteur, et marque d'écriture différée.
+   *
+   * Le moteur sait faire les deux embouts depuis l'étape 1 (le surligneur est
+   * `flat` depuis toujours) ; ce qui manquait, c'était de pouvoir le CHOISIR —
+   * et la gomme, qui n'avait qu'un rond en dur, en profite comme les autres.
+   */
+  setTip(v: 'round' | 'flat'): void {
+    const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    if (s === null) return
+    s.tip = v
+    this.taperSale = true
+    this.refreshControls()
+    this.changed()
+  }
+
+  /**
    * Vide la marque d'écriture de l'effilage. Appelé aux points de REPOS d'un
    * geste par le Studio (`change` d'un curseur, appui d'un bouton,
    * `window.blur`) — même motif que `pressure.ts`, `dynamics.ts` et
@@ -1017,7 +1050,7 @@ export class Tools {
     try {
       const o: Record<string, number[]> = {}
       const mets = (k: string, s: BrushSettings): void => {
-        o[k] = [s.taperStart, s.taperEnd, s.taperTip, s.taperLie ? 1 : 0]
+        o[k] = [s.taperStart, s.taperEnd, s.taperTip, s.taperLie ? 1 : 0, s.tip === 'flat' ? 1 : 0]
       }
       for (const k of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) mets(k, this.settings[k])
       mets('eraser', this.eraserSettings)
@@ -1039,7 +1072,9 @@ export class Tools {
       if (o.outils === undefined || o.outils === null) return
       const pose = (k: string, s: BrushSettings): void => {
         const t = o.outils![k]
-        if (!Array.isArray(t) || t.length !== 4) return
+        // 4 valeurs = format de la 4.7 (sans la forme) ; 5 = celui de la 4.8.
+        // On accepte les deux : un réglage écrit hier ne doit pas être jeté.
+        if (!Array.isArray(t) || (t.length !== 4 && t.length !== 5)) return
         const v = t.map(Number)
         if (v.some((x) => !Number.isFinite(x))) return
         if (v[0]! < TAPER_DEF.min || v[0]! > TAPER_DEF.max) return
@@ -1055,6 +1090,7 @@ export class Tools {
         // dans le sens du lien plutôt que de laisser vivre un état que
         // l'interface ne sait pas représenter.
         if (s.taperLie) s.taperEnd = s.taperStart
+        if (t.length === 5) s.tip = v[4] === 1 ? 'flat' : 'round'
       }
       for (const k of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) pose(k, this.settings[k])
       pose('eraser', this.eraserSettings)
@@ -1154,7 +1190,13 @@ export class Tools {
       this.sizeSlider.max = String(ERASER_DEF.max)
       this.sizeSlider.step = String(ERASER_DEF.step)
       this.sizeSlider.value = String(this.eraserSettings.size)
-      // opacité de gomme = vague 4.4 ; les autres réglages sont vivants (4.1)
+      // OPACITÉ DE GOMME : pas « à venir », IMPOSSIBLE en l'état du moteur —
+      // notre effacement est un TEST DE PROFONDEUR, une comparaison booléenne
+      // qui passe ou rejette, sans demi-mesure. Un effacement partiel devrait
+      // MÉLANGER, donc être appliqué après l'encre qu'il ronge et avant celle
+      // qu'il épargne : une passe de rendu par trait de gomme ET PAR CALQUE,
+      // au lieu d'une bande unique. Chiffre DÉRIVÉ du modèle dans le rendu de
+      // la 4.8 — on ne mesure pas une fonctionnalité qui n'existe pas.
       this.opacitySlider.disabled = true
       this.streamlineSlider.disabled = false
       this.streamlineSlider.value = String(this.eraserSettings.streamline)

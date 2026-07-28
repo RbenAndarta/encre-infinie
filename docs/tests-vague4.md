@@ -538,3 +538,50 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     Je ne l'ai pas fait : notre fuseau s'applique déjà pareil quel que soit le
     pointeur, et doubler les réglages pour un cas non testé serait prématuré.
     **À arbitrer** : veux-tu des fuseaux différents au doigt/souris ?
+
+## Tranche 8 — Gomme pro (petite tranche, et c'est voulu)
+
+> Cette tranche est COURTE parce que la source ne laissait que deux manques, et
+> que l'un des deux est **impossible en l'état du moteur**. Rien n'a été ajouté
+> pour faire nombre.
+>
+> Ce qui a été vérifié plutôt que supposé : **la gomme héritait déjà de tout le
+> reste de la vague** — courbe de pression (T4), dynamique de vitesse (T5),
+> filtre/stabilisation (T6), fuseaux et pointe (T7). Tous ses curseurs sont
+> vivants dans le Studio. Le seul réglage grisé est l'opacité.
+
+1. **La FORME d'embout, sur la gomme.** Studio → section **Forme** : deux
+   boutons, Rond et Rectangulaire. Passer la gomme en rectangulaire et effacer
+   en travers d'un aplat : les bords de la trace doivent être coupés DROIT au
+   lieu d'être arrondis. C'est le seul manque de parité que la source nommait
+   et qui était livrable — le moteur savait déjà le faire (c'est l'embout du
+   surligneur), il n'était simplement pas choisissable.
+2. **La forme sur les BROSSES aussi.** Le même réglage marche pour le Stylo, le
+   Pinceau et le Technique (le Surligneur est rectangulaire depuis toujours,
+   c'est son défaut). Mettre le Stylo en rectangulaire : les extrémités et les
+   virages deviennent francs. À juger — est-ce que ça donne des brosses
+   utilisables, ou est-ce que ça n'a de sens que pour le surligneur ?
+3. **Chaque outil garde sa forme**, et elle survit au rechargement (elle voyage
+   avec les réglages d'effilage).
+4. **Tout le reste de la gomme, à re-sentir maintenant qu'on le sait offert** :
+   sa courbe de pression, sa dynamique de vitesse, son filtre de mouvement, ses
+   fuseaux. Ce sont les mêmes sections que pour une brosse. **La question à
+   trancher** : est-ce que ces réglages ont du SENS sur une gomme, ou est-ce
+   qu'ils encombrent ? Une gomme qui s'effile ou qui maigrit quand on va vite,
+   est-ce utile ou déroutant ?
+5. **⛔ L'OPACITÉ DE GOMME N'EXISTE PAS, et n'existera pas sans un chantier.**
+   Son curseur est grisé, et la section Gomme explique pourquoi en clair. La
+   raison, chiffrée : notre effacement est un **test de profondeur** — une
+   comparaison qui passe ou qui rejette, sans demi-mesure. Un gommage partiel
+   devrait MÉLANGER, donc s'appliquer après l'encre qu'il ronge et avant celle
+   qu'il épargne : **une passe de rendu par trait de gomme ET PAR CALQUE**, au lieu
+   d'une seule bande pour tous. **Dérivé** — et pas mesuré, puisque la
+   fonctionnalité n'existe pas : sur un cas construit de 6 coups de gomme
+   entrelacés avec de l'encre, les 6 sont « coupants » (de l'encre avant ET
+   après leur ordre), donc **7 passes seraient requises au lieu d'une**. Sur un calque vraiment travaillé
+   (des dizaines de coups de gomme), c'est des dizaines de passes par frame.
+   **À arbitrer** : c'est le QUATRIÈME mur de la même famille (vitesse→opacité
+   en T5, opacité d'effilage en T7, gommage partiel ici). Ils ont tous la même
+   racine — notre trait est un ruban à opacité unique composé en une passe. Un
+   chantier « alpha par sommet + compositing ordonné » les lèverait tous les
+   trois d'un coup. Est-ce qu'il vaut la peine ?
