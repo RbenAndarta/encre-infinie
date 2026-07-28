@@ -336,12 +336,30 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
     caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux
     (16/14/12 avec la nouvelle règle). Défaut de PRÉCISION AU BORD ; la
     découpe différée le ferme structurellement.
-- Puis : **sélection diverse** (lasso booléen Add/Remove/Invert, Clipper2
-  candidat) sur la fondation ordre, puis **Vague 4 brosses** (4.2 Pressure
-  Graph → … → 4.7), ordre validé Reda. `docs/plan-vagues.md`.
-- `main` = **Temps 2 complet mergé** + règle non nulle après feu vert.
-  3F.1 revertée (leçon 56), code sur `tranche-3f`. Deux deep-research faites
-  (Apple Pencil ; sélection partielle+gomme). REPRISE : `docs/prompts-reprise.md`.
+- `main` = **Temps 2 complet mergé** + règle non nulle + découpe différée, tous
+  après feu vert. 3F.1 revertée (leçon 56), code sur `tranche-3f`. Deux
+  deep-research faites (Apple Pencil ; sélection partielle+gomme).
+
+**CAP ACTUEL (Reda 2026-07-28) — LE CUTTER EST PARQUÉ À LA FIN DU PROJET.**
+Son test du 2026-07-28 : « tous les tests sont ok sauf un petit bug » (le liseré,
+corrigé le jour même), puis « on reviendra sur le cutter en fin de projet ».
+- **Branche `outil-cutter` : 6 commits, NON MERGÉE, et elle le reste.** `main` ne
+  bouge pas. Contenu : coupe NETTE sur l'encre opaque (clip du disque le long du
+  cercle ∩ plan), lecture PERSISTANTE par la signalétique de la sélection
+  (l'éclair de 600 ms est mort), portée = calque ACTIF seul avec un échec qui la
+  nomme. Leçons **65 à 69**.
+- **La dette du trio CUTTER + LASSO + SÉLECTION est écrite dans
+  `docs/plan-vagues.md` § vague 6** — avec les cinq points chiffrés et les deux
+  arbitrages qui attendent Reda (surligneur tranché : couture claire de 1 264 px
+  contre 155 ; teinte de sélection quasi invisible sur opaque, 0,45 → 251/255).
+  Résidu du liseré : 4 px sur le cas extrême (brosse plus épaisse que le rayon de
+  courbure du tracé).
+- **PROCHAIN CHANTIER : l'audit de PARITÉ** (étape 3 de `docs/prompts-reprise.md`,
+  à déléguer à des sous-agents en parallèle : handbook Procreate + Endless Paper +
+  **Illustrator** pour le vectoriel), qui MET À JOUR `docs/comparatif-procreate.md`.
+  Puis les vagues dans l'ordre validé : **4** (sensation & entrée pro) → **5**
+  (couleurs avancées) → **6** (sélections & transform pro, où le cutter se refait).
+- REPRISE après un `/clear` : `docs/prompts-reprise.md`.
 
 **PASSATION** : `docs/passation-opus.md` — mode d'emploi complet du projet
 (méthode, protocole de test, état, suite) pour continuer sur Opus 4.8 ou

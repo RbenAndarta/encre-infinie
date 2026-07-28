@@ -1,10 +1,81 @@
-# Prompt de reprise — moteur-ordre TERMINÉ, suite du cap
+# Prompt de reprise — audit de parité, puis les vagues 4 → 5 → 6
 
-> Mis à jour 2026-07-25 : le chantier MOTEUR-ORDRE (Temps 1 + Temps 2 complet)
-> est FAIT et testé OK par Reda. Voir « ÉTAT ACTUEL ».
-> Après un `/clear` : dire « exécute docs/prompts-reprise.md » (ou coller le
-> PROMPT DE REPRISE ci-dessous). CLAUDE.md + la mémoire projet se rechargent
-> tout seuls ; le reste est dans les docs.
+> Mis à jour **2026-07-28**. Après un `/clear` : dire « exécute
+> docs/prompts-reprise.md ». CLAUDE.md + la mémoire projet se rechargent tout
+> seuls ; le reste est dans les docs.
+> Réglages conseillés : `opus[1m]`, effort `high`, mode `auto`. Sous-agents
+> `general-purpose` pour l'audit de parité (contexte jetable, en parallèle),
+> `hot-path-guard` BLOQUANT avant chaque commit touchant `src/`.
+
+## ⏭️ À EXÉCUTER MAINTENANT (2026-07-28)
+
+### ÉTAPE 1 — CUTTER : ✅ FAIT, TESTÉ, **PARQUÉ À LA FIN DU PROJET**
+
+Verdict de Reda le 2026-07-28 : « tous les tests sont ok sauf un petit bug »
+(le liseré à la coupure, corrigé le jour même), puis **« on reviendra sur le
+cutter en fin de projet »**.
+
+**NE PAS Y RETOURNER, ET NE PAS MERGER.** La branche `outil-cutter` garde ses
+6 commits ; `main` ne bouge pas. Ce qui est dedans, pour mémoire :
+
+1. **Coupe NETTE** sur l'encre OPAQUE : le disque d'un bout coupé est clippé
+   LE LONG DU CERCLE jusqu'à l'intersection cercle ∩ plan (jamais projeté — c'est
+   la leçon n°69), et les QUADS ne sont jamais touchés (un quad ne déborde pas à
+   cause de la coupe, seulement par courbure, et cette encre lui appartient).
+   Mesuré : 0 encre jusqu'à x=398 et pleine hauteur à x=400 ; coupe INVISIBLE en
+   place, 0 px sur 9 600, avant ET après recuisson.
+2. **Lecture PERSISTANTE** : l'éclair de 600 ms est mort. Les morceaux sont
+   SÉLECTIONNÉS (bandes de gomme comprises — leçon n°53) et la ligne de coupe
+   reste en pointillés, ancrée au monde. Effacée par Échap, changement d'outil,
+   ou le geste suivant dès le POSÉ.
+3. **Portée = calque ACTIF seul**, et l'échec la NOMME (« des traits traversés
+   sont sur un autre calque »), le test des autres calques n'étant payé que sur
+   le chemin d'échec, borné (2 trouvés / 300 examinés, troncature journalisée).
+
+Vérifié : `?legacy=1` identique ; 8 zooms jusqu'à ×1,7·10⁷ (encre d'une seule
+teinte de part et d'autre de la coupure à tous les paliers) ; point à cheval
+×1 → ×4096 bit-identique ; 100 000 traits → relâché 11,4 ms et première frame
+47 ms, tous deux MEILLEURS qu'avant le diff. Trois passes de garde adverse :
+11 constats fondés, 2 faux positifs réfutés par citation.
+
+**Ce qui reste ouvert est écrit dans `docs/plan-vagues.md` § vague 6** (dette du
+trio cutter + lasso + sélection), avec deux ARBITRAGES qui attendent Reda :
+- **surligneur tranché** : le tranchage y ouvre une couture claire (1 264 px
+  contre 155), donc `netCut` est réservé à l'opaque et un surligneur coupé garde
+  son arrondi ;
+- **teinte de sélection** quasi invisible sur de l'encre opaque (0,45 → 251/255),
+  défaut PRÉ-EXISTANT du lasso autant que de la lame.
+Et un résidu mesuré : **4 px** de liseré sur le cas extrême (brosse plus épaisse
+que le rayon de courbure du tracé).
+
+### ÉTAPE 2 — Consigner la dette : ✅ FAIT (2026-07-28)
+
+Écrite dans `docs/plan-vagues.md` § vague 6 (cinq points chiffrés) et dans le
+« CAP ACTUEL » de CLAUDE.md. Pas de merge : décision de Reda, le cutter se reprend
+en fin de projet, avec le lasso et la sélection.
+
+### ÉTAPE 3 — Audit de parité AVANT de reprendre les vagues ⬅️ **COMMENCER ICI**
+
+Déléguer à des sous-agents (contexte jetable, en parallèle) la vérification des
+features attendues pour un outil COMPLET, en croisant **trois** références :
+handbook Procreate (`docs/procreate-handbook/` + `docs/comparatif-procreate.md`),
+Endless Paper (`analyse-endlesspaper-app.md`, `docs/native/`), et **Adobe
+Illustrator** pour tout ce qui est vectoriel (couteau/ciseaux, sélection
+directe, tracés ouverts/fermés). Livrable : un tableau « attendu / présent /
+manquant / vague cible » qui MET À JOUR `docs/comparatif-procreate.md` — pas un
+document de plus.
+
+### ÉTAPE 4 — Enchaîner les vagues, tranche par tranche
+
+Ordre validé : **vague 4** (sensation & entrée pro) → **vague 5** (couleurs
+avancées) → **vague 6** (sélections & transform pro, où le cutter se refait).
+Découper chaque vague en tranches COURTES et visibles. Une tranche = un diff
+mono-sujet + garde adverse + banc + test manuel de Reda + son « c'est bon »
+avant la suivante.
+
+⚠️ **Une boucle qui enchaîne les vagues ne peut PAS être autonome de bout en
+bout** : la règle d'or ci-dessous fait de son test la fin de chaque tranche. La
+boucle enchaîne les tranches ; elle s'arrête à chacune.
 
 ## RÈGLE D'OR (non négociable)
 
@@ -65,7 +136,121 @@ Répartition détaillée : `docs/protocole-modif.md` §6.
   REVERTÉE (référence pour le redo).
 - Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
 
-## ÉTAT ACTUEL (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE, à gater
+## ✅ RÉSOLU (2026-07-27) — « le cutter ne marche pas » : il coupait
+
+Diagnostic clos en pilotant le navigateur de Reda (`?seed=1`, son document non
+touché). **La lame tranchait, chez lui aussi** : 1 trait → coup de lame → 2
+traits dans le document, **image identique au pixel** (1 580 px d'encre avant,
+1 580 après), puis un clic de gomme sur une seule moitié n'efface QUE cette
+moitié. La cause n'était dans aucune des cinq hypothèses ci-dessous : **une
+coupe réussie est invisible par construction, et le code ne parlait qu'en cas
+d'échec** — succès et échec produisaient donc la même chose à l'écran, rien.
+Leçon n°64. La question qui a débloqué n'est pas « où est le bug » mais
+« comment sais-tu que ça n'a pas marché ? ».
+
+**LIVRÉ le 2026-07-27** (5 commits sur `outil-cutter`, 20 défauts trouvés dont 7
+bloquants, deux passes de garde adverse) : éclair de 600 ms en couleurs
+ALTERNÉES sur les morceaux ; message explicite quand rien n'est tranché ; **CLIC
+= ce trait sélectionné** (contour + boîte de transformation 3E, empilement par
+calque puis `order` puis `id`), y compris pour re-désigner l'autre morceau ;
+`cutActive` réparé dans les 4 sites de geste (propriété multi-touch ×2,
+`camera.update`, `thumbsAllow`) ; raccourci `k` → `x` (`k` était le verrou
+d'épaisseur).
+
+**VERDICT DE REDA À SON TEST** : le déplacement / la rotation / la suppression
+d'un morceau **fonctionnent** (« clique une moitié → elle seule se teinte avec sa
+boîte ; clique l'autre → c'est elle »). Restent les 3 défauts de l'ÉTAPE 1
+ci-dessus — dont un REVIREMENT à respecter : **la portée redevient le CALQUE
+ACTIF SEUL**, la décision « tout ce qui est visible » du matin est annulée.
+
+**BACKLOG du cutter** (relevé par la garde adverse, non bloquant) : (a)
+`cutBakedByLine` n'a ni seuil de longueur ni fusion, contrairement à
+`clipBakedByPoly` — une main qui oscille 7 fois en travers de la ligne crée 8
+morceaux dont 6 miettes de 0,05 unité, chacune un StrokeRec persisté (aucune
+perte de matière ni NaN : vérifié sur 14 cas) ; (b) le coût du relâché n'est
+pas borné par la longueur du tracé (`cutPts` sans décimation, et la bbox de
+rejet grandit avec la ligne).
+
+<details><summary>Plan de diagnostic d'origine (conservé pour la méthode — il
+n'a rien trouvé, et c'est ça l'enseignement)</summary>
+
+**Vérifier dans cet ordre, en le lui demandant :**
+
+1. **La branche servie.** Le cutter n'existe QUE sur `outil-cutter`. Le serveur
+   Vite sert la branche COURANTE : sur `main`, le bouton n'existe pas et « ça
+   ne marche pas » est littéralement vrai. → `git branch --show-current`, et
+   si besoin `git checkout outil-cutter`.
+2. **Le rechargement.** Vite recharge à chaud, mais un module peut rester
+   périmé. → rechargement FORCÉ (⇧⌘R) avant tout jugement.
+3. **LA QUESTION DISCRIMINANTE, jamais posée** : quand il trace avec le
+   cutter, **voit-il la ligne ROUGE POINTILLÉE ?**
+   - **NON** → le geste n'atteint pas la branche `cut` : suspecter le
+     `pointerdown` (outil non sélectionné, `nav.capturesPointer`, calque actif
+     masqué qui sort par `toast('Calque masqué…')`), ou le bouton `btn-cutter`
+     absent (cf. point 1).
+   - **OUI mais rien n'est coupé** → c'est la PORTÉE ou la géométrie :
+     le trait visé est-il sur le calque ACTIF (surligné en bleu) ? Le bandeau
+     « Ce trait est sur un autre calque » s'affiche-t-il ? Si aucun bandeau
+     n'apparaît non plus, la ligne n'a pas croisé la ligne CENTRALE du trait
+     (elle a frôlé) — cas silencieux assumé, à revoir.
+4. **Le mode.** Son canvas réel (sans `?seed=`) a la persistance et plusieurs
+   calques ; le banc tourne à `?seed=1` sur un ou deux calques. Lui faire
+   essayer `http://localhost:5173/?seed=1` : si ça coupe là et pas sur son
+   canvas, c'est l'état de SON document (calques, verrous, masquages).
+
+**Hypothèse la plus probable, à confirmer et non à supposer** : la PORTÉE au
+calque actif. Reda a dit lui-même « les calques de mon côté étaient masqués ».
+Si c'est confirmé, la vraie correction n'est pas le bandeau mais **d'élargir
+le cutter à tous les calques VISIBLES** — un geste qui promet « je trace, ça
+coupe » ne peut pas ignorer ce que l'utilisateur voit. Décision à prendre AVEC
+lui (c'est la question 1 ci-dessous).
+
+</details>
+
+## ÉTAT ACTUEL (2026-07-27) — découpe différée MERGÉE ; outil CUTTER à gater
+
+- **`main` = découpe différée assainie + frontière de sélection en pointillés**,
+  mergée après le test manuel de Reda du 2026-07-27 (merge `ce34c22`). Son test
+  a validé les 4 points, produit 1 correctif (la frontière) et 1 demande
+  d'outil (le cutter). Trois passes de garde adverse avaient trouvé 12 défauts
+  réels avant lui, tous dans le multi-pointeur et l'historique.
+- **`outil-cutter` = branche de travail COURANTE**, 2 commits (`319da8e`,
+  `f848d70`). NON GATÉ.
+  - On trace une ligne (rouge pointillé, bouton lame ou touche **X** — `K`
+    était DÉJÀ le verrou d'épaisseur, collision relevée par la garde), et au
+    relâché tout trait **VISIBLE** (`alphaOf > 0`, tous calques) est tranché.
+    Coupe
+    immédiate, un seul pas d'undo (op `split`).
+  - La seule vraie difficulté tenait en une ligne : `segLineCrossings` part de
+    `i = 1` là où `segPolyCrossings` referme la boucle. Réutiliser le calcul du
+    lasso aurait tranché les traits le long d'un segment invisible reliant
+    l'arrivée au départ du geste.
+  - MESURÉ : coupe INVISIBLE (0 px différent sur 3 colonnes dont celle de la
+    coupure) ; un clic ne coupe rien ; une ligne dans le vide ne coupe rien ;
+    un seul ⌘Z rend le trait entier ; 100 000 traits → 39 morceaux, relâché
+    8,8 ms (une frame de hoquet au lâcher, À SURVEILLER).
+  - **« Ça ne marche pas » = RÉSOLU** (voir en tête de ce document) : la lame
+    coupait ; c'est le SILENCE qui était le défaut. Livré le 2026-07-27 :
+    portée = tout ce qui est visible, ÉCLAIR de 600 ms sur les morceaux en
+    couleurs alternées, message quand rien n'est tranché. Mesuré : coupe
+    toujours invisible (1 580 px d'encre avant / après), éclair 380 px rouges +
+    376 bleus sans résidu, éclair collé au trait au pixel quand la caméra bouge
+    (colonne 59,5 → 129,5 après un pan de 70 px), relâché **4,6 ms sur 8 000
+    traits**, identique en `?legacy=1`.
+  - **La passe de garde adverse a ENFIN rendu son verdict** (2 relances) :
+    10 violations, 4 bloquantes, **toutes ANTÉRIEURES au diff du jour** —
+    `cutActive` absent des deux filtres de propriété multi-touch (un second
+    doigt nourrissait la ligne et pouvait DÉCLENCHER la coupe sur un tracé à
+    moitié fait) et d'`isDrawing` (molette pendant la coupe → coupe le long
+    d'un chemin jamais tracé) ; `strokeCrossesLine` coûtait **214 à 675 ms** au
+    relâché sur un document multi-calques (aucun rejet par bbox, un `.sort()`
+    par segment) — supprimé avec la portée élargie ; `k` collidait avec le
+    verrou d'épaisseur. Les 4 sont corrigées et re-mesurées.
+  - **RESTE À TRANCHER** : le SURLIGNEUR — découper un translucide reste
+    visible (défaut pré-existant, leçon n°62), vrai pour le lasso comme pour le
+    cutter.
+
+## ÉTAT PRÉCÉDENT (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE
 
 **Première chose à faire : demander à Reda son test manuel sur
 `selection-diverse` (liste ci-dessous). Rien ne part sur `main` sans son
