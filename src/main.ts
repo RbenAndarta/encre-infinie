@@ -643,10 +643,27 @@ const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG
  * Arme / désarme la pipette EN UN SEUL POINT — l'état et ses trois indicateurs
  * ne peuvent donc pas diverger. Deux d'entre eux survivent à la fermeture du
  * popover où vit le bouton : la marque sur le bouton Modify de la sidebar
- * (classe `pipette`, DISTINCTE d'`actif` que `togglePopover` pilote — sinon
- * refermer les réglages effacerait la marque) et le curseur du canvas. Sorties :
+ * (classe `pipette`, DISTINCTE d'`actif` que le Brush Studio pilote — sinon
+ * ouvrir les réglages effacerait la marque) et le curseur du canvas. Sorties :
  * le clic qui prélève, un re-clic sur le bouton, Échap. Règle UX de Reda :
  * jamais d'état sans indicateur NI sortie.
+ *
+ * LE CURSEUR PASSE PAR LE CANAL DE PIXI, et pas seulement par le style du
+ * canvas. L'`EventSystem` de Pixi possède ce curseur : à chaque changement de
+ * mode de survol il appelle `setCursor(mode)`, qui écrit
+ * `cursorStyles[mode]` dans `domElement.style.cursor` — et `cursorStyles.default`
+ * vaut `'inherit'`. Notre écriture directe était donc effacée par la sienne au
+ * premier mouvement de pointeur sur le canvas : la pipette restait armée, mais
+ * son indice le plus direct s'éteignait en silence (mesuré : `url(...)` →
+ * `inherit` en UN `pointermove`). En déclarant le style du mode `default`, sa
+ * réécriture dit désormais la MÊME chose que la nôtre.
+ *
+ * Les DEUX écritures sont nécessaires, et ce n'est pas une ceinture-bretelles :
+ * `setCursor` mémoïse sur le MODE (`_currentCursor`), pas sur le style. Changer
+ * `cursorStyles.default` seul ne s'appliquerait qu'au prochain CHANGEMENT de
+ * mode — c'est-à-dire pas avant un survol d'objet interactif, donc peut-être
+ * jamais. L'écriture directe donne l'effet immédiat, l'entrée de `cursorStyles`
+ * le rend durable.
  *
  * Déclarée en tête de module (leçon n°11) : elle est passée à `tools.install`
  * via `onPipette` et lit `surface`/`toast`, tous deux déclarés plus bas — sûr
@@ -657,6 +674,9 @@ function setPipette(on: boolean): void {
   pipetteArmed = on
   document.getElementById('btn-pipette')?.classList.toggle('actif', on)
   document.getElementById('btn-modify')?.classList.toggle('pipette', on)
+  // `'inherit'` au repos, et non `''` : c'est la valeur d'origine de Pixi, et
+  // c'est elle qui laisse le canvas hériter du `crosshair` de `#app`.
+  app.renderer.events.cursorStyles.default = on ? PIPETTE_CURSOR : 'inherit'
   surface.style.cursor = on ? PIPETTE_CURSOR : ''
   if (on) toast('Pipette armée — cliquez sur le canvas (Échap pour annuler)')
 }
