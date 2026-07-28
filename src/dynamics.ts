@@ -43,7 +43,9 @@ const CLES: CleDyn[] = ['pen', 'paint', 'tech', 'highlight', 'eraser']
 const LS_KEY = 'encre-dynamics-v1'
 
 /**
- * Vitesse de RÉFÉRENCE, en px écran/ms : au-delà, le geste compte pour
+ * Vitesse de RÉFÉRENCE, en px écran/ms. EXPORTÉE : la stabilisation (4.6)
+ * dimensionne sa fenêtre dessus. Une seule constante — c'est celle que le gate
+ * de Reda fera bouger, et deux exemplaires divergeraient au premier réglage : au-delà, le geste compte pour
  * « rapide » à fond. Calibrage de départ, à juger par la main de Reda (c'est
  * exactement ce que le gate sert à trancher) : un tracé posé couvre ~200-600 px
  * en 300-600 ms, soit 0,3 à 2 px/ms ; un geste lancé dépasse 5 px/ms. À 2,5, le
@@ -51,7 +53,7 @@ const LS_KEY = 'encre-dynamics-v1'
  * deux côtés — une réponse qui ne se voit que sur un geste extrême serait
  * inexistante pour la main (leçon n°18).
  */
-const VITESSE_REF = 2.5
+export const VITESSE_REF = 2.5
 /**
  * Constante de temps du lissage, en ms. La vitesse instantanée entre deux
  * échantillons est du BRUIT : à 240 Hz, deux points voisins sont distants de
@@ -153,8 +155,16 @@ export function debut(s: Suivi, x: number, y: number, tMs: number): void {
  * traitement : les événements coalescés arrivent par paquets, et les dater tous
  * à l'instant du paquet écraserait justement la grandeur qu'on mesure.
  */
-export function facteur(s: Suivi, x: number, y: number, tMs: number, a: number): number {
-  if (a === 0) return 1
+/**
+ * Avance le suivi d'un point et rend la vitesse LISSÉE (px écran/ms), ou `-1`
+ * si aucun geste n'est ouvert.
+ *
+ * Sortie publique parce que la stabilisation (4.6) en a besoin elle aussi : sa
+ * moyenne glissante dépend de la vitesse. Deux implémentations de la même
+ * grandeur finiraient par diverger — c'est la leçon n°60, et la redondance y
+ * avait servi d'instrument de mesure, pas de modèle à suivre.
+ */
+export function avancerSuivi(s: Suivi, x: number, y: number, tMs: number): number {
   const dt = tMs - s.t
   // Deux échantillons au même horodatage (coalescence, événement synthétique) :
   // la vitesse n'est pas définie, on garde la précédente plutôt que de diviser
@@ -172,7 +182,13 @@ export function facteur(s: Suivi, x: number, y: number, tMs: number, a: number):
     s.y = y
     s.t = tMs
   }
-  if (s.v < 0) return 1
+  return s.v
+}
+
+export function facteur(s: Suivi, x: number, y: number, tMs: number, a: number): number {
+  // Le neutre sort AVANT d'avancer le suivi : rien à mesurer, rien à payer.
+  if (a === 0) return 1
+  if (avancerSuivi(s, x, y, tMs) < 0) return 1
   const v = s.v >= VITESSE_REF ? 1 : s.v / VITESSE_REF
   // Le SIGNE choisit le bout qui s'amincit (parité handbook) : positif = le
   // rapide s'amincit, négatif = le lent s'amincit. La magnitude est la quantité.

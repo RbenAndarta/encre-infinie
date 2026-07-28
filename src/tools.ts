@@ -1,6 +1,7 @@
 import { toggleStudio } from './brushstudio'
 import { setPressureTool } from './pressure'
 import { setDynamicsTool } from './dynamics'
+import { setStabTool } from './stabilize'
 import type { BrushKind } from './types'
 
 /**
@@ -896,6 +897,7 @@ export class Tools {
     // qu'à l'édition de la courbe.
     setPressureTool(kind)
     setDynamicsTool(kind) // même règle, même raison (4.5)
+    setStabTool(kind) // idem (4.6)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     this.topBrush.classList.toggle('actif', this.isBrush())

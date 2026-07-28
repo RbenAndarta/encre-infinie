@@ -36,6 +36,12 @@ import {
   dynamiquePiloteLargeur,
   dynamicsSelfTest,
 } from './dynamics'
+import {
+  debutStabTrace,
+  finStabTrace,
+  stabiliserPoint,
+  stabilizeSelfTest,
+} from './stabilize'
 import { installAide, toggleAide, closeAide } from './aide'
 import { installStudio, closeStudio, isCourbeDragging } from './brushstudio'
 import { History, type HistoryOp, type StrokeGeom } from './history'
@@ -906,6 +912,27 @@ function makeBrush(pointerType: string): {
  * base vaut 1 : le canal ne porte plus que la vitesse, ce qui est exactement ce
  * que l'utilisateur a demandé en coupant l'une et en réglant l'autre.
  */
+/**
+ * UN point d'entrée devient UN point de trait. Le seul endroit où la chaîne
+ * complète des réglages d'entrée s'applique, et dans cet ordre :
+ *
+ *   1. **position** — écrêtage puis moyenne (4.6, `stabiliserPoint`) ;
+ *   2. **largeur** — courbe de pression puis vitesse (4.4, 4.5), mesurée sur la
+ *      position DÉJÀ stabilisée.
+ *
+ * La vitesse se lit sur la position stabilisée et non sur la brute : une fois
+ * le tremblement retiré, il ne doit pas revenir par la bande en gonflant la
+ * vitesse (un tremblement de ±2 px à 240 Hz vaut ~1 px/ms de vitesse parasite,
+ * soit 40 % de la référence de la 4.5 — il aurait aminci un trait immobile).
+ *
+ * Alloue UN tableau de trois nombres, celui du point lui-même : `livePoints`
+ * est un tableau de tableaux, cette allocation existait déjà avant la tranche.
+ */
+function ingerer(x: number, y: number, brut: number, tMs: number): number[] {
+  const p = stabiliserPoint(x, y, tMs)
+  return [p.x, p.y, canalLargeur(brut, p.x, p.y, tMs)]
+}
+
 function canalLargeur(brut: number, x: number, y: number, tMs: number): number {
   // Le neutre se lit sur le MODÈLE, jamais sur la valeur rendue : `facteurVitesse`
   // rend 1 aussi quand la dynamique est ACTIVE et la pointe à l'arrêt, et
@@ -931,10 +958,12 @@ function toast(msg: string): void {
 function cancelStroke(): void {
   drawing = false
   liveIsErase = false
-  // Le suivi de vitesse (4.5) se ferme sur CHAQUE sortie du trait, pas
-  // seulement la nominale (leçon n°49) : `debutTrace` le rouvrira de toute
-  // façon, mais un suivi laissé ouvert est un état de geste sans sortie.
+  // Les suivis de geste (4.5 vitesse, 4.6 stabilisation) se ferment sur CHAQUE
+  // sortie du trait, pas seulement la nominale (leçon n°49) : leurs `debut…`
+  // les rouvriront de toute façon, mais un suivi laissé ouvert est un état de
+  // geste sans sortie.
   finTrace()
+  finStabTrace()
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
@@ -3204,15 +3233,17 @@ surface.addEventListener('pointerdown', (e) => {
     }
     liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
-  // Le suivi de vitesse s'ouvre AVANT le premier point (4.5) : sans ça, le
-  // premier `facteurVitesse` du trait mesurerait le saut depuis la fin du trait
-  // PRÉCÉDENT — une vitesse énorme et fausse, pile au départ.
+  // Les deux suivis de geste s'ouvrent AVANT le premier point (4.5, 4.6) : sans
+  // ça, le premier point du trait mesurerait le saut depuis la fin du trait
+  // PRÉCÉDENT — une vitesse énorme et fausse, pile au départ. Le premier point
+  // passe toujours tel quel (« Tip Attachment », cf. `debutStab`).
   debutTrace(e.clientX, e.clientY, e.timeStamp)
-  // LES DEUX réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4 et 4.5) :
+  debutStabTrace(e.clientX, e.clientY, e.timeStamp)
+  // TOUS les réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4, 4.5, 4.6) :
   // ce qui est rangé dans le trait est déjà la grandeur définitive, donc un
-  // trait posé ne bougera plus jamais si l'un d'eux change. Tous deux neutres
-  // par défaut = retour immédiat de l'argument, au bit près (cf. `canalLargeur`).
-  livePoints = [[e.clientX, e.clientY, canalLargeur(e.pressure || 0.5, e.clientX, e.clientY, e.timeStamp)]]
+  // trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
+  // défaut = retour immédiat des arguments, au bit près (cf. `ingerer`).
+  livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp)]
   liveDirty = true
   quickShaped = false
   shapeState = null
@@ -3340,19 +3371,11 @@ surface.addEventListener('pointermove', (e) => {
     // chacun garde SON horodatage : les dater tous à l'instant du paquet
     // écraserait la vitesse, qui est justement ce qu'on mesure (4.5).
     for (const ev of coalesced) {
-      livePoints.push([
-        ev.clientX,
-        ev.clientY,
-        canalLargeur(ev.pressure || 0.5, ev.clientX, ev.clientY, ev.timeStamp),
-      ])
+      livePoints.push(ingerer(ev.clientX, ev.clientY, ev.pressure || 0.5, ev.timeStamp))
     }
     debug.sample(e, coalesced.length)
   } else {
-    livePoints.push([
-      e.clientX,
-      e.clientY,
-      canalLargeur(e.pressure || 0.5, e.clientX, e.clientY, e.timeStamp),
-    ])
+    livePoints.push(ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp))
     debug.sample(e, 1)
   }
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
@@ -3449,7 +3472,8 @@ function addStroke(
 function endStroke(): void {
   if (!drawing) return
   drawing = false
-  finTrace() // cf. `cancelStroke` : les deux sorties du trait le ferment
+  finTrace() // cf. `cancelStroke` : les deux sorties du trait les ferment
+  finStabTrace()
   if (livePoints.length > 0) {
     // Finaliser = compacter en Float32Array local, tesseller, AJOUTER à la
     // scène, à l'index spatial et à l'historique. Rien d'autre.
@@ -4608,6 +4632,11 @@ window.addEventListener('keydown', (e) => {
    * des bouts OPPOSÉS de la plage (parité handbook § 5.9), et le plancher doit
    * tenir. Déclare aussi l'état d'entrée d'un banc de tracé (leçon n°67). */
   dynamics: () => dynamicsSelfTest(),
+  /** Auto-test de la stabilisation (tranche 4.6) : le neutre doit rendre le
+   * point d'entrée à l'identique, l'écrêtage doit effacer un tremblement sans
+   * moyenner, et le retard de chaque réglage est chiffré ici — c'est
+   * l'arbitrage latence/stabilité, rendu lisible plutôt que subi. */
+  stabilisation: () => stabilizeSelfTest(),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */

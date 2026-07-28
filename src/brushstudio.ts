@@ -47,7 +47,19 @@ import {
   nouveauSuivi,
   onDynamicsChange,
   setAmplitude,
+  VITESSE_REF,
 } from './dynamics'
+import {
+  debutStab,
+  nouvelEtat,
+  onStabChange,
+  reglage,
+  setReglage,
+  stabiliser,
+  stabilisationEditable,
+  stabilisationNeutre,
+  retardEstime,
+} from './stabilize'
 import {
   ajouterNoeud,
   cleCourbeActive,
@@ -448,6 +460,8 @@ function dessinerPad(): void {
 /** Suivi de vitesse PROPRE au bloc d'essai : le canvas a le sien, et un trait
  * peut être en cours sous la main pendant qu'on rejoue ici (leçon n°55). */
 const suiviPad = nouveauSuivi()
+/** État de stabilisation PROPRE au bloc d'essai, même raison (leçon n°55). */
+const etatPad = nouvelEtat()
 
 /**
  * Rejoue les DEUX réglages d'entrée sur les points bruts d'un essai — la courbe
@@ -471,17 +485,26 @@ const suiviPad = nouveauSuivi()
  */
 function courber(pts: number[][], pressureOn: boolean): number[][] {
   const a = amplitude()
-  if (pressionIdentite() && a === 0) return pts
+  if (pressionIdentite() && a === 0 && stabilisationNeutre()) return pts
+  const rs = reglage('stab')
+  const rf = reglage('filtre')
+  const re = reglage('expression')
   const out = new Array<number[]>(pts.length)
-  // Le rejeu repart du DÉBUT du geste, comme au canvas : la vitesse d'un essai
-  // ne doit rien devoir à l'essai précédent de la liste.
+  // Le rejeu repart du DÉBUT du geste, comme au canvas : ni la vitesse ni la
+  // stabilisation d'un essai ne doivent rien devoir à l'essai précédent.
   const p0 = pts[0]
-  if (p0 !== undefined) debut(suiviPad, p0[0]!, p0[1]!, p0[3]!)
+  if (p0 !== undefined) {
+    debut(suiviPad, p0[0]!, p0[1]!, p0[3]!)
+    debutStab(etatPad, p0[0]!, p0[1]!, p0[3]!)
+  }
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!
-    const f = facteur(suiviPad, p[0]!, p[1]!, p[3]!, a)
+    // MÊME ORDRE qu'au canvas (`ingerer` dans main.ts) : position d'abord,
+    // largeur ensuite, et la largeur se mesure sur la position stabilisée.
+    const s = stabiliser(etatPad, p[0]!, p[1]!, p[3]!, rs, rf, re)
+    const f = facteur(suiviPad, s.x, s.y, p[3]!, a)
     const base = a === 0 || pressureOn ? shapePressure(p[2]!) : 1
-    out[i] = [p[0]!, p[1]!, base * f]
+    out[i] = [s.x, s.y, base * f]
   }
   return out
 }
@@ -1049,11 +1072,25 @@ function construireSections(): void {
     }
   })
 
-  ajouterSection('stabilisation', 'Stabilisation', '4.6', (host) => {
+  ajouterSection('stabilisation', 'Stabilisation', null, (host) => {
     titre(host, 'Stabilisation')
-    intro(host, 'Le lissage (StreamLine) tire le trait vers la moyenne du geste : plus il est haut, plus la ligne est calme et plus elle traîne derrière la pointe.')
-    const c = curseur(host, 'Lissage', 'StreamLine — lissage du tracé', (v) => t().setFacet('streamline', v))
-    intro(host, 'À VENIR (tranche 4.6) — filtre de mouvement (Motion Filtering) en plus du lissage.')
+    intro(host, "Trois façons de calmer la main, et elles ne font pas la même chose. Le LISSAGE tire la ligne vers la moyenne du geste. Le FILTRE efface les tremblements en écrêtant leurs pointes, sans moyenner — le geste voulu passe entier. La STABILISATION moyenne sur une fenêtre glissante qui s'élargit quand le geste accélère.")
+    const c = curseur(host, 'Lissage', 'StreamLine — lissage du tracé (appliqué au rendu)', (v) => t().setFacet('streamline', v))
+    const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner. Indépendant de la vitesse.', (v) => setReglage('filtre', v))
+    filtre.input.min = '0'
+    filtre.input.max = '1'
+    filtre.input.step = '0.05'
+    const expr = curseur(host, 'Expression', "Rend de la main au trait filtré. Sans effet si le filtre est à zéro.", (v) => setReglage('expression', v))
+    expr.input.min = '0'
+    expr.input.max = '1'
+    expr.input.step = '0.05'
+    const stab = curseur(host, 'Stabilisation', 'Moyenne glissante, proportionnelle à la vitesse du geste.', (v) => setReglage('stab', v))
+    stab.input.min = '0'
+    stab.input.max = '1'
+    stab.input.step = '0.05'
+    const retardFiltre = lecture(host, 'Filtre : écart en travers')
+    const retardStab = lecture(host, 'Stabilisation : retard')
+    intro(host, "Le FILTRE et la STABILISATION agissent à la saisie du point : ce qu'ils ont calmé est définitif, un trait déjà posé ne bouge plus. Le LISSAGE, lui, agit au rendu. Tous trois retardent la pointe — c'est l'échange de cette section : de la stabilité contre de la latence. Le chiffre ci-dessus le dit en pixels.")
     return () => {
       const f = t().facets()
       c.input.min = String(f.streamline.min)
@@ -1062,6 +1099,39 @@ function construireSections(): void {
       c.input.value = String(f.streamline.value)
       c.input.disabled = !f.streamline.actif
       c.valeur.textContent = f.streamline.actif ? `${Math.round(f.streamline.value * 100)} %` : '—'
+      const ed = stabilisationEditable()
+      const rf = reglage('filtre')
+      const rs = reglage('stab')
+      const re = reglage('expression')
+      for (const [ctl, v] of [
+        [filtre, rf],
+        [expr, re],
+        [stab, rs],
+      ] as Array<[{ input: HTMLInputElement; valeur: HTMLSpanElement }, number]>) {
+        ctl.input.value = String(v)
+        ctl.input.disabled = !ed
+        ctl.valeur.textContent = ed ? `${Math.round(v * 100)} %` : '—'
+      }
+      // L'expression ne pilote rien tant que le filtre est à zéro : on le DIT
+      // plutôt que de laisser un curseur vivant qui ne fait rien (règle UX de
+      // Reda — jamais de contrôle mort sans indication).
+      expr.input.disabled = !ed || rf === 0
+      // Coût ANNONCÉ, calculé par le MOTEUR (`retardEstime`) et pas ici : deux
+      // exemplaires de cette algèbre divergeraient, et la première version de
+      // cet affichage était justement fausse. Les deux termes sont séparés
+      // parce qu'ils ne sont pas de même nature — l'un est un écart de virage
+      // sans retard, l'autre un vrai retard permanent.
+      const r = retardEstime()
+      retardFiltre.textContent = !ed
+        ? '—'
+        : r.travers < 0.05
+          ? 'aucun'
+          : `jusqu'à ${r.travers} px dans les virages — aucun retard en ligne`
+      retardStab.textContent = !ed
+        ? '—'
+        : r.echantillons < 0.5
+          ? 'aucun'
+          : `~${vir(r.echantillons)} échantillons (~${r.px} px à ${vir(VITESSE_REF)} px/ms, stylet ${r.hz} Hz)`
     }
   })
 
@@ -1141,6 +1211,10 @@ function construireSections(): void {
 }
 
 /** Mêmes libellés que la sidebar (px de dessin, virgule décimale française). */
+/** Virgule décimale — l'UI est en français, comme les libellés de la sidebar. */
+function vir(v: number): string {
+  return String(v).replace('.', ',')
+}
 function libTaille(v: number): string {
   return (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ',')) + ' px'
 }
@@ -1191,6 +1265,12 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   // d'essai doit se refaire dès qu'on tire son curseur, c'est tout l'intérêt de
   // l'éditer là.
   onDynamicsChange(() => {
+    refresh()
+    planifierPad()
+  })
+  // Idem pour la stabilisation (4.6) : ses trois curseurs changent la
+  // GÉOMÉTRIE des essais, le bloc doit se refaire sous la main.
+  onStabChange(() => {
     refresh()
     planifierPad()
   })

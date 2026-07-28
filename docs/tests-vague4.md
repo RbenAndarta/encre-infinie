@@ -390,3 +390,91 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     les coutures de recouvrement des leçons 40-42. À arbitrer : est-ce un
     manque ressenti ? Si oui, c'est un chantier (opacité par sommet + reprise du
     compositing), pas un curseur.
+
+## Tranche 6 — Stabilisation (calmer la main)
+
+> Studio → section **Stabilisation**. QUATRE curseurs, dont un que tu connais
+> déjà. Ils ne font pas la même chose, et c'est tout l'enjeu du test :
+>
+> - **Lissage** (StreamLine, existant) — tire la ligne vers la moyenne. Agit au
+>   RENDU. Chaque brosse a déjà sa valeur (Stylo 30 %, Pinceau 40 %…).
+> - **Filtre de mouvement** (nouveau) — écrête les tremblements PERPENDICULAIRES
+>   au geste, sans moyenner. **Ne retarde pas la pointe** (mesuré : 0 px).
+> - **Expression** (nouveau) — rend de la main au trait filtré. Sans effet si le
+>   filtre est à zéro (son curseur est alors grisé).
+> - **Stabilisation** (nouveau) — moyenne glissante qui s'élargit avec la
+>   vitesse. **Retarde franchement** (jusqu'à ~79 px mesurés à fond, à 2 px/ms).
+>
+> La ligne « Retard ajouté » du panneau annonce le prix en pixels avant que tu
+> ne le paies. Les valeurs par défaut sont TOUTES à zéro pour les deux nouveaux :
+> sans y toucher, rien n'a changé.
+
+1. **Le trait d'AVANT.** Sans rien toucher : tracer normalement, vite et
+   lentement, au stylet et à la souris. **Rien ne doit avoir changé** (prouvé
+   bit-identique au banc sur quatre gestes, dont un tremblé).
+2. **Filtre de mouvement, à 25 %.** Puis tracer une ligne lente en tremblant
+   volontairement : le tremblement doit disparaître, et **la pointe doit rester
+   collée au stylet**. C'est LE point de cette tranche — si tu sens la moindre
+   traîne, c'est un défaut, pas un compromis. Monter à 50 %, 100 % : le trait se
+   calme davantage sans jamais traîner.
+3. **Le filtre mange-t-il les vrais petits gestes ?** À 100 %, écrire un mot en
+   cursive, petit. Les boucles doivent survivre. Si elles s'aplatissent, c'est le
+   rayon d'écrêtage (8 px) qu'il faut baisser — un seul nombre.
+4. **Expression.** Filtre à 100 %, puis monter Expression : le tremblement doit
+   revenir progressivement, et à 100 % on doit retrouver EXACTEMENT le trait non
+   filtré. À juger : est-ce que ce réglage sert, ou est-ce juste « le filtre à
+   l'envers » ? (Chez Procreate il est censé perdre en efficacité quand le
+   filtre monte ; chez nous non — divergence assumée, faute de formule dans le
+   manuel.)
+   ⚠️ **Effet de bord à connaître** : la stabilisation dimensionne sa fenêtre
+   sur la vitesse APRÈS Expression. Le gain de retard qu'elle tire du filtrage
+   (mesuré : 19,9 ms → 5,9 ms sur un tracé lent tremblé) vaut donc PLEINEMENT à
+   Expression 0 et décroît continûment jusqu'à ZÉRO à Expression 100 %. C'est
+   cohérent — l'Expression rend la main au trait, sa nervosité comprise — mais
+   ça veut dire que « filtre à fond + expression à fond » retarde autant que
+   « pas de filtre du tout ». À dire si c'est déroutant.
+5. **Stabilisation (la moyenne).** À 50 % : tracer un cercle vite. Il doit
+   devenir plus rond, et **tu dois sentir la traîne**. À 100 % : la traîne est
+   forte (~79 px à vitesse soutenue). Question : est-ce que ce réglage a un
+   usage pour toi, ou le filtre suffit-il ? S'il ne sert à rien, on le retire —
+   c'est le genre de réponse qui simplifie le produit.
+6. **Le rapport vitesse/lissage.** La stabilisation lisse PLUS quand tu vas
+   vite (c'est la spec Procreate). Tracer lentement puis vite au même réglage :
+   le comportement doit changer. À dire si c'est naturel ou déroutant.
+7. **QuickShape — et là il y a un VRAI accroc, mesuré.** Tracer une ligne puis
+   MAINTENIR : la forme parfaite se déclenche dans tous les cas. Mais tracer un
+   CERCLE puis maintenir :
+   - au neutre → cristallisé (65 points) ✓
+   - **Filtre de mouvement à 100 % → cristallisé** ✓ (le filtre est inoffensif)
+   - **Stabilisation à 100 % → PAS cristallisé** ✗ (41 points, le cercle reste
+     à main levée)
+   La moyenne glissante retarde tellement la pointe que la boucle ne se referme
+   plus assez près de son départ pour être reconnue. **À juger** : est-ce
+   acceptable (« à ce réglage, on ne fait pas de QuickShape ») ou est-ce que ça
+   condamne le réglage ? C'est un argument de plus pour la question du point 5.
+8. **L'arrondi des angles, le prix du filtre.** Tracer une ÉQUERRE (un trait
+   horizontal puis un trait vertical, d'un coup) avec le Filtre à 100 % : le
+   coin s'arrondit de **8 px** (mesuré ; 0 au neutre). C'est exactement le rayon
+   d'écrêtage, et c'est structurel : le filtre ne retarde rien le long du
+   mouvement, mais dans un virage la trajectoire sort latéralement de la zone
+   morte et se fait rogner. Dire si 8 px d'arrondi te gêne sur un angle voulu —
+   si oui, c'est le rayon qu'il faut baisser.
+9. **Le début du trait.** Poser et repartir : le trait démarre TOUJOURS
+   exactement au point de contact, quels que soient les réglages (c'est le « Tip
+   Attachment » de Procreate, câblé en dur chez nous). Vérifier en visant un
+   détail précis à fort zoom.
+10. **Par brosse, et persistant.** Régler le Pinceau, passer au Stylo : chacun
+   garde le sien. Recharger la page : c'est toujours là.
+11. **Au zoom.** Les deux nouveaux réglages travaillent en pixels d'ÉCRAN :
+    zoomer ×4 et retracer le même geste doit donner le même calme (prouvé au
+    banc : empreinte identique). Vérifier surtout qu'un dézoom fort ne rend pas
+    le filtre absurde.
+12. **⚠️ DÉFAUT PRÉ-EXISTANT que cette tranche a mis au jour, à juger toi
+    aussi.** Le **Lissage** (StreamLine, déjà là avant) retarde la pointe, et
+    nous n'utilisons pas l'option de perfect-freehand qui épinglerait le dernier
+    point sous le stylet (`last: true`). Calculé : ~2,7 px de retard au réglage
+    du Stylo (30 %), ~14 px au maximum (75 %), à 2 px/ms. **Ce n'est PAS un
+    effet de cette tranche** — c'est ainsi depuis l'étape 1. Tracer vite avec le
+    Lissage à fond et dire si cette traîne-là te gêne : si oui, c'est une
+    tranche à part (elle change la géométrie de TOUS les traits, donc elle ne
+    peut pas se glisser ici).
