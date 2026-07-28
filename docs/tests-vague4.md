@@ -82,3 +82,56 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
    servi ». Si un doigt touche le canvas AVANT que le stylet ne se pose, c'est
    le doigt qui tient le geste et le stylet est ignoré. Procreate donne la
    priorité au stylet. À dire si ça se ressent à l'usage.
+
+## Tranche 2 — raccourcis clavier complets
+
+> Le tableau complet est dans l'app : **touche `?`**. Il fait foi.
+
+1. **Les paliers AU VOL, en dessinant.** Poser un trait, puis marteler `]`
+   pendant qu'on continue de dessiner (ou entre deux traits) : le message en
+   haut annonce « Taille 7 px », « 8,5 px »… et le curseur du HAUT de la
+   sidebar monte en même temps. Le trait EN COURS ne change pas d'épaisseur —
+   c'est voulu (il a figé ses réglages au posé) ; le SUIVANT, oui. Puis `[`
+   pour redescendre. **Sur clavier français, les crochets sont les touches
+   `^` et `$`** (elles portent `[` et `]` sur un clavier US).
+   Juger la CADENCE des paliers : trop fin ? trop gros ? Les trois existent :
+   `⌘[` (1 %), `[` (5 %), `⇧[` (10 %) — sur certaines brosses aux crans larges
+   (technique surtout) les trois donnent le même saut, c'est une limite connue
+   de nos curseurs, à dire si ça gêne.
+2. **Opacité au clavier** : `⇧⌘[` / `⇧⌘]` — le curseur du BAS bouge, le message
+   annonce des « % ». Sur la GOMME et le LASSO, rien ne se passe (leur curseur
+   d'opacité est grisé) : à confirmer que ce silence n'est pas surprenant.
+3. **Nudge d'une sélection.** Lasso autour d'un trait, puis flèche droite ×5
+   rapidement : le trait avance de 5 px à l'écran, la boîte de sélection le
+   suit, **l'encre reste visible pendant tout le trajet** (pas de
+   clignotement — c'est le piège n°47). Puis **UN SEUL ⌘Z doit tout rendre**.
+   Recommencer en marquant une pause d'une seconde entre deux flèches : là,
+   il faut DEUX ⌘Z (une salve = un pas). Maintenir la flèche enfoncée : ça
+   défile, et ça reste un seul ⌘Z.
+4. **Flèche MAINTENUE sur une GROSSE sélection** (lasso large, plusieurs
+   dizaines de traits) : l'auto-répétition du clavier tire ~30 fois par seconde
+   et c'est le SEUL chemin de cette tranche dont le coût est en O(nombre de
+   traits sélectionnés) par événement. Il emprunte exactement le chemin du
+   glissement à la main, déjà validé à 120 Hz — donc strictement plus léger que
+   ce qui passe déjà — mais ça se juge à la main : dire si ça patine, si le
+   déplacement décroche du rythme des touches, ou si l'encre scintille.
+5. **Nudge zoomé.** Se rapprocher (zoom ×4-×8) et refaire une flèche : le pas
+   doit rester de 1 pixel À L'ÉCRAN, pas 1 pixel du dessin (donc un tout petit
+   pas dans le dessin). Maj+flèche = 10 px écran. Dire si le pas paraît juste.
+6. **Sans sélection, les flèches ne font RIEN** (et surtout la page ne bouge
+   pas). Pendant un trait au stylet non plus.
+7. **Changement d'outil pendant un geste.** Commencer un trait et, sans lever,
+   appuyer sur `e` : rien ne change d'outil et un message le dit (« Terminez
+   le geste… »). C'est NOUVEAU — avant, la touche basculait sous la main.
+   À confirmer que c'est bien le comportement voulu (les BOUTONS de la barre
+   du haut, eux, basculent toujours pendant un trait : divergence assumée à
+   trancher).
+8. **L'aide-mémoire.** `?` l'ouvre, `?` le referme ; Échap aussi ; un clic
+   n'importe où dehors aussi — et ce clic-là ne doit PAS déposer de trait.
+   Lire la liste en entier : est-ce qu'il manque un raccourci ? Est-ce que la
+   croix se voit ? Est-ce lisible sur un écran de MacBook Air ?
+9. **Rien n'a bougé pour le reste** : `d` (overlay), `k` (verrou d'épaisseur),
+   `p/b/t/h/e/s/v`, `1`-`6` (couleurs), `L`, `C`, ⌘Z/⇧⌘Z, taps 2/3 doigts,
+   Échap, Suppr, espace+glisser, ⌘C/⌘X sur une sélection.
+10. **Le bandeau du bas a maigri** (il renvoie maintenant à `?`) : dire s'il
+   manque quelque chose d'utile au quotidien.

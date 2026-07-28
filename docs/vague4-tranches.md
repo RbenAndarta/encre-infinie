@@ -21,7 +21,8 @@ tranche committée.
 | 1 | Sidebar latérale | curseurs Taille (haut) / Opacité (bas) + bouton modifier + Annuler/Rétablir, appui long = rafale (~12-15/s, undo illimité conservé) | committée |
 | 1bis | Troncature de trait (bug pré-existant) | un relâché DOM hors sidebar tronque le trait en cours — filet `window.pointerup` (main.ts) qui filtre sur `gesturePointer` = −1 hors lasso ; confirmé pré-existant par la garde (passe 1, vérif b) | committée |
 | 1ter | Porteur de geste côté CANVAS (fin de la famille) | F1+F3 de la garde (passe 3) + trous (a)(b)(c) de l'implémenteur : filtre de porteur étendu aux 5 drapeaux ET remonté au-dessus du bloc `erasing` dans handlePointerUp ; `surface.pointercancel` filtré par porteur ; second `pointerdown` canvas non capturé refusé pendant un geste (fin du détournement de `livePoints`/`eraseHits`) — sans casser le pincement nav 2 doigts | committée |
-| 2 | Raccourcis complets | B/E/S/V/L/C, `[`/`]` paliers 1/5/10 %, flèches = nudge de sélection, panneau aide-mémoire `?` | à faire |
+| 2 | Raccourcis complets | B/E/S/V/L/C, `[`/`]` paliers 1/5/10 %, flèches = nudge de sélection, panneau aide-mémoire `?` | committée |
+| 2bis | Micro-correctif capture | `try/catch` sur `setPointerCapture` de `nav.ts:100` (+ `palette.ts:207`, même forme) — pageerror au pan espace+souris, pré-existant A/B-prouvé (garde passe 5 §7) | à faire |
 | 3 | Brush Studio (coquille) | panneau 3 zones (liste réglages / propriétés / Drawing Pad d'essai) ; les réglages par brosse EXISTANTS re-logés dedans, pas un second état | à faire |
 | 4 | Pressure Graph | courbe de pression éditable par brosse + courbe GLOBALE en préférence ; s'insère dans le Studio | à faire |
 | 5 | Dynamics | vitesse→taille et vitesse→opacité par brosse | à faire |

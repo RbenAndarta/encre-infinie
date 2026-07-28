@@ -775,9 +775,97 @@
         left: 56px;
         font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: rgba(43, 43, 43, 0.5);
+        /* JAMAIS de `pointer-events: auto` ici : ce bandeau court sur le bas de
+           l'écran, qui est une zone de DESSIN — le rendre cliquable y ouvrirait
+           une bande morte de 600 px. Il informe, il ne commande pas. */
         pointer-events: none;
         user-select: none;
         z-index: 10;
+      }
+      /* Aide-mémoire des raccourcis (touche ?) — un seul panneau centré,
+         colonnes automatiques : rien à mesurer, rien à placer en JS. */
+      #aide {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        max-width: min(880px, calc(100vw - 32px));
+        max-height: calc(100vh - 96px);
+        overflow: auto;
+        background: var(--charbon);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        padding: 16px 18px;
+        color: var(--texte);
+        box-shadow: 0 18px 54px rgba(0, 0, 0, 0.5);
+        z-index: 60;
+        display: none;
+      }
+      #aide.ouvert {
+        display: block;
+      }
+      #aide h2 {
+        margin: 0 0 12px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      #aide-fermer {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        width: 26px;
+        height: 26px;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      #aide .cols {
+        columns: 2;
+        column-gap: 26px;
+      }
+      #aide section {
+        break-inside: avoid;
+        margin-bottom: 12px;
+      }
+      #aide h3 {
+        margin: 0 0 4px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--texte-doux);
+      }
+      #aide dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 3px 10px;
+        font-size: 12px;
+      }
+      #aide dt {
+        font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--texte);
+        background: var(--surface);
+        border: 1px solid var(--bord);
+        border-radius: 5px;
+        padding: 0 6px;
+        white-space: nowrap;
+        justify-self: start;
+      }
+      #aide dd {
+        margin: 0;
+        color: var(--texte-doux);
+        line-height: 1.5;
+      }
+      #aide .note {
+        margin: 4px 0 0;
+        font-size: 11px;
+        color: var(--texte-doux);
       }
       #debug {
         position: fixed;
@@ -878,11 +966,111 @@
     </div>
     <div id="hint">
       pincer / ctrl+molette : zoom &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp;
-      1-6 : couleurs &nbsp;·&nbsp; p/b/t/h : brosses &nbsp;·&nbsp; e : gomme
-      &nbsp;·&nbsp; s/v : lasso &nbsp;·&nbsp; ⌘C/⌘X : sélection → calque
-      &nbsp;·&nbsp; L : calques &nbsp;·&nbsp; ⌘clic rangée : sélection multiple
-      &nbsp;·&nbsp; C : couleurs &nbsp;·&nbsp; ⌘Z/⇧⌘Z : annuler/rétablir
-      &nbsp;·&nbsp; k : verrou épaisseur &nbsp;·&nbsp; d : debug
+      p/b/t/h : brosses &nbsp;·&nbsp; e : gomme &nbsp;·&nbsp; s/v : lasso
+      &nbsp;·&nbsp; [ ] : taille &nbsp;·&nbsp; flèches : déplacer la sélection
+      &nbsp;·&nbsp; ⌘Z/⇧⌘Z : annuler/rétablir &nbsp;·&nbsp;
+      <b>? : tous les raccourcis</b>
+    </div>
+    <!-- Aide-mémoire (touche ?) : DOM pur, écrit en dur — aucun coût tant
+         qu'il est fermé. Ouverture/fermeture : src/aide.ts. -->
+    <div id="aide">
+      <button id="aide-fermer" title="Fermer (Échap)">×</button>
+      <h2>Raccourcis clavier</h2>
+      <div class="cols">
+        <section>
+          <h3>Outils</h3>
+          <dl>
+            <dt>B</dt>
+            <dd>Pinceau</dd>
+            <dt>P</dt>
+            <dd>Stylo</dd>
+            <dt>T</dt>
+            <dd>Stylo technique</dd>
+            <dt>H</dt>
+            <dd>Surligneur</dd>
+            <dt>E</dt>
+            <dd>Gomme</dd>
+            <dt>S · V</dt>
+            <dd>Sélection au lasso</dd>
+            <dt>alt + clic</dt>
+            <dd>Pipette</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>Brosse</h3>
+          <dl>
+            <dt>[ · ]</dt>
+            <dd>Taille −5 % / +5 %</dd>
+            <dt>⌘[ · ⌘]</dt>
+            <dd>Taille −1 % / +1 %</dd>
+            <dt>⇧[ · ⇧]</dt>
+            <dd>Taille −10 % / +10 %</dd>
+            <dt>⇧⌘[ · ⇧⌘]</dt>
+            <dd>Opacité −5 % / +5 %</dd>
+            <dt>k</dt>
+            <dd>Verrou d'épaisseur</dd>
+          </dl>
+          <p class="note">
+            Clavier français : les crochets sont les touches <b>^</b> et <b>$</b>.
+          </p>
+        </section>
+        <section>
+          <h3>Sélection</h3>
+          <dl>
+            <dt>← ↑ → ↓</dt>
+            <dd>Déplacer d'1 pixel écran</dd>
+            <dt>⇧ + flèche</dt>
+            <dd>Déplacer de 10 pixels</dd>
+            <dt>⌘C · ⌘X</dt>
+            <dd>Copier / couper vers un calque</dd>
+            <dt>⌫</dt>
+            <dd>Supprimer</dd>
+            <dt>Échap</dt>
+            <dd>Désélectionner</dd>
+          </dl>
+          <p class="note">
+            Une salve de flèches = un seul ⌘Z (les pressions espacées de plus
+            d'une demi-seconde font des pas séparés).
+          </p>
+        </section>
+        <section>
+          <h3>Panneaux</h3>
+          <dl>
+            <dt>L</dt>
+            <dd>Calques</dd>
+            <dt>C</dt>
+            <dd>Couleurs</dd>
+            <dt>1 … 6</dt>
+            <dd>Couleurs de la palette</dd>
+            <dt>⌘ + clic rangée</dt>
+            <dd>Sélection multiple de calques</dd>
+            <dt>?</dt>
+            <dd>Cette aide (ouvrir / fermer)</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>Édition</h3>
+          <dl>
+            <dt>⌘Z · ⇧⌘Z</dt>
+            <dd>Annuler / rétablir</dd>
+            <dt>2 · 3 doigts</dt>
+            <dd>Taper : annuler / rétablir</dd>
+            <dt>maintien</dt>
+            <dd>Annuler / Rétablir en rafale</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>Caméra & divers</h3>
+          <dl>
+            <dt>espace + glisser</dt>
+            <dd>Déplacer la vue</dd>
+            <dt>ctrl + molette</dt>
+            <dd>Zoom (ou pincer à deux doigts)</dd>
+            <dt>d</dt>
+            <dd>Overlay de diagnostic</dd>
+          </dl>
+        </section>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

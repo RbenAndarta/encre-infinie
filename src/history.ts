@@ -104,6 +104,21 @@ export class History {
   }
 
   /**
+   * Sommet de la pile d'annulation, en LECTURE seule (`null` si vide). Sert à
+   * vérifier qu'un pas poussé il y a un instant est TOUJOURS le dernier avant
+   * de l'amender — le nudge au clavier (4.2) fond une salve de flèches en un
+   * seul pas et doit s'en assurer à chaque pression. Même garde que celle de
+   * `mergeTop` juste en dessous, exposée au lieu d'être dupliquée.
+   *
+   * `Readonly` : ce retour sert à COMPARER une identité, jamais à écrire. Le
+   * seul appelant qui amende une op le fait par la référence qu'il a poussée
+   * lui-même (le nudge), pas par ce qui sort d'ici.
+   */
+  top(): Readonly<HistoryOp> | null {
+    return this.done[this.done.length - 1] ?? null
+  }
+
+  /**
    * Refond le SOMMET de la pile en `batch[expected, op]` — un geste qui a dû
    * MUTER le document avant de s'exécuter (découpe différée matérialisée au
    * pointerdown) ne doit coûter qu'UN pas d'undo, sans pour autant garder son

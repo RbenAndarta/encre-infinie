@@ -27,6 +27,7 @@ import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel } from './layerpanel'
 import { Tools, togglePopover } from './tools'
+import { installAide, toggleAide, closeAide } from './aide'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
@@ -252,6 +253,40 @@ let moveStarted = false
 /** Seuil de VRAI déplacement, px ÉCRAN (les deux membres de la comparaison
  * sont des `clientX/Y`) — plancher partagé avec la gomme au trait. */
 const DRAG_EPS_PX = 6
+/**
+ * NUDGE AU CLAVIER (4.2) — état de la SALVE de flèches, déclaré ICI avec le
+ * déplacement au pointeur et pour la même raison : `clearSelection` la referme
+ * et il est appelé dès `tools.install()` (leçon n°11, trois récidives).
+ *
+ * Une salve = des flèches espacées de moins de `NUDGE_SALVE_MS`, et elle
+ * emprunte le chemin de déplacement du POINTEUR sans exception : découpe
+ * matérialisée puis traits sortis du champ sur un mesh individuel
+ * (`beginSelectionDrag`), retour au champ SANS fondu à la clôture
+ * (`endSelectionDrag`). Sans cette sortie, chaque pression referait transiter
+ * les traits par le montage différé, à `fade = true` : le fondu de naissance
+ * repartirait de zéro à chaque touche et l'encre resterait invisible pendant
+ * toute la salve — le bug du glissement, à l'identique (leçon n°47).
+ */
+let nudgeActive = false
+let nudgeIds: number[] = []
+let nudgeTotalX = 0
+let nudgeTotalY = 0
+/** Horodatage de la dernière flèche (ms RÉELLES, `performance.now`). */
+let nudgeAt = 0
+/** Le pas d'undo de la salve, DÉJÀ dans la pile : les pressions suivantes
+ * l'AMENDENT au lieu d'en pousser un second (une salve = un ⌘Z). Poussé dès la
+ * première flèche et non à la clôture — l'historique ne doit jamais être en
+ * retard sur le document, fût-ce d'une demi-seconde (leçon n°36), et un undo
+ * venu d'ailleurs que du clavier (bouton de la sidebar, tap 2 doigts) tomberait
+ * pile dans ce retard. */
+let nudgeOp: { type: 'move'; ids: number[]; dx: number; dy: number } | null = null
+let nudgeTimer: ReturnType<typeof setTimeout> | null = null
+/** Écart maximal entre deux flèches d'une même salve, en ms RÉELLES. */
+const NUDGE_SALVE_MS = 500
+/** Pas du nudge en px ÉCRAN (Procreate : « déplacer le contenu d'1 pixel »),
+ * ×10 avec Maj. La conversion en monde se fait à la pression, au zoom courant. */
+const NUDGE_PX = 1
+const NUDGE_PX_MAJ = 10
 /** Pointeur PROPRIÉTAIRE du geste EN COURS, quel qu'il soit (`-1` = aucun).
  * Multi-touch : un second doigt (pan à deux doigts, tap undo) ne pilote pas et
  * ne termine pas le geste du premier — sans ce filtre, `movingSel` retombait au
@@ -741,6 +776,15 @@ tools.install(
       return true
     },
     onPipette: () => setPipette(!pipetteArmed),
+    // Changer d'outil au clavier appelle `clearSelection`, qui annulerait le
+    // geste en cours sous la main : même verrou et même message que les deux
+    // boutons ci-dessus. Le refus est ANNONCÉ — une touche muette laisserait
+    // croire que le raccourci n'existe pas (règle UX de Reda).
+    canSwitchTool: () => {
+      if (!gestureActive()) return true
+      toast("Terminez le geste pour changer d'outil")
+      return false
+    },
   },
 )
 
@@ -1888,6 +1932,7 @@ function cancelSelectionMove(): void {
 }
 
 function clearSelection(): void {
+  endNudge() // salve de flèches en cours = refermée (traits rendus au champ)
   cancelSelectionMove() // geste interrompu = sélection remise à sa place
   cancelXform() // transform en cours = abandonné (points inchangés, cf. cancelXform)
   endSelectionDrag() // jamais de trait laissé hors chunks
@@ -1998,6 +2043,125 @@ function endSelectionDrag(): void {
   // purge en UNE passe : un indexOf par trait coûtait O(sélection × montés)
   mounted = mounted.filter((s) => s.mesh !== null)
   camera.dirty = true
+}
+
+/**
+ * Le pas d'undo de la salve est-il TOUJOURS le dernier poussé ? Il y est soit
+ * seul, soit en QUEUE du `batch` que `pushGestureOp` a formé avec la découpe
+ * matérialisée. Sinon (un undo/redo ou une autre op s'est glissé entre deux
+ * flèches — bouton Annuler de la sidebar, tap 2 doigts, opération de calque),
+ * l'amender mentirait : on referme la salve et la flèche suivante en ouvre une.
+ *
+ * CE GARDE EST LOAD-BEARING, ET IL EST SEUL (enseignement de la relecture
+ * adverse, passe 5). Le bouton Annuler de la sidebar ne passe par AUCUNE
+ * fermeture de salve du clavier : il appelle `history.undo()` directement, et
+ * `gestureActive()` est faux pendant une salve — donc rien ne l'arrête. Ce qui
+ * empêche alors la flèche suivante d'AMENDER une op qu'on vient de dépiler,
+ * c'est uniquement la comparaison d'IDENTITÉ d'objet ci-dessous avec le sommet
+ * RÉEL de la pile. Mesuré : sans elle, la salve continuerait d'écrire dans une
+ * op partie dans `undone`, et ⌘Z rendrait un déplacement faux. Quiconque
+ * « simplifie » ce test (un booléen « la salve est ouverte », un compteur, une
+ * comparaison de longueur de pile) réintroduit la corruption.
+ */
+function nudgeOpLive(): boolean {
+  if (nudgeOp === null) return false
+  const t = history.top()
+  if (t === nudgeOp) return true
+  return t !== null && t.type === 'batch' && t.ops[t.ops.length - 1] === nudgeOp
+}
+
+/**
+ * FLÈCHES = déplacement de la sélection de `dxs`/`dys` px ÉCRAN (Procreate :
+ * 1 px par pression, ×10 avec Maj). Passe par le chemin de déplacement du
+ * pointeur — `beginSelectionDrag` / `moveStrokes` / `endSelectionDrag` — et
+ * n'en ouvre AUCUN second : même matérialisation de découpe, même sortie du
+ * champ de chunks, même op `move`.
+ */
+function nudgeSelection(dxs: number, dys: number): void {
+  if (!hasSelection()) return
+  // Un geste au pointeur a la main : la salve ne s'y superpose pas (elle
+  // déplacerait les mêmes traits par un second jeu d'ids, et la clôture de la
+  // salve les rendrait au champ SOUS le geste). Même verrou que ⌘Z.
+  if (gestureActive()) return
+  // Salve précédente encore vivante ? Elle expire par le temps ou parce que son
+  // pas d'undo n'est plus le dernier.
+  if (nudgeActive && (performance.now() - nudgeAt > NUDGE_SALVE_MS || !nudgeOpLive())) endNudge()
+  if (!nudgeActive) {
+    nudgeActive = true
+    beginSelectionDrag() // matérialise la découpe, puis sort les traits du champ
+    // APRÈS la matérialisation, comme le glissement : les ids se figent sur les
+    // MORCEAUX, jamais sur des parents qui n'existent plus.
+    nudgeIds = [...selected].map((s) => s.id)
+    nudgeTotalX = 0
+    nudgeTotalY = 0
+    nudgeOp = null
+    // La matérialisation n'a rien laissé de sélectionné (parents supprimés
+    // entre-temps) : on referme sans pousser de pas d'undo VIDE — un ⌘Z qui ne
+    // fait rien de visible est un mensonge d'historique. La découpe qu'elle a
+    // pu pousser reste son propre pas : il n'y a plus qu'à oublier l'intention
+    // de fusion, comme le fait un lâcher à déplacement nul.
+    if (nudgeIds.length === 0) {
+      sealPendingSplitOp()
+      endNudge()
+      return
+    }
+  }
+  // px ÉCRAN → px MONDE au zoom COURANT : `moveStrokes` translate `originX/Y`,
+  // qui sont en monde. Exactement les deux membres du glissement
+  // (`(e.clientX - moveLastX) / camera.zoom`) — leçon n°50.
+  const dx = dxs / camera.zoom
+  const dy = dys / camera.zoom
+  nudgeTotalX += dx
+  nudgeTotalY += dy
+  moveStrokes(nudgeIds, dx, dy, false) // tuiles invalidées une fois, à la clôture
+  if (nudgeOp !== null && nudgeOpLive()) {
+    // Amender le pas déjà poussé : la pile ne bouge pas, `undone` est vide
+    // depuis son `push` — une salve reste UN ⌘Z, quel que soit son nombre de
+    // touches (c'est le comportement utile : personne ne veut dépiler 40 fois).
+    nudgeOp.dx += dx
+    nudgeOp.dy += dy
+  } else {
+    nudgeOp = { type: 'move', ids: nudgeIds, dx, dy }
+    pushGestureOp(nudgeOp) // découpe + salve = UN pas d'undo
+  }
+  nudgeAt = performance.now()
+  if (nudgeTimer !== null) clearTimeout(nudgeTimer)
+  nudgeTimer = setTimeout(endNudge, NUDGE_SALVE_MS)
+}
+
+/**
+ * Referme la salve : retour au champ de chunks SANS fondu et invalidation des
+ * tuiles en UNE passe (zone de départ + arrivée), comme le lâcher d'un
+ * glissement. AUCUN pas d'historique n'est poussé ici — il l'a été à la
+ * première flèche. Idempotente, et appelée depuis chaque sortie : le minuteur,
+ * `clearSelection` (Échap, changement d'outil, undo d'une découpe, suppression),
+ * le posé d'un geste au pointeur, la barre de sélection, `abortGestures` et la
+ * perte de focus.
+ */
+function endNudge(): void {
+  // Garde PORTEUSE DE CORRECTION comme celle de `cancelSelectionMove` : appelée
+  // depuis `clearSelection`, donc dès `tools.install()`, elle sort avant de lire
+  // `tiles` et `selectionBBoxWorld`, déclarés plus bas (leçon n°11).
+  if (!nudgeActive) return
+  nudgeActive = false
+  if (nudgeTimer !== null) {
+    clearTimeout(nudgeTimer)
+    nudgeTimer = null
+  }
+  nudgeOp = null
+  endSelectionDrag()
+  const b = selectionBBoxWorld()
+  if (b) {
+    tiles.invalidate(
+      Math.min(b[0], b[0] - nudgeTotalX),
+      Math.min(b[1], b[1] - nudgeTotalY),
+      Math.max(b[2], b[2] - nudgeTotalX),
+      Math.max(b[3], b[3] - nudgeTotalY),
+    )
+  }
+  nudgeIds = []
+  nudgeTotalX = 0
+  nudgeTotalY = 0
 }
 
 function selectionBBoxWorld(): [number, number, number, number] | null {
@@ -2762,6 +2926,23 @@ let shapeState:
     })
   | null = null
 
+/**
+ * TOUT posé de pointeur referme la salve de flèches — canvas, panneau Calques,
+ * palette, sidebar, popovers, et le premier doigt d'un tap 2/3 doigts. En phase
+ * de CAPTURE sur `window` : elle précède tous les autres écouteurs, y compris
+ * ceux qui arrêtent la propagation, si bien qu'aucune interaction ne peut agir
+ * pendant qu'une salve laisse encore ses traits hors du champ de chunks.
+ *
+ * Posé ICI plutôt que dans le `pointerdown` du canvas (première version) : ce
+ * dernier ne voit RIEN de ce qui se passe dans le DOM, et le minuteur de la
+ * salve rendait alors les traits au champ en plein clic d'interface — leçon
+ * n°47 par la bande, et leçon n°49 sur l'exhaustivité des sorties.
+ *
+ * Coût sur le chemin du trait : un appel et une lecture de booléen par posé
+ * (`endNudge` sort sur `if (!nudgeActive) return`). Rien par frame.
+ */
+window.addEventListener('pointerdown', endNudge, true)
+
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
 
@@ -3274,6 +3455,7 @@ function handlePointerUp(e: PointerEvent): void {
   endStroke()
 }
 function abortGestures(): void {
+  endNudge() // une salve de flèches se referme comme les autres gestes
   erasing = false
   if (xforming) {
     cancelXform() // transform interrompu = abandonné (points inchangés)
@@ -3312,6 +3494,11 @@ surface.addEventListener('pointercancel', (e) => {
  * L'indicateur, lui, est la ligne `geste` de l'overlay debug (touche `d`).
  */
 window.addEventListener('blur', () => {
+  // La salve de flèches se referme INCONDITIONNELLEMENT : elle n'est pas un
+  // drapeau de `gestureActive` (elle ne verrouille rien), mais elle laisse des
+  // traits hors du champ de chunks — qu'un onglet en arrière-plan garderait
+  // sur leur mesh, le minuteur y étant fortement bridé par le navigateur.
+  endNudge()
   if (gestureActive()) abortGestures()
 })
 window.addEventListener('pointerup', (e) => {
@@ -3898,6 +4085,10 @@ for (const [bid, fn] of [
     // Un invariant invoqué comme preuve doit être tenu sur TOUS ses points
     // d'entrée : c'est écrit plus haut, ça vaut aussi ici.
     if (gestureActive()) return
+    // (Une salve de flèches, elle, ne se REFUSE pas — elle ne tient pas le
+    // pointeur : elle a déjà été refermée par l'écouteur de CAPTURE sur
+    // `window`, qui précède celui-ci. Le bouton agit donc sur une sélection
+    // rentrée au champ, jamais sur des traits encore posés sur leur mesh.)
     fn()
   })
 }
@@ -4032,7 +4223,11 @@ app.ticker.add(() => {
   lastCamY = camera.y
   lastCamZoom = camera.zoom
   const thumbsAllow =
-    !(drawing || erasing || lassoActive || movingSel) &&
+    // `nudgeActive` : une salve de flèches est un geste comme un autre pour ce
+    // readback GPU — ses traits vivent sur un mesh, hors du champ de chunks, et
+    // rien n'oblige à extraire une texture entre deux touches (leçon n°49 :
+    // chaque branche qui décide d'une cuisson honore l'état transitoire).
+    !(drawing || erasing || lassoActive || movingSel || nudgeActive) &&
     camera.zoom === camera.tzoom &&
     camera.x === camera.tx &&
     camera.y === camera.ty
@@ -4066,11 +4261,96 @@ app.ticker.add(() => {
   })
 })
 
+// Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
+installAide()
+
 // Sécurités navigateur (le wheel est géré par nav.ts).
 document.addEventListener('gesturestart', (e) => e.preventDefault())
 surface.addEventListener('contextmenu', (e) => e.preventDefault())
 
+/**
+ * Un raccourci ne tire JAMAIS pendant une saisie (renommage de calque, champ
+ * hexadécimal du sélecteur) : ces éléments ont la main sur le clavier. Même
+ * filtre que celui qui garde les touches simples plus bas — les blocs de la
+ * 4.2 s'exécutent AVANT lui (ils doivent voir ⌘ et ⇧), ils le portent donc.
+ */
+function dansUnChamp(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null
+  return t !== null && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
+}
+
+/**
+ * Sens d'un crochet de palier : `-1` pour `[`, `+1` pour `]`, `0` sinon.
+ *
+ * La touche se reconnaît à son CARACTÈRE (clavier US) **ou** à sa POSITION
+ * (`code`). Sur un clavier français, les crochets s'obtiennent avec Option et
+ * deviennent introuvables par `key` dès qu'on ajoute ⌘ ou ⇧ ; les touches `^`
+ * et `$` occupent en revanche la position des crochets US, et c'est cette
+ * position que `code` nomme — les trois paliers de Procreate y restent donc
+ * tous atteignables. (`^` est une touche morte : elle n'émet AUCUN caractère,
+ * seul `code` la nomme.)
+ */
+function sensCrochet(e: KeyboardEvent): -1 | 0 | 1 {
+  if (e.key === '[' || e.code === 'BracketLeft') return -1
+  if (e.key === ']' || e.code === 'BracketRight') return 1
+  return 0
+}
+
 window.addEventListener('keydown', (e) => {
+  // ——— `[` / `]` : paliers de taille (⌘ 1 %, seul 5 %, ⇧ 10 %) et d'opacité
+  // (⇧⌘ 5 %). EN TÊTE du gestionnaire : ces paliers se distinguent justement
+  // par leurs modificateurs, que le filtre `if (metaKey || ...) return`
+  // ci-dessous écarterait. Autorisés PENDANT un geste (ils ne touchent qu'aux
+  // réglages du PROCHAIN trait — le trait en cours a figé les siens au posé).
+  //
+  // EXCEPTION ASSUMÉE : ce bloc sort par `return` AVANT l'`endNudge()` commun,
+  // donc un crochet ne referme PAS une salve de flèches en cours. C'est bénin,
+  // mais par un invariant EXTÉRIEUR à ce bloc et non par quelque chose qu'il
+  // ferait : une salve exige une SÉLECTION, une sélection exige l'outil LASSO,
+  // et sous le lasso `sizeStep`/`opacityStep` renvoient tous deux `null` — la
+  // touche ne change donc rien à un état que la salve pourrait contredire. Si
+  // un jour les paliers agissent sous le lasso (ou la sélection sous une
+  // brosse), il faudra refermer la salve ici. ———
+  {
+    const dir = dansUnChamp(e) ? 0 : sensCrochet(e)
+    if (dir !== 0) {
+      // ⌘[ / ⌘] = page précédente/suivante du navigateur : sans ça, un palier
+      // fait QUITTER le dessin.
+      e.preventDefault()
+      const cmd = e.metaKey || e.ctrlKey
+      const lib =
+        cmd && e.shiftKey
+          ? tools.opacityStep(dir, 0.05)
+          : tools.sizeStep(dir, cmd ? 0.01 : e.shiftKey ? 0.1 : 0.05)
+      // `null` = l'outil courant n'a pas ce réglage (lasso, ou opacité de
+      // gomme = vague 4.4) : son curseur est déjà GRISÉ dans la sidebar, c'est
+      // lui l'indicateur — on n'ajoute pas un message par touche refusée.
+      if (lib !== null) toast((cmd && e.shiftKey ? 'Opacité ' : 'Taille ') + lib)
+      return
+    }
+  }
+  // ——— flèches = NUDGE de la sélection : 1 px écran, ×10 avec Maj ———
+  if (
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !dansUnChamp(e) &&
+    (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
+  ) {
+    // Jamais de défilement ni de déplacement de focus, sélection ou pas : le
+    // canvas occupe tout l'écran et une flèche n'y a pas d'autre sens.
+    e.preventDefault()
+    const pas = e.shiftKey ? NUDGE_PX_MAJ : NUDGE_PX
+    if (e.key === 'ArrowLeft') nudgeSelection(-pas, 0)
+    else if (e.key === 'ArrowRight') nudgeSelection(pas, 0)
+    else if (e.key === 'ArrowUp') nudgeSelection(0, -pas)
+    else nudgeSelection(0, pas)
+    return
+  }
+  // Toute AUTRE touche referme la salve de flèches : son pas d'undo est déjà
+  // poussé, mais ses traits doivent rentrer au champ avant qu'un ⌘Z, un Suppr
+  // ou un ⌘X ne les reprenne. No-op hors salve.
+  endNudge()
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault()
     // Pendant un geste, la pile ne se dépile PAS (comportement Procreate) : le
@@ -4105,6 +4385,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
   if (e.key === 'c' || e.key === 'C') togglePopover('palette')
   if (e.key === 'k') thicknessLock = !thicknessLock
+  // `?` : aide-mémoire des raccourcis — la même touche ouvre ET ferme.
+  if (e.key === '?') toggleAide()
   // Suppr N'EST PAS verrouillé pendant un geste, contrairement à ⌘Z et ⌘X/⌘C :
   // « Suppr la pointe posée » est un comportement VOULU et validé (3E — cf. le
   // commentaire de `deleteSelection`, qui remet d'abord la sélection à sa
@@ -4117,6 +4399,9 @@ window.addEventListener('keydown', (e) => {
     deleteSelection()
   }
   if (e.key === 'Escape') {
+    // L'aide-mémoire d'abord : Échap referme ce qui flotte PAR-DESSUS avant de
+    // toucher au document (`closeAide` dit s'il avait quelque chose à fermer).
+    if (closeAide()) return
     clearSelection()
     togglePopover(null)
     // Échap ferme TOUT état en attente : la pipette armée en est un, et le
@@ -4144,6 +4429,11 @@ window.addEventListener('keydown', (e) => {
      * parent et ne mute RIEN — `strokes.length` doit rester inchangé tant que
      * ce compteur n'est pas retombé à 0 par matérialisation. */
     decoupesEnAttente: pendingSplits.size,
+    /** Salve de flèches EN COURS (4.2) : ses traits vivent sur un mesh, hors du
+     * champ de chunks, et son pas d'undo est encore amendable. Doit retomber à
+     * faux au plus tard 500 ms après la dernière touche — c'est ce que le banc
+     * du nudge vérifie avant de mesurer quoi que ce soit au pixel. */
+    nudge: nudgeActive,
     calques: stack.layers().map((l) => ({ ...l })),
     actif: stack.activeId,
     composite: stack.isComposite,

@@ -295,6 +295,13 @@ export function installPalette(onChange: (color: string) => void): PaletteApi {
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
+    // Jamais pendant une SAISIE : ce raccourci était le dernier des quatre
+    // gestionnaires de touches du projet à ne pas porter ce filtre — taper « 1 »
+    // dans un renommage de calque ou dans le champ hexadécimal juste au-dessus
+    // changeait la couleur courante. Même formulation qu'ailleurs (main.ts,
+    // tools.ts) : c'est le tag de la cible qui décide, pas un état global.
+    const t = e.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
     const n = Number(e.key)
     if (n >= 1 && n <= COULEURS.length) setColor(COULEURS[n - 1]!)
   })

@@ -44,6 +44,13 @@ const BRUSHES: Record<BrushKind, BrushDef> = {
  * opacité/force de gomme partielle = vague 4.4). */
 const ERASER_DEF = { min: 6, max: 60, step: 1, def: 14, thinning: 0.3, taperStart: 0, taperEnd: 0, tip: 'round' as const }
 
+/** Bornes de l'OPACITÉ d'une brosse — une seule source, ici. Les deux curseurs
+ * (sidebar et popover) les REÇOIVENT à l'installation ; `opacityStep` les lit
+ * ici et jamais sur le DOM. Même règle que `BRUSHES`/`ERASER_DEF` pour la
+ * taille : un curseur est un reflet, l'interroger à la place du modèle a
+ * réellement produit un palier calculé sur la course d'un AUTRE outil. */
+const OPACITE_DEF = { min: 0.05, max: 1, step: 0.05 }
+
 const NOMS: Record<ToolKind, string> = {
   pen: 'Stylo',
   paint: 'Pinceau',
@@ -83,6 +90,11 @@ export interface ShellHooks {
   onRedo(): boolean
   /** Bascule l'armement de la pipette pour le prochain clic sur le canvas. */
   onPipette(): void
+  /** Un changement d'outil AU CLAVIER est-il autorisé ? Refusé pendant un
+   * geste, comme ⌘Z, les boutons Annuler/Rétablir et la barre de sélection :
+   * `select` appelle `clearSelection`, qui annulerait sous la main le geste en
+   * cours. L'appelant est seul juge du message (il en affiche un). */
+  canSwitchTool(): boolean
 }
 
 const POPOVERS = ['brosses', 'palette', 'calques'] as const
@@ -119,6 +131,18 @@ function libelleTaille(v: number): string {
 }
 function libelleOpacite(v: number): string {
   return Math.round(v * 100) + ' %'
+}
+
+/**
+ * Ramène `v` sur la grille `min + k·step` du curseur, bornée à [min, max].
+ * Les raccourcis `[`/`]` DOIVENT y passer : un `input[type=range]` arrondit sa
+ * `value` sur cette même grille, et un modèle hors grille afficherait donc un
+ * autre nombre que celui qu'il porte (deux états au lieu d'un). Le `toFixed`
+ * tue la poussière flottante des pas décimaux (0,45 + 0,05 = 0,4500000000000001).
+ */
+function surGrille(v: number, min: number, max: number, step: number): number {
+  const k = Math.round((v - min) / step)
+  return Math.min(max, Math.max(min, +(min + k * step).toFixed(4)))
 }
 
 export class Tools {
@@ -168,6 +192,10 @@ export class Tools {
   private canUndoMemo = false
   private canRedoMemo = false
   private nameEl!: HTMLDivElement
+  /** Le `onChange` d'`install`, mémorisé pour les raccourcis `[`/`]` : ils
+   * écrivent par les MÊMES chemins que les curseurs de la sidebar (un seul
+   * état), donc ils doivent aussi prévenir le moteur comme eux. */
+  private changed: () => void = () => {}
   private eraserRow!: HTMLDivElement
   private eraserPixelBtn!: HTMLButtonElement
   private eraserStrokeBtn!: HTMLButtonElement
@@ -218,6 +246,7 @@ export class Tools {
   }
 
   install(onChange: () => void, shell: ShellHooks): void {
+    this.changed = onChange
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -252,6 +281,11 @@ export class Tools {
     const sidebarEl = document.getElementById('sidebar') as HTMLDivElement
     this.sideSize = document.getElementById('curseur-taille') as HTMLInputElement
     this.sideOpacity = document.getElementById('curseur-opacite') as HTMLInputElement
+    // Le curseur d'opacité REÇOIT ses bornes du modèle (index.html ne porte que
+    // la valeur de premier rendu) : une seule vérité, `OPACITE_DEF`.
+    this.sideOpacity.min = String(OPACITE_DEF.min)
+    this.sideOpacity.max = String(OPACITE_DEF.max)
+    this.sideOpacity.step = String(OPACITE_DEF.step)
 
     /**
      * Un pointeur POSÉ sur la sidebar ne doit jamais atteindre le filet de
@@ -475,9 +509,9 @@ export class Tools {
     }
     this.sizeSlider = reglage('Taille', 'Taille du trait')
     this.opacitySlider = reglage('Opacité', 'Opacité de la brosse')
-    this.opacitySlider.min = '0.05'
-    this.opacitySlider.max = '1'
-    this.opacitySlider.step = '0.05'
+    this.opacitySlider.min = String(OPACITE_DEF.min)
+    this.opacitySlider.max = String(OPACITE_DEF.max)
+    this.opacitySlider.step = String(OPACITE_DEF.step)
     this.streamlineSlider = reglage('Lissage', 'StreamLine — lissage du tracé')
     this.streamlineSlider.min = '0'
     this.streamlineSlider.max = '0.75'
@@ -568,7 +602,12 @@ export class Tools {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
       const kind = KEYS[e.key]
-      if (kind) this.select(kind, onChange)
+      if (!kind) return
+      // Verrou de geste (4.2) : ces touches étaient le dernier point d'entrée à
+      // muter l'outil — donc la sélection, via `clearSelection` — sans le
+      // porter. Même refus que ⌘Z et la barre de sélection.
+      if (!shell.canSwitchTool()) return
+      this.select(kind, onChange)
     })
 
     this.select('pen', onChange)
@@ -590,6 +629,75 @@ export class Tools {
       this.canRedoMemo = canRedo
       this.redoBtn.disabled = !canRedo
     }
+  }
+
+  /**
+   * `[` / `]` — TAILLE par paliers (handbook Procreate : `[`/`]` = ±5 %,
+   * ⌘ = ±1 %, ⇧ = ±10 %). Le pourcentage porte sur la COURSE du curseur
+   * (max − min) de l'outil courant et non sur la valeur : le curseur de taille
+   * de Procreate est gradué de 0 à 100 %, c'est cette course-là que les paliers
+   * découpent. Chaque outil garde donc ses propres bornes (la gomme a les
+   * siennes depuis la 4.1).
+   *
+   * Le pas fait AU MOINS un cran de curseur : sur une brosse à gros crans
+   * (technique, `step` 2 sur une course de 24), 1 % vaut 0,24 et la touche
+   * serait morte — une commande qui ne fait rien est pire qu'absente.
+   *
+   * Écrit par les MÊMES chemins que le curseur de la sidebar (modèle puis
+   * `refreshControls`, qui recopie le modèle dans le DOM) : un seul état.
+   * Renvoie le libellé de la nouvelle valeur (message transitoire à afficher),
+   * ou `null` si l'outil courant n'a pas de taille réglable (lasso).
+   */
+  sizeStep(dir: 1 | -1, pct: number): string | null {
+    if (this.tool === 'lasso') return null
+    // Bornes lues sur le MODÈLE (`BRUSHES` / `ERASER_DEF`) et non sur le
+    // curseur : le curseur n'en est qu'un reflet, recopié par `refreshControls`.
+    // Mesuré au banc — un chemin qui changerait `tool` sans repasser par
+    // `select` laisserait les bornes de l'outil PRÉCÉDENT sur le curseur et le
+    // palier serait calculé sur la mauvaise course (5 % de la gomme appliqués
+    // au pinceau : +3 au lieu de +1,5). Interroger la structure, jamais son
+    // reflet partiel (même règle que `setStrokeGeometry` dans main.ts).
+    const d = this.tool === 'eraser' ? ERASER_DEF : BRUSHES[this.tool]
+    const min = d.min
+    const max = d.max
+    const step = d.step
+    const cur = this.tool === 'eraser' ? this.eraserSettings.size : this.settings[this.tool].size
+    const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
+    const v = surGrille(cur + dir * pas, min, max, step)
+    if (this.tool === 'eraser') this.eraserSettings.size = v
+    else this.settings[this.tool].size = v
+    this.refreshControls()
+    // Un doigt peut tenir le curseur pendant que l'autre main tape la touche :
+    // la pastille suit alors la valeur, comme sur un `input`. No-op sinon (elle
+    // n'a pas de rectangle tant qu'aucun posé ne l'a allumée).
+    this.placeBubble(this.sideSize)
+    this.changed()
+    return libelleTaille(v)
+  }
+
+  /**
+   * ⇧⌘`[` / ⇧⌘`]` — OPACITÉ par paliers, même mécanique que `sizeStep`.
+   *
+   * Procreate n'a pas de raccourci d'opacité (ses trois combinaisons de
+   * crochets sont prises par les paliers de TAILLE) : cette combinaison-ci est
+   * un ajout, choisi libre dans sa table et repérable au clavier français comme
+   * au clavier US (les crochets s'y reconnaissent à la POSITION de la touche).
+   * `null` quand l'opacité n'est pas réglable : gomme (opacité de gomme =
+   * vague 4.4, son curseur est grisé) et lasso.
+   */
+  opacityStep(dir: 1 | -1, pct: number): string | null {
+    if (!this.isBrush()) return null
+    // Bornes lues sur le MODÈLE, comme `sizeStep` : c'est le même piège, à
+    // vingt lignes d'écart (la première version lisait `sideOpacity.min/max/step`).
+    const { min, max, step } = OPACITE_DEF
+    const kind = this.tool as BrushKind
+    const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
+    const v = surGrille(this.settings[kind].opacity + dir * pas, min, max, step)
+    this.settings[kind].opacity = v
+    this.refreshControls()
+    this.placeBubble(this.sideOpacity) // cf. `sizeStep`
+    this.changed()
+    return libelleOpacite(v)
   }
 
   /**
