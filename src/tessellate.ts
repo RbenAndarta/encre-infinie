@@ -659,43 +659,6 @@ let cutEpx = 0
 let cutEpy = 0
 let cutEnx = 0
 let cutEny = 0
-let clampedX = 0
-let clampedY = 0
-
-/**
- * Projette (`vx`, `vy`) sur ceux des deux plans de coupe qu'il dépasse, et
- * dépose le résultat dans `clampedX`/`clampedY`. Les deux tests sont armés
- * séparément par l'appelant (fenêtre d'arc), et un morceau très court peut être
- * tranché des DEUX côtés.
- *
- * PASSE UNIQUE, à dessein (relevé par la garde adverse, qui a refait la preuve) :
- * projeter sur le plan de début peut en principe éloigner du plan de fin, mais
- * pas ici. Les deux normales vérifient `ns · ne = −(d₁ · dₙ)`, donc : morceau
- * droit ⇒ plans ANTIPARALLÈLES, les demi-plans forment une lame d'épaisseur
- * `L + 2ε` jamais vide et un sommet ne peut violer les deux ; morceau qui
- * rebrousse ⇒ normales quasi confondues, projeter sur l'une rapproche de
- * l'autre ; bouts orthogonaux ⇒ projections indépendantes. Ne pas transformer en
- * boucle « jusqu'à convergence » sans refaire cette analyse.
- */
-function applyCutClamp(vx: number, vy: number, doStart: boolean, doEnd: boolean): void {
-  if (doStart) {
-    const d = (vx - cutSpx) * cutSnx + (vy - cutSpy) * cutSny
-    if (d < 0) {
-      vx -= cutSnx * d
-      vy -= cutSny * d
-    }
-  }
-  if (doEnd) {
-    const d = (vx - cutEpx) * cutEnx + (vy - cutEpy) * cutEny
-    if (d < 0) {
-      vx -= cutEnx * d
-      vy -= cutEny * d
-    }
-  }
-  clampedX = vx
-  clampedY = vy
-}
-
 export function tessellateStroke(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
@@ -815,29 +778,14 @@ export function tessellateStroke(
       cutEpy = subY[m - 1]! - cutEny * eps
     }
   }
-  // FENÊTRE d'application, en longueur d'ARC depuis le bout : seuls les sommets
-  // à moins d'un rayon max du point de coupure peuvent déborder du plan. Hors
-  // de cette fenêtre, un tracé qui revient sur ses pas (crochet, boucle)
-  // repasserait derrière le plan et se ferait raboter à tort — le tranchage
-  // doit rester LOCAL au bout coupé. Le total ne se calcule que pour un morceau
-  // coupé : un trait ordinaire ne paie pas cette boucle.
-  //
-  // LIMITE CONNUE, relevée par la garde adverse et non refermée : la fenêtre
-  // réduit ce défaut, elle ne l'élimine pas. Un tracé qui fait une ÉPINGLE à
-  // moins d'un rayon d'arc du point de coupure a ses sommets derrière le plan et
-  // se fait aplatir là — cette encre-là n'appartient à aucun autre morceau, donc
-  // rien ne la recouvre. Un demi-plan ne sait pas distinguer « le bout qui
-  // déborde » de « la matière qui revient » : le fermer demanderait de clipper
-  // par primitive d'appartenance, pas par plan. Test qui le montre : couper en
-  // travers d'un trait qui fait une épingle à moins d'un rayon de brosse du
-  // croisement.
-  //
-  // Le choix de l'ARC n'est pas une approximation de commodité (précision de la
-  // garde adverse) : la quantité qui décide vraiment est la distance PROJETÉE sur
-  // la normale du plan, et arc ≥ corde ≥ projection. La fenêtre est donc plus
-  // ÉTROITE que ne l'exigerait une borne exacte, et son erreur va dans le sens
-  // « on ne rabote pas » plutôt que « on rabote à tort » — c'est ce qui rend la
-  // limite ci-dessus unilatérale.
+  /**
+   * FENÊTRE, en longueur d'ARC depuis le bout coupé : un disque centré à l'arc
+   * `s` ne peut déborder du plan QUE si `s < r`. C'est la borne exacte du débord
+   * dû à la coupe, avec le rayon LOCAL (et non `maxR`, qui la relâchait).
+   *
+   * Le total ne se calcule que pour un morceau coupé ; un trait ordinaire ne paie
+   * pas cette boucle.
+   */
   const needArc = cutSOn || cutEOn
   let arcTotal = 0
   if (needArc) {
@@ -853,10 +801,10 @@ export function tessellateStroke(
     const x = subX[i]!
     const y = subY[i]!
     const r = subR[i]!
-    // Trois comparaisons par sub-point, court-circuitées par `needArc` : sur un
-    // trait ordinaire, `cutSOn`/`cutEOn` sont faux et rien n'est évalué.
-    const clampS = cutSOn && arc <= maxR
-    const clampE = cutEOn && arcTotal - arc <= maxR
+    // Deux comparaisons par sub-point ; sur un trait ordinaire, `cutSOn` et
+    // `cutEOn` sont faux et rien d'autre n'est évalué.
+    const clampS = cutSOn && arc < r
+    const clampE = cutEOn && arcTotal - arc < r
     const anyClamp = clampS || clampE
 
     // Disque à CHAQUE point : cap aux extrémités, joint rond partout ailleurs.
@@ -883,22 +831,72 @@ export function tessellateStroke(
       ((i === 0 && (flatStart || clipStart)) || (i === m - 1 && (flat || clipEnd))) && m > 1
     if (!skipDisk) {
       const c = v
-      if (anyClamp) {
-        applyCutClamp(x, y, clampS, clampE)
-        pos[v * 2] = clampedX
-        pos[v * 2 + 1] = clampedY
-      } else {
-        pos[v * 2] = x
-        pos[v * 2 + 1] = y
-      }
+      // Le CENTRE n'est jamais derrière un plan (le plan est reculé de `eps`
+      // au-delà de l'extrémité, et le centre est un sub-point du morceau).
+      pos[v * 2] = x
+      pos[v * 2 + 1] = y
       v++
-      // Même hissage que pour les quads : le chemin nominal ne paie pas un test
-      // par sommet de couronne (jusqu'à 96 par disque, par sub-point, par frame).
       if (anyClamp) {
+        /**
+         * VRAI CLIP DU DISQUE, et c'est ce qui a fini par régler le liseré de
+         * Reda (2026-07-28). Un sommet de couronne situé derrière le plan n'est
+         * pas PROJETÉ dessus — il est GLISSÉ LE LONG DU CERCLE jusqu'à
+         * l'intersection cercle ∩ plan. La différence est tout le défaut :
+         * projeter tire le sommet vers l'INTÉRIEUR, donc rentre le bord extérieur
+         * du ruban et y ouvre un croissant clair (mesuré 8 px d'encre devenus
+         * papier, éclat de 7 × 20 px, sur un arc de rayon 90 à la brosse de rayon
+         * 80) ; glisser le long du cercle garde le bord extérieur INTACT et ne
+         * coupe que par la corde du plan — c'est la définition du demi-disque.
+         *
+         * Les sommets d'un même côté s'effondrent sur le même point : les
+         * triangles intermédiaires deviennent d'aire nulle et ne peignent rien,
+         * ce qui est exactement voulu et ne coûte AUCUN sommet de plus (le budget
+         * de `ensureGeometry` reste valable).
+         *
+         * `h` = distance du centre au plan. `h >= r` ⇒ le disque est entièrement
+         * devant, rien à clipper (cas majoritaire dès qu'on s'éloigne du bout).
+         */
+        const hS = clampS ? (x - cutSpx) * cutSnx + (y - cutSpy) * cutSny : r
+        const hE = clampE ? (x - cutEpx) * cutEnx + (y - cutEpy) * cutEny : r
+        const cutS = clampS && hS < r
+        const cutE = clampE && hE < r
+        // corde du plan de début : base ± tangente × demi-corde
+        let s1x = 0, s1y = 0, s2x = 0, s2y = 0
+        if (cutS) {
+          const demi = Math.sqrt(Math.max(0, r * r - hS * hS))
+          const bx = x - cutSnx * hS
+          const by = y - cutSny * hS
+          s1x = bx - cutSny * demi
+          s1y = by + cutSnx * demi
+          s2x = bx + cutSny * demi
+          s2y = by - cutSnx * demi
+        }
+        let e1x = 0, e1y = 0, e2x = 0, e2y = 0
+        if (cutE) {
+          const demi = Math.sqrt(Math.max(0, r * r - hE * hE))
+          const bx = x - cutEnx * hE
+          const by = y - cutEny * hE
+          e1x = bx - cutEny * demi
+          e1y = by + cutEnx * demi
+          e2x = bx + cutEny * demi
+          e2y = by - cutEnx * demi
+        }
         for (let k = 0; k < JOIN_SEGMENTS; k++) {
-          applyCutClamp(x + COS[k]! * r, y + SIN[k]! * r, clampS, clampE)
-          pos[v * 2] = clampedX
-          pos[v * 2 + 1] = clampedY
+          let vx = x + COS[k]! * r
+          let vy = y + SIN[k]! * r
+          if (cutS && (vx - cutSpx) * cutSnx + (vy - cutSpy) * cutSny < 0) {
+            // côté de la corde : le signe de la composante TANGENTE
+            const t = (vx - x) * -cutSny + (vy - y) * cutSnx
+            vx = t >= 0 ? s1x : s2x
+            vy = t >= 0 ? s1y : s2y
+          }
+          if (cutE && (vx - cutEpx) * cutEnx + (vy - cutEpy) * cutEny < 0) {
+            const t = (vx - x) * -cutEny + (vy - y) * cutEnx
+            vx = t >= 0 ? e1x : e2x
+            vy = t >= 0 ? e1y : e2y
+          }
+          pos[v * 2] = vx
+          pos[v * 2 + 1] = vy
           v++
         }
       } else {
@@ -954,44 +952,35 @@ export function tessellateStroke(
         const ny = dx / len
         const r2 = subR[i + 1]!
         const a = v
-        // Les 4 coins passent par le même tranchage que les disques : le
-        // premier quad démarre sur le point de coupure, mais son arête part
-        // perpendiculairement au premier SUB-segment de la spline, qui peut
-        // être légèrement tourné par rapport au plan — un coin déborderait.
-        //
-        // BRANCHEMENT HISSÉ D'UN CRAN, et c'est mesuré, pas esthétique : la
-        // version qui écrivait les 4 coins par une boucle `q` (3 ternaires + un
-        // modulo + un test par coin) coûtait **+45 % sur la boucle de quads** —
-        // +0,024 ms à m = 1 200, +0,065 ms à m = 4 000 — pour un résultat
-        // BIT-IDENTIQUE sur tout trait ordinaire, à chaque frame du trait en
-        // cours (relevé et chiffré par la garde adverse). Le chemin nominal
-        // retrouve donc ses 4 écritures droites, et le tranchage vit dans sa
-        // propre branche.
-        if (anyClamp) {
-          for (let q = 0; q < 4; q++) {
-            const qx = q < 2 ? x1 : x2
-            const qy = q < 2 ? y1 : y2
-            const qr = q < 2 ? r : r2
-            const sg = q % 2 === 0 ? 1 : -1
-            applyCutClamp(qx + nx * qr * sg, qy + ny * qr * sg, clampS, clampE)
-            pos[v * 2] = clampedX
-            pos[v * 2 + 1] = clampedY
-            v++
-          }
-        } else {
-          pos[v * 2] = x1 + nx * r
-          pos[v * 2 + 1] = y1 + ny * r
-          v++
-          pos[v * 2] = x1 - nx * r
-          pos[v * 2 + 1] = y1 - ny * r
-          v++
-          pos[v * 2] = x2 + nx * r2
-          pos[v * 2 + 1] = y2 + ny * r2
-          v++
-          pos[v * 2] = x2 - nx * r2
-          pos[v * 2 + 1] = y2 - ny * r2
-          v++
-        }
+        // LES QUADS NE SONT JAMAIS RABATTUS, et c'est la distinction qui règle le
+        // LISERÉ vu par Reda au test du 2026-07-28 (mesuré : 8 px d'encre devenus
+        // papier, éclat de 7 × 20 px). Elle est géométrique, pas empirique :
+        //  - un quad a ses deux arêtes AUX sub-points, et le premier sub-point EST
+        //    le point de coupure. Un quad ne peut donc pas déborder du plan « à
+        //    cause de la coupe » ; s'il déborde, c'est par COURBURE — le ruban
+        //    revient sur lui-même, ce qui arrive dès que la brosse est plus épaisse
+        //    que le rayon de courbure. Cette encre-là appartient au morceau et
+        //    aucun autre ne la fournit : la rabattre, c'est la voler ;
+        //  - un DISQUE, lui, déborde systématiquement d'un rayon en arrière du
+        //    plan. C'est lui, et lui seul, qui fait l'arrondi.
+        // Le tranchage est donc réservé aux disques. Deux autres fenêtres ont été
+        // écrites et mesurées avant de comprendre ça, toutes deux PIRES : un
+        // critère « le disque chevauche le plan » (443 px d'encre perdus — sur une
+        // courbe la distance au plan SATURE sous le rayon, le run couvrait tout le
+        // morceau) et une fenêtre de distance au point de coupure (443 px aussi —
+        // sur une courbe serrée le retour du ruban est à moins d'un rayon).
+        pos[v * 2] = x1 + nx * r
+        pos[v * 2 + 1] = y1 + ny * r
+        v++
+        pos[v * 2] = x1 - nx * r
+        pos[v * 2 + 1] = y1 - ny * r
+        v++
+        pos[v * 2] = x2 + nx * r2
+        pos[v * 2 + 1] = y2 + ny * r2
+        v++
+        pos[v * 2] = x2 - nx * r2
+        pos[v * 2 + 1] = y2 - ny * r2
+        v++
         idx[ii++] = a
         idx[ii++] = a + 1
         idx[ii++] = a + 2
@@ -1001,12 +990,10 @@ export function tessellateStroke(
       }
     }
 
-    // Arc parcouru jusqu'au sub-point SUIVANT (fenêtre de tranchage). Calculé
-    // sur les positions de la spline, pas sur `x1`/`x2` que le cap carré de
-    // l'embout plat déplace. Sous `needArc` : sans ce garde, un `Math.hypot` par
-    // sub-point s'ajoutait à CHAQUE tessellation, donc au trait en cours à
-    // chaque frame — du travail sur le chemin pointeur→pixel pour un cas qui n'y
-    // arrive jamais (un trait qu'on dessine n'a pas de bout coupé).
+    // Arc parcouru jusqu'au sub-point SUIVANT. Sur les positions de la spline,
+    // pas sur `x1`/`x2` que le cap carré de l'embout plat déplace ; et sous
+    // `needArc`, pour ne pas ajouter un `Math.hypot` par sub-point au trait en
+    // cours, à chaque frame, pour un cas qui ne s'y présente jamais.
     if (needArc && i < m - 1) arc += Math.hypot(subX[i + 1]! - x, subY[i + 1]! - y)
   }
 
