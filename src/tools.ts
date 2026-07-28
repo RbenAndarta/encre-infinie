@@ -2,6 +2,7 @@ import { toggleStudio } from './brushstudio'
 import { setPressureTool } from './pressure'
 import { setDynamicsTool } from './dynamics'
 import { setStabTool } from './stabilize'
+import type { BrushOptions } from './tessellate'
 import type { BrushKind } from './types'
 
 /**
@@ -85,7 +86,33 @@ interface BrushSettings {
   opacity: number
   pressure: boolean
   streamline: number
+  /**
+   * EFFILAGE (4.7) — longueurs des fuseaux, en MULTIPLES de la taille de
+   * brosse et non en px : une grosse brosse doit avoir un fuseau
+   * proportionnellement long, sinon le réglage ne veut pas dire la même chose
+   * d'une brosse à l'autre. `brushParams` les convertit en px de dessin.
+   */
+  taperStart: number
+  taperEnd: number
+  /** Épaisseur RÉSIDUELLE du bout, en fraction du rayon plein (le « Tip » de
+   * Procreate : bas = pointe fine, haut = pointe épaisse). 0 = la pointe va à
+   * zéro, c'est-à-dire exactement le comportement d'avant la tranche. */
+  taperTip: number
+  /** « Link Tip Sizes » : les deux longueurs bougent ensemble. */
+  taperLie: boolean
 }
+
+/** Bornes des réglages d'effilage — au MODÈLE, comme `OPACITE_DEF` et
+ * `LISSAGE_DEF`. Les longueurs vont jusqu'à 3 fois la taille de brosse (au-delà
+ * le fuseau mangerait tout trait ordinaire : `buildProfile` le borne déjà à
+ * 40 % de la longueur du tracé). */
+const TAPER_DEF = { min: 0, max: 3, step: 0.1 }
+const POINTE_DEF = { min: 0, max: 0.9, step: 0.05 }
+/** Clef de persistance de l'effilage. Les AUTRES réglages de brosse (taille,
+ * opacité, lissage) ne sont toujours pas persistés — c'est un manque connu et
+ * plus large (`comparatif-procreate.md` §1.3), et le corriger changerait le
+ * trait au rechargement, donc ce n'est pas le sujet de cette tranche. */
+const LS_TAPER = 'encre-effilage-v1'
 
 /** Une facette réglable de l'outil courant, telle que le Brush Studio la voit :
  * ses bornes ET sa valeur, toutes deux tirées du MODÈLE. `actif` = faux quand
@@ -105,9 +132,14 @@ export interface ToolFacets {
   opacity: ToolFacet
   streamline: ToolFacet
   pressure: { value: boolean; actif: boolean }
-  /** Fuseaux d'extrémité, en px de dessin (réglables → tranche 4.7). */
+  /** Fuseaux d'extrémité, en px de dessin — RÉSULTAT (multiple × taille). */
   taperStart: number
   taperEnd: number
+  /** Les mêmes en MULTIPLES de la taille, avec leurs bornes : c'est ce que le
+   * curseur règle. `actif` = faux pour le lasso. */
+  taperMul: { min: number; max: number; step: number; debut: number; fin: number; actif: boolean }
+  pointe: { min: number; max: number; step: number; value: number; actif: boolean }
+  taperLie: boolean
   tip: 'round' | 'flat'
   /** Mode de gomme, ou `null` si l'outil courant n'est pas la gomme. */
   eraserMode: 'pixel' | 'stroke' | null
@@ -115,7 +147,18 @@ export interface ToolFacets {
 
 function defaultsFor(kind: BrushKind): BrushSettings {
   const d = BRUSHES[kind]
-  return { size: d.def, opacity: d.defOpacity, pressure: d.defPressure, streamline: d.defStreamline }
+  // Les fuseaux partent des constantes historiques de la brosse : au neutre,
+  // le trait est donc celui d'avant la tranche, au bit près.
+  return {
+    size: d.def,
+    opacity: d.defOpacity,
+    pressure: d.defPressure,
+    streamline: d.defStreamline,
+    taperStart: d.taperStart,
+    taperEnd: d.taperEnd,
+    taperTip: 0,
+    taperLie: false,
+  }
 }
 
 export interface ShellHooks {
@@ -185,7 +228,7 @@ export class Tools {
   /** Réglages PROPRES de la gomme (vague 4.1) — la gomme est une brosse
    * indépendante : sa taille/pression/streamline ne suivent pas la brosse de
    * peinture. `opacity` n'est PAS utilisée (opacité de gomme = vague 4.4). */
-  eraserSettings: BrushSettings = { size: 14, opacity: 1, pressure: true, streamline: 0.3 }
+  eraserSettings: BrushSettings = { size: 14, opacity: 1, pressure: true, streamline: 0.3, taperStart: 0, taperEnd: 0, taperTip: 0, taperLie: false }
   /** Compat lecture (curseur/hit dans main.ts) : alias de la taille de gomme. */
   get eraserSize(): number {
     return this.eraserSettings.size
@@ -231,6 +274,21 @@ export class Tools {
 
   /** Paramètres du trait à dessiner avec l'outil courant. */
   brushParams(): {
+    /**
+     * Profil GÉOMÉTRIQUE du trait, prêt à ÉTALER dans un `BrushOptions`.
+     *
+     * Il existe parce que `makeBrush` (main.ts) était le seul constructeur du
+     * projet à ÉNUMÉRER ses champs — les deux constructeurs en aval, eux,
+     * étalent `s.brush`. Un champ ajouté ici et oublié là-bas donnait un
+     * réglage MORT en silence, et c'est arrivé dès la première écriture de la
+     * 4.7 : le curseur « Pointe » bougeait sans rien changer au trait. Un
+     * sous-objet à étaler ferme la CLASSE de ce bug plutôt que son instance.
+     *
+     * Deux champs restent calculés par `makeBrush` et écrasent celui-ci après
+     * l'étalement — `thinning` (que la dynamique peut relever) et
+     * `simulatePressure` (qui dépend du type de pointeur, inconnu ici).
+     */
+    geo: BrushOptions
     size: number
     thinning: number
     /** Réponse à la pression PROPRE à la brosse, indépendante du bouton
@@ -243,6 +301,7 @@ export class Tools {
     streamline: number
     taperStart: number
     taperEnd: number
+    taperTip: number
     tip: 'round' | 'flat'
   } {
     const kind = this.tool
@@ -250,39 +309,69 @@ export class Tools {
       // La gomme = vraie brosse : profil tiré de ses propres réglages (4.1).
       // Opacité = pleine (soft eraser → vague 4.4). Taper = 0 (→ vague 4.3).
       const s = this.eraserSettings
-      return {
+      const geoG: BrushOptions = {
         size: s.size,
         thinning: s.pressure ? ERASER_DEF.thinning : 0,
+        streamline: s.streamline,
+        // Écrasé par `makeBrush`, qui seul connaît le type de pointeur.
+        simulatePressure: false,
+        taperStart: s.taperStart * s.size,
+        taperEnd: s.taperEnd * s.size,
+        taperTip: s.taperTip,
+        tip: ERASER_DEF.tip,
+      }
+      return {
+        geo: geoG,
+        size: geoG.size,
+        thinning: geoG.thinning,
         thinningBrosse: ERASER_DEF.thinning,
         alpha: 1,
         pressureOn: s.pressure,
-        streamline: s.streamline,
-        taperStart: ERASER_DEF.taperStart,
-        taperEnd: ERASER_DEF.taperEnd,
+        streamline: geoG.streamline,
+        taperStart: geoG.taperStart!,
+        taperEnd: geoG.taperEnd!,
+        taperTip: geoG.taperTip!,
         tip: ERASER_DEF.tip,
       }
     }
     if (kind === 'lasso') {
-      return { size: 6, thinning: 0, thinningBrosse: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, tip: 'round' }
+      const geoL: BrushOptions = { size: 6, thinning: 0, streamline: 0, simulatePressure: false, taperStart: 0, taperEnd: 0, taperTip: 0, tip: 'round' }
+      return { geo: geoL, size: 6, thinning: 0, thinningBrosse: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, taperTip: 0, tip: 'round' }
     }
     const s = this.settings[kind]
     const d = BRUSHES[kind]
-    return {
+    const geo: BrushOptions = {
       size: s.size,
       thinning: s.pressure ? d.thinning : 0,
+      streamline: s.streamline,
+      // Écrasé par `makeBrush`, qui seul connaît le type de pointeur.
+      simulatePressure: false,
+      taperStart: s.taperStart * s.size,
+      taperEnd: s.taperEnd * s.size,
+      taperTip: s.taperTip,
+      // embout rectangulaire du surligneur, rond partout ailleurs
+      tip: kind === 'highlight' ? 'flat' : 'round',
+    }
+    return {
+      geo,
+      size: geo.size,
+      thinning: geo.thinning,
       thinningBrosse: d.thinning,
       alpha: s.opacity,
       pressureOn: s.pressure,
-      streamline: s.streamline,
-      taperStart: d.taperStart * s.size,
-      taperEnd: d.taperEnd * s.size,
-      // embout rectangulaire du surligneur, rond partout ailleurs
-      tip: kind === 'highlight' ? 'flat' : 'round',
+      streamline: geo.streamline,
+      taperStart: geo.taperStart!,
+      taperEnd: geo.taperEnd!,
+      taperTip: geo.taperTip!,
+      tip: geo.tip!,
     }
   }
 
   install(onChange: () => void, shell: ShellHooks): void {
     this.changed = onChange
+    // AVANT tout câblage : les réglages persistés doivent être en place quand
+    // le premier `refreshControls` recopie le modèle dans le DOM.
+    this.loadTaper()
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -801,6 +890,9 @@ export class Tools {
     pressure: { value: false, actif: false },
     taperStart: 0,
     taperEnd: 0,
+    taperMul: { min: 0, max: 1, step: 1, debut: 0, fin: 0, actif: false },
+    pointe: { min: 0, max: 1, step: 1, value: 0, actif: false },
+    taperLie: false,
     tip: 'round',
     eraserMode: null,
   }
@@ -841,6 +933,18 @@ export class Tools {
     const p = this.brushParams()
     f.taperStart = p.taperStart
     f.taperEnd = p.taperEnd
+    f.taperMul.min = TAPER_DEF.min
+    f.taperMul.max = TAPER_DEF.max
+    f.taperMul.step = TAPER_DEF.step
+    f.taperMul.actif = s !== null
+    f.taperMul.debut = s !== null ? s.taperStart : 0
+    f.taperMul.fin = s !== null ? s.taperEnd : 0
+    f.pointe.min = POINTE_DEF.min
+    f.pointe.max = POINTE_DEF.max
+    f.pointe.step = POINTE_DEF.step
+    f.pointe.actif = s !== null
+    f.pointe.value = s !== null ? s.taperTip : 0
+    f.taperLie = s !== null ? s.taperLie : false
     f.tip = p.tip
     f.eraserMode = kind === 'eraser' ? this.eraserMode : null
     return f
@@ -859,6 +963,104 @@ export class Tools {
     }
     this.refreshControls()
     this.changed()
+  }
+
+  /**
+   * EFFILAGE (4.7) — écrit une longueur de fuseau, la pointe, ou le lien.
+   * Même couple que `setFacet` : modèle → `refreshControls` → moteur.
+   *
+   * Ces valeurs sont FIGÉES DANS LE TRAIT au posé (`makeBrush` les recopie dans
+   * `rec.brush`, que les DEUX constructeurs d'options de tessellation relisent
+   * — cf. leçon n°66). Régler le curseur ne touche donc jamais un trait déjà
+   * là, pas même à la recuisson de LOD : c'est mesuré au banc, pas déduit.
+   */
+  setTaper(k: 'debut' | 'fin' | 'pointe' | 'lie', v: number | boolean): void {
+    const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
+    if (s === null) return
+    if (k === 'lie') {
+      s.taperLie = v === true
+      // Au moment où on LIE, la fin s'aligne sur le début — sinon le lien
+      // n'aurait aucun effet visible tant qu'on ne touche pas un curseur.
+      if (s.taperLie) s.taperEnd = s.taperStart
+    } else if (k === 'pointe') {
+      s.taperTip = Math.min(POINTE_DEF.max, Math.max(POINTE_DEF.min, Number(v)))
+    } else {
+      const b = Math.min(TAPER_DEF.max, Math.max(TAPER_DEF.min, Number(v)))
+      if (k === 'debut') s.taperStart = b
+      else s.taperEnd = b
+      if (s.taperLie) {
+        s.taperStart = b
+        s.taperEnd = b
+      }
+    }
+    this.taperSale = true
+    this.refreshControls()
+    this.changed()
+  }
+
+  /**
+   * Vide la marque d'écriture de l'effilage. Appelé aux points de REPOS d'un
+   * geste par le Studio (`change` d'un curseur, appui d'un bouton,
+   * `window.blur`) — même motif que `pressure.ts`, `dynamics.ts` et
+   * `stabilize.ts`. Un curseur tiré émet un `input` par pixel : écrire là
+   * ferait autant d'accès synchrones au stockage pendant le geste.
+   */
+  flushTaper(): void {
+    if (!this.taperSale) return
+    this.taperSale = false
+    this.saveTaper()
+  }
+  private taperSale = false
+
+  /** Persistance de l'EFFILAGE seul (cf. `LS_TAPER`). */
+  private saveTaper(): void {
+    try {
+      const o: Record<string, number[]> = {}
+      const mets = (k: string, s: BrushSettings): void => {
+        o[k] = [s.taperStart, s.taperEnd, s.taperTip, s.taperLie ? 1 : 0]
+      }
+      for (const k of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) mets(k, this.settings[k])
+      mets('eraser', this.eraserSettings)
+      localStorage.setItem(LS_TAPER, JSON.stringify({ v: 1, outils: o }))
+    } catch {
+      // navigation privée, quota : le réglage vit le temps de la session
+    }
+  }
+
+  /** Relecture DÉFENSIVE : tout ce qui n'est pas un quadruplet du domaine est
+   * IGNORÉ, la brosse gardant son défaut historique. Un stockage corrompu ne
+   * doit pas déformer les traits sans que rien ne l'explique (même règle qu'en
+   * 4.4/4.5/4.6). */
+  private loadTaper(): void {
+    try {
+      const brut = localStorage.getItem(LS_TAPER)
+      if (brut === null) return
+      const o = JSON.parse(brut) as { outils?: Record<string, unknown> }
+      if (o.outils === undefined || o.outils === null) return
+      const pose = (k: string, s: BrushSettings): void => {
+        const t = o.outils![k]
+        if (!Array.isArray(t) || t.length !== 4) return
+        const v = t.map(Number)
+        if (v.some((x) => !Number.isFinite(x))) return
+        if (v[0]! < TAPER_DEF.min || v[0]! > TAPER_DEF.max) return
+        if (v[1]! < TAPER_DEF.min || v[1]! > TAPER_DEF.max) return
+        if (v[2]! < POINTE_DEF.min || v[2]! > POINTE_DEF.max) return
+        s.taperStart = v[0]!
+        s.taperEnd = v[1]!
+        s.taperTip = v[2]!
+        s.taperLie = v[3] === 1
+        // L'INVARIANT du lien se rétablit au chargement : un stockage où les
+        // deux longueurs diffèrent alors que le lien est actif est incohérent
+        // (édité à la main, ou écrit par une version antérieure). On tranche
+        // dans le sens du lien plutôt que de laisser vivre un état que
+        // l'interface ne sait pas représenter.
+        if (s.taperLie) s.taperEnd = s.taperStart
+      }
+      for (const k of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) pose(k, this.settings[k])
+      pose('eraser', this.eraserSettings)
+    } catch {
+      // JSON invalide : on garde les défauts
+    }
   }
 
   /** Pression → épaisseur. Sortie unique du bouton du popover ET du Studio. */

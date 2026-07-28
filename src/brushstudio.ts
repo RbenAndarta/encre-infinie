@@ -39,12 +39,32 @@
  */
 
 import { closeAide } from './aide'
+
+/**
+ * REPOS D'UN GESTE DE RÉGLAGE — le seul endroit d'où les réglages d'entrée
+ * partent sur le disque. Les setters des quatre modèles (courbe de pression,
+ * dynamique, stabilisation, effilage) se contentent de marquer SALE ; ici on
+ * vide les marques.
+ *
+ * Trois points de repos, et il en faut trois : le `change` d'un curseur (fin
+ * de glissement), l'appui d'un BOUTON (un clic est déjà un repos), et
+ * `window.blur` — un onglet quitté en plein glissement ne rend jamais la
+ * main, et sans ce dernier filet le réglage serait perdu (même famille que les
+ * filets de sortie des gestes, leçon n°71).
+ */
+function reposReglages(): void {
+  enregistrerCourbes()
+  enregistrerDynamique()
+  enregistrerStab()
+  tools?.flushTaper()
+}
 import {
   amplitude,
   debut,
   dynamiqueEditable,
   facteur,
   nouveauSuivi,
+  enregistrer as enregistrerDynamique,
   onDynamicsChange,
   setAmplitude,
   VITESSE_REF,
@@ -52,6 +72,7 @@ import {
 import {
   debutStab,
   nouvelEtat,
+  enregistrer as enregistrerStab,
   onStabChange,
   reglage,
   setReglage,
@@ -231,6 +252,12 @@ export function closeStudio(): boolean {
   // NORMALE (rejet du nœud + enregistrement) est celle qu'on veut : on la
   // rejoue, on n'invente pas une seconde sortie (leçon n°49).
   finCourbe()
+  // FERMER LE PANNEAU EST UN REPOS, et c'était le quatrième — les trois
+  // câblages (`change` d'un curseur, appui d'un bouton, `window.blur`) le
+  // manquaient tous : Échap, la croix, le clic dehors et le second tap du
+  // bouton « modifier » passent tous par ici, et un curseur encore tenu au
+  // moment où le panneau disparaît n'émettra jamais son `change`.
+  reposReglages()
   return true
 }
 
@@ -323,6 +350,8 @@ function curseur(
   // Le posé ne doit jamais traverser jusqu'au canvas (même garde que le popover).
   input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
   input.addEventListener('input', () => ecrire(Number(input.value)))
+  // Fin de glissement : c'est ici que les réglages partent sur le disque.
+  input.addEventListener('change', reposReglages)
   row.append(lab, input, valeur)
   host.appendChild(row)
   return { input, valeur }
@@ -336,6 +365,7 @@ function bouton(host: HTMLElement, libelle: string, astuce: string, fn: () => vo
     ev.stopPropagation()
     ev.preventDefault()
     fn()
+    reposReglages()
   })
   host.appendChild(b)
   return b
@@ -1135,15 +1165,44 @@ function construireSections(): void {
     }
   })
 
-  ajouterSection('effilage', 'Effilage', '4.7', (host) => {
+  ajouterSection('effilage', 'Effilage', null, (host) => {
     titre(host, 'Effilage (taper)')
-    intro(host, "Les fuseaux d'extrémité : la largeur monte de zéro au début du trait et redescend à la fin. Aujourd'hui ils sont fixés par brosse ; la tranche 4.7 les rendra réglables.")
-    const deb = lecture(host, 'Fuseau de début')
-    const fin = lecture(host, 'Fuseau de fin')
+    intro(host, "Les fuseaux d'extrémité : la largeur monte au début du trait et redescend à la fin. Les longueurs se règlent en MULTIPLES de la taille de brosse — une grosse brosse garde ainsi un fuseau proportionné. La POINTE dit ce qui reste d'épaisseur tout au bout : à zéro le trait naît d'un cheveu, plus haut il démarre déjà franc.")
+    const deb = curseur(host, 'Fuseau de début', "Longueur du fuseau de début, en multiples de la taille de brosse", (v) => t().setTaper('debut', v))
+    const fin = curseur(host, 'Fuseau de fin', "Longueur du fuseau de fin, en multiples de la taille de brosse", (v) => t().setTaper('fin', v))
+    const rowLie = document.createElement('div')
+    rowLie.className = 'reglage'
+    const labLie = document.createElement('label')
+    labLie.textContent = 'Lier'
+    rowLie.appendChild(labLie)
+    const bLie = bouton(rowLie, 'Les deux ensemble', 'Les deux fuseaux gardent la même longueur (« Link Tip Sizes »)', () => t().setTaper('lie', !t().facets().taperLie))
+    host.appendChild(rowLie)
+    const pointe = curseur(host, 'Pointe', "Épaisseur restante au bout du fuseau (0 = pointe fine)", (v) => t().setTaper('pointe', v))
+    const enPx = lecture(host, 'Longueurs obtenues')
+    intro(host, "Ces réglages sont FIGÉS DANS LE TRAIT au moment où tu le poses : les changer ne retouche jamais un trait déjà là, même quand le zoom le fait recalculer. Ils ne mordent que sur les traits SUIVANTS.")
+    intro(host, "OPACITÉ d'effilage (le fondu de transparence aux bouts, chez Procreate) : pas possible chez nous, pour la même raison que la vitesse → opacité de la tranche précédente — notre trait est un ruban à opacité unique, pas une file de tampons.")
     return () => {
       const f = t().facets()
-      deb.textContent = libTaille(f.taperStart)
-      fin.textContent = libTaille(f.taperEnd)
+      const m = f.taperMul
+      for (const [c, v] of [[deb, m.debut], [fin, m.fin]] as Array<[{ input: HTMLInputElement; valeur: HTMLSpanElement }, number]>) {
+        c.input.min = String(m.min)
+        c.input.max = String(m.max)
+        c.input.step = String(m.step)
+        c.input.value = String(v)
+        c.input.disabled = !m.actif
+        c.valeur.textContent = m.actif ? '×' + vir(v) : '—'
+      }
+      pointe.input.min = String(f.pointe.min)
+      pointe.input.max = String(f.pointe.max)
+      pointe.input.step = String(f.pointe.step)
+      pointe.input.value = String(f.pointe.value)
+      pointe.input.disabled = !f.pointe.actif
+      pointe.valeur.textContent = f.pointe.actif ? `${Math.round(f.pointe.value * 100)} %` : '—'
+      bLie.classList.toggle('actif', f.taperLie)
+      bLie.disabled = !m.actif
+      // Le RÉSULTAT en px de dessin — c'est ce que la main voit, et c'est la
+      // même formule que celle servie au moteur (multiple × taille).
+      enPx.textContent = m.actif ? `${libTaille(f.taperStart)} → ${libTaille(f.taperEnd)}` : '—'
     }
   })
 
@@ -1260,6 +1319,9 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   // Le Studio est un REFLET du modèle, jamais une copie : toute autre entrée
   // qui bouge un réglage (curseur de la sidebar, `[`/`]`, changement d'outil)
   // le met à jour par ce seul canal.
+  // Dernier filet : un onglet quitté en plein glissement ne rend jamais la
+  // main (leçon n°71). Sans lui, le réglage en cours serait perdu.
+  window.addEventListener('blur', () => reposReglages())
   t.onRefresh(refresh)
   // La dynamique a son propre modèle (comme les courbes de pression) : le bloc
   // d'essai doit se refaire dès qu'on tire son curseur, c'est tout l'intérêt de

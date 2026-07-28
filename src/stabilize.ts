@@ -107,6 +107,15 @@ let stabActive = 0
 let filtreActive = 0
 let exprActive = 0
 const abonnes: Array<() => void> = []
+/**
+ * Écriture DIFFÉRÉE au repos du geste — le motif de `pressure.ts`, qui écrit
+ * au lâcher d'une poignée et pas à chaque pixel. Un curseur tiré émet un
+ * `input` par pixel (jusqu'à ~120/s) : écrire là serait autant d'accès
+ * synchrones au stockage pendant un geste. Les setters marquent SALE, et le
+ * Studio vide la marque sur les points de repos (`change` d'un curseur, appui
+ * d'un bouton, `window.blur`).
+ */
+let sale = false
 
 // ═══════════════ l'état d'un geste ═══════════════
 
@@ -416,7 +425,7 @@ export function setReglage(k: CleReglage, v: number): void {
   parOutil[cleActive][k] = b
   rafraichirActif()
   for (const f of abonnes) f()
-  enregistrer()
+  sale = true
 }
 
 function rafraichirActif(): void {
@@ -476,6 +485,8 @@ export function retardEstime(): { travers: number; echantillons: number; px: num
 // ═══════════════ persistance (réglage d'ENTRÉE) ═══════════════
 
 export function enregistrer(): void {
+  if (!sale) return
+  sale = false
   try {
     const o: Record<string, number[]> = {}
     for (const k of CLES) {

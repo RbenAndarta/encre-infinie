@@ -877,21 +877,28 @@ function makeBrush(pointerType: string): {
    */
   const dyn = dynamiquePiloteLargeur()
   return {
+    /**
+     * ÉTALEMENT, et surtout pas une énumération. Ce constructeur était le seul
+     * du projet à lister ses champs un par un, et un champ ajouté au modèle
+     * mais oublié ici donnait un réglage MORT en silence — c'est arrivé à la
+     * 4.7, le curseur « Pointe » bougeait sans rien changer au trait. Désormais
+     * `brushParams()` remonte le profil géométrique prêt à étaler : tout champ
+     * qu'on lui ajoutera arrivera ici sans qu'on y pense.
+     *
+     * Les DEUX seuls champs qui restent calculés ici, parce qu'eux seuls
+     * dépendent de quelque chose que `tools` ignore :
+     * - `thinning` EST l'amplitude du canal de largeur ; à 0 (pression coupée)
+     *   la dynamique ne pourrait rien exprimer, on rend donc à la brosse sa
+     *   valeur propre — la vitesse y écrit à la place de la pression ;
+     * - `simulatePressure` dépend du TYPE DE POINTEUR (stylet : pression
+     *   réelle ; souris/doigt : simulée par la vitesse), sauf si la dynamique
+     *   prend la main — elle fournit alors elle-même le canal, y compris à la
+     *   souris où la vitesse est la seule expression disponible.
+     */
     brush: {
-      size: p.size,
-      // `thinning` EST l'amplitude du canal de largeur : à 0 (pression coupée)
-      // la dynamique ne pourrait rien exprimer. On rend alors à la brosse sa
-      // valeur propre — la vitesse y écrit à la place de la pression.
+      ...p.geo,
       thinning: dyn && p.thinning === 0 ? p.thinningBrosse : p.thinning,
-      // StreamLine réglable par brosse (curseur). Stylet : pression réelle ;
-      // souris/doigt : pression simulée par la vitesse — sauf si la dynamique
-      // prend la main (elle fournit alors elle-même le canal, y compris à la
-      // souris, où la vitesse est la seule expression disponible).
-      streamline: p.streamline,
       simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen' : false,
-      taperStart: p.taperStart,
-      taperEnd: p.taperEnd,
-      tip: p.tip,
     },
     alpha: p.alpha,
     pressureOn: p.pressureOn,
@@ -4637,6 +4644,20 @@ window.addEventListener('keydown', (e) => {
    * moyenner, et le retard de chaque réglage est chiffré ici — c'est
    * l'arbitrage latence/stabilité, rendu lisible plutôt que subi. */
   stabilisation: () => stabilizeSelfTest(),
+  /**
+   * Sommets TESSELLÉS d'un trait, par le VRAI constructeur d'options
+   * (`tessOptionsFor`) — donc avec son profil figé, son LOD et son verrou
+   * d'épaisseur. Sonde de la tranche 4.7 : un fuseau ne touche que le CONTOUR,
+   * jamais les points rangés, si bien que comparer `points` ne prouverait rien
+   * sur lui. C'est cette géométrie-là qui doit rester identique quand on règle
+   * l'effilage après coup.
+   */
+  tessGeo: (id: number) => {
+    const s = strokes[id]
+    if (!s || s.deleted) return null
+    const g = tessellateStroke(s.points, tessOptionsFor(s))
+    return { pos: Array.from(g.positions.subarray(0, g.vertexCount * 2)), sommets: g.vertexCount }
+  },
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */

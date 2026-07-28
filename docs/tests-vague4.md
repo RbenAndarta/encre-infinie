@@ -478,3 +478,63 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     Lissage à fond et dire si cette traîne-là te gêne : si oui, c'est une
     tranche à part (elle change la géométrie de TOUS les traits, donc elle ne
     peut pas se glisser ici).
+
+## Tranche 7 — Effilage réglable (les fuseaux d'extrémité)
+
+> Studio → section **Effilage**. Les fuseaux existaient déjà mais étaient
+> **figés par brosse dans le code** : ils deviennent réglables. Quatre
+> contrôles : longueur de début, longueur de fin, un bouton **Lier**, et
+> **Pointe** (ce qui reste d'épaisseur tout au bout).
+>
+> Les longueurs sont en **multiples de la taille de brosse**, pas en pixels :
+> une grosse brosse garde ainsi un fuseau proportionné. La ligne « Longueurs
+> obtenues » donne le résultat en px.
+>
+> **La propriété qui compte, et elle est mesurée** : ces réglages sont FIGÉS
+> DANS LE TRAIT au moment où tu le poses. Les changer ne retouche jamais un
+> trait déjà là — pas même quand un zoom le fait recalculer.
+
+1. **Le trait d'AVANT.** Sans rien toucher, tracer au stylet et à la souris :
+   **rien ne doit avoir changé** (les valeurs par défaut sont exactement les
+   constantes historiques de chaque brosse ; A/B au pixel près au banc).
+2. **Fuseau long.** Pousser les deux longueurs à ×3 et tracer un trait franc :
+   il doit naître et mourir en pointe sur une bien plus grande distance. Puis
+   les mettre à 0 : le trait devient franc des deux bouts, comme un feutre.
+   **À juger : la plage 0 → ×3 est-elle la bonne ?** Si tout se joue dans le
+   premier tiers du curseur, c'est le maximum qu'il faut baisser.
+3. **Début ≠ fin.** Un fuseau de début court et une fin longue (le geste de
+   calligraphie qui attaque net et s'échappe). Puis **Lier** : les deux
+   s'égalisent et bougent ensemble. Re-cliquer pour délier.
+4. **Pointe.** Fuseaux longs, puis monter Pointe : le trait cesse de naître
+   d'un cheveu et démarre déjà épais, tout en gardant son effilement. Mesuré :
+   à Pointe 0 les bouts font 6 et 2 px de haut, à Pointe 90 % ils font 8 et 8.
+   À juger : est-ce que ce réglage sert, ou est-ce que « fuseau long + pointe
+   épaisse » revient à « pas de fuseau » ?
+5. **⭐ LE TEST QUI COMPTE — un trait posé ne bouge JAMAIS.** Poser un trait
+   bien visible. **Sans l'effacer**, aller changer les fuseaux à fond. Le trait
+   ne doit pas broncher. Puis **zoomer fort et revenir** (ça force le moteur à
+   le recalculer entièrement) : toujours pas un pixel de différence. C'est
+   vérifié au banc (géométrie tessellée identique au bit), mais c'est le genre
+   d'invariant qui se re-vérifie à l'œil — si tu vois un trait ancien changer
+   d'épaisseur, c'est grave, dis-le tout de suite.
+6. **Sur un trait COURT.** Fuseaux à ×3 puis un tout petit trait : le moteur
+   borne les fuseaux à 40 % de la longueur du tracé pour ne jamais l'avaler.
+   Vérifier qu'un point posé rapidement reste visible.
+7. **Sur la GOMME.** Elle a maintenant ses propres fuseaux (0 par défaut,
+   comme avant). Les monter : la gomme s'effile aux bouts. À juger — est-ce
+   utile, ou est-ce que la gomme doit rester franche ?
+8. **Par brosse, et persistant.** Régler le Stylo, passer au Pinceau : il garde
+   les siens. Recharger la page : les réglages sont toujours là. ⚠️ Les AUTRES
+   réglages de brosse (taille, opacité, lissage) ne sont toujours PAS persistés
+   — c'est un manque connu et plus large, pas un oubli de cette tranche.
+9. **Bloc d'essai.** Tracer dans le bloc, puis tirer les curseurs de fuseau :
+   l'essai se re-forme en direct.
+10. **QuickShape.** Tracer une ligne puis maintenir, fuseaux à fond : la forme
+    parfaite doit se déclencher et porter les mêmes fuseaux.
+11. **Ce qui MANQUE par rapport à Procreate, et pourquoi.** Chez eux le Taper a
+    aussi une **opacité** (fondu de transparence aux bouts) : impossible chez
+    nous, même raison qu'aux tranches 5 et 6 — notre trait est un ruban à
+    opacité unique. Et un **Touch Taper** séparé (valeurs différentes au doigt).
+    Je ne l'ai pas fait : notre fuseau s'applique déjà pareil quel que soit le
+    pointeur, et doubler les réglages pour un cas non testé serait prématuré.
+    **À arbitrer** : veux-tu des fuseaux différents au doigt/souris ?

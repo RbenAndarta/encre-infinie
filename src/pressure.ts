@@ -118,6 +118,14 @@ const luts: Record<CleCourbe, Float64Array | null> = {
 let cleActive: CleCourbe | null = 'pen'
 let lutActive: Float64Array | null = null
 const abonnes: Array<() => void> = []
+/**
+ * Une courbe a-t-elle bougé depuis la dernière écriture ? `enregistrer` est
+ * appelée à CHAQUE point de repos du Studio (fin de glissement de n'importe
+ * quel curseur, appui de n'importe quel bouton, `blur`) — sans cette marque
+ * elle réécrivait les courbes à chaque fois, y compris quand personne n'y avait
+ * touché : mesuré, 2 écritures par relâché au lieu d'une.
+ */
+let sale = false
 
 // ═══════════════ la courbe : tangentes monotones ═══════════════
 
@@ -342,6 +350,7 @@ export function deplacerNoeud(portee: Portee, i: number, x: number, y: number): 
     const haut = c[i + 1]!.x - EPS_X
     p.x = Math.min(haut, Math.max(bas, borner(x)))
   }
+  sale = true
   reconstruireTout()
 }
 
@@ -356,6 +365,7 @@ export function ajouterNoeud(portee: Portee, x: number, y: number): number {
   if (i === 0 || i === c.length) return -1 // jamais avant 0 ni après 1
   if (px - c[i - 1]!.x < EPS_X || c[i]!.x - px < EPS_X) return -1
   c.splice(i, 0, { x: px, y: borner(y) })
+  sale = true
   reconstruireTout()
   return i
 }
@@ -365,6 +375,7 @@ export function supprimerNoeud(portee: Portee, i: number): boolean {
   const c = courbeDe(portee)
   if (c === null || i <= 0 || i >= c.length - 1) return false
   c.splice(i, 1)
+  sale = true
   reconstruireTout()
   return true
 }
@@ -374,6 +385,7 @@ export function supprimerNoeud(portee: Portee, i: number): boolean {
 export function reinitialiser(portee: Portee): void {
   if (portee === 'globale') globale = identite()
   else if (cleActive !== null) parOutil[cleActive] = identite()
+  sale = true
   reconstruireTout()
   enregistrer()
 }
@@ -394,6 +406,8 @@ export function onCourbeChange(fn: () => void): void {
  * réinitialisation), jamais à chaque pixel de glissement.
  */
 export function enregistrer(): void {
+  if (!sale) return
+  sale = false
   try {
     const plat = (c: Courbe): number[][] => c.map((p) => [p.x, p.y])
     const outils: Record<string, number[][]> = {}

@@ -28,6 +28,14 @@ export interface BrushOptions {
   taperStart?: number
   /** Fuseau de fin de trait (px de dessin) — la largeur redescend vers 0. */
   taperEnd?: number
+  /**
+   * Épaisseur RÉSIDUELLE au bout du fuseau, en fraction du rayon plein (le
+   * « Tip » de Procreate ; défaut 0 = la pointe va à zéro, comportement
+   * historique). La rampe part de cette fraction au lieu de partir de rien :
+   * un trait effilé garde alors une amorce visible au lieu de naître d'un
+   * cheveu, ce que demande un tracé à la plume large.
+   */
+  taperTip?: number
   /** Embout : 'round' (défaut) ou 'flat' (rectangulaire, façon marqueur). */
   tip?: 'round' | 'flat'
   /**
@@ -589,6 +597,9 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
   // Sur un trait court, les fuseaux se réduisent pour ne jamais l'avaler.
   const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)
   const tEnd = Math.min(opts.taperEnd ?? 0, total * 0.4)
+  // Épaisseur résiduelle au bout du fuseau — constante du tracé, comme les
+  // deux longueurs ci-dessus : lue une fois, pas à chaque point.
+  const pointe = opts.taperTip ?? 0
   let simPressure = SIM_PRESSURE_START
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
@@ -603,15 +614,18 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
       opts.size * (0.5 - opts.thinning * (0.5 - pressure)),
       opts.minRadius ?? 0.35,
     )
+    // Rampe des fuseaux : `pointe + (1 − pointe)·t·(2 − t)`. À `pointe = 0`
+    // (le défaut) l'expression se réduit exactement à `t·(2 − t)`, la rampe
+    // d'avant la tranche — c'est ce qui rend le neutre bit-identique.
     if (tStart > 0 && p.runningLength < tStart) {
       const t = p.runningLength / tStart
-      r *= t * (2 - t)
+      r *= pointe + (1 - pointe) * t * (2 - t)
     }
     if (tEnd > 0) {
       const rem = total - p.runningLength
       if (rem < tEnd) {
         const t = rem / tEnd
-        r *= t * (2 - t)
+        r *= pointe + (1 - pointe) * t * (2 - t)
       }
     }
     // Thickness Lock appliqué EN FIN de calcul, pas via `size` : voir le

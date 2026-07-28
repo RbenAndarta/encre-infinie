@@ -100,6 +100,15 @@ let cleActive: CleDyn | null = 'pen'
  * pas d'indexation par chaîne à chaque point. 0 = neutre = court-circuit. */
 let ampliActive = 0
 const abonnes: Array<() => void> = []
+/**
+ * Écriture DIFFÉRÉE au repos du geste — le motif de `pressure.ts`, qui écrit
+ * au lâcher d'une poignée et pas à chaque pixel. Un curseur tiré émet un
+ * `input` par pixel (jusqu'à ~120/s) : écrire là serait autant d'accès
+ * synchrones au stockage pendant un geste. Les setters marquent SALE, et le
+ * Studio vide la marque sur les points de repos (`change` d'un curseur, appui
+ * d'un bouton, `window.blur`).
+ */
+let sale = false
 
 // ═══════════════ le suivi de vitesse ═══════════════
 
@@ -257,7 +266,7 @@ export function setAmplitude(v: number): void {
   parOutil[cleActive] = b
   ampliActive = b
   for (const f of abonnes) f()
-  enregistrer()
+  sale = true
 }
 
 /** L'outil courant a changé : on recopie son réglage dans la variable que lit
@@ -274,6 +283,8 @@ export function onDynamicsChange(fn: () => void): void {
 // ═══════════════ persistance (réglage d'ENTRÉE) ═══════════════
 
 export function enregistrer(): void {
+  if (!sale) return
+  sale = false
   try {
     const o: Record<string, number> = {}
     for (const k of CLES) if (parOutil[k] !== 0) o[k] = parOutil[k]
