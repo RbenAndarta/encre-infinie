@@ -1,4 +1,5 @@
 import { toggleStudio } from './brushstudio'
+import { setPressureTool } from './pressure'
 import type { BrushKind } from './types'
 
 /**
@@ -881,6 +882,11 @@ export class Tools {
 
   private select(kind: ToolKind, onChange: () => void): void {
     this.tool = kind
+    // Courbe de pression (4.4) : elle est PAR OUTIL, et c'est ici — le seul
+    // endroit qui écrit `this.tool` — que sa table active se re-pointe. Un
+    // pointeur de tableau, aucun recalcul : les tables ne se reconstruisent
+    // qu'à l'édition de la courbe.
+    setPressureTool(kind)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     this.topBrush.classList.toggle('actif', this.isBrush())

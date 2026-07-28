@@ -242,3 +242,68 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
    poser/relâcher un doigt ailleurs dans le panneau de l'autre — l'essai en
    cours ne doit pas être coupé, et le second doigt ne doit pas en commencer un
    deuxième.
+
+## Tranche 4 — Pressure Graph (la courbe de réponse à la pression)
+
+> **C'EST LA TRANCHE DU RESSENTI WACOM.** Tout le reste de la vague se juge à
+> l'œil ; celle-ci se juge à la MAIN. Elle n'a d'effet qu'au STYLET : à la
+> souris et au doigt la pression est SIMULÉE par la vitesse, et la courbe ne
+> mord alors sur rien (c'est aussi le périmètre du réglage chez Procreate, qui
+> le range sous « Apple Pencil »). Tests à faire **avec la Wacom branchée**.
+>
+> Où c'est : Studio de brosse (bouton du MILIEU de la sidebar) → section
+> **Apple Pencil**. Deux portées : **Cette brosse** et **Toutes** (la globale).
+> Horizontalement la pression appliquée, verticalement l'épaisseur obtenue.
+
+1. **Le trait d'AVANT, d'abord.** Sans rien toucher, tracer trois ou quatre
+   traits comme d'habitude au stylet — appui léger puis franc. C'est la
+   référence. **Rien ne doit avoir changé** : c'est la promesse n°1 de la
+   tranche (tant que la courbe est la diagonale, le trait est identique au
+   bit près — prouvé au banc, mais c'est ta main qui tranche).
+2. **La courbe « main légère ».** Ouvrir le Studio → Apple Pencil → portée
+   **Cette brosse**. Cliquer au milieu du carré, un peu AU-DESSUS de la
+   diagonale, et tirer la poignée vers le haut. Refermer (Échap) et tracer :
+   il faut désormais **beaucoup moins appuyer** pour obtenir un trait plein.
+   Question à trancher : est-ce que ta pression naturelle tombe bien au milieu
+   de la course, ou faut-il encore appuyer trop fort par défaut ?
+3. **La courbe « pointe dure ».** Tirer la même poignée nettement SOUS la
+   diagonale. Tracer : les appuis légers deviennent des cheveux, et il faut
+   écraser pour obtenir du gras. C'est la courbe des dégradés fins. Dire si la
+   plage utile est trop nerveuse ou trop molle.
+4. **Le bloc d'essai en DIRECT.** Rouvrir le Studio, tracer un trait dans le
+   bloc à droite (départ lent, appui croissant), puis — sans rien retracer —
+   **tirer la poignée de la courbe** : l'encre du bloc doit se re-former sous
+   la poignée, en direct, à chaque petit déplacement. C'est le point de
+   confort de la tranche : si ça saccade, le dire.
+5. **La poignée qu'on jette.** Traîner une poignée du milieu HORS du carré :
+   elle passe au ROUGE avant de partir, et disparaît au lâcher. Les deux
+   poignées des coins, elles, ne partent jamais (elles ne bougent qu'en
+   hauteur — c'est ce qui donne « minimum de pression » et « plafond »).
+   Vérifier que c'est compréhensible sans mode d'emploi.
+6. **Réinitialiser.** Le bouton en bas rend la diagonale, et le compteur
+   annonce « neutre — 2/4 poignées ». Retracer : on doit **retrouver
+   exactement le trait du point 1**.
+7. **Par brosse ET globale.** Régler une courbe dure sur le STYLO, passer au
+   PINCEAU : le pinceau garde SA courbe (probablement neutre). Puis onglet
+   **Toutes** et régler la globale : elle s'applique aux deux, et une courbe
+   pointillée claire apparaît dans le graphe = le RÉSULTAT des deux mises
+   bout à bout. Le choix de fond à valider : chez Procreate la globale est
+   dans les Préférences (qu'on n'a pas encore) et vaut 6 poignées, la courbe
+   de brosse 4 — ici les deux sont dans le Studio. **Est-ce le bon endroit,
+   ou la globale devra-t-elle déménager quand les Préférences existeront ?**
+   Et : la composition « globale d'abord, brosse ensuite » est un choix de
+   notre part (le manuel Procreate ne dit pas dans quel ordre les siennes se
+   composent) — à confirmer au ressenti.
+8. **Ça survit au rechargement.** Régler une courbe, recharger la page (⌘R),
+   retracer : la courbe est toujours là. C'est un réglage de la MAIN, pas du
+   dessin : il ne part pas dans le document, ⌘Z ne le défait pas, et **les
+   traits déjà posés ne changent jamais** quand on tourne la courbe (vérifier
+   à l'œil : poser un trait gras, changer la courbe → l'ancien trait ne
+   bouge pas d'un pixel).
+9. **La pression coupée.** Éteindre « Pression → épaisseur » dans la même
+   section, puis tracer : la courbe ne fait plus rien (largeur constante).
+   C'est voulu — dire si l'interface le fait assez comprendre.
+10. **Souris / doigt.** Tracer à la souris avec une courbe dure : **rien ne
+    change**, et c'est normal (pression simulée). À juger : faut-il l'écrire
+    dans le panneau plus fort, ou étendre la courbe à la pression simulée
+    dans une tranche ultérieure ?

@@ -27,8 +27,9 @@ import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel } from './layerpanel'
 import { Tools, togglePopover } from './tools'
+import { shapePressure, pressureSelfTest } from './pressure'
 import { installAide, toggleAide, closeAide } from './aide'
-import { installStudio, closeStudio } from './brushstudio'
+import { installStudio, closeStudio, isCourbeDragging } from './brushstudio'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
@@ -802,7 +803,11 @@ tools.install(
     // boutons ci-dessus. Le refus est ANNONCÉ — une touche muette laisserait
     // croire que le raccourci n'existe pas (règle UX de Reda).
     canSwitchTool: () => {
-      if (!gestureActive()) return true
+      // Une poignée de COURBE tenue est un geste au même titre (4.4) : la
+      // courbe de pression est PAR BROSSE, donc changer d'outil sous la
+      // poignée ferait éditer — et persister — la courbe d'une AUTRE brosse.
+      // Deux mains suffisent : tenir la poignée, presser `b`.
+      if (!gestureActive() && !isCourbeDragging()) return true
       toast("Terminez le geste pour changer d'outil")
       return false
     },
@@ -3124,7 +3129,11 @@ surface.addEventListener('pointerdown', (e) => {
     }
     liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
-  livePoints = [[e.clientX, e.clientY, e.pressure || 0.5]]
+  // LA courbe de pression s'applique ICI, à l'INGESTION (tranche 4.4) : ce qui
+  // est rangé dans le trait est déjà la pression effective, donc un trait posé
+  // ne bougera plus jamais si la courbe change. Identité par défaut = retour
+  // immédiat de l'argument, au bit près (cf. `pressure.ts`).
+  livePoints = [[e.clientX, e.clientY, shapePressure(e.pressure || 0.5)]]
   liveDirty = true
   quickShaped = false
   shapeState = null
@@ -3247,12 +3256,14 @@ surface.addEventListener('pointermove', (e) => {
   }
   const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : []
   if (coalesced.length > 0) {
+    // `shapePressure` sur CHAQUE échantillon coalescé, pas sur l'événement qui
+    // les porte : ce sont eux les points du trait (cf. le posé plus haut).
     for (const ev of coalesced) {
-      livePoints.push([ev.clientX, ev.clientY, ev.pressure || 0.5])
+      livePoints.push([ev.clientX, ev.clientY, shapePressure(ev.pressure || 0.5)])
     }
     debug.sample(e, coalesced.length)
   } else {
-    livePoints.push([e.clientX, e.clientY, e.pressure || 0.5])
+    livePoints.push([e.clientX, e.clientY, shapePressure(e.pressure || 0.5)])
     debug.sample(e, 1)
   }
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
@@ -4496,6 +4507,12 @@ window.addEventListener('keydown', (e) => {
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */
   polyRule: (cases?: number) => polyRuleSelfTest(cases),
+  /** Auto-test de la courbe de pression (tranche 4.4) : l'identité doit
+   * court-circuiter la table (sortie === entrée AU BIT — une identité passée
+   * par la LUT ne le fait PAS), et la table doit suivre la courbe qu'elle
+   * échantillonne. Sert aussi de déclaration d'état d'entrée à tout banc de
+   * tracé (leçon n°67) : `identiteActive` dit si la courbe déforme. */
+  pression: (cases?: number) => pressureSelfTest(cases),
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
    * neutraliser la déformation d'une découpe (leçons n°56 et 59). */

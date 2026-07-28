@@ -1011,6 +1011,19 @@
         font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
         font-weight: 400;
       }
+      /* Pressure Graph (tranche 4.4) : carré entrée→sortie. Sa HAUTEUR est
+         écrite par le script (le côté mesuré), pas ici — le carré doit rester
+         carré quelle que soit la largeur de la colonne. */
+      #studio .courbe-pression {
+        display: block;
+        width: 100%;
+        max-width: 220px;
+        border: 1px solid var(--bord);
+        border-radius: 8px;
+        touch-action: none;
+        cursor: crosshair;
+        margin: 2px 0 4px;
+      }
       /* `studio-pad-cadre` (le conteneur) et `studio-pad` (la TOILE) : deux noms
          distincts. Un `.studio-pad` de classe à côté d'un `#studio-pad` d'id
          désignait deux choses différentes à une lettre près. */

@@ -39,6 +39,24 @@
  */
 
 import { closeAide } from './aide'
+import {
+  ajouterNoeud,
+  cleCourbeActive,
+  deplacerNoeud,
+  echantillonnerCourbe,
+  enregistrer as enregistrerCourbes,
+  estIdentitePortee,
+  lireCourbe,
+  maxNoeuds,
+  onCourbeChange,
+  porteeEditable,
+  pressionIdentite,
+  reinitialiser,
+  shapePressure,
+  supprimerNoeud,
+  type CleCourbe,
+  type Portee,
+} from './pressure'
 import { tessellateStroke, type BrushOptions } from './tessellate'
 import type { Tools } from './tools'
 
@@ -110,6 +128,15 @@ const LOT_TRIANGLES = 500
 const GRIS_GOMME = '#8a8a90'
 
 interface Essai {
+  /**
+   * Points du geste, avec la pression BRUTE — c'est la seule différence de
+   * fond avec le canvas, et elle est voulue. Le canvas applique la courbe de
+   * pression à l'INGESTION (un trait posé ne bouge plus jamais) ; le bloc
+   * d'essai, lui, existe pour montrer l'effet d'un réglage qu'on est en train
+   * de tourner : il garde donc le brut et repasse par la MÊME fonction
+   * (`shapePressure`) à chaque redessin. Un seul chemin de transformation,
+   * deux moments d'application.
+   */
   pts: number[][]
   /** Type de pointeur du geste — rejoué tel quel à chaque redessin. */
   type: string
@@ -173,6 +200,10 @@ export function closeStudio(): boolean {
   // dehors d'un second doigt) : son porteur n'aurait plus aucune sortie.
   padPointer = -1
   essaiEnCours = null
+  // Idem pour la poignée de courbe tenue au même instant. Sa fin de geste
+  // NORMALE (rejet du nœud + enregistrement) est celle qu'on veut : on la
+  // rejoue, on n'invente pas une seconde sortie (leçon n°49).
+  finCourbe()
   return true
 }
 
@@ -194,6 +225,8 @@ export function toggleStudio(): void {
   // définitif (les popovers sont en `position: fixed`, mais on ne fait pas
   // dépendre une mesure d'un détail de mise en page — leçon n°50, on mesure ce
   // qui est déjà stable).
+  // Le carré de la courbe, lui, n'a rien à faire ici : son `ResizeObserver`
+  // le notifie de son passage de 0 au côté réel, sans lecture de layout.
   mesurerPad()
   refresh()
 }
@@ -354,7 +387,7 @@ function dessinerPad(): void {
   ctx.clearRect(0, 0, padW, padH)
   for (const e of essais) {
     const { brush, alpha } = hooks.brush(e.type)
-    const geo = tessellateStroke(e.pts, brush)
+    const geo = tessellateStroke(courber(e.pts), brush)
     if (geo.indexCount === 0) continue
     const pos = geo.positions
     const idx = geo.indices
@@ -395,6 +428,27 @@ function dessinerPad(): void {
     ctx.drawImage(scratch, 0, 0, padW, padH)
   }
   ctx.globalAlpha = 1
+}
+
+/**
+ * Passe la pression des points d'un essai par la courbe de l'outil courant.
+ *
+ * COURT-CIRCUIT quand la courbe est l'identité : `pts` repart tel quel, donc
+ * zéro copie et un essai bit-identique à celui d'avant la tranche — c'est
+ * l'état de tout le monde tant que personne n'a ouvert l'éditeur. Sinon on
+ * copie : le brut doit rester intact pour que l'édition SUIVANTE reparte de
+ * lui (transformer en place ferait composer la courbe avec elle-même à chaque
+ * frame). La copie est bornée par `MAX_POINTS` et n'a lieu qu'au redessin d'un
+ * panneau ouvert, jamais pendant qu'on dessine sur le canvas.
+ */
+function courber(pts: number[][]): number[][] {
+  if (pressionIdentite()) return pts
+  const out = new Array<number[]>(pts.length)
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]!
+    out[i] = [p[0]!, p[1]!, shapePressure(p[2]!)]
+  }
+  return out
 }
 
 /** Ajoute les triangles `[debut, fin[` au chemin courant de `g`. */
@@ -537,6 +591,288 @@ function installPad(): void {
   })
 }
 
+// ═══════════════ l'éditeur de courbe de pression (tranche 4.4) ═══════════════
+
+/** Rayon de saisie d'une poignée, en px CSS. Généreux : c'est un geste au
+ * doigt autant qu'à la souris, et une poignée manquée AJOUTE un nœud. */
+const PRISE_PX = 11
+/** Marge au-delà du carré à partir de laquelle un nœud lâché est SUPPRIMÉ
+ * (geste de Procreate : on jette la poignée hors du graphe). */
+const REJET_PX = 14
+
+interface Editeur {
+  cnv: HTMLCanvasElement
+  ctx: CanvasRenderingContext2D | null
+  /** Côté du carré en px CSS entiers — UN SEUL référentiel pour le dessin et
+   * pour la saisie des poignées (cf. `appliquerCote`). Sert aussi de mémo :
+   * `0` = pas encore dimensionné, et le graphe ne se dessine pas. */
+  cote: number
+  /** Porteur du geste (−1 = aucun) et poignée tirée. Les deux montent et
+   * retombent ENSEMBLE, sur tous les chemins (leçons n°49/55/71). */
+  pointer: number
+  noeud: number
+  /** Le nœud tiré est-il actuellement HORS du carré (donc promis au rejet) ?
+   * Sert à l'indicateur : on ne supprime jamais sans l'avoir annoncé. */
+  rejet: boolean
+  rect: DOMRect | null
+  /** L'outil dont on tient la courbe, lu au posé. Un geste appartient à son
+   * pointeur (leçon n°70) — mais une courbe étant PAR BROSSE, celui-ci
+   * appartient AUSSI à sa brosse : sans ce mémo, deux mains (poignée tenue
+   * d'un côté, `b` de l'autre) feraient éditer puis persister la courbe d'un
+   * autre outil. Le refus au clavier ferme la porte (`canSwitchTool`) ; ceci
+   * est la ceinture, pour tout chemin qui l'ouvrirait plus tard. */
+  cle: CleCourbe | null
+}
+
+let edit: Editeur | null = null
+let portee: Portee = 'brosse'
+/** Échantillons du tracé, RÉUTILISÉS d'un redessin à l'autre : 64 segments
+ * suffisent sur 200 px de côté (~3 px par segment) et le graphe se redessine à
+ * chaque `pointermove` d'une poignée. */
+const N_TRACE = 64
+const trace: number[] = new Array<number>(N_TRACE + 1).fill(0)
+
+/**
+ * Applique un nouveau côté au carré. La taille lui est DONNÉE (par le
+ * `ResizeObserver` d'`installCourbe`) : ce module ne lit jamais de layout.
+ *
+ * Trois raisons, dans l'ordre où elles se sont imposées. (1) Le lire dans le
+ * rafraîchissement forçait un recalcul de layout à chaque `pointermove` d'une
+ * poignée et à chaque `refreshControls` — ~120/s quand une autre entrée tient
+ * un curseur. (2) Le lire dans un gestionnaire `resize` rend la taille d'AVANT
+ * : mesuré dans les deux sens, fenêtre rétrécie le carré annonçait 120 px et
+ * gardait une toile de 220, un cran de retard PERMANENT (le mémo verrouille la
+ * valeur périmée). (3) Différer d'une frame corrigeait (1) et (2) mais faisait
+ * dépendre la justesse d'une frame PRODUITE — mesuré : sans rien pour animer
+ * la page, la correction n'arrivait pas en 300 ms. C'est la leçon n°21, prise
+ * par l'autre bout. Le `ResizeObserver` livre la taille SETTLED en donnée,
+ * sans lecture et sans horloge.
+ *
+ * MÉMO conservé : écrire `cnv.width` efface la toile et réinitialise son
+ * contexte, on ne le fait donc que sur un vrai changement de côté. C'est aussi
+ * ce qui interdit la boucle — poser `style.height` re-notifie l'observateur,
+ * qui revient ici avec la MÊME largeur et ressort aussitôt.
+ */
+function appliquerCote(large: number): void {
+  if (edit === null || large < 1 || large === edit.cote) return
+  const dpr = window.devicePixelRatio || 1
+  edit.cnv.width = Math.round(large * dpr)
+  edit.cnv.height = edit.cnv.width // carré : le graphe est en unités [0,1]²
+  // UN SEUL référentiel pour tout le graphe : le côté en px CSS ENTIER. Il sert
+  // au dessin ET au test de saisie des poignées, donc les deux ne peuvent pas
+  // diverger (leçon n°50). Le tampon d'appareil peut
+  // dépasser d'un demi-pixel après l'arrondi — sans conséquence ici : rien
+  // n'est rééchantillonné (pas de `drawImage`, à la différence du bloc d'essai).
+  edit.cote = large
+  edit.cnv.style.height = `${large}px`
+  if (edit.ctx === null) edit.ctx = edit.cnv.getContext('2d')
+  edit.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+}
+
+/** Graphe → px CSS. y est INVERSÉ : la sortie 1 est en haut, comme chez
+ * Procreate (« haut = 100 % d'épaisseur »). */
+function gx(x: number): number {
+  return x * edit!.cote
+}
+function gy(y: number): number {
+  return (1 - y) * edit!.cote
+}
+
+function dessinerCourbe(): void {
+  if (edit === null || edit.ctx === null || edit.cote < 1) return
+  const g = edit.ctx
+  const c = edit.cote
+  const noeuds = lireCourbe(portee)
+  const vif = porteeEditable(portee)
+  g.clearRect(0, 0, c, c)
+  g.fillStyle = '#232327'
+  g.fillRect(0, 0, c, c)
+  // grille 4×4 (le « graphe 4×4 » du handbook) + diagonale de référence
+  g.strokeStyle = 'rgba(255,255,255,0.08)'
+  g.lineWidth = 1
+  g.beginPath()
+  for (let i = 1; i < 4; i++) {
+    const t = (i / 4) * c
+    g.moveTo(t, 0)
+    g.lineTo(t, c)
+    g.moveTo(0, t)
+    g.lineTo(c, t)
+  }
+  g.stroke()
+  g.strokeStyle = 'rgba(255,255,255,0.18)'
+  g.setLineDash([3, 3])
+  g.beginPath()
+  g.moveTo(0, c)
+  g.lineTo(c, 0)
+  g.stroke()
+  g.setLineDash([])
+  /**
+   * COURBE RÉSULTANTE en pointillé clair, quand l'AUTRE portée n'est pas la
+   * diagonale : c'est `shapePressure` — la table même que le trait utilisera.
+   * Sans elle, un utilisateur qui a calibré sa globale verrait sa courbe de
+   * brosse tracée « toute seule » et ne comprendrait pas le trait qu'il obtient
+   * (règle UX de Reda : jamais d'état qui agit sans être montré).
+   */
+  const autre: Portee = portee === 'brosse' ? 'globale' : 'brosse'
+  if (vif && !estIdentitePortee(autre)) {
+    g.strokeStyle = 'rgba(236,236,240,0.45)'
+    g.lineWidth = 1.5
+    g.setLineDash([4, 3])
+    g.beginPath()
+    for (let i = 0; i <= N_TRACE; i++) {
+      const x = i / N_TRACE
+      const y = shapePressure(x)
+      if (i === 0) g.moveTo(gx(x), gy(y))
+      else g.lineTo(gx(x), gy(y))
+    }
+    g.stroke()
+    g.setLineDash([])
+  }
+  // La courbe éditée : échantillonnée par `pressure.ts` lui-même, jamais
+  // ré-interpolée ici (leçon n°60 — deux implémentations de la même règle
+  // divergent, et c'est le dessin qui mentirait sur ce que fait le moteur).
+  echantillonnerCourbe(portee, trace)
+  g.strokeStyle = vif ? '#2f6ee0' : 'rgba(47,110,224,0.35)'
+  g.lineWidth = 2
+  g.beginPath()
+  for (let i = 0; i <= N_TRACE; i++) {
+    const x = i / N_TRACE
+    if (i === 0) g.moveTo(gx(x), gy(trace[i]!))
+    else g.lineTo(gx(x), gy(trace[i]!))
+  }
+  g.stroke()
+  // poignées
+  for (let i = 0; i < noeuds.length; i++) {
+    const n = noeuds[i]!
+    const tire = edit.pointer !== -1 && edit.noeud === i
+    g.beginPath()
+    g.arc(gx(n.x), gy(n.y), tire ? 6 : 5, 0, Math.PI * 2)
+    g.fillStyle = tire && edit.rejet ? '#e04a3f' : vif ? '#2f6ee0' : 'rgba(47,110,224,0.4)'
+    g.fill()
+    g.lineWidth = 1.5
+    g.strokeStyle = 'rgba(255,255,255,0.85)'
+    g.stroke()
+  }
+}
+
+/**
+ * Une poignée de courbe est-elle tenue ? Lu par `canSwitchTool` (main.ts) :
+ * ce geste-là VERROUILLE le changement d'outil, comme un trait en cours, parce
+ * qu'une courbe de pression appartient à une brosse. Une comparaison d'entiers.
+ */
+export function isCourbeDragging(): boolean {
+  return edit !== null && edit.pointer !== -1
+}
+
+/** Fin du geste sur une poignée, quelle que soit la sortie. Le rejet (nœud
+ * lâché hors du carré) se décide ICI, sur la dernière position connue. */
+function finCourbe(ev?: PointerEvent): void {
+  if (edit === null || edit.pointer === -1) return
+  if (ev !== undefined && ev.pointerId !== edit.pointer) return
+  if (edit.rejet) supprimerNoeud(portee, edit.noeud)
+  edit.pointer = -1
+  edit.noeud = -1
+  edit.rejet = false
+  edit.rect = null
+  edit.cle = null
+  // Point de REPOS du geste : c'est ici qu'on écrit sur le disque, pas à
+  // chaque pixel de glissement.
+  enregistrerCourbes()
+  dessinerCourbe()
+}
+
+function installCourbe(host: HTMLDivElement): void {
+  const cnv = document.createElement('canvas')
+  cnv.className = 'courbe-pression'
+  cnv.title = 'Courbe de pression — glisser une poignée ; cliquer ailleurs en ajoute une'
+  host.appendChild(cnv)
+  edit = { cnv, ctx: null, cote: 0, pointer: -1, noeud: -1, rejet: false, rect: null, cle: null }
+  /**
+   * LA source unique de la taille du carré — et la seule de tout le fichier qui
+   * n'ait besoin ni d'une lecture de layout, ni d'une horloge (cf.
+   * `appliquerCote`). Elle couvre les trois moments où le côté change : la
+   * section qui s'affiche (0 → côté), la fenêtre qui bouge, et la première
+   * observation. Rien à désarmer à la fermeture : sans changement de boîte,
+   * l'observateur ne coûte rien.
+   */
+  new ResizeObserver((entrees) => {
+    const e = entrees[entrees.length - 1]
+    if (e === undefined) return
+    appliquerCote(Math.round(e.contentRect.width))
+    dessinerCourbe()
+  }).observe(cnv)
+
+  cnv.addEventListener('pointerdown', (e) => {
+    // Le posé ne traverse JAMAIS jusqu'au canvas de dessin.
+    e.stopPropagation()
+    e.preventDefault()
+    if (edit === null || edit.pointer !== -1 || edit.cote < 1) return
+    if (!porteeEditable(portee)) return
+    const r = cnv.getBoundingClientRect()
+    const x = (e.clientX - r.left) / edit.cote
+    const y = 1 - (e.clientY - r.top) / edit.cote
+    const noeuds = lireCourbe(portee)
+    let cible = -1
+    let meilleur = PRISE_PX * PRISE_PX
+    for (let i = 0; i < noeuds.length; i++) {
+      const n = noeuds[i]!
+      const dx = gx(n.x) - (e.clientX - r.left)
+      const dy = gy(n.y) - (e.clientY - r.top)
+      const d = dx * dx + dy * dy
+      if (d <= meilleur) {
+        meilleur = d
+        cible = i
+      }
+    }
+    if (cible === -1) cible = ajouterNoeud(portee, x, y)
+    if (cible === -1) return // courbe pleine, ou trop près d'une voisine
+    edit.pointer = e.pointerId
+    edit.noeud = cible
+    edit.rejet = false
+    // Rectangle ET COURBE lus UNE fois au posé : le panneau ne bouge pas
+    // pendant le geste (même règle que la pastille de la sidebar et que le
+    // bloc d'essai), et la courbe éditée ne doit pas changer sous la poignée.
+    edit.rect = r
+    edit.cle = cleCourbeActive()
+    try {
+      cnv.setPointerCapture(e.pointerId)
+    } catch {
+      // pointeur déjà relâché (événement synthétique, stylet sorti)
+    }
+    deplacerNoeud(portee, cible, x, y)
+  })
+
+  cnv.addEventListener('pointermove', (e) => {
+    if (edit === null || e.pointerId !== edit.pointer || edit.rect === null) return
+    // CEINTURE : l'outil a changé sous la poignée malgré le refus au clavier
+    // (`canSwitchTool`) — on n'écrit RIEN dans la courbe d'arrivée, on rend la
+    // main. `rejet` est éteint d'abord : la sortie ne doit pas emporter un
+    // nœud de la courbe qu'on vient de rejoindre.
+    if (portee === 'brosse' && edit.cle !== cleCourbeActive()) {
+      edit.rejet = false
+      finCourbe()
+      return
+    }
+    const r = edit.rect
+    const px = e.clientX - r.left
+    const py = e.clientY - r.top
+    const interieur = edit.noeud > 0 && edit.noeud < lireCourbe(portee).length - 1
+    edit.rejet =
+      interieur &&
+      (px < -REJET_PX || px > edit.cote + REJET_PX || py < -REJET_PX || py > edit.cote + REJET_PX)
+    deplacerNoeud(portee, edit.noeud, px / edit.cote, 1 - py / edit.cote)
+  })
+
+  cnv.addEventListener('pointerup', finCourbe)
+  cnv.addEventListener('pointercancel', finCourbe)
+  // Filets de sortie, même famille que le pan, le sélecteur de couleur et le
+  // bloc d'essai : la capture peut échouer et le relâché tomber ailleurs, et un
+  // changement d'onglet ne rend jamais la main (leçon n°71).
+  window.addEventListener('pointerup', finCourbe)
+  window.addEventListener('pointercancel', finCourbe)
+  window.addEventListener('blur', () => finCourbe())
+}
+
 // ═══════════════ les sections ═══════════════
 
 function ajouterSection(
@@ -595,9 +931,9 @@ function construireSections(): void {
     }
   })
 
-  ajouterSection('pencil', 'Apple Pencil', '4.4', (host) => {
+  ajouterSection('pencil', 'Apple Pencil', null, (host) => {
     titre(host, 'Apple Pencil')
-    intro(host, "La pression pilote l'épaisseur du trait. Au stylet, c'est la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse.")
+    intro(host, "La pression pilote l'épaisseur du trait. Au stylet, c'est la pression réelle ; à la souris et au doigt, elle est simulée par la vitesse — et la courbe ci-dessous ne mord alors sur rien.")
     const row = document.createElement('div')
     row.className = 'reglage'
     const lab = document.createElement('label')
@@ -605,11 +941,73 @@ function construireSections(): void {
     row.appendChild(lab)
     const b = bouton(row, 'Pression → épaisseur', 'Activer/désactiver la réponse à la pression', () => t().togglePressure())
     host.appendChild(row)
-    intro(host, 'À VENIR (tranche 4.4) — courbe de pression éditable à 4 nœuds, et pression → opacité.')
+
+    // ——— Pressure Graph (tranche 4.4) ———
+    titre(host, 'Courbe de pression')
+    intro(host, "Horizontalement la pression appliquée, verticalement l'épaisseur obtenue ; la diagonale pointillée est la réponse neutre. Glisser une poignée la déplace, cliquer ailleurs en ajoute une, et lâcher une poignée HORS du carré la supprime.")
+    const onglets = document.createElement('div')
+    onglets.className = 'reglage'
+    const labP = document.createElement('label')
+    labP.textContent = 'Portée'
+    onglets.appendChild(labP)
+    const bBrosse = bouton(onglets, 'Cette brosse', 'Courbe propre à la brosse courante (Procreate : Brush Studio, 4 nœuds)', () => {
+      portee = 'brosse'
+      rafraichirCourbe()
+    })
+    const bGlobale = bouton(onglets, 'Toutes', "Courbe globale, appliquée avant celle de la brosse (Procreate : Préférences, 6 poignées)", () => {
+      portee = 'globale'
+      rafraichirCourbe()
+    })
+    host.appendChild(onglets)
+    installCourbe(host)
+    const pied = document.createElement('div')
+    pied.className = 'reglage'
+    const etat = document.createElement('label')
+    etat.style.width = 'auto'
+    etat.style.flex = '1'
+    pied.appendChild(etat)
+    const bReset = bouton(pied, 'Réinitialiser', 'Revenir à la diagonale (réponse neutre)', () => {
+      reinitialiser(portee)
+      rafraichirCourbe()
+    })
+    host.appendChild(pied)
+
+    /** Recopie l'état des courbes dans les contrôles, puis redessine le graphe.
+     * Un seul chemin : les onglets, le bouton Réinitialiser, l'abonnement à
+     * `onCourbeChange` et le refresh de section y passent tous. */
+    const rafraichirCourbe = (): void => {
+      const editable = porteeEditable(portee)
+      bBrosse.classList.toggle('actif', portee === 'brosse')
+      bGlobale.classList.toggle('actif', portee === 'globale')
+      bBrosse.disabled = !porteeEditable('brosse')
+      const n = lireCourbe(portee).length
+      const max = maxNoeuds(portee)
+      etat.textContent = editable
+        ? estIdentitePortee(portee)
+          ? `neutre — ${n}/${max} poignées`
+          : `${n}/${max} poignées`
+        : "aucune brosse active"
+      bReset.disabled = !editable || estIdentitePortee(portee)
+      // AUCUNE lecture de layout ici. Cette fonction part à chaque
+      // `pointermove` d'une poignée ET à chaque `refreshControls` (~120/s
+      // quand une autre entrée tient un curseur) : y lire `clientWidth` juste
+      // après avoir écrit du DOM forcerait un recalcul à cette cadence. La
+      // taille arrive par le `ResizeObserver` (cf. `appliquerCote`).
+      dessinerCourbe()
+    }
+
+    // Le bloc d'essai passe par la même courbe : il doit se refaire à chaque
+    // poignée tirée, c'est tout l'intérêt de l'éditer là.
+    onCourbeChange(() => {
+      rafraichirCourbe()
+      planifierPad()
+    })
+
     return () => {
       const f = t().facets()
       b.classList.toggle('actif', f.pressure.value)
       b.disabled = !f.pressure.actif
+      rafraichirCourbe()
     }
   })
 
