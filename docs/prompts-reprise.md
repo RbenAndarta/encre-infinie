@@ -1,13 +1,36 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29)
 
-> Mis à jour le **2026-07-29 ~10h**. Décision Reda : **13h30 de code d'affilée
-> (deadline 23:59)**, toutes les vagues restantes en loop autonome, même
-> régime que la vague 4 — aucun arrêt pour test manuel, gate global différé
-> (celui de la vague 4 fusionne dedans). Après un `/clear` : coller le
-> PROMPT DE MARATHON ci-dessous, tel quel.
-> Réglages : modèle `fable` (boucle MODE B — elle ORCHESTRE, ne code pas),
-> effort `ultracode` ou `max` ; agents mécaniques = `opus` explicitement.
-> L'historique de ce fichier (audit, cutter, moteur-ordre) vit dans git.
+> **ARRÊT PROPRE le 2026-07-30 ~00h30, décision Reda : « on finit la vague 5
+> et on s'arrête ».** État exact au moment de l'arrêt :
+> - **VAGUE 5 COMPLÈTE : 10/10 tranches** sur `vague5-couleurs` (chaînée sur
+>   `vague4-sensation`, tip = `b35e900`). Chaque tranche : garde bloquante
+>   (verdict final « RAS commit » à chaque fois), neutre bit-identique 3
+>   modes, contre-preuves, un commit. Dossier de gate :
+>   `docs/tests-vague5.md` (COMPLET, ordre de passage rédigé, ~15 arbitrages).
+> - **Les plans des vagues 6 et 7 sont DÉJÀ ÉCRITS et committés**
+>   (`docs/vague6-tranches.md` + `docs/tests-vague6.md`,
+>   `docs/vague7-tranches.md` + `docs/tests-vague7.md`, commit `158624a`).
+> - `main` n'a PAS bougé. Le gate global ressenti couvre les vagues 4 ET 5
+>   (dérouler `docs/tests-vague4.md` puis `docs/tests-vague5.md`).
+> - Leçons 75-85 versées au registre. Bilan de garde de la vague 5 : deux
+>   familles récidivistes (transitions non soldées → helper
+>   `solderAvantRestructuration` ; portée CSS → règle explicite), rien dans
+>   le chemin pointeur→pixel.
+>
+> **REPRISE (deux options)** :
+> 1. **Gate global d'abord** (recommandé si Reda veut tester) : skill
+>    `gate-etape`, dérouler tests-vague4.md puis tests-vague5.md, soumettre
+>    les arbitrages groupés ; merge sur `main` SEULEMENT après « c'est bon ».
+> 2. **Continuer le marathon (vague 6)** : coller le PROMPT DE MARATHON
+>    ci-dessous en remplaçant la première consigne par « Commence par créer
+>    `vague6-selections` depuis `vague5-couleurs`, puis lis
+>    docs/vague6-tranches.md (le plan est prêt) » — le reste est identique.
+>
+> (Note d'origine, 2026-07-29 ~10h : décision Reda 13h30 de code d'affilée,
+> deadline 23:59 — le marathon a couvert la vague 5 entière, l'instabilité
+> API du soir ayant coûté ~2h. Réglages : modèle `fable` = boucle MODE B,
+> elle ORCHESTRE, ne code pas ; effort `ultracode` ; agents mécaniques =
+> `opus` explicitement. L'historique du fichier vit dans git.)
 
 ## ⏭️ PROMPT DE MARATHON (à coller après le /clear)
 
