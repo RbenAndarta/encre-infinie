@@ -1,0 +1,291 @@
+# Vague 6 — Sélections & transform pro : plan de tranches
+
+> **Régime marathon (décision Reda, 2026-07-29)** : la vague s'enchaîne en loop
+> AUTONOME, comme les vagues 4 et 5. Pas d'arrêt pour test manuel entre les
+> tranches — tous les tests ressentis de Reda sont regroupés dans un gate GLOBAL
+> de fin de marathon, qui absorbe ceux des vagues 4 et 5 (liste tenue dans
+> `docs/tests-vague6.md`, à dérouler après `docs/tests-vague5.md`). Le filet
+> technique par tranche reste ENTIER : `docs/protocole-modif.md` (auto-checklist
+> §2), `hot-path-guard` BLOQUANT (relancer pour obtenir le verdict), banc mesuré
+> A/B au stash, UN commit par tranche sur `vague6-selections` (branche chaînée
+> sur `vague5-couleurs`). **Rien ne touche `main` avant le feu vert ressenti.**
+
+Périmètre-source : `docs/comparatif-procreate.md` (§2 rangée vague 6, §1.7
+Sélections en entier, §1.10 Gestes/snapping, §3 arbitrages), `docs/plan-vagues.md`
+§ vague 6 (la dette chiffrée du trio cutter + lasso + sélection),
+`docs/moteur-ordre.md` points 5-7 (découpe, règle non nulle, découpe DIFFÉRÉE) et
+§ OUTIL CUTTER, `docs/vague4-tranches.md` ligne 12b (la proposition de rotation du
+canevas, versée ici telle quelle), la branche `outil-cutter` (6 commits, non
+mergée) et le code existant (`src/main.ts` § lasso / `selectedIds` / transform,
+`src/order.ts`, `src/select.ts`). Ce fichier est l'état d'avancement VIVANT de la
+vague : mettre à jour la colonne Statut à chaque tranche committée.
+
+## Pourquoi c'est LA vague lourde
+
+Trois choses la distinguent des précédentes, et elles commandent le découpage :
+
+1. **Elle rouvre du code déjà validé par Reda.** Le lasso et la boîte de
+   transform ont eu leur feu vert (3E, 2026-07-22) ; la découpe au lasso a eu le
+   sien (moteur-ordre Temps 2, 2026-07-25). Chaque tranche doit donc prouver la
+   non-régression de gestes qu'il connaît par cœur, pas seulement l'absence de
+   plantage.
+2. **Elle porte une dette CHIFFRÉE, pas une intuition.** Cinq points mesurés
+   attendent dans `plan-vagues.md` § vague 6, plus deux arbitrages qui ne sont
+   pas des bugs mais des choix de ressenti. On ne les redécouvre pas : on les
+   traite dans l'ordre où ils bloquent le reste.
+3. **Elle finit sur le chemin chaud.** La rotation du canevas n'est pas une
+   fonctionnalité d'UI, c'est un chantier moteur (aucun angle dans `Camera`, 7
+   sites de layout en translation+échelle pure, un culling axe-aligné qui
+   deviendrait une AABB de quad tourné — jusqu'à ×2 de surface requêtée à 45°).
+   Elle passe en DERNIER pour ne pas fragiliser tout ce qui la précède.
+
+## Ce qui EXISTE déjà (le point de départ réel, lu dans le code)
+
+Chaque tranche part de là, pas d'une page blanche. Cette vague est celle où le
+capital accumulé se dépense — beaucoup de rangées « ⬜ » du comparatif sont en
+réalité **une commande d'UI posée sur une primitive déjà écrite et déjà gatée**.
+
+- **La sélection est un `Set` d'objets** (`selected: Set<StrokeRec>`
+  `main.ts:311`), doublé de `pendingSplits: Map<number, ClipRun[]>`
+  (`main.ts:407`) pour les traits à cheval. `hasSelection()` (`main.ts:856`)
+  interroge les deux ; `syncSelectionBar()` (`main.ts:859`) en dérive l'UI. Un
+  ensemble d'objets, c'est exactement ce que réclament les booléens de sélection.
+- **⚠️ LA DÉCOUPE DIFFÉRÉE EST DÉJÀ LIVRÉE ET GATÉE** — feu vert Reda du
+  **2026-07-27** (`ce34c22`, mergée sur `main`). Un geste de sélection ne mute
+  plus rien : on mémorise le clip (`pendingSplits`) et on affiche un aperçu
+  fidèle (`main.ts:400-407`) ; `materializeSelection` (`main.ts:2228`) ne
+  découpe qu'au premier geste qui l'exige (`main.ts:2205`, `:2358`). **Ce n'est
+  donc PAS une tranche à écrire** : c'est un acquis à VÉRIFIER, et ce qui reste
+  ouvert est la mesure de son bénéfice de bord (la fuite du garde
+  anti-redécoupe, leçon n°62) — voir tranche 2.
+- **La règle NON NULLE d'appartenance** (`pointInPoly` `main.ts:1630`) et son
+  auto-test `__encre.polyRule()` (`main.ts:1711-1736`) : gatés le 2026-07-26.
+  Toute géométrie de sélection neuve (rectangle, ellipse, polygonal) se ramène à
+  un polygone et hérite de cette règle gratuitement.
+- **`splitStroke`** (`main.ts:1307`) + **`allocateSplitOrders`** (`order.ts:129`)
+  découpent en préservant l'ORDRE, avec rayon baké par point (`bakedRadius`,
+  leçon n°59) et embouts de coupure. **Les Ciseaux sont le cas dégénéré à un
+  seul point de cette primitive** — c'est le meilleur rapport valeur/coût des
+  trois audits.
+- **`order` flottant, découplé de l'`id`** (`types.ts:16`, `src/order.ts` en
+  entier : `ORDER_UNIT = 1024`, `nextOrderAbove`, `sortIdsByLayerThenOrder` en
+  radix). **La fondation d'Arrange est déjà payée et n'a jamais été exposée.**
+  Contrepartie inscrite dans le code : « les `order` ne se recompactent JAMAIS
+  tout seuls » (`main.ts:147-151`), avec le seuil déjà instrumenté
+  (`plancherOrdre` `main.ts:4004-4005`).
+- **La boîte de transform de la 3E**, validée le 2026-07-22 : `handlePositions`
+  (`main.ts:2778`), `hitTestHandle` (`main.ts:2793`), `applyTransformOp`
+  (`main.ts:2743`), undo bit-exact par re-swap de `Float32Array`.
+- **La frontière de sélection en MONDE** (`selLassoWorld` `main.ts:471`) et les
+  trois `Graphics` d'outillage (`selGfx`, `lassoGfx`, `eraserGfx`
+  `main.ts:835-837`), hors chemin chaud.
+- **La teinte de sélection** est une seule ligne : `s.mesh.alpha = 0.55`
+  (`main.ts:542`). C'est elle qui rend 251/255 sur de l'opaque — le défaut de la
+  tranche 1.
+- **L'index spatial** (`src/spatial.ts`) rend la requête de voisinage triviale :
+  il ne manque que l'accrochage pour le Ruler Snap (comparatif §1.10).
+- **Sur la branche `outil-cutter` (non mergée, 6 commits)** : l'outil complet
+  (coupe nette de l'opaque par clip du disque le long du cercle ∩ plan, leçon
+  n°69) **et le clic-sélection** (`edac9ea`, `outil-cutter:src/main.ts:1980`),
+  que Reda a testé et validé. Deux choses à démerger, à deux moments différents.
+
+## Tableau des tranches
+
+### Bloc A — Fondations : ce sans quoi rien ne se juge (1-3)
+
+| # | Tranche | Contenu | Statut |
+|---|---|---|---|
+| 1 | **Teinte de sélection VISIBLE** (LE prérequis) | Le défaut mesuré de la leçon n°67 : `s.mesh.alpha = 0.55` (`main.ts:542`) rend **251/255 sur de l'encre opaque** dans le chemin chunké — une sélection invisible est indistinguable d'une sélection ratée, et c'est la condition pour que Reda puisse juger les 20 tranches suivantes. Remplacer l'atténuation par une **teinte additive/soustractive qui se voit sur n'importe quelle encre** (l'atténuation d'alpha ne peut rien faire d'un pixel déjà opaque sur fond clair — c'est structurel, pas un dosage). Deux instruments à ne pas oublier : le chemin mesh doit EXIGER sa cible (compteur `depthMeshes`, leçon n°63 — un mono-calque sans gomme reste en chemin direct sans depth buffer), et la preuve se prend **après un aller-retour de zoom** (leçon n°66, recuisson LOD). Deux valeurs à exposer pour l'arbitrage de Reda (discret / franc) | à faire |
+| 2 | **Assainir le chemin PARTAGÉ lasso + cutter** | Trois dettes mesurées qui touchent le code que le lasso et la lame se partagent, donc à payer AVANT de rouvrir l'un ou l'autre : (a) la **frontière reconstruite à chaque frame** — 0,15 à 0,5 ms/frame tant qu'une sélection vit, sans mémo de repère écran ; (b) **`segLineCrossings` alloue et trie par segment** ; (c) **VÉRIFIER la fermeture de la fuite du garde anti-redécoupe** (leçon n°62 : à 100 000 traits, caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux) — la découpe différée est censée l'avoir fermée STRUCTURELLEMENT depuis le 2026-07-27, mais **ça n'a jamais été remesuré**. Si le compte n'est pas 0, c'est ici que ça se corrige, pas dans une tranche d'UI plus loin | à faire |
+| 3 | **Clic = ce trait sélectionné + Select Behind** | Démerge du commit `edac9ea` de `outil-cutter` (`main.ts:1980`), déjà testé par Reda. **Prérequis de gestes de tout le reste de la vague** (comparatif §1.7) : sans lui, on ne récupère pas un morceau après une coupe, et l'ordre des branches du `pointerdown` (la branche `cut` précède celle du lasso, seule à porter le hit-test de la boîte) reste le nœud qui force à changer d'outil pour manipuler un résultat. **Select Behind (⌘clic cyclique dans la pile) livré DANS LA MÊME TRANCHE, jamais après** : sur canvas dense un clic qui ne descend pas se trompe une fois sur deux, et une pile invisible est un état sans sortie | à faire |
+
+### Bloc B — Les modes et les ensembles (4-9)
+
+| # | Tranche | Contenu | Statut |
+|---|---|---|---|
+| 4 | **Modes Rectangle + Ellipse** (marquee) | Les deux géométries les moins chères : elles se ramènent à un polygone et héritent gratuitement de la règle non nulle (`pointInPoly`) et de tout le chemin de découpe différée. Sélecteur de mode explicite dans la barre (`index.html:780`, `tools.ts:11` ne connaît que `lasso`) — Procreate le pose en 4 onglets ; Maj = carré/cercle parfait, Alt = depuis le centre | à faire |
+| 5 | **Freehand : lever/reposer + Polygonal par taps** | Aujourd'hui un lasso = un geste continu. Reprise du tracé sans casser le chemin, point de fermeture par tap (handbook Procreate) — c'est le mode Polygonal en même temps, puisque « une suite de taps » et « un tracé repris » sont le même chemin de points. **Mur d'UX** : un chemin ouvert en attente est un état ; il lui faut son indicateur et ses deux sorties (valider = tap sur le point de départ, annuler = Échap) | à faire |
+| 6 | **Automatic (baguette + seuil) et sélection par ATTRIBUT** | Procreate donne « Automatic » avec un seuil réglé au glissement ; Illustrator donne « Select > Same » (même couleur, même brosse). Chez nous, en vectoriel, les deux se ramènent à **un balayage de `strokes[]`** — pas de flood-fill raster. Très rentable pour recolorer. Divergence à écrire : notre « Automatic » sélectionne des TRAITS, pas des régions de pixels ; le seuil porte sur la distance de couleur, pas sur la contiguïté | à faire |
+| 7 | **Booléens Add / Remove / Intersect / Invert + ⌘A / ⇧⌘A** | `selectByLasso` (`main.ts:1866`) commence par `clearSelection()` (`:1867`) : chaque geste repart de zéro. Ce sont des **opérations d'ENSEMBLE sur `selected`** plus le clip de polyligne déjà écrit. ⚠️ **Aucune bibliothèque nécessaire — ne PAS payer un portage Clipper2 pour ça** (comparatif §1.7 et §3 arbitrage B : Clipper2 ne se justifie que pour des RÉGIONS, ce qui n'est pas notre modèle). Modificateurs Procreate + boutons visibles (un modificateur seul est un état sans indicateur). Le cas qui casse : Remove sur un trait à cheval déjà en `pendingSplits` — il faut composer des clips, pas des ensembles | à faire |
+| 8 | **Feather + Selection Mask Visibility + Color Fill** | Feather : en vectoriel il n'y a pas de masque à flouter — l'adoucissement porte sur le RENDU du bord, pas sur l'appartenance. Divergence à écrire et à chiffrer avant de coder. Slider de translucidité du masque + toggle Color Fill de la sélection (Procreate) | à faire |
+| 9 | **Hachures animées + signalétique complète** | Aujourd'hui : frontière en pointillés persistante (`main.ts:2403-2412`). Manquent les **hachures sur le NON sélectionné**, la distinction visuelle avant/après validation, et la lisibilité au zoom. Dépend de la tranche 1 (c'est le même sous-système visuel) et se mesure avec les mêmes sondes | à faire |
+
+### Bloc C — Couper, recoller, empiler (10-16)
+
+| # | Tranche | Contenu | Statut |
+|---|---|---|---|
+| 10 | **Ciseaux : un clic = une coupure** | Le **cas dégénéré à un seul point** de `splitStroke` (`main.ts:815`, `:1307`), qui n'est aujourd'hui appelé que par la découpe au lasso. Illustrator sépare « trancher en travers » (Knife) de « scinder ICI » (Scissors) ; nous n'avons que le premier. Coupe IMMÉDIATE au clic (un pas d'undo explicite), ordre hérité par `allocateSplitOrders`, embouts existants. **Meilleur rapport valeur/coût de la vague** | à faire |
+| 11 | **Join : recoller deux morceaux** (⌘J) | `splitStroke` et `allocateSplitOrders` existent, **aucune primitive de fusion**. Aujourd'hui une découpe ne se défait que par ⌘Z : un outil qui coupe sans outil qui recolle est une asymétrie que l'utilisateur paie. Le cas facile est le seul à livrer d'abord (deux morceaux issus du MÊME parent, ordres partagés — leçon n°61 : des ordres distincts les séparent en profondeur et doublent le blend aux jonctions). Recoller deux traits étrangers = géométries et rayons bakés incompatibles, à écarter et argumenter | à faire |
+| 12 | **`Compress ZIndexes`** (recompaction des ordres) | Prévu, jamais écrit ; la sonde existe (`plancherOrdre` `main.ts:4004-4005`), pas la routine. Plancher ~**1,2 M d'unités d'`order`** = dette latente. **Doit précéder Arrange** : un « Avancer » répété consomme des créneaux, et la découpe en consomme aussi. Confirmé empiriquement par l'app native EP, qui expose `Compress ZIndexes` ET `Fix Broken ZIndexes` | à faire |
+| 13 | **Arrange : Premier plan / Avancer / Reculer / Arrière-plan** | La fondation est **déjà payée et jamais exposée** (`order` découplé de l'`id`). Portée = la sélection courante, scopée au calque actif. Le piège : « Avancer » d'un cran sur un ensemble non contigu n'a pas de définition évidente — décider et écrire la sémantique (Illustrator déplace chaque objet d'un rang en préservant leur ordre relatif) | à faire |
+| 14 | **Grouper des TRAITS** (⌘G) et isolation d'objet | ≠ groupes de CALQUES, livrés en 3D. Le Solo de calque existe (3B.1) ; rien au niveau objet | à faire |
+| 15 | **Verrou de CALQUE + verrouiller/recentrer une sélection** | `locked` existe sur le trait (`types.ts:47`) mais désigne le verrou d'**ÉPAISSEUR** — collision de vocabulaire à trancher AVANT d'écrire une ligne, sinon on livre deux sens pour un mot. Verrou de calque (Procreate) + les 2 boutons de la barre de sélection (`index.html:828-839`, rangée EP « verrouiller / recentrer ») | à faire |
+| 16 | **Gomme multi-calques + Simplify** | (a) La gomme reste scopée au calque actif ; la sélection, elle, peut être multi-calques depuis la 3E — asymétrie à fermer (leçon n°53 : une bande de gomme est invisible mais sculpte l'encre, et elle doit APPARTENIR à la sélection qui la transporte). (b) **Simplify** : réduire le nombre de points d'un tracé sélectionné. ⚠️ Un tracé a son rayon **baké par point** (`bakedRadius`) : simplifier, c'est rééchantillonner une largeur, pas seulement une polyligne (leçon n°59 — figer la grandeur FINALE). À chiffrer avant de promettre | à faire |
+
+### Bloc D — Transform pro et accrochage (17-19)
+
+| # | Tranche | Contenu | Statut |
+|---|---|---|---|
+| 17 | **Transform : modes explicites + nœud jaune + angle numérique** | La 3E a livré échelle, rotation, flip, reset, crans 15°, undo bit-exact. Manquent : **sélecteur de mode explicite** (Freeform / Uniform / Distort), le **nœud JAUNE** (rotation de boîte, backlog 3E), la saisie numérique d'angle, Rotate 45°. Reprendre la signalétique décidée par Reda (bleu = échelle, vert = rotation) sans la changer | à faire |
+| 18 | **Distort (perspective 4 coins) + Shear** | Une **homographie**, pas une similitude : au lâcher, la réécriture des points ne peut plus dériver un facteur d'échelle unique — et le rayon baké par point n'est plus multipliable par un scalaire (le mur nommé ci-dessous). Warp mesh explicitement HORS vague | à faire |
+| 19 | **Snapping / Magnetics + Ruler Snap** (reporté de la 4.15) | UN seul sous-système d'accrochage, comme décidé le 2026-07-29 : snapping bleu (aux calques) / jaune (au canvas) de la boîte de transform, magnétisme 15°, **et le Ruler Snap d'EP** (les traits s'accrochent aux traits existants, toggle dans les réglages) — l'index spatial (`spatial.ts`) rend la requête de voisinage triviale. **Arbitrage de RESSENTI, pas tranche de balayage** : accrocher le premier point au posé DÉPLACE l'encre sous la pointe, la seule chose que la règle n°1 refuse. Défaut = éteint, et Reda tranche | à faire |
+
+### Bloc E — Les deux chantiers risqués, en dernier (20-24)
+
+| # | Tranche | Contenu | Statut |
+|---|---|---|---|
+| 20 | **CUTTER : démerge et remise à niveau** | Démerge des 6 commits de `outil-cutter` sur la base assainie des tranches 1-3 (le clic-sélection en est déjà sorti en tranche 3). ⚠️ **L'historique de la branche contient encore 97 Mo / 236 fichiers d'analyse de l'app native** (`docs/a trier`, retirés du suivi en `9d0d23f` mais présents dans l'historique) : **ne pas merger la branche telle quelle** — reporter les diffs de `src/`, ou réécrire l'historique de la branche seule. Décision à prendre au moment, pas avant. Portée = calque actif avec un échec qui la NOMME, lecture persistante par la signalétique de sélection | à faire |
+| 21 | **Cutter : la dette chiffrée** | (a) **Résidu de 4 px** du liseré sur le cas extrême (brosse de rayon 80 sur un arc de rayon 90, r/R = 0,89) : le fermer demande de clipper les QUADS par appartenance, pas par plan (leçon n°69) ; (b) **encre TRANSLUCIDE** — le tranchage y ouvre une couture claire (**1 264 px contre 155**), donc `netCut` est réservé à l'opaque : **arbitrage de Reda** (leçon n°68) ; (c) **Knife + Alt = coupe en LIGNE DROITE** (la polyligne devient 2 points) — quelques lignes, et ça rachète beaucoup d'imprécision du geste à main levée. Rappel de banc : tout banc de découpe doit contenir un trait plus épais que son rayon de courbure, et la preuve se reprend après un aller-retour de zoom | à faire |
+| 22 | **Rotation du canevas — le moteur** | Chantier moteur, pas tranche d'UI. `Camera` n'a **aucun angle** et **7 sites de layout** posent en translation+échelle pure (`chunkfield.ts:204/390/693`, `tiles.ts:344`, `main.ts:251/641/2402`). Introduire l'angle dans le modèle de caméra et le router aux 7 sites, **à angle 0 bit-identique prouvé** (empreintes de points ET de pixels, dans les trois modes) — la tranche ne livre AUCUN geste utilisateur | à faire |
+| 23 | **Rotation — le culling** | Le culling dérive un rectangle monde **AXE-ALIGNÉ** (`main.ts:511-521`, `:3004-3005`) qui deviendrait l'AABB d'un quad tourné : **jusqu'à ×2 de surface requêtée à 45°**, donc un changement de COÛT sur le chemin chaud. C'est le vrai mur de la rotation. Mesurer le surcoût réel à 100 000 traits AVANT de choisir entre AABB élargie assumée et requête par quad | à faire |
+| 24 | **Rotation — le geste et sa sortie** | Proposition 12b conservée telle quelle : **`R` + glisser** (miroir exact d'`Espace` + glisser, `r` est libre), centre de rotation = **le curseur au posé**, **Maj = crans de 15°** (convention 3E), **snap automatique** aux multiples de 90° dans ±3° avec hystérésis de sortie à ±5°, lecture d'angle en temps réel puis **pastille persistante cliquable = retour à 0°** tant que l'angle ≠ 0 (sans elle, un canevas de travers est un état sans indicateur ni sortie) + `⇧R`. Pinch-twist câblé au passage (un `atan2` de plus, `nav` a déjà les deux contacts) mais **injouable sur la machine du juge** → `docs/tests-tablette.md`. Écartés et argumentés : alt+molette (alt+clic = pipette, geste caché) et un bouton seul (pas de contrôle continu). **EP ne supporte pas la rotation** (comparatif §1.2) : la pression de parité est Procreate seule | à faire |
+
+> **Sélections sauvegardées** (Save & Load + Reload Previous par tap-hold,
+> Procreate) et **Select Layer Contents** : rangées du comparatif §1.7 non
+> tranchées ci-dessus. À verser en fin de bloc B si le temps le permet — ce sont
+> les seules rangées de la vague dont l'absence ne bloque aucune autre.
+
+## Murs documentés
+
+Chacun est un obstacle NOMMÉ avec son chiffre, pas une inquiétude. Un mur ne
+s'enjambe pas en cours de tranche : ou il se paie explicitement, ou la tranche
+rétrécit et la divergence s'écrit.
+
+1. **L'alpha ne peut pas teinter un pixel opaque** (leçon n°67, tranche 1).
+   0,45 → **251/255**. Ce n'est pas un dosage mal réglé, c'est une impossibilité
+   structurelle : atténuer l'alpha d'un mesh déjà opaque sur fond clair ne
+   déplace presque rien. Il faut changer d'opération (teinte additive ou
+   soustractive), pas changer la valeur.
+2. **Le chemin mesh n'a pas toujours de depth buffer** (leçon n°63). Un document
+   mono-calque SANS gomme reste en chemin direct, dont le backbuffer n'a pas de
+   depth : toute signalétique montée sur `aDepth` y est ignorée en SILENCE, et un
+   trait mis en aperçu repasse devant les traits qui le recouvrent
+   (`28,28,30` → `46,146,69`, mesuré). Toute tranche qui touche au rendu de la
+   sélection doit EXIGER sa cible par un compteur, pas l'espérer.
+3. **Une preuve de géométrie n'est valide qu'après un aller-retour de zoom**
+   (leçon n°66). Il existe DEUX constructeurs d'options de tessellation
+   (`tessOptionsFor` et le callback de recuisson LOD) : un drapeau posé dans le
+   premier seul se défait tout seul à la première recuisson. La liste des sites
+   s'établit par `grep tessellateStroke(`, jamais de mémoire.
+4. **Trancher du translucide ouvre une couture** (leçon n°68, tranche 21).
+   **1 264 px contre 155.** Trois variantes écrites et mesurées, aucune ne
+   referme : projeter (1 265), omettre les disques traversants (2 701), projeter
+   + triangles d'aire nulle + chevauchement 0,7 px (1 264). Le gain reste
+   restreint à son domaine prouvé (l'opaque) tant que Reda n'a pas tranché.
+5. **Le résidu de 4 px du liseré** (leçon n°69, tranche 21). Cas extrême
+   r/R = 0,89. Le bord extérieur d'un ruban qui se recouvre lui-même n'est pas
+   entièrement porté par les disques : le fermer exige de clipper les quads par
+   APPARTENANCE, pas par plan. Coût réel à estimer avant de s'y engager.
+6. **Le culling axe-aligné contre la rotation** (tranche 23). **Jusqu'à ×2 de
+   surface requêtée à 45°** : c'est le seul endroit de la vague où une
+   fonctionnalité change le COÛT du chemin chaud, et le seul où le budget de
+   8,33 ms/frame peut être mis en défaut.
+7. **Les `order` ne se recompactent jamais tout seuls** (`main.ts:147-151`,
+   tranche 12). Plancher ~**1,2 M d'unités**. La découpe en consomme, Arrange en
+   consommera : la routine doit exister AVANT la commande qui l'épuise.
+8. **Distort n'est pas une similitude** (tranche 18). Au lâcher, la 3E réécrit
+   les POINTS avec un facteur d'échelle unique (`drawZoom/s`, ou `drawZoom/√(sx·sy)`
+   en non uniforme). Une homographie n'en a pas — et le rayon baké par point
+   (`bakedRadius`) ne se multiplie plus par un scalaire. Ou on livre Distort sans
+   fidélité de largeur (et on l'écrit), ou on paie un rayon par point recalculé.
+9. **Le Ruler Snap déplace l'encre sous la pointe** (tranche 19). Accrocher le
+   premier point au posé contredit la règle n°1 du projet. Défaut éteint,
+   arbitrage de ressenti.
+10. **L'historique de `outil-cutter` porte 97 Mo de contexte** (tranche 20).
+    Retirés du suivi en `9d0d23f`, mais toujours dans l'historique de la branche.
+    Un merge naïf les réintroduirait sur `main`.
+11. **La branche `cut` du `pointerdown` précède celle du lasso** et elle seule
+    porte le hit-test de la boîte : manipuler un résultat de coupe exige
+    aujourd'hui de changer d'outil. C'est l'ordre des branches qu'il faut
+    reprendre en tranche 3, pas ajouter un cas de plus.
+12. **Le garde anti-redécoupe FUYAIT sur document dense** (leçon n°62) : à
+    100 000 traits, rejouer le même lasso créait 62 puis 36 morceaux. La découpe
+    différée est censée l'avoir fermé structurellement — **jamais remesuré**
+    (tranche 2). Tant que le compte n'est pas 0, c'est une hypothèse.
+
+## Ordre : pourquoi celui-là
+
+**Le bloc A d'abord, parce qu'il conditionne le JUGEMENT.** La tranche 1 n'est
+pas la plus intéressante, c'est la plus urgente : tant qu'une sélection rend
+251/255 sur de l'opaque, Reda ne peut pas dire si les vingt tranches suivantes
+fonctionnent — une sélection réussie et une sélection ratée sont le même écran.
+C'est la leçon du cutter, en toutes lettres : « une coupe réussie est invisible
+ET muette, donc indistinguable d'un échec ». On ne recommence pas.
+
+**La tranche 2 avant tout le reste, parce que le chemin est PARTAGÉ.** La
+frontière reconstruite chaque frame et `segLineCrossings` servent au lasso comme
+à la lame ; les corriger après avoir empilé six modes de sélection dessus, c'est
+payer le même travail six fois. Et c'est le moment de remesurer la fuite du garde
+anti-redécoupe : la découpe différée est censée l'avoir fermée, personne ne l'a
+vérifié, et toutes les tranches de découpe qui suivent en dépendent.
+
+**La tranche 3 avant les modes, parce que le comparatif le dit :** le
+clic-sélection est « prérequis de gestes de tout le reste de la vague 6 ». Il
+sort d'une branche déjà testée par Reda, donc c'est du démerge, pas de
+l'invention — le meilleur usage possible de la troisième place.
+
+**Le bloc B ensuite, du moins cher au plus subtil.** Rectangle et ellipse se
+ramènent à un polygone et héritent de tout ; le freehand repris et le polygonal
+sont le même chemin de points ; l'automatique et l'attribut sont un balayage de
+tableau. Les **booléens arrivent après les modes** et pas avant : composer des
+ensembles n'a de sens qu'une fois qu'il existe plusieurs façons d'en produire, et
+c'est là qu'on découvre le vrai cas dur (Remove sur un trait déjà à cheval).
+Feather et hachures ferment le bloc parce qu'ils portent sur le RENDU de ce que
+les six tranches précédentes ont défini.
+
+**Le bloc C est ordonné par les dépendances de données, pas par l'UI.**
+`Compress ZIndexes` (12) précède `Arrange` (13) parce que la commande consomme
+les créneaux que la routine libère — les livrer dans l'autre sens, c'est livrer
+une commande qui épuise une réserve dont personne ne s'occupe. Les Ciseaux (10)
+ouvrent le bloc parce qu'ils ne coûtent presque rien (cas dégénéré d'une
+primitive gatée) et que Join (11) est leur contrepartie obligée : un outil qui
+coupe sans outil qui recolle est une asymétrie que l'utilisateur paie.
+
+**Le bloc D regroupe ce qui touche la boîte de transform et l'accrochage**, deux
+sujets qui partagent leur signalétique. Distort (18) suit les modes explicites
+(17) parce qu'il est un mode de plus dans le sélecteur que 17 installe.
+
+**Le bloc E en dernier, et dans cet ordre-là.** Le cutter (20-21) revient sur une
+base assainie : le rouvrir en tranche 4 aurait signifié refaire sa dette sur du
+code qui bouge encore. La rotation (22-24) ferme la vague parce que c'est le seul
+chantier qui touche le CHEMIN CHAUD — même discipline qu'en vague 4, où
+tilt/azimut et prédiction d'entrée étaient volontairement en 13-14 « pour ne pas
+fragiliser le reste de la vague ». Ses trois tranches sont découpées par NATURE
+de risque et non par fonctionnalité : le modèle (22, bit-identique à angle 0,
+zéro geste livré), le coût (23, la mesure qui décide), puis seulement le geste
+(24). Si le budget manque, on s'arrête après 23 sans rien laisser de cassé — la
+rotation n'existe simplement pas encore pour l'utilisateur.
+
+## La règle UX de Reda, appliquée à cette vague
+
+« Tout doit s'ouvrir, se fermer et se naviguer simplement ; jamais d'état sans
+indicateur ni sortie. » Cette vague est celle qui en crée le plus, parce qu'une
+sélection EST un état. Les vérifications à faire à chaque tranche :
+
+- **Un mode de sélection actif se voit** (le sélecteur montre lequel), et
+  Échap ramène toujours au repos.
+- **Un chemin de sélection en cours** (freehand repris, polygonal) affiche où il
+  en est et comment le fermer — un chemin ouvert oublié est un état muet.
+- **Un booléen armé par modificateur a AUSSI son bouton** : un modificateur seul
+  est un état qu'on ne voit pas.
+- **Une sélection vide se dit.** Après un clic dans le vide, un Remove qui vide
+  l'ensemble, ou une coupe qui ne croise rien : un toast NOMMÉ (leçon n°64), pas
+  un écran qui n'a pas changé.
+- **Un calque verrouillé refuse en le disant** — sinon un trait qui n'apparaît
+  pas est indiscernable d'un bug de rendu.
+- **Un canevas tourné a sa pastille de retour à 0°** (tranche 24) : sans elle,
+  c'est l'exemple type de l'état sans sortie.
+- **Un échec de portée se nomme** : « rien à couper sur le calque actif » plutôt
+  que rien du tout, comme le cutter le fait déjà.
+
+## En fin de vague
+
+1. Rédiger l'« ordre de passage conseillé » de `docs/tests-vague6.md`, sur le
+   modèle du § DOSSIER DE GATE de `docs/tests-vague4.md` : le NEUTRE d'abord —
+   dessiner deux minutes, puis faire **un lasso simple et déplacer**, le geste
+   de la 3E qu'il a validé le 2026-07-22 et qui doit être intact.
+2. Lui soumettre les arbitrages listés en tête de `docs/tests-vague6.md` (les
+   deux hérités du cutter, les quatre ouverts par le cadrage).
+3. Merge de `vague6-selections` **seulement** après son « c'est bon » — et pour
+   le cutter, décider à ce moment-là du sort de l'historique de la branche
+   `outil-cutter` (mur n°10).
