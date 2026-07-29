@@ -11,6 +11,79 @@
 <!-- Chaque tranche ajoute : ## Tranche N — <nom> ; puis une liste numérotée
      de gestes à faire et de ce qui doit être ressenti/vu. -->
 
+## DOSSIER DE GATE (2026-07-29) — la vague est complète, à toi
+
+**16 tranches sur 16 committées** sur `vague4-sensation` (159 commits de
+branche), 19 passes de garde adverse, tous les constats fermés, `main`
+intact. 8 bugs PRÉ-EXISTANTS trouvés et fermés en route (traits tronqués
+par un tap d'UI, pan/picker/espace collants, curseur pipette mort, O(n²)
+du bloc d'essai, saut de pan 3→2 doigts…).
+
+### Ordre de passage conseillé
+
+0. **LE NEUTRE D'ABORD** : sans rien régler de neuf, dessine 2 minutes.
+   Le trait d'hier, le zoom de l'étape 2, l'undo, les calques — RIEN ne
+   doit avoir bougé. C'est la promesse bit-identique de toute la vague ;
+   si quelque chose te chiffonne ici, tout s'arrête là.
+1. Puis les sections dans l'ordre du fichier (tranche 1 → 16). Compte
+   ~1h-1h30 pour tout dérouler ; chaque section est autonome, tu peux
+   étaler sur plusieurs sessions.
+
+### Les ARBITRAGES accumulés (dire oui/non/plus tard suffit)
+
+Choix faits en autonomie qui attendent ta validation, chacun détaillé
+dans sa section de tests :
+1. **Pipette** déménagée dans le popover + curseur dédié (T1/T3) ;
+2. **⇧ = palier 10 % de taille** (handbook) — l'opacité est sur ⇧⌘ (T2) ;
+3. Raccourcis d'outils REFUSÉS pendant un geste, boutons non (T2) ;
+4. Le popover-bibliothèque garde ses curseurs (2 endroits pour régler) (T3) ;
+5. Courbe globale logée au Studio en attendant les Préférences (T4) ;
+6. Dynamics : calibrage vitesse/τ, et l'effet 3× plus marqué sur Pinceau
+   que Gomme — normaliser l'amplitude par brosse ? (T5) ;
+7. **La Stabilisation-moyenne mérite-t-elle d'exister ?** (79 px de
+   retard, casse QuickShape — le Filtre fait le travail sans rien) (T6) ;
+8. **6bis — StreamLine `last:true`** : la pointe est retardée de ~3-14 px
+   depuis l'étape 1 ; corriger change la géométrie de TOUS les traits ;
+9. Effilage : plage ×3, « Pointe » utile ?, Touch Taper (T7) ;
+10. Forme d'embout sur les brosses non-surligneur : utile ? et les
+    réglages T4-T7 sur la GOMME : parité ou encombrement ? (T8) ;
+11. **Le chantier « alpha par sommet + compositing ordonné »** : CINQ murs
+    de la vague ont la même racine (vitesse→opacité, opacité d'effilage,
+    gomme partielle, tilt→opacité, AlphaFilter global) — un seul chantier
+    les lèverait tous. À planifier un jour ? (T5/T7/T8/T13) ;
+12. Mémoire de brosse : « retaper = oublier » sans ⌘Z ; Reset dans la
+    bibliothèque ; faut-il nommer les emplacements ? (T9) ;
+13. QuickMenu : seuil 250 ms, position fixe au centre, bouton de barre
+    pour la souris ? (T10) ;
+14. Inertie : τ=320 ms — trop mou / trop vif / juste ? trackpad laissé au
+    momentum macOS ? (T11) ;
+15. Fit : zoom ×60 sur un dessin minuscule — plafonner ? persistance du
+    verrou d'épaisseur ? la sidebar a grandi de 40 px (T12a) ;
+16. **12b — rotation du canvas VERSÉE EN VAGUE 6** (chantier moteur,
+    injugeable sans tactile, EP ne l'a pas) — valider le report ;
+17. Tilt : ta Wacom remonte-t-elle un angle ? (le Studio l'affiche) ;
+    plafond ×3 / seuil 45° (T13) ;
+18. Prédiction : défaut OFF — l'allumer d'usine ? la correction de fin de
+    trait (~30 px au lâcher en pleine vitesse) gêne-t-elle ? (T14) ;
+19. **14bis — le `pointerup` n'est jamais ingéré** (le trait s'arrête au
+    dernier move) : corriger déplacerait la fin de tous les traits ;
+20. Scrub 3 doigts : **injugeable sur ton Mac** — accepter sur la foi du
+    banc ou réserver jusqu'au test tablette ? **Ruler Snap versé en
+    vague 6** (même sous-système que le Snapping Procreate) — valider ;
+21. Zoom : le clamp ±120 rend le pincement-molette rapide plus MOU
+    qu'EP — le retirer ? (chiffres prêts, correctif d'une ligne) (T16).
+
+### Réserves dites franchement
+
+- Tous les fps ont été mesurés sous SwiftShader (rasterisation
+  logicielle) : le 60/120 réel, c'est ta machine qui le dira.
+- Le tactile (scrub, tap 4 doigts, pincements fins) est hors banc —
+  `docs/tests-tablette.md` les regroupe pour le jour tablette.
+- Les leçons 75+ de la vague (l'identité échantillonnée, le champ témoin,
+  les 4 frères…) restent à verser au registre — prévu post-gate.
+
+**Rien ne part sur `main` sans ton « c'est bon » global.**
+
 ## Tranche 1 — sidebar latérale
 
 1. **Curseur du HAUT (taille), à la main.** Glisser lentement de bas en haut :
