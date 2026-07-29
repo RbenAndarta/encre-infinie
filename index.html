@@ -464,16 +464,231 @@
         align-items: center;
         gap: 6px;
       }
+      /* Le pied NOMME la palette qu'il montre — sans ce titre, les mêmes
+         pastilles changeraient de contenu sans que rien ne dise laquelle est
+         active. Bouton, donc l'état a sa sortie (il mène à l'onglet). */
+      /* Spécificité montée d'un cran (`button.cc-pal-actif`) et non un simple
+         `.cc-pal-actif` : la règle des boutons de formulaire du pied
+         (`.cc-pied > button`, plus bas) porte un sélecteur de TYPE et l'aurait
+         emporté sur le fond et la hauteur, quel que soit l'ordre du fichier —
+         le même piège que celui déjà consigné au-dessus des champs numériques. */
+      #selecteur-couleur .cc-pied > button.cc-pal-actif {
+        flex: 1 1 100%;
+        height: auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: none;
+        padding: 0;
+        font-size: 11px;
+        color: var(--texte);
+        text-align: left;
+        cursor: pointer;
+      }
+      #selecteur-couleur .cc-pied > button.cc-pal-actif:hover {
+        text-decoration: underline;
+      }
+      /* La coche de la palette ACTIVE : un rond bleu. Le même élément sert de
+         créneau VIDE (bordure seule) sur les rangées non actives, pour que les
+         noms restent alignés. */
+      #selecteur-couleur .cc-coche {
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: #fff;
+        font-size: 10px;
+        line-height: 15px;
+        text-align: center;
+        flex: none;
+      }
+      #selecteur-couleur .cc-coche.vide {
+        background: none;
+        border: 1px solid var(--bord);
+        box-sizing: border-box;
+      }
+      /* Alerte persistante de l'onglet Palettes (fichier illisible) : elle
+         reste tant que la situation dure — un message transitoire n'aurait
+         rien signalé du tout. */
+      #selecteur-couleur .cc-alerte {
+        color: #f0b429;
+        border: 1px solid rgba(240, 180, 41, 0.4);
+        border-radius: 6px;
+        padding: 4px 6px;
+      }
+      /* — onglet Palettes : la liste, puis la palette active — */
+      #selecteur-couleur .cc-palettes {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      /* Bornées et défilables, même idiome que `#calques .rangées` : une liste
+         qui pousse le panneau hors de l'écran serait un état sans sortie. */
+      #selecteur-couleur .pal-rangées {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        max-height: 30vh;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
+      }
+      #selecteur-couleur .cc-compact,
+      #selecteur-couleur .cc-cards {
+        max-height: 32vh;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
+      }
+      #selecteur-couleur .pal-rangée {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 5px;
+        border-radius: 7px;
+        background: var(--surface);
+        font-size: 11px;
+        cursor: grab;
+        touch-action: none;
+      }
+      #selecteur-couleur .pal-rangée.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      #selecteur-couleur .pal-rangée.fixe {
+        cursor: default;
+      }
+      #selecteur-couleur .pal-rangée .nom {
+        flex: none;
+        max-width: 78px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #selecteur-couleur .pal-rangée.actif .cc-aide {
+        color: rgba(255, 255, 255, 0.75);
+      }
+      /* Aperçu de la palette DANS sa rangée : choisir une palette sans voir ses
+         couleurs reviendrait à lire des noms. */
+      #selecteur-couleur .pal-apercu {
+        display: flex;
+        gap: 1px;
+        flex: 1;
+        justify-content: flex-end;
+      }
+      #selecteur-couleur .pal-apercu span {
+        width: 9px;
+        height: 14px;
+        border-radius: 2px;
+      }
+      #selecteur-couleur .pal-rangée button {
+        height: 18px;
+        min-width: 18px;
+        border-radius: 5px;
+        font-size: 10px;
+        padding: 0 4px;
+        background: rgba(255, 255, 255, 0.1);
+        color: inherit;
+        flex: none;
+      }
+      #selecteur-couleur .pal-rangée button.arme {
+        background: #c0392b;
+        color: #fff;
+      }
+      #selecteur-couleur .pal-rangée button:disabled {
+        opacity: 0.35;
+      }
+      #selecteur-couleur .cc-pal-neuve {
+        height: 22px;
+        border-radius: 6px;
+        font-size: 11px;
+        background: var(--surface);
+      }
+      #selecteur-couleur input[type='text'].cc-nom-edit {
+        flex: none;
+        width: 90px;
+        font: 11px -apple-system, sans-serif;
+      }
+      /* Compact : rangées de 10 (le défaut). Cards : rangées de 3 avec le nom
+         de la couleur — la parité Procreate des deux présentations. */
+      #selecteur-couleur .cc-compact {
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        gap: 3px;
+      }
+      #selecteur-couleur .cc-compact .cc-swatch {
+        aspect-ratio: 1;
+        border-radius: 3px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        padding: 0;
+      }
+      #selecteur-couleur .cc-cards {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 5px;
+      }
+      #selecteur-couleur .cc-card {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      #selecteur-couleur .cc-card button {
+        height: 42px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        padding: 0;
+        width: 100%;
+      }
+      #selecteur-couleur .cc-card-nom {
+        font-size: 9px;
+        line-height: 1.2;
+        color: var(--texte-doux);
+      }
+      /* Nom APPROXIMATIF (calculé) en italique : un repère dérivé et un nom
+         choisi par l'utilisateur ne doivent pas se confondre. */
+      #selecteur-couleur .cc-card-nom.approx {
+        font-style: italic;
+      }
+      /* Le glisser des palettes emprunte le mécanisme des calques
+         (src/rowdrag.ts) : mêmes classes, donc mêmes signes à l'œil. */
+      #palette .pal-rangée.glisse {
+        opacity: 0.3;
+      }
+      #palette .pal-rangée.drag-ghost {
+        position: absolute;
+        z-index: 50;
+        pointer-events: none;
+        margin: 0;
+        opacity: 0.97;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+        transform: scale(1.03);
+      }
+      #palette .drop-gap {
+        border: 2px dashed var(--accent);
+        border-radius: 7px;
+        background: rgba(47, 110, 224, 0.12);
+        box-sizing: border-box;
+        flex: none;
+      }
       /* Barre d'onglets tout en bas, PILOTÉE PAR LES DONNÉES : un seul bouton
          tant qu'une seule vue est enregistrée. */
+      /* La barre d'onglets ENROULE, comme la rangée des modes d'harmonie. Sans
+         ça elle déborde du panneau : mesuré sur la version d'AVANT la tranche,
+         les QUATRE onglets s'étalaient déjà sur 251 px pour 180 px utiles, et
+         « Valeur » sortait de 26 px de la fenêtre à 1 280 px de large — défaut
+         PRÉ-EXISTANT que le cinquième onglet aurait rendu bloquant (« Palettes »
+         entièrement hors écran, donc un onglet inatteignable : un état sans
+         sortie). Deux rangées d'onglets lisibles valent mieux qu'une rangée
+         tronquée. */
       #selecteur-couleur .cc-onglets {
         display: flex;
+        flex-wrap: wrap;
         gap: 4px;
         border-top: 1px solid var(--bord);
         padding-top: 8px;
       }
       #selecteur-couleur .cc-onglets button {
-        flex: 1;
+        flex: 1 0 auto;
       }
       #selecteur-couleur .cc-onglets button.actif {
         background: var(--accent);

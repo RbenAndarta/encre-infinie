@@ -9,7 +9,12 @@ import {
 } from 'pixi.js'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
-import { COULEURS, colorRoundTripSelfTest, installPalette } from './palette'
+import {
+  COULEURS,
+  colorRoundTripSelfTest,
+  installPalette,
+  palettesMigrationSelfTest,
+} from './palette'
 import {
   tessellateStroke,
   bakeSelfTest,
@@ -5188,6 +5193,13 @@ window.addEventListener('keyup', (e) => {
    * il doit être stable AU BIT sur les pastilles, les sommets du cube RVB et un
    * millier de tirages déterministes — `echecs` doit valoir 0. */
   colorRoundTrip: (cases?: number) => colorRoundTripSelfTest(cases),
+  /** Auto-test de la migration des palettes (vague 5 T6) : v1 (liste plate) →
+   * v2 (palettes nommées) sans perdre une couleur ni changer l'ordre, v2
+   * prioritaire, v2 corrompu qui retombe sur v1, aucun des deux qui rend la
+   * palette par défaut. `echecs` doit valoir 0 — et l'argument `saboter`
+   * (1 : une couleur perdue, 2 : ordre inversé, 3 : mauvais gagnant) sert de
+   * CONTRE-PREUVE : il doit le faire crier (leçon n°75). */
+  palettesMigration: (saboter?: number) => palettesMigrationSelfTest(saboter),
   /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */

@@ -15,6 +15,8 @@
  *    fois. Une vue neuve ne fournit que sa lecture `(x → modèle)` et son rendu.
  */
 
+import { installRowDrag } from './rowdrag'
+
 export const COULEURS = [
   '#1c1c1e', // encre
   '#e04a3f', // rouge
@@ -24,7 +26,16 @@ export const COULEURS = [
   '#f7f5f0', // blanc papier (utile pour dessiner dans l'encre)
 ] as const
 
+/**
+ * Palettes v1 : une liste PLATE d'hexadécimaux (les « pastilles perso »). Depuis
+ * la T6, cette clé est en LECTURE SEULE — elle n'est plus écrite, et surtout
+ * jamais effacée : on ne détruit pas la source d'une migration. Un utilisateur
+ * qui reviendrait sur une version antérieure retrouve ses couleurs.
+ */
 const LS_KEY = 'encre-palette-v1'
+/** Palettes v2 : des palettes NOMMÉES de swatches, la palette active, et les
+ * noms donnés aux couleurs. Écrite seule ; lue avec v1 en repli. */
+const LS_PALETTES = 'encre-palettes-v2'
 /** Préférences d'INTERFACE du panneau (onglet actif). Séparée de la palette :
  * perdre l'une ne doit pas emporter l'autre. Lecture DÉFENSIVE — un onglet
  * inconnu ou une entrée illisible retombe sur la première vue enregistrée. */
@@ -59,6 +70,351 @@ function lireListeHex(brut: string | null, plafond: number): string[] {
     if (out.length >= plafond) break
   }
   return out
+}
+
+// ——— palettes NOMMÉES (T6) : modèle, migration, noms de couleur ———
+
+/** Une couleur d'une palette. `nom` est celui que l'utilisateur a DONNÉ ; quand
+ * il manque, la vue Cards affiche le nom APPROXIMATIF dérivé de la couleur —
+ * deux choses distinctes, et c'est pourquoi le champ reste optionnel plutôt que
+ * pré-rempli (un nom pré-rempli deviendrait un nom donné au premier chargement,
+ * et on ne saurait plus le recalculer si la couleur changeait). */
+export interface Swatch {
+  hex: string
+  nom?: string
+}
+
+export interface PaletteRec {
+  id: string
+  nom: string
+  swatches: Swatch[]
+  /** La palette par DÉFAUT : ni renommable, ni supprimable, ni modifiable. Elle
+   * n'est jamais persistée — elle est REconstruite à chaque chargement, si bien
+   * que le thème de la T8 pourra la fournir sans avoir à migrer quoi que ce
+   * soit. `Dupliquer` en donne une copie éditable : la fixité n'enferme pas. */
+  fixe?: boolean
+}
+
+export interface ModelePalettes {
+  palettes: PaletteRec[]
+  activeId: string
+}
+
+const ID_DEFAUT = 'defaut'
+
+/** Les six pastilles rapides (touches 1-6) SONT la palette par défaut. Elle est
+ * fabriquée à chaque appel : personne ne peut la muter par mégarde. */
+const paletteDefaut = (): PaletteRec => ({
+  id: ID_DEFAUT,
+  nom: 'Défaut',
+  fixe: true,
+  swatches: COULEURS.map((hex) => ({ hex })),
+})
+
+const hexNormalise = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null
+  const m = /^#?([0-9a-f]{6})$/i.exec(v.trim())
+  return m === null ? null : '#' + m[1]!.toLowerCase()
+}
+
+/**
+ * Lecture des DEUX formats, écriture du neuf seul (`ecrirePalettes`) — et v1
+ * n'est JAMAIS effacée. C'est une fonction PURE : elle ne lit ni n'écrit
+ * `localStorage`, elle reçoit les deux textes bruts. C'est ce qui la rend
+ * testable sans navigateur ET incapable de détruire quoi que ce soit en cas de
+ * bug — ce projet a déjà perdu un trait de Reda sur une migration silencieuse
+ * (leçon n°36), et la garantie qui compte ici est structurelle, pas prudente.
+ *
+ * Défensif à chaque étage, dans l'esprit de `lireListeHex` : une palette
+ * illisible ne fait pas perdre les autres, une couleur illisible ne fait pas
+ * perdre les autres couleurs, et un v2 entièrement inexploitable retombe sur la
+ * migration de v1 plutôt que sur du vide.
+ */
+export function lirePalettes(
+  brutV2: string | null,
+  brutV1: string | null,
+): { modele: ModelePalettes; source: 'v2' | 'v1' | 'defaut'; v2Illisible: boolean } {
+  const depuisV2 = (): ModelePalettes | null => {
+    if (brutV2 === null) return null
+    let o: unknown
+    try {
+      o = JSON.parse(brutV2)
+    } catch {
+      return null
+    }
+    if (o === null || typeof o !== 'object') return null
+    const brut = (o as { palettes?: unknown }).palettes
+    if (!Array.isArray(brut)) return null
+    const palettes: PaletteRec[] = []
+    for (const p of brut) {
+      if (p === null || typeof p !== 'object') continue
+      const r = p as { id?: unknown; nom?: unknown; swatches?: unknown }
+      // L'id de la palette FIXE ne peut pas venir du disque : deux entrées de
+      // même id feraient deux vérités pour une seule palette active.
+      if (typeof r.id !== 'string' || r.id === '' || r.id === ID_DEFAUT) continue
+      if (palettes.some((x) => x.id === r.id)) continue
+      const swatches: Swatch[] = []
+      if (Array.isArray(r.swatches)) {
+        for (const s of r.swatches) {
+          // Deux formes acceptées : la chaîne nue et l'objet nommé. La première
+          // n'existe pas encore sur disque ; elle est là pour qu'un export à la
+          // main (vague 7) reste lisible sans cérémonie.
+          const hex = hexNormalise(typeof s === 'string' ? s : (s as { hex?: unknown } | null)?.hex)
+          if (hex === null) continue
+          const nom =
+            s !== null && typeof s === 'object' && typeof (s as { nom?: unknown }).nom === 'string'
+              ? ((s as { nom: string }).nom.trim() || undefined)
+              : undefined
+          swatches.push(nom === undefined ? { hex } : { hex, nom })
+        }
+      }
+      palettes.push({
+        id: r.id,
+        nom: typeof r.nom === 'string' && r.nom.trim() !== '' ? r.nom.trim() : 'Palette',
+        swatches,
+      })
+    }
+    // Un v2 dont il ne reste RIEN d'exploitable n'est pas un v2 : on retombe sur
+    // v1 plutôt que d'annoncer une migration faite sur du vide.
+    if (palettes.length === 0) return null
+    const active = (o as { active?: unknown }).active
+    const activeId =
+      typeof active === 'string' && (active === ID_DEFAUT || palettes.some((p) => p.id === active))
+        ? active
+        : palettes[0]!.id
+    return { palettes, activeId }
+  }
+
+  const v2 = depuisV2()
+  if (v2) {
+    return {
+      modele: { ...v2, palettes: [paletteDefaut(), ...v2.palettes] },
+      source: 'v2',
+      v2Illisible: false,
+    }
+  }
+  // Un v2 PRÉSENT mais inexploitable n'est pas la même chose qu'un v2 absent :
+  // l'appelant ne doit pas l'écraser au chargement (on ne remplace pas un
+  // fichier qu'on n'a pas su lire — il est peut-être réparable à la main), et
+  // il doit pouvoir le DIRE. Un repli silencieux serait exactement la migration
+  // muette de la leçon n°36.
+  const v2Illisible = brutV2 !== null
+
+  // Migration v1 → v2 : la liste plate devient UNE palette nommée, dans le même
+  // ORDRE. Rien n'est jeté au passage — le plafond de 12 de l'ancien « + » a
+  // disparu avec lui (voir `ajouterAuActive`).
+  const v1 = lireListeHex(brutV1, Infinity)
+  if (v1.length > 0) {
+    const perso: PaletteRec = {
+      id: 'perso',
+      nom: 'Perso',
+      swatches: v1.map((hex) => ({ hex })),
+    }
+    return {
+      modele: { palettes: [paletteDefaut(), perso], activeId: perso.id },
+      source: 'v1',
+      v2Illisible,
+    }
+  }
+  return {
+    modele: { palettes: [paletteDefaut()], activeId: ID_DEFAUT },
+    source: 'defaut',
+    v2Illisible,
+  }
+}
+
+/**
+ * Auto-test de la migration (T6). Il ne prouve rien tant qu'on ne l'a pas vu
+ * CRIER (leçon n°75, temps 1) : `saboter` remplace le résultat de la lecture par
+ * une version volontairement fautive et le même vérificateur doit alors
+ * échouer. Le sabotage vit ici, pas dans le chemin de production — il n'est
+ * atteignable que par l'argument.
+ *
+ * Les attendus sont écrits en DUR, jamais dérivés de `lirePalettes` : des
+ * échantillons fabriqués par la fonction testée se seraient décalés des deux
+ * côtés à la fois et l'auto-test serait resté vert sur du faux (leçon n°79).
+ */
+export function palettesMigrationSelfTest(saboter = 0): {
+  saboter: number
+  total: number
+  echecs: number
+  details: Array<{ cas: string; ok: boolean; dit: string }>
+} {
+  const V1 = '["#ff0000","#00ff00","#0000ff","#123456","#abcdef"]'
+  const ATTENDU_V1 = ['#ff0000', '#00ff00', '#0000ff', '#123456', '#abcdef']
+  const V2 = JSON.stringify({
+    v: 2,
+    active: 'p2',
+    palettes: [
+      { id: 'p1', nom: 'Terres', swatches: [{ hex: '#8b5a2b' }, { hex: '#c19a6b', nom: 'Sable' }] },
+      { id: 'p2', nom: 'Nuit', swatches: ['#0b1026', '#1b2a4a', '#2e4372'] },
+    ],
+  })
+  const lire = (
+    v2: string | null,
+    v1: string | null,
+  ): { modele: ModelePalettes; source: string; v2Illisible: boolean } => {
+    const r = lirePalettes(v2, v1)
+    if (saboter === 0) return r
+    const p = r.modele.palettes.map((x) => ({ ...x, swatches: [...x.swatches] }))
+    // 1 : la dernière couleur migrée est perdue (le mode d'échec HISTORIQUE —
+    // une migration qui « marche » à une entrée près) ;
+    // 2 : l'ordre est inversé ; 3 : v1 l'emporte sur v2 (le mauvais gagnant).
+    if (saboter === 1 && p[1]) p[1].swatches.pop()
+    if (saboter === 2 && p[1]) p[1].swatches.reverse()
+    if (saboter === 3 && v1 !== null) return lirePalettes(null, v1)
+    return { modele: { ...r.modele, palettes: p }, source: r.source, v2Illisible: r.v2Illisible }
+  }
+  const details: Array<{ cas: string; ok: boolean; dit: string }> = []
+  const verifier = (cas: string, ok: boolean, dit: string): void => {
+    details.push({ cas, ok, dit })
+  }
+  const hexs = (m: ModelePalettes, i: number): string[] =>
+    (m.palettes[i]?.swatches ?? []).map((s) => s.hex)
+
+  // 1. v1 SEUL → migré, zéro couleur perdue, ORDRE préservé
+  {
+    const { modele, source } = lire(null, V1)
+    const got = hexs(modele, 1)
+    verifier(
+      'v1 seul → migré',
+      source === 'v1' &&
+        modele.palettes.length === 2 &&
+        got.length === ATTENDU_V1.length &&
+        got.every((h, i) => h === ATTENDU_V1[i]) &&
+        modele.activeId === 'perso',
+      `source=${source} couleurs=${got.join(',')} active=${modele.activeId}`,
+    )
+  }
+  // 2. v2 PRÉSENT (v1 absent) → v2 lu tel quel, nom de swatch conservé.
+  // Les accès sont en `?.` : un vérificateur qui PLANTE sur une donnée sabotée
+  // ne dit pas « défaut », il dit « erreur » — et une exception n'est pas un
+  // résultat de test (leçon n°75 : la contre-preuve doit CRIER, pas casser).
+  {
+    const { modele, source } = lire(V2, null)
+    verifier(
+      'v2 présent → v2 lu',
+      source === 'v2' &&
+        modele.palettes.length === 3 &&
+        modele.palettes[1]?.nom === 'Terres' &&
+        modele.palettes[1]?.swatches[1]?.nom === 'Sable' &&
+        modele.activeId === 'p2' &&
+        hexs(modele, 2).join(',') === '#0b1026,#1b2a4a,#2e4372',
+      `source=${source} palettes=${modele.palettes.map((p) => p.nom).join('/')}`,
+    )
+  }
+  // 3. LES DEUX → v2 gagne, et v1 est IGNORÉE (aucune de ses couleurs)
+  {
+    const { modele, source } = lire(V2, V1)
+    const toutes = modele.palettes.flatMap((p) => p.swatches.map((s) => s.hex))
+    verifier(
+      'les deux → v2 gagne',
+      source === 'v2' && !ATTENDU_V1.some((h) => toutes.includes(h)),
+      `source=${source} v1 présente ? ${ATTENDU_V1.some((h) => toutes.includes(h))}`,
+    )
+  }
+  // 4. v2 CORROMPU → repli sur v1, sans rien détruire (la lecture est pure)
+  for (const [nom, brut] of [
+    ['jsonCassé', 'zz{'],
+    ['pasUnObjet', '"texte"'],
+    ['sansPalettes', '{"v":2}'],
+    ['palettesVide', '{"v":2,"palettes":[]}'],
+    ['entréesIllisibles', '{"v":2,"palettes":[3,null,{"nom":"sans id"}]}'],
+  ] as const) {
+    const { modele, source, v2Illisible } = lire(brut, V1)
+    const got = hexs(modele, 1)
+    verifier(
+      `v2 corrompu (${nom}) → repli v1, v2 signalée illisible`,
+      source === 'v1' &&
+        v2Illisible &&
+        got.length === ATTENDU_V1.length &&
+        got.every((h, i) => h === ATTENDU_V1[i]),
+      `source=${source} illisible=${v2Illisible} couleurs=${got.length}`,
+    )
+  }
+  // 5. AUCUN des deux → la palette par défaut, seule, et RIEN à réécrire
+  {
+    const { modele, source, v2Illisible } = lire(null, null)
+    verifier(
+      'aucun → palette par défaut seule',
+      source === 'defaut' &&
+        !v2Illisible &&
+        modele.palettes.length === 1 &&
+        modele.palettes[0]?.fixe === true &&
+        hexs(modele, 0).join(',') === COULEURS.join(','),
+      `source=${source} palettes=${modele.palettes.length} couleurs=${hexs(modele, 0).length}`,
+    )
+  }
+  // 6. v1 ABÎMÉE → les entrées illisibles sautent, les autres restent en ordre
+  {
+    const { modele } = lire(null, '["#ff0000",42,"pas une couleur",null,"#0000ff","#FF0000"]')
+    const got = hexs(modele, 1)
+    verifier(
+      'v1 abîmée → le reste survit',
+      got.join(',') === '#ff0000,#0000ff',
+      `couleurs=${got.join(',')}`,
+    )
+  }
+  // 7. La palette FIXE ne peut pas venir du disque (une seule vérité)
+  {
+    const { modele } = lire(
+      '{"v":2,"active":"defaut","palettes":[{"id":"defaut","nom":"Faux défaut","swatches":["#010101"]},{"id":"p","nom":"P","swatches":["#020202"]}]}',
+      null,
+    )
+    const defauts = modele.palettes.filter((p) => p.id === ID_DEFAUT)
+    verifier(
+      'id « defaut » du disque → ignoré',
+      defauts.length === 1 &&
+        defauts[0]?.fixe === true &&
+        hexs(modele, 0).join(',') === COULEURS.join(','),
+      `entrées defaut=${defauts.length}`,
+    )
+  }
+  return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
+}
+
+/**
+ * Nom APPROXIMATIF d'une couleur (vue Cards, handbook §6) : une table de
+ * secteurs teinte/saturation/luminosité, pas un dictionnaire. Il est approximatif
+ * et le dit — c'est un repère de lecture et le pont d'accessibilité vers les
+ * Color Cards de la vague 10, jamais une identité (deux hexadécimaux voisins
+ * portent le même nom, et c'est voulu).
+ */
+const TEINTES: Array<[number, string]> = [
+  [15, 'Rouge'],
+  [45, 'Orange'],
+  [70, 'Jaune'],
+  [100, 'Jaune vert'],
+  [150, 'Vert'],
+  [175, 'Vert d’eau'],
+  [200, 'Cyan'],
+  [240, 'Bleu'],
+  [270, 'Bleu violet'],
+  [300, 'Violet'],
+  [330, 'Magenta'],
+  [345, 'Rose'],
+]
+
+export function nomApproximatif(hex: string): string {
+  const hsv = hexToHsv(hex)
+  if (hsv === null) return 'Couleur'
+  const [h, s, v] = hsv
+  if (v <= 0.06) return 'Noir'
+  if (s <= 0.1) {
+    if (v >= 0.94) return 'Blanc'
+    if (v >= 0.75) return 'Gris clair'
+    if (v >= 0.45) return 'Gris'
+    if (v >= 0.2) return 'Gris foncé'
+    return 'Noir'
+  }
+  // Au-delà du dernier seuil (345°) on revient au ROUGE : la teinte est
+  // circulaire, et `find` ne le sait pas.
+  const base = TEINTES.find(([max]) => h < max)?.[1] ?? 'Rouge'
+  if (v <= 0.32) return `${base} sombre`
+  if (s <= 0.3) return `${base} grisé`
+  if (v >= 0.85 && s <= 0.5) return `${base} pâle`
+  if (v >= 0.85 && s >= 0.85) return `${base} vif`
+  return base
 }
 
 /** Largeur commune des surfaces de la vue (carré sat/val et curseurs) : c'est
@@ -334,12 +690,60 @@ export function installPalette(
   let secondary: string = COULEURS[5]
   /** Dix dernières couleurs RÉELLEMENT UTILISÉES, la plus récente en tête. */
   let historique: string[] = []
-  let customColors: string[] = []
-  try {
-    customColors = JSON.parse(localStorage.getItem(LS_KEY) ?? '[]') as string[]
-  } catch {
-    customColors = []
+
+  /**
+   * Palettes NOMMÉES (T6). Les deux formats sont lus, le neuf seul est écrit,
+   * et v1 n'est jamais effacée (voir `lirePalettes`). `sourcePalettes` sert au
+   * banc et au dossier : dire d'OÙ vient ce qu'on affiche, plutôt que de le
+   * deviner d'une longueur de liste.
+   */
+  let palettes: PaletteRec[] = []
+  let activePaletteId = ID_DEFAUT
+  let sourcePalettes: 'v2' | 'v1' | 'defaut' = 'defaut'
+  /** Compact ou Cards. Déclarée ICI, tout en haut, et pas avec la vue qui
+   * l'utilise : `ecrirePrefs` l'écrit et vit 900 lignes plus haut que l'onglet
+   * Palettes — une déclaration « avec ses copines thématiques » l'aurait mise en
+   * zone morte temporelle pour tout appel intermédiaire, et le typecheck ne voit
+   * PAS ça (leçon n°11, trois récidives). */
+  let vuePalettes: 'compact' | 'cards' = 'compact'
+  /** Un fichier v2 PRÉSENT mais illisible : on ne l'écrase pas au chargement, et
+   * l'onglet Palettes le DIT tant qu'il est là (un repli muet serait la
+   * migration silencieuse de la leçon n°36 vue de l'autre côté). Remis à faux
+   * par la première écriture RÉUSSIE, qui remplace justement le fichier fautif. */
+  let v2Illisible = false
+  /**
+   * L'alerte qui porte cet état. Créée ICI, avec l'état qu'elle affiche, et non
+   * dans l'onglet Palettes où elle s'affiche : `rendrePalettes` la pilote et vit
+   * bien plus haut que cet onglet — la déclarer « avec ses copines visuelles »
+   * l'aurait mise en zone morte temporelle pour tout appel intermédiaire, et le
+   * typecheck ne voit PAS ça (leçon n°11).
+   *
+   * PERSISTANTE, pas un toast : un message de trois secondes n'aurait rien
+   * signalé du tout — et de toute façon `toast` est intouchable pendant
+   * l'installation (son élément est déclaré plus bas, même piège).
+   */
+  const alertePalettes = document.createElement('div')
+  alertePalettes.className = 'cc-aide cc-alerte'
+  alertePalettes.style.display = 'none'
+  alertePalettes.textContent =
+    'Le fichier de palettes était illisible : voici celles de l’ancienne liste. L’original n’a pas été touché — la prochaine modification le remplacera.'
+  {
+    let brutV2: string | null = null
+    let brutV1: string | null = null
+    try {
+      brutV2 = localStorage.getItem(LS_PALETTES)
+      brutV1 = localStorage.getItem(LS_KEY)
+    } catch {
+      // stockage indisponible : on démarre sur la palette par défaut
+    }
+    const lu = lirePalettes(brutV2, brutV1)
+    palettes = lu.modele.palettes
+    activePaletteId = lu.modele.activeId
+    sourcePalettes = lu.source
+    v2Illisible = lu.v2Illisible
   }
+  const paletteActive = (): PaletteRec =>
+    palettes.find((p) => p.id === activePaletteId) ?? palettes[0]!
 
   const dotsHost = document.createElement('div')
   dotsHost.className = 'pastilles'
@@ -415,12 +819,22 @@ export function installPalette(
   histBarre.className = 'cc-aide cc-history-titre'
   histBarre.append(histTitre, histVider)
 
+  // Le pied dit QUELLE palette il montre, et il le dit sur TOUS les onglets :
+  // sans ce titre, les mêmes pastilles changeraient de contenu sans que rien ne
+  // nomme l'état courant (règle UX de Reda — jamais d'état sans indicateur). Le
+  // titre est un BOUTON : il mène à l'onglet Palettes, donc l'état a sa sortie.
+  const cocheActive = document.createElement('span')
+  cocheActive.className = 'cc-coche'
+  cocheActive.textContent = '✓'
+  const piedNom = document.createElement('span')
+  const piedTitre = document.createElement('button')
+  piedTitre.className = 'cc-pal-actif'
+  piedTitre.append(cocheActive, piedNom)
   const addBtn = document.createElement('button')
   addBtn.textContent = '+ palette'
-  addBtn.title = 'Ajouter à la palette personnalisée'
   const pied = document.createElement('div')
   pied.className = 'cc-pied'
-  pied.append(dotsHost, addBtn)
+  pied.append(piedTitre, dotsHost, addBtn)
 
   // Ordre Procreate : en-tête, vue, palette en pied (visible quel que soit
   // l'onglet), barre d'onglets tout en bas.
@@ -683,24 +1097,35 @@ export function installPalette(
    * INDÉPENDAMMENT : un onglet illisible ne doit pas emporter le mode
    * d'harmonie, ni l'inverse. Rien de ce qui sort d'ici n'est supposé exister —
    * `montrerVue` et `ecartsCourants` retombent chacun sur leur défaut. */
-  const lirePrefs = (): { onglet: string; harmonie: string } => {
+  const lirePrefs = (): { onglet: string; harmonie: string; vuePalettes: string } => {
+    const vide = { onglet: '', harmonie: '', vuePalettes: '' }
     try {
       const brut = localStorage.getItem(LS_UI)
-      if (brut === null) return { onglet: '', harmonie: '' }
-      const o = JSON.parse(brut) as { onglet?: unknown; harmonie?: unknown } | null
-      if (o === null || typeof o !== 'object') return { onglet: '', harmonie: '' }
+      if (brut === null) return vide
+      const o = JSON.parse(brut) as
+        | { onglet?: unknown; harmonie?: unknown; vuePalettes?: unknown }
+        | null
+      if (o === null || typeof o !== 'object') return vide
       return {
         onglet: typeof o.onglet === 'string' ? o.onglet : '',
         harmonie: typeof o.harmonie === 'string' ? o.harmonie : '',
+        vuePalettes: typeof o.vuePalettes === 'string' ? o.vuePalettes : '',
       }
     } catch {
-      return { onglet: '', harmonie: '' }
+      return vide
     }
   }
 
   function ecrirePrefs(): void {
     try {
-      localStorage.setItem(LS_UI, JSON.stringify({ onglet: vueActive?.id ?? '', harmonie }))
+      // Compact/Cards est une préférence d'INTERFACE, pas une donnée : elle vit
+      // avec l'onglet actif et le mode d'harmonie, pas dans le fichier de
+      // palettes — un fichier de palettes abîmé ne doit pas emporter la vue, ni
+      // l'inverse (même règle que les trois clés séparées de la T5).
+      localStorage.setItem(
+        LS_UI,
+        JSON.stringify({ onglet: vueActive?.id ?? '', harmonie, vuePalettes }),
+      )
     } catch {
       // stockage indisponible (mode privé, quota) : les choix tiennent pour la
       // session, ils ne survivront simplement pas au rechargement
@@ -1379,34 +1804,532 @@ export function installPalette(
     toast(`History vidée (${n} couleur${n > 1 ? 's' : ''})`)
   })
 
-  const renderDots = (): void => {
+  // ——— palettes (T6) : écriture, opérations, pied, onglet ———
+
+  /**
+   * Écrit le format NEUF, et lui seul. La palette FIXE n'y va pas — elle est
+   * reconstruite à chaque chargement, ce qui laissera le thème de la T8 la
+   * changer sans migration. Et `encre-palette-v1` n'est ni écrite ni effacée :
+   * on ne détruit pas la source d'une migration (leçon n°36).
+   */
+  const ecrirePalettes = (): void => {
+    try {
+      localStorage.setItem(
+        LS_PALETTES,
+        JSON.stringify({
+          v: 2,
+          active: activePaletteId,
+          palettes: palettes
+            .filter((p) => p.fixe !== true)
+            .map((p) => ({ id: p.id, nom: p.nom, swatches: p.swatches })),
+        }),
+      )
+      // L'ancien fichier illisible VIENT d'être remplacé : l'alerte qui
+      // l'annonçait n'a plus d'objet, et son texte (« la prochaine modification
+      // le remplacera ») est devenu faux. On l'éteint ICI, après un `setItem`
+      // RÉUSSI et jamais avant — en cas d'échec d'écriture, le fichier illisible
+      // est toujours là et l'alerte dit encore la vérité.
+      v2Illisible = false
+    } catch {
+      // stockage indisponible (mode privé, quota) : les palettes tiennent pour
+      // la session — v1, elle, reste intacte de toute façon
+    }
+  }
+
+  /** Suppression armée (deux temps) : la rangée dit « Confirmer », et rien ne
+   * part sur un clic distrait (handbook §6). L'état a sa sortie — un délai, ou
+   * n'importe quelle autre action de palette. */
+  let supprArmee: string | null = null
+  let supprTimer: ReturnType<typeof setTimeout> | null = null
+  const desarmerSuppr = (redessiner = true): void => {
+    if (supprTimer !== null) clearTimeout(supprTimer)
+    supprTimer = null
+    if (supprArmee === null) return
+    supprArmee = null
+    if (redessiner) rendrePalettes()
+  }
+
+  /** Un seul point de sortie pour TOUTE modification de palette : persister,
+   * repeindre le pied (visible sur tous les onglets) et l'onglet Palettes s'il
+   * est affiché. Une opération qui oublierait l'un des trois laisserait le
+   * panneau montrer un état qui n'existe plus. */
+  const majPalettes = (): void => {
+    ecrirePalettes()
+    rendrePalettes()
+  }
+
+  function rendrePalettes(): void {
+    // L'alerte du fichier illisible se décide ICI et non à la construction :
+    // décidée une fois pour toutes, elle survivait à l'écriture qui la rendait
+    // fausse — un état sans sortie, et un message qui ment (relevé par la
+    // garde). Elle est pilotée depuis ce point de passage commun plutôt que
+    // depuis `dessinerPalettes`, pour être juste même quand l'onglet Palettes
+    // n'est pas celui qu'on regarde.
+    alertePalettes.style.display = v2Illisible ? '' : 'none'
+    renderDots()
+    rafraichirVue()
+  }
+
+  const nomLibre = (base: string): string => {
+    if (!palettes.some((p) => p.nom === base)) return base
+    for (let i = 2; ; i++) {
+      const n = `${base} ${i}`
+      if (!palettes.some((p) => p.nom === n)) return n
+    }
+  }
+
+  /** Les identifiants sont internes (jamais montrés) et doivent survivre au
+   * renommage : un id dérivé du nom se serait retrouvé à deux endroits. */
+  const idLibre = (): string => {
+    let i = 1
+    while (palettes.some((p) => p.id === `p${i}`)) i++
+    return `p${i}`
+  }
+
+  const activerPalette = (id: string): void => {
+    if (activePaletteId === id) return
+    desarmerSuppr(false)
+    activePaletteId = id
+    majPalettes()
+  }
+
+  /**
+   * Ajoute la couleur courante à la palette active. Deux différences avec
+   * l'ancien « + palette » : le PLAFOND DE 12 a disparu (il jetait la pastille
+   * la plus ancienne SANS le dire — défaut pré-existant, `customColors.shift()`
+   * ; ce qui a déjà été jeté ne revient pas, et c'est écrit au dossier), et un
+   * refus s'annonce au lieu de ne rien faire.
+   *
+   * Sur la palette FIXE, plutôt que de refuser un geste dont l'intention est
+   * claire, on l'aiguille : une palette neuve reçoit la couleur, et le bandeau
+   * dit exactement ce qui vient de se passer. Un refus sec aurait laissé
+   * l'utilisateur sans chemin depuis l'état par défaut.
+   */
+  const ajouterAuActive = (): void => {
+    desarmerSuppr(false)
+    const hex = currentHex()
+    let cible = paletteActive()
+    if (cible.fixe === true) {
+      cible = { id: idLibre(), nom: nomLibre('Ma palette'), swatches: [] }
+      palettes.push(cible)
+      activePaletteId = cible.id
+      toast(`« Défaut » est fixe — ${hex} ajoutée à la palette neuve « ${cible.nom} »`)
+    } else if (cible.swatches.some((s) => s.hex === hex)) {
+      toast(`${hex} est déjà dans « ${cible.nom} »`)
+      return
+    } else {
+      toast(`${hex} ajoutée à « ${cible.nom} » (${cible.swatches.length + 1} couleurs)`)
+    }
+    cible.swatches.push({ hex })
+    majPalettes()
+  }
+
+  const retirerSwatch = (pal: PaletteRec, hex: string): void => {
+    if (pal.fixe === true) {
+      toast('La palette « Défaut » est fixe — la dupliquer pour la modifier')
+      return
+    }
+    const i = pal.swatches.findIndex((s) => s.hex === hex)
+    if (i < 0) return
+    pal.swatches.splice(i, 1)
+    majPalettes()
+    toast(`${hex} retirée de « ${pal.nom} »`)
+  }
+
+  /** Le pied : la palette ACTIVE, sur tous les onglets. Il se peint aussi
+   * panneau fermé — c'est le comportement d'avant la tranche (les pastilles
+   * étaient construites une fois pour toutes à l'installation), et le garder
+   * évite qu'une couleur choisie au clavier trouve un pied vide à l'ouverture. */
+  function renderDots(): void {
+    const pal = paletteActive()
+    piedNom.textContent = pal.nom + (pal.fixe === true ? ' · fixe' : '')
+    piedTitre.title =
+      `Palette active : ${pal.nom} (${pal.swatches.length} couleur${pal.swatches.length > 1 ? 's' : ''})` +
+      ' — cliquer : ouvrir l’onglet Palettes'
+    addBtn.title =
+      pal.fixe === true
+        ? 'Ajouter la couleur courante — « Défaut » étant fixe, une palette neuve sera créée'
+        : `Ajouter la couleur courante à « ${pal.nom} »`
     dotsHost.textContent = ''
     dotButtons.clear()
-    const all = [...COULEURS, ...customColors]
-    all.forEach((c, i) => {
+    for (const sw of pal.swatches) {
       const b = document.createElement('button')
-      b.style.background = c
-      b.title = i < 6 ? `couleur ${i + 1}` : `${c} (clic droit : retirer)`
+      b.style.background = sw.hex
+      b.title =
+        `${sw.nom ?? nomApproximatif(sw.hex)} — ${sw.hex}` +
+        (pal.fixe === true ? '' : ' (clic droit : retirer)')
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation()
         e.preventDefault()
         if (e.button === 2) return
-        adopter(c)
+        adopter(sw.hex)
       })
-      if (i >= 6) {
-        b.addEventListener('contextmenu', (e) => {
-          e.preventDefault()
-          customColors = customColors.filter((x) => x !== c)
-          localStorage.setItem(LS_KEY, JSON.stringify(customColors))
-          renderDots()
-        })
-      }
+      b.addEventListener('contextmenu', (e) => {
+        e.preventDefault()
+        retirerSwatch(pal, sw.hex)
+      })
       dotsHost.appendChild(b)
-      dotButtons.set(c, b)
-    })
+      dotButtons.set(sw.hex, b)
+    }
+    if (pal.swatches.length === 0) {
+      const vide = document.createElement('span')
+      vide.className = 'cc-aide'
+      vide.textContent = 'Palette vide — « + palette » y range la couleur courante.'
+      dotsHost.appendChild(vide)
+    }
     const active = dotButtons.get(current)
     if (active) active.classList.add('actif')
   }
+
+  // ——— vue « Palettes » (T6) : la liste, puis la palette active en Compact/Cards ———
+
+  const vuePalettesEl = document.createElement('div')
+  vuePalettesEl.className = 'cc-palettes'
+  const aidePalettes = document.createElement('div')
+  aidePalettes.className = 'cc-aide'
+  aidePalettes.textContent =
+    'La palette cochée est celle du pied, visible sur tous les onglets. Glisser une rangée : réordonner.'
+  const modesVue = document.createElement('div')
+  modesVue.className = 'cc-modes'
+  const palRows = document.createElement('div')
+  palRows.className = 'pal-rangées'
+  const btnNeuve = document.createElement('button')
+  btnNeuve.className = 'cc-pal-neuve'
+  btnNeuve.textContent = '+ Nouvelle palette'
+  btnNeuve.title = 'Créer une palette vide et l’activer'
+  const grille = document.createElement('div')
+  vuePalettesEl.append(alertePalettes, aidePalettes, modesVue, palRows, btnNeuve, grille)
+
+  /** Le glisser des palettes est CELUI des calques (`src/rowdrag.ts`, tranche
+   * 3D (B)) : même fantôme, même espace pointillé, même parité multi-touch
+   * (leçon n°55). Un second mécanisme aurait redemandé les mêmes preuves. */
+  const palDrag = installRowDrag(host, palRows)
+
+  for (const [id, nom, aide] of [
+    ['compact', 'Compact', 'Rangées de 10 — la vue dense (défaut)'],
+    ['cards', 'Cards', 'Rangées de 3, avec le nom de la couleur — double-clic : renommer'],
+  ] as Array<[typeof vuePalettes, string, string]>) {
+    const b = document.createElement('button')
+    b.textContent = nom
+    b.title = aide
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      vuePalettes = id
+      ecrirePrefs()
+      rendrePalettes()
+    })
+    modesVue.appendChild(b)
+  }
+
+  btnNeuve.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    desarmerSuppr(false)
+    const p: PaletteRec = { id: idLibre(), nom: nomLibre('Ma palette'), swatches: [] }
+    palettes.push(p)
+    activePaletteId = p.id
+    majPalettes()
+    toast(`Palette « ${p.nom} » créée et activée`)
+  })
+
+  const dupliquerPalette = (src: PaletteRec): void => {
+    desarmerSuppr(false)
+    const copie: PaletteRec = {
+      id: idLibre(),
+      nom: nomLibre(`${src.nom} copie`),
+      // Copie PROFONDE : partager le tableau de swatches aurait fait de la
+      // « copie » un second nom pour la même palette — y compris pour la
+      // palette fixe, qu'on aurait alors rendue modifiable par la bande.
+      swatches: src.swatches.map((s) => ({ ...s })),
+    }
+    palettes.push(copie)
+    activePaletteId = copie.id
+    majPalettes()
+    toast(`« ${copie.nom} » créée (${copie.swatches.length} couleurs) et activée`)
+  }
+
+  /**
+   * Supprimer la palette ACTIVE : BASCULE PROPRE, jamais un refus. La voisine
+   * (celle du dessous, sinon celle du dessus, sinon « Défaut » qui existe
+   * toujours) devient active et le bandeau la NOMME — c'est la sémantique
+   * Procreate, et elle est possible ici précisément parce que la palette par
+   * défaut est indestructible : il y a toujours une destination.
+   */
+  const supprimerPalette = (p: PaletteRec): void => {
+    const i = palettes.indexOf(p)
+    if (i < 0) return
+    palettes.splice(i, 1)
+    let suite = ''
+    if (activePaletteId === p.id) {
+      const voisine = palettes[i] ?? palettes[i - 1] ?? palettes[0]!
+      activePaletteId = voisine.id
+      suite = ` — « ${voisine.nom} » devient active`
+    }
+    desarmerSuppr(false)
+    majPalettes()
+    toast(`Palette « ${p.nom} » supprimée${suite}`)
+  }
+
+  const renommerPalette = (p: PaletteRec, nom: string): void => {
+    const v = nom.trim()
+    if (v === '') {
+      toast(`Un nom vide est refusé — « ${p.nom} » conservé`)
+      rendrePalettes()
+      return
+    }
+    if (v === p.nom) {
+      rendrePalettes()
+      return
+    }
+    p.nom = v
+    majPalettes()
+  }
+
+  /** Renommage sur place, même geste que le panneau calques : double-clic sur
+   * le nom, Entrée valide, Échap restaure. */
+  const editerNom = (el: HTMLElement, valeur: string, valider: (v: string) => void): void => {
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.value = valeur
+    input.maxLength = 24
+    input.className = 'cc-nom-edit'
+    let annule = false
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.key === 'Enter') input.blur()
+      if (e.key === 'Escape') {
+        annule = true
+        input.blur()
+      }
+    })
+    input.addEventListener('pointerdown', (e) => e.stopPropagation())
+    input.addEventListener('blur', () => {
+      if (annule) rendrePalettes()
+      else valider(input.value)
+    })
+    el.replaceWith(input)
+    input.focus()
+    input.select()
+  }
+
+  const rangeePalette = (p: PaletteRec, indexUtilisateur: number): HTMLDivElement => {
+    const row = document.createElement('div')
+    row.className = 'pal-rangée'
+    if (p.id === activePaletteId) row.classList.add('actif')
+    if (p.fixe === true) row.classList.add('fixe')
+    // Seules les palettes DÉPLAÇABLES portent `dataset.stack` : `dropTargetIndex`
+    // ignore les autres, exactement comme la rangée « Fond de canvas » du panneau
+    // calques. La palette fixe reste donc en tête sans code de cas particulier.
+    if (p.fixe !== true) row.dataset.stack = String(indexUtilisateur)
+    row.title =
+      p.fixe === true
+        ? 'Palette par défaut (touches 1-6) — fixe : la dupliquer pour la modifier'
+        : 'Clic : activer — glisser : réordonner — double-clic sur le nom : renommer'
+
+    const coche = document.createElement('span')
+    coche.className = 'cc-coche' + (p.id === activePaletteId ? '' : ' vide')
+    coche.textContent = p.id === activePaletteId ? '✓' : ''
+
+    const nom = document.createElement('span')
+    nom.className = 'nom'
+    nom.textContent = p.nom
+    if (p.fixe !== true) {
+      nom.addEventListener('dblclick', (e) => {
+        e.stopPropagation()
+        editerNom(nom, p.nom, (v) => renommerPalette(p, v))
+      })
+    }
+
+    const compte = document.createElement('span')
+    compte.className = 'cc-aide'
+    compte.textContent = `· ${p.swatches.length}`
+
+    // Un aperçu de la palette DANS sa rangée : sans lui, choisir une palette
+    // reviendrait à lire des noms (leçon n°64 — un état qui ne se voit pas).
+    const apercu = document.createElement('span')
+    apercu.className = 'pal-apercu'
+    for (const s of p.swatches.slice(0, 8)) {
+      const d = document.createElement('span')
+      d.style.background = s.hex
+      apercu.appendChild(d)
+    }
+
+    const dup = document.createElement('button')
+    dup.textContent = '⧉'
+    dup.title = `Dupliquer « ${p.nom} » dans une palette éditable`
+    dup.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      dupliquerPalette(p)
+    })
+
+    const sup = document.createElement('button')
+    const armee = supprArmee === p.id
+    sup.textContent = armee ? 'Confirmer' : '✕'
+    sup.className = armee ? 'arme' : ''
+    sup.disabled = p.fixe === true
+    sup.title =
+      p.fixe === true
+        ? 'La palette par défaut ne se supprime pas'
+        : armee
+          ? 'Cliquer de nouveau pour supprimer définitivement'
+          : `Supprimer « ${p.nom} » — un second clic confirmera`
+    sup.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (p.fixe === true) {
+        toast('La palette « Défaut » ne se supprime pas — elle est le repli de toutes les autres')
+        return
+      }
+      if (supprArmee === p.id) {
+        supprimerPalette(p)
+        return
+      }
+      desarmerSuppr(false)
+      supprArmee = p.id
+      // Le désarmement automatique est la SORTIE de cet état : sans lui, une
+      // rangée resterait armée jusqu'au prochain clic, et un « Confirmer »
+      // oublié se déclencherait des minutes plus tard.
+      supprTimer = setTimeout(() => desarmerSuppr(), 4000)
+      rendrePalettes()
+      toast(`Supprimer « ${p.nom} » (${p.swatches.length} couleurs) ? Cliquer « Confirmer »`)
+    })
+
+    row.append(coche, nom, compte, apercu, dup, sup)
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      e.preventDefault()
+      if (p.fixe === true) {
+        // La palette fixe ne se glisse pas : on l'active au posé, sans passer
+        // par le porteur de glissement (il n'aurait aucune cible valide).
+        activerPalette(p.id)
+        return
+      }
+      palDrag.begin(
+        e,
+        row,
+        () => activerPalette(p.id),
+        (cible: number) => {
+          if (cible < 0 || cible === indexUtilisateur) return
+          desarmerSuppr(false)
+          // `cible` est un index dans la liste des palettes DÉPLAÇABLES (c'est
+          // ce que porte `dataset.stack`), pas dans `palettes` qui contient
+          // aussi la fixe. On déplace donc DANS cette liste-là, puis on
+          // reconstruit — au lieu de convertir un index d'un référentiel à
+          // l'autre à la main (leçon n°50 : deux nombres, deux unités).
+          const fixes = palettes.filter((x) => x.fixe === true)
+          const mobiles = palettes.filter((x) => x.fixe !== true)
+          mobiles.splice(mobiles.indexOf(p), 1)
+          mobiles.splice(cible, 0, p)
+          palettes = [...fixes, ...mobiles]
+          majPalettes()
+          toast(`« ${p.nom} » déplacée en position ${cible + 1}`)
+        },
+      )
+    })
+    return row
+  }
+
+  /** Une case de la vue Cards : gros carré, nom (donné ou approximatif). Le nom
+   * APPROXIMATIF est affiché en italique — un repère calculé et un nom choisi ne
+   * doivent pas se confondre. */
+  const carteSwatch = (p: PaletteRec, s: Swatch): HTMLDivElement => {
+    const carte = document.createElement('div')
+    carte.className = 'cc-card'
+    const pastille = document.createElement('button')
+    pastille.style.background = s.hex
+    pastille.title = `${s.hex} — clic : couleur active${p.fixe === true ? '' : ', clic droit : retirer'}`
+    pastille.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (e.button === 2) return
+      adopter(s.hex)
+    })
+    pastille.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      retirerSwatch(p, s.hex)
+    })
+    const nom = document.createElement('span')
+    nom.className = 'cc-card-nom' + (s.nom === undefined ? ' approx' : '')
+    nom.textContent = s.nom ?? nomApproximatif(s.hex)
+    nom.title =
+      s.nom === undefined
+        ? `Nom approximatif (secteurs teinte/saturation/luminosité) — double-clic : nommer`
+        : 'Nom donné — double-clic : renommer'
+    if (p.fixe !== true) {
+      nom.addEventListener('dblclick', (e) => {
+        e.stopPropagation()
+        editerNom(nom, s.nom ?? '', (v) => {
+          const t = v.trim()
+          // Un nom vidé REND la couleur à son nom approximatif : c'est la
+          // sortie de l'état « nommée », pas un refus.
+          if (t === '') delete s.nom
+          else s.nom = t
+          majPalettes()
+        })
+      })
+    }
+    carte.append(pastille, nom)
+    return carte
+  }
+
+  const dessinerPalettes = (): void => {
+    for (const b of modesVue.children) {
+      b.classList.toggle('actif', (b as HTMLElement).textContent === (vuePalettes === 'compact' ? 'Compact' : 'Cards'))
+    }
+    palRows.textContent = ''
+    let i = 0
+    for (const p of palettes) {
+      palRows.appendChild(rangeePalette(p, p.fixe === true ? -1 : i))
+      if (p.fixe !== true) i++
+    }
+    const pal = paletteActive()
+    grille.textContent = ''
+    grille.className = vuePalettes === 'cards' ? 'cc-cards' : 'cc-compact'
+    if (pal.swatches.length === 0) {
+      const vide = document.createElement('div')
+      vide.className = 'cc-aide'
+      vide.textContent = `« ${pal.nom} » est vide — « + palette » y range la couleur courante.`
+      grille.appendChild(vide)
+      return
+    }
+    for (const s of pal.swatches) {
+      if (vuePalettes === 'cards') {
+        grille.appendChild(carteSwatch(pal, s))
+        continue
+      }
+      const b = document.createElement('button')
+      b.className = 'cc-swatch'
+      b.style.background = s.hex
+      b.title = `${s.nom ?? nomApproximatif(s.hex)} — ${s.hex}${pal.fixe === true ? '' : ' (clic droit : retirer)'}`
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        if (e.button === 2) return
+        adopter(s.hex)
+      })
+      b.addEventListener('contextmenu', (e) => {
+        e.preventDefault()
+        retirerSwatch(pal, s.hex)
+      })
+      grille.appendChild(b)
+    }
+  }
+
+  piedTitre.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    montrerVue('palettes', true)
+  })
+
+  enregistrerVue({
+    id: 'palettes',
+    nom: 'Palettes',
+    el: vuePalettesEl,
+    draw: dessinerPalettes,
+  })
 
   /** Les DEUX champs hexadécimaux — celui de l'en-tête et celui de la vue
    * Valeur — passent par ici. C'est ce qui les empêche d'être deux vérités : ils
@@ -1432,13 +2355,7 @@ export function installPalette(
   addBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
     e.preventDefault()
-    const hex = currentHex()
-    if (!customColors.includes(hex) && !COULEURS.includes(hex as (typeof COULEURS)[number])) {
-      customColors.push(hex)
-      if (customColors.length > 12) customColors.shift()
-      localStorage.setItem(LS_KEY, JSON.stringify(customColors))
-      renderDots()
-    }
+    ajouterAuActive()
   })
 
   host.append(bandeau, pop)
@@ -1514,7 +2431,21 @@ export function installPalette(
   // défaut sans exception et sans emporter les deux autres préférences.
   secondary = lireListeHex(JSON.stringify([localStorage.getItem(LS_SECOND)]), 1)[0] ?? COULEURS[5]
   rendreHistorique()
-  renderDots()
+  // La migration v1 → v2 s'ÉCRIT au chargement, une fois : sans ça, elle serait
+  // refaite à chaque démarrage et le premier ajout de couleur (qui écrit v2)
+  // passerait pour la migration. `encre-palette-v1` reste intacte — elle n'est
+  // ni écrite ni effacée, ici comme ailleurs.
+  //
+  // Sauf si un v2 est là et n'a pas pu être lu : on n'écrase pas un fichier
+  // qu'on n'a pas su lire. Il reste alors sur le disque, réparable, jusqu'à ce
+  // qu'une modification de palette le remplace — ce que l'onglet Palettes
+  // annonce en toutes lettres plutôt que de le faire en silence.
+  if (sourcePalettes === 'v1' && !v2Illisible) ecrirePalettes()
+  // Le pied ET l'alerte passent par le MÊME point d'entrée que toutes les
+  // modifications ultérieures : un second chemin de premier affichage aurait pu
+  // dire autre chose que celui qui le met à jour ensuite. `rafraichirVue` sort
+  // tôt (panneau fermé au démarrage), la vue n'est donc pas dessinée ici.
+  rendrePalettes()
   {
     const prefs = lirePrefs()
     // Le mode d'harmonie se relit AVANT la vue : `montrerVue` dessine, et
@@ -1522,6 +2453,11 @@ export function installPalette(
     // d'un schéma à l'autre au premier affichage.
     const m = HARMONIES.find((h) => h.id === prefs.harmonie)
     if (m) harmonie = m.id
+    // Idem pour Compact/Cards : la vue des palettes se relit avant que
+    // `montrerVue` ne dessine l'onglet Palettes.
+    if (prefs.vuePalettes === 'compact' || prefs.vuePalettes === 'cards') {
+      vuePalettes = prefs.vuePalettes
+    }
     montrerVue(prefs.onglet, false)
   }
   setColor(COULEURS[0])

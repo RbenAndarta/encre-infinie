@@ -241,17 +241,147 @@ surtout la MAIN sur le panneau, et le point 1 est celui qui compte.
 > réticule émet **25 valeurs distinctes** — capturer au geste remplit **10
 > créneaux sur 10** d'un même bleu, et l'History ne compare plus rien.
 
-> **Réserve (chemin non exercé au banc)** : le troisième chemin d'engagement —
-> **« Remplir le calque » → History** — est posé structurellement (la ligne vit
-> dans `fillLayer` au même rang que les deux autres sites, atteinte seulement si
-> le trait de remplissage est créé) mais le banc n'a PAS su ouvrir le menu de
-> calque synthétiquement : le cas a mesuré une absence, pas un résultat (leçon
-> n°67c), et il n'est donc PAS compté comme prouvé. À vérifier ici même : Fill
-> Layer d'une couleur → elle apparaît en tête de l'History.
+> **Réserve LEVÉE en T6 (le chemin est exercé et chiffré)** : le troisième
+> chemin d'engagement — **« Remplir le calque » → History** — est prouvé au banc.
+> Le menu de calque s'ouvre par son vrai déclencheur (clic droit sur une rangée
+> du panneau Calques) ; le banc de la T5 ne l'avait pas trouvé et avait mesuré
+> une absence (leçon n°67c). Mesuré : History `[]` → `[#7b2ff7]` en tête, **1
+> trait créé** dans le document, bandeau « Calque rempli sur la vue courante ».
+> **Contre-preuve** : le même geste sur un calque VIDE sous Alpha Lock est refusé
+> (« Calque vide… »), **0 trait créé**, History **inchangée** — sans ce cas,
+> « l'History a bougé » ne prouverait pas que c'est le remplissage qui l'a
+> nourrie. Et un second remplissage de la MÊME couleur ne la double pas (1 trait
+> de plus, History de même longueur, couleur toujours en tête).
 
 ## Tranche 6 — Palettes multiples (Compact / Cards)
 
-<!-- à remplir au commit de la tranche -->
+1. **LE NEUTRE — ne pas ouvrir le panneau.** Dessiner deux minutes : trait, zoom,
+   undo, gomme, calques. Rien ne doit avoir bougé. *Mesuré :* empreintes de
+   points ET de pixels **bit-identiques** aux références, dans les trois modes
+   (`?seed=1` fd9235d8 / f752cbb1 / 7 231 px d'encre ; dense `?seed=8000`
+   add7494 / 4283bb5f / 10 589 ; `?legacy=1` fd9235d8 / 3fe1a57a / 7 230), et
+   **0 appel de dessin** dans le panneau tant qu'il est fermé (contre-preuve :
+   1 484 appels pendant un glissement dans le panneau ouvert).
+2. **Le pied a un NOM.** Ouvrir le panneau : sous l'History, une ligne dit quelle
+   palette est montrée, avec une **coche dans un rond bleu** ; en dessous, ses
+   couleurs. Cette ligne est un bouton — elle mène à l'onglet Palettes. Vérifier
+   qu'elle est là sur **les cinq onglets** (Disque, Classique, Harmonie, Valeur,
+   Palettes). *Mesuré :* titre et pastilles identiques sur les 5 ; la coche rend
+   `rgb(47,110,224)` (l'accent) en rayon 50 %.
+3. **La barre d'onglets tient maintenant sur DEUX rangées.** C'est le seul
+   changement visuel du haut du panneau, et il vient d'un défaut PRÉ-EXISTANT
+   (point 12 ci-dessous). Est-ce que ça va, ou est-ce que deux rangées d'onglets
+   gênent ?
+4. **L'onglet Palettes.** En haut la liste (la palette cochée est l'active,
+   chaque rangée montre un aperçu de ses couleurs), puis « + Nouvelle palette »,
+   puis les couleurs de la palette active. **Compact** (rangées de 10, défaut) ou
+   **Cards** (rangées de 3, avec le nom de la couleur). Le choix survit au
+   rechargement.
+5. **Le nom des couleurs (Cards).** Il est écrit en **italique** quand il est
+   CALCULÉ (« Bleu », « Gris clair », « Rouge sombre » — table de secteurs
+   teinte/saturation/luminosité, approximative et elle le dit) et en romain
+   quand c'est vous qui l'avez donné : double-clic sur le nom pour le changer,
+   nom vidé = retour au nom calculé. Est-ce que les noms tombent juste ?
+6. **Créer / renommer / dupliquer.** Créer une palette (elle devient active),
+   la renommer (double-clic sur son nom), la dupliquer. La palette **Défaut**
+   ne se renomme pas et ne se supprime pas — mais elle se **duplique**, et la
+   copie est modifiable : c'est sa sortie.
+7. **Supprimer demande CONFIRMATION.** Le ✕ d'une palette devient un bouton
+   rouge « Confirmer » et un bandeau dit ce qui va partir. Ne rien faire pendant
+   4 secondes : il redevient ✕ tout seul. Confirmer : la palette part, et si
+   c'était l'active, **le bandeau nomme celle qui prend sa place**.
+8. **Réordonner en glissant une rangée** — exactement le geste des calques :
+   fantôme qui suit le curseur, espace pointillé à la destination. L'ordre
+   survit au rechargement. *Mesuré :* le glisser des CALQUES est resté
+   **identique au relevé complet** (10 831 octets des deux côtés) après
+   l'extraction du mécanisme partagé.
+9. **Les touches 1-6 n'ont pas bougé.** Même avec une autre palette active,
+   elles donnent les six couleurs fixes (`#1c1c1e #e04a3f #2662d9 #2e9245
+   #f2a33c #f7f5f0`) — et rien du tout depuis un champ de saisie. *(C'est un
+   arbitrage maintenant, plus un simple statu quo : voir l'encadré.)*
+10. **« + palette » range la couleur courante dans la palette active**, et le
+    dit (« … ajoutée à « X » (7 couleurs) »). Une couleur déjà présente est
+    refusée **à voix haute**. Clic droit sur une pastille : la retirer.
+11. **Vos anciennes pastilles perso sont là**, dans une palette nommée
+    « Perso », dans le même ordre. C'est la migration — voir l'encadré.
+12. **Le plafond de 12 a disparu.** Ajouter treize couleurs et plus : elles
+    restent toutes.
+
+> **Divergence assumée (1) — le pied ne montre plus que la palette ACTIVE.**
+> Avant, il montrait les 6 pastilles fixes PUIS les perso. Désormais il montre la
+> palette active, quelle qu'elle soit — le modèle Procreate. Les 6 couleurs
+> fixes sont la palette « Défaut » : elles restent à un tap dans l'onglet
+> Palettes, et les touches 1-6 continuent de les servir partout. Si tu préfères
+> les voir en permanence, ça revient en une ligne.
+
+> **Divergence assumée (2) — « + palette » sur la palette Défaut n'est PAS
+> refusé, il est AIGUILLÉ.** La palette par défaut est fixe ; plutôt que de
+> bloquer un geste dont l'intention est claire, la couleur part dans une palette
+> neuve (« Ma palette ») qui devient active, et le bandeau dit exactement ce qui
+> vient de se passer. Un refus sec aurait laissé sans chemin depuis l'état de
+> départ.
+
+> **Divergence assumée (3) — supprimer la palette active BASCULE, elle ne
+> refuse pas.** La voisine devient active et le bandeau la nomme. C'est possible
+> parce que « Défaut » est indestructible : il y a toujours une destination.
+> Seule la palette Défaut refuse sa propre suppression (bouton désactivé, et
+> l'infobulle dit pourquoi).
+
+> **Question de gate (relevée par la garde) — les touches 1-6 adressent la
+> palette FIXE, pas l'active.** C'était le comportement d'avant la tranche
+> (aucune régression), mais depuis que les palettes s'activent, c'en est devenu
+> un CHOIX : chez Procreate, les raccourcis d'une palette adressent la palette
+> courante. Deux lectures défendables — « 1-6 = mes six couleurs, toujours les
+> mêmes, où que je sois » contre « 1-6 = les six premières de ce que je regarde ».
+> *Ce qu'on fera de la réponse :* si tu veux la palette active, c'est une ligne
+> (`paletteActive().swatches[i]`, avec repli sur la couleur fixe quand la palette
+> en compte moins de six — sinon une palette courte rendrait des touches mortes).
+
+> **Défaut PRÉ-EXISTANT nommé, et FERMÉ pour la suite** : jusqu'ici, la 13ᵉ
+> pastille perso **jetait la plus ancienne SANS le dire** (`customColors.shift()`,
+> plafond de 12). Le plafond disparaît avec les palettes multiples — mais ce qui a
+> déjà été jeté ne revient pas, et il valait mieux l'écrire que le taire.
+
+> **Défaut PRÉ-EXISTANT mesuré, et corrigé au minimum** : la barre d'onglets
+> DÉBORDAIT déjà du panneau avant cette tranche — mesuré sur la version d'avant,
+> les QUATRE onglets s'étalaient sur 251 px pour 180 px utiles, et « Valeur »
+> sortait de 26 px d'une fenêtre de 1 280 px. Le cinquième onglet aurait mis
+> « Palettes » entièrement hors écran, donc inatteignable. Une seule ligne de
+> style (la barre s'enroule) remet tout dans le panneau ; c'est le seul
+> changement de mise en page que ce diff s'autorise en dehors de son sujet, et
+> il est là parce que sans lui la tranche serait intestable.
+
+> **La migration, cas par cas** (le vrai risque de la tranche — leçon n°36) :
+> `encre-palette-v1` (liste plate) → `encre-palettes-v2` (palettes nommées).
+> Lecture des DEUX formats, écriture du NEUF seul, et **v1 n'est jamais
+> effacée** : on ne détruit pas la source d'une migration. *Mesuré sur un vrai
+> `localStorage`, en rechargeant la page :* v1 seul → « Perso », 5 couleurs sur
+> 5, dans l'ordre, v2 écrit une fois ; v2 présent → v1 ignorée ; les deux → v2
+> gagne ; **v2 corrompu → repli sur v1, et le fichier corrompu n'est PAS
+> écrasé** (relu octet pour octet après démarrage), avec une **alerte** dans
+> l'onglet Palettes qui dit ce qui s'est passé et que la prochaine modification
+> remplacera l'original — **et qui disparaît au moment exact où c'est fait**
+> (mesuré : visible au démarrage, plus visible dès l'ajout d'une couleur qui
+> réécrit le fichier ; contre-preuve sans le correctif : elle survivait à cette
+> écriture et continuait donc de promettre une chose déjà faite) ; aucun des
+> deux → la palette par défaut seule. Prouvé aussi dans le code par `__encre.palettesMigration()` :
+> **11 cas, 0 échec**, avec **contre-preuve** — trois sabotages de la migration
+> (une couleur perdue, ordre inversé, mauvais gagnant) font crier le même
+> vérificateur (8, 8 et 1 cas en échec).
+
+> **À juger à la main (relevé au banc)** : la confirmation de suppression se
+> désarme toute seule au bout de 4 s. Si tu trouves ça court (le temps de lire le
+> bandeau et de viser), c'est un chiffre à changer. Et la suppression d'une
+> palette **n'a pas d'undo** — comme le retrait d'une pastille perso avant cette
+> tranche ; les palettes sont des préférences, pas le document.
+
+> **Réserve (trou bénin, relevé par la garde)** : cliquer la rangée de la palette
+> DÉJÀ active ne désarme pas une confirmation armée sur une AUTRE rangée
+> (`activerPalette` sort tôt quand l'id ne change pas). Le « Confirmer » reste
+> donc affiché jusqu'à son minuteur de 4 s ou jusqu'à la prochaine vraie action.
+> Rien ne part sans un second clic sur ce bouton-là : c'est une confirmation qui
+> traîne, pas une suppression qui fuit. Non corrigé pour garder le diff sur son
+> sujet.
 
 ## Tranche 7 — Panneau détachable (Color Companion)
 
