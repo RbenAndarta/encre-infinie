@@ -4,6 +4,8 @@
  * seulement quand l'overlay est visible.
  */
 
+import { inclinaison as tiltInclinaison } from './tilt'
+
 function formatZoom(zoom: number): string {
   if (zoom >= 1000 || zoom <= 0.001) return `10^${Math.log10(zoom).toFixed(1)}`
   return zoom.toFixed(2)
@@ -65,6 +67,10 @@ export class DebugOverlay {
   private moveEvents = 0
   private points = 0
   private lastPressure = 0
+  /** Inclinaison BRUTE du dernier échantillon (4.13) — voir `sample`. */
+  private lastTilt = 0
+  private lastTiltX = 0
+  private lastTiltY = 0
   private lastFlush = performance.now()
   private hz = 0
   private pointsRate = 0
@@ -80,6 +86,19 @@ export class DebugOverlay {
     this.moveEvents++
     this.points += coalescedCount
     this.lastPressure = e.pressure
+    /**
+     * INCLINAISON BRUTE (4.13), lue INCONDITIONNELLEMENT et pas seulement quand
+     * le réglage de tilt est actif — c'est tout l'intérêt du diagnostic.
+     * `tiltX/tiltY` valent 0 par défaut pour tout appareil sans capteur, donc
+     * « stylet vertical » et « pas de capteur » produisent rigoureusement la
+     * même chose : sans cet affichage, « le tilt ne marche pas » resterait
+     * indécidable entre le réglage, le matériel et le navigateur (leçon n°64 —
+     * un succès indiscernable d'un échec est un bug). Le coût est payé
+     * uniquement overlay OUVERT : `sample` sort à la première ligne sinon.
+     */
+    this.lastTiltX = e.tiltX
+    this.lastTiltY = e.tiltY
+    this.lastTilt = tiltInclinaison(e.tiltX, e.tiltY)
   }
 
   frame(info: DebugFrameInfo): void {
@@ -104,6 +123,14 @@ export class DebugOverlay {
       `geste      ${formatGesture(info.gesture, info.gesturePointer, info.gestureRefusals)}\n` +
       `pointer    ${info.pointerType}\n` +
       `pression   ${this.lastPressure.toFixed(3)}\n` +
+      // « — » et non « 0° » quand les deux tilts sont nuls : c'est la lecture
+      // HONNÊTE. Zéro veut dire « stylet parfaitement vertical OU pas de
+      // capteur », et afficher un angle laisserait croire à une mesure.
+      `inclinaison ${
+        this.lastTiltX === 0 && this.lastTiltY === 0
+          ? '— (aucun tilt remonté)'
+          : `${this.lastTilt.toFixed(1)}°  (x ${this.lastTiltX} / y ${this.lastTiltY})`
+      }\n` +
       `events/s   ${this.hz}\n` +
       `points/s   ${this.pointsRate}\n` +
       `pts trait  ${info.livePoints}\n` +

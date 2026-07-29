@@ -56,9 +56,23 @@ import { closeQuick } from './quickmenu'
 function reposReglages(): void {
   enregistrerCourbes()
   enregistrerDynamique()
+  enregistrerTilt()
   enregistrerStab()
   tools?.flushTaper()
 }
+import {
+  facteurTilt,
+  inclinaison,
+  tiltAmount,
+  tiltSeuil,
+  setTiltAmount,
+  setTiltSeuil,
+  tiltNeutre,
+  enregistrerTilt,
+  onTiltChange,
+  TILT_DEF,
+  TILT_SEUIL_DEF,
+} from './tilt'
 import {
   amplitude,
   debut,
@@ -524,7 +538,7 @@ const etatPad = nouvelEtat()
  */
 function courber(pts: number[][], pressureOn: boolean): number[][] {
   const a = amplitude()
-  if (pressionIdentite() && a === 0 && stabilisationNeutre()) return pts
+  if (pressionIdentite() && a === 0 && stabilisationNeutre() && tiltNeutre()) return pts
   const rs = reglage('stab')
   const rf = reglage('filtre')
   const re = reglage('expression')
@@ -543,7 +557,11 @@ function courber(pts: number[][], pressureOn: boolean): number[][] {
     const s = stabiliser(etatPad, p[0]!, p[1]!, p[3]!, rs, rf, re)
     const f = facteur(suiviPad, s.x, s.y, p[3]!, a)
     const base = a === 0 || pressureOn ? shapePressure(p[2]!) : 1
-    out[i] = [s.x, s.y, base * f]
+    // MÊME produit qu'au canvas (`canalLargeur`), avec le même facteur exact 1
+    // quand l'inclinaison est neutre. Un essai tracé à la SOURIS porte un angle
+    // de 0° : le bloc montre alors ce que la souris montre, c'est-à-dire rien —
+    // et c'est la vérité, pas une panne.
+    out[i] = [s.x, s.y, base * f * facteurTilt(p[4] ?? 0)]
   }
   return out
 }
@@ -592,8 +610,26 @@ function remplirLot(
  * de l'ÉVÉNEMENT (donc de chaque échantillon coalescé), jamais d'une horloge
  * lue au traitement : c'est ce qui rend la vitesse rejouable à l'identique. */
 function pointEssai(e: PointerEvent, r: DOMRect): number[] {
-  return [e.clientX - r.left, e.clientY - r.top, e.pressure || 0.5, e.timeStamp]
+  /**
+   * L'inclinaison est lue INCONDITIONNELLEMENT ici, contrairement au canvas qui
+   * saute la trigonométrie quand le réglage est neutre : c'est le bloc d'essai
+   * qui doit répondre à « est-ce que MON stylet remonte quelque chose ? », et il
+   * ne le pourrait pas si la lecture dépendait d'un réglage déjà tourné. Le pad
+   * est plafonné à 900 points cumulés (4.3) — ce n'est pas un chemin chaud.
+   */
+  const t = inclinaison(e.tiltX, e.tiltY)
+  // `t` vaut au minimum 0 et `tiltVuMax` part de −1 : cette seule comparaison
+  // couvre aussi le tout premier point. (Le repli « et si c'est le premier »
+  // était mort, écrit par réflexe.)
+  if (t > tiltVuMax) tiltVuMax = t
+  return [e.clientX - r.left, e.clientY - r.top, e.pressure || 0.5, e.timeStamp, t]
 }
+
+/** Inclinaison MAXIMALE vue dans le bloc d'essai, en degrés. `-1` = aucun essai
+ * tracé (distinct de `0`, qui veut dire « tracé, mais rien remonté »). Un
+ * maximum et non l'angle courant : l'angle d'un instant pris au hasard d'un
+ * rafraîchissement ne dirait rien du matériel. */
+let tiltVuMax = -1
 
 /**
  * Borne le TRAVAIL du bloc, pas seulement la longueur de sa liste : les plus
@@ -665,6 +701,15 @@ function installPad(): void {
     padPointer = -1
     essaiEnCours = null
     rect = null
+    /**
+     * La LECTURE DU MATÉRIEL de la section Apple Pencil (4.13) se nourrit des
+     * essais tracés ici. Sans ce rafraîchissement au lâcher, elle resterait sur
+     * « trace un trait dans le bloc d'essai » APRÈS qu'on en a tracé un —
+     * c'est-à-dire que l'indicateur censé lever le doute sur le matériel serait
+     * lui-même douteux (mesuré au banc : `aLuLeMateriel` faux). Au LÂCHER et pas
+     * à chaque mouvement : un essai est un geste, son verdict est son résultat.
+     */
+    refresh()
   }
   cnv.addEventListener('pointerup', finEssai)
   cnv.addEventListener('pointercancel', finEssai)
@@ -1072,6 +1117,30 @@ function construireSections(): void {
     })
     host.appendChild(pied)
 
+    // ——— INCLINAISON (tranche 4.13) ———
+    titre(host, 'Inclinaison')
+    intro(host, "Coucher le stylet ÉLARGIT le trait, comme un crayon qu'on pose sur sa tranche. L'angle est mesuré depuis la verticale : 0° = stylet droit, 90° = à plat. Un stylet tenu normalement est déjà incliné de 20 à 40° — d'où le SEUIL, en dessous duquel rien ne bouge : il ne se passe rien tant que tu n'as pas couché la pointe exprès.")
+    const cTilt = curseur(host, 'Inclinaison → taille', "0 % : aucun effet. 100 % : le trait triple de largeur à plat.", (v) =>
+      setTiltAmount(v),
+    )
+    cTilt.input.min = String(TILT_DEF.min)
+    cTilt.input.max = String(TILT_DEF.max)
+    cTilt.input.step = String(TILT_DEF.step)
+    const cSeuil = curseur(host, 'Seuil', "Angle à partir duquel l'effet commence, en degrés depuis la verticale.", (v) =>
+      setTiltSeuil(v),
+    )
+    cSeuil.input.min = String(TILT_SEUIL_DEF.min)
+    cSeuil.input.max = String(TILT_SEUIL_DEF.max)
+    cSeuil.input.step = String(TILT_SEUIL_DEF.step)
+    // ÉTIQUETTE alignée sur la sémantique : c'est un MAXIMUM sur la session, pas
+    // l'angle courant. Le maximum est le bon choix pour la question posée (« ton
+    // stylet remonte-t-il quelque chose ? » se répond par le plus grand angle
+    // atteint, pas par celui d'un instant tiré au hasard d'un rafraîchissement)
+    // — c'était le texte qui mentait, pas la mesure.
+    const lecTilt = lecture(host, 'Angle max vu cette session')
+    intro(host, "Ne marche qu'au STYLET, et seulement si le tien remonte son inclinaison : souris, doigt et stylets sans capteur renvoient toujours 0°, ce qui est indiscernable d'un stylet parfaitement vertical. La ligne ci-dessus retient l'angle le PLUS GRAND lu depuis l'ouverture de la page, tous essais confondus — c'est le seul moyen de savoir si ton matériel le donne. L'overlay de diagnostic (touche d) affiche, lui, l'angle du moment pendant que tu dessines sur le canvas.")
+    intro(host, "INCLINAISON → OPACITÉ / GRAIN / BAVURE : non. Procreate attache aussi ces trois-là à l'inclinaison ; l'opacité bute sur le même mur que la vitesse et l'effilage (un ruban à opacité unique), et le grain comme la bavure demandent un moteur que nous n'avons pas — ni texture, ni mélange humide. L'AZIMUT (la direction dans laquelle le stylet penche) n'aurait de sens qu'avec une pointe biseautée orientable : notre ruban n'en a pas.")
+
     /** Recopie l'état des courbes dans les contrôles, puis redessine le graphe.
      * Un seul chemin : les onglets, le bouton Réinitialiser, l'abonnement à
      * `onCourbeChange` et le refresh de section y passent tous. */
@@ -1108,6 +1177,29 @@ function construireSections(): void {
       b.classList.toggle('actif', f.pressure.value)
       b.disabled = !f.pressure.actif
       rafraichirCourbe()
+      const a = tiltAmount()
+      const s = tiltSeuil()
+      cTilt.input.value = String(a)
+      cTilt.valeur.textContent = `${Math.round(a * 100)} %`
+      cSeuil.input.value = String(s)
+      cSeuil.valeur.textContent = `${s}°`
+      // Le seuil ne pilote rien tant que l'amplitude est nulle : le griser
+      // évite un réglage qui a l'air vivant et ne fait rien (règle UX de Reda).
+      cSeuil.input.disabled = a === 0
+      /**
+       * LECTURE DU MATÉRIEL, et c'est la ligne qui compte. Elle ne dit pas ce
+       * que le réglage FERA mais ce que le stylet REMONTE : sans elle, un
+       * curseur sans effet ne distinguerait pas « mal réglé » de « pas de
+       * capteur » (leçon n°64). Elle vient du dernier essai tracé dans le pad,
+       * dont on garde l'inclinaison maximale — un angle instantané pris au
+       * hasard d'un rafraîchissement ne voudrait rien dire.
+       */
+      lecTilt.textContent =
+        tiltVuMax < 0
+          ? '— (trace un trait dans le bloc d’essai)'
+          : tiltVuMax === 0
+            ? 'aucune inclinaison remontée (souris, doigt, ou stylet sans capteur)'
+            : `jusqu’à ${tiltVuMax.toFixed(0)}° — largeur ×${facteurTilt(tiltVuMax).toFixed(2)} à cet angle`
     }
   })
 
@@ -1348,6 +1440,13 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   // d'essai doit se refaire dès qu'on tire son curseur, c'est tout l'intérêt de
   // l'éditer là.
   onDynamicsChange(() => {
+    refresh()
+    planifierPad()
+  })
+  // Idem pour l'inclinaison (4.13) : elle change la largeur des essais DÉJÀ
+  // tracés (le pad garde le brut et rejoue), donc le bloc doit se refaire sous
+  // la main pendant qu'on tire le curseur.
+  onTiltChange(() => {
     refresh()
     planifierPad()
   })

@@ -844,3 +844,72 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     au rechargement** de la page ? Aujourd'hui non (il repart éteint à chaque
     session). Procreate traite l'équivalent comme une préférence persistante.
     Rien n'est persisté tant que tu n'as pas tranché.
+
+## Tranche 13 — Inclinaison du stylet (tilt → largeur)
+
+> **C'est LA tranche que seule ta Wacom peut juger**, et il y a une question
+> avant toutes les autres : **est-ce que ton stylet remonte son inclinaison ?**
+> Le standard web garantit les champs (`tiltX`/`tiltY`), mais ils valent **0 par
+> défaut** pour tout appareil sans capteur — souris, doigt, et les stylets Wacom
+> d'entrée de gamme, qui n'ont pas de détection d'inclinaison. Un stylet
+> parfaitement vertical et un stylet sans capteur produisent donc EXACTEMENT la
+> même chose : rien. Je ne pouvais pas trancher ça sans ton matériel, alors j'ai
+> câblé de quoi le voir — c'est le point 1, et il commande tout le reste.
+>
+> **Ce que Procreate attache à l'inclinaison, et ce que j'ai livré.** Leur
+> section Apple Pencil propose quatre cibles : **Size, Opacity, Gradation,
+> Bleed**. Une seule est atteignable honnêtement chez nous :
+> - **Taille** — livrée.
+> - **Opacité** — c'est le mur de l'alpha par sommet, le même qu'en 4.5
+>   (vitesse→opacité), 4.7 (opacité d'effilage) et 4.8 (opacité de gomme) :
+>   notre trait porte UN alpha et son ruban se recouvre lui-même. Cinquième
+>   instance de la même famille ; un seul chantier les lèverait toutes.
+> - **Gradation** — c'est du GRAIN qui s'étale quand on couche le crayon. Nous
+>   n'avons ni grain ni texture : le ruban est une surface pleine.
+> - **Bavure (Bleed)** — moteur humide. Nous n'en avons pas.
+>
+> **L'AZIMUT** (la direction vers laquelle le stylet penche) n'est PAS livré, et
+> pas par manque de temps : il n'a de sens qu'avec une pointe biseautée
+> orientable, comme une plume de calligraphie. Notre embout « rectangulaire »
+> (4.8) coupe les EXTRÉMITÉS droit, ce n'est pas un biseau — le ruban se
+> construit toujours perpendiculairement au déplacement. Lui donner un sens
+> demanderait une pointe elliptique orientée, c'est-à-dire le chapitre *Shape*
+> du handbook, pas celui de l'Apple Pencil. Je ne l'ai pas forcé.
+
+1. **D'ABORD : ton stylet parle-t-il ?** Appuie sur **`d`** (overlay de
+   diagnostic) et trace en couchant le stylet. La ligne « inclinaison » affiche
+   soit un angle qui bouge — ton matériel remonte le tilt, tout le reste de
+   cette liste a un sens — soit **« — (aucun tilt remonté) »**, et alors la
+   tranche est inerte chez toi : dis-le-moi, ce n'est pas un bug, c'est ton
+   stylet. Le Studio le dit aussi : section **Apple Pencil**, ligne « Ton
+   stylet », après avoir tracé un trait dans le bloc d'essai.
+2. **Le réglage.** Studio → Apple Pencil → **Inclinaison → taille** (0 à 100 %)
+   et **Seuil** (l'angle où l'effet commence). À 0 %, le seuil est grisé : il ne
+   pilote rien tant que l'amplitude est nulle.
+3. **L'angle mort, et c'est le point de ressenti.** Un stylet tenu normalement
+   est déjà incliné de 20 à 40° : sans seuil, l'effet serait actif en
+   permanence et tu ne verrais pas un réglage mais un décalage. Le seuil est à
+   **45°** d'usine. Trace normalement : **rien ne doit changer**. Puis couche la
+   pointe franchement : le trait s'élargit. **Le seuil est-il au bon endroit
+   pour ta main ?** C'est le chiffre que j'attends de toi.
+4. **L'amplitude.** À 100 %, un stylet à plat (90°) triple la largeur. C'est mon
+   choix — un crayon posé sur sa tranche fait à peu près ça. Trop ? Pas assez ?
+5. **Ça ne bouge que la LARGEUR**, et rien d'autre : ni l'opacité, ni le grain
+   (cf. l'encadré). Si tu attendais l'ombrage au crayon incliné, c'est
+   exactement ce qui manque, et c'est un chantier, pas un curseur.
+6. **Un trait posé ne bouge JAMAIS.** Trace, puis tire le curseur : les traits
+   déjà là ne changent pas d'un pixel — comme la pression et la vitesse, le
+   réglage s'applique à la saisie. Seul le **bloc d'essai** du Studio se refait
+   sous ta main (il garde le geste brut pour ça).
+7. **Par brosse**, comme tout le reste : règle le Pinceau, passe au Stylo, il a
+   son propre réglage. Les **emplacements de mémoire** (4.9) le capturent et le
+   rappellent ; « Réinitialiser la brosse » le remet à zéro.
+8. **À la souris, rien ne se passe** — et c'est correct, pas une panne : une
+   souris n'a pas d'inclinaison. Le bloc d'essai le dira aussi (« aucune
+   inclinaison remontée »).
+9. **Ce que je n'ai PAS pu tester** : ton matériel. Tout le reste est mesuré au
+   banc avec des inclinaisons synthétiques (0°/30°/60°/80° → largeur 6/6/10/12
+   px), mais un `PointerEvent` fabriqué n'est pas une Wacom. Si l'angle affiché
+   au point 1 te paraît faux (une inclinaison franche qui lit 15°, ou qui saute),
+   dis-le : ce serait la conversion à revoir, et je n'ai aucun moyen de la
+   vérifier sans toi.

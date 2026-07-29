@@ -42,6 +42,13 @@ import {
   stabiliserPoint,
   stabilizeSelfTest,
 } from './stabilize'
+import {
+  facteurTilt,
+  inclinaison,
+  tiltNeutre,
+  tiltPiloteLargeur,
+  tiltSelfTest,
+} from './tilt'
 import { installAide, toggleAide, closeAide } from './aide'
 import { installStudio, closeStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import {
@@ -950,7 +957,11 @@ function makeBrush(pointerType: string): {
    * même canal. Neutre, rien de tout ceci ne s'exécute et le profil est
    * exactement celui d'avant la tranche.
    */
-  const dyn = dynamiquePiloteLargeur()
+  // L'INCLINAISON (4.13) alimente le MÊME canal et réclame donc les MÊMES deux
+  // corrections : sans elles, le réglage serait mort dès que la pression est
+  // coupée sur la brosse (`thinning` à 0 annule l'amplitude du canal), et une
+  // heuristique concurrente jetterait le canal hors stylet.
+  const dyn = dynamiquePiloteLargeur() || tiltPiloteLargeur()
   return {
     /**
      * ÉTALEMENT, et surtout pas une énumération. Ce constructeur était le seul
@@ -1010,18 +1021,47 @@ function makeBrush(pointerType: string): {
  * Alloue UN tableau de trois nombres, celui du point lui-même : `livePoints`
  * est un tableau de tableaux, cette allocation existait déjà avant la tranche.
  */
-function ingerer(x: number, y: number, brut: number, tMs: number): number[] {
+function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: number): number[] {
   const p = stabiliserPoint(x, y, tMs)
-  return [p.x, p.y, canalLargeur(brut, p.x, p.y, tMs)]
+  return [p.x, p.y, canalLargeur(brut, p.x, p.y, tMs, tiltDeg)]
 }
 
-function canalLargeur(brut: number, x: number, y: number, tMs: number): number {
+/**
+ * INCLINAISON d'un événement, en degrés depuis la verticale (4.13). Le neutre
+ * sort avant toute trigonométrie : `tiltNeutre()` est vrai tant que la brosse
+ * n'a pas de réglage d'inclinaison, c'est-à-dire par défaut et pour toute la
+ * session de qui n'y touche pas — ce chemin est parcouru par CHAQUE échantillon
+ * coalescé, jusqu'à ~240 fois par seconde.
+ */
+function tiltDe(e: PointerEvent): number {
+  if (tiltNeutre()) return 0
+  return inclinaison(e.tiltX, e.tiltY)
+}
+
+function canalLargeur(
+  brut: number,
+  x: number,
+  y: number,
+  tMs: number,
+  tiltDeg: number,
+): number {
+  // TILT (4.13) : un facteur de plus dans le MÊME produit. Il rend exactement 1
+  // quand le réglage est neutre ou l'angle sous le seuil, et `v * 1` est
+  // bit-identique en IEEE 754 — le canal d'avant la tranche est donc préservé
+  // AU BIT sans qu'aucune des deux branches ci-dessous n'ait à brancher.
+  //
+  // ORDRE : la question ne se pose pas, et c'est une propriété, pas un oubli —
+  // les trois facteurs se MULTIPLIENT, donc leur composition est commutative et
+  // aucun ordre n'est observable. Ce qui EST un choix, c'est que l'inclinaison
+  // multiplie (elle module ce que la main a déjà exprimé) au lieu de remplacer
+  // ou d'écrêter.
+  const ft = facteurTilt(tiltDeg)
   // Le neutre se lit sur le MODÈLE, jamais sur la valeur rendue : `facteurVitesse`
   // rend 1 aussi quand la dynamique est ACTIVE et la pointe à l'arrêt, et
   // déduire « neutre » de ce 1 ferait basculer la base de 1 à `courbe(brut)`
   // au milieu d'un trait — une marche de largeur au premier point immobile.
-  if (dynamiqueNeutre()) return shapePressure(brut)
-  return (livePressureOn ? shapePressure(brut) : 1) * facteurVitesse(x, y, tMs)
+  if (dynamiqueNeutre()) return shapePressure(brut) * ft
+  return (livePressureOn ? shapePressure(brut) : 1) * facteurVitesse(x, y, tMs) * ft
 }
 
 const debug = new DebugOverlay()
@@ -3388,11 +3428,11 @@ surface.addEventListener('pointerdown', (e) => {
   // passe toujours tel quel (« Tip Attachment », cf. `debutStab`).
   debutTrace(e.clientX, e.clientY, e.timeStamp)
   debutStabTrace(e.clientX, e.clientY, e.timeStamp)
-  // TOUS les réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4, 4.5, 4.6) :
-  // ce qui est rangé dans le trait est déjà la grandeur définitive, donc un
-  // trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
+  // TOUS les réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4, 4.5, 4.6,
+  // 4.13) : ce qui est rangé dans le trait est déjà la grandeur définitive, donc
+  // un trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
   // défaut = retour immédiat des arguments, au bit près (cf. `ingerer`).
-  livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp)]
+  livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e))]
   liveDirty = true
   quickShaped = false
   shapeState = null
@@ -3520,11 +3560,17 @@ surface.addEventListener('pointermove', (e) => {
     // chacun garde SON horodatage : les dater tous à l'instant du paquet
     // écraserait la vitesse, qui est justement ce qu'on mesure (4.5).
     for (const ev of coalesced) {
-      livePoints.push(ingerer(ev.clientX, ev.clientY, ev.pressure || 0.5, ev.timeStamp))
+      // L'inclinaison est lue sur l'échantillon COALESCÉ, comme la pression et
+      // l'horodatage : c'est lui le point du trait, et le stylet a bougé entre
+      // deux paquets. La lire sur l'événement porteur figerait l'angle du
+      // dernier échantillon sur tout le paquet.
+      livePoints.push(
+        ingerer(ev.clientX, ev.clientY, ev.pressure || 0.5, ev.timeStamp, tiltDe(ev)),
+      )
     }
     debug.sample(e, coalesced.length)
   } else {
-    livePoints.push(ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp))
+    livePoints.push(ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e)))
     debug.sample(e, 1)
   }
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
@@ -5017,6 +5063,11 @@ window.addEventListener('keyup', (e) => {
    * moyenner, et le retard de chaque réglage est chiffré ici — c'est
    * l'arbitrage latence/stabilité, rendu lisible plutôt que subi. */
   stabilisation: () => stabilizeSelfTest(),
+  /** Auto-test de l'inclinaison (tranche 4.13) : le neutre doit rendre 1 AU BIT
+   * à tous les angles, le seuil doit tenir, et la conversion tiltX/tiltY →
+   * angle doit donner ses valeurs fermées (45°+45° = 54,7°, ni 45 ni 90).
+   * Déclare aussi l'état d'entrée d'un banc de tracé (leçon n°67). */
+  tilt: () => tiltSelfTest(),
   /**
    * Sommets TESSELLÉS d'un trait, par le VRAI constructeur d'options
    * (`tessOptionsFor`) — donc avec son profil figé, son LOD et son verrou

@@ -18,6 +18,19 @@ import {
   enregistrer as enregistrerDynamique,
 } from './dynamics'
 import {
+  tiltAmount,
+  tiltSeuil,
+  setTiltAmount,
+  setTiltSeuil,
+  tiltOutil,
+  tiltEstUsine,
+  onTiltChange,
+  enregistrerTilt,
+  TILT_DEF,
+  TILT_SEUIL_DEF,
+  SEUIL_USINE as TILT_SEUIL_USINE,
+} from './tilt'
+import {
   onStabChange,
   reglage,
   setReglage,
@@ -216,6 +229,33 @@ interface Preset {
   dyn: number
   /** Stabilisation (4.6) : `[stab, filtre, expression]`, chacun dans [0, 1]. */
   stab: [number, number, number]
+  /**
+   * Inclinaison (4.13) : `[amplitude 0..1, seuil en degrés]`. OPTIONNEL à la
+   * lecture — un `encre-presets-v1` écrit avant cette tranche n'a pas le champ,
+   * et un emplacement enregistré hier doit continuer de se rappeler. Absent =
+   * neutre, ce qui est aussi la valeur d'usine : le rappel d'un ancien
+   * emplacement remet donc l'inclinaison à zéro, ce qui est exactement ce que
+   * cet emplacement décrivait quand il a été enregistré.
+   */
+  tilt?: [number, number]
+}
+
+/**
+ * FORME COMPLÈTE d'un `Preset` — sert de RÉFÉRENCE à la garde de complétude des
+ * frères de `base` dans `relirePreset`. Typé `Required<Preset>` exprès : ajouter
+ * un frère au type SANS le lister ici ne compile pas, et le lister ici sans le
+ * relire déclenche l'avertissement nommé. Seules les CLEFS comptent — les
+ * valeurs sont celles d'un emplacement neutre.
+ */
+const PRESET_COMPLET: Required<Preset> = {
+  base: null as unknown as BrushSettings,
+  courbe: [
+    [0, 0],
+    [1, 1],
+  ],
+  dyn: 0,
+  stab: [0, 0, 0],
+  tilt: [0, TILT_SEUIL_USINE],
 }
 
 /** Une facette réglable de l'outil courant, telle que le Brush Studio la voit :
@@ -936,6 +976,7 @@ export class Tools {
     const suivreModeles = (): void => this.refreshPresets()
     onCourbeChange(suivreModeles)
     onDynamicsChange(suivreModeles)
+    onTiltChange(suivreModeles) // même raison (4.13) : il ne passe pas par `refreshControls`
     onStabChange(suivreModeles)
     // ET l'ouverture de la bibliothèque elle-même : `refreshPresets` ne
     // travaille que popover ouvert, donc tout ce qui a bougé pendant qu'il
@@ -1382,6 +1423,7 @@ export class Tools {
       courbe: lireCourbe('brosse').map((n) => [n.x, n.y]),
       dyn: amplitude(),
       stab: [reglage('stab'), reglage('filtre'), reglage('expression')],
+      tilt: [tiltAmount(), tiltSeuil()],
     }
   }
 
@@ -1431,6 +1473,10 @@ export class Tools {
       p.courbe.map((n) => ({ x: n[0]!, y: n[1]! }) as NoeudCourbe),
     )
     setAmplitude(p.dyn)
+    // Emplacement enregistré AVANT la 4.13 : pas de champ `tilt`, donc l'usine
+    // (neutre) — c'est exactement ce que cet emplacement décrivait à l'époque.
+    setTiltAmount(p.tilt?.[0] ?? 0)
+    setTiltSeuil(p.tilt?.[1] ?? TILT_SEUIL_USINE)
     const cles: CleReglage[] = ['stab', 'filtre', 'expression']
     for (let i = 0; i < cles.length; i++) setReglage(cles[i]!, p.stab[i]!)
     /**
@@ -1444,6 +1490,7 @@ export class Tools {
      */
     enregistrerCourbes()
     enregistrerDynamique()
+    enregistrerTilt()
     enregistrerStab()
     this.flushTaper()
     /**
@@ -1483,6 +1530,8 @@ export class Tools {
     const range = p.base as unknown as Record<string, unknown>
     for (const k in vif) if (vif[k] !== range[k]) return false
     if (amplitude() !== p.dyn) return false
+    if (tiltAmount() !== (p.tilt?.[0] ?? 0) || tiltSeuil() !== (p.tilt?.[1] ?? TILT_SEUIL_USINE))
+      return false
     if (
       reglage('stab') !== p.stab[0] ||
       reglage('filtre') !== p.stab[1] ||
@@ -1511,6 +1560,7 @@ export class Tools {
     for (const k in vif) if (vif[k] !== usine[k]) return false
     return (
       amplitude() === 0 &&
+      tiltEstUsine() &&
       reglage('stab') === 0 &&
       reglage('filtre') === 0 &&
       reglage('expression') === 0 &&
@@ -1525,7 +1575,13 @@ export class Tools {
   reinitialiserBrosse(): void {
     const cle = this.clePreset()
     if (cle === null) return
-    this.appliquer({ base: { ...USINE[cle] }, courbe: [[0, 0], [1, 1]], dyn: 0, stab: [0, 0, 0] })
+    this.appliquer({
+      base: { ...USINE[cle] },
+      courbe: [[0, 0], [1, 1]],
+      dyn: 0,
+      stab: [0, 0, 0],
+      tilt: [0, TILT_SEUIL_USINE],
+    })
   }
 
   /** Tap sur un emplacement : vide → enregistre, plein → rappelle, déjà courant
@@ -1561,6 +1617,7 @@ export class Tools {
     if (p.courbe.length !== 2 || p.courbe[1]![1] !== 1) bouts.push('courbe')
     if (p.dyn !== 0) bouts.push('dynamique ' + (p.dyn > 0 ? '+' : '') + Math.round(p.dyn * 100) + ' %')
     if (p.stab[0] !== 0 || p.stab[1] !== 0 || p.stab[2] !== 0) bouts.push('stabilisation')
+    if ((p.tilt?.[0] ?? 0) !== 0) bouts.push('inclinaison ' + Math.round(p.tilt![0]! * 100) + ' %')
     if (p.base.taperStart !== 0 || p.base.taperEnd !== 0) bouts.push('effilage')
     if (p.base.tip === 'flat') bouts.push('embout droit')
     return 'Rappeler : ' + bouts.join(' · ')
@@ -1667,7 +1724,13 @@ export class Tools {
 
   private relirePreset(brut: unknown, cle: ClePreset): Preset | null {
     if (brut === null || typeof brut !== 'object') return null
-    const o = brut as { base?: unknown; courbe?: unknown; dyn?: unknown; stab?: unknown }
+    const o = brut as {
+      base?: unknown
+      courbe?: unknown
+      dyn?: unknown
+      stab?: unknown
+      tilt?: unknown
+    }
     if (o.base === null || typeof o.base !== 'object') return null
     const b = o.base as Record<string, unknown>
     const d = cle === 'eraser' ? ERASER_DEF : BRUSHES[cle]
@@ -1699,6 +1762,20 @@ export class Tools {
     if (!Array.isArray(o.stab) || o.stab.length !== 3) return null
     const stab = o.stab.map((x) => nb(x, STAB_DEF.min, STAB_DEF.max, STAB_DEF.step))
     if (stab.some((x) => x === null)) return null
+    /**
+     * INCLINAISON (4.13). ABSENTE = l'usine, et non un rejet : un emplacement
+     * enregistré avant cette tranche est parfaitement valide, il décrivait une
+     * brosse sans inclinaison. PRÉSENTE mais illisible = rejet de l'emplacement
+     * ENTIER, comme pour les autres — un demi-rappel serait pire qu'aucun.
+     */
+    let tilt: [number, number] = [0, TILT_SEUIL_USINE]
+    if (o.tilt !== undefined) {
+      if (!Array.isArray(o.tilt) || o.tilt.length !== 2) return null
+      const ta = nb(o.tilt[0], TILT_DEF.min, TILT_DEF.max, TILT_DEF.step)
+      const ts = nb(o.tilt[1], TILT_SEUIL_DEF.min, TILT_SEUIL_DEF.max, TILT_SEUIL_DEF.step)
+      if (ta === null || ts === null) return null
+      tilt = [ta, ts]
+    }
     const courbe = relireCourbe(o.courbe, 'brosse')
     if (courbe === null) return null
     const lie = b.taperLie === true
@@ -1740,12 +1817,37 @@ export class Tools {
       console.warn(`[encre] mémoire de brosse : réglage « ${k} » absent de la relecture — valeur d'usine appliquée`)
       plat[k] = usine[k]
     }
-    return {
+    /**
+     * SECONDE GARDE DE COMPLÉTUDE — celle des FRÈRES de `base`, et c'est elle
+     * qui manquait. La première ne surveille que l'intérieur de `BrushSettings` ;
+     * `courbe`, `dyn`, `stab` et `tilt` vivent À CÔTÉ, et rien ne les
+     * réclamait ici. Résultat mesuré : l'inclinaison était capturée, écrite sur
+     * le disque, et **jamais relue** — un emplacement enregistré perdait son
+     * réglage au rechargement, en silence.
+     *
+     * `PRESET_COMPLET` est typé `Required<Preset>` : le compilateur exige donc
+     * qu'un frère AJOUTÉ demain y soit listé, et ce balayage le NOMME s'il
+     * manque à la relecture. Même politique que la garde de `base` : le champ
+     * absent prend sa valeur d'usine, l'emplacement SURVIT, et c'est le
+     * développeur qu'on avertit — jamais le dessinateur qu'on dépouille.
+     */
+    const sortie: Preset = {
       base,
       courbe: courbe.map((n) => [n.x, n.y]),
       dyn,
       stab: [stab[0]!, stab[1]!, stab[2]!],
+      tilt,
     }
+    const platSortie = sortie as unknown as Record<string, unknown>
+    const ref = PRESET_COMPLET as unknown as Record<string, unknown>
+    for (const k in ref) {
+      if (k in platSortie) continue
+      console.warn(
+        `[encre] mémoire de brosse : « ${k} » n'est pas relu — valeur d'usine appliquée`,
+      )
+      platSortie[k] = ref[k]
+    }
+    return sortie
   }
 
   /**
@@ -1813,12 +1915,16 @@ export class Tools {
         ],
         dyn: avant.dyn === 0.5 ? -0.5 : 0.5,
         stab: [0.4, 0.6, 0.2],
+        // Les DEUX valeurs déplacées : un essai qui ne bougerait que
+        // l'amplitude laisserait le seuil dans `nonExerces`, donc non prouvé.
+        tilt: [(avant.tilt?.[0] ?? 0) === 0.5 ? 0.25 : 0.5, (avant.tilt?.[1] ?? 45) === 30 ? 60 : 30],
       },
       {
         base: { ...avant.base, taperLie: !avant.base.taperLie },
         courbe: avant.courbe.map((n) => [n[0]!, n[1]!]),
         dyn: avant.dyn,
         stab: [avant.stab[0], avant.stab[1], avant.stab[2]],
+        tilt: [avant.tilt?.[0] ?? 0, avant.tilt?.[1] ?? TILT_SEUIL_USINE],
       },
     ]
     /**
@@ -1833,6 +1939,7 @@ export class Tools {
       dyn: p.dyn,
       stab: p.stab.join(','),
       courbe: p.courbe.map((n) => n.join(':')).join(' '),
+      tilt: (p.tilt ?? [0, TILT_SEUIL_USINE]).join(','),
     })
     try {
       const a = champs(avant)
@@ -1896,6 +2003,7 @@ export class Tools {
     setPressureTool(kind)
     setDynamicsTool(kind) // même règle, même raison (4.5)
     setStabTool(kind) // idem (4.6)
+    tiltOutil(kind === 'lasso' ? null : kind) // idem (4.13)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     this.topBrush.classList.toggle('actif', this.isBrush())
