@@ -58,6 +58,7 @@ function reposReglages(): void {
   enregistrerDynamique()
   enregistrerTilt()
   enregistrerStab()
+  enregistrerPrediction()
   tools?.flushTaper()
 }
 import {
@@ -85,6 +86,14 @@ import {
   setAmplitude,
   VITESSE_REF,
 } from './dynamics'
+import {
+  avanceEstimee,
+  enregistrerPrediction,
+  horizonPrediction,
+  onPredictionChange,
+  PRED_DEF,
+  setHorizonPrediction,
+} from './predict'
 import {
   debutStab,
   nouvelEtat,
@@ -1221,6 +1230,21 @@ function construireSections(): void {
     const retardFiltre = lecture(host, 'Filtre : écart en travers')
     const retardStab = lecture(host, 'Stabilisation : retard')
     intro(host, "Le FILTRE et la STABILISATION agissent à la saisie du point : ce qu'ils ont calmé est définitif, un trait déjà posé ne bouge plus. Le LISSAGE, lui, agit au rendu. Tous trois retardent la pointe — c'est l'échange de cette section : de la stabilité contre de la latence. Le chiffre ci-dessus le dit en pixels.")
+
+    // ——— PRÉDICTION D'ENTRÉE (tranche 4.14) ———
+    // Elle est ICI et pas ailleurs parce que c'est l'AUTRE bout du même
+    // échange : les trois curseurs du dessus achètent de la stabilité avec de
+    // la latence, celui-ci rend de la latence en pariant sur la main. Le
+    // panneau devient le registre honnête du budget de latence.
+    titre(host, 'Prédiction')
+    intro(host, "Le ruban sous la pointe est prolongé de quelques millisecondes d'AVANCE, calculées sur la vitesse du geste, et cette avance est effacée dès que le vrai point arrive : rien de prédit n'est enregistré dans le trait. À la fin d'un geste rapide, l'encre se rétracte donc légèrement — c'est la correction du provisoire, pas un bug. Réglage GLOBAL, contrairement au reste de cette section : c'est ta latence, pas une propriété de brosse.")
+    const pred = curseur(host, 'Prédiction', "Avance du ruban provisoire, en millisecondes. 0 = éteinte (le trait est bit-identique à avant). À essayer : 8 à 12 ms.", (v) =>
+      setHorizonPrediction(v),
+    )
+    pred.input.min = String(PRED_DEF.min)
+    pred.input.max = String(PRED_DEF.max)
+    pred.input.step = String(PRED_DEF.step)
+    const lecPred = lecture(host, 'Avance à 2,5 px/ms')
     return () => {
       const f = t().facets()
       c.input.min = String(f.streamline.min)
@@ -1262,6 +1286,17 @@ function construireSections(): void {
         : r.echantillons < 0.5
           ? 'aucun'
           : `~${vir(r.echantillons)} échantillons (~${r.px} px à ${vir(VITESSE_REF)} px/ms, stylet ${r.hz} Hz)`
+      // Le curseur de prédiction reste VIVANT même sans brosse active (lasso) :
+      // il est global, il ne dépend d'aucune brosse. Même règle que l'onglet
+      // « Toutes » de la courbe de pression.
+      const h = horizonPrediction()
+      pred.input.value = String(h)
+      pred.valeur.textContent = h === 0 ? 'éteinte' : `${h} ms`
+      // Coût ANNONCÉ par le MOTEUR (`avanceEstimee` rejoue la vraie fonction, y
+      // compris son plafond), jamais recalculé ici : deux exemplaires de la
+      // même algèbre divergeraient (leçon n°60).
+      const a = avanceEstimee(VITESSE_REF)
+      lecPred.textContent = h === 0 ? 'aucune' : `~${vir(a)} px devant la pointe (geste rapide)`
     }
   })
 
@@ -1456,4 +1491,8 @@ export function installStudio(t: Tools, h: StudioHooks): void {
     refresh()
     planifierPad()
   })
+  // La prédiction (4.14), elle, ne touche PAS au bloc d'essai : il rejoue des
+  // gestes ENREGISTRÉS, où il n'y a aucune pointe à devancer. Seul le reflet du
+  // curseur et sa lecture d'avance sont à rafraîchir.
+  onPredictionChange(refresh)
 }

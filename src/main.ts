@@ -49,6 +49,14 @@ import {
   tiltPiloteLargeur,
   tiltSelfTest,
 } from './tilt'
+import {
+  avancePrediction,
+  avancerPrediction,
+  debutPrediction,
+  finPrediction,
+  predictionSelfTest,
+  suffixePrediction,
+} from './predict'
 import { installAide, toggleAide, closeAide } from './aide'
 import { installStudio, closeStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import {
@@ -1023,7 +1031,17 @@ function makeBrush(pointerType: string): {
  */
 function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: number): number[] {
   const p = stabiliserPoint(x, y, tMs)
-  return [p.x, p.y, canalLargeur(brut, p.x, p.y, tMs, tiltDeg)]
+  // Le point de sortie de la stabilisation est PARTAGÉ et réécrit au prochain
+  // appel (contrat de `stabilize.ts`) : on le lit tout de suite, et tout ce qui
+  // suit travaille sur les copies.
+  const px = p.x
+  const py = p.y
+  // PRÉDICTION (4.14) : le prédicteur se nourrit du point FILTRÉ, celui que le
+  // ruban suit — jamais du brut, qui est dans un autre référentiel. Ici et
+  // nulle part ailleurs : ce seul appel couvre le posé et chaque échantillon
+  // coalescé. Sort sur une comparaison quand le réglage est éteint.
+  avancerPrediction(px, py, tMs)
+  return [px, py, canalLargeur(brut, px, py, tMs, tiltDeg)]
 }
 
 /**
@@ -1080,12 +1098,13 @@ function toast(msg: string): void {
 function cancelStroke(): void {
   drawing = false
   liveIsErase = false
-  // Les suivis de geste (4.5 vitesse, 4.6 stabilisation) se ferment sur CHAQUE
-  // sortie du trait, pas seulement la nominale (leçon n°49) : leurs `debut…`
-  // les rouvriront de toute façon, mais un suivi laissé ouvert est un état de
-  // geste sans sortie.
+  // Les suivis de geste (4.5 vitesse, 4.6 stabilisation, 4.14 prédiction) se
+  // ferment sur CHAQUE sortie du trait, pas seulement la nominale (leçon n°49) :
+  // leurs `debut…` les rouvriront de toute façon, mais un suivi laissé ouvert
+  // est un état de geste sans sortie.
   finTrace()
   finStabTrace()
+  finPrediction()
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
@@ -3428,6 +3447,7 @@ surface.addEventListener('pointerdown', (e) => {
   // passe toujours tel quel (« Tip Attachment », cf. `debutStab`).
   debutTrace(e.clientX, e.clientY, e.timeStamp)
   debutStabTrace(e.clientX, e.clientY, e.timeStamp)
+  debutPrediction(e.clientX, e.clientY, e.timeStamp)
   // TOUS les réglages d'entrée s'appliquent ICI, à l'INGESTION (4.4, 4.5, 4.6,
   // 4.13) : ce qui est rangé dans le trait est déjà la grandeur définitive, donc
   // un trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
@@ -3669,6 +3689,7 @@ function endStroke(): void {
   drawing = false
   finTrace() // cf. `cancelStroke` : les deux sorties du trait les ferment
   finStabTrace()
+  finPrediction()
   if (livePoints.length > 0) {
     // Finaliser = compacter en Float32Array local, tesseller, AJOUTER à la
     // scène, à l'index spatial et à l'historique. Rien d'autre.
@@ -4546,13 +4567,79 @@ app.ticker.add(() => {
     }
   }
   if (drawing && liveDirty) {
-    const geo = tessellateStroke(livePoints, liveBrush)
+    /**
+     * PRÉDICTION D'ENTRÉE (4.14) — le ruban provisoire est prolongé de quelques
+     * points EXTRAPOLÉS, le temps d'une tessellation, puis RÉTRACTÉ à la ligne
+     * suivante. Les trois propriétés qui rendent ça sûr :
+     *
+     * 1. **Rien n'est rangé.** Le suffixe vit entre ces deux lignes, et aucun
+     *    code ne peut s'exécuter entre elles (mono-tâche) : `livePoints` ne
+     *    contient que du réel pour tout le reste du monde — finalisation,
+     *    QuickShape, overlay, persistance.
+     * 2. **Aucune tessellation de plus.** Le suffixe entre dans CELLE-CI, la
+     *    seule et unique du trait vif, une par frame au plus.
+     * 3. **La rétractation à l'écran est structurelle.** Le ruban est refait
+     *    entièrement à chaque frame depuis le tableau : la frame qui n'ajoute
+     *    pas de suffixe efface celui de la précédente sans avoir rien à
+     *    défaire. D'où le ré-armement ci-dessous — sans lui, une main qui
+     *    s'arrête ne redemanderait aucune frame et la dernière avance affichée
+     *    resterait figée jusqu'au lâcher. `suffixePrediction` la fait fondre
+     *    avec l'ÂGE du dernier échantillon et rend 0 au bout de 50 ms : la
+     *    boucle s'éteint donc d'elle-même en ~3 frames, et seulement pendant un
+     *    tracé.
+     *
+     * QuickShape est exclu : une forme cristallisée n'est plus un geste qu'on
+     * prolonge, la pointe l'ÉDITE. (Sa détection, elle, ne voit jamais le
+     * suffixe : elle tourne plus haut dans ce même ticker, sur le tableau réel.)
+     */
+    const nPred = quickShaped ? 0 : suffixePrediction(livePoints, tickStart)
+    /**
+     * `finally`, et c'est la seule exception au « pas de try dans le chemin
+     * chaud » — parce que la propriété 1 ci-dessus ne serait plus vraie sans
+     * lui, et qu'elle est l'invariant porteur de la tranche. `tessellateStroke`
+     * PEUT jeter : ses buffers scratch croissent par doublement et finissent
+     * sur un `new Float32Array` (`ensureGeometry`/`ensureRaw`), donc une
+     * RangeError est possible sur la machine plancher. Sans `finally`, les
+     * points prédits resteraient dans le tableau, le suffixe de la frame
+     * suivante s'ajouterait par-dessus, et le lâcher FINALISERAIT dans le
+     * document des points que la main n'a jamais faits.
+     *
+     * Ce n'est pas un raisonnement, c'est une mesure (leçon n°63) : champ
+     * témoin armé pour jeter UNE fois en plein geste, le trait finalisé sortait
+     * à **45 points au lieu de 41**, empreinte différente. Avec ce `finally` :
+     * 41 points, empreinte identique au bit. Le chemin sans jet ne paie rien.
+     */
+    let geo: StrokeGeometry
+    try {
+      geo = tessellateStroke(livePoints, liveBrush)
+    } finally {
+      livePoints.length -= nPred
+    }
     if (geo.indexCount > 0) {
       const target = liveIsErase ? liveEraseMesh : liveMesh
       uploadLive(target, geo)
       target.visible = true
     }
-    liveDirty = false
+    /**
+     * CE QUE LA PAUSE COÛTE, mesuré sur un trait LONG (c'est là que la question
+     * se pose : un geste continu de 12 s au stylet fait ~3 000 points).
+     *
+     *   3 000 points → frames de pause 1,1 / 0,9 / 1,0 ms, puis 0 / 0 / 0
+     *   6 000 points → 2,1 / 2,1 / 2,0 ms, puis 0 / 0 / 0
+     *
+     * Trois frames, jamais quatre — l'extinction se voit dans les chiffres. Et
+     * SURTOUT : ces 1,0 et 2,0 ms sont EXACTEMENT ce que coûtait déjà la
+     * tessellation de la frame précédente (mesuré côte à côte : 1,0 et 1,9 ms
+     * en plein mouvement). Le ré-armement ne crée donc aucun coût nouveau, il
+     * prolonge de 3 frames un travail que le geste payait déjà 60 fois par
+     * seconde. Si 2 ms/frame était inacceptable à la pause, ce serait déjà
+     * inacceptable pendant le tracé. Point de bascule, pour borner le débat :
+     * le coût est linéaire en points (~0,32 µs/point), il faudrait ~12 500
+     * points — 52 s de tracé continu sans lever la pointe — pour atteindre
+     * 4 ms/frame. Si ce régime devenait réel, la sortie serait de ne ré-armer
+     * qu'au-dessus d'une avance visible, ou de plafonner la pause à une frame.
+     */
+    liveDirty = nPred > 0
   }
   // Composition des calques (≥ 2 calques uniquement — sinon chemin direct) :
   // en toute fin de ticker, contenu à jour, avant le rendu de la scène.
@@ -4594,7 +4681,14 @@ app.ticker.add(() => {
     tickMs: tickMsEma,
     strokes: strokes.length,
     visibleStrokes: mounted.length,
+    // Le compte RÉEL : le suffixe prédit a déjà été retiré à la tessellation, et
+    // il ne doit surtout pas se compter comme de la donnée (leçon n°48 — ce
+    // qu'un indicateur affirme se prouve sur le document).
     livePoints: livePoints.length,
+    // …et l'avance à côté, en px, parce qu'une prédiction est invisible en tant
+    // que telle : sans lecture, « ça ne marche pas » resterait indécidable entre
+    // le réglage, la vitesse du geste et le moteur (leçon n°64).
+    predictionPx: avancePrediction(),
     pointerType: liveType,
     zoom: camera.zoom,
     thicknessLock,
@@ -5068,6 +5162,11 @@ window.addEventListener('keyup', (e) => {
    * angle doit donner ses valeurs fermées (45°+45° = 54,7°, ni 45 ni 90).
    * Déclare aussi l'état d'entrée d'un banc de tracé (leçon n°67). */
   tilt: () => tiltSelfTest(),
+  /** Auto-test de la prédiction d'entrée (tranche 4.14) : le neutre ne doit
+   * produire AUCUN point, l'avance doit valoir vitesse × horizon, et les quatre
+   * bornes du dépassement (arrêt franc, virage, plafond, âge) doivent chacune
+   * rétracter. C'est la politique de dépassement, chiffrée. */
+  prediction: () => predictionSelfTest(),
   /**
    * Sommets TESSELLÉS d'un trait, par le VRAI constructeur d'options
    * (`tessOptionsFor`) — donc avec son profil figé, son LOD et son verrou

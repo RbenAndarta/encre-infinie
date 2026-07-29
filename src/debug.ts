@@ -39,6 +39,11 @@ export interface DebugFrameInfo {
   strokes: number
   visibleStrokes: number
   livePoints: number
+  /** Avance du suffixe PRÉDIT de la dernière frame, en px écran (4.14). Zéro
+   * quand le réglage est éteint, quand la main ralentit, et quand plus aucun
+   * échantillon n'arrive. Ce n'est PAS de la donnée : les points prédits ne sont
+   * comptés nulle part ailleurs, `livePoints` reste le compte réel. */
+  predictionPx: number
   pointerType: string
   zoom: number
   thicknessLock: boolean
@@ -134,6 +139,11 @@ export class DebugOverlay {
       `events/s   ${this.hz}\n` +
       `points/s   ${this.pointsRate}\n` +
       `pts trait  ${info.livePoints}\n` +
+      // « — » et non « 0 px » : zéro veut dire « réglage éteint » OU « pointe
+      // à l'arrêt », et afficher une longueur laisserait croire à une mesure là
+      // où il n'y a peut-être aucun réglage (même honnêteté que la ligne
+      // d'inclinaison ci-dessus).
+      `prédiction ${info.predictionPx === 0 ? '—' : `+${info.predictionPx.toFixed(1)} px`}\n` +
       `traits     ${info.visibleStrokes}/${info.strokes} visibles`
   }
 }

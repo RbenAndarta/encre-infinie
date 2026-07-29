@@ -913,3 +913,89 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
    au point 1 te paraît faux (une inclinaison franche qui lit 15°, ou qui saute),
    dis-le : ce serait la conversion à revoir, et je n'ai aucun moyen de la
    vérifier sans toi.
+
+## Tranche 14 — Prédiction d'entrée (la pointe qui colle)
+
+> **CE QUE C'EST, EN UNE PHRASE.** Le ruban sous ta pointe est prolongé de
+> quelques millisecondes d'AVANCE, calculées sur la vitesse de ton geste, et
+> cette avance est effacée dès que le vrai point arrive. **Rien de prédit n'est
+> enregistré** : les points du trait restent strictement ceux de ta main
+> (prouvé au banc — empreinte des points identique au bit, prédiction allumée
+> ou éteinte).
+>
+> **ELLE EST ÉTEINTE D'USINE**, et c'est un choix à trancher : le neutre est
+> alors rigoureusement le trait d'avant la tranche. C'est TOI qui décides si
+> elle mérite d'être allumée par défaut, et à combien.
+>
+> **Où** : Studio (bouton « modifier ») → section **Stabilisation** → tout en
+> bas, curseur **Prédiction**. Il est là parce que c'est l'autre bout du même
+> échange : les trois curseurs du dessus achètent de la stabilité AVEC de la
+> latence, celui-ci en rend. Il est **GLOBAL** (pas par brosse) : c'est ta
+> latence, pas une propriété de stylo.
+
+1. **L'A/B, et c'est LE test.** Prédiction à 0 : trace vite, en zigzag, en
+   spirale. Puis 12 ms : refais exactement les mêmes gestes. **La pointe
+   colle-t-elle mieux ?** Si tu ne vois aucune différence, dis-le — ça veut
+   dire que ta chaîne (écran + stylet) est déjà assez rapide, et alors la
+   fonction ne mérite pas d'être allumée. Fais l'aller-retour plusieurs fois :
+   le premier essai ment toujours un peu.
+2. **La rétractation en fin de geste, le défaut annoncé.** Trace un trait
+   RAPIDE et lève le stylet en pleine vitesse (une virgule, un accent). Au
+   lâcher, l'encre se raccourcit un peu — jusqu'à ~30 px à pleine vitesse à
+   12 ms. C'est la « correction de fin de trait » : le provisoire prédit est
+   remplacé par le vrai. **Est-ce que ça se voit ? Est-ce que ça gêne ?**
+   C'est la question qui décide du réglage par défaut.
+3. **L'arrêt net.** Trace vite et ARRÊTE la pointe d'un coup sans la lever.
+   L'avance doit disparaître immédiatement — pas de moustache d'encre qui
+   dépasse et qui reste. (Mesuré : un seul échantillon immobile suffit à tout
+   rétracter, 0 px de dépassement à 1,5 et 2,5 px/ms.)
+4. **La pointe posée immobile.** Pose le stylet, trace, puis GARDE-LE immobile
+   sur le papier plusieurs secondes. Rien ne doit rester en avant de la pointe.
+   (Mesuré : l'avance fond en 50 ms et l'image redevient identique **au pixel**
+   à celle d'un trait sans prédiction.)
+5. **La même pause, mais au bout d'un TRÈS long trait.** Trace sans lever la
+   pointe pendant 10-20 secondes (un gribouillis continu, une spirale), puis
+   fige la main sans lâcher. La rétractation demande alors 3 frames de calcul
+   au lieu d'une : mesuré **1,0 ms par frame à 3 000 points, 2,0 ms à 6 000**,
+   trois frames et pas une de plus. C'est exactement ce que coûtait déjà chaque
+   frame pendant que tu traçais — mais si tu sens un micro-accroc au moment où
+   tu t'arrêtes sur un trait très long, c'est là qu'il serait, et je veux le
+   savoir.
+6. **Les virages.** Trace vite un virage serré (un S, une boucle). L'avance se
+   raccourcit d'elle-même dans les courbes (mesuré : −11 à −26 % sur un angle
+   droit) ; ce qu'il faut regarder, c'est si la pointe **coupe le virage** de
+   façon visible avant de se corriger.
+7. **Combien de millisecondes ?** Le curseur va de 0 à 20 ms par pas de 2. La
+   lecture juste en dessous annonce l'avance en pixels à geste rapide
+   (12 ms → « ~30 px devant la pointe »). Essaie 6, 12, 20. **Où est ton
+   point d'équilibre entre « ça colle » et « ça déborde » ?**
+8. **Avec la stabilisation.** Monte le Filtre de mouvement et/ou la
+   Stabilisation, puis la prédiction. Les deux doivent s'additionner
+   proprement : la stabilisation retarde, la prédiction avance. Le panneau
+   affiche maintenant les trois chiffres côte à côte — dis-moi s'il est
+   lisible ou s'il est devenu un tableau de bord illisible.
+9. **La gomme.** La gomme en mode **Pixel** trace comme une brosse : elle
+   prédit donc pareil. Efface vite et regarde si l'aperçu de la gomme te
+   paraît juste. (Le mode Trait, lui, ne trace rien : rien à prédire.)
+10. **QuickShape.** Trace un cercle et garde la pointe posée : la forme
+   parfaite doit apparaître exactement comme avant. (Mesuré : les points de la
+   forme sont identiques AU BIT avec et sans prédiction — la détection ne voit
+   jamais l'avance.)
+11. **Le témoin.** Touche **`d`** (overlay de diagnostic) : une ligne
+    « prédiction » affiche l'avance du moment en pixels pendant que tu traces,
+    et « — » quand elle est éteinte ou que la pointe est à l'arrêt. C'est le
+    seul moyen de savoir si elle travaille — une prédiction est invisible en
+    tant que telle (leçon n°64).
+12. **Ce que je n'ai PAS pu tester** : ta Wacom. Tout est mesuré avec des
+    événements fabriqués à 240 Hz exacts. Sur du vrai matériel, deux choses
+    peuvent différer et je veux ton avis : la cadence réelle de ton stylet (si
+    elle est basse, l'avance sera plus saccadée) et la latence de ton écran
+    (si elle est haute, il en faudra plus). **Et un point d'API** : Chrome
+    expose `getPredictedEvents()` (la prédiction du navigateur), je ne m'en
+    sers PAS et c'est délibéré — elle rend des points BRUTS, alors que notre
+    ruban suit des points FILTRÉS par tes réglages de stabilisation ; les
+    mélanger ferait un coude à la jonction. Si tu veux qu'on essaie quand
+    même l'autre voie un jour, c'est un chantier à part.
+13. **Le réglage se garde** entre les sessions (comme le tilt et la
+    stabilisation), y compris quand tu ouvres une page de banc `?seed=`. Si
+    tu le laisses allumé, il l'est partout.
