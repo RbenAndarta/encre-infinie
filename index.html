@@ -1070,6 +1070,115 @@
         cursor: crosshair;
         display: block;
       }
+      /* ————— QuickMenu radial (vague 4, tranche 10) —————
+         Six secteurs sur un cercle, PLACÉS ICI et pas en JS : les angles sont
+         de la géométrie fixe (6 positions à 60°), et les précalculer en feuille
+         évite d'avoir le rayon écrit à deux endroits. Le conteneur ne capte
+         rien (`pointer-events: none`) : seuls les boutons sont cliquables, et
+         le clic DEHORS est attrapé par le filet en phase de capture du module,
+         comme pour l'aide-mémoire et le Studio. */
+      #quickmenu {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        width: 0;
+        height: 0;
+        /* AU-DESSUS des panneaux pleins (60), et il a fallu le corriger : à 45
+           il passait dessous, alors que le commentaire d'Échap dans main.ts
+           affirmait le contraire. Ce qui GARANTIT qu'on ne les voit jamais
+           empilés reste l'exclusion mutuelle (chacun ferme les autres en
+           s'ouvrant) ; cet ordre-ci n'en est que la ceinture, pour que le jour
+           où un quatrième panneau arrive, la feuille dise la même chose que le
+           code. */
+        z-index: 61;
+        display: none;
+        pointer-events: none;
+      }
+      #quickmenu.ouvert {
+        display: block;
+      }
+      #quickmenu .qm-secteur {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 92px;
+        height: 52px;
+        margin: -26px 0 0 -46px;
+        padding: 0 6px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: 10px;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+        font-size: 11px;
+        line-height: 1.25;
+        color: var(--texte);
+        pointer-events: auto;
+      }
+      /* Les six positions, dans le sens horaire depuis le haut (rayon 92 px). */
+      #quickmenu .qm-secteur:nth-child(1) {
+        transform: translate(0, -92px);
+      }
+      #quickmenu .qm-secteur:nth-child(2) {
+        transform: translate(80px, -46px);
+      }
+      #quickmenu .qm-secteur:nth-child(3) {
+        transform: translate(80px, 46px);
+      }
+      #quickmenu .qm-secteur:nth-child(4) {
+        transform: translate(0, 92px);
+      }
+      #quickmenu .qm-secteur:nth-child(5) {
+        transform: translate(-80px, 46px);
+      }
+      #quickmenu .qm-secteur:nth-child(6) {
+        transform: translate(-80px, -46px);
+      }
+      #quickmenu .qm-secteur.survol {
+        background: var(--accent);
+        border-color: transparent;
+        color: #fff;
+      }
+      /* ATTÉNUÉ et non `disabled` : un bouton désactivé ne reçoit plus d'appui
+         long, et son secteur deviendrait impossible à réassigner. */
+      #quickmenu .qm-secteur.inactif {
+        opacity: 0.38;
+      }
+      #qm-choix {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform: translate(-110px, -140px);
+        width: 220px;
+        max-height: 280px;
+        overflow-y: auto;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: 10px;
+        padding: 6px;
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+        display: none;
+        pointer-events: auto;
+      }
+      #qm-choix.ouvert {
+        display: block;
+      }
+      #qm-choix button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 5px 8px;
+        font-size: 11px;
+        color: var(--texte-doux);
+        border-radius: 6px;
+      }
+      #qm-choix button:hover {
+        background: var(--surface);
+        color: var(--texte);
+      }
+      #qm-choix button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
       #debug {
         position: fixed;
         top: 52px;
@@ -1295,6 +1404,19 @@
           <canvas id="studio-pad"></canvas>
         </div>
       </div>
+    </div>
+    <!-- QuickMenu radial (vague 4, tranche 10) : SIX secteurs, écrits en dur
+         (six est la géométrie du menu, pas un réglage) et placés par la
+         feuille. src/quickmenu.ts n'y écrit que des libellés et des classes.
+         La liste de réassignation est garnie une fois à l'installation. -->
+    <div id="quickmenu">
+      <button class="qm-secteur"></button>
+      <button class="qm-secteur"></button>
+      <button class="qm-secteur"></button>
+      <button class="qm-secteur"></button>
+      <button class="qm-secteur"></button>
+      <button class="qm-secteur"></button>
+      <div id="qm-choix"></div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

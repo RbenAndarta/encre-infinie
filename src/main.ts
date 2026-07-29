@@ -25,8 +25,8 @@ import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
-import { installLayerPanel } from './layerpanel'
-import { Tools, togglePopover } from './tools'
+import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
+import { Tools, togglePopover, type ShellHooks } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
   debutTrace,
@@ -43,7 +43,16 @@ import {
   stabilizeSelfTest,
 } from './stabilize'
 import { installAide, toggleAide, closeAide } from './aide'
-import { installStudio, closeStudio, isCourbeDragging } from './brushstudio'
+import { installStudio, closeStudio, isCourbeDragging, toggleStudio } from './brushstudio'
+import {
+  ACTION_VIDE,
+  closeQuick,
+  installQuickMenu,
+  isQuickOpen,
+  relacherQuick,
+  toggleQuick,
+  type QuickAction,
+} from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
 import type { StrokeRec } from './types'
@@ -781,12 +790,13 @@ function syncSelectionBar(): void {
   selBar.style.display = want ? 'flex' : 'none'
 }
 
-tools.install(
-  () => {
-    updateEraserCursor(-100, -100)
-    if (tools.tool !== 'lasso') clearSelection()
-  },
-  {
+/**
+ * Les crochets de la coquille, NOMMÉS pour la même raison que `layerOps`
+ * (tranche 4.10) : le QuickMenu doit annuler et rétablir par le chemin qui
+ * porte DÉJÀ le verrou de geste et son message, jamais par un `history.undo()`
+ * parallèle qui l'oublierait le jour où le verrou changera.
+ */
+const shellHooks: ShellHooks = {
     // MÊME verrou de geste que le clavier (⌘Z) et que le tap 2/3 doigts :
     // ces deux boutons de la barre d'outils étaient les seules entrées à ne
     // pas le porter. Or toute la sûreté de la fusion d'historique s'en réclame
@@ -825,8 +835,11 @@ tools.install(
       toast("Terminez le geste pour changer d'outil")
       return false
     },
-  },
-)
+}
+tools.install(() => {
+  updateEraserCursor(-100, -100)
+  if (tools.tool !== 'lasso') clearSelection()
+}, shellHooks)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
@@ -3854,7 +3867,15 @@ function groupAtPosition(id: number): number | undefined {
     : undefined
 }
 
-const panel = installLayerPanel(stack, {
+/**
+ * Les opérations de calque, NOMMÉES (tranche 4.10). Elles étaient un littéral
+ * anonyme passé au panneau ; le QuickMenu doit appeler EXACTEMENT les mêmes
+ * fonctions — un second chemin vers « nouveau calque » aurait sa propre idée de
+ * l'historique, des groupes et de la persistance, et divergerait au premier
+ * correctif appliqué d'un seul côté. Nommer le littéral coûte deux lignes et
+ * ferme la question.
+ */
+const layerOps: LayerPanelHooks = {
   onAdd: () => {
     const rec = stack.addLayer()
     if (!rec) return
@@ -4194,7 +4215,8 @@ const panel = installLayerPanel(stack, {
     persist.markBackground({ ...stack.background })
     camera.dirty = true
   },
-})
+}
+const panel = installLayerPanel(stack, layerOps)
 
 /** Aperçu pendant le drag du sélecteur : compose() lit la base par frame
  * et le fond du renderer est un simple état — coût nul, rien d'invalidé. */
@@ -4432,6 +4454,140 @@ installStudio(tools, {
   closePopovers: () => togglePopover(null),
 })
 
+/**
+ * QUICKMENU RADIAL (tranche 4.10) — le CATALOGUE des actions assignables.
+ *
+ * Chaque entrée appelle un chemin DÉJÀ existant : les opérations de calque
+ * passent par `layerOps`, celui-là même que le panneau utilise, et annuler /
+ * rétablir par `shellHooks`, celui-là même que les boutons de la sidebar
+ * utilisent (verrou de geste et message compris). Aucune n'est réimplémentée
+ * ici — c'est la condition pour qu'un correctif appliqué au panneau vaille
+ * aussi pour le menu.
+ *
+ * Les six DÉFAUTS sont des opérations de CALQUE, comme chez Procreate, et pour
+ * la même raison : la valeur d'un menu radial est ce qui est autrement ENTERRÉ.
+ * Chez nous une opération de calque demande d'ouvrir un popover puis un clic
+ * droit sur une rangée ; annuler et rétablir ont déjà trois entrées chacun
+ * (⌘Z, les boutons de la sidebar, les taps 2/3 doigts). Un seul utilitaire garde
+ * donc un secteur — Annuler — parce que la main l'attend là.
+ *
+ * `actif` n'est renseigné que là où le prédicat est CERTAIN et bon marché : un
+ * secteur atténué à tort mentirait autant qu'un secteur mort.
+ *
+ * ⚠️ OÙ EST LE VERROU DE GESTE, pour qui viendra brancher une autre entrée.
+ * Les six opérations de calque n'en portent AUCUN qui leur soit propre : ni
+ * `layerOps.onAdd` ni ses voisines n'interrogent `gestureActive`, parce que
+ * leur appelant historique — le panneau, ouvert à la souris — ne pouvait pas
+ * être atteint pendant un trait. Ce qui tient cette garantie ici, c'est la
+ * MODALITÉ POINTEUR du menu : son filet de clic dehors est en phase de capture
+ * avec `preventDefault`, et les secteurs arrêtent leur propre posé — aucun
+ * `pointerdown` ne parvient donc au canvas tant que le menu est ouvert, et
+ * aucun geste ne peut démarrer sous lui. La touche `q`, elle, est refusée
+ * pendant un geste déjà en cours (cf. son gestionnaire).
+ * Conséquence à ne pas perdre : **toute entrée future qui ouvrirait ce menu
+ * sans cette modalité — un bouton de barre, un geste tactile, une commande
+ * vocale — devra réexaminer ce point**, ou porter le verrou elle-même.
+ */
+const QUICK_ACTIONS: QuickAction[] = [
+  { id: ACTION_VIDE, label: '—', hint: 'Aucune action', run: () => {} },
+  { id: 'layer-add', label: '＋ Calque', hint: 'Nouveau calque', run: () => layerOps.onAdd() },
+  {
+    id: 'layer-dup',
+    label: '⧉ Dupliquer',
+    hint: 'Dupliquer le calque actif',
+    run: () => layerOps.onDuplicate(stack.activeId),
+  },
+  {
+    id: 'layer-merge',
+    label: '⤓ Fusionner',
+    hint: 'Fusionner vers le calque du dessous',
+    run: () => layerOps.onMergeDown(stack.activeId),
+    // Le calque du FOND n'a rien en dessous — `onMergeDown` sort déjà tout
+    // seul, mais un secteur qui ne fait rien sans le dire est un secteur mort.
+    actif: () => stack.orderIndex(stack.activeId) > 0,
+  },
+  {
+    id: 'layer-clear',
+    label: '⌫ Vider',
+    hint: 'Vider le calque actif',
+    run: () => layerOps.onClear(stack.activeId),
+  },
+  {
+    id: 'layer-del',
+    label: '🗑 Supprimer',
+    hint: 'Supprimer le calque actif',
+    run: () => layerOps.onDelete(stack.activeId),
+    actif: () => stack.count() > 1,
+  },
+  {
+    id: 'layer-fill',
+    label: '▣ Remplir',
+    hint: 'Remplir le calque de la couleur courante',
+    run: () => layerOps.onFill(stack.activeId),
+  },
+  {
+    id: 'layer-alpha',
+    label: 'α Verrou alpha',
+    hint: "Alpha Lock : ne dessiner que sur l'encre existante",
+    run: () => layerOps.onAlphaLock(stack.activeId),
+  },
+  {
+    id: 'layer-solo',
+    label: '◉ Solo',
+    hint: 'Afficher ce calque seul',
+    run: () => layerOps.onSolo(stack.activeId),
+  },
+  {
+    id: 'deselect',
+    label: '⊘ Désélectionner',
+    hint: 'Abandonner la sélection',
+    run: () => clearSelection(),
+    actif: () => hasSelection(),
+  },
+  {
+    id: 'copy',
+    label: '⧉ Copier',
+    hint: 'Copier la sélection vers un nouveau calque',
+    run: () => copySelectionToNewLayer(false),
+    actif: () => hasSelection(),
+  },
+  {
+    id: 'cut',
+    label: '✂ Couper',
+    hint: 'Couper la sélection vers un nouveau calque',
+    run: () => copySelectionToNewLayer(true),
+    actif: () => hasSelection(),
+  },
+  { id: 'undo', label: '↶ Annuler', hint: 'Annuler', run: () => void shellHooks.onUndo(), actif: () => history.canUndo() },
+  { id: 'redo', label: '↷ Rétablir', hint: 'Rétablir', run: () => void shellHooks.onRedo(), actif: () => history.canRedo() },
+  { id: 'pipette', label: '⊙ Pipette', hint: 'Armer la pipette', run: () => setPipette(!pipetteArmed) },
+  {
+    id: 'lock',
+    label: '⇔ Épaisseur',
+    hint: "Verrou d'épaisseur (k)",
+    run: () => {
+      thicknessLock = !thicknessLock
+    },
+  },
+  { id: 'panel-layers', label: '≡ Calques', hint: 'Ouvrir le panneau Calques', run: () => togglePopover('calques') },
+  { id: 'panel-colors', label: '◍ Couleurs', hint: 'Ouvrir le sélecteur de couleur', run: () => togglePopover('palette') },
+  { id: 'studio', label: '✎ Studio', hint: 'Ouvrir le Studio de brosse', run: () => toggleStudio() },
+]
+
+installQuickMenu(
+  QUICK_ACTIONS,
+  ['layer-add', 'layer-dup', 'layer-merge', 'layer-clear', 'deselect', 'undo'],
+  {
+    // Les panneaux PLEINS seulement : les popovers (calques, couleur) ne
+    // recouvrent pas le centre de l'écran et il est UTILE de les voir réagir à
+    // l'action qu'on vient de lancer (un calque qui apparaît dans la liste).
+    closeOthers: () => {
+      closeAide()
+      closeStudio()
+    },
+  },
+)
+
 // Sécurités navigateur (le wheel est géré par nav.ts).
 document.addEventListener('gesturestart', (e) => e.preventDefault())
 surface.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -4553,6 +4709,24 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
   if (e.key === 'c' || e.key === 'C') togglePopover('palette')
   if (e.key === 'k') thicknessLock = !thicknessLock
+  /**
+   * `q` : QUICKMENU RADIAL (4.10). La même touche ouvre et ferme.
+   *
+   * `e.repeat` est FILTRÉ, et ce n'est pas un détail : une touche maintenue
+   * répète son `keydown` à la cadence du système, et le menu se serait ouvert
+   * et refermé plusieurs fois par seconde — c'est-à-dire que le mode « maintien
+   * + glisser + relâcher », qui est justement celui de la mémoire musculaire,
+   * n'aurait jamais pu exister.
+   *
+   * VERROUILLÉ pendant un geste, par le même prédicat que ⌘Z, les boutons
+   * Annuler/Rétablir et le changement d'outil (`gestureActive`) : ses actions
+   * mutent calques et sélection, et le refus est ANNONCÉ — une touche muette
+   * laisserait croire que le raccourci n'existe pas (règle UX de Reda).
+   */
+  if ((e.key === 'q' || e.key === 'Q') && !e.repeat) {
+    if (!isQuickOpen() && gestureActive()) toast('Terminez le geste pour ouvrir le menu')
+    else toggleQuick(true)
+  }
   // `?` : aide-mémoire des raccourcis — la même touche ouvre ET ferme.
   if (e.key === '?') toggleAide()
   // Suppr N'EST PAS verrouillé pendant un geste, contrairement à ⌘Z et ⌘X/⌘C :
@@ -4567,7 +4741,18 @@ window.addEventListener('keydown', (e) => {
     deleteSelection()
   }
   if (e.key === 'Escape') {
-    // L'aide-mémoire d'abord : Échap referme ce qui flotte PAR-DESSUS avant de
+    /**
+     * Le QuickMenu d'abord — mais l'ORDRE de ces trois lignes n'est PAS ce qui
+     * décide du comportement, et le commentaire qui prétendait le contraire
+     * était faux (il invoquait un empilement qui, à l'époque, plaçait le menu
+     * SOUS les panneaux). Ce qui décide, c'est que les trois s'excluent
+     * mutuellement : chacun ferme les deux autres en s'ouvrant, donc au plus un
+     * est ouvert quand Échap arrive, et un seul de ces trois appels peut rendre
+     * vrai. L'ordre ne survit ici que comme préférence si l'exclusion venait à
+     * être rompue.
+     */
+    if (closeQuick()) return
+    // L'aide-mémoire ensuite : Échap referme ce qui flotte PAR-DESSUS avant de
     // toucher au document (`closeAide` dit s'il avait quelque chose à fermer).
     if (closeAide()) return
     // Puis le Brush Studio, même règle : un panneau modal se referme AVANT que
@@ -4579,6 +4764,22 @@ window.addEventListener('keydown', (e) => {
     // popover qui porte son bouton vient justement de se refermer.
     if (pipetteArmed) setPipette(false)
   }
+})
+
+/**
+ * Relâché de `q` — la seconde moitié de la sémantique du QuickMenu : au-delà de
+ * son seuil, un MAINTIEN valide le secteur survolé (mémoire musculaire) ; en
+ * deçà, c'était un tap et le menu reste ouvert jusqu'au choix.
+ *
+ * Aucun filtre de champ de saisie ICI, et la raison n'est pas locale : c'est le
+ * `keydown` plus haut qui est déjà écarté par la garde INPUT/SELECT/TEXTAREA,
+ * si bien qu'un `q` tapé dans un renommage de calque n'ouvre rien — `ouvert`
+ * reste faux et `ouvertA` nul, et `relacherQuick` sort sur ces deux-là. La
+ * propriété tient donc par le gestionnaire d'à côté ; si sa garde bougeait, ce
+ * relâché-ci n'aurait plus rien pour le protéger.
+ */
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'q' || e.key === 'Q') relacherQuick()
 })
 
 // Hook de dev (tests automatisés, inspection console).

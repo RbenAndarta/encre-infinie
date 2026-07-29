@@ -39,6 +39,7 @@
  */
 
 import { closeAide } from './aide'
+import { closeQuick } from './quickmenu'
 
 /**
  * REPOS D'UN GESTE DE RÉGLAGE — le seul endroit d'où les réglages d'entrée
@@ -276,6 +277,12 @@ export function toggleStudio(): void {
   // ÉVALUATION : les deux fonctions sont des déclarations, donc hoistées, et
   // seules des touches ou des clics les atteignent.
   closeAide()
+  // Même doctrine pour le QuickMenu (4.10) : celui qui s'ouvre ferme les
+  // autres. Le Studio n'a pas de raccourci clavier aujourd'hui — donc tout
+  // chemin qui l'ouvre passe par un clic, que le filet du menu intercepte
+  // déjà — mais faire dépendre l'exclusion de cet accident-là serait la
+  // laisser tomber le jour où le Studio prendra une touche.
+  closeQuick()
   hooks?.closePopovers()
   // APRÈS la fermeture des popovers : le bloc d'essai se mesure sur un layout
   // définitif (les popovers sont en `position: fixed`, mais on ne fait pas

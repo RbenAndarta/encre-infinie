@@ -11,6 +11,7 @@
  */
 
 import { closeStudio } from './brushstudio'
+import { closeQuick } from './quickmenu'
 
 let el: HTMLDivElement | null = null
 /** Miroir de la classe `ouvert`, tenu ICI : le filtre du clic dehors s'exécute
@@ -35,6 +36,14 @@ export function toggleAide(): void {
   // indicateur. Cycle d'imports assumé et sûr : rien n'est appelé pendant
   // l'évaluation des modules, les deux fonctions sont hoistées.
   closeStudio()
+  // Et le QuickMenu (4.10), qui n'est pas un panneau plein mais obéit à la
+  // même doctrine : celui qui s'ouvre ferme les autres. C'était le SEUL trou
+  // de l'exclusion — le menu ouvert au TAP survit à un clic (il n'y en a pas)
+  // et `?` l'aurait donc recouvert d'une aide, laissant un menu vivant mais
+  // invisible sous elle : Échap fermait alors le menu que personne ne voyait,
+  // et il en fallait un second pour l'aide. `quickmenu.ts` n'importe rien
+  // d'ici : aucun cycle.
+  closeQuick()
   ouvert = true
   el.classList.add('ouvert')
 }

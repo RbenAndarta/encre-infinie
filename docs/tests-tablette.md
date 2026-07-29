@@ -47,3 +47,25 @@ deux vrais doigts. Ce sont les plus importants de la liste.
 - **Pression au premier trait** : bug signalé sur Wacom (leçon n°18),
   jamais reproduit proprement. Voir s'il existe aussi sur tablette.
 - **Tilt / azimut** (vague 4.7, pas encore implémenté).
+
+## 5. QuickMenu — le SECOND déclencheur (vague 4, tranche 10)
+
+Le menu radial s'ouvre par la touche `q` (voir `docs/tests-vague4.md`
+§ tranche 10 pour le pourquoi de ce choix). Sur une machine SANS clavier, il
+lui faut un geste, et le candidat est le **tap à QUATRE doigts** :
+`nav.ts` compte déjà les doigts (`tapMax`) et 4 est libre — aujourd'hui il
+retombe sur « rétablir », qui appartient au tap à trois.
+
+Ce n'est PAS implémenté, et volontairement : un tap à quatre doigts n'existe
+pas sur la machine qui sert de juge (MacBook + Wacom — un tap de trackpad
+n'est pas un événement tactile sur le canvas). Le livrer aurait été livrer
+une fonctionnalité que personne ne pouvait juger.
+
+À tester le jour où une tablette tactile est de la partie :
+- le tap à 4 doigts ouvre le menu ; le tap à 3 doigts continue de rétablir ;
+- le menu s'ouvre-t-il au bon endroit ? (il est au CENTRE de l'écran — au
+  doigt, faut-il qu'il vienne sous la main comme chez Procreate ?) ;
+- « maintenir + glisser + relâcher » au doigt : le secteur sous le doigt
+  s'allume-t-il, et le relâché le valide-t-il ?
+- l'appui long sur un secteur (réassignation) ne se confond-il pas avec le
+  maintien d'ouverture ?

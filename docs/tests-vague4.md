@@ -658,3 +658,70 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     `rgb(42,42,46)` des deux côtés). C'est antérieur à cette tranche. La rangée
     Mémoire, elle, écrit sa teinte d'activité directement, donc elle se voit
     (`rgb(47,110,224)`).
+
+## Tranche 10 — QuickMenu radial (touche `q`)
+
+> **Le menu à six secteurs de Procreate**, transposé. Chez eux il s'ouvre par un
+> geste tactile ou par `Espace` ; un tap le laisse ouvert jusqu'au choix, un
+> maintien suivi d'un glisser le fait choisir au relâché (c'est ce second mode
+> qui construit la mémoire musculaire). Six actions, réassignables par appui
+> long, et des profils multiples.
+>
+> **Pourquoi `q` et pas autre chose.** `Espace` est pris par le pan depuis
+> l'étape 2. L'**appui long à un doigt** est écarté pour une raison de fond : un
+> doigt, chez nous, DESSINE, et un geste humain démarre lentement (leçon n°59) —
+> un départ de trait posé est exactement un appui long. On ne met pas un menu
+> sur le chemin du trait. Le **tap à quatre doigts** est techniquement à portée
+> (`nav.ts` compte déjà les doigts) mais il n'existe pas sur ta machine : un tap
+> de trackpad n'est pas un événement tactile sur le canvas. Le livrer aurait été
+> livrer une fonctionnalité que tu ne peux pas juger — il est consigné dans
+> `docs/tests-tablette.md` comme second déclencheur.
+>
+> **Position FIXE, au centre.** Chez eux le menu s'ouvre sous le doigt parce que
+> c'est le doigt qui l'appelle. Notre déclencheur est une touche : il n'y a pas
+> de position naturelle, et aller chercher celle du pointeur aurait demandé de
+> le suivre à chaque `pointermove` — du travail sur le chemin du trait, pour un
+> menu. Effet de bord plutôt heureux : « en haut = nouveau calque » devient une
+> position ABSOLUE, ce qui est meilleur pour la mémoire musculaire.
+
+1. **Ouvrir.** Tape `q`. Six secteurs apparaissent au centre : Nouveau calque,
+   Dupliquer, Fusionner, Vider, Désélectionner, Annuler.
+2. **Les cinq sorties**, toutes à vérifier (règle UX : jamais d'état sans
+   sortie) : `q` de nouveau, **Échap**, un **clic dehors**, le **choix d'une
+   action**, et un changement d'onglet. Le clic qui referme ne doit **pas**
+   déposer un trait sous le menu.
+3. **Le mode MÉMOIRE MUSCULAIRE, c'est celui-là qu'il faut sentir.** Maintiens
+   `q`, glisse la pointe sur un secteur (il s'allume), relâche `q` : l'action
+   part. C'est le geste que Procreate cherche à installer — dis-moi s'il tombe
+   sous la main ou s'il faut changer le seuil (250 ms aujourd'hui).
+4. **Le mode TAP.** Tape `q` brièvement : le menu RESTE, tu choisis au clic.
+   Un `q` bref ne doit jamais valider tout seul ce que la souris survole.
+5. **Les six actions font leur effet** : crée, duplique, fusionne, vide, annule.
+   Le menu se referme sur le choix.
+6. **Les secteurs indisponibles sont ATTÉNUÉS** (Fusionner sur le calque du
+   fond, Désélectionner sans sélection, Annuler sans historique) et ne font
+   rien. Ils restent réassignables — c'est voulu : un bouton vraiment désactivé
+   ne recevrait plus l'appui long, et son secteur serait perdu à jamais.
+7. **Réassigner.** Appui long (~½ s) sur un secteur → la liste des **19
+   actions** disponibles. Choisis-en une : le secteur change, et ça survit au
+   rechargement. Vérifie que l'appui long ne DÉCLENCHE pas, en plus, l'action
+   du secteur.
+8. **Pendant un trait, `q` est refusé et le dit** (« Terminez le geste pour
+   ouvrir le menu ») — même verrou que ⌘Z et le changement d'outil.
+9. **`q` dans un champ de saisie** (renommer un calque) n'ouvre rien.
+10. **À juger, et c'est le cœur du gate :**
+    - Les **six défauts sont-ils les bons ?** J'ai mis des opérations de CALQUE
+      parce que c'est ce qui est enterré chez nous (popover + clic droit), et
+      c'est aussi le choix de Procreate. Undo/redo ont déjà trois entrées
+      chacun (⌘Z, la sidebar, les taps 2/3 doigts) — je n'en ai gardé qu'un.
+      Tout est réassignable : mets-y ce que ta main réclame et dis-le-moi.
+    - **`q` est-il la bonne touche ?** Elle est libre et mnémonique, mais c'est
+      ta main qui tranche.
+    - **Faut-il aussi un bouton dans la barre** (pour l'atteindre à la souris,
+      sans clavier) ? Pas fait — je ne voulais pas charger la barre haute sans
+      ton avis.
+11. **Ce qui N'EST PAS fait, et pourquoi.** Les **profils multiples** de
+    Procreate (plusieurs configurations de six, nommées) : écartés, même
+    raisonnement que les sets de brosses de la tranche 9 — ils servent qui a
+    déjà plusieurs configurations, et nous en avons une. À rouvrir si tu te
+    surprends à vouloir deux jeux.
