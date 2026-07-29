@@ -333,9 +333,14 @@ surtout la MAIN sur le panneau, et le point 1 est celui qui compte.
 > un CHOIX : chez Procreate, les raccourcis d'une palette adressent la palette
 > courante. Deux lectures défendables — « 1-6 = mes six couleurs, toujours les
 > mêmes, où que je sois » contre « 1-6 = les six premières de ce que je regarde ».
-> *Ce qu'on fera de la réponse :* si tu veux la palette active, c'est une ligne
-> (`paletteActive().swatches[i]`, avec repli sur la couleur fixe quand la palette
-> en compte moins de six — sinon une palette courte rendrait des touches mortes).
+> **Mis à jour par la tranche 8** : la palette fixe n'est plus fixe dans le
+> temps — elle est FOURNIE PAR LE THÈME, donc les touches 1-6 changent quand tu
+> changes de thème (sur Carbon, `1` donne son blanc). L'énoncé devient donc :
+> « 1-6 = les six couleurs du THÈME » contre « 1-6 = les six premières de la
+> palette active ». *Ce qu'on fera de la réponse :* si tu veux la palette active,
+> c'est une ligne (`paletteActive().swatches[i]`, avec repli sur la couleur du
+> thème quand la palette en compte moins de six — sinon une palette courte
+> rendrait des touches mortes).
 
 > **Défaut PRÉ-EXISTANT nommé, et FERMÉ pour la suite** : jusqu'ici, la 13ᵉ
 > pastille perso **jetait la plus ancienne SANS le dire** (`customColors.shift()`,
@@ -385,7 +390,137 @@ surtout la MAIN sur le panneau, et le point 1 est celui qui compte.
 
 ## Tranche 7 — Panneau détachable (Color Companion)
 
-<!-- à remplir au commit de la tranche -->
+1. **LE NEUTRE — ne pas ouvrir le panneau.** Dessiner deux minutes : rien ne doit
+   avoir bougé. *Mesuré :* empreintes de points ET de pixels **bit-identiques**
+   aux références, dans les trois modes.
+2. **Détacher.** Le bouton `⇱` en haut à droite de l'en-tête sort le panneau en
+   fenêtre flottante ; sa barre grise porte « Couleurs » et un ✕ qui le rattache.
+   Le dock disparaît pendant ce temps — il n'y a qu'UN panneau, jamais deux.
+   *Mesuré :* un seul `#selecteur-couleur` dans la page à chaque étape.
+3. **La déplacer.** Glisser la barre grise : la fenêtre suit. Puis les gestes qui
+   ont déjà cassé ailleurs — relâcher hors de l'écran, quitter l'onglet du
+   navigateur en plein glissement, poser un second doigt : après chacun, bouger
+   la souris **sans rien presser** ; la fenêtre ne doit PLUS bouger. *Mesuré :*
+   les trois sorties (relâcher, annulation de pointeur, perte de focus) arrêtent
+   le suivi ; un second doigt ne vole pas le geste.
+4. **La révéler.** Fenêtre détachée, presser `C` (ou le bouton de la barre, ou
+   « ◍ Couleurs » du QuickMenu) : elle se ferme, puis se rouvre **là où elle
+   était**. Jamais un second panneau dans le dock.
+5. **Elle reste pendant qu'on travaille.** Ouvrir le panneau Calques : la fenêtre
+   couleur **ne se ferme plus** (c'est le sens d'un « compagnon »). **Échap ferme
+   tout**, elle comprise — l'exception ne vaut que pour l'ouverture d'un autre
+   panneau.
+6. **Elle ne coûte rien.** Dessiner avec la fenêtre ouverte à côté : le trait doit
+   être exactement comme d'habitude. *Mesuré :* **0 appel de dessin** du panneau
+   pendant un tracé (contre-preuve : 1 484 pendant un glissement dans le
+   panneau).
+7. **Elle revient toujours dans l'écran.** Déplacer la fenêtre, recharger : elle
+   est au même endroit. *Mesuré :* une position mémorisée à 5 000 × 5 000 est
+   **recadrée** dans la fenêtre courante (1 028 × 304 sur 1 280 × 800, bord bas à
+   792) et la clé est RÉPARÉE, pas seulement rattrapée à l'affichage. Une clé
+   illisible laisse simplement le panneau dans son dock.
+
+> **Divergence assumée (1) — ce n'est pas un troisième panneau.** La fenêtre ne
+> duplique rien : c'est le MÊME sous-arbre qui change de parent. C'est ce qui
+> rend « deux panneaux couleur » structurellement impossible, plutôt que garanti
+> par une vérification. Conséquence assumée : le dock et la fenêtre ne peuvent
+> pas être visibles en même temps.
+
+> **Divergence assumée (2) — l'exclusivité des popovers a une exception.** Un
+> panneau DÉTACHÉ n'est plus refermé par l'ouverture d'un autre. Échap, lui,
+> ferme toujours tout. Sans cette exception, un compagnon qui disparaît dès
+> qu'on ouvre les calques ne servirait à rien ; avec elle, deux panneaux peuvent
+> être ouverts en même temps, ce qui n'était jamais arrivé dans ce projet.
+
+> **Note d'architecture (à ne pas faire à tort)** : la factorisation d'un
+> gestionnaire de fenêtres commun avec l'aide-mémoire et le Studio ne se
+> déclenche PAS ici. Ces deux-là sont des panneaux plein écran avec leur propre
+> cycle ; le compagnon ne fait que changer de parent et n'a rien à partager avec
+> eux. Le dire évite de le refactorer un jour « pour uniformiser ».
+
+## Tranche 8 — Les 6 thèmes de canvas EP
+
+1. **LE NEUTRE** — voir le point 1 de la tranche 7 : identique, trois modes.
+   Et **un document neuf est déjà en Whiteboard** : ce thème EST l'état d'origine
+   du projet (papier `#f7f5f0`, encre `#1c1c1e`, les six couleurs actuelles), donc
+   rien ne change tant qu'on ne choisit rien.
+2. **Six vignettes en haut de l'onglet Palettes** : Whiteboard · Carbon · Chill ·
+   Warm · Chalkboard · Blueprint. Chacune montre son fond et trois de ses
+   couleurs — un nom seul aurait obligé à essayer pour voir. La ligne dessous
+   nomme le thème courant.
+3. **Choisir Carbon (sombre).** Le fond devient charbon, les six pastilles et les
+   **touches 1-6** deviennent celles de Carbon, et la couleur courante devient
+   son encre CLAIRE — sinon le premier trait serait invisible sur du noir.
+   *Prouvé dans le code par `__encre.themes()` : les 6 thèmes ont un contraste de
+   luminance de 0,77 à 0,90 entre encre et fond ; contre-preuve à 3 échecs quand
+   on noircit l'encre des thèmes sombres.*
+4. **TES TRAITS NE CHANGENT JAMAIS.** Dessiner, puis changer de thème : la
+   couleur des traits posés est exactement la même. *Mesuré deux fois — sur le
+   DOCUMENT (empreinte des points et des couleurs : `2ef50ec7` avant et après) et
+   au PIXEL sur l'encre (2 474 px opaques, empreinte `4e2263a9` avant et après).*
+5. **Re-taper le thème courant ne coûte RIEN.** *Mesuré : 0 recuisson du champ
+   lointain (contre-preuve : un thème différent en déclenche 1), et le bandeau
+   dit « déjà en place, rien à changer ».*
+6. **Le fond changé à la main se voit.** Passer par Calques → « Fond de canvas »
+   et choisir autre chose : la vignette du thème se désélectionne et la ligne dit
+   « modifié à la main ». Re-taper la vignette rétablit le fond. *(La palette
+   « Défaut » ne peut pas dériver — elle est fixe — et l'encre courante est
+   exclue de la comparaison : c'est la couleur de brosse, elle change à chaque
+   geste.)*
+7. **Tes palettes perso ne bougent pas.** Créer une palette, y ranger deux
+   couleurs, changer de thème : la liste et le fichier de palettes sont
+   **inchangés octet pour octet**.
+8. **Le thème survit au rechargement**, et **ne recuit rien au démarrage** : le
+   fond restauré est déjà la vérité du document. *Mesuré : 0 recuisson au
+   chargement, et les six pastilles portent bien les couleurs du thème mémorisé
+   dès le premier affichage.*
+
+> **Divergence assumée (1) — les six jeux de couleurs sont les NÔTRES.** La
+> source EP donne les six NOMS et la règle (« change fond et palettes par défaut,
+> pas les traits existants ») mais **aucune valeur hexadécimale**. Chaque thème
+> est donc une interprétation : Carbon `#16161a`, Chill `#eaf1f6`, Warm
+> `#f7efe2`, Chalkboard `#24352c`, Blueprint `#10335c`, Whiteboard = notre papier
+> d'origine. À juger à l'œil — c'est le genre de choix qui ne se prouve pas.
+
+> **Divergence assumée (2) — choisir un thème change la couleur COURANTE.** EP ne
+> parle que du fond et des palettes par défaut. Nous posons aussi l'encre du
+> thème, parce qu'un thème sombre laissé avec l'encre noire rendrait le premier
+> trait invisible (leçon n°64). Le bandeau nomme les trois parties qui ont bougé.
+
+> **Divergence assumée (3) — « Custom » n'est pas un bouton.** Chez EP c'est un
+> septième thème à couleur libre. Chez nous l'état libre EXISTE déjà : c'est
+> « modifié à la main » (ou « libre » avant tout choix), atteint en changeant le
+> fond. Un bouton « Custom » qui ne ferait rien de plus aurait été un état sans
+> effet observable.
+
+> **Divergence assumée (4) — le thème est persisté en `localStorage`, pas en meta
+> IndexedDB.** Le plan disait « à côté de `background` ». Mais la palette
+> « Défaut » doit exister AVANT le premier affichage du panneau, et IndexedDB est
+> asynchrone : un thème lu après coup aurait fait sauter les six pastilles et les
+> touches 1-6 une fraction de seconde après le chargement. Le FOND, lui — la
+> partie qui appartient vraiment au document — reste persisté là où il l'a
+> toujours été.
+
+> **LE COÛT MOTEUR, chiffré (la seule tranche de la vague qui touche le
+> moteur)** : changer de thème change le fond, et l'encre translucide est
+> pré-mélangée au fond dans les tuiles cuites (`mixToBg`) — tout le champ
+> lointain se recuit. *Mesuré sur `?seed=8000` (8 000 traits) en vue dézoomée à
+> ×0,02 : **1 recuisson, 18 frames pilotées jusqu'à stabilité (≈ 300 ms à 60 fps ;
+> 764 ms de temps mural sous rasterisation logicielle, qui majore beaucoup un
+> vrai GPU)**, avec **une frame quasi vide au tout début** puis un remplissage
+> progressif (65 %, 92 %, 100 % de l'encre aux frames 2, 4 et 10).* **A/B
+> décisif** : le MÊME changement de fond fait à la main par la rangée « Fond de
+> canvas » coûte **exactement pareil** (1 recuisson, 18 frames, même frame vide).
+> Le clignotement n'est donc PAS un défaut de cette tranche : c'est le coût du
+> changement de fond, validé en 3B.2, que les thèmes rendent simplement plus
+> facile à déclencher. À juger : est-ce acceptable sur un document chargé, ou
+> faut-il une transition ?
+
+> **Réserve (le banc ne peut pas tout dire)** : en mode `?seed=`, la persistance
+> du document est désactivée — le fond n'est donc pas restauré au rechargement,
+> et le thème mémorisé s'affiche alors comme « modifié à la main ». Sur le vrai
+> canvas, le fond EST restauré et le thème se rouvre intact. Ça ne se vérifie que
+> chez toi.
 
 ## Tranche 8 — Les 6 thèmes de canvas EP
 

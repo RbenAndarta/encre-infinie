@@ -16,6 +16,7 @@
  */
 
 import { installRowDrag } from './rowdrag'
+import { setPopoverFlottant } from './tools'
 
 export const COULEURS = [
   '#1c1c1e', // encre
@@ -36,6 +37,14 @@ const LS_KEY = 'encre-palette-v1'
 /** Palettes v2 : des palettes NOMMÉES de swatches, la palette active, et les
  * noms donnés aux couleurs. Écrite seule ; lue avec v1 en repli. */
 const LS_PALETTES = 'encre-palettes-v2'
+/** Fenêtre flottante (T7) : détachée ou non, et où. Clé à part des autres —
+ * une position illisible ne doit emporter ni les palettes ni l'onglet actif. */
+const LS_FENETRE = 'encre-couleur-fenetre-v1'
+/** Thème de canvas courant (T8) : un identifiant, rien d'autre. Le fond réel
+ * reste persisté avec le document (meta `background`) — cette clé ne dit que
+ * QUEL thème a été choisi, pour que la palette « Défaut » existe dès le premier
+ * affichage (voir `themeId`). */
+const LS_THEME = 'encre-theme-v1'
 /** Préférences d'INTERFACE du panneau (onglet actif). Séparée de la palette :
  * perdre l'une ne doit pas emporter l'autre. Lecture DÉFENSIVE — un onglet
  * inconnu ou une entrée illisible retombe sur la première vue enregistrée. */
@@ -103,12 +112,15 @@ export interface ModelePalettes {
 const ID_DEFAUT = 'defaut'
 
 /** Les six pastilles rapides (touches 1-6) SONT la palette par défaut. Elle est
- * fabriquée à chaque appel : personne ne peut la muter par mégarde. */
-const paletteDefaut = (): PaletteRec => ({
+ * fabriquée à chaque appel : personne ne peut la muter par mégarde. Ses couleurs
+ * viennent du THÈME (T8) — c'est le sens de « le thème fournit les palettes par
+ * défaut » ; elles ne sont donc jamais persistées, et changer de thème n'a
+ * aucune donnée à migrer. */
+const paletteDefaut = (couleurs: readonly string[] = COULEURS): PaletteRec => ({
   id: ID_DEFAUT,
   nom: 'Défaut',
   fixe: true,
-  swatches: COULEURS.map((hex) => ({ hex })),
+  swatches: couleurs.map((hex) => ({ hex })),
 })
 
 const hexNormalise = (v: unknown): string | null => {
@@ -133,6 +145,8 @@ const hexNormalise = (v: unknown): string | null => {
 export function lirePalettes(
   brutV2: string | null,
   brutV1: string | null,
+  /** Couleurs de la palette FIXE — fournies par le thème (T8). */
+  couleursDefaut: readonly string[] = COULEURS,
 ): { modele: ModelePalettes; source: 'v2' | 'v1' | 'defaut'; v2Illisible: boolean } {
   const depuisV2 = (): ModelePalettes | null => {
     if (brutV2 === null) return null
@@ -188,7 +202,7 @@ export function lirePalettes(
   const v2 = depuisV2()
   if (v2) {
     return {
-      modele: { ...v2, palettes: [paletteDefaut(), ...v2.palettes] },
+      modele: { ...v2, palettes: [paletteDefaut(couleursDefaut), ...v2.palettes] },
       source: 'v2',
       v2Illisible: false,
     }
@@ -211,13 +225,13 @@ export function lirePalettes(
       swatches: v1.map((hex) => ({ hex })),
     }
     return {
-      modele: { palettes: [paletteDefaut(), perso], activeId: perso.id },
+      modele: { palettes: [paletteDefaut(couleursDefaut), perso], activeId: perso.id },
       source: 'v1',
       v2Illisible,
     }
   }
   return {
-    modele: { palettes: [paletteDefaut()], activeId: ID_DEFAUT },
+    modele: { palettes: [paletteDefaut(couleursDefaut)], activeId: ID_DEFAUT },
     source: 'defaut',
     v2Illisible,
   }
@@ -369,6 +383,131 @@ export function palettesMigrationSelfTest(saboter = 0): {
         hexs(modele, 0).join(',') === COULEURS.join(','),
       `entrées defaut=${defauts.length}`,
     )
+  }
+  return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
+}
+
+// ——— thèmes de canvas (T8) ———
+
+/**
+ * Un thème = un fond, six couleurs par défaut (la palette « Défaut », donc les
+ * touches 1-6), et une encre par défaut. La source d'Endless Paper
+ * (`analyse-endlesspaper-app.md:172-174`) donne les NOMS et la RÈGLE — « change
+ * fond et palettes par défaut, PAS les traits existants » — mais AUCUNE valeur
+ * hexadécimale : les six jeux ci-dessous sont les NÔTRES, dérivés des noms.
+ * Divergence à faire trancher à l'œil.
+ *
+ * `Whiteboard` est EXACTEMENT l'état par défaut du projet (papier `#f7f5f0`,
+ * encre `#1c1c1e`, les six `COULEURS`) : un document neuf est donc déjà dans un
+ * thème, personne n'a rien à migrer, et l'appliquer ne recuit rien.
+ *
+ * Invariant vérifié par `themesSelfTest` : un thème SOMBRE fournit une encre
+ * CLAIRE. Sans ça, le premier trait posé après un changement de thème serait
+ * invisible, et un échec indiscernable d'un succès (leçon n°64).
+ */
+export interface ThemeCanvas {
+  id: string
+  nom: string
+  fond: string
+  encre: string
+  palette: readonly string[]
+}
+
+export const THEMES: readonly ThemeCanvas[] = [
+  {
+    id: 'whiteboard',
+    nom: 'Whiteboard',
+    fond: '#f7f5f0',
+    encre: COULEURS[0],
+    palette: COULEURS,
+  },
+  {
+    id: 'carbon',
+    nom: 'Carbon',
+    fond: '#16161a',
+    encre: '#f2f2f5',
+    palette: ['#f2f2f5', '#ffb020', '#35c8e0', '#ff5c8a', '#9bd94a', '#6f6f7a'],
+  },
+  {
+    id: 'chill',
+    nom: 'Chill',
+    fond: '#eaf1f6',
+    encre: '#22333f',
+    palette: ['#22333f', '#2f7fb5', '#46b3a6', '#7d8fa8', '#c96f6f', '#f0b429'],
+  },
+  {
+    id: 'warm',
+    nom: 'Warm',
+    fond: '#f7efe2',
+    encre: '#3a2f26',
+    palette: ['#3a2f26', '#c1502e', '#d9884a', '#8a6a3f', '#6b8e4e', '#b23a48'],
+  },
+  {
+    id: 'chalkboard',
+    nom: 'Chalkboard',
+    fond: '#24352c',
+    encre: '#f3f1e7',
+    palette: ['#f3f1e7', '#ffd9a0', '#a8d8ff', '#ffb3c6', '#b8e986', '#dcd0ff'],
+  },
+  {
+    id: 'blueprint',
+    nom: 'Blueprint',
+    fond: '#10335c',
+    encre: '#dfe9f5',
+    palette: ['#dfe9f5', '#7fb3ff', '#a8c8e8', '#ffd166', '#9ad1c0', '#ef8a7a'],
+  },
+]
+
+/** Luminance relative sRGB (WCAG) — la même formule que partout ailleurs dans
+ * l'industrie, écrite ici parce qu'elle sert de CRITÈRE et pas de décoration. */
+function luminance(hex: string): number {
+  const hsv = hexToHsv(hex)
+  if (hsv === null) return 0
+  const [r, g, b] = hsvToRgb(hsv[0], hsv[1], hsv[2]).map((c) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }) as [number, number, number]
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/**
+ * Auto-test des thèmes (T8). Il ne vérifie pas des goûts — il vérifie
+ * l'invariant qui rend un thème UTILISABLE : l'encre par défaut doit trancher
+ * sur le fond, sinon le premier trait est invisible (leçon n°64). Six couleurs
+ * exactement, toutes lisibles, et un contraste d'au moins 0,35 de luminance.
+ * `saboter = 1` met une encre noire sur le thème sombre : la vérification DOIT
+ * crier (leçon n°75, temps 1).
+ */
+export function themesSelfTest(saboter = 0): {
+  saboter: number
+  total: number
+  echecs: number
+  details: Array<{ theme: string; contraste: number; ok: boolean; dit: string }>
+} {
+  const details: Array<{ theme: string; contraste: number; ok: boolean; dit: string }> = []
+  for (const t of THEMES) {
+    const encre = saboter === 1 && luminance(t.fond) < 0.25 ? '#000000' : t.encre
+    const contraste = Math.abs(luminance(encre) - luminance(t.fond))
+    // Tous les littéraux en MINUSCULES, dérivé de la structure et non
+    // réénuméré (leçon n°79) : les comparaisons de `appliquerTheme` normalisent
+    // les deux côtés, mais un thème écrit en majuscules rendrait le no-op
+    // dépendant d'un détail d'écriture — autant l'interdire ici, une fois.
+    const casseOk = [t.fond, t.encre, ...t.palette].every((h) => h === h.toLowerCase())
+    const hexOk =
+      casseOk &&
+      hexToHsv(t.fond) !== null &&
+      hexToHsv(encre) !== null &&
+      t.palette.length === 6 &&
+      t.palette.every((h) => hexToHsv(h) !== null)
+    details.push({
+      theme: t.nom,
+      contraste: +contraste.toFixed(3),
+      ok: hexOk && contraste >= 0.35,
+      dit:
+        `fond ${t.fond} (L=${luminance(t.fond).toFixed(3)}) · encre ${encre} ` +
+        `(L=${luminance(encre).toFixed(3)}) · ${t.palette.length} couleurs` +
+        (casseOk ? '' : ' · LITTÉRAL EN MAJUSCULES'),
+    })
   }
   return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
 }
@@ -677,6 +816,13 @@ export function installPalette(
    * `main.ts` porte SON minuteur, et un second minuteur sur le même élément
    * éteindrait le message de l'autre au milieu. */
   toast: (msg: string) => void,
+  /**
+   * Le FOND de canvas (T8), injecté comme le reste : ce module ne connaît ni la
+   * pile de calques, ni les tuiles, ni la persistance. `poser` est le chemin
+   * ENGAGÉ (`commitBackgroundColor`) — celui qui recuit le champ lointain ;
+   * il n'est appelé que sur un choix de thème, jamais par un aperçu.
+   */
+  fond: { lire: () => string; poser: (hex: string) => void },
 ): PaletteApi {
   const host = document.getElementById('palette') as HTMLDivElement
   let current: string = COULEURS[0]
@@ -697,6 +843,29 @@ export function installPalette(
    * banc et au dossier : dire d'OÙ vient ce qu'on affiche, plutôt que de le
    * deviner d'une longueur de liste.
    */
+  /**
+   * Thème de canvas COURANT (T8) : un CHOIX mémorisé, pas une valeur dérivée.
+   * Le déduire de l'état aurait fait clignoter l'indicateur au premier coup de
+   * pinceau — l'encre courante est justement ce que l'utilisateur change tout le
+   * temps. Ce qui se DÉRIVE, c'est « le thème est-il encore respecté », et
+   * seulement sur le FOND (voir `themeModifie`).
+   *
+   * Persisté en `localStorage` et non en meta IndexedDB comme le fond, et c'est
+   * une divergence assumée avec le plan : la palette « Défaut » doit exister
+   * AVANT le premier affichage du panneau, or IndexedDB est asynchrone — un
+   * thème lu après coup aurait fait sauter les six pastilles et les touches 1-6
+   * une fraction de seconde après le chargement. Le fond, lui, reste persisté là
+   * où il l'a toujours été : c'est la partie qui appartient au document.
+   */
+  let themeId: string | null = null
+  try {
+    const brut = localStorage.getItem(LS_THEME)
+    if (brut !== null && THEMES.some((t) => t.id === brut)) themeId = brut
+  } catch {
+    // stockage indisponible : on démarre sans thème mémorisé
+  }
+  const themeCourant = (): ThemeCanvas | null => THEMES.find((t) => t.id === themeId) ?? null
+
   let palettes: PaletteRec[] = []
   let activePaletteId = ID_DEFAUT
   let sourcePalettes: 'v2' | 'v1' | 'defaut' = 'defaut'
@@ -736,7 +905,7 @@ export function installPalette(
     } catch {
       // stockage indisponible : on démarre sur la palette par défaut
     }
-    const lu = lirePalettes(brutV2, brutV1)
+    const lu = lirePalettes(brutV2, brutV1, themeCourant()?.palette ?? COULEURS)
     palettes = lu.modele.palettes
     activePaletteId = lu.modele.activeId
     sourcePalettes = lu.source
@@ -797,9 +966,15 @@ export function installPalette(
   const rangeeCarres = document.createElement('div')
   rangeeCarres.className = 'cc-carres'
   rangeeCarres.append(pairePS, paire)
+  /** Détacher (T7) : le panneau part en fenêtre flottante. Le bouton vit dans
+   * l'en-tête, présent sur tous les onglets ; son jumeau de retour est le ✕ de
+   * la barre de la fenêtre. */
+  const btnDetacher = document.createElement('button')
+  btnDetacher.className = 'cc-detacher'
+  btnDetacher.textContent = '⇱'
   const entete = document.createElement('div')
   entete.className = 'cc-entete'
-  entete.append(rangeeCarres, hexInput)
+  entete.append(rangeeCarres, hexInput, btnDetacher)
 
   const vueHost = document.createElement('div')
   vueHost.className = 'cc-vue'
@@ -839,6 +1014,173 @@ export function installPalette(
   // Ordre Procreate : en-tête, vue, palette en pied (visible quel que soit
   // l'onglet), barre d'onglets tout en bas.
   pop.append(entete, vueHost, histBarre, histHost, pied, ongletsHost)
+
+  // ——— Color Companion (T7) : la fenêtre flottante ———
+  //
+  // Ce n'est PAS un troisième panneau plein écran : c'est le MÊME sous-arbre
+  // (`pop`) déplacé entre deux hôtes — le dock `#palette` et cette fenêtre. Un
+  // second exemplaire aurait été deux vérités pour une seule couleur ; ici il
+  // n'y a structurellement qu'un `#selecteur-couleur` dans le document, et
+  // « révéler » ne peut donc pas dupliquer quoi que ce soit. La factorisation
+  // d'un gestionnaire de fenêtres commun (aide, Studio) ne se déclenche PAS ici,
+  // et c'est dit pour qu'on ne la fasse pas à tort : elle n'aurait rien à
+  // partager avec un panneau qui ne fait que changer de parent.
+  //
+  // FRÈRE de `#palette` (tous deux enfants directs de `body`, `position: fixed`),
+  // jamais un enfant de la surface de dessin, et aucun écouteur posé sur elle.
+  const fenetre = document.createElement('div')
+  fenetre.id = 'couleur-fenetre'
+  fenetre.style.display = 'none'
+  const barreFenetre = document.createElement('div')
+  barreFenetre.className = 'cf-barre'
+  const barreTitre = document.createElement('span')
+  barreTitre.textContent = 'Couleurs'
+  const btnDock = document.createElement('button')
+  btnDock.textContent = '✕'
+  btnDock.title = 'Rattacher le panneau à la barre'
+  barreFenetre.append(barreTitre, btnDock)
+  barreFenetre.title = 'Glisser pour déplacer la fenêtre'
+  fenetre.appendChild(barreFenetre)
+  document.body.appendChild(fenetre)
+
+  let detache = false
+  let fenX = 0
+  let fenY = 0
+
+  /**
+   * Ramène la fenêtre DANS la fenêtre du navigateur. Appelée au chargement, à
+   * chaque révélation et à chaque redimensionnement : une position mémorisée
+   * hors écran (autre machine, autre résolution, écran débranché) est un état
+   * sans sortie, et c'est une ligne à condition d'y penser avant.
+   */
+  const recadrer = (): boolean => {
+    const r = fenetre.getBoundingClientRect()
+    // La fenêtre peut être encore masquée (rect nul) : on prend alors une taille
+    // plancher plutôt que de la coller au bord.
+    const w = r.width || 222
+    const h = r.height || 200
+    const x = Math.min(Math.max(8, fenX), Math.max(8, window.innerWidth - w - 8))
+    const y = Math.min(Math.max(8, fenY), Math.max(8, window.innerHeight - h - 8))
+    const bouge = x !== fenX || y !== fenY
+    fenX = x
+    fenY = y
+    fenetre.style.left = `${fenX}px`
+    fenetre.style.top = `${fenY}px`
+    return bouge
+  }
+
+  const ecrireFenetre = (): void => {
+    try {
+      localStorage.setItem(LS_FENETRE, JSON.stringify({ detache, x: fenX, y: fenY }))
+    } catch {
+      // stockage indisponible : la fenêtre tient pour la session
+    }
+  }
+
+  /** Visibilité de la fenêtre = celle du panneau. UNE seule source de vérité
+   * (la classe `ouvert` de `#palette`, écrite par `togglePopover`) : c'est ce
+   * qui fait que `C`, le bouton de la barre et l'action du QuickMenu RÉVÈLENT
+   * la fenêtre au lieu d'ouvrir un second panneau — ils n'ont rien de spécial à
+   * savoir, et aucun d'eux n'a été modifié. */
+  const majFenetre = (): void => {
+    const ouvert = host.classList.contains('ouvert')
+    fenetre.style.display = detache && ouvert ? '' : 'none'
+    // Le recadrage RÉPARE la position mémorisée quand il la trouve dehors : on
+    // la réécrit alors, sinon la clé garderait sa valeur fautive et il faudrait
+    // la rattraper à chaque ouverture.
+    if (detache && ouvert && recadrer()) ecrireFenetre()
+  }
+
+  const poserDetache = (v: boolean): void => {
+    // Le panneau CHANGE DE PARENT : la surface de picking quitte le dock pour
+    // la fenêtre (ou l'inverse) et le geste en cours n'aurait plus de sol.
+    solderAvantRestructuration()
+    detache = v
+    host.classList.toggle('detache', v)
+    btnDetacher.style.display = v ? 'none' : ''
+    if (v) fenetre.appendChild(pop)
+    else host.appendChild(pop)
+    // Le dock et la fenêtre s'excluent : tant que le panneau flotte, ouvrir un
+    // AUTRE popover ne doit plus le refermer (c'est tout l'intérêt d'un
+    // compagnon). Échap, lui, ferme toujours tout — `togglePopover(null)`.
+    setPopoverFlottant('palette', v)
+    majFenetre()
+    ecrireFenetre()
+  }
+
+  btnDetacher.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    poserDetache(true)
+    toast('Panneau couleur détaché — le ✕ de sa barre le rattache')
+  })
+  btnDock.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    poserDetache(false)
+    toast('Panneau couleur rattaché à la barre')
+  })
+
+  /**
+   * Glissement de la fenêtre : son PROPRE porteur, et les trois filets `window`
+   * de la doctrine 2ter (pointerup, pointercancel, blur). Une fenêtre restée
+   * collée au curseur serait un état sans sortie, et c'est exactement ce que
+   * produit un porteur qui ne retombe pas (leçon n°71). Le porteur du PICKING
+   * (`pickPointer`) est un autre porteur : deux gestes distincts, deux états.
+   */
+  let fenPointer = -1
+  let prisX = 0
+  let prisY = 0
+  /**
+   * Les écouteurs du glissement sont posés AU POSÉ et retirés à la sortie —
+   * le motif de `src/rowdrag.ts`, et pas seulement par symétrie : un
+   * `pointermove` permanent sur `window` est traversé par CHAQUE mouvement de
+   * pointeur, donc par chaque `pointermove` d'un TRACÉ. Il ne coûtait presque
+   * rien, mais « presque rien dans le chemin pointeur→pixel » n'est pas la même
+   * chose que « rien », et c'est cette différence-là que le projet défend.
+   * Au repos, la fenêtre n'écoute plus que le redimensionnement.
+   */
+  const bougerFenetre = (e: PointerEvent): void => {
+    if (e.pointerId !== fenPointer) return
+    fenX = e.clientX - prisX
+    fenY = e.clientY - prisY
+    recadrer()
+  }
+  const finDragFenetre = (e?: PointerEvent): void => {
+    if (fenPointer === -1) return
+    if (e !== undefined && e.pointerId !== fenPointer) return
+    fenPointer = -1
+    window.removeEventListener('pointermove', bougerFenetre)
+    window.removeEventListener('pointerup', finDragFenetre)
+    window.removeEventListener('pointercancel', finDragFenetre)
+    window.removeEventListener('blur', perteDeFocus)
+    ecrireFenetre()
+  }
+  const perteDeFocus = (): void => finDragFenetre()
+  barreFenetre.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (fenPointer !== -1) return // un second doigt ne vole pas le geste
+    const r = fenetre.getBoundingClientRect()
+    prisX = e.clientX - r.left
+    prisY = e.clientY - r.top
+    fenPointer = e.pointerId
+    try {
+      barreFenetre.setPointerCapture(e.pointerId)
+    } catch {
+      // pointeur déjà relâché (événement synthétique, stylet sorti)
+    }
+    // Les trois filets de la doctrine 2ter, armés pour la durée du geste seul.
+    window.addEventListener('pointermove', bougerFenetre)
+    window.addEventListener('pointerup', finDragFenetre)
+    window.addEventListener('pointercancel', finDragFenetre)
+    window.addEventListener('blur', perteDeFocus)
+  })
+  // Redimensionner la fenêtre du navigateur peut mettre la nôtre dehors : même
+  // recadrage qu'au chargement, sur un événement discret.
+  window.addEventListener('resize', () => {
+    if (detache) recadrer()
+  })
 
   const currentHex = (): string => {
     const [r, g, b] = hsvToRgb(hue, sat, val)
@@ -997,6 +1339,21 @@ export function installPalette(
    * jet ne le laisse armé — un porteur collé rendrait le panneau mort pour la
    * session (leçon n°71).
    */
+  /**
+   * SOLDER avant de restructurer le panneau. Trois gestes déplacent ou
+   * remplacent ce qui est sous le doigt — changer d'onglet (`montrerVue`, T1),
+   * permuter la paire (`permuter`, T5), détacher ou rattacher la fenêtre
+   * (`poserDetache`, T7) — et tous ont la même conséquence : la surface de
+   * picking disparaît ou change de place, alors qu'un glissement peut être en
+   * cours. Le filet `window` finirait par le solder, mais après un
+   * `pointermove` qui aurait déjà pické dans la nouvelle géométrie avec la
+   * lecture de l'ancienne. Un seul endroit dit la règle, et il porte le nom de
+   * la famille — c'est la troisième occurrence qui l'a méritée.
+   */
+  const solderAvantRestructuration = (): void => {
+    pickCommit()
+  }
+
   const pickCommit = (e?: PointerEvent): void => {
     if (pickPointer === -1) return
     if (e !== undefined && e.pointerId !== pickPointer) return
@@ -1080,10 +1437,9 @@ export function installPalette(
     const v = vues.find((x) => x.id === id) ?? vueParDefaut()
     if (!v) return
     // Changer de vue retire du DOM la surface sous le doigt : le geste ne peut
-    // plus ni bouger ni se relâcher dessus. On le solde ICI — le filet `window`
-    // finirait par le faire, mais après un `pointermove` qui aurait déjà pické
-    // dans la nouvelle géométrie avec la lecture de l'ancienne.
-    pickCommit()
+    // plus ni bouger ni se relâcher dessus (famille « solder avant de
+    // restructurer »).
+    solderAvantRestructuration()
     vueActive = v
     for (const x of vues) x.el.style.display = x === v ? '' : 'none'
     for (const [vid, b] of ongletBoutons) b.classList.toggle('actif', vid === v.id)
@@ -1769,10 +2125,10 @@ export function installPalette(
    * réserve, permuter = adopter l'autre et ranger l'ancienne — le modèle
    * (h,s,v) suit par `adopter`, il n'y a jamais deux modèles vivants. */
   const permuter = (): void => {
-    // SOLDER d'abord, comme `montrerVue` : presser X pendant un glissement
-    // rangerait sinon dans le secondaire la couleur d'un APERÇU, et le porteur
-    // continuerait d'écrire dans un modèle qu'on vient d'échanger.
-    pickCommit()
+    // SOLDER d'abord : presser X pendant un glissement rangerait sinon dans le
+    // secondaire la couleur d'un APERÇU, et le porteur continuerait d'écrire
+    // dans un modèle qu'on vient d'échanger.
+    solderAvantRestructuration()
     const ancien = current
     adopter(secondary)
     secondary = ancien
@@ -1983,6 +2339,98 @@ export function installPalette(
 
   // ——— vue « Palettes » (T6) : la liste, puis la palette active en Compact/Cards ———
 
+  // ——— thèmes de canvas (T8) ———
+
+  /** Le thème est-il encore RESPECTÉ ? Ne compare que le FOND, et il y a une
+   * raison par partie : la palette « Défaut » est FIXE (personne ne peut la
+   * modifier, elle ne peut donc pas dériver), et l'encre courante est la
+   * couleur de brosse — celle que l'utilisateur change à chaque geste, la
+   * comparer ferait afficher « modifié » au premier trait. Reste le fond, qui
+   * lui se change à la main par la rangée « Fond de canvas ». */
+  const themeModifie = (): boolean => {
+    const t = themeCourant()
+    return t !== null && fond.lire().toLowerCase() !== t.fond.toLowerCase()
+  }
+
+  /**
+   * Applique un thème. Trois parties, et chacune n'est écrite QUE si elle
+   * change — c'est ce qui rend le re-choix du thème courant gratuit :
+   *  • le FOND passe par le chemin engagé de main.ts (`commitBackgroundColor`),
+   *    qui recuit le champ lointain parce que l'encre translucide y est
+   *    pré-mélangée au fond (`mixToBg`). C'est le SEUL coût moteur de la vague,
+   *    déjà validé en 3B.2 — et un tap distrait sur le thème déjà actif ne doit
+   *    pas le payer (mesuré au banc : 0 recuisson) ;
+   *  • la palette « Défaut » est reconstruite (les touches 1-6 suivent) ;
+   *  • l'encre par défaut devient la couleur courante — sinon, sur un thème
+   *    sombre, le premier trait serait invisible (leçon n°64).
+   * Les traits DÉJÀ POSÉS ne changent jamais : rien ici ne touche `strokes[]`,
+   * c'est la règle d'Endless Paper et un invariant du projet.
+   */
+  const appliquerTheme = (id: string): void => {
+    const t = THEMES.find((x) => x.id === id)
+    if (!t) return
+    desarmerSuppr(false)
+    // Les DEUX côtés de chaque comparaison sont normalisés en minuscules. Les
+    // littéraux de `THEMES` le sont déjà (et `themesSelfTest` le VÉRIFIE), mais
+    // une comparaison qui ne tient que par la casse d'une constante est à un
+    // futur `#FFFFFF` près de recuire toutes les tuiles à chaque tap (leçon
+    // n°85 : ne pas croire une grandeur qui sépare « en général »).
+    const faits: string[] = []
+    const bas = (s: string): string => s.toLowerCase()
+    if (bas(fond.lire()) !== bas(t.fond)) {
+      fond.poser(t.fond)
+      faits.push('fond')
+    }
+    const def = palettes.find((p) => p.fixe === true)
+    if (def && bas(def.swatches.map((s) => s.hex).join(',')) !== bas(t.palette.join(','))) {
+      def.swatches = t.palette.map((hex) => ({ hex }))
+      faits.push('palette par défaut')
+    }
+    if (bas(current) !== bas(t.encre)) {
+      adopter(t.encre)
+      faits.push('encre')
+    }
+    if (themeId !== id) {
+      themeId = id
+      try {
+        localStorage.setItem(LS_THEME, id)
+      } catch {
+        // stockage indisponible : le thème tient pour la session
+      }
+    }
+    majPalettes()
+    // Un refus muet et un succès muet se ressemblent : on NOMME ce qui a bougé,
+    // y compris quand rien n'a bougé (leçon n°64).
+    if (faits.length === 0) toast(`Thème « ${t.nom} » — déjà en place, rien à changer`)
+    else toast(`Thème « ${t.nom} » : ${faits.join(', ')} — les traits posés sont intacts`)
+  }
+
+  const themesHost = document.createElement('div')
+  themesHost.className = 'cc-themes'
+  const themeLigne = document.createElement('div')
+  themeLigne.className = 'cc-aide'
+  const themeBoutons = new Map<string, HTMLButtonElement>()
+  for (const t of THEMES) {
+    const b = document.createElement('button')
+    b.className = 'cc-theme'
+    b.title = `${t.nom} — fond ${t.fond}, encre ${t.encre}, 6 couleurs par défaut`
+    // La vignette MONTRE le thème (fond + trois de ses couleurs) : une rangée de
+    // noms obligerait à essayer pour voir.
+    b.style.background = t.fond
+    for (const hex of t.palette.slice(0, 3)) {
+      const d = document.createElement('span')
+      d.style.background = hex
+      b.appendChild(d)
+    }
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      appliquerTheme(t.id)
+    })
+    themeBoutons.set(t.id, b)
+    themesHost.appendChild(b)
+  }
+
   const vuePalettesEl = document.createElement('div')
   vuePalettesEl.className = 'cc-palettes'
   const aidePalettes = document.createElement('div')
@@ -1998,12 +2446,26 @@ export function installPalette(
   btnNeuve.textContent = '+ Nouvelle palette'
   btnNeuve.title = 'Créer une palette vide et l’activer'
   const grille = document.createElement('div')
-  vuePalettesEl.append(alertePalettes, aidePalettes, modesVue, palRows, btnNeuve, grille)
+  vuePalettesEl.append(
+    alertePalettes,
+    themesHost,
+    themeLigne,
+    aidePalettes,
+    modesVue,
+    palRows,
+    btnNeuve,
+    grille,
+  )
 
   /** Le glisser des palettes est CELUI des calques (`src/rowdrag.ts`, tranche
    * 3D (B)) : même fantôme, même espace pointillé, même parité multi-touch
-   * (leçon n°55). Un second mécanisme aurait redemandé les mêmes preuves. */
-  const palDrag = installRowDrag(host, palRows)
+   * (leçon n°55). Un second mécanisme aurait redemandé les mêmes preuves.
+   *
+   * Le fantôme est accroché à `pop`, pas au dock : `pop` DÉMÉNAGE dans la
+   * fenêtre flottante (T7), et un fantôme positionné contre un dock masqué
+   * n'aurait plus été visible du tout. `#selecteur-couleur` est `position:
+   * relative` pour cette raison, et pour elle seule. */
+  const palDrag = installRowDrag(pop, palRows)
 
   for (const [id, nom, aide] of [
     ['compact', 'Compact', 'Rangées de 10 — la vue dense (défaut)'],
@@ -2276,6 +2738,18 @@ export function installPalette(
   }
 
   const dessinerPalettes = (): void => {
+    // Le thème COURANT se voit, et son écart aussi : « modifié à la main » dit
+    // pourquoi le fond ne ressemble plus à la vignette, et re-taper la vignette
+    // est la sortie de cet état.
+    const t = themeCourant()
+    const modifie = themeModifie()
+    for (const [id, b] of themeBoutons) b.classList.toggle('actif', id === t?.id && !modifie)
+    themeLigne.textContent =
+      t === null
+        ? 'Thème : libre (aucun choisi) — le fond et les six couleurs sont ceux d’origine.'
+        : modifie
+          ? `Thème : ${t.nom} — modifié à la main (le fond a changé). Re-taper la vignette le rétablit.`
+          : `Thème : ${t.nom} — fond, six couleurs par défaut et encre. Les traits posés ne changent jamais.`
     for (const b of modesVue.children) {
       b.classList.toggle('actif', (b as HTMLElement).textContent === (vuePalettes === 'compact' ? 'Compact' : 'Cards'))
     }
@@ -2377,6 +2851,7 @@ export function installPalette(
   // faut surtout pas l'écraser, on se contente de dessiner.
   new MutationObserver(() => {
     if (!host.classList.contains('ouvert')) {
+      majFenetre()
       // SOLDER avant de démonter : `clearTarget` fait tomber la destination,
       // or un glissement peut être EN COURS (Échap ou `c` pendant le geste).
       // Sans ce commit, l'aperçu du fond ne serait jamais engagé ET le
@@ -2390,6 +2865,13 @@ export function installPalette(
     rendreHistorique() // elle ne peint que panneau ouvert : c'est ICI qu'elle rattrape
     if (targetApply) rafraichirVue()
     else seedFrom(current)
+    // La fenêtre flottante suit la MÊME classe : c'est le pont entre
+    // `togglePopover` (qui ne la connaît pas) et sa visibilité. EN DERNIER, et
+    // ce n'est pas cosmétique : `majFenetre` recadre, donc il MESURE la hauteur
+    // du panneau — mesurée avant `rendreHistorique`, elle vaut 18 px de moins et
+    // la fenêtre atterrit 18 px trop bas, barre d'onglets sous le bord de
+    // l'écran (relevé au banc : 810 px de bas pour une fenêtre de 800).
+    majFenetre()
   }).observe(host, { attributes: true, attributeFilter: ['class'] })
 
   const pickFor = (
@@ -2421,9 +2903,41 @@ export function installPalette(
       permuter()
       return
     }
+    // Les touches 1-6 adressent la palette « Défaut », qui est désormais
+    // FOURNIE PAR LE THÈME (T8) : sur Carbon, `1` donne le blanc de Carbon. Ce
+    // n'est toujours PAS la palette active — question de gate ouverte depuis la
+    // T6, inchangée ici. Repli sur les couleurs d'origine si la palette fixe
+    // manquait : une touche muette serait pire que la couleur d'avant.
     const n = Number(e.key)
-    if (n >= 1 && n <= COULEURS.length) adopter(COULEURS[n - 1]!)
+    if (n >= 1 && n <= COULEURS.length) {
+      const def = palettes.find((p) => p.fixe === true)
+      adopter(def?.swatches[n - 1]?.hex ?? COULEURS[n - 1]!)
+    }
   })
+
+  // Fenêtre flottante : lecture DÉFENSIVE (comme les trois autres clés). Une
+  // position illisible retombe sur le coin haut-gauche, jamais sur `NaN` — un
+  // `left: NaNpx` laisserait la fenêtre là où le navigateur veut bien.
+  {
+    try {
+      const brut = localStorage.getItem(LS_FENETRE)
+      const o = brut === null ? null : (JSON.parse(brut) as Record<string, unknown> | null)
+      if (o !== null && typeof o === 'object') {
+        fenX = typeof o.x === 'number' && Number.isFinite(o.x) ? o.x : 60
+        fenY = typeof o.y === 'number' && Number.isFinite(o.y) ? o.y : 60
+        if (o.detache === true) poserDetache(true)
+      }
+    } catch {
+      // clé absente ou cassée : le panneau reste dans son dock
+    }
+    // Recadrage AU CHARGEMENT, détachée ou non : la position mémorisée peut
+    // venir d'un écran qui n'est plus là. Et on RÉÉCRIT dans la foulée : sans
+    // ça, la clé garderait éternellement la position hors écran, recadrée à
+    // chaque révélation mais jamais réparée — une donnée fausse qu'on rattrape
+    // à l'affichage est une donnée fausse qui attend son prochain lecteur.
+    recadrer()
+    ecrireFenetre()
+  }
 
   historique = lireListeHex(localStorage.getItem(LS_HISTORY), HISTORY_MAX)
   // Le secondaire relu par le MÊME filtre défensif que l'History (une liste

@@ -14,6 +14,7 @@ import {
   colorRoundTripSelfTest,
   installPalette,
   palettesMigrationSelfTest,
+  themesSelfTest,
 } from './palette'
 import {
   tessellateStroke,
@@ -764,11 +765,25 @@ let currentColor: string = COULEURS[0]
 // ligne d'écriture, est sûr tant que la palette ne l'APPELLE pas pendant son
 // installation — elle ne le fait qu'aux refus et aux snappings, bien plus tard.
 // Son élément `toastEl`, lui, est un `const` déclaré plus bas (piège n°11).
-const paletteApi = installPalette((c) => {
-  currentColor = c
-  const dot = document.getElementById('pastille-couleur')
-  if (dot) dot.style.background = c
-}, toast)
+const paletteApi = installPalette(
+  (c) => {
+    currentColor = c
+    const dot = document.getElementById('pastille-couleur')
+    if (dot) dot.style.background = c
+  },
+  toast,
+  // Le fond de canvas, vu par le panneau couleur (thèmes, T8). `poser` est le
+  // chemin ENGAGÉ, celui qui recuit le champ lointain — `commitBackgroundColor`
+  // est une déclaration de fonction (hoistée), et elle n'est APPELÉE que sur un
+  // choix de thème, donc bien après l'initialisation de `stack` et `tiles`.
+  // Aucun thème n'est appliqué au démarrage : le fond restauré est déjà la
+  // vérité du document, et le rejouer recuirait tout le champ lointain à chaque
+  // ouverture pour rien.
+  {
+    lire: () => stack.background.color,
+    poser: (hex) => commitBackgroundColor(hex),
+  },
+)
 
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
 // pointeur→pixel le plus court possible.
@@ -4782,7 +4797,9 @@ installAide()
 installStudio(tools, {
   brush: (pointerType) => makeBrush(pointerType),
   color: () => currentColor,
-  closePopovers: () => togglePopover(null),
+  // Le Studio est un panneau PLEIN ÉCRAN : il fait place nette, compagnon
+  // détaché compris (`false` = ne pas garder les flottants).
+  closePopovers: () => togglePopover(null, false),
 })
 
 /**
@@ -5123,7 +5140,10 @@ window.addEventListener('keydown', (e) => {
     // la touche n'aille désélectionner quoi que ce soit derrière lui.
     if (closeStudio()) return
     clearSelection()
-    togglePopover(null)
+    // Échap fait place nette : les popovers ET le compagnon détaché (`false`).
+    // C'est la sortie universelle — sans elle, une fenêtre flottante serait un
+    // état sans sortie.
+    togglePopover(null, false)
     // Échap ferme TOUT état en attente : la pipette armée en est un, et le
     // popover qui porte son bouton vient justement de se refermer.
     if (pipetteArmed) setPipette(false)
@@ -5200,6 +5220,13 @@ window.addEventListener('keyup', (e) => {
    * (1 : une couleur perdue, 2 : ordre inversé, 3 : mauvais gagnant) sert de
    * CONTRE-PREUVE : il doit le faire crier (leçon n°75). */
   palettesMigration: (saboter?: number) => palettesMigrationSelfTest(saboter),
+  /** Auto-test des thèmes de canvas (vague 5 T8) : chaque thème doit fournir
+   * six couleurs lisibles et une encre par défaut qui TRANCHE sur son fond
+   * (contraste de luminance ≥ 0,35) — sinon le premier trait posé après un
+   * changement de thème serait invisible, et l'échec indiscernable du succès
+   * (leçon n°64). `saboter = 1` noircit l'encre des thèmes sombres : la
+   * vérification doit alors crier. */
+  themes: (saboter?: number) => themesSelfTest(saboter),
   /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */

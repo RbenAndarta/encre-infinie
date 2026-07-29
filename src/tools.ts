@@ -354,6 +354,11 @@ const POPOVERS = ['brosses', 'palette', 'calques'] as const
  * reflets le consultent jusqu'à ~120/s quand un curseur est tenu, exactement le
  * motif du booléen `ouvert` du Studio.
  */
+// Depuis la T7, un popover DÉTACHÉ peut rester ouvert à côté : ce miroir dit
+// donc « le dernier popover basculé », pas « le seul ouvert ». Son unique
+// lecteur (le reflet des brosses) teste `=== 'brosses'`, et « brosses » ne
+// flotte pas — la nuance ne le concerne pas, mais elle est écrite ici pour le
+// prochain lecteur plutôt que découverte par lui.
 let popoverOuvert: (typeof POPOVERS)[number] | null = null
 const popoverAbonnes: Array<() => void> = []
 
@@ -364,11 +369,35 @@ export function onPopoverChange(fn: () => void): void {
   popoverAbonnes.push(fn)
 }
 
-/** Un seul popover ouvert à la fois (comportement Procreate). */
-export function togglePopover(id: (typeof POPOVERS)[number] | null): void {
+/**
+ * Popovers DÉTACHÉS (vague 5 T7) : un panneau qui flotte en fenêtre n'est plus
+ * soumis à l'exclusivité — c'est tout l'intérêt d'un compagnon qu'on garde sous
+ * la main pendant qu'on ouvre les calques ou qu'on change d'outil.
+ *
+ * La règle exacte, et elle se lit au SITE D'APPEL : tout appel qui demande de
+ * TOUT fermer (`garderFlottants = false`) ferme aussi les flottants — c'est
+ * Échap et l'ouverture d'un panneau plein écran, les deux gestes dont
+ * l'utilisateur attend qu'ils fassent place nette. Les autres chemins (ouvrir
+ * un autre popover, changer d'outil) laissent le compagnon en place. Sans ce
+ * paramètre, la fenêtre serait soit un état sans sortie, soit un compagnon qui
+ * s'évapore au premier changement d'outil.
+ */
+const popoverFlottant = new Set<(typeof POPOVERS)[number]>()
+export function setPopoverFlottant(id: (typeof POPOVERS)[number], v: boolean): void {
+  if (v) popoverFlottant.add(id)
+  else popoverFlottant.delete(id)
+}
+
+/** Un seul popover ouvert à la fois (comportement Procreate), les flottants
+ * exceptés — voir `garderFlottants` ci-dessus. */
+export function togglePopover(
+  id: (typeof POPOVERS)[number] | null,
+  garderFlottants = true,
+): void {
   for (const p of POPOVERS) {
     const el = document.getElementById(p)!
     if (p === id) el.classList.toggle('ouvert')
+    else if (garderFlottants && popoverFlottant.has(p)) continue
     else el.classList.remove('ouvert')
   }
   // Une seule lecture du DOM, et seulement au basculement : `toggle` peut avoir

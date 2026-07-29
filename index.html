@@ -314,19 +314,25 @@
       #palette.ouvert {
         display: flex;
       }
-      #palette .pastilles {
+      /* Portée sur `#selecteur-couleur` et non sur `#palette` : le panneau vit
+         tantôt dans le dock, tantôt dans la fenêtre flottante (T7). Accrochées
+         au dock, ces trois règles laissaient les pastilles à 0×0 et l'indicateur
+         « actif » invisible dès qu'on détachait — l'état appliqué et l'état
+         VISIBLE sont deux faits distincts (leçon n°83). Même migration que les
+         règles de glisser plus bas. */
+      #selecteur-couleur .pastilles {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
         flex: 1 1 100%;
       }
-      #palette .pastilles button {
+      #selecteur-couleur .pastilles button {
         width: 26px;
         height: 26px;
         border-radius: 50%;
         border: 2px solid rgba(255, 255, 255, 0.18);
       }
-      #palette button.actif {
+      #selecteur-couleur button.actif {
         border-color: var(--accent);
         transform: scale(1.15);
       }
@@ -334,6 +340,64 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
+        /* Référentiel du fantôme de glisser des palettes : ce sous-arbre
+           DÉMÉNAGE entre le dock et la fenêtre flottante (T7), le fantôme doit
+           donc se positionner contre LUI et pas contre un dock masqué. */
+        position: relative;
+      }
+      /* — Color Companion (T7) : le panneau couleur en fenêtre flottante — */
+      /* Quand il flotte, le dock ne montre RIEN : le sous-arbre est parti dans
+         la fenêtre, et un dock vide qui s'ouvrirait quand même serait la
+         seconde vérité que toute la tranche évite. */
+      #palette.detache {
+        display: none;
+      }
+      #couleur-fenetre {
+        position: fixed;
+        z-index: 26;
+        width: 222px;
+        background: var(--charbon);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        padding: 0 10px 10px;
+        color: var(--texte);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+      }
+      /* Poignée grise : la seule zone qui déplace la fenêtre (le reste du
+         panneau garde ses gestes). `touch-action: none` — le geste est piloté
+         par les Pointer Events, pas par le défilement du navigateur. */
+      #couleur-fenetre .cf-barre {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 26px;
+        margin: 0 -10px 8px;
+        padding: 0 8px;
+        border-radius: var(--rayon) var(--rayon) 0 0;
+        background: var(--surface);
+        color: var(--texte-doux);
+        font-size: 11px;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+      }
+      #couleur-fenetre .cf-barre button {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        font-size: 10px;
+        background: rgba(255, 255, 255, 0.1);
+        color: inherit;
+      }
+      #selecteur-couleur .cc-detacher {
+        width: 22px;
+        height: 22px;
+        flex: none;
+        border-radius: 6px;
+        font-size: 11px;
+        background: var(--surface);
+        color: var(--texte-doux);
       }
       #selecteur-couleur canvas {
         border-radius: 6px;
@@ -516,6 +580,33 @@
         border-radius: 6px;
         padding: 4px 6px;
       }
+      /* Thèmes de canvas (T8) : six vignettes qui MONTRENT le thème (son fond,
+         trois de ses couleurs) plutôt que six noms qu'il faudrait essayer. */
+      #selecteur-couleur .cc-themes {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 4px;
+      }
+      #selecteur-couleur .cc-theme {
+        height: 26px;
+        border-radius: 5px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        padding: 0;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 2px;
+      }
+      #selecteur-couleur .cc-theme span {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        margin-bottom: 3px;
+      }
+      #selecteur-couleur .cc-theme.actif {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 1px var(--accent);
+      }
       /* — onglet Palettes : la liste, puis la palette active — */
       #selecteur-couleur .cc-palettes {
         display: flex;
@@ -650,11 +741,13 @@
         font-style: italic;
       }
       /* Le glisser des palettes emprunte le mécanisme des calques
-         (src/rowdrag.ts) : mêmes classes, donc mêmes signes à l'œil. */
-      #palette .pal-rangée.glisse {
+         (src/rowdrag.ts) : mêmes classes, donc mêmes signes à l'œil. Portée sur
+         `#selecteur-couleur` et non sur `#palette` : le panneau vit tantôt dans
+         le dock, tantôt dans la fenêtre flottante (T7). */
+      #selecteur-couleur .pal-rangée.glisse {
         opacity: 0.3;
       }
-      #palette .pal-rangée.drag-ghost {
+      #selecteur-couleur .pal-rangée.drag-ghost {
         position: absolute;
         z-index: 50;
         pointer-events: none;
@@ -663,7 +756,7 @@
         box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
         transform: scale(1.03);
       }
-      #palette .drop-gap {
+      #selecteur-couleur .drop-gap {
         border: 2px dashed var(--accent);
         border-radius: 7px;
         background: rgba(47, 110, 224, 0.12);
