@@ -14,6 +14,25 @@ const MIN_ZOOM = 1e-9
 const MAX_ZOOM = 1e15
 const REBASE_THRESHOLD = 1e12
 
+/**
+ * INERTIE DU PAN (tranche 4.11). Le viewer EP décrit un « momentum décrémenté
+ * image par image » sans le chiffrer (analyse-zoom-endlesspaper.md §5) : la
+ * seule constante calibrée du doc est celle du zoom (~90 ms). Faute de source,
+ * physique standard — décroissance exponentielle — et une constante de temps
+ * SEULE à juger par la main de Reda : distance totale d'un lâcher = v₀ × τ
+ * (2 px/ms de lancer → 640 px), durée jusqu'au seuil d'arrêt = τ·ln(v₀/vArrêt).
+ */
+const GLIDE_TAU_MS = 320
+/** Sous ce lancer, AUCUNE glisse : un pan posé lentement ne dérive pas. */
+const GLIDE_MIN_PX_MS = 0.15
+/** Arrêt NET : sous ce seuil il reste τ×v = 9,6 px à parcourir, invisibles —
+ * et surtout plus aucun travail par frame (la caméra n'est plus `dirty`). */
+const GLIDE_STOP_PX_MS = 0.03
+/** Garde-fou : une frame perdue (GC, onglet) peut faire arriver un mouvement
+ * coalescé énorme en 1 ms. 6 px/ms = 1 920 px de glisse, déjà au-delà de
+ * l'écran ; au-delà c'est du bruit de mesure, pas un geste. */
+const GLIDE_MAX_PX_MS = 6
+
 export class Camera {
   x = 0
   y = 0
@@ -24,6 +43,14 @@ export class Camera {
   dirty = true
   viewW: number
   viewH: number
+  /**
+   * Vitesse de la glisse d'inertie, en px ÉCRAN par ms, MÊME repère et MÊME
+   * signe que les deltas de `panDirect` (leçon n°50 : jamais de vitesse en
+   * unités monde — un rebasage d'origine ou un zoom en vol la fausseraient).
+   * Zéro = aucune glisse, et c'est le court-circuit d'`update`.
+   */
+  gvx = 0
+  gvy = 0
 
   constructor(w: number, h: number) {
     this.viewW = w
@@ -80,8 +107,60 @@ export class Camera {
     this.dirty = true
   }
 
+  /**
+   * Lâcher d'un pan : glisse amortie. Vitesse en px écran/ms (les deltas de
+   * `panDirect` dérivés par l'appelant). Sous le seuil de lancement on écrit
+   * quand même zéro : le lâcher d'un pan est aussi une SORTIE de la glisse.
+   */
+  startGlide(vx: number, vy: number): void {
+    const v2 = vx * vx + vy * vy
+    if (v2 < GLIDE_MIN_PX_MS * GLIDE_MIN_PX_MS) {
+      this.gvx = 0
+      this.gvy = 0
+      return
+    }
+    const c = v2 > GLIDE_MAX_PX_MS * GLIDE_MAX_PX_MS ? GLIDE_MAX_PX_MS / Math.sqrt(v2) : 1
+    this.gvx = vx * c
+    this.gvy = vy * c
+  }
+
+  /** Toute nouvelle entrée reprend la main : arrêt NET, sans queue subpixel. */
+  stopGlide(): void {
+    this.gvx = 0
+    this.gvy = 0
+  }
+
   /** Interpolation exponentielle vers la cible. À appeler chaque frame. */
   update(dtMs: number): void {
+    // Inertie : la glisse pousse le MÊME chemin que le pan (`panDirect`, cible
+    // ET valeur rendue), donc le lâcher continue exactement à la vitesse qu'y
+    // avait la main — un passage par la cible seule y ajouterait le lissage de
+    // 90 ms, soit une rupture de vitesse au moment du relâché. Intégrale EXACTE
+    // de v₀·e^(−t/τ) sur la frame : la trajectoire ne dépend pas du pas (60 ou
+    // 120 Hz parcourent le même chemin) — MAIS seulement tant que `dtMs` dit la
+    // vérité, et le ticker Pixi l'ÉCRÊTE à `maxElapsedMS` = 100 ms (minFPS 10,
+    // défaut jamais surchargé ici). Après un hoquet plus long (GC, onglet
+    // rendu), la glisse est donc ÉTIRÉE dans le temps au lieu d'être rattrapée :
+    // jamais de saut, et l'écart s'auto-corrige puisque la vitesse restante ne
+    // dépend que de ce qui a été réellement intégré. Le sens conservateur est
+    // voulu — mieux vaut une glisse qui a l'air de repartir qu'une caméra qui
+    // téléporte.
+    if (this.gvx !== 0 || this.gvy !== 0) {
+      const k = Math.exp(-dtMs / GLIDE_TAU_MS)
+      const d = GLIDE_TAU_MS * (1 - k)
+      // `d === 0` (dt nul) : rien à parcourir, et salir la caméra pour un
+      // déplacement nul ferait travailler refreshVisible + layout pour rien.
+      if (d !== 0) this.panDirect(this.gvx * d, this.gvy * d)
+      this.gvx *= k
+      this.gvy *= k
+      // Arrêt NET : une exponentielle ne s'annule jamais, et sans ce seuil la
+      // caméra dériverait en subpixel pour la session en marquant `dirty` à
+      // chaque frame (refreshVisible + layout pour rien).
+      if (this.gvx * this.gvx + this.gvy * this.gvy < GLIDE_STOP_PX_MS * GLIDE_STOP_PX_MS) {
+        this.gvx = 0
+        this.gvy = 0
+      }
+    }
     if (this.x === this.tx && this.y === this.ty && this.zoom === this.tzoom) return
     const a = 1 - Math.exp(-dtMs / SMOOTH_TAU_MS)
     const lz = Math.log(this.zoom)

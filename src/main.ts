@@ -4286,6 +4286,10 @@ let camMoved = false
 app.ticker.add(() => {
   const tickStart = performance.now()
   setChunkClock(tickStart / 1000) // horloge du fondu d'apparition des chunks
+  // `camera.update` porte aussi l'inertie du pan (4.11). `erasing`/`xforming`
+  // sont absents de cette liste SANS ouvrir de trou : la glisse est morte avant
+  // d'y arriver — tout geste commence par un posé, et le tueur en phase de
+  // CAPTURE de `nav.ts` (`window.pointerdown`) précède tout écouteur de surface.
   if (!drawing && !movingSel && !lassoActive) camera.update(app.ticker.deltaMS)
   const shift = camera.rebaseIfNeeded()
   if (shift) {
