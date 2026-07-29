@@ -340,7 +340,20 @@ dessus → sélection diverse**, puis reprendre les brosses (Vague 4).
   après feu vert. 3F.1 revertée (leçon 56), code sur `tranche-3f`. Deux
   deep-research faites (Apple Pencil ; sélection partielle+gomme).
 
-**CAP ACTUEL (Reda 2026-07-28) — LE CUTTER EST PARQUÉ À LA FIN DU PROJET.**
+**CAP ACTUEL (Reda 2026-07-29) — MARATHON VAGUES 5→10 EN LOOP, jusqu'à 23:59.**
+La **VAGUE 4 est COMPLÈTE** (16/16 tranches, ~160 commits sur
+`vague4-sensation`, vérif finale gate-etape 4/4 verte, dossier + 21
+arbitrages dans docs/tests-vague4.md § DOSSIER DE GATE). Son gate ressenti
+est **DIFFÉRÉ** — décision explicite de Reda (« je ferai les tests après
+tout ça ») : UN gate global couvrira les vagues 4→N à la fin du marathon.
+Régime inchangé : aucun arrêt pour test manuel ; garde bloquante + banc
+réel + un commit par tranche ; une branche par vague chaînée sur la
+précédente ; **JAMAIS de merge sur main sans son feu vert**. Ordre :
+5 couleurs → 6 sélections/transform pro (rotation + cutter refait dedans)
+→ 7 exports/galerie → 8 → 9 → 10. Mode d'emploi + prompt de reprise
+post-/clear : `docs/prompts-reprise.md`.
+
+**CAP PRÉCÉDENT (Reda 2026-07-28) — LE CUTTER EST PARQUÉ À LA FIN DU PROJET.**
 Son test du 2026-07-28 : « tous les tests sont ok sauf un petit bug » (le liseré,
 corrigé le jour même), puis « on reviendra sur le cutter en fin de projet ».
 - **Branche `outil-cutter` : 6 commits, NON MERGÉE, et elle le reste.** `main` ne

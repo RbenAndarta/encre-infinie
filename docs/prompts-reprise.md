@@ -1,526 +1,151 @@
-# Prompt de reprise — audit de parité, puis les vagues 4 → 5 → 6
-
-> Mis à jour **2026-07-28**. Après un `/clear` : dire « exécute
-> docs/prompts-reprise.md ». CLAUDE.md + la mémoire projet se rechargent tout
-> seuls ; le reste est dans les docs.
-> Réglages conseillés : `opus[1m]`, effort `high`, mode `auto`. Sous-agents
-> `general-purpose` pour l'audit de parité (contexte jetable, en parallèle),
-> `hot-path-guard` BLOQUANT avant chaque commit touchant `src/`.
-
-## ⏭️ À EXÉCUTER MAINTENANT (2026-07-28)
-
-### ÉTAPE 1 — CUTTER : ✅ FAIT, TESTÉ, **PARQUÉ À LA FIN DU PROJET**
-
-Verdict de Reda le 2026-07-28 : « tous les tests sont ok sauf un petit bug »
-(le liseré à la coupure, corrigé le jour même), puis **« on reviendra sur le
-cutter en fin de projet »**.
-
-**NE PAS Y RETOURNER, ET NE PAS MERGER.** La branche `outil-cutter` garde ses
-6 commits ; `main` ne bouge pas. Ce qui est dedans, pour mémoire :
-
-1. **Coupe NETTE** sur l'encre OPAQUE : le disque d'un bout coupé est clippé
-   LE LONG DU CERCLE jusqu'à l'intersection cercle ∩ plan (jamais projeté — c'est
-   la leçon n°69), et les QUADS ne sont jamais touchés (un quad ne déborde pas à
-   cause de la coupe, seulement par courbure, et cette encre lui appartient).
-   Mesuré : 0 encre jusqu'à x=398 et pleine hauteur à x=400 ; coupe INVISIBLE en
-   place, 0 px sur 9 600, avant ET après recuisson.
-2. **Lecture PERSISTANTE** : l'éclair de 600 ms est mort. Les morceaux sont
-   SÉLECTIONNÉS (bandes de gomme comprises — leçon n°53) et la ligne de coupe
-   reste en pointillés, ancrée au monde. Effacée par Échap, changement d'outil,
-   ou le geste suivant dès le POSÉ.
-3. **Portée = calque ACTIF seul**, et l'échec la NOMME (« des traits traversés
-   sont sur un autre calque »), le test des autres calques n'étant payé que sur
-   le chemin d'échec, borné (2 trouvés / 300 examinés, troncature journalisée).
-
-Vérifié : `?legacy=1` identique ; 8 zooms jusqu'à ×1,7·10⁷ (encre d'une seule
-teinte de part et d'autre de la coupure à tous les paliers) ; point à cheval
-×1 → ×4096 bit-identique ; 100 000 traits → relâché 11,4 ms et première frame
-47 ms, tous deux MEILLEURS qu'avant le diff. Trois passes de garde adverse :
-11 constats fondés, 2 faux positifs réfutés par citation.
-
-**Ce qui reste ouvert est écrit dans `docs/plan-vagues.md` § vague 6** (dette du
-trio cutter + lasso + sélection), avec deux ARBITRAGES qui attendent Reda :
-- **surligneur tranché** : le tranchage y ouvre une couture claire (1 264 px
-  contre 155), donc `netCut` est réservé à l'opaque et un surligneur coupé garde
-  son arrondi ;
-- **teinte de sélection** quasi invisible sur de l'encre opaque (0,45 → 251/255),
-  défaut PRÉ-EXISTANT du lasso autant que de la lame.
-Et un résidu mesuré : **4 px** de liseré sur le cas extrême (brosse plus épaisse
-que le rayon de courbure du tracé).
-
-### ÉTAPE 2 — Consigner la dette : ✅ FAIT (2026-07-28)
-
-Écrite dans `docs/plan-vagues.md` § vague 6 (cinq points chiffrés) et dans le
-« CAP ACTUEL » de CLAUDE.md. Pas de merge : décision de Reda, le cutter se reprend
-en fin de projet, avec le lasso et la sélection.
-
-### ÉTAPE 3 — Audit de parité AVANT de reprendre les vagues ⬅️ **COMMENCER ICI**
-
-Déléguer à des sous-agents (contexte jetable, en parallèle) la vérification des
-features attendues pour un outil COMPLET, en croisant **trois** références :
-handbook Procreate (`docs/procreate-handbook/` + `docs/comparatif-procreate.md`),
-Endless Paper (`analyse-endlesspaper-app.md`, `docs/native/`), et **Adobe
-Illustrator** pour tout ce qui est vectoriel (couteau/ciseaux, sélection
-directe, tracés ouverts/fermés). Livrable : un tableau « attendu / présent /
-manquant / vague cible » qui MET À JOUR `docs/comparatif-procreate.md` — pas un
-document de plus.
-
-### ÉTAPE 4 — Enchaîner les vagues, tranche par tranche
-
-Ordre validé : **vague 4** (sensation & entrée pro) → **vague 5** (couleurs
-avancées) → **vague 6** (sélections & transform pro, où le cutter se refait).
-Découper chaque vague en tranches COURTES et visibles. Une tranche = un diff
-mono-sujet + garde adverse + banc + test manuel de Reda + son « c'est bon »
-avant la suivante.
-
-⚠️ **Une boucle qui enchaîne les vagues ne peut PAS être autonome de bout en
-bout** : la règle d'or ci-dessous fait de son test la fin de chaque tranche. La
-boucle enchaîne les tranches ; elle s'arrête à chacune.
-
-## RÈGLE D'OR (non négociable)
-
-La boucle S'ARRÊTE à chaque tranche VISIBLE pour le **test manuel de Reda** +
-son « c'est bon » (skill `gate-etape`). Rien n'est mergé sur `main` sans son feu
-vert ressenti. Une tranche de PLOMBERIE invisible (ex. Temps 1) se prouve au
-banc (bit-identique) — pas de ressenti à gater, mais garde + banc obligatoires.
-
-## Modèle & délégation (économie de tokens Fable — décision Reda 2026-07-24)
-
-Constat : **la boucle de session repaie son contexte à CHAQUE tour** (CLAUDE.md
-+ mémoire + historique qui grossit). Donc le modèle de la BOUCLE est ce qui
-coûte le plus. Les sous-agents, eux, ont un contexte frais et jetable. D'où deux
-modes ; les alias `opus`/`fable` résolvent toujours vers le dernier modèle de
-leur famille (rien à changer quand une version sort).
-
-### MODE A — Opus en boucle, Fable consultant (RECOMMANDÉ, éco Fable maximale)
-
-Le vrai zéro-Fable. La session tourne sur **Opus** ; il code en direct (il EST
-déjà Opus, inutile de déléguer le code). Fable n'est **convoqué qu'à la demande**
-sur une vraie décision d'archi — facturé seulement sur le brief, pas sur tout
-l'historique.
-
-- **Opus (boucle)** : cadre la sous-tranche avec Reda, code en appliquant
-  `docs/protocole-modif.md` (auto-checklist §2, zones minées, typecheck),
-  décrit/fait jouer le banc, gate avec Reda, committe (français, `moteur-ordre`).
-- **`fable-arbitre` (sous-agent Fable)** : convoqué UNIQUEMENT sur un arbitrage
-  d'architecture (choix d'algo/structure/séquencement). Reçoit une question
-  CADRÉE + options + contexte, rend UN verdict. Ne code pas, ne gate pas.
-- **`hot-path-guard` (sous-agent Opus)** : relecture adverse BLOQUANTE du diff
-  non committé (séparation auteur ≠ relecteur préservée même si Opus code ET
-  committe). Verdict « RAS » exigé.
-- **Reda** : juge de paix — test manuel, « c'est bon ».
-- *Option* : pour garder la boucle Opus légère sur une longue session, elle peut
-  déléguer un gros diff à `implementeur-canvas` (Opus) — mais ce n'est pas requis.
-
-⚠️ Compromis assumé : un Fable convoqué raisonne depuis le brief, PAS depuis la
-session vécue (ce « vécu » est précisément le contexte qu'on refuse de payer).
-Idéal pour l'arbitrage cadré ; ne pas lui demander de « se souvenir » du fil.
-
-### MODE B — Fable en boucle, Opus code (alternative)
-
-Fable orchestre et délègue TOUT le code à `implementeur-canvas` (Opus), fait
-relire par `hot-path-guard`, gate avec Reda, committe. Fable paie son contexte à
-chaque tour → à choisir seulement si Reda veut Fable « aux commandes » en continu.
-Répartition détaillée : `docs/protocole-modif.md` §6.
-
-## Schéma git (isolation + rollback à tout moment)
-
-- `main` = dernier état VALIDÉ par Reda = **3E propre** (sélection = trait
-  ENTIER, validée). Ni découpe partielle, ni gomme 4.1 dessus.
-- `moteur-ordre` = branche de travail COURANTE (depuis main), **13 commits
-  d'avance**, TESTÉE OK par Reda le 2026-07-25 : 3E + **gomme 4.1** (vraie
-  brosse) + **moteur-ordre Temps 1** (order ≠ id, bit-identique) + **Temps 2
-  complet** (les 5 sous-tranches, découpe au lasso incluse). Merge sur `main`
-  à proposer à Reda — c'est la première tâche de la reprise.
-- `tranche-3f` (tag `tranche-3f-ok`) = code de la découpe partielle 3F.1
-  REVERTÉE (référence pour le redo).
-- Merge sur `main` SEULEMENT après feu vert Reda sur le résultat VISIBLE.
-
-## ✅ RÉSOLU (2026-07-27) — « le cutter ne marche pas » : il coupait
-
-Diagnostic clos en pilotant le navigateur de Reda (`?seed=1`, son document non
-touché). **La lame tranchait, chez lui aussi** : 1 trait → coup de lame → 2
-traits dans le document, **image identique au pixel** (1 580 px d'encre avant,
-1 580 après), puis un clic de gomme sur une seule moitié n'efface QUE cette
-moitié. La cause n'était dans aucune des cinq hypothèses ci-dessous : **une
-coupe réussie est invisible par construction, et le code ne parlait qu'en cas
-d'échec** — succès et échec produisaient donc la même chose à l'écran, rien.
-Leçon n°64. La question qui a débloqué n'est pas « où est le bug » mais
-« comment sais-tu que ça n'a pas marché ? ».
-
-**LIVRÉ le 2026-07-27** (5 commits sur `outil-cutter`, 20 défauts trouvés dont 7
-bloquants, deux passes de garde adverse) : éclair de 600 ms en couleurs
-ALTERNÉES sur les morceaux ; message explicite quand rien n'est tranché ; **CLIC
-= ce trait sélectionné** (contour + boîte de transformation 3E, empilement par
-calque puis `order` puis `id`), y compris pour re-désigner l'autre morceau ;
-`cutActive` réparé dans les 4 sites de geste (propriété multi-touch ×2,
-`camera.update`, `thumbsAllow`) ; raccourci `k` → `x` (`k` était le verrou
-d'épaisseur).
-
-**VERDICT DE REDA À SON TEST** : le déplacement / la rotation / la suppression
-d'un morceau **fonctionnent** (« clique une moitié → elle seule se teinte avec sa
-boîte ; clique l'autre → c'est elle »). Restent les 3 défauts de l'ÉTAPE 1
-ci-dessus — dont un REVIREMENT à respecter : **la portée redevient le CALQUE
-ACTIF SEUL**, la décision « tout ce qui est visible » du matin est annulée.
-
-**BACKLOG du cutter** (relevé par la garde adverse, non bloquant) : (a)
-`cutBakedByLine` n'a ni seuil de longueur ni fusion, contrairement à
-`clipBakedByPoly` — une main qui oscille 7 fois en travers de la ligne crée 8
-morceaux dont 6 miettes de 0,05 unité, chacune un StrokeRec persisté (aucune
-perte de matière ni NaN : vérifié sur 14 cas) ; (b) le coût du relâché n'est
-pas borné par la longueur du tracé (`cutPts` sans décimation, et la bbox de
-rejet grandit avec la ligne).
-
-<details><summary>Plan de diagnostic d'origine (conservé pour la méthode — il
-n'a rien trouvé, et c'est ça l'enseignement)</summary>
-
-**Vérifier dans cet ordre, en le lui demandant :**
-
-1. **La branche servie.** Le cutter n'existe QUE sur `outil-cutter`. Le serveur
-   Vite sert la branche COURANTE : sur `main`, le bouton n'existe pas et « ça
-   ne marche pas » est littéralement vrai. → `git branch --show-current`, et
-   si besoin `git checkout outil-cutter`.
-2. **Le rechargement.** Vite recharge à chaud, mais un module peut rester
-   périmé. → rechargement FORCÉ (⇧⌘R) avant tout jugement.
-3. **LA QUESTION DISCRIMINANTE, jamais posée** : quand il trace avec le
-   cutter, **voit-il la ligne ROUGE POINTILLÉE ?**
-   - **NON** → le geste n'atteint pas la branche `cut` : suspecter le
-     `pointerdown` (outil non sélectionné, `nav.capturesPointer`, calque actif
-     masqué qui sort par `toast('Calque masqué…')`), ou le bouton `btn-cutter`
-     absent (cf. point 1).
-   - **OUI mais rien n'est coupé** → c'est la PORTÉE ou la géométrie :
-     le trait visé est-il sur le calque ACTIF (surligné en bleu) ? Le bandeau
-     « Ce trait est sur un autre calque » s'affiche-t-il ? Si aucun bandeau
-     n'apparaît non plus, la ligne n'a pas croisé la ligne CENTRALE du trait
-     (elle a frôlé) — cas silencieux assumé, à revoir.
-4. **Le mode.** Son canvas réel (sans `?seed=`) a la persistance et plusieurs
-   calques ; le banc tourne à `?seed=1` sur un ou deux calques. Lui faire
-   essayer `http://localhost:5173/?seed=1` : si ça coupe là et pas sur son
-   canvas, c'est l'état de SON document (calques, verrous, masquages).
-
-**Hypothèse la plus probable, à confirmer et non à supposer** : la PORTÉE au
-calque actif. Reda a dit lui-même « les calques de mon côté étaient masqués ».
-Si c'est confirmé, la vraie correction n'est pas le bandeau mais **d'élargir
-le cutter à tous les calques VISIBLES** — un geste qui promet « je trace, ça
-coupe » ne peut pas ignorer ce que l'utilisateur voit. Décision à prendre AVEC
-lui (c'est la question 1 ci-dessous).
-
-</details>
-
-## ÉTAT ACTUEL (2026-07-27) — découpe différée MERGÉE ; outil CUTTER à gater
-
-- **`main` = découpe différée assainie + frontière de sélection en pointillés**,
-  mergée après le test manuel de Reda du 2026-07-27 (merge `ce34c22`). Son test
-  a validé les 4 points, produit 1 correctif (la frontière) et 1 demande
-  d'outil (le cutter). Trois passes de garde adverse avaient trouvé 12 défauts
-  réels avant lui, tous dans le multi-pointeur et l'historique.
-- **`outil-cutter` = branche de travail COURANTE**, 2 commits (`319da8e`,
-  `f848d70`). NON GATÉ.
-  - On trace une ligne (rouge pointillé, bouton lame ou touche **X** — `K`
-    était DÉJÀ le verrou d'épaisseur, collision relevée par la garde), et au
-    relâché tout trait **VISIBLE** (`alphaOf > 0`, tous calques) est tranché.
-    Coupe
-    immédiate, un seul pas d'undo (op `split`).
-  - La seule vraie difficulté tenait en une ligne : `segLineCrossings` part de
-    `i = 1` là où `segPolyCrossings` referme la boucle. Réutiliser le calcul du
-    lasso aurait tranché les traits le long d'un segment invisible reliant
-    l'arrivée au départ du geste.
-  - MESURÉ : coupe INVISIBLE (0 px différent sur 3 colonnes dont celle de la
-    coupure) ; un clic ne coupe rien ; une ligne dans le vide ne coupe rien ;
-    un seul ⌘Z rend le trait entier ; 100 000 traits → 39 morceaux, relâché
-    8,8 ms (une frame de hoquet au lâcher, À SURVEILLER).
-  - **« Ça ne marche pas » = RÉSOLU** (voir en tête de ce document) : la lame
-    coupait ; c'est le SILENCE qui était le défaut. Livré le 2026-07-27 :
-    portée = tout ce qui est visible, ÉCLAIR de 600 ms sur les morceaux en
-    couleurs alternées, message quand rien n'est tranché. Mesuré : coupe
-    toujours invisible (1 580 px d'encre avant / après), éclair 380 px rouges +
-    376 bleus sans résidu, éclair collé au trait au pixel quand la caméra bouge
-    (colonne 59,5 → 129,5 après un pan de 70 px), relâché **4,6 ms sur 8 000
-    traits**, identique en `?legacy=1`.
-  - **La passe de garde adverse a ENFIN rendu son verdict** (2 relances) :
-    10 violations, 4 bloquantes, **toutes ANTÉRIEURES au diff du jour** —
-    `cutActive` absent des deux filtres de propriété multi-touch (un second
-    doigt nourrissait la ligne et pouvait DÉCLENCHER la coupe sur un tracé à
-    moitié fait) et d'`isDrawing` (molette pendant la coupe → coupe le long
-    d'un chemin jamais tracé) ; `strokeCrossesLine` coûtait **214 à 675 ms** au
-    relâché sur un document multi-calques (aucun rejet par bbox, un `.sort()`
-    par segment) — supprimé avec la portée élargie ; `k` collidait avec le
-    verrou d'épaisseur. Les 4 sont corrigées et re-mesurées.
-  - **RESTE À TRANCHER** : le SURLIGNEUR — découper un translucide reste
-    visible (défaut pré-existant, leçon n°62), vrai pour le lasso comme pour le
-    cutter.
-
-## ÉTAT PRÉCÉDENT (2026-07-26, 3e mise à jour) — découpe différée ASSAINIE
-
-**Première chose à faire : demander à Reda son test manuel sur
-`selection-diverse` (liste ci-dessous). Rien ne part sur `main` sans son
-« c'est bon ».**
-
-- `main` = Temps 2 + règle non nulle, **validés par Reda**. Inchangée.
-- `selection-diverse` = branche de travail, 3 commits d'avance :
-  - `7471851` docs ; `b05cb8d` **leçon n°63** ; `5a55ce6` **les 6 défauts de
-    la garde adverse sur la découpe différée, + 1 trouvée sur mon correctif,
-    + 2 manques pré-existants de la même famille**.
-  - Reda a dit « c'est testé et c'est ok » sur la découpe différée elle-même
-    (2026-07-26) — mais AVANT que la garde ne trouve ces 6 défauts, qui
-    vivent tous dans le multi-pointeur et l'historique, hors de portée d'un
-    test à une seule main. Le feu vert est donc à REPRENDRE.
-- `profondeur-mesh` (commit `02a6bb1`) = tranche « profondeur du chemin mesh »
-  **PARQUÉE, NON MERGEABLE**. Elle éteint 4 défauts d'affichage (trou de gomme
-  rebouché pendant l'aperçu, deux teintes de sélection, portion non
-  sélectionnée éclaircie, trait ancien qui repasse devant) — tous mesurés en
-  A/B — mais la garde y a trouvé **5 violations**, dont deux de fond : le
-  chemin mesh et le champ de chunks **ne partagent pas un espace
-  d'empilement** (le conteneur de meshes est rendu après TOUT le champ,
-  structurellement), si bien qu'un trait passant sous un translucide plus
-  récent est REJETÉ au lieu d'être glacé, et que le retrait de l'AlphaFilter
-  n'est pas compensé là où le composite n'est pas forcé. **Le vrai correctif
-  est structurel : UN SEUL espace d'empilement trié par calque.** Détail
-  complet dans le message de commit.
-
-### CE QUI RESTE À FAIRE TESTER PAR REDA (branche `selection-diverse`)
-1. lasso qui traverse des traits → rien ne bouge dans le document, l'aperçu
-   montre la portion prise atténuée ;
-2. clic dans la sélection sans bouger → rien ne mute ; glisser → c'est là que
-   la découpe se matérialise ;
-3. **attraper une poignée de transformation et la relâcher sans rien régler
-   → il ne doit RIEN se passer, et rien ne doit bouger à l'écran pendant le
-   micro-mouvement** ; puis un vrai réglage → il passe normalement ;
-4. Échap et UN ⌘Z → le trait entier revient ;
-5. **écran tactile** : glisser la sélection d'un doigt et taper « Annuler »
-   (ou un bouton de la barre de sélection) de l'autre → le geste survit, le
-   bouton est ignoré. C'est le défaut le plus sérieux trouvé par la garde.
-
-### DÉFAUTS PRÉ-EXISTANTS mesurés, A/B-prouvés ANTÉRIEURS, à arbitrer
-- **un REDO de gomme ne rend pas son trou** (l'historique restaure le trait,
-  l'écran non) ;
-- **zoomer sur une sélection lui fait perdre sa teinte** (la recuisson LOD
-  réécrit la couleur d'origine sans savoir que le trait est sélectionné) ;
-- les deux de la 2e mise à jour ci-dessous (surligneur découpé visible, fuite
-  du garde anti-redécoupe) restent valables.
-
-## ÉTAT PRÉCÉDENT (2026-07-26, 2e mise à jour) — découpe DIFFÉRÉE codée, NON GATÉE
-
-**Première chose à faire : lire ce bloc, puis proposer à Reda la tranche
-« PROFONDEUR DU CHEMIN MESH » (ci-dessous). Ne PAS recommencer la découpe
-différée : elle est codée, mesurée et committée.**
-
-- `main` = Temps 2 + règle non nulle, **les deux validés par Reda**.
-- `selection-diverse` = branche de travail, commit **14892dc** =
-  **découpe DIFFÉRÉE** (le point 7 de docs/moteur-ordre.md). Un geste de
-  sélection ne mute plus le document ; la découpe n'a lieu qu'au premier
-  geste qui l'exige. **NON TESTÉE PAR REDA, NON MERGEABLE.**
-- Reste dû sur cette tranche : **3e passe de `hot-path-guard`** (les deux
-  premières ont trouvé 2 bloquants + 2 régressions de mes propres
-  correctifs, tous corrigés), puis le **test manuel de Reda**.
-
-### Ce qui est MESURÉ (banc seulement, jamais la main de Reda)
-Lasso ne crée rien (rejeu ×3 stable à 100 000) ; Échap et UN ⌘Z rendent le
-trait entier, **0 colonne différente sur 640** ; un CLIC pur et un
-déplacement de 3 px ne découpent rien ; poser 0,3 ms / 1re frame de
-mouvement 4,9 ms / suivantes 0,1 ms (budget 8,33) ; ⌘Z ignoré pendant un
-geste et l'op précédente survit ; legacy + vue dense OK.
-
-### PROCHAINE TRANCHE — « profondeur du chemin mesh » (demandée par Reda)
-Deux défauts restants ont **la même cause racine** : le chemin MESH
-(aperçu de sélection, drag, traits verrouillés, legacy) n'écrit pas la
-profondeur et porte sa propre convention de teinte (0,55 contre 0,45 en
-chunk). D'où :
-- **(a)** le trou d'une gomme se **rebouche pendant l'aperçu** — mesuré
-  732 → 253 → 732, donc transitoire, rien de permanent ;
-- **(b)** deux nuances de teinte de sélection cohabitent à l'écran.
-Une seule tranche corrige les deux **et** répare le même défaut sur le
-déplacement de sélection normal (ancien, jamais traité). Zone MINÉE
-(`layers.ts`/compose, leçons 27/38/39/52) : shader avec z par sommet issu
-de `Chunk.depthFor(order)`, état depth dans Pixi, et cible de rendu avec
-depth garantie dans CHAQUE mode (direct, composite, legacy, farMode).
-⚠️ Un essai de correction de la teinte seule a été écrit, **mesuré non
-concluant et RETIRÉ** — les chiffres sont dans le code (`buildPreviewHost`)
-pour que personne ne le retente en croyant avoir trouvé.
-
-### Test sur tablette (question de Reda, 2026-07-26)
-**Aucun environnement spécifique à créer.** C'est une app web Vite :
-`npm run dev -- --host` expose une adresse `http://192.168.x.x:5173` à
-ouvrir depuis la tablette sur le même Wi-Fi. Même code, même build. Sur
-Mac, 5 des 7 tests de la tranche sont déjà faisables (souris/Wacom) ; seuls
-le tap 2 doigts et les deux doigts simultanés exigent un écran tactile.
-
-### Plafond à faire juger
-64 traits découpés par lasso au maximum ; au-delà ils sont pris ENTIERS,
-avec un message à l'écran (jamais de troncature silencieuse). K choisi sur
-mesure CPU ; le coût **par frame** des 64 conteneurs n'a pas pu être mesuré
-sans navigateur — à confirmer ou abaisser au test.
-
-## ÉTAT PRÉCÉDENT (2026-07-26) — Temps 2 MERGÉ, chantier SÉLECTION ouvert
-
-- **`moteur-ordre` est MERGÉ sur `main`** (merge `--no-ff` b200a14, 14 commits :
-  gomme 4.1 + Temps 1 + les 5 sous-tranches du Temps 2). Feu vert de Reda du
-  2026-07-25. Dépôt LOCAL, aucun remote : rien à pousser.
-- Branche de travail COURANTE : **`selection-diverse`** (depuis `main`).
-- Les 3 questions de produit du Temps 2 sont TRANCHÉES par Reda :
-  **(a)** la sélection ne doit plus muter le document → **découpe DIFFÉRÉE**
-  (prochain chantier) ; **(b)** lasso auto-intersectant → **règle NON NULLE,
-  FAITE et VALIDÉE** (« c'est bon », 2026-07-26, d439352 + dbe5c57) ;
-  **(c)** `?legacy=1` gommes entières → **backlog assumé**.
-- Suite du cap après (a) : **sélection diverse** (lasso booléen Add/Remove/
-  Invert, Clipper2 candidat), puis **Vague 4 brosses** (4.2 → 4.7).
-
-### Deux défauts PRÉ-EXISTANTS mesurés en gatant (leçon n°62) — pas des régressions
-
-Tous deux A/B-prouvés antérieurs (en repassant `main.ts` en pair-impair, les
-chiffres sont rigoureusement identiques) :
-1. **Découper un SURLIGNEUR est VISIBLE** : 983 px différents à ×6, 1 342 à
-   ×40 ; la primitive seule ajoute une couture sombre (874 px dont 858 plus
-   sombres). La preuve « découpe INVISIBLE, 0 colonne sur 445 » avait été
-   faite sur une brosse OPAQUE et généralisée à tort.
-2. **Le garde anti-redécoupe FUIT sur document dense** : à 100 000 traits,
-   caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux
-   (16/14/12 avec la nouvelle règle). Défaut de PRÉCISION AU BORD ; la
-   découpe différée le ferme structurellement.
-
-### Rappels de banc re-payés le 2026-07-25 (rien de neuf, mais ça a coûté)
-
-- **Leçon n°46** : `innerHeight` est passé de 740 à 684 ENTRE deux évaluations
-  (bandeau d'automatisation Chrome), décalant de 28 px toutes les sondes
-  mémorisées en px écran → **tenir un banc dans UNE SEULE évaluation**.
-- **Leçon n°57** : sans épingler la caméra, deux passes du « même » lasso ne
-  portent pas sur la même géométrie.
-- **Leçon n°61** : mesurer à plusieurs paliers de zoom ET avec plusieurs
-  brosses (opaque ET translucide) — chaque axe peut invalider seul une preuve.
-
-## ÉTAT PRÉCÉDENT (2026-07-25) — TEMPS 2 COMPLET, testé OK par Reda
-
-- **Les 5 sous-tranches du Temps 2 sont FAITES et committées** sur
-  `moteur-ordre` (512b072 → 44cc035). Reda a testé et dit « pour moi c'est ok
-  côté test » le 2026-07-25. La branche est donc VALIDÉE ; reste à décider du
-  merge sur `main` (voir « Première chose à faire » ci-dessous).
-- Les deux bugs qui avaient fait REVERTER la 3F.1 (leçon n°56) sont morts et
-  prouvés au pixel : la déformation en pâtés (rayon baké, point 3) et le
-  dé-gommage (`order` hérité, point 4, avec contre-preuve). La découpe au
-  lasso est mesurée INVISIBLE (0 colonne différente sur 445).
-- **5 leçons nouvelles, 57 à 61**, toutes attrapées AVANT commit par la garde
-  ou par le banc. La plus structurante : **n°61 — une sonde à un seul niveau
-  de zoom ne prouve rien sur un moteur à LOD** (j'ai réfuté à tort une
-  prédiction juste de la garde en mesurant à zoom 1).
-- Correctifs de bord livrés au passage : le **verrou d'épaisseur** ne
-  verrouillait rien (±205 % de dérive, leçon n°60) — corrigé, c'est un
-  changement d'apparence ; `persist.init()` triait par `id` (3e site couplé).
-- **3 questions de PRODUIT en attente de Reda** (aucune n'est un bug), détail
-  en fin du §5 de `docs/moteur-ordre.md` : (a) un geste de SÉLECTION mute
-  désormais le document et pousse un pas d'undo que rien à l'écran ne signale
-  — Procreate ne fait pas ça ; (b) un lasso AUTO-INTERSECTANT (fréquent à main
-  levée) découpe là où on ne l'a pas voulu (`pointInPoly` est pair-impair, le
-  remède est une règle non-nulle) ; (c) `?legacy=1` laisse les gommes entières
-  pendant que l'encre est découpée.
-- **Bug PRÉ-EXISTANT documenté, non corrigé** (accord Reda : après le
-  chantier) : à la **fusion vers le bas**, la gomme du calque du haut mord
-  l'encre du calque du bas. Reproduit au banc, et reproduit AUSSI sans le
-  diff — protocole dans `docs/moteur-ordre.md` §4.
-
-### Première chose à faire à la reprise
-
-1. Demander à Reda s'il veut **merger `moteur-ordre` sur `main`** (13 commits :
-   gomme 4.1 + Temps 1 + les 5 du Temps 2). Son feu vert de test porte sur
-   l'état de la branche.
-2. Puis trancher les 3 questions de produit ci-dessus.
-3. Puis la suite du cap : **sélection diverse** (lasso booléen Add/Remove/
-   Invert — Clipper2 reste le candidat) ou **Vague 4 brosses** (4.2 Pressure
-   Graph → 4.7). Ordre validé par Reda le 2026-07-22.
-
-## ÉTAT PRÉCÉDENT (2026-07-22, archive)
-
-- **3F.1 (découpe partielle) REVERTÉE** de main : Reda a vu sur son canvas 2 bugs
-  de fond (leçon n°56) — (a) découper un tracé à pression SIMULÉE le DÉFORME en
-  pâtés (re-simulation par morceau), (b) dé-gommage + réordre (ids neufs,
-  id=zIndex=profondeur). Décision Reda : refaire la découpe PROPREMENT, via une
-  fondation moteur, AVEC la refonte gomme.
-- **Cap acté (Reda « je suis ta reco »)** : gomme 4.1 → **chantier moteur-ordre**
-  (découpler l'ordre de l'id) → **découpe partielle refaite** dessus → sélection
-  diverse (booléens…). Puis reprendre la Vague 4 brosses (4.2 Pressure Graph…).
-- **Fait** : gomme 4.1 (branche) ; moteur-ordre **Temps 1** (plomberie
-  bit-identique, commit de368f0, garde RAS, banc opaque/translucide/gomme/dense
-  OK). **PROCHAIN = Temps 2** (le VISIBLE).
-- **2026-07-24 — analyse native EP 2.0.7** (Codex, dossier séparé hors dépôt
-  `endless paper ` AVEC espace final ; rien déchiffré, cf. son §10). Elle
-  **confirme empiriquement la conception du Temps 2** : leur diagnostic expose
-  `Compress ZIndexes` + `Fix Broken ZIndexes` ⇒ ordre creux, découplé de
-  l'identité, recompaction différée. Détail dans docs/moteur-ordre.md
-  §« Confirmation empirique ». **Clipper2** (open source, dans leurs deps) =
-  candidat pour le clip de polyligne du point 5 et la sélection booléenne.
-
-## PROMPT DE REPRISE (à coller après le `/clear`)
+# Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29)
+
+> Mis à jour le **2026-07-29 ~10h**. Décision Reda : **13h30 de code d'affilée
+> (deadline 23:59)**, toutes les vagues restantes en loop autonome, même
+> régime que la vague 4 — aucun arrêt pour test manuel, gate global différé
+> (celui de la vague 4 fusionne dedans). Après un `/clear` : coller le
+> PROMPT DE MARATHON ci-dessous, tel quel.
+> Réglages : modèle `fable` (boucle MODE B — elle ORCHESTRE, ne code pas),
+> effort `ultracode` ou `max` ; agents mécaniques = `opus` explicitement.
+> L'historique de ce fichier (audit, cutter, moteur-ordre) vit dans git.
+
+## ⏭️ PROMPT DE MARATHON (à coller après le /clear)
 
 ```
-Projet Encre Infinie (canvas infini de dessin, PixiJS v8). Reprise après clear.
-
-Recharge le contexte : lis docs/prompts-reprise.md EN ENTIER (surtout « ÉTAT
-ACTUEL » et « Première chose à faire à la reprise »), CLAUDE.md,
-docs/lecons-erreurs.md (leçons 56 à 61), docs/moteur-ordre.md (le chantier est
-TERMINÉ — lis-le pour comprendre l'existant, pas pour le refaire),
-docs/passation-opus.md. Mémoire projet déjà chargée.
-
-⚠️ Le chantier moteur-ordre est FINI et je l'ai testé. Ne le recommence pas.
-Commence par me demander si on merge `moteur-ordre` sur `main`.
-
-Modèle : détecte ton mode (cf. « Modèle & délégation »).
-- Si tu tournes sur OPUS (MODE A, recommandé) : tu CODES en direct en appliquant
-  docs/protocole-modif.md ; convoque le sous-agent `fable-arbitre` UNIQUEMENT sur
-  une vraie décision d'archi ; fais relire chaque diff par `hot-path-guard`
-  (Opus) AVANT commit ; committe toi-même après mon feu vert.
-- Si tu tournes sur FABLE (MODE B) : tu ORCHESTRES, tu ne codes pas — délègue
-  chaque diff à `implementeur-canvas` (Opus), fais relire par `hot-path-guard`,
-  committe après mon feu vert.
-
-Branche de travail : `moteur-ordre` (vérifie : git branch --show-current ; sinon
-git checkout moteur-ordre). État : Temps 1 FAIT (order ≠ id, bit-identique). Ne
-PAS re-router l'ordre — c'est fait et prouvé.
-
-⚠️ Le chantier MOTEUR-ORDRE est TERMINÉ et testé OK par moi (2026-07-25). Ne
-le recommence pas. Lis « ÉTAT ACTUEL » plus haut : ta première tâche est de me
-demander si on merge `moteur-ordre` sur `main`, puis de trancher les 3
-questions de produit laissées ouvertes. Historique des 5 sous-tranches, pour
-mémoire :
-  1) FAIT (2026-07-25) — tri-ordre / lookup-id séparés aux 2 sites couplés :
-     nouveau `src/order.ts` (contrat point-fixe d'`order`, tri par comparateur
-     pour la recuisson, tri par base pour les tuiles, repli compté). Preuve de
-     non-régression DANS le code : `__encre.orderSort()`. Banc + garde OK ;
-  2) FAIT (2026-07-25) — `order` persisté (v:3, champ optionnel, défaut = id
-     ENREGISTRÉ), compteur de document `nextOrder` (les ids se compactent au
-     chargement, PAS les ordres → un trait neuf doit se poser DESSUS, pas au
-     milieu), tri de `persist.init()` par `order` (3e site couplé) ;
-  3) FAIT (2026-07-25) — RAYON baké par point (`bakeRadius` + drapeau
-     `bakedRadius` : le chemin baké ne rappelle plus perfect-freehand du tout).
-     Le plan disait « pression » : insuffisant, écrit puis rejeté — la largeur
-     dépend AUSSI des fuseaux d'extrémité et du streamline (leçon n°59) ;
-  4) FAIT (2026-07-25) — morceaux à `order` hérité (`allocateSplitOrders` :
-     le 1er garde l'ordre du parent, les suivants sur la moitié de l'espace
-     libre) + primitive `splitStroke` + op d'historique `split`. Dé-gommage
-     réglé, prouvé au pixel avec contre-preuve. Défaut restant, pour le 5) :
-     COUTURE plus claire aux jonctions d'un SURLIGNEUR (embout plat → le
-     disque du point de coupure disparaît) ;
-  5) FAIT (2026-07-25) — découpe au lasso : clip de la polyligne BAKÉE, ordre
-     PARTAGÉ par les morceaux (leçon n°61), embouts de coupure, garde
-     anti-redécoupe, relâché ramené de 3,5 s à 10,4 ms sur 100 000 traits.
-     Découpe prouvée INVISIBLE (0 colonne différente sur 445).
-     TEMPS 2 COMPLET → **en attente du test manuel de Reda** (gate-etape),
-     rien n'est mergé sur `main`. Trois points à lui faire juger, listés en
-     fin du §5 de docs/moteur-ordre.md. Clipper2 reste le candidat pour la
-     sélection booléenne (Add/Remove/Invert), pas nécessaire à cette tranche.
-
-Méthode obligatoire (inchangée) : banc ?seed=1 (jamais mon canvas), ?seed=100000
-non-régression bit-identique tant que rien n'est découpé, protocole docs/
-protocole-modif.md avant tout diff src/, agent hot-path-guard BLOQUANT avant
-commit (le chunkfield = leçons 40-42, zone minée), messages FR, commits sur
-`moteur-ordre`. Temps 2 est VISIBLE → RIEN mergé sur main sans mon test manuel
-+ « c'est bon » (gate-etape). Mon canvas réel : snapshot IndexedDB dans le
-scratchpad si test d'écriture (leçon 37).
+/loop Marathon vagues 5→10 d'Encre Infinie (décision Reda 2026-07-29,
+deadline 23:59) : enchaîne les vagues DANS L'ORDRE 5 (couleurs) →
+6 (sélections & transform pro) → 7 (galerie/exports) → 8 → 9 → 10,
+tranche par tranche, SANS arrêt pour test manuel. Par tranche : brief
+implementeur-canvas (opus) → banc réel A/B → hot-path-guard (opus,
+BLOQUANT, relancer pour obtenir le verdict) → micro-deltas → commit FR
+par l'orchestrateur. Une branche par vague, chaînée sur la précédente
+(vague5-couleurs depuis vague4-sensation, etc.). Dossier de gate
+CUMULATIF (un docs/tests-vagueN.md par vague, modèle tests-vague4.md).
+JAMAIS de merge sur main. Commence par lire docs/prompts-reprise.md
+§ MARATHON en entier, puis CLAUDE.md et docs/vague4-tranches.md
+(le modèle de méthode).
 ```
 
-## Après le chantier moteur-ordre
+## § MARATHON — mode d'emploi complet
 
-Sélection « diverse » (multi-morceaux, lasso booléen Add/Remove/Invert) sur la
-fondation ordre, puis **reprendre la Vague 4 brosses** (4.2 Pressure Graph +
-Dynamics → 4.3 stabilisation → 4.4 opacité/flow par point → 4.5 Brush Studio →
-4.6 bibliothèque → 4.7 tilt/azimut). Ordre validé par Reda 2026-07-22. Deux
-deep-research faites (Apple Pencil ; sélection partielle+gomme) — résumées dans
-la conversation, à re-sauver en docs/ si besoin pour la Vague 4.
+### État au départ
+
+- **Vague 4 COMPLÈTE : 16/16 tranches** sur `vague4-sensation` (~160
+  commits, tip = dossier de gate `ae8a954`+). Vérification finale
+  gate-etape 4/4 verte (8 zooms ×2,9·10⁷, point à cheval AU BIT).
+  **Son gate ressenti est DIFFÉRÉ** — fusionné dans le gate global.
+  Les 21 arbitrages de la 4 restent ouverts (tests-vague4.md § DOSSIER).
+- `main` = audit de parité seulement. Ne bouge JAMAIS sans feu vert.
+- Le comparatif (`docs/comparatif-procreate.md`) est LA feuille de parité :
+  §2 donne le contenu officiel de chaque vague, §1.x les rangées
+  détaillées avec preuves, §3 les arbitrages produits (A-H).
+
+### Étape 0 du marathon (~20 min, avant la vague 5)
+
+Verser les **leçons 75+** au registre `docs/lecons-erreurs.md` depuis les
+messages de commit de la vague 4 (ils portent tout). Candidats : le champ
+témoin en trois temps (contre-preuve d'abord) ; un auto-test qui ÉNUMÈRE a
+l'angle mort de ce qu'il garde (dériver de la structure) ; les FRÈRES d'une
+structure persistée se gardent par `Required<T>` + balayage nommé ; une
+source décrit l'EFFET, pas la SÉLECTION (les règles de détection ne se
+déduisent pas d'un calibrage) ; un chiffre d'UI dit TOUTES ses hypothèses
+(vitesse ET cadence) ; préparer la DÉCIDABILITÉ avant l'ambiguïté (lecture
+matériel posée d'avance). Commit docs, pas de garde nécessaire.
+
+### La méthode par tranche (celle de la vague 4, INCHANGÉE — c'est elle qui a produit 19 passes de garde sans un bloquant en aval)
+
+1. **SOURCE d'abord** : handbook + comparatif + docs EP ; dire ce qu'elle
+   contredit du brief et la suivre ; ce qu'elle ne donne pas s'assume et
+   s'écrit comme divergence.
+2. **Périmètre honnête** : chaque mur NOMMÉ avec son chiffre (la famille
+   « alpha par sommet + compositing ordonné » en compte déjà 5) ; une
+   tranche peut être PETITE (la 8 et la 16 sont des modèles) ; jamais de
+   remplissage.
+3. **Neutre = bit-identique prouvé** (A/B au stash, empreintes) ; un trait
+   posé ne bouge JAMAIS ; réglages au MODÈLE (bornes exportées, un seul
+   état jusqu'au moteur — `geo` étalable, leçon 66 fermée) ; persistance
+   localStorage défensive, marque de saleté, écriture aux points de REPOS ;
+   tout nouveau réglage PAR BROSSE rejoint la mémoire de brosse (structure
+   des 4 frères gardée par `Required<Preset>`).
+4. **Banc RÉEL** (harnais Playwright du scratchpad) : états d'entrée
+   AFFIRMÉS, contre-preuves, champ témoin pour toute garde, sondes de
+   zone, ms réelles, A/B au stash, 3 modes (`?seed=1`, dense, legacy).
+5. **Règle UX Reda** : jamais d'état sans indicateur ni sortie ; les refus
+   s'ANNONCENT ; les chiffres affichés disent leurs hypothèses.
+6. **Garde BLOQUANTE** (`hot-path-guard`, opus) par passes, RELANCÉE pour
+   obtenir le verdict (elle finit muette sinon) ; micro-deltas jusqu'au
+   « RAS commit » ; les signalements se prennent quand ils sont gratuits.
+7. **Commit par l'orchestrateur SEULEMENT**, message FR détaillé (les
+   commits de la vague 4 sont le modèle), plan de vague (`docs/
+   vagueN-tranches.md`) et tests (`docs/tests-vagueN.md`) tenus à jour.
+
+### Rôles et parallélisme
+
+- **UN SEUL implémenteur à la fois dans `src/`** (un seul arbre). Le
+  parallélisme d'ÉCRITURE est interdit — SAUF module strictement neuf et
+  disjoint (ex. un exporteur) en worktree, intégré par l'orchestrateur.
+- Parallélisme de LECTURE libre : cadrages de la tranche/vague suivante
+  par agents pendant que l'implémenteur code ; la garde tourne pendant
+  les cadrages. Réutiliser le MÊME implémenteur tant que le tissu est le
+  sien (la 4 a tourné avec 4 implémenteurs pour 16 tranches) ; le faire
+  tourner quand le sujet change ou que son contexte sature.
+- Le cycle de tranche reste l'ÉQUIPE (SendMessage, contexte persistant) —
+  pas de Workflow pour le cycle ; Workflows possibles pour les lectures
+  massives (cadrage complet d'une vague en parallèle).
+
+### Ordre et contenus (comparatif §2 fait foi)
+
+- **VAGUE 5 — Couleurs avancées** (`vague5-couleurs`) : disque/roue HSB,
+  Harmony, Value+hex, History, palettes multiples (Cards/noms), panneau
+  détachable, **6 thèmes de canvas EP**. ⚠️ ColorDrop = remplissage de
+  RÉGION = l'arbitrage B de l'audit (§3) : MUR à documenter (Clipper2,
+  chantier), pas à forcer ; Reference layer pareil.
+- **VAGUE 6 — Sélections & transform pro** (`vague6-selections`) — LA
+  LOURDE, découper fin : clic-sélection + Select Behind (prérequis : la
+  teinte de sélection VISIBLE — arbitrage en attente, le régler d'abord),
+  4 modes + booléens Add/Remove/Invert, Feather, hachures, **Ciseaux**
+  (coupe en un point), **Join**, **Arrange**, verrou de calque, Simplify,
+  **snapping/Magnetics + Ruler Snap** (reporté de la 4, conception au
+  comparatif), Compress ZIndexes, gomme multi-calques, **CUTTER démergé
+  et refait** (branche `outil-cutter` en référence, leçons 65-69, dette
+  chiffrée plan-vagues § vague 6), **ROTATION du canvas** (proposition
+  complète : vague4-tranches ligne 12b — chantier moteur, 3-4 tranches :
+  angle caméra → culling AABB → gestes/UI → tuiles).
+- **VAGUE 7 — Galerie, format natif & exports** (`vague7-exports`) : LE
+  manque n°1 de l'audit (aucun export d'aucun format). PNG/JPEG d'abord,
+  format natif export/import (fichier), SVG, PDF vectoriel (chantier —
+  scoper honnêtement), import d'images, **bookmarks + dossiers** (la
+  décision d'ANCRAGE d'abord — audit §3.E, précision à zoom extrême),
+  Galerie multi-document, crop/resize.
+- **VAGUE 8 — Texte & guides** : symétrie d'abord, grilles/perspective/
+  Drawing Assist, texte vectoriel ; grains/Shape/Dual Brush = murs
+  probables à nommer.
+- **VAGUE 9 — Adjustments** : HSB/Balance/Curves puis effets ; beaucoup
+  de murs de compositing possibles — chiffrer avant de promettre ;
+  Liquify = chantier.
+- **VAGUE 10 — Polish & préférences** : mode clair, gaucher, sidebar
+  configurable, Gesture Controls, Rapid Undo Delay, aide, i18n — et y
+  RAPATRIER les réglages « en attendant les Préférences » (courbe
+  globale 4.4, prédiction 4.14…).
+
+### Gestion du temps (deadline 23:59)
+
+- **La barre de qualité ne baisse JAMAIS pour la vitesse.** Le levier de
+  débit, ce sont des tranches plus GROSSES (un sous-système cohérent = une
+  tranche) et le pipeline cadrage/garde — pas moins de preuves.
+- Une tranche committée est FINIE ; à 23:59 on s'arrête proprement où on
+  est (plans et dossiers à jour en permanence — l'arrêt est gracieux par
+  construction).
+- Un chantier découvert > 2h (rotation, PDF vectoriel, Liquify…) se
+  DÉCOUPE ou se REPORTE avec chiffre, comme la 12b — jamais bâclé.
+- Prévision honnête donnée à Reda : au grain vague-4, 13h30 ≈ 12-15
+  tranches ; vagues 5-7 solides prioritaires, 8-10 si le terrain le
+  permet. Point d'étape à Reda environ toutes les 2 vagues (bref).
+
+### Règle d'or (adaptée au marathon, décision Reda)
+
+L'arrêt par tranche pour test manuel est SUSPENDU jusqu'à la fin du
+marathon. Le filet technique par tranche reste ENTIER (protocole-modif,
+garde bloquante, banc, un commit par tranche). **Le GATE GLOBAL final
+couvrira les vagues 4 → N : rien, absolument rien, ne merge sur `main`
+sans le « c'est bon » ressenti de Reda.**
