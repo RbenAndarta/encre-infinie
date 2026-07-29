@@ -56,6 +56,14 @@ import {
   tiltSelfTest,
 } from './tilt'
 import {
+  colorDynSelfTest,
+  couleurDeTrait,
+  couleurNeutre,
+  couleurSuitPression,
+  grainerCouleur,
+  tirerCouleur,
+} from './colordyn'
+import {
   avancePrediction,
   avancerPrediction,
   debutPrediction,
@@ -757,7 +765,280 @@ function setPipette(on: boolean): void {
   // c'est elle qui laisse le canvas hériter du `crosshair` de `#app`.
   app.renderer.events.cursorStyles.default = on ? PIPETTE_CURSOR : 'inherit'
   surface.style.cursor = on ? PIPETTE_CURSOR : ''
+  // La loupe suit l'état de la pipette, jamais l'inverse : désarmer l'éteint.
+  // Son CALIBRAGE, lui, survit (cf. `finLoupe`). Un état sans sortie serait
+  // exactement ce que la règle UX interdit — ici la sortie est la même que celle
+  // de la pipette.
+  if (!on) finLoupe()
   if (on) toast('Pipette armée — cliquez sur le canvas (Échap pour annuler)')
+}
+
+/**
+ * ═══════════ LOUPE DE PIPETTE (vague 5, T10) ═══════════
+ *
+ * Un cercle SCINDÉ qui suit la pointe pendant que la pipette est armée (ou que
+ * `⌥` est tenu) : couleur visée en haut, couleur courante en bas. Parité
+ * handbook § Color — c'est le réticule scindé du sélecteur, sorti sur le canvas.
+ *
+ * ═══ LE POINT CHAUD, ET LES TROIS BORNES QUI LE TIENNENT ═══
+ *
+ * `extract.pixels` n'est PAS une lecture du back buffer : Pixi RE-REND la cible
+ * dans une texture puis fait un `readPixels` synchrone. Le coût suit donc la
+ * scène, pas la taille du cadre — une loupe naïve appelée à chaque
+ * `pointermove` (jusqu'à 120/s, et davantage avec les événements coalescés)
+ * ferait autant de re-rendus complets par seconde.
+ *
+ *  (a) **ZÉRO coût désarmée.** Tout ce bloc est derrière `loupeArmee()` ; le
+ *      `pointermove` du canvas n'y coûte qu'une comparaison. Le compteur
+ *      `lecturesPipette` de `__encre.pipette()` doit rester à 0 après avoir
+ *      promené la pointe pipette au repos — c'est la preuve, pas l'intention.
+ *  (b) **UNE lecture par FRAME au plus, et jamais dans un gestionnaire.** Le
+ *      `pointermove` ne fait qu'écrire deux nombres et lever un drapeau ; la
+ *      lecture a lieu en fin de ticker, une fois la composition faite. La
+ *      contre-preuve est câblée (`__encre.pipetteSabotage(true)` lit DANS le
+ *      gestionnaire) : sans elle, « une par frame » ne serait qu'une phrase.
+ *  (c) **Le coût est MESURÉ, et il se défend tout seul.** Chaque lecture est
+ *      chronométrée ; au-delà du budget, la loupe passe d'elle-même en régime
+ *      « au repos » (elle ne lit plus qu'une fois la pointe immobile). Je ne
+ *      peux pas mesurer un stall GPU hors navigateur : plutôt que de parier sur
+ *      un chiffre, le code le lit et s'adapte. `__encre.pipette()` rend la
+ *      médiane, le pire cas et le régime courant.
+ *
+ * Le régime ne remonte JAMAIS tout seul de « repos » vers « direct » : une
+ * hystérésis qui rebascule est une boucle qui s'auto-entretient, masquée par le
+ * budget de temps (leçon n°33). Il ne se remet à neuf qu'au chargement de la
+ * page — le calibrage se paie UNE fois par session, pas à chaque `⌥` (voir
+ * `finLoupe`).
+ *
+ * ORDRE D'INITIALISATION (leçon n°11) : ce bloc vit à côté de `setPipette`, donc
+ * AVANT `currentColor` et `stack.activeRoot`. C'est sûr pour la même raison que
+ * `setPipette` juste au-dessus — aucun chemin d'initialisation n'appelle ces
+ * fonctions : seuls le ticker et des écouteurs le font, longtemps après.
+ */
+const LOUPE_BUDGET_MS = 4
+/** Seuil de l'ÉCHAPPÉE : le budget d'une frame à 120 Hz — la grandeur que tout
+ * le projet défend. Cf. l'argument du double dans `lireLoupe`. */
+const LOUPE_ECHAPPEE_MS = 8.33
+/** Combien de lectures lentes CONSÉCUTIVES font sortir du régime « direct ». */
+const LOUPE_LENTES_POUR_ECHAPPER = 2
+/** Immobilité exigée en régime « repos » avant de relire. */
+const LOUPE_REPOS_MS = 90
+/** Nombre de lectures chronométrées qui décident du régime. */
+const LOUPE_ECHANTILLONS = 8
+
+const loupeEl = document.getElementById('loupe') as HTMLDivElement
+const loupeHexaEl = document.getElementById('loupe-hexa') as HTMLSpanElement
+/** `⌥` tenu — lu sur les ÉVÉNEMENTS pointeur eux-mêmes (aucun écouteur clavier
+ * de plus), éteint au relâché de la touche. */
+let loupeAlt = false
+/** Position de la pointe. `loupePose` dit si elle a été VUE une fois : armer la
+ * pipette au clavier ou au bouton ne donne aucune position, et afficher la
+ * loupe en (0, 0) montrerait une couleur du coin de l'écran comme si c'était
+ * celle qu'on vise (leçon n°85 — une valeur par défaut qui ressemble à une
+ * valeur légitime). Tant que la pointe n'est pas passée, pas de loupe. */
+let loupeX = 0
+let loupeY = 0
+let loupePose = false
+/** La pointe a bougé depuis la dernière lecture : une lecture est DUE. */
+let loupeSale = false
+/** Instant du dernier mouvement — le régime « repos » attend qu'il vieillisse. */
+let loupeBougeT = 0
+let loupeHex = ''
+/** Portée du prélèvement : le composite à l'écran, ou le calque ACTIF seul. */
+let loupeCalque = false
+let loupeRegime: 'direct' | 'repos' = 'direct'
+/** Lectures lentes D'AFFILÉE, remises à zéro par la première lecture rapide :
+ * c'est ce compteur qui distingue une pause du ramasse-miettes d'un document
+ * devenu dense. Ne survit pas à une lecture normale, donc rien à démonter sur
+ * une sortie de geste (leçon n°49 — l'état qui se dérive ne se désynchronise
+ * pas). */
+let loupeLentesDeSuite = 0
+const loupeMs: number[] = []
+/** Pire lecture de la SESSION — un maximum, comme la lecture d'inclinaison du
+ * Studio : une valeur instantanée ne dirait rien du régime. Il inclut le
+ * calibrage, donc la première lecture, qui est justement la plus chère. */
+let loupeMsPire = 0
+let lecturesPipette = 0
+/** Contre-preuve de la borne (b), jamais vraie en production. */
+let loupeSabotage = false
+/** Ce que le DOM affiche déjà — aucune écriture qui ne change rien. */
+let loupeVuHaut = ''
+let loupeVuBas = ''
+let loupeVuTexte = ''
+let loupeVuX = -1
+let loupeVuY = -1
+let loupeVisible = false
+
+/** La loupe doit-elle vivre ? Le ticker et la sonde de banc la lisent ici pour
+ * ne pas avoir deux avis. Le `pointermove`, lui, prend `⌥` sur l'ÉVÉNEMENT — sa
+ * valeur y est plus fraîche d'une frame que le miroir, et c'est lui qui écrit
+ * le miroir. */
+function loupeArmee(): boolean {
+  return pipetteArmed || loupeAlt
+}
+
+/**
+ * Sortie unique : désarmement, relâché de `⌥`, prélèvement, Échap, `blur`.
+ *
+ * LE CALIBRAGE NE PART PAS AVEC. `loupeRegime` et `loupeMs` survivent d'un
+ * armement à l'autre et ne se remettent à neuf qu'au chargement de la page (ou
+ * sur `__encre.pipetteReset()`, qui est une fenêtre de banc). Mesuré : les huit
+ * lectures de calibrage coûtaient ~365 ms sous rasterisation logicielle, dont
+ * **243 ms sur la toute première** — et les vider ici, c'était les repayer à
+ * CHAQUE `⌥`. Le GPU, lui, ne change pas en cours de session : une mesure par
+ * session suffit.
+ *
+ * CE QUE LA PERSISTANCE COÛTERAIT SANS L'ÉCHAPPÉE, et c'est la dérive INVERSE
+ * qu'il ne faut pas oublier : un calibrage fait sur un document LÉGER décide
+ * « direct », et ce verdict survivrait à un document devenu dense — la loupe
+ * lirait alors en continu à douze millisecondes le coup, pour toute la session.
+ * Dire « le régime ne peut qu'être trop prudent » n'aurait couvert qu'une moitié
+ * du problème. D'où l'échappée du `finally` de `lireLoupe` : DEUX lectures
+ * consécutives qui dépassent franchement le budget font basculer « direct » vers
+ * « repos », même longtemps après le calibrage. La propriété qui compte est
+ * intacte — le régime
+ * ne bouge QUE vers le prudent, jamais l'inverse, donc aucune hystérésis, aucune
+ * boucle (leçon n°33) —, elle a simplement deux déclencheurs au lieu d'un.
+ */
+function finLoupe(): void {
+  loupeAlt = false
+  loupePose = false
+  loupeSale = false
+  loupeVuX = -1
+  loupeVuY = -1
+  if (loupeVisible) {
+    loupeVisible = false
+    loupeEl.classList.remove('visible')
+  }
+}
+
+/**
+ * UNE lecture. Chronométrée, comptée, et c'est le seul endroit du fichier qui
+ * appelle `extract.pixels` pour la loupe.
+ *
+ * La cible est soit le composite (`app.stage`, ce que l'œil voit — y compris le
+ * fond de canvas et les calques du dessous), soit la racine du calque ACTIF
+ * seul. Les deux donnent des réponses différentes sous un calque translucide,
+ * et c'est précisément le choix que la bascule offre.
+ */
+function lireLoupe(): void {
+  const t0 = performance.now()
+  let hex = ''
+  try {
+    const out = app.renderer.extract.pixels({
+      target: loupeCalque ? stack.activeRoot() : app.stage,
+      frame: new Rectangle(loupeX, loupeY, 1, 1),
+      resolution: 1,
+    })
+    const d = out.pixels
+    // Alpha nul = il n'y a RIEN là (calque actif vide à cet endroit). On le DIT
+    // au lieu de rendre le noir que le tampon contient : « rien » et « noir »
+    // sont deux faits distincts, et les confondre ferait prélever une couleur
+    // que personne n'a posée (leçons n°48 et n°85).
+    hex =
+      d[3]! === 0
+        ? ''
+        : '#' + [d[0]!, d[1]!, d[2]!].map((v) => v.toString(16).padStart(2, '0')).join('')
+  } catch {
+    // extraction indisponible : on garde la dernière bonne lecture
+    return
+  } finally {
+    lecturesPipette++
+    const ms = performance.now() - t0
+    // LE PIRE SE TIENT À CHAQUE LECTURE, calibrage compris. Il ne s'écrivait
+    // qu'APRÈS le remplissage des échantillons : un régime qui bascule en
+    // « repos » dès la huitième lecture n'en faisait plus aucune, et la sonde
+    // exposée annonçait « pire : 0 ms » là où la médiane valait 12,6. Une sonde
+    // qui rend zéro quand la vérité est douze dit l'inverse du vrai (n°85).
+    if (ms > loupeMsPire) loupeMsPire = ms
+    if (loupeMs.length < LOUPE_ECHANTILLONS) {
+      loupeMs.push(ms)
+      // Le régime se décide sur la MÉDIANE des premières lectures, pas sur la
+      // première : la toute première paie l'allocation de la texture de travail
+      // et n'est représentative de rien.
+      if (loupeMs.length === LOUPE_ECHANTILLONS) {
+        const tri = [...loupeMs].sort((a, b) => a - b)
+        if (tri[LOUPE_ECHANTILLONS >> 1]! > LOUPE_BUDGET_MS) loupeRegime = 'repos'
+      }
+    } else if (loupeRegime === 'direct') {
+      /**
+       * ÉCHAPPÉE VERS LE PRUDENT — la sortie d'un « direct » devenu faux.
+       *
+       * Le calibrage ne se refait pas (il se paierait à chaque `⌥`), donc sans
+       * ceci un verdict « direct » rendu sur un document léger tiendrait pour la
+       * session entière, même après trois mille traits de plus. Mesuré, échappée
+       * neutralisée : la loupe continuait de lire 24 fois par passe sur des
+       * lectures montées jusqu'à **17 SECONDES**.
+       *
+       * APRÈS LE CALIBRAGE SEULEMENT, et c'est le premier piège : la toute
+       * première lecture coûte 68 à 565 ms (allocation de la texture de
+       * travail), donc juger avant aurait fait basculer en « repos » dès le
+       * premier coup d'œil, sur tous les documents, et rendu la médiane des
+       * huit échantillons inutile.
+       *
+       * DEUX LECTURES LENTES CONSÉCUTIVES, et c'est le second piège — celui-là
+       * mesuré, pas raisonné. Sur un ÉCHANTILLON UNIQUE, deux exécutions du même
+       * banc sur le MÊME document de six traits ont rendu des verdicts opposés :
+       * une lecture isolée à 10,7 ms (pour une médiane de 0,2) suffisait à
+       * dégrader la loupe pour toute la session. Chez l'utilisateur ce serait une
+       * loupe molle sur un canvas vide, indiscernable d'un bug (leçon n°64). Une
+       * pause du ramasse-miettes ne produit pas deux lectures lentes d'affilée ;
+       * un document réellement dense les produit en continu. Le prix de cette
+       * certitude est UNE lecture lente de plus dans le vrai cas dense.
+       *
+       * Le seuil, lui, reste le double de celui du calibrage : `LOUPE_BUDGET_MS`
+       * juge une MÉDIANE (la moitié du budget de frame, pour laisser vivre le
+       * reste de la frame), ici on juge des échantillons pris un par un.
+       */
+      if (ms > LOUPE_ECHAPPEE_MS) {
+        loupeLentesDeSuite++
+        if (loupeLentesDeSuite >= LOUPE_LENTES_POUR_ECHAPPER) loupeRegime = 'repos'
+      } else loupeLentesDeSuite = 0
+    }
+  }
+  loupeHex = hex
+}
+
+/**
+ * Fin de ticker : au plus UNE lecture, et une poignée d'écritures DOM qui ne
+ * partent que si la valeur a changé. Appelée uniquement quand la loupe est
+ * armée — sinon le ticker n'y coûte qu'une comparaison.
+ */
+function tickLoupe(): void {
+  if (!loupePose) return
+  if (!loupeVisible) {
+    loupeVisible = true
+    loupeEl.classList.add('visible')
+  }
+  // MÉMOÏSÉ comme les trois autres écritures : la pointe est immobile la
+  // plupart des frames (on vise, on ne balaie pas), et une écriture de
+  // `transform` par frame invaliderait la couche du compositeur pour rien.
+  if (loupeX !== loupeVuX || loupeY !== loupeVuY) {
+    loupeVuX = loupeX
+    loupeVuY = loupeY
+    loupeEl.style.transform = `translate(${loupeX}px, ${loupeY}px)`
+  }
+  if (loupeSale) {
+    const repos = loupeRegime === 'repos' && performance.now() - loupeBougeT < LOUPE_REPOS_MS
+    if (!repos) {
+      loupeSale = false
+      lireLoupe()
+    }
+  }
+  const haut = loupeHex === '' ? 'transparent' : loupeHex
+  if (haut !== loupeVuHaut || currentColor !== loupeVuBas) {
+    loupeVuHaut = haut
+    loupeVuBas = currentColor
+    loupeEl.style.background = `linear-gradient(to bottom, ${haut} 0 50%, ${currentColor} 50% 100%)`
+  }
+  const texte =
+    (loupeHex === '' ? 'rien ici' : loupeHex) +
+    (loupeCalque ? ' · calque actif' : '') +
+    (loupeRegime === 'repos' ? ' · au repos' : '')
+  if (texte !== loupeVuTexte) {
+    loupeVuTexte = texte
+    loupeHexaEl.textContent = texte
+  }
 }
 
 let currentColor: string = COULEURS[0]
@@ -953,6 +1234,32 @@ let liveIsErase = false
 let liveLocked = false
 // `thicknessLock` vivait ICI ; remonté au-dessus de `tools.install` (leçon n°11).
 let liveColor: string = currentColor
+/**
+ * COLOR PRESSURE (vague 5, T9) — somme et compte des pressions BRUTES du geste
+ * en cours. La couleur du trait se choisit sur leur MOYENNE ; c'est la pression
+ * de l'événement, jamais le troisième canal du point (qui porte déjà la courbe,
+ * la vitesse et l'inclinaison — mélanger les deux mettrait deux référentiels
+ * dans le même nombre, leçons n°50 et n°60).
+ *
+ * `cumulPressionActif` est le SEUL drapeau de la tranche, et il est dérivé, pas
+ * porté : `pointerdown` le recalcule du modèle à chaque trait, `endStroke` et
+ * `cancelStroke` — les deux seules sorties, cf. `drawing = false` — le
+ * redescendent. Ses trois lecteurs sont `ingerer`, le bloc par frame et rien
+ * d'autre (leçon n°49).
+ */
+let cumulPression = 0
+let nbPtsPression = 0
+let cumulPressionActif = false
+/**
+ * Les deux encres du trait EN COURS, figées au posé avec le reste du profil
+ * (`liveBrush`, `liveAlpha`, `livePressureOn`). Même règle que tout ce fichier
+ * depuis la 4.1 : un trait qu'on est en train de tirer ne change pas de nature
+ * si une AUTRE entrée bouge — et sans elles, la touche `X` (permuter primaire et
+ * secondaire) recolorerait le ruban sous la main dès la frame suivante, puisque
+ * Color Pressure relit la couleur à chaque frame.
+ */
+let liveDynPrim = ''
+let liveDynSec = ''
 let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
 let liveAlpha = 1
 /**
@@ -1065,7 +1372,39 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
   // nulle part ailleurs : ce seul appel couvre le posé et chaque échantillon
   // coalescé. Sort sur une comparaison quand le réglage est éteint.
   avancerPrediction(px, py, tMs)
+  // COLOR PRESSURE (T9) : la pression BRUTE se somme ici, le seul entonnoir que
+  // TOUS les points du trait traversent — posé compris, échantillons coalescés
+  // compris. Une comparaison de booléen quand la brosse ne l'a pas armée, et
+  // rien du tout au neutre. Les points PRÉDITS n'y entrent jamais : ils sont
+  // ajoutés à `livePoints` dans le ticker, sans passer par ici — la couleur ne
+  // peut donc pas être choisie sur du provisoire.
+  if (cumulPressionActif) {
+    cumulPression += brut
+    nbPtsPression++
+  }
   return [px, py, canalLargeur(brut, px, py, tMs, tiltDeg)]
+}
+
+/**
+ * COULEUR DU TRAIT EN COURS (T9). Appelée au posé, puis AU PLUS une fois par
+ * frame quand la brosse a armé Color Pressure — jamais depuis un `pointermove`,
+ * et jamais du tout au neutre.
+ *
+ * Le remplacement de texture est conditionné à un changement de la couleur
+ * QUANTIFIÉE : la moyenne de pression bouge à chaque point, mais la grille de
+ * 32 niveaux ne la suit que par paliers, si bien qu'un geste entier n'appelle
+ * `textureFor` qu'une poignée de fois. Un défaut de cache coûte 0,2 ms au pire
+ * (mesure de la tranche) ; une frame en paie zéro ou un.
+ */
+function majCouleurVive(): void {
+  const c = couleurDeTrait(
+    liveDynPrim,
+    liveDynSec,
+    nbPtsPression > 0 ? cumulPression / nbPtsPression : 0,
+  )
+  if (c === liveColor) return
+  liveColor = c
+  liveMesh.texture = textureFor(c)
 }
 
 /**
@@ -1133,6 +1472,7 @@ function cancelStroke(): void {
   liveMesh.visible = false
   liveEraseMesh.visible = false
   liveDirty = false
+  cumulPressionActif = false // T9, seconde sortie du trait (leçon n°49)
 }
 
 /**
@@ -3347,21 +3687,35 @@ surface.addEventListener('pointerdown', (e) => {
 
   // Pipette : alt+clic, ou armée par le bouton du popover de brosse.
   if (e.altKey || pipetteArmed) {
+    /**
+     * LE PRÉLÈVEMENT PASSE PAR LE MÊME CHEMIN QUE LA LOUPE (T10), et pas par une
+     * seconde copie de la même lecture : la portée (composite ou calque actif)
+     * et le traitement de l'alpha nul seraient sinon deux vérités, et le clic
+     * pourrait commettre une couleur que la loupe n'avait pas montrée.
+     *
+     * Une lecture de PLUS ici, à la position exacte du clic — la dernière de la
+     * loupe date d'une frame et d'un pixel peut-être différents ; sur un
+     * dégradé, s'en contenter poserait une couleur voisine de celle qu'on visait.
+     *
+     * OUI, C'EST UNE LECTURE GPU DANS UN GESTIONNAIRE, et ce n'est pas la borne
+     * (b) qui est enfreinte : celle-ci vise le régime CONTINU (une lecture par
+     * `pointermove`, donc jusqu'à 120/s). Ici il y en a UNE, sur un événement
+     * DISCRET qui termine la pipette — c'est exactement ce que faisait déjà le
+     * code d'avant la tranche, et aucun geste ne suit pour en payer le stall.
+     */
+    loupeCalque = e.shiftKey
+    loupeX = e.clientX
+    loupeY = e.clientY
+    lireLoupe()
+    // `setPipette(false)` éteint la loupe au passage (une seule sortie), y
+    // compris quand la pipette n'était pas armée et que seul `⌥` la portait.
     setPipette(false)
     e.preventDefault()
-    try {
-      const out = app.renderer.extract.pixels({
-        target: app.stage,
-        frame: new Rectangle(e.clientX, e.clientY, 1, 1),
-        resolution: 1,
-      })
-      const d = out.pixels
-      const hex =
-        '#' + [d[0]!, d[1]!, d[2]!].map((v) => v.toString(16).padStart(2, '0')).join('')
-      paletteApi.setColor(hex)
-    } catch {
-      // extraction indisponible : on ignore
-    }
+    // « Rien ici » n'est pas une couleur : sur un calque actif vide, prélever
+    // poserait le noir du tampon (leçon n°48 — la vacuité se prouve, elle ne se
+    // devine pas sur une valeur de rendu). On le DIT plutôt que de le faire.
+    if (loupeHex === '') toast('Rien à prélever ici (ce calque est vide à cet endroit)')
+    else paletteApi.setColor(loupeHex)
     return
   }
 
@@ -3504,6 +3858,27 @@ surface.addEventListener('pointerdown', (e) => {
     }
     liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
+  /**
+   * DYNAMIQUE DE COULEUR (T9) — le TIRAGE a lieu ici, une fois par trait.
+   *
+   * NEUTRE = COURT-CIRCUIT (leçon n°76) : les six canaux à zéro et rien de ce
+   * bloc ne s'exécute au-delà d'une comparaison — pas de tirage, pas de
+   * conversion, pas de quantification, et `liveColor` reste EXACTEMENT la
+   * couleur primaire posée quinze lignes plus haut. C'est ce qui garde les
+   * bancs `?seed=` bit-identiques.
+   *
+   * Le cumul de pression se remet à zéro AVANT le premier `ingerer` : sans ça,
+   * la moyenne du trait démarrerait sur les pressions du trait précédent.
+   */
+  cumulPression = 0
+  nbPtsPression = 0
+  cumulPressionActif = !liveIsErase && couleurSuitPression()
+  const couleurDyn = !liveIsErase && !couleurNeutre()
+  if (couleurDyn) {
+    liveDynPrim = currentColor
+    liveDynSec = paletteApi.getSecondary()
+    tirerCouleur()
+  }
   // Les deux suivis de geste s'ouvrent AVANT le premier point (4.5, 4.6) : sans
   // ça, le premier point du trait mesurerait le saut depuis la fin du trait
   // PRÉCÉDENT — une vitesse énorme et fausse, pile au départ. Le premier point
@@ -3516,6 +3891,9 @@ surface.addEventListener('pointerdown', (e) => {
   // un trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
   // défaut = retour immédiat des arguments, au bit près (cf. `ingerer`).
   livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e))]
+  // Après le premier point, donc avec une moyenne de pression déjà réelle : un
+  // trait bref (un tap) n'a que celle-là, et il ne doit pas partir sur 0.
+  if (couleurDyn) majCouleurVive()
   liveDirty = true
   quickShaped = false
   shapeState = null
@@ -3542,6 +3920,38 @@ surface.addEventListener('pointermove', (e) => {
   if (e.pointerId !== gesturePointer && gesturePointer !== -1 && gestureActive()) {
     gestureRefusals++
     return
+  }
+  /**
+   * LOUPE DE PIPETTE (T10) — deux nombres et un drapeau, JAMAIS une lecture GPU.
+   * `⌥` est lu sur l'événement lui-même : aucun écouteur clavier de plus, et la
+   * loupe apparaît au simple survol touche tenue, comme le veut le geste
+   * historique (alt+clic). Désarmée, ce bloc coûte deux comparaisons.
+   *
+   * `!gestureActive()` N'EST PAS DÉCORATIF. Un posé de pipette n'ouvre jamais de
+   * geste (la branche du `pointerdown` sort avant) — mais presser `⌥` AU MILIEU
+   * d'un trait, lui, arrivait jusqu'ici et armait la loupe : un `readPixels`
+   * synchrone par frame SOUS LA POINTE, c'est-à-dire le seul régime que ce
+   * projet n'a pas le droit de payer. Court-circuit ordonné : l'appel n'a lieu
+   * que si la pipette est en jeu, donc jamais sur le chemin du trait ordinaire.
+   */
+  if ((pipetteArmed || e.altKey) && !gestureActive()) {
+    loupeAlt = e.altKey
+    loupeX = e.clientX
+    loupeY = e.clientY
+    loupePose = true
+    loupeCalque = e.shiftKey
+    loupeSale = true
+    loupeBougeT = performance.now()
+    // CONTRE-PREUVE de la borne (b), jamais vraie en production : lire ICI, dans
+    // le gestionnaire, doit faire exploser le compteur de `__encre.pipette()`
+    // (N lectures par frame au lieu d'une). Sans elle, « au plus une lecture par
+    // frame » ne serait qu'une affirmation (leçon n°75).
+    if (loupeSabotage) lireLoupe()
+    // Pas de `return` : la pipette ne bloque aucun autre survol (le curseur de
+    // gomme, par exemple, continue de suivre).
+  } else if (loupeAlt) {
+    // `⌥` relâché pendant le survol : la loupe s'éteint là où elle est née.
+    finLoupe()
   }
   if (tools.tool === 'eraser') {
     updateEraserCursor(e.clientX, e.clientY)
@@ -3805,6 +4215,11 @@ function endStroke(): void {
   liveEraseMesh.visible = false
   liveIsErase = false
   liveDirty = false
+  // T9 : le drapeau de Color Pressure retombe sur CHAQUE sortie du trait, ici et
+  // dans `cancelStroke` (leçon n°49). Il serait de toute façon réécrit au posé
+  // suivant — mais un drapeau de geste qui survit à son geste est exactement ce
+  // que cette leçon interdit de laisser passer.
+  cumulPressionActif = false
 }
 
 surface.addEventListener('pointerup', (e) => {
@@ -3930,6 +4345,12 @@ window.addEventListener('blur', () => {
   // traits hors du champ de chunks — qu'un onglet en arrière-plan garderait
   // sur leur mesh, le minuteur y étant fortement bridé par le navigateur.
   endNudge()
+  // La loupe de pipette est du même bois : `⌥+Tab` change d'onglet SANS relâché
+  // de touche visible ici, et le miroir d'`⌥` resterait levé — une loupe collée
+  // à l'écran au retour, plus un `readPixels` par frame pour rien. C'est la
+  // troisième sortie, avec Échap et le relâché de la touche (leçon n°49 : les
+  // sorties se listent, elles ne se devinent pas).
+  finLoupe()
   if (gestureActive()) abortGestures()
 })
 window.addEventListener('pointerup', (e) => {
@@ -4641,6 +5062,17 @@ app.ticker.add(() => {
   }
   if (drawing && liveDirty) {
     /**
+     * COLOR PRESSURE (T9) — la couleur du ruban suit la pression MOYENNE du
+     * geste, réévaluée ICI et nulle part ailleurs : au plus une fois par frame,
+     * jamais par `pointermove`. Le neutre et le jitter pur n'y passent pas
+     * (`cumulPressionActif` est faux) — c'est une comparaison de booléen.
+     *
+     * Avant la tessellation, pour que la frame qui change de couleur soit AUSSI
+     * celle qui redessine : l'inverse aurait affiché un ruban d'une frame en
+     * retard sur sa propre couleur.
+     */
+    if (cumulPressionActif) majCouleurVive()
+    /**
      * PRÉDICTION D'ENTRÉE (4.14) — le ruban provisoire est prolongé de quelques
      * points EXTRAPOLÉS, le temps d'une tessellation, puis RÉTRACTÉ à la ligne
      * suivante. Les trois propriétés qui rendent ça sûr :
@@ -4745,6 +5177,19 @@ app.ticker.add(() => {
     camera.zoom === camera.tzoom &&
     camera.x === camera.tx &&
     camera.y === camera.ty
+  /**
+   * LOUPE DE PIPETTE (T10) — ici, et nulle part ailleurs, la seule lecture GPU
+   * de la loupe. Placée APRÈS `stack.compose()` : le composite de la frame est
+   * fait, donc ce qu'on lit est ce que l'œil verra. Placée AVANT les vignettes
+   * pour la même raison qu'elles sont throttlées — deux readbacks dans la même
+   * frame, c'est deux fois le stall ; les vignettes, elles, attendent le repos
+   * complet et ne peuvent donc pas partir pendant un survol de pipette.
+   *
+   * Désarmée : une comparaison de booléen par frame, et le compteur de
+   * `__encre.pipette()` reste à zéro.
+   */
+  if (loupeArmee()) tickLoupe()
+  else if (loupeVisible) finLoupe()
   stack.updateThumbs((id, cv) => panel.drawThumb(id, cv), thumbsAllow, camera)
   // composite des groupes REPLIÉS (même budget, même repos caméra)
   stack.updateGroupThumbs((gid, cv) => panel.drawGroupThumb(gid, cv), thumbsAllow, camera)
@@ -4797,6 +5242,9 @@ installAide()
 installStudio(tools, {
   brush: (pointerType) => makeBrush(pointerType),
   color: () => currentColor,
+  // La SECONDAIRE (T5) : la dynamique de couleur tire entre elle et la primaire,
+  // et le bloc d'essai doit pouvoir le montrer. Lue, jamais écrite.
+  secondaire: () => paletteApi.getSecondary(),
   // Le Studio est un panneau PLEIN ÉCRAN : il fait place nette, compagnon
   // détaché compris (`false` = ne pas garder les flottants).
   closePopovers: () => togglePopover(null, false),
@@ -5147,6 +5595,9 @@ window.addEventListener('keydown', (e) => {
     // Échap ferme TOUT état en attente : la pipette armée en est un, et le
     // popover qui porte son bouton vient justement de se refermer.
     if (pipetteArmed) setPipette(false)
+    // Et la loupe née d'un simple `⌥` tenu, qui n'arme pas la pipette : elle
+    // s'éteint par la même touche que tout le reste.
+    else finLoupe()
   }
 })
 
@@ -5164,6 +5615,12 @@ window.addEventListener('keydown', (e) => {
  */
 window.addEventListener('keyup', (e) => {
   if (e.key === 'q' || e.key === 'Q') relacherQuick()
+  // `⌥` relâché : la loupe qu'il faisait vivre s'éteint MÊME SI la pointe ne
+  // bouge plus. Sans ce relâché, elle attendrait un `pointermove` pour
+  // disparaître — un état survivant à son geste, et un `readPixels` par frame
+  // pendant tout ce temps. La pipette ARMÉE, elle, ne dépend pas de la touche :
+  // `loupeArmee` la garde vivante, et sa sortie reste Échap ou le clic.
+  if (e.key === 'Alt' && !pipetteArmed) finLoupe()
 })
 
 // Hook de dev (tests automatisés, inspection console).
@@ -5213,6 +5670,64 @@ window.addEventListener('keyup', (e) => {
    * il doit être stable AU BIT sur les pastilles, les sommets du cube RVB et un
    * millier de tirages déterministes — `echecs` doit valoir 0. */
   colorRoundTrip: (cases?: number) => colorRoundTripSelfTest(cases),
+  /**
+   * Auto-test de la DYNAMIQUE DE COULEUR (vague 5 T9). Quatre affirmations, et
+   * chacune a sa contre-preuve par `saboter` (leçon n°75) :
+   * `neutre.identique` + `neutre.tiragesConsommes === 0` (le neutre rend la
+   * primaire au bit et ne touche pas l'aléa — `saboter=1` doit faire tomber les
+   * deux) ; `parCanal.*.bouge` (aucun curseur mort) ; `borne.sousPlafond` avec
+   * `horsGrille === 0` (la grille de 5 bits/canal borne `textureCache` à 32 768
+   * entrées — `saboter=2` retire la quantification et doit faire exploser le
+   * compte) ; `deterministe` (même graine, même suite).
+   */
+  colorDyn: (saboter?: number, tirages?: number) => colorDynSelfTest(saboter, tirages),
+  /** Graine de l'aléa de la dynamique de couleur (banc) : rend une planche de
+   * traits jitterés rejouable d'une session à l'autre. Hors production — rien
+   * dans l'interface ne l'appelle. */
+  grainerCouleur: (n: number) => grainerCouleur(n),
+  /**
+   * SONDE DE LA PIPETTE (vague 5 T10) — les trois bornes du point chaud, en
+   * chiffres. `lectures` doit rester à 0 tant que la pipette n'a pas été armée
+   * (borne a), ne pas dépasser une par frame en survol (borne b — la
+   * contre-preuve est `pipetteSabotage`), et `ms` dit ce que coûte réellement le
+   * `readPixels` synchrone sur CE document (borne c). `regime` bascule tout seul
+   * de `direct` à `repos` quand la médiane dépasse le budget.
+   */
+  pipette: () => ({
+    armee: loupeArmee(),
+    lectures: lecturesPipette,
+    regime: loupeRegime,
+    portee: loupeCalque ? 'calque actif' : 'composite',
+    hex: loupeHex,
+    ms: {
+      echantillons: loupeMs.map((v) => +v.toFixed(3)),
+      mediane:
+        loupeMs.length === 0
+          ? null
+          : +[...loupeMs].sort((a, b) => a - b)[loupeMs.length >> 1]!.toFixed(3),
+      pire: +loupeMsPire.toFixed(3),
+      budget: LOUPE_BUDGET_MS,
+    },
+  }),
+  /** Remet la mesure à neuf (banc) : compteur, échantillons, pire cas ET
+   * RÉGIME. Une borne se mesure sur une fenêtre, pas depuis le chargement de la
+   * page — et sans le régime, cette fenêtre serait truquée : impossible de
+   * re-mesurer une machine « en direct » une fois le repli déclenché, la sonde
+   * ne rendrait pas ce que son nom promet. C'est la seule remise à zéro du
+   * régime hors chargement de page, et elle n'existe que pour le banc. */
+  pipetteReset: () => {
+    lecturesPipette = 0
+    loupeMs.length = 0
+    loupeMsPire = 0
+    loupeRegime = 'direct'
+    loupeLentesDeSuite = 0
+  },
+  /** CONTRE-PREUVE de « au plus une lecture par frame » : arme la lecture DANS
+   * le gestionnaire de `pointermove`. Le compteur doit alors suivre le nombre
+   * d'événements, pas le nombre de frames. Hors production. */
+  pipetteSabotage: (on: boolean) => {
+    loupeSabotage = on
+  },
   /** Auto-test de la migration des palettes (vague 5 T6) : v1 (liste plate) →
    * v2 (palettes nommées) sans perdre une couleur ni changer l'ordre, v2
    * prioritaire, v2 corrompu qui retombe sur v1, aucun des deux qui rend la

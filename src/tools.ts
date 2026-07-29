@@ -31,6 +31,17 @@ import {
   SEUIL_USINE as TILT_SEUIL_USINE,
 } from './tilt'
 import {
+  CANAUX,
+  CD_DEF,
+  cdEstUsine,
+  cdOutil,
+  cdReglage,
+  cdTous,
+  enregistrerCouleurDyn,
+  onCouleurChange,
+  setCdReglage,
+} from './colordyn'
+import {
   onStabChange,
   reglage,
   setReglage,
@@ -238,6 +249,17 @@ interface Preset {
    * cet emplacement décrivait quand il a été enregistré.
    */
   tilt?: [number, number]
+  /**
+   * Dynamique de couleur (vague 5, T9) : les six canaux de `CANAUX`, dans leur
+   * ordre, chacun dans [0, 1]. OPTIONNEL à la lecture pour la même raison que
+   * `tilt` — un `encre-presets-v1` écrit avant cette tranche n'a pas le champ,
+   * et absent vaut neutre, qui est aussi l'usine.
+   *
+   * Une LISTE et non un tuple : la longueur est celle de `CANAUX`, et un
+   * septième canal ajouté là ne doit pas demander de retoucher ce type
+   * (leçon n°79 — dériver de la structure, jamais réénumérer).
+   */
+  couleur?: number[]
 }
 
 /**
@@ -256,6 +278,26 @@ const PRESET_COMPLET: Required<Preset> = {
   dyn: 0,
   stab: [0, 0, 0],
   tilt: [0, TILT_SEUIL_USINE],
+  /**
+   * Liste VIDE, et pas `couleurUsine()` : cette constante est évaluée au
+   * chargement du module, et `colordyn` → `palette` → `tools` → `colordyn` est
+   * un CYCLE d'imports — lire `CANAUX` ici jette selon l'ordre d'évaluation que
+   * le bundler choisit (mesuré : `Cannot read properties of undefined`, le
+   * frère cross-module de la leçon n°11, que le typecheck ne voit pas non plus).
+   *
+   * Sans conséquence : ce littéral ne sert qu'à donner ses CLEFS à la garde de
+   * complétude, et un canal absent de la liste vaut zéro chez tous ses lecteurs
+   * (`p.couleur?.[i] ?? 0`) — une liste vide EST donc l'emplacement neutre.
+   */
+  couleur: [],
+}
+
+/** Les six canaux de dynamique de couleur à l'usine — tous à zéro, donc neutre.
+ * Fabriqué par une fonction et non écrit en dur : la LONGUEUR vient de `CANAUX`,
+ * et un canal ajouté là entre ici tout seul. N'est appelée qu'à l'exécution
+ * (jamais au chargement du module — cf. `PRESET_COMPLET` juste au-dessus). */
+function couleurUsine(): number[] {
+  return CANAUX.map(() => 0)
 }
 
 /** Une facette réglable de l'outil courant, telle que le Brush Studio la voit :
@@ -1006,6 +1048,7 @@ export class Tools {
     onCourbeChange(suivreModeles)
     onDynamicsChange(suivreModeles)
     onTiltChange(suivreModeles) // même raison (4.13) : il ne passe pas par `refreshControls`
+    onCouleurChange(suivreModeles) // idem (vague 5, T9)
     onStabChange(suivreModeles)
     // ET l'ouverture de la bibliothèque elle-même : `refreshPresets` ne
     // travaille que popover ouvert, donc tout ce qui a bougé pendant qu'il
@@ -1453,6 +1496,9 @@ export class Tools {
       dyn: amplitude(),
       stab: [reglage('stab'), reglage('filtre'), reglage('expression')],
       tilt: [tiltAmount(), tiltSeuil()],
+      // `cdTous` rend déjà un tableau NEUF dérivé de `CANAUX` : rien à recopier,
+      // et rien à réénumérer.
+      couleur: cdTous(),
     }
   }
 
@@ -1506,6 +1552,11 @@ export class Tools {
     // (neutre) — c'est exactement ce que cet emplacement décrivait à l'époque.
     setTiltAmount(p.tilt?.[0] ?? 0)
     setTiltSeuil(p.tilt?.[1] ?? TILT_SEUIL_USINE)
+    // T9 : balayage de `CANAUX`, donc jamais une énumération à tenir à jour. Un
+    // emplacement d'avant la tranche (ou plus court qu'aujourd'hui) rend l'usine
+    // sur ce qui manque — c'est exactement ce qu'il décrivait quand il a été
+    // enregistré.
+    for (let i = 0; i < CANAUX.length; i++) setCdReglage(CANAUX[i]!, p.couleur?.[i] ?? 0)
     const cles: CleReglage[] = ['stab', 'filtre', 'expression']
     for (let i = 0; i < cles.length; i++) setReglage(cles[i]!, p.stab[i]!)
     /**
@@ -1520,6 +1571,7 @@ export class Tools {
     enregistrerCourbes()
     enregistrerDynamique()
     enregistrerTilt()
+    enregistrerCouleurDyn()
     enregistrerStab()
     this.flushTaper()
     /**
@@ -1561,6 +1613,12 @@ export class Tools {
     if (amplitude() !== p.dyn) return false
     if (tiltAmount() !== (p.tilt?.[0] ?? 0) || tiltSeuil() !== (p.tilt?.[1] ?? TILT_SEUIL_USINE))
       return false
+    // T9, sans allocation (cette fonction tourne à chaque reflet) : la longueur
+    // fait foi côté `CANAUX`, un emplacement plus court est DIFFÉRENT dès que le
+    // canal manquant n'est pas à zéro.
+    for (let i = 0; i < CANAUX.length; i++) {
+      if (cdReglage(CANAUX[i]!) !== (p.couleur?.[i] ?? 0)) return false
+    }
     if (
       reglage('stab') !== p.stab[0] ||
       reglage('filtre') !== p.stab[1] ||
@@ -1590,6 +1648,7 @@ export class Tools {
     return (
       amplitude() === 0 &&
       tiltEstUsine() &&
+      cdEstUsine() &&
       reglage('stab') === 0 &&
       reglage('filtre') === 0 &&
       reglage('expression') === 0 &&
@@ -1610,6 +1669,7 @@ export class Tools {
       dyn: 0,
       stab: [0, 0, 0],
       tilt: [0, TILT_SEUIL_USINE],
+      couleur: couleurUsine(),
     })
   }
 
@@ -1647,6 +1707,7 @@ export class Tools {
     if (p.dyn !== 0) bouts.push('dynamique ' + (p.dyn > 0 ? '+' : '') + Math.round(p.dyn * 100) + ' %')
     if (p.stab[0] !== 0 || p.stab[1] !== 0 || p.stab[2] !== 0) bouts.push('stabilisation')
     if ((p.tilt?.[0] ?? 0) !== 0) bouts.push('inclinaison ' + Math.round(p.tilt![0]! * 100) + ' %')
+    if (p.couleur !== undefined && p.couleur.some((v) => v !== 0)) bouts.push('couleur variable')
     if (p.base.taperStart !== 0 || p.base.taperEnd !== 0) bouts.push('effilage')
     if (p.base.tip === 'flat') bouts.push('embout droit')
     return 'Rappeler : ' + bouts.join(' · ')
@@ -1759,6 +1820,7 @@ export class Tools {
       dyn?: unknown
       stab?: unknown
       tilt?: unknown
+      couleur?: unknown
     }
     if (o.base === null || typeof o.base !== 'object') return null
     const b = o.base as Record<string, unknown>
@@ -1804,6 +1866,24 @@ export class Tools {
       const ts = nb(o.tilt[1], TILT_SEUIL_DEF.min, TILT_SEUIL_DEF.max, TILT_SEUIL_DEF.step)
       if (ta === null || ts === null) return null
       tilt = [ta, ts]
+    }
+    /**
+     * DYNAMIQUE DE COULEUR (T9). Même politique que l'inclinaison, avec une
+     * tolérance de plus : un enregistrement plus COURT que `CANAUX` (écrit
+     * avant l'ajout d'un canal) garde l'usine sur ce qui manque au lieu d'être
+     * rejeté, tandis qu'une valeur PRÉSENTE mais illisible rejette
+     * l'emplacement entier — un demi-rappel serait pire qu'aucun. C'est la
+     * moitié RELECTURE de la persistance, celle qui manquait au tilt de la
+     * 4.13 et qui perdait le réglage en silence (leçon n°80).
+     */
+    const couleur = couleurUsine()
+    if (o.couleur !== undefined) {
+      if (!Array.isArray(o.couleur)) return null
+      for (let i = 0; i < CANAUX.length && i < o.couleur.length; i++) {
+        const v = nb(o.couleur[i], CD_DEF.min, CD_DEF.max, CD_DEF.step)
+        if (v === null) return null
+        couleur[i] = v
+      }
     }
     const courbe = relireCourbe(o.courbe, 'brosse')
     if (courbe === null) return null
@@ -1866,6 +1946,7 @@ export class Tools {
       dyn,
       stab: [stab[0]!, stab[1]!, stab[2]!],
       tilt,
+      couleur,
     }
     const platSortie = sortie as unknown as Record<string, unknown>
     const ref = PRESET_COMPLET as unknown as Record<string, unknown>
@@ -1947,6 +2028,13 @@ export class Tools {
         // Les DEUX valeurs déplacées : un essai qui ne bougerait que
         // l'amplitude laisserait le seuil dans `nonExerces`, donc non prouvé.
         tilt: [(avant.tilt?.[0] ?? 0) === 0.5 ? 0.25 : 0.5, (avant.tilt?.[1] ?? 45) === 30 ? 60 : 30],
+        // Les SIX canaux déplacés, chacun vers une valeur qui lui est propre :
+        // un essai qui les pousserait tous à la même valeur ne verrait pas deux
+        // canaux permutés par `appliquer`.
+        couleur: CANAUX.map((_, i) => {
+          const c = ((i + 1) * 5) / 100
+          return (avant.couleur?.[i] ?? 0) === c ? c + 0.5 : c
+        }),
       },
       {
         base: { ...avant.base, taperLie: !avant.base.taperLie },
@@ -1954,6 +2042,7 @@ export class Tools {
         dyn: avant.dyn,
         stab: [avant.stab[0], avant.stab[1], avant.stab[2]],
         tilt: [avant.tilt?.[0] ?? 0, avant.tilt?.[1] ?? TILT_SEUIL_USINE],
+        couleur: (avant.couleur ?? couleurUsine()).slice(),
       },
     ]
     /**
@@ -1969,6 +2058,7 @@ export class Tools {
       stab: p.stab.join(','),
       courbe: p.courbe.map((n) => n.join(':')).join(' '),
       tilt: (p.tilt ?? [0, TILT_SEUIL_USINE]).join(','),
+      couleur: (p.couleur ?? couleurUsine()).join(','),
     })
     try {
       const a = champs(avant)
@@ -2033,6 +2123,7 @@ export class Tools {
     setDynamicsTool(kind) // même règle, même raison (4.5)
     setStabTool(kind) // idem (4.6)
     tiltOutil(kind === 'lasso' ? null : kind) // idem (4.13)
+    cdOutil(kind === 'lasso' ? null : kind) // idem (vague 5, T9)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     this.topBrush.classList.toggle('actif', this.isBrush())

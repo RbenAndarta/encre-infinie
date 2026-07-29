@@ -174,6 +174,14 @@ export class LayerStack {
     return this.byId.get(this.activeId)!.rec
   }
 
+  /** Racine de rendu du calque ACTIF — la même que les vignettes extraient.
+   * Exposée pour la pipette (T10), qui sait prélever soit le composite à
+   * l'écran, soit ce calque-ci : deux réponses différentes sous un calque
+   * translucide, et c'est tout l'intérêt de la bascule. */
+  activeRoot(): Container {
+    return this.byId.get(this.activeId)!.root
+  }
+
   count(): number {
     return this.scenes.length
   }

@@ -57,10 +57,23 @@ function reposReglages(): void {
   enregistrerCourbes()
   enregistrerDynamique()
   enregistrerTilt()
+  enregistrerCouleurDyn()
   enregistrerStab()
   enregistrerPrediction()
   tools?.flushTaper()
 }
+import {
+  apercuCouleurs,
+  CANAUX,
+  CD_DEF,
+  cdReglage,
+  couleurNeutre,
+  couleurSuitPression,
+  enregistrerCouleurDyn,
+  onCouleurChange,
+  setCdReglage,
+  type CanalCouleur,
+} from './colordyn'
 import {
   facteurTilt,
   inclinaison,
@@ -136,6 +149,10 @@ export interface StudioHooks {
   brush(pointerType: string): { brush: BrushOptions; alpha: number; pressureOn: boolean }
   /** Couleur d'encre courante. */
   color(): string
+  /** Couleur SECONDAIRE (T5) : la dynamique de couleur (T9) tire entre elle et
+   * la primaire, et le bloc d'essai comme la bande d'aperçu doivent pouvoir le
+   * montrer. Lue, jamais écrite. */
+  secondaire(): string
   /** Referme les popovers (bibliothèque, couleur, calques). Le Studio est un
    * panneau PLEIN : un popover laissé ouvert dessous serait un état masqué,
    * sans indicateur ni sortie tant que le Studio est là. Passé en crochet
@@ -1370,6 +1387,118 @@ function construireSections(): void {
     }
   })
 
+  ajouterSection('couleur', 'Dynamique de couleur', null, (host) => {
+    titre(host, 'Dynamique de couleur')
+    intro(host, "Chaque TRAIT tire sa propre couleur autour de la primaire. Les cinq premiers curseurs sont un hasard par trait (Procreate : Stroke Color Jitter) ; le dernier, lui, n'a rien d'un hasard — c'est la pression MOYENNE du geste qui va chercher la secondaire. Tout à zéro : la couleur est exactement celle de la palette, au bit.")
+    const cs: Array<{ input: HTMLInputElement; valeur: HTMLSpanElement }> = []
+    const LIBELLES: Record<CanalCouleur, [string, string]> = {
+      teinte: ['Teinte', 'Décale la teinte sur la roue. 100 % = toute la roue (±180°).'],
+      satur: ['Saturation', 'Rend le trait plus vif ou plus terne, dans les deux sens.'],
+      clarte: ['Clarté', 'Éclaircit vers le blanc. Poussée à SENS UNIQUE, comme chez Procreate.'],
+      obscurite: ['Obscurité', 'Assombrit vers le noir. Sens unique aussi : les deux armés se combattent.'],
+      secondaire: ['Secondaire', 'Chaque trait se place au hasard entre la primaire et la secondaire.'],
+      pression: ['Pression → secondaire', 'Main légère : la primaire. Main appuyée : la secondaire. Sur la MOYENNE du geste.'],
+    }
+    for (const canal of CANAUX) {
+      const [nom, astuce] = LIBELLES[canal]
+      const c = curseur(host, nom, astuce, (v) => setCdReglage(canal, v))
+      c.input.min = String(CD_DEF.min)
+      c.input.max = String(CD_DEF.max)
+      c.input.step = String(CD_DEF.step)
+      cs.push(c)
+    }
+    /**
+     * BANDE D'APERÇU — huit tirages du réglage courant, la primaire à gauche et
+     * la secondaire à droite pour la référence.
+     *
+     * Elle est là pour la même raison que la lecture d'inclinaison de la section
+     * Apple Pencil (leçon n°81, application préventive de la n°64) : sans elle,
+     * « la dynamique de couleur ne marche pas » serait indécidable entre un
+     * curseur mal réglé, une secondaire égale à la primaire et un vrai bug — les
+     * trois donnent des traits de la même couleur. Ici on VOIT ce que le réglage
+     * produira avant de tracer.
+     *
+     * Ses tirages sont à GRAINE FIXE : sans ça la bande changerait à chaque
+     * rafraîchissement (jusqu'à ~120/s quand un curseur est tenu) et clignoterait
+     * au lieu d'informer. Elle rend donc la graine de production intacte —
+     * regarder le panneau ne doit pas décaler la suite des traits à venir.
+     */
+    const bande = document.createElement('div')
+    bande.className = 'reglage'
+    const bandeLab = document.createElement('label')
+    bandeLab.textContent = 'Aperçu'
+    bandeLab.title = "Huit tirages du réglage courant, plus la primaire et la secondaire en bouts"
+    bande.appendChild(bandeLab)
+    const pastilles: HTMLSpanElement[] = []
+    for (let i = 0; i < 10; i++) {
+      const s = document.createElement('span')
+      // Les deux BOUTS (primaire, secondaire) portent une marque : sans elle,
+      // dix carrés alignés ne diraient pas lesquels sont la référence.
+      s.className = i === 0 || i === 9 ? 'cd-pastille cd-bout' : 'cd-pastille'
+      bande.appendChild(s)
+      pastilles.push(s)
+    }
+    host.appendChild(bande)
+    const lecCouleur = lecture(host, 'Effet')
+    /**
+     * LECTURE DU MATÉRIEL, jumelle de celle de la section Apple Pencil et posée
+     * pour la même raison (leçon n°81, application préventive de la n°64) : à la
+     * SOURIS, `e.pressure` vaut 0,5 à tous les points, donc « Pression →
+     * secondaire » rend une couleur CONSTANTE — indiscernable d'un réglage à
+     * zéro ou d'un bug. Sans cette ligne, le diagnostic se ferait à l'aveugle sur
+     * un matériel que je ne peux pas tester. Elle est tirée du dernier essai du
+     * bloc, où la pression est stockée BRUTE.
+     */
+    const lecPression = lecture(host, 'Pression du dernier essai')
+    intro(host, "La couleur choisie est FIGÉE DANS LE TRAIT au moment où tu le poses : changer ces curseurs ne retouche jamais un trait déjà là, et annuler puis rétablir rend la même couleur — rien n'est retiré au sort. La secondaire se règle dans le panneau couleur (touche X pour permuter).")
+    intro(host, "PRESSION → COULEUR, PENDANT le trait : non. Notre trait porte UNE couleur, donc la pression qui la choisit ne peut être qu'une grandeur du GESTE — sa moyenne. La couleur du ruban se réajuste pendant que tu tires (la moyenne bouge), et c'est la dernière affichée qui est enregistrée : jamais de saut au lâcher.")
+    intro(host, "JITTER PAR TAMPON (la couleur qui varie LE LONG du trait, Stamp Color Jitter chez Procreate) : pas possible chez nous. Il faudrait une couleur par sommet — la même famille que vitesse → opacité, opacité d'effilage et inclinaison → opacité. Un seul chantier lèverait les quatre ; ce n'est pas un curseur. Color Tilt et Barrel Roll attendent la même journée de travail.")
+    intro(host, "Quand un canal est armé, la couleur du trait est ramenée sur une grille de 32 niveaux par canal (±1,6 % au plus). Ce n'est pas de l'esthétique : sans elle, une couleur continue par trait ferait une texture par trait en mémoire — 53 à 100 Mo sur 100 000 traits, mesuré. Au neutre, rien n'est quantifié.")
+    return () => {
+      const ed = t().facets().size.actif && t().facets().eraserMode === null
+      for (let i = 0; i < CANAUX.length; i++) {
+        const v = cdReglage(CANAUX[i]!)
+        const c = cs[i]!
+        c.input.value = String(v)
+        c.input.disabled = !ed
+        c.valeur.textContent = ed ? `${Math.round(v * 100)} %` : '—'
+      }
+      const prim = hooks!.color()
+      const sec = hooks!.secondaire()
+      pastilles[0]!.style.background = prim
+      pastilles[0]!.title = `Primaire ${prim}`
+      pastilles[9]!.style.background = sec
+      pastilles[9]!.title = `Secondaire ${sec}`
+      const tirages = apercuCouleurs(prim, sec, 8)
+      for (let i = 0; i < 8; i++) {
+        pastilles[i + 1]!.style.background = tirages[i]!
+        pastilles[i + 1]!.title = tirages[i]!
+      }
+      lecCouleur.textContent = !ed
+        ? '—'
+        : couleurNeutre()
+          ? 'aucun (tous les traits prennent la couleur primaire)'
+          : prim === sec && cdReglage('teinte') === 0 && cdReglage('satur') === 0 &&
+              cdReglage('clarte') === 0 && cdReglage('obscurite') === 0
+            ? 'aucun VISIBLE : la secondaire est identique à la primaire'
+            : couleurSuitPression()
+              ? 'la couleur varie par trait, et suit la pression moyenne du geste'
+              : 'la couleur varie par trait'
+      const dernier = essais[essais.length - 1]
+      if (dernier === undefined) {
+        lecPression.textContent = '— (trace un trait dans le bloc d’essai)'
+      } else {
+        let somme = 0
+        for (const p of dernier.pts) somme += p[2]!
+        const moy = somme / dernier.pts.length
+        const constante = dernier.pts.every((p) => p[2] === dernier.pts[0]![2])
+        lecPression.textContent = constante
+          ? `${moy.toFixed(2)} sur tout le trait — ${dernier.type}, pression NON remontée (la couleur ne variera pas d’un trait à l’autre)`
+          : `moyenne ${moy.toFixed(2)} — ${dernier.type}`
+      }
+    }
+  })
+
   ajouterSection('forme', 'Forme', null, (host) => {
     titre(host, 'Forme')
     intro(host, "L'embout du ruban : ROND arrondit les extrémités et les virages, RECTANGULAIRE les coupe droit — c'est ce qui donne au surligneur son bord franc de marqueur. Le moteur sait faire les deux depuis toujours ; ils se choisissent maintenant par brosse, GOMME COMPRISE.")
@@ -1491,6 +1620,11 @@ export function installStudio(t: Tools, h: StudioHooks): void {
     refresh()
     planifierPad()
   })
+  // La dynamique de couleur (T9) ne change AUCUNE géométrie : seuls les reflets
+  // des curseurs et la bande d'aperçu sont à refaire. Le bloc d'essai n'est pas
+  // replanifié — les essais gardent la couleur figée à leur tracé, comme sur le
+  // canvas où un trait posé ne change plus jamais de couleur.
+  onCouleurChange(refresh)
   // La prédiction (4.14), elle, ne touche PAS au bloc d'essai : il rejoue des
   // gestes ENREGISTRÉS, où il n'y a aucune pointe à devancer. Seul le reflet du
   // curseur et sa lecture d'avance sont à rafraîchir.

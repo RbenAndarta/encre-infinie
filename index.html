@@ -870,6 +870,50 @@
         opacity: 1;
         transform: translateX(-50%) translateY(0);
       }
+      /* Loupe de pipette (vague 5, T10) — cercle scindé : moitié HAUTE = la
+         couleur visée, moitié BASSE = la couleur courante. Le scindé est ce qui
+         rend la pipette lisible : sans lui, on ne saurait pas si la couleur
+         sous la pointe change quelque chose.
+
+         `will-change: transform` : la loupe est déplacée à chaque frame pendant
+         qu'elle est armée, et rien d'autre ne bouge à l'écran à ce moment-là.
+         Aucune propriété de LAYOUT n'est écrite — que `transform` (compositeur)
+         et `background` (peinture), jamais `left`/`top`. */
+      #loupe {
+        position: fixed;
+        left: 0;
+        top: 0;
+        display: none;
+        width: 84px;
+        height: 84px;
+        margin: -42px 0 0 -42px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.35);
+        pointer-events: none;
+        z-index: 45;
+        will-change: transform;
+      }
+      #loupe.visible {
+        display: block;
+      }
+      /* L'hexadécimal SOUS la loupe : une pipette muette laisse « je ne sais pas
+         quelle couleur j'ai prise » (leçon n°64 — un succès indiscernable d'un
+         échec). Il porte aussi la mention de PORTÉE quand elle n'est pas celle
+         par défaut. */
+      #loupe-hexa {
+        position: absolute;
+        left: 50%;
+        top: 100%;
+        transform: translate(-50%, 6px);
+        white-space: nowrap;
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 5px;
+        padding: 2px 6px;
+        font: 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
       /* lecture d'angle temps réel pendant une rotation de sélection (3E) */
       #xform-angle {
         position: fixed;
@@ -1453,6 +1497,23 @@
         color: var(--texte-doux);
         margin: 7px 0;
       }
+      /* Bande d'aperçu de la dynamique de couleur (vague 5, T9) : dix pastilles,
+         la primaire et la secondaire en bouts. Une classe À ELLE, et non le
+         `.cc-carre` du sélecteur — celui-là est scopé à `#selecteur-couleur` et
+         n'aurait rien rendu ici (une pastille sans taille est une pastille
+         invisible : un indicateur muet, ce que la règle UX interdit). */
+      #studio .cd-pastille {
+        flex: 1;
+        height: 22px;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        min-width: 0;
+      }
+      #studio .cd-pastille.cd-bout {
+        flex: none;
+        width: 26px;
+        border-color: var(--texte-doux);
+      }
       #studio .lecture b {
         color: var(--texte);
         font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1705,6 +1766,12 @@
     <div id="blend-pop"></div>
     <div id="calque-menu"></div>
     <div id="toast"></div>
+    <!-- Loupe de pipette (vague 5, T10) : cercle SCINDÉ — la couleur visée en
+         haut, la couleur courante en bas (handbook § Color, réticule scindé).
+         Purement décorative : `pointer-events: none`, elle ne peut intercepter
+         aucun geste. Un seul `transform` et un seul `background` par frame, et
+         seulement quand ils changent. -->
+    <div id="loupe"><span id="loupe-hexa"></span></div>
     <div id="xform-angle"></div>
     <!-- Barre de sélection (3C) : visible quand un lasso est validé — le
          « Copy & Paste » de la barre de sélection Procreate. -->

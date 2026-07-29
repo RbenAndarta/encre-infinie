@@ -19,11 +19,53 @@
 
 ## Ordre de passage conseillé
 
-<!-- À rédiger en fin de vague, une fois les 10 tranches committées. Modèle :
-     docs/tests-vague4.md § DOSSIER DE GATE — le NEUTRE d'abord (dessiner deux
-     minutes sans rien toucher : le trait, le zoom, l'undo, les calques et LA
-     COULEUR COURANTE d'hier n'ont pas bougé), puis les sections dans l'ordre du
-     fichier. -->
+**Compte une heure.** L'ordre n'est pas décoratif : chaque étape suppose que la
+précédente est passée, et la première décide si les neuf autres valent la peine.
+
+### 0. LE NEUTRE, avant de lire quoi que ce soit d'autre
+
+Ouvre ton canvas habituel et **dessine deux minutes sans rien toucher de neuf** :
+un trait, un zoom profond, ⌘Z, un changement de calque, la couleur d'hier. Rien
+de cette vague ne doit se manifester tant que tu n'as rien ouvert.
+
+Ce qui doit être exactement comme avant : la latence sous la pointe, la couleur
+courante restaurée, tes palettes, le fond du canvas, tes calques. **Si quelque
+chose a bougé ici, arrête-toi et dis-le** — les neuf sections suivantes
+n'auraient plus de sens, et c'est un bug de fond, pas un réglage à ajuster.
+
+*Prouvé au banc, à titre indicatif seulement* : `?seed=1`, dense `?seed=8000` et
+`?legacy=1` rendent des documents et des pixels **bit-identiques** à ceux d'avant
+la vague. Mais un banc ne dessine pas — c'est ta main le juge.
+
+### 1 à 10. Les sections, dans l'ordre du fichier
+
+Elles se lisent dans l'ordre des tranches, et chacune commence par son propre
+neutre (« ce qui ne doit PAS avoir bougé »). Les encadrés en citation sont des
+**divergences assumées** : ce sont des choix que j'ai faits seul et sur lesquels
+j'attends un oui, un non ou un « plus tard ». Ils sont récapitulés à la fin du
+fichier, § Arbitrages.
+
+### Ce qui ne peut PAS se juger au clavier et à la souris
+
+Deux points de la vague dépendent de matériel, et il vaut mieux le savoir avant
+de conclure « ça ne marche pas » (leçon n°81 — une fonction suspendue à un
+capteur produit, en cas de silence, exactement la même chose qu'un bug) :
+
+- **Wacom obligatoire — « Pression → secondaire » (T9).** À la souris et au
+  trackpad, `e.pressure` vaut 0,5 partout : tous les traits sortent de la même
+  couleur, et c'est **indiscernable d'un réglage à zéro**. Le Brush Studio
+  affiche la pression réellement lue (« Pression du dernier essai ») après un
+  trait dans le bloc d'essai — regarde cette ligne AVANT de juger le curseur.
+- **Vrai GPU — la loupe de pipette (T10).** Tous mes chiffres viennent d'un
+  rendu logiciel qui **majore** le coût du prélèvement. Chez toi, la loupe
+  suivra peut-être le curseur en continu là où mon banc la voyait se replier :
+  c'est le bon comportement, pas une différence à signaler.
+
+### Ce qui reste hors banc
+
+Tout ce qui exige un écran tactile — zoom au pincement du disque, pipette à deux
+doigts, appui long — rejoint `docs/tests-tablette.md`, comme le scrub à trois
+doigts de la 4.15.
 
 ## Tranche 1 — coquille à onglets + modèle unique de couleur
 
@@ -528,11 +570,256 @@ surtout la MAIN sur le panneau, et le point 1 est celui qui compte.
 
 ## Tranche 9 — Color Dynamics par trait
 
-<!-- à remplir au commit de la tranche -->
+Où : **Brush Studio → section « Dynamique de couleur »** (touche `Modify`, ou la
+brosse dans la sidebar). Six curseurs, tous à zéro d'usine.
+
+1. **LE NEUTRE** — rien n'est armé au premier lancement, et tant que rien ne
+   l'est, **la couleur est celle de la palette, à la chaîne près**. Trois modes à
+   comparer aux empreintes de la vague : `?seed=1` → `fd9235d8`/`f752cbb1`/`7231`,
+   dense `?seed=8000` → `add7494`/`4283bb5f`/`10589`, `?seed=1&legacy=1` →
+   `fd9235d8`/`3fe1a57a`/`7230`. *Prouvé aussi DANS le code : `__encre.colorDyn()`
+   rend `neutre.identique = true` et `neutre.tiragesConsommes = 0` — au neutre,
+   la couleur ressort telle quelle ET aucune machinerie d'aléa n'est traversée
+   (leçon n°76). Contre-preuve `__encre.colorDyn(1)` : `identique` tombe à faux
+   (`#ff2d55` → `#ff2952`) et le compteur de tirages passe à 5. Et sur 1 000
+   couleurs tirées au hasard : 0 écart, 0 tirage consommé.*
+2. **La bande d'aperçu dit ce que le réglage fera** — dix pastilles sous les
+   curseurs : la primaire à gauche, la secondaire à droite (bords clairs), huit
+   tirages entre les deux. Elle ne bouge pas tant qu'on ne touche à rien.
+   *Mesuré : deux appels de suite rendent la même bande, et regarder le panneau
+   laisse le tirage du trait en cours et la graine INTACTS.*
+3. **Teinte à 20 %, tracer six traits.** Chacun a sa propre teinte, autour de la
+   couleur choisie. Les traits DÉJÀ posés ne bougent pas.
+4. **Secondaire à 100 %** (et une secondaire bien différente : touche `X` pour
+   voir laquelle) : chaque trait se place au hasard entre les deux encres.
+5. **Clarté / Obscurité** : deux poussées à sens unique (vers le blanc, vers le
+   noir), comme les deux curseurs séparés de Procreate. Les deux armés à la fois
+   se combattent — c'est le comportement de la source, pas un bug.
+6. **Pression → secondaire** (le seul canal qui n'est pas un hasard) : appuyer
+   fort donne la secondaire, effleurer donne la primaire. **La couleur du ruban
+   se réajuste PENDANT le trait** (la moyenne bouge), et **c'est la dernière
+   affichée qui est enregistrée** : regarde bien au lâcher, il ne doit y avoir
+   aucun saut. **À la souris et au trackpad, ce curseur ne peut RIEN faire** —
+   `e.pressure` y vaut 0,5 partout, donc tous les traits sortent de la même
+   couleur ; la ligne « Pression du dernier essai » du panneau le DIT en toutes
+   lettres après un trait dans le bloc d'essai (leçon n°81). Ce point-là se juge
+   à la Wacom.
+7. **⌘Z / ⌘⇧Z ne retirent jamais au sort.** Annuler puis rétablir un trait
+   jitteré rend **exactement** la même couleur — elle est écrite dans le trait au
+   moment où il est posé, pas recalculée. *Mesuré sur 4 traits jitterés
+   (`#9c9c9c`, `#8c8c8c`, `#ced6d6`, `#ada5a5`) : après ⌘Z ×4 puis redo ×4, les
+   couleurs du document ET l'empreinte des pixels sont identiques (`828c307f`,
+   5 468 px d'encre). Contre-preuve à re-tirage forcé : les deux crient
+   (`828c307f` → `f45ea90d`).*
+   > **Une de mes trois sondes était AVEUGLE et n'est PAS comptée.** J'avais
+   > ajouté un compteur « tirages consommés » censé prouver que rien n'a été
+   > retiré au sort. Il lit `__encre.colorDyn().neutre.tiragesConsommes`, or
+   > l'auto-test **reseed lui-même** juste avant de renseigner ce champ : il rend
+   > 0 dans le nominal comme sous sabotage. La preuve tient sur les deux autres
+   > sondes. Et l'`encre` seule n'aurait rien vu non plus (le sabotage change la
+   > couleur, pas la géométrie) : seule l'empreinte FNV sépare les deux cas.
+8. **La couleur qui entre dans l'History (T5) est celle du TRAIT**, pas celle de
+   la palette : après un trait jitteré, la vignette qui apparaît en tête de
+   l'History est la couleur réellement posée.
+9. **Réglage PAR BROSSE.** Armer la teinte sur le Pinceau, passer au Stylo :
+   celui-ci est resté neutre. Les six canaux entrent dans les **4 emplacements de
+   mémoire** de la brosse (le `+` du popover) et **survivent au rechargement**.
+   *Aller-retour prouvé par `__encre.presets()` : `couleur` figure dans `bouges`
+   et jamais dans `perdus` ni `nonExerces`.*
+10. **Une secondaire identique à la primaire le dit.** Si les seuls canaux armés
+    sont « Secondaire » et/ou « Pression → secondaire » et que les deux encres
+    sont les mêmes, la ligne « Effet » annonce « aucun effet VISIBLE » plutôt que
+    de laisser croire à une panne.
+
+> **Ce qui borne la mémoire, et pourquoi c'est écrit ici.** `textureFor` tient
+> une texture 2×2 par couleur, **mesuré à 0,5-1,0 kB l'entrée** (A/B 1 contre
+> 1 000 couleurs : 1 006 577 octets d'écart). Une couleur continue par trait,
+> c'est une entrée par trait : **100 000 traits jitterés = 53 à 100 Mo**, ce qui
+> est rédhibitoire sur le MacBook Air 8 Go. D'où la **grille de 5 bits par
+> canal** — 32 niveaux, donc **32 768 entrées au plus, quoi qu'il arrive**.
+> *Mesuré : 50 000 tirages tous canaux à fond → 11 432 couleurs distinctes,
+> 0 hors grille ; 100 000 traits → 16 064 entrées ≈ 15,7 Mo au lieu de 97,7 ;
+> un réglage réaliste (teinte 10 %, saturation 20 %, clarté 15 %) sur 1 000
+> traits → **209 entrées**. Contre-preuve `__encre.colorDyn(2)` (quantification
+> retirée) : 39 122 distinctes sur 50 000, au-dessus du plafond.*
+
+> **Coût du chemin chaud, chiffré.** Au neutre : une comparaison de booléen au
+> posé, une dans `ingerer`, une par frame — **0,008 µs** par appel de la fonction
+> de couleur, jamais atteinte. Armée : **0,34 µs** par appel, au plus **un appel
+> par frame** (0,00034 ms sur un budget de 8,33), plus **0,04 µs** de tirage une
+> fois par trait. Le remplacement de texture n'a lieu que si la couleur
+> QUANTIFIÉE change — un geste entier n'en demande qu'une poignée.
+
+> **Divergence assumée (1) — le jitter est PAR TRAIT, jamais par tampon.** Le
+> handbook (§ 5.8) distingue *Stamp Color Jitter* (la couleur varie LE LONG du
+> trait) et *Stroke Color Jitter* (une couleur par trait). Nous livrons le
+> second, entier — Hue, Saturation, Lightness, Darkness, Secondary Color, les
+> cinq. Le premier exigerait une couleur PAR SOMMET : c'est la sixième instance
+> de la famille « attribut par sommet + compositing ordonné » (vitesse→opacité,
+> opacité d'effilage, gomme partielle, tilt→opacité, AlphaFilter) et il
+> rouvrirait les coutures des leçons 40-42. Un seul chantier lèverait les six ;
+> ce n'est pas un curseur.
+
+> **Divergence assumée (2) — Color Pressure n'a qu'une cible sur quatre.** Le
+> handbook attache la pression à Hue, Saturation, Brightness ET Secondary Color.
+> Nous livrons **Secondary Color** seul. Ce n'est pas un mur — les trois autres
+> sont une ligne chacune dans `couleurDeTrait`, à côté de celle qui existe — mais
+> un arbitrage de budget. **Dis-moi si tu en veux d'autres.**
+
+> **Divergence assumée (3) — la pression qui compte est la MOYENNE du geste.**
+> Chez Procreate, Color Pressure décale la couleur du tampon sous la pointe :
+> le trait change de couleur en chemin. Un trait chez nous porte UNE couleur,
+> donc la grandeur qui la choisit doit être une grandeur du geste. La moyenne est
+> le seul résumé qui ne dépende ni de l'endroit où l'on regarde ni de la durée du
+> trait. Conséquence visible et voulue : le ruban se recolore pendant qu'on tire.
+
+> **Divergence assumée (4) — dès qu'un canal est armé, la couleur est ramenée
+> sur une grille de 32 niveaux par canal** (±1,6 % au plus). C'est le prix de la
+> borne mémoire ci-dessus, et il est payé UNIQUEMENT par les brosses qui ont armé
+> quelque chose : au neutre, la couleur de la palette sort intacte.
+
+> **Réserve (le banc ne peut pas le dire)** : les huit points ci-dessus sont
+> prouvés sur le MODÈLE (hors navigateur) et par lecture du diff. Le RENDU — le
+> ruban qui se recolore sous la pointe, l'absence de saut au lâcher, le ressenti
+> d'un jitter bien dosé — ne se juge que chez toi. Et le point 6 exige la Wacom :
+> à la souris, `Pression → secondaire` est muet par construction.
+
+> **Réserve (2)** : le **bloc d'essai** du Studio garde `hooks.color()`, la
+> couleur de la palette — il ne montre PAS le jitter. C'est délibéré : il rejoue
+> ses gestes en boucle, donc un tirage par rendu clignoterait et un tirage figé ne
+> montrerait qu'un échantillon là où la bande d'aperçu en montre huit.
 
 ## Tranche 10 — Pipette pro
 
-<!-- à remplir au commit de la tranche -->
+Armer : bouton pipette du popover de brosse, ou **tenir `⌥`**. Sortie : le clic
+qui prélève, Échap, un re-clic sur le bouton, le relâché d'`⌥`, `⌥+Tab`.
+
+1. **LE NEUTRE** — voir le point 1 de la tranche 9 : la pipette désarmée ne
+   change rien, et surtout **elle ne lit rien**. *Prouvé au compteur :
+   `__encre.pipetteReset()`, promener la pointe sur le canvas trente secondes,
+   `__encre.pipette().lectures` doit valoir **0**.*
+2. **La loupe apparaît sous la pointe** dès qu'on bouge, pipette armée ou `⌥`
+   tenu : un cercle scindé — **en haut la couleur visée, en bas la couleur
+   courante** — et l'hexadécimal juste dessous. Elle ne s'affiche PAS tant que
+   la pointe n'est pas passée : armer au bouton puis regarder le coin haut
+   gauche, il ne doit rien y avoir.
+3. **Elle dit quand il n'y a rien.** Viser une zone vide en portée « calque
+   actif » (point 5) : la moitié haute devient transparente et le texte dit
+   « rien ici ». Cliquer là ne pose PAS de couleur — un toast le dit. *Sans ça,
+   on prélèverait le noir du tampon comme si c'était une encre (leçon n°48).*
+4. **Le clic prélève exactement le pixel visé**, et la loupe s'éteint. La
+   couleur qui arrive dans la palette est celle que la loupe montrait.
+5. **`Maj` bascule la portée** : sans, on prélève le **composite** (ce que l'œil
+   voit, fond compris) ; avec, le **calque ACTIF seul**. Le texte sous la loupe
+   nomme la portée quand elle n'est pas celle par défaut. À essayer sur un
+   surligneur translucide posé sur un trait noir : les deux portées donnent deux
+   couleurs différentes, et c'est le but.
+6. **LE POINT CHAUD — c'est ce qu'il faut regarder.** Armer la pipette sur le
+   document DENSE (`?seed=8000`), balayer, puis :
+   `__encre.pipette()` → `ms.mediane`, `ms.pire`, `regime`, `lectures`.
+   - `lectures` doit rester **≤ 1 par frame** (compare-le à ~60 × les secondes
+     de balayage, jamais davantage).
+   - Si `ms.mediane > 4`, la loupe est **passée d'elle-même en régime
+     « au repos »** : elle ne lit plus qu'une fois la pointe immobile 90 ms, et
+     le texte sous le cercle affiche « au repos ». C'est prévu, pas un bug.
+   - `ms.pire` **ne doit jamais valoir 0** dès qu'une lecture a eu lieu : il
+     inclut le calibrage, donc la première lecture, qui est la plus chère.
+     *(Il rendait 0 dans une première version — il n'était écrit qu'après le
+     calibrage, si bien qu'un régime passant en « repos » le laissait à zéro
+     alors que la médiane valait 12,6. Corrigé et mesuré : 68,8 ms pour une
+     médiane de 13,5.)*
+   - **Contre-preuve de la borne** : `__encre.pipetteSabotage(true)`,
+     `__encre.pipetteReset()`, balayer une seconde → `lectures` doit exploser
+     (autant que d'événements pointeur, pas de frames). `pipetteSabotage(false)`
+     pour revenir. *Sans cette contre-preuve, « une lecture par frame » ne serait
+     qu'une phrase (leçon n°75).*
+7. **Elle ne s'invite jamais dans un trait.** Commencer un trait, puis presser
+   `⌥` sans lâcher : **aucune loupe, aucune lecture** (`lectures` inchangé).
+   *C'était le vrai risque de la tranche — un `readPixels` synchrone par frame
+   sous la pointe.*
+8. **Les sorties, toutes.** Échap ; relâcher `⌥` sans bouger la pointe ; `⌥+Tab`
+   vers une autre application puis revenir. Dans les trois cas la loupe a
+   disparu et `lectures` a cessé d'augmenter.
+
+> **⚠️ MES CHIFFRES SONT DES PLAFONDS, pas la vérité de ta machine.** Tout ce qui
+> suit a été mesuré sous **SwiftShader** (rasterisation LOGICIELLE) : sur le
+> document dense, une lecture y coûte **12,6 à 13,5 ms de médiane** et la toute
+> première **68 à 243 ms** selon les passes. Ces valeurs **majorent** franchement.
+> Conséquence pratique : mon banc voit la loupe se replier en régime « au repos »
+> dès la huitième lecture — **chez toi, sur un vrai GPU, elle restera peut-être en
+> « direct » tout le temps, et c'est le comportement SOUHAITÉ**, pas une
+> différence à signaler. Ce qu'il faut relever, c'est ton propre `ms.mediane` et
+> ton `regime` : eux seuls disent ce que la loupe coûte réellement.
+
+> **Le calibrage se paie UNE fois par session.** Les huit premières lectures
+> mesurent le coût et décident du régime ; elles ne recommencent pas à chaque
+> `⌥`, parce que le GPU ne change pas en cours de route. *Mesuré : passe 1 = 8
+> lectures et 180 ms de temps de frame ; passes 2 et 3 = **0 lecture, 0,3 ms** —
+> 180 ms économisés dès le second armement.* Prix assumé et écrit : un document
+> qui devient beaucoup plus dense après le calibrage garde un régime décidé sur
+> l'ancienne densité. C'est le sens sûr — le régime ne peut qu'être trop prudent,
+> jamais trop gourmand, puisqu'il ne remonte jamais vers « direct ».
+
+> **« au repos » peut apparaître EN COURS DE SESSION, et ce n'est pas un bug.**
+> Le calibrage ne se refait pas ; mais **DEUX lectures lentes CONSÉCUTIVES**
+> (au-dessus de 8,33 ms, le budget d'une frame à 120 Hz) font sortir du régime
+> « direct ». Sinon un verdict rendu sur un document léger tiendrait après que tu
+> l'as chargé de traits et de calques.
+>
+> *Mesuré, en trois cas.* **(A) Le vrai cas dense** : document de 6 traits →
+> « direct » ; 25 calques ajoutés (chemin composite) → première lecture à 428 ms,
+> régime **encore « direct »** ; deuxième lecture lente → **« au repos »**, et il
+> n'en ressort plus. **(B) Une lente injectée puis isolée** (44 ms sur 4 calques)
+> → le régime **reste « direct »**. **(C) Le bruit réel** : 200 lectures sur le
+> document de 6 traits, une lente isolée survenue spontanément à **17,7 ms**,
+> zéro paire consécutive → **« direct »** du début à la fin.
+>
+> *Contre-preuve, échappée retirée* : le régime reste « direct » quoi qu'il
+> arrive et la loupe continue de lire **24 fois par passe sur des lectures
+> montées jusqu'à 17 SECONDES**.
+>
+> **Pourquoi deux et pas une.** Une première version basculait sur une lecture
+> UNIQUE, et deux exécutions du même banc sur le MÊME document de six traits ont
+> rendu des verdicts opposés : une lecture isolée à 10,7 ms (médiane 0,2)
+> dégradait la loupe pour toute la session. Chez toi, ç'aurait été une loupe
+> molle sur un canvas vide — indiscernable d'un bug. Une pause du ramasse-miettes
+> ne produit pas deux lectures lentes d'affilée ; un document dense les produit en
+> continu. Le prix de cette certitude : **une lecture lente de plus** dans le vrai
+> cas dense. Le régime ne bouge QUE vers le prudent — jamais l'inverse, donc
+> aucune oscillation possible.
+
+> **La bascule de portée `Maj` est prouvée AILLEURS que dans le banc des bornes.**
+> Sur le document dense, la passe qui l'exerce a fait **0 lecture** : le régime
+> était déjà en « repos » et un balayage continu ne s'arrête jamais les 90 ms
+> qu'il exige. Le texte affichait bien `rien ici · calque actif · au repos`, mais
+> ça ne prouve que l'étiquette. Ce qui prouve la portée, c'est le banc « la loupe
+> lit vraiment » : trait connu `#1c1c1e`, portée composite → `#1c1c1e`, portée
+> calque actif → `#1c1c1e · calque actif`, et la sonde de pixel indépendante
+> confirme `[28,28,30,255]`. Trois voies qui concordent.
+
+> **Divergence assumée (1) — la bascule de portée est `Maj`, pas un second
+> doigt.** Chez Procreate, un deuxième doigt bascule calque actif ↔ composite
+> pendant le maintien. Le juge n'a pas de dalle tactile : la touche modificatrice
+> est la traduction la plus proche.
+
+> **Divergence assumée (2) — la loupe ne GROSSIT pas.** Chez Procreate c'est une
+> loupe au sens propre (le canvas agrandi sous le cercle). Ici le cercle montre
+> **la couleur**, pas les pixels alentour, parce qu'agrandir demanderait de lire
+> un carré de N×N pixels à chaque frame au lieu d'un seul — le coût du point 6
+> multiplié par N². Le réticule scindé (handbook § Color) répond à la question
+> qu'on se pose vraiment : « est-ce que cette couleur-là change quelque chose ? »
+
+> **Divergence assumée (3) — le clic lit une fois de plus.** La loupe montre la
+> lecture de la frame précédente ; le clic en refait une, à la position exacte du
+> pointeur. Sur un dégradé, se contenter de la dernière poserait une couleur
+> voisine de celle qu'on visait. C'est une lecture sur un événement DISCRET —
+> exactement ce que faisait déjà le code d'avant la tranche.
+
+> **Réserve** : la portée « calque actif » extrait `stack.activeRoot()`, la même
+> racine que les vignettes. Elle ne passe donc ni par l'opacité de calque, ni par
+> son blend mode, ni par l'écrêtage — elle rend l'encre du calque telle qu'elle
+> est peinte, pas telle qu'elle est composée. C'est le comportement voulu (« que
+> contient CE calque ici ») mais ça se juge à l'œil.
 
 ## Arbitrages
 

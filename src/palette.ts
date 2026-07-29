@@ -581,7 +581,15 @@ const R_SV = R_INT - 8
 const angleDeTeinte = (h: number): number => ((h - 90) * Math.PI) / 180
 const teinteDAngle = (a: number): number => (((a * 180) / Math.PI + 90) % 360 + 360) % 360
 
-function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
+/**
+ * Les quatre conversions de couleur du projet. EXPORTÉES depuis la vague 5 T9 :
+ * la dynamique de couleur (`colordyn.ts`) tire ses teintes par les MÊMES
+ * fonctions que le sélecteur, sans quoi deux algèbres du même aller-retour
+ * divergeraient au premier arrondi (leçon n°60). Elles restent définies ici
+ * parce que c'est ici qu'elles sont le plus utilisées, et parce que
+ * `colorRoundTripSelfTest` les garde déjà au bit.
+ */
+export function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
   const f = (n: number) => {
     const k = (n + h / 60) % 6
     return v - v * s * Math.max(0, Math.min(k, 4 - k, 1))
@@ -589,14 +597,14 @@ function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
   return [Math.round(f(5) * 255), Math.round(f(3) * 255), Math.round(f(1) * 255)]
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
+export function rgbToHex(r: number, g: number, b: number): string {
   return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')
 }
 
 /** RVB 0-255 → TSL. Une seule implémentation, appelée aussi par `hexToHsv` :
  * la vue Valeur écrit en RVB et l'en-tête en hexadécimal, deux portes sur le
  * même modèle — deux conversions séparées en feraient deux vérités. */
-function rgbToHsv(r255: number, g255: number, b255: number): [number, number, number] {
+export function rgbToHsv(r255: number, g255: number, b255: number): [number, number, number] {
   const r = r255 / 255
   const g = g255 / 255
   const b = b255 / 255
@@ -613,11 +621,21 @@ function rgbToHsv(r255: number, g255: number, b255: number): [number, number, nu
   return [h, max === 0 ? 0 : d / max, max]
 }
 
-function hexToHsv(hex: string): [number, number, number] | null {
+/** Hexadécimal → RVB 0-255, ou `null` si la chaîne n'est pas une couleur. Le
+ * SEUL endroit qui lit la forme `#rrggbb` — `hexToHsv` passe par lui, et la
+ * dynamique de couleur (T9) aussi : un second analyseur aurait sa propre idée
+ * du dièse, de la casse et des espaces. */
+export function hexToRgb(hex: string): [number, number, number] | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
   if (!m) return null
   const v0 = parseInt(m[1]!, 16)
-  return rgbToHsv((v0 >> 16) & 255, (v0 >> 8) & 255, v0 & 255)
+  return [(v0 >> 16) & 255, (v0 >> 8) & 255, v0 & 255]
+}
+
+export function hexToHsv(hex: string): [number, number, number] | null {
+  const rgb = hexToRgb(hex)
+  if (rgb === null) return null
+  return rgbToHsv(rgb[0], rgb[1], rgb[2])
 }
 
 /**
@@ -798,6 +816,9 @@ interface VueCouleur {
 export interface PaletteApi {
   setColor(color: string): void
   getColor(): string
+  /** Couleur SECONDAIRE (T5). Lue — jamais écrite — par la dynamique de couleur
+   * de la brosse (T9), qui tire ses traits entre la primaire et elle. */
+  getSecondary(): string
   /** Ciblage temporaire (3B.2) : les choix de couleur vont à `apply` (ex.
    * fond de canvas) au lieu de la brosse, jusqu'à la fermeture du popover.
    * Bandeau visible pendant tout le ciblage (règle UX : état + sortie).
@@ -2975,5 +2996,5 @@ export function installPalette(
     montrerVue(prefs.onglet, false)
   }
   setColor(COULEURS[0])
-  return { setColor: adopter, getColor: () => current, pickFor, noterUsage }
+  return { setColor: adopter, getColor: () => current, getSecondary: () => secondary, pickFor, noterUsage }
 }
