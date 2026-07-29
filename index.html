@@ -226,8 +226,15 @@
         right: 176px;
         width: 216px;
       }
+      /* Largeur FIXE comme ses deux voisins, pour que le panneau ne s'étire pas
+         au gré de son contenu (mesuré : 204 px avant la tranche, 236 px avec
+         l'en-tête). Le rapport 1:1 des surfaces de picking, lui, ne dépend PAS
+         de cette ligne : il est tenu par le `style.width` que `palette.ts` pose
+         sur chaque canvas, en regard du bitmap que `contexteSurface` dimensionne
+         à la densité de l'écran. */
       #palette {
         right: 10px;
+        width: 200px;
       }
       #calques {
         right: 60px;
@@ -298,11 +305,10 @@
         color: #fff;
       }
 
-      /* — popover couleur (sélecteur existant, en sombre) — */
+      /* — popover couleur (la « maison » à onglets, en sombre) — */
       #palette {
         display: none;
         flex-direction: column;
-        align-items: flex-end;
         gap: 8px;
       }
       #palette.ouvert {
@@ -311,12 +317,10 @@
       #palette .pastilles {
         display: flex;
         flex-wrap: wrap;
-        justify-content: flex-end;
         gap: 8px;
-        max-width: 216px;
+        flex: 1 1 100%;
       }
-      #palette .pastilles button,
-      #palette #couleur-actuelle {
+      #palette .pastilles button {
         width: 26px;
         height: 26px;
         border-radius: 50%;
@@ -325,11 +329,6 @@
       #palette button.actif {
         border-color: var(--accent);
         transform: scale(1.15);
-      }
-      #couleur-actuelle {
-        width: 38px !important;
-        height: 38px !important;
-        border-width: 3px !important;
       }
       #selecteur-couleur {
         display: flex;
@@ -340,25 +339,58 @@
         border-radius: 6px;
         cursor: crosshair;
         touch-action: none;
+        display: block;
       }
-      #selecteur-couleur input.teinte {
-        width: 200px;
-        accent-color: var(--accent);
-      }
-      #selecteur-couleur .ligne {
+      /* En-tête COMMUN à tous les onglets : la paire actuel/précédent, puis le
+         champ hexa (qui vit ICI et non dans l'onglet Valeur — divergence
+         assumée : au clavier, c'est l'entrée la plus rapide). */
+      #selecteur-couleur .cc-entete {
         display: flex;
-        gap: 6px;
+        gap: 8px;
         align-items: center;
       }
-      #selecteur-couleur .apercu {
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
+      #selecteur-couleur .cc-paire {
+        display: flex;
+        border-radius: 7px;
+        overflow: hidden;
         border: 1px solid rgba(255, 255, 255, 0.2);
         flex: none;
       }
+      #selecteur-couleur .cc-carre {
+        width: 32px;
+        height: 24px;
+      }
+      #selecteur-couleur .cc-vue,
+      #selecteur-couleur .cc-classique {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      /* Palette en PIED, visible quel que soit l'onglet. */
+      #selecteur-couleur .cc-pied {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      /* Barre d'onglets tout en bas, PILOTÉE PAR LES DONNÉES : un seul bouton
+         tant qu'une seule vue est enregistrée. */
+      #selecteur-couleur .cc-onglets {
+        display: flex;
+        gap: 4px;
+        border-top: 1px solid var(--bord);
+        padding-top: 8px;
+      }
+      #selecteur-couleur .cc-onglets button {
+        flex: 1;
+      }
+      #selecteur-couleur .cc-onglets button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
       #selecteur-couleur input[type='text'] {
-        width: 84px;
+        flex: 1;
+        min-width: 0;
         font: 12px ui-monospace, monospace;
         padding: 3px 6px;
         border: 1px solid var(--bord);
@@ -366,7 +398,11 @@
         background: var(--surface);
         color: var(--texte);
       }
-      #selecteur-couleur button {
+      /* Les boutons de FORMULAIRE du panneau (« + palette », onglets) — pas les
+         pastilles, qui vivent désormais dans le même sous-arbre et gardent
+         leur propre forme ronde. */
+      #selecteur-couleur .cc-pied > button,
+      #selecteur-couleur .cc-onglets button {
         height: 24px;
         border-radius: 6px;
         font-size: 11px;
