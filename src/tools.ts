@@ -845,7 +845,13 @@ export class Tools {
       [this.eraserPixelBtn, 'pixel'],
       [this.eraserStrokeBtn, 'stroke'],
     ] as Array<[HTMLButtonElement, 'pixel' | 'stroke']>) {
-      btn.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
+      // Le FOND n'est plus écrit ici : en ligne, il battait toute règle de
+      // feuille et la classe `actif` posée juste en dessous par
+      // `refreshControls` ne changeait donc RIEN à l'écran (mesuré : les deux
+      // boutons rendaient `rgb(42,42,46)`, actif compris). Il vit désormais dans
+      // la feuille, comme celui des deux autres familles de boutons du popover
+      // (`.grille` et `.pied`), qui montrent leur état actif depuis toujours.
+      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
       press(btn, () => this.setEraserMode(mode))
     }
     this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)

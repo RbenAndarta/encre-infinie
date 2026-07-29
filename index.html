@@ -266,6 +266,18 @@
         accent-color: var(--accent);
         margin: 0;
       }
+      /* Boutons DANS une rangée de réglage (mode de gomme, mémoire de brosse,
+         réinitialisation). Leur fond vit ICI et non en ligne : écrit en ligne,
+         il battait la règle `.actif` ci-dessous et l'état actif de la rangée
+         Gomme ne se voyait pas — les deux boutons rendaient la même couleur.
+         Mêmes teintes que les deux autres familles du popover (.grille, .pied). */
+      #brosses .reglage button {
+        background: var(--surface);
+      }
+      #brosses .reglage button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
       #brosses .pied {
         display: flex;
         justify-content: space-between;
