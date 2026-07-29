@@ -86,15 +86,108 @@ surtout la MAIN sur le panneau, et le point 1 est celui qui compte.
 
 ## Tranche 2 — Disque (le sélecteur par défaut)
 
-<!-- à remplir au commit de la tranche -->
+1. **LE NEUTRE — ne pas ouvrir le panneau.** Dessiner deux minutes : rien ne
+   doit avoir bougé. *Mesuré :* empreintes de points ET de pixels identiques à
+   celles de la tranche 1, dans les trois modes.
+2. **Ouvrir le panneau : c'est le Disque qui s'affiche**, pas le Classique.
+   C'est le défaut de Procreate et celui d'Endless Paper.
+3. **L'anneau de teinte.** Poser et tourner : la couleur suit. Puis le geste
+   piège — partir de l'anneau et **glisser vers le centre** : seule la teinte
+   doit bouger, la saturation et la luminosité doivent rester où elles étaient.
+   *(Sans le verrou de zone, elles sautaient à 50/50 — mesuré.)*
+4. **Le disque intérieur.** Saturation de gauche à droite, luminosité de bas en
+   haut, comme dans Procreate. Les quatre coins du carré tombent hors du cercle
+   et ne sont donc **pas atteignables ici** : quand la couleur courante est un
+   de ces coins (blanc pur venu d'une pastille), le réticule se pose au bord
+   **en pointillés** pour dire qu'il ne montre pas la valeur exacte.
+5. **Double-clic dans le disque = valeurs pures**, et un bandeau NOMME ce qui a
+   été atteint (« Blanc pur », « Gris moyen », « Saturation 75 % · Luminosité
+   50 % »). Sans ce nom, un snap réussi et un snap raté seraient identiques à
+   l'œil. Le double-clic sur l'**anneau** ne snappe rien, exprès.
+6. **Une pastille ou une touche 1-6** : les deux réticules doivent sauter sur la
+   couleur choisie.
+
+> **Divergence assumée (orientation).** Chez nous la teinte 0 (rouge) est **en
+> haut** et tourne dans le **sens horaire**. Procreate ne documente pas son
+> orientation et ses captures en montrent une autre ; la nôtre est choisie parce
+> qu'elle rend l'harmonie lisible (un complémentaire est en bas).
+
+> **Non fait, assumé** : le zoom au pincement du disque (injugeable sans écran
+> tactile → `docs/tests-tablette.md`) et la roue EP à 119 couleurs discrètes
+> (arbitrage, pas tranche).
+
+> **Réserve mesurée** : le panneau se rend par COUCHES CUITES hors écran (l'anneau
+> et le fond du disque ne se recalculent qu'au changement de leur clé). Écart avec
+> le dessin direct : 0,2 % d'octets sur les bords antialiasés (liserés à alpha
+> 4-15), couleurs engagées IDENTIQUES, non jugé à l'œil. Coût par mouvement de
+> pointeur, **compté en appels de `createLinearGradient` + `createRadialGradient`
+> + `fillRect` + `fill` + `stroke` sur les contextes du panneau** (les `drawImage`
+> sont comptés à part) : glisser dans le disque **4** au lieu de 328, glisser dans
+> la roue d'Harmonie **7** au lieu de 367 ; glisser l'anneau reste à **134** parce
+> que la teinte change vraiment à chaque mouvement et que le fond du disque doit
+> donc recuire. Une autre convention de comptage donnera d'autres nombres : c'est
+> celle-ci qui produit ceux-là.
+
+> **À juger à la main (relevé par la garde)** : le snapping est déclenché par un
+> **double-clic**, dont la synthèse est moins fiable au doigt et au stylet qu'à
+> la souris — deux appuis trop espacés, et rien ne se passe. Le toast rend
+> l'échec visible (pas de bandeau = pas de snap), mais si Reda le rate souvent
+> au stylet, il faudra un second déclencheur (appui long, ou bouton).
 
 ## Tranche 3 — Harmonie (5 modes)
 
-<!-- à remplir au commit de la tranche -->
+1. **LE NEUTRE** — voir le point 1 de la tranche 2, il vaut pour tout le diff.
+2. **La roue d'Harmonie n'est PAS celle du Disque**, et une ligne sous la roue
+   le dit : ici la teinte tourne et la **saturation** s'éloigne du centre, la
+   luminosité est au curseur du dessous. Est-ce que la phrase suffit, ou est-ce
+   que les deux onglets se ressemblent encore trop ?
+3. **Les cinq modes** (Complémentaire, Divisé, Analogue, Triade, Tétrade) :
+   choisir chacun, vérifier que le nombre de réticules et leur écartement
+   changent visiblement. *Mesuré au pixel :* les angles des réticules
+   correspondent à la table du handbook aux cinq modes, à 2° près.
+4. **Taper un réticule secondaire en fait la couleur active** — c'est le geste
+   du handbook (« taper un réticule pour peindre »).
+5. **Le mode survit au rechargement** : choisir Triade, recharger la page,
+   l'onglet Harmonie doit rouvrir sur Triade.
+6. **Le curseur de luminosité** assombrit toute la roue (sa piste montre le
+   résultat).
+
+> **À juger à la main (relevé par la garde)** : la zone de capture d'un réticule
+> secondaire fait **22 px de diamètre effectif**. Confortable au stylet et à la
+> souris, serré au doigt (la cible recommandée est plutôt 44 px). Si Reda le
+> trouve dur à attraper, l'élargir se fait en un chiffre — mais deux réticules
+> voisins en mode Analogue ne sont qu'à 30° l'un de l'autre, donc élargir trop
+> les ferait se voler les taps.
+
+> **Différé à la tranche 5** : le ⌥clic qui enverrait un secondaire au
+> **Secondary**. Le Secondary n'existe pas encore ; le brancher maintenant
+> donnerait un geste sans effet observable. L'endroit exact où il se branchera
+> est marqué en commentaire dans le code.
 
 ## Tranche 4 — Valeur (précision numérique)
 
-<!-- à remplir au commit de la tranche -->
+1. **LE NEUTRE** — voir le point 1 de la tranche 2.
+2. **Six curseurs doublés de six champs** : TSL (0-360 avec une décimale,
+   0-100, 0-100) puis RVB (0-255). Glisser un curseur : les champs suivent.
+   Taper dans un champ : les curseurs et l'hexadécimal suivent.
+3. **Les refus s'annoncent.** Taper « 999 » dans Rouge, ou « bleu » dans le
+   champ hexadécimal : un bandeau dit ce qui a été refusé **en nommant la
+   saisie fautive**, et la valeur d'avant revient. *(Avant cette tranche, une
+   saisie hexadécimale invalide ne faisait RIEN et la valeur fautive restait
+   affichée — indiscernable d'un bug.)*
+4. **Deux champs hexadécimaux, un seul modèle** : celui de l'en-tête et celui de
+   la vue Valeur. Écrire dans l'un doit changer l'autre immédiatement.
+5. **L'aller-retour est exact** : taper un code, changer d'onglet, revenir — le
+   code doit être le même caractère pour caractère. *Prouvé dans le code par
+   `__encre.colorRoundTrip()` : 1 022 couleurs (les 6 pastilles, les 8 sommets
+   du cube RVB et leurs 8 voisins, 1 000 tirages déterministes), zéro écart.*
+6. **Les chiffres disent leurs hypothèses** : le modèle est en flottant,
+   l'affichage arrondit, et l'espace est le **sRGB** — c'est écrit dans les
+   infobulles et dans l'en-tête de la vue.
+
+> **Divergence assumée (déjà actée en tranche 1)** : le champ hexadécimal reste
+> AUSSI dans l'en-tête commun, visible sur tous les onglets. Chez Procreate il
+> ne vit que dans l'onglet Valeur.
 
 ## Tranche 5 — Primary / Secondary, History, comparaison
 

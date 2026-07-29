@@ -9,7 +9,7 @@ import {
 } from 'pixi.js'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
-import { COULEURS, installPalette } from './palette'
+import { COULEURS, colorRoundTripSelfTest, installPalette } from './palette'
 import {
   tessellateStroke,
   bakeSelfTest,
@@ -755,11 +755,15 @@ function setPipette(on: boolean): void {
 }
 
 let currentColor: string = COULEURS[0]
+// `toast` est une DÉCLARATION de fonction (hoistée) : la passer ici, avant sa
+// ligne d'écriture, est sûr tant que la palette ne l'APPELLE pas pendant son
+// installation — elle ne le fait qu'aux refus et aux snappings, bien plus tard.
+// Son élément `toastEl`, lui, est un `const` déclaré plus bas (piège n°11).
 const paletteApi = installPalette((c) => {
   currentColor = c
   const dot = document.getElementById('pastille-couleur')
   if (dot) dot.style.background = c
-})
+}, toast)
 
 // Mesh du trait en cours : coordonnées écran, transform identité — le chemin
 // pointeur→pixel le plus court possible.
@@ -5166,6 +5170,10 @@ window.addEventListener('keyup', (e) => {
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
   orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /** Auto-test de l'aller-retour hexadécimal → TSL → hexadécimal (vague 5 T4) :
+   * il doit être stable AU BIT sur les pastilles, les sommets du cube RVB et un
+   * millier de tirages déterministes — `echecs` doit valoir 0. */
+  colorRoundTrip: (cases?: number) => colorRoundTripSelfTest(cases),
   /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */

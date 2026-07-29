@@ -361,10 +361,59 @@
         height: 24px;
       }
       #selecteur-couleur .cc-vue,
-      #selecteur-couleur .cc-classique {
+      #selecteur-couleur .cc-classique,
+      #selecteur-couleur .cc-roue,
+      #selecteur-couleur .cc-valeur {
         display: flex;
         flex-direction: column;
         gap: 6px;
+      }
+      /* Ligne d'aide : elle porte ce qu'une géométrie ne peut pas dire d'elle-
+         même (la roue d'Harmonie n'est PAS celle du Disque) et les unités. */
+      #selecteur-couleur .cc-aide {
+        font-size: 10px;
+        line-height: 1.3;
+        color: var(--texte-doux);
+      }
+      #selecteur-couleur .cc-modes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      #selecteur-couleur .cc-modes button {
+        flex: 1 0 auto;
+        height: 22px;
+        border-radius: 6px;
+        font-size: 10px;
+        padding: 0 6px;
+        background: var(--surface);
+      }
+      #selecteur-couleur .cc-modes button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      /* Une rangée de la vue Valeur : la piste dégradée et son champ numérique
+         sont deux portes sur la MÊME valeur, côte à côte. */
+      #selecteur-couleur .cc-rangee {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      /* La SPÉCIFICITÉ est montée d'un cran (`input[type='text'].cc-num`) plutôt
+         que le bloc déplacé plus bas : à égalité, c'est l'ordre du fichier qui
+         tranchait, et la règle générique des champs de texte — écrite pour
+         l'hexadécimal, `flex: 1` et 12 px — écrasait celle-ci en silence. Un
+         ordre est fragile à la prochaine insertion ; une spécificité, non. */
+      #selecteur-couleur input[type='text'].cc-num {
+        width: 46px;
+        flex: none;
+        text-align: right;
+        font: 11px ui-monospace, monospace;
+        padding: 3px 5px;
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--texte);
       }
       /* Palette en PIED, visible quel que soit l'onglet. */
       #selecteur-couleur .cc-pied {
