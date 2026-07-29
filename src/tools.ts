@@ -1,7 +1,31 @@
 import { toggleStudio } from './brushstudio'
-import { setPressureTool } from './pressure'
-import { setDynamicsTool } from './dynamics'
-import { setStabTool } from './stabilize'
+import {
+  estIdentitePortee,
+  lireCourbe,
+  onCourbeChange,
+  relireCourbe,
+  remplacerCourbe,
+  setPressureTool,
+  enregistrer as enregistrerCourbes,
+  type NoeudCourbe,
+} from './pressure'
+import {
+  amplitude,
+  DYN_DEF,
+  onDynamicsChange,
+  setAmplitude,
+  setDynamicsTool,
+  enregistrer as enregistrerDynamique,
+} from './dynamics'
+import {
+  onStabChange,
+  reglage,
+  setReglage,
+  setStabTool,
+  STAB_DEF,
+  enregistrer as enregistrerStab,
+  type CleReglage,
+} from './stabilize'
 import type { BrushOptions } from './tessellate'
 import type { BrushKind } from './types'
 
@@ -118,11 +142,81 @@ interface BrushSettings {
  * 40 % de la longueur du tracé). */
 const TAPER_DEF = { min: 0, max: 3, step: 0.1 }
 const POINTE_DEF = { min: 0, max: 0.9, step: 0.05 }
+
+/**
+ * Défauts d'USINE de la gomme. Extraits en fonction parce que la 4.9 doit les
+ * RELIRE (« Réinitialiser la brosse ») : les laisser en littéral d'initialisation
+ * aurait donné deux vérités pour la même chose, et c'est précisément ce que les
+ * commentaires d'`ERASER_DEF` et d'`OPACITE_DEF` interdisent. `defaultsFor` joue
+ * le même rôle pour les quatre brosses de peinture.
+ *
+ * `opacity` n'est pas utilisée (opacité de gomme = 4e mur, cf. `refreshControls`)
+ * mais elle appartient à la structure : la retirer ferait un cas particulier de
+ * plus dans tout ce qui recopie un `BrushSettings`.
+ */
+function defaultsEraser(): BrushSettings {
+  return {
+    size: ERASER_DEF.def,
+    opacity: 1,
+    pressure: true,
+    streamline: 0.3,
+    taperStart: 0,
+    taperEnd: 0,
+    taperTip: 0,
+    taperLie: false,
+    tip: 'round',
+  }
+}
 /** Clef de persistance de l'effilage. Les AUTRES réglages de brosse (taille,
  * opacité, lissage) ne sont toujours pas persistés — c'est un manque connu et
  * plus large (`comparatif-procreate.md` §1.3), et le corriger changerait le
  * trait au rechargement, donc ce n'est pas le sujet de cette tranche. */
 const LS_TAPER = 'encre-effilage-v1'
+
+/**
+ * ——— MÉMOIRE DE BROSSE (tranche 4.9) ———
+ *
+ * Procreate appelle ça la « Brush Size Memory » : jusqu'à QUATRE réglages
+ * favoris par brosse, posés en repères sur le curseur, rappelés d'un tap
+ * (`docs/procreate-handbook/brushes.md:49-53`). Chez eux ces repères ne
+ * retiennent que la taille et l'opacité — parce qu'un utilisateur qui veut
+ * mémoriser plus DUPLIQUE la brosse et édite la copie.
+ *
+ * Nous n'avons pas de duplication à offrir : nos brosses sont quatre MOTEURS
+ * fixes, plus la gomme. L'emplacement retient donc TOUT le modèle par brosse —
+ * c'est notre équivalent de leur duplication, pas une extravagance. Ce qui
+ * n'appartient PAS à une brosse n'y entre pas : ni la courbe GLOBALE (elle
+ * calibre le matériel, pas la brosse), ni le mode de la gomme (pixel/trait est
+ * une sémantique d'outil, portée par `Tools`, pas un réglage de brosse).
+ */
+const PRESETS_N = 4
+const LS_PRESETS = 'encre-presets-v1'
+/** Les outils qui ont une mémoire — le lasso ne trace rien (même domaine que
+ * `CleCourbe`, `CleDyn` et `CleStab`, chacun déclaré chez lui). */
+type ClePreset = BrushKind | 'eraser'
+const CLES_PRESET: ClePreset[] = ['pen', 'paint', 'tech', 'highlight', 'eraser']
+
+/**
+ * Ce qu'un emplacement retient : l'INTÉGRALITÉ de ce qui est réglable par
+ * brosse, à travers les quatre modèles qui se le partagent.
+ *
+ * Rien ici n'est un état de document : ce sont des réglages d'ENTRÉE, appliqués
+ * au point qui arrive (4.4 à 4.8). Rappeler un emplacement ne touche donc
+ * jamais un trait posé — la propriété est structurelle, mais elle se mesure
+ * (banc de la tranche), elle ne se déduit pas.
+ */
+interface Preset {
+  /** Taille, opacité, pression, lissage, effilage ×3 + lien, forme. */
+  base: BrushSettings
+  /** Courbe de pression de la BROSSE, en paires `[x, y]` — copiées, jamais la
+   * référence vivante : un emplacement qui aliaserait la courbe suivrait ses
+   * éditions au lieu de les mémoriser. */
+  courbe: number[][]
+  /** Dynamique de vitesse (4.5), dans [−1, 1]. */
+  dyn: number
+  /** Stabilisation (4.6) : `[stab, filtre, expression]`, chacun dans [0, 1]. */
+  stab: [number, number, number]
+}
 
 /** Une facette réglable de l'outil courant, telle que le Brush Studio la voit :
  * ses bornes ET sa valeur, toutes deux tirées du MODÈLE. `actif` = faux quand
@@ -174,6 +268,20 @@ function defaultsFor(kind: BrushKind): BrushSettings {
   }
 }
 
+/**
+ * Réglages d'USINE de chaque outil, construits UNE FOIS. La réinitialisation
+ * (4.9) et l'indicateur « déjà d'usine » les comparent à chaque
+ * `refreshControls` (jusqu'à ~120/s quand un curseur est tenu) : les rebâtir
+ * là aurait alloué un objet par événement pour une table constante.
+ */
+const USINE: Record<ClePreset, BrushSettings> = {
+  pen: defaultsFor('pen'),
+  paint: defaultsFor('paint'),
+  tech: defaultsFor('tech'),
+  highlight: defaultsFor('highlight'),
+  eraser: defaultsEraser(),
+}
+
 export interface ShellHooks {
   /** Renvoient FAUX quand le pas a été REFUSÉ (geste en cours) : la rafale du
    * maintien s'arrête alors au premier coup au lieu de tourner à vide, et
@@ -191,6 +299,26 @@ export interface ShellHooks {
 
 const POPOVERS = ['brosses', 'palette', 'calques'] as const
 
+/**
+ * Quel popover est ouvert, `null` si aucun. Tenu ICI parce que c'est ICI que la
+ * classe s'écrit : `togglePopover` est le seul écrivain de `ouvert` SUR LES
+ * TROIS ÉLÉMENTS DE `POPOVERS` (`palette.ts` et `layerpanel.ts` ne font que
+ * l'observer). La même classe vit ailleurs sur d'autres éléments — l'aide-
+ * mémoire et le Studio écrivent la leur, chacun sur le sien ; ce miroir ne
+ * prétend rien sur eux. Un miroir de module plutôt qu'une lecture du DOM : les
+ * reflets le consultent jusqu'à ~120/s quand un curseur est tenu, exactement le
+ * motif du booléen `ouvert` du Studio.
+ */
+let popoverOuvert: (typeof POPOVERS)[number] | null = null
+const popoverAbonnes: Array<() => void> = []
+
+/** Prévient d'une ouverture ou d'une fermeture de popover. Sert aux reflets qui
+ * ne travaillent QUE lorsque leur popover est visible : sans ce signal, ils
+ * rouvriraient sur des indicateurs périmés. */
+export function onPopoverChange(fn: () => void): void {
+  popoverAbonnes.push(fn)
+}
+
 /** Un seul popover ouvert à la fois (comportement Procreate). */
 export function togglePopover(id: (typeof POPOVERS)[number] | null): void {
   for (const p of POPOVERS) {
@@ -198,6 +326,11 @@ export function togglePopover(id: (typeof POPOVERS)[number] | null): void {
     if (p === id) el.classList.toggle('ouvert')
     else el.classList.remove('ouvert')
   }
+  // Une seule lecture du DOM, et seulement au basculement : `toggle` peut avoir
+  // FERMÉ celui qu'on demandait (second tap sur le même bouton), le miroir se
+  // relit donc sur la classe plutôt que de déduire l'état du paramètre.
+  popoverOuvert = id !== null && document.getElementById(id)!.classList.contains('ouvert') ? id : null
+  for (const f of popoverAbonnes) f()
 }
 
 /** Maintien d'Annuler/Rétablir = RAFALE (Procreate). ~13,3 coups/s : le pas de
@@ -241,7 +374,7 @@ export class Tools {
   /** Réglages PROPRES de la gomme (vague 4.1) — la gomme est une brosse
    * indépendante : sa taille/pression/streamline ne suivent pas la brosse de
    * peinture. `opacity` n'est PAS utilisée (opacité de gomme = vague 4.4). */
-  eraserSettings: BrushSettings = { size: 14, opacity: 1, pressure: true, streamline: 0.3, taperStart: 0, taperEnd: 0, taperTip: 0, taperLie: false, tip: 'round' }
+  eraserSettings: BrushSettings = defaultsEraser()
   /** Compat lecture (curseur/hit dans main.ts) : alias de la taille de gomme. */
   get eraserSize(): number {
     return this.eraserSettings.size
@@ -284,6 +417,17 @@ export class Tools {
   private eraserRow!: HTMLDivElement
   private eraserPixelBtn!: HTMLButtonElement
   private eraserStrokeBtn!: HTMLButtonElement
+  /** MÉMOIRE DE BROSSE (4.9) : quatre emplacements par brosse, `null` = vide.
+   * Un emplacement est une COPIE — jamais une référence sur un modèle vivant. */
+  private presets: Record<ClePreset, Array<Preset | null>> = {
+    pen: new Array<Preset | null>(PRESETS_N).fill(null),
+    paint: new Array<Preset | null>(PRESETS_N).fill(null),
+    tech: new Array<Preset | null>(PRESETS_N).fill(null),
+    highlight: new Array<Preset | null>(PRESETS_N).fill(null),
+    eraser: new Array<Preset | null>(PRESETS_N).fill(null),
+  }
+  private presetBtns: HTMLButtonElement[] = []
+  private resetBtn!: HTMLButtonElement
 
   /** Paramètres du trait à dessiner avec l'outil courant. */
   brushParams(): {
@@ -386,6 +530,7 @@ export class Tools {
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
     this.loadTaper()
+    this.loadPresets()
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -705,6 +850,75 @@ export class Tools {
     }
     this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)
     host.appendChild(this.eraserRow)
+
+    /**
+     * ——— mémoire de brosse : 4 emplacements + retour à l'usine (4.9) ———
+     *
+     * Ici et pas dans le Studio : le popover EST la bibliothèque, et c'est déjà
+     * lui qui porte les curseurs de taille/opacité/lissage — donc la surface
+     * dont Procreate accroche ses repères de mémoire. Le Studio reste l'éditeur
+     * profond ; on ne traverse pas un panneau plein écran pour changer de
+     * réglage favori.
+     *
+     * Le geste est celui du handbook (§ Brush Size Memory) : un emplacement
+     * VIDE affiche « + » et enregistre, un emplacement plein affiche son numéro
+     * et rappelle, et celui qui correspond DÉJÀ à l'état courant affiche « − »
+     * et l'oublie. Le troisième cas est le seul chemin de suppression, et il
+     * est sans danger par construction : oublier un emplacement ne change rien
+     * aux réglages vivants, donc un second tap sur le même bouton (redevenu
+     * « + ») le réenregistre à l'identique.
+     */
+    const memRow = document.createElement('div')
+    memRow.className = 'reglage'
+    const memLab = document.createElement('label')
+    memLab.textContent = 'Mémoire'
+    memLab.title = 'Quatre jeux de réglages par brosse (Procreate : Brush Size Memory)'
+    memRow.appendChild(memLab)
+    for (let i = 0; i < PRESETS_N; i++) {
+      const b = document.createElement('button')
+      // La teinte d'activité est écrite ICI, pas par une classe : les boutons de
+      // `#brosses .reglage` portent un fond EN LIGNE (comme la rangée de gomme
+      // juste au-dessus), et un fond en ligne bat toute règle de feuille de
+      // style — une classe `actif` y serait invisible.
+      b.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
+      press(b, () => this.tapPreset(i))
+      memRow.appendChild(b)
+      this.presetBtns.push(b)
+    }
+    host.appendChild(memRow)
+
+    const resetRow = document.createElement('div')
+    resetRow.className = 'reglage'
+    const resetLab = document.createElement('label')
+    resetLab.textContent = 'Brosse'
+    resetLab.title = "Revenir aux réglages d'origine de cette brosse"
+    this.resetBtn = document.createElement('button')
+    this.resetBtn.textContent = 'Réinitialiser'
+    this.resetBtn.title =
+      "Rendre à cette brosse ses réglages d'usine — taille, opacité, lissage, pression, courbe, dynamique, stabilisation, effilage, forme (Procreate : Reset Brush). Grisé quand elle y est déjà."
+    this.resetBtn.style.cssText = 'flex:1;padding:4px 0;background:var(--surface);font-size:12px'
+    press(this.resetBtn, () => this.reinitialiserBrosse())
+    resetRow.append(resetLab, this.resetBtn)
+    host.appendChild(resetRow)
+
+    /**
+     * Les trois modèles qui ne passent PAS par `refreshControls` (courbe de
+     * pression, dynamique, stabilisation) doivent quand même pouvoir démentir
+     * l'indicateur : tirer une poignée dans le Studio fait quitter — ou
+     * rejoindre — un emplacement enregistré, et la rangée doit le dire tout de
+     * suite. Seul le reflet de la mémoire est redemandé (le reste du popover ne
+     * dépend pas d'eux), il est mémoïsé, et il ne mute aucun modèle : aucune
+     * boucle possible.
+     */
+    const suivreModeles = (): void => this.refreshPresets()
+    onCourbeChange(suivreModeles)
+    onDynamicsChange(suivreModeles)
+    onStabChange(suivreModeles)
+    // ET l'ouverture de la bibliothèque elle-même : `refreshPresets` ne
+    // travaille que popover ouvert, donc tout ce qui a bougé pendant qu'il
+    // était fermé (changement d'outil, curseur de la sidebar, réglage du
+    // Studio) doit être rattrapé à l'ouverture, avant le premier regard.
+    onPopoverChange(suivreModeles)
 
     const pied = document.createElement('div')
     pied.className = 'pied'
@@ -1099,6 +1313,511 @@ export class Tools {
     }
   }
 
+  // ═══════════ MÉMOIRE DE BROSSE (tranche 4.9) ═══════════
+
+  /** Réglages de l'outil courant, ou `null` s'il n'en a pas (lasso). Même
+   * expression que dans `setTaper`/`setTip`/`togglePressure` — nommée ici parce
+   * que la mémoire la demande six fois. */
+  private reglagesCourants(): BrushSettings | null {
+    if (this.tool === 'eraser') return this.eraserSettings
+    return this.isBrush() ? this.settings[this.tool as BrushKind] : null
+  }
+
+  /** L'outil courant, vu comme une clef de mémoire, ou `null` (lasso). */
+  private clePreset(): ClePreset | null {
+    return this.tool === 'lasso' ? null : this.tool
+  }
+
+  /**
+   * Instantané COMPLET des réglages de l'outil courant. Tout est copié : un
+   * emplacement qui garderait la référence du `BrushSettings` vivant ou du
+   * tableau de nœuds suivrait les éditions suivantes au lieu de les mémoriser.
+   */
+  private capturer(): Preset | null {
+    const s = this.reglagesCourants()
+    if (s === null) return null
+    return {
+      base: { ...s },
+      courbe: lireCourbe('brosse').map((n) => [n.x, n.y]),
+      dyn: amplitude(),
+      stab: [reglage('stab'), reglage('filtre'), reglage('expression')],
+    }
+  }
+
+  /**
+   * Rappelle un instantané. TOUT passe par les setters de l'interface — un
+   * second chemin de mutation aurait sa propre idée des bornes, des reflets et
+   * des marques d'écriture, et divergerait au premier réglage ajouté. Coût
+   * assumé : une douzaine de `refreshControls` en rafale, sur un TAP (jamais
+   * dans un glissement, jamais sur le chemin du trait).
+   *
+   * ORDRE des fuseaux : le lien est d'abord DÉFAIT, sinon `setTaper('debut')`
+   * écrirait aussi la fin et la longueur de fin mémorisée serait perdue ; il
+   * est reposé en dernier, ce qui rétablit au passage son invariant (les deux
+   * longueurs égales) même sur un stockage incohérent — exactement ce que fait
+   * `loadTaper`.
+   */
+  private appliquer(p: Preset): void {
+    const s = this.reglagesCourants()
+    if (s === null) return
+    this.setFacet('size', p.base.size)
+    // Sans effet sur la gomme (`setFacet` refuse l'opacité hors brosse) : son
+    // opacité n'est pas réglable, cf. `refreshControls`.
+    this.setFacet('opacity', p.base.opacity)
+    this.setFacet('streamline', p.base.streamline)
+    if (s.pressure !== p.base.pressure) this.togglePressure()
+    this.setTaper('lie', false)
+    this.setTaper('debut', p.base.taperStart)
+    this.setTaper('fin', p.base.taperEnd)
+    this.setTaper('pointe', p.base.taperTip)
+    if (p.base.taperLie) this.setTaper('lie', true)
+    this.setTip(p.base.tip)
+    /**
+     * La courbe passe par le chemin qui RECONSTRUIT les tables : poser les
+     * nœuds sans lui laisserait le trait sur la LUT d'avant.
+     *
+     * Son booléen d'échec est IGNORÉ SCIEMMENT, et l'échec est inatteignable
+     * ici : les deux seules sources d'un `Preset` valident déjà la courbe par
+     * la MÊME fonction (`relireCourbe` dans `relirePreset` au chargement) ou la
+     * copient d'une courbe vivante, donc valide par construction (`capturer`).
+     * Le traiter demanderait d'inventer un repli — remettre la diagonale
+     * DÉTRUIRAIT la courbe de l'utilisateur sur un chemin qui n'existe pas.
+     * S'il devenait atteignable un jour, c'est ici qu'il faudrait refuser le
+     * rappel ENTIER plutôt que d'en appliquer une moitié.
+     */
+    remplacerCourbe(
+      'brosse',
+      p.courbe.map((n) => ({ x: n[0]!, y: n[1]! }) as NoeudCourbe),
+    )
+    setAmplitude(p.dyn)
+    const cles: CleReglage[] = ['stab', 'filtre', 'expression']
+    for (let i = 0; i < cles.length; i++) setReglage(cles[i]!, p.stab[i]!)
+    /**
+     * REPOS : un tap est un point de repos, et c'est le seul que ces quatre
+     * modèles verront. Leurs setters se contentent de marquer SALE — la marque
+     * est vidée par le Studio (fin de glissement, bouton, `blur`, fermeture),
+     * qui n'est pas forcément ouvert quand on rappelle un emplacement depuis la
+     * bibliothèque. Sans ces quatre lignes, un rappel suivi d'un rechargement
+     * perdait tout ce qui n'est pas dans `settings` (courbe, dynamique,
+     * stabilisation, effilage).
+     */
+    enregistrerCourbes()
+    enregistrerDynamique()
+    enregistrerStab()
+    this.flushTaper()
+    /**
+     * DERNIER MOT AUX REFLETS. Les trois setters ci-dessus (courbe, dynamique,
+     * stabilisation) vivent dans leurs modules et ne passent pas par
+     * `refreshControls` : le dernier reflet du popover datait donc de `setTip`,
+     * c'est-à-dire d'AVANT eux. Mesuré au banc : après le rappel d'un
+     * emplacement contenant une courbe, l'emplacement restait affiché « plein »
+     * au lieu de « c'est l'état courant » — l'indicateur mentait sur un état
+     * pourtant exact. Un rafraîchissement en fin de course rend l'invariant
+     * LOCAL (« après `appliquer`, tous les reflets sont à jour ») au lieu de le
+     * faire dépendre de l'ordre des écritures.
+     */
+    this.refreshControls()
+  }
+
+  /**
+   * L'état courant est-il EXACTEMENT celui d'un instantané ? C'est tout
+   * l'indicateur d'emplacement actif : aucun drapeau à tenir, donc rien à
+   * remettre à faux sur une sortie de geste (leçon n°49 — l'état qu'on ne
+   * stocke pas ne peut pas se désynchroniser).
+   *
+   * La partie `base` se compare par PARCOURS DE LA STRUCTURE, jamais par
+   * énumération : un treizième réglage ajouté à `BrushSettings` entrerait sinon
+   * dans les emplacements (la capture recopie d'un bloc) sans jamais compter
+   * dans l'égalité — l'indicateur aurait alors annoncé « c'est l'état courant »
+   * sur deux états différents. Le parcours part des clefs du modèle VIVANT :
+   * un emplacement d'un ancien format à qui le champ manque est déclaré
+   * DIFFÉRENT (échec fermé), jamais identique par omission.
+   *
+   * Sans allocation — elle tourne à chaque reflet, popover ouvert.
+   */
+  private memeQue(p: Preset): boolean {
+    const s = this.reglagesCourants()
+    if (s === null) return false
+    const vif = s as unknown as Record<string, unknown>
+    const range = p.base as unknown as Record<string, unknown>
+    for (const k in vif) if (vif[k] !== range[k]) return false
+    if (amplitude() !== p.dyn) return false
+    if (
+      reglage('stab') !== p.stab[0] ||
+      reglage('filtre') !== p.stab[1] ||
+      reglage('expression') !== p.stab[2]
+    )
+      return false
+    const c = lireCourbe('brosse')
+    if (c.length !== p.courbe.length) return false
+    for (let i = 0; i < c.length; i++) {
+      if (c[i]!.x !== p.courbe[i]![0] || c[i]!.y !== p.courbe[i]![1]) return false
+    }
+    return true
+  }
+
+  /** La brosse courante est-elle à ses réglages d'origine ? (Grise le bouton
+   * « Réinitialiser » : jamais d'action morte — règle UX de Reda.) Parcours de
+   * la STRUCTURE, comme `memeQue` et pour la même raison : un treizième réglage
+   * modifié laisserait sinon le bouton grisé sur une brosse qui n'est plus
+   * d'usine. */
+  private estUsine(): boolean {
+    const cle = this.clePreset()
+    const s = this.reglagesCourants()
+    if (cle === null || s === null) return true
+    const vif = s as unknown as Record<string, unknown>
+    const usine = USINE[cle] as unknown as Record<string, unknown>
+    for (const k in vif) if (vif[k] !== usine[k]) return false
+    return (
+      amplitude() === 0 &&
+      reglage('stab') === 0 &&
+      reglage('filtre') === 0 &&
+      reglage('expression') === 0 &&
+      estIdentitePortee('brosse')
+    )
+  }
+
+  /** « Reset Brush » (handbook § Brush Library) — les défauts d'usine par le
+   * MÊME chemin qu'un rappel : la brosse redevient bit-identique à celle du
+   * premier lancement, courbe de pression comprise (l'identité rend son
+   * court-circuit à `shapePressure`). */
+  reinitialiserBrosse(): void {
+    const cle = this.clePreset()
+    if (cle === null) return
+    this.appliquer({ base: { ...USINE[cle] }, courbe: [[0, 0], [1, 1]], dyn: 0, stab: [0, 0, 0] })
+  }
+
+  /** Tap sur un emplacement : vide → enregistre, plein → rappelle, déjà courant
+   * → oublie (le « − » de Procreate). Cf. le commentaire du câblage. */
+  private tapPreset(i: number): void {
+    const cle = this.clePreset()
+    if (cle === null) return
+    const slot = this.presets[cle][i] ?? null
+    if (slot === null) {
+      const p = this.capturer()
+      if (p === null) return
+      this.presets[cle][i] = p
+      this.savePresets()
+      this.refreshControls()
+      return
+    }
+    if (this.memeQue(slot)) {
+      this.presets[cle][i] = null
+      this.savePresets()
+      this.refreshControls()
+      return
+    }
+    this.appliquer(slot)
+  }
+
+  /** Ce qu'un emplacement retient, en une ligne d'infobulle. Alloue : n'est
+   * appelée que quand le contenu affiché change (cf. `refreshPresets`). */
+  private decrire(p: Preset): string {
+    const bouts: string[] = [libelleTaille(p.base.size)]
+    if (this.isBrush()) bouts.push('opacité ' + libelleOpacite(p.base.opacity))
+    bouts.push('lissage ' + Math.round(p.base.streamline * 100) + ' %')
+    if (!p.base.pressure) bouts.push('sans pression')
+    if (p.courbe.length !== 2 || p.courbe[1]![1] !== 1) bouts.push('courbe')
+    if (p.dyn !== 0) bouts.push('dynamique ' + (p.dyn > 0 ? '+' : '') + Math.round(p.dyn * 100) + ' %')
+    if (p.stab[0] !== 0 || p.stab[1] !== 0 || p.stab[2] !== 0) bouts.push('stabilisation')
+    if (p.base.taperStart !== 0 || p.base.taperEnd !== 0) bouts.push('effilage')
+    if (p.base.tip === 'flat') bouts.push('embout droit')
+    return 'Rappeler : ' + bouts.join(' · ')
+  }
+
+  /**
+   * Reflet des quatre emplacements et du bouton de réinitialisation.
+   *
+   * MÉMOÏSÉ sur le couple (contenu affiché, état) : appelé depuis
+   * `refreshControls`, donc jusqu'à ~120/s quand un curseur est tenu, alors
+   * qu'il n'a de quoi écrire qu'aux transitions (un emplacement enregistré,
+   * oublié, rejoint ou quitté, un changement d'outil). Le contenu se compare
+   * par RÉFÉRENCE : elle change exactement quand l'emplacement change ou quand
+   * on passe à une autre brosse — un état seul ne suffirait pas (deux brosses
+   * peuvent avoir leur emplacement 1 plein avec des réglages différents).
+   */
+  private refreshPresets(): void {
+    // FERMÉ, il ne travaille pas — le motif du Studio, pour la même raison :
+    // cette fonction part à chaque `input` de curseur, et la bibliothèque est
+    // fermée pendant qu'on dessine. Le mémo reste VRAI au travers de ce
+    // court-circuit puisqu'il enregistre ce qui a été ÉCRIT : sauter des
+    // écritures ne le désaligne pas du DOM. C'est l'ouverture du popover qui
+    // rattrape (`onPopoverChange` dans `install`) — sans elle, on rouvrirait
+    // sur des indicateurs périmés.
+    if (popoverOuvert !== 'brosses') return
+    const cle = this.clePreset()
+    for (let i = 0; i < this.presetBtns.length; i++) {
+      const b = this.presetBtns[i]!
+      const p = cle === null ? null : (this.presets[cle][i] ?? null)
+      // 3 = indisponible (lasso), 0 = vide, 1 = plein, 2 = c'est l'état courant.
+      const etat = cle === null ? 3 : p === null ? 0 : this.memeQue(p) ? 2 : 1
+      if (p === this.presetVu[i] && etat === this.presetEtat[i]) continue
+      this.presetVu[i] = p
+      this.presetEtat[i] = etat
+      b.disabled = etat === 3
+      b.textContent = etat === 3 || etat === 0 ? '+' : etat === 2 ? '−' : String(i + 1)
+      b.title =
+        etat === 3
+          ? "Le lasso n'a pas de réglages de brosse"
+          : etat === 0
+            ? `Emplacement ${i + 1} — vide. Enregistrer ici les réglages courants de cette brosse.`
+            : etat === 2
+              ? `Emplacement ${i + 1} — c'est l'état courant. Retaper pour l'oublier (les réglages, eux, ne bougent pas).`
+              : this.decrire(p!)
+      b.style.background = etat === 2 ? 'var(--accent)' : 'var(--surface)'
+      b.style.color = etat === 2 ? '#fff' : ''
+    }
+    // Mémoïsé comme les quatre autres : la revendication « aucune écriture DOM
+    // en régime établi » doit valoir pour les CINQ boutons de la rangée, pas
+    // pour quatre sur cinq.
+    const usine = this.estUsine()
+    if (usine !== this.resetMemo) {
+      this.resetMemo = usine
+      this.resetBtn.disabled = usine
+    }
+  }
+  private presetVu: Array<Preset | null> = []
+  private presetEtat: number[] = []
+  /** `null` = jamais écrit (le premier reflet écrit donc toujours). */
+  private resetMemo: boolean | null = null
+
+  /** Persistance de la mémoire. Écrite AU TAP et non à un repos différé : un
+   * emplacement ne s'enregistre ni ne s'oublie pendant un glissement, il n'y a
+   * donc jamais deux écritures d'affilée à éviter (c'est la seule raison
+   * d'exister des marques `sale` des quatre autres modèles). */
+  private savePresets(): void {
+    try {
+      const o: Record<string, Array<Preset | null>> = {}
+      for (const k of CLES_PRESET) {
+        if (this.presets[k].some((p) => p !== null)) o[k] = this.presets[k]
+      }
+      localStorage.setItem(LS_PRESETS, JSON.stringify({ v: 1, outils: o }))
+    } catch {
+      // navigation privée, quota : la mémoire vit le temps de la session
+    }
+  }
+
+  /**
+   * Relecture DÉFENSIVE, même règle qu'en 4.4/4.5/4.6/4.7 : un emplacement est
+   * accepté ENTIER ou pas du tout. Chaque nombre est borné par le modèle (jamais
+   * par le DOM) puis ramené sur la grille du curseur — un stockage édité à la
+   * main ne doit pas produire un réglage que l'interface ne sait pas afficher
+   * (deux états pour une valeur, le piège que `surGrille` a déjà fermé une fois).
+   * La courbe passe par le validateur de `pressure.ts` lui-même.
+   */
+  private loadPresets(): void {
+    try {
+      const brut = localStorage.getItem(LS_PRESETS)
+      if (brut === null) return
+      const o = JSON.parse(brut) as { outils?: Record<string, unknown> }
+      if (o.outils === undefined || o.outils === null) return
+      for (const cle of CLES_PRESET) {
+        const liste = o.outils[cle]
+        if (!Array.isArray(liste)) continue
+        for (let i = 0; i < PRESETS_N && i < liste.length; i++) {
+          const p = this.relirePreset(liste[i], cle)
+          if (p !== null) this.presets[cle][i] = p
+        }
+      }
+    } catch {
+      // JSON invalide : on garde une mémoire vide
+    }
+  }
+
+  private relirePreset(brut: unknown, cle: ClePreset): Preset | null {
+    if (brut === null || typeof brut !== 'object') return null
+    const o = brut as { base?: unknown; courbe?: unknown; dyn?: unknown; stab?: unknown }
+    if (o.base === null || typeof o.base !== 'object') return null
+    const b = o.base as Record<string, unknown>
+    const d = cle === 'eraser' ? ERASER_DEF : BRUSHES[cle]
+    const nb = (v: unknown, min: number, max: number, step: number): number | null => {
+      const x = Number(v)
+      if (!Number.isFinite(x) || x < min || x > max) return null
+      return surGrille(x, min, max, step)
+    }
+    const size = nb(b.size, d.min, d.max, d.step)
+    const opacity = nb(b.opacity, OPACITE_DEF.min, OPACITE_DEF.max, OPACITE_DEF.step)
+    const streamline = nb(b.streamline, LISSAGE_DEF.min, LISSAGE_DEF.max, LISSAGE_DEF.step)
+    const taperStart = nb(b.taperStart, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
+    const taperEnd = nb(b.taperEnd, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
+    const taperTip = nb(b.taperTip, POINTE_DEF.min, POINTE_DEF.max, POINTE_DEF.step)
+    if (
+      size === null ||
+      opacity === null ||
+      streamline === null ||
+      taperStart === null ||
+      taperEnd === null ||
+      taperTip === null
+    )
+      return null
+    // La dynamique et les trois stabilisations passent par la MÊME grille que
+    // leur curseur (`DYN_DEF`/`STAB_DEF`, au modèle depuis cette tranche) : une
+    // valeur hors grille afficherait un nombre et en porterait un autre.
+    const dyn = nb(o.dyn, DYN_DEF.min, DYN_DEF.max, DYN_DEF.step)
+    if (dyn === null) return null
+    if (!Array.isArray(o.stab) || o.stab.length !== 3) return null
+    const stab = o.stab.map((x) => nb(x, STAB_DEF.min, STAB_DEF.max, STAB_DEF.step))
+    if (stab.some((x) => x === null)) return null
+    const courbe = relireCourbe(o.courbe, 'brosse')
+    if (courbe === null) return null
+    const lie = b.taperLie === true
+    const base: BrushSettings = {
+      size,
+      opacity,
+      pressure: b.pressure !== false,
+      streamline,
+      taperStart,
+      // Invariant du lien rétabli au chargement, comme dans `loadTaper` : un
+      // stockage où les deux longueurs diffèrent alors que le lien est actif
+      // est un état que l'interface ne sait pas représenter.
+      taperEnd: lie ? taperStart : taperEnd,
+      taperTip,
+      taperLie: lie,
+      // Énumération INFALSIFIABLE (4.8) : rien d'exotique n'atteint le
+      // tessellateur.
+      tip: b.tip === 'flat' ? 'flat' : 'round',
+    }
+    /**
+     * GARDE DE COMPLÉTUDE — le dernier site de la mémoire qui ÉNUMÈRE.
+     *
+     * SECONDE LIGNE, et il faut le dire : le littéral ci-dessus est typé
+     * `BrushSettings`, donc un réglage AJOUTÉ à la structure y est déjà réclamé
+     * par le compilateur (mesuré à l'épreuve du champ témoin : `tsc` a nommé ce
+     * site). Ce garde attrape ce que le typage ne voit pas — un champ rendu
+     * OPTIONNEL, ou une construction qui cesserait un jour d'être un littéral.
+     *
+     * Et il ne PUNIT PAS l'utilisateur : un emplacement enregistré ne se jette
+     * pas parce qu'un développeur a oublié une ligne. Le champ manquant prend
+     * sa valeur d'USINE, l'emplacement survit, et l'omission est NOMMÉE en
+     * console — c'est le développeur qu'il s'agit d'avertir, pas le dessinateur
+     * qu'il s'agit de dépouiller.
+     */
+    const usine = USINE[cle] as unknown as Record<string, unknown>
+    const plat = base as unknown as Record<string, unknown>
+    for (const k in usine) {
+      if (k in plat) continue
+      console.warn(`[encre] mémoire de brosse : réglage « ${k} » absent de la relecture — valeur d'usine appliquée`)
+      plat[k] = usine[k]
+    }
+    return {
+      base,
+      courbe: courbe.map((n) => [n.x, n.y]),
+      dyn,
+      stab: [stab[0]!, stab[1]!, stab[2]!],
+    }
+  }
+
+  /**
+   * AUTO-TEST de la mémoire (`__encre.presets()`), et il ferme la classe du
+   * « champ oublié » autrement qu'à la relecture : `capturer` recopie la
+   * structure d'un bloc (donc tout champ ajouté à `BrushSettings` y entre seul),
+   * mais `appliquer` doit ÉNUMÉRER — c'est là qu'un champ neuf se perdrait en
+   * silence. Le test fait un aller-retour complet par les VRAIS setters et
+   * nomme les champs qui ne sont pas revenus.
+   *
+   * L'instrument ne laisse pas le moteur dans son état de mesure (leçon n°46) :
+   * l'état d'origine est réappliqué dans le `finally`, par le même chemin.
+   */
+  presetSelfTest(): {
+    outil: string
+    applicable: boolean
+    /** Champs qui ne sont PAS revenus après l'aller-retour — doit être vide. */
+    perdus: string[]
+    /**
+     * Champs que les états d'essai ont réellement DÉPLACÉS. Sans cette liste,
+     * un aller-retour « réussi » ne prouverait rien : un champ que personne
+     * n'écrit revient tout seul.
+     */
+    bouges: string[]
+    /**
+     * Le complément, NOMMÉ : ce que le test n'a pas su faire bouger. C'est là
+     * qu'atterrit un réglage qu'`appliquer` aurait oublié — un « rien de
+     * perdu » sur une liste incomplète n'est pas une preuve. Attendu : vide sur
+     * une brosse, `['opacity']` sur la GOMME (elle n'a pas d'opacité réglable —
+     * contrat, pas échec).
+     */
+    nonExerces: string[]
+    restaure: boolean
+  } {
+    const avant = this.capturer()
+    if (avant === null)
+      return { outil: this.tool, applicable: false, perdus: [], bouges: [], nonExerces: [], restaure: true }
+    const d = this.tool === 'eraser' ? ERASER_DEF : BRUSHES[this.tool as BrushKind]
+    /**
+     * DEUX états d'essai, et il en faut deux. Le premier pousse chaque champ
+     * ailleurs, lien DÉFAIT — c'est la seule façon d'exercer deux longueurs de
+     * fuseau DIFFÉRENTES. Le second ne bouge que le lien : sous lien, les deux
+     * longueurs sont contraintes égales, donc un unique essai ne pouvait pas
+     * couvrir les deux à la fois. Mesuré : sans le second, `taperLie` ne
+     * figurait pas dans `bouges` — le test aurait déclaré « rien de perdu » sur
+     * un champ que personne n'avait déplacé.
+     */
+    const essais: Preset[] = [
+      {
+        base: {
+          size: avant.base.size === d.max ? d.min : d.max,
+          opacity: avant.base.opacity === 1 ? 0.5 : 1,
+          pressure: !avant.base.pressure,
+          streamline: avant.base.streamline === LISSAGE_DEF.max ? LISSAGE_DEF.min : LISSAGE_DEF.max,
+          taperStart: avant.base.taperStart === 2 ? 1 : 2,
+          taperEnd: avant.base.taperEnd === 1.5 ? 0.5 : 1.5,
+          taperTip: avant.base.taperTip === 0.5 ? 0.25 : 0.5,
+          taperLie: false,
+          tip: avant.base.tip === 'flat' ? 'round' : 'flat',
+        },
+        courbe: [
+          [0, 0],
+          [0.5, 0.9],
+          [1, 1],
+        ],
+        dyn: avant.dyn === 0.5 ? -0.5 : 0.5,
+        stab: [0.4, 0.6, 0.2],
+      },
+      {
+        base: { ...avant.base, taperLie: !avant.base.taperLie },
+        courbe: avant.courbe.map((n) => [n[0]!, n[1]!]),
+        dyn: avant.dyn,
+        stab: [avant.stab[0], avant.stab[1], avant.stab[2]],
+      },
+    ]
+    /**
+     * Vue plate et comparable d'un instantané, DÉRIVÉE de la structure. Une
+     * énumération ici aurait eu l'angle mort exact que ce test prétend fermer :
+     * un treizième réglage ajouté à `BrushSettings` serait capturé (recopie en
+     * bloc), oublié par `appliquer` (qui, lui, énumère) — et invisible au test.
+     * L'étalement le fait apparaître TOUT SEUL dans `nonExerces`.
+     */
+    const champs = (p: Preset): Record<string, unknown> => ({
+      ...p.base,
+      dyn: p.dyn,
+      stab: p.stab.join(','),
+      courbe: p.courbe.map((n) => n.join(':')).join(' '),
+    })
+    try {
+      const a = champs(avant)
+      const bouges = new Set<string>()
+      const perdus = new Set<string>()
+      for (const essai of essais) {
+        this.appliquer(essai)
+        const m = champs(this.capturer()!)
+        for (const k of Object.keys(a)) if (a[k] !== m[k]) bouges.add(k)
+        this.appliquer(avant)
+        const apres = champs(this.capturer()!)
+        for (const k of Object.keys(a)) if (a[k] !== apres[k]) perdus.add(k)
+      }
+      return {
+        outil: this.tool,
+        applicable: true,
+        perdus: [...perdus],
+        bouges: [...bouges],
+        nonExerces: Object.keys(a).filter((k) => !bouges.has(k)),
+        restaure: perdus.size === 0,
+      }
+    } finally {
+      this.appliquer(avant)
+    }
+  }
+
   /** Pression → épaisseur. Sortie unique du bouton du popover ET du Studio. */
   togglePressure(): void {
     const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
@@ -1216,6 +1935,9 @@ export class Tools {
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', s.pressure)
     }
+    // Mémoire de brosse (4.9) : reflet LOCAL du popover, donc avant les reflets
+    // externes. Mémoïsé — en régime établi, il ne coûte que ses comparaisons.
+    this.refreshPresets()
     // Reflets externes EN DERNIER : ils lisent `facets()`, donc le modèle, mais
     // l'ordre garde la règle « le DOM local d'abord » et rend le coût du Studio
     // strictement additif (il s'auto-court-circuite quand il est fermé).

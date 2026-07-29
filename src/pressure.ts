@@ -380,6 +380,33 @@ export function supprimerNoeud(portee: Portee, i: number): boolean {
   return true
 }
 
+/**
+ * Remplace ENTIÈREMENT la courbe d'une portée (rappel d'un emplacement de
+ * mémoire, tranche 4.9). Renvoie faux — et n'écrit RIEN — si les nœuds ne
+ * satisfont pas le contrat ; la validation est celle de la relecture du
+ * stockage, à la fonction près (`relireCourbe`), pour qu'un preset ne puisse
+ * pas installer une courbe qu'un rechargement refuserait.
+ *
+ * C'est le SEUL chemin d'écriture en bloc, et il passe par `reconstruireTout` :
+ * les LUT sont donc refaites et les reflets prévenus, exactement comme après un
+ * glissement de poignée. Poser les nœuds sans lui laisserait la table d'avant
+ * en place — le graphe montrerait la nouvelle courbe et le trait garderait
+ * l'ancienne.
+ */
+export function remplacerCourbe(portee: Portee, noeuds: ReadonlyArray<NoeudCourbe>): boolean {
+  const c = relireCourbe(
+    noeuds.map((n) => [n.x, n.y]),
+    portee,
+  )
+  if (c === null) return false
+  if (portee === 'globale') globale = c
+  else if (cleActive !== null) parOutil[cleActive] = c
+  else return false
+  sale = true
+  reconstruireTout()
+  return true
+}
+
 /** Retour à la diagonale (le « reset » de Procreate) — donc au court-circuit,
  * donc au trait bit-identique d'avant la tranche. */
 export function reinitialiser(portee: Portee): void {
@@ -424,8 +451,12 @@ export function enregistrer(): void {
 /** Relecture DÉFENSIVE : tout ce qui ne satisfait pas le contrat (bornes aux
  * coins, x croissants et écartés, valeurs dans [0, 1], nombre de poignées)
  * retombe sur l'identité. Un stockage corrompu ne doit jamais produire une
- * courbe qui déforme le trait sans que rien ne l'explique. */
-function relire(brut: unknown, portee: Portee): Courbe | null {
+ * courbe qui déforme le trait sans que rien ne l'explique.
+ *
+ * EXPORTÉE depuis la 4.9 : la mémoire de brosse range des courbes dans son
+ * propre stockage et doit les valider AVEC LA MÊME RÈGLE — un second validateur
+ * aurait fini par accepter ce que celui-ci refuse (leçon n°60). */
+export function relireCourbe(brut: unknown, portee: Portee): Courbe | null {
   if (!Array.isArray(brut) || brut.length < 2 || brut.length > MAX_NOEUDS[portee]) return null
   const out: Courbe = []
   for (const e of brut) {
@@ -445,11 +476,11 @@ function charger(): void {
     const brut = localStorage.getItem(LS_KEY)
     if (brut === null) return
     const o = JSON.parse(brut) as { globale?: unknown; outils?: Record<string, unknown> }
-    const g = relire(o.globale, 'globale')
+    const g = relireCourbe(o.globale, 'globale')
     if (g !== null) globale = g
     if (o.outils !== undefined && o.outils !== null) {
       for (const k of CLES) {
-        const c = relire(o.outils[k], 'brosse')
+        const c = relireCourbe(o.outils[k], 'brosse')
         if (c !== null) parOutil[k] = c
       }
     }

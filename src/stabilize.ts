@@ -58,6 +58,11 @@ export type CleStab = BrushKind | 'eraser'
 const CLES: CleStab[] = ['pen', 'paint', 'tech', 'highlight', 'eraser']
 const LS_KEY = 'encre-stabilisation-v1'
 
+/** Bornes et PAS des trois curseurs — au modèle, même raison qu'en 4.5
+ * (`DYN_DEF`) : la mémoire de brosse relit des valeurs et doit les ramener sur
+ * la grille que le curseur sait afficher. */
+export const STAB_DEF = { min: 0, max: 1, step: 0.05 }
+
 /**
  * Rayon d'écrêtage maximal, en px écran (Motion Filtering à 100 %). Un
  * tremblement de main tient dans 1 à 3 px à main levée, davantage sur tablette

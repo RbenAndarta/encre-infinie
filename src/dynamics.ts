@@ -43,6 +43,15 @@ const CLES: CleDyn[] = ['pen', 'paint', 'tech', 'highlight', 'eraser']
 const LS_KEY = 'encre-dynamics-v1'
 
 /**
+ * Bornes et PAS du curseur — au modèle, comme `OPACITE_DEF`/`LISSAGE_DEF` chez
+ * `tools.ts`. Ils vivaient en littéraux sur l'`input` du Studio ; la mémoire de
+ * brosse (4.9) doit ramener une valeur relue sur cette MÊME grille, et deux
+ * littéraux auraient fini par diverger (un stockage à 0,333 aurait donné deux
+ * vérités pour une valeur : celle du modèle et celle qu'affiche le curseur).
+ */
+export const DYN_DEF = { min: -1, max: 1, step: 0.05 }
+
+/**
  * Vitesse de RÉFÉRENCE, en px écran/ms. EXPORTÉE : la stabilisation (4.6)
  * dimensionne sa fenêtre dessus. Une seule constante — c'est celle que le gate
  * de Reda fera bouger, et deux exemplaires divergeraient au premier réglage : au-delà, le geste compte pour

@@ -585,3 +585,76 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
    racine — notre trait est un ruban à opacité unique composé en une passe. Un
    chantier « alpha par sommet + compositing ordonné » les lèverait tous les
    trois d'un coup. Est-ce qu'il vaut la peine ?
+
+## Tranche 9 — Bibliothèque : la MÉMOIRE de brosse (4 emplacements)
+
+> Ce que la source offre, et ce que nous en portons. Chez Procreate la
+> bibliothèque est une collection de FICHIERS (`.brush`) rangés en sets, avec
+> duplication, renommage, import/export, Recent/Pinned et recherche. Deux
+> morceaux seulement sont portables en l'état, et ce sont ceux-là qui sont
+> livrés : la **Brush Size Memory** (4 réglages favoris par brosse, rappelés
+> d'un tap) et le **Reset Brush**.
+>
+> **Pourquoi PAS de sets.** Un set est un dossier de brosses ; nous avons quatre
+> MOTEURS fixes plus la gomme, et aucun moyen d'en créer un cinquième. Ranger
+> cinq brosses dans des dossiers n'organise rien — ça ajoute un niveau de
+> navigation vide. Les sets ne deviennent utiles qu'avec la duplication de
+> brosse, qui suppose des brosses-données et non des moteurs codés : c'est un
+> chantier, pas une case à cocher (consigné au comparatif §1.3).
+>
+> **Ce que la mémoire retient, et c'est un écart assumé.** Chez eux un repère ne
+> garde que taille + opacité — parce qu'un utilisateur qui veut mémoriser plus
+> DUPLIQUE la brosse. Comme nous n'avons pas la duplication à offrir, nos quatre
+> emplacements gardent TOUT le modèle par brosse (les douze réglages des
+> tranches 4 à 8). C'est notre remplaçant de leur duplication.
+
+1. **Où c'est.** Bouton **Brosses** de la barre haute → le popover est la
+   bibliothèque. Sous les curseurs, une rangée **Mémoire** avec quatre boutons,
+   et une rangée **Brosse → Réinitialiser**.
+2. **Enregistrer.** Règle le Stylo comme tu l'aimes (taille, opacité, lissage,
+   et si tu veux : courbe de pression, dynamique, stabilisation, fuseaux, embout
+   — tout ce que le Studio règle). Tape un emplacement marqué `+` : il devient
+   bleu et affiche `−`. Le bleu veut dire « ce que tu as sous la main est
+   exactement ce qui est rangé là ».
+3. **Rappeler.** Change tout (ou tape **Réinitialiser**). L'emplacement affiche
+   son numéro. Tape-le : **chaque** réglage revient — vérifie-les un par un dans
+   le Studio, la courbe de pression comprise. Trace ensuite : le trait doit être
+   celui d'avant.
+4. **Un trait DÉJÀ POSÉ ne bouge jamais.** Trace un trait, rappelle un
+   emplacement très différent (grosse taille, fuseaux à fond, embout droit) :
+   le trait posé ne doit pas broncher — ni tout de suite, ni après un zoom
+   avant/arrière (c'est là que le moteur recalcule sa géométrie). Mesuré à
+   l'identique au pixel, mais c'est ton œil qui tranche.
+5. **Oublier.** Tape un emplacement BLEU : il se vide (`+`). Tes réglages, eux,
+   ne bougent pas — c'est pour ça que le geste est sans risque : retape le même
+   bouton et il est réenregistré à l'identique. **À juger** : ce geste est celui
+   de Procreate (taper le repère = rappeler, retaper = supprimer). Est-ce qu'il
+   te surprend ?
+6. **Chaque brosse a SES quatre emplacements**, gomme comprise. Le Pinceau ne
+   voit pas ceux du Stylo. Sous le **lasso**, les quatre boutons sont grisés (il
+   n'a pas de brosse) — et donc grisés avec une infobulle qui le dit.
+7. **Ça survit au rechargement.** Enregistre, recharge la page (⌘R) : les
+   emplacements sont là, par brosse.
+8. **Réinitialiser la brosse.** Le bouton rend à la brosse ses réglages
+   d'origine — les douze, courbe comprise. Il est **grisé** quand la brosse y
+   est déjà : c'est aussi un indicateur (« cette brosse est d'usine »).
+9. **Le neutre.** Tant que tu ne touches à rien de tout ça, rien ne change :
+   le trait est bit-identique à celui de la tranche 8 (mesuré : même géométrie
+   tessellée, au bit, sur le Stylo comme sur la Gomme).
+10. **Ce qui N'EST PAS fait, et pourquoi.**
+    - **Les sets** : cf. l'encadré ci-dessus. À rouvrir le jour où l'on peut
+      DUPLIQUER une brosse.
+    - **Nommer un emplacement** : la source ne nomme pas ses repères (ce sont
+      des marques sur un curseur). L'infobulle décrit son contenu à la place.
+      **À arbitrer** : veux-tu pouvoir les nommer ?
+    - **Import/export de brosses** (`.brush`, `.brushset`, `.brushlibrary`) :
+      vague 7 (le format d'échange), pas ici.
+    - **Recent (8) / Pinned / recherche** : ils n'ont de sens qu'au-delà d'une
+      poignée de brosses.
+11. **Un défaut voisin, signalé et PAS corrigé** (le protocole interdit de
+    mélanger deux sujets dans un diff) : dans ce même popover, la rangée
+    **Gomme** (Pixel / Trait) marque bien son bouton actif dans le code, mais
+    **ça ne se voit pas** — les deux boutons rendent la même couleur (mesuré :
+    `rgb(42,42,46)` des deux côtés). C'est antérieur à cette tranche. La rangée
+    Mémoire, elle, écrit sa teinte d'activité directement, donc elle se voit
+    (`rgb(47,110,224)`).

@@ -61,6 +61,7 @@ function reposReglages(): void {
 import {
   amplitude,
   debut,
+  DYN_DEF,
   dynamiqueEditable,
   facteur,
   nouveauSuivi,
@@ -80,6 +81,7 @@ import {
   stabilisationEditable,
   stabilisationNeutre,
   retardEstime,
+  STAB_DEF,
 } from './stabilize'
 import {
   ajouterNoeud,
@@ -1107,17 +1109,16 @@ function construireSections(): void {
     intro(host, "Trois façons de calmer la main, et elles ne font pas la même chose. Le LISSAGE tire la ligne vers la moyenne du geste. Le FILTRE efface les tremblements en écrêtant leurs pointes, sans moyenner — le geste voulu passe entier. La STABILISATION moyenne sur une fenêtre glissante qui s'élargit quand le geste accélère.")
     const c = curseur(host, 'Lissage', 'StreamLine — lissage du tracé (appliqué au rendu)', (v) => t().setFacet('streamline', v))
     const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner. Indépendant de la vitesse.', (v) => setReglage('filtre', v))
-    filtre.input.min = '0'
-    filtre.input.max = '1'
-    filtre.input.step = '0.05'
     const expr = curseur(host, 'Expression', "Rend de la main au trait filtré. Sans effet si le filtre est à zéro.", (v) => setReglage('expression', v))
-    expr.input.min = '0'
-    expr.input.max = '1'
-    expr.input.step = '0.05'
     const stab = curseur(host, 'Stabilisation', 'Moyenne glissante, proportionnelle à la vitesse du geste.', (v) => setReglage('stab', v))
-    stab.input.min = '0'
-    stab.input.max = '1'
-    stab.input.step = '0.05'
+    // Bornes REÇUES du modèle (`STAB_DEF`) et non écrites ici : la mémoire de
+    // brosse (4.9) ramène ses valeurs relues sur cette grille-là, et deux jeux
+    // de littéraux auraient divergé au premier changement de pas.
+    for (const c of [filtre, expr, stab]) {
+      c.input.min = String(STAB_DEF.min)
+      c.input.max = String(STAB_DEF.max)
+      c.input.step = String(STAB_DEF.step)
+    }
     const retardFiltre = lecture(host, 'Filtre : écart en travers')
     const retardStab = lecture(host, 'Stabilisation : retard')
     intro(host, "Le FILTRE et la STABILISATION agissent à la saisie du point : ce qu'ils ont calmé est définitif, un trait déjà posé ne bouge plus. Le LISSAGE, lui, agit au rendu. Tous trois retardent la pointe — c'est l'échange de cette section : de la stabilité contre de la latence. Le chiffre ci-dessus le dit en pixels.")
@@ -1212,9 +1213,10 @@ function construireSections(): void {
     const c = curseur(host, 'Vitesse → taille', 'Négatif : lent = fin. Positif : rapide = fin. 0 : uniforme.', (v) =>
       setAmplitude(v),
     )
-    c.input.min = '-1'
-    c.input.max = '1'
-    c.input.step = '0.05'
+    // Bornes REÇUES du modèle, cf. la section Stabilisation.
+    c.input.min = String(DYN_DEF.min)
+    c.input.max = String(DYN_DEF.max)
+    c.input.step = String(DYN_DEF.step)
     const sens = lecture(host, 'Effet')
     intro(host, "La vitesse est mesurée à l'ÉCRAN et lissée sur quelques dizaines de millisecondes : le zoom ne change donc rien à la brosse, et un tremblement de la main non plus. Au posé, la pointe est à l'arrêt — un trait démarre du côté « lent » de ton réglage.")
     intro(host, "VITESSE → OPACITÉ : pas encore. Notre moteur rend un trait comme UN ruban à opacité unique, pas comme une file de tampons : faire varier l'opacité le long du ruban rouvrirait les coutures de recouvrement que les leçons 40-42 ont fermées. C'est un chantier à part, pas un curseur.")

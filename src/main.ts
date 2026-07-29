@@ -4639,6 +4639,12 @@ window.addEventListener('keydown', (e) => {
    * des bouts OPPOSÉS de la plage (parité handbook § 5.9), et le plancher doit
    * tenir. Déclare aussi l'état d'entrée d'un banc de tracé (leçon n°67). */
   dynamics: () => dynamicsSelfTest(),
+  /** Auto-test de la mémoire de brosse (tranche 4.9) : un aller-retour complet
+   * par les VRAIS setters doit rendre les 12 champs réglables — c'est ce qui
+   * ferme la classe du « champ oublié » du côté de l'APPLICATION (la capture,
+   * elle, recopie la structure d'un bloc). Nomme les champs qui ne reviennent
+   * pas, et ceux que l'état d'essai n'avait pas déplacés. */
+  presets: () => tools.presetSelfTest(),
   /** Auto-test de la stabilisation (tranche 4.6) : le neutre doit rendre le
    * point d'entrée à l'identique, l'écrêtage doit effacer un tremblement sans
    * moyenner, et le retard de chaque réglage est chiffré ici — c'est
