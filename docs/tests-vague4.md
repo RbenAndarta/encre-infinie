@@ -999,3 +999,28 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
 13. **Le réglage se garde** entre les sessions (comme le tilt et la
     stabilisation), y compris quand tu ouvres une page de banc `?seed=`. Si
     tu le laisses allumé, il l'est partout.
+
+## Tranche 15 — Scrub à trois doigts (vider le calque)
+
+> **RIEN À TESTER SUR TON MAC, et c'est le point important.** La source décrit
+> un geste à TROIS DOIGTS (« Three-Finger Scrub », handbook
+> `interface-gestures.md:87`) : un trackpad n'envoie pas d'événements tactiles
+> au canvas, donc ce geste est injouable sur ta machine. Il est implémenté et
+> mesuré au banc ; son test manuel est **groupé dans `docs/tests-tablette.md`
+> § 6** avec le reste du tactile. C'est la même décision que pour le tap à
+> quatre doigts de la tranche 10.
+>
+> Ce que ça veut dire pour ton feu vert de fin de vague : cette tranche est la
+> seule que tu ne peux pas juger. Si tu veux la refuser tant qu'elle n'est pas
+> passée sous une vraie main, c'est légitime — dis-le et on la sort du merge.
+
+1. **La seule chose vérifiable au Mac : la non-régression.** Le tap à 2 doigts
+   (annuler) et à 3 doigts (rétablir) doivent marcher comme avant sur une
+   tablette ; au Mac, vérifie simplement que ⌘Z / ⇧⌘Z et les boutons de la
+   sidebar sont intacts, et que le pan/zoom n'a pas bougé.
+2. **Le chemin de vidage, lui, se teste** : QuickMenu (`q`) → « ⌫ Vider », ou
+   clic droit sur une rangée du panneau → « Vider le calque ». Le scrub
+   n'appelle rien d'autre que ça — même code, même pas d'undo unique.
+3. **Ruler Snap n'est PAS dans cette tranche** : voir la note du rapport. Le
+   comparatif le rangeait en vague 4, il rejoint la vague 6 avec le reste du
+   sous-système d'accrochage — c'est un arbitrage à confirmer.

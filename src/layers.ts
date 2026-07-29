@@ -819,8 +819,14 @@ export class LayerStack {
     this.ink.set(layerId, (this.ink.get(layerId) ?? 0) + delta)
   }
 
-  /** Le calque est-il RÉELLEMENT vide (aucune encre au document) ? */
-  private isEmpty(layerId: number): boolean {
+  /** Le calque est-il RÉELLEMENT vide (aucune encre au document) ?
+   *
+   * PUBLIQUE depuis la 4.15 : le scrub à trois doigts doit dire à l'utilisateur
+   * ce qu'il vient de faire, et « vidé » ne doit pas être annoncé quand il n'y
+   * avait rien à vider (un succès indiscernable d'un échec est un bug, leçon
+   * n°64). Il fallait donc LA vérité du document, celle qui est O(1) — surtout
+   * pas un balayage de `strokes[]` par geste. */
+  isEmpty(layerId: number): boolean {
     return (this.ink.get(layerId) ?? 0) <= 0
   }
 

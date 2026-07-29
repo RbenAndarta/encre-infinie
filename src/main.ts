@@ -1134,6 +1134,41 @@ const nav = installNavigation(surface, camera, {
   gestureActive,
   undo: () => history.undo(),
   redo: () => history.redo(),
+  /**
+   * SCRUB à trois doigts = vider le calque actif (4.15).
+   *
+   * Le MÊME chemin que le menu du panneau et que le secteur « ⌫ Vider » du
+   * QuickMenu — `layerOps.onClear`, qui pousse UN pas d'undo (`erase`). Aucun
+   * second chemin : c'est la doctrine de la 4.10, et c'est ce qui garantit que
+   * ⌘Z rendra exactement ce que le geste a pris.
+   *
+   * Et il ANNONCE, dans les deux cas. Vider un calque qui a du contenu se voit ;
+   * frotter un calque DÉJÀ vide ne produit rien du tout, et serait alors
+   * indiscernable d'un geste non reconnu — c'est la leçon n°64, celle qui a
+   * coûté deux sessions au cutter. La vacuité se lit sur le DOCUMENT (compteur
+   * d'encre O(1) de `LayerStack`), jamais sur le champ de chunks (leçon n°48).
+   *
+   * `layerOps` est déclaré plus bas dans le module : cette fonction n'est
+   * appelée que par un événement de pointeur, jamais à l'initialisation
+   * (leçon n°11 — le contrôle est ici, pas dans le typecheck).
+   */
+  scrubClear: () => {
+    // MÊME verrou que ⌘Z, que les boutons de la barre et que le tap 2/3 doigts,
+    // et il est ICI plutôt que dans `nav.ts` pour la raison qui vaut pour tout
+    // ce geste : il doit s'ANNONCER. `shellHooks.onUndo` fait déjà exactement
+    // ça — refuser et le dire.
+    if (gestureActive()) {
+      toast('Terminez le geste pour vider le calque')
+      return
+    }
+    const id = stack.activeId
+    if (stack.isEmpty(id)) {
+      toast('Calque déjà vide')
+      return
+    }
+    layerOps.onClear(id)
+    toast('Calque vidé — ⌘Z pour annuler')
+  },
 })
 
 /** Marge du cadrage : 5 % du plus PETIT côté de la fenêtre, de chaque côté. */
@@ -5167,6 +5202,12 @@ window.addEventListener('keyup', (e) => {
    * bornes du dépassement (arrêt franc, virage, plafond, âge) doivent chacune
    * rétracter. C'est la politique de dépassement, chiffrée. */
   prediction: () => predictionSelfTest(),
+  /** Diagnostic du SCRUB à trois doigts (tranche 4.15) : la dérive relative
+   * maximale vue sur un demi-tour, face à son seuil. C'est l'instrument du
+   * réglage à la main — un frottement humain qui lirait au-dessus du seuil dit
+   * que c'est le SEUIL qu'il faut monter, pas la main qu'il faut redresser
+   * (cf. docs/tests-tablette.md §6). Injouable au trackpad : il faut une dalle. */
+  scrub: () => nav.scrubDiag(),
   /**
    * Sommets TESSELLÉS d'un trait, par le VRAI constructeur d'options
    * (`tessOptionsFor`) — donc avec son profil figé, son LOD et son verrou

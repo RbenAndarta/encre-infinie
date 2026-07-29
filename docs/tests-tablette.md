@@ -69,3 +69,71 @@ une fonctionnalité que personne ne pouvait juger.
   s'allume-t-il, et le relâché le valide-t-il ?
 - l'appui long sur un secteur (réassignation) ne se confond-il pas avec le
   maintien d'ouverture ?
+
+## 6. SCRUB à trois doigts = vider le calque (vague 4, tranche 15)
+
+Le geste de la source est explicitement multi-touch — « **Three-Finger Scrub**
+(va-et-vient latéral) = vider le calque » (`docs/procreate-handbook/
+interface-gestures.md:87`, glossaire `actions.md:218`). Il est **implémenté et
+mesuré au banc** (événements tactiles synthétiques à trois `pointerId`), mais
+il est **injouable sur le MacBook** : un trackpad n'envoie pas d'événements
+tactiles au canvas. Aucune ligne de cette tranche n'a donc été jugée par une
+main — c'est le seul point de la vague 4 dans ce cas, et il faut le savoir.
+
+Ce que le banc prouve déjà (donc inutile de le re-vérifier) : le geste vide le
+calque actif en UN pas d'undo, un ⌘Z rend tout, et sept gestes voisins ne le
+déclenchent pas (hachures à un doigt, va-et-vient à deux doigts, tap à trois,
+pincement à trois, **cercle à trois**, va-et-vient de faible amplitude,
+va-et-vient trop lent).
+
+Ce qui ne se juge QUE sous la main :
+
+- **Les seuils sont-ils au bon endroit ?** Il faut aujourd'hui **trois
+  demi-tours** d'au moins **40 px** chacun, tous dans la **même seconde**, à
+  trois doigts. Trop dur (on frotte et rien ne vient) ? Trop facile (ça part
+  tout seul) ? C'est LE chiffre que j'attends — il est à une ligne près dans
+  `nav.ts` (`SCRUB_DEMI_TOURS`, `SCRUB_PASSE_PX`, `SCRUB_FENETRE_MS`).
+- **LA MESURE À FAIRE SUR TA MAIN, et elle prend dix secondes.** **Recharge
+  d'abord la page** — la sonde retient un MAXIMUM de session, et un geste
+  circulaire fait plus tôt (même par curiosité) le laisserait au-dessus de 1,0
+  et fausserait ta lecture. Puis frotte **naturellement cinq fois**, comme si
+  tu effaçais un tableau, sans chercher à faire droit. Enfin, dans la
+  console : **`__encre.scrub()`**. Il rend un objet lisible :
+
+  ```
+  { deriveVue: 0.18, deriveSeuil: 0.35, demiToursVus: 14,
+    refusesParDerive: 0, passePx: 40, demiToursExiges: 3, fenetreMs: 1000 }
+  ```
+
+  `deriveVue` est la plus grande **dérive latérale relative** de tes
+  demi-tours : à quel point ta main s'écarte de l'axe au lieu de revenir sur
+  ses pas. C'est ce chiffre qui sépare un frottement d'un cercle (un cercle
+  vaut 1,0).
+
+  **Si `deriveVue` dépasse 0,35** (ou si `refusesParDerive` n'est pas à zéro
+  alors que tu frottais franchement) : **c'est `SCRUB_DERIVE_RATIO` qu'il faut
+  monter, pas ta main qu'il faut redresser.** Donne-moi le nombre, je remonte
+  le seuil juste au-dessus. Le seuil actuel vient de mon idée de ce qu'est un
+  frottement, mesurée sur des gestes synthétiques parfaitement rectilignes —
+  ta main est le seul étalon qui compte.
+
+  Inversement, si `demiToursVus` reste à 0 pendant que tu frottes, ce n'est pas
+  la dérive : c'est l'amplitude (`passePx`) ou la cadence (`fenetreMs`).
+- **Le geste est-il naturel à la main ?** Frotter à trois doigts sur un canvas
+  infini, ça ressemble à effacer un tableau — ou à un pan raté ?
+- **Le message suffit-il ?** Un toast « Calque vidé — ⌘Z pour annuler »
+  s'affiche 2,4 s. Sur un calque déjà vide : « Calque déjà vide » (sans lui, un
+  geste reconnu sur un calque vide serait indiscernable d'un geste non reconnu
+  — leçon n°64). Faut-il quelque chose de plus visible pour une action aussi
+  destructrice ?
+- **Le faux positif en conditions réelles** : poser la paume, reposer les
+  doigts, hésiter en plein pincement. Le banc joue des gestes propres ; une
+  vraie main est plus sale. Si le calque se vide une seule fois sans que tu
+  l'aies demandé, dis-le : c'est le seul verdict qui compte pour ce geste.
+- **La transition 3 → 2 doigts** : lever un doigt en plein frottement doit
+  rendre le pincement/pan, sans saut. (Mesuré au banc : 4 px de pan pour 4 px
+  de doigt, contre 204 px de saut avant cette tranche — c'est un défaut de pan
+  qui existait avant et que cette tranche ferme au passage.)
+- **Le Drawing Pad du Brush Studio** s'efface aussi au scrub chez Procreate
+  (`brushes.md:157`). Pas fait : c'est un autre canvas, avec sa propre saisie —
+  à décider si ça te manque.
