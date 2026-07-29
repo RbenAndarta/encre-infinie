@@ -191,14 +191,63 @@ surtout la MAIN sur le panneau, et le point 1 est celui qui compte.
 
 ## Tranche 5 — Primary / Secondary, History, comparaison
 
-<!-- à remplir au commit de la tranche.
-     HÉRITÉ DE LA T1, à trancher ici : sous ciblage `pickFor` (fond de canvas),
-     la paire actuel/précédent de l'en-tête mélange deux référentiels — le carré
-     de gauche montre la couleur du FOND en cours de choix, celui de droite la
-     dernière couleur de BROSSE engagée. Les deux carrés ne se comparent donc
-     pas pendant un ciblage. La T5 doit décider : geler la paire pendant un
-     ciblage, lui donner sa propre mémoire par destination, ou l'assumer. -->
+1. **LE NEUTRE** — ne pas ouvrir le panneau, dessiner deux minutes. *Mesuré :*
+   empreintes de points ET de pixels identiques à la référence, trois modes.
+2. **Les trois carrés de l'en-tête** : primaire (gauche), secondaire (droite),
+   puis un petit carré « précédente » pour la comparaison. Cliquer le secondaire
+   permute ; la touche **X** permute aussi ; ⌥clic sur le primaire idem.
+   Vérifier que **⌘X coupe toujours une sélection au lasso** — la touche nue et
+   la touche sous commande ne doivent pas se marcher dessus.
+3. **L'History se remplit quand on DESSINE, pas quand on choisit.** Traîner un
+   réticule pendant dix secondes : les dix créneaux ne bougent pas. Poser un
+   trait : sa couleur arrive en tête. Reprendre une couleur déjà là : elle
+   remonte sans se dupliquer. **Vider** annonce combien de couleurs sont parties.
+4. **Le réticule scindé du Disque** : moitié haute = la couleur en construction,
+   moitié basse = la dernière de l'History. Il n'apparaît qu'une fois l'History
+   non vide — avant, il n'y aurait rien à comparer.
+5. **Sous ciblage du fond de canvas**, les carrés de l'en-tête sont **gelés** :
+   ils parlent de la brosse, et le bandeau bleu dit que le choix va au fond.
+   Vérifier qu'ils reprennent vie à la fermeture du panneau.
+6. **⌥clic sur un réticule secondaire de l'Harmonie** = envoyer cette couleur au
+   **secondaire** sans toucher au primaire (un bandeau le confirme).
 
+> **Décision sur le nit différé de la T1** : la paire est **GELÉE** pendant un
+> ciblage `pickFor`, pas dédoublée par destination — elle compare la couleur de
+> brosse qu'on avait à celle qu'on construit, et sous ciblage on ne construit
+> pas une couleur de brosse ; une paire par destination aurait créé une seconde
+> mémoire à tenir d'accord pour un mode transitoire, alors que le bandeau dit
+> déjà où va le choix.
+
+> **Divergence assumée** : le carré « actuelle » de la T1 a DISPARU — la couleur
+> primaire est la couleur en cours d'édition, et deux carrés montraient la même
+> valeur. Il ne reste que « précédente » en regard du primaire.
+
+> **Réserve (une ligne de code porteuse)** : dans `noterUsage`, la sortie
+> anticipée « la couleur est déjà en tête » est PORTEUSE, pas décorative —
+> c'est elle qui borne l'écriture `localStorage` au CHANGEMENT de couleur. La
+> retirer ferait écrire à chaque fin de trait : deux cents hachures de la même
+> couleur valent zéro écriture avec elle, deux cents sans.
+
+> **Question de gate (relevée par la garde)** : sous ciblage du fond de canvas,
+> un ⌥clic sur un réticule secondaire de l'Harmonie change quand même la couleur
+> SECONDAIRE — alors que les carrés de l'en-tête sont gelés, donc seul le
+> bandeau transitoire le dit. Est-ce que ça surprend à l'usage, ou est-ce que
+> c'est bien ce qu'on veut (construire sa paire pendant qu'on choisit un fond) ?
+> Rien n'a été corrigé en attendant la réponse.
+
+> **Divergence assumée (instant de capture)** : le handbook ne dit pas QUAND une
+> couleur entre dans l'History. Nous capturons à l'**usage engagé** (trait
+> terminé, fond posé), jamais au geste de choix. Chiffré : un seul glissement de
+> réticule émet **25 valeurs distinctes** — capturer au geste remplit **10
+> créneaux sur 10** d'un même bleu, et l'History ne compare plus rien.
+
+> **Réserve (chemin non exercé au banc)** : le troisième chemin d'engagement —
+> **« Remplir le calque » → History** — est posé structurellement (la ligne vit
+> dans `fillLayer` au même rang que les deux autres sites, atteinte seulement si
+> le trait de remplissage est créé) mais le banc n'a PAS su ouvrir le menu de
+> calque synthétiquement : le cas a mesuré une absence, pas un résultat (leçon
+> n°67c), et il n'est donc PAS compté comme prouvé. À vérifier ici même : Fill
+> Layer d'une couleur → elle apparaît en tête de l'History.
 
 ## Tranche 6 — Palettes multiples (Compact / Cards)
 

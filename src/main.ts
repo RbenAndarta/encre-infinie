@@ -3277,6 +3277,10 @@ function fillLayer(layerId: number): void {
   persist.markDirty(fill.id)
   stack.touch(layerId)
   camera.dirty = true
+  // TROISIÈME chemin d'usage engagé de la couleur (vague 5 T5), après le trait
+  // terminé et le fond posé : le remplissage est un TRAIT ordinaire, il pose
+  // vraiment de l'encre — il nourrit donc l'History comme les deux autres.
+  paletteApi.noterUsage(currentColor)
   toast(alock ? 'Encre du calque recolorée (Alpha Lock)' : 'Calque rempli sur la vue courante')
 }
 
@@ -3769,6 +3773,12 @@ function endStroke(): void {
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     stack.touch(rec.layerId)
+    // USAGE ENGAGÉ de la couleur (vague 5 T5) : ici, et pas au choix de la
+    // couleur. Un trait ABANDONNÉ passe par `cancelStroke`, qui ne vient jamais
+    // jusqu'ici — il n'a rien posé, il n'entre donc pas dans l'History. La
+    // gomme est exclue : son `#000000` est une convention de profondeur, pas
+    // une couleur choisie.
+    if (!liveIsErase) paletteApi.noterUsage(liveColor)
   }
   livePoints = []
   liveMesh.visible = false
@@ -4469,6 +4479,10 @@ function commitBackgroundColor(hex: string): void {
   tiles.clear() // les tuiles cuites au vieil arrière-plan mentent → recuisson
   persist.markBackground({ ...stack.background })
   camera.dirty = true
+  // Second USAGE ENGAGÉ (vague 5 T5) : le fond POSÉ, pas l'aperçu — c'est
+  // `previewBackgroundColor` qui court pendant le glissement, et lui n'entre
+  // rien dans l'History.
+  paletteApi.noterUsage(hex)
 }
 panelRef = panel
 stack.onChange = () => panel.refresh()

@@ -360,6 +360,48 @@
         width: 32px;
         height: 24px;
       }
+      #selecteur-couleur .cc-carre.cc-petit {
+        width: 22px;
+        height: 24px;
+      }
+      #selecteur-couleur .cc-primaire {
+        cursor: pointer;
+      }
+      #selecteur-couleur .cc-carres {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex: none;
+      }
+      /* History : dix créneaux fixes — les vides se voient, sinon « il n'y a
+         que trois couleurs » et « le reste a été perdu » se ressemblent. */
+      #selecteur-couleur .cc-history-titre {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      #selecteur-couleur .cc-history-titre button {
+        height: 18px;
+        border-radius: 5px;
+        font-size: 10px;
+        padding: 0 6px;
+        background: var(--surface);
+      }
+      #selecteur-couleur .cc-history {
+        display: flex;
+        gap: 2px;
+      }
+      #selecteur-couleur .cc-hist {
+        flex: 1;
+        height: 18px;
+        border-radius: 3px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        padding: 0;
+      }
+      #selecteur-couleur .cc-hist.vide {
+        background: rgba(255, 255, 255, 0.05);
+        cursor: default;
+      }
       #selecteur-couleur .cc-vue,
       #selecteur-couleur .cc-classique,
       #selecteur-couleur .cc-roue,

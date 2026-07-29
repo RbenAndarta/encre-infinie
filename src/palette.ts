@@ -29,6 +29,37 @@ const LS_KEY = 'encre-palette-v1'
  * perdre l'une ne doit pas emporter l'autre. Lecture DÉFENSIVE — un onglet
  * inconnu ou une entrée illisible retombe sur la première vue enregistrée. */
 const LS_UI = 'encre-couleur-ui-v1'
+/** Dix dernières couleurs UTILISÉES. Clé à part des deux autres : une History
+ * illisible ne doit emporter ni la palette ni l'onglet actif. */
+const LS_HISTORY = 'encre-couleur-history-v1'
+/** Couleur secondaire, une seule chaîne. Clé à part elle aussi : trois
+ * préférences indépendantes, trois lectures qui échouent indépendamment. */
+const LS_SECOND = 'encre-couleur-secondary-v1'
+const HISTORY_MAX = 10
+
+/** Une liste d'hexadécimaux relue DÉFENSIVEMENT : ce qui n'est pas un `#rrggbb`
+ * est ignoré SANS casser le reste de la liste — une entrée abîmée ne fait pas
+ * perdre les neuf autres. Normalise en minuscules, déduplique, plafonne. */
+function lireListeHex(brut: string | null, plafond: number): string[] {
+  if (brut === null) return []
+  let tab: unknown
+  try {
+    tab = JSON.parse(brut)
+  } catch {
+    return []
+  }
+  if (!Array.isArray(tab)) return []
+  const out: string[] = []
+  for (const v of tab) {
+    if (typeof v !== 'string') continue
+    const m = /^#?([0-9a-f]{6})$/i.exec(v.trim())
+    if (m === null) continue
+    const hex = '#' + m[1]!.toLowerCase()
+    if (!out.includes(hex)) out.push(hex)
+    if (out.length >= plafond) break
+  }
+  return out
+}
 
 /** Largeur commune des surfaces de la vue (carré sat/val et curseurs) : c'est
  * elle qui donne sa largeur au panneau. */
@@ -278,6 +309,10 @@ export interface PaletteApi {
    * `final=false` pendant un drag (aperçu bon marché attendu), true au
    * relâcher/choix direct (commit : tuiles, persistance… — revue hot-path). */
   pickFor(label: string, apply: (color: string, final: boolean) => void, initial?: string): void
+  /** Une couleur vient d'être RÉELLEMENT posée (trait terminé, fond engagé) :
+   * elle entre dans l'History. À n'appeler qu'au succès — un trait annulé
+   * (`cancelStroke`) n'a rien posé, et un geste de choix n'est pas un usage. */
+  noterUsage(hex: string): void
 }
 
 export function installPalette(
@@ -293,6 +328,12 @@ export function installPalette(
    * droite de l'en-tête. Égale à l'actuelle au premier affichage. (T5 en
    * raffinera la sémantique avec l'History et le Secondary.) */
   let previousColor: string = COULEURS[0]
+  /** Couleur SECONDAIRE : une réserve, pas un second modèle. Seul le primaire
+   * est édité par les vues ; permuter échange deux chaînes et rien d'autre.
+   * (Elle alimentera les Color Dynamics de la T9.) */
+  let secondary: string = COULEURS[5]
+  /** Dix dernières couleurs RÉELLEMENT UTILISÉES, la plus récente en tête. */
+  let historique: string[] = []
   let customColors: string[] = []
   try {
     customColors = JSON.parse(localStorage.getItem(LS_KEY) ?? '[]') as string[]
@@ -320,27 +361,59 @@ export function installPalette(
   let sat = 0.8
   let val = 0.8
 
-  const carreActuel = document.createElement('span')
-  carreActuel.className = 'cc-carre'
-  carreActuel.title = 'Couleur actuelle'
+  // PRIMAIRE et SECONDAIRE (T5, handbook §1) : deux rectangles, le primaire à
+  // gauche. Le secondaire n'est PAS un second modèle — c'est un hexadécimal en
+  // réserve ; seul le primaire est édité par les vues, et permuter ne fait
+  // qu'échanger les deux chaînes.
+  const carrePrimaire = document.createElement('span')
+  carrePrimaire.className = 'cc-carre cc-primaire'
+  carrePrimaire.title = 'Couleur primaire — ⌥clic : permuter avec la secondaire'
+  const carreSecondaire = document.createElement('span')
+  carreSecondaire.className = 'cc-carre'
+  carreSecondaire.title = 'Couleur secondaire — clic ou touche X : permuter'
+  const pairePS = document.createElement('div')
+  pairePS.className = 'cc-paire'
+  pairePS.append(carrePrimaire, carreSecondaire)
+
+  // La couleur PRIMAIRE est la couleur en cours d'édition : le carré de gauche
+  // ci-dessus la montre déjà, et un second carré « actuelle » aurait affiché la
+  // même valeur deux fois. Il ne reste donc de la paire de comparaison que la
+  // couleur PRÉCÉDENTE — l'autre moitié de la comparaison est le primaire, et
+  // dans le Disque le réticule SCINDÉ la refait sous la pointe.
   const carrePrecedent = document.createElement('span')
-  carrePrecedent.className = 'cc-carre'
-  carrePrecedent.title = 'Couleur précédente'
+  carrePrecedent.className = 'cc-carre cc-petit'
+  carrePrecedent.title = 'Couleur précédente — à comparer avec la primaire'
   const paire = document.createElement('div')
-  paire.className = 'cc-paire'
-  paire.append(carreActuel, carrePrecedent)
+  paire.className = 'cc-paire cc-comparaison'
+  paire.append(carrePrecedent)
   const hexInput = document.createElement('input')
   hexInput.type = 'text'
   hexInput.spellcheck = false
   hexInput.title = 'Code hexadécimal — Entrée pour appliquer'
+  const rangeeCarres = document.createElement('div')
+  rangeeCarres.className = 'cc-carres'
+  rangeeCarres.append(pairePS, paire)
   const entete = document.createElement('div')
   entete.className = 'cc-entete'
-  entete.append(paire, hexInput)
+  entete.append(rangeeCarres, hexInput)
 
   const vueHost = document.createElement('div')
   vueHost.className = 'cc-vue'
   const ongletsHost = document.createElement('div')
   ongletsHost.className = 'cc-onglets'
+
+  // ——— History (T5) : dix créneaux + Vider, au-dessus de la palette ———
+  const histHost = document.createElement('div')
+  histHost.className = 'cc-history'
+  const histTitre = document.createElement('div')
+  histTitre.className = 'cc-aide'
+  histTitre.textContent = 'History'
+  const histVider = document.createElement('button')
+  histVider.textContent = 'Vider'
+  histVider.title = 'Vider les dix dernières couleurs utilisées'
+  const histBarre = document.createElement('div')
+  histBarre.className = 'cc-aide cc-history-titre'
+  histBarre.append(histTitre, histVider)
 
   const addBtn = document.createElement('button')
   addBtn.textContent = '+ palette'
@@ -351,20 +424,106 @@ export function installPalette(
 
   // Ordre Procreate : en-tête, vue, palette en pied (visible quel que soit
   // l'onglet), barre d'onglets tout en bas.
-  pop.append(entete, vueHost, pied, ongletsHost)
+  pop.append(entete, vueHost, histBarre, histHost, pied, ongletsHost)
 
   const currentHex = (): string => {
     const [r, g, b] = hsvToRgb(hue, sat, val)
     return rgbToHex(r, g, b)
   }
 
+  /**
+   * La paire de COMPARAISON est GELÉE pendant un ciblage `pickFor` : elle
+   * compare la couleur de brosse qu'on avait à celle qu'on construit, et sous
+   * ciblage on ne construit pas une couleur de brosse. Une paire par
+   * destination aurait créé une seconde mémoire à tenir d'accord pour un mode
+   * transitoire ; le bandeau, lui, dit déjà où va le choix. La paire
+   * primaire/secondaire est gelée pour la même raison — le secondaire n'a rien
+   * à voir avec un fond de canvas.
+   */
   const rafraichirEntete = (hex: string): void => {
-    carreActuel.style.background = hex
-    carrePrecedent.style.background = previousColor
     hexInput.value = hex
+    if (targetApply) return
+    carrePrimaire.style.background = hex
+    carreSecondaire.style.background = secondary
+    carrePrecedent.style.background = previousColor
   }
 
   const dotButtons = new Map<string, HTMLButtonElement>()
+
+  /** Le secondaire SURVIT à la session (Procreate le garde ; cap de parité).
+   * Deux sites d'écriture seulement — la permutation et le ⌥clic d'harmonie —
+   * tous deux des événements discrets. */
+  const ecrireSecondaire = (): void => {
+    try {
+      localStorage.setItem(LS_SECOND, secondary)
+    } catch {
+      // stockage indisponible : le secondaire tient pour la session
+    }
+  }
+
+  const ecrireHistorique = (): void => {
+    try {
+      localStorage.setItem(LS_HISTORY, JSON.stringify(historique))
+    } catch {
+      // stockage indisponible : l'History tient pour la session
+    }
+  }
+
+  /** Même discipline que `rafraichirVue` (T1) : rien ne se peint dans un
+   * panneau fermé. Ce n'est pas une question de coût — dix boutons ne coûtent
+   * rien — mais de cohérence : un seul endroit décide qu'on ne dessine pas ce
+   * que personne ne regarde. L'ouverture du panneau rappelle cette fonction. */
+  const rendreHistorique = (): void => {
+    if (!host.classList.contains('ouvert')) return
+    histHost.textContent = ''
+    for (let i = 0; i < HISTORY_MAX; i++) {
+      const hex = historique[i]
+      const b = document.createElement('button')
+      b.className = 'cc-hist' + (hex === undefined ? ' vide' : '')
+      if (hex !== undefined) {
+        b.style.background = hex
+        b.title = `${hex} — clic : reprendre`
+        b.addEventListener('pointerdown', (e) => {
+          e.stopPropagation()
+          e.preventDefault()
+          adopter(hex)
+        })
+      } else {
+        b.title = 'créneau libre'
+        b.disabled = true
+      }
+      histHost.appendChild(b)
+    }
+  }
+
+  /**
+   * Entrée dans l'History : au premier USAGE ENGAGÉ (trait TERMINÉ, fond posé),
+   * jamais au mouvement d'un réticule. C'est le point de conception de la
+   * tranche, et il se chiffre : un seul glissement émet des dizaines de valeurs
+   * — capturer au geste viderait les dix créneaux en une seconde, et l'History
+   * ne comparerait plus rien. Le handbook ne donne pas l'instant exact ; sa
+   * propre interface le corrobore (le réticule scindé compare « nouvelle » à
+   * « dernière de l'History », ce qui n'a de sens que si la couleur en cours
+   * d'édition n'y est PAS encore). Déduplication : ré-utiliser une couleur la
+   * remonte en tête au lieu de la doubler.
+   */
+  const noterUsage = (hex: string): void => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+    if (m === null) return
+    const norm = '#' + m[1]!.toLowerCase()
+    const i = historique.indexOf(norm)
+    // Cette sortie est PORTEUSE, pas décorative : c'est elle qui borne
+    // l'écriture `localStorage` au CHANGEMENT de couleur. La retirer ferait
+    // écrire à CHAQUE fin de trait — deux cents hachures de la même couleur
+    // valent zéro écriture avec elle, deux cents sans.
+    if (i === 0) return
+    if (i > 0) historique.splice(i, 1)
+    historique.unshift(norm)
+    if (historique.length > HISTORY_MAX) historique.length = HISTORY_MAX
+    ecrireHistorique()
+    rendreHistorique()
+    rafraichirVue() // le réticule scindé du Disque montre la dernière de l'History
+  }
 
   /** Porteur PROPRIÉTAIRE du geste de picking, PARTAGÉ par toutes les surfaces
    * (-1 = aucun). Un porteur par surface aurait laissé deux doigts écrire le
@@ -806,7 +965,28 @@ export function installPalette(
     const d = Math.hypot(px - c, py - c)
     const dehors = d > R_SV
     const k = dehors ? R_SV / d : 1
-    dessinerReticule(ctx, c + (px - c) * k, c + (py - c) * k, 6, val > 0.5, dehors)
+    const rx = c + (px - c) * k
+    const ry = c + (py - c) * k
+    // Réticule SCINDÉ (handbook §1) : la couleur en construction en haut, la
+    // dernière de l'History en bas. La comparaison n'a de sens que parce que
+    // l'History ne se remplit qu'à l'USAGE — sans quoi les deux moitiés
+    // montreraient la même chose en permanence.
+    const dernier = historique[0]
+    if (dernier !== undefined) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(rx, ry, 8, 0, Math.PI)
+      ctx.closePath()
+      ctx.fillStyle = dernier
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(rx, ry, 8, Math.PI, Math.PI * 2)
+      ctx.closePath()
+      ctx.fillStyle = currentHex()
+      ctx.fill()
+      ctx.restore()
+    }
+    dessinerReticule(ctx, rx, ry, dernier === undefined ? 6 : 8, val > 0.5, dehors)
   }
 
   /** Zone pilotée par le geste EN COURS. Décidée au posé et tenue jusqu'au
@@ -940,9 +1120,10 @@ export function installPalette(
     // seulement : en cours de glissement, le primaire suit le doigt et croiser
     // un secondaire ne doit pas faire sauter la teinte. Un seul chemin
     // d'écriture — on décale `hue`, le modèle de T1 fait le reste.
-    // [T5] Le ⌥clic enverra ce même secondaire au Secondary, ICI : le Secondary
-    // n'existe pas encore, brancher un `e.altKey` maintenant serait un état sans
-    // effet observable.
+    // Le ⌥clic, lui, envoie ce secondaire à la couleur SECONDAIRE sans toucher
+    // au primaire (T5) : c'est le geste qui construit une paire depuis un
+    // schéma d'harmonie. Il ne passe pas par `hue` — donc pas par le modèle —
+    // parce qu'il n'édite pas la couleur en cours.
     if (debut) {
       for (const d of ecartsCourants()) {
         const h = (((hue + d) % 360) + 360) % 360
@@ -950,6 +1131,14 @@ export function installPalette(
         const sx = c + Math.cos(a2) * sat * R_EXT
         const sy = c + Math.sin(a2) * sat * R_EXT
         if (Math.hypot(x - sx, y - sy) <= 11) {
+          if (e.altKey) {
+            const [r2, g2, b2] = hsvToRgb(h, sat, val)
+            secondary = rgbToHex(r2, g2, b2)
+            ecrireSecondaire()
+            rafraichirEntete(currentHex())
+            toast(`Secondaire : ${secondary}`)
+            return
+          }
           hue = h
           return
         }
@@ -1151,6 +1340,45 @@ export function installPalette(
     setColor(hex, true)
   }
 
+  /** Permute primaire et secondaire. Le secondaire n'étant qu'une chaîne en
+   * réserve, permuter = adopter l'autre et ranger l'ancienne — le modèle
+   * (h,s,v) suit par `adopter`, il n'y a jamais deux modèles vivants. */
+  const permuter = (): void => {
+    // SOLDER d'abord, comme `montrerVue` : presser X pendant un glissement
+    // rangerait sinon dans le secondaire la couleur d'un APERÇU, et le porteur
+    // continuerait d'écrire dans un modèle qu'on vient d'échanger.
+    pickCommit()
+    const ancien = current
+    adopter(secondary)
+    secondary = ancien
+    ecrireSecondaire()
+    rafraichirEntete(currentHex())
+  }
+  carreSecondaire.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    permuter()
+  })
+  carrePrimaire.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (e.altKey) permuter()
+  })
+  histVider.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (historique.length === 0) {
+      toast('History déjà vide')
+      return
+    }
+    const n = historique.length
+    historique = []
+    ecrireHistorique()
+    rendreHistorique()
+    rafraichirVue()
+    toast(`History vidée (${n} couleur${n > 1 ? 's' : ''})`)
+  })
+
   const renderDots = (): void => {
     dotsHost.textContent = ''
     dotButtons.clear()
@@ -1242,6 +1470,7 @@ export function installPalette(
       clearTarget()
       return
     }
+    rendreHistorique() // elle ne peint que panneau ouvert : c'est ICI qu'elle rattrape
     if (targetApply) rafraichirVue()
     else seedFrom(current)
   }).observe(host, { attributes: true, attributeFilter: ['class'] })
@@ -1266,10 +1495,25 @@ export function installPalette(
     // tools.ts) : c'est le tag de la cible qui décide, pas un état global.
     const t = e.target as HTMLElement | null
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
+    // `X` permute primaire et secondaire. Il vit dans CE gestionnaire, et c'est
+    // ce qui le rend sûr : le filtre de modificateurs ci-dessus a déjà écarté
+    // ⌘/Ctrl/⌥, donc le ⌘X qui coupe une sélection (main.ts) n'arrive jamais
+    // ici. Ajouter un second écouteur aurait redemandé la même garde, et une
+    // garde recopiée est une garde qu'on oublie.
+    if (e.key === 'x' || e.key === 'X') {
+      permuter()
+      return
+    }
     const n = Number(e.key)
     if (n >= 1 && n <= COULEURS.length) adopter(COULEURS[n - 1]!)
   })
 
+  historique = lireListeHex(localStorage.getItem(LS_HISTORY), HISTORY_MAX)
+  // Le secondaire relu par le MÊME filtre défensif que l'History (une liste
+  // d'un élément) : une clé absente, cassée ou pas hexadécimale retombe sur le
+  // défaut sans exception et sans emporter les deux autres préférences.
+  secondary = lireListeHex(JSON.stringify([localStorage.getItem(LS_SECOND)]), 1)[0] ?? COULEURS[5]
+  rendreHistorique()
   renderDots()
   {
     const prefs = lirePrefs()
@@ -1281,5 +1525,5 @@ export function installPalette(
     montrerVue(prefs.onglet, false)
   }
   setColor(COULEURS[0])
-  return { setColor: adopter, getColor: () => current, pickFor }
+  return { setColor: adopter, getColor: () => current, pickFor, noterUsage }
 }
