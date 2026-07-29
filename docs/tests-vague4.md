@@ -725,3 +725,122 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
     raisonnement que les sets de brosses de la tranche 9 — ils servent qui a
     déjà plusieurs configurations, et nous en avons une. À rouvrir si tu te
     surprends à vouloir deux jeux.
+
+## Tranche 11 — Inertie du pan (le lâcher qui glisse)
+
+> **Le manque était écrit noir sur blanc** dans le comparatif (§1.2) : « le pan
+> s'arrête NET là où le doigt s'arrête — écart de sensation direct ». Le viewer
+> d'Endless Paper, lui, a une inertie ; c'est la seule ligne de nos sources qui
+> en parle : « le pan a la même inertie (momentum décrémenté image par image) ».
+>
+> **Elle n'est CHIFFRÉE nulle part, et je préfère te le dire que le maquiller.**
+> Toutes les constantes calibrées de notre doc EP portent sur le zoom (le
+> fameux `1 − 0,0025·Δ`, le lissage à 90 ms). Pour l'inertie j'ai donc pris la
+> physique standard — une décroissance exponentielle — et **une seule constante
+> de ressenti, qui t'appartient** : τ = 320 ms. Elle se lit ainsi : un lancer
+> part à sa vitesse, et la distance totale parcourue vaut cette vitesse × τ.
+> Pour un lancer d'1 px/ms : τ=100 ms → 97 px en 0,35 s (sec) ; τ=200 → 194 px
+> en 0,70 s ; **τ=320 (aujourd'hui) → 310 px en 1,12 s** ; τ=500 (le réglage
+> « normal » d'iOS) → 485 px en 1,75 s (planant). Un seul nombre à changer si
+> ta main dit autre chose. **Si tu as Endless Paper sur ton iPad, la meilleure
+> mesure du monde est de lancer le canvas là-bas, puis ici.**
+
+1. **Le lâcher LENT ne doit RIEN faire.** Clic-molette (ou Espace + glisser),
+   promène la vue doucement, relâche sans élan : la vue s'arrête exactement
+   sous le doigt. Aucune dérive, même d'un pixel. Idem si tu **poses** la main
+   un instant avant de lever : un lâcher posé ne lance pas.
+2. **Le lancer FRANC glisse et s'amortit.** Même geste, mais lancé : la vue
+   continue et ralentit jusqu'à l'arrêt, sans à-coup, sans « queue » qui traîne
+   à la fin. C'est le point de ressenti n°1 — trop mou, trop vif, ou juste ?
+3. **La main reprend TOUJOURS la main.** En pleine glisse : **pose le stylet**
+   → arrêt immédiat, et le trait part exactement sous la pointe (pas d'encre
+   décalée). Pareil avec la **molette**, la **barre d'espace**, un clic
+   n'importe où dans l'interface. Rien ne doit continuer de filer sous ta main.
+4. **Au doigt / trackpad tactile** (si tu testes sur une surface tactile) : un
+   pan à deux doigts lancé glisse ; un **pincement pur** (zoom sans déplacer le
+   centre) ne lance rien ; le **tap à 2 doigts** annule toujours ; et si tu
+   **laisses un doigt posé** en levant l'autre, rien ne doit filer — ta main est
+   encore sur le canvas.
+5. **Le pan TRACKPAD (deux doigts qui défilent, sans clic) n'a PAS d'inertie de
+   notre fait**, et c'est délibéré : macOS envoie déjà ses propres événements de
+   momentum après que tu as levé les doigts, la nôtre s'y ajouterait. **C'est
+   ton geste le plus fréquent : c'est donc à toi de dire si le résultat est bon
+   sur ta machine**, parce que là je m'en remets entièrement au système.
+6. **Zoom profond puis lancer** (×1000) : la glisse doit garder la même vitesse
+   APPARENTE qu'à zoom 1 — elle est calculée en pixels d'écran, pas en unités
+   du dessin.
+7. **Après un à-coup système** (grosse frame, changement d'onglet, capture
+   d'écran) : une glisse en cours peut sembler **REPARTIR** au lieu de s'être
+   poursuivie pendant le blocage. C'est le sens conservateur que j'ai choisi —
+   jamais de saut, quitte à étirer. À juger : gênant, ou invisible ?
+8. **Deux réglages de ressenti secondaires**, si quelque chose te gêne : il faut
+   dépasser une certaine vitesse pour que ça glisse (sinon un petit geste
+   volontaire dériverait), et le lancer n'est pris en compte que si ton dernier
+   mouvement date de moins d'un dixième de seconde (sinon un lâcher soigneux
+   partirait tout seul). Dis-moi si l'un des deux te paraît mal réglé.
+9. **Un détail que je peux annuler en une ligne** : faire défiler un panneau à
+   la molette pendant une glisse l'arrête aussi. J'ai choisi la lecture stricte
+   (« toute entrée reprend la main ») ; si ça te surprend, on la limite au
+   canvas.
+10. **À refaire en `?seed=8000` et `?legacy=1`** : mêmes gestes, même sensation.
+
+## Tranche 12a — Ajuster à l'écran (`F`) + le verrou d'épaisseur se VOIT
+
+> **Deux choses sans rapport, réunies parce qu'elles sont petites.** Le
+> « Quick Pinch to Fit Screen » de Procreate transposé au clavier — leur geste
+> est un pincement, intestable sur ta machine, et le handbook autorise
+> explicitement « sur desktop = molette + touches ». Et la réparation d'un
+> manquement que le comparatif §1.2 relevait noir sur blanc : le **verrou
+> d'épaisseur** existe depuis l'étape 2, mais **rien à l'écran ne disait s'il
+> était actif** — un état sans indicateur, exactement ce que tu refuses.
+>
+> **La rotation du canvas, elle, est REPORTÉE à la vague 6**, et je veux que ce
+> soit toi qui tranches. Ce n'est pas une tranche mais un chantier moteur : la
+> caméra n'a aucun angle, sept endroits du rendu posent leurs objets en
+> translation+échelle pure, et le culling raisonne sur un rectangle aligné qui
+> deviendrait un quad tourné — jusqu'à deux fois plus de surface à requêter à
+> 45°, donc un coût qui change sur le chemin du trait. S'ajoute que tu ne peux
+> pas juger le geste principal (pincer-tourner) sur un MacBook, et qu'**Endless
+> Paper ne fait pas tourner son canvas non plus**. La proposition complète est
+> écrite dans le plan (ligne 12b), prête à servir : `R` + glisser, crans de 15°
+> à Maj, aimantation aux quarts de tour, pastille cliquable pour revenir à 0°.
+
+1. **Le cadrage.** Dessine deux ou trois choses éloignées, promène-toi, puis
+   tape **`F`** : tout ton dessin doit entrer dans l'écran, centré, avec une
+   petite marge (5 % du plus petit côté — 40 px sur cet écran). Le voyage se
+   fait avec le même glissé que le zoom molette (~90 ms), pas d'un coup sec.
+2. **Re-taper `F` te ramène EXACTEMENT où tu étais.** C'est la parité du
+   handbook (« geste inverse = zoom précédent »). Un troisième appui recadre.
+3. **La main reprend toujours la main.** Après un `F`, bouge la vue d'une façon
+   ou d'une autre (molette, deux doigts, espace+glisser, un lancer d'inertie) :
+   le `F` suivant doit RECADRER, pas te renvoyer à la pose d'avant — le retour
+   ne vaut que tant que tu n'as touché à rien.
+4. **Ce qui ne compte pas dans le cadrage** : un **calque à l'œil fermé** (son
+   encre ne doit pas tirer la vue vers une zone vide) et les coups de **gomme**
+   (ils ne portent pas d'encre). À vérifier : masque un calque, tape `F`, la
+   vue doit se resserrer sur ce qui reste.
+5. **Les cas bêtes.** Rien de visible (tous les calques masqués) → la vue ne
+   bouge pas et un bandeau le DIT. Pendant un trait ou un glissement de
+   sélection, `F` est refusé et le dit aussi. `F` tapé dans un champ de saisie
+   n'ajuste rien.
+6. **À JUGER — un seul point, mais il compte** : **un dessin minuscule.** Si tu
+   n'as qu'un point à l'écran, `F` zoome dessus jusqu'à le remplir (mesuré :
+   ×60). C'est la définition littérale d'« ajuster au contenu », et c'est
+   réversible d'un second `F` — mais si ça te paraît violent, je peux plafonner
+   le zoom d'agrandissement (par exemple : ne jamais dépasser l'échelle à
+   laquelle le trait a été dessiné). Dis-moi.
+7. **Le cadrage est aussi dans le QuickMenu** (`q` → appui long sur un secteur →
+   « ⤢ Ajuster »). C'est la MÊME fonction, pas un second chemin.
+8. **Le verrou d'épaisseur.** Un nouveau bouton (cadenas) dans la barre de
+   gauche, entre l'opacité et Annuler/Rétablir. Il s'allume en bleu quand le
+   verrou est actif. Les **trois entrées doivent montrer le même état** : la
+   touche `k`, ce bouton, et l'action « ⇔ Épaisseur » du QuickMenu — allume par
+   l'une, éteins par l'autre, l'indicateur doit suivre à chaque fois.
+9. **Ce que ce bouton change à la barre de gauche** : elle grandit de 40 px, et
+   comme elle est centrée verticalement, **les curseurs Taille/Opacité montent
+   de 20 px et Annuler/Rétablir descendent de 20 px**. C'est mesuré, c'est le
+   prix d'un contrôle en plus — dis-moi si ta main s'y perd.
+10. **Une question ouverte pour toi** : le verrou d'épaisseur doit-il **survivre
+    au rechargement** de la page ? Aujourd'hui non (il repart éteint à chaque
+    session). Procreate traite l'équivalent comme une préférence persistante.
+    Rien n'est persisté tant que tu n'as pas tranché.

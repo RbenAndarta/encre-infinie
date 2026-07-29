@@ -130,6 +130,34 @@ export class Camera {
     this.gvy = 0
   }
 
+  /**
+   * Cadre un rectangle MONDE dans la fenêtre (tranche 12, « Ajuster à
+   * l'écran »). Écrit les CIBLES seulement : le lissage exponentiel existant
+   * fait le voyage, aucun code d'animation de plus. `marginPx` est une marge en
+   * px ÉCRAN de chaque côté — l'unité de la fenêtre, jamais du monde (n°50) ;
+   * c'est ce qui rend la marge constante à l'œil quel que soit le zoom obtenu.
+   *
+   * Le QUOI cadrer n'est pas ici : cette méthode ne connaît qu'un rectangle.
+   * La politique (quels traits, quels calques) reste dans main.ts, où vit le
+   * document.
+   *
+   * Rectangle d'aire nulle, ou fenêtre plus étroite que ses deux marges : on
+   * CENTRE sans toucher au zoom. Le rapport y partirait à l'infini ou passerait
+   * négatif — un cadrage qui explose est pire qu'un cadrage qui ne zoome pas.
+   */
+  fitTo(x0: number, y0: number, x1: number, y1: number, marginPx: number): void {
+    this.tx = (x0 + x1) / 2
+    this.ty = (y0 + y1) / 2
+    const w = x1 - x0
+    const h = y1 - y0
+    const dispoW = this.viewW - 2 * marginPx
+    const dispoH = this.viewH - 2 * marginPx
+    if (w <= 0 || h <= 0 || dispoW <= 0 || dispoH <= 0) return
+    // px écran / unité monde = un zoom, par définition de `screenToWorld`.
+    const z = Math.min(dispoW / w, dispoH / h)
+    this.tzoom = z < MIN_ZOOM ? MIN_ZOOM : z > MAX_ZOOM ? MAX_ZOOM : z
+  }
+
   /** Interpolation exponentielle vers la cible. À appeler chaque frame. */
   update(dtMs: number): void {
     // Inertie : la glisse pousse le MÊME chemin que le pan (`panDirect`, cible

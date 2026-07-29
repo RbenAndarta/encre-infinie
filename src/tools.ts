@@ -295,6 +295,11 @@ export interface ShellHooks {
    * `select` appelle `clearSelection`, qui annulerait sous la main le geste en
    * cours. L'appelant est seul juge du message (il en affiche un). */
   canSwitchTool(): boolean
+  /** Bascule le VERROU D'ÉPAISSEUR (tranche 12). L'état vit dans main.ts — il
+   * est lu au posé de chaque trait — et il a trois entrées (touche `k`, ce
+   * bouton, QuickMenu) : ce crochet ne fait que le DEMANDER, le reflet revient
+   * par `setThicknessLock`. */
+  onToggleThickness(): void
 }
 
 const POPOVERS = ['brosses', 'palette', 'calques'] as const
@@ -397,6 +402,14 @@ export class Tools {
   private sideOpacity!: HTMLInputElement
   private undoBtn!: HTMLButtonElement
   private redoBtn!: HTMLButtonElement
+  private lockBtn!: HTMLButtonElement
+  /** Miroir du verrou d'épaisseur — mémoïsé comme `canUndoMemo` : zéro écriture
+   * DOM tant que l'état ne change pas. Initialisé à `false` en accord avec le
+   * HTML (`aria-pressed="false"`, pas de classe `actif`) ET avec la valeur de
+   * départ de main.ts, qui l'ensemence explicitement après l'installation — si
+   * elle passait un jour à `true`, ce mémo verrait la différence et corrigerait
+   * le DOM. */
+  private lockMemo = false
   /** Pastille flottante de valeur, UNE PAR CURSEUR. `owner` = le pointeur qui
    * l'a allumée (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du
    * curseur, lu UNE fois au posé (la sidebar est fixe pendant le geste), donc
@@ -764,6 +777,10 @@ export class Tools {
     this.redoBtn.disabled = true
     rafale(this.undoBtn, shell.onUndo)
     rafale(this.redoBtn, shell.onRedo)
+    // Verrou d'épaisseur (12) : un simple `press`, comme les boutons de la barre
+    // haute — pas de rafale (une bascule ne se répète pas).
+    this.lockBtn = document.getElementById('btn-epaisseur') as HTMLButtonElement
+    press(this.lockBtn, shell.onToggleThickness)
 
     // ——— popover brosses ———
     const host = document.getElementById('brosses') as HTMLDivElement
@@ -970,6 +987,24 @@ export class Tools {
    * jamais sondé par frame ; mémoïsé, donc en régime établi (les deux piles
    * non vides) plus une seule écriture DOM.
    */
+  /**
+   * Reflet du VERROU D'ÉPAISSEUR (tranche 12) — poussé par main.ts, jamais
+   * déduit ici : `k` et le QuickMenu le basculent sans passer par le bouton, et
+   * un indicateur qui ne connaîtrait que ses propres clics mentirait dès la
+   * première touche (le comparatif §1.2 relevait déjà « aucune affordance »).
+   *
+   * L'état actif est une RÈGLE DE FEUILLE (`#sidebar button.actif`, déjà en
+   * place pour les autres boutons de la barre), jamais un `cssText` : c'était
+   * exactement le bug 9bis, où un fond écrit à la main battait la règle et où
+   * deux boutons d'état OPPOSÉ rendaient la même couleur.
+   */
+  setThicknessLock(on: boolean): void {
+    if (on === this.lockMemo) return
+    this.lockMemo = on
+    this.lockBtn.classList.toggle('actif', on)
+    this.lockBtn.setAttribute('aria-pressed', on ? 'true' : 'false')
+  }
+
   setHistoryState(canUndo: boolean, canRedo: boolean): void {
     if (canUndo !== this.canUndoMemo) {
       this.canUndoMemo = canUndo

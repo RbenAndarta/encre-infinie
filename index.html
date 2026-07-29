@@ -1243,6 +1243,17 @@
       </button>
       <input type="range" id="curseur-opacite" title="Opacité de la brosse — glisser" min="0.05" max="1" step="0.05" />
       <span class="etiquette" title="Opacité">O</span>
+      <!-- Verrou d'épaisseur (vague 4, tranche 12) : l'état existait depuis
+           l'étape 2 mais N'AVAIT AUCUNE AFFORDANCE — ni bouton, ni indicateur,
+           une touche `k` non découvrable (comparatif §1.2). Ici parce que c'est
+           un comportement de BROSSE : la barre haute porte le document et les
+           outils, cette barre-ci porte les réglages du trait. Cadenas dont le
+           corps tient un trait d'épaisseur constante. L'état actif passe par la
+           classe `actif` et la règle de feuille, jamais par du style écrit à la
+           main (bug 9bis). -->
+      <button id="btn-epaisseur" title="Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k)" aria-pressed="false">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="1.6"/><path d="M7.2 9V6.9a2.8 2.8 0 0 1 5.6 0V9"/><path d="M7.6 12.8h4.8" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
       <div class="undo-redo">
         <button id="btn-undo" title="Annuler (⌘Z) — maintenir : rafale">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.5 4.5 7.5l3 3"/><path d="M4.5 7.5h7a4 4 0 0 1 4 4v2.5"/></svg>
@@ -1378,6 +1389,8 @@
             <dd>Déplacer la vue</dd>
             <dt>ctrl + molette</dt>
             <dd>Zoom (ou pincer à deux doigts)</dd>
+            <dt>F</dt>
+            <dd>Ajuster à l'écran (re-taper : vue précédente)</dd>
             <dt>d</dt>
             <dd>Overlay de diagnostic</dd>
           </dl>

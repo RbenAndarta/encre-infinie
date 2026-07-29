@@ -154,8 +154,42 @@ function alphaFilterFor(alpha: number): AlphaFilter {
 }
 
 const camera = new Camera(window.innerWidth, window.innerHeight)
+
+/**
+ * Mémo de la BASCULE du cadrage (tranche 12, parité handbook § gestes :
+ * « pincement rapide = ajuster à l'écran ; geste inverse = zoom précédent »).
+ * Il retient la pose de DÉPART et celle d'ARRIVÉE. Écrit par `fitToInk`, plus
+ * bas ; déclaré ICI parce que le gestionnaire de resize juste dessous le touche
+ * aussi, et qu'une variable écrite par un écouteur posé en tête de module se
+ * déclare AVANT lui (leçon n°11 — le typecheck ne voit pas ces zones mortes).
+ *
+ * AUCUN drapeau à démonter, et c'est délibéré : le retour n'est proposé que si
+ * la caméra est restée EXACTEMENT là où le cadrage l'a posée. Toute entrée
+ * manuelle — molette, pan, pincement, glisse d'inertie, un second cadrage
+ * depuis une autre pose — écrit forcément une cible différente et périme donc
+ * le mémo D'ELLE-MÊME : aucun chemin d'entrée n'a à s'en souvenir, il n'y a pas
+ * de sortie à oublier (indicateur DÉRIVÉ par comparaison, doctrine 4.9 ; leçon
+ * n°71 prise à la racine plutôt qu'en multipliant les filets).
+ *
+ * Comparaison sur les CIBLES et non sur la valeur rendue : juste après un
+ * cadrage, `x` est encore en train d'y glisser (lissage 90 ms) — un test sur
+ * `x` ne serait vrai qu'une fraction de seconde, au hasard de la frame.
+ *
+ * Un REBASAGE d'origine (seuil 1e12) décale `tx/ty` sans toucher au mémo, dont
+ * les coordonnées sont dans l'ancien repère : le test échoue, le mémo est
+ * abandonné et `F` refait un cadrage neuf. C'est le sens SÛR de l'échec — jamais
+ * un retour vers une pose qui ne veut plus rien dire.
+ */
+let fitMemo: { fx: number; fy: number; fz: number; tx: number; ty: number; tz: number } | null = null
+
 window.addEventListener('resize', () => {
   camera.setViewport(window.innerWidth, window.innerHeight)
+  // Le SEUL changement d'état qui périme un cadrage sans écrire de cible
+  // différente : la fenêtre a changé de taille, donc la pose d'arrivée du
+  // dernier `F` a été calculée pour une fenêtre qui n'existe plus. Sans cet
+  // oubli, le `F` suivant « reviendrait » à une vue pensée pour l'ancienne —
+  // et surtout ne recadrerait PAS sur la nouvelle, qui est ce qu'on attend.
+  fitMemo = null
 })
 
 const strokes: StrokeRec[] = []
@@ -791,6 +825,29 @@ function syncSelectionBar(): void {
 }
 
 /**
+ * VERROU D'ÉPAISSEUR — déclaré ICI, au-dessus de `tools.install`, et pas avec
+ * ses copines de l'état de trait 60 lignes plus bas : la tranche 12 l'ensemence
+ * dans la sidebar juste après l'installation, et une variable touchée par le
+ * couloir `tools.install → clearSelection` qui serait déclarée plus bas est en
+ * zone morte temporelle. C'est la leçon n°11, trois récidives, que le typecheck
+ * ne voit PAS.
+ */
+let thicknessLock = false
+
+/**
+ * SEUL écrivain du verrou (tranche 12) : la touche `k`, le bouton de la sidebar
+ * et l'action du QuickMenu passent tous par ici. Avant ce point unique,
+ * l'action du QuickMenu mutait la variable EN DIRECT — le jour où un indicateur
+ * existe, ce chemin-là le laisse MENTIR. C'est la divergence latente que le
+ * setter ferme, et la doctrine de la 4.9 : un seul chemin d'écriture, les
+ * reflets suivent.
+ */
+function setThicknessLock(on: boolean): void {
+  thicknessLock = on
+  tools.setThicknessLock(on)
+}
+
+/**
  * Les crochets de la coquille, NOMMÉS pour la même raison que `layerOps`
  * (tranche 4.10) : le QuickMenu doit annuler et rétablir par le chemin qui
  * porte DÉJÀ le verrou de geste et son message, jamais par un `history.undo()`
@@ -835,11 +892,16 @@ const shellHooks: ShellHooks = {
       toast("Terminez le geste pour changer d'outil")
       return false
     },
+    onToggleThickness: () => setThicknessLock(!thicknessLock),
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)
   if (tools.tool !== 'lasso') clearSelection()
 }, shellHooks)
+// Ensemencement de l'indicateur : l'état initial du verrou a UNE source (cette
+// variable), pas deux. Si quelqu'un la met un jour à `true`, le bouton suivra
+// sans qu'on ait à penser à modifier aussi le HTML.
+setThicknessLock(thicknessLock)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
@@ -850,7 +912,7 @@ let drawing = false
 let liveIsErase = false
 /** Trait en cours sous Alpha Lock (capturé au départ). */
 let liveLocked = false
-let thicknessLock = false
+// `thicknessLock` vivait ICI ; remonté au-dessus de `tools.install` (leçon n°11).
 let liveColor: string = currentColor
 let liveBrush: BrushOptions = { size: 6, thinning: 0.35, streamline: 0.35, simulatePressure: true }
 let liveAlpha = 1
@@ -1014,6 +1076,73 @@ const nav = installNavigation(surface, camera, {
   undo: () => history.undo(),
   redo: () => history.redo(),
 })
+
+/** Marge du cadrage : 5 % du plus PETIT côté de la fenêtre, de chaque côté. */
+const FIT_MARGE = 0.05
+
+/**
+ * AJUSTER À L'ÉCRAN (tranche 12). Deuxième appel depuis la pose obtenue =
+ * retour à la pose précédente.
+ *
+ * La bbox se prend sur le DOCUMENT (leçon n°48) : `strokes[]` et leurs bornes
+ * monde `wx0..wy1`, jamais `contentBounds()` du champ de chunks — un trait pas
+ * encore monté (zone froide), verrouillé ou en cours de déplacement n'est PAS
+ * dans le champ, et cadrer sur un état de rendu reviendrait à ignorer une
+ * partie du dessin en fonction de l'endroit où l'on se tient.
+ *
+ * Exclus : les traits `deleted` (ils ne sont gardés que pour l'undo) et les
+ * traits de GOMME, qui ne portent aucune encre — c'est déjà la définition que
+ * le document se donne de lui-même dans son compteur d'encre (`noteInk` n'est
+ * appelé que `if (!s.erase)`). Cadrer sur un coup de gomme encadrerait du vide.
+ */
+function fitToInk(): void {
+  // Nouvelle commande de caméra : la main reprend la main (tranche 11).
+  camera.stopGlide()
+  if (
+    fitMemo !== null &&
+    camera.tx === fitMemo.tx &&
+    camera.ty === fitMemo.ty &&
+    camera.tzoom === fitMemo.tz
+  ) {
+    camera.tx = fitMemo.fx
+    camera.ty = fitMemo.fy
+    camera.tzoom = fitMemo.fz
+    fitMemo = null
+    return
+  }
+  // Calques VISIBLES seulement : l'encre d'un calque à l'œil fermé ne doit pas
+  // tirer le cadrage vers une zone où l'on ne verrait rien. `effVisible` est le
+  // prédicat qui fait foi (Solo prime, œil de groupe compris) — jamais `visible`
+  // lu à la main, qui manquerait ces deux règles.
+  const visibles = new Set<number>()
+  for (const l of stack.layers()) if (stack.effVisible(l)) visibles.add(l.id)
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  // COÛT du balayage, mesuré aux DEUX bouts du domaine (leçon n°58 — une
+  // structure de coût ne se juge pas sur un point) : à `?seed=100000`, le geste
+  // ENTIER coûte 2,4 ms médian (1,8 min, 5,0 max sur 12 passes) ; sur un
+  // document épars il tombe sous le seuil de mesure, comme la branche RETOUR
+  // ci-dessus qui ne balaie rien (0,0 ms au même instrument). C'est un geste
+  // ponctuel, jamais une frame : rien de tout ceci ne tourne par frame.
+  for (const s of strokes) {
+    if (s.deleted || s.erase || !visibles.has(s.layerId)) continue
+    if (s.wx0 < x0) x0 = s.wx0
+    if (s.wy0 < y0) y0 = s.wy0
+    if (s.wx1 > x1) x1 = s.wx1
+    if (s.wy1 > y1) y1 = s.wy1
+  }
+  if (x0 > x1) {
+    // Rien de visible : on ne bouge pas, et on le DIT (une commande muette
+    // laisserait croire au raccourci cassé — règle UX de Reda).
+    toast('Rien à cadrer — aucune encre visible')
+    return
+  }
+  const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
+  camera.fitTo(x0, y0, x1, y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+  fitMemo = { ...depart, tx: camera.tx, ty: camera.ty, tz: camera.tzoom }
+}
 
 // --- historique (undo/redo illimité) ---
 /** Un morceau à créer : ses points bakés + la nature de ses deux bouts. */
@@ -4569,9 +4698,20 @@ const QUICK_ACTIONS: QuickAction[] = [
     id: 'lock',
     label: '⇔ Épaisseur',
     hint: "Verrou d'épaisseur (k)",
-    run: () => {
-      thicknessLock = !thicknessLock
-    },
+    // Par le SETTER, jamais par la variable : c'est ce chemin-là qui faisait
+    // mentir l'indicateur de la sidebar avant la tranche 12.
+    run: () => setThicknessLock(!thicknessLock),
+  },
+  {
+    id: 'fit',
+    label: '⤢ Ajuster',
+    hint: "Ajuster à l'écran (F) — re-taper : vue précédente",
+    // La MÊME fonction que la touche `F` : aucun second chemin (doctrine 4.10,
+    // les 19 actions appellent toutes leur chemin existant). Pas d'`actif` : le
+    // seul cas d'indisponibilité est « aucune encre visible », et `fitToInk` le
+    // NOMME par un toast — mieux qu'un secteur atténué qui ne dirait pas
+    // pourquoi, et sans faire balayer les traits à chaque ouverture du menu.
+    run: () => fitToInk(),
   },
   { id: 'panel-layers', label: '≡ Calques', hint: 'Ouvrir le panneau Calques', run: () => togglePopover('calques') },
   { id: 'panel-colors', label: '◍ Couleurs', hint: 'Ouvrir le sélecteur de couleur', run: () => togglePopover('palette') },
@@ -4712,7 +4852,29 @@ window.addEventListener('keydown', (e) => {
   // raccourcis façon Procreate : L = calques, C = couleurs (verrou → k)
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
   if (e.key === 'c' || e.key === 'C') togglePopover('palette')
-  if (e.key === 'k') thicknessLock = !thicknessLock
+  // `!e.repeat` : une touche MAINTENUE répète son `keydown` à la cadence du
+  // système (~30 Hz). Sur une BASCULE, chaque répétition inverse l'état — le
+  // verrou clignoterait et réécrirait classe et ARIA trente fois par seconde.
+  // Même filtre que `q` vingt lignes plus bas, pour la même raison.
+  if (e.key === 'k' && !e.repeat) setThicknessLock(!thicknessLock)
+  /**
+   * `F` : AJUSTER À L'ÉCRAN (12), et re-taper revient à la vue précédente.
+   *
+   * `!e.repeat` pour la même raison que `k`, en plus cher : maintenue, la
+   * touche ferait osciller la CAMÉRA entre cadrage et retour à 30 Hz, en
+   * repayant à chaque fois le balayage O(n) de la bbox du document.
+   *
+   * REFUSÉ pendant un geste, avec un message — comme `q` et le changement
+   * d'outil. Deux raisons, pas une : un glissement de sélection suit la pointe
+   * en px ÉCRAN, donc déplacer la caméra sous lui décalerait l'encre ; et
+   * `camera.update` est de toute façon GELÉ pendant ces gestes (garde du
+   * ticker), si bien que le cadrage ne s'appliquerait qu'au lâcher — la caméra
+   * sauterait après coup, sans que rien ne le relie au `F` tapé avant.
+   */
+  if ((e.key === 'f' || e.key === 'F') && !e.repeat) {
+    if (gestureActive()) toast('Terminez le geste pour cadrer')
+    else fitToInk()
+  }
   /**
    * `q` : QUICKMENU RADIAL (4.10). La même touche ouvre et ferme.
    *
