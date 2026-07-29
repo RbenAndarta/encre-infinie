@@ -1024,3 +1024,58 @@ tranche, un tap sur N'IMPORTE QUEL bouton pendant un trait le coupait net.
 3. **Ruler Snap n'est PAS dans cette tranche** : voir la note du rapport. Le
    comparatif le rangeait en vague 4, il rejoint la vague 6 avec le reste du
    sous-système d'accrochage — c'est un arbitrage à confirmer.
+
+## Tranche 16 — Divergences de calibrage EP (tranche de VÉRIFICATION)
+
+> **Cette tranche ne change AUCUNE ligne de code, et c'est son résultat.** Elle
+> répond à une question : notre caméra est-elle encore calibrée sur Endless
+> Paper, ou a-t-elle dérivé au fil de quinze tranches ? J'ai mesuré chaque
+> événement de molette contre la formule de `analyse-zoom-endlesspaper.md`
+> plutôt que de relire le code.
+>
+> **Ce qui est EXACT, mesuré** : un cran de souris donne ×1,25 en avant et
+> ×0,75 en arrière ; trois crans donnent **×1,953125**, exactement le chiffre
+> de vérification écrit dans le document de calibrage ; le pincement trackpad
+> léger et moyen suit la formule à la sixième décimale ; la constante de
+> lissage vaut **90,0 ms** (mesurée sur onze pas, pas déduite du code) ; la
+> page elle-même n'est jamais mise à l'échelle. **Le zoom que tu as validé à
+> l'étape 2 n'a pas bougé d'un iota — c'est le point 1 ci-dessous.**
+>
+> **Trois écarts trouvés, aucun corrigé**, parce qu'aucun n'est un bug franc :
+> deux sont des choix documentés, un est un réglage de sensation qui
+> t'appartient. Ils sont dans les points 2 à 4.
+
+1. **LE POINT QUI COMPTE — le zoom n'a pas changé.** Molette sur le canvas,
+   trackpad et souris : ça doit être EXACTEMENT ce que tu connais depuis
+   l'étape 2. Si quoi que ce soit te paraît différent, c'est une régression et
+   je veux le savoir tout de suite — rien n'a été touché, donc rien ne devrait
+   avoir bougé.
+2. **À TRANCHER — le pincement trackpad RAPIDE.** Nous bornons le delta de
+   chaque événement à ±120, ce qu'EP ne fait pas. Sur un pincement lent ou
+   moyen, aucune différence. Sur un pincement **très rapide**, notre zoom est
+   plus sage : ×1,19 par événement là où EP ferait ×1,31, et surtout ×0,81 au
+   dézoom là où EP ferait ×0,53. **Pince aussi vite que tu peux** : est-ce que
+   le zoom te paraît mou, ou bien juste ? Si tu le trouves mou, je retire la
+   borne et tu retrouves la brutalité d'EP. Détail piquant : cette borne avait
+   été écrite « pour lisser les souris à crans », et sur les souris à crans
+   elle ne fait rien du tout — elle n'agit que sur le trackpad, où ce n'était
+   pas l'intention.
+3. **À TRANCHER — un défilement peut être pris pour un cran de souris.** Pour
+   distinguer une molette d'un trackpad, nous regardons la forme du delta
+   (entier, ≥ 100, sans composante horizontale). Un défilement à deux doigts
+   très rapide, parfaitement vertical, peut cocher les trois cases : il
+   **zoome alors au lieu de faire glisser la vue**. Mesuré en laboratoire ; je
+   ne sais pas si ton trackpad produit ce cas. **Si tu as déjà eu un zoom
+   surprise en faisant défiler vite, c'est ça** — dis-le et je durcis la règle.
+   Sinon on n'y touche pas : la source EP ne donne pas sa propre règle, donc
+   je serais en train de deviner.
+4. **À RE-CONFIRMER — la molette au-dessus des panneaux.** Chez EP, la molette
+   est confisquée partout. Chez nous elle fait défiler les panneaux
+   normalement (c'est toi qui l'avais demandé : « simplifier le scroll dans la
+   partie »). Toujours d'accord ?
+5. **Deux divergences que je n'ai PAS touchées et qui ne se sentent pas** : EP
+   a un troisième profil de périphérique dont la règle de sélection n'est pas
+   dans nos sources (l'implémenter serait deviner), et notre conversion des
+   deltas « en lignes » utilise 16 px fixes là où EP calcule la hauteur de
+   ligne — sans effet mesurable, parce que ce cas est de toute façon traité
+   comme un cran.
