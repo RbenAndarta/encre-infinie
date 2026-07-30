@@ -13,7 +13,7 @@ function formatZoom(zoom: number): string {
 
 /** Drapeaux de `gestureActive` (main.ts), dans l'ordre des bits de
  * `DebugFrameInfo.gesture`. */
-const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation']
+const GESTES = ['tracé', 'gomme', 'lasso', 'déplacement', 'transformation', 'cutter']
 
 function formatGesture(mask: number, porteur: number, refus: number): string {
   // Le compteur de refus est CUMULÉ sur la session (jamais remis à zéro) : une

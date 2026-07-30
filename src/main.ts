@@ -87,7 +87,7 @@ import {
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
-import { estOutilSelection, type StrokeRec } from './types'
+import { estOutilCoupe, estOutilSelection, type StrokeRec } from './types'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -666,8 +666,21 @@ const useChunks = !new URLSearchParams(location.search).has('legacy')
 // Pile de calques (vague 3) : chaque calque possède son ChunkField et son
 // conteneur de meshes (zIndex = `order`, PAS l'id — l'empilement fait foi DANS le
 // calque, l'empilement inter-calques prime).
+// ⚠️ SECOND constructeur d'options de tessellation (le premier est
+// `tessOptionsFor`) : celui de la RECUISSON LOD. Les deux doivent s'accorder sur
+// tout ce qui change la GÉOMÉTRIE, sinon la première recuisson défait
+// silencieusement ce que le montage avait fait — c'est exactement ce qui est
+// arrivé à `netCut` au banc du 2026-07-27 (bout de coupe net au montage, arrondi
+// de nouveau après un aller-retour de zoom, leçon n°66). `netCut` est donc
+// dérivé de l'opacité du trait ICI AUSSI, à l'identique.
+// (`minRadius` et `radiusScale` manquent DEPUIS TOUJOURS : divergence
+// pré-existante, hors périmètre de cette tranche. Elle n'atteint PAS `eps`, qui
+// lit `radiusScale` — vérifié plutôt que supposé : un trait à épaisseur
+// VERROUILLÉE n'entre jamais dans le champ de chunks, les cinq sites d'ajout
+// gardent tous `useChunks && !s.thicknessLocked`, donc ce callback ne le voit
+// jamais et le seul constructeur qui le tessellera est `tessOptionsFor`.)
 const stack = new LayerStack(app.renderer, strokes, (s, detail) =>
-  tessellateStroke(s.points, { ...s.brush, detail }),
+  tessellateStroke(s.points, { ...s.brush, detail, netCut: s.alpha >= 1 }),
 )
 const tiles = new TileField(app.renderer, index, strokes, textureFor, {
   order: (layerId) => stack.orderIndex(layerId),
@@ -709,7 +722,14 @@ function tessOptionsFor(s: StrokeRec): BrushOptions {
   // ×10). Appliqué en fin de calcul du rayon, le facteur fait exactement ce
   // que le verrou promet — épaisseur constante à l'écran — et les deux
   // chemins (normal et rayon baké) coïncident au demi-ulp près.
-  return { ...s.brush, minRadius: 0.35, detail, radiusScale: mult }
+  // `netCut` (T20) : le tranchage NET des bouts coupés, réservé à l'encre OPAQUE
+  // (cf. `BrushOptions.netCut` — sur du translucide il coûte une couture claire
+  // à la jonction, mur n°4). Décision de RENDU, dérivée de l'opacité du trait :
+  // elle n'a rien à faire dans `s.brush`, qui est persisté. Les bandes de gomme
+  // naissent à `alpha = 1` (`brushParams`), donc leurs bouts coupés se tranchent
+  // comme l'encre opaque — cohérent : une gomme est opaque par nature, et sa
+  // géométrie ne sert qu'à sculpter la profondeur.
+  return { ...s.brush, minRadius: 0.35, detail, radiusScale: mult, netCut: s.alpha >= 1 }
 }
 
 function layoutStroke(s: StrokeRec): void {
@@ -1123,8 +1143,9 @@ const NUDGE_PX_MAJ = 10
  * PREMIER doigt relâché et `nav.ts` lisait `gestureActive()` déjà faux au
  * second (leçon n°55 : plusieurs gestes concurrents, une seule surface).
  *
- * INVARIANT (tranche 1bis) : il couvre désormais les CINQ drapeaux de
- * `gestureActive`, pas seulement les trois du lasso. `drawing` et `erasing`
+ * INVARIANT (tranche 1bis) : il couvre désormais TOUS les drapeaux de
+ * `gestureActive` (six depuis la lame de la T20), pas seulement les trois du
+ * lasso. `drawing` et `erasing`
  * partaient sans propriétaire, si bien que le filet `window.pointerup` prenait
  * le relâché de N'IMPORTE QUEL doigt sur N'IMPORTE QUEL élément d'interface
  * pour la fin du trait et le TRONQUAIT (mesuré : 9 points au lieu de 17).
@@ -1219,6 +1240,26 @@ let pendingSplitOp: HistoryOp | null = null
  * « où elle est passée ». Et à toute désélection, par `clearSelection`.
  */
 let selLassoWorld: number[] | null = null
+
+/**
+ * OUTIL CUTTER (vague 6, T20) — tracé de la LAME en cours, px ÉCRAN.
+ *
+ * Un geste, une règle : la polyligne tranche au RELÂCHÉ, immédiatement, tout
+ * trait OPAQUE du calque ACTIF qu'elle croise — rien à confirmer. C'est le Knife
+ * d'Illustrator, l'inverse exact du lasso : une LIGNE ouverte qui coupe, pas une
+ * BOUCLE qui prend une région. Refermer automatiquement un trait de coupe (ce
+ * que fait le lasso) trancherait le long d'une arête que personne n'a tracée.
+ *
+ * `cutDownX`/`cutDownY` : l'ancre du posé, dont ⌥ a besoin pour rabattre la
+ * polyligne sur ses deux bouts (coupe en LIGNE DROITE, T21c). Elles ne portent
+ * aucun état à éteindre — deux nombres réécrits à chaque posé.
+ *
+ * Déclarés ICI, en tête de module, pour la raison habituelle (leçon n°11).
+ */
+let cutActive = false
+let cutPts: number[] = []
+let cutDownX = 0
+let cutDownY = 0
 
 /** État d'une TRANSFORMATION de sélection (3E : échelle/rotation), regroupé
  * ICI d'un bloc pour la même raison que le déplacement (leçon n°11 :
@@ -1897,7 +1938,12 @@ function uploadLive(mesh: MeshSimple, geo: StrokeGeometry): void {
 const eraserGfx = new Graphics()
 const lassoGfx = new Graphics()
 const selGfx = new Graphics()
-app.stage.addChild(selGfx, lassoGfx, eraserGfx)
+/** Tracé de la LAME (T20) — Graphics DÉDIÉ : `lassoGfx` porte la frontière de
+ * sélection au REPOS et son mémo d'invariance (`lassoDrawn`) énumère ses cinq
+ * écrivains. Y ajouter un sixième qui vit pendant un geste ferait mentir le
+ * mémo à chaque coup de lame. */
+const cutGfx = new Graphics()
+app.stage.addChild(selGfx, lassoGfx, cutGfx, eraserGfx)
 
 /**
  * MÉMO DE LA FRONTIÈRE (vague 6, tranche 2a) — ce que `lassoGfx` contient
@@ -2487,11 +2533,15 @@ function cancelStroke(): void {
  * n°11 ; le contrôle est ici, pas dans le typecheck).
  */
 function gestureActive(): boolean {
-  return drawing || erasing || lassoActive || movingSel || xforming
+  return drawing || erasing || lassoActive || cutActive || movingSel || xforming
 }
 
 const nav = installNavigation(surface, camera, {
-  isDrawing: () => drawing || erasing || lassoActive || movingSel,
+  // `cutActive` en fait partie : `cutPts` est en px ÉCRAN et n'est converti en
+  // monde qu'au RELÂCHÉ, avec l'état caméra de FIN. Une molette pendant la coupe
+  // rendrait donc faux tous les points antérieurs — la lame trancherait le long
+  // d'un chemin que personne n'a tracé. Même donnée, même raison que `lassoPts`.
+  isDrawing: () => drawing || erasing || lassoActive || cutActive || movingSel,
   cancelStroke,
   gestureActive,
   undo: () => history.undo(),
@@ -3598,6 +3648,151 @@ function gardeTrace(arc: number, rayon: number): void {
   gardeAnneau.push({ arc: +arc.toFixed(4), rayon: +rayon.toFixed(4), refuse: !(arc > rayon) })
 }
 
+/**
+ * Croisements d'un segment avec une polyligne OUVERTE — la lame du CUTTER (T20).
+ *
+ * Jumelle de `segPolyCrossings`, à UNE différence qui est tout l'outil : la
+ * boucle part de `i = 1` au lieu de refermer (`j = m - 1`). Un lasso est une
+ * boucle, son arête de fermeture est une vraie frontière ; une ligne de coupe
+ * n'en est pas une, et lui en inventer une trancherait les traits le long d'un
+ * segment que personne n'a tracé, entre le départ et l'arrivée du geste.
+ *
+ * Même tampon `segTs` et même epsilon `t` que la jumelle, donc les deux outils
+ * décident d'un croisement dans exactement la même arithmétique. Ce que
+ * l'epsilon fait EXACTEMENT, dit tel quel (leçon n°60) : un croisement tombant
+ * pile sur un sommet du TRAIT est exclu des deux segments adjacents, donc la
+ * coupe y est ABANDONNÉE.
+ *
+ * MESURÉ au banc de la T20, parce que « inatteignable à la main » était une
+ * affirmation et pas un chiffre (leçon n°58) : la fenêtre vaut exactement
+ * 1e-7 × la longueur du segment, soit **2,60 × 10⁻⁶ px écran** sur un segment de
+ * 26,04 px — dernier échec à 2,6038064e-6, premier succès à 2,6038086e-6, par
+ * bissection. Elle est donc hors d'atteinte d'une main, mais PAS d'un banc, et
+ * le banc l'a rencontrée : sur un tracé BAKÉ (tout morceau issu d'une coupe
+ * précédente), les sommets du DOCUMENT sont aussi ceux de la GÉOMÉTRIE, si bien
+ * qu'une lame dont la visée est re-dérivée d'un sommet tombe dessus au bit près.
+ * Sur un trait neuf, `bakeRadius` re-dérive la ligne centrale et le cas ne se
+ * présente jamais (17 visées de sommet sur 17 ont coupé). Comportement HÉRITÉ,
+ * pas introduit : `segPolyCrossings` a la même règle et la même exposition.
+ *
+ * Asymétrie du même ordre côté LIGNE : `u ∈ [0, 1)` est
+ * juste pour un polygone FERMÉ (tout sommet appartient à une arête) ; sur une
+ * polyligne OUVERTE le dernier sommet n'appartient à aucune, si bien qu'une
+ * coupe qui se TERMINE pile sur un trait ne le coupe pas, là où une coupe qui en
+ * PART le coupe.
+ */
+function segLineCrossings(ax: number, ay: number, bx: number, by: number, line: number[]): number {
+  let n = 0
+  const rx = bx - ax
+  const ry = by - ay
+  const m = line.length / 2
+  for (let i = 1; i < m; i++) {
+    const cx = line[(i - 1) * 2]!
+    const cy = line[(i - 1) * 2 + 1]!
+    const sx = line[i * 2]! - cx
+    const sy = line[i * 2 + 1]! - cy
+    const denom = rx * sy - ry * sx
+    if (denom === 0) continue // parallèle
+    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
+    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
+    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) {
+      // INSERTION triée, pour la même raison que la jumelle : ni tableau ni
+      // closure de comparaison alloués sur un chemin qui tourne par segment de
+      // tracé, pour chaque candidat, au relâché de la lame.
+      let k = n++
+      while (k > 0 && segTs[k - 1]! > t) {
+        segTs[k] = segTs[k - 1]!
+        k--
+      }
+      segTs[k] = t
+    }
+  }
+  return n
+}
+
+/**
+ * Tranche une polyligne BAKÉE (triplets x, y, RAYON) à CHAQUE croisement avec la
+ * lame, dans le repère local du trait.
+ *
+ * Aucune notion de dedans/dehors, contrairement au lasso : tous les morceaux
+ * sont gardés, à égalité. Le point de coupure est PARTAGÉ — il termine un
+ * morceau et démarre le suivant — sinon chaque coupure laisserait un trou de la
+ * largeur du trait (même règle que `clipBakedByPoly` et que les Ciseaux). Le
+ * rayon y est INTERPOLÉ, ce qui est exactement la grandeur à interpoler depuis
+ * le bakage : c'est ce qui garantit que couper ne déforme pas (leçon n°59).
+ */
+function cutBakedByLine(baked: Float32Array, lineLocal: number[]): SplitPiece[] {
+  const n = baked.length / 3
+  const pieces: SplitPiece[] = []
+  if (n < 2) return pieces
+  let run: number[] = [baked[0]!, baked[1]!, baked[2]!]
+  let capStart = true // le 1er morceau démarre à la vraie extrémité du tracé
+  for (let i = 1; i < n; i++) {
+    const ax = baked[(i - 1) * 3]!
+    const ay = baked[(i - 1) * 3 + 1]!
+    const ar = baked[(i - 1) * 3 + 2]!
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    const br = baked[i * 3 + 2]!
+    // `segTs` est le tampon partagé, lu tout de suite après l'appel qui l'a
+    // rempli — comme dans `clipBakedByPoly`, et jamais à cheval sur deux appels.
+    const nc = segLineCrossings(ax, ay, bx, by, lineLocal)
+    for (let c = 0; c < nc; c++) {
+      const t = segTs[c]!
+      const cx = ax + (bx - ax) * t
+      const cy = ay + (by - ay) * t
+      const cr = ar + (br - ar) * t
+      run.push(cx, cy, cr)
+      if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: false })
+      run = [cx, cy, cr]
+      capStart = false
+    }
+    run.push(bx, by, br)
+  }
+  if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: true })
+  return pieces
+}
+
+/**
+ * LE GARDE D'ARC (2bis) APPLIQUÉ À LA LAME — même grandeur, même seuil, même
+ * `gardeTrace`, quantificateur différent et c'est le seul point à décider.
+ *
+ * `decoupeUtile` demande « AU MOINS UN tronçon extérieur retire-t-il quelque
+ * chose de visible ? » parce que le lasso JETTE l'extérieur. La lame, elle, ne
+ * jette rien : chaque morceau naît. La question devient donc « CHAQUE morceau
+ * vaut-il un trait de plus dans le document ? », et c'est exactement celle que
+ * les Ciseaux posent à leurs deux côtés (`couperAuxCiseaux`). Un morceau plus
+ * court que le rayon posé à son bout coupé est intégralement recouvert par ce
+ * disque : le produire ne changerait pas un pixel et créerait du churn — le
+ * défaut que la 2bis a appris à refuser, mur n°12.
+ *
+ * Refuser UN morceau, c'est refuser toute la coupe de CE trait : on ne fusionne
+ * pas la lamelle dans son voisin (ce serait une seconde géométrie, donc une
+ * seconde vérité) et on ne la laisse pas naître. Le trait reste entier, la lame
+ * passe au candidat suivant.
+ *
+ * Le seuil est le rayon du bout COUPÉ, jamais celui d'une vraie extrémité, pour
+ * la raison écrite dans `decoupeUtile` : le fuseau y fait tomber le rayon à
+ * zéro, et un seuil qui s'annule est un seuil qui n'existe pas.
+ */
+function morceauxUtiles(pieces: SplitPiece[]): boolean {
+  let ok = true
+  for (const p of pieces) {
+    const pts = p.points
+    if (pts.length < 6) continue
+    let arc = 0
+    for (let i = 3; i < pts.length; i += 3) {
+      arc += Math.hypot(pts[i]! - pts[i - 3]!, pts[i + 1]! - pts[i - 2]!)
+    }
+    let seuil = 0
+    if (!p.capStart && pts[2]! > seuil) seuil = pts[2]!
+    if (!p.capEnd && pts[pts.length - 1]! > seuil) seuil = pts[pts.length - 1]!
+    gardeTrace(arc, seuil)
+    if (!(arc > seuil)) ok = false
+  }
+  return ok
+}
+
 function selectionCandidates(poly: number[]): StrokeRec[] {
   if (!useChunks) return mounted
   // Mode chunké : pas de liste « mounted » — candidats via l'index spatial
@@ -4143,6 +4338,355 @@ function coupeApres(
   out[2] = cr
   out.set(baked.subarray(seg * 3), 3)
   return out
+}
+
+// ————————————— CUTTER : une ligne = autant de coupures (T20) —————————————
+
+/** Plafond de candidats EXAMINÉS par les chemins de MESSAGE de la lame (autres
+ * calques, translucides épargnés). Ils ne servent jamais à couper — seulement à
+ * nommer ce qui n'a pas été coupé — donc ils se bornent : un geste qui explique
+ * pourquoi il n'a rien fait ne peut pas geler en le faisant. Au relâché
+ * seulement, et jamais deux fois le même candidat. */
+const LAME_EXAM_MAX = 300
+
+/**
+ * Bilan du DERNIER coup de lame, pour le banc et pour le gate (`__encre.lame()`).
+ * Écrit une fois par relâché, jamais par frame ni par `pointermove` : c'est le
+ * même régime que `gardeAnneau`. Les comptes sont ceux du geste seul.
+ */
+let lameBilan = {
+  sommets: 0,
+  /** Traits effectivement tranchés (= groupes d'historique). */
+  traits: 0,
+  /** Morceaux produits, toutes coupures confondues. */
+  morceaux: 0,
+  /** Candidats du calque actif ÉPARGNÉS parce que translucides (mur n°4). */
+  translucides: 0,
+  /** Candidats du calque actif épargnés parce que verrouillés (T15). */
+  verrouilles: 0,
+  /** Coupes REFUSÉES par le garde d'arc de la 2bis (lamelle invisible). */
+  lamelles: 0,
+  /** Candidats retenus sur d'AUTRES calques (bbox seule, hors portée). */
+  autresCalques: 0,
+}
+
+/**
+ * LE CUTTER — la lame tranche tout ce que sa ligne croise, au RELÂCHÉ, en une
+ * fois. C'est le Knife d'Illustrator, là où les Ciseaux d'à côté sont son
+ * Scissors : une LIGNE contre un POINT. La primitive est la même
+ * (`splitStroke`), les embouts de coupure, l'`order` partagé et l'op `split`
+ * bit-exacte s'héritent sans une ligne.
+ *
+ * Pas de découpe DIFFÉRÉE ici, et ce n'est pas une exception au point 7 de
+ * moteur-ordre : l'utilisateur a DEMANDÉ la coupe, il ne l'a pas seulement
+ * désignée. C'est le geste, pas la sélection, qui mute.
+ *
+ * PORTÉE : le calque ACTIF seul, comme le dessin et la gomme — on ne tranche
+ * que ce sur quoi on travaille (décision Reda, 2026-07-27). Le lasso, lui, porte
+ * sur le groupe Primary+Secondary parce qu'il sert à TRANSFORMER, pas à modifier
+ * de la matière. Ce qui rend cette portée tenable, c'est que l'échec la NOMME :
+ * une lame qui traverse de l'encre bien visible sans la couper doit dire
+ * pourquoi, sinon c'est le silence de la leçon n°64.
+ *
+ * CE QUE CES MESSAGES COÛTENT, dit exactement (leçon n°60 — le commentaire ne
+ * doit pas embellir) : le test de croisement des AUTRES calques ne se paie QUE
+ * sur le chemin d'échec, où il vaut zéro sur le chemin nominal ; celui des
+ * TRANSLUCIDES épargnés se paie aussi quand la coupe a RÉUSSI par ailleurs,
+ * parce que le mot doit sortir dans les deux cas — sinon un geste qui traverse
+ * un surligneur et un trait opaque ne couperait que le second et la lame
+ * paraîtrait capricieuse. Les deux sont bornés à `LAME_EXAM_MAX` candidats, ne
+ * s'exécutent qu'au RELÂCHÉ, et sortent au premier croisement trouvé : le cas
+ * courant est UN `bakeRadius`, le pire cas 300.
+ *
+ * Un seul pas d'undo pour tout le geste (op `split`, celle du lasso).
+ */
+function performCut(line: number[]): void {
+  if (line.length < 4) return
+  const activeId = stack.activeId
+  // Le BILAN du coup de lame, écrit une fois au relâché (`__encre.lame()`). Une
+  // coupe réussie est invisible et une coupe ratée aussi : sans lecture
+  // chiffrée, « la lame n'a pas marché » resterait indécidable entre la portée,
+  // le garde d'arc, le translucide et un vrai bug — c'est la leçon n°64
+  // appliquée avant le doute (n°81), et c'est ce que le banc interroge au lieu
+  // de lire un toast. Réinitialisé ICI : chaque geste répond pour lui seul.
+  lameBilan = {
+    sommets: line.length / 2,
+    traits: 0,
+    morceaux: 0,
+    translucides: 0,
+    verrouilles: 0,
+    lamelles: 0,
+    autresCalques: 0,
+  }
+  // Calque actif invisible autrement qu'à l'œil : `pointerdown` garde déjà le
+  // cas de la case décochée (et sort du Solo tout seul), mais pas l'opacité à 0
+  // ni l'écrêtage sur une base masquée — `alphaOf` couvre les quatre portes.
+  // Trancher de l'encre que personne ne voit, c'est muter le document en
+  // silence : règle UX de Reda, jamais d'état sans indicateur.
+  if (stack.alphaOf(activeId) <= 0) {
+    toast('Calque actif invisible (opacité 0 ou masque de découpe) — rien à trancher')
+    return
+  }
+  let lx0 = Infinity
+  let ly0 = Infinity
+  let lx1 = -Infinity
+  let ly1 = -Infinity
+  for (let i = 0; i < line.length; i += 2) {
+    if (line[i]! < lx0) lx0 = line[i]!
+    if (line[i]! > lx1) lx1 = line[i]!
+    if (line[i + 1]! < ly0) ly0 = line[i + 1]!
+    if (line[i + 1]! > ly1) ly1 = line[i + 1]!
+  }
+  const groups: { origId: number; pieceIds: number[] }[] = []
+  /** Ce que la passe 1 a DÉCIDÉ de trancher — la mutation n'a lieu qu'ensuite
+   * (cf. le commentaire des deux passes, plus bas). Borné par le nombre de
+   * traits réellement croisés, pas par celui des candidats. */
+  const aTrancher: { s: StrokeRec; pieces: SplitPiece[] }[] = []
+  /** Candidats retenus PAR RÉFÉRENCE (aucun calcul) pour pouvoir expliquer, et
+   * seulement pour ça : leur test de croisement se paie plus bas, borné. */
+  const autresCalques: StrokeRec[] = []
+  const translucides: StrokeRec[] = []
+  let verrouilles = 0
+  let lamelles = 0
+  for (const s of selectionCandidates(line).slice()) {
+    if (s.deleted) continue
+    if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à trancher
+    const n = s.points.length / 3
+    if (n < 2) continue
+    // Rejet par bbox ÉCRAN d'abord : hors de la bbox de la ligne ⇒ aucun
+    // croisement possible. C'est une implication, pas une heuristique — même
+    // précaution de coût que le lasso, ce balayage voit tous les candidats.
+    const sc = camera.zoom / s.drawZoom
+    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
+    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    let bx0 = Infinity
+    let by0 = Infinity
+    let bx1 = -Infinity
+    let by1 = -Infinity
+    for (let i = 0; i < n; i++) {
+      const px = osx + s.points[i * 3]! * sc
+      const py = osy + s.points[i * 3 + 1]! * sc
+      if (px < bx0) bx0 = px
+      if (px > bx1) bx1 = px
+      if (py < by0) by0 = py
+      if (py > by1) by1 = py
+    }
+    if (bx1 < lx0 || bx0 > lx1 || by1 < ly0 || by0 > ly1) continue
+    // PORTÉE : le calque ACTIF seul. Un trait d'ailleurs n'est pas tranché, mais
+    // il est RETENU — s'il s'avère traversé et que la lame n'a rien coupé, c'est
+    // lui la réponse à donner. Les bandes de gomme en sont exclues : on ne peut
+    // pas s'excuser de ne pas avoir coupé ce que personne ne voit.
+    if (s.layerId !== activeId) {
+      if (!s.erase && stack.alphaOf(s.layerId) > 0) autresCalques.push(s)
+      continue
+    }
+    // VERROUILLÉ (T15) : hors d'atteinte de toute désignation, la lame comprise.
+    // Compté, parce qu'un verrou dont l'effet est le silence est un verrou dont
+    // on ne sait pas s'il a agi.
+    if (estVerrouille(s)) {
+      verrouilles++
+      continue
+    }
+    /**
+     * ENCRE TRANSLUCIDE : la lame la REFUSE, et elle le DIT (mur n°4).
+     *
+     * Le tranchage net ouvre une couture claire sur du translucide — 1 264 px
+     * contre 155, trois variantes mesurées, aucune ne referme (leçon n°68).
+     * `netCut` restreint donc déjà le gain à son domaine prouvé, mais un
+     * surligneur coupé SANS tranchage garderait ses bouts arrondis : la lame
+     * rendrait une coupe molle là où elle promet une coupe nette. Plutôt que de
+     * livrer deux qualités sous le même geste, on épargne le trait et on nomme
+     * l'arbitrage qui manque. Les bandes de gomme sont opaques par nature
+     * (`brushParams` rend `alpha: 1`) et ne passent donc jamais par ici.
+     */
+    if (!s.erase && s.alpha < 1) {
+      translucides.push(s)
+      continue
+    }
+    const lineLocal = polyToStrokeLocal(s, line)
+    const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal)
+    // Moins de 2 morceaux = la ligne n'a rien tranché (elle frôle, ou elle croise
+    // hors de la matière). Remplacer le trait par une copie de lui-même coûterait
+    // des ids neufs, un pas d'undo et une écriture disque pour RIEN.
+    if (pieces.length < 2) continue
+    // Le garde d'arc de la 2bis, même primitive et même anneau de trace
+    // (`__encre.decoupeGarde()` voit donc les décisions de la lame comme celles
+    // du lasso et des Ciseaux).
+    if (!morceauxUtiles(pieces)) {
+      lamelles++
+      continue
+    }
+    aTrancher.push({ s, pieces })
+  }
+  /**
+   * DEUX PASSES, et la frontière entre elles est ce qui rend le raté INOFFENSIF.
+   *
+   * La passe 1 ci-dessus DÉCIDE sans rien muter ; celle-ci applique. Sans cette
+   * séparation, `clearSelection` devrait tomber avant qu'on sache s'il y a
+   * quelque chose à couper — et une lame qui rate viderait la sélection, ce que
+   * la branche du `pointerdown` refuse justement de faire (doctrine des Ciseaux,
+   * T10 : la sélection d'un outil de coupe est le RÉSULTAT de sa dernière
+   * coupe). C'est aussi l'ordre de `couperAuxCiseaux` : décider, puis vider,
+   * puis muter.
+   *
+   * Et `clearSelection` DOIT précéder la mutation : ses aperçus de découpe en
+   * attente (`pendingSplits`) référencent des parents dont l'un est peut-être
+   * celui qu'on tranche, et sa boîte encadre un état qui va changer.
+   * `cancelPendingSplits` remet ces parents au champ, sans fondu.
+   */
+  if (aTrancher.length > 0) clearSelection()
+  for (const { s, pieces } of aTrancher) {
+    const pieceIds = splitStroke(s, pieces)
+    if (pieceIds.length === 0) continue
+    groups.push({ origId: s.id, pieceIds })
+  }
+  lameBilan.traits = groups.length
+  lameBilan.morceaux = groups.reduce((t, g) => t + g.pieceIds.length, 0)
+  lameBilan.translucides = translucides.length
+  lameBilan.verrouilles = verrouilles
+  lameBilan.lamelles = lamelles
+  lameBilan.autresCalques = autresCalques.length
+  if (groups.length === 0) {
+    /**
+     * LE GESTE RÉPOND TOUJOURS, y compris quand il ne fait rien : une coupe
+     * réussie comme une coupe manquée sont toutes deux invisibles, et c'est ce
+     * silence-là qui a coûté deux sessions (leçon n°64).
+     *
+     * C'est ici, et seulement ici, qu'on paie le test de croisement — et il est
+     * DOUBLEMENT borné, parce que ce chemin n'est pas gratuit : chaque candidat
+     * coûte un `bakeRadius` et un `polyToStrokeLocal` (deux allocations) puis un
+     * balayage segments × sommets de la lame. Sur une planche dense, la bbox
+     * d'une lame diagonale retient des milliers de candidats — 57 ms pour 5 000,
+     * 214 ms pour 20 000 (mesuré sur la branche d'origine). Or c'est le geste
+     * RATÉ, celui de quelqu'un qui cherche déjà pourquoi rien ne se passe : il ne
+     * peut pas geler en plus. On s'arrête donc à DEUX traits trouvés (le pluriel
+     * est acquis, compter au-delà ne change pas un mot) et à `LAME_EXAM_MAX`
+     * candidats examinés — plafond tombé, on sert le message GÉNÉRIQUE, qui reste
+     * vrai et n'affirme rien sur les autres calques. Jamais de troncature
+     * silencieuse : la console garde la trace chiffrée.
+     */
+    let horsCalque = 0
+    let examines = 0
+    for (const s of autresCalques) {
+      if (horsCalque >= 2 || examines >= LAME_EXAM_MAX) break
+      examines++
+      if (bakedCroiseLame(s, line)) horsCalque++
+    }
+    const tronque = autresCalques.length > examines
+    if (tronque) {
+      console.warn(
+        `[encre] cutter : ${autresCalques.length - examines} candidats d'autres calques NON examinés (plafond ${LAME_EXAM_MAX}, ${horsCalque} croisement(s) trouvé(s))`,
+      )
+    }
+    // ORDRE DES CAUSES : de la plus SPÉCIFIQUE à la plus générale, parce qu'un
+    // message qui nomme la vraie raison vaut mieux qu'un message vrai. Le
+    // translucide passe devant : lui, on l'a bel et bien vu sur le calque actif.
+    if (translucides.length > 0 && lameCroiseUn(translucides, line)) {
+      toast('Les traits translucides ne se tranchent pas net — arbitrage en attente')
+    } else if (lamelles > 0) {
+      toast('Trop près du bout pour trancher — la lame ne détacherait rien de visible')
+    } else if (horsCalque > 0) {
+      toast(
+        `Rien de tranché — ${horsCalque >= 2 ? 'des traits traversés sont' : tronque ? 'au moins un trait traversé est' : 'un trait traversé est'} sur un autre calque : la lame ne coupe que le calque actif`,
+      )
+    } else if (verrouilles > 0) {
+      toast(
+        `Rien de tranché — ${nTraits(verrouilles)} verrouillé${verrouilles > 1 ? 's' : ''} sur le trajet de la lame`,
+      )
+    } else {
+      toast('Rien de tranché — la lame doit traverser un trait du calque ACTIF de part en part')
+    }
+    return
+  }
+  history.push({ type: 'split', groups })
+  persist.schedulePending()
+  camera.dirty = true
+  /**
+   * LE SUCCÈS SE VOIT, ET IL RESTE VISIBLE (décision Reda du 2026-07-28 :
+   * l'éclair de 600 ms est MORT — il passait trop vite pour être lu, et sa
+   * signalétique était une troisième langue visuelle avec ses propres sorties à
+   * câbler). Le signal, c'est la SÉLECTION : les morceaux sont teintés par la
+   * T1, la boîte de transform apparaît dessus, la barre de sélection les sert.
+   * On voit CE QUI a été coupé, et c'est manipulable — comme le couteau
+   * d'Illustrator, qui laisse sélectionnés les tracés issus de la coupe.
+   *
+   * Aucun état nouveau, donc aucune SORTIE nouvelle à câbler (leçon n°49) :
+   * Échap, ⌘Z, changement d'outil, clic ailleurs et le coup de lame suivant
+   * défont tout par les portes déjà en place. C'est le principal mérite de
+   * réutiliser la sélection plutôt que d'inventer un signal.
+   *
+   * Le chemin est LITTÉRALEMENT celui des Ciseaux (`couperAuxCiseaux`) : mêmes
+   * quatre lignes, dans le même ordre. Les bandes de gomme entrent dans la
+   * sélection sans jamais se teinter (`tintSelected` court-circuite) — leçon
+   * n°53 : elles sculptent l'encre, les déplacer sans elles décollerait le trou.
+   */
+  const ids = groups.flatMap((g) => g.pieceIds)
+  for (const id of ids) tintSelected(strokes[id]!)
+  selOriginal.clear()
+  for (const sel of selected) selOriginal.set(sel.id, snapshotGeom(sel))
+  syncSelectionBar()
+  // Trancher UNIQUEMENT des bandes de gomme mute le document (ids neufs, un pas
+  // d'undo) sans changer un pixel : sans ce mot, le geste redeviendrait
+  // exactement le silence que cette tranche existe pour tuer.
+  const visibles = ids.filter((id) => !strokes[id]!.erase)
+  if (visibles.length === 0) {
+    toast('Seules des bandes de gomme ont été tranchées — rien de visible n’a changé')
+  } else {
+    toast(
+      `${nTraits(groups.length)} tranché${groups.length > 1 ? 's' : ''} — ${ids.length} morceaux`,
+    )
+  }
+  // Le translucide épargné se dit MÊME quand la coupe a réussi par ailleurs :
+  // sinon un geste qui traverse un surligneur et un trait opaque ne couperait
+  // que le second, et l'utilisateur croirait la lame capricieuse.
+  if (translucides.length > 0 && lameCroiseUn(translucides, line)) {
+    toast('Les traits translucides ne se tranchent pas net — arbitrage en attente')
+  }
+}
+
+/**
+ * La lame croise-t-elle la ligne centrale de ce tracé ? Autrement dit :
+ * `cutBakedByLine` en produirait-il au moins deux morceaux ?
+ *
+ * Écrit en APPELANT le même `segLineCrossings` que la découpe réelle, et non en
+ * recopiant son prédicat : deux implémentations d'une même règle finissent
+ * toujours par diverger (leçon n°60), et celle-ci sert à AFFIRMER à
+ * l'utilisateur qu'un trait a été traversé. Un croisement suffit — il produit
+ * toujours deux morceaux, le point de coupure terminant l'un et démarrant
+ * l'autre — donc on sort au premier trouvé.
+ *
+ * Ne sert QU'aux messages : jamais sur le chemin nominal, où la découpe
+ * elle-même est la réponse.
+ */
+function bakedCroiseLame(s: StrokeRec, line: number[]): boolean {
+  const baked = bakeRadius(s.points, s.brush)
+  const lineLocal = polyToStrokeLocal(s, line)
+  const n = baked.length / 3
+  for (let i = 1; i < n; i++) {
+    if (
+      segLineCrossings(
+        baked[(i - 1) * 3]!,
+        baked[(i - 1) * 3 + 1]!,
+        baked[i * 3]!,
+        baked[i * 3 + 1]!,
+        lineLocal,
+      ) > 0
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Au moins un de ces traits est-il RÉELLEMENT traversé par la lame ? Borné au
+ * même plafond que le chemin d'échec, et arrêté au premier trouvé : la question
+ * posée est « faut-il le dire ? », pas « combien ». Une bbox qui se recouvre ne
+ * suffit pas — un message qui parle d'un surligneur que la lame a seulement
+ * frôlé serait un message faux. */
+function lameCroiseUn(cands: StrokeRec[], line: number[]): boolean {
+  const fin = Math.min(cands.length, LAME_EXAM_MAX)
+  for (let i = 0; i < fin; i++) if (bakedCroiseLame(cands[i]!, line)) return true
+  return false
 }
 
 // ——————————————— JOIN : recoller deux morceaux (T11, ⌘J) ———————————————
@@ -8606,7 +9150,9 @@ surface.addEventListener('pointerdown', (e) => {
    *    la boîte vivait dans la seule branche du lasso, si bien qu'un outil de
    *    sélection ajouté à côté (la lame de la tranche 20) obligeait à CHANGER
    *    D'OUTIL pour manipuler ce qu'il venait de produire. Sous-ordre interne :
-   *    poignée → intérieur (déplacement) → tracé (lasso) / clic (T3) ;
+   *    poignée → intérieur (déplacement) → Ciseaux (T10) → lame (T20) → tracé
+   *    (lasso) / clic (T3). La lame a bien pris sa place réservée sans qu'on
+   *    touche au hit-test de la boîte : le mur n°11 était payé d'avance ;
    * 5. **brosses et gomme pixel** (dessous) : aucun hit-test, aucune requête
    *    d'index, rien de ce qui précède ne s'exécute pour elles. Dessiner reste
    *    dessiner — c'est le premier interdit du chemin pointeur→pixel, et c'est
@@ -8619,7 +9165,9 @@ surface.addEventListener('pointerdown', (e) => {
     // propriétaire, remettait à zéro `moveTotal*`/`moveIds`, et le pas `move`
     // du lâcher SOUS-DÉCLARAIT le déplacement déjà appliqué : ⌘Z laissait la
     // sélection décalée. Elle est remontée en tête du handler en 1ter, avec la
-    // même condition mot pour mot, pour couvrir les cinq gestes.)
+    // même condition mot pour mot, pour couvrir TOUS les gestes — six depuis la
+    // lame de la T20, et sans une ligne de plus : la condition interroge
+    // `gestureActive()`, pas une liste.)
     //
     // Un NOUVEAU geste n'hérite jamais de l'intention de fusion d'un geste
     // précédent : sa découpe est déjà dans la pile (poussée à la mutation),
@@ -8698,20 +9246,21 @@ surface.addEventListener('pointerdown', (e) => {
       const m = 8 / camera.zoom
       /**
        * L'INTÉRIEUR de la boîte ne DÉPLACE PAS quand le posé DÉSIGNE — mode
-       * Automatic (T6) et Ciseaux (T10). Les poignées, elles, répondent toujours
-       * (elles sont sur le bord, et ce sont elles qui portent l'échelle et la
-       * rotation).
+       * Automatic (T6), Ciseaux (T10) et lame (T20). Les poignées, elles,
+       * répondent toujours (elles sont sur le bord, et ce sont elles qui portent
+       * l'échelle et la rotation).
        *
-       * Sans cette exception, chacun des deux se rendrait injoignable tout seul :
+       * Sans cette exception, chacun des trois se rendrait injoignable tout seul :
        * une sélection par couleur couvre couramment tout l'écran, et sa boîte
-       * avec ; et les ciseaux, qui SÉLECTIONNENT les deux morceaux qu'ils
-       * viennent de produire, ne pourraient plus jamais recouper à l'intérieur
-       * de leur propre résultat — c'est-à-dire à l'endroit exact où l'on coupe
-       * une seconde fois. C'est le mur n°11 du plan de vague (« la branche qui
+       * avec ; et les ciseaux comme la lame, qui SÉLECTIONNENT ce qu'ils viennent
+       * de produire, ne pourraient plus jamais recouper à l'intérieur de leur
+       * propre résultat — c'est-à-dire à l'endroit exact où l'on coupe une
+       * seconde fois. C'est le mur n°11 du plan de vague (« la branche qui
        * précède capte tout »), pris à l'endroit. Le déplacement reste accessible
        * aux flèches, et aux autres modes.
        */
-      const poseDesigne = lassoMode === 'auto' || tools.tool === 'scissors'
+      const poseDesigne =
+        lassoMode === 'auto' || tools.tool === 'scissors' || tools.tool === 'cut'
       if (!poseDesigne && wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
         // Le geste est ARMÉ, pas commencé : un clic sans le moindre glissement
         // ne doit RIEN muter (ni découpe, ni sortie du champ, ni pas d'undo) —
@@ -8741,21 +9290,20 @@ surface.addEventListener('pointerdown', (e) => {
        * sélection déjà vidée. Le tap qui remplace vraiment le chemin, lui, vide
        * la sélection un événement plus tard, par `appliquerChemin`.
        */
-      // Les CISEAUX ne vident pas la sélection en tombant à côté (T10) : leur
-      // sélection n'est pas une intention de l'utilisateur, c'est le RÉSULTAT
-      // de leur dernière coupe — la détruire parce qu'on a raté sa visée
-      // n'apporte rien et fait perdre de vue ce qu'on venait de produire. Ils
-      // la vident quand ils COUPENT (`couperAuxCiseaux`, avant de muter), et
-      // c'est le seul cas où elle a cessé d'être vraie. Mesuré au banc : sans
-      // cette exception, un clic dans le vide sous les ciseaux ramenait la
-      // sélection de 2 à 0.
-      if (chemin === null && tools.tool !== 'scissors') clearSelection()
+      // Les OUTILS QUI COUPENT ne vident pas la sélection en tombant à côté
+      // (T10 pour les Ciseaux, T20 pour la lame) : leur sélection n'est pas une
+      // intention de l'utilisateur, c'est le RÉSULTAT de leur dernière coupe —
+      // la détruire parce qu'on a raté sa visée n'apporte rien et fait perdre de
+      // vue ce qu'on venait de produire. Ils la vident quand ils COUPENT
+      // (`couperAuxCiseaux` et `performCut`, avant de muter), et c'est le seul
+      // cas où elle a cessé d'être vraie. Mesuré au banc : sans cette exception,
+      // un clic dans le vide sous les ciseaux ramenait la sélection de 2 à 0.
+      if (chemin === null && !estOutilCoupe(tools.tool)) clearSelection()
     }
     /**
      * CISEAUX (T10) : ni poignée, ni intérieur de boîte — le posé COUPE, tout de
      * suite, et rien ne suit. C'est ici que le second outil de sélection pose son
-     * sous-test, à l'endroit annoncé par le commentaire d'ordre ci-dessus ; la
-     * lame de la tranche 20 posera le sien à côté.
+     * sous-test, à l'endroit annoncé par le commentaire d'ordre ci-dessus.
      *
      * Aucun drapeau de geste n'est levé : il n'y a pas de geste, il y a un acte.
      * `gesturePointer`, posé en tête de branche, retombe tout seul au relâché
@@ -8763,6 +9311,24 @@ surface.addEventListener('pointerdown', (e) => {
      */
     if (tools.tool === 'scissors') {
       couperAuxCiseaux(e.clientX, e.clientY)
+      return
+    }
+    /**
+     * CUTTER (T20), la place réservée par le commentaire d'ordre ci-dessus.
+     *
+     * Lui, contrairement aux Ciseaux, est un GESTE : il trace avant de trancher,
+     * et il lève donc son drapeau. La coupe a lieu au RELÂCHÉ et là seulement —
+     * un geste destructif dont on n'a pas vu la fin ne mute rien (cf.
+     * `abortGestures`).
+     */
+    if (tools.tool === 'cut') {
+      cutActive = true
+      cutPts = [e.clientX, e.clientY]
+      // Ancre de la coupe DROITE (⌥) : ⌥ ne peut pas être lu au posé (alt+clic
+      // est la pipette, elle a déjà rendu la main plus haut), donc le mode droit
+      // naît au premier mouvement et lui faut ce point de départ.
+      cutDownX = e.clientX
+      cutDownY = e.clientY
       return
     }
     // Ni poignée ni intérieur : le geste est un TRACÉ de frontière — ou un CLIC,
@@ -8898,7 +9464,7 @@ surface.addEventListener('pointerdown', (e) => {
 })
 
 surface.addEventListener('pointermove', (e) => {
-  // PROPRIÉTÉ DU GESTE, en tête et pour les cinq drapeaux (1ter). Refuser le
+  // PROPRIÉTÉ DU GESTE, en tête et pour TOUS les drapeaux (1ter). Refuser le
   // POSÉ de l'intrus ne suffisait pas : ses `pointermove` continuaient
   // d'alimenter le trait d'une autre main — mesuré, un trait de 17 points en
   // ressortait à 18 et 562 px de large, avec une lisière jusqu'au second
@@ -8967,7 +9533,7 @@ surface.addEventListener('pointermove', (e) => {
     // mode pixel : le tracé continue plus bas (chemin de dessin partagé)
   }
   // Second rideau, conservé : le filtre de propriété PRINCIPAL est désormais en
-  // tête du handler (1ter) et couvre les cinq gestes. Celui-ci ne peut donc
+  // tête du handler (1ter) et couvre TOUS les gestes. Celui-ci ne peut donc
   // plus rien intercepter — sauf dans le cas, impossible depuis la 1bis, d'un
   // geste de sélection SANS porteur, que le filtre de tête laisse passer par
   // repli délibéré. Il ne coûte que trois lectures de booléens.
@@ -8978,7 +9544,9 @@ surface.addEventListener('pointermove', (e) => {
   // impilotable au lieu de rester pilotable par n'importe quel pointeur). La
   // liste s'arrête à trois parce que ces trois-là ont toujours été plus stricts
   // que le repli, pas par oubli.
-  if ((movingSel || xforming || lassoActive) && e.pointerId !== gesturePointer) return
+  // `cutActive` INCLUS pour la MÊME raison, et c'est plus grave ici : un lasso
+  // mal fermé ne mute rien, une lame mal fermée TRANCHE.
+  if ((movingSel || xforming || lassoActive || cutActive) && e.pointerId !== gesturePointer) return
   if (xforming) {
     updateXform(e.clientX, e.clientY, e.shiftKey)
     return
@@ -9039,6 +9607,28 @@ surface.addEventListener('pointermove', (e) => {
   // l'`auto` — à juste titre, ce n'est pas une forme — mais « pas une forme » ne
   // veut pas dire « un chemin de points » (c'est la négation qui avait rangé le
   // Polygonal du mauvais côté en T5).
+  /**
+   * LA LAME (T20) suit la pointe, en ROUGE et en pointillés : le geste ne
+   * DÉSIGNE pas, il DÉTRUIT — il ne doit pas se confondre avec le bleu de la
+   * sélection (règle UX de Reda : un état, un signal).
+   *
+   * ⌥ = COUPE EN LIGNE DROITE (T21c), lu sur l'ÉVÉNEMENT et non au posé, comme
+   * ⇧/⌥ du marquee (T4) et ⌥ du snap (T19) : la polyligne se rabat sur ses deux
+   * bouts, ancre du posé → pointe. Relâcher ⌥ en cours de geste garde le segment
+   * droit déjà obtenu et reprend le tracé à main levée à partir de là — le
+   * modificateur décrit ce que la main fait MAINTENANT, il ne réécrit pas le
+   * passé. Ça rachète beaucoup d'imprécision : une lame à main levée sur un
+   * réseau de traits parallèles tremble, une droite non.
+   */
+  if (cutActive) {
+    if (e.altKey) cutPts = [cutDownX, cutDownY, e.clientX, e.clientY]
+    else cutPts.push(e.clientX, e.clientY)
+    cutGfx.clear()
+    if (cutPts.length >= 4) {
+      cutGfx.poly(cutPts, false).stroke({ color: 0xd92662, width: 1.5 })
+    }
+    return
+  }
   if (lassoActive && lassoMode === 'auto') {
     autoRegler(e.clientX)
     return
@@ -9389,7 +9979,7 @@ function handlePointerUp(e: PointerEvent): void {
   // mais `abortGestures` (blur / relâché hors canvas), qui a une sortie
   // explicite au lieu d'un effet de bord.
   //
-  // 1ter — il couvre les CINQ drapeaux et il est REMONTÉ AU-DESSUS du bloc
+  // 1ter — il couvre TOUS les drapeaux et il est REMONTÉ AU-DESSUS du bloc
   // `erasing`, qui lui échappait par le haut : le relâché d'un doigt étranger
   // sur le canvas clôturait la gomme au trait d'une autre main (mesuré : le
   // geste n'était plus en cours du tout), et le même relâché finalisait un
@@ -9434,6 +10024,28 @@ function handlePointerUp(e: PointerEvent): void {
         )
       }
     }
+    return
+  }
+  if (cutActive) {
+    cutActive = false
+    cutGfx.clear()
+    /**
+     * UN CLIC NE COUPE PAS : il faut un vrai tracé. Même arbitre que partout
+     * ailleurs (lasso, déplacement, poignées) et dans la même grandeur — la
+     * LONGUEUR PARCOURUE, pas le nombre de points : un « clic » au stylet à
+     * 120 Hz produit facilement six points de tremblement, et un geste qui n'a
+     * pas eu lieu ne mute rien. Un raté ne dit rien ici : l'utilisateur voit
+     * bien qu'il n'a pas tracé de ligne. C'est `performCut` qui parle quand la
+     * ligne EXISTE et ne coupe rien (leçon n°64).
+     */
+    if (cutPts.length >= 4) {
+      let bouge = 0
+      for (let i = 2; i < cutPts.length; i += 2) {
+        bouge += Math.hypot(cutPts[i]! - cutPts[i - 2]!, cutPts[i + 1]! - cutPts[i - 1]!)
+      }
+      if (bouge > DRAG_EPS_PX) performCut(cutPts)
+    }
+    cutPts = []
     return
   }
   if (lassoActive) {
@@ -9529,6 +10141,14 @@ function abortGestures(): void {
   }
   sealPendingSplitOp() // une découpe matérialisée reste un pas d'undo
   lassoActive = false
+  // LAME interrompue (blur, pointercancel, relâché hors canvas) : le tracé est
+  // ABANDONNÉ, jamais appliqué. Couper est destructif — un geste dont on n'a pas
+  // vu la fin ne doit pas trancher le document. C'est la divergence assumée avec
+  // `endStroke` juste en dessous, qui FINALISE l'encre déjà posée : poser de
+  // l'encre est additif, trancher ne l'est pas.
+  cutActive = false
+  cutPts = []
+  cutGfx.clear()
   // L'Automatic (T6) meurt ici comme les autres : la sélection au seuil RESTE
   // (le système a interrompu le réglage, pas la sélection — même contrat que
   // `endStroke`, qui garde l'encre déjà posée), mais la bulle s'éteint et les
@@ -9562,7 +10182,7 @@ surface.addEventListener('pointercancel', (e) => {
 })
 /**
  * FILET DE SÉCURITÉ du verrou de geste (règle UX de Reda : jamais d'état sans
- * indicateur ni sortie). Les cinq drapeaux de `gestureActive` verrouillent ⌘Z
+ * indicateur ni sortie). Les six drapeaux de `gestureActive` verrouillent ⌘Z
  * et les taps 2/3 doigts ; s'ils restaient levés, ces commandes seraient mortes
  * pour la SESSION, en silence. Deux fuites réelles : `setPointerCapture` peut
  * échouer (stylet sorti de proximité — le `catch` du pointerdown), et le
@@ -10480,7 +11100,15 @@ app.ticker.add(() => {
   // sont absents de cette liste SANS ouvrir de trou : la glisse est morte avant
   // d'y arriver — tout geste commence par un posé, et le tueur en phase de
   // CAPTURE de `nav.ts` (`window.pointerdown`) précède tout écouteur de surface.
-  if (!drawing && !movingSel && !lassoActive) camera.update(app.ticker.deltaMS)
+  // `cutActive` ICI AUSSI, et ce site-ci n'est pas redondant avec `isDrawing`
+  // (molette) : celui-là ne bloque que les NOUVELLES entrées, alors que cette
+  // ligne arrête un glissement DÉJÀ EN VOL. Un cran de molette lance une
+  // interpolation de ~90 ms de constante de temps ; poser la lame 30 ms après
+  // laisse encore 72 % du pas de zoom à venir. Comme `cutPts` est en px écran et
+  // n'est converti qu'au relâché avec la caméra de FIN, la lame trancherait un
+  // chemin qui n'a existé à AUCUNE frame. C'est exactement pour ça que
+  // `lassoActive` y figure : même donnée, conséquence moins grave.
+  if (!drawing && !movingSel && !lassoActive && !cutActive) camera.update(app.ticker.deltaMS)
   const shift = camera.rebaseIfNeeded()
   if (shift) {
     for (const s of strokes) {
@@ -10673,7 +11301,11 @@ app.ticker.add(() => {
     // readback GPU — ses traits vivent sur un mesh, hors du champ de chunks, et
     // rien n'oblige à extraire une texture entre deux touches (leçon n°49 :
     // chaque branche qui décide d'une cuisson honore l'état transitoire).
-    !(drawing || erasing || lassoActive || movingSel || nudgeActive) &&
+    // `cutActive` pour la MÊME raison, et le cas est probable et non exotique :
+    // pendant une coupe la caméra est déjà au REPOS (elle est gelée par le site
+    // ci-dessus), seul le drapeau de geste manquait — le readback tombait donc
+    // en plein milieu des `pointermove` de la lame, à chaque coup.
+    !(drawing || erasing || lassoActive || cutActive || movingSel || nudgeActive) &&
     camera.zoom === camera.tzoom &&
     camera.x === camera.tx &&
     camera.y === camera.ty
@@ -10710,7 +11342,11 @@ app.ticker.add(() => {
     pointerType: liveType,
     zoom: camera.zoom,
     thicknessLock,
-    // Masque des drapeaux de `gestureActive` — mêmes cinq, dans l'ordre.
+    // Masque des drapeaux de `gestureActive` — les SIX, dans l'ordre. `cutter`
+    // en fait partie : cet overlay est le seul indicateur du verrou ⌘Z / taps
+    // 2-3 doigts, et un `cutActive` resté levé serait donc le seul état capable
+    // de bloquer ces commandes pour la session en affichant « aucun ». Un
+    // diagnostic aveugle sur un cas est un diagnostic faux.
     // Arithmétique pure : rien n'est alloué par frame (le libellé est composé
     // par l'overlay, au plus toutes les 200 ms et seulement s'il est visible).
     gesture:
@@ -10718,7 +11354,8 @@ app.ticker.add(() => {
       (erasing ? 2 : 0) |
       (lassoActive ? 4 : 0) |
       (movingSel ? 8 : 0) |
-      (xforming ? 16 : 0),
+      (xforming ? 16 : 0) |
+      (cutActive ? 32 : 0),
     // Le PORTEUR, à côté de son masque : c'est ce qui rend l'invariant de la
     // 1bis lisible à l'œil (« geste actif ⇒ porteur renseigné »). Et le
     // compteur de refus, témoin des pointeurs concurrents (1ter).
@@ -11199,6 +11836,15 @@ window.addEventListener('keydown', (e) => {
       lassoPts = []
       lassoBaseLen = 0
     }
+    // LA LAME (T20) s'annule par la même touche et pour la même raison, en plus
+    // forte : un tracé de coupe abandonné ne doit surtout pas trancher au
+    // relâché. Le geste meurt ici — les `pointermove` suivants ne trouvent plus
+    // `cutActive`, et `handlePointerUp` passe devant sa branche.
+    if (cutActive) {
+      cutActive = false
+      cutPts = []
+      cutGfx.clear()
+    }
     // Échap DÉSARME le booléen (T7) : c'est la sortie que la règle UX exige
     // pour tout état armé, et la seule qui ne demande pas de retrouver le
     // bouton. Ici et pas dans `clearSelection` — celle-ci est appelée au DÉBUT
@@ -11574,6 +12220,15 @@ window.addEventListener('keyup', (e) => {
    * quelle distance du refus passe une coupe légitime — c'est le chiffre qui
    * répond à « ce garde refuse-t-il jamais une coupe qu'on voulait ? ». */
   decoupeGarde: () => gardeAnneau.map((d) => ({ ...d, marge: +(d.arc / d.rayon).toFixed(3) })),
+  /**
+   * Bilan du DERNIER coup de lame (T20) : sommets de la ligne, traits tranchés,
+   * morceaux produits, et les quatre familles d'épargnés (translucide, verrou,
+   * lamelle refusée par le garde d'arc, autre calque). Une coupe réussie est
+   * invisible ET une coupe ratée aussi : c'est ce chiffre-là qui sépare les
+   * deux, au banc comme au gate, sans lire un toast (leçons n°64 et n°81).
+   * Tout à zéro = la lame n'a pas tourné du tout, ce qui est encore une réponse.
+   */
+  lame: () => ({ ...lameBilan }),
   /**
    * Auto-test de la MÉTRIQUE de distance de couleur et du rangement par seaux
    * (vague 6, T6). `echecsSeaux` doit valoir 0 et `noirBlanc` exactement 100 ;

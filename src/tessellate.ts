@@ -48,9 +48,28 @@ export interface BrushOptions {
    * donc son disque et ne reçoit pas de cap : les deux morceaux se raccordent
    * exactement comme le tracé d'origine. Même esprit que le fuseau, que le
    * bakage du rayon (point 3) neutralise déjà.
+   *
+   * Sous `netCut` (T20), un bout coupé est en plus TRANCHÉ : voir ci-dessous.
    */
   capStart?: boolean
   capEnd?: boolean
+  /**
+   * TRANCHAGE NET des bouts coupés (vague 6, T20 — demande de Reda au test du
+   * cutter, 2026-07-27 : « une lame ne laisse pas un bout arrondi »).
+   *
+   * Décidé au RENDU et jamais persisté : c'est `tessOptionsFor` — et le callback
+   * de recuisson LOD, son jumeau (leçon n°66) — qui le pose, à partir de
+   * l'opacité du trait. Réservé à l'encre OPAQUE, et c'est le MUR n°4 du plan de
+   * vague : sur du translucide, trancher la géométrie fait apparaître à
+   * l'intérieur du ruban des arêtes à couverture partielle qui se lisent comme
+   * une perte d'encre — la coupe EN PLACE devient une couture claire (mesuré le
+   * 2026-07-27 : 1 264 px différents et un creux de 250 → 184 dans la colonne de
+   * coupure, contre 155 px et aucun creux sans tranchage ; trois variantes
+   * écrites, aucune ne referme). Un bout coupé translucide garde donc son
+   * disque, donc son arrondi, et sa géométrie est celle d'avant ce diff à la
+   * ligne près — limite CONNUE, arbitrage de Reda en attente.
+   */
+  netCut?: boolean
   /**
    * Le 3e canal des points est le RAYON (px de dessin, échelle 1), et non la
    * pression : les points SONT la ligne centrale. La passe 1 les prend tels
@@ -749,6 +768,29 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
   return n
 }
 
+/**
+ * PLANS DE COUPE du tracé en cours de tessellation (px de dessin). Au niveau
+ * module comme le reste des tampons de ce fichier : la tessellation est sur le
+ * chemin pointeur→pixel, elle n'alloue rien et ne crée aucune fermeture par
+ * appel. Écrits en tête de `tessellateStroke`, lus dans sa seule boucle de
+ * sommets, jamais entre deux appels — pas de ré-entrance possible (le module
+ * est synchrone de bout en bout).
+ *
+ * Convention : `n` est la normale INTÉRIEURE (elle pointe vers la matière du
+ * morceau), si bien qu'un sommet est « derrière le plan » quand
+ * `dot(sommet − p, n) < 0`.
+ */
+let cutSOn = false
+let cutSpx = 0
+let cutSpy = 0
+let cutSnx = 0
+let cutSny = 0
+let cutEOn = false
+let cutEpx = 0
+let cutEpy = 0
+let cutEnx = 0
+let cutEny = 0
+
 export function tessellateStroke(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
@@ -791,6 +833,105 @@ export function tessellateStroke(
   const cutEnd = opts.capEnd === false
   const flatStart = flat && !cutStart
   const flatEnd = flat && !cutEnd
+  /**
+   * TRANCHAGE NET (T20, `netCut`) — l'arrondi de coupure disparaît pour de bon.
+   *
+   * SAUTER LE DISQUE DE BOUT NE SUFFIT PAS, et c'est la leçon n°65 : les disques
+   * des sub-points SUIVANTS sont centrés à quelques px du point de coupure et
+   * débordent CHACUN d'un rayon en arrière du plan ; leur union reformait un
+   * bout arrondi de 14 px (profil relevé de x=386 à x=400, brosse de rayon 21).
+   * Il faut TRANCHER la géométrie, pas déshabiller l'extrémité.
+   *
+   * Hors `netCut` — encre translucide — `clipStart`/`clipEnd` sont faux et rien
+   * de ce qui suit ne s'évalue : la géométrie est celle d'avant ce diff.
+   */
+  const netCut = opts.netCut === true
+  const clipStart = netCut && cutStart
+  const clipEnd = netCut && cutEnd
+  // Normale des plans = direction du PREMIER / DERNIER segment BRUT, et non du
+  // premier sub-segment de la spline. C'est ce qui garantit que les deux
+  // morceaux d'une même coupure sont tranchés par le MÊME plan : leur segment
+  // commun est celui que le point de coupure a scindé, donc colinéaire des deux
+  // côtés, là où deux voisinages de spline différents donneraient deux plans
+  // légèrement tournés — un jour d'épaisseur sub-pixel, invisible à ×1 et bien
+  // visible au zoom profond (leçon n°61 : mesurer à plusieurs paliers).
+  cutSOn = false
+  cutEOn = false
+  // Les deux morceaux se CHEVAUCHENT d'un peu moins d'un pixel écran au lieu de
+  // se toucher exactement : le plan est reculé de `eps` vers l'extérieur. Sans
+  // ça, les pixels à cheval sur la frontière ne reçoivent que la couverture
+  // PARTIELLE d'un seul des deux morceaux. Le chevauchement est GRATUIT : les
+  // morceaux partagent l'`order` du parent, donc la même profondeur, donc le
+  // second est rejeté par `LESS` exactement comme les auto-recouvrements d'un
+  // trait unique (leçon n°61).
+  //
+  // `eps` est en px de DESSIN : on divise 0,7 px ÉCRAN par le zoom APPARENT du
+  // trait, pour que le débord vaille ~0,7 px à l'écran à tous les paliers.
+  // Le zoom apparent n'est PAS toujours `detail` : sur un trait à épaisseur
+  // VERROUILLÉE, `tessOptionsFor` force `detail = 1` et met le zoom apparent
+  // dans `radiusScale` (= drawZoom / camZoom). Lire `detail` seul aurait donné
+  // 0,7 px de dessin, soit 7 px ÉCRAN à ×10 — un débord bien visible sur un
+  // morceau séparé (leçon n°50 : la bonne unité mais le mauvais référentiel).
+  //
+  // Deux régimes où la promesse « ~0,7 px écran » ne tient pas, tous deux sans
+  // conséquence visible et consignés pour que personne ne les redécouvre :
+  //  - brosse plus fine que 0,7 px de dessin (`maxR < eps`) : le plan est reculé
+  //    plus loin que la couronne ne porte, donc plus rien n'est rabattu et le
+  //    bout reste rond — d'un rayon inférieur au pixel, invisible ;
+  //  - `apparent` au-delà de ~2·10⁴ : `eps` tombe sous le quantum Float32 des
+  //    coordonnées et le recul est avalé par l'arrondi.
+  //
+  // Le bloc entier est sous `(clipStart || clipEnd) && n >= 2` : le TRAIT EN
+  // COURS n'a pas de bout coupé, il ne paie donc pas même la division de `eps`.
+  // Ce qui lui reste de ce diff, par sub-point, ce sont deux lectures de
+  // booléens faux et leur `&&` — le reste est court-circuité.
+  if ((clipStart || clipEnd) && n >= 2) {
+    const rs = opts.radiusScale ?? 1
+    const apparent = Math.max(detail, rs > 1e-9 ? 1 / rs : 1)
+    const eps = 0.7 / apparent
+    if (clipStart) {
+      const dx = rawX[1]! - rawX[0]!
+      const dy = rawY[1]! - rawY[0]!
+      const L = Math.hypot(dx, dy)
+      if (L > 1e-9) {
+        cutSOn = true
+        cutSnx = dx / L
+        cutSny = dy / L
+        cutSpx = subX[0]! - cutSnx * eps
+        cutSpy = subY[0]! - cutSny * eps
+      }
+    }
+    if (clipEnd) {
+      const dx = rawX[n - 1]! - rawX[n - 2]!
+      const dy = rawY[n - 1]! - rawY[n - 2]!
+      const L = Math.hypot(dx, dy)
+      if (L > 1e-9) {
+        cutEOn = true
+        cutEnx = -dx / L
+        cutEny = -dy / L
+        cutEpx = subX[m - 1]! - cutEnx * eps
+        cutEpy = subY[m - 1]! - cutEny * eps
+      }
+    }
+  }
+  /**
+   * FENÊTRE, en longueur d'ARC depuis le bout coupé : un disque centré à l'arc
+   * `s` ne peut déborder du plan QUE si `s < r`. C'est la borne exacte du débord
+   * dû à la coupe, avec le rayon LOCAL. `arc` et `subR` sont l'un et l'autre en
+   * px de dessin, et `subR` porte déjà `radiusScale` — exactement le facteur qui
+   * a servi à décaler les sommets (leçon n°50).
+   *
+   * Le total ne se calcule que pour un morceau coupé ; un trait ordinaire ne
+   * paie pas cette boucle.
+   */
+  const needArc = cutSOn || cutEOn
+  let arcTotal = 0
+  if (needArc) {
+    for (let i = 1; i < m; i++) {
+      arcTotal += Math.hypot(subX[i]! - subX[i - 1]!, subY[i]! - subY[i - 1]!)
+    }
+  }
+  let arc = 0
   let v = 0
   let ii = 0
 
@@ -798,6 +939,11 @@ export function tessellateStroke(
     const x = subX[i]!
     const y = subY[i]!
     const r = subR[i]!
+    // Deux comparaisons par sub-point ; sur un trait ordinaire, `cutSOn` et
+    // `cutEOn` sont faux et rien d'autre n'est évalué.
+    const clampS = cutSOn && arc < r
+    const clampE = cutEOn && arcTotal - arc < r
+    const anyClamp = clampS || clampE
 
     // Disque à CHAQUE point : cap aux extrémités, joint rond partout ailleurs.
     // Le trou d'onglet entre deux quads est proportionnel au rayon (et
@@ -812,17 +958,95 @@ export function tessellateStroke(
     // rien : un morceau détaché puis DÉPLACÉ garde ainsi son bout arrondi au
     // lieu de finir tronqué à plat, et le double disque y est gratuit
     // (même `order` ⇒ même profondeur ⇒ rejet par `LESS`).
-    const skipDisk = ((i === 0 && flatStart) || (i === m - 1 && flat)) && m > 1
+    // BOUT TRANCHÉ (`netCut`) : le disque du point de coupure lui-même ne sert
+    // plus à rien — le ruban s'arrête sur la corde du plan — et les suivants
+    // sont clippés juste dessous.
+    const skipDisk =
+      ((i === 0 && (flatStart || clipStart)) || (i === m - 1 && (flat || clipEnd))) && m > 1
     if (!skipDisk) {
       const c = v
+      // Le CENTRE n'est jamais derrière un plan (le plan est reculé de `eps`
+      // au-delà de l'extrémité, et le centre est un sub-point du morceau).
       pos[v * 2] = x
       pos[v * 2 + 1] = y
       v++
-      for (let k = 0; k < JOIN_SEGMENTS; k++) {
-        pos[v * 2] = x + COS[k]! * r
-        pos[v * 2 + 1] = y + SIN[k]! * r
-        v++
+      if (anyClamp) {
+        /**
+         * VRAI CLIP DU DISQUE, et c'est ce qui a réglé le liseré de Reda
+         * (2026-07-28, leçon n°69). Un sommet de couronne situé derrière le plan
+         * n'est pas PROJETÉ dessus — il est GLISSÉ LE LONG DU CERCLE jusqu'à
+         * l'intersection cercle ∩ plan. La différence est tout le défaut :
+         * projeter tire le sommet vers l'INTÉRIEUR, donc rentre le bord extérieur
+         * du ruban et y ouvre un croissant clair (mesuré 8 px d'encre devenus
+         * papier, éclat de 7 × 20 px, sur un arc de rayon 90 à la brosse de rayon
+         * 80) ; glisser le long du cercle garde le bord extérieur INTACT et ne
+         * coupe que par la corde du plan — c'est la définition du demi-disque.
+         *
+         * Les sommets d'un même côté s'effondrent sur le même point : les
+         * triangles intermédiaires deviennent d'aire nulle et ne peignent rien,
+         * ce qui est exactement voulu et ne coûte AUCUN sommet de plus (le budget
+         * de `ensureGeometry` reste valable).
+         *
+         * `h` = distance du centre au plan. `h >= r` ⇒ le disque est entièrement
+         * devant, rien à clipper (cas majoritaire dès qu'on s'éloigne du bout).
+         */
+        const hS = clampS ? (x - cutSpx) * cutSnx + (y - cutSpy) * cutSny : r
+        const hE = clampE ? (x - cutEpx) * cutEnx + (y - cutEpy) * cutEny : r
+        const cutS = clampS && hS < r
+        const cutE = clampE && hE < r
+        // corde du plan de début : base ± tangente × demi-corde
+        let s1x = 0, s1y = 0, s2x = 0, s2y = 0
+        if (cutS) {
+          const demi = Math.sqrt(Math.max(0, r * r - hS * hS))
+          const bx = x - cutSnx * hS
+          const by = y - cutSny * hS
+          s1x = bx - cutSny * demi
+          s1y = by + cutSnx * demi
+          s2x = bx + cutSny * demi
+          s2y = by - cutSnx * demi
+        }
+        let e1x = 0, e1y = 0, e2x = 0, e2y = 0
+        if (cutE) {
+          const demi = Math.sqrt(Math.max(0, r * r - hE * hE))
+          const bx = x - cutEnx * hE
+          const by = y - cutEny * hE
+          e1x = bx - cutEny * demi
+          e1y = by + cutEnx * demi
+          e2x = bx + cutEny * demi
+          e2y = by - cutEnx * demi
+        }
+        for (let k = 0; k < JOIN_SEGMENTS; k++) {
+          let vx = x + COS[k]! * r
+          let vy = y + SIN[k]! * r
+          if (cutS && (vx - cutSpx) * cutSnx + (vy - cutSpy) * cutSny < 0) {
+            // côté de la corde : le signe de la composante TANGENTE
+            const t = (vx - x) * -cutSny + (vy - y) * cutSnx
+            vx = t >= 0 ? s1x : s2x
+            vy = t >= 0 ? s1y : s2y
+          }
+          if (cutE && (vx - cutEpx) * cutEnx + (vy - cutEpy) * cutEny < 0) {
+            const t = (vx - x) * -cutEny + (vy - y) * cutEnx
+            vx = t >= 0 ? e1x : e2x
+            vy = t >= 0 ? e1y : e2y
+          }
+          pos[v * 2] = vx
+          pos[v * 2 + 1] = vy
+          v++
+        }
+      } else {
+        for (let k = 0; k < JOIN_SEGMENTS; k++) {
+          pos[v * 2] = x + COS[k]! * r
+          pos[v * 2 + 1] = y + SIN[k]! * r
+          v++
+        }
       }
+      // Tous les triangles du fan sont émis, y compris ceux dont les deux
+      // sommets de couronne sont rabattus. Une version les sautait comme
+      // « d'aire nulle » : c'était FAUX (relevé par la garde adverse sur la
+      // branche d'origine) — le troisième sommet est le CENTRE, jamais derrière
+      // le plan puisque le plan est reculé de `eps` au-delà de l'extrémité. Ces
+      // triangles portent donc de la vraie couverture, précisément la bande de
+      // recouvrement que `eps` existe pour créer.
       for (let k = 0; k < JOIN_SEGMENTS; k++) {
         idx[ii++] = c
         idx[ii++] = c + 1 + k
@@ -860,6 +1084,25 @@ export function tessellateStroke(
         const ny = dx / len
         const r2 = subR[i + 1]!
         const a = v
+        // LES QUADS NE SONT JAMAIS RABATTUS, et c'est la distinction qui règle le
+        // LISERÉ vu par Reda au test du 2026-07-28 (leçon n°69, mesuré : 8 px
+        // d'encre devenus papier, éclat de 7 × 20 px). Elle est géométrique, pas
+        // empirique :
+        //  - un quad a ses deux arêtes AUX sub-points, et le premier sub-point EST
+        //    le point de coupure. Un quad ne peut donc pas déborder du plan « à
+        //    cause de la coupe » ; s'il déborde, c'est par COURBURE — le ruban
+        //    revient sur lui-même, ce qui arrive dès que la brosse est plus épaisse
+        //    que le rayon de courbure. Cette encre-là appartient au morceau et
+        //    aucun autre ne la fournit : la rabattre, c'est la voler ;
+        //  - un DISQUE, lui, déborde systématiquement d'un rayon en arrière du
+        //    plan. C'est lui, et lui seul, qui fait l'arrondi.
+        // Deux autres fenêtres ont été écrites et mesurées avant de comprendre ça,
+        // toutes deux PIRES : « le disque chevauche le plan » (443 px d'encre
+        // perdus — sur une courbe la distance au plan SATURE sous le rayon, le run
+        // couvrait tout le morceau) et une fenêtre de distance au point de coupure
+        // (443 px aussi — sur une courbe serrée le retour du ruban est à moins d'un
+        // rayon). Ce que la primitive ne ferme pas reste un RÉSIDU connu : 4 px sur
+        // le cas extrême r/R = 0,89 (mur n°5 du plan de vague).
         pos[v * 2] = x1 + nx * r
         pos[v * 2 + 1] = y1 + ny * r
         v++
@@ -880,6 +1123,12 @@ export function tessellateStroke(
         idx[ii++] = a + 2
       }
     }
+
+    // Arc parcouru jusqu'au sub-point SUIVANT. Sur les positions de la spline,
+    // pas sur `x1`/`x2` que le cap carré de l'embout plat déplace ; et sous
+    // `needArc`, pour ne pas ajouter un `Math.hypot` par sub-point au trait en
+    // cours, à chaque frame, pour un cas qui ne s'y présente jamais.
+    if (needArc && i < m - 1) arc += Math.hypot(subX[i + 1]! - x, subY[i + 1]! - y)
   }
 
   return { positions: pos, uvs: scratchUv, indices: idx, vertexCount: v, indexCount: ii }

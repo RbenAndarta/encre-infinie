@@ -158,6 +158,7 @@ const NOMS: Record<ToolKind, string> = {
   eraser: 'Gomme',
   lasso: 'Lasso',
   scissors: 'Ciseaux',
+  cut: 'Cutter',
 }
 
 /**
@@ -167,6 +168,13 @@ const NOMS: Record<ToolKind, string> = {
  * primaire et secondaire (`palette.ts`). Inventer une troisième lettre au
  * hasard, ce serait une liaison cachée de plus à découvrir ; le bouton de la
  * barre haute est l'affordance, et Reda tranchera la lettre s'il en veut une.
+ *
+ * Le CUTTER (T20) non plus, et le raisonnement est le même à une lettre près :
+ * la branche `outil-cutter` l'avait mis sur `x`, qui n'était pas encore pris à
+ * l'époque ; il l'est depuis la vague 5. `K`, l'autre candidat naturel (Knife),
+ * est le verrou d'épaisseur — et les deux écouteurs vivant sur `window` sans
+ * arrêter la propagation, choisir la lame au clavier basculerait AUSSI un mode
+ * de dessin persistant qui change le rendu de tous les traits suivants.
  */
 const KEYS: Record<string, ToolKind> = {
   p: 'pen',
@@ -570,6 +578,7 @@ export class Tools {
   private topSelect!: HTMLButtonElement
   private topTransform!: HTMLButtonElement
   private topScissors!: HTMLButtonElement
+  private topCutter!: HTMLButtonElement
   private selModeButtons = new Map<SelMode, HTMLButtonElement>()
   private eraserScopeRow!: HTMLDivElement
   private eraserScopeButtons: Array<[HTMLButtonElement, boolean]> = []
@@ -739,6 +748,7 @@ export class Tools {
     this.topSelect = document.getElementById('btn-selection') as HTMLButtonElement
     this.topTransform = document.getElementById('btn-transform') as HTMLButtonElement
     this.topScissors = document.getElementById('btn-ciseaux') as HTMLButtonElement
+    this.topCutter = document.getElementById('btn-cutter') as HTMLButtonElement
     press(this.topBrush, () => {
       // façon Procreate : re-taper l'outil actif ouvre sa bibliothèque
       if (this.tool === this.lastBrush || this.tool === 'eraser') {
@@ -754,6 +764,7 @@ export class Tools {
     press(this.topSelect, () => this.select('lasso', onChange))
     press(this.topTransform, () => this.select('lasso', onChange))
     press(this.topScissors, () => this.select('scissors', onChange))
+    press(this.topCutter, () => this.select('cut', onChange))
 
     // ——— onglets de MODE de sélection (T4) : dérivés de `SEL_MODES`, jamais
     // réénumérés ici (leçon n°79 — une liste tenue à la main est un oubli en
@@ -2316,6 +2327,7 @@ export class Tools {
     this.topSelect.classList.toggle('actif', kind === 'lasso')
     this.topTransform.classList.toggle('actif', kind === 'lasso')
     this.topScissors.classList.toggle('actif', kind === 'scissors')
+    this.topCutter.classList.toggle('actif', kind === 'cut')
     this.refreshControls()
     onChange()
   }

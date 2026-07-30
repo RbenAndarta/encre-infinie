@@ -658,3 +658,19 @@ ajustements. Les murs de 10.2 et 10.9 seront **plus grands** le jour venu.
 *Parade* : re-mesurer au démarrage de la vague avec les mêmes commandes (elles
 sont dans `docs/tests-vague10.md` § 0), comparer aux chiffres d'ici, et
 re-trancher 10.9a/10.9b sur les chiffres du jour — jamais sur ceux-ci.
+
+## Retour de Reda en cours de marathon (2026-07-30, pendant la vague 6)
+
+> **Exigence de cap confirmée par Reda, à traiter comme un CRITÈRE DE GATE de la
+> vague 10** : « je voulais que ça ressemble quasiment à l'interface de
+> Procreate — là pour l'instant c'est pas le cas ». Deux points nommés :
+> 1. **Le panneau couleur** : la structure est Procreate (5 onglets, Disque par
+>    défaut) mais le RENDU visuel ne ressemble pas encore — métriques,
+>    espacements, styles de panneau à aligner sur les captures du handbook
+>    (référence locale hors dépôt), comparaison côte à côte au gate.
+> 2. **Les icônes SVG « quasi à l'identique »** : les fichiers de
+>    Procreate (Savage) et les SF Symbols (Apple) sont PROTÉGÉS (la licence SF
+>    ne couvre que les apps des plateformes Apple — pas une web app). La voie :
+>    SVG ORIGINAUX reprenant métaphores/proportions/épaisseur de trait, en
+>    partant d'un jeu MIT au style proche (Lucide / Phosphor / Tabler) ajusté.
+>    Les métaphores ne sont pas protégeables, le dessin exact l'est.

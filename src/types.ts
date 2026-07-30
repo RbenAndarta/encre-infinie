@@ -16,16 +16,26 @@ export type BrushKind = 'pen' | 'paint' | 'tech' | 'highlight'
  * ces trois modules, donc leur faire importer le prédicat de LÀ-BAS aurait créé
  * un cycle (celui que `PRESET_COMPLET` documente, mesuré, dans `tools.ts`).
  */
-export type OutilSelection = 'lasso' | 'scissors'
+/**
+ * Ceux qui COUPENT (Ciseaux T10, lame T20) : un sous-ensemble NOMMÉ, et non un
+ * `||` recopié sur place. Ils partagent trois règles de posé que le lasso n'a
+ * pas — l'intérieur de la boîte ne déplace pas sous eux, un raté ne vide pas la
+ * sélection (elle est le RÉSULTAT de leur dernière coupe, pas une intention), et
+ * ils mutent le document sans passer par la découpe différée. Un troisième outil
+ * de coupe hériterait des trois en s'ajoutant ici.
+ */
+export type OutilCoupe = 'scissors' | 'cut'
+export type OutilSelection = 'lasso' | OutilCoupe
 export type ToolKind = BrushKind | 'eraser' | OutilSelection
 
 /**
- * Témoin de COMPLÉTUDE, pas une seconde liste : typé `Record<OutilSelection,…>`,
- * il ne compile pas si un membre est ajouté à l'union sans être posé ici (même
- * garde au TYPE que `PRESET_COMPLET`, leçon n°80). C'est lui que le prédicat
- * interroge — jamais une chaîne de `===` qu'un troisième outil laisserait muette.
+ * Témoins de COMPLÉTUDE, pas de secondes listes : typés `Record<Union,…>`, ils
+ * ne compilent pas si un membre est ajouté à l'union sans être posé ici (même
+ * garde au TYPE que `PRESET_COMPLET`, leçon n°80). Ce sont eux que les prédicats
+ * interrogent — jamais une chaîne de `===` qu'un outil de plus laisserait muette.
  */
-const OUTILS_SELECTION: Record<OutilSelection, true> = { lasso: true, scissors: true }
+const OUTILS_SELECTION: Record<OutilSelection, true> = { lasso: true, scissors: true, cut: true }
+const OUTILS_COUPE: Record<OutilCoupe, true> = { scissors: true, cut: true }
 
 /**
  * Cet outil DÉSIGNE-t-il ? Deux familles de lecteurs, et c'est pour ça que le
@@ -39,6 +49,11 @@ const OUTILS_SELECTION: Record<OutilSelection, true> = { lasso: true, scissors: 
  */
 export function estOutilSelection(t: ToolKind): t is OutilSelection {
   return Object.prototype.hasOwnProperty.call(OUTILS_SELECTION, t)
+}
+
+/** Cet outil COUPE-t-il ? Même forme, même raison que ci-dessus. */
+export function estOutilCoupe(t: ToolKind): t is OutilCoupe {
+  return Object.prototype.hasOwnProperty.call(OUTILS_COUPE, t)
 }
 
 export interface StrokeRec {

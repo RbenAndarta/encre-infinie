@@ -1835,6 +1835,15 @@
         <button id="btn-ciseaux" title="Ciseaux — un clic sur un trait le coupe en deux à cet endroit">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.2 6 14 14.5M13.8 6 6 14.5"/><circle cx="5.2" cy="15.4" r="1.9"/><circle cx="14.8" cy="15.4" r="1.9"/></svg>
         </button>
+        <!-- CUTTER (vague 6, T20) : la LAME. Tracer une polyligne tranche tous
+             les traits OPAQUES du calque actif qu'elle croise — le Knife
+             d'Illustrator, là où les ciseaux d'à côté sont son Scissors (un
+             point contre un chemin). Même zone, même famille de posé : c'est
+             un outil de SÉLECTION au sens de `estOutilSelection`. Pas de
+             lettre : cf. `KEYS` dans tools.ts. -->
+        <button id="btn-cutter" title="Cutter — tracer une ligne tranche les traits opaques du calque actif (⌥ : ligne droite)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11.6 3.4 16 7.8l-8.6 8.6H3.6l-.1-3.8z"/><path d="m9.4 5.6 4.4 4.4" stroke-linecap="round"/></svg>
+        </button>
       </div>
       <div class="zone">
         <button id="btn-brosse" title="Brosses (B)">
@@ -2195,6 +2204,10 @@
             <dt>bouton ✂ de la barre haute</dt>
             <dd>Ciseaux — un clic sur un trait le coupe en deux (pas de lettre :
               C ouvre les couleurs, X permute primaire/secondaire)</dd>
+            <dt>bouton lame de la barre haute</dt>
+            <dd>Cutter — tracer une ligne tranche tous les traits OPAQUES du
+              calque actif qu'elle croise ; ⌥ pendant le tracé = ligne droite
+              (pas de lettre non plus : K est le verrou d'épaisseur)</dd>
           </dl>
         </section>
         <section>

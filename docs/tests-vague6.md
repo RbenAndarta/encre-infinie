@@ -1629,6 +1629,286 @@ les 2 jaunes.
 > presque toujours une ligne à portée**. Si ça devient collant à l'usage, le
 > réglage est un seul nombre (`SNAP_BOITE_PX`, 6 px écran).
 
+## Tranche 20 — LE CUTTER : une ligne tranche ce qu'elle croise
+
+**Bancs Playwright JOUÉS** (`banc-v6t20-{pixel,geste,portee,sens,sommet,fenetre,cout}.mjs`),
+`npm run build` vert, zéro erreur console sur toutes les passes.
+
+1. **Prendre l'outil.** Barre haute, l'icône de lame à droite des ciseaux. **Pas
+   de lettre non plus**, et pour une raison de plus que les ciseaux : la branche
+   `outil-cutter` l'avait mis sur `x`, pris depuis la vague 5 (permuter
+   primaire/secondaire), et `k` est le verrou d'épaisseur — les deux écouteurs
+   vivent sur `window` sans arrêter la propagation, donc choisir la lame au
+   clavier basculerait AUSSI un mode de dessin persistant.
+2. **Trancher.** Tracer une polyligne en travers d'un trait OPAQUE du calque
+   actif. Le tracé suit la pointe en **rouge pointillé** (le geste détruit, il ne
+   désigne pas — il ne doit pas se confondre avec le bleu de la sélection). Au
+   relâché, tout trait croisé est coupé, en **un seul pas d'undo** pour le geste
+   entier.
+3. **Le succès se VOIT, et il RESTE** (décision Reda du 2026-07-28 : l'éclair de
+   600 ms est mort). Les morceaux entrent dans la sélection — teinte de la T1,
+   boîte de transform, barre de sélection — plus un toast « N traits tranchés —
+   M morceaux ». Aucun état nouveau, donc aucune sortie nouvelle : Échap, ⌘Z,
+   changement d'outil, clic ailleurs et le coup de lame suivant défont tout par
+   les portes déjà en place.
+4. **La portée se NOMME.** Un trait d'un AUTRE calque n'est pas coupé, et la
+   lame le dit : « Rien de tranché — un trait traversé est sur un autre calque :
+   la lame ne coupe que le calque actif ». Contre-preuve à jouer : le même geste
+   avec ce calque devenu actif doit couper.
+5. **Le translucide est REFUSÉ, et épargné** (mur n°4). Un surligneur croisé par
+   la lame reste ENTIER et le toast dit « Les traits translucides ne se
+   tranchent pas net — arbitrage en attente ». Le mot sort aussi quand la coupe
+   a réussi PAR AILLEURS, sinon un geste qui traverse un surligneur et un trait
+   opaque ne couperait que le second et la lame paraîtrait capricieuse.
+6. **Le garde d'arc mord** (2bis). Une lame qui passe à moins d'un rayon de
+   brosse d'un bout ne détacherait qu'une lamelle intégralement recouverte par le
+   disque de coupure : la coupe de CE trait est refusée en entier, et le toast le
+   dit. `__encre.decoupeGarde()` voit ces décisions comme celles du lasso et des
+   ciseaux — même primitive, même anneau.
+7. **⌥ = LIGNE DROITE** (T21c). ⌥ tenu PENDANT le tracé rabat la polyligne sur
+   ses deux bouts : ancre du posé → pointe. ⌥ ne peut pas être tenu AU POSÉ
+   (alt+clic est la pipette) — divergence assumée, la même que le marquee de la
+   T4 et le snap de la T19. Relâcher ⌥ garde le segment droit obtenu et reprend
+   à main levée à partir de là.
+8. **Un clic ne coupe pas.** Sous `DRAG_EPS_PX` (6 px de longueur parcourue), la
+   lame ne fait rien et ne dit rien : l'utilisateur voit bien qu'il n'a pas tracé
+   de ligne. C'est quand la LIGNE existe et ne coupe rien que la lame parle.
+9. **Un geste interrompu ne tranche pas.** Échap en plein tracé, changement
+   d'onglet, `pointercancel` : le tracé est ABANDONNÉ. C'est la divergence
+   assumée avec `endStroke`, qui finalise l'encre déjà posée — poser de l'encre
+   est additif, trancher ne l'est pas.
+10. **Rater ne détruit rien.** Comme les ciseaux (T10) : un coup de lame qui ne
+    coupe rien laisse la sélection précédente en place. C'est ce que la structure
+    en DEUX PASSES de `performCut` achète — la passe 1 décide sans muter, et
+    `clearSelection` ne tombe qu'une fois qu'on sait qu'il y a quelque chose à
+    couper.
+
+### La lecture chiffrée : `__encre.lame()`
+
+Une coupe réussie est invisible ET une coupe ratée aussi (leçon n°64) : sans
+lecture, « la lame n'a pas marché » resterait indécidable entre la portée, le
+garde d'arc, le translucide et un vrai bug. `__encre.lame()` rend le bilan du
+DERNIER coup — `{ sommets, traits, morceaux, translucides, verrouilles,
+lamelles, autresCalques }`. **Tout à zéro = la lame n'a pas tourné du tout**,
+ce qui est encore une réponse (leçon n°86, règle 3 : la pose de départ doit
+rendre les issues discernables). C'est ce que le banc interroge, jamais un toast.
+
+### Le NEUTRE, et la contre-preuve qui qualifie l'instrument
+
+Les trois modes rendent les **empreintes de référence, au bit** : `?seed=1`
+points `fd9235d8` / pixels `f752cbb1` / 7 231 px d'encre ; dense `?seed=8000`
+`add7494` / `4283bb5f` / 10 589 ; `?legacy=1` `fd9235d8` / `3fe1a57a` / 7 230.
+Zéro erreur console, zéro `pageerror`, `orderFallbacks = 0` partout. Le neutre
+est protégé par CONSTRUCTION — sans bout coupé, `netCut` n'a rien à évaluer —
+mais c'est exactement le genre d'évidence qu'il faut voir dire « conforme ».
+
+**Temps 1 de la leçon n°75, aux deux bouts.** (a) Témoin de géométrie : le même
+banc avec les tracés décalés d'UN pixel rend `910f419b` / `954f4a2d` / 7 218 —
+les deux empreintes bougent, la sonde regarde donc le bon endroit. (b) Diff
+remisé : le banc de la lame s'arrête sur `{ ok: false, raison: "bouton absent :
+btn-cutter" }`. Sans ces deux temps-là, tout ce qui suit ne qualifierait que du
+silence.
+
+### La coupe au PIXEL
+
+Trois poses et non deux, parce qu'**un aller-retour de zoom déplace des pixels
+TOUT SEUL** par recuisson LOD, sur un trait qu'on n'a pas coupé. Le premier jet
+de ce banc a mesuré 26 px et les a attribués à la coupe ; c'était la recuisson.
+On relève donc A (après le tracé), **B (après un aller-retour SANS coupe — le
+témoin)**, C (après la coupe, contre B), D (après un second aller-retour).
+
+| cas | r/R | témoin de recuisson | **coupe en place (C vs B)** | après second zoom |
+|---|---|---|---|---|
+| stylo, trait DROIT | — | 26 px | **0 px sur 49 400, 0 colonne sur 380** | 25 px = exactement ce que ⌘Z rend aussi |
+| pinceau, arc R = 90 | 0,178 | 605 px | 6 px, 3 colonnes | dans le témoin |
+| pinceau, arc R = 18 | **0,889** | 212 px | 1 px, 1 colonne | dans le témoin |
+| pinceau, arc R = 18 **à ×5** (r = 80 px écran, R = 90 — la géométrie EXACTE du mur n°5) | **0,889** | 513 px | **23 px sur 90 000, 19 colonnes** | dans le témoin |
+| surligneur, arc R = 48 | 0,5 | 3 274 px | **0 px — ÉPARGNÉ** (mur n°4) | 0 |
+
+La colonne « après second zoom » se lit avec sa contre-mesure : sur le cas
+droit, la coupe rend 25 px et **⌘Z en rend 25 aussi** — or après ⌘Z il n'y a plus
+de coupe du tout. Ces 25 px sont donc la recuisson, pas la lame. La preuve de la
+leçon n°66 tient : elle se reprend après aller-retour, et ce qu'elle montre est
+le bruit de l'instrument.
+
+### Le résidu du cas extrême, et dans quel SENS il va
+
+À la géométrie exacte du mur n°5, l'A/B au stash sur le **même geste par les
+CISEAUX** (qui existent des deux côtés du stash et passent par la même
+primitive — la lame, elle, n'existe pas avant le diff et ne peut donc pas
+répondre) :
+
+| | bout ARRONDI (avant) | bout TRANCHÉ (après) |
+|---|---|---|
+| pixels différents | **5** sur 90 000 | **23** sur 90 000 |
+| colonnes | 5 sur 300 | 19 sur 300 |
+| écart max | 64 | 191 |
+
+**Et le sens de l'écart, qui change le diagnostic** : sur ces 23 px, **17 GAGNENT
+de l'alpha** (1 529 au total) contre **6 qui en perdent** (382). La pire baisse
+vaut **64 des deux côtés** — le tranchage n'approfondit donc aucune perte — et la
+plus longue bande CONTIGUË de perte fait **2 colonnes** (contre 1 avant). Ce
+n'est pas un liseré qui se rouvre : un liseré, c'est de l'encre qui devient du
+papier sur une bande continue, et ici l'effet dominant est l'inverse — l'arête
+droite couvre un peu PLUS que le fondu du demi-disque. La coupe est plus nette
+et légèrement plus présente, ce qui est exactement ce que Reda a demandé.
+
+**Le prix, dit en clair, et c'est un arbitrage :** trancher net rend la coupure
+EN PLACE 4,6 × plus visible qu'un bout arrondi sur le cas extrême (23 px contre
+5). Sur un trait droit ou peu courbé, elle reste **strictement invisible**
+(0 px). Le mur n°5 n'est donc pas fermé, mais il a changé de nature : le résidu
+n'est plus une perte d'encre, c'est un gain de couverture.
+
+### Le geste, mesuré
+
+| ce qu'on vérifie | mesuré |
+|---|---|
+| **Deux traits tranchés d'un coup, UN pas d'undo** | 3 → 5 vivants, toast « 2 traits tranchés — 4 morceaux » ; **⌘Z rend 3 traits ENTIERS en une fois** (25 + 25 points), ⇧⌘Z rend les 4 morceaux (15+9+15+9) |
+| **`order` PARTAGÉ** (leçon n°61) | `[0, 1, 1, 2, 2]` — chaque parent transmet le sien à ses deux morceaux |
+| **Embouts de coupure** | `[true,false] [false,true]` par paire, jamais un bout inventé |
+| **Teinte DURABLE** | 4 morceaux teintés, `sel = 4`, relevés après 500 ms RÉELLES et 8 ticks ; Échap → `sel = 0` |
+| **Un clic ne coupe pas** | 3 → 3 vivants, toast vide, et `__encre.lame()` **tout à zéro** — la lame n'a pas tourné, ce qui est une réponse distincte de « elle a tourné et refusé » |
+| **Échap en plein tracé** | 7 → 7 vivants, rien de tranché, `lame()` inchangé du geste précédent |
+| **Verrou (T15)** | « Rien de tranché — 2 traits verrouillés sur le trajet de la lame », `verrouilles = 2`, document intact |
+| **Portée + CONTRE-PREUVE** | calque B actif : B coupé, A intact, `autresCalques = 2`. Calque A actif, même geste : **2 traits tranchés — 4 morceaux** sur A. Sans cette seconde moitié, « A n'a pas été coupé » ne distinguerait pas la portée d'une lame qui rate |
+| **Translucide refusé ET épargné** | toast « Les traits translucides ne se tranchent pas net — arbitrage en attente », `traits = 0`, `translucides = 1`, empreinte du surligneur à **0 px de différence**, aucune op poussée dans l'historique |
+| **⌥ = ligne droite (T21c)** | même geste de 15 points arqués : **`sommets = 2` avec ⌥, `sommets = 85` sans** — et les deux COUPENT (1 trait → 2 morceaux), donc la corde tranche bien là où la main ne passait pas |
+| **Dense et legacy** | `?seed=8000` (8 000 traits) et `?legacy=1` : mêmes résultats ligne par ligne, zéro erreur console |
+
+### Le garde d'arc : ce que le banc a dû apprendre
+
+Deux scénarios écrits pour le déclencher ne l'ont PAS déclenché, et c'était le
+banc qui avait tort. Viser le tout début d'un tracé ne peut pas faire mordre le
+garde : **à une VRAIE extrémité le fuseau fait tomber le rayon à ~0,43 px**, donc
+le seuil aussi — c'est écrit noir sur blanc dans `decoupeUtile` (« un seuil qui
+s'annule est un seuil qui n'existe pas ») et `morceauxUtiles` applique la même
+règle. L'anneau l'a montré : `{ arc: 0,507, rayon: 0,431, refuse: false }`, marge
+1,18. Le garde a bien tourné, il a juste eu raison d'accepter.
+
+Il refuse pour de bon là où le rayon est PLEIN : sur la diagonale plein écran
+d'un document dense, `lamelles = 1` — une coupe refusée sur les sept croisées,
+sans un pixel changé.
+
+### La fenêtre de l'epsilon, chiffrée (et ce que le banc a cru trouver)
+
+Le banc a rencontré un cas où la lame ne coupe pas : une visée **exactement** sur
+un sommet d'un morceau déjà coupé. Diagnostiqué, puis mesuré par bissection
+plutôt que raisonné :
+
+- fenêtre d'abandon : **± 2,6038 × 10⁻⁶ px écran** (dernier échec 2,6038064e-6,
+  premier succès 2,6038086e-6) sur un segment de 26,04 px — soit **exactement
+  1e-7 × la longueur du segment**, l'epsilon de `segLineCrossings` au chiffre près ;
+- pourquoi le banc la touche et pas la main : sur un tracé **BAKÉ** (tout morceau
+  issu d'une coupe), les sommets du DOCUMENT sont aussi ceux de la GÉOMÉTRIE,
+  donc une visée re-dérivée d'un sommet tombe dessus au bit. Sur un trait neuf,
+  `bakeRadius` re-dérive la ligne centrale : **17 visées de sommet sur 17 ont
+  coupé** ;
+- **hérité, pas introduit** : `segPolyCrossings` (le lasso, depuis toujours) a la
+  même règle et la même exposition. Le commentaire de code a été corrigé pour
+  porter le chiffre au lieu de l'affirmation « inatteignable à la main ».
+
+### Le coût, chiffré
+
+Sur `?seed=8000`, tout au RELÂCHÉ et jamais par frame :
+
+- **coup de lame qui réussit : 7,8 ms** (2 traits → 4 morceaux) ;
+- **diagonale plein écran qui coupe 6 traits : 1,3 ms** ;
+- **pire cas du chemin de MESSAGE** — calque neuf et vide actif, diagonale plein
+  écran sur 8 000 traits, donc tous les candidats « d'un autre calque » :
+  **1,2 ms**, `autresCalques = 25`, plafond `LAME_EXAM_MAX` (300) jamais atteint,
+  message correct et document intact (8 000 → 8 000) ;
+- **par `pointermove` : 0,0097 ms** — deux nombres empilés et un `Graphics`
+  retracé, rien d'autre sur le chemin pointeur→pixel.
+
+### Non-régression des voisins
+
+- **Geste 3E** (lasso + glisser + relâcher, puis lasso à cheval + découpe
+  différée + ⌘Z ×2) : rejoué, `apresUndo` rend l'empreinte de points ET d'ordres
+  du départ (`fffc5136` / `2143ffe5`), 0 erreur console.
+- **T3 clic + Select Behind** : clic prend le dessus, ⌘clic cycle 3→2→1→3→2 avec
+  son toast « n/N », clic dans le vide vide avec son mot, poignée SE change la
+  seule géométrie visée et ⌘Z la rend **bit-exacte**.
+- **T10 ciseaux** — c'est le voisin que ce diff DÉPLACE, puisque `netCut`
+  s'applique à tous les bouts coupés opaques et pas seulement à ceux de la lame.
+  A/B au stash sur leur propre banc : **opaque 14 px → 16 px** sur 55 200 (le
+  prix du bout net, +2 px) ; **translucide 147 px → 147 px, identique au bit**
+  (`ecartMax` 63 des deux côtés) — la parité du translucide est donc prouvée au
+  chiffre, comme la leçon n°68 l'exige.
+
+### Ce que la lame N'A PAS repris de la branche `outil-cutter`
+
+Trois divergences volontaires, toutes dans le sens du moins de code :
+
+- **la frontière de coupe persistante** (la ligne pointillée ancrée au monde qui
+  restait après la coupe). Elle exigeait un drapeau `selBoundaryOpen` et une
+  polyligne OUVERTE dans `selLassoWorld`, que tout le reste de la vague 6 traite
+  comme un polygone FERMÉ (`dessinerFrontiere` referme, `dessinerHalo` du feather
+  aussi, les booléens de la T7 y voient une région). Le signal est donc la TEINTE
+  seule — exactement la doctrine que les ciseaux ont fixée en T10 ;
+- **le signal au REDO** (`showSplit` branché sur l'historique). Rétablir une
+  découpe reste muet, comme il l'est déjà pour le lasso et les ciseaux : c'est un
+  défaut PRÉ-EXISTANT et commun aux trois, pas une régression de la lame. À
+  traiter d'un bloc, pour les trois chemins, hors de ce diff ;
+- **le raccourci `x`** : pris depuis la vague 5.
+
+## Tranche 21 — La dette du cutter : ce qui est payé, ce qui ne l'est pas
+
+### (c) ⌥ = coupe en LIGNE DROITE — **LIVRÉ**
+
+Le gain facile, et il rachète beaucoup d'imprécision : une lame à main levée sur
+un réseau de traits parallèles tremble, une droite non. Lu PENDANT le geste
+(T4/T19), jamais au posé. Cf. le point 7 de la T20 ci-dessus.
+
+### (b) Encre TRANSLUCIDE — **REFUSÉE, et ce n'est pas à l'auteur de trancher**
+
+`netCut` reste réservé à l'opaque, et la lame va plus loin que la T20 ne
+l'exigeait : elle **n'entame même pas** un trait translucide, et elle le dit.
+Livrer une coupe molle sous un outil qui promet une coupe nette aurait été deux
+qualités sous un même geste. L'arbitrage n° 1 de ce dossier (« surligneur
+tranché ») est celui qui débloque : si Reda dit « net », `netCut` s'étend et la
+couture de 1 264 px devient un défaut assumé et écrit.
+
+### (a) Le résidu de 4 px du liseré — **ESTIMÉ, NON ENTREPRIS**
+
+La rangée l'autorise explicitement (« coût réel à estimer avant de s'y
+engager »). Voici l'estimation, et pourquoi elle conclut non.
+
+**Ce que « clipper les quads par appartenance » demande vraiment.** La leçon n°69
+a établi que le bon critère n'est pas une fenêtre mais la PRIMITIVE : un disque
+déborde du plan à cause de la coupe, un quad non — s'il déborde, c'est par
+COURBURE, et cette encre-là appartient au morceau. C'est justement pourquoi les
+quads ne sont jamais rabattus, et c'est ce qui a fermé le liseré de Reda. Le
+résidu de 4 px est le cas où **l'encre débordante appartient aux DEUX morceaux à
+la fois** : le ruban revient sur lui-même par-dessus le plan. Décider quoi en
+faire suppose de savoir ce que le morceau VOISIN fournit au même pixel — une
+information que `tessellateStroke` n'a pas et ne peut pas avoir : il tessellise
+UN tracé, sur le chemin pointeur→pixel, depuis des tampons de module.
+
+**Les deux seules façons de la lui donner, et leur coût :**
+
+1. **Une vraie opération booléenne sur les deux rubans** (un clipper de polygones
+   — Clipper2 était nommé dans l'analyse de l'app native comme « la réponse à la
+   3F.1 »). C'est un changement d'architecture de tessellation, pas une tranche ;
+2. **Passer la ligne centrale du morceau voisin** à `tessellateStroke` pour qu'il
+   décide par quad. Ça crée un COUPLAGE entre deux traits dans le tessellateur du
+   chemin chaud, et avec lui un problème d'invalidation neuf : déplacer un
+   morceau périme la géométrie de l'autre. C'est-à-dire rouvrir la leçon n°47 (la
+   géométrie ne se refait pas pendant un geste) et le chemin de recuisson LOD.
+
+**Et il y a un obstacle de PREUVE indépendant du coût** : le résultat ne se juge
+qu'au cas extrême (r/R = 0,89), à ×6 et ×40, avec un aller-retour de zoom
+(leçon n°66). Trois versions et deux régressions à 443 px ont déjà été payées sur
+ce même terrain. On n'écrit pas ça sans pouvoir le mesurer.
+
+**Conclusion : le mur n°5 reste debout, et la mesure l'a RÉÉCRIT.** Ce n'est plus
+« 4 px de liseré » : à la géométrie exacte du mur (r = 80, R = 90, r/R = 0,889),
+la coupe nette rend **23 px** contre **5 px** pour un bout arrondi — mais 17 de
+ces 23 GAGNENT de l'alpha contre 6 qui en perdent, la pire baisse est identique
+des deux côtés (64), et la plus longue bande contiguë de perte fait 2 colonnes.
+Le résidu n'est donc pas une perte d'encre à colmater, c'est un gain de
+couverture à assumer. À rouvrir seulement si Reda le VOIT à l'usage ; auquel cas
+c'est un chantier à part, pas une ligne de T21.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
