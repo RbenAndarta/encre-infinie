@@ -379,6 +379,113 @@ export function bakedBrush(opts: BrushOptions): BrushOptions {
   return { ...opts, bakedRadius: true }
 }
 
+/** Résultat d'une simplification : la polyligne retenue et ce qu'elle a coûté. */
+export interface SimplifyResult {
+  /** Triplets (x, y, RAYON) retenus. Le tableau SOURCE lui-même quand rien n'a
+   * été retiré — l'appelant qui veut une copie la fait (cf. `bakeRadius`). */
+  points: Float32Array
+  /** Écart maximal, en px de dessin, entre un sommet SUPPRIMÉ et la polyligne
+   * qui le remplace. EXACT et non estimé : quand Douglas-Peucker ferme un
+   * intervalle [a, b], c'est qu'aucun de ses sommets intérieurs ne sera retenu,
+   * donc le segment (a, b) contre lequel il vient de les mesurer EST une arête
+   * du résultat. La grandeur tombe donc du calcul, sans la seconde boucle en
+   * O(n × m) qu'une mesure a posteriori demanderait. */
+  deviation: number
+}
+
+/**
+ * SIMPLIFICATION d'un tracé BAKÉ (vague 6, T16) — Douglas-Peucker sur (x, y),
+ * le rayon des sommets retenus recopié TEL QUEL.
+ *
+ * Le mur de la rangée est nommé au plan : un tracé porte son rayon baké PAR
+ * POINT (leçon n°59), donc simplifier c'est rééchantillonner une LARGEUR et pas
+ * seulement une polyligne. La réponse tient en une contrainte : on ne FABRIQUE
+ * aucun point. Douglas-Peucker ne sait que SUPPRIMER des sommets, si bien que
+ * chaque survivant garde le rayon exact qu'il portait — aucune interpolation de
+ * largeur, aucun rebakage, et pas un appel à perfect-freehand. Ce qui bouge est
+ * la ligne CENTRALE, et de moins que `tolerance` par construction.
+ *
+ * `tolerance` est en **px de dessin** — l'unité de `baked` ET de `brush.size`,
+ * toutes deux mesurées à l'échelle du zoom auquel le trait a été tracé. La même
+ * valeur vaut donc la même fraction d'épaisseur sur un trait fait à ×1 et sur un
+ * trait fait à ×100 ; une tolérance en px monde ou en px écran n'aurait pas
+ * cette propriété (leçon n°50).
+ *
+ * Les deux EXTRÉMITÉS sont toujours retenues : un tracé simplifié commence et
+ * finit exactement où l'original commençait et finissait. Sans quoi la jonction
+ * de deux morceaux d'une découpe s'ouvrirait, et l'embout de coupure (`capStart`
+ * / `capEnd`) changerait de place.
+ *
+ * Itératif et non récursif : un geste de 12 s au stylet fait ~3 000 points, et
+ * le pire cas de Douglas-Peucker est une profondeur égale au nombre de points.
+ *
+ * Hors chemin chaud : appelé sur commande de l'utilisateur, jamais par frame.
+ */
+export function simplifyBaked(baked: Float32Array, tolerance: number): SimplifyResult {
+  const n = baked.length / 3
+  // NEUTRE = COURT-CIRCUIT (leçon n°76) : à tolérance nulle on ne traverse pas
+  // la machinerie réglée à zéro, on rend le tableau source lui-même.
+  if (!(tolerance > 0) || n < 3) return { points: baked, deviation: 0 }
+  const keep = new Uint8Array(n)
+  keep[0] = 1
+  keep[n - 1] = 1
+  const tol2 = tolerance * tolerance
+  let devMax2 = 0
+  // Pile explicite d'intervalles [a, b] à examiner (paires empilées à plat).
+  const pile: number[] = [0, n - 1]
+  while (pile.length > 0) {
+    const b = pile.pop()!
+    const a = pile.pop()!
+    if (b - a < 2) continue
+    const ax = baked[a * 3]!
+    const ay = baked[a * 3 + 1]!
+    const vx = baked[b * 3]! - ax
+    const vy = baked[b * 3 + 1]! - ay
+    const len2 = vx * vx + vy * vy
+    let pire = -1
+    let pireD2 = 0
+    for (let i = a + 1; i < b; i++) {
+      const px = baked[i * 3]! - ax
+      const py = baked[i * 3 + 1]! - ay
+      // Distance au SEGMENT et non à la droite, avec l'écrêtage en [0, 1] de
+      // `strokeHitAt` et de la projection des Ciseaux : sur un tracé qui revient
+      // sur lui-même (boucle, demi-tour) les deux bornes peuvent être
+      // confondues, et la droite n'existe alors pas.
+      let t = len2 > 0 ? (px * vx + py * vy) / len2 : 0
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      const dx = px - vx * t
+      const dy = py - vy * t
+      const d2 = dx * dx + dy * dy
+      if (d2 > pireD2) {
+        pireD2 = d2
+        pire = i
+      }
+    }
+    if (pire < 0 || pireD2 <= tol2) {
+      // Intervalle FERMÉ : (a, b) est une arête du résultat, et `pireD2` est
+      // donc l'écart réel du sommet le plus éloigné qu'on vient de supprimer.
+      if (pireD2 > devMax2) devMax2 = pireD2
+      continue
+    }
+    keep[pire] = 1
+    pile.push(a, pire, pire, b)
+  }
+  let m = 0
+  for (let i = 0; i < n; i++) m += keep[i]!
+  if (m === n) return { points: baked, deviation: 0 }
+  const out = new Float32Array(m * 3)
+  let k = 0
+  for (let i = 0; i < n; i++) {
+    if (keep[i] === 0) continue
+    out[k * 3] = baked[i * 3]!
+    out[k * 3 + 1] = baked[i * 3 + 1]!
+    out[k * 3 + 2] = baked[i * 3 + 2]!
+    k++
+  }
+  return { points: out, deviation: Math.sqrt(devMax2) }
+}
+
 /** Extrait les points `[a, b)` d'un tableau de triplets (bornes incluses côté b). */
 function slicePoints(pts: Float32Array, a: number, b: number): Float32Array {
   return pts.subarray(a * 3, Math.min(pts.length, b * 3))

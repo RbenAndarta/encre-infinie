@@ -3,6 +3,7 @@ import {
   Application,
   Container,
   Graphics,
+  Matrix,
   MeshSimple,
   Rectangle,
   Texture,
@@ -21,6 +22,7 @@ import {
   bakeSelfTest,
   bakeRadius,
   bakedBrush,
+  simplifyBaked,
   type BrushOptions,
   type StrokeGeometry,
 } from './tessellate'
@@ -1125,7 +1127,7 @@ let selLassoWorld: number[] | null = null
  * `clearSelection` l'éteint dès `tools.install()`). La matrice courante est
  * un pivot monde + rotation + échelle x/y + translation ; les poignées la
  * pilotent, le lâcher réécrit les points. */
-type XformHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate'
+type XformHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate' | 'boxrot'
 interface XformState {
   pivotX: number
   pivotY: number
@@ -1134,7 +1136,33 @@ interface XformState {
   sy: number
   tx: number
   ty: number
+  /**
+   * ANGLE DE LA BOÎTE (vague 6, T17 — le nœud JAUNE, backlog 3E). L'échelle est
+   * appliquée dans le repère de la BOÎTE et non dans celui du monde :
+   *
+   *   p ↦ pivot + R(θ) · R(φ) · diag(sx, sy) · R(−φ) · (p − pivot) + t
+   *
+   * À φ = 0 les deux R s'annulent et l'on retrouve EXACTEMENT la 3E — c'est ce
+   * que le court-circuit de `xformPoint` rend littéral, pas seulement vrai en
+   * algèbre. Et à sx = sy la conjugaison disparaît aussi (R(φ)·uI·R(−φ) = uI) :
+   * une échelle uniforme ou une rotation ne peuvent donc jamais produire de
+   * cisaillement, quel que soit l'angle de boîte.
+   */
+  phi: number
 }
+/**
+ * MODES DE TRANSFORMATION (T17) — une DONNÉE, jamais un `switch` : Distort
+ * arrive en T18 et ne doit ajouter qu'une ligne ici plus son onglet dans
+ * `index.html`, pas obliger à retrouver trois endroits (leçon n°79).
+ *
+ * `uniform` en tête ET par défaut : c'est le comportement de la 3E que Reda a
+ * validé le 2026-07-22 (coins uniformes, ⇧ libre), donc le neutre de la rangée.
+ */
+const XFORM_MODES = [
+  { id: 'uniform', libelle: 'Uniforme' },
+  { id: 'freeform', libelle: 'Libre' },
+] as const
+type XformMode = (typeof XFORM_MODES)[number]['id']
 let xforming = false
 /** La poignée a-t-elle VRAIMENT réglé quelque chose ? Pendant qu'elle n'est que
  * SAISIE (matrice identité), le geste ne mute rien : ni découpe matérialisée,
@@ -1158,6 +1186,9 @@ let xStartAngle = 0
  * laissé ouvert sur un des deux gestes. */
 let xDownX = 0
 let xDownY = 0
+/** Angle de boîte au POSÉ du nœud jaune (T17) : le geste ajoute son delta à
+ * cette valeur, il ne repart pas de zéro. */
+let xStartBoxAngle = 0
 /** Géométrie d'origine de la sélection courante (bouton « Réinitialiser ») :
  * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
 const selOriginal = new Map<number, StrokeGeom>()
@@ -1823,6 +1854,15 @@ function updateEraserCursor(x: number, y: number): void {
   eraserGfx.clear()
   if (tools.tool !== 'eraser') return
   eraserGfx.circle(x, y, tools.eraserSize).stroke({ color: 0x666666, width: 1.5 })
+  // PORTÉE MULTI-CALQUES (T16a) : un SECOND anneau, à l'endroit même où la main
+  // regarde. Le bouton du popover dit le réglage, cet anneau dit l'état PENDANT
+  // le geste — et une gomme qui mord tous les calques sans que rien ne le
+  // montre serait le pire état muet possible (elle détruit, et sur des calques
+  // qu'on ne visait pas). Rigoureusement rien de tracé quand la portée est le
+  // calque actif : le court-circuit est la ligne ci-dessus.
+  if (tools.eraserAllLayers) {
+    eraserGfx.circle(x, y, tools.eraserSize + 4).stroke({ color: 0x666666, width: 1 })
+  }
 }
 
 // Barre d'actions de sélection (3C, le « Copy & Paste » de la barre
@@ -1853,6 +1893,70 @@ const selDegrouper = document.getElementById('btn-sel-degrouper') as HTMLButtonE
 /** La SORTIE du verrou d'objet (T15) : visible seulement s'il y a quelque chose
  * à libérer, et son libellé PORTE le compte. */
 const selDeverrouiller = document.getElementById('btn-sel-deverrouiller') as HTMLButtonElement
+/**
+ * Mémo des tracés BAKÉS de Simplifier (T16b), le temps d'un glissement de
+ * curseur : `bakeRadius` rappelle perfect-freehand, et sans lui chaque cran du
+ * pouce le repaierait sur toute la sélection.
+ *
+ * Vidé par `syncSelectionBar`, par où passe tout changement de sélection : un
+ * mémo qui survit à son sujet affirme un état faux (leçon n°51) et retient des
+ * `Float32Array` pour rien.
+ *
+ * DÉCLARÉ ICI, au-dessus de `tools.install` — quatrième instance du couloir
+ * `tools.install → clearSelection → syncSelectionBar` (leçon n°11, trois
+ * récidives avant celle-ci). Le typecheck ne le voit PAS : `syncSelectionBar`
+ * s'exécute au milieu du module, et une `const` posée « avec ses copines
+ * thématiques » 4 700 lignes plus bas serait en zone morte temporelle.
+ */
+const simplifyBakeMemo = new Map<number, Float32Array>()
+/**
+ * Borne HAUTE du curseur de Simplifier, en px de dessin. Ce n'est pas un
+ * arrondi : c'est la zone que le banc a mesurée (`banc-v6t16b`, 6 tolérances ×
+ * 3 tracés, chacun à départ lent — leçon n°59 — et le troisième plus épais que
+ * son rayon de courbure — leçon n°69). Au-delà de 1 px, l'écart de silhouette
+ * passe de 2,7 px à 4 puis 6 px, c'est-à-dire au-dessus du rayon de la brosse
+ * fine du banc : on ne livre pas un cran qu'on n'a pas prouvé.
+ */
+const SIMPLIFY_MAX_PX = 1
+/**
+ * Cran mesuré INVISIBLE : 0 px franc sur le lent tremblé et sur le rapide
+ * lisse, 13 sur 31 858 (0,04 %) sur la grosse brosse en courbe serrée, pour 35
+ * à 50 % de points en moins. C'est la valeur d'ouverture — celle qui rend
+ * service sans rien coûter à l'œil.
+ */
+const SIMPLIFY_DEF_PX = 0.25
+/**
+ * Plafond de POINTS examinés par l'aperçu chiffré. On plafonne la grandeur qui
+ * pilote le COÛT et non celle qui se compte (leçon n°74) : le travail est en
+ * points, pas en traits. 20 000 points ≈ 6 ms au pire cas mesuré du banc
+ * (0,3 ms pour 406 points), et l'aperçu DIT sur combien de traits il a porté
+ * dès qu'il s'arrête avant la fin.
+ */
+const SIMPLIFY_BUDGET_PTS = 20000
+/**
+ * Tolérance courante. DÉCLARÉE ICI et non avec ses copines de la T16b, pour la
+ * même raison que le mémo juste au-dessus : `syncSimplify` la lit, et elle est
+ * appelée depuis `syncSelectionBar`, c'est-à-dire depuis le couloir
+ * `tools.install → clearSelection` qui s'exécute au milieu du module. Déclarée
+ * en bas, elle aurait fait planter le boot — et le typecheck ne l'aurait pas vu
+ * (leçon n°11, trois récidives).
+ */
+let simplifyTol = SIMPLIFY_DEF_PX
+/**
+ * ANGLE DE LA BOÎTE de transformation (T17, nœud JAUNE), en radians. Le cadre
+ * tourne, le CONTENU ne bouge pas — c'est ce qui permet de cadrer une échelle
+ * oblique ensuite. Il vit le temps de la SESSION DE SÉLECTION : `clearSelection`
+ * le ramène à 0, parce qu'une boîte inclinée sur une sélection qui n'existe plus
+ * serait un état sans sujet.
+ *
+ * DÉCLARÉ ICI, au-dessus de `tools.install` : `clearSelection` s'exécute au
+ * milieu du module (leçon n°11, trois récidives — et une quatrième évitée deux
+ * déclarations plus haut).
+ */
+let selBoxAngle = 0
+/** Champ de saisie d'angle de la barre (T17). Même raison d'être ici que
+ * `selJoin` : `syncAngleBox`, appelée depuis `clearSelection`, l'écrit. */
+const selAngleInput = document.getElementById('sel-angle') as HTMLInputElement
 let selVerrouilles = -1
 let selBarShown = false
 let selActionsShown = true
@@ -1867,6 +1971,17 @@ function hasSelection(): boolean {
   return selected.size > 0 || pendingSplits.size > 0
 }
 function syncSelectionBar(): void {
+  // Le mémo de bakage de Simplifier (T16b) décrit UNE sélection : tout
+  // changement de sélection passe par ici, donc c'est ici qu'il se vide. Un
+  // mémo qui survit à son sujet est un mémo qui affirme un état faux (leçon
+  // n°51) — et il retiendrait des Float32Array pour rien.
+  simplifyBakeMemo.clear()
+  // …et la LECTURE du panneau se refait dans la foulée, panneau ouvert : un
+  // bilan qui décrit une sélection qui n'existe plus est un indicateur qui ment
+  // (leçon n°83, règle UX de Reda). Mesuré avant ce correctif : popover ouvert
+  // puis Échap, il affichait encore « −0 % de points · déviation max 0,00 px »
+  // avec `selection = 0`. Fermé, l'appel ne coûte rien (garde dans la fonction).
+  syncSimplify()
   const sel = hasSelection()
   // La barre vit sous l'OUTIL de sélection (pour ses onglets de mode) ou avec
   // une sélection (pour ses actions). Appelée aussi au changement d'outil —
@@ -2233,6 +2348,7 @@ function toast(msg: string): void {
 function cancelStroke(): void {
   drawing = false
   liveIsErase = false
+  eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   // Les suivis de geste (4.5 vitesse, 4.6 stabilisation, 4.14 prédiction) se
   // ferment sur CHAQUE sortie du trait, pas seulement la nominale (leçon n°49) :
   // leurs `debut…` les rouvriront de toute façon, mais un suivi laissé ouvert
@@ -2674,6 +2790,52 @@ let erasing = false
 let eraseHits: number[] = []
 let lastEraseX = 0
 let lastEraseY = 0
+/**
+ * PORTÉE MULTI-CALQUES DU GESTE DE GOMME EN COURS (T16a) — `null` = le calque
+ * actif seul, c'est-à-dire TOUT le comportement d'avant cette tranche.
+ *
+ * LATCHÉ AU POSÉ, pour la même raison que `lassoMode` et `lassoBehind` : un
+ * geste garde la portée qu'il avait au départ, même si un second doigt tape la
+ * bascule ou verrouille un calque en cours de route. Une portée relue par point
+ * serait deux vérités dans un même coup de gomme — et, côté coût, une requête
+ * de calques par `pointermove`.
+ *
+ * `null` est aussi le COURT-CIRCUIT (leçon n°76) : les deux lecteurs testent la
+ * nullité d'abord et repartent sur le chemin d'avant le diff, à l'identique.
+ *
+ * Remis à `null` sur CHAQUE sortie de geste (leçon n°49) : `endStroke`,
+ * `cancelStroke`, le relâché de la gomme au trait, et `abortGestures`. Il n'est
+ * de toute façon lu que sous `erasing`/`liveIsErase`, mais un drapeau de geste
+ * qui survit à son geste est exactement ce que cette leçon interdit.
+ */
+let eraseScope: number[] | null = null
+
+/**
+ * Calques que la gomme MORD pour le geste qui s'ouvre — `null` quand la portée
+ * est le calque actif (le défaut).
+ *
+ * Ce que la liste exclut, et pourquoi c'est un refus SILENCIEUX par calque :
+ * - **verrouillé** (T15) — le verrou de calque parle quand on VISE un calque
+ *   verrouillé (le refus en tête du `pointerdown`, qui reste entier). Ici on ne
+ *   vise pas : on passe la gomme sur le document. Un toast par calque épargné,
+ *   à chaque coup de gomme, serait du bruit sur un geste répétitif ;
+ * - **invisible** — effacer ce qu'on ne voit pas est le cas d'école de la
+ *   mutation muette. Le Solo est honoré par `effVisible`, donc un Solo actif
+ *   ramène la portée à un seul calque, ce qui est exactement ce qu'il promet.
+ */
+function porteeGomme(): number[] | null {
+  if (!tools.eraserAllLayers) return null
+  const ids: number[] = []
+  for (const rec of stack.layers()) {
+    if (rec.locked === true || !stack.effVisible(rec)) continue
+    ids.push(rec.id)
+  }
+  // Le calque actif est forcément dedans (le `pointerdown` a déjà refusé le
+  // geste s'il est verrouillé ou masqué) ; la garde couvre le cas dégénéré où
+  // la portée se réduirait à lui seul — auquel cas on retombe sur le chemin
+  // court-circuité plutôt que de faire tourner la branche multi pour rien.
+  return ids.length > 1 ? ids : null
+}
 
 function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): boolean {
   const lx = (wx - s.originX) * s.drawZoom
@@ -2712,12 +2874,47 @@ function eraseAt(px: number, py: number): void {
   const rw = tools.eraserSize / camera.zoom
   // N'efface que le trait le PLUS RÉCENT sous la gomme (celui du dessus) —
   // on pèle la pile trait par trait au lieu de tout emporter d'un coup.
-  // Scopée au calque ACTIF (comportement Procreate).
   let top = -1
-  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
-    const s = strokes[id]!
-    if (id > top && !s.erase && s.layerId === stack.activeId && strokeHitAt(s, wx, wy, rw)) top = id
-  })
+  const scope = eraseScope
+  if (scope === null) {
+    // Scopée au calque ACTIF (comportement Procreate) — chemin d'avant la T16,
+    // mot pour mot : une comparaison, aucune indirection de plus.
+    index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+      const s = strokes[id]!
+      if (id > top && !s.erase && s.layerId === stack.activeId && strokeHitAt(s, wx, wy, rw)) top = id
+    })
+  } else {
+    /**
+     * PORTÉE MULTI-CALQUES (T16a) — « le dessus » n'est plus le plus grand `id`
+     * du calque actif : entre deux calques, c'est LA PILE DE CALQUES qui tranche,
+     * et l'`id` ne dirait rien de leur ordre. Le rang se lit donc d'abord
+     * (`orderIndex`, bas → haut), l'`order` du trait ensuite, l'`id` en dernier
+     * pour les ex æquo — la même clef d'empilement que `selectAt` (T3), et pas
+     * une seconde vérité.
+     *
+     * Corollaire : sur ce chemin la gomme cesse de comparer des `id`, ce que le
+     * commentaire de `pileSousPointe` relève comme un défaut du chemin mono-
+     * calque. Ce défaut n'est PAS corrigé ici (il vit dans la branche ci-dessus,
+     * qui doit rester bit-identique) — il est seulement évité là où il aurait
+     * produit un choix arbitraire entre deux calques.
+     */
+    let topRang = -1
+    let topOrder = -Infinity
+    index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+      const s = strokes[id]!
+      if (s.erase || !scope.includes(s.layerId)) return
+      const rang = stack.orderIndex(s.layerId)
+      // Écarté AVANT le test de recouvrement : un candidat qui ne peut plus
+      // gagner ne mérite pas un `strokeHitAt` (le seul coût par point non trivial
+      // de cette boucle).
+      if (rang < topRang) return
+      if (rang === topRang && (s.order < topOrder || (s.order === topOrder && id < top))) return
+      if (!strokeHitAt(s, wx, wy, rw)) return
+      topRang = rang
+      topOrder = s.order
+      top = id
+    })
+  }
   if (top >= 0) {
     removeStroke(top)
     eraseHits.push(top)
@@ -5848,6 +6045,12 @@ function clearSelection(): void {
   // n°49). `appliquerChemin` le repose APRÈS son propre appel à cette
   // fonction — c'est l'ORDRE qui le protège, pas un drapeau de suppression.
   setChemin(null)
+  // L'angle de BOÎTE (T17) meurt par la même porte, et pour la même raison : il
+  // décrit un cadrage POUR CETTE sélection-là. Le laisser vivre ferait naître la
+  // sélection suivante avec un cadre incliné que personne n'a demandé — un état
+  // sans cause, dont l'utilisateur ne saurait ni d'où il vient ni comment sortir.
+  selBoxAngle = 0
+  syncAngleBox()
   selGfx.clear()
   selLassoWorld = null
   clearLassoGfx() // la frontière disparaît AVEC la sélection, pas une frame après
@@ -6106,10 +6309,142 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
 
 const HANDLE_HIT = 12 // rayon d'accroche écran d'une poignée
 const ROT_OFFSET = 28 // poignée de rotation, px écran au-dessus du haut
+/** Nœud de boîte (T17), AU-DESSUS du nœud vert — l'ordre de Procreate. Deux
+ * rayons d'accroche (12 px) séparent les deux centres : ils ne peuvent pas se
+ * disputer un même pixel, et le hit-test prend le jaune d'abord. */
+const BOXROT_OFFSET = 52
 const XROT_GREEN = 0x34c759 // nœud de rotation (vert, signalétique Procreate)
+/** Nœud de rotation de BOÎTE (T17) — le JAUNE de Procreate. Il s'AJOUTE à la
+ * signalétique décidée par Reda en 3E (bleu = échelle, vert = rotation), il ne
+ * la change pas. */
+const XBOX_YELLOW = 0xffcc00
+/** Matrice de travail du chemin CISAILLÉ de `layoutStrokeXform` (T17) — un
+ * objet pour tout le module, jamais une allocation par trait et par frame (un
+ * geste en demanderait ~120/s × la sélection). Déclarée au-dessus de son seul
+ * lecteur, comme les autres constantes de ce bloc. */
+const xformMat = new Matrix()
 
 function snapshotGeom(s: StrokeRec): StrokeGeom {
   return { points: s.points, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+}
+
+// ————————————————— modes de transformation et angle de boîte (T17) —————————————————
+
+let xformMode: XformMode = 'uniform'
+const LS_XFORM_MODE = 'encre-xformmode-v1'
+
+/** SEUL écrivain du mode. Écriture disque immédiate : un onglet se tape, il ne
+ * se glisse pas (même raison que `setSelMode`). */
+function setXformMode(m: XformMode): void {
+  if (m === xformMode) return
+  xformMode = m
+  try {
+    localStorage.setItem(LS_XFORM_MODE, m)
+  } catch {
+    // navigation privée, quota : le mode vit le temps de la session
+  }
+  syncXformMode()
+}
+
+/** Relecture DÉFENSIVE : rien, une valeur d'une version FUTURE (`distort`, T18)
+ * ou une chaîne trafiquée ⇒ `uniform`, le geste que Reda connaît depuis la 3E —
+ * et le refus se NOMME (leçon n°80). */
+function chargerXformMode(): void {
+  let brut: string | null = null
+  try {
+    brut = localStorage.getItem(LS_XFORM_MODE)
+  } catch {
+    return
+  }
+  if (brut === null) return
+  if (XFORM_MODES.some((m) => m.id === brut)) xformMode = brut as XformMode
+  else console.warn(`[encre] mode de transformation inconnu au stockage : « ${brut} » — uniforme`)
+}
+
+/** Reflet AU RENDU des onglets de mode (leçon n°83 : jamais la seule classe,
+ * la couleur calculée — la feuille porte `#sel-actions button.actif`). */
+function syncXformMode(): void {
+  for (const m of XFORM_MODES) {
+    const b = document.getElementById(`btn-xform-${m.id}`)
+    if (b === null) console.warn(`[encre] mode de transformation « ${m.id} » sans onglet dans le DOM`)
+    else b.classList.toggle('actif', m.id === xformMode)
+  }
+}
+
+/** SEUL écrivain de l'angle de boîte (T17). Normalisé dans (−180°, 180°] pour
+ * que le champ de saisie et la bulle disent la même chose qu'un tour plus tôt. */
+function setSelBoxAngle(rad: number): void {
+  let a = rad % (Math.PI * 2)
+  if (a > Math.PI) a -= Math.PI * 2
+  else if (a <= -Math.PI) a += Math.PI * 2
+  if (a === selBoxAngle) return
+  selBoxAngle = a
+  syncAngleBox()
+  camera.dirty = true
+}
+
+/** Reflet du champ d'angle de la barre. Il montre l'angle de BOÎTE au repos ;
+ * pendant une rotation, `showXformAngle` y écrit l'angle du geste — une seule
+ * lecture, jamais deux chiffres d'angle concurrents à l'écran (même raison que
+ * la bulle unique de `showLecture`). */
+function syncAngleBox(): void {
+  // Jamais pendant que le champ a le focus : réécrire sous les doigts effacerait
+  // ce que l'utilisateur est en train de taper.
+  if (document.activeElement === selAngleInput) return
+  selAngleInput.value = String(Math.round((selBoxAngle * 180) / Math.PI))
+}
+
+/**
+ * SAISIE NUMÉRIQUE (T17) : « 45 » ⇒ la sélection tourne de 45° exactement,
+ * autour de son centre — une op immédiate, comme un retournement.
+ *
+ * Ce champ tourne le CONTENU et non la boîte, à la différence du nœud jaune :
+ * c'est la même grandeur que la bulle de la 3E affichait déjà pendant un geste
+ * de rotation, rendue saisissable. Le refus est ANNONCÉ (doctrine T4) : un champ
+ * qui avale une saisie invalide en silence est indiscernable d'un champ mort.
+ */
+function rotationExacte(deg: number): void {
+  // Verrou de geste posé DANS la commande, pour la même raison que dans
+  // `simplifierSelection` : le champ de saisie n'est pas un bouton de la barre,
+  // il n'hérite donc pas du câblage qui le porte. Le bouton ↻ 45°, lui, en a
+  // déjà un — deux verrous valent mieux qu'un point d'entrée nu.
+  if (gestureActive()) {
+    toast('Terminez le geste pour tourner la sélection')
+    return
+  }
+  if (!Number.isFinite(deg)) {
+    toast('Angle illisible — attendu un nombre de degrés (ex. 45)')
+    return
+  }
+  if (!hasSelection()) {
+    toast('Rien à tourner — la sélection est vide')
+    return
+  }
+  const d = ((deg % 360) + 360) % 360
+  if (d === 0) {
+    toast('Angle de 0° — rien à tourner')
+    return
+  }
+  materializeSelection() // tourner MUTE : la découpe devient réelle d'abord
+  const b = selectionBBoxWorld()
+  if (!b) {
+    sealPendingSplitOp()
+    return
+  }
+  applyTransformOp({
+    pivotX: (b[0] + b[2]) / 2,
+    pivotY: (b[1] + b[3]) / 2,
+    theta: (d * Math.PI) / 180,
+    sx: 1,
+    sy: 1,
+    tx: 0,
+    ty: 0,
+    // La rotation d'un contenu est la même dans tous les repères : l'angle de
+    // boîte ne la conjugue pas (R(φ)·I·R(−φ) = I). `phi: 0` n'est donc pas un
+    // oubli, c'est le chemin court-circuité de `xformPoint`.
+    phi: 0,
+  })
+  toast(`Sélection tournée de ${Math.round(d)}°`)
 }
 
 /** Recalcule bbox locale + monde (mêmes formules qu'addStroke) après un
@@ -6142,11 +6477,52 @@ function recomputeBounds(s: StrokeRec): void {
 
 /** Applique la matrice (pivot, échelle, rotation, translation) à un point monde. */
 function xformPoint(wx: number, wy: number, tf: XformState): [number, number] {
+  if (tf.phi !== 0) return xformPointOblique(wx, wy, tf)
   const dx = (wx - tf.pivotX) * tf.sx
   const dy = (wy - tf.pivotY) * tf.sy
   const cs = Math.cos(tf.theta)
   const sn = Math.sin(tf.theta)
   return [tf.pivotX + dx * cs - dy * sn + tf.tx, tf.pivotY + dx * sn + dy * cs + tf.ty]
+}
+
+/**
+ * Le même point, quand la BOÎTE est inclinée (T17) : l'échelle s'applique dans
+ * SES axes, pas dans ceux du monde.
+ *
+ * Chemin SÉPARÉ et non un cas général paramétré, pour que la ligne du dessus
+ * reste littéralement celle de la 3E — un `cos(0)`/`sin(0)` traversé à chaque
+ * point ne serait pas un neutre, ce serait un passage par la machinerie réglée
+ * à zéro (leçon n°76). Et `xformPoint` est appelé par point sur toute la
+ * sélection au lâcher.
+ */
+function xformPointOblique(wx: number, wy: number, tf: XformState): [number, number] {
+  const rx = wx - tf.pivotX
+  const ry = wy - tf.pivotY
+  const cp = Math.cos(tf.phi)
+  const sp = Math.sin(tf.phi)
+  // repère de la boîte → échelle → retour au monde
+  const lx = (rx * cp + ry * sp) * tf.sx
+  const ly = (-rx * sp + ry * cp) * tf.sy
+  const bx = lx * cp - ly * sp
+  const by = lx * sp + ly * cp
+  const cs = Math.cos(tf.theta)
+  const sn = Math.sin(tf.theta)
+  return [tf.pivotX + bx * cs - by * sn + tf.tx, tf.pivotY + bx * sn + by * cs + tf.ty]
+}
+
+/** Un point de la bbox AXE-ALIGNÉE, tourné de l'angle de boîte autour du centre
+ * de celle-ci (T17). À angle nul, il rend ses arguments — c'est le seul chemin
+ * qu'empruntent les poignées, la boîte et les pivots, donc la 3E le traverse
+ * sans jamais entrer dans la trigonométrie. */
+function pointBoite(x: number, y: number, b: [number, number, number, number]): [number, number] {
+  if (selBoxAngle === 0) return [x, y]
+  const cx = (b[0] + b[2]) / 2
+  const cy = (b[1] + b[3]) / 2
+  const cs = Math.cos(selBoxAngle)
+  const sn = Math.sin(selBoxAngle)
+  const dx = x - cx
+  const dy = y - cy
+  return [cx + dx * cs - dy * sn, cy + dx * sn + dy * cs]
 }
 
 /** Place le mesh d'un trait sélectionné selon la matrice (pas de
@@ -6156,12 +6532,43 @@ function xformPoint(wx: number, wy: number, tf: XformState): [number, number] {
 function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
   if (!s.mesh) return
   const [wox, woy] = xformPoint(s.originX, s.originY, tf)
-  s.mesh.position.set(
-    (wox - camera.x) * camera.zoom + camera.viewW / 2,
-    (woy - camera.y) * camera.zoom + camera.viewH / 2,
-  )
-  s.mesh.rotation = tf.theta
+  const px = (wox - camera.x) * camera.zoom + camera.viewW / 2
+  const py = (woy - camera.y) * camera.zoom + camera.viewH / 2
   const k = camera.zoom / s.drawZoom
+  /**
+   * BOÎTE INCLINÉE + échelle NON UNIFORME (T17) = la seule combinaison qui
+   * produise un CISAILLEMENT, et la seule qu'un couple rotation+échelle ne sait
+   * pas représenter. Les deux conditions sont écrites parce que chacune suffit à
+   * l'écarter : à φ = 0 la conjugaison n'existe pas, et à sx = sy on a
+   * R(φ)·uI·R(−φ) = uI quel que soit φ.
+   *
+   * Le neutre est donc le chemin d'en dessous, MOT POUR MOT celui de la 3E — et
+   * pas une décomposition qui rendrait « la même chose » : `Matrix.decompose`
+   * retrouve l'échelle par `√(a² + b²)`, ce qui n'est pas bit-identique à la
+   * valeur qu'on lui a donnée. Un chemin unique aurait fait bouger le geste que
+   * Reda a validé, au dernier bit, pour rien.
+   */
+  if (tf.phi !== 0 && tf.sx !== tf.sy) {
+    const cp = Math.cos(tf.phi)
+    const sp = Math.sin(tf.phi)
+    const cs = Math.cos(tf.theta)
+    const sn = Math.sin(tf.theta)
+    // M = k · R(θ) · R(φ) · diag(sx, sy) · R(−φ)
+    const a0 = tf.sx * cp * cp + tf.sy * sp * sp
+    const b0 = (tf.sx - tf.sy) * cp * sp
+    const d0 = tf.sx * sp * sp + tf.sy * cp * cp
+    // Pixi range la matrice en (a, b) = première COLONNE, (c, d) = seconde.
+    xformMat.a = k * (cs * a0 - sn * b0)
+    xformMat.b = k * (sn * a0 + cs * b0)
+    xformMat.c = k * (cs * b0 - sn * d0)
+    xformMat.d = k * (sn * b0 + cs * d0)
+    xformMat.tx = px
+    xformMat.ty = py
+    s.mesh.setFromMatrix(xformMat)
+    return
+  }
+  s.mesh.position.set(px, py)
+  s.mesh.rotation = tf.theta
   s.mesh.scale.set(k * tf.sx, k * tf.sy)
 }
 
@@ -6209,6 +6616,10 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted
   index.remove(s.id)
   if (inField) stack.fieldFor(s.layerId).remove(s.id)
+  // La brosse AVANT les points : tout ce qui suit (`recomputeBounds` par
+  // `brush.size`, `tessOptionsFor`) la lit sur le trait. Absente sur tous les
+  // chemins d'avant la T16b — la simplification est la seule à en poser une.
+  if (geom.brush !== undefined) s.brush = geom.brush
   s.points = geom.points
   s.originX = geom.originX
   s.originY = geom.originY
@@ -6284,25 +6695,41 @@ function applyTransformOp(tf: XformState): void {
   camera.dirty = true
 }
 
-/** Coordonnées écran des 8 poignées d'échelle + rotation, depuis la bbox monde. */
+/** Coordonnées écran des 8 poignées d'échelle + rotation + nœud de boîte,
+ * depuis la bbox monde (tournée de `selBoxAngle` autour de son centre, T17). */
 function handlePositions(b: [number, number, number, number]): Record<XformHandle, [number, number]> {
-  const x0 = (b[0] - camera.x) * camera.zoom + camera.viewW / 2
-  const y0 = (b[1] - camera.y) * camera.zoom + camera.viewH / 2
-  const x1 = (b[2] - camera.x) * camera.zoom + camera.viewW / 2
-  const y1 = (b[3] - camera.y) * camera.zoom + camera.viewH / 2
-  const mx = (x0 + x1) / 2
-  const my = (y0 + y1) / 2
+  const ecran = (wx: number, wy: number): [number, number] => {
+    const [x, y] = pointBoite(wx, wy, b)
+    return [(x - camera.x) * camera.zoom + camera.viewW / 2, (y - camera.y) * camera.zoom + camera.viewH / 2]
+  }
+  const mwx = (b[0] + b[2]) / 2
+  const mwy = (b[1] + b[3]) / 2
+  const [x0, y0] = ecran(b[0], b[1])
+  const [x1, y1] = ecran(b[2], b[3])
+  const [nx, ny] = ecran(mwx, b[1])
+  const [sx, sy] = ecran(mwx, b[3])
+  const [ex, ey] = ecran(b[2], mwy)
+  const [wx, wy] = ecran(b[0], mwy)
+  const [nex, ney] = ecran(b[2], b[1])
+  const [swx, swy] = ecran(b[0], b[3])
+  // Les deux nœuds de rotation sont posés le long de la NORMALE du bord haut de
+  // la boîte, et non « vers le haut de l'écran » : sur une boîte inclinée, un
+  // décalage vertical les ferait glisser sur le cadre.
+  const cs = Math.cos(selBoxAngle)
+  const sn = Math.sin(selBoxAngle)
   return {
-    nw: [x0, y0], n: [mx, y0], ne: [x1, y0], e: [x1, my],
-    se: [x1, y1], s: [mx, y1], sw: [x0, y1], w: [x0, my],
-    rotate: [mx, y0 - ROT_OFFSET],
+    nw: [x0, y0], n: [nx, ny], ne: [nex, ney], e: [ex, ey],
+    se: [x1, y1], s: [sx, sy], sw: [swx, swy], w: [wx, wy],
+    rotate: [nx + sn * ROT_OFFSET, ny - cs * ROT_OFFSET],
+    boxrot: [nx + sn * BOXROT_OFFSET, ny - cs * BOXROT_OFFSET],
   }
 }
 
-/** Poignée sous le curseur (null si aucune) : rotation d'abord, coins, arêtes. */
+/** Poignée sous le curseur (null si aucune) : nœud de boîte et rotation
+ * d'abord (ils sont hors du cadre), puis coins, puis arêtes. */
 function hitTestHandle(cx: number, cy: number, b: [number, number, number, number]): XformHandle | null {
   const p = handlePositions(b)
-  const order: XformHandle[] = ['rotate', 'nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']
+  const order: XformHandle[] = ['boxrot', 'rotate', 'nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']
   for (const h of order) {
     const pos = p[h]
     if (Math.hypot(cx - pos[0], cy - pos[1]) <= HANDLE_HIT) return h
@@ -6310,19 +6737,19 @@ function hitTestHandle(cx: number, cy: number, b: [number, number, number, numbe
   return null
 }
 
-/** Position MONDE d'une poignée (le coin/arête saisi). */
+/** Position MONDE d'une poignée (le coin/arête saisi), boîte inclinée comprise. */
 function handleWorldPos(h: XformHandle, b: [number, number, number, number]): [number, number] {
   const mx = (b[0] + b[2]) / 2
   const my = (b[1] + b[3]) / 2
   switch (h) {
-    case 'nw': return [b[0], b[1]]
-    case 'n': return [mx, b[1]]
-    case 'ne': return [b[2], b[1]]
-    case 'e': return [b[2], my]
-    case 'se': return [b[2], b[3]]
-    case 's': return [mx, b[3]]
-    case 'sw': return [b[0], b[3]]
-    case 'w': return [b[0], my]
+    case 'nw': return pointBoite(b[0], b[1], b)
+    case 'n': return pointBoite(mx, b[1], b)
+    case 'ne': return pointBoite(b[2], b[1], b)
+    case 'e': return pointBoite(b[2], my, b)
+    case 'se': return pointBoite(b[2], b[3], b)
+    case 's': return pointBoite(mx, b[3], b)
+    case 'sw': return pointBoite(b[0], b[3], b)
+    case 'w': return pointBoite(b[0], my, b)
     default: return [mx, my]
   }
 }
@@ -6332,14 +6759,14 @@ function pivotFor(h: XformHandle, b: [number, number, number, number]): [number,
   const mx = (b[0] + b[2]) / 2
   const my = (b[1] + b[3]) / 2
   switch (h) {
-    case 'nw': return [b[2], b[3]]
-    case 'n': return [mx, b[3]]
-    case 'ne': return [b[0], b[3]]
-    case 'e': return [b[0], my]
-    case 'se': return [b[0], b[1]]
-    case 's': return [mx, b[1]]
-    case 'sw': return [b[2], b[1]]
-    case 'w': return [b[2], my]
+    case 'nw': return pointBoite(b[2], b[3], b)
+    case 'n': return pointBoite(mx, b[3], b)
+    case 'ne': return pointBoite(b[0], b[3], b)
+    case 'e': return pointBoite(b[0], my, b)
+    case 'se': return pointBoite(b[0], b[1], b)
+    case 's': return pointBoite(mx, b[1], b)
+    case 'sw': return pointBoite(b[2], b[1], b)
+    case 'w': return pointBoite(b[2], my, b)
     default: return [mx, my]
   }
 }
@@ -6363,7 +6790,10 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   xStartAngle = Math.atan2(wy - pvy, wx - pvx)
   xDownX = cx
   xDownY = cy
-  activeXform = { pivotX: pvx, pivotY: pvy, theta: 0, sx: 1, sy: 1, tx: 0, ty: 0 }
+  // L'angle de boîte du DÉPART : `selBoxAngle` bouge sous le nœud jaune, la
+  // matrice du geste ne doit pas se mettre à conjuguer en cours de route.
+  xStartBoxAngle = selBoxAngle
+  activeXform = { pivotX: pvx, pivotY: pvy, theta: 0, sx: 1, sy: 1, tx: 0, ty: 0, phi: selBoxAngle }
   // Poignée SAISIE, rien de réglé : comme pour le déplacement, une poignée
   // qu'on prend sans bouger ne doit RIEN muter. `beginSelectionDrag` (et donc
   // la matérialisation de la découpe) attend le premier `updateXform` NON
@@ -6398,13 +6828,18 @@ function showLecture(texte: string, sx: number, sy: number): void {
 }
 function hideLecture(): void {
   xformAngleEl.style.display = 'none'
+  // Fin de geste : le champ de la barre reprend l'angle de BOÎTE, la seule
+  // grandeur d'angle qui SURVIT au geste (T17). Sans ça il resterait figé sur le
+  // dernier angle de rotation, c'est-à-dire sur une grandeur qui n'existe plus.
+  syncAngleBox()
 }
 
 /** Bulle de lecture d'angle près du haut de la boîte (transformée). */
 function showXformAngle(theta: number): void {
   const b = selectionBBoxWorld()
   if (!b || !activeXform) return
-  const [twx, twy] = xformPoint((b[0] + b[2]) / 2, b[1], activeXform)
+  const [hwx, hwy] = pointBoite((b[0] + b[2]) / 2, b[1], b)
+  const [twx, twy] = xformPoint(hwx, hwy, activeXform)
   let deg = Math.round((theta * 180) / Math.PI)
   deg = (((deg % 360) + 360) % 360) // → [0, 360)
   if (deg > 180) deg -= 360 // → (-180, 180]
@@ -6413,6 +6848,11 @@ function showXformAngle(theta: number): void {
     (twx - camera.x) * camera.zoom + camera.viewW / 2,
     (twy - camera.y) * camera.zoom + camera.viewH / 2 - 40,
   )
+  // Le champ de la barre (T17) affiche la MÊME grandeur au même instant : deux
+  // lectures d'angle qui divergeraient seraient un chiffre invérifiable
+  // (leçon n°78). Il redit l'angle de BOÎTE dès que le geste se referme, par
+  // `hideLecture` — les deux sorties de geste passent par elle.
+  if (document.activeElement !== selAngleInput) selAngleInput.value = String(deg)
 }
 
 function updateXform(cx: number, cy: number, shift: boolean): void {
@@ -6436,6 +6876,22 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
   if (!xformStarted && Math.hypot(cx - xDownX, cy - xDownY) <= DRAG_EPS_PX) return
   const tf = activeXform
   const [wx, wy] = camera.screenToWorld(cx, cy)
+  if (xHandle === 'boxrot') {
+    /**
+     * NŒUD JAUNE (T17) : le CADRE tourne, le CONTENU ne bouge pas. Rien n'est
+     * muté — ni points, ni découpe en attente, ni pas d'historique : la boîte
+     * n'est pas dans le document, c'est un instrument de visée. C'est pour ça
+     * que ce cas sort AVANT le bloc « premier réglage réel » plus bas : il ne
+     * doit pas ouvrir `beginSelectionDrag`, donc jamais matérialiser la découpe
+     * ni sortir un trait du champ de chunks.
+     */
+    let ang = xStartBoxAngle + (Math.atan2(wy - tf.pivotY, wx - tf.pivotX) - xStartAngle)
+    if (shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) // crans 15°, convention 3E
+    setSelBoxAngle(ang)
+    showXformAngle(ang)
+    camera.dirty = true
+    return
+  }
   if (xHandle === 'rotate') {
     let ang = Math.atan2(wy - tf.pivotY, wx - tf.pivotX) - xStartAngle
     if (shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) // crans 15°
@@ -6449,15 +6905,40 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
     const dpy0 = hy - tf.pivotY
     const dpx1 = wx - tf.pivotX
     const dpy1 = wy - tf.pivotY
-    if (isCorner(xHandle) && !shift) {
+    /**
+     * TABLE DES QUATRE CAS (T17) — `mode × ⇧` sur une poignée de COIN :
+     *
+     *   Uniforme + rien  → uniforme   (le comportement 3E, donc le neutre)
+     *   Uniforme + ⇧     → libre      (le comportement 3E)
+     *   Libre    + rien  → libre
+     *   Libre    + ⇧     → uniforme
+     *
+     * ⇧ bascule TEMPORAIREMENT vers l'autre mode, il ne le change pas — d'où le
+     * `!==` : un ou-exclusif, pas deux branches. Les poignées d'ARÊTE ne sont
+     * pas concernées (un seul axe), dans les deux modes.
+     */
+    if (isCorner(xHandle) && (xformMode === 'uniform') !== shift) {
       const d0 = Math.hypot(dpx0, dpy0)
       const d1 = Math.hypot(dpx1, dpy1)
       const u = clampScale(d0 === 0 ? 1 : d1 / d0)
       tf.sx = u
       tf.sy = u
-    } else {
+    } else if (tf.phi === 0) {
       tf.sx = scalesX(xHandle) ? clampScale(dpx0 === 0 ? 1 : dpx1 / dpx0) : 1
       tf.sy = scalesY(xHandle) ? clampScale(dpy0 === 0 ? 1 : dpy1 / dpy0) : 1
+    } else {
+      // BOÎTE INCLINÉE : le rapport se prend le long des axes de LA BOÎTE, pas
+      // de ceux de l'écran — sans quoi tirer la poignée « est » d'une boîte à
+      // 45° changerait les deux dimensions à la fois. C'est exactement ce que le
+      // nœud jaune existe pour permettre (cadrer, puis étirer dans l'axe).
+      const cs = Math.cos(tf.phi)
+      const sn = Math.sin(tf.phi)
+      const l0x = dpx0 * cs + dpy0 * sn
+      const l0y = -dpx0 * sn + dpy0 * cs
+      const l1x = dpx1 * cs + dpy1 * sn
+      const l1y = -dpx1 * sn + dpy1 * cs
+      tf.sx = scalesX(xHandle) ? clampScale(l0x === 0 ? 1 : l1x / l0x) : 1
+      tf.sy = scalesY(xHandle) ? clampScale(l0y === 0 ? 1 : l1y / l0y) : 1
     }
     tf.theta = 0
   }
@@ -6504,6 +6985,12 @@ function commitXform(): void {
  * d'outil, désélection) : les points n'ont pas changé ; `endSelectionDrag`
  * (appelé juste après par le caller) remet les traits au champ tels quels. */
 function cancelXform(): void {
+  // Le nœud jaune (T17) n'écrit rien dans le document, mais il écrit un ÉTAT :
+  // une interruption doit donc le rendre comme elle rend les autres. Lu AVANT
+  // la remise à zéro de `xHandle`, sinon on ne saurait plus quel geste on
+  // annule. (`clearSelection` appelle cette fonction puis remet l'angle à 0 :
+  // les deux sorties sont d'accord, l'ordre les départage.)
+  if (xHandle === 'boxrot') setSelBoxAngle(xStartBoxAngle)
   xforming = false
   xformStarted = false
   xHandle = null
@@ -6527,6 +7014,10 @@ function flipSelection(horizontal: boolean): void {
     sy: horizontal ? 1 : -1,
     tx: 0,
     ty: 0,
+    // Le retournement reste dans les axes de l'ÉCRAN, y compris sous une boîte
+    // inclinée : « Retourner H » est un geste de miroir, pas une échelle cadrée.
+    // Décision écrite plutôt que déduite du fait que `phi` valait 0 avant la T17.
+    phi: 0,
   })
 }
 
@@ -6541,6 +7032,227 @@ function resetSelection(): void {
   history.push({ type: 'transform', ids, before, after })
   persist.schedulePending()
   camera.dirty = true
+}
+
+// ————————————————————— SIMPLIFIER un tracé (vague 6, T16b) —————————————————————
+// (Les bornes du curseur et `simplifyTol` vivent en tête de module, au-dessus de
+// `tools.install` : `syncSimplify` est appelée depuis `syncSelectionBar`, donc
+// depuis le couloir `tools.install → clearSelection` — leçon n°11.)
+
+/** Les traits sur lesquels Simplifier travaille : la sélection VIVANTE, gommes
+ * comprises (leçon n°53 — une bande de gomme sculpte l'encre, elle fait partie
+ * du dessin que la sélection transporte). Les traits verrouillés en sont déjà
+ * absents par construction (T15 : ils ne se sélectionnent pas). */
+function traitsASimplifier(): StrokeRec[] {
+  const out: StrokeRec[] = []
+  for (const s of selected) if (!s.deleted) out.push(s)
+  return out
+}
+
+interface BilanSimplification {
+  traits: number
+  traitsMesures: number
+  ptsAvant: number
+  ptsApres: number
+  deviation: number
+}
+
+/**
+ * Ce que la tolérance courante COÛTERAIT — sans rien muter. Sert deux fois : à
+ * la lecture du popover (aperçu, borné par le budget) et à l'application
+ * elle-même (budget levé), pour que le chiffre annoncé et le chiffre appliqué
+ * sortent du MÊME code. Deux calculs auraient fini par ne plus dire la même
+ * chose, et rien à l'écran ne l'aurait montré (doctrine 4.9).
+ */
+function bilanSimplification(cibles: StrokeRec[], tol: number, budget: number): BilanSimplification {
+  const b: BilanSimplification = { traits: cibles.length, traitsMesures: 0, ptsAvant: 0, ptsApres: 0, deviation: 0 }
+  for (const s of cibles) {
+    if (b.ptsAvant >= budget) break
+    let baked = simplifyBakeMemo.get(s.id)
+    if (baked === undefined) {
+      baked = bakeRadius(s.points, s.brush)
+      simplifyBakeMemo.set(s.id, baked)
+    }
+    const r = simplifyBaked(baked, tol)
+    b.traitsMesures++
+    b.ptsAvant += baked.length / 3
+    b.ptsApres += r.points.length / 3
+    if (r.deviation > b.deviation) b.deviation = r.deviation
+  }
+  return b
+}
+
+/** SEUL écrivain de la tolérance. Quantifiée au vingtième de pixel — le pas du
+ * curseur — pour que reposer le pouce au même endroit ne relance pas un bilan. */
+function setSimplifyTol(v: number): void {
+  const n = Math.round(Math.min(SIMPLIFY_MAX_PX, Math.max(0, v)) * 20) / 20
+  if (n === simplifyTol) return
+  simplifyTol = n
+  sauverSimplifyTol()
+  syncSimplify()
+}
+
+function syncSimplify(): void {
+  const sl = document.getElementById('sel-simp-tol') as HTMLInputElement | null
+  const val = document.getElementById('sel-simp-val')
+  const lec = document.getElementById('sel-simp-lecture')
+  if (sl) sl.value = String(simplifyTol)
+  if (val) val.textContent = `${simplifyTol.toFixed(2).replace('.', ',')} px`
+  if (!lec) return
+  /**
+   * LA LECTURE ne se recalcule que PANNEAU OUVERT. Deux raisons, et la seconde
+   * est la vraie :
+   *
+   * - le coût. Cette fonction est désormais appelée par `syncSelectionBar`,
+   *   donc à chaque changement de sélection, et le bilan BAKE la sélection
+   *   entière : un ⌘A sur un gros document paierait `bakeRadius` pour un
+   *   panneau que personne ne regarde. Fermé, on ne calcule rien du tout.
+   * - le boot. Le reflet du curseur au-dessus doit tourner au chargement (il
+   *   pose la valeur relue du disque) ; le bilan, lui, n'a rien à dire tant que
+   *   le panneau est fermé, et le texte écrit dans `index.html` reste le bon.
+   *
+   * L'état est lu sur la CLASSE, comme `togglePopover` relit la sienne : c'est
+   * le seul endroit où l'ouverture d'un popover est écrite.
+   */
+  if (!document.getElementById('sel-simplify')?.classList.contains('ouvert')) return
+  const cibles = traitsASimplifier()
+  if (cibles.length === 0) {
+    lec.textContent = 'Sélectionnez des traits.'
+    return
+  }
+  if (simplifyTol === 0) {
+    // NEUTRE = COURT-CIRCUIT (leçon n°76) : à 0 on ne fait pas tourner la
+    // machinerie pour annoncer qu'elle ne fera rien.
+    lec.textContent = `${cibles.length} trait(s) — tolérance 0 : rien ne serait retiré.`
+    return
+  }
+  const b = bilanSimplification(cibles, simplifyTol, SIMPLIFY_BUDGET_PTS)
+  const pct = b.ptsAvant > 0 ? Math.round((1 - b.ptsApres / b.ptsAvant) * 1000) / 10 : 0
+  const portee =
+    b.traitsMesures < b.traits ? ` (aperçu sur ${b.traitsMesures} trait(s) sur ${b.traits})` : ''
+  lec.textContent =
+    `−${String(pct).replace('.', ',')} % de points · déviation max ` +
+    `${b.deviation.toFixed(2).replace('.', ',')} px${portee}`
+}
+
+const LS_SIMPLIFY = 'encre-simplify-v1'
+function sauverSimplifyTol(): void {
+  try {
+    localStorage.setItem(LS_SIMPLIFY, String(simplifyTol))
+  } catch {
+    // navigation privée, quota : le réglage vit le temps de la session
+  }
+}
+/** Relecture DÉFENSIVE (leçon n°80) : hors bornes, illisible ou absent ⇒ la
+ * valeur d'usine, NOMMÉE dans la console. Un curseur de géométrie relu de
+ * travers réécrirait des tracés d'un cran que personne n'a demandé. */
+function chargerSimplifyTol(): void {
+  let brut: string | null = null
+  try {
+    brut = localStorage.getItem(LS_SIMPLIFY)
+  } catch {
+    return
+  }
+  if (brut === null) return
+  const v = Number(brut)
+  if (Number.isFinite(v) && v >= 0 && v <= SIMPLIFY_MAX_PX) simplifyTol = Math.round(v * 20) / 20
+  else console.warn(`[encre] tolérance de simplification invalide au stockage (${brut}) — valeur d'usine`)
+}
+
+/**
+ * APPLIQUE la simplification à la sélection. Un pas d'undo, bit-exact par
+ * RE-SWAP des `Float32Array` (doctrine 3E) : rien n'est recalculé à l'annulation.
+ *
+ * Le mur de la rangée est payé dans `simplifyBaked` — on ne fabrique aucun
+ * point, donc chaque sommet gardé garde SON rayon baké (leçon n°59). Ce qui
+ * reste ici, c'est le passage au régime baké : un trait dont la largeur venait
+ * de la pression devient un trait dont les points SONT la ligne centrale, et
+ * c'est pour ça que l'op porte aussi la brosse (`StrokeGeom.brush`).
+ *
+ * Mesuré au banc : le bakage SEUL (tolérance 0) est bit-identique au pixel sur
+ * les trois tracés — 0 px différent sur 6 198 / 35 239 / 31 858 d'encre. C'est
+ * la contre-preuve qui qualifie la sonde (leçon n°75) autant que la garantie
+ * que ce passage de régime ne déplace rien par lui-même.
+ */
+function simplifierSelection(): void {
+  // MÊME verrou de geste que la barre de sélection, ⌘C/⌘X et Annuler/Rétablir —
+  // mais posé DANS la commande et non sur son bouton : celui-ci vit dans un
+  // popover, donc hors du câblage qui porte déjà le verrou pour les actions de
+  // la barre. Un invariant invoqué comme preuve doit tenir sur tous ses points
+  // d'entrée, et le prochain appelant (raccourci, QuickMenu) l'hérite ici.
+  if (gestureActive()) {
+    toast('Terminez le geste pour simplifier')
+    return
+  }
+  if (simplifyTol === 0) {
+    toast('Tolérance à 0 — rien à simplifier')
+    return
+  }
+  // Simplifier MUTE : une découpe en attente devient réelle d'abord, exactement
+  // comme pour un retournement (`flipSelection`).
+  materializeSelection()
+  const cibles = traitsASimplifier()
+  if (cibles.length === 0) {
+    sealPendingSplitOp()
+    toast('Rien à simplifier — la sélection est vide')
+    return
+  }
+  const ids: number[] = []
+  const before: StrokeGeom[] = []
+  const after: StrokeGeom[] = []
+  let ptsAvant = 0
+  let ptsApres = 0
+  let deviation = 0
+  for (const s of cibles) {
+    const baked = simplifyBakeMemo.get(s.id) ?? bakeRadius(s.points, s.brush)
+    const r = simplifyBaked(baked, simplifyTol)
+    // Rien retiré : on ne touche PAS au trait. Le repasser en régime baké pour
+    // rien serait une mutation de document à zéro pixel de différence — le
+    // churn que la 2bis a appris à refuser.
+    if (r.points.length >= baked.length) continue
+    // Le repère d'un trait est relatif à SON premier point — et le premier point
+    // BAKÉ n'est pas forcément le premier point brut (perfect-freehand saute le
+    // départ tant que la longueur parcourue n'atteint pas `size`, leçon n°59).
+    // On rebase donc, exactement comme `splitStroke`.
+    const fx = r.points[0]!
+    const fy = r.points[1]!
+    const local = new Float32Array(r.points.length)
+    for (let j = 0; j < r.points.length / 3; j++) {
+      local[j * 3] = r.points[j * 3]! - fx
+      local[j * 3 + 1] = r.points[j * 3 + 1]! - fy
+      local[j * 3 + 2] = r.points[j * 3 + 2]!
+    }
+    ids.push(s.id)
+    before.push({ ...snapshotGeom(s), brush: s.brush })
+    after.push({
+      points: local,
+      originX: s.originX + fx / s.drawZoom,
+      originY: s.originY + fy / s.drawZoom,
+      drawZoom: s.drawZoom,
+      brush: bakedBrush(s.brush),
+    })
+    ptsAvant += baked.length / 3
+    ptsApres += r.points.length / 3
+    if (r.deviation > deviation) deviation = r.deviation
+  }
+  if (ids.length === 0) {
+    sealPendingSplitOp()
+    toast('Rien à retirer à cette tolérance')
+    return
+  }
+  for (let i = 0; i < ids.length; i++) setStrokeGeometry(strokes[ids[i]!]!, after[i]!)
+  // Fusionnée avec la découpe que la matérialisation vient de pousser = UN pas
+  // d'undo pour un seul clic (même contrat que `applyTransformOp`).
+  pushGestureOp({ type: 'transform', ids, before, after })
+  persist.schedulePending()
+  simplifyBakeMemo.clear() // les tracés mémorisés ne décrivent plus ces traits
+  camera.dirty = true
+  const pct = Math.round((1 - ptsApres / ptsAvant) * 1000) / 10
+  toast(
+    `${ids.length} trait(s) simplifié(s) : −${String(pct).replace('.', ',')} % de points, ` +
+      `déviation max ${deviation.toFixed(2).replace('.', ',')} px`,
+  )
+  syncSimplify()
 }
 
 /**
@@ -6748,24 +7460,34 @@ function drawSelectionBox(): void {
     ]
   }
   // cadre : 4 coins transformés par la matrice pendant un geste (le rectangle
-  // tourne/s'échelle avec le contenu, façon Procreate)
-  const c0 = toScreen(b[0], b[1])
-  const c1 = toScreen(b[2], b[1])
-  const c2 = toScreen(b[2], b[3])
-  const c3 = toScreen(b[0], b[3])
+  // tourne/s'échelle avec le contenu, façon Procreate) — et INCLINÉS de l'angle
+  // de boîte depuis la T17. `pointBoite` rend ses arguments à angle nul, donc le
+  // cadre de la 3E ne bouge pas d'un pixel tant que le nœud jaune n'a rien fait.
+  const q0 = pointBoite(b[0], b[1], b)
+  const q1 = pointBoite(b[2], b[1], b)
+  const q2 = pointBoite(b[2], b[3], b)
+  const q3 = pointBoite(b[0], b[3], b)
+  const c0 = toScreen(q0[0], q0[1])
+  const c1 = toScreen(q1[0], q1[1])
+  const c2 = toScreen(q2[0], q2[1])
+  const c3 = toScreen(q3[0], q3[1])
   selGfx
     .poly([c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]], true)
     .stroke({ color: 0x2662d9, width: 1.5 })
   // poignées : seulement au repos (pendant un geste le pointeur est capturé).
-  // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT = rotation.
+  // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT = rotation, et
+  // depuis la T17 le nœud JAUNE au-dessus du vert = rotation de la BOÎTE. La
+  // décision de Reda en 3E (« Procreate fidèle ») n'est pas touchée : le jaune
+  // s'AJOUTE, il ne remplace rien.
   if (xforming) return
   const p = handlePositions(b)
-  selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.rotate[0], p.rotate[1]).stroke({ color: XROT_GREEN, width: 1.5 })
+  selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.boxrot[0], p.boxrot[1]).stroke({ color: XROT_GREEN, width: 1.5 })
   for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as XformHandle[]) {
     const pos = p[h]
     selGfx.circle(pos[0], pos[1], 5.5).fill({ color: 0x2662d9 }).stroke({ color: 0xffffff, width: 1.5 })
   }
   selGfx.circle(p.rotate[0], p.rotate[1], 6).fill({ color: XROT_GREEN }).stroke({ color: 0xffffff, width: 1.5 })
+  selGfx.circle(p.boxrot[0], p.boxrot[1], 6).fill({ color: XBOX_YELLOW }).stroke({ color: 0xffffff, width: 1.5 })
 }
 
 function deleteSelection(): void {
@@ -7142,6 +7864,16 @@ surface.addEventListener('pointerdown', (e) => {
     }
   }
 
+  // PORTÉE DE LA GOMME (T16a), latchée pour tout le geste : ici et pas plus bas,
+  // parce que les DEUX modes en dépendent et que la branche du mode « trait »
+  // s'en sert dès son premier `eraseAt`, deux lignes plus loin. Elle est
+  // recalculée à chaque posé de gomme — donc un calque verrouillé, masqué ou
+  // ajouté entre deux coups est pris en compte au coup suivant, jamais pendant.
+  // Écrite — nulle comme non nulle — à CHAQUE posé, jamais seulement quand la
+  // gomme est active : un latch qu'on ne réécrit que dans un cas est un latch
+  // dont la durée de vie se démontre par énumération des sorties (leçon n°71).
+  // Ici elle se lit sur cette ligne.
+  eraseScope = tools.tool === 'eraser' ? porteeGomme() : null
   if (tools.tool === 'eraser' && tools.eraserMode === 'stroke') {
     erasing = true
     gesturePointer = e.pointerId // porteur du geste (1bis) — cf. `gesturePointer`
@@ -7735,6 +8467,67 @@ function addStroke(
   return rec
 }
 
+/** Tableau vide PARTAGÉ du chemin court-circuité de `endStroke` : la portée par
+ * défaut ne doit pas payer une allocation par trait posé. */
+const VIDE: StrokeRec[] = []
+
+/**
+ * BANDES SŒURS d'un coup de gomme multi-calques (T16a).
+ *
+ * Pourquoi N traits et non un seul marqué « tous calques » : l'effacement est un
+ * TEST DE PROFONDEUR joué dans la passe de rendu d'UN calque (bande ERASE_Z
+ * dessinée avant l'opaque, 3B.1). Une bande n'existe que là où elle est cuite ;
+ * pour mordre trois calques, il faut trois bandes. C'est aussi ce qui fait que
+ * tout le reste suit sans une ligne : persistance, undo, `order`, vignettes,
+ * tuiles et purge traitent chaque bande comme la bande mono-calque d'avant.
+ *
+ * Les `order` sont CONSÉCUTIFS et non partagés — à la différence des morceaux
+ * d'une découpe (leçon n°61), dont le partage empêche un translucide de
+ * s'auto-assombrir à la jonction. Ici rien ne se blende : chaque bande est seule
+ * sur son calque, invisible (0,0,0,0), et n'a aucune sœur avec qui composer.
+ *
+ * Hors chemin chaud : appelée une fois au LÂCHÉ, jamais par point. Son coût est
+ * borné par le nombre de calques, pas par le document.
+ */
+function bandesSoeurs(rec: StrokeRec, pts: Float32Array): StrokeRec[] {
+  const out: StrokeRec[] = []
+  for (const layerId of eraseScope!) {
+    if (layerId === rec.layerId) continue
+    // Buffer PROPRE par bande : les points d'un trait sont re-swappés par l'undo
+    // d'un transform et réécrits par une simplification — deux traits qui
+    // partageraient un Float32Array se corrompraient l'un l'autre (leçon n°7,
+    // prise du côté des données).
+    const soeur = addStroke(
+      pts.slice(),
+      rec.originX,
+      rec.originY,
+      rec.drawZoom,
+      rec.brush,
+      rec.color,
+      false, // la gomme pixel n'est jamais verrouillée en épaisseur
+      rec.alpha,
+      layerId,
+      true,
+      rec.alphaLocked,
+    )
+    soeur.epoch = epoch
+    mountStroke(soeur)
+    if (soeur.mesh) mounted.push(soeur)
+    // Même entretien que la bande du calque actif, branche par branche : sans
+    // ce `recentStrokes`, une sœur posée en vue DENSE serait démontée par la
+    // purge avant que la tuile qui la porte soit recuite — le trou clignoterait
+    // sur les autres calques et pas sur l'actif (leçon n°49 : un état de trait
+    // s'honore dans CHAQUE branche de montage, vue dense comprise).
+    recentStrokes.push(soeur)
+    if (recentStrokes.length > 64) recentStrokes.shift()
+    tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1)
+    persist.markDirty(soeur.id)
+    stack.touch(layerId)
+    out.push(soeur)
+  }
+  return out
+}
+
 function endStroke(): void {
   if (!drawing) return
   drawing = false
@@ -7778,7 +8571,19 @@ function endStroke(): void {
     recentStrokes.push(rec)
     if (recentStrokes.length > 64) recentStrokes.shift()
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
-    history.push({ type: 'add', id: rec.id })
+    // GOMME MULTI-CALQUES (T16a) : les bandes SŒURS, une par autre calque de la
+    // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
+    // d'historique poussé est alors LITTÉRALEMENT celui d'avant le diff.
+    const soeurs = liveIsErase && eraseScope !== null ? bandesSoeurs(rec, pts) : VIDE
+    history.push(
+      soeurs.length === 0
+        ? { type: 'add', id: rec.id }
+        : // UN SEUL pas d'undo pour un seul coup de gomme : sans le `batch`, ⌘Z
+          // défairait les bandes une par une et laisserait le document dans un
+          // état que personne n'a dessiné (le trou creusé sur certains calques
+          // seulement).
+          { type: 'batch', ops: [rec, ...soeurs].map((r) => ({ type: 'add', id: r.id }) as HistoryOp) },
+    )
     persist.markDirty(rec.id)
     stack.touch(rec.layerId)
     // USAGE ENGAGÉ de la couleur (vague 5 T5) : ici, et pas au choix de la
@@ -7792,6 +8597,7 @@ function endStroke(): void {
   liveMesh.visible = false
   liveEraseMesh.visible = false
   liveIsErase = false
+  eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   liveDirty = false
   // T9 : le drapeau de Color Pressure retombe sur CHAQUE sortie du trait, ici et
   // dans `cancelStroke` (leçon n°49). Il serait de toute façon réécrit au posé
@@ -7831,6 +8637,7 @@ function handlePointerUp(e: PointerEvent): void {
   if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
   if (erasing) {
     erasing = false
+    eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
     if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
     eraseHits = []
     return
@@ -7946,6 +8753,7 @@ function handlePointerUp(e: PointerEvent): void {
 function abortGestures(): void {
   endNudge() // une salve de flèches se referme comme les autres gestes
   erasing = false
+  eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   if (xforming) {
     cancelXform() // transform interrompu = abandonné (points inchangés)
     endSelectionDrag()
@@ -8694,6 +9502,11 @@ for (const [bid, fn] of [
   ['btn-sel-couper', () => copySelectionToNewLayer(true)],
   ['btn-sel-fliph', () => flipSelection(true)],
   ['btn-sel-flipv', () => flipSelection(false)],
+  // Modes de transformation (T17), dérivés de `XFORM_MODES` — jamais réénumérés
+  // (leçon n°79) : Distort n'ajoutera qu'une ligne à la donnée et son onglet.
+  ...XFORM_MODES.map((m) => [`btn-xform-${m.id}`, () => setXformMode(m.id)] as [string, () => void]),
+  // Rotate 45° (T17) : le même chemin que la saisie numérique, pas un second.
+  ['btn-sel-rot45', () => rotationExacte(45)],
   ['btn-sel-reset', () => resetSelection()],
   ['btn-sel-suppr', () => deleteSelection()],
   // Recoller (T11) : même câblage et mêmes gardes que les six précédents.
@@ -8710,6 +9523,16 @@ for (const [bid, fn] of [
   // Verrous d'objet et recentrage (T15) — les deux boutons de la rangée EP.
   ['btn-sel-verrouiller', () => verrouillerSelection()],
   ['btn-sel-recentrer', () => recentrerSelection()],
+  // Simplifier (T16b) : le bouton n'applique RIEN, il ouvre le réglage. La
+  // lecture est resynchronisée à l'ouverture — sans quoi elle afficherait le
+  // bilan de la sélection PRÉCÉDENTE, exactement le mémo qui affirme un état.
+  [
+    'btn-sel-simplifier',
+    () => {
+      togglePopover('sel-simplify')
+      syncSimplify()
+    },
+  ],
   // Sélection par ATTRIBUT (T6) : mêmes gardes que les six précédents — verrou
   // de geste, `stopPropagation`, salve de flèches déjà refermée par l'écouteur
   // de capture. Elles ne mutent pas le document (aucun pas d'undo), mais elles
@@ -8791,6 +9614,58 @@ syncReglagesSel()
   fill?.addEventListener('input', () => setSelFill(fill.checked))
   mix?.addEventListener('input', () => setSelTintMix(Number(mix.value) / 100))
   fea?.addEventListener('input', () => setSelFeather(Number(fea.value)))
+}
+
+// ——— Simplifier (T16b) ———
+// Même ordre qu'au-dessus, et pour la même raison : le disque écrit le MODÈLE,
+// puis le modèle se reflète dans les contrôles.
+chargerSimplifyTol()
+syncSimplify()
+{
+  const tol = document.getElementById('sel-simp-tol') as HTMLInputElement | null
+  const appliquer = document.getElementById('sel-simp-appliquer') as HTMLButtonElement | null
+  if (tol === null || appliquer === null) {
+    console.warn('[encre] Simplifier : contrôle absent du DOM')
+  }
+  tol?.addEventListener('input', () => setSimplifyTol(Number(tol.value)))
+  appliquer?.addEventListener('click', () => simplifierSelection())
+}
+
+// ——— transform : modes explicites et angle numérique (T17) ———
+chargerXformMode()
+syncXformMode()
+syncAngleBox()
+{
+  // ⏎ VALIDE, Échap RENONCE — les deux sorties d'un champ de saisie (règle UX
+  // de Reda). Sans la seconde, une valeur à moitié tapée resterait affichée sur
+  // un angle qui n'a jamais été appliqué : un chiffre qui ment.
+  selAngleInput.addEventListener('keydown', (ev) => {
+    // Le champ vit DANS la page, pas sur le canvas : sans cette barrière, taper
+    // « 45 » déclencherait les raccourcis d'outil (`4`, `5`) et ⏎ fermerait le
+    // chemin polygonal de la T5.
+    ev.stopPropagation()
+    if (ev.key === 'Enter') {
+      ev.preventDefault()
+      const brut = selAngleInput.value.trim().replace(',', '.')
+      // Refus ANNONCÉ (doctrine T4) et champ REMIS À LA VÉRITÉ : un champ qui
+      // garde une saisie refusée laisse croire qu'elle a pris.
+      if (brut === '' || !Number.isFinite(Number(brut))) {
+        toast(`« ${selAngleInput.value} » n'est pas un angle — attendu un nombre de degrés (ex. 45)`)
+        selAngleInput.blur()
+        syncAngleBox()
+        return
+      }
+      rotationExacte(Number(brut))
+      selAngleInput.blur()
+      syncAngleBox()
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault()
+      selAngleInput.blur()
+      syncAngleBox()
+    }
+  })
+  // Quitter le champ sans valider ne change RIEN : il redit l'angle de boîte.
+  selAngleInput.addEventListener('blur', () => syncAngleBox())
 }
 
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
@@ -9687,6 +10562,52 @@ window.addEventListener('keyup', (e) => {
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
   orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /**
+   * PORTÉE DE LA GOMME (T16a) — fenêtre d'inspection, sur le modèle de
+   * `__encre.decoupeGarde()` : elle dit ce que le PROCHAIN coup de gomme
+   * mordrait, et surtout POURQUOI chaque calque est dedans ou dehors.
+   *
+   * C'est l'instrument des contre-preuves de la rangée : « épargne le
+   * verrouillé » et « épargne l'invisible » se lisent ici en un appel, au lieu
+   * de se déduire d'une absence de pixels — une absence qui, elle, serait aussi
+   * bien celle d'un bug (leçon n°64).
+   *
+   * READ-ONLY : elle rappelle `porteeGomme()`, le MÊME code que le posé, et ne
+   * touche pas au latch du geste en cours (`geste`, qui rend la portée
+   * réellement en vigueur, ou `null` hors geste).
+   */
+  porteeGomme: () => ({
+    reglage: tools.eraserAllLayers ? 'tous' : 'actif',
+    mode: tools.eraserMode,
+    geste: eraseScope === null ? null : [...eraseScope],
+    portee: porteeGomme(),
+    calques: stack.layers().map((r) => ({
+      id: r.id,
+      nom: r.name,
+      verrouille: r.locked === true,
+      visible: stack.effVisible(r),
+      mord: r.locked !== true && stack.effVisible(r),
+    })),
+  }),
+  /**
+   * SIMPLIFIER (T16b) — le bilan SANS MUTER, budget levé (contrairement à
+   * l'aperçu du popover, qui s'arrête à `SIMPLIFY_BUDGET_PTS`). C'est la sonde
+   * qui chiffre « −n % de points, déviation max x px » sur la sélection réelle,
+   * à la tolérance qu'on lui donne, avant de décider de l'appliquer.
+   */
+  simplify: (tol = simplifyTol) => {
+    const cibles = traitsASimplifier()
+    const b = bilanSimplification(cibles, tol, Infinity)
+    return {
+      tol,
+      max: SIMPLIFY_MAX_PX,
+      traits: b.traits,
+      ptsAvant: b.ptsAvant,
+      ptsApres: b.ptsApres,
+      retirePct: b.ptsAvant > 0 ? +((1 - b.ptsApres / b.ptsAvant) * 100).toFixed(1) : 0,
+      deviation: +b.deviation.toFixed(4),
+    }
+  },
   /** Auto-test de l'aller-retour hexadécimal → TSL → hexadécimal (vague 5 T4) :
    * il doit être stable AU BIT sur les pastilles, les sommets du cube RVB et un
    * millier de tirages déterministes — `echecs` doit valoir 0. */

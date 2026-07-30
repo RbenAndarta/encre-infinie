@@ -1,4 +1,5 @@
 import type { BlendKind, LayerRec } from './layers'
+import type { BrushOptions } from './tessellate'
 
 /** Géométrie complète d'un trait (tranche 3E). Les Float32Array sont
  * immuables/partagés dans ce moteur : une transformation crée des buffers
@@ -9,6 +10,20 @@ export interface StrokeGeom {
   originX: number
   originY: number
   drawZoom: number
+  /**
+   * Réglages de brosse à REPOSER avec ces points (vague 6, T16b) — `undefined`
+   * partout ailleurs, et c'est ce qui rend le champ neutre : les snapshots de
+   * la 3E (`snapshotGeom`) ne le renseignent pas, donc la brosse du trait ne
+   * bouge pas d'un iota sur les chemins qui existaient avant.
+   *
+   * La simplification, elle, en a besoin : elle ne réécrit pas seulement une
+   * polyligne, elle fait passer le trait en régime BAKÉ (`bakedRadius`), et un
+   * undo qui rendrait les points d'origine SANS rendre la brosse d'origine
+   * lirait la pression comme un rayon. Porter la brosse dans la même structure
+   * que les points, c'est garder l'undo bit-exact par RE-SWAP — un second pas
+   * d'historique pour la brosse aurait été deux vérités à garder d'accord.
+   */
+  brush?: BrushOptions
 }
 
 /**

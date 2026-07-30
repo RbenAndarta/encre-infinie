@@ -237,10 +237,28 @@
         transform: translateX(-50%);
         width: 260px;
       }
-      #sel-reglages .pop-titre {
+      /* Simplifier (T16b) : même ancrage que son voisin — on l'ouvre depuis la
+         barre de sélection, il s'ouvre au-dessus d'elle. */
+      #sel-simplify {
+        top: auto;
+        bottom: 62px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 268px;
+      }
+      #sel-reglages .pop-titre,
+      #sel-simplify .pop-titre {
         font-size: 12px;
         font-weight: 600;
         margin-bottom: 10px;
+      }
+      #sel-simplify .pop-action {
+        width: 100%;
+        margin-top: 8px;
+        padding: 6px 0;
+        background: var(--accent);
+        color: #fff;
+        font-size: 12px;
       }
       .sel-rgl {
         display: flex;
@@ -1320,9 +1338,32 @@
          par du style écrit à la main sur l'élément (leçon n°83 : un `cssText`
          posé à la construction bat toute la feuille, et l'indicateur reste
          invisible en silence). */
-      #sel-modes button.actif {
+      #sel-modes button.actif,
+      #sel-actions button.actif {
         background: var(--accent);
         color: #fff;
+      }
+      /* Champ d'angle (T17) : la lecture de la 3E devenue saisissable. Largeur
+         fixe et chiffres tabulaires — un champ qui s'élargit à « 180 » ferait
+         danser toute la rangée pendant une rotation. */
+      #sel-angle-lab {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        font-size: 12px;
+        color: var(--texte-doux, #9a9a9f);
+        padding: 0 4px;
+      }
+      #sel-angle {
+        width: 44px;
+        padding: 5px 4px;
+        text-align: right;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        background: var(--surface);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        color: inherit;
       }
       #selection-bar .sel-sep {
         width: 1px;
@@ -1867,6 +1908,28 @@
         change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.
       </p>
     </div>
+    <!-- SIMPLIFIER (vague 6, T16b) : réduire le nombre de points d'un tracé
+         sélectionné. Le curseur est BORNÉ à la zone mesurée au banc (0 à 1,0 px
+         de dessin) et la lecture NOMME ce que la tolérance coûte — un réglage
+         de géométrie sans chiffre serait invérifiable (leçon n°78). -->
+    <div id="sel-simplify" class="popover">
+      <div class="pop-titre">Simplifier le tracé</div>
+      <label class="sel-rgl">
+        <span>Tolérance <b id="sel-simp-val">0,25 px</b></span>
+        <input id="sel-simp-tol" type="range" min="0" max="1" step="0.05" value="0.25" />
+      </label>
+      <p class="sel-rgl-note" id="sel-simp-lecture">Sélectionnez des traits.</p>
+      <button id="sel-simp-appliquer" class="pop-action" title="Réécrit les points des traits sélectionnés (⌘Z les rend au bit près)">
+        Appliquer
+      </button>
+      <p class="sel-rgl-note">
+        La tolérance est en px de dessin — l'unité de l'épaisseur de brosse, donc
+        la même fraction de largeur quel que soit le zoom du tracé. Mesuré :
+        <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
+        au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
+        Il n'y a pas d'aperçu : la sortie est ⌘Z.
+      </p>
+    </div>
     <div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>
     <div id="calques" class="popover"></div>
@@ -1954,6 +2017,30 @@
         <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
           Couper → calque
         </button>
+        <!-- MODES DE TRANSFORMATION (vague 6, T17) : Procreate les pose en
+             onglets sous la boîte. « Uniforme » est le comportement de la 3E que
+             Reda a validé — c'est le défaut, et ⇧ bascule TEMPORAIREMENT vers
+             l'autre mode dans les deux sens. « Distort » arrive en T18 : le
+             sélecteur est prêt (une donnée), l'onglet est volontairement absent
+             plutôt que grisé — un onglet qui ne fait rien est un mensonge. -->
+        <span class="sel-sep"></span>
+        <button id="btn-xform-uniform" title="Uniforme — les coins gardent les proportions ; ⇧ pendant le glissement libère les deux axes">
+          Uniforme
+        </button>
+        <button id="btn-xform-freeform" title="Libre — les coins étirent les deux axes indépendamment ; ⇧ pendant le glissement garde les proportions">
+          Libre
+        </button>
+        <!-- ANGLE (T17) : la lecture temps réel de la 3E, rendue SAISISSABLE.
+             Au repos elle montre l'angle de la BOÎTE (nœud jaune) ; pendant une
+             rotation, l'angle du geste. Taper un nombre + ⏎ tourne la sélection
+             de cet angle exactement. -->
+        <label id="sel-angle-lab" title="Angle : lecture pendant un geste, saisie au repos (⏎ pour tourner la sélection de cet angle)">
+          <input id="sel-angle" type="text" inputmode="numeric" value="0" />
+          <span>°</span>
+        </label>
+        <button id="btn-sel-rot45" title="Tourner la sélection de 45° (huit fois = un tour complet)">
+          ↻ 45°
+        </button>
         <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
         <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
         <button id="btn-sel-reset" title="Réinitialiser la sélection (annuler les transformations)">
@@ -2003,6 +2090,13 @@
         </button>
         <button id="btn-sel-recentrer" title="Recentrer la vue sur la sélection">
           Recentrer
+        </button>
+        <!-- SIMPLIFIER (vague 6, T16b) : avec les ACTIONS et non avec les modes
+             — il faut une sélection vivante pour avoir quelque chose à
+             simplifier. Il ouvre un popover parce qu'il porte un réglage
+             continu et sa lecture, pas une commande sèche. -->
+        <button id="btn-sel-simplifier" title="Simplifier : réduire le nombre de points des tracés sélectionnés">
+          Simplifier…
         </button>
         <!-- SÉLECTION PAR ATTRIBUT (vague 6, T6) — le « Select > Same »
              d'Illustrator : la sélection courante sert de RÉFÉRENCE, le

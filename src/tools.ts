@@ -98,6 +98,8 @@ export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
  * une version future, ou trafiqué, ne doit pas laisser l'outil dans un mode que
  * l'interface ne sait pas montrer). */
 const LS_SELMODE = 'encre-selmode-v1'
+/** Portée de la gomme (T16) : « actif » (défaut) ou « tous ». */
+const LS_ERASER_SCOPE = 'encre-gomme-portee-v1'
 
 interface BrushDef {
   label: string
@@ -427,7 +429,10 @@ export interface ShellHooks {
 // `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
 // exclusion mutuelle, fermeture par Échap et miroir d'état sont déjà écrits
 // pour cette liste — un quatrième panneau ne doit pas redemander les quatre.
-const POPOVERS = ['brosses', 'palette', 'calques', 'sel-reglages'] as const
+// `sel-simplify` (T16b) est le cinquième, et pour la même raison que le
+// quatrième : il hérite ainsi de l'exclusion mutuelle, d'Échap et du miroir
+// d'état sans en redemander une ligne.
+const POPOVERS = ['brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify'] as const
 
 /**
  * Quel popover est ouvert, `null` si aucun. Tenu ICI parce que c'est ICI que la
@@ -541,6 +546,19 @@ export class Tools {
   /** Gomme : « pixel » (efface au passage, façon Procreate) ou « trait »
    * (retire le trait entier — le mode vectoriel historique). */
   eraserMode: 'pixel' | 'stroke' = 'pixel'
+  /**
+   * PORTÉE DE LA GOMME (vague 6, T16) — `false` = le calque ACTIF seul, qui est
+   * le comportement de toujours et reste le défaut.
+   *
+   * À `true`, la gomme mord tous les calques VISIBLES et NON VERROUILLÉS, dans
+   * ses deux modes. C'est l'asymétrie que la rangée ferme : la sélection est
+   * multi-calques depuis la 3E, la gomme ne l'était pas — et une bande de gomme
+   * est une composante du dessin, pas un objet à part (leçon n°53).
+   *
+   * Lu par `main.ts` au POSÉ du geste, qui le LATCHE pour toute sa durée : la
+   * portée d'un coup de gomme se décide une fois, jamais par point.
+   */
+  eraserAllLayers = false
   /** Mode de l'outil de sélection (T4) — lu par `main.ts` au POSÉ du geste, qui
    * le latche pour toute sa durée. Persisté (cf. `LS_SELMODE`). */
   selMode: SelMode = 'lasso'
@@ -553,6 +571,8 @@ export class Tools {
   private topTransform!: HTMLButtonElement
   private topScissors!: HTMLButtonElement
   private selModeButtons = new Map<SelMode, HTMLButtonElement>()
+  private eraserScopeRow!: HTMLDivElement
+  private eraserScopeButtons: Array<[HTMLButtonElement, boolean]> = []
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
   private streamlineSlider!: HTMLInputElement
@@ -704,6 +724,7 @@ export class Tools {
     this.loadTaper()
     this.loadPresets()
     this.loadSelMode()
+    this.loadEraserScope()
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -1049,6 +1070,33 @@ export class Tools {
     }
     this.eraserRow.append(eraserLab, this.eraserPixelBtn, this.eraserStrokeBtn)
     host.appendChild(this.eraserRow)
+
+    // PORTÉE de la gomme (T16) : sa propre rangée, jumelle de celle du mode —
+    // deux questions différentes (comment elle efface / où elle efface) sur deux
+    // rangées, et le même idiome de bascule à deux boutons dont l'ACTIF se voit
+    // par la feuille de style (leçon n°83, jamais un fond en ligne).
+    this.eraserScopeRow = document.createElement('div')
+    this.eraserScopeRow.className = 'reglage'
+    const scopeLab = document.createElement('label')
+    scopeLab.textContent = 'Portée'
+    scopeLab.title = 'Sur quels calques la gomme mord'
+    const scopeActif = document.createElement('button')
+    scopeActif.textContent = 'Calque actif'
+    scopeActif.title = 'La gomme ne touche que le calque actif (comportement par défaut)'
+    const scopeTous = document.createElement('button')
+    scopeTous.textContent = 'Tous les calques'
+    scopeTous.title =
+      'La gomme mord tous les calques VISIBLES et NON VERROUILLÉS — un calque masqué ou verrouillé est épargné en silence'
+    this.eraserScopeButtons = [
+      [scopeActif, false],
+      [scopeTous, true],
+    ]
+    for (const [btn, tous] of this.eraserScopeButtons) {
+      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      press(btn, () => this.setEraserAllLayers(tous))
+    }
+    this.eraserScopeRow.append(scopeLab, scopeActif, scopeTous)
+    host.appendChild(this.eraserScopeRow)
 
     /**
      * ——— mémoire de brosse : 4 emplacements + retour à l'usine (4.9) ———
@@ -2165,6 +2213,43 @@ export class Tools {
     this.changed()
   }
 
+  /** SEUL écrivain de la portée de la gomme (T16) — les deux boutons et la
+   * relecture du stockage passent par ici, donc l'indicateur ne peut pas
+   * diverger du modèle (doctrine 4.9). Écriture disque immédiate : une bascule
+   * se tape, elle ne se glisse pas (même raison que `setSelMode`). */
+  setEraserAllLayers(tous: boolean): void {
+    this.eraserAllLayers = tous
+    this.saveEraserScope()
+    this.refreshControls()
+    this.changed()
+  }
+
+  private saveEraserScope(): void {
+    try {
+      localStorage.setItem(LS_ERASER_SCOPE, this.eraserAllLayers ? 'tous' : 'actif')
+    } catch {
+      // navigation privée, quota : la portée vit le temps de la session
+    }
+  }
+
+  /** Relecture DÉFENSIVE : rien, une valeur d'une version future ou une chaîne
+   * trafiquée ⇒ calque actif, la portée que Reda connaît depuis toujours. Une
+   * gomme qui mordrait d'un coup TOUS les calques parce qu'un stockage est
+   * illisible est exactement le refus déguisé de la leçon n°80 pris à l'envers :
+   * ici le doute doit retomber du côté qui ne détruit rien, et il se NOMME. */
+  private loadEraserScope(): void {
+    try {
+      const brut = localStorage.getItem(LS_ERASER_SCOPE)
+      if (brut === null) return
+      if (brut === 'tous') this.eraserAllLayers = true
+      else if (brut !== 'actif') {
+        console.warn(`[encre] portée de gomme inconnue au stockage : « ${brut} » — calque actif`)
+      }
+    } catch {
+      // stockage inaccessible : défaut
+    }
+  }
+
   /** SEUL écrivain du mode de sélection (T4) : les trois onglets et la
    * relecture du stockage passent par ici, donc l'indicateur ne peut pas
    * diverger du modèle. Écriture disque IMMÉDIATE — un onglet se tape, il ne se
@@ -2275,9 +2360,13 @@ export class Tools {
     }
     // popover : mêmes valeurs
     this.eraserRow.style.display = kind === 'eraser' ? '' : 'none'
+    this.eraserScopeRow.style.display = kind === 'eraser' ? '' : 'none'
     if (kind === 'eraser') {
       this.eraserPixelBtn.classList.toggle('actif', this.eraserMode === 'pixel')
       this.eraserStrokeBtn.classList.toggle('actif', this.eraserMode === 'stroke')
+      for (const [btn, tous] of this.eraserScopeButtons) {
+        btn.classList.toggle('actif', tous === this.eraserAllLayers)
+      }
       this.sizeSlider.min = String(ERASER_DEF.min)
       this.sizeSlider.max = String(ERASER_DEF.max)
       this.sizeSlider.step = String(ERASER_DEF.step)

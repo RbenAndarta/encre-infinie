@@ -1082,6 +1082,281 @@ renommer ferait rouvrir tous les documents existants sans leur verrou.
 > réécrit toujours le même fichier doit faire vérifier son CODE DE SORTIE, sinon
 > un échec se lit comme un résultat.*
 
+## Tranche 16 — GOMME MULTI-CALQUES et SIMPLIFIER
+
+> **Statut de preuve.** Tout ce qui suit est MESURÉ : bancs Playwright headless
+> (`banc-v6t16a.mjs`, `banc-v6t16b-nav.mjs`, `banc-v6t16b-bouts.mjs`,
+> `banc-v6t16b-queue.mjs`, `banc-v6t17-nav.mjs`) plus deux bancs Node de calcul
+> pur pour la géométrie (`banc-v6t16b-entry.ts`, `banc-v6t17-entry.ts`). Le
+> NEUTRE des trois modes est bit-identique à ses références de vague
+> (`?seed=1` `fd9235d8`/`f752cbb1`/7231, dense `add7494`/`4283bb5f`/10589,
+> legacy `fd9235d8`/`3fe1a57a`/7230), zéro `pageerror`, zéro erreur console.
+
+### (a) La gomme peut mordre TOUS les calques
+
+L'asymétrie que la rangée ferme : la sélection est multi-calques depuis la 3E,
+la gomme ne l'était pas — alors qu'une bande de gomme est une composante du
+dessin et non un objet à part (leçon n°53).
+
+Le réglage vit dans le popover de brosses, rangée **Portée** (jumelle de la
+rangée Mode), et il est **OFF par défaut** : « Calque actif ».
+
+**Document de banc** : trois calques, un trait par calque à trois hauteurs, un
+coup de gomme vertical en travers. L'ACTIF est celui du MILIEU, pour que
+« l'actif seul » et « les trois » se lisent d'un regard. La preuve PRIMAIRE est
+le DOCUMENT — quels calques ont reçu une bande — parce que c'est la seule qui
+vaille pour un calque MASQUÉ, dont les pixels ne diraient rien (leçon n°48).
+
+| cas | bandes créées (document) | encre bas / milieu / haut | ⌘Z |
+|---|---|---|---|
+| **OFF** (défaut) | calque 1 (l'actif) | 312 / **228** / 312 | empreinte **identique** |
+| **ON** | calques 1, 0, 2 | **228 / 228 / 228** | **un seul pas**, empreinte identique |
+| ON + haut **verrouillé** | calques 1, 0 | 228 / 228 / **312** | identique |
+| ON + haut **masqué** | calques 1, 0 | 228 / 228 / (caché) | identique |
+
+1. **NEUTRE — A/B AU STASH, mesuré.** Le cas OFF a été rejoué sur l'arbre remis
+   à `HEAD` puis sur l'arbre avec le diff : **strictement identique**, sondes,
+   empreintes de zone (`59fcd40a` → `8fc11f2` → `59fcd40a`), bandes créées et
+   nombre de traits vivants. Les deux exécutions se distinguent par leur seule
+   étiquette (`portee` lue « actif (défaut) » sans la commande, « actif » avec).
+2. **⌘Z rebouche les trois d'un coup** : `bandesRestantes = 0` après un seul
+   coup, et l'empreinte de zone revient à l'octet près dans les quatre cas.
+3. **Mode TRAIT, l'empilement inter-calques.** Trois traits SUPERPOSÉS sur trois
+   calques, un clic : OFF retire celui du calque **actif** ; ON retire celui du
+   calque du **DESSUS**. Et la preuve sépare bien les deux règles concevables —
+   dans un document où le plus grand `id` est sur le calque du BAS, c'est quand
+   même le trait du calque du dessus (`id` plus petit) qui part.
+4. **Persistance défensive, 5 cas mesurés** : `tous` → vrai ; `actif` → faux ;
+   `DISTORT_2027` (valeur d'une version future) → faux **et nommé** en console ;
+   `{"portee":1}` (déchet) → faux **et nommé** ; absence → faux.
+5. **L'indicateur** : un **second anneau** entoure le curseur dès que la portée
+   est « Tous les calques » — l'état pendant le geste, le bouton du popover étant
+   fermé la plupart du temps. Une gomme qui détruit sur des calques qu'on ne
+   visait pas sans que rien ne le montre serait le pire état muet possible.
+6. **À la main de Reda** : le Solo (il passe par `effVisible`, donc il ramène la
+   portée à un calque), et le ressenti de la double bague.
+
+**Divergence à arbitrer (n° A).** Pendant le geste, l'**aperçu** de la gomme
+pixel ne montre le trou que sur le calque **actif** ; les autres apparaissent au
+lâcher. Ce n'est pas un oubli : l'effacement est un test de profondeur joué dans
+la passe de rendu d'UN calque (bande ERASE_Z, 3B.1), donc un aperçu fidèle
+demanderait N tessellations par frame — c'est-à-dire de payer sur le chemin
+pointeur→pixel ce qu'on livre au lâcher. À juger à la main.
+
+**Ce qui n'est PAS mesuré** : le coût par point du chemin OFF (annoncé identique
+par construction, jamais chronométré) et l'aller-retour DISQUE des bandes sœurs.
+Le neutre, lui, est mesuré en dense (`?seed=8000`) et en `?legacy=1`.
+
+### (b) SIMPLIFIER un tracé sélectionné
+
+Bouton **Simplifier…** dans la barre de sélection → popover avec un curseur de
+tolérance, une lecture (« −47,9 % de points · déviation max 0,25 px ») et
+*Appliquer*.
+
+**Le mur de la rangée est payé par construction, pas par un réglage.** Un tracé
+porte son rayon **baké par point** (leçon n°59) : simplifier rééchantillonne une
+LARGEUR autant qu'une polyligne. La réponse tient en une contrainte —
+Douglas-Peucker ne sait que **supprimer** des sommets, jamais en fabriquer, donc
+chaque survivant garde le rayon exact qu'il portait. Aucune interpolation de
+largeur, aucun rebakage, pas un appel à perfect-freehand.
+
+**Ce que le banc Node a mesuré** (3 tracés × 6 tolérances ; chaque tracé a un
+**départ lent** — leçon n°59 — et un pas de **temps** constant — leçon n°77 ; le
+troisième est plus **épais que son rayon de courbure**, r/R = 0,89 — leçon n°69) :
+
+| tolérance | lent tremblé (r = 4 px) | rapide lisse (r = 4 px) | grosse brosse en courbe (r = 40 px) |
+|---|---|---|---|
+| **0** (bakage seul) | −0 % · **0 px différent** / 6 198 | −0 % · **0** / 35 239 | −0 % · **0** / 31 858 |
+| **0,25 px** | −34,7 % · 613 px effleurés, **0 franc** | −50,0 % · 5 381 effleurés, **0 franc** | −47,9 % · 634 effleurés, **13 francs** |
+| 0,50 px | −56,2 % · 2 francs | −56,8 % · **194 francs** | −68,5 % · 71 francs |
+| 1,00 px | −81,5 % · 69 francs | −78,0 % · **6 009 francs** | −73,1 % · 140 francs |
+| 2,00 px | −96,6 % · 848 | −78,0 % · 6 009 | −86,1 % · 890 |
+| 4,00 px | −97,5 % · 1 863 | −88,9 % · 16 367 | −86,1 % · 890 |
+
+« franc » = pixel dont la couverture bouge d'au moins **un demi-pixel d'encre**
+(4×4 sous-échantillons) ; « effleuré » = le contour antialiasé, invisible. Deux
+grandeurs et pas une, parce qu'une seule serait aveugle à l'autre (leçon n°73).
+
+**Trois conséquences, et elles sont dans le code :**
+
+1. **La ligne `tol = 0` est la CONTRE-PREUVE** (temps 1 de la leçon n°75) : le
+   passage en régime baké, à lui seul, est **bit-identique au pixel** sur les
+   trois tracés. La sonde voit donc bien quelque chose dès 0,25 px, et le
+   changement de régime ne déplace rien par lui-même.
+2. **Le curseur est BORNÉ à 1,0 px** — la zone mesurée, pas un arrondi. Au-delà,
+   l'écart de silhouette passe de 2,7 px à 4 puis 6, c'est-à-dire au-dessus du
+   rayon de la brosse fine du banc.
+3. **Le défaut est 0,25 px**, le seul cran prouvé invisible (0 / 0 / 13 francs
+   sur 31 858), pour 35 à 50 % de points en moins.
+
+**Mesuré au NAVIGATEUR**, sur un tracé tremblé à départ lent (201 points bruts,
+209 dans le document) sélectionné au clic :
+
+| | tolérance 0,25 px | tolérance 1,0 px |
+|---|---|---|
+| lecture affichée à l'ouverture | « −21,9 % de points · déviation max 0,25 px » | « −64,7 % … 0,96 px » |
+| points du document | 209 → **165** | 209 → **79** |
+| encre **hors sélection** (la teinte retirée des deux côtés) | 4 564 → 4 537, soit **−27 px (0,6 %)** | 4 564 → 4 514, **−50 px (1,1 %)** |
+| **aller-retour de zoom ×4** (leçon n°66) | empreinte **STABLE** (`2d49b21d`) | **STABLE** (`5c12a8a1`) |
+| ⌘Z | **bit-exact** (points ET pixels) | **bit-exact** |
+| ⇧⌘Z | rétablit 165 points | rétablit 79 points |
+
+L'aperçu chiffré **ne mute rien** (empreinte de points identique avant/après
+l'appel à `__encre.simplify`).
+
+**⚠️ CE QUE LE TOTAL CACHE — à mettre sous les yeux de Reda.** Le chiffre global
+(0,6 %) est rassurant ; le coût est CONCENTRÉ À LA POINTE, là où le fuseau
+rétrécit vite. Dans une boîte FIXE de 68×68 posée sur la queue du tracé :
+
+- **0,25 px → 152 → 126 px d'encre (−17 %)** ;
+- **0,50 px et 1,0 px → 152 → 49 (−68 %)**.
+
+C'est la leçon n°59 à la lettre : un défaut LOCAL ne se mesure pas par un total
+global. Deux choses ont été séparées pour arriver là :
+
+- le **point stocké** de fin recule de **3,255 px monde**, et *exactement autant
+  à 0,25 qu'à 1,0* — ce n'est donc pas Douglas-Peucker (qui garde toujours le
+  dernier point) mais le **bakage** : le dernier point baké est le dernier point
+  de la ligne CENTRALE lissée, pas le point d'entrée brut ;
+- ce recul-là **ne coûte aucun pixel**. Contre-preuve : les **Ciseaux**, qui
+  bakent aussi sans simplifier, laissent la même queue à **152 → 152, écart 0**.
+  Ce qui retire de l'encre à la pointe, c'est bien la simplification.
+
+**À la main de Reda** : c'est un arbitrage de RESSENTI, pas un bug — la pointe
+d'un tracé simplifié est un peu plus courte. 0,25 px est livré par défaut ; s'il
+trouve la pointe trop mangée, la borne du curseur descend.
+
+**La lecture SUIT sa sélection.** Le banc avait relevé un indicateur qui ment :
+panneau ouvert, la sélection disparaît, et le bilan reste affiché comme s'il
+décrivait encore quelque chose. Fermé par un appel à `syncSimplify` depuis
+`syncSelectionBar`, la porte par où passe tout changement de sélection.
+
+Deux choses valent d'être notées. **Le chemin qui atteint le défaut n'est pas
+Échap** : Échap ferme AUSSI le popover (sortie partagée de `POPOVERS`), donc la
+lecture périmée y devient invisible avant d'avoir menti — un banc qui passe par
+Échap ne mesure pas ce qu'il croit. C'est le **clic dans le vide** qui vide la
+sélection en laissant le panneau sous les yeux. Et la lecture ne se recalcule que
+**panneau ouvert** : sans cette garde, un ⌘A sur un gros document paierait un
+`bakeRadius` de toute la sélection pour un panneau que personne ne regarde.
+
+Mesuré, avec sa contre-preuve (leçon n°75, temps 1 — la ligne retirée, le banc
+rejoué, le fichier restauré) :
+
+| | sans la ligne | avec |
+|---|---|---|
+| panneau ouvert + sélection | « −90,9 % de points · déviation max 0,00 px » | idem (la sonde voit bien les deux textes) |
+| **clic dans le vide** (sélection = 0, panneau **ouvert**) | **« −90,9 % … »** — le mensonge | **« Sélectionnez des traits. »** |
+| re-sélection | lecture chiffrée | lecture chiffrée |
+| **⌫** (sélection = 0) | « −90,9 % … » | **« Sélectionnez des traits. »** |
+
+Le NEUTRE des trois modes a été **re-mesuré après ce correctif** — cette ligne
+tourne à chaque changement de sélection : `fd9235d8`/`f752cbb1`/7231,
+`add7494`/`4283bb5f`/10589, `fd9235d8`/`3fe1a57a`/7230, tous identiques.
+
+**Ce qui n'est PAS mesuré** : le coût de l'aperçu sur une grande sélection
+(plafonné à 20 000 points examinés, la lecture dit alors sur combien de traits
+elle a porté), et Simplify sur un morceau de découpe **avec quelque chose à
+retirer** — mesuré, un morceau de Ciseaux rend « Rien à retirer à cette
+tolérance » (34 points bakés déjà espacés de ~20 px), donc « les bouts ne bougent
+pas » y est vrai mais **trivialement**, et cette ligne-là ne prouve rien.
+
+## Tranche 17 — TRANSFORM : modes explicites, nœud JAUNE, angle numérique
+
+### La table des quatre cas (le seul vrai piège de la rangée)
+
+La 3E faisait « coin = uniforme, ⇧ = libre ». Le sélecteur l'inverse
+proprement : ⇧ bascule **temporairement** vers l'autre mode, dans les deux sens.
+
+| mode | ⇧ | poignée de COIN |
+|---|---|---|
+| **Uniforme** (défaut) | non | **uniforme** ← le geste 3E |
+| **Uniforme** | oui | libre ← le geste 3E |
+| Libre | non | libre |
+| Libre | oui | uniforme |
+
+Les poignées d'**arête** ne sont concernées dans aucun mode (un seul axe). Le
+mode par défaut est `uniform`, donc **le neutre de la rangée est le geste que
+Reda a validé le 2026-07-22** — un ou-exclusif d'une ligne, pas deux branches.
+« Distort » arrive en T18 : le sélecteur est une DONNÉE (`XFORM_MODES`), l'onglet
+est volontairement **absent** plutôt que grisé.
+
+### Le nœud JAUNE
+
+Au-dessus du nœud vert, à la place de Procreate. Il tourne **le cadre**, pas le
+contenu — pour cadrer ensuite une échelle **oblique** : une fois la boîte
+inclinée, tirer la poignée « est » étire le long de l'axe **de la boîte** et non
+de l'écran. Il ne mute **rien** : ni points, ni découpe en attente, ni pas
+d'historique (la boîte n'est pas dans le document, c'est un instrument de visée).
+⇧ y donne les crans de 15°, convention 3E. L'angle vit le temps de la **session
+de sélection** et retombe à 0 avec elle.
+
+La signalétique décidée par Reda en 3E n'est pas touchée : **bleu = échelle,
+vert = rotation**, et le jaune **s'ajoute**.
+
+**Ce que le banc Node a prouvé** — la seule étape vérifiable hors navigateur, et
+c'est la plus risquée. Une échelle non uniforme sous une boîte inclinée produit
+un **cisaillement**, que le couple rotation+échelle d'un mesh ne sait pas porter :
+le mesh passe donc par une matrice, et `Container.setFromMatrix` ne la stocke pas,
+il la **décompose** (Pixi choisit entre rotation et skew sur un seuil de 1e-5). Si
+la décomposition perdait le cisaillement, le contenu **sauterait** entre l'aperçu
+et le lâcher, qui passe par une autre algèbre. Mesuré sur 8 cas dont 3 empruntent
+réellement la voie `skew` : **écart de recomposition ≤ 3,1e-14**, et surtout
+**écart matrice ↔ réécriture des points ≤ 2,0e-12 px**. Contre-preuve armée (un
+coefficient faussé de 0,01) : la sonde dénonce **10 px** sur les 8 cas, donc elle
+voit ce qu'elle prétend voir.
+
+**Le neutre est un court-circuit, pas une décomposition.** À φ = 0 **ou** à
+sx = sy, la conjugaison disparaît et le code reprend littéralement les trois
+lignes de la 3E. Décomposer systématiquement aurait fait bouger le geste validé
+au dernier bit, pour rien : `Matrix.decompose` retrouve l'échelle par
+`√(a² + b²)`, ce qui n'est pas la valeur qu'on lui a donnée.
+
+### L'angle numérique
+
+Le champ de la barre montre l'angle de **boîte** au repos et l'angle du **geste**
+pendant une rotation — une seule lecture, jamais deux chiffres concurrents.
+Taper un nombre + **⏎** tourne la sélection de cet angle **exactement**. Le bouton
+**↻ 45°** passe par le même chemin, pas un second.
+
+**Mesuré au NAVIGATEUR.** Trait de 400×100 (ratio 4), poignée de coin SE tirée
+en diagonale **asymétrique** (+120 px en x, +20 en y) : une diagonale pure aurait
+conservé le ratio dans les DEUX régimes et n'aurait donc rien séparé (leçon n°85).
+
+| mode | ⇧ | ratio 4 → | verdict |
+|---|---|---|---|
+| Uniforme | non | **4,0000** | uniforme (= la 3E) |
+| Uniforme | oui | 4,5394 | libre (= la 3E) |
+| Libre | non | 4,5394 | libre |
+| Libre | oui | **4,0000** | uniforme |
+
+Les quatre onglets rendent `actif` **au rendu** (classe calculée, leçon n°83).
+
+- **Nœud jaune** : le champ d'angle passe de **0 à 65°**, l'empreinte des POINTS
+  est **intacte** et la forme reste 400×100. Le cadre tourne, l'encre ne bouge
+  pas — c'est la promesse de la rangée, mesurée.
+- **Poignée d'arête sous boîte à 65°** : tirer « est » de +100 px écran rend
+  400×100 → **409,7 × 120,7**. Une échelle dans l'axe de l'ÉCRAN aurait allongé
+  la largeur sans toucher la hauteur ; ici la hauteur prend +20,7 % pour +2,4 %
+  de largeur, ce qui n'est compatible qu'avec un étirement dans l'axe de la
+  BOÎTE. *Limite de la sonde, écrite : elle mesure une bbox axe-alignée, donc
+  elle réfute l'axe écran mais ne mesure pas l'angle d'étirement lui-même.*
+- **Saisie « 45 » + ⏎** : toast « Sélection tournée de 45° », ratio 4 → **0,60**
+  — la valeur exacte pour un segment incliné de 14° porté à 59° (`412·cos 59 /
+  412·sin 59`), pas une approximation.
+- **Saisie invalide** : « abc » rend « *« abc » n'est pas un angle — attendu un
+  nombre de degrés (ex. 45)* », **aucun effet** sur la forme, et le champ revient
+  à la vérité (« 0 »).
+- **↻ 45° × 8** : la forme revient **exactement** (400×100, ratio 4), et le
+  retour n'est **PAS** bit-exact — conforme à la réserve écrite : huit ops, huit
+  arrondis f32, pivot re-dérivé à chaque fois. **⌘Z × 8 EST bit-exact**, et
+  c'est la grandeur que la doctrine 3E couvre.
+
+Zéro `pageerror`, zéro erreur console sur l'ensemble.
+
+**Ce qui n'est PAS mesuré** : le ressenti du cadre incliné après une échelle
+oblique (la bbox est recalculée, donc le cadre devient plus grand que le
+contenu — voulu, mais à confirmer à l'œil), et les crans de 15° du nœud jaune.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
