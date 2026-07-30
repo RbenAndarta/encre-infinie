@@ -2134,14 +2134,251 @@ décrochage du processus déguisé en frame ; et `farMode` basculait entre les
 angles, si bien que les trois lignes ne mesuraient même pas le même moteur. Le
 protocole corrigé est celui décrit ci-dessus.
 
+## Tranche 24 — ROTATION : le geste, et sa sortie
+
+La proposition 12b livrée telle quelle. Le modèle était prouvé (T22), le coût
+tranché (T23) ; il restait la main.
+
+### Le geste
+
+**`R` + glisser**, miroir d'`Espace` + glisser jusque dans sa structure : un
+latch de touche, un porteur de pointeur, une capture, les mêmes quatre filets de
+sortie (relâché, annulation, relâché hors canvas, `blur`). `R` est le QUATRIÈME
+exemplaire du latch d'Espace, et son `blur` est là pour la raison que le
+commentaire d'Espace écrit déjà — une touche tenue au moment où l'onglet part ne
+rend jamais son `keyup`, et le clic suivant tournerait le canevas au lieu de
+dessiner. Espace PRIME quand les deux sont tenus : une combinaison ambiguë doit
+rendre le comportement ancien.
+
+**Le centre de rotation est le curseur au posé**, ce qui n'est pas gratuit : le
+modèle de la T22 tourne autour du CENTRE DE VUE. Tourner autour d'un point
+arbitraire, c'est cette rotation plus la translation qui remet l'ancre en place,
+et l'algèbre est celle de `zoomAt` avec une autre inconnue :
+
+```
+écran(w) = C + R(a)·z·(w − c)   et on exige   écran(W) = P
+⇒ c = W − R(−a)·(P − C)/z
+```
+
+`R(−a)·d/z` étant exactement `screenVecToWorld(d)`, `Camera.setAngleAround` fait
+deux lignes. La position se **résout** à chaque mouvement au lieu de
+s'accumuler : un geste de 400 pas repose la même équation 400 fois depuis
+l'ancre d'origine, il ne dérive pas.
+
+Deux détails que le geste a exigés, et qu'on ne voit qu'en l'écrivant :
+
+- **le bras a besoin d'une longueur.** Au posé, le curseur EST l'ancre :
+  `atan2(0, 0)` ne veut rien dire, et à 2 px un tremblement d'un pixel fait
+  sauter l'angle de 30°. On attend donc 12 px, puis on prend LA direction du
+  bras comme origine — le canevas ne bouge pas d'un degré tant que la main n'a
+  pas dit dans quel sens elle part. Même famille que `DRAG_EPS_PX` ;
+- **`atan2` saute de 2π** en traversant ±π. Une différence prise sur l'angle
+  absolu du bras ferait basculer le canevas d'un tour entier au passage, et la
+  pastille annoncerait −350° pour un dixième de tour. On accumule donc des
+  deltas ramenés dans (−π, π].
+
+### Crans, snap, et l'héritage n°3 qui mord ici
+
+**⇧ = crans de 15°** (convention 3E), et ⇧ PRIME sur le snap 90° : demander des
+crans, c'est demander un angle choisi, pas le plus proche quart de tour.
+
+**Snap automatique aux multiples de 90°**, entrée à ±3°, sortie à ±5° — le seul
+accrochage ALLUMÉ par défaut du projet, parce qu'un canevas « presque droit »
+est une gêne permanente là qu'un trait presque aligné ne l'est pas.
+
+Le snap accroche à un **représentant CANONIQUE** (`0`, `±π/2`, `π`) et non à
+`k · π/2`, et c'est directement l'héritage n°3 de la T22 qui se paie ici : pour
+`k = 4`, `k · π/2` vaut 2π, dont le cosinus ne fait PAS 1 au bit. Un canevas
+accroché « droit » après un tour complet n'aurait donc pas été bit-identique à
+un canevas jamais tourné. L'écart visuel du repli vaut 2,4e−16 rad.
+
+### La sortie : pastille et ⇧R
+
+Une **pastille** en bas à droite (le seul coin libre), visible exactement quand
+l'angle n'est pas nul, qui dit l'angle et que le clic remet à zéro ; **`⇧R`** est
+son jumeau clavier, même chemin, même message. Le test de visibilité porte sur
+l'angle EXACT et non sur les degrés arrondis : à 0,2° la pastille doit rester,
+sinon un canevas très légèrement de travers serait sans indicateur ET sans
+sortie — le cas le plus insidieux, celui où l'on ne comprend pas ce qui cloche.
+
+Les deux appellent un **`setAngle(0)` LITTÉRAL**, jamais un cumul qui y revient.
+
+### Mesuré
+
+| ce qui est demandé | mesuré |
+|---|---|
+| l'angle suit le geste | arc de 100° → **100,0000°** |
+| le point monde sous le curseur du posé reste immobile | **écart écran maximal 0 px** sur les 25 pas |
+| la touche seule ne fait rien | angle **0** |
+| un bras de 6 px ne fait rien | angle **0** |
+| ⇧ = crans de 15° | valeurs vues : **0, 15, 30, 45, 60, 75** — toutes multiples de 15 |
+| snap 90° : entrée à ±3° | colle à **2,9°** de 90 (échantillon 0,1°) |
+| snap 90° : sortie à ±5° | décolle à **5,1°** — hystérésis prouvée dans les deux sens |
+| pastille visible ssi angle ≠ 0 | droit : **invisible, texte vide** ; à 37° : **visible, « 37° ⟲ »** |
+| clic = retour à 0 | **invisible, angle 0**, et empreinte de pixels **`f752cbb1` / 7 231 = la référence** |
+| ⇧R idem | `Object.is(angle, 0)` **vrai**, empreinte **`f752cbb1` = la référence** |
+| dessiner APRÈS une rotation par le GESTE | à 60° : alpha **0 → 128** au point visé, origine stockée à **0** de `screenToWorld` |
+
+**Non-régression** : les trois modes neutres restent aux références
+(`fd9235d8`/`f752cbb1`/7 231 ; `add7494`/`4283bb5f`/10 589 ;
+`fd9235d8`/`3fe1a57a`/7 230), le geste 3E est STRICTEMENT ÉGAL sur ses 7
+mesures, le banc de clic T3 rend 0 écart sur 17. Zéro `pageerror`, zéro erreur
+console partout.
+
+### Le budget
+
+Rotation CONTINUE à 100 000 traits, comparée à un PAN continu sur le même
+document et à la même pose — sans point de comparaison, « 3 ms » ne dit rien.
+Protocole de la T23 (page neuve, 40 pas de chauffe jetés, 120 mesurés,
+décrochages déclarés) :
+
+| geste | `refresh` méd / p95 / p99 | `chunks` méd / p99 | mur méd / p95 / p99 | décrochages |
+|---|---|---|---|---|
+| pan | 0,3 / 1,1 / 1,4 ms | 2,5 / 4,1 ms | 3,7 / 7,1 / 9,9 ms | 0 |
+| rotation | 0,9 / 1,8 / 2,2 ms | 2,5 / 3,5 ms | 4,1 / 9,8 / 10,9 ms | 0 |
+
+**Tourner coûte ce que coûte un pan, plus 0,6 ms de CPU médian** — l'AABB
+élargie de la T23, et rien d'autre : la phase `chunks` ne bouge pas. `farMode`
+reste faux dans les deux, ce qui est la requête par quad de la T23 qui tient.
+**Le mur d'horloge est MAJORÉ par SwiftShader** et ne transpose pas sur la
+machine de Reda : on ne conclut donc rien sur les 8,33 ms depuis cette colonne.
+
+### Les 7 héritages de la T22, honorés ou consignés
+
+1. **Le geste de la boîte de transform** — l'héritage était **SURÉVALUÉ, et la
+   relecture l'a corrigé** : `updateXform` ne dérive pas de deltas écran, il
+   convertit d'abord la pointe par `screenToWorld` et travaille ENTIÈREMENT en
+   monde. Sous rotation il est donc juste par construction. Ce qui restait
+   vraiment, c'est un décalage d'un terme : les deux nœuds de rotation (vert et
+   jaune) sont posés le long de la normale du bord haut en px ÉCRAN alors que
+   cette normale est une direction du MONDE — ils glissaient le long du cadre
+   dès que le canevas penchait. **Corrigé en une ligne** (`selBoxAngle +
+   camera.angle`), bit-identique à angle 0 par construction.
+2. **L'angle n'est pas persisté** — inchangé, et c'est maintenant un choix : la
+   pastille rend l'état visible et réversible en un clic, donc le retrouver au
+   rechargement n'apporte rien qu'une surprise. À rouvrir si Reda le demande.
+3. **Retour à 0 littéral** — payé deux fois : par `redresserCanevas` et par les
+   représentants canoniques du snap (cf. ci-dessus). C'est l'héritage qui a le
+   plus servi.
+4. **Guides d'accrochage** — déjà prouvés neutres en T22 (banc T19 rejoué).
+5. **Aperçu vif vs trait finalisé** sous rotation — **toujours NON mesuré**. Le
+   geste existe maintenant, donc la mesure est possible ; elle n'a pas été
+   faite, et c'est la réserve la plus honnête de cette tranche.
+6. **QuickShape en px écran** — non arbitré, inchangé.
+7. **`fitMemo`** — **tranché : la voie de la DOCTRINE.** Une rotation abandonne
+   le mémo, exactement comme `recentrerSelection` (« le sens SÛR de l'échec est
+   de refaire un cadrage neuf »). Stocker l'angle rendrait `F` plus fidèle, mais
+   ferait de `fitMemo` une seconde vérité sur la pose, à tenir d'accord avec la
+   caméra à chaque nouvelle grandeur ; et le mémo dit « on n'a pas bougé depuis
+   le cadrage », ce qui après une rotation est faux. Mesuré : mémo **vrai** après
+   `F`, **faux** après rotation, et le second `F` **ne revient pas** à la pose de
+   départ mais **recadre** (même centre que le premier fit, zoom légèrement
+   différent — correct : à 30°, `fitTo` fait tenir l'étendue du rectangle
+   PENCHÉ, ce qui confirme au passage la correction de `fitTo` en T22).
+
+### Écartés, et pourquoi
+
+- **alt + molette** : `alt` + clic est la pipette, et une molette modifiée est un
+  geste caché — rien à l'écran ne l'annonce.
+- **un bouton seul** : la rotation est un contrôle CONTINU ; un bouton ne peut
+  rendre que des crans, c'est-à-dire une autre fonctionnalité.
+- **Le pinch-twist est CÂBLÉ mais NON MESURÉ** : un `atan2` de plus dans la
+  branche à deux doigts, avec une zone morte de 8° avant tout effet — sans elle,
+  un pan à deux doigts ferait dériver l'angle à chaque geste, deux doigts humains
+  ne restant jamais parallèles. **Injouable sur la machine du juge** : macOS
+  envoie des `wheel` pour un trackpad, jamais des `pointer` tactiles, donc cette
+  branche ne s'exécute que sur un vrai écran tactile. Versé à
+  `docs/tests-tablette.md` comme le scrub de la 4.15.
+
+### Ce que le banc a dû apprendre (leçon n°86, troisième fois)
+
+Deux défauts de banc, tous deux déjà écrits dans la leçon, tous deux reproduits :
+
+- **la preuve de sortie mesurait une zone VIDE.** Les gestes précédents avaient
+  déplacé la caméra (une rotation autour d'une ancre TRANSLATE aussi) ; la sonde
+  de pixels d'après le clic rendait « 0 pixel d'encre » que le code soit juste ou
+  faux. Corrigé par une pose de référence mémorisée et restaurée ;
+- **une SyntaxError par backticks dans un commentaire à l'intérieur d'un template
+  literal** — le défaut n°2 de la leçon, mot pour mot. Il n'a coûté qu'un aller
+  et retour parce que le code de sortie était regardé ; la première tentative,
+  elle, avait envoyé stderr vers `/dev/null` et se lisait comme un fichier
+  manquant.
+
+Un troisième, côté produit celui-là : la pastille **gardait son texte** en
+disparaissant. Invisible, elle ne trompait personne à l'écran — mais un élément
+caché qui affiche encore « 37° » est une valeur périmée que le prochain lecteur
+prendra pour la vérité courante. Le texte s'efface maintenant avec elle.
+
 ## Ordre de passage conseillé
 
-<!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
-     docs/tests-vague4.md § DOSSIER DE GATE — le NEUTRE d'abord (dessiner deux
-     minutes sans rien toucher, puis faire un lasso simple et déplacer : le
-     geste de la 3E qu'il a validé doit être intact), puis les sections dans
-     l'ordre du fichier, en gardant la ROTATION DU CANEVAS pour la fin (c'est
-     elle qui touche le chemin chaud). -->
+**Compte une heure et demie** — c'est la vague la plus longue, et 24 tranches y
+touchent des gestes que tu connais par cœur. L'ordre n'est pas décoratif : la
+première étape décide si les suivantes valent la peine, et la dernière est la
+seule qui puisse mettre le budget de frame en défaut.
+
+### 0. LE NEUTRE, avant tout le reste
+
+Ouvre ton canvas habituel et **dessine deux minutes sans rien toucher de neuf** :
+un trait, un zoom profond, ⌘Z, un changement de calque. Puis fais **un lasso
+simple et déplace-le** — le geste de la 3E que tu as validé le 2026-07-22.
+
+Rien de cette vague ne doit se manifester tant que tu n'as rien ouvert, et ce
+geste-là doit être exactement celui d'avant. **Si quelque chose a bougé ici,
+arrête-toi et dis-le** : les sections suivantes n'auraient plus de sens.
+
+*Prouvé au banc, à titre indicatif seulement* : les trois modes (`?seed=1`,
+`?seed=8000`, `?legacy=1`) rendent des documents et des pixels
+**bit-identiques** aux références de la vague 5, et le geste 3E est strictement
+égal sur ses sept mesures — vérifié à chaque tranche, la dernière comprise. Mais
+un banc ne dessine pas : c'est ta main le juge.
+
+### 1. La TEINTE de sélection, tout de suite (tranche 1)
+
+Elle passe en second parce que **tout le reste en dépend pour être jugeable** :
+tant qu'une sélection rendait 251/255 sur de l'opaque, une sélection réussie et
+une sélection ratée étaient le même écran. Sélectionne sur du noir, sur du blanc,
+sur une couleur claire, et dis si tu la vois. Deux intensités t'attendent
+(`discret` / `franc`) : l'arbitrage n° 11 te demande laquelle.
+
+### 2 à 21. Les sections, dans l'ordre du fichier
+
+Elles suivent l'ordre des tranches, et chacune commence par ce qui **ne doit PAS**
+avoir bougé. Les blocs se tiennent : le bloc A conditionne le jugement, le B
+crée les ensembles, le C coupe et empile, le D transforme, le E est le cutter.
+
+### 22 à 24. La ROTATION DU CANEVAS, en DERNIER
+
+C'est le seul chantier de la vague qui touche le **chemin pointeur→pixel**, et
+c'est pour ça qu'il ferme la liste : tout ce qui précède doit avoir été jugé sur
+un canevas droit avant qu'on le fasse pencher.
+
+Le protocole, dans cet ordre :
+
+1. **Vérifie d'abord que rien n'a changé** : tant que tu n'as pas touché à `R`,
+   le canevas est droit et tout doit être exactement comme aux sections
+   précédentes. La pastille en bas à droite doit être **invisible**.
+2. **`R` + glisser**, en partant d'un coin du dessin et pas du centre : le détail
+   sous ton curseur doit rester **sous ton curseur** pendant toute la rotation.
+   C'est la seule chose que je ne peux pas juger à ta place — le banc mesure
+   0 px d'écart, mais « ça tourne autour du bon point » est un ressenti.
+3. **Le snap aux quarts de tour** : approche 90° doucement. Il colle à ~3° et ne
+   lâche qu'à ~5°. Est-ce que ça aide, ou est-ce que ça t'empêche de tenir un
+   angle voisin de 90° ? C'est le seul accrochage ALLUMÉ par défaut du projet.
+4. **⇧ pendant la rotation** = crans de 15°.
+5. **La SORTIE** : la pastille dit l'angle, un clic redresse, `⇧R` fait pareil.
+   Vérifie qu'elle apparaît dès que ça penche, même très peu.
+6. **Dessine sur un canevas tourné**, puis redresse : l'encre doit être là où ta
+   main est passée. Et surtout — **est-ce que dessiner de travers est
+   agréable ?** C'est la question de la règle n°1, et elle n'a pas de banc.
+7. **Le budget** : tourne en continu sur ton canvas le plus chargé. Mesuré à
+   +0,6 ms de CPU par frame contre un pan, mais mon banc tourne sur un rasterizer
+   LOGICIEL — **le mur d'horloge de ta machine est le seul verdict**.
+
+### Ce qui ne peut PAS se juger au clavier et à la souris
+
+Le **pinch-twist** (tourner à deux doigts) est câblé mais ne s'exécute que sur un
+vrai écran tactile — macOS envoie des `wheel` pour un trackpad. Il attend dans
+`docs/tests-tablette.md` §7, avec le scrub de la 4.15.
 
 ## Arbitrages qui attendent Reda dans cette vague
 

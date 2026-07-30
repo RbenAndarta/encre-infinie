@@ -32,6 +32,17 @@ export interface NavHooks {
   /** SCRUB à 3 doigts (va-et-vient) = vider le calque actif. Le hook fait le
    * travail ET l'annonce : ce module ne connaît ni les calques ni le DOM. */
   scrubClear(): void
+  /**
+   * L'angle du canevas vient de changer (T24). Ce module fait la GÉOMÉTRIE ;
+   * tout ce qui s'ensuit — la pastille de retour à 0°, la lecture d'angle en
+   * temps réel, l'abandon du mémo de cadrage — appartient à main.ts, qui seul
+   * connaît le DOM et le document.
+   *
+   * `enCours` distingue le pendant du après : la lecture d'angle ne vit que
+   * pendant le geste, la pastille lui survit. `sx`/`sy` sont le point ÉCRAN où
+   * poser la lecture (le curseur), sans objet à la fin du geste.
+   */
+  onCanvasRotate(enCours: boolean, sx: number, sy: number): void
 }
 
 export interface Navigation {
@@ -101,15 +112,35 @@ export function installNavigation(
 
   // --- espace+glisser / clic molette = pan à la souris ---
   let spaceHeld = false
+  /**
+   * `R` TENU = rotation du canevas (T24) — miroir exact de `spaceHeld`, mêmes
+   * filets : `keyup`, et `blur` pour l'onglet quitté touche tenue (leçon n°71,
+   * et le troisième exemplaire du latch d'Espace le disait déjà). Un `R` resté
+   * armé ferait TOURNER le canevas au clic gauche suivant, sans indicateur ni
+   * sortie — exactement le défaut que le commentaire du `blur` décrit pour
+   * Espace.
+   *
+   * Sans `preventDefault` ici, contrairement à Espace : `R` n'a pas de
+   * comportement natif à confisquer, et l'écraser priverait un champ de saisie
+   * de sa lettre. La garde INPUT/SELECT/TEXTAREA vit dans main.ts, qui possède
+   * le clavier applicatif ; ici on ne fait que lever un drapeau, et un drapeau
+   * levé pendant qu'on tape « rouge » dans un renommage n'a d'effet que si un
+   * clic gauche tombe sur le canvas au même instant.
+   */
+  let rotHeld = false
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
       spaceHeld = true
       camera.stopGlide() // la touche de pan reprend la main
       e.preventDefault()
+    } else if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      rotHeld = true
+      camera.stopGlide() // la touche de rotation reprend la main, comme Espace
     }
   })
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') spaceHeld = false
+    else if (e.code === 'KeyR') rotHeld = false
   })
 
   /**
@@ -181,6 +212,22 @@ export function installNavigation(
   let tapMax = 0
   let tapStart = 0
   let tapMoved = false
+
+  /**
+   * PINCH-TWIST (T24) : torsion accumulée depuis le posé des deux doigts, latch
+   * d'armement, et l'angle du canevas à l'instant de l'armement. Trois champs
+   * pour un seul geste, parce que la zone morte exige de mémoriser ce qu'on a
+   * ignoré avant de commencer à l'appliquer.
+   */
+  const TWIST_ZONE_MORTE = (8 * Math.PI) / 180
+  let twistBrut = 0
+  let twistArme = false
+  let twistBase = 0
+  /** Sortie du twist : posé d'un deuxième doigt, lever, annulation, `blur`. */
+  const twistOublier = (): void => {
+    twistBrut = 0
+    twistArme = false
+  }
 
   /**
    * ═══ SCRUB À TROIS DOIGTS = VIDER LE CALQUE (tranche 4.15) ═══
@@ -428,11 +475,133 @@ export function installNavigation(
     hooks.scrubClear()
   }
 
+  /**
+   * ═══ ROTATION DU CANEVAS : `R` + glisser (T24) ═══
+   *
+   * Miroir d'Espace + glisser, et il en partage la structure ligne pour ligne :
+   * un latch de touche, un porteur de pointeur, une capture, les mêmes filets de
+   * sortie. Ce qui change est la GRANDEUR mesurée — un angle autour d'une ancre
+   * au lieu d'une translation — et le fait que la caméra ne glisse jamais après
+   * un lâcher de rotation : on ne « lance » pas un canevas.
+   *
+   * ANCRE = le curseur AU POSÉ, gardée en MONDE. C'est le point qui doit rester
+   * immobile à l'écran pendant tout le geste (`Camera.setAngleAround` pose
+   * l'algèbre), et c'est ce qui rend la rotation utile quand on travaille dans
+   * un coin : le détail sous la pointe ne s'échappe pas.
+   */
+  const CRAN_15 = Math.PI / 12
+  /** SNAP aux quarts de tour : le seul accrochage ALLUMÉ par défaut du projet,
+   * et il l'est parce qu'un canevas « presque droit » est une gêne permanente
+   * alors qu'un trait presque aligné ne l'est pas. Entrée à ±3°, SORTIE à ±5° :
+   * l'hystérésis est ce qui empêche de vibrer sur le seuil (même forme que
+   * l'aimant 15° de la T19, mêmes deux nombres distincts). */
+  const SNAP_90_ENTREE = (3 * Math.PI) / 180
+  const SNAP_90_SORTIE = (5 * Math.PI) / 180
+  let rotPointer = -1
+  /** Ancre : point ÉCRAN du posé, et le point MONDE qui s'y trouvait. */
+  let rotAncreSX = 0
+  let rotAncreSY = 0
+  let rotAncreWX = 0
+  let rotAncreWY = 0
+  /** Angle du canevas au posé. */
+  let rotAngle0 = 0
+  /**
+   * Direction du bras ancre→curseur au mouvement PRÉCÉDENT, et le total tourné
+   * depuis l'armement. Deux champs et non un, parce qu'`atan2` saute de 2π en
+   * traversant ±π : une différence prise sur l'angle ABSOLU du bras ferait
+   * basculer le canevas d'un tour entier au passage, et le compteur affiché
+   * annoncerait −350° pour un dixième de tour. On accumule donc des DELTAS
+   * ramenés dans (−π, π], ce qui rend le total continu et le geste sans couture.
+   *
+   * `NaN` = bras pas encore armé (le curseur est encore sur l'ancre).
+   */
+  let rotBrasPrec = NaN
+  let rotTotal = 0
+  /**
+   * Longueur de bras exigée pour qu'une direction existe, en px ÉCRAN. Au posé
+   * le curseur EST l'ancre : `atan2(0, 0)` ne veut rien dire, et à 2 px un
+   * tremblement d'un pixel fait sauter l'angle de 30°. On attend donc un bras,
+   * puis on prend SA direction comme origine — si bien que le canevas ne bouge
+   * pas d'un degré tant que la main n'a pas dit dans quel sens elle part.
+   * Même famille que `DRAG_EPS_PX` : sous le seuil, le geste n'existe pas.
+   */
+  const ROT_BRAS_MIN_PX = 12
+  /** Latch du snap 90° (état transitoire du GESTE) : il naît au posé, meurt à
+   * chaque sortie du geste, et n'existe pas entre deux gestes. Sans lui,
+   * l'hystérésis n'aurait rien à quoi se raccrocher — un seuil unique ferait
+   * vibrer le canevas dès qu'on longe un multiple de 90°. */
+  let rotColle = false
+
+  const isMouseRot = (e: PointerEvent) =>
+    (e.pointerType === 'mouse' || e.pointerType === 'pen') &&
+    e.button === 0 &&
+    rotHeld &&
+    // Espace PRIME sur `R` quand les deux sont tenus : le pan est le geste que
+    // la main de Reda connaît depuis l'étape 2, et une combinaison ambiguë doit
+    // rendre le comportement ANCIEN, jamais le nouveau.
+    !spaceHeld
+
+  /** Les quatre quarts de tour, en représentants CANONIQUES. Ce tableau est la
+   * réponse à un piège précis : `k · π/2` pour `k = 4` vaut 2π, dont le cosinus
+   * ne fait PAS 1 au bit — un canevas accroché « droit » après un tour complet
+   * ne serait donc pas bit-identique à un canevas jamais tourné. On accroche à
+   * la valeur canonique, et l'écart visuel de ce repli vaut 2,4e−16 rad. */
+  const QUARTS = [0, Math.PI / 2, Math.PI, -Math.PI / 2]
+
+  /** L'angle demandé par la pose courante, crans et snap compris. Fonction du
+   * seul état du geste ; elle ne mute que le latch d'hystérésis. */
+  const angleVoulu = (shift: boolean): number => {
+    const brut = rotAngle0 + rotTotal
+    // ⇧ prime sur le snap 90° : demander des crans de 15°, c'est demander un
+    // angle CHOISI, pas le plus proche quart de tour (convention 3E).
+    if (shift) {
+      rotColle = false
+      return Math.round(brut / CRAN_15) * CRAN_15
+    }
+    const k = Math.round(brut / (Math.PI / 2))
+    const cible = QUARTS[((k % 4) + 4) % 4]!
+    // L'écart se mesure sur `k · π/2` (le quart de tour ATTEINT, pas son
+    // représentant) : sans ça, un canevas à 361° serait jugé à 361° du zéro
+    // canonique et n'accrocherait jamais.
+    const ecart = Math.abs(brut - k * (Math.PI / 2))
+    if (rotColle) {
+      if (ecart <= SNAP_90_SORTIE) return cible
+      rotColle = false
+      return brut
+    }
+    if (ecart <= SNAP_90_ENTREE) {
+      rotColle = true
+      return cible
+    }
+    return brut
+  }
+
   const isMousePan = (e: PointerEvent) =>
     (e.pointerType === 'mouse' || e.pointerType === 'pen') &&
     (e.button === 1 || (e.button === 0 && spaceHeld))
 
   surface.addEventListener('pointerdown', (e) => {
+    // AVANT le pan : `isMouseRot` exige déjà `!spaceHeld`, donc les deux branches
+    // sont exclusives — l'ordre ne fait que rendre l'exclusivité lisible.
+    if (isMouseRot(e)) {
+      rotPointer = e.pointerId
+      rotAncreSX = e.clientX
+      rotAncreSY = e.clientY
+      const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
+      rotAncreWX = wx
+      rotAncreWY = wy
+      rotAngle0 = camera.angle
+      rotBrasPrec = NaN // pas encore de bras : le curseur EST l'ancre (cf. le move)
+      rotTotal = 0
+      rotColle = false
+      try {
+        surface.setPointerCapture(e.pointerId)
+      } catch {
+        // pointeur déjà relâché (stylet sorti de proximité, événement synthétique)
+      }
+      e.preventDefault()
+      return
+    }
     if (isMousePan(e)) {
       panPointer = e.pointerId
       lastPX = e.clientX
@@ -457,6 +626,7 @@ export function installNavigation(
       if (touches.size === 2) {
         hooks.cancelStroke()
         armerVitesse() // le pan à deux doigts commence ici
+        twistOublier() // et la torsion aussi : une zone morte par geste
       }
       // Le TROISIÈME doigt arme le frottement sur la pose courante (4.15) —
       // c'est la MONTÉE vers trois. La DESCENTE (un quatrième doigt qui se
@@ -468,6 +638,26 @@ export function installNavigation(
   })
 
   surface.addEventListener('pointermove', (e) => {
+    if (e.pointerId === rotPointer) {
+      const bras = Math.atan2(e.clientY - rotAncreSY, e.clientX - rotAncreSX)
+      if (Number.isNaN(rotBrasPrec)) {
+        // Armement : il faut un bras assez long pour qu'une direction ait un
+        // sens. Tant qu'il ne l'est pas, RIEN — pas même un `dirty`.
+        if (Math.hypot(e.clientX - rotAncreSX, e.clientY - rotAncreSY) < ROT_BRAS_MIN_PX) return
+        rotBrasPrec = bras
+        return
+      }
+      // Delta ramené dans (−π, π] : c'est lui qui rend le total continu à la
+      // traversée de ±π (cf. `rotBrasPrec`).
+      let d = bras - rotBrasPrec
+      if (d > Math.PI) d -= 2 * Math.PI
+      else if (d < -Math.PI) d += 2 * Math.PI
+      rotBrasPrec = bras
+      rotTotal += d
+      camera.setAngleAround(angleVoulu(e.shiftKey), rotAncreSX, rotAncreSY, rotAncreWX, rotAncreWY)
+      hooks.onCanvasRotate(true, e.clientX, e.clientY)
+      return
+    }
     if (e.pointerId === panPointer) {
       const dx = lastPX - e.clientX
       const dy = lastPY - e.clientY
@@ -502,6 +692,38 @@ export function installNavigation(
       // `tapMoved`.
       echantillonner(dx, dy)
       if (pd > 30 && nd > 30) camera.zoomAtDirect(ncx, ncy, nd / pd)
+      /**
+       * PINCH-TWIST (T24) — un `atan2` de plus, les deux contacts étant déjà là.
+       *
+       * ⚠️ **INJOUABLE SUR LA MACHINE DU JUGE, donc NON MESURÉ** : macOS envoie
+       * des `wheel` pour un trackpad, jamais des `pointer` tactiles ; cette
+       * branche ne s'exécute que sur un VRAI écran tactile. Versé à
+       * `docs/tests-tablette.md` comme le scrub de la 4.15.
+       *
+       * ZONE MORTE avant tout effet, et elle n'est pas un confort : sans elle,
+       * un pan à deux doigts ferait dériver l'angle de quelques degrés à chaque
+       * geste, puisque deux doigts humains ne restent jamais parfaitement
+       * parallèles. On ACCUMULE donc la torsion brute, et on ne touche à la
+       * caméra qu'une fois le seuil franchi — après quoi on retranche le seuil
+       * pour que la rotation démarre à zéro et non par un saut.
+       */
+      const twist = Math.atan2(e.clientY - oy, e.clientX - ox) - Math.atan2(prev.y - oy, prev.x - ox)
+      let dt = twist
+      if (dt > Math.PI) dt -= 2 * Math.PI
+      else if (dt < -Math.PI) dt += 2 * Math.PI
+      if (pd > 30 && nd > 30) {
+        twistBrut += dt
+        if (!twistArme && Math.abs(twistBrut) > TWIST_ZONE_MORTE) {
+          twistArme = true
+          twistBrut = Math.sign(twistBrut) * (Math.abs(twistBrut) - TWIST_ZONE_MORTE)
+          twistBase = camera.angle
+        }
+        if (twistArme) {
+          const [awx, awy] = camera.screenToWorld(ncx, ncy)
+          camera.setAngleAround(twistBase + twistBrut, ncx, ncy, awx, awy)
+          hooks.onCanvasRotate(true, ncx, ncy)
+        }
+      }
       prev.x = e.clientX
       prev.y = e.clientY
       return
@@ -534,7 +756,19 @@ export function installNavigation(
     }
   })
 
+  /** Sortie de la rotation, commune aux quatre chemins (relâché, annulation,
+   * relâché hors canvas, onglet quitté). Idempotente, et elle ne LANCE rien :
+   * on ne donne pas d'inertie à un canevas qu'on redresse. */
+  const finRotation = (): void => {
+    if (rotPointer === -1) return
+    rotPointer = -1
+    rotBrasPrec = NaN
+    rotColle = false
+    hooks.onCanvasRotate(false, 0, 0)
+  }
+
   const release = (e: PointerEvent): void => {
+    if (e.pointerId === rotPointer) finRotation()
     if (e.pointerId === panPointer) {
       panPointer = -1
       if (e.type === 'pointerup') lacherPan()
@@ -543,6 +777,11 @@ export function installNavigation(
     // n'a jamais atteint trois contacts (`scrubOublier` est idempotent) et quand
     // il se termine par une ANNULATION système, que le `release` couvre aussi.
     if (touches.has(e.pointerId) && touches.size === 1) scrubOublier()
+    // La torsion meurt dès qu'on n'a plus deux doigts : la reprendre avec un
+    // couple de contacts différent repartirait d'une base fausse, et un twist
+    // armé qui survit à un lever est un état sans sortie.
+    if (touches.has(e.pointerId) && touches.size <= 2 && twistArme) hooks.onCanvasRotate(false, 0, 0)
+    if (touches.has(e.pointerId) && touches.size <= 2) twistOublier()
     const retire = touches.delete(e.pointerId)
     // DESCENTE 4 → 3 : la moitié symétrique de l'armement du posé, et elle
     // manquait. Le centroïde d'une main SAUTE quand un contact disparaît (un
@@ -592,6 +831,10 @@ export function installNavigation(
    * n'arrivera plus, il n'y a personne à filtrer).
    */
   const oublierPan = (e: PointerEvent): void => {
+    // La rotation partage ce filet pour la MÊME raison que le pan : la capture
+    // peut échouer, et le relâché tombe alors hors du canvas. `finRotation` est
+    // idempotente, donc le second passage (après `release`) est inerte.
+    if (e.pointerId === rotPointer) finRotation()
     if (e.pointerId === panPointer) {
       panPointer = -1
       // Un pan relâché HORS canvas reste un pan relâché : il lance sa glisse
@@ -617,6 +860,14 @@ export function installNavigation(
     // sortie. Rien à filtrer ici non plus : plus aucun événement clavier de
     // cette touche n'arrivera.
     spaceHeld = false
+    // QUATRIÈME exemplaire du même latch (T24), et le raisonnement est celui
+    // d'Espace mot pour mot : `R` tenu au moment où l'onglet part ne rend jamais
+    // son `keyup`, le drapeau resterait vrai pour la session, et le clic gauche
+    // suivant TOURNERAIT le canevas au lieu de dessiner. Le geste en cours se
+    // démonte avec, par sa sortie commune.
+    rotHeld = false
+    finRotation()
+    twistOublier()
     // Le frottement se démonte ici aussi (4.15). Il ne peut pas se déclencher
     // tout seul — il faut trois contacts ET un va-et-vient — mais un compteur de
     // demi-tours laissé à 2 par un onglet quitté ferait déclencher le PROCHAIN
@@ -628,7 +879,10 @@ export function installNavigation(
 
   return {
     // Un doigt seul dessine ; à partir de deux doigts c'est de la navigation.
-    capturesPointer: (e) => isMousePan(e) || (e.pointerType === 'touch' && touches.size >= 2),
+    // `R` tenu en fait autant : sans cette ligne, le posé tracerait un trait ET
+    // tournerait le canevas sous lui.
+    capturesPointer: (e) =>
+      isMouseRot(e) || isMousePan(e) || (e.pointerType === 'touch' && touches.size >= 2),
     scrubDiag: () => ({
       deriveVue: +scrubDeriveVue.toFixed(3),
       deriveSeuil: SCRUB_DERIVE_RATIO,

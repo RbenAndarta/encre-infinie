@@ -1353,6 +1353,81 @@ const selOriginal = new Map<number, StrokeGeom>()
  * dès `tools.install()`, bien avant la section transform (TDZ, leçon n°11). */
 const xformAngleEl = document.getElementById('xform-angle') as HTMLDivElement
 
+/**
+ * PASTILLE DE ROTATION (T24) — l'indicateur ET la sortie d'un canevas de
+ * travers. Visible exactement quand l'angle n'est pas nul, elle dit l'angle et
+ * le clic le rend à zéro. Sans elle, un canevas penché serait l'exemple type de
+ * l'état sans indicateur ni sortie que la règle UX de Reda refuse : rien à
+ * l'écran ne dirait pourquoi les traits partent de travers, et la seule issue
+ * serait de retrouver l'angle à la main.
+ */
+const pastilleRotEl = document.getElementById('pastille-rot') as HTMLButtonElement
+
+/**
+ * REDRESSER — le retour à 0, et c'est un `setAngle(0)` **LITTÉRAL**.
+ *
+ * Jamais un cumul qui y revient : `Math.cos(2π)` ne rend pas 1 au bit, donc un
+ * canevas ramené à l'endroit par un tour complet ne serait PAS bit-identique à
+ * un canevas jamais tourné — et toute la promesse « angle 0 = les empreintes de
+ * référence » tomberait en silence. C'est l'héritage n°3 de la T22, et cette
+ * fonction est l'endroit où il se paie. Le snap aux quarts de tour a la même
+ * obligation, et il la tient par ses représentants canoniques (`nav.ts`).
+ */
+function redresserCanevas(): void {
+  if (camera.angle === 0) {
+    toast('Le canevas est déjà droit')
+    return
+  }
+  camera.setAngle(0)
+  noterRotation()
+  toast('Canevas redressé')
+}
+
+/**
+ * Ce que TOUTE écriture d'angle entraîne, en un seul endroit — la pastille, et
+ * l'abandon du mémo de cadrage.
+ *
+ * `fitMemo` (héritage n°7 de la T22, relevé par la garde) ne retient PAS
+ * l'angle : `F` → tourner → `F` rendrait la pose de départ sans son angle,
+ * c'est-à-dire un retour à moitié. Des deux voies possibles, on prend celle de
+ * la DOCTRINE déjà écrite dans le fichier : une rotation est une commande qui
+ * bouge la caméra, donc elle abandonne le mémo, exactement comme
+ * `recentrerSelection` — « le sens SÛR de l'échec est de refaire un cadrage
+ * neuf ». Stocker l'angle rendrait `F` plus fidèle, mais ferait de `fitMemo`
+ * une seconde vérité sur la pose, à tenir d'accord avec la caméra à chaque
+ * nouvelle grandeur ; le mémo dit « on n'a pas bougé depuis le cadrage », et
+ * après une rotation c'est faux.
+ */
+function noterRotation(): void {
+  fitMemo = null
+  syncPastilleRot()
+}
+
+/** L'angle du canevas en degrés lisibles, ramené dans (−180, 180]. La grandeur
+ * INTERNE, elle, n'est jamais normalisée (cf. `Camera.setAngle`) : c'est un
+ * arrondi d'AFFICHAGE, pas une seconde vérité. */
+function degresCanevas(): number {
+  let d = Math.round((camera.angle * 180) / Math.PI)
+  d = ((d % 360) + 360) % 360
+  if (d > 180) d -= 360
+  return d
+}
+
+function syncPastilleRot(): void {
+  // Le test porte sur l'angle EXACT et non sur les degrés arrondis : à 0,2° la
+  // pastille doit rester, sinon un canevas très légèrement de travers serait
+  // sans indicateur ET sans sortie — le cas le plus insidieux, puisque c'est
+  // celui où l'on ne comprend pas ce qui cloche.
+  const penche = camera.angle !== 0
+  pastilleRotEl.style.display = penche ? 'block' : 'none'
+  // Le texte s'EFFACE en même temps que la pastille disparaît. Invisible, il ne
+  // trompe personne à l'écran — mais un élément caché qui garde « 37° » est une
+  // valeur périmée que le prochain lecteur (une sonde, un banc, moi dans six
+  // mois) prendra pour la vérité courante. Un indicateur éteint n'affirme rien.
+  pastilleRotEl.textContent = penche ? `${degresCanevas()}°  ⟲` : ''
+}
+pastilleRotEl.addEventListener('click', redresserCanevas)
+
 function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // La gomme pixel exige le depth buffer des chunks : sans lui (moteur
   // legacy), le trait de gomme n'a aucun effet — on ne le monte pas.
@@ -2606,6 +2681,22 @@ const nav = installNavigation(surface, camera, {
     }
     layerOps.onClear(id)
     toast('Calque vidé — ⌘Z pour annuler')
+  },
+  /**
+   * L'angle du canevas a bougé (T24). `nav.ts` a fait la géométrie ; ici on
+   * fait ce qui n'est pas de la géométrie — la pastille, le mémo de cadrage, et
+   * la lecture d'angle temps réel.
+   *
+   * La lecture emprunte la bulle de la 3E (`showLecture`), au même style et au
+   * même endroit : c'est la même question posée pendant un geste (« de combien
+   * ai-je tourné ? »), elle n'a pas besoin d'un second habillage. Elle ne vit
+   * QUE pendant le geste — la pastille, elle, lui survit, et c'est la division
+   * du travail entre les deux : l'une répond pendant, l'autre après.
+   */
+  onCanvasRotate: (enCours, sx, sy) => {
+    noterRotation()
+    if (enCours) showLecture(`${degresCanevas()}°`, sx, sy - 36)
+    else hideLecture()
   },
 })
 
@@ -7764,8 +7855,15 @@ function handlePositions(b: [number, number, number, number]): Record<XformHandl
   // Les deux nœuds de rotation sont posés le long de la NORMALE du bord haut de
   // la boîte, et non « vers le haut de l'écran » : sur une boîte inclinée, un
   // décalage vertical les ferait glisser sur le cadre.
-  const cs = Math.cos(selBoxAngle)
-  const sn = Math.sin(selBoxAngle)
+  //
+  // L'angle du CANEVAS s'y ajoute depuis la T24, et c'est la même raison prise
+  // une fois de plus : ce décalage est en px écran, alors que la normale qu'il
+  // suit est une direction du MONDE. Sans le terme, les deux nœuds glissaient
+  // le long du cadre dès que le canevas était penché — le reste de la boîte,
+  // lui, n'a besoin de rien : tout y passe déjà par la projection ou par
+  // `screenToWorld`. À angle 0 la somme rend `selBoxAngle` au bit.
+  const cs = Math.cos(selBoxAngle + camera.angle)
+  const sn = Math.sin(selBoxAngle + camera.angle)
   return {
     nw: [x0, y0], n: [nx, ny], ne: [nex, ney], e: [ex, ey],
     se: [x1, y1], s: [sx, sy], sw: [swx, swy], w: [wx, wy],
@@ -11835,6 +11933,16 @@ window.addEventListener('keydown', (e) => {
   // Même filtre que `q` vingt lignes plus bas, pour la même raison.
   if (e.key === 'k' && !e.repeat) setThicknessLock(!thicknessLock)
   /**
+   * `⇧R` : REDRESSER le canevas (T24) — le jumeau clavier de la pastille, même
+   * chemin, même message. `r` seul reste LIBRE pour la rotation à la souris
+   * (`nav.ts` n'arme son latch que sans modificateur), donc les deux touches
+   * ne se marchent pas dessus : `r` tenu tourne, `⇧R` remet droit.
+   *
+   * `!e.repeat` comme `k` et `F` : maintenue, la touche rejouerait le toast
+   * trente fois par seconde pour un canevas déjà droit.
+   */
+  if (e.key === 'R' && !e.repeat) redresserCanevas()
+  /**
    * `F` : AJUSTER À L'ÉCRAN (12), et re-taper revient à la vue précédente.
    *
    * `!e.repeat` pour la même raison que `k`, en plus cher : maintenue, la
@@ -12106,6 +12214,7 @@ window.addEventListener('keyup', (e) => {
    */
   setAngle: (rad = 0) => {
     camera.setAngle(rad)
+    noterRotation()
     const [bx0, by0, bx1, by1] = camera.viewWorldBounds()
     return {
       rad: camera.angle,
@@ -12114,6 +12223,30 @@ window.addEventListener('keyup', (e) => {
       sin: camera.sinA,
       vueMonde: { x0: bx0, y0: by0, x1: bx1, y1: by1, aire: (bx1 - bx0) * (by1 - by0) },
     }
+  },
+  /**
+   * LECTURE de la rotation (T24) — l'état complet en un appel, pour que le banc
+   * n'ait pas à recomposer depuis trois endroits et pour que « pourquoi ce
+   * geste n'a-t-il pas tourné ? » ait une réponse (leçon n°64).
+   *
+   * `redresser` est le MÊME chemin que la pastille et que `⇧R`, pas un
+   * troisième : un banc qui appellerait `camera.setAngle(0)` en direct
+   * prouverait quelque chose que l'utilisateur ne peut pas déclencher.
+   */
+  rotation: () => ({
+    rad: camera.angle,
+    deg: degresCanevas(),
+    droit: camera.angle === 0,
+    /** La pastille est-elle RENDUE ? Lu sur le style calculé, jamais sur une
+     * variable qui prétendrait ce qu'elle affiche (leçon n°83). */
+    pastilleVisible: getComputedStyle(pastilleRotEl).display !== 'none',
+    pastilleTexte: pastilleRotEl.textContent,
+    /** Le mémo de cadrage a-t-il survécu ? C'est l'héritage n°7, observable. */
+    fitMemo: fitMemo !== null,
+  }),
+  redresser: () => {
+    redresserCanevas()
+    return camera.angle
   },
   /**
    * PORTÉE DE LA GOMME (T16a) — fenêtre d'inspection, sur le modèle de

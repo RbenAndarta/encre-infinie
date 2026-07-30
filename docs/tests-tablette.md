@@ -137,3 +137,41 @@ Ce qui ne se juge QUE sous la main :
 - **Le Drawing Pad du Brush Studio** s'efface aussi au scrub chez Procreate
   (`brushes.md:157`). Pas fait : c'est un autre canvas, avec sa propre saisie —
   à décider si ça te manque.
+
+## 7. PINCH-TWIST = tourner le canevas (vague 6, tranche 24)
+
+Câblé, **jamais mesuré**, et il ne PEUT pas l'être sur le Mac : macOS envoie des
+`wheel` pour un trackpad, jamais des `pointer` tactiles. La branche à deux doigts
+de `nav.ts` ne s'exécute que sur un vrai écran tactile — c'est la même situation
+que le scrub de la 4.15, avec une différence qui compte : le scrub, lui, avait au
+moins un banc à événements synthétiques.
+
+Ce que le code fait, pour que le test ait une attente précise :
+
+- deux doigts posés, la **torsion** du segment qui les relie s'accumule ;
+- **rien ne bouge tant qu'elle n'a pas dépassé 8°** (`TWIST_ZONE_MORTE`). Sans
+  cette zone morte, un simple pan à deux doigts ferait dériver l'angle à chaque
+  geste — deux doigts humains ne restent jamais parallèles ;
+- au franchissement, le seuil est RETRANCHÉ, donc la rotation démarre à zéro et
+  pas par un saut de 8° ;
+- l'ancre est le **centroïde** des deux contacts : le point du dessin qui s'y
+  trouve doit y rester pendant toute la torsion ;
+- pan, pincement et torsion cohabitent dans le même geste (les trois s'appliquent
+  au même mouvement).
+
+À juger à la main :
+
+- **Les 8° de zone morte sont-ils au bon endroit ?** Trop bas, un pincement pur
+  ferait tourner le canevas sans qu'on l'ait demandé ; trop haut, la torsion
+  paraît coincée. C'est le seul nombre de cette rangée qui demande un avis.
+- **Un pan à deux doigts laisse-t-il le canevas droit ?** C'est la question qui
+  décide : si l'angle dérive en panoramiquant, la zone morte est trop basse — ou
+  il faut exiger que la torsion DOMINE la translation avant de mordre.
+- **Le centroïde tient-il ?** Le détail sous les doigts doit rester sous les
+  doigts pendant la torsion, comme il le fait à la souris (mesuré 0 px d'écart
+  en `R` + glisser).
+- **La sortie existe-t-elle au doigt ?** La pastille en bas à droite doit
+  apparaître dès que ça penche et la remettre droite d'un tap. C'est le seul
+  moyen de sortir d'un canevas tourné par accident.
+- **Le snap 90°** (entrée ±3°, sortie ±5°) s'applique aussi à la torsion : est-ce
+  qu'il aide, ou est-ce qu'il colle trop au doigt ?

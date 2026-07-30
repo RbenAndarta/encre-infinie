@@ -985,6 +985,31 @@
         z-index: 50;
         pointer-events: none;
       }
+      /* Pastille de ROTATION DU CANEVAS (vague 6, T24) : l'indicateur ET la
+         sortie. Affichée seulement quand l'angle n'est pas nul — un canevas
+         droit n'a rien à signaler —, et cliquer la remet à zéro.
+         En bas à DROITE : le seul coin libre (la barre de sélection tient le
+         bas-centre, le bandeau d'aide le bas-gauche). Contrairement à `#hint`,
+         elle est cliquable — c'est sa raison d'être —, d'où une empreinte
+         volontairement petite sur une zone qui est aussi une zone de dessin. */
+      #pastille-rot {
+        position: fixed;
+        display: none;
+        bottom: 14px;
+        right: 14px;
+        background: var(--charbon);
+        backdrop-filter: blur(14px);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 999px;
+        padding: 5px 11px;
+        font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        cursor: pointer;
+        z-index: 40;
+      }
+      #pastille-rot:hover {
+        background: var(--surface-haute);
+      }
       #calques .rangées {
         display: flex;
         flex-direction: column;
@@ -1963,6 +1988,10 @@
          seulement quand ils changent. -->
     <div id="loupe"><span id="loupe-hexa"></span></div>
     <div id="xform-angle"></div>
+    <!-- Rotation du canevas (T24) : visible seulement quand l'angle ≠ 0, un
+         clic redresse. `title` et `aria-label` disent le raccourci, pour que la
+         sortie soit connaissable sans avoir à cliquer. -->
+    <button id="pastille-rot" title="Canevas tourné — cliquer pour redresser (⇧R)" aria-label="Redresser le canevas"></button>
     <!-- Barre de sélection (3C) : visible quand un lasso est validé — le
          « Copy & Paste » de la barre de sélection Procreate. -->
     <div id="selection-bar">
@@ -2297,6 +2326,10 @@
             <dd>Déplacer la vue</dd>
             <dt>ctrl + molette</dt>
             <dd>Zoom (ou pincer à deux doigts)</dd>
+            <dt>R + glisser</dt>
+            <dd>Tourner le canevas autour du curseur (⇧ : crans de 15°)</dd>
+            <dt>⇧R</dt>
+            <dd>Redresser le canevas (ou cliquer la pastille d'angle)</dd>
             <dt>F</dt>
             <dd>Ajuster à l'écran (re-taper : vue précédente)</dd>
             <dt>d</dt>

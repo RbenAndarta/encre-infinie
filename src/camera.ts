@@ -222,6 +222,36 @@ export class Camera {
     this.ty = wy - ay / nz
   }
 
+  /**
+   * Tourne le canevas à un angle ABSOLU en gardant un point MONDE sous un point
+   * ÉCRAN (T24). C'est le geste de rotation au complet : `setAngle` seul tourne
+   * autour du CENTRE DE LA VUE, donc tourner autour du curseur, c'est cette
+   * rotation-là PLUS la translation qui remet l'ancre à sa place.
+   *
+   * L'algèbre, qui est celle de `zoomAt` avec une autre inconnue :
+   *
+   *   écran(w) = C + R(a)·z·(w − c)      et on exige   écran(W) = P
+   *   ⇒ R(a)·z·(W − c) = P − C
+   *   ⇒ W − c = R(−a)·(P − C)/z
+   *   ⇒ **c = W − R(−a)·(P − C)/z**
+   *
+   * et `R(−a)·(d)/z` est exactement `screenVecToWorld(d)` — d'où deux lignes et
+   * pas une dérivation. La position se RÉSOUT à chaque appel au lieu de
+   * s'accumuler : un geste de 400 mouvements ne dérive donc pas, il repose la
+   * même équation 400 fois depuis l'ancre d'origine.
+   *
+   * 1:1 (cible ET valeur rendue) comme `panDirect` : un canevas qui continuerait
+   * de tourner 90 ms après la main serait exactement la rupture de vitesse que
+   * l'inertie du pan évite déjà.
+   */
+  setAngleAround(rad: number, px: number, py: number, wx: number, wy: number): void {
+    this.setAngle(rad)
+    const [ox, oy] = this.screenVecToWorld(px - this.viewW / 2, py - this.viewH / 2)
+    this.x = this.tx = wx - ox
+    this.y = this.ty = wy - oy
+    this.dirty = true
+  }
+
   /** Zoom 1:1 (pincement tactile) : cible ET valeur rendue. */
   zoomAtDirect(px: number, py: number, f: number): void {
     this.zoomAt(px, py, f)
