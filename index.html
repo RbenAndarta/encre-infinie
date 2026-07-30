@@ -246,8 +246,39 @@
         transform: translateX(-50%);
         width: 268px;
       }
+      /* Partager (vague 7, T1) : ancré sous le bouton Actions, à gauche de la
+         barre du haut — un panneau qui s'ouvre à l'autre bout de l'écran du
+         bouton qu'on vient de taper se cherche (même règle que ses voisins). */
+      #actions {
+        left: 10px;
+        width: 280px;
+      }
+      #actions select {
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        padding: 3px 6px;
+        font: inherit;
+        font-size: 12px;
+      }
+      /* Un refus se LIT comme un refus : la ligne de lecture change de couleur,
+         elle ne se contente pas de changer de texte. */
+      #exp-lecture.refus {
+        color: #ff9f6b;
+      }
+      #actions .pop-action {
+        width: 100%;
+        margin-top: 10px;
+        padding: 6px 0;
+        background: var(--accent);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+      }
       #sel-reglages .pop-titre,
-      #sel-simplify .pop-titre {
+      #sel-simplify .pop-titre,
+      #actions .pop-titre {
         font-size: 12px;
         font-weight: 600;
         margin-bottom: 10px;
@@ -1840,7 +1871,9 @@
       <div class="zone">
         <button id="btn-galerie" title="Galerie — à venir (vague 7)" disabled>Galerie</button>
         <span class="sep"></span>
-        <button id="btn-actions" title="Actions — à venir" disabled>
+        <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
+             et elle était libre : ce bouton était désactivé depuis le début. -->
+        <button id="btn-actions" title="Actions — partager (export PNG / JPEG)">
           <svg viewBox="0 0 20 20"><path d="M15.8 4.2a4 4 0 0 1-5 5.2L5.6 14.6a1.5 1.5 0 0 1-2.2-2.2l5.2-5.2a4 4 0 0 1 5.2-5l-2.5 2.5 1.7 1.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         </button>
         <button id="btn-ajust" title="Ajustements — à venir (vague 9)" disabled>
@@ -1973,6 +2006,49 @@
         <b>0,25 px</b> retire 35 à 50 % des points sans changer un pixel franc ;
         au-delà, la modification devient visible (194 px sur 35 239 à 0,50 px).
         Il n'y a pas d'aperçu : la sortie est ⌘Z.
+      </p>
+    </div>
+    <!-- PARTAGER (vague 7, T1) : export PNG / JPEG. Écrit en dur comme ses deux
+         voisins — aucun coût tant qu'il est fermé. La ligne de lecture porte les
+         pixels EXACTS, la mémoire, et les HYPOTHÈSES du chiffre (leçon n°78) ;
+         c'est elle aussi qui annonce un refus AVANT le clic, plutôt qu'un bouton
+         grisé sans explication (règle UX de Reda : les refus s'annoncent). -->
+    <div id="actions" class="popover">
+      <div class="pop-titre">Partager</div>
+      <label class="sel-rgl">
+        <span>Cadre</span>
+        <select id="exp-cadre">
+          <option value="vue">Vue actuelle</option>
+          <option value="tout">Tout le dessin</option>
+        </select>
+      </label>
+      <label class="sel-rgl">
+        <span>Format</span>
+        <select id="exp-format">
+          <option value="png">PNG</option>
+          <option value="jpeg">JPEG</option>
+        </select>
+      </label>
+      <label class="sel-rgl">
+        <span>Taille</span>
+        <select id="exp-taille"></select>
+      </label>
+      <label class="sel-rgl">
+        <span>Fond du canvas</span>
+        <input id="exp-fond" type="checkbox" checked />
+      </label>
+      <label class="sel-rgl" id="exp-qualite-ligne">
+        <span>Qualité <b id="exp-qualite-val">92 %</b></span>
+        <input id="exp-qualite" type="range" min="50" max="100" step="1" value="92" />
+      </label>
+      <p class="sel-rgl-note" id="exp-lecture"></p>
+      <button id="exp-go" class="pop-action" title="Rend l'image hors caméra de travail, puis la télécharge">
+        Exporter
+      </button>
+      <p class="sel-rgl-note">
+        « Tout le dessin » cadre la boîte de ton encre — l'image commence et finit
+        sur le trait, sans marge. Fond décoché = PNG transparent ; le damier n'est
+        jamais exporté. JPEG ne connaît pas la transparence : le fond y est imposé.
       </p>
     </div>
     <div id="brosses" class="popover"></div>

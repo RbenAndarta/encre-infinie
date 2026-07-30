@@ -133,6 +133,22 @@ export class LayerStack {
    * Masqué → mode composite forcé (base transparente) + damier dessous. */
   readonly background = { color: '#f7f5f0', visible: true }
   private bgRGBA: [number, number, number, number] = PAPER_RGBA
+  /**
+   * CAPTURE EN COURS (vague 7, T1 — export PNG/JPEG). Deux effets, et deux
+   * seulement :
+   *  - le DAMIER de transparence ne s'exporte jamais : c'est une convention
+   *    d'affichage, pas un pixel du document (décision B du plan de vague) ;
+   *  - `fondTransparent` fait céder le fond du canvas pour cette capture, sans
+   *    toucher au modèle (`background.visible`) : passer par le vrai réglage
+   *    rebasculerait le mode de composition et reconstruirait le panneau deux
+   *    fois pour un état qui doit revenir identique.
+   *
+   * Posé et retiré dans la MÊME tâche synchrone par l'exporteur (`finally`) :
+   * aucune frame ne peut s'intercaler, donc aucune branche de montage, de
+   * cuisson ou de vignette n'a à le connaître. C'est ce qui le distingue d'un
+   * drapeau de geste (leçon n°49) — il n'a pas de durée.
+   */
+  capture: { fondTransparent: boolean } | null = null
   private maintainCursor = 0
   private composite = false
   /** Vue dense couverte par les tuiles : chunks cachés, accumulateur en
@@ -728,9 +744,11 @@ export class LayerStack {
     // les blend modes n'ont pas de backdrop valable → normal. Fond masqué :
     // base transparente aussi, le damier (dessous) montre la transparence.
     const base: [number, number, number, number] =
-      this.farMode || !this.background.visible ? [0, 0, 0, 0] : this.bgRGBA
+      this.farMode || !this.background.visible || this.capture?.fondTransparent === true
+        ? [0, 0, 0, 0]
+        : this.bgRGBA
     if (this.checker) {
-      this.checker.visible = !this.background.visible && !this.farMode
+      this.checker.visible = !this.background.visible && !this.farMode && this.capture === null
       if (this.checker.visible && (this.checker.width !== w || this.checker.height !== h)) {
         this.checker.width = w
         this.checker.height = h

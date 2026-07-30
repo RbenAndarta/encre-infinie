@@ -35,6 +35,7 @@ import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
+import { installExport, type ExportDemande } from './exporter'
 import { Tools, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
@@ -1571,14 +1572,22 @@ function refreshVisible(): void {
   mounted = still
 }
 
-function processMountQueue(): void {
+/**
+ * @param capture — DRAIN D'EXPORT (vague 7, T1). Deux différences, et deux
+ * seulement. **(a)** La tranche de temps est plus large : il n'y a pas de frame
+ * à préserver, l'appelant tient son propre plafond et refuse si le drain n'a pas
+ * fini. **(b)** JAMAIS de montage GROSSIER — un chunk cuit au détail 1 se
+ * raffine à la frame suivante quand on dessine, mais une image, elle, ne se
+ * rattrape pas : le grossier y serait définitif (leçon n°50, le LOD menteur).
+ */
+function processMountQueue(capture = false): void {
   // Budget TEMPS (pas un compte fixe) : le remplissage d'une zone froide ne
   // vole jamais la frame — c'était une source majeure de saccades. En
   // surcharge (> 400 en attente), montage grossier : couvrir d'abord,
   // le LOD raffine ensuite.
-  const deadline = performance.now() + (useChunks ? 2.5 : 1.5)
-  let budget = useChunks ? 300 : MOUNT_BUDGET
-  const coarse = mountQueue.length > 400
+  const deadline = performance.now() + (capture ? 25 : useChunks ? 2.5 : 1.5)
+  let budget = capture ? Infinity : useChunks ? 300 : MOUNT_BUDGET
+  const coarse = !capture && mountQueue.length > 400
   while (budget > 0 && mountQueue.length > 0 && performance.now() < deadline) {
     const s = mountQueue.pop()!
     s.queued = false
@@ -2733,22 +2742,54 @@ function fitToInk(): void {
     fitMemo = null
     return
   }
-  // Calques VISIBLES seulement : l'encre d'un calque à l'œil fermé ne doit pas
-  // tirer le cadrage vers une zone où l'on ne verrait rien. `effVisible` est le
-  // prédicat qui fait foi (Solo prime, œil de groupe compris) — jamais `visible`
-  // lu à la main, qui manquerait ces deux règles.
+  const b = bboxEncreVisible()
+  if (!b) {
+    // Rien de visible : on ne bouge pas, et on le DIT (une commande muette
+    // laisserait croire au raccourci cassé — règle UX de Reda).
+    toast('Rien à cadrer — aucune encre visible')
+    return
+  }
+  const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
+  camera.fitTo(b.x0, b.y0, b.x1, b.y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+  fitMemo = { ...depart, tx: camera.tx, ty: camera.ty, tz: camera.tzoom }
+}
+
+/**
+ * LA BOÎTE DE L'ENCRE VISIBLE, en monde — c'est-à-dire « le dessin », au sens
+ * où l'utilisateur l'entend. Extraite de `fitToInk` par la 7.1, qui a besoin
+ * EXACTEMENT du même rectangle : « Ajuster à l'écran » et « exporter tout le
+ * dessin » doivent cadrer la même chose, sans quoi l'un des deux mentirait sur
+ * ce que l'autre a montré. Une seule définition, deux appelants.
+ *
+ * La bbox se prend sur le DOCUMENT (leçon n°48) : `strokes[]` et leurs bornes
+ * monde `wx0..wy1`, jamais `contentBounds()` du champ de chunks — un trait pas
+ * encore monté (zone froide), verrouillé ou en cours de déplacement n'est PAS
+ * dans le champ, et cadrer sur un état de rendu reviendrait à ignorer une
+ * partie du dessin en fonction de l'endroit où l'on se tient.
+ *
+ * Exclus : les traits `deleted` (ils ne sont gardés que pour l'undo) et les
+ * traits de GOMME, qui ne portent aucune encre — c'est déjà la définition que
+ * le document se donne de lui-même dans son compteur d'encre (`noteInk` n'est
+ * appelé que `if (!s.erase)`). Cadrer sur un coup de gomme encadrerait du vide.
+ *
+ * Calques VISIBLES seulement : l'encre d'un calque à l'œil fermé ne doit pas
+ * tirer le cadrage vers une zone où l'on ne verrait rien. `effVisible` est le
+ * prédicat qui fait foi (Solo prime, œil de groupe compris) — jamais `visible`
+ * lu à la main, qui manquerait ces deux règles.
+ *
+ * COÛT du balayage, mesuré aux DEUX bouts du domaine (leçon n°58 — une
+ * structure de coût ne se juge pas sur un point) : à `?seed=100000`, le geste
+ * ENTIER coûte 2,4 ms médian (1,8 min, 5,0 max sur 12 passes) ; sur un
+ * document épars il tombe sous le seuil de mesure. C'est un geste ponctuel,
+ * jamais une frame : rien de tout ceci ne tourne par frame.
+ */
+function bboxEncreVisible(): { x0: number; y0: number; x1: number; y1: number } | null {
   const visibles = new Set<number>()
   for (const l of stack.layers()) if (stack.effVisible(l)) visibles.add(l.id)
   let x0 = Infinity
   let y0 = Infinity
   let x1 = -Infinity
   let y1 = -Infinity
-  // COÛT du balayage, mesuré aux DEUX bouts du domaine (leçon n°58 — une
-  // structure de coût ne se juge pas sur un point) : à `?seed=100000`, le geste
-  // ENTIER coûte 2,4 ms médian (1,8 min, 5,0 max sur 12 passes) ; sur un
-  // document épars il tombe sous le seuil de mesure, comme la branche RETOUR
-  // ci-dessus qui ne balaie rien (0,0 ms au même instrument). C'est un geste
-  // ponctuel, jamais une frame : rien de tout ceci ne tourne par frame.
   for (const s of strokes) {
     if (s.deleted || s.erase || !visibles.has(s.layerId)) continue
     if (s.wx0 < x0) x0 = s.wx0
@@ -2756,15 +2797,7 @@ function fitToInk(): void {
     if (s.wx1 > x1) x1 = s.wx1
     if (s.wy1 > y1) y1 = s.wy1
   }
-  if (x0 > x1) {
-    // Rien de visible : on ne bouge pas, et on le DIT (une commande muette
-    // laisserait croire au raccourci cassé — règle UX de Reda).
-    toast('Rien à cadrer — aucune encre visible')
-    return
-  }
-  const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
-  camera.fitTo(x0, y0, x1, y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
-  fitMemo = { ...depart, tx: camera.tx, ty: camera.ty, tz: camera.tzoom }
+  return x0 > x1 ? null : { x0, y0, x1, y1 }
 }
 
 // --- historique (undo/redo illimité) ---
@@ -11551,6 +11584,217 @@ app.ticker.add(() => {
   })
 })
 
+// ——————— EXPORT PNG / JPEG (vague 7, T1) ———————
+
+/** Budget de recuisson LOD offert au drain de capture, et son nombre de passes.
+ * Borné des DEUX façons parce que `stack.maintain` ne dit pas quand il n'a plus
+ * rien à faire : sans le compte de passes, une pile convergée ferait tourner la
+ * boucle jusqu'à l'échéance pour rien. */
+const LOD_CAPTURE_MS = 500
+const LOD_CAPTURE_PASSES = 64
+/** Part du budget de drain laissée à la cuisson des TUILES. Bornée à part parce
+ * que la couverture peut ne JAMAIS se compléter (leçon n°30 : une grille au-delà
+ * de 64 tuiles renonce et le DIT) — sans ce plafond, un export en vue dense sur
+ * très grande fenêtre gèlerait le temps du budget entier avant de refuser. */
+const TUILES_CAPTURE_MS = 1500
+/** Tours de « requête de visibilité → vidage de la file ». Deux suffisent en
+ * pratique (le second confirme que plus rien n'est à monter) ; le plafond est là
+ * pour qu'aucun cas pathologique ne transforme la convergence en boucle. */
+const MONTAGE_CAPTURE_TOURS = 8
+
+/**
+ * Vide la file de montage jusqu'à l'échéance ; rend `true` si elle est VIDE.
+ *
+ * Le garde de NON-PROGRÈS est structurel, pas décoratif : `processMountQueue`
+ * peut rendre la main sans avoir dépilé (plafond dur de `mounted`, atteignable
+ * en moteur legacy). Sans lui, la boucle tournerait jusqu'à l'échéance sans rien
+ * faire — un livelock masqué par un budget de temps, exactement la classe n°4.
+ */
+function viderFileMontage(fin: number): boolean {
+  for (;;) {
+    if (mountQueue.length === 0) return true
+    if (performance.now() >= fin) return false
+    const avant = mountQueue.length
+    processMountQueue(true)
+    if (mountQueue.length >= avant) return false
+  }
+}
+
+/** Visibilité mémorisée des surcouches d'outillage le temps d'une capture. Ni
+ * `selGfx` ni `eraserGfx` ne sont visibles en permanence : les rallumer d'office
+ * afficherait le curseur de gomme sans gomme active — on RESTITUE, on ne
+ * suppose pas. */
+let surcouchesMemo: boolean[] | null = null
+
+function surcouchesVisibles(v: boolean): void {
+  const gfx = [selGfx, lassoGfx, cutGfx, eraserGfx]
+  if (!v) {
+    surcouchesMemo = gfx.map((g) => g.visible)
+    for (const g of gfx) g.visible = false
+  } else if (surcouchesMemo !== null) {
+    for (let i = 0; i < gfx.length; i++) gfx[i]!.visible = surcouchesMemo[i]!
+    surcouchesMemo = null
+  }
+}
+
+/** Teinte de sélection ôtée le temps de la capture : elle dit un état d'OUTIL,
+ * jamais le document, et une image qui la porterait montrerait du bleu à la
+ * place de l'encre. Passe par `selFill` + `repeindreSelection`, le chemin exact
+ * du réglage « Remplissage » (T8) — pas un second, sans quoi les deux
+ * divergeraient (leçon n°60). `setSelFill` est évité parce qu'il persiste le
+ * réglage et peut lever un toast : ni l'un ni l'autre ne doit arriver ici. */
+let teinteCaptureMemo: boolean | null = null
+
+function teinteSelectionCapture(on: boolean): void {
+  if (!on) {
+    if (!selFill || selected.size === 0) return
+    teinteCaptureMemo = selFill
+    selFill = false
+    repeindreSelection()
+  } else if (teinteCaptureMemo !== null) {
+    selFill = teinteCaptureMemo
+    teinteCaptureMemo = null
+    repeindreSelection()
+  }
+}
+
+/**
+ * LE DRAIN (mur n°1 du plan de vague 7). Le jumeau SYNCHRONE du ticker, pour la
+ * pose d'export : il cuit d'un coup ce que la boucle de frames étale, parce
+ * qu'il n'y aura pas de frame — la capture tient dans une seule tâche.
+ *
+ * Sans lui, un export de zone froide sort à moitié monté et semi-transparent :
+ * un défaut invisible en développement (on exporte toujours ce qu'on vient de
+ * regarder) et systématique à l'usage (on exporte justement ce qu'on ne regarde
+ * pas). Contre-preuve câblée : `__encre.exportSabotage(true)` saute cet appel.
+ *
+ * BORNÉ, et son reliquat REMONTE : ce que le drain n'a pas fini n'est pas
+ * capturé « au mieux », il fait REFUSER l'export (l'exporteur en décide). Une
+ * image à moitié cuite serait indiscernable d'une image juste.
+ *
+ * Pas de boucle possible (classe n°4) : un trait monté est résident dans le
+ * champ de son calque (`field.has`), donc `refreshVisible` ne le remet jamais en
+ * file — le cycle « remplir / vider » décroît strictement.
+ */
+function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean } {
+  const fin = performance.now() + budgetMs
+  let complet = false
+  for (let tour = 0; tour < MONTAGE_CAPTURE_TOURS && !complet; tour++) {
+    refreshVisible()
+    complet = viderFileMontage(fin)
+  }
+  layoutMounted()
+  layoutPreview()
+  // Vue dense : la file ne se remplit pas du tout, ce sont les TUILES qui
+  // portent l'image et leur cuisson est incrémentale.
+  if (farMode) {
+    tilesNeededUntil = performance.now() + 400
+    const finTuiles = Math.min(fin, performance.now() + TUILES_CAPTURE_MS)
+    /**
+     * UNE SEULE BOUCLE, et un `do` : les deux détails sont porteurs de
+     * correction, pas de style (défaut trouvé au banc, « Tout le dessin »
+     * refusait sur tout document assez dense pour passer en champ lointain).
+     *
+     * **Le `do`** : `coverageComplete` n'est écrit QUE par `tiles.update`. Tant
+     * qu'il n'a pas tourné à la pose d'export, le drapeau porte encore la
+     * réponse de la pose PRÉCÉDENTE — un `while` en tête sortait donc sur un
+     * vrai PÉRIMÉ, sans avoir rien cuit (mesuré : 0 itération, drapeau à `true`,
+     * 0 tuile affichée). On ne lit pas un mémo avant son écrivain (leçon n°51).
+     *
+     * **Le pas de 200 ms** remplace le forçage des fondus qui suivait la boucle.
+     * Il n'y aura pas de frame et l'alpha des tuiles s'ACCUMULE par frame
+     * (`tiles.ts`, `t.alpha += dtMs / FADE_IN_MS`, 150 ms) : un pas plus grand
+     * que le fondu amène chaque tuile à sa cible en une itération. Surtout, il
+     * fait DISPARAÎTRE l'appel qui invalidait tout — un `update` à `dt` énorme
+     * placé APRÈS la boucle change le jeu de tuiles et ré-évalue la couverture,
+     * si bien que le verdict lu ensuite était celui d'un état que cet appel
+     * venait lui-même de bousculer. Ici la couverture s'évalue toujours EN
+     * DERNIER, dans la condition de sortie d'une boucle convergente.
+     *
+     * Convergence mesurée : 37 itérations à `?seed=8000`, très en deçà du
+     * plafond. `coverageComplete` exige déjà que les fondus soient finis (une
+     * tuile en cours d'apparition compte comme « pas prête »), donc sortir de
+     * cette boucle vaut preuve que rien n'est en transit.
+     */
+    do {
+      tiles.update(camera, true, true, true, 200)
+    } while (!tiles.coverageComplete && performance.now() < finTuiles)
+  }
+  stack.setFarHidden(farMode && tiles.coverageComplete)
+  if (useChunks) {
+    stack.layout(camera)
+    // LOD des entrées DÉJÀ cuites, au mieux et sous plafond. Le cas courant n'en
+    // a pas besoin (exporter la vue actuelle ne bouge pas la caméra ; exporter
+    // tout le dessin DÉZOOME, donc les entrées existantes sont trop fines, ce
+    // qui se voit très bien) ; le cas qui en profite est le zoom AVANT.
+    //
+    // JAMAIS en champ lointain, exactement comme le ticker (`!drawing &&
+    // !farMode`) : l'image y vient des tuiles, et `pickRebake` juge la
+    // visibilité sur `mesh.visible` — or `setFarHidden` éteint le CONTENEUR,
+    // pas les meshes. Sans cette garde on paierait le plafond entier à recuire
+    // des chunks qui ne seront pas dans l'image.
+    if (!farMode) {
+      const finLod = Math.min(fin, performance.now() + LOD_CAPTURE_MS)
+      for (let i = 0; i < LOD_CAPTURE_PASSES && performance.now() < finLod; i++) {
+        stack.maintain(camera, true, 10)
+      }
+      stack.layout(camera)
+    }
+  }
+  // Aperçus de découpe en attente : leur teinte vit dans la COULEUR de leurs
+  // tronçons, seule une reconstruction la retire (cf. `repeindreSelection`).
+  // `retessPreview` en fait un par appel — on lui donne ses tours.
+  for (let i = 0; i <= previewSplits.size; i++) retessPreview()
+  // Fondu de NAISSANCE des chunks : `vRamp = (uNow - aBirth) * 6,667`, soit
+  // 150 ms. `uNow` étant un uniforme piloté par `setChunkClock`, avancer
+  // l'horloge d'un coup met tout le monde à `vRamp ≥ 1` sans attendre la
+  // moindre milliseconde réelle. Remise à l'heure par `repeindreApresCapture`.
+  setChunkClock(performance.now() / 1000 + 3600)
+  return {
+    reste: mountQueue.length,
+    tuiles: farMode,
+    couverture: !farMode || tiles.coverageComplete,
+  }
+}
+
+/**
+ * Une frame COMPLÈTE, tout de suite. Un `renderer.resize` remet le backbuffer à
+ * zéro : sans ce rendu immédiat, la fenêtre pourrait peindre un canvas vide
+ * entre la fin de la capture et le prochain rAF. On laisse `camera.dirty` à ce
+ * que la restauration a remis — au pire le ticker refait un `refreshVisible`,
+ * ce qui ne coûte qu'une requête d'index.
+ */
+function repeindreApresCapture(): void {
+  setChunkClock(performance.now() / 1000)
+  refreshVisible()
+  // Le moteur LEGACY rend par meshes individuels, et un export « tout le
+  // dessin » a démonté ceux de la vue de travail : sans ce coup de file, la
+  // première frame d'après serait trouée le temps que le budget ordinaire la
+  // rattrape. En moteur chunké la file est déjà vide (les chunks sont
+  // résidents), et l'appel ne coûte rien.
+  viderFileMontage(performance.now() + 100)
+  layoutMounted()
+  layoutPreview()
+  if (useChunks) stack.layout(camera)
+  stack.setFarHidden(farMode && tiles.coverageComplete)
+  stack.compose()
+  app.render()
+}
+
+const exporteur = installExport({
+  renderer: app.renderer,
+  stage: app.stage,
+  camera,
+  stack,
+  bboxEncre: () => bboxEncreVisible(),
+  gesteActif: gestureActive,
+  surcouches: surcouchesVisibles,
+  teinteSelection: teinteSelectionCapture,
+  drainer: drainerPourCapture,
+  repeindre: repeindreApresCapture,
+  toast,
+})
+
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 
@@ -12637,6 +12881,64 @@ window.addEventListener('keyup', (e) => {
     const out = { ...perf }
     perf.refresh = perf.chunks = perf.mount = perf.tiles = perf.compose = perf.autres = 0
     return out
+  },
+  /**
+   * EMPREINTE DE POSE (vague 7, T1) — la promesse « la caméra revient exactement
+   * où elle était » se prouve en comparant CE bloc avant et après un export.
+   *
+   * Les SIX champs de la caméra et pas seulement la pose rendue : ne restaurer
+   * que `x/y/zoom` ferait repartir le lissage vers l'ancienne cible et la vue
+   * « glisserait » toute seule après l'export (plan de vague §6.4). L'angle, le
+   * viewport, l'inertie et l'état de vue du renderer en font partie pour la même
+   * raison — chacun est écrit par la capture, donc chacun est à rendre.
+   */
+  pose: () => ({
+    x: camera.x, y: camera.y, zoom: camera.zoom,
+    tx: camera.tx, ty: camera.ty, tzoom: camera.tzoom,
+    angle: camera.angle, viewW: camera.viewW, viewH: camera.viewH,
+    gvx: camera.gvx, gvy: camera.gvy,
+    ecran: [app.renderer.screen.width, app.renderer.screen.height, app.renderer.resolution],
+  }),
+  /**
+   * EXPORT (vague 7, T1) à la demande — le MÊME chemin que le bouton, jamais un
+   * second : un banc qui appellerait la capture en direct prouverait quelque
+   * chose que l'utilisateur ne peut pas déclencher.
+   *
+   * `telecharger: false` capture sans rien écrire sur le disque ; l'image reste
+   * lisible par `__encre.exportPixel`. Les défauts valent ceux du panneau.
+   */
+  exporter: (o: Partial<ExportDemande> = {}) =>
+    exporteur.capturer({
+      cadre: 'vue',
+      format: 'png',
+      taille: o.cadre === 'tout' ? 1024 : 1,
+      fond: true,
+      qualite: 0.92,
+      telecharger: false,
+      ...o,
+    }),
+  /** Ce que l'export PRODUIRAIT, sans rien toucher : pixels, mémoire, refus.
+   * C'est la sonde du plafond — une demande énorme doit rendre un `refus` non
+   * nul et l'export correspondant ne doit produire aucun fichier. */
+  exportPlan: (o: Partial<ExportDemande> = {}) =>
+    exporteur.planifier({
+      cadre: 'vue',
+      format: 'png',
+      taille: o.cadre === 'tout' ? 1024 : 1,
+      fond: true,
+      qualite: 0.92,
+      ...o,
+    }),
+  /** rgba d'un pixel de la DERNIÈRE image exportée (coordonnées de l'image, pas
+   * de l'écran) — c'est la sonde qui prouve « les mêmes pixels que l'écran »,
+   * « un trait hors vue est présent » et « alpha 0 hors encre ». */
+  exportPixel: (x: number, y: number) => exporteur.pixel(x, y),
+  exportTaille: () => exporteur.dernieres(),
+  /** CONTRE-PREUVE du mur n°1 (leçon n°75, temps 1) : saute le drain. Sans avoir
+   * vu la sonde dire « défaut » drain retiré, « l'export drainé est correct » ne
+   * qualifie que le silence. Hors production. */
+  exportSabotage: (on: boolean) => {
+    exporteur.sabotageDrain = on
   },
   /** Sonde de pixel (tests) : rgba du COMPOSITE à l'écran — les modes de
    * fusion/écrêtage se valident par mesure, jamais par l'état (leçon n°38). */

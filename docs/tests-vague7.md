@@ -72,12 +72,142 @@ les juges à l'usage.
    des deux. Retenu : on exporte quand même, mais **en te le disant, calques
    nommés**. **À juger** : l'avertissement est-il clair, ou faut-il refuser ?
 
+Sept arbitrages de plus, pris en autonomie à la **tranche 7.1** (détail :
+section « Tranche 7.1 » plus bas) :
+
+7. **Où vit l'export** : sous le bouton **Actions** (la clé) de la barre du haut,
+   comme Procreate met Partager dans Actions. « Galerie » reste éteint jusqu'à
+   la 7.4.
+8. **Un canevas TOURNÉ** : « Vue actuelle » exporte l'image penchée, telle que tu
+   la vois ; « Tout le dessin » exporte **droit** (l'angle tourne la vue, pas le
+   document). **À juger** : est-ce ce que tu attends ?
+9. **Les tailles proposées** : ×1 à ×4 pour la vue (×1 = les pixels réels de ta
+   dalle, densité comprise) ; 1 024 / 2 048 / 4 096 px de plus grand côté, plus
+   « Natif » (1 px par unité de dessin), pour tout le dessin.
+10. **Le plafond** : 12 mégapixels, plus le maximum du GPU lu au démarrage.
+    Chiffre estimé, pas mesuré — **c'est le plus susceptible d'être à changer**
+    (cf. Réserves).
+11. **Un export pas prêt REFUSE** au lieu de sortir une image incomplète : si la
+    cuisson différée n'a pas fini dans son budget, aucun fichier n'est produit et
+    le message dit combien de traits manquaient.
+12. **Pas de barre de progression, et l'interface fige** le temps de la capture.
+    C'est le prix de « la caméra ne bouge jamais à l'écran ». **À juger** : si
+    l'attente se sent, on découpera l'export en tranches avec une vraie
+    progression (ce qui rendra la caméra visible pendant l'export).
+13. **Le nom de fichier** : `encre-2026-07-30.png`, date locale. Pas d'heure, pas
+    de nom de document (il n'y en a pas encore — c'est la 7.4).
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
 
-- (à remplir tranche par tranche)
+**Tranche 7.1 (PNG / JPEG)** :
+
+- **Le plafond de 12 Mpx est une ESTIMATION d'allocation, pas une mesure de pic
+  réel.** Le détail du comptage (≈ 84 octets par pixel d'image au pire, ≈ 1,0 Go
+  transitoire à 12 Mpx) est écrit dans `src/exporter.ts`. Je n'ai aucun moyen
+  d'instrumenter la RAM du navigateur : **c'est un chiffre à rejuger sur ta
+  machine**. Conséquence concrète : sur un écran Retina, « Vue actuelle ×2 »
+  dépassera probablement le plafond et sera **refusé** — le refus dit alors de
+  redescendre à ×1. Si ×2 doit passer, c'est ce chiffre-là qu'on monte.
+- **L'export fige la frame** le temps du drain et de la capture (c'est le prix de
+  la promesse « la caméra ne bouge jamais à l'écran » : tout se joue dans une
+  seule tâche, donc rien n'est peint entre-temps). Il n'y a **pas de barre de
+  progression** en 7.1, pour cette raison exacte. Durées à mesurer au banc.
+- **Pas d'export par TUILES recousues** : au-delà du plafond, on refuse. Le plan
+  range le recousage en 7.8 (`docs/vague7-tranches.md` § mur n°2).
+- **Le LOD des chunks déjà cuits n'est raffiné qu'au mieux** (500 ms de
+  recuisson max dans le drain). Sans effet sur les deux cas courants (la vue
+  actuelle ne bouge pas la caméra ; tout le dessin DÉZOOME, donc les entrées
+  existantes sont déjà trop fines) ; le cas qui pourrait en souffrir est un
+  export « tout le dessin » plus ZOOMÉ que la vue de travail.
+- **En vue dense (champ lointain), l'image vient des TUILES** : blend modes et
+  écrêtage y sont approximés en Normal et le fond est cuit dans l'encre (donc un
+  PNG transparent y garde du papier). Ce n'est pas silencieux — un message le dit
+  après l'export. C'est une limite du moteur, pas de l'export.
+- **Les fondus de tuiles sont forcés à leur cible** par la capture : juste après
+  un export en vue dense, une tuile qui était en train d'apparaître apparaît d'un
+  coup au lieu de fondre. Une fois, sans conséquence sur l'état.
+- **`?legacy=1`** : le repli par meshes individuels plafonne à 4 200 meshes
+  montés. Mesuré : ce plafond ne mord sur aucune configuration du banc (à
+  100 000 traits, « tout le dessin » passe en champ lointain avant de
+  l'atteindre, et l'export sort en 272 ms). Le refus existe donc, il n'est pas
+  atteignable dans le domaine testé.
+- **UN PNG TRANSPARENT D'UN CALQUE EN « MULTIPLY » SORT NOIR.** Mesuré, et c'est
+  **fidèle au moteur** : un multiply a besoin d'un fond pour multiplier, et sans
+  fond il multiplie par zéro. Preuve que ce n'est pas un défaut de l'export :
+  masque le fond du canvas (rangée Background, l'œil) et **l'écran montre
+  exactement le même noir** — 0 écart sur 24 canaux entre l'image et l'écran,
+  dans les deux réglages de fond. Fidèle, mais surprenant à l'usage :
+  **à juger au gate** — faut-il l'avertir quand tu décoches le fond alors qu'un
+  calque utilise un mode qui a besoin d'un backdrop ?
+- **Le refus de drain n'est plus atteignable** au banc depuis le correctif du
+  champ lointain : le pire cas mesuré (100 000 traits, « tout le dessin » à
+  3 400 px, la plus grande taille que le plafond de pixels laisse passer) draine
+  en 272 ms contre un plafond de 1 500 ms. La garde existe et son message est
+  juste, mais son taux de fuite est inconnu faute de pouvoir la déclencher
+  (leçon n°58 : une garde jamais atteinte n'est pas une protection prouvée).
 
 ---
 
 <!-- SECTIONS DE TRANCHES — ajoutées au fil des commits -->
+
+## Tranche 7.1 — Export PNG / JPEG
+
+**Ce que ça ajoute.** Le bouton **Actions** de la barre du haut (la clé, à côté
+de « Galerie ») s'allume enfin et ouvre **Partager**. Quatre réglages : le
+**cadre** (Vue actuelle / Tout le dessin), le **format** (PNG / JPEG), la
+**taille**, et le **fond** (coché = la couleur du canvas, décoché = transparent).
+Une ligne de lecture dit toujours les pixels exacts, la mémoire, et **d'où
+viennent ces chiffres**.
+
+**La promesse principale, à vérifier en premier : ta caméra ne bouge JAMAIS.**
+Même en exportant tout le dessin — donc en cadrant une vue complètement
+différente — tu ne dois voir aucun mouvement, aucun clignotement, aucune vue
+intermédiaire. Si tu vois la vue sauter puis revenir, c'est un bug et il est
+grave (c'est toute la conception de la tranche qui repose là-dessus).
+
+1. **Le neutre d'abord.** Sans ouvrir Partager, dessine deux minutes. Trait,
+   pression, zoom, undo, calques : rien ne doit avoir changé.
+2. **Vue actuelle, PNG, fond coché, ×1.** Ouvre Partager, Exporter. Un fichier
+   `encre-<date>.png` se télécharge. Ouvre-le : **il doit être exactement ce que
+   l'écran montrait** — même cadrage, même couleurs, même fond. Regarde surtout
+   qu'il n'y a **ni cadre de sélection, ni pointillés de lasso, ni curseur de
+   gomme** dedans.
+3. **La caméra, au geste.** Refais l'export en regardant l'écran pendant le clic.
+   Rien ne doit bouger. Puis vérifie que le zoom continue de « glisser »
+   normalement à la molette juste après — si la vue dérive toute seule après un
+   export, c'est la restauration du lissage qui est en cause.
+4. **Fond décoché (PNG transparent).** Exporte, ouvre le fichier dans un
+   visionneur qui montre la transparence. Le papier doit avoir disparu, l'encre
+   rester. **Le damier ne doit jamais apparaître dans l'image** (ni celui du mode
+   « fond masqué », ni un autre).
+5. **Tout le dessin.** Dézoome pour voir des traits, puis **zoome fort sur un
+   coin** de ton dessin, de façon qu'une grande partie soit hors écran. Exporte
+   « Tout le dessin » en 2 048 px. L'image doit contenir **tout** ton dessin, y
+   compris ce que tu ne voyais pas — et **commencer et finir sur le trait**, sans
+   marge blanche autour.
+6. **Le refus qui s'annonce.** Cadre « Tout le dessin », taille « Natif ». Si ton
+   dessin est grand, la ligne de lecture doit **virer à l'orange** et dire les
+   pixels demandés, le maximum, et la taille qui passerait. Clique Exporter quand
+   même : un message doit répéter le refus et **aucun fichier ne doit se
+   télécharger**. Même chose avec « Vue actuelle ×4 ».
+7. **Une zone froide.** Va dessiner très loin (pan long), reviens, puis dézoome
+   pour tout voir, et exporte « Tout le dessin » immédiatement, sans attendre.
+   L'image ne doit pas avoir de traits pâles, à moitié apparus, ou manquants —
+   soit elle est complète, soit l'export **refuse en disant combien de traits
+   n'étaient pas prêts**. Ce qu'on ne veut à aucun prix, c'est une image
+   incomplète qui a l'air bonne.
+8. **JPEG.** Passe en JPEG : la case Fond doit se **cocher toute seule et se
+   griser** (le JPEG ne sait pas faire de transparence), et un curseur Qualité
+   doit apparaître. Exporte à 92 % puis à 50 % : le second doit être visiblement
+   plus petit et plus sale.
+9. **Pendant un geste.** Commence un trait, garde la pointe posée, et fais
+   ouvrir/cliquer Partager de l'autre main. L'export doit **refuser** en disant
+   de terminer le geste — et surtout, **ton trait ne doit pas être coupé**.
+10. **Avec une sélection vivante.** Sélectionne des traits au lasso (ils
+    deviennent bleus) et exporte. L'image doit montrer **les vraies couleurs**,
+    pas la teinte bleue de sélection ; et après l'export, la sélection doit être
+    **toujours là, toujours bleue**.
+11. **Sur un canvas à plusieurs calques**, avec un mode de fusion et un calque
+    écrêté : l'export doit être identique à l'écran, sans exception.

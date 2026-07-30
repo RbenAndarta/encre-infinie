@@ -1,0 +1,685 @@
+import { Rectangle, type Container, type Renderer } from 'pixi.js'
+import type { Camera } from './camera'
+import type { LayerStack } from './layers'
+import { onPopoverChange, togglePopover } from './tools'
+
+/**
+ * VAGUE 7, TRANCHE 1 — EXPORT PNG / JPEG (docs/vague7-tranches.md rangée 7.1).
+ *
+ * Jusqu'ici, RIEN ne sortait du navigateur : zéro `toBlob`, zéro `download` dans
+ * tout `src/`. C'est le manque n°1 des trois audits de parité, et cette tranche
+ * le ferme pour le raster.
+ *
+ * LA DÉCISION DE FOND (plan §1 B) : on n'écrit PAS un second chemin de rendu.
+ * La sémantique visuelle du document ne vit pas dans les traits, elle vit dans
+ * `LayerStack.compose` — accumulateur ping-pong, 25 blend modes W3C, bandes de
+ * profondeur de la gomme, Alpha Lock, masques d'écrêtage, fond. Exporter, c'est
+ * donc **poser la caméra sur le cadre voulu, laisser le VRAI composite faire son
+ * travail, capturer, et tout restaurer au bit**. Un exporteur qui re-tessellerait
+ * de son côté serait un second jeu de bugs, et il divergerait à la première
+ * tranche suivante.
+ *
+ * Les trois conséquences, qui sont les trois difficultés de la tranche :
+ *
+ *  1. **Il faut DRAINER avant de capturer** (mur n°1). Le rendu est différé et
+ *     budgété : au premier passage sur une zone jamais visitée, la cuisson est
+ *     étalée sur plusieurs frames et deux fondus tournent en plus. Sans drain,
+ *     un export de zone froide sort à moitié cuit — un bug invisible en
+ *     développement (on exporte toujours ce qu'on vient de regarder) et
+ *     systématique à l'usage (on exporte justement ce qu'on ne regarde pas).
+ *     Le drain est BORNÉ, et ce qu'il n'a pas fini se solde par un REFUS chiffré,
+ *     jamais par une image qui ment. Contre-preuve câblée : `exportSabotage`.
+ *  2. **Il faut un PLAFOND DE PIXELS** (mur n°2). Un canvas infini n'a pas de
+ *     bord : « tout le dessin » peut demander un raster arbitrairement grand.
+ *     Le plafond est LU au runtime (`MAX_TEXTURE_SIZE`), pas supposé, et le refus
+ *     s'ANNONCE avec ses chiffres (règle UX de Reda).
+ *  3. **La caméra doit revenir EXACTEMENT où elle était** — les six champs
+ *     (`x, y, zoom, tx, ty, tzoom`) et pas seulement la pose rendue : ne
+ *     restaurer que `x/y/zoom` ferait repartir le lissage vers l'ancienne cible
+ *     et la vue « glisserait » toute seule après l'export. Plus l'angle, le
+ *     viewport et l'inertie. Preuve : `__encre.pose()` avant/après.
+ *
+ * TOUT SE JOUE DANS UNE SEULE TÂCHE JS (aucun `await` entre la sauvegarde de la
+ * pose et sa restauration). C'est ce qui rend la promesse « la caméra ne bouge
+ * pas » littéralement vraie à l'œil : le navigateur ne peint pas au milieu d'une
+ * tâche, donc la pose d'export n'est JAMAIS affichée. Le prix est assumé et
+ * nommé par le plan (§6.1) : un export fige la frame le temps du drain et de la
+ * capture. Le seul `await` est celui de l'encodage, après restauration.
+ */
+
+/** Cadres livrés par la 7.1 (décision B du plan). La région tirée à la main est
+ * la 7.8 : elle demande une UI de rectangle, pas un cadre de plus ici. */
+export type ExportCadre = 'vue' | 'tout'
+export type ExportFormat = 'png' | 'jpeg'
+
+export interface ExportDemande {
+  cadre: ExportCadre
+  format: ExportFormat
+  /**
+   * DEUX UNITÉS SOUS UN SEUL CHAMP, et c'est le cadre qui tranche (leçon n°50 :
+   * un nombre sans son référentiel ne veut rien dire — d'où ce commentaire et la
+   * ligne de lecture, qui NOMME l'unité à l'écran) :
+   *  - `vue`  : multiplicateur des pixels RÉELS de l'écran (1 = ce que la dalle
+   *             affiche, densité comprise) ;
+   *  - `tout` : plus grand côté visé, en pixels ; 0 = NATIF (1 px par unité de
+   *             dessin, le « zoom 1 » du document).
+   */
+  taille: number
+  /** Vrai = fond du canvas ; faux = transparent. Forcé vrai en JPEG. */
+  fond: boolean
+  /** JPEG seulement, 0..1. */
+  qualite: number
+  /** Banc : capturer sans déclencher le téléchargement. */
+  telecharger?: boolean
+}
+
+export interface ExportPlan {
+  /** Pixels de l'image produite. */
+  w: number
+  h: number
+  /** Cadre LOGIQUE rendu (unités de `renderer.screen`) et sa densité. */
+  cadreW: number
+  cadreH: number
+  resolution: number
+  /** Rectangle MONDE cadré (`tout` seulement). */
+  monde: { x0: number; y0: number; x1: number; y1: number } | null
+  /** Mémoire brute de l'image seule (RGBA), pour la ligne de lecture. */
+  octets: number
+  /** Non nul = rien ne sera exporté, et voici pourquoi, avec les chiffres. */
+  refus: string | null
+  lecture: string
+}
+
+export interface ExportBilan {
+  ok: boolean
+  refus: string | null
+  w: number
+  h: number
+  cadre: ExportCadre
+  format: ExportFormat
+  /** Traits qu'il restait à cuire quand le drain a rendu la main (0 = propre). */
+  reste: number
+  /** L'image montre-t-elle des TUILES du champ lointain (approximation) ? */
+  tuiles: boolean
+  ms: number
+  drainMs: number
+  fichier: string | null
+}
+
+/**
+ * PLAFOND DE CÔTÉ, en dernier recours. La vraie borne est lue au runtime
+ * (`MAX_TEXTURE_SIZE` / `MAX_RENDERBUFFER_SIZE`, typiquement 16 384 sur Apple
+ * silicon) ; ce chiffre-ci ne mord que si le GPU annonce plus grand que ce que
+ * la machine plancher peut porter.
+ */
+const PLAFOND_COTE = 8192
+
+/**
+ * PLAFOND DE SURFACE, 12 mégapixels — la borne qui mord réellement, et elle est
+ * dictée par la MÉMOIRE, pas par le GPU.
+ *
+ * Comptage par pixel d'image, cas composite le plus lourd (blend avancé +
+ * écrêtage), tel qu'il s'alloue pendant la capture :
+ *
+ *   backbuffer MSAA×4 ................ 16 o     accumulateur A ......... 4 o
+ *   RT de composition, couleur ×4 .... 16 o     accumulateur B ......... 4 o
+ *   RT de composition, depth+stencil . 16 o     masque d'écrêtage ...... 4 o
+ *   RT d'extraction (MSAA×4) ......... 16 o     lecture + canvas 2D .... 8 o
+ *                                                                 total ≈ 84 o
+ *
+ * 12 Mpx ≈ **1,0 Go transitoire** au pire, ≈ 0,6 Go dans le cas courant (un
+ * calque, blend normal, pas d'écrêtage) — sur la machine PLANCHER de 8 Go. C'est
+ * délibérément conservateur : au-delà, ce n'est plus une lenteur mais un onglet
+ * qui meurt, et la règle est qu'un refus s'annonce. 12 Mpx laisse passer le 4K
+ * UHD (3 840 × 2 160 = 8,3 Mpx) et un 4 000 × 3 000.
+ *
+ * ⚠️ Ce chiffre est une ESTIMATION d'allocation, pas une mesure de pic réel
+ * (je ne peux pas instrumenter la RAM du navigateur) : il est à rejuger avec
+ * Reda au gate, sur sa machine.
+ */
+const PLAFOND_PIXELS = 12_000_000
+
+/**
+ * Budget de DRAIN, en millisecondes. Au-delà, l'export refuse au lieu de
+ * photographier un dessin à moitié monté. Généreux (un export n'est pas une
+ * frame) mais fini : c'est le seul rempart contre un onglet qui gèle sur un
+ * document d'un million de traits.
+ */
+const DRAIN_MS = 4000
+
+/** Ce que l'exporteur demande à `main.ts` — le moteur reste chez lui. */
+export interface ExportHote {
+  renderer: Renderer
+  /** Racine de la scène : tuiles + calques composés, dans l'ordre du rendu. */
+  stage: Container
+  camera: Camera
+  stack: LayerStack
+  /** Bbox MONDE de l'ENCRE du document (calques visibles, gomme et supprimés
+   * exclus), ou `null` si le document n'a pas d'encre. La vérité se prouve sur
+   * `strokes[]`, jamais sur le champ de chunks (leçon n°48). */
+  bboxEncre(): { x0: number; y0: number; x1: number; y1: number } | null
+  /** Un geste est-il en cours ? On n'exporte pas sous la pointe. */
+  gesteActif(): boolean
+  /** Surcouches d'UI (cadre de sélection, lasso, lame, curseur de gomme) : elles
+   * disent un état de l'outil, jamais le document — jamais dans une image. */
+  surcouches(visibles: boolean): void
+  /** Teinte de sélection : même raison. Passe par le chemin existant du
+   * remplissage (T8), pas par un second. */
+  teinteSelection(on: boolean): void
+  /**
+   * Cuit tout le différé pour la pose COURANTE et rend ce qui reste :
+   * `reste` = traits encore en file, `couverture` = le champ lointain a fini de
+   * cuire ses tuiles (toujours vrai hors champ lointain). L'un ou l'autre en
+   * défaut = l'image serait incomplète, et l'export refuse.
+   */
+  drainer(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean }
+  /** Re-rend une frame complète tout de suite (après restauration). */
+  repeindre(): void
+  toast(msg: string): void
+}
+
+// ------------------------------------------------------------------ lisibilité
+
+function nb(n: number): string {
+  return Math.round(n).toLocaleString('fr-FR')
+}
+
+function mo(octets: number): string {
+  return (octets / 1048576).toFixed(1).replace('.', ',') + ' Mo'
+}
+
+function dec(n: number, k = 1): string {
+  return n.toFixed(k).replace('.', ',')
+}
+
+// ------------------------------------------------------------------- l'export
+
+export class Exporteur {
+  /** Lu UNE fois au premier plan : `getParameter` est un aller-retour GL. */
+  private coteMax = 0
+  /** Dernière image capturée — gardée pour le banc (`__encre.exportPixel`) et
+   * pour l'encodage, qui est asynchrone et ne doit pas la voir disparaître. */
+  private dernier: HTMLCanvasElement | null = null
+  /** CONTRE-PREUVE du mur n°1 (leçon n°75, temps 1) : saute le drain. Sans ce
+   * témoin, « l'export drainé est correct » ne qualifierait que le silence — il
+   * faut avoir VU la sonde dire « défaut » drain retiré. Hors production : rien
+   * dans l'interface ne l'arme. */
+  sabotageDrain = false
+
+  constructor(private hote: ExportHote) {}
+
+  /** `MAX_TEXTURE_SIZE` et `MAX_RENDERBUFFER_SIZE` LUS au runtime, pas supposés
+   * (mur n°2) : le RT de composition est un renderbuffer multi-échantillonné, le
+   * RT d'extraction une texture — les deux bornes comptent. */
+  private lireCoteMax(): number {
+    if (this.coteMax > 0) return this.coteMax
+    const gl = (this.hote.renderer as unknown as { gl?: WebGL2RenderingContext }).gl
+    let cote = PLAFOND_COTE
+    if (gl) {
+      const tex = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+      const rb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number
+      if (tex > 0) cote = Math.min(cote, tex)
+      if (rb > 0) cote = Math.min(cote, rb)
+    }
+    this.coteMax = cote
+    return cote
+  }
+
+  /**
+   * JPEG N'A PAS D'ALPHA. La contrainte vit ICI, dans le modèle, et pas dans le
+   * panneau qui grise la case : sinon `__encre.exporter({format:'jpeg',
+   * fond:false})` produirait une image au fond NOIR sans que personne le dise —
+   * une seule vérité par règle, et c'est celle que tous les appelants traversent.
+   */
+  private normaliser(d: ExportDemande): ExportDemande {
+    return d.format === 'jpeg' && !d.fond ? { ...d, fond: true } : d
+  }
+
+  /**
+   * Ce que l'export produirait, SANS rien toucher. Rend les pixels exacts, la
+   * mémoire, la ligne de lecture, et le refus s'il y en a un — c'est cette
+   * fonction qui alimente le panneau à chaque changement de réglage, de sorte
+   * qu'un refus soit lisible AVANT le clic et pas après (règle UX de Reda).
+   */
+  planifier(demande: ExportDemande): ExportPlan {
+    const d = this.normaliser(demande)
+    const r = this.hote.renderer
+    const coteMax = this.lireCoteMax()
+    let w = 0
+    let h = 0
+    let cadreW = 0
+    let cadreH = 0
+    let resolution = 1
+    let monde: ExportPlan['monde'] = null
+    let hypothese = ''
+
+    if (d.cadre === 'vue') {
+      // Le cadre est la fenêtre TELLE QU'ELLE EST : même viewport, même zoom,
+      // même angle, même culling, même LOD. `taille` ne multiplie que la
+      // DENSITÉ de pixels — la caméra n'est pas touchée du tout dans ce cadre.
+      cadreW = Math.floor(r.screen.width)
+      cadreH = Math.floor(r.screen.height)
+      resolution = r.resolution * d.taille
+      w = Math.round(cadreW * resolution)
+      h = Math.round(cadreH * resolution)
+      hypothese = `Vue actuelle ×${d.taille} — fenêtre ${nb(cadreW)} × ${nb(cadreH)} à ${dec(r.resolution, 1)} px/pt`
+    } else {
+      const b = this.hote.bboxEncre()
+      if (!b) {
+        return {
+          w: 0, h: 0, cadreW: 0, cadreH: 0, resolution: 1, monde: null, octets: 0,
+          refus: 'Rien à exporter — aucune encre visible dans le document',
+          lecture: 'Rien à exporter — aucune encre visible dans le document',
+        }
+      }
+      monde = b
+      const bw = Math.max(b.x1 - b.x0, 1e-9)
+      const bh = Math.max(b.y1 - b.y0, 1e-9)
+      const grand = Math.max(bw, bh)
+      // `taille === 0` = NATIF : 1 px par unité de dessin. C'est le réglage qui
+      // fait exister le mur n°2 pour de vrai — sur un canvas infini, il demande
+      // volontiers des gigapixels, et c'est très bien : c'est là que le refus
+      // chiffré doit répondre.
+      const facteur = d.taille === 0 ? 1 : d.taille / grand
+      w = Math.max(1, Math.round(bw * facteur))
+      h = Math.max(1, Math.round(bh * facteur))
+      cadreW = w
+      cadreH = h
+      resolution = 1
+      hypothese =
+        d.taille === 0
+          ? `Tout le dessin, natif — 1 px par unité de dessin, encre de ${nb(bw)} × ${nb(bh)} unités`
+          : `Tout le dessin — ${nb(d.taille)} px de plus grand côté, encre de ${nb(bw)} × ${nb(bh)} unités`
+    }
+
+    const octets = w * h * 4
+    const refus = this.refuser(d, w, h, coteMax, monde)
+    const lecture = refus
+      ? refus
+      : `${nb(w)} × ${nb(h)} px — ${mo(octets)} de pixels bruts (RGBA). ${hypothese}.`
+    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, lecture }
+  }
+
+  /** Le refus, chiffré, ou `null`. Il dit toujours ce qui EST possible : un
+   * refus qui ne nomme pas la sortie est une porte fermée sans poignée. */
+  private refuser(
+    d: ExportDemande,
+    w: number,
+    h: number,
+    coteMax: number,
+    monde: ExportPlan['monde'],
+  ): string | null {
+    if (w <= coteMax && h <= coteMax && w * h <= PLAFOND_PIXELS) return null
+    const cause =
+      w > coteMax || h > coteMax
+        ? `le maximum est ${nb(coteMax)} px de côté (lu sur ce GPU)`
+        : `le maximum est ${dec(PLAFOND_PIXELS / 1e6, 0)} Mpx au total (${mo(PLAFOND_PIXELS * 4)} de pixels bruts)`
+    let sortie: string
+    if (d.cadre === 'vue') {
+      const max = Math.min(coteMax / w, coteMax / h, Math.sqrt(PLAFOND_PIXELS / (w * h))) * d.taille
+      sortie =
+        max >= 1
+          ? `Redescendez à ×${Math.floor(max)}.`
+          : "Même ×1 ne tient pas : réduisez la fenêtre du navigateur, ou exportez « Tout le dessin » à une taille choisie."
+    } else {
+      // `taille` EST le plus grand côté de l'image : la borne de côté vaut donc
+      // `coteMax` tel quel, et celle de surface se résout en une ligne —
+      // `taille² · (bw·bh)/grand² ≤ plafond`.
+      const bw = Math.max(monde!.x1 - monde!.x0, 1e-9)
+      const bh = Math.max(monde!.y1 - monde!.y0, 1e-9)
+      const grand = Math.max(bw, bh)
+      const parSurface = grand * Math.sqrt(PLAFOND_PIXELS / (bw * bh))
+      sortie = `Au maximum ${nb(Math.floor(Math.min(coteMax, parSurface)))} px de plus grand côté.`
+    }
+    return `${nb(w)} × ${nb(h)} px demandés — ${cause}. ${sortie}`
+  }
+
+  /**
+   * LA CAPTURE. Synchrone de bout en bout : la pose d'export n'est jamais
+   * peinte, et la restauration ne peut pas être sautée par une exception (tout
+   * est dans le `finally`). Ce qui suit — l'encodage — est asynchrone et ne
+   * touche plus à rien du moteur.
+   */
+  capturer(demande: ExportDemande): ExportBilan {
+    const d = this.normaliser(demande)
+    const t0 = performance.now()
+    // L'image précédente part AVANT toute sortie possible : après un refus,
+    // `pixel()` doit rendre `null` et pas les pixels de l'export d'avant — une
+    // sonde qui répond la même chose dans les deux cas ne les sépare pas
+    // (leçon n°85). « Rien d'exporté » se lit donc comme rien.
+    this.dernier = null
+    const bilan = (refus: string | null, plan?: ExportPlan, extra?: Partial<ExportBilan>): ExportBilan => ({
+      ok: refus === null,
+      refus,
+      w: plan?.w ?? 0,
+      h: plan?.h ?? 0,
+      cadre: d.cadre,
+      format: d.format,
+      reste: 0,
+      tuiles: false,
+      ms: +(performance.now() - t0).toFixed(1),
+      drainMs: 0,
+      fichier: null,
+      ...extra,
+    })
+
+    if (this.hote.gesteActif()) {
+      const m = "Terminez le geste avant d'exporter"
+      this.hote.toast(m)
+      return bilan(m)
+    }
+    const plan = this.planifier(d)
+    if (plan.refus) {
+      this.hote.toast(plan.refus)
+      return bilan(plan.refus, plan)
+    }
+
+    const { renderer: r, camera: cam, stack } = this.hote
+    // LES SIX CHAMPS DE LA CAMÉRA (plan §6.4) + l'angle, le viewport et
+    // l'inertie. Ne restaurer que la pose rendue laisserait le lissage repartir
+    // vers l'ancienne cible : la vue « glisserait » toute seule après l'export.
+    const pose = {
+      x: cam.x, y: cam.y, zoom: cam.zoom,
+      tx: cam.tx, ty: cam.ty, tzoom: cam.tzoom,
+      angle: cam.angle, viewW: cam.viewW, viewH: cam.viewH,
+      gvx: cam.gvx, gvy: cam.gvy, dirty: cam.dirty,
+    }
+    const vue = { w: r.screen.width, h: r.screen.height, res: r.resolution }
+    // `autoDensity` recopie la taille logique dans le STYLE du canvas : le laisser
+    // actif ferait passer l'élément à la taille d'export et déclencherait un
+    // reflow de la page pour rien. Rien n'est peint entre-temps, mais un layout
+    // à 4 000 px de large se paie quand même.
+    const densite = r.view as unknown as { autoDensity: boolean }
+    const autoDensity = densite.autoDensity
+
+    let canvas: HTMLCanvasElement | null = null
+    let drain = { reste: 0, tuiles: false, couverture: true }
+    let drainMs = 0
+    let echec: string | null = null
+    try {
+      densite.autoDensity = false
+      stack.capture = { fondTransparent: !d.fond }
+      this.hote.surcouches(false)
+      this.hote.teinteSelection(false)
+      if (d.cadre === 'tout') {
+        // Le viewport prend l'aspect EXACT de la bbox d'encre : `fitTo` n'a donc
+        // rien à letterboxer et l'image est le rectangle d'encre, au pixel près
+        // (au sous-pixel de l'arrondi entier des deux côtés).
+        cam.setViewport(plan.cadreW, plan.cadreH)
+        r.resize(plan.cadreW, plan.cadreH, 1)
+        // Angle 0 : la rotation du canevas tourne la PROJECTION, pas le monde
+        // (doctrine de `Camera`). « Tout le dessin » est une vue du DOCUMENT, il
+        // se lit donc dans les axes du document — sinon les coins de l'image
+        // seraient du vide et le dessin arriverait penché.
+        cam.setAngle(0)
+        cam.fitTo(plan.monde!.x0, plan.monde!.y0, plan.monde!.x1, plan.monde!.y1, 0)
+        // Pose ÉPINGLÉE (leçon n°57) : `fitTo` n'écrit que les CIBLES, et le
+        // lissage exponentiel ne tournera pas — il n'y aura pas de frame.
+        cam.x = cam.tx
+        cam.y = cam.ty
+        cam.zoom = cam.tzoom
+        cam.gvx = 0
+        cam.gvy = 0
+        cam.dirty = true
+      } else if (plan.resolution !== vue.res) {
+        // Même fenêtre logique, plus de pixels : la caméra n'est pas touchée, donc
+        // ni le culling, ni le LOD, ni les chunks montés ne bougent. À ×1 cet
+        // appel ne fait rien du tout (Pixi court-circuite un resize identique).
+        r.resize(vue.w, vue.h, plan.resolution)
+      }
+      const tDrain = performance.now()
+      if (!this.sabotageDrain) drain = this.hote.drainer(DRAIN_MS)
+      drainMs = +(performance.now() - tDrain).toFixed(1)
+      // CE QUE LE DRAIN N'A PAS FINI FAIT REFUSER — il n'est pas capturé « au
+      // mieux ». Une image à moitié montée est indiscernable d'une image juste :
+      // c'est très exactement le défaut que le mur n°1 décrit, et le seul
+      // traitement honnête est de ne pas produire de fichier.
+      // Le temps cité est celui RÉELLEMENT passé, jamais le budget : le drain
+      // rend la main sur plusieurs plafonds (montage, tuiles, LOD) et il en
+      // existe un par phase. Annoncer `DRAIN_MS` disait « 4 000 ms » là où le
+      // drain en avait consommé 2 — un chiffre affiché faux est invérifiable,
+      // donc pire qu'absent (leçon n°78), et il a masqué un vrai défaut.
+      if (drain.reste > 0 || !drain.couverture) {
+        const m =
+          drain.reste > 0
+            ? `Export refusé : ${nb(drain.reste)} traits n'étaient pas encore cuits après ${nb(drainMs)} ms de cuisson. Une image à moitié montée serait un mensonge — approchez la vue, ou demandez une taille plus petite.`
+            : `Export refusé : les tuiles du champ lointain n'ont pas fini de cuire après ${nb(drainMs)} ms. Approchez la vue, ou demandez une taille plus petite.`
+        this.hote.toast(m)
+        return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
+      }
+      stack.compose()
+      canvas = r.extract.canvas({
+        target: this.hote.stage,
+        frame: new Rectangle(0, 0, plan.cadreW, plan.cadreH),
+        resolution: plan.resolution,
+      }) as HTMLCanvasElement
+    } catch (err) {
+      // Une allocation refusée par le GPU ou par le navigateur — le mur n°2
+      // franchi MALGRÉ le budget, parce que le budget est une estimation et pas
+      // une mesure du pic réel. Elle doit s'annoncer comme un refus chiffré, pas
+      // mourir dans la console pendant que l'utilisateur attend son fichier.
+      echec = err instanceof Error ? err.message : String(err)
+    } finally {
+      // Ordre inverse, et TOUT : une sortie qui oublie un champ est un état
+      // transitoire qui survit à son geste (leçon n°71).
+      if (d.cadre === 'tout') {
+        cam.setViewport(pose.viewW, pose.viewH)
+        cam.setAngle(pose.angle)
+      }
+      r.resize(vue.w, vue.h, vue.res)
+      densite.autoDensity = autoDensity
+      cam.x = pose.x
+      cam.y = pose.y
+      cam.zoom = pose.zoom
+      cam.tx = pose.tx
+      cam.ty = pose.ty
+      cam.tzoom = pose.tzoom
+      cam.gvx = pose.gvx
+      cam.gvy = pose.gvy
+      cam.dirty = pose.dirty
+      this.hote.teinteSelection(true)
+      this.hote.surcouches(true)
+      stack.capture = null
+      this.hote.repeindre()
+    }
+
+    if (echec !== null || canvas === null) {
+      const m = `Export impossible : ${echec ?? "le rendu n'a rien produit"} — ${nb(plan.w)} × ${nb(plan.h)} px demandés. Demandez une taille plus petite.`
+      this.hote.toast(m)
+      return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
+    }
+
+    // On ne RETIENT l'image que pour le banc : une image de 12 Mpx pèse 48 Mo,
+    // et la garder après un export ordinaire serait une fuite tranquille sur la
+    // machine plancher. En téléchargement, la closure de `toBlob` la tient le
+    // temps de l'encodage, puis elle part au ramasse-miettes.
+    this.dernier = d.telecharger === false ? canvas : null
+    // Le fond OPAQUE se pose SOUS l'image plutôt que dans un second canvas :
+    // `destination-over` économise une copie plein écran, et il donne le bon
+    // résultat dans les deux modes de composition — en composite le fond est
+    // déjà dans l'accumulateur (peindre la même couleur dessous est neutre), en
+    // direct l'extraction rend le papier TRANSPARENT (leçon n°67 b) et c'est
+    // cette passe qui le remet.
+    if (d.fond) {
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        ctx.globalCompositeOperation = 'destination-over'
+        ctx.fillStyle = stack.background.color
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.globalCompositeOperation = 'source-over'
+      }
+    }
+    // CHAMP LOINTAIN : l'image vient des TUILES, qui approximent les blend modes
+    // en Normal, l'écrêtage en Normal, et cuisent le fond DANS l'encre
+    // (`mixToBg`) — donc un export transparent y garde du papier. Le rendu est
+    // légitime à cette échelle (leçon n°31) mais il n'est pas exact, et une
+    // approximation muette est un mensonge : on la NOMME.
+    if (drain.tuiles) {
+      this.hote.toast(
+        d.fond
+          ? 'Vue dense : image cuite depuis les tuiles du champ lointain — blend modes et écrêtage y sont approximés en Normal'
+          : 'Vue dense : les tuiles du champ lointain cuisent le fond dans l’encre — la transparence y est approximative',
+      )
+    }
+
+    // Date LOCALE, pas `toISOString` (qui est en UTC) : un export fait à minuit
+    // et demi en France porterait la veille, et l'utilisateur chercherait son
+    // fichier au mauvais jour.
+    const j = new Date()
+    const jour = `${j.getFullYear()}-${String(j.getMonth() + 1).padStart(2, '0')}-${String(j.getDate()).padStart(2, '0')}`
+    const fichier = `encre-${jour}.${d.format === 'png' ? 'png' : 'jpg'}`
+    if (d.telecharger !== false) this.telecharger(canvas, fichier, d)
+    return bilan(null, plan, { reste: 0, tuiles: drain.tuiles, drainMs, fichier })
+  }
+
+  /** Encodage + téléchargement — après la restauration, donc plus rien du moteur
+   * n'est en jeu. `toBlob` plutôt que `toDataURL` : une image de 12 Mpx en
+   * base64 ferait une chaîne de dizaines de mégaoctets, sur la machine plancher. */
+  private telecharger(canvas: HTMLCanvasElement, fichier: string, d: ExportDemande): void {
+    const mime = d.format === 'png' ? 'image/png' : 'image/jpeg'
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          this.hote.toast("L'encodage a échoué — image trop grande pour ce navigateur")
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = fichier
+        a.click()
+        // Révocation DIFFÉRÉE : révoquer dans la foulée du `click()` coupe le
+        // téléchargement sur certains navigateurs, qui lisent l'URL après coup.
+        setTimeout(() => URL.revokeObjectURL(url), 60_000)
+        this.hote.toast(`${fichier} — ${nb(canvas.width)} × ${nb(canvas.height)} px, ${mo(blob.size)}`)
+      },
+      mime,
+      d.format === 'jpeg' ? d.qualite : undefined,
+    )
+  }
+
+  /** Sonde de banc : un pixel de la DERNIÈRE image capturée. */
+  pixel(x: number, y: number): [number, number, number, number] | null {
+    const c = this.dernier
+    if (!c) return null
+    const ctx = c.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    const p = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data
+    return [p[0]!, p[1]!, p[2]!, p[3]!]
+  }
+
+  /** Dimensions de la dernière image capturée (banc). */
+  dernieres(): { w: number; h: number } | null {
+    return this.dernier ? { w: this.dernier.width, h: this.dernier.height } : null
+  }
+}
+
+// ------------------------------------------------------------------- panneau
+
+/** Les tailles proposées, par cadre. `tout` : des plus grands côtés ronds, plus
+ * le NATIF qui va volontiers taper le plafond — c'est voulu, c'est là que le
+ * refus chiffré se montre. */
+const TAILLES_VUE = [1, 2, 3, 4]
+const TAILLES_TOUT = [1024, 2048, 4096, 0]
+
+/**
+ * Le panneau « Partager », sous le bouton Actions de la barre du haut — c'est
+ * l'adresse Procreate (Actions ▸ Partager), et elle est libre : `btn-actions`
+ * était désactivé depuis le début du projet.
+ */
+export function installExport(hote: ExportHote): Exporteur {
+  const exporteur = new Exporteur(hote)
+  const el = <T extends HTMLElement>(id: string): T => {
+    const e = document.getElementById(id)
+    // Un contrôle absent se SIGNALE : muet, il donnerait un panneau à moitié
+    // vivant, et l'utilisateur n'aurait aucun moyen de savoir lequel manque.
+    if (e === null) console.warn(`[encre] Partager : contrôle « ${id} » absent du DOM`)
+    return e as T
+  }
+  const cadreEl = el<HTMLSelectElement>('exp-cadre')
+  const formatEl = el<HTMLSelectElement>('exp-format')
+  const tailleEl = el<HTMLSelectElement>('exp-taille')
+  const fondEl = el<HTMLInputElement>('exp-fond')
+  const qualiteEl = el<HTMLInputElement>('exp-qualite')
+  const qualiteVal = el<HTMLElement>('exp-qualite-val')
+  const qualiteLigne = el<HTMLElement>('exp-qualite-ligne')
+  const lectureEl = el<HTMLElement>('exp-lecture')
+  const goEl = el<HTMLButtonElement>('exp-go')
+
+  function demande(): ExportDemande {
+    const cadre = cadreEl.value as ExportCadre
+    const format = formatEl.value as ExportFormat
+    return {
+      cadre,
+      format,
+      taille: Number(tailleEl.value),
+      // JPEG n'a PAS d'alpha : le fond n'est pas une option, c'est une
+      // contrainte du format. On la dit à l'écran plutôt que de la subir.
+      fond: format === 'jpeg' ? true : fondEl.checked,
+      qualite: Number(qualiteEl.value) / 100,
+    }
+  }
+
+  /** Remplit la liste des tailles pour le cadre courant (les deux n'ont ni la
+   * même unité ni les mêmes valeurs — cf. `ExportDemande.taille`). */
+  function majTailles(): void {
+    const cadre = cadreEl.value as ExportCadre
+    const valeurs = cadre === 'vue' ? TAILLES_VUE : TAILLES_TOUT
+    const avant = tailleEl.value
+    tailleEl.textContent = ''
+    for (const v of valeurs) {
+      const o = document.createElement('option')
+      o.value = String(v)
+      o.textContent = cadre === 'vue' ? `×${v}` : v === 0 ? 'Natif (1 px / unité)' : `${nb(v)} px`
+      tailleEl.appendChild(o)
+    }
+    tailleEl.value = valeurs.map(String).includes(avant) ? avant : String(valeurs[0])
+  }
+
+  /** La ligne de lecture : les pixels exacts, la mémoire, et les HYPOTHÈSES du
+   * chiffre (leçon n°78 — un nombre affiché sans ses hypothèses est
+   * invérifiable). Elle porte aussi le refus, AVANT le clic. */
+  function majLecture(): void {
+    const d = demande()
+    const jpeg = d.format === 'jpeg'
+    qualiteLigne.style.display = jpeg ? '' : 'none'
+    fondEl.disabled = jpeg
+    if (jpeg) fondEl.checked = true
+    qualiteVal.textContent = `${qualiteEl.value} %`
+    const plan = exporteur.planifier(d)
+    lectureEl.textContent = plan.lecture
+    lectureEl.classList.toggle('refus', plan.refus !== null)
+  }
+
+  cadreEl.addEventListener('change', () => {
+    majTailles()
+    majLecture()
+  })
+  for (const e of [formatEl, tailleEl, fondEl, qualiteEl]) {
+    e.addEventListener('input', majLecture)
+    e.addEventListener('change', majLecture)
+  }
+  goEl.addEventListener('click', () => {
+    exporteur.capturer(demande())
+    majLecture()
+  })
+  // Le panneau est réouvert dans un document qui a bougé : fenêtre
+  // redimensionnée, encre ajoutée, calque masqué. Sans ce signal, il rouvrirait
+  // sur des chiffres périmés — et un chiffre périmé, ici, c'est un refus qui ne
+  // vient pas ou un export qu'on croit possible.
+  onPopoverChange(() => {
+    if (el('actions').classList.contains('ouvert')) majLecture()
+  })
+  // Même câblage que les autres boutons de la barre haute (`press` de
+  // `tools.ts`) : `stopPropagation` parce qu'un tap d'interface ne doit jamais
+  // atteindre les filets `window.pointer*` de `main.ts` (leçon n°70).
+  el<HTMLButtonElement>('btn-actions').addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    togglePopover('actions')
+  })
+
+  majTailles()
+  majLecture()
+  return exporteur
+}

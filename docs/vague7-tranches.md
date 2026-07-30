@@ -93,6 +93,34 @@ referme déjà la trouvaille n°1 des audits.**
 *et* 7.7), Page Assist, présentations, interop PSD, révisions, vectorisation
 d'image (VTracer), export vidéo à zoom automatique.
 
+### État de livraison
+
+| # | État | Où |
+|---|---|---|
+| **7.1** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/exporter.ts` (module), `src/main.ts` § drain de capture, `src/layers.ts` `capture`, `index.html` § `#actions` |
+
+Ce que la 7.1 a réellement livré, et ce qu'elle a laissé :
+
+- **Livré** : les deux cadres de la décision B (« Vue actuelle » / « Tout le
+  dessin » sur la bbox d'encre du DOCUMENT, partagée avec `F` par une seule
+  fonction, `bboxEncreVisible`), PNG et JPEG, fond du canvas ou transparent,
+  plafond de pixels lu au runtime avec **refus chiffré** (mur n°2), **drain borné
+  avec refus plutôt que dégradation** (mur n°1), caméra restaurée sur les six
+  champs + angle + viewport + inertie (§6.4), surcouches d'UI et teinte de
+  sélection ôtées de l'image.
+- **Le point de conception qui a bougé par rapport au §1 B** : la capture est
+  **entièrement synchrone** (aucun `await` entre la sauvegarde de la pose et sa
+  restauration). C'est ce qui permet de tenir à la fois « on pilote la vraie
+  caméra » (§1 B) et « la caméra de l'utilisateur ne bouge pas » : le navigateur
+  ne peint pas au milieu d'une tâche, donc la pose d'export n'est jamais
+  affichée. Le prix, assumé par le §6.1, est que l'interface fige — et donc
+  qu'il n'y a **pas de barre de progression** en 7.1. Si l'attente se sent au
+  gate, la sortie est de découper la capture en tranches de coulisse, ce qui
+  rendra la caméra visible pendant l'export : c'est un arbitrage de RESSENTI,
+  pas de technique.
+- **Non livré, et rangé** : l'export par tuiles recousues au-delà du plafond
+  reste en 7.8, comme le mur n°2 le prévoyait.
+
 ## 3. L'argument d'ordre (pourquoi 7.2/7.3 AVANT 7.4)
 
 C'est le seul endroit du plan où l'ordre n'est pas qu'une question de valeur, et
