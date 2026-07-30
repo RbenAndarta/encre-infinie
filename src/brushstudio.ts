@@ -38,7 +38,7 @@
  * Studio est ouvert.
  */
 
-import { closeAide } from './aide'
+import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
 
 /**
@@ -310,13 +310,12 @@ export function toggleStudio(): void {
   ouvert = true
   el.classList.add('ouvert')
   modifyBtn?.classList.add('actif')
-  // Les deux panneaux PLEINS s'excluent : même `z-index`, tous deux opaques —
-  // l'aide-mémoire ouvert derrière le Studio serait un état ouvert que personne
-  // ne voit (règle UX de Reda). L'import croisé avec `aide.ts` est un cycle
-  // ESM, sûr ici parce qu'aucun des deux modules n'appelle l'autre pendant son
-  // ÉVALUATION : les deux fonctions sont des déclarations, donc hoistées, et
-  // seules des touches ou des clics les atteignent.
-  closeAide()
+  // Les panneaux PLEINS s'excluent : même `z-index`, tous opaques — un
+  // aide-mémoire ou une Galerie ouverts derrière le Studio seraient un état
+  // ouvert que personne ne voit (règle UX de Reda). Depuis la 7.4 c'est le
+  // registre de `panneaux.ts` qui tient la liste, ce qui a supprimé le cycle
+  // d'imports croisés avec `aide.ts`.
+  fermerPanneauxPleins()
   // Même doctrine pour le QuickMenu (4.10) : celui qui s'ouvre ferme les
   // autres. Le Studio n'a pas de raccourci clavier aujourd'hui — donc tout
   // chemin qui l'ouvre passe par un clic, que le filet du menu intercepte
@@ -1566,6 +1565,7 @@ export function installStudio(t: Tools, h: StudioHooks): void {
   corpsEl = document.getElementById('studio-reglages')
   titreOutil = document.getElementById('studio-outil')
   modifyBtn = document.getElementById('btn-modify')
+  enregistrerPanneauPlein(closeStudio)
   construireSections()
   selectSection(sections[0]!.id)
   installPad()

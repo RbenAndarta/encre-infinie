@@ -1755,6 +1755,172 @@
         cursor: crosshair;
         display: block;
       }
+      /* ————— Galerie (vague 7, tranche 4) : le TROISIÈME panneau plein —
+         même gabarit que le Studio (fixe, centré, opaque, z-index 60), parce
+         que l'exclusion mutuelle des trois repose sur ce gabarit commun.
+         Coquille en dur, grille garnie par src/galerie.ts. ————— */
+      #galerie {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: min(880px, calc(100vw - 32px));
+        max-height: calc(100vh - 96px);
+        background: var(--charbon);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        color: var(--texte);
+        box-shadow: 0 18px 54px rgba(0, 0, 0, 0.5);
+        z-index: 60;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      #galerie.ouvert {
+        display: flex;
+      }
+      #galerie .gal-barre {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--bord);
+        flex: none;
+      }
+      #galerie .gal-titre {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      #galerie .gal-titre span {
+        color: var(--texte-doux);
+        font-weight: 400;
+      }
+      #galerie .gal-barre-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #galerie button {
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      #galerie button:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      #galerie button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      #galerie #gal-fermer {
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        font-size: 14px;
+        line-height: 1;
+      }
+      #galerie .gal-grille {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+        gap: 12px;
+        padding: 14px;
+        overflow: auto;
+        flex: 1 1 auto;
+      }
+      #galerie .gal-carte {
+        border: 1px solid var(--bord);
+        border-radius: 10px;
+        padding: 8px;
+        background: var(--surface);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      /* Le document OUVERT se voit — c'est l'indicateur d'état de la règle UX
+         de Reda, et la carte le dit AUSSI en toutes lettres dans sa ligne de
+         méta (une couleur seule ne se lit pas si on ne sait pas ce qu'elle
+         signifie). */
+      #galerie .gal-carte.courant {
+        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+      #galerie .gal-carte.abime {
+        border-color: #a8582f;
+      }
+      #galerie .gal-vig {
+        height: 108px;
+        border-radius: 6px;
+        background: #1a1a1c;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      #galerie .gal-vig[title] {
+        cursor: pointer;
+      }
+      #galerie .gal-vig img {
+        max-width: 100%;
+        max-height: 100%;
+        display: block;
+      }
+      #galerie .gal-sans-vig {
+        font-size: 10px;
+        color: var(--texte-doux);
+      }
+      #galerie .gal-nom {
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #galerie .gal-carte input {
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--accent);
+        border-radius: 5px;
+        padding: 1px 5px;
+        font-size: 12px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #galerie .gal-meta {
+        font-size: 10px;
+        color: var(--texte-doux);
+      }
+      #galerie .gal-alerte {
+        font-size: 10px;
+        color: #e08a5a;
+        line-height: 1.35;
+      }
+      #galerie .gal-boutons {
+        display: flex;
+        gap: 5px;
+        margin-top: 2px;
+      }
+      #galerie .gal-boutons button {
+        flex: 1 1 auto;
+        padding: 3px 4px;
+      }
+      #galerie .gal-boutons button.arme {
+        border-color: #c0562c;
+        color: #ffb694;
+      }
+      #galerie .gal-note {
+        margin: 0;
+        padding: 8px 14px 12px;
+        font-size: 10px;
+        line-height: 1.5;
+        color: var(--texte-doux);
+        border-top: 1px solid var(--bord);
+        flex: none;
+      }
       /* ————— QuickMenu radial (vague 4, tranche 10) —————
          Six secteurs sur un cercle, PLACÉS ICI et pas en JS : les angles sont
          de la géométrie fixe (6 positions à 60°), et les précalculer en feuille
@@ -1889,7 +2055,11 @@
          brief : réimplémenter, ne pas copier). -->
     <div id="topbar">
       <div class="zone">
-        <button id="btn-galerie" title="Galerie — à venir (vague 7)" disabled>Galerie</button>
+        <!-- GALERIE (vague 7, T4) : l'adresse Procreate du multi-document. Le
+             bouton est allumé par src/galerie.ts une fois l'index ouvert — s'il
+             reste éteint, son `title` DIT pourquoi (mode banc, persistance
+             indisponible) plutôt que d'être un bouton mort. -->
+        <button id="btn-galerie" title="Galerie — indisponible" disabled>Galerie</button>
         <span class="sep"></span>
         <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
              et elle était libre : ce bouton était désactivé depuis le début. -->
@@ -2474,6 +2644,20 @@
           <canvas id="studio-pad"></canvas>
         </div>
       </div>
+    </div>
+    <!-- GALERIE (vague 7, T4) : le troisième panneau plein. Coquille en dur,
+         grille garnie par src/galerie.ts. Quatre sorties, comme ses deux aînés :
+         la croix, Échap, un clic dehors, et le second tap du bouton Galerie. -->
+    <div id="galerie">
+      <div class="gal-barre">
+        <div class="gal-titre">Galerie — <span id="gal-compte"></span></div>
+        <div class="gal-barre-actions">
+          <button id="gal-nouveau" title="Créer un canvas vide et l'ouvrir">＋ Nouveau canvas</button>
+          <button id="gal-fermer" title="Fermer (Échap)">×</button>
+        </div>
+      </div>
+      <div class="gal-grille" id="gal-grille"></div>
+      <p class="gal-note" id="gal-note"></p>
     </div>
     <!-- QuickMenu radial (vague 4, tranche 10) : SIX secteurs, écrits en dur
          (six est la géométrie du menu, pas un réglage) et placés par la

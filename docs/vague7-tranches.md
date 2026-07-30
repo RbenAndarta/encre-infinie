@@ -100,6 +100,66 @@ d'image (VTracer), export vidéo à zoom automatique.
 | **7.1** | **COMMITTÉE** (3ae6744) | `src/exporter.ts` (module), `src/main.ts` § drain de capture, `src/layers.ts` `capture`, `index.html` § `#actions` |
 | **7.2** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/encre.ts` (conteneur + manifeste + gzip), `src/main.ts` § `documentPourEncre` / `exporterEncre`, `index.html` § Document |
 | **7.3** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/main.ts` § `remplacerDocument` / `importerEncre`, `src/encre.ts` § `lireEncre`, `src/spatial.ts` `clear()`, `src/history.ts` `clear()` |
+| **7.4** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/galerie.ts` (index + panneau + CRUD), `src/panneaux.ts` (registre des panneaux pleins), `src/persist.ts` (`init(base)`, `flushNow`, `close`, `lastWriteAt`), `src/main.ts` § `appliquerBase` / `viderDocument` / `changerBaseDocument`, `src/exporter.ts` § `vignette`, `src/layers.ts` (`FOND_USINE`, `nextId` de `restoreAll`), `index.html` § `#galerie` |
+
+Ce que 7.4 a livré, et les cinq arbitrages qu'elle a pris seule :
+
+- **Livré** : une base par document (décision D-i), **document actuel adopté sans
+  qu'un seul de ses enregistrements soit touché** ; index de galerie dans sa
+  propre base `encre-galerie` (relecture défensive, chaque défaut nommé, un index
+  mort ne bloque JAMAIS l'ouverture du document) ; panneau plein écran avec
+  grille, ouvrir / créer / renommer / dupliquer / supprimer ; bascule ordonnée
+  (vignette → copie `.encre` en mémoire → `flushNow` ATTENDU → `close` → `init` →
+  teardown → chargement), l'échec d'ouverture rouvrant la base précédente sans
+  avoir rien démonté ; vignettes = un export « Tout le dessin » réduit, donc
+  cadrées sur l'encre et drainées.
+- **La factorisation demandée est faite** : `src/panneaux.ts`, un registre de
+  fermetures sans aucun import. Les deux panneaux pleins existants se nommaient
+  l'un l'autre (cycle ESM assumé) ; à trois, c'était six appels croisés. Le
+  registre supprime le cycle et rend le quatrième panneau gratuit.
+- **Arbitrage 1 — la copie de sécurité d'une bascule reste EN MÉMOIRE**
+  (divergence nommée avec la doctrine 7.3 : une bascule est une navigation
+  interne, le document quitté n'est pas détruit).
+- **Arbitrage 2 — supprimer le document OUVERT est refusé**, avec la sortie
+  nommée. Enchaîner une bascule choisie par le programme et une destruction
+  irréversible serait pire, et `deleteDatabase` bloque de toute façon sur une
+  connexion ouverte.
+- **Arbitrage 3 — Dupliquer copie la BASE**, enregistrement par enregistrement,
+  et pas via un aller-retour `.encre` : celui-ci ne sait écrire que le document
+  OUVERT, et il exclut la corbeille en réécrivant les ids — ce serait une
+  ré-exportation normalisée, pas une copie prouvable identique.
+- **Arbitrage 4 — la date « Modifié » vient de `Persistence.lastWriteAt`**, la
+  seule grandeur du programme qui dise quand la base a vraiment changé ; son
+  hypothèse est écrite sous la grille (leçon n°78).
+- **Arbitrage 5 — un canvas neuf s'ouvre à l'origine, à ×1**, avec le fond
+  d'usine et un calque : la caméra et le fond appartiennent au document.
+- **Le piège de la tranche, nommé PUIS MESURÉ** : l'écriture est débouncée de
+  800 ms, donc au moment de quitter un document les dernières millisecondes de
+  dessin ne sont pas sur le disque. `flushNow()` les écrit et **attend le
+  `complete` de la transaction** avant la fermeture — « ça finira » et « c'est
+  fini » ne sont pas la même affirmation quand la suite est d'ouvrir une autre
+  base. Prouvé en trois temps (leçon n°75) : `flushNow` neutralisé, un trait posé
+  0,1 ms avant la bascule **disparaît** (2 traits → 1, empreinte différente) ;
+  remis, il revient (2 → 2, empreinte identique). Le sabotage réécrit le module
+  servi par Vite, jamais le dépôt.
+- **Un correctif de la garde adverse, mesuré** : `init()` vide les cinq files
+  débouncées APRÈS l'ouverture de la base. Le minuteur de 800 ms ne porte aucune
+  identité de base — une marque déposée pendant l'attente `close()` → `init()`
+  s'écrirait dans la base du NOUVEAU document. A/B sur fenêtre élargie (400 ms,
+  appliquée aux deux branches) : sans le vidage, la pose sentinelle de l'ancien
+  document atterrit dans le meta de la base neuve ; avec, celle-ci n'a aucun
+  meta. Réserve écrite au dossier : à timing naturel la fenêtre dure moins d'une
+  milliseconde et la fuite n'est pas atteignable par le banc, donc l'exposition
+  réelle n'est pas chiffrée.
+- **Banc joué** (chiffres complets : `docs/tests-vague7.md` § « Le banc, JOUÉ ») :
+  neutre **bit-identique dans les trois modes** ; adoption **au bit** sur les
+  ENREGISTREMENTS de la base (`be15f8b8` avant = après, mêmes clefs, mêmes metas)
+  et non seulement sur le document en mémoire ; bascule 45-89 ms, duplication
+  2,6 ms avec copie ≡ original ; suppression réelle (`indexedDB.databases()` ne
+  liste plus la base) et refus nommé sur le document ouvert ; vignette reprise
+  depuis une caméra à 480 000 unités avec **0 pixel d'encre à l'écran** et
+  contenant quand même le dessin ; cinq cas d'index abîmé tous nommés, vignette
+  `javascript:` rejetée ; 20 documents, panneau ouvert en 0,1 ms.
 
 Ce que 7.2/7.3 ont livré, et les deux durcissements que le banc a imposés :
 

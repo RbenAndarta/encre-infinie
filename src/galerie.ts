@@ -1,0 +1,1036 @@
+import { BASE_DEFAUT } from './persist'
+import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
+import { closeQuick } from './quickmenu'
+
+/**
+ * VAGUE 7, TRANCHE 4 — MULTI-DOCUMENT ET GALERIE (docs/vague7-tranches.md,
+ * rangée 7.4 et décision D).
+ *
+ * ───────────────────────── CE QUI EST EN JEU ─────────────────────────
+ *
+ * C'est la tranche la plus RISQUÉE de la vague, et le risque est historique et
+ * pas théorique : la leçon n°36 a déjà coûté un vrai trait à Reda en touchant
+ * exactement cette zone (des ids renumérotés au chargement contre des clefs
+ * éparses en base, un trait neuf qui en écrase un ancien, en silence).
+ *
+ * Trois mitigations, prises AVANT d'écrire une ligne :
+ *
+ *  1. **Une base IndexedDB PAR DOCUMENT** (décision D-i), et le document actuel
+ *     est ADOPTÉ TEL QUEL : son nom de base entre dans l'index, et c'est tout.
+ *     Zéro enregistrement réécrit, zéro `keyPath` changé, zéro migration. La
+ *     variante « clefs composites `[docId, id]` » aurait imposé de réécrire
+ *     TOUTES les données de Reda pour un bénéfice nul — c'est-à-dire de rejouer
+ *     volontairement l'opération de la leçon n°36.
+ *  2. **Le filet .encre existe** (7.2 écrite, 7.3 relue) : « sauvegarder une
+ *     copie complète avant une opération structurelle » est un appel de
+ *     fonction, et cette copie a déjà été prouvée relisible.
+ *  3. **L'index de galerie n'est jamais un gardien.** S'il est illisible, la
+ *     Galerie se dégrade ; le DOCUMENT, lui, s'ouvre quand même sur sa base par
+ *     défaut. Un index est un catalogue : il ne doit pas pouvoir empêcher
+ *     d'accéder à ce qu'il catalogue.
+ *
+ * ───────────────────── LA BASCULE, ET SON PIÈGE ─────────────────────
+ *
+ * L'écriture du document est DÉBOUNCÉE de 800 ms (c'est ce qui la tient hors du
+ * chemin chaud). Au moment où l'on quitte un document, les 800 dernières
+ * millisecondes de dessin ne sont donc PAS sur le disque. L'ordre ci-dessous
+ * n'est pas décoratif :
+ *
+ *   vignette du partant → copie .encre de sécurité → `flushNow` ATTENDU →
+ *   fermeture de la base → ouverture de l'autre → teardown + chargement →
+ *   index mis à jour
+ *
+ * Si l'ouverture échoue, la base précédente est rouverte et le document en
+ * mémoire n'a pas été touché : on ne perd pas A parce que B n'a pas voulu.
+ *
+ * ─────────────── DIVERGENCE ASSUMÉE AVEC LA DOCTRINE 7.3 ───────────────
+ *
+ * En 7.3, la copie de sécurité se TÉLÉCHARGE : un fichier étranger va remplacer
+ * le document, l'utilisateur doit repartir avec sa copie sur le disque. Ici, la
+ * bascule est une NAVIGATION INTERNE : le document quitté n'est pas détruit, il
+ * reste dans sa propre base, à un clic. Déverser un fichier dans le dossier
+ * Téléchargements à chaque changement de document serait du bruit, pas une
+ * sûreté. La copie est donc gardée EN MÉMOIRE pour la session
+ * (`__encre.encreCopie()` la rend, elle est donc observable au banc). La
+ * SUPPRESSION, elle, détruit pour de bon — et c'est justement pour ça qu'elle
+ * est refusée sur le document ouvert et confirmée en deux temps sur les autres.
+ */
+
+/** Une entrée de l'index. C'est le CATALOGUE : la vérité du contenu vit dans la
+ * base désignée par `base`, jamais ici. */
+export interface DocEntree {
+  id: string
+  nom: string
+  /** Nom de la base IndexedDB. `BASE_DEFAUT` pour le document adopté. */
+  base: string
+  cree: number
+  /** Dernière écriture RÉELLE connue (`Persistence.lastWriteAt`), 0 si jamais. */
+  modifie: number
+  /** dataURL ~256 px, ou `null` — jamais une vignette vide « par défaut » : une
+   * vignette absente ne dit RIEN du contenu (leçons n°43/48). */
+  vignette: string | null
+  /** Non nul = entrée que la Galerie AFFICHE mais ne peut PAS ouvrir, avec la
+   * raison. On ne jette pas une ligne abîmée en silence : l'utilisateur doit
+   * pouvoir la voir et la supprimer (leçon n°80). */
+  illisible?: string
+  /** Défaut qui n'empêche PAS d'ouvrir mais change ce qu'on a le droit de faire
+   * (aujourd'hui : deux entrées sur la même base). Distinct d'`illisible` — les
+   * confondre ferait qu'un index abîmé ouvrirait un AUTRE document que le
+   * dernier au démarrage, ce qui est bien pire que la ligne en trop. */
+  alerte?: string
+}
+
+export interface GalerieHote {
+  gesteActif(): boolean
+  /**
+   * BASCULE MOTEUR : vide les écritures en attente de la base courante, la
+   * ferme, ouvre `base` et la charge dans le moteur. En cas d'échec, la base
+   * PRÉCÉDENTE est rouverte et le document en mémoire reste intact.
+   */
+  changerBase(base: string): Promise<{ ok: boolean; erreur: string | null; traits: number; calques: number }>
+  /** Vide la file débouncée de la base courante et attend le disque. */
+  viderEcritures(): Promise<void>
+  /** Copie .encre du document courant, gardée EN MÉMOIRE. Rend son nom, ou
+   * `null` si le document est vide ; jette si l'écriture échoue. */
+  copieSecurite(): Promise<string | null>
+  /** Vignette du document courant à `cote` px de plus grand côté, ou `null`
+   * (garder la dernière bonne — leçon n°48). */
+  vignette(cote: number): string | null
+  /** Horodatage de la dernière écriture réelle de la base courante. */
+  derniereEcriture(): number
+  /** Traits vivants du document courant — vérité DOCUMENT (leçon n°48). */
+  traits(): number
+  toast(msg: string): void
+  /** Fait place nette : un panneau plein ferme aussi les compagnons flottants. */
+  fermerPopovers(): void
+}
+
+const GAL_DB = 'encre-galerie'
+const GAL_VERSION = 1
+/** Vignette : 256 px de plus grand côté, JPEG. ~10 à 25 Ko par document — vingt
+ * documents tiennent dans un demi-mégaoctet d'index. */
+const VIGNETTE_COTE = 256
+const NOM_MAX = 40
+
+// ------------------------------------------------------------- état du module
+
+let db: IDBDatabase | null = null
+let entrees: DocEntree[] = []
+let courantId: string | null = null
+/** Ce que la relecture de l'index a trouvé d'abîmé — NOMMÉ dans le panneau. */
+let alertesIndex: string[] = []
+/** L'index a-t-il pu s'ouvrir ? Faux = la Galerie se dégrade, le document non. */
+let indexVivant = false
+
+let el: HTMLDivElement | null = null
+let grilleEl: HTMLElement | null = null
+let compteEl: HTMLElement | null = null
+let noteEl: HTMLElement | null = null
+let btnGalerie: HTMLButtonElement | null = null
+let hote: GalerieHote | null = null
+let ouvert = false
+/**
+ * ÉTAT TRANSITOIRE de bascule (leçon n°49). Il verrouille TOUTES les commandes
+ * du panneau — ouvrir, créer, dupliquer, supprimer — parce qu'elles finissent
+ * toutes par toucher une base pendant qu'une autre s'ouvre. Il retombe dans un
+ * `finally`, donc sur les trois sorties : succès, échec, exception.
+ */
+let occupe = false
+/** Suppression armée (deux temps, doctrine des palettes de la vague 5) : la
+ * carte dit « Confirmer », et rien ne part sur un clic distrait. */
+let supprArmee: string | null = null
+let supprTimer: ReturnType<typeof setTimeout> | null = null
+
+// ------------------------------------------------------------ index (base à part)
+
+function ouvrirIndex(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(GAL_DB, GAL_VERSION)
+    req.onupgradeneeded = () => {
+      const d = req.result
+      if (!d.objectStoreNames.contains('docs')) d.createObjectStore('docs', { keyPath: 'id' })
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta')
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error as Error)
+  })
+}
+
+/** Une transaction d'écriture, attendue jusqu'à son `complete` : la Galerie ne
+ * doit jamais dire « renommé » avant que le disque l'ait accepté. */
+function ecrireIndex(fn: (docs: IDBObjectStore, meta: IDBObjectStore) => void): Promise<void> {
+  const d = db
+  if (!d) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(['docs', 'meta'], 'readwrite')
+    fn(tx.objectStore('docs'), tx.objectStore('meta'))
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error as Error)
+    tx.onabort = () => reject(tx.error as Error)
+  })
+}
+
+const texte = (v: unknown, defaut: string): string =>
+  typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, NOM_MAX) : defaut
+const horodate = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
+
+/**
+ * RELECTURE DÉFENSIVE de l'index (leçon n°80, et la même discipline que
+ * `lireEncre`). Un index abîmé ne doit ni faire disparaître des documents ni
+ * empêcher la Galerie de s'ouvrir : chaque défaut est NOMMÉ, et l'entrée reste
+ * visible dès qu'elle a un `id` — c'est la seule façon pour l'utilisateur de la
+ * supprimer lui-même.
+ *
+ * Le seul défaut qui fasse écarter une ligne pour de bon est l'absence d'`id` :
+ * sans clef, on ne peut ni l'afficher de façon stable, ni l'effacer, ni la
+ * corriger. Il est compté et annoncé.
+ */
+function valider(brut: unknown[]): { liste: DocEntree[]; alertes: string[] } {
+  const alertes: string[] = []
+  const liste: DocEntree[] = []
+  let sansId = 0
+  const vues = new Set<string>()
+  const bases = new Map<string, string>()
+  for (const b of brut) {
+    if (b === null || typeof b !== 'object') {
+      sansId++
+      continue
+    }
+    const r = b as Record<string, unknown>
+    if (typeof r.id !== 'string' || r.id.length === 0) {
+      sansId++
+      continue
+    }
+    if (vues.has(r.id)) {
+      alertes.push(`deux entrées portent l'identifiant « ${r.id} » — la seconde est ignorée`)
+      continue
+    }
+    vues.add(r.id)
+    const e: DocEntree = {
+      id: r.id,
+      nom: texte(r.nom, 'Sans nom'),
+      base: typeof r.base === 'string' && r.base.length > 0 ? r.base : '',
+      cree: horodate(r.cree),
+      modifie: horodate(r.modifie),
+      // Une vignette n'est acceptée que si c'est vraiment une image en ligne :
+      // n'importe quelle chaîne posée dans un `src` serait une requête sortante
+      // (ou pire) déclenchée par un index abîmé.
+      vignette:
+        typeof r.vignette === 'string' && r.vignette.startsWith('data:image/') ? r.vignette : null,
+    }
+    if (e.base === '') {
+      e.illisible = 'aucune base associée — ce document ne peut pas être ouvert'
+    } else {
+      const jumeau = bases.get(e.base)
+      if (jumeau !== undefined) {
+        // Deux entrées sur la même base : elles s'ouvrent toutes les deux (sur
+        // le même document), mais en supprimer une effacerait l'autre — la
+        // suppression ne touchera donc que le catalogue (cf. `supprimerDoc`).
+        e.alerte = `partage sa base avec « ${jumeau} » — supprimer ne retirera que cette ligne`
+        alertes.push(`« ${e.nom} » et « ${jumeau} » désignent la même base « ${e.base} »`)
+      } else {
+        bases.set(e.base, e.nom)
+      }
+    }
+    liste.push(e)
+  }
+  if (sansId > 0) alertes.push(`${sansId} entrée(s) sans identifiant lisible — ignorées`)
+  // Les plus récemment modifiés d'abord ; à défaut de date, les plus récemment
+  // créés. Un document jamais enregistré ne tombe donc pas au fond de la grille.
+  liste.sort((a, b) => (b.modifie || b.cree) - (a.modifie || a.cree))
+  return { liste, alertes }
+}
+
+function nouvelId(): string {
+  return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+}
+
+function nomBasePour(id: string): string {
+  return `encre-doc-${id}`
+}
+
+/**
+ * OUVERTURE AU DÉMARRAGE — rend la base à charger, et rien d'autre.
+ *
+ * ADOPTION : si l'index est vide (premier lancement après la 7.4), on inscrit
+ * le document existant sous `BASE_DEFAUT` et il devient le document n°1. Aucune
+ * donnée n'est lue, copiée ni réécrite — l'inscription porte sur un NOM.
+ *
+ * Ne jette JAMAIS : un index illisible rend `BASE_DEFAUT` avec sa raison. Le
+ * catalogue ne garde pas la porte du magasin.
+ */
+export async function ouvrirGalerieAuDemarrage(): Promise<{
+  base: string
+  id: string | null
+  degrade: string | null
+}> {
+  try {
+    db = await ouvrirIndex()
+    indexVivant = true
+    const lu = await new Promise<{ brut: unknown[]; courant: unknown }>((resolve, reject) => {
+      const tx = db!.transaction(['docs', 'meta'], 'readonly')
+      const req = tx.objectStore('docs').getAll()
+      const cur = tx.objectStore('meta').get('courant')
+      tx.oncomplete = () => resolve({ brut: (req.result as unknown[]) ?? [], courant: cur.result })
+      tx.onerror = () => reject(tx.error as Error)
+    })
+    const { liste, alertes } = valider(lu.brut)
+    entrees = liste
+    alertesIndex = alertes
+    if (entrees.length === 0) {
+      const adopte: DocEntree = {
+        id: nouvelId(),
+        nom: 'Mon canvas',
+        base: BASE_DEFAUT,
+        cree: Date.now(),
+        modifie: 0,
+        vignette: null,
+      }
+      entrees = [adopte]
+      courantId = adopte.id
+      await ecrireIndex((docs, meta) => {
+        docs.put(adopte)
+        meta.put(adopte.id, 'courant')
+      })
+      console.log(`[encre] galerie : document existant adopté tel quel (base « ${BASE_DEFAUT} »)`)
+      return { base: BASE_DEFAUT, id: adopte.id, degrade: null }
+    }
+    const demande = typeof lu.courant === 'string' ? lu.courant : null
+    // Le document DEMANDÉ d'abord, et « ouvrable » veut dire « a une base » —
+    // rien d'autre. Un défaut de catalogue (deux lignes sur la même base) ne
+    // doit pas faire rouvrir la session sur un autre dessin que le dernier.
+    const cible =
+      entrees.find((e) => e.id === demande && e.illisible === undefined) ??
+      entrees.find((e) => e.illisible === undefined) ??
+      null
+    if (cible === null) {
+      return {
+        base: BASE_DEFAUT,
+        id: null,
+        degrade: "aucune entrée de galerie n'est ouvrable — le document par défaut est chargé",
+      }
+    }
+    courantId = cible.id
+    if (cible.id !== demande) await ecrireIndex((_docs, meta) => meta.put(cible.id, 'courant'))
+    return { base: cible.base, id: cible.id, degrade: null }
+  } catch (err) {
+    indexVivant = false
+    db = null
+    entrees = []
+    courantId = null
+    const raison = err instanceof Error ? err.message : String(err)
+    alertesIndex = [`index de galerie indisponible (${raison})`]
+    return { base: BASE_DEFAUT, id: null, degrade: raison }
+  }
+}
+
+// --------------------------------------------------------- bases de documents
+
+/**
+ * COPIE D'UNE BASE, enregistrement par enregistrement (Dupliquer).
+ *
+ * POURQUOI PAS LE FILET .encre, qui est pourtant le chemin prouvé de 7.2/7.3 :
+ * parce qu'ici il ne serait pas un chemin de COPIE. `documentPourEncre()` lit le
+ * moteur, donc il ne sait écrire que le document OUVERT ; dupliquer un autre
+ * document imposerait de le charger d'abord (donc de détruire la session en
+ * cours puis de la recharger), ou d'écrire un second sérialiseur EncreDoc →
+ * IndexedDB qui n'existe pas. Et surtout, le .encre n'est pas une copie fidèle :
+ * il EXCLUT la corbeille et RÉÉCRIT les ids en 0..N−1 (c'est sa qualité de
+ * format d'échange). Une duplication doit rendre une base dont les
+ * enregistrements sont IDENTIQUES à ceux de la source — c'est ce qui se prouve
+ * au banc, et ce qui garantit qu'un document dupliqué se rouvre exactement comme
+ * son original.
+ *
+ * Le filet .encre garde son rôle là où il est un filet : avant une bascule.
+ */
+async function copierBase(src: string, dst: string): Promise<number> {
+  const source = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(src, GAL_VERSION)
+    // Une base qui n'existe pas serait CRÉÉE vide par `open` : on refuse plutôt
+    // que de dupliquer un document fantôme.
+    let creee = false
+    req.onupgradeneeded = () => {
+      creee = true
+    }
+    req.onsuccess = () => {
+      if (creee) {
+        req.result.close()
+        indexedDB.deleteDatabase(src)
+        reject(new Error("la base de ce document est introuvable"))
+        return
+      }
+      resolve(req.result)
+    }
+    req.onerror = () => reject(req.error as Error)
+  })
+  let traits: unknown[] = []
+  const metas: Array<{ clef: IDBValidKey; valeur: unknown }> = []
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = source.transaction(['strokes', 'meta'], 'readonly')
+      const req = tx.objectStore('strokes').getAll()
+      tx.objectStore('meta').openCursor().onsuccess = (ev) => {
+        const cur = (ev.target as IDBRequest<IDBCursorWithValue>).result
+        if (cur) {
+          metas.push({ clef: cur.key, valeur: cur.value })
+          cur.continue()
+        }
+      }
+      tx.oncomplete = () => {
+        traits = (req.result as unknown[]) ?? []
+        resolve()
+      }
+      tx.onerror = () => reject(tx.error as Error)
+    })
+  } finally {
+    source.close()
+  }
+  const cible = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(dst, GAL_VERSION)
+    req.onupgradeneeded = () => {
+      const d = req.result
+      if (!d.objectStoreNames.contains('strokes')) d.createObjectStore('strokes', { keyPath: 'id' })
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta')
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error as Error)
+  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = cible.transaction(['strokes', 'meta'], 'readwrite')
+      const st = tx.objectStore('strokes')
+      for (const t of traits) st.put(t)
+      const mt = tx.objectStore('meta')
+      for (const m of metas) mt.put(m.valeur, m.clef)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error as Error)
+      tx.onabort = () => reject(tx.error as Error)
+    })
+  } finally {
+    cible.close()
+  }
+  return traits.length
+}
+
+/** `deleteDatabase`, avec ses deux issues nommées. Une base tenue par un autre
+ * onglet BLOQUE : on ne fait pas semblant d'avoir supprimé. */
+function supprimerBase(nom: string): Promise<{ ok: boolean; erreur: string | null }> {
+  return new Promise((resolve) => {
+    let fini = false
+    const rendre = (r: { ok: boolean; erreur: string | null }): void => {
+      if (fini) return
+      fini = true
+      resolve(r)
+    }
+    const req = indexedDB.deleteDatabase(nom)
+    req.onsuccess = () => rendre({ ok: true, erreur: null })
+    req.onerror = () => rendre({ ok: false, erreur: String(req.error?.message ?? 'refus de la base') })
+    req.onblocked = () => {
+      // Pas une erreur en soi : la suppression se fera quand la connexion
+      // adverse se fermera. Mais on ne peut pas l'AFFIRMER maintenant.
+      rendre({
+        ok: false,
+        erreur: 'une autre fenêtre garde ce document ouvert — ferme-la puis réessaie',
+      })
+    }
+    setTimeout(
+      () => rendre({ ok: false, erreur: "la base n'a pas répondu (3 s)" }),
+      3000,
+    )
+  })
+}
+
+// -------------------------------------------------------------------- panneau
+
+function jour(ms: number): string {
+  if (ms === 0) return '—'
+  const d = new Date(ms)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function desarmerSuppr(redessiner = true): void {
+  if (supprTimer !== null) clearTimeout(supprTimer)
+  supprTimer = null
+  if (supprArmee === null) return
+  supprArmee = null
+  if (redessiner) rendre()
+}
+
+export function closeGalerie(): boolean {
+  if (!ouvert || el === null) return false
+  /**
+   * PENDANT UNE BASCULE, LE PANNEAU EST UN ÉCRAN, et c'est ce qui protège le
+   * document : son filet de clic dehors avale les `pointerdown` en phase de
+   * CAPTURE, donc tant qu'il est ouvert aucun geste ne peut démarrer sur le
+   * canvas. Le refermer au milieu du changement rendrait la pointe active
+   * pendant qu'on démonte le document sous elle (`viderDocument` entre deux
+   * `await`) — un trait commencé dans A finirait dans B.
+   *
+   * Il rend quand même VRAI : la touche Échap est bel et bien consommée, elle
+   * ne doit pas aller désélectionner derrière. La bascule dure le temps qu'elle
+   * dure et le panneau se referme tout seul quand elle réussit.
+   */
+  if (occupe) return true
+  ouvert = false
+  el.classList.remove('ouvert')
+  btnGalerie?.classList.remove('actif')
+  desarmerSuppr(false)
+  return true
+}
+
+export function toggleGalerie(): void {
+  if (el === null || hote === null) return
+  if (closeGalerie()) return
+  fermerPanneauxPleins()
+  closeQuick()
+  hote.fermerPopovers()
+  ouvert = true
+  el.classList.add('ouvert')
+  btnGalerie?.classList.add('actif')
+  rendre()
+  // La vignette du document courant se rafraîchit à l'OUVERTURE, jamais par
+  // frame : c'est un moment de repos (pas de geste, panneau plein). Elle est
+  // asynchrone du point de vue de l'affichage — la grille est déjà là, elle se
+  // redessine quand l'image arrive.
+  void rafraichirCourant()
+}
+
+/** Met à jour l'entrée du document COURANT : vignette et date d'écriture
+ * réelle. Ne remplace jamais une bonne vignette par rien (leçon n°48). */
+async function rafraichirCourant(): Promise<boolean> {
+  if (!indexVivant || hote === null || courantId === null) return false
+  const e = entrees.find((x) => x.id === courantId)
+  if (!e) return false
+  if (hote.gesteActif()) return false
+  const vig = hote.vignette(VIGNETTE_COTE)
+  const modifie = hote.derniereEcriture()
+  if (vig === null && modifie <= e.modifie) return false
+  if (vig !== null) e.vignette = vig
+  if (modifie > e.modifie) e.modifie = modifie
+  try {
+    await ecrireIndex((docs) => docs.put({ ...e }))
+  } catch (err) {
+    console.warn('[encre] galerie : index non écrit', err)
+    return false
+  }
+  if (ouvert) rendre()
+  return true
+}
+
+function carte(e: DocEntree): HTMLElement {
+  const c = document.createElement('div')
+  c.className = 'gal-carte'
+  const estCourant = e.id === courantId
+  if (estCourant) c.classList.add('courant')
+  if (e.illisible !== undefined || e.alerte !== undefined) c.classList.add('abime')
+
+  const vig = document.createElement('div')
+  vig.className = 'gal-vig'
+  if (e.vignette !== null) {
+    const img = document.createElement('img')
+    img.src = e.vignette
+    img.alt = ''
+    vig.appendChild(img)
+  } else {
+    const vide = document.createElement('span')
+    vide.className = 'gal-sans-vig'
+    // « Pas d'aperçu » et pas « vide » : une vignette absente ne prouve rien sur
+    // le contenu (leçon n°48 — la vacuité se prouve sur le document).
+    vide.textContent = 'pas d’aperçu'
+    vig.appendChild(vide)
+  }
+  // Taper la vignette ouvre, comme dans la galerie de Procreate. Le bouton
+  // « Ouvrir » reste : c'est lui qui NOMME le geste, et une cible cliquable qui
+  // ne se voit pas n'est pas une commande.
+  if (!estCourant && e.illisible === undefined) {
+    vig.title = `Ouvrir « ${e.nom} »`
+    vig.addEventListener('click', () => void ouvrirDoc(e))
+  }
+  c.appendChild(vig)
+
+  const nom = document.createElement('div')
+  nom.className = 'gal-nom'
+  nom.textContent = e.nom
+  nom.title = 'Double-clic pour renommer'
+  const renommer = (): void => {
+    if (occupe) return
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.value = e.nom
+    input.maxLength = NOM_MAX
+    input.addEventListener('keydown', (ev) => {
+      ev.stopPropagation()
+      if (ev.key === 'Enter') input.blur()
+      if (ev.key === 'Escape') {
+        input.value = e.nom
+        input.blur()
+      }
+    })
+    input.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+    input.addEventListener('blur', () => {
+      const v = input.value.trim().slice(0, NOM_MAX)
+      if (v.length > 0 && v !== e.nom) void renommerDoc(e, v)
+      else rendre()
+    })
+    nom.replaceWith(input)
+    input.focus()
+    input.select()
+  }
+  nom.addEventListener('dblclick', renommer)
+  c.appendChild(nom)
+
+  const meta = document.createElement('div')
+  meta.className = 'gal-meta'
+  meta.textContent = estCourant
+    ? `ouvert · ${hote?.traits() ?? 0} traits · modifié ${jour(e.modifie)}`
+    : `modifié ${jour(e.modifie)}`
+  c.appendChild(meta)
+
+  for (const msg of [e.illisible, e.alerte]) {
+    if (msg === undefined) continue
+    const mal = document.createElement('div')
+    mal.className = 'gal-alerte'
+    mal.textContent = msg
+    c.appendChild(mal)
+  }
+
+  const boutons = document.createElement('div')
+  boutons.className = 'gal-boutons'
+  const bouton = (
+    texteBouton: string,
+    titre: string,
+    actif: boolean,
+    action: () => void,
+  ): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.textContent = texteBouton
+    b.title = titre
+    b.disabled = !actif || occupe
+    b.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+    b.addEventListener('click', action)
+    boutons.appendChild(b)
+    return b
+  }
+  bouton(
+    estCourant ? 'Ouvert' : 'Ouvrir',
+    estCourant
+      ? 'Ce document est déjà ouvert'
+      : 'Ouvrir ce document (le document courant est enregistré avant)',
+    !estCourant && e.illisible === undefined,
+    () => void ouvrirDoc(e),
+  )
+  bouton(
+    'Dupliquer',
+    'Créer une copie indépendante de ce document',
+    e.illisible === undefined,
+    () => void dupliquerDoc(e),
+  )
+  const arme = supprArmee === e.id
+  const sup = bouton(
+    arme ? 'Confirmer' : 'Supprimer',
+    estCourant
+      ? "Impossible : c'est le document ouvert — ouvre un autre document d'abord"
+      : arme
+        ? 'Un second clic supprime définitivement ce document'
+        : 'Supprimer ce document — un second clic confirmera',
+    !estCourant,
+    () => {
+      if (supprArmee === e.id) {
+        desarmerSuppr(false)
+        void supprimerDoc(e)
+        return
+      }
+      desarmerSuppr(false)
+      supprArmee = e.id
+      supprTimer = setTimeout(() => desarmerSuppr(), 4000)
+      hote?.toast(`Supprimer « ${e.nom} » définitivement ? Clique « Confirmer »`)
+      rendre()
+    },
+  )
+  if (arme) sup.classList.add('arme')
+  c.appendChild(boutons)
+  return c
+}
+
+function rendre(): void {
+  if (grilleEl === null || compteEl === null || noteEl === null) return
+  grilleEl.textContent = ''
+  for (const e of entrees) grilleEl.appendChild(carte(e))
+  compteEl.textContent = occupe
+    ? 'changement de document…'
+    : `${entrees.length} document${entrees.length > 1 ? 's' : ''}`
+  // La date affichée DIT son hypothèse (leçon n°78) : elle vient de la dernière
+  // écriture disque connue de la Galerie, pas d'une observation continue.
+  const lignes = [
+    "« Modifié » = dernière écriture sur le disque vue par la Galerie (elle se rafraîchit à l'ouverture de ce panneau et quand tu changes de document).",
+  ]
+  if (!indexVivant) {
+    lignes.push(
+      "⚠ L'index de galerie est indisponible : ton document est ouvert normalement, mais les changements faits ici ne seront pas retenus.",
+    )
+  }
+  for (const a of alertesIndex) lignes.push(`⚠ ${a}`)
+  noteEl.textContent = lignes.join(' ')
+}
+
+// ------------------------------------------------------------------ opérations
+
+/** Verrou commun des quatre commandes : un geste en cours, une bascule déjà
+ * lancée, ou un index mort. Chacune NOMME son refus (règle UX de Reda). */
+function refuse(quoi: string): boolean {
+  if (hote === null) return true
+  if (occupe) {
+    hote.toast('Un changement de document est déjà en cours')
+    return true
+  }
+  if (hote.gesteActif()) {
+    hote.toast(`Termine le geste avant de ${quoi}`)
+    return true
+  }
+  if (!indexVivant) {
+    hote.toast(`Index de galerie indisponible — impossible de ${quoi}`)
+    return true
+  }
+  return false
+}
+
+async function renommerDoc(e: DocEntree, nom: string): Promise<void> {
+  if (!indexVivant) {
+    hote?.toast('Index de galerie indisponible — le nom ne sera pas retenu')
+    rendre()
+    return
+  }
+  const avant = e.nom
+  e.nom = nom
+  try {
+    await ecrireIndex((docs) => docs.put({ ...e }))
+    hote?.toast(`Document renommé « ${nom} »`)
+  } catch (err) {
+    e.nom = avant
+    hote?.toast(`Renommage impossible — ${err instanceof Error ? err.message : String(err)}`)
+  }
+  rendre()
+}
+
+/**
+ * LA BASCULE. L'ordre des six étapes EST la garantie ; le commentaire de tête
+ * du module l'explique en entier. Ici on se contente de le suivre, et de dire
+ * ce que chaque étape protège.
+ */
+async function basculer(base: string, cible: DocEntree | null, quoi: string): Promise<boolean> {
+  const h = hote
+  if (h === null) return false
+  occupe = true
+  rendre()
+  try {
+    // 1. La vignette du document QU'ON QUITTE, tant qu'il est encore chargé.
+    await rafraichirCourant()
+    // 2. Le filet : une copie .encre complète, EN MÉMOIRE (cf. divergence en
+    //    tête de module). Un échec ici ANNULE la bascule — sans filet, on ne
+    //    touche pas à la persistance (doctrine 7.3, mur n°7).
+    try {
+      await h.copieSecurite()
+    } catch (err) {
+      h.toast(
+        `La copie de sécurité a échoué — ${quoi} annulé, ton document est intact (${err instanceof Error ? err.message : String(err)})`,
+      )
+      return false
+    }
+    // 3-5. Écritures en attente vidées, base fermée, autre base ouverte et
+    //      chargée. Tout est dans `changerBase` : l'échec y rouvre la base
+    //      précédente, donc on n'a jamais un moteur sans base.
+    const bilan = await h.changerBase(base)
+    if (!bilan.ok) {
+      h.toast(`Ouverture impossible — ${bilan.erreur ?? 'raison inconnue'}. Tu es resté sur ton document.`)
+      return false
+    }
+    // 6. L'index suit seulement MAINTENANT : il ne doit jamais désigner comme
+    //    courant un document qui n'a pas réussi à s'ouvrir.
+    courantId = cible?.id ?? null
+    if (indexVivant && courantId !== null) {
+      const id = courantId
+      try {
+        await ecrireIndex((_docs, meta) => meta.put(id, 'courant'))
+      } catch (err) {
+        console.warn('[encre] galerie : document courant non enregistré', err)
+      }
+    }
+    h.toast(
+      `« ${cible?.nom ?? 'Document'} » ouvert — ${bilan.traits} trait${bilan.traits > 1 ? 's' : ''}, ${bilan.calques} calque${bilan.calques > 1 ? 's' : ''}`,
+    )
+    return true
+  } finally {
+    occupe = false
+    rendre()
+  }
+}
+
+async function ouvrirDoc(e: DocEntree): Promise<void> {
+  if (refuse('changer de document')) return
+  if (e.id === courantId) return
+  if (e.illisible !== undefined) {
+    hote?.toast(`« ${e.nom} » : ${e.illisible}`)
+    return
+  }
+  desarmerSuppr(false)
+  if (await basculer(e.base, e, 'le changement de document')) {
+    // Le panneau se referme sur le canvas qu'on vient d'ouvrir : c'est la
+    // réponse visible du geste (leçon n°64 — un succès structurel doit se voir).
+    closeGalerie()
+  }
+}
+
+async function nouveauDoc(): Promise<void> {
+  if (refuse('créer un document')) return
+  desarmerSuppr(false)
+  const e: DocEntree = {
+    id: nouvelId(),
+    nom: `Canvas ${entrees.length + 1}`,
+    base: '',
+    cree: Date.now(),
+    modifie: 0,
+    vignette: null,
+  }
+  e.base = nomBasePour(e.id)
+  // L'entrée entre dans l'index AVANT la bascule : si la page mourait entre les
+  // deux, on aurait un document vide de trop (visible, supprimable) plutôt
+  // qu'une base orpheline que rien ne catalogue.
+  try {
+    await ecrireIndex((docs) => docs.put({ ...e }))
+  } catch (err) {
+    hote?.toast(`Création impossible — ${err instanceof Error ? err.message : String(err)}`)
+    return
+  }
+  entrees.unshift(e)
+  if (await basculer(e.base, e, 'la création')) {
+    closeGalerie()
+    return
+  }
+  // La bascule a échoué : l'entrée ne doit pas rester à désigner une base qui
+  // n'a jamais été ouverte. On la retire — l'utilisateur voit un refus, pas un
+  // document fantôme de plus à chaque tentative.
+  entrees = entrees.filter((x) => x.id !== e.id)
+  try {
+    await ecrireIndex((docs) => docs.delete(e.id))
+  } catch (err) {
+    console.warn('[encre] galerie : entrée neuve non retirée', err)
+  }
+  rendre()
+}
+
+async function dupliquerDoc(source: DocEntree): Promise<void> {
+  if (refuse('dupliquer un document')) return
+  desarmerSuppr(false)
+  occupe = true
+  rendre()
+  try {
+    // Si c'est le document OUVERT qu'on copie, ses 800 dernières millisecondes
+    // sont encore en mémoire : la copie doit voir le disque à jour, sinon elle
+    // naît en retard sur son original.
+    if (source.id === courantId) await hote?.viderEcritures()
+    const e: DocEntree = {
+      id: nouvelId(),
+      nom: `${source.nom} copie`.slice(0, NOM_MAX),
+      base: '',
+      cree: Date.now(),
+      modifie: Date.now(),
+      vignette: source.vignette,
+    }
+    e.base = nomBasePour(e.id)
+    const traits = await copierBase(source.base, e.base)
+    await ecrireIndex((docs) => docs.put({ ...e }))
+    entrees.unshift(e)
+    hote?.toast(`« ${e.nom} » créé — ${traits} enregistrement${traits > 1 ? 's' : ''} copiés`)
+  } catch (err) {
+    hote?.toast(`Duplication impossible — ${err instanceof Error ? err.message : String(err)}`)
+  } finally {
+    occupe = false
+    rendre()
+  }
+}
+
+/**
+ * SUPPRESSION — refusée sur le document OUVERT, et c'est un choix.
+ *
+ * L'alternative (basculer d'abord, supprimer ensuite) enchaîne deux opérations
+ * structurelles dont la seconde est irréversible, et elle oblige le programme à
+ * répondre tout seul à « basculer vers lequel ? ». Le refus, lui, est à un clic
+ * d'être levé par l'utilisateur (ouvre un autre document, puis supprime), il ne
+ * devine rien, et il rend IMPOSSIBLE par construction l'état « aucun document ».
+ * Il colle en plus à la plateforme : `deleteDatabase` sur une connexion ouverte
+ * BLOQUE.
+ */
+async function supprimerDoc(e: DocEntree): Promise<void> {
+  if (refuse('supprimer un document')) return
+  if (e.id === courantId) {
+    hote?.toast(`« ${e.nom} » est le document ouvert — ouvre-en un autre avant de le supprimer`)
+    return
+  }
+  if (e.alerte !== undefined) {
+    // Base PARTAGÉE : effacer la base emporterait le document de l'autre ligne.
+    // On ne retire que la ligne, et on le DIT — un « supprimé » qui laisse la
+    // base en place doit s'annoncer, sinon le compte ne tombera jamais juste.
+    try {
+      await ecrireIndex((docs) => docs.delete(e.id))
+      entrees = entrees.filter((x) => x.id !== e.id)
+      hote?.toast(`« ${e.nom} » retiré du catalogue — sa base est partagée, elle est laissée intacte`)
+    } catch (err) {
+      hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
+    }
+    rendre()
+    return
+  }
+  occupe = true
+  rendre()
+  try {
+    if (e.base !== '') {
+      const r = await supprimerBase(e.base)
+      if (!r.ok) {
+        hote?.toast(`Suppression impossible — ${r.erreur ?? 'raison inconnue'}`)
+        return
+      }
+    }
+    await ecrireIndex((docs) => docs.delete(e.id))
+    entrees = entrees.filter((x) => x.id !== e.id)
+    hote?.toast(`« ${e.nom} » supprimé`)
+  } catch (err) {
+    hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
+  } finally {
+    occupe = false
+    rendre()
+  }
+}
+
+// ---------------------------------------------------------------- installation
+
+export function installGalerie(h: GalerieHote): void {
+  hote = h
+  el = document.getElementById('galerie') as HTMLDivElement | null
+  grilleEl = document.getElementById('gal-grille')
+  compteEl = document.getElementById('gal-compte')
+  noteEl = document.getElementById('gal-note')
+  btnGalerie = document.getElementById('btn-galerie') as HTMLButtonElement | null
+  if (el === null || grilleEl === null || compteEl === null || noteEl === null || btnGalerie === null) {
+    console.warn('[encre] Galerie : coquille absente du DOM')
+    return
+  }
+  enregistrerPanneauPlein(closeGalerie)
+  btnGalerie.disabled = false
+  btnGalerie.title = 'Galerie — tes documents (ouvrir, créer, dupliquer)'
+  // Même câblage que les autres boutons de la barre haute : `stopPropagation`
+  // parce qu'un tap d'interface ne doit jamais atteindre les filets
+  // `window.pointer*` de main.ts (leçon n°70).
+  btnGalerie.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    toggleGalerie()
+  })
+  document.getElementById('gal-fermer')?.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    closeGalerie()
+  })
+  document.getElementById('gal-nouveau')?.addEventListener('click', () => void nouveauDoc())
+  /**
+   * Clic DEHORS = fermer, et RIEN d'autre : en phase de CAPTURE, avec arrêt de
+   * propagation, pour que ce clic-là ne dépose pas un trait sous le panneau
+   * qu'il vient de refermer (même filet que l'aide-mémoire et le Studio). Le
+   * early-return sur le booléen de module garde le posé d'un trait à exactement
+   * une comparaison quand la Galerie est fermée — c'est-à-dire toujours,
+   * pendant qu'on dessine.
+   *
+   * C'est aussi ce filet qui fait le SECOND TAP du bouton Galerie (même
+   * mécanique que « modifier » pour le Studio) : le bouton est « dehors », donc
+   * le clic ferme ici et n'atteint jamais `toggleGalerie`, qui rouvrirait.
+   */
+  document.addEventListener(
+    'pointerdown',
+    (ev) => {
+      if (!ouvert || el === null) return
+      if (el.contains(ev.target as Node)) return
+      ev.stopPropagation()
+      ev.preventDefault()
+      closeGalerie()
+    },
+    true,
+  )
+}
+
+/** La Galerie n'a pas pu s'installer (mode banc `?seed=`, ou persistance
+ * indisponible) : le bouton reste éteint et DIT pourquoi, plutôt que d'être un
+ * bouton mort (règle UX de Reda — les refus s'annoncent). */
+export function galerieIndisponible(raison: string): void {
+  const b = document.getElementById('btn-galerie') as HTMLButtonElement | null
+  if (b === null) return
+  b.disabled = true
+  b.title = `Galerie indisponible — ${raison}`
+}
+
+// --------------------------------------------------------------------- banc
+
+/** Lecture d'état pour le banc et pour le gate. Une VUE, jamais un second
+ * état : tout ce qu'elle rend est lu là où l'application le lit. */
+export function galerieEtat(): {
+  indexVivant: boolean
+  courant: string | null
+  occupe: boolean
+  ouvert: boolean
+  alertes: string[]
+  docs: Array<{
+    id: string
+    nom: string
+    base: string
+    modifie: number
+    vignette: number
+    illisible: string | null
+    alerte: string | null
+  }>
+} {
+  return {
+    indexVivant,
+    courant: courantId,
+    occupe,
+    ouvert,
+    alertes: [...alertesIndex],
+    docs: entrees.map((e) => ({
+      id: e.id,
+      nom: e.nom,
+      base: e.base,
+      modifie: e.modifie,
+      // La LONGUEUR de la vignette, pas la vignette : un banc qui imprimerait
+      // 20 dataURL en console noierait tout le reste.
+      vignette: e.vignette === null ? 0 : e.vignette.length,
+      illisible: e.illisible ?? null,
+      alerte: e.alerte ?? null,
+    })),
+  }
+}
+
+/** Les quatre commandes, par le MÊME chemin que les boutons (jamais un second :
+ * un banc qui appellerait les primitives prouverait quelque chose que
+ * l'utilisateur ne peut pas déclencher). */
+export const galerieBanc = {
+  ouvrir: (id: string): Promise<void> => {
+    const e = entrees.find((x) => x.id === id)
+    return e ? ouvrirDoc(e) : Promise.resolve()
+  },
+  nouveau: (): Promise<void> => nouveauDoc(),
+  dupliquer: (id: string): Promise<void> => {
+    const e = entrees.find((x) => x.id === id)
+    return e ? dupliquerDoc(e) : Promise.resolve()
+  },
+  supprimer: (id: string): Promise<void> => {
+    const e = entrees.find((x) => x.id === id)
+    return e ? supprimerDoc(e) : Promise.resolve()
+  },
+  renommer: (id: string, nom: string): Promise<void> => {
+    const e = entrees.find((x) => x.id === id)
+    return e ? renommerDoc(e, nom) : Promise.resolve()
+  },
+  rafraichir: (): Promise<boolean> => rafraichirCourant(),
+  /** Panneau ouvert/fermé par le banc, sans passer par un `pointerdown`
+   * synthétique (leçon n°22 : Chrome arrondit les coordonnées). */
+  panneau: (): void => toggleGalerie(),
+}

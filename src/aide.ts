@@ -10,7 +10,7 @@
  * sur une zone de dessin (cf. son `pointer-events: none` dans index.html).
  */
 
-import { closeStudio } from './brushstudio'
+import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
 
 let el: HTMLDivElement | null = null
@@ -30,12 +30,12 @@ export function closeAide(): boolean {
 export function toggleAide(): void {
   if (el === null) return
   if (closeAide()) return
-  // Exclusion mutuelle des panneaux PLEINS (cf. le symétrique dans
-  // `toggleStudio`) : même `z-index`, tous deux opaques — celui qui s'ouvre
-  // ferme l'autre, sans quoi le premier resterait ouvert DERRIÈRE, sans
-  // indicateur. Cycle d'imports assumé et sûr : rien n'est appelé pendant
-  // l'évaluation des modules, les deux fonctions sont hoistées.
-  closeStudio()
+  // Exclusion mutuelle des panneaux PLEINS : même `z-index`, tous opaques —
+  // celui qui s'ouvre ferme les autres, sans quoi le premier resterait ouvert
+  // DERRIÈRE, sans indicateur. Depuis la 7.4 le registre le fait pour tout le
+  // monde (`panneaux.ts`) : ils étaient deux à se nommer l'un l'autre, ils sont
+  // trois, et le cycle d'imports qui allait avec a disparu.
+  fermerPanneauxPleins()
   // Et le QuickMenu (4.10), qui n'est pas un panneau plein mais obéit à la
   // même doctrine : celui qui s'ouvre ferme les autres. C'était le SEUL trou
   // de l'exclusion — le menu ouvert au TAP survit à un clic (il n'y en a pas)
@@ -50,6 +50,7 @@ export function toggleAide(): void {
 
 export function installAide(): void {
   el = document.getElementById('aide') as HTMLDivElement
+  enregistrerPanneauPlein(closeAide)
   document.getElementById('aide-fermer')!.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()

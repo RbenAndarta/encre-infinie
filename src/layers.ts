@@ -84,6 +84,14 @@ export const MAX_LAYERS = 64
 /** Papier — identique au fond de scène et aux tuiles. */
 const PAPER_RGBA: [number, number, number, number] = [0xf7 / 255, 0xf5 / 255, 0xf0 / 255, 1]
 
+/**
+ * FOND D'USINE — la valeur d'un document NEUF, et l'état initial de la pile.
+ * Exportée depuis la 7.4 : ouvrir un autre document doit remettre le fond à
+ * l'usine quand le document ouvert n'en enregistre pas, et le programme ne doit
+ * connaître qu'UNE valeur d'usine (la relire ici plutôt que la recopier).
+ */
+export const FOND_USINE: { color: string; visible: boolean } = { color: '#f7f5f0', visible: true }
+
 interface LayerScene {
   rec: LayerRec
   /** [chunks.layer, meshes, (liveMesh si actif)] — rendu direct ou en RT. */
@@ -131,7 +139,7 @@ export class LayerStack {
   }
   /** Fond de canvas (rangée « Background » de Procreate) : couleur + œil.
    * Masqué → mode composite forcé (base transparente) + damier dessous. */
-  readonly background = { color: '#f7f5f0', visible: true }
+  readonly background = { ...FOND_USINE }
   private bgRGBA: [number, number, number, number] = PAPER_RGBA
   /**
    * CAPTURE EN COURS (vague 7, T1 — export PNG/JPEG). Deux effets, et deux
@@ -646,6 +654,13 @@ export class LayerStack {
     for (const s of this.strokes) {
       if (!s.deleted && !s.erase) this.noteInk(s.layerId, 1)
     }
+    // Le compteur d'ids REPART de la pile restaurée (7.4). Il ne faisait que
+    // monter, ce qui était sans conséquence tant qu'un onglet ne voyait qu'un
+    // document : depuis la Galerie, un canvas neuf ouvert après un document à
+    // six calques aurait appelé son second calque « Calque 8 ». Au chargement
+    // le résultat est INCHANGÉ — la valeur retombe sur `max(id) + 1`, ce que
+    // la montée seule donnait déjà (le constructeur ne l'avait mise qu'à 1).
+    this.nextId = 0
     for (const r of recs.slice(0, MAX_LAYERS)) {
       const scene = this.makeScene({ ...r })
       this.scenes.push(scene)

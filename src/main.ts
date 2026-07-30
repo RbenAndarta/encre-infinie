@@ -33,7 +33,7 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
-import { LayerStack, MAX_LAYERS } from './layers'
+import { FOND_USINE, LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportDemande } from './exporter'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
@@ -76,8 +76,16 @@ import {
   predictionSelfTest,
   suffixePrediction,
 } from './predict'
-import { installAide, toggleAide, closeAide } from './aide'
-import { installStudio, closeStudio, isCourbeDragging, toggleStudio } from './brushstudio'
+import { installAide, toggleAide } from './aide'
+import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
+import { fermerPanneauxPleins } from './panneaux'
+import {
+  galerieBanc,
+  galerieEtat,
+  galerieIndisponible,
+  installGalerie,
+  ouvrirGalerieAuDemarrage,
+} from './galerie'
 import {
   ACTION_VIDE,
   closeQuick,
@@ -10558,98 +10566,155 @@ const persist = new Persistence((id) => {
     camera.dirty = true
     console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
   } else {
+    /**
+     * GALERIE (7.4) — l'index de documents s'ouvre AVANT la base : c'est lui
+     * qui dit laquelle charger. Il ne peut pas empêcher le chargement : s'il
+     * est illisible, il rend `BASE_DEFAUT` et sa raison, et le document
+     * s'ouvre comme avant la tranche (le catalogue ne garde pas la porte).
+     */
+    const ouverture = await ouvrirGalerieAuDemarrage()
+    if (ouverture.degrade !== null) {
+      console.warn(`[encre] galerie dégradée : ${ouverture.degrade}`)
+    }
     try {
-      const {
-        strokes: saved,
-        camera: savedCam,
-        layers: savedLayers,
-        groups: savedGroups,
-        background: savedBg,
-      } = await persist.init()
-      /** Un seul avertissement pour tout le chargement : un document dont TOUS
-       * les groupes sont invalides ne doit pas produire cent mille lignes. */
-      let groupIdSignale = false
-      if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
-      // APRÈS les calques : les recs portent déjà leur groupId, il ne
-      // manque que les enregistrements de groupe (nom, œil, replié)
-      if (savedGroups && savedGroups.length > 0) stack.loadGroups(savedGroups)
-      if (savedBg) {
-        stack.setBackground(savedBg.color)
-        stack.setBackgroundVisible(savedBg.visible !== false)
-        app.renderer.background.color = stack.background.color
-        tiles.setBackground(stack.background.color)
-      }
-      for (const r of saved) {
-        // v:1 (avant les calques) ou calque disparu → calque du bas
-        const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
-        // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
-        // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
-        // d'être compacté, et un document découpé y perdrait son empilement.
-        const rec = addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
-        // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
-        // enregistrement écrit par une version future, tronqué ou trafiqué ne
-        // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
-        // invalide est NOMMÉ et le trait revient simplement non groupé — on
-        // n'expulse pas le dessin pour une clef douteuse.
-        if (r.groupId !== undefined) {
-          if (typeof r.groupId === 'number' && Number.isInteger(r.groupId) && r.groupId >= 0) {
-            rec.groupId = r.groupId
-            if (r.groupId >= nextGroupId) nextGroupId = r.groupId + 1
-          } else if (!groupIdSignale) {
-            groupIdSignale = true
-            console.warn(`[encre] groupe de traits invalide au disque (${String(r.groupId)}) — trait laissé non groupé`)
-          }
-        }
-        // Verrou d'OBJET (T15) : booléen strict, tout le reste est ignoré en
-        // silence (une valeur non booléenne ne peut pas vouloir dire « à demi
-        // verrouillé »). Absent = pas verrouillé, ce qui est aussi l'usine.
-        if (r.objLock === true) rec.locked = true
-        if (r.alock) stack.notifyLockedContent()
-        if (r.erase) stack.notifyEraseContent()
-      }
-      /**
-       * COMPRESS ZINDEXES (T12) — ICI, et pas ailleurs : les traits sont posés,
-       * rien n'est encore monté ni cuit, l'historique est vide. C'est le moment
-       * SÛR, celui où changer une profondeur ne coûte pas une reconstruction (le
-       * paramètre `reconstruire` est donc faux).
-       *
-       * AVANT `persist.compact` : celui-ci re-snapshote tout le document sous
-       * les nouveaux ids, donc il emporte les nouveaux `order` sans une écriture
-       * de plus. Dans l'ordre inverse, le disque aurait gardé les anciens et la
-       * compaction serait à refaire au chargement suivant.
-       *
-       * `?compact=1` force le déclenchement : sans lui, le chemin de CHARGEMENT
-       * ne serait exerçable qu'au-delà de 600 000 unités d'ordre, c'est-à-dire
-       * jamais au banc — et un chemin non exercé est un bug en attente (leçon
-       * n°58). Le forçage n'invente aucun comportement : il ne fait que baisser
-       * le seuil de la MÊME décision.
-       */
-      const force = new URLSearchParams(location.search).has('compact')
-      if (force || nextOrder >= ORDER_PLANCHER * ORDER_COMPACT_SEUIL) {
-        compresserOrdres(force ? 'chargement, forcé par ?compact=1' : 'chargement', false)
-      }
-      // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
-      // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
-      if (saved.some((r, i) => r.id !== i)) {
-        persist.compact(
-          strokes.length,
-          saved.map((r) => r.id),
-        )
-        console.log('[encre] persistance compactée (ids renumérotés)')
-      }
-      if (savedCam) {
-        camera.x = camera.tx = savedCam.x
-        camera.y = camera.ty = savedCam.y
-        camera.zoom = camera.tzoom = savedCam.zoom
-      }
-      camera.dirty = true
-      stack.touchAll()
-      if (saved.length > 0) console.log(`[encre] canvas restauré : ${saved.length} traits`)
+      appliquerBase(await persist.init(ouverture.base))
     } catch (err) {
       console.warn('[encre] persistance indisponible', err)
       persist.enabled = false
     }
   }
+}
+
+/**
+ * CHARGE dans le moteur ce qu'une base vient de rendre (7.4).
+ *
+ * Extrait du bloc de démarrage SANS y changer une ligne d'ordre : le boot et la
+ * bascule de document doivent emprunter exactement le même chemin, sinon l'un
+ * des deux dérivera au premier correctif appliqué à l'autre. Tout ce qui a été
+ * AJOUTÉ est derrière `remplaceUnDocument`, qui est faux au démarrage : quatre
+ * remises à l'usine (calques, groupes, fond, caméra) pour le cas qui n'existait
+ * pas jusqu'ici — une base VIDE qui arrive dans un moteur portant encore le
+ * document précédent. Drapeau faux ⇒ le chemin est celui d'avant, à la ligne
+ * près.
+ *
+ * Appelée pendant l'évaluation du module (le boot est en haut du fichier), donc
+ * elle ne doit toucher que des liaisons déjà initialisées à ce point : ce sont
+ * exactement celles que le bloc de démarrage touchait déjà.
+ */
+function appliquerBase(
+  data: Awaited<ReturnType<Persistence['init']>>,
+  remplaceUnDocument = false,
+): void {
+  const {
+    strokes: saved,
+    camera: savedCam,
+    layers: savedLayers,
+    groups: savedGroups,
+    background: savedBg,
+  } = data
+  /** Un seul avertissement pour tout le chargement : un document dont TOUS
+   * les groupes sont invalides ne doit pas produire cent mille lignes. */
+  let groupIdSignale = false
+  if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
+  // BASCULE (7.4) : une base VIDE arrive dans un moteur qui porte encore la
+  // pile du document PRÉCÉDENT — sans ces trois `else`, un canvas neuf ouvrirait
+  // avec les calques, les groupes et le fond de son prédécesseur. Au démarrage
+  // le drapeau est faux et le chemin reste celui d'avant la tranche, à la ligne
+  // près : le moteur vient d'être construit, il n'y a rien à remettre à l'usine.
+  else if (remplaceUnDocument) {
+    stack.restoreAll([{ id: 0, name: 'Calque 1', visible: true, opacity: 1, blend: 'normal' }])
+  }
+  // APRÈS les calques : les recs portent déjà leur groupId, il ne
+  // manque que les enregistrements de groupe (nom, œil, replié)
+  if (savedGroups && savedGroups.length > 0) stack.loadGroups(savedGroups)
+  else if (remplaceUnDocument) stack.loadGroups([])
+  if (savedBg) {
+    stack.setBackground(savedBg.color)
+    stack.setBackgroundVisible(savedBg.visible !== false)
+    app.renderer.background.color = stack.background.color
+    tiles.setBackground(stack.background.color)
+  } else if (remplaceUnDocument) {
+    stack.setBackground(FOND_USINE.color)
+    stack.setBackgroundVisible(FOND_USINE.visible)
+    app.renderer.background.color = stack.background.color
+    tiles.setBackground(stack.background.color)
+  }
+  for (const r of saved) {
+    // v:1 (avant les calques) ou calque disparu → calque du bas
+    const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
+    // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
+    // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
+    // d'être compacté, et un document découpé y perdrait son empilement.
+    const rec = addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
+    // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
+    // enregistrement écrit par une version future, tronqué ou trafiqué ne
+    // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
+    // invalide est NOMMÉ et le trait revient simplement non groupé — on
+    // n'expulse pas le dessin pour une clef douteuse.
+    if (r.groupId !== undefined) {
+      if (typeof r.groupId === 'number' && Number.isInteger(r.groupId) && r.groupId >= 0) {
+        rec.groupId = r.groupId
+        if (r.groupId >= nextGroupId) nextGroupId = r.groupId + 1
+      } else if (!groupIdSignale) {
+        groupIdSignale = true
+        console.warn(`[encre] groupe de traits invalide au disque (${String(r.groupId)}) — trait laissé non groupé`)
+      }
+    }
+    // Verrou d'OBJET (T15) : booléen strict, tout le reste est ignoré en
+    // silence (une valeur non booléenne ne peut pas vouloir dire « à demi
+    // verrouillé »). Absent = pas verrouillé, ce qui est aussi l'usine.
+    if (r.objLock === true) rec.locked = true
+    if (r.alock) stack.notifyLockedContent()
+    if (r.erase) stack.notifyEraseContent()
+  }
+  /**
+   * COMPRESS ZINDEXES (T12) — ICI, et pas ailleurs : les traits sont posés,
+   * rien n'est encore monté ni cuit, l'historique est vide. C'est le moment
+   * SÛR, celui où changer une profondeur ne coûte pas une reconstruction (le
+   * paramètre `reconstruire` est donc faux).
+   *
+   * AVANT `persist.compact` : celui-ci re-snapshote tout le document sous
+   * les nouveaux ids, donc il emporte les nouveaux `order` sans une écriture
+   * de plus. Dans l'ordre inverse, le disque aurait gardé les anciens et la
+   * compaction serait à refaire au chargement suivant.
+   *
+   * `?compact=1` force le déclenchement : sans lui, le chemin de CHARGEMENT
+   * ne serait exerçable qu'au-delà de 600 000 unités d'ordre, c'est-à-dire
+   * jamais au banc — et un chemin non exercé est un bug en attente (leçon
+   * n°58). Le forçage n'invente aucun comportement : il ne fait que baisser
+   * le seuil de la MÊME décision.
+   */
+  const force = new URLSearchParams(location.search).has('compact')
+  if (force || nextOrder >= ORDER_PLANCHER * ORDER_COMPACT_SEUIL) {
+    compresserOrdres(force ? 'chargement, forcé par ?compact=1' : 'chargement', false)
+  }
+  // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
+  // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
+  if (saved.some((r, i) => r.id !== i)) {
+    persist.compact(
+      strokes.length,
+      saved.map((r) => r.id),
+    )
+    console.log('[encre] persistance compactée (ids renumérotés)')
+  }
+  if (savedCam) {
+    camera.x = camera.tx = savedCam.x
+    camera.y = camera.ty = savedCam.y
+    camera.zoom = camera.tzoom = savedCam.zoom
+  } else if (remplaceUnDocument) {
+    // Un document neuf s'ouvre à l'ORIGINE, jamais là où on avait laissé le
+    // précédent : la caméra fait partie du document (elle est dans son meta),
+    // et hériter d'une pose de 10^6 unités plus loin donnerait un canvas vide
+    // qui a l'air cassé.
+    camera.x = camera.tx = 0
+    camera.y = camera.ty = 0
+    camera.zoom = camera.tzoom = 1
+    camera.setAngle(0)
+    camera.stopGlide()
+  }
+  camera.dirty = true
+  stack.touchAll()
+  if (saved.length > 0) console.log(`[encre] canvas restauré : ${saved.length} traits`)
 }
 
 // --- panneau calques (DOM, hors chemin chaud) ---
@@ -11875,7 +11940,15 @@ function documentPourEncre(): EncreSource {
  * offset, ce qu'aucun code d'import ne saurait mieux faire. L'invariant du
  * moteur couvre déjà le cas ; le dupliquer serait une seconde vérité.
  */
-function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
+/**
+ * VIDE le document EN MÉMOIRE et rend les ids qu'il occupait (T3, partagé avec
+ * la bascule de la T4 — les deux ont exactement le même moteur à démonter, et
+ * un second teardown divergerait au premier correctif appliqué à l'autre).
+ *
+ * Ne touche NI la base, NI les calques : `restoreAll` s'en charge juste après,
+ * et il a besoin d'un `strokes[]` déjà vide pour recompter l'encre.
+ */
+function viderDocument(): number[] {
   // Le geste et la sélection d'abord : `clearSelection` referme aussi les
   // découpes EN ATTENTE et leurs meshes d'aperçu, qui pointent des traits
   // qu'on est sur le point de faire disparaître.
@@ -11892,6 +11965,13 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   index.clear()
   tiles.clear()
   nextOrder = 0
+  // Le mémo de cadrage parle d'un document qui n'existe plus.
+  fitMemo = null
+  return anciensIds
+}
+
+function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
+  const anciensIds = viderDocument()
   // Calques AVANT les traits : `restoreAll` détruit les champs de chunks, les
   // recrée, et recompte l'encre depuis `strokes[]` — qu'on vient de vider.
   stack.restoreAll(doc.manifeste.layers)
@@ -11927,7 +12007,6 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   camera.zoom = camera.tzoom = c.zoom
   camera.stopGlide()
   camera.dirty = true
-  fitMemo = null // le mémo de cadrage parle d'un document qui n'existe plus
   // La BASE porte encore l'ancien document : `compact` réécrit les N nouveaux
   // sous 0..N−1 et supprime les clefs au-delà — le seul chemin qui garantit
   // qu'aucune ancienne clef ne survit sous un id désormais occupé (leçon n°36).
@@ -12129,6 +12208,116 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
   })
 }
 
+// ——————————— GALERIE MULTI-DOCUMENT (vague 7, T4) ———————————
+
+/**
+ * LA BASCULE, côté moteur. La Galerie décide QUEL document ouvrir ; ce qui suit
+ * est la seule chose qu'elle ne sait pas faire — vider, fermer, rouvrir,
+ * recharger — et c'est la partie qui peut coûter du travail à l'utilisateur.
+ *
+ * L'ORDRE EST LA GARANTIE, et il se lit en une phrase : on ne démonte le
+ * document courant qu'APRÈS que la nouvelle base a répondu. Si l'ouverture
+ * échoue, la précédente est rouverte et le document en mémoire n'a pas bougé
+ * d'un trait — on ne perd pas A parce que B n'a pas voulu s'ouvrir.
+ *
+ * `flushNow` AVANT `close` : l'écriture est débouncée de 800 ms, donc les
+ * dernières millisecondes de dessin vivent encore dans un minuteur que la
+ * fermeture rendrait inatteignable. C'est LE piège de la tranche, et c'est
+ * exactement la forme de la leçon n°36 (une perte silencieuse à la frontière
+ * mémoire/disque).
+ */
+async function changerBaseDocument(base: string): Promise<{
+  ok: boolean
+  erreur: string | null
+  traits: number
+  calques: number
+}> {
+  const precedente = persist.base
+  if (base === precedente) return { ok: true, erreur: null, traits: strokes.length, calques: stack.count() }
+  // La caméra fait partie du document : sans cette marque, la pose courante ne
+  // serait enregistrée que si elle avait bougé depuis moins de 800 ms.
+  persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
+  await persist.flushNow()
+  persist.close()
+  let data: Awaited<ReturnType<Persistence['init']>>
+  try {
+    data = await persist.init(base)
+  } catch (err) {
+    // La nouvelle base n'a pas voulu : on rouvre l'ancienne et on n'a rien
+    // démonté. Si MÊME ça échoue, la persistance est morte pour la session et il
+    // faut le dire fort — dessiner sans enregistrer, en silence, serait pire que
+    // tout ce que cette tranche essaie d'éviter.
+    try {
+      await persist.init(precedente)
+    } catch (err2) {
+      persist.enabled = false
+      console.warn('[encre] base précédente irrécupérable', err2)
+      return {
+        ok: false,
+        erreur: `${err instanceof Error ? err.message : String(err)} — et la base précédente n'a pas pu être rouverte : l'enregistrement est SUSPENDU, recharge la page`,
+        traits: strokes.length,
+        calques: stack.count(),
+      }
+    }
+    return {
+      ok: false,
+      erreur: err instanceof Error ? err.message : String(err),
+      traits: strokes.length,
+      calques: stack.count(),
+    }
+  }
+  viderDocument()
+  appliquerBase(data, true)
+  // Le panneau des calques est déjà installé, lui : `restoreAll` le prévient
+  // (`stack.onChange`), mais `loadGroups` ne prévient personne et les traits
+  // arrivent après. Un rafraîchissement explicite ici vaut mieux qu'une
+  // dépendance à l'ordre des notifications — un panneau qui montre la pile du
+  // document précédent serait un indicateur qui ment (règle UX de Reda).
+  panel.refresh()
+  return { ok: true, erreur: null, traits: strokes.length, calques: stack.count() }
+}
+
+/**
+ * La Galerie n'existe que si la persistance existe : sans base, « des
+ * documents » n'a pas de sens. `persist.enabled` porte déjà les deux cas où
+ * elle n'existe pas (mode banc `?seed=`, IndexedDB indisponible) — on ne
+ * réinvente pas la condition, on l'utilise, et le bouton dit LAQUELLE
+ * s'applique plutôt que de rester gris sans raison.
+ */
+if (persist.enabled) {
+  installGalerie({
+    gesteActif: gestureActive,
+    changerBase: changerBaseDocument,
+    viderEcritures: () => persist.flushNow(),
+    /**
+     * LE FILET, gardé EN MÉMOIRE (divergence assumée avec la doctrine 7.3, cf.
+     * l'en-tête de `galerie.ts`) : une bascule est une navigation interne, le
+     * document quitté reste dans sa base, à un clic. Déverser un fichier dans
+     * les Téléchargements à chaque changement de document serait du bruit.
+     * `__encre.encreCopie()` la rend : le filet est observable.
+     */
+    copieSecurite: async () => {
+      if (!strokes.some((s) => !s.deleted)) return null
+      const octets = await ecrireEncre(documentPourEncre())
+      const nom = nomFichierEncre('encre-avant-bascule')
+      derniereCopie = { nom, octets }
+      return nom
+    },
+    vignette: (cote) => exporteur.vignette(cote),
+    derniereEcriture: () => persist.lastWriteAt,
+    // Vérité DOCUMENT, jamais le champ de chunks (leçon n°48).
+    traits: () => strokes.filter((s) => !s.deleted).length,
+    toast,
+    fermerPopovers: () => togglePopover(null, false),
+  })
+} else {
+  galerieIndisponible(
+    new URLSearchParams(location.search).has('seed')
+      ? 'mode banc (?seed=), la persistance est coupée'
+      : "la persistance locale n'est pas disponible dans ce navigateur",
+  )
+}
+
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 
@@ -12290,10 +12479,7 @@ installQuickMenu(
     // Les panneaux PLEINS seulement : les popovers (calques, couleur) ne
     // recouvrent pas le centre de l'écran et il est UTILE de les voir réagir à
     // l'action qu'on vient de lancer (un calque qui apparaît dans la liste).
-    closeOthers: () => {
-      closeAide()
-      closeStudio()
-    },
+    closeOthers: () => fermerPanneauxPleins(),
   },
 )
 
@@ -12589,12 +12775,10 @@ window.addEventListener('keydown', (e) => {
      * être rompue.
      */
     if (closeQuick()) return
-    // L'aide-mémoire ensuite : Échap referme ce qui flotte PAR-DESSUS avant de
-    // toucher au document (`closeAide` dit s'il avait quelque chose à fermer).
-    if (closeAide()) return
-    // Puis le Brush Studio, même règle : un panneau modal se referme AVANT que
-    // la touche n'aille désélectionner quoi que ce soit derrière lui.
-    if (closeStudio()) return
+    // Les panneaux PLEINS ensuite : Échap referme ce qui flotte PAR-DESSUS
+    // avant de toucher au document. Le registre (7.4) les tient tous — l'aide,
+    // le Studio, la Galerie — et rend vrai s'il avait quelque chose à fermer.
+    if (fermerPanneauxPleins()) return
     /**
      * UN TRACÉ EN COURS S'ANNULE ICI (T5) — c'était le seul geste dont Échap ne
      * faisait rien : la touche vidait la sélection, le tracé continuait sous la
@@ -13290,6 +13474,56 @@ window.addEventListener('keyup', (e) => {
   /** Import depuis du base64 (banc). Passe par `importerEncre`, donc par toutes
    * ses gardes — validation, copie de sécurité, remplacement. */
   encreImporter: (b64: string) => importerEncre(octetsBase64(b64)),
+  /**
+   * GALERIE (vague 7, T4). `galerie()` est une LECTURE d'état — ce que l'index
+   * contient, quel document est courant, ce qu'il a trouvé d'abîmé ; les
+   * commandes passent par les MÊMES fonctions que les boutons du panneau, pour
+   * qu'un banc ne puisse pas prouver un chemin que l'utilisateur n'a pas.
+   *
+   * `galerieDoc()` est l'empreinte qui sert aux deux preuves de la tranche :
+   * l'ADOPTION (un document existant vaut la même chose avant et après le diff)
+   * et l'ALLER-RETOUR A→B→A (A doit revenir au bit, y compris le trait posé
+   * moins de 800 ms avant la bascule — la preuve du piège du débounce).
+   */
+  galerie: () => galerieEtat(),
+  galerieOps: galerieBanc,
+  galerieDoc: () => {
+    const vivants = strokes.filter((s) => !s.deleted)
+    vivants.sort((a, b) => a.order - b.order || a.id - b.id)
+    // FNV-1a sur ce qui fait un document : la géométrie, l'empilement, le
+    // calque. Une comparaison de compteurs ne verrait ni un point déplacé ni un
+    // ordre inversé (leçon n°85 : la grandeur doit SÉPARER les deux cas).
+    let h = 2166136261
+    const avaler = (v: number): void => {
+      h = Math.imul(h ^ (v & 255), 16777619)
+      h = Math.imul(h ^ ((v >>> 8) & 255), 16777619)
+      h = Math.imul(h ^ ((v >>> 16) & 255), 16777619)
+      h = Math.imul(h ^ ((v >>> 24) & 255), 16777619)
+    }
+    const tampon = new DataView(new ArrayBuffer(4))
+    for (const s of vivants) {
+      avaler(s.layerId)
+      tampon.setFloat32(0, s.order, true)
+      avaler(tampon.getUint32(0, true))
+      tampon.setFloat32(0, s.originX, true)
+      avaler(tampon.getUint32(0, true))
+      tampon.setFloat32(0, s.originY, true)
+      avaler(tampon.getUint32(0, true))
+      for (let i = 0; i < s.points.length; i++) {
+        tampon.setFloat32(0, s.points[i]!, true)
+        avaler(tampon.getUint32(0, true))
+      }
+    }
+    return {
+      base: persist.base,
+      traits: vivants.length,
+      calques: stack.count(),
+      nextOrder,
+      fond: { ...stack.background },
+      empreinte: (h >>> 0).toString(16),
+      camera: { x: camera.tx, y: camera.ty, zoom: camera.tzoom },
+    }
+  },
   /** La copie de sécurité prise avant le dernier remplacement : elle doit
    * EXISTER et se ré-importer, sinon le filet est une croyance. */
   encreCopie: () =>

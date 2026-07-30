@@ -97,6 +97,30 @@ section « Tranche 7.1 » plus bas) :
 13. **Le nom de fichier** : `encre-2026-07-30.png`, date locale. Pas d'heure, pas
     de nom de document (il n'y en a pas encore — c'est la 7.4).
 
+Cinq arbitrages de plus, pris en autonomie à la **tranche 7.4** (détail :
+section « Tranche 7.4 » plus bas) :
+
+14. **La copie de sécurité d'une bascule reste EN MÉMOIRE**, elle ne se télécharge
+    pas — divergence assumée avec la doctrine 7.3. Changer de document est une
+    navigation interne (le document quitté reste dans sa base, à un clic) ;
+    déverser un fichier dans tes Téléchargements à chaque changement serait du
+    bruit. **À juger** : préfères-tu un fichier à chaque bascule ?
+15. **Supprimer le document OUVERT est REFUSÉ**, avec un message qui dit quoi
+    faire (« ouvre-en un autre d'abord »). L'alternative — basculer tout seul
+    puis supprimer — enchaîne deux opérations structurelles dont la seconde est
+    irréversible, et oblige le programme à choisir vers quel document aller.
+16. **Dupliquer copie la BASE, enregistrement par enregistrement**, et non via un
+    aller-retour `.encre`. Le `.encre` ne sait écrire que le document ouvert, et
+    il exclut la corbeille + réécrit les ids : ce serait une ré-exportation, pas
+    une copie. La copie brute, elle, se prouve identique.
+17. **La date « Modifié » vient de la dernière écriture disque VUE PAR LA
+    GALERIE** — elle se rafraîchit à l'ouverture du panneau et à chaque
+    changement de document. Un document que tu quittes en fermant l'onglet garde
+    donc la date de son dernier passage par la Galerie. L'hypothèse est écrite
+    sous la grille (leçon n°78).
+18. **Un canvas neuf s'ouvre à l'origine, à ×1**, et pas là où tu avais laissé le
+    précédent : la caméra fait partie du document. **À juger.**
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
@@ -176,6 +200,52 @@ section « Tranche 7.1 » plus bas) :
   points inscrite dans le manifeste. Sans elle, il passait en silence (mesuré) —
   le pire échec possible pour un filet, qui doit rendre exactement ce qu'on lui
   a confié.
+
+**Tranche 7.4 (multi-document + Galerie)** :
+
+- **Un document non ouvert n'a pas de copie `.encre` avant sa suppression.**
+  Écrire un `.encre` demande de charger le document dans le moteur ; on ne le
+  fait pas pour le supprimer. Les deux garde-fous sont donc la confirmation en
+  deux temps et le refus de supprimer le document ouvert. Si tu veux une copie :
+  ouvre-le, exporte, reviens, supprime.
+- **La date « Modifié » d'un document quitté sans passer par la Galerie reste
+  celle de son dernier passage** (cf. arbitrage 17). L'alternative — écrire
+  l'index à chaque enregistrement — coûterait une transaction de plus toutes les
+  800 ms pendant que tu dessines.
+- **Pas de vignette = pas d'aperçu, jamais « vide ».** La vignette est un export
+  « Tout le dessin » réduit : elle peut refuser (document sans encre, cuisson
+  non terminée dans son budget de 700 ms). Dans ce cas la dernière bonne est
+  gardée, et une carte sans image ne dit RIEN du contenu (leçons n°43/48).
+- **Deux onglets sur le même document ne sont pas gérés.** Supprimer un document
+  qu'un autre onglet tient ouvert échoue avec un message qui le dit
+  (`deleteDatabase` bloque). Rien n'est corrompu, mais rien n'est fait non plus.
+- **La Galerie est éteinte en mode banc (`?seed=`)** et quand la persistance est
+  indisponible — le bouton reste gris et son infobulle dit laquelle des deux
+  raisons s'applique.
+- **Une entrée de catalogue en double** (deux lignes sur la même base — un cas
+  de corruption, jamais produit par l'application) reste marquée « abîmée » pour
+  la session même après avoir retiré sa jumelle : l'analyse défensive ne tourne
+  qu'au chargement. Un rechargement suffit à nettoyer l'affichage.
+- **Files débouncées vidées par `init()` — trou de fenêtre d'attente fermé par la
+  garde.** Le minuteur de 800 ms ne porte aucune identité de base : entre la
+  fermeture de l'ancienne et l'ouverture de la nouvelle, une marque du ticker
+  (la pose caméra) aurait été écrite 800 ms plus tard dans la base du NOUVEAU
+  document. `init()` vide donc les cinq files APRÈS l'ouverture. Mesuré en A/B
+  (voir « Le banc, JOUÉ ») ; **la fenêtre naturelle est trop courte pour être
+  atteinte par le banc** (moins d'une milliseconde : sans le correctif, la fuite
+  ne se produit pas non plus), la preuve a donc été faite sur une fenêtre
+  élargie de 400 ms appliquée aux deux branches. **L'exposition réelle à timing
+  naturel n'est donc pas chiffrée** — le correctif est juste indépendamment du
+  minutage (ouvrir une base, c'est déclarer que rien en mémoire ne la concerne
+  encore), mais on ignore combien de fois il aurait mordu.
+- Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
+  au gate : dupliquer un document dont la base a disparu **refuse en le
+  nommant** au lieu de créer une copie vide (ouvrir une base absente la
+  CRÉERAIT — l'accident est détecté puis effacé) ; la suppression a quatre
+  issues distinctes sous un verrou (succès, refus de la base, autre onglet qui
+  la tient, absence de réponse en 3 s) ; une vignette relue n'est acceptée que
+  si elle commence par `data:image/` ; **Échap est consommé pendant un
+  changement de document** — il ne va pas désélectionner derrière le panneau.
 
 ---
 
@@ -285,3 +355,186 @@ relire, puis migrer.
 8. **Sur un gros document.** Ouvre un canvas bien rempli, exporte, ré-importe.
    Mesuré au banc sur 8 004 traits : fichier de **1,36 Mo**, écriture **59 ms**,
    import **93 ms**. Si ça se sent chez toi, dis-le.
+
+## Tranche 7.4 — Multi-document + Galerie
+
+**Ce que ça ajoute.** Le bouton **Galerie** de la barre du haut, éteint depuis le
+premier jour du projet, s'allume. Il ouvre un panneau plein écran : une grille de
+cartes, une par document, avec son aperçu, son nom et sa date. On y **ouvre**,
+**crée**, **renomme** (double-clic sur le nom), **duplique** et **supprime** des
+documents. Jusqu'ici tout ton travail vivait dans UN seul document local.
+
+**Ce qui a été fait à ton document existant : RIEN.** Il est adopté tel quel
+comme document n°1 de la Galerie — la Galerie enregistre le NOM de sa base dans
+son propre index, et n'y touche pas. Aucun enregistrement n'est réécrit, aucun id
+renuméroté. C'est la mitigation n°1 de la leçon n°36 : la variante « tout mettre
+dans une seule base avec un identifiant de document » aurait imposé de réécrire
+toutes tes données, c'est-à-dire de rejouer exprès l'opération qui t'a coûté un
+trait.
+
+**Le point le plus sensible de la vague, et ce qu'il faut regarder.**
+L'enregistrement est différé de 800 ms. Quand on change de document, les
+dernières millisecondes de dessin ne sont donc PAS encore sur le disque. La
+bascule les écrit et ATTEND la confirmation du disque avant de fermer la base.
+C'est l'étape 4 ci-dessous : c'est elle qui, si elle est fausse, fait perdre du
+travail.
+
+1. **Le neutre d'abord.** Ouvre ton canvas habituel SANS toucher à la Galerie.
+   Tout doit être là, inchangé, à la même position de caméra, avec les mêmes
+   calques et le même fond. Dessine deux minutes : rien ne doit avoir changé
+   depuis la 7.3. Recharge. Toujours rien.
+2. **La Galerie s'ouvre.** Clique « Galerie ». Une seule carte : ton document,
+   marqué **ouvert**, avec un aperçu de ton dessin (cadré sur ton ENCRE, pas sur
+   ta vue — dézoome très loin d'abord et vérifie que l'aperçu montre quand même
+   le dessin). Ferme-la de quatre façons : la croix, Échap, un clic dehors, un
+   second clic sur « Galerie ».
+3. **Renommer.** Double-clic sur le nom, tape autre chose, ⏎. Ferme la Galerie,
+   recharge la page, rouvre : le nom est toujours là.
+4. **⚠️ LA BASCULE ET SES 800 MS — le test qui compte.** Crée un canvas neuf
+   (« ＋ Nouveau canvas »). Dessine deux ou trois traits dedans. Rouvre la
+   Galerie et, **moins d'une seconde après ton dernier trait**, clique « Ouvrir »
+   sur ton document d'origine. Puis reviens sur le canvas neuf : **tes derniers
+   traits doivent être là**. Refais-le plusieurs fois, en variant le délai
+   (immédiatement après le trait, après 2 s). Si un trait manque une seule fois,
+   arrête tout et dis-le : c'est la leçon n°36 qui revient.
+5. **L'aller-retour A → B → A.** Ton document d'origine, avec plusieurs calques,
+   un groupe, un fond coloré. Va sur un autre document, reviens. Tout doit
+   revenir : traits, empilement, noms, groupe replié, fond, position de caméra.
+   Regarde particulièrement les **recouvrements de traits** — c'est ce qu'un
+   compteur ne verrait pas.
+6. **Un canvas neuf est VRAIMENT neuf.** Il s'ouvre vide, à l'origine, à ×1, avec
+   un seul calque nommé « Calque 1 » et le fond d'usine — pas les calques ni le
+   fond du document précédent, pas sa caméra.
+7. **Dupliquer.** Duplique un document, ouvre la copie, dessine dedans. Reviens
+   à l'original : **il ne doit pas avoir bougé**. Les deux sont indépendants.
+8. **Supprimer.** Essaie de supprimer le document OUVERT : refusé, avec un
+   message qui dit d'en ouvrir un autre d'abord. Sur un autre document : premier
+   clic → le bouton dit « Confirmer » ; attends 4 s → il se désarme tout seul ;
+   re-clique deux fois → il disparaît. Recharge la page : il n'est pas revenu.
+9. **Pendant un geste.** Pointe posée sur le canvas, essaie d'ouvrir la Galerie
+   et de changer de document : refusé, en te disant de terminer le geste — et
+   **ton trait ne doit pas être coupé** (leçon n°70).
+10. **La vignette dit la vérité.** Ouvre la Galerie sur un document dont le
+    dessin est loin de ta vue actuelle : l'aperçu doit montrer le dessin, pas du
+    papier blanc. Sur un document VIDE : « pas d'aperçu » — et surtout pas une
+    carte blanche qui laisserait croire que le document a été effacé.
+11. **Avec beaucoup de documents.** Crée-en une dizaine. L'ouverture du panneau
+    doit rester immédiate.
+
+### Le banc, JOUÉ — les chiffres
+
+Playwright headless, `node banc-v7t4-*.mjs` (scratchpad de session). Tous les
+bancs de Galerie tournent **sans `?seed=`** (le mode banc coupe la persistance) ;
+le neutre, lui, tourne avec.
+
+**Neutre, les trois modes — bit-identique aux références de la vague :**
+
+| mode | points / pixels / encre | attendu |
+|---|---|---|
+| `?seed=1` | `fd9235d8` / `f752cbb1` / 7 231 | identique |
+| `?seed=8000` | `add7494` / `4283bb5f` / 10 589 | identique |
+| `?seed=1&legacy=1` | `fd9235d8` / `3fe1a57a` / 7 230 | identique |
+
+Zéro erreur de page, zéro erreur console dans les trois. La raison STRUCTURELLE
+est mesurée à part : en `?seed=`, **aucune base n'est créée du tout**
+(`indexedDB.databases()` rend `[]`), l'index est mort, le bouton Galerie est
+éteint et son infobulle dit « mode banc (?seed=), la persistance est coupée ».
+
+**Adoption au bit.** Un document réel fabriqué par les chemins de l'UI (4 traits,
+2 calques via le bouton `＋`, fond masqué par l'œil), autosave écrite, puis la
+base d'index supprimée pour retrouver exactement l'état d'avant la tranche, puis
+rechargement :
+
+- enregistrements de `encre-infinie` **identiques au bit** avant/après :
+  `be15f8b8` = `be15f8b8`, mêmes 4 clefs `[0,1,2,3]`, 300 flottants, mêmes metas
+  `[background, camera, layers]` ;
+- document en mémoire identique : empreinte `ad5aaf5c` avant, après, **et après
+  un second rechargement** ;
+- l'index référence bien `encre-infinie`, et **l'adoption ne se rejoue pas** (même
+  id d'entrée au rechargement suivant). Zéro alerte, zéro erreur.
+
+**⚠️ LE PIÈGE DES 800 MS — prouvé en trois temps (leçon n°75).** Un trait posé
+puis une bascule **0,1 ms plus tard** (donc très en deçà du débounce, le minuteur
+ne peut pas avoir écrit tout seul) :
+
+| | traits avant la bascule | traits au retour | empreinte |
+|---|---|---|---|
+| **contre-preuve** (`flushNow` neutralisé) | 2 | **1** | différente |
+| **avec le correctif** | 2 | 2 | identique |
+
+La contre-preuve est un **sabotage de banc**, jamais du dépôt : le module servi
+par Vite est réécrit à la volée (`page.route`), donc la garde adverse lit le vrai
+diff et le témoin meurt avec le navigateur (temps 3 de la n°75 : rien à retirer
+du code). Sans elle, « le trait revient » n'aurait qualifié que du silence.
+
+**Bascule et CRUD, chiffrés** (domaine : documents de 2 à 4 traits — la borne
+haute reste à mesurer sur ton canvas, leçon n°62) :
+
+- nouveau canvas + bascule **89 ms** ; bascule A→B **75 ms** ; retour **45 ms** ;
+- **dupliquer 2,6 ms**, copie **≡ original au bit** (`e53e98b8` des deux côtés,
+  bases distinctes) ; dessiner dans la copie la change et **l'original reste
+  intact** ;
+- **renommer** persiste à travers un rechargement ;
+- **supprimer le document ouvert : refusé** (3 entrées avant, 3 après, le courant
+  toujours là) ; supprimer un autre : 3 → 2 entrées **et sa base n'est plus listée
+  par `indexedDB.databases()`** ; rien ne revient au rechargement suivant ;
+- un canvas neuf est bien **vide, un calque, fond d'usine, base différente**.
+
+**La vignette montre le CONTENU (leçon n°43), et la sonde est qualifiée.** Caméra
+emmenée à 480 000 / −320 000 unités au zoom ×0,02 — **0 pixel d'encre à l'écran**.
+La vignette stockée est d'abord EFFACÉE (sinon « identique » ne séparerait pas
+« refaite » de « on relit l'ancienne » — leçon n°85), puis reprise depuis cette
+pose : elle revient à 256 × 199 px avec **4 892 pixels d'encre**, exactement la
+même image que celle prise devant le dessin. Et la caméra n'a pas bougé d'un
+bit après la capture (`x/y/zoom` et `tx/ty/tzoom` inchangés).
+
+**Index défensif : cinq cas abîmés, la Galerie reste utilisable.** Le document
+courant s'ouvre normalement (3 traits, bonne base) et chaque défaut est NOMMÉ :
+identifiant numérique → « 1 entrée(s) sans identifiant lisible — ignorées » ;
+entrée sans base → « aucune base associée — ce document ne peut pas être
+ouvert » ; entrée sans nom → « Sans nom » ; **vignette hostile
+(`javascript:alert(1)`) rejetée** — aucun `src` de la grille ne commence par
+autre chose que `data:image/` ; deux entrées sur la même base → alerte nommée et
+suppression qui ne retire que la ligne. Panneau ouvert : 5 cartes, 2 marquées
+abîmées, les deux alertes lisibles sous la grille.
+
+**Charge.** 20 documents créés en 66-78 ms ; **ouverture du panneau : 0,1-0,2 ms**
+pour 20 cartes.
+
+**La FENÊTRE D'ATTENTE de la bascule (le micro-delta relevé par la garde).** Le
+minuteur de 800 ms ne porte aucune identité de base : une marque déposée entre
+la fermeture de l'ancienne base et l'ouverture de la nouvelle s'écrirait dans la
+mauvaise. Le banc force une pose SENTINELLE impossible à confondre
+(987 654 / −456 789 ; un canvas neuf s'ouvre à 0/0 ×1) tant que l'ancienne base
+est ouverte, puis ne touche plus à rien, et lit le meta `camera` de la base
+NEUVE après 1,6 s :
+
+| | ticks dans la fenêtre | meta de la base neuve |
+|---|---|---|
+| **sans le vidage** | 85 | `camera {x: 987654, y: −456789}` ← **la pose de l'ANCIEN** |
+| **avec le vidage** | 86 | `[]` — aucun meta |
+
+**Deux réserves d'honnêteté sur cette preuve.** (1) À TIMING NATUREL la fenêtre
+dure moins d'une milliseconde : une boucle qui tick chaque milliseconde n'y place
+aucune marque et **la fuite ne se produit pas même sans le correctif** (3 tours,
+sentinelle absente des deux côtés). L'A/B ci-dessus a donc été fait sur une
+fenêtre ÉLARGIE de 400 ms, appliquée **aux deux branches** pour que la seule
+différence reste le vidage. Le correctif est prouvé efficace ; son taux de
+morsure réel, lui, n'est pas chiffré. (2) La première version de ce banc était
+FAUSSE et disait « pas de fuite » des deux côtés : elle reposait la sentinelle à
+chaque tour, y compris après la bascule — la caméra y était alors vraiment, donc
+l'écriture était légitime, et la sonde ne séparait pas les deux cas (leçons
+n°85/86). Corrigée en ne posant la sentinelle que tant que l'ancienne base est
+ouverte.
+
+**Ce que le banc a corrigé chez lui, pas dans le code** (leçon n°86, un banc faux
+se lit comme un résultat) : la première version de l'adoption fabriquait son
+décor par `layers.addLayer()` / `setBackground()`, qui **ne marquent rien en
+persistance** — seuls `layerOps.onAdd` et `commitBackgroundColor` le font. Le
+document revenait donc à 1 calque et au fond d'usine, et le banc accusait la
+tranche d'un défaut qui était le sien. Corrigé en passant par le vrai bouton
+`＋` et le vrai œil du fond. Deuxième correction : le store `docs` a un
+`keyPath: 'id'`, donc une entrée **sans** id ou **non-objet** est physiquement
+impossible à écrire (le navigateur jette `DataError`) — les deux branches
+correspondantes du code restent défensives mais **inatteignables par ce store**,
+et c'est dit ici plutôt que présenté comme couvert.

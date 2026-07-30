@@ -9,9 +9,20 @@ import type { LayerGroup, LayerRec } from './layers'
  * pile de calques vit dans meta['layers'] et chaque trait porte son
  * layerId (v:2 ; les v:1 chargés vont au calque du bas). v:3 ajoute `order`
  * (moteur-ordre) : l'empilement ne se déduit plus de l'id.
+ *
+ * VAGUE 7, T4 — MULTI-DOCUMENT. Le schéma ne bouge PAS d'un octet : c'est la
+ * BASE qui se dédouble (une base IndexedDB par document, décision D du plan).
+ * Cette classe apprend donc trois choses, et rien d'autre : ouvrir une base
+ * NOMMÉE, vider sa file débouncée à la demande (`flushNow`), et se fermer
+ * (`close`). Le document actuel garde `BASE_DEFAUT` — il est adopté tel quel,
+ * aucun de ses enregistrements n'est réécrit (leçon n°36 : une réécriture d'ids
+ * en masse a déjà coûté un trait à Reda, et ici il n'y a aucune raison d'en
+ * payer une).
  */
 
-const DB_NAME = 'encre-infinie'
+/** La base du document HISTORIQUE. La Galerie l'adopte telle quelle comme
+ * document n°1 : ce nom est donc une donnée du format, pas un détail. */
+export const BASE_DEFAUT = 'encre-infinie'
 const DB_VERSION = 1
 
 export interface SavedStroke {
@@ -74,9 +85,9 @@ export interface SavedBackground {
   visible: boolean
 }
 
-function openDb(): Promise<IDBDatabase> {
+function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    const req = indexedDB.open(name, DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains('strokes')) db.createObjectStore('strokes', { keyPath: 'id' })
@@ -97,17 +108,63 @@ export class Persistence {
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
+  /** Base OUVERTE (T4). Lue par la Galerie pour refuser de supprimer le
+   * document qu'on est en train de dessiner. */
+  base = BASE_DEFAUT
+  /**
+   * Horodatage de la dernière écriture RÉELLE sur le disque (0 = jamais).
+   *
+   * C'est la seule grandeur du programme qui dise quand la base a changé, et la
+   * Galerie s'en sert pour dater ses entrées : une date prise au moment où la
+   * Galerie écrit son index dirait « modifié quand j'ai regardé », ce qui est
+   * faux et invérifiable (leçon n°78).
+   */
+  lastWriteAt = 0
 
   constructor(private snapshot: (id: number) => SavedStroke | null) {}
 
-  async init(): Promise<{
+  /**
+   * Ouvre `base` et rend tout ce qu'elle contient. Le nom par défaut est celui
+   * du document historique : un appelant qui l'ignore obtient exactement le
+   * comportement d'avant la 7.4, à l'octet près.
+   */
+  async init(base = BASE_DEFAUT): Promise<{
     strokes: SavedStroke[]
     camera: SavedCamera | null
     layers: LayerRec[] | null
     groups: LayerGroup[] | null
     background: SavedBackground | null
   }> {
-    this.db = await openDb()
+    this.db = await openDb(base)
+    this.base = base
+    // La date d'écriture appartient à la BASE, pas à la session : la garder en
+    // changeant de document ferait dater le nouveau des travaux de l'ancien.
+    this.lastWriteAt = 0
+    /**
+     * LES FILES DÉBOUNCÉES SE VIDENT ICI (relevé par la garde de la 7.4).
+     *
+     * Le minuteur de 800 ms ne porte AUCUNE identité de base : ce qu'il finira
+     * par écrire, il l'écrira dans la base courante au moment où il tire. Or
+     * `close()` puis `await init(autre)` laissent une fenêtre d'attente pendant
+     * laquelle le document PRÉCÉDENT est encore à l'écran et vivant — un
+     * `markCamera` du ticker (`main.ts`, sous `camera.dirty`) y déposerait la
+     * pose de l'ANCIEN document, qui s'écrirait 800 ms plus tard dans la base du
+     * NOUVEAU.
+     *
+     * Le vidage est APRÈS l'ouverture, et c'est le point : on jette ce qui a été
+     * marqué PENDANT l'attente. Placé avant, il aurait laissé passer exactement
+     * le cas qu'il vise. Un minuteur armé pendant l'attente devient inoffensif
+     * de lui-même — `flush()` sort tôt sur des files vides.
+     *
+     * La règle est vraie indépendamment du minutage, et c'est ce qui la rend
+     * sûre : ouvrir une base, c'est déclarer que rien de ce qu'on a en mémoire
+     * ne la concerne encore.
+     */
+    this.dirty.clear()
+    this.cameraDirty = null
+    this.layersDirty = null
+    this.groupsDirty = null
+    this.backgroundDirty = null
     const db = this.db
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['strokes', 'meta'], 'readwrite')
@@ -231,7 +288,60 @@ export class Persistence {
     }, 800)
   }
 
-  private flush(): void {
+  /**
+   * ÉCRIT TOUT DE SUITE, et rend la main quand le disque a confirmé (T4).
+   *
+   * C'EST LE PIÈGE DE LA TRANCHE. L'écriture est débouncée de 800 ms — c'est ce
+   * qui la tient hors du chemin chaud — donc, à l'instant où l'on quitte un
+   * document, les 800 dernières millisecondes de dessin ne sont PAS sur le
+   * disque : elles vivent dans `dirty` et dans un `setTimeout` qu'on s'apprête à
+   * rendre inatteignable en fermant la base. Un trait posé juste avant une
+   * bascule disparaîtrait, en silence, exactement comme la leçon n°36.
+   *
+   * La promesse attendue par `close()` est ATTENDUE, pas supposée : la
+   * transaction est réputée terminée à son événement `complete`, et c'est lui
+   * qu'on attend. `db.close()` laisse bien finir les transactions en cours (le
+   * spec le garantit), mais « ça finira » et « c'est fini » ne sont pas la même
+   * affirmation quand la suite consiste à ouvrir une AUTRE base.
+   */
+  flushNow(): Promise<void> {
+    if (this.timer !== null) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    const tx = this.flush()
+    if (tx === null) return Promise.resolve()
+    return new Promise((resolve) => {
+      tx.oncomplete = () => resolve()
+      // Un échec d'écriture ne bloque pas la bascule : il se voit, il ne se
+      // pend pas. L'appelant a déjà pris sa copie .encre — c'est elle le filet,
+      // pas cette promesse.
+      tx.onerror = () => {
+        console.warn('[encre] écriture finale refusée par la base', tx.error)
+        resolve()
+      }
+      tx.onabort = () => resolve()
+    })
+  }
+
+  /**
+   * Ferme la base (T4) — après `flushNow`, jamais à sa place. Une écriture
+   * programmée qui survivrait à la fermeture irait chercher une base qui n'est
+   * plus là : on désarme le minuteur ici aussi, c'est la sortie de cet état
+   * transitoire-là (leçon n°49).
+   */
+  close(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    this.db?.close()
+    this.db = null
+  }
+
+  /** Rend la transaction lancée (ou `null` : rien à écrire), pour que
+   * `flushNow` puisse en attendre la fin. Le chemin débouncé l'ignore. */
+  private flush(): IDBTransaction | null {
     if (
       !this.db ||
       (!this.dirty.size &&
@@ -240,7 +350,8 @@ export class Persistence {
         !this.groupsDirty &&
         !this.backgroundDirty)
     )
-      return
+      return null
+    this.lastWriteAt = Date.now()
     const tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
     const store = tx.objectStore('strokes')
     for (const id of this.dirty) {
@@ -264,5 +375,6 @@ export class Persistence {
       tx.objectStore('meta').put(this.backgroundDirty, 'background')
       this.backgroundDirty = null
     }
+    return tx
   }
 }

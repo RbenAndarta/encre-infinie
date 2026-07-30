@@ -71,6 +71,21 @@ export interface ExportDemande {
   qualite: number
   /** Banc : capturer sans déclencher le téléchargement. */
   telecharger?: boolean
+  /**
+   * Budget de cuisson avant capture, en ms (défaut `DRAIN_MS`). La vignette de
+   * document (7.4) en demande un COURT : elle se refuse plutôt que de faire
+   * attendre une bascule de quatre secondes, et un refus de vignette est sans
+   * gravité — on garde la dernière bonne (leçons n°43/48).
+   */
+  drainMs?: number
+  /**
+   * Capture MUETTE (7.4). Une vignette n'est pas une commande de l'utilisateur :
+   * ses refus se lisent dans la Galerie, jamais dans un bandeau qui parlerait
+   * d'un « export refusé » que personne n'a demandé. Réservé aux appelants
+   * INTERNES — tout ce qui part d'un clic garde sa voix (règle UX de Reda : les
+   * refus s'annoncent, à celui qui a demandé quelque chose).
+   */
+  silencieux?: boolean
 }
 
 export interface ExportPlan {
@@ -343,6 +358,11 @@ export class Exporteur {
   capturer(demande: ExportDemande): ExportBilan {
     const d = this.normaliser(demande)
     const t0 = performance.now()
+    /** Un seul point de parole : `silencieux` ne se teste qu'ici, donc aucun
+     * chemin de refus ne peut l'oublier (leçon n°79 — dériver, pas réénumérer). */
+    const dire = (m: string): void => {
+      if (!d.silencieux) this.hote.toast(m)
+    }
     // L'image précédente part AVANT toute sortie possible : après un refus,
     // `pixel()` doit rendre `null` et pas les pixels de l'export d'avant — une
     // sonde qui répond la même chose dans les deux cas ne les sépare pas
@@ -365,12 +385,12 @@ export class Exporteur {
 
     if (this.hote.gesteActif()) {
       const m = "Terminez le geste avant d'exporter"
-      this.hote.toast(m)
+      dire(m)
       return bilan(m)
     }
     const plan = this.planifier(d)
     if (plan.refus) {
-      this.hote.toast(plan.refus)
+      dire(plan.refus)
       return bilan(plan.refus, plan)
     }
 
@@ -428,7 +448,7 @@ export class Exporteur {
         r.resize(vue.w, vue.h, plan.resolution)
       }
       const tDrain = performance.now()
-      if (!this.sabotageDrain) drain = this.hote.drainer(DRAIN_MS)
+      if (!this.sabotageDrain) drain = this.hote.drainer(d.drainMs ?? DRAIN_MS)
       drainMs = +(performance.now() - tDrain).toFixed(1)
       // CE QUE LE DRAIN N'A PAS FINI FAIT REFUSER — il n'est pas capturé « au
       // mieux ». Une image à moitié montée est indiscernable d'une image juste :
@@ -444,7 +464,7 @@ export class Exporteur {
           drain.reste > 0
             ? `Export refusé : ${nb(drain.reste)} traits n'étaient pas encore cuits après ${nb(drainMs)} ms de cuisson. Une image à moitié montée serait un mensonge — approchez la vue, ou demandez une taille plus petite.`
             : `Export refusé : les tuiles du champ lointain n'ont pas fini de cuire après ${nb(drainMs)} ms. Approchez la vue, ou demandez une taille plus petite.`
-        this.hote.toast(m)
+        dire(m)
         return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
       }
       stack.compose()
@@ -485,7 +505,7 @@ export class Exporteur {
 
     if (echec !== null || canvas === null) {
       const m = `Export impossible : ${echec ?? "le rendu n'a rien produit"} — ${nb(plan.w)} × ${nb(plan.h)} px demandés. Demandez une taille plus petite.`
-      this.hote.toast(m)
+      dire(m)
       return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
     }
 
@@ -515,7 +535,7 @@ export class Exporteur {
     // légitime à cette échelle (leçon n°31) mais il n'est pas exact, et une
     // approximation muette est un mensonge : on la NOMME.
     if (drain.tuiles) {
-      this.hote.toast(
+      dire(
         d.fond
           ? 'Vue dense : image cuite depuis les tuiles du champ lointain — blend modes et écrêtage y sont approximés en Normal'
           : 'Vue dense : les tuiles du champ lointain cuisent le fond dans l’encre — la transparence y est approximative',
@@ -556,6 +576,46 @@ export class Exporteur {
       mime,
       d.format === 'jpeg' ? d.qualite : undefined,
     )
+  }
+
+  /**
+   * VIGNETTE DE DOCUMENT (7.4) — « Tout le dessin » en petit, rendu en dataURL.
+   *
+   * AUCUN second chemin de capture, et c'est tout l'intérêt : la vignette d'un
+   * document est un export réduit, donc elle hérite gratuitement des trois
+   * propriétés que la 7.1 a payées — cadrage sur la bbox d'ENCRE du DOCUMENT et
+   * jamais sur le point de vue (leçons n°43/45 : « les calques se vident quand
+   * je zoome »), drain avant capture (mur n°1 : sinon une zone froide sort à
+   * moitié cuite), et caméra restaurée au bit.
+   *
+   * ELLE A LE DROIT DE RENDRE `null`, et l'appelant a le devoir de garder la
+   * dernière bonne (leçon n°48) : document sans encre, drain non terminé dans
+   * le budget court, allocation refusée. Une vignette absente ne prouve RIEN sur
+   * le contenu d'un document — surtout pas qu'il est vide.
+   *
+   * Le budget de drain est court par construction : une vignette se prend au
+   * moment où l'on quitte un document, et faire attendre quatre secondes pour
+   * une image de 256 px serait un mauvais échange.
+   */
+  vignette(cote = 256, budgetMs = 700, qualite = 0.72): string | null {
+    const bilan = this.capturer({
+      cadre: 'tout',
+      format: 'jpeg',
+      taille: cote,
+      // Opaque, toujours : une vignette se pose sur le fond sombre du panneau,
+      // et une encre noire sur transparent y serait invisible.
+      fond: true,
+      qualite,
+      telecharger: false,
+      drainMs: budgetMs,
+      silencieux: true,
+    })
+    if (!bilan.ok || this.dernier === null) return null
+    const url = this.dernier.toDataURL('image/jpeg', qualite)
+    // L'image plein format ne survit pas à l'appel : on ne garde que la chaîne.
+    // La retenir ferait vivre un canvas par vignette prise dans la session.
+    this.dernier = null
+    return url
   }
 
   /** Sonde de banc : un pixel de la DERNIÈRE image capturée. */
