@@ -115,6 +115,56 @@
 > non dans celle du flottant. C'est une tranche à part entière, avec son propre
 > banc (« ce garde refuse-t-il jamais une coupe fine légitime ? »).
 
+## Tranche 2bis — Le garde anti-redécoupe, en unité d'ENCRE
+
+1. **LE NEUTRE.** Comme aux tranches 1 et 2, re-vérifié après ce diff : les trois
+   empreintes n'ont pas bougé d'un bit, et le geste 3E non plus (mêmes traits,
+   mêmes morceaux, mêmes pixels au repos).
+2. **Découper reste possible, et facile.** Lasso à cheval d'un trait, déplacer :
+   la coupe a lieu. Refais-le avec un trait FIN, puis avec une GROSSE brosse sur
+   une courbe SERRÉE (le geste où le ruban revient sur lui-même). *Les trois cas
+   passent au banc, avec leurs marges : ×19,1 pour un petit bout réel, ×44,9
+   pour une coupe à ras du bord, et **×1,02** pour la grosse brosse sur courbe
+   serrée — c'est la marge la plus fine de tout le banc, note-la.*
+3. **Couper un cheveu.** Essaie de couper un tout petit bout, le plus petit que
+   ta main sache viser, sur un trait ÉPAIS. À un moment, ça ne coupera plus :
+   c'est voulu. En dessous d'un rayon de brosse, le disque posé au point de
+   coupure recouvre déjà entièrement ce qui partirait — la coupe ne changerait
+   pas un pixel. **Est-ce que cette limite tombe là où ta main l'attend ?** Si
+   elle refuse une coupe que tu voulais vraiment, dis-le : le seuil est un
+   rayon, il peut devenir une demi.
+
+> **Divergence assumée — le refus est SILENCIEUX, et c'est sain.** La leçon n°64
+> exige qu'un geste STRUCTUREL signale son succès. Ici c'est l'inverse : le
+> garde n'annule pas une intention de l'utilisateur, il évite une écriture de
+> document qui n'aurait **aucune traduction à l'écran**. Un toast dirait « je
+> viens de ne pas faire quelque chose que tu n'aurais pas vu » — du bruit sur un
+> non-événement. Et le trait n'est pas perdu pour autant : il rejoint la
+> sélection ENTIER, ce que la teinte de la tranche 1 montre clairement. Ce qui
+> remplace le message, c'est une fenêtre d'inspection, `__encre.decoupeGarde()`,
+> qui rend les 16 dernières décisions avec leur marge — parce qu'un garde qu'on
+> ne peut pas interroger est un garde dont on ignore le taux de fuite.
+
+> **RÉSERVE FRANCHE — la fuite est RÉDUITE, pas fermée, et le reste n'est pas ce
+> qu'on croyait.** Le garde d'arc fait exactement ce pour quoi il est écrit : au
+> banc, la majorité des décisions de la passe 2 sont des refus à **arc = 0**
+> (les lamelles sous-pixel), et le compte tombe de **20 → 9** puis **11 → 6**.
+> Mais il ne va pas à 0, et l'autopsie dit pourquoi : les re-découpes qui
+> restent ont des arcs extérieurs de **52 à 179 px de dessin**, contre un seuil
+> de 2,5 — ce ne sont pas des lamelles. Deux faits mesurés cadrent le résidu :
+> (a) les parents re-coupés sont bien des morceaux nés à la passe précédente
+> (9 puis 5, identifiés par id) ; (b) la passe 2 est **bit-identique au pixel**
+> avant et après (`529754f1` → `529754f1`, 85 259 px d'encre) — elle crée 9
+> traits et ne change **pas un pixel**. C'est donc du CHURN de document pur.
+> *Ce que ça change à l'analyse* : découper ne RETIRE jamais rien (le tronçon
+> extérieur devient un morceau, les deux se touchent), donc « invisible » ne
+> prouve rien sur la longueur d'arc, et la bonne question n'est pas « ce qui
+> part est-il visible ? » mais « cette frontière SÉPARE-t-elle quelque chose que
+> la découpe précédente n'avait pas déjà séparé ? ». C'est une question
+> d'IDENTITÉ, pas de géométrie. Le garde d'arc reste utile — il tue une classe
+> réelle et il est gratuit — mais la fermeture demandera de marquer les
+> frontières déjà coupées, pas de mieux régler un seuil.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :

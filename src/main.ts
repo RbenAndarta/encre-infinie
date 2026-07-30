@@ -2429,6 +2429,88 @@ function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
   return runs
 }
 
+/**
+ * LA DÉCOUPE RETIRE-T-ELLE QUELQUE CHOSE DE VISIBLE ? (vague 6, tranche 2bis)
+ *
+ * Le garde historique était `runs.length < 2` : « le clip n'a trouvé aucun
+ * croisement, donc il n'y a rien à couper ». Il fuit, et il fuit par
+ * construction (leçon n°62, remesuré en tranche 2 : rejouer le même lasso à
+ * 100 000 traits créait encore 39 puis 20 puis 11 morceaux). La raison est
+ * qu'un bout de coupure ne retombe pas EXACTEMENT sur le bord en flottant :
+ * dès qu'il dérive au-delà de l'epsilon de `segPolyCrossings` (`t > 1e-7`), un
+ * vrai croisement apparaît, `runs.length` vaut 2, et on rabote une lamelle.
+ *
+ * Élargir l'epsilon ne ferme rien : on déplacerait le seuil sans le supprimer,
+ * et on le déplacerait dans l'unité du FLOTTANT, qui ne dit rien de ce qu'on
+ * voit. On change donc de GRANDEUR : la question n'est plus « le clip a-t-il
+ * trouvé un croisement ? » mais « ce qui part est-il seulement visible ? ».
+ *
+ * Le seuil est **un rayon de brosse de longueur d'arc**, et ce n'est pas un
+ * réglage : c'est une propriété géométrique du ruban. Le tessellateur pose un
+ * disque à CHAQUE sub-point (leçon n°4), donc le disque centré au point de
+ * coupure déborde déjà d'un rayon entier vers l'extérieur. Un tronçon extérieur
+ * plus court que ce rayon est intégralement RECOUVERT par ce disque : le
+ * retirer ne change pas un pixel. C'est exactement la leçon n°65 lue à
+ * l'endroit — « retirer une primitive de bord ne borne pas une forme faite
+ * d'une union de primitives » — au lieu d'être subie.
+ *
+ * Hypothèses NOMMÉES, parce qu'un seuil qui ne les nomme pas est invérifiable
+ * (leçon n°78) :
+ *  - **unité** : `bakeRadius` range le rayon dans le triplet, donc `p[i+2]` est
+ *    dans le MÊME référentiel que `p[i]`/`p[i+1]` — des px de dessin locaux au
+ *    trait. Arc et seuil sont donc comparables sans conversion (leçon n°50) ;
+ *  - **quel rayon** : celui du disque posé AU POINT DE COUPURE, et lui seul —
+ *    c'est ce disque-là qui recouvre le tronçon qu'on retirerait. Un bout qui
+ *    est une VRAIE extrémité du tracé (`capStart`/`capEnd` vrais) ne borne
+ *    rien du tout : son fuseau fait tomber le rayon à zéro. Écrit d'abord avec
+ *    le minimum sur tout le tronçon, ce garde s'est révélé INERTE dès qu'un
+ *    bout de tracé tombait dehors — mesuré au banc : rayon 0, marge infinie,
+ *    sur les deux coupes légitimes. Un seuil qui s'annule est un seuil qui
+ *    n'existe pas ;
+ *  - **par TRONÇON, pas en somme** : la découpe est utile dès qu'UN tronçon
+ *    extérieur retire quelque chose de visible. Sommer laisserait dix lamelles
+ *    invisibles franchir la barre ensemble ;
+ *  - **comparaison stricte** (`>`), pour que le cas dégénéré « arc nul, seuil
+ *    nul » retombe du côté du refus au lieu de passer par `0 >= 0`.
+ *
+ * Ce que le garde NE couvre pas, et c'est assumé : le cas symétrique (un
+ * tronçon INTÉRIEUR minuscule, donc une sélection qui ne prend presque rien).
+ * Il ne participe pas à la fuite — celle-ci rabote toujours par l'extérieur —
+ * et le traiter changerait la sémantique de la sélection, pas celle du garde.
+ */
+function decoupeUtile(runs: ClipRun[]): boolean {
+  let utile = false
+  for (const r of runs) {
+    if (r.inside) continue
+    const p = r.points
+    if (p.length < 6) continue
+    let arc = 0
+    for (let i = 3; i < p.length; i += 3) {
+      arc += Math.hypot(p[i]! - p[i - 3]!, p[i + 1]! - p[i - 2]!)
+    }
+    let seuil = 0
+    if (!r.capStart && p[2]! > seuil) seuil = p[2]!
+    if (!r.capEnd && p[p.length - 1]! > seuil) seuil = p[p.length - 1]!
+    gardeTrace(arc, seuil)
+    if (arc > seuil) utile = true
+  }
+  return utile
+}
+
+/**
+ * Les dernières décisions du garde, pour le banc et pour le gate. Un refus est
+ * SILENCIEUX par nature (voir la divergence écrite dans tests-vague6.md) : sans
+ * cette fenêtre, « le garde a-t-il mordu ? » n'aurait aucune réponse, et un
+ * garde qu'on ne peut pas interroger est un garde dont on ignore le taux de
+ * fuite (leçon n°62). Anneau BORNÉ, rempli au relâché du lasso — une fois par
+ * trait à cheval, jamais par frame.
+ */
+const gardeAnneau: { arc: number; rayon: number; refuse: boolean }[] = []
+function gardeTrace(arc: number, rayon: number): void {
+  if (gardeAnneau.length >= 16) gardeAnneau.shift()
+  gardeAnneau.push({ arc: +arc.toFixed(4), rayon: +rayon.toFixed(4), refuse: !(arc > rayon) })
+}
+
 function selectionCandidates(poly: number[]): StrokeRec[] {
   if (!useChunks) return mounted
   // Mode chunké : pas de liste « mounted » — candidats via l'index spatial
@@ -2549,7 +2631,13 @@ function selectByLasso(poly: number[]): void {
     // d'historique, écriture disque, et bouts coupés repassés en extrémités
     // → changement d'apparence). Sélectionner puis re-sélectionner est un
     // geste courant. Ce garde couvre aussi le cas « aucune suite intérieure ».
-    if (runs.length < 2 || !runs.some((r) => r.inside)) {
+    //
+    // `decoupeUtile` est le MÊME garde exprimé dans la bonne grandeur (tranche
+    // 2bis) : `runs.length < 2` demandait « le clip a-t-il trouvé un
+    // croisement ? », lui demande « ce qui part est-il visible ? ». Le premier
+    // reste devant, parce qu'il est plus rapide et qu'il attrape le cas franc
+    // sans parcourir un seul point.
+    if (runs.length < 2 || !runs.some((r) => r.inside) || !decoupeUtile(runs)) {
       tintSelected(s)
       continue
     }
@@ -6049,6 +6137,13 @@ window.addEventListener('keyup', (e) => {
    * qualifie que le silence).
    */
   teinteSel: (saboter = 0) => teinteSelSelfTest(saboter),
+  /** Les 16 dernières décisions du garde anti-redécoupe (tranche 2bis), en
+   * unité d'ENCRE : longueur d'arc des tronçons extérieurs contre le plus petit
+   * rayon baké qu'ils traversent. `refuse` vrai = la découpe n'aurait rien
+   * retiré de visible, le trait est pris entier. La MARGE (`arc / rayon`) dit à
+   * quelle distance du refus passe une coupe légitime — c'est le chiffre qui
+   * répond à « ce garde refuse-t-il jamais une coupe qu'on voulait ? ». */
+  decoupeGarde: () => gardeAnneau.map((d) => ({ ...d, marge: +(d.arc / d.rayon).toFixed(3) })),
   /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */
