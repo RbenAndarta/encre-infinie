@@ -37,17 +37,14 @@ import { TileField } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
-import {
-  BLENDS_SVG,
-  ecrireSvg,
-  planifierSvg,
-  svgSensSelfTest,
-  type SvgCalque,
-  type SvgInventaire,
-  type SvgPlan,
-  type SvgSource,
-  type SvgTrait,
-} from './svg'
+import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
+import { BLENDS_PDF_CONNUS, ecrirePdf, pdfCercleSelfTest, planifierPdf } from './pdf'
+import type {
+  CalqueVectoriel,
+  InventaireVectoriel,
+  PlanVectoriel,
+  TraitVectoriel,
+} from './vectoriel'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
 import { Tools, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
@@ -11941,7 +11938,7 @@ const exporteur = installExport({
   // mais elles ne sont ici que RÉFÉRENCÉES, jamais appelées, et leur premier
   // appel vient d'un clic. Aucune liaison de module n'est lue avant l'heure
   // (leçon n°11 : le typecheck ne voit pas cette classe de piège).
-  planifier: (cadre) => planSvg(cadre),
+  planifier: (cadre, _fond, format) => (format === 'pdf' ? planPdf(cadre) : planSvg(cadre)),
   /**
    * L'INDICATEUR AVANT LE GEL. La génération est synchrone et bornée par le
    * budget : mesurée à 322 ms pour 15 Mo, elle vaudrait ~1 s au plafond de
@@ -11955,16 +11952,21 @@ const exporteur = installExport({
    * n'est pas dans le chemin pointeur→pixel. Le coût est nommé au dossier ; si
    * l'attente se sent au gate, c'est là qu'on découpera.
    */
-  exporter: (cadre, fond) => {
-    const p = planSvg(cadre)
+  exporter: (cadre, fond, format) => {
+    const pdf = format === 'pdf'
+    const p = pdf ? planPdf(cadre) : planSvg(cadre)
     if (p.refus !== null) {
       toast(p.refus)
       return
     }
-    toast(`Génération du SVG… (≈ ${nTraits(p.traits)})`)
+    toast(`Génération du ${pdf ? 'PDF' : 'SVG'}… (≈ ${nTraits(p.traits)})`)
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        exporterSvg(cadre, fond)
+        if (pdf) {
+          exporterPdf(cadre, fond).catch((err: unknown) => {
+            toast(`Export PDF impossible — ${err instanceof Error ? err.message : String(err)}`)
+          })
+        } else exporterSvg(cadre, fond)
       })
     })
   },
@@ -12462,7 +12464,7 @@ if (persist.enabled) {
  * coordonnée à ~10¹² n'entre donc dans le fichier — un lecteur SVG en f32 les
  * aurait écrasées.
  */
-function sourceSvg(cadre: ExportCadre, fond: boolean): SvgSource | null {
+function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'pdf'): SvgSource | null {
   const echelle = cadre === 'vue' ? camera.zoom : 1
   const deg = cadre === 'vue' ? (camera.angle * 180) / Math.PI : 0
   let w = 0
@@ -12484,13 +12486,13 @@ function sourceSvg(cadre: ExportCadre, fond: boolean): SvgSource | null {
     mapX = (x) => x - b.x0
     mapY = (_x, y) => y - b.y0
   }
-  const calques: SvgCalque[] = []
-  const inv = inventaireSvg(cadre)
+  const calques: CalqueVectoriel[] = []
+  const inv = inventaireVectoriel(cadre, format)
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
     const dedans = strokes.filter((s) => !s.deleted && !s.erase && s.layerId === rec.id)
     dedans.sort((a, b) => a.order - b.order || a.id - b.id)
-    const traits: SvgTrait[] = []
+    const traits: TraitVectoriel[] = []
     for (const s of dedans) {
       if (vue !== null && horsCadre(s, vue)) continue
       const ligne = centerlineFor(s.points, tessOptionsFor(s, echelle))
@@ -12531,10 +12533,16 @@ function horsCadre(s: StrokeRec, vue: [number, number, number, number]): boolean
  * figer l'interface trois dixièmes de seconde (leçon n°74 : lire la grandeur là
  * où elle est gratuite).
  */
-function inventaireSvg(cadre: ExportCadre): SvgInventaire {
+function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): InventaireVectoriel {
   const vue = cadre === 'vue' ? camera.viewWorldBounds() : null
-  const blendsPerdus: SvgInventaire['blendsPerdus'] = []
+  const blendsPerdus: InventaireVectoriel['blendsPerdus'] = []
   const ecretes: string[] = []
+  const opacitesGroupe: string[] = []
+  // Les deux formats connaissent EXACTEMENT les 16 du jeu W3C (mur n°4 : « c'est
+  // le même chiffre pour les deux, ce qui simplifie la règle »). On interroge
+  // quand même le jeu de CHAQUE format plutôt que d'écrire la coïncidence en
+  // dur : le jour où l'un des deux en gagne un, la règle suit toute seule.
+  const connus = format === 'pdf' ? BLENDS_PDF_CONNUS : BLENDS_SVG
   let traits = 0
   let pointsBruts = 0
   let gommes = 0
@@ -12543,9 +12551,15 @@ function inventaireSvg(cadre: ExportCadre): SvgInventaire {
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
     if (rec.clip === true) ecretes.push(`« ${rec.name} »`)
-    if (rec.blend !== 'normal' && !BLENDS_SVG.has(rec.blend)) {
+    if (rec.blend !== 'normal' && !connus.has(rec.blend)) {
       blendsPerdus.push({ nom: rec.name, blend: rec.blend })
     }
+    // L'opacité de CALQUE est une opacité de groupe : les deux formats
+    // l'appliquent différemment de nous. Le SVG a un `opacity` de groupe, qui
+    // est fidèle ; le PDF de périmètre A l'aplatit trait par trait, ce qui
+    // densifie les recouvrements internes. Comptée ici pour les deux, l'appelant
+    // ne l'annonce que là où elle ment.
+    if (format === 'pdf' && rec.opacity < 1) opacitesGroupe.push(`« ${rec.name} »`)
   }
   for (const s of strokes) {
     if (s.deleted || !stack.visibleById(s.layerId)) continue
@@ -12559,13 +12573,82 @@ function inventaireSvg(cadre: ExportCadre): SvgInventaire {
     if (s.alphaLocked) alphaLock++
     if (s.brush.capStart === false || s.brush.capEnd === false) boutsCoupes++
   }
-  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, blendsPerdus }
+  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, blendsPerdus, opacitesGroupe }
 }
 
 /** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
  * changement de réglage, donc jamais pendant qu'on dessine. */
-function planSvg(cadre: ExportCadre): SvgPlan {
-  return planifierSvg(inventaireSvg(cadre))
+function planSvg(cadre: ExportCadre): PlanVectoriel {
+  return planifierSvg(inventaireVectoriel(cadre, 'svg'))
+}
+
+/** Le PDF : même source, même géométrie, même inventaire — une autre syntaxe.
+ * Le devis connaît le CADRE parce que la taille de page en dépend, et que le
+ * chiffre affiché doit dire à quelle définition il grave le dessin. */
+function planPdf(cadre: ExportCadre): PlanVectoriel {
+  const c = cadrePdf(cadre)
+  return planifierPdf(inventaireVectoriel(cadre, 'pdf'), c.w, c.h)
+}
+
+/** Dimensions du cadre, en unités de dessin — la seule chose que le devis PDF
+ * a besoin de savoir de plus que le SVG, et elle est bon marché. */
+function cadrePdf(cadre: ExportCadre): { w: number; h: number } {
+  if (cadre === 'vue') return { w: app.renderer.screen.width, h: app.renderer.screen.height }
+  const b = bboxEncreVisible()
+  return b === null ? { w: 0, h: 0 } : { w: b.x1 - b.x0, h: b.y1 - b.y0 }
+}
+
+/**
+ * L'export PDF. ASYNCHRONE, et pour une seule raison : la compression du flux
+ * (`CompressionStream`) l'est. Rien d'autre n'attend — comme le SVG, il LIT le
+ * document et ne pilote ni la caméra ni le GPU.
+ */
+async function exporterPdf(cadre: ExportCadre, fond: boolean): Promise<{
+  ok: boolean
+  refus: string | null
+  octets: number
+  traits: number
+  ms: number
+  avertissements: string[]
+}> {
+  const t0 = performance.now()
+  const vide = (refus: string): ReturnType<typeof exporterPdf> extends Promise<infer R> ? R : never => ({
+    ok: false, refus, octets: 0, traits: 0, ms: +(performance.now() - t0).toFixed(1), avertissements: [],
+  })
+  if (gestureActive()) {
+    const m = "Terminez le geste avant d'exporter"
+    toast(m)
+    return vide(m)
+  }
+  const src = sourceVectorielle(cadre, fond, 'pdf')
+  if (src === null) {
+    const m = 'Rien à exporter — aucune encre visible dans le document'
+    toast(m)
+    return vide(m)
+  }
+  const plan = planifierPdf(src.inventaire, src.w, src.h)
+  if (plan.refus !== null) {
+    toast(plan.refus)
+    return vide(plan.refus)
+  }
+  const j = new Date()
+  const p = (n: number): string => String(n).padStart(2, '0')
+  const nom = `encre-${j.getFullYear()}-${p(j.getMonth() + 1)}-${p(j.getDate())}.pdf`
+  const octets = await ecrirePdf({
+    w: src.w, h: src.h, fond: src.fond, calques: src.calques,
+    inventaire: src.inventaire, titre: nom, build: __ENCRE_BUILD__,
+  })
+  const ms = +(performance.now() - t0).toFixed(1)
+  const blob = new Blob([octets as BlobPart], { type: 'application/pdf' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nom
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  toast(`${nom} — ${nTraits(plan.traits)}, ${(blob.size / 1048576).toFixed(2).replace('.', ',')} Mo`)
+  for (const av of plan.avertissements) console.warn(`[encre] PDF : ${av}`)
+  return { ok: true, refus: null, octets: blob.size, traits: plan.traits, ms, avertissements: plan.avertissements }
 }
 
 /**
@@ -12594,7 +12677,7 @@ function exporterSvg(cadre: ExportCadre, fond: boolean): {
     toast(m)
     return vide(m)
   }
-  const src = sourceSvg(cadre, fond)
+  const src = sourceVectorielle(cadre, fond, 'svg')
   if (src === null) {
     const m = 'Rien à exporter — aucune encre visible dans le document'
     toast(m)
@@ -13942,13 +14025,38 @@ window.addEventListener('keyup', (e) => {
     return { ...r, texte: r.texte === null ? null : r.texte.length }
   },
   svgTexte: (cadre: ExportCadre = 'tout', fond = true) => {
-    const src = sourceSvg(cadre, fond)
+    const src = sourceVectorielle(cadre, fond, 'svg')
     return src === null ? null : ecrireSvg(src)
   },
   /** Le SENS DE PARCOURS des sous-chemins, mesuré et non raisonné : disque et
    * quad doivent tourner dans le même sens, sinon l'union `nonzero` se creuse
    * un trou à chaque intersection. */
   svgSens: () => svgSensSelfTest(),
+  /**
+   * PDF (vague 7, T7) — le MÊME chemin que le bouton. `pdfOctets` rend le
+   * fichier en base64 pour que le banc le valide EN NODE (offsets de la table
+   * `xref`, longueurs de flux, inflation zlib) sans rien emprunter au module qui
+   * l'a écrit : une structure qui n'est vérifiable que par son auteur n'est pas
+   * vérifiée.
+   */
+  pdfPlan: (cadre: ExportCadre = 'tout') => planPdf(cadre),
+  pdfExporter: (cadre: ExportCadre = 'tout', fond = true) => exporterPdf(cadre, fond),
+  pdfOctets: async (cadre: ExportCadre = 'tout', fond = true) => {
+    const src = sourceVectorielle(cadre, fond, 'pdf')
+    if (src === null) return null
+    const u = await ecrirePdf({
+      w: src.w, h: src.h, fond: src.fond, calques: src.calques,
+      inventaire: src.inventaire, titre: 'banc.pdf', build: __ENCRE_BUILD__,
+    })
+    let bin = ''
+    const PAS = 0x8000
+    for (let i = 0; i < u.length; i += PAS) bin += String.fromCharCode(...u.subarray(i, i + PAS))
+    return { octets: u.length, b64: btoa(bin) }
+  },
+  /** L'approximation du cercle par quatre Béziers, mesurée : si l'écart au
+   * rayon dépassait le dixième de pour-cent, les disques du PDF ne seraient
+   * plus les disques de l'écran. */
+  pdfCercle: (r = 100) => pdfCercleSelfTest(r),
   /** La copie de sécurité prise avant le dernier remplacement : elle doit
    * EXISTER et se ré-importer, sinon le filet est une croyance. */
   encreCopie: () =>

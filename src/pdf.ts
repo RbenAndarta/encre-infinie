@@ -1,0 +1,453 @@
+import type { BlendKind } from './layers'
+import {
+  decimalesPour,
+  emettreContour,
+  nb,
+  num,
+  planifierVectoriel,
+  type CalqueVectoriel,
+  type InventaireVectoriel,
+  type PlanVectoriel,
+} from './vectoriel'
+
+/**
+ * VAGUE 7, TRANCHE 7 — PDF VECTORIEL, PÉRIMÈTRE A (docs/vague7-tranches.md
+ * rangée 7.7). Le chantier que `CLAUDE.md` annonce depuis l'étape 6.
+ *
+ * PÉRIMÈTRE A, tel que le plan le borne : **une page, un cadre, les traits non
+ * gommés en chemins remplis, un alpha constant par trait, les calques aplatis
+ * dans l'ordre**. Le périmètre B — la gomme rendue par géométrie booléenne —
+ * est un mur nommé (n°3, famille Clipper2), pas un oubli.
+ *
+ * ─────────────────────── ÉCRIT À LA MAIN, ET POURQUOI ───────────────────────
+ *
+ * Aucune dépendance : le projet n'en a que deux (Pixi, perfect-freehand) et le
+ * conteneur `.encre` de la 7.2 a déjà été roulé à la main. Un PDF de périmètre A
+ * est un format d'objets numérotés avec une table d'offsets — c'est du travail
+ * d'octets, pas d'algorithme, et la table est justement ce que le banc vérifie.
+ *
+ * ────────────────────── CE QUE LE PDF PARTAGE AVEC LE SVG ────────────────────
+ *
+ * Tout, sauf la syntaxe. Le contour d'un trait, le sens de parcours, le devis
+ * et les avertissements viennent de `vectoriel.ts` — et c'est la condition pour
+ * que les deux fichiers montrent la même image. Ce qui diffère tient en trois
+ * points, tous conséquences du format :
+ *
+ *  1. **Pas d'opérateur d'ARC.** Un disque s'écrit en quatre courbes de Bézier
+ *     cubiques (constante de cercle κ = 0,5522847498), erreur maximale au rayon
+ *     ~0,027 % — invisible, et c'est l'approximation universelle des dessinateurs
+ *     PDF. Le SVG, lui, garde de vrais arcs.
+ *  2. **Y VERS LE HAUT.** L'origine PDF est en bas à gauche. Plutôt que
+ *     d'inverser chaque coordonnée — et de se tromper une fois sur deux —, on
+ *     pose UN retournement en tête du flux : tout ce qui suit s'écrit alors dans
+ *     le même repère que le SVG, matrice de trait comprise.
+ *  3. **La règle non nulle est le DÉFAUT** de l'opérateur `f` (`f*` demanderait
+ *     la règle pair-impair). L'union offerte au rasterizer marche donc telle
+ *     quelle, avec exactement la même condition d'orientation.
+ */
+
+/**
+ * Les 16 modes du jeu W3C, dans l'orthographe du PDF (`/BM`). Ce sont les mêmes
+ * que ceux du SVG — le mur n°4 note que c'est le même chiffre pour les deux
+ * formats, ce qui simplifie la règle : ces 16 passent, les 10 modes maison
+ * retombent en Normal avec leurs calques NOMMÉS.
+ */
+const BLENDS_PDF: Readonly<Partial<Record<BlendKind, string>>> = {
+  multiply: 'Multiply',
+  screen: 'Screen',
+  overlay: 'Overlay',
+  darken: 'Darken',
+  lighten: 'Lighten',
+  'color-dodge': 'ColorDodge',
+  'color-burn': 'ColorBurn',
+  'hard-light': 'HardLight',
+  'soft-light': 'SoftLight',
+  difference: 'Difference',
+  exclusion: 'Exclusion',
+  hue: 'Hue',
+  saturation: 'Saturation',
+  color: 'Color',
+  luminosity: 'Luminosity',
+}
+
+export function blendPdf(b: BlendKind): string | null {
+  return BLENDS_PDF[b] ?? null
+}
+
+/** Le jeu transposable, pour l'inventaire (`normal` compris : il n'a pas
+ * d'entrée `/BM` mais il n'est pas perdu pour autant). */
+export const BLENDS_PDF_CONNUS: ReadonlySet<BlendKind> = new Set<BlendKind>([
+  'normal',
+  ...(Object.keys(BLENDS_PDF) as BlendKind[]),
+])
+
+/**
+ * BUDGET, en octets de FICHIER. 24 Mo — et le chiffre vient d'une mesure, pas
+ * d'une intuition : sur le semis de banc, 100 000 points de tracé produisent
+ * 10,2 Mo de fichier en **2,3 secondes** de génération (§ 7.7 du dossier). 24 Mo
+ * valent donc environ 235 000 points, soit ~5 s d'attente — le point où le prix
+ * cesse d'être une gêne pour devenir un abandon.
+ *
+ * C'EST LE TEMPS QUI BORNE, PAS LA TAILLE, et c'est pour ça que la ligne de
+ * lecture affiche les deux. Le plan tablait sur 40 à 60 Mo pour 100 000 traits ;
+ * mesuré, c'est 127 Mo et une demi-minute — l'estimation du cadrage était
+ * optimiste d'un facteur deux, et le budget est réglé sur la mesure.
+ *
+ * Au-delà : refus chiffré, et on plaide ce que le plan plaide — **un cadre, une
+ * page**, jamais « tout le dessin » par réflexe.
+ */
+const BUDGET_OCTETS = 24 * 1024 * 1024
+
+/**
+ * OCTETS DE FICHIER PAR POINT D'ENTRÉE. MESURÉ au banc sur TROIS documents d'un
+ * facteur 100 d'écart — 101,7 / 101,9 / 101,8 octets par point de la main à
+ * 1 000, 8 000 et 100 000 traits. Une stabilité pareille sur deux ordres de
+ * grandeur est ce qui rend un coefficient utilisable (leçon n°58).
+ *
+ * PREMIÈRE VALEUR ÉCRITE, ET FAUSSE : 88, choisie « au jugé » en comparant la
+ * syntaxe PDF à la syntaxe SVG. Le flux BRUT vaut en réalité ~309 octets par
+ * point et se comprime d'un facteur 3,03 — le devis sous-estimait donc de 3,5×
+ * avant compression, et n'était juste sur le fichier que par accident. Un
+ * facteur de format ne se déduit pas d'un autre format : il se mesure.
+ */
+const OCTETS_PAR_POINT = 102
+
+/** MILLISECONDES DE GÉNÉRATION PAR POINT, mesurées : 2 306 ms pour 100 227
+ * points. C'est le coût que la main SENT, et il est affiché à côté de la taille
+ * — un devis qui ne parle que d'octets tait la moitié du prix. */
+const MS_PAR_POINT = 0.023
+
+/** Constante de cercle : longueur des poignées de Bézier pour approcher un
+ * quart de cercle. `4/3 · (√2 − 1)`. */
+const KAPPA = 0.5522847498307936
+
+/** Côté maximal d'une page PDF, en points (200 pouces). Au-delà, l'unité de
+ * dessin ne peut plus valoir un point : on met le cadre à l'échelle et on
+ * ANNONCE le rapport obtenu, plutôt que d'écrire une page que le format
+ * n'admet pas. */
+const COTE_MAX_PT = 14400
+
+export interface PdfSource {
+  /** Cadre, en unités de dessin (repère à Y vers le bas, comme le SVG). */
+  w: number
+  h: number
+  fond: string | null
+  calques: CalqueVectoriel[]
+  inventaire: InventaireVectoriel
+  /** Ce que le fichier dira de lui-même. */
+  titre: string
+  build: string
+}
+
+// ------------------------------------------------------------------ le devis
+
+export function planifierPdf(inv: InventaireVectoriel, w: number, h: number): PlanVectoriel {
+  const s = echellePage(w, h)
+  const pw = w * s
+  const ph = h * s
+  const dpi = 72 / s
+  const plan = planifierVectoriel(inv, {
+    nom: 'PDF',
+    octetsParPoint: OCTETS_PAR_POINT,
+    budget: BUDGET_OCTETS,
+    // Le chiffre DIT ses hypothèses (leçon n°78) : à quelle échelle la page est
+    // posée, et donc à quelle définition le dessin y est gravé.
+    hypothese:
+      `≈ ${num(inv.pointsBruts * MS_PAR_POINT / 1000, 1)} s de génération. Page ${num(pw, 0)} × ${num(ph, 0)} pt (${num((pw / 72) * 2.54, 1)} × ${num((ph / 72) * 2.54, 1)} cm à ${num(dpi, 0)} dpi). Estimations mesurées au banc à ${OCTETS_PAR_POINT} octets et ${MS_PAR_POINT} ms par point, sur des documents de 1 000 à 100 000 traits.`,
+    sortie: 'Exporte « Vue actuelle » plutôt que tout le dessin — un cadre, une page.',
+  })
+  if (plan.refus === null && s < 1) {
+    plan.avertissements.push(
+      `Cadre plus grand qu'une page PDF (${nb(COTE_MAX_PT)} pt de côté au maximum) : le dessin est mis à l'échelle ${num(s, 4)}, soit ${num(dpi, 0)} dpi.`,
+    )
+  }
+  return plan
+}
+
+/** L'échelle unité de dessin → point. 1 par défaut (72 dpi) ; réduite quand le
+ * cadre dépasse ce qu'une page peut mesurer. */
+function echellePage(w: number, h: number): number {
+  const grand = Math.max(w, h)
+  return grand > COTE_MAX_PT ? COTE_MAX_PT / grand : 1
+}
+
+// ------------------------------------------------------------------- octets
+
+/** Le PDF est un format d'OCTETS : ses offsets se comptent en octets, pas en
+ * caractères, et le flux compressé est binaire. On assemble donc des morceaux
+ * et on tient la longueur au fur et à mesure. */
+class Tampon {
+  private morceaux: Uint8Array[] = []
+  private enc = new TextEncoder()
+  longueur = 0
+
+  texte(s: string): void {
+    this.octets(this.enc.encode(s))
+  }
+
+  octets(u: Uint8Array): void {
+    this.morceaux.push(u)
+    this.longueur += u.length
+  }
+
+  fin(): Uint8Array {
+    const out = new Uint8Array(this.longueur)
+    let o = 0
+    for (const m of this.morceaux) {
+      out.set(m, o)
+      o += m.length
+    }
+    return out
+  }
+}
+
+/** `#rrggbb` → « r g b » en composantes 0..1, l'opérateur `rg` du PDF. */
+function couleurPdf(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return '0 0 0'
+  const v = parseInt(m[1]!, 16)
+  return `${num(((v >> 16) & 255) / 255, 4)} ${num(((v >> 8) & 255) / 255, 4)} ${num((v & 255) / 255, 4)}`
+}
+
+/**
+ * Une chaîne PDF. ASCII pur → littérale `(...)`, parenthèses et antislash
+ * échappés ; sinon → chaîne HEXADÉCIMALE en UTF-16BE précédée de sa marque
+ * d'ordre (`FEFF`), qui est la façon dont le format porte l'Unicode.
+ *
+ * La première version remplaçait tout non-ASCII par `?` : c'était honnête mais
+ * illisible, et pdf.js le montrait noir sur blanc — « Export vectoriel,
+ * p?rim?tre A » dans les propriétés du document. Sur une application dont
+ * toute l'interface est en français, mutiler les accents des métadonnées n'est
+ * pas un compromis, c'est un défaut.
+ */
+function litteral(s: string): string {
+  if (/^[\x20-\x7e]*$/.test(s)) {
+    return `(${s.replace(/[\\()]/g, (c) => `\\${c}`)})`
+  }
+  let hex = 'FEFF'
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!
+    if (cp > 0xffff) {
+      // Hors du plan multilingue de base : paire de substitution, comme
+      // l'exige UTF-16 (un emoji dans un nom de calque, par exemple).
+      const v = cp - 0x10000
+      hex += (0xd800 + (v >> 10)).toString(16).padStart(4, '0').toUpperCase()
+      hex += (0xdc00 + (v & 0x3ff)).toString(16).padStart(4, '0').toUpperCase()
+    } else {
+      hex += cp.toString(16).padStart(4, '0').toUpperCase()
+    }
+  }
+  return `<${hex}>`
+}
+
+// ------------------------------------------------------------ flux de contenu
+
+/**
+ * Le FLUX, c'est-à-dire le dessin. Un seul, pour une seule page.
+ *
+ * `q 1 0 0 -1 0 H cm` en tête : c'est LE retournement de l'axe Y, posé une fois.
+ * Tout ce qui suit — les matrices de trait, les coordonnées de contour — s'écrit
+ * ensuite dans le repère à Y vers le bas du reste du programme, sans conversion
+ * et donc sans occasion de se tromper de sens.
+ */
+function fluxContenu(src: PdfSource, etats: Map<string, string>): string {
+  const s = echellePage(src.w, src.h)
+  const ph = src.h * s
+  const out: string[] = []
+  // Le fond d'abord, dans le repère de la PAGE (avant le retournement) : un
+  // rectangle plein n'a pas de haut ni de bas.
+  if (src.fond !== null) {
+    out.push(`${couleurPdf(src.fond)} rg 0 0 ${num(src.w * s, 3)} ${num(ph, 3)} re f`)
+  }
+  out.push(`q ${num(s, 6)} 0 0 ${num(-s, 6)} 0 ${num(ph, 3)} cm`)
+  for (const c of src.calques) {
+    if (c.traits.length === 0) continue
+    const bm = blendPdf(c.blend)
+    for (const t of c.traits) {
+      const dec = decimalesPour(t.k)
+      // Alpha EFFECTIF : celui du trait multiplié par l'opacité du calque.
+      // Aplatir l'opacité de groupe trait par trait densifie les recouvrements
+      // internes d'un même calque — c'est nommé dans les avertissements, et
+      // c'est la frontière du périmètre A (un groupe de transparence PDF est du
+      // périmètre B).
+      const alpha = Math.max(0, Math.min(1, t.alpha * c.opacite))
+      if (alpha <= 0) continue
+      const cle = `${num(alpha, 4)}|${bm ?? ''}`
+      let nomEtat = etats.get(cle)
+      if (nomEtat === undefined) {
+        nomEtat = `G${etats.size}`
+        etats.set(cle, nomEtat)
+      }
+      const corps: string[] = []
+      emettreContour(t, {
+        disque(cx, cy, r) {
+          // Quatre Béziers. Le sens est celui des angles CROISSANTS du repère
+          // courant (Y vers le bas après le retournement) : le même que celui
+          // des arcs SVG, donc la réorientation des quads reste valable.
+          const o = r * KAPPA
+          corps.push(
+            `${num(cx - r, dec)} ${num(cy, dec)} m`,
+            `${num(cx - r, dec)} ${num(cy + o, dec)} ${num(cx - o, dec)} ${num(cy + r, dec)} ${num(cx, dec)} ${num(cy + r, dec)} c`,
+            `${num(cx + o, dec)} ${num(cy + r, dec)} ${num(cx + r, dec)} ${num(cy + o, dec)} ${num(cx + r, dec)} ${num(cy, dec)} c`,
+            `${num(cx + r, dec)} ${num(cy - o, dec)} ${num(cx + o, dec)} ${num(cy - r, dec)} ${num(cx, dec)} ${num(cy - r, dec)} c`,
+            `${num(cx - o, dec)} ${num(cy - r, dec)} ${num(cx - r, dec)} ${num(cy - o, dec)} ${num(cx - r, dec)} ${num(cy, dec)} c`,
+            'h',
+          )
+        },
+        quad(ax, ay, bx, by, cx, cy, dx, dy) {
+          corps.push(
+            `${num(ax, dec)} ${num(ay, dec)} m`,
+            `${num(bx, dec)} ${num(by, dec)} l`,
+            `${num(cx, dec)} ${num(cy, dec)} l`,
+            `${num(dx, dec)} ${num(dy, dec)} l`,
+            'h',
+          )
+        },
+      })
+      if (corps.length === 0) continue
+      const cosA = Math.cos((t.deg * Math.PI) / 180)
+      const sinA = Math.sin((t.deg * Math.PI) / 180)
+      // `translate · rotate · scale`, aplaties en une matrice — la même que le
+      // `transform` du SVG, dans la même convention (a b c d e f).
+      const a = cosA * t.k
+      const b = sinA * t.k
+      const cc = -sinA * t.k
+      const d = cosA * t.k
+      out.push(
+        `q ${num(a, 8)} ${num(b, 8)} ${num(cc, 8)} ${num(d, 8)} ${num(t.tx, 4)} ${num(t.ty, 4)} cm`,
+        `${couleurPdf(t.couleur)} rg /${nomEtat} gs`,
+        corps.join('\n'),
+        // `f` et non `f*` : la règle NON NULLE est le défaut, et c'est elle qui
+        // transforme l'empilement de sous-chemins en union.
+        'f',
+        'Q',
+      )
+    }
+  }
+  out.push('Q')
+  return out.join('\n')
+}
+
+// ------------------------------------------------------------------ le fichier
+
+async function deflate(u: Uint8Array): Promise<Uint8Array> {
+  // `deflate` et NON `gzip` : `/FlateDecode` attend le format zlib (RFC 1950),
+  // que `CompressionStream('deflate')` produit. `'gzip'` ajouterait un en-tête
+  // de 10 octets que le lecteur PDF refuserait — une erreur silencieuse à
+  // l'écriture, illisible à l'ouverture.
+  const flux = new Blob([u as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))
+  return new Uint8Array(await new Response(flux).arrayBuffer())
+}
+
+/**
+ * Assemble le fichier. Structure minimale et complète : catalogue, arbre de
+ * pages, page, flux de contenu, un état graphique par couple (alpha, fusion),
+ * table d'offsets, bande-annonce.
+ *
+ * La table `xref` est le seul endroit où une erreur ne se voit pas à l'œil et
+ * casse tout : chaque entrée fait EXACTEMENT vingt octets et porte l'offset en
+ * octets de son objet depuis le début du fichier. C'est ce que le banc
+ * revérifie, offset par offset.
+ */
+export async function ecrirePdf(src: PdfSource): Promise<Uint8Array> {
+  const etats = new Map<string, string>()
+  const contenu = fluxContenu(src, etats)
+  const brut = new TextEncoder().encode(contenu)
+  const comprime = await deflate(brut)
+  const s = echellePage(src.w, src.h)
+  const pw = src.w * s
+  const ph = src.h * s
+
+  const plan = planifierPdf(src.inventaire, src.w, src.h)
+  // Ce que le fichier ne peut pas porter est écrit DANS le fichier, en
+  // métadonnée : celui qui le rouvre dans six mois n'aura pas eu le bandeau.
+  const notes = plan.avertissements.length > 0 ? ` — Limites : ${plan.avertissements.join(' ')}` : ''
+
+  const objets: Array<string | { entete: string; flux: Uint8Array }> = []
+  // 1 catalogue, 2 pages, 3 page, 4 contenu, 5 info, puis les états graphiques.
+  const idInfo = 5
+  const idEtat0 = 6
+  const ressourcesGs = [...etats.entries()]
+    .map(([, nom], i) => `/${nom} ${idEtat0 + i} 0 R`)
+    .join(' ')
+  objets.push('<< /Type /Catalog /Pages 2 0 R >>')
+  objets.push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')
+  objets.push(
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(pw, 3)} ${num(ph, 3)}] ` +
+      // GROUPE DE TRANSPARENCE : sans lui, les modes de fusion autres que Normal
+      // sont composés contre un fond indéfini et les lecteurs divergent. Une
+      // seule entrée de dictionnaire, et elle rend `/BM` prévisible.
+      `/Group << /S /Transparency /CS /DeviceRGB >> ` +
+      `/Resources << /ExtGState << ${ressourcesGs} >> >> /Contents 4 0 R >>`,
+  )
+  objets.push({ entete: `<< /Length ${comprime.length} /Filter /FlateDecode >>`, flux: comprime })
+  objets.push(
+    `<< /Producer ${litteral(`Encre Infinie ${src.build}`)} /Creator ${litteral('Encre Infinie')} ` +
+      `/Title ${litteral(src.titre)} /Subject ${litteral(`Export vectoriel, périmètre A${notes}`)} >>`,
+  )
+  for (const [cle, nom] of etats) {
+    const [a, bm] = cle.split('|')
+    const modes = bm ? ` /BM /${bm}` : ''
+    // `CA` (contours) et `ca` (remplissages) ensemble : on ne trace que des
+    // remplissages, mais un état graphique incohérent est un piège pour le
+    // prochain qui ajoutera un contour.
+    objets.push(`<< /Type /ExtGState /CA ${a} /ca ${a}${modes} >> % ${nom}`)
+  }
+
+  const t = new Tampon()
+  // 1.4 : la version qui introduit la transparence (`/ca`, `/BM`). Le commentaire
+  // binaire de la seconde ligne est la convention qui fait traiter le fichier
+  // comme binaire par les outils qui transfèrent en mode texte.
+  t.texte('%PDF-1.4\n')
+  t.octets(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]))
+  const offsets: number[] = []
+  for (let i = 0; i < objets.length; i++) {
+    offsets.push(t.longueur)
+    const o = objets[i]!
+    if (typeof o === 'string') {
+      t.texte(`${i + 1} 0 obj\n${o}\nendobj\n`)
+    } else {
+      t.texte(`${i + 1} 0 obj\n${o.entete}\nstream\n`)
+      t.octets(o.flux)
+      t.texte('\nendstream\nendobj\n')
+    }
+  }
+  const debutXref = t.longueur
+  t.texte(`xref\n0 ${objets.length + 1}\n`)
+  // Vingt octets par entrée, EXACTEMENT — c'est une table à position fixe, et
+  // un octet de trop la décale entièrement.
+  t.texte('0000000000 65535 f \n')
+  for (const off of offsets) {
+    t.texte(`${String(off).padStart(10, '0')} 00000 n \n`)
+  }
+  t.texte(
+    `trailer\n<< /Size ${objets.length + 1} /Root 1 0 R /Info ${idInfo} 0 R >>\nstartxref\n${debutXref}\n%%EOF\n`,
+  )
+  return t.fin()
+}
+
+/**
+ * AUTO-TEST de l'approximation du cercle (leçon n°75 : une garde se prouve).
+ * Échantillonne les quatre Béziers et rend l'écart maximal au rayon — s'il
+ * dépassait le dixième de pour-cent, l'approximation ne serait plus invisible.
+ */
+export function pdfCercleSelfTest(r = 100): { ecartMax: number; relatif: number } {
+  const o = r * KAPPA
+  const arcs: number[][] = [
+    [-r, 0, -r, o, -o, r, 0, r],
+    [0, r, o, r, r, o, r, 0],
+    [r, 0, r, -o, o, -r, 0, -r],
+    [0, -r, -o, -r, -r, -o, -r, 0],
+  ]
+  let ecart = 0
+  for (const a of arcs) {
+    for (let i = 0; i <= 40; i++) {
+      const u = i / 40
+      const v = 1 - u
+      const x = v * v * v * a[0]! + 3 * v * v * u * a[2]! + 3 * v * u * u * a[4]! + u * u * u * a[6]!
+      const y = v * v * v * a[1]! + 3 * v * v * u * a[3]! + 3 * v * u * u * a[5]! + u * u * u * a[7]!
+      ecart = Math.max(ecart, Math.abs(Math.hypot(x, y) - r))
+    }
+  }
+  return { ecartMax: +ecart.toFixed(6), relatif: +(ecart / r).toFixed(8) }
+}

@@ -63,9 +63,16 @@ export type ExportFormat = 'png' | 'jpeg'
  * lui donne. Rien de la géométrie ne remonte ici.
  */
 export interface SvgHooks {
-  planifier(cadre: ExportCadre, fond: boolean): { refus: string | null; lecture: string; avertissements: string[] }
-  exporter(cadre: ExportCadre, fond: boolean): void
+  planifier(
+    cadre: ExportCadre,
+    fond: boolean,
+    format: FormatVectoriel,
+  ): { refus: string | null; lecture: string; avertissements: string[] }
+  exporter(cadre: ExportCadre, fond: boolean, format: FormatVectoriel): void
 }
+
+/** Les formats que le panneau délègue à `main.ts` (7.6 puis 7.7). */
+export type FormatVectoriel = 'svg' | 'pdf'
 
 export interface ExportDemande {
   cadre: ExportCadre
@@ -685,7 +692,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   /** Le format est-il VECTORIEL ? Un seul point de décision, lu par les trois
    * endroits qui en dépendent (les réglages visibles, la lecture, le bouton) :
    * trois tests séparés auraient divergé au premier format ajouté. */
-  const estSvg = (): boolean => formatEl.value === 'svg'
+  const estVectoriel = (): boolean => formatEl.value === 'svg' || formatEl.value === 'pdf'
 
   function demande(): ExportDemande {
     const cadre = cadreEl.value as ExportCadre
@@ -723,7 +730,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   function majLecture(): void {
     const d = demande()
     const jpeg = d.format === 'jpeg'
-    const vectoriel = estSvg()
+    const vectoriel = estVectoriel()
     qualiteLigne.style.display = jpeg ? '' : 'none'
     // La TAILLE est une notion de pixels : un SVG n'en a pas (il a un cadre et
     // des chemins). La cacher vaut mieux que la laisser mentir.
@@ -732,7 +739,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
     if (jpeg) fondEl.checked = true
     qualiteVal.textContent = `${qualiteEl.value} %`
     if (vectoriel) {
-      const p = svg.planifier(d.cadre, d.fond)
+      const p = svg.planifier(d.cadre, d.fond, formatEl.value as FormatVectoriel)
       // Les avertissements des murs n°3 et n°4 se lisent AVANT le clic, dans la
       // même ligne que le devis : jamais un aplatissement muet, et jamais une
       // découverte après coup dans un fichier déjà écrit.
@@ -756,7 +763,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   }
   goEl.addEventListener('click', () => {
     const d = demande()
-    if (estSvg()) svg.exporter(d.cadre, d.fond)
+    if (estVectoriel()) svg.exporter(d.cadre, d.fond, formatEl.value as FormatVectoriel)
     else exporteur.capturer(d)
     majLecture()
   })

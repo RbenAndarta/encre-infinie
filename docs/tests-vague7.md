@@ -176,6 +176,33 @@ section « Tranche 7.6 » plus bas) :
     travail sous la seconde et hors du chemin de dessin. **À juger** : si
     l'attente se sent, c'est là qu'on découpera.
 
+Cinq arbitrages de plus, pris en autonomie à la **tranche 7.7** (détail :
+section « Tranche 7.7 » plus bas) :
+
+31. **Les 16 modes de fusion W3C PASSENT en PDF** (`/BM` d'état graphique), au
+    lieu du « tout Normal » que la rangée 7.7 envisageait. Le plan hésitait
+    entre ses deux passages ; mesuré, `/BM` coûte **une entrée de dictionnaire**
+    et un groupe de transparence sur la page, et pdf.js les relit correctement.
+    Les 10 modes maison retombent en Normal, calques nommés — exactement la même
+    règle qu'en SVG, ce qui évite d'avoir à expliquer deux comportements.
+32. **L'opacité de CALQUE est aplatie trait par trait** en PDF (périmètre A) :
+    là où deux traits d'un même calque à 60 % se recouvrent, le PDF sera plus
+    dense que l'écran. Un groupe de transparence par calque le corrigerait ;
+    c'est du périmètre B. **Annoncé, calques nommés.** Le SVG, lui, n'a pas ce
+    défaut (il a un `opacity` de groupe).
+33. **Une page = un cadre, 1 unité de dessin = 1 point (72 dpi).** Au-delà de
+    14 400 pt (la limite du format), le dessin est mis à l'échelle et la ligne
+    de lecture annonce le dpi obtenu.
+34. **Budget de 24 Mo, réglé sur le TEMPS et pas sur la taille.** Mesuré :
+    100 000 points de tracé = 10,2 Mo en 2,3 s. 24 Mo valent donc ~5 s
+    d'attente. La ligne de lecture affiche **les deux** chiffres. Le plan
+    tablait sur 40-60 Mo pour 100 000 traits ; c'est en réalité 127 Mo et une
+    demi-minute — l'estimation du cadrage était optimiste d'un facteur deux.
+35. **Métadonnées en UTF-16BE.** Les propriétés du document (producteur, titre,
+    limites) portent les accents. La première version les remplaçait par `?` —
+    pdf.js affichait « p?rim?tre », ce qui est un défaut dans une application
+    entièrement en français.
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
@@ -344,6 +371,34 @@ section « Tranche 7.6 » plus bas) :
 - **Le fichier est gros par nature** : ≈ 150 octets par point de la main
   (mesuré). Un document de 8 000 traits fait 15 Mo. C'est le prix d'un contour
   fidèle au disque-par-point ; le budget refuse au-delà de 48 Mo.
+
+**Tranche 7.7 (PDF)** :
+
+- **Périmètre A, et il est borné** : une page, un cadre, les traits non gommés
+  en chemins remplis, un alpha constant par trait, les calques aplatis dans
+  l'ordre. Le périmètre B — la gomme en géométrie booléenne — attend Clipper2.
+- **La gomme n'est pas exportée**, comme en SVG et pour la même raison. Annoncé
+  avant l'export, et écrit dans les métadonnées du fichier.
+- **L'opacité de calque densifie les recouvrements internes** (arbitrage 32).
+- **Un seul cadre, une seule page** : pas de PDF multi-pages (il dépend de 7.5
+  ET de 7.7, cf. les reports du plan), pas de choix de format de page, pas de
+  marges. « Tout le dessin » sur un canvas très étalé donne une page très
+  allongée — c'est fidèle, mais ce n'est pas une page A4.
+- **La génération est synchrone**, avec un bandeau avant : 2,3 s pour 100 000
+  points de tracé. Au plafond du budget, ~5 s. **À juger.**
+- **Pas de texte, pas de polices, pas d'images** : le document n'en contient
+  pas. Le jour où un calque-image arrivera (mur n°5), le PDF devra apprendre
+  les objets image.
+- **`pdfjs-dist` est une dépendance de BANC**, installée dans le scratchpad avec
+  `--no-save`. Le dépôt garde ses deux seules dépendances.
+- **Relevés de garde (observations, pas des défauts)** : (a) en cas de refus
+  pour geste en cours, l'ordre des messages se lit bizarrement — « Génération
+  du PDF… » part AVANT le report de deux frames, puis le refus « Terminez le
+  geste avant d'exporter » arrive par-dessus. Honnête mais inversé ; à
+  reprendre si ça surprend au gate. (b) La preuve d'octet-identité du SVG
+  après factorisation (5 891 octets) vaut pour les formes PRÉSENTES dans le
+  document témoin — un trait à un seul sous-point, un rayon nul ou un bout
+  coupé n'est pas couvert par ce chiffre.
 
 - Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
   au gate : dupliquer un document dont la base a disparu **refuse en le
@@ -871,3 +926,114 @@ remplie à 90 %, que des traits de 28 px ne produisent jamais, et sortait une
 liste vide lue comme un échec ; et le test de re-normalisation s'exécutait à une
 pose lointaine **sans encre**, donc sur un fichier à zéro chemin, où « les
 coordonnées sont petites » est vrai de rien.
+
+## Tranche 7.7 — PDF vectoriel (périmètre A)
+
+**Ce que ça ajoute.** Un quatrième format dans **Actions ▸ Partager** : **PDF
+(vectoriel, 1 page)**. Mêmes cadres, même case de fond, même ligne qui annonce
+le devis et les refus avant le clic. Le fichier est écrit **à la main**, sans
+aucune dépendance nouvelle — comme le `.encre` de la 7.2.
+
+**Périmètre A, et il est borné volontairement** : une page, un cadre, les traits
+non gommés en chemins remplis, un alpha constant par trait, les calques aplatis
+dans l'ordre. La gomme rendue par géométrie booléenne (périmètre B) attend la
+même brique que trois autres chantiers du projet.
+
+1. **Le neutre d'abord.** Sans rien exporter, dessine deux minutes : rien ne doit
+   avoir changé.
+2. **Un export simple.** Trois ou quatre traits, format PDF, Exporter. Ouvre le
+   fichier dans Aperçu, dans Chrome, dans Acrobat si tu l'as : **la même image**,
+   dans le bon sens, et tu peux zoomer sans que ça pixellise.
+3. **Le sens.** C'est le piège classique du PDF (son origine est en bas à
+   gauche, la nôtre en haut). Dessine une forme franchement **asymétrique** —
+   un L, une flèche — et vérifie qu'elle n'est pas retournée.
+4. **Compare au SVG.** Exporte le même cadre dans les deux formats : les deux
+   doivent montrer exactement la même chose. C'est ce que le banc mesure sur les
+   coordonnées ; ton œil verra le reste.
+5. **Les avertissements avant le clic.** Un document avec une gomme, un calque
+   en « Vivid Light », un calque à 60 % d'opacité : la ligne du panneau doit te
+   dire, AVANT que tu cliques, ce qui ne passera pas — et nommer les calques.
+   Ouvre ensuite les **propriétés du document** dans ton lecteur PDF : les mêmes
+   limites y sont écrites, accents compris.
+6. **Les modes de fusion.** Un calque en Multiply doit se composer comme à
+   l'écran dans le lecteur. Un mode maison (Vivid Light, Hard Mix…) sera **plat**
+   — annoncé.
+7. **L'opacité de calque.** Mets un calque à 50 % et fais-y deux traits qui se
+   CROISENT : dans le PDF, le croisement sera plus dense qu'à l'écran (l'opacité
+   est appliquée trait par trait). Dis-moi si ça se voit assez pour gêner.
+8. **Un gros document.** « Tout le dessin » sur un canvas bien rempli : la ligne
+   annonce une taille ET **un temps de génération**. Au-delà de 24 Mo, refus
+   chiffré. Sinon un bandeau « Génération du PDF… » puis le fichier — dis-moi si
+   l'attente se sent.
+
+### Le banc, JOUÉ — les chiffres
+
+**Neutre, trois modes — bit-identique :** `fd9235d8`/`f752cbb1`/7 231 ·
+`add7494`/`4283bb5f`/10 589 · `fd9235d8`/`3fe1a57a`/7 230.
+
+**Non-régression du SVG après la factorisation.** La 7.7 a extrait dans
+`vectoriel.ts` tout ce que les deux formats partagent (contour, sens de
+parcours, devis, avertissements). Le SVG d'un même document ressort **octet pour
+octet identique** — 5 891 octets avant comme après, mêmes chemins, même A/B
+visuel (0 cellule sur 256 hors tolérance).
+
+**Structure PDF, relue EN NODE sans rien emprunter au module qui l'écrit** :
+en-tête `%PDF-1.4`, `%%EOF` final, **zéro erreur de structure**, **6 offsets de
+table `xref` sur 6 tombant exactement sur leur objet**, longueur de flux
+annoncée = longueur réelle (2 081 = 2 081), **inflation zlib réussie** (7 183
+octets en clair), `/Size` cohérent, groupe de transparence présent.
+
+**Équivalence PDF ↔ SVG du même cadre** : même nombre de traits, **mêmes
+matrices de placement** (translations et échelles égales), et **mêmes premiers
+points de contour** (`[-0.1, 0]` des deux côtés, écart < 10⁻⁶). Les deux
+fichiers viennent de la même géométrie, et ça se vérifie plutôt que de se
+promettre.
+
+**L'axe Y, prouvé par un témoin ASYMÉTRIQUE** (une forme en L, barre horizontale
+en bas) : retournement `[1, 0, 0, −1, 0, 312]` présent, les Y du document
+`[6, 306]` deviennent `[306, 6]` dans la page — **l'ordre s'inverse**, et tout
+reste dans la page. Une croix symétrique aurait laissé passer un flip.
+
+**L'approximation du cercle** (le PDF n'a pas d'opérateur d'arc) : quatre
+Béziers, écart maximal au rayon **0,027 %** — mesuré, pas supposé.
+
+**Un vrai lecteur PDF l'ouvre.** pdf.js 6.2.108 (dépendance de banc) : 1 page,
+viewport correct, opérateurs attendus (`constructPath`, `transform`,
+`setFillRGBColor`, `setGState`), et sur le fichier qui porte des limites il lit
+`ca: 0.6` et `BM: multiply` — l'alpha et le mode de fusion sont donc bien reçus
+par un moteur indépendant. **Ce que ça prouve : la syntaxe et la sémantique
+déclarée. Ce que ça ne prouve pas : les pixels.** La fidélité visuelle passe par
+la chaîne PDF ≡ SVG ≡ PNG, chaque maillon mesuré séparément.
+
+**Murs n°3 et n°4, avec contre-preuves** : sans gomme, aucun avertissement de
+gomme ; avec, le message. « Néon » en `vivid-light` est nommé et absent du
+fichier ; « Doux » en `multiply` n'est pas nommé et son `/BM /Multiply` est bien
+écrit. L'opacité de groupe est annoncée séparément.
+
+**Coût, aux trois bouts du domaine** :
+
+| document | devis | génération | fichier | estimation / réel |
+|---|---|---|---|---|
+| 1 000 traits | 0,2 ms | 299 ms | 1,22 Mo | **1,003** |
+| 8 000 traits | 0,7 ms | 2 448 ms | 9,74 Mo | **1,001** |
+| 100 000 traits | 3,9 ms | — | refusé (≈ 122 Mo) | — |
+
+Le flux brut vaut 309 octets par point et se comprime d'un facteur **3,03**,
+stable sur les trois documents.
+
+**Deux défauts trouvés par la mesure, corrigés.** (1) Mon facteur de devis était
+**88 octets par point, choisi au jugé** en comparant la syntaxe PDF à la syntaxe
+SVG : le flux brut en vaut 309 et le fichier 102. Le devis était donc faux de
+3,5× avant compression, et juste sur le fichier par accident. Recalé sur trois
+mesures (101,7 / 101,9 / 101,8 à 1 000, 8 000 et 100 000 traits), il tombe à
+0,3 % d'erreur — et j'ai ajouté le **temps** de génération, qui est le coût que
+la main sent. (2) Les métadonnées sortaient en **`p?rim?tre`** : les chaînes PDF
+non-ASCII demandent de l'UTF-16BE avec marque d'ordre, ce que la première
+version ne faisait pas. pdf.js l'a montré noir sur blanc.
+
+**Deux erreurs trouvées dans le BANC** : la regex qui valide une entrée de table
+`xref` oubliait que les 20 octets réglementaires **incluent le saut de ligne**,
+et déclarait donc les sept entrées malformées ; et une propriété lue sur le
+mauvais objet (`structure.retournement` au lieu de `equivalence.retournement`)
+faisait mourir le banc avant qu'il écrive son JSON — code de sortie vérifié,
+c'est ce qui l'a rattrapé (leçon n°86).

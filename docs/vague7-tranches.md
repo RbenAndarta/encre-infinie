@@ -106,6 +106,31 @@ d'image (VTracer), export vidéo à zoom automatique.
 
 | **7.6** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/svg.ts` (générateur + devis + murs), `src/tessellate.ts` § `centerlineFor`, `src/main.ts` § `sourceSvg` / `inventaireSvg` / `exporterSvg` / `tessOptionsFor(echelle)`, `src/exporter.ts` § `SvgHooks`, `index.html` § format SVG |
 
+| **7.7** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/pdf.ts` (écriture à la main), `src/vectoriel.ts` (extrait de `svg.ts` : contour, sens, devis, murs — partagé), `src/svg.ts` (réduit à sa syntaxe), `src/main.ts` § `sourceVectorielle` / `inventaireVectoriel` / `exporterPdf`, `src/exporter.ts` § `FormatVectoriel`, `index.html` |
+
+Ce que 7.7 a livré, et ce que le banc a prouvé :
+
+- **PDF 1.4 écrit à la main**, sans dépendance : catalogue, arbre de pages,
+  page, flux `FlateDecode` (`CompressionStream('deflate')` — le format zlib que
+  `/FlateDecode` attend, jamais `'gzip'`), états graphiques, table `xref`.
+- **Un seul producteur de contours** pour les deux formats (`vectoriel.ts`), et
+  la non-régression est prouvée : le SVG ressort **octet pour octet identique**
+  après extraction.
+- **L'axe Y par un retournement unique** en tête de flux (`1 0 0 -1 0 H cm`) :
+  tout ce qui suit s'écrit dans le repère du reste du programme. Prouvé par un
+  témoin ASYMÉTRIQUE en L — l'ordre des Y s'inverse, une croix n'aurait rien dit.
+- **Structure validée en Node** : 6 offsets `xref` sur 6, longueur de flux
+  exacte, inflation zlib réussie. **Équivalence PDF ↔ SVG** : mêmes matrices,
+  mêmes premiers points. **pdf.js ouvre le fichier** et lit `ca: 0.6` /
+  `BM: multiply` (dépendance de banc, scratchpad, `--no-save`).
+- **La tension du plan tranchée par la mesure** (arbitrage 31) : `/BM` coûte une
+  entrée de dictionnaire, donc les 16 modes W3C PASSENT ; les 10 maison
+  retombent en Normal avec leurs calques nommés, comme en SVG.
+- **Deux défauts trouvés par la mesure** : le facteur de devis était choisi au
+  jugé (88 contre 309 réels avant compression) — recalé sur trois documents, il
+  tombe à 0,3 % et affiche désormais le TEMPS ; et les métadonnées perdaient les
+  accents faute d'UTF-16BE, ce que pdf.js a montré.
+
 Ce que 7.6 a livré, et ce que le banc a prouvé :
 
 - **Le contour du SVG est CELUI de l'écran** : `centerlineFor` expose les deux
