@@ -791,6 +791,56 @@ let cutEpy = 0
 let cutEnx = 0
 let cutEny = 0
 
+/**
+ * LIGNE CENTRALE LISSÉE + RAYON par sub-point — c'est-à-dire les deux premières
+ * passes de `tessellateStroke`, arrêtées juste avant l'émission des triangles.
+ *
+ * Exposée pour l'export vectoriel (7.6). Le contour d'un SVG doit être LE
+ * contour de l'écran, pas une seconde interprétation du tracé : refaire la
+ * spline ailleurs, c'est la leçon n°59 (figer une grandeur intermédiaire ne
+ * suffit pas — le rayon FINAL dépend du tracé entier) doublée de la n°66 (deux
+ * constructeurs de géométrie divergent au premier correctif appliqué à un seul).
+ * Les deux PASSES sont donc partagées : `buildProfile` et `smoothCenterline`
+ * n'existent qu'en un exemplaire, et c'est ce qui rend le contour identique.
+ *
+ * ⚠️ LEUR MISE EN PLACE, ELLE, EXISTE EN DEUX EXEMPLAIRES — les trois
+ * expressions ci-dessous (`buildProfile`, l'écrêtage de `detail`, le
+ * `smoothCenterline(n, min(20, √detail))`) sont dupliquées entre
+ * `centerlineFor` et `tessellateStroke`. **Les modifier ici sans les modifier
+ * là-bas désynchronise le SVG de l'écran EN SILENCE** : aucun typecheck, aucun
+ * test unitaire ne le verrait, seul un A/B visuel le rattraperait (leçon n°66).
+ * Signalé plutôt qu'extrait : sortir ces lignes du corps de `tessellateStroke`,
+ * qui est sur le chemin pointeur→pixel, coûterait plus cher que le renvoi.
+ *
+ * Rend des COPIES (l'appelant garde le résultat le temps d'écrire un fichier,
+ * alors que les tampons du module sont réutilisés au trait suivant). C'est
+ * acceptable parce qu'aucun appelant n'est sur le chemin pointeur→pixel — et
+ * c'est justement pour ça que la fonction est séparée plutôt qu'un drapeau de
+ * plus dans `tessellateStroke`.
+ *
+ * Ce qu'elle NE porte PAS, et qui est nommé au dossier : les plans de coupe du
+ * tranchage net (`netCut`, T20) s'appliquent en passe 3. Un bout coupé ressort
+ * donc ROND en SVG, comme il l'était avant la T20.
+ */
+export function centerlineFor(
+  rawPoints: number[][] | Float32Array,
+  opts: BrushOptions,
+): { x: Float64Array; y: Float64Array; r: Float64Array } {
+  const n = buildProfile(rawPoints, opts)
+  if (n === 0) return { x: new Float64Array(0), y: new Float64Array(0), r: new Float64Array(0) }
+  const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)))
+  const x = new Float64Array(m)
+  const y = new Float64Array(m)
+  const r = new Float64Array(m)
+  for (let i = 0; i < m; i++) {
+    x[i] = subX[i]!
+    y[i] = subY[i]!
+    r[i] = subR[i]!
+  }
+  return { x, y, r }
+}
+
 export function tessellateStroke(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
@@ -806,6 +856,12 @@ export function tessellateStroke(
   // Cap 20 (et non 8) : à ×100-200 de zoom apparent, le cap à 8 laissait des
   // encoches en dents de scie sur les courbes intérieures (retour Reda,
   // tranche D) — la flèche de corde dépassait le pixel écran.
+  //
+  // ⚠️ CES TROIS EXPRESSIONS (le `buildProfile` ci-dessus, l'écrêtage de
+  // `detail`, ce `smoothCenterline`) existent en DEUX exemplaires depuis la 7.6 :
+  // ici et dans `centerlineFor`, qui alimente l'export SVG. Les modifier d'un
+  // seul côté désynchronise le fichier exporté de ce que montre l'écran, **en
+  // silence** — rien dans le typecheck ne le verrait (leçon n°66).
   const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)))
 
   // Passe 3 — géométrie (borne haute : un disque par point + un quad par segment).

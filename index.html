@@ -2360,9 +2360,13 @@
         <select id="exp-format">
           <option value="png">PNG</option>
           <option value="jpeg">JPEG</option>
+          <!-- VECTORIEL (vague 7, T6) : même panneau, mêmes cadres, même ligne
+               de lecture qui annonce le refus AVANT le clic. Les réglages qui
+               n'ont pas de sens hors du raster (taille, qualité) se cachent. -->
+          <option value="svg">SVG (vectoriel)</option>
         </select>
       </label>
-      <label class="sel-rgl">
+      <label class="sel-rgl" id="exp-taille-ligne">
         <span>Taille</span>
         <select id="exp-taille"></select>
       </label>
@@ -2374,7 +2378,7 @@
         <span>Qualité <b id="exp-qualite-val">92 %</b></span>
         <input id="exp-qualite" type="range" min="50" max="100" step="1" value="92" />
       </label>
-      <p class="sel-rgl-note" id="exp-lecture"></p>
+      <p class="sel-rgl-note" id="exp-lecture" style="white-space: pre-line"></p>
       <button id="exp-go" class="pop-action" title="Rend l'image hors caméra de travail, puis la télécharge">
         Exporter
       </button>

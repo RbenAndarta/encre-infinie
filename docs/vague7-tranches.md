@@ -104,6 +104,33 @@ d'image (VTracer), export vidéo à zoom automatique.
 
 | **7.5** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/reperes.ts` (modèle + prédéfinis + liens + panneau), `src/main.ts` § boucle de rebasage / `installReperes` / `fitToInk(retourPossible)`, `src/persist.ts` (meta `bookmarks`), `src/encre.ts` (champ optionnel + note d'origine), `src/tools.ts` (POPOVERS), `index.html` § `#reperes` |
 
+| **7.6** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/svg.ts` (générateur + devis + murs), `src/tessellate.ts` § `centerlineFor`, `src/main.ts` § `sourceSvg` / `inventaireSvg` / `exporterSvg` / `tessOptionsFor(echelle)`, `src/exporter.ts` § `SvgHooks`, `index.html` § format SVG |
+
+Ce que 7.6 a livré, et ce que le banc a prouvé :
+
+- **Le contour du SVG est CELUI de l'écran** : `centerlineFor` expose les deux
+  mêmes passes que la tessellation GPU (spline + rayon par sub-point). Aucune
+  re-simulation, donc ni la leçon n°59 ni la n°66 ne s'ouvrent.
+- **L'union sans Clipper2** : un `<path>` par trait dont chaque disque et chaque
+  quad est un sous-chemin, `fill-rule="nonzero"`, tous dans le même sens de
+  parcours — réorientation par aire signée, vérifiée par un auto-test
+  (`__encre.svgSens()`) plutôt que par un raisonnement sur le `sweep-flag`.
+- **A/B visuel contre le PNG du même cadre** : 0 cellule sur 256 hors tolérance,
+  écart moyen de couverture 0,23 %, et **écart de couleur 0** sur 12 points
+  intérieurs à l'encre. La tolérance de 6 % par cellule est dérivée de la part
+  de bord antialiasé, pas choisie.
+- **Murs n°3 et n°4 annoncés AVANT le clic** et écrits en commentaire dans le
+  fichier, avec contre-preuves : sans gomme pas d'avertissement de gomme, un
+  calque `soft-light` passe en `mix-blend-mode` sans être nommé, un calque
+  `vivid-light` est nommé et retombe en Normal.
+- **Re-normalisation prouvée avec témoin** : origine monde à 899 999 860, plus
+  grand nombre du fichier 2 000.
+- **Deux défauts trouvés par la mesure de charge, corrigés** : le devis
+  tessellisait tout le document (300 ms sur 100 000 traits, à chaque changement
+  de réglage) — il compte désormais des points de la main, 2,2 ms ; et
+  l'estimation sous-évaluait de 20 % — recalée sur un facteur mesuré aux deux
+  bouts du domaine, elle tombe à 0,3 % d'erreur.
+
 Ce que 7.5 a livré, et ce que le banc a prouvé :
 
 - **Décision A appliquée telle qu'elle était tranchée** : ancrage ABSOLU (centre

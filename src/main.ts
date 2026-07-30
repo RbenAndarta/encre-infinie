@@ -22,6 +22,7 @@ import {
   bakeSelfTest,
   bakeRadius,
   bakedBrush,
+  centerlineFor,
   simplifyBaked,
   type BrushOptions,
   type StrokeGeometry,
@@ -35,7 +36,18 @@ import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
-import { installExport, type ExportDemande } from './exporter'
+import { installExport, type ExportCadre, type ExportDemande } from './exporter'
+import {
+  BLENDS_SVG,
+  ecrireSvg,
+  planifierSvg,
+  svgSensSelfTest,
+  type SvgCalque,
+  type SvgInventaire,
+  type SvgPlan,
+  type SvgSource,
+  type SvgTrait,
+} from './svg'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
 import { Tools, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
@@ -731,11 +743,19 @@ function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSi
   return mesh
 }
 
-function tessOptionsFor(s: StrokeRec): BrushOptions {
+/**
+ * `echelle` (7.6) — l'échelle à laquelle le trait sera VU, en px par unité
+ * monde. C'est `camera.zoom` pour tout ce qui va à l'écran, et l'échelle du
+ * CADRE pour l'export vectoriel, qui n'a pas de caméra. Un paramètre plutôt
+ * qu'un second constructeur d'options : la leçon n°66 dit ce que coûte un
+ * drapeau de géométrie posé dans un constructeur sur deux — l'export
+ * retrouverait, tout seul, l'arrondi que la T20 a supprimé.
+ */
+function tessOptionsFor(s: StrokeRec, echelle = camera.zoom): BrushOptions {
   let mult = 1
-  let detail = Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6)
+  let detail = Math.min(Math.max(echelle / s.drawZoom, 1), 1e6)
   if (s.thicknessLocked) {
-    mult = s.drawZoom / camera.zoom
+    mult = s.drawZoom / echelle
     // `!(mult >= 1e-9)` et non `mult < 1e-9` : la première forme attrape AUSSI
     // NaN, que deux comparaisons `<`/`>` laissent passer intactes (il se
     // propagerait ensuite jusqu'à des sommets NaN, sans la moindre erreur).
@@ -11915,6 +11935,39 @@ const exporteur = installExport({
   drainer: drainerPourCapture,
   repeindre: repeindreApresCapture,
   toast,
+}, {
+  // Le vectoriel (7.6) partage ce panneau. `planSvg` et `exporterSvg` sont
+  // déclarées plus bas : ce sont des DÉCLARATIONS de fonction, donc hoistées —
+  // mais elles ne sont ici que RÉFÉRENCÉES, jamais appelées, et leur premier
+  // appel vient d'un clic. Aucune liaison de module n'est lue avant l'heure
+  // (leçon n°11 : le typecheck ne voit pas cette classe de piège).
+  planifier: (cadre) => planSvg(cadre),
+  /**
+   * L'INDICATEUR AVANT LE GEL. La génération est synchrone et bornée par le
+   * budget : mesurée à 322 ms pour 15 Mo, elle vaudrait ~1 s au plafond de
+   * 48 Mo. « Jamais une frame figée SANS indicateur » (règle UX de Reda) — on
+   * affiche donc le bandeau, on laisse le navigateur PEINDRE une frame, et on
+   * génère seulement ensuite.
+   *
+   * Un `requestAnimationFrame` et non un découpage en tranches : découper la
+   * génération demanderait un générateur repris frame après frame et une barre
+   * de progression réelle, pour un travail qui reste sous la seconde et qui
+   * n'est pas dans le chemin pointeur→pixel. Le coût est nommé au dossier ; si
+   * l'attente se sent au gate, c'est là qu'on découpera.
+   */
+  exporter: (cadre, fond) => {
+    const p = planSvg(cadre)
+    if (p.refus !== null) {
+      toast(p.refus)
+      return
+    }
+    toast(`Génération du SVG… (≈ ${nTraits(p.traits)})`)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        exporterSvg(cadre, fond)
+      })
+    })
+  },
 })
 
 // ——————— FORMAT NATIF .encre (vague 7, T2 écriture / T3 lecture) ———————
@@ -12388,6 +12441,190 @@ if (persist.enabled) {
       ? 'mode banc (?seed=), la persistance est coupée'
       : "la persistance locale n'est pas disponible dans ce navigateur",
   )
+}
+
+// ——————————— EXPORT SVG (vague 7, T6) ———————————
+
+/**
+ * Le document, tel que `svg.ts` a besoin de le voir. Rien du moteur ne franchit
+ * la frontière : ni `StrokeRec`, ni la caméra, ni les champs de chunks — juste
+ * des lignes centrales, des placements et des couleurs.
+ *
+ * DEUX CADRES, les mêmes qu'en 7.1 et par le même chemin (`bboxEncreVisible`
+ * pour « tout le dessin ») : « Ajuster », « exporter en PNG » et « exporter en
+ * SVG » doivent cadrer le même rectangle, sinon l'un ment sur ce que l'autre a
+ * montré.
+ *
+ * LES COORDONNÉES SONT RE-NORMALISÉES PAR CONSTRUCTION, et c'est le point
+ * délicat que le plan nommait : le chemin d'un trait reste en px de DESSIN
+ * (repère local, petits nombres), et son placement monde passe par le
+ * `transform`, dont la translation est relative au coin du cadre. Aucune
+ * coordonnée à ~10¹² n'entre donc dans le fichier — un lecteur SVG en f32 les
+ * aurait écrasées.
+ */
+function sourceSvg(cadre: ExportCadre, fond: boolean): SvgSource | null {
+  const echelle = cadre === 'vue' ? camera.zoom : 1
+  const deg = cadre === 'vue' ? (camera.angle * 180) / Math.PI : 0
+  let w = 0
+  let h = 0
+  let mapX: (x: number, y: number) => number
+  let mapY: (x: number, y: number) => number
+  let vue: [number, number, number, number] | null = null
+  if (cadre === 'vue') {
+    w = app.renderer.screen.width
+    h = app.renderer.screen.height
+    mapX = (x, y) => camera.worldToScreenX(x, y)
+    mapY = (x, y) => camera.worldToScreenY(x, y)
+    vue = camera.viewWorldBounds()
+  } else {
+    const b = bboxEncreVisible()
+    if (!b) return null
+    w = b.x1 - b.x0
+    h = b.y1 - b.y0
+    mapX = (x) => x - b.x0
+    mapY = (_x, y) => y - b.y0
+  }
+  const calques: SvgCalque[] = []
+  const inv = inventaireSvg(cadre)
+  for (const rec of stack.layers()) {
+    if (!stack.visibleById(rec.id)) continue
+    const dedans = strokes.filter((s) => !s.deleted && !s.erase && s.layerId === rec.id)
+    dedans.sort((a, b) => a.order - b.order || a.id - b.id)
+    const traits: SvgTrait[] = []
+    for (const s of dedans) {
+      if (vue !== null && horsCadre(s, vue)) continue
+      const ligne = centerlineFor(s.points, tessOptionsFor(s, echelle))
+      if (ligne.x.length === 0) continue
+      traits.push({
+        x: ligne.x,
+        y: ligne.y,
+        r: ligne.r,
+        tx: mapX(s.originX, s.originY),
+        ty: mapY(s.originX, s.originY),
+        deg,
+        k: echelle / s.drawZoom,
+        couleur: s.color,
+        alpha: s.alpha,
+      })
+    }
+    calques.push({ nom: rec.name, opacite: rec.opacity, blend: rec.blend, traits })
+  }
+  return { w, h, fond: fond ? stack.background.color : null, calques, inventaire: inv }
+}
+
+/** Culling par la bbox d'ENCRE réelle du trait (leçon n°45 : jamais par le
+ * rectangle de rangement). Sur « tout le dessin » le cadre EST la bbox, la
+ * condition ne retire donc rien ; sur « vue actuelle » elle évite d'écrire un
+ * document entier dans un fichier qui n'en montrera qu'un écran. */
+function horsCadre(s: StrokeRec, vue: [number, number, number, number]): boolean {
+  return s.wx1 < vue[0] || s.wx0 > vue[2] || s.wy1 < vue[1] || s.wy0 > vue[3]
+}
+
+/**
+ * L'INVENTAIRE — le devis, et rien d'autre. Il ne tessellise RIEN : il compte
+ * des traits, des points de la main et des drapeaux de calque. C'est ce qui le
+ * rend recalculable à chaque changement de réglage du panneau.
+ *
+ * Mesuré avant cette séparation : le devis passait par `sourceSvg`, donc par
+ * une tessellation complète du document — **300 ms sur 100 000 traits, à chaque
+ * fois qu'on touchait un menu déroulant**. Un chiffre affiché ne vaut pas de
+ * figer l'interface trois dixièmes de seconde (leçon n°74 : lire la grandeur là
+ * où elle est gratuite).
+ */
+function inventaireSvg(cadre: ExportCadre): SvgInventaire {
+  const vue = cadre === 'vue' ? camera.viewWorldBounds() : null
+  const blendsPerdus: SvgInventaire['blendsPerdus'] = []
+  const ecretes: string[] = []
+  let traits = 0
+  let pointsBruts = 0
+  let gommes = 0
+  let alphaLock = 0
+  let boutsCoupes = 0
+  for (const rec of stack.layers()) {
+    if (!stack.visibleById(rec.id)) continue
+    if (rec.clip === true) ecretes.push(`« ${rec.name} »`)
+    if (rec.blend !== 'normal' && !BLENDS_SVG.has(rec.blend)) {
+      blendsPerdus.push({ nom: rec.name, blend: rec.blend })
+    }
+  }
+  for (const s of strokes) {
+    if (s.deleted || !stack.visibleById(s.layerId)) continue
+    if (vue !== null && horsCadre(s, vue)) continue
+    if (s.erase) {
+      gommes++
+      continue
+    }
+    traits++
+    pointsBruts += s.points.length / 3
+    if (s.alphaLocked) alphaLock++
+    if (s.brush.capStart === false || s.brush.capEnd === false) boutsCoupes++
+  }
+  return { traits, pointsBruts, gommes, alphaLock, ecretes, boutsCoupes, blendsPerdus }
+}
+
+/** Le plan SVG pour la ligne de lecture du panneau — calculé à chaque
+ * changement de réglage, donc jamais pendant qu'on dessine. */
+function planSvg(cadre: ExportCadre): SvgPlan {
+  return planifierSvg(inventaireSvg(cadre))
+}
+
+/**
+ * L'export lui-même. Synchrone : la génération est du texte, elle ne pilote NI
+ * la caméra ni le GPU — donc rien à drainer, rien à restaurer, et le mur n°1 de
+ * la 7.1 ne s'applique pas ici (il naît du rendu différé, pas de la géométrie).
+ * Sa durée est mesurée et rendue : si elle se sent, c'est ce chiffre qui le dira.
+ */
+function exporterSvg(cadre: ExportCadre, fond: boolean): {
+  ok: boolean
+  refus: string | null
+  octets: number
+  traits: number
+  points: number
+  ms: number
+  avertissements: string[]
+  texte: string | null
+} {
+  const t0 = performance.now()
+  const vide = (refus: string): ReturnType<typeof exporterSvg> => ({
+    ok: false, refus, octets: 0, traits: 0, points: 0,
+    ms: +(performance.now() - t0).toFixed(1), avertissements: [], texte: null,
+  })
+  if (gestureActive()) {
+    const m = "Terminez le geste avant d'exporter"
+    toast(m)
+    return vide(m)
+  }
+  const src = sourceSvg(cadre, fond)
+  if (src === null) {
+    const m = 'Rien à exporter — aucune encre visible dans le document'
+    toast(m)
+    return vide(m)
+  }
+  const plan = planifierSvg(src.inventaire)
+  if (plan.refus !== null) {
+    toast(plan.refus)
+    return vide(plan.refus)
+  }
+  const texte = ecrireSvg(src)
+  const ms = +(performance.now() - t0).toFixed(1)
+  const j = new Date()
+  const p = (n: number): string => String(n).padStart(2, '0')
+  const nom = `encre-${j.getFullYear()}-${p(j.getMonth() + 1)}-${p(j.getDate())}.svg`
+  const blob = new Blob([texte], { type: 'image/svg+xml' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nom
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  toast(`${nom} — ${nTraits(plan.traits)}, ${(blob.size / 1048576).toFixed(2).replace('.', ',')} Mo`)
+  // Les avertissements ont déjà été lus AVANT le clic (ligne de lecture du
+  // panneau) ; on les répète en console pour qu'ils survivent au bandeau.
+  for (const av of plan.avertissements) console.warn(`[encre] SVG : ${av}`)
+  return {
+    ok: true, refus: null, octets: blob.size, traits: plan.traits, points: plan.points,
+    ms, avertissements: plan.avertissements, texte,
+  }
 }
 
 // ——————————— REPÈRES SPATIAUX (vague 7, T5) ———————————
@@ -13694,6 +13931,24 @@ window.addEventListener('keyup', (e) => {
       reperes: reperesEtat().reperes.map((r) => ({ id: r.id, x: r.x, y: r.y })),
     }
   },
+  /**
+   * SVG (vague 7, T6) — le MÊME chemin que le bouton du panneau. `svgTexte`
+   * rend la chaîne sans télécharger : c'est elle que le banc parse (`DOMParser`)
+   * et rasterise pour la comparer au PNG du même cadre.
+   */
+  svgPlan: (cadre: ExportCadre = 'tout') => planSvg(cadre),
+  svgExporter: (cadre: ExportCadre = 'tout', fond = true) => {
+    const r = exporterSvg(cadre, fond)
+    return { ...r, texte: r.texte === null ? null : r.texte.length }
+  },
+  svgTexte: (cadre: ExportCadre = 'tout', fond = true) => {
+    const src = sourceSvg(cadre, fond)
+    return src === null ? null : ecrireSvg(src)
+  },
+  /** Le SENS DE PARCOURS des sous-chemins, mesuré et non raisonné : disque et
+   * quad doivent tourner dans le même sens, sinon l'union `nonzero` se creuse
+   * un trou à chaque intersection. */
+  svgSens: () => svgSensSelfTest(),
   /** La copie de sécurité prise avant le dernier remplacement : elle doit
    * EXISTER et se ré-importer, sinon le filet est une croyance. */
   encreCopie: () =>

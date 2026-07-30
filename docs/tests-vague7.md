@@ -150,6 +150,32 @@ section « Tranche 7.5 » plus bas) :
     une capture d'écran pilotée PAR REPÈRE (drain + rendu + restauration de
     caméra). Reporté, pas oublié.
 
+Cinq arbitrages de plus, pris en autonomie à la **tranche 7.6** (détail :
+section « Tranche 7.6 » plus bas) :
+
+26. **Le SVG partage le panneau Partager** : c'est un troisième FORMAT à côté de
+    PNG et JPEG, pas un second panneau. Mêmes cadres, même case de fond, même
+    ligne qui annonce le refus avant le clic. Taille et qualité disparaissent —
+    ce sont des notions de pixels.
+27. **L'union des primitives est déléguée au rasterizer** (`fill-rule: nonzero`)
+    au lieu d'être calculée. Notre ruban est l'union d'un disque par point et
+    d'un quad par segment ; la calculer demanderait Clipper2, que le projet n'a
+    pas (mur n°3). Un lecteur SVG conforme rend donc exactement la même forme.
+28. **Le SVG est lisse À L'ÉCHELLE DU CADRE EXPORTÉ.** La finesse de la spline
+    suit le cadre, comme à l'écran. Zoomer très fort DANS le fichier révélera
+    donc la finesse choisie à l'export (les ronds, eux, sont de vrais arcs et
+    restent parfaits). Pour un vecteur destiné à être agrandi : exporte « Vue
+    actuelle » en étant déjà zoomé. **À juger.**
+29. **Budget de 48 Mo, refus chiffré au-delà** — mesuré : 100 000 traits
+    demandent ≈ 179 Mo, refusés en le disant et en proposant les deux sorties
+    (cadre « Vue actuelle », ou PNG).
+30. **Un bandeau AVANT la génération, pas de barre de progression.** La
+    génération est synchrone (322 ms pour 15 Mo, ~1 s au plafond) : on affiche
+    « Génération du SVG… », on laisse le navigateur peindre, puis on génère.
+    Découper en tranches serait un générateur repris frame par frame pour un
+    travail sous la seconde et hors du chemin de dessin. **À juger** : si
+    l'attente se sent, c'est là qu'on découpera.
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
@@ -296,6 +322,28 @@ section « Tranche 7.5 » plus bas) :
   pose du lien), mais si le comportement surprend au gate, c'est ici.
 - **Un dossier vide disparaît** dès qu'on ferme et rouvre le panneau (sauf
   celui qu'on vient de créer, protégé le temps d'y glisser quelque chose).
+
+**Tranche 7.6 (SVG)** :
+
+- **La gomme n'est pas exportée** (mur n°3) : l'encre sort ENTIÈRE. C'est
+  annoncé avant l'export, écrit en commentaire DANS le fichier, et répété en
+  console. La sortie propre demande Clipper2 — la même brique que les booléens
+  de sélection, la découpe partielle et le cutter (une famille de quatre murs
+  pour une seule brique).
+- **10 de nos 26 modes de fusion** n'existent pas en SVG : ils retombent en
+  Normal, avec les calques NOMMÉS. Les 16 du jeu W3C passent tels quels.
+- **Alpha Lock et écrêtage ne sont pas représentés** : ce sont des restrictions
+  de peinture, et en SVG l'encre s'étale partout où sa géométrie va. Annoncés
+  eux aussi.
+- **Un bout de trait DÉCOUPÉ ressort arrondi** : le tranchage net (T20) est une
+  opération de rendu appliquée après la ligne centrale. Annoncé, compté.
+- **Pas de `<defs>`, pas de réutilisation de formes** : chaque trait est un
+  `<path>` complet. C'est ce qui rend le fichier gros ; un dictionnaire de
+  formes ne servirait que si des traits se répétaient, ce qui n'arrive pas en
+  dessin à main levée.
+- **Le fichier est gros par nature** : ≈ 150 octets par point de la main
+  (mesuré). Un document de 8 000 traits fait 15 Mo. C'est le prix d'un contour
+  fidèle au disque-par-point ; le budget refuse au-delà de 48 Mo.
 
 - Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
   au gate : dupliquer un document dont la base a disparu **refuse en le
@@ -724,3 +772,102 @@ trois questions sans réponse évidente : que devient le repère si son trait de
 référence est supprimé ? annulé ? découpé ? **C'est un ressenti, pas une
 mesure** : si tu déplaces une sélection et que tu t'attends à ce que ton repère
 la suive, dis-le et on rouvre la décision A.
+
+## Tranche 7.6 — Export SVG
+
+**Ce que ça ajoute.** Un troisième format dans **Actions ▸ Partager** : à côté
+de PNG et JPEG, **SVG (vectoriel)**. Mêmes cadres (« Vue actuelle » / « Tout le
+dessin »), même case de fond. Les réglages de pixels (taille, qualité)
+disparaissent quand tu choisis SVG — un vecteur n'a pas de résolution.
+
+**Pourquoi c'est presque gratuit chez nous.** Le moteur ne rasterise pas un
+trait, il l'assemble : une ligne centrale lissée et un rayon par point. Le SVG
+n'est donc pas une conversion, c'est une autre façon d'écrire la même chose —
+et le contour du fichier vient EXACTEMENT des mêmes passes que celui de l'écran,
+pas d'une seconde interprétation de ton geste.
+
+1. **Le neutre d'abord.** Sans rien exporter, dessine deux minutes : rien ne doit
+   avoir changé.
+2. **Un export simple.** Trois ou quatre traits, Actions ▸ Partager ▸ SVG ▸
+   Exporter. Ouvre le fichier dans un navigateur : **la même image**. Ouvre-le
+   dans Illustrator ou Inkscape : des chemins remplis, un groupe par calque,
+   et tu peux les sélectionner un par un.
+3. **Compare avec le PNG.** Exporte le MÊME cadre en PNG, ouvre les deux côte à
+   côte : les formes et les couleurs doivent coïncider. C'est ce que le banc
+   mesure, mais ton œil verra ce qu'une sonde ne voit pas.
+4. **Les avertissements avant le clic.** Fais un document avec une gomme, un
+   calque en mode « Vivid Light » et un calque écrêté. Choisis SVG : la ligne du
+   panneau doit te dire, AVANT que tu cliques, ce qui ne passera pas — et
+   **nommer les calques concernés**. Exporte quand même : le fichier contient les
+   mêmes avertissements en commentaire, en clair, en tête.
+5. **La gomme.** C'est la limite la plus visible : ton encre sortira **non
+   gommée**. Regarde si c'est acceptable ou si ça disqualifie le format pour toi.
+6. **Un gros document.** Sur un canvas bien rempli, choisis « Tout le dessin » :
+   la ligne annonce une taille estimée. Si elle dépasse 48 Mo, l'export est
+   **refusé** en te proposant les deux sorties (cadre « Vue actuelle », ou PNG).
+   Sinon, un bandeau « Génération du SVG… » s'affiche, puis le fichier arrive —
+   dis-moi si l'attente se sent.
+7. **Le zoom dans le fichier.** Ouvre un SVG exporté et zoome très fort dedans :
+   les ronds restent parfaits (ce sont de vrais arcs), mais les courbes ont la
+   finesse du cadre que tu as exporté. Pour un vecteur destiné à l'agrandissement,
+   exporte « Vue actuelle » en étant déjà zoomé.
+
+### Le banc, JOUÉ — les chiffres
+
+**Neutre, trois modes — bit-identique :** `fd9235d8`/`f752cbb1`/7 231 ·
+`add7494`/`4283bb5f`/10 589 · `fd9235d8`/`3fe1a57a`/7 230. Zéro erreur.
+
+**Bien formé.** `DOMParser` : zéro `parsererror`, racine `svg`, namespace
+correct, `fill-rule="nonzero"` sur **tous** les chemins, aucun `NaN` ni
+`Infinity`.
+
+**A/B VISUEL contre le PNG du même cadre** (512 px, grille 16 × 16, 8 × 8 sondes
+par cellule) : **0 cellule sur 256 hors tolérance**, écart moyen de couverture
+**0,23 %**, écart max **3,1 %**. La tolérance de 6 % par cellule est justifiée
+par la géométrie : sur une cellule de 32 px traversée par un trait, le bord
+antialiasé pèse ~2 × 32 px sur 1 024, soit 6 % — c'est la part où deux
+rasterizers ont le droit de différer, et rien d'autre. **Couleurs : 12 points
+INTÉRIEURS à l'encre, écart maximum 0 sur les trois canaux** (`[28,28,30]` des
+deux côtés).
+
+**Sens de parcours, mesuré et non raisonné** : aire signée du disque +6,2831,
+du quad +4 — même signe, donc l'union `nonzero` ne se creuse pas. Un
+auto-test (`__encre.svgSens()`) le vérifie dans le code plutôt que dans un
+commentaire.
+
+**Murs n°3 et n°4, avec leurs contre-preuves.** Sans gomme : **aucun**
+avertissement de gomme. Avec un coup de gomme : « Un coup de gomme ne peut pas
+être représenté… ». Calque « Néon » en `vivid-light` : nommé dans
+l'avertissement, absent des attributs du fichier, mais **cité dans le
+commentaire d'en-tête**. Calque « Doux » en `soft-light` : **pas** d'avertissement
+et `style="mix-blend-mode:soft-light"` bien écrit sur son `<g>`.
+
+**Re-normalisation à pose lointaine.** Caméra à (9·10⁸ ; −4·10⁸), un trait posé
+là : son origine monde vaut **899 999 860**, et **le plus grand nombre présent
+n'importe où dans le fichier est 2 000** (les dimensions de l'écran). Le
+placement passe par `translate(500 350)`, le chemin reste en px de dessin.
+
+**Coût, aux deux bouts du domaine** (leçon n°58) :
+
+| document | devis | génération | fichier | estimation / réel |
+|---|---|---|---|---|
+| 8 000 traits, tout le dessin | **0,2 ms** | 324 ms | 15,1 Mo | **0,997** |
+| 100 000 traits, tout le dessin | **2,2 ms** | — | refusé (≈ 179 Mo) | — |
+| 100 000 traits, vue actuelle | 2,2 ms | 27 ms | 0,7 Mo | — |
+
+**Deux défauts trouvés par cette mesure, et corrigés.** (1) Le devis passait par
+la tessellation complète du document : **300 ms sur 100 000 traits, à chaque
+changement de réglage du panneau**. Il compte désormais des points de la main,
+sans tessélliser — 2,2 ms, soit 140 fois moins. (2) L'estimation, basée sur les
+points de contour, **sous-évaluait de 20 %** ; recalée sur les points d'entrée à
+150 octets/point (mesuré à 149,9 et 150,4 sur deux documents d'un ordre de
+grandeur d'écart), elle tombe à **0,3 % d'erreur**.
+
+**Trois erreurs trouvées dans le BANC** avant d'accuser le code (leçon n°86) :
+le premier essai tournait sous `?seed=1`, dont le semis étale la bbox d'encre si
+loin que les traits mesurés n'occupaient plus que 0,4 % de l'image — la sonde de
+couverture ne voyait que du papier ; la sonde de couleur cherchait une CELLULE
+remplie à 90 %, que des traits de 28 px ne produisent jamais, et sortait une
+liste vide lue comme un échec ; et le test de re-normalisation s'exécutait à une
+pose lointaine **sans encre**, donc sur un fichier à zéro chemin, où « les
+coordonnées sont petites » est vrai de rien.

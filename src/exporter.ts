@@ -52,6 +52,21 @@ import { onPopoverChange, togglePopover } from './tools'
 export type ExportCadre = 'vue' | 'tout'
 export type ExportFormat = 'png' | 'jpeg'
 
+/**
+ * LE SVG PARTAGE LE PANNEAU (7.6), il n'en ouvre pas un second — et ce n'est pas
+ * qu'une économie de DOM : le cadre (« Vue actuelle » / « Tout le dessin ») et
+ * le fond sont les MÊMES notions, et la ligne de lecture qui annonce un refus
+ * AVANT le clic est le comportement qu'on veut aussi pour lui. Ce que le raster
+ * ne partage pas — taille, qualité JPEG — se cache quand le format est vectoriel.
+ *
+ * L'exporteur ne sait rien du SVG : il appelle ces deux fonctions, que `main.ts`
+ * lui donne. Rien de la géométrie ne remonte ici.
+ */
+export interface SvgHooks {
+  planifier(cadre: ExportCadre, fond: boolean): { refus: string | null; lecture: string; avertissements: string[] }
+  exporter(cadre: ExportCadre, fond: boolean): void
+}
+
 export interface ExportDemande {
   cadre: ExportCadre
   format: ExportFormat
@@ -647,7 +662,7 @@ const TAILLES_TOUT = [1024, 2048, 4096, 0]
  * l'adresse Procreate (Actions ▸ Partager), et elle est libre : `btn-actions`
  * était désactivé depuis le début du projet.
  */
-export function installExport(hote: ExportHote): Exporteur {
+export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   const exporteur = new Exporteur(hote)
   const el = <T extends HTMLElement>(id: string): T => {
     const e = document.getElementById(id)
@@ -659,12 +674,18 @@ export function installExport(hote: ExportHote): Exporteur {
   const cadreEl = el<HTMLSelectElement>('exp-cadre')
   const formatEl = el<HTMLSelectElement>('exp-format')
   const tailleEl = el<HTMLSelectElement>('exp-taille')
+  const tailleLigne = el<HTMLElement>('exp-taille-ligne')
   const fondEl = el<HTMLInputElement>('exp-fond')
   const qualiteEl = el<HTMLInputElement>('exp-qualite')
   const qualiteVal = el<HTMLElement>('exp-qualite-val')
   const qualiteLigne = el<HTMLElement>('exp-qualite-ligne')
   const lectureEl = el<HTMLElement>('exp-lecture')
   const goEl = el<HTMLButtonElement>('exp-go')
+
+  /** Le format est-il VECTORIEL ? Un seul point de décision, lu par les trois
+   * endroits qui en dépendent (les réglages visibles, la lecture, le bouton) :
+   * trois tests séparés auraient divergé au premier format ajouté. */
+  const estSvg = (): boolean => formatEl.value === 'svg'
 
   function demande(): ExportDemande {
     const cadre = cadreEl.value as ExportCadre
@@ -702,10 +723,24 @@ export function installExport(hote: ExportHote): Exporteur {
   function majLecture(): void {
     const d = demande()
     const jpeg = d.format === 'jpeg'
+    const vectoriel = estSvg()
     qualiteLigne.style.display = jpeg ? '' : 'none'
+    // La TAILLE est une notion de pixels : un SVG n'en a pas (il a un cadre et
+    // des chemins). La cacher vaut mieux que la laisser mentir.
+    tailleLigne.style.display = vectoriel ? 'none' : ''
     fondEl.disabled = jpeg
     if (jpeg) fondEl.checked = true
     qualiteVal.textContent = `${qualiteEl.value} %`
+    if (vectoriel) {
+      const p = svg.planifier(d.cadre, d.fond)
+      // Les avertissements des murs n°3 et n°4 se lisent AVANT le clic, dans la
+      // même ligne que le devis : jamais un aplatissement muet, et jamais une
+      // découverte après coup dans un fichier déjà écrit.
+      lectureEl.textContent =
+        p.avertissements.length > 0 ? `${p.lecture}\n⚠ ${p.avertissements.join('\n⚠ ')}` : p.lecture
+      lectureEl.classList.toggle('refus', p.refus !== null)
+      return
+    }
     const plan = exporteur.planifier(d)
     lectureEl.textContent = plan.lecture
     lectureEl.classList.toggle('refus', plan.refus !== null)
@@ -720,7 +755,9 @@ export function installExport(hote: ExportHote): Exporteur {
     e.addEventListener('change', majLecture)
   }
   goEl.addEventListener('click', () => {
-    exporteur.capturer(demande())
+    const d = demande()
+    if (estSvg()) svg.exporter(d.cadre, d.fond)
+    else exporteur.capturer(d)
     majLecture()
   })
   // Le panneau est réouvert dans un document qui a bougé : fenêtre
