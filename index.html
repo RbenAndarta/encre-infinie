@@ -1755,6 +1755,55 @@
         cursor: crosshair;
         display: block;
       }
+      /* ————— Ajustement de la référence (vague 7, tranche 9) —————
+         Le conteneur ne capte AUCUN pointeur (`pointer-events: none`) : c'est
+         `#refajust-cadre` seul qui en reçoit, et le module filtre encore par la
+         distance aux poignées. Un clic à côté de l'image traverse donc jusqu'au
+         canvas — le mode ne confisque pas l'écran. */
+      #refajust {
+        position: fixed;
+        inset: 0;
+        z-index: 54;
+        display: none;
+        pointer-events: none;
+      }
+      #refajust.ouvert {
+        display: block;
+      }
+      #refajust-cadre {
+        position: absolute;
+        border: 1px dashed var(--accent);
+        pointer-events: auto;
+        cursor: move;
+      }
+      #refajust-barre {
+        position: absolute;
+        left: 50%;
+        top: 14px;
+        transform: translateX(-50%);
+        padding: 6px 12px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--texte-doux);
+        pointer-events: auto;
+      }
+      #refajust-cadre .rp {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        margin: -5px 0 0 -5px;
+        background: var(--accent);
+        border: 1px solid #fff;
+        border-radius: 2px;
+      }
+      #refajust-cadre .nn, #refajust-cadre .no, #refajust-cadre .ne { top: 0; }
+      #refajust-cadre .ss, #refajust-cadre .so, #refajust-cadre .se { top: 100%; }
+      #refajust-cadre .oo, #refajust-cadre .ee { top: 50%; }
+      #refajust-cadre .no, #refajust-cadre .oo, #refajust-cadre .so { left: 0; }
+      #refajust-cadre .ne, #refajust-cadre .ee, #refajust-cadre .se { left: 100%; }
+      #refajust-cadre .nn, #refajust-cadre .ss { left: 50%; }
       /* ————— Région d'export (vague 7, tranche 8) —————
          Le VOILE assombrit ce qui sortira du cadre : c'est l'indicateur de
          l'état (règle UX de Reda), et il montre le cadrage avant l'export.
@@ -2484,6 +2533,36 @@
         Importer un .encre…
       </button>
       <input id="exp-fichier" type="file" accept=".encre" hidden />
+      <!-- IMAGE DE RÉFÉRENCE (vague 7, T9) : elle ne fait PAS partie du
+           document — d'où sa place à part, sous une règle, avec une note qui le
+           dit en toutes lettres. -->
+      <hr class="exp-sep" />
+      <div class="pop-titre">Référence</div>
+      <button id="ref-importer" class="pop-action sobre" title="Afficher une image sous ton dessin pour la décalquer">
+        ▣ Importer une image…
+      </button>
+      <input id="ref-fichier" type="file" accept="image/*" hidden />
+      <div id="ref-controles" style="display: none">
+        <p class="sel-rgl-note" id="ref-nom"></p>
+        <label class="sel-rgl">
+          <span>Opacité</span>
+          <input id="ref-opacite" type="range" min="0" max="100" step="1" value="50" />
+        </label>
+        <label class="sel-rgl">
+          <span>Au-dessus de l’encre</span>
+          <input id="ref-dessus" type="checkbox" />
+        </label>
+        <button id="ref-ajuster" class="pop-action sobre" title="Déplacer et redimensionner l’image (Échap pour sortir)">
+          ⤢ Ajuster la référence
+        </button>
+        <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
+      </div>
+      <p class="sel-rgl-note">
+        Une référence sert à <b>décalquer</b> : elle vit dans le canvas, se zoome
+        avec lui, et n’entre <b>jamais</b> dans un export ni dans une vignette.
+        Elle ne fait pas partie du document — <b>elle ne survit pas à la
+        fermeture</b>, et il faudra la réimporter.
+      </p>
       <p class="sel-rgl-note">
         Le <b>.encre</b> est le format complet : tout ce qui n'est pas dans une
         image (calques, groupes, verrous, ordre d'empilement, caméra) y est. Les
@@ -2492,6 +2571,18 @@
         courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
         un fichier sur ce panneau.
       </p>
+    </div>
+    <!-- AJUSTEMENT DE LA RÉFÉRENCE (vague 7, T9). PAS de voile, contrairement
+         au sélecteur de région : on aligne une image SUR le dessin, il faut donc
+         voir le dessin. Le conteneur ne capte que ce qui touche le cadre — un
+         clic ailleurs traverse. -->
+    <div id="refajust">
+      <div id="refajust-cadre">
+        <i class="rp no"></i><i class="rp nn"></i><i class="rp ne"></i>
+        <i class="rp oo"></i><i class="rp ee"></i>
+        <i class="rp so"></i><i class="rp ss"></i><i class="rp se"></i>
+      </div>
+      <div id="refajust-barre"><span id="refajust-info"></span></div>
     </div>
     <!-- RÉGION D'EXPORT (vague 7, T8) : le cadre tiré à l'écran. DOM pur — un
          `<div>` ne peut pas entrer dans un `renderer.extract`, donc le

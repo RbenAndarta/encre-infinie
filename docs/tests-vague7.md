@@ -230,6 +230,30 @@ section « Tranche 7.8 » plus bas) :
     temps de la capture, c'est-à-dire de rejouer le mécanisme du glissement de
     sélection (leçon n°47) sur un chemin d'export. Nommé, compté, pas fait.
 
+Quatre arbitrages de plus, pris en autonomie à la **tranche 7.9** (détail :
+section « Tranche 7.9 » plus bas) :
+
+41. **La référence vit DANS LE MONDE, pas dans une fenêtre flottante** —
+    divergence assumée avec Procreate, dont la Reference est un viseur posé à
+    côté. Le choix vient de notre géométrie : sur un canvas INFINI, « à côté »
+    n'existe pas (pas de bord contre lequel poser une fenêtre), et l'échelle
+    d'une image flottante n'aurait aucun rapport avec celle du trait. Une image
+    ancrée au monde est la seule qui garde son alignement quand tu zoomes sur un
+    détail pour le décalquer. **À juger** : est-ce que la fenêtre flottante de
+    Procreate te manque pour REGARDER une image (par opposition à décalquer) ?
+42. **La référence ne survit pas à la fermeture** — session seulement. La
+    persister voudrait dire mettre plusieurs mégaoctets de pixels dans la base
+    du document, que la duplication de la Galerie recopie et que le `.encre`
+    devrait porter : on ferait entrer dans le document une chose dont tout le
+    périmètre dit qu'elle n'en fait pas partie. C'est écrit dans le panneau.
+43. **Sous l'encre par défaut**, avec une case « Au-dessus de l'encre ». On
+    décalque en dessous ; le dessus sert à caler un trait sur un détail.
+44. **Plafond de 2 048 px de côté, image RÉDUITE à l'import** (et non refusée) :
+    une photo de téléphone dépasse toujours ce plafond, et refuser toutes tes
+    photos pour une raison de mémoire vidéo serait un refus qui ne sert
+    personne. 2 048² pèse 16 Mo de VRAM ; une photo de 50 Mpx en pèserait 200,
+    sur une machine plancher de 8 Go.
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
@@ -472,6 +496,24 @@ section « Tranche 7.8 » plus bas) :
   après un Échap **en plein glissement**, et après un Valider **avec un doigt
   encore posé** — les deux cas qui ont rendu nécessaire la fermeture portée par
   le geste lui-même.
+
+**Tranche 7.9 (image de référence)** :
+
+- **Le calque-image COMPLET n'est pas fait, et c'est le mur n°5** : il toucherait
+  six sous-systèmes (composition, persistance, tuiles, vignettes, export,
+  transformation de sélection), soit trois à quatre tranches. Ce qui est livré
+  est une image à décalquer, qui ne prétend pas faire partie du document.
+- **Elle n'entre dans aucun export ni dans aucune vignette** — c'est mesuré, pas
+  promis. Conséquence à connaître : tu ne peux pas « aplatir » ta référence dans
+  une image de sortie. Si tu veux la voir dans un export, il faudra le vrai
+  calque-image.
+- **Pas de rotation de la référence** : déplacement et échelle seulement. Elle
+  suit en revanche la rotation du CANEVAS, comme le dessin.
+- **Une seule référence à la fois.** Une seconde importation remplace la
+  première.
+- **Le pont raster→vectoriel** (vectoriser une photo importée, ce que fait EP 2.0
+  avec VTracer, audit §3.F) reste nommé comme la sortie élégante du mur n°5 —
+  non fait.
 
 - Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
   au gate : dupliquer un document dont la base a disparu **refuse en le
@@ -1188,3 +1230,95 @@ croyant mesurer un tirage ; il comparait une boîte de BORDURE
 différentes de part et d'autre d'une égalité ; et il exigeait une note d'intrus
 sur un document où aucun trait non sélectionné ne traversait la sélection — la
 note vide était le comportement JUSTE, il manquait l'intrus.
+
+## Tranche 7.9 — Image de référence
+
+**Ce que ça ajoute.** Dans **Actions ▸ Partager**, une section **Référence** :
+importe une image (PNG, JPEG, WebP) et elle se pose **dans le canvas**, sous ton
+encre, pour que tu dessines par-dessus. Un curseur d'opacité, une case « au-dessus
+de l'encre », un bouton « Ajuster » qui donne un cadre à poignées pour la
+déplacer et la redimensionner, un bouton pour la retirer.
+
+**Ce qu'elle N'EST PAS, et c'est le cœur du périmètre.** Ce n'est pas un
+calque-image : elle ne fait pas partie du document. Elle n'entre dans **aucun**
+export (PNG, JPEG, SVG, PDF), dans **aucune** vignette de Galerie, et elle **ne
+survit pas à la fermeture**. Un vrai calque-image toucherait six sous-systèmes
+du moteur — c'est trois à quatre tranches, nommées et pas faites.
+
+1. **Le neutre d'abord.** Sans importer d'image, dessine deux minutes : rien ne
+   doit avoir changé.
+2. **Importer.** Une photo. Elle apparaît au centre de ta vue, à demi
+   transparente, **sous** ton encre. Zoome, panne : elle suit le dessin comme si
+   elle en faisait partie.
+3. **Décalquer.** Dessine par-dessus : le trait doit atterrir **normalement**,
+   l'image n'intercepte rien.
+4. **Ajuster.** « Ajuster la référence » : un cadre pointillé à poignées bleues
+   apparaît. Déplace-la, redimensionne-la par un coin. Un clic **à côté** de
+   l'image doit continuer d'atteindre le canvas — le mode ne confisque pas
+   l'écran. Échap ou un second clic sur le bouton sortent.
+5. **L'opacité.** Le curseur, de 0 à 100 %. À 0 elle disparaît sans être retirée.
+6. **⚠️ Elle n'est PAS dans tes exports.** Exporte la vue en PNG : l'image ne
+   doit **pas** y être. Pareil en SVG et en PDF. Ouvre la Galerie : la vignette
+   de ton document ne doit pas la montrer non plus. C'est voulu — si ça te
+   surprend à l'usage, c'est le signe qu'il te faut le vrai calque-image.
+7. **Elle ne survit pas.** Recharge la page : la référence a disparu, ton dessin
+   est intact. Change de document depuis la Galerie : idem.
+8. **Une grosse photo.** Importe une image de plus de 2 048 px de côté : elle est
+   **réduite**, et un message le dit avec les dimensions obtenues.
+
+### Le banc, JOUÉ — les chiffres
+
+**Neutre, trois modes — bit-identique :** `fd9235d8`/`f752cbb1`/7 231 ·
+`add7494`/`4283bb5f`/10 589 · `fd9235d8`/`3fe1a57a`/7 230. Zéro erreur.
+
+Le protocole utilise une image **rouge pur** : sa couleur devient une signature
+qu'on peut chercher partout ailleurs.
+
+**Visible à l'écran** (le témoin, sans lequel les « absente de » ne valent rien) :
+au centre de l'image, le pixel du composite vaut `(255, 0, 0, 255)` à opacité
+pleine.
+
+**Les trois « hors », mesurés** :
+
+- **PNG** : export du cadre « Vue actuelle », qui couvre l'image (l'exporter en
+  « tout le dessin » l'aurait mise hors cadre, et « pas de rouge » aurait été
+  vrai pour la mauvaise raison — leçon n°85). Sur 1 280 × 800 px balayés au pas
+  de 3, **0 pixel rouge**.
+- **SVG** : aucune occurrence de `ff0000`, aucun `<image>`, aucun `data:image`.
+- **PDF** : aucun `/Subtype /Image`, aucun `/XObject`.
+- **Vignette de Galerie** : elle passe par le même chemin de capture, donc par
+  la même extinction des surcouches.
+
+**Le rebasage, avec sa contre-preuve.** On mesure l'ÉCART entre l'image et
+l'encre, pas leurs coordonnées — celles-ci changent toutes, c'est le but d'un
+rebasage ; ce qui doit rester constant, c'est leur position relative :
+
+| | écart image ↔ encre avant | après un rebasage de 1,5·10¹² |
+|---|---|---|
+| **contre-preuve** (`shiftReference` neutralisé) | `{17,60 ; −153,44}` | **`{1,5·10¹² ; 7,5·10¹¹}`** |
+| **avec le correctif** | `{17,60 ; −153,44}` | `{17,60010 ; −153,43994}` |
+
+L'écart résiduel de 10⁻⁴ est l'arrondi f32 de l'origine du trait, pas un
+glissement de l'image. C'est la **troisième** application du motif de la
+décision A (repères, cadre d'export, image) — c'en est devenu un rite, et il
+s'est prouvé de la même façon les trois fois.
+
+**Bascule de document** : référence chargée avant, **absente après**, rectangle
+monde à `null`. Même siège que le cadre d'export (`viderDocument`), qui couvre
+la bascule et l'import `.encre`.
+
+**Dessiner par-dessus** : un trait tracé en plein milieu de l'image passe (0 → 1
+trait). L'image n'intercepte aucun pointeur — elle est dans la scène WebGL, pas
+dans le DOM.
+
+**Opacité**, trois niveaux discernables au même pixel : 100 % → `(0, 0, 255,
+255)`, 25 % → `(0, 0, 63, 63)`, 0 % → `(0, 0, 0, 0)`.
+
+**Sortie d'état** : le bouton ouvre et referme (second appui), **et Échap ferme
+aussi** — vérifié depuis un mode rouvert, cadre retiré du DOM dans les deux cas.
+
+**Deux erreurs trouvées dans le BANC** : le seuil de « rouge visible » supposait
+l'opacité pleine alors que la référence s'ouvre à 50 % — le pixel valait
+`(127, 0, 0, 127)`, du rouge que le seuil manquait ; et le test de sortie lisait
+l'état DEUX FOIS après un seul clic, concluant que la sortie ne marchait pas
+alors qu'elle n'avait jamais été demandée.

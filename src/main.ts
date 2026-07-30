@@ -90,6 +90,20 @@ import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './region'
 import {
+  ajustementActif,
+  chargerReference,
+  fermerAjustement,
+  installReference,
+  layoutAjustement,
+  layoutReference,
+  oublierReference,
+  referenceConteneur,
+  referenceEtat,
+  referencePoserRect,
+  setOpaciteReference,
+  shiftReference,
+} from './reference'
+import {
   appliquerHash,
   chargerReperes,
   etatReperes,
@@ -11497,12 +11511,26 @@ app.ticker.add(() => {
       regionExport.y0 -= shift.dy
       regionExport.y1 -= shift.dy
     }
+    // L'IMAGE DE RÉFÉRENCE (7.9) — troisième détenteur de coordonnées monde de
+    // la vague, après les repères et le cadre d'export. Le motif est devenu un
+    // rite, et c'est tant mieux : hors de cette boucle, la référence glisserait
+    // sous le dessin après un rebasage, sans que rien ne le signale.
+    shiftReference(shift.dx, shift.dy)
   }
   const t1 = performance.now()
   if (camera.dirty) {
     refreshVisible()
     layoutMounted()
     layoutPreview() // meshes d'aperçu d'une découpe en attente (hors `mounted`)
+    // L'image de RÉFÉRENCE se pose comme un mesh : ce qui suit la caméra se
+    // layoute à chaque frame OÙ LA CAMÉRA A BOUGÉ — c'est-à-dire ici, dans ce
+    // bloc `camera.dirty`, et nulle part ailleurs. L'inertie du pan bouge la
+    // caméra sans le moindre événement pendant ~90 ms après le lâcher, et ce
+    // drapeau est le seul signal qui la couvre (leçon n°9). Les deux appels
+    // sortent en une comparaison quand il n'y a pas de référence — c'est-à-dire
+    // toujours, pendant qu'on dessine.
+    layoutReference()
+    layoutAjustement()
     camera.dirty = false
     /**
      * SUIVRE UN LIEN N'ÉCRASE PAS LA POSE DU DOCUMENT (7.5). Un `#hash` place la
@@ -11793,8 +11821,15 @@ function viderFileMontage(fin: number): boolean {
  * suppose pas. */
 let surcouchesMemo: boolean[] | null = null
 
+/**
+ * `referenceConteneur()` figure dans cette liste depuis la 7.9, et c'est ce qui
+ * rend « hors export » VRAI plutôt que promis : la capture éteint déjà les
+ * surcouches, on n'invente donc pas un second mécanisme pour l'image. Elle est
+ * une surcouche au sens exact du mot — elle montre quelque chose qui n'est pas
+ * le document.
+ */
 function surcouchesVisibles(v: boolean): void {
-  const gfx = [selGfx, lassoGfx, cutGfx, eraserGfx]
+  const gfx = [selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
   if (!v) {
     surcouchesMemo = gfx.map((g) => g.visible)
     for (const g of gfx) g.visible = false
@@ -12185,6 +12220,11 @@ function viderDocument(): number[] {
    * région est simplement arrivée par une autre tranche.
    */
   regionExport = null
+  // L'image de RÉFÉRENCE aussi (7.9) : posée sur le dessin qu'on quitte, elle
+  // n'a rien à faire sur celui qui arrive — et ses coordonnées y désigneraient
+  // un endroit arbitraire (origines flottantes indépendantes). Même siège que
+  // la région, pour la même raison : il couvre la bascule ET l'import `.encre`.
+  oublierReference()
   return anciensIds
 }
 
@@ -12591,6 +12631,47 @@ installRegion({
 function nb2(v: number): string {
   return Math.round(v).toLocaleString('fr-FR')
 }
+
+// ——————————— IMAGE DE RÉFÉRENCE (vague 7, T9) ———————————
+
+/**
+ * La référence est montée DANS LA SCÈNE, entre les tuiles et les calques par
+ * défaut — donc sous l'encre, ce qui est la position d'une image qu'on
+ * décalque. `dessus` la remonte au-dessus de tout, pour les cas où l'on veut
+ * caler un trait sur un détail plutôt que l'inverse.
+ *
+ * Elle n'est enfant d'AUCUN `sc.root` de calque, et c'est ce qui la tient hors
+ * du composite : `LayerStack.compose` ne compose que ses propres scènes.
+ */
+installReference({
+  monter: (conteneur, dessus) => {
+    conteneur.removeFromParent()
+    if (dessus) app.stage.addChild(conteneur)
+    else app.stage.addChildAt(conteneur, app.stage.getChildIndex(stack.host))
+  },
+  /** Posée dans la VUE courante, aux deux tiers, en gardant ses proportions :
+   * l'utilisateur voit son image tout de suite, sans avoir à la chercher. */
+  poseInitiale: (w, h) => {
+    const [wx0, wy0] = camera.screenToWorld(camera.viewW * 0.5, camera.viewH * 0.5)
+    const largeurMonde = ((camera.viewW * 0.66) / camera.zoom) * 1
+    const hauteurMonde = (largeurMonde * h) / w
+    return {
+      x0: wx0 - largeurMonde / 2,
+      y0: wy0 - hauteurMonde / 2,
+      x1: wx0 + largeurMonde / 2,
+      y1: wy0 + hauteurMonde / 2,
+    }
+  },
+  versEcran: (x, y) => [camera.worldToScreenX(x, y), camera.worldToScreenY(x, y)],
+  versMonde: (px, py) => camera.screenToWorld(px, py),
+  zoom: () => camera.zoom,
+  angle: () => camera.angle,
+  gesteActif: gestureActive,
+  toast,
+  repeindre: () => {
+    camera.dirty = true
+  },
+})
 
 // ——————————— EXPORT SVG (vague 7, T6) ———————————
 
@@ -13406,6 +13487,12 @@ window.addEventListener('keydown', (e) => {
     // qu'il recouvre tout l'écran, y compris eux.
     if (fermerRegion()) {
       toast('Choix de région abandonné')
+      return
+    }
+    // L'AJUSTEMENT de la référence (7.9) : même règle que le mode région — un
+    // état modal se referme avant que la touche n'aille toucher au document.
+    if (fermerAjustement()) {
+      toast('Ajustement de la référence terminé')
       return
     }
     if (closeQuick()) return
@@ -14244,6 +14331,22 @@ window.addEventListener('keyup', (e) => {
     monde: regionExport === null ? null : { ...regionExport },
   }),
   regionOuvrir: () => ouvrirRegion(),
+  /**
+   * RÉFÉRENCE (vague 7, T9). `reference()` est une LECTURE d'état ; le
+   * chargement passe par le MÊME chemin que le bouton (un `File`, comme le
+   * sélecteur en produit un).
+   */
+  reference: () => referenceEtat(),
+  referenceAjuste: () => ajustementActif(),
+  referenceOublier: () => oublierReference(),
+  /** Charge par le MÊME chemin que le sélecteur de fichier : celui-ci produit
+   * un `File`, le banc en fabrique un — aucun second chemin d'import. */
+  referenceCharger: (f: File) => chargerReference(f),
+  referenceOpacite: (v: number) => setOpaciteReference(v),
+  /** FENÊTRE DE BANC : pose le rectangle monde directement. Le geste réel est
+   * le mode d'ajustement ; ceci sert à placer la référence à un endroit CHOISI
+   * pour qu'une sonde tombe dessus, sans dépendre de la vue courante. */
+  referencePoser: (r: { x0: number; y0: number; x1: number; y1: number }) => referencePoserRect(r),
   regionFermer: () => fermerRegion(),
   /** Le rectangle MONDE d'un cadre, tel que l'exporteur le verra — c'est la
    * grandeur qui doit être la même pour le PNG et pour le SVG. */

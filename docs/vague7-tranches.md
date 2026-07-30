@@ -110,6 +110,26 @@ d'image (VTracer), export vidéo à zoom automatique.
 
 | **7.8** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/region.ts` (sélecteur DOM), `src/exporter.ts` (cadres `region`/`selection`, `rectangleCadre`, `noteCadre`, DPI et formats d'impression), `src/main.ts` § `rectangleCadre` / `bboxSelection` / `noteCadre` / rebasage de la région, `index.html` |
 
+| **7.9** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/reference.ts` (sprite monde + ajustement), `src/main.ts` § montage / layout / rebasage / `viderDocument` / surcouches, `index.html` |
+
+Ce que 7.9 a livré — **la vague 7 est complète** :
+
+- **Le périmètre du mur n°5 appliqué à la lettre** : une image à décalquer, hors
+  composite (elle n'est enfant d'aucun `sc.root`), hors tuiles (elles cuisent
+  `strokes[]`), hors export (elle rejoint les SURCOUCHES que la capture éteint
+  déjà — le mécanisme de la 7.1, pas un second).
+- **Les trois « hors » sont MESURÉS** : 0 pixel rouge sur 1 280 × 800 d'un PNG de
+  la vue, aucun `<image>` en SVG, aucun `/XObject` en PDF.
+- **Troisième application du rite de rebasage**, prouvée par l'ÉCART image↔encre :
+  invariant à 10⁻⁴ avec le correctif, décalé de 1,5·10¹² sans.
+- **Persistance : session seulement**, et c'est cohérent plutôt qu'économique —
+  persister ferait entrer dans le document une chose dont le périmètre dit
+  qu'elle n'en fait pas partie.
+- **Divergence assumée avec Procreate** : notre référence vit dans le MONDE et
+  non dans une fenêtre flottante, parce qu'un canvas infini n'a pas de « à côté ».
+- **Nommé, non fait** : le calque-image complet (six sous-systèmes) et le pont
+  raster→vectoriel de type VTracer.
+
 Ce que 7.8 a livré :
 
 - **Trois cadres pour un seul code** : « tout le dessin », « région » et
