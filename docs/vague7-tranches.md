@@ -97,7 +97,41 @@ d'image (VTracer), export vidéo à zoom automatique.
 
 | # | État | Où |
 |---|---|---|
-| **7.1** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/exporter.ts` (module), `src/main.ts` § drain de capture, `src/layers.ts` `capture`, `index.html` § `#actions` |
+| **7.1** | **COMMITTÉE** (3ae6744) | `src/exporter.ts` (module), `src/main.ts` § drain de capture, `src/layers.ts` `capture`, `index.html` § `#actions` |
+| **7.2** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/encre.ts` (conteneur + manifeste + gzip), `src/main.ts` § `documentPourEncre` / `exporterEncre`, `index.html` § Document |
+| **7.3** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/main.ts` § `remplacerDocument` / `importerEncre`, `src/encre.ts` § `lireEncre`, `src/spatial.ts` `clear()`, `src/history.ts` `clear()` |
+
+Ce que 7.2/7.3 ont livré, et les deux durcissements que le banc a imposés :
+
+- **Livré** : conteneur `gzip( magie | uint32 longueur | manifeste JSON | points
+  Float32 bruts )` décrit DANS le manifeste, convention d'origine flottante
+  inscrite (décision B), corbeille exclue, ids réécrits 0..N−1 dans l'ordre de la
+  pile (leçon n°36 fermée par construction), import qui REMPLACE après copie de
+  sécurité automatique (décision C), cinq refus nommés, document courant intact
+  sur chacun.
+- **Durcissement 1 — l'absence d'un champ STRUCTUREL est fatale.** La règle de
+  la leçon n°80 (« un champ douteux est nommé puis remplacé par son usine »)
+  vaut pour les champs périphériques. `strokes` et `layers` n'ont pas d'usine
+  qui ait un sens : la leur serait un document VIDE, et un import qui remplace
+  aurait alors vidé le travail sur la foi d'un manifeste abîmé. Mesuré avant le
+  durcissement : un manifeste privé de `strokes` passait avec un simple
+  avertissement et ramenait le document à 0 trait.
+- **Durcissement 2 — empreinte des points dans le manifeste.** Le CRC du gzip ne
+  couvre que le TRANSPORT : un fichier abîmé puis recompressé est un gzip
+  valide qui contient de la géométrie fausse. Mesuré avant : un octet retourné
+  dans la région binaire passait, `ok: true`, zéro avertissement — le pire échec
+  possible pour un filet, dont le seul travail est de rendre exactement ce qu'on
+  lui a confié. Il est désormais refusé par une cause qui lui est propre
+  (`corrompu`).
+- **Divergence assumée** : le thème est écrit mais **pas appliqué** à l'import
+  (c'est une préférence d'application — couleur courante et palette — pas une
+  propriété du document ; le FOND du canvas, lui, est bien restauré).
+- **Rien à re-normaliser à l'import**, contrairement à ce que la décision B
+  laissait attendre : si les coordonnées du fichier sont trop grandes,
+  `camera.rebaseIfNeeded` s'en charge à la frame suivante et décale traits,
+  index, chunks et tuiles du même offset. L'invariant du moteur couvre déjà le
+  cas ; le dupliquer aurait été une seconde vérité. C'est aussi ce qui rend
+  l'aller-retour bit-identique dans le cas courant.
 
 Ce que la 7.1 a réellement livré, et ce qu'elle a laissé :
 

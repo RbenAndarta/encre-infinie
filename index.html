@@ -276,6 +276,26 @@
         font-size: 12px;
         font-weight: 600;
       }
+      /* Importer REMPLACE : il ne porte donc pas l'accent, qui est réservé à
+         l'action que le panneau propose d'abord (règle UX — la hiérarchie se
+         voit, elle ne se lit pas dans une infobulle). */
+      #actions .pop-action.sobre {
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        margin-top: 6px;
+      }
+      #actions .exp-sep {
+        border: 0;
+        border-top: 1px solid var(--bord);
+        margin: 14px 0 10px;
+      }
+      /* Dépôt d'un fichier sur le panneau : la cible se voit pendant le survol,
+         sinon on lâche dans le vide sans savoir si ça allait marcher. */
+      #actions.depot {
+        outline: 2px dashed var(--accent);
+        outline-offset: -4px;
+      }
       #sel-reglages .pop-titre,
       #sel-simplify .pop-titre,
       #actions .pop-titre {
@@ -2049,6 +2069,26 @@
         « Tout le dessin » cadre la boîte de ton encre — l'image commence et finit
         sur le trait, sans marge. Fond décoché = PNG transparent ; le damier n'est
         jamais exporté. JPEG ne connaît pas la transparence : le fond y est imposé.
+      </p>
+      <!-- FORMAT NATIF (vague 7, T2/T3). Séparé de l'image : une image se
+           REGARDE, un .encre se ROUVRE. Le dépôt de fichier se fait sur CE
+           panneau et jamais sur le canvas — le canvas est à l'encre. -->
+      <hr class="exp-sep" />
+      <div class="pop-titre">Document</div>
+      <button id="exp-encre" class="pop-action" title="Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre">
+        Exporter le document (.encre)
+      </button>
+      <button id="exp-import" class="pop-action sobre" title="Ouvre un .encre — remplace le document courant, après en avoir sauvegardé une copie">
+        Importer un .encre…
+      </button>
+      <input id="exp-fichier" type="file" accept=".encre" hidden />
+      <p class="sel-rgl-note">
+        Le <b>.encre</b> est le format complet : tout ce qui n'est pas dans une
+        image (calques, groupes, verrous, ordre d'empilement, caméra) y est. Les
+        traits effacés, non : un fichier n'exporte pas la corbeille.
+        <b>L'import REMPLACE</b> le document courant — une copie de sécurité du
+        courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
+        un fichier sur ce panneau.
       </p>
     </div>
     <div id="brosses" class="popover"></div>

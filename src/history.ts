@@ -143,6 +143,24 @@ export class History {
   }
 
   /**
+   * VIDE LES DEUX PILES (vague 7, T3 — import qui REMPLACE le document).
+   *
+   * Ce n'est pas une commodité, c'est une CORRECTION : chaque op désigne des
+   * traits par leur `id`, c'est-à-dire par leur index dans `strokes[]`. Après un
+   * remplacement, ces indices désignent d'autres traits — un ⌘Z hérité de
+   * l'ancien document irait supprimer, déplacer ou recolorer une encre qui n'a
+   * rien à voir. Un historique qui survit à son document est un piège armé.
+   *
+   * Rien d'autre ne peut le faire : `undo()` REJOUE les ops (c'est justement ce
+   * qu'on veut éviter) et il n'existe pas de troncature partielle.
+   */
+  clear(): void {
+    this.done.length = 0
+    this.undone.length = 0
+    this.onChange?.()
+  }
+
+  /**
    * Sommet de la pile d'annulation, en LECTURE seule (`null` si vide). Sert à
    * vérifier qu'un pas poussé il y a un instant est TOUJOURS le dernier avant
    * de l'amender — le nudge au clavier (4.2) fond une salve de flèches en un

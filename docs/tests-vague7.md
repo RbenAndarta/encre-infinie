@@ -147,6 +147,35 @@ section « Tranche 7.1 » plus bas) :
   en 272 ms contre un plafond de 1 500 ms. La garde existe et son message est
   juste, mais son taux de fuite est inconnu faute de pouvoir la déclencher
   (leçon n°58 : une garde jamais atteinte n'est pas une protection prouvée).
+- **Résidu relevé par la garde sur la boucle de tuiles de l'export** : si la
+  grille de tuiles RENONCE (leçon n°30 — au-delà de 64 tuiles elle le signale
+  au lieu de prétendre couvrir), la boucle de drain tourne à vide jusqu'à son
+  échéance : **1,5 s de CPU bornées** avant un refus qui, lui, est juste. Le
+  jour où `tiles.update` gagnera une sortie « je renonce », la lire économiserait
+  cette attente. Aucune conséquence sur l'image, seulement sur le temps.
+
+**Tranche 7.2 / 7.3 (format natif `.encre`)** :
+
+- **Le thème n'est PAS appliqué à l'import** — seulement écrit dans le fichier,
+  pour information. Un thème change la couleur d'encre COURANTE et la palette
+  par défaut, c'est-à-dire l'état de ton outil et non le dessin : hériter du
+  thème de quelqu'un d'autre te changerait la couleur sous la main. Le FOND du
+  canvas, lui, appartient au document et il est bien restauré. **À juger.**
+- **Pas de fusion, pas d'« ouvrir à côté »** : l'import REMPLACE (décision C).
+  C'est ce qui évite tout remappage d'ids, de `layerId` et d'`order` — les
+  leçons n°36 et n°38 réunies dans une seule opération sur tes données.
+- **La corbeille n'est pas exportée** : un trait effacé ne survit pas au
+  fichier. L'undo ne survit déjà pas à un rechargement (leçon n°37), donc
+  l'emporter ne rendrait rien de récupérable.
+- **La copie de sécurité se TÉLÉCHARGE** avant chaque remplacement. Deux
+  fichiers arrivent donc dans le dossier de téléchargements quand tu importes.
+  C'est voulu — un filet qu'il faut réclamer n'en est pas un — mais **à juger** :
+  si c'est pénible, l'autre forme serait de la garder en mémoire et d'offrir un
+  bouton « rendez-la-moi ».
+- **Un fichier corrompu mais recompressé est refusé** grâce à une empreinte des
+  points inscrite dans le manifeste. Sans elle, il passait en silence (mesuré) —
+  le pire échec possible pour un filet, qui doit rendre exactement ce qu'on lui
+  a confié.
 
 ---
 
@@ -211,3 +240,48 @@ grave (c'est toute la conception de la tranche qui repose là-dessus).
     **toujours là, toujours bleue**.
 11. **Sur un canvas à plusieurs calques**, avec un mode de fusion et un calque
     écrêté : l'export doit être identique à l'écran, sans exception.
+
+## Tranches 7.2 / 7.3 — Le format natif `.encre` (écrire, puis relire)
+
+**Ce que ça ajoute.** Deux boutons de plus dans **Actions ▸ Partager**, sous une
+séparation : **« Exporter le document (.encre) »** et **« Importer un .encre… »**.
+Le `.encre` est le format complet — tout ce qu'une image ne peut pas porter :
+calques, groupes, verrous, ordre d'empilement, fond, caméra. Tu peux aussi
+**déposer** un fichier sur le panneau (jamais sur le canvas : le canvas est à
+l'encre).
+
+**Pourquoi maintenant, avant la Galerie.** Parce que c'est le filet. La Galerie
+(7.4) va changer le schéma de la base — exactement la zone où la leçon n°36 t'a
+déjà coûté un trait. On ne migre pas une base dont on ne sait pas sortir une
+copie, et une copie jamais rechargée est une croyance : d'où écrire, puis
+relire, puis migrer.
+
+1. **Le neutre d'abord.** Sans rien exporter ni importer, dessine deux minutes.
+   Rien ne doit avoir changé.
+2. **Exporter.** Actions ▸ Partager ▸ « Exporter le document (.encre) ». Un
+   fichier `encre-<date>-<heure>.encre` se télécharge. Un message dit le nombre
+   de traits et la taille.
+3. **L'aller-retour, sur TON canvas.** Fais un document que tu reconnaîtras :
+   plusieurs calques, un mode de fusion, un groupe replié, un calque masqué, un
+   trait verrouillé, une couleur de fond. Exporte. Puis **importe le fichier que
+   tu viens d'écrire**. Tout doit revenir : mêmes traits, même empilement, mêmes
+   noms de calques, même groupe replié, même fond, même position de caméra.
+   Regarde en particulier **l'ordre des traits qui se recouvrent** — c'est ce
+   que le format doit préserver et qu'une image ne dit pas.
+4. **La copie de sécurité.** À l'import, un **second** fichier se télécharge :
+   `encre-sauvegarde-<date>.encre`. C'est ton document d'avant. Vérifie qu'il
+   est là, et **ré-importe-le** : tu dois retrouver exactement ce que tu avais
+   avant l'import précédent.
+5. **Un fichier qui n'en est pas un.** Renomme n'importe quelle image en
+   `.encre` et importe-la. Elle doit être **refusée avec un message qui dit
+   pourquoi**, et **ton document ne doit pas avoir bougé d'un pixel**. C'est le
+   point le plus important de la tranche : un refus ne doit jamais coûter le
+   document courant.
+6. **Recharge la page après un import.** Le document importé doit être là — il
+   a bien remplacé le contenu de la base, pas seulement l'affichage.
+7. **Pendant un geste.** Pointe posée, essaie d'importer ou d'exporter : les
+   deux doivent refuser en te disant de terminer le geste, et **ton trait ne
+   doit pas être coupé**.
+8. **Sur un gros document.** Ouvre un canvas bien rempli, exporte, ré-importe.
+   Mesuré au banc sur 8 004 traits : fichier de **1,36 Mo**, écriture **59 ms**,
+   import **93 ms**. Si ça se sent chez toi, dis-le.

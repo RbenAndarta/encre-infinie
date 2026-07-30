@@ -36,6 +36,7 @@ import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportDemande } from './exporter'
+import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
 import { Tools, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
@@ -11795,6 +11796,339 @@ const exporteur = installExport({
   toast,
 })
 
+// ——————— FORMAT NATIF .encre (vague 7, T2 écriture / T3 lecture) ———————
+
+/**
+ * Le thème est une préférence d'APPLICATION, pas une propriété du document :
+ * `appliquerTheme` change la couleur d'encre COURANTE et la palette par défaut,
+ * c'est-à-dire l'état de l'outil, pas le dessin. On l'écrit dans le manifeste
+ * pour information — un lecteur futur pourra proposer de l'adopter — mais
+ * l'import ne l'applique PAS : hériter du thème d'autrui changerait la couleur
+ * sous la main de celui qui importe. Le FOND du canvas, lui, appartient bien au
+ * document (rangée Background de la 3B.2) et il est restauré.
+ *
+ * Lu au disque plutôt que demandé à `palette.ts` : la lecture est en écriture
+ * seule vers le fichier, elle n'a besoin d'aucun pouvoir sur le thème, et lui en
+ * donner un aurait élargi une API de 3 000 lignes pour un champ informatif.
+ */
+function themeEnregistre(): string | null {
+  try {
+    return localStorage.getItem('encre-theme-v1')
+  } catch {
+    return null // stockage indisponible : le champ vaudra null, et c'est vrai
+  }
+}
+
+/** Le document COURANT, prêt à écrire. Trié par `order` : le fichier sort donc
+ * dans l'ordre de la PILE, et ses ids (réattribués 0..N−1 par `ecrireEncre`)
+ * suivent l'empilement — exactement le contrat que `persist.init` applique au
+ * chargement, obtenu ici par construction. */
+function documentPourEncre(): EncreSource {
+  const vivants = strokes.filter((s) => !s.deleted)
+  vivants.sort((a, b) => a.order - b.order || a.id - b.id)
+  return {
+    build: __ENCRE_BUILD__,
+    // Les CIBLES, pas la pose rendue : c'est ce que la persistance enregistre
+    // déjà, et rouvrir au milieu d'un lissage n'aurait aucun sens.
+    camera: { x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle },
+    background: { ...stack.background },
+    theme: themeEnregistre(),
+    nextOrder,
+    layers: stack.layers(),
+    groups: stack.groupsList(),
+    // Ancre informative pour une fusion future (mur n°6) : la boîte de l'encre
+    // VISIBLE, la même que `F` et que « Tout le dessin ».
+    bbox: bboxEncreVisible(),
+    strokes: vivants.map((s) => ({
+      order: s.order,
+      layerId: s.layerId,
+      groupId: s.groupId,
+      erase: s.erase,
+      alock: s.alphaLocked,
+      objLock: s.locked,
+      ox: s.originX,
+      oy: s.originY,
+      drawZoom: s.drawZoom,
+      brush: s.brush,
+      color: s.color,
+      alpha: s.alpha,
+      locked: s.thicknessLocked,
+      points: s.points,
+    })),
+  }
+}
+
+/**
+ * REMPLACE le document courant par celui d'un fichier (T3, sémantique v1 de la
+ * décision C). L'appelant a déjà validé le fichier ET pris la copie de sécurité :
+ * ici, on ne peut plus échouer à moitié.
+ *
+ * « Remplacer » et pas « fusionner », et ce n'est pas une facilité : fusionner
+ * imposerait de re-normaliser les coordonnées (les deux documents ne partagent
+ * aucune origine flottante, mur n°6) ET de remapper ids, `layerId` et `order` —
+ * les leçons n°36 et n°38 réunies dans une seule opération, sur les données
+ * réelles de l'utilisateur.
+ *
+ * RIEN À RE-NORMALISER ICI, et c'est une propriété, pas un oubli : si les
+ * coordonnées du fichier sont trop grandes, `camera.rebaseIfNeeded` s'en occupe
+ * à la frame suivante — il décale traits, index, chunks et tuiles du même
+ * offset, ce qu'aucun code d'import ne saurait mieux faire. L'invariant du
+ * moteur couvre déjà le cas ; le dupliquer serait une seconde vérité.
+ */
+function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
+  // Le geste et la sélection d'abord : `clearSelection` referme aussi les
+  // découpes EN ATTENTE et leurs meshes d'aperçu, qui pointent des traits
+  // qu'on est sur le point de faire disparaître.
+  clearSelection()
+  // Chaque op d'historique désigne des traits par leur INDEX dans `strokes[]`.
+  // Après remplacement ces indices désignent d'autres traits : un ⌘Z hérité
+  // irait mordre une encre qui n'a rien à voir.
+  history.clear()
+  for (const s of strokes) unmountStroke(s)
+  const anciensIds = strokes.map((s) => s.id)
+  strokes.length = 0
+  mounted = []
+  mountQueue.length = 0
+  index.clear()
+  tiles.clear()
+  nextOrder = 0
+  // Calques AVANT les traits : `restoreAll` détruit les champs de chunks, les
+  // recrée, et recompte l'encre depuis `strokes[]` — qu'on vient de vider.
+  stack.restoreAll(doc.manifeste.layers)
+  stack.loadGroups(doc.manifeste.groups)
+  const bg = doc.manifeste.background
+  stack.setBackground(bg.color)
+  stack.setBackgroundVisible(bg.visible)
+  app.renderer.background.color = stack.background.color
+  tiles.setBackground(stack.background.color)
+  for (const t of doc.strokes) {
+    const layerId = stack.has(t.layerId) ? t.layerId : stack.bottomId()
+    // `slice()` : les points du fichier sont des VUES sur le tampon décompressé.
+    // Les garder retiendrait tout le fichier en mémoire pour la session.
+    const rec = addStroke(
+      t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
+      t.alpha, layerId, t.erase, t.alock, t.order,
+    )
+    if (t.groupId !== undefined) {
+      rec.groupId = t.groupId
+      if (t.groupId >= nextGroupId) nextGroupId = t.groupId + 1
+    }
+    if (t.objLock === true) rec.locked = true
+    if (t.alock) stack.notifyLockedContent()
+    if (t.erase) stack.notifyEraseContent()
+  }
+  // Les `order` ne se recompactent PAS (le contrat du moteur-ordre) et le
+  // compteur ne redescend jamais : `lireEncre` a déjà relevé le maximum lu.
+  nextOrder = Math.max(nextOrder, doc.manifeste.nextOrder)
+  const c = doc.manifeste.camera
+  camera.setAngle(c.angle)
+  camera.x = camera.tx = c.x
+  camera.y = camera.ty = c.y
+  camera.zoom = camera.tzoom = c.zoom
+  camera.stopGlide()
+  camera.dirty = true
+  fitMemo = null // le mémo de cadrage parle d'un document qui n'existe plus
+  // La BASE porte encore l'ancien document : `compact` réécrit les N nouveaux
+  // sous 0..N−1 et supprime les clefs au-delà — le seul chemin qui garantit
+  // qu'aucune ancienne clef ne survit sous un id désormais occupé (leçon n°36).
+  persist.compact(strokes.length, anciensIds)
+  persist.markLayers(stack.layers())
+  persist.markGroups(stack.groupsList())
+  persist.markBackground({ ...stack.background })
+  persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
+  stack.touchAll()
+  return { traits: strokes.length, calques: stack.count() }
+}
+
+/** Dernière copie de sécurité prise avant un remplacement — gardée pour le banc
+ * et pour un éventuel « rendez-la-moi » : le filet doit être observable. */
+let derniereCopie: { nom: string; octets: Uint8Array } | null = null
+
+function telechargerOctets(octets: Uint8Array, nom: string): void {
+  const url = URL.createObjectURL(new Blob([octets as BlobPart], { type: 'application/gzip' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nom
+  a.click()
+  // Révocation DIFFÉRÉE : certains navigateurs lisent l'URL après le clic.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** ÉCRITURE (T2). `telecharger: false` sert le banc et la copie de sécurité. */
+async function exporterEncre(telecharger = true): Promise<{
+  ok: boolean
+  refus: string | null
+  nom: string | null
+  octets: number
+  traits: number
+  ms: number
+}> {
+  const t0 = performance.now()
+  if (gestureActive()) {
+    const m = "Terminez le geste avant d'exporter le document"
+    toast(m)
+    return { ok: false, refus: m, nom: null, octets: 0, traits: 0, ms: 0 }
+  }
+  const src = documentPourEncre()
+  const octets = await ecrireEncre(src)
+  const nom = nomFichierEncre()
+  if (telecharger) {
+    telechargerOctets(octets, nom)
+    toast(`${nom} — ${nTraits(src.strokes.length)}, ${(octets.length / 1048576).toFixed(2).replace('.', ',')} Mo`)
+  }
+  derniersOctets = octets
+  return {
+    ok: true, refus: null, nom, octets: octets.length,
+    traits: src.strokes.length, ms: +(performance.now() - t0).toFixed(1),
+  }
+}
+/** Dernier fichier écrit — le banc le relit sans passer par le disque. */
+let derniersOctets: Uint8Array | null = null
+
+/** Base64 par TRANCHES : `String.fromCharCode(...u8)` sur un fichier de
+ * plusieurs mégaoctets dépasse la limite d'arguments et jette. Fenêtres de
+ * bancs uniquement — rien dans l'interface ne les appelle. */
+function base64Octets(u8: Uint8Array): string {
+  let s = ''
+  const PAS = 0x8000
+  for (let i = 0; i < u8.length; i += PAS) {
+    s += String.fromCharCode(...u8.subarray(i, i + PAS))
+  }
+  return btoa(s)
+}
+
+function octetsBase64(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const u = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+  return u
+}
+
+/**
+ * LECTURE (T3). L'ordre des étapes EST la garantie : on valide d'abord, on
+ * sauvegarde ensuite, on remplace en dernier. Un fichier refusé n'a donc touché
+ * à rien — et ça se prouve, plutôt que de se promettre.
+ */
+async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
+  ok: boolean
+  refus: string | null
+  cause: string | null
+  traits: number
+  calques: number
+  avertissements: string[]
+  copie: string | null
+  ms: number
+}> {
+  const t0 = performance.now()
+  const echec = (refus: string, cause: string | null = null): ReturnType<typeof rien> => {
+    toast(refus)
+    return { ok: false, refus, cause, traits: 0, calques: 0, avertissements: [], copie: null, ms: +(performance.now() - t0).toFixed(1) }
+  }
+  const rien = (): {
+    ok: boolean; refus: string | null; cause: string | null; traits: number
+    calques: number; avertissements: string[]; copie: string | null; ms: number
+  } => ({ ok: false, refus: null, cause: null, traits: 0, calques: 0, avertissements: [], copie: null, ms: 0 })
+  if (gestureActive()) return echec("Terminez le geste avant d'importer un document")
+  let doc: EncreDoc
+  try {
+    doc = await lireEncre(source)
+  } catch (err) {
+    // Chaque cause a SON message (`EncreErreur.cause_`) : « illisible » ne dit
+    // pas s'il faut changer de fichier ou mettre l'application à jour.
+    const e = err instanceof EncreErreur ? err : null
+    return echec(
+      e ? `Import refusé — ${e.message}` : `Import refusé — fichier illisible (${String(err)})`,
+      e ? e.cause_ : 'inconnue',
+    )
+  }
+  // Le geste a pu commencer PENDANT la décompression (elle est asynchrone).
+  if (gestureActive()) return echec("Terminez le geste avant d'importer un document")
+  // LE FILET S'APPLIQUE À LUI-MÊME : la copie part AVANT le remplacement, et
+  // seulement une fois le fichier entrant validé — sauvegarder pour un import
+  // qui va échouer ne ferait qu'ajouter du bruit.
+  let copie: string | null = null
+  if (strokes.some((s) => !s.deleted)) {
+    // Le SEUL refus qui était muet : si l'écriture de la copie jette (mémoire,
+    // `Blob` refusé, `CompressionStream` indisponible), la sûreté tenait — le
+    // `throw` précède `remplacerDocument`, donc rien n'était remplacé — mais
+    // l'utilisateur ne voyait RIEN : ni import, ni message. Un échec
+    // indiscernable d'un succès est un bug quel que soit l'état du code
+    // (leçon n°64). On l'annonce, et on annule pour la raison qui compte : sans
+    // filet, on ne touche pas au document.
+    try {
+      const octets = await ecrireEncre(documentPourEncre())
+      copie = nomFichierEncre('encre-sauvegarde')
+      derniereCopie = { nom: copie, octets }
+      telechargerOctets(octets, copie)
+    } catch (err) {
+      return echec(
+        `La copie de sécurité a échoué — import annulé, votre document est intact (${err instanceof Error ? err.message : String(err)})`,
+        'copie',
+      )
+    }
+  }
+  const bilan = remplacerDocument(doc)
+  for (const a of doc.avertissements) console.warn(`[encre] import : ${a}`)
+  toast(
+    `Document importé — ${nTraits(bilan.traits)}, ${bilan.calques} calque${bilan.calques > 1 ? 's' : ''}` +
+      (copie ? ` (copie de sécurité : ${copie})` : '') +
+      (doc.avertissements.length > 0 ? ` — ${doc.avertissements.length} avertissement(s), voir la console` : ''),
+  )
+  return {
+    ok: true, refus: null, cause: null, traits: bilan.traits, calques: bilan.calques,
+    avertissements: doc.avertissements, copie, ms: +(performance.now() - t0).toFixed(1),
+  }
+}
+
+{
+  const btnExp = document.getElementById('exp-encre') as HTMLButtonElement | null
+  const btnImp = document.getElementById('exp-import') as HTMLButtonElement | null
+  const fichier = document.getElementById('exp-fichier') as HTMLInputElement | null
+  const zone = document.getElementById('actions') as HTMLDivElement | null
+  if (!btnExp || !btnImp || !fichier || !zone) {
+    console.warn('[encre] Document (.encre) : contrôle absent du DOM')
+  }
+  /**
+   * UN SEUL point d'entrée pour les deux gestes d'ouverture (le sélecteur et le
+   * dépôt), parce qu'un `.catch` oublié sur l'un des deux serait un échec MUET :
+   * la lecture d'un fichier peut jeter avant même d'atteindre nos gardes
+   * (fichier disparu entre le choix et la lecture, permission refusée, disque).
+   * Sans lui, l'utilisateur voyait un panneau qui ne répondait pas.
+   */
+  const ouvrirFichier = (f: File): void => {
+    f.arrayBuffer()
+      .then((b) => importerEncre(b))
+      .catch((err: unknown) => {
+        toast(`Lecture du fichier impossible — ${err instanceof Error ? err.message : String(err)}`)
+      })
+  }
+  btnExp?.addEventListener('click', () => {
+    exporterEncre().catch((err: unknown) => {
+      toast(`Export du document impossible — ${err instanceof Error ? err.message : String(err)}`)
+    })
+  })
+  btnImp?.addEventListener('click', () => fichier?.click())
+  fichier?.addEventListener('change', () => {
+    const f = fichier.files?.[0]
+    if (f) ouvrirFichier(f)
+    fichier.value = '' // ré-importer le MÊME fichier doit re-déclencher `change`
+  })
+  // Dépôt sur le PANNEAU, jamais sur le canvas : le canvas est à l'encre, et un
+  // fichier lâché dessus pendant un tracé serait le pire endroit possible pour
+  // demander « veux-tu remplacer ton document ? ».
+  zone?.addEventListener('dragover', (e) => {
+    e.preventDefault()
+    zone.classList.add('depot')
+  })
+  zone?.addEventListener('dragleave', () => zone.classList.remove('depot'))
+  zone?.addEventListener('drop', (e) => {
+    e.preventDefault()
+    zone.classList.remove('depot')
+    const f = e.dataTransfer?.files?.[0]
+    if (f) ouvrirFichier(f)
+  })
+}
+
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
 
@@ -12940,6 +13274,28 @@ window.addEventListener('keyup', (e) => {
   exportSabotage: (on: boolean) => {
     exporteur.sabotageDrain = on
   },
+  /**
+   * FORMAT NATIF (vague 7, T2/T3) — le MÊME chemin que les deux boutons, jamais
+   * un second : un banc qui écrirait le fichier en direct prouverait quelque
+   * chose que l'utilisateur ne peut pas déclencher.
+   *
+   * `telecharger: false` par défaut : le banc n'a pas besoin du disque, et les
+   * octets restent lisibles par `encreOctets()`.
+   */
+  encreExporter: (telecharger = false) => exporterEncre(telecharger),
+  /** Le dernier fichier écrit, en base64 — pour que le banc le relise en Node
+   * avec zlib et un DataView, SANS ce module : un format qui n'est lisible que
+   * par le code qui l'écrit n'est pas un format. */
+  encreOctets: () => (derniersOctets === null ? null : base64Octets(derniersOctets)),
+  /** Import depuis du base64 (banc). Passe par `importerEncre`, donc par toutes
+   * ses gardes — validation, copie de sécurité, remplacement. */
+  encreImporter: (b64: string) => importerEncre(octetsBase64(b64)),
+  /** La copie de sécurité prise avant le dernier remplacement : elle doit
+   * EXISTER et se ré-importer, sinon le filet est une croyance. */
+  encreCopie: () =>
+    derniereCopie === null
+      ? null
+      : { nom: derniereCopie.nom, octets: derniereCopie.octets.length, b64: base64Octets(derniereCopie.octets) },
   /** Sonde de pixel (tests) : rgba du COMPOSITE à l'écran — les modes de
    * fusion/écrêtage se valident par mesure, jamais par l'état (leçon n°38). */
   pick: (x: number, y: number) => {

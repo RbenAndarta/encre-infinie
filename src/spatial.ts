@@ -85,6 +85,23 @@ export class SpatialIndex<T extends SpatialItem> {
     this.oy += dy
   }
 
+  /**
+   * REMISE À NEUF (vague 7, T3 — import qui REMPLACE le document). L'arbre part
+   * en entier, et le décalage d'origine flottante avec lui : l'index accompagne
+   * `strokes[]`, qui vient d'être vidé, et un `ox/oy` survivant ferait ranger
+   * les traits du fichier importé dans le repère de l'ancien document.
+   *
+   * Il n'existe pas de `remove` en masse : dépiler 100 000 traits un par un
+   * coûterait autant qu'un rechargement pour un résultat strictement identique
+   * à ces trois lignes.
+   */
+  clear(): void {
+    this.root = makeNode(0, 0, 4096)
+    this.nodeOf.clear()
+    this.ox = 0
+    this.oy = 0
+  }
+
   insert(id: number): void {
     const it = this.store[id]!
     const x0 = it.wx0 + this.ox

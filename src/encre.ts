@@ -1,0 +1,529 @@
+import type { BrushOptions } from './tessellate'
+import type { BlendKind, LayerGroup, LayerRec } from './layers'
+
+/**
+ * VAGUE 7, TRANCHE 2/3 — LE FORMAT NATIF `.encre` (docs/vague7-tranches.md,
+ * rangées 7.2/7.3 et décisions B/C).
+ *
+ * Ce module ne sait RIEN du moteur : il transforme un document décrit par
+ * `EncreSource` en octets, et des octets en `EncreDoc` validé. C'est délibéré —
+ * il doit rester lisible par un programme qui n'est pas cette application (le
+ * banc le relit en Node, en réimplémentant le conteneur depuis la description
+ * ci-dessous : un format qui n'est lisible que par le code qui l'écrit n'est pas
+ * un format, c'est un cache).
+ *
+ * ─────────────────────────── POURQUOI IL EXISTE ───────────────────────────
+ *
+ * Il est LE FILET de la Galerie (7.4). L'argument d'ordre du plan §3 tient en
+ * une phrase : on ne migre pas le schéma d'une base qui n'a aucun moyen d'en
+ * sortir une copie, et une copie qu'on n'a jamais rechargée n'est pas une
+ * sauvegarde, c'est une croyance. D'où 7.2 (écrire) → 7.3 (relire, ce qui prouve
+ * la copie) → 7.4 (migrer, filet en main).
+ *
+ * ────────────────────────── LE CONTENEUR, EN CLAIR ─────────────────────────
+ *
+ * Le fichier est un GZIP (`CompressionStream('gzip')`, API navigateur native,
+ * aucune dépendance nouvelle). Une fois décompressé :
+ *
+ *   octets 0..7    magie ASCII « ENCREDOC »
+ *   octets 8..11   uint32 petit-boutiste : longueur du manifeste, en octets
+ *   octets 12..    manifeste JSON en UTF-8, PADDÉ à un multiple de 4 par des
+ *                  espaces (le padding est dans la longueur annoncée)
+ *   ensuite        la RÉGION BINAIRE : les points de chaque trait, bout à bout,
+ *                  en Float32 petit-boutiste. Chaque trait dit son `off` (octets
+ *                  depuis le début de la région) et son `n` (nombre de flottants).
+ *
+ * Le manifeste est donc lisible avec trois lignes de code et les points ne
+ * passent jamais par JSON — mesuré au banc, c'est le rapport de taille qui
+ * décide (décision C : un `JSON.parse` sur 150 Mo de texte est un mur mémoire
+ * avant d'être une lenteur, sur la machine plancher de 8 Go).
+ *
+ * L'alignement sur 4 octets n'est pas cosmétique : il permet de créer les
+ * `Float32Array` en VUE sur le tampon, sans recopier — c'est ce qui rend la
+ * lecture d'un gros document tenable.
+ *
+ * ───────────────────── L'ORIGINE FLOTTANTE (décision B) ─────────────────────
+ *
+ * Toutes les coordonnées monde du fichier (origines de traits, caméra) vivent
+ * dans UN SEUL référentiel : celui de la session qui a exporté. Ce référentiel
+ * n'a aucun ancrage absolu — `main.ts` le déplace spontanément quand
+ * `|centre| × zoom` dépasse 1e12 (mur n°6). À l'intérieur d'un fichier tout est
+ * donc cohérent, parce que tout a été décalé du même offset au même instant ;
+ * ENTRE deux fichiers, rien ne l'est.
+ *
+ * C'est exactement pourquoi l'import v1 REMPLACE au lieu de fusionner : adopter
+ * le référentiel du fichier en bloc est trivialement correct, alors que
+ * fusionner imposerait de re-normaliser les coordonnées ET de remapper ids,
+ * `layerId` et `order` — les leçons n°36 et n°38 réunies dans une seule
+ * opération. Le manifeste écrit la convention pour que ce soit une propriété
+ * LUE et non devinée, et il joint la bbox d'encre : un futur importeur qui
+ * voudrait fusionner y trouve l'ancre dont il a besoin.
+ *
+ * ────────────────────────────── LA CORBEILLE ───────────────────────────────
+ *
+ * Les traits `deleted` sont EXCLUS. Un fichier n'exporte pas la corbeille : ils
+ * ne sont gardés en mémoire que pour l'undo, l'historique ne survit déjà pas à
+ * un rechargement (leçon n°37), et les embarquer ferait grossir le fichier de
+ * données qu'aucun lecteur ne pourrait rendre. Le manifeste le DIT
+ * (`corbeille: 'exclue'`) plutôt que de laisser deviner un compte qui ne tombe
+ * pas juste.
+ */
+
+export const ENCRE_MAGIE = 'ENCREDOC'
+/** Version du CONTENEUR et du manifeste — distincte du `v:` par trait de la
+ * persistance IndexedDB, qui garde sa propre vie (décision C). */
+export const ENCRE_VERSION = 1
+const ENTETE = 12 // magie (8) + longueur du manifeste (4)
+
+/** Un trait, tel que le manifeste le décrit (les points sont dans la région
+ * binaire, désignés par `off`/`n`). */
+export interface EncreStrokeMeta {
+  id: number
+  order: number
+  layerId: number
+  groupId?: number
+  erase: boolean
+  alock: boolean
+  objLock?: boolean
+  ox: number
+  oy: number
+  drawZoom: number
+  brush: BrushOptions
+  color: string
+  alpha: number
+  /** Verrou d'ÉPAISSEUR. La clef garde le nom qu'elle a sur le disque
+   * IndexedDB depuis l'étape 5 : un seul vocabulaire de sérialisation. */
+  locked: boolean
+  /** Position des points dans la région binaire : octets, puis nb de flottants. */
+  off: number
+  n: number
+}
+
+export interface EncreManifeste {
+  format: 'encre'
+  version: number
+  app: string
+  build: string
+  date: string
+  /** Description du conteneur, DANS le fichier : il se relit sans ce module. */
+  layout: string
+  corbeille: 'exclue'
+  origine: {
+    convention: string
+    note: string
+    /** Bbox d'encre dans le référentiel du fichier — l'ancre d'une fusion future. */
+    bbox: { x0: number; y0: number; x1: number; y1: number } | null
+  }
+  camera: { x: number; y: number; zoom: number; angle: number }
+  background: { color: string; visible: boolean }
+  /** Préférence d'APPLICATION, informative : l'import ne l'applique pas
+   * (elle changerait la couleur courante de l'utilisateur, cf. `appliquerTheme`). */
+  theme: string | null
+  nextOrder: number
+  /** FNV-1a de la RÉGION BINAIRE entière — le gzip ne couvre que le transport. */
+  pointsFnv: string
+  layers: LayerRec[]
+  groups: LayerGroup[]
+  strokes: EncreStrokeMeta[]
+}
+
+/** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
+export interface EncreSource {
+  build: string
+  camera: { x: number; y: number; zoom: number; angle: number }
+  background: { color: string; visible: boolean }
+  theme: string | null
+  nextOrder: number
+  layers: readonly LayerRec[]
+  groups: readonly LayerGroup[]
+  bbox: { x0: number; y0: number; x1: number; y1: number } | null
+  strokes: ReadonlyArray<Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> & { points: Float32Array }>
+}
+
+/** Ce que la lecture rend : le manifeste validé + les points reliés. */
+export interface EncreDoc {
+  manifeste: EncreManifeste
+  strokes: Array<EncreStrokeMeta & { points: Float32Array }>
+  /** Champs inconnus ou invalides, NOMMÉS et ignorés (leçon n°80 : on n'expulse
+   * pas le dessinateur pour la ligne oubliée d'un développeur). */
+  avertissements: string[]
+}
+
+/** Refus NOMMÉ. Chaque cause a son message : « le fichier est illisible » ne dit
+ * pas à l'utilisateur s'il doit changer de fichier ou mettre à jour l'app. */
+export class EncreErreur extends Error {
+  constructor(
+    readonly cause_: 'gzip' | 'magie' | 'tronque' | 'json' | 'version' | 'schema' | 'corrompu',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'EncreErreur'
+  }
+}
+
+/**
+ * EMPREINTE DE LA RÉGION BINAIRE (FNV-1a, 32 bits).
+ *
+ * Le gzip porte déjà un CRC, mais il ne couvre QUE le transport : un fichier
+ * dont les octets ont été abîmés puis recompressés — un écrivain bogué, une
+ * réparation maladroite, une copie reconstruite — est un gzip parfaitement
+ * valide qui contient de la géométrie fausse. Sans cette empreinte, l'import
+ * l'accepterait en silence et rendrait des traits en charpie.
+ *
+ * Mesuré : sans elle, un octet retourné dans les points passait — `ok: true`,
+ * zéro avertissement. C'est le pire des échecs pour un FILET de sauvegarde, dont
+ * le seul travail est de rendre exactement ce qu'on lui a confié.
+ */
+function empreinteBinaire(octets: Uint8Array, debut: number, fin: number): string {
+  let h = 2166136261
+  for (let i = debut; i < fin; i++) h = Math.imul(h ^ octets[i]!, 16777619)
+  return (h >>> 0).toString(16)
+}
+
+// ------------------------------------------------------------------ gzip
+
+async function gzip(octets: Uint8Array): Promise<Uint8Array> {
+  const flux = new Blob([octets as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))
+  return new Uint8Array(await new Response(flux).arrayBuffer())
+}
+
+async function gunzip(octets: Uint8Array): Promise<Uint8Array> {
+  try {
+    const flux = new Blob([octets as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return new Uint8Array(await new Response(flux).arrayBuffer())
+  } catch {
+    throw new EncreErreur('gzip', "Ce fichier n'est pas un .encre valide : la décompression a échoué.")
+  }
+}
+
+// ---------------------------------------------------------------- écriture
+
+/**
+ * Écrit le document. Rend les octets GZIPPÉS, prêts à télécharger.
+ *
+ * Deux passes sur les traits, et c'est voulu : la première mesure la région
+ * binaire pour allouer UNE fois, la seconde recopie. Un `Array.push` d'octets
+ * suivi d'un `concat` allouerait deux fois la taille du document au pic, ce que
+ * la machine plancher ne pardonne pas sur un fichier de dizaines de mégaoctets.
+ */
+export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
+  let taille = 0
+  const metas: EncreStrokeMeta[] = []
+  // L'empreinte se calcule DANS la passe de mesure, octet par octet, dans
+  // l'ordre exact où la région sera écrite : FNV est séquentiel, donc le
+  // résultat est celui de la région assemblée — sans jamais l'assembler deux
+  // fois. Matérialiser la région pour la hacher coûterait une copie pleine
+  // taille au pic, ce que la machine plancher ne pardonne pas.
+  let h = 2166136261
+  for (let i = 0; i < src.strokes.length; i++) {
+    const s = src.strokes[i]!
+    // Les ids sont RÉÉCRITS en 0..N−1 dans l'ordre d'écriture : le fichier sort
+    // donc déjà compacté, et la relecture n'a aucune renumérotation à faire
+    // (leçon n°36 fermée par construction plutôt que par une passe de plus).
+    metas.push({ ...stripPoints(s), id: i, off: taille, n: s.points.length })
+    taille += s.points.length * 4
+    const o = new Uint8Array(s.points.buffer, s.points.byteOffset, s.points.length * 4)
+    for (let k = 0; k < o.length; k++) h = Math.imul(h ^ o[k]!, 16777619)
+  }
+  const manifeste: EncreManifeste = {
+    format: 'encre',
+    version: ENCRE_VERSION,
+    app: 'Encre Infinie',
+    build: src.build,
+    date: new Date().toISOString(),
+    layout:
+      'gzip( "ENCREDOC" | uint32LE longueurManifeste | manifesteJSON UTF-8 paddé à 4 | points Float32LE bout à bout, adressés par strokes[].off/.n )',
+    corbeille: 'exclue',
+    origine: {
+      convention: 'flottante-relative-a-la-session',
+      note:
+        "Toutes les coordonnées monde de ce fichier (ox/oy des traits, caméra) vivent dans UN référentiel commun, celui de la session qui a exporté. Il n'a pas d'ancrage absolu : l'application le déplace quand |centre| x zoom dépasse 1e12. Ne jamais mélanger ces coordonnées avec celles d'un autre document sans re-normaliser — c'est pourquoi l'import v1 remplace au lieu de fusionner.",
+      bbox: src.bbox,
+    },
+    camera: src.camera,
+    background: src.background,
+    theme: src.theme,
+    nextOrder: src.nextOrder,
+    pointsFnv: (h >>> 0).toString(16),
+    layers: src.layers.map((l) => ({ ...l })),
+    groups: src.groups.map((g) => ({ ...g })),
+    strokes: metas,
+  }
+  let json = new TextEncoder().encode(JSON.stringify(manifeste))
+  // Padding à 4 octets : la région binaire doit être alignée pour que la
+  // relecture y pose des `Float32Array` en VUE, sans recopie.
+  const bourre = (4 - ((ENTETE + json.length) % 4)) % 4
+  if (bourre > 0) {
+    const j2 = new Uint8Array(json.length + bourre)
+    j2.set(json)
+    j2.fill(0x20, json.length) // espaces : le JSON reste valide tel quel
+    json = j2
+  }
+  const total = ENTETE + json.length + taille
+  const buf = new Uint8Array(total)
+  const vue = new DataView(buf.buffer)
+  for (let i = 0; i < 8; i++) buf[i] = ENCRE_MAGIE.charCodeAt(i)
+  vue.setUint32(8, json.length, true)
+  buf.set(json, ENTETE)
+  const base = ENTETE + json.length
+  for (let i = 0; i < src.strokes.length; i++) {
+    const p = src.strokes[i]!.points
+    buf.set(new Uint8Array(p.buffer, p.byteOffset, p.length * 4), base + metas[i]!.off)
+  }
+  return gzip(buf)
+}
+
+function stripPoints(
+  s: Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> & { points: Float32Array },
+): Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> {
+  const { order, layerId, groupId, erase, alock, objLock, ox, oy, drawZoom, brush, color, alpha, locked } = s
+  const m: Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> = {
+    order, layerId, erase, alock, ox, oy, drawZoom, brush, color, alpha, locked,
+  }
+  // Champs OPTIONNELS : absents du fichier tant qu'ils valent leur défaut, comme
+  // sur le disque IndexedDB. Un document sans groupe ni verrou n'en paie rien.
+  if (groupId !== undefined) m.groupId = groupId
+  if (objLock === true) m.objLock = true
+  return m
+}
+
+// ----------------------------------------------------------------- lecture
+
+const BLENDS: BlendKind[] = [
+  'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
+  'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity',
+  'add', 'subtract', 'divide', 'linear-burn', 'linear-light', 'vivid-light', 'pin-light',
+  'hard-mix', 'darker-color', 'lighter-color',
+]
+
+const nombre = (v: unknown, defaut: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? v : defaut
+const entier = (v: unknown, defaut: number): number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : defaut
+const booleen = (v: unknown): boolean => v === true
+const hexa = (v: unknown, defaut: string): string =>
+  typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : defaut
+
+/**
+ * Lit et VALIDE. Les mêmes gardes que la migration de la persistance (leçon
+ * n°80) : champ par champ, bornes du modèle, un champ douteux est NOMMÉ puis
+ * remplacé par son usine — jamais fatal. Ce qui est fatal, en revanche, c'est
+ * ce qui rendrait le document faux sans qu'on puisse le dire : gzip invalide,
+ * magie absente, fichier tronqué, JSON illisible, version future.
+ *
+ * Ne touche à RIEN : elle rend une structure. C'est l'appelant qui décide de
+ * remplacer le document — et il ne le fait qu'après avoir obtenu cette
+ * structure, ce qui garantit qu'un fichier refusé laisse le document intact.
+ */
+export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<EncreDoc> {
+  const brut = donnees instanceof Uint8Array ? donnees : new Uint8Array(donnees)
+  const buf = await gunzip(brut)
+  if (buf.length < ENTETE) {
+    throw new EncreErreur('tronque', 'Fichier .encre tronqué : il ne contient même pas son en-tête.')
+  }
+  let magie = ''
+  for (let i = 0; i < 8; i++) magie += String.fromCharCode(buf[i]!)
+  if (magie !== ENCRE_MAGIE) {
+    throw new EncreErreur('magie', `Ce n'est pas un fichier .encre (signature « ${magie} » au lieu de « ${ENCRE_MAGIE} »).`)
+  }
+  const vue = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  const lenJson = vue.getUint32(8, true)
+  if (ENTETE + lenJson > buf.length) {
+    throw new EncreErreur('tronque', `Fichier .encre tronqué : le manifeste annonce ${lenJson} octets, il n'en reste que ${buf.length - ENTETE}.`)
+  }
+  let m: Record<string, unknown>
+  try {
+    m = JSON.parse(new TextDecoder().decode(buf.subarray(ENTETE, ENTETE + lenJson))) as Record<string, unknown>
+  } catch {
+    throw new EncreErreur('json', 'Manifeste .encre illisible : le JSON est corrompu.')
+  }
+  if (m.format !== 'encre') {
+    throw new EncreErreur('schema', `Ce fichier annonce le format « ${String(m.format)} », pas « encre ».`)
+  }
+  const version = entier(m.version, 0)
+  if (version > ENCRE_VERSION) {
+    throw new EncreErreur('version', `Ce fichier a été écrit par une version plus récente (format v${version}, cette application lit jusqu'à v${ENCRE_VERSION}). Mettez l'application à jour.`)
+  }
+  const avertissements: string[] = []
+  const noter = (msg: string): void => {
+    if (avertissements.length < 12) avertissements.push(msg)
+    else if (avertissements.length === 12) avertissements.push('… (autres avertissements omis)')
+  }
+  // Champs du manifeste qu'on ne connaît pas : NOMMÉS, jamais fatals — c'est ce
+  // qui permettra à une v2 d'ajouter une clef sans casser cette version-ci.
+  const CONNUS = new Set([
+    'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
+    'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
+  ])
+  for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
+
+  const base = ENTETE + lenJson
+  /**
+   * DEUX CHAMPS SONT STRUCTURELS, et leur absence est FATALE — pas un
+   * avertissement. La règle de la leçon n°80 (« un champ douteux est nommé puis
+   * remplacé par son usine, jamais fatal ») vaut pour les champs PÉRIPHÉRIQUES,
+   * ceux dont l'usine a un sens. `strokes` et `layers` n'en ont pas : leur
+   * « usine » serait un document VIDE, et un import qui remplace viderait alors
+   * le travail de l'utilisateur sur la foi d'un manifeste abîmé.
+   *
+   * Mesuré avant ce durcissement : un manifeste privé de `strokes` était accepté
+   * avec un simple avertissement et ramenait le document à 0 trait. Un fichier
+   * malformé ne doit pas pouvoir faire ce qu'aucune commande ne fait.
+   *
+   * Une liste VIDE, elle, reste parfaitement licite : c'est un document vide,
+   * et c'est différent d'un document dont on ignore le contenu.
+   */
+  if (!Array.isArray(m.strokes)) {
+    throw new EncreErreur('schema', "Manifeste .encre incomplet : la liste « strokes » est absente. Refusé plutôt que lu comme un document vide.")
+  }
+  if (!Array.isArray(m.layers)) {
+    throw new EncreErreur('schema', "Manifeste .encre incomplet : la liste « layers » est absente. Refusé plutôt que lu comme un document vide.")
+  }
+  // EMPREINTE DE LA RÉGION BINAIRE : le gzip ne garantit que le transport.
+  // Absente (fichier d'une version qui ne l'écrivait pas) → on n'invente pas de
+  // refus ; présente et fausse → la géométrie est abîmée, et un filet qui rend
+  // des traits en charpie est pire qu'un filet qui refuse.
+  if (typeof m.pointsFnv === 'string') {
+    const reel = empreinteBinaire(buf, base, buf.length)
+    if (reel !== m.pointsFnv) {
+      throw new EncreErreur('corrompu', `Fichier .encre corrompu : les points ne correspondent pas à leur empreinte (${reel} au lieu de ${m.pointsFnv}). Le fichier est lisible mais son dessin est abîmé — utilisez une autre copie.`)
+    }
+  } else {
+    noter("empreinte des points absente du manifeste — la géométrie n'a pas pu être vérifiée")
+  }
+  const brutStrokes = m.strokes as Record<string, unknown>[]
+  const strokes: EncreDoc['strokes'] = []
+  for (let i = 0; i < brutStrokes.length; i++) {
+    const r = brutStrokes[i]!
+    const off = entier(r.off, -1)
+    const n = entier(r.n, -1)
+    // `off % 4` avec les autres, et pas laissé au constructeur : un décalage non
+    // aligné fait jeter `new Float32Array(buffer, …)` par une RangeError du
+    // moteur JS — sûr, mais muet et en anglais, là où ses trois voisins disent
+    // « trait ignoré » et laissent le reste du document se charger. Un même
+    // défaut mérite un même traitement, sinon la robustesse dépend de quel
+    // champ est abîmé.
+    if (off < 0 || off % 4 !== 0 || n < 0 || n % 3 !== 0 || base + off + n * 4 > buf.length) {
+      noter(`trait #${i} : points hors du fichier ou mal alignés (off=${String(r.off)}, n=${String(r.n)}) — trait ignoré`)
+      continue
+    }
+    const br = r.brush as Record<string, unknown> | undefined
+    if (!br || typeof br !== 'object' || typeof br.size !== 'number') {
+      noter(`trait #${i} : brosse absente ou invalide — trait ignoré`)
+      continue
+    }
+    strokes.push({
+      id: strokes.length,
+      order: nombre(r.order, strokes.length),
+      layerId: entier(r.layerId, 0),
+      ...(entier(r.groupId, -1) >= 0 ? { groupId: entier(r.groupId, 0) } : {}),
+      erase: booleen(r.erase),
+      alock: booleen(r.alock),
+      ...(r.objLock === true ? { objLock: true as const } : {}),
+      ox: nombre(r.ox, 0),
+      oy: nombre(r.oy, 0),
+      drawZoom: nombre(r.drawZoom, 1) || 1,
+      brush: br as unknown as BrushOptions,
+      color: hexa(r.color, '#1c1c1e'),
+      alpha: Math.min(1, Math.max(0, nombre(r.alpha, 1))),
+      locked: booleen(r.locked),
+      off,
+      n,
+      // VUE sur le tampon, pas une copie : c'est l'alignement à 4 qui le permet.
+      points: new Float32Array(buf.buffer, buf.byteOffset + base + off, n),
+    })
+  }
+
+  const brutLayers = Array.isArray(m.layers) ? (m.layers as Record<string, unknown>[]) : []
+  const layers: LayerRec[] = []
+  for (let i = 0; i < brutLayers.length; i++) {
+    const r = brutLayers[i]!
+    const id = entier(r.id, -1)
+    if (id < 0) {
+      noter(`calque #${i} : identifiant invalide — calque ignoré`)
+      continue
+    }
+    let blend = r.blend as BlendKind
+    if (!BLENDS.includes(blend)) {
+      if (r.blend !== undefined) noter(`calque #${i} : mode de fusion inconnu « ${String(r.blend)} » — ramené à Normal`)
+      blend = 'normal'
+    }
+    const rec: LayerRec = {
+      id,
+      name: typeof r.name === 'string' && r.name.length > 0 ? r.name : `Calque ${id + 1}`,
+      visible: r.visible !== false,
+      opacity: Math.min(1, Math.max(0, nombre(r.opacity, 1))),
+      blend,
+    }
+    if (r.alphaLock === true) rec.alphaLock = true
+    if (r.locked === true) rec.locked = true
+    if (r.clip === true) rec.clip = true
+    if (entier(r.groupId, -1) >= 0) rec.groupId = entier(r.groupId, 0)
+    layers.push(rec)
+  }
+  if (layers.length === 0) {
+    noter('aucun calque lisible — un calque par défaut est créé')
+    layers.push({ id: 0, name: 'Calque 1', visible: true, opacity: 1, blend: 'normal' })
+  }
+  // Un trait qui désigne un calque absent irait au calque du bas côté moteur ;
+  // on le DIT ici, une fois, plutôt que de le laisser découvrir à l'écran.
+  const idsCalques = new Set(layers.map((l) => l.id))
+  const orphelins = strokes.filter((s) => !idsCalques.has(s.layerId)).length
+  if (orphelins > 0) noter(`${orphelins} traits désignent un calque absent — ils iront au calque du bas`)
+
+  const brutGroups = Array.isArray(m.groups) ? (m.groups as Record<string, unknown>[]) : []
+  const groups: LayerGroup[] = []
+  for (const r of brutGroups) {
+    const id = entier(r.id, -1)
+    if (id < 0) continue
+    groups.push({
+      id,
+      name: typeof r.name === 'string' && r.name.length > 0 ? r.name : `Groupe ${id}`,
+      visible: r.visible !== false,
+      collapsed: r.collapsed === true,
+    })
+  }
+
+  const cam = (m.camera ?? {}) as Record<string, unknown>
+  const bg = (m.background ?? {}) as Record<string, unknown>
+  let maxOrder = 0
+  for (const s of strokes) if (s.order + 1 > maxOrder) maxOrder = s.order + 1
+  const manifeste: EncreManifeste = {
+    format: 'encre',
+    version,
+    app: typeof m.app === 'string' ? m.app : '?',
+    build: typeof m.build === 'string' ? m.build : '?',
+    date: typeof m.date === 'string' ? m.date : '',
+    layout: typeof m.layout === 'string' ? m.layout : '',
+    corbeille: 'exclue',
+    origine: (m.origine ?? { convention: '?', note: '', bbox: null }) as EncreManifeste['origine'],
+    camera: {
+      x: nombre(cam.x, 0),
+      y: nombre(cam.y, 0),
+      zoom: nombre(cam.zoom, 1) || 1,
+      angle: nombre(cam.angle, 0),
+    },
+    background: { color: hexa(bg.color, '#f7f5f0'), visible: bg.visible !== false },
+    theme: typeof m.theme === 'string' ? m.theme : null,
+    // Le compteur d'ordre du document ne se re-dérive JAMAIS à la baisse : un
+    // `nextOrder` inférieur au plus grand ordre lu ferait poser le prochain
+    // trait AU MILIEU de la pile (le contrat du moteur-ordre, § persist.ts).
+    nextOrder: Math.max(entier(m.nextOrder, 0), maxOrder),
+    pointsFnv: typeof m.pointsFnv === 'string' ? m.pointsFnv : '',
+    layers,
+    groups,
+    // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
+    // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
+    // d'octets — recopier les points ici doublerait la mémoire du document lu.
+    strokes: strokes.map(({ points: _p, ...meta }) => meta),
+  }
+  return { manifeste, strokes, avertissements }
+}
+
+/** Nom de fichier du jour, date LOCALE (pas UTC : un export à minuit et demi
+ * porterait la veille et l'utilisateur chercherait au mauvais jour). */
+export function nomFichierEncre(prefixe = 'encre'): string {
+  const j = new Date()
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${prefixe}-${j.getFullYear()}-${p(j.getMonth() + 1)}-${p(j.getDate())}-${p(j.getHours())}${p(j.getMinutes())}.encre`
+}
