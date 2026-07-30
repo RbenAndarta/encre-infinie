@@ -381,6 +381,237 @@
 > voudrait garder à travers un undo demanderait une seconde vie et une seconde
 > sortie : ce n'est pas gratuit et ce n'est pas demandé.
 
+## Tranche 6 — Automatic (seuil de couleur) et sélection par ATTRIBUT
+
+1. **LE NEUTRE.** Re-vérifié après ce diff, et **bit-identique** aux trois
+   empreintes de la T5 dans les trois modes (`?seed=1`, `?seed=8000`,
+   `?seed=1&legacy=1`), geste de la 3E compris. Les bancs T3, T4, T5 et Échap
+   ont été rejoués : **identiques au bit**, à UN champ près — le cas d'essai que
+   la T4 appelait « mode inconnu (futur) » utilisait justement la valeur `auto`,
+   qui est désormais un mode CONNU. Il ne retombe donc plus sur le lasso et
+   n'avertit plus. Le vrai déchet (`{"x":1}`) retombe toujours sur le lasso en le
+   NOMMANT, et l'absence de clef aussi.
+2. **L'onglet.** Un cinquième onglet **Automatic** dans la barre du bas. Il
+   s'allume comme les autres (mesuré au RENDU : `rgb(47,110,224)` actif contre
+   `rgb(42,42,46)` au repos — leçon n°83, jamais par la présence de la classe).
+3. **Le geste.** Pose la pointe **sur un trait** : il devient la référence, et
+   tout ce qui lui ressemble se teinte aussitôt. **Garde la pointe posée et
+   glisse à l'horizontale** : le seuil monte vers la droite, descend vers la
+   gauche, et une bulle dit en direct « Seuil 40 % — 9 traits ». Relâche : la
+   sélection reste. **Est-ce que 4 px par point de % te donne la finesse que tu
+   veux ?** (course complète 0→100 % en 400 px, un tiers d'écran).
+4. **Le seuil se souvient.** Il SURVIT au geste — c'est un réglage, pas un état
+   de geste. On règle une fois, puis on désigne plusieurs références de suite.
+5. **Poser dans le vide.** Rien ne se règle, et ça se dit : « Rien ici — pose la
+   pointe sur un trait pour en faire la référence ». *Mesuré : 0 sélectionné,
+   toast présent.*
+6. **Les trois boutons d'ATTRIBUT** apparaissent avec une sélection vivante :
+   **Même couleur**, **Même brosse**, **Même calque**. Ils prennent la sélection
+   courante pour référence et rendent tout ce qui lui ressemble sur cet axe.
+   *Mesuré sur un document préparé (3 couleurs × 2 brosses × 2 calques + une
+   gomme) : depuis le trait 1, « même couleur » rend exactement `[1,2,7,8]`
+   (les quatre noirs, à travers les deux brosses ET les deux calques), « même
+   brosse » exactement `[1,3,5,7,9,11,13]` (les sept pinceaux), « même calque »
+   exactement `[0..6, 13]` **plus la bande de gomme** — 9 traits, et le message
+   le dit : « dont 1 bande de gomme ».*
+
+> **Ce que « même brosse » veut dire, et pourquoi ça se mesure.** Le profil
+> géométrique (taille, pression, streamline, embout, fuseaux) **et l'opacité** —
+> l'infobulle le nomme. La signature est DÉRIVÉE de la structure de la brosse et
+> non réénumérée (leçon n°79), avec une seule liste tenue à la main : les six
+> champs qui n'appartiennent PAS à la brosse (`detail`, `radiusScale`,
+> `minRadius`, `capStart`, `capEnd`, `bakedRadius` — réglés par le LOD, le
+> verrou d'épaisseur et la découpe). *Les deux contre-preuves, mesurées :* deux
+> traits de même brosse à taille poussée de 4 crans NE se rejoignent pas (le
+> trait de taille 18 reste dehors) ; **deux MORCEAUX d'un même trait découpé SE
+> rejoignent** — ce que seule l'exclusion de `capStart`/`bakedRadius` permet.
+
+> **Divergence assumée — nous sélectionnons des TRAITS, pas des régions de
+> pixels.** L'« Automatic » de Procreate part d'un point et se propage par
+> CONTIGUÏTÉ dans le raster. Nous n'avons pas de raster : le seuil porte sur la
+> **distance de couleur** au trait de référence, et la propagation n'existe pas
+> — deux traits de même couleur aux deux bouts du canvas sont pris ensemble,
+> deux traits de couleurs différentes qui se touchent ne le sont pas.
+> *Ce qu'on en fait :* si Reda attend une contiguïté, il faudra un second
+> critère (distance spatiale) et un second réglage — ce n'est pas gratuit.
+
+> **Divergence assumée — la portée de l'Automatic et des attributs, ce sont les
+> CALQUES VISIBLES**, pas le groupe de sélection du lasso (Primary + Secondary).
+> « Même couleur » est une question posée au DOCUMENT — c'est le sens de
+> « Select > Same » d'Illustrator. Conséquence à connaître : une sélection par
+> couleur peut porter sur des calques qu'un lasso n'aurait pas pris.
+> *Ce qu'on en fait :* si ça le surprend à l'usage, on la ramène au groupe de
+> sélection, ce qui est une ligne.
+
+> **Divergence assumée — les GOMMES ne suivent que « Même calque ».** C'est la
+> leçon n°53 lue dans les deux sens : une bande de gomme appartient au CONTENU
+> d'un calque (elle sculpte l'encre, il faut la transporter avec), mais elle n'a
+> ni couleur ni brosse visibles — sa `color` est le résidu de la couleur
+> courante au moment du tracé. Conséquence à connaître : **déplacer une
+> sélection « même couleur » laisse les gommes en place.**
+
+> **Divergence assumée — en Automatic, l'INTÉRIEUR de la boîte de transform ne
+> déplace pas, il redésigne.** Une sélection par couleur couvre couramment tout
+> l'écran, sa boîte avec : sans cette exception, choisir une nouvelle référence
+> serait devenu impossible sans passer par Échap. Les poignées, elles, répondent
+> toujours (échelle, rotation), et les flèches déplacent.
+
+**La métrique, en chiffres.** Distance euclidienne RGB pondérée **2/4/3**, en %
+de la distance maximale. Pas HSV : la teinte BOUCLE et n'a aucun sens à
+saturation nulle, donc un seuil de 15 % n'y voudrait pas dire la même chose sur
+du rouge vif et sur du gris. Pas les poids de luminance Rec. 709 déjà présents
+dans le fichier : ils écrasent le bleu (0,0722), un balayage de bleu complet s'y
+lirait **26,9 %** au lieu de 57,7 %, et « même couleur » avalerait le noir avec
+un bleu dès 30 %. *Prouvé dans le code (`__encre.distCouleur()`) :* domaine
+fermé au bit (noir↔blanc = **100,000**, `d(x,x) = 0`, aucun couple hors [0,100]
+sur 3 000 tirages), la paire de pastilles la plus proche de la palette est à
+**23,51 %** (donc le seuil fin de « Même couleur », **2 %**, ne peut en
+confondre aucune), et le rangement par seaux est une ÉGALITÉ et non une
+approximation — `ceil(d) ≤ seuil ⟺ d ≤ seuil` sur les 101 seuils entiers,
+**0 échec sur 3 000 cas**. *Contre-preuve (`__encre.distCouleur(1)`, rangement
+par `round`) :* **1 511 échecs sur 3 000**. UNE seule implémentation sert
+l'Automatic et « Même couleur » (`distanceRgb`, grep-able).
+
+**Ce que ça coûte, aux deux bouts du domaine.** Deux grandeurs distinctes, et
+c'est la première qui manquait au dossier : le POSÉ balaie **tout le document**
+(O(traits)), le RÉGLAGE ne paie que ce qui bascule.
+
+- **LE POSÉ**, à `?seed=100000` sur un calque : **15,6 ms à la toute première
+  passe**, puis **11,4 puis 8,4 ms** aux suivantes. *Hypothèses du chiffre,
+  sans lesquelles il n'est pas reproductible (leçon n°78) :* il couvre le
+  balayage complet de `strokes[]`, une distance de couleur par trait, le
+  rangement en 101 seaux ET la teinte des 20 178 traits pris au seuil par
+  défaut de 15 % ; l'écart entre la première passe et les suivantes est le
+  **mémo `rgbDe`** qui se remplit (au plus 32 768 entrées, borne de la
+  quantification 5 bits/canal de la vague 5). Point de comparaison mesuré sur
+  le même document : la version naïve par **TRI comparatif** coûte **18 ms rien
+  qu'à trier**, avant toute teinte — c'est ce que le rangement par seaux achète.
+- **LE RÉGLAGE au glissement** : médiane **0 ms** sur 60 crans, **pire cran
+  5,1 ms** (celui qui fait entrer 20 000 traits d'un coup), **19,5 ms cumulés**
+  sur les 60. *Limite à connaître :* le pire cas théorique d'un cran est « tout
+  le document bascule d'un coup », soit ~25 ms extrapolés — une frame perdue sur
+  un cran d'un glissement délibéré, jamais un régime continu.
+- **« Même couleur »** sur le même document : **10,5 ms** (un balayage, un
+  bouton).
+
+## Tranche 7 — Booléens de sélection (Ajouter / Retirer / Intersecter / Inverser)
+
+1. **LE NEUTRE.** Les neuf bancs de la vague ont été rejoués après ce diff :
+   **tous identiques au bit** à leur relevé de la T6 (neutre ×3, geste 3E, T3,
+   T4, T5, Échap, T6).
+2. **Les trois toggles** sont dans la barre, **avec les modes** et non avec les
+   actions : on les arme AVANT le geste, comme on choisit son mode. Ils
+   s'allument (mesuré au rendu : `rgb(47,110,224)` armé contre `rgb(42,42,46)`
+   au repos), **se désarment tout seuls après le geste** (mesuré) et **Échap les
+   désarme** en le disant (« Composition désarmée »).
+3. **Ajouter.** Fais une sélection, arme **Ajouter**, fais-en une seconde :
+   l'union. *Mesuré : `[1,2,3]` puis `[4,5]` → `[1,2,3,4,5]`.*
+4. **Retirer.** Arme **Retirer** et vise quelque chose qui est DANS la
+   sélection. *Mesuré : `[1,2,3]` moins un marquee sur le trait du milieu →
+   `[1,3]`.*
+5. **Intersecter.** *Mesuré : `[1,2,3]` ∩ une bande qui couvre 2 et 4 → `[2,3]`.*
+6. **Inverser** (bouton d'ACTION, pas un mode — il n'a qu'un opérande). Portée =
+   le **calque actif**. *Mesuré : un trait pris à moitié → les 6 autres traits du
+   calque EN ENTIER, plus **le complémentaire** de la moitié prise.*
+7. **⌘A / ⇧⌘A.** Tout sélectionner sur le calque ACTIF (choix Procreate), et
+   désélectionner. *Mesuré : ⌘A sur le calque du bas rend ses 7 traits et pas le
+   trait du calque du haut ; ⌘A sur le calque du haut rend son seul trait.*
+   *Aucune collision : les huit gestionnaires de touches du projet ont été
+   grepés, les sept autres sortent sur `metaKey`. Dans un champ de saisie
+   (renommage de calque, hexadécimal), ⌘A reste « tout sélectionner le texte ».*
+
+**LE CAS DUR, et c'est pour lui que la tranche existe.** *Retirer une région
+d'un trait qui est DÉJÀ à cheval.* On ne compose pas des ensembles, on compose
+des **CLIPS** : les tronçons sont ramenés à des **intervalles de longueur d'arc**
+sur la polyligne bakée, et l'union / l'intersection / la différence s'y font
+exactement. **Aucune bibliothèque** — le plan interdit de payer un portage
+Clipper2, qui ne se justifierait que pour des RÉGIONS.
+
+*Mesuré au banc, sur un trait réel de 578,76 px d'arc :* un premier marquee en
+prend `[0 ; 51,83] %` ; **Retirer** son premier quart laisse `[25,92 ; 51,83] %`
+en 3 tronçons ; **Suppr** matérialise et le document garde exactement les deux
+morceaux attendus, la région retirée valant **150,0 px de dessin**. *Contre-preuve
+chiffrée :* la composition d'ENSEMBLES naïve aurait retiré **0 px** — le trait
+sort de la sélection entier, donc Suppr n'en enlève rien. Un seul ⌘Z rend le
+document intact (7 traits avant, 7 après). *Et dans le code
+(`__encre.composeClips()`), sur les mêmes deux moitiés qui se chevauchent
+(0-60 % et 40-100 %) :* union = plein, intersection = `40-60`, différence =
+`0-40`, et **plein moins un clip = `0-40`** — là où la version naïve répond
+« rien du tout » deux fois sur trois. `__encre.decoupeEnAttente()` rend les
+tronçons en % du tracé : c'est la seule grandeur qui SÉPARE « la moitié gauche »
+de « son complémentaire » (un compte de sélection donne le même chiffre dans les
+deux cas — leçon n°85).
+
+> **Divergence assumée — ⇧ = Ajouter et ⌥ = Retirer se lisent au RELÂCHÉ.** ⌘
+> est pris par Select Behind (T3) et **⌥ au POSÉ est la pipette** depuis
+> l'étape 4 : la première branche du `pointerdown` termine le geste avant que
+> l'outil de sélection ne le voie. On lit donc l'état des modificateurs au
+> moment où la sélection s'APPLIQUE. *Contre-preuve mesurée, sur du vide pour
+> que les deux cas rendent des choses différentes :* ⌥ tenu au posé → « Rien à
+> prélever ici » et la sélection est INTACTE ; le même tap sans ⌥ → « Rien ici —
+> sélection vidée » et la sélection tombe.
+
+> **Divergence assumée — en Rectangle et Ellipse, ⇧ et ⌥ ne composent PAS.**
+> Ils y sont déjà pris par la T4 (carré parfait, depuis le centre), mesurés au
+> pixel et validés. Composer y aurait forcé un choix : perdre la forme, ou
+> perdre le booléen. Les deux modes gardent leurs modificateurs, et les
+> booléens y passent par leurs boutons. *Mesuré : un second marquee relâché
+> avec ⇧ REMPLACE la sélection, il ne l'ajoute pas.*
+
+> **Un booléen ARMÉ désarme la boîte de transform, et c'est nécessaire.**
+> Retirer, c'est viser quelque chose qui est DANS la sélection — donc dans sa
+> boîte, dont l'intérieur DÉPLACE. *Mesuré avant le correctif : un tap armé
+> « Retirer » sur un trait sélectionné ne retirait rien du tout, en silence.*
+> La condition se lit au POSÉ, ce qui n'est possible que parce que l'armement
+> est un état VISIBLE — un modificateur ne pourrait pas arbitrer ce routage.
+> *Contre-preuve mesurée :* le même tap sans rien d'armé laisse la sélection
+> inchangée (la boîte l'a pris pour un déplacement).
+
+> **Écart avec le cadrage, assumé et à trancher — « Intersecter » est un TOGGLE,
+> pas une action immédiate.** Le cadrage le rangeait avec « Inverser ». Une
+> intersection a besoin de DEUX opérandes : la sélection courante et celle du
+> geste suivant. Un « intersecter » immédiat n'aurait rien à intersecter.
+> « Inverser », lui, n'en a qu'un (la portée moins la sélection) et reste une
+> action immédiate. *Ce qu'on en fait :* si Reda veut quatre boutons de même
+> nature, il faut un second opérande explicite (« intersecter avec la dernière
+> sélection »), ce qui demande un historique de sélection qui n'existe pas.
+
+> **Divergence assumée — « Inverser » et ⌘A portent sur le CALQUE ACTIF.** Une
+> sélection au lasso, elle, peut porter sur plusieurs calques (le groupe
+> Primary + Secondary de la 3E). L'inverser la ramène donc au seul calque actif :
+> ce qui est en dehors de la portée sort de la sélection, parce que l'opération
+> n'a rien à en dire.
+
+> **Au plafond d'aperçus, un booléen laisse le trait DEHORS — l'inverse du
+> lasso.** Le lasso, lui, prend entier au-delà de 64 traits à cheval. La raison
+> est dans l'opération : une composition peut RETIRER, et « pris entier » y
+> serait exactement le contraire de ce qu'on vient de demander (on supprimerait
+> ce qu'on venait d'exclure). Sous-sélectionner est le sens SÛR de l'échec, et
+> il est annoncé avec son compte.
+
+**Ce que ça coûte.** À `?seed=100000` sur un calque : **⌘A = 25 à 31 ms**
+(il teinte 100 000 traits), **⇧⌘A = 9,7 ms**, une composition « Retirer » entre
+deux marquees qui se chevauchent = **15,1 ms** au relâché (38 traits à cheval
+bakés), et **Inverser = 86,4 ms** — le plus cher. Le coût est LINÉAIRE en
+nombre de traits : les mêmes gestes à `?seed=8000` donnent **1,7-2,8 ms**,
+**7,2 ms** et **3,8 ms**, tous sous le budget de 8,33 ms. Ce sont des actions
+DÉLIBÉRÉES (touche, bouton) et non un régime continu, mais **le chiffre de
+86 ms est posé ici pour arbitrage** plutôt que caché.
+
+> **L'hypothèse du 86 ms, sans laquelle il n'est pas reproductible** (relevée
+> par la garde). Il se décompose en deux parts qui n'obéissent PAS à la même
+> loi. La part INVARIANTE est la table de composition : un tableau de 100 000
+> références, une `Map` de 100 000 entrées, un `Set` d'union et autant d'appels
+> au chemin rapide de `composerEtats` — elle ne dépend que du nombre de traits
+> du calque, et c'est elle qui pèse ~60 des 86 ms. La part VARIABLE est la
+> teinte : `repaintStroke` n'écrit que si le trait est **cuit dans un chunk ou
+> monté sur un mesh** au moment de la mesure (`recolor` sort sur un
+> `byStroke.get` vide sinon), donc elle dépend de la pose caméra, du LOD et de
+> la couverture des tuiles à cet instant — pas du document. Rejouer la mesure
+> avec une autre caméra donnera un autre chiffre, et ce ne sera pas une
+> régression. La conséquence pratique : si l'optimisation est demandée, c'est la
+> part invariante (la table) qu'il faut viser, pas la teinte.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
@@ -430,6 +661,26 @@
    LARGEUR autant qu'une polyligne (leçon n°59).
    *Ce qu'on en fait :* si le résultat épaissit ou pince, la tranche rétrécit à
    « simplifier sans toucher au rayon ».
+
+7. **La finesse du réglage de seuil de l'Automatic** (tranche 6) — 4 px écran
+   par point de %, soit la course complète 0→100 en 400 px. Le seuil par défaut
+   est **15 %**.
+   *Ce qu'on en fait :* deux nombres à un seul endroit du code
+   (`AUTO_PX_PAR_PCT`, `autoSeuil`) — son ressenti les fixe.
+8. **« Automatic » ne se propage pas par contiguïté** (tranche 6) — chez nous il
+   sélectionne des TRAITS par distance de couleur, pas une région de pixels.
+   *Ce qu'on en fait :* s'il attend une propagation spatiale, il faut un second
+   critère et un second réglage — à chiffrer avant de promettre.
+9. **« Intersecter » est un toggle armable, pas une action immédiate**
+   (tranche 7, écart assumé avec le cadrage) — une intersection a besoin de deux
+   opérandes.
+   *Ce qu'on en fait :* s'il veut quatre boutons de même nature, il faut un
+   historique de sélection (« intersecter avec la précédente »), qui n'existe pas.
+10. **Inverser coûte 86 ms sur 100 000 traits** (tranche 7) — action délibérée,
+    coût linéaire (7,2 ms à 8 000 traits), mais c'est le plus gros gel de la
+    vague.
+    *Ce qu'on en fait :* s'il le sent, la table de composition se réduit à un
+    balayage sans Map — mesuré comme ~60 des 86 ms.
 
 <!-- Les tranches suivantes ajoutent leurs propres arbitrages ici. -->
 

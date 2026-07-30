@@ -73,16 +73,23 @@ export type ToolKind = BrushKind | 'eraser' | 'lasso'
  * sélection, pas un outil de plus : les trois produisent un POLYGONE en px
  * écran et repartent dans le MÊME chemin (`selectByLasso`), donc ils héritent
  * sans rien payer de la règle non nulle, de la découpe différée, du garde d'arc
- * et de la teinte. `'auto'` (baguette, T6) s'ajoutera ici et nulle part
- * ailleurs — c'est pour ça que la liste est une donnée et que le libellé y est
- * attaché : un mode neuf ne doit pas obliger à retrouver trois `switch`.
+ * et de la teinte. La liste est une DONNÉE et le libellé y est attaché : un
+ * mode neuf ne doit pas obliger à retrouver trois `switch`.
+ *
+ * `'auto'` (T6) est le premier qui ne produit AUCUNE géométrie : il désigne un
+ * trait de référence et balaie le document par distance de COULEUR. Il entre
+ * malgré tout ici, parce que ce que la liste énumère est « ce que l'outil de
+ * sélection fait de mon geste », pas « quelle forme il trace » — et parce que
+ * le prix de l'ajout est exactement ce que la T4 avait promis : cette ligne, un
+ * bouton dans le DOM, et rien d'autre côté persistance ni côté onglets.
  */
-export type SelMode = 'lasso' | 'polygonal' | 'rect' | 'ellipse'
+export type SelMode = 'lasso' | 'polygonal' | 'rect' | 'ellipse' | 'auto'
 export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
   { id: 'lasso', libelle: 'Lasso' },
   { id: 'polygonal', libelle: 'Polygonal' },
   { id: 'rect', libelle: 'Rectangle' },
   { id: 'ellipse', libelle: 'Ellipse' },
+  { id: 'auto', libelle: 'Automatic' },
 ]
 /** Clef de persistance du mode de sélection (relecture DÉFENSIVE : tout ce qui
  * n'appartient pas à `SEL_MODES` retombe sur le lasso — un stockage écrit par

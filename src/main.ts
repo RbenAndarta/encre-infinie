@@ -271,6 +271,126 @@ function repaintStroke(s: StrokeRec): void {
 }
 
 /**
+ * DISTANCE DE COULEUR (vague 6, T6) — UNE seule métrique, partagée par le mode
+ * Automatic (seuil réglé au glissement) et par « Même couleur » (seuil fin
+ * fixe). Deux implémentations auraient donné deux sens au mot « pareil », et
+ * l'utilisateur n'aurait eu aucun moyen de savoir laquelle répond.
+ *
+ * **Euclidienne RGB pondérée 2/4/3**, rendue en POURCENTS de la distance
+ * maximale (noir↔blanc = 100). Pourquoi pas HSV : la teinte BOUCLE et n'a
+ * aucun sens à saturation nulle — un seuil de 15 % y voudrait dire une chose
+ * sur du rouge vif et une autre sur du gris, donc le chiffre affiché ne serait
+ * pas vérifiable. Pourquoi pas les poids de luminance Rec. 709 déjà présents
+ * plus haut (`tintLuma`) : ils ÉCRASENT le bleu (0,0722), si bien qu'un
+ * balayage de bleu complet se lirait 26,9 % au lieu de 57,7 % et que « même
+ * couleur » avalerait le noir avec un bleu dès un seuil de 30 %. Les poids
+ * 2/4/3 gardent la hiérarchie perceptuelle (vert > bleu > rouge) sans
+ * annuler un axe.
+ *
+ * Le domaine est FERMÉ, et il l'est AU BIT : les poids sont écrits en ENTIERS
+ * divisés par 9 et la mise à l'échelle en `× 100 / 255` (jamais `× (100/255)`),
+ * si bien que noir↔blanc donne exactement 100,0 — `(2+4+3)·255²/9 = 255²` puis
+ * `255·100/255 = 100`, trois opérations exactes en flottant. Écrit autrement, le
+ * maximum dérivait d'un ulp au-dessus de 100 et le dernier seau devenait
+ * inatteignable (un seuil affiché en % doit atteindre ses deux bouts — n°48).
+ */
+/** Mémo `hex → rgb`. Même forme et même borne que `textureCache` : la
+ * dynamique de couleur quantifie à 5 bits par canal, donc au plus 32 768
+ * entrées quoi qu'il arrive (vague 5, T9). */
+const rgbCache = new Map<string, [number, number, number]>()
+function rgbDe(hex: string): [number, number, number] {
+  const memo = rgbCache.get(hex)
+  if (memo !== undefined) return memo
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  // Couleur illisible → noir. Elle ne peut pas être « à distance nulle de
+  // tout » : ce serait un joker qui entrerait dans toutes les sélections.
+  const v = m ? parseInt(m[1]!, 16) : 0
+  const out: [number, number, number] = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+  rgbCache.set(hex, out)
+  return out
+}
+function distanceRgb(a: [number, number, number], b: [number, number, number]): number {
+  const dr = a[0] - b[0]
+  const dg = a[1] - b[1]
+  const db = a[2] - b[2]
+  return (Math.sqrt((2 * dr * dr + 4 * dg * dg + 3 * db * db) / 9) * 100) / 255
+}
+/** Distance de deux couleurs en %, 0-100. Le seul point d'entrée public. */
+function distanceCouleur(a: string, b: string): number {
+  return distanceRgb(rgbDe(a), rgbDe(b))
+}
+
+/**
+ * Auto-test de la métrique et du rangement par seaux (T6). Trois affirmations,
+ * chacune avec sa contre-preuve (`saboter`, leçon n°75 — sans le temps 1, une
+ * sonde ne qualifie que du silence) :
+ *
+ *  A. le domaine est FERMÉ et exact : `d(noir, blanc) === 100` au bit,
+ *     `d(x, x) === 0`, et aucun couple du cube ne sort de [0, 100] ;
+ *  B. le rangement par seaux est une ÉGALITÉ, pas une approximation :
+ *     `ceil(d) <= seuil ⟺ d <= seuil` pour les 101 seuils entiers.
+ *     `saboter = 1` range par `round` — la moitié basse de chaque seau bascule
+ *     et la vérification DOIT crier ;
+ *  C. la métrique SÉPARE les pastilles de la palette (la paire la plus proche
+ *     est rapportée) : un seuil fin qui les confondrait rendrait « Même
+ *     couleur » inutilisable, et le chiffre le dit au lieu de le supposer.
+ */
+function distCouleurSelfTest(saboter = 0, cas = 3000): {
+  noirBlanc: number
+  identite: number
+  horsDomaine: number
+  seuilFin: number
+  paireLaPlusProche: { a: string; b: string; d: number }
+  casSeaux: number
+  echecsSeaux: number
+  exemple: string | null
+} {
+  const noirBlanc = distanceCouleur('#000000', '#ffffff')
+  const identite = distanceCouleur('#3b82f6', '#3b82f6')
+  let horsDomaine = 0
+  let echecsSeaux = 0
+  let exemple: string | null = null
+  // Suite déterministe (LCG) : le même banc rejoué donne les mêmes couples.
+  let g = 20260730 >>> 0
+  const rnd = (): number => {
+    g = (Math.imul(g, 1664525) + 1013904223) >>> 0
+    return g / 4294967296
+  }
+  const oct = (): number => Math.floor(rnd() * 256)
+  for (let i = 0; i < cas; i++) {
+    const a: [number, number, number] = [oct(), oct(), oct()]
+    const b: [number, number, number] = [oct(), oct(), oct()]
+    const d = distanceRgb(a, b)
+    if (!(d >= 0 && d <= 100)) horsDomaine++
+    const k = saboter === 1 ? Math.round(d) : Math.ceil(d)
+    for (let seuil = 0; seuil <= AUTO_SEUIL_MAX; seuil++) {
+      if (k <= seuil !== d <= seuil) {
+        echecsSeaux++
+        if (exemple === null) exemple = `d=${d.toFixed(4)} seau=${k} seuil=${seuil}`
+        break
+      }
+    }
+  }
+  let proche = { a: '', b: '', d: Infinity }
+  for (let i = 0; i < COULEURS.length; i++) {
+    for (let j = i + 1; j < COULEURS.length; j++) {
+      const d = distanceCouleur(COULEURS[i]!, COULEURS[j]!)
+      if (d < proche.d) proche = { a: COULEURS[i]!, b: COULEURS[j]!, d: +d.toFixed(2) }
+    }
+  }
+  return {
+    noirBlanc,
+    identite,
+    horsDomaine,
+    seuilFin: MEME_COULEUR_PCT,
+    paireLaPlusProche: proche,
+    casSeaux: cas,
+    echecsSeaux,
+    exemple,
+  }
+}
+
+/**
  * SEUILS de visibilité de la signalétique, NOMMÉS ici une fois : la zone
  * sélectionnée doit se déplacer d'au moins 24/255 sur un canal (≈ 9,4 % de
  * l'échelle) ET de 16/255 en luminance. Ce sont les mêmes chiffres que le banc
@@ -523,6 +643,95 @@ let pileClic: { wx: number; wy: number; rang: number } | null = null
  * pixel. Elle sert aussi de rayon au « même point » du cycle ci-dessus. */
 const CLICK_TOL_PX = 8
 /**
+ * AUTOMATIC (vague 6, T6) — l'état du geste « poser sur un trait, glisser pour
+ * régler le seuil ».
+ *
+ * Déclaré ICI, au-dessus de `tools.install`, parce que `clearSelection` appelle
+ * `finAutoGeste` : c'est le couloir de la leçon n°11 (trois récidives), que le
+ * typecheck ne voit pas.
+ *
+ * Le seuil SURVIT au geste (comme le mode lui-même) : on règle une fois puis on
+ * désigne plusieurs traits de référence à la suite. Il n'est donc pas remis à
+ * son défaut par la fin du geste — c'est un RÉGLAGE, pas un état de geste.
+ *
+ * Les CANDIDATS, eux, sont de l'état de geste pur. Ils sont rangés par SEAUX
+ * D'ENTIER et non triés : le seuil affiché est un entier de pour-cent, et
+ * `ceil(d) <= seuil ⟺ d <= seuil` quand `seuil` est entier — l'égalité est
+ * EXACTE, ce n'est pas une approximation par quantification. Un tri coûterait
+ * `n log n` au POSÉ (~100 000 traits sur le banc dense) là où le rangement par
+ * seau coûte `n`, et le réglage au glissement ne repaie ensuite que les traits
+ * qui CHANGENT d'état (`autoPris` = indice du dernier seau pris).
+ */
+const AUTO_SEUIL_MAX = 100
+/** Défaut du seuil, en % de distance de couleur. 15 % laisse passer les
+ * variations d'une même encre (dynamique de couleur de la vague 5, quantifiée à
+ * 5 bits/canal = jusqu'à ~3,5 % d'écart) sans confondre deux pastilles de la
+ * palette, dont la plus proche paire est à 21,5 %. */
+let autoSeuil = 15
+/** px ÉCRAN à parcourir pour un point de pourcentage. 4 px/% = la course
+ * complète 0→100 en 400 px, soit un tiers d'écran : réglable d'un geste, et
+ * assez lent pour qu'un point de % se vise. */
+const AUTO_PX_PAR_PCT = 4
+/** Trait de RÉFÉRENCE du geste en cours (`null` = le posé n'a rien désigné). */
+let autoRef: StrokeRec | null = null
+/** Seaux `0..AUTO_SEUIL_MAX` : `autoSeaux[k]` = les traits de la portée dont la
+ * distance à la référence a `ceil(d) === k`. Reconstruits à CHAQUE posé. */
+let autoSeaux: StrokeRec[][] = []
+/** Nombre de seaux déjà PRIS (donc `autoSeuil + 1` en régime établi). Sert de
+ * curseur au réglage incrémental — jamais recalculé depuis zéro. */
+let autoPris = 0
+/** Seuil au POSÉ, origine du glissement (le réglage est relatif, pas absolu :
+ * la pointe ne saute pas à sa position d'écran). */
+let autoSeuilBase = 0
+/** Ancre ÉCRAN de la bulle de lecture, figée au posé. La caméra est GELÉE
+ * pendant un geste (`camera.update` sous `!lassoActive`), donc cette ancre reste
+ * juste tout le geste et la bulle ne se réécrit qu'au changement de valeur —
+ * une écriture DOM par point de %, jamais une par `pointermove`. */
+let autoAncreX = 0
+let autoAncreY = 0
+/**
+ * BOOLÉENS DE SÉLECTION (vague 6, T7) — l'opération ARMÉE pour le prochain
+ * geste, et le mémo de la sélection d'AVANT lui.
+ *
+ * Déclarés ICI, au-dessus de `tools.install`, par la même précaution que tout
+ * ce qui l'entoure (leçon n°11) : le jour où l'un d'eux entre dans
+ * `clearSelection`, la zone morte serait déjà payée.
+ *
+ * ⚠️ `selBool` n'est PAS remis à zéro par `clearSelection`, et c'est
+ * structurel : `selectByLasso` commence par elle, donc un désarmement placé là
+ * effacerait l'opération AVANT qu'elle ait pu s'appliquer. Ses sorties sont
+ * donc nommées une à une — fin de geste (chemin refermé), Échap,
+ * `abortGestures` —, et l'indicateur suit à chaque fois.
+ *
+ * Cette liste ne contient PAS le changement d'outil, et cette survie-là est
+ * inoffensive — la raison est à garder écrite, sinon elle se re-dérive à chaque
+ * relecture : l'armement ne peut être CONSOMMÉ que par un geste de sélection,
+ * qui exige l'outil de sélection, qui fait réapparaître la barre avec sa classe
+ * `actif` intacte. La fenêtre pendant laquelle l'état est invisible est
+ * exactement celle pendant laquelle il est INERTE. Ce n'est donc pas un latch
+ * sans sortie au sens de la leçon n°71 : il n'y a aucun instant où il agit sans
+ * se voir.
+ *
+ * Le MÉMO garde des RÉFÉRENCES (traits et `ClipRun[]`), jamais des copies : il
+ * est pris à CHAQUE posé de geste de sélection, et une conversion en
+ * intervalles y coûterait un `bakeRadius` par parent à cheval pour un geste qui
+ * ne composera peut-être rien. Les tableaux référencés ne sont jamais mutés en
+ * place (`restorePreviewParent` retire l'entrée de la table, il ne touche pas
+ * au contenu) — la conversion n'a lieu qu'au moment où une composition a
+ * réellement lieu.
+ */
+let selBool: 'add' | 'remove' | 'inter' | null = null
+interface SelMemo {
+  entiers: StrokeRec[]
+  partiels: Array<[number, ClipRun[]]>
+}
+let selMemo: SelMemo | null = null
+/** Les trois boutons armables, remplis au câblage. Déclaré ici et non à côté du
+ * câblage : `syncBoolButtons` peut être appelée par n'importe quelle sortie de
+ * geste, et une `const` déclarée en bas du module serait une zone morte pour
+ * elle. Vide avant le câblage = elle ne fait rien, ce qui est le bon repli. */
+const boolButtons = new Map<'add' | 'remove' | 'inter', HTMLButtonElement>()
+/**
  * CHEMIN DE SÉLECTION OUVERT (vague 6, T5) — les sommets en px **MONDE**, et le
  * régime des taps.
  *
@@ -769,7 +978,7 @@ let xDownY = 0
  * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
 const selOriginal = new Map<number, StrokeGeom>()
 /** Bulle DOM de lecture d'angle (rotation). Déclarée ICI et non près de
- * `drawSelectionBox` : `clearSelection`→`cancelXform`→`hideXformAngle` la lit
+ * `drawSelectionBox` : `clearSelection`→`cancelXform`→`hideLecture` la lit
  * dès `tools.install()`, bien avant la section transform (TDZ, leçon n°11). */
 const xformAngleEl = document.getElementById('xform-angle') as HTMLDivElement
 
@@ -2926,6 +3135,51 @@ function selectByLasso(poly: number[]): void {
  * reconstruction de profil et une allocation — PAR CANDIDAT, sur un chemin de
  * geste, pour gagner quelques pixels de visée.
  */
+/**
+ * LA PILE DE TRAITS SOUS UNE POINTE, du dessus vers le dessous — le VISEUR
+ * partagé du clic (T3) et de l'Automatic (T6).
+ *
+ * Extrait de `selectAt` sans une ligne de comportement changée, pour la raison
+ * même que ce dernier invoque : « le MÊME hit-test que la gomme, jamais une
+ * seconde vérité de visée ». Deux viseurs auraient fini par ne plus désigner le
+ * même trait au même pixel, et rien à l'écran ne l'aurait dit.
+ *
+ * `dansPortee` est un PARAMÈTRE parce que les deux appelants ne portent pas sur
+ * le même ensemble : le clic ne prend que le groupe de sélection (Primary +
+ * Secondary), l'Automatic tout ce qui est visible. Ce qu'ils partagent — trait
+ * vivant, jamais une gomme, calque non masqué, hit-test fin — est ici et n'est
+ * plus écrit deux fois. `horsPortee` remonte le fait qu'on a TOUCHÉ quelque
+ * chose que la portée refuse : sans lui, viser un trait bien visible ne ferait
+ * RIEN, sans un mot — le silence qui a coûté deux sessions au cutter (n°64).
+ */
+function pileSousPointe(
+  wx: number,
+  wy: number,
+  rw: number,
+  dansPortee: (s: StrokeRec) => boolean,
+): { pile: StrokeRec[]; horsPortee: boolean } {
+  let horsPortee = false
+  const pile: StrokeRec[] = []
+  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+    const s = strokes[id]!
+    if (s.deleted || s.erase) return
+    // `alphaOf` couvre d'un seul test les quatre façons d'être invisible : œil
+    // fermé, masqué par un Solo, opacité nulle, base masquée d'un calque écrêté.
+    if (stack.alphaOf(s.layerId) <= 0) return
+    if (!strokeHitAt(s, wx, wy, rw)) return
+    if (!dansPortee(s)) {
+      horsPortee = true
+      return
+    }
+    pile.push(s)
+  })
+  // Le DESSUS de la pile en tête. Tri sur une poignée de candidats (ce qui
+  // passe sous une tolérance de 8 px écran), au relâché d'un geste : jamais par
+  // frame, jamais pendant le tracé.
+  pile.sort((a, b) => b.order - a.order || b.id - a.id)
+  return { pile, horsPortee }
+}
+
 function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'hors' {
   const [wx, wy] = camera.screenToWorld(px, py)
   const rw = CLICK_TOL_PX / camera.zoom
@@ -2935,24 +3189,9 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
     pileClic !== null && Math.abs(pileClic.wx - wx) <= rw && Math.abs(pileClic.wy - wy) <= rw
   const rangVoulu = behind && memePoint ? pileClic!.rang + 1 : 0
   clearSelection()
-  /** Touché, mais hors du groupe de sélection : sans ce relevé, cliquer un
-   * trait bien visible d'un autre calque ne ferait RIEN, sans un mot — le
-   * silence qui a coûté deux sessions au cutter (leçon n°64). */
-  let horsGroupe = false
-  const pile: StrokeRec[] = []
-  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
-    const s = strokes[id]!
-    if (s.deleted || s.erase) return
-    // `alphaOf` couvre d'un seul test les quatre façons d'être invisible : œil
-    // fermé, masqué par un Solo, opacité nulle, base masquée d'un calque écrêté.
-    if (stack.alphaOf(s.layerId) <= 0) return
-    if (!strokeHitAt(s, wx, wy, rw)) return
-    if (!stack.inSelectionGroup(s.layerId)) {
-      horsGroupe = true
-      return
-    }
-    pile.push(s)
-  })
+  const { pile, horsPortee: horsGroupe } = pileSousPointe(wx, wy, rw, (s) =>
+    stack.inSelectionGroup(s.layerId),
+  )
   if (pile.length === 0) {
     // Le refus de PORTÉE se nomme ici, avec sa sortie : il ne dépend que de ce
     // que cette fonction a vu, et rien en aval ne peut le rattraper (leçon
@@ -2966,10 +3205,6 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
     }
     return 'vide'
   }
-  // Le DESSUS de la pile en tête. Tri sur une poignée de candidats (ce qui
-  // passe sous une tolérance de 8 px écran), au relâché d'un geste : jamais par
-  // frame, jamais pendant le tracé.
-  pile.sort((a, b) => b.order - a.order || b.id - a.id)
   const rang = rangVoulu % pile.length
   const s = pile[rang]!
   pileClic = { wx, wy, rang }
@@ -2992,6 +3227,825 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
     )
   }
   return 'pris'
+}
+
+// ————————————————— AUTOMATIC : le seuil de couleur (T6) —————————————————
+
+/**
+ * PORTÉE de l'Automatic et de la sélection par attribut : exactement la
+ * définition du compteur d'encre (`noteInk`) — un trait VIVANT sur un calque
+ * qu'on VOIT. `alphaOf` couvre d'un seul test les quatre façons d'être
+ * invisible (œil, Solo, opacité nulle, base masquée d'un écrêtage), comme dans
+ * le viseur du clic.
+ *
+ * Ce n'est PAS la portée du lasso, qui est le groupe de sélection (Primary +
+ * Secondary) : « même couleur » est une question posée au DOCUMENT, pas à un
+ * calque — c'est le sens de « Select > Same » d'Illustrator, et c'est écrit
+ * comme divergence dans docs/tests-vague6.md. Conséquence à connaître : une
+ * sélection par couleur peut porter sur des calques qu'un lasso n'aurait pas
+ * pris.
+ */
+function dansPorteeVisible(s: StrokeRec): boolean {
+  return !s.deleted && stack.alphaOf(s.layerId) > 0
+}
+
+/**
+ * POSÉ de l'Automatic : le trait sous la pointe devient la RÉFÉRENCE, et le
+ * document est rangé par distance de couleur autour de lui.
+ *
+ * Le viseur est `pileSousPointe`, celui du clic de la T3 : poser en Automatic
+ * et cliquer en Lasso désignent forcément le même trait au même pixel. Sa
+ * portée est ici `() => true`, et ce n'est pas un raccourci — le viseur écarte
+ * DÉJÀ, avant d'appeler ce prédicat, tout ce que la portée de l'Automatic
+ * écarte (mort, gomme, calque invisible). Un prédicat qui répéterait ces trois
+ * tests aurait une branche de refus JAMAIS atteinte, donc jamais exercée
+ * (leçon n°58).
+ *
+ * Le rangement est un COMPTAGE PAR SEAUX, pas un tri : voir `autoSeaux`.
+ */
+function autoPoser(px: number, py: number): void {
+  const [wx, wy] = camera.screenToWorld(px, py)
+  const rw = CLICK_TOL_PX / camera.zoom
+  // La pile se lit AVANT `clearSelection` — même ordre que `selectAt` : la
+  // désélection efface l'état d'Automatic (`finAutoGeste`), donc tout ce que ce
+  // geste pose doit l'être APRÈS elle.
+  const { pile } = pileSousPointe(wx, wy, rw, () => true)
+  clearSelection()
+  // Ancre de la bulle figée au posé : la caméra est GELÉE pendant un geste
+  // (`camera.update` n'est appelé que hors `lassoActive`), donc ce point écran
+  // reste juste tout le geste — la bulle ne se réécrit qu'au changement de
+  // valeur, jamais par `pointermove`.
+  autoAncreX = px
+  autoAncreY = py - 44
+  if (pile.length === 0) {
+    // Un posé qui ne désigne rien ne peut pas régler un seuil : il le DIT
+    // (leçon n°64), au lieu de laisser un glissement sans effet passer pour une
+    // panne. La sélection est vidée, comme au clic dans le vide de la T3.
+    toast('Rien ici — pose la pointe sur un trait pour en faire la référence')
+    return
+  }
+  const ref = pile[0]!
+  autoRef = ref
+  autoSeuilBase = autoSeuil
+  const refRgb = rgbDe(ref.color)
+  const seaux: StrokeRec[][] = new Array(AUTO_SEUIL_MAX + 1)
+  for (let k = 0; k <= AUTO_SEUIL_MAX; k++) seaux[k] = []
+  for (const s of strokes) {
+    // Les bandes de GOMME sortent : leur `color` est le résidu de la couleur
+    // courante au moment du tracé, elles ne montrent aucune encre de cette
+    // teinte. Les prendre par la couleur serait arbitraire (cf. « Même calque »,
+    // qui les prend, lui, parce qu'il désigne un CONTENU — leçon n°53).
+    if (s.erase || !dansPorteeVisible(s)) continue
+    const d = distanceRgb(refRgb, rgbDe(s.color))
+    // `ceil` et non `round` : `ceil(d) <= seuil ⟺ d <= seuil` pour un seuil
+    // ENTIER, donc le seau n'approxime rien — il range.
+    const k = d <= 0 ? 0 : d >= AUTO_SEUIL_MAX ? AUTO_SEUIL_MAX : Math.ceil(d)
+    seaux[k]!.push(s)
+  }
+  autoSeaux = seaux
+  autoPris = 0
+  autoAppliquer()
+  autoLecture()
+}
+
+/** Le seuil suit le glissement HORIZONTAL, relatif à sa valeur au posé (la
+ * pointe ne fait pas sauter le réglage à sa position d'écran). Les deux membres
+ * de la soustraction sont des `clientX`, et `AUTO_PX_PAR_PCT` est en px écran
+ * par point de % — même unité, même référentiel. */
+function autoRegler(px: number): void {
+  if (autoRef === null) return
+  const v = Math.round(autoSeuilBase + (px - lassoDownX) / AUTO_PX_PAR_PCT)
+  const n = v < 0 ? 0 : v > AUTO_SEUIL_MAX ? AUTO_SEUIL_MAX : v
+  if (n === autoSeuil) return
+  autoSeuil = n
+  autoAppliquer()
+  autoLecture()
+}
+
+/**
+ * Amène la sélection au seuil courant, en ne payant QUE la différence : les
+ * seaux `0..autoSeuil` sont pris, les autres non, et `autoPris` mémorise
+ * jusqu'où on en est. Monter d'un point de % ne teinte que le seau franchi ;
+ * redescendre ne dé-teinte que lui. Aucun balayage du document par
+ * `pointermove` — c'est ce que le rangement par seaux achète.
+ */
+function autoAppliquer(): void {
+  const cible = Math.min(autoSeuil + 1, autoSeaux.length)
+  while (autoPris < cible) {
+    for (const s of autoSeaux[autoPris]!) tintSelected(s)
+    autoPris++
+  }
+  while (autoPris > cible) {
+    autoPris--
+    for (const s of autoSeaux[autoPris]!) untintSelected(s)
+  }
+  syncSelectionBar()
+  camera.dirty = true
+}
+
+/** « 1 trait », « 4 traits ». Un compte affiché à l'utilisateur passe par ici :
+ * le banc a rendu « Seuil 0 % — 1 traits », et un chiffre présenté de travers
+ * fait douter du chiffre lui-même. */
+function nTraits(n: number): string {
+  return `${n} trait${n > 1 ? 's' : ''}`
+}
+
+/** La lecture EN DIRECT du réglage. Une écriture DOM par point de %, jamais une
+ * par `pointermove` (`autoRegler` sort si la valeur n'a pas changé). */
+function autoLecture(): void {
+  showLecture(`Seuil ${autoSeuil} % — ${nTraits(selected.size)}`, autoAncreX, autoAncreY)
+}
+
+/**
+ * RELÂCHÉ : la sélection RESTE, et le résultat se dit avec ses hypothèses —
+ * quelle grandeur le seuil mesure, et sur quoi il a porté (leçon n°78 : un
+ * chiffre affiché sans ses hypothèses est invérifiable).
+ */
+function autoRelacher(): void {
+  const avaitRef = autoRef !== null
+  const n = selected.size
+  finAutoGeste()
+  if (!avaitRef) return
+  // Géométrie d'origine pour le bouton « Réinitialiser » — même contrat que
+  // `selectByLasso` et `selectAt`. Au relâché seulement : la poser à chaque
+  // cran de seuil aurait alloué un instantané par trait et par point de %.
+  selOriginal.clear()
+  for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
+  syncSelectionBar()
+  toast(
+    `Automatic — seuil ${autoSeuil} % de distance de couleur, ${nTraits(n)} (calques visibles)`,
+  )
+}
+
+/**
+ * Fin de l'état de geste de l'Automatic. Appelée par le relâché ET par
+ * `clearSelection` (donc par Échap, le changement d'outil, ⌘Z, une opération de
+ * calque, un clic dans le vide) : une seule porte à tenir plutôt qu'une liste à
+ * maintenir, comme le chemin ouvert de la T5.
+ *
+ * Ce qu'elle libère est de la MÉMOIRE, pas de la correction : les seaux ne sont
+ * lus que par `autoAppliquer`, lui-même appelé sous `lassoActive` — le drapeau
+ * de geste qui porte déjà ses sorties exhaustives (pointerup, pointercancel,
+ * Échap, `abortGestures`, filet `window.pointerup`). Mais ils RÉFÉRENCENT tout
+ * le document : 100 000 traits gardés vivants après le geste, ce serait une
+ * fuite silencieuse. `autoSeuil` NE retombe PAS : c'est un réglage, pas un état
+ * de geste — on règle une fois puis on désigne plusieurs références.
+ */
+function finAutoGeste(): void {
+  if (autoRef === null && autoSeaux.length === 0) return
+  autoRef = null
+  autoSeaux = []
+  autoPris = 0
+  hideLecture()
+}
+
+// ————————— BOOLÉENS DE SÉLECTION : composer des CLIPS, pas des ensembles (T7)
+
+/**
+ * L'appartenance d'un trait à la sélection, sous la SEULE forme qui compose.
+ *
+ * Un trait est pris ENTIER, pas du tout, ou PAR TRONÇONS. Les deux premiers cas
+ * sont des ensembles ; le troisième ne l'est pas, et c'est là que la tranche se
+ * joue. Retirer une région d'un trait DÉJÀ à cheval n'est pas une soustraction
+ * d'ensembles : composer `{trait} \ {trait}` rendrait « rien », alors que la
+ * bonne réponse est « ce qui reste du tronçon ». Il faut composer les CLIPS.
+ *
+ * La forme qui compose, c'est l'INTERVALLE de longueur d'arc le long de la
+ * polyligne BAKÉE du trait — un paramétrage que les deux gestes partagent, quel
+ * que soit le polygone qui les a produits. Union, intersection et différence y
+ * sont des opérations d'une ligne, exactes, et sans aucune bibliothèque : le
+ * plan interdit explicitement de payer un portage Clipper2 pour ça, qui ne se
+ * justifierait que pour des RÉGIONS — or nous ne sélectionnons pas des régions,
+ * nous sélectionnons des morceaux de POLYLIGNE.
+ */
+interface EtatSel {
+  /** Pris en entier. Exclusif de `runs`. */
+  plein: boolean
+  /** Pris par tronçons — la découpe EN ATTENTE, telle que `pendingSplits` la
+   * mémorise. `null` = pas de découpe (donc plein, ou rien). */
+  runs: ClipRun[] | null
+}
+const SEL_VIDE: EtatSel = { plein: false, runs: null }
+
+/** Tolérance d'arc, en px de DESSIN (l'unité de la polyligne bakée : `points`
+ * est en px de dessin, et le rayon baké y est rangé au même titre). Sert à deux
+ * choses et à rien d'autre : décider qu'un intervalle touche une extrémité, et
+ * décider qu'un résultat couvre tout le trait. Elle est RELATIVE à la longueur
+ * du tracé — un seuil absolu serait faux d'un facteur 1 000 entre une virgule
+ * et un trait qui traverse l'écran (leçon n°50). */
+function epsArc(total: number): number {
+  return total * 1e-7 + 1e-9
+}
+
+/** Longueur d'arc totale d'une polyligne bakée (triplets x, y, rayon). */
+function arcTotal(baked: Float32Array): number {
+  let t = 0
+  for (let i = 3; i < baked.length; i += 3) {
+    t += Math.hypot(baked[i]! - baked[i - 3]!, baked[i + 1]! - baked[i - 2]!)
+  }
+  return t
+}
+
+/**
+ * `ClipRun[]` → intervalles INTÉRIEURS, en longueur d'arc.
+ *
+ * Les tronçons partitionnent la polyligne dans l'ordre du tracé et PARTAGENT
+ * leurs points de coupure, donc la somme de leurs arcs est la longueur du
+ * tracé — à ceci près qu'elle est recalculée sur des segments SUBDIVISÉS
+ * (|AC| + |CB| au lieu de |AB|), ce qui dérive de quelques ulps. On remet donc
+ * l'échelle sur le total CANONIQUE, celui de la polyligne bakée : sans ça, un
+ * trait entièrement pris ne se déclarerait pas « plein » à 1e-10 près, et le
+ * résultat repasserait par une découpe qui ne coupe rien.
+ */
+function runsVersIntervalles(runs: ClipRun[], total: number): number[] {
+  const iv: number[] = []
+  let pos = 0
+  for (const r of runs) {
+    const p = r.points
+    let arc = 0
+    for (let i = 3; i < p.length; i += 3) {
+      arc += Math.hypot(p[i]! - p[i - 3]!, p[i + 1]! - p[i - 2]!)
+    }
+    // Les tronçons ALTERNENT dedans/dehors par construction (`clipBakedByPoly`
+    // bascule `runIn` à chaque frontière) : deux intervalles voisins ne peuvent
+    // pas se toucher ici, et il n'y a donc rien à fusionner. La fusion, elle,
+    // vit dans `ivOp` — où elle est réellement exercée.
+    if (r.inside) iv.push(pos, pos + arc)
+    pos += arc
+  }
+  if (pos > 0 && iv.length > 0) {
+    const k = total / pos
+    for (let i = 0; i < iv.length; i++) iv[i] = iv[i]! * k
+  }
+  return iv
+}
+
+/** Un point est-il dans la liste d'intervalles (triée, disjointe) ? */
+function dansIv(iv: number[], t: number): boolean {
+  for (let i = 0; i < iv.length; i += 2) if (t >= iv[i]! && t <= iv[i + 1]!) return true
+  return false
+}
+
+/**
+ * Opération booléenne sur deux listes d'intervalles, par BALAYAGE des bornes.
+ *
+ * Une seule implémentation pour les trois opérations : le prédicat `f` dit ce
+ * qu'on garde. Trois algorithmes séparés auraient été trois occasions de se
+ * tromper de `<=`, et rien à l'écran ne l'aurait dit — un « retirer » qui laisse
+ * un cheveu de tronçon est invisible (leçon n°64).
+ *
+ * Le coût est quadratique en nombre de bornes, et c'est assumé : une découpe en
+ * attente compte quelques tronçons (le garde d'arc de la 2bis tue les lamelles),
+ * donc une poignée de bornes. On ne paie ça qu'au relâché d'un geste, et
+ * seulement pour les traits À CHEVAL des deux côtés.
+ */
+function ivOp(a: number[], b: number[], f: (ia: boolean, ib: boolean) => boolean): number[] {
+  const bornes = new Set<number>([...a, ...b])
+  const xs = [...bornes].sort((p, q) => p - q)
+  const out: number[] = []
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const x0 = xs[i]!
+    const x1 = xs[i + 1]!
+    if (!f(dansIv(a, (x0 + x1) / 2), dansIv(b, (x0 + x1) / 2))) continue
+    // Fusion des intervalles élémentaires contigus : le balayage les produit
+    // par morceaux, le reste du code attend une liste DISJOINTE et minimale.
+    if (out.length > 0 && out[out.length - 1] === x0) out[out.length - 1] = x1
+    else out.push(x0, x1)
+  }
+  return out
+}
+
+/**
+ * Intervalles → `ClipRun[]`, en recoupant la polyligne bakée aux frontières.
+ *
+ * Rigoureusement les mêmes conventions que `clipBakedByPoly`, et c'est la
+ * condition pour que la suite marche : point de coupure PARTAGÉ entre deux
+ * tronçons (sinon un trou de la largeur du trait), `capStart`/`capEnd` vrais
+ * seulement aux VRAIES extrémités du tracé, et **aucun tronçon de moins de deux
+ * points**. Ce dernier point n'est pas cosmétique : `splitStroke` saute les
+ * morceaux trop courts SANS rendre d'id, si bien que `materializeSelection`,
+ * qui apparie `pieceIds[i]` et `runs[i]` par INDICE, se décalerait d'un cran et
+ * teinterait les mauvais morceaux.
+ */
+function intervallesVersRuns(baked: Float32Array, iv: number[], total: number): ClipRun[] {
+  const n = baked.length / 3
+  const runs: ClipRun[] = []
+  if (n < 2 || iv.length === 0) return runs
+  const eps = epsArc(total)
+  const coupes: number[] = []
+  for (const t of iv) if (t > eps && t < total - eps) coupes.push(t)
+  coupes.sort((p, q) => p - q)
+  let cur: number[] = [baked[0]!, baked[1]!, baked[2]!]
+  let debut = 0
+  let pos = 0
+  let ci = 0
+  const pousser = (fin: number, capEnd: boolean): void => {
+    if (cur.length < 6) return
+    runs.push({
+      points: Float32Array.from(cur),
+      inside: dansIv(iv, (debut + fin) / 2),
+      capStart: debut <= eps,
+      capEnd,
+    })
+  }
+  for (let i = 1; i < n; i++) {
+    const ax = baked[(i - 1) * 3]!
+    const ay = baked[(i - 1) * 3 + 1]!
+    const ar = baked[(i - 1) * 3 + 2]!
+    const bx = baked[i * 3]!
+    const by = baked[i * 3 + 1]!
+    const br = baked[i * 3 + 2]!
+    const len = Math.hypot(bx - ax, by - ay)
+    while (ci < coupes.length && coupes[ci]! <= pos + len) {
+      const c = coupes[ci]!
+      const t = len > 0 ? (c - pos) / len : 0
+      const cx = ax + (bx - ax) * t
+      const cy = ay + (by - ay) * t
+      const cr = ar + (br - ar) * t
+      cur.push(cx, cy, cr)
+      pousser(c, false)
+      cur = [cx, cy, cr]
+      debut = c
+      ci++
+    }
+    cur.push(bx, by, br)
+    pos += len
+  }
+  pousser(pos, true)
+  return runs
+}
+
+/**
+ * LA COMPOSITION, pour UN trait. C'est le cœur de la tranche.
+ *
+ * Chemin RAPIDE quand les deux états sont des ensembles (entier / rien) : trois
+ * booléens, aucun `bakeRadius`, aucune allocation. Il couvre la quasi-totalité
+ * d'un geste — un lasso sur 5 000 traits en a quelques dizaines à cheval au
+ * plus (`PREVIEW_MAX` en plafonne 64), et c'est ce qui garde le coût de la
+ * composition proportionnel aux traits À CHEVAL et non au document.
+ *
+ * Chemin LENT dès qu'un côté est partiel : on passe par les intervalles. Un
+ * trait « plein » y devient `[0, total]`, ce qui rend le cas dur — retirer une
+ * région d'un trait pris entier — exactement aussi simple que les autres.
+ */
+function composerEtats(s: StrokeRec, a: EtatSel, b: EtatSel, op: 'add' | 'remove' | 'inter'): EtatSel {
+  if (a.runs === null && b.runs === null) {
+    const plein =
+      op === 'add' ? a.plein || b.plein : op === 'inter' ? a.plein && b.plein : a.plein && !b.plein
+    return plein ? { plein: true, runs: null } : SEL_VIDE
+  }
+  const baked = bakeRadius(s.points, s.brush)
+  const total = arcTotal(baked)
+  if (!(total > 0)) return a.plein || b.plein ? { plein: true, runs: null } : SEL_VIDE
+  const ivDe = (e: EtatSel): number[] =>
+    e.plein ? [0, total] : e.runs === null ? [] : runsVersIntervalles(e.runs, total)
+  const f =
+    op === 'add'
+      ? (ia: boolean, ib: boolean): boolean => ia || ib
+      : op === 'inter'
+        ? (ia: boolean, ib: boolean): boolean => ia && ib
+        : (ia: boolean, ib: boolean): boolean => ia && !ib
+  const r = ivOp(ivDe(a), ivDe(b), f)
+  if (r.length === 0) return SEL_VIDE
+  const eps = epsArc(total)
+  // Couverture COMPLÈTE : le trait redevient un trait entier, jamais une
+  // découpe qui ne coupe rien (elle créerait des morceaux, un pas d'undo et une
+  // écriture disque pour un résultat identique au parent).
+  if (r.length === 2 && r[0]! <= eps && r[1]! >= total - eps) return { plein: true, runs: null }
+  const runs = intervallesVersRuns(baked, r, total)
+  return runs.some((x) => x.inside) ? { plein: false, runs } : SEL_VIDE
+}
+
+/**
+ * Auto-test de la COMPOSITION DE CLIPS (T7), sur le trait `id` du document —
+ * donc sur de la vraie géométrie bakée, jamais sur un cas fabriqué.
+ *
+ * Ce qu'il établit, et la raison pour laquelle il existe : la composition
+ * d'ENSEMBLES et la composition de CLIPS donnent des réponses DIFFÉRENTES, et
+ * l'écart est chiffré ici. `naif` rejoue la version naïve (un trait à cheval y
+ * compte comme un trait ENTIER, puisque c'est tout ce qu'un ensemble sait dire)
+ * — sur « retirer », elle rend « rien du tout » là où la bonne réponse est « le
+ * complémentaire du tronçon ». C'est la contre-preuve du temps 1 de la leçon
+ * n°75 : sans elle, « ça marche » ne qualifie que du silence.
+ *
+ * Les deux clips d'essai sont deux MOITIÉS qui se chevauchent (0-60 % et
+ * 40-100 % de la longueur d'arc), donc chaque opération a une réponse non
+ * triviale et connue d'avance :
+ *   union = tout le trait, intersection = 40-60 %, différence = 0-40 %.
+ */
+function composeSelfTest(id = 0): {
+  trait: number | null
+  arc: number
+  attendu: Record<string, string>
+  clips: Record<string, number[]>
+  resultat: Record<string, { plein: boolean; intervalles: number[]; troncons: number | null }>
+  naif: Record<string, string>
+} | null {
+  const s = strokes[id]
+  if (!s || s.deleted) return null
+  const baked = bakeRadius(s.points, s.brush)
+  const total = arcTotal(baked)
+  if (!(total > 0)) return null
+  const par = (iv: number[]): number[] => iv.map((t) => +((t / total) * 100).toFixed(3))
+  // Deux découpes d'essai construites PAR la primitive de reconstruction :
+  // l'auto-test exerce donc le même code que la production.
+  const a: EtatSel = { plein: false, runs: intervallesVersRuns(baked, [0, total * 0.6], total) }
+  const b: EtatSel = { plein: false, runs: intervallesVersRuns(baked, [total * 0.4, total], total) }
+  const resultat: Record<string, { plein: boolean; intervalles: number[]; troncons: number | null }> = {}
+  for (const op of ['add', 'inter', 'remove'] as const) {
+    const r = composerEtats(s, a, b, op)
+    resultat[op] = {
+      plein: r.plein,
+      intervalles: r.plein ? [0, 100] : r.runs === null ? [] : par(runsVersIntervalles(r.runs, total)),
+      troncons: r.runs === null ? null : r.runs.length,
+    }
+  }
+  // Le PLEIN moins un clip : LE cas dur nommé par le plan (retirer une région
+  // d'un trait pris ENTIER). La réponse doit être le complémentaire, pas rien.
+  const casDur = composerEtats(s, { plein: true, runs: null }, b, 'remove')
+  resultat.pleinMoinsClip = {
+    plein: casDur.plein,
+    intervalles: casDur.plein ? [0, 100] : casDur.runs === null ? [] : par(runsVersIntervalles(casDur.runs, total)),
+    troncons: casDur.runs === null ? null : casDur.runs.length,
+  }
+  return {
+    trait: id,
+    arc: +total.toFixed(3),
+    attendu: {
+      add: '0-100 (plein)',
+      inter: '40-60',
+      remove: '0-40',
+      pleinMoinsClip: '0-40',
+    },
+    clips: { a: par(runsVersIntervalles(a.runs!, total)), b: par(runsVersIntervalles(b.runs!, total)) },
+    resultat,
+    // La composition d'ENSEMBLES, à la même question. Un trait à cheval y est
+    // « le trait », donc les trois opérations retombent sur trois réponses de
+    // tout ou rien — dont deux sont fausses.
+    naif: {
+      add: 'le trait entier (juste par accident : l’union de deux moitiés EST le trait)',
+      inter: 'le trait entier — faux, la bonne réponse est le tronçon 40-60',
+      remove: 'rien du tout — faux, la bonne réponse est le tronçon 0-40',
+      pleinMoinsClip: 'rien du tout — faux, la bonne réponse est le tronçon 0-40',
+    },
+  }
+}
+
+/** La sélection VIVANTE, sous forme composable. */
+function lireSelectionCourante(): Map<number, EtatSel> {
+  const out = new Map<number, EtatSel>()
+  for (const s of selected) out.set(s.id, { plein: true, runs: null })
+  for (const [id, runs] of pendingSplits) out.set(id, { plein: false, runs })
+  return out
+}
+
+/** Le mémo, sous la même forme. Les traits disparus entre-temps (supprimés,
+ * matérialisés) sont SAUTÉS : composer contre un fantôme teinterait un trait
+ * qui n'est plus dans le document. */
+function memoVersEtats(m: SelMemo): Map<number, EtatSel> {
+  const out = new Map<number, EtatSel>()
+  for (const s of m.entiers) if (!s.deleted) out.set(s.id, { plein: true, runs: null })
+  for (const [id, runs] of m.partiels) {
+    const s = strokes[id]
+    if (s && !s.deleted) out.set(id, { plein: false, runs })
+  }
+  return out
+}
+
+/** Instantané de la sélection au POSÉ d'un geste (références seules). */
+function captureSelection(): SelMemo {
+  const entiers: StrokeRec[] = []
+  for (const s of selected) entiers.push(s)
+  const partiels: Array<[number, ClipRun[]]> = []
+  for (const [id, runs] of pendingSplits) partiels.push([id, runs])
+  return { entiers, partiels }
+}
+
+const NOMS_BOOL = { add: 'Ajouter', remove: 'Retirer', inter: 'Intersecter' } as const
+
+/**
+ * COMPOSE le mémo (avant le geste) avec la sélection que le geste vient de
+ * poser, et remplace la sélection par le résultat.
+ *
+ * Trois temps, et l'ORDRE est le mécanisme : on CALCULE tout d'abord, on DÉFAIT
+ * ensuite, on APPLIQUE enfin. Lire et écrire dans la même boucle aurait lu un
+ * état qu'on est en train de démonter — `restorePreviewParent` vide
+ * `pendingSplits` au passage.
+ */
+function appliquerBooleen(
+  memo: SelMemo,
+  op: 'add' | 'remove' | 'inter',
+  /** Nom AFFICHÉ de l'opération. Distinct de `op`, qui est le calcul : « Inverser »
+   * emprunte la soustraction, et le banc a lu « Retirer — 7 traits » sur un
+   * bouton nommé « Inverser ». Un message qui ne nomme pas le geste qu'on vient
+   * de faire est un message qui fait douter du geste (règle UX de Reda). */
+  libelle: string = NOMS_BOOL[op],
+): void {
+  const anc = memoVersEtats(memo)
+  const frais = lireSelectionCourante()
+  const ids = new Set<number>([...anc.keys(), ...frais.keys()])
+  const cible = new Map<number, EtatSel>()
+  for (const id of ids) {
+    const s = strokes[id]
+    if (!s || s.deleted) continue
+    cible.set(id, composerEtats(s, anc.get(id) ?? SEL_VIDE, frais.get(id) ?? SEL_VIDE, op))
+  }
+  for (const id of ids) {
+    const s = strokes[id]
+    if (!s) continue
+    if (pendingSplits.has(id)) restorePreviewParent(s)
+    untintSelected(s)
+  }
+  let refuses = 0
+  for (const [id, e] of cible) {
+    const s = strokes[id]!
+    if (e.plein) {
+      tintSelected(s)
+      continue
+    }
+    if (e.runs === null) continue
+    /**
+     * PLAFOND d'aperçus : au-delà, le trait n'est PAS pris — et c'est la règle
+     * INVERSE de celle de `selectByLasso`, qui le prend entier. La raison est
+     * dans l'opération : une composition peut RETIRER, et « pris entier » y
+     * serait exactement le contraire de ce qui vient d'être demandé (on
+     * supprimerait ce qu'on venait d'exclure). Sous-sélectionner est le sens
+     * SÛR de l'échec, et il est ANNONCÉ — jamais silencieux.
+     */
+    if (previewSplits.size >= PREVIEW_MAX) {
+      refuses++
+      continue
+    }
+    beginPreviewSplit(s, e.runs)
+  }
+  selOriginal.clear()
+  for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
+  syncSelectionBar()
+  camera.dirty = true
+  const n = selected.size + pendingSplits.size
+  if (refuses > 0) {
+    console.warn(`[encre] ${libelle} : ${refuses} traits laissés DEHORS (plafond ${PREVIEW_MAX})`)
+    toast(`${libelle} — ${nTraits(n)} (${refuses} traits partiels au-delà de la limite)`)
+    return
+  }
+  // Une opération qui VIDE la sélection ne laisse rien à l'écran : sans un mot,
+  // elle est indiscernable d'un geste raté (leçon n°64, règle UX de Reda).
+  toast(n === 0 ? `${libelle} — la sélection est vide` : `${libelle} — ${nTraits(n)}`)
+}
+
+/**
+ * PORTÉE de « Tout sélectionner » et d'« Inverser » : le CALQUE ACTIF, comme
+ * Procreate (la commande y porte sur le calque, pas sur le document). Les
+ * bandes de gomme en font partie — elles appartiennent au contenu du calque
+ * (leçon n°53), et une inversion qui les laisserait dehors ferait revenir les
+ * trous à la première suppression.
+ *
+ * Divergence à connaître : une sélection au lasso peut porter sur plusieurs
+ * calques (le groupe Primary + Secondary depuis la 3E). L'inverser la ramène
+ * donc au seul calque actif — ce qui est en dehors de la portée sort de la
+ * sélection, parce que l'opération n'a rien à en dire.
+ */
+function dansCalqueActif(s: StrokeRec): boolean {
+  return !s.deleted && s.layerId === stack.activeId && stack.alphaOf(s.layerId) > 0
+}
+
+/** ⌘A — tout le calque actif. */
+function toutSelectionner(): void {
+  clearSelection()
+  for (const s of strokes) if (dansCalqueActif(s)) tintSelected(s)
+  selOriginal.clear()
+  for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
+  syncSelectionBar()
+  camera.dirty = true
+  toast(
+    selected.size === 0
+      ? 'Ce calque est vide — rien à sélectionner'
+      : `Tout sélectionner — ${nTraits(selected.size)} sur le calque actif`,
+  )
+}
+
+/**
+ * INVERSER : la portée MOINS la sélection. Action immédiate, pas un mode — elle
+ * n'a besoin que d'un opérande.
+ *
+ * Elle passe par la MÊME composition que les autres, en fabriquant un mémo
+ * « tout le calque » : un trait à cheval y rend donc son complémentaire, pas
+ * son absence. Un second chemin « inverser » aurait été un second endroit où
+ * oublier ce cas — celui-là même que la tranche existe pour traiter.
+ */
+function inverserSelection(): void {
+  const tout: SelMemo = { entiers: [], partiels: [] }
+  for (const s of strokes) if (dansCalqueActif(s)) tout.entiers.push(s)
+  appliquerBooleen(tout, 'remove', 'Inverser')
+}
+
+/** SEUL écrivain de l'opération armée : bouton et désarmement passent par ici,
+ * donc l'indicateur ne peut pas diverger du modèle (doctrine 4.9). */
+function armerBooleen(op: 'add' | 'remove' | 'inter' | null): void {
+  selBool = selBool === op ? null : op
+  syncBoolButtons()
+  if (selBool !== null) {
+    toast(`${NOMS_BOOL[selBool]} armé — le prochain geste de sélection compose (Échap désarme)`)
+  }
+}
+
+/** L'état armé SE VOIT — et il se voit AU RENDU, par la classe et la feuille de
+ * style, jamais par un style en ligne (leçon n°83 : un `cssText` posé à la
+ * construction bat toute la feuille, et l'indicateur reste invisible en
+ * silence). Même règle `#sel-modes button.actif` que les onglets de mode. */
+function syncBoolButtons(): void {
+  for (const [op, b] of boolButtons) b.classList.toggle('actif', op === selBool)
+}
+
+/**
+ * L'opération EFFECTIVE d'un geste, lue au RELÂCHÉ.
+ *
+ * Au relâché et pas au posé, parce que `⌥` au POSÉ est la pipette depuis
+ * l'étape 4 : la première branche du `pointerdown` termine le geste avant que
+ * l'outil de sélection ne le voie. On lit donc l'état des modificateurs au
+ * moment où la sélection s'APPLIQUE — divergence écrite dans
+ * docs/tests-vague6.md, et déjà celle de la T4 pour `⌥ depuis le centre`.
+ *
+ * En mode MARQUEE, `⇧` et `⌥` sont DÉJÀ pris (carré parfait, depuis le centre —
+ * T4, mesuré au pixel). Les composer y aurait forcé un choix : soit on perd la
+ * forme, soit on perd le booléen. Les deux modes gardent donc leurs
+ * modificateurs, et les booléens y passent par leurs BOUTONS, qui existent de
+ * toute façon (un modificateur seul est un état sans indicateur).
+ *
+ * Le bouton ARMÉ prime sur le modificateur : il est visible, l'autre non.
+ */
+function opBooleenne(e: PointerEvent): 'add' | 'remove' | 'inter' | null {
+  if (selBool !== null) return selBool
+  if (estMarquee(lassoMode)) return null
+  if (e.shiftKey) return 'add'
+  if (e.altKey) return 'remove'
+  return null
+}
+
+/**
+ * Fin d'un geste de sélection : compose si une opération le demande, puis
+ * relâche l'armement et le mémo — mais SEULEMENT si le geste est réellement
+ * fini. Un chemin polygonal ENCORE OUVERT est un seul geste en plusieurs taps :
+ * chaque tap y recompose depuis le mémo du DÉBUT du chemin, donc l'armement et
+ * le mémo doivent lui survivre. Sans cette condition, « ajouter un polygone »
+ * n'aurait ajouté que son premier sommet.
+ */
+function finirGesteSelection(e: PointerEvent): void {
+  const op = opBooleenne(e)
+  if (op !== null && selMemo !== null) appliquerBooleen(selMemo, op)
+  if (chemin !== null) return
+  selMemo = null
+  if (selBool !== null) {
+    selBool = null
+    syncBoolButtons()
+  }
+}
+
+// ————————————— sélection par ATTRIBUT : « Select > Same » (T6) —————————————
+
+/** Les trois axes de « Select > Same ». Donnée et non `switch`, pour la même
+ * raison que `SEL_MODES` : un quatrième axe (même opacité, même ordre…) ne doit
+ * pas obliger à retrouver trois endroits. */
+const ATTRS_MEME = {
+  couleur: 'Même couleur',
+  brosse: 'Même brosse',
+  calque: 'Même calque',
+} as const
+type AttrMeme = keyof typeof ATTRS_MEME
+
+/**
+ * SEUIL FIN de « Même couleur », en % de la MÊME métrique que l'Automatic.
+ *
+ * 2 % couvre les deux seules sources d'écart entre deux traits que l'œil dit
+ * « de la même couleur » : l'arrondi hexadécimal du sélecteur (≤ 0,4 %) et la
+ * quantification à 5 bits par canal de la dynamique de couleur (vague 5, T9 —
+ * ≤ 3,5 % au pire, donc VOLONTAIREMENT hors du seuil : un trait jitteré n'est
+ * pas « la même couleur », il en est une variation, et c'est l'Automatic à
+ * seuil réglable qui est fait pour les rassembler). La paire de pastilles la
+ * plus proche de la palette est à 21,5 % : aucune confusion possible.
+ */
+const MEME_COULEUR_PCT = 2
+
+/**
+ * Champs de `BrushOptions` EXCLUS de la signature de brosse, chacun avec sa
+ * raison — c'est la seule liste tenue à la main, et elle est prise par le bon
+ * bout (leçon n°79 : on dérive de la STRUCTURE, donc un champ de brosse NEUF
+ * entre AUTOMATIQUEMENT dans la signature ; seul ce qui n'est pas de la brosse
+ * doit être nommé).
+ *
+ *  - `detail`, `radiusScale`, `minRadius` : réglés au RENDU par `tessOptionsFor`
+ *    (LOD, verrou d'épaisseur) — deux traits identiques dessinés à deux zooms
+ *    en diffèrent ;
+ *  - `capStart`, `capEnd`, `bakedRadius` : posés par la DÉCOUPE — sans cette
+ *    exclusion, deux morceaux d'un même trait n'auraient pas la même brosse.
+ */
+const BROSSE_HORS_SIGNATURE = new Set(['detail', 'radiusScale', 'minRadius', 'capStart', 'capEnd', 'bakedRadius'])
+/** Mémo par objet `brush` (identité), donc libéré avec le trait. */
+const brosseSigCache = new WeakMap<BrushOptions, string>()
+/**
+ * Signature de brosse d'un trait : son profil GÉOMÉTRIQUE plus son OPACITÉ.
+ *
+ * L'opacité en fait partie et l'infobulle le dit : dans ce projet elle est un
+ * réglage DE BROSSE (`defOpacity` par brosse, curseur de la sidebar), pas une
+ * propriété de calque. Un surligneur à 45 % et le même à 20 % sont deux
+ * réglages différents, et les confondre ferait entrer dans « même brosse » des
+ * traits que rien ne rend semblables à l'œil.
+ */
+function brosseSignature(s: StrokeRec): string {
+  let sig = brosseSigCache.get(s.brush)
+  if (sig === undefined) {
+    const b = s.brush as unknown as Record<string, unknown>
+    const parts: string[] = []
+    // Clés TRIÉES : l'ordre d'insertion d'un objet littéral n'est pas un
+    // contrat, et deux constructeurs de brosse pourraient l'écrire autrement.
+    for (const k of Object.keys(b).sort()) {
+      // `undefined` sauté : un champ optionnel ABSENT et le même posé à
+      // `undefined` sont le même réglage, et `Object.keys` ne les distingue pas
+      // du reste.
+      if (BROSSE_HORS_SIGNATURE.has(k) || b[k] === undefined) continue
+      parts.push(`${k}=${String(b[k])}`)
+    }
+    sig = parts.join('|')
+    brosseSigCache.set(s.brush, sig)
+  }
+  return `${sig}|α=${s.alpha}`
+}
+
+/**
+ * SÉLECTION PAR ATTRIBUT — la sélection courante sert de RÉFÉRENCE, le document
+ * rend tout ce qui lui ressemble sur l'axe demandé.
+ *
+ * Trois décisions, écrites parce qu'elles ne se devinent pas :
+ *
+ *  1. **les références se lisent AVANT `clearSelection`** — même ordre que
+ *     `selectAt` et `autoPoser`. Une découpe EN ATTENTE y participe par son
+ *     trait PARENT : l'attribut d'un tronçon est celui de son trait ;
+ *  2. **le résultat est fait de traits ENTIERS**, donc les découpes en attente
+ *     sont ABANDONNÉES (rien n'avait muté, il n'y a rien à annuler). Une
+ *     sélection par attribut ne connaît aucune géométrie : elle ne peut pas
+ *     dire « la moitié de ce trait a la même couleur » ;
+ *  3. **les GOMMES ne suivent que « Même calque »**. C'est la leçon n°53 lue
+ *     dans les deux sens : une gomme est une composante du dessin, donc elle
+ *     appartient au CONTENU d'un calque et doit voyager avec lui ; mais elle
+ *     n'a ni couleur ni brosse visibles, donc rien à quoi comparer. Divergence
+ *     à connaître : déplacer une sélection « même couleur » laisse les gommes
+ *     en place (elle ne transporte pas un calque, elle transporte de l'encre).
+ */
+function selectionnerMeme(attr: AttrMeme): void {
+  if (!hasSelection()) return
+  const refs: StrokeRec[] = []
+  for (const s of selected) if (!s.deleted) refs.push(s)
+  for (const id of pendingSplits.keys()) {
+    const p = strokes[id]
+    if (p && !p.deleted) refs.push(p)
+  }
+  if (refs.length === 0) return
+  // Valeurs de référence DÉDUPLIQUÉES : le balayage compare ensuite chaque
+  // candidat à une poignée de valeurs, pas à des milliers de traits.
+  const couleurs: [number, number, number][] = []
+  const vues = new Set<string>()
+  const sigs = new Set<string>()
+  const calques = new Set<number>()
+  for (const s of refs) {
+    if (!vues.has(s.color)) {
+      vues.add(s.color)
+      couleurs.push(rgbDe(s.color))
+    }
+    sigs.add(brosseSignature(s))
+    calques.add(s.layerId)
+  }
+  clearSelection()
+  const avecGommes = attr === 'calque'
+  for (const s of strokes) {
+    if (!dansPorteeVisible(s)) continue
+    if (s.erase && !avecGommes) continue
+    let pris = false
+    if (attr === 'calque') pris = calques.has(s.layerId)
+    else if (attr === 'brosse') pris = sigs.has(brosseSignature(s))
+    else {
+      const c = rgbDe(s.color)
+      for (const r of couleurs) {
+        if (distanceRgb(r, c) <= MEME_COULEUR_PCT) {
+          pris = true
+          break
+        }
+      }
+    }
+    if (pris) tintSelected(s)
+  }
+  selOriginal.clear()
+  for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
+  syncSelectionBar()
+  camera.dirty = true
+  // Le succès se DIT : le nombre est la seule chose qui distingue « ça a pris
+  // 42 traits » de « ça n'a rien fait » quand les 42 étaient déjà à l'écran
+  // (leçon n°64). Le compte inclut les gommes prises par « Même calque »,
+  // invisibles par nature — d'où la mention.
+  const gommes = avecGommes ? [...selected].filter((s) => s.erase).length : 0
+  toast(
+    `${ATTRS_MEME[attr]} — ${nTraits(selected.size)}` +
+      (gommes > 0 ? ` (dont ${gommes} bande${gommes > 1 ? 's' : ''} de gomme)` : ''),
+  )
 }
 
 // ————————————————— chemin de sélection OUVERT (T5) —————————————————
@@ -3106,9 +4160,34 @@ function finirTapDeSelection(): void {
 function tintSelected(s: StrokeRec): void {
   selected.add(s)
   if (s.erase) return
-  // SEUL site qui pose la teinte, en regard des deux seuls qui la retirent
-  // (`clearSelection` et `removeStroke`, les deux seules sorties de `selected`).
+  // SEUL site qui pose la teinte, en regard des DEUX seuls qui la retirent :
+  // `untintSelected` (par où passent `clearSelection`, l'Automatic et les
+  // booléens) et `removeStroke`, qui l'éteint sans repeindre au point de SORTIE
+  // du trait — celui-là quitte le rendu de toute façon.
   s.selTint = selectionTint(s.color)
+  repaintStroke(s)
+}
+
+/**
+ * Retire UN trait de la sélection, et éteint sa teinte. Le pendant exact de
+ * `tintSelected` — même symétrie que `beginPreviewSplit`/`restorePreviewParent`.
+ *
+ * Il existe depuis que l'Automatic (T6) et les booléens (T7) retirent au trait
+ * près : avant eux, sortir de la sélection ne se faisait qu'en bloc. Écrit
+ * comme fonction plutôt que recopié dans `clearSelection`, pour que la teinte
+ * garde UN poseur et UN retireur — c'est cette symétrie-là qui a permis de
+ * prouver que `selTint` ne peut pas survivre à `selected` (leçon n°49).
+ *
+ * Sortie sur `delete` : un trait qui n'était pas sélectionné ne se repeint pas.
+ * Sans cette garde, l'Automatic aurait repeint des traits intacts à chaque cran
+ * de seuil descendant — du travail par événement, sur un chemin de geste.
+ */
+function untintSelected(s: StrokeRec): void {
+  if (!selected.delete(s)) return
+  if (s.erase) return
+  // La teinte tombe AVANT la repeinte : `repaintStroke` lit `selTint`, et une
+  // recuisson de LOD qui passerait entre les deux relirait la teinte.
+  s.selTint = null
   repaintStroke(s)
 }
 
@@ -3435,12 +4514,9 @@ function clearSelection(): void {
   cancelXform() // transform en cours = abandonné (points inchangés, cf. cancelXform)
   endSelectionDrag() // jamais de trait laissé hors chunks
   cancelPendingSplits() // aperçus défaits, parents remis au champ SANS fondu
-  for (const s of selected) {
-    // La teinte tombe AVANT la repeinte : `repaintStroke` lit `selTint`, et une
-    // recuisson de LOD qui passerait entre les deux relirait la teinte.
-    s.selTint = null
-    repaintStroke(s)
-  }
+  finAutoGeste() // seaux de l'Automatic (T6) libérés : ils tiennent tout le document
+  // Copie : `untintSelected` retire de `selected` pendant qu'on l'itère.
+  for (const s of [...selected]) untintSelected(s)
   selected.clear()
   selOriginal.clear()
   // Le cycle « Select Behind » meurt avec la sélection : Échap, changement
@@ -3991,6 +5067,22 @@ function isIdentityXform(tf: XformState): boolean {
   return tf.theta === 0 && tf.sx === 1 && tf.sy === 1 && tf.tx === 0 && tf.ty === 0
 }
 
+/**
+ * BULLE DE LECTURE flottante, en px ÉCRAN. UNE seule pour tout le projet :
+ * l'angle de la 3E et le seuil de l'Automatic (T6) y passent tous les deux.
+ * Deux bulles auraient été deux états à éteindre, et l'une des deux aurait fini
+ * par survivre à son geste (leçon n°49) — ici il n'y a qu'une sortie à tenir.
+ */
+function showLecture(texte: string, sx: number, sy: number): void {
+  xformAngleEl.textContent = texte
+  xformAngleEl.style.left = `${sx}px`
+  xformAngleEl.style.top = `${sy}px`
+  xformAngleEl.style.display = 'block'
+}
+function hideLecture(): void {
+  xformAngleEl.style.display = 'none'
+}
+
 /** Bulle de lecture d'angle près du haut de la boîte (transformée). */
 function showXformAngle(theta: number): void {
   const b = selectionBBoxWorld()
@@ -3999,13 +5091,11 @@ function showXformAngle(theta: number): void {
   let deg = Math.round((theta * 180) / Math.PI)
   deg = (((deg % 360) + 360) % 360) // → [0, 360)
   if (deg > 180) deg -= 360 // → (-180, 180]
-  xformAngleEl.textContent = `${deg}°`
-  xformAngleEl.style.left = `${(twx - camera.x) * camera.zoom + camera.viewW / 2}px`
-  xformAngleEl.style.top = `${(twy - camera.y) * camera.zoom + camera.viewH / 2 - 40}px`
-  xformAngleEl.style.display = 'block'
-}
-function hideXformAngle(): void {
-  xformAngleEl.style.display = 'none'
+  showLecture(
+    `${deg}°`,
+    (twx - camera.x) * camera.zoom + camera.viewW / 2,
+    (twy - camera.y) * camera.zoom + camera.viewH / 2 - 40,
+  )
 }
 
 function updateXform(cx: number, cy: number, shift: boolean): void {
@@ -4081,7 +5171,7 @@ function commitXform(): void {
   xformStarted = false
   xHandle = null
   activeXform = null
-  hideXformAngle()
+  hideLecture()
   if (!was || !tf) return
   const identity = !started || isIdentityXform(tf)
   if (identity) {
@@ -4101,7 +5191,7 @@ function cancelXform(): void {
   xformStarted = false
   xHandle = null
   activeXform = null
-  hideXformAngle()
+  hideLecture()
 }
 
 /** Retourne la sélection (bouton barre) autour de son centre — op immédiate. */
@@ -4705,6 +5795,20 @@ surface.addEventListener('pointerdown', (e) => {
     // latch lu avant d'être écrit rendrait le mode du geste PRÉCÉDENT.
     lassoMode = tools.selMode
     /**
+     * MÉMO DES BOOLÉENS (T7) — la sélection d'AVANT ce geste, prise ICI parce
+     * que c'est le dernier instant où elle existe encore : `selectByLasso`,
+     * `selectAt` et `autoPoser` commencent tous par `clearSelection`.
+     *
+     * Pris à CHAQUE posé, y compris quand aucun booléen n'est armé : les
+     * modificateurs se lisent au RELÂCHÉ (cf. `opBooleenne`), donc au posé on
+     * ne SAIT PAS encore s'il y aura composition. Le coût est celui d'une copie
+     * de références — jamais un `bakeRadius`, jamais une allocation par point.
+     *
+     * Un chemin polygonal OUVERT garde le sien : il est un seul geste, et
+     * chaque tap doit recomposer depuis le même point de départ.
+     */
+    if (chemin === null || selMemo === null) selMemo = captureSelection()
+    /**
      * REPRISE D'UN CHEMIN OUVERT (T5) — le geste PROLONGE le chemin au lieu
      * d'en ouvrir un neuf. Deux régimes, et ils disent la même chose de deux
      * façons :
@@ -4723,7 +5827,23 @@ surface.addEventListener('pointerdown', (e) => {
       (lassoMode === 'polygonal' ||
         (lassoMode === 'lasso' &&
           distanceAuNoeud(chemin, chemin.length - 2, e.clientX, e.clientY) <= NODE_TOL_PX))
-    const b = lassoBehind || lassoReprise ? null : selectionBBoxWorld()
+    /**
+     * UN BOOLÉEN ARMÉ DÉSARME LA BOÎTE (T7), au même titre que ⌘clic et que la
+     * reprise de chemin.
+     *
+     * Sans ça, la composition la plus utile est INJOIGNABLE : retirer, c'est
+     * viser quelque chose qui est DANS la sélection, donc forcément dans sa
+     * boîte — et l'intérieur de la boîte déplace. Mesuré au banc avant ce
+     * correctif : un ⌥tap sur un trait sélectionné ne retirait rien du tout,
+     * silencieusement, parce que le geste partait en déplacement.
+     *
+     * La condition se lit au POSÉ, et c'est possible ici parce que l'armement
+     * est un ÉTAT VISIBLE — pas un modificateur. Les modificateurs, eux, se
+     * lisent au relâché (⌥ au posé est la pipette), donc ils ne peuvent pas
+     * arbitrer ce routage : divergence écrite dans docs/tests-vague6.md, et
+     * c'est une raison de plus pour que les boutons soient la vérité.
+     */
+    const b = lassoBehind || lassoReprise || selBool !== null ? null : selectionBBoxWorld()
     if (b) {
       // Poignée de transformation (échelle/rotation) AVANT le test « intérieur
       // = déplacement » (leçon : ordre du hit-test, plan §6).
@@ -4734,7 +5854,19 @@ surface.addEventListener('pointerdown', (e) => {
       }
       const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
       const m = 8 / camera.zoom
-      if (wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
+      /**
+       * L'INTÉRIEUR de la boîte ne DÉPLACE PAS en mode Automatic (T6) — il
+       * redésigne. Les poignées, elles, répondent toujours (elles sont sur le
+       * bord, et ce sont elles qui portent l'échelle et la rotation).
+       *
+       * Sans cette exception, l'outil se serait rendu injoignable tout seul :
+       * une sélection par couleur couvre couramment tout l'écran, et sa boîte
+       * avec — poser pour choisir une nouvelle référence serait alors devenu
+       * impossible sans passer par Échap. C'est le mur n°11 du plan de vague
+       * (« la branche qui précède capte tout »), pris à l'endroit cette fois.
+       * Le déplacement reste accessible aux flèches, et aux quatre autres modes.
+       */
+      if (lassoMode !== 'auto' && wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
         // Le geste est ARMÉ, pas commencé : un clic sans le moindre glissement
         // ne doit RIEN muter (ni découpe, ni sortie du champ, ni pas d'undo) —
         // c'est le premier `pointermove` au-delà de `DRAG_EPS_PX` qui l'ouvre
@@ -4776,6 +5908,25 @@ surface.addEventListener('pointerdown', (e) => {
     lassoDownY = e.clientY
     lassoLastX = e.clientX
     lassoLastY = e.clientY
+    /**
+     * AUTOMATIC (T6) : le posé DÉSIGNE, il ne trace pas. Il emprunte quand même
+     * `lassoActive` — délibérément : c'est le drapeau de geste de l'outil de
+     * sélection, et il porte DÉJÀ ses sorties exhaustives (relâché, annulation,
+     * Échap, `abortGestures`, filet `window.pointerup`, gel de la caméra, verrou
+     * d'undo par `gestureActive`). Un sixième drapeau aurait redemandé cette
+     * liste entière, et c'est exactement comme ça que naissent les latchs sans
+     * sortie de la leçon n°71.
+     *
+     * `lassoPts` reste VIDE : la frontière ne se dessine pas (le liseré vif
+     * exige `length >= 4`), et le relâché sort par sa propre branche avant tout
+     * arbitrage clic/tracé.
+     */
+    if (lassoMode === 'auto') {
+      lassoPts = []
+      lassoBaseLen = 0
+      autoPoser(e.clientX, e.clientY)
+      return
+    }
     // REPRISE : le tracé vif repart du chemin DÉJÀ posé, converti une fois dans
     // le repère de cette frame. Tout le reste — l'affichage par `poly()`, la
     // longueur parcourue, la sélection au relâché — travaille alors sur le
@@ -4984,6 +6135,15 @@ surface.addEventListener('pointermove', (e) => {
       cheminPres = pres
       camera.dirty = true
     }
+  }
+  // AUTOMATIC (T6) : le glissement règle le SEUIL, il n'allonge aucun tracé.
+  // Devant la branche du tracé et pas dedans : `estMarquee` répond « non » pour
+  // l'`auto` — à juste titre, ce n'est pas une forme — mais « pas une forme » ne
+  // veut pas dire « un chemin de points » (c'est la négation qui avait rangé le
+  // Polygonal du mauvais côté en T5).
+  if (lassoActive && lassoMode === 'auto') {
+    autoRegler(e.clientX)
+    return
   }
   if (lassoActive) {
     if (!estMarquee(lassoMode)) {
@@ -5282,6 +6442,16 @@ function handlePointerUp(e: PointerEvent): void {
   if (lassoActive) {
     lassoActive = false
     clearLassoGfx()
+    // AUTOMATIC (T6) : ni clic ni tracé — la sélection est déjà celle du seuil,
+    // posée au fil du glissement. Le relâché ne fait que la CONFIRMER (bulle
+    // éteinte, géométries d'origine figées, résultat annoncé). Sortie avant
+    // l'arbitrage clic/tracé, qui n'a rien à arbitrer ici.
+    if (lassoMode === 'auto') {
+      autoRelacher()
+      finirGesteSelection(e)
+      lassoPts = []
+      return
+    }
     // CLIC ou TRACÉ ? Même seuil que partout ailleurs (déplacement, poignées,
     // gomme au trait), mesuré dans la grandeur propre à chaque geste :
     // - LASSO : la LONGUEUR PARCOURUE, pas le nombre de points. Un « clic » au
@@ -5333,6 +6503,11 @@ function handlePointerUp(e: PointerEvent): void {
     } else {
       finirTapDeSelection()
     }
+    // BOOLÉENS (T7) : la composition vient APRÈS que le geste a posé sa
+    // sélection, et elle est le même point de sortie pour les quatre branches
+    // ci-dessus (marquee, clic de marquee, segment à main levée, tap). Un appel
+    // par branche aurait été quatre endroits où l'oublier.
+    finirGesteSelection(e)
     lassoPts = []
     return
   }
@@ -5356,6 +6531,21 @@ function abortGestures(): void {
   }
   sealPendingSplitOp() // une découpe matérialisée reste un pas d'undo
   lassoActive = false
+  // L'Automatic (T6) meurt ici comme les autres : la sélection au seuil RESTE
+  // (le système a interrompu le réglage, pas la sélection — même contrat que
+  // `endStroke`, qui garde l'encre déjà posée), mais la bulle s'éteint et les
+  // seaux sont libérés. Sans cette ligne, un blur en plein réglage laissait la
+  // lecture affichée sur un geste qui n'existe plus.
+  finAutoGeste()
+  // Les booléens (T7) meurent avec le geste : un armement qui survivrait à une
+  // interruption système composerait le geste SUIVANT, que personne n'a armé —
+  // le latch sans sortie de la leçon n°71. Le mémo part avec lui (il ne
+  // référence plus rien d'utile).
+  selMemo = null
+  if (selBool !== null) {
+    selBool = null
+    syncBoolButtons()
+  }
   clearLassoGfx()
   gesturePointer = -1
   endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
@@ -5979,6 +7169,22 @@ for (const [bid, fn] of [
   ['btn-sel-flipv', () => flipSelection(false)],
   ['btn-sel-reset', () => resetSelection()],
   ['btn-sel-suppr', () => deleteSelection()],
+  // Sélection par ATTRIBUT (T6) : mêmes gardes que les six précédents — verrou
+  // de geste, `stopPropagation`, salve de flèches déjà refermée par l'écouteur
+  // de capture. Elles ne mutent pas le document (aucun pas d'undo), mais elles
+  // REMPLACENT la sélection, et une sélection remplacée sous un glissement en
+  // cours laisserait le geste sur des traits qu'il ne tient plus.
+  ['btn-sel-meme-couleur', () => selectionnerMeme('couleur')],
+  ['btn-sel-meme-brosse', () => selectionnerMeme('brosse')],
+  ['btn-sel-meme-calque', () => selectionnerMeme('calque')],
+  // BOOLÉENS (T7) : les trois toggles s'arment SANS sélection (on arme, puis on
+  // trace), donc ils vivent dans le groupe des MODES — mais ils passent par ce
+  // câblage-ci, parce que l'état qu'ils touchent est celui de la sélection et
+  // non celui de l'outil. `Inverser`, lui, est une action immédiate.
+  ['btn-sel-bool-add', () => armerBooleen('add')],
+  ['btn-sel-bool-remove', () => armerBooleen('remove')],
+  ['btn-sel-bool-inter', () => armerBooleen('inter')],
+  ['btn-sel-inverser', () => inverserSelection()],
 ] as Array<[string, () => void]>) {
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -5999,6 +7205,15 @@ for (const [bid, fn] of [
     fn()
   })
 }
+// Les trois toggles de composition (T7) se recensent ici, et un bouton MANQUANT
+// est SIGNALÉ : silencieux, il donnerait une opération sans indicateur — donc
+// un état armé qu'on ne peut ni voir ni quitter (règle UX de Reda, leçon n°83).
+for (const op of ['add', 'remove', 'inter'] as const) {
+  const b = document.getElementById(`btn-sel-bool-${op}`) as HTMLButtonElement | null
+  if (b === null) console.warn(`[encre] booléen de sélection « ${op} » sans bouton dans le DOM`)
+  else boolButtons.set(op, b)
+}
+syncBoolButtons()
 
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
 // visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
@@ -6550,6 +7765,30 @@ window.addEventListener('keydown', (e) => {
       return
     }
   }
+  /**
+   * ⌘A / ⇧⌘A (T7) — tout sélectionner / désélectionner.
+   *
+   * Hors du bloc ⌘C/⌘X juste au-dessus, qui exige `hasSelection()` : ⌘A n'a
+   * justement de sens que quand il n'y a rien de sélectionné. Portée = le
+   * CALQUE ACTIF (choix Procreate, cf. `dansCalqueActif`).
+   *
+   * `dansUnChamp` d'abord : dans un renommage de calque ou le champ
+   * hexadécimal, ⌘A doit rester « tout sélectionner le TEXTE ». Vérifié par
+   * grep sur les huit `keydown` du projet : aucun autre n'écoute `a` avec ⌘
+   * (les sept autres sortent sur `metaKey`).
+   */
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'a' && !dansUnChamp(e)) {
+    e.preventDefault()
+    // MÊME verrou de geste que ⌘Z et ⌘C/⌘X : remplacer la sélection sous un
+    // glissement laisserait le geste sur des traits qu'il ne tient plus.
+    if (gestureActive()) return
+    if (!e.shiftKey) toutSelectionner()
+    else if (hasSelection()) {
+      clearSelection()
+      toast('Sélection vidée')
+    }
+    return
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
@@ -6652,6 +7891,16 @@ window.addEventListener('keydown', (e) => {
       lassoActive = false
       lassoPts = []
       lassoBaseLen = 0
+    }
+    // Échap DÉSARME le booléen (T7) : c'est la sortie que la règle UX exige
+    // pour tout état armé, et la seule qui ne demande pas de retrouver le
+    // bouton. Ici et pas dans `clearSelection` — celle-ci est appelée au DÉBUT
+    // de chaque sélection, elle effacerait l'armement avant son application.
+    selMemo = null
+    if (selBool !== null) {
+      selBool = null
+      syncBoolButtons()
+      toast('Composition désarmée')
     }
     clearSelection()
     // Échap fait place nette : les popovers ET le compagnon détaché (`false`).
@@ -6853,6 +8102,73 @@ window.addEventListener('keyup', (e) => {
    * quelle distance du refus passe une coupe légitime — c'est le chiffre qui
    * répond à « ce garde refuse-t-il jamais une coupe qu'on voulait ? ». */
   decoupeGarde: () => gardeAnneau.map((d) => ({ ...d, marge: +(d.arc / d.rayon).toFixed(3) })),
+  /**
+   * Auto-test de la MÉTRIQUE de distance de couleur et du rangement par seaux
+   * (vague 6, T6). `echecsSeaux` doit valoir 0 et `noirBlanc` exactement 100 ;
+   * `saboter = 1` range par `round` au lieu de `ceil` et doit faire crier la
+   * vérification (sans ce temps-là, « 0 échec » ne qualifie que le silence —
+   * leçon n°75).
+   */
+  distCouleur: (saboter?: number, cas?: number) => distCouleurSelfTest(saboter, cas),
+  /**
+   * Fenêtre sur l'AUTOMATIC (T6) : le seuil courant, la référence du geste en
+   * cours et le remplissage des seaux. C'est ce qui répond, au banc comme au
+   * gate, à « pourquoi ce glissement n'a-t-il pris que ces traits-là ? » sans
+   * lire une closure. `ref` à `null` hors geste — le seuil, lui, SURVIT (c'est
+   * un réglage, pas un état de geste).
+   */
+  auto: () => ({
+    mode: tools.selMode,
+    seuil: autoSeuil,
+    ref: autoRef === null ? null : { id: autoRef.id, couleur: autoRef.color },
+    seauxPris: autoPris,
+    /** Effectif de chaque seau non vide (indice = % de distance arrondi au
+     * supérieur), pour lire d'un coup la structure du document autour de la
+     * référence. */
+    seaux: autoSeaux.map((b, k) => [k, b.length] as [number, number]).filter(([, n]) => n > 0),
+    selection: selected.size,
+  }),
+  /**
+   * Auto-test de la COMPOSITION DE CLIPS (vague 6, T7) sur un trait RÉEL du
+   * document : union / intersection / différence de deux moitiés qui se
+   * chevauchent, plus LE cas dur (retirer une région d'un trait pris entier).
+   * Le champ `naif` dit ce que la composition d'ENSEMBLES aurait répondu aux
+   * mêmes questions — c'est la contre-preuve, et elle est fausse deux fois
+   * sur trois.
+   */
+  composeClips: (id?: number) => composeSelfTest(id),
+  /**
+   * Les découpes EN ATTENTE, exprimées en % de la longueur du tracé (T7).
+   *
+   * C'est la seule grandeur qui distingue « la moitié gauche » de « son
+   * complémentaire » : les deux donnent un trait à cheval, un tronçon pris et
+   * le même compte de sélection. Un compteur n'y aurait rien vu (leçon n°85 —
+   * une sonde doit SÉPARER les deux cas qu'elle prétend distinguer).
+   */
+  decoupeEnAttente: () =>
+    [...pendingSplits].map(([id, runs]) => {
+      const s = strokes[id]!
+      const total = arcTotal(bakeRadius(s.points, s.brush))
+      const iv = total > 0 ? runsVersIntervalles(runs, total) : []
+      return {
+        id,
+        arc: +total.toFixed(2),
+        pris: iv.map((t) => +((t / total) * 100).toFixed(2)),
+        troncons: runs.length,
+      }
+    }),
+  /** Fenêtre sur l'état des booléens (T7) : ce qui est ARMÉ, et si un mémo de
+   * composition est en vie. Répond à « pourquoi ce geste a-t-il ajouté au lieu
+   * de remplacer ? » sans lire une closure. */
+  bool: () => ({
+    arme: selBool,
+    memo:
+      selMemo === null
+        ? null
+        : { entiers: selMemo.entiers.length, partiels: selMemo.partiels.length },
+    selection: selected.size,
+    enAttente: pendingSplits.size,
+  }),
   /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */

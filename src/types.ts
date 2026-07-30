@@ -49,8 +49,10 @@ export interface StrokeRec {
   /** TEINTE DE SÉLECTION (vague 6 T1) — couleur de RENDU tant que le trait est
    * sélectionné, `null` sinon. Ce n'est PAS une seconde couleur de document :
    * `color` reste la vérité, rien ici n'est persisté, et un seul site l'écrit
-   * (`tintSelected`) contre deux qui l'effacent (`clearSelection`,
-   * `removeStroke` — les deux seuls endroits qui sortent un trait de `selected`).
+   * (`tintSelected`) contre deux qui l'effacent — `untintSelected`, par où
+   * passent la désélection en bloc, l'Automatic et les booléens, et
+   * `removeStroke` au point de SORTIE du trait (les deux seuls endroits qui
+   * sortent un trait de `selected`).
    *
    * Elle vit sur le trait et non dans un appel de repeinte parce que la couleur
    * d'un chunk est reconstruite depuis le DOCUMENT à chaque cuisson ET à chaque

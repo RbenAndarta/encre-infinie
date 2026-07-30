@@ -1241,6 +1241,12 @@
         transform: translateX(-50%);
         display: none;
         gap: 6px;
+        /* La barre a gagné cinq boutons en T6/T7 : sans repli de ligne elle
+           dépasse la fenêtre du MacBook Air de Reda (machine plancher), et les
+           derniers boutons deviennent injoignables — un état sans sortie. */
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: calc(100vw - 24px);
         background: var(--charbon);
         backdrop-filter: blur(14px);
         border: 1px solid var(--bord);
@@ -1265,6 +1271,8 @@
       #sel-actions {
         display: flex;
         gap: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
       }
       #sel-modes button {
         padding: 6px 10px;
@@ -1803,8 +1811,8 @@
     <div id="selection-bar">
       <!-- MODES (vague 6, T4) : les onglets de Procreate. Visibles dès que
            l'outil de sélection est actif — on choisit son mode AVANT de
-           sélectionner, pas après. La liste est ouverte : « Automatic »
-           s'ajoutera en T6 sans toucher au reste. -->
+           sélectionner, pas après. « Automatic » (T6) a rejoint la liste au
+           prix annoncé : un bouton ici, une ligne dans SEL_MODES. -->
       <div id="sel-modes">
         <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)">
           Lasso
@@ -1817,6 +1825,35 @@
         </button>
         <button id="btn-sel-mode-ellipse" title="Ellipse — ⇧ cercle, ⌥ depuis le centre">
           Ellipse
+        </button>
+        <button
+          id="btn-sel-mode-auto"
+          title="Automatic — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions."
+        >
+          Automatic
+        </button>
+        <!-- BOOLÉENS (vague 6, T7) : ils vivent avec les MODES et non avec les
+             actions, parce qu'ils s'arment AVANT le geste — comme le mode. Un
+             modificateur seul serait un état sans indicateur (règle UX) : le
+             bouton est la vérité, le raccourci n'est qu'un raccourci. -->
+        <span class="sel-sep"></span>
+        <button
+          id="btn-sel-bool-add"
+          title="Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer"
+        >
+          Ajouter
+        </button>
+        <button
+          id="btn-sel-bool-remove"
+          title="Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval"
+        >
+          Retirer
+        </button>
+        <button
+          id="btn-sel-bool-inter"
+          title="Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste"
+        >
+          Intersecter
         </button>
       </div>
       <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un
@@ -1835,6 +1872,36 @@
           Réinitialiser
         </button>
         <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
+        <!-- SÉLECTION PAR ATTRIBUT (vague 6, T6) — le « Select > Same »
+             d'Illustrator : la sélection courante sert de RÉFÉRENCE, le
+             document rend tout ce qui lui ressemble sur cet axe-là. Chaque
+             infobulle NOMME l'hypothèse du bouton (leçon n°78) : sans elle,
+             « même brosse » est invérifiable. -->
+        <span class="sel-sep"></span>
+        <button
+          id="btn-sel-meme-couleur"
+          title="Même couleur — tous les traits dont la couleur est à moins de 2 % de distance (RGB pondéré 2/4/3) d'une couleur de la sélection"
+        >
+          Même couleur
+        </button>
+        <button
+          id="btn-sel-meme-brosse"
+          title="Même brosse — même profil géométrique (taille, pression, streamline, embout, fuseaux) ET même opacité"
+        >
+          Même brosse
+        </button>
+        <button
+          id="btn-sel-meme-calque"
+          title="Même calque — tout le contenu des calques de la sélection, gommes comprises"
+        >
+          Même calque
+        </button>
+        <button
+          id="btn-sel-inverser"
+          title="Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire)"
+        >
+          Inverser
+        </button>
       </div>
     </div>
     <div id="hint">
