@@ -26,6 +26,7 @@ import {
   type BrushOptions,
   type StrokeGeometry,
 } from './tessellate'
+import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { setChunkClock } from './chunks'
 import { installNavigation } from './nav'
@@ -1161,6 +1162,7 @@ interface XformState {
 const XFORM_MODES = [
   { id: 'uniform', libelle: 'Uniforme' },
   { id: 'freeform', libelle: 'Libre' },
+  { id: 'distort', libelle: 'Distort' },
 ] as const
 type XformMode = (typeof XFORM_MODES)[number]['id']
 let xforming = false
@@ -1189,6 +1191,17 @@ let xDownY = 0
 /** Angle de boîte au POSÉ du nœud jaune (T17) : le geste ajoute son delta à
  * cette valeur, il ne repart pas de zéro. */
 let xStartBoxAngle = 0
+/**
+ * DISTORT (T18) — le quadrilatère SOURCE (les 4 coins de la boîte au posé, dans
+ * l'ordre `[nw, ne, se, sw]`, angle de boîte compris) et le quadrilatère CIBLE,
+ * que le geste déplace. Non nuls UNIQUEMENT pendant un geste de Distort.
+ *
+ * Pourquoi une paire de quads et pas une matrice : c'est l'entrée que le geste
+ * produit et que l'utilisateur voit. L'homographie s'en dérive au moment de
+ * l'appliquer (`quadHomographie`), une fois, au lâcher.
+ */
+let distSrc: Quad | null = null
+let distDst: Quad | null = null
 /** Géométrie d'origine de la sélection courante (bouton « Réinitialiser ») :
  * les buffers sont partagés/immuables, donc mémoriser la référence suffit. */
 const selOriginal = new Map<number, StrokeGeom>()
@@ -6781,6 +6794,28 @@ function clampScale(v: number): number {
   return Math.max(0.05, Math.min(Math.abs(v), 40))
 }
 
+/** Les 4 coins MONDE de la boîte, angle de boîte compris, dans l'ordre
+ * `[nw, ne, se, sw]` — la convention de `src/homography.ts`, et la seule de tout
+ * ce bloc (le cadre, les poignées et l'homographie la partagent). */
+function quadBoite(b: [number, number, number, number]): Quad {
+  return [
+    pointBoite(b[0], b[1], b),
+    pointBoite(b[2], b[1], b),
+    pointBoite(b[2], b[3], b),
+    pointBoite(b[0], b[3], b),
+  ]
+}
+
+/** Indices des coins que déplace une poignée, dans l'ordre `[nw, ne, se, sw]`.
+ * Un COIN en déplace un ; une ARÊTE en déplace deux — et c'est exactement ce
+ * qu'est un SHEAR : le bord opposé ne bouge pas, donc le quad reste un
+ * parallélogramme et l'homographie reste affine (prouvé au banc, `g = h = 0`
+ * au bit). Rien à écrire de plus pour Shear : c'est le même geste. */
+const COINS_POIGNEE: Partial<Record<XformHandle, number[]>> = {
+  nw: [0], ne: [1], se: [2], sw: [3],
+  n: [0, 1], e: [1, 2], s: [2, 3], w: [3, 0],
+}
+
 function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, number, number]): void {
   xforming = true
   xHandle = h
@@ -6794,6 +6829,21 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   // matrice du geste ne doit pas se mettre à conjuguer en cours de route.
   xStartBoxAngle = selBoxAngle
   activeXform = { pivotX: pvx, pivotY: pvy, theta: 0, sx: 1, sy: 1, tx: 0, ty: 0, phi: selBoxAngle }
+  /**
+   * DISTORT (T18) : les quatre coins deviennent indépendants. On mémorise le
+   * quad de DÉPART — angle de boîte compris, via `pointBoite` — et on part d'une
+   * copie comme quad cible : tant qu'aucun coin n'a bougé, source et cible sont
+   * égales, donc l'homographie est l'identité et rien n'est « en cours ».
+   *
+   * Le nœud vert (rotation) et le nœud jaune (boîte) gardent leur sens dans ce
+   * mode : Distort ne remplace pas la rotation, il remplace l'ÉCHELLE.
+   */
+  distSrc = null
+  distDst = null
+  if (xformMode === 'distort' && h !== 'rotate' && h !== 'boxrot') {
+    distSrc = quadBoite(b)
+    distDst = quadBoite(b)
+  }
   // Poignée SAISIE, rien de réglé : comme pour le déplacement, une poignée
   // qu'on prend sans bouger ne doit RIEN muter. `beginSelectionDrag` (et donc
   // la matérialisation de la découpe) attend le premier `updateXform` NON
@@ -6892,6 +6942,41 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
     camera.dirty = true
     return
   }
+  /**
+   * DISTORT (T18) — la poignée déplace des COINS, pas une échelle.
+   *
+   * Rien ne transite par la matrice de la 3E : `sx`, `sy`, `theta` restent à
+   * l'identité, et `beginSelectionDrag` n'est JAMAIS appelé. C'est un choix
+   * MESURÉ, pas une facilité — l'aperçu d'une homographie sur un mesh n'existe
+   * pas : Pixi ne pose que des transformations affines, et déformer par sommet
+   * exigerait de muter le buffer d'un mesh monté (leçon n°7 l'interdit) ou de
+   * le remplacer à chaque frame. L'affine TANGENTE, elle, a été chiffrée au
+   * banc : elle dérive de **3,98 à 8,57 px** pour un trait occupant un tiers de
+   * la boîte, mais de **40,9 à 308,6 px** pour un trait qui la remplit. Un
+   * aperçu qui ment de 300 px est pire que pas d'aperçu.
+   *
+   * Donc : pendant le geste, c'est le CADRE qui se déforme, sur une encre qui
+   * ne bouge pas encore ; au lâcher, l'homographie EXACTE réécrit les points.
+   * Divergence assumée avec Procreate (qui déforme du raster en direct) et
+   * écrite au dossier.
+   */
+  if (distSrc !== null && distDst !== null) {
+    const src = distSrc
+    const dst = distDst
+    const coins = COINS_POIGNEE[xHandle]
+    if (coins) {
+      // Le delta est pris en MONDE depuis le posé : additionner un déplacement
+      // plutôt que poser la pointe SUR le coin, sinon le coin saute sous le
+      // curseur au premier pixel (la poignée a un rayon d'accroche de 12 px).
+      const [dwx, dwy] = camera.screenToWorld(xDownX, xDownY)
+      for (const i of coins) {
+        dst[i] = [src[i]![0] + (wx - dwx), src[i]![1] + (wy - dwy)]
+      }
+      if (!xformStarted) xformStarted = true // le geste EXISTE (rien n'est muté)
+      camera.dirty = true
+    }
+    return
+  }
   if (xHandle === 'rotate') {
     let ang = Math.atan2(wy - tf.pivotY, wx - tf.pivotX) - xStartAngle
     if (shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) // crans 15°
@@ -6956,6 +7041,118 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
   camera.dirty = true
 }
 
+/**
+ * APPLIQUE le Distort : l'homographie `src → dst`, point par point, sur toute la
+ * sélection. UN pas d'undo, bit-exact par re-swap (doctrine 3E) — l'homographie
+ * n'a pas d'inverse à rejouer, et c'est justement ce qui rend le re-swap
+ * indispensable ici plutôt que confortable.
+ *
+ * ⚠️ MUR n°8, payé les yeux ouverts et ÉCRIT. Le troisième canal de chaque point
+ * (rayon baké, ou pression) n'est PAS touché : la LARGEUR du trait suit
+ * l'échelle GLOBALE (via `drawZoom`) et pas l'échelle LOCALE. Sous une
+ * perspective, une extrémité peut donc être trop épaisse par rapport à l'autre.
+ * Chiffré au banc (`facteurLocal` aux quatre coins) : **×1,7 en perspective
+ * douce, ×1,93 sur un coin libre, ×31,6 en perspective forte**.
+ *
+ * L'alternative, nommée et non retenue : multiplier chaque rayon par
+ * `facteurLocal(H, p) / echelle`. Elle exige que le troisième canal SOIT un
+ * rayon, donc de BAKER d'abord — ce qui déplace le dernier point de 3,255 px
+ * monde et change le nombre de points (mesuré en T16b). On échangerait une
+ * infidélité de largeur contre une mutation de géométrie sur un geste qui n'en
+ * demandait pas. La décision revient à Reda ; le chiffre est au dossier.
+ */
+/**
+ * Le quad est-il CONVEXE (donc non croisé, et sans coin rentrant) ?
+ *
+ * Les quatre produits vectoriels des arêtes consécutives doivent avoir le même
+ * signe. Un zéro est toléré — trois sommets alignés aplatissent le quad sans le
+ * croiser, et la forme close rend alors l'identité plutôt qu'une absurdité.
+ */
+function quadConvexe(q: Quad): boolean {
+  let pos = false
+  let neg = false
+  for (let i = 0; i < 4; i++) {
+    const a = q[i]!
+    const b = q[(i + 1) % 4]!
+    const c = q[(i + 2) % 4]!
+    const z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+    if (z > 0) pos = true
+    else if (z < 0) neg = true
+  }
+  return !(pos && neg)
+}
+
+function appliquerDistort(): void {
+  if (distSrc === null || distDst === null) return
+  const src = distSrc
+  const dst = distDst
+  distSrc = null
+  distDst = null
+  /**
+   * GARDE DE CONVEXITÉ — AVANT toute mutation, et c'est tout l'intérêt de la
+   * placer ici (relevé par la garde du chemin chaud).
+   *
+   * Un quad cible croisé, ou dont un coin est tiré à l'intérieur, place la LIGNE
+   * DE FUITE de l'homographie EN TRAVERS du quadrilatère source : le
+   * dénominateur `w` y passe par zéro, et les points voisins partent à des
+   * coordonnées sans rapport avec le dessin (mesuré : jusqu'à **×267** de la
+   * boîte). Ces coordonnées-là ne resteraient pas en l'air — elles entrent dans
+   * `setStrokeGeometry`, donc dans les bornes monde, donc dans l'index spatial,
+   * qui se retrouverait avec une cellule grande comme le document.
+   *
+   * Le refus est ANNONCÉ (leçon n°64) et RIEN n'est touché : ni découpe
+   * matérialisée, ni point réécrit, ni pas d'historique. Le geste se rejoue.
+   *
+   * L'APERÇU, lui, reste libre pendant le glissement : le cadre suit les coins
+   * où qu'on les emmène, cohérent avec « le cadre se déforme, l'encre attend ».
+   * On ne bride pas la main, on refuse d'écrire une géométrie impossible.
+   */
+  if (!quadConvexe(dst)) {
+    toast('Déformation impossible : les coins se croisent')
+    camera.dirty = true
+    return
+  }
+  // Distort MUTE : la découpe en attente devient réelle d'abord (même contrat
+  // que le retournement et la rotation exacte).
+  materializeSelection()
+  const ids = [...selected].filter((s) => !s.deleted).map((s) => s.id)
+  if (ids.length === 0) {
+    sealPendingSplitOp()
+    return
+  }
+  const H = quadHomographie(src, dst)
+  // ÉCHELLE de référence, prise au CENTRE du quad source : elle ne sert qu'à
+  // choisir un `drawZoom` qui garde les coordonnées locales dans une plage
+  // saine. La géométrie, elle, est exacte — tout l'écart local est absorbé dans
+  // les points, qui peuvent représenter n'importe quelle position.
+  const cx = (src[0][0] + src[2][0]) / 2
+  const cy = (src[0][1] + src[2][1]) / 2
+  const echelle = facteurLocal(H, cx, cy) || 1
+  const before = ids.map((id) => snapshotGeom(strokes[id]!))
+  const after: StrokeGeom[] = []
+  for (const id of ids) {
+    const s = strokes[id]!
+    const n = s.points.length / 3
+    const np = new Float32Array(s.points.length)
+    const newDrawZoom = s.drawZoom / echelle
+    const [nox, noy] = appliquerH(H, s.originX, s.originY)
+    for (let i = 0; i < n; i++) {
+      const wx = s.originX + s.points[i * 3]! / s.drawZoom
+      const wy = s.originY + s.points[i * 3 + 1]! / s.drawZoom
+      const [nwx, nwy] = appliquerH(H, wx, wy)
+      np[i * 3] = (nwx - nox) * newDrawZoom
+      np[i * 3 + 1] = (nwy - noy) * newDrawZoom
+      // Troisième canal INCHANGÉ — cf. le mur n°8 ci-dessus.
+      np[i * 3 + 2] = s.points[i * 3 + 2]!
+    }
+    after.push({ points: np, originX: nox, originY: noy, drawZoom: newDrawZoom })
+  }
+  for (let i = 0; i < ids.length; i++) setStrokeGeometry(strokes[ids[i]!]!, after[i]!)
+  pushGestureOp({ type: 'transform', ids, before, after })
+  persist.schedulePending()
+  camera.dirty = true
+}
+
 function commitXform(): void {
   const tf = activeXform
   const was = xforming
@@ -6970,6 +7167,22 @@ function commitXform(): void {
   xHandle = null
   activeXform = null
   hideLecture()
+  // DISTORT (T18) : il ne passe pas par la matrice, donc pas par
+  // `applyTransformOp`. Et il n'a rien sorti du champ de chunks, donc rien à y
+  // remettre — d'où sa sortie AVANT `endSelectionDrag`. Un quad qui n'a pas
+  // bougé ne pousse aucun pas (même règle que l'identité juste en dessous).
+  if (distSrc !== null && distDst !== null) {
+    const dst = distDst
+    const bouge = distSrc.some((p, i) => p[0] !== dst[i]![0] || p[1] !== dst[i]![1])
+    if (was && started && bouge) appliquerDistort()
+    else {
+      distSrc = null
+      distDst = null
+      sealPendingSplitOp()
+    }
+    camera.dirty = true
+    return
+  }
   if (!was || !tf) return
   const identity = !started || isIdentityXform(tf)
   if (identity) {
@@ -6991,6 +7204,11 @@ function cancelXform(): void {
   // annule. (`clearSelection` appelle cette fonction puis remet l'angle à 0 :
   // les deux sorties sont d'accord, l'ordre les départage.)
   if (xHandle === 'boxrot') setSelBoxAngle(xStartBoxAngle)
+  // Distort abandonné : le quad cible meurt avec le geste. Rien d'autre à
+  // défaire — il n'a muté ni points, ni champ, ni historique (c'est tout
+  // l'intérêt de l'appliquer au lâcher plutôt qu'en direct).
+  distSrc = null
+  distDst = null
   xforming = false
   xformStarted = false
   xHandle = null
@@ -7463,10 +7681,15 @@ function drawSelectionBox(): void {
   // tourne/s'échelle avec le contenu, façon Procreate) — et INCLINÉS de l'angle
   // de boîte depuis la T17. `pointBoite` rend ses arguments à angle nul, donc le
   // cadre de la 3E ne bouge pas d'un pixel tant que le nœud jaune n'a rien fait.
-  const q0 = pointBoite(b[0], b[1], b)
-  const q1 = pointBoite(b[2], b[1], b)
-  const q2 = pointBoite(b[2], b[3], b)
-  const q3 = pointBoite(b[0], b[3], b)
+  // DISTORT (T18) : pendant le geste, le cadre EST le quad cible — c'est lui,
+  // et lui seul, qui montre ce que le lâcher fera. Les quatre coins sortent donc
+  // de `distDst` au lieu de la bbox, et `toScreen` n'a plus de matrice à
+  // appliquer (`activeXform` reste à l'identité sur ce chemin).
+  const qd = distDst
+  const q0 = qd ? qd[0] : pointBoite(b[0], b[1], b)
+  const q1 = qd ? qd[1] : pointBoite(b[2], b[1], b)
+  const q2 = qd ? qd[2] : pointBoite(b[2], b[3], b)
+  const q3 = qd ? qd[3] : pointBoite(b[0], b[3], b)
   const c0 = toScreen(q0[0], q0[1])
   const c1 = toScreen(q1[0], q1[1])
   const c2 = toScreen(q2[0], q2[1])

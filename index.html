@@ -2030,6 +2030,17 @@
         <button id="btn-xform-freeform" title="Libre — les coins étirent les deux axes indépendamment ; ⇧ pendant le glissement garde les proportions">
           Libre
         </button>
+        <!-- DISTORT (vague 6, T18) : les 4 coins deviennent indépendants
+             (perspective), les arêtes cisaillent. Pendant le geste c'est le
+             CADRE qui se déforme — l'encre suit au lâcher : une homographie ne
+             se pose pas sur un mesh, et l'affine tangente dérive jusqu'à 308 px
+             sur un trait qui remplit la boîte (mesuré). -->
+        <button
+          id="btn-xform-distort"
+          title="Distort — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective."
+        >
+          Distort
+        </button>
         <!-- ANGLE (T17) : la lecture temps réel de la 3E, rendue SAISISSABLE.
              Au repos elle montre l'angle de la BOÎTE (nœud jaune) ; pendant une
              rotation, l'angle du geste. Taper un nombre + ⏎ tourne la sélection

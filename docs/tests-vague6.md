@@ -1357,6 +1357,152 @@ Zéro `pageerror`, zéro erreur console sur l'ensemble.
 oblique (la bbox est recalculée, donc le cadre devient plus grand que le
 contenu — voulu, mais à confirmer à l'œil), et les crans de 15° du nœud jaune.
 
+## Tranche 18 — DISTORT (perspective 4 coins) + Shear
+
+Un troisième onglet dans le sélecteur de la T17. Les **4 coins deviennent
+indépendants** (homographie) ; les **arêtes cisaillent** — et Shear n'est pas un
+second mécanisme, c'est le même geste : une arête déplace ses DEUX coins, donc le
+quad reste un parallélogramme et l'homographie reste **affine au bit** (`g = h = 0`
+exactement, prouvé au banc — sinon un cisaillement fabriquerait une perspective
+numérique).
+
+### Ce que l'aperçu fait, et pourquoi il ne fait pas plus
+
+**Pendant le geste, c'est le CADRE qui se déforme ; l'encre suit au LÂCHER.**
+C'est une décision mesurée, pas une facilité. Une homographie ne se pose pas sur
+un mesh : Pixi ne connaît que des transformations affines, et déformer par sommet
+exigerait de muter le buffer d'un mesh MONTÉ (leçon n°7 l'interdit) ou de le
+remplacer à chaque frame. L'affine **tangente** a été chiffrée :
+
+| déformation | étalement de largeur | écart d'aperçu, trait ⅓ de la boîte | trait qui REMPLIT la boîte |
+|---|---|---|---|
+| Shear (parallélogramme) | ×1 | **0 px** | **0 px** |
+| perspective douce | ×1,71 | 3,98 px | **40,9 px** |
+| coin libre | ×1,93 | 6,63 px | **70,6 px** |
+| perspective forte | ×31,6 | 8,57 px | **308,6 px** |
+
+Un aperçu qui ment de 300 px est pire que pas d'aperçu. **Divergence assumée avec
+Procreate**, qui déforme du raster en direct — à soumettre à Reda.
+
+### ⚠️ Le MUR n°8, payé les yeux ouverts
+
+Le troisième canal de chaque point (rayon baké, ou pression) **n'est pas touché** :
+la largeur suit l'échelle GLOBALE (via `drawZoom`), pas l'échelle LOCALE. Sous
+une perspective, une extrémité peut donc être trop épaisse par rapport à l'autre,
+dans le rapport de la colonne « étalement » ci-dessus — **jusqu'à ×31,6**.
+
+L'alternative est nommée et **non retenue** : multiplier chaque rayon par
+`facteurLocal(H, p)`. Elle exige que le troisième canal SOIT un rayon, donc de
+**baker d'abord** — ce qui déplace le dernier point de 3,255 px monde et change
+le nombre de points (mesuré en T16b). On échangerait une infidélité de largeur
+contre une mutation de géométrie sur un geste qui n'en demandait pas. **Arbitrage
+de Reda.**
+
+**Warp mesh reste HORS VAGUE**, comme le plan le dit.
+
+### Mesuré au navigateur
+
+Trait diagonal à la brosse fine (taille 2, donc un encart de boîte de **2 px
+monde** — la boîte de sélection inclut la marge de rayon, un point du tracé n'est
+donc jamais exactement sur un coin ; c'est la tolérance, et elle est nommée).
+
+- **Les 4 coins sont indépendants.** Coin SE tiré de (140, −90) px monde :
+  l'encre près du coin OPPOSÉ bouge de **1,24 px** (l'encart), celle du coin tiré
+  de **164,9 px** pour un delta de 166,4 — **écart au delta 1,54 px**.
+- **Shear par l'arête haute**, delta 120 px monde : le bout du HAUT bouge de
+  **118,82**, celui du BAS de **1,18**. Un cisaillement, pas une translation.
+- **Pendant le geste** : l'empreinte du cadre CHANGE, l'empreinte des POINTS est
+  **inchangée** — l'aperçu annoncé, mesuré.
+- **⌘Z bit-exact** (re-swap ; une homographie n'a pas d'inverse à rejouer, et
+  c'est ce qui rend le re-swap indispensable ici plutôt que confortable).
+- Le module d'homographie est prouvé **hors navigateur** : coins exacts à **0**,
+  affine préservée au bit, `facteurLocal` vérifié contre des différences finies
+  (écart relatif ≤ 1,1e-6). Contre-preuve armée (un coin faussé de 3 px) : la
+  sonde rend 3 sur les cinq cas.
+- **Neutre re-mesuré** dans les trois modes après la tranche, identique aux
+  références ; **le banc T17 rejoué en entier** (les 4 cas, le nœud jaune, la
+  saisie, ↻45 ×8) rend exactement les mêmes chiffres.
+
+### La garde de CONVEXITÉ (delta relevé par la garde du chemin chaud)
+
+Un quad cible croisé, ou dont un coin est tiré à l'intérieur, place la **ligne de
+fuite** de l'homographie EN TRAVERS du quad source : `w` y passe par zéro et
+l'image des points part très loin. Ces coordonnées-là n'en resteraient pas là —
+elles entrent dans `setStrokeGeometry`, donc dans les bornes monde, donc dans
+l'index spatial.
+
+Refus **au LÂCHER** (l'aperçu reste libre pendant le glissement, cohérent avec
+« le cadre se déforme, l'encre attend »), annoncé, et rien n'est touché.
+
+Contre-preuve chiffrée, boîte source de 447 px de diagonale :
+
+| quad cible | refusé ? | min\|w\| | pire déplacement |
+|---|---|---|---|
+| perspective forte (convexe) | non — **passe** | 80 000 | 219 px (×0,5 diag.) |
+| coin SE tiré DEDANS | **oui** | 2 220 | 4 550 px (**×10,2**) |
+| nœud papillon | **oui** | **0** | 2 265 px (×5,1) |
+| coin nw traversant la diagonale | **oui** | **0** | 8 410 px (**×18,8**) |
+
+Au navigateur : coin SE tiré de (−330, −175) → toast « **Déformation impossible :
+les coins se croisent** », empreinte des points **identique au bit**, **bornes du
+document inchangées** (`[−242, −102, 759,5, 3229,6]`), sélection préservée ; puis
+le même geste en convexe **passe** (l'empreinte change), donc la garde ne rend
+pas l'outil muet.
+
+*Deux cas de banc rejetés avant d'obtenir ces chiffres (leçon n°85) : `[300,200]`
+tombe EXACTEMENT sur la diagonale ne-sw (triangle dégénéré, convexe au sens
+faible) et un quad « croisé » qui n'était que le même rectangle parcouru en sens
+inverse. Aucun des deux ne testait ce que son nom disait.*
+
+*Limite du banc, écrite : le toast persiste 2,4 s, donc le cas convexe affiche
+encore le message du refus précédent — c'est l'empreinte des points, et elle
+seule, qui prouve qu'il est passé.*
+
+> **Résidu consigné (mesure de la garde, pas à corriger)** : une destination
+> totalement ou partiellement COLINÉAIRE passe la garde (produits vectoriels
+> tous nuls) et EFFONDRE la sélection en silence — mais c'est un effondrement,
+> pas une explosion : borné à **1,4 unité** (la branche `den === 0` rend
+> l'identité, la composée contracte), la bbox RÉTRÉCIT donc l'index spatial ne
+> souffre pas, et ⌘Z rattrape. Pratiquement inatteignable à la souris (la
+> colinéarité exacte ne survit pas au flottant : à ±0,5 px on tombe d'un côté
+> — passe à 1,41e2 — ou de l'autre — refusé à 3,13e4). Un seuil d'aire minimale
+> aurait coûté une seconde grandeur pour un cas fantôme.
+
+### Sélection MULTIPLE et sélection À CHEVAL
+
+Le chemin `materializeSelection` → homographie, que ni le banc T18 ni la 3E
+n'avaient exercé ensemble.
+
+- **Multiple (2 traits)** : le lasso en prend **2**, un coin tiré les déforme
+  tous les deux (bouts déplacés de **12,05** et **147,28** px monde — peu près du
+  coin fixe, beaucoup près du coin tiré, ce qui est la signature d'une
+  déformation et non d'une translation), et **⌘Z rend l'écran** à l'empreinte
+  exacte d'avant.
+- **À cheval (découpe différée)** : lasso sur la moitié gauche → **1 découpe en
+  attente**, 2 traits vivants. Après le Distort : **3 traits** (le parent
+  supprimé, 2 morceaux nés), **0 en attente**, 1 sélectionné. La moitié DEDANS
+  change (`ce32a8ea` → `cb09f5ae`) ; **la moitié DEHORS est bit-identique aux
+  trois instants** — `3ef1c756`, **278 px d'encre avant, pendant et après**.
+- **UN SEUL ⌘Z** défait la découpe ET la déformation : 3 traits → **2**, 0 en
+  attente. L'op de découpe et l'op de transform sont bien fusionnées.
+
+*Le banc a d'abord échoué ici, et la GARDE avait raison : sur un trait
+HORIZONTAL la boîte ne fait que 4 px de haut, les poignées `ne`, `e` et `se`
+tiennent dans le même rayon d'accroche de 12 px, et `hitTestHandle` teste les
+COINS avant les arêtes — le banc visait donc `ne` en croyant viser `se`, ce qui
+produisait un quad réellement croisé. Trait passé en DIAGONALE : les poignées se
+séparent, et le cas passe.*
+
+*Note de protocole : la preuve du « un seul pas » se prend sur le DOCUMENT
+(3 → 2) et sur l'écran NU. Comparer des pixels de part et d'autre d'un undo ne
+marche pas tel quel ici — l'aperçu de découpe est TEINTÉ et l'undo vide la
+sélection, donc les deux côtés ne portent pas la même signalétique (1 818 px
+d'encre teintée contre 440 nus). Deux grandeurs dans un même écart, leçon n°73.*
+
+**Ce qui n'est PAS mesuré** : Distort sous une boîte déjà inclinée par le nœud
+jaune — le quad source la prend en compte (`quadBoite` passe par `pointBoite`),
+mais aucun banc ne l'exerce.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
