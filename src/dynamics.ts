@@ -33,7 +33,7 @@
  * allocation, un trait bit-identique à celui d'avant la tranche.
  */
 
-import type { BrushKind } from './types'
+import { estOutilSelection, type BrushKind } from './types'
 import type { ToolKind } from './tools'
 
 /** Les outils qui ont une dynamique (le lasso ne trace pas). */
@@ -281,7 +281,8 @@ export function setAmplitude(v: number): void {
 /** L'outil courant a changé : on recopie son réglage dans la variable que lit
  * le chemin chaud. Appelé par `Tools.select`, seul endroit qui écrit `tool`. */
 export function setDynamicsTool(kind: ToolKind): void {
-  cleActive = kind === 'lasso' ? null : kind
+  // Cf. `setPressureTool` : outil qui désigne ⇒ pas de brosse, pas de réglage.
+  cleActive = estOutilSelection(kind) ? null : kind
   ampliActive = cleActive === null ? 0 : parOutil[cleActive]
 }
 

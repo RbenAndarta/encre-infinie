@@ -46,7 +46,7 @@
  * tessellateur — donc par re-tessellation, donc sur les traits déjà posés.
  */
 
-import type { BrushKind } from './types'
+import { estOutilSelection, type BrushKind } from './types'
 import type { ToolKind } from './tools'
 
 export interface NoeudCourbe {
@@ -262,7 +262,10 @@ export function pressionIdentite(): boolean {
 /** L'outil courant a changé : on re-pointe la table active. Appelé par
  * `Tools.select`, le seul endroit qui écrit `tools.tool`. */
 export function setPressureTool(kind: ToolKind): void {
-  cleActive = kind === 'lasso' ? null : kind
+  // Un outil qui DÉSIGNE (lasso, ciseaux) n'a pas de brosse, donc pas de
+  // courbe : le prédicat est partagé (`types.ts`) pour que l'arrivée d'un
+  // troisième ne se répare pas cinq fois (T10).
+  cleActive = estOutilSelection(kind) ? null : kind
   lutActive = cleActive === null ? null : luts[cleActive]
 }
 

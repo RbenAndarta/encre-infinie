@@ -133,6 +133,90 @@ export function allocateSplitOrders(parentOrder: number, count: number, _nextOrd
 }
 
 /**
+ * PLANCHER DE PROFONDEUR, en unités d'`order` : `Chunk.depthFor` sature vers
+ * 1,2 M. C'est la ressource que la dérive des `order` consomme, et c'est donc en
+ * fraction de CE nombre que la consommation se lit (`__encre.state()`).
+ */
+export const ORDER_PLANCHER = 1.2e6
+
+/**
+ * Fraction du plancher au-delà de laquelle le document se recompacte AU
+ * CHARGEMENT (`Compress ZIndexes`).
+ *
+ * La moitié, et pas 90 % : la recompaction n'a lieu qu'au chargement, donc entre
+ * deux occasions il peut se passer une session entière de dessin. Déclencher au
+ * dernier moment reviendrait à parier que cette session-là ne consommera pas les
+ * 10 % restants. La moitié laisse 600 000 unités d'avance — plusieurs ordres de
+ * grandeur au-dessus de ce qu'une session produit — tout en gardant un signal
+ * clair quand elle se déclenche (la console le dit, chiffres à l'appui).
+ */
+export const ORDER_COMPACT_SEUIL = 0.5
+
+/**
+ * COMPRESS ZINDEXES (vague 6, T12) — recompacte les `order` du document en
+ * préservant STRICTEMENT l'empilement, et rend le nouveau compteur de document.
+ *
+ * Pourquoi la routine existe (mur n°7 du plan de vague) : les `order` ne se
+ * recompactent JAMAIS tout seuls. Ils ne sont pas recyclés à la suppression (un
+ * trait effacé garde son créneau — un ⌘Z peut le ressusciter, cf.
+ * `nextOrderAbove`), ils ne sont pas re-dérivés au chargement (les ids sont
+ * compactés, les ordres restitués tels quels — leçon n°36 appliquée aux SEULS
+ * ids), et Arrange en consommera. Dessiner mille traits, en effacer neuf cents,
+ * recharger : cent traits pour un compteur à mille. La dérive est monotone, le
+ * plancher est la PROFONDEUR, et l'app native d'Endless Paper expose exactement
+ * les deux commandes qui manquaient ici (`Compress ZIndexes`, `Fix Broken
+ * ZIndexes`) — confirmation empirique que le problème est réel, pas théorique.
+ *
+ * ═══ LES DEUX INVARIANTS, ET COMMENT ILS SONT TENUS ═══
+ *
+ * 1. **`oᵢ < oⱼ` ⟹ `nᵢ < nⱼ`** — on numérote les valeurs DISTINCTES dans l'ordre
+ *    croissant. Aucune paire ne peut donc changer de côté : c'est une bijection
+ *    croissante, pas une réattribution.
+ * 2. **`oᵢ = oⱼ` ⟹ `nᵢ = nⱼ`** — et celui-là est le vrai piège. Les morceaux
+ *    d'une découpe PARTAGENT l'ordre du parent (leçon n°61) : les séparer en
+ *    profondeur ferait blender deux fois leurs recouvrements et rendrait un
+ *    demi-disque plus sombre à CHAQUE coupure du document (mesuré alpha 29 → 45
+ *    sur un surligneur). Une recompaction naïve « je numérote les traits triés »
+ *    ferait exactement ça, en une ligne, sur tout le document, en silence. On
+ *    numérote donc les VALEURS, jamais les traits.
+ *
+ * Les traits EFFACÉS participent, pour la raison qui leur réserve déjà leur
+ * créneau : `deleted` n'est qu'un drapeau et un ⌘Z les ramène. Les sauter les
+ * ferait revenir à une profondeur qui ne serait plus la leur.
+ *
+ * Pas de 1 — l'entier, donc la grille de `quantizeOrder` (`ORDER_UNIT` sous la
+ * virgule) reste entièrement libre entre deux voisins. Il n'y a plus rien à
+ * réserver au-dessus d'un trait : depuis la leçon n°61, une découpe ne consomme
+ * AUCUN créneau (`allocateSplitOrders` rend l'ordre du parent, N fois).
+ *
+ * Hors chemin chaud, sans discussion : appelée au CHARGEMENT (rien n'est encore
+ * monté ni cuit, c'est le seul instant où changer une profondeur ne coûte pas une
+ * reconstruction) ou par la sonde de banc. Jamais par un geste, jamais par frame.
+ */
+export function compacterOrdres(strokes: StrokeRec[]): number {
+  if (strokes.length === 0) return 0
+  const distincts = [...new Set(strokes.map((s) => s.order))].sort((a, b) => a - b)
+  // DÉJÀ COMPACT : on ne réécrit rien. La fonction serait de toute façon
+  // l'identité sur les valeurs (`distincts[i] === i` pour tout `i` est
+  // exactement la définition), mais l'appelant a besoin de le savoir SANS avoir
+  // à raisonner : il décide de réécrire le disque et de reconstruire le champ
+  // sur ce retour. Une routine de maintenance qui mute d'abord et s'annule
+  // ensuite est une routine dont on ne peut pas prouver l'inertie.
+  let identite = true
+  for (let i = 0; i < distincts.length; i++) {
+    if (distincts[i] !== i) {
+      identite = false
+      break
+    }
+  }
+  if (identite) return distincts.length
+  const neuf = new Map<number, number>()
+  for (let i = 0; i < distincts.length; i++) neuf.set(distincts[i]!, i)
+  for (const s of strokes) s.order = neuf.get(s.order)!
+  return distincts.length
+}
+
+/**
  * Tri ASCENDANT d'un tableau d'ids par l'`order` de leur trait, GÉNÉRAL
  * (aucun plafond, aucune hypothèse sur `order` hors « comparable »).
  *

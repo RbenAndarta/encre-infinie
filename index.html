@@ -1786,6 +1786,14 @@
         <button id="btn-transform" title="Déplacer la sélection au lasso (V)">
           <svg viewBox="0 0 20 20"><path d="M6 3.5v11l2.9-2.6 1.8 4.1 1.9-.8-1.8-4.1 3.9-.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         </button>
+        <!-- CISEAUX (vague 6, T10) : un clic sur un trait le coupe en deux. Ici,
+             à côté du lasso, parce que c'est un outil de SÉLECTION au sens du
+             posé (la boîte de transform répond sous lui, la sélection lui
+             survit) — et parce que ce qu'il produit se manipule aussitôt. Pas
+             de lettre : cf. `KEYS` dans tools.ts. -->
+        <button id="btn-ciseaux" title="Ciseaux — un clic sur un trait le coupe en deux à cet endroit">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.2 6 14 14.5M13.8 6 6 14.5"/><circle cx="5.2" cy="15.4" r="1.9"/><circle cx="14.8" cy="15.4" r="1.9"/></svg>
+        </button>
       </div>
       <div class="zone">
         <button id="btn-brosse" title="Brosses (B)">
@@ -1944,6 +1952,13 @@
           Réinitialiser
         </button>
         <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
+        <!-- RECOLLER (vague 6, T11) : contrairement aux autres actions, il
+             n'apparaît pas avec la sélection mais avec sa JOIGNABILITÉ — c'est
+             lui qui DIT que ces deux morceaux-là se recollent, plutôt que de
+             laisser découvrir un refus après le clic. -->
+        <button id="btn-sel-join" title="Recoller les deux morceaux sélectionnés (⌘J) — même coupure, bouts adjacents">
+          Recoller
+        </button>
         <!-- SÉLECTION PAR ATTRIBUT (vague 6, T6) — le « Select > Same »
              d'Illustrator : la sélection courante sert de RÉFÉRENCE, le
              document rend tout ce qui lui ressemble sur cet axe-là. Chaque
@@ -2006,6 +2021,9 @@
             <dd>Sélection au lasso</dd>
             <dt>alt + clic</dt>
             <dd>Pipette</dd>
+            <dt>bouton ✂ de la barre haute</dt>
+            <dd>Ciseaux — un clic sur un trait le coupe en deux (pas de lettre :
+              C ouvre les couleurs, X permute primaire/secondaire)</dd>
           </dl>
         </section>
         <section>
@@ -2049,6 +2067,9 @@
             <dd>Déplacer de 10 pixels</dd>
             <dt>⌘C · ⌘X</dt>
             <dd>Copier / couper vers un calque</dd>
+            <dt>⌘J</dt>
+            <dd>Recoller deux morceaux d'une même coupure (le bouton
+              « Recoller » n'apparaît que quand ça marche)</dd>
             <dt>⌫</dt>
             <dd>Supprimer</dd>
             <dt>Échap</dt>

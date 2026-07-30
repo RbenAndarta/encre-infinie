@@ -49,7 +49,7 @@
  * bit-identique à celui d'avant la tranche.
  */
 
-import type { BrushKind } from './types'
+import { estOutilSelection, type BrushKind } from './types'
 import type { ToolKind } from './tools'
 import { VITESSE_REF, avancerSuivi, nouveauSuivi, type Suivi } from './dynamics'
 
@@ -442,7 +442,8 @@ function rafraichirActif(): void {
 
 /** L'outil courant a changé — même règle qu'en 4.4 et 4.5. */
 export function setStabTool(kind: ToolKind): void {
-  cleActive = kind === 'lasso' ? null : kind
+  // Cf. `setPressureTool` : outil qui désigne ⇒ pas de brosse, pas de réglage.
+  cleActive = estOutilSelection(kind) ? null : kind
   rafraichirActif()
 }
 

@@ -3,6 +3,44 @@ import type { BrushOptions } from './tessellate'
 
 export type BrushKind = 'pen' | 'paint' | 'tech' | 'highlight'
 
+/**
+ * Les outils qui DÉSIGNENT au lieu de peindre — le vocabulaire d'outils vit ici,
+ * dans le module FEUILLE, et non dans `tools.ts`.
+ *
+ * Il y a été déplacé en T10, quand les Ciseaux sont devenus le second : cinq
+ * sites de `pressure.ts`, `dynamics.ts`, `stabilize.ts` et `tools.ts` écrivaient
+ * `kind === 'lasso' ? null : kind` pour dire « cet outil n'a pas de brosse ». Un
+ * outil de plus, et chacun de ces cinq sites l'aurait rangé du côté des brosses.
+ * Le compilateur les attrape tous (la cible est `BrushKind | 'eraser' | null`),
+ * mais la réparation aurait été cinq fois la même — et `tools.ts` importe déjà
+ * ces trois modules, donc leur faire importer le prédicat de LÀ-BAS aurait créé
+ * un cycle (celui que `PRESET_COMPLET` documente, mesuré, dans `tools.ts`).
+ */
+export type OutilSelection = 'lasso' | 'scissors'
+export type ToolKind = BrushKind | 'eraser' | OutilSelection
+
+/**
+ * Témoin de COMPLÉTUDE, pas une seconde liste : typé `Record<OutilSelection,…>`,
+ * il ne compile pas si un membre est ajouté à l'union sans être posé ici (même
+ * garde au TYPE que `PRESET_COMPLET`, leçon n°80). C'est lui que le prédicat
+ * interroge — jamais une chaîne de `===` qu'un troisième outil laisserait muette.
+ */
+const OUTILS_SELECTION: Record<OutilSelection, true> = { lasso: true, scissors: true }
+
+/**
+ * Cet outil DÉSIGNE-t-il ? Deux familles de lecteurs, et c'est pour ça que le
+ * prédicat est partagé : `main.ts` en tire le routage du posé (la boîte de
+ * transform capte ses poignées d'abord, la sélection survit au changement
+ * d'outil), les modules de réglage en tirent « pas de brosse, donc pas de
+ * courbe, pas de dynamique, pas de stabilisation, pas de mémoire ».
+ *
+ * Déclaration de FONCTION (donc hissée) et non arrow : `tools.install()`
+ * s'exécute au milieu du module de `main.ts` (leçon n°11, trois récidives).
+ */
+export function estOutilSelection(t: ToolKind): t is OutilSelection {
+  return Object.prototype.hasOwnProperty.call(OUTILS_SELECTION, t)
+}
+
 export interface StrokeRec {
   /** IDENTITÉ : numéro unique = index dans `strokes[]`, clef de persistance,
    * de l'index spatial, des slots de chunk. NE sert PLUS à l'ordre d'empilement

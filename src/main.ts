@@ -32,7 +32,7 @@ import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
-import { Tools, togglePopover, type ShellHooks, type ToolKind, type SelMode } from './tools'
+import { Tools, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
   debutTrace,
@@ -84,11 +84,15 @@ import {
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
-import type { StrokeRec } from './types'
+import { estOutilSelection, type StrokeRec } from './types'
 import {
   orderSortSelfTest,
   orderFallbackCount,
   allocateSplitOrders,
+  compacterOrdres,
+  sortIdsByLayerThenOrder,
+  ORDER_PLANCHER,
+  ORDER_COMPACT_SEUIL,
 } from './order'
 
 // Étape 4 — outils. Un seul canvas WebGL plein écran, pointer events natifs.
@@ -551,15 +555,103 @@ const strokes: StrokeRec[] = []
  * Déclaré ici, en tête de module : toute variable lue par une fonction
  * d'initialisation est un piège à TDZ (leçon n°11, 3 récidives).
  *
- * Conséquence à surveiller : les `order` ne se recompactent JAMAIS tout seuls,
+ * Conséquence surveillée : les `order` ne se recompactent JAMAIS tout seuls,
  * donc ils dérivent vers le haut au fil des sessions (dessiner 1000, en
  * effacer 900, recharger → 100 traits d'`order` jusqu'à 1000). Le plancher est
- * la profondeur (`Chunk.depthFor`, ~1,2 M). Une recompaction EXPLICITE et
- * différée est prévue — jamais une renumérotation à chaud (c'est exactement le
- * couple `Compress ZIndexes` / `Fix Broken ZIndexes` d'Endless Paper, cf.
+ * la profondeur (`Chunk.depthFor`, ~1,2 M). La recompaction EXPLICITE et
+ * différée annoncée ici EXISTE depuis la T12 (`compresserOrdres` juste en
+ * dessous) — jamais une renumérotation à chaud (c'est exactement le couple
+ * `Compress ZIndexes` / `Fix Broken ZIndexes` d'Endless Paper, cf.
  * docs/moteur-ordre.md §« Confirmation empirique »). Suivi : `__encre.state()`.
  */
 let nextOrder = 0
+
+/**
+ * COMPRESS ZINDEXES (vague 6, T12) — la commande de maintenance qui rend au
+ * document sa réserve d'`order`. Le calcul est dans `order.ts` (avec ses deux
+ * invariants et leur démonstration) ; ce qui est ICI, c'est tout ce qu'il faut
+ * faire AUTOUR pour que le changement de profondeur ne mente à personne.
+ *
+ * ═══ QUAND, ET POURQUOI PAS AILLEURS ═══
+ *
+ * **Au CHARGEMENT**, et seulement là en usage normal. C'est le seul instant où
+ * changer les profondeurs est GRATUIT : rien n'est encore monté, aucune cellule
+ * n'est cuite, aucune tuile n'existe, l'historique est vide. Une seconde plus
+ * tard, la même opération demanderait de défaire tout le champ.
+ *
+ * **Jamais automatiquement en session**, et surtout pas dans un chemin chaud :
+ * c'est une renumérotation O(document) qui invalide toute géométrie cuite.
+ * Un bouton de maintenance a été écarté aussi — il demanderait à l'utilisateur
+ * de comprendre une dette interne pour décider s'il faut la payer.
+ *
+ * **Par la sonde `__encre.compressOrders()`**, pour le banc et pour la suite :
+ * Arrange (T13) pourra l'appeler à son propre seuil, une fois que « Avancer »
+ * consommera des créneaux. Ce chemin-là RECONSTRUIT (`rebatirApresOrdres`), et
+ * il est HORS HISTORIQUE — sémantique assumée et écrite : au chargement il n'y a
+ * rien à annuler, et en session la recompaction ne change RIEN de visible (elle
+ * préserve strictement l'empilement), donc un pas d'undo n'aurait rien à montrer
+ * à l'utilisateur. Ce n'est pas une opération de document, c'est un ménage.
+ *
+ * Renvoie le nombre d'unités d'`order` libérées (0 = rien à faire).
+ */
+function compresserOrdres(raison: string, reconstruire: boolean): number {
+  const t0 = performance.now()
+  const avant = nextOrder
+  nextOrder = compacterOrdres(strokes)
+  const gagne = avant - nextOrder
+  if (gagne <= 0) {
+    // Cas courant et légitime : document neuf, ou déjà compact. `compacterOrdres`
+    // n'a alors RIEN écrit (il court-circuite sur l'identité), donc il n'y a ni
+    // disque à réécrire ni champ à reconstruire — et `nextOrder` retrouve sa
+    // valeur, qui ne peut être que la même à un document vide près.
+    nextOrder = avant
+    return 0
+  }
+  // Le disque porte les `order` (schéma v:3) : sans cette réécriture, le
+  // prochain chargement restituerait les ANCIENS et la compaction serait à
+  // refaire à chaque fois — pire, elle mentirait, puisque `__encre.state()`
+  // annoncerait un plancher regagné qui ne survivrait pas à la session.
+  for (const s of strokes) persist.markDirtyQuiet(s.id)
+  persist.schedulePending()
+  if (reconstruire) rebatirApresOrdres()
+  // La DURÉE fait partie du message : cette routine tourne au chargement, sur
+  // tout le document, et c'est le seul endroit où quelqu'un pourra constater
+  // qu'elle a coûté trop cher le jour où un document la fera dériver.
+  console.log(
+    `[encre] ordres compactés (${raison}) : ${avant} → ${nextOrder} ` +
+      `(${gagne} unités rendues, plancher ${(nextOrder / ORDER_PLANCHER).toFixed(5)}, ` +
+      `${strokes.length} traits, ${(performance.now() - t0).toFixed(2)} ms)`,
+  )
+  return gagne
+}
+
+/**
+ * Défait tout ce qui a CUIT une profondeur, pour que le champ se reconstruise
+ * sur les nouveaux `order`. Réservé au chemin de SONDE : au chargement il n'y a
+ * rien à défaire, et c'est justement ce qui rend ce chemin-là gratuit.
+ *
+ * Ce qu'il faut démonter, et pourquoi chacun (l'`order` est cuit dans TROIS
+ * structures, pas une) : le `zIndex` d'un mesh individuel, la profondeur par
+ * sommet d'un slot de chunk (`packDepth` à la cuisson ET à la recuisson), et
+ * l'ordre d'empilement d'une tuile du champ lointain. En oublier une laisserait
+ * un mode de rendu empiler autrement que les deux autres — la leçon n°27 dans
+ * sa forme la plus coûteuse.
+ */
+function rebatirApresOrdres(): void {
+  for (const s of strokes) {
+    if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+    unmountStroke(s)
+    // `epoch` périmé + `queued` faux : le trait redevient un candidat neuf pour
+    // `refreshVisible`, qui le remettra en file s'il est à l'écran.
+    s.epoch = 0
+    s.queued = false
+  }
+  mounted = []
+  mountQueue.length = 0
+  tiles.clear()
+  stack.touchAll()
+  camera.dirty = true
+}
 const lockedStrokes: StrokeRec[] = []
 /** Derniers traits dessinés : toujours montés, même en mode tuiles. */
 const recentStrokes: StrokeRec[] = []
@@ -1744,8 +1836,20 @@ const selBar = document.getElementById('selection-bar') as HTMLDivElement
  * doivent être là AVANT qu'on sélectionne quoi que ce soit — on choisit sa
  * géométrie puis on trace, jamais l'inverse. Deux visibilités, deux mémos. */
 const selActions = document.getElementById('sel-actions') as HTMLDivElement
+/** Les onglets de MODE et les booléens : ils ne pilotent que le LASSO. Sous les
+ * Ciseaux (T10), qui n'ont ni géométrie ni composition, ils resteraient affichés
+ * en pilotant un outil absent — un contrôle qui ne commande rien est un mensonge
+ * d'interface (leçon n°83, prise du côté de la visibilité). */
+const selModes = document.getElementById('sel-modes') as HTMLDivElement
+/** Recoller (T11) : la seule action de la barre qui ne s'affiche pas avec la
+ * sélection mais avec sa JOIGNABILITÉ. Déclaré ici, au-dessus de
+ * `tools.install` : `syncSelectionBar` passe par `clearSelection` dès
+ * l'installation (leçon n°11, trois récidives). */
+const selJoin = document.getElementById('btn-sel-join') as HTMLButtonElement
 let selBarShown = false
 let selActionsShown = true
+let selModesShown = true
+let selJoinShown = true
 /** Y a-t-il une sélection VIVANTE ? Depuis la découpe différée, un trait à
  * cheval est représenté par sa découpe EN ATTENTE et non par une entrée de
  * `selected` (le parent entier n'est pas sélectionné, seuls ses tronçons
@@ -1759,7 +1863,8 @@ function syncSelectionBar(): void {
   // une sélection (pour ses actions). Appelée aussi au changement d'outil —
   // sinon la barre n'apparaîtrait qu'à la première sélection, c'est-à-dire trop
   // tard pour choisir le mode qui la produit.
-  const want = sel || estOutilSelection(tools.tool)
+  const modes = tools.tool === 'lasso'
+  const want = sel || modes
   if (want !== selBarShown) {
     selBarShown = want
     selBar.style.display = want ? 'flex' : 'none'
@@ -1767,6 +1872,18 @@ function syncSelectionBar(): void {
   if (sel !== selActionsShown) {
     selActionsShown = sel
     selActions.style.display = sel ? 'flex' : 'none'
+  }
+  if (modes !== selModesShown) {
+    selModesShown = modes
+    selModes.style.display = modes ? 'flex' : 'none'
+  }
+  // Recoller (T11) ne s'affiche que quand ça MARCHE : l'indicateur dit à
+  // l'utilisateur si sa sélection est joignable, plutôt que de lui faire
+  // découvrir un refus après coup.
+  const join = paireAJoindre() !== null
+  if (join !== selJoinShown) {
+    selJoinShown = join
+    selJoin.style.display = join ? '' : 'none'
   }
 }
 
@@ -3338,6 +3455,430 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
     )
   }
   return 'pris'
+}
+
+// ————————————————— CISEAUX : un clic = une coupure (T10) —————————————————
+
+/**
+ * LES CISEAUX (vague 6, T10) — le cas dégénéré À UN POINT de `splitStroke`.
+ *
+ * Illustrator sépare deux gestes que nous confondions : « trancher en travers »
+ * (Knife — notre découpe au lasso, et la lame de la T20) et « scinder ICI »
+ * (Scissors). Nous n'avions que le premier. Celui-ci ne demande aucune primitive
+ * neuve : la découpe au lasso appelle déjà `splitStroke` avec N tronçons issus
+ * d'un clip de polygone ; les ciseaux l'appellent avec DEUX, séparés au point le
+ * plus proche de la pointe. Tout ce que le chantier moteur-ordre a payé s'hérite
+ * sans une ligne — rayon BAKÉ par point (leçon n°59), `order` PARTAGÉ par les
+ * morceaux (leçon n°61), embouts de coupure, op d'historique `split` bit-exacte.
+ *
+ * Le point de coupure est un point NEUF sur la polyligne bakée, pas le sommet
+ * enregistré le plus proche : c'est la projection sur le segment, avec son rayon
+ * INTERPOLÉ — exactement ce que fait `clipBakedByPoly` à ses croisements, et
+ * pour la même raison (le rayon est le troisième canal du triplet baké, donc la
+ * grandeur qui s'interpole proprement). Sans ça, la coupe sauterait jusqu'à un
+ * sommet parfois lointain sur un tracé rapide, et l'utilisateur qui a visé un
+ * endroit précis verrait la lame tomber ailleurs.
+ *
+ * LE REFUS PARLE, contrairement au garde silencieux de la découpe au lasso — et
+ * cette asymétrie est délibérée. Un lasso qui rabote une lamelle invisible n'a
+ * rien demandé de précis ; un clic de ciseaux SI. Les deux posent pourtant la
+ * MÊME question, dans la même unité (leçon n°65, cf. `decoupeUtile`) : le
+ * tessellateur pose un disque à CHAQUE sub-point, donc le disque du point de
+ * coupure déborde déjà d'un rayon entier de chaque côté — un morceau plus court
+ * que ce rayon est intégralement recouvert par lui, et le produire ne changerait
+ * pas un pixel tout en ajoutant un trait au document. Les deux décisions
+ * passent par `gardeTrace`, donc `__encre.decoupeGarde()` les voit toutes.
+ */
+function couperAuxCiseaux(px: number, py: number): void {
+  const [wx, wy] = camera.screenToWorld(px, py)
+  const rw = CLICK_TOL_PX / camera.zoom
+  // MÊME viseur que le clic de la T3 et que l'Automatic de la T6 : deux vérités
+  // de visée finiraient par ne plus désigner le même trait au même pixel, et
+  // rien à l'écran ne le dirait. Portée = le groupe de sélection (Primary +
+  // Secondary), celle du clic — couper est une opération sur un OBJET.
+  const { pile, horsPortee } = pileSousPointe(wx, wy, rw, (s) =>
+    stack.inSelectionGroup(s.layerId),
+  )
+  if (pile.length === 0) {
+    // Rien n'est muté sur un raté, et surtout pas la sélection : un coup de
+    // ciseaux à côté ne doit pas défaire ce que l'utilisateur avait pris
+    // (c'est là que les ciseaux divergent du clic de la T3, qui DÉSIGNE et dont
+    // le vide veut donc dire « plus rien »).
+    toast(
+      horsPortee
+        ? 'Ce trait est sur un autre calque — sélectionnez son calque pour le couper'
+        : 'Rien à couper ici — visez un trait',
+    )
+    return
+  }
+  const s = pile[0]!
+  const baked = bakeRadius(s.points, s.brush)
+  const n = baked.length / 3
+  if (n < 2) {
+    toast('Ce trait est trop court pour être coupé')
+    return
+  }
+  // Pointe dans le repère LOCAL du trait — mêmes deux lignes que `strokeHitAt`,
+  // donc le même référentiel que `baked` (px de dessin relatifs au premier point
+  // du parent) : arc, rayon et distance sont comparables sans conversion.
+  const lx = (wx - s.originX) * s.drawZoom
+  const ly = (wy - s.originY) * s.drawZoom
+  // Projection sur la polyligne bakée : segment le plus proche, et où dessus.
+  let bestSeg = 0
+  let bestT = 0
+  let bestD2 = Infinity
+  for (let i = 1; i < n; i++) {
+    const ax = baked[(i - 1) * 3]!
+    const ay = baked[(i - 1) * 3 + 1]!
+    const vx = baked[i * 3]! - ax
+    const vy = baked[i * 3 + 1]! - ay
+    const len2 = vx * vx + vy * vy
+    let t = len2 > 0 ? ((lx - ax) * vx + (ly - ay) * vy) / len2 : 0
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    const dx = lx - (ax + vx * t)
+    const dy = ly - (ay + vy * t)
+    const d2 = dx * dx + dy * dy
+    if (d2 < bestD2) {
+      bestD2 = d2
+      bestSeg = i
+      bestT = t
+    }
+  }
+  const ax = baked[(bestSeg - 1) * 3]!
+  const ay = baked[(bestSeg - 1) * 3 + 1]!
+  const ar = baked[(bestSeg - 1) * 3 + 2]!
+  const bx = baked[bestSeg * 3]!
+  const by = baked[bestSeg * 3 + 1]!
+  const br = baked[bestSeg * 3 + 2]!
+  const cx = ax + (bx - ax) * bestT
+  const cy = ay + (by - ay) * bestT
+  const cr = ar + (br - ar) * bestT
+  /**
+   * La coupure tombe-t-elle SUR un sommet existant ? Le cas est courant — la
+   * projection est écrêtée à `[0, 1]`, donc viser au-delà d'un bout de segment
+   * rend exactement 0 ou 1 — et il ne se traite pas comme les autres : insérer
+   * un point de coupure confondu avec son voisin donnerait un SEGMENT DE
+   * LONGUEUR NULLE au tessellateur (une normale de direction indéfinie sur un
+   * quad d'aire nulle). On coupe alors AU sommet, sans en ajouter un.
+   *
+   * `EPS_SOMMET` en px de dessin : sous le dixième de micron du dessin, donc
+   * jamais atteignable par une visée humaine, et très au-dessus du bruit f32
+   * d'une interpolation sur des coordonnées de l'ordre du millier.
+   */
+  const EPS_SOMMET = 1e-4
+  const surA = Math.hypot(cx - ax, cy - ay) < EPS_SOMMET
+  const surB = Math.hypot(cx - bx, cy - by) < EPS_SOMMET
+  /** Index du sommet de coupure quand elle est confondue avec l'un d'eux, −1
+   * sinon (coupure STRICTEMENT à l'intérieur du segment). */
+  const sommet = surA ? bestSeg - 1 : surB ? bestSeg : -1
+  // Longueurs d'arc de part et d'autre, sur la polyligne bakée elle-même.
+  let arcAvant = 0
+  for (let i = 1; i < bestSeg; i++) {
+    arcAvant += Math.hypot(baked[i * 3]! - baked[(i - 1) * 3]!, baked[i * 3 + 1]! - baked[(i - 1) * 3 + 1]!)
+  }
+  arcAvant += Math.hypot(cx - ax, cy - ay)
+  let arcApres = Math.hypot(bx - cx, by - cy)
+  for (let i = bestSeg + 1; i < n; i++) {
+    arcApres += Math.hypot(baked[i * 3]! - baked[(i - 1) * 3]!, baked[i * 3 + 1]! - baked[(i - 1) * 3 + 1]!)
+  }
+  // Le garde d'arc de la 2bis, dans la même grandeur et avec le même seuil (le
+  // rayon AU POINT DE COUPURE, comparaison stricte pour que « arc nul, rayon
+  // nul » retombe du côté du refus). Les deux côtés sont interrogés : chacun
+  // est un morceau à naître, et un morceau invisible ne vaut pas un trait de
+  // plus dans le document.
+  gardeTrace(arcAvant, cr)
+  gardeTrace(arcApres, cr)
+  if (!(arcAvant > cr) || !(arcApres > cr)) {
+    toast('Trop près du bout pour couper')
+    return
+  }
+  // La sélection d'avant n'a plus de sens : ses aperçus de découpe en attente
+  // référencent des parents dont l'un est peut-être celui qu'on coupe, et sa
+  // boîte encadre un état qui va changer. Elle tombe ici, AVANT toute mutation —
+  // `cancelPendingSplits` remet les parents au champ sans fondu.
+  clearSelection()
+  // Un bout COUPÉ n'est pas une extrémité de tracé, et un bout qui l'ÉTAIT le
+  // reste : recouper un morceau ne doit pas ressusciter le fuseau d'un bout que
+  // la coupe précédente avait tranché. (`clipBakedByPoly` pose, lui, `capStart`
+  // vrai sur son premier tronçon sans regarder le parent — défaut PRÉ-EXISTANT
+  // du chemin lasso, relevé et laissé hors de ce diff.)
+  const pieces: SplitPiece[] = [
+    {
+      points: coupeAvant(baked, bestSeg, sommet, cx, cy, cr),
+      capStart: s.brush.capStart !== false,
+      capEnd: false,
+    },
+    {
+      points: coupeApres(baked, bestSeg, sommet, cx, cy, cr),
+      capStart: false,
+      capEnd: s.brush.capEnd !== false,
+    },
+  ]
+  const ids = splitStroke(s, pieces)
+  // AUCUN morceau : `splitStroke` n'a alors PAS retiré le parent (sa dernière
+  // ligne est conditionnée à `ids.length > 0`), le document est intact, il n'y a
+  // rien à historiser. Ce chemin ne devrait pas s'ouvrir — le garde d'arc exclut
+  // les deux cas dégénérés, et une coupure hors sommet donne toujours deux
+  // morceaux d'au moins deux points — mais il le DIT au lieu de ne rien faire.
+  if (ids.length === 0) {
+    toast('Coupure impossible ici')
+    return
+  }
+  // UN SEUL morceau : plus improbable encore, et surtout PAS symétrique du cas
+  // précédent — le parent a déjà été retiré. L'op se pousse donc quand même,
+  // sinon la coupure serait inannulable ; ce n'est qu'ensuite qu'on nomme
+  // l'anomalie. Un état non annulable est le seul dégât irréparable ici.
+  history.push({ type: 'split', groups: [{ origId: s.id, pieceIds: ids }] })
+  persist.schedulePending()
+  camera.dirty = true
+  // LE SUCCÈS SE VOIT (leçon n°64) : une coupe réussie est invisible par
+  // construction — les deux morceaux se touchent exactement là où le trait
+  // passait — et un succès indiscernable d'un échec EST un bug. Les deux
+  // morceaux entrent donc dans la sélection : la teinte de la T1 montre CE QUI
+  // a été produit, la boîte de transform apparaît dessus, et le signal est
+  // PERSISTANT au lieu d'être un éclair de 600 ms qu'on peut manquer.
+  for (const id of ids) tintSelected(strokes[id]!)
+  selOriginal.clear()
+  for (const sel of selected) selOriginal.set(sel.id, snapshotGeom(sel))
+  syncSelectionBar()
+  toast(ids.length === 1 ? 'Coupure incomplète — un seul morceau' : `Trait coupé en ${ids.length} morceaux`)
+}
+
+/**
+ * Le morceau AVANT le point de coupure : les sommets bakés `0..seg-1`, puis le
+ * point de coupure lui-même — ou, si la coupure tombe SUR un sommet (`sommet`
+ * ≥ 0), les sommets `0..sommet` et rien d'autre. Triplets (x, y, rayon) dans le
+ * repère du parent : `splitStroke` les rebase sur leur propre premier point.
+ */
+function coupeAvant(
+  baked: Float32Array,
+  seg: number,
+  sommet: number,
+  cx: number,
+  cy: number,
+  cr: number,
+): Float32Array {
+  if (sommet >= 0) return baked.slice(0, (sommet + 1) * 3)
+  const out = new Float32Array(seg * 3 + 3)
+  out.set(baked.subarray(0, seg * 3))
+  out[seg * 3] = cx
+  out[seg * 3 + 1] = cy
+  out[seg * 3 + 2] = cr
+  return out
+}
+
+/** Le morceau APRÈS : le point de coupure, puis les sommets bakés `seg..n-1`.
+ * Le point de coupure est PARTAGÉ par les deux morceaux — sans quoi il resterait
+ * un trou de la largeur du trait (même règle que `clipBakedByPoly`). */
+function coupeApres(
+  baked: Float32Array,
+  seg: number,
+  sommet: number,
+  cx: number,
+  cy: number,
+  cr: number,
+): Float32Array {
+  if (sommet >= 0) return baked.slice(sommet * 3)
+  const reste = baked.length - seg * 3
+  const out = new Float32Array(reste + 3)
+  out[0] = cx
+  out[1] = cy
+  out[2] = cr
+  out.set(baked.subarray(seg * 3), 3)
+  return out
+}
+
+// ——————————————— JOIN : recoller deux morceaux (T11, ⌘J) ———————————————
+
+/**
+ * Tolérance d'ADJACENCE de deux bouts coupés, en px de DESSIN (le référentiel
+ * des points rangés). Ce n'est pas un réglage de confort : c'est le bruit que le
+ * stockage lui-même introduit.
+ *
+ * `splitStroke` REBASE chaque morceau sur son propre premier point — il range
+ * `p − p₀` en f32 et met `p₀` dans l'origine monde. Recoller demande l'opération
+ * inverse, et `(p − p₀) + p₀` n'est pas l'identité en flottant : sur des
+ * coordonnées de l'ordre du millier, la mantisse f32 (24 bits) laisse ~1e-4 px
+ * de dessin. Un dixième de px couvre ce bruit avec deux ordres de grandeur de
+ * marge, tout en restant très en deçà de tout rayon de brosse — deux bouts
+ * distants d'un dixième de pixel sont le même point, à toute échelle de travail.
+ */
+const JOIN_TOL_PX = 0.1
+
+/** Le bout `i` d'un trait, en coordonnées MONDE. Le monde est le seul repère que
+ * deux traits d'origines différentes partagent — et le test d'adjacence doit se
+ * poser dans un repère commun, sinon il compare deux nombres qui ne parlent pas
+ * de la même chose (leçon n°50). */
+function boutMonde(s: StrokeRec, i: number): [number, number] {
+  return [s.originX + s.points[i * 3]! / s.drawZoom, s.originY + s.points[i * 3 + 1]! / s.drawZoom]
+}
+
+/**
+ * LA SÉLECTION EST-ELLE DEUX MORCEAUX RECOLLABLES ? (vague 6, T11)
+ *
+ * Rend la paire ORDONNÉE `a → b` (le bout coupé de `a` touche le bout coupé de
+ * `b`), ou `null`. Fonction PURE : elle ne mute rien, ce qui est ce qui lui
+ * permet d'être à la fois le test du raccourci et l'INDICATEUR du bouton — un
+ * bouton visible seulement quand ça marche vaut mieux qu'un bouton qui refuse.
+ *
+ * Le cas livré est le cas FACILE, et c'est délibéré : deux morceaux d'une même
+ * coupure. Recoller deux traits ÉTRANGERS n'est pas une variante plus large,
+ * c'est un autre problème — leurs rayons bakés ne se raccordent pas (un saut de
+ * largeur à la jonction), leurs brosses peuvent différer sur tous les canaux, et
+ * il faudrait inventer une géométrie de raccord que personne n'a dessinée. Le
+ * refus est ANNONCÉ et nommé (cf. `joindreSelection`).
+ *
+ * Ce qui prouve la « même coupure », c'est l'`order` PARTAGÉ : depuis la leçon
+ * n°61 les morceaux d'une découpe gardent EXACTEMENT l'ordre du parent, et deux
+ * traits dessinés séparément ne peuvent pas l'avoir (le compteur de document
+ * l'incrémente à chaque trait). C'est le test le plus discriminant, et il ne
+ * coûte rien. Les autres champs sont vérifiés quand même : un `order` peut
+ * redevenir commun après une recompaction (T12), qui ne fusionne pourtant que
+ * des ordres DÉJÀ égaux — la garde tient donc, mais elle ne doit pas être seule.
+ */
+function paireAJoindre(): { a: StrokeRec; b: StrokeRec } | null {
+  // Une découpe EN ATTENTE veut dire que la sélection n'est pas faite de traits :
+  // elle est faite d'une intention. Recoller demanderait de la matérialiser
+  // d'abord, c'est-à-dire de MUTER pour ensuite peut-être refuser.
+  if (pendingSplits.size > 0 || selected.size !== 2) return null
+  const [p, q] = [...selected] as [StrokeRec, StrokeRec]
+  if (p.deleted || q.deleted) return null
+  // Des MORCEAUX, pas des traits : seul un tracé baké porte sa largeur point par
+  // point, donc seul lui peut être concaténé sans re-simuler quoi que ce soit
+  // (leçon n°59 — figer la grandeur FINALE).
+  if (p.brush.bakedRadius !== true || q.brush.bakedRadius !== true) return null
+  if (
+    p.order !== q.order ||
+    p.layerId !== q.layerId ||
+    p.drawZoom !== q.drawZoom ||
+    p.color !== q.color ||
+    p.alpha !== q.alpha ||
+    p.erase !== q.erase ||
+    p.alphaLocked !== q.alphaLocked ||
+    p.locked !== q.locked
+  ) {
+    return null
+  }
+  // La signature EXCLUT déjà `capStart`/`capEnd`/`bakedRadius` (cf.
+  // `BROSSE_HORS_SIGNATURE`) : c'est exactement ce qu'il faut ici, puisque deux
+  // morceaux d'une même coupure ne diffèrent que par leurs embouts.
+  if (brosseSignature(p) !== brosseSignature(q)) return null
+  const tol = JOIN_TOL_PX / p.drawZoom
+  const colle = (a: StrokeRec, b: StrokeRec): boolean => {
+    // Le bout de FIN de `a` et le bout de DÉBUT de `b` doivent tous deux être
+    // des COUPURES : deux vraies extrémités qui se touchent, ce sont deux traits
+    // qui se croisent, pas une coupure à refermer.
+    if (a.brush.capEnd !== false || b.brush.capStart !== false) return false
+    const [ax, ay] = boutMonde(a, a.points.length / 3 - 1)
+    const [bx, by] = boutMonde(b, 0)
+    return Math.abs(ax - bx) <= tol && Math.abs(ay - by) <= tol
+  }
+  if (colle(p, q)) return { a: p, b: q }
+  if (colle(q, p)) return { a: q, b: p }
+  return null
+}
+
+/**
+ * RECOLLER (⌘J) — l'opération que la découpe n'avait pas.
+ *
+ * Un outil qui coupe sans outil qui recolle est une asymétrie que l'utilisateur
+ * paie : jusqu'ici, défaire une découpe voulait dire ⌘Z, c'est-à-dire remonter
+ * TOUT ce qu'on a fait depuis. Le recollage est une opération à part entière —
+ * elle s'applique à des morceaux qu'on a pu déplacer, transformer, recolorer
+ * entre-temps, et elle a son propre pas d'undo.
+ *
+ * Ce que la concaténation préserve, et comment :
+ *  - **la LARGEUR** : les points sont bakés, donc le rayon voyage AVEC eux. Rien
+ *    n'est re-simulé, rien ne dépend du reste du tracé (leçon n°59) ;
+ *  - **l'ORDRE** : les deux morceaux le partagent déjà (leçon n°61) ; le trait
+ *    recollé le reprend TEL QUEL, donc il retrouve exactement la place du parent
+ *    dans la pile — une gomme plus récente continue de le mordre ;
+ *  - **les EMBOUTS** : le début du recollé est celui de `a`, sa fin celle de `b`.
+ *    Recoller les deux moitiés d'un trait entier rend donc un trait à deux
+ *    VRAIES extrémités, avec ses fuseaux ; recoller deux morceaux d'un tracé
+ *    coupé en trois rend un morceau à deux bouts coupés.
+ *
+ * Ce qui n'est PAS bit-exact, et il faut le dire : le point de jonction, et lui
+ * seul. `splitStroke` a rangé chaque morceau relativement à SON premier point,
+ * en f32 ; les remettre dans un repère commun repasse par une addition dont
+ * l'arrondi ne s'annule pas (cf. `JOIN_TOL_PX`). L'écart est de l'ordre de 1e-4
+ * px de dessin — sans effet au pixel, mais un banc qui compare des `Float32Array`
+ * doit le savoir. L'UNDO, lui, est bit-exact : rien n'est détruit, l'op re-swappe
+ * (`deleted` bascule), jamais d'opération inverse rejouée — doctrine de la 3E.
+ */
+function joindreSelection(): void {
+  if (pendingSplits.size > 0) {
+    toast('Deux morceaux entiers seulement — cette sélection a une découpe en attente')
+    return
+  }
+  if (selected.size !== 2) {
+    toast('Sélectionnez exactement deux morceaux à recoller')
+    return
+  }
+  const paire = paireAJoindre()
+  if (!paire) {
+    toast('Géométries incompatibles — seuls deux morceaux d’une même coupure se recollent')
+    return
+  }
+  const { a, b } = paire
+  const na = a.points.length / 3
+  const nb = b.points.length / 3
+  // Repère du recollé = celui de `a` : ses points passent tels quels, seuls ceux
+  // de `b` sont retranslatés (une seule des deux moitiés paie l'arrondi).
+  const dx = (b.originX - a.originX) * a.drawZoom
+  const dy = (b.originY - a.originY) * a.drawZoom
+  // Le point de jonction est PARTAGÉ par les deux morceaux (`clipBakedByPoly` et
+  // les ciseaux le posent des deux côtés) : le premier point de `b` est le
+  // dernier de `a`. On le compte UNE fois — le garder ferait un segment de
+  // longueur nulle, donc une direction indéfinie pour le tessellateur.
+  const pts = new Float32Array((na + nb - 1) * 3)
+  pts.set(a.points)
+  for (let i = 1; i < nb; i++) {
+    const k = (na + i - 1) * 3
+    pts[k] = b.points[i * 3]! + dx
+    pts[k + 1] = b.points[i * 3 + 1]! + dy
+    pts[k + 2] = b.points[i * 3 + 2]!
+  }
+  const brush: BrushOptions = {
+    ...a.brush,
+    capStart: a.brush.capStart !== false,
+    capEnd: b.brush.capEnd !== false,
+  }
+  // Le morceau recollé naît AVANT que les deux sources ne partent : même règle
+  // que `splitStroke`, et elle tient pour la même raison — tout se joue dans la
+  // même tâche JS, sans rAF intercalé, donc ni double encre ni trou d'une frame.
+  const rec = addStroke(
+    pts,
+    a.originX,
+    a.originY,
+    a.drawZoom,
+    brush,
+    a.color,
+    a.locked,
+    a.alpha,
+    a.layerId,
+    a.erase,
+    a.alphaLocked,
+    a.order,
+  )
+  mountStroke(rec)
+  if (rec.mesh) mounted.push(rec)
+  tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+  persist.markDirtyQuiet(rec.id)
+  const srcIds = [a.id, b.id]
+  for (const id of srcIds) removeStroke(id)
+  history.push({ type: 'join', srcIds, newId: rec.id })
+  persist.schedulePending()
+  camera.dirty = true
+  // Le recollé prend la place de ses deux moitiés dans la sélection : le geste a
+  // un résultat, et ce résultat est manipulable tout de suite. (`removeStroke`
+  // vient de vider `selected` de ses deux sources et d'éteindre leur teinte.)
+  tintSelected(rec)
+  selOriginal.clear()
+  selOriginal.set(rec.id, snapshotGeom(rec))
+  syncSelectionBar()
+  toast('Morceaux recollés')
 }
 
 // ————————————————— AUTOMATIC : le seuil de couleur (T6) —————————————————
@@ -5988,18 +6529,15 @@ let shapeState:
 window.addEventListener('pointerdown', endNudge, true)
 
 /**
- * Les outils qui DÉSIGNENT au lieu de peindre. Un seul aujourd'hui ; la lame de
- * la tranche 20 en sera un second, et c'est pour elle que la question est posée
- * par une fonction plutôt que par une comparaison littérale : ce qui vaut pour
- * un outil de sélection (la boîte de transform répond, la sélection survit au
- * changement d'outil) doit valoir pour TOUS, sans quoi l'on rejoue le mur n°11.
- * Deux appelants, et pas un de plus : le posé du canvas et le rappel de
- * `tools.install`. Déclaration de fonction — donc hissée, donc lisible depuis
- * `install` qui s'exécute au milieu du module (leçon n°11).
+ * (Les outils qui DÉSIGNENT au lieu de peindre — `estOutilSelection` — vivaient
+ * ICI jusqu'à la T10, avec un seul membre. Les CISEAUX en sont le second, et
+ * `tools.ts` avait besoin de la même question pour ses réglages : le prédicat
+ * est descendu dans `types.ts`, le module feuille, pour qu'il n'existe qu'une
+ * liste. La promesse qu'il portait est inchangée et c'est le posé ci-dessous qui
+ * la tient : ce qui vaut pour un outil de sélection — la boîte de transform
+ * répond, la sélection survit au changement d'outil — vaut pour TOUS, sans quoi
+ * l'on rejoue le mur n°11. La lame de la tranche 20 y entrera de la même façon.)
  */
-function estOutilSelection(t: ToolKind): boolean {
-  return t === 'lasso'
-}
 
 /**
  * Un MARQUEE se tire d'un coin à l'autre (rectangle, ellipse) ; les autres
@@ -6218,18 +6756,22 @@ surface.addEventListener('pointerdown', (e) => {
       const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
       const m = 8 / camera.zoom
       /**
-       * L'INTÉRIEUR de la boîte ne DÉPLACE PAS en mode Automatic (T6) — il
-       * redésigne. Les poignées, elles, répondent toujours (elles sont sur le
-       * bord, et ce sont elles qui portent l'échelle et la rotation).
+       * L'INTÉRIEUR de la boîte ne DÉPLACE PAS quand le posé DÉSIGNE — mode
+       * Automatic (T6) et Ciseaux (T10). Les poignées, elles, répondent toujours
+       * (elles sont sur le bord, et ce sont elles qui portent l'échelle et la
+       * rotation).
        *
-       * Sans cette exception, l'outil se serait rendu injoignable tout seul :
+       * Sans cette exception, chacun des deux se rendrait injoignable tout seul :
        * une sélection par couleur couvre couramment tout l'écran, et sa boîte
-       * avec — poser pour choisir une nouvelle référence serait alors devenu
-       * impossible sans passer par Échap. C'est le mur n°11 du plan de vague
-       * (« la branche qui précède capte tout »), pris à l'endroit cette fois.
-       * Le déplacement reste accessible aux flèches, et aux quatre autres modes.
+       * avec ; et les ciseaux, qui SÉLECTIONNENT les deux morceaux qu'ils
+       * viennent de produire, ne pourraient plus jamais recouper à l'intérieur
+       * de leur propre résultat — c'est-à-dire à l'endroit exact où l'on coupe
+       * une seconde fois. C'est le mur n°11 du plan de vague (« la branche qui
+       * précède capte tout »), pris à l'endroit. Le déplacement reste accessible
+       * aux flèches, et aux autres modes.
        */
-      if (lassoMode !== 'auto' && wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
+      const poseDesigne = lassoMode === 'auto' || tools.tool === 'scissors'
+      if (!poseDesigne && wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
         // Le geste est ARMÉ, pas commencé : un clic sans le moindre glissement
         // ne doit RIEN muter (ni découpe, ni sortie du champ, ni pas d'undo) —
         // c'est le premier `pointermove` au-delà de `DRAG_EPS_PX` qui l'ouvre
@@ -6258,14 +6800,33 @@ surface.addEventListener('pointerdown', (e) => {
        * sélection déjà vidée. Le tap qui remplace vraiment le chemin, lui, vide
        * la sélection un événement plus tard, par `appliquerChemin`.
        */
-      if (chemin === null) clearSelection()
+      // Les CISEAUX ne vident pas la sélection en tombant à côté (T10) : leur
+      // sélection n'est pas une intention de l'utilisateur, c'est le RÉSULTAT
+      // de leur dernière coupe — la détruire parce qu'on a raté sa visée
+      // n'apporte rien et fait perdre de vue ce qu'on venait de produire. Ils
+      // la vident quand ils COUPENT (`couperAuxCiseaux`, avant de muter), et
+      // c'est le seul cas où elle a cessé d'être vraie. Mesuré au banc : sans
+      // cette exception, un clic dans le vide sous les ciseaux ramenait la
+      // sélection de 2 à 0.
+      if (chemin === null && tools.tool !== 'scissors') clearSelection()
+    }
+    /**
+     * CISEAUX (T10) : ni poignée, ni intérieur de boîte — le posé COUPE, tout de
+     * suite, et rien ne suit. C'est ici que le second outil de sélection pose son
+     * sous-test, à l'endroit annoncé par le commentaire d'ordre ci-dessus ; la
+     * lame de la tranche 20 posera le sien à côté.
+     *
+     * Aucun drapeau de geste n'est levé : il n'y a pas de geste, il y a un acte.
+     * `gesturePointer`, posé en tête de branche, retombe tout seul au relâché
+     * (`if (!gestureActive()) gesturePointer = -1`, point de sortie unique).
+     */
+    if (tools.tool === 'scissors') {
+      couperAuxCiseaux(e.clientX, e.clientY)
+      return
     }
     // Ni poignée ni intérieur : le geste est un TRACÉ de frontière — ou un CLIC,
     // ce que seul le relâché saura dire (`handlePointerUp`, arbitrage par la
-    // longueur parcourue). Pas de sous-test d'outil ici : `estOutilSelection`
-    // ne rend vrai que pour le lasso aujourd'hui, et un second test serait un
-    // chemin jamais exercé (leçon n°58). C'est ici que la lame de la tranche 20
-    // posera le sien, en même temps que son entrée dans `estOutilSelection`.
+    // longueur parcourue).
     lassoActive = true
     lassoDownX = e.clientX
     lassoDownY = e.clientY
@@ -7109,6 +7670,27 @@ const persist = new Persistence((id) => {
         if (r.alock) stack.notifyLockedContent()
         if (r.erase) stack.notifyEraseContent()
       }
+      /**
+       * COMPRESS ZINDEXES (T12) — ICI, et pas ailleurs : les traits sont posés,
+       * rien n'est encore monté ni cuit, l'historique est vide. C'est le moment
+       * SÛR, celui où changer une profondeur ne coûte pas une reconstruction (le
+       * paramètre `reconstruire` est donc faux).
+       *
+       * AVANT `persist.compact` : celui-ci re-snapshote tout le document sous
+       * les nouveaux ids, donc il emporte les nouveaux `order` sans une écriture
+       * de plus. Dans l'ordre inverse, le disque aurait gardé les anciens et la
+       * compaction serait à refaire au chargement suivant.
+       *
+       * `?compact=1` force le déclenchement : sans lui, le chemin de CHARGEMENT
+       * ne serait exerçable qu'au-delà de 600 000 unités d'ordre, c'est-à-dire
+       * jamais au banc — et un chemin non exercé est un bug en attente (leçon
+       * n°58). Le forçage n'invente aucun comportement : il ne fait que baisser
+       * le seuil de la MÊME décision.
+       */
+      const force = new URLSearchParams(location.search).has('compact')
+      if (force || nextOrder >= ORDER_PLANCHER * ORDER_COMPACT_SEUIL) {
+        compresserOrdres(force ? 'chargement, forcé par ?compact=1' : 'chargement', false)
+      }
       // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
       // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
       if (saved.some((r, i) => r.id !== i)) {
@@ -7532,6 +8114,8 @@ for (const [bid, fn] of [
   ['btn-sel-flipv', () => flipSelection(false)],
   ['btn-sel-reset', () => resetSelection()],
   ['btn-sel-suppr', () => deleteSelection()],
+  // Recoller (T11) : même câblage et mêmes gardes que les six précédents.
+  ['btn-sel-join', () => joindreSelection()],
   // Sélection par ATTRIBUT (T6) : mêmes gardes que les six précédents — verrou
   // de geste, `stopPropagation`, salve de flèches déjà refermée par l'écouteur
   // de capture. Elles ne mutent pas le document (aucun pas d'undo), mais elles
@@ -8155,6 +8739,23 @@ window.addEventListener('keydown', (e) => {
       copySelectionToNewLayer(k === 'x')
       return
     }
+    /**
+     * ⌘J — RECOLLER (T11). Dans le même bloc que ⌘C/⌘X parce qu'il partage
+     * leurs trois conditions : une sélection vivante, aucun modificateur en
+     * plus, et le verrou de geste (recoller pousse une op au milieu d'un geste
+     * qui poussera la sienne au lâcher, et fait mourir sous lui les traits
+     * qu'il déplace).
+     *
+     * Collisions vérifiées par grep sur les huit `keydown` du projet : aucun
+     * autre n'écoute `j`. ⌘J ouvre les téléchargements dans Chrome — d'où le
+     * `preventDefault`, comme pour ⌘[ / ⌘].
+     */
+    if (k === 'j') {
+      e.preventDefault()
+      if (gestureActive()) return
+      joindreSelection()
+      return
+    }
   }
   /**
    * ⌘A / ⇧⌘A (T7) — tout sélectionner / désélectionner.
@@ -8371,8 +8972,50 @@ window.addEventListener('keyup', (e) => {
      * `strokes.length` avance sans que `nextOrder` bouge). C'est ce seuil
      * absolu qui déclenchera la recompaction explicite. */
     nextOrder,
-    plancherOrdre: +(nextOrder / 1.2e6).toFixed(5),
+    plancherOrdre: +(nextOrder / ORDER_PLANCHER).toFixed(5),
   }),
+  /**
+   * COMPRESS ZINDEXES (T12) à la demande — l'instrument de banc, et le point
+   * d'entrée qu'Arrange (T13) appellera à son propre seuil.
+   *
+   * `simuler` (défaut) ne touche à RIEN : il rend seulement ce que la
+   * recompaction gagnerait. C'est ce qui permet de mesurer la dette d'un
+   * document sans la payer, et de prendre l'empreinte AVANT/APRÈS d'un même
+   * document au banc.
+   *
+   * Hors HISTORIQUE, et c'est écrit : la recompaction ne change rien de visible
+   * (elle préserve strictement l'empilement, cf. `compacterOrdres`), donc un pas
+   * d'undo n'aurait rien à montrer. Elle REFUSE pendant un geste ou sur une
+   * sélection vivante : reconstruire le champ sous un glissement laisserait le
+   * geste sur des meshes démontés.
+   */
+  compressOrders: (simuler = true) => {
+    const distincts = new Set(strokes.map((s) => s.order)).size
+    const avant = nextOrder
+    if (simuler) return { simule: true, avant, apres: distincts, gagne: avant - distincts, traits: strokes.length }
+    if (gestureActive() || hasSelection()) {
+      return { refus: 'geste ou sélection en cours — recompacter reconstruirait le champ sous eux' }
+    }
+    const t0 = performance.now()
+    const gagne = compresserOrdres('sonde', true)
+    return {
+      simule: false,
+      avant,
+      apres: nextOrder,
+      gagne,
+      traits: strokes.length,
+      ms: +(performance.now() - t0).toFixed(2),
+    }
+  },
+  /** Empreinte d'EMPILEMENT du document : les ids rangés comme les rangerait la
+   * cuisson à plat du champ lointain (calque, puis `order`). C'est la grandeur
+   * que `compressOrders` doit laisser STRICTEMENT identique — comparer les
+   * `order` eux-mêmes ne prouverait rien (ils changent tous, c'est le but). */
+  ordreEmpreinte: () => {
+    const ids = strokes.filter((s) => !s.deleted).map((s) => s.id)
+    sortIdsByLayerThenOrder(ids, strokes, (layerId) => stack.orderIndex(layerId))
+    return ids
+  },
   /** Auto-test du tri d'empilement des tuiles (moteur-ordre Temps 2) : le tri
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */

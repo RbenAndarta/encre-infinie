@@ -51,7 +51,7 @@ import {
   type CleReglage,
 } from './stabilize'
 import type { BrushOptions } from './tessellate'
-import type { BrushKind } from './types'
+import { estOutilSelection, type BrushKind, type ToolKind } from './types'
 
 /**
  * Coquille d'interface façon Procreate (DOM, hors chemin chaud) :
@@ -66,7 +66,9 @@ import type { BrushKind } from './types'
  * aucun observateur) et les écouteurs ne touchent que ses propres éléments.
  */
 
-export type ToolKind = BrushKind | 'eraser' | 'lasso'
+/** Le vocabulaire d'outils vit dans `types.ts` (module feuille) depuis la T10 —
+ * ré-exporté ici, où quatre modules l'importent déjà. */
+export type { ToolKind } from './types'
 
 /**
  * MODE DE SÉLECTION (vague 6, T4) — la géométrie que dessine l'outil de
@@ -153,8 +155,17 @@ const NOMS: Record<ToolKind, string> = {
   highlight: 'Surligneur',
   eraser: 'Gomme',
   lasso: 'Lasso',
+  scissors: 'Ciseaux',
 }
 
+/**
+ * Les CISEAUX (T10) n'ont volontairement PAS de lettre, et c'est une question de
+ * gate, pas un oubli : Illustrator les met sur `C`, qui ouvre chez nous la
+ * palette de couleurs, et `X` — le glyphe universel du coupé — permute déjà
+ * primaire et secondaire (`palette.ts`). Inventer une troisième lettre au
+ * hasard, ce serait une liaison cachée de plus à découvrir ; le bouton de la
+ * barre haute est l'affordance, et Reda tranchera la lettre s'il en veut une.
+ */
 const KEYS: Record<string, ToolKind> = {
   p: 'pen',
   b: 'paint',
@@ -540,6 +551,7 @@ export class Tools {
   private topEraser!: HTMLButtonElement
   private topSelect!: HTMLButtonElement
   private topTransform!: HTMLButtonElement
+  private topScissors!: HTMLButtonElement
   private selModeButtons = new Map<SelMode, HTMLButtonElement>()
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
@@ -651,7 +663,7 @@ export class Tools {
         tip: geoG.tip!,
       }
     }
-    if (kind === 'lasso') {
+    if (estOutilSelection(kind)) {
       const geoL: BrushOptions = { size: 6, thinning: 0, streamline: 0, simulatePressure: false, taperStart: 0, taperEnd: 0, taperTip: 0, tip: 'round' }
       return { geo: geoL, size: 6, thinning: 0, thinningBrosse: 0, alpha: 1, pressureOn: false, streamline: 0, taperStart: 0, taperEnd: 0, taperTip: 0, tip: 'round' }
     }
@@ -705,6 +717,7 @@ export class Tools {
     this.topEraser = document.getElementById('btn-gomme') as HTMLButtonElement
     this.topSelect = document.getElementById('btn-selection') as HTMLButtonElement
     this.topTransform = document.getElementById('btn-transform') as HTMLButtonElement
+    this.topScissors = document.getElementById('btn-ciseaux') as HTMLButtonElement
     press(this.topBrush, () => {
       // façon Procreate : re-taper l'outil actif ouvre sa bibliothèque
       if (this.tool === this.lastBrush || this.tool === 'eraser') {
@@ -719,6 +732,7 @@ export class Tools {
     })
     press(this.topSelect, () => this.select('lasso', onChange))
     press(this.topTransform, () => this.select('lasso', onChange))
+    press(this.topScissors, () => this.select('scissors', onChange))
 
     // ——— onglets de MODE de sélection (T4) : dérivés de `SEL_MODES`, jamais
     // réénumérés ici (leçon n°79 — une liste tenue à la main est un oubli en
@@ -824,7 +838,7 @@ export class Tools {
     this.sideSize.addEventListener('input', () => {
       const v = Number(this.sideSize.value)
       if (this.tool === 'eraser') this.eraserSettings.size = v
-      else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      else if (!estOutilSelection(this.tool)) this.settings[this.tool].size = v
       this.placeBubble(this.sideSize)
       this.refreshControls()
       onChange()
@@ -989,7 +1003,7 @@ export class Tools {
     this.sizeSlider.addEventListener('input', () => {
       const v = Number(this.sizeSlider.value)
       if (this.tool === 'eraser') this.eraserSettings.size = v
-      else if (this.tool !== 'lasso') this.settings[this.tool].size = v
+      else if (!estOutilSelection(this.tool)) this.settings[this.tool].size = v
       this.refreshControls()
       onChange()
     })
@@ -1198,7 +1212,7 @@ export class Tools {
    * ou `null` si l'outil courant n'a pas de taille réglable (lasso).
    */
   sizeStep(dir: 1 | -1, pct: number): string | null {
-    if (this.tool === 'lasso') return null
+    if (estOutilSelection(this.tool)) return null
     // Bornes lues sur le MODÈLE (`BRUSHES` / `ERASER_DEF`) et non sur le
     // curseur : le curseur n'en est qu'un reflet, recopié par `refreshControls`.
     // Mesuré au banc — un chemin qui changerait `tool` sans repasser par
@@ -1339,8 +1353,8 @@ export class Tools {
     // `LISSAGE_DEF`), jamais sur un curseur : un curseur n'en est qu'un reflet,
     // et l'interroger a réellement produit un palier calculé sur la course d'un
     // AUTRE outil (cf. `sizeStep`).
-    const d = kind === 'eraser' ? ERASER_DEF : kind === 'lasso' ? null : BRUSHES[kind]
-    const s = kind === 'eraser' ? this.eraserSettings : kind === 'lasso' ? null : this.settings[kind]
+    const d = kind === 'eraser' ? ERASER_DEF : estOutilSelection(kind) ? null : BRUSHES[kind]
+    const s = kind === 'eraser' ? this.eraserSettings : estOutilSelection(kind) ? null : this.settings[kind]
     f.size.actif = d !== null && s !== null
     if (d !== null && s !== null) {
       f.size.min = d.min
@@ -1530,7 +1544,7 @@ export class Tools {
 
   /** L'outil courant, vu comme une clef de mémoire, ou `null` (lasso). */
   private clePreset(): ClePreset | null {
-    return this.tool === 'lasso' ? null : this.tool
+    return estOutilSelection(this.tool) ? null : this.tool
   }
 
   /**
@@ -2196,7 +2210,7 @@ export class Tools {
   private reflets: Array<() => void> = []
 
   private isBrush(): boolean {
-    return this.tool !== 'eraser' && this.tool !== 'lasso'
+    return this.tool !== 'eraser' && !estOutilSelection(this.tool)
   }
 
   private select(kind: ToolKind, onChange: () => void): void {
@@ -2208,14 +2222,15 @@ export class Tools {
     setPressureTool(kind)
     setDynamicsTool(kind) // même règle, même raison (4.5)
     setStabTool(kind) // idem (4.6)
-    tiltOutil(kind === 'lasso' ? null : kind) // idem (4.13)
-    cdOutil(kind === 'lasso' ? null : kind) // idem (vague 5, T9)
+    tiltOutil(estOutilSelection(kind) ? null : kind) // idem (4.13)
+    cdOutil(estOutilSelection(kind) ? null : kind) // idem (vague 5, T9)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
     this.topSelect.classList.toggle('actif', kind === 'lasso')
     this.topTransform.classList.toggle('actif', kind === 'lasso')
+    this.topScissors.classList.toggle('actif', kind === 'scissors')
     this.refreshControls()
     onChange()
   }
@@ -2235,7 +2250,7 @@ export class Tools {
       this.sideSize.disabled = false
       this.sideOpacity.disabled = true
       this.hideBubble(this.sideOpacity)
-    } else if (kind !== 'lasso') {
+    } else if (!estOutilSelection(kind)) {
       const d = BRUSHES[kind]
       const s = this.settings[kind]
       this.sideSize.min = String(d.min)
@@ -2279,7 +2294,7 @@ export class Tools {
       this.streamlineSlider.value = String(this.eraserSettings.streamline)
       this.pressureBtn.style.visibility = ''
       this.pressureBtn.classList.toggle('actif', this.eraserSettings.pressure)
-    } else if (kind !== 'lasso') {
+    } else if (!estOutilSelection(kind)) {
       const d = BRUSHES[kind]
       const s = this.settings[kind]
       this.sizeSlider.min = String(d.min)

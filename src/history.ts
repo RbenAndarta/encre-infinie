@@ -29,6 +29,11 @@ export type HistoryOp =
   /** Découpe : 1 original → N morceaux. Aucun trait n'est détruit (seul
    * `deleted` bascule), donc annuler/rétablir est bit-exact. */
   | { type: 'split'; groups: { origId: number; pieceIds: number[] }[] }
+  /** Recollage (vague 6, T11) : N morceaux → 1 trait. Le miroir exact de
+   * `split`, et bit-exact pour la même raison — rien n'est détruit, seul
+   * `deleted` bascule, donc l'undo re-swappe au lieu de rejouer une opération
+   * inverse (doctrine de la 3E). */
+  | { type: 'join'; srcIds: number[]; newId: number }
   | { type: 'layer-add'; rec: LayerRec; index: number }
   | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-move'; from: number; to: number }
@@ -192,6 +197,22 @@ export class History {
             for (const id of g.pieceIds) this.hooks.restoreStroke(id)
           }
         }
+        this.hooks.clearSelection()
+        break
+      case 'join':
+        // Annuler : retirer le recollé, ressusciter les morceaux ; rétablir :
+        // l'inverse. Les deux appels d'une branche sont dans la MÊME tâche JS —
+        // aucun rAF ne s'intercale, donc l'ordre entre eux ne peut produire ni
+        // double encre ni trou d'une frame (même argument que `splitStroke`).
+        if (inverse) {
+          this.hooks.removeStroke(op.newId)
+          for (const id of op.srcIds) this.hooks.restoreStroke(id)
+        } else {
+          for (const id of op.srcIds) this.hooks.removeStroke(id)
+          this.hooks.restoreStroke(op.newId)
+        }
+        // Comme la découpe : l'IDENTITÉ des traits change (N morceaux → 1), donc
+        // une sélection qui les référençait ne veut plus rien dire.
         this.hooks.clearSelection()
         break
       case 'layer-add':

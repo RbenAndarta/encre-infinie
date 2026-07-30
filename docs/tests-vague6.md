@@ -772,6 +772,163 @@ près (20 613 contre 20 607) — les tirets se DÉPLACENT, ils ne s'ajoutent pas
 *Sans la première mesure (0 reconstruction à l'arrêt), la seconde ne prouverait
 rien : c'est le temps 1 de la leçon n°75.*
 
+## Tranche 10 — Les CISEAUX : un clic = une coupure
+
+1. **Prendre l'outil.** Barre haute, l'icône ✂ à droite de la flèche de
+   déplacement. **Il n'a volontairement pas de lettre** : Illustrator met les
+   ciseaux sur `C`, qui ouvre chez nous les couleurs, et `X` permute déjà
+   primaire et secondaire. C'est l'arbitrage n° 15 ci-dessous.
+2. **Couper.** Un clic sur un trait le coupe EN DEUX à l'endroit visé — au point
+   le plus proche de sa ligne centrale, pas au sommet enregistré le plus proche
+   (sur un tracé rapide, la lame tomberait parfois à dix pixels de la visée).
+3. **Le succès se VOIT** (leçon n°64 : une coupe réussie est invisible par
+   construction). Les deux morceaux entrent dans la sélection : la teinte de la
+   T1 montre ce qui vient d'être produit, la boîte de transform apparaît dessus,
+   et un toast dit « Trait coupé en 2 morceaux ». Le signal est PERSISTANT, pas
+   un éclair de 600 ms qu'on peut manquer.
+4. **Le refus PARLE.** Couper à moins d'un rayon de brosse d'un bout → « Trop
+   près du bout pour couper », et **rien n'est muté**. C'est le garde d'arc de la
+   2bis, dans la même grandeur (l'encre) et avec le même seuil (le disque posé
+   au point de coupure recouvre déjà un rayon vers l'extérieur). Ici le refus
+   parle, contrairement au garde silencieux du lasso — parce qu'un clic de
+   ciseaux a demandé quelque chose de PRÉCIS, là où un lasso qui rabote une
+   lamelle n'a rien demandé.
+5. **Rater ne détruit rien.** Un clic dans le vide → « Rien à couper ici — visez
+   un trait », et la sélection précédente SURVIT (mesuré : 2 traits avant,
+   2 après). C'est la seule divergence avec le clic de la T3, qui lui DÉSIGNE :
+   sous les ciseaux, la sélection est un résultat, pas une intention.
+6. **Recouper un morceau.** Le bout déjà coupé le RESTE (`capStart`/`capEnd`
+   suivis un par un) — mesuré : après deux coupes, les embouts lus sur les
+   quatre morceaux valent `[vrai,faux] [faux,faux] [faux,vrai]`. *Le chemin du
+   LASSO, lui, remet `capStart` à vrai sur son premier tronçon sans regarder le
+   parent : défaut PRÉ-EXISTANT relevé, mesuré (`[vrai,faux]` sur un morceau
+   déjà coupé) et laissé hors de ce diff.*
+7. **⌘Z / ⇧⌘Z.** Un pas d'undo par coupure ; le trait d'origine revient entier
+   (41 points), le redo rend les deux morceaux (23 + 15).
+
+**Ce que ça change au pixel, et d'où vient le résidu.** Empreinte de la zone
+avant/après la coupe, sélection ÉTEINTE (sinon on mesurerait le signal de succès
+et pas la géométrie) :
+
+| brosse | ciseaux | `__encre.split` (primitive PRÉ-EXISTANTE) |
+|---|---|---|
+| **stylo (opaque)** | **14 px** sur 55 200 | **14 px** — identique |
+| **surligneur (translucide)** | 147 px | 462 px |
+
+Les deux chiffres sont donc HÉRITÉS, pas introduits : sur l'opaque le résidu est
+rigoureusement celui de la primitive (leçon n°69, cas extrême — trait plus épais
+que le rayon de courbure de son propre arc), et sur le translucide la couture est
+celle de la leçon n°62, **3,1× plus petite** par les ciseaux que par la primitive.
+Identique après un aller-retour de zoom (leçon n°66). En `?legacy=1` et sur
+`?seed=8000` : mêmes 14 px, ordre partagé, zéro erreur console.
+
+**L'ordre est PARTAGÉ** (leçon n°61) : parent `order = 1` → morceaux `1` et `1`,
+dans les trois modes. C'est ce partage qui empêche les deux moitiés de se
+blender deux fois à leur jonction.
+
+**Contre-preuve (leçon n°75, temps 1) :** le même banc, diff remisé, rend
+`{ ok: false, raison: 'bouton absent : btn-ciseaux' }` et s'arrête — l'outil
+n'existe pas, donc la sonde voit bien le défaut avant de voir la correction.
+
+> **Ce que le déménagement de `ToolKind` a réellement fermé** (relevé par la
+> garde). Descendre le vocabulaire d'outils dans `types.ts` n'est PAS un
+> renommage : c'est un **renommage + un élargissement qui ferme un trou LATENT**.
+> Cinq sites écrivaient `kind === 'lasso' ? null : kind` pour dire « cet outil
+> n'a pas de brosse ». Sans le prédicat partagé, sélectionner les Ciseaux aurait
+> posé **`cleActive = 'scissors'` — une clé de brosse qui n'existe pas** — dans
+> `pressure.ts`, `dynamics.ts` et `stabilize.ts` : courbe de pression, dynamique
+> de vitesse et stabilisation seraient allées lire une table absente. Le
+> compilateur l'a dit tout de suite (trois erreurs, une par module), et c'est
+> exactement ce que la garde au TYPE doit produire — mais le trou était bien là,
+> et il aurait mordu le premier outil ajouté sans lui.
+
+## Tranche 11 — RECOLLER deux morceaux (⌘J)
+
+1. **Le geste.** Sélectionner deux morceaux d'une même coupure (le plus simple :
+   couper aux ciseaux, ils sont déjà sélectionnés tous les deux) puis **⌘J**, ou
+   le bouton **Recoller** de la barre de sélection.
+2. **L'indicateur DIT quand ça marche.** Le bouton « Recoller » n'apparaît que
+   si la sélection est joignable — mesuré au RENDU (`getComputedStyle`, pas la
+   présence d'une classe, leçon n°83) : invisible sans sélection, **visible**
+   après une coupure, invisible de nouveau une fois recollé.
+3. **L'aller-retour, en trois grandeurs distinctes** — parce qu'elles peuvent
+   mentir séparément, et qu'il faut dire lesquelles sont exactes :
+   - **l'ORDRE : exact.** Parent `1` → morceaux `1` et `1` → recollé `1`. Le
+     trait recollé retrouve la place exacte du parent dans la pile, donc une
+     gomme plus récente continue de le mordre ;
+   - **les POINTS : à 7,63 × 10⁻⁶ px de dessin près**, et zéro sur le rayon.
+     Ce n'est PAS bit-exact, et c'est structurel : `splitStroke` range chaque
+     morceau relativement à son propre premier point en f32, et
+     `(p − p₀) + p₀` n'est pas l'identité en flottant. L'écart mesuré est
+     **13 000 fois sous la tolérance d'adjacence** (0,1 px) ;
+   - **les PIXELS : 5 sur 55 200** pour un aller-retour complet (couper +
+     recoller) au stylo. Sur surligneur : 433, la couture translucide de la
+     leçon n°62 encore.
+4. **⌘Z est bit-exact, lui.** Annuler le recollage rend les deux morceaux avec
+   un écart maximal de **0** sur tous leurs points : rien n'est détruit, l'op
+   `join` re-swappe (`deleted` bascule), jamais d'opération inverse rejouée —
+   la doctrine de la 3E.
+5. **Les embouts se recomposent.** Recoller les deux moitiés d'un trait entier
+   rend un trait à deux VRAIES extrémités (`[vrai, vrai]` mesuré) ; recoller
+   deux morceaux d'un tracé coupé en trois garde les bouts coupés.
+6. **Le refus est ANNONCÉ.** Deux traits étrangers → « Géométries incompatibles
+   — seuls deux morceaux d'une même coupure se recollent », et **rien n'est
+   muté** (4 traits avant, 4 après). Le bouton n'était de toute façon pas là.
+
+**Ce qui est délibérément HORS de la tranche.** Recoller deux traits étrangers
+n'est pas « la même chose en plus large » : leurs rayons bakés ne se raccordent
+pas (saut de largeur à la jonction), leurs brosses peuvent différer sur tous
+les canaux, et il faudrait inventer une géométrie de raccord que personne n'a
+dessinée. Le cas facile est livré seul, et l'écart est écrit.
+
+## Tranche 12 — `Compress ZIndexes` (recompaction des ordres)
+
+C'est le mur n° 7, payé : *les `order` ne se recompactent jamais tout seuls.*
+Rien ne se voit à l'écran — c'est une routine de maintenance, et le test consiste
+à vérifier qu'elle ne CHANGE rien de visible tout en rendant de la réserve.
+
+1. **Le trou se fabrique tout seul, et il se mesure.** Dessiner 200 traits, en
+   effacer 100, recharger : la purge libère les créneaux des effacés (leur ordre
+   disparaît avec eux) alors que les ids, eux, sont compactés (leçon n°36). Les
+   ordres restants sont **[0, 2, 4, … 198] pour un compteur à 199** — 99 créneaux
+   perdus pour 100 traits vivants. C'est la dette, mesurée sur le vrai chemin.
+2. **La recompaction, au CHARGEMENT.** Recharger avec **`?compact=1`** :
+   `[0, 1, 2, … 99]`, compteur à 100, **99 unités rendues en 0,10 ms**. La console
+   le dit, chiffres et durée à l'appui.
+3. **Elle SURVIT.** Recharger une troisième fois, SANS le paramètre : les ordres
+   sont toujours compacts. C'est la seule preuve que le disque a été réécrit
+   (schéma v:3) — sans elle, la compaction serait à refaire à chaque ouverture
+   et le plancher annoncé serait un mensonge.
+4. **L'empilement ne bouge pas d'un cran.** La preuve ne peut pas porter sur les
+   `order` (ils changent tous, c'est le but) : elle porte sur
+   `__encre.ordreEmpreinte()`, les ids rangés comme la cuisson à plat du champ
+   lointain les range. **Strictement identique** avant et après, aux deux
+   échelles (100 traits, puis 100 001 positions à `?seed=100000`).
+5. **L'écran est identique AU BIT** après une reconstruction complète du champ :
+   **0 pixel différent sur 350 000** à `?seed=100000`, `orderFallbacks` à 0.
+6. **En session, ça ne se déclenche jamais tout seul**, et la sonde REFUSE sous
+   une sélection vivante ou un geste : « geste ou sélection en cours —
+   recompacter reconstruirait le champ sous eux » (mesuré avec une sélection de
+   1 trait, donc le garde MORD, il n'est pas décoratif).
+
+**Le seuil, et ce qu'il coûte.** Déclenchement automatique au chargement à
+**50 % du plancher de profondeur** (600 000 unités sur 1,2 M) — la moitié, et pas
+90 %, parce qu'entre deux chargements il peut se passer une session entière de
+dessin. Ce que le chargement paie À CHAQUE FOIS, c'est la DÉCISION (« y a-t-il
+quelque chose à gagner ? ») : **13,3 ms sur 100 002 traits**, une fois, hors
+chemin chaud. La réécriture proprement dite ne se mesure qu'après une purge —
+0,10 ms sur le document de 100 traits du banc de chargement.
+
+> **Domaine de la mesure, à ne pas généraliser.** Sur un document semé les ordres
+> valent `0..n−1` et **une découpe n'en libère aucun** — les morceaux PARTAGENT
+> le créneau du parent (leçon n°61) et le parent reste dans `strokes[]`. Aucun
+> geste de session ne rend donc les ordres épars : seule la purge d'un
+> rechargement le fait. C'est exactement pour ça que le chargement est le bon
+> moment, et c'est aussi pourquoi le chiffre à 100 000 est celui de la décision
+> et non celui de la réécriture (fabriquer l'état à la main aurait violé
+> l'invariant `nextOrder > max(order)`, donc mesuré un cas que le produit ne
+> peut pas produire).
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
@@ -866,6 +1023,37 @@ rien : c'est le temps 1 de la leçon n°75.*
     triangulation d'un contour auto-intersectant (leçon n°1) pour la seconde.
     *Ce qu'on en fait :* si le manque se sent, la piste restante est un voile
     au niveau de la COMPOSITION des calques, à chiffrer en vague 7.
+
+15. **Les Ciseaux n'ont pas de lettre** (tranche 10) — Illustrator les met sur
+    `C`, qui ouvre chez nous les couleurs ; `X` permute déjà primaire et
+    secondaire. Plutôt qu'inventer une troisième lettre au hasard, l'outil n'a
+    que son bouton.
+    *Ce qu'on en fait :* si tu en veux une, tu la choisis et c'est une ligne
+    (`KEYS` dans `tools.ts`) ; les candidates libres sont `g`, `i`, `n`, `u`,
+    `w`, `y` — `r` est réservé à la rotation du canevas (tranche 24).
+16. **Le refus des ciseaux se rétrécit avec le FUSEAU** (tranche 10) — le seuil
+    est le rayon du disque AU POINT DE COUPURE. Sur un surligneur (rayon 11)
+    couper à 1 px du bout est refusé ; sur un stylo effilé le rayon y vaut
+    **0,74**, donc la même coupure PASSE et produit un moignon de 1 px. Mesuré
+    des deux côtés.
+    *Pourquoi c'est acceptable, et ce n'est pas « par cohérence » :* **les deux
+    gardes ne refusent pas la même chose.** Celui de la 2bis refuse du travail
+    que PERSONNE n'a demandé — le lasso rabote une lamelle en passant, donc le
+    résidu est un DÉFAUT, et un défaut se tait quand on l'écarte. Les Ciseaux,
+    eux, exécutent une visée EXPLICITE : le moignon de 1 px est un morceau
+    DEMANDÉ, à l'endroit exact où l'utilisateur a cliqué. C'est la même raison
+    qui fait que la 2bis est silencieuse et que les Ciseaux PARLENT.
+    *Ce qu'on en fait :* si ces moignons te gênent quand même, il faut un
+    plancher exprimé en px ÉCRAN (« moins de 2 px à l'écran = refus »),
+    c'est-à-dire une SECONDE grandeur à côté de celle de l'encre — précisément
+    ce que la 2bis avait évité. À trancher, pas à régler en douce.
+17. **Une coupe sélectionne ses deux morceaux** (tranche 10) — c'est le signal de
+    succès exigé par la leçon n°64, et il est persistant. Conséquence : la boîte
+    de transform apparaît sur le résultat, et ses POIGNÉES captent le clic
+    suivant si tu vises pile sur le bord de la boîte.
+    *Ce qu'on en fait :* si le cadre te gêne entre deux coupes, l'alternative est
+    de ne teinter que 600 ms — c'est-à-dire de revenir à l'éclair que le cutter
+    avait, et que la T3 avait justement remplacé.
 
 <!-- Les tranches suivantes ajoutent leurs propres arbitrages ici. -->
 
