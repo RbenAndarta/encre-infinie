@@ -46,6 +46,20 @@ export interface StrokeRec {
   points: Float32Array
   brush: BrushOptions
   color: string
+  /** TEINTE DE SÉLECTION (vague 6 T1) — couleur de RENDU tant que le trait est
+   * sélectionné, `null` sinon. Ce n'est PAS une seconde couleur de document :
+   * `color` reste la vérité, rien ici n'est persisté, et un seul site l'écrit
+   * (`tintSelected`) contre deux qui l'effacent (`clearSelection`,
+   * `removeStroke` — les deux seuls endroits qui sortent un trait de `selected`).
+   *
+   * Elle vit sur le trait et non dans un appel de repeinte parce que la couleur
+   * d'un chunk est reconstruite depuis le DOCUMENT à chaque cuisson ET à chaque
+   * recuisson de LOD (`packColor(s.selTint ?? s.color, s.alpha)`, deux sites de
+   * `chunkfield.ts`). Une teinte posée par repeinte seule se défaisait donc
+   * toute seule au premier changement de zoom — mesuré avant ce diff : écart
+   * ramené à 0 sur les quatre encres du banc après un aller-retour (leçon
+   * n°66, le même piège que les deux constructeurs d'options de tessellation). */
+  selTint: string | null
   /** BBox locale des centres (px de dessin). */
   minX: number
   minY: number

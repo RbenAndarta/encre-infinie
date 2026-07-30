@@ -166,6 +166,189 @@ function textureFor(color: string): Texture {
   return t
 }
 
+/**
+ * TEINTE DE SÉLECTION (vague 6, tranche 1) — l'encre sélectionnée est REPEINTE
+ * dans une couleur d'accent, elle n'est plus ATTÉNUÉE.
+ *
+ * Pourquoi changer d'opération et pas de dosage (mur n°1 du plan de vague) :
+ * l'atténuation d'alpha ne pouvait pas marcher, et pour deux raisons distinctes,
+ * chacune mesurée sur cette base avant le diff (banc `banc-v6t1-teinte.mjs`).
+ *  - CHEMIN DIRECT (mono-calque sans gomme, le mode le plus PAUVRE — leçon
+ *    n°63) : le backbuffer n'a pas de depth buffer, donc rien ne rejette les
+ *    auto-recouvrements du ruban. Un ruban tessellé en quads + un disque à
+ *    CHAQUE point empile ~9 primitives par pixel : 1 − 0,55⁹ ≈ 0,995, l'alpha
+ *    atténué se RE-SATURE. Mesuré : la zone bougeait de 0,9 à 2,1 sur 255 sur
+ *    les trois encres opaques — le « 251/255 » de la leçon n°67, expliqué.
+ *  - CHEMIN COMPOSITE (≥ 2 calques, RT à depth) : là l'atténuation agit
+ *    (121/255 sur l'encre noire), mais elle ne PEUT rien sur une encre CLAIRE
+ *    posée sur du papier clair — atténuer, c'est aller vers le fond. Mesuré :
+ *    8/255 sur du blanc. Aucun dosage ne referme ça, c'est le sens de
+ *    l'opération qui est faux.
+ *
+ * La règle : la couleur de l'encre est mélangée vers l'accent le plus LOIN
+ * d'elle en luminance (des deux, l'un clair et l'autre sombre). C'est ce choix
+ * par la luminance qui donne un plancher : une encre ne peut pas être proche
+ * des deux accents à la fois, donc il n'existe aucune encre pour laquelle la
+ * teinte disparaît — ni noire, ni blanche, ni saturée, ni sur fond sombre.
+ * Preuve balayée sur le cube RVB par `__encre.teinteSel()`, avec sa
+ * contre-preuve (`saboter = 1` rejoue l'ancienne règle et doit s'effondrer).
+ *
+ * Les deux accents sont BLEUS : c'est déjà la couleur de la sélection dans ce
+ * projet (frontière en pointillés `0x2662d9`, nœuds d'échelle de la 3E).
+ */
+const SEL_ACCENT_CLAIR = '#63ccff'
+const SEL_ACCENT_SOMBRE = '#0b2545'
+/** Les DEUX intensités à soumettre à Reda au gate — une constante à deux
+ * valeurs, un seul chemin de rendu (jamais deux systèmes de signalétique).
+ * Commutable par `?teinte=discret` au chargement ou `__encre.teinte('discret')`
+ * en cours de session (la sélection vivante est repeinte aussitôt). */
+const SEL_TINT_MIX = { discret: 0.4, franc: 0.65 } as const
+/** Défaut `franc` : la tranche existe parce qu'une sélection invisible est
+ * indistinguable d'une sélection ratée (leçon n°64). C'est le plus lisible des
+ * deux qui doit être sous les yeux de Reda d'abord ; `discret` est l'autre
+ * branche de l'arbitrage, pas un repli. */
+let selTintMode: keyof typeof SEL_TINT_MIX =
+  new URLSearchParams(location.search).get('teinte') === 'discret' ? 'discret' : 'franc'
+/** Mémo `mode|encre → teinte`. Même forme que `textureCache`, et pour la même
+ * raison : la teinte est demandée une fois par trait sélectionné, et le chemin
+ * mesh en dérive ensuite une texture — deux caches alignés sur la même clef. */
+const selTintCache = new Map<string, string>()
+
+/** Luminance Rec. 709 sur les composantes 0-255 telles quelles (proxy
+ * perceptuel : c'est un CHOIX d'accent, pas une conversion colorimétrique). */
+function tintLuma(r: number, g: number, b: number): number {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function selectionTint(hex: string): string {
+  const clef = selTintMode + '|' + hex
+  const memo = selTintCache.get(clef)
+  if (memo !== undefined) return memo
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  // Couleur illisible : on rend l'accent clair tel quel plutôt que l'encre
+  // elle-même — une teinte qui échoue en silence est le défaut qu'on corrige.
+  if (!m) return SEL_ACCENT_CLAIR
+  const v = parseInt(m[1]!, 16)
+  const r = (v >> 16) & 255
+  const g = (v >> 8) & 255
+  const b = v & 255
+  const l = tintLuma(r, g, b)
+  const accent = tintLuma(99, 204, 255) - l > l - tintLuma(11, 37, 69) ? SEL_ACCENT_CLAIR : SEL_ACCENT_SOMBRE
+  const a = parseInt(accent.slice(1), 16)
+  const k = SEL_TINT_MIX[selTintMode]
+  const mix = (c: number, t: number): number => Math.round(c + (t - c) * k)
+  const out =
+    '#' +
+    ((1 << 24) |
+      (mix(r, (a >> 16) & 255) << 16) |
+      (mix(g, (a >> 8) & 255) << 8) |
+      mix(b, a & 255))
+      .toString(16)
+      .slice(1)
+  selTintCache.set(clef, out)
+  return out
+}
+
+/**
+ * Repeint un trait dans sa couleur de RENDU courante — `selTint` s'il est
+ * sélectionné, `color` sinon. UNE seule expression pour les deux chemins de
+ * rendu et pour les deux sens de la bascule : c'est ce qui empêche la teinte du
+ * mesh et celle du chunk de divergier comme elles le faisaient (0,55 contre
+ * 0,45, deux implémentations de la même règle dont l'une se disait
+ * « équivalente » à l'autre en commentaire — leçon n°60).
+ *
+ * La cuisson et la RECUISSON du champ lisent `selTint` par elles-mêmes : cette
+ * repeinte n'est là que pour l'encre DÉJÀ cuite, qu'on ne va pas retesseller
+ * pour un changement de couleur.
+ */
+function repaintStroke(s: StrokeRec): void {
+  // Une bande de GOMME PIXEL ne se teinte jamais : invisible par nature, mais
+  // bien membre de la sélection (leçon n°53). Sa couleur cuite est (0,0,0,0).
+  if (s.erase) return
+  const col = s.selTint ?? s.color
+  if (s.mesh) s.mesh.texture = textureFor(col)
+  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, col, s.alpha)
+}
+
+/**
+ * SEUILS de visibilité de la signalétique, NOMMÉS ici une fois : la zone
+ * sélectionnée doit se déplacer d'au moins 24/255 sur un canal (≈ 9,4 % de
+ * l'échelle) ET de 16/255 en luminance. Ce sont les mêmes chiffres que le banc
+ * (`banc-v6t1-teinte.mjs`), et ils sont ATTEIGNABLES dans le domaine réel des
+ * entrées — c'est ce que l'auto-test ci-dessous balaie (leçon n°48 : un seuil
+ * de qualité qui ne l'est pas est un refus déguisé).
+ */
+const TEINTE_SEUIL = { dMax: 24, dLum: 16 }
+
+function teinteSelSelfTest(saboter = 0): {
+  seuils: typeof TEINTE_SEUIL
+  cas: number
+  /** Pire cas TOUS ALPHAS confondus (le translucide y domine par construction :
+   * il dépose α fois moins de pigment, donc α fois moins de teinte). */
+  pire: Record<string, { encre: string; fond: string; alpha: number; dMax: number; dLum: number }>
+  /** Pire cas sur l'encre OPAQUE — c'est LUI que le plancher engage. */
+  pireOpaque: Record<string, { encre: string; fond: string; alpha: number; dMax: number; dLum: number }>
+  echecs: string[]
+} {
+  const fonds: [string, [number, number, number]][] = [
+    ['clair', [247, 245, 240]],
+    ['sombre', [24, 24, 26]],
+  ]
+  const rgb = (h: string): [number, number, number] => {
+    const v = parseInt(h.slice(1), 16)
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+  }
+  const encres: string[] = [...COULEURS, '#ffffff', '#000000', SEL_ACCENT_CLAIR, SEL_ACCENT_SOMBRE]
+  // Balayage du cube RVB : c'est le domaine RÉEL des entrées depuis que le
+  // sélecteur HSB/hex existe — la palette n'en est qu'un échantillon.
+  for (let r = 0; r <= 255; r += 51)
+    for (let g = 0; g <= 255; g += 51)
+      for (let b = 0; b <= 255; b += 51)
+        encres.push('#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1))
+  const memo = selTintMode
+  const vide = { encre: '', fond: '', alpha: 0, dMax: Infinity, dLum: Infinity }
+  const pire: Record<string, typeof vide> = {}
+  const pireOpaque: Record<string, typeof vide> = {}
+  const echecs: string[] = []
+  let cas = 0
+  for (const mode of ['discret', 'franc'] as const) {
+    selTintMode = mode
+    pire[mode] = { ...vide }
+    pireOpaque[mode] = { ...vide }
+    for (const hex of encres) {
+      const c = rgb(hex)
+      // La teinte SABOTÉE rejoue l'ancienne règle sous sa forme la PLUS
+      // favorable : même couleur, alpha × 0,45 réellement appliqué (ce que le
+      // chemin composite fait ; le chemin direct, lui, re-saturait l'alpha à
+      // ~0,995 par auto-recouvrement du ruban, donc encore moins visible).
+      const t = saboter === 1 ? c : rgb(selectionTint(hex))
+      for (const alpha of [1, 0.35]) {
+        const aApres = saboter === 1 ? alpha * 0.45 : alpha
+        for (const [nomFond, f] of fonds) {
+          const avant = c.map((v, i) => v * alpha + f[i]! * (1 - alpha))
+          const apres = t.map((v, i) => v * aApres + f[i]! * (1 - aApres))
+          const d = apres.map((v, i) => v - avant[i]!)
+          const dMax = Math.max(...d.map(Math.abs))
+          const dLum = Math.abs(tintLuma(d[0]!, d[1]!, d[2]!))
+          cas++
+          const point = { encre: hex, fond: nomFond, alpha, dMax: +dMax.toFixed(1), dLum: +dLum.toFixed(1) }
+          if (dMax < pire[mode]!.dMax) pire[mode] = point
+          if (alpha === 1 && dMax < pireOpaque[mode]!.dMax) pireOpaque[mode] = point
+          // Le PLANCHER n'est exigé que sur l'encre OPAQUE : un translucide
+          // dépose α fois moins de pigment, donc α fois moins de teinte — la
+          // physique du support, pas un défaut de la règle. Le chiffre est
+          // rapporté (`pire`) sans être une condition d'échec.
+          if (alpha === 1 && (dMax < TEINTE_SEUIL.dMax || dLum < TEINTE_SEUIL.dLum)) {
+            echecs.push(`${mode}/${hex}/${nomFond} : dMax ${dMax.toFixed(1)}, dLum ${dLum.toFixed(1)}`)
+          }
+        }
+      }
+    }
+  }
+  selTintMode = memo
+  return { seuils: TEINTE_SEUIL, cas, pire, pireOpaque, echecs: echecs.slice(0, 12) }
+}
+
 // Translucidité uniforme (opacité par brosse) : filtres partagés par palier
 // (rendu du mesh à plat PUIS composé — pas d'assombrissement aux
 // recouvrements internes du trait).
@@ -545,9 +728,8 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
     }
     return
   }
-  s.mesh = meshFromGeo(geo, s.color, s.order)
+  s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
   if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-  if (selected.has(s)) s.mesh.alpha = 0.55
   s.tessAtZoom = camera.zoom
   stack.meshHostFor(s.layerId).addChild(s.mesh)
   layoutStroke(s)
@@ -1116,6 +1298,39 @@ const eraserGfx = new Graphics()
 const lassoGfx = new Graphics()
 const selGfx = new Graphics()
 app.stage.addChild(selGfx, lassoGfx, eraserGfx)
+
+/**
+ * MÉMO DE LA FRONTIÈRE (vague 6, tranche 2a) — ce que `lassoGfx` contient
+ * DÉJÀ : la frontière de sélection tracée pour ce repère écran, ou `null` s'il
+ * est vide. Tant que ni la caméra ni la sélection ne bougent, il n'y a rien à
+ * refaire — et une sélection au repos, c'est la situation NORMALE (on regarde
+ * ce qu'on vient de sélectionner avant d'agir dessus).
+ *
+ * Un mémo d'invariance oblige à énumérer TOUS les écrivains du sujet mémorisé
+ * (leçon n°51, la vignette qui traversait un basculement d'œil sans bouger).
+ * Ici c'est rendu STRUCTUREL plutôt que tenu à la main : `lassoGfx.clear()` ne
+ * s'appelle plus nulle part, tout passe par `clearLassoGfx()` — les cinq sites
+ * sont la désélection, le tracé vif du lasso par pointermove, son relâché,
+ * `abortGestures`, et le rebâtissage lui-même.
+ *
+ * Le tracé VIF fait exception à l'invariant « null ⇒ vide » : il dessine sans
+ * rien mémoriser. C'est sans conséquence parce que `drawSelectionLasso` n'est
+ * jamais appelée pendant (`!lassoActive`), et que les DEUX sorties du geste
+ * (`pointerup`, `abortGestures`) repassent par `clearLassoGfx`.
+ */
+let lassoDrawn: {
+  w: number[]
+  x: number
+  y: number
+  zoom: number
+  vw: number
+  vh: number
+} | null = null
+
+function clearLassoGfx(): void {
+  lassoGfx.clear()
+  lassoDrawn = null
+}
 
 function updateEraserCursor(x: number, y: number): void {
   eraserGfx.clear()
@@ -1735,6 +1950,11 @@ function removeStroke(id: number): void {
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
   selected.delete(s)
+  // Seconde sortie de `selected`, donc second point où la teinte doit tomber
+  // (leçon n°49 : un état de geste se remet à faux au point de SORTIE du trait,
+  // pas seulement à la fin du geste). Sans ça, un ⌘Z qui ressuscite un trait
+  // supprimé pendant qu'il était sélectionné le ferait revenir teinté à vie.
+  s.selTint = null
   // La sélection peut se VIDER par ici (⌘Z sur l'`add` d'un trait sélectionné,
   // gomme au trait, relecture d'historique) : le ticker ne redessine la boîte
   // QUE tant qu'il y a une sélection, donc sans ce nettoyage elle restait
@@ -2089,11 +2309,23 @@ function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
   return out
 }
 
+/**
+ * Tampon des paramètres de croisement, RÉUTILISÉ d'un segment à l'autre. Il
+ * grandit jusqu'au pire segment jamais rencontré et ne rétrécit plus : c'est
+ * une allocation par SESSION au lieu d'une par segment de polyligne, sur un
+ * chemin qui tourne au relâché du lasso pour chaque trait à cheval (un lasso à
+ * main levée fait ~300 sommets, un tracé quelques centaines de points).
+ * Aucune ré-entrance : `clipBakedByPoly` consomme le tampon avant l'appel
+ * suivant, et c'est son unique lecteur.
+ */
+const segTs: number[] = []
+
 /** Paramètres t ∈ (0,1) le long du segment AB où il croise un bord du polygone,
- * triés. Bord semi-ouvert côté polygone (u ∈ [0,1)) pour ne pas compter deux
- * fois un croisement tombant sur un sommet partagé. */
-function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: number[]): number[] {
-  const ts: number[] = []
+ * TRIÉS, écrits dans `segTs` ; renvoie leur nombre. Bord semi-ouvert côté
+ * polygone (u ∈ [0,1)) pour ne pas compter deux fois un croisement tombant sur
+ * un sommet partagé. */
+function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: number[]): number {
+  let n = 0
   const rx = bx - ax
   const ry = by - ay
   const m = poly.length / 2
@@ -2106,10 +2338,23 @@ function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: 
     if (denom === 0) continue // parallèle
     const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
     const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
-    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) ts.push(t)
+    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) {
+      // INSERTION triée plutôt qu'un `sort` : un segment de tracé traverse le
+      // bord du lasso 0, 1 ou 2 fois dans l'immense majorité des cas, régime où
+      // l'insertion bat un tri générique — et surtout elle n'alloue ni tableau
+      // ni closure de comparaison. Le pire cas (un segment qui traverse un
+      // lasso très dentelé) reste O(k²) sur k croisements du MÊME segment, une
+      // poignée : la structure de coût est dominée par le balayage des arêtes
+      // au-dessus, en O(sommets du lasso), qui n'a pas bougé.
+      let k = n++
+      while (k > 0 && segTs[k - 1]! > t) {
+        segTs[k] = segTs[k - 1]!
+        k--
+      }
+      segTs[k] = t
+    }
   }
-  ts.sort((p, q) => p - q)
-  return ts
+  return n
 }
 
 /** Un tronçon issu de la découpe. `capStart`/`capEnd` disent si l'extrémité
@@ -2146,7 +2391,11 @@ function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
     const bx = baked[i * 3]!
     const by = baked[i * 3 + 1]!
     const br = baked[i * 3 + 2]!
-    for (const t of segPolyCrossings(ax, ay, bx, by, polyLocal)) {
+    // `segTs` est le tampon partagé, lu ICI et nulle part ailleurs, tout de
+    // suite après l'appel qui l'a rempli.
+    const nc = segPolyCrossings(ax, ay, bx, by, polyLocal)
+    for (let c = 0; c < nc; c++) {
+      const t = segTs[c]!
       bp.push(ax + (bx - ax) * t, ay + (by - ay) * t, ar + (br - ar) * t)
     }
     bp.push(bx, by, br)
@@ -2335,8 +2584,10 @@ function selectByLasso(poly: number[]): void {
 function tintSelected(s: StrokeRec): void {
   selected.add(s)
   if (s.erase) return
-  if (s.mesh) s.mesh.alpha = 0.55
-  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
+  // SEUL site qui pose la teinte, en regard des deux seuls qui la retirent
+  // (`clearSelection` et `removeStroke`, les deux seules sorties de `selected`).
+  s.selTint = selectionTint(s.color)
+  repaintStroke(s)
 }
 
 // ————————————————— découpe DIFFÉRÉE du lasso (point 7) —————————————————
@@ -2437,6 +2688,7 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
   const base = { ...tessOptionsFor(s), bakedRadius: true }
   const host = new Container()
   host.zIndex = s.order
+  const teinte = selectionTint(s.color)
   for (const r of runs) {
     // Mêmes options que celles qu'un morceau matérialisé recevra (`splitStroke`
     // → `bakedBrush` + embouts de coupure, puis `tessOptionsFor`) : l'aperçu et
@@ -2447,26 +2699,15 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
       r.capStart && r.capEnd ? base : { ...base, capStart: r.capStart, capEnd: r.capEnd }
     const geo = tessellateStroke(r.points, opts)
     if (geo.indexCount === 0) continue
-    const mesh = meshFromGeo(geo, s.color, s.order)
-    // Teinte de sélection, 0,55 : la convention du chemin MESH (drag,
-    // verrouillés, legacy). Elle ne coïncide PAS au pixel avec celle du champ
-    // de chunks (`recolor(color, s.alpha * 0.45)`), qui est ce qu'on obtient
-    // en matérialisant. Mesuré, aperçu vs matérialisé sur un SURLIGNEUR :
-    // 42 240 pixels différents sur 44 800 à ×6, l'aperçu plus clair.
-    //
-    // DEUX causes, aucune propre à cette tranche :
-    //  - 0,55 (mesh) vs 0,45 (chunk) : deux implémentations de la MÊME règle,
-    //    pré-existantes, dont l'une se dit « équivalente » à l'autre en
-    //    commentaire (leçon n°60) ;
-    //  - un `alpha` posé PAR MESH dans un conteneur filtré défait ce que le
-    //    filtre garantit — l'aplatissement à plat, sans assombrissement des
-    //    auto-recouvrements du ruban (cf. `alphaFilterFor`). Le champ, lui,
-    //    tranche ses auto-recouvrements au depth buffer.
-    // Corriger vraiment demande de refondre la teinte du chemin mesh (drag
-    // compris) : hors périmètre, un diff = un sujet. Essai de passer à 0,45
-    // fait ET MESURÉ : n'améliore pas (écart max 129 → 161 à ×6), donc rejeté
-    // plutôt que gardé sur une intuition. À trancher avec Reda.
-    if (r.inside) mesh.alpha = 0.55
+    // Teinte de sélection portée par la COULEUR du tronçon, exactement comme
+    // celle que `tintSelected` posera sur le morceau matérialisé : l'aperçu et
+    // le résultat sont désormais la même couleur, là où le chemin mesh (0,55
+    // d'alpha) et le chemin chunk (alpha × 0,45) étaient deux implémentations
+    // de la même règle qui divergeaient au pixel (42 240 px différents sur
+    // 44 800 à ×6 sur un surligneur — leçon n°60). Bénéfice de bord : plus
+    // d'`alpha` posé PAR MESH dans un conteneur filtré, qui défaisait ce que
+    // le filtre garantit (l'aplatissement à plat, cf. `alphaFilterFor`).
+    const mesh = meshFromGeo(geo, r.inside ? teinte : s.color, s.order)
     host.addChild(mesh)
   }
   if (host.children.length === 0) {
@@ -2673,15 +2914,16 @@ function clearSelection(): void {
   endSelectionDrag() // jamais de trait laissé hors chunks
   cancelPendingSplits() // aperçus défaits, parents remis au champ SANS fondu
   for (const s of selected) {
-    if (s.mesh) s.mesh.alpha = 1
-    // jamais de recolor d'une bande de gomme : elle doit rester invisible
-    if (useChunks && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha)
+    // La teinte tombe AVANT la repeinte : `repaintStroke` lit `selTint`, et une
+    // recuisson de LOD qui passerait entre les deux relirait la teinte.
+    s.selTint = null
+    repaintStroke(s)
   }
   selected.clear()
   selOriginal.clear()
   selGfx.clear()
   selLassoWorld = null
-  lassoGfx.clear() // la frontière disparaît AVEC la sélection, pas une frame après
+  clearLassoGfx() // la frontière disparaît AVEC la sélection, pas une frame après
   syncSelectionBar()
 }
 
@@ -2731,9 +2973,8 @@ function beginSelectionDrag(): void {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount === 0) continue
-      s.mesh = meshFromGeo(geo, s.color, s.order)
+      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-      s.mesh.alpha = 0.55 // teinte de sélection (équivalent du recolor en chunk)
       s.tessAtZoom = camera.zoom
       stack.meshHostFor(s.layerId).addChild(s.mesh)
       layoutStroke(s)
@@ -2767,8 +3008,10 @@ function endSelectionDrag(): void {
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount > 0) field.add(s, geo, detail, false)
     }
-    // la sélection reste teintée — sauf la gomme, invisible par nature
-    if (!s.erase) field.recolor(s.id, s.color, s.alpha * 0.45)
+    // la sélection reste teintée — sauf la gomme, invisible par nature. Le
+    // `field.add` ci-dessus a déjà cuit la teinte (il lit `selTint`) ; cette
+    // repeinte couvre le trait qui était DÉJÀ dans le champ.
+    repaintStroke(s)
     unmountStroke(s)
     stack.touch(s.layerId)
   }
@@ -3056,9 +3299,8 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     if (!s.deleted) {
       const geo = tessellateStroke(s.points, tessOptionsFor(s))
       if (geo.indexCount > 0) {
-        s.mesh = meshFromGeo(geo, s.color, s.order)
+        s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
         if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-        if (selected.has(s)) s.mesh.alpha = 0.55
         stack.meshHostFor(s.layerId).addChild(s.mesh)
         s.tessAtZoom = camera.zoom
         layoutStroke(s)
@@ -3068,8 +3310,9 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     const opts = tessOptionsFor(s)
     const geo = tessellateStroke(s.points, opts)
     if (geo.indexCount > 0) {
+      // `add` cuit déjà la couleur de rendu (il lit `selTint`) : plus de
+      // repeinte à faire ici.
       stack.fieldFor(s.layerId).add(s, geo, opts.detail ?? 1, false)
-      if (selected.has(s) && !s.erase) stack.fieldFor(s.layerId).recolor(s.id, s.color, s.alpha * 0.45)
     }
   }
   s.tessAtZoom = camera.zoom
@@ -3369,9 +3612,30 @@ function resetSelection(): void {
  * un trait PLEIN, ce qui ne le distinguerait pas du tracé en cours.
  */
 function drawSelectionLasso(): void {
-  lassoGfx.clear()
   const w = selLassoWorld
-  if (!w || w.length < 6) return
+  if (!w || w.length < 6) {
+    clearLassoGfx()
+    return
+  }
+  // Rien n'a bougé depuis le tracé précédent : le contenu de `lassoGfx` est
+  // déjà le bon. C'est le repère ÉCRAN qui fait la clef — les cinq grandeurs
+  // qui entrent dans la conversion monde → écran ci-dessous, ni plus ni moins
+  // (un garde d'égalité se pose sur TOUS les membres de la grandeur, leçon
+  // n°85). Mesuré sur une sélection vivante à 300 sommets, caméra immobile :
+  // le coût par frame de la frontière passe de 0,4 ms à 0.
+  const d = lassoDrawn
+  if (
+    d !== null &&
+    d.w === w &&
+    d.x === camera.x &&
+    d.y === camera.y &&
+    d.zoom === camera.zoom &&
+    d.vw === camera.viewW &&
+    d.vh === camera.viewH
+  ) {
+    return
+  }
+  clearLassoGfx()
   const DASH = 6
   const GAP = 4
   const n = w.length / 2
@@ -3401,6 +3665,14 @@ function drawSelectionLasso(): void {
     }
   }
   lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
+  lassoDrawn = {
+    w,
+    x: camera.x,
+    y: camera.y,
+    zoom: camera.zoom,
+    vw: camera.viewW,
+    vh: camera.viewH,
+  }
 }
 
 function drawSelectionBox(): void {
@@ -4012,7 +4284,7 @@ surface.addEventListener('pointermove', (e) => {
   }
   if (lassoActive) {
     lassoPts.push(e.clientX, e.clientY)
-    lassoGfx.clear()
+    clearLassoGfx()
     if (lassoPts.length >= 4) lassoGfx.poly(lassoPts, false).stroke({ color: 0x2662d9, width: 1.5 })
     return
   }
@@ -4136,6 +4408,9 @@ function addStroke(
     points,
     brush,
     color,
+    // Jamais teinté À LA NAISSANCE, morceaux de découpe compris : c'est
+    // `tintSelected` qui les fait entrer dans la sélection, et lui seul.
+    selTint: null,
     minX,
     minY,
     maxX,
@@ -4288,7 +4563,7 @@ function handlePointerUp(e: PointerEvent): void {
   }
   if (lassoActive) {
     lassoActive = false
-    lassoGfx.clear()
+    clearLassoGfx()
     if (lassoPts.length >= 6) selectByLasso(lassoPts)
     lassoPts = []
     return
@@ -4313,7 +4588,7 @@ function abortGestures(): void {
   }
   sealPendingSplitOp() // une découpe matérialisée reste un pas d'undo
   lassoActive = false
-  lassoGfx.clear()
+  clearLassoGfx()
   gesturePointer = -1
   endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
 }
@@ -4399,9 +4674,8 @@ function retessVisible(): void {
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
       s.mesh.destroy()
-      s.mesh = meshFromGeo(geo, s.color, s.order)
+      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-      if (selected.has(s)) s.mesh.alpha = 0.55
       stack.meshHostFor(s.layerId).addChild(s.mesh)
       layoutStroke(s)
       s.tessAtZoom = camera.zoom
@@ -5742,6 +6016,39 @@ window.addEventListener('keyup', (e) => {
    * (leçon n°64). `saboter = 1` noircit l'encre des thèmes sombres : la
    * vérification doit alors crier. */
   themes: (saboter?: number) => themesSelfTest(saboter),
+  /** Bascule les DEUX intensités de teinte de sélection (vague 6 T1) —
+   * l'arbitrage laissé à Reda au gate. La sélection VIVANTE est repeinte
+   * aussitôt : sans ça, il faudrait la refaire pour voir la différence, et
+   * comparer deux réglages de mémoire n'est pas comparer. */
+  teinte: (mode?: 'discret' | 'franc') => {
+    if (mode && mode !== selTintMode) {
+      selTintMode = mode
+      for (const s of selected) {
+        if (s.erase) continue
+        s.selTint = selectionTint(s.color)
+        repaintStroke(s)
+      }
+      // Les aperçus de découpe portent la teinte dans la COULEUR de leurs
+      // tronçons : seule une reconstruction les met à jour (elle est déjà
+      // budgétée — un parent par frame — et n'a pas d'autre déclencheur).
+      for (const v of previewSplits.values()) v.zoom = 0
+      camera.dirty = true
+    }
+    return { mode: selTintMode, melange: SEL_TINT_MIX[selTintMode], teintes: SEL_TINT_MIX }
+  },
+  /**
+   * Auto-test de la TEINTE DE SÉLECTION (vague 6 T1) : sur tout le cube RVB
+   * échantillonné, plus les pastilles de la palette et les couleurs de semis,
+   * la teinte doit déplacer la zone d'au moins `dMax` et `dLum` — SUR LES DEUX
+   * FONDS, clair et sombre. C'est la preuve du plancher : une encre ne peut pas
+   * être proche des deux accents à la fois.
+   *
+   * `saboter = 1` rejoue l'ANCIENNE règle (même couleur, alpha × 0,45) : le
+   * pire cas doit alors s'effondrer, sinon la sonde ne regarde pas le bon
+   * endroit (leçon n°75, temps 1 — sans la contre-preuve, « conforme » ne
+   * qualifie que le silence).
+   */
+  teinteSel: (saboter = 0) => teinteSelSelfTest(saboter),
   /** Auto-test de la règle d'appartenance du lasso : non nulle ≡ pair-impair
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */

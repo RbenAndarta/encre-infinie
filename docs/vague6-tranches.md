@@ -95,8 +95,8 @@ réalité **une commande d'UI posée sur une primitive déjà écrite et déjà 
 
 | # | Tranche | Contenu | Statut |
 |---|---|---|---|
-| 1 | **Teinte de sélection VISIBLE** (LE prérequis) | Le défaut mesuré de la leçon n°67 : `s.mesh.alpha = 0.55` (`main.ts:542`) rend **251/255 sur de l'encre opaque** dans le chemin chunké — une sélection invisible est indistinguable d'une sélection ratée, et c'est la condition pour que Reda puisse juger les 20 tranches suivantes. Remplacer l'atténuation par une **teinte additive/soustractive qui se voit sur n'importe quelle encre** (l'atténuation d'alpha ne peut rien faire d'un pixel déjà opaque sur fond clair — c'est structurel, pas un dosage). Deux instruments à ne pas oublier : le chemin mesh doit EXIGER sa cible (compteur `depthMeshes`, leçon n°63 — un mono-calque sans gomme reste en chemin direct sans depth buffer), et la preuve se prend **après un aller-retour de zoom** (leçon n°66, recuisson LOD). Deux valeurs à exposer pour l'arbitrage de Reda (discret / franc) | à faire |
-| 2 | **Assainir le chemin PARTAGÉ lasso + cutter** | Trois dettes mesurées qui touchent le code que le lasso et la lame se partagent, donc à payer AVANT de rouvrir l'un ou l'autre : (a) la **frontière reconstruite à chaque frame** — 0,15 à 0,5 ms/frame tant qu'une sélection vit, sans mémo de repère écran ; (b) **`segLineCrossings` alloue et trie par segment** ; (c) **VÉRIFIER la fermeture de la fuite du garde anti-redécoupe** (leçon n°62 : à 100 000 traits, caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux) — la découpe différée est censée l'avoir fermée STRUCTURELLEMENT depuis le 2026-07-27, mais **ça n'a jamais été remesuré**. Si le compte n'est pas 0, c'est ici que ça se corrige, pas dans une tranche d'UI plus loin | à faire |
+| 1 | **Teinte de sélection VISIBLE** (LE prérequis) | Le défaut mesuré de la leçon n°67 : `s.mesh.alpha = 0.55` (`main.ts:542`) rend **251/255 sur de l'encre opaque** dans le chemin chunké — une sélection invisible est indistinguable d'une sélection ratée, et c'est la condition pour que Reda puisse juger les 20 tranches suivantes. Remplacer l'atténuation par une **teinte additive/soustractive qui se voit sur n'importe quelle encre** (l'atténuation d'alpha ne peut rien faire d'un pixel déjà opaque sur fond clair — c'est structurel, pas un dosage). Deux instruments à ne pas oublier : le chemin mesh doit EXIGER sa cible (compteur `depthMeshes`, leçon n°63 — un mono-calque sans gomme reste en chemin direct sans depth buffer), et la preuve se prend **après un aller-retour de zoom** (leçon n°66, recuisson LOD). Deux valeurs à exposer pour l'arbitrage de Reda (discret / franc) | **livrée (banc vert, à gater)** — la teinte est désormais une COULEUR (mélange vers l'accent bleu le plus loin en luminance), portée par un champ `selTint` que la cuisson ET la recuisson lisent. Écart mesuré sur la zone : 0,9-2,1/255 → **125 à 159/255** en direct, 8-121 → 125-159 en composite, **identique après aller-retour de zoom** (il retombait à 0 avant) ; retour au repos à 0,0/255. Plancher prouvé sur 1 808 cas du cube RVB (`__encre.teinteSel()`, pire cas opaque 41/255 en discret, 66 en franc) avec contre-preuve à 0,0. Deux intensités par `__encre.teinte()` / `?teinte=discret` |
+| 2 | **Assainir le chemin PARTAGÉ lasso + cutter** | Trois dettes mesurées qui touchent le code que le lasso et la lame se partagent, donc à payer AVANT de rouvrir l'un ou l'autre : (a) la **frontière reconstruite à chaque frame** — 0,15 à 0,5 ms/frame tant qu'une sélection vit, sans mémo de repère écran ; (b) **`segLineCrossings` alloue et trie par segment** ; (c) **VÉRIFIER la fermeture de la fuite du garde anti-redécoupe** (leçon n°62 : à 100 000 traits, caméra épinglée, rejouer le même lasso créait 62 puis 36 morceaux) — la découpe différée est censée l'avoir fermée STRUCTURELLEMENT depuis le 2026-07-27, mais **ça n'a jamais été remesuré**. Si le compte n'est pas 0, c'est ici que ça se corrige, pas dans une tranche d'UI plus loin | **(a) et (b) livrées (banc vert, à gater) ; (c) MESURÉE et OUVERTE** — (a) frontière mémoïsée par repère écran, tout passe par `clearLassoGfx()` : surcoût par frame d'une sélection vivante **0,243 → 0,071 ms** caméra immobile, et **inchangé en pan** (0,237 → 0,244), ce qui est la contre-preuve du mémo ; (b) `segPolyCrossings` n'alloue plus (tampon `segTs` + insertion triée) — découpe **bit-identique**, relâché 3,3-7 ms → 2,9-9 ms à 100 000 traits, soit dans le bruit du rasterizer logiciel du banc ; (c) **la fuite n'est PAS fermée : 39 puis 20 puis 11 morceaux**, identiques avant/après le diff. Mécanisme et remède proposé dans `docs/tests-vague6.md` § tranche 2 — c'est une tranche à part, à insérer avant la 10 |
 | 3 | **Clic = ce trait sélectionné + Select Behind** | Démerge du commit `edac9ea` de `outil-cutter` (`main.ts:1980`), déjà testé par Reda. **Prérequis de gestes de tout le reste de la vague** (comparatif §1.7) : sans lui, on ne récupère pas un morceau après une coupe, et l'ordre des branches du `pointerdown` (la branche `cut` précède celle du lasso, seule à porter le hit-test de la boîte) reste le nœud qui force à changer d'outil pour manipuler un résultat. **Select Behind (⌘clic cyclique dans la pile) livré DANS LA MÊME TRANCHE, jamais après** : sur canvas dense un clic qui ne descend pas se trompe une fois sur deux, et une pile invisible est un état sans sortie | à faire |
 
 ### Bloc B — Les modes et les ensembles (4-9)
@@ -151,22 +151,35 @@ Chacun est un obstacle NOMMÉ avec son chiffre, pas une inquiétude. Un mur ne
 s'enjambe pas en cours de tranche : ou il se paie explicitement, ou la tranche
 rétrécit et la divergence s'écrit.
 
-1. **L'alpha ne peut pas teinter un pixel opaque** (leçon n°67, tranche 1).
-   0,45 → **251/255**. Ce n'est pas un dosage mal réglé, c'est une impossibilité
-   structurelle : atténuer l'alpha d'un mesh déjà opaque sur fond clair ne
-   déplace presque rien. Il faut changer d'opération (teinte additive ou
-   soustractive), pas changer la valeur.
-2. **Le chemin mesh n'a pas toujours de depth buffer** (leçon n°63). Un document
-   mono-calque SANS gomme reste en chemin direct, dont le backbuffer n'a pas de
-   depth : toute signalétique montée sur `aDepth` y est ignorée en SILENCE, et un
-   trait mis en aperçu repasse devant les traits qui le recouvrent
-   (`28,28,30` → `46,146,69`, mesuré). Toute tranche qui touche au rendu de la
-   sélection doit EXIGER sa cible par un compteur, pas l'espérer.
-3. **Une preuve de géométrie n'est valide qu'après un aller-retour de zoom**
-   (leçon n°66). Il existe DEUX constructeurs d'options de tessellation
-   (`tessOptionsFor` et le callback de recuisson LOD) : un drapeau posé dans le
-   premier seul se défait tout seul à la première recuisson. La liste des sites
-   s'établit par `grep tessellateStroke(`, jamais de mémoire.
+1. **PAYÉ en tranche 1 — l'alpha ne peut pas teinter un pixel opaque**
+   (leçon n°67). 0,45 → **251/255**. Le diagnostic était juste, la cause l'était
+   à moitié : mesurée sur la base, l'atténuation échoue pour DEUX raisons
+   distinctes, dans deux modes différents. En chemin DIRECT le backbuffer n'a pas
+   de depth buffer, donc rien ne rejette les auto-recouvrements du ruban (quads
+   + un disque à chaque point, ~9 primitives par pixel) : l'alpha atténué se
+   RE-SATURE, 1 − 0,55⁹ ≈ 0,995 — mesuré 0,9 à 2,1/255 sur les trois encres
+   opaques. En COMPOSITE l'atténuation agit (121/255 sur du noir) mais ne peut
+   rien sur une encre CLAIRE posée sur du papier clair, parce qu'atténuer c'est
+   aller vers le fond : 8/255 sur du blanc. Remède livré : changer d'OPÉRATION —
+   une couleur, pas une opacité.
+2. **PAYÉ en tranche 1, autrement que prévu — le chemin mesh n'a pas toujours de
+   depth buffer** (leçon n°63). Un document mono-calque SANS gomme reste en
+   chemin direct, dont le backbuffer n'a pas de depth : toute signalétique montée
+   sur `aDepth` y est ignorée en SILENCE. La tranche 1 n'a donc PAS ajouté de
+   compteur `depthMeshes` : sa teinte est une couleur par sommet (chunks) ou par
+   texture (mesh), qui n'exige aucune ressource du render target. Ce qui remplace
+   le compteur, c'est la MESURE dans le mode le plus pauvre — le chemin direct
+   mono-calque est celui où la teinte a été prouvée d'abord (125 à 159/255), et
+   forcer le composite y aurait coûté ~210 Mo pour rien.
+3. **PAYÉ en tranche 1 — une preuve n'est valide qu'après un aller-retour de
+   zoom** (leçon n°66). Le mur était plus large que la géométrie : il vaut aussi
+   pour la COULEUR. Il existe DEUX sites qui cuisent une couleur
+   (`ChunkField.add` et le pas de recuisson), et l'ancienne teinte n'était posée
+   par aucun des deux — elle repeignait le slot déjà cuit. Mesuré : elle
+   s'effaçait TOUTE SEULE au premier changement de zoom, écart ramené à **0/255**
+   sur les quatre encres du banc. Défaut pré-existant, jamais signalé, invisible
+   à tout banc qui ne rezoome pas. Remède : la couleur de rendu vit sur le trait
+   (`selTint`), les deux sites la lisent.
 4. **Trancher du translucide ouvre une couture** (leçon n°68, tranche 21).
    **1 264 px contre 155.** Trois variantes écrites et mesurées, aucune ne
    referme : projeter (1 265), omettre les disques traversants (2 701), projeter
@@ -198,10 +211,15 @@ rétrécit et la divergence s'écrit.
     porte le hit-test de la boîte : manipuler un résultat de coupe exige
     aujourd'hui de changer d'outil. C'est l'ordre des branches qu'il faut
     reprendre en tranche 3, pas ajouter un cas de plus.
-12. **Le garde anti-redécoupe FUYAIT sur document dense** (leçon n°62) : à
+12. **Le garde anti-redécoupe FUIT sur document dense** (leçon n°62) : à
     100 000 traits, rejouer le même lasso créait 62 puis 36 morceaux. La découpe
-    différée est censée l'avoir fermé structurellement — **jamais remesuré**
-    (tranche 2). Tant que le compte n'est pas 0, c'est une hypothèse.
+    différée était censée l'avoir fermé structurellement. **REMESURÉ en tranche 2
+    (2026-07-30) : elle ne l'a pas fermé.** 39 morceaux à la passe 1 (légitime),
+    puis **20, puis 11**, dès lors que chaque passe est MATÉRIALISÉE par un vrai
+    geste — c'est-à-dire le cas réel. Ce qu'elle a supprimé, c'est
+    l'accumulation du lasso SEUL, qui ne mute plus rien : la moitié qui ne
+    coûtait rien. Le mur reste debout, avec son chiffre à jour, et il précède
+    désormais les Ciseaux (tranche 10), qui appelleront la même primitive.
 
 ## Ordre : pourquoi celui-là
 

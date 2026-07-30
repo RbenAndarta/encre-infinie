@@ -306,7 +306,12 @@ export class ChunkField {
     this.topCache.set(key, entry)
     const slot = entry.chunk.append(
       this.convert(s, geo, entry),
-      s.erase ? 0 : packColor(s.color, s.alpha),
+      // `selTint ?? color` : la couleur de RENDU, teinte de sélection comprise.
+      // Elle se lit ici ET à la recuisson (`bakeStep`) — les deux seuls sites
+      // qui cuisent une couleur. Posée dans un seul des deux, elle se défaisait
+      // au premier changement de zoom (leçon n°66, le piège des deux
+      // constructeurs d'options, rejoué sur la couleur).
+      s.erase ? 0 : packColor(s.selTint ?? s.color, s.alpha),
       Chunk.depthFor(s.order),
       fade ? performance.now() / 1000 : 0,
     )
@@ -639,7 +644,11 @@ export class ChunkField {
       }
       const slot = f.chunk.append(
         this.convert(s, geo, f),
-        s.erase ? 0 : packColor(s.color, s.alpha),
+        // Second — et dernier — site qui cuit une couleur : la RECUISSON.
+        // Même expression qu'à l'`add`, sinon la teinte de sélection s'y perd
+        // (mesuré avant ce diff : écart ramené à 0/255 sur les quatre encres
+        // du banc après un simple aller-retour de zoom).
+        s.erase ? 0 : packColor(s.selTint ?? s.color, s.alpha),
         Chunk.depthFor(s.order),
         job.births.get(id) ?? 0,
       )
