@@ -9,6 +9,37 @@
  * offset par l'appelant).
  */
 
+/**
+ * LE VIEWPORT PENCHÉ, exprimé en MONDE (T23).
+ *
+ * `viewWorldBounds` rend l'AABB de ce quadrilatère, et cette AABB attrape
+ * jusqu'à **×1,9 d'items de plus à 45°** — tous hors écran (mesuré à 100 000
+ * traits : 2 443 items à 0°, 4 806 à 45°, dont 2 576 seulement sont dans le
+ * quad). Le surcoût CPU n'est pas le problème ; ce qui l'est, c'est que la
+ * DÉCISION de densité (`MAX_MOUNTED`) se prend sur ce compte-là et bascule le
+ * moteur en champ lointain pour un canevas simplement penché.
+ *
+ * D'où ce quad, que l'index consomme comme un filtre de plus : deux axes de
+ * SÉPARATION supplémentaires, ceux du viewport — les deux axes du monde étant
+ * déjà faits par le test de bbox. `null` = canevas droit, et rien de tout ceci
+ * ne s'exécute.
+ *
+ * `u` et `v` sont les axes ÉCRAN vus depuis le monde ; `hu`/`hv` leurs
+ * demi-longueurs en unités MONDE. Un point est à l'écran ssi ses projections
+ * sur u et v tiennent dans hu et hv — ce qui est exactement la définition de
+ * `worldToScreen`, écrite dans l'autre sens.
+ */
+export interface ViewQuad {
+  cx: number
+  cy: number
+  ux: number
+  uy: number
+  vx: number
+  vy: number
+  hu: number
+  hv: number
+}
+
 const SMOOTH_TAU_MS = 90
 const MIN_ZOOM = 1e-9
 const MAX_ZOOM = 1e15
@@ -44,6 +75,48 @@ export class Camera {
   viewW: number
   viewH: number
   /**
+   * ROTATION DU CANEVAS (T22) — LE MODÈLE, en une ligne :
+   *
+   *   monde → écran = translation(centre de la fenêtre) ∘ rotation(angle)
+   *                   ∘ échelle(zoom) ∘ translation(−caméra)
+   *   écran → monde = son inverse EXACT.
+   *
+   * L'angle tourne la PROJECTION, pas le monde : le document ne bouge pas,
+   * c'est la fenêtre qui le regarde de travers. Trois conséquences, et chacune
+   * ferme une question qu'on se poserait sinon à chaque site :
+   *
+   *  1. **Le rebasage d'origine flottante ne le voit pas.** Il translate le
+   *     monde et la caméra du MÊME `d`, et
+   *     `C + R·z·((w − d) − (c − d)) = C + R·z·(w − c)` : une rotation commute
+   *     avec une translation commune. `rebaseIfNeeded` reste donc mot pour mot
+   *     celui d'avant la tranche, et l'origine flottante ne tourne pas.
+   *  2. **Les grandeurs MONDE ne bougent pas d'un bit** — bboxes de traits,
+   *     index spatial, bornes de chunk, cellules : elles vivent dans le
+   *     référentiel qui ne tourne pas. C'est l'ÉCRAN qui devient un
+   *     quadrilatère penché EN MONDE, et c'est tout le sujet du culling (T23).
+   *  3. **Une longueur reste une longueur.** Un rayon en px écran divisé par le
+   *     zoom est toujours un rayon monde : une rotation conserve les distances.
+   *     Seuls les VECTEURS (deltas de pan, de glissement) traversent R⁻¹.
+   *
+   * `angle` est en RADIANS et ne s'écrit que par `setAngle`, qui tient
+   * `cosA`/`sinA` d'accord — deux membres d'une même grandeur, jamais un cache
+   * qu'un appelant pourrait oublier de rafraîchir (leçon n°50 : une unité, un
+   * référentiel, et ici une seule porte d'écriture).
+   *
+   * À angle 0 exactement, `cos = 1` et `sin = 0` : `u·1` et `u·0` sont exacts
+   * en IEEE 754 et l'ajout d'un ±0 est neutre, si bien que chaque formule
+   * tournée retombe AU BIT sur l'expression d'avant la tranche. Vérifié, pas
+   * supposé : 16 formes × 400 000 tirages couvrant le zoom de 1e−9 à 1e15,
+   * **0 écart**, contre-preuve armée à 1e−9 rad où les 16 bougent. Le seul
+   * résidu connu est le SIGNE d'un zéro sur un tirage entièrement en −0, que
+   * le domaine réel ne produit pas (`a − a` rend +0 pour tout `a` fini) — sauf
+   * là où ces octets sont STOCKÉS, et ce site-là court-circuite explicitement
+   * (cf. la dérotation à la finalisation d'un trait, main.ts).
+   */
+  angle = 0
+  cosA = 1
+  sinA = 0
+  /**
    * Vitesse de la glisse d'inertie, en px ÉCRAN par ms, MÊME repère et MÊME
    * signe que les deltas de `panDirect` (leçon n°50 : jamais de vitesse en
    * unités monde — un rebasage d'origine ou un zoom en vol la fausseraient).
@@ -63,17 +136,63 @@ export class Camera {
     this.dirty = true
   }
 
+  /**
+   * L'UNIQUE porte d'écriture de l'angle. Tout `angle` non nul doit passer par
+   * ici, sans quoi `cosA`/`sinA` mentiraient sur toute la frame.
+   *
+   * Aucune normalisation modulo 2π ici, et c'est délibéré : `Math.cos(2π)` ne
+   * rend pas 1 au bit (ni `Math.sin(2π)` un 0), donc « revenir à 0 » doit être
+   * un `setAngle(0)` LITTÉRAL et pas un tour complet accumulé. Le geste (T24)
+   * portera cette responsabilité, avec sa pastille de retour à 0°.
+   */
+  setAngle(rad: number): void {
+    if (this.angle === rad) return
+    this.angle = rad
+    this.cosA = Math.cos(rad)
+    this.sinA = Math.sin(rad)
+    this.dirty = true
+  }
+
   screenToWorld(px: number, py: number): [number, number] {
+    const ax = px - this.viewW / 2
+    const ay = py - this.viewH / 2
     return [
-      this.x + (px - this.viewW / 2) / this.zoom,
-      this.y + (py - this.viewH / 2) / this.zoom,
+      this.x + (ax * this.cosA + ay * this.sinA) / this.zoom,
+      this.y + (ay * this.cosA - ax * this.sinA) / this.zoom,
+    ]
+  }
+
+  /**
+   * MONDE → ÉCRAN, une composante à la fois. Deux fonctions scalaires plutôt
+   * qu'un couple alloué : le layout des chunks les appelle par entrée et par
+   * frame, et une allocation par appel serait de la pression GC dans le chemin
+   * chaud. C'est l'inverse EXACT de `screenToWorld`.
+   */
+  worldToScreenX(wx: number, wy: number): number {
+    return (wx - this.x) * this.zoom * this.cosA - (wy - this.y) * this.zoom * this.sinA + this.viewW / 2
+  }
+
+  worldToScreenY(wx: number, wy: number): number {
+    return (wx - this.x) * this.zoom * this.sinA + (wy - this.y) * this.zoom * this.cosA + this.viewH / 2
+  }
+
+  /**
+   * Un VECTEUR écran (delta de glissement) en vecteur monde : R⁻¹ puis /zoom,
+   * sans le centre de la fenêtre — un déplacement n'a pas d'origine. C'est ce
+   * qui fait qu'à l'écran, tirer vers la droite déplace l'encre vers la droite
+   * quel que soit l'angle du canevas.
+   */
+  screenVecToWorld(dxPx: number, dyPx: number): [number, number] {
+    return [
+      (dxPx * this.cosA + dyPx * this.sinA) / this.zoom,
+      (dyPx * this.cosA - dxPx * this.sinA) / this.zoom,
     ]
   }
 
   /** Pan en pixels écran, appliqué à la cible (glisse via le lissage). */
   panBy(dxPx: number, dyPx: number): void {
-    this.tx += dxPx / this.tzoom
-    this.ty += dyPx / this.tzoom
+    this.tx += (dxPx * this.cosA + dyPx * this.sinA) / this.tzoom
+    this.ty += (dyPx * this.cosA - dxPx * this.sinA) / this.tzoom
   }
 
   /** Pan 1:1 (drag) : cible ET valeur rendue. */
@@ -86,8 +205,13 @@ export class Camera {
 
   /** Zoom ×f vers un point écran, appliqué à la cible (glisse via le lissage). */
   zoomAt(px: number, py: number, f: number): void {
-    const ax = px - this.viewW / 2
-    const ay = py - this.viewH / 2
+    // L'ancre est le point écran ramené dans les axes du MONDE (R⁻¹) : c'est
+    // dans ce repère que vivent `tx`/`ty`, et c'est la seule façon que le point
+    // sous le curseur reste sous le curseur quand le canevas est de travers.
+    const dx = px - this.viewW / 2
+    const dy = py - this.viewH / 2
+    const ax = dx * this.cosA + dy * this.sinA
+    const ay = dy * this.cosA - dx * this.sinA
     const wx = this.tx + ax / this.tzoom
     const wy = this.ty + ay / this.tzoom
     let nz = this.tzoom * f
@@ -153,9 +277,93 @@ export class Camera {
     const dispoW = this.viewW - 2 * marginPx
     const dispoH = this.viewH - 2 * marginPx
     if (w <= 0 || h <= 0 || dispoW <= 0 || dispoH <= 0) return
+    // Sous rotation, le rectangle arrive à l'écran PENCHÉ : ce qu'il faut faire
+    // tenir dans la fenêtre est l'étendue de son quad, pas ses côtés. À angle 0
+    // les deux valent `w` et `h` au bit (`|w·1| + |h·0|`), donc le cadrage
+    // validé ne bouge pas.
+    const ew = Math.abs(w * this.cosA) + Math.abs(h * this.sinA)
+    const eh = Math.abs(w * this.sinA) + Math.abs(h * this.cosA)
     // px écran / unité monde = un zoom, par définition de `screenToWorld`.
-    const z = Math.min(dispoW / w, dispoH / h)
+    const z = Math.min(dispoW / ew, dispoH / eh)
     this.tzoom = z < MIN_ZOOM ? MIN_ZOOM : z > MAX_ZOOM ? MAX_ZOOM : z
+  }
+
+  /**
+   * Le rectangle MONDE qui couvre la fenêtre, marge en unités MONDE (l'unité
+   * qu'emploient déjà les appelants). Un seul endroit dérive cette grandeur,
+   * parce qu'elle est le point d'entrée de TOUT le culling — chunks, tuiles,
+   * candidats d'accrochage, remplissage de calque.
+   *
+   * À angle 0 : COURT-CIRCUIT, les quatre expressions d'avant mot pour mot.
+   * Sous rotation la fenêtre est un quadrilatère penché en monde et on rend
+   * l'AABB de ses quatre coins — **×2,03 de surface à 45°**, mesuré, ce qui est
+   * exactement le mur n°6. Cette AABB reste la porte d'entrée de l'index
+   * (c'est elle qui descend l'arbre), mais elle ne suffit plus à décider ce
+   * qui est visible : `viewQuad` la raffine là où ça compte.
+   */
+  viewWorldBounds(marginWorld = 0): [number, number, number, number] {
+    const hw = this.viewW / 2 / this.zoom
+    const hh = this.viewH / 2 / this.zoom
+    if (this.angle === 0) {
+      return [this.x - hw - marginWorld, this.y - hh - marginWorld, this.x + hw + marginWorld, this.y + hh + marginWorld]
+    }
+    // Demi-étendues de l'AABB du quad : la projection des deux demi-axes de la
+    // fenêtre sur chaque axe du monde, en valeur absolue.
+    const ca = Math.abs(this.cosA)
+    const sa = Math.abs(this.sinA)
+    const ex = hw * ca + hh * sa + marginWorld
+    const ey = hw * sa + hh * ca + marginWorld
+    return [this.x - ex, this.y - ey, this.x + ex, this.y + ey]
+  }
+
+  /**
+   * Le viewport comme QUADRILATÈRE, pour raffiner ce que `viewWorldBounds`
+   * sur-requête (T23). Rend `null` à angle 0 — l'AABB est alors exacte, et un
+   * filtre qui ne filtre rien ne doit pas exister : c'est ce `null` qui rend
+   * le chemin d'avant la tranche littéralement inchangé, plutôt qu'un test qui
+   * répondrait toujours vrai.
+   */
+  viewQuad(marginWorld = 0): ViewQuad | null {
+    if (this.angle === 0) return null
+    return {
+      cx: this.x,
+      cy: this.y,
+      ux: this.cosA,
+      uy: -this.sinA,
+      vx: this.sinA,
+      vy: this.cosA,
+      hu: this.viewW / 2 / this.zoom + marginWorld,
+      hv: this.viewH / 2 / this.zoom + marginWorld,
+    }
+  }
+
+  /**
+   * Le trajet inverse : le rectangle ÉCRAN qui englobe un rectangle MONDE.
+   *
+   * Deux coins opposés suffisaient tant que la projection était monotone en x
+   * comme en y ; dès qu'elle tourne, ce sont les DEUX AUTRES coins qui
+   * dépassent. On prend donc les quatre. À angle 0, `Math.min` de deux valeurs
+   * ordonnées rend la plus petite au bit, donc le cadrage d'avant.
+   *
+   * `ChunkField.layout` répète ce calcul à la main plutôt que d'appeler ceci :
+   * il tourne par entrée et par frame, et une allocation par appel y serait de
+   * la pression GC dans le chemin chaud. Deux écritures, une seule règle.
+   */
+  worldRectToScreen(x0: number, y0: number, x1: number, y1: number): [number, number, number, number] {
+    const ax = this.worldToScreenX(x0, y0)
+    const bx = this.worldToScreenX(x1, y0)
+    const cx = this.worldToScreenX(x1, y1)
+    const dx = this.worldToScreenX(x0, y1)
+    const ay = this.worldToScreenY(x0, y0)
+    const by = this.worldToScreenY(x1, y0)
+    const cy = this.worldToScreenY(x1, y1)
+    const dy = this.worldToScreenY(x0, y1)
+    return [
+      Math.min(ax, bx, cx, dx),
+      Math.min(ay, by, cy, dy),
+      Math.max(ax, bx, cx, dx),
+      Math.max(ay, by, cy, dy),
+    ]
   }
 
   /** Interpolation exponentielle vers la cible. À appeler chaque frame. */
@@ -213,6 +421,11 @@ export class Camera {
    * Origine flottante : si le centre s'éloigne trop (en px écran cumulés),
    * ramène la caméra à 0 et retourne l'offset à soustraire de toutes les
    * origines de traits. Sinon retourne null.
+   *
+   * L'ANGLE N'Y PARAÎT PAS, et c'est une propriété, pas un oubli : le rebasage
+   * translate le monde et la caméra du même offset, et la rotation commute avec
+   * une translation commune (cf. la doctrine en tête de classe). Un rebasage
+   * sous canevas tourné rend donc exactement la même image.
    */
   rebaseIfNeeded(): { dx: number; dy: number } | null {
     const m = Math.max(Math.abs(this.x), Math.abs(this.y), Math.abs(this.tx), Math.abs(this.ty))

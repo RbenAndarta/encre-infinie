@@ -742,11 +742,16 @@ function layoutStroke(s: StrokeRec): void {
     return
   }
   const sc = camera.zoom / s.drawZoom
-  const sx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-  const sy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  const sx = camera.worldToScreenX(s.originX, s.originY)
+  const sy = camera.worldToScreenY(s.originX, s.originY)
   s.mesh.position.set(sx, sy)
   s.mesh.scale.set(sc)
-  s.mesh.rotation = 0
+  // Les points d'un trait sont dans un repère aligné sur le MONDE (la
+  // dérotation de la finalisation s'en charge) : c'est donc ici, et une seule
+  // fois par trait, que l'angle du canevas s'applique. `= 0` était déjà écrit
+  // en clair pour effacer le reste d'un geste de transformation — la ligne
+  // change de valeur, pas de rôle.
+  s.mesh.rotation = camera.angle
 }
 
 const selected = new Set<StrokeRec>()
@@ -1394,15 +1399,30 @@ let farMode = false
 function refreshVisible(): void {
   epoch++
   const margin = 32 / camera.zoom
-  const wx0 = camera.x - camera.viewW / 2 / camera.zoom - margin
-  const wy0 = camera.y - camera.viewH / 2 / camera.zoom - margin
-  const wx1 = camera.x + camera.viewW / 2 / camera.zoom + margin
-  const wy1 = camera.y + camera.viewH / 2 / camera.zoom + margin
+  // Le rectangle MONDE de la vue est dérivé en UN endroit (T22) : sous rotation
+  // c'est l'AABB du quad penché, jusqu'à ×2 de surface à 45° (mur n°6). Le
+  // filtre par bbox de trait qui suit ne bouge pas — il reçoit juste un
+  // rectangle plus large, donc plus de candidats, jamais moins.
+  const [wx0, wy0, wx1, wy1] = camera.viewWorldBounds(margin)
+  /**
+   * Le viewport PENCHÉ, quand il l'est (T23). L'AABB ci-dessus attrape jusqu'à
+   * ~×1,9 d'items de plus à 45°, tous hors écran, et ce n'est pas leur coût qui
+   * pose problème (mesuré : 0,1 ms) — c'est que `farMode` se décide sur ce
+   * compte. Mesuré à 100 000 traits, même zoom : 2 443 items à 0° contre 4 806
+   * à 45°, dont 2 576 seulement à l'écran ; le seuil de 3 500 était franchi par
+   * les COINS, et le moteur basculait en champ lointain pour un canevas
+   * simplement penché — c'est-à-dire qu'il montrait des tuiles là où il doit
+   * montrer des chunks (leçon n°31 : un rendu approximatif ne s'affiche jamais
+   * à une échelle où son approximation ment).
+   *
+   * `null` à angle 0 : la requête est alors littéralement celle d'avant.
+   */
+  const quad = camera.viewQuad(margin)
   const minWorld = BASE_MIN_PX / camera.zoom
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
   // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
-  farMode = index.count(wx0, wy0, wx1, wy1, 0, MAX_MOUNTED + 1) > MAX_MOUNTED
+  farMode = index.count(wx0, wy0, wx1, wy1, 0, MAX_MOUNTED + 1, quad) > MAX_MOUNTED
   if (!farMode) {
     index.query(wx0, wy0, wx1, wy1, minWorld, (id) => {
       const s = strokes[id]!
@@ -1418,7 +1438,7 @@ function refreshVisible(): void {
         s.queued = true
         mountQueue.push(s)
       }
-    })
+    }, quad)
     // Remplissage dans l'ordre de la pile, DESSUS D'ABORD (pop prend la fin
     // → ids croissants en file = récents montés en premier). Un trait plus
     // ancien arrive ensuite SOUS le récent (depth buffer) : son recouvrement
@@ -1525,10 +1545,11 @@ function layoutMounted(): void {
  * (leçons n°9 et 34), jamais « au prochain layout ». */
 function layoutPreviewOf(s: StrokeRec, host: Container): void {
   host.position.set(
-    (s.originX - camera.x) * camera.zoom + camera.viewW / 2,
-    (s.originY - camera.y) * camera.zoom + camera.viewH / 2,
+    camera.worldToScreenX(s.originX, s.originY),
+    camera.worldToScreenY(s.originX, s.originY),
   )
   host.scale.set(camera.zoom / s.drawZoom)
+  host.rotation = camera.angle
 }
 
 function layoutPreview(): void {
@@ -1987,6 +2008,11 @@ let lassoDrawn: {
   x: number
   y: number
   zoom: number
+  /** L'angle du canevas (T22) est un membre du repère écran au même titre que
+   * le zoom : tourner déplace chaque sommet de la frontière. Sans lui, la
+   * frontière resterait droite sur un canevas penché — un mémo qui fige un état
+   * faux, exactement la leçon n°51. */
+  angle: number
   vw: number
   vh: number
 } | null = null
@@ -3119,10 +3145,7 @@ function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
     }
   })
   if (!trouve) return null
-  return [
-    (bx - camera.x) * camera.zoom + camera.viewW / 2,
-    (by - camera.y) * camera.zoom + camera.viewH / 2,
-  ]
+  return [camera.worldToScreenX(bx, by), camera.worldToScreenY(bx, by)]
 }
 
 function eraseAt(px: number, py: number): void {
@@ -3435,13 +3458,20 @@ function polyRuleSelfTest(cases = 40): string {
 
 /** Polygone de lasso (px ÉCRAN) → repère LOCAL d'un trait (px de dessin). */
 function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
-  const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-  const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+  const osx = camera.worldToScreenX(s.originX, s.originY)
+  const osy = camera.worldToScreenY(s.originX, s.originY)
   const inv = s.drawZoom / camera.zoom
+  // Le repère du trait est aligné sur le MONDE, pas sur l'écran (T22) : sous
+  // canevas tourné, la différence écran passe par R⁻¹ avant l'échelle. À angle
+  // 0 les deux lignes rendent `(poly[i] − osx) * inv` au bit.
+  const c = camera.cosA
+  const sn = camera.sinA
   const out = new Array<number>(poly.length)
   for (let i = 0; i < poly.length; i += 2) {
-    out[i] = (poly[i]! - osx) * inv
-    out[i + 1] = (poly[i + 1]! - osy) * inv
+    const dx = poly[i]! - osx
+    const dy = poly[i + 1]! - osy
+    out[i] = (dx * c + dy * sn) * inv
+    out[i + 1] = (dy * c - dx * sn) * inv
   }
   return out
 }
@@ -3888,13 +3918,21 @@ function selectByLasso(poly: number[]): void {
     //   candidat** (elle coûtait ~96 Mo transitoires par geste). Le repère
     //   local n'est calculé que pour les traits À CHEVAL, qui seuls clippent.
     const sc = camera.zoom / s.drawZoom
-    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    const osx = camera.worldToScreenX(s.originX, s.originY)
+    const osy = camera.worldToScreenY(s.originX, s.originY)
+    // Les points sont dans le repère MONDE du trait : leur projection à l'écran
+    // porte l'angle du canevas (T22). `sc * (…)` au lieu de `… * sc` ne change
+    // rien au bit — la multiplication est commutative — et évite d'écrire deux
+    // fois l'échelle.
+    const c = camera.cosA
+    const sn = camera.sinA
     let anyIn = false
     let anyOut = false
     for (let i = 0; i < n; i++) {
-      const px = osx + s.points[i * 3]! * sc
-      const py = osy + s.points[i * 3 + 1]! * sc
+      const lx = s.points[i * 3]!
+      const ly = s.points[i * 3 + 1]!
+      const px = osx + sc * (lx * c - ly * sn)
+      const py = osy + sc * (lx * sn + ly * c)
       if (px < polyX0 || px > polyX1 || py < polyY0 || py > polyY1) anyOut = true
       else if (pointInPoly(px, py, poly)) anyIn = true
       else anyOut = true
@@ -4457,15 +4495,19 @@ function performCut(line: number[]): void {
     // croisement possible. C'est une implication, pas une heuristique — même
     // précaution de coût que le lasso, ce balayage voit tous les candidats.
     const sc = camera.zoom / s.drawZoom
-    const osx = (s.originX - camera.x) * camera.zoom + camera.viewW / 2
-    const osy = (s.originY - camera.y) * camera.zoom + camera.viewH / 2
+    const osx = camera.worldToScreenX(s.originX, s.originY)
+    const osy = camera.worldToScreenY(s.originX, s.originY)
+    const c = camera.cosA
+    const sn = camera.sinA
     let bx0 = Infinity
     let by0 = Infinity
     let bx1 = -Infinity
     let by1 = -Infinity
     for (let i = 0; i < n; i++) {
-      const px = osx + s.points[i * 3]! * sc
-      const py = osy + s.points[i * 3 + 1]! * sc
+      const lx = s.points[i * 3]!
+      const ly = s.points[i * 3 + 1]!
+      const px = osx + sc * (lx * c - ly * sn)
+      const py = osy + sc * (lx * sn + ly * c)
       if (px < bx0) bx0 = px
       if (px > bx1) bx1 = px
       if (py < by0) by0 = py
@@ -6321,8 +6363,8 @@ function selectionnerMeme(attr: AttrMeme): void {
 function cheminVersEcran(w: number[]): number[] {
   const out = new Array<number>(w.length)
   for (let i = 0; i < w.length; i += 2) {
-    out[i] = (w[i]! - camera.x) * camera.zoom + camera.viewW / 2
-    out[i + 1] = (w[i + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+    out[i] = camera.worldToScreenX(w[i]!, w[i + 1]!)
+    out[i + 1] = camera.worldToScreenY(w[i]!, w[i + 1]!)
   }
   return out
 }
@@ -6354,8 +6396,8 @@ function appliquerChemin(w: number[], ouvert: boolean): void {
 /** Distance ÉCRAN de la pointe à un sommet du chemin (monde → écran une fois,
  * deux soustractions) — le seul calcul du survol. */
 function distanceAuNoeud(w: number[], i: number, px: number, py: number): number {
-  const sx = (w[i]! - camera.x) * camera.zoom + camera.viewW / 2
-  const sy = (w[i + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+  const sx = camera.worldToScreenX(w[i]!, w[i + 1]!)
+  const sy = camera.worldToScreenY(w[i]!, w[i + 1]!)
   return Math.hypot(px - sx, py - sy)
 }
 
@@ -6874,15 +6916,8 @@ function ouvrirSnapBoite(): void {
   // BLEU — les bords et les centres des autres traits du calque actif.
   const refX = (b[0] + b[2]) / 2
   const refY = (b[1] + b[3]) / 2
-  const demiW = camera.viewW / 2 / camera.zoom
-  const demiH = camera.viewH / 2 / camera.zoom
-  const cur = index.queryStart(
-    camera.x - demiW,
-    camera.y - demiH,
-    camera.x + demiW,
-    camera.y + demiH,
-    0,
-  )
+  const [vx0, vy0, vx1, vy1] = camera.viewWorldBounds()
+  const cur = index.queryStart(vx0, vy0, vx1, vy1, 0)
   let vus = 0
   index.queryStep(cur, SNAP_SCAN_MAX, (id) => {
     const s = strokes[id]!
@@ -7152,9 +7187,10 @@ function nudgeSelection(dxs: number, dys: number): void {
   }
   // px ÉCRAN → px MONDE au zoom COURANT : `moveStrokes` translate `originX/Y`,
   // qui sont en monde. Exactement les deux membres du glissement
-  // (`(e.clientX - moveLastX) / camera.zoom`) — leçon n°50.
-  const dx = dxs / camera.zoom
-  const dy = dys / camera.zoom
+  // (`(e.clientX - moveLastX) / camera.zoom`) — leçon n°50. Sous canevas tourné
+  // le vecteur traverse R⁻¹ d'abord (T22) : une flèche « droite » pousse
+  // l'encre vers la droite DE L'ÉCRAN, qui est le seul repère que la main voit.
+  const [dx, dy] = camera.screenVecToWorld(dxs, dys)
   nudgeTotalX += dx
   nudgeTotalY += dy
   moveStrokes(nudgeIds, dx, dy, false) // tuiles invalidées une fois, à la clôture
@@ -7541,9 +7577,13 @@ function pointBoite(x: number, y: number, b: [number, number, number, number]): 
 function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
   if (!s.mesh) return
   const [wox, woy] = xformPoint(s.originX, s.originY, tf)
-  const px = (wox - camera.x) * camera.zoom + camera.viewW / 2
-  const py = (woy - camera.y) * camera.zoom + camera.viewH / 2
+  const px = camera.worldToScreenX(wox, woy)
+  const py = camera.worldToScreenY(wox, woy)
   const k = camera.zoom / s.drawZoom
+  // L'angle du canevas se COMPOSE avec celui du geste, il ne s'y substitue pas :
+  // R(caméra)·R(θ) = R(caméra + θ). À angle 0 la somme rend `tf.theta` au bit,
+  // donc le geste validé en 3E reste littéralement le même calcul.
+  const theta = camera.angle + tf.theta
   /**
    * BOÎTE INCLINÉE + échelle NON UNIFORME (T17) = la seule combinaison qui
    * produise un CISAILLEMENT, et la seule qu'un couple rotation+échelle ne sait
@@ -7560,8 +7600,8 @@ function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
   if (tf.phi !== 0 && tf.sx !== tf.sy) {
     const cp = Math.cos(tf.phi)
     const sp = Math.sin(tf.phi)
-    const cs = Math.cos(tf.theta)
-    const sn = Math.sin(tf.theta)
+    const cs = Math.cos(theta)
+    const sn = Math.sin(theta)
     // M = k · R(θ) · R(φ) · diag(sx, sy) · R(−φ)
     const a0 = tf.sx * cp * cp + tf.sy * sp * sp
     const b0 = (tf.sx - tf.sy) * cp * sp
@@ -7577,7 +7617,7 @@ function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
     return
   }
   s.mesh.position.set(px, py)
-  s.mesh.rotation = tf.theta
+  s.mesh.rotation = theta
   s.mesh.scale.set(k * tf.sx, k * tf.sy)
 }
 
@@ -7709,7 +7749,7 @@ function applyTransformOp(tf: XformState): void {
 function handlePositions(b: [number, number, number, number]): Record<XformHandle, [number, number]> {
   const ecran = (wx: number, wy: number): [number, number] => {
     const [x, y] = pointBoite(wx, wy, b)
-    return [(x - camera.x) * camera.zoom + camera.viewW / 2, (y - camera.y) * camera.zoom + camera.viewH / 2]
+    return [camera.worldToScreenX(x, y), camera.worldToScreenY(x, y)]
   }
   const mwx = (b[0] + b[2]) / 2
   const mwy = (b[1] + b[3]) / 2
@@ -7895,8 +7935,11 @@ function showXformAngle(theta: number): void {
   if (deg > 180) deg -= 360 // → (-180, 180]
   showLecture(
     `${deg}°`,
-    (twx - camera.x) * camera.zoom + camera.viewW / 2,
-    (twy - camera.y) * camera.zoom + camera.viewH / 2 - 40,
+    camera.worldToScreenX(twx, twy),
+    // Les 40 px sont un décalage d'ÉCRAN (la bulle se pose au-dessus du haut de
+    // la fenêtre, pas au-dessus du haut de la boîte) : ils restent hors de la
+    // projection, sans quoi la bulle tournerait autour de son ancre.
+    camera.worldToScreenY(twx, twy) - 40,
   )
   // Le champ de la barre (T17) affiche la MÊME grandeur au même instant : deux
   // lectures d'angle qui divergeraient seraient un chiffre invérifiable
@@ -8513,6 +8556,7 @@ function drawSelectionLasso(): void {
     d.x === camera.x &&
     d.y === camera.y &&
     d.zoom === camera.zoom &&
+    d.angle === camera.angle &&
     d.vw === camera.viewW &&
     d.vh === camera.viewH
   ) {
@@ -8539,6 +8583,7 @@ function drawSelectionLasso(): void {
     x: camera.x,
     y: camera.y,
     zoom: camera.zoom,
+    angle: camera.angle,
     vw: camera.viewW,
     vh: camera.viewH,
   }
@@ -8598,8 +8643,8 @@ function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void 
   if (selFeather > 0) {
     dessinerHalo(
       n,
-      (i) => (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2,
-      (i) => (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2,
+      (i) => camera.worldToScreenX(w[i * 2]!, w[i * 2 + 1]!),
+      (i) => camera.worldToScreenY(w[i * 2]!, w[i * 2 + 1]!),
     )
   }
   // Les fourmis MARCHENT : la phase de départ recule quand le temps avance, ce
@@ -8608,10 +8653,10 @@ function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void 
   let phase = (DASH + GAP - (decalage % (DASH + GAP))) % (DASH + GAP)
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n // fermé : le dernier segment revient au premier point
-    const ax = (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2
-    const ay = (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
-    const bx = (w[j * 2]! - camera.x) * camera.zoom + camera.viewW / 2
-    const by = (w[j * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+    const ax = camera.worldToScreenX(w[i * 2]!, w[i * 2 + 1]!)
+    const ay = camera.worldToScreenY(w[i * 2]!, w[i * 2 + 1]!)
+    const bx = camera.worldToScreenX(w[j * 2]!, w[j * 2 + 1]!)
+    const by = camera.worldToScreenY(w[j * 2]!, w[j * 2 + 1]!)
     const dx = bx - ax
     const dy = by - ay
     const len = Math.hypot(dx, dy)
@@ -8652,8 +8697,8 @@ function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void 
  */
 function dessinerChemin(w: number[]): void {
   const n = w.length / 2
-  const sx = (i: number): number => (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2
-  const sy = (i: number): number => (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+  const sx = (i: number): number => camera.worldToScreenX(w[i * 2]!, w[i * 2 + 1]!)
+  const sy = (i: number): number => camera.worldToScreenY(w[i * 2]!, w[i * 2 + 1]!)
   if (n < 3) {
     if (n >= 2) {
       lassoGfx.moveTo(sx(0), sy(0))
@@ -8676,10 +8721,7 @@ function drawSelectionBox(): void {
     let x = wx
     let y = wy
     if (activeXform) [x, y] = xformPoint(wx, wy, activeXform)
-    return [
-      (x - camera.x) * camera.zoom + camera.viewW / 2,
-      (y - camera.y) * camera.zoom + camera.viewH / 2,
-    ]
+    return [camera.worldToScreenX(x, y), camera.worldToScreenY(x, y)]
   }
   // cadre : 4 coins transformés par la matrice pendant un geste (le rectangle
   // tourne/s'échelle avec le contenu, façon Procreate) — et INCLINÉS de l'angle
@@ -8712,18 +8754,27 @@ function drawSelectionBox(): void {
    * main sur les sorties d'une sélection — seulement à la fin du glissement,
    * où `finSnapBoite` rend les deux valeurs à NaN.
    */
+  // Ces deux lignes sont des AXES DU MONDE (« x = cette valeur »), pas des axes
+  // de l'écran : sous canevas tourné elles penchent avec le document, sinon
+  // elles montreraient un alignement que l'œil ne verrait pas. On les trace donc
+  // par un point et une DIRECTION, sur une longueur qui traverse la fenêtre
+  // dans tous les cas (sa diagonale). À angle 0, `dir` vaut (0, 1) et (1, 0) et
+  // le segment retombe sur le bord-à-bord d'avant, au pixel.
+  const DIAG = Math.hypot(camera.viewW, camera.viewH)
   if (!Number.isNaN(snapGuideXv)) {
-    const x = (snapGuideXv - camera.x) * camera.zoom + camera.viewW / 2
+    const x = camera.worldToScreenX(snapGuideXv, camera.y)
+    const y = camera.worldToScreenY(snapGuideXv, camera.y)
     selGfx
-      .moveTo(x, 0)
-      .lineTo(x, camera.viewH)
+      .moveTo(x + camera.sinA * DIAG, y - camera.cosA * DIAG)
+      .lineTo(x - camera.sinA * DIAG, y + camera.cosA * DIAG)
       .stroke({ color: snapGuideXj ? XBOX_YELLOW : 0x2662d9, width: 1 })
   }
   if (!Number.isNaN(snapGuideYv)) {
-    const y = (snapGuideYv - camera.y) * camera.zoom + camera.viewH / 2
+    const x = camera.worldToScreenX(camera.x, snapGuideYv)
+    const y = camera.worldToScreenY(camera.x, snapGuideYv)
     selGfx
-      .moveTo(0, y)
-      .lineTo(camera.viewW, y)
+      .moveTo(x - camera.cosA * DIAG, y - camera.sinA * DIAG)
+      .lineTo(x + camera.cosA * DIAG, y + camera.sinA * DIAG)
       .stroke({ color: snapGuideYj ? XBOX_YELLOW : 0x2662d9, width: 1 })
   }
   // poignées : seulement au repos (pendant un geste le pointeur est capturé).
@@ -8893,12 +8944,12 @@ function fillLayer(layerId: number): void {
       return
     }
   } else {
-    const [ax, ay] = camera.screenToWorld(0, 0)
-    const [bx, by] = camera.screenToWorld(camera.viewW, camera.viewH)
-    x0 = Math.min(ax, bx)
-    x1 = Math.max(ax, bx)
-    y0 = Math.min(ay, by)
-    y1 = Math.max(ay, by)
+    // Deux coins opposés ne bornent la vue que tant qu'elle est droite : sous
+    // canevas tourné il en faut quatre, et c'est exactement ce que rend
+    // `viewWorldBounds` (T22). Le remplissage couvre alors un peu plus que la
+    // vue — un rectangle MONDE qui contient le quad penché —, ce qui est le bon
+    // sens de l'erreur pour un remplissage.
+    ;[x0, y0, x1, y1] = camera.viewWorldBounds()
   }
   const w = x1 - x0
   const h = y1 - y0
@@ -9567,8 +9618,7 @@ surface.addEventListener('pointermove', (e) => {
       // celle des morceaux). Éteint, pas une ligne ne s'exécute.
       if (magnetisme) ouvrirSnapBoite()
     }
-    let dx = (e.clientX - moveLastX) / camera.zoom
-    let dy = (e.clientY - moveLastY) / camera.zoom
+    let [dx, dy] = camera.screenVecToWorld(e.clientX - moveLastX, e.clientY - moveLastY)
     moveLastX = e.clientX
     moveLastY = e.clientY
     // ACCROCHAGE (T19) — court-circuit : éteint, `dx`/`dy` sont EXACTEMENT les
@@ -9895,11 +9945,42 @@ function endStroke(): void {
     const fx = first[0]!
     const fy = first[1]!
     const pts = new Float32Array(livePoints.length * 3)
-    for (let i = 0; i < livePoints.length; i++) {
-      const p = livePoints[i]!
-      pts[i * 3] = p[0]! - fx
-      pts[i * 3 + 1] = p[1]! - fy
-      pts[i * 3 + 2] = p[2]!
+    /**
+     * LE SEUL ENDROIT OÙ LE DESSIN RENCONTRE LA ROTATION (T22).
+     *
+     * `livePoints` est en px ÉCRAN — c'est le repère où l'aperçu vit et où la
+     * pointe parle. Les points STOCKÉS, eux, sont dans un repère aligné sur le
+     * MONDE (à l'échelle `drawZoom` près) : c'est ce que suppose `layoutStroke`,
+     * qui leur applique l'angle du canevas au rendu. Sous canevas tourné il faut
+     * donc DÉ-ROTER les deltas ici, sinon le trait serait tourné deux fois — une
+     * fois par la main qui l'a tracé de travers, une fois par le layout.
+     *
+     * Deux boucles et non une expression unique, et la raison est précise : ces
+     * octets sont ÉCRITS dans un `Float32Array` que l'empreinte du banc lit
+     * byte à byte. La forme tournée est bit-identique sur tout le domaine réel
+     * (400 000 tirages, 0 écart), mais elle peut retourner le SIGNE d'un zéro —
+     * la seule chose que ces octets conservent et que les autres sites, qui ne
+     * font que consommer la valeur, ne peuvent pas trahir. Court-circuit, donc
+     * (leçon n°76), là où le neutre doit être prouvable et pas argumenté.
+     */
+    if (camera.angle === 0) {
+      for (let i = 0; i < livePoints.length; i++) {
+        const p = livePoints[i]!
+        pts[i * 3] = p[0]! - fx
+        pts[i * 3 + 1] = p[1]! - fy
+        pts[i * 3 + 2] = p[2]!
+      }
+    } else {
+      const c = camera.cosA
+      const sn = camera.sinA
+      for (let i = 0; i < livePoints.length; i++) {
+        const p = livePoints[i]!
+        const dx = p[0]! - fx
+        const dy = p[1]! - fy
+        pts[i * 3] = dx * c + dy * sn
+        pts[i * 3 + 1] = dy * c - dx * sn
+        pts[i * 3 + 2] = p[2]!
+      }
     }
     const [wx, wy] = camera.screenToWorld(fx, fy)
     const rec = addStroke(
@@ -11092,6 +11173,9 @@ let tilesNeededUntil = 0
 let lastCamX = NaN
 let lastCamY = NaN
 let lastCamZoom = NaN
+/** L'angle du canevas (T22) fait partie de la pose : tourner déplace les pixels
+ * comme un pan, donc le repos qui rafraîchit les vignettes doit l'attendre. */
+let lastCamAngle = NaN
 let camMoved = false
 app.ticker.add(() => {
   const tickStart = performance.now()
@@ -11287,7 +11371,11 @@ app.ticker.add(() => {
   // après un déplacement re-marque tout, une vignette cadrée partiellement
   // se répare dès que le contenu revient en vue ; hors vue, on garde la
   // dernière bonne vignette au lieu de la vider.
-  const camChanged = camera.x !== lastCamX || camera.y !== lastCamY || camera.zoom !== lastCamZoom
+  const camChanged =
+    camera.x !== lastCamX ||
+    camera.y !== lastCamY ||
+    camera.zoom !== lastCamZoom ||
+    camera.angle !== lastCamAngle
   if (camChanged) camMoved = true
   else if (camMoved) {
     camMoved = false
@@ -11296,6 +11384,7 @@ app.ticker.add(() => {
   lastCamX = camera.x
   lastCamY = camera.y
   lastCamZoom = camera.zoom
+  lastCamAngle = camera.angle
   const thumbsAllow =
     // `nudgeActive` : une salve de flèches est un geste comme un autre pour ce
     // readback GPU — ses traits vivent sur un mesh, hors du champ de chunks, et
@@ -11998,6 +12087,34 @@ window.addEventListener('keyup', (e) => {
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
   orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /**
+   * ANGLE DU CANEVAS (T22) — la SEULE écriture, et elle vit ici exprès.
+   *
+   * La tranche livre le modèle et son routage, pas un geste : aucun `pointer*`,
+   * aucune touche, aucun bouton ne peut tourner le canevas. C'est ce qui rend
+   * la promesse « angle 0 en production » vérifiable sans confiance — le champ
+   * est inaccessible autrement que par cette fenêtre de banc, comme
+   * `__encre.pipetteSabotage` ou `__encre.teinte`.
+   *
+   * Le geste, sa pastille de retour à 0° et ses crans arrivent en T24 ; c'est
+   * LUI qui devra garantir qu'un retour à zéro est un `setAngle(0)` littéral et
+   * pas un tour accumulé (cf. `Camera.setAngle`).
+   *
+   * Rend la lecture complète pour que le banc n'ait pas à recomposer l'état :
+   * l'angle en radians ET en degrés, les deux membres dérivés, et le rectangle
+   * monde que le culling va requêter — la grandeur du mur n°6.
+   */
+  setAngle: (rad = 0) => {
+    camera.setAngle(rad)
+    const [bx0, by0, bx1, by1] = camera.viewWorldBounds()
+    return {
+      rad: camera.angle,
+      deg: +((camera.angle * 180) / Math.PI).toFixed(4),
+      cos: camera.cosA,
+      sin: camera.sinA,
+      vueMonde: { x0: bx0, y0: by0, x1: bx1, y1: by1, aire: (bx1 - bx0) * (by1 - by0) },
+    }
+  },
   /**
    * PORTÉE DE LA GOMME (T16a) — fenêtre d'inspection, sur le modèle de
    * `__encre.decoupeGarde()` : elle dit ce que le PROCHAIN coup de gomme

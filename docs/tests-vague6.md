@@ -1909,6 +1909,231 @@ Le résidu n'est donc pas une perte d'encre à colmater, c'est un gain de
 couverture à assumer. À rouvrir seulement si Reda le VOIT à l'usage ; auquel cas
 c'est un chantier à part, pas une ligne de T21.
 
+## Tranche 22 — ROTATION DU CANEVAS : le modèle (aucun geste livré)
+
+La tranche pose l'angle dans le moteur et le route partout, **sans donner à
+personne le moyen de tourner quoi que ce soit** : aucun `pointer*`, aucune
+touche, aucun bouton. L'angle ne s'écrit que par `__encre.setAngle(rad)`, une
+fenêtre de banc au même titre que `__encre.teinte()`. Le geste, ses crans et sa
+pastille de retour à 0° sont la T24.
+
+### Le modèle, et ce qu'il ferme
+
+`monde → écran = translation(centre) ∘ rotation(angle) ∘ échelle(zoom) ∘
+translation(−caméra)`, et `screenToWorld` en est l'inverse exact. L'angle tourne
+la **projection**, pas le monde — trois conséquences qui évitent trois débats :
+
+- **le rebasage d'origine flottante ne le voit pas.** Il translate monde et
+  caméra du même `d`, et une rotation commute avec une translation commune :
+  `rebaseIfNeeded` n'a pas gagné une ligne ;
+- **les grandeurs monde ne bougent pas d'un bit** (bboxes, index spatial, bornes
+  de chunk) : c'est l'ÉCRAN qui devient un quadrilatère penché EN MONDE, ce qui
+  est tout le sujet de la T23 ;
+- **une longueur reste une longueur** : `px écran / zoom` est toujours un rayon
+  monde. Seuls les VECTEURS (pan, glissement, flèches) traversent R⁻¹.
+
+### La preuve de la tranche : bit-identique à angle 0, dans les trois modes
+
+| mode | points | pixels | encre | verdict |
+|---|---|---|---|---|
+| `?seed=1` | `fd9235d8` | `f752cbb1` | 7 231 | = référence |
+| `?seed=8000` | `add7494` | `4283bb5f` | 10 589 | = référence |
+| `?seed=1&legacy=1` | `fd9235d8` | `3fe1a57a` | 7 230 | = référence |
+
+Et le **geste 3E** est STRICTEMENT ÉGAL à la référence de branche sur ses 7
+mesures (document au départ, après glisse, avant/après matérialisation, après
+⌘Z, et les deux empreintes de pixels au repos), comme le **banc de clic de la
+T3** (17 mesures, 0 écart). Zéro `pageerror`, zéro erreur console partout.
+
+Le court-circuit de la leçon n°76 a été traité **par la mesure et pas par la
+foi** : 16 formes de projection × 400 000 tirages couvrant le zoom de 1e−9 à
+1e15, **0 écart** à angle 0, avec la contre-preuve armée à 1e−9 rad où les 16
+bougent (écarts relatifs jusqu'à 4,4e−3). Le seul résidu est le SIGNE d'un zéro
+sur un tirage entièrement en −0, que le domaine réel ne produit pas (`a − a`
+rend +0 pour tout `a` fini). **Là où ces octets sont STOCKÉS** — la dérotation
+des points à la finalisation d'un trait, seul endroit dont l'empreinte lit les
+octets — le code court-circuite explicitement sur `angle === 0` plutôt que de
+s'appuyer sur cet argument. Deux autres court-circuits explicites, pour le coût
+et non pour les bits : la boucle de culling de `ChunkField.layout` et
+`viewWorldBounds`.
+
+### Les trois preuves à angle ≠ 0
+
+L'inverse d'abord, sans quoi le reste ne veut rien dire : `worldToScreen ∘
+screenToWorld` sur une grille d'écran, à 0° / 15° / 45° / 90° / −137° → **erreur
+maximale 1,137e−13 px** (exactement 0 à 0° et 90°).
+
+1. **l'écran tourne** — pixels `f752cbb1`/7 231 → `e20f7824`/5 670 à 45°, et
+   **retour à `f752cbb1`/7 231 au bit** quand on revient à 0 ;
+2. **le monde ne bouge pas** — empreinte des points `fd9235d8` et empreinte des
+   origines `6694d455` **identiques** à 0°, à 45° et au retour : tourner ne
+   réécrit rien ;
+3. **dessiner sous rotation pose l'encre au bon point MONDE** — trait tracé à
+   45° : l'origine stockée est **exactement** `screenToWorld(A)`, le dernier
+   point stocké est à **0** de `screenToWorld(B)`. Canevas remis droit, deux
+   sondes à t = 0,2 et t = 0,8 du tracé : alpha **0 avant le geste → 255 sous la
+   pointe à 45° → 255 au point MONDE une fois droit**, et **0 à l'ancienne
+   position ÉCRAN**, pour des déplacements de 108,6 et 123,2 px.
+   Les trois lignes tiennent **à l'identique dans les trois modes** (chunks,
+   dense, legacy).
+
+Sur document PROPRE, la preuve qui ne dépend d'aucun point de sonde : écran
+vierge avant le tracé (0 px encré), empreinte d'encre à 45° = (420, 300)–(848,
+533) — le chemin du pointeur —, et à 0° = (414, 347)–(880, 485), **dans** la
+projection écran de la bbox monde du trait, (407,7 ; 337,4)–(900,6 ; 490,9).
+
+### Ce que le banc a dû apprendre (et qui vaut pour la T24)
+
+Deux versions de la sonde de la preuve (3) ne séparaient rien, chacune pour une
+raison différente — la leçon n°85 deux fois de suite :
+
+- **au MILIEU du geste**, le déplacement dû à la rotation vaut `2·sin(θ/2)·r`
+  où `r` est la distance AU CENTRE de la vue : mesuré **15,3 px**, moins que la
+  largeur du ruban. De l'encre des deux côtés, donc aucune information ;
+- **aux DEUX BOUTS**, la brosse s'effile : alpha 128 et 0 alors que tout était
+  juste. Une sonde posée là dit « pas d'encre » quel que soit le résultat.
+
+D'où t = 0,2 et t = 0,8, et le relevé d'alpha **avant** le tracé qui qualifie la
+contre-preuve.
+
+### Ce que la T22 NE fait PAS, et que la T24 hérite
+
+Écrit ici plutôt que découvert là-bas. Aucun de ces points n'est visible
+aujourd'hui, puisque rien ne peut tourner le canevas hors du banc.
+
+1. **Le GESTE de la boîte de transform sous rotation.** Ses poignées sont
+   dessinées au bon endroit et son hit-test répond juste (les deux passent par
+   la projection). Mais `updateXform` dérive l'échelle et l'angle de deltas
+   ÉCRAN et les applique dans les axes du MONDE : tirer une poignée sur un
+   canevas penché n'ira pas où l'œil l'attend. Corriger ça, c'est changer une
+   géométrie validée en 3E — ça n'avait rien à faire dans un diff de routage.
+2. **L'angle n'est pas persisté** : un rechargement revient droit. C'est la
+   T24 qui décide (avec sa pastille de retour à 0°) si un canevas de travers
+   doit survivre à une session.
+3. **`setAngle` ne normalise pas modulo 2π**, délibérément : `Math.cos(2π)` ne
+   rend pas 1 au bit. « Revenir à 0 » doit donc être un `setAngle(0)` LITTÉRAL
+   et jamais un tour complet accumulé — c'est une obligation que la T24 porte,
+   et sans elle la propriété « angle 0 = bit-identique » se perd en silence.
+4. **Les guides d'accrochage ont changé de forme** (même droite, segment plus
+   long : ils suivent maintenant l'axe du MONDE au lieu de l'axe de l'écran).
+   Neutralité à angle 0 prouvée par la MESURE et pas par l'argument — le banc de
+   la T19 rejoué rend les 8 mesures identiques, au `scanMs` près (0 → 0,2 ms,
+   du bruit d'horloge) : guide à 200 px de bleu pendant, 0 avant comme après,
+   écart d'alignement 0.
+5. **L'aperçu vif et le trait finalisé ne sont pas tessellés dans le même
+   repère** sous rotation : l'aperçu en px ÉCRAN, le trait finalisé en monde
+   puis tourné au rendu. À angle 0 c'est le même calcul ; à angle ≠ 0 il peut
+   rester un écart de rastérisation sous-pixel au moment du lâcher. **Non
+   mesuré** — à regarder quand le geste existera et qu'on pourra le voir.
+6. **QuickShape** synthétise ses formes en px écran, donc un cercle parfait
+   reste parfait mais une « ligne parfaite » l'est par rapport à l'ÉCRAN, pas au
+   document. C'est probablement le bon choix ; il n'a pas été arbitré.
+7. **`fitMemo` (`main.ts:537`) est le seul mémo de pose caméra SANS l'angle** —
+   relevé par la garde du chemin chaud. Il retient `{fx, fy, fz}` (la pose de
+   départ) et `{tx, ty, tz}` (celle d'arrivée), et sa branche de RETOUR ne
+   restaure que ces trois-là : `F` → tourner → `F` rendrait la pose de départ
+   **sans son angle**, c'est-à-dire un retour partiel. Le test d'identité de
+   `fitToInk` ignore l'angle pour la même raison, donc une rotation ne périme
+   même pas le mémo. **Inatteignable aujourd'hui** : aucun appelant de
+   production n'écrit l'angle. C'est la T24 qui choisit, et les deux voies
+   existent déjà dans le fichier — stocker l'angle dans `fitMemo` (le mémo
+   décrit alors la pose ENTIÈRE), ou le faire annuler par `setAngle`, ce qui est
+   déjà ce que fait `recentrerSelection` (`fitMemo = null` : « une autre
+   commande a bougé la caméra, le sens sûr de l'échec est de recadrer à neuf »).
+   La seconde voie tient la doctrine du fichier ; la première rendrait `F` plus
+   fidèle. Les deux sont défendables, aucune n'est due ici.
+
+## Tranche 23 — ROTATION : le culling, et ce que la mesure a trouvé
+
+La rangée demandait de mesurer AVANT de choisir entre l'AABB élargie assumée et
+une requête par quad. La mesure a répondu autre chose que la question posée : le
+surcoût n'est pas le problème, **la décision de densité l'est**.
+
+### Le mur n°6, confirmé au chiffre
+
+À 100 000 traits, zoom 0,4, fenêtre 1280×800 — comptes indépendants du matériel :
+
+| angle | surface requêtée | items par l'AABB | items réellement à l'écran (quad) |
+|---|---|---|---|
+| 0° | ×1,000 | 2 443 | 2 443 |
+| 15° | ×1,516 | 3 604 | 2 505 |
+| 30° | — | 4 472 | 2 515 |
+| 45° | **×2,029** | **4 806** | 2 576 |
+| 60° | — | 4 516 | 2 526 |
+| 90° | ×1,000 | 2 486 | 2 486 |
+
+Le facteur théorique de surface vaut 1 / 1,5562 / 2,1125 : la mesure le suit. Et
+le compte par QUAD est **invariant par rotation** (2 443 → 2 576, ±5 % dus à la
+densité non uniforme du seed) — ce qu'il faut attendre, puisque tourner une
+fenêtre ne change pas son aire.
+
+### Le défaut que ça cachait : `farMode` bascule pour un canevas penché
+
+`MAX_MOUNTED` vaut 3 500 et la densité se décidait sur le compte de l'AABB. Au
+MÊME zoom, canevas droit : 2 443 items, chemin chunké. Canevas à 15° : 3 604,
+seuil franchi, **bascule en champ lointain** — c'est-à-dire des TUILES, un rendu
+approximatif que la leçon n°31 réserve explicitement au champ lointain, affiché
+à l'échelle de travail. Mesuré `farMode` **vrai de 15° à 60°**, faux à 0° et 90°.
+
+Ce n'est donc pas un arbitrage de coût : c'est un rendu qui ment parce que la
+fenêtre est de travers. La requête par quad n'était pas optionnelle.
+
+### Le remède : deux axes de séparation de plus
+
+L'AABB reste la porte d'entrée de l'index (c'est elle qui descend l'arbre) ; le
+quad la raffine, comme filtre — deux axes de séparation supplémentaires, ceux du
+viewport, les deux axes du monde étant déjà tranchés par le test de bbox.
+Appliqué **au nœud** (la boîte « loose » borne tous ses items, donc la rejeter
+est sûr, et c'est là que ça rapporte : ce qu'on retire, ce sont les sous-arbres
+des COINS) **et à l'item**. `camera.viewQuad()` rend `null` à angle 0 : le
+parcours est alors celui d'avant, à un `!== null` par nœud près.
+
+Portée délibérément étroite : `refreshVisible` seul. Les candidats d'accrochage
+(T19) restent sur l'AABB — plus de candidats y est sans conséquence, ils sont
+déjà plafonnés — et la couverture de tuiles aussi, mesurée à **8 → 16 tuiles**
+demandées, très loin de la garde des 120.
+
+| angle | `farMode` AVANT | `farMode` APRÈS |
+|---|---|---|
+| 0° | faux | faux |
+| 15° / 30° / 45° / 60° | **vrai** | faux |
+| 90° | faux | faux |
+
+### Le coût, chiffré — et la limite de l'instrument
+
+Pan CONTINU piloté, 40 pas de chauffe jetés puis 120 pas mesurés, une PAGE NEUVE
+par angle (sinon le premier angle paie tout le démarrage à froid), décrochages
+déclarés à part plutôt que noyés dans un centile :
+
+| angle | `refresh` méd / p95 / p99 | `chunks` méd / p99 | chunks visibles | décrochages |
+|---|---|---|---|---|
+| 0° | 0,3 / 0,7 / 0,8 ms | 2,5 / 2,9 ms | 175 | 0 |
+| 15° | 1,0 / 3,0 / 6,6 ms | 2,6 / 3,0 ms | 180 | 0 |
+| 45° | 1,0 / 2,0 / 2,7 ms | 2,5 / 3,2 ms | 183 | 0 |
+
+Lecture : **le surcoût de la rotation vaut +0,7 ms de médiane, et il est
+entièrement dans `refresh`** (la requête d'index sur une AABB ×2 plus large,
+quad compris). La phase `chunks` ne bouge pas — ses 2,5 ms sont le budget de
+RECUISSON (`maintain`, plafonné à 2,5 ms) saturé par le pan sur 100 000 traits,
+identique à 0° avant comme après le diff. Et le nombre de chunks visibles ne
+grandit que de **×1,05** : le culling écran par chunk fait déjà son travail sur
+les entrées que l'AABB laisse passer.
+
+**Ce que ce banc ne peut PAS dire, et ne dira pas** : il tourne sur SwiftShader,
+un rasterizer LOGICIEL. Le temps de frame n'y transpose pas sur la machine de
+Reda, donc **on n'affirme rien sur les 8,33 ms à partir du mur d'horloge**. Ce
+qui transpose, c'est le CPU — et c'est le seul terme que ce diff change.
+
+### Ce que le banc a dû apprendre (leçon n°86, en direct)
+
+La première passe a rendu des comptes nets et des temps inexploitables, par
+trois défauts de banc empilés : le pas à 0° tournait en premier et payait le
+démarrage à froid (d'où un `refresh` médian PLUS GRAND à 0° qu'à 45°, ce qui
+aurait fait conclure l'inverse) ; un pas à 45° a rendu **19 737 ms**, un
+décrochage du processus déguisé en frame ; et `farMode` basculait entre les
+angles, si bien que les trois lignes ne mesuraient même pas le même moteur. Le
+protocole corrigé est celui décrit ci-dessus.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :

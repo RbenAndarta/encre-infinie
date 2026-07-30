@@ -138,6 +138,12 @@ export class ChunkField {
   private camY = 0
   private camW = 0
   private camH = 0
+  /** Angle du canevas de la même frame (T22) : il fait partie des « derniers
+   * paramètres caméra » au même titre que le zoom — un chunk né entre deux
+   * layouts sous canevas tourné doit naître tourné, pas droit. */
+  private camAngle = 0
+  private camCos = 1
+  private camSin = 0
 
   constructor(
     private strokes: StrokeRec[],
@@ -201,11 +207,14 @@ export class ChunkField {
     // avec les derniers paramètres caméra (leçon n°9/34).
     if (this.camZoom > 0) {
       const sc = this.camZoom / entry.scale
+      const ux = (entry.wx - this.camX) * this.camZoom
+      const uy = (entry.wy - this.camY) * this.camZoom
       entry.chunk.mesh.position.set(
-        (entry.wx - this.camX) * this.camZoom + this.camW / 2,
-        (entry.wy - this.camY) * this.camZoom + this.camH / 2,
+        ux * this.camCos - uy * this.camSin + this.camW / 2,
+        ux * this.camSin + uy * this.camCos + this.camH / 2,
       )
       entry.chunk.mesh.scale.set(sc)
+      entry.chunk.mesh.rotation = this.camAngle
     } else {
       entry.chunk.mesh.visible = false
     }
@@ -373,6 +382,9 @@ export class ChunkField {
     this.camY = camera.y
     this.camW = camera.viewW
     this.camH = camera.viewH
+    this.camAngle = camera.angle
+    this.camCos = camera.cosA
+    this.camSin = camera.sinA
     let visible = 0
     for (const [, list] of this.entries) {
       for (const e of list) {
@@ -383,20 +395,50 @@ export class ChunkField {
         // zoom = chunk culled, trait « disparu ».
         let vis: boolean
         if (e.bx1 < e.bx0) vis = false
-        else {
+        else if (this.camAngle === 0) {
+          // COURT-CIRCUIT à angle 0 (leçon n°76) : la boucle la plus chaude du
+          // layout garde EXACTEMENT ses quatre lignes d'avant la tranche. Deux
+          // coins suffisent parce que la projection y est monotone en x comme
+          // en y — ce qui cesse d'être vrai dès que ça tourne.
           const x0 = (e.bx0 - camera.x) * camera.zoom + camera.viewW / 2
           const y0 = (e.by0 - camera.y) * camera.zoom + camera.viewH / 2
           const x1 = (e.bx1 - camera.x) * camera.zoom + camera.viewW / 2
           const y1 = (e.by1 - camera.y) * camera.zoom + camera.viewH / 2
           vis = x1 > -32 && y1 > -32 && x0 < camera.viewW + 32 && y0 < camera.viewH + 32
+        } else {
+          // Canevas tourné : la bbox d'encre arrive à l'écran en QUAD, et son
+          // AABB écran demande ses QUATRE coins. Prendre deux coins opposés
+          // laisserait sortir de l'écran des chunks bien visibles (les deux
+          // autres coins sont ceux qui dépassent) — le symptôme serait
+          // exactement celui de la leçon n°45, en diagonale.
+          const cx0 = (e.bx0 - camera.x) * camera.zoom
+          const cy0 = (e.by0 - camera.y) * camera.zoom
+          const cx1 = (e.bx1 - camera.x) * camera.zoom
+          const cy1 = (e.by1 - camera.y) * camera.zoom
+          const c = this.camCos
+          const s = this.camSin
+          const ax = cx0 * c - cy0 * s
+          const bx = cx1 * c - cy0 * s
+          const cx = cx1 * c - cy1 * s
+          const dx = cx0 * c - cy1 * s
+          const ay = cx0 * s + cy0 * c
+          const by = cx1 * s + cy0 * c
+          const cy = cx1 * s + cy1 * c
+          const dy = cx0 * s + cy1 * c
+          const x0 = Math.min(ax, bx, cx, dx) + camera.viewW / 2
+          const x1 = Math.max(ax, bx, cx, dx) + camera.viewW / 2
+          const y0 = Math.min(ay, by, cy, dy) + camera.viewH / 2
+          const y1 = Math.max(ay, by, cy, dy) + camera.viewH / 2
+          vis = x1 > -32 && y1 > -32 && x0 < camera.viewW + 32 && y0 < camera.viewH + 32
         }
         e.chunk.mesh.visible = vis
         if (vis) {
           e.chunk.mesh.position.set(
-            (e.wx - camera.x) * camera.zoom + camera.viewW / 2,
-            (e.wy - camera.y) * camera.zoom + camera.viewH / 2,
+            camera.worldToScreenX(e.wx, e.wy),
+            camera.worldToScreenY(e.wx, e.wy),
           )
           e.chunk.mesh.scale.set(camera.zoom / e.scale)
+          e.chunk.mesh.rotation = camera.angle
           visible++
         }
       }
@@ -699,11 +741,14 @@ export class ChunkField {
       // différentes, pas de copie d'un transform de référence
       if (this.camZoom > 0) {
         const sc = this.camZoom / entry.scale
+        const ux = (entry.wx - this.camX) * this.camZoom
+        const uy = (entry.wy - this.camY) * this.camZoom
         f.chunk.mesh.position.set(
-          (entry.wx - this.camX) * this.camZoom + this.camW / 2,
-          (entry.wy - this.camY) * this.camZoom + this.camH / 2,
+          ux * this.camCos - uy * this.camSin + this.camW / 2,
+          ux * this.camSin + uy * this.camCos + this.camH / 2,
         )
         f.chunk.mesh.scale.set(sc)
+        f.chunk.mesh.rotation = this.camAngle
         f.chunk.mesh.visible = true
       } else {
         f.chunk.mesh.visible = false

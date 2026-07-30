@@ -835,8 +835,13 @@ export class LayerStack {
    * les 400 ms et indéfiniment, un contentBounds + une lecture GPU
    * synchrone — hors chemin pointeur, mais pile dans la fenêtre
    * INTER-TRAIT d'un croquis en zoom profond, où le readback cale le
-   * pipeline juste au départ du trait suivant (revue de la garde). */
-  private interimPose = new Map<number, { x: number; y: number; z: number }>()
+   * pipeline juste au départ du trait suivant (revue de la garde).
+   *
+   * L'ANGLE en fait partie depuis la T22 : il déplace les pixels extraits
+   * exactement comme le fait un pan, donc il est un ÉCRIVAIN du sujet mémorisé
+   * et un mémo qui l'ignore fige une vignette droite sur un canevas tourné
+   * (leçon n°51 — énumérer TOUS les écrivains, pas seulement l'évident). */
+  private interimPose = new Map<number, { x: number; y: number; z: number; a: number }>()
 
   /** Vignettes de GROUPES REPLIÉS (3D) : jumelles des vignettes simples,
    * mais chaque entrée est le COMPOSITE des membres visibles (empilés
@@ -845,7 +850,7 @@ export class LayerStack {
    * repayer N lectures GPU au repos quand rien n'a changé. */
   private groupThumbDirty = new Set<number>()
   private lastGroupThumbAt = 0
-  private groupInterimPose = new Map<number, { x: number; y: number; z: number }>()
+  private groupInterimPose = new Map<number, { x: number; y: number; z: number; a: number }>()
 
   /** Nombre de traits ENCRÉS vivants par calque (gomme exclue). Tenu à
    * jour par main.ts aux trois seuls points où l'appartenance change
@@ -909,7 +914,11 @@ export class LayerStack {
   updateThumbs(
     onThumb: (id: number, canvas: HTMLCanvasElement) => void,
     allow: boolean,
-    camera: { x: number; y: number; zoom: number },
+    // Type COMPLET depuis la T22 : le cadrage d'une vignette a maintenant
+    // besoin de l'angle et de la projection, pas seulement de la pose. Le
+    // triplet structurel d'avant nommait exactement ce qui était lu ; il ne le
+    // ferait plus, et une liste de dépendances fausse est pire qu'un import.
+    camera: Camera,
   ): void {
     if (!allow || this.farMode || this.thumbDirty.size === 0) return
     const now = performance.now()
@@ -949,7 +958,7 @@ export class LayerStack {
       // la lecture GPU. `allow` garantit déjà la caméra au repos, la
       // comparaison est donc exacte et O(1).
       const pose = this.interimPose.get(id)
-      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom) continue
+      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom && pose.a === camera.angle) continue
       const box = sc.chunks.contentBounds()
       if (!box) {
         // Pas de bornes de chunks ≠ calque vide : un trait pas encore
@@ -968,11 +977,10 @@ export class LayerStack {
         }
         continue // contenu réel non encore monté : on retentera
       }
-      const z = camera.zoom
-      const sx0 = (box.x0 - camera.x) * z + w / 2
-      const sy0 = (box.y0 - camera.y) * z + h / 2
-      const sx1 = (box.x1 - camera.x) * z + w / 2
-      const sy1 = (box.y1 - camera.y) * z + h / 2
+      // Cadre ÉCRAN du contenu : quatre coins depuis la T22, parce que sous
+      // canevas tourné la bbox monde arrive penchée et deux coins ne la bornent
+      // plus. Le cadrage reste celui du CONTENU (leçon n°43), jamais de la vue.
+      const [sx0, sy0, sx1, sy1] = camera.worldRectToScreen(box.x0, box.y0, box.x1, box.y1)
       const bw = Math.max(sx1 - sx0, 1)
       const bh = Math.max(sy1 - sy0, 1)
       const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
@@ -1009,7 +1017,7 @@ export class LayerStack {
       // les autres vignettes sales passent d'abord (pas de famine)
       if (interim) {
         this.thumbDirty.add(id)
-        this.interimPose.set(id, { x: camera.x, y: camera.y, z: camera.zoom })
+        this.interimPose.set(id, { x: camera.x, y: camera.y, z: camera.zoom, a: camera.angle })
       } else this.interimPose.delete(id)
       const canvas = this.renderer.extract.canvas({
         target: sc.root,
@@ -1042,7 +1050,11 @@ export class LayerStack {
   updateGroupThumbs(
     onGroupThumb: (gid: number, canvas: HTMLCanvasElement) => void,
     allow: boolean,
-    camera: { x: number; y: number; zoom: number },
+    // Type COMPLET depuis la T22 : le cadrage d'une vignette a maintenant
+    // besoin de l'angle et de la projection, pas seulement de la pose. Le
+    // triplet structurel d'avant nommait exactement ce qui était lu ; il ne le
+    // ferait plus, et une liste de dépendances fausse est pire qu'un import.
+    camera: Camera,
   ): void {
     if (!allow || this.farMode || this.groupThumbDirty.size === 0) return
     const now = performance.now()
@@ -1086,7 +1098,7 @@ export class LayerStack {
       // (markGroupDirty oublie le mémo) : refaire donnerait le même pixel —
       // on sort avant l'union ET avant les N lectures GPU. O(1).
       const pose = this.groupInterimPose.get(gid)
-      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom) continue
+      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom && pose.a === camera.angle) continue
       // Union monde des bbox d'encre des membres (un membre sans bornes de
       // chunks ne contribue rien — pas une preuve de vacuité, cf. n°48).
       let x0 = Infinity
@@ -1115,11 +1127,7 @@ export class LayerStack {
         continue
       }
       // Projection écran + gardes IDENTIQUES à la vignette simple.
-      const z = camera.zoom
-      const sx0 = (x0 - camera.x) * z + w / 2
-      const sy0 = (y0 - camera.y) * z + h / 2
-      const sx1 = (x1 - camera.x) * z + w / 2
-      const sy1 = (y1 - camera.y) * z + h / 2
+      const [sx0, sy0, sx1, sy1] = camera.worldRectToScreen(x0, y0, x1, y1)
       const bw = Math.max(sx1 - sx0, 1)
       const bh = Math.max(sy1 - sy0, 1)
       const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
@@ -1137,7 +1145,7 @@ export class LayerStack {
       this.groupThumbDirty.delete(gid)
       if (interim) {
         this.groupThumbDirty.add(gid)
-        this.groupInterimPose.set(gid, { x: camera.x, y: camera.y, z: camera.zoom })
+        this.groupInterimPose.set(gid, { x: camera.x, y: camera.y, z: camera.zoom, a: camera.angle })
       } else this.groupInterimPose.delete(gid)
       // Extraire chaque membre au MÊME frame + MÊME résolution → dimensions
       // identiques, empilables au pixel. Composer bas→haut.

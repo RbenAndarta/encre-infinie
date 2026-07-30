@@ -7,6 +7,29 @@
  * bougent jamais, les requêtes convertissent monde → repère du tree.
  */
 
+import type { ViewQuad } from './camera'
+
+export type { ViewQuad }
+
+/**
+ * SÉPARATION D'AXES entre une bbox MONDE (axe-alignée) et le viewport PENCHÉ.
+ *
+ * Les deux axes du monde sont déjà tranchés par le test de bbox contre l'AABB
+ * du quad ; il ne reste que les deux axes du viewport, d'où deux lignes. Rendre
+ * `false` veut dire SÉPARÉ, donc invisible — et la séparation d'axes ne se
+ * trompe jamais dans ce sens-là (elle peut accepter un cas limite, jamais
+ * rejeter un cas visible), ce qui est le sens sûr pour un culling.
+ */
+function quadTouche(q: ViewQuad, x0: number, y0: number, x1: number, y1: number): boolean {
+  const dx = (x0 + x1) / 2 - q.cx
+  const dy = (y0 + y1) / 2 - q.cy
+  const hx = (x1 - x0) / 2
+  const hy = (y1 - y0) / 2
+  if (Math.abs(dx * q.ux + dy * q.uy) > q.hu + Math.abs(hx * q.ux) + Math.abs(hy * q.uy)) return false
+  if (Math.abs(dx * q.vx + dy * q.vy) > q.hv + Math.abs(hx * q.vx) + Math.abs(hy * q.vy)) return false
+  return true
+}
+
 export interface SpatialItem {
   wx0: number
   wy0: number
@@ -128,6 +151,10 @@ export class SpatialIndex<T extends SpatialItem> {
    * et dont la taille monde est ≥ minWorldSize. Les sous-arbres dont tous les
    * items sont forcément plus petits que minWorldSize sont élagués — c'est ce
    * qui rend la vue d'ensemble d'un canvas dense interrogeable par frame.
+   *
+   * `quad` (T23) affine le rectangle en viewport PENCHÉ. Il est optionnel et
+   * vaut `null` sur canevas droit : le parcours est alors celui d'avant la
+   * tranche, à un `!== null` par nœud près.
    */
   query(
     wx0: number,
@@ -136,8 +163,9 @@ export class SpatialIndex<T extends SpatialItem> {
     wy1: number,
     minWorldSize: number,
     cb: (id: number) => void,
+    quad: ViewQuad | null = null,
   ): void {
-    this.queryNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, cb)
+    this.queryNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, cb, quad)
   }
 
   /**
@@ -190,8 +218,8 @@ export class SpatialIndex<T extends SpatialItem> {
    * arrêt anticipé dès que `limit` est atteint — sert à décider si la vue
    * est « dense » (mode tuiles) sans énumérer tout le canvas.
    */
-  count(wx0: number, wy0: number, wx1: number, wy1: number, minWorldSize: number, limit: number): number {
-    return this.countNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, limit, 0)
+  count(wx0: number, wy0: number, wx1: number, wy1: number, minWorldSize: number, limit: number, quad: ViewQuad | null = null): number {
+    return this.countNode(this.root, wx0 + this.ox, wy0 + this.oy, wx1 + this.ox, wy1 + this.oy, wx0, wy0, wx1, wy1, minWorldSize, limit, 0, quad)
   }
 
   private countNode(
@@ -207,21 +235,30 @@ export class SpatialIndex<T extends SpatialItem> {
     minSize: number,
     limit: number,
     acc: number,
+    quad: ViewQuad | null,
   ): number {
     if (acc >= limit) return acc
     const m = n.half * 1.5
     if (tx0 > n.cx + m || tx1 < n.cx - m || ty0 > n.cy + m || ty1 < n.cy - m) return acc
+    // Élagage par le QUAD au niveau du NŒUD : c'est là qu'il rapporte, puisque
+    // ce qu'il retire est précisément les sous-arbres des COINS de l'AABB. La
+    // boîte « loose » du nœud (half × 1,5) borne tous ses items, donc la
+    // rejeter est sûr. Repère du tree = monde + (ox, oy), d'où le retrait.
+    if (quad !== null && !quadTouche(quad, n.cx - m - this.ox, n.cy - m - this.oy, n.cx + m - this.ox, n.cy + m - this.oy)) return acc
     const items = n.items
     for (let i = 0; i < items.length && acc < limit; i++) {
       const it = this.store[items[i]!]!
       if (it.wSize < minSize) continue
-      if (it.wx0 <= wx1 && it.wx1 >= wx0 && it.wy0 <= wy1 && it.wy1 >= wy0) acc++
+      if (it.wx0 <= wx1 && it.wx1 >= wx0 && it.wy0 <= wy1 && it.wy1 >= wy0) {
+        if (quad !== null && !quadTouche(quad, it.wx0, it.wy0, it.wx1, it.wy1)) continue
+        acc++
+      }
     }
     if (n.half / 2 < minSize) return acc
-    if (n.c0) acc = this.countNode(n.c0, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
-    if (n.c1) acc = this.countNode(n.c1, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
-    if (n.c2) acc = this.countNode(n.c2, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
-    if (n.c3) acc = this.countNode(n.c3, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc)
+    if (n.c0) acc = this.countNode(n.c0, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc, quad)
+    if (n.c1) acc = this.countNode(n.c1, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc, quad)
+    if (n.c2) acc = this.countNode(n.c2, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc, quad)
+    if (n.c3) acc = this.countNode(n.c3, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, limit, acc, quad)
     return acc
   }
 
@@ -237,21 +274,26 @@ export class SpatialIndex<T extends SpatialItem> {
     wy1: number,
     minSize: number,
     cb: (id: number) => void,
+    quad: ViewQuad | null,
   ): void {
     const m = n.half * 1.5 // marge « loose »
     if (tx0 > n.cx + m || tx1 < n.cx - m || ty0 > n.cy + m || ty1 < n.cy - m) return
+    if (quad !== null && !quadTouche(quad, n.cx - m - this.ox, n.cy - m - this.oy, n.cx + m - this.ox, n.cy + m - this.oy)) return
     const items = n.items
     for (let i = 0; i < items.length; i++) {
       const id = items[i]!
       const it = this.store[id]!
       if (it.wSize < minSize) continue
-      if (it.wx0 <= wx1 && it.wx1 >= wx0 && it.wy0 <= wy1 && it.wy1 >= wy0) cb(id)
+      if (it.wx0 <= wx1 && it.wx1 >= wx0 && it.wy0 <= wy1 && it.wy1 >= wy0) {
+        if (quad !== null && !quadTouche(quad, it.wx0, it.wy0, it.wx1, it.wy1)) continue
+        cb(id)
+      }
     }
     // Les items des enfants ont une taille < half/2 : élagage par minSize.
     if (n.half / 2 < minSize) return
-    if (n.c0) this.queryNode(n.c0, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
-    if (n.c1) this.queryNode(n.c1, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
-    if (n.c2) this.queryNode(n.c2, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
-    if (n.c3) this.queryNode(n.c3, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb)
+    if (n.c0) this.queryNode(n.c0, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb, quad)
+    if (n.c1) this.queryNode(n.c1, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb, quad)
+    if (n.c2) this.queryNode(n.c2, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb, quad)
+    if (n.c3) this.queryNode(n.c3, tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1, minSize, cb, quad)
   }
 }

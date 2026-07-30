@@ -238,10 +238,10 @@ export class TileField {
       const L = TileField.levelFor(camera.zoom)
       const s = 2 ** L
       const w = TILE_PX / s
-      const wx0 = camera.x - camera.viewW / 2 / camera.zoom
-      const wy0 = camera.y - camera.viewH / 2 / camera.zoom
-      const wx1 = camera.x + camera.viewW / 2 / camera.zoom
-      const wy1 = camera.y + camera.viewH / 2 / camera.zoom
+      // Le rectangle MONDE de la vue vient de la caméra (T22) : sous rotation,
+      // c'est l'AABB du quad, donc plus de tuiles demandées aux coins — la
+      // grille qui suit ne change pas d'une ligne, elle en couvre juste plus.
+      const [wx0, wy0, wx1, wy1] = camera.viewWorldBounds()
       const tx0 = Math.floor(wx0 / w)
       const ty0 = Math.floor(wy0 / w)
       const tx1 = Math.floor(wx1 / w)
@@ -339,10 +339,14 @@ export class TileField {
       if (vis) {
         const ts = 2 ** t.level
         const tw = TILE_PX / ts
-        const sx = (t.tx * tw - camera.x) * camera.zoom + camera.viewW / 2
-        const sy = (t.ty * tw - camera.y) * camera.zoom + camera.viewH / 2
+        // Le sprite est ancré à son coin haut-gauche MONDE : sa rotation propre
+        // pivote donc autour du point qu'on vient de placer, et la tuile se
+        // pose exactement sur l'encre qu'elle remplace (T22).
+        const sx = camera.worldToScreenX(t.tx * tw, t.ty * tw)
+        const sy = camera.worldToScreenY(t.tx * tw, t.ty * tw)
         t.sprite.position.set(sx, sy)
         t.sprite.scale.set(camera.zoom / ts)
+        t.sprite.rotation = camera.angle
       }
     }
 
