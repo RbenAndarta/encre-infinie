@@ -108,6 +108,10 @@ export class Persistence {
   /** Repères spatiaux (7.5) — meta 'bookmarks'. Opaque ici : c'est
    * `reperes.ts` qui en connaît la forme, et qui la valide à la relecture. */
   private bookmarksDirty: unknown = null
+  /** Guides de dessin (8.1) — meta 'guides'. Opaque ici pour la même raison que
+   * les repères : la forme et sa validation vivent dans `guides.ts`, avec le
+   * modèle qu'elles protègent. */
+  private guidesDirty: unknown = null
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
@@ -144,6 +148,10 @@ export class Persistence {
      * relit sans elle, et son enregistrement par trait reste v:3.
      */
     bookmarks: unknown
+    /** GUIDES (8.1) — rendus BRUTS pour la même raison : leur validation vit
+     * dans `guides.ts`. Clef de meta neuve, purement additive : un document
+     * écrit avant la 8.1 n'en a pas, il se relit sans elle. */
+    guides: unknown
   }> {
     this.db = await openDb(base)
     this.base = base
@@ -176,6 +184,7 @@ export class Persistence {
     this.groupsDirty = null
     this.backgroundDirty = null
     this.bookmarksDirty = null
+    this.guidesDirty = null
     const db = this.db
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['strokes', 'meta'], 'readwrite')
@@ -196,6 +205,7 @@ export class Persistence {
       const groupsReq = tx.objectStore('meta').get('groups')
       const bgReq = tx.objectStore('meta').get('background')
       const bmReq = tx.objectStore('meta').get('bookmarks')
+      const gdReq = tx.objectStore('meta').get('guides')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -217,6 +227,7 @@ export class Persistence {
           groups: (groupsReq.result as LayerGroup[] | undefined) ?? null,
           background: (bgReq.result as SavedBackground | undefined) ?? null,
           bookmarks: bmReq.result ?? null,
+          guides: gdReq.result ?? null,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -277,6 +288,14 @@ export class Persistence {
   markBookmarks(v: unknown): void {
     if (!this.enabled) return
     this.bookmarksDirty = v
+    this.schedule()
+  }
+
+  /** Guides de dessin (8.1). L'appelant rend un état DÉJÀ copié (`etatGuides`
+   * étale son objet) : pas de seconde copie ici. */
+  markGuides(v: unknown): void {
+    if (!this.enabled) return
+    this.guidesDirty = v
     this.schedule()
   }
 
@@ -371,7 +390,8 @@ export class Persistence {
         !this.layersDirty &&
         !this.groupsDirty &&
         !this.backgroundDirty &&
-        !this.bookmarksDirty)
+        !this.bookmarksDirty &&
+        !this.guidesDirty)
     )
       return null
     this.lastWriteAt = Date.now()
@@ -401,6 +421,10 @@ export class Persistence {
     if (this.bookmarksDirty) {
       tx.objectStore('meta').put(this.bookmarksDirty, 'bookmarks')
       this.bookmarksDirty = null
+    }
+    if (this.guidesDirty) {
+      tx.objectStore('meta').put(this.guidesDirty, 'guides')
+      this.guidesDirty = null
     }
     return tx
   }

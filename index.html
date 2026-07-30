@@ -1878,6 +1878,64 @@
         color: var(--texte);
         border: 1px solid var(--bord);
       }
+      /* ————— Guides de dessin (vague 8, tranche 1) : l'écran d'édition de
+         guide, commun à tous les modes (handbook § « Contrôles communs »). Écrit
+         UNE fois : un éditeur écrit deux fois est un éditeur qui diverge
+         (leçon n°66 en préventif). Ancré sous son bouton, comme ses voisins. */
+      #guides {
+        left: 10px;
+        width: 272px;
+      }
+      #guides .pop-titre {
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 10px;
+      }
+      .gd-modes {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .gd-modes button {
+        flex: 1 1 auto;
+        padding: 5px 0;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      /* L'ÉTAT SE VOIT AU RENDU (leçon n°83) : la couleur d'un bouton actif vit
+         ici, dans la feuille, jamais en style en ligne — un style en ligne posé
+         à la construction neutralise silencieusement toute la feuille. */
+      .gd-modes button.actif {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        font-weight: 600;
+      }
+      #guides .pop-action {
+        width: 100%;
+        margin-top: 4px;
+        padding: 6px 0;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #guides input[type='color'] {
+        width: 46px;
+        height: 22px;
+        padding: 0;
+        background: none;
+        border: 1px solid var(--bord);
+        border-radius: 4px;
+      }
       /* ————— Repères (vague 7, tranche 5) : popover de navigation. Les trois
          classes du glisser (`glisse`, `drag-ghost`, `drop-gap`) sont exigées par
          `rowdrag.ts` — elles sont ici, jamais en ligne (leçon n°83 : un style en
@@ -2326,6 +2384,14 @@
         <button id="btn-reperes" title="Repères — enregistrer et retrouver des vues (dossiers, liens)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 3.2h8v13.6l-4-3.2-4 3.2z"/></svg>
         </button>
+        <!-- GUIDES DE DESSIN (vague 8, T1) : l'axe de symétrie et, aux tranches
+             suivantes, la grille et la perspective. À côté des repères parce que
+             les deux posent des marques dans le MONDE plutôt que sur l'encre ;
+             le bouton s'allume tant qu'un guide est actif, pas quand le panneau
+             est ouvert (l'état indiqué est celui du dessin, pas de l'écran). -->
+        <button id="btn-guides" title="Guides de dessin — symétrie (l'axe se déplace au nœud bleu, se tourne au vert)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 2.5v15" stroke-dasharray="2.4 2"/><path d="M7.6 6.2 3.4 10l4.2 3.8z"/><path d="M12.4 6.2 16.6 10l-4.2 3.8z"/></svg>
+        </button>
         <span class="sep"></span>
         <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
              et elle était libre : ce bouton était désactivé depuis le début. -->
@@ -2618,6 +2684,43 @@
         ⧉ Copier le lien de la vue
       </button>
       <p class="sel-rgl-note" id="rep-note"></p>
+    </div>
+    <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
+         modes de guide (les tranches 8.2-8.4 ajouteront des boutons de mode et
+         des kinds, pas un second éditeur). Coquille en dur, état posé par
+         src/guides.ts. -->
+    <div id="guides" class="popover">
+      <div class="pop-titre">Guides de dessin</div>
+      <div class="gd-modes">
+        <button id="gd-aucun" title="Éteindre le guide — le dessin redevient exactement ce qu'il est sans lui">
+          Aucun
+        </button>
+        <button id="gd-symetrie" title="Symétrie — chaque coup de pinceau est aussi tracé de l'autre côté de l'axe (un ⌘Z retire le coup entier)">
+          Symétrie
+        </button>
+      </div>
+      <div id="gd-kinds" class="gd-modes" style="display: none">
+        <button id="gd-sym-v" title="Axe VERTICAL : le miroir est gauche / droite">Verticale</button>
+        <button id="gd-sym-h" title="Axe HORIZONTAL : le miroir est haut / bas">Horizontale</button>
+      </div>
+      <div id="gd-reglages" style="display: none">
+        <label class="sel-rgl">
+          <span>Couleur</span>
+          <input id="gd-couleur" type="color" value="#2662d9" />
+        </label>
+        <label class="sel-rgl">
+          <span>Opacité</span>
+          <input id="gd-opacite" type="range" min="5" max="100" step="1" value="55" />
+        </label>
+        <label class="sel-rgl">
+          <span>Épaisseur</span>
+          <input id="gd-epaisseur" type="range" min="0.5" max="6" step="0.5" value="1.5" />
+        </label>
+        <button id="gd-reset" class="pop-action" title="Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)">
+          ↺ Réinitialiser le guide
+        </button>
+      </div>
+      <p class="sel-rgl-note" id="gd-note"></p>
     </div>
     <div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>

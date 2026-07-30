@@ -443,7 +443,14 @@ export interface ShellHooks {
 // `actions` (vague 7, T1 — Partager) est le sixième, et pour la même raison que
 // les deux précédents : il hérite ainsi de l'exclusion mutuelle, d'Échap et du
 // miroir d'état sans en redemander une ligne.
-const POPOVERS = ['brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes'] as const
+// `guides` (vague 8, T1 — l'écran d'édition de guide) est le huitième, et pour
+// la même raison que les précédents : il hérite ainsi de l'exclusion mutuelle,
+// d'Échap et du miroir d'état sans en redemander une ligne. Échap ferme
+// l'ÉDITEUR, jamais le guide — éteindre a son propre bouton, toujours visible
+// (sinon une touche réflexe effacerait la symétrie qu'on vient de régler).
+const POPOVERS = [
+  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes', 'guides',
+] as const
 
 /**
  * Quel popover est ouvert, `null` si aucun. Tenu ICI parce que c'est ICI que la

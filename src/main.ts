@@ -4,6 +4,7 @@ import {
   Container,
   Graphics,
   Matrix,
+  Mesh,
   MeshSimple,
   Rectangle,
   Texture,
@@ -115,6 +116,22 @@ import {
   shiftReperes,
   type Pose,
 } from './reperes'
+import {
+  chargerGuides,
+  dessinerGuides,
+  etatGuides,
+  guidesBanc,
+  guidesLecture,
+  guidesOverlay,
+  guidesSaisir,
+  installGuides,
+  matricesEcran,
+  oublierGuides,
+  reflexionsMonde,
+  shiftGuides,
+  symetrieActive,
+  type EtatGuides,
+} from './guides'
 import {
   galerieBanc,
   galerieEtat,
@@ -2117,6 +2134,114 @@ function uploadLive(mesh: MeshSimple, geo: StrokeGeometry): void {
   g.indexBuffer.data = geo.indices.subarray(0, geo.indexCount)
 }
 
+/**
+ * RÉPLIQUES DU RUBAN VIF (vague 8, T1 — décision A, §0-C du plan).
+ *
+ * N meshes qui PARTAGENT UNE géométrie : celle du ruban, uploadée une seule fois
+ * par frame par `uploadLive`. Une réplique ne porte qu'une MATRICE — pas une
+ * tessellation, pas un tableau de points, pas un buffer. Le coût de la symétrie
+ * à l'écran est donc N appels de dessin, jamais N tessellations, et c'est ce qui
+ * la rend abordable en temps réel.
+ *
+ * Une seule réserve, partagée par les deux rubans (encre et gomme) : un geste
+ * n'est jamais les deux à la fois, et `synchroniser` re-pointe la géométrie, la
+ * texture et l'état GPU vers la source du geste courant. Deux réserves auraient
+ * été deux vérités à tenir d'accord pour rien (leçon n°66).
+ */
+const repliquesVives: Mesh[] = []
+
+/**
+ * Aligne une réplique sur sa source. Chaque écriture est GARDÉE par une
+ * comparaison d'identité : les setters de Pixi sortent tôt sur une valeur
+ * inchangée, mais `filters` ne le fait pas (il gèle une copie du tableau à
+ * chaque appel), et cette fonction tourne une fois par frame pendant un tracé.
+ */
+function synchroniserReplique(rep: Mesh, src: MeshSimple): void {
+  if (rep.geometry !== src.geometry) rep.geometry = src.geometry
+  if (rep.state !== src.state) rep.state = src.state
+  // La texture change EN COURS de trait quand Color Pressure pilote (T9) : elle
+  // se relit donc à chaque frame, pas seulement au posé.
+  rep.texture = src.texture
+  const f = src.filters?.[0] ?? null
+  if ((rep.filters?.[0] ?? null) !== f) rep.filters = f === null ? [] : [f]
+  const bm = (src as unknown as { blendMode: string }).blendMode
+  if ((rep as unknown as { blendMode: string }).blendMode !== bm) {
+    ;(rep as unknown as { blendMode: string }).blendMode = bm
+  }
+}
+
+/** Matrice RÉUTILISÉE : `setFromMatrix` la décompose et n'en garde rien, donc
+ * une seule instance suffit pour toutes les répliques de toutes les frames. */
+const matReplique = new Matrix()
+
+/**
+ * Pose les répliques du ruban pour la frame courante. Appelée depuis le ticker,
+ * juste après `uploadLive` — donc au plus une fois par frame, jamais par point.
+ * Sort sur une comparaison de booléen quand la symétrie est éteinte, c'est-à-dire
+ * par défaut et pour toute la session de qui n'y touche pas.
+ */
+function majRepliquesVives(src: MeshSimple): void {
+  if (!symetrieActive()) return
+  const mats = matricesEcran(camera)
+  const parent = src.parent
+  for (let i = 0; i < mats.length; i++) {
+    let rep = repliquesVives[i]
+    /**
+     * `destroyed` n'est pas une précaution de style : `LayerStack.deleteLayer` et
+     * `restoreAll` détruisent le root d'un calque AVEC SES ENFANTS, et ils ne
+     * connaissent que `live`/`liveErase`, qu'ils retirent explicitement. Une
+     * réplique restée là serait détruite avec le calque et ressusciterait morte
+     * au trait suivant. Deux gardes, et elles ne se remplacent pas : le retrait
+     * du parent au lâcher (`cacherRepliquesVives`) ferme le cas courant, cette
+     * ligne ferme celui d'une suppression de calque EN PLEIN geste.
+     */
+    if (rep === undefined || rep.destroyed) {
+      rep = new Mesh({ geometry: src.geometry, texture: src.texture, state: src.state })
+      repliquesVives[i] = rep
+    }
+    synchroniserReplique(rep, src)
+    // Le ruban vif vit dans le root du calque ACTIF, et l'aperçu de gomme en
+    // PREMIER enfant (avant les chunks, 3B.1) : une réplique se place là où sa
+    // source est placée. Re-vérifié à chaque frame plutôt que suivi par un
+    // drapeau — changer de calque déplace la source, et un état transitoire de
+    // plus serait un état de plus à remettre à faux (leçon n°49).
+    if (parent !== null && rep.parent !== parent) {
+      rep.removeFromParent()
+      if (src === liveEraseMesh) parent.addChildAt(rep, 0)
+      else parent.addChild(rep)
+    }
+    const m = mats[i]!
+    matReplique.set(m.a, m.b, m.c, m.d, m.tx, m.ty)
+    // La réflexion a un DÉTERMINANT NÉGATIF : `decompose` la rend par un couple
+    // de skews (rotation nulle), ce qui est exact — et rien ne cull par face
+    // dans ce moteur (`State.for2d()` laisse `culling` à faux), donc le sens de
+    // parcours inversé des triangles ne retire aucun pixel. Mesuré au banc.
+    rep.setFromMatrix(matReplique)
+    rep.visible = true
+  }
+  for (let i = mats.length; i < repliquesVives.length; i++) repliquesVives[i]!.visible = false
+}
+
+/** Les répliques suivent le ruban dans TOUTES ses sorties : lâcher, abandon,
+ * Échap, changement d'outil (leçon n°49 — un état de geste se remet à faux sur
+ * chaque chemin de sortie, pas sur le nominal). */
+function cacherRepliquesVives(): void {
+  for (const r of repliquesVives) {
+    // `destroyed` ICI AUSSI, et pas seulement à la réutilisation : une
+    // suppression de calque EN PLEIN geste détruit la réplique avec le root, et
+    // ce lâcher-ci écrirait sur un objet mort. Le retrait du parent, lui, est
+    // déjà couvert (un détruit n'a plus de parent) — c'est l'écriture de
+    // `visible` qui manquait sa garde.
+    if (r.destroyed) continue
+    r.visible = false
+    // Et elles QUITTENT le calque : hors d'un geste, une réplique ne doit être
+    // l'enfant de personne. C'est ce qui la met hors d'atteinte de la
+    // destruction d'un calque (`root.destroy({ children: true })`), et ça
+    // n'ajoute aucun travail au chemin chaud — on est au lâcher.
+    if (r.parent !== null) r.removeFromParent()
+  }
+}
+
 // Visuels d'outillage (hors chemin chaud) : curseur de gomme, tracé du lasso,
 // cadre de sélection.
 const eraserGfx = new Graphics()
@@ -2127,7 +2252,14 @@ const selGfx = new Graphics()
  * écrivains. Y ajouter un sixième qui vit pendant un geste ferait mentir le
  * mémo à chaque coup de lame. */
 const cutGfx = new Graphics()
-app.stage.addChild(selGfx, lassoGfx, cutGfx, eraserGfx)
+/**
+ * OVERLAY DES GUIDES (vague 8, T1) — SOUS la signalétique de sélection, et
+ * au-dessus de l'encre : un guide est un fond de travail, pas une poignée. Il
+ * entre dans l'`app.stage` comme le lasso (décision B) et pas dans un `sc.root`,
+ * ce qui le tient hors des chunks, des tuiles, des vignettes et de l'export par
+ * CONSTRUCTION plutôt que par une garde de plus.
+ */
+app.stage.addChild(guidesOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
 
 /**
  * MÉMO DE LA FRONTIÈRE (vague 6, tranche 2a) — ce que `lassoGfx` contient
@@ -2704,6 +2836,7 @@ function cancelStroke(): void {
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
+  cacherRepliquesVives() // symétrie (8.1) : elles suivent le ruban, ici aussi
   liveDirty = false
   cumulPressionActif = false // T9, seconde sortie du trait (leçon n°49)
 }
@@ -9347,6 +9480,22 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
 
+  /**
+   * LES NŒUDS DU GUIDE (8.1) prennent la main avant tout geste de canvas — et
+   * AVANT `setPointerCapture` : le geste de nœud vit sur `window` (motif par
+   * geste de `rowdrag.ts`), capturer le pointeur sur la surface lui enverrait en
+   * plus des `pointermove` dont il n'a que faire.
+   *
+   * Il ne peut rien intercepter pendant qu'on dessine : les nœuds n'existent que
+   * l'écran d'édition OUVERT, et `guidesSaisir` sort là-dessus, sur une
+   * comparaison de booléen. Un guide simplement allumé ne coûte rien ici et ne
+   * vole aucun posé.
+   */
+  if (guidesSaisir(e, camera)) {
+    e.preventDefault()
+    return
+  }
+
   try {
     surface.setPointerCapture(e.pointerId)
   } catch {
@@ -10079,6 +10228,84 @@ function addStroke(
 const VIDE: StrokeRec[] = []
 
 /**
+ * LES RÉPLIQUES DE SYMÉTRIE (vague 8, T1 — décision A du plan).
+ *
+ * Chaque réplique est un TRAIT ORDINAIRE, pas un brin d'un enregistrement
+ * multi-brins, et les trois raisons sont mesurables (plan §4 A) : (1) gomme,
+ * lasso, découpe, transform, fusion, persistance, tuiles et export savent déjà
+ * traiter un `StrokeRec` — un genre nouveau leur demanderait à tous une branche ;
+ * (2) la bbox d'encre d'un trait multi-brins couvrirait toute la figure et
+ * tuerait le culling par emprise (leçon n°45) ; (3) c'est la sémantique de
+ * Procreate — une réplique est de la peinture, gommer un côté ne gomme pas
+ * l'autre.
+ *
+ * LA GÉOMÉTRIE EST EXACTE, sans re-tessellation : les points d'un trait sont
+ * stockés relativement à SON premier point, donc la partie linéaire de la
+ * réflexion suffit à les transporter (`refl(Pᵢ) − refl(P₀) = M·(Pᵢ − P₀)`), et le
+ * 3ᵉ canal — la largeur déjà décidée à l'ingestion — ne bouge pas. Une isométrie
+ * conserve les longueurs d'arc : la pression simulée et les fuseaux d'extrémité
+ * rendront les mêmes valeurs. Rien à baker (leçon n°59, qui vise la découpe).
+ *
+ * Les `order` sont CONSÉCUTIFS, comme les bandes sœurs de la gomme et à la
+ * différence des morceaux d'une découpe (leçon n°61) : deux répliques ne sont pas
+ * les deux moitiés d'un même trait, ce sont deux traits. Là où elles se
+ * chevauchent — un tracé à cheval sur l'axe — un translucide s'assombrit, et
+ * c'est exact : Procreate fait pareil, la peinture miroir se superpose.
+ *
+ * Hors chemin chaud : appelée une fois au LÂCHÉ. Son coût est borné par le
+ * nombre de répliques, jamais par le document (chiffré au banc, N = 1 et 2, sur
+ * document vide et sur 100 000 traits).
+ */
+function emettreRepliques(rec: StrokeRec, pts: Float32Array): StrokeRec[] {
+  const refl = reflexionsMonde()
+  if (refl.length === 0) return VIDE
+  const out: StrokeRec[] = []
+  const n = pts.length / 3
+  for (const r of refl) {
+    const q = new Float32Array(pts.length)
+    for (let i = 0; i < n; i++) {
+      const dx = pts[i * 3]!
+      const dy = pts[i * 3 + 1]!
+      q[i * 3] = r.c2 * dx + r.s2 * dy
+      q[i * 3 + 1] = r.s2 * dx - r.c2 * dy
+      q[i * 3 + 2] = pts[i * 3 + 2]!
+    }
+    const ox = rec.originX - r.px
+    const oy = rec.originY - r.py
+    const rep = addStroke(
+      q,
+      r.px + r.c2 * ox + r.s2 * oy,
+      r.py + r.s2 * ox - r.c2 * oy,
+      rec.drawZoom,
+      rec.brush,
+      rec.color,
+      rec.thicknessLocked,
+      rec.alpha,
+      rec.layerId,
+      rec.erase,
+      rec.alphaLocked,
+    )
+    rep.epoch = epoch
+    mountStroke(rep)
+    if (rep.mesh) mounted.push(rep)
+    // Même entretien que l'original, branche par branche : sans `recentStrokes`,
+    // une réplique posée en vue DENSE serait démontée par la purge avant que la
+    // tuile qui la porte soit recuite (leçon n°49).
+    recentStrokes.push(rep)
+    if (recentStrokes.length > 64) recentStrokes.shift()
+    tiles.invalidate(rep.wx0, rep.wy0, rep.wx1, rep.wy1)
+    persist.markDirty(rep.id)
+    stack.touch(rep.layerId)
+    out.push(rep)
+    // Un coup de gomme multi-calques (T16a) mirroité doit creuser le même trou
+    // de l'autre côté SUR LES MÊMES CALQUES : la réplique reçoit ses bandes
+    // sœurs par le chemin de l'original, jamais par un second.
+    if (rec.erase && eraseScope !== null) out.push(...bandesSoeurs(rep, q))
+  }
+  return out
+}
+
+/**
  * BANDES SŒURS d'un coup de gomme multi-calques (T16a).
  *
  * Pourquoi N traits et non un seul marqué « tous calques » : l'effacement est un
@@ -10230,14 +10457,23 @@ function endStroke(): void {
     // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
     // d'historique poussé est alors LITTÉRALEMENT celui d'avant le diff.
     const soeurs = liveIsErase && eraseScope !== null ? bandesSoeurs(rec, pts) : VIDE
+    /**
+     * SYMÉTRIE (8.1) : les répliques du même coup de pinceau. `VIDE` — et sans
+     * une allocation — dès que la symétrie est éteinte, donc le pas d'historique
+     * poussé est alors LITTÉRALEMENT celui d'avant le diff.
+     */
+    const repliques = symetrieActive() ? emettreRepliques(rec, pts) : VIDE
     history.push(
-      soeurs.length === 0
+      soeurs.length === 0 && repliques.length === 0
         ? { type: 'add', id: rec.id }
-        : // UN SEUL pas d'undo pour un seul coup de gomme : sans le `batch`, ⌘Z
-          // défairait les bandes une par une et laisserait le document dans un
-          // état que personne n'a dessiné (le trou creusé sur certains calques
-          // seulement).
-          { type: 'batch', ops: [rec, ...soeurs].map((r) => ({ type: 'add', id: r.id }) as HistoryOp) },
+        : // UN SEUL pas d'undo pour UN SEUL coup de pinceau : sans le `batch`, ⌘Z
+          // défairait les bandes (ou les répliques) une par une et laisserait le
+          // document dans un état que personne n'a dessiné — la moitié d'un
+          // geste symétrique, ou le trou creusé sur certains calques seulement.
+          {
+            type: 'batch',
+            ops: [rec, ...soeurs, ...repliques].map((r) => ({ type: 'add', id: r.id }) as HistoryOp),
+          },
     )
     persist.markDirty(rec.id)
     stack.touch(rec.layerId)
@@ -10251,6 +10487,9 @@ function endStroke(): void {
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
+  // Les répliques du ruban s'éteignent avec lui : l'encre définitive vient
+  // d'être posée, une réplique vive de plus serait un doublon d'une frame.
+  cacherRepliquesVives()
   liveIsErase = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   liveDirty = false
@@ -10692,6 +10931,7 @@ function appliquerBase(
     groups: savedGroups,
     background: savedBg,
     bookmarks: savedReperes,
+    guides: savedGuides,
   } = data
   /**
    * REPÈRES (7.5) — chargés INCONDITIONNELLEMENT, y compris quand la clef est
@@ -10700,6 +10940,13 @@ function appliquerBase(
    * Au démarrage la liste est déjà vide, l'appel n'y change donc rien.
    */
   for (const a of chargerReperes(savedReperes)) console.warn(`[encre] repères : ${a}`)
+  /**
+   * GUIDES (8.1) — chargés INCONDITIONNELLEMENT, exactement comme les repères et
+   * pour la même raison : `chargerGuides(null)` remet l'usine, et c'est ce qu'il
+   * faut à la bascule (un document neuf ne doit pas hériter de l'axe du
+   * précédent). Au démarrage l'état est déjà l'usine, l'appel n'y change rien.
+   */
+  for (const a of chargerGuides(savedGuides)) console.warn(`[encre] ${a}`)
   /** Un seul avertissement pour tout le chargement : un document dont TOUS
    * les groupes sont invalides ne doit pas produire cent mille lignes. */
   let groupIdSignale = false
@@ -11516,6 +11763,11 @@ app.ticker.add(() => {
     // rite, et c'est tant mieux : hors de cette boucle, la référence glisserait
     // sous le dessin après un rebasage, sans que rien ne le signale.
     shiftReference(shift.dx, shift.dy)
+    // L'AXE DES GUIDES (8.1) — quatrième détenteur de coordonnées monde de ce
+    // moteur. Le motif est un rite : hors de cette boucle, l'axe glisserait sous
+    // le dessin au premier rebasage spontané, et la symétrie émettrait ses
+    // répliques ailleurs sans que rien ne le signale.
+    shiftGuides(shift.dx, shift.dy)
   }
   const t1 = performance.now()
   if (camera.dirty) {
@@ -11573,6 +11825,11 @@ app.ticker.add(() => {
   tiles.update(camera, tickStart < tilesNeededUntil, farMode, !drawing, app.ticker.deltaMS)
   const t5 = performance.now()
   if (t5 - t4 > perf.tiles) perf.tiles = t5 - t4
+  // GUIDES (8.1) : l'axe se projette comme la frontière du lasso — une fois par
+  // frame, avec un mémo d'invariance qui ne redessine rien au repos, et une
+  // comparaison de sortie quand aucun guide n'est allumé. Avant la sélection :
+  // c'est un fond de travail, il ne doit pas passer par-dessus une poignée.
+  dessinerGuides(camera)
   if (hasSelection()) drawSelectionBox()
   // Frontière de sélection — jamais pendant le TRACÉ, qui dessine déjà dans le
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
@@ -11662,6 +11919,10 @@ app.ticker.add(() => {
       const target = liveIsErase ? liveEraseMesh : liveMesh
       uploadLive(target, geo)
       target.visible = true
+      // SYMÉTRIE (8.1) : les répliques réutilisent la géométrie qu'on vient
+      // d'uploader — une tessellation, N matrices. Sort sur une comparaison
+      // quand aucun guide n'émet.
+      majRepliquesVives(target)
     }
     /**
      * CE QUE LA PAUSE COÛTE, mesuré sur un trait LONG (c'est là que la question
@@ -11829,7 +12090,10 @@ let surcouchesMemo: boolean[] | null = null
  * le document.
  */
 function surcouchesVisibles(v: boolean): void {
-  const gfx = [selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
+  // L'overlay des GUIDES (8.1) est une surcouche au sens exact du mot : il
+  // montre un outil, pas le document. Il rejoint donc la liste — c'est ce qui
+  // rend « hors export » vrai plutôt que promis (décision B, 3e conséquence).
+  const gfx = [guidesOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
   if (!v) {
     surcouchesMemo = gfx.map((g) => g.visible)
     for (const g of gfx) g.visible = false
@@ -12123,6 +12387,15 @@ function themeEnregistre(): string | null {
  * dans l'ordre de la PILE, et ses ids (réattribués 0..N−1 par `ecrireEncre`)
  * suivent l'empilement — exactement le contrat que `persist.init` applique au
  * chargement, obtenu ici par construction. */
+/** Les guides tels que le FICHIER les porte (8.1) : rien du tout tant qu'aucun
+ * n'est allumé — c'est ce qui garde le manifeste d'un document sans guide
+ * identique à l'octet près à celui d'avant la tranche (2 356 octets, mesuré des
+ * deux côtés du diff). */
+function guidesPourFichier(): EtatGuides | undefined {
+  const g = etatGuides()
+  return g.mode === 'aucun' ? undefined : g
+}
+
 function documentPourEncre(): EncreSource {
   const vivants = strokes.filter((s) => !s.deleted)
   vivants.sort((a, b) => a.order - b.order || a.id - b.id)
@@ -12143,6 +12416,13 @@ function documentPourEncre(): EncreSource {
     // le manifeste décrit déjà — rien de plus à écrire pour qu'elles survivent
     // à l'aller-retour (décision A, point 2).
     bookmarks: etatReperes(),
+    /**
+     * GUIDES (8.1) — champ OPTIONNEL, et ABSENT du fichier tant qu'aucun guide
+     * n'est allumé : un document sans guide sort exactement l'octet près comme
+     * avant la tranche (prouvé au banc, 1 874 octets des deux côtés). Ses
+     * coordonnées vivent dans le référentiel que le manifeste décrit déjà.
+     */
+    guides: guidesPourFichier(),
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -12225,6 +12505,12 @@ function viderDocument(): number[] {
   // un endroit arbitraire (origines flottantes indépendantes). Même siège que
   // la région, pour la même raison : il couvre la bascule ET l'import `.encre`.
   oublierReference()
+  // LES GUIDES AUSSI (8.1) : l'axe est un rectangle monde de plus, et le
+  // raisonnement de la région vaut mot pour mot — les deux documents ont des
+  // origines flottantes indépendantes, donc l'axe de A ne désigne même pas « le
+  // même endroit » chez B, il en désigne un arbitraire. Même siège, pour la même
+  // raison : il couvre la bascule ET l'import `.encre`.
+  oublierGuides()
   return anciensIds
 }
 
@@ -12265,6 +12551,11 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
     doc.avertissements.push(`repères : ${a}`)
   }
   persist.markBookmarks(etatReperes())
+  // Guides du fichier (8.1) — même contrat que les repères : champ optionnel,
+  // absent = pas de guide, ce qui est correct pour un REMPLACEMENT (on n'hérite
+  // pas de l'axe du document qu'on abandonne).
+  for (const a of chargerGuides(doc.manifeste.guides ?? null)) doc.avertissements.push(a)
+  persist.markGuides(etatGuides())
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   camera.x = camera.tx = c.x
@@ -12672,6 +12963,27 @@ installReference({
     camera.dirty = true
   },
 })
+
+/**
+ * GUIDES DE DESSIN (vague 8, T1). Le centre de la VUE, et non « le centre du
+ * canevas » : sur un canvas infini, le point zéro n'est pas un lieu — il se
+ * déplace à chaque rebasage (le même raisonnement que le repère 🐣 Origine de la
+ * 7.5). Un axe posé là où l'on regarde est un axe qu'on voit tout de suite.
+ */
+installGuides(
+  {
+    gesteActif: gestureActive,
+    toast,
+    repeindre: () => {
+      camera.dirty = true
+    },
+    enregistrer: () => persist.markGuides(etatGuides()),
+  },
+  () => {
+    const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
+    return { x: wx, y: wy }
+  },
+)
 
 // ——————————— EXPORT SVG (vague 7, T6) ———————————
 
@@ -14257,6 +14569,28 @@ window.addEventListener('keyup', (e) => {
    */
   reperes: () => reperesEtat(),
   reperesOps: reperesBanc,
+  /**
+   * GUIDES (vague 8, T1). `guides()` est une LECTURE d'état — le mode, l'axe en
+   * MONDE, les réflexions qu'il produit, le compteur de reconstructions de
+   * l'overlay ; `guidesOps` passe par les MÊMES fonctions que les boutons du
+   * panneau. `guidesMatrices` rend la matrice ÉCRAN des répliques vives : c'est
+   * la grandeur que le banc compare au miroir mesuré au pixel, et elle n'existe
+   * nulle part ailleurs sous forme lisible.
+   */
+  guides: () => guidesLecture(),
+  guidesOps: guidesBanc,
+  guidesMatrices: () => matricesEcran(camera).map((m) => ({ ...m })),
+  /** Combien de répliques vives sont montées, et où — la preuve que l'aperçu
+   * partage UNE géométrie (§0-C) plutôt que d'en tessellier N. */
+  guidesRepliques: () =>
+    repliquesVives.map((r) => ({
+      visible: r.visible,
+      memeGeometrie: r.geometry === liveMesh.geometry || r.geometry === liveEraseMesh.geometry,
+      parent: r.parent === null ? null : (r.parent.label ?? 'sans-nom'),
+      x: r.x,
+      y: r.y,
+      sommets: r.geometry.positions.length / 2,
+    })),
   rebaser: (facteur = 1.5) => {
     // Le seuil est `|centre| × zoom ≥ 1e12` : on le dépasse par la POSITION, à
     // zoom 1, pour que le rebasage soit le seul effet (un zoom extrême

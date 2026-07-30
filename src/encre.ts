@@ -139,6 +139,17 @@ export interface EncreManifeste {
    * les couvre par construction, et c'est ce que la décision A exigeait.
    */
   bookmarks?: unknown
+  /**
+   * GUIDES DE DESSIN (8.1) — champ OPTIONNEL, pour la même raison que
+   * `bookmarks` : l'usine d'un guide a un sens (aucun guide), donc son absence
+   * est un document sans guide, pas un document abîmé. Un fichier écrit avant la
+   * 8.1 se relit sans lui, et un document QUI N'EN A PAS n'écrit pas la clef —
+   * son manifeste est alors identique à l'octet près à celui d'avant la tranche.
+   *
+   * L'axe vit dans le MÊME référentiel que les `ox/oy` des traits, la caméra et
+   * les repères : la convention inscrite dans `origine` le couvre déjà.
+   */
+  guides?: unknown
 }
 
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
@@ -155,6 +166,8 @@ export interface EncreSource {
   /** Repères spatiaux (7.5) — opaques pour ce module : il les transporte, il ne
    * les comprend pas. C'est `reperes.ts` qui valide à la relecture. */
   bookmarks?: unknown
+  /** Guides de dessin (8.1) — opaques ici aussi : `guides.ts` valide. */
+  guides?: unknown
 }
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -268,6 +281,8 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     // Absent quand il n'y en a pas : un document sans repère n'écrit pas la
     // clef, exactement comme un trait non groupé n'écrit pas `groupId`.
     ...(src.bookmarks === undefined || src.bookmarks === null ? {} : { bookmarks: src.bookmarks }),
+    // Idem pour les guides : pas de guide, pas de clef.
+    ...(src.guides === undefined || src.guides === null ? {} : { guides: src.guides }),
   }
   let json = new TextEncoder().encode(JSON.stringify(manifeste))
   // Padding à 4 octets : la région binaire doit être alignée pour que la
@@ -374,7 +389,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const CONNUS = new Set([
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
-    'bookmarks',
+    'bookmarks', 'guides',
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -538,6 +553,8 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // repère » sont deux faits différents, le premier étant celui d'un fichier
     // écrit avant la 7.5).
     ...(m.bookmarks === undefined ? {} : { bookmarks: m.bookmarks }),
+    // Reporté TEL QUEL, comme les repères : la validation vit dans `guides.ts`.
+    ...(m.guides === undefined ? {} : { guides: m.guides }),
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.
