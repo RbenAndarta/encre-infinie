@@ -34,6 +34,19 @@ export type HistoryOp =
    * `deleted` bascule, donc l'undo re-swappe au lieu de rejouer une opération
    * inverse (doctrine de la 3E). */
   | { type: 'join'; srcIds: number[]; newId: number }
+  /** Arrange (vague 6, T13) : réordonnancement de la sélection DANS son calque.
+   * Une PERMUTATION des `order` déjà occupés — donc les deux listes portent les
+   * mêmes valeurs, redistribuées. Undo = réappliquer `before`, jamais une
+   * opération inverse recalculée (même doctrine que `transform`). */
+  | { type: 'arrange'; ids: number[]; before: number[]; after: number[] }
+  /** Groupe de TRAITS (vague 6, T14) — `undefined` = pas groupé. Une seule op
+   * pour grouper ET dégrouper : ce sont deux valeurs d'une même écriture, pas
+   * deux opérations, donc un seul chemin d'undo à tenir juste. */
+  | { type: 'group'; ids: number[]; before: (number | undefined)[]; after: (number | undefined)[] }
+  /** Verrou d'OBJET (vague 6, T15). Une seule valeur `to` et pas une liste :
+   * les deux commandes ne verrouillent QUE ce qui ne l'était pas et ne
+   * libèrent QUE ce qui l'était, donc l'état d'avant est constant sur `ids`. */
+  | { type: 'lock'; ids: number[]; to: boolean }
   | { type: 'layer-add'; rec: LayerRec; index: number }
   | { type: 'layer-delete'; rec: LayerRec; index: number; strokeIds: number[] }
   | { type: 'layer-move'; from: number; to: number }
@@ -64,6 +77,12 @@ export interface HistoryHooks {
   moveStrokes(ids: number[], dx: number, dy: number): void
   /** Réécrit la géométrie des traits (3E) — pour undo/redo d'un transform. */
   transformGeom(ids: number[], geoms: StrokeGeom[]): void
+  /** Réécrit l'`order` des traits (T13) et reconstruit ce qui l'avait cuit. */
+  applyOrders(ids: number[], orders: number[]): void
+  /** Réécrit l'appartenance de GROUPE des traits (T14). */
+  applyGroups(ids: number[], groupIds: (number | undefined)[]): void
+  /** Pose ou retire le verrou d'OBJET (T15). */
+  applyLocks(ids: number[], to: boolean): void
   /** Vide la sélection : une découpe annulée/rétablie change l'identité des
    * traits, donc toute sélection qui les référençait devient un mensonge. */
   clearSelection(): void
@@ -198,6 +217,18 @@ export class History {
           }
         }
         this.hooks.clearSelection()
+        break
+      case 'group':
+        this.hooks.applyGroups(op.ids, inverse ? op.before : op.after)
+        break
+      case 'lock':
+        this.hooks.applyLocks(op.ids, inverse ? !op.to : op.to)
+        break
+      case 'arrange':
+        // La sélection SURVIT, contrairement à `split`/`join` : Arrange ne
+        // change l'identité d'aucun trait, seulement sa place dans la pile —
+        // et annuler pendant qu'on empile est un geste normal (⌘] ⌘] ⌘Z).
+        this.hooks.applyOrders(op.ids, inverse ? op.before : op.after)
         break
       case 'join':
         // Annuler : retirer le recollé, ressusciter les morceaux ; rétablir :

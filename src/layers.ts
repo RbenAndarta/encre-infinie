@@ -39,6 +39,18 @@ export interface LayerRec {
   blend: BlendKind
   /** Alpha Lock : les tracés ne peignent que sur l'encre existante. */
   alphaLock?: boolean
+  /**
+   * VERROU DE CALQUE (vague 6, T15 — Procreate « Lock »). Rien n'y entre et
+   * rien n'en sort : ni tracé, ni gomme, ni sélection, ni dépôt de traits
+   * venus d'ailleurs. Le calque reste VISIBLE et se compose normalement —
+   * verrouiller n'est pas masquer, et c'est toute la différence avec l'œil.
+   *
+   * À ne PAS confondre avec `alphaLock` (qui restreint où l'encre se dépose,
+   * pas si elle se dépose) ni avec le verrou d'ÉPAISSEUR d'un trait
+   * (`StrokeRec.thicknessLocked`). Les trois portaient le mot « lock » ; c'est
+   * la T15 qui a séparé les sens.
+   */
+  locked?: boolean
   /** Masque d'écrêtage (3C) : le calque n'est visible que sur l'encre du
    * calque de base en dessous (premier non-écrêté). Le drapeau est POSÉ sur
    * le calque ; l'effet est POSITIONNEL (rangée du bas = jamais écrêtée,
@@ -493,6 +505,26 @@ export class LayerStack {
     if (v) this.lockEver = true
     this.syncMode()
     this.onChange?.()
+  }
+
+  /**
+   * VERROU DE CALQUE (T15). Aucun appel à `syncMode()` : contrairement à
+   * l'Alpha Lock, verrouiller ne change RIEN au rendu — pas de blend custom,
+   * pas d'exigence de render target, aucune raison de rebasculer le mode de
+   * composition. C'est une règle d'ENTRÉE, pas une règle de peinture, et c'est
+   * exactement ce qui la rend gratuite.
+   */
+  setLocked(id: number, v: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.locked = v || undefined
+    this.onChange?.()
+  }
+
+  /** Ce calque refuse-t-il qu'on le touche ? Un id inconnu répond « non » —
+   * l'appelant a déjà d'autres raisons de refuser dans ce cas. */
+  isLocked(id: number): boolean {
+    return this.byId.get(id)?.rec.locked === true
   }
 
   setClip(id: number, v: boolean): void {

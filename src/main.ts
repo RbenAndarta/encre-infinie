@@ -688,7 +688,7 @@ function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSi
 function tessOptionsFor(s: StrokeRec): BrushOptions {
   let mult = 1
   let detail = Math.min(Math.max(camera.zoom / s.drawZoom, 1), 1e6)
-  if (s.locked) {
+  if (s.thicknessLocked) {
     mult = s.drawZoom / camera.zoom
     // `!(mult >= 1e-9)` et non `mult < 1e-9` : la première forme attrape AUSSI
     // NaN, que deux comparaisons `<`/`>` laissent passer intactes (il se
@@ -1180,7 +1180,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // démontage (le chunk est résident) — dans le champ du calque du trait.
   // Un trait en cours de DÉPLACEMENT est exclu : il vit sur un mesh qui
   // suit la pointe (sinon, fondu de naissance redémarré à chaque frame).
-  if (useChunks && !s.locked && !s.dragging) {
+  if (useChunks && !s.thicknessLocked && !s.dragging) {
     const field = stack.fieldFor(s.layerId)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
@@ -1224,7 +1224,7 @@ function refreshVisible(): void {
   if (!farMode) {
     index.query(wx0, wy0, wx1, wy1, minWorld, (id) => {
       const s = strokes[id]!
-      if (s.locked) return // traités à part (taille écran constante)
+      if (s.thicknessLocked) return // traités à part (taille écran constante)
       if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
       s.epoch = epoch
       if (s.dragging) return // mesh temporaire du déplacement : jamais remis en file
@@ -1310,7 +1310,7 @@ function processMountQueue(): void {
     // l'ancien → mesh orphelin visible à jamais à l'ancienne position (leçons
     // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
     if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
-    if (useChunks && !s.locked) {
+    if (useChunks && !s.thicknessLocked) {
       if (!stack.fieldFor(s.layerId).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
@@ -1846,10 +1846,19 @@ const selModes = document.getElementById('sel-modes') as HTMLDivElement
  * `tools.install` : `syncSelectionBar` passe par `clearSelection` dès
  * l'installation (leçon n°11, trois récidives). */
 const selJoin = document.getElementById('btn-sel-join') as HTMLButtonElement
+/** « Dégrouper » (T14) : même règle que « Recoller » — il n'apparaît que quand
+ * il a quelque chose à défaire, et c'est LUI qui dit qu'un groupe est là (un
+ * groupe de traits n'a aucun signe propre à l'écran). */
+const selDegrouper = document.getElementById('btn-sel-degrouper') as HTMLButtonElement
+/** La SORTIE du verrou d'objet (T15) : visible seulement s'il y a quelque chose
+ * à libérer, et son libellé PORTE le compte. */
+const selDeverrouiller = document.getElementById('btn-sel-deverrouiller') as HTMLButtonElement
+let selVerrouilles = -1
 let selBarShown = false
 let selActionsShown = true
 let selModesShown = true
 let selJoinShown = true
+let selDegrouperShown = true
 /** Y a-t-il une sélection VIVANTE ? Depuis la découpe différée, un trait à
  * cheval est représenté par sa découpe EN ATTENTE et non par une entrée de
  * `selected` (le parent entier n'est pas sélectionné, seuls ses tronçons
@@ -1884,6 +1893,21 @@ function syncSelectionBar(): void {
   if (join !== selJoinShown) {
     selJoinShown = join
     selJoin.style.display = join ? '' : 'none'
+  }
+  const deg = groupesDeLaSelection().size > 0
+  if (deg !== selDegrouperShown) {
+    selDegrouperShown = deg
+    selDegrouper.style.display = deg ? '' : 'none'
+  }
+  // Le compteur de verrous (T15) est un BALAYAGE du document : il ne tourne que
+  // quand la barre est visible, donc jamais sous une brosse — et `syncSelectionBar`
+  // est appelée aux changements de sélection, jamais par frame. Mémoïsé sur le
+  // COMPTE, pas sur un booléen : c'est lui qui s'affiche.
+  const nv = want ? nVerrouilles() : 0
+  if (nv !== selVerrouilles) {
+    selVerrouilles = nv
+    selDeverrouiller.style.display = nv > 0 ? '' : 'none'
+    selDeverrouiller.textContent = `Tout déverrouiller (${nv})`
   }
 }
 
@@ -2427,13 +2451,17 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
       s.drawZoom,
       brush,
       s.color,
-      s.locked,
+      s.thicknessLocked,
       s.alpha,
       s.layerId,
       s.erase,
       s.alphaLocked,
       orders[i]!,
     )
+    // Le GROUPE se transmet aux morceaux (T14), au même titre que l'`order` :
+    // couper un trait groupé ne le fait pas sortir de son groupe — les deux
+    // moitiés en font partie, comme le parent en faisait partie.
+    p.groupId = s.groupId
     // Ce morceau part DIRECTEMENT en glissement : il naît sur un mesh
     // individuel (`mountStroke` prend cette voie dès que `dragging` est vrai)
     // au lieu d'entrer dans le champ pour en être retiré et RETESSELLÉ aussitôt
@@ -2446,7 +2474,7 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
     // VERROUILLÉ vit déjà sur un mesh hors champ (le marquer ferait tenter à
     // `endSelectionDrag` de l'insérer dans le champ), et en legacy rien ne
     // « quitte le champ » puisqu'il n'y en a pas.
-    if (forDrag && piece.inside === true && useChunks && !s.erase && !s.locked) {
+    if (forDrag && piece.inside === true && useChunks && !s.erase && !s.thicknessLocked) {
       p.dragging = true
       p.epoch = epoch // épinglé comme tout mesh de geste (leçon n°49, trou (a))
     }
@@ -2566,6 +2594,12 @@ const history = new History({
     }
     camera.dirty = true
   },
+  // Arrange (T13) : le MÊME chemin que la commande, donc l'undo ne peut pas
+  // reconstruire autrement qu'elle. Deux implémentations de « poser des order »
+  // auraient fini par ne plus démonter les mêmes structures de rendu.
+  applyOrders: (ids, orders) => appliquerOrdres(ids, orders),
+  applyGroups: (ids, gids) => appliquerGroupes(ids, gids),
+  applyLocks: (ids, to) => appliquerVerrous(ids, to),
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
   // le calque est restauré avant les traits qui en dépendent.
   layerRestore: (rec, index) => {
@@ -3239,6 +3273,7 @@ function selectByLasso(poly: number[]): void {
     // (invisibles par nature). Legacy : pas de depth buffer, gomme inerte —
     // on ne transporte pas un trait qui n'a aucun effet.
     if (s.deleted || !stack.inSelectionGroup(s.layerId)) continue
+    if (estVerrouille(s)) continue // T15 — même règle que le viseur du clic
     if (s.erase && !useChunks) continue
     if (!stack.visibleById(s.layerId)) continue
     const n = s.points.length / 3
@@ -3319,6 +3354,11 @@ function selectByLasso(poly: number[]): void {
     console.warn(`[encre] découpe : ${rabattus} traits pris ENTIERS (plafond ${PREVIEW_MAX})`)
     toast(`${rabattus} traits pris entiers (limite de découpe : ${PREVIEW_MAX})`)
   }
+  // GROUPES (T14) : l'extension a lieu ICI, une fois le balayage terminé — un
+  // trait ajouté en cours de boucle serait re-testé contre le polygone, et un
+  // membre hors du lasso en sortirait aussitôt.
+  const enGroupe = etendreAuxGroupes()
+  if (enGroupe > 0) toast(`Groupe — ${nTraits(enGroupe)} de plus pris`)
   // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
   selOriginal.clear()
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
@@ -3391,6 +3431,9 @@ function pileSousPointe(
   index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
     const s = strokes[id]!
     if (s.deleted || s.erase) return
+    // VERROUILLÉ (T15) : hors d'atteinte de toute désignation, la sienne comme
+    // celle de son calque. Il reste VISIBLE — c'est une règle de visée.
+    if (estVerrouille(s)) return
     // `alphaOf` couvre d'un seul test les quatre façons d'être invisible : œil
     // fermé, masqué par un Solo, opacité nulle, base masquée d'un calque écrêté.
     if (stack.alphaOf(s.layerId) <= 0) return
@@ -3437,17 +3480,27 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
   const s = pile[rang]!
   pileClic = { wx, wy, rang }
   tintSelected(s)
+  // GROUPES (T14) : viser un membre les prend tous. Après `tintSelected`, donc
+  // le trait visé est bien celui qui amorce l'extension ; et AVANT
+  // `selOriginal`, pour que « Réinitialiser » connaisse tout le groupe.
+  const enGroupe = etendreAuxGroupes()
   // Géométrie d'origine, pour le bouton « Réinitialiser » de la boîte de
-  // transformation — même contrat que `selectByLasso`, qui la pose aussi.
+  // transformation — même contrat que `selectByLasso`, qui la pose aussi. Le
+  // GROUPE entier y entre : la boîte cadre ce qui bougera.
   selOriginal.clear()
-  selOriginal.set(s.id, snapshotGeom(s))
+  for (const m of selected) selOriginal.set(m.id, snapshotGeom(m))
   syncSelectionBar()
   camera.dirty = true
   // La pile ne se dit qu'à qui la DEMANDE (⌘clic). L'annoncer à chaque clic
   // simple ferait un toast sur presque tous les clics d'un dessin dense, pour
   // un résultat que rien ne rend surprenant : le clic prend le dessus, et la
   // teinte de la tranche 1 montre lequel c'est.
-  if (behind) {
+  //
+  // Un GROUPE, lui, se dit toujours : prendre plus que ce qu'on a visé est
+  // exactement le genre de surprise qu'un état sans indicateur produit.
+  if (enGroupe > 0) {
+    toast(`Groupe — ${nTraits(selected.size)} pris (⇧⌘G pour dégrouper)`)
+  } else if (behind) {
     toast(
       pile.length > 1
         ? `Trait ${rang + 1}/${pile.length} sous le curseur (⌘clic : celui de dessous)`
@@ -3756,7 +3809,7 @@ function paireAJoindre(): { a: StrokeRec; b: StrokeRec } | null {
     p.alpha !== q.alpha ||
     p.erase !== q.erase ||
     p.alphaLocked !== q.alphaLocked ||
-    p.locked !== q.locked
+    p.thicknessLocked !== q.thicknessLocked
   ) {
     return null
   }
@@ -3855,13 +3908,17 @@ function joindreSelection(): void {
     a.drawZoom,
     brush,
     a.color,
-    a.locked,
+    a.thicknessLocked,
     a.alpha,
     a.layerId,
     a.erase,
     a.alphaLocked,
     a.order,
   )
+  // Groupe conservé (T14) : les deux moitiés en faisaient partie, le recollé
+  // aussi. `a` et `b` ont forcément le même — ce sont deux morceaux d'un même
+  // parent, et `splitStroke` a transmis le sien aux deux.
+  rec.groupId = a.groupId
   mountStroke(rec)
   if (rec.mesh) mounted.push(rec)
   tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
@@ -3898,7 +3955,7 @@ function joindreSelection(): void {
  * pris.
  */
 function dansPorteeVisible(s: StrokeRec): boolean {
-  return !s.deleted && stack.alphaOf(s.layerId) > 0
+  return !s.deleted && stack.alphaOf(s.layerId) > 0 && !estVerrouille(s)
 }
 
 /**
@@ -4458,7 +4515,9 @@ function appliquerBooleen(
  * sélection, parce que l'opération n'a rien à en dire.
  */
 function dansCalqueActif(s: StrokeRec): boolean {
-  return !s.deleted && s.layerId === stack.activeId && stack.alphaOf(s.layerId) > 0
+  return (
+    !s.deleted && s.layerId === stack.activeId && stack.alphaOf(s.layerId) > 0 && !estVerrouille(s)
+  )
 }
 
 /** ⌘A — tout le calque actif. */
@@ -4474,6 +4533,432 @@ function toutSelectionner(): void {
       ? 'Ce calque est vide — rien à sélectionner'
       : `Tout sélectionner — ${nTraits(selected.size)} sur le calque actif`,
   )
+}
+
+// ——————————————— VERROUS D'OBJET (T15) ———————————————
+
+/**
+ * CE TRAIT SE LAISSE-T-IL DÉSIGNER ? (vague 6, T15)
+ *
+ * Un trait est hors d'atteinte pour DEUX raisons qui ne se ressemblent pas et
+ * qui doivent pourtant répondre au même endroit : son propre verrou d'objet
+ * (`s.locked`, posé par « Verrouiller la sélection ») ou celui de son CALQUE
+ * (`LayerRec.locked`, posé par le cadenas du panneau). Un seul prédicat, parce
+ * qu'un verrou dont on énumère les portes en oublie une (leçon n°49) : les cinq
+ * filtres de sélection du fichier l'appellent, et aucun ne recopie sa règle.
+ *
+ * Ce que « verrouillé » ne veut PAS dire : ni invisible (l'encre se rend
+ * normalement — verrouiller n'est pas masquer), ni à l'abri de la gomme au
+ * passage (elle sculpte l'encre d'un calque, elle ne modifie pas un objet,
+ * leçon n°53), ni exclu du champ de chunks. C'est une règle de DÉSIGNATION, et
+ * elle ne coûte donc rien au rendu.
+ */
+function estVerrouille(s: StrokeRec): boolean {
+  return s.locked === true || stack.isLocked(s.layerId)
+}
+
+/** Combien de traits VIVANTS portent leur propre verrou ? C'est le chiffre du
+ * bouton de sortie : sans lui, « Tout déverrouiller » serait un bouton dont on
+ * ne sait ni s'il a quelque chose à faire ni ce qu'il vient de faire. */
+function nVerrouilles(): number {
+  let n = 0
+  for (const s of strokes) if (!s.deleted && s.locked === true) n++
+  return n
+}
+
+/** VERROUILLER la sélection (T15). La sélection est ensuite VIDÉE : garder
+ * sélectionné ce qu'on vient de rendre insélectionnable serait un état qui se
+ * contredit, et le premier geste dessus ne ferait rien sans le dire. */
+function verrouillerSelection(): void {
+  materializeSelection() // un trait à cheval doit exister avant d'être verrouillé
+  const ids: number[] = []
+  for (const s of selected) if (!s.deleted && s.locked !== true) ids.push(s.id)
+  if (ids.length === 0) {
+    toast('Rien à verrouiller dans cette sélection')
+    return
+  }
+  appliquerVerrous(ids, true)
+  history.push({ type: 'lock', ids, to: true })
+  clearSelection()
+  toast(`${nTraits(ids.length)} verrouillés — « Tout déverrouiller » les libère`)
+}
+
+/** LA SORTIE, globale et comptée. Elle est globale parce qu'elle ne peut pas
+ * être autre chose : un trait verrouillé ne se sélectionne pas, donc il n'y a
+ * aucun geste par lequel le désigner pour le libérer. */
+function toutDeverrouiller(): void {
+  const ids: number[] = []
+  for (const s of strokes) if (!s.deleted && s.locked === true) ids.push(s.id)
+  if (ids.length === 0) {
+    toast('Aucun trait verrouillé')
+    return
+  }
+  appliquerVerrous(ids, false)
+  history.push({ type: 'lock', ids, to: false })
+  toast(`${nTraits(ids.length)} déverrouillés`)
+}
+
+/** Chemin UNIQUE d'écriture du verrou d'objet — les deux commandes et leur undo
+ * y passent, donc l'indicateur ne peut pas diverger du modèle (doctrine 4.9). */
+function appliquerVerrous(ids: number[], to: boolean): void {
+  for (const id of ids) {
+    const s = strokes[id]
+    if (!s) continue
+    s.locked = to || undefined
+    persist.markDirtyQuiet(id)
+  }
+  persist.schedulePending()
+  syncSelectionBar()
+}
+
+/**
+ * RECENTRER la sélection (T15, rangée EP « recentrer ») — la caméra cadre la
+ * boîte de la sélection. Elle passe par `camera.fitTo`, le MÊME chemin que la
+ * touche `F` (4.12a), avec la même marge : deux façons de cadrer auraient fini
+ * par ne pas cadrer pareil.
+ *
+ * `stopGlide` d'abord, comme `fitToInk` : une nouvelle commande de caméra rend
+ * la main à l'utilisateur au lieu de composer avec l'inertie en cours.
+ */
+function recentrerSelection(): void {
+  const b = selectionBBoxWorld()
+  if (!b) {
+    toast('Rien à recentrer')
+    return
+  }
+  camera.stopGlide()
+  camera.fitTo(b[0], b[1], b[2], b[3], Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+  // Le mémo d'aller-retour de `F` est ABANDONNÉ : il décrit une pose de retour
+  // qui n'a plus de sens une fois qu'une autre commande a bougé la caméra, et
+  // le sens SÛR de l'échec est de refaire un cadrage neuf (cf. `fitMemo`).
+  fitMemo = null
+  toast(`Recentré sur ${nTraits(selected.size)}`)
+}
+
+// ——————————————— GROUPES DE TRAITS (T14, ⌘G / ⇧⌘G) ———————————————
+
+/**
+ * GROUPER DES TRAITS (vague 6, T14) — à ne pas confondre avec les groupes de
+ * CALQUES de la 3D, qui portent le même mot pour une autre chose : ceux-là sont
+ * des dossiers dans le panneau, ceux-ci lient des traits ENTRE EUX à l'intérieur
+ * du dessin. Rien ne les partage, pas même un identifiant.
+ *
+ * Ce qu'un groupe fait, et c'est tout : **viser un membre les prend tous**. Pas
+ * de transformation propre, pas de repère, pas de rendu — un groupe n'est pas
+ * un objet, c'est une réponse à la question « qu'est-ce que je viens de
+ * désigner ? ». C'est exactement ce que font Illustrator et Procreate, et c'est
+ * ce qui permet de le livrer sans toucher au chemin de rendu.
+ *
+ * ═══ TROIS CHOSES ÉCARTÉES, ET POURQUOI ═══
+ *
+ *  - **l'IMBRICATION** : un seul niveau. Regrouper une sélection qui contient
+ *    déjà un groupe remplace son appartenance au lieu d'empiler. Un arbre
+ *    exigerait de MONTRER où l'on est et comment remonter (Illustrator y
+ *    consacre une barre entière), c'est-à-dire un état de navigation avec son
+ *    indicateur et sa sortie — beaucoup d'UI pour une demande qui n'existe pas ;
+ *  - **l'ISOLATION D'OBJET** (double-clic pour entrer dans le groupe et
+ *    n'éditer que lui) : elle n'a de sens qu'avec l'imbrication, et elle ajoute
+ *    un MODE dont on ne sort que par un geste qu'il faut deviner. Nommée au
+ *    dossier comme suite possible, pas livrée à moitié ;
+ *  - **l'extension par la sélection par ATTRIBUT** (« même couleur »,
+ *    Automatic) : ces deux-là balaient déjà le document entier, et l'Automatic
+ *    tient une comptabilité par seaux (`autoPris`) qu'un ajout hors seau
+ *    fausserait. L'extension vit donc sur les deux sélections GÉOMÉTRIQUES —
+ *    le clic et le lasso — qui sont celles où l'on « vise » quelque chose.
+ */
+let nextGroupId = 0
+
+/**
+ * Étend la sélection courante aux GROUPES qu'elle touche. Renvoie le nombre de
+ * traits AJOUTÉS (0 = la sélection ne touchait aucun groupe, donc rien n'a
+ * bougé et rien ne se dit).
+ *
+ * Un trait groupé pris À CHEVAL est ramené ENTIER : sa découpe en attente est
+ * abandonnée (`restorePreviewParent`, rien n'avait muté). C'est la conséquence
+ * directe de ce qu'un groupe veut dire — ces traits-là forment une unité, et
+ * une unité à moitié découpée n'en est plus une. Divergence écrite : sur un
+ * trait groupé, le lasso ne découpe pas.
+ */
+function etendreAuxGroupes(): number {
+  const gids = new Set<number>()
+  for (const s of selected) if (s.groupId !== undefined) gids.add(s.groupId)
+  for (const id of pendingSplits.keys()) {
+    const p = strokes[id]
+    if (p && p.groupId !== undefined) gids.add(p.groupId)
+  }
+  if (gids.size === 0) return 0
+  let ajoutes = 0
+  for (const s of strokes) {
+    if (s.deleted || s.groupId === undefined || !gids.has(s.groupId)) continue
+    // Même portée que le lasso : le groupe de calques sélectionnés, jamais un
+    // calque masqué (on ne prend pas de l'encre qu'on ne voit pas).
+    if (!stack.inSelectionGroup(s.layerId) || !stack.visibleById(s.layerId)) continue
+    // Un membre VERROUILLÉ ne rejoint pas la sélection : le verrou de la T15
+    // gagne sur le groupe de la T14, sinon on l'aurait contourné en groupant.
+    if (estVerrouille(s)) continue
+    if (pendingSplits.has(s.id)) restorePreviewParent(s)
+    if (!selected.has(s)) {
+      tintSelected(s)
+      ajoutes++
+    }
+  }
+  return ajoutes
+}
+
+/** Combien de GROUPES distincts la sélection touche-t-elle ? Sert d'indicateur
+ * (le bouton « Dégrouper » n'existe que s'il y en a) et de compte annoncé. */
+function groupesDeLaSelection(): Set<number> {
+  const gids = new Set<number>()
+  for (const s of selected) if (s.groupId !== undefined) gids.add(s.groupId)
+  return gids
+}
+
+/** Pose des appartenances de groupe et historise le pas. Chemin UNIQUE des deux
+ * commandes ET de leur undo : « grouper » et « dégrouper » ne sont pas deux
+ * opérations, c'est la même écriture avec deux valeurs. */
+function appliquerGroupes(ids: number[], gids: (number | undefined)[]): void {
+  for (let i = 0; i < ids.length; i++) {
+    const s = strokes[ids[i]!]
+    if (!s) continue
+    s.groupId = gids[i]
+    persist.markDirtyQuiet(s.id)
+  }
+  persist.schedulePending()
+  syncSelectionBar()
+}
+
+function grouperSelection(): void {
+  // Un trait à cheval n'est pas encore un trait : il faut que la découpe existe
+  // pour que ses morceaux puissent appartenir à quoi que ce soit. Grouper est
+  // donc l'un des gestes qui MATÉRIALISENT (comme déplacer, couper, supprimer).
+  materializeSelection()
+  const membres = [...selected].filter((s) => !s.deleted)
+  if (membres.length < 2) {
+    toast('Sélectionne au moins deux traits à grouper')
+    return
+  }
+  const gid = nextGroupId++
+  const ids = membres.map((s) => s.id)
+  const avant = membres.map((s) => s.groupId)
+  const apres = membres.map(() => gid as number | undefined)
+  appliquerGroupes(ids, apres)
+  history.push({ type: 'group', ids, before: avant, after: apres })
+  // Les appartenances REMPLACÉES se disent : sans ça, regrouper deux groupes en
+  // un seul les dissout en silence, et l'utilisateur croit avoir imbriqué.
+  const remplaces = new Set(avant.filter((g): g is number => g !== undefined))
+  toast(
+    remplaces.size > 0
+      ? `${nTraits(membres.length)} groupés — ${remplaces.size} groupe(s) précédent(s) remplacé(s) (pas d'imbrication)`
+      : `${nTraits(membres.length)} groupés`,
+  )
+}
+
+function degrouperSelection(): void {
+  const gids = groupesDeLaSelection()
+  if (gids.size === 0) {
+    toast('Rien à dégrouper dans cette sélection')
+    return
+  }
+  // TOUS les membres des groupes touchés, pas seulement les sélectionnés : la
+  // sélection les contient déjà tous (l'extension s'en est chargée), mais un
+  // membre sur un calque masqué a pu y échapper — le laisser groupé tout seul
+  // ferait un groupe d'un élément, invisible et sans sortie.
+  const ids: number[] = []
+  const avant: (number | undefined)[] = []
+  for (const s of strokes) {
+    if (s.deleted || s.groupId === undefined || !gids.has(s.groupId)) continue
+    ids.push(s.id)
+    avant.push(s.groupId)
+  }
+  const apres = ids.map(() => undefined)
+  appliquerGroupes(ids, apres)
+  history.push({ type: 'group', ids, before: avant, after: apres })
+  toast(`${gids.size > 1 ? `${gids.size} groupes dissous` : 'Groupe dissous'} — ${nTraits(ids.length)}`)
+}
+
+// ——————————————— ARRANGE : réordonner la sélection (T13) ———————————————
+
+/** Les quatre commandes d'empilement, dans l'ordre où elles se lisent. Donnée
+ * et non `switch`, pour la même raison que `SEL_MODES` : les boutons, les
+ * raccourcis et l'op d'historique s'en servent tous les trois. */
+const ARRANGE = {
+  avant: 'Premier plan',
+  monter: 'Avancer',
+  descendre: 'Reculer',
+  arriere: 'Arrière-plan',
+} as const
+type ArrangeOp = keyof typeof ARRANGE
+
+/**
+ * ARRANGE (vague 6, T13) — le réordonnancement est une PERMUTATION des valeurs
+ * d'`order` déjà occupées, jamais une allocation.
+ *
+ * C'est la décision de conception de la tranche, et elle règle d'un coup les
+ * trois questions que le plan posait :
+ *
+ *  1. **la réserve d'`order` n'est pas entamée.** « Avancer » cent fois ne
+ *     consomme AUCUN créneau : on ne crée pas de valeur, on redistribue celles
+ *     qui existent. Le mur n°7 (le plancher de profondeur) n'est donc pas
+ *     rouvert par cette tranche, et `compressOrders` n'a pas à être appelée
+ *     ici — ce qui tombe bien, puisqu'elle refuse sous une sélection vivante
+ *     (elle reconstruirait le champ sous le geste) et qu'une sélection vivante
+ *     est exactement l'état dans lequel Arrange travaille ;
+ *  2. **les morceaux COPLANAIRES bougent ensemble.** Deux morceaux d'une même
+ *     découpe PARTAGENT leur `order` (leçon n°61) : les séparer en profondeur
+ *     doublerait le blend à leur jonction. Ils forment donc UNE UNITÉ ici, et
+ *     l'unité entière bouge dès qu'un seul de ses membres est sélectionné —
+ *     ils sont indissociables en profondeur, pas seulement solidaires ;
+ *  3. **les traits EFFACÉS ne bougent pas.** Leur créneau reste réservé (un ⌘Z
+ *     peut les ressusciter, cf. `nextOrderAbove`) et il n'entre pas dans la
+ *     permutation : ils reviendront à leur place, entre les mêmes voisins.
+ *
+ * Portée : le CALQUE ACTIF. L'empilement inter-calques est l'affaire du panneau
+ * de calques ; mélanger les deux dans une seule commande donnerait un
+ * « Premier plan » dont on ne saurait pas s'il monte dans le calque ou par
+ * dessus les autres. Ce qui est sélectionné ailleurs est laissé en place, et
+ * c'est DIT.
+ */
+function unitesDuCalque(): { ordre: number; traits: StrokeRec[]; prise: boolean }[] {
+  const parOrdre = new Map<number, { ordre: number; traits: StrokeRec[]; prise: boolean }>()
+  for (const s of strokes) {
+    // Un trait à cheval (découpe EN ATTENTE) participe par son PARENT : c'est
+    // lui qui occupe le créneau, et la découpe n'a pas encore eu lieu.
+    if (s.deleted || s.layerId !== stack.activeId) continue
+    let u = parOrdre.get(s.order)
+    if (!u) {
+      u = { ordre: s.order, traits: [], prise: false }
+      parOrdre.set(s.order, u)
+    }
+    u.traits.push(s)
+    if (selected.has(s) || pendingSplits.has(s.id)) u.prise = true
+  }
+  return [...parOrdre.values()].sort((a, b) => a.ordre - b.ordre)
+}
+
+/**
+ * La permutation, en indices d'unité — SÉMANTIQUE ILLUSTRATOR pour un ensemble
+ * NON CONTIGU, qui est le seul cas où « Avancer » n'a pas de définition
+ * évidente : **chaque unité prise avance d'UN rang, l'ordre relatif interne de
+ * la sélection est préservé, et deux unités prises ne se doublent jamais.**
+ *
+ * D'où le balayage du HAUT vers le bas pour monter (celle du dessus part la
+ * première, donc elle ne bute pas sur sa voisine prise) et du bas vers le haut
+ * pour descendre. Une pile `A b C d` (majuscules = prises) donne `b A d C` —
+ * pas `b d A C` : les deux prises ont avancé d'un rang chacune, sans se
+ * réordonner entre elles.
+ */
+function permuterUnites(n: number, prises: boolean[], op: ArrangeOp): number[] {
+  const idx = Array.from({ length: n }, (_, i) => i)
+  if (op === 'monter') {
+    for (let i = n - 2; i >= 0; i--) {
+      if (prises[idx[i]!]! && !prises[idx[i + 1]!]!) {
+        const t = idx[i]!
+        idx[i] = idx[i + 1]!
+        idx[i + 1] = t
+      }
+    }
+  } else if (op === 'descendre') {
+    for (let i = 1; i < n; i++) {
+      if (prises[idx[i]!]! && !prises[idx[i - 1]!]!) {
+        const t = idx[i]!
+        idx[i] = idx[i - 1]!
+        idx[i - 1] = t
+      }
+    }
+  } else {
+    // Premier plan / Arrière-plan : les prises sortent en bloc, dans leur ordre
+    // relatif, et le reste se referme derrière elles.
+    const dedans = idx.filter((i) => prises[i]!)
+    const dehors = idx.filter((i) => !prises[i]!)
+    const out = op === 'avant' ? [...dehors, ...dedans] : [...dedans, ...dehors]
+    for (let i = 0; i < n; i++) idx[i] = out[i]!
+  }
+  return idx
+}
+
+/**
+ * Applique une liste d'`order` à une liste de traits, et RECONSTRUIT ce qu'il
+ * faut pour que les trois structures de rendu soient d'accord.
+ *
+ * L'`order` est cuit dans TROIS endroits (leçon n°27 dans sa forme la plus
+ * coûteuse) : le `zIndex` d'un mesh individuel, la profondeur par sommet d'un
+ * slot de chunk, et l'ordre d'empilement d'une tuile. On retire donc chaque
+ * trait touché de son champ et on démonte son mesh ; `refreshVisible` le
+ * remontera à la frame suivante avec sa nouvelle profondeur. Seuls les traits
+ * dont l'`order` a RÉELLEMENT changé paient — un « Avancer » sur une sélection
+ * déjà au sommet ne touche à rien.
+ *
+ * Sert aussi à l'undo/redo, ce qui rend l'op bit-exacte par construction : on
+ * réapplique des VALEURS mémorisées, jamais une opération inverse recalculée
+ * (doctrine de la 3E).
+ */
+function appliquerOrdres(ids: number[], ordres: number[]): void {
+  for (let i = 0; i < ids.length; i++) {
+    const s = strokes[ids[i]!]!
+    if (s.order === ordres[i]!) continue
+    s.order = ordres[i]!
+    // Le trait en cours de DÉPLACEMENT ou d'APERÇU vit hors du champ : le
+    // toucher ici le remettrait en file et redémarrerait son fondu (leçon n°47).
+    // Son mesh, lui, porte le `zIndex` et doit suivre tout de suite.
+    if (s.dragging || s.previewSplit) {
+      if (s.mesh) s.mesh.zIndex = s.order
+    } else {
+      if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+      unmountStroke(s)
+      s.epoch = 0
+      s.queued = false
+      const mi = mounted.indexOf(s)
+      if (mi >= 0) mounted.splice(mi, 1)
+    }
+    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    persist.markDirtyQuiet(s.id)
+    stack.touch(s.layerId)
+  }
+  persist.schedulePending()
+  camera.dirty = true
+}
+
+function arrangerSelection(op: ArrangeOp): void {
+  if (!hasSelection()) return
+  const unites = unitesDuCalque()
+  const prises = unites.map((u) => u.prise)
+  const nPrises = prises.filter(Boolean).length
+  if (nPrises === 0) {
+    // La sélection existe mais elle est AILLEURS : le refus se nomme, sinon un
+    // bouton qui ne fait rien est indiscernable d'un bouton cassé (leçon n°64).
+    toast(`${ARRANGE[op]} : rien de sélectionné sur le calque actif`)
+    return
+  }
+  if (nPrises === unites.length) {
+    toast(`${ARRANGE[op]} : tout le calque est sélectionné, l'empilement ne change pas`)
+    return
+  }
+  const idx = permuterUnites(unites.length, prises, op)
+  const ids: number[] = []
+  const avant: number[] = []
+  const apres: number[] = []
+  for (let rang = 0; rang < idx.length; rang++) {
+    const u = unites[idx[rang]!]!
+    // La valeur du RANG, pas celle de l'unité : c'est la redistribution.
+    const cible = unites[rang]!.ordre
+    for (const s of u.traits) {
+      ids.push(s.id)
+      avant.push(s.order)
+      apres.push(cible)
+    }
+  }
+  if (avant.every((o, i) => o === apres[i])) {
+    toast(`${ARRANGE[op]} : déjà en place`)
+    return
+  }
+  appliquerOrdres(ids, apres)
+  history.push({ type: 'arrange', ids, before: avant, after: apres })
+  // Le compte annoncé est celui des TRAITS déplacés, pas des unités : une unité
+  // peut en contenir plusieurs (les morceaux d'une découpe), et « Avancer —
+  // 2 traits » sur six morceaux serait un chiffre invérifiable (leçon n°78).
+  let nBouges = 0
+  for (const u of unites) if (u.prise) nBouges += u.traits.length
+  toast(`${ARRANGE[op]} — ${nTraits(nBouges)}`)
 }
 
 /**
@@ -5189,7 +5674,7 @@ function restorePreviewParent(s: StrokeRec): void {
   // (`appendStroke`) : symétrique de l'invalidation de `beginPreviewSplit`,
   // exactement comme `restoreStroke` répond à `removeStroke`.
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
-  if (useChunks && !s.locked) {
+  if (useChunks && !s.thicknessLocked) {
     const field = stack.fieldFor(s.layerId)
     if (!field.has(s.id)) {
       const opts = tessOptionsFor(s)
@@ -5396,7 +5881,7 @@ function beginSelectionDrag(): void {
   // limite connue de ce chemin, mesurée et consignée.
   const coarse = selected.size > 64
   for (const s of selected) {
-    if (s.dragging || s.locked) continue // verrouillé = déjà un mesh
+    if (s.dragging || s.thicknessLocked) continue // verrouillé = déjà un mesh
     // GOMME PIXEL : pas de mesh de drag — la bande est invisible par nature
     // et son effet passe par le depth buffer du champ, qu'un mesh individuel
     // n'a pas. On la sort du champ (son trou disparaît LE TEMPS DU GESTE,
@@ -5721,7 +6206,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   // jamais un drapeau qui n'en est qu'un reflet partiel.
   if (s.previewSplit || pendingSplits.has(s.id)) restorePreviewParent(s)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
-  const inField = useChunks && !s.locked && !s.dragging && !s.deleted
+  const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted
   index.remove(s.id)
   if (inField) stack.fieldFor(s.layerId).remove(s.id)
   s.points = geom.points
@@ -6363,7 +6848,7 @@ function copySelectionToNewLayer(cut: boolean): void {
     if (stack.isClipped(lid)) stack.setClip(rec.id, true)
     const newIds: number[] = []
     for (const s of parSource.get(lid)!) {
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, rec.id, s.erase, s.alphaLocked)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -6627,6 +7112,22 @@ surface.addEventListener('pointerdown', (e) => {
   // Dessiner/gommer/sélectionner sur un calque INVISIBLE = piège silencieux
   // (retour Reda : « impossible de dessiner dedans ») : masqué par le Solo
   // → on sort du Solo automatiquement ; masqué à l'œil → alerte claire.
+  /**
+   * CALQUE VERROUILLÉ (T15) — le refus est ici, en tête, pour TOUS les gestes de
+   * canvas : brosse, gomme, sélection, ciseaux. Un seul point, parce qu'un
+   * verrou dont on énumère les portes en oublie une (leçon n°49), et parce que
+   * la question « ce calque accepte-t-il quelque chose ? » se pose avant de
+   * savoir ce qu'on allait lui faire.
+   *
+   * ET IL PARLE (leçon n°64) : un calque qui refuse en silence est
+   * indiscernable d'un bug de rendu — c'est exactement le retour « impossible
+   * de dessiner dedans » que le garde de visibilité juste en dessous a déjà
+   * coûté une fois.
+   */
+  if (stack.isLocked(stack.activeId)) {
+    toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
+    return
+  }
   {
     const activeRec = stack.active
     if (!stack.effVisible(activeRec)) {
@@ -7205,7 +7706,7 @@ function addStroke(
     originX,
     originY,
     drawZoom,
-    locked,
+    thicknessLocked: locked,
     tessAtZoom: drawZoom,
     points,
     brush,
@@ -7551,7 +8052,7 @@ function retessVisible(): void {
     const s = mounted[retessCursor]!
     if (!s.mesh) continue
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
-    if (drift < (s.locked ? 0.08 : 0.3)) continue
+    if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
     const geo = tessellateStroke(s.points, tessOptionsFor(s))
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
@@ -7586,7 +8087,7 @@ function retessPreview(): void {
   if (previewSplits.size === 0 || gestureActive()) return
   for (const [id, v] of previewSplits) {
     const s = strokes[id]!
-    if (Math.abs(Math.log(camera.zoom / v.zoom)) < (s.locked ? 0.08 : 0.3)) continue
+    if (Math.abs(Math.log(camera.zoom / v.zoom)) < (s.thicknessLocked ? 0.08 : 0.3)) continue
     const runs = pendingSplits.get(id)
     if (s.deleted || !runs) continue
     const host = buildPreviewHost(s, runs)
@@ -7616,6 +8117,8 @@ const persist = new Persistence((id) => {
     id: s.id,
     order: s.order,
     layerId: s.layerId,
+    // Champ OPTIONNEL : un trait non groupé n'écrit pas la clef (T14).
+    groupId: s.groupId,
     erase: s.erase,
     alock: s.alphaLocked,
     ox: s.originX,
@@ -7623,7 +8126,14 @@ const persist = new Persistence((id) => {
     drawZoom: s.drawZoom,
     brush: s.brush,
     color: s.color,
-    locked: s.locked,
+    // LA CLEF DISQUE RESTE `locked` (schéma v:1 à v:3) : renommer un champ
+    // persisté ferait perdre le verrou d'épaisseur de tous les documents déjà
+    // enregistrés. Le renommage de la T15 est une affaire de MÉMOIRE ; la
+    // traduction se fait ici et à la relecture, aux deux seules frontières.
+    locked: s.thicknessLocked,
+    /** Verrou d'OBJET (T15) — clef neuve, optionnelle : un trait non verrouillé
+     * ne l'écrit pas, et un document d'hier se relit sans elle. */
+    objLock: s.locked,
     alpha: s.alpha,
     deleted: s.deleted,
     points: s.points,
@@ -7650,6 +8160,9 @@ const persist = new Persistence((id) => {
         groups: savedGroups,
         background: savedBg,
       } = await persist.init()
+      /** Un seul avertissement pour tout le chargement : un document dont TOUS
+       * les groupes sont invalides ne doit pas produire cent mille lignes. */
+      let groupIdSignale = false
       if (savedLayers && savedLayers.length > 0) stack.restoreAll(savedLayers)
       // APRÈS les calques : les recs portent déjà leur groupId, il ne
       // manque que les enregistrements de groupe (nom, œil, replié)
@@ -7666,7 +8179,25 @@ const persist = new Persistence((id) => {
         // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
         // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
         // d'être compacté, et un document découpé y perdrait son empilement.
-        addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
+        const rec = addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
+        // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
+        // enregistrement écrit par une version future, tronqué ou trafiqué ne
+        // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
+        // invalide est NOMMÉ et le trait revient simplement non groupé — on
+        // n'expulse pas le dessin pour une clef douteuse.
+        if (r.groupId !== undefined) {
+          if (typeof r.groupId === 'number' && Number.isInteger(r.groupId) && r.groupId >= 0) {
+            rec.groupId = r.groupId
+            if (r.groupId >= nextGroupId) nextGroupId = r.groupId + 1
+          } else if (!groupIdSignale) {
+            groupIdSignale = true
+            console.warn(`[encre] groupe de traits invalide au disque (${String(r.groupId)}) — trait laissé non groupé`)
+          }
+        }
+        // Verrou d'OBJET (T15) : booléen strict, tout le reste est ignoré en
+        // silence (une valeur non booléenne ne peut pas vouloir dire « à demi
+        // verrouillé »). Absent = pas verrouillé, ce qui est aussi l'usine.
+        if (r.objLock === true) rec.locked = true
         if (r.alock) stack.notifyLockedContent()
         if (r.erase) stack.notifyEraseContent()
       }
@@ -7738,6 +8269,26 @@ function groupAtPosition(id: number): number | undefined {
  * correctif appliqué d'un seul côté. Nommer le littéral coûte deux lignes et
  * ferme la question.
  */
+/**
+ * VERROU DE CALQUE, côté OPÉRATIONS DE CALQUE (T15). Le refus du `pointerdown`
+ * couvre les gestes de CANVAS ; celui-ci couvre les commandes du panneau qui
+ * réécrivent le contenu d'un calque sans passer par la pointe — vider, remplir,
+ * fusionner, supprimer. Il NOMME le calque et la sortie, comme l'autre : un
+ * bouton de menu qui ne fait rien est le même défaut qu'un canvas qui ne
+ * répond pas (leçon n°64).
+ *
+ * Ce qui n'est PAS refusé, et c'est voulu : renommer, réordonner, changer
+ * l'opacité, le blend ou l'œil. Verrouiller protège le CONTENU, pas la place du
+ * calque dans la pile ni la façon dont il se compose — c'est la ligne que
+ * Procreate trace, et la seule qui laisse le verrou utilisable.
+ */
+function refuseCalqueVerrouille(id: number, quoi: string): boolean {
+  if (!stack.isLocked(id)) return false
+  const rec = stack.layers().find((l) => l.id === id)
+  toast(`« ${rec?.name ?? 'Calque'} » est verrouillé — ${quoi} demande de le déverrouiller`)
+  return true
+}
+
 const layerOps: LayerPanelHooks = {
   onAdd: () => {
     const rec = stack.addLayer()
@@ -7750,6 +8301,7 @@ const layerOps: LayerPanelHooks = {
     persist.markLayers(stack.layers())
   },
   onDelete: (id) => {
+    if (refuseCalqueVerrouille(id, 'le supprimer')) return
     if (stack.count() <= 1) return
     clearSelection()
     const strokeIds: number[] = []
@@ -7822,7 +8374,7 @@ const layerOps: LayerPanelHooks = {
     const newIds: number[] = []
     for (const s of src) {
       // les points (Float32Array) sont immuables : partagés, pas copiés
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, rec.id, s.erase, s.alphaLocked)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, rec.id, s.erase, s.alphaLocked)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -7833,6 +8385,14 @@ const layerOps: LayerPanelHooks = {
     persist.markLayers(stack.layers())
   },
   onMergeDown: (id) => {
+    // Les DEUX calques sont réécrits par une fusion : la source disparaît, la
+    // destination reçoit. Il faut donc interroger les deux, pas seulement celui
+    // qu'on a désigné.
+    if (refuseCalqueVerrouille(id, 'la fusion')) return
+    {
+      const dessous = stack.layers()[stack.orderIndex(id) - 1]
+      if (dessous && refuseCalqueVerrouille(dessous.id, 'la fusion')) return
+    }
     const idx = stack.orderIndex(id)
     if (idx <= 0) return
     const below = stack.layers()[idx - 1]!
@@ -7886,7 +8446,7 @@ const layerOps: LayerPanelHooks = {
     for (const s of src) {
       const lock = s.alphaLocked || bakeClip
       if (lock && !s.erase) encreVerrouillee = true
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.locked, s.alpha, below.id, s.erase, lock)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, below.id, s.erase, lock)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -7906,6 +8466,7 @@ const layerOps: LayerPanelHooks = {
     persist.markLayers(stack.layers())
   },
   onClear: (id) => {
+    if (refuseCalqueVerrouille(id, 'le vider')) return
     const ids = strokes.filter((s) => s.layerId === id && !s.deleted).map((s) => s.id)
     if (ids.length === 0) return
     clearSelection()
@@ -7923,6 +8484,24 @@ const layerOps: LayerPanelHooks = {
     stack.setAlphaLock(id, !rec.alphaLock)
     persist.markLayers(stack.layers())
   },
+  /**
+   * VERROU DE CALQUE (T15). Verrouiller VIDE la sélection : elle a pu être
+   * prise sur ce calque, et un geste appliqué à une sélection dont le calque
+   * refuse désormais tout serait un geste qui ne fait rien — sans un mot.
+   *
+   * Aucun pas d'undo, comme l'Alpha Lock, l'œil et le Solo : ce sont des états
+   * d'ÉDITION, pas de document. ⌘Z ne doit pas rendre un calque modifiable
+   * qu'on venait de protéger.
+   */
+  onLayerLock: (id) => {
+    const rec = stack.layers().find((l) => l.id === id)
+    if (!rec) return
+    const to = rec.locked !== true
+    if (to) clearSelection()
+    stack.setLocked(id, to)
+    persist.markLayers(stack.layers())
+    toast(to ? `« ${rec.name} » verrouillé` : `« ${rec.name} » déverrouillé`)
+  },
   onClip: (id) => {
     const rec = stack.layers().find((l) => l.id === id)
     if (!rec) return
@@ -7934,7 +8513,10 @@ const layerOps: LayerPanelHooks = {
     camera.dirty = true
     persist.markLayers(stack.layers())
   },
-  onFill: (id) => fillLayer(id),
+  onFill: (id) => {
+    if (refuseCalqueVerrouille(id, 'le remplir')) return
+    fillLayer(id)
+  },
   onDeleteMany: (ids) => {
     if (ids.length === 0) return
     clearSelection()
@@ -8116,6 +8698,18 @@ for (const [bid, fn] of [
   ['btn-sel-suppr', () => deleteSelection()],
   // Recoller (T11) : même câblage et mêmes gardes que les six précédents.
   ['btn-sel-join', () => joindreSelection()],
+  // Arrange (T13) : dérivé de la table `ARRANGE`, jamais réénuméré ici — un
+  // cinquième cran (« au-dessus du trait visé », que Procreate n'a pas) ne doit
+  // pas obliger à retrouver deux endroits (leçon n°79).
+  ...(Object.keys(ARRANGE) as ArrangeOp[]).map(
+    (op) => [`btn-sel-arr-${op}`, () => arrangerSelection(op)] as [string, () => void],
+  ),
+  // Groupes de TRAITS (T14) : mêmes gardes que les autres actions.
+  ['btn-sel-grouper', () => grouperSelection()],
+  ['btn-sel-degrouper', () => degrouperSelection()],
+  // Verrous d'objet et recentrage (T15) — les deux boutons de la rangée EP.
+  ['btn-sel-verrouiller', () => verrouillerSelection()],
+  ['btn-sel-recentrer', () => recentrerSelection()],
   // Sélection par ATTRIBUT (T6) : mêmes gardes que les six précédents — verrou
   // de geste, `stopPropagation`, salve de flèches déjà refermée par l'écouteur
   // de capture. Elles ne mutent pas le document (aucun pas d'undo), mais elles
@@ -8159,6 +8753,15 @@ for (const [bid, fn] of [
 // Les trois toggles de composition (T7) se recensent ici, et un bouton MANQUANT
 // est SIGNALÉ : silencieux, il donnerait une opération sans indicateur — donc
 // un état armé qu'on ne peut ni voir ni quitter (règle UX de Reda, leçon n°83).
+{
+  const b = document.getElementById('btn-sel-deverrouiller')!
+  b.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (gestureActive()) return
+    toutDeverrouiller()
+  })
+}
 for (const op of ['add', 'remove', 'inter'] as const) {
   const b = document.getElementById(`btn-sel-bool-${op}`) as HTMLButtonElement | null
   if (b === null) console.warn(`[encre] booléen de sélection « ${op} » sans bouton dans le DOM`)
@@ -8681,6 +9284,32 @@ window.addEventListener('keydown', (e) => {
       // fait QUITTER le dessin.
       e.preventDefault()
       const cmd = e.metaKey || e.ctrlKey
+      /**
+       * ARRANGE (T13) prend les crochets À COMMANDE quand une sélection VIT —
+       * ⌘] / ⌘[ pour un rang, ⇧⌘] / ⇧⌘[ pour les extrêmes, la convention
+       * d'Illustrator. Ce n'est PAS une collision résolue à l'arbitrage : c'est
+       * une touche MORTE qu'on remplit.
+       *
+       * La preuve tient en deux pas. Une sélection vivante implique un outil de
+       * sélection (`tools.install` appelle `clearSelection` dès qu'on en sort —
+       * la garde `estOutilSelection`), et sous un outil de sélection
+       * `sizeStep`/`opacityStep` rendent `null` (ils sortent sur
+       * `estOutilSelection`) : les deux raccourcis ne faisaient donc RIEN, pas
+       * même un toast, dans exactement l'état où Arrange les réclame. Mesuré au
+       * banc avant le diff, sélection vivante : `null` des deux côtés.
+       *
+       * Sans sélection, rien ne change : les paliers de taille et d'opacité
+       * gardent leurs quatre combinaisons, au bit près.
+       */
+      if (cmd && hasSelection()) {
+        // MÊME verrou de geste que ⌘Z, ⌘C/⌘X, ⌘J : réordonner sous un
+        // glissement remonterait les traits que le geste tient encore.
+        if (gestureActive()) return
+        arrangerSelection(
+          e.shiftKey ? (dir > 0 ? 'avant' : 'arriere') : dir > 0 ? 'monter' : 'descendre',
+        )
+        return
+      }
       const lib =
         cmd && e.shiftKey
           ? tools.opacityStep(dir, 0.05)
@@ -8756,6 +9385,27 @@ window.addEventListener('keydown', (e) => {
       joindreSelection()
       return
     }
+  }
+  /**
+   * ⌘G / ⇧⌘G — GROUPER / DÉGROUPER des traits (T14).
+   *
+   * Hors du bloc ci-dessus parce qu'il exige `!e.shiftKey`, et que ⇧⌘G est
+   * précisément la moitié « dégrouper » du raccourci. Collisions vérifiées par
+   * grep sur les huit `keydown` du projet : aucun autre n'écoute `g`. ⌘G est
+   * « rechercher le suivant » dans Chrome, d'où le `preventDefault`.
+   *
+   * `dansUnChamp` : dans un renommage de calque, ⌘G doit rester au navigateur.
+   */
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'g' && !dansUnChamp(e)) {
+    e.preventDefault()
+    if (gestureActive()) return
+    if (!hasSelection()) {
+      toast('Sélectionne des traits à grouper')
+      return
+    }
+    if (e.shiftKey) degrouperSelection()
+    else grouperSelection()
+    return
   }
   /**
    * ⌘A / ⇧⌘A (T7) — tout sélectionner / désélectionner.
@@ -8894,6 +9544,23 @@ window.addEventListener('keydown', (e) => {
       syncBoolButtons()
       toast('Composition désarmée')
     }
+    /**
+     * ET C'EST ELLE QUI ÉTEINT LES GESTES — six d'un coup, sans qu'aucun soit
+     * nommé ici. La liste est écrite parce qu'elle s'est déjà fait lire de
+     * travers : la relecture adverse a signalé qu'Échap « n'éteint pas
+     * `movingSel` », ce qui est vrai à la lettre de ce bloc et faux dans les
+     * faits (mesuré par le dégât — la caméra converge de 298,85 px au repos, de
+     * 0 pointe posée dans la boîte, et de nouveau 298,85 après Échap). Un
+     * appel dont l'effet ne se lit qu'en ouvrant la fonction est un appel qu'on
+     * relit mal, et la ceinture qu'on serait tenté d'ajouter ferait un second
+     * écrivain pour un invariant qui n'en a qu'un.
+     *
+     * `clearSelection` referme, dans cet ordre : la salve de flèches
+     * (`endNudge`), le DÉPLACEMENT armé ou en cours (`cancelSelectionMove`, qui
+     * remet aussi les traits à leur place), la TRANSFORMATION (`cancelXform`),
+     * le glissement hors champ de chunks (`endSelectionDrag`), les DÉCOUPES EN
+     * ATTENTE (`cancelPendingSplits`), et l'Automatic (`finAutoGeste`).
+     */
     clearSelection()
     // Échap fait place nette : les popovers ET le compagnon détaché (`false`).
     // C'est la sortie universelle — sans elle, une fenêtre flottante serait un

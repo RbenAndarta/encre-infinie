@@ -78,7 +78,53 @@ export interface StrokeRec {
   originX: number
   originY: number
   drawZoom: number
-  locked: boolean
+  /**
+   * VERROU D'ÉPAISSEUR (« Thickness Lock », étape 2) : ce trait garde la même
+   * épaisseur À L'ÉCRAN quel que soit le zoom, donc il vit sur un mesh
+   * individuel retessellé au lieu d'entrer dans le champ de chunks.
+   *
+   * Il s'appelait `locked` jusqu'à la T15, et c'était une COLLISION DE
+   * VOCABULAIRE à trancher avant d'écrire une ligne : le verrou que Procreate
+   * et Endless Paper appellent ainsi est tout autre chose (« ce trait ne se
+   * sélectionne ni ne se modifie »), et livrer deux sens pour un mot aurait
+   * garanti qu'un site lise un jour le mauvais. Le renommage a été fait SEUL,
+   * `tsc` vert AVANT que le second verrou n'existe : chacun de ses sites est
+   * donc prouvé migré, et non pas relu à l'œil.
+   */
+  thicknessLocked: boolean
+  /**
+   * VERROU D'OBJET (vague 6, T15) — le sens que Procreate et EP donnent au mot :
+   * un trait verrouillé ne se sélectionne pas, donc ne se déplace, ne se
+   * transforme, ne se supprime et ne se recolore pas. Il reste PARFAITEMENT
+   * visible et la gomme au passage continue de le mordre (elle sculpte l'encre
+   * du calque, elle ne « modifie » pas un objet — leçon n°53).
+   *
+   * `undefined` = pas verrouillé, et c'est le cas de tous les traits jusqu'à ce
+   * qu'on en verrouille un : champ optionnel, absent du disque tant qu'il vaut
+   * faux. Sa SORTIE est globale et comptée (« Tout déverrouiller — n traits »),
+   * parce qu'un trait verrouillé qu'on ne peut plus désigner est le cas d'école
+   * de l'état sans sortie.
+   */
+  /**
+   * VERROU D'OBJET (vague 6, T15) — le sens que Procreate et Endless Paper
+   * donnent au mot, et que le renommage ci-dessus a libéré : un trait
+   * verrouillé **ne se sélectionne pas**, donc il ne se déplace, ne se
+   * transforme, ne se supprime, ne se recolore et ne se coupe pas. Il reste
+   * PARFAITEMENT visible, et la gomme au passage continue de le mordre — elle
+   * sculpte l'encre d'un calque, elle ne modifie pas un objet (leçon n°53).
+   *
+   * `undefined` = pas verrouillé, ce qui est le cas de tous les traits tant que
+   * personne n'en a verrouillé un : champ optionnel, absent du disque tant
+   * qu'il vaut faux. Sa SORTIE est globale et COMPTÉE (« Tout déverrouiller —
+   * n traits ») : un trait verrouillé qu'on ne peut plus désigner est le cas
+   * d'école de l'état sans sortie que la règle UX de Reda interdit.
+   *
+   * Ajouté APRÈS que le renommage a été prouvé complet (`tsc` vert sans aucun
+   * champ nommé `locked` dans le type) : aucun site ancien ne peut donc le lire
+   * par accident, ce qu'un renommage-et-ajout en un seul pas n'aurait pas
+   * garanti — le compilateur n'aurait rien eu à dire.
+   */
+  locked?: boolean
   tessAtZoom: number
   /** triplets x, y, pression en px « écran de dessin », relatifs au premier point. */
   points: Float32Array
@@ -128,4 +174,17 @@ export interface StrokeRec {
    * ne doit le remettre en file, et le fondu de naissance ne le concerne
    * jamais (il ne fait pas son apparition, il était déjà là — leçon n°47). */
   previewSplit: boolean
+  /**
+   * GROUPE DE TRAITS (vague 6, T14) — ≠ groupe de CALQUES (3D, `LayerRec.groupId`).
+   * Deux traits du même groupe se sélectionnent ensemble : viser l'un prend
+   * l'autre. `undefined` = pas groupé, et c'est le cas de l'immense majorité
+   * des traits — d'où le champ OPTIONNEL, absent de la mémoire comme du disque
+   * tant que personne n'a groupé.
+   *
+   * UN SEUL NIVEAU, jamais d'imbrication : regrouper une sélection qui contient
+   * déjà un groupe REMPLACE son appartenance. Un arbre de groupes coûterait une
+   * navigation (entrer, sortir, montrer où l'on est) que rien ne réclame — la
+   * divergence est écrite au dossier.
+   */
+  groupId?: number
 }

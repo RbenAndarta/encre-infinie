@@ -30,6 +30,15 @@ export interface SavedStroke {
   order?: number
   /** Calque d'appartenance (absent sur les v:1 → calque du bas). */
   layerId?: number
+  /**
+   * GROUPE DE TRAITS (vague 6, T14) — absent avant, et absent sur l'immense
+   * majorité des traits ensuite : un trait non groupé n'écrit pas la clef.
+   * Aucun changement de `v` : un champ OPTIONNEL ajouté à un schéma qui en a
+   * déjà quatre ne casse aucun lecteur, et un enregistrement v:3 écrit hier se
+   * relit à l'identique (leçon n°80 — la relecture est défensive, champ par
+   * champ, et un `groupId` invalide est NOMMÉ puis ignoré, jamais fatal).
+   */
+  groupId?: number
   /** Trait de gomme pixel (absent avant la vague 3B → false). */
   erase?: boolean
   /** Trait tracé sous Alpha Lock (absent avant la 3B.2 → false). */
@@ -39,7 +48,14 @@ export interface SavedStroke {
   drawZoom: number
   brush: BrushOptions
   color: string
+  /** Verrou d'ÉPAISSEUR (Thickness Lock). La clef garde son nom d'origine :
+   * elle est écrite dans les documents depuis l'étape 5, et la renommer les
+   * ferait tous rouvrir sans leur verrou. En mémoire le champ s'appelle
+   * `thicknessLocked` depuis la T15 (collision de vocabulaire) — la traduction
+   * se fait aux deux frontières, snapshot et relecture. */
   locked: boolean
+  /** Verrou d'OBJET (T15) — absent avant, et absent tant qu'il vaut faux. */
+  objLock?: boolean
   alpha: number
   deleted: boolean
   /** triplets x, y, pression (px de dessin, relatifs au premier point). */

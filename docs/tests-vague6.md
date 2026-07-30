@@ -929,6 +929,159 @@ chemin chaud. La réécriture proprement dite ne se mesure qu'après une purge �
 > l'invariant `nextOrder > max(order)`, donc mesuré un cas que le produit ne
 > peut pas produire).
 
+## Tranche 13 — ARRANGE : Premier plan / Avancer / Reculer / Arrière-plan
+
+1. **Le geste.** Sélectionner, puis les quatre boutons de la barre (⤒ ↑ ↓ ⤓) ou
+   **⌘] / ⌘[** (un rang) et **⇧⌘] / ⇧⌘[** (les extrêmes), la convention
+   d'Illustrator. Portée : le **calque actif** — ce qui est sélectionné ailleurs
+   reste en place, et le dit.
+2. **Ce n'est pas une collision de raccourci, c'est une case vide.** Sous une
+   sélection vivante, ⌘] et ⌘[ ne faisaient RIEN — pas même un toast : une
+   sélection implique un outil de sélection, et sous cet outil les paliers de
+   taille et d'opacité rendent `null`. Sans sélection, les quatre combinaisons
+   de paliers sont inchangées au bit.
+3. **Le cas qui n'avait pas de définition évidente**, et qui est le seul à
+   mériter d'être joué : « Avancer » sur un ensemble **NON CONTIGU**. Pile de 5,
+   prendre le 2ᵉ et le 4ᵉ → *mesuré* `[0,1,2,3,4,5]` devient **`[0,2,1,4,3,5]`**.
+   Chacun est monté d'UN rang, leur ordre relatif est préservé, et les deux
+   traits pris **ne se doublent pas entre eux** (sinon on aurait `[0,2,4,1,3,5]`).
+4. **Les morceaux d'une découpe bougent ENSEMBLE.** Ils partagent leur `order`
+   (leçon n°61) et les séparer doublerait le blend à leur jonction : ils forment
+   une UNITÉ, et l'unité entière monte dès qu'un seul de ses membres est pris.
+   *Mesuré : `…,4,4` devient `…,5,5` — toujours partagé après la montée.*
+5. **⌘Z.** *Mesuré : la pile revient à `[0,1,2,3,4,5]` et l'écran à **0 pixel de
+   différence** sur 25 600.*
+
+**La réserve d'`order` n'est PAS entamée** — c'est la décision de conception de
+la tranche. Arrange REDISTRIBUE les valeurs déjà occupées au lieu d'en créer :
+« Avancer » cent fois ne consomme aucun créneau, le mur n°7 n'est pas rouvert,
+et `compressOrders` n'a pas à être appelée ici — ce qui tombe bien, puisqu'elle
+refuse sous une sélection vivante, l'état même dans lequel Arrange travaille.
+
+> **Pourquoi la preuve au pixel n'est pas celle d'« Avancer ».** Au croisement
+> des cinq traits, le pixel montre le trait du DESSUS ; or « Avancer » sur le 2ᵉ
+> et le 4ᵉ ne touche pas au sommet. La première mesure rendait donc **0 px des
+> deux côtés** en ayant pourtant correctement réordonné : une sonde aveugle par
+> construction (leçon n°73). La preuve se prend sur « Premier plan » appliqué au
+> trait du FOND : **1 182 px changés sur 25 600**, et le croisement passe à
+> `rgba(28,28,30)` — la couleur exacte du trait remonté.
+
+## Tranche 14 — GROUPER DES TRAITS (⌘G / ⇧⌘G)
+
+À ne pas confondre avec les groupes de CALQUES de la 3D, qui portent le même mot
+pour une autre chose. Un groupe de traits fait UNE chose : **viser un membre les
+prend tous**.
+
+1. **Grouper.** Sélectionner au moins deux traits, ⌘G ou le bouton *Grouper*.
+2. **L'indicateur, c'est le bouton *Dégrouper*** — un groupe n'a aucun signe
+   propre à l'écran, donc c'est lui qui dit qu'il y en a un. *Mesuré au RENDU
+   (leçon n°83) : invisible avant, **visible** après ⌘G, invisible après ⇧⌘G.*
+3. **Cliquer UN membre prend le groupe.** *Mesuré : 2 sélectionnés d'un seul
+   clic, avec le toast « Groupe — 2 traits pris (⇧⌘G pour dégrouper) ».* Prendre
+   plus que ce qu'on a visé se DIT, sinon c'est une surprise sans indicateur.
+4. **Un trait groupé pris à cheval est ramené ENTIER** : sa découpe en attente
+   est abandonnée. Divergence à connaître — **sur un trait groupé, le lasso ne
+   découpe pas**. C'est la conséquence directe de ce qu'un groupe veut dire.
+5. **Couper et recoller respectent le groupe** : les morceaux d'une coupure en
+   héritent, le trait recollé le garde.
+6. **⌘Z** restaure l'appartenance (mesuré, dans les deux sens).
+7. **Le disque.** *Mesuré en aller-retour réel : `[0,0,null,null]` avant,
+   `[0,0,null,null]` après rechargement, zéro avertissement.* Et la
+   rétrocompatibilité est **jouée, pas racontée** : un document écrit par le
+   build PRÉCÉDENT (aucune clef `groupId`) se recharge avec ses 4 traits, sans
+   groupe et sans un mot.
+
+**Trois choses écartées, et pourquoi.** L'**imbrication** : un seul niveau —
+regrouper une sélection qui contient déjà un groupe remplace son appartenance
+(et le dit). Un arbre exigerait de MONTRER où l'on est et comment remonter,
+c'est-à-dire un état de navigation avec son indicateur et sa sortie, pour une
+demande qui n'existe pas. L'**isolation d'objet** (double-clic pour entrer) :
+elle n'a de sens qu'avec l'imbrication et ajoute un mode dont on ne sort que par
+un geste à deviner — nommée ici comme suite possible, pas livrée à moitié.
+L'extension par la sélection par **attribut** et par l'**Automatic** : ils
+balaient déjà le document entier, et l'Automatic tient une comptabilité par
+seaux qu'un ajout hors seau fausserait.
+
+## Tranche 15 — VERROUS (calque, objet) et RECENTRER
+
+**La collision de vocabulaire d'abord, comme le plan l'exigeait.** `locked`
+désignait le verrou d'**ÉPAISSEUR** ; Procreate et EP appellent « lock » tout
+autre chose. Le renommage a été fait **SEUL et en premier** : `thicknessLocked`,
+`tsc` vert avec AUCUN champ nommé `locked` dans le type — **19 sites listés par
+le compilateur, tous migrés**. Le verrou d'objet n'a été ajouté qu'APRÈS. En un
+seul pas, un site oublié aurait compilé en lisant le mauvais champ, et le
+compilateur n'aurait rien eu à dire. La clef DISQUE, elle, reste `locked` : la
+renommer ferait rouvrir tous les documents existants sans leur verrou.
+
+1. **Verrou de CALQUE.** Clic droit sur une rangée → *Verrouiller*, ou le
+   cadenas 🔒 qui apparaît sur la rangée (et qui EST sa propre sortie).
+2. **Il refuse, et il le DIT.** *Contre-preuve mesurée d'abord : calque
+   déverrouillé, la brosse ajoute un trait, la gomme aussi, le clic sélectionne.
+   Verrouillé, les trois rendent **0** et le même message nommé « … est
+   verrouillé — le cadenas de sa rangée le libère ».* Le refus vit en UN point
+   du `pointerdown`, donc les quatre gestes de canvas d'un coup.
+3. **Ce qui reste permis, et c'est voulu** : renommer, réordonner, l'opacité, le
+   blend, l'œil. Verrouiller protège le CONTENU, pas la place du calque dans la
+   pile — c'est la ligne de Procreate, et la seule qui laisse le verrou
+   utilisable. Vider, remplir, fusionner et supprimer sont refusés, chacun avec
+   son message.
+4. **Verrou d'OBJET** (*Verrouiller* dans la barre de sélection). Le trait sort
+   du viseur : *contre-preuve mesurée — le MÊME clic au MÊME endroit ne prend
+   plus rien*. La sélection est vidée dans la foulée (garder sélectionné ce
+   qu'on vient de rendre insélectionnable serait un état qui se contredit).
+5. **Sa SORTIE est un bouton COMPTÉ**, « Tout déverrouiller (2) », et il vit avec
+   les MODES : il doit exister SANS sélection, puisqu'un trait verrouillé ne s'en
+   fait plus une. *Mesuré : libellé exact, puis « 2 traits déverrouillés » et le
+   bouton disparaît.* Le verrou survit au rechargement (mesuré).
+6. **Recentrer** : la caméra cadre la boîte de la sélection, par le MÊME chemin
+   que la touche `F` et avec la même marge. *Mesuré deux fois, dans deux
+   protocoles : à l'isolé, bbox `[−246, −106, −34, 6]`, cibles `(0, 0, ×1)` →
+   `(−140, −50, ×5,66)` ; dans le banc composite, caméra posée exprès à
+   `(999, 777, ×2)` → `(−140, −50, ×4,92)`, **écart au centre de la boîte = 0**.*
+
+7. **Échap pendant un déplacement ARMÉ ne rend pas la caméra muette** —
+   vérification demandée par la garde, qui avait relevé que le bloc d'Échap
+   n'écrit nulle part `movingSel = false`. C'est vrai à la lettre, et la
+   conclusion ne suit pas : le bloc se termine par `clearSelection()`, dont la
+   DEUXIÈME ligne est `cancelSelectionMove()` — le chemin complet, celui-là
+   même qu'il aurait fallu appeler. *Mesuré par le DÉGÂT et non en lisant la
+   variable (leçon n°71) : la caméra converge de **298,85 px** vers sa cible au
+   repos, de **0** pointe posée dans la boîte (le garde du ticker est bien armé,
+   donc la sonde VOIT le défaut — temps 1 de la leçon n°75), et de nouveau
+   **298,85** après Échap. Et le document est INTACT : l'empreinte d'avant le
+   posé est identique à celle d'après Échap, alors qu'elle avait bougé pendant
+   le glissement.* Aucune ligne ajoutée : un second site d'écriture pour un
+   invariant qui n'en a qu'un serait la divergence à venir, pas une ceinture.
+
+> **« Recentrer » a d'abord donné DEUX mesures contradictoires. Autopsie faite
+> avant commit : le code n'y était pour rien, et les DEUX lectures étaient
+> fausses pour deux raisons différentes.**
+>
+> **(1) Le `pin()` du harnais.** L'aide qui déclenche un bouton finit par
+> `B.pin()`, qui recopie la pose COURANTE dans les CIBLES de la caméra —
+> c'est-à-dire exactement la grandeur qu'on venait de demander à la commande
+> d'écrire. Reproduit à l'isolé : cibles justes après la commande, remises à la
+> pose de départ par un seul `pin()`. L'épinglage de la leçon n°57, qui existe
+> pour protéger les sondes d'une caméra qui converge, DÉTRUIT ici la mesure.
+>
+> **(2) Un banc mort qu'on croyait vivant.** Le correctif de (1) a introduit des
+> BACKTICKS dans un commentaire situé À L'INTÉRIEUR d'un template literal : le
+> littéral se refermait là, `SyntaxError`, le script mourait avant d'écrire son
+> JSON — et comme il réutilisait la même étiquette de fichier à chaque essai, je
+> relisais le résultat de l'exécution PRÉCÉDENTE en croyant lire la nouvelle.
+> « Le correctif ne change rien » ne mesurait donc rien du tout.
+>
+> **(3) Et la pose de départ ne SÉPARAIT pas les cas** (leçon n°85) : partir de
+> `(0, 0, ×1)` rend « la commande n'a pas tourné », « elle a tourné et rendu 0 »
+> et « elle a tourné et rendu la même chose » rigoureusement indiscernables. En
+> posant la caméra à `(999, 777, ×2)` avant la commande, un seul essai tranche.
+>
+> **Résultat, banc composite réparé** : `(999, 777, ×2)` → **`(−140, −50, ×4,92)`,
+> écart au centre de la boîte = 0**. La commande fait la même chose dans les deux
+> protocoles ; il n'y a jamais eu qu'un banc. *Méthode à retenir : un banc qui
+> réécrit toujours le même fichier doit faire vérifier son CODE DE SORTIE, sinon
+> un échec se lit comme un résultat.*
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
@@ -1054,6 +1207,35 @@ chemin chaud. La réécriture proprement dite ne se mesure qu'après une purge �
     *Ce qu'on en fait :* si le cadre te gêne entre deux coupes, l'alternative est
     de ne teinter que 600 ms — c'est-à-dire de revenir à l'éclair que le cutter
     avait, et que la T3 avait justement remplacé.
+
+18. **Arrange prend ⌘] / ⌘[ quand une sélection vit** (tranche 13) — ces deux
+    touches étaient MORTES dans cet état (les paliers de taille et d'opacité
+    rendent `null` sous un outil de sélection), donc rien n'est perdu. Mais si
+    tu attends que les paliers marchent pendant qu'une sélection traîne, c'est
+    l'inverse qu'il faut : *ce qu'on en fait —* on déplace Arrange sur ⌥↑/⌥↓,
+    libres, au prix de la convention Illustrator.
+19. **Un groupe de traits n'a AUCUN signe à l'écran** (tranche 14) — seul le
+    bouton « Dégrouper » dit qu'il y en a un, et seulement quand la sélection en
+    touche un. *Ce qu'on en fait :* si le manque se sent, la piste est un liseré
+    de groupe autour de la bbox pendant la sélection (coût : une géométrie de
+    plus par frame de sélection vivante, à chiffrer) — pas un état permanent à
+    l'écran, qui salirait le dessin.
+20. **Un trait GROUPÉ ne se découpe plus au lasso** (tranche 14) : le groupe est
+    pris entier, sa découpe en attente est abandonnée. *Ce qu'on en fait :* si
+    tu veux pouvoir couper à travers un groupe, il faut décider ce que devient
+    l'appartenance des morceaux exclus — c'est-à-dire rouvrir la question de
+    l'imbrication par la petite porte.
+21. **Verrouiller un calque n'empêche PAS de le déplacer dans la pile, ni de
+    changer son opacité, son blend ou son œil** (tranche 15) — c'est la ligne de
+    Procreate : le verrou protège le CONTENU. *Ce qu'on en fait :* si tu attends
+    qu'un calque verrouillé soit aussi figé dans la pile, c'est une ligne de plus
+    dans `onMoveTo` — mais un calque qu'on ne peut plus ranger devient vite
+    pénible.
+22. **La gomme au passage mord toujours un trait verrouillé** (tranche 15) —
+    elle sculpte l'encre d'un calque, elle ne modifie pas un objet (leçon n°53) ;
+    et le calque, lui, a son propre verrou pour ça. *Ce qu'on en fait :* si tu
+    veux qu'un trait verrouillé résiste à la gomme, il faut l'exclure de la bande
+    de profondeur — c'est un changement de RENDU, pas une règle de désignation.
 
 <!-- Les tranches suivantes ajoutent leurs propres arbitrages ici. -->
 

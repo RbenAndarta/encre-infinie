@@ -29,6 +29,8 @@ export interface LayerPanelHooks {
   onSolo(id: number): void
   /** Bascule l'Alpha Lock du calque. */
   onAlphaLock(id: number): void
+  /** Bascule le VERROU du calque (T15) : ni tracé, ni gomme, ni sélection. */
+  onLayerLock(id: number): void
   /** Fond de canvas (3B.2) : choisir la couleur (ouvre le sélecteur). */
   onBackgroundPick(): void
   /** Fond de canvas : afficher/masquer (masqué = damier de transparence). */
@@ -321,6 +323,10 @@ export function installLayerPanel(
   })
   combineBtn.title = 'Réunir ce calque et celui du dessous dans un groupe — sans fusionner'
   const lockBtn = menuItem('Alpha Lock', (id) => hooks.onAlphaLock(id))
+  // Verrou de calque (T15) : la SECONDE entrée du menu, à côté de l'Alpha Lock
+  // dont il ne faut surtout pas qu'il se confonde — l'un dit OÙ l'encre se
+  // dépose, l'autre dit SI le calque accepte quoi que ce soit.
+  const verrouBtn = menuItem('Verrouiller', (id) => hooks.onLayerLock(id))
   lockBtn.title = 'Ne peindre que sur l’encre déjà posée du calque'
   const clipBtn = menuItem('Masque d’écrêtage', (id) => hooks.onClip(id))
   clipBtn.title =
@@ -583,6 +589,23 @@ export function installLayerPanel(
       })
       row.classList.add('verrou-alpha')
     }
+    // VERROU DE CALQUE (T15) : même facture que la pastille Alpha Lock — elle
+    // n'existe que quand l'état est actif, et elle EST sa propre sortie (un
+    // clic dessus déverrouille). Un état qui ne se voit ni ne se quitte est ce
+    // que la règle UX de Reda interdit, et un calque qui refuse en silence est
+    // indiscernable d'un bug de rendu (leçon n°64).
+    let lockChip: HTMLButtonElement | null = null
+    if (rec.locked) {
+      lockChip = document.createElement('button')
+      lockChip.className = 'mini-alock'
+      lockChip.textContent = '🔒'
+      lockChip.title = 'Calque verrouillé — rien ne s’y dessine, ni ne s’y sélectionne (cliquer pour déverrouiller)'
+      lockChip.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        hooks.onLayerLock(rec.id)
+      })
+    }
 
     const vis = document.createElement('input')
     vis.type = 'checkbox'
@@ -660,6 +683,7 @@ export function installLayerPanel(
       mergeBtn.disabled = displayIndex >= total - 1 // rangée du bas : rien dessous
       combineBtn.disabled = displayIndex >= total - 1 || stack.groupOf(rec.id) !== null
       lockBtn.textContent = rec.alphaLock ? 'Alpha Lock ✓ (désactiver)' : 'Alpha Lock'
+      verrouBtn.textContent = rec.locked ? 'Verrouiller ✓ (déverrouiller)' : 'Verrouiller'
       clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
       clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
       fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (Alpha Lock)' : 'Remplir le calque'
@@ -711,6 +735,7 @@ export function installLayerPanel(
     row.append(vig, name)
     if (soloBtn) row.append(soloBtn)
     if (alockBtn) row.append(alockBtn)
+    if (lockChip) row.append(lockChip)
     row.append(blend, vis)
     return row
   }
