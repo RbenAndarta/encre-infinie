@@ -108,6 +108,24 @@ d'image (VTracer), export vidéo à zoom automatique.
 
 | **7.7** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/pdf.ts` (écriture à la main), `src/vectoriel.ts` (extrait de `svg.ts` : contour, sens, devis, murs — partagé), `src/svg.ts` (réduit à sa syntaxe), `src/main.ts` § `sourceVectorielle` / `inventaireVectoriel` / `exporterPdf`, `src/exporter.ts` § `FormatVectoriel`, `index.html` |
 
+| **7.8** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/region.ts` (sélecteur DOM), `src/exporter.ts` (cadres `region`/`selection`, `rectangleCadre`, `noteCadre`, DPI et formats d'impression), `src/main.ts` § `rectangleCadre` / `bboxSelection` / `noteCadre` / rebasage de la région, `index.html` |
+
+Ce que 7.8 a livré :
+
+- **Trois cadres pour un seul code** : « tout le dessin », « région » et
+  « sélection » ne diffèrent que par le rectangle monde visé — deux cadres de
+  plus n'ont pas demandé un second pilotage de caméra.
+- **La région est en coordonnées MONDE et participe au REBASAGE** (quatre lignes,
+  la leçon de la décision A appliquée à un nouveau détenteur).
+- **Sélection : détourage en vectoriel, recadrage en raster**, ce dernier annoncé
+  AVEC SON CHIFFRE avant le clic.
+- **Impression** : A4 à 300 dpi = 3 508 px, mesuré ; la ligne nomme toute la
+  chaîne du chiffre.
+- **Reporté avec sa raison** : les tuiles recousues au-delà du plafond (mur n°2).
+  Le coût n'est pas dans les N captures mais dans les COUTURES — deux tuiles
+  antialiasées sur leurs bords laissent un cheveu clair à leur jonction (leçon
+  n°72). Chantier à part entière ; le refus chiffré du plafond reste la réponse.
+
 Ce que 7.7 a livré, et ce que le banc a prouvé :
 
 - **PDF 1.4 écrit à la main**, sans dépendance : catalogue, arbre de pages,

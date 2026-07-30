@@ -203,6 +203,33 @@ section « Tranche 7.7 » plus bas) :
     pdf.js affichait « p?rim?tre », ce qui est un défaut dans une application
     entièrement en français.
 
+Cinq arbitrages de plus, pris en autonomie à la **tranche 7.8** (détail :
+section « Tranche 7.8 » plus bas) :
+
+36. **Le cadre « Région » vaut pour LES QUATRE formats**, pas seulement pour
+    l'image : c'est un cadre, pas un réglage de PNG. Et « tout le dessin »,
+    « région » et « sélection » partagent le même code — ils ne diffèrent que
+    par le rectangle visé.
+37. **La région est retenue EN COORDONNÉES MONDE et participe au rebasage.**
+    Le brief laissait le choix avec « cadre jetable à chaque session » ; garder
+    le cadre coûte quatre lignes dans la boucle de rebasage et évite qu'il
+    désigne un autre endroit du dessin après un rebasage spontané. Tu peux donc
+    choisir une région, puis exporter le PNG **et** le SVG du même cadre.
+38. **« Crop / Resize » n'existe pas comme opération destructive.** Chez
+    Procreate, choisir un format redimensionne le document ; ici le document
+    reste infini et tu choisis un **cadre de sortie**. On peut en changer
+    d'avis sans rien perdre. **À juger** : est-ce que ça te manque d'avoir un
+    « vrai » recadrage ?
+39. **Le cadre par défaut couvre les deux tiers de l'écran.** Poser DEDANS
+    déplace le cadre, poser DEHORS en tire un neuf. Partir d'un rectangle vide
+    aurait obligé à tirer avant de voir quoi que ce soit.
+40. **« Sélection » détoure en vectoriel, RECADRE en raster** — et le raster le
+    dit avec son chiffre (« un trait non sélectionné passe dedans et y sera »).
+    Le PNG passe par le vrai composite, qui rend la scène entière : masquer
+    proprement demanderait de retirer les traits de leur champ de chunks le
+    temps de la capture, c'est-à-dire de rejouer le mécanisme du glissement de
+    sélection (leçon n°47) sur un chemin d'export. Nommé, compté, pas fait.
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
@@ -399,6 +426,39 @@ section « Tranche 7.7 » plus bas) :
   après factorisation (5 891 octets) vaut pour les formes PRÉSENTES dans le
   document témoin — un trait à un seul sous-point, un rayon nul ou un bout
   coupé n'est pas couvert par ce chiffre.
+
+**Tranche 7.8 (cadre choisi, DPI, sélection)** :
+
+- **Export de sélection en PNG/JPEG = un RECADRAGE** (arbitrage 40). Le nombre
+  de traits intrus est compté et affiché avant le clic.
+- **Sous canevas TOURNÉ, la région exportée est l'AABB du rectangle tiré** :
+  un rectangle d'écran penché devient, en monde, un quadrilatère dont on prend
+  la boîte englobante — l'image contiendra donc un peu plus que ce que le voile
+  montrait. Cadrer une région penchée demanderait de faire tourner la page de
+  sortie, ce qui est une autre décision.
+- **Pas d'export par TUILES RECOUSUES au-delà du plafond** (mur n°2, rangé en
+  7.8 par le plan). REPORTÉ avec sa raison : le recousage demande N captures
+  avec N poses de caméra et N drains, puis une composition — mais le vrai
+  risque n'est pas là, il est dans les **coutures** : chaque tuile est
+  antialiasée sur ses bords, donc deux tuiles voisines laissent un cheveu clair
+  à leur jonction si elles ne se chevauchent pas (c'est exactement la leçon
+  n°72, rencontrée sur les lots de `Path2D`). Le faire proprement demande un
+  chevauchement et une reprise de couverture, soit un chantier à part entière —
+  au-delà de ce que cette tranche pouvait porter honnêtement. Le refus chiffré
+  du plafond reste donc la réponse.
+- **La barre du sélecteur est en bas au centre**, fixe : sur un cadre très bas
+  elle peut recouvrir la poignée sud. Contournement : déplacer le cadre.
+- **Un bloquant trouvé par la relecture adverse, corrigé et prouvé** : la région
+  choisie ne s'effaçait PAS en changeant de document. Un rectangle monde du
+  document quitté n'a aucun sens dans le suivant — leurs origines flottantes
+  sont indépendantes, donc il ne désigne même pas « le même endroit ». Le
+  panneau continuait d'offrir le cadre « Région » sur un rectangle que personne
+  n'avait tracé là, et l'export en sortait une image sans un mot. Mesuré en A/B :
+  ligne retirée, la région `{−560, −320, −120, 20}` **survit** à la bascule et
+  l'export produit un fichier ; ligne en place, la région est oubliée et
+  l'export **refuse en le disant**. C'est la leçon n°51 (un mémo qui survit à son
+  sujet affirme un état faux), et `fitMemo` était déjà remis à zéro deux lignes
+  plus haut pour la même raison.
 
 - Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
   au gate : dupliquer un document dont la base a disparu **refuse en le
@@ -1037,3 +1097,81 @@ et déclarait donc les sept entrées malformées ; et une propriété lue sur le
 mauvais objet (`structure.retournement` au lieu de `equivalence.retournement`)
 faisait mourir le banc avant qu'il écrive son JSON — code de sortie vérifié,
 c'est ce qui l'a rattrapé (leçon n°86).
+
+## Tranche 7.8 — Cadre d'export choisi + impression
+
+**Ce que ça ajoute.** Deux cadres de plus dans **Actions ▸ Partager** —
+**Région choisie** et **Sélection** — pour les quatre formats, plus un bouton
+« ⬚ Choisir une région… » qui ouvre un mode de cadrage : un voile assombrit ce
+qui sortira de l'image, un rectangle à huit poignées bleues (celles de la boîte
+de transform) se règle à la main, Valider le retient. Et une ligne
+**Impression (dpi)** : A4, A3, Letter, carrés 10 et 20 cm, dont les pixels se
+calculent au DPI que tu choisis.
+
+**Ce que « Crop / Resize » veut dire ici.** Chez Procreate, choisir un format
+redimensionne le document. Chez nous **le document reste infini** : choisir un
+format, c'est choisir un cadre de SORTIE. Rien n'est détruit, on peut en changer
+d'avis, et le même dessin peut sortir en A4 puis en carré sans rien perdre.
+
+1. **Le neutre d'abord.** Sans ouvrir Partager, dessine deux minutes : rien ne
+   doit avoir changé.
+2. **Tirer un cadre.** Actions ▸ Partager ▸ « Choisir une région… ». Un cadre
+   par défaut apparaît au centre : **pose dedans pour le déplacer**, **dehors
+   pour en tirer un neuf**, attrape une poignée pour l'ajuster. La barre du bas
+   dit sa taille en pixels d'écran. Valider.
+3. **Le cadre est bien celui que tu as vu.** Exporte en PNG : l'image doit
+   commencer et finir exactement où le rectangle était — même si tu as pané ou
+   zoomé entre le choix et l'export (le cadre est retenu **dans le dessin**, pas
+   dans la fenêtre).
+4. **Le même cadre dans deux formats.** Exporte la même région en PNG puis en
+   SVG : les deux doivent montrer la même chose.
+5. **Échap.** Rouvre le mode et appuie sur Échap : le voile disparaît, le cadre
+   n'est pas retenu, et tu retrouves tes outils. Pareil avec « Annuler ».
+6. **L'impression.** Choisis « Région », puis dans Taille le groupe
+   **Impression** : « A4 (29,7 cm) → 3 508 px ». Change le DPI à 600 : le
+   libellé devient 7 016 px. La ligne du bas dit toute la chaîne du chiffre —
+   « 300 dpi sur 29,7 cm = 3 508 px ».
+7. **La sélection.** Sélectionne deux traits au lasso, puis cadre
+   « Sélection ». En **SVG ou PDF**, le fichier ne contient que ces deux traits.
+   En **PNG**, le panneau te prévient : c'est un recadrage, et il te dit combien
+   de traits non sélectionnés passent dans le rectangle. Vérifie que le compte
+   est juste.
+
+### Le banc, JOUÉ — les chiffres
+
+**Neutre, trois modes — bit-identique :** `fd9235d8`/`f752cbb1`/7 231 ·
+`add7494`/`4283bb5f`/10 589 · `fd9235d8`/`3fe1a57a`/7 230. Zéro erreur.
+
+**Le rectangle, tiré AU POINTEUR** (`PointerEvent` synthétiques, posé-glissé-
+relâché comme la main) : posé dehors à (100, 100), tiré à (500, 400), puis la
+poignée sud-est saisie et emmenée à (560, 520). Résultat **{x: 100, y: 100,
+w: 460, h: 420}** — le coin nord-ouest n'a pas bougé d'un pixel, le sud-est est
+exactement où on l'a lâché.
+
+**Le cadre exporté EST celui affiché**, au centième d'unité : le rectangle monde
+retenu vaut `{−540, −300, −80, 120}`, et la conversion indépendante du même
+rectangle écran donne `{−540, −300, −80, 120}`.
+
+**PNG et SVG de la MÊME région concordent** : 215 sondes d'encre contre 221 sur
+5 840, **écart 0,1 %**, et le `viewBox` du SVG (`0 0 460 420`) est bien le cadre
+choisi.
+
+**DPI** : A4 à 300 dpi → **3 508 px** exactement ; à 600 dpi → **7 016 px** ; la
+ligne de lecture dit « Impression : 300 dpi sur 29,7 cm = 3 508 px ».
+
+**Sélection** : 2 traits sélectionnés sur 6 → le SVG contient **exactement 2
+chemins** et le devis annonce 2 traits. Sans sélection, le cadre est `null` et
+l'export **refuse en le disant**. Le mur du raster est compté : avec une
+verticale qui traverse la sélection sans en faire partie, la note dit « un trait
+non sélectionné passe dedans et y sera ».
+
+**La sortie d'état** : après Échap, `region().ouvert` est faux, la classe
+`ouvert` a disparu du voile, et rien ne reste à l'écran.
+
+**Trois erreurs trouvées dans le BANC** (leçon n°86) : il posait son premier
+point à l'INTÉRIEUR du cadre par défaut et mesurait donc un déplacement en
+croyant mesurer un tirage ; il comparait une boîte de BORDURE
+(`getBoundingClientRect`) à une boîte de CONTENU (le style), deux unités
+différentes de part et d'autre d'une égalité ; et il exigeait une note d'intrus
+sur un document où aucun trait non sélectionné ne traversait la sélection — la
+note vide était le comportement JUSTE, il manquait l'intrus.

@@ -47,9 +47,17 @@ import { onPopoverChange, togglePopover } from './tools'
  * capture. Le seul `await` est celui de l'encodage, après restauration.
  */
 
-/** Cadres livrés par la 7.1 (décision B du plan). La région tirée à la main est
- * la 7.8 : elle demande une UI de rectangle, pas un cadre de plus ici. */
-export type ExportCadre = 'vue' | 'tout'
+/**
+ * Les CADRES. La 7.1 en livrait deux (décision B) ; la 7.8 ajoute les deux que
+ * le plan lui réservait — le rectangle tiré à la main et la sélection.
+ *
+ * TROIS D'ENTRE EUX SONT LE MÊME CODE : « tout le dessin », « région » et
+ * « sélection » ne diffèrent que par le RECTANGLE MONDE qu'ils visent, et
+ * l'hôte le fournit (`rectangleCadre`). Seul « vue actuelle » est à part, parce
+ * qu'il ne touche pas la caméra du tout. C'est ce qui a rendu la 7.8 petite :
+ * deux cadres de plus n'ont pas demandé un second pilotage de caméra.
+ */
+export type ExportCadre = 'vue' | 'tout' | 'region' | 'selection'
 export type ExportFormat = 'png' | 'jpeg'
 
 /**
@@ -191,10 +199,18 @@ export interface ExportHote {
   stage: Container
   camera: Camera
   stack: LayerStack
-  /** Bbox MONDE de l'ENCRE du document (calques visibles, gomme et supprimés
-   * exclus), ou `null` si le document n'a pas d'encre. La vérité se prouve sur
-   * `strokes[]`, jamais sur le champ de chunks (leçon n°48). */
-  bboxEncre(): { x0: number; y0: number; x1: number; y1: number } | null
+  /**
+   * Le RECTANGLE MONDE d'un cadre, ou `null` s'il n'y en a pas (document sans
+   * encre, aucune région choisie, aucune sélection). La vérité se prouve sur
+   * `strokes[]`, jamais sur le champ de chunks (leçon n°48).
+   */
+  rectangleCadre(cadre: ExportCadre): { x0: number; y0: number; x1: number; y1: number } | null
+  /** Ouvre le mode « choisir une région » (7.8). */
+  choisirRegion(): void
+  /** Ce que ce cadre-ci coûte en fidélité, ou `null`. Lu par le panneau et
+   * affiché AVANT le clic : le raster ne sait pas masquer hors sélection, et il
+   * doit le dire avec son chiffre plutôt que de rogner en silence. */
+  noteCadre(cadre: ExportCadre): string | null
   /** Un geste est-il en cours ? On n'exporte pas sous la pointe. */
   gesteActif(): boolean
   /** Surcouches d'UI (cadre de sélection, lasso, lame, curseur de gomme) : elles
@@ -301,12 +317,17 @@ export class Exporteur {
       h = Math.round(cadreH * resolution)
       hypothese = `Vue actuelle ×${d.taille} — fenêtre ${nb(cadreW)} × ${nb(cadreH)} à ${dec(r.resolution, 1)} px/pt`
     } else {
-      const b = this.hote.bboxEncre()
+      const b = this.hote.rectangleCadre(d.cadre)
       if (!b) {
+        const m =
+          d.cadre === 'region'
+            ? "Aucune région choisie — clique « Choisir une région » pour tirer un rectangle"
+            : d.cadre === 'selection'
+              ? 'Aucune sélection — sélectionne des traits au lasso'
+              : 'Rien à exporter — aucune encre visible dans le document'
         return {
           w: 0, h: 0, cadreW: 0, cadreH: 0, resolution: 1, monde: null, octets: 0,
-          refus: 'Rien à exporter — aucune encre visible dans le document',
-          lecture: 'Rien à exporter — aucune encre visible dans le document',
+          refus: m, lecture: m,
         }
       }
       monde = b
@@ -323,10 +344,12 @@ export class Exporteur {
       cadreW = w
       cadreH = h
       resolution = 1
+      const quoi =
+        d.cadre === 'region' ? 'Région choisie' : d.cadre === 'selection' ? 'Sélection' : 'Tout le dessin'
       hypothese =
         d.taille === 0
-          ? `Tout le dessin, natif — 1 px par unité de dessin, encre de ${nb(bw)} × ${nb(bh)} unités`
-          : `Tout le dessin — ${nb(d.taille)} px de plus grand côté, encre de ${nb(bw)} × ${nb(bh)} unités`
+          ? `${quoi}, natif — 1 px par unité de dessin, cadre de ${nb(bw)} × ${nb(bh)} unités`
+          : `${quoi} — ${nb(d.taille)} px de plus grand côté, cadre de ${nb(bw)} × ${nb(bh)} unités`
     }
 
     const octets = w * h * 4
@@ -443,8 +466,8 @@ export class Exporteur {
       stack.capture = { fondTransparent: !d.fond }
       this.hote.surcouches(false)
       this.hote.teinteSelection(false)
-      if (d.cadre === 'tout') {
-        // Le viewport prend l'aspect EXACT de la bbox d'encre : `fitTo` n'a donc
+      if (d.cadre !== 'vue') {
+        // Le viewport prend l'aspect EXACT du rectangle visé : `fitTo` n'a donc
         // rien à letterboxer et l'image est le rectangle d'encre, au pixel près
         // (au sous-pixel de l'arrondi entier des deux côtés).
         cam.setViewport(plan.cadreW, plan.cadreH)
@@ -504,7 +527,7 @@ export class Exporteur {
     } finally {
       // Ordre inverse, et TOUT : une sortie qui oublie un champ est un état
       // transitoire qui survit à son geste (leçon n°71).
-      if (d.cadre === 'tout') {
+      if (d.cadre !== 'vue') {
         cam.setViewport(pose.viewW, pose.viewH)
         cam.setAngle(pose.angle)
       }
@@ -665,11 +688,44 @@ const TAILLES_VUE = [1, 2, 3, 4]
 const TAILLES_TOUT = [1024, 2048, 4096, 0]
 
 /**
+ * FORMATS D'IMPRESSION (7.8) — le « Custom Canvas » de Procreate, adapté à un
+ * canvas qui n'a pas de bord.
+ *
+ * L'ÉQUIVALENCE À COMPRENDRE, et elle est écrite au dossier : chez Procreate,
+ * choisir un format REDIMENSIONNE le document. Ici le document reste infini —
+ * choisir un format, c'est choisir un CADRE DE SORTIE. « Crop » et « Resize »
+ * n'existent donc pas comme opérations destructives : ce sont deux réglages de
+ * cette liste, et on peut en changer d'avis sans rien perdre.
+ *
+ * Le plus grand côté, en centimètres. Les pixels s'en déduisent par le DPI, et
+ * la ligne de lecture DIT les deux (leçon n°78 : un chiffre sans ses hypothèses
+ * est invérifiable).
+ */
+const FORMATS_CM: Array<{ id: string; nom: string; cm: number }> = [
+  { id: 'a4', nom: 'A4 (29,7 cm)', cm: 29.7 },
+  { id: 'a3', nom: 'A3 (42,0 cm)', cm: 42 },
+  { id: 'letter', nom: 'Letter (27,9 cm)', cm: 27.94 },
+  { id: 'carre20', nom: 'Carré 20 cm', cm: 20 },
+  { id: 'carre10', nom: 'Carré 10 cm', cm: 10 },
+]
+const DPI_DEFAUT = 300
+
+/**
  * Le panneau « Partager », sous le bouton Actions de la barre du haut — c'est
  * l'adresse Procreate (Actions ▸ Partager), et elle est libre : `btn-actions`
  * était désactivé depuis le début du projet.
  */
-export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
+/** Ce que le panneau rend à `main.ts` : l'exporteur, plus le moyen de lui
+ * demander de recalculer sa ligne de lecture quand quelque chose d'EXTÉRIEUR au
+ * panneau change le devis (une région validée, une sélection faite). Sans ça,
+ * le panneau rouvrirait sur des chiffres périmés — et un chiffre périmé, ici,
+ * c'est un refus qui ne vient pas. */
+export interface ExportPanneau {
+  exporteur: Exporteur
+  majLecture(): void
+}
+
+export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
   const exporteur = new Exporteur(hote)
   const el = <T extends HTMLElement>(id: string): T => {
     const e = document.getElementById(id)
@@ -682,6 +738,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   const formatEl = el<HTMLSelectElement>('exp-format')
   const tailleEl = el<HTMLSelectElement>('exp-taille')
   const tailleLigne = el<HTMLElement>('exp-taille-ligne')
+  const dpiEl = el<HTMLInputElement>('exp-dpi')
   const fondEl = el<HTMLInputElement>('exp-fond')
   const qualiteEl = el<HTMLInputElement>('exp-qualite')
   const qualiteVal = el<HTMLElement>('exp-qualite-val')
@@ -697,10 +754,14 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   function demande(): ExportDemande {
     const cadre = cadreEl.value as ExportCadre
     const format = formatEl.value as ExportFormat
+    const brut = tailleEl.value
+    // Une taille d'impression est convertie ICI, pour que le modèle d'export ne
+    // connaisse jamais qu'une seule unité — des pixels de plus grand côté.
+    const taille = brut.startsWith('cm:') ? pxPour(Number(brut.slice(3))) : Number(brut)
     return {
       cadre,
       format,
-      taille: Number(tailleEl.value),
+      taille,
       // JPEG n'a PAS d'alpha : le fond n'est pas une option, c'est une
       // contrainte du format. On la dit à l'écran plutôt que de la subir.
       fond: format === 'jpeg' ? true : fondEl.checked,
@@ -721,7 +782,48 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
       o.textContent = cadre === 'vue' ? `×${v}` : v === 0 ? 'Natif (1 px / unité)' : `${nb(v)} px`
       tailleEl.appendChild(o)
     }
-    tailleEl.value = valeurs.map(String).includes(avant) ? avant : String(valeurs[0])
+    // IMPRESSION (7.8) — seulement sur les cadres à rectangle : « vue actuelle »
+    // est un multiplicateur de la dalle, pas une dimension physique, et mêler
+    // les deux unités dans une même liste serait la leçon n°50 en boîte.
+    if (cadre !== 'vue') {
+      const g = document.createElement('optgroup')
+      g.label = `Impression (${dpi()} dpi)`
+      for (const f of FORMATS_CM) {
+        const o = document.createElement('option')
+        o.value = `cm:${f.cm}`
+        o.textContent = `${f.nom} → ${nb(pxPour(f.cm))} px`
+        g.appendChild(o)
+      }
+      tailleEl.appendChild(g)
+    }
+    const dispo = [...tailleEl.querySelectorAll('option')].map((o) => o.value)
+    tailleEl.value = dispo.includes(avant) ? avant : String(valeurs[0])
+  }
+
+  /** Le DPI courant, lu et borné. Une saisie vide ou absurde retombe sur 300 —
+   * jamais sur `NaN`, qui se propagerait jusqu'à une taille d'image invalide. */
+  function dpi(): number {
+    const v = Math.round(Number(dpiEl.value))
+    return Number.isFinite(v) && v >= 36 && v <= 1200 ? v : DPI_DEFAUT
+  }
+
+  /** Centimètres → pixels, au DPI courant. La seule conversion de la tranche,
+   * et elle vit en un seul endroit. */
+  function pxPour(cm: number): number {
+    return Math.round((cm / 2.54) * dpi())
+  }
+
+  /**
+   * La ligne d'IMPRESSION, quand une taille physique est choisie. Elle NOMME
+   * toute la chaîne du chiffre — « 300 dpi sur 29,7 cm = 3 508 px » — parce
+   * qu'un nombre de pixels sans son dpi ni sa dimension physique ne peut être
+   * ni confirmé ni contredit (leçon n°78).
+   */
+  function impressionLigne(): string | null {
+    const v = tailleEl.value
+    if (!v.startsWith('cm:')) return null
+    const cm = Number(v.slice(3))
+    return `Impression : ${dpi()} dpi sur ${String(cm).replace('.', ',')} cm = ${nb(pxPour(cm))} px de plus grand côté.`
   }
 
   /** La ligne de lecture : les pixels exacts, la mémoire, et les HYPOTHÈSES du
@@ -738,18 +840,24 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
     fondEl.disabled = jpeg
     if (jpeg) fondEl.checked = true
     qualiteVal.textContent = `${qualiteEl.value} %`
+    // La note du CADRE (7.8) vaut pour les quatre formats : elle dit ce que le
+    // cadre choisi coûte, indépendamment de la syntaxe de sortie.
+    const note = hote.noteCadre(d.cadre)
     if (vectoriel) {
       const p = svg.planifier(d.cadre, d.fond, formatEl.value as FormatVectoriel)
       // Les avertissements des murs n°3 et n°4 se lisent AVANT le clic, dans la
       // même ligne que le devis : jamais un aplatissement muet, et jamais une
       // découverte après coup dans un fichier déjà écrit.
-      lectureEl.textContent =
-        p.avertissements.length > 0 ? `${p.lecture}\n⚠ ${p.avertissements.join('\n⚠ ')}` : p.lecture
+      const av = note === null ? p.avertissements : [...p.avertissements, note]
+      const tete = [p.lecture, impressionLigne()].filter((x) => x !== null).join('\n')
+      lectureEl.textContent = av.length > 0 ? `${tete}\n⚠ ${av.join('\n⚠ ')}` : tete
       lectureEl.classList.toggle('refus', p.refus !== null)
       return
     }
     const plan = exporteur.planifier(d)
-    lectureEl.textContent = plan.lecture
+    const lignes = [plan.lecture, impressionLigne()].filter((x) => x !== null)
+    if (note !== null) lignes.push(`⚠ ${note}`)
+    lectureEl.textContent = lignes.join('\n')
     lectureEl.classList.toggle('refus', plan.refus !== null)
   }
 
@@ -760,6 +868,15 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
   for (const e of [formatEl, tailleEl, fondEl, qualiteEl]) {
     e.addEventListener('input', majLecture)
     e.addEventListener('change', majLecture)
+  }
+  // Changer le DPI change les LIBELLÉS de la liste (« A4 → 3 508 px ») autant
+  // que le devis : les deux se refont, sinon la liste annoncerait une taille
+  // qui n'est plus celle qui sera produite.
+  for (const ev of ['input', 'change']) {
+    dpiEl.addEventListener(ev, () => {
+      majTailles()
+      majLecture()
+    })
   }
   goEl.addEventListener('click', () => {
     const d = demande()
@@ -783,7 +900,13 @@ export function installExport(hote: ExportHote, svg: SvgHooks): Exporteur {
     togglePopover('actions')
   })
 
+  // Le bouton « Choisir une région » : il appartient au panneau, mais le mode
+  // qu'il ouvre vit dans `region.ts` — le panneau ne sait pas tirer un
+  // rectangle, il sait juste le demander.
+  el<HTMLButtonElement>('exp-region').addEventListener('click', () => {
+    hote.choisirRegion()
+  })
   majTailles()
   majLecture()
-  return exporteur
+  return { exporteur, majLecture }
 }

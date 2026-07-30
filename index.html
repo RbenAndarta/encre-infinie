@@ -1755,6 +1755,80 @@
         cursor: crosshair;
         display: block;
       }
+      /* ————— Région d'export (vague 7, tranche 8) —————
+         Le VOILE assombrit ce qui sortira du cadre : c'est l'indicateur de
+         l'état (règle UX de Reda), et il montre le cadrage avant l'export.
+         Le trou est fait par quatre ombres portées démesurées plutôt que par
+         quatre divs — une seule boîte à positionner, donc un seul endroit où
+         se tromper. */
+      #region {
+        position: fixed;
+        inset: 0;
+        z-index: 55;
+        display: none;
+        cursor: crosshair;
+        user-select: none;
+      }
+      #region.ouvert {
+        display: block;
+      }
+      #region-cadre {
+        position: absolute;
+        border: 1px solid var(--accent);
+        box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+        pointer-events: none;
+      }
+      /* Poignées : carrés BLEUS, comme les nœuds d'échelle de la boîte de
+         transform (3E, décision « Procreate fidèle »). Purement visuelles — la
+         saisie se fait à la distance, une cible de 10 px ne se vise pas. */
+      #region-cadre .rp {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        margin: -5px 0 0 -5px;
+        background: var(--accent);
+        border: 1px solid #fff;
+        border-radius: 2px;
+      }
+      #region-cadre .nn, #region-cadre .no, #region-cadre .ne { top: 0; }
+      #region-cadre .ss, #region-cadre .so, #region-cadre .se { top: 100%; }
+      #region-cadre .oo, #region-cadre .ee { top: 50%; }
+      #region-cadre .no, #region-cadre .oo, #region-cadre .so { left: 0; }
+      #region-cadre .ne, #region-cadre .ee, #region-cadre .se { left: 100%; }
+      #region-cadre .nn, #region-cadre .ss { left: 50%; }
+      #region-barre {
+        position: absolute;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        cursor: default;
+      }
+      #region-barre span {
+        font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--texte-doux);
+      }
+      #region-barre button {
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        padding: 5px 12px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #region-barre button.sobre {
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+      }
       /* ————— Repères (vague 7, tranche 5) : popover de navigation. Les trois
          classes du glisser (`glisse`, `drag-ghost`, `drop-gap`) sont exigées par
          `rowdrag.ts` — elles sont ici, jamais en ligne (leçon n°83 : un style en
@@ -2353,8 +2427,14 @@
         <select id="exp-cadre">
           <option value="vue">Vue actuelle</option>
           <option value="tout">Tout le dessin</option>
+          <!-- Les deux cadres que la décision B réservait à la 7.8. -->
+          <option value="region">Région choisie</option>
+          <option value="selection">Sélection</option>
         </select>
       </label>
+      <button id="exp-region" class="pop-action sobre" title="Tirer un rectangle à l'écran — il servira de cadre d'export">
+        ⬚ Choisir une région…
+      </button>
       <label class="sel-rgl">
         <span>Format</span>
         <select id="exp-format">
@@ -2370,6 +2450,10 @@
       <label class="sel-rgl" id="exp-taille-ligne">
         <span>Taille</span>
         <select id="exp-taille"></select>
+      </label>
+      <label class="sel-rgl" id="exp-dpi-ligne">
+        <span>Impression (dpi)</span>
+        <input id="exp-dpi" type="number" min="36" max="1200" step="1" value="300" />
       </label>
       <label class="sel-rgl">
         <span>Fond du canvas</span>
@@ -2408,6 +2492,22 @@
         courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
         un fichier sur ce panneau.
       </p>
+    </div>
+    <!-- RÉGION D'EXPORT (vague 7, T8) : le cadre tiré à l'écran. DOM pur — un
+         `<div>` ne peut pas entrer dans un `renderer.extract`, donc le
+         rectangle ne risque JAMAIS de se retrouver dans une image exportée.
+         Signalétique de la boîte de transform (3E) : poignées carrées BLEUES. -->
+    <div id="region">
+      <div id="region-cadre">
+        <i class="rp no"></i><i class="rp nn"></i><i class="rp ne"></i>
+        <i class="rp oo"></i><i class="rp ee"></i>
+        <i class="rp so"></i><i class="rp ss"></i><i class="rp se"></i>
+      </div>
+      <div id="region-barre">
+        <span id="region-info"></span>
+        <button id="region-valider" title="Valider ce cadre (il servira à l'export)">Valider</button>
+        <button id="region-annuler" class="sobre" title="Abandonner (Échap)">Annuler</button>
+      </div>
     </div>
     <!-- REPÈRES (vague 7, T5) : un POPOVER, pas un panneau plein — on navigue
          en regardant le canvas bouger derrière. Coquille en dur, liste garnie

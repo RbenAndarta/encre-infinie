@@ -88,6 +88,7 @@ import {
 import { installAide, toggleAide } from './aide'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
+import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './region'
 import {
   appliquerHash,
   chargerReperes,
@@ -574,6 +575,24 @@ let fitMemo: { fx: number; fy: number; fz: number; tx: number; ty: number; tz: n
  * tout ce qu'un chemin précoce touche, pas seulement pour `clearSelection`.
  */
 let poseDeLienEnAttente = false
+
+/**
+ * RÉGION D'EXPORT choisie à l'écran (7.8), en coordonnées MONDE.
+ *
+ * En monde et non en écran : le cadre doit survivre à un pan ou un zoom entre
+ * son choix et l'export, et « ce rectangle-là du dessin » est ce que
+ * l'utilisateur a désigné — pas « ce coin de la fenêtre ».
+ *
+ * C'EST DONC UN DÉTENTEUR DE COORDONNÉES MONDE DE PLUS, et la décision A de la
+ * 7.5 dit ce que ça implique : il doit rejoindre la boucle de REBASAGE. Quatre
+ * lignes, et la question ne se repose jamais — l'alternative (« cadre jetable à
+ * chaque session ») aurait été plus simple à écrire et aurait rendu le cadre
+ * faux après un rebasage spontané, en silence.
+ *
+ * Déclaré en tête de module parce que la boucle de rebasage, qui le lit, tourne
+ * dès la première frame (leçon n°11).
+ */
+let regionExport: { x0: number; y0: number; x1: number; y1: number } | null = null
 
 window.addEventListener('resize', () => {
   camera.setViewport(window.innerWidth, window.innerHeight)
@@ -11469,6 +11488,15 @@ app.ticker.add(() => {
      * visible avant le premier rebasage spontané, donc très loin de sa cause.
      */
     shiftReperes(shift.dx, shift.dy)
+    // La RÉGION D'EXPORT (7.8) est un détenteur de coordonnées monde comme les
+    // repères : hors de cette boucle, elle cadrerait après coup un tout autre
+    // endroit du dessin. Même règle, même ligne.
+    if (regionExport !== null) {
+      regionExport.x0 -= shift.dx
+      regionExport.x1 -= shift.dx
+      regionExport.y0 -= shift.dy
+      regionExport.y1 -= shift.dy
+    }
   }
   const t1 = performance.now()
   if (camera.dirty) {
@@ -11920,12 +11948,69 @@ function repeindreApresCapture(): void {
   app.render()
 }
 
-const exporteur = installExport({
+/**
+ * LE RECTANGLE MONDE d'un cadre — le seul endroit qui sache ce que « tout le
+ * dessin », « région » et « sélection » désignent. Les trois partagent ensuite
+ * exactement le même pilotage de caméra côté exporteur.
+ */
+function rectangleCadre(cadre: ExportCadre): { x0: number; y0: number; x1: number; y1: number } | null {
+  if (cadre === 'region') return regionExport === null ? null : { ...regionExport }
+  if (cadre === 'selection') return bboxSelection()
+  return bboxEncreVisible()
+}
+
+/** Bbox MONDE de l'encre SÉLECTIONNÉE, prise sur le document (leçon n°48). */
+function bboxSelection(): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const s of selected) {
+    if (s.deleted || s.erase) continue
+    if (s.wx0 < x0) x0 = s.wx0
+    if (s.wy0 < y0) y0 = s.wy0
+    if (s.wx1 > x1) x1 = s.wx1
+    if (s.wy1 > y1) y1 = s.wy1
+  }
+  return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null
+}
+
+/**
+ * CE QUE LE CADRE COÛTE EN FIDÉLITÉ, chiffré, lu par le panneau AVANT le clic.
+ *
+ * Le seul cas qui coûte quelque chose est « Sélection » en RASTER : le pipeline
+ * d'image rend la scène entière par le VRAI composite (décision §1 B de la
+ * vague — c'est ce qui rend l'export fidèle), et il ne sait pas masquer les
+ * traits non sélectionnés. Le cadre est donc un RECADRAGE, pas un détourage :
+ * ce qui passe dans le rectangle y sera. On le dit avec le NOMBRE de traits
+ * concernés — un mur nommé et compté, jamais une dégradation muette.
+ *
+ * Le vectoriel, lui, n'a pas ce mur : il écrit trait par trait, donc il filtre.
+ */
+function noteCadre(cadre: ExportCadre): string | null {
+  if (cadre !== 'selection') return null
+  const b = bboxSelection()
+  if (b === null) return null
+  let intrus = 0
+  for (const s of strokes) {
+    if (s.deleted || s.erase || selected.has(s)) continue
+    if (s.wx1 < b.x0 || s.wx0 > b.x1 || s.wy1 < b.y0 || s.wy0 > b.y1) continue
+    intrus++
+  }
+  if (intrus === 0) return null
+  return intrus > 1
+    ? `PNG/JPEG : le cadre de la sélection est un RECADRAGE, pas un détourage — ${nTraits(intrus)} non sélectionnés passent dedans et y seront. Le SVG et le PDF, eux, n'exportent que la sélection.`
+    : `PNG/JPEG : le cadre de la sélection est un RECADRAGE, pas un détourage — un trait non sélectionné passe dedans et y sera. Le SVG et le PDF, eux, n'exportent que la sélection.`
+}
+
+const panneauExport = installExport({
   renderer: app.renderer,
   stage: app.stage,
   camera,
   stack,
-  bboxEncre: () => bboxEncreVisible(),
+  rectangleCadre,
+  noteCadre,
+  choisirRegion: () => ouvrirRegion(),
   gesteActif: gestureActive,
   surcouches: surcouchesVisibles,
   teinteSelection: teinteSelectionCapture,
@@ -11971,6 +12056,10 @@ const exporteur = installExport({
     })
   },
 })
+const exporteur = panneauExport.exporteur
+/** Recalcule le devis du panneau depuis l'EXTÉRIEUR : une région validée ou une
+ * sélection faite changent le cadre sans que le panneau ait rien vu passer. */
+const majLectureExport = panneauExport.majLecture
 
 // ——————— FORMAT NATIF .encre (vague 7, T2 écriture / T3 lecture) ———————
 
@@ -12082,6 +12171,20 @@ function viderDocument(): number[] {
   nextOrder = 0
   // Le mémo de cadrage parle d'un document qui n'existe plus.
   fitMemo = null
+  /**
+   * LA RÉGION D'EXPORT AUSSI (7.8, relevé par la garde). Un rectangle MONDE du
+   * document qu'on quitte n'a aucun sens dans celui qui arrive — et il est pire
+   * qu'inutile : les deux documents ont des origines flottantes indépendantes,
+   * donc le rectangle ne désigne même pas « le même endroit », il en désigne un
+   * arbitraire. Sans cette ligne, le panneau continuait d'offrir le cadre
+   * « Région » sur un rectangle que personne n'avait tracé pour ce document, et
+   * l'export en sortait une image de ce qui traînait là, sans un mot.
+   *
+   * C'est la leçon n°51 — un mémo qui survit à son sujet affirme un état faux —
+   * et `fitMemo`, juste au-dessus, prouve que la catégorie était connue : la
+   * région est simplement arrivée par une autre tranche.
+   */
+  regionExport = null
   return anciensIds
 }
 
@@ -12445,6 +12548,50 @@ if (persist.enabled) {
   )
 }
 
+// ——————————— RÉGION D'EXPORT (vague 7, T8) ———————————
+
+/**
+ * Le rectangle tiré à l'écran devient un rectangle MONDE. La conversion se fait
+ * ICI et une seule fois, au moment de valider : le sélecteur ne connaît que des
+ * pixels d'écran, et le reste du programme ne connaît que le monde.
+ *
+ * Les quatre coins passent par `screenToWorld`, puis on prend leur AABB. Sous
+ * canevas TOURNÉ, un rectangle d'écran est un quadrilatère penché en monde :
+ * son AABB est donc plus grande que lui, et l'image contiendra un peu plus que
+ * ce que le voile montrait. C'est nommé au dossier plutôt que corrigé — cadrer
+ * une région penchée demanderait de faire tourner la page exportée, ce qui est
+ * une autre décision que celle de cette tranche.
+ */
+installRegion({
+  gesteActif: gestureActive,
+  valider: (r) => {
+    const coins: Array<[number, number]> = [
+      camera.screenToWorld(r.x, r.y),
+      camera.screenToWorld(r.x + r.w, r.y),
+      camera.screenToWorld(r.x, r.y + r.h),
+      camera.screenToWorld(r.x + r.w, r.y + r.h),
+    ]
+    const xs = coins.map((c) => c[0])
+    const ys = coins.map((c) => c[1])
+    regionExport = {
+      x0: Math.min(...xs), y0: Math.min(...ys),
+      x1: Math.max(...xs), y1: Math.max(...ys),
+    }
+    // Le panneau doit rouvrir sur le bon devis : la région vient de changer, et
+    // sa ligne de lecture est calculée à l'ouverture.
+    majLectureExport()
+    toast(
+      `Région retenue — ${nb2(regionExport.x1 - regionExport.x0)} × ${nb2(regionExport.y1 - regionExport.y0)} unités de dessin`,
+    )
+  },
+  toast,
+})
+
+/** Arrondi de lecture pour les tailles annoncées à l'utilisateur. */
+function nb2(v: number): string {
+  return Math.round(v).toLocaleString('fr-FR')
+}
+
 // ——————————— EXPORT SVG (vague 7, T6) ———————————
 
 /**
@@ -12479,18 +12626,23 @@ function sourceVectorielle(cadre: ExportCadre, fond: boolean, format: 'svg' | 'p
     mapY = (x, y) => camera.worldToScreenY(x, y)
     vue = camera.viewWorldBounds()
   } else {
-    const b = bboxEncreVisible()
+    const b = rectangleCadre(cadre)
     if (!b) return null
     w = b.x1 - b.x0
     h = b.y1 - b.y0
     mapX = (x) => x - b.x0
     mapY = (_x, y) => y - b.y0
+    // Le cadre RÉGION coupe : les traits qui n'y passent pas n'ont rien à faire
+    // dans le fichier (le `viewBox` les masquerait, mais on les aurait écrits).
+    if (cadre !== 'tout') vue = [b.x0, b.y0, b.x1, b.y1]
   }
   const calques: CalqueVectoriel[] = []
   const inv = inventaireVectoriel(cadre, format)
   for (const rec of stack.layers()) {
     if (!stack.visibleById(rec.id)) continue
-    const dedans = strokes.filter((s) => !s.deleted && !s.erase && s.layerId === rec.id)
+    const dedans = strokes.filter(
+      (s) => !s.deleted && !s.erase && s.layerId === rec.id && retenuParCadre(s, cadre),
+    )
     dedans.sort((a, b) => a.order - b.order || a.id - b.id)
     const traits: TraitVectoriel[] = []
     for (const s of dedans) {
@@ -12533,8 +12685,24 @@ function horsCadre(s: StrokeRec, vue: [number, number, number, number]): boolean
  * figer l'interface trois dixièmes de seconde (leçon n°74 : lire la grandeur là
  * où elle est gratuite).
  */
+/**
+ * LE VECTORIEL SAIT DÉTOURER, LE RASTER NON — et c'est toute la différence du
+ * cadre « Sélection » entre les deux familles de formats. Un SVG ou un PDF
+ * s'écrit trait par trait : filtrer y est gratuit et exact. Le PNG passe par le
+ * VRAI composite (décision §1 B), qui rend la scène entière : son cadre de
+ * sélection est un recadrage, et `noteCadre` le dit avec son chiffre.
+ */
+function retenuParCadre(s: StrokeRec, cadre: ExportCadre): boolean {
+  return cadre !== 'selection' || selected.has(s)
+}
+
 function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): InventaireVectoriel {
-  const vue = cadre === 'vue' ? camera.viewWorldBounds() : null
+  const vue =
+    cadre === 'vue'
+      ? camera.viewWorldBounds()
+      : ((r) => (r === null || cadre === 'tout' ? null : [r.x0, r.y0, r.x1, r.y1] as [number, number, number, number]))(
+          rectangleCadre(cadre),
+        )
   const blendsPerdus: InventaireVectoriel['blendsPerdus'] = []
   const ecretes: string[] = []
   const opacitesGroupe: string[] = []
@@ -12563,6 +12731,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf'): Inventa
   }
   for (const s of strokes) {
     if (s.deleted || !stack.visibleById(s.layerId)) continue
+    if (!retenuParCadre(s, cadre)) continue
     if (vue !== null && horsCadre(s, vue)) continue
     if (s.erase) {
       gommes++
@@ -12594,7 +12763,7 @@ function planPdf(cadre: ExportCadre): PlanVectoriel {
  * a besoin de savoir de plus que le SVG, et elle est bon marché. */
 function cadrePdf(cadre: ExportCadre): { w: number; h: number } {
   if (cadre === 'vue') return { w: app.renderer.screen.width, h: app.renderer.screen.height }
-  const b = bboxEncreVisible()
+  const b = rectangleCadre(cadre)
   return b === null ? { w: 0, h: 0 } : { w: b.x1 - b.x0, h: b.y1 - b.y0 }
 }
 
@@ -13232,6 +13401,13 @@ window.addEventListener('keydown', (e) => {
      * vrai. L'ordre ne survit ici que comme préférence si l'exclusion venait à
      * être rompue.
      */
+    // Le CHOIX DE RÉGION (7.8) d'abord : c'est un mode modal à voile, et Échap
+    // en est la sortie que sa barre annonce. Il passe avant les panneaux parce
+    // qu'il recouvre tout l'écran, y compris eux.
+    if (fermerRegion()) {
+      toast('Choix de région abandonné')
+      return
+    }
     if (closeQuick()) return
     // Les panneaux PLEINS ensuite : Échap referme ce qui flotte PAR-DESSUS
     // avant de toucher au document. Le registre (7.4) les tient tous — l'aide,
@@ -14057,6 +14233,22 @@ window.addEventListener('keyup', (e) => {
    * rayon dépassait le dixième de pour-cent, les disques du PDF ne seraient
    * plus les disques de l'écran. */
   pdfCercle: (r = 100) => pdfCercleSelfTest(r),
+  /**
+   * CADRE D'EXPORT (vague 7, T8). `region()` est une LECTURE — le mode est-il
+   * ouvert, et quel rectangle monde est retenu ; `regionOuvrir` passe par le
+   * MÊME chemin que le bouton du panneau, et `regionFermer` par celui d'Échap.
+   * Le rectangle, lui, se pose au pointeur : le banc le fait comme la main.
+   */
+  region: () => ({
+    ouvert: regionActive(),
+    monde: regionExport === null ? null : { ...regionExport },
+  }),
+  regionOuvrir: () => ouvrirRegion(),
+  regionFermer: () => fermerRegion(),
+  /** Le rectangle MONDE d'un cadre, tel que l'exporteur le verra — c'est la
+   * grandeur qui doit être la même pour le PNG et pour le SVG. */
+  cadreMonde: (cadre: ExportCadre = 'region') => rectangleCadre(cadre),
+  cadreNote: (cadre: ExportCadre = 'selection') => noteCadre(cadre),
   /** La copie de sécurité prise avant le dernier remplacement : elle doit
    * EXISTER et se ré-importer, sinon le filet est une croyance. */
   encreCopie: () =>
