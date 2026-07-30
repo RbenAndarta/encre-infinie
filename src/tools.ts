@@ -413,7 +413,10 @@ export interface ShellHooks {
   onToggleThickness(): void
 }
 
-const POPOVERS = ['brosses', 'palette', 'calques'] as const
+// `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
+// exclusion mutuelle, fermeture par Échap et miroir d'état sont déjà écrits
+// pour cette liste — un quatrième panneau ne doit pas redemander les quatre.
+const POPOVERS = ['brosses', 'palette', 'calques', 'sel-reglages'] as const
 
 /**
  * Quel popover est ouvert, `null` si aucun. Tenu ICI parce que c'est ICI que la

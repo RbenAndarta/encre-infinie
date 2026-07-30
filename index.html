@@ -226,6 +226,45 @@
         right: 176px;
         width: 216px;
       }
+      /* Réglages de sélection (T8) : ancré AU-DESSUS de la barre de sélection
+         d'où on l'ouvre, et pas en haut comme ses trois voisins — un panneau qui
+         s'ouvre à l'autre bout de l'écran du bouton qu'on vient de taper se
+         cherche. `top: auto` annule celui de `.popover`. */
+      #sel-reglages {
+        top: auto;
+        bottom: 62px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 260px;
+      }
+      #sel-reglages .pop-titre {
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 10px;
+      }
+      .sel-rgl {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 12px;
+        margin-bottom: 9px;
+      }
+      .sel-rgl input[type='range'] {
+        flex: 1;
+        max-width: 130px;
+      }
+      .sel-rgl b {
+        font-variant-numeric: tabular-nums;
+        color: var(--texte-doux, #9a9a9f);
+        font-weight: 500;
+      }
+      .sel-rgl-note {
+        margin: 10px 0 0;
+        font-size: 11px;
+        line-height: 1.45;
+        color: var(--texte-doux, #9a9a9f);
+      }
       /* Largeur FIXE comme ses deux voisins, pour que le panneau ne s'étire pas
          au gré de son contenu (mesuré : 204 px avant la tranche, 236 px avec
          l'en-tête). Le rapport 1:1 des surfaces de picking, lui, ne dépend PAS
@@ -1793,6 +1832,33 @@
       </div>
     </div>
     <div id="sidebar-valeur" class="pastille-valeur"></div>
+    <!-- RÉGLAGES DE SIGNALÉTIQUE DE SÉLECTION (vague 6, T8). Un popover et non
+         des contrôles en ligne : la barre porte déjà treize boutons, et ces
+         trois-là se règlent une fois puis s'oublient. Écrit en dur comme
+         l'aide-mémoire — aucun coût tant qu'il est fermé. -->
+    <div id="sel-reglages" class="popover">
+      <div class="pop-titre">Signalétique de la sélection</div>
+      <label class="sel-rgl">
+        <span>Remplissage</span>
+        <input id="sel-rgl-fill" type="checkbox" checked />
+      </label>
+      <label class="sel-rgl">
+        <span>Visibilité <b id="sel-rgl-mix-val">65 %</b></span>
+        <input id="sel-rgl-mix" type="range" min="20" max="80" step="1" value="65" />
+      </label>
+      <label class="sel-rgl">
+        <span>Feather <b id="sel-rgl-feather-val">0 px</b></span>
+        <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
+      </label>
+      <label class="sel-rgl">
+        <span>Hachures animées</span>
+        <input id="sel-rgl-ants" type="checkbox" />
+      </label>
+      <p class="sel-rgl-note">
+        Le Feather adoucit le BORD affiché de la frontière. En vectoriel il ne
+        change pas ce qui est sélectionné : un trait est pris ou il ne l'est pas.
+      </p>
+    </div>
     <div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>
     <div id="calques" class="popover"></div>
@@ -1854,6 +1920,12 @@
           title="Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste"
         >
           Intersecter
+        </button>
+        <!-- Réglages de SIGNALÉTIQUE (T8) : comment la sélection se montre,
+             jamais ce qu'elle contient. Avec les modes, parce qu'ils valent
+             pour tous les gestes et n'exigent pas de sélection vivante. -->
+        <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, Feather">
+          ⚙
         </button>
       </div>
       <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un

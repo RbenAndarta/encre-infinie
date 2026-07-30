@@ -612,6 +612,166 @@ DÉLIBÉRÉES (touche, bouton) et non un régime continu, mais **le chiffre de
 > régression. La conséquence pratique : si l'optimisation est demandée, c'est la
 > part invariante (la table) qu'il faut viser, pas la teinte.
 
+## Tranche 8 — Feather, Visibilité de la sélection, Color Fill
+
+1. **LE NEUTRE.** Les dix bancs de la vague rejoués après ce diff : **tous
+   identiques au bit**. Celui du geste 3E compte double ici — il capture les
+   PIXELS après un lasso, donc il prouve que la frontière rend exactement comme
+   avant tant que le Feather vaut 0 et les fourmis sont éteintes (court-circuit,
+   leçon n°76).
+2. **Où ça se règle.** Un bouton **⚙** au bout de la rangée des modes ouvre
+   « Signalétique de la sélection ». Quatre réglages, aucun n'est un réglage de
+   BROSSE : ils disent comment une sélection *se montre*, jamais ce qu'elle
+   contient. Échap referme le popover comme les trois autres. *Mesuré :
+   `none` → `block` → `none`.*
+3. **Remplissage** (Color Fill de Procreate). Allumé (défaut) : la sélection se
+   voit par sa teinte, celle de la T1. Éteint : les traits gardent leur couleur
+   et seule la frontière dit ce qui est pris — utile exactement là où la teinte
+   gêne, c'est-à-dire pour **juger une couleur pendant qu'elle est
+   sélectionnée**. *Mesuré au pixel : bleu moyen de la zone 151,4 → 60,4 en
+   éteignant, et rallumer rend l'empreinte EXACTE d'avant (`32996d77`).*
+4. **Visibilité.** Le curseur de translucidité de Procreate, redirigé sur ce que
+   nous avons (voir la divergence ci-dessous). Il remplace les deux valeurs
+   `discret`/`franc` de la T1, qui en deviennent les deux crans nommés.
+   *Mesuré, bleu moyen de la zone : 20 % → 88,4 ; 40 % → 116,5 ; 65 % → 151,4 ;
+   80 % → 172,6. Strictement monotone, et borné aux deux bouts (10 % demandé
+   rend 20 %, 95 % rend 80 %, chaque fois avec l'empreinte de sa borne).*
+   **Est-ce que 65 % est le bon défaut sous tes yeux ?**
+5. **Feather.** Il adoucit le BORD AFFICHÉ de la frontière — un halo dégradé de
+   0 à 24 px. *Mesuré : l'encre de la zone passe de 20 613 px à 61 656 px entre
+   0 et 24 px de halo (il se voit), et le retour à 0 rend l'empreinte EXACTE
+   (`32996d77`).* **Est-ce que le halo t'aide à voir la frontière, ou est-ce
+   qu'il salit le dessin ?**
+
+> **LA divergence de la tranche, chiffrée AVANT d'écrire une ligne — le Feather
+> ne touche PAS l'appartenance.** En vectoriel il n'existe aucun masque raster à
+> flouter : un trait est pris ou il ne l'est pas, et aucun réglage ne rend cette
+> appartenance graduelle. Procreate adoucit le bord d'une RÉGION ; nous n'avons
+> pas de région, nous avons une frontière. *Mesuré : à 0 px comme à 24 px de
+> Feather, la sélection contient exactement les mêmes traits — `[1,2,3,4]` des
+> deux côtés.* Un Feather de 30 px ne fait donc entrer personne et ne fait
+> sortir personne. *Ce qu'on en fait :* si Reda attend qu'un bord adouci
+> sélectionne « un peu » les traits du bord, il faut une appartenance
+> PONDÉRÉE — c'est-à-dire une opacité par trait au moment du déplacement et de
+> la copie, un chantier qui touche `splitStroke` et l'historique, pas un
+> réglage.
+
+> **Divergence assumée — pas de VOILE sur le non-sélectionné, et les deux
+> façons de le faire sont chiffrées.** Procreate assombrit la zone hors
+> sélection ; c'est le sens propre de « Selection Mask Visibility ». Les deux
+> implémentations possibles ont été écartées **sur mesure**, pas par principe :
+> **(a) voiler en teintant les traits non sélectionnés** coûte, à chaque POSÉ de
+> sélection, une repeinte de tout le reste du document — l'opération existe
+> déjà et elle est mesurée : ⌘A teinte 100 000 traits en **25 à 31 ms**, et la
+> désélection en **9,7 ms**. Ce serait ce prix-là à chaque geste, dans les deux
+> sens ; **(b) percer un trou à la forme de la sélection** dans un rectangle
+> plein-écran exige de TRIANGULER le polygone du lasso (`Graphics.cut()` de
+> Pixi), et un lasso à main levée s'auto-intersecte très souvent — c'est
+> exactement le cas qui a produit les « triangles fantômes et le pavé noir » de
+> la **leçon n°1**, celle qui interdit earcut sur un contour à main levée. Le
+> curseur porte donc sur la TEINTE de ce qui EST sélectionné : même besoin
+> (faire ressortir la sélection), grandeur inverse, coût nul.
+
+> **Divergence assumée — éteindre le Remplissage peut rendre une sélection
+> invisible, et ça se dit.** Un clic, un Automatic ou une sélection par attribut
+> ne produisent AUCUNE frontière : sans teinte, il ne reste rien à l'écran.
+> Le basculement l'annonce, et seulement quand c'est vrai à cet instant.
+> *Mesuré : sur une sélection au clic, « Remplissage éteint : cette sélection
+> n'a pas de frontière, elle ne se voit plus » ; sur un marquee, aucun message.*
+
+**Ce que ça coûte.** Le halo est trois passes concentriques sur le contour PLEIN
+(jamais sur les tirets, qui coûtent `longueur / 10` points là où le contour en
+coûte `n`). *Mesuré sur une frontière de **600 sommets**, en régime PAN — celui
+où le mémo ne peut rien : **0,2 ms par reconstruction à 0 px de Feather, 0,2 ms
+à 24 px**.* Le réglage entre dans la clef du mémo de la frontière, donc bouger
+le curseur la reconstruit une fois et pas une de plus.
+
+**Le seul régime CONTINU de la tranche : le curseur de Visibilité sur une
+sélection dense.** Les autres réglages sont des actions discrètes ; celui-là se
+glisse, et chaque cran repeint TOUTE la sélection. Le pire cas réel est donc
+⌘A sur `?seed=100000` — 100 000 traits sélectionnés d'un coup. *Mesuré, dix
+crans de 5 % de 20 % à 70 % :* **9,2 ms de médiane par cran, 11,9 ms au pire,
+92,5 ms pour le balayage complet**. C'est **une frame perdue par cran** sur ce
+cas-là. *Les deux contre-preuves qui bornent le chiffre :* le MÊME balayage
+**sans sélection** coûte **0,1 ms au total** (le coût vient bien de la repeinte
+et pas du document), et sur une sélection de taille réaliste — un marquee de
+**27 traits** — le balayage entier coûte **0,2 ms**, soit 0,02 ms par cran,
+**460 fois moins**.
+
+> **Hypothèse du chiffre, sans laquelle il n'est pas reproductible.** Le coût
+> est borné par les traits **CUITS**, pas par le document : `repaintStroke`
+> appelle `field.recolor`, qui sort immédiatement sur un `byStroke.get` vide —
+> un trait qui n'est dans aucun chunk ne coûte qu'une lecture de `Map`. La pose
+> caméra, le LOD et la couverture des tuiles décident donc du résultat
+> (relevé ici à la vue d'ouverture de `?seed=100000`, `farMode` faux, zéro mesh
+> individuel). Rejouer avec une autre caméra donnera un autre nombre, et ce ne
+> sera pas une régression — même mise en garde que pour les 86 ms d'Inverser.
+
+**Verdict : TENABLE, à revoir si Reda le sent.** Le régime dégradé demande de
+tout sélectionner sur un document de 100 000 traits PUIS d'aller glisser un
+curseur dans un popover — et il n'est jamais en concurrence avec le tracé (une
+sélection vivante implique l'outil de sélection). *Ce qu'on ferait si ça se
+sent :* n'appliquer la repeinte qu'au relâché du curseur (`change` au lieu
+d'`input`), ce qui coûte l'aperçu en direct — c'est-à-dire précisément ce qui
+permet de choisir la valeur. L'autre piste, plus chère à écrire, est de ne
+repeindre que les traits VISIBLES et de laisser la recuisson faire le reste.
+
+**La persistance, aux sept cas.** Les quatre réglages font l'aller-retour disque
+et **chaque champ est validé SEUL** : un champ invalide est NOMMÉ et retombe sur
+sa valeur d'usine **sans emporter les autres** (leçon n°80). *Mesuré :
+aller-retour complet ✓ ; champ inconnu d'une version future ignoré, les quatre
+autres intacts ✓ ; `feather: 999` → 0 + avertissement nommé, `mix` et `fill`
+PRÉSERVÉS ✓ ; `mix: "beaucoup"` → 0,65 + avertissement, `feather: 4` préservé ✓ ;
+`ants: 1` (un nombre, pas un booléen) → faux + avertissement ✓ ; déchet non-JSON
+→ tout en usine + avertissement ✓ ; clef absente → usine, silence ✓.* Et dans
+les sept cas, les CONTRÔLES affichent ce que le modèle a retenu — vérifié au
+rendu (`checked`, `value` et le libellé), jamais sur la présence d'un attribut.
+
+## Tranche 9 — Hachures animées et signalétique complète
+
+1. **LE NEUTRE.** Fourmis éteintes = phase constante à 0 = clef de mémo
+   inchangée = **rendu bit-identique** à celui d'avant la tranche (les dix bancs
+   le prouvent). Ce n'est pas « une animation réglée à zéro », c'est un
+   court-circuit (leçon n°76).
+2. **Les fourmis.** Popover ⚙ → *Hachures animées*. Les tirets de la frontière
+   se mettent à courir le long du contour, à 12 px/s (un cycle de motif toutes
+   les 0,83 s). **Livrées ÉTEINTES par défaut — c'est un arbitrage, pas un
+   oubli** (n° 11 ci-dessous) : le projet a pour dogme « rien par frame », et
+   c'est à toi de dire si le mouvement vaut son coût.
+3. **Avant / après validation.** Tant qu'un chemin est OUVERT (polygonal en
+   cours, lasso repris), la frontière s'affiche en style **provisoire** : motif
+   plus serré (3 px de tiret au lieu de 6), trait plus fin (1 px au lieu de 1,5)
+   et plus léger (65 % d'opacité). Dès qu'on ferme (⏎ ou tap sur le premier
+   nœud), elle passe au style validé. *Mesuré : les deux empreintes de la zone
+   DIFFÈRENT, et les traits sélectionnés sont les MÊMES des deux côtés
+   (`[1,2,3,4]`) — c'est le style qui change, pas la sélection.*
+4. **Lisibilité au zoom.** La frontière est tracée en px ÉCRAN (ses sommets sont
+   projetés un à un, `lassoGfx` ne subit aucun transform de caméra) : son
+   épaisseur et la longueur de ses tirets ne changent pas avec le zoom. Vérifié
+   dans le code, pas seulement à l'œil.
+
+> **Pourquoi une animation est acceptable ici, alors que « rien par frame » est
+> le dogme.** Trois raisons, dans cet ordre. **(1) Elle ne peut jamais
+> concurrencer le chemin pointeur→pixel** : une sélection vivante IMPLIQUE
+> l'outil de sélection (`tools.install` appelle `clearSelection` dès qu'on en
+> sort), donc aucun trait n'est en cours de tracé pendant que les fourmis
+> marchent — le budget de 8,33 ms n'est pas partagé. **(2) La phase est
+> quantifiée au demi-pixel et entre dans la clef du mémo**, donc elle ne le fait
+> pas thrasher. **(3) Elle s'éteint vraiment.**
+
+**Ce que ça coûte, et la contre-preuve.** *Mesuré, sélection vivante et caméra
+IMMOBILE, sur 60 frames :* fourmis **éteintes = 0 reconstruction** de la
+géométrie (le mémo tient entièrement) ; fourmis **allumées = 27 reconstructions
+en 1 069 ms**, soit 25/s — exactement la quantification annoncée (24/s), donc
+une reconstruction toutes les ~2,5 frames à 60 Hz et pas une par frame. Coût par
+reconstruction : **0,1 ms** (frontière de 4 sommets), **0,2 ms** sur une
+frontière de 600 sommets, soit **~0,08 ms par frame amortis** au pire.
+*Et la preuve que ça BOUGE, en deux grandeurs :* l'empreinte de la zone diffère
+entre éteint et allumé, pendant que la quantité d'encre reste la même à 6 px
+près (20 613 contre 20 607) — les tirets se DÉPLACENT, ils ne s'ajoutent pas.
+*Sans la première mesure (0 reconstruction à l'arrêt), la seconde ne prouverait
+rien : c'est le temps 1 de la leçon n°75.*
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
@@ -681,6 +841,31 @@ DÉLIBÉRÉES (touche, bouton) et non un régime continu, mais **le chiffre de
     vague.
     *Ce qu'on en fait :* s'il le sent, la table de composition se réduit à un
     balayage sans Map — mesuré comme ~60 des 86 ms.
+
+11. **Les hachures animées sont livrées ÉTEINTES** (tranche 9) — mesurées à
+    0,08 ms par frame amortis au pire, et elles ne peuvent jamais concurrencer
+    le tracé (une sélection vivante implique l'outil de sélection). Le dogme du
+    projet reste « rien par frame », donc c'est ton ressenti qui tranche.
+    *Ce qu'on en fait :* si tu les veux, `selAnts` passe à `true` par défaut —
+    une constante. Vitesse réglable au même endroit (`ANTS_PX_PAR_S`, 12 px/s).
+12. **Le défaut de Visibilité, 65 %** (tranche 8) — l'ancien `franc` de la T1,
+    devenu le cran par défaut d'un curseur continu (20 → 80 %).
+    *Ce qu'on en fait :* l'arbitrage n° 2 de cette liste est désormais un
+    nombre à choisir plutôt qu'un choix entre deux ; ta valeur devient le défaut.
+    **À sentir en même temps :** glisser ce curseur après un ⌘A sur 100 000
+    traits coûte 9,2 ms par cran (une frame), contre 0,02 ms sur une sélection
+    ordinaire de 27 traits. *Si le pire cas te gêne :* on repeint au relâché du
+    curseur au lieu du glissement, au prix de l'aperçu en direct.
+13. **Le Feather n'élargit pas la sélection** (tranche 8) — il adoucit le bord
+    AFFICHÉ, mesuré : mêmes traits pris à 0 px et à 24 px.
+    *Ce qu'on en fait :* si tu attends qu'un bord adouci prenne « un peu » les
+    traits du bord, il faut une appartenance PONDÉRÉE (opacité par trait au
+    déplacement et à la copie) — un chantier, pas un réglage.
+14. **Pas de voile sur le non-sélectionné** (tranche 8) — les deux façons de le
+    faire sont chiffrées et écartées : 25 à 31 ms par geste pour la première,
+    triangulation d'un contour auto-intersectant (leçon n°1) pour la seconde.
+    *Ce qu'on en fait :* si le manque se sent, la piste restante est un voile
+    au niveau de la COMPOSITION des calques, à chiffrer en vague 7.
 
 <!-- Les tranches suivantes ajoutent leurs propres arbitrages ici. -->
 

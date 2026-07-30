@@ -198,20 +198,32 @@ function textureFor(color: string): Texture {
  */
 const SEL_ACCENT_CLAIR = '#63ccff'
 const SEL_ACCENT_SOMBRE = '#0b2545'
-/** Les DEUX intensités à soumettre à Reda au gate — une constante à deux
- * valeurs, un seul chemin de rendu (jamais deux systèmes de signalétique).
- * Commutable par `?teinte=discret` au chargement ou `__encre.teinte('discret')`
- * en cours de session (la sélection vivante est repeinte aussitôt). */
+/** Les deux intensités de l'arbitrage de la T1 — devenues les deux PRÉRÉGLAGES
+ * d'un curseur continu en T8 (« Visibilité de la sélection »), sans changer ni
+ * les valeurs ni le chemin de rendu : `?teinte=discret` et `__encre.teinte()`
+ * répondent exactement comme avant, et le banc de la T1 reste valide. */
 const SEL_TINT_MIX = { discret: 0.4, franc: 0.65 } as const
-/** Défaut `franc` : la tranche existe parce qu'une sélection invisible est
+/** Bornes du curseur. En dessous de 0,2 la teinte redescend sous le plancher
+ * prouvé par `__encre.teinteSel()` (elle redeviendrait indistinguable d'une
+ * sélection ratée, le défaut même que la T1 corrige) ; au-dessus de 0,8 l'encre
+ * n'est plus reconnaissable — on ne montre plus le dessin, on montre du bleu. */
+const SEL_TINT_MIN = 0.2
+const SEL_TINT_MAX = 0.8
+/** Défaut `franc` : la T1 existe parce qu'une sélection invisible est
  * indistinguable d'une sélection ratée (leçon n°64). C'est le plus lisible des
  * deux qui doit être sous les yeux de Reda d'abord ; `discret` est l'autre
  * branche de l'arbitrage, pas un repli. */
-let selTintMode: keyof typeof SEL_TINT_MIX =
-  new URLSearchParams(location.search).get('teinte') === 'discret' ? 'discret' : 'franc'
-/** Mémo `mode|encre → teinte`. Même forme que `textureCache`, et pour la même
- * raison : la teinte est demandée une fois par trait sélectionné, et le chemin
- * mesh en dérive ensuite une texture — deux caches alignés sur la même clef. */
+let selTintMix: number =
+  new URLSearchParams(location.search).get('teinte') === 'discret'
+    ? SEL_TINT_MIX.discret
+    : SEL_TINT_MIX.franc
+/** Mémo `mélange|encre → teinte`. Même forme que `textureCache`, et pour la
+ * même raison : la teinte est demandée une fois par trait sélectionné, et le
+ * chemin mesh en dérive ensuite une texture — deux caches alignés sur la même
+ * clef. Le mélange entre dans la clef parce qu'il fait partie du RÉSULTAT :
+ * sans lui, bouger le curseur rendrait la valeur mémorisée pour l'ancien
+ * (leçon n°51 — un mémo d'invariance énumère tous les écrivains de son sujet).
+ * Il est QUANTIFIÉ au centième par `setSelTintMix`, donc au plus 61 valeurs. */
 const selTintCache = new Map<string, string>()
 
 /** Luminance Rec. 709 sur les composantes 0-255 telles quelles (proxy
@@ -221,7 +233,7 @@ function tintLuma(r: number, g: number, b: number): number {
 }
 
 function selectionTint(hex: string): string {
-  const clef = selTintMode + '|' + hex
+  const clef = selTintMix + '|' + hex
   const memo = selTintCache.get(clef)
   if (memo !== undefined) return memo
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
@@ -235,7 +247,7 @@ function selectionTint(hex: string): string {
   const l = tintLuma(r, g, b)
   const accent = tintLuma(99, 204, 255) - l > l - tintLuma(11, 37, 69) ? SEL_ACCENT_CLAIR : SEL_ACCENT_SOMBRE
   const a = parseInt(accent.slice(1), 16)
-  const k = SEL_TINT_MIX[selTintMode]
+  const k = selTintMix
   const mix = (c: number, t: number): number => Math.round(c + (t - c) * k)
   const out =
     '#' +
@@ -425,14 +437,17 @@ function teinteSelSelfTest(saboter = 0): {
     for (let g = 0; g <= 255; g += 51)
       for (let b = 0; b <= 255; b += 51)
         encres.push('#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1))
-  const memo = selTintMode
+  const memo = selTintMix
   const vide = { encre: '', fond: '', alpha: 0, dMax: Infinity, dLum: Infinity }
   const pire: Record<string, typeof vide> = {}
   const pireOpaque: Record<string, typeof vide> = {}
   const echecs: string[] = []
   let cas = 0
+  // Les deux PRÉRÉGLAGES du curseur restent les deux points où le plancher est
+  // exigé : ce sont eux que Reda arbitre, et `SEL_TINT_MIN` est calé sous le
+  // plus discret des deux (le balayage ci-dessous en est la preuve).
   for (const mode of ['discret', 'franc'] as const) {
-    selTintMode = mode
+    selTintMix = SEL_TINT_MIX[mode]
     pire[mode] = { ...vide }
     pireOpaque[mode] = { ...vide }
     for (const hex of encres) {
@@ -465,7 +480,7 @@ function teinteSelSelfTest(saboter = 0): {
       }
     }
   }
-  selTintMode = memo
+  selTintMix = memo
   return { seuils: TEINTE_SEUIL, cas, pire, pireOpaque, echecs: echecs.slice(0, 12) }
 }
 
@@ -731,6 +746,83 @@ let selMemo: SelMemo | null = null
  * geste, et une `const` déclarée en bas du module serait une zone morte pour
  * elle. Vide avant le câblage = elle ne fait rien, ce qui est le bon repli. */
 const boolButtons = new Map<'add' | 'remove' | 'inter', HTMLButtonElement>()
+/**
+ * RÉGLAGES DE SIGNALÉTIQUE DE SÉLECTION (vague 6, T8) — ils décrivent comment
+ * une sélection SE MONTRE, jamais ce qu'elle CONTIENT.
+ *
+ * Ce ne sont pas des réglages de brosse et ils ne vivent donc pas dans `tools` :
+ * un trait ne change pas parce qu'on a bougé l'un d'eux. Déclarés ici, au-dessus
+ * de `tools.install`, avec le reste de l'état de sélection (leçon n°11).
+ *
+ * **FEATHER — la divergence, chiffrée AVANT d'écrire une ligne.** En vectoriel
+ * il n'existe AUCUN masque raster à flouter : un trait est pris ou il ne l'est
+ * pas, et aucun réglage ne rend cette appartenance graduelle. Le Feather de
+ * Procreate adoucit le BORD D'UNE RÉGION ; nous n'avons pas de région, nous
+ * avons une frontière. Le réglage porte donc sur le RENDU DE LA FRONTIÈRE — un
+ * halo dégradé de `selFeather` px écran de part et d'autre — et **jamais sur
+ * l'appartenance**. Conséquence à écrire au dossier : un Feather de 30 px ne
+ * fait entrer aucun trait de plus dans la sélection, et ne fait sortir personne.
+ *
+ * `0` = COURT-CIRCUIT, pas « un halo de rayon nul » (leçon n°76) : la branche
+ * sort avant toute allocation et le rendu est bit-identique à celui d'avant la
+ * tranche. C'est ce qui rend la neutralité démontrable au stash.
+ */
+let selFeather = 0
+/** Rayon maximal du halo, px ÉCRAN. Au-delà le dégradé cesse d'être lisible
+ * comme un bord et devient un brouillard sur le dessin. */
+const SEL_FEATHER_MAX = 24
+/**
+ * HACHURES ANIMÉES (T9, « marching ants ») — et l'objection qu'elles posent au
+ * projet, réglée ici plutôt que découverte au banc.
+ *
+ * « Rien par frame » est le dogme, et une animation est PAR DÉFINITION du
+ * travail par frame. Trois choses la rendent acceptable, dans cet ordre :
+ *
+ *  1. **elle ne peut jamais concurrencer le chemin pointeur→pixel.** Une
+ *     sélection vivante IMPLIQUE l'outil de sélection (`tools.install` appelle
+ *     `clearSelection` dès qu'on en sort), donc aucun trait n'est en cours de
+ *     tracé pendant que les fourmis marchent. Le budget de 8,33 ms n'est pas
+ *     partagé ;
+ *  2. **la phase est QUANTIFIÉE au demi-pixel et entre dans la clef du mémo**
+ *     (`lassoDrawn`). Elle ne le fait donc pas thrasher : à 12 px/s, elle change
+ *     24 fois par seconde, soit une reconstruction toutes les ~2,5 frames à
+ *     60 Hz. Le mémo continue de faire son travail entre deux ;
+ *  3. **elle s'éteint**. À `false` la phase vaut 0 CONSTAMMENT, la clef ne bouge
+ *     plus et le rendu est bit-identique à celui d'avant la tranche — c'est un
+ *     court-circuit, pas une animation réglée à zéro (leçon n°76).
+ *
+ * Défaut fixé par la MESURE, pas par l'intention : voir le § T9 du dossier.
+ */
+let selAnts = false
+/** Vitesse des fourmis, px ÉCRAN par seconde le long de la frontière. Le motif
+ * fait 10 px (`DASH + GAP`), donc un cycle complet dure 0,83 s — assez lent
+ * pour ne pas scintiller, assez vif pour se lire comme un mouvement. */
+const ANTS_PX_PAR_S = 12
+/**
+ * La phase des tirets à CET instant, quantifiée au demi-pixel.
+ *
+ * Fonction PURE du temps, sans état : il n'y a donc aucun compteur à remettre à
+ * zéro sur les huit sorties d'une sélection, et aucune façon de laisser
+ * l'animation « armée » derrière soi (leçon n°71). Éteinte, elle rend 0 — la
+ * même valeur que la constante d'avant la tranche.
+ */
+function antsPhase(): number {
+  if (!selAnts) return 0
+  return Math.round(((performance.now() / 1000) * ANTS_PX_PAR_S) % 10 * 2) / 2
+}
+/**
+ * COLOR FILL (T8, toggle Procreate) : la sélection se montre-t-elle par sa
+ * TEINTE (la couleur de la T1, défaut) ou par sa seule FRONTIÈRE ?
+ *
+ * Éteint, `tintSelected` ne pose plus `selTint` : les traits gardent leur
+ * couleur et seule la frontière dit ce qui est pris. Utile exactement là où la
+ * T1 gêne — juger une couleur pendant qu'elle est sélectionnée.
+ *
+ * ⚠️ Éteindre le remplissage sur une sélection issue d'un CLIC ou d'un attribut
+ * la rend INVISIBLE : ces gestes ne produisent aucune frontière. Le basculement
+ * le DIT quand c'est le cas (leçon n°64) plutôt que de laisser un écran muet.
+ */
+let selFill = true
 /**
  * CHEMIN DE SÉLECTION OUVERT (vague 6, T5) — les sommets en px **MONDE**, et le
  * régime des taps.
@@ -1604,12 +1696,31 @@ let lassoDrawn: {
   /** Le survol du nœud de fermeture change le rendu : il est dans la clef pour
    * la même raison (un garde d'égalité porte sur TOUS les membres, n°85). */
   pres: boolean
+  /** Le halo du Feather (T8) se dessine dans le MÊME `lassoGfx` : bouger le
+   * curseur doit invalider le mémo, sinon le réglage ne se voit qu'au prochain
+   * mouvement de caméra — un mémo d'invariance qui fige un état faux (n°51). */
+  feather: number
+  /** La phase des fourmis (T9). Éteinte elle vaut 0 en permanence, donc ce
+   * membre ne fait rien ; allumée, c'est LUI qui pilote la reconstruction, et
+   * c'est voulu — une animation dont le mémo ne connaîtrait pas la phase
+   * n'animerait rien tant que la caméra ne bouge pas. */
+  phase: number
   x: number
   y: number
   zoom: number
   vw: number
   vh: number
 } | null = null
+
+/**
+ * INSTRUMENT de la frontière (T8/T9) : combien de fois sa géométrie a été
+ * RECONSTRUITE, et ce que la dernière a coûté. C'est la sonde qui répond à
+ * « le mémo tient-il ? » — la question que les hachures animées de la T9
+ * posent frontalement, puisqu'une animation invalide par construction ce qu'un
+ * mémo protège. Deux compteurs et une horloge par reconstruction, jamais par
+ * frame (la sortie mémoïsée n'exécute rien de tout ça).
+ */
+const frontiereStats = { rebuilds: 0, sommets: 0, dernierMs: 0, pireMs: 0 }
 
 function clearLassoGfx(): void {
   lassoGfx.clear()
@@ -3901,6 +4012,182 @@ function finirGesteSelection(e: PointerEvent): void {
   }
 }
 
+// ——————— RÉGLAGES DE SIGNALÉTIQUE DE SÉLECTION (T8) ———————
+
+/**
+ * Repeint la sélection VIVANTE dans sa signalétique courante. Un seul chemin
+ * pour les trois réglages qui la changent (remplissage, intensité, et demain
+ * les hachures) : trois boucles de repeinte auraient été trois occasions d'en
+ * oublier une, et l'écart ne se serait vu qu'en bougeant un curseur.
+ *
+ * Les aperçus de découpe portent la teinte dans la COULEUR de leurs tronçons :
+ * seule une reconstruction les met à jour. Elle est déjà budgétée (un parent
+ * par frame, `retessPreview`) et n'a pas d'autre déclencheur que ce `zoom = 0`.
+ */
+function repeindreSelection(): void {
+  for (const s of selected) {
+    if (s.erase) continue
+    s.selTint = selFill ? selectionTint(s.color) : null
+    repaintStroke(s)
+  }
+  for (const v of previewSplits.values()) v.zoom = 0
+  camera.dirty = true
+}
+
+/** SEUL écrivain du Feather. Quantifié au demi-pixel : la clef du mémo de la
+ * frontière le compare par égalité, et un curseur qui rendrait des flottants
+ * bruts reconstruirait la géométrie à chaque pixel de glissement du pouce. */
+function setSelFeather(v: number): void {
+  const n = Math.round(Math.min(SEL_FEATHER_MAX, Math.max(0, v)) * 2) / 2
+  if (n === selFeather) return
+  selFeather = n
+  // Pas de repeinte : le Feather ne touche QUE la frontière, dont le mémo
+  // porte désormais le réglage dans sa clef — elle se refera d'elle-même.
+  camera.dirty = true
+  sauverReglagesSel()
+  syncReglagesSel()
+}
+
+/** SEUL écrivain de l'intensité. Quantifiée au centième — c'est ce qui borne le
+ * mémo `selTintCache` à 61 entrées par encre au lieu d'une par position du
+ * pouce. */
+function setSelTintMix(v: number): void {
+  const n = Math.round(Math.min(SEL_TINT_MAX, Math.max(SEL_TINT_MIN, v)) * 100) / 100
+  if (n === selTintMix) return
+  selTintMix = n
+  repeindreSelection()
+  sauverReglagesSel()
+  syncReglagesSel()
+}
+
+/** SEUL écrivain des hachures animées. Rien à repeindre : la phase entre dans
+ * la clef du mémo de la frontière, qui se refera d'elle-même — et cessera de le
+ * faire à l'extinction, puisque `antsPhase` rend alors 0 en permanence. */
+function setSelAnts(on: boolean): void {
+  if (on === selAnts) return
+  selAnts = on
+  camera.dirty = true
+  sauverReglagesSel()
+  syncReglagesSel()
+}
+
+/** SEUL écrivain du remplissage. */
+function setSelFill(on: boolean): void {
+  if (on === selFill) return
+  selFill = on
+  repeindreSelection()
+  sauverReglagesSel()
+  syncReglagesSel()
+  // Une sélection SANS frontière (clic, Automatic, attribut) et sans teinte ne
+  // se voit plus DU TOUT : c'est le défaut que la T1 existe pour tuer, et il
+  // reviendrait par la porte d'un réglage. On ne l'interdit pas — on le DIT
+  // (leçon n°64), et seulement quand c'est vrai à cet instant précis.
+  if (!on && hasSelection() && selLassoWorld === null) {
+    toast('Remplissage éteint : cette sélection n’a pas de frontière, elle ne se voit plus')
+  }
+}
+
+/**
+ * REFLET des trois réglages dans leurs contrôles. Appelé par les setters, donc
+ * l'indicateur ne peut pas diverger du modèle (doctrine 4.9) — y compris quand
+ * la valeur est CLAMPÉE ou quantifiée : le curseur revient alors sur ce que le
+ * modèle a réellement retenu, au lieu d'afficher ce qu'on avait demandé.
+ *
+ * Les éléments sont relus à chaque appel plutôt que mémorisés : la fonction est
+ * appelée au chargement (avant que la moindre `const` de bas de module
+ * n'existe) et ensuite au plus une fois par cran de curseur. Une `const` en tête
+ * de module aurait été un piège à TDZ pour un gain nul.
+ */
+function syncReglagesSel(): void {
+  const fill = document.getElementById('sel-rgl-fill') as HTMLInputElement | null
+  const mix = document.getElementById('sel-rgl-mix') as HTMLInputElement | null
+  const mixVal = document.getElementById('sel-rgl-mix-val')
+  const fea = document.getElementById('sel-rgl-feather') as HTMLInputElement | null
+  const feaVal = document.getElementById('sel-rgl-feather-val')
+  const ants = document.getElementById('sel-rgl-ants') as HTMLInputElement | null
+  if (ants) ants.checked = selAnts
+  if (fill) fill.checked = selFill
+  if (mix) mix.value = String(Math.round(selTintMix * 100))
+  if (mixVal) mixVal.textContent = `${Math.round(selTintMix * 100)} %`
+  if (fea) fea.value = String(selFeather)
+  // « 0 px » et pas « éteint » : le chiffre dit la même chose et reste dans
+  // l'unité du réglage, donc la course du curseur se lit d'un coup d'œil.
+  if (feaVal) feaVal.textContent = `${String(selFeather).replace('.', ',')} px`
+}
+
+/** Clef de persistance des réglages de signalétique. */
+const LS_SEL_REGLAGES = 'encre-selreglages-v1'
+
+function sauverReglagesSel(): void {
+  try {
+    localStorage.setItem(
+      LS_SEL_REGLAGES,
+      JSON.stringify({ feather: selFeather, mix: selTintMix, fill: selFill, ants: selAnts }),
+    )
+  } catch {
+    // navigation privée, quota : les réglages vivent le temps de la session
+  }
+}
+
+/**
+ * Relecture DÉFENSIVE, champ par champ. Un enregistrement écrit par une version
+ * future, tronqué ou trafiqué ne doit pas emporter les autres réglages avec lui :
+ * chaque champ est validé SEUL, un champ invalide est NOMMÉ et retombe sur sa
+ * valeur d'usine, et l'enregistrement n'est jamais jeté en bloc (leçon n°80 —
+ * on n'expulse pas le dessinateur pour la ligne oubliée d'un développeur).
+ *
+ * ⚠️ `?teinte=` gagne sur le disque : c'est un paramètre de BANC, et un banc
+ * doit pouvoir imposer son état d'entrée quel que soit le `localStorage` de la
+ * machine (leçon n°67 — tout banc AFFIRME son état d'entrée avant de mesurer).
+ */
+function chargerReglagesSel(): void {
+  let brut: string | null = null
+  try {
+    brut = localStorage.getItem(LS_SEL_REGLAGES)
+  } catch {
+    return // stockage inaccessible : valeurs d'usine
+  }
+  if (brut === null) return
+  let o: Record<string, unknown>
+  try {
+    o = JSON.parse(brut) as Record<string, unknown>
+  } catch {
+    console.warn(`[encre] réglages de sélection illisibles au stockage — valeurs d'usine`)
+    return
+  }
+  if (o === null || typeof o !== 'object') {
+    console.warn(`[encre] réglages de sélection illisibles au stockage — valeurs d'usine`)
+    return
+  }
+  const nombre = (clef: string, min: number, max: number): number | null => {
+    const v = o[clef]
+    if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) return v
+    if (v !== undefined) console.warn(`[encre] réglage de sélection « ${clef} » invalide (${String(v)}) — valeur d'usine`)
+    return null
+  }
+  const f = nombre('feather', 0, SEL_FEATHER_MAX)
+  if (f !== null) selFeather = Math.round(f * 2) / 2
+  // `?teinte=` a déjà écrit `selTintMix` : le disque ne le reprend que si le
+  // paramètre d'URL est absent.
+  if (!new URLSearchParams(location.search).has('teinte')) {
+    const m = nombre('mix', SEL_TINT_MIN, SEL_TINT_MAX)
+    if (m !== null) selTintMix = Math.round(m * 100) / 100
+  }
+  // Les booléens se relisent par la MÊME porte : un frère ajouté à la famille
+  // ne doit pas redemander sa propre ligne de validation (leçon n°80 — c'est
+  // exactement le champ écrit sur le disque et jamais relu qui a mordu en T13).
+  for (const [clef, poser] of [
+    ['fill', (v: boolean) => (selFill = v)],
+    ['ants', (v: boolean) => (selAnts = v)],
+  ] as Array<[string, (v: boolean) => void]>) {
+    const v = o[clef]
+    if (typeof v === 'boolean') poser(v)
+    else if (v !== undefined) {
+      console.warn(`[encre] réglage de sélection « ${clef} » invalide (${String(v)}) — valeur d'usine`)
+    }
+  }
+}
+
 // ————————————— sélection par ATTRIBUT : « Select > Same » (T6) —————————————
 
 /** Les trois axes de « Select > Same ». Donnée et non `switch`, pour la même
@@ -4160,6 +4447,10 @@ function finirTapDeSelection(): void {
 function tintSelected(s: StrokeRec): void {
   selected.add(s)
   if (s.erase) return
+  // COLOR FILL éteint (T8) : la sélection se montre par sa seule frontière, le
+  // trait garde sa couleur. Sortie AVANT `selectionTint`, donc rien n'est
+  // calculé ni mis en cache pour une teinte qu'on ne posera pas.
+  if (!selFill) return
   // SEUL site qui pose la teinte, en regard des DEUX seuls qui la retirent :
   // `untintSelected` (par où passent `clearSelection`, l'Automatic et les
   // booléens) et `removeStroke`, qui l'éteint sans repeindre au point de SORTIE
@@ -5251,11 +5542,14 @@ function drawSelectionLasso(): void {
   // la grandeur — leçon n°85. Mesuré sur une sélection vivante à 300 sommets,
   // caméra immobile : le coût par frame de la frontière passe de 0,4 ms à 0.
   const d = lassoDrawn
+  const phase = antsPhase()
   if (
     d !== null &&
     d.w === w &&
     d.ch === ch &&
     d.pres === cheminPres &&
+    d.feather === selFeather &&
+    d.phase === phase &&
     d.x === camera.x &&
     d.y === camera.y &&
     d.zoom === camera.zoom &&
@@ -5264,13 +5558,24 @@ function drawSelectionLasso(): void {
   ) {
     return
   }
+  const t0 = performance.now()
   clearLassoGfx()
-  if (w && w.length >= 6) dessinerFrontiere(w)
+  // Un chemin OUVERT veut dire « pas encore validé » : la frontière s'affiche
+  // alors dans son style PROVISOIRE (T9). C'est la seule façon de distinguer
+  // « voilà ce que ça donnerait » de « voilà ce qui est pris », et sans elle un
+  // polygonal à mi-parcours et une sélection finie sont le même écran.
+  if (w && w.length >= 6) dessinerFrontiere(w, phase, ch !== null)
   if (ch !== null) dessinerChemin(ch)
+  frontiereStats.rebuilds++
+  frontiereStats.sommets = (w ? w.length / 2 : 0) + (ch ? ch.length / 2 : 0)
+  frontiereStats.dernierMs = +(performance.now() - t0).toFixed(3)
+  if (frontiereStats.dernierMs > frontiereStats.pireMs) frontiereStats.pireMs = frontiereStats.dernierMs
   lassoDrawn = {
     w,
     ch,
     pres: cheminPres,
+    feather: selFeather,
+    phase,
     x: camera.x,
     y: camera.y,
     zoom: camera.zoom,
@@ -5279,13 +5584,68 @@ function drawSelectionLasso(): void {
   }
 }
 
-/** La frontière FERMÉE, en pointillés — inchangée depuis la tranche 2 (le
- * découpage en deux fonctions n'a rien changé à son tracé). */
-function dessinerFrontiere(w: number[]): void {
-  const DASH = 6
-  const GAP = 4
+/**
+ * HALO DE FEATHER (T8) — le bord adouci, et rien d'autre.
+ *
+ * Trois passes concentriques sur le MÊME contour plein (jamais les tirets) :
+ * largeur croissante, alpha décroissant. Trois et pas trente : le dégradé se
+ * lit dès la troisième et chaque passe coûte un contour entier. C'est la
+ * version la moins chère qui se VOIT, ce que la rangée demandait de chiffrer
+ * avant d'écrire — le contour plein est `n` `lineTo`, là où la passe en tirets
+ * en fait `longueur / 10`, soit l'essentiel du coût de cette fonction.
+ *
+ * Dessiné AVANT les tirets, donc dessous : le halo est un fond, pas un
+ * second bord qui viendrait concurrencer la frontière.
+ */
+function dessinerHalo(n: number, sx: (i: number) => number, sy: (i: number) => number): void {
+  const COUCHES = 3
+  for (let c = COUCHES; c >= 1; c--) {
+    const f = c / COUCHES
+    lassoGfx.moveTo(sx(0), sy(0))
+    for (let i = 1; i < n; i++) lassoGfx.lineTo(sx(i), sy(i))
+    lassoGfx.lineTo(sx(0), sy(0)) // fermé, comme la frontière
+    lassoGfx.stroke({
+      color: 0x2662d9,
+      width: selFeather * 2 * f,
+      // L'alpha DÉCROÎT avec la largeur : les couches se recouvrent, donc la
+      // plus étroite reçoit la somme des trois et le bord s'éteint vers
+      // l'extérieur. Faible par couche (0,18 au plus) — trois couches
+      // saturées feraient un bourrelet opaque, pas un halo.
+      alpha: 0.18 * (1 - f) + 0.06,
+      cap: 'round',
+      join: 'round',
+    })
+  }
+}
+
+/**
+ * La frontière FERMÉE, en pointillés.
+ *
+ * `decalage` est la phase de départ des tirets (T9) : à 0 le tracé est celui de
+ * la tranche 2, au demi-pixel près et donc AU BIT. `provisoire` distingue un
+ * chemin encore ouvert d'une sélection validée (T9) — motif plus fin, trait
+ * plus léger : « voilà ce que ça donnerait » ne doit pas ressembler à « voilà ce
+ * qui est pris ».
+ */
+function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void {
+  // Le motif du PROVISOIRE est plus serré ET son total reste 10 px : la phase
+  // des fourmis, exprimée dans le même modulo, reste valable pour les deux.
+  const DASH = provisoire ? 3 : 6
+  const GAP = provisoire ? 7 : 4
   const n = w.length / 2
-  let phase = 0
+  // FEATHER = 0 : court-circuit AVANT toute allocation (leçon n°76). Le rendu
+  // est alors bit-identique à celui d'avant la tranche.
+  if (selFeather > 0) {
+    dessinerHalo(
+      n,
+      (i) => (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2,
+      (i) => (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2,
+    )
+  }
+  // Les fourmis MARCHENT : la phase de départ recule quand le temps avance, ce
+  // qui fait courir les tirets dans le sens du tracé. Sans le `+ DASH + GAP` le
+  // modulo d'un négatif resterait négatif en JS, et `phase < DASH` mentirait.
+  let phase = (DASH + GAP - (decalage % (DASH + GAP))) % (DASH + GAP)
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n // fermé : le dernier segment revient au premier point
     const ax = (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2
@@ -5310,7 +5670,10 @@ function dessinerFrontiere(w: number[]): void {
       phase = (phase + step) % (DASH + GAP)
     }
   }
-  lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
+  // Épaisseur en px ÉCRAN, donc constante à tout zoom : `lassoGfx` vit sur le
+  // `stage` et ne subit aucun transform de caméra (vérifié — les sommets y sont
+  // déjà projetés à la main, ligne par ligne, au-dessus).
+  lassoGfx.stroke({ color: 0x2662d9, width: provisoire ? 1 : 1.5, alpha: provisoire ? 0.65 : 1 })
 }
 
 /**
@@ -7185,6 +7548,10 @@ for (const [bid, fn] of [
   ['btn-sel-bool-remove', () => armerBooleen('remove')],
   ['btn-sel-bool-inter', () => armerBooleen('inter')],
   ['btn-sel-inverser', () => inverserSelection()],
+  // Réglages de signalétique (T8) : un popover de plus dans la liste de
+  // `togglePopover`, donc l'exclusion mutuelle et la fermeture par Échap sont
+  // héritées sans une ligne.
+  ['btn-sel-reglages', () => togglePopover('sel-reglages')],
 ] as Array<[string, () => void]>) {
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -7214,6 +7581,30 @@ for (const op of ['add', 'remove', 'inter'] as const) {
   else boolButtons.set(op, b)
 }
 syncBoolButtons()
+
+// ——— réglages de signalétique de sélection (T8) ———
+// Le disque d'abord, les contrôles ensuite : `chargerReglagesSel` écrit le
+// MODÈLE, `syncReglagesSel` le reflète. L'inverse (lire les contrôles au boot)
+// aurait fait du DOM la source de vérité, et le `value` écrit en dur dans
+// `index.html` aurait silencieusement gagné sur l'enregistrement relu.
+chargerReglagesSel()
+syncReglagesSel()
+{
+  const fill = document.getElementById('sel-rgl-fill') as HTMLInputElement | null
+  const mix = document.getElementById('sel-rgl-mix') as HTMLInputElement | null
+  const fea = document.getElementById('sel-rgl-feather') as HTMLInputElement | null
+  const ants = document.getElementById('sel-rgl-ants') as HTMLInputElement | null
+  if (fill === null || mix === null || fea === null || ants === null) {
+    console.warn('[encre] réglages de signalétique : contrôle absent du DOM')
+  }
+  ants?.addEventListener('input', () => setSelAnts(ants.checked))
+  // `input` et non `change` : le réglage suit le pouce. Chaque setter sort tout
+  // seul si la valeur QUANTIFIÉE n'a pas bougé, donc un glissement continu ne
+  // repeint la sélection qu'aux crans réels — jamais à chaque pixel du pouce.
+  fill?.addEventListener('input', () => setSelFill(fill.checked))
+  mix?.addEventListener('input', () => setSelTintMix(Number(mix.value) / 100))
+  fea?.addEventListener('input', () => setSelFeather(Number(fea.value)))
+}
 
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
 // visibilité quadtree, montages budgétés, trait en cours depuis le buffer brut.
@@ -8062,25 +8453,46 @@ window.addEventListener('keyup', (e) => {
    * (leçon n°64). `saboter = 1` noircit l'encre des thèmes sombres : la
    * vérification doit alors crier. */
   themes: (saboter?: number) => themesSelfTest(saboter),
-  /** Bascule les DEUX intensités de teinte de sélection (vague 6 T1) —
-   * l'arbitrage laissé à Reda au gate. La sélection VIVANTE est repeinte
-   * aussitôt : sans ça, il faudrait la refaire pour voir la différence, et
-   * comparer deux réglages de mémoire n'est pas comparer. */
+  /** Bascule les deux PRÉRÉGLAGES d'intensité de teinte (vague 6 T1) —
+   * l'arbitrage laissé à Reda au gate, devenu en T8 les deux crans nommés d'un
+   * curseur continu. La sélection VIVANTE est repeinte aussitôt : sans ça, il
+   * faudrait la refaire pour voir la différence, et comparer deux réglages de
+   * mémoire n'est pas comparer. Passe par `setSelTintMix`, donc le curseur du
+   * popover suit — jamais deux écritures pour la même grandeur. */
   teinte: (mode?: 'discret' | 'franc') => {
-    if (mode && mode !== selTintMode) {
-      selTintMode = mode
-      for (const s of selected) {
-        if (s.erase) continue
-        s.selTint = selectionTint(s.color)
-        repaintStroke(s)
-      }
-      // Les aperçus de découpe portent la teinte dans la COULEUR de leurs
-      // tronçons : seule une reconstruction les met à jour (elle est déjà
-      // budgétée — un parent par frame — et n'a pas d'autre déclencheur).
-      for (const v of previewSplits.values()) v.zoom = 0
-      camera.dirty = true
+    if (mode) setSelTintMix(SEL_TINT_MIX[mode])
+    const nom = (Object.keys(SEL_TINT_MIX) as Array<keyof typeof SEL_TINT_MIX>).find(
+      (k) => SEL_TINT_MIX[k] === selTintMix,
+    )
+    return { mode: nom ?? 'libre', melange: selTintMix, teintes: SEL_TINT_MIX }
+  },
+  /**
+   * Les trois réglages de SIGNALÉTIQUE (vague 6 T8) et l'instrument de la
+   * frontière. `rebuilds` est la grandeur qui tranche pour la T9 : caméra
+   * immobile et sélection vivante, il ne doit PAS avancer d'une frame à
+   * l'autre — un mémo qu'une animation invalide n'est plus un mémo.
+   */
+  signaletique: (o?: { feather?: number; mix?: number; fill?: boolean; ants?: boolean }) => {
+    if (o?.feather !== undefined) setSelFeather(o.feather)
+    if (o?.mix !== undefined) setSelTintMix(o.mix)
+    if (o?.fill !== undefined) setSelFill(o.fill)
+    if (o?.ants !== undefined) setSelAnts(o.ants)
+    return {
+      feather: selFeather,
+      featherMax: SEL_FEATHER_MAX,
+      mix: selTintMix,
+      fill: selFill,
+      ants: selAnts,
+      phase: antsPhase(),
+      frontiere: { ...frontiereStats },
     }
-    return { mode: selTintMode, melange: SEL_TINT_MIX[selTintMode], teintes: SEL_TINT_MIX }
+  },
+  /** Remet l'instrument de la frontière à neuf : un coût par frame se mesure
+   * sur une FENÊTRE, pas depuis le chargement de la page. */
+  frontiereReset: () => {
+    frontiereStats.rebuilds = 0
+    frontiereStats.dernierMs = 0
+    frontiereStats.pireMs = 0
   },
   /**
    * Auto-test de la TEINTE DE SÉLECTION (vague 6 T1) : sur tout le cube RVB
