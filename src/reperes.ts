@@ -1,0 +1,859 @@
+import { installRowDrag } from './rowdrag'
+import { onPopoverChange, togglePopover } from './tools'
+
+/**
+ * VAGUE 7, TRANCHE 5 — REPÈRES SPATIAUX ET DOSSIERS (docs/vague7-tranches.md,
+ * rangée 7.5 et **décision A**, la décision de fond de la vague).
+ *
+ * Un canvas infini sans repères n'est navigable qu'à la mémoire musculaire :
+ * c'est la fonction la plus identitaire d'Endless Paper (412 repères dans le
+ * canvas natif analysé) et la seule qui rende l'infini praticable. Le nom reste
+ * neutre — « repère », jamais le nom du produit d'en face (règle n°1 du brief).
+ *
+ * ─────────────────── L'ANCRAGE : ABSOLU (décision A, tranchée) ───────────────
+ *
+ * Un repère est un CENTRE MONDE en f64 + un zoom + un angle. L'audit craignait
+ * une perte de précision à zoom extrême ; le calcul dit le contraire, et il est
+ * au plan : l'invariant d'origine flottante borne `|centre| × zoom` à 1e12, donc
+ * l'erreur absolue exprimée en pixels écran vaut au pire `1e12 × 2,2e-16` =
+ * **2,2·10⁻⁴ px**, à TOUT zoom. Quatre ordres de grandeur sous le pixel.
+ *
+ * ─────────── LE VRAI DANGER, ET IL EST SILENCIEUX : LE REBASAGE ─────────────
+ *
+ * Ce qui menace un repère n'est pas la précision, c'est que le référentiel lui-
+ * même bouge. Quand `|centre| × zoom` dépasse 1e12, `main.ts` réécrit TOUT le
+ * système de coordonnées d'un coup — origines de traits, bboxes, index spatial,
+ * chunks, tuiles vidées. **Tout détenteur de coordonnées monde qui n'est pas
+ * dans cette boucle pointe ensuite sur du vide, décalé de `dx, dy`**, c'est-à-
+ * dire énormément. Un repère est précisément un nouveau détenteur de
+ * coordonnées monde : `shiftReperes` le fait rejoindre la boucle, et c'est
+ * OBLIGATOIRE. Son oubli ne casse rien de visible avant le premier rebasage
+ * spontané, ce qui en ferait un bug de session longue, découvert loin de sa
+ * cause.
+ *
+ * La pose de SESSION est un détenteur de coordonnées elle aussi : elle est
+ * décalée par la même fonction.
+ *
+ * ──────────────────── LES PRÉDÉFINIS SONT CALCULÉS ──────────────────────────
+ *
+ * Aucun des trois n'est stocké, et ce n'est pas une économie : un prédéfini
+ * stocké serait un quatrième détenteur de coordonnées à faire participer au
+ * rebasage, et il mentirait dès que le document change.
+ *
+ *  🐣 Origine — le PREMIER TRAIT du document (le plus bas de la pile), pas le
+ *     point (0, 0). Divergence assumée avec la lettre d'EP (« tout premier
+ *     emplacement ») et exigée par notre moteur : le point (0, 0) n'est pas un
+ *     lieu, c'est l'origine du référentiel COURANT, et elle se déplace à chaque
+ *     rebasage. « Là où le dessin a commencé » est un lieu ; « zéro » n'en est
+ *     pas un. Document vide → la vue d'origine, et on le DIT.
+ *  🏠 Session — la pose d'ouverture du document, en mémoire seulement (EP la
+ *     remet à zéro à la fermeture, nous aussi, par construction).
+ *  🌍 Vue globale — `fitTo` sur la bbox d'encre, RECALCULÉE à chaque appel : le
+ *     même chemin que la touche `F`, jamais un second cadrage.
+ */
+
+export interface Repere {
+  id: number
+  nom: string
+  /** Centre MONDE, dans le référentiel de l'origine flottante COURANTE. */
+  x: number
+  y: number
+  zoom: number
+  /**
+   * Angle du canevas au moment de la pose (T22/T24). Un repère restitue une
+   * VUE, et une vue penchée l'est aussi — restituer la position sans
+   * l'inclinaison rendrait une image que l'utilisateur n'a jamais vue.
+   */
+  angle: number
+  cree: number
+  /** Dossier d'appartenance. UN SEUL niveau, jamais de récursion. */
+  dossierId?: number
+}
+
+export interface DossierRepere {
+  id: number
+  nom: string
+  replie: boolean
+}
+
+/** Ce qui se persiste (meta `bookmarks`) et voyage dans le `.encre`. */
+export interface EtatReperes {
+  reperes: Repere[]
+  dossiers: DossierRepere[]
+  nextId: number
+}
+
+export interface Pose {
+  x: number
+  y: number
+  zoom: number
+  angle: number
+}
+
+export interface RepereHote {
+  poseCourante(): Pose
+  /** Va à la pose par le chemin de caméra EXISTANT (cibles + interpolation). */
+  allerA(p: Pose, instantane: boolean): void
+  /** Cadre toute l'encre — le MÊME appel que la touche `F`. Faux = rien à
+   * cadrer (l'hôte l'a déjà dit à l'utilisateur). */
+  cadrerTout(): boolean
+  /** Origine du DOCUMENT : le premier trait de la pile, ou `null` si vide. La
+   * vérité se prend sur `strokes[]`, jamais sur un état de rendu (leçon n°48). */
+  origineDocument(): { x: number; y: number } | null
+  gesteActif(): boolean
+  toast(msg: string): void
+  /** Marque l'état comme sale : l'hôte le persiste par son chemin débouncé. */
+  enregistrer(): void
+  /** Un lien vient d'être suivi : la pose ne doit PAS écraser en base celle du
+   * document tant que l'utilisateur n'a pas bougé la caméra lui-même. */
+  poseDeLien(): void
+}
+
+const NOM_MAX = 40
+
+// ------------------------------------------------------------- état du module
+
+let reperes: Repere[] = []
+let dossiers: DossierRepere[] = []
+let nextId = 1
+/** Pose d'ouverture du document — 🏠 Session. En mémoire, jamais persistée, et
+ * DÉCALÉE au rebasage comme les autres coordonnées monde. */
+let poseSession: Pose | null = null
+let hote: RepereHote | null = null
+
+let el: HTMLDivElement | null = null
+let listeEl: HTMLElement | null = null
+let noteEl: HTMLElement | null = null
+let drag: ReturnType<typeof installRowDrag> | null = null
+/** Suppression armée (deux temps, doctrine des palettes/galerie). */
+let supprArme: string | null = null
+let supprTimer: ReturnType<typeof setTimeout> | null = null
+
+// ------------------------------------------------------------------- le modèle
+
+export function etatReperes(): EtatReperes {
+  return {
+    reperes: reperes.map((r) => ({ ...r })),
+    dossiers: dossiers.map((d) => ({ ...d })),
+    nextId,
+  }
+}
+
+const nombre = (v: unknown, defaut: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? v : defaut
+const texte = (v: unknown, defaut: string): string =>
+  typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, NOM_MAX) : defaut
+
+/**
+ * RELECTURE DÉFENSIVE (leçon n°80), pour le disque comme pour le `.encre` : un
+ * champ douteux est NOMMÉ puis remplacé par son usine, jamais fatal. Des repères
+ * abîmés ne valent pas qu'on refuse d'ouvrir un dessin — ce ne sont que des
+ * raccourcis de navigation. Rend les avertissements plutôt que de les crier :
+ * l'appelant sait s'il lit un disque (console) ou un fichier (bilan d'import).
+ */
+export function chargerReperes(brut: unknown): string[] {
+  reperes = []
+  dossiers = []
+  nextId = 1
+  const av: string[] = []
+  if (brut === null || brut === undefined) return av
+  if (typeof brut !== 'object') {
+    return ['repères : enregistrement illisible — ignoré']
+  }
+  const o = brut as Record<string, unknown>
+  const brutD = Array.isArray(o.dossiers) ? (o.dossiers as Record<string, unknown>[]) : []
+  for (const d of brutD) {
+    const id = nombre(d?.id, -1)
+    if (!Number.isInteger(id) || id < 0) {
+      av.push('un dossier de repères sans identifiant — ignoré')
+      continue
+    }
+    dossiers.push({ id, nom: texte(d?.nom, 'Dossier'), replie: d?.replie === true })
+    if (id >= nextId) nextId = id + 1
+  }
+  const connus = new Set(dossiers.map((d) => d.id))
+  const brutR = Array.isArray(o.reperes) ? (o.reperes as Record<string, unknown>[]) : []
+  for (let i = 0; i < brutR.length; i++) {
+    const r = brutR[i]!
+    const id = nombre(r?.id, -1)
+    if (!Number.isInteger(id) || id < 0) {
+      av.push(`repère #${i} : identifiant invalide — ignoré`)
+      continue
+    }
+    const x = nombre(r?.x, NaN)
+    const y = nombre(r?.y, NaN)
+    // Une coordonnée non finie ne se remplace PAS par une usine : « 0 » serait
+    // un lieu, et un faux lieu est pire qu'un repère absent (il emmène
+    // l'utilisateur ailleurs en silence).
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      av.push(`repère « ${texte(r?.nom, '?')} » : coordonnées illisibles — ignoré`)
+      continue
+    }
+    const rec: Repere = {
+      id,
+      nom: texte(r?.nom, 'Repère'),
+      x,
+      y,
+      zoom: Math.abs(nombre(r?.zoom, 1)) || 1,
+      angle: nombre(r?.angle, 0),
+      cree: nombre(r?.cree, 0),
+    }
+    const dId = nombre(r?.dossierId, -1)
+    if (Number.isInteger(dId) && dId >= 0) {
+      if (connus.has(dId)) rec.dossierId = dId
+      else av.push(`repère « ${rec.nom} » : dossier inconnu — sorti à la racine`)
+    }
+    reperes.push(rec)
+    if (id >= nextId) nextId = id + 1
+  }
+  const n = nombre(o.nextId, 0)
+  if (Number.isInteger(n) && n > nextId) nextId = n
+  normaliser()
+  return av
+}
+
+/**
+ * INVARIANT « MEMBRES CONSÉCUTIFS » — le même que les groupes de calques (3D),
+ * et pour la même raison : c'est lui qui permet d'afficher un dossier comme un
+ * bloc sans arborescence, et de le replier d'un seul test. On le rétablit après
+ * chaque mutation plutôt que de le supposer.
+ */
+function normaliser(): void {
+  const vus = new Set<number>()
+  const sortie: Repere[] = []
+  for (const r of reperes) {
+    if (r.dossierId === undefined) {
+      sortie.push(r)
+      continue
+    }
+    if (vus.has(r.dossierId)) continue
+    vus.add(r.dossierId)
+    for (const m of reperes) if (m.dossierId === r.dossierId) sortie.push(m)
+  }
+  reperes = sortie
+  // Un dossier que plus aucun repère n'habite disparaît : un dossier vide est un
+  // état sans contenu ni sortie évidente (règle UX de Reda), et EP ne les garde
+  // pas non plus. Celui qu'on vient de créer survit tant qu'il est « ouvert »
+  // pour accueillir — c'est `dossierNeuf` qui le protège.
+  dossiers = dossiers.filter((d) => d.id === dossierNeuf || reperes.some((r) => r.dossierId === d.id))
+}
+/** Dossier créé à l'instant et encore vide : protégé d'une normalisation qui le
+ * balaierait avant qu'on ait pu y glisser quoi que ce soit. */
+let dossierNeuf = -1
+
+/**
+ * LE REBASAGE — la ligne obligatoire de la décision A.
+ *
+ * Appelée depuis la boucle de `main.ts` qui décale déjà traits, index, chunks et
+ * tuiles. Tout ce qui porte des coordonnées monde y passe : les repères ET la
+ * pose de session. Rien d'autre du module n'en porte (les prédéfinis sont
+ * calculés, justement pour ne pas avoir à figurer ici).
+ */
+export function shiftReperes(dx: number, dy: number): void {
+  for (const r of reperes) {
+    r.x -= dx
+    r.y -= dy
+  }
+  if (poseSession !== null) {
+    poseSession.x -= dx
+    poseSession.y -= dy
+  }
+  // Le référentiel persisté a changé : les repères doivent être réécrits, comme
+  // les traits le sont juste à côté (`persist.markDirty` par trait).
+  if (reperes.length > 0) hote?.enregistrer()
+}
+
+/** Pose d'ouverture du document (🏠 Session), à (re)prendre à chaque document. */
+export function noterSession(p: Pose): void {
+  poseSession = { ...p }
+}
+
+// --------------------------------------------------------------- les prédéfinis
+
+interface Predefini {
+  cle: string
+  icone: string
+  nom: string
+  aide: string
+  aller: () => void
+}
+
+function predefinis(): Predefini[] {
+  return [
+    {
+      cle: 'origine',
+      icone: '🐣',
+      nom: 'Origine',
+      aide: "Là où le dessin a commencé — le premier trait du document (et non le point zéro, qui n'est pas un lieu : il se déplace avec l'origine flottante)",
+      aller: () => {
+        const o = hote?.origineDocument() ?? null
+        if (o === null) {
+          hote?.toast("Aucun trait dans ce document — l'origine n'a pas encore de lieu")
+          return
+        }
+        hote?.allerA({ x: o.x, y: o.y, zoom: 1, angle: 0 }, false)
+      },
+    },
+    {
+      cle: 'session',
+      icone: '🏠',
+      nom: 'Session',
+      aide: "La vue par laquelle tu as ouvert ce document (remise à zéro à chaque ouverture)",
+      aller: () => {
+        if (poseSession === null) {
+          hote?.toast('Pas encore de pose de session')
+          return
+        }
+        hote?.allerA(poseSession, false)
+      },
+    },
+    {
+      cle: 'globale',
+      icone: '🌍',
+      nom: 'Vue globale',
+      aide: 'Tout le dessin à l’écran — recalculé à chaque appel, comme la touche F',
+      aller: () => {
+        hote?.cadrerTout()
+      },
+    },
+  ]
+}
+
+// ---------------------------------------------------------------- les commandes
+
+function refuse(quoi: string): boolean {
+  if (hote === null) return true
+  if (hote.gesteActif()) {
+    hote.toast(`Termine le geste avant de ${quoi}`)
+    return true
+  }
+  return false
+}
+
+export function ajouterRepere(nom?: string): Repere | null {
+  if (hote === null || refuse('poser un repère')) return null
+  const p = hote.poseCourante()
+  const r: Repere = {
+    id: nextId++,
+    nom: texte(nom, `Repère ${reperes.length + 1}`),
+    x: p.x,
+    y: p.y,
+    zoom: p.zoom,
+    angle: p.angle,
+    cree: Date.now(),
+  }
+  // En TÊTE : le dernier posé est celui qu'on cherche (EP trie par date par
+  // défaut). Un repère neuf n'entre dans aucun dossier — l'utilisateur l'y
+  // glisse s'il le veut.
+  reperes.unshift(r)
+  normaliser()
+  hote.enregistrer()
+  hote.toast(`Repère « ${r.nom} » posé`)
+  rendre()
+  return r
+}
+
+function allerAuRepere(r: Repere): void {
+  if (hote === null) return
+  hote.allerA({ x: r.x, y: r.y, zoom: r.zoom, angle: r.angle }, false)
+}
+
+/** RECENTRER (EP : « met à jour la position sans recréer ») — le repère prend
+ * la vue courante et garde son nom, sa place et son dossier. */
+function recentrer(r: Repere): void {
+  if (hote === null || refuse('recentrer un repère')) return
+  const p = hote.poseCourante()
+  r.x = p.x
+  r.y = p.y
+  r.zoom = p.zoom
+  r.angle = p.angle
+  hote.enregistrer()
+  hote.toast(`« ${r.nom} » recentré sur la vue courante`)
+  rendre()
+}
+
+function renommer(r: Repere | DossierRepere, nom: string): void {
+  r.nom = texte(nom, r.nom)
+  hote?.enregistrer()
+  rendre()
+}
+
+function supprimer(r: Repere): void {
+  reperes = reperes.filter((x) => x.id !== r.id)
+  normaliser()
+  hote?.enregistrer()
+  hote?.toast(`« ${r.nom} » supprimé`)
+  rendre()
+}
+
+function supprimerDossier(d: DossierRepere): void {
+  // Le CONTENU survit : supprimer un rangement n'est pas supprimer ce qui est
+  // rangé dedans. Les membres remontent à la racine, à leur place actuelle.
+  for (const r of reperes) if (r.dossierId === d.id) delete r.dossierId
+  dossiers = dossiers.filter((x) => x.id !== d.id)
+  if (dossierNeuf === d.id) dossierNeuf = -1
+  normaliser()
+  hote?.enregistrer()
+  hote?.toast(`Dossier « ${d.nom} » supprimé — ses repères sont revenus à la racine`)
+  rendre()
+}
+
+export function ajouterDossier(): DossierRepere | null {
+  if (hote === null) return null
+  const d: DossierRepere = { id: nextId++, nom: `Dossier ${dossiers.length + 1}`, replie: false }
+  dossiers.push(d)
+  dossierNeuf = d.id
+  hote.enregistrer()
+  hote.toast(`Dossier « ${d.nom} » créé — glisse des repères dedans`)
+  rendre()
+  return d
+}
+
+/**
+ * RÈGLE D'ADOPTION AU DÉPÔT — copiée de celle des calques (3D), volontairement :
+ * une rangée posée STRICTEMENT entre deux membres d'un même dossier le rejoint ;
+ * posée au bord ou ailleurs, elle est dehors. Locale, prévisible, et c'est elle
+ * qui maintient l'invariant « membres consécutifs » sans normalisation cachée.
+ */
+function dossierALaPosition(index: number): number | undefined {
+  const avant = index > 0 ? reperes[index - 1] : undefined
+  const apres = index < reperes.length - 1 ? reperes[index + 1] : undefined
+  return avant?.dossierId !== undefined && avant.dossierId === apres?.dossierId
+    ? avant.dossierId
+    : undefined
+}
+
+function deplacer(r: Repere, cible: number): void {
+  const de = reperes.indexOf(r)
+  if (de < 0 || cible < 0) return
+  reperes.splice(de, 1)
+  const at = Math.max(0, Math.min(cible, reperes.length))
+  reperes.splice(at, 0, r)
+  const d = dossierALaPosition(at)
+  if (d === undefined) delete r.dossierId
+  else r.dossierId = d
+  if (r.dossierId !== undefined && r.dossierId === dossierNeuf) dossierNeuf = -1
+  normaliser()
+  hote?.enregistrer()
+  rendre()
+}
+
+// ------------------------------------------------------------------ liens #hash
+
+/**
+ * LIENS INTERNES — l'équivalent des *Internal Links* d'EP, en mieux : chez eux
+ * un lien ne vaut que sur l'appareil, chez nous c'est une adresse d'URL.
+ *
+ * DEUX FORMES, et la différence est celle de leur DURÉE DE VIE :
+ *
+ *  • `#r=<id>` — désigne un REPÈRE. Robuste : le repère participe au rebasage,
+ *    donc le lien reste juste même après que le référentiel a bougé. C'est la
+ *    forme que produit « Copier le lien » sur une rangée.
+ *  • `#v=<x>,<y>,<z>[,<a>]` — une VUE brute. Pratique (elle ne demande pas de
+ *    poser un repère) mais ses coordonnées vivent dans le référentiel flottant
+ *    du moment : après un rebasage — rare, au-delà de 1e12 — elle désigne un
+ *    autre endroit. La limite est écrite ici plutôt que découverte à l'usage.
+ */
+export function lienDuRepere(r: Repere): string {
+  return `${location.origin}${location.pathname}${location.search}#r=${r.id}`
+}
+
+export function lienDeLaVue(p: Pose): string {
+  const n = (v: number): string => (Number.isInteger(v) ? String(v) : v.toPrecision(12).replace(/0+$/, ''))
+  const base = `${location.origin}${location.pathname}${location.search}#v=${n(p.x)},${n(p.y)},${n(p.zoom)}`
+  return p.angle === 0 ? base : `${base},${n(p.angle)}`
+}
+
+/**
+ * Lit le hash au démarrage. Un hash valide PRIME sur la caméra restaurée — on
+ * suit le lien qu'on a cliqué — mais il n'écrase pas la pose enregistrée du
+ * document tant que l'utilisateur n'a pas bougé la caméra lui-même
+ * (`hote.poseDeLien`) : suivre un lien partagé ne doit pas détruire l'endroit où
+ * son destinataire avait laissé SON document.
+ *
+ * Défensif de bout en bout : un hash qu'on ne comprend pas est NOMMÉ en console
+ * et ignoré. Jamais un crash, et jamais une caméra envoyée n'importe où.
+ */
+export function appliquerHash(): { applique: boolean; forme: string | null; raison: string | null } {
+  const h = location.hash.replace(/^#/, '')
+  if (h.length === 0) return { applique: false, forme: null, raison: null }
+  const rate = (raison: string): { applique: boolean; forme: string | null; raison: string } => {
+    console.warn(`[encre] lien ignoré — ${raison} (${location.hash})`)
+    return { applique: false, forme: null, raison }
+  }
+  const mR = /^r=(\d+)$/.exec(h)
+  if (mR) {
+    const id = Number(mR[1])
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return rate(`aucun repère n'a l'identifiant ${id} dans ce document`)
+    hote?.allerA({ x: r.x, y: r.y, zoom: r.zoom, angle: r.angle }, true)
+    hote?.poseDeLien()
+    return { applique: true, forme: 'repère', raison: null }
+  }
+  const mV = /^v=(-?[\d.eE+-]+),(-?[\d.eE+-]+),(-?[\d.eE+-]+)(?:,(-?[\d.eE+-]+))?$/.exec(h)
+  if (mV) {
+    const x = Number(mV[1])
+    const y = Number(mV[2])
+    const z = Number(mV[3])
+    const a = mV[4] === undefined ? 0 : Number(mV[4])
+    if (![x, y, z, a].every(Number.isFinite)) return rate('coordonnées non numériques')
+    if (z <= 0) return rate(`zoom invalide (${z})`)
+    hote?.allerA({ x, y, zoom: z, angle: a }, true)
+    hote?.poseDeLien()
+    return { applique: true, forme: 'vue', raison: null }
+  }
+  return rate('forme inconnue (attendu #r=<id> ou #v=<x>,<y>,<zoom>)')
+}
+
+function copier(texteACopier: string, quoi: string): void {
+  navigator.clipboard?.writeText(texteACopier).then(
+    () => hote?.toast(`${quoi} copié dans le presse-papier`),
+    // Le presse-papier peut refuser (permission, page non focalisée) : on le DIT
+    // et on met le lien dans la console, plutôt que de laisser croire que c'est
+    // fait (leçon n°64 : un échec indiscernable d'un succès est un bug).
+    () => {
+      console.warn(`[encre] presse-papier refusé — ${quoi} : ${texteACopier}`)
+      hote?.toast('Presse-papier refusé par le navigateur — le lien est dans la console')
+    },
+  )
+}
+
+// -------------------------------------------------------------------- le panneau
+
+function desarmer(redessiner = true): void {
+  if (supprTimer !== null) clearTimeout(supprTimer)
+  supprTimer = null
+  if (supprArme === null) return
+  supprArme = null
+  if (redessiner) rendre()
+}
+
+function champRenommage(cible: HTMLElement, valeur: string, poser: (v: string) => void): void {
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.value = valeur
+  input.maxLength = NOM_MAX
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') input.blur()
+    if (e.key === 'Escape') {
+      input.value = valeur
+      input.blur()
+    }
+  })
+  input.addEventListener('pointerdown', (e) => e.stopPropagation())
+  input.addEventListener('blur', () => {
+    const v = input.value.trim().slice(0, NOM_MAX)
+    if (v.length > 0 && v !== valeur) poser(v)
+    else rendre()
+  })
+  cible.replaceWith(input)
+  input.focus()
+  input.select()
+}
+
+function boutonRangee(
+  parent: HTMLElement,
+  libelle: string,
+  titre: string,
+  action: () => void,
+): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.textContent = libelle
+  b.title = titre
+  b.addEventListener('pointerdown', (e) => e.stopPropagation())
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    action()
+  })
+  parent.appendChild(b)
+  return b
+}
+
+function rangeeRepere(r: Repere, index: number): HTMLElement {
+  const row = document.createElement('div')
+  row.className = 'rep-rangee'
+  if (r.dossierId !== undefined) row.classList.add('membre')
+  row.dataset.stack = String(index)
+
+  const nom = document.createElement('span')
+  nom.className = 'rep-nom'
+  nom.textContent = r.nom
+  nom.title = `${r.nom} — clic : y aller · double-clic : renommer`
+  nom.addEventListener('dblclick', (e) => {
+    e.stopPropagation()
+    champRenommage(nom, r.nom, (v) => renommer(r, v))
+  })
+  row.appendChild(nom)
+
+  const meta = document.createElement('span')
+  meta.className = 'rep-zoom'
+  // Le zoom est la moitié de l'information d'un repère : sans lui, deux
+  // rangées au même nom sur des échelles différentes sont indiscernables.
+  meta.textContent = `×${r.zoom >= 100 ? Math.round(r.zoom) : r.zoom >= 1 ? r.zoom.toFixed(1) : r.zoom.toPrecision(2)}`
+  row.appendChild(meta)
+
+  const actions = document.createElement('span')
+  actions.className = 'rep-actions'
+  boutonRangee(actions, '⌖', 'Recentrer sur la vue courante (garde le nom et la place)', () => recentrer(r))
+  boutonRangee(actions, '⧉', 'Copier le lien de ce repère', () => copier(lienDuRepere(r), 'Lien du repère'))
+  const cle = `r${r.id}`
+  const arme = supprArme === cle
+  const sup = boutonRangee(
+    actions,
+    arme ? '✓' : '✕',
+    arme ? 'Un second clic supprime ce repère' : 'Supprimer — un second clic confirmera',
+    () => {
+      if (supprArme === cle) {
+        desarmer(false)
+        supprimer(r)
+        return
+      }
+      desarmer(false)
+      supprArme = cle
+      supprTimer = setTimeout(() => desarmer(), 4000)
+      rendre()
+    },
+  )
+  if (arme) sup.classList.add('arme')
+  row.appendChild(actions)
+
+  row.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    drag?.begin(e, row, () => allerAuRepere(r), (cible) => deplacer(r, cible))
+  })
+  return row
+}
+
+function enteteDossier(d: DossierRepere, membres: number): HTMLElement {
+  const row = document.createElement('div')
+  row.className = 'rep-dossier'
+  const pli = document.createElement('button')
+  pli.className = 'rep-pli'
+  pli.textContent = d.replie ? '▸' : '▾'
+  pli.title = d.replie ? 'Déplier' : 'Replier'
+  pli.addEventListener('pointerdown', (e) => e.stopPropagation())
+  pli.addEventListener('click', () => {
+    d.replie = !d.replie
+    hote?.enregistrer()
+    rendre()
+  })
+  row.appendChild(pli)
+
+  const nom = document.createElement('span')
+  nom.className = 'rep-nom'
+  nom.textContent = `${d.nom} · ${membres}`
+  nom.title = 'Double-clic : renommer le dossier'
+  nom.addEventListener('dblclick', (e) => {
+    e.stopPropagation()
+    champRenommage(nom, d.nom, (v) => renommer(d, v))
+  })
+  row.appendChild(nom)
+
+  const actions = document.createElement('span')
+  actions.className = 'rep-actions'
+  const cle = `d${d.id}`
+  const arme = supprArme === cle
+  const sup = boutonRangee(
+    actions,
+    arme ? '✓' : '✕',
+    arme
+      ? 'Un second clic supprime le dossier (ses repères reviennent à la racine)'
+      : 'Supprimer le dossier — ses repères seront gardés',
+    () => {
+      if (supprArme === cle) {
+        desarmer(false)
+        supprimerDossier(d)
+        return
+      }
+      desarmer(false)
+      supprArme = cle
+      supprTimer = setTimeout(() => desarmer(), 4000)
+      rendre()
+    },
+  )
+  if (arme) sup.classList.add('arme')
+  row.appendChild(actions)
+  return row
+}
+
+function rendre(): void {
+  if (listeEl === null || noteEl === null) return
+  listeEl.textContent = ''
+
+  const bloc = document.createElement('div')
+  bloc.className = 'rep-predefinis'
+  for (const p of predefinis()) {
+    const row = document.createElement('div')
+    row.className = 'rep-rangee predefini'
+    row.title = p.aide
+    const n = document.createElement('span')
+    n.className = 'rep-nom'
+    n.textContent = `${p.icone}  ${p.nom}`
+    row.appendChild(n)
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      e.preventDefault()
+      p.aller()
+    })
+    bloc.appendChild(row)
+  }
+  listeEl.appendChild(bloc)
+
+  // Les rangées de l'utilisateur, dans l'ordre de `reperes[]`, avec un entête
+  // par RUN de dossier (l'invariant « membres consécutifs » rend le parcours
+  // trivial — pas d'arborescence, pas de récursion).
+  let dossierCourant = -1
+  for (let i = 0; i < reperes.length; i++) {
+    const r = reperes[i]!
+    if (r.dossierId !== undefined && r.dossierId !== dossierCourant) {
+      dossierCourant = r.dossierId
+      const d = dossiers.find((x) => x.id === dossierCourant)
+      if (d) {
+        listeEl.appendChild(enteteDossier(d, reperes.filter((x) => x.dossierId === d.id).length))
+        if (d.replie) {
+          // Replié : on saute ses membres, mais ils gardent leur index de pile —
+          // un dépôt sur l'entête vise donc toujours le bon endroit.
+          while (i + 1 < reperes.length && reperes[i + 1]!.dossierId === d.id) i++
+          continue
+        }
+      }
+    }
+    if (r.dossierId === undefined) dossierCourant = -1
+    listeEl.appendChild(rangeeRepere(r, i))
+  }
+  // Un dossier NEUF n'a pas encore de membre : sans cette ligne il serait
+  // invisible et l'utilisateur croirait le bouton mort (leçon n°64).
+  if (dossierNeuf >= 0 && !reperes.some((r) => r.dossierId === dossierNeuf)) {
+    const d = dossiers.find((x) => x.id === dossierNeuf)
+    if (d) listeEl.appendChild(enteteDossier(d, 0))
+  }
+
+  if (reperes.length === 0) {
+    const vide = document.createElement('p')
+    vide.className = 'rep-vide'
+    vide.textContent = 'Aucun repère. « ＋ Poser un repère » enregistre la vue courante.'
+    listeEl.appendChild(vide)
+  }
+  noteEl.textContent =
+    'Un repère garde le CENTRE, le zoom et l’inclinaison de ta vue. Les trois du haut sont calculés à la volée, jamais enregistrés.'
+}
+
+export function rafraichirReperes(): void {
+  if (el !== null && el.classList.contains('ouvert')) rendre()
+}
+
+export function installReperes(h: RepereHote): void {
+  hote = h
+  el = document.getElementById('reperes') as HTMLDivElement | null
+  listeEl = document.getElementById('rep-liste')
+  noteEl = document.getElementById('rep-note')
+  const btnAdd = document.getElementById('rep-ajouter')
+  const btnDossier = document.getElementById('rep-dossier')
+  const btnLien = document.getElementById('rep-lien')
+  if (el === null || listeEl === null || noteEl === null) {
+    console.warn('[encre] Repères : coquille absente du DOM')
+    return
+  }
+  drag = installRowDrag(el, listeEl)
+  btnAdd?.addEventListener('click', () => ajouterRepere())
+  btnDossier?.addEventListener('click', () => ajouterDossier())
+  btnLien?.addEventListener('click', () => {
+    if (hote === null) return
+    copier(lienDeLaVue(hote.poseCourante()), 'Lien de la vue')
+  })
+  // Même câblage que les autres boutons de la barre haute : `stopPropagation`
+  // parce qu'un tap d'interface ne doit jamais atteindre les filets
+  // `window.pointer*` de main.ts (leçon n°70).
+  const btn = document.getElementById('btn-reperes')
+  btn?.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    togglePopover('reperes')
+  })
+  const panneau = el
+  onPopoverChange(() => {
+    const ouvert = panneau.classList.contains('ouvert')
+    // L'INDICATEUR : le bouton s'allume tant que le panneau est là (règle UX de
+    // Reda — jamais d'état sans indicateur). Il se DÉRIVE de la classe, il n'est
+    // pas tenu à part : deux vérités divergeraient (leçon n°83).
+    btn?.classList.toggle('actif', ouvert)
+    // Rouvrir REDESSINE : les trois prédéfinis dépendent du document (Origine
+    // suit le premier trait, Session la pose d'ouverture) et les zooms affichés
+    // du repère lui-même. Un panneau qui rouvre sur des chiffres périmés ment.
+    if (ouvert) {
+      desarmer(false)
+      rendre()
+    }
+  })
+  rendre()
+}
+
+// ---------------------------------------------------------------------- banc
+
+/** Lecture d'état — une VUE de ce que l'application lit, jamais un second état. */
+export function reperesEtat(): {
+  reperes: Repere[]
+  dossiers: DossierRepere[]
+  nextId: number
+  session: Pose | null
+  predefinis: string[]
+} {
+  return {
+    reperes: reperes.map((r) => ({ ...r })),
+    dossiers: dossiers.map((d) => ({ ...d })),
+    nextId,
+    session: poseSession === null ? null : { ...poseSession },
+    predefinis: predefinis().map((p) => p.cle),
+  }
+}
+
+/** Les commandes, par le MÊME chemin que les boutons du panneau. */
+export const reperesBanc = {
+  ajouter: (nom?: string): Repere | null => ajouterRepere(nom),
+  aller: (id: number): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    allerAuRepere(r)
+    return true
+  },
+  allerPredefini: (cle: string): boolean => {
+    const p = predefinis().find((x) => x.cle === cle)
+    if (!p) return false
+    p.aller()
+    return true
+  },
+  recentrer: (id: number): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    recentrer(r)
+    return true
+  },
+  supprimer: (id: number): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    supprimer(r)
+    return true
+  },
+  renommer: (id: number, nom: string): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    renommer(r, nom)
+    return true
+  },
+  dossier: (): DossierRepere | null => ajouterDossier(),
+  ranger: (id: number, cible: number): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    deplacer(r, cible)
+    return true
+  },
+  lien: (id: number): string | null => {
+    const r = reperes.find((x) => x.id === id)
+    return r ? lienDuRepere(r) : null
+  },
+  lienVue: (): string | null => (hote === null ? null : lienDeLaVue(hote.poseCourante())),
+}

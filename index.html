@@ -1755,6 +1755,143 @@
         cursor: crosshair;
         display: block;
       }
+      /* ————— Repères (vague 7, tranche 5) : popover de navigation. Les trois
+         classes du glisser (`glisse`, `drag-ghost`, `drop-gap`) sont exigées par
+         `rowdrag.ts` — elles sont ici, jamais en ligne (leçon n°83 : un style en
+         ligne neutralise silencieusement la feuille). ————— */
+      #reperes {
+        width: 300px;
+        max-height: 70vh;
+        overflow: auto;
+        position: fixed;
+      }
+      #reperes .rep-barre {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      #reperes .rep-barre button {
+        flex: 1 1 auto;
+      }
+      #rep-liste {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-bottom: 8px;
+      }
+      #reperes .rep-predefinis {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding-bottom: 6px;
+        margin-bottom: 4px;
+        border-bottom: 1px solid var(--bord);
+      }
+      #reperes .rep-rangee {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 6px;
+        border-radius: 6px;
+        background: var(--surface);
+        cursor: pointer;
+        user-select: none;
+      }
+      #reperes .rep-rangee:hover {
+        background: #2c2c30;
+      }
+      #reperes .rep-rangee.predefini {
+        background: transparent;
+      }
+      #reperes .rep-rangee.membre {
+        margin-left: 16px;
+      }
+      #reperes .rep-nom {
+        flex: 1 1 auto;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #reperes input[type='text'] {
+        flex: 1 1 auto;
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--accent);
+        border-radius: 5px;
+        padding: 1px 5px;
+        font-size: 12px;
+        min-width: 0;
+      }
+      #reperes .rep-zoom {
+        font: 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--texte-doux);
+        flex: none;
+      }
+      #reperes .rep-actions {
+        display: flex;
+        gap: 2px;
+        flex: none;
+      }
+      #reperes .rep-actions button {
+        background: transparent;
+        color: var(--texte-doux);
+        border: 1px solid transparent;
+        border-radius: 5px;
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        font-size: 11px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      #reperes .rep-actions button:hover {
+        border-color: var(--bord);
+        color: var(--texte);
+      }
+      #reperes .rep-actions button.arme {
+        border-color: #c0562c;
+        color: #ffb694;
+      }
+      #reperes .rep-dossier {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 6px;
+        margin-top: 4px;
+        border-radius: 6px;
+        background: #232327;
+        font-weight: 600;
+      }
+      #reperes .rep-pli {
+        background: transparent;
+        border: none;
+        color: var(--texte-doux);
+        cursor: pointer;
+        padding: 0 2px;
+        font-size: 11px;
+      }
+      #reperes .rep-vide {
+        margin: 6px 2px;
+        font-size: 11px;
+        color: var(--texte-doux);
+      }
+      #reperes .glisse {
+        opacity: 0.35;
+      }
+      #reperes .drag-ghost {
+        position: absolute;
+        z-index: 5;
+        pointer-events: none;
+        opacity: 0.9;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+      }
+      #reperes .drop-gap {
+        border: 1px dashed var(--accent);
+        border-radius: 6px;
+        margin: 2px 0;
+      }
       /* ————— Galerie (vague 7, tranche 4) : le TROISIÈME panneau plein —
          même gabarit que le Studio (fixe, centré, opaque, z-index 60), parce
          que l'exclusion mutuelle des trois repose sur ce gabarit commun.
@@ -2060,6 +2197,12 @@
              reste éteint, son `title` DIT pourquoi (mode banc, persistance
              indisponible) plutôt que d'être un bouton mort. -->
         <button id="btn-galerie" title="Galerie — indisponible" disabled>Galerie</button>
+        <!-- REPÈRES (vague 7, T5) : la navigation d'un canvas infini. À côté de
+             la Galerie parce que les deux répondent à « où suis-je ? » — l'une
+             entre les documents, l'autre dans le document. -->
+        <button id="btn-reperes" title="Repères — enregistrer et retrouver des vues (dossiers, liens)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 3.2h8v13.6l-4-3.2-4 3.2z"/></svg>
+        </button>
         <span class="sep"></span>
         <!-- ACTIONS ▸ PARTAGER (vague 7, T1). L'adresse Procreate de l'export,
              et elle était libre : ce bouton était désactivé depuis le début. -->
@@ -2260,6 +2403,25 @@
         courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
         un fichier sur ce panneau.
       </p>
+    </div>
+    <!-- REPÈRES (vague 7, T5) : un POPOVER, pas un panneau plein — on navigue
+         en regardant le canvas bouger derrière. Coquille en dur, liste garnie
+         par src/reperes.ts. -->
+    <div id="reperes" class="popover">
+      <div class="pop-titre">Repères</div>
+      <div class="rep-barre">
+        <button id="rep-ajouter" class="pop-action" title="Enregistrer la vue courante (centre, zoom, inclinaison)">
+          ＋ Poser un repère
+        </button>
+        <button id="rep-dossier" class="pop-action sobre" title="Créer un dossier — glisse ensuite des repères dedans">
+          🗂 Dossier
+        </button>
+      </div>
+      <div id="rep-liste"></div>
+      <button id="rep-lien" class="pop-action sobre" title="Copier une adresse qui rouvre le canvas sur la vue courante">
+        ⧉ Copier le lien de la vue
+      </button>
+      <p class="sel-rgl-note" id="rep-note"></p>
     </div>
     <div id="brosses" class="popover"></div>
     <div id="palette" class="popover"></div>

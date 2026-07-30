@@ -44,8 +44,9 @@ import type { BlendKind, LayerGroup, LayerRec } from './layers'
  *
  * ───────────────────── L'ORIGINE FLOTTANTE (décision B) ─────────────────────
  *
- * Toutes les coordonnées monde du fichier (origines de traits, caméra) vivent
- * dans UN SEUL référentiel : celui de la session qui a exporté. Ce référentiel
+ * Toutes les coordonnées monde du fichier (origines de traits, caméra, et
+ * depuis la 7.5 les repères spatiaux) vivent dans UN SEUL référentiel : celui
+ * de la session qui a exporté. Ce référentiel
  * n'a aucun ancrage absolu — `main.ts` le déplace spontanément quand
  * `|centre| × zoom` dépasse 1e12 (mur n°6). À l'intérieur d'un fichier tout est
  * donc cohérent, parce que tout a été décalé du même offset au même instant ;
@@ -125,6 +126,19 @@ export interface EncreManifeste {
   layers: LayerRec[]
   groups: LayerGroup[]
   strokes: EncreStrokeMeta[]
+  /**
+   * REPÈRES SPATIAUX (7.5) — champ OPTIONNEL, et ce n'est pas une négligence :
+   * `strokes` et `layers` sont structurels (leur absence est fatale, cf. le
+   * durcissement de la 7.3) parce que leur « usine » serait un document VIDE.
+   * Les repères, eux, ont une usine qui a un sens — aucun repère — donc leur
+   * absence est un document sans repères, pas un document abîmé. Un fichier
+   * écrit avant la 7.5 se relit sans eux.
+   *
+   * Leurs coordonnées vivent dans le MÊME référentiel que les `ox/oy` des
+   * traits et que la caméra : la convention d'origine inscrite dans `origine`
+   * les couvre par construction, et c'est ce que la décision A exigeait.
+   */
+  bookmarks?: unknown
 }
 
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
@@ -138,6 +152,9 @@ export interface EncreSource {
   groups: readonly LayerGroup[]
   bbox: { x0: number; y0: number; x1: number; y1: number } | null
   strokes: ReadonlyArray<Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> & { points: Float32Array }>
+  /** Repères spatiaux (7.5) — opaques pour ce module : il les transporte, il ne
+   * les comprend pas. C'est `reperes.ts` qui valide à la relecture. */
+  bookmarks?: unknown
 }
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -237,7 +254,7 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     origine: {
       convention: 'flottante-relative-a-la-session',
       note:
-        "Toutes les coordonnées monde de ce fichier (ox/oy des traits, caméra) vivent dans UN référentiel commun, celui de la session qui a exporté. Il n'a pas d'ancrage absolu : l'application le déplace quand |centre| x zoom dépasse 1e12. Ne jamais mélanger ces coordonnées avec celles d'un autre document sans re-normaliser — c'est pourquoi l'import v1 remplace au lieu de fusionner.",
+        "Toutes les coordonnées monde de ce fichier (ox/oy des traits, caméra, repères spatiaux) vivent dans UN référentiel commun, celui de la session qui a exporté. Il n'a pas d'ancrage absolu : l'application le déplace quand |centre| x zoom dépasse 1e12. Ne jamais mélanger ces coordonnées avec celles d'un autre document sans re-normaliser — c'est pourquoi l'import v1 remplace au lieu de fusionner.",
       bbox: src.bbox,
     },
     camera: src.camera,
@@ -248,6 +265,9 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     layers: src.layers.map((l) => ({ ...l })),
     groups: src.groups.map((g) => ({ ...g })),
     strokes: metas,
+    // Absent quand il n'y en a pas : un document sans repère n'écrit pas la
+    // clef, exactement comme un trait non groupé n'écrit pas `groupId`.
+    ...(src.bookmarks === undefined || src.bookmarks === null ? {} : { bookmarks: src.bookmarks }),
   }
   let json = new TextEncoder().encode(JSON.stringify(manifeste))
   // Padding à 4 octets : la région binaire doit être alignée pour que la
@@ -354,6 +374,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const CONNUS = new Set([
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
+    'bookmarks',
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -512,6 +533,11 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     pointsFnv: typeof m.pointsFnv === 'string' ? m.pointsFnv : '',
     layers,
     groups,
+    // Reporté TEL QUEL : la validation vit dans `reperes.ts`, avec le modèle
+    // qu'elle protège. Absent → absent (et non `[]` : « pas de clef » et « zéro
+    // repère » sont deux faits différents, le premier étant celui d'un fichier
+    // écrit avant la 7.5).
+    ...(m.bookmarks === undefined ? {} : { bookmarks: m.bookmarks }),
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.

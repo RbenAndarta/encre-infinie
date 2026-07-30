@@ -121,6 +121,35 @@ section « Tranche 7.4 » plus bas) :
 18. **Un canvas neuf s'ouvre à l'origine, à ×1**, et pas là où tu avais laissé le
     précédent : la caméra fait partie du document. **À juger.**
 
+Sept arbitrages de plus, pris en autonomie à la **tranche 7.5** (détail :
+section « Tranche 7.5 » plus bas) :
+
+19. **🐣 Origine = ton PREMIER TRAIT, pas le point (0, 0).** Divergence assumée
+    avec la lettre d'EP (« tout premier emplacement »), exigée par notre moteur :
+    le point zéro n'est pas un lieu, c'est l'origine du référentiel courant, et
+    elle se déplace à chaque rebasage. « Là où le dessin a commencé » est un
+    lieu ; « zéro » n'en est pas un. **À juger.**
+20. **Un repère garde aussi l'INCLINAISON du canevas** (T22/T24), pas seulement
+    le centre et le zoom — un repère restitue une vue, et une vue penchée l'est.
+    Conséquence ressentie : la position GLISSE, l'angle se pose D'UN COUP (la
+    caméra n'a pas de cible d'angle interpolée). **À juger.**
+21. **Deux formes de lien**, et leur différence est leur durée de vie :
+    `#r=<id>` désigne un repère (robuste — il survit à un rebasage) ; `#v=x,y,z`
+    est une vue brute (pratique, mais ses coordonnées vieillissent si le
+    référentiel bouge, au-delà de 1e12). « Copier le lien » sur une rangée
+    produit la première ; le bouton du bas produit la seconde.
+22. **Suivre un lien n'écrase PAS la pose enregistrée de ton document** tant que
+    tu n'as pas bougé la caméra toi-même : ouvrir une adresse partagée ne doit
+    pas détruire l'endroit où tu avais laissé ce canvas.
+23. **Dossiers à UN niveau** (EP les imbrique). Un dossier supprimé **garde ses
+    repères** : ils remontent à la racine. Un dossier vide disparaît tout seul.
+24. **🌍 Vue globale cadre à CHAQUE clic**, alors que la touche `F` bascule
+    (second appui = retour à la vue d'avant). Une rangée de liste qui te
+    renverrait d'où tu viens au second clic serait un piège.
+25. **Pas de vignette par repère** — trois lignes de plus dans une liste, mais
+    une capture d'écran pilotée PAR REPÈRE (drain + rendu + restauration de
+    caméra). Reporté, pas oublié.
+
 ## Réserves dites franchement
 
 <!-- Ce qui n'a PAS été fait, ou fait à moitié, avec le chiffre. -->
@@ -238,6 +267,36 @@ section « Tranche 7.4 » plus bas) :
   naturel n'est donc pas chiffrée** — le correctif est juste indépendamment du
   minutage (ouvrir une base, c'est déclarer que rien en mémoire ne la concerne
   encore), mais on ignore combien de fois il aurait mordu.
+**Tranche 7.5 (repères + dossiers)** :
+
+- **Pas de vignette par repère** (arbitrage 25) : la liste est textuelle. Une
+  vignette par repère demanderait une capture pilotée PAR REPÈRE — caméra
+  déplacée, cuisson drainée, caméra restaurée — là où la Galerie en fait une par
+  changement de document.
+- **L'angle se pose d'un coup** quand on va à un repère penché, pendant que la
+  position glisse : `Camera.setAngle` n'a pas de cible interpolée (choix de la
+  T22). Visible seulement si tu utilises la rotation du canevas.
+- **Un lien `#v=` vieillit** si le référentiel flottant bouge (au-delà de 10¹²,
+  donc rare). `#r=` ne vieillit pas — le repère, lui, participe au rebasage.
+  La limite est écrite dans le code, à l'endroit qui produit les liens.
+- **Le tri est manuel** (glisser) ou par date de pose implicite : les repères
+  neufs arrivent en tête. EP propose en plus « par titre » et « par type » —
+  non livré.
+- **Pas d'undo sur les repères.** Supprimer un repère est confirmé en deux
+  temps, mais ⌘Z ne le ramène pas : l'historique porte le DESSIN, et y mêler du
+  mobilier de navigation mélangerait deux piles qui n'ont pas le même sens.
+  À rouvrir si la suppression accidentelle se produit à l'usage.
+- **Relevé de garde (observation, pas un défaut)** : les deux sites de
+  `markCamera` n'honorent pas la même règle vis-à-vis du drapeau de lien.
+  Le ticker ne persiste la caméra qu'après consommation du drapeau ; la
+  bascule de Galerie (`changerBaseDocument`) appelle `markCamera`
+  directement — basculer JUSTE après avoir suivi un lien enregistre donc la
+  pose du lien dans le document qu'on quitte, au lieu de la pose d'avant le
+  lien. Défendable (la bascule est explicite, ce qui est à l'écran est la
+  pose du lien), mais si le comportement surprend au gate, c'est ici.
+- **Un dossier vide disparaît** dès qu'on ferme et rouvre le panneau (sauf
+  celui qu'on vient de créer, protégé le temps d'y glisser quelque chose).
+
 - Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
   au gate : dupliquer un document dont la base a disparu **refuse en le
   nommant** au lieu de créer une copie vide (ouvrir une base absente la
@@ -538,3 +597,130 @@ tranche d'un défaut qui était le sien. Corrigé en passant par le vrai bouton
 impossible à écrire (le navigateur jette `DataError`) — les deux branches
 correspondantes du code restent défensives mais **inatteignables par ce store**,
 et c'est dit ici plutôt que présenté comme couvert.
+
+## Tranche 7.5 — Repères spatiaux + dossiers
+
+**Ce que ça ajoute.** Un bouton **Repères** dans la barre du haut, à côté de la
+Galerie (les deux répondent à « où suis-je ? » — l'une entre les documents,
+l'autre dans le document). Il ouvre un **popover**, pas un panneau plein : on
+navigue en regardant le canvas bouger derrière. « ＋ Poser un repère »
+enregistre la vue courante ; un clic sur une rangée y retourne ; double-clic sur
+le nom pour renommer ; glisser pour réordonner ; ⌖ **recentre** un repère sur ta
+vue actuelle sans le recréer ; ⧉ copie son **lien**. Trois repères **calculés**
+en haut de la liste : 🐣 Origine, 🏠 Session, 🌍 Vue globale.
+
+**Ce qui rend cette tranche dangereuse, et qui est invisible.** Quand tu
+t'éloignes très loin, le moteur **réécrit tout son système de coordonnées d'un
+coup** (origine flottante, au-delà de 10¹²). Un repère est une coordonnée monde
+de plus : s'il ne participe pas à cette réécriture, il pointe ensuite sur du
+vide — et **rien ne le montre avant le premier rebasage spontané**, c'est-à-dire
+peut-être une heure après la pose. C'est le point mesuré en premier ci-dessous.
+
+1. **Le neutre d'abord.** Sans ouvrir le panneau, dessine deux minutes : rien ne
+   doit avoir changé. Le bouton Repères ne doit rien coûter tant qu'il est fermé.
+2. **Poser, retrouver.** Pose trois repères à trois endroits et trois zooms très
+   différents. Va ailleurs. Reviens sur chacun : la vue doit retomber **exactement**
+   où tu l'avais laissée, y compris le zoom.
+3. **Le zoom profond.** Zoome très fort sur un détail (×1 000 et plus), pose un
+   repère, dézoome à l'autre bout du canvas, reviens : tu dois retrouver le même
+   détail au même endroit de l'écran, pas « à peu près ».
+4. **Les trois du haut.** 🐣 Origine t'emmène à ton premier trait ; 🏠 Session à
+   la vue par laquelle tu as ouvert le document aujourd'hui ; 🌍 Vue globale
+   cadre tout le dessin. Aucun des trois ne se supprime ni ne se renomme — ils
+   sont calculés, pas enregistrés.
+5. **Renommer, ranger.** Double-clic sur un nom. Crée un dossier, glisse deux
+   repères dedans (une rangée posée **entre deux membres** du dossier le
+   rejoint), replie-le, déplie-le. Supprime le dossier : **tes repères doivent
+   survivre** et revenir à la racine.
+6. **Supprimer.** Le ✕ demande confirmation (second clic), et se désarme tout
+   seul au bout de quatre secondes.
+7. **Les liens.** ⧉ sur une rangée copie une adresse ; colle-la dans un nouvel
+   onglet : le canvas doit s'ouvrir **directement sur ce repère**. Le bouton du
+   bas fait la même chose pour la vue courante sans poser de repère. Vérifie
+   ensuite le point qui compte : **revenir sur ce document normalement doit te
+   rendre TA position**, pas celle du lien — tant que tu n'as pas bougé la vue
+   après l'avoir suivi.
+8. **Recharge.** Tes repères, tes dossiers et leurs noms doivent être là.
+9. **Deux documents.** Pose des repères dans un canvas, ouvre-en un autre depuis
+   la Galerie : il ne doit **en montrer aucun**. Reviens : les tiens sont là.
+10. **Pendant un geste.** Pointe posée, essaie de poser un repère : refusé en te
+    disant de terminer le geste, et **ton trait ne doit pas être coupé**.
+
+### Le banc, JOUÉ — les chiffres
+
+Playwright headless, `node banc-v7t5-*.mjs`. Bancs de repères **sans `?seed=`** ;
+le neutre avec.
+
+**Neutre, les trois modes — bit-identique aux références :** `fd9235d8` /
+`f752cbb1` / 7 231 · `add7494` / `4283bb5f` / 10 589 · `fd9235d8` / `3fe1a57a` /
+7 230. Zéro erreur de page, zéro erreur console.
+
+**⚠️ LE REBASAGE — la preuve centrale, au PIXEL et en trois temps (n°75).** Une
+croix d'encre, un repère posé dessus à ×4, un rebasage forcé au-delà du seuil
+(centre porté à 1,5·10¹²), puis retour au repère et mesure de l'encre sous le
+réticule :
+
+| | repère après rebasage | encre sous le réticule au retour |
+|---|---|---|
+| **contre-preuve** (`shiftReperes` neutralisé) | reste à (0, 0) — **pas décalé** | **0 px** — il pointe sur du vide |
+| **avec le correctif** | (−1,5·10¹² ; −7,5·10¹¹) | **3 918 px**, profil identique au bit (alpha moyen 249,1 des deux côtés) |
+
+La contre-preuve est un sabotage de banc (réécriture du module servi par Vite),
+jamais du dépôt. Détail savoureux : le retour déclenche un **second** rebasage
+(le repère est à 1,5·10¹² × zoom 4), et le repère y survit aussi — la boucle est
+donc prouvée idempotente, pas seulement correcte une fois.
+
+**Zoom extrême.** Repère posé à **×10⁹**, départ vers une pose séparante
+(+5 000 / −3 000 à ×0,5), retour : zoom restitué **exactement** (1e9 au bit) et
+erreur de recentrage **0,000 px écran** — la décision A promettait 2,2·10⁻⁴ px,
+on est en dessous du mesurable.
+
+**Format `.encre`.** Aller-retour avec 4 repères et 1 dossier : repères, dossiers
+et compteur d'identifiants **identiques**, zéro avertissement. Un document dont
+on RETIRE la clef `bookmarks` de la base se rouvre **avec la même empreinte de
+document** et zéro repère — un fichier ou une base d'avant la 7.5 ne remarque
+rien.
+
+**Liens `#hash`.** `#r=<id>` place la caméra à la pose exacte du repère, et
+**instantanément** (on arrive en place, on ne glisse pas depuis une pose que
+personne n'a vue). `#v=250,−125,2` place la vue brute au bit. Les deux formes
+cassées sont **nommées puis ignorées**, caméra laissée sur la pose du document :
+`lien ignoré — forme inconnue (attendu #r=<id> ou #v=<x>,<y>,<zoom>) (#v=abc,,42)`
+et `lien ignoré — aucun repère n'a l'identifiant 99999 dans ce document`.
+**La pose du document n'est pas écrasée** : enregistrée à (777, 333, ×3), elle
+vaut toujours (777, 333, ×3) après avoir suivi un lien vers (0, 0, ×10⁹) — et
+elle redevient normale dès le premier geste de caméra (mesurée à
+12 345 / 6 789 / ×1,25 ensuite). Témoin vérifié : les deux poses DIFFÈRENT, sans
+quoi le test aurait été vrai des deux côtés.
+
+**Dossiers.** Créés, habités par la règle d'adoption, repliés. Dossier supprimé
+par son ✕ en deux temps : **4 repères avant, 4 après, 0 orphelin**.
+
+**Deux documents.** Trois repères à zooms distincts dans A, canvas neuf → **0
+repère hérité**, un repère propre à B, retour sur A → **les trois, identiques au
+bit**, aucune fuite de B, compteur d'identifiants conservé, et 🏠 Session bien
+REPRISE à chaque bascule.
+
+**Trois erreurs trouvées — toutes dans le BANC** (leçon n°86 : un banc faux se
+lit comme un résultat). (1) `page.goto` vers une URL qui ne diffère que par le
+**fragment** est une navigation « same-document » : la page n'est pas
+ré-exécutée et le hash n'est jamais lu — le banc a rapporté « `#v` ne marche
+pas » alors qu'il marchait (vérifié à part, puis corrigé par un `reload`
+explicite). (2) La sonde « le lien n'écrase pas la base » comparait deux poses
+qui étaient **identiques par construction** : elle ne séparait rien tant que la
+pose du document n'a pas été rendue distincte (leçon n°85). (3) Le collecteur de
+`lib.mjs` ne garde que les `console.error` : les refus NOMMÉS passent par
+`console.warn` et lui étaient invisibles — sans un second collecteur, « le lien
+cassé est nommé » aurait été rapporté comme un échec de la tranche.
+
+### La question qui revient à toi, telle quelle
+
+**Un repère doit-il rester sur le LIEU, ou suivre le DESSIN si tu le déplaces ?**
+EP ancre au contenu (le repère suit le dessin). Nous avons retenu l'ancrage
+ABSOLU pour la v1 : exact à 2,2·10⁻⁴ px, total (il marche sur le vide, ce qui est
+le cas d'usage majoritaire d'un canvas infini — « la zone où je réfléchis »), et
+gratuit. L'ancrage au contenu ne paie que lorsque le contenu bouge, et il ouvre
+trois questions sans réponse évidente : que devient le repère si son trait de
+référence est supprimé ? annulé ? découpé ? **C'est un ressenti, pas une
+mesure** : si tu déplaces une sélection et que tu t'attends à ce que ton repère
+la suive, dis-le et on rouvre la décision A.

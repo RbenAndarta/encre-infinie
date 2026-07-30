@@ -105,6 +105,9 @@ export class Persistence {
   private layersDirty: LayerRec[] | null = null
   private groupsDirty: LayerGroup[] | null = null
   private backgroundDirty: SavedBackground | null = null
+  /** Repères spatiaux (7.5) — meta 'bookmarks'. Opaque ici : c'est
+   * `reperes.ts` qui en connaît la forme, et qui la valide à la relecture. */
+  private bookmarksDirty: unknown = null
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
@@ -134,6 +137,13 @@ export class Persistence {
     layers: LayerRec[] | null
     groups: LayerGroup[] | null
     background: SavedBackground | null
+    /**
+     * REPÈRES (7.5) — rendus BRUTS, volontairement : leur validation vit dans
+     * `reperes.ts`, avec le modèle qu'elle protège. Une clef de meta neuve est
+     * purement additive — un document écrit avant la 7.5 n'en a pas, il se
+     * relit sans elle, et son enregistrement par trait reste v:3.
+     */
+    bookmarks: unknown
   }> {
     this.db = await openDb(base)
     this.base = base
@@ -165,6 +175,7 @@ export class Persistence {
     this.layersDirty = null
     this.groupsDirty = null
     this.backgroundDirty = null
+    this.bookmarksDirty = null
     const db = this.db
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['strokes', 'meta'], 'readwrite')
@@ -184,6 +195,7 @@ export class Persistence {
       const layersReq = tx.objectStore('meta').get('layers')
       const groupsReq = tx.objectStore('meta').get('groups')
       const bgReq = tx.objectStore('meta').get('background')
+      const bmReq = tx.objectStore('meta').get('bookmarks')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -204,6 +216,7 @@ export class Persistence {
           layers: (layersReq.result as LayerRec[] | undefined) ?? null,
           groups: (groupsReq.result as LayerGroup[] | undefined) ?? null,
           background: (bgReq.result as SavedBackground | undefined) ?? null,
+          bookmarks: bmReq.result ?? null,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -255,6 +268,15 @@ export class Persistence {
   markBackground(bg: SavedBackground): void {
     if (!this.enabled) return
     this.backgroundDirty = { ...bg }
+    this.schedule()
+  }
+
+  /** Repères spatiaux (7.5). L'appelant rend un état DÉJÀ copié (`etatReperes`
+   * clone ses tableaux) : pas de seconde copie ici, elle serait sans effet sur
+   * un objet qu'on ne partage avec personne. */
+  markBookmarks(v: unknown): void {
+    if (!this.enabled) return
+    this.bookmarksDirty = v
     this.schedule()
   }
 
@@ -348,7 +370,8 @@ export class Persistence {
         !this.cameraDirty &&
         !this.layersDirty &&
         !this.groupsDirty &&
-        !this.backgroundDirty)
+        !this.backgroundDirty &&
+        !this.bookmarksDirty)
     )
       return null
     this.lastWriteAt = Date.now()
@@ -374,6 +397,10 @@ export class Persistence {
     if (this.backgroundDirty) {
       tx.objectStore('meta').put(this.backgroundDirty, 'background')
       this.backgroundDirty = null
+    }
+    if (this.bookmarksDirty) {
+      tx.objectStore('meta').put(this.bookmarksDirty, 'bookmarks')
+      this.bookmarksDirty = null
     }
     return tx
   }

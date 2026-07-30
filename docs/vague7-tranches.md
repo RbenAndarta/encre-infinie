@@ -102,6 +102,35 @@ d'image (VTracer), export vidéo à zoom automatique.
 | **7.3** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/main.ts` § `remplacerDocument` / `importerEncre`, `src/encre.ts` § `lireEncre`, `src/spatial.ts` `clear()`, `src/history.ts` `clear()` |
 | **7.4** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/galerie.ts` (index + panneau + CRUD), `src/panneaux.ts` (registre des panneaux pleins), `src/persist.ts` (`init(base)`, `flushNow`, `close`, `lastWriteAt`), `src/main.ts` § `appliquerBase` / `viderDocument` / `changerBaseDocument`, `src/exporter.ts` § `vignette`, `src/layers.ts` (`FOND_USINE`, `nextId` de `restoreAll`), `index.html` § `#galerie` |
 
+| **7.5** | **ÉCRITE, en attente de garde + gate** (2026-07-30) | `src/reperes.ts` (modèle + prédéfinis + liens + panneau), `src/main.ts` § boucle de rebasage / `installReperes` / `fitToInk(retourPossible)`, `src/persist.ts` (meta `bookmarks`), `src/encre.ts` (champ optionnel + note d'origine), `src/tools.ts` (POPOVERS), `index.html` § `#reperes` |
+
+Ce que 7.5 a livré, et ce que le banc a prouvé :
+
+- **Décision A appliquée telle qu'elle était tranchée** : ancrage ABSOLU (centre
+  monde f64 + zoom + angle), participation OBLIGATOIRE au rebasage, prédéfinis
+  CALCULÉS. La convention d'origine du `.encre` nomme désormais les repères
+  (point 2 de la décision).
+- **La ligne obligatoire est prouvée AU PIXEL, avec sa contre-preuve** : repère
+  posé sur une croix d'encre, rebasage forcé à 1,5·10¹², retour au repère —
+  **3 918 px d'encre** sous le réticule avec `shiftReperes`, **0 px** sans (le
+  repère reste alors à (0, 0), visiblement non décalé). Le retour déclenche un
+  SECOND rebasage, que le repère traverse aussi : la boucle est idempotente.
+- **Zoom extrême** : repère à ×10⁹, retour depuis une pose séparante — zoom
+  restitué au bit, erreur de recentrage **0,000 px écran** (la décision A
+  promettait 2,2·10⁻⁴).
+- **Un niveau de dossiers** (EP les imbrique) avec la règle d'adoption des
+  groupes de calques ; supprimer un dossier **garde ses repères**.
+- **Deux formes de lien** dont les durées de vie diffèrent : `#r=<id>` robuste au
+  rebasage, `#v=x,y,z` brute et datée. Suivre un lien **n'écrase pas la pose
+  enregistrée** du document jusqu'au premier geste de caméra — mesuré des deux
+  côtés, avec un témoin qui sépare les cas.
+- **Repères par DOCUMENT** : un canvas neuf n'en hérite aucun, le retour les
+  rend au bit, 🏠 Session est reprise à chaque bascule.
+- **Trois défauts trouvés, tous dans le BANC** : navigation « same-document » sur
+  un simple changement de fragment (le hash n'était jamais relu), sonde qui
+  comparait deux poses identiques par construction, collecteur aveugle aux
+  `console.warn`. Détail au dossier.
+
 Ce que 7.4 a livré, et les cinq arbitrages qu'elle a pris seule :
 
 - **Livré** : une base par document (décision D-i), **document actuel adopté sans

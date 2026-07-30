@@ -443,7 +443,7 @@ export interface ShellHooks {
 // `actions` (vague 7, T1 — Partager) est le sixième, et pour la même raison que
 // les deux précédents : il hérite ainsi de l'exclusion mutuelle, d'Échap et du
 // miroir d'état sans en redemander une ligne.
-const POPOVERS = ['brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions'] as const
+const POPOVERS = ['brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes'] as const
 
 /**
  * Quel popover est ouvert, `null` si aucun. Tenu ICI parce que c'est ICI que la

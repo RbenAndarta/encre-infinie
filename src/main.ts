@@ -80,6 +80,18 @@ import { installAide, toggleAide } from './aide'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import {
+  appliquerHash,
+  chargerReperes,
+  etatReperes,
+  installReperes,
+  noterSession,
+  rafraichirReperes,
+  reperesBanc,
+  reperesEtat,
+  shiftReperes,
+  type Pose,
+} from './reperes'
+import {
   galerieBanc,
   galerieEtat,
   galerieIndisponible,
@@ -545,6 +557,14 @@ const camera = new Camera(window.innerWidth, window.innerHeight)
  * un retour vers une pose qui ne veut plus rien dire.
  */
 let fitMemo: { fx: number; fy: number; fz: number; tx: number; ty: number; tz: number } | null = null
+
+/**
+ * Un `#hash` vient de placer la caméra (7.5). Déclaré ICI, en tête de module,
+ * et pas près de son écrivain : il est LU par le ticker, qui tourne avant que
+ * beaucoup de choses soient initialisées — la règle de la leçon n°11 vaut pour
+ * tout ce qu'un chemin précoce touche, pas seulement pour `clearSelection`.
+ */
+let poseDeLienEnAttente = false
 
 window.addEventListener('resize', () => {
   camera.setViewport(window.innerWidth, window.innerHeight)
@@ -2736,10 +2756,19 @@ const FIT_MARGE = 0.05
  * le document se donne de lui-même dans son compteur d'encre (`noteInk` n'est
  * appelé que `if (!s.erase)`). Cadrer sur un coup de gomme encadrerait du vide.
  */
-function fitToInk(): void {
+/**
+ * `retourPossible` (7.5) — le second appel de la touche `F` REVIENT à la vue
+ * d'avant, et c'est voulu pour une touche qu'on tape deux fois par réflexe. Le
+ * repère prédéfini 🌍 Vue globale, lui, doit CADRER à chaque fois : une rangée
+ * de liste qui vous renvoie d'où vous venez au second clic serait un piège.
+ * Un paramètre plutôt qu'un second cadrage : les deux entrées doivent viser le
+ * même rectangle, sinon l'une mentirait sur ce que l'autre a montré.
+ */
+function fitToInk(retourPossible = true): boolean {
   // Nouvelle commande de caméra : la main reprend la main (tranche 11).
   camera.stopGlide()
   if (
+    retourPossible &&
     fitMemo !== null &&
     camera.tx === fitMemo.tx &&
     camera.ty === fitMemo.ty &&
@@ -2749,18 +2778,19 @@ function fitToInk(): void {
     camera.ty = fitMemo.fy
     camera.tzoom = fitMemo.fz
     fitMemo = null
-    return
+    return true
   }
   const b = bboxEncreVisible()
   if (!b) {
     // Rien de visible : on ne bouge pas, et on le DIT (une commande muette
     // laisserait croire au raccourci cassé — règle UX de Reda).
     toast('Rien à cadrer — aucune encre visible')
-    return
+    return false
   }
   const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
   camera.fitTo(b.x0, b.y0, b.x1, b.y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
   fitMemo = { ...depart, tx: camera.tx, ty: camera.ty, tz: camera.tzoom }
+  return true
 }
 
 /**
@@ -10611,7 +10641,15 @@ function appliquerBase(
     layers: savedLayers,
     groups: savedGroups,
     background: savedBg,
+    bookmarks: savedReperes,
   } = data
+  /**
+   * REPÈRES (7.5) — chargés INCONDITIONNELLEMENT, y compris quand la clef est
+   * absente : `chargerReperes(null)` vide la liste, et c'est ce qu'il faut à la
+   * bascule (un document neuf ne doit pas hériter des repères du précédent).
+   * Au démarrage la liste est déjà vide, l'appel n'y change donc rien.
+   */
+  for (const a of chargerReperes(savedReperes)) console.warn(`[encre] repères : ${a}`)
   /** Un seul avertissement pour tout le chargement : un document dont TOUS
    * les groupes sont invalides ne doit pas produire cent mille lignes. */
   let groupIdSignale = false
@@ -11406,6 +11444,14 @@ app.ticker.add(() => {
     // l'origine du chunk) — sans ça, tout le dessin chunké saute à côté
     stack.shift(shift.dx, shift.dy)
     tiles.clear()
+    /**
+     * LES REPÈRES SPATIAUX AUSSI (7.5, décision A) — c'est LA ligne obligatoire
+     * de la tranche. Un repère est un détenteur de coordonnées monde comme un
+     * trait : hors de cette boucle, il pointerait après le rebasage sur du vide
+     * décalé de `dx, dy`, c'est-à-dire énormément. Son oubli ne casse rien de
+     * visible avant le premier rebasage spontané, donc très loin de sa cause.
+     */
+    shiftReperes(shift.dx, shift.dy)
   }
   const t1 = performance.now()
   if (camera.dirty) {
@@ -11413,7 +11459,17 @@ app.ticker.add(() => {
     layoutMounted()
     layoutPreview() // meshes d'aperçu d'une découpe en attente (hors `mounted`)
     camera.dirty = false
-    persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
+    /**
+     * SUIVRE UN LIEN N'ÉCRASE PAS LA POSE DU DOCUMENT (7.5). Un `#hash` place la
+     * caméra là où le lien pointe — mais celui qui reçoit le lien avait laissé
+     * SON document quelque part, et ouvrir une adresse ne doit pas détruire cet
+     * endroit-là. On saute donc le PREMIER enregistrement de caméra, celui qui
+     * ne fait qu'entériner la pose du lien ; dès que la main bouge la vue, tout
+     * redevient normal. Un booléen consommé une fois, dans un bloc qui ne
+     * s'exécute déjà que lorsque la caméra a bougé.
+     */
+    if (poseDeLienEnAttente) poseDeLienEnAttente = false
+    else persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
   }
   const t2 = performance.now()
   if (t2 - t1 > perf.refresh) perf.refresh = t2 - t1
@@ -11904,6 +11960,10 @@ function documentPourEncre(): EncreSource {
     // Ancre informative pour une fusion future (mur n°6) : la boîte de l'encre
     // VISIBLE, la même que `F` et que « Tout le dessin ».
     bbox: bboxEncreVisible(),
+    // Repères spatiaux (7.5) : leurs coordonnées vivent dans le référentiel que
+    // le manifeste décrit déjà — rien de plus à écrire pour qu'elles survivent
+    // à l'aller-retour (décision A, point 2).
+    bookmarks: etatReperes(),
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -12000,6 +12060,13 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // Les `order` ne se recompactent PAS (le contrat du moteur-ordre) et le
   // compteur ne redescend jamais : `lireEncre` a déjà relevé le maximum lu.
   nextOrder = Math.max(nextOrder, doc.manifeste.nextOrder)
+  // Repères du fichier (7.5) — champ optionnel : absent, la liste se vide, ce
+  // qui est correct pour un REMPLACEMENT (on n'hérite pas des repères du
+  // document qu'on abandonne, ils désignent un autre dessin).
+  for (const a of chargerReperes(doc.manifeste.bookmarks ?? null)) {
+    doc.avertissements.push(`repères : ${a}`)
+  }
+  persist.markBookmarks(etatReperes())
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   camera.x = camera.tx = c.x
@@ -12268,6 +12335,11 @@ async function changerBaseDocument(base: string): Promise<{
   }
   viderDocument()
   appliquerBase(data, true)
+  // 🏠 Session appartient au DOCUMENT, pas à l'onglet : changer de document
+  // rouvre une session. Sans cette ligne, le repère prédéfini ramènerait à la
+  // vue d'un dessin qu'on a quitté (7.5).
+  noterSession({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle })
+  rafraichirReperes()
   // Le panneau des calques est déjà installé, lui : `restoreAll` le prévient
   // (`stack.onChange`), mais `loadGroups` ne prévient personne et les traits
   // arrivent après. Un rafraîchissement explicite ici vaut mieux qu'une
@@ -12316,6 +12388,72 @@ if (persist.enabled) {
       ? 'mode banc (?seed=), la persistance est coupée'
       : "la persistance locale n'est pas disponible dans ce navigateur",
   )
+}
+
+// ——————————— REPÈRES SPATIAUX (vague 7, T5) ———————————
+
+/**
+ * Le panneau des repères ne reçoit AUCUN état : il tient sa liste, et demande
+ * au moteur les trois choses qu'il ne peut pas savoir — où est la caméra, où
+ * commence le dessin, et comment y aller.
+ *
+ * `allerA` passe par les CIBLES (`tx/ty/tzoom`), donc par l'interpolation
+ * existante : un repère « glisse » vers sa vue exactement comme la molette, on
+ * n'invente pas un second mouvement de caméra. Sauf au démarrage sur un lien,
+ * où l'on arrive DÉJÀ en place — glisser depuis une pose que personne n'a vue
+ * n'aurait aucun sens.
+ *
+ * L'ANGLE, lui, se pose d'un coup : `Camera.setAngle` n'a pas de cible
+ * interpolée (T22 l'a voulu ainsi). Un repère penché redresse donc net pendant
+ * que la position glisse. C'est un arbitrage de ressenti, noté au dossier.
+ */
+installReperes({
+  poseCourante: () => ({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle }),
+  allerA: (p: Pose, instantane: boolean) => {
+    camera.stopGlide() // la main reprend la main (doctrine 4.11)
+    camera.setAngle(p.angle)
+    camera.tx = p.x
+    camera.ty = p.y
+    camera.tzoom = p.zoom
+    if (instantane) {
+      camera.x = p.x
+      camera.y = p.y
+      camera.zoom = p.zoom
+    }
+    camera.dirty = true
+    fitMemo = null // une commande de caméra de plus : le mémo de `F` est périmé
+  },
+  cadrerTout: () => fitToInk(false),
+  /**
+   * L'ORIGINE DU DOCUMENT = le premier trait de la PILE (le plus bas `order`),
+   * pris sur `strokes[]` — la vérité du document, jamais le champ de chunks
+   * (leçon n°48 : un trait en zone froide n'y est pas). Et surtout pas le point
+   * (0, 0), qui n'est pas un lieu mais l'origine du référentiel courant : elle
+   * se déplace à chaque rebasage, ce qui ferait d'« Origine » le seul repère du
+   * panneau incapable de tenir sa promesse.
+   */
+  origineDocument: () => {
+    let premier: StrokeRec | null = null
+    for (const s of strokes) {
+      if (s.deleted || s.erase) continue
+      if (premier === null || s.order < premier.order) premier = s
+    }
+    return premier === null ? null : { x: premier.originX, y: premier.originY }
+  },
+  gesteActif: gestureActive,
+  toast,
+  enregistrer: () => persist.markBookmarks(etatReperes()),
+  poseDeLien: () => {
+    poseDeLienEnAttente = true
+  },
+})
+noterSession({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle })
+// Le lien APRÈS la session : 🏠 Session doit désigner la vue du DOCUMENT, pas
+// celle où un lien vient de nous emmener — sinon « revenir au début » ramènerait
+// là où le lien pointe, et le repère deviendrait un doublon du lien.
+{
+  const lien = appliquerHash()
+  if (lien.applique) console.log(`[encre] lien suivi (${lien.forme})`)
 }
 
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
@@ -13522,6 +13660,38 @@ window.addEventListener('keyup', (e) => {
       fond: { ...stack.background },
       empreinte: (h >>> 0).toString(16),
       camera: { x: camera.tx, y: camera.ty, zoom: camera.tzoom },
+    }
+  },
+  /**
+   * REPÈRES (vague 7, T5). `reperes()` est une LECTURE d'état ; les commandes
+   * passent par les MÊMES fonctions que le panneau.
+   *
+   * `rebaser()` est l'instrument de la preuve centrale de la tranche : il force
+   * le rebasage d'origine flottante en posant la caméra au-delà du seuil, puis
+   * rend l'offset appliqué. Sans lui, le seul moyen d'exercer ce chemin serait
+   * une session de plusieurs heures de pan — c'est-à-dire jamais au banc, et un
+   * chemin non exercé est un bug en attente (leçon n°58).
+   */
+  reperes: () => reperesEtat(),
+  reperesOps: reperesBanc,
+  rebaser: (facteur = 1.5) => {
+    // Le seuil est `|centre| × zoom ≥ 1e12` : on le dépasse par la POSITION, à
+    // zoom 1, pour que le rebasage soit le seul effet (un zoom extrême
+    // changerait aussi le LOD et brouillerait la mesure).
+    const cible = 1e12 * facteur
+    camera.stopGlide()
+    camera.x = camera.tx = cible
+    camera.y = camera.ty = cible / 2
+    camera.zoom = camera.tzoom = 1
+    camera.dirty = true
+    const avant = { x: camera.x, y: camera.y }
+    // Une frame suffit : la boucle de rebasage est en tête de ticker.
+    app.ticker.update(performance.now())
+    return {
+      demande: avant,
+      apres: { x: camera.x, y: camera.y, tx: camera.tx, ty: camera.ty },
+      rebase: camera.x !== avant.x || camera.y !== avant.y,
+      reperes: reperesEtat().reperes.map((r) => ({ id: r.id, x: r.x, y: r.y })),
     }
   },
   /** La copie de sécurité prise avant le dernier remplacement : elle doit
