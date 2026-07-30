@@ -1258,6 +1258,31 @@
       #selection-bar button:hover {
         background: var(--surface-haute);
       }
+      /* Les deux groupes de la barre : MODES (toujours là sous l'outil de
+         sélection) et ACTIONS (seulement avec une sélection vivante). Leur
+         affichage est piloté en JS ; ici on ne décrit que la mise en page. */
+      #sel-modes,
+      #sel-actions {
+        display: flex;
+        gap: 6px;
+      }
+      #sel-modes button {
+        padding: 6px 10px;
+      }
+      /* L'état ACTIF du mode passe par la classe et par cette règle — jamais
+         par du style écrit à la main sur l'élément (leçon n°83 : un `cssText`
+         posé à la construction bat toute la feuille, et l'indicateur reste
+         invisible en silence). */
+      #sel-modes button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      #selection-bar .sel-sep {
+        width: 1px;
+        align-self: stretch;
+        background: var(--bord);
+        margin: 0 2px;
+      }
 
       /* ————— Divers ————— */
       #hint {
@@ -1776,18 +1801,36 @@
     <!-- Barre de sélection (3C) : visible quand un lasso est validé — le
          « Copy & Paste » de la barre de sélection Procreate. -->
     <div id="selection-bar">
-      <button id="btn-sel-copier" title="Copier la sélection vers un nouveau calque (⌘C)">
-        Copier → calque
-      </button>
-      <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
-        Couper → calque
-      </button>
-      <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
-      <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
-      <button id="btn-sel-reset" title="Réinitialiser la sélection (annuler les transformations)">
-        Réinitialiser
-      </button>
-      <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
+      <!-- MODES (vague 6, T4) : les onglets de Procreate. Visibles dès que
+           l'outil de sélection est actif — on choisit son mode AVANT de
+           sélectionner, pas après. La liste est ouverte : « Automatic »
+           s'ajoutera en T6 sans toucher au reste. -->
+      <div id="sel-modes">
+        <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée">Lasso</button>
+        <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
+          Rectangle
+        </button>
+        <button id="btn-sel-mode-ellipse" title="Ellipse — ⇧ cercle, ⌥ depuis le centre">
+          Ellipse
+        </button>
+      </div>
+      <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un
+           bouton qui n'a rien sur quoi agir est un bouton qui ment. -->
+      <div id="sel-actions">
+        <span class="sel-sep"></span>
+        <button id="btn-sel-copier" title="Copier la sélection vers un nouveau calque (⌘C)">
+          Copier → calque
+        </button>
+        <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
+          Couper → calque
+        </button>
+        <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
+        <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
+        <button id="btn-sel-reset" title="Réinitialiser la sélection (annuler les transformations)">
+          Réinitialiser
+        </button>
+        <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
+      </div>
     </div>
     <div id="hint">
       pincer / ctrl+molette : zoom &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp;
@@ -1842,6 +1885,14 @@
         <section>
           <h3>Sélection</h3>
           <dl>
+            <dt>clic</dt>
+            <dd>Prendre le trait visé (le dessus de la pile)</dd>
+            <dt>⌘ + clic</dt>
+            <dd>Le trait de DESSOUS (re-cliquer : encore dessous)</dd>
+            <dt>⇧ pendant un rectangle / une ellipse</dt>
+            <dd>Carré · cercle parfait</dd>
+            <dt>⌥ pendant un rectangle / une ellipse</dt>
+            <dd>Tracer depuis le CENTRE (à presser après le posé)</dd>
             <dt>← ↑ → ↓</dt>
             <dd>Déplacer d'1 pixel écran</dd>
             <dt>⇧ + flèche</dt>

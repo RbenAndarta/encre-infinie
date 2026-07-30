@@ -32,7 +32,7 @@ import { generateSeed } from './seed'
 import { TileField } from './tiles'
 import { LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
-import { Tools, togglePopover, type ShellHooks } from './tools'
+import { Tools, togglePopover, type ShellHooks, type ToolKind, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
   debutTrace,
@@ -500,6 +500,28 @@ function layoutStroke(s: StrokeRec): void {
 }
 
 const selected = new Set<StrokeRec>()
+/**
+ * PILE SOUS LE CURSEUR (vague 6, T3) — mémo du « Select Behind » : le point
+ * MONDE du dernier clic-sélection et le RANG qui y a été servi. Un ⌘clic au
+ * même point descend d'un cran, un clic simple ailleurs repart du dessus.
+ *
+ * Mémorisé en MONDE et non en px écran : entre deux clics la caméra peut avoir
+ * pané ou zoomé, et « le même point » n'a de sens que dans le référentiel du
+ * document (leçons n°46/57 — une sonde se re-dérive du monde, jamais de px
+ * écran mémorisés). Le rang seul ne suffirait pas : la pile est RECALCULÉE à
+ * chaque clic et le rang y est ramené modulo son effectif, si bien qu'un trait
+ * supprimé entre deux clics fait tourner le cycle au lieu de le casser.
+ *
+ * Déclaré ICI, au-dessus de `tools.install`, parce que `clearSelection` le
+ * remet à `null` — c'est le couloir de la leçon n°11 (trois récidives).
+ */
+let pileClic: { wx: number; wy: number; rang: number } | null = null
+/** Tolérance de visée du CLIC, en px ÉCRAN — la même que la marge « intérieur
+ * de la sélection » du déplacement, pour que viser veuille dire la même chose
+ * partout. `strokeHitAt` y ajoute la demi-épaisseur du trait : on attrape donc
+ * un gros trait sur toute sa largeur, et un trait fin sans avoir à être au
+ * pixel. Elle sert aussi de rayon au « même point » du cycle ci-dessus. */
+const CLICK_TOL_PX = 8
 /** ÉTAT COMPLET du déplacement d'une sélection, regroupé ICI et non avec le
  * reste du lasso : `clearSelection` le remet à zéro et il est appelé dès
  * `tools.install()`, bien avant que le module atteigne la section lasso.
@@ -1344,7 +1366,13 @@ function updateEraserCursor(x: number, y: number): void {
 // tools.install (qui déclenche clearSelection → syncSelectionBar) :
 // l'ordre d'initialisation des modules à effets, leçon n°11.
 const selBar = document.getElementById('selection-bar') as HTMLDivElement
+/** Les ACTIONS de la barre (copier, retourner, supprimer…) : elles n'ont de
+ * sens qu'avec une sélection vivante, alors que les onglets de MODE (T4)
+ * doivent être là AVANT qu'on sélectionne quoi que ce soit — on choisit sa
+ * géométrie puis on trace, jamais l'inverse. Deux visibilités, deux mémos. */
+const selActions = document.getElementById('sel-actions') as HTMLDivElement
 let selBarShown = false
+let selActionsShown = true
 /** Y a-t-il une sélection VIVANTE ? Depuis la découpe différée, un trait à
  * cheval est représenté par sa découpe EN ATTENTE et non par une entrée de
  * `selected` (le parent entier n'est pas sélectionné, seuls ses tronçons
@@ -1353,10 +1381,20 @@ function hasSelection(): boolean {
   return selected.size > 0 || pendingSplits.size > 0
 }
 function syncSelectionBar(): void {
-  const want = hasSelection()
-  if (want === selBarShown) return
-  selBarShown = want
-  selBar.style.display = want ? 'flex' : 'none'
+  const sel = hasSelection()
+  // La barre vit sous l'OUTIL de sélection (pour ses onglets de mode) ou avec
+  // une sélection (pour ses actions). Appelée aussi au changement d'outil —
+  // sinon la barre n'apparaîtrait qu'à la première sélection, c'est-à-dire trop
+  // tard pour choisir le mode qui la produit.
+  const want = sel || estOutilSelection(tools.tool)
+  if (want !== selBarShown) {
+    selBarShown = want
+    selBar.style.display = want ? 'flex' : 'none'
+  }
+  if (sel !== selActionsShown) {
+    selActionsShown = sel
+    selActions.style.display = sel ? 'flex' : 'none'
+  }
 }
 
 /**
@@ -1431,7 +1469,12 @@ const shellHooks: ShellHooks = {
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)
-  if (tools.tool !== 'lasso') clearSelection()
+  if (!estOutilSelection(tools.tool)) clearSelection()
+  // La barre de sélection suit l'OUTIL depuis la T4 (ses onglets de mode
+  // existent sans sélection) : `clearSelection` ne la synchronise donc plus
+  // dans tous les cas — passer d'une brosse au lasso n'efface rien et
+  // n'appelait plus personne. Appel inconditionnel, mémoïsé côté fonction.
+  syncSelectionBar()
 }, shellHooks)
 // Ensemencement de l'indicateur : l'état initial du verrou a UNE source (cette
 // variable), pas deux. Si quelqu'un la met un jour à `true`, le bouton suivra
@@ -2160,6 +2203,113 @@ function eraseAt(px: number, py: number): void {
 // --- lasso : sélection / déplacement / suppression ---
 let lassoActive = false
 let lassoPts: number[] = []
+/** ⌘ (ou Ctrl) tenu au POSÉ du geste de sélection : si le relâché s'avère être
+ * un CLIC, il descendra d'un cran dans la pile au lieu d'en prendre le dessus
+ * (Select Behind, T3). Latché au posé et relu au relâché : une SEULE lecture du
+ * modificateur pour les deux décisions qu'il commande (sauter la boîte de
+ * transform ici, descendre là-bas) — deux lectures à deux instants feraient
+ * deux vérités, et ⌘ relâché en cours de clic suffirait à les faire diverger.
+ * Réécrit — vrai comme faux — à CHAQUE posé de la branche de sélection, donc il
+ * ne peut pas rester armé, et il n'est lu que sous `lassoActive`, que les deux
+ * sorties du geste éteignent (`pointerup`, `abortGestures`). */
+let lassoBehind = false
+/** Mode LATCHÉ au posé (T4), pour la même raison que `lassoBehind` : un geste
+ * garde la géométrie qu'il avait au départ, même si un onglet est tapé en cours
+ * de route (deux doigts). Un seul mode par geste, lu une seule fois. */
+let lassoMode: SelMode = 'lasso'
+/** ANCRE du geste de sélection et dernier point vu, en px ÉCRAN. L'ancre sert
+ * au CLIC dans les DEUX modes (`lassoPts[0]` ne convient plus : sous marquee il
+ * contient un COIN du polygone, qui s'éloigne de la main dès qu'⌥ ancre au
+ * centre). Le dernier point ne sert qu'au marquee, dont le « a-t-on bougé ? »
+ * se lit sur la DIAGONALE — un rectangle n'est pas un chemin parcouru. */
+let lassoDownX = 0
+let lassoDownY = 0
+let lassoLastX = 0
+let lassoLastY = 0
+
+/**
+ * Écart maximal toléré entre la corde du polygone et l'arc de l'ellipse, en px
+ * ÉCRAN. Un demi-pixel : sous le pixel d'affichage, donc sous le rayon de la
+ * plus fine brosse (1 px de diamètre) — la frontière ne peut ni prendre ni
+ * laisser une encre que l'œil placerait de l'autre côté.
+ */
+const MARQUEE_ERR_PX = 0.5
+/**
+ * Nombre de côtés du polygone qui APPROXIME l'ellipse. Une ellipse n'existe pas
+ * dans ce moteur : une sélection EST un polygone (règle non nulle, `pointInPoly`),
+ * donc la question n'est pas l'esthétique du tracé mais l'erreur de la corde,
+ * e ≈ R·π²/(2n²) — d'où n ≥ π·√(R / 2e), borné à [24, 128].
+ *
+ * Le plafond de 128 tient l'erreur sous 0,5 px jusqu'à R = 1 660 px écran, soit
+ * davantage que la diagonale d'une fenêtre : il ne mord donc JAMAIS dans le
+ * domaine réel des gestes (un marquee est borné par la fenêtre). Il n'est là
+ * que pour borner le coût si un jour la vue s'agrandit — pas pour arbitrer une
+ * qualité, ce qui serait un refus déguisé (leçon n°48).
+ */
+function ellipseSegments(rayonEcran: number): number {
+  const n = Math.ceil(Math.PI * Math.sqrt(Math.max(rayonEcran, 1) / (2 * MARQUEE_ERR_PX)))
+  return Math.min(128, Math.max(24, n))
+}
+
+/** Tampon du polygone de marquee : réécrit EN PLACE à chaque mouvement (jusqu'à
+ * 120/s), jamais recréé — `lassoPts` le RÉFÉRENCE le temps du geste, et tous
+ * ses lecteurs (`selectByLasso`, `selectionCandidates`, `polyToStrokeLocal`) en
+ * font leur propre copie ou le lisent sur place, sans jamais le retenir. */
+const marqueeBuf: number[] = []
+
+/**
+ * RECTANGLE et ELLIPSE → un POLYGONE en px écran (T4).
+ *
+ * C'est tout ce que les deux modes sont : aucune géométrie neuve n'entre dans
+ * le moteur de sélection. Le polygone repart dans `selectByLasso` TEL QUEL, et
+ * hérite donc sans une ligne de plus de la règle non nulle, de la découpe
+ * différée, du garde d'arc de la 2bis et de la teinte de la T1. Un second
+ * chemin « sélection par rectangle » aurait été un second endroit où corriger
+ * chacun de ces quatre acquis.
+ *
+ * `carre` (⇧) force le côté long sur les deux axes — carré parfait, cercle
+ * parfait — en gardant le SIGNE de chaque direction (on tire vers le haut à
+ * gauche comme vers le bas à droite). `centre` (⌥) fait de l'ancre le CENTRE au
+ * lieu du coin. Les deux se composent, dans cet ordre : on carre d'abord le
+ * vecteur, on l'étale ensuite de part et d'autre.
+ */
+function marqueePoly(
+  mode: SelMode,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  carre: boolean,
+  centre: boolean,
+): number[] {
+  let dx = x1 - x0
+  let dy = y1 - y0
+  if (carre) {
+    const m = Math.max(Math.abs(dx), Math.abs(dy))
+    dx = dx < 0 ? -m : m
+    dy = dy < 0 ? -m : m
+  }
+  const ax = centre ? x0 - dx : x0
+  const ay = centre ? y0 - dy : y0
+  const bx = x0 + dx
+  const by = y0 + dy
+  const p = marqueeBuf
+  p.length = 0
+  if (mode !== 'ellipse') {
+    p.push(ax, ay, bx, ay, bx, by, ax, by)
+    return p
+  }
+  const cx = (ax + bx) / 2
+  const cy = (ay + by) / 2
+  const rx = Math.abs(bx - ax) / 2
+  const ry = Math.abs(by - ay) / 2
+  const n = ellipseSegments(Math.max(rx, ry))
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2
+    p.push(cx + rx * Math.cos(t), cy + ry * Math.sin(t))
+  }
+  return p
+}
 // L'état du déplacement (movingSel, moveIds, moveLastX/Y, moveTotalX/Y) est
 // déclaré d'un bloc en tête de module — TDZ, leçon n°11.
 
@@ -2667,6 +2817,110 @@ function selectByLasso(poly: number[]): void {
   syncSelectionBar()
 }
 
+/**
+ * CLIC = ce trait, sélectionné ENTIER (vague 6, T3 — démerge du commit
+ * `edac9ea` de la branche `outil-cutter`, que Reda a testé et validé le
+ * 2026-07-27, reporté ici sur la base d'aujourd'hui : la teinte de la tranche 1
+ * a remplacé l'éclair de 600 ms, et la sélection passe par `tintSelected`, le
+ * chemin UNIQUE du lasso — jamais par une seconde façon de sélectionner).
+ *
+ * C'est ce qui rend un morceau MANIPULABLE après une découpe : la coupe ne
+ * sélectionne rien d'office — elle ne peut pas deviner lequel des deux côtés on
+ * veut — donc c'est le clic qui désigne, et la boîte de transformation (3E)
+ * apparaît sur ce seul trait : déplacer, tourner, mettre à l'échelle, supprimer.
+ *
+ * EMPILEMENT par `order`, jamais par `id` : les deux ne sont plus synonymes
+ * depuis moteur-ordre, et les morceaux d'une découpe PARTAGENT l'`order` du
+ * parent (leçon n°61) — l'`id` ne départage que les ex æquo, dans le même sens
+ * (le plus récent devant). `eraseAt` compare encore des ids : c'est un défaut de
+ * la gomme, relevé et laissé hors de ce diff.
+ *
+ * SELECT BEHIND (`behind`) : chaque ⌘clic au MÊME point descend d'un cran et
+ * boucle au bout. Une pile de traits qui se recouvrent est invisible par
+ * construction, donc elle se DIT — un toast « n/N » à chaque cran, y compris
+ * quand il n'y a rien dessous. Sans lui, descendre dans une pile serait un état
+ * qu'on ne peut ni voir ni quitter, ce que la règle UX de Reda interdit.
+ *
+ * Les bandes de GOMME sont exclues : on ne clique pas ce qu'on ne voit pas.
+ * Elles restent prises par le lasso (leçon n°53), qui désigne une RÉGION et non
+ * un objet.
+ *
+ * Le hit-test fin est `strokeHitAt` — le MÊME que la gomme au trait, pas une
+ * seconde vérité de visée : distance à la polyligne enregistrée (donc à la
+ * ligne centrale BAKÉE pour un morceau découpé, leçon n°59) contre la
+ * demi-épaisseur de brosse plus la tolérance. Cette demi-épaisseur est le rayon
+ * NOMINAL et non le rayon baké point par point : l'écart ne joue que dans les
+ * fuseaux d'extrémité, et il joue du côté indulgent (on attrape un peu plus que
+ * l'encre visible). Le rayon exact par point coûterait un `bakeRadius` — une
+ * reconstruction de profil et une allocation — PAR CANDIDAT, sur un chemin de
+ * geste, pour gagner quelques pixels de visée.
+ */
+function selectAt(px: number, py: number, behind: boolean): void {
+  const [wx, wy] = camera.screenToWorld(px, py)
+  const rw = CLICK_TOL_PX / camera.zoom
+  // Le rang VOULU se lit AVANT `clearSelection`, qui remet le mémo à null. Les
+  // deux membres de la comparaison sont en MONDE (`rw` = px écran / zoom).
+  const memePoint =
+    pileClic !== null && Math.abs(pileClic.wx - wx) <= rw && Math.abs(pileClic.wy - wy) <= rw
+  const rangVoulu = behind && memePoint ? pileClic!.rang + 1 : 0
+  clearSelection()
+  /** Touché, mais hors du groupe de sélection : sans ce relevé, cliquer un
+   * trait bien visible d'un autre calque ne ferait RIEN, sans un mot — le
+   * silence qui a coûté deux sessions au cutter (leçon n°64). */
+  let horsGroupe = false
+  const pile: StrokeRec[] = []
+  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+    const s = strokes[id]!
+    if (s.deleted || s.erase) return
+    // `alphaOf` couvre d'un seul test les quatre façons d'être invisible : œil
+    // fermé, masqué par un Solo, opacité nulle, base masquée d'un calque écrêté.
+    if (stack.alphaOf(s.layerId) <= 0) return
+    if (!strokeHitAt(s, wx, wy, rw)) return
+    if (!stack.inSelectionGroup(s.layerId)) {
+      horsGroupe = true
+      return
+    }
+    pile.push(s)
+  })
+  if (pile.length === 0) {
+    // Clic dans le VIDE = désélection (comportement Procreate) — déjà faite par
+    // le `clearSelection` ci-dessus. On le DIT quand même : un clic qui ne
+    // change rien à l'écran est indiscernable d'un clic qui n'est jamais arrivé
+    // (leçon n°64), et c'est justement le cas où la visée a manqué de trois px.
+    toast(
+      horsGroupe
+        ? 'Ce trait est sur un autre calque — sélectionnez son calque pour le prendre'
+        : 'Rien ici — sélection vidée',
+    )
+    return
+  }
+  // Le DESSUS de la pile en tête. Tri sur une poignée de candidats (ce qui
+  // passe sous une tolérance de 8 px écran), au relâché d'un geste : jamais par
+  // frame, jamais pendant le tracé.
+  pile.sort((a, b) => b.order - a.order || b.id - a.id)
+  const rang = rangVoulu % pile.length
+  const s = pile[rang]!
+  pileClic = { wx, wy, rang }
+  tintSelected(s)
+  // Géométrie d'origine, pour le bouton « Réinitialiser » de la boîte de
+  // transformation — même contrat que `selectByLasso`, qui la pose aussi.
+  selOriginal.clear()
+  selOriginal.set(s.id, snapshotGeom(s))
+  syncSelectionBar()
+  camera.dirty = true
+  // La pile ne se dit qu'à qui la DEMANDE (⌘clic). L'annoncer à chaque clic
+  // simple ferait un toast sur presque tous les clics d'un dessin dense, pour
+  // un résultat que rien ne rend surprenant : le clic prend le dessus, et la
+  // teinte de la tranche 1 montre lequel c'est.
+  if (behind) {
+    toast(
+      pile.length > 1
+        ? `Trait ${rang + 1}/${pile.length} sous le curseur (⌘clic : celui de dessous)`
+        : 'Un seul trait ici',
+    )
+  }
+}
+
 /** Ajoute un trait à la sélection et le teinte (jamais une gomme : invisible
  * par nature, mais elle fait bien partie de la sélection — leçon n°53). */
 function tintSelected(s: StrokeRec): void {
@@ -3009,6 +3263,12 @@ function clearSelection(): void {
   }
   selected.clear()
   selOriginal.clear()
+  // Le cycle « Select Behind » meurt avec la sélection : Échap, changement
+  // d'outil, ⌘Z, clic dans le vide repartent tous du DESSUS de la pile. Sans
+  // cette ligne, un ⌘clic après un Échap reprendrait le cycle là où il en
+  // était — un état de geste qui survit à sa sortie (leçon n°49). C'est
+  // `selectAt` qui repose le mémo, APRÈS son propre appel à cette fonction.
+  pileClic = null
   selGfx.clear()
   selLassoWorld = null
   clearLassoGfx() // la frontière disparaît AVEC la sélection, pas une frame après
@@ -4042,6 +4302,20 @@ let shapeState:
  */
 window.addEventListener('pointerdown', endNudge, true)
 
+/**
+ * Les outils qui DÉSIGNENT au lieu de peindre. Un seul aujourd'hui ; la lame de
+ * la tranche 20 en sera un second, et c'est pour elle que la question est posée
+ * par une fonction plutôt que par une comparaison littérale : ce qui vaut pour
+ * un outil de sélection (la boîte de transform répond, la sélection survit au
+ * changement d'outil) doit valoir pour TOUS, sans quoi l'on rejoue le mur n°11.
+ * Deux appelants, et pas un de plus : le posé du canvas et le rappel de
+ * `tools.install`. Déclaration de fonction — donc hissée, donc lisible depuis
+ * `install` qui s'exécute au milieu du module (leçon n°11).
+ */
+function estOutilSelection(t: ToolKind): boolean {
+  return t === 'lasso'
+}
+
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
 
@@ -4136,7 +4410,29 @@ surface.addEventListener('pointerdown', (e) => {
     eraseAt(e.clientX, e.clientY)
     return
   }
-  if (tools.tool === 'lasso') {
+  /**
+   * ORDRE DES BRANCHES DE CE HANDLER (T3) — il est écrit ici, à l'endroit même,
+   * parce que c'est l'ordre qui FAIT le comportement, et qu'il s'est déjà payé
+   * une fois (mur n°11 du plan de vague) :
+   *
+   * 1. **pipette** (⌥ ou armée) — plus haut : elle termine le geste, rien ne
+   *    suit ;
+   * 2. **pointeur étranger** — plus haut : un second doigt ne vole aucun geste ;
+   * 3. **gomme au TRAIT** — juste au-dessus : outil dédié, sans sélection ;
+   * 4. **outils de SÉLECTION** (ci-dessous, `estOutilSelection`) : la boîte de
+   *    transform y capte ses poignées d'ABORD, quel que soit l'outil de
+   *    sélection actif. C'est le point qu'ouvre cette tranche : le hit-test de
+   *    la boîte vivait dans la seule branche du lasso, si bien qu'un outil de
+   *    sélection ajouté à côté (la lame de la tranche 20) obligeait à CHANGER
+   *    D'OUTIL pour manipuler ce qu'il venait de produire. Sous-ordre interne :
+   *    poignée → intérieur (déplacement) → tracé (lasso) / clic (T3) ;
+   * 5. **brosses et gomme pixel** (dessous) : aucun hit-test, aucune requête
+   *    d'index, rien de ce qui précède ne s'exécute pour elles. Dessiner reste
+   *    dessiner — c'est le premier interdit du chemin pointeur→pixel, et c'est
+   *    la raison pour laquelle la boîte de transform est montée dans la branche
+   *    de sélection et non en tête du handler.
+   */
+  if (estOutilSelection(tools.tool)) {
     // (La garde « un second pointeur ne prend pas la main » était ICI depuis la
     // leçon n°55 — un stylet posé pendant qu'un doigt glisse réaffectait le
     // propriétaire, remettait à zéro `moveTotal*`/`moveIds`, et le pas `move`
@@ -4153,7 +4449,12 @@ surface.addEventListener('pointerdown', (e) => {
     // Propriétaire du geste (multi-touch) : posé pour les DEUX branches
     // ci-dessous, poignée comme déplacement.
     gesturePointer = e.pointerId
-    const b = selectionBBoxWorld()
+    lassoBehind = e.metaKey || e.ctrlKey
+    // ⌘ = « Select Behind » : le clic vise la PILE, pas la boîte. Sans ce
+    // court-circuit le cycle serait injouable — le second ⌘clic tombe forcément
+    // DANS la boîte du trait que le premier vient de sélectionner, donc dans la
+    // branche « intérieur = déplacement », qui ne sélectionne rien.
+    const b = lassoBehind ? null : selectionBBoxWorld()
     if (b) {
       // Poignée de transformation (échelle/rotation) AVANT le test « intérieur
       // = déplacement » (leçon : ordre du hit-test, plan §6).
@@ -4185,7 +4486,18 @@ surface.addEventListener('pointerdown', (e) => {
       }
       clearSelection()
     }
+    // Ni poignée ni intérieur : le geste est un TRACÉ de frontière — ou un CLIC,
+    // ce que seul le relâché saura dire (`handlePointerUp`, arbitrage par la
+    // longueur parcourue). Pas de sous-test d'outil ici : `estOutilSelection`
+    // ne rend vrai que pour le lasso aujourd'hui, et un second test serait un
+    // chemin jamais exercé (leçon n°58). C'est ici que la lame de la tranche 20
+    // posera le sien, en même temps que son entrée dans `estOutilSelection`.
     lassoActive = true
+    lassoMode = tools.selMode
+    lassoDownX = e.clientX
+    lassoDownY = e.clientY
+    lassoLastX = e.clientX
+    lassoLastY = e.clientY
     lassoPts = [e.clientX, e.clientY]
     return
   }
@@ -4371,9 +4683,24 @@ surface.addEventListener('pointermove', (e) => {
     return
   }
   if (lassoActive) {
-    lassoPts.push(e.clientX, e.clientY)
+    if (lassoMode === 'lasso') {
+      lassoPts.push(e.clientX, e.clientY)
+    } else {
+      // MARQUEE (T4) : le polygone se REFAIT depuis l'ancre à chaque mouvement
+      // — il n'accumule pas le chemin de la main. ⇧ et ⌥ sont lus sur
+      // l'ÉVÉNEMENT, donc ils s'appliquent et se retirent en cours de geste,
+      // comme dans Procreate. (⌥ ne peut pas être tenu AU POSÉ : alt+clic est
+      // la pipette depuis l'étape 4 — divergence assumée, cf. tests-vague6.)
+      lassoLastX = e.clientX
+      lassoLastY = e.clientY
+      lassoPts = marqueePoly(lassoMode, lassoDownX, lassoDownY, e.clientX, e.clientY, e.shiftKey, e.altKey)
+    }
     clearLassoGfx()
-    if (lassoPts.length >= 4) lassoGfx.poly(lassoPts, false).stroke({ color: 0x2662d9, width: 1.5 })
+    // Marquee = contour FERMÉ (c'est déjà la frontière définitive) ; lasso =
+    // polyligne ouverte qui suit la pointe, refermée seulement au relâché.
+    if (lassoPts.length >= 4) {
+      lassoGfx.poly(lassoPts, lassoMode !== 'lasso').stroke({ color: 0x2662d9, width: 1.5 })
+    }
     return
   }
   if (!drawing) return
@@ -4652,7 +4979,25 @@ function handlePointerUp(e: PointerEvent): void {
   if (lassoActive) {
     lassoActive = false
     clearLassoGfx()
-    if (lassoPts.length >= 6) selectByLasso(lassoPts)
+    // CLIC ou TRACÉ ? Même seuil que partout ailleurs (déplacement, poignées,
+    // gomme au trait), mesuré dans la grandeur propre à chaque geste :
+    // - LASSO : la LONGUEUR PARCOURUE, pas le nombre de points. Un « clic » au
+    //   stylet à 120 Hz produit facilement six points de tremblement, qui
+    //   faisaient jusqu'ici un micro-lasso ne sélectionnant rien — un geste qui
+    //   ne fait rien, sans un mot, sur l'outil dont T3 est le prérequis ;
+    // - MARQUEE : la DIAGONALE ancre → dernier point. Un rectangle n'est pas un
+    //   chemin parcouru : son périmètre vaut déjà 8 px pour un tremblement de
+    //   2 px, ce qui déclarerait « tracé » tous les clics du mode.
+    let bouge = 0
+    if (lassoMode === 'lasso') {
+      for (let i = 2; i < lassoPts.length; i += 2) {
+        bouge += Math.hypot(lassoPts[i]! - lassoPts[i - 2]!, lassoPts[i + 1]! - lassoPts[i - 1]!)
+      }
+    } else {
+      bouge = Math.hypot(lassoLastX - lassoDownX, lassoLastY - lassoDownY)
+    }
+    if (bouge > DRAG_EPS_PX && lassoPts.length >= 6) selectByLasso(lassoPts)
+    else selectAt(lassoDownX, lassoDownY, lassoBehind)
     lassoPts = []
     return
   }

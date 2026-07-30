@@ -68,6 +68,27 @@ import type { BrushKind } from './types'
 
 export type ToolKind = BrushKind | 'eraser' | 'lasso'
 
+/**
+ * MODE DE SÉLECTION (vague 6, T4) — la géométrie que dessine l'outil de
+ * sélection, pas un outil de plus : les trois produisent un POLYGONE en px
+ * écran et repartent dans le MÊME chemin (`selectByLasso`), donc ils héritent
+ * sans rien payer de la règle non nulle, de la découpe différée, du garde d'arc
+ * et de la teinte. `'auto'` (baguette, T6) s'ajoutera ici et nulle part
+ * ailleurs — c'est pour ça que la liste est une donnée et que le libellé y est
+ * attaché : un mode neuf ne doit pas obliger à retrouver trois `switch`.
+ */
+export type SelMode = 'lasso' | 'rect' | 'ellipse'
+export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
+  { id: 'lasso', libelle: 'Lasso' },
+  { id: 'rect', libelle: 'Rectangle' },
+  { id: 'ellipse', libelle: 'Ellipse' },
+]
+/** Clef de persistance du mode de sélection (relecture DÉFENSIVE : tout ce qui
+ * n'appartient pas à `SEL_MODES` retombe sur le lasso — un stockage écrit par
+ * une version future, ou trafiqué, ne doit pas laisser l'outil dans un mode que
+ * l'interface ne sait pas montrer). */
+const LS_SELMODE = 'encre-selmode-v1'
+
 interface BrushDef {
   label: string
   title: string
@@ -498,6 +519,9 @@ export class Tools {
   /** Gomme : « pixel » (efface au passage, façon Procreate) ou « trait »
    * (retire le trait entier — le mode vectoriel historique). */
   eraserMode: 'pixel' | 'stroke' = 'pixel'
+  /** Mode de l'outil de sélection (T4) — lu par `main.ts` au POSÉ du geste, qui
+   * le latche pour toute sa durée. Persisté (cf. `LS_SELMODE`). */
+  selMode: SelMode = 'lasso'
 
   private lastBrush: BrushKind = 'pen'
   private brushButtons = new Map<BrushKind, HTMLButtonElement>()
@@ -505,6 +529,7 @@ export class Tools {
   private topEraser!: HTMLButtonElement
   private topSelect!: HTMLButtonElement
   private topTransform!: HTMLButtonElement
+  private selModeButtons = new Map<SelMode, HTMLButtonElement>()
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
   private streamlineSlider!: HTMLInputElement
@@ -655,6 +680,7 @@ export class Tools {
     // le premier `refreshControls` recopie le modèle dans le DOM.
     this.loadTaper()
     this.loadPresets()
+    this.loadSelMode()
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -682,6 +708,20 @@ export class Tools {
     })
     press(this.topSelect, () => this.select('lasso', onChange))
     press(this.topTransform, () => this.select('lasso', onChange))
+
+    // ——— onglets de MODE de sélection (T4) : dérivés de `SEL_MODES`, jamais
+    // réénumérés ici (leçon n°79 — une liste tenue à la main est un oubli en
+    // attente). Un mode dont le bouton manque au DOM est SIGNALÉ : silencieux,
+    // il donnerait un onglet qui n'existe pas et un mode injoignable. ———
+    for (const m of SEL_MODES) {
+      const b = document.getElementById(`btn-sel-mode-${m.id}`) as HTMLButtonElement | null
+      if (b === null) {
+        console.warn(`[encre] mode de sélection « ${m.id} » sans bouton dans le DOM`)
+        continue
+      }
+      this.selModeButtons.set(m.id, b)
+      press(b, () => this.setSelMode(m.id))
+    }
     press(document.getElementById('btn-calques')!, () => togglePopover('calques'))
     press(document.getElementById('btn-couleur')!, () => togglePopover('palette'))
 
@@ -2100,6 +2140,41 @@ export class Tools {
     this.changed()
   }
 
+  /** SEUL écrivain du mode de sélection (T4) : les trois onglets et la
+   * relecture du stockage passent par ici, donc l'indicateur ne peut pas
+   * diverger du modèle. Écriture disque IMMÉDIATE — un onglet se tape, il ne se
+   * glisse pas : il n'y a pas de rafale d'événements à amortir comme sur un
+   * curseur (cf. `flushTaper`). */
+  setSelMode(mode: SelMode): void {
+    this.selMode = mode
+    this.saveSelMode()
+    this.refreshControls()
+    this.changed()
+  }
+
+  private saveSelMode(): void {
+    try {
+      localStorage.setItem(LS_SELMODE, this.selMode)
+    } catch {
+      // navigation privée, quota : le mode vit le temps de la session
+    }
+  }
+
+  /** Relecture DÉFENSIVE : rien, une clef inconnue, une valeur d'une version
+   * future ou une chaîne trafiquée ⇒ lasso. Le mode par défaut est celui que
+   * Reda connaît depuis la 3E ; un stockage illisible ne doit pas changer le
+   * geste sous sa main sans que rien ne l'explique. */
+  private loadSelMode(): void {
+    try {
+      const brut = localStorage.getItem(LS_SELMODE)
+      if (brut === null) return
+      if (SEL_MODES.some((m) => m.id === brut)) this.selMode = brut as SelMode
+      else console.warn(`[encre] mode de sélection inconnu au stockage : « ${brut} » — lasso`)
+    } catch {
+      // stockage inaccessible : défaut
+    }
+  }
+
   /** REFLETS externes du même modèle (Brush Studio) : `refreshControls` les
    * appelle en fin de course. Un seul état, plusieurs reflets — jamais l'un qui
    * recopie l'autre. Appelé une fois à l'inscription pour partir juste. */
@@ -2137,6 +2212,9 @@ export class Tools {
   private refreshControls(): void {
     const kind = this.tool
     this.nameEl.textContent = NOMS[kind]
+    // Le mode de sélection SE VOIT (règle UX de Reda) — et il se voit AU RENDU,
+    // par la classe et la feuille de style, jamais par un style en ligne.
+    for (const [id, b] of this.selModeButtons) b.classList.toggle('actif', id === this.selMode)
     // sidebar : reflète l'outil courant
     if (kind === 'eraser') {
       this.sideSize.min = '6'

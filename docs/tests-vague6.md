@@ -165,6 +165,145 @@
 > réelle et il est gratuit — mais la fermeture demandera de marquer les
 > frontières déjà coupées, pas de mieux régler un seuil.
 
+## Tranche 3 — Un CLIC prend le trait visé (+ Select Behind)
+
+1. **LE NEUTRE.** Comme aux tranches précédentes, re-vérifié après ce diff : les
+   trois empreintes n'ont pas bougé d'un bit (`?seed=1` fd9235d8 / f752cbb1 /
+   7231 encre ; `?seed=8000` add7494 / 4283bb5f / 10589 ; `?seed=1&legacy=1`
+   fd9235d8 / 3fe1a57a / 7230), et **le geste de la 3E non plus** (départ
+   4 traits fffc5136 / 2143ffe5, lasso à cheval + déplacement → 6 traits
+   a855940e / 69084177, pixels au repos 60cad563 puis c479ac76, ⌘Z ×2 → retour
+   exact à fffc5136 / 2143ffe5).
+2. **Le clic prend le trait visé.** Outil sélection (`s`), clique franchement
+   sur un trait : il devient bleu (teinte de la T1) et sa boîte de transform
+   apparaît. Vise un trait FIN sans être au pixel près, puis un GROS trait sur
+   son bord : les deux doivent s'attraper. *Au banc : sur trois traits qui se
+   croisent au même point, le clic prend celui du DESSUS (`order` le plus haut),
+   teinte posée ; avant ce diff, le même clic ne sélectionnait rien du tout —
+   c'est la contre-preuve, mesurée des deux côtés du stash.*
+3. **⌘clic descend dans la pile (Select Behind).** Au même endroit, ⌘clique
+   plusieurs fois : à chaque fois c'est le trait juste dessous qui se prend, et
+   un toast dit où tu en es (« Trait 2/3 sous le curseur »). Au bout, ça
+   reboucle sur le dessus. **Un clic simple ailleurs repart du dessus.** *Au
+   banc : ids 3 → 2 → 1 → 3 → 2, avec les toasts 2/3, 3/3, 1/3, 2/3.*
+   **Est-ce que la boucle te paraît naturelle, ou attendrais-tu qu'elle
+   s'arrête en bas ?**
+4. **Clic dans le vide.** La sélection se vide et un toast le dit (« Rien ici —
+   sélection vidée »). C'est le geste Procreate de désélection.
+5. **La boîte répond tout de suite.** Après un clic-sélection, tire une poignée
+   d'échelle, tourne, déplace, ⌘Z. *Au banc : seule la géométrie du trait
+   sélectionné change, les deux autres restent bit-identiques, et ⌘Z rend
+   l'empreinte exacte d'avant.*
+6. **CE QUI NE DOIT PAS AVOIR CHANGÉ : dessiner reste dessiner.** Reprends une
+   brosse et trace PAR-DESSUS un trait existant : rien ne doit se sélectionner,
+   le trait se pose normalement. Idem à la gomme au trait : elle efface, elle ne
+   sélectionne pas. *Mesuré identique avant/après le diff — aucun hit-test n'a
+   été ajouté sur leur chemin.*
+7. **Un trait d'un AUTRE calque.** Clique un trait bien visible qui n'est pas
+   sur le calque actif : rien n'est pris, mais le refus se NOMME et donne sa
+   sortie (« sélectionnez son calque pour le prendre »). Rends son calque actif,
+   re-clique : il se prend.
+8. **Le seuil clic / tracé.** Un « clic » de la main n'est jamais immobile.
+   *Mesuré : jusqu'à 4,4 px de chemin parcouru c'est un CLIC (le trait du dessus
+   est pris) ; à 8,8 px c'est un tracé de lasso (qui, sur un si petit contour,
+   ne prend rien). Le seuil est `DRAG_EPS_PX` = 6 px écran, le même que le
+   déplacement, les poignées et la gomme au trait.* **Si des clics t'échappent
+   encore (stylet qui tremble), c'est ce chiffre qu'on monte.**
+
+> **Divergence assumée — un clic SIMPLE ne dit PAS qu'il y a une pile.** Le
+> toast « n/N » n'apparaît qu'au ⌘clic, celui qui demande à descendre. Sur un
+> dessin dense, presque tous les clics tomberaient sinon sur plusieurs traits et
+> chaque clic parlerait — du bruit sur un geste dont le résultat n'a rien de
+> surprenant (le dessus est pris, et la teinte montre lequel). Le raccourci
+> reste découvrable par l'aide (touche `?`). *Ce qu'on en fait :* si Reda dit
+> que la pile doit s'annoncer d'elle-même, une ligne de plus dans `selectAt`.
+
+> **Divergence assumée — la visée utilise la demi-épaisseur NOMINALE de la
+> brosse**, pas le rayon baké point par point. Le hit-test est `strokeHitAt`, le
+> MÊME que la gomme au trait : distance à la polyligne enregistrée + tolérance
+> de 8 px écran. L'écart avec le rayon réel ne joue que dans les fuseaux
+> d'extrémité, et il joue du côté indulgent (on attrape un peu plus que l'encre
+> visible). Le rayon exact par point coûterait un `bakeRadius` — reconstruction
+> de profil et allocation — PAR CANDIDAT, au relâché de chaque geste.
+
+> **À savoir pour la suite (T7) : ⌘ est pris.** Le Select Behind occupe ⌘clic.
+> Les booléens de sélection (Add / Remove / Intersect, tranche 7) devront donc
+> se répartir les modificateurs restants, ou ⌘ devra être arbitré entre les
+> deux usages. C'est une décision à prendre en tranche 7, pas un défaut d'ici.
+
+## Tranche 4 — Modes Rectangle et Ellipse (marquee)
+
+1. **LE NEUTRE.** Re-vérifié après ce diff : les trois empreintes et le geste de
+   la 3E sont inchangés, aux mêmes valeurs qu'au point 1 de la tranche 3.
+2. **Les trois onglets.** Prends l'outil sélection : la barre du bas apparaît
+   AVANT toute sélection, avec Lasso / Rectangle / Ellipse. Celui qui est actif
+   est en bleu plein. Les actions (Copier, Retourner, Supprimer…) n'apparaissent
+   qu'une fois quelque chose de sélectionné. *Mesuré au rendu : fond de l'onglet
+   actif `rgb(47,110,224)`, au repos `rgb(42,42,46)`.*
+3. **Le mode SURVIT au rechargement.** Choisis Ellipse, recharge la page :
+   toujours Ellipse. *Cinq cas au banc, dont deux de défense : une valeur
+   inconnue (un mode d'une version future) et un déchet retombent tous deux sur
+   le Lasso, en le disant dans la console.*
+4. **Rectangle, et ⇧ = carré parfait.** Tire un rectangle : le contour bleu suit
+   la pointe. Recommence en tenant ⇧ : c'est un carré, quelle que soit la
+   direction du glissement. *Mesuré à l'écran sur le MÊME glissement de
+   350 × 200 px : sans ⇧ le liseré fait 351 × 201, avec ⇧ il fait 351 × 351.*
+5. **Ellipse, et ⌥ = depuis le centre.** Tire une ellipse, puis presse ⌥ **en
+   cours de glissement** : la forme s'étale de part et d'autre du point de
+   départ. ⇧ et ⌥ se composent (cercle centré). *Mesuré : même glissement de
+   (400,400) à (500,470) → sans ⌥ un liseré de 101 × 71 posé sur le coin, avec ⌥
+   un liseré de 201 × 141 centré sur (400,400).*
+6. **Un marquee sélectionne comme le lasso équivalent.** Encadre deux traits au
+   Rectangle, note ce qui est pris ; refais le MÊME contour à la main au Lasso :
+   même résultat. *Au banc, à la lettre : ids {1, 2} et une découpe en attente
+   dans les deux cas. C'est la garantie que rien n'a été réécrit — un marquee
+   n'est qu'un polygone de plus dans le chemin de sélection existant.*
+7. **L'ellipse exclut bien les coins.** Un trait posé dans le coin d'un carré de
+   sélection est pris par le Rectangle et PAS par l'Ellipse de même cadre.
+8. **La découpe différée marche au marquee.** Encadre un trait À CHEVAL du bord
+   du rectangle : rien ne bouge dans le document au relâché (l'aperçu montre la
+   coupe) ; c'est le déplacement qui la rend réelle, et ⌘Z la défait. *Mesuré :
+   1 découpe en attente, document intact (5 traits), puis 6 traits après le
+   glissement, puis 5 après ⌘Z. Le garde d'arc de la 2bis est bien dans le
+   chemin (marges ×24 à ×41).*
+9. **Le clic reste un clic dans les trois modes.** En Rectangle comme en
+   Ellipse, un simple clic prend le trait visé (tranche 3) — le marquee ne
+   commence qu'au-delà du seuil de 6 px.
+10. **Sur ton canvas chargé.** Fais quelques marquees sur une zone dense : ça
+    doit rester aussi immédiat qu'un lasso. *Mesuré à `?seed=100000` : 0,021 ms
+    par mouvement pour un marquee contre 0,012 pour un lasso (le polygone se
+    refait à chaque mouvement au lieu de s'allonger), et au relâché 1,4 à 3,9 ms
+    selon l'ordre de passage — le rectangle et le lasso équivalent y prennent
+    EXACTEMENT la même chose, 37 traits et 32 découpes en attente. Un clic de
+    sélection sur ce même document coûte 0,1 ms de médiane, 0,9 ms au pire.*
+
+> **Divergence assumée — ⌥ ne peut pas être tenu AU POSÉ.** `⌥ + clic` est la
+> PIPETTE depuis l'étape 4, et ce geste-là est validé de longue date : un posé
+> avec ⌥ prélève une couleur et ne commence aucun marquee. « Depuis le centre »
+> s'obtient donc en pressant ⌥ **après** avoir commencé à tirer — ce qui marche,
+> se retire en cours de route, et se voit en direct. *Ce qu'on en fait :* si ça
+> gêne la main de Reda, l'arbitrage est entre déplacer la pipette sur un autre
+> modificateur et laisser le marquee sans ancre centrale au posé.
+
+> **Défaut PRÉ-EXISTANT constaté au passage — Échap n'annule pas un tracé EN
+> COURS.** Presser Échap pendant qu'on tire un lasso (ou un marquee) vide bien
+> la sélection précédente, mais le geste continue et le relâché sélectionne
+> quand même. *A/B au stash, sur le même geste : 1 trait sélectionné après le
+> relâché AVANT comme APRÈS ce diff* — c'est donc le comportement du lasso
+> depuis la 3E, pas une régression d'ici. Le marquee le rend seulement plus
+> visible (son contour, lui, disparaît puis revient au mouvement suivant). Sa
+> place est la **tranche 5**, qui doit de toute façon donner une sortie
+> explicite à un chemin de sélection en cours.
+
+> **Divergence assumée — une « ellipse » est un polygone.** Le moteur de
+> sélection ne connaît qu'une frontière polygonale (c'est ce qui donne
+> gratuitement la règle non nulle, la découpe différée et le garde d'arc). Le
+> contour est donc échantillonné en 24 à 128 côtés, choisis pour que l'écart
+> entre la corde et l'arc reste sous **0,5 px écran** — sous le pixel
+> d'affichage, donc sous le rayon de la plus fine brosse. Le plafond de 128
+> côtés tient cette borne jusqu'à un rayon de 1 660 px, plus que la diagonale de
+> la fenêtre : il ne mord jamais dans un geste réel.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :
