@@ -1806,7 +1806,12 @@
            sélectionner, pas après. La liste est ouverte : « Automatic »
            s'ajoutera en T6 sans toucher au reste. -->
       <div id="sel-modes">
-        <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée">Lasso</button>
+        <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)">
+          Lasso
+        </button>
+        <button id="btn-sel-mode-polygonal" title="Polygonal — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler">
+          Polygonal
+        </button>
         <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
           Rectangle
         </button>
@@ -1893,6 +1898,12 @@
             <dd>Carré · cercle parfait</dd>
             <dt>⌥ pendant un rectangle / une ellipse</dt>
             <dd>Tracer depuis le CENTRE (à presser après le posé)</dd>
+            <dt>repose la pointe sur le dernier nœud</dt>
+            <dd>Continuer un lasso qu'on vient de lever</dd>
+            <dt>mode Polygonal</dt>
+            <dd>Un tap = un sommet</dd>
+            <dt>⏎</dt>
+            <dd>Fermer le chemin de sélection (ou taper son premier nœud)</dd>
             <dt>← ↑ → ↓</dt>
             <dd>Déplacer d'1 pixel écran</dd>
             <dt>⇧ + flèche</dt>

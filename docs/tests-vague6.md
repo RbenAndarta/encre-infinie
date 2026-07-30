@@ -304,6 +304,83 @@
 > côtés tient cette borne jusqu'à un rayon de 1 660 px, plus que la diagonale de
 > la fenêtre : il ne mord jamais dans un geste réel.
 
+## Tranche 5 — Lever/reposer un lasso, et le mode Polygonal
+
+1. **LE NEUTRE.** Re-vérifié après ce diff : les trois empreintes n'ont pas
+   bougé (`?seed=1` fd9235d8 / f752cbb1 / 7231 ; `?seed=8000` add7494 /
+   4283bb5f / 10589 ; `?seed=1&legacy=1` fd9235d8 / 3fe1a57a / 7230), et le
+   geste de la 3E non plus (4 traits fffc5136 / 2143ffe5 → 6 traits a855940e /
+   69084177 → pixels 60cad563 puis c479ac76 → ⌘Z ×2 retour exact).
+2. **CE QUI NE DOIT PAS AVOIR CHANGÉ : le clic de la T3.** En mode Lasso, un tap
+   sur un trait le prend, un tap dans le vide désélectionne en le disant. Rien
+   de la tranche 5 ne s'y invite. *C'est la mesure qui a imposé le mode
+   Polygonal explicite : dans une première version, le chemin ouvert « engagé »
+   capturait les taps et le clic-sélection mourait après chaque clic dans le
+   vide. Le banc de la T3 l'a vu.*
+3. **Lever et reposer.** Trace un grand lasso, **lève la pointe en cours de
+   route**, repose-la **sur le petit rond bleu plein** (le dernier nœud) et
+   continue. Le tour se termine comme s'il n'avait jamais été interrompu.
+   *Au banc : le contour tracé en DEUX fois sélectionne exactement les mêmes
+   traits que le même contour tracé d'un seul geste.* **La tolérance du nœud
+   (15 px) tombe-t-elle où ta main la cherche ?**
+4. **Reposer AILLEURS repart de zéro.** Le chemin précédent est remplacé, il ne
+   se prolonge pas par un saut. *Mesuré : un second tracé à l'autre bout ne
+   sélectionne que ce qu'il entoure, jamais l'union des deux.*
+5. **Le mode POLYGONAL.** Choisis-le dans la barre. Tape quatre coins : à partir
+   du troisième la sélection apparaît, et le quadrilatère prend les mêmes traits
+   qu'un lasso tracé sur le même contour. En Polygonal, **un tap pose toujours
+   un sommet**, même sur de l'encre — c'est ce que le mode veut dire.
+6. **Fermer.** Deux façons, toutes deux à essayer : taper le **premier nœud**
+   (l'anneau se REMPLIT quand tu es assez près — l'anneau plein veut dire « ce
+   tap ferme ») ou presser **⏎**. Un message confirme, avec le nombre de traits.
+7. **Annuler.** **Échap** referme le chemin en attente ET annule un tracé en
+   cours. *Ce second point ferme un défaut pré-existant : jusqu'ici Échap
+   pendant qu'on tirait un lasso ne l'arrêtait pas, et le relâché sélectionnait
+   quand même (mesuré en A/B : 1 trait sélectionné avant, 0 après).*
+8. **Rien ne traîne, rien ne coûte.** Laisse un chemin ouvert et regarde le
+   canvas au repos : les deux nœuds restent, et c'est tout. *Mesuré : sur
+   60 frames caméra immobile, le chemin se redessine **zéro** fois ; dès que la
+   caméra bouge, 2 tracés par frame (contre-preuve). Un chemin ouvert ne mute
+   jamais le document : aucune découpe, aucun pas d'undo.*
+9. **La découpe différée traverse tout ça.** Reprends un lasso qui passe à
+   cheval d'un trait, puis déplace : la coupe a lieu à ce moment-là, et ⌘Z la
+   défait. *Mesuré : 2 découpes en attente au relâché, document intact
+   (5 traits), 8 traits après le déplacement, 5 après ⌘Z.*
+
+> **Divergence assumée — le Polygonal est un ONGLET, pas un régime deviné.**
+> Procreate range le polygonal dans son Freehand : chez lui un tap ne peut rien
+> désigner d'autre, puisqu'il n'a pas de sélection d'objet. Nous en avons une
+> depuis la T3, gatée, et les deux lectures d'un tap s'excluent. Le mécanisme,
+> lui, reste UN SEUL : même chemin, même fermeture, même indicateur, même
+> `appliquerChemin` — seul l'arbitrage du tap change, et il se lit dans la
+> barre. *Ce qu'on en fait :* si Reda préfère un tap qui pose un sommet sans
+> changer d'onglet, il faudra choisir lequel des deux gestes perd le tap.
+
+> **Divergence assumée — en Polygonal, la boîte de transform ne répond pas.**
+> Tant qu'un chemin est ouvert dans ce mode, toute la surface appartient au
+> chemin (sans quoi un sommet posé sur la boîte serait avalé par le
+> déplacement). On ferme (⏎) ou on revient au Lasso pour manipuler. C'est la
+> séparation de Procreate, où sélectionner et transformer sont deux outils.
+
+> **LA SEULE FENÊTRE OÙ UN CLIC QUI VIDAIT NE VIDE PLUS.** Depuis la T5, un
+> chemin reste ouvert après chaque tracé, et le posé ne vide donc plus la
+> sélection : c'est le RELÂCHÉ qui décide. Le résultat est le même qu'avant —
+> différé d'un événement, ce qu'aucun œil ne peut voir — **sauf à un endroit** :
+> un clic à moins de 15 px du **nœud de DÉPART** d'un chemin ouvert le FERME et
+> **garde** la sélection, au lieu de la vider. Ce n'est pas un effet de bord,
+> c'est la sémantique du tap de fermeture, et le toast l'annonce (« Sélection
+> fermée — N traits »). Partout ailleurs, y compris à 16 px de ce nœud, le clic
+> vide comme il l'a toujours fait. *À vérifier à la main :* clique juste à côté
+> du rond de départ après un lasso — la sélection doit tomber ; clique DANS le
+> rond (il se remplit quand tu y es) — elle doit rester.
+
+> **Ce que la tranche NE fait pas : le chemin ouvert ne survit pas à une
+> désélection.** Échap, un changement d'outil, un ⌘Z, une opération de calque le
+> referment — il vit par la même porte que la sélection (`clearSelection`), ce
+> qui est ce qui garantit qu'il n'y a pas d'état orphelin. Un chemin qu'on
+> voudrait garder à travers un undo demanderait une seconde vie et une seconde
+> sortie : ce n'est pas gratuit et ce n'est pas demandé.
+
 ## Ordre de passage conseillé
 
 <!-- À rédiger en fin de vague, une fois les tranches committées. Modèle :

@@ -77,9 +77,10 @@ export type ToolKind = BrushKind | 'eraser' | 'lasso'
  * ailleurs — c'est pour ça que la liste est une donnée et que le libellé y est
  * attaché : un mode neuf ne doit pas obliger à retrouver trois `switch`.
  */
-export type SelMode = 'lasso' | 'rect' | 'ellipse'
+export type SelMode = 'lasso' | 'polygonal' | 'rect' | 'ellipse'
 export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
   { id: 'lasso', libelle: 'Lasso' },
+  { id: 'polygonal', libelle: 'Polygonal' },
   { id: 'rect', libelle: 'Rectangle' },
   { id: 'ellipse', libelle: 'Ellipse' },
 ]

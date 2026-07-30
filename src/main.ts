@@ -522,6 +522,50 @@ let pileClic: { wx: number; wy: number; rang: number } | null = null
  * un gros trait sur toute sa largeur, et un trait fin sans avoir à être au
  * pixel. Elle sert aussi de rayon au « même point » du cycle ci-dessus. */
 const CLICK_TOL_PX = 8
+/**
+ * CHEMIN DE SÉLECTION OUVERT (vague 6, T5) — les sommets en px **MONDE**, et le
+ * régime des taps.
+ *
+ * En monde, et pas en px écran comme `lassoPts` : un chemin ouvert SURVIT au
+ * relâché, donc la caméra peut paner ou zoomer entre deux segments. Mémorisé à
+ * l'écran, il glisserait sur le dessin (leçons n°46/57 — une géométrie qui
+ * traverse deux gestes se re-dérive du monde). Le geste EN COURS, lui, reste en
+ * écran : c'est le contrat de `lassoPts` et il ne change pas.
+ *
+ * Un chemin ouvert ne MUTE RIEN : aucune découpe, aucun trait hors du champ,
+ * aucun pas d'historique. C'est une géométrie en attente, rien d'autre.
+ *
+ * CE QU'UN TAP VEUT DIRE dépend du MODE, et de rien d'autre — c'est la seule
+ * chose que « une suite de taps » et « un tracé repris » ne partagent pas. En
+ * mode **Polygonal** un tap pose un sommet ; en mode **Lasso** il reste le clic
+ * de la T3, qui désigne un trait. La première version de cette tranche faisait
+ * dépendre l'arbitrage d'un drapeau porté par le chemin (« engagé par
+ * l'utilisateur ») : le banc de la T3 a montré ce que ça coûtait — après un
+ * simple clic dans le vide, le clic-sélection ne fonctionnait plus jusqu'à
+ * Échap. Un onglet de plus, visible et persisté, retire l'ambiguïté au lieu de
+ * la cacher.
+ *
+ * Déclaré ICI, au-dessus de `tools.install`, parce que `clearSelection` le
+ * referme (leçon n°11).
+ */
+let chemin: number[] | null = null
+/** La pointe survole le nœud de DÉPART (cercle de fermeture allumé). Dérivé du
+ * survol, jamais persistant : il retombe avec le chemin. */
+let cheminPres = false
+/** SEUL écrivain du chemin, pour que son survol ne puisse pas lui survivre —
+ * un anneau allumé sur un chemin fermé serait un indicateur qui ment. */
+function setChemin(v: number[] | null): void {
+  chemin = v
+  cheminPres = false
+}
+/** Rayon dessiné d'un nœud de chemin, px écran. */
+const NODE_R = 7
+/** Tolérance pour ATTEINDRE un nœud (fermer sur le départ, reprendre sur le
+ * dernier) : le rayon de ce qu'on VOIT, plus la tolérance de visée du clic.
+ * L'affordance et le seuil sont donc le MÊME nombre — l'anneau s'allume
+ * exactement quand le tap fermerait, ce qui est la seule façon honnête de
+ * répondre à « est-ce que je suis assez près ? ». */
+const NODE_TOL_PX = NODE_R + CLICK_TOL_PX
 /** ÉTAT COMPLET du déplacement d'une sélection, regroupé ICI et non avec le
  * reste du lasso : `clearSelection` le remet à zéro et il est appelé dès
  * `tools.install()`, bien avant que le module atteigne la section lasso.
@@ -1341,7 +1385,16 @@ app.stage.addChild(selGfx, lassoGfx, eraserGfx)
  * (`pointerup`, `abortGestures`) repassent par `clearLassoGfx`.
  */
 let lassoDrawn: {
-  w: number[]
+  w: number[] | null
+  /** Le chemin ouvert (T5) fait partie du sujet mémorisé : il se dessine dans
+   * le MÊME `lassoGfx`, donc il doit entrer dans la clef — sinon poser un
+   * sommet ne redessinerait rien tant que la caméra ne bouge pas (un mémo
+   * d'invariance qui fige un état faux, leçon n°51). Comparé par IDENTITÉ, ce
+   * qui n'est sûr que parce qu'une extension alloue un tableau NEUF. */
+  ch: number[] | null
+  /** Le survol du nœud de fermeture change le rendu : il est dans la clef pour
+   * la même raison (un garde d'égalité porte sur TOUS les membres, n°85). */
+  pres: boolean
   x: number
   y: number
   zoom: number
@@ -2226,6 +2279,16 @@ let lassoDownX = 0
 let lassoDownY = 0
 let lassoLastX = 0
 let lassoLastY = 0
+/** Ce geste REPREND un chemin ouvert (T5) — latché au posé, comme le mode et le
+ * modificateur, et pour la même raison : une seule lecture pour toutes les
+ * décisions du geste. */
+let lassoReprise = false
+/** Nombre de coordonnées de `lassoPts` qui appartiennent au chemin DÉJÀ posé
+ * (0 hors reprise). Le seuil clic/tracé se mesure sur ce que la main vient de
+ * faire, pas sur ce qu'elle avait fait avant : sans cette borne, reposer la
+ * pointe sur le nœud et la relever aussitôt compterait des centaines de pixels
+ * de chemin ancien et ne serait jamais un tap. */
+let lassoBaseLen = 0
 
 /**
  * Écart maximal toléré entre la corde du polygone et l'arc de l'ellipse, en px
@@ -2688,6 +2751,14 @@ function selectByLasso(poly: number[]): void {
   clearSelection()
   // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
   // vient de l'effacer, et c'est ce geste-ci qui la définit.
+  //
+  // ⚠️ NE JAMAIS écrire `selLassoWorld = poly` (ni le tableau monde d'un
+  // appelant) : le mémo `lassoDrawn` compare cette référence par IDENTITÉ pour
+  // décider s'il a déjà tracé la frontière. Un tableau MUTÉ en place par
+  // l'appelant garderait la même identité, et la frontière resterait figée sur
+  // une géométrie qui a changé — un mémo d'invariance qui fige un état faux,
+  // exactement la leçon n°51. On COPIE, toujours, et chaque géométrie neuve
+  // arrive avec une identité neuve.
   {
     const w = new Array<number>(poly.length)
     for (let i = 0; i < poly.length; i += 2) {
@@ -2855,7 +2926,7 @@ function selectByLasso(poly: number[]): void {
  * reconstruction de profil et une allocation — PAR CANDIDAT, sur un chemin de
  * geste, pour gagner quelques pixels de visée.
  */
-function selectAt(px: number, py: number, behind: boolean): void {
+function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'hors' {
   const [wx, wy] = camera.screenToWorld(px, py)
   const rw = CLICK_TOL_PX / camera.zoom
   // Le rang VOULU se lit AVANT `clearSelection`, qui remet le mémo à null. Les
@@ -2883,16 +2954,17 @@ function selectAt(px: number, py: number, behind: boolean): void {
     pile.push(s)
   })
   if (pile.length === 0) {
-    // Clic dans le VIDE = désélection (comportement Procreate) — déjà faite par
-    // le `clearSelection` ci-dessus. On le DIT quand même : un clic qui ne
-    // change rien à l'écran est indiscernable d'un clic qui n'est jamais arrivé
-    // (leçon n°64), et c'est justement le cas où la visée a manqué de trois px.
-    toast(
-      horsGroupe
-        ? 'Ce trait est sur un autre calque — sélectionnez son calque pour le prendre'
-        : 'Rien ici — sélection vidée',
-    )
-    return
+    // Le refus de PORTÉE se nomme ici, avec sa sortie : il ne dépend que de ce
+    // que cette fonction a vu, et rien en aval ne peut le rattraper (leçon
+    // n°64). Le cas VIDE, lui, ne dit plus rien d'ici : depuis la T5, ce que
+    // « rien sous la pointe » veut dire dépend de l'appelant — désélectionner,
+    // ou ouvrir un chemin de sélection à cet endroit. Le message appartient
+    // donc à qui décide, pas à qui constate.
+    if (horsGroupe) {
+      toast('Ce trait est sur un autre calque — sélectionnez son calque pour le prendre')
+      return 'hors'
+    }
+    return 'vide'
   }
   // Le DESSUS de la pile en tête. Tri sur une poignée de candidats (ce qui
   // passe sous une tolérance de 8 px écran), au relâché d'un geste : jamais par
@@ -2919,6 +2991,114 @@ function selectAt(px: number, py: number, behind: boolean): void {
         : 'Un seul trait ici',
     )
   }
+  return 'pris'
+}
+
+// ————————————————— chemin de sélection OUVERT (T5) —————————————————
+
+/**
+ * Le chemin en px ÉCRAN, dans le repère de CETTE frame.
+ *
+ * Une conversion par usage, jamais un cache : entre deux gestes la caméra a pu
+ * bouger, et un tableau d'écran mémorisé serait faux dès le premier pan (c'est
+ * précisément pourquoi le chemin vit en monde). Appelée deux fois par geste au
+ * plus — à la reprise et à l'application —, jamais par frame.
+ */
+function cheminVersEcran(w: number[]): number[] {
+  const out = new Array<number>(w.length)
+  for (let i = 0; i < w.length; i += 2) {
+    out[i] = (w[i]! - camera.x) * camera.zoom + camera.viewW / 2
+    out[i + 1] = (w[i + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+  }
+  return out
+}
+
+/**
+ * Applique un chemin (sélection) et décide s'il RESTE ouvert.
+ *
+ * L'ORDRE est le mécanisme, pas un détail : `selectByLasso` commence par
+ * `clearSelection`, qui referme le chemin — on repose donc `chemin` APRÈS
+ * l'appel. C'est ce qui évite un drapeau « ne referme pas cette fois-ci »,
+ * c'est-à-dire une seconde vérité sur qui a le droit de nettoyer quoi.
+ *
+ * Sous trois sommets il n'y a pas de polygone : on ne sélectionne rien (et la
+ * sélection précédente tombe), mais le chemin, lui, vit — c'est l'état normal
+ * d'un polygonal à un ou deux taps.
+ *
+ * Le tableau `w` reçu est TOUJOURS neuf (jamais muté en place) : le mémo de
+ * tracé compare le chemin par identité, comme la frontière (cf. le garde de
+ * `selectByLasso`). Une extension alloue donc un tableau — un par tap ou par
+ * segment, c'est-à-dire par événement discret, jamais par frame.
+ */
+function appliquerChemin(w: number[], ouvert: boolean): void {
+  if (w.length >= 6) selectByLasso(cheminVersEcran(w))
+  else clearSelection()
+  setChemin(ouvert ? w : null)
+  camera.dirty = true
+}
+
+/** Distance ÉCRAN de la pointe à un sommet du chemin (monde → écran une fois,
+ * deux soustractions) — le seul calcul du survol. */
+function distanceAuNoeud(w: number[], i: number, px: number, py: number): number {
+  const sx = (w[i]! - camera.x) * camera.zoom + camera.viewW / 2
+  const sy = (w[i + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+  return Math.hypot(px - sx, py - sy)
+}
+
+/**
+ * FERMETURE du chemin — tap sur le nœud de départ, ou ⏎.
+ *
+ * Elle ne re-sélectionne RIEN, et c'est un invariant qui se tient : toute
+ * mutation du chemin passe par `appliquerChemin`, donc la sélection est déjà
+ * exactement celle du chemin. Fermer ne fait que retirer l'état « ouvert » —
+ * les nœuds s'éteignent, la boîte reprend toute la surface, les taps rendent la
+ * main au clic de la T3.
+ *
+ * Le succès se DIT (leçon n°64) : refermer est un geste structurel dont l'effet
+ * visible — deux petits ronds qui disparaissent — est trop discret pour valoir
+ * confirmation, et ⏎ n'a aucun effet visible propre.
+ */
+function fermerChemin(): void {
+  const ch = chemin
+  if (ch === null) return
+  setChemin(null)
+  camera.dirty = true
+  toast(
+    ch.length >= 6
+      ? `Sélection fermée — ${selected.size + pendingSplits.size} traits`
+      : 'Chemin abandonné : il faut au moins trois sommets',
+  )
+}
+
+/**
+ * Un TAP avec l'outil de sélection en mode lasso. Trois lectures possibles,
+ * dans cet ordre, et l'ordre EST la règle :
+ *
+ * 1. sur le nœud de DÉPART d'un chemin d'au moins trois sommets → on ferme.
+ *    Vrai dans TOUS les modes : quel que soit le geste qui a ouvert le chemin,
+ *    on le referme là où il a commencé ;
+ * 2. en mode POLYGONAL → on pose un sommet (le premier tap ouvre le chemin) ;
+ * 3. sinon → le clic de la T3, entier et sans condition. C'est ce que le mode
+ *    achète : hors Polygonal, un tap désigne toujours le trait qu'il vise.
+ */
+function finirTapDeSelection(): void {
+  const ch = chemin
+  if (ch !== null && ch.length >= 6 && distanceAuNoeud(ch, 0, lassoDownX, lassoDownY) <= NODE_TOL_PX) {
+    fermerChemin()
+    return
+  }
+  if (lassoMode === 'polygonal') {
+    const [wx, wy] = camera.screenToWorld(lassoDownX, lassoDownY)
+    appliquerChemin(ch === null ? [wx, wy] : [...ch, wx, wy], true)
+    // Le premier sommet ouvre un ÉTAT : il se dit, avec ses deux sorties. Les
+    // suivants se voient (les nœuds, la frontière) et n'ont plus rien à
+    // annoncer — un message par tap serait du bruit sur un geste répété.
+    if (ch === null) {
+      toast('Chemin ouvert : tape pour poser des sommets, le premier nœud ou ⏎ ferme, Échap annule')
+    }
+    return
+  }
+  if (selectAt(lassoDownX, lassoDownY, lassoBehind) === 'vide') toast('Rien ici — sélection vidée')
 }
 
 /** Ajoute un trait à la sélection et le teinte (jamais une gomme : invisible
@@ -3269,6 +3449,12 @@ function clearSelection(): void {
   // était — un état de geste qui survit à sa sortie (leçon n°49). C'est
   // `selectAt` qui repose le mémo, APRÈS son propre appel à cette fonction.
   pileClic = null
+  // Le chemin ouvert (T5) meurt avec la sélection, par la MÊME porte que le
+  // cycle : Échap, changement d'outil, ⌘Z, clic dans le vide, opération de
+  // calque. Une seule sortie à tenir au lieu d'une liste à maintenir (leçon
+  // n°49). `appliquerChemin` le repose APRÈS son propre appel à cette
+  // fonction — c'est l'ORDRE qui le protège, pas un drapeau de suppression.
+  setChemin(null)
   selGfx.clear()
   selLassoWorld = null
   clearLassoGfx() // la frontière disparaît AVEC la sélection, pas une frame après
@@ -3961,20 +4147,25 @@ function resetSelection(): void {
  */
 function drawSelectionLasso(): void {
   const w = selLassoWorld
-  if (!w || w.length < 6) {
+  const ch = chemin
+  if ((!w || w.length < 6) && ch === null) {
     clearLassoGfx()
     return
   }
   // Rien n'a bougé depuis le tracé précédent : le contenu de `lassoGfx` est
-  // déjà le bon. C'est le repère ÉCRAN qui fait la clef — les cinq grandeurs
-  // qui entrent dans la conversion monde → écran ci-dessous, ni plus ni moins
-  // (un garde d'égalité se pose sur TOUS les membres de la grandeur, leçon
-  // n°85). Mesuré sur une sélection vivante à 300 sommets, caméra immobile :
-  // le coût par frame de la frontière passe de 0,4 ms à 0.
+  // déjà le bon. La clef, ce sont TOUTES les grandeurs dont le tracé dépend —
+  // ni plus ni moins, et la liste se lit sur le type de `lassoDrawn`, jamais
+  // dans ce commentaire (il en annonçait cinq, la T5 en a ajouté trois : le
+  // chemin ouvert et son survol comptent autant que le repère écran, puisqu'ils
+  // se dessinent ici aussi). Un garde d'égalité se pose sur TOUS les membres de
+  // la grandeur — leçon n°85. Mesuré sur une sélection vivante à 300 sommets,
+  // caméra immobile : le coût par frame de la frontière passe de 0,4 ms à 0.
   const d = lassoDrawn
   if (
     d !== null &&
     d.w === w &&
+    d.ch === ch &&
+    d.pres === cheminPres &&
     d.x === camera.x &&
     d.y === camera.y &&
     d.zoom === camera.zoom &&
@@ -3984,6 +4175,23 @@ function drawSelectionLasso(): void {
     return
   }
   clearLassoGfx()
+  if (w && w.length >= 6) dessinerFrontiere(w)
+  if (ch !== null) dessinerChemin(ch)
+  lassoDrawn = {
+    w,
+    ch,
+    pres: cheminPres,
+    x: camera.x,
+    y: camera.y,
+    zoom: camera.zoom,
+    vw: camera.viewW,
+    vh: camera.viewH,
+  }
+}
+
+/** La frontière FERMÉE, en pointillés — inchangée depuis la tranche 2 (le
+ * découpage en deux fonctions n'a rien changé à son tracé). */
+function dessinerFrontiere(w: number[]): void {
   const DASH = 6
   const GAP = 4
   const n = w.length / 2
@@ -4013,14 +4221,38 @@ function drawSelectionLasso(): void {
     }
   }
   lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
-  lassoDrawn = {
-    w,
-    x: camera.x,
-    y: camera.y,
-    zoom: camera.zoom,
-    vw: camera.viewW,
-    vh: camera.viewH,
+}
+
+/**
+ * L'INDICATEUR du chemin ouvert (T5) : ses deux nœuds utiles.
+ *
+ * Le nœud de DÉPART est un anneau — c'est la cible de la fermeture, et il se
+ * REMPLIT quand la pointe est assez près pour fermer (le survol et le seuil
+ * sont le même `NODE_TOL_PX`). Le DERNIER nœud est un point plein : c'est là
+ * qu'on repose la pointe pour reprendre le tracé.
+ *
+ * Sous trois sommets il n'y a pas encore de frontière à dessiner (pas de
+ * polygone) : la polyligne du chemin est alors tracée elle-même, sans quoi un
+ * polygonal à deux taps serait invisible. Au-delà, la frontière fermée passe
+ * déjà par ces points — la redessiner serait un second tracé pour la même
+ * géométrie, donc une seconde vérité à tenir d'accord.
+ */
+function dessinerChemin(w: number[]): void {
+  const n = w.length / 2
+  const sx = (i: number): number => (w[i * 2]! - camera.x) * camera.zoom + camera.viewW / 2
+  const sy = (i: number): number => (w[i * 2 + 1]! - camera.y) * camera.zoom + camera.viewH / 2
+  if (n < 3) {
+    if (n >= 2) {
+      lassoGfx.moveTo(sx(0), sy(0))
+      for (let i = 1; i < n; i++) lassoGfx.lineTo(sx(i), sy(i))
+      lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
+    }
   }
+  lassoGfx.circle(sx(n - 1), sy(n - 1), 3).fill({ color: 0x2662d9 })
+  lassoGfx
+    .circle(sx(0), sy(0), NODE_R)
+    .fill({ color: cheminPres && n >= 3 ? 0x2662d9 : 0xffffff })
+    .stroke({ color: 0x2662d9, width: 1.5 })
 }
 
 function drawSelectionBox(): void {
@@ -4316,6 +4548,23 @@ function estOutilSelection(t: ToolKind): boolean {
   return t === 'lasso'
 }
 
+/**
+ * Un MARQUEE se tire d'un coin à l'autre (rectangle, ellipse) ; les autres
+ * modes tracent un CHEMIN de points (lasso, polygonal). C'est la seule question
+ * que se posent les trois sites qui les distinguent — la construction du
+ * polygone, la forme du liseré vif, et la grandeur du seuil clic/tracé.
+ *
+ * Nommé, et pas écrit `mode !== 'lasso'` : c'est exactement la forme qui a
+ * cassé quand la T5 a ajouté un quatrième mode. Le Polygonal, qui est un chemin
+ * comme le lasso, partait construire des rectangles et ses taps allaient à la
+ * branche du marquee — mesuré au banc, quatre taps qui ne posaient aucun
+ * sommet. Une négation dit ce qu'un mode n'est PAS, donc elle range d'office
+ * tout mode futur du mauvais côté (`auto` de la T6 en sera un).
+ */
+function estMarquee(m: SelMode): boolean {
+  return m === 'rect' || m === 'ellipse'
+}
+
 surface.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || nav.capturesPointer(e)) return
 
@@ -4450,11 +4699,31 @@ surface.addEventListener('pointerdown', (e) => {
     // ci-dessous, poignée comme déplacement.
     gesturePointer = e.pointerId
     lassoBehind = e.metaKey || e.ctrlKey
-    // ⌘ = « Select Behind » : le clic vise la PILE, pas la boîte. Sans ce
-    // court-circuit le cycle serait injouable — le second ⌘clic tombe forcément
-    // DANS la boîte du trait que le premier vient de sélectionner, donc dans la
-    // branche « intérieur = déplacement », qui ne sélectionne rien.
-    const b = lassoBehind ? null : selectionBBoxWorld()
+    // Le mode est LATCHÉ ici, en tête de branche, et plus au moment où le tracé
+    // s'ouvre : la reprise ci-dessous doit déjà savoir si ce geste est un lasso
+    // (un marquee ne se reprend pas — c'est une forme, pas un chemin). Un
+    // latch lu avant d'être écrit rendrait le mode du geste PRÉCÉDENT.
+    lassoMode = tools.selMode
+    /**
+     * REPRISE D'UN CHEMIN OUVERT (T5) — le geste PROLONGE le chemin au lieu
+     * d'en ouvrir un neuf. Deux régimes, et ils disent la même chose de deux
+     * façons :
+     *
+     * - en mode **Polygonal**, tout geste prolonge : la surface appartient au
+     *   chemin tant qu'il est ouvert (c'est le sens du mode, et c'est ce qui
+     *   permet de poser un sommet là où une boîte de sélection traîne) ;
+     * - en mode **Lasso**, seule la pointe reposée sur le DERNIER nœud
+     *   prolonge — une fenêtre de `NODE_TOL_PX` autour d'un point qu'on VOIT.
+     *   Étroite EXPRÈS : tout le reste de la surface continue d'aller à la
+     *   boîte, sans quoi le geste de la 3E (lasso puis glissement depuis
+     *   l'intérieur du cadre) partirait en tracé au lieu de déplacer.
+     */
+    lassoReprise =
+      chemin !== null &&
+      (lassoMode === 'polygonal' ||
+        (lassoMode === 'lasso' &&
+          distanceAuNoeud(chemin, chemin.length - 2, e.clientX, e.clientY) <= NODE_TOL_PX))
+    const b = lassoBehind || lassoReprise ? null : selectionBBoxWorld()
     if (b) {
       // Poignée de transformation (échelle/rotation) AVANT le test « intérieur
       // = déplacement » (leçon : ordre du hit-test, plan §6).
@@ -4484,7 +4753,17 @@ surface.addEventListener('pointerdown', (e) => {
         moveIds = []
         return
       }
-      clearSelection()
+      /**
+       * Un chemin OUVERT survit au posé (T5) : c'est le RELÂCHÉ qui décide de
+       * son sort — poser un sommet, le fermer, ou le remplacer par un tracé
+       * neuf. Vider la sélection dès le posé, comme on le fait au repos, avait
+       * deux effets que le banc a montrés : le 4ᵉ tap d'un polygonal repartait
+       * de zéro (`clearSelection` referme le chemin, et le relâché ne trouvait
+       * plus rien à prolonger), et un tap de FERMETURE refermait sur une
+       * sélection déjà vidée. Le tap qui remplace vraiment le chemin, lui, vide
+       * la sélection un événement plus tard, par `appliquerChemin`.
+       */
+      if (chemin === null) clearSelection()
     }
     // Ni poignée ni intérieur : le geste est un TRACÉ de frontière — ou un CLIC,
     // ce que seul le relâché saura dire (`handlePointerUp`, arbitrage par la
@@ -4493,12 +4772,18 @@ surface.addEventListener('pointerdown', (e) => {
     // chemin jamais exercé (leçon n°58). C'est ici que la lame de la tranche 20
     // posera le sien, en même temps que son entrée dans `estOutilSelection`.
     lassoActive = true
-    lassoMode = tools.selMode
     lassoDownX = e.clientX
     lassoDownY = e.clientY
     lassoLastX = e.clientX
     lassoLastY = e.clientY
-    lassoPts = [e.clientX, e.clientY]
+    // REPRISE : le tracé vif repart du chemin DÉJÀ posé, converti une fois dans
+    // le repère de cette frame. Tout le reste — l'affichage par `poly()`, la
+    // longueur parcourue, la sélection au relâché — travaille alors sur le
+    // chemin ENTIER sans savoir qu'il a été repris : un seul chemin de code,
+    // et « lever/reposer » rend exactement le même polygone qu'un tracé continu.
+    lassoPts = lassoReprise && chemin !== null ? cheminVersEcran(chemin) : []
+    lassoBaseLen = lassoPts.length
+    lassoPts.push(e.clientX, e.clientY)
     return
   }
 
@@ -4682,8 +4967,26 @@ surface.addEventListener('pointermove', (e) => {
     moveStrokes(moveIds, dx, dy, false) // tuiles invalidées une fois, au lâcher
     return
   }
+  /**
+   * SURVOL DU NŒUD DE FERMETURE (T5) — l'anneau s'allume quand un tap fermerait
+   * le chemin. L'affordance et le seuil sont le même nombre (`NODE_TOL_PX`),
+   * donc l'écran répond exactement à la question « suis-je assez près ? ».
+   *
+   * Coût hors chemin ouvert : UNE comparaison à `null` par `pointermove`, et
+   * elle est en tête de la conjonction. Chemin ouvert : un `hypot` de plus, et
+   * le tracé n'est refait que si le booléen a CHANGÉ — sinon le mémo de
+   * `drawSelectionLasso` retient tout.
+   */
+  if (chemin !== null && !lassoActive) {
+    const pres =
+      chemin.length >= 6 && distanceAuNoeud(chemin, 0, e.clientX, e.clientY) <= NODE_TOL_PX
+    if (pres !== cheminPres) {
+      cheminPres = pres
+      camera.dirty = true
+    }
+  }
   if (lassoActive) {
-    if (lassoMode === 'lasso') {
+    if (!estMarquee(lassoMode)) {
       lassoPts.push(e.clientX, e.clientY)
     } else {
       // MARQUEE (T4) : le polygone se REFAIT depuis l'ancre à chaque mouvement
@@ -4699,7 +5002,7 @@ surface.addEventListener('pointermove', (e) => {
     // Marquee = contour FERMÉ (c'est déjà la frontière définitive) ; lasso =
     // polyligne ouverte qui suit la pointe, refermée seulement au relâché.
     if (lassoPts.length >= 4) {
-      lassoGfx.poly(lassoPts, lassoMode !== 'lasso').stroke({ color: 0x2662d9, width: 1.5 })
+      lassoGfx.poly(lassoPts, estMarquee(lassoMode)).stroke({ color: 0x2662d9, width: 1.5 })
     }
     return
   }
@@ -4989,15 +5292,47 @@ function handlePointerUp(e: PointerEvent): void {
     //   chemin parcouru : son périmètre vaut déjà 8 px pour un tremblement de
     //   2 px, ce qui déclarerait « tracé » tous les clics du mode.
     let bouge = 0
-    if (lassoMode === 'lasso') {
-      for (let i = 2; i < lassoPts.length; i += 2) {
+    if (!estMarquee(lassoMode)) {
+      // Depuis `lassoBaseLen` : ce que la MAIN vient de parcourir, jamais le
+      // chemin qu'elle reprend (T5).
+      for (let i = lassoBaseLen + 2; i < lassoPts.length; i += 2) {
         bouge += Math.hypot(lassoPts[i]! - lassoPts[i - 2]!, lassoPts[i + 1]! - lassoPts[i - 1]!)
       }
     } else {
       bouge = Math.hypot(lassoLastX - lassoDownX, lassoLastY - lassoDownY)
     }
-    if (bouge > DRAG_EPS_PX && lassoPts.length >= 6) selectByLasso(lassoPts)
-    else selectAt(lassoDownX, lassoDownY, lassoBehind)
+    if (estMarquee(lassoMode)) {
+      // MARQUEE : une forme, jamais un chemin — elle ne se reprend pas et ne
+      // laisse rien d'ouvert derrière elle.
+      if (bouge > DRAG_EPS_PX && lassoPts.length >= 6) selectByLasso(lassoPts)
+      else if (selectAt(lassoDownX, lassoDownY, lassoBehind) === 'vide') {
+        toast('Rien ici — sélection vidée')
+      }
+    } else if (bouge > DRAG_EPS_PX) {
+      /**
+       * SEGMENT À MAIN LEVÉE. Il applique la sélection (fermeture IMPLICITE du
+       * polygone, comme Procreate : on voit tout de suite ce qu'on a entouré)
+       * ET il laisse le chemin OUVERT — dans TOUS les modes de chemin, sans
+       * condition : c'est ce qui rend « lever puis reposer » possible après
+       * n'importe quel lasso, et non après certains seulement.
+       *
+       * Ce qui empêche ce chemin toujours ouvert de manger le clic de la T3
+       * n'est pas un drapeau, c'est `finirTapDeSelection` : sans nœud de
+       * fermeture sous la pointe et hors mode Polygonal, un tap y tombe sur
+       * `selectAt`, qui commence par `clearSelection` — le chemin meurt là, au
+       * RELÂCHÉ. La désélection a donc bien lieu, simplement différée d'un
+       * événement par rapport au posé (cf. la garde du `pointerdown`).
+       */
+      const w = new Array<number>(lassoPts.length)
+      for (let i = 0; i < lassoPts.length; i += 2) {
+        const [wx, wy] = camera.screenToWorld(lassoPts[i]!, lassoPts[i + 1]!)
+        w[i] = wx
+        w[i + 1] = wy
+      }
+      appliquerChemin(w, true)
+    } else {
+      finirTapDeSelection()
+    }
     lassoPts = []
     return
   }
@@ -6276,6 +6611,14 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     deleteSelection()
   }
+  // ⏎ ferme le chemin de sélection ouvert (T5) — la seconde sortie « valider »,
+  // celle qui ne demande pas de viser un nœud de 7 px. Gardée par `dansUnChamp`
+  // comme les flèches : renommer un calque se termine aussi par Entrée.
+  if (e.key === 'Enter' && chemin !== null && !dansUnChamp(e)) {
+    e.preventDefault()
+    fermerChemin()
+    return
+  }
   if (e.key === 'Escape') {
     /**
      * Le QuickMenu d'abord — mais l'ORDRE de ces trois lignes n'est PAS ce qui
@@ -6294,6 +6637,22 @@ window.addEventListener('keydown', (e) => {
     // Puis le Brush Studio, même règle : un panneau modal se referme AVANT que
     // la touche n'aille désélectionner quoi que ce soit derrière lui.
     if (closeStudio()) return
+    /**
+     * UN TRACÉ EN COURS S'ANNULE ICI (T5) — c'était le seul geste dont Échap ne
+     * faisait rien : la touche vidait la sélection, le tracé continuait sous la
+     * pointe, et le relâché sélectionnait quand même. Mesuré en A/B au stash
+     * avant le correctif : 1 trait sélectionné après le relâché, des deux côtés.
+     *
+     * Une seule sortie pour les deux états de la T5, et c'est voulu : Échap
+     * annule le tracé EN COURS comme le chemin EN ATTENTE (que `clearSelection`
+     * referme juste en dessous). Le geste meurt ici — les `pointermove` qui
+     * suivent ne trouvent plus `lassoActive` et le relâché ne sélectionne rien.
+     */
+    if (lassoActive) {
+      lassoActive = false
+      lassoPts = []
+      lassoBaseLen = 0
+    }
     clearSelection()
     // Échap fait place nette : les popovers ET le compagnon détaché (`false`).
     // C'est la sortie universelle — sans elle, une fenêtre flottante serait un
@@ -6349,6 +6708,11 @@ window.addEventListener('keyup', (e) => {
      * parent et ne mute RIEN — `strokes.length` doit rester inchangé tant que
      * ce compteur n'est pas retombé à 0 par matérialisation. */
     decoupesEnAttente: pendingSplits.size,
+    /** CHEMIN DE SÉLECTION OUVERT (T5) : ses sommets et son régime de taps, ou
+     * `null` au repos. Une VUE d'un état existant, pas un second état — c'est
+     * la seule façon de répondre, au banc comme au gate, à « pourquoi ce tap
+     * n'a-t-il pas fait ce que j'attendais ? » sans lire une closure. */
+    cheminOuvert: chemin === null ? null : { sommets: chemin.length / 2, mode: tools.selMode },
     /** Salve de flèches EN COURS (4.2) : ses traits vivent sur un mesh, hors du
      * champ de chunks, et son pas d'undo est encore amendable. Doit retomber à
      * faux au plus tard 500 ms après la dernière touche — c'est ce que le banc
