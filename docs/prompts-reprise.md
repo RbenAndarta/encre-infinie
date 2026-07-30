@@ -1,36 +1,41 @@
-# Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29)
+# Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> **ARRÊT PROPRE le 2026-07-30 ~00h30, décision Reda : « on finit la vague 5
-> et on s'arrête ».** État exact au moment de l'arrêt :
-> - **VAGUE 5 COMPLÈTE : 10/10 tranches** sur `vague5-couleurs` (chaînée sur
->   `vague4-sensation`, tip = `b35e900`). Chaque tranche : garde bloquante
->   (verdict final « RAS commit » à chaque fois), neutre bit-identique 3
->   modes, contre-preuves, un commit. Dossier de gate :
->   `docs/tests-vague5.md` (COMPLET, ordre de passage rédigé, ~15 arbitrages).
-> - **Les plans des vagues 6 et 7 sont DÉJÀ ÉCRITS et committés**
->   (`docs/vague6-tranches.md` + `docs/tests-vague6.md`,
->   `docs/vague7-tranches.md` + `docs/tests-vague7.md`, commit `158624a`).
-> - `main` n'a PAS bougé. Le gate global ressenti couvre les vagues 4 ET 5
->   (dérouler `docs/tests-vague4.md` puis `docs/tests-vague5.md`).
-> - Leçons 75-85 versées au registre. Bilan de garde de la vague 5 : deux
->   familles récidivistes (transitions non soldées → helper
->   `solderAvantRestructuration` ; portée CSS → règle explicite), rien dans
->   le chemin pointeur→pixel.
+> **ÉTAT au 2026-07-31 ~00h30 (marathon relancé par Reda le 30 : « on
+> continue toutes les vagues en loop ») :**
+> - **VAGUES 5, 6 ET 7 COMPLÈTES.** v5 : 10/10 sur `vague5-couleurs`
+>   (tip `b35e900`, ~15 arbitrages). v6 : 25/25 sur `vague6-selections`
+>   (tip `04f4ba4`, rotation du canvas comprise, ~30 arbitrages). v7 :
+>   9/9 sur `vague7-exports` (tip `fd28ec5` — PNG/JPEG, .encre
+>   écriture/lecture, Galerie multi-document, repères+dossiers+liens #hash,
+>   SVG, PDF main-écrit, cadre région/DPI/sélection, image de référence ;
+>   44 arbitrages, dossier tests-vague7.md ordre de passage rédigé).
+> - **VAGUE 8 EN COURS** sur `vague8-texte` (chaînée sur `vague7-exports`).
+>   Plan : `docs/vague8-tranches.md` (9 tranches, 8.1 socle guides+symétrie
+>   → … → 8.8 glyphes pleins XL reportable → 8.9 grain). Implémenteur frais
+>   par vague ; garde persistante `garde-t1` (la relancer par message pour
+>   obtenir chaque verdict).
+> - `main` n'a PAS bougé. Le gate global ressenti couvre les vagues 4→N :
+>   dérouler tests-vague4.md → 5 → 6 → 7 (→ 8…), arbitrages groupés
+>   (~110 cumulés à la fin de la v7).
+> - Bilans de garde : v5 deux familles récidivistes (transitions non
+>   soldées, portée CSS) ; v6 zéro défaut chemin pointeur→pixel sur 24
+>   tranches ; v7 UNE famille (« l'état qui survit à son sujet », deux
+>   occurrences, une ligne chacune). Le chemin pointeur→pixel n'a JAMAIS
+>   été entamé depuis la vague 4.
 >
 > **REPRISE (deux options)** :
-> 1. **Gate global d'abord** (recommandé si Reda veut tester) : skill
->    `gate-etape`, dérouler tests-vague4.md puis tests-vague5.md, soumettre
->    les arbitrages groupés ; merge sur `main` SEULEMENT après « c'est bon ».
-> 2. **Continuer le marathon (vague 6)** : coller le PROMPT DE MARATHON
->    ci-dessous en remplaçant la première consigne par « Commence par créer
->    `vague6-selections` depuis `vague5-couleurs`, puis lis
->    docs/vague6-tranches.md (le plan est prêt) » — le reste est identique.
+> 1. **Gate global d'abord** (si Reda veut tester) : skill `gate-etape`,
+>    dérouler les tests-vagueN.md dans l'ordre, arbitrages groupés ; merge
+>    sur `main` SEULEMENT après « c'est bon ».
+> 2. **Continuer le marathon** : coller le PROMPT DE MARATHON ci-dessous,
+>    en pointant la vague en cours (« lis docs/vague8-tranches.md, le plan
+>    est prêt ; branche vague8-texte »).
 >
-> (Note d'origine, 2026-07-29 ~10h : décision Reda 13h30 de code d'affilée,
-> deadline 23:59 — le marathon a couvert la vague 5 entière, l'instabilité
-> API du soir ayant coûté ~2h. Réglages : modèle `fable` = boucle MODE B,
-> elle ORCHESTRE, ne code pas ; effort `ultracode` ; agents mécaniques =
-> `opus` explicitement. L'historique du fichier vit dans git.)
+> (Réglages inchangés : modèle `fable` = boucle, elle ORCHESTRE et committe,
+> ne code jamais src/ ; agents mécaniques = `opus` explicitement ; harnais
+> Playwright dans le SCRATCHPAD de session, pas dans le dépôt — chaque
+> implémenteur frais croit « ne pas piloter Chrome », le corriger d'entrée.
+> L'historique du fichier vit dans git.)
 
 ## ⏭️ PROMPT DE MARATHON (à coller après le /clear)
 

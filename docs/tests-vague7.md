@@ -10,6 +10,61 @@
 <!-- Chaque tranche ajoute : ## Tranche N — <nom> ; puis une liste numérotée
      de gestes à faire et de ce qui doit être ressenti/vu. -->
 
+## DOSSIER DE GATE (2026-07-31) — la vague est complète, à toi
+
+**9 tranches sur 9 committées** sur `vague7-exports`, toutes passées par la
+garde adverse avant commit, `main` intact. Le chemin pointeur→pixel n'a pas été
+touché : la vague est additive par construction — elle ajoute des SORTIES, elle
+ne change ni le trait, ni la caméra, ni le moteur. C'est ce qui rend le point 0
+ci-dessous décisif : s'il cloche, rien d'autre ne compte.
+
+### Ordre de passage conseillé
+
+L'ordre du fichier n'est PAS l'ordre de test. Celui-ci minimise les
+allers-retours : les exports d'abord, parce qu'ils se jugent sur **ton** canvas
+déjà rempli ; la Galerie ensuite, parce qu'elle est la seule à changer d'état ;
+les repères et la référence à la fin, parce qu'ils sont purement additifs et se
+testent sur n'importe quel document.
+
+| # | Section | Durée | Pourquoi ici | Arbitrages |
+|---|---|---|---|---|
+| **0** | **LE NEUTRE** (section suivante) | 5 min | Si le trait, le zoom, l'undo ou les calques ont bougé, **tout s'arrête là** | — |
+| 1 | **7.1 — PNG / JPEG** | ~10 min | Le plus simple et le plus visuel : il donne l'œil pour juger tous les autres | 1, 2, 7-13 |
+| 2 | **7.8 — Cadre choisi + impression** | ~10 min | Enchaîne sur le PNG : mêmes cadres, plus la région tirée à la main et le DPI | 36-40 |
+| 3 | **7.6 — SVG** | ~10 min | Le premier vectoriel. Prévois d'ouvrir un fichier dans un navigateur, et dans Illustrator/Inkscape si tu les as | 6, 26-30 |
+| 4 | **7.7 — PDF** | ~10 min | Juste après le SVG : mêmes limites annoncées, tu compares les deux d'un coup | 5, 31-35 |
+| 5 | **7.2 / 7.3 — Format `.encre`** | ~10 min | Le filet. À faire AVANT la Galerie : c'est lui qui te protège si la suite tourne mal | 3 |
+| 6 | **7.4 — Galerie** | **~20 min** | **La plus risquée** : elle touche la persistance. Le point 4 de sa section (le trait posé moins d'une seconde avant de changer de document) est le test le plus important de toute la vague | 14-18 |
+| 7 | **7.5 — Repères** | ~10 min | Additif, et il se teste bien une fois qu'il y a plusieurs documents | 4, 19-25 |
+| 8 | **7.9 — Référence** | ~10 min | Additif, indépendant de tout le reste. En dernier parce qu'il n'influence rien | 41-44 |
+
+Compte **~1 h 30** pour tout dérouler. Chaque section est autonome : tu peux
+étaler sur plusieurs sessions, à condition de garder le point 0 en tête de
+chaque reprise.
+
+### Les trois choses à regarder même si tu manques de temps
+
+1. **Le neutre**, puis **rouvrir ton vrai canvas** : il doit s'ouvrir inchangé,
+   sans écran de choix qui s'interpose, sans trait perdu (7.4, point 1).
+2. **Le trait posé juste avant de changer de document** (7.4, point 4) : c'est
+   la leçon n°36, la plus chère du projet, et c'est le seul endroit de la vague
+   où un défaut coûterait du travail.
+3. **Un export PNG de ton dessin** (7.1) : si l'image ne ressemble pas à ton
+   écran, tout le reste de la vague repose sur du sable.
+
+### Les arbitrages, en un mot
+
+**44 choix** ont été faits en autonomie et attendent ton avis — ils sont listés
+juste en dessous, numérotés, et chacun renvoie à la section qui le détaille.
+**Dire « oui », « non » ou « plus tard » suffit** : aucun ne bloque le reste, et
+aucun n'est irréversible. Les plus susceptibles de te faire réagir : **14** (la
+copie de sécurité reste en mémoire au lieu d'être téléchargée), **19** (🐣
+Origine = ton premier trait et non le point zéro), **28** (le SVG est lisse à
+l'échelle du cadre exporté), **32** (l'opacité de calque densifie les
+recouvrements en PDF), **38** (« Crop » n'existe pas comme opération
+destructive) et **41** (la référence vit dans le canvas, pas dans une fenêtre
+flottante).
+
 ## Ce que cette vague change pour toi, en une phrase
 
 Aujourd'hui **rien ne sort du navigateur** : zéro export, aucun format, ton
@@ -37,7 +92,7 @@ la promesse principale.
 <!-- Chaque tranche qui tranche en autonomie ajoute sa ligne ici, avec le
      numéro de la section qui la détaille. -->
 
-Quatre décisions ont été prises en autonomie au cadrage (détail et chiffres :
+Six décisions ont été prises en autonomie au cadrage (détail et chiffres :
 `docs/vague7-tranches.md` §4). Elles sont **appliquées**, pas suspendues — tu
 les juges à l'usage.
 
