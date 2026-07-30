@@ -1499,9 +1499,135 @@ marche pas tel quel ici — l'aperçu de découpe est TEINTÉ et l'undo vide la
 sélection, donc les deux côtés ne portent pas la même signalétique (1 818 px
 d'encre teintée contre 440 nus). Deux grandeurs dans un même écart, leçon n°73.*
 
-**Ce qui n'est PAS mesuré** : Distort sous une boîte déjà inclinée par le nœud
-jaune — le quad source la prend en compte (`quadBoite` passe par `pointBoite`),
-mais aucun banc ne l'exerce.
+### Distort SOUS une boîte inclinée — le non-mesuré de la T18, mesuré en T19
+
+La T17 avait prouvé le nœud jaune seul, la T18 Distort à angle 0 ; leur
+COMPOSITION restait une déduction de lecture de code. Elle est mesurée
+(banc `banc-v6t19-m0.mjs`) : nœud jaune à **30,07°**, encre IMMOBILE pendant la
+rotation de boîte, puis coin SE tiré de (130, −80) px écran.
+
+Le banc rejoue l'homographie **hors navigateur** depuis le même quad (bbox ×
+angle de boîte, reconstruits des coordonnées dispatchées) et compare point par
+point : **écart maximal 2,1e-5 px monde** sur les 25 points, c'est-à-dire le
+quantum du `Float32Array` à cette magnitude — l'encre atterrit exactement là où
+le quad incliné le dit. **Contre-preuve armée** : la même prédiction refaite avec
+un quad NON incliné tombe à **81,9 px** (moyenne 48,3), donc la mesure sépare
+bien les deux cas. ⌘Z **bit-exact**. Rien à corriger.
+
+## Tranche 19 — ACCROCHAGE : magnétisme de la boîte, aimant 15°, Ruler Snap
+
+1. **LE NEUTRE, d'abord — et il est double ici.** Les deux interrupteurs sont
+   livrés **ÉTEINTS**, et éteint est un court-circuit : dessine deux minutes,
+   fais un lasso simple et déplace, tourne avec le nœud vert. *Prouvé au banc :
+   empreintes de points ET de pixels identiques aux références dans les trois
+   modes (`?seed=1` fd9235d8 / f752cbb1 / 7231 encre ; `?seed=8000` add7494 /
+   4283bb5f / 10589 ; `?seed=1&legacy=1` fd9235d8 / 3fe1a57a / 7230), et le geste
+   de la 3E rendu **strictement identique** à la référence de la T9 (mêmes
+   octets, mêmes `order`, mêmes pixels au repos). Côté Ruler Snap, la sonde dit
+   la même chose autrement : éteint, **zéro requête d'index** et le premier point
+   d'un tracé tombe à **0,000000 px** de l'endroit où la pointe s'est posée.*
+2. **Le magnétisme de la BOÎTE.** Bouton « Magnétisme » dans la barre de
+   sélection (il n'apparaît qu'avec une sélection, comme les autres actions).
+   Allume-le, puis glisse une sélection vers un autre trait : quand un bord ou un
+   centre s'aligne, une **ligne BLEUE** s'allume et la boîte **saute** dessus.
+   Vers les axes du canvas ou le centre de la vue, la ligne est **JAUNE** (le
+   jaune du nœud de boîte, pas un second jaune). *Mesuré dans les trois modes :
+   la boîte lâchée s'aligne à **0 exactement** sur la ligne qui a mordu ; le
+   guide vaut **200 px bleus** pendant, **0 avant et 0 après le lâcher** — c'est
+   un événement, pas un état. Sur l'axe du canvas, le bord atterrit à **0,000**
+   et le guide rend 200 px jaunes. Contre-preuve : magnétisme éteint, la même
+   trajectoire finit **3 px à côté** et aucune requête d'index n'a lieu.*
+3. **⌥ maintenu pendant le glissement suspend l'accrochage.** Commence à
+   glisser, puis tiens ⌥ : la boîte redevient libre et la ligne s'éteint.
+   *Mesuré : 3 px d'écart, guide nul.* Relâche ⌥, elle se ré-aimante.
+   > **Divergence à connaître** : ⌥ ne peut pas être tenu AU POSÉ — alt+clic est
+   > la pipette depuis l'étape 4, et le glissement ne s'ouvrirait pas du tout
+   > (mesuré : 0 px de déplacement). Il se tient à partir du premier mouvement,
+   > comme le ⌥ du marquee de la T4.
+4. **L'aimant de rotation à 15°.** Magnétisme allumé, tourne LENTEMENT avec le
+   nœud vert (contenu) ou le nœud jaune (boîte) autour de 15° : l'angle **colle**,
+   puis **s'échappe** si tu insistes. *Mesuré au demi-degré : libre jusqu'à 13,5°,
+   collé à **15** de 14° à 17,5°, libre de nouveau à 18°. Éteint, la lecture suit
+   la main sans marche (10, 11, 12, 13, 14, 15, 16…). ⇧ garde ses CRANS de la 3E
+   et prime sur l'aimant : 7° → 0, 22° → 15, 37° → 30.*
+5. **L'accroche des traits (Ruler Snap).** Bouton **aimant** dans la barre des
+   réglages de trait, à côté du verrou d'épaisseur. Allumé, pose la pointe à
+   quelques pixels d'un trait existant du calque actif : le tracé **démarre
+   dessus**. Pareil au relâché. *Mesuré : le premier point se déplace de **5 px**
+   (seuil : 10 px écran) et finit à **0,0000 px** de la ligne centrale du voisin ;
+   idem pour le dernier point.*
+   > **C'est le mur n°9, et c'est LA question de la rangée** : accrocher le
+   > premier point DÉPLACE l'encre sous ta pointe. C'est la seule chose que la
+   > règle n°1 du projet refuse. Livré éteint ; ton ressenti tranche.
+   >
+   > **Conséquence visible à sentir en même temps** (dérivée par la garde du
+   > chemin chaud) : la correction est appliquée APRÈS l'ingestion, ce qui est
+   > voulu — la chaîne de filtres (stabilisation, vitesse, prédiction) doit
+   > continuer de voir la position que la MAIN a produite, la nourrir de la
+   > position accrochée lui ferait mesurer une vitesse et une direction qui
+   > n'ont jamais existé (leçon n°77). Mais l'état du prédicteur et du
+   > stabilisateur diverge alors de `livePoints[0]` de la valeur du saut : un
+   > petit **DÉCROCHEMENT entre le point 0 et le point 1** est possible, borné
+   > par le rayon d'accroche (**10 px écran**). C'est inhérent au fait de
+   > n'aimanter que les BOUTS d'un tracé, pas un réglage à doser.
+6. **La borne du Ruler Snap, en clair.** L'accrochage ne coûte **rien pendant le
+   tracé** : il n'interroge l'index qu'au posé et au relâché. *Mesuré sur un
+   tracé de 200 mouvements : **2 requêtes**. Contre-preuve armée
+   (`__encre.accrochageSabotage(true)`, qui force une requête par mouvement) :
+   **202** — la sonde voit bien la différence.*
+7. **Ce que l'accroche ne touche pas, et pourquoi.** La **gomme** (sa bande est
+   invisible : l'accrocher déplacerait un effacement sans que rien ne le montre),
+   le **QuickShape** (une forme parfaite tirée vers un voisin cesse d'être
+   parfaite), et les **autres calques** — la portée est le calque ACTIF seul,
+   comme le posé de la gomme.
+8. **Les deux réglages survivent au rechargement.** *Mesuré : écrits sur le
+   disque, relus, boutons rallumés. Relecture défensive aux **5 cas** (les deux
+   vrais, les deux faux, un magnétisme trafiqué, une accroche « version future »,
+   les deux absents) : tout ce qui n'est pas `0`/`1` retombe **éteint** en le
+   NOMMANT — « magnétisme inconnu au stockage : « oui » — éteint ».*
+
+### Le coût, chiffré
+
+Le snap de boîte s'ajoute à un `pointermove` qui existe déjà. Ce qui se mesure,
+c'est donc le SURCOÛT par frame de glissement, à 100 000 traits, le même geste
+éteint puis allumé :
+
+| Régime | éteint | allumé | surcoût |
+|---|---|---|---|
+| Vue d'ensemble (362 candidats) | 0,0102 ms/mvt | 0,0088 ms/mvt | **−0,0013 ms** |
+| Zoom ×20 (5 candidats) | 0,0065 ms/mvt | 0,0080 ms/mvt | **+0,0015 ms** |
+
+Le surcoût n'est pas isolable au-dessus du bruit de l'instrument (il change de
+signe d'un régime à l'autre) : il est **sous 1,5 µs**, contre 8 330 µs de budget
+de frame. C'est par construction : la requête d'index a lieu **une fois par
+glissement**, pas par frame (0,7 ms à l'ouverture à 100 000 traits, dont 0,6 ms
+de balayage sur 362 candidats), et chaque frame ne compare ensuite que les 3
+positions de la boîte aux **48 lignes** retenues par axe (`SNAP_LIGNES_MAX`) plus
+les 2 jaunes.
+
+> **Ce que la borne coûte en fidélité, et c'est écrit** : les candidats sont
+> figés à l'OUVERTURE du glissement (la caméra est gelée pendant un geste et les
+> autres traits ne bougent pas, donc ils ne peuvent pas changer), et le balayage
+> d'index s'arrête à **4 096 items visités** (`SNAP_SCAN_MAX`). Sur un document
+> très dense, un trait alignable peut donc ne pas être proposé. C'est un choix :
+> un guide manquant se remarque à peine, une frame perdue se sent.
+>
+> **`SNAP_SCAN_MAX` ne borne QUE ça** — la requête de candidats du snap de
+> BOÎTE. Le Ruler Snap est un autre chemin et il n'en hérite pas :
+> `projeterSurTrait` parcourt toute la polyligne du trait candidat, sans borne,
+> et son coût est donc proportionnel à la LONGUEUR du tracé voisin. C'est sans
+> conséquence, et pour une raison précise : elle a exactement la forme de
+> `strokeHitAt` (le viseur du clic et de la gomme, en place depuis toujours) et
+> elle ne tourne que **deux fois par trait**, sur un événement discret — jamais
+> par frame ni par point. Le dossier le dit pour que personne ne prête à ce
+> chemin-ci la borne de l'autre.
+
+> **Remarque de vue dense** : à `?seed=8000`, le glissement s'est accroché à un
+> voisin (v = −254,14) plutôt qu'à la cible du banc, et son bord droit à un autre
+> (86,42) plutôt qu'à l'axe du canvas. C'est le comportement voulu — l'aimant
+> prend le minimum global — mais ça veut dire qu'**en document dense, il y a
+> presque toujours une ligne à portée**. Si ça devient collant à l'usage, le
+> réglage est un seul nombre (`SNAP_BOITE_PX`, 6 px écran).
 
 ## Ordre de passage conseillé
 
@@ -1536,7 +1662,9 @@ mais aucun banc ne l'exerce.
 
 3. **Ruler Snap : accrocher le premier point DÉPLACE l'encre sous la pointe**
    (tranche 19, reporté de la vague 4). C'est la seule chose que la règle n°1 du
-   projet refuse. Livré **éteint par défaut**.
+   projet refuse. Livré **éteint par défaut** ; mesuré, le premier point saute de
+   **5 px** pour se poser exactement sur la ligne centrale du voisin, et le
+   déplacement est plafonné par le seuil (**10 px écran**, `ACCROCHE_TRAIT_PX`).
    *Ce qu'on en fait :* s'il le sent bien, il devient un réglage recommandé ;
    sinon il reste éteint et l'accrochage ne vaut que pour la transformation.
 4. **Feather en vectoriel** (tranche 8) — il n'y a pas de masque à flouter :
@@ -1657,6 +1785,25 @@ mais aucun banc ne l'exerce.
     et le calque, lui, a son propre verrou pour ça. *Ce qu'on en fait :* si tu
     veux qu'un trait verrouillé résiste à la gomme, il faut l'exclure de la bande
     de profondeur — c'est un changement de RENDU, pas une règle de désignation.
+
+18. **Le magnétisme de boîte est livré ÉTEINT** (tranche 19) — Procreate, lui,
+    a son « Snapping » allumé par défaut. On a choisi l'inverse pour une raison
+    et une seule : le geste que tu as validé en 3E est le neutre du projet, et
+    l'allumer par défaut le changerait sans que tu l'aies demandé.
+    *Ce qu'on en fait :* si tu le veux allumé d'entrée, c'est la valeur initiale
+    de `magnetisme` — une constante ; le réglage reste persisté dans les deux cas.
+19. **Le seuil d'accrochage de la boîte, 6 px écran** (tranche 19,
+    `SNAP_BOITE_PX`) — le même nombre que `DRAG_EPS_PX`, choisi pour ça. En
+    document DENSE il y a presque toujours une ligne à portée (mesuré à
+    `?seed=8000` : l'aimant a préféré deux voisins à la cible du banc et à l'axe
+    du canvas).
+    *Ce qu'on en fait :* si ça te paraît collant, on baisse ce nombre ; si les
+    guides se déclenchent trop rarement au zoom profond, on le monte.
+20. **Les guides d'alignement s'allument à l'événement, pas en permanence**
+    (tranche 19) — la ligne n'existe que tant que ça mord, et Procreate fait
+    pareil. Elle traverse tout l'écran (bleue) ou marque l'axe du canvas (jaune).
+    *Ce qu'on en fait :* s'il te faut un repère qui PERSISTE (une grille, une
+    règle posée), c'est un autre chantier — pas un réglage de celui-ci.
 
 <!-- Les tranches suivantes ajoutent leurs propres arbitrages ici. -->
 

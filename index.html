@@ -1871,6 +1871,17 @@
       <button id="btn-epaisseur" title="Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k)" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="1.6"/><path d="M7.2 9V6.9a2.8 2.8 0 0 1 5.6 0V9"/><path d="M7.6 12.8h4.8" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
+      <!-- ACCROCHER LES TRAITS (vague 6, T19) — le « Ruler Snap » d'Endless
+           Paper : le PREMIER point d'un tracé s'aimante au trait voisin, et le
+           DERNIER au relâché. Ici parce que c'est un comportement du TRAIT,
+           comme le verrou d'épaisseur juste à côté — la barre haute porte le
+           document et les outils, celle-ci porte les réglages du trait.
+           ÉTEINT par défaut, et c'est le mur n°9 du plan de vague : accrocher
+           le premier point DÉPLACE l'encre sous la pointe, ce que la règle n°1
+           du projet refuse. Arbitrage de ressenti, Reda tranche. Aimant. -->
+      <button id="btn-accroche" title="Accrocher les traits — le premier et le dernier point d'un tracé s'aimantent au trait voisin du calque actif (éteint par défaut)" aria-pressed="false">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 15V8.5a4 4 0 0 1 8 0V15"/><path d="M4.4 15h3.2M12.4 15h3.2"/></svg>
+      </button>
       <div class="undo-redo">
         <button id="btn-undo" title="Annuler (⌘Z) — maintenir : rafale">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.5 4.5 7.5l3 3"/><path d="M4.5 7.5h7a4 4 0 0 1 4 4v2.5"/></svg>
@@ -2040,6 +2051,16 @@
           title="Distort — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective."
         >
           Distort
+        </button>
+        <!-- MAGNÉTISME (vague 6, T19) : l'accrochage de la BOÎTE — alignement
+             aux bbox des autres traits du calque actif (guides BLEUS) et aux
+             axes du canvas / au centre de la vue (guides JAUNES), plus le
+             collage doux de la rotation aux multiples de 15°. Ici, avec les
+             modes de transformation, parce qu'il gouverne exactement les gestes
+             de la boîte — et la boîte n'existe qu'avec une sélection vivante.
+             ÉTEINT par défaut : le geste de la 3E est le neutre. -->
+        <button id="btn-sel-magnet" title="Magnétisme — la boîte s'aligne aux traits voisins (guides bleus) et aux axes du canvas (guides jaunes) ; la rotation colle aux multiples de 15°. ⌥ maintenu pendant le glissement le suspend." aria-pressed="false">
+          Magnétisme
         </button>
         <!-- ANGLE (T17) : la lecture temps réel de la 3E, rendue SAISISSABLE.
              Au repos elle montre l'angle de la BOÎTE (nœud jaune) ; pendant une

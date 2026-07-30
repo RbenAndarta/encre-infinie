@@ -987,6 +987,103 @@ let moveStarted = false
  * sont des `clientX/Y`) — plancher partagé avec la gomme au trait. */
 const DRAG_EPS_PX = 6
 /**
+ * ————————————————— ACCROCHAGE (vague 6, T19) —————————————————
+ *
+ * DEUX réglages, et c'est volontaire : ils gouvernent deux gestes qui n'ont
+ * rien à voir, donc ils ne peuvent pas partager un seul interrupteur.
+ *
+ * - `magnetisme` — la BOÎTE de sélection : alignement du glissement aux traits
+ *   voisins et aux axes du canvas, plus le collage doux de la rotation aux
+ *   multiples de 15°. Il ne touche que des gestes qui exigent une sélection.
+ * - `accrocheTraits` — le RULER SNAP d'Endless Paper : le premier et le dernier
+ *   point d'un tracé s'aimantent au trait voisin. Il touche le CHEMIN CHAUD.
+ *
+ * Les deux sont ÉTEINTS par défaut, et « éteint » est un COURT-CIRCUIT (leçon
+ * n°76) — une comparaison de booléen avant tout travail, jamais un passage à
+ * travers la machinerie réglée à zéro : le geste de la 3E que Reda a validé le
+ * 2026-07-22 reste le chemin d'avant la tranche, au bit.
+ *
+ * Pour l'accroche des traits, le défaut éteint est en plus le MUR n°9 du plan :
+ * accrocher le premier point DÉPLACE l'encre sous la pointe, la seule chose que
+ * la règle n°1 du projet refuse. C'est un arbitrage de ressenti, pas une
+ * timidité de réglage — Reda tranche au gate.
+ *
+ * Déclarés ICI, au-dessus de `tools.install`, pour la même raison que tout ce
+ * bloc : `clearSelection` s'exécute dès l'installation et referme le geste de
+ * déplacement, donc l'état d'accrochage de la boîte avec lui (leçon n°11).
+ */
+let magnetisme = false
+let accrocheTraits = false
+/** Seuil d'accrochage de la BOÎTE, en px ÉCRAN — comparé à une distance monde
+ * × `camera.zoom`, jamais à une distance monde nue (leçon n°50). */
+const SNAP_BOITE_PX = 6
+/** K des « top-K par distance » : nombre de lignes candidates BLEUES gardées
+ * par axe. Les JAUNES (axes du canvas, centre de la vue) vivent à part et ne
+ * peuvent pas être évincées — elles sont deux, et ce sont des repères absolus
+ * qu'un document dense n'a pas à noyer. */
+const SNAP_LIGNES_MAX = 48
+/** Borne DURE du balayage d'index qui construit les candidats : items visités
+ * au plus, pour UNE requête, à l'OUVERTURE du glissement — jamais par
+ * `pointermove`. `queryStep` porte déjà ce budget, on ne fait que le nommer. */
+const SNAP_SCAN_MAX = 4096
+/** Lignes d'alignement, en coordonnées MONDE. Construites une fois par
+ * glissement, relues par `pointermove` : le coût par frame est O(K), pas
+ * O(document). */
+const snapBleuX: number[] = []
+const snapBleuY: number[] = []
+const snapJauneX: number[] = []
+const snapJauneY: number[] = []
+/** La ligne qui MORD en ce moment (NaN = aucune), et sa couleur. C'est un
+ * ÉVÉNEMENT, pas un état : recalculé à chaque `pointermove` depuis la pose
+ * courante, il s'allume et s'éteint tout seul — rien à remettre à faux sur les
+ * huit sorties d'une sélection, seulement à la fin du glissement. */
+let snapGuideXv = NaN
+let snapGuideYv = NaN
+let snapGuideXj = false
+let snapGuideYj = false
+/** Sortie de `corrigerAxe` : la ligne gagnante, écrite sans allouer (deux
+ * appels par `pointermove`, un par axe). */
+let snapGagnantV = NaN
+let snapGagnantJ = false
+/** Bbox MONDE de la sélection au DÉPART du glissement, et déplacement LIBRE
+ * cumulé (celui de la pointe, avant correction). La pose aimantée est
+ * `base + libre + correction` ; `moveTotalX/Y` reste, lui, le total RÉELLEMENT
+ * appliqué, donc ce que `cancelSelectionMove` défait et ce que l'op `move`
+ * enregistre. */
+let moveBaseX0 = 0
+let moveBaseY0 = 0
+let moveBaseX1 = 0
+let moveBaseY1 = 0
+let moveFreeX = 0
+let moveFreeY = 0
+/** Sortie de `corrigerSnapBoite` (pas d'allocation par frame de glissement). */
+let snapDX = 0
+let snapDY = 0
+/** Instrumentation (banc) : requêtes d'index et coût de la construction. */
+let snapRequetes = 0
+let snapScanItems = 0
+let snapScanMs = 0
+/** Cran de rotation actuellement TENU par l'aimant (radians), `null` = libre.
+ * C'est l'hystérésis : on colle à ±1,5° d'un multiple de 15°, on ne lâche qu'à
+ * ±3° — sans quoi l'angle vibrerait entre collé et libre au bord du seuil. */
+let xRotCran: number | null = null
+const CRAN_15 = Math.PI / 12
+const ROT_AIMANT_ENTREE = (1.5 * Math.PI) / 180
+const ROT_AIMANT_SORTIE = (3 * Math.PI) / 180
+/** Seuil d'accrochage d'un TRACÉ au trait voisin, en px ÉCRAN. */
+const ACCROCHE_TRAIT_PX = 10
+/** Requêtes d'index faites par le Ruler Snap. La borne de la rangée — « une au
+ * posé, une au relâché, JAMAIS par move » — se LIT ici : sur un tracé de 200
+ * mouvements, ce compteur doit valoir 2. */
+let accrocheRequetes = 0
+/** CONTRE-PREUVE de cette borne (leçon n°75, temps 1) : armée, elle fait
+ * interroger l'index à CHAQUE `pointermove`. Le compteur doit alors suivre le
+ * nombre d'événements. Hors production. */
+let accrocheSabotage = false
+/** Sortie de `projeterSurTrait` (monde), écrite sans allouer. */
+let projWX = 0
+let projWY = 0
+/**
  * NUDGE AU CLAVIER (4.2) — état de la SALVE de flèches, déclaré ICI avec le
  * déplacement au pointeur et pour la même raison : `clearSelection` la referme
  * et il est appelé dès `tools.install()` (leçon n°11, trois récidives).
@@ -2880,6 +2977,102 @@ function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): bool
     ay = by
   }
   return false
+}
+
+/**
+ * Point de la POLYLIGNE de `s` le plus proche de (wx, wy) — écrit dans
+ * `projWX/projWY`, rend le carré de la distance MONDE.
+ *
+ * La LIGNE CENTRALE, jamais le bord de l'encre (là où `strokeHitAt` gonfle du
+ * demi-rayon de brosse pour répondre « ai-je touché ? ») : deux tracés qui
+ * partagent un point de ligne centrale se JOIGNENT vraiment, alors que deux
+ * bords qui se touchent laissent un demi-rayon de décalage entre les axes. La
+ * question n'est pas la même, la géométrie non plus.
+ */
+function projeterSurTrait(s: StrokeRec, wx: number, wy: number): number {
+  const lx = (wx - s.originX) * s.drawZoom
+  const ly = (wy - s.originY) * s.drawZoom
+  const pts = s.points
+  const n = pts.length / 3
+  let ax = pts[0]!
+  let ay = pts[1]!
+  let best = Infinity
+  let bx = ax
+  let by = ay
+  for (let i = 1; i < n; i++) {
+    const bx2 = pts[i * 3]!
+    const by2 = pts[i * 3 + 1]!
+    const vx = bx2 - ax
+    const vy = by2 - ay
+    const len2 = vx * vx + vy * vy
+    let t = len2 > 0 ? ((lx - ax) * vx + (ly - ay) * vy) / len2 : 0
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    const qx = ax + vx * t
+    const qy = ay + vy * t
+    const dx = lx - qx
+    const dy = ly - qy
+    const d2 = dx * dx + dy * dy
+    if (d2 < best) {
+      best = d2
+      bx = qx
+      by = qy
+    }
+    ax = bx2
+    ay = by2
+  }
+  if (n === 1) {
+    const dx = lx - ax
+    const dy = ly - ay
+    best = dx * dx + dy * dy
+  }
+  projWX = s.originX + bx / s.drawZoom
+  projWY = s.originY + by / s.drawZoom
+  // Retour en unité MONDE : la distance se compare à un seuil ÉCRAN plus haut,
+  // et `s.drawZoom` n'a rien à voir avec le zoom courant (leçon n°50).
+  return best / (s.drawZoom * s.drawZoom)
+}
+
+/**
+ * RULER SNAP (T19) — le point d'un tracé, aimanté au trait voisin.
+ *
+ * Rend une position en px ÉCRAN (l'unité de `livePoints`), ou `null` si aucun
+ * voisin n'est assez près. UNE requête d'index par appel, et l'appelant n'en
+ * fait que DEUX par tracé : au posé et au relâché. Jamais par `pointermove` —
+ * `accrocheRequetes` est là pour que cette phrase soit une mesure et pas une
+ * intention.
+ *
+ * PORTÉE : le calque ACTIF seul, comme le posé de la gomme. Un trait posé sur
+ * un calque masqué ou verrouillé qui viendrait happer le premier point serait
+ * une mutation dont l'utilisateur ne peut pas voir la cause — et ça garde
+ * l'ensemble de candidats petit. Divergence écrite au dossier.
+ */
+function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
+  accrocheRequetes++
+  const [wx, wy] = camera.screenToWorld(sx, sy)
+  const r = ACCROCHE_TRAIT_PX / camera.zoom
+  let best = r * r
+  let bx = 0
+  let by = 0
+  let trouve = false
+  index.query(wx - r, wy - r, wx + r, wy + r, 0, (id) => {
+    const s = strokes[id]!
+    // La gomme est exclue : sa bande est invisible par nature, s'y accrocher
+    // serait viser un trait qu'on ne voit pas.
+    if (s.deleted || s.erase || s.layerId !== stack.activeId) return
+    const d2 = projeterSurTrait(s, wx, wy)
+    if (d2 < best) {
+      best = d2
+      bx = projWX
+      by = projWY
+      trouve = true
+    }
+  })
+  if (!trouve) return null
+  return [
+    (bx - camera.x) * camera.zoom + camera.viewW / 2,
+    (by - camera.y) * camera.zoom + camera.viewH / 2,
+  ]
 }
 
 function eraseAt(px: number, py: number): void {
@@ -6018,6 +6211,7 @@ function cancelSelectionMove(): void {
   // lire `moveTotalX/Y` et `persist` (via moveStrokes) — tous déclarés plus
   // bas dans le module. Ne jamais mettre d'accès avant elle (leçon n°11).
   if (!movingSel) return
+  finSnapBoite() // guides éteints et candidats libérés (T19)
   if (moveTotalX !== 0 || moveTotalY !== 0) {
     // `false` : les tuiles n'ont pas été invalidées pendant le geste (le
     // pointermove passe false, le pointerup invalide une fois). Le monde
@@ -6068,6 +6262,191 @@ function clearSelection(): void {
   selLassoWorld = null
   clearLassoGfx() // la frontière disparaît AVEC la sélection, pas une frame après
   syncSelectionBar()
+}
+
+// ————————————— SNAP DE BOÎTE (vague 6, T19) : construction, correction —————————————
+
+/** Le glissement est fini : plus de candidats, plus de guide allumé. Appelée
+ * aux DEUX seuls points où `movingSel` retombe (`cancelSelectionMove` — donc
+ * Échap, `clearSelection`, `abortGestures` — et le relâché). */
+function finSnapBoite(): void {
+  snapBleuX.length = 0
+  snapBleuY.length = 0
+  snapJauneX.length = 0
+  snapJauneY.length = 0
+  snapGuideXv = NaN
+  snapGuideYv = NaN
+  // Le déplacement LIBRE se remet à zéro ICI et nulle part ailleurs : c'est la
+  // seule porte que tous les chemins traversent, ouverture comprise
+  // (`ouvrirSnapBoite` commence par appeler cette fonction). Le remettre à zéro
+  // plus loin, après la garde `if (!b) return`, laisserait le cumul du geste
+  // PRÉCÉDENT en place sur une sélection devenue vide — et le premier
+  // mouvement suivant vaudrait ce cumul entier.
+  moveFreeX = 0
+  moveFreeY = 0
+}
+
+/** Insertion BORNÉE : on garde les `SNAP_LIGNES_MAX` valeurs les plus proches
+ * de `ref`, triées par distance croissante. Le tableau ne grandit jamais
+ * au-delà de K, donc le balayage d'un document dense ne fabrique pas une liste
+ * grande comme le document — et la comparaison au pire cas courant sort dès la
+ * première ligne une fois K atteint. */
+function insererLigne(arr: number[], v: number, ref: number): void {
+  const d = Math.abs(v - ref)
+  if (arr.length >= SNAP_LIGNES_MAX && d >= Math.abs(arr[arr.length - 1]! - ref)) return
+  let i = arr.length
+  while (i > 0 && Math.abs(arr[i - 1]! - ref) > d) {
+    arr[i] = arr[i - 1]!
+    i--
+  }
+  arr[i] = v
+  if (arr.length > SNAP_LIGNES_MAX) arr.length = SNAP_LIGNES_MAX
+}
+
+/**
+ * Construit les lignes d'alignement du glissement qui s'ouvre. UNE requête
+ * d'index, bornée au VIEWPORT et à `SNAP_SCAN_MAX` items visités — et une
+ * seule fois par geste, pas par frame : pendant un glissement la caméra est
+ * gelée (`camera.update` ne tourne pas sous `movingSel`) et les autres traits
+ * ne bougent pas, donc les candidats ne peuvent pas changer.
+ *
+ * Appelée APRÈS `beginSelectionDrag` : la découpe différée y devient réelle, et
+ * c'est la bbox des MORCEAUX qu'on veut aligner, pas celle des parents entiers.
+ */
+function ouvrirSnapBoite(): void {
+  finSnapBoite()
+  const b = selectionBBoxWorld()
+  if (!b) return
+  moveBaseX0 = b[0]
+  moveBaseY0 = b[1]
+  moveBaseX1 = b[2]
+  moveBaseY1 = b[3]
+  const t0 = performance.now()
+  snapRequetes++
+  // JAUNE — les repères ABSOLUS : l'origine du monde (les axes du canvas) et le
+  // centre de la vue. Deux par axe, jamais évincés par la densité.
+  snapJauneX.push(0, camera.x)
+  snapJauneY.push(0, camera.y)
+  // BLEU — les bords et les centres des autres traits du calque actif.
+  const refX = (b[0] + b[2]) / 2
+  const refY = (b[1] + b[3]) / 2
+  const demiW = camera.viewW / 2 / camera.zoom
+  const demiH = camera.viewH / 2 / camera.zoom
+  const cur = index.queryStart(
+    camera.x - demiW,
+    camera.y - demiH,
+    camera.x + demiW,
+    camera.y + demiH,
+    0,
+  )
+  let vus = 0
+  index.queryStep(cur, SNAP_SCAN_MAX, (id) => {
+    const s = strokes[id]!
+    // La sélection elle-même n'est pas un repère : elle se déplace AVEC la
+    // boîte, s'y aligner serait s'aligner sur soi. La gomme non plus (invisible).
+    if (s.deleted || s.erase || selected.has(s) || s.layerId !== stack.activeId) return
+    vus++
+    insererLigne(snapBleuX, s.wx0, refX)
+    insererLigne(snapBleuX, (s.wx0 + s.wx1) / 2, refX)
+    insererLigne(snapBleuX, s.wx1, refX)
+    insererLigne(snapBleuY, s.wy0, refY)
+    insererLigne(snapBleuY, (s.wy0 + s.wy1) / 2, refY)
+    insererLigne(snapBleuY, s.wy1, refY)
+  })
+  snapScanItems = vus
+  snapScanMs = performance.now() - t0
+}
+
+/** La correction d'accrochage sur UN axe : la plus petite distance, sous `tol`,
+ * entre l'une des trois positions de la boîte (bord, centre, bord) et l'une des
+ * lignes candidates. Les JAUNES passent d'abord, donc elles gagnent les ex
+ * æquo — un repère absolu prime sur un voisin qui se trouve là. Écrit la ligne
+ * gagnante dans `snapGagnantV/J` (NaN = aucune) : pas de tuple, donc pas
+ * d'allocation par frame de glissement. */
+function corrigerAxe(bleu: number[], jaune: number[], p0: number, pc: number, p1: number, tol: number): number {
+  snapGagnantV = NaN
+  snapGagnantJ = false
+  let best = tol
+  let corr = 0
+  for (let src = 0; src < 2; src++) {
+    const arr = src === 0 ? jaune : bleu
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i]!
+      for (let k = 0; k < 3; k++) {
+        const d = v - (k === 0 ? p0 : k === 1 ? pc : p1)
+        const a = d < 0 ? -d : d
+        if (a < best) {
+          best = a
+          corr = d
+          snapGagnantV = v
+          snapGagnantJ = src === 0
+        }
+      }
+    }
+  }
+  return corr
+}
+
+/**
+ * Le déplacement de CETTE frame, corrigé par l'accrochage. Écrit `snapDX/DY`.
+ *
+ * Le libre et l'appliqué sont tenus séparément : la pose visée est
+ * `base + libre + correction`, et ce qu'on rend est l'écart avec ce qui a DÉJÀ
+ * été appliqué (`moveTotal`). C'est ce qui fait qu'un décrochage rend la boîte
+ * exactement à la pointe, sans dérive accumulée — et que `moveTotal` reste la
+ * vérité de l'undo.
+ *
+ * ⌥ MAINTENU suspend l'accrochage. Il est lu sur l'ÉVÉNEMENT, comme ⇧/⌥ du
+ * marquee (T4) : ⌥ au POSÉ est la pipette, mais un glissement de boîte déjà
+ * commencé lève `movingSel`, donc `gestureActive()` est vrai et la loupe ne
+ * s'arme pas — la touche est libre PENDANT le geste. Divergence écrite.
+ */
+function corrigerSnapBoite(dx: number, dy: number, alt: boolean): void {
+  moveFreeX += dx
+  moveFreeY += dy
+  let cx = 0
+  let cy = 0
+  if (alt) {
+    snapGuideXv = NaN
+    snapGuideYv = NaN
+  } else {
+    const tol = SNAP_BOITE_PX / camera.zoom
+    const x0 = moveBaseX0 + moveFreeX
+    const x1 = moveBaseX1 + moveFreeX
+    cx = corrigerAxe(snapBleuX, snapJauneX, x0, (x0 + x1) / 2, x1, tol)
+    snapGuideXv = snapGagnantV
+    snapGuideXj = snapGagnantJ
+    const y0 = moveBaseY0 + moveFreeY
+    const y1 = moveBaseY1 + moveFreeY
+    cy = corrigerAxe(snapBleuY, snapJauneY, y0, (y0 + y1) / 2, y1, tol)
+    snapGuideYv = snapGagnantV
+    snapGuideYj = snapGagnantJ
+  }
+  snapDX = moveFreeX + cx - moveTotalX
+  snapDY = moveFreeY + cy - moveTotalY
+}
+
+/**
+ * L'AIMANT DE ROTATION (T19) — l'angle « colle » aux multiples de 15°.
+ *
+ * Distinct des crans de ⇧ (3E), qui QUANTIFIENT : ici l'angle reste continu et
+ * ne se laisse attirer qu'à ±1,5° d'un multiple, avec échappement à ±3°. Sans
+ * l'hystérésis, l'angle vibrerait entre collé et libre pile au bord du seuil —
+ * un aimant qui claque au lieu de tenir.
+ */
+function aimanterAngle(ang: number): number {
+  if (xRotCran !== null) {
+    const e = ang - xRotCran
+    if ((e < 0 ? -e : e) <= ROT_AIMANT_SORTIE) return xRotCran
+    xRotCran = null
+  }
+  const cran = Math.round(ang / CRAN_15) * CRAN_15
+  const d = ang - cran
+  if ((d < 0 ? -d : d) <= ROT_AIMANT_ENTREE) {
+    xRotCran = cran
+    return cran
+  }
+  return ang
 }
 
 /**
@@ -6381,6 +6760,79 @@ function syncXformMode(): void {
     const b = document.getElementById(`btn-xform-${m.id}`)
     if (b === null) console.warn(`[encre] mode de transformation « ${m.id} » sans onglet dans le DOM`)
     else b.classList.toggle('actif', m.id === xformMode)
+  }
+}
+
+// ————————————————— les deux interrupteurs d'accrochage (T19) —————————————————
+
+const LS_MAGNET = 'encre-magnetisme-v1'
+const LS_ACCROCHE = 'encre-accroche-traits-v1'
+
+/** SEUL écrivain du magnétisme de boîte. Écriture disque immédiate : une
+ * bascule se tape, elle ne se glisse pas (même raison que `setSelMode`). */
+function setMagnetisme(on: boolean): void {
+  if (on === magnetisme) return
+  magnetisme = on
+  try {
+    localStorage.setItem(LS_MAGNET, on ? '1' : '0')
+  } catch {
+    // navigation privée, quota : le réglage vit le temps de la session
+  }
+  syncAccrochage()
+}
+
+/** SEUL écrivain de l'accroche des traits (Ruler Snap). */
+function setAccrocheTraits(on: boolean): void {
+  if (on === accrocheTraits) return
+  accrocheTraits = on
+  try {
+    localStorage.setItem(LS_ACCROCHE, on ? '1' : '0')
+  } catch {
+    // idem
+  }
+  syncAccrochage()
+}
+
+/**
+ * Relecture DÉFENSIVE des deux, champ par champ (leçon n°80). Rien, une valeur
+ * d'une version future, une chaîne trafiquée ⇒ ÉTEINT, et le refus se NOMME.
+ *
+ * Le doute retombe du côté qui ne change RIEN au geste : un stockage illisible
+ * ne doit pas se mettre à déplacer le premier point d'un tracé sous la main de
+ * quelqu'un qui n'a rien demandé (leçon n°80 prise à l'endroit).
+ */
+function chargerAccrochage(): void {
+  for (const [clef, nom, poser] of [
+    [LS_MAGNET, 'magnétisme', (v: boolean) => (magnetisme = v)],
+    [LS_ACCROCHE, 'accroche des traits', (v: boolean) => (accrocheTraits = v)],
+  ] as Array<[string, string, (v: boolean) => void]>) {
+    let brut: string | null = null
+    try {
+      brut = localStorage.getItem(clef)
+    } catch {
+      return // stockage inaccessible : les deux gardent leur défaut
+    }
+    if (brut === null) continue
+    if (brut === '1') poser(true)
+    else if (brut !== '0') console.warn(`[encre] ${nom} inconnu au stockage : « ${brut} » — éteint`)
+  }
+}
+
+/** Reflet AU RENDU des deux interrupteurs (leçon n°83 : la couleur calculée,
+ * jamais la seule classe — les feuilles portent `#sel-actions button.actif` et
+ * `#sidebar button.actif`). Un bouton MANQUANT est signalé : muet, il laisserait
+ * un réglage sans indicateur ni sortie. */
+function syncAccrochage(): void {
+  for (const [id, on] of [
+    ['btn-sel-magnet', magnetisme],
+    ['btn-accroche', accrocheTraits],
+  ] as Array<[string, boolean]>) {
+    const b = document.getElementById(id)
+    if (b === null) console.warn(`[encre] accrochage : bouton « ${id} » absent du DOM`)
+    else {
+      b.classList.toggle('actif', on)
+      b.setAttribute('aria-pressed', on ? 'true' : 'false')
+    }
   }
 }
 
@@ -6850,6 +7302,10 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   // identitaire. `activeXform` reste l'identité d'ici là : `layoutStrokeXform`
   // pose exactement ce que `layoutStroke` posait.
   xformStarted = false
+  // Aimant de rotation (T19) : chaque geste repart LIBRE. Un cran tenu d'un
+  // geste à l'autre ferait démarrer le suivant déjà collé, sans que rien ne
+  // l'explique (leçon n°49 : un état de geste ne survit pas à son geste).
+  xRotCran = null
   camera.dirty = true
 }
 
@@ -6936,7 +7392,8 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
      * ni sortir un trait du champ de chunks.
      */
     let ang = xStartBoxAngle + (Math.atan2(wy - tf.pivotY, wx - tf.pivotX) - xStartAngle)
-    if (shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) // crans 15°, convention 3E
+    if (shift) ang = Math.round(ang / CRAN_15) * CRAN_15 // crans 15°, convention 3E
+    else if (magnetisme) ang = aimanterAngle(ang) // collage doux, T19
     setSelBoxAngle(ang)
     showXformAngle(ang)
     camera.dirty = true
@@ -6979,7 +7436,8 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
   }
   if (xHandle === 'rotate') {
     let ang = Math.atan2(wy - tf.pivotY, wx - tf.pivotX) - xStartAngle
-    if (shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) // crans 15°
+    if (shift) ang = Math.round(ang / CRAN_15) * CRAN_15 // crans 15°
+    else if (magnetisme) ang = aimanterAngle(ang) // collage doux, T19
     tf.theta = ang
     tf.sx = 1
     tf.sy = 1
@@ -7164,6 +7622,7 @@ function commitXform(): void {
   const started = xformStarted
   xforming = false
   xformStarted = false
+  xRotCran = null // aimant de rotation relâché avec le geste (T19, leçon n°49)
   xHandle = null
   activeXform = null
   hideLecture()
@@ -7211,6 +7670,7 @@ function cancelXform(): void {
   distDst = null
   xforming = false
   xformStarted = false
+  xRotCran = null // aimant de rotation relâché avec le geste (T19, leçon n°49)
   xHandle = null
   activeXform = null
   hideLecture()
@@ -7697,6 +8157,31 @@ function drawSelectionBox(): void {
   selGfx
     .poly([c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]], true)
     .stroke({ color: 0x2662d9, width: 1.5 })
+  /**
+   * GUIDES D'ACCROCHAGE (T19). Une ligne pleine largeur/hauteur d'écran, BLEUE
+   * quand la boîte s'aligne sur un trait voisin, JAUNE sur un axe du canvas ou
+   * le centre de la vue — le jaune du nœud de boîte, pas un second jaune.
+   *
+   * L'indicateur est l'ÉVÉNEMENT et non un état : `snapGuideXv` est réécrit à
+   * chaque `pointermove` depuis la pose courante, donc la ligne s'allume au
+   * moment où ça mord et s'éteint dès que ça décroche. Rien à éteindre à la
+   * main sur les sorties d'une sélection — seulement à la fin du glissement,
+   * où `finSnapBoite` rend les deux valeurs à NaN.
+   */
+  if (!Number.isNaN(snapGuideXv)) {
+    const x = (snapGuideXv - camera.x) * camera.zoom + camera.viewW / 2
+    selGfx
+      .moveTo(x, 0)
+      .lineTo(x, camera.viewH)
+      .stroke({ color: snapGuideXj ? XBOX_YELLOW : 0x2662d9, width: 1 })
+  }
+  if (!Number.isNaN(snapGuideYv)) {
+    const y = (snapGuideYv - camera.y) * camera.zoom + camera.viewH / 2
+    selGfx
+      .moveTo(0, y)
+      .lineTo(camera.viewW, y)
+      .stroke({ color: snapGuideYj ? XBOX_YELLOW : 0x2662d9, width: 1 })
+  }
   // poignées : seulement au repos (pendant un geste le pointeur est capturé).
   // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT = rotation, et
   // depuis la T17 le nœud JAUNE au-dessus du vert = rotation de la BOÎTE. La
@@ -8379,6 +8864,27 @@ surface.addEventListener('pointerdown', (e) => {
   // un trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
   // défaut = retour immédiat des arguments, au bit près (cf. `ingerer`).
   livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e))]
+  /**
+   * RULER SNAP (T19) — PREMIÈRE des deux requêtes d'index du tracé, et la
+   * frontière est ici : `ingerer` n'a pas gagné une ligne, donc rien ne peut
+   * s'exécuter par point. Éteint, ce bloc coûte une comparaison de booléen.
+   *
+   * Le point est corrigé APRÈS l'ingestion, jamais avant : la chaîne de filtres
+   * (stabilisation, vitesse, prédiction) doit continuer de voir la position que
+   * la MAIN a produite — la nourrir de la position accrochée lui ferait mesurer
+   * une vitesse et une direction qui n'ont jamais existé (leçon n°77).
+   *
+   * La GOMME est exclue : sa bande est invisible, l'accrocher déplacerait un
+   * effacement sans que rien ne le montre.
+   */
+  if (accrocheTraits && !liveIsErase) {
+    const a = accrocherAuVoisin(e.clientX, e.clientY)
+    if (a !== null) {
+      const p = livePoints[0]!
+      p[0] = a[0]
+      p[1] = a[1]
+    }
+  }
   // Après le premier point, donc avec une moyenne de pression déjà réelle : un
   // trait bref (un tap) n'a que celle-là, et il ne doit pas partir sur 0.
   if (couleurDyn) majCouleurVive()
@@ -8488,11 +8994,23 @@ surface.addEventListener('pointermove', (e) => {
       moveStarted = true
       beginSelectionDrag() // matérialise les découpes, puis sort les traits du champ
       moveIds = [...selected].map((s) => s.id)
+      // T19 : les candidats d'alignement se construisent ICI — une requête
+      // d'index par GESTE, après la matérialisation (la boîte à aligner est
+      // celle des morceaux). Éteint, pas une ligne ne s'exécute.
+      if (magnetisme) ouvrirSnapBoite()
     }
-    const dx = (e.clientX - moveLastX) / camera.zoom
-    const dy = (e.clientY - moveLastY) / camera.zoom
+    let dx = (e.clientX - moveLastX) / camera.zoom
+    let dy = (e.clientY - moveLastY) / camera.zoom
     moveLastX = e.clientX
     moveLastY = e.clientY
+    // ACCROCHAGE (T19) — court-circuit : éteint, `dx`/`dy` sont EXACTEMENT les
+    // deux valeurs d'avant la tranche et tout ce qui suit est le chemin de la
+    // 3E, au bit. Allumé, la pose visée saute à l'alignement.
+    if (magnetisme) {
+      corrigerSnapBoite(dx, dy, e.altKey)
+      dx = snapDX
+      dy = snapDY
+    }
     moveTotalX += dx
     moveTotalY += dy
     moveStrokes(moveIds, dx, dy, false) // tuiles invalidées une fois, au lâcher
@@ -8596,6 +9114,12 @@ surface.addEventListener('pointermove', (e) => {
     livePoints.push(ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e)))
     debug.sample(e, 1)
   }
+  // CONTRE-PREUVE de la borne du Ruler Snap (T19), jamais vraie en production :
+  // armée, elle interroge l'index ICI, dans le gestionnaire. Le compteur de
+  // `__encre.accrochage()` doit alors suivre le nombre de `pointermove` (200 au
+  // lieu de 2). Sans elle, « une requête au posé, une au relâché » ne serait
+  // qu'une affirmation (leçon n°75).
+  if (accrocheSabotage) accrocherAuVoisin(e.clientX, e.clientY)
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
   // tremblement naturel de la pointe)
   if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > 3) {
@@ -8758,6 +9282,23 @@ function endStroke(): void {
   finStabTrace()
   finPrediction()
   if (livePoints.length > 0) {
+    /**
+     * RULER SNAP (T19) — SECONDE et dernière requête d'index du tracé. Le trait
+     * n'est pas encore dans l'index (`addStroke` vient après), il ne peut donc
+     * pas s'accrocher à lui-même.
+     *
+     * QuickShape est exclu : sa géométrie est une forme PARFAITE synthétisée
+     * (`linePoints`, `ellipsePoints`), et lui tirer un bout vers un voisin la
+     * rendrait imparfaite — c'est-à-dire lui retirer sa seule raison d'être.
+     */
+    if (accrocheTraits && !liveIsErase && !quickShaped && livePoints.length > 1) {
+      const p = livePoints[livePoints.length - 1]!
+      const a = accrocherAuVoisin(p[0]!, p[1]!)
+      if (a !== null) {
+        p[0] = a[0]
+        p[1] = a[1]
+      }
+    }
     // Finaliser = compacter en Float32Array local, tesseller, AJOUTER à la
     // scène, à l'index spatial et à l'historique. Rien d'autre.
     const first = livePoints[0]!
@@ -8872,6 +9413,7 @@ function handlePointerUp(e: PointerEvent): void {
   if (movingSel) {
     movingSel = false
     moveStarted = false
+    finSnapBoite() // guides éteints et candidats libérés (T19)
     endSelectionDrag()
     if (moveTotalX === 0 && moveTotalY === 0) {
       // déplacement nul : aucune op de geste à fusionner — la découpe
@@ -9776,6 +10318,10 @@ for (const [bid, fn] of [
   // `togglePopover`, donc l'exclusion mutuelle et la fermeture par Échap sont
   // héritées sans une ligne.
   ['btn-sel-reglages', () => togglePopover('sel-reglages')],
+  // MAGNÉTISME (T19) : il vit avec les modes de transformation parce qu'il
+  // gouverne les gestes de la BOÎTE. Le verrou de geste du bas s'applique — on
+  // ne change pas les règles d'un glissement en cours ; ⌥ est là pour ça.
+  ['btn-sel-magnet', () => setMagnetisme(!magnetisme)],
 ] as Array<[string, () => void]>) {
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -9852,6 +10398,27 @@ syncSimplify()
   }
   tol?.addEventListener('input', () => setSimplifyTol(Number(tol.value)))
   appliquer?.addEventListener('click', () => simplifierSelection())
+}
+
+// ——— accrochage : les deux interrupteurs (T19) ———
+// Même ordre que partout ailleurs : le disque écrit le MODÈLE, le modèle se
+// reflète ensuite dans les boutons. Le bouton de la sidebar est câblé ici et
+// non par `tools.ts` : son état vit dans ce module, comme celui des onglets de
+// transformation, et une seconde copie serait une seconde vérité.
+chargerAccrochage()
+syncAccrochage()
+{
+  const b = document.getElementById('btn-accroche')
+  b?.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    // Pas de bascule EN PLEIN TRACÉ : le Ruler Snap est latché par le geste (il
+    // s'applique au posé), le changer à mi-course donnerait un trait accroché
+    // d'un bout et pas de l'autre.
+    if (gestureActive()) return
+    setAccrocheTraits(!accrocheTraits)
+    toast(accrocheTraits ? 'Accroche des traits activée' : 'Accroche des traits désactivée')
+  })
 }
 
 // ——— transform : modes explicites et angle numérique (T17) ———
@@ -10830,6 +11397,45 @@ window.addEventListener('keyup', (e) => {
       retirePct: b.ptsAvant > 0 ? +((1 - b.ptsApres / b.ptsAvant) * 100).toFixed(1) : 0,
       deviation: +b.deviation.toFixed(4),
     }
+  },
+  /**
+   * ACCROCHAGE (T19) — fenêtre d'inspection des deux interrupteurs et de leurs
+   * bornes. `requetesTraits` est LA grandeur de la rangée : sur un tracé de 200
+   * mouvements elle doit valoir 2 (le posé et le relâché), et le sabotage
+   * ci-dessous doit la faire monter à 200 — sans quoi la borne ne serait qu'une
+   * intention (leçon n°75).
+   *
+   * READ-ONLY : elle ne touche ni aux réglages ni aux candidats du glissement
+   * en cours.
+   */
+  accrochage: () => ({
+    magnetisme,
+    traits: accrocheTraits,
+    seuilBoitePx: SNAP_BOITE_PX,
+    seuilTraitPx: ACCROCHE_TRAIT_PX,
+    lignesMax: SNAP_LIGNES_MAX,
+    scanMax: SNAP_SCAN_MAX,
+    requetesTraits: accrocheRequetes,
+    requetesBoite: snapRequetes,
+    scanItems: snapScanItems,
+    scanMs: +snapScanMs.toFixed(3),
+    lignesBleues: [snapBleuX.length, snapBleuY.length],
+    guideX: Number.isNaN(snapGuideXv) ? null : { v: snapGuideXv, jaune: snapGuideXj },
+    guideY: Number.isNaN(snapGuideYv) ? null : { v: snapGuideYv, jaune: snapGuideYj },
+    cranRotationDeg: xRotCran === null ? null : +((xRotCran * 180) / Math.PI).toFixed(3),
+  }),
+  /** Remet les compteurs à neuf : une borne se mesure sur une FENÊTRE, pas
+   * depuis le chargement de la page. */
+  accrochageReset: () => {
+    accrocheRequetes = 0
+    snapRequetes = 0
+    snapScanItems = 0
+    snapScanMs = 0
+  },
+  /** CONTRE-PREUVE de « une requête au posé, une au relâché » : arme la requête
+   * DANS le gestionnaire de `pointermove`. Hors production. */
+  accrochageSabotage: (on: boolean) => {
+    accrocheSabotage = on
   },
   /** Auto-test de l'aller-retour hexadécimal → TSL → hexadécimal (vague 5 T4) :
    * il doit être stable AU BIT sur les pastilles, les sommets du cube RVB et un
