@@ -458,7 +458,20 @@ section « Tranche 7.8 » plus bas) :
   l'export produit un fichier ; ligne en place, la région est oubliée et
   l'export **refuse en le disant**. C'est la leçon n°51 (un mémo qui survit à son
   sujet affirme un état faux), et `fitMemo` était déjà remis à zéro deux lignes
-  plus haut pour la même raison.
+  plus haut pour la même raison. Le siège retenu est `viderDocument()` et non un
+  appel de plus dans la bascule : c'est le seul point qui couvre À LA FOIS le
+  changement de document et l'import `.encre`.
+- **Les écouteurs du sélecteur sont posés PAR GESTE**, pas à demeure — le motif
+  de `rowdrag.ts`, celui que le dépôt a choisi en vague 5 en retirant l'autre.
+  Un `pointermove` permanent sur `window` tirerait à chaque mouvement de la
+  pointe pendant qu'on dessine, pour ne rien faire. **Compté** par le protocole
+  DevTools (`DOMDebugger.getEventListeners`, qui rend les écouteurs réellement
+  attachés et non ce que le code prétend poser) : **0 `pointermove` sur `window`
+  au repos**, 0 quand le mode est simplement ouvert, **+4 pendant un
+  glissement** (48 → 52 écouteurs au total), et retour à 48 après le relâché,
+  après un Échap **en plein glissement**, et après un Valider **avec un doigt
+  encore posé** — les deux cas qui ont rendu nécessaire la fermeture portée par
+  le geste lui-même.
 
 - Quatre points **vérifiés en relecture adverse** et qui méritent d'être connus
   au gate : dupliquer un document dont la base a disparu **refuse en le
