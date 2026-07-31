@@ -1230,6 +1230,83 @@ fichiers de police par glisser-déposer.
     allumer la symétrie puis recharger → `symetrie` ; l'éteindre (« Aucun »),
     attendre l'écriture, recharger → **`symetrie` de nouveau**. Le même
     protocole sur le texte passe (corps 200 → « Réinitialiser » → **64**), ce qui
-    qualifie la sonde : elle sait voir les deux issues. Non corrigé ici — c'est
-    un second sujet, et les régressions historiques du projet sont nées dans des
-    diffs qui corrigeaient autre chose.
+    qualifie la sonde : elle sait voir les deux issues.
+    **CORRIGÉ DEPUIS, dans un diff SÉPARÉ** (`src/persist.ts` seul) : la file
+    des guides a reçu la même paire valeur + drapeau de saleté que le texte, si
+    bien qu'un `undefined` veut dire « efface la clef ». Mesuré — allumer, la
+    clef s'écrit ; recharger, le guide revient ; éteindre, **la clef disparaît**
+    et le guide reste éteint. Contre-preuve : l'ancienne ligne rétablie dans le
+    module servi, la clef survit et la symétrie revient. Les quatre autres files
+    n'avaient PAS ce défaut (elles reçoivent toujours un enregistrement réel) et
+    n'ont pas été touchées ; `markBookmarks` a seulement vu son paramètre passer
+    de `unknown` à `object`, pour qu'un `undefined` futur soit une erreur de
+    compilation au lieu d'une écriture perdue.
+
+## Tranche 8.8 — Texte : glyphes PLEINS — **REPORTÉE, avec son chiffre**
+
+**Décision d'orchestration, prise après la livraison de la 8.7.** Le plan de
+vague avait isolé cette tranche exprès pour ça : « c'est là qu'est le coût réel,
+isolé exprès pour pouvoir être **reporté avec son chiffre** plutôt que bâclé »
+(`docs/vague8-tranches.md` §2). Il reste les vagues 9 et 10 entières.
+
+### Ce que la 8.7 livre DÉJÀ, et qu'il ne faudra pas refaire
+
+C'est la moitié qui coûtait le plus en incertitude, et elle est faite : les
+contours de glyphes sortent de VRAIS fichiers de fontes (parseur maison, borné
+et durci contre les fichiers hostiles), la mise en page complète (repli,
+alignements, approche, interligne, ligne de base, crénage de paire, majuscules,
+souligné), l'outil, la boîte, le panneau, la persistance, le rebasage, et
+l'héritage gratuit du zoom, du LOD, des chunks, des tuiles, de la gomme, de la
+sélection et des exports.
+
+**Il ne manque qu'une chose : REMPLIR.**
+
+### Ce qui manque, visuellement, et à qui ça se voit
+
+Les lettres sont **creuses** : on voit le contour de chaque forme, contre-poinçons
+compris (le « o » a deux cercles, le « e » son œil dessiné). C'est l'attribut
+*Outline* de Procreate — une vraie fonction, très utilisée en lettering — mais
+c'est **l'inverse du défaut** attendu d'un outil de texte. Sur un titre épais,
+c'est un style ; sur un petit corps, ça se lit comme une police « light » un peu
+étrange. **La question de gate n'est donc pas rhétorique.**
+
+### Le chiffre, tel que je le vois depuis la 8.7
+
+| Chantier | Coût | Risque | Pourquoi |
+|---|---|---|---|
+| **Triangulateur** (earcut écrit à la main : pontage des trous + oreilles) | **4-6 h** | **Moyen** | L'algorithme est connu, et le corpus de validation est déjà dans le dépôt : **1 150 polygones réels** (230 caractères × 5 faces embarquées), avec un critère mesurable — chaque glyphe triangule, et l'aire des triangles égale l'aire du lacet à 1e-6 près. ⚠️ **La leçon n°1 n'est PAS un veto ici** : elle interdit earcut sur un **contour de trait**, qui s'auto-intersecte. Un contour de glyphe est une courbe fermée simple avec trous, par construction du format. Ne pas lire l'une pour l'autre. |
+| **Un GENRE de géométrie nouveau dans l'enregistrement** | **5-8 h** | **ÉLEVÉ** | C'est le vrai coût, et il n'est pas algorithmique. Aujourd'hui `points` est une suite de triplets *(x, y, rayon)* et **tout** dérive un ruban d'une ligne centrale. Un polygone n'est pas une ligne centrale. Il faut un discriminant sur l'enregistrement et **les 12 sites** de `tessellateStroke(` (recomptés ce jour : 12 hors du tessellateur, dont 10 depuis les points d'un enregistrement). Le piège est nommé : `tessOptionsFor` et le callback de recuisson LOD sont **deux constructeurs** (leçon n°66) — en oublier un donne un texte plein au montage et creux après le premier aller-retour de zoom. |
+| **Persistance** (schéma, `.encre`, empreinte du banc neutre) | **2-3 h** | Moyen | Le motif de table versionnée est établi et vient de servir deux fois. Mais `pointsFnv`, sur lequel le neutre bit-identique s'appuie, hache des triplets. |
+| **Export SVG / PDF** | **2-3 h** | Moyen | Bonne nouvelle voulue par la 7.6 : `vectoriel.ts` a **UN seul** producteur de contours. Il doit apprendre à émettre le polygone au lieu de le dériver du ruban. |
+| **Découpe au lasso sur un remplissage** | **1-2 h** | Faible | La gomme (bande de profondeur) et la transform 3E (matrice) marchent déjà sur n'importe quelle géométrie. La **découpe**, elle, raisonne en polyligne : elle doit REFUSER en le disant, pas corrompre. |
+| **Rasterize** (le verbe de Procreate) | — | — | **Hors périmètre même en 8.8** : cuire en pixels contredit le zoom infini vectoriel, qui est la promesse du moteur. À traiter comme une fonction d'export, jamais comme un état de calque. |
+
+**Total : 14 à 22 heures, soit deux à trois sessions.** Et le coût est dominé non
+par le triangulateur mais par le **nombre d'endroits qui doivent se mettre
+d'accord** sur un genre de géométrie nouveau — c'est-à-dire par la classe
+d'erreur que la leçon n°66 décrit.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+44. **Je REPORTE la 8.8 plutôt que de la commencer**, et je préfère le dire avec
+    ce tableau qu'en livrer la moitié. Une 8.8 bâclée, c'est très précisément le
+    symptôme de la leçon n°66 sur du texte : plein au montage, creux au premier
+    zoom, et un aller-retour de diagnostic pour Reda. La 8.7 est cohérente
+    **seule** — c'est ce que le découpage du plan cherchait.
+
+### La question de gate, pour Reda
+
+> **Le texte en CONTOUR te suffit-il pour la V1, ou les glyphes PLEINS passent-ils
+> devant la vague 9 ?**
+
+Trois éléments pour trancher, sans que je choisisse à ta place :
+
+1. le contour est une **vraie fonction** de Procreate (attribut *Outline*), pas
+   un pis-aller — mais c'en est une **variante**, pas le défaut ;
+2. le plein coûte **14-22 h**, dont l'essentiel en risque de dispersion (12
+   sites), pas en algorithmique ;
+3. tant que le plein n'existe pas, écrire du petit texte lisible **n'est pas
+   possible** ; écrire un titre travaillé, si.
+
+Ma lecture, en une phrase : si la V1 doit savoir **annoter** un dessin, les
+pleins passent devant ; si elle doit savoir **lettrer**, le contour suffit.

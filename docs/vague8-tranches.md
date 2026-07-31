@@ -121,7 +121,7 @@ Ordre argumenté au §3. Chaque tranche est livrable seule.
 | **8.5** | **Drawing Assist** | Snap **à l'ingestion** (§4 Décision C), **par calque** (drapeau + badge « Assisted » dans le panneau), verrouillage d'axe après ~8 px, réactivation du dernier guide utilisé | La seule tranche qui touche le chemin pointeur→pixel. Elle passe **après** 8.3/8.4 : sans guide, il n'y a rien à quoi caler | **L** |
 | **8.6** | **QuickShape — parité** | Poly-ligne, triangle, quadrilatère, arc ; contrainte au 2ᵉ doigt (carré / cercle / équilatéral) ; rotation par crans de 15° ; mode **Edit Shape** à nœuds | Indépendante de tout le reste, donc **larguable sans dette**. Ferme un écart de parité mesuré (2 formes sur 6) | M |
 | **8.7** | **Texte — l'outil, la boîte, le style, les polices** | Saisie clavier, boîte redimensionnable à nœuds avec retour à la ligne, panneau Edit Style 4 sections, 6 curseurs Design, alignements, majuscules, souligné ; polices **embarquées** + import `FontFace` ; **rendu en CONTOUR** par le chemin de traits existant (§4 Décision E) | Livre du vrai texte, éditable, zoomable, **sans une seule primitive nouvelle** : chaque contour de glyphe devient un trait ordinaire et hérite du zoom, du LOD, des chunks, des tuiles, de la gomme, de la sélection, de l'export | **L** |
-| **8.8** | **Texte — glyphes PLEINS** | Triangulation des contours avec trous (earcut) ; nouveau **genre de géométrie** dans l'enregistrement ; les 10 sites de `tessellateStroke(s.points, …)` ; persistance ; Rasterize | C'est là qu'est le coût réel, isolé exprès pour pouvoir être **reporté avec son chiffre** plutôt que bâclé | **XL** |
+| **8.8** | ~~**Texte — glyphes PLEINS**~~ **→ REPORTÉE avec son chiffre** | Triangulation des contours avec trous (earcut) ; nouveau **genre de géométrie** dans l'enregistrement ; les 10 sites de `tessellateStroke(s.points, …)` ; persistance ; Rasterize | Le report est ce que cette ligne PRÉVOYAIT (« isolé exprès pour pouvoir être reporté avec son chiffre plutôt que bâclé »), et il a eu lieu après la 8.7 : **14 à 22 h**, dominées par les 12 sites qui doivent s'accorder sur un genre de géométrie nouveau, pas par le triangulateur (4-6 h, corpus de validation déjà au dépôt). Détail, risques par poste et **question de gate** : `docs/tests-vague8.md` § 8.8. Rasterize exclu même alors — cuire en pixels contredit le zoom infini | **XL** |
 | **8.9** | **Grain « Texturized »** | Le seul grain à notre portée : échantillonnage d'une texture **en espace monde depuis `aPosition`**, sans UV, sans stamp — un ajout au shader de chunk et à l'aperçu vif | Ferme la part atteignable du mur n°1 pour un coût connu, et **nomme** ce qui reste dehors | M |
 
 **Reportés avec leur raison chiffrée** (§5) : Shape Source, grain *Moving*,
@@ -424,6 +424,18 @@ sous-systèmes qui raisonnent aujourd'hui en polyligne.
 
 **D'où la Décision E** : 8.7 livre du texte réel sans toucher aucun des dix
 sites ; 8.8 les touche tous, en connaissance de cause.
+
+> **CE QUE LA 8.7 A APPRIS SUR CE MUR (2026-07-31, après livraison).** Le compte
+> tient : 12 appels à `tessellateStroke(` hors du tessellateur, dont 10 depuis
+> les points d'un enregistrement. Mais la 8.7 a rendu le mur **plus bas qu'il
+> n'était écrit** — les contours de glyphes, la mise en page et toute la
+> plomberie existent désormais, et il ne reste que le REMPLISSAGE. Deux
+> précisions à ne pas perdre : le corpus de validation du triangulateur est déjà
+> dans le dépôt (1 150 polygones réels, 230 caractères × 5 faces, critère
+> mesurable par l'aire) ; et **la leçon n°1 n'interdit pas earcut ici** — elle
+> vise un contour de TRAIT, qui s'auto-intersecte, pas un contour de glyphe, qui
+> est une courbe fermée simple avec trous par construction du format. La 8.8 est
+> REPORTÉE avec son chiffre : `docs/tests-vague8.md` § 8.8.
 
 ### Mur n°3 — Kerning par paire et Baseline shift
 
