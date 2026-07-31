@@ -40,6 +40,14 @@ export interface LayerRec {
   /** Alpha Lock : les tracés ne peignent que sur l'encre existante. */
   alphaLock?: boolean
   /**
+   * DRAWING ASSIST (8.5) — ce calque cale-t-il ses tracés sur le guide ?
+   *
+   * Par CALQUE et pas globalement, comme Procreate : on garde un calque libre
+   * pour ce qui ne suit pas la règle. Champ OPTIONNEL, absent tant qu il vaut
+   * faux — un document d avant la 8.5 se relit sans lui.
+   */
+  assisted?: boolean
+  /**
    * VERROU DE CALQUE (vague 6, T15 — Procreate « Lock »). Rien n'y entre et
    * rien n'en sort : ni tracé, ni gomme, ni sélection, ni dépôt de traits
    * venus d'ailleurs. Le calque reste VISIBLE et se compose normalement —
@@ -519,6 +527,14 @@ export class LayerStack {
     if (!sc) return
     sc.rec.blend = b
     this.syncMode()
+    this.onChange?.()
+  }
+
+  /** DRAWING ASSIST par calque (8.5). Même facture que `setAlphaLock`. */
+  setAssisted(id: number, v: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    sc.rec.assisted = v
     this.onChange?.()
   }
 

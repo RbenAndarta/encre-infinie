@@ -2776,6 +2776,21 @@
           seule la ligne affichée change.
         </p>
       </div>
+      <!-- DRAWING ASSIST (8.5) : la seule chose de la vague qui touche le
+           trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
+           (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
+      <div id="gd-assist-bloc" style="display: none">
+        <label class="sel-rgl">
+          <span>Assistance (calque actif)</span>
+          <input id="gd-assist" type="checkbox" />
+        </label>
+        <p class="sel-rgl-note">
+          Les tracés de ce calque se <b>calent sur le guide</b> : les huit
+          premiers pixels choisissent la direction, la suite y reste. Les autres
+          calques restent libres — la pastille <b>A</b> de leur rangée dit
+          lesquels sont assistés, et un clic dessus la retire.
+        </p>
+      </div>
       <div id="gd-reglages" style="display: none">
         <label class="sel-rgl">
           <span>Couleur</span>

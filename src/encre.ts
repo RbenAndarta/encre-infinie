@@ -492,6 +492,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       blend,
     }
     if (r.alphaLock === true) rec.alphaLock = true
+    if (r.assisted === true) rec.assisted = true
     if (r.locked === true) rec.locked = true
     if (r.clip === true) rec.clip = true
     if (entier(r.groupId, -1) >= 0) rec.groupId = entier(r.groupId, 0)

@@ -647,3 +647,132 @@ un guide de perspective simplement allumé ne peut pas voler un posé de pinceau
    partirait à l'infini (coordonnées monde absurdes) tombe dans la branche du
    point à l'infini et n'y trace qu'une seule ligne. C'est inoffensif et borné,
    mais ce n'est pas un cas que le relecteur devine — il est écrit ici.
+
+## Tranche 8.5 — Drawing Assist
+
+**Ce qui est livré** : les tracés d'un calque peuvent se **caler sur le guide**.
+Les huit premiers pixels du geste choisissent la direction, la suite y reste —
+la « règle invisible » du handbook. L'assistance est **par calque** (pastille
+**A** sur la rangée, interrupteur dans le panneau guides), et allumer
+l'assistance **réactive le dernier guide utilisé** si tu l'avais éteint.
+
+⚠️ **C'est la seule tranche de la vague qui touche le chemin de ton trait.**
+Guides éteints, le neutre est prouvé bit-identique — mais c'est ta main qui juge.
+
+### Les gestes à jouer
+
+1. **Le neutre, encore et d'abord.** Sans assistance, dessine deux minutes :
+   départ lent, pression, virages, QuickShape. Rien ne doit avoir bougé. Au banc,
+   les trois empreintes sont revenues au bit, et le témoin (géométrie décalée
+   d'un pixel) les fait bouger — la sonde n'est pas aveugle.
+2. **Grille + assistance** : trace en biais. Le trait doit **partir libre** puis
+   se coller à l'horizontale ou à la verticale. Sens-tu le moment où il se cale ?
+   Est-ce que 8 px est le bon endroit pour ça ?
+3. **Tourne en plein trait** : commence horizontal, puis vire à 60°. Le trait doit
+   **rester droit** — c'est le verrou. Est-ce une aide ou une prison ?
+4. **Perspective + assistance** : trace vers le point de fuite, puis n'importe
+   comment. Le trait suit la fuyante qui passe par ton point de départ.
+5. **Deux calques** : l'un assisté, l'autre non. Le même geste doit donner un
+   trait calé sur l'un, libre sur l'autre. La pastille **A** dit lequel est
+   lequel, et un clic dessus la retire.
+6. **Gomme sous assistance** : elle se cale aussi (c'est une brosse ici).
+7. **⌘Z** sur un trait assisté : un seul coup.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+22. **L'assistance ne s'applique PAS à la symétrie.** Le handbook range deux
+    choses sous le même mot : « projeter sur la géométrie du guide
+    (grille/iso/perspective) **ou** générer les répliques (symétrie) ». La
+    symétrie n'est donc pas snappée — elle réplique, ce que la 8.1 fait déjà.
+    **Divergence assumée qui reste** : chez Procreate, la réplication elle-même
+    est conditionnée au calque assisté (un calque non assisté échappe à la
+    symétrie). Chez nous elle s'applique partout depuis la 8.1. Le rendre
+    conditionnel changerait la sémantique de deux tranches déjà livrées ; je ne
+    l'ai pas fait cette nuit. **À juger** : veux-tu qu'un calque puisse échapper
+    à la symétrie ?
+23. **La règle est posée par le POSÉ, pas par la ligne de guide la plus proche.**
+    On dessine là où on a commencé, dans la direction du guide. Snapper aussi sur
+    la ligne la plus proche téléporterait le premier pixel du trait.
+24. **Projection DURE, pas attraction molle** (décision C du plan). Le handbook
+    dit ailleurs que le guidage est « optionnel, non contraignant » — les deux
+    lectures existent, le plan a tranché pour la règle invisible. Si tu préfères
+    une aimantation qu'on peut forcer, c'est une décision de gate.
+25. **La gomme est contrainte elle aussi.** Elle passe par la même ingestion, et
+    une règle qui vaudrait pour l'encre mais pas pour la gomme serait une
+    surprise de plus à retenir.
+26. **Allumer l'assistance sans guide réactive le dernier utilisé** (le raccourci
+    du handbook). Si le document n'en a jamais eu, l'assistance **refuse en le
+    disant** — un drapeau qui s'allume sans rien changer est indiscernable d'un
+    bug (leçon n°64).
+
+### Ce que le banc a mesuré
+
+- **Le neutre, en trois modes** : `fd9235d8` / `f752cbb1` / 7 231 ; `add7494` /
+  `4283bb5f` / 10 589 ; `fd9235d8` / `3fe1a57a` / 7 230 — identiques à toutes les
+  tranches précédentes. CONTRE-PREUVE : le témoin rend `910f419b` / `954f4a2d`.
+- **La contrainte se mesure sur les POINTS STOCKÉS, pas sur les pixels** : un
+  post-traitement du trait fini donnerait la même image et une autre vérité.
+  Geste à 30° sous grille : le trait stocké est à **0,00°** (la famille
+  horizontale) et le résidu perpendiculaire de ses 39 points d'après le verrou
+  vaut **0,000 px**.
+- **LE VERROU, prouvé par ses deux populations** : les **6 points d'avant 8 px**
+  s'écartent de la droite finale de **3,46 px au maximum** — c'est-à-dire libres,
+  et très exactement les 8 × sin(30°) = 4 px que la géométrie prédit — tandis que
+  les 39 suivants sont à 0,000. Un banc qui n'aurait mesuré que la seconde
+  population ne distinguerait pas « verrou après 8 px » de « snap dès le premier
+  point ».
+- **Le verrou TIENT** : un trait qui part horizontal puis vire à 60° reste à
+  **0,00°**, résidu 0,000 sur ses 41 points.
+- **Perspective** : le trait stocké pointe à **−0,67°**, exactement l'angle de la
+  fuyante qui passe par le posé (−0,67° calculé depuis le point de fuite).
+- **Par calque** : le même geste donne **0,00°** sur le calque assisté et
+  **29,97°** sur le calque libre — deux résultats, une seule main.
+- **LES QUATRE QUADRANTS, dont celui qui a révélé un vrai bug.** Mon premier banc
+  tirait à +30°, +60° et −0,67° : trois gestes de la moitié où `atan2` rend un
+  angle POSITIF. La garde y a trouvé une faute que je ne pouvais donc pas voir —
+  en JS le reste garde le signe du dividende, et mon écart angulaire devenait
+  NÉGATIF pour un geste vers la GAUCHE EN MONTANT, ce qui le faisait gagner
+  d'office. **Un trait quasi horizontal se calait alors sur la VERTICALE.**
+  Correctif d'une ligne (valeur absolue AVANT le modulo), puis un banc dédié aux
+  quatre quadrants : **13 cas sur 13** choisissent la bonne famille (vérifiée par
+  une réimplémentation indépendante du choix, en Node) et sortent droits.
+  CONTRE-PREUVE : avec l'ancienne ligne, ce même banc rend **5 cas faux sur 13**,
+  dont le geste à −174,29° qui part à la verticale.
+- **COÛT PAR ÉVÉNEMENT** (rafale de 240 `pointermove`, cinq répétitions,
+  médiane) : **4,17 µs par événement assistance ÉTEINTE, 5,00 µs ALLUMÉE**, soit
+  **0,83 µs de surcoût** — de l'ordre de la microseconde, comme le budget le
+  demandait. (Une première série avait rendu 4,58 des deux côtés : le surcoût est
+  au bord de la résolution du chronomètre, deux séries l'encadrent entre 0 et
+  0,9 µs.)
+- **Gomme sous assistance** : contrainte, résidu 0,000. **⌘Z** : un seul coup
+  retire le trait assisté.
+
+### Réserves dites franchement
+
+1. **QUICKSHAPE ÉTEINT L'ASSISTANCE EN PLEIN GESTE, ET NE LE DIT PAS.** Mesuré,
+   et c'est la divergence la plus concrète de la tranche : le même geste rend un
+   trait à **0,00°** (contraint) sans QuickShape, et à **47,98°** si on laisse la
+   pointe s'immobiliser puis qu'on tire ailleurs — la forme cristallisée suit la
+   pointe, plus le guide. Il n'y a NI corruption NI incohérence (le trait sort
+   droit, 0,000 px de résidu, la passation entre les deux mécanismes est nette) ;
+   c'est la RÈGLE qui disparaît en silence. Procreate, lui, garde la règle
+   pendant l'édition de la forme. Pas corrigé cette nuit : c'est un arbitrage de
+   comportement, pas un défaut mécanique. **À juger** : veux-tu que la forme
+   parfaite reste calée sur le guide ?
+2. **La prédiction, elle, compose par CONSTRUCTION** : elle est nourrie du point
+   déjà snappé (la place que le plan lui donne), donc son extrapolation reste sur
+   la droite — prolonger des points alignés donne un point aligné.
+3. **Le seuil de 8 px est en pixels ÉCRAN**, donc il ne dépend pas du zoom : au
+   zoom ×40, 8 px d'écran font 0,2 px de monde. C'est cohérent (le geste est une
+   grandeur d'écran) mais ça veut dire qu'au zoom profond la zone libre est
+   minuscule en unités de dessin.
+4. **L'assistance ne se voit pas AVANT de dessiner.** Rien ne montre la droite
+   qui sera choisie tant que le geste n'a pas commencé — Procreate non plus, mais
+   c'est un candidat d'amélioration si le verrou surprend.
+5. **Aucun test au stylet réel ni au tactile.**
+6. **Un résidu ANTÉRIEUR à cette tranche, relevé par la garde en la vérifiant**
+   (`nav.ts:583`) : un second pointeur combiné à Espace, à la molette ou à la
+   touche R pendant un trait passe par `panDirect`, hors du gel de caméra. Ce
+   n'est pas la 8.5 qui l'introduit et c'est plus large qu'elle — l'assistance
+   suppose la caméra gelée pendant le geste, et elle l'est par tous les chemins
+   ordinaires (prouvé par la garde). Consigné ici pour ne pas être redécouvert.

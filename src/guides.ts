@@ -230,6 +230,12 @@ let pfSelection = -1
 
 export interface GuideHote {
   gesteActif(): boolean
+  /** L assistance est-elle active sur le calque ACTIF ? (8.5) — l état vit dans
+   * la pile de calques, ce module ne fait que l afficher. */
+  assistLu(): boolean
+  /** Bascule l assistance du calque actif, par le MÊME chemin que la pastille de
+   * sa rangée : un second écrivain divergerait du premier (leçon n°66). */
+  assistBasculer(): void
   toast(msg: string): void
   /** La frame courante est périmée : l'axe a bougé. */
   repeindre(): void
@@ -1314,6 +1320,175 @@ function clipViewport(sx: number, sy: number, ux: number, uy: number, w: number,
   return true
 }
 
+// ─────────────────────── LE DRAWING ASSIST (8.5) ─────────────────────────────
+
+/**
+ * LA SEULE CHOSE DE CETTE VAGUE QUI TOUCHE LE CHEMIN POINTEUR→PIXEL.
+ *
+ * ──────────────────────── OÙ, ET POURQUOI LÀ (décision C) ───────────────────
+ *
+ * Le plan a tranché la place exacte du snap dans la chaîne d'ingestion, et ce
+ * n'est pas un goût — trois leçons la dictent :
+ *
+ *   stabiliserPoint()  →  [ SNAP ]  →  avancerPrediction()  →  canalLargeur()
+ *
+ * APRÈS la stabilisation : un snap nourri du signal brut se battrait contre
+ * l'anti-tremblement, chacun corrigeant l'autre sur une référence différente
+ * (leçon n°77). AVANT la prédiction : elle extrapole le chemin que le ruban SUIT
+ * réellement ; nourrie d'avant-snap, elle partirait de côté à chaque frame
+ * (même leçon, second volet). AVANT `canalLargeur` : la vitesse de la dynamique
+ * se lit sur la position que le trait OCCUPE, et c'est la projetée qui est vraie.
+ *
+ * ─────────────────── CE QUI SNAPPE, ET CE QUI NE SNAPPE PAS ─────────────────
+ *
+ * Le handbook range deux choses sous le même mot : « projeter sur la géométrie
+ * du guide (grille/iso/perspective) OU générer les répliques (symétrie) ». La
+ * symétrie n'est donc pas snappée — elle est RÉPLIQUÉE, ce que la 8.1 fait déjà
+ * et sans condition. `assistContraint()` ne rend vrai que pour les guides qui
+ * ont une géométrie à suivre. La divergence de portée qui reste (chez Procreate
+ * la réplication elle-même est conditionnée au calque assisté) est un arbitrage
+ * écrit au dossier, pas un oubli.
+ *
+ * ─────────────────────────── LE VERROU D'AXE ────────────────────────────────
+ *
+ * La direction est choisie UNE FOIS, quand le tracé a dépassé `ASSIST_VERROU`
+ * px écran depuis le posé, puis tenue jusqu'au lâcher. Sans ce verrou, un tracé
+ * qui hésite près de la bissectrice de deux familles saute de l'une à l'autre —
+ * un zigzag que la main ne peut ni prévoir ni corriger. Avant le verrou, les
+ * points passent INCHANGÉS : c'est le geste qui désigne sa règle, il faut donc
+ * le laisser parler.
+ *
+ * La règle est posée par le POSÉ, pas par la ligne de guide la plus proche : on
+ * dessine là où on a commencé, dans la direction du guide. Snapper aussi sur la
+ * ligne la plus proche téléporterait le premier pixel du trait (arbitrage n°23).
+ */
+export const ASSIST_VERROU = 8
+
+/** Le mode courant a-t-il une géométrie à suivre ? La symétrie n'en a pas : elle
+ * réplique. Une comparaison, lue au posé et jamais par point. */
+export function assistContraint(): boolean {
+  if (etat.mode === 'perspective') return etat.pf.length > 0
+  return estGrille()
+}
+
+/** Directions CANDIDATES en espace écran, pool réutilisé. Pour une grille, les
+ * familles ; pour la perspective, la droite qui joint chaque point de fuite au
+ * POSÉ (c'est la fuyante qui passe par là où la main a commencé). */
+const assistDirs: number[] = []
+let assistX0 = 0
+let assistY0 = 0
+/** Droite verrouillée, en écran : origine (le posé) et direction unitaire. */
+let assistUx = 0
+let assistUy = 0
+let assistVerrouille = false
+let assistArmeGeste = false
+/** Sortie de `assistPoint`, tampon partagé — consommé immédiatement par
+ * `ingerer`, qui en fait deux scalaires. Zéro allocation par événement. */
+const assistOut = [0, 0]
+
+/**
+ * Ouvre un geste assisté. Appelée au POSÉ, une fois, jamais par point : elle fige
+ * les directions candidates dans le repère ÉCRAN du geste — légitime parce que
+ * la caméra ne bouge pas pendant un tracé (le ticker la gèle).
+ */
+export function assistDebut(sx: number, sy: number, cam: Camera): void {
+  assistX0 = sx
+  assistY0 = sy
+  assistVerrouille = false
+  assistArmeGeste = true
+  assistDirs.length = 0
+  if (etat.mode === 'perspective') {
+    for (const q of etat.pf) {
+      assistDirs.push(
+        Math.atan2(sy - cam.worldToScreenY(q.x, q.y), sx - cam.worldToScreenX(q.x, q.y)),
+      )
+    }
+    return
+  }
+  for (const d of famillesDuMode()) assistDirs.push(etat.angle + d + cam.angle)
+}
+
+/**
+ * Contraint UN point. Appelée depuis `ingerer`, donc jusqu'à ~240 fois par
+ * seconde : pas d'allocation, pas de tableau, et pas de trigonométrie du tout en
+ * régime. Avant le verrou, une comparaison de CARRÉS — pas de racine carrée ;
+ * après, deux produits scalaires. La trigonométrie ne se paie qu'une fois, à
+ * l'instant précis du verrouillage.
+ */
+export function assistPoint(sx: number, sy: number): number[] {
+  if (!assistVerrouille) {
+    const dx = sx - assistX0
+    const dy = sy - assistY0
+    if (dx * dx + dy * dy < ASSIST_VERROU * ASSIST_VERROU || assistDirs.length === 0) {
+      // Avant le verrou, le geste passe INCHANGÉ : c'est lui qui choisit.
+      assistOut[0] = sx
+      assistOut[1] = sy
+      return assistOut
+    }
+    // La famille la plus alignée sur le geste, modulo π : une droite n'a pas de
+    // sens, et un trait tiré vers la gauche doit choisir la même règle qu'un
+    // trait tiré vers la droite.
+    const ang = Math.atan2(dy, dx)
+    let best = 0
+    let bestEcart = Infinity
+    for (let i = 0; i < assistDirs.length; i++) {
+      /**
+       * LA VALEUR ABSOLUE VIENT AVANT LE MODULO, et ce n'est pas cosmétique.
+       *
+       * En JS, `%` garde le signe du DIVIDENDE. Écrit dans l'autre ordre, cet
+       * écart devenait NÉGATIF dès que l'expression passait sous zéro — et un
+       * négatif gagne toujours contre `bestEcart`. Concrètement : un geste vers
+       * la GAUCHE EN MONTANT (`atan2` rend alors un angle négatif) faisait
+       * choisir la verticale à un trait quasi horizontal. Mesuré par la garde
+       * sur 1 440 000 couples : 20,3 % d'écarts négatifs, 12,5 % de familles
+       * fausses en grille, 33,3 % en iso, jusqu'à 90° d'erreur.
+       *
+       * `Math.abs` d'abord : le reste est dans [0, π), et `π − e` ne peut plus
+       * sortir de (0, π]. Le quadrant que mon banc n'atteignait pas est
+       * désormais couvert par un geste dédié.
+       */
+      let e = Math.abs(ang - assistDirs[i]!) % Math.PI
+      if (e > Math.PI / 2) e = Math.PI - e
+      if (e < bestEcart) {
+        bestEcart = e
+        best = i
+      }
+    }
+    assistUx = Math.cos(assistDirs[best]!)
+    assistUy = Math.sin(assistDirs[best]!)
+    assistVerrouille = true
+  }
+  // Projection DURE sur la droite verrouillée (la « règle invisible » du
+  // handbook), et non une attraction molle : deux produits scalaires.
+  const t = (sx - assistX0) * assistUx + (sy - assistY0) * assistUy
+  assistOut[0] = assistX0 + assistUx * t
+  assistOut[1] = assistY0 + assistUy * t
+  return assistOut
+}
+
+/** Ferme le geste assisté. Appelée sur CHAQUE sortie du trait (lâcher, abandon),
+ * comme tout état de geste (leçon n°49). */
+export function assistFin(): void {
+  assistVerrouille = false
+  assistArmeGeste = false
+  assistDirs.length = 0
+}
+
+/**
+ * MÉMOIRE DU DERNIER GUIDE (handbook : « Drawing Assist réactive le dernier
+ * guide utilisé et ses réglages »). Sans elle, activer l'assistance sur un
+ * document dont le guide est éteint ne ferait RIEN, en silence.
+ */
+let dernierMode: GuideMode = 'aucun'
+
+/** Rend vrai si un guide contraignant est (re)devenu actif. */
+export function reactiverDernierGuide(centre?: { x: number; y: number }): boolean {
+  if (assistContraint()) return true
+  if (dernierMode === 'aucun') return false
+  setModeGuide(dernierMode, centre)
+  return assistContraint()
+}
+
 // ──────────────────────── la saisie des nœuds (par geste) ────────────────────
 
 /**
@@ -1520,6 +1695,9 @@ function refuse(quoi: string): boolean {
 export function setModeGuide(m: GuideMode, centre?: { x: number; y: number }): void {
   if (m !== 'aucun' && refuse('changer de guide')) return
   const etaitEteint = etat.mode === 'aucun'
+  // MÉMOIRE DU DERNIER GUIDE : tenue ici, à l'unique porte d'écriture du mode.
+  // Ailleurs, elle serait une seconde vérité à garder d'accord.
+  if (etat.mode !== 'aucun') dernierMode = etat.mode
   etat.mode = m
   if (m !== 'aucun' && etaitEteint && centre) {
     etat.x = centre.x
@@ -1659,6 +1837,15 @@ function majPanneau(): void {
   }
   const ps = document.getElementById('gd-pas') as HTMLInputElement | null
   if (ps !== null) ps.value = String(etat.pas)
+  // DRAWING ASSIST (8.5) : l état se lit ICI comme sur la rangée du calque —
+  // deux fenêtres sur la même vérité, jamais deux vérités.
+  const ab = document.getElementById('gd-assist-bloc')
+  if (ab !== null) ab.style.display = assistContraint() ? '' : 'none'
+  const ac = document.getElementById('gd-assist') as HTMLInputElement | null
+  if (ac !== null && hote !== null) {
+    const v = hote.assistLu()
+    if (ac.checked !== v) ac.checked = v
+  }
   const reglages = document.getElementById('gd-reglages')
   if (reglages !== null) reglages.style.display = etat.mode === 'aucun' ? 'none' : ''
   const c = document.getElementById('gd-couleur') as HTMLInputElement | null
@@ -1732,6 +1919,11 @@ export function installGuides(h: GuideHote, centreVue: () => { x: number; y: num
   bouton('gd-sym-radial')?.addEventListener('click', () => setSymetrie('radial'))
   const rot = document.getElementById('gd-rotational') as HTMLInputElement | null
   rot?.addEventListener('change', () => setRotational(rot.checked))
+  const ac = document.getElementById('gd-assist') as HTMLInputElement | null
+  ac?.addEventListener('change', () => {
+    h.assistBasculer()
+    majPanneau()
+  })
   bouton('gd-reset')?.addEventListener('click', () => resetGuide(centreVue()))
   const c = document.getElementById('gd-couleur') as HTMLInputElement | null
   c?.addEventListener('input', () => setCouleurGuide(c.value))
@@ -1781,6 +1973,7 @@ export function guidesLecture(): {
   decade: { pasMonde: number; pasEcran: number; k: number; alphaSub: number } | null
   pf: PointFuite[]
   pfSelection: number
+  assist: { contraint: boolean; verrouille: boolean; arme: boolean; directions: number[]; dernierMode: GuideMode }
   lignes: number
   pfRegime: string
   axes: number[]
@@ -1800,6 +1993,13 @@ export function guidesLecture(): {
     decade: estGrille() ? { ...decadeCourante } : null,
     pf: etat.pf.map((q) => ({ ...q })),
     pfSelection,
+    assist: {
+      contraint: assistContraint(),
+      verrouille: assistVerrouille,
+      arme: assistArmeGeste,
+      directions: assistDirs.map((a) => +((a * 180) / Math.PI).toFixed(2)),
+      dernierMode,
+    },
     lignes: guidesStats.lignes,
     pfRegime: guidesStats.pfRegime,
     axes: [...directionsAxes()],

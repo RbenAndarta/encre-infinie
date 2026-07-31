@@ -29,6 +29,8 @@ export interface LayerPanelHooks {
   onSolo(id: number): void
   /** Bascule l'Alpha Lock du calque. */
   onAlphaLock(id: number): void
+  /** DRAWING ASSIST (8.5) — bascule le drapeau du calque. */
+  onAssist(id: number): void
   /** Bascule le VERROU du calque (T15) : ni tracé, ni gomme, ni sélection. */
   onLayerLock(id: number): void
   /** Fond de canvas (3B.2) : choisir la couleur (ouvre le sélecteur). */
@@ -589,6 +591,23 @@ export function installLayerPanel(
       })
       row.classList.add('verrou-alpha')
     }
+    // DRAWING ASSIST (8.5) : troisième pastille de la même famille — elle
+    // n'existe QUE quand l'assistance est active sur ce calque, et elle EST sa
+    // propre sortie. « Assisted » est le mot du handbook ; la pastille tient sur
+    // une lettre comme ses deux voisines.
+    let assistBtn: HTMLButtonElement | null = null
+    if (rec.assisted) {
+      assistBtn = document.createElement('button')
+      assistBtn.className = 'mini-alock'
+      assistBtn.textContent = 'A'
+      assistBtn.title =
+        'Assisted — les tracés de ce calque se calent sur le guide (cliquer pour désactiver)'
+      assistBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        hooks.onAssist(rec.id)
+      })
+    }
     // VERROU DE CALQUE (T15) : même facture que la pastille Alpha Lock — elle
     // n'existe que quand l'état est actif, et elle EST sa propre sortie (un
     // clic dessus déverrouille). Un état qui ne se voit ni ne se quitte est ce
@@ -735,6 +754,7 @@ export function installLayerPanel(
     row.append(vig, name)
     if (soloBtn) row.append(soloBtn)
     if (alockBtn) row.append(alockBtn)
+    if (assistBtn) row.append(assistBtn)
     if (lockChip) row.append(lockChip)
     row.append(blend, vis)
     return row

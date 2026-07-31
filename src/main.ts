@@ -117,6 +117,10 @@ import {
   type Pose,
 } from './reperes'
 import {
+  assistContraint,
+  assistDebut,
+  assistFin,
+  assistPoint,
   chargerGuides,
   dessinerGuides,
   guidesBanc,
@@ -128,6 +132,7 @@ import {
   guidesEnregistrement,
   isometriesMonde,
   oublierGuides,
+  reactiverDernierGuide,
   shiftGuides,
   symetrieActive,
 } from './guides'
@@ -2728,8 +2733,27 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
   // Le point de sortie de la stabilisation est PARTAGÉ et réécrit au prochain
   // appel (contrat de `stabilize.ts`) : on le lit tout de suite, et tout ce qui
   // suit travaille sur les copies.
-  const px = p.x
-  const py = p.y
+  let px = p.x
+  let py = p.y
+  /**
+   * DRAWING ASSIST (8.5) — ICI, et à cet endroit précis : après la
+   * stabilisation, avant la prédiction, avant `canalLargeur` (décision C du
+   * plan ; les trois raisons sont écrites dans `guides.ts`).
+   *
+   * ÉTEINT — c'est-à-dire 100 % du dessin d'avant cette tranche, et le défaut
+   * pour qui n'y touche pas — cette ligne est UNE comparaison de booléen : pas
+   * d'appel, pas d'allocation, et `px`/`py` gardent leurs bits (leçon n°76 :
+   * le neutre est un court-circuit, jamais une machinerie réglée à zéro).
+   *
+   * ALLUMÉ, `assistPoint` rend un tampon PARTAGÉ qu'on lit tout de suite en
+   * deux scalaires : zéro allocation par événement, jusqu'à ~240 fois par
+   * seconde au stylet.
+   */
+  if (assistArme) {
+    const s = assistPoint(px, py)
+    px = s[0]!
+    py = s[1]!
+  }
   // PRÉDICTION (4.14) : le prédicteur se nourrit du point FILTRÉ, celui que le
   // ruban suit — jamais du brut, qui est dans un autre référentiel. Ici et
   // nulle part ailleurs : ce seul appel couvre le posé et chaque échantillon
@@ -2808,6 +2832,20 @@ function canalLargeur(
   return (livePressureOn ? shapePressure(brut) : 1) * facteurVitesse(x, y, tMs) * ft
 }
 
+/**
+ * DRAWING ASSIST ARMÉ pour le geste en cours (8.5). Décidé UNE FOIS au posé —
+ * calque assisté ET guide qui a une géométrie à suivre — puis lu tel quel par
+ * chaque point. Le décider par point ferait interroger la pile de calques 240
+ * fois par seconde pour une réponse qui ne change pas pendant un trait.
+ *
+ * Déclaré ICI — c'est-à-dire APRÈS `ingerer`, qui le lit. Sans danger, et pas
+ * par chance : un `let` de module est hissé dans la portée, et `ingerer` ne
+ * s'exécute qu'au premier événement de pointeur, donc bien après l'évaluation du
+ * module. La leçon n°11 vise le couloir `tools.install → clearSelection`, qui
+ * s'exécute PENDANT cette évaluation ; ce drapeau-ci n'y passe pas.
+ */
+let assistArme = false
+
 const debug = new DebugOverlay()
 const surface = app.canvas
 
@@ -2832,6 +2870,8 @@ function cancelStroke(): void {
   finTrace()
   finStabTrace()
   finPrediction()
+  assistFin() // le geste assisté meurt avec le trait, ici comme au lâcher
+  assistArme = false
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
@@ -9848,6 +9888,14 @@ surface.addEventListener('pointerdown', (e) => {
   // 4.13) : ce qui est rangé dans le trait est déjà la grandeur définitive, donc
   // un trait posé ne bougera plus jamais si l'un d'eux change. Tous neutres par
   // défaut = retour immédiat des arguments, au bit près (cf. `ingerer`).
+  /**
+   * L'ASSIST S'ARME ICI (8.5), avant le premier `ingerer` — c'est le posé qui
+   * fixe l'origine de la règle, et le premier point doit passer libre.
+   * Deux conditions, lues une fois : le calque le demande, et le guide courant a
+   * une géométrie à suivre (la symétrie n'en a pas — elle réplique).
+   */
+  assistArme = stack.active.assisted === true && assistContraint()
+  if (assistArme) assistDebut(e.clientX, e.clientY, camera)
   livePoints = [ingerer(e.clientX, e.clientY, e.pressure || 0.5, e.timeStamp, tiltDe(e))]
   /**
    * RULER SNAP (T19) — PREMIÈRE des deux requêtes d'index du tracé, et la
@@ -10367,6 +10415,8 @@ function endStroke(): void {
   finTrace() // cf. `cancelStroke` : les deux sorties du trait les ferment
   finStabTrace()
   finPrediction()
+  assistFin()
+  assistArme = false
   if (livePoints.length > 0) {
     /**
      * RULER SNAP (T19) — SECONDE et dernière requête d'index du tracé. Le trait
@@ -11287,6 +11337,28 @@ const layerOps: LayerPanelHooks = {
     const rec = stack.layers().find((l) => l.id === id)
     if (!rec) return
     stack.setAlphaLock(id, !rec.alphaLock)
+    persist.markLayers(stack.layers())
+  },
+  /**
+   * DRAWING ASSIST par calque (8.5). Aucun pas d'undo, comme l'Alpha Lock, l'œil
+   * et le Solo : c'est un état d'ÉDITION, pas de document.
+   *
+   * ALLUMER réactive le dernier guide utilisé s'il n'y en a plus (le raccourci du
+   * handbook) — et si le document n'en a jamais eu, l'assistance REFUSE en le
+   * disant : un drapeau qui s'allume sans rien changer serait indiscernable d'un
+   * bug (leçon n°64).
+   */
+  onAssist: (id) => {
+    const rec = stack.layers().find((l) => l.id === id)
+    if (!rec) return
+    if (rec.assisted !== true) {
+      const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
+      if (!reactiverDernierGuide({ x: wx, y: wy })) {
+        toast('Aucun guide à suivre — allume une grille, une isométrie ou une perspective')
+        return
+      }
+    }
+    stack.setAssisted(id, rec.assisted !== true)
     persist.markLayers(stack.layers())
   },
   /**
@@ -12967,7 +13039,11 @@ installGuides(
     repeindre: () => {
       camera.dirty = true
     },
-  enregistrer: () => persist.markGuides(guidesEnregistrement()),
+    enregistrer: () => persist.markGuides(guidesEnregistrement()),
+    assistLu: () => stack.active.assisted === true,
+    // Le MÊME chemin que la pastille de la rangée, hooks compris : deux portes,
+    // une seule mécanique (leçon n°66 — deux constructeurs divergent).
+    assistBasculer: () => layerOps.onAssist(stack.activeId),
   },
   () => {
     const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
@@ -13900,6 +13976,11 @@ window.addEventListener('keyup', (e) => {
   tools,
   history,
   layers: stack,
+  stack,
+  /** Les commandes du panneau de calques, TELLES QUE ses boutons les appellent
+   * (8.5) : un banc qui bascule un drapeau à la main prouverait un chemin que
+   * l utilisateur n a pas. */
+  layerHooks: layerOps,
   state: () => ({
     farMode,
     mounted: mounted.length,
