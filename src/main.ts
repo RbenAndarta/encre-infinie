@@ -137,6 +137,20 @@ import {
   symetrieActive,
 } from './guides'
 import {
+  chargerTexte,
+  dessinerTexte,
+  installTexte,
+  majCouleurTexte,
+  oublierTexte,
+  texteActif,
+  texteBanc,
+  texteEnregistrement,
+  texteLecture,
+  texteOverlay,
+  texteSaisir,
+  shiftTexte,
+} from './texte'
+import {
   galerieBanc,
   galerieEtat,
   galerieIndisponible,
@@ -2263,7 +2277,13 @@ const cutGfx = new Graphics()
  * ce qui le tient hors des chunks, des tuiles, des vignettes et de l'export par
  * CONSTRUCTION plutôt que par une garde de plus.
  */
-app.stage.addChild(guidesOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
+// L'overlay du TEXTE (8.7) rejoint la même famille, et au même titre : la boîte
+// de saisie et son aperçu de glyphes montrent un OUTIL, pas le document. Ils
+// sont donc hors des chunks, hors des tuiles, hors des vignettes et hors de
+// l'export par construction. Placé juste après celui des guides : les deux
+// peuvent coexister à l'écran (une grille sous un bloc de texte), et le texte
+// passe DEVANT parce que c'est lui qu'on est en train de composer.
+app.stage.addChild(guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
 
 /**
  * MÉMO DE LA FRONTIÈRE (vague 6, tranche 2a) — ce que `lassoGfx` contient
@@ -9539,6 +9559,18 @@ surface.addEventListener('pointerdown', (e) => {
    * comparaison de booléen. Un guide simplement allumé ne coûte rien ici et ne
    * vole aucun posé.
    */
+  /**
+   * LE MODE TEXTE (8.7) prend la main AVANT tout — y compris avant les nœuds du
+   * guide. C'est l'exigence d'étanchéité de la tranche : tant qu'un bloc est en
+   * saisie, un posé ne pose JAMAIS de trait. `texteSaisir` rend donc toujours
+   * vrai quand une composition vit (elle saisit un nœud, déplace la boîte, ou
+   * POSE le bloc si le posé tombe dehors) — et sort sur une comparaison de
+   * pointeur nul le reste du temps, c'est-à-dire pendant qu'on dessine.
+   */
+  if (texteSaisir(e, camera)) {
+    e.preventDefault()
+    return
+  }
   if (guidesSaisir(e, camera)) {
     e.preventDefault()
     return
@@ -11035,6 +11067,7 @@ function appliquerBase(
     background: savedBg,
     bookmarks: savedReperes,
     guides: savedGuides,
+    texte: savedTexte,
   } = data
   /**
    * REPÈRES (7.5) — chargés INCONDITIONNELLEMENT, y compris quand la clef est
@@ -11050,6 +11083,10 @@ function appliquerBase(
    * précédent). Au démarrage l'état est déjà l'usine, l'appel n'y change rien.
    */
   for (const a of chargerGuides(savedGuides)) console.warn(`[encre] ${a}`)
+  /** RÉGLAGES DE TEXTE (8.7) — même règle, troisième application : chargés
+   * inconditionnellement, `chargerTexte(null)` remettant l'usine. Un document
+   * neuf ne doit pas hériter de la police ni du corps du précédent. */
+  for (const a of chargerTexte(savedTexte)) console.warn(`[encre] ${a}`)
   /** Un seul avertissement pour tout le chargement : un document dont TOUS
    * les groupes sont invalides ne doit pas produire cent mille lignes. */
   let groupIdSignale = false
@@ -11893,6 +11930,12 @@ app.ticker.add(() => {
     // le dessin au premier rebasage spontané, et la symétrie émettrait ses
     // répliques ailleurs sans que rien ne le signale.
     shiftGuides(shift.dx, shift.dy)
+    // LA BOÎTE DE TEXTE (8.7) — sixième détenteur de coordonnées monde, et le
+    // seul qui soit TRANSITOIRE : elle n'existe que le temps d'une saisie.
+    // C'est justement ce qui la rend facile à oublier, et le rebasage arrive
+    // sans prévenir (au moment où `|centre| × zoom` dépasse 1e12). Hors de
+    // cette boucle, le bloc en cours de frappe partirait à 10¹² px de l'écran.
+    shiftTexte(shift.dx, shift.dy)
   }
   const t1 = performance.now()
   if (camera.dirty) {
@@ -11955,6 +11998,14 @@ app.ticker.add(() => {
   // comparaison de sortie quand aucun guide n'est allumé. Avant la sélection :
   // c'est un fond de travail, il ne doit pas passer par-dessus une poignée.
   dessinerGuides(camera)
+  // TEXTE (8.7) : même contrat que l'axe — une projection par frame, un mémo
+  // qui ne redessine rien au repos, et une comparaison de sortie quand aucun
+  // bloc n'est en saisie (c'est-à-dire toujours, pendant qu'on dessine). La
+  // couleur d'encre est relue AVANT le mémo : la palette peut changer sans que
+  // rien d'autre bouge, et un mémo aveugle à ce dont son sujet dépend fige un
+  // état faux (leçon n°51).
+  majCouleurTexte()
+  dessinerTexte(camera)
   if (hasSelection()) drawSelectionBox()
   // Frontière de sélection — jamais pendant le TRACÉ, qui dessine déjà dans le
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
@@ -12222,7 +12273,10 @@ function surcouchesVisibles(v: boolean): void {
   // L'overlay des GUIDES (8.1) est une surcouche au sens exact du mot : il
   // montre un outil, pas le document. Il rejoint donc la liste — c'est ce qui
   // rend « hors export » vrai plutôt que promis (décision B, 3e conséquence).
-  const gfx = [guidesOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
+  // La boîte de TEXTE (8.7) y est aussi : une capture prise pendant une saisie
+  // ne doit montrer ni le cadre, ni les nœuds, ni le curseur — et surtout pas
+  // l'aperçu d'un bloc que personne n'a encore posé.
+  const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, referenceConteneur()]
   if (!v) {
     surcouchesMemo = gfx.map((g) => g.visible)
     for (const g of gfx) g.visible = false
@@ -12543,6 +12597,13 @@ function documentPourEncre(): EncreSource {
      * coordonnées vivent dans le référentiel que le manifeste décrit déjà.
      */
     guides: guidesEnregistrement(),
+    /**
+     * TEXTE (8.7) — champ OPTIONNEL et ABSENT tant que les réglages sont ceux
+     * de l'usine : un document qui n'a jamais reçu de texte sort à l'octet près
+     * comme avant la tranche. Ce sont des RÉGLAGES, pas du contenu — le contenu,
+     * lui, est déjà dans `strokes` (c'est toute la décision E).
+     */
+    texte: texteEnregistrement(),
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -12631,6 +12692,12 @@ function viderDocument(): number[] {
   // même endroit » chez B, il en désigne un arbitraire. Même siège, pour la même
   // raison : il couvre la bascule ET l'import `.encre`.
   oublierGuides()
+  // LE TEXTE AUSSI (8.7), et pour les deux raisons à la fois : une composition
+  // ouverte tient des coordonnées MONDE du document qu'on quitte (elles ne
+  // désignent rien chez celui qui arrive), et ses réglages de style sont
+  // per-document comme ceux du guide. Même siège, il couvre la bascule ET
+  // l'import `.encre`.
+  oublierTexte()
   return anciensIds
 }
 
@@ -12676,6 +12743,9 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // pas de l'axe du document qu'on abandonne).
   for (const a of chargerGuides(doc.manifeste.guides ?? null)) doc.avertissements.push(a)
   persist.markGuides(guidesEnregistrement())
+  // Réglages de TEXTE du fichier (8.7) — même contrat, troisième application.
+  for (const a of chargerTexte(doc.manifeste.texte ?? null)) doc.avertissements.push(a)
+  persist.markTexte(texteEnregistrement())
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   camera.x = camera.tx = c.x
@@ -13102,6 +13172,92 @@ installGuides(
     // Le MÊME chemin que la pastille de la rangée, hooks compris : deux portes,
     // une seule mécanique (leçon n°66 — deux constructeurs divergent).
     assistBasculer: () => layerOps.onAssist(stack.activeId),
+  },
+  () => {
+    const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
+    return { x: wx, y: wy }
+  },
+)
+
+/**
+ * TEXTE (vague 8, T7 — décision E). Le seul verbe que `texte.ts` ne sait pas
+ * conjuguer est POSER : il compose des contours, `main.ts` les fait entrer dans
+ * le document. Et il les fait entrer par le chemin ORDINAIRE — `addStroke`,
+ * `mountStroke`, `tiles.invalidate`, `persist.markDirty` — parce que c'est très
+ * exactement ce que la décision E achète : pas un genre de géométrie nouveau,
+ * donc aucun des dix sites qui re-tessellisent depuis `s.points` n'a à savoir
+ * qu'un « B » n'est pas un gribouillis.
+ *
+ * Le pas d'historique est UN SEUL `batch` : un bloc de texte est un geste, et
+ * ⌘Z doit le retirer entier — sinon la pile rendrait le mot lettre par lettre,
+ * état que personne n'a composé (le raisonnement des bandes sœurs de la gomme
+ * et des répliques de symétrie, troisième application).
+ */
+installTexte(
+  {
+    gesteActif: gestureActive,
+    toast,
+    repeindre: () => {
+      camera.dirty = true
+    },
+    enregistrer: () => persist.markTexte(texteEnregistrement()),
+    couleur: () => paletteApi.getColor(),
+    zoom: () => camera.zoom,
+    poser: (traits, drawZoom, couleur, alpha, epaisseur) => {
+      // Les MÊMES refus que le posé de pinceau, et par la même porte : un
+      // calque verrouillé ou invisible qui accepterait du texte serait une
+      // exception à retenir, et un refus muet est indiscernable d'un bug.
+      if (stack.isLocked(stack.activeId)) {
+        toast('Calque verrouillé — déverrouille-le pour y poser du texte')
+        return -1
+      }
+      if (!stack.effVisible(stack.active)) {
+        toast('Calque masqué — cochez sa case dans le panneau Calques pour y poser du texte')
+        return -1
+      }
+      /**
+       * LE RAYON EST BAKÉ (leçon n°59) : le 3ᵉ canal des points EST la largeur
+       * finale, et le chemin baké ne rappelle plus perfect-freehand. C'est ce
+       * qu'il faut ici pour trois raisons qui se cumulent — un contour de
+       * glyphe n'a ni pression, ni fuseau d'extrémité (il est FERMÉ : ses deux
+       * bouts sont le même point), et le streamline arrondirait les angles
+       * d'un « M » ou d'un « W ».
+       */
+      const brosse: BrushOptions = {
+        size: epaisseur,
+        thinning: 0,
+        streamline: 0,
+        simulatePressure: false,
+        bakedRadius: true,
+      }
+      const ops: HistoryOp[] = []
+      for (const t of traits) {
+        const rec = addStroke(
+          t.points, t.ox, t.oy, drawZoom, brosse, couleur,
+          // Jamais verrouillé en épaisseur : un texte doit grossir avec le
+          // dessin, comme l'encre à côté de lui.
+          false, alpha, stack.activeId, false, false,
+        )
+        rec.epoch = epoch
+        mountStroke(rec)
+        if (rec.mesh) mounted.push(rec)
+        // Même entretien que tout trait neuf, branche par branche : sans
+        // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
+        // purge avant que la tuile qui le porte soit recuite (leçon n°49).
+        recentStrokes.push(rec)
+        if (recentStrokes.length > 64) recentStrokes.shift()
+        tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+        persist.markDirty(rec.id)
+        ops.push({ type: 'add', id: rec.id })
+      }
+      if (ops.length === 0) return 0
+      stack.touch(stack.activeId)
+      history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+      // USAGE ENGAGÉ de la couleur (vague 5, T5), au même titre qu'un trait :
+      // le texte est posé, la couleur a servi.
+      paletteApi.noterUsage(couleur)
+      return ops.length
+    },
   },
   () => {
     const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)
@@ -14717,6 +14873,14 @@ window.addEventListener('keyup', (e) => {
         : shapeState.kind,
   guides: () => guidesLecture(),
   guidesOps: guidesBanc,
+  /** TEXTE (8.7) — lecture d'état et commandes, par les MÊMES fonctions que les
+   * boutons du panneau : un banc ne doit jamais pouvoir prouver un chemin que
+   * l'utilisateur n'a pas. */
+  texte: () => texteLecture(),
+  texteOps: texteBanc,
+  /** Le mode texte est-il ouvert ? La comparaison sur laquelle le banc prouve
+   * l'étanchéité (« un posé en mode texte ne pose pas de trait »). */
+  texteEnCours: () => texteActif(),
   guidesMatrices: () => matricesEcran(camera).map((m) => ({ ...m })),
   /** Combien de répliques vives sont montées, et où — la preuve que l'aperçu
    * partage UNE géométrie (§0-C) plutôt que d'en tessellier N. */

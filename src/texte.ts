@@ -1,0 +1,2041 @@
+import { Graphics } from 'pixi.js'
+import type { Camera } from './camera'
+import { onPopoverChange, togglePopover } from './tools'
+import { estRefus, lirePolice, type Police } from './police'
+
+/**
+ * VAGUE 8, TRANCHE 7 — TEXTE : l'outil, la boîte, le style, les polices.
+ * (docs/vague8-tranches.md, rangée 8.7, DÉCISION E.)
+ *
+ * ─────────────────── CE QUE LA DÉCISION E CHANGE DE TOUT ───────────────────
+ *
+ * Le mur du texte vectoriel n'est pas d'OBTENIR les contours d'un glyphe, c'est
+ * de les REMPLIR (un « o » a un trou, et notre tessellateur ne sait remplir
+ * aucun polygone — leçon n°1 : earcut est interdit sur un contour de trait).
+ *
+ * Mais un contour de glyphe EST une polyligne fermée. Passée dans le chemin de
+ * traits existant avec un rayon constant, elle donne du **texte en contour** —
+ * l'attribut *Outline* du panneau Attributes de Procreate, une fonction à part
+ * entière. Et elle hérite GRATUITEMENT de tout : LOD au zoom, chunks, tuiles,
+ * gomme, sélection, découpe, transform 3E, undo, persistance, export SVG et PDF.
+ *
+ * D'où la propriété qui décide de l'architecture de ce module : **il ne descend
+ * AUCUN genre de géométrie nouveau dans le moteur**. Ce qu'il pose, ce sont des
+ * `StrokeRec` ordinaires — les dix sites qui re-tessellisent depuis `s.points`
+ * (mur n°2 du plan) ne le savent même pas. Les glyphes PLEINS sont la 8.8, avec
+ * leur triangulateur et leur vrai prix.
+ *
+ * ─────────────────────── CE QUI EST ÉDITABLE, ET CE QUI EST FIGÉ ────────────
+ *
+ * À dire franchement, parce que c'est la divergence de fond avec Procreate (qui
+ * garde un calque de texte VECTORIEL ré-éditable jusqu'au « Rasterize ») :
+ *
+ *   • PENDANT la composition, tout est vivant — on tape, on change de police,
+ *     de taille, d'alignement, on retire la boîte, le texte se re-coule ;
+ *   • au « Terminé », le bloc devient N TRAITS ORDINAIRES et il est FIGÉ. On ne
+ *     re-tape plus dedans : on ⌘Z (un seul coup retire le bloc entier) et on
+ *     recommence.
+ *
+ * Garder le bloc ré-éditable demanderait un enregistrement de texte DANS le
+ * document — donc un genre nouveau, sa persistance, sa vignette, son undo, et
+ * les dix sites. C'est très exactement ce que la décision E met en 8.8, et
+ * l'anticiper ici ferait de la 8.7 une demi-8.8.
+ *
+ * ─────────────────────────── LES UNITÉS (leçon n°50) ────────────────────────
+ *
+ * Trois référentiels se croisent ici, et les confondre serait le bug classique :
+ *
+ *   • UNITÉS DE FONTE (`upem` par em) — ce que `police.ts` rend ;
+ *   • PX DE DESSIN — le référentiel de `brush.size` et des `points[]` d'un
+ *     trait, c'est-à-dire des px écran AU ZOOM DE DESSIN. Toute la mise en page
+ *     vit ici : `taille`, `approche`, `interligne` en sont ;
+ *   • MONDE — où vit l'ANCRE de la boîte (`bx`, `by`), parce qu'un bloc de texte
+ *     doit rester sur son dessin quand on pane et zoome.
+ *
+ * La distinction LIEU / LONGUEUR compte autant que l'unité, et c'est elle qui
+ * décide du rebasage : `bx` et `by` sont des LIEUX (donc `shiftTexte` les
+ * décale), `bl` est une LONGUEUR exprimée en monde (donc une translation ne la
+ * touche pas — elle n'a rien à faire dans la boucle de rebasage).
+ *
+ * Le pont entre les deux derniers est `zoomBase`, figé à l'ouverture de la
+ * composition : c'est le `drawZoom` que les traits recevront. Le figer est ce
+ * qui fait qu'un zoom EN COURS de saisie ne change pas la taille du texte —
+ * il le rapproche, exactement comme il rapproche l'encre déjà posée.
+ *
+ * ────────────────────── LE MODE TEXTE EST UN ÉTAT (règle UX) ────────────────
+ *
+ * Indicateur : la boîte, son curseur, le bouton allumé, le panneau ouvert.
+ * Sorties : « Terminé », « Annuler », `Échap`, et un clic HORS de la boîte.
+ * Étanchéité dans les deux sens, et c'est mesuré au banc : un posé en mode
+ * texte ne pose JAMAIS de trait (`texteSaisir` consomme tout), et hors du mode
+ * le clavier ne vole rien (le gestionnaire sort sur `composition === null`).
+ */
+
+// ─────────────────────────────── le modèle ───────────────────────────────────
+
+export type Alignement = 'gauche' | 'centre' | 'droite' | 'justifie'
+
+/**
+ * Les RÉGLAGES DE STYLE — la seule chose de ce module qui soit persistée. Ce
+ * sont des réglages d'outil au même titre que la couleur d'un guide, et
+ * Procreate les mémorise aussi par canevas.
+ */
+export interface EtatTexte {
+  /** Clef de la fonte (`police.ts`), pas un index : une fonte importée en plus
+   * décalerait tous les suivants. */
+  policeCle: string
+  /** Corps, en px de DESSIN. */
+  taille: number
+  /** APPROCHE (le *Tracking* du handbook) : espacement de TOUTES les lettres,
+   * en millièmes d'em — l'unité typographique, invariante à la taille. */
+  approche: number
+  /** INTERLIGNE (*Leading*) : multiplicateur de la hauteur de ligne naturelle
+   * de la fonte. 1 = ce que la fonte demande. */
+  interligne: number
+  /** LIGNE DE BASE (*Baseline*) : décalage vertical du bloc, en px de dessin. */
+  ligneBase: number
+  /** Opacité de l'encre posée. */
+  opacite: number
+  alignement: Alignement
+  souligne: boolean
+  majuscules: boolean
+  /**
+   * ÉPAISSEUR DU CONTOUR, en px de dessin. Ce curseur n'est PAS dans le
+   * handbook : chez Procreate le texte est plein et *Outline* est un booléen.
+   * Chez nous tout est contour (décision E), donc son épaisseur est le réglage
+   * qui décide de l'allure — l'omettre laisserait un seul rendu possible.
+   */
+  epaisseur: number
+}
+
+const USINE: Required<EtatTexte> = {
+  policeCle: '',
+  taille: 64,
+  approche: 0,
+  interligne: 1,
+  ligneBase: 0,
+  opacite: 1,
+  alignement: 'gauche',
+  souligne: false,
+  majuscules: false,
+  epaisseur: 2,
+}
+
+/** Bornes EXPORTÉES : les réglages se lisent au modèle, jamais sur les
+ * attributs d'un `<input>` — deux vérités divergeraient (motif `GUIDES_BORNES`). */
+export const TEXTE_BORNES = {
+  taille: { min: 6, max: 800 },
+  approche: { min: -200, max: 400 },
+  interligne: { min: 0.5, max: 3 },
+  ligneBase: { min: -400, max: 400 },
+  opacite: { min: 0.05, max: 1 },
+  epaisseur: { min: 0.5, max: 24 },
+  /** CRÉNAGE d'une paire, en millièmes d'em (le curseur *Kerning*). */
+  crenage: { min: -500, max: 500 },
+} as const
+
+const etat: EtatTexte = { ...USINE }
+
+/** Longueur MAXIMALE d'un bloc. Un plafond sur la grandeur qui pilote le COÛT
+ * (leçon n°74) : chaque caractère devient un à trois traits du document, et un
+ * collage de dix mille signes en ferait vingt mille d'un coup. */
+const TEXTE_MAX = 1000
+
+/**
+ * LA COMPOSITION EN COURS — transitoire, jamais persistée. `null` = le mode
+ * texte est éteint, et c'est la comparaison sur laquelle sortent le
+ * gestionnaire de clavier, `texteSaisir` et le tracé de l'overlay.
+ */
+interface Composition {
+  texte: string
+  /** Index du curseur, dans `texte` (unités UTF-16). */
+  caret: number
+  /** Coin HAUT-GAUCHE de la boîte, en MONDE. */
+  bx: number
+  by: number
+  /** Largeur de la boîte, en MONDE. */
+  bl: number
+  /** Zoom figé à l'ouverture — le `drawZoom` des traits à venir. */
+  zoomBase: number
+  /**
+   * CRÉNAGES par paire (le curseur *Kerning* du handbook, qui agit « entre deux
+   * lettres précises »). Clef = index de CARET, c'est-à-dire l'espace AVANT ce
+   * caractère ; valeur = millièmes d'em. Les clefs suivent les insertions et
+   * les effacements : sans ça, taper une lettre au début décalerait tous les
+   * crénages du bloc d'un cran, en silence.
+   */
+  crenages: Map<number, number>
+}
+
+let composition: Composition | null = null
+
+// ───────────────────────────── l'état du module ──────────────────────────────
+
+const gfx = new Graphics()
+let hote: TexteHote | null = null
+let panneauOuvert = false
+/** Rayon de SAISIE d'un nœud, en px écran — la valeur du socle de guides. */
+const PRISE = 20
+/** Demi-période du clignotement du curseur (ms). */
+const CLIGNE_MS = 530
+/** Le curseur est-il VISIBLE dans la frame courante ? */
+let caretVisible = true
+let cligneTimer: ReturnType<typeof setInterval> | null = null
+/** Geste de boîte EN COURS. Un seul à la fois, filtré par `pointerId` ; les
+ * écouteurs vivent sur `window` et se retirent à TOUTES les sorties (motif par
+ * geste de `rowdrag.ts`, leçon n°71). */
+let geste: { pid: number; fin: () => void } | null = null
+let prise: 'boite' | 'gauche' | 'droite' | null = null
+
+export interface TexteHote {
+  gesteActif(): boolean
+  toast(msg: string): void
+  /** La frame courante est périmée. */
+  repeindre(): void
+  /** Marque les réglages comme sales — l'hôte les persiste par son chemin
+   * débouncé. */
+  enregistrer(): void
+  /** Couleur d'encre ACTIVE (hex) — celle de la palette, comme Procreate qui
+   * crée son texte « dans la couleur active ». */
+  couleur(): string
+  /** Zoom courant, lu une fois à l'ouverture de la composition. */
+  zoom(): number
+  /**
+   * POSE le bloc : N traits ordinaires, UN seul pas d'undo. Rend le nombre de
+   * traits créés, ou `-1` si l'hôte a refusé (calque verrouillé, invisible…) —
+   * un refus laisse la composition OUVERTE, sinon le texte serait perdu sans
+   * que rien ne l'ait posé.
+   */
+  poser(traits: TraitTexte[], drawZoom: number, couleur: string, alpha: number, epaisseur: number): number
+}
+
+/** Un contour prêt à devenir un `StrokeRec`. L'origine est en MONDE, les points
+ * en px de dessin RELATIFS au premier — exactement le contrat de `addStroke`. */
+export interface TraitTexte {
+  ox: number
+  oy: number
+  /** Triplets `x, y, rayon` (px de dessin) ; le rayon est le 3ᵉ canal que
+   * `bakedRadius` fait lire comme la largeur FINALE (leçon n°59). */
+  points: Float32Array
+}
+
+// ──────────────────────────── le registre de polices ─────────────────────────
+
+/** Les fontes EMBARQUÉES. DejaVu réduit aux ~230 caractères latins par un
+ * script de chantier (2,8 Mo → 176 Ko, glyphes prouvés identiques à
+ * l'original) ; licence DejaVu, libre de redistribution. */
+const EMBARQUEES = [
+  'DejaVuSans',
+  'DejaVuSans-Bold',
+  'DejaVuSans-Oblique',
+  'DejaVuSerif',
+  'DejaVuSansMono',
+] as const
+
+const polices: Police[] = []
+let chargement: Promise<void> | null = null
+let policesPretes = false
+/** Ce que le chargement a REFUSÉ, nommé — une liste courte sans explication est
+ * indiscernable d'un bug (leçon n°64). */
+const refusPolices: string[] = []
+/** Familles déjà déclarées à `FontFace` : l'aperçu du nom d'une police DANS sa
+ * police (le patron du handbook) est du CSS, et il ne sert qu'à ça — le rendu
+ * vectoriel ne doit rien au navigateur. */
+const cssDeclarees = new Set<string>()
+
+function nomCss(p: Police): string {
+  return `encre-${p.cle.replace(/[^a-z0-9]+/gi, '-')}`
+}
+
+/**
+ * Déclare la fonte au CSS pour l'aperçu. Échoue en silence PAR CHOIX : si le
+ * navigateur refuse nos octets, la liste perd sa coquetterie mais le texte
+ * vectoriel, lui, est intact — et il ne passe pas par là.
+ */
+function declarerCss(p: Police): void {
+  if (cssDeclarees.has(p.cle) || typeof FontFace === 'undefined') return
+  cssDeclarees.add(p.cle)
+  try {
+    const ff = new FontFace(nomCss(p), p.octets)
+    void ff.load().then(
+      (f) => {
+        document.fonts.add(f)
+        majPanneau()
+      },
+      () => {
+        /* aperçu CSS indisponible pour cette fonte : sans conséquence */
+      },
+    )
+  } catch {
+    /* idem */
+  }
+}
+
+function enregistrerPolices(liste: Police[]): void {
+  for (const p of liste) {
+    polices.push(p)
+    declarerCss(p)
+  }
+}
+
+/**
+ * Charge les fontes embarquées, une seule fois, À LA PREMIÈRE ENTRÉE dans le
+ * mode texte. Un `fetch` au boot coûterait 176 Ko à quelqu'un qui ne tape
+ * jamais une lettre — et la règle n°1 du projet est que rien ne ralentisse le
+ * premier trait.
+ */
+function chargerEmbarquees(): Promise<void> {
+  if (chargement !== null) return chargement
+  /**
+   * Les cinq requêtes partent ENSEMBLE mais s'inscrivent DANS L'ORDRE DE LA
+   * LISTE, et ce n'est pas de la coquetterie : `polices[0]` est la fonte par
+   * défaut, et inscrire à la complétion la faisait dépendre de la latence
+   * réseau — mesuré au banc, le défaut tombait tantôt sur « DejaVu Sans »,
+   * tantôt sur « DejaVu Sans Bold ». Un réglage par défaut qui change d'une
+   * ouverture à l'autre est un état sans cause.
+   */
+  chargement = Promise.all(
+    EMBARQUEES.map(async (nom) => {
+      try {
+        // Résolue contre `document.baseURI` et non contre l'URL courante : le
+        // banc ouvre la page avec `?seed=1`, et une adresse relative nue y
+        // resterait juste par accident.
+        const r = await fetch(new URL(`polices/${nom}.ttf`, document.baseURI))
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return { nom, lu: lirePolice(await r.arrayBuffer(), nom) }
+      } catch (e) {
+        return { nom, lu: { erreur: (e as Error).message } }
+      }
+    }),
+  ).then((resultats) => {
+    for (const { nom, lu } of resultats) {
+      if (estRefus(lu)) refusPolices.push(`${nom} : ${lu.erreur}`)
+      else enregistrerPolices(lu)
+    }
+    policesPretes = true
+    // Le réglage persisté peut nommer une fonte IMPORTÉE, qui ne survit pas à
+    // la session (réserve assumée) : on retombe alors sur la première
+    // embarquée, en le DISANT plutôt qu'en changeant de police en silence.
+    if (etat.policeCle !== '' && trouverPolice(etat.policeCle) === null) {
+      hote?.toast(`Police « ${etat.policeCle} » absente de cette session — police par défaut`)
+      etat.policeCle = ''
+    }
+    majPanneau()
+    hote?.repeindre()
+  })
+  return chargement
+}
+
+function trouverPolice(cle: string): Police | null {
+  for (const p of polices) if (p.cle === cle) return p
+  return null
+}
+
+/** La fonte COURANTE, ou `null` tant que rien n'est chargé. Le repli est la
+ * première embarquée : un réglage vide n'est pas une avarie, c'est l'état
+ * initial. */
+function policeCourante(): Police | null {
+  if (etat.policeCle !== '') {
+    const p = trouverPolice(etat.policeCle)
+    if (p !== null) return p
+  }
+  return polices[0] ?? null
+}
+
+/**
+ * IMPORT d'un fichier de fonte (glisser-déposer, ou le bouton du panneau).
+ * Rend le nombre de faces ajoutées ; zéro veut dire refus, et le refus a été
+ * DIT.
+ */
+export async function importerPolice(fichier: File): Promise<number> {
+  await chargerEmbarquees()
+  let octets: ArrayBuffer
+  try {
+    octets = await fichier.arrayBuffer()
+  } catch (e) {
+    hote?.toast(`Lecture impossible : ${(e as Error).message}`)
+    return 0
+  }
+  /**
+   * SOUS `try`, et c'est le chemin qui en avait le plus besoin : le
+   * glisser-déposer est la seule porte par laquelle des octets ÉTRANGERS
+   * entrent, et c'était la seule qui n'était pas protégée — les fontes
+   * embarquées, elles, l'étaient (voir `chargerEmbarquees`). L'ordre du risque
+   * était inversé. Sans lui, un fichier piégé rejetait une promesse que
+   * personne n'attrapait : pas de toast, pas de refus nommé, rien (leçon n°64).
+   */
+  let lu: ReturnType<typeof lirePolice>
+  try {
+    lu = lirePolice(octets, `import:${fichier.name}`)
+  } catch (e) {
+    hote?.toast(`« ${fichier.name} » — fichier illisible (${(e as Error).message})`)
+    return 0
+  }
+  if (estRefus(lu)) {
+    hote?.toast(`« ${fichier.name} » — ${lu.erreur}`)
+    return 0
+  }
+  // Un même fichier déposé deux fois ne doit pas doubler la liste : la clef
+  // porte le nom du fichier, donc l'ancienne face est REMPLACÉE.
+  const nouvelles: Police[] = []
+  for (const p of lu) {
+    const i = polices.findIndex((q) => q.cle === p.cle)
+    if (i >= 0) polices.splice(i, 1)
+    nouvelles.push(p)
+  }
+  enregistrerPolices(nouvelles)
+  etat.policeCle = nouvelles[0]!.cle
+  hote?.enregistrer()
+  majPanneau()
+  hote?.repeindre()
+  hote?.toast(
+    nouvelles.length === 1
+      ? `Police « ${nouvelles[0]!.famille} ${nouvelles[0]!.style} » importée`
+      : `${nouvelles.length} faces importées de « ${fichier.name} »`,
+  )
+  return nouvelles.length
+}
+
+// ──────────────────────── relecture défensive des réglages ───────────────────
+
+const estNombre = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const borner = (v: number, min: number, max: number): number => (v < min ? min : v > max ? max : v)
+
+/**
+ * VALIDATION PAR CHAMP, dérivée de la STRUCTURE (leçon n°79) : le type mappé
+ * oblige `tsc` à couvrir chaque membre, et `chargerTexte` itère les clefs de
+ * CETTE table. Un champ ajouté au modèle et oublié ici ne compile pas ; un
+ * champ absent du disque est NOMMÉ puis remplacé par son usine (leçon n°80).
+ */
+const VALIDE: { [K in keyof Required<EtatTexte>]: (v: unknown) => EtatTexte[K] | null } = {
+  policeCle: (v) => (typeof v === 'string' && v.length <= 200 ? v : null),
+  taille: (v) => (estNombre(v) ? borner(v, TEXTE_BORNES.taille.min, TEXTE_BORNES.taille.max) : null),
+  approche: (v) => (estNombre(v) ? borner(v, TEXTE_BORNES.approche.min, TEXTE_BORNES.approche.max) : null),
+  interligne: (v) =>
+    estNombre(v) ? borner(v, TEXTE_BORNES.interligne.min, TEXTE_BORNES.interligne.max) : null,
+  ligneBase: (v) => (estNombre(v) ? borner(v, TEXTE_BORNES.ligneBase.min, TEXTE_BORNES.ligneBase.max) : null),
+  opacite: (v) => (estNombre(v) ? borner(v, TEXTE_BORNES.opacite.min, TEXTE_BORNES.opacite.max) : null),
+  alignement: (v) => (v === 'gauche' || v === 'centre' || v === 'droite' || v === 'justifie' ? v : null),
+  souligne: (v) => (typeof v === 'boolean' ? v : null),
+  majuscules: (v) => (typeof v === 'boolean' ? v : null),
+  epaisseur: (v) => (estNombre(v) ? borner(v, TEXTE_BORNES.epaisseur.min, TEXTE_BORNES.epaisseur.max) : null),
+}
+
+/** Version du schéma, et la date de naissance de chaque champ : un champ
+ * manquant n'est une anomalie que si l'enregistrement PRÉTEND être assez récent
+ * pour le porter (le motif de `DEPUIS` dans `guides.ts`). */
+const SCHEMA = 1
+const DEPUIS: { [K in keyof Required<EtatTexte>]: number } = {
+  policeCle: 1,
+  taille: 1,
+  approche: 1,
+  interligne: 1,
+  ligneBase: 1,
+  opacite: 1,
+  alignement: 1,
+  souligne: 1,
+  majuscules: 1,
+  epaisseur: 1,
+}
+
+/**
+ * GARDE AU TYPE : `EtatTexte` doit rester PLAT — que des primitives.
+ *
+ * C'est cette platitude, et rien d'autre, qui fait de `{ ...etat }` une copie
+ * COMPLÈTE. `guides.ts` a payé la leçon deux fois avec son tableau `pf` : un
+ * champ non primitif sort par RÉFÉRENCE, et l'appelant (persistance, `.encre`,
+ * banc) tient alors un fil sur l'état vivant du module — pire, une valeur
+ * d'usine partagée devient mutable pour toute la session.
+ *
+ * Un champ tableau ou objet ajouté au modèle NE COMPILE PAS ici. Le jour où il
+ * en faudra un, ce sera un signal, pas un accident : il devra être copié
+ * explicitement dans `etatTexte()`.
+ *
+ * Elle est PLUS STRICTE que sa description, et c'est un service rendu à la
+ * tranche suivante : un champ simplement OPTIONNEL casse aussi (`string |
+ * undefined` n'est pas assignable). Autrement dit, tout réglage neuf doit
+ * porter une valeur d'usine — ce que la relecture défensive exige déjà de son
+ * côté. La garde dit donc « plat ET total », pas seulement « plat ».
+ */
+const PLAT: Record<keyof EtatTexte, string | number | boolean> = etat
+
+/**
+ * LA PORTE UNIQUE de sortie de l'état — le pendant d'`etatGuides()`.
+ *
+ * Toutes les lectures passent par elle (enregistrement disque, `.encre`, banc)
+ * plutôt que d'étaler `etat` chacune de son côté : à quatre portes, la copie
+ * profonde finit par manquer à l'une d'elles, et c'est exactement l'histoire de
+ * `pf` dans le module voisin.
+ */
+function etatTexte(): EtatTexte {
+  return { ...etat }
+}
+
+/** Les réglages sont-ils ceux de l'usine ? Dérivé de la STRUCTURE, jamais d'une
+ * seconde liste (leçon n°79) — c'est ce qui garantit qu'un document sans texte
+ * n'écrit AUCUNE clef, donc pèse exactement ce qu'il pesait avant la tranche.
+ * Il lit par `PLAT`, la vue typée du même objet : la garde ci-dessus reste ainsi
+ * VIVANTE (une garde que personne n'atteint n'est pas une protection, n°58). */
+function memeQueUsine(): boolean {
+  for (const clef of Object.keys(VALIDE) as (keyof EtatTexte)[]) {
+    if (PLAT[clef] !== USINE[clef]) return false
+  }
+  return true
+}
+
+export function texteEnregistrement(): (EtatTexte & { v: number }) | undefined {
+  if (memeQueUsine()) return undefined
+  return { v: SCHEMA, ...etatTexte() }
+}
+
+/**
+ * Relit l'enregistrement d'un document. Rend les avertissements plutôt que de
+ * les crier : l'appelant sait s'il lit un disque (console) ou un fichier
+ * (bilan d'import). Absent → l'usine, SANS avertissement.
+ */
+export function chargerTexte(brut: unknown): string[] {
+  const av: string[] = []
+  Object.assign(etat, USINE)
+  memo = null
+  if (brut === null || brut === undefined) {
+    majPanneau()
+    return av
+  }
+  if (typeof brut !== 'object') {
+    majPanneau()
+    return ['texte : enregistrement illisible — réglages d’usine']
+  }
+  const o = brut as Record<string, unknown>
+  const version = estNombre(o.v) ? o.v : 1
+  for (const clef of Object.keys(VALIDE) as (keyof EtatTexte)[]) {
+    if (!(clef in o)) {
+      if (Object.keys(o).length > 0 && version >= DEPUIS[clef]) {
+        av.push(`texte : champ « ${clef} » absent — valeur d’usine`)
+      }
+      continue
+    }
+    const v = VALIDE[clef](o[clef])
+    if (v === null) {
+      av.push(`texte : champ « ${clef} » illisible (${JSON.stringify(o[clef])}) — valeur d’usine`)
+      continue
+    }
+    ;(etat as unknown as Record<string, unknown>)[clef] = v
+  }
+  majPanneau()
+  return av
+}
+
+/**
+ * LE REBASAGE — la ligne obligatoire, sixième application du motif (repères
+ * 7.5, cadre d'export 7.8, image de référence 7.9, axe des guides 8.1, points
+ * de fuite 8.4, boîte de texte ici).
+ *
+ * Une composition ouverte est le SEUL détenteur de coordonnées monde de ce
+ * module : les réglages, eux, sont des longueurs et des ratios, que le rebasage
+ * (une translation) ne touche pas.
+ */
+export function shiftTexte(dx: number, dy: number): void {
+  if (composition === null) return
+  composition.bx -= dx
+  composition.by -= dy
+  memo = null
+}
+
+/**
+ * OUBLIER le texte — appelé au teardown de document (`viderDocument`, le siège
+ * qui couvre la bascule de Galerie ET l'import `.encre`). Une composition
+ * ouverte sur A n'a rien à faire sur B, et ses coordonnées y désigneraient un
+ * endroit arbitraire (origines flottantes indépendantes).
+ */
+export function oublierTexte(): void {
+  fermerComposition()
+  Object.assign(etat, USINE)
+  memo = null
+  majPanneau()
+}
+
+// ───────────────────────────── la mise en page ───────────────────────────────
+
+/** Une position de glyphe, en px de DESSIN, origine = coin haut-gauche de la
+ * boîte, `y` vers le BAS (le sens de l'écran). */
+interface PoseGlyphe {
+  gid: number
+  x: number
+  /** Ligne de base. */
+  y: number
+}
+
+interface LigneMise {
+  x0: number
+  y: number
+  largeur: number
+}
+
+interface Mise {
+  poses: PoseGlyphe[]
+  lignes: LigneMise[]
+  /**
+   * Caractères qui N'EXISTENT PAS dans la fonte courante (gid 0). Les fontes
+   * embarquées sont réduites à ~230 signes latins : du cyrillique, du grec ou
+   * du japonais tapé dedans ne produit RIEN — et « rien » est indiscernable
+   * d'un bug de saisie (leçon n°64). On les COMPTE ici pour pouvoir le dire.
+   */
+  absents: number
+  hauteur: number
+  /** Abscisse du curseur pour chaque index `0..n`, en px de dessin. */
+  caretX: Float64Array
+  /** Index de ligne de chaque position de curseur. */
+  caretLigne: Int32Array
+  /** Le texte tel qu'il a été COMPOSÉ (majuscules appliquées). */
+  rendu: string
+}
+
+const MISE_VIDE: Mise = {
+  poses: [],
+  lignes: [],
+  absents: 0,
+  hauteur: 0,
+  caretX: new Float64Array(1),
+  caretLigne: new Int32Array(1),
+  rendu: '',
+}
+
+/**
+ * MAJUSCULES à longueur CONSTANTE. `'ß'.toUpperCase()` rend « SS » : appliquer
+ * `toUpperCase` au bloc entier changerait sa longueur, et tous les index de
+ * curseur et de crénage désigneraient alors autre chose. On majuscule caractère
+ * par caractère et on garde l'original quand la longueur bouge — la lettre
+ * reste minuscule, ce qui est visible, plutôt qu'un curseur qui se décale, ce
+ * qui ne l'est pas.
+ */
+function majuscule(c: string): string {
+  const u = c.toUpperCase()
+  return u.length === c.length ? u : c
+}
+
+/**
+ * Compose le bloc. Tout est en px de DESSIN ; `largeur` est la largeur utile de
+ * la boîte, dans la même unité.
+ *
+ * Le retour à la ligne est GLOUTON aux espaces, avec césure forcée quand un mot
+ * seul dépasse la boîte — sans elle, un mot trop long sortirait indéfiniment de
+ * la boîte au lieu de s'y plier, et le nœud de redimensionnement n'aurait plus
+ * d'effet visible.
+ */
+function composer(texte: string, largeur: number, p: Police | null): Mise {
+  if (p === null || texte === '') {
+    return { ...MISE_VIDE, caretX: new Float64Array(texte.length + 1), caretLigne: new Int32Array(texte.length + 1), rendu: texte }
+  }
+  const s = etat.taille / p.upem
+  const hLigne = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
+  const ascent = p.ascender * s
+  const approche = (etat.approche / 1000) * etat.taille
+  const n = texte.length
+  const rendu = etat.majuscules ? Array.from(texte, majuscule).join('') : texte
+  // Avance de chaque caractère, crénage de paire compris (le crénage est un
+  // espace AVANT le caractère, donc il appartient à son avance de gauche).
+  let absents = 0
+  const av = new Float64Array(n)
+  const gids = new Int32Array(n)
+  const kern = new Float64Array(n + 1)
+  const cren = composition?.crenages
+  if (cren !== undefined) {
+    for (const [i, v] of cren) if (i >= 0 && i <= n) kern[i] = (v / 1000) * etat.taille
+  }
+  for (let i = 0; i < n; i++) {
+    const c = rendu.charCodeAt(i)
+    if (c === 10) {
+      gids[i] = -1
+      av[i] = 0
+      continue
+    }
+    const g = p.gid(rendu.codePointAt(i) ?? c)
+    gids[i] = g
+    // gid 0 = `.notdef` : ce caractère n'existe pas dans cette fonte. On le
+    // COMPTE (le panneau et le posé le disent) au lieu de le laisser
+    // disparaître — un caractère tapé qui ne produit rien, sans un mot, est
+    // exactement le succès indiscernable d'un échec de la leçon n°64.
+    if (g === 0) absents++
+    av[i] = p.avance(g) * s + approche
+  }
+  // Découpe en lignes : d'abord les retours DURS, puis le repli glouton.
+  const debuts: number[] = [0]
+  const fins: number[] = []
+  let i = 0
+  let curDebut = 0
+  let x = 0
+  let dernierEspace = -1
+  while (i < n) {
+    if (gids[i] === -1) {
+      fins.push(i)
+      i++
+      curDebut = i
+      debuts.push(curDebut)
+      x = 0
+      dernierEspace = -1
+      continue
+    }
+    const w = av[i]! + kern[i]!
+    if (x + w > largeur && i > curDebut) {
+      if (dernierEspace >= 0) {
+        fins.push(dernierEspace)
+        i = dernierEspace + 1
+        // Les espaces en tête de ligne suivante ne se voient pas : les manger
+        // évite une ligne qui commence par un creux.
+        while (i < n && rendu.charCodeAt(i) === 32) i++
+        curDebut = i
+        debuts.push(curDebut)
+        x = 0
+        dernierEspace = -1
+        continue
+      }
+      // Césure forcée : le mot seul est plus large que la boîte.
+      fins.push(i)
+      curDebut = i
+      debuts.push(curDebut)
+      x = w
+      i++
+      continue
+    }
+    if (rendu.charCodeAt(i) === 32) dernierEspace = i
+    x += w
+    i++
+  }
+  fins.push(n)
+
+  const poses: PoseGlyphe[] = []
+  const lignes: LigneMise[] = []
+  const caretX = new Float64Array(n + 1)
+  const caretLigne = new Int32Array(n + 1)
+  for (let l = 0; l < debuts.length; l++) {
+    const d = debuts[l]!
+    const f = fins[l] ?? n
+    const y = ascent + l * hLigne + etat.ligneBase
+    // Largeur SANS les espaces de fin : sinon un alignement centré ou à droite
+    // se décalerait de l'espace invisible qui termine la ligne.
+    let fin = f
+    while (fin > d && rendu.charCodeAt(fin - 1) === 32) fin--
+    let w = 0
+    for (let k = d; k < fin; k++) w += av[k]! + kern[k]!
+    // JUSTIFIÉ : l'excédent se répartit sur les espaces INTÉRIEURS, et jamais
+    // sur la dernière ligne d'un paragraphe (elle serait étirée sans raison).
+    let bonus = 0
+    let espaces = 0
+    const derniereDuParagraphe = f === n || gids[f] === -1
+    if (etat.alignement === 'justifie' && !derniereDuParagraphe) {
+      for (let k = d; k < fin; k++) if (rendu.charCodeAt(k) === 32) espaces++
+      if (espaces > 0 && largeur > w) bonus = (largeur - w) / espaces
+    }
+    const x0 =
+      etat.alignement === 'centre'
+        ? (largeur - w) / 2
+        : etat.alignement === 'droite'
+          ? largeur - w
+          : 0
+    let cx = x0
+    for (let k = d; k <= f; k++) {
+      if (k <= n) {
+        caretX[k] = cx
+        caretLigne[k] = l
+      }
+      if (k === f) break
+      cx += kern[k]!
+      if (k < fin) {
+        if (gids[k]! > 0) poses.push({ gid: gids[k]!, x: cx, y })
+        cx += av[k]!
+        if (bonus > 0 && rendu.charCodeAt(k) === 32) cx += bonus
+      }
+    }
+    lignes.push({ x0, y, largeur: bonus > 0 ? largeur : w })
+  }
+  return {
+    poses,
+    lignes,
+    absents,
+    hauteur: debuts.length * hLigne + Math.abs(etat.ligneBase),
+    caretX,
+    caretLigne,
+    rendu,
+  }
+}
+
+/** La mise en page de la composition courante, en px de dessin. */
+function miseCourante(): Mise {
+  const c = composition
+  if (c === null) return MISE_VIDE
+  return composer(c.texte, c.bl * c.zoomBase, policeCourante())
+}
+
+// ───────────────────────── contours → traits ordinaires ──────────────────────
+
+/**
+ * TOLÉRANCE D'APLATISSEMENT des courbes de glyphe, en px de DESSIN.
+ *
+ * Le moteur a un LOD : la recuisson raffine les DISQUES du ruban au zoom, mais
+ * la ligne centrale, elle, est figée au moment de la pose (ce sont les
+ * `points[]` du trait). Une courbe aplatie trop grossièrement montrerait donc
+ * des facettes PERMANENTES à fort zoom — la leçon n°5 (« toute finesse fixe
+ * casse à un certain zoom ») prise par son autre bout : ici la finesse ne peut
+ * pas être adaptative, donc elle doit être choisie pour le zoom où l'on
+ * regardera. 0,004 px de dessin, c'est 0,4 px d'écart à un zoom ×100 sur le
+ * texte — sous l'échantillonnage MSAA.
+ */
+const TOL_DESSIN = 0.004
+
+/**
+ * Le bloc COMPOSÉ, prêt à poser. Chaque contour de chaque glyphe devient UN
+ * trait ; le souligné en devient un de plus par ligne.
+ *
+ * Les coordonnées sortent en px de DESSIN relatives au premier point du
+ * contour, avec l'origine MONDE de ce point — c'est-à-dire exactement ce
+ * qu'`addStroke` attend, et sans qu'aucune conversion ne reste à faire chez
+ * l'appelant (les unités se convertissent là où elles sont connues, leçon n°50).
+ */
+function traitsDuBloc(): TraitTexte[] {
+  const c = composition
+  const p = policeCourante()
+  if (c === null || p === null) return []
+  const mise = miseCourante()
+  const s = etat.taille / p.upem
+  const rayon = etat.epaisseur / 2
+  // Tolérance EN UNITÉS DE FONTE : `s` vaut des px de dessin par unité de
+  // fonte, donc la diviser convertit dans le bon sens (leçon n°50).
+  const tol = TOL_DESSIN / s
+  const out: TraitTexte[] = []
+  const inv = 1 / c.zoomBase
+  for (const pose of mise.poses) {
+    const g = p.glyphe(pose.gid, tol)
+    for (const ct of g.contours) {
+      const n = ct.length >> 1
+      if (n < 3) continue
+      // Les contours de fonte ont `y` vers le HAUT ; l'écran et les points d'un
+      // trait l'ont vers le BAS. Le signe se retourne ICI, une seule fois.
+      const x0 = pose.x + ct[0]! * s
+      const y0 = pose.y - ct[1]! * s
+      const pts = new Float32Array(n * 3)
+      for (let i = 0; i < n; i++) {
+        pts[i * 3] = pose.x + ct[i * 2]! * s - x0
+        pts[i * 3 + 1] = pose.y - ct[i * 2 + 1]! * s - y0
+        pts[i * 3 + 2] = rayon
+      }
+      out.push({ ox: c.bx + x0 * inv, oy: c.by + y0 * inv, points: pts })
+    }
+  }
+  if (etat.souligne) {
+    const yU = -p.souligneY * s
+    const ep = Math.max(p.souligneEpaisseur * s, 1)
+    for (const l of mise.lignes) {
+      if (l.largeur <= 0) continue
+      // Le souligné est un SEGMENT plein (deux points, rayon = demi-épaisseur),
+      // pas un rectangle en contour : un rectangle dessiné en contour donnerait
+      // deux traits parallèles, ce que personne n'appelle un souligné.
+      const pts = new Float32Array(6)
+      pts[0] = 0
+      pts[1] = 0
+      pts[2] = ep / 2
+      pts[3] = l.largeur
+      pts[4] = 0
+      pts[5] = ep / 2
+      out.push({ ox: c.bx + l.x0 * inv, oy: c.by + (l.y + yU) * inv, points: pts })
+    }
+  }
+  return out
+}
+
+// ──────────────────────────────── l'overlay ──────────────────────────────────
+
+/**
+ * Mémo d'invariance (leçon n°51) : ce que `gfx` contient DÉJÀ. La clef porte
+ * TOUTES les grandeurs dont le tracé dépend — le texte, les réglages, la boîte,
+ * le curseur (et son clignotement), et le repère écran.
+ */
+let memo: {
+  texte: string
+  caret: number
+  cligne: boolean
+  bx: number
+  by: number
+  bl: number
+  reglages: string
+  crenages: number
+  couleur: string
+  cx: number
+  cy: number
+  zoom: number
+  cangle: number
+  vw: number
+  vh: number
+} | null = null
+
+/** Empreinte des réglages pour le mémo — dérivée de la STRUCTURE, jamais d'une
+ * seconde énumération qui oublierait le champ suivant (leçon n°79). */
+function empreinteReglages(): string {
+  let out = ''
+  for (const clef of Object.keys(VALIDE) as (keyof EtatTexte)[]) out += `${String(etat[clef])}|`
+  return out
+}
+
+/** Compteurs de banc — l'instrument qui répond à « le mémo tient-il ? ». */
+export const texteStats = {
+  rebuilds: 0,
+  dernierMs: 0,
+  pireMs: 0,
+  contours: 0,
+  /** Coût de la DERNIÈRE composition (mise en page seule), en ms. */
+  miseMs: 0,
+}
+
+export function texteOverlay(): Graphics {
+  return gfx
+}
+
+/** Le mode texte est-il ouvert ? Une comparaison — c'est le court-circuit que
+ * tous les appelants testent en tête (leçon n°76). */
+export function texteActif(): boolean {
+  return composition !== null
+}
+
+const XBOITE = 0x2662d9
+const XNOEUD = 0x2662d9
+
+/**
+ * Trace la boîte, le texte et le curseur pour la frame courante. Appelée à
+ * CHAQUE frame par le ticker (le motif de `dessinerGuides`) : elle sort sur une
+ * comparaison quand aucune composition n'est ouverte, et sur le mémo au repos.
+ */
+export function dessinerTexte(cam: Camera): void {
+  const c = composition
+  if (c === null) {
+    if (memo !== null) {
+      gfx.clear()
+      memo = null
+    }
+    return
+  }
+  const m = memo
+  const reglages = empreinteReglages()
+  if (
+    m !== null &&
+    m.texte === c.texte &&
+    m.caret === c.caret &&
+    m.cligne === caretVisible &&
+    m.bx === c.bx &&
+    m.by === c.by &&
+    m.bl === c.bl &&
+    m.reglages === reglages &&
+    m.crenages === c.crenages.size &&
+    m.couleur === couleurLue &&
+    m.cx === cam.x &&
+    m.cy === cam.y &&
+    m.zoom === cam.zoom &&
+    m.cangle === cam.angle &&
+    m.vw === cam.viewW &&
+    m.vh === cam.viewH
+  ) {
+    return
+  }
+  const t0 = performance.now()
+  gfx.clear()
+  texteStats.contours = 0
+  const p = policeCourante()
+  const mise = miseCourante()
+  const ech = cam.zoom / c.zoomBase
+  const s = p === null ? 0 : etat.taille / p.upem
+  // Un point de la mise en page (px de dessin, origine boîte) → l'écran.
+  const px = (X: number, Y: number): number => cam.worldToScreenX(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  const py = (X: number, Y: number): number => cam.worldToScreenY(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+
+  // ——— LE TEXTE, en contour, dans la couleur active ———
+  if (p !== null && mise.poses.length > 0) {
+    const tol = TOL_DESSIN / s
+    for (const pose of mise.poses) {
+      const g = p.glyphe(pose.gid, tol)
+      for (const ct of g.contours) {
+        const n = ct.length >> 1
+        if (n < 3) continue
+        gfx.moveTo(px(pose.x + ct[0]! * s, pose.y - ct[1]! * s), py(pose.x + ct[0]! * s, pose.y - ct[1]! * s))
+        for (let i = 1; i < n; i++) {
+          const X = pose.x + ct[i * 2]! * s
+          const Y = pose.y - ct[i * 2 + 1]! * s
+          gfx.lineTo(px(X, Y), py(X, Y))
+        }
+        texteStats.contours++
+      }
+    }
+    gfx.stroke({
+      color: Number.parseInt(couleurLue.slice(1), 16),
+      width: Math.max(etat.epaisseur * ech, 0.5),
+      alpha: etat.opacite,
+    })
+  }
+  if (etat.souligne && p !== null) {
+    const yU = -p.souligneY * s
+    for (const l of mise.lignes) {
+      if (l.largeur <= 0) continue
+      gfx
+        .moveTo(px(l.x0, l.y + yU), py(l.x0, l.y + yU))
+        .lineTo(px(l.x0 + l.largeur, l.y + yU), py(l.x0 + l.largeur, l.y + yU))
+    }
+    gfx.stroke({
+      color: Number.parseInt(couleurLue.slice(1), 16),
+      width: Math.max(p.souligneEpaisseur * s * ech, 1),
+      alpha: etat.opacite,
+    })
+  }
+
+  // ——— LA BOÎTE : l'indicateur du mode (règle UX de Reda) ———
+  const largeurD = c.bl * c.zoomBase
+  const hauteurD = Math.max(mise.hauteur, etat.taille)
+  const coins: Array<[number, number]> = [
+    [0, 0],
+    [largeurD, 0],
+    [largeurD, hauteurD],
+    [0, hauteurD],
+  ]
+  gfx.moveTo(px(coins[0]![0], coins[0]![1]), py(coins[0]![0], coins[0]![1]))
+  for (let i = 1; i < 4; i++) gfx.lineTo(px(coins[i]![0], coins[i]![1]), py(coins[i]![0], coins[i]![1]))
+  gfx.closePath()
+  gfx.stroke({ color: XBOITE, width: 1.5, alpha: 0.9 })
+
+  // ——— LES NŒUDS LATÉRAUX (le geste du handbook : ils changent la FORME de la
+  // boîte, donc le retour à la ligne — jamais la taille du texte) ———
+  const my = hauteurD / 2
+  for (const X of [0, largeurD]) {
+    gfx
+      .circle(px(X, my), py(X, my), 6)
+      .fill({ color: XNOEUD })
+      .stroke({ color: 0xffffff, width: 1.5 })
+  }
+
+  // ——— LE CURSEUR ———
+  if (caretVisible && p !== null) {
+    const i = Math.min(c.caret, mise.caretX.length - 1)
+    const cxD = mise.caretX[i] ?? 0
+    const l = mise.caretLigne[i] ?? 0
+    const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
+    const y1 = etat.ligneBase + l * hL
+    const y2 = y1 + hL
+    gfx
+      .moveTo(px(cxD, y1), py(cxD, y1))
+      .lineTo(px(cxD, y2), py(cxD, y2))
+      .stroke({ color: XBOITE, width: 2, alpha: 1 })
+  }
+
+  texteStats.rebuilds++
+  texteStats.dernierMs = +(performance.now() - t0).toFixed(3)
+  if (texteStats.dernierMs > texteStats.pireMs) texteStats.pireMs = texteStats.dernierMs
+  memo = {
+    texte: c.texte,
+    caret: c.caret,
+    cligne: caretVisible,
+    bx: c.bx,
+    by: c.by,
+    bl: c.bl,
+    reglages,
+    crenages: c.crenages.size,
+    couleur: couleurLue,
+    cx: cam.x,
+    cy: cam.y,
+    zoom: cam.zoom,
+    cangle: cam.angle,
+    vw: cam.viewW,
+    vh: cam.viewH,
+  }
+}
+
+/**
+ * Couleur d'encre lue une fois par frame, AVANT le mémo : la palette peut
+ * changer sans que rien d'autre bouge, et un mémo aveugle à ce dont son sujet
+ * dépend fige un état faux (leçon n°51).
+ */
+let couleurLue = '#000000'
+export function majCouleurTexte(): void {
+  if (composition === null || hote === null) return
+  const c = hote.couleur()
+  if (c !== couleurLue) {
+    couleurLue = c
+    hote.repeindre()
+  }
+}
+
+// ─────────────────────────── la saisie (par geste) ───────────────────────────
+
+/**
+ * Le posé sur le canvas EN MODE TEXTE. Rend TOUJOURS vrai tant qu'une
+ * composition vit : c'est ce qui garantit qu'un clic ne fuit jamais vers le
+ * dessin (« rien ne fuit », exigence de la tranche). Trois issues :
+ *
+ *   • sur un nœud latéral → redimensionnement de la boîte ;
+ *   • dans la boîte → déplacement, et un posé SANS glissement place le curseur ;
+ *   • hors de la boîte → le bloc est POSÉ (le geste de validation du handbook).
+ */
+export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
+  const c = composition
+  if (c === null) return false
+  const mise = miseCourante()
+  const largeurD = c.bl * c.zoomBase
+  const hauteurD = Math.max(mise.hauteur, etat.taille)
+  const my = hauteurD / 2
+  const sx = (X: number, Y: number): number => cam.worldToScreenX(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  const sy = (X: number, Y: number): number => cam.worldToScreenY(c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  const dG = Math.hypot(e.clientX - sx(0, my), e.clientY - sy(0, my))
+  const dD = Math.hypot(e.clientX - sx(largeurD, my), e.clientY - sy(largeurD, my))
+  if (dG <= PRISE || dD <= PRISE) {
+    demarrer(e, dD <= dG ? 'droite' : 'gauche', cam)
+    return true
+  }
+  // Dedans ? Le test se fait en coordonnées de MISE EN PAGE (px de dessin), pas
+  // à l'écran : la boîte suit la rotation du canevas, et un test de rectangle
+  // écran la manquerait dès que l'angle n'est plus nul.
+  const [wx, wy] = cam.screenToWorld(e.clientX, e.clientY)
+  const X = (wx - c.bx) * c.zoomBase
+  const Y = (wy - c.by) * c.zoomBase
+  if (X >= -4 && X <= largeurD + 4 && Y >= -4 && Y <= hauteurD + 4) {
+    demarrer(e, 'boite', cam)
+    return true
+  }
+  // Hors de la boîte : on POSE. Le clic est CONSOMMÉ — sans ça, le même geste
+  // validerait le texte ET commencerait un trait, ce que personne n'a demandé.
+  poserLeBloc()
+  return true
+}
+
+function demarrer(e: PointerEvent, quoi: 'boite' | 'gauche' | 'droite', cam: Camera): void {
+  const c = composition
+  if (c === null) return
+  const pid = e.pointerId
+  const [mx, my] = cam.screenToWorld(e.clientX, e.clientY)
+  const ax = c.bx - mx
+  const ay = c.by - my
+  const bl0 = c.bl
+  const bx0 = c.bx
+  const x0 = e.clientX
+  const y0 = e.clientY
+  let bouge = false
+  prise = quoi
+  /** Largeur minimale : une boîte plus étroite qu'une lettre ne peut plus rien
+   * couler, et le nœud deviendrait insaisissable. */
+  const MIN = 24 / c.zoomBase
+  const bouger = (ev: PointerEvent): void => {
+    if (ev.pointerId !== pid || composition === null) return
+    if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 3) bouge = true
+    const [wx, wy] = cam.screenToWorld(ev.clientX, ev.clientY)
+    if (quoi === 'boite') {
+      composition.bx = wx + ax
+      composition.by = wy + ay
+    } else if (quoi === 'droite') {
+      composition.bl = Math.max(MIN, wx - composition.bx)
+    } else {
+      const droite = bx0 + bl0
+      composition.bx = Math.min(wx, droite - MIN)
+      composition.bl = droite - composition.bx
+    }
+    memo = null
+    hote?.repeindre()
+  }
+  const fin = (): void => {
+    window.removeEventListener('pointermove', bouger)
+    window.removeEventListener('pointerup', relacher)
+    window.removeEventListener('pointercancel', relacher)
+    window.removeEventListener('blur', fin)
+    if (prise !== null) {
+      // Un posé SANS glissement dans la boîte place le CURSEUR (le geste
+      // qu'attend n'importe quel champ de saisie). Le seuil de 3 px est celui
+      // qui sépare déjà un clic d'un déplacement partout ailleurs.
+      if (!bouge && quoi === 'boite' && composition !== null) placerCaret(x0, y0, cam)
+      prise = null
+      majPanneau()
+    }
+    geste = null
+  }
+  const relacher = (ev: PointerEvent): void => {
+    if (ev.pointerId !== pid) return
+    fin()
+  }
+  geste = { pid, fin }
+  window.addEventListener('pointermove', bouger)
+  window.addEventListener('pointerup', relacher)
+  window.addEventListener('pointercancel', relacher)
+  window.addEventListener('blur', fin)
+}
+
+/** Place le curseur au plus près du point d'écran donné. */
+function placerCaret(ex: number, ey: number, cam: Camera): void {
+  const c = composition
+  const p = policeCourante()
+  if (c === null || p === null) return
+  const mise = miseCourante()
+  const [wx, wy] = cam.screenToWorld(ex, ey)
+  const X = (wx - c.bx) * c.zoomBase
+  const Y = (wy - c.by) * c.zoomBase
+  const s = etat.taille / p.upem
+  const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
+  let meilleur = 0
+  let dist = Infinity
+  for (let i = 0; i < mise.caretX.length; i++) {
+    const l = mise.caretLigne[i] ?? 0
+    const cy = etat.ligneBase + l * hL + hL / 2
+    // La distance verticale pèse lourd : sans ça, un clic bien à droite d'une
+    // ligne courte irait chercher la ligne d'en dessous.
+    const d = Math.abs(X - (mise.caretX[i] ?? 0)) + Math.abs(Y - cy) * 4
+    if (d < dist) {
+      dist = d
+      meilleur = i
+    }
+  }
+  c.caret = meilleur
+  reveillerCaret()
+}
+
+/** Toute sortie de secours du geste de boîte. Idempotente. */
+export function finGesteTexte(): void {
+  geste?.fin()
+}
+
+// ──────────────────────────────── le clavier ─────────────────────────────────
+
+/** Le focus est-il dans un champ du DOM ? Copie locale du prédicat de main.ts :
+ * un curseur posé dans le champ « Taille » doit recevoir ses chiffres, pas le
+ * bloc de texte. */
+function dansUnChamp(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null
+  return t !== null && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
+}
+
+/** Le curseur redevient visible et le compte à rebours repart : un curseur
+ * éteint pile au moment où l'on tape donnerait l'impression que la touche n'est
+ * pas passée. */
+function reveillerCaret(): void {
+  caretVisible = true
+  if (cligneTimer !== null) {
+    clearInterval(cligneTimer)
+    cligneTimer = setInterval(battre, CLIGNE_MS)
+  }
+  memo = null
+  hote?.repeindre()
+}
+
+function battre(): void {
+  if (composition === null) return
+  caretVisible = !caretVisible
+  memo = null
+  hote?.repeindre()
+}
+
+/** Décale les clefs de crénage après une insertion (`delta > 0`) ou un
+ * effacement. Sans ça, taper une lettre au début du bloc déplacerait tous les
+ * crénages d'un cran, en silence. */
+function decalerCrenages(depuis: number, delta: number): void {
+  const c = composition
+  if (c === null || c.crenages.size === 0) return
+  const neuf = new Map<number, number>()
+  for (const [i, v] of c.crenages) {
+    if (i < depuis) neuf.set(i, v)
+    else if (delta < 0 && i < depuis - delta) continue // la paire a disparu
+    else neuf.set(i + delta, v)
+  }
+  c.crenages = neuf
+}
+
+function inserer(s: string): void {
+  const c = composition
+  if (c === null) return
+  if (c.texte.length + s.length > TEXTE_MAX) {
+    hote?.toast(`Bloc limité à ${TEXTE_MAX} caractères`)
+    return
+  }
+  c.texte = c.texte.slice(0, c.caret) + s + c.texte.slice(c.caret)
+  decalerCrenages(c.caret, s.length)
+  c.caret += s.length
+  reveillerCaret()
+}
+
+function effacer(avant: boolean): void {
+  const c = composition
+  if (c === null) return
+  if (avant) {
+    if (c.caret === 0) return
+    c.texte = c.texte.slice(0, c.caret - 1) + c.texte.slice(c.caret)
+    decalerCrenages(c.caret, -1)
+    c.caret--
+  } else {
+    if (c.caret >= c.texte.length) return
+    c.texte = c.texte.slice(0, c.caret) + c.texte.slice(c.caret + 1)
+    decalerCrenages(c.caret + 1, -1)
+  }
+  reveillerCaret()
+}
+
+/** Déplacement vertical du curseur : on cherche, sur la ligne visée, la
+ * position la plus proche EN ABSCISSE de celle qu'on quitte. */
+function caretVertical(sens: -1 | 1): void {
+  const c = composition
+  if (c === null) return
+  const mise = miseCourante()
+  const i = Math.min(c.caret, mise.caretX.length - 1)
+  const l = (mise.caretLigne[i] ?? 0) + sens
+  if (l < 0 || l >= mise.lignes.length) {
+    c.caret = sens < 0 ? 0 : c.texte.length
+    reveillerCaret()
+    return
+  }
+  const x = mise.caretX[i] ?? 0
+  let meilleur = c.caret
+  let dist = Infinity
+  for (let k = 0; k < mise.caretX.length; k++) {
+    if ((mise.caretLigne[k] ?? -1) !== l) continue
+    const d = Math.abs((mise.caretX[k] ?? 0) - x)
+    if (d < dist) {
+      dist = d
+      meilleur = k
+    }
+  }
+  c.caret = meilleur
+  reveillerCaret()
+}
+
+function bordDeLigne(fin: boolean): void {
+  const c = composition
+  if (c === null) return
+  const mise = miseCourante()
+  const i = Math.min(c.caret, mise.caretX.length - 1)
+  const l = mise.caretLigne[i] ?? 0
+  let cible = c.caret
+  for (let k = 0; k < mise.caretX.length; k++) {
+    if ((mise.caretLigne[k] ?? -1) !== l) continue
+    if (fin) cible = k
+    else {
+      cible = k
+      break
+    }
+  }
+  c.caret = cible
+  reveillerCaret()
+}
+
+/**
+ * LE GESTIONNAIRE DE CLAVIER, en phase de CAPTURE sur `window`.
+ *
+ * La capture est le point : c'est la première phase de la propagation, donc
+ * elle précède TOUS les gestionnaires du projet (`tools.ts`, `nav.ts`,
+ * `main.ts`, `palette.ts`…), qui écoutent en bulle. `stopImmediatePropagation`
+ * sur une touche consommée les empêche tous — sans quoi taper « p » changerait
+ * de brosse et « e » prendrait la gomme au milieu d'un mot.
+ *
+ * Et il ne vole RIEN hors du mode : il sort sur `composition === null`, la même
+ * comparaison que partout ailleurs dans ce module.
+ */
+function surTouche(e: KeyboardEvent): void {
+  if (composition === null || dansUnChamp(e)) return
+  const cmd = e.metaKey || e.ctrlKey
+  const consommer = (): void => {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  if (e.key === 'Escape') {
+    consommer()
+    // Le plan (§6, tableau des états) tranche : Échap VALIDE et sort. Un bloc
+    // vide ne pose rien — il n'y aurait pas de trait à retirer d'un ⌘Z.
+    poserLeBloc()
+    return
+  }
+  if (cmd) {
+    const k = e.key.toLowerCase()
+    if (k === 'z') {
+      // REFUS NOMMÉ (règle UX de Reda ; motif `refuse()` du socle de guides).
+      // Dépiler l'historique pendant qu'une composition vit défairait un trait
+      // d'AVANT, sous un bloc qui n'est pas encore posé : l'utilisateur croirait
+      // annuler sa frappe.
+      consommer()
+      hote?.toast('Termine ou annule le texte (Terminé / Échap) avant d’annuler')
+      return
+    }
+    // Les autres raccourcis à commande passent : ils ne touchent pas au bloc.
+    return
+  }
+  switch (e.key) {
+    case 'Backspace':
+      consommer()
+      effacer(true)
+      return
+    case 'Delete':
+      consommer()
+      effacer(false)
+      return
+    case 'Enter':
+      consommer()
+      inserer('\n')
+      return
+    case 'ArrowLeft':
+      consommer()
+      if (composition.caret > 0) composition.caret--
+      reveillerCaret()
+      return
+    case 'ArrowRight':
+      consommer()
+      if (composition.caret < composition.texte.length) composition.caret++
+      reveillerCaret()
+      return
+    case 'ArrowUp':
+      consommer()
+      caretVertical(-1)
+      return
+    case 'ArrowDown':
+      consommer()
+      caretVertical(1)
+      return
+    case 'Home':
+      consommer()
+      bordDeLigne(false)
+      return
+    case 'End':
+      consommer()
+      bordDeLigne(true)
+      return
+    case 'Tab':
+      // La tabulation garde son sens de navigation : la voler enfermerait le
+      // clavier dans le canvas.
+      return
+    default:
+      break
+  }
+  // Un caractère imprimable fait exactement UNE unité de `e.key` ; tout le
+  // reste (« Shift », « F5 », « Dead »…) en fait plus, et ne s'insère pas.
+  if (e.key.length === 1) {
+    consommer()
+    inserer(e.key)
+  }
+}
+
+// ──────────────────────────── ouvrir, poser, fermer ──────────────────────────
+
+/** Ferme la composition et TOUT ce qui en dépend. Le seul site de démontage :
+ * un état de geste, un minuteur et un overlay qui survivraient à leur mode
+ * seraient trois états sans sortie (leçons n°49 et n°71). */
+function fermerComposition(): void {
+  finGesteTexte()
+  composition = null
+  if (cligneTimer !== null) {
+    clearInterval(cligneTimer)
+    cligneTimer = null
+  }
+  caretVisible = true
+  memo = null
+  gfx.clear()
+  majPanneau()
+  hote?.repeindre()
+}
+
+/**
+ * Ouvre une composition au centre de la VUE. Sur un canvas infini il n'y a pas
+ * de « centre du canevas » : le point zéro n'est pas un lieu, il se déplace à
+ * chaque rebasage (le raisonnement de l'axe des guides, 8.1).
+ */
+export function ouvrirTexte(centre: { x: number; y: number }): void {
+  if (composition !== null) return
+  if (hote !== null && hote.gesteActif()) {
+    hote.toast('Termine le geste avant d’ajouter du texte')
+    return
+  }
+  const zoom = hote?.zoom() ?? 1
+  const largeurEcran = 460
+  composition = {
+    texte: '',
+    caret: 0,
+    bx: centre.x - largeurEcran / 2 / zoom,
+    by: centre.y - etat.taille / 2 / zoom,
+    bl: largeurEcran / zoom,
+    zoomBase: zoom,
+    crenages: new Map(),
+  }
+  couleurLue = hote?.couleur() ?? '#000000'
+  caretVisible = true
+  if (cligneTimer !== null) clearInterval(cligneTimer)
+  cligneTimer = setInterval(battre, CLIGNE_MS)
+  memo = null
+  void chargerEmbarquees()
+  majPanneau()
+  hote?.repeindre()
+}
+
+/**
+ * POSE le bloc et sort du mode. Un bloc VIDE ne pose rien et sort quand même :
+ * poser zéro trait pousserait un pas d'undo qui ne défait rien, ce qui est
+ * exactement le « succès indiscernable d'un échec » de la leçon n°64, à
+ * l'envers.
+ */
+export function poserLeBloc(): void {
+  const c = composition
+  if (c === null) return
+  if (c.texte.trim() === '') {
+    fermerComposition()
+    return
+  }
+  if (!policesPretes || policeCourante() === null) {
+    hote?.toast('Les polices ne sont pas encore chargées')
+    return
+  }
+  const traits = traitsDuBloc()
+  if (traits.length === 0) {
+    // Le REFUS dit POURQUOI : caractères absents de la fonte, ou glyphes dont
+    // le décodage a épuisé son budget. « Aucun contour » tout court laisserait
+    // l'utilisateur chercher une faute de frappe.
+    const pourquoi = ennuis()
+    hote?.toast(
+      `Aucun contour à poser${pourquoi === null ? ' (ces caractères n’existent pas dans cette police)' : ` — ${pourquoi}`}`,
+    )
+    return
+  }
+  const n = hote?.poser(traits, c.zoomBase, couleurLue, etat.opacite, etat.epaisseur) ?? -1
+  // L'hôte a REFUSÉ (calque verrouillé, invisible…) : il l'a dit, et la
+  // composition reste ouverte — sinon le texte disparaîtrait sans avoir été posé.
+  if (n < 0) return
+  // CE QUI N'A PAS ÉTÉ POSÉ se dit AVEC ce qui l'a été : un bloc où il manque
+  // la moitié des signes ne doit pas sortir sous un message de succès nu.
+  const manquant = ennuis()
+  hote?.toast(
+    `Texte posé — ${n} trait${n > 1 ? 's' : ''} (un seul ⌘Z les retire)` +
+      (manquant === null ? '' : ` · ${manquant}`),
+  )
+  fermerComposition()
+}
+
+/** ANNULER la saisie : le bloc part sans rien laisser. La sortie qui n'engage
+ * rien, à côté de celle qui engage — les deux visibles, jamais une seule. */
+export function annulerTexte(): void {
+  if (composition === null) return
+  fermerComposition()
+  hote?.toast('Texte annulé')
+}
+
+/** Le bouton de la barre : ouvrir, ou poser si une composition vit. */
+export function basculerTexte(centre: { x: number; y: number }): void {
+  if (composition !== null) {
+    poserLeBloc()
+    return
+  }
+  ouvrirTexte(centre)
+  togglePopover('texte')
+}
+
+// ──────────────────────────────── les commandes ──────────────────────────────
+
+function apresReglage(): void {
+  memo = null
+  hote?.repeindre()
+  hote?.enregistrer()
+  majPanneau()
+}
+
+export function setPoliceTexte(cle: string): void {
+  if (trouverPolice(cle) === null) return
+  etat.policeCle = cle
+  apresReglage()
+}
+
+export function setTailleTexte(v: number): void {
+  etat.taille = borner(v, TEXTE_BORNES.taille.min, TEXTE_BORNES.taille.max)
+  apresReglage()
+}
+
+export function setApprocheTexte(v: number): void {
+  etat.approche = borner(v, TEXTE_BORNES.approche.min, TEXTE_BORNES.approche.max)
+  apresReglage()
+}
+
+export function setInterligneTexte(v: number): void {
+  etat.interligne = borner(v, TEXTE_BORNES.interligne.min, TEXTE_BORNES.interligne.max)
+  apresReglage()
+}
+
+export function setLigneBaseTexte(v: number): void {
+  etat.ligneBase = borner(v, TEXTE_BORNES.ligneBase.min, TEXTE_BORNES.ligneBase.max)
+  apresReglage()
+}
+
+export function setOpaciteTexte(v: number): void {
+  etat.opacite = borner(v, TEXTE_BORNES.opacite.min, TEXTE_BORNES.opacite.max)
+  apresReglage()
+}
+
+export function setEpaisseurTexte(v: number): void {
+  etat.epaisseur = borner(v, TEXTE_BORNES.epaisseur.min, TEXTE_BORNES.epaisseur.max)
+  apresReglage()
+}
+
+export function setAlignementTexte(a: Alignement): void {
+  etat.alignement = a
+  apresReglage()
+}
+
+export function setSouligneTexte(v: boolean): void {
+  etat.souligne = v
+  apresReglage()
+}
+
+export function setMajusculesTexte(v: boolean): void {
+  etat.majuscules = v
+  apresReglage()
+}
+
+/**
+ * LE CRÉNAGE DE PAIRE — le curseur *Kerning* du handbook, qui agit « entre deux
+ * lettres précises » : il porte sur la position du CURSEUR, donc sur l'espace
+ * entre le caractère qui le précède et celui qui le suit.
+ *
+ * C'est le mur n°3 du plan, et il TOMBE ici par construction : chaque glyphe
+ * est déjà positionné individuellement, il n'y a pas de moteur de texte à
+ * convaincre.
+ */
+export function setCrenageTexte(v: number): void {
+  const c = composition
+  if (c === null) return
+  if (c.caret <= 0 || c.caret >= c.texte.length) {
+    hote?.toast('Place le curseur ENTRE deux lettres pour les créner')
+    return
+  }
+  const b = borner(v, TEXTE_BORNES.crenage.min, TEXTE_BORNES.crenage.max)
+  if (b === 0) c.crenages.delete(c.caret)
+  else c.crenages.set(c.caret, b)
+  memo = null
+  hote?.repeindre()
+  majPanneau()
+}
+
+/** RÉINITIALISER les réglages d'apparence — le « Reset » des contrôles communs.
+ * Le TEXTE tapé, lui, ne bouge pas : réinitialiser un style n'est pas effacer
+ * ce qu'on a écrit. */
+export function resetTexte(): void {
+  const cle = etat.policeCle
+  Object.assign(etat, USINE)
+  etat.policeCle = cle
+  composition?.crenages.clear()
+  apresReglage()
+  hote?.toast('Style de texte réinitialisé')
+}
+
+// ────────────────────────────────── le panneau ───────────────────────────────
+
+let elPanneau: HTMLElement | null = null
+
+function bouton(id: string): HTMLButtonElement | null {
+  return document.getElementById(id) as HTMLButtonElement | null
+}
+
+function champ(id: string): HTMLInputElement | null {
+  return document.getElementById(id) as HTMLInputElement | null
+}
+
+/** Familles distinctes, dans l'ordre de chargement. */
+function familles(): string[] {
+  const out: string[] = []
+  for (const p of polices) if (!out.includes(p.famille)) out.push(p.famille)
+  return out
+}
+
+function majListePolices(): void {
+  const liste = document.getElementById('tx-polices')
+  if (liste === null) return
+  const p = policeCourante()
+  const familleActive = p?.famille ?? ''
+  // Reconstruite seulement quand la LISTE change : un `innerHTML` par frappe
+  // détruirait le focus et referait la mise en page du panneau pour rien.
+  const clef = polices.map((q) => q.cle).join('|') + '::' + familleActive
+  if (liste.dataset.clef === clef) return
+  liste.dataset.clef = clef
+  liste.textContent = ''
+  for (const f of familles()) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'tx-police' + (f === familleActive ? ' actif' : '')
+    b.textContent = f
+    const echantillon = polices.find((q) => q.famille === f)
+    // L'APERÇU du handbook : chaque nom écrit DANS sa police. Purement CSS —
+    // si le navigateur refuse nos octets, le nom reste lisible.
+    if (echantillon) b.style.fontFamily = `"${nomCss(echantillon)}", system-ui, sans-serif`
+    b.addEventListener('click', () => {
+      const q = polices.find((r) => r.famille === f && r.style === (p?.style ?? 'Regular')) ??
+        polices.find((r) => r.famille === f)
+      if (q) setPoliceTexte(q.cle)
+    })
+    liste.appendChild(b)
+  }
+}
+
+function majListeStyles(): void {
+  const liste = document.getElementById('tx-styles')
+  if (liste === null) return
+  const p = policeCourante()
+  const f = p?.famille ?? ''
+  const dispo = polices.filter((q) => q.famille === f)
+  const clef = dispo.map((q) => q.cle).join('|') + '::' + (p?.cle ?? '')
+  if (liste.dataset.clef === clef) return
+  liste.dataset.clef = clef
+  liste.textContent = ''
+  for (const q of dispo) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'tx-style' + (q.cle === p?.cle ? ' actif' : '')
+    b.textContent = q.style
+    b.addEventListener('click', () => setPoliceTexte(q.cle))
+    liste.appendChild(b)
+  }
+}
+
+function majPanneau(): void {
+  bouton('btn-texte')?.classList.toggle('actif', composition !== null)
+  const corps = document.getElementById('tx-corps')
+  if (corps !== null) corps.style.display = composition === null ? 'none' : ''
+  const vide = document.getElementById('tx-vide')
+  if (vide !== null) vide.style.display = composition === null ? '' : 'none'
+  majListePolices()
+  majListeStyles()
+  const t = champ('tx-taille')
+  if (t !== null) t.value = String(etat.taille)
+  const ap = champ('tx-approche')
+  if (ap !== null) ap.value = String(etat.approche)
+  const il = champ('tx-interligne')
+  if (il !== null) il.value = String(Math.round(etat.interligne * 100))
+  const lb = champ('tx-lignebase')
+  if (lb !== null) lb.value = String(etat.ligneBase)
+  const op = champ('tx-opacite')
+  if (op !== null) op.value = String(Math.round(etat.opacite * 100))
+  const ep = champ('tx-epaisseur')
+  if (ep !== null) ep.value = String(etat.epaisseur)
+  const kr = champ('tx-crenage')
+  if (kr !== null) {
+    const c = composition
+    const v = c === null ? 0 : (c.crenages.get(c.caret) ?? 0)
+    kr.value = String(v)
+    kr.disabled = c === null || c.caret <= 0 || c.caret >= c.texte.length
+  }
+  for (const [id, a] of [
+    ['tx-al-gauche', 'gauche'],
+    ['tx-al-centre', 'centre'],
+    ['tx-al-droite', 'droite'],
+    ['tx-al-justifie', 'justifie'],
+  ] as Array<[string, Alignement]>) {
+    bouton(id)?.classList.toggle('actif', etat.alignement === a)
+  }
+  const su = champ('tx-souligne')
+  if (su !== null && su.checked !== etat.souligne) su.checked = etat.souligne
+  const mj = champ('tx-majuscules')
+  if (mj !== null && mj.checked !== etat.majuscules) mj.checked = etat.majuscules
+  const note = document.getElementById('tx-note')
+  if (note !== null) note.textContent = phrase()
+}
+
+/**
+ * CE QUI CLOCHE, en une phrase, ou `null` — et il n'y a qu'un seul producteur
+ * pour les deux consommateurs (le panneau et le toast du posé), sinon les deux
+ * finiraient par ne plus dire la même chose.
+ *
+ * Deux ennuis possibles, et aucun des deux ne se voit à l'écran par lui-même :
+ * des caractères ABSENTS de la fonte (ils ne dessinent rien) et une fonte dont
+ * un glyphe a épuisé son budget de composants (son contour est incomplet).
+ */
+function ennuis(): string | null {
+  const bouts: string[] = []
+  const p = policeCourante()
+  if (composition !== null) {
+    const mise = miseCourante()
+    /**
+     * PRÉCHAUFFAGE avant de lire l'alerte, et c'est le correctif d'un défaut que
+     * le banc a trouvé dans le correctif précédent : le décodage est PARESSEUX,
+     * donc `alerte()` lue juste après une frappe ne parlait que des glyphes déjà
+     * dessinés — c'est-à-dire d'aucun. La fonte piégée bornait bien son travail
+     * (0,4 ms au lieu de 2 249) mais redevenait MUETTE, ce qui est le défaut
+     * qu'on prétendait fermer (leçon n°64).
+     *
+     * Le coût est borné et payé une fois : `brut()` met en cache, y compris un
+     * échec de budget, et cette fonction n'est appelée que sur événement
+     * d'interface (jamais par frame).
+     */
+    if (p !== null) for (const pose of mise.poses) p.prechauffer(pose.gid)
+    const n = mise.absents
+    if (n > 0) {
+      bouts.push(
+        `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
+      )
+    }
+  }
+  const a = p?.alerte() ?? null
+  if (a !== null) bouts.push(a)
+  return bouts.length === 0 ? null : bouts.join(' · ')
+}
+
+/** Ce que le panneau DIT de l'état courant. Une seule source pour la phrase,
+ * et elle nomme les hypothèses de ses chiffres (leçon n°78). */
+function phrase(): string {
+  if (composition === null) {
+    return polices.length === 0
+      ? 'Aucun bloc en cours. « Ajouter du texte » ouvre une boîte au centre de la vue.'
+      : `Aucun bloc en cours. ${polices.length} face${polices.length > 1 ? 's' : ''} disponible${polices.length > 1 ? 's' : ''}.`
+  }
+  if (!policesPretes) return 'Chargement des polices…'
+  const p = policeCourante()
+  if (p === null) {
+    return `Aucune police lisible.${refusPolices.length > 0 ? ' ' + refusPolices.join(' ; ') : ''}`
+  }
+  const mise = miseCourante()
+  const nGlyphes = mise.poses.length
+  const mal = ennuis()
+  return (
+    `${p.famille} ${p.style}, ${etat.taille} px de dessin, contour de ${etat.epaisseur} px. ` +
+    `${composition.texte.length} caractère${composition.texte.length > 1 ? 's' : ''}, ` +
+    `${mise.lignes.length} ligne${mise.lignes.length > 1 ? 's' : ''}, ${nGlyphes} glyphe${nGlyphes > 1 ? 's' : ''} ` +
+    `— « Terminé » les pose en traits ordinaires (zoomables, gommables, exportables) et FIGE le bloc.` +
+    (mal === null ? '' : ` ⚠️ ${mal}`)
+  )
+}
+
+export function installTexte(h: TexteHote, centreVue: () => { x: number; y: number }): void {
+  hote = h
+  gfx.label = 'texte'
+  elPanneau = document.getElementById('texte')
+  if (elPanneau === null) {
+    console.warn('[encre] Texte : coquille absente du DOM')
+    return
+  }
+  const btn = bouton('btn-texte')
+  btn?.addEventListener('pointerdown', (ev) => {
+    // Même câblage que les autres boutons de la barre haute : un tap
+    // d'interface ne doit jamais atteindre les filets `window.pointer*` de
+    // main.ts (leçon n°70).
+    ev.stopPropagation()
+    ev.preventDefault()
+    if (composition === null) {
+      ouvrirTexte(centreVue())
+      togglePopover('texte')
+    } else {
+      poserLeBloc()
+    }
+  })
+  bouton('tx-ajouter')?.addEventListener('click', () => ouvrirTexte(centreVue()))
+  bouton('tx-termine')?.addEventListener('click', () => poserLeBloc())
+  bouton('tx-annuler')?.addEventListener('click', () => annulerTexte())
+  bouton('tx-reset')?.addEventListener('click', () => resetTexte())
+  for (const [id, a] of [
+    ['tx-al-gauche', 'gauche'],
+    ['tx-al-centre', 'centre'],
+    ['tx-al-droite', 'droite'],
+    ['tx-al-justifie', 'justifie'],
+  ] as Array<[string, Alignement]>) {
+    bouton(id)?.addEventListener('click', () => setAlignementTexte(a))
+  }
+  const t = champ('tx-taille')
+  t?.addEventListener('input', () => setTailleTexte(Number(t.value)))
+  const ap = champ('tx-approche')
+  ap?.addEventListener('input', () => setApprocheTexte(Number(ap.value)))
+  const il = champ('tx-interligne')
+  il?.addEventListener('input', () => setInterligneTexte(Number(il.value) / 100))
+  const lb = champ('tx-lignebase')
+  lb?.addEventListener('input', () => setLigneBaseTexte(Number(lb.value)))
+  const op = champ('tx-opacite')
+  op?.addEventListener('input', () => setOpaciteTexte(Number(op.value) / 100))
+  const ep = champ('tx-epaisseur')
+  ep?.addEventListener('input', () => setEpaisseurTexte(Number(ep.value)))
+  const kr = champ('tx-crenage')
+  kr?.addEventListener('input', () => setCrenageTexte(Number(kr.value)))
+  const su = champ('tx-souligne')
+  su?.addEventListener('change', () => setSouligneTexte(su.checked))
+  const mj = champ('tx-majuscules')
+  mj?.addEventListener('change', () => setMajusculesTexte(mj.checked))
+  const fichier = champ('tx-fichier')
+  fichier?.addEventListener('change', () => {
+    const f = fichier.files?.[0]
+    if (f) void importerPolice(f)
+    // Remis à zéro : sans ça, redéposer LE MÊME fichier n'émet plus
+    // d'événement `change`, et l'import paraît mort.
+    fichier.value = ''
+  })
+  bouton('tx-importer')?.addEventListener('click', () => fichier?.click())
+  // DÉPÔT sur le PANNEAU, jamais sur le canvas — la doctrine de l'import
+  // `.encre` (7.2) : le canvas est à l'encre, et un fichier lâché dessus
+  // pendant un tracé serait le pire endroit possible pour poser une question.
+  elPanneau.addEventListener('dragover', (ev) => {
+    ev.preventDefault()
+    elPanneau?.classList.add('depot')
+  })
+  elPanneau.addEventListener('dragleave', () => elPanneau?.classList.remove('depot'))
+  elPanneau.addEventListener('drop', (ev) => {
+    ev.preventDefault()
+    elPanneau?.classList.remove('depot')
+    const f = ev.dataTransfer?.files?.[0]
+    if (f) void importerPolice(f)
+  })
+  // Le clavier : en CAPTURE, pour précéder tous les gestionnaires du projet.
+  window.addEventListener('keydown', surTouche, true)
+  const panneau = elPanneau
+  onPopoverChange(() => {
+    const ouvert = panneau.classList.contains('ouvert')
+    if (ouvert === panneauOuvert) return
+    panneauOuvert = ouvert
+    if (ouvert) void chargerEmbarquees()
+    majPanneau()
+  })
+  majPanneau()
+}
+
+// ──────────────────────────────────── banc ───────────────────────────────────
+
+/** Lecture d'état — une VUE de ce que l'application lit, jamais un second état. */
+export function texteLecture(): {
+  actif: boolean
+  panneauOuvert: boolean
+  etat: EtatTexte
+  policesPretes: boolean
+  polices: Array<{ cle: string; famille: string; style: string; upem: number; glyphes: number; alerte: string | null }>
+  refus: string[]
+  /** La phrase que le panneau et le toast disent réellement, ou `null`. */
+  ennuis: string | null
+  policeCourante: string | null
+  composition: {
+    texte: string
+    caret: number
+    bx: number
+    by: number
+    bl: number
+    zoomBase: number
+    crenages: Array<[number, number]>
+    lignes: number
+    /** Position et largeur de CHAQUE ligne, en px de dessin. Sans elles, un
+     * banc qui compte les contours trouve le même nombre pour les quatre
+     * alignements — une grandeur qui ne SÉPARE pas les cas qu'elle prétend
+     * distinguer ne mesure rien (leçon n°85). */
+    lignesPos: Array<{ x0: number; largeur: number; y: number }>
+    glyphes: number
+    /** Abscisse du PREMIER glyphe posé : la grandeur que le crénage déplace. */
+    premierX: number
+    hauteur: number
+    contours: number
+  } | null
+  geste: string | null
+  overlay: { visible: boolean; rebuilds: number; dernierMs: number; pireMs: number; contours: number }
+} {
+  const c = composition
+  const mise = c === null ? MISE_VIDE : miseCourante()
+  return {
+    actif: composition !== null,
+    panneauOuvert,
+    // Par la porte unique, comme les deux autres lectures — jamais un
+    // étalement de plus (le motif de la quatrième porte de `guides.ts`).
+    etat: etatTexte(),
+    policesPretes,
+    polices: polices.map((p) => ({
+      cle: p.cle,
+      famille: p.famille,
+      style: p.style,
+      upem: p.upem,
+      // Le nombre de contours d'un « B » : une lecture qui prouve que la fonte
+      // est vraiment décodée, et pas seulement présente dans la liste.
+      glyphes: p.glyphe(p.gid(66), 1).contours.length,
+      alerte: p.alerte(),
+    })),
+    refus: [...refusPolices],
+    // Ce que le panneau et le toast du posé DISENT, par la même fonction :
+    // le banc lit la phrase réelle, jamais une seconde formulation.
+    ennuis: ennuis(),
+    policeCourante: policeCourante()?.cle ?? null,
+    composition:
+      c === null
+        ? null
+        : {
+            texte: c.texte,
+            caret: c.caret,
+            bx: c.bx,
+            by: c.by,
+            bl: c.bl,
+            zoomBase: c.zoomBase,
+            crenages: [...c.crenages],
+            lignes: mise.lignes.length,
+            lignesPos: mise.lignes.map((l) => ({
+              x0: +l.x0.toFixed(3),
+              largeur: +l.largeur.toFixed(3),
+              y: +l.y.toFixed(3),
+            })),
+            glyphes: mise.poses.length,
+            premierX: mise.poses.length === 0 ? 0 : +mise.poses[0]!.x.toFixed(3),
+            hauteur: +mise.hauteur.toFixed(3),
+            contours: traitsDuBloc().length,
+          },
+    geste: prise,
+    overlay: {
+      visible: gfx.visible,
+      rebuilds: texteStats.rebuilds,
+      dernierMs: texteStats.dernierMs,
+      pireMs: texteStats.pireMs,
+      contours: texteStats.contours,
+    },
+  }
+}
+
+/** Les commandes, par le MÊME chemin que les boutons du panneau — un banc ne
+ * doit jamais pouvoir prouver un chemin que l'utilisateur n'a pas. */
+export const texteBanc = {
+  ouvrir: (x: number, y: number): void => ouvrirTexte({ x, y }),
+  taper: (s: string): void => {
+    for (const ch of s) inserer(ch)
+  },
+  touche: (k: string): void => {
+    if (composition === null) return
+    // Passe par le VRAI gestionnaire : un banc qui appellerait `effacer()` en
+    // direct ne prouverait rien du câblage clavier.
+    surTouche(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+  },
+  caret: (i: number): void => {
+    if (composition === null) return
+    composition.caret = Math.max(0, Math.min(i, composition.texte.length))
+    reveillerCaret()
+  },
+  boite: (bx: number, by: number, bl: number): void => {
+    if (composition === null) return
+    composition.bx = bx
+    composition.by = by
+    composition.bl = bl
+    memo = null
+    hote?.repeindre()
+  },
+  poser: (): void => poserLeBloc(),
+  annuler: (): void => annulerTexte(),
+  police: (cle: string): void => setPoliceTexte(cle),
+  taille: (v: number): void => setTailleTexte(v),
+  approche: (v: number): void => setApprocheTexte(v),
+  interligne: (v: number): void => setInterligneTexte(v),
+  ligneBase: (v: number): void => setLigneBaseTexte(v),
+  opacite: (v: number): void => setOpaciteTexte(v),
+  epaisseur: (v: number): void => setEpaisseurTexte(v),
+  alignement: (a: Alignement): void => setAlignementTexte(a),
+  souligne: (v: boolean): void => setSouligneTexte(v),
+  majuscules: (v: boolean): void => setMajusculesTexte(v),
+  crenage: (v: number): void => setCrenageTexte(v),
+  reset: (): void => resetTexte(),
+  /** Charge les fontes embarquées et rend la main quand elles sont lisibles :
+   * le banc doit pouvoir ATTENDRE, pas deviner. */
+  pretes: (): Promise<void> => chargerEmbarquees(),
+  /** Importe depuis des octets bruts — le geste réel est le glisser-déposer,
+   * celui-ci évite au banc de fabriquer un `File` par le presse-papiers. */
+  importerOctets: (buf: ArrayBuffer, nom: string): number => {
+    // Même protection que le glisser-déposer : c'est par cette fenêtre que le
+    // banc fait entrer les fontes PIÉGÉES, elle doit donc refuser comme lui.
+    let lu: ReturnType<typeof lirePolice>
+    try {
+      lu = lirePolice(buf, `import:${nom}`)
+    } catch (e) {
+      hote?.toast(`« ${nom} » — fichier illisible (${(e as Error).message})`)
+      return 0
+    }
+    if (estRefus(lu)) {
+      hote?.toast(`« ${nom} » — ${lu.erreur}`)
+      return 0
+    }
+    for (const p of lu) {
+      const i = polices.findIndex((q) => q.cle === p.cle)
+      if (i >= 0) polices.splice(i, 1)
+    }
+    enregistrerPolices(lu)
+    etat.policeCle = lu[0]!.cle
+    apresReglage()
+    return lu.length
+  },
+}

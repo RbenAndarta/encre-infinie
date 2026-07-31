@@ -112,6 +112,20 @@ export class Persistence {
    * les repères : la forme et sa validation vivent dans `guides.ts`, avec le
    * modèle qu'elles protègent. */
   private guidesDirty: unknown = null
+  /** Réglages de TEXTE (8.7) — meta 'texte'. Opaque ici pour la même raison que
+   * les repères et les guides : la forme et sa validation vivent dans
+   * `texte.ts`, avec le modèle qu'elles protègent.
+   *
+   * DEUX champs et non un, à la différence de ses cinq voisins, et c'est une
+   * correction de motif : les autres testent la VALEUR (`if (this.xDirty)`),
+   * si bien qu'un marquage à `undefined` — « ce document n'a plus rien à dire
+   * ici » — ne fait rien et laisse l'ancienne clef sur le disque. Le texte
+   * revenu à ses réglages d'usine doit RETIRER sa clef, sinon un document
+   * rechargé reprendrait un style qu'on venait d'annuler. D'où un drapeau de
+   * SALETÉ distinct de la valeur, qui autorise `null` à vouloir dire « efface ».
+   */
+  private texteDirty: unknown = null
+  private texteSale = false
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
@@ -152,6 +166,9 @@ export class Persistence {
      * dans `guides.ts`. Clef de meta neuve, purement additive : un document
      * écrit avant la 8.1 n'en a pas, il se relit sans elle. */
     guides: unknown
+    /** TEXTE (8.7) — idem : validation dans `texte.ts`, clef purement additive
+     * (et jamais écrite tant que les réglages sont ceux de l'usine). */
+    texte: unknown
   }> {
     this.db = await openDb(base)
     this.base = base
@@ -185,6 +202,8 @@ export class Persistence {
     this.backgroundDirty = null
     this.bookmarksDirty = null
     this.guidesDirty = null
+    this.texteDirty = null
+    this.texteSale = false
     const db = this.db
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['strokes', 'meta'], 'readwrite')
@@ -206,6 +225,7 @@ export class Persistence {
       const bgReq = tx.objectStore('meta').get('background')
       const bmReq = tx.objectStore('meta').get('bookmarks')
       const gdReq = tx.objectStore('meta').get('guides')
+      const txReq = tx.objectStore('meta').get('texte')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -228,6 +248,7 @@ export class Persistence {
           background: (bgReq.result as SavedBackground | undefined) ?? null,
           bookmarks: bmReq.result ?? null,
           guides: gdReq.result ?? null,
+          texte: txReq.result ?? null,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -296,6 +317,15 @@ export class Persistence {
   markGuides(v: unknown): void {
     if (!this.enabled) return
     this.guidesDirty = v
+    this.schedule()
+  }
+
+  /** `undefined` = « ces réglages sont ceux de l'usine » : la clef est EFFACÉE,
+   * pas laissée en place (cf. `texteSale`). */
+  markTexte(v: unknown): void {
+    if (!this.enabled) return
+    this.texteDirty = v ?? null
+    this.texteSale = true
     this.schedule()
   }
 
@@ -391,7 +421,13 @@ export class Persistence {
         !this.groupsDirty &&
         !this.backgroundDirty &&
         !this.bookmarksDirty &&
-        !this.guidesDirty)
+        !this.guidesDirty &&
+        // `texteSale` et non `texteDirty` : la valeur peut légitimement être
+        // `null` (« efface la clef »), et un garde qui teste la valeur
+        // laisserait cette écriture-là dormir. Trouvé au banc — les réglages
+        // n'atteignaient le disque QUE lorsqu'autre chose était sale par
+        // hasard, ce qui est le pire des symptômes : intermittent.
+        !this.texteSale)
     )
       return null
     this.lastWriteAt = Date.now()
@@ -425,6 +461,12 @@ export class Persistence {
     if (this.guidesDirty) {
       tx.objectStore('meta').put(this.guidesDirty, 'guides')
       this.guidesDirty = null
+    }
+    if (this.texteSale) {
+      if (this.texteDirty === null) tx.objectStore('meta').delete('texte')
+      else tx.objectStore('meta').put(this.texteDirty, 'texte')
+      this.texteDirty = null
+      this.texteSale = false
     }
     return tx
   }

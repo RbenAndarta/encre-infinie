@@ -150,6 +150,15 @@ export interface EncreManifeste {
    * les repères : la convention inscrite dans `origine` le couvre déjà.
    */
   guides?: unknown
+  /**
+   * RÉGLAGES DE TEXTE (8.7) — champ OPTIONNEL, troisième application de la même
+   * règle : ce sont des réglages d'outil (police, corps, alignement), pas du
+   * contenu — le contenu, lui, est déjà dans `strokes` (décision E : un contour
+   * de glyphe EST un trait). Absent tant que les réglages sont ceux de l'usine,
+   * si bien qu'un document sans texte a un manifeste identique à l'octet près à
+   * celui d'avant la tranche.
+   */
+  texte?: unknown
 }
 
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
@@ -168,6 +177,8 @@ export interface EncreSource {
   bookmarks?: unknown
   /** Guides de dessin (8.1) — opaques ici aussi : `guides.ts` valide. */
   guides?: unknown
+  /** Réglages de texte (8.7) — opaques ici aussi : `texte.ts` valide. */
+  texte?: unknown
 }
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -283,6 +294,8 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     ...(src.bookmarks === undefined || src.bookmarks === null ? {} : { bookmarks: src.bookmarks }),
     // Idem pour les guides : pas de guide, pas de clef.
     ...(src.guides === undefined || src.guides === null ? {} : { guides: src.guides }),
+    // Idem pour le texte : réglages d'usine, pas de clef.
+    ...(src.texte === undefined || src.texte === null ? {} : { texte: src.texte }),
   }
   let json = new TextEncoder().encode(JSON.stringify(manifeste))
   // Padding à 4 octets : la région binaire doit être alignée pour que la
@@ -389,7 +402,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const CONNUS = new Set([
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
-    'bookmarks', 'guides',
+    'bookmarks', 'guides', 'texte',
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -556,6 +569,8 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     ...(m.bookmarks === undefined ? {} : { bookmarks: m.bookmarks }),
     // Reporté TEL QUEL, comme les repères : la validation vit dans `guides.ts`.
     ...(m.guides === undefined ? {} : { guides: m.guides }),
+    // Idem pour les réglages de texte : `texte.ts` valide.
+    ...(m.texte === undefined ? {} : { texte: m.texte }),
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.

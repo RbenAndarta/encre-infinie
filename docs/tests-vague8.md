@@ -889,3 +889,347 @@ seuil, c'est une alternative.*
    de se cristalliser ou si un cercle devient un quadrilatère, c'est la tolérance
    de simplification (4,5 % de la diagonale) qu'il faudra bouger, et le chiffre
    est là.
+
+## Tranche 8.7 — Texte : l'outil, la boîte, le style, les polices
+
+**Ce qui est livré** : un bouton **Texte** dans la barre du haut. Il ouvre une
+**boîte de saisie** au centre de ta vue, tu tapes au clavier, et chaque lettre
+apparaît **en contour**. « Terminé » (ou `Échap`, ou un clic hors de la boîte)
+pose le bloc : chaque contour de glyphe devient un **trait ordinaire** du
+dessin — il zoome, se gomme, se sélectionne, se déplace, s'exporte, et **un
+seul ⌘Z** retire le bloc entier.
+
+Avec : le panneau **Edit Style** aux quatre sections du handbook (Police,
+Style, Design, Attributs), les **six curseurs Design** (Taille, Crénage de
+paire, Approche, Interligne, Ligne de base, Opacité) plus un septième qui nous
+est propre (**épaisseur du contour**), les **quatre alignements**, **souligné**,
+**majuscules**, **cinq fontes embarquées** et l'**import** de tes propres
+fichiers de police par glisser-déposer.
+
+### Les gestes à jouer
+
+1. **Le neutre, d'abord.** Ne touche à rien, dessine deux minutes. Rien ne doit
+   avoir changé depuis la 8.6 — au banc les trois empreintes sont revenues au
+   bit.
+2. **Bouton Texte** : une boîte bleue apparaît au centre de la vue, avec un
+   curseur qui clignote. **Tape.** Les lettres se dessinent en contour, dans ta
+   couleur active.
+3. **Glisse les nœuds bleus latéraux** : la boîte change de largeur et le texte
+   **se recoule** (retour à la ligne). Glisse **dans** la boîte : elle se
+   déplace. Un **clic sans glisser** dans la boîte place le curseur.
+4. **Les six curseurs.** Le **Crénage** est le seul qui demande un geste
+   préalable : place le curseur **entre deux lettres**, sinon il est grisé et le
+   panneau le dit.
+5. **Terminé.** Le texte devient de l'encre. **⌘Z une fois** : tout le bloc
+   part. **⇧⌘Z** : il revient.
+6. **Zoome ×100 dessus** : les contours restent **nets** (c'est du vectoriel,
+   pas une image). Dézoome, rezoome : rien ne bouge.
+7. **Gomme** un bout de lettre, **lasso**-le, **déplace**-le aux flèches,
+   **exporte** en SVG ou en PDF : tout marche, parce que ce sont des traits
+   comme les autres.
+8. **Importe une police** : glisse un `.ttf` ou un `.ttc` **sur le panneau**
+   Texte (pas sur le canvas). Les polices du Mac sont dans
+   `/System/Library/Fonts/` et `/System/Library/Fonts/Supplemental/`.
+   ⚠️ Un `.otf` PostScript sera **refusé, en le disant** (voir la réserve n°1).
+9. **Recharge la page** : ta police, ton corps, ton alignement sont revenus.
+   **Change de document** : le nouveau part des réglages d'usine ; reviens, les
+   tiens sont là.
+10. **Exporte en PNG pendant que tu tapes** : ni cadre, ni nœuds, ni curseur,
+    ni aperçu dans l'image.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+31. **UN BLOC POSÉ EST FIGÉ.** C'est la divergence de fond avec Procreate, et
+    elle découle directement de la décision E : pendant la saisie tout est
+    vivant (police, taille, alignement, largeur de boîte), mais au « Terminé »
+    le bloc devient N traits ordinaires et **on ne re-tape plus dedans**. Pour
+    corriger une faute : ⌘Z, et on recommence. Garder le bloc ré-éditable
+    demanderait un enregistrement de TEXTE dans le document — donc un genre de
+    géométrie nouveau, sa persistance, sa vignette, son undo et les dix sites du
+    mur n°2. C'est la 8.8, et l'anticiper ici en ferait une demi-8.8.
+    **À juger** : est-ce que « ⌘Z et je retape » te suffit ?
+32. **Aucun décodeur CFF, aucun WOFF.** On lit les contours TrueType (`glyf`).
+    Une fonte OpenType/PostScript (`.otf` en `OTTO`) ou compressée (WOFF/WOFF2)
+    est **refusée en le disant**. Ce sont deux seconds parseurs (charstrings
+    Type 2 ; Brotli), pas un réglage. Les `.ttc` du Mac, eux, marchent — et
+    elles portent plusieurs faces d'un coup (Helvetica en donne 6).
+33. **Les polices importées vivent pour la SESSION.** Elles ne sont pas
+    stockées : recharge la page et la liste revient aux cinq embarquées. Si un
+    document réclame une police absente, il le **DIT** et retombe sur la
+    première embarquée. Les stocker demanderait un magasin de binaires dans
+    IndexedDB — faisable, non fait cette nuit.
+34. **Échap POSE, il n'annule pas.** C'est le tableau §6 du plan de vague
+    (« Échap valide et sort ; un clic hors de la boîte aussi »). « Annuler » est
+    un bouton distinct, toujours visible à côté de « Terminé ». Un bloc **vide**
+    ne pose rien et sort quand même — poser zéro trait pousserait un pas d'undo
+    qui ne défait rien.
+35. **⌘Z est REFUSÉ pendant la saisie, en le disant** (« Termine ou annule le
+    texte avant d'annuler »). Dépiler l'historique pendant qu'un bloc est en
+    cours défairait un trait d'AVANT, sous un texte pas encore posé :
+    l'utilisateur croirait annuler sa frappe. Il n'y a **pas d'undo de frappe** —
+    ce serait un second historique.
+36. **La taille du texte est en px de DESSIN, figés à l'ouverture de la boîte.**
+    Comme une brosse : 64 px, c'est 64 px à l'écran au zoom où tu ouvres la
+    boîte. Zoomer pendant la saisie **rapproche** le texte, il ne le grossit pas
+    — exactement comme l'encre déjà posée.
+37. **Le souligné est un trait plein, pas un rectangle en contour.** Un
+    rectangle dessiné en contour donnerait deux lignes parallèles, ce que
+    personne n'appelle un souligné.
+38. **Le contour est OBLIGATOIRE dans cette tranche** (c'est la décision E). Le
+    panneau l'écrit sous les Attributs, avec ce qui manque : l'orientation
+    verticale (moteur CJK) et les glyphes alternatifs OpenType.
+39. **Un septième curseur, hors handbook : l'ÉPAISSEUR du contour.** Chez
+    Procreate le texte est plein et *Outline* est un booléen ; chez nous tout est
+    contour, donc son épaisseur décide de l'allure. L'omettre aurait laissé un
+    seul rendu possible.
+40. **Les fontes embarquées sont RÉDUITES à ~230 caractères latins** par un
+    script de chantier (DejaVu, licence libre) : 2,8 Mo → **176 Ko**, et les
+    glyphes sont prouvés **identiques à l'original** (217 caractères × 5 faces,
+    zéro écart, avec contre-preuve). Accents, ligatures latines, € et guillemets
+    typographiques sont là ; le grec, le cyrillique et le CJK ne le sont pas.
+    Pour eux : importe une police complète, le même code la lit.
+41. **Aucun crénage AUTOMATIQUE.** Ni la table `kern` héritée ni GPOS ne sont
+    lus : l'espacement vient des avances de la fonte plus tes réglages. Sur du
+    latin ça se voit surtout sur les paires « AV », « To », « Ya » — et c'est
+    exactement à ça que sert le curseur **Crénage**.
+42. **UN BUDGET DE TRAVAIL, pas seulement une profondeur** (correctif de la
+    garde). Un fichier de fonte est une entrée HOSTILE : 256 composants au
+    maximum par glyphe, 300 000 entrées de table de caractères. Au-delà, le
+    décodage s'arrête et **le dit**. Les vrais glyphes composites — les
+    diacritiques vietnamiens, les plus empilés qui existent — font 3 à 4
+    composants sur 2 à 3 niveaux : deux ordres de grandeur sous le plafond. Tu
+    ne peux pas rencontrer ces bornes avec une police réelle.
+43. **Un caractère absent de la police se DIT** (question de la garde). Les
+    fontes embarquées ne portent que le latin ; taper du cyrillique ou du
+    japonais dedans ne dessinait rien, en silence. Le panneau et le message de
+    posé nomment maintenant le nombre de caractères manquants et la sortie
+    (« importe une police complète »).
+
+### Ce que le banc a mesuré
+
+- **Neutre bit-identique**, trois modes : `?seed=1` points `fd9235d8` / pixels
+  `f752cbb1` / 7 231 px ; `?seed=8000` `add7494` / `4283bb5f` / 10 589 ;
+  `?seed=1&legacy=1` `fd9235d8` / `3fe1a57a` / 7 230 — **identiques** aux
+  références des tranches 8.1 à 8.6. CONTRE-PREUVE : le témoin (géométrie
+  décalée d'un pixel) rend `910f419b` / `954f4a2d` / 7 218.
+- **Les cinq fontes embarquées sont DÉCODÉES**, pas seulement présentes :
+  `upem` 2 048, 3 contours au « B », zéro refus — et **`FontFace` les accepte
+  toutes les cinq** (`loaded`), donc l'aperçu du handbook (chaque nom écrit dans
+  sa police) fonctionne.
+- **L'ordre de la liste est DÉTERMINISTE — corrigé ici.** Les cinq requêtes
+  partaient ensemble et s'inscrivaient à la COMPLÉTION : la police par défaut
+  tombait tantôt sur « DejaVu Sans », tantôt sur « DejaVu Sans Bold » selon la
+  latence. Trouvé au banc (une empreinte de mise en page qui changeait sans
+  raison), corrigé, re-mesuré : Regular / Bold / Oblique / Serif / Mono, dans
+  cet ordre, à chaque ouverture.
+- **Import** : `DejaVuSerif-Bold.ttf` complet (356 Ko, 6 000 glyphes) → 1 face ;
+  `Arial.ttf` du Mac (773 Ko) → 1 face ; **`Helvetica.ttc` (2,4 Mo) → 6 faces**
+  (Regular, Bold, Oblique, Bold Oblique, Light, Light Oblique). Un `.otf` CFF
+  est refusé avec sa phrase. Et l'import **SE VOIT** : le même mot rendu en
+  DejaVu mesure 622,7 px de dessin, en Arial **544,3** — deux empreintes
+  distinctes (une sonde qui aurait rendu la même valeur n'aurait rien prouvé).
+- **La langue du nom de fonte — corrigée ici aussi.** La première version
+  prenait le premier enregistrement `name` de plateforme 3 venu : `Helvetica.ttc`
+  s'annonçait « Negreta obliqua », « Fina ». L'anglais passe devant, les six
+  faces se nomment correctement.
+- **Poser** : « Encre 2026 » (10 caractères, 10 glyphes) → **12 traits**,
+  1 567 points. Le document en compte 12 de plus ; **⌘Z une fois** les retire
+  tous (13 → 1), **⇧⌘Z** les rend (1 → 13), et les pixels sont **identiques**
+  avant et après l'aller-retour (6 952 px d'encre, alpha moyen 190,7 des deux
+  côtés).
+- **LE ZOOM, prouvé par DEUX grandeurs** (une seule serait aveugle à ce qu'elle
+  exclut, leçon n°73) : la largeur du trait à l'écran suit exactement le zoom —
+  **4 px à ×1, 19 à ×6, 80 à ×40, 201 à ×100** pour un contour de 2 px de
+  dessin — et la **rampe de bord reste NULLE à tous les paliers**.
+  TÉMOIN indispensable : la même rangée de ×1 agrandie ×100 **par le pixel**
+  (interpolation bilinéaire) donne une rampe de **57 px**. La sonde sait donc
+  voir un flou ; elle n'en trouve aucun.
+- **Aller-retour de zoom** (leçon n°66) : empreinte des points `1826df12` avant
+  ×100 et `1826df12` après retour — la recuisson LOD ne déplace rien.
+- **La gomme mord** : coup de gomme en travers du tiers gauche du bloc, **286
+  pixels sombres en moins** ; l'undo en **rend 437** et n'en perd **aucun**.
+  (A/B pris DANS LE MÊME MODE de composition : la gomme force le composite, et
+  comparer à cheval mesurerait le mode, pas l'effet — leçon n°57b. La grandeur
+  est la LUMINANCE, pas l'alpha : en composite le papier est opaque et « alpha
+  > 8 » comptait les 57 222 px du cadre.)
+- **Lasso et flèches** : le lasso attrape les **12 traits** du bloc ; dix
+  `ArrowRight` le déplacent de **10 px monde exactement** (10 / zoom prédit), et
+  l'undo le remet à sa place au millième.
+- **Export** : le SVG contient **13 `<path>`** pour 13 traits vivants — le
+  compte exact, sans une ligne d'export nouvelle. Le PDF sort à 365 Ko par le
+  même `sourceVectorielle`.
+- **HORS EXPORT, avec témoin** : pendant la saisie, l'overlay peint bel et bien
+  (9 contours dessinés) et la capture PNG rend l'empreinte `52e27c9` — **la même
+  qu'avant d'ouvrir la boîte**. Une fois le bloc POSÉ, elle passe à `22f657ca` :
+  la sonde sait voir une différence quand il y en a une.
+- **LE REPLI, mesuré** : la même phrase de 65 caractères dans une boîte de
+  1 200 / 800 / 600 / 400 / 260 / 160 / 90 px de dessin donne **2 / 2 / 3 / 4 /
+  7 / 11 / 20 lignes**, la hauteur suivant (93 → 931 px).
+- **Les quatre alignements SÉPARENT** (une première sonde comptait les contours,
+  qui ne bougent pas — leçon n°85) : abscisses de ligne `[0, 0, 0]` à gauche,
+  `[18,0 ; 9,8 ; 246,3]` au centre, `[36,1 ; 19,7 ; 492,5]` à droite (le double
+  exact du centre), et en **justifié** les lignes non finales font **600,0 px**
+  pile — la largeur de la boîte — pendant que la dernière du paragraphe reste à
+  107,5.
+  ⚠️ **Ces chiffres ont été RE-MESURÉS après le correctif d'ordre des fontes**,
+  et ils ont bougé (11,9 → 18,0…). La première série avait été prise pendant que
+  la police par défaut était encore tirée au sort par la latence réseau : elle
+  décrivait donc, sans le dire, une mise en page en *Bold*. Le rapport de double
+  entre « droite » et « centre », lui, tenait dans les deux séries — c'est
+  l'invariant, pas la valeur absolue.
+- **Crénage de paire** : −150 ‰ à 80 px de corps raccourcit la ligne de
+  **−12,000 px** exactement. Il est **refusé au bord** du bloc (rien n'est
+  stocké), et sa clef **SUIT le texte** : insérer une lettre au début la déplace
+  de 1 → 2, l'effacer la ramène à 1.
+- **Souligné** : +1 trait par ligne (77 → 80 contours pour 3 lignes).
+  **Majuscules** : 77 → 64 contours (les capitales ont moins de contre-poinçons).
+- **COÛTS.** Poser un mot de 10 glyphes (12 traits) : **médiane 1,1 ms, pire
+  6,6 ms** sur document épars — et **médiane 1,0 ms, pire 3,2 ms sur 100 060
+  traits**. La saisie d'un caractère : sous 0,1 ms. La **re-coulée** pendant un
+  redimensionnement (65 caractères) : **médiane 0,2 ms, pire 0,4 ms** ; le tracé
+  complet de l'overlay, mémo invalidé à chaque frame, **0,2 ms en médiane et
+  1,6 ms au pire**. Budget de 8,33 ms tenu.
+- **POINT À CHEVAL** (protocole gate-etape) : un souligné de **3 842 px de
+  dessin**, traversant **7,5 cellules** du champ chunké, examiné colonne par
+  colonne sur 1 016 colonnes → **0 colonne vide**. Ni couture, ni doublon.
+- **REBASAGE d'origine flottante**, avec contre-preuve : l'écart entre la boîte
+  et son ancre d'encre est **invariant** (−330 ; −232 avant et après, dérive
+  **0,000**), et le bloc posé ensuite tombe à **1,8 px** du bord gauche de la
+  boîte telle qu'elle était dessinée.
+  Sur le **piège « pas 137 »** — la méthode du banc de la 8.3, où un pas de
+  grille commensurable avec le décalage d'origine rendait le sabotage invisible
+  (la grille sabotée retombait sur les mêmes lignes) : il ne s'applique pas ici,
+  et c'est vérifiable plutôt que promis. Le texte n'a aucune grandeur PÉRIODIQUE
+  qui puisse diviser l'origine — corps et interligne sont des longueurs, qu'une
+  translation ne touche pas — et le bras saboté rend 9 × 10¹¹, c'est-à-dire le
+  décalage entier, pas un résidu. L'angle mort d'une mesure RELATIVE, lui, est
+  couvert par deux legs absolus : la position écran de la boîte et l'endroit où
+  l'encre retombe. La dérive à l'écran (−74 ; −26,4 px) est
+  **exactement** celle que le changement de zoom prédit. CONTRE-PREUVE
+  (`shiftTexte` neutralisé dans le module servi par Vite) : la dérive part à
+  **9 × 10¹¹** et la boîte s'en va à 1,08 × 10¹² px.
+- **ÉTANCHÉITÉ, dans les deux sens, avec témoin.** Hors du mode : un tracé pose
+  bien un trait et « e » / « p » changent bien d'outil. En mode texte : un
+  glissement **dans** la boîte la déplace de 90 px et ne pose **aucun** trait ;
+  taper « p e s v d » écrit `pesvd` et l'outil **reste** « pen » ; ⌘Z est refusé
+  avec sa phrase et l'historique ne bouge pas ; un posé **hors** de la boîte
+  pose le bloc (13 traits) et n'ajoute **aucun** trait libre. À la sortie, le
+  clavier est **rendu** (« e » reprend la gomme).
+- **L'INDICATEUR se prouve au RENDU** (leçon n°83) : le bouton passe de
+  `rgba(0,0,0,0)` à `rgb(47,110,224)` et revient — bascule mesurée dans les deux
+  sens.
+- **PAR DOCUMENT** : aller-retour disque **exact** sur deux jeux complets, les
+  **deux** valeurs de chaque booléen exercées ; retour à l'usine → la clef est
+  **EFFACÉE** du disque ; la garde de la leçon n°80 **NOMME** les 8 puis 9 champs
+  manquants d'un enregistrement partiel et les 3 champs illisibles
+  (`taille: "grand"`, `alignement: "diagonal"`, `souligne: "oui"`) sans jeter
+  l'enregistrement. Bascule de document : A (corps 120, souligné) → document
+  neuf (usine 64, sans) → retour A (120, souligné), **et le panneau suit**
+  (`tx-taille` affiche « 120 », la case est cochée).
+- **`.encre`** : sans réglage de texte, **aucune clef `texte`** dans le
+  manifeste (747 octets) ; avec, la clef complète, version comprise (833). La
+  grandeur qui prouve quelque chose est la CLEF, pas l'octet : le fichier est
+  gzippé et son manifeste porte une date d'export, si bien que la taille bouge
+  d'un octet d'une exécution à l'autre.
+- **UN VRAI BUG TROUVÉ ICI, par le banc** : les réglages n'atteignaient le
+  disque **que lorsqu'autre chose était sale par hasard**. Le garde de sortie
+  anticipée de `flush()` énumère ses files, et la nouvelle n'y était pas — le
+  pire des symptômes, intermittent. Corrigé ; l'aller-retour disque ci-dessus
+  est la mesure d'après.
+- **LES FONTES PIÉGÉES — les deux BLOQUANTS de la garde, refermés et mesurés
+  aux trois bras.** Trois fichiers fabriqués pour ça, tous « bien formés » au
+  sens du format, passés par la porte de l'utilisateur (l'import) :
+
+  | pièce | import | dessin | ce qui est DIT |
+  |---|---|---|---|
+  | bombe de composites, K = 24 (584 o) | 0,4 ms | **0,4 ms** | « 1 glyphe trop complexe (budget de 256 composants dépassé) — contour incomplet » |
+  | bombe de composites, K = 100 (1 192 o) | 0,1 ms | **0,2 ms** | idem |
+  | collection à offset menteur (20 o) | 0,2 ms | — | « aucune face lisible — face 1 : Offset is outside the bounds of the DataView ; face 2 : … » |
+  | cmap de 262 millions d'itérations (32 Ko) | 9,7 ms | 0,0 ms | « table de caractères démesurée — lecture arrêtée à 300 000 entrées » |
+
+  Et l'application est VIVANTE derrière : on repose ensuite un vrai bloc de
+  texte (8 traits, 3,1 ms).
+
+  **CONTRE-PREUVES, module SERVI saboté (jamais le dépôt), trois bras** :
+  (a) plafond de composants retiré → la bombe K = 24 met **1 866 ms** au lieu de
+  0,4 (×4 700) **et ne dit rien** ; K = 100 n'est pas joué dans ce bras, ce
+  serait 3,5 heures — l'exécuter serait une faute de banc, pas une preuve ;
+  (b) `repertoire` ressorti du `try` intérieur → le refus survit mais **perd son
+  détail par face** et devient générique ; (c) les DEUX `try` retirés → le
+  `RangeError` **s'échappe** (`faces: -1`, aucun toast). C'est le troisième bras
+  qui prouve le second bloquant : le second correctif masquait le premier, et
+  sans lui la mesure (b) aurait laissé croire que le `try` intérieur ne servait
+  à rien.
+- **LE CORRECTIF A EU SON PROPRE DÉFAUT, trouvé par le banc.** Première version :
+  la bombe était bien bornée (0,4 ms) mais **muette** — `alerte()` était lue
+  avant que le glyphe ne soit décodé, et le décodage est PARESSEUX. C'est
+  exactement le défaut qu'on prétendait fermer. Corrigé par un préchauffage
+  explicite avant lecture (`prechauffer`), re-mesuré : le message sort.
+- **LES CARACTÈRES ABSENTS SE DISENT, avec témoin** : « Bonjour » → 12 traits,
+  **aucun** message (le témoin : sans lui, un message permanent passerait pour
+  une garde qui marche) ; « Привет » → 0 trait et « 6 caractères absents de
+  cette police — importe une police complète » ; « Salut Привет » → 6 traits
+  POSÉS *et* le message ; « こんにちは » → 0 trait, 5 caractères nommés.
+- **UNE SEULE PORTE DE SORTIE DE L'ÉTAT, gardée au COMPILATEUR** (la miette que
+  `guides.ts` a payée deux fois avec son tableau `pf`, versée en passation par
+  l'implémenteur précédent). Les trois lectures — enregistrement disque,
+  `.encre`, banc — passent par `etatTexte()` ; et un champ non primitif ajouté
+  au modèle **ne compile plus**, parce que la platitude est ce qui fait de
+  `{ ...etat }` une copie complète. CONTRE-PREUVE jouée : un champ témoin
+  `temoinTableau: number[]` ajouté au type fait sortir **quatre** erreurs `tsc`
+  d'un coup — l'usine, la table de validation, la table `DEPUIS` et la garde de
+  platitude. Témoin retiré, `tsc` vert.
+
+### Réserves dites franchement
+
+1. **Pas de CFF, pas de WOFF** (arbitrage n°32). Beaucoup de polices
+   « designer » du dossier `~/Library/Fonts` de Reda sont des `.otf`
+   PostScript : elles seront refusées. Le refus est explicite et nomme la
+   raison, mais c'est une part réelle de sa bibliothèque.
+2. **Un bloc posé est figé** (arbitrage n°31). C'est la réserve principale de la
+   tranche, et elle est structurelle : la ré-édition est la 8.8.
+3. **Les polices importées ne survivent pas à un rechargement** (arbitrage
+   n°33).
+4. **Aucun crénage automatique** (arbitrage n°41) : « AV » sera un peu large.
+4bis. **Une fonte piégée est BORNÉE, pas refusée à l'import.** Un glyphe qui
+   épuise son budget rend un contour incomplet et le dit ; la fonte reste dans
+   la liste. Refuser le fichier entier demanderait de décoder ses 6 000 glyphes
+   au chargement — ce serait payer sur toutes les polices honnêtes le prix d'une
+   malhonnête. Le compromis est assumé et il est visible : le panneau porte
+   l'avertissement tant que la police est active.
+5. **Pas de sélection de texte à la souris** (pas de surlignage, donc pas de
+   « styler une partie du bloc », pas de copier-coller de texte). Le curseur se
+   place, les flèches le déplacent, Backspace/Suppr effacent — c'est tout. ⌘V
+   n'est pas câblé : `navigator.clipboard.readText()` est asynchrone et soumis à
+   permission, ça se conçoit plutôt que ça ne se glisse.
+6. **Le bloc est plafonné à 1 000 caractères**, parce que chaque caractère
+   devient un à trois traits du document. Au-delà, le refus est dit.
+7. **Fermer le panneau ne ferme pas la saisie.** Si tu ouvres les Calques
+   pendant que tu tapes, le panneau Texte se ferme (exclusivité des popovers)
+   mais le bloc reste vivant : la boîte est toujours à l'écran et le bouton
+   reste allumé — ce sont les deux indicateurs — mais le clavier continue
+   d'écrire dedans. Idem si tu **changes d'outil au bouton** : la saisie survit
+   (au clavier elle ne peut pas, puisqu'elle capte les lettres).
+   **À juger** : faut-il que fermer le panneau, ou changer d'outil, pose le bloc ?
+8. **Les surrogates UTF-16** (émoji, écritures hors du plan de base) comptent
+   pour deux caractères au curseur. Sans conséquence sur les fontes latines
+   embarquées, qui n'en portent aucun.
+9. **Aucun test au stylet ni au tactile**, comme tout le reste de la vague : la
+   saisie est jouée en événements clavier synthétiques, délivrés à
+   `document.body` — c'est-à-dire par le chemin d'une vraie touche. (Dispatché
+   sur `window` lui-même, l'événement est AT_TARGET et l'ordre d'inscription
+   l'emporte sur la phase de capture : `tools.ts` gagnerait. C'est une propriété
+   du DOM qu'aucun clavier ne produit, mesurée et écrite ici pour que personne
+   ne l'attribue au code.)
+10. **Un défaut PRÉ-EXISTANT relevé au passage, PAS corrigé** (diff mono-sujet) :
+    les cinq autres files de persistance (`camera`, `layers`, `groups`,
+    `background`, `bookmarks`, `guides`) testent leur VALEUR pour décider
+    d'écrire. Marquer l'une d'elles à `undefined` — « ce document n'a plus rien à
+    dire ici » — ne fait donc rien et laisse l'ancienne clef sur le disque.
+    **MESURÉ, pas déduit** (le périmètre d'un défaut se mesure, leçon n°63) :
+    allumer la symétrie puis recharger → `symetrie` ; l'éteindre (« Aucun »),
+    attendre l'écriture, recharger → **`symetrie` de nouveau**. Le même
+    protocole sur le texte passe (corps 200 → « Réinitialiser » → **64**), ce qui
+    qualifie la sonde : elle sait voir les deux issues. Non corrigé ici — c'est
+    un second sujet, et les régressions historiques du projet sont nées dans des
+    diffs qui corrigeaient autre chose.

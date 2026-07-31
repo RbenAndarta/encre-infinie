@@ -448,8 +448,12 @@ export interface ShellHooks {
 // d'Échap et du miroir d'état sans en redemander une ligne. Échap ferme
 // l'ÉDITEUR, jamais le guide — éteindre a son propre bouton, toujours visible
 // (sinon une touche réflexe effacerait la symétrie qu'on vient de régler).
+// `texte` (vague 8, T7 — l'écran « Edit Style ») est le neuvième, et pour la
+// même raison que les précédents. Une nuance propre à lui : Échap ferme les
+// popovers, mais `texte.ts` capte la touche AVANT (phase de capture) tant qu'un
+// bloc est en saisie — Échap POSE alors le bloc, ce que le plan tranche au §6.
 const POPOVERS = [
-  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes', 'guides',
+  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes', 'guides', 'texte',
 ] as const
 
 /**
