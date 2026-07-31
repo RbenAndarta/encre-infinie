@@ -108,22 +108,22 @@ export class Persistence {
   /** Repères spatiaux (7.5) — meta 'bookmarks'. Opaque ici : c'est
    * `reperes.ts` qui en connaît la forme, et qui la valide à la relecture. */
   private bookmarksDirty: unknown = null
-  /** Guides de dessin (8.1) — meta 'guides'. Opaque ici pour la même raison que
+  /**
+   * Guides de dessin (8.1) — meta 'guides'. Opaque ici pour la même raison que
    * les repères : la forme et sa validation vivent dans `guides.ts`, avec le
-   * modèle qu'elles protègent. */
+   * modèle qu'elles protègent.
+   *
+   * DEUX champs, comme le texte : `guidesEnregistrement()` rend `undefined`
+   * quand aucun guide n'est allumé, et ce `undefined` VEUT DIRE « efface la
+   * clef ». Un garde qui teste la VALEUR le prenait pour « rien à faire » —
+   * mesuré : allumer la symétrie, l'éteindre, recharger, elle REVENAIT.
+   */
   private guidesDirty: unknown = null
+  private guidesSale = false
   /** Réglages de TEXTE (8.7) — meta 'texte'. Opaque ici pour la même raison que
    * les repères et les guides : la forme et sa validation vivent dans
-   * `texte.ts`, avec le modèle qu'elles protègent.
-   *
-   * DEUX champs et non un, à la différence de ses cinq voisins, et c'est une
-   * correction de motif : les autres testent la VALEUR (`if (this.xDirty)`),
-   * si bien qu'un marquage à `undefined` — « ce document n'a plus rien à dire
-   * ici » — ne fait rien et laisse l'ancienne clef sur le disque. Le texte
-   * revenu à ses réglages d'usine doit RETIRER sa clef, sinon un document
-   * rechargé reprendrait un style qu'on venait d'annuler. D'où un drapeau de
-   * SALETÉ distinct de la valeur, qui autorise `null` à vouloir dire « efface ».
-   */
+   * `texte.ts`, avec le modèle qu'elles protègent. Même paire que les guides,
+   * et pour la même raison : `undefined` = « efface la clef ». */
   private texteDirty: unknown = null
   private texteSale = false
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -202,6 +202,7 @@ export class Persistence {
     this.backgroundDirty = null
     this.bookmarksDirty = null
     this.guidesDirty = null
+    this.guidesSale = false
     this.texteDirty = null
     this.texteSale = false
     const db = this.db
@@ -306,7 +307,23 @@ export class Persistence {
   /** Repères spatiaux (7.5). L'appelant rend un état DÉJÀ copié (`etatReperes`
    * clone ses tableaux) : pas de seconde copie ici, elle serait sans effet sur
    * un objet qu'on ne partage avec personne. */
-  markBookmarks(v: unknown): void {
+  /**
+   * `object` et non `unknown`, et c'est la garde qui empêche le défaut des
+   * guides de renaître ici.
+   *
+   * Les repères n'ont PAS de sémantique d'effacement : `etatReperes()` rend
+   * toujours un enregistrement, vide au pire (`{ reperes: [], dossiers: [],
+   * nextId: 0 }`), et l'écrire dit exactement la vérité. Le garde par la valeur
+   * est donc juste pour cette file-ci — mais il ne le resterait pas si
+   * quelqu'un lui faisait rendre `undefined` un jour. Le type le refuse
+   * désormais : l'auteur devra choisir la paire valeur + drapeau des guides et
+   * du texte, délibérément, au lieu de perdre une écriture en silence.
+   *
+   * Même raisonnement pour `markCamera`, `markLayers`, `markGroups` et
+   * `markBackground` : leurs paramètres sont déjà des types concrets non
+   * optionnels, donc `undefined` n'y compile pas.
+   */
+  markBookmarks(v: object): void {
     if (!this.enabled) return
     this.bookmarksDirty = v
     this.schedule()
@@ -314,9 +331,12 @@ export class Persistence {
 
   /** Guides de dessin (8.1). L'appelant rend un état DÉJÀ copié (`etatGuides`
    * étale son objet) : pas de seconde copie ici. */
+  /** `undefined` = « aucun guide sur ce document » : la clef est EFFACÉE, pas
+   * laissée en place (cf. `guidesSale`). */
   markGuides(v: unknown): void {
     if (!this.enabled) return
-    this.guidesDirty = v
+    this.guidesDirty = v ?? null
+    this.guidesSale = true
     this.schedule()
   }
 
@@ -421,12 +441,12 @@ export class Persistence {
         !this.groupsDirty &&
         !this.backgroundDirty &&
         !this.bookmarksDirty &&
-        !this.guidesDirty &&
-        // `texteSale` et non `texteDirty` : la valeur peut légitimement être
-        // `null` (« efface la clef »), et un garde qui teste la valeur
+        // `guidesSale` / `texteSale` et non la valeur : elle peut légitimement
+        // être `null` (« efface la clef »), et un garde qui teste la valeur
         // laisserait cette écriture-là dormir. Trouvé au banc — les réglages
         // n'atteignaient le disque QUE lorsqu'autre chose était sale par
         // hasard, ce qui est le pire des symptômes : intermittent.
+        !this.guidesSale &&
         !this.texteSale)
     )
       return null
@@ -458,9 +478,11 @@ export class Persistence {
       tx.objectStore('meta').put(this.bookmarksDirty, 'bookmarks')
       this.bookmarksDirty = null
     }
-    if (this.guidesDirty) {
-      tx.objectStore('meta').put(this.guidesDirty, 'guides')
+    if (this.guidesSale) {
+      if (this.guidesDirty === null) tx.objectStore('meta').delete('guides')
+      else tx.objectStore('meta').put(this.guidesDirty, 'guides')
       this.guidesDirty = null
+      this.guidesSale = false
     }
     if (this.texteSale) {
       if (this.texteDirty === null) tx.objectStore('meta').delete('texte')
