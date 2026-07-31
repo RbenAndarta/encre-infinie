@@ -367,3 +367,126 @@ partout. Aucune ligne d'émetteur en plus : la 8.1 consommait déjà une LISTE, 
    rotationnel mais n'est pas nul : les copies produites par les axes DIAGONAUX
    sont rééchantillonnées par la grille de pixels, exactement comme la rotation
    de 45°. Sub-pixel, mais mesurable.
+
+## Tranche 8.3 — Grille 2D, isométrique et points
+
+**Ce qui est livré** : trois guides VISUELS de plus, tous branchés sur le socle
+8.1 — **Grille** (deux familles de lignes), **Isométrique** (30°, 150° et la
+verticale), **Points** (le quadrillage de carnet à points). Mêmes nœuds bleu et
+vert, mêmes couleur / opacité / épaisseur, un réglage de **pas** en plus. Et la
+seule vraie conception de la tranche : la **règle de décades**, qui fait qu'une
+grille reste lisible du dézoom extrême au zoom profond.
+
+**Rien ne cale les traits** : la grille est un guide pour l'œil. Le Drawing
+Assist est la tranche 8.5.
+
+### Les gestes à jouer
+
+1. **Grille**, puis **zoome et dézoome à fond**, longtemps. La maille ne doit
+   jamais devenir un mur de lignes ni disparaître : quand tu zoomes, une maille
+   plus fine **apparaît en fondu** et prend le relais ; quand tu dézoomes, elle
+   s'efface. C'est le point de ressenti de la tranche — dis-moi si la transition
+   se voit ou si elle passe inaperçue. **Regarde en particulier l'instant du
+   basculement** : les lignes fines changent d'intensité d'un coup (réserve n°1,
+   chiffrée). Si ça se voit, il y a deux sorties et elles y sont écrites.
+2. **Change le pas** (curseur) : tu changes la GRADUATION, pas la densité à
+   l'écran. Un pas de 7 et un pas de 700 donnent la même lisibilité, à des
+   graduations différentes.
+3. **Isométrique** : trois familles à 30°, 150° et verticale. Tourne le faisceau
+   au nœud vert et vérifie que les trois tournent ensemble.
+4. **Points** : le carnet à points. Ils suivent la même règle de décades, sans
+   subdivision (une décade de points de plus en ferait cent fois trop).
+5. **Tourne le canevas** (deux doigts) avec une grille inclinée : les deux
+   rotations se composent, la maille garde son espacement.
+6. **Exporte en PNG** : aucune trace de la grille dans l'image.
+7. **Rouvre un dessin fait en 8.1 ou 8.2** : il s'ouvre à l'identique, sans rien
+   en console.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+12. **Trois modes, un seul éditeur.** Grille, isométrique et points partagent le
+    modèle, les nœuds, la persistance et le rendu du socle. Le seul réglage
+    ajouté est le **pas**, commun aux trois.
+13. **La bande lisible est [24, 240) px, pas [24, 160).** Le plan visait
+    « ~24-160 px » ; avec des décades pures c'est **arithmétiquement
+    impossible** — deux pas successifs sont dans un rapport 10, donc la plus
+    petite bande garantie a un rapport 10. J'ai gardé les DÉCADES telles
+    qu'écrites et ancré la bande sur le seuil bas du plan. C'est le **fondu** qui
+    rattrape : au-delà de 120 px la subdivision monte, si bien que la densité
+    PERÇUE reste entre 24 et 120 px. À la bascule, **l'ENSEMBLE des lignes est
+    continu** — les fines deviennent les principales, au même endroit, sans
+    qu'aucune n'apparaisse ni ne disparaisse. **Leur ALPHA, lui, saute** : voir
+    la réserve n°4, c'est un point à juger à l'œil.
+14. **L'isométrique est à 30° / 150° / verticale.** Le handbook hésite
+    (« typiquement 0°/±30° ou 120° ») ; j'ai pris la convention du dessin
+    technique — deux axes à ±30° de l'horizontale plus la verticale.
+15. **Les points n'ont pas de subdivision.** Un point coûte plus qu'un segment,
+    et une décade de plus multiplierait leur nombre par cent. Ils sautent
+    directement d'une décade à l'autre.
+16. **Le pas est une LONGUEUR, pas un lieu.** Il ne participe donc pas au
+    rebasage d'origine flottante — seule l'ancre le fait, et elle le faisait
+    déjà. Prouvé au banc plutôt que raisonné.
+
+### Ce que le banc a mesuré
+
+- **La borne est une IDENTITÉ, pas une observation** (démonstration de la garde,
+  reportée ici parce qu'elle vaut mieux que mes onze paliers) : le `ceil` du
+  calcul de `k` donne `pasEcran ∈ [24, 240)` **exactement**, quelles que soient
+  la valeur du pas et celle du zoom ; la maille la plus fine jamais dessinée
+  mesure **12 px** (le seuil du fondu) ; et une entrée dégénérée (pas nul, zoom
+  nul ou non fini) ne produit **aucune ligne** au lieu d'une boucle infinie.
+- **La règle de décades, sur onze paliers de ×0,001 à ×10⁹** : l'espacement
+  écran ne quitte JAMAIS la bande — 100, 100, 100, 35, 100, 32, 120, 100, 100,
+  100, 100 px — et le nombre de lignes dessinées reste entre **18 et 66** sur
+  douze ordres de grandeur de zoom. La borne n'est pas un plafond : elle est une
+  conséquence de la règle.
+- **Le pixel confirme le modèle** : l'espacement RE-MESURÉ sur les pixels (pics
+  d'encre d'une rangée extraite) vaut celui annoncé à chaque palier. Un modèle
+  juste et un rendu à côté auraient donné la même première grandeur.
+- **Coût plein écran**, pire configuration (isométrique, subdivision en plein
+  fondu, **219 lignes**) : frame médiane **0,3 ms**, pire **0,7 ms** ; le tracé
+  de l'overlay lui-même **0,1 ms** en médiane. Budget de 8,33 ms tenu 12 fois.
+- **Grille tournée sous canevas tourné** : grille à 20°, canevas à 15°, les deux
+  se composent, 28 lignes, espacement toujours dans la bande.
+- **Rebasage** : l'écart entre l'ancre du guide et l'origine d'un trait est
+  **invariant** (8 → 8), et la ligne de grille reste **à 1 px** de son encre.
+  Contre-preuve (`shiftGuides` neutralisé) : l'écart part à 9 × 10¹¹ et la ligne
+  s'éloigne de **51 px** de son encre.
+- **Hors export** : image PNG identique, grille allumée ou éteinte.
+- **Persistance additive** : un document 8.1 (sans `v`) ET un document 8.2
+  (v:2, sans `pas`) s'ouvrent complets et **en silence** ; l'aller-retour 8.3
+  est exact ; un enregistrement qui se dit de la version courante et à qui il
+  manque un champ est toujours NOMMÉ.
+- **Non-régression** : neutre bit-identique dans les 3 modes.
+
+### Réserves dites franchement
+
+1. **LE POP D'ALPHA AU FRANCHISSEMENT DE DÉCADE — corrigé ici, parce que je
+   l'avais d'abord écrit faux.** J'ai affirmé que la transition était « continue
+   par construction ». C'est vrai de l'ENSEMBLE des lignes ; c'est FAUX de leur
+   alpha. Mesuré à la frontière (zoom 2,3999 → 2,4000) : les lignes fines
+   passent de **0,600 à 1,000 en une frame**, soit neuf lignes sur dix qui
+   changent d'intensité d'un coup. La raison est arithmétique : la bascule tombe
+   là où le fondu est à son MAXIMUM, et le fin est peint à 0,6 × l'opacité — il
+   ne peut pas rejoindre le 1,0 du principal.
+   **À juger au gate** : ce pop se voit-il en zoomant lentement ? Si oui, deux
+   sorties, et il faut choisir : (a) **déplacer la bascule** au bas du fondu
+   (le pop change d'endroit, il ne disparaît pas) ; (b) **faire fondre le
+   principal aussi** — un vrai fondu croisé, qui est une décision de CONCEPTION
+   (la grille n'aurait plus jamais de lignes à pleine opacité pendant la
+   transition). Rien n'a été changé cette nuit : c'est un survol de guide, ça se
+   juge à l'œil et pas au banc.
+2. **Deux faux diagnostics, de moi, corrigés en cours de route** — je les écris
+   parce qu'ils disent où mes bancs peuvent mentir. (a) La première sonde de
+   grille se posait sur la rangée `y = 400`, qui **est** une ligne horizontale du
+   guide : elle lisait « tout encré », ne trouvait aucun pic, et j'en ai conclu
+   que la grille lavait l'écran. Le rendu était juste depuis le début. (b) La
+   première sonde de rebasage utilisait un pas de 100 alors que le décalage
+   valait 0,9 × 10¹² — un multiple EXACT du pas : la grille sabotée retombait sur
+   les mêmes lignes et la sonde disait « stable » dans les deux bras.
+3. **Pas de snap** : c'est la 8.5, et c'est voulu (le plan sépare le guide et
+   l'assist pour que le gate reste décidable).
+4. **Le nombre de lignes n'a pas de plafond dur.** Il est borné par la règle, pas
+   par un garde — un plafond jamais atteint serait un chemin non exercé. Si un
+   jour un réglage extrême le faisait exploser, ça se verrait au coût, pas à un
+   refus silencieux.

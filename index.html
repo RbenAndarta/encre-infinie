@@ -1902,6 +1902,9 @@
       #gd-kinds button {
         flex: 1 1 44%;
       }
+      #guides .gd-modes:first-of-type button {
+        flex: 1 1 30%;
+      }
       .gd-modes button {
         flex: 1 1 auto;
         padding: 5px 0;
@@ -2704,6 +2707,29 @@
         <button id="gd-symetrie" title="Symétrie — chaque coup de pinceau est aussi tracé de l'autre côté de l'axe (un ⌘Z retire le coup entier)">
           Symétrie
         </button>
+        <!-- Les trois consommateurs du socle (8.3). Ce sont des guides VISUELS :
+             ils ne calent aucun trait — ce sera le Drawing Assist. -->
+        <button id="gd-grille" title="Grille 2D — deux familles de lignes ; la maille suit le zoom par décades">
+          Grille
+        </button>
+        <button id="gd-iso" title="Isométrique — trois familles : 30°, 150° et la verticale">
+          Isométrique
+        </button>
+        <button id="gd-points" title="Points — le quadrillage de carnet à points, aux intersections de la grille">
+          Points
+        </button>
+      </div>
+      <div id="gd-grille-bloc" style="display: none">
+        <label class="sel-rgl">
+          <span>Pas (px monde)</span>
+          <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
+        </label>
+        <p class="sel-rgl-note">
+          Le pas <b>affiché</b> n’est pas celui-ci : il suit le zoom par
+          <b>décades</b> (×10), pour que la maille reste lisible du dézoom
+          extrême au zoom profond. Ce réglage choisit la <b>graduation</b>, pas la
+          densité à l’écran.
+        </p>
       </div>
       <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
            l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->

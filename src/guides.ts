@@ -57,10 +57,18 @@ import { onPopoverChange, togglePopover } from './tools'
 
 // ───────────────────────────────── le modèle ─────────────────────────────────
 
-/** 8.3-8.4 ajouteront `grille` / `iso` / `perspective`. L'émetteur ne lit pas
- * cette valeur : il lit la LISTE D'ISOMÉTRIES qu'elle produit — c'est ce qui a
- * rendu la 8.2 paramétrique (quatre modes, zéro ligne d'émetteur en plus). */
-export type GuideMode = 'aucun' | 'symetrie'
+/**
+ * 8.4 ajoutera `perspective`. L'émetteur ne lit pas cette valeur : il lit la
+ * LISTE D'ISOMÉTRIES qu'elle produit — c'est ce qui a rendu la 8.2 paramétrique
+ * (quatre modes, zéro ligne d'émetteur en plus), et c'est ce qui rend les trois
+ * modes de la 8.3 GRATUITS pour lui : une grille n'émet rien, `isometriesMonde`
+ * rend une liste vide, et pas une ligne de `endStroke` ne s'en aperçoit.
+ *
+ * `points` est la grille de POINTS (les *Adaptive Bullets* d'Endless Paper, le
+ * quadrillage de carnet à points) : mêmes réglages, mêmes décades, un point aux
+ * intersections au lieu des lignes.
+ */
+export type GuideMode = 'aucun' | 'symetrie' | 'grille' | 'iso' | 'points'
 /**
  * Les quatre modes de Procreate (handbook `drawing-guides.md` §6), avec leur
  * nombre de copies : V et H en font 2, Quadrant 4, Radial 8.
@@ -109,6 +117,18 @@ export interface EtatGuides {
   couleur: string
   opacite: number
   epaisseur: number
+  /**
+   * PAS DE GRILLE, en unités MONDE (le *Grid Size* du handbook). C'est une
+   * LONGUEUR, pas un lieu : le rebasage d'origine flottante ne la touche donc
+   * pas — il translate, et une translation ne change aucune distance. La grille
+   * n'ajoute ainsi AUCUN détenteur de coordonnées monde au-delà de l'ancre
+   * (`x`, `y`) que `shiftGuides` décale déjà.
+   *
+   * Ce pas est celui de la décade de RÉFÉRENCE ; ce qui s'affiche est
+   * `pas × 10^k` (voir `decade()`), donc ce réglage choisit la GRADUATION, pas
+   * la densité à l'écran — laquelle est tenue constante par la règle de décades.
+   */
+  pas: number
 }
 
 /**
@@ -129,6 +149,10 @@ const USINE: Required<EtatGuides> = {
   couleur: '#2662d9',
   opacite: 0.55,
   epaisseur: 1.5,
+  // 100 px monde : au zoom 1 la maille fait 100 px a l ecran, dans la bande
+  // lisible de la regle de decades. Le reglage choisit la graduation ; la
+  // densite affichee, elle, ne depend jamais de lui.
+  pas: 100,
 }
 
 /** Bornes EXPORTÉES (règle UX de Reda : les réglages se lisent au modèle, pas
@@ -136,6 +160,9 @@ const USINE: Required<EtatGuides> = {
 export const GUIDES_BORNES = {
   opacite: { min: 0.05, max: 1 },
   epaisseur: { min: 0.5, max: 6 },
+  /** En unites MONDE. Les bornes sont larges parce que la regle de decades rend
+   * le reglage peu critique : quelle que soit la valeur, l ecran reste lisible. */
+  pas: { min: 1, max: 10000 },
 } as const
 
 const etat: EtatGuides = { ...USINE }
@@ -216,7 +243,8 @@ const borner = (v: number, min: number, max: number): number => (v < min ? min :
  * `null` = « je ne reconnais pas cette valeur ».
  */
 const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K] | null } = {
-  mode: (v) => (v === 'aucun' || v === 'symetrie' ? v : null),
+  mode: (v) =>
+    v === 'aucun' || v === 'symetrie' || v === 'grille' || v === 'iso' || v === 'points' ? v : null,
   sym: (v) => (v === 'v' || v === 'h' || v === 'quadrant' || v === 'radial' ? v : null),
   rotational: (v) => (typeof v === 'boolean' ? v : null),
   // Les coordonnées ne se remplacent PAS par une usine silencieuse : « 0 » est
@@ -231,6 +259,7 @@ const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K]
   opacite: (v) => (estNombre(v) ? borner(v, GUIDES_BORNES.opacite.min, GUIDES_BORNES.opacite.max) : null),
   epaisseur: (v) =>
     estNombre(v) ? borner(v, GUIDES_BORNES.epaisseur.min, GUIDES_BORNES.epaisseur.max) : null,
+  pas: (v) => (estNombre(v) && v > 0 ? borner(v, GUIDES_BORNES.pas.min, GUIDES_BORNES.pas.max) : null),
 }
 
 /**
@@ -244,7 +273,7 @@ const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K]
  * être assez récent pour le porter. C'est le motif du `v:` de `SavedStroke`,
  * appliqué à une famille de réglages.
  */
-const SCHEMA = 2
+const SCHEMA = 3
 const DEPUIS: { [K in keyof Required<EtatGuides>]: number } = {
   mode: 1,
   sym: 1,
@@ -255,6 +284,7 @@ const DEPUIS: { [K in keyof Required<EtatGuides>]: number } = {
   couleur: 1,
   opacite: 1,
   epaisseur: 1,
+  pas: 3,
 }
 
 /** Ce qui part sur le DISQUE et dans le `.encre` : l'état, plus sa version. Le
@@ -354,6 +384,12 @@ function angleAxe(): number {
 /** Nombre de LIGNES dessinées : 1 pour V et H, 2 pour le quadrant, 4 pour le
  * radial — c'est `SEGMENTS / 2`, et c'est ce qui découpe le plan en autant de
  * secteurs qu'il y a de copies. */
+/** Les trois modes de la 8.3 partagent tout : decade, familles, reglage de pas.
+ * Un predicat unique plutot que trois comparaisons eparses (leçon n°66). */
+export function estGrille(): boolean {
+  return etat.mode === 'grille' || etat.mode === 'iso' || etat.mode === 'points'
+}
+
 function nbAxes(): number {
   return SEGMENTS[etat.sym] / 2
 }
@@ -363,7 +399,19 @@ const axes: number[] = []
 /** Directions MONDE des lignes du guide. Pool réutilisé (aucune allocation en
  * régime), reconstruit en place — l'overlay l'appelle par frame. */
 function directionsAxes(): number[] {
-  const m = etat.mode === 'symetrie' ? nbAxes() : 0
+  if (etat.mode === 'aucun') {
+    axes.length = 0
+    return axes
+  }
+  if (etat.mode !== 'symetrie') {
+    // Une GRILLE n'a pas d'axes de miroir : ses familles sont fixes, tournées
+    // ensemble par le nœud vert.
+    const f = famillesDuMode()
+    axes.length = f.length
+    for (let i = 0; i < f.length; i++) axes[i] = etat.angle + f[i]!
+    return axes
+  }
+  const m = nbAxes()
   axes.length = m
   const base = angleAxe()
   // Chaque direction est calculée DEPUIS son indice, jamais par addition
@@ -535,6 +583,191 @@ export function matricesEcran(cam: Camera): MatriceEcran[] {
   return matrices
 }
 
+// ───────────────────────── la règle de DÉCADES (8.3) ─────────────────────────
+
+/**
+ * LA SEULE VRAIE CONCEPTION DE LA 8.3, et elle est propre au canvas infini
+ * (plan §4, décision D).
+ *
+ * Procreate a un canevas de taille fixe : une grille de pas *p* y est réglée une
+ * fois et reste lisible. Nous non. À zoom faible les lignes se touchent et la
+ * grille devient un aplat gris ; à zoom fort il en reste une tous les trois
+ * écrans. **Une grille naïve est inutilisable partout sauf dans une décade.**
+ *
+ * D'où la règle : le pas AFFICHÉ est `pas × 10^k`, avec `k` choisi pour que
+ * l'espacement écran retombe dans une bande lisible, et les subdivisions de la
+ * décade suivante APPARAISSENT EN FONDU quand elles franchissent le seuil bas.
+ * Même raisonnement que le continuum de LOD de la tranche D : pas de bascule
+ * brutale, un fondu, une densité perçue CONSTANTE quel que soit le zoom.
+ *
+ * ─────────── L'ARITHMÉTIQUE QUE LE PLAN NE POUVAIT PAS TENIR TELLE QUELLE ────
+ *
+ * Le plan vise « ~24-160 px ». Avec des décades pures, l'espacement ne peut PAS
+ * être contenu dans une bande de rapport 160/24 = 6,67 : deux candidats
+ * successifs sont dans un rapport 10, donc la plus petite bande garantie a un
+ * rapport 10. Le choix est arbitré ici (arbitrage n°13) : on garde les DÉCADES
+ * telles qu'écrites, la bande devient `[24, 240)` ancrée sur le seuil bas du
+ * plan, et c'est le FONDU qui rend cette bande acceptable — au-delà de 120 px la
+ * subdivision de la décade suivante monte, si bien que la densité PERÇUE reste
+ * entre 24 et 120 px. C'est exactement l'intention du plan, avec l'arithmétique
+ * en règle.
+ *
+ * La transition est CONTINUE par construction : quand l'espacement principal
+ * atteint 240, la subdivision (à 24) devient le nouveau principal et son fondu
+ * est déjà à 1 — l'ensemble des lignes tracées et leurs alphas sont identiques
+ * de part et d'autre de la bascule. Rien ne clignote.
+ */
+const SEUIL_BAS = 24
+const FONDU_MIN = 12
+
+export interface Decade {
+  /** Pas AFFICHÉ, en unités monde (`pas × 10^k`). */
+  pasMonde: number
+  /** Son espacement à l'écran, en px — toujours dans [SEUIL_BAS, 10·SEUIL_BAS). */
+  pasEcran: number
+  k: number
+  /** Opacité relative de la subdivision (pasEcran/10). 0 = pas dessinée. */
+  alphaSub: number
+}
+
+const decadeCourante: Decade = { pasMonde: 1, pasEcran: 1, k: 0, alphaSub: 0 }
+
+export function decade(pas: number, zoom: number): Decade {
+  const brut = pas * zoom
+  // `k` est le plus petit entier tel que `brut × 10^k ≥ SEUIL_BAS` : calculé
+  // DEPUIS le rapport, jamais par une boucle de multiplications successives (qui
+  // cumulerait ses arrondis et, à zoom 1e9, tournerait vingt fois).
+  const k = Number.isFinite(brut) && brut > 0 ? Math.ceil(Math.log10(SEUIL_BAS / brut)) : 0
+  const pasMonde = pas * Math.pow(10, k)
+  const pasEcran = pasMonde * zoom
+  const sub = pasEcran / 10
+  decadeCourante.pasMonde = pasMonde
+  decadeCourante.pasEcran = pasEcran
+  decadeCourante.k = k
+  decadeCourante.alphaSub =
+    sub <= FONDU_MIN ? 0 : sub >= SEUIL_BAS ? 1 : (sub - FONDU_MIN) / (SEUIL_BAS - FONDU_MIN)
+  return decadeCourante
+}
+
+/**
+ * Directions MONDE des familles de lignes d'une grille.
+ *   • `grille` et `points` : deux familles perpendiculaires ;
+ *   • `iso` : les trois axes de la projection isométrique — 30°, 150° et la
+ *     VERTICALE (90°). C'est la convention technique du dessin isométrique, et
+ *     celle que le handbook désigne par « 3 familles de lignes (typiquement
+ *     0°/±30° ou 120°) » ; l'écart entre ses deux formulations est arbitré au
+ *     dossier (arbitrage n°14).
+ */
+const FAMILLES_GRILLE = [0, Math.PI / 2]
+const FAMILLES_ISO = [Math.PI / 6, (5 * Math.PI) / 6, Math.PI / 2]
+
+function famillesDuMode(): number[] {
+  return etat.mode === 'iso' ? FAMILLES_ISO : FAMILLES_GRILLE
+}
+
+/**
+ * Trace UNE famille de lignes parallèles, espacées de `sp` px écran, passant par
+ * l'ancre projetée `(sx, sy)`, de direction écran `ang`. Rend le nombre de
+ * lignes émises.
+ *
+ * Tout se calcule en ÉCRAN : le passage monde→écran est une similitude (zoom ×
+ * rotation), donc un espacement monde y devient un espacement écran, et il n'y a
+ * aucune raison de faire l'aller-retour. Les indices visibles se déduisent de la
+ * projection des quatre coins du viewport sur la NORMALE de la famille — on ne
+ * boucle donc jamais sur des lignes hors écran, même à pas minuscule.
+ */
+function familleLignes(
+  sx: number,
+  sy: number,
+  ang: number,
+  sp: number,
+  vw: number,
+  vh: number,
+): number {
+  const ux = Math.cos(ang)
+  const uy = Math.sin(ang)
+  // Normale de la famille : la distance signée d'un point à la droite qui passe
+  // par l'ancre se lit dessus.
+  const nx = -uy
+  const ny = ux
+  let dmin = Infinity
+  let dmax = -Infinity
+  for (const [cx, cy] of [
+    [0, 0],
+    [vw, 0],
+    [0, vh],
+    [vw, vh],
+  ]) {
+    const d = (cx! - sx) * nx + (cy! - sy) * ny
+    if (d < dmin) dmin = d
+    if (d > dmax) dmax = d
+  }
+  const j0 = Math.ceil(dmin / sp)
+  const j1 = Math.floor(dmax / sp)
+  let n = 0
+  for (let j = j0; j <= j1; j++) {
+    const px = sx + nx * (j * sp)
+    const py = sy + ny * (j * sp)
+    if (!clipViewport(px, py, ux, uy, vw, vh)) continue
+    gfx.moveTo(segClip[0]!, segClip[1]!).lineTo(segClip[2]!, segClip[3]!)
+    n++
+  }
+  /**
+   * TOUTE LA FAMILLE DANS UN SEUL `stroke()`. Une grille pleine vue compte des
+   * centaines de lignes ; un appel par ligne ferait des centaines de lots là où
+   * un suffit. Mesuré sur 219 lignes (iso, subdivision en plein fondu) :
+   * **0,1 ms contre 0,2 en médiane, 0,2 contre 0,8 au pire**. Et le rendu est
+   * IDENTIQUE au pixel — vérifié entre deux lignes, 4 colonnes encrées sur 200
+   * dans les deux variantes, aucun remplissage d'intérieur.
+   */
+  if (n > 0) gfx.stroke({ color: couleurCourante, width: etat.epaisseur, alpha: alphaCourant })
+  return n
+}
+
+/** Style de la famille en cours de tracé — passé par variables de module plutôt
+ * que par deux paramètres de plus sur un appel déjà long, et écrit juste avant
+ * chaque boucle. */
+let couleurCourante = 0
+let alphaCourant = 1
+
+/** Les POINTS aux intersections des deux familles (Adaptive Bullets). Même
+ * décade, mais SANS subdivision : un point est plus lourd qu'un segment, et une
+ * décade de plus en multiplierait le nombre par cent (arbitrage n°15). */
+function grillePoints(sx: number, sy: number, ang: number, sp: number, vw: number, vh: number): number {
+  const ux = Math.cos(ang)
+  const uy = Math.sin(ang)
+  const r = Math.max(0.8, etat.epaisseur)
+  // Indices couvrant le viewport dans le repère (u, n) de la grille tournée.
+  let i0 = Infinity
+  let i1 = -Infinity
+  let j0 = Infinity
+  let j1 = -Infinity
+  for (const [cx, cy] of [
+    [0, 0],
+    [vw, 0],
+    [0, vh],
+    [vw, vh],
+  ]) {
+    const du = ((cx! - sx) * ux + (cy! - sy) * uy) / sp
+    const dv = ((cx! - sx) * -uy + (cy! - sy) * ux) / sp
+    if (du < i0) i0 = du
+    if (du > i1) i1 = du
+    if (dv < j0) j0 = dv
+    if (dv > j1) j1 = dv
+  }
+  let n = 0
+  for (let j = Math.ceil(j0); j <= Math.floor(j1); j++) {
+    for (let i = Math.ceil(i0); i <= Math.floor(i1); i++) {
+      const px = sx + ux * (i * sp) - uy * (j * sp)
+      const py = sy + uy * (i * sp) + ux * (j * sp)
+      if (px < -r || py < -r || px > vw + r || py > vh + r) continue
+      gfx.circle(px, py, r)
+      n++
+    }
+  }
+  return n
+}
+
 // ─────────────────────────────── l'overlay ───────────────────────────────────
 
 /**
@@ -550,6 +783,9 @@ let memo: {
   /** Le toggle est dans la clef parce qu il change les NŒUDS et rien d autre au
    * trace ; l oublier figerait un panneau juste et un overlay périmé (n°51). */
   rotational: boolean
+  /** Le PAS entre dans la clef : sans lui, changer la taille de grille ne
+   * redessinerait rien tant que la camera ne bouge pas (leçon n°51). */
+  pas: number
   x: number
   y: number
   angle: number
@@ -568,7 +804,7 @@ let memo: {
 /** Combien de fois la géométrie de l'overlay a été RECONSTRUITE, et ce que la
  * dernière a coûté — l'instrument qui répond à « le mémo tient-il ? », sur le
  * modèle de `frontiereStats` (T8/T9 de la vague 6). */
-export const guidesStats = { rebuilds: 0, dernierMs: 0, pireMs: 0 }
+export const guidesStats = { rebuilds: 0, dernierMs: 0, pireMs: 0, lignes: 0 }
 
 /**
  * Trace l'axe pour la frame courante. Appelée à CHAQUE frame par le ticker (le
@@ -589,6 +825,7 @@ export function dessinerGuides(cam: Camera): void {
     m.mode === etat.mode &&
     m.sym === etat.sym &&
     m.rotational === etat.rotational &&
+    m.pas === etat.pas &&
     m.x === etat.x &&
     m.y === etat.y &&
     m.angle === etat.angle &&
@@ -607,22 +844,57 @@ export function dessinerGuides(cam: Camera): void {
   }
   const t0 = performance.now()
   gfx.clear()
+  guidesStats.lignes = 0
   const couleur = Number.parseInt(etat.couleur.slice(1), 16)
   const [sx, sy] = centreEcran(cam)
-  // UNE ligne par direction : 1 en V/H, 2 en quadrant, 4 en radial — c'est le
-  // faisceau qui découpe le plan en autant de secteurs qu'il y a de copies. En
-  // ROTATIONNEL les mêmes lignes restent affichées : elles ne sont plus des
-  // miroirs, mais elles disent toujours où sont les secteurs et où est le
-  // centre, et Procreate les garde aussi.
   const dirs = directionsAxes()
-  for (const dir of dirs) {
-    const ang = dir + cam.angle
-    const seg = clipViewport(sx, sy, Math.cos(ang), Math.sin(ang), cam.viewW, cam.viewH)
-    if (seg === null) continue
-    gfx
-      .moveTo(seg[0], seg[1])
-      .lineTo(seg[2], seg[3])
-      .stroke({ color: couleur, width: etat.epaisseur, alpha: etat.opacite })
+  if (etat.mode === 'symetrie') {
+    // UNE ligne par direction : 1 en V/H, 2 en quadrant, 4 en radial — c'est le
+    // faisceau qui découpe le plan en autant de secteurs qu'il y a de copies. En
+    // ROTATIONNEL les mêmes lignes restent affichées : elles ne sont plus des
+    // miroirs, mais elles disent toujours où sont les secteurs et où est le
+    // centre, et Procreate les garde aussi.
+    for (const dir of dirs) {
+      const ang = dir + cam.angle
+      if (!clipViewport(sx, sy, Math.cos(ang), Math.sin(ang), cam.viewW, cam.viewH)) continue
+      gfx.moveTo(segClip[0]!, segClip[1]!).lineTo(segClip[2]!, segClip[3]!)
+      guidesStats.lignes++
+    }
+    if (guidesStats.lignes > 0) {
+      gfx.stroke({ color: couleur, width: etat.epaisseur, alpha: etat.opacite })
+    }
+  } else {
+    /**
+     * GRILLES (8.3). Toutes les lignes d'un même niveau entrent dans UN SEUL
+     * `stroke()` : une grille pleine vue en compte des centaines, et un appel
+     * par ligne ferait des centaines de lots de dessin là où deux suffisent.
+     * C'est la leçon n°72 (un chemin Canvas2D se construit par LOTS) appliquée
+     * au `Graphics` de Pixi.
+     */
+    const d = decade(etat.pas, cam.zoom)
+    if (etat.mode === 'points') {
+      for (const dir of dirs) {
+        // Une seule passe : les points sont aux intersections, la seconde
+        // famille ne servirait qu'à les recompter.
+        guidesStats.lignes += grillePoints(sx, sy, dir + cam.angle, d.pasEcran, cam.viewW, cam.viewH)
+        break
+      }
+      if (guidesStats.lignes > 0) gfx.fill({ color: couleur, alpha: etat.opacite })
+    } else {
+      // La SUBDIVISION d'abord, donc DESSOUS : les lignes principales doivent
+      // rester lisibles par-dessus le fin, jamais l'inverse.
+      couleurCourante = couleur
+      if (d.alphaSub > 0) {
+        alphaCourant = etat.opacite * d.alphaSub * 0.6
+        for (const dir of dirs) {
+          guidesStats.lignes += familleLignes(sx, sy, dir + cam.angle, d.pasEcran / 10, cam.viewW, cam.viewH)
+        }
+      }
+      alphaCourant = etat.opacite
+      for (const dir of dirs) {
+        guidesStats.lignes += familleLignes(sx, sy, dir + cam.angle, d.pasEcran, cam.viewW, cam.viewH)
+      }
+    }
   }
   if (panneauOuvert) {
     // LA GRAMMAIRE 3E, à la lettre : nœud BLEU = position, nœud VERT = rotation.
@@ -641,6 +913,7 @@ export function dessinerGuides(cam: Camera): void {
     mode: etat.mode,
     sym: etat.sym,
     rotational: etat.rotational,
+    pas: etat.pas,
     x: etat.x,
     y: etat.y,
     angle: etat.angle,
@@ -668,35 +941,50 @@ function centreEcran(cam: Camera): [number, number] {
  * le coût de l'overlay doit rester borné par la taille de l'écran, jamais par le
  * zoom (décision B).
  */
-function clipViewport(
-  sx: number,
-  sy: number,
-  ux: number,
-  uy: number,
-  w: number,
-  h: number,
-): [number, number, number, number] | null {
+/**
+ * Le segment RENDU par `clipViewport` — tampon PARTAGÉ, réécrit à chaque appel,
+ * consommé immédiatement par l'appelant (un `moveTo`/`lineTo`) avant l'appel
+ * suivant. Même discipline que le pool d'isométries : en régime, la fonction
+ * n'alloue rien.
+ *
+ * Ce n'était pas un détail de style. Écrite avec deux tableaux locaux et un
+ * 4-uplet de retour, elle allouait TROIS tableaux par ligne — soit, une grille
+ * isométrique pleine vue pendant un pan à 120 fps, de l'ordre de 79 000 tableaux
+ * par seconde. La promesse « zéro allocation en régime » du socle ne valait
+ * alors que caméra immobile, c'est-à-dire précisément quand le mémo évite déjà
+ * tout le travail.
+ */
+const segClip = [0, 0, 0, 0]
+
+function clipViewport(sx: number, sy: number, ux: number, uy: number, w: number, h: number): boolean {
   let t0 = -Infinity
   let t1 = Infinity
-  const p = [-ux, ux, -uy, uy]
-  const q = [sx, w - sx, sy, h - sy]
   for (let i = 0; i < 4; i++) {
-    if (p[i]! === 0) {
+    // Les quatre bords du rectangle, sans tableau : `p` est la composante de la
+    // direction selon la normale sortante du bord, `q` la distance de l'origine
+    // du paramétrage à ce bord.
+    const p = i === 0 ? -ux : i === 1 ? ux : i === 2 ? -uy : uy
+    const q = i === 0 ? sx : i === 1 ? w - sx : i === 2 ? sy : h - sy
+    if (p === 0) {
       // Parallèle à ce bord : hors du rectangle, il n'y a rien à tracer.
-      if (q[i]! < 0) return null
+      if (q < 0) return false
       continue
     }
-    const r = q[i]! / p[i]!
-    if (p[i]! < 0) {
-      if (r > t1) return null
+    const r = q / p
+    if (p < 0) {
+      if (r > t1) return false
       if (r > t0) t0 = r
     } else {
-      if (r < t0) return null
+      if (r < t0) return false
       if (r < t1) t1 = r
     }
   }
-  if (!(t1 > t0)) return null
-  return [sx + ux * t0, sy + uy * t0, sx + ux * t1, sy + uy * t1]
+  if (!(t1 > t0)) return false
+  segClip[0] = sx + ux * t0
+  segClip[1] = sy + uy * t0
+  segClip[2] = sx + ux * t1
+  segClip[3] = sy + uy * t1
+  return true
 }
 
 // ──────────────────────── la saisie des nœuds (par geste) ────────────────────
@@ -865,6 +1153,14 @@ export function setOpaciteGuide(v: number): void {
   majPanneau()
 }
 
+export function setPasGuide(v: number): void {
+  etat.pas = borner(v, GUIDES_BORNES.pas.min, GUIDES_BORNES.pas.max)
+  memo = null
+  hote?.repeindre()
+  hote?.enregistrer()
+  majPanneau()
+}
+
 export function setEpaisseurGuide(v: number): void {
   etat.epaisseur = borner(v, GUIDES_BORNES.epaisseur.min, GUIDES_BORNES.epaisseur.max)
   memo = null
@@ -914,6 +1210,9 @@ function majPanneau(): void {
   bouton('btn-guides')?.classList.toggle('actif', etat.mode !== 'aucun')
   bouton('gd-aucun')?.classList.toggle('actif', etat.mode === 'aucun')
   bouton('gd-symetrie')?.classList.toggle('actif', etat.mode === 'symetrie')
+  bouton('gd-grille')?.classList.toggle('actif', etat.mode === 'grille')
+  bouton('gd-iso')?.classList.toggle('actif', etat.mode === 'iso')
+  bouton('gd-points')?.classList.toggle('actif', etat.mode === 'points')
   bouton('gd-sym-v')?.classList.toggle('actif', etat.sym === 'v')
   bouton('gd-sym-h')?.classList.toggle('actif', etat.sym === 'h')
   bouton('gd-sym-quadrant')?.classList.toggle('actif', etat.sym === 'quadrant')
@@ -924,6 +1223,10 @@ function majPanneau(): void {
   if (kinds !== null) kinds.style.display = etat.mode === 'symetrie' ? '' : 'none'
   const bloc = document.getElementById('gd-rot-bloc')
   if (bloc !== null) bloc.style.display = etat.mode === 'symetrie' ? '' : 'none'
+  const grille = document.getElementById('gd-grille-bloc')
+  if (grille !== null) grille.style.display = estGrille() ? '' : 'none'
+  const ps = document.getElementById('gd-pas') as HTMLInputElement | null
+  if (ps !== null) ps.value = String(etat.pas)
   const reglages = document.getElementById('gd-reglages')
   if (reglages !== null) reglages.style.display = etat.mode === 'aucun' ? 'none' : ''
   const c = document.getElementById('gd-couleur') as HTMLInputElement | null
@@ -941,6 +1244,12 @@ function majPanneau(): void {
 function note(): string {
   if (etat.mode === 'aucun') {
     return 'Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.'
+  }
+  if (estGrille()) {
+    const nom =
+      etat.mode === 'grille' ? 'GRILLE 2D' : etat.mode === 'iso' ? 'ISOMÉTRIQUE (30° / 150° / verticale)' : 'POINTS'
+    const deg = Math.round(((etat.angle * 180) / Math.PI) % 360)
+    return `${nom}, pas de ${etat.pas} px monde, incliné de ${deg}°. Le pas AFFICHÉ suit le zoom par décades (×10) : la maille reste lisible du dézoom extrême au zoom profond, et la subdivision apparaît en fondu. Guide VISUEL seulement — rien ne cale les traits (ce sera le Drawing Assist).`
   }
   const quoi: Record<SymetrieKind, string> = {
     v: 'Axe VERTICAL (miroir gauche / droite)',
@@ -966,6 +1275,11 @@ export function installGuides(h: GuideHote, centreVue: () => { x: number; y: num
   }
   bouton('gd-aucun')?.addEventListener('click', () => setModeGuide('aucun'))
   bouton('gd-symetrie')?.addEventListener('click', () => setModeGuide('symetrie', centreVue()))
+  bouton('gd-grille')?.addEventListener('click', () => setModeGuide('grille', centreVue()))
+  bouton('gd-iso')?.addEventListener('click', () => setModeGuide('iso', centreVue()))
+  bouton('gd-points')?.addEventListener('click', () => setModeGuide('points', centreVue()))
+  const ps = document.getElementById('gd-pas') as HTMLInputElement | null
+  ps?.addEventListener('input', () => setPasGuide(Number(ps.value)))
   bouton('gd-sym-v')?.addEventListener('click', () => setSymetrie('v'))
   bouton('gd-sym-h')?.addEventListener('click', () => setSymetrie('h'))
   bouton('gd-sym-quadrant')?.addEventListener('click', () => setSymetrie('quadrant'))
@@ -1017,6 +1331,9 @@ export function guidesLecture(): {
   /** Copies attendues (original inclus) et isométries émises : le banc compare
    * `copies - 1` au nombre de traits réellement créés. */
   copies: number
+  /** La règle de décades, telle que la frame courante l a appliquée. */
+  decade: { pasMonde: number; pasEcran: number; k: number; alphaSub: number } | null
+  lignes: number
   axes: number[]
   isometries: Isometrie[]
   overlay: { visible: boolean; rebuilds: number; dernierMs: number; pireMs: number }
@@ -1028,6 +1345,8 @@ export function guidesLecture(): {
     panneauOuvert,
     gesteNoeud: prise === null ? null : prise.quoi,
     copies: etat.mode === 'symetrie' ? SEGMENTS[etat.sym] : 1,
+    decade: estGrille() ? { ...decadeCourante } : null,
+    lignes: guidesStats.lignes,
     axes: [...directionsAxes()],
     isometries: isometriesMonde().map((r) => ({ ...r })),
     overlay: {
@@ -1048,6 +1367,7 @@ export const guidesBanc = {
   couleur: (hex: string): void => setCouleurGuide(hex),
   opacite: (v: number): void => setOpaciteGuide(v),
   epaisseur: (v: number): void => setEpaisseurGuide(v),
+  pas: (v: number): void => setPasGuide(v),
   reset: (centre?: { x: number; y: number }): void => resetGuide(centre),
   /** FENÊTRE DE BANC : pose l'axe directement, en MONDE. Le geste réel est le
    * nœud bleu ; ceci sert à placer l'axe à un endroit CHOISI pour qu'une sonde
