@@ -776,3 +776,116 @@ Guides éteints, le neutre est prouvé bit-identique — mais c'est ta main qui 
    n'est pas la 8.5 qui l'introduit et c'est plus large qu'elle — l'assistance
    suppose la caméra gelée pendant le geste, et elle l'est par tous les chemins
    ordinaires (prouvé par la garde). Consigné ici pour ne pas être redécouvert.
+
+## Tranche 8.6 — QuickShape : quatre formes de plus (parité partielle)
+
+**Ce qui est livré** : QuickShape passait 2 formes sur 6 ; il en fait **6 sur 6**.
+Aux lignes et aux ellipses s'ajoutent le **triangle**, le **quadrilatère**, la
+**poly-ligne** et l'**arc**. Après cristallisation, toutes s'ajustent au
+glissement (agrandir/rétrécir) et tournent sous ⇧, comme l'ellipse le faisait.
+
+**Ce qui n'est PAS livré, et pourquoi** : la contrainte au second doigt (et ses
+crans de 15°, qui sont le même geste dans le handbook) et le mode **Edit Shape**
+à nœuds. Les raisons sont au bas de cette section, avec ce qu'elles coûtent.
+
+### Les gestes à jouer
+
+1. **Trace un triangle** d'un seul trait, referme-le, et garde la pointe posée :
+   il doit devenir parfait. Pareil pour un **rectangle**, un **zigzag** (deux
+   segments = poly-ligne) et un **arc de cercle**.
+2. **Le rectangle est le cas intéressant** : avant cette tranche, il se
+   cristallisait en **ovale** (mesuré : un rectangle passe le test d'ellipse à
+   0,17 pour un seuil de 0,18). Vérifie qu'il donne bien un quadrilatère.
+3. **Ligne et ellipse doivent être exactement comme avant.** Au banc, l'empreinte
+   de leurs points stockés est identique au bit des deux côtés du diff.
+4. **Un gribouillis ne doit RIEN cristalliser** — maintiens la pointe après un
+   griffonnage : le trait doit rester tel quel.
+5. **Après cristallisation, glisse** : la forme grandit et rétrécit. **⇧ +
+   glisse** : elle tourne. Relâche : le trait est posé.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+27. **UNE détection pour trois formes.** Triangle, quadrilatère et poly-ligne
+    sortent du même calcul — le tracé est simplifié (Douglas-Peucker), puis classé
+    par son nombre de coins et sa fermeture. Trois détecteurs séparés auraient
+    été trois seuils à tenir d'accord pour une seule question.
+28. **Le test de polygone fermé passe AVANT celui de l'ellipse**, et c'est un
+    correctif : le rectangle-pris-pour-un-ovale est un défaut **pré-existant**.
+    Le corriger en durcissant le seuil de l'ellipse aurait risqué de refuser de
+    vraies ellipses ; le corriger par l'ORDRE ne coûte rien, parce que les deux
+    tests ne se disputent que les formes à 3 ou 4 coins nets (une ellipse à la
+    main rend ~8 sommets à cette tolérance).
+29. **Les nouvelles formes s'éditent par une SIMILITUDE** (échelle + rotation
+    autour du centroïde), pas par des poignées propres. Un triangle et un arc
+    n'ont pas d'axes à étirer ; l'étirement non uniforme appartient au mode Edit
+    Shape, qui est la part reportée.
+30. **Aucun genre de géométrie nouveau ne descend dans le moteur** : une forme
+    cristallisée est un trait de points ordinaires, comme la ligne et l'ellipse
+    depuis la vague 4. Rien à ajouter aux dix sites qui re-tessellisent.
+
+**La leçon du défaut pré-existant** (formulation de la garde, à verser au
+registre) : *un classifieur à UNE SEULE classe n'en est pas un — le test
+d'ellipse absorbait tout ce qui se referme, son seuil n'avait jamais été éprouvé
+contre la classe qui n'existait pas encore ; le correctif juste n'est pas un
+seuil, c'est une alternative.*
+
+### Ce que le banc a mesuré
+
+- **Les six formes, chacune sur son geste** : ligne → `line`, ellipse →
+  `ellipse`, triangle → `poly:triangle`, rectangle → `poly:quad`, zigzag →
+  `poly:polyline`, arc → `arc`. C'est le DÉTECTEUR qui le dit (lecture d'état),
+  pas le banc qui reconnaît une forme après coup.
+- **CONTRE-PREUVE** : un gribouillis ne cristallise rien (`null`), et son trait
+  sort avec une empreinte **identique** à celle d'avant le diff.
+- **NON-RÉGRESSION AU BIT** : empreintes des points stockés, A/B au `git stash` —
+  ligne `aaa832df` avant et après, ellipse `a2c371d9` avant et après, gribouillis
+  `ceb3d27e` avant et après. Les quatre nouvelles formes changent, évidemment :
+  c'est ce qu'on a ajouté.
+- **Le quadrilatère AVANT le diff rendait l'empreinte de l'ellipse** — la preuve
+  chiffrée que le défaut décrit au geste n°2 existait bien.
+- **NUANCE de formulation, à ne pas lire de travers** : « ligne et ellipse
+  inchangées » est vrai du **CODE** (mêmes tests, mêmes seuils, mêmes premières
+  places), pas du **COMPORTEMENT** dans tous les cas. Une forme fermée à 4 ou 5
+  coins nets qui atteignait le test d'ellipse ne l'atteint plus — c'est
+  exactement l'OBJET du correctif, et c'est pour ça que le rectangle change de
+  résultat. Les deux affirmations ne doivent pas se prendre l'une pour l'autre.
+- **CE QUE COÛTE LA DÉTECTION** (module servi par Vite, paquets de 50 appels
+  chronométrés — `performance.now` est grossi à 0,1 ms dans la page) : un tracé
+  fermé qui échoue partout, 141 points, **0,040 ms** médiane ; un arc de 500
+  points, **0,044 ms**. La simplification ne tourne plus qu'UNE fois par appel —
+  contre-preuve en remettant le double appel dans le module servi (jamais dans le
+  dépôt) : **0,070 ms**, soit 43 % de plus, et le chemin ouvert ne bouge pas
+  (1,68 contre 1,65 ms), donc la mesure regarde bien le bon endroit.
+- **LE PIRE CAS, écrit plutôt que découvert** : Douglas-Peucker est quadratique
+  quand ses coupes sont déséquilibrées ET que presque tous les sommets sont
+  gardés. Construit : un zigzag de **500 points** d'amplitude 30 px dans une
+  boîte de 100 px (tolérance au plancher, 6) → **1,68 ms** médiane, 1,80 ms au
+  pire ; la garde en a construit un plus méchant encore (escalier 500 points,
+  **2,506 ms**). Ce coût est payé **UNE fois par trait**, pendant un maintien où
+  rien ne bouge : il ne peut pas produire de saccade, seulement retarder de 2 ms
+  l'instant où la forme se fige.
+- **Neutre** : bit-identique dans les 3 modes.
+
+### Réserves dites franchement
+
+1. **LE SECOND DOIGT N'EST PAS LIVRÉ** (contrainte cercle/carré/équilatéral et
+   crans de 15° — c'est **un seul geste** dans le handbook : « second doigt
+   pendant le glissement »). La raison n'est pas le temps : ce geste entre en
+   collision frontale avec la grammaire à deux doigts déjà livrée — pincement =
+   zoom, tap deux doigts = annuler (`nav.ts`). Poser un second doigt pendant une
+   cristallisation devient un TROISIÈME sens, et l'arbitrer touche le fichier le
+   plus sensible du projet pour le ressenti. Ça se conçoit avec toi, pas en
+   autonomie à 3 h du matin.
+2. **LE MODE EDIT SHAPE N'EST PAS LIVRÉ** (nœuds déplaçables, barre
+   « Modifier la forme », Terminé/Échap). C'est un mode d'édition complet — barre,
+   test de saisie sur les nœuds, cycle de vie du geste, sémantique d'undo — de
+   l'ordre d'une tranche à lui seul. La forme cristallisée reste donc ajustable
+   au glissement (échelle, rotation) mais pas sommet par sommet.
+3. **La divergence QuickShape + assistance reste** telle que la 8.5 l'a mesurée
+   (0,00° contraint, 47,98° après cristallisation) : je n'y ai pas touché, la
+   question de gate posée en 8.5 vaut toujours.
+4. **Les seuils sont réglés sur des gestes SYNTHÉTIQUES** avec un tremblement
+   simulé de ±2,2 px. Une main réelle tremble autrement ; si un triangle refuse
+   de se cristalliser ou si un cercle devient un quadrilatère, c'est la tolérance
+   de simplification (4,5 % de la diagonale) qu'il faudra bouger, et le chiffre
+   est là.

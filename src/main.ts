@@ -9410,6 +9410,15 @@ let shapeState:
       rotBase: number
       curRx: number
       curRy: number
+      /** Formes de la 8.6 : les points TELS QUE CRISTALLISÉS, leur centroïde et
+       * l échelle courante. La similitude d édition part toujours de la base —
+       * l appliquer au résultat précédent accumulerait ses arrondis à chaque
+       * mouvement de pointeur (la doctrine de la 3E : jamais de matrice inverse
+       * rejouée). */
+      base: number[][]
+      cx0: number
+      cy0: number
+      echelle: number
     })
   | null = null
 
@@ -10126,6 +10135,51 @@ surface.addEventListener('pointermove', (e) => {
     const st = shapeState
     if (st.kind === 'line') {
       livePoints = linePoints(st.x0, st.y0, e.clientX, e.clientY, st.press)
+    } else if (st.kind === 'poly' || st.kind === 'arc') {
+      /**
+       * LES FORMES DE LA 8.6 s'éditent par une SIMILITUDE autour de leur
+       * centroïde — même grammaire que l'ellipse (glisser = redimensionner, ⇧ =
+       * tourner), appliquée à un jeu de points quelconque plutôt qu'à une
+       * équation.
+       *
+       * Une seule voie pour les deux familles, et c'est voulu : un triangle et
+       * un arc n'ont pas d'axes propres à étirer, et leur inventer une poignée
+       * chacun ferait deux mécaniques de plus à tenir d'accord (leçon n°66).
+       * L'étirement non uniforme viendra avec le mode Edit Shape, qui est la
+       * part reportée de cette tranche.
+       *
+       * `tsc` a attrapé l'oubli : sans cette branche, les nouvelles formes
+       * tombaient dans le chemin de l'ellipse et lisaient `ex`/`ey` inexistants.
+       */
+      const base = st.base
+      let k = 1
+      let rot = st.rot
+      if (e.shiftKey || e.ctrlKey) {
+        const a = Math.atan2(e.clientY - st.cy0, e.clientX - st.cx0)
+        if (!st.rotating) {
+          st.rotating = true
+          st.rotStart = a
+          st.rotBase = st.rot
+        }
+        rot = st.rotBase + (a - st.rotStart)
+        st.rot = rot
+        k = st.echelle
+      } else {
+        st.rotating = false
+        // Monter agrandit, descendre rétrécit — la même course que l'ellipse,
+        // pour que la main n'ait pas deux réflexes à retenir.
+        k = Math.max(0.05, Math.exp(-(e.clientY - st.snapY) / 250))
+        st.echelle = k
+      }
+      const co = Math.cos(rot)
+      const si = Math.sin(rot)
+      const out: number[][] = []
+      for (const p of base) {
+        const dx = (p[0]! - st.cx0) * k
+        const dy = (p[1]! - st.cy0) * k
+        out.push([st.cx0 + dx * co - dy * si, st.cy0 + dx * si + dy * co, p[2]!])
+      }
+      livePoints = out
     } else if (e.shiftKey || e.ctrlKey) {
       // Shift/Ctrl maintenu : la pointe fait TOURNER la forme autour de son
       // centre (l'orientation demandée par Reda).
@@ -11920,6 +11974,10 @@ app.ticker.add(() => {
         rotating: false,
         rotStart: 0,
         rotBase: 0,
+        base: shaped.points.map((p) => [p[0]!, p[1]!, p[2]!]),
+        cx0: shaped.points.reduce((s, p) => s + p[0]!, 0) / shaped.points.length,
+        cy0: shaped.points.reduce((s, p) => s + p[1]!, 0) / shaped.points.length,
+        echelle: 1,
         curRx: shaped.kind === 'ellipse' ? shaped.rx : 0,
         curRy: shaped.kind === 'ellipse' ? shaped.ry : 0,
       }
@@ -14648,6 +14706,15 @@ window.addEventListener('keyup', (e) => {
    * la grandeur que le banc compare au miroir mesuré au pixel, et elle n'existe
    * nulle part ailleurs sous forme lisible.
    */
+  /** La forme que la DERNIÈRE cristallisation a produite, ou `null` si le geste
+   * n a rien cristallisé. Lecture d état : c est le détecteur qui parle, pas une
+   * reconnaissance de formes faite après coup par le banc. */
+  quickShapeVu: () =>
+    shapeState === null
+      ? null
+      : shapeState.kind === 'poly'
+        ? `poly:${shapeState.forme}`
+        : shapeState.kind,
   guides: () => guidesLecture(),
   guidesOps: guidesBanc,
   guidesMatrices: () => matricesEcran(camera).map((m) => ({ ...m })),
