@@ -119,18 +119,17 @@ import {
 import {
   chargerGuides,
   dessinerGuides,
-  etatGuides,
   guidesBanc,
   guidesLecture,
   guidesOverlay,
   guidesSaisir,
   installGuides,
   matricesEcran,
+  guidesEnregistrement,
+  isometriesMonde,
   oublierGuides,
-  reflexionsMonde,
   shiftGuides,
   symetrieActive,
-  type EtatGuides,
 } from './guides'
 import {
   galerieBanc,
@@ -10257,25 +10256,25 @@ const VIDE: StrokeRec[] = []
  * document vide et sur 100 000 traits).
  */
 function emettreRepliques(rec: StrokeRec, pts: Float32Array): StrokeRec[] {
-  const refl = reflexionsMonde()
-  if (refl.length === 0) return VIDE
+  const isos = isometriesMonde()
+  if (isos.length === 0) return VIDE
   const out: StrokeRec[] = []
   const n = pts.length / 3
-  for (const r of refl) {
+  for (const r of isos) {
     const q = new Float32Array(pts.length)
     for (let i = 0; i < n; i++) {
       const dx = pts[i * 3]!
       const dy = pts[i * 3 + 1]!
-      q[i * 3] = r.c2 * dx + r.s2 * dy
-      q[i * 3 + 1] = r.s2 * dx - r.c2 * dy
+      q[i * 3] = r.a * dx + r.c * dy
+      q[i * 3 + 1] = r.b * dx + r.d * dy
       q[i * 3 + 2] = pts[i * 3 + 2]!
     }
     const ox = rec.originX - r.px
     const oy = rec.originY - r.py
     const rep = addStroke(
       q,
-      r.px + r.c2 * ox + r.s2 * oy,
-      r.py + r.s2 * ox - r.c2 * oy,
+      r.px + r.a * ox + r.c * oy,
+      r.py + r.b * ox + r.d * oy,
       rec.drawZoom,
       rec.brush,
       rec.color,
@@ -12387,15 +12386,6 @@ function themeEnregistre(): string | null {
  * dans l'ordre de la PILE, et ses ids (réattribués 0..N−1 par `ecrireEncre`)
  * suivent l'empilement — exactement le contrat que `persist.init` applique au
  * chargement, obtenu ici par construction. */
-/** Les guides tels que le FICHIER les porte (8.1) : rien du tout tant qu'aucun
- * n'est allumé — c'est ce qui garde le manifeste d'un document sans guide
- * identique à l'octet près à celui d'avant la tranche (2 356 octets, mesuré des
- * deux côtés du diff). */
-function guidesPourFichier(): EtatGuides | undefined {
-  const g = etatGuides()
-  return g.mode === 'aucun' ? undefined : g
-}
-
 function documentPourEncre(): EncreSource {
   const vivants = strokes.filter((s) => !s.deleted)
   vivants.sort((a, b) => a.order - b.order || a.id - b.id)
@@ -12422,7 +12412,7 @@ function documentPourEncre(): EncreSource {
      * avant la tranche (prouvé au banc, 1 874 octets des deux côtés). Ses
      * coordonnées vivent dans le référentiel que le manifeste décrit déjà.
      */
-    guides: guidesPourFichier(),
+    guides: guidesEnregistrement(),
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -12555,7 +12545,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // absent = pas de guide, ce qui est correct pour un REMPLACEMENT (on n'hérite
   // pas de l'axe du document qu'on abandonne).
   for (const a of chargerGuides(doc.manifeste.guides ?? null)) doc.avertissements.push(a)
-  persist.markGuides(etatGuides())
+  persist.markGuides(guidesEnregistrement())
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   camera.x = camera.tx = c.x
@@ -12977,7 +12967,7 @@ installGuides(
     repeindre: () => {
       camera.dirty = true
     },
-    enregistrer: () => persist.markGuides(etatGuides()),
+  enregistrer: () => persist.markGuides(guidesEnregistrement()),
   },
   () => {
     const [wx, wy] = camera.screenToWorld(camera.viewW / 2, camera.viewH / 2)

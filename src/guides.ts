@@ -57,18 +57,45 @@ import { onPopoverChange, togglePopover } from './tools'
 
 // ───────────────────────────────── le modèle ─────────────────────────────────
 
-/** 8.2 ajoutera `quadrant` / `radial` ; 8.3-8.4 `grille` / `iso` / `perspective`.
- * L'émetteur ne lit pas cette valeur : il lit la LISTE DE RÉFLEXIONS qu'elle
- * produit — c'est ce qui rend 8.2 paramétrique au lieu d'être un second moteur. */
+/** 8.3-8.4 ajouteront `grille` / `iso` / `perspective`. L'émetteur ne lit pas
+ * cette valeur : il lit la LISTE D'ISOMÉTRIES qu'elle produit — c'est ce qui a
+ * rendu la 8.2 paramétrique (quatre modes, zéro ligne d'émetteur en plus). */
 export type GuideMode = 'aucun' | 'symetrie'
-/** Nommé comme Procreate : « verticale » = l'AXE est vertical, donc le miroir
- * est gauche↔droite. C'est le contraire de ce que l'oreille suggère, et c'est
- * pour ça que le panneau l'écrit en toutes lettres. */
-export type SymetrieKind = 'v' | 'h'
+/**
+ * Les quatre modes de Procreate (handbook `drawing-guides.md` §6), avec leur
+ * nombre de copies : V et H en font 2, Quadrant 4, Radial 8.
+ *
+ * « Verticale » = l'AXE est vertical, donc le miroir est gauche↔droite. C'est le
+ * contraire de ce que l'oreille suggère, et c'est pour ça que le panneau l'écrit
+ * en toutes lettres.
+ */
+export type SymetrieKind = 'v' | 'h' | 'quadrant' | 'radial'
+
+/** Nombre de COPIES (original inclus) par mode — le chiffre du handbook. Le
+ * nombre de répliques émises est donc `SEGMENTS[kind] - 1`. */
+const SEGMENTS: Record<SymetrieKind, number> = { v: 2, h: 2, quadrant: 4, radial: 8 }
 
 export interface EtatGuides {
   mode: GuideMode
   sym: SymetrieKind
+  /**
+   * MIROIR (défaut) ou ROTATIONNEL — le toggle *Rotational Symmetry* du
+   * handbook, décrit comme « traits reflétés ET pivotés (retournement horizontal
+   * + vertical simultané) ».
+   *
+   * La lecture géométrique de cette phrase, et c'est la décision de la tranche :
+   * « retourner horizontalement ET verticalement » EST une rotation d'un demi-
+   * tour. Le toggle remplace donc le groupe DIÉDRAL (réflexions + rotations, les
+   * copies alternent de sens) par le groupe CYCLIQUE de même ordre (rotations
+   * seules, toutes les copies gardent le sens du geste). Le NOMBRE de copies ne
+   * change pas — 2, 4, 8 — seule leur nature change, et c'est exactement ce que
+   * l'utilisateur voit : avec un « L », le miroir en rend des symétriques, le
+   * rotationnel des tournés.
+   *
+   * Conséquence assumée, écrite plutôt que découverte : en rotationnel, V et H
+   * produisent le MÊME groupe (le demi-tour) — seule la ligne dessinée diffère.
+   */
+  rotational: boolean
   /** Centre MONDE de l'axe (nœud BLEU), dans le référentiel de l'origine
    * flottante COURANTE — d'où `shiftGuides`. */
   x: number
@@ -93,6 +120,7 @@ export interface EtatGuides {
 const USINE: Required<EtatGuides> = {
   mode: 'aucun',
   sym: 'v',
+  rotational: false,
   x: 0,
   y: 0,
   angle: 0,
@@ -189,7 +217,8 @@ const borner = (v: number, min: number, max: number): number => (v < min ? min :
  */
 const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K] | null } = {
   mode: (v) => (v === 'aucun' || v === 'symetrie' ? v : null),
-  sym: (v) => (v === 'v' || v === 'h' ? v : null),
+  sym: (v) => (v === 'v' || v === 'h' || v === 'quadrant' || v === 'radial' ? v : null),
+  rotational: (v) => (typeof v === 'boolean' ? v : null),
   // Les coordonnées ne se remplacent PAS par une usine silencieuse : « 0 » est
   // un lieu, et un faux lieu est pire qu'un axe absent (doctrine des repères).
   // Elles sont donc validées comme les autres, mais leur défaut est le CENTRE DE
@@ -202,6 +231,37 @@ const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K]
   opacite: (v) => (estNombre(v) ? borner(v, GUIDES_BORNES.opacite.min, GUIDES_BORNES.opacite.max) : null),
   epaisseur: (v) =>
     estNombre(v) ? borner(v, GUIDES_BORNES.epaisseur.min, GUIDES_BORNES.epaisseur.max) : null,
+}
+
+/**
+ * VERSION DU SCHÉMA de l'enregistrement, et à quelle version chaque champ est
+ * apparu. Le type mappé oblige `tsc` à dater tout champ neuf.
+ *
+ * Sans ça, la garde de la leçon n°80 devient un crieur : un document écrit par
+ * la 8.1 n'a pas de clef `rotational`, et la NOMMER absente à chaque ouverture
+ * serait un faux positif permanent — le meilleur moyen de faire ignorer les
+ * vrais. Un champ manquant n'est une anomalie que si l'enregistrement PRÉTEND
+ * être assez récent pour le porter. C'est le motif du `v:` de `SavedStroke`,
+ * appliqué à une famille de réglages.
+ */
+const SCHEMA = 2
+const DEPUIS: { [K in keyof Required<EtatGuides>]: number } = {
+  mode: 1,
+  sym: 1,
+  rotational: 2,
+  x: 1,
+  y: 1,
+  angle: 1,
+  couleur: 1,
+  opacite: 1,
+  epaisseur: 1,
+}
+
+/** Ce qui part sur le DISQUE et dans le `.encre` : l'état, plus sa version. Le
+ * modèle en mémoire ne porte pas de `v` — une version n'est pas un réglage. */
+export function guidesEnregistrement(): (EtatGuides & { v: number }) | undefined {
+  if (etat.mode === 'aucun') return undefined
+  return { v: SCHEMA, ...etat }
 }
 
 /**
@@ -224,11 +284,15 @@ export function chargerGuides(brut: unknown): string[] {
     return ['guides : enregistrement illisible — réglages d’usine']
   }
   const o = brut as Record<string, unknown>
+  // Version de l'enregistrement : absente = 1 (la 8.1 n'en écrivait pas).
+  const version = estNombre(o.v) ? o.v : 1
   for (const clef of Object.keys(VALIDE) as (keyof EtatGuides)[]) {
     if (!(clef in o)) {
       // Un champ ABSENT n'est signalé que si l'enregistrement prétend décrire un
-      // guide : sinon chaque document d'avant la tranche crierait huit fois.
-      if (Object.keys(o).length > 0) av.push(`guides : champ « ${clef} » absent — valeur d’usine`)
+      // guide ET être assez récent pour porter ce champ-là.
+      if (Object.keys(o).length > 0 && version >= DEPUIS[clef]) {
+        av.push(`guides : champ « ${clef} » absent — valeur d’usine`)
+      }
       continue
     }
     const v = VALIDE[clef](o[clef])
@@ -278,61 +342,154 @@ export function oublierGuides(): void {
 // ──────────────────────────── la géométrie du guide ──────────────────────────
 
 /**
- * Direction MONDE de l'axe, en radians. « Verticale » ajoute un quart de tour :
- * l'axe est vertical, donc le miroir est gauche↔droite.
+ * Direction MONDE de la PREMIÈRE ligne du guide, en radians. « Verticale »
+ * ajoute un quart de tour : l'axe est vertical, donc le miroir est gauche↔droite.
+ * Quadrant et Radial partent de la même origine d'angles et en ajoutent d'autres
+ * (voir `directionsAxes`), si bien que le nœud vert tourne TOUT le faisceau.
  */
 function angleAxe(): number {
   return etat.angle + (etat.sym === 'v' ? Math.PI / 2 : 0)
 }
 
+/** Nombre de LIGNES dessinées : 1 pour V et H, 2 pour le quadrant, 4 pour le
+ * radial — c'est `SEGMENTS / 2`, et c'est ce qui découpe le plan en autant de
+ * secteurs qu'il y a de copies. */
+function nbAxes(): number {
+  return SEGMENTS[etat.sym] / 2
+}
+
+const axes: number[] = []
+
+/** Directions MONDE des lignes du guide. Pool réutilisé (aucune allocation en
+ * régime), reconstruit en place — l'overlay l'appelle par frame. */
+function directionsAxes(): number[] {
+  const m = etat.mode === 'symetrie' ? nbAxes() : 0
+  axes.length = m
+  const base = angleAxe()
+  // Chaque direction est calculée DEPUIS son indice, jamais par addition
+  // successive : `base + k·π/m` ne cumule aucune erreur, là où `a += π/m` répété
+  // huit fois en accumule huit.
+  for (let k = 0; k < m; k++) axes[k] = base + (k * Math.PI) / m
+  return axes
+}
+
 /**
- * Une réflexion MONDE, sous la forme dont l'émetteur a besoin : la partie
- * linéaire (`c2`, `s2`) et le point de l'axe.
+ * Une ISOMÉTRIE MONDE, sous la forme dont l'émetteur a besoin : la partie
+ * linéaire (convention Pixi — `x' = a·x + c·y`, `y' = b·x + d·y`) et le point
+ * fixe du guide.
  *
- *   p' = P + M·(p − P),  M = [[cos2θ, sin2θ], [sin2θ, −cos2θ]]
+ *   p' = P + M·(p − P)
  *
  * Les deltas d'un trait (stockés relativement à son premier point) ne subissent
- * que M ; l'origine subit l'affine complète. Comme la réflexion est affine,
- * `refl(Pᵢ) − refl(P₀) = M·(Pᵢ − P₀)` : le trait miroir est EXACTEMENT le miroir
- * du trait, sans reconstruction.
+ * que M ; l'origine subit l'affine complète. Comme l'isométrie est affine,
+ * `iso(Pᵢ) − iso(P₀) = M·(Pᵢ − P₀)` : la réplique est EXACTEMENT l'image du
+ * trait, sans reconstruction — et comme elle conserve les longueurs d'arc, la
+ * pression simulée et les fuseaux rendent les mêmes valeurs (rien à baker).
+ *
+ * DEUX FAMILLES, et c'est tout le contenu de la 8.2 :
+ *   • RÉFLEXION d'axe φ : `[[cos2φ, sin2φ], [sin2φ, −cos2φ]]`, déterminant −1 ;
+ *   • ROTATION d'angle ψ : `[[cosψ, −sinψ], [sinψ, cosψ]]`, déterminant +1.
  */
-export interface Reflexion {
-  c2: number
-  s2: number
+export interface Isometrie {
+  a: number
+  b: number
+  c: number
+  d: number
   px: number
   py: number
+  /** `true` = réflexion (sens de parcours inversé). Lu par le banc et par
+   * personne d'autre : l'émetteur applique la matrice sans se demander ce
+   * qu'elle est. */
+  miroir: boolean
 }
 
 /** Pool RÉUTILISÉ : la liste est reconstruite en place à chaque appel, et aucun
  * objet n'est alloué tant que le NOMBRE de répliques ne change pas (c'est-à-dire
  * jamais, sauf changement de mode). Appelée une fois par frame pendant un tracé
  * et une fois au lâcher — jamais par point. */
-const reflexions: Reflexion[] = []
+const isometries: Isometrie[] = []
 
-export function reflexionsMonde(): Reflexion[] {
-  const n = etat.mode === 'symetrie' ? 1 : 0
-  while (reflexions.length < n) reflexions.push({ c2: 1, s2: 0, px: 0, py: 0 })
-  if (reflexions.length > n) reflexions.length = n
-  if (n > 0) {
-    const th2 = 2 * angleAxe()
-    const r = reflexions[0]!
-    r.c2 = Math.cos(th2)
-    r.s2 = Math.sin(th2)
-    r.px = etat.x
-    r.py = etat.y
+function poserIso(i: number, a: number, b: number, c: number, d: number, miroir: boolean): void {
+  while (isometries.length <= i) {
+    isometries.push({ a: 1, b: 0, c: 0, d: 1, px: 0, py: 0, miroir: false })
   }
-  return reflexions
+  const m = isometries[i]!
+  m.a = a
+  m.b = b
+  m.c = c
+  m.d = d
+  m.px = etat.x
+  m.py = etat.y
+  m.miroir = miroir
+}
+
+/**
+ * LE GROUPE DU MODE, moins l'identité — la liste que l'émetteur consomme.
+ *
+ * Miroir = groupe DIÉDRAL d'ordre `n` : `n/2` réflexions (une par ligne dessinée)
+ * et `n/2 − 1` rotations. Rotationnel = groupe CYCLIQUE d'ordre `n` : les
+ * `n − 1` rotations. Dans les deux cas, `n − 1` répliques — le compte du
+ * handbook (V/H 2, Quadrant 4, Radial 8) est le même des deux côtés du toggle.
+ *
+ * CHAQUE matrice est construite DEPUIS son indice (`k·2π/n`, `base + k·π/m`),
+ * jamais par produit itéré : composer huit fois une rotation cumulerait huit
+ * arrondis f64, et le huitième segment ne retomberait pas sur le premier.
+ */
+export function isometriesMonde(): Isometrie[] {
+  if (etat.mode !== 'symetrie') {
+    isometries.length = 0
+    return isometries
+  }
+  const n = SEGMENTS[etat.sym]
+  let i = 0
+  if (!etat.rotational) {
+    const m = nbAxes()
+    const base = angleAxe()
+    for (let k = 0; k < m; k++) {
+      const d2 = 2 * (base + (k * Math.PI) / m)
+      const c2 = Math.cos(d2)
+      const s2 = Math.sin(d2)
+      poserIso(i++, c2, s2, s2, -c2, true)
+    }
+    // Les rotations du groupe diédral engendré par `m` réflexions espacées de
+    // π/m sont les multiples de **2π/m**, PAS de 2π/n : composer deux réflexions
+    // d'axes séparés de π/m tourne de DEUX fois cet angle. Écrit d'abord avec
+    // 2π/n, ce qui donnait 90° là où le quadrant demande un demi-tour — le
+    // faisceau avait le bon NOMBRE de copies et la mauvaise place, et c'est le
+    // profil angulaire du banc qui l'a dit (invariance par demi-tour à 0,86 au
+    // lieu de 0). Un compte juste ne prouve pas un groupe juste.
+    for (let k = 1; k < m; k++) {
+      const psi = (k * 2 * Math.PI) / m
+      const co = Math.cos(psi)
+      const si = Math.sin(psi)
+      poserIso(i++, co, si, -si, co, false)
+    }
+  } else {
+    for (let k = 1; k < n; k++) {
+      const psi = (k * 2 * Math.PI) / n
+      const co = Math.cos(psi)
+      const si = Math.sin(psi)
+      poserIso(i++, co, si, -si, co, false)
+    }
+  }
+  isometries.length = i
+  return isometries
 }
 
 /**
  * Matrice ÉCRAN d'une réplique du ruban vif — la composition
- * `écran → monde → miroir → monde → écran` de la décision A.
+ * `écran → monde → isométrie → monde → écran` de la décision A.
  *
- * Elle se simplifie, et c'est ce qui la rend sûre : conjuguer une réflexion par
- * une similitude directe (rotation × zoom de la caméra) rend une RÉFLEXION,
- * d'angle `θ + angle du canevas`. Le zoom disparaît. Il reste une réflexion
- * écran autour de l'image écran du point d'axe — une matrice constante par
- * frame, calculée hors de toute boucle de points.
+ * Elle se simplifie, et c'est ce qui la rend sûre : le passage monde→écran est
+ * `zoom × R(angle du canevas)`, et le ZOOM est un scalaire — il commute, donc il
+ * se simplifie. Il ne reste que la conjugaison par la rotation du canevas,
+ * `S = R·M·R⁻¹`, appliquée autour de l'image écran du point du guide. Une
+ * matrice constante par réplique et par frame, calculée hors de toute boucle de
+ * points.
+ *
+ * À angle de canevas NUL — le cas courant — `R` est l'identité et `S = M` AU
+ * BIT (les produits par 1 et par 0 sont exacts en IEEE 754) : les chiffres
+ * mesurés en 8.1 pour V et H restent donc valables ligne pour ligne.
  */
 export interface MatriceEcran {
   a: number
@@ -346,22 +503,34 @@ export interface MatriceEcran {
 const matrices: MatriceEcran[] = []
 
 export function matricesEcran(cam: Camera): MatriceEcran[] {
-  const n = etat.mode === 'symetrie' ? 1 : 0
-  while (matrices.length < n) matrices.push({ a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 })
-  if (matrices.length > n) matrices.length = n
-  if (n > 0) {
-    const sx = cam.worldToScreenX(etat.x, etat.y)
-    const sy = cam.worldToScreenY(etat.x, etat.y)
-    const a2 = 2 * (angleAxe() + cam.angle)
-    const c2 = Math.cos(a2)
-    const s2 = Math.sin(a2)
-    const m = matrices[0]!
-    m.a = c2
-    m.b = s2
-    m.c = s2
-    m.d = -c2
-    m.tx = sx - (c2 * sx + s2 * sy)
-    m.ty = sy - (s2 * sx - c2 * sy)
+  const isos = isometriesMonde()
+  while (matrices.length < isos.length) {
+    matrices.push({ a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 })
+  }
+  matrices.length = isos.length
+  if (isos.length === 0) return matrices
+  const sx = cam.worldToScreenX(etat.x, etat.y)
+  const sy = cam.worldToScreenY(etat.x, etat.y)
+  const co = cam.cosA
+  const si = cam.sinA
+  for (let k = 0; k < isos.length; k++) {
+    const M = isos[k]!
+    // T = M·R⁻¹ puis S = R·T, en convention Pixi (a, c / b, d).
+    const t11 = M.a * co - M.c * si
+    const t12 = M.a * si + M.c * co
+    const t21 = M.b * co - M.d * si
+    const t22 = M.b * si + M.d * co
+    const a = co * t11 - si * t21
+    const c = co * t12 - si * t22
+    const b = si * t11 + co * t21
+    const d = si * t12 + co * t22
+    const m = matrices[k]!
+    m.a = a
+    m.b = b
+    m.c = c
+    m.d = d
+    m.tx = sx - (a * sx + c * sy)
+    m.ty = sy - (b * sx + d * sy)
   }
   return matrices
 }
@@ -378,6 +547,9 @@ export function matricesEcran(cam: Camera): MatriceEcran[] {
 let memo: {
   mode: GuideMode
   sym: SymetrieKind
+  /** Le toggle est dans la clef parce qu il change les NŒUDS et rien d autre au
+   * trace ; l oublier figerait un panneau juste et un overlay périmé (n°51). */
+  rotational: boolean
   x: number
   y: number
   angle: number
@@ -416,6 +588,7 @@ export function dessinerGuides(cam: Camera): void {
     m !== null &&
     m.mode === etat.mode &&
     m.sym === etat.sym &&
+    m.rotational === etat.rotational &&
     m.x === etat.x &&
     m.y === etat.y &&
     m.angle === etat.angle &&
@@ -436,11 +609,16 @@ export function dessinerGuides(cam: Camera): void {
   gfx.clear()
   const couleur = Number.parseInt(etat.couleur.slice(1), 16)
   const [sx, sy] = centreEcran(cam)
-  const ang = angleAxe() + cam.angle
-  const ux = Math.cos(ang)
-  const uy = Math.sin(ang)
-  const seg = clipViewport(sx, sy, ux, uy, cam.viewW, cam.viewH)
-  if (seg !== null) {
+  // UNE ligne par direction : 1 en V/H, 2 en quadrant, 4 en radial — c'est le
+  // faisceau qui découpe le plan en autant de secteurs qu'il y a de copies. En
+  // ROTATIONNEL les mêmes lignes restent affichées : elles ne sont plus des
+  // miroirs, mais elles disent toujours où sont les secteurs et où est le
+  // centre, et Procreate les garde aussi.
+  const dirs = directionsAxes()
+  for (const dir of dirs) {
+    const ang = dir + cam.angle
+    const seg = clipViewport(sx, sy, Math.cos(ang), Math.sin(ang), cam.viewW, cam.viewH)
+    if (seg === null) continue
     gfx
       .moveTo(seg[0], seg[1])
       .lineTo(seg[2], seg[3])
@@ -450,8 +628,9 @@ export function dessinerGuides(cam: Camera): void {
     // LA GRAMMAIRE 3E, à la lettre : nœud BLEU = position, nœud VERT = rotation.
     // Ils n'existent que l'éditeur OUVERT — c'est ce qui garantit qu'un guide
     // allumé ne peut RIEN intercepter du geste de dessin (cf. `guidesSaisir`).
-    const bx = sx + ux * BRAS
-    const by = sy + uy * BRAS
+    const ang0 = (dirs[0] ?? angleAxe()) + cam.angle
+    const bx = sx + Math.cos(ang0) * BRAS
+    const by = sy + Math.sin(ang0) * BRAS
     gfx.circle(bx, by, 6).fill({ color: XROT_VERT }).stroke({ color: 0xffffff, width: 1.5 })
     gfx.circle(sx, sy, 6).fill({ color: 0x2662d9 }).stroke({ color: 0xffffff, width: 1.5 })
   }
@@ -461,6 +640,7 @@ export function dessinerGuides(cam: Camera): void {
   memo = {
     mode: etat.mode,
     sym: etat.sym,
+    rotational: etat.rotational,
     x: etat.x,
     y: etat.y,
     angle: etat.angle,
@@ -531,7 +711,10 @@ function clipViewport(
 export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
   if (!panneauOuvert || etat.mode === 'aucun' || geste !== null) return false
   const [sx, sy] = centreEcran(cam)
-  const ang = angleAxe() + cam.angle
+  // La MÊME direction que celle où l'overlay pose le nœud (première entrée de
+  // `directionsAxes`) : deux formules pour un seul point, ce serait un nœud qui
+  // se saisit à côté de l'endroit où il se voit.
+  const ang = (directionsAxes()[0] ?? angleAxe()) + cam.angle
   const bx = sx + Math.cos(ang) * BRAS
   const by = sy + Math.sin(ang) * BRAS
   const dPos = Math.hypot(e.clientX - sx, e.clientY - sy)
@@ -640,6 +823,21 @@ export function setModeGuide(m: GuideMode, centre?: { x: number; y: number }): v
   majPanneau()
 }
 
+/**
+ * Le toggle *Rotational Symmetry*. Il ne change NI le nombre de copies, NI les
+ * lignes affichées : il remplace le groupe diédral par le groupe cyclique de
+ * même ordre. Un « L » le montre d'un coup d'œil — miroir : des L retournés ;
+ * rotationnel : des L tournés.
+ */
+export function setRotational(v: boolean): void {
+  if (refuse('changer le type de symétrie')) return
+  etat.rotational = v
+  memo = null
+  hote?.repeindre()
+  hote?.enregistrer()
+  majPanneau()
+}
+
 export function setSymetrie(k: SymetrieKind): void {
   if (refuse('changer de symétrie')) return
   etat.sym = k
@@ -718,8 +916,14 @@ function majPanneau(): void {
   bouton('gd-symetrie')?.classList.toggle('actif', etat.mode === 'symetrie')
   bouton('gd-sym-v')?.classList.toggle('actif', etat.sym === 'v')
   bouton('gd-sym-h')?.classList.toggle('actif', etat.sym === 'h')
+  bouton('gd-sym-quadrant')?.classList.toggle('actif', etat.sym === 'quadrant')
+  bouton('gd-sym-radial')?.classList.toggle('actif', etat.sym === 'radial')
+  const rot = document.getElementById('gd-rotational') as HTMLInputElement | null
+  if (rot !== null && rot.checked !== etat.rotational) rot.checked = etat.rotational
   const kinds = document.getElementById('gd-kinds')
   if (kinds !== null) kinds.style.display = etat.mode === 'symetrie' ? '' : 'none'
+  const bloc = document.getElementById('gd-rot-bloc')
+  if (bloc !== null) bloc.style.display = etat.mode === 'symetrie' ? '' : 'none'
   const reglages = document.getElementById('gd-reglages')
   if (reglages !== null) reglages.style.display = etat.mode === 'aucun' ? 'none' : ''
   const c = document.getElementById('gd-couleur') as HTMLInputElement | null
@@ -728,12 +932,27 @@ function majPanneau(): void {
   if (o !== null) o.value = String(Math.round(etat.opacite * 100))
   const ep = document.getElementById('gd-epaisseur') as HTMLInputElement | null
   if (ep !== null) ep.value = String(etat.epaisseur)
-  if (elNote !== null) {
-    elNote.textContent =
-      etat.mode === 'aucun'
-        ? 'Aucun guide. La symétrie duplique chaque coup de pinceau de l’autre côté de l’axe — un ⌘Z retire le coup entier.'
-        : `Axe ${etat.sym === 'v' ? 'VERTICAL (miroir gauche / droite)' : 'HORIZONTAL (miroir haut / bas)'}, incliné de ${Math.round(((etat.angle * 180) / Math.PI) % 360)}°. Panneau ouvert : le nœud BLEU déplace l’axe, le VERT le tourne (⇧ = crans de 15°).`
+  if (elNote !== null) elNote.textContent = note()
+}
+
+/** Ce que le panneau DIT du guide courant. Une seule source pour la phrase :
+ * elle nomme le mode, le nombre de copies et l'inclinaison — un chiffre affiché
+ * sans ses hypothèses est invérifiable (leçon n°78). */
+function note(): string {
+  if (etat.mode === 'aucun') {
+    return 'Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.'
   }
+  const quoi: Record<SymetrieKind, string> = {
+    v: 'Axe VERTICAL (miroir gauche / droite)',
+    h: 'Axe HORIZONTAL (miroir haut / bas)',
+    quadrant: 'QUADRANT : deux axes croisés, 4 copies',
+    radial: 'RADIAL : quatre axes, 8 copies',
+  }
+  const deg = Math.round(((etat.angle * 180) / Math.PI) % 360)
+  const type = etat.rotational
+    ? 'ROTATIONNEL (les copies sont TOURNÉES, jamais retournées)'
+    : 'MIROIR (les copies alternent de sens)'
+  return `${quoi[etat.sym]} — ${SEGMENTS[etat.sym]} copies, ${type}. Incliné de ${deg}°. Panneau ouvert : le nœud BLEU déplace le centre, le VERT tourne tout le faisceau (⇧ = crans de 15°).`
 }
 
 export function installGuides(h: GuideHote, centreVue: () => { x: number; y: number }): void {
@@ -749,6 +968,10 @@ export function installGuides(h: GuideHote, centreVue: () => { x: number; y: num
   bouton('gd-symetrie')?.addEventListener('click', () => setModeGuide('symetrie', centreVue()))
   bouton('gd-sym-v')?.addEventListener('click', () => setSymetrie('v'))
   bouton('gd-sym-h')?.addEventListener('click', () => setSymetrie('h'))
+  bouton('gd-sym-quadrant')?.addEventListener('click', () => setSymetrie('quadrant'))
+  bouton('gd-sym-radial')?.addEventListener('click', () => setSymetrie('radial'))
+  const rot = document.getElementById('gd-rotational') as HTMLInputElement | null
+  rot?.addEventListener('change', () => setRotational(rot.checked))
   bouton('gd-reset')?.addEventListener('click', () => resetGuide(centreVue()))
   const c = document.getElementById('gd-couleur') as HTMLInputElement | null
   c?.addEventListener('input', () => setCouleurGuide(c.value))
@@ -791,7 +1014,11 @@ export function guidesLecture(): {
   symetrie: boolean
   panneauOuvert: boolean
   gesteNoeud: string | null
-  reflexions: Reflexion[]
+  /** Copies attendues (original inclus) et isométries émises : le banc compare
+   * `copies - 1` au nombre de traits réellement créés. */
+  copies: number
+  axes: number[]
+  isometries: Isometrie[]
   overlay: { visible: boolean; rebuilds: number; dernierMs: number; pireMs: number }
 } {
   return {
@@ -800,7 +1027,9 @@ export function guidesLecture(): {
     symetrie: symetrieActive(),
     panneauOuvert,
     gesteNoeud: prise === null ? null : prise.quoi,
-    reflexions: reflexionsMonde().map((r) => ({ ...r })),
+    copies: etat.mode === 'symetrie' ? SEGMENTS[etat.sym] : 1,
+    axes: [...directionsAxes()],
+    isometries: isometriesMonde().map((r) => ({ ...r })),
     overlay: {
       visible: gfx.visible,
       rebuilds: guidesStats.rebuilds,
@@ -815,6 +1044,7 @@ export function guidesLecture(): {
 export const guidesBanc = {
   mode: (m: GuideMode, centre?: { x: number; y: number }): void => setModeGuide(m, centre),
   sym: (k: SymetrieKind): void => setSymetrie(k),
+  rotational: (v: boolean): void => setRotational(v),
   couleur: (hex: string): void => setCouleurGuide(hex),
   opacite: (v: number): void => setOpaciteGuide(v),
   epaisseur: (v: number): void => setEpaisseurGuide(v),

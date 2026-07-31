@@ -245,3 +245,125 @@ le miroir se dessine sous ta pointe ; au lâcher, tu as deux traits et **un seul
 4. **Le nœud vert tourne l'axe, mais aucune lecture d'angle ne s'affiche**
    pendant la rotation (la 3E, elle, affiche l'angle en temps réel). Le panneau
    montre l'angle une fois le geste fini.
+
+## Tranche 8.2 — Symétrie, modes complets
+
+**Ce qui est livré** : les quatre modes du handbook — Verticale, Horizontale,
+**Quadrant** (4 copies) et **Radial** (8 copies, quatre axes) — plus le toggle
+**Rotationnel**. L'axe déplaçable et pivotable de la 8.1 vaut pour les quatre :
+le nœud vert tourne **tout le faisceau**, donc la symétrie en biais marche
+partout. Aucune ligne d'émetteur en plus : la 8.1 consommait déjà une LISTE, la
+8.2 ne fait que l'allonger.
+
+### Les gestes à jouer
+
+1. **Quadrant** : trace un « L » dans un quadrant. Tu dois en voir quatre, et les
+   deux d'en face doivent être **retournés** (c'est un miroir).
+2. **Radial** : le même « L » donne huit copies en étoile. Regarde la jonction au
+   centre : les huit se rejoignent sans trou ni bourrelet.
+3. **Coche Rotationnel**, retrace : même nombre de copies, mais aucune n'est
+   retournée — elles **tournent** toutes dans le même sens. C'est la différence
+   qui se voit le mieux avec une lettre.
+4. **Tourne le faisceau** (nœud vert) de ~30° en radial : les huit secteurs
+   pivotent ensemble. ⇧ pour les crans de 15°.
+5. **⌘Z une fois** après un coup en radial : les **huit** traits partent
+   ensemble. ⇧⌘Z les rend.
+6. **Le lâcher en radial** — c'est le point de ressenti de la tranche : au moment
+   où tu lèves la pointe, le moteur finalise huit traits d'un coup. Mesuré à
+   +0,2 ms sur 100 000 traits, mais **c'est ton doigt qui juge**.
+7. **Rouvre un dessin fait en 8.1** (symétrie V ou H) : il doit s'ouvrir
+   exactement comme tu l'avais laissé, sans rien dans la console.
+
+### Les arbitrages que j'ai pris seul (suite de la 8.1)
+
+7. **Rotationnel = le groupe CYCLIQUE de même ordre.** Le handbook décrit le
+   toggle par « traits reflétés ET pivotés (retournement horizontal + vertical
+   simultané) » — et un retournement H + V *est* un demi-tour. J'ai donc lu la
+   phrase comme : le toggle remplace les réflexions par des rotations, à nombre
+   de copies constant (2, 4, 8 des deux côtés). À juger sur un « L ».
+8. **Conséquence assumée : en rotationnel, Verticale et Horizontale font la même
+   chose** (le demi-tour), seule la ligne affichée diffère. Ce n'est pas un
+   oubli — c'est ce que produit la lecture ci-dessus. Et comme deux boutons
+   cliquables au même résultat sont une action morte non annoncée, **la note du
+   panneau le DIT** sous la case Rotationnel. Pas de grisage : il ferait perdre
+   le choix V/H au décochage.
+9. **Les lignes du guide restent affichées en rotationnel.** Elles ne sont plus
+   des miroirs, mais elles disent toujours où est le centre et où sont les
+   secteurs. Procreate les garde aussi.
+10. **Un seul angle pour tout le faisceau.** Le nœud vert tourne les quatre axes
+    du radial ensemble ; on ne peut pas incliner un axe seul. C'est le modèle de
+    Procreate (une rotation par guide).
+11. **Le schéma persisté porte une VERSION** (`v: 2`). C'est ce qui permet à la
+    garde de la leçon n°80 de rester utile : un document 8.1 auquel manque
+    `rotational` est silencieux (le champ n'existait pas), un enregistrement qui
+    se dit v:2 et à qui il manque est NOMMÉ.
+
+### Ce que le banc a mesuré
+
+- **Le compte, sur le document** : 2 / 2, 4 / 4, 8 / 8 dans les sept
+  combinaisons mode × toggle, plus les deux cas en biais à 30°.
+- **La preuve qui SÉPARE miroir et rotationnel** — un compte juste ne prouve pas
+  un groupe juste. Profil angulaire de l'encre (360 secteurs d'un degré) autour
+  du centre, comparé à lui-même tourné et à son propre reflet, sur un « L » (un
+  glyphe symétrique ne prouverait rien) :
+
+  | mode | ½ tour | ¼ tour | ⅛ tour | réflexion | témoin |
+  |---|---|---|---|---|---|
+  | Quadrant miroir | **0** | 1,72 | — | **0,005** | 1,33 |
+  | Quadrant rotationnel | 0 | **0** | — | 1,72 | 2,00 |
+  | Radial miroir | 0 | **0** | 0,45 | **0,072** | 1,45 |
+  | Radial rotationnel | 0 | 0,002 | **0,11** | 0,45 | 1,45 |
+
+  Lecture : en gras, l'invariance attendue du groupe ; à côté, la NON-invariance
+  qui distingue l'autre groupe. Les zéros sont exacts quand la rotation est un
+  multiple de 90° (elle envoie la grille de pixels sur elle-même) ; à 45° et sur
+  les axes diagonaux le résidu est structurel — il reste 6 à 13 fois sous le
+  témoin, et c'est cet écart qui fait la preuve, pas un seuil.
+- **UN VRAI BUG TROUVÉ ICI, avant la garde** : ma première version composait les
+  rotations du groupe miroir en `2π/n` au lieu de `2π/m` (m = nombre d'axes).
+  Le quadrant tournait donc d'un quart de tour là où il fallait un demi : bon
+  NOMBRE de copies, mauvaise PLACE. Invisible au compte, criant au profil
+  (invariance par demi-tour à 0,86 au lieu de 0). Corrigé, re-mesuré à 0.
+- **Symétrie en biais (30°)** : invariances tenues (½ tour 0,0006 en quadrant,
+  ¼ tour 0,0003 en radial ; réflexion 0,04) et axes lus à 30,00°.
+- **⌘Z unique en radial** : 1 → 9 traits → 1 → 9.
+- **Le mur n°5 du plan, enfin mesuré à N = 8** : lâcher médian 0,2 ms sans
+  symétrie contre **0,3 ms en radial sur document vide** et **0,4 ms sur 100 000
+  traits** (surcoût +0,1 et +0,2 ms ; pire lâcher 1,0 ms). Coût par frame de
+  l'aperçu vif : **0,1 ms, identique avec et sans** — les 7 répliques partagent
+  la géométrie du ruban, donc une seule tessellation. Budget de 8,33 ms tenu.
+- **Schéma additif** : un enregistrement 8.1 (sans `v`, sans `rotational`) se
+  relit complet et **sans un mot en console** ; l'aller-retour 8.2 est exact,
+  version comprise ; un enregistrement qui se dit v:2 sans `rotational` est
+  NOMMÉ (la garde mord encore) ; le `.encre` n'écrit aucune clef sans guide, la
+  porte complète avec, et la relit à l'import.
+- **La conjugaison, vérifiée à CANEVAS TOURNÉ (15°)** — le seul contrôle
+  empirique de ce chemin : à angle nul `R` est l'identité, et une transposition
+  ou un signe inversé y resteraient invisibles. Canevas à 15°, symétrie V, axe
+  donc OBLIQUE à l'écran (105°) : la matrice écran retombe sur cos/sin(2×105°) à
+  1e-9 près, son déterminant vaut −1 (une réflexion conjuguée reste une
+  réflexion), et le profil angulaire mesuré **PENDANT le geste** — c'est-à-dire
+  l'aperçu vif, seul consommateur de cette matrice — est invariant par réflexion
+  autour du bon axe (**0,038**) et pas autour des faux (**2,0** pour l'axe
+  vertical comme pour un axe à +20°). L'encre définitive dit la même chose
+  (0,037), et de retour à 0° la sonde colonne à colonne de la 8.1 repasse (0
+  écart de forme, max 64).
+- **Non-régression** : neutre bit-identique dans les 3 modes (`fd9235d8` /
+  `f752cbb1` / 7 231 ; `add7494` / `4283bb5f` / 10 589 ; `fd9235d8` /
+  `3fe1a57a` / 7 230) et le banc de miroir de la 8.1 rend **exactement** ses
+  chiffres d'origine (146 px de résidu, écart max 64) — la matrice écran est
+  passée à une conjugaison générale, et elle reste bit-identique à angle de
+  canevas nul.
+
+### Réserves dites franchement
+
+1. **Le radial est fixé à 8 segments** (le chiffre du handbook). Le code n'a
+   qu'une table à changer pour en accepter 6 ou 12, mais rien dans l'UI ne le
+   propose et je n'ai rien mesuré à ces valeurs.
+2. **Rien n'empêche de poser l'axe hors de l'écran** puis de dessiner : les
+   répliques atterrissent alors loin de la vue. C'est cohérent (l'axe vit dans le
+   monde) mais ça peut surprendre — à voir à l'usage avant d'inventer un garde.
+3. **Le résidu de réflexion du radial (0,072)** est six fois meilleur que le cas
+   rotationnel mais n'est pas nul : les copies produites par les axes DIAGONAUX
+   sont rééchantillonnées par la grille de pixels, exactement comme la rotation
+   de 45°. Sub-pixel, mais mesurable.

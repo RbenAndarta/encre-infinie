@@ -1893,8 +1893,14 @@
       }
       .gd-modes {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
         margin-bottom: 8px;
+      }
+      /* Quatre modes tiennent sur deux rangees de deux : un bouton par mode, pas
+         un menu deroulant — on change de symetrie en dessinant. */
+      #gd-kinds button {
+        flex: 1 1 44%;
       }
       .gd-modes button {
         flex: 1 1 auto;
@@ -2699,9 +2705,32 @@
           Symétrie
         </button>
       </div>
+      <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
+           l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
       <div id="gd-kinds" class="gd-modes" style="display: none">
-        <button id="gd-sym-v" title="Axe VERTICAL : le miroir est gauche / droite">Verticale</button>
-        <button id="gd-sym-h" title="Axe HORIZONTAL : le miroir est haut / bas">Horizontale</button>
+        <button id="gd-sym-v" title="Axe VERTICAL : le miroir est gauche / droite — 2 copies">Verticale</button>
+        <button id="gd-sym-h" title="Axe HORIZONTAL : le miroir est haut / bas — 2 copies">Horizontale</button>
+        <button id="gd-sym-quadrant" title="Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies">
+          Quadrant
+        </button>
+        <button id="gd-sym-radial" title="Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies">
+          Radial
+        </button>
+      </div>
+      <div id="gd-rot-bloc" style="display: none">
+        <label class="sel-rgl">
+          <span>Rotationnel</span>
+          <input id="gd-rotational" type="checkbox" />
+        </label>
+        <p class="sel-rgl-note">
+          Décoché = <b>miroir</b> : les copies sont retournées (un « L » devient
+          un « ⅃ »). Coché = <b>rotationnel</b> : elles sont <b>tournées</b>, le
+          « L » reste un « L ». Même nombre de copies dans les deux cas.
+          <br />
+          En rotationnel, l’<b>orientation de l’axe ne compte plus</b> :
+          <b>Verticale et Horizontale donnent le même résultat</b> (le demi-tour),
+          seule la ligne affichée change.
+        </p>
       </div>
       <div id="gd-reglages" style="display: none">
         <label class="sel-rgl">
