@@ -490,3 +490,160 @@ Assist est la tranche 8.5.
    par un garde — un plafond jamais atteint serait un chemin non exercé. Si un
    jour un réglage extrême le faisait exploser, ça se verrait au coût, pas à un
    refus silencieux.
+
+## Tranche 8.4 — Perspective 1, 2 et 3 points
+
+**Ce qui est livré** : le mode **Perspective**. Tu **touches le canevas** pour
+poser un point de fuite (trois au maximum), tu touches un nœud pour le déplacer,
+et le bouton du panneau retire celui qui est sélectionné. Depuis chaque point,
+un faisceau de fuyantes ; entre les points, la **ligne d'horizon**, peinte plus
+franche pour qu'elle se distingue du faisceau.
+
+**Nouveauté de grammaire** : c'est le premier endroit du projet où *taper pose
+quelque chose*. Le panneau le dit en toutes lettres, et l'état vide est nommé.
+Comme les nœuds des autres guides, ça n'existe que l'écran d'édition OUVERT :
+un guide de perspective simplement allumé ne peut pas voler un posé de pinceau.
+
+### Les gestes à jouer
+
+1. **Ouvre l'éditeur, touche l'écran** : un point de fuite apparaît, les fuyantes
+   avec. Touche ailleurs : un deuxième, et **l'horizon** se tend entre les deux.
+   Un troisième : c'est le point vertical, il vit hors de l'horizon.
+2. **Pose un point près du bord, puis regarde loin de lui** : les fuyantes
+   doivent rester lisibles sans jamais s'entasser. Zoome et dézoome : un faisceau
+   radial ne change pas avec le zoom, la densité doit donc rester **identique**.
+3. **Glisse un nœud** : tout le faisceau suit. **Retire** un point : il disparaît
+   avec ses rayons.
+4. **Un quatrième tap** : refusé, et le refus se **dit** (trois au maximum).
+5. **Ferme l'éditeur** : les nœuds disparaissent, les fuyantes restent, et un
+   posé sur l'ancien nœud **dessine** au lieu de déplacer le point.
+6. **Tourne le canevas** : le faisceau suit la rotation.
+7. **Exporte** : aucune fuyante dans l'image.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+17. **Densité angulaire BINAIRE, pas décimale.** Subdiviser un éventail, c'est
+    glisser un rayon entre deux : le facteur naturel est 2. Et il y a mieux que
+    « naturel » — comme le rapport de la bande lisible (2) est ÉGAL au rapport de
+    subdivision (2), le fondu du niveau fin atteint 1 pile au moment où il devient
+    le niveau principal : **le franchissement est continu en alpha comme en
+    ensemble**. C'est précisément ce que la règle de décades de la grille ne peut
+    pas offrir (réserve n°1 de la 8.3) — et ça indique la sortie si son pop te
+    gêne : passer la grille en ×2.
+    ⚠️ **Cette phrase a été FAUSSE pendant une passe, et la garde l'a démontrée
+    par une identité** : mon seuil de fondu exigeait un espacement supérieur à
+    48 px alors que le calcul le place toujours dans (24 ; 48]. Le niveau fin ne
+    pouvait donc JAMAIS s'allumer — 2 000 000 d'échantillons à alpha 0 — et au
+    franchissement les rayons doublaient d'un coup à pleine opacité, très
+    exactement le pop que j'affirmais ne pas avoir. Seuil corrigé à 12 (la
+    moitié, comme la grille) ; la continuité est maintenant MESURÉE.
+18. **Le point à l'infini est une BRANCHE, pas un accident.** Au-delà d'une
+    distance où l'éventail ne se distingue plus d'un peigne, les rayons
+    deviennent des parallèles par le même code que les familles de la grille.
+    Le calcul général resterait exact bien au-delà — c'est la sémantique qu'on
+    rend visible, et le banc l'exerce (sinon ce serait un chemin mort).
+19. **L'horizon se DÉDUIT, il ne se règle pas.** Un point : l'horizontale qui le
+    porte. Deux ou trois : la droite qui joint les deux premiers. Procreate laisse
+    glisser la ligne d'horizon elle-même ; je ne l'ai pas fait — un horizon qui
+    contredirait ses points de fuite serait une figure fausse.
+20. **Retirer un point se fait au bouton, en un clic**, sur le point sélectionné
+    (pas de confirmation en deux temps : reposer un point coûte un tap).
+21. **La sélection n'est pas persistée.** C'est une intention d'édition, pas une
+    propriété du dessin : rouvrir un document avec un point présélectionné serait
+    un état sans cause.
+
+### Ce que le banc a mesuré
+
+- **LA CONVERGENCE, prouvée sur les PIXELS** — la grandeur qui sépare une
+  perspective d'un éventail quelconque. On relève les rayons sur deux lignes de
+  balayage éloignées, et pour chacun on prédit sa position sur la seconde **en
+  passant par le point de fuite**. Sur quatre positions de point (à gauche, à
+  droite, en bas, en diagonale, toutes HORS écran) : **27/27, 15/15, 37/37 et
+  7/7 convergent, zéro raté**, écart maximal **0,28 à 0,39 px**.
+- **L'HORIZON** : à un point, le pic mesuré à sa position porte une masse d'encre
+  de **3 444 contre 210** pour un rayon ordinaire (il porte l'horizon ET le rayon
+  d'angle nul). À deux points, il est trouvé sur **deux colonnes** aux positions
+  prédites (319,8 pour 320 attendu ; 389,2 pour 390) — donc à la bonne pente.
+- **Le point à l'infini** : la branche est **prise** (régime lu : `parallele`) et
+  les 29 rayons ont un écart angulaire de **0,0000°**.
+- **Densité bornée** : **29 rayons à tous les zooms** de ×0,001 à ×10⁹ — un
+  faisceau radial est invariant par zoom, et le code le reflète au lieu de le
+  subir.
+- **Édition** : le tap pose sans jamais créer de trait (0 trait sur les trois
+  poses) ; le glissement suit au pixel (580, 260 demandés, 580, 260 obtenus) ; la
+  suppression vide le faisceau (0 point, 0 ligne).
+- **Canevas tourné 15°** : 24 rayons convergent, zéro raté, écart max 0,5 px.
+- **Rebasage** : l'écart entre le point de fuite et l'encre est **invariant**
+  (−892, −292 avant et après). Contre-preuve (`shiftGuides` neutralisé) : il part
+  à **9 × 10¹¹** et le point s'en va à 1,08 × 10¹² px de l'écran.
+- **LE FRANCHISSEMENT DE k, au pixel** (le défaut ci-dessus une fois corrigé) :
+  de part et d'autre du seuil (distances 732 et 735 px), la colonne d'écran rend
+  **les 21 mêmes pics**, décalés d'au plus 1,07 px, avec un rapport de masse
+  d'encre de 1,20 au pire. Le nombre de rayons émis passe de 84 à 82 — il ne
+  double plus. TÉMOIN : deux distances éloignées donnent 11,34 px et 5,87× sur la
+  même sonde, qui sait donc voir une différence quand il y en a une.
+- **Un seuil de VISIBILITÉ** : un niveau dont l'alpha PEINT tombe sous 1/255
+  n'est plus tracé. Sans lui, juste après le franchissement, le niveau fin
+  repartait à alpha 0,0017 et DOUBLAIT le nombre de rayons (84 → 164) pour une
+  image identique. Le résidu du seuil est nommé plutôt qu'enjolivé : il coupe au
+  plus **un niveau sur 255** (0,39 %), pas « l'invisible » — l'invisibilité
+  stricte commencerait à 0,5/255, et y descendre paierait deux fois plus de
+  rayons pour au mieux un niveau de gris.
+- **La re-mesure de la garde, plus forte que la mienne** : au palier k = 3 → 4 en
+  tour complet, **384 rayons de part et d'autre** et un alpha peint de
+  **0,55000 identique** — pas seulement continu, ÉGAL. La réapparition du niveau
+  fin se fait par 384 rayons entrant chacun à **1,000 niveau 8 bits pile**. Et
+  comme le seuil porte sur l'alpha PEINT, un guide à faible opacité voit son
+  niveau fin réapparaître plus tard : c'est le comportement juste, et il est dit.
+- **Coût, et le lot de `stroke()`** — mesuré sur le cas NOMINAL du geste, un
+  point de fuite DANS le viewport (celui que le tap produit) :
+
+  | cas | rayons | avant le lot | après le lot |
+  |---|---|---|---|
+  | 1 point au centre | 25 | 0,1 / 0,1 ms | 0,0 / 0,1 ms |
+  | 1 point près d'un coin | 193 | 0,1 / 0,3 ms | 0,0 / 0,2 ms |
+  | 3 points dedans | 481 | **0,4 / 0,6 ms** | **0,1 / 0,2 ms** |
+  | 3 points mêlés | 386 | 0,3 / 0,4 ms | 0,1 / 0,2 ms |
+
+  (médiane / pire, redessins forcés). Le rendu est identique dans les quatre cas
+  — même nombre de pixels encrés sur une rangée témoin — donc le lot ne remplit
+  AUCUN secteur, malgré des rayons concourants.
+- **Persistance additive** : les documents 8.1 (sans `v`), 8.2 (v:2) et 8.3 (v:3)
+  s'ouvrent tous complets et **en silence** ; l'aller-retour 8.4 est exact ; la
+  garde nomme toujours un champ manquant dans un enregistrement qui se dit de la
+  version courante.
+- **Non-régression** : neutre bit-identique dans les 3 modes.
+
+### Réserves dites franchement
+
+1. **QUATRE sondes fausses avant la bonne, toutes de moi.** La quatrième est la
+   plus instructive : après le correctif du fondu, une position sur quatre
+   montrait « 9 rayons qui ne convergent pas ». Ce n'était pas la géométrie —
+   mon détecteur de pics coupait à alpha 20, et le niveau fin y était peint à
+   **22/255**. Il le captait donc de façon instable d'une rangée à l'autre, et
+   chaque capture manquée se lisait comme un écart d'exactement un pas (≈ 12 px).
+   Seuil de détection remonté à 60, au-dessus du niveau fin : **37 rayons sur 37
+   convergent, zéro raté**, écart max 0,39 px. Une sonde dont le seuil tombe sur
+   la grandeur qu'elle mesure ne mesure rien.
+2. **Trois autres sondes fausses avant la bonne.** (a) J'ai d'abord lu
+   les rayons sur des **rangées horizontales** alors qu'un point de fuite latéral
+   produit des fuyantes quasi horizontales : la sonde les prenait en biais et n'en
+   voyait que 2 sur 40. Corrigé en choisissant l'axe de balayage
+   **perpendiculaire** au faisceau. (b) J'ai mesuré la convergence avec **trois**
+   points posés : les trois faisceaux se mêlent, aucun rayon n'est attribuable, et
+   les « 47 ratés » étaient les rayons des autres points. Corrigé en mesurant un
+   point à la fois. (c) J'ai cherché l'horizon comme « le pic le plus large » au
+   milieu de l'écran, là où les rayons fusionnent en taches de 17 px : le plus
+   large était un paquet de rayons. Corrigé en le mesurant là où il est seul de
+   son espèce.
+3. **L'horizon ne se déplace pas indépendamment** (arbitrage n°19) : si tu veux
+   le bouger, tu bouges les points de fuite.
+4. **Pas de snap** : c'est la 8.5.
+5. **Aucun test au STYLET réel**, comme tout le reste de la vague : le tap de
+   pose est joué en événements synthétiques. Et rien n'a été essayé au TACTILE :
+   poser un point de fuite du doigt pendant qu'un autre doigt navigue est un cas
+   que je n'ai pas exercé.
+6. **Coordonnées non finies** : un point de fuite dont la projection écran
+   partirait à l'infini (coordonnées monde absurdes) tombe dans la branche du
+   point à l'infini et n'y trace qu'une seule ligne. C'est inoffensif et borné,
+   mais ce n'est pas un cas que le relecteur devine — il est écrit ici.

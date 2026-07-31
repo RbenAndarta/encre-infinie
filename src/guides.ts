@@ -68,7 +68,7 @@ import { onPopoverChange, togglePopover } from './tools'
  * quadrillage de carnet à points) : mêmes réglages, mêmes décades, un point aux
  * intersections au lieu des lignes.
  */
-export type GuideMode = 'aucun' | 'symetrie' | 'grille' | 'iso' | 'points'
+export type GuideMode = 'aucun' | 'symetrie' | 'grille' | 'iso' | 'points' | 'perspective'
 /**
  * Les quatre modes de Procreate (handbook `drawing-guides.md` §6), avec leur
  * nombre de copies : V et H en font 2, Quadrant 4, Radial 8.
@@ -129,7 +129,30 @@ export interface EtatGuides {
    * la densité à l'écran — laquelle est tenue constante par la règle de décades.
    */
   pas: number
+  /**
+   * POINTS DE FUITE (8.4), de zéro à trois — le maximum du handbook, qui donne
+   * la perspective à 1, 2 ou 3 points.
+   *
+   * Ce sont des LIEUX, en coordonnées monde : deuxième famille de détenteurs de
+   * coordonnées du module après l'ancre, et donc deuxième chose que
+   * `shiftGuides` doit décaler. Un point de fuite oublié par le rebasage
+   * enverrait tout le faisceau à 10¹² px de son dessin, sans un mot.
+   *
+   * Le TABLEAU est copié à chaque frontière (lecture d'état, enregistrement,
+   * usine) : partagé par référence, un document en modifierait un autre, et
+   * `Object.assign(etat, USINE)` rendrait l'usine mutable pour toute la session.
+   */
+  pf: PointFuite[]
 }
+
+/** Un point de fuite, en coordonnées MONDE. */
+export interface PointFuite {
+  x: number
+  y: number
+}
+
+/** Le maximum du handbook : « Maximum : 3 points → perspective 1, 2 ou 3 points ». */
+const PF_MAX = 3
 
 /**
  * L'USINE, et elle est `Required` : un champ ajouté au type sans être listé ici
@@ -153,6 +176,9 @@ const USINE: Required<EtatGuides> = {
   // lisible de la regle de decades. Le reglage choisit la graduation ; la
   // densite affichee, elle, ne depend jamais de lui.
   pas: 100,
+  // Tableau VIDE, et recréé à chaque remise à l usine : partagé par référence,
+  // il ferait de l usine un état mutable pour toute la session.
+  pf: [],
 }
 
 /** Bornes EXPORTÉES (règle UX de Reda : les réglages se lisent au modèle, pas
@@ -195,6 +221,12 @@ let geste: { pid: number; fin: () => void } | null = null
 /** Ce que le nœud vert a saisi : l'écart entre l'angle de l'axe et celui du
  * pointeur au posé. Sans lui, l'axe SAUTE sous le doigt au premier pixel. */
 let prise: { quoi: 'position' | 'rotation'; ax: number; ay: number; base: number } | null = null
+/**
+ * Point de fuite SÉLECTIONNÉ (index dans `etat.pf`, −1 = aucun). État d'ÉCRAN,
+ * jamais persisté : c'est une intention d'édition, pas une propriété du dessin —
+ * la rouvrir avec un point présélectionné serait un état sans cause.
+ */
+let pfSelection = -1
 
 export interface GuideHote {
   gesteActif(): boolean
@@ -208,7 +240,10 @@ export interface GuideHote {
 // ─────────────────────────────── lecture d'état ──────────────────────────────
 
 export function etatGuides(): EtatGuides {
-  return { ...etat }
+  // Copie PROFONDE : le tableau de points de fuite ne doit jamais sortir par
+  // référence, sinon l appelant (persistance, .encre, banc) tiendrait un fil
+  // sur l état vivant du module.
+  return { ...etat, pf: etat.pf.map((q) => ({ ...q })) }
 }
 
 /** Le guide est-il allumé ? Une comparaison — c'est le court-circuit que tous
@@ -244,7 +279,9 @@ const borner = (v: number, min: number, max: number): number => (v < min ? min :
  */
 const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K] | null } = {
   mode: (v) =>
-    v === 'aucun' || v === 'symetrie' || v === 'grille' || v === 'iso' || v === 'points' ? v : null,
+    v === 'aucun' || v === 'symetrie' || v === 'grille' || v === 'iso' || v === 'points' || v === 'perspective'
+      ? v
+      : null,
   sym: (v) => (v === 'v' || v === 'h' || v === 'quadrant' || v === 'radial' ? v : null),
   rotational: (v) => (typeof v === 'boolean' ? v : null),
   // Les coordonnées ne se remplacent PAS par une usine silencieuse : « 0 » est
@@ -260,6 +297,21 @@ const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K]
   epaisseur: (v) =>
     estNombre(v) ? borner(v, GUIDES_BORNES.epaisseur.min, GUIDES_BORNES.epaisseur.max) : null,
   pas: (v) => (estNombre(v) && v > 0 ? borner(v, GUIDES_BORNES.pas.min, GUIDES_BORNES.pas.max) : null),
+  // Une coordonnée non finie ne se remplace PAS par une usine : un faux lieu est
+  // pire qu un point absent (doctrine des repères). Le point est ÉCARTÉ, les
+  // autres restent, et le nombre est plafonné au maximum du handbook.
+  pf: (v) => {
+    if (!Array.isArray(v)) return null
+    const sortie: PointFuite[] = []
+    for (const e of v) {
+      const o = e as Record<string, unknown> | null
+      if (o === null || typeof o !== 'object') continue
+      if (!estNombre(o.x) || !estNombre(o.y)) continue
+      sortie.push({ x: o.x, y: o.y })
+      if (sortie.length === PF_MAX) break
+    }
+    return sortie
+  },
 }
 
 /**
@@ -273,7 +325,7 @@ const VALIDE: { [K in keyof Required<EtatGuides>]: (v: unknown) => EtatGuides[K]
  * être assez récent pour le porter. C'est le motif du `v:` de `SavedStroke`,
  * appliqué à une famille de réglages.
  */
-const SCHEMA = 3
+const SCHEMA = 4
 const DEPUIS: { [K in keyof Required<EtatGuides>]: number } = {
   mode: 1,
   sym: 1,
@@ -285,13 +337,14 @@ const DEPUIS: { [K in keyof Required<EtatGuides>]: number } = {
   opacite: 1,
   epaisseur: 1,
   pas: 3,
+  pf: 4,
 }
 
 /** Ce qui part sur le DISQUE et dans le `.encre` : l'état, plus sa version. Le
  * modèle en mémoire ne porte pas de `v` — une version n'est pas un réglage. */
 export function guidesEnregistrement(): (EtatGuides & { v: number }) | undefined {
   if (etat.mode === 'aucun') return undefined
-  return { v: SCHEMA, ...etat }
+  return { v: SCHEMA, ...etat, pf: etat.pf.map((q) => ({ ...q })) }
 }
 
 /**
@@ -308,6 +361,11 @@ export function guidesEnregistrement(): (EtatGuides & { v: number }) | undefined
 export function chargerGuides(brut: unknown): string[] {
   const av: string[] = []
   Object.assign(etat, USINE)
+  etat.pf = [] // jamais le tableau de l usine lui-même (cf. `pf` dans USINE)
+  // La SÉLECTION part avec les points : `oublierGuides` le fait déjà, et la même
+  // phrase vaut ici — les deux moitiés du chargement doivent le faire, sinon un
+  // document rouvert désignerait un point qui n existe plus.
+  pfSelection = -1
   memo = null
   if (brut === null || brut === undefined) return av
   if (typeof brut !== 'object') {
@@ -350,6 +408,12 @@ export function chargerGuides(brut: unknown): string[] {
 export function shiftGuides(dx: number, dy: number): void {
   etat.x -= dx
   etat.y -= dy
+  // LES POINTS DE FUITE AUSSI (8.4) : ce sont des lieux, exactement comme
+  // l ancre. Les oublier ici enverrait le faisceau à 10¹² px du dessin.
+  for (const q of etat.pf) {
+    q.x -= dx
+    q.y -= dy
+  }
   memo = null
   // Le référentiel persisté a changé : l'axe doit être réécrit, comme les traits
   // le sont juste à côté. Rien à enregistrer quand aucun guide n'existe.
@@ -364,6 +428,8 @@ export function shiftGuides(dx: number, dy: number): void {
 export function oublierGuides(): void {
   finGeste()
   Object.assign(etat, USINE)
+  etat.pf = []
+  pfSelection = -1
   memo = null
   gfx.clear()
   majPanneau()
@@ -388,6 +454,11 @@ function angleAxe(): number {
  * Un predicat unique plutot que trois comparaisons eparses (leçon n°66). */
 export function estGrille(): boolean {
   return etat.mode === 'grille' || etat.mode === 'iso' || etat.mode === 'points'
+}
+
+/** La perspective n'a ni pas ni familles : elle a des POINTS. */
+export function estPerspective(): boolean {
+  return etat.mode === 'perspective'
 }
 
 function nbAxes(): number {
@@ -768,6 +839,205 @@ function grillePoints(sx: number, sy: number, ang: number, sp: number, vw: numbe
   return n
 }
 
+// ──────────────────────── la PERSPECTIVE (8.4) ───────────────────────────────
+
+/**
+ * Le faisceau d'un point de fuite, et pourquoi il n'est pas une boucle sur 360
+ * rayons.
+ *
+ * ─────────────────────────── LA BORNE EST DANS L'EXPRESSION ─────────────────
+ *
+ * Un point de fuite est presque toujours HORS de l'écran, souvent très loin.
+ * Tracer un éventail complet reviendrait à calculer des centaines de rayons pour
+ * n'en montrer que quelques-uns. On fait donc comme `familleLignes` : on déduit
+ * du viewport l'intervalle ANGULAIRE utile — le plus petit arc qui contient les
+ * quatre coins vus depuis le point — et on n'itère que sur les indices dedans.
+ * Le nombre de rayons émis est ainsi borné par la GÉOMÉTRIE, pas par un plafond.
+ *
+ * ─────────────────────── LA DENSITÉ : UNE FAMILLE BINAIRE ───────────────────
+ *
+ * Le pas angulaire vaut `Δ₀ / 2^k` (Δ₀ = un tour / 24). `k` est choisi pour que
+ * l'écartement des rayons À LA DISTANCE DE RÉFÉRENCE — celle du centre du
+ * viewport au point de fuite — reste dans `[24, 48)` px.
+ *
+ * Une famille BINAIRE et non décimale, et c'est un choix argumenté (arbitrage
+ * n°17) : subdiviser un éventail, c'est glisser un rayon entre deux, donc ×2 ;
+ * et surtout le rapport de la bande (2) devient ÉGAL au rapport de la
+ * subdivision (2), si bien que le fondu du niveau fin atteint 1 pile au moment
+ * où il devient le niveau principal. Le franchissement est alors continu **en
+ * alpha comme en ensemble** — ce que la règle de décades de la 8.3 ne peut pas
+ * offrir (réserve n°1 de la 8.3 : son alpha saute de 0,6 à 1,0).
+ *
+ * ─────────────────────────── LE POINT À L'INFINI ────────────────────────────
+ *
+ * Au-delà d'une distance où l'éventail ne se distingue plus d'un peigne, les
+ * rayons DEVIENNENT des parallèles, et c'est traité explicitement : on rend la
+ * main à `familleLignes` avec le pas perpendiculaire que la règle vient de
+ * choisir. Ce n'est pas un garde numérique — le calcul général reste exact bien
+ * au-delà — c'est la sémantique du plan (« point à l'infini ») rendue visible et
+ * exerçable au banc.
+ */
+const PF_PAS0 = (2 * Math.PI) / 24
+const PF_ESPACE_MIN = 24
+/** Seuil du fondu : la MOITIÉ de l espacement minimal, comme le FONDU_MIN de la
+ * grille — même rapport 2 entre le seuil bas et le seuil haut. */
+const PF_FONDU_MIN = PF_ESPACE_MIN / 2
+const PF_INFINI = 1e7
+
+/**
+ * Le plus petit arc contenant les quatre coins du viewport vus depuis (px, py),
+ * écrit dans `arcPF`.
+ *
+ * Rend VRAI quand cet arc existe — c'est-à-dire quand le point est HORS du
+ * viewport. Rend FAUX quand il est DEDANS : l'éventail fait alors le tour
+ * complet et il n'y a pas d'arc à calculer. C'est un cas, pas une exception.
+ */
+const arcPF = [0, 0]
+
+function arcViewport(px: number, py: number, w: number, h: number): boolean {
+  if (px >= 0 && px <= w && py >= 0 && py <= h) return false
+  // Quatre angles, puis le plus grand TROU : l'arc utile en est le complément.
+  // Vu d'un point extérieur, un rectangle sous-tend toujours moins d'un demi-
+  // tour, donc ce complément est bien le plus petit arc qui les contient.
+  const a = [
+    Math.atan2(0 - py, 0 - px),
+    Math.atan2(0 - py, w - px),
+    Math.atan2(h - py, 0 - px),
+    Math.atan2(h - py, w - px),
+  ].sort((u, v) => u - v)
+  let trou = a[0]! + 2 * Math.PI - a[3]!
+  let debut = a[3]!
+  for (let i = 1; i < 4; i++) {
+    const t = a[i]! - a[i - 1]!
+    if (t > trou) {
+      trou = t
+      debut = a[i - 1]!
+    }
+  }
+  arcPF[0] = debut + trou
+  arcPF[1] = debut + 2 * Math.PI
+  return true
+}
+
+/** Trace le faisceau d'UN point de fuite. Rend le nombre de rayons émis. */
+function faisceau(px: number, py: number, w: number, h: number): number {
+  const dRef = Math.hypot(w / 2 - px, h / 2 - py)
+  // `k ≥ 0` : le pas ne devient jamais plus GROSSIER que l'éventail de base —
+  // quand le point est à l'écran, la figure est invariante par zoom (un faisceau
+  // radial l'est), donc il n'y a rien à adapter et 24 rayons suffisent.
+  const brut = dRef * PF_PAS0
+  const k = brut > PF_ESPACE_MIN * 2 ? Math.ceil(Math.log2(brut / (PF_ESPACE_MIN * 2))) : 0
+  const pas = PF_PAS0 / Math.pow(2, k)
+  const espace = dRef * pas
+  /**
+   * FONDU DU NIVEAU FIN, et le seuil est `PF_ESPACE_MIN / 2`, pas
+   * `PF_ESPACE_MIN`.
+   *
+   * Écrit d'abord avec le mauvais seuil, ce fondu ne pouvait JAMAIS s'allumer, et
+   * c'est une identité — pas un cas rare : le `ceil` place `espace` dans
+   * `(24, 48]`, donc `espace / 2` dans `(12, 24]`, donc toujours `≤ 24`. Le
+   * niveau fin était mort, la branche `impairsSeuls` avec lui, et au
+   * franchissement de `k` les rayons doublaient d'un coup à pleine opacité —
+   * exactement le pop que l'arbitrage n°17 prétendait ne pas avoir.
+   *
+   * Avec 12, l'identité travaille dans l'autre sens : `espace / 2 ∈ (12, 24]`
+   * balaie tout le fondu, vaut 1 juste avant le franchissement (espace = 48) et
+   * repart de 0 juste après (espace = 24). L'ensemble des rayons ET leurs alphas
+   * sont alors identiques de part et d'autre — la continuité annoncée, cette
+   * fois vraie.
+   */
+  const alphaFin =
+    espace / 2 <= PF_FONDU_MIN
+      ? 0
+      : Math.min(1, (espace / 2 - PF_FONDU_MIN) / (PF_ESPACE_MIN - PF_FONDU_MIN))
+
+  // POINT À L'INFINI : les rayons sont des parallèles, et on le dit au lieu de
+  // le subir. Direction = celle du point vers le centre de la vue.
+  if (dRef > PF_INFINI) {
+    guidesStats.pfRegime = 'parallele'
+    const ang = Math.atan2(h / 2 - py, w / 2 - px)
+    couleurCourante = Number.parseInt(etat.couleur.slice(1), 16)
+    alphaCourant = etat.opacite
+    return familleLignes(w / 2, h / 2, ang, Math.max(PF_ESPACE_MIN, espace), w, h)
+  }
+
+  guidesStats.pfRegime = 'faisceau'
+  // `arcRestreint` : le point est HORS du viewport, donc l éventail se limite à
+  // un arc. Faux = il est DEDANS, et on fait le tour complet (le dernier rayon
+  // s arrête juste avant 2π pour ne pas doubler celui de 0).
+  const arcRestreint = arcViewport(px, py, w, h)
+  const a0 = arcRestreint ? arcPF[0]! : 0
+  const a1 = arcRestreint ? arcPF[1]! : 2 * Math.PI - pas / 2
+  let n = 0
+  // La couleur est HISSÉE : la reparser à chaque rayon, c'est un `slice` et un
+  // `parseInt` par ligne dessinée, pour une valeur constante sur tout l'appel.
+  const couleur = Number.parseInt(etat.couleur.slice(1), 16)
+  const trace = (unPas: number, alpha: number, impairsSeuls: boolean): void => {
+    /**
+     * SEUIL DE VISIBILITÉ, sur l'alpha PEINT (opacité du guide comprise).
+     *
+     * Ce qu'il coupe est borné par UN niveau sur 255 — 0,39 %, le plus petit
+     * écart que le tampon 8 bits sache représenter. Ce n'est donc pas
+     * « invisible par définition » : avec l'arrondi au plus proche, la stricte
+     * invisibilité commencerait à 0,5/255, et descendre là paierait deux fois
+     * plus de rayons pour au mieux un niveau de gris. Le choix est fait, son
+     * résidu est nommé.
+     *
+     * Ce qu'il évite, lui, n'est pas borné : au franchissement de `k` le niveau
+     * fin repart à alpha 0,0017 et DOUBLAIT le nombre de rayons émis (84 → 164)
+     * pour une image identique. Avec ce seuil, le compte est continu (84 → 82).
+     */
+    if (alpha < 1 / 255) return
+    const j0 = Math.ceil(a0 / unPas)
+    const j1 = Math.floor(a1 / unPas)
+    let m = 0
+    for (let j = j0; j <= j1; j++) {
+      // Les rayons du niveau fin qui coïncident avec le niveau principal sont
+      // sautés : les tracer deux fois les rendrait plus sombres que les autres.
+      if (impairsSeuls && j % 2 === 0) continue
+      const ang = j * unPas
+      if (!clipViewport(px, py, Math.cos(ang), Math.sin(ang), w, h)) continue
+      gfx.moveTo(segClip[0]!, segClip[1]!).lineTo(segClip[2]!, segClip[3]!)
+      m++
+    }
+    // UN SEUL `stroke()` par niveau : alpha et couleur y sont constants, et le
+    // lot est le motif que `familleLignes` a mesuré 165 lignes plus haut (2× en
+    // médiane, 4× au pire). Le rendu du lot est vérifié au banc et pas supposé —
+    // des rayons CONCOURANTS refermeraient des secteurs s'il remplissait.
+    if (m > 0) gfx.stroke({ color: couleur, width: etat.epaisseur, alpha })
+    n += m
+  }
+  trace(pas / 2, etat.opacite * alphaFin, true)
+  trace(pas, etat.opacite, false)
+  return n
+}
+
+/** LA LIGNE D'HORIZON. Un point : l'horizontale qui le porte (le point de fuite
+ * d'une perspective à 1 point EST sur l'horizon). Deux ou trois : la droite des
+ * DEUX PREMIERS — le troisième est le point vertical, il vit hors de l'horizon
+ * et c'est ce qui fait la perspective à 3 points. */
+function horizon(cam: Camera, w: number, h: number): boolean {
+  if (etat.pf.length === 0) return false
+  const x0 = cam.worldToScreenX(etat.pf[0]!.x, etat.pf[0]!.y)
+  const y0 = cam.worldToScreenY(etat.pf[0]!.x, etat.pf[0]!.y)
+  let ang: number
+  if (etat.pf.length === 1) {
+    ang = etat.angle + cam.angle
+  } else {
+    const x1 = cam.worldToScreenX(etat.pf[1]!.x, etat.pf[1]!.y)
+    const y1 = cam.worldToScreenY(etat.pf[1]!.x, etat.pf[1]!.y)
+    ang = Math.atan2(y1 - y0, x1 - x0)
+  }
+  if (!clipViewport(x0, y0, Math.cos(ang), Math.sin(ang), w, h)) return false
+  gfx
+    .moveTo(segClip[0]!, segClip[1]!)
+    .lineTo(segClip[2]!, segClip[3]!)
+    // L'horizon est la STRUCTURE de la scène, pas un rayon parmi d'autres : il
+    // se lit plus franc (épaisseur ×1,6) pour qu'on le distingue du faisceau.
+    .stroke({ color: Number.parseInt(etat.couleur.slice(1), 16), width: etat.epaisseur * 1.6, alpha: etat.opacite })
+  return true
+}
+
 // ─────────────────────────────── l'overlay ───────────────────────────────────
 
 /**
@@ -783,6 +1053,11 @@ let memo: {
   /** Le toggle est dans la clef parce qu il change les NŒUDS et rien d autre au
    * trace ; l oublier figerait un panneau juste et un overlay périmé (n°51). */
   rotational: boolean
+  /** Les points de fuite entrent dans la clef par leur EMPREINTE : déplacer un
+   * point doit redessiner, et le tableau étant muté en place, son identité ne
+   * dirait rien. */
+  pf: string
+  pfSel: number
   /** Le PAS entre dans la clef : sans lui, changer la taille de grille ne
    * redessinerait rien tant que la camera ne bouge pas (leçon n°51). */
   pas: number
@@ -801,10 +1076,31 @@ let memo: {
   vh: number
 } | null = null
 
+/**
+ * Empreinte des points de fuite pour le mémo : leur nombre et leurs coordonnées.
+ * Une chaîne plutôt qu'une comparaison membre à membre — le tableau est MUTÉ EN
+ * PLACE par le glissement d'un nœud, donc son identité ne dit rien (leçon n°51 :
+ * un mémo doit connaître tout ce dont son sujet dépend).
+ */
+function empreintePF(): string {
+  if (etat.pf.length === 0) return ''
+  let out = ''
+  for (const q of etat.pf) out += `${q.x},${q.y};`
+  return out
+}
+
 /** Combien de fois la géométrie de l'overlay a été RECONSTRUITE, et ce que la
  * dernière a coûté — l'instrument qui répond à « le mémo tient-il ? », sur le
  * modèle de `frontiereStats` (T8/T9 de la vague 6). */
-export const guidesStats = { rebuilds: 0, dernierMs: 0, pireMs: 0, lignes: 0 }
+export const guidesStats = {
+  rebuilds: 0,
+  dernierMs: 0,
+  pireMs: 0,
+  lignes: 0,
+  /** Régime du DERNIER faisceau tracé : 'faisceau' (rayons convergents) ou
+   * 'parallele' (point à l'infini). Vide hors perspective. */
+  pfRegime: '',
+}
 
 /**
  * Trace l'axe pour la frame courante. Appelée à CHAQUE frame par le ticker (le
@@ -826,6 +1122,8 @@ export function dessinerGuides(cam: Camera): void {
     m.sym === etat.sym &&
     m.rotational === etat.rotational &&
     m.pas === etat.pas &&
+    m.pf === empreintePF() &&
+    m.pfSel === pfSelection &&
     m.x === etat.x &&
     m.y === etat.y &&
     m.angle === etat.angle &&
@@ -845,6 +1143,7 @@ export function dessinerGuides(cam: Camera): void {
   const t0 = performance.now()
   gfx.clear()
   guidesStats.lignes = 0
+  guidesStats.pfRegime = ''
   const couleur = Number.parseInt(etat.couleur.slice(1), 16)
   const [sx, sy] = centreEcran(cam)
   const dirs = directionsAxes()
@@ -862,6 +1161,32 @@ export function dessinerGuides(cam: Camera): void {
     }
     if (guidesStats.lignes > 0) {
       gfx.stroke({ color: couleur, width: etat.epaisseur, alpha: etat.opacite })
+    }
+  } else if (etat.mode === 'perspective') {
+    // PERSPECTIVE (8.4) : un faisceau par point de fuite, plus l'horizon. Aucun
+    // point posé = aucune ligne, et le panneau le DIT (un mode qui ne montre
+    // rien sans expliquer pourquoi est un bouton mort, leçon n°64).
+    for (const q of etat.pf) {
+      guidesStats.lignes += faisceau(
+        cam.worldToScreenX(q.x, q.y),
+        cam.worldToScreenY(q.x, q.y),
+        cam.viewW,
+        cam.viewH,
+      )
+    }
+    if (horizon(cam, cam.viewW, cam.viewH)) guidesStats.lignes++
+    if (panneauOuvert) {
+      // Les NŒUDS des points de fuite : bleus comme tout ce qui se déplace (la
+      // grammaire 3E), le sélectionné cerclé plus large.
+      for (let i = 0; i < etat.pf.length; i++) {
+        const qx = cam.worldToScreenX(etat.pf[i]!.x, etat.pf[i]!.y)
+        const qy = cam.worldToScreenY(etat.pf[i]!.x, etat.pf[i]!.y)
+        if (qx < -40 || qy < -40 || qx > cam.viewW + 40 || qy > cam.viewH + 40) continue
+        gfx
+          .circle(qx, qy, i === pfSelection ? 8 : 6)
+          .fill({ color: 0x2662d9 })
+          .stroke({ color: 0xffffff, width: i === pfSelection ? 2.5 : 1.5 })
+      }
     }
   } else {
     /**
@@ -914,6 +1239,8 @@ export function dessinerGuides(cam: Camera): void {
     sym: etat.sym,
     rotational: etat.rotational,
     pas: etat.pas,
+    pf: empreintePF(),
+    pfSel: pfSelection,
     x: etat.x,
     y: etat.y,
     angle: etat.angle,
@@ -998,6 +1325,42 @@ function clipViewport(sx: number, sy: number, ux: number, uy: number, w: number,
  */
 export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
   if (!panneauOuvert || etat.mode === 'aucun' || geste !== null) return false
+  /**
+   * PERSPECTIVE (8.4) — la seule NOUVEAUTÉ de grammaire de la vague : **taper
+   * pose un point de fuite**. C'est le geste du handbook (« taper n'importe où
+   * sur l'écran = créer un point de fuite »), et comme il ne ressemble à aucun
+   * autre geste du projet, le panneau l'annonce en toutes lettres.
+   *
+   * Il reste enfermé dans la même garantie que les nœuds : écran d'édition
+   * OUVERT, sinon cette fonction est déjà sortie deux lignes plus haut. Un guide
+   * de perspective simplement allumé ne peut donc pas voler un posé de pinceau.
+   */
+  if (etat.mode === 'perspective') {
+    for (let i = 0; i < etat.pf.length; i++) {
+      const qx = cam.worldToScreenX(etat.pf[i]!.x, etat.pf[i]!.y)
+      const qy = cam.worldToScreenY(etat.pf[i]!.x, etat.pf[i]!.y)
+      if (Math.hypot(e.clientX - qx, e.clientY - qy) <= PRISE) {
+        pfSelection = i
+        majPanneau()
+        demarrerPF(e, i, cam)
+        return true
+      }
+    }
+    if (etat.pf.length >= PF_MAX) {
+      // Un refus S'ANNONCE (règle UX de Reda) : sans ce mot, le troisième tap
+      // sans effet passerait pour un bug de visée.
+      hote?.toast(`Trois points de fuite au maximum — retire-en un pour en poser un autre`)
+      return true
+    }
+    const [wx, wy] = cam.screenToWorld(e.clientX, e.clientY)
+    etat.pf.push({ x: wx, y: wy })
+    pfSelection = etat.pf.length - 1
+    memo = null
+    hote?.repeindre()
+    hote?.enregistrer()
+    majPanneau()
+    return true
+  }
   const [sx, sy] = centreEcran(cam)
   // La MÊME direction que celle où l'overlay pose le nœud (première entrée de
   // `directionsAxes`) : deux formules pour un seul point, ce serait un nœud qui
@@ -1065,6 +1428,65 @@ function demarrer(e: PointerEvent, quoi: 'position' | 'rotation', cam: Camera): 
   window.addEventListener('pointerup', relacher)
   window.addEventListener('pointercancel', relacher)
   window.addEventListener('blur', fin)
+}
+
+/**
+ * Glissement d'un POINT DE FUITE. Même motif par geste que le nœud d'axe —
+ * écouteurs posés au posé, retirés à toutes les sorties, filtrés par `pointerId`
+ * — et même règle d'enregistrement : au LÂCHER, jamais par mouvement.
+ */
+function demarrerPF(e: PointerEvent, index: number, cam: Camera): void {
+  const pid = e.pointerId
+  const [mx, my] = cam.screenToWorld(e.clientX, e.clientY)
+  const ax = etat.pf[index]!.x - mx
+  const ay = etat.pf[index]!.y - my
+  prise = { quoi: 'position', ax, ay, base: 0 }
+  const bouger = (ev: PointerEvent): void => {
+    if (ev.pointerId !== pid || prise === null) return
+    const q = etat.pf[index]
+    if (q === undefined) return
+    const [wx, wy] = cam.screenToWorld(ev.clientX, ev.clientY)
+    q.x = wx + ax
+    q.y = wy + ay
+    memo = null
+    hote?.repeindre()
+  }
+  const fin = (): void => {
+    window.removeEventListener('pointermove', bouger)
+    window.removeEventListener('pointerup', relacher)
+    window.removeEventListener('pointercancel', relacher)
+    window.removeEventListener('blur', fin)
+    if (prise !== null) {
+      prise = null
+      hote?.enregistrer()
+      majPanneau()
+    }
+    geste = null
+  }
+  const relacher = (ev: PointerEvent): void => {
+    if (ev.pointerId !== pid) return
+    fin()
+  }
+  geste = { pid, fin }
+  window.addEventListener('pointermove', bouger)
+  window.addEventListener('pointerup', relacher)
+  window.addEventListener('pointercancel', relacher)
+  window.addEventListener('blur', fin)
+}
+
+/** Retire le point de fuite SÉLECTIONNÉ. Pas de confirmation en deux temps :
+ * reposer un point coûte un tap, l'armement serait plus cher que l'erreur. */
+export function retirerPointFuite(): void {
+  if (pfSelection < 0 || pfSelection >= etat.pf.length) {
+    hote?.toast('Aucun point de fuite sélectionné — touche-en un d’abord')
+    return
+  }
+  etat.pf.splice(pfSelection, 1)
+  pfSelection = etat.pf.length > 0 ? Math.min(pfSelection, etat.pf.length - 1) : -1
+  memo = null
+  hote?.repeindre()
+  hote?.enregistrer()
+  majPanneau()
 }
 
 /** Toute sortie de secours du geste de nœud (fermeture du panneau, teardown de
@@ -1213,6 +1635,7 @@ function majPanneau(): void {
   bouton('gd-grille')?.classList.toggle('actif', etat.mode === 'grille')
   bouton('gd-iso')?.classList.toggle('actif', etat.mode === 'iso')
   bouton('gd-points')?.classList.toggle('actif', etat.mode === 'points')
+  bouton('gd-perspective')?.classList.toggle('actif', etat.mode === 'perspective')
   bouton('gd-sym-v')?.classList.toggle('actif', etat.sym === 'v')
   bouton('gd-sym-h')?.classList.toggle('actif', etat.sym === 'h')
   bouton('gd-sym-quadrant')?.classList.toggle('actif', etat.sym === 'quadrant')
@@ -1225,6 +1648,15 @@ function majPanneau(): void {
   if (bloc !== null) bloc.style.display = etat.mode === 'symetrie' ? '' : 'none'
   const grille = document.getElementById('gd-grille-bloc')
   if (grille !== null) grille.style.display = estGrille() ? '' : 'none'
+  const persp = document.getElementById('gd-persp-bloc')
+  if (persp !== null) persp.style.display = estPerspective() ? '' : 'none'
+  const cpt = document.getElementById('gd-pf-compte')
+  if (cpt !== null) {
+    cpt.textContent =
+      etat.pf.length === 0
+        ? 'Aucun point de fuite — touche le canevas pour en poser un.'
+        : `${etat.pf.length} point${etat.pf.length > 1 ? 's' : ''} de fuite${pfSelection >= 0 ? ` · n°${pfSelection + 1} sélectionné` : ''}`
+  }
   const ps = document.getElementById('gd-pas') as HTMLInputElement | null
   if (ps !== null) ps.value = String(etat.pas)
   const reglages = document.getElementById('gd-reglages')
@@ -1244,6 +1676,18 @@ function majPanneau(): void {
 function note(): string {
   if (etat.mode === 'aucun') {
     return 'Aucun guide. La symétrie duplique chaque coup de pinceau — un ⌘Z retire le coup entier.'
+  }
+  if (estPerspective()) {
+    if (etat.pf.length === 0) {
+      return 'PERSPECTIVE — touche le canevas pour poser un point de fuite (3 au maximum). Les rayons convergent vers lui ; la ligne d’horizon se déduit des points posés.'
+    }
+    const quoi =
+      etat.pf.length === 1
+        ? '1 point : les fuyantes convergent, l’horizon passe par lui'
+        : etat.pf.length === 2
+          ? '2 points : l’horizon est la droite qui les joint, les verticales restent parallèles'
+          : '3 points : le troisième est le point vertical, hors de l’horizon'
+    return `PERSPECTIVE, ${quoi}. Touche un nœud pour le déplacer, le canevas pour en poser un de plus. Guide VISUEL seulement — rien ne cale les traits.`
   }
   if (estGrille()) {
     const nom =
@@ -1278,6 +1722,8 @@ export function installGuides(h: GuideHote, centreVue: () => { x: number; y: num
   bouton('gd-grille')?.addEventListener('click', () => setModeGuide('grille', centreVue()))
   bouton('gd-iso')?.addEventListener('click', () => setModeGuide('iso', centreVue()))
   bouton('gd-points')?.addEventListener('click', () => setModeGuide('points', centreVue()))
+  bouton('gd-perspective')?.addEventListener('click', () => setModeGuide('perspective', centreVue()))
+  bouton('gd-pf-retirer')?.addEventListener('click', () => retirerPointFuite())
   const ps = document.getElementById('gd-pas') as HTMLInputElement | null
   ps?.addEventListener('input', () => setPasGuide(Number(ps.value)))
   bouton('gd-sym-v')?.addEventListener('click', () => setSymetrie('v'))
@@ -1333,20 +1779,29 @@ export function guidesLecture(): {
   copies: number
   /** La règle de décades, telle que la frame courante l a appliquée. */
   decade: { pasMonde: number; pasEcran: number; k: number; alphaSub: number } | null
+  pf: PointFuite[]
+  pfSelection: number
   lignes: number
+  pfRegime: string
   axes: number[]
   isometries: Isometrie[]
   overlay: { visible: boolean; rebuilds: number; dernierMs: number; pireMs: number }
 } {
   return {
-    etat: { ...etat },
+    // QUATRIÈME porte de sortie de l'état, et elle doit respecter le même
+    // invariant que les trois autres : le tableau de points de fuite ne sort
+    // JAMAIS par référence, fenêtre de banc comprise.
+    etat: etatGuides(),
     actif: guidesActifs(),
     symetrie: symetrieActive(),
     panneauOuvert,
     gesteNoeud: prise === null ? null : prise.quoi,
     copies: etat.mode === 'symetrie' ? SEGMENTS[etat.sym] : 1,
     decade: estGrille() ? { ...decadeCourante } : null,
+    pf: etat.pf.map((q) => ({ ...q })),
+    pfSelection,
     lignes: guidesStats.lignes,
+    pfRegime: guidesStats.pfRegime,
     axes: [...directionsAxes()],
     isometries: isometriesMonde().map((r) => ({ ...r })),
     overlay: {
@@ -1368,6 +1823,25 @@ export const guidesBanc = {
   opacite: (v: number): void => setOpaciteGuide(v),
   epaisseur: (v: number): void => setEpaisseurGuide(v),
   pas: (v: number): void => setPasGuide(v),
+  /** FENÊTRE DE BANC : pose un point de fuite en MONDE. Le geste réel est le tap
+   * sur le canevas ; ceci sert à le placer à un endroit CHOISI (y compris très
+   * loin, ce qu aucun tap ne peut atteindre) sans dépendre de la vue. */
+  pfPoser: (x: number, y: number): number => {
+    if (etat.pf.length >= PF_MAX) return -1
+    etat.pf.push({ x, y })
+    pfSelection = etat.pf.length - 1
+    memo = null
+    hote?.repeindre()
+    hote?.enregistrer()
+    majPanneau()
+    return pfSelection
+  },
+  pfSelectionner: (i: number): void => {
+    pfSelection = i >= 0 && i < etat.pf.length ? i : -1
+    memo = null
+    majPanneau()
+  },
+  pfRetirer: (): void => retirerPointFuite(),
   reset: (centre?: { x: number; y: number }): void => resetGuide(centre),
   /** FENÊTRE DE BANC : pose l'axe directement, en MONDE. Le geste réel est le
    * nœud bleu ; ceci sert à placer l'axe à un endroit CHOISI pour qu'une sonde

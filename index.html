@@ -2718,6 +2718,24 @@
         <button id="gd-points" title="Points — le quadrillage de carnet à points, aux intersections de la grille">
           Points
         </button>
+        <button id="gd-perspective" title="Perspective — pose jusqu'à 3 points de fuite en touchant le canevas">
+          Perspective
+        </button>
+      </div>
+      <!-- PERSPECTIVE (8.4). Taper pour poser un point est une NOUVEAUTÉ de
+           grammaire dans ce projet : le panneau le dit en toutes lettres, et
+           l'état vide est nommé plutôt que laissé muet. -->
+      <div id="gd-persp-bloc" style="display: none">
+        <p class="sel-rgl-note" id="gd-pf-compte"></p>
+        <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)">
+          ✕ Retirer le point sélectionné
+        </button>
+        <p class="sel-rgl-note">
+          <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
+          un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
+          horizontale par le premier point, puis la droite qui joint les deux
+          premiers.
+        </p>
       </div>
       <div id="gd-grille-bloc" style="display: none">
         <label class="sel-rgl">
