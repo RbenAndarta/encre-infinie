@@ -1,0 +1,1442 @@
+Encre Infinie · Passe design Procreate T9
+1 · Jetons
+2 · Specs
+3 · Maquettes
+4 · États
+5 · Écarts
+6 · Icônes
+Sombre
+Clair
+La table des jetons, les specs, les maquettes et les écarts.
+
+Tout ce qui suit est mesuré au pixel sur tes captures de référence, pas estimé à l'œil. Quand une photo ne montre pas une valeur, c'est écrit : non visible, hypothèse : …
+
+Deux sources de mesure, et elles ne se valent pas. interface-01.jpg, sel-03.jpg, trans-01.jpg et blur-01.jpg sont de vraies captures d'écran — c'est sur elles que je cale les couleurs et les états. layers-01.png et colors-if-01.png sont des rendus marketing du handbook, plus clairs et retouchés — je ne m'en sers que pour la géométrie (elle, elle est fiable) et je le signale à chaque fois.
+
+1 : 1
+1 pt Procreate = 1 px Encre. Une seule dérogation, documentée : la rangée de calque (70 → 64 px, viewport 900 contre 1024).
+0,94 / 0,80
+Deux matériaux, pas un. La barre est presque opaque, les panneaux laissent passer l'œuvre. Ton --charbon actuel est juste — pour la barre seulement.
+#0a84ff
+Un seul bleu au lieu de trois. Il coûte l'AA du texte blanc : d'où --accent-appui, la seule variante.
+15 écarts
+Classés par impact visuel, plus 5 déplacements de structure listés à part — c'est toi qui les séquences.
+01
+La table des jetons
+valeur sombre · valeur claire · d'où elle vient
+JETON
+RÔLE · JUSTIFICATION
+SOMBRE
+CLAIR
+--charbon
+Barre haute + sidebar. La barre lit #1d1c21 par-dessus du néon violet #3f2f78 (interface-01.jpg, y=14, 1000 px de large) : à cette opacité l'œuvre ne passe plus. TA VALEUR ACTUELLE EST JUSTE — elle est simplement appliquée aussi aux panneaux, où elle est fausse.
+rgba(28,28,31,.94)
+rgba(246,246,248,.88)
+--panneau ⊕
+NOUVEAU. Popovers, panneaux, barres flottantes, menus. Rangée de calque #43332c posée sur une œuvre #e59e5f (layers-01.png) ⇒ α = 0,80 sur une base (28,28,31), vérifié sur quatre zones d'œuvre de teintes différentes (orange, vert, bleu, rouge) — l'écart max est de 3/255.
+rgba(28,28,31,.80)
+rgba(246,246,248,.72)
+--charbon-plein
+Repli quand backdrop-filter n'est pas disponible. Reste ton charbon opaque.
+#1c1c1f
+#f6f6f8
+--flou ⊕
+NOUVEAU. Le matériau ne tient pas sans saturation : blur seul donne un gris sale. blur(30px) saturate(180%) reproduit le rendu mesuré (l'œuvre transparaît en teinte, pas en détail).
+blur(30px) saturate(180%)
+blur(30px) saturate(180%)
+--surface
+CHANGEMENT DE NATURE : aplat → voile. La pastille « Clear » du panneau Couleur lit #434342 sur son panneau (colors-if-01) ⇒ voile blanc ≈ 0,11. Un aplat opaque posé sur un panneau translucide se voit comme une pièce rapportée — c'est le défaut n°3 de la liste des écarts.
+rgba(255,255,255,.10)
+rgba(0,0,0,.06)
+--surface-haute
+Pouce d'ascenseur, contrôle appuyé. Non visible, hypothèse : un échelon net au-dessus de --surface, soit 0,18.
+rgba(255,255,255,.18)
+rgba(0,0,0,.13)
+--surface-survol
+Survol souris. Procreate est tactile et n'a AUCUN état de survol. Non visible, hypothèse : le demi-échelon sous --surface, pour que survoler ne ressemble jamais à un état actif.
+rgba(255,255,255,.06)
+rgba(0,0,0,.04)
+--surface-basse
+Fond de dossier/groupe de calques. Non visible, hypothèse : un CREUX (voile noir) et non un relief — un groupe s'enfonce, il ne monte pas.
+rgba(0,0,0,.10)
+rgba(0,0,0,.04)
+--surface-creuse
+Creux d'une vignette de galerie. Non visible, hypothèse : même logique, un cran plus profond.
+rgba(0,0,0,.22)
+rgba(0,0,0,.10)
+--texte
+Libellé d'onglet du panneau Couleur = #ffffff pur (colors-if-01). Ton #ececf0 est un blanc cassé de 4 % — invisible seul, mais il rend l'app légèrement terne à côté d'une capture.
+#ffffff
+#1c1c1e
+--texte-doux
+Sous-libellés de rangée (« Reference », « Assisted »), en-têtes de section. Relevé entre 0,55 et 0,64 selon la capture ; 0,60 est la médiane.
+rgba(255,255,255,.60)
+rgba(28,28,30,.56)
+--icone ⊕
+NOUVEAU, et c'est un des jetons qui manquent le plus. Les glyphes de la zone droite mesurent #c8c8c8 sur la vraie capture (interface-01, y=16) : Procreate ne dessine JAMAIS une icône en blanc pur. Tes icônes sortent aujourd'hui en var(--texte) — elles crient.
+rgba(255,255,255,.78)
+rgba(28,28,30,.72)
+--accent
+Un seul bleu pour tes trois (#2f6ee0 chrome, #2662d9 GPU, #0a84ff nœud). Relevés : anneau d'onglet actif #0076ff (colors-if-01), rangée de calque sélectionnée #3274f6 (layers-01, aplat opaque). #0a84ff est la valeur système qui couvre les deux relevés et que ton nœud tenu porte déjà.
+#0a84ff
+#0a84ff
+--accent-appui ⊕
+NOUVEAU — la seule variante d'accent, et elle est là pour une raison mesurée : blanc sur #0a84ff ne rend que 3,65:1, sous le seuil AA (4,5). Ton #2f6ee0 rendait 4,83:1 ; en alignant sur Procreate tu perds ça. --accent-appui rend 4,91:1 et s'emploie UNIQUEMENT sous du texte blanc ≤ 16 px (rangée de calque sélectionnée, segment actif). Procreate lui-même échoue AA à cet endroit — c'est un choix, pas un oubli de leur part.
+#0a6fd8
+#0a6fd8
+--accent-texte ⊕
+NOUVEAU. Accent employé comme ENCRE (lien, valeur, glyphe seul). Sur fond clair #0a84ff ne rend que 3,65:1 ; #0a63c0 rend 5,84:1. En sombre aucune correction n'est nécessaire.
+#0a84ff
+#0a63c0
+--sur-accent
+Inchangé. Blanc pur sur l'accent, dans les deux thèmes — c'est le seul jeton dont la bascule ne change rien, et c'est voulu.
+#fff
+#fff
+--bord
+Liseré EXTERNE d'un panneau. Procreate n'en montre pas : la séparation vient de l'ombre. 0,06 est le minimum pour que le bord ne disparaisse pas sur une œuvre très claire, sans dessiner un cadre.
+rgba(255,255,255,.06)
+rgba(0,0,0,.08)
+--separateur ⊕
+NOUVEAU, et c'est une inversion de sens. Le filet entre deux rangées de calque mesure #392820 sur une rangée à #43332c (layers-01) : c'est un voile NOIR à 0,15, pas un filet blanc. Tu creuses là où Procreate creuse — aujourd'hui tu éclaires.
+rgba(0,0,0,.15)
+rgba(0,0,0,.09)
+--cerne-vif
+Inchangé. Cerne d'une pastille sur de l'encre inconnue (loupe, poignée). ⚠ Il ne doit PLUS servir à la pastille de couleur de la barre haute : Procreate ne lui met aucun cerne (écart n°7).
+rgba(255,255,255,.85)
+rgba(0,0,0,.45)
+--rayon
+10 → 14 px. Mesuré sur trois surfaces indépendantes (menu Ajustements de blur-01, panneau Couleur de colors-if-01, barre de sélection de sel-03). C'est le changement à un seul chiffre qui déplace le plus la silhouette générale.
+14px
+14px
+--rayon-petit ⊕
+NOUVEAU. Puces, chips, segments, cases, vignettes. Mesuré ≈ 7–8 px sur les segments de sel-03 et les créneaux d'historique de colors-if-01.
+8px
+8px
+--rayon-pastille ⊕
+NOUVEAU. Pastille de couleur, pastille d'outil actif, pouce de curseur, pilule de valeur. Un rayon nommé évite les 999px éparpillés.
+999px
+999px
+--piste ⊕
+NOUVEAU. Piste d'un curseur. Mesuré sur interface-01 (colonne x=16) : la piste a la MÊME valeur au-dessus et au-dessous du pouce, à ±3/255. Procreate ne remplit pas ses pistes — c'est l'écart n°2.
+rgba(255,255,255,.10)
+rgba(0,0,0,.10)
+--curseur ⊕
+NOUVEAU. Pouce d'un curseur : une PILULE gris clair, mesurée #a4a5a9 sur interface-01 et #c8c8c8 sur les rendus. 30 × 12 px, jamais un rond bleu.
+#c8c8c8
+#ffffff
+--case-pleine ⊕
+NOUVEAU, et débusqué en maquettant : la case de visibilité cochée est un aplat BLANC chez Procreate. Écrite en dur, elle devient blanche sur un panneau blanc dès la bascule en clair — invisible. Non visible chez Procreate (pas de mode clair) ; hypothèse : la case porte l'opposé du panneau, et la coche porte la couleur du FOND DE RANGÉE. Sur une rangée sélectionnée, la case repasse en --sur-accent et la coche en --accent-appui.
+rgba(255,255,255,.92)
+rgba(28,28,30,.88)
+--voile-05 … --voile-25
+Sombre : INCHANGÉS, et c'est une bonne nouvelle. Les relevés (pastille Clear 0,11 ; créneau d'historique vide 0,10–0,14) tombent pile sur ton échelle. Clair : je remonte de +0,01 à +0,02 les échelons 10 → 25 — inversés tels quels, ils sont trop faibles d'un cran sur un panneau à 0,72 d'opacité.
+inchangés
++0,01 à +0,02
+--voile-75
+Inchangé. Texte secondaire POSÉ sur l'accent (aide d'une rangée active). Reste blanc dans les deux thèmes — il est sur du bleu, pas sur le thème.
+rgba(255,255,255,.75)
+rgba(255,255,255,.85)
+--ombre-35 … --ombre-50
+Inchangés en sombre. En clair je remonte --ombre-55 de 0,20 à 0,24 : un panneau translucide clair posé sur une œuvre saturée ne décolle pas en dessous.
+inchangés
+55 : .20 → .24
+--danger
+#c0392b → #ff453a. Non visible dans la photothèque (aucune capture de confirmation destructive). Hypothèse : Procreate suit les rouges système iOS. Ton #c0392b est un rouge « flat UI » de 2013 — à côté d'un bleu système il date visiblement l'app.
+#ff453a
+#c9241a
+--alerte
+#f0b429 → #ffd60a. Non visible, hypothèse : jaune système iOS. En clair il faut descendre à #8a6100 pour rester lisible (ta valeur actuelle, conservée).
+#ffd60a
+#8a6100
+--refus
+#ff9f6b → #ff9f0a. Non visible, hypothèse : orange système. Ton orange actuel est désaturé au point de se confondre avec --alerte sur un panneau flouté.
+#ff9f0a
+#b45309
+--arme-* / --abime-*
+Alignés sur --danger et --refus plutôt que sur des bruns à part : quatre familles d'état suffisent, huit teintes voisines ne se distinguent plus une fois floutées.
+dérivés
+dérivés
+--fond-graphe
+0,35 → 0,28. Sur un panneau à 0,80 d'opacité, un creux à 0,35 devient un trou noir : le graphe de pression flotte au lieu d'être encastré.
+rgba(0,0,0,.28)
+rgba(0,0,0,.06)
+--texte-graphe / --trait-graphe / --cerne-noeud
+Inchangés. Suivent --texte et --icone d'un cran ; rien dans les captures ne les contredit.
+inchangés
+inchangés
+--papier, --damier-*, --voile-canvas, --texte-canvas, --poignee-*
+INCHANGÉS, et non redéfinis en clair — exactement comme ta table le prescrit déjà. Ils appartiennent au DOCUMENT, pas au chrome ; le thème de canvas de la 5.T8 les gouverne. Aucune de mes valeurs ne les touche.
+inchangés
+non redéfinis
+mesuré sur une vraie capture
+mesuré sur un rendu du handbook (géométrie fiable, teinte non)
+non visible — hypothèse
+inchangé
+Second tableau — la réduction des voiles proposée, non appliquée aux maquettes
+
+Neuf échelons pour trois rôles. La mesure le confirme : sur toute la photothèque je ne relève que trois valeurs distinctes de voile — ~0,08 (filets, pistes), ~0,11 (chips, créneaux), ~0,22 (appui). Les six autres échelons de ta feuille ne correspondent à rien de visible. Voici la table de correspondance : elle se pose en alias, donc la migration se fait sans toucher un seul site d'appel.
+
+/* 3 rôles au lieu de 9 échelons */
+--voile-repos: rgba(255,255,255,.08);  /* filet, piste, survol   */
+--voile-appui: rgba(255,255,255,.12);  /* chip, créneau, segment */
+--voile-fort:  rgba(255,255,255,.22);  /* appuyé, pouce, coche   */
+
+/* alias — la migration se fait sans toucher un appel */
+--voile-05: var(--voile-repos);
+--voile-08: var(--voile-repos);
+--voile-10: var(--voile-repos);
+--voile-12: var(--voile-appui);
+--voile-14: var(--voile-appui);
+--voile-18: var(--voile-appui);
+--voile-20: var(--voile-fort);
+--voile-22: var(--voile-fort);
+--voile-25: var(--voile-fort);
+Ce que ça déplace, honnêtement :
+05 → 08 et 10 → 08 : +3 et −2 points d'alpha. Perceptible uniquement sur un aplat, pas sur un panneau flouté.
+18 → 12 : −6 points. C'est le seul mouvement visible à l'œil — il touche les bordures de pastilles du sélecteur.
+25 → 22 : −3 points, invisible.
+Ma reco : pose les trois rôles et les neuf alias dans la même tranche que le reste de la T9, mais garde les neuf noms vivants. Tu supprimeras les alias le jour où tu auras autre chose à faire dans ces fichiers — pas avant.
+La déclinaison GPU de l'accent
+
+Ton troisième bleu (#2662d9, côté shader) disparaît aussi. Attention au piège classique : si ton pipeline compose en linéaire, la valeur sRGB donnée telle quelle sortira plus claire que le CSS. Les deux formes :
+
+// #0a84ff — le MÊME bleu que --accent, dans les deux espaces
+
+const ACCENT_SRGB   = [0.0392, 0.5176, 1.0000];  // pipeline non linéaire (défaut Pixi)
+const ACCENT_LINEAR = [0.0030, 0.2307, 1.0000];  // pipeline linéaire / render target float
+
+// contrôle : sRGB→linéaire = ((c + 0.055) / 1.055) ^ 2.4  au-dessus de 0.04045
+// 0.5176 → 0.2307   ✓   1.0 → 1.0   ✓   0.0392 → 0.0030   ✓
+02
+Les specs par surface
+CSS prêt à coller · tes ids et tes classes
+L'échelle typographique — une seule, pour toutes les surfaces
+/* famille : INCHANGÉE (ton choix) */
+--police: -apple-system, BlinkMacSystemFont,
+          "Segoe UI", sans-serif;
+
+/* titre de panneau  (« Calques », « Couleur ») */
+font: 640 22px/1.2 var(--police);
+letter-spacing: -.02em;
+/* nom de rangée, entrée de menu */
+font: 400 16px/1.3 var(--police);
+letter-spacing: -.01em;
+
+/* en-tête de section, « Galerie » */
+font: 400 15px/1.3 var(--police);
+
+/* libellé de contrôle */
+font: 400 13px/1.35 var(--police);
+/* micro-libellé sous une icône */
+font: 400 12px/1.2 var(--police);
+
+/* valeur numérique */
+font: 500 13px/1 var(--police);
+font-variant-numeric: tabular-nums;
+
+/* sous-libellé de rangée */
+font: 400 12px/1.3 var(--police);
+color: var(--texte-doux);
+Six tailles : 22 · 16 · 15 · 13 · 12 · 12. Aucune graisse entre 400 et 640 — Procreate n'utilise que le régulier et le semi-gras, et jamais de 500 ni de 700. Ton font-weight: 600 actuel sur les titres de popover est juste ; ce qui manque, c'est la taille (12 px aujourd'hui contre 22 mesurés).
+Barre haute
+#topbar
+interface-01.jpg · sel-03.jpg · blur-01.jpg (vraies captures)
+
+Trois blocs, 44 px, pas de bordure basse. Deux différences de fond avec ta barre actuelle : le pas de la zone gauche (54) n'est pas celui de la zone droite (68) — mesuré, ce n'est pas une erreur de leur part, ça sépare visuellement les modes des outils ; et l'état actif n'est JAMAIS un bouton rempli. Un outil actif se teinte ; un mode ou un panneau ouvert prend une pastille circulaire pleine.
+
+#topbar{
+  position:fixed; inset:0 0 auto; height:44px;
+  display:flex; justify-content:space-between; align-items:center;
+  padding:0 12px; z-index:20; user-select:none;
+  background:var(--charbon); backdrop-filter:var(--flou);
+  border-bottom:none;              /* ← Procreate n'en a pas (mesuré) */
+}
+#topbar .zone{ display:flex; align-items:center; }
+#topbar .zone.gauche{ gap:14px; }  /* pas 54 = 40 + 14 */
+#topbar .zone.droite{ gap:28px; }  /* pas 68 = 40 + 28 */
+
+#topbar button{
+  width:40px; height:34px; padding:0; border-radius:var(--rayon-petit);
+  display:inline-flex; align-items:center; justify-content:center;
+  color:var(--icone);
+}
+#topbar button svg{ width:24px; height:24px; display:block; }
+
+#topbar #btn-galerie{ width:auto; padding:0 6px; margin-right:6px;
+  font:400 15px/1 var(--police); color:var(--texte); }
+
+/* survol : absent de Procreate (tactile) — le demi-échelon, jamais l'accent */
+#topbar button:hover:not(:disabled){ background:var(--surface-survol); }
+#topbar button:disabled{ opacity:.32; }
+
+/* OUTIL actif (Pinceau · Doigt · Gomme) : le glyphe se teinte, rien d'autre */
+#topbar .zone.droite button.actif{ color:var(--accent); background:none; }
+
+/* MODE ou PANNEAU ouvert (Ajustements · Sélection · Transform · Calques) */
+#topbar button.ouvert{
+  color:var(--sur-accent); background:var(--accent);
+  border-radius:var(--rayon-pastille); width:34px; height:34px;
+}
+
+/* pastille de couleur : disque plein, AUCUN cerne, 34 px */
+#pastille-couleur{
+  width:34px; height:34px; border-radius:var(--rayon-pastille);
+  border:none; margin-left:6px; display:inline-block;
+}
+
+/* le « ••• » central : masquer l'interface. Absent chez toi (écart C) */
+#topbar .voile-ui{ position:absolute; left:50%; transform:translateX(-50%);
+  width:40px; height:34px; color:var(--icone); }
+#topbar .sep{ display:none; }      /* Procreate n'a pas de séparateur vertical */
+Le survol souris n'existe pas dans Procreate : les trois valeurs de survol de cette spec sont des hypothèses. La règle que j'applique : un survol doit rester sous le seuil d'un état actif, sinon un pointeur qui traverse la barre l'allume entière.
+Sidebar
+#sidebar
+interface-01.jpg, colonne x=16 (vraie capture)
+
+Le plus gros écart de sensation de toute l'app, et il tient en une mesure : la piste d'un curseur Procreate a exactement la même valeur au-dessus et au-dessous du pouce (±3/255 relevés). Il n'y a pas de remplissage. Tes input[type=range] avec accent-color dessinent une piste bleue remplie et un pouce rond — c'est la signature visuelle d'un formulaire web, pas d'un outil de dessin.
+
+#sidebar{
+  position:fixed; left:0; top:50%; transform:translateY(-50%);
+  width:40px; padding:14px 0; z-index:20; user-select:none;
+  display:flex; flex-direction:column; align-items:center; gap:12px;
+  background:var(--charbon); backdrop-filter:var(--flou);
+  border:none; border-radius:0 var(--rayon) var(--rayon) 0;
+  /* [data-main='gauche'] : miroir → border-radius:var(--rayon) 0 0 var(--rayon);
+     left:auto; right:0 — aucune position n'est figée dans cette spec */
+}
+
+/* ——— LE CURSEUR : c'est ici que tout se joue ——— */
+#sidebar input[type='range']{
+  -webkit-appearance:none; appearance:none;
+  writing-mode:vertical-lr; direction:rtl;
+  width:30px; margin:0; background:transparent; cursor:ns-resize;
+  accent-color:initial;             /* ← on reprend la main */
+}
+#sidebar .taille  input[type='range']{ height:172px; }
+#sidebar .opacite input[type='range']{ height:188px; }
+
+#sidebar input[type='range']::-webkit-slider-runnable-track{
+  width:30px; border-radius:var(--rayon-petit);
+  background:var(--piste);          /* UNIFORME — pas de remplissage */
+}
+#sidebar input[type='range']::-moz-range-track{
+  width:30px; border-radius:var(--rayon-petit); background:var(--piste);
+}
+#sidebar input[type='range']::-webkit-slider-thumb{
+  -webkit-appearance:none; width:30px; height:12px;
+  border-radius:6px; border:none; background:var(--curseur);
+  box-shadow:0 1px 3px var(--ombre-40);
+}
+#sidebar input[type='range']::-moz-range-thumb{
+  width:30px; height:12px; border-radius:6px; border:none;
+  background:var(--curseur); box-shadow:0 1px 3px var(--ombre-40);
+}
+#sidebar input[type='range']:disabled{ opacity:.32; cursor:default; }
+
+/* les étiquettes « T » / « O » : Procreate n'en a pas — la position suffit */
+#sidebar .etiquette{ display:none; }
+
+#sidebar button{ width:34px; height:34px; border-radius:9px; color:var(--icone); }
+#sidebar button svg{ width:22px; height:22px; }
+#sidebar button:hover:not(:disabled){ background:var(--surface-survol); }
+#sidebar button.actif{ color:var(--sur-accent); background:var(--accent);
+  border-radius:var(--rayon-pastille); }
+#sidebar button.pipette{ box-shadow:inset 0 0 0 2px var(--accent); }
+#sidebar button.pipette.actif{ box-shadow:inset 0 0 0 2px var(--sur-accent); }
+
+#sidebar .undo-redo{
+  display:flex; flex-direction:column; gap:2px; padding-top:12px;
+  border-top:1px solid var(--voile-10);
+  width:24px; align-items:center;   /* le filet est court, pas pleine largeur */
+}
+
+/* la pilule de valeur pendant le glissement */
+.pastille-valeur{
+  position:fixed; display:none; transform:translateY(-50%);
+  background:var(--charbon); backdrop-filter:var(--flou);
+  color:var(--texte); border:none; border-radius:var(--rayon-petit);
+  padding:5px 11px; font:500 13px/1 var(--police);
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap; pointer-events:none; user-select:none; z-index:26;
+  box-shadow:0 4px 14px var(--ombre-40);
+}
+La hauteur totale de la sidebar (mesurée 510 pt, centrée verticalement) et son bord gauche sont non visibles : le bord gauche sort de l'écran sur mes deux captures. Hypothèse : elle est à ras du bord (left:0) avec seulement les coins droits arrondis — c'est ce que montre le raccord en x=0 sur layers-01. Ton left:8px + rayon sur 4 coins est la seule autre lecture possible, mais elle laisse une bande d'œuvre de 8 px que Procreate ne montre nulle part.
+Panneau, popover, menu — le socle commun
+.popover
+blur-01.jpg · colors-if-01.png · sel-03.jpg
+
+Un seul matériau, une seule géométrie, un seul ancrage. La pièce qui manque le plus chez toi : le CARET. Chaque popover Procreate porte une petite flèche vers le bouton qui l'a ouvert (visible sans ambiguïté sur blur-01). Sans elle, un panneau qui apparaît est un panneau qui flotte ; avec elle, il est manifestement issu d'un geste.
+
+.popover{
+  position:fixed; z-index:25; display:none;
+  background:var(--panneau); backdrop-filter:var(--flou);
+  border:1px solid var(--bord); border-radius:var(--rayon);
+  padding:0;                          /* le padding vit dans les blocs */
+  color:var(--texte);
+  box-shadow:0 18px 50px var(--ombre-50), 0 2px 8px var(--ombre-35);
+  overflow:hidden;                    /* les rangées pleine largeur se clippent */
+}
+.popover.ouvert{ display:block; }
+
+/* ——— LE CARET ——— */
+.popover::before{
+  content:''; position:absolute; top:-7px; left:var(--caret-x, 24px);
+  width:16px; height:8px; background:var(--panneau);
+  -webkit-backdrop-filter:var(--flou); backdrop-filter:var(--flou);
+  clip-path:polygon(50% 0, 100% 100%, 0 100%);
+}
+.popover.sous-barre-basse::before{ top:auto; bottom:-7px;
+  clip-path:polygon(50% 100%, 100% 0, 0 0); }
+/* --caret-x est posé en JS au moment de l'ouverture : centre du bouton
+   − rect.left du popover − 8. Symétrisable tel quel en mode gaucher. */
+
+/* en-tête de panneau */
+.popover .pop-titre{
+  display:flex; align-items:center; justify-content:space-between;
+  height:56px; padding:0 18px;
+  font:640 22px/1 var(--police); letter-spacing:-.02em;
+}
+.popover .pop-titre button{ color:var(--icone); }
+.popover .pop-titre button svg{ width:26px; height:26px; }
+
+/* poignée de fenêtre détachable (Color Companion) */
+.pop-poignee{ width:40px; height:5px; border-radius:3px;
+  background:var(--voile-25); margin:8px auto 0; cursor:grab;
+  touch-action:none; }
+
+/* filet entre rangées : un CREUX noir, jamais un filet blanc */
+.popover .filet{ height:1px; background:var(--separateur); border:0; margin:0; }
+/* filet INSET dans un menu (aligné sur le libellé, pas sur le bord) */
+.popover .filet.inset{ margin-left:18px; }
+
+/* bouton d'action plein */
+.popover .pop-action{
+  width:100%; height:38px; border-radius:var(--rayon-petit);
+  background:var(--accent-appui);   /* ← porte du texte blanc : AA */
+  color:var(--sur-accent); font:600 14px/1 var(--police);
+}
+.popover .pop-action.sobre{
+  background:var(--surface); color:var(--texte); border:none;
+}
+
+/* largeurs mesurées, à harmoniser (tu as 200/216/232/260/268/280) */
+#calques, #palette, #couleur-fenetre{ width:380px; }
+#actions{ width:330px; }
+#brosses{ width:330px; }
+#sel-reglages, #sel-simplify{ width:330px; }
+L'ombre : non visible directement (un panneau posé sur une œuvre saturée ne laisse pas lire son ombre). Hypothèse dérivée du contraste de bord mesuré sur blur-01 : une ombre longue et douce (50 px de flou) plus un contact court (8 px). Les deux couches sont ce qui fait décoller le panneau — une seule ombre le colle.
+Panneau Calques
+#calques
+layers-01.png (géométrie fiable, teintes non)
+
+380 px au lieu de 232, une colonne haute au lieu d'un popover court, et une rangée qui est un vrai objet : vignette carrée à damier, nom, sous-libellé, lettre de fusion NUE, case dessinée. La rangée sélectionnée est un aplat PLEINE LARGEUR à coins droits, clippé par le rayon du panneau — pas une pilule flottante.
+
+#calques{
+  right:12px; top:56px; width:380px;
+  max-height:calc(100vh - 68px); display:flex; flex-direction:column;
+}
+#calques .entete{
+  display:flex; align-items:center; justify-content:space-between;
+  height:64px; padding:0 18px; flex:none;
+}
+#calques .entete .titre{ font:640 22px/1 var(--police); letter-spacing:-.02em;
+  display:flex; align-items:center; gap:8px; }
+#calques .entete .titre svg{ width:18px; height:18px; color:var(--texte-doux); }
+#calques .entete button svg{ width:26px; height:26px; color:var(--icone); }
+
+#calques .rangées{ flex:1; overflow-y:auto; scrollbar-width:thin;
+  scrollbar-color:var(--surface-haute) transparent; }
+
+#calques .rangée{
+  display:flex; align-items:center; gap:14px;
+  height:64px;                     /* Procreate 70 · κ 0,88 pour 900 px */
+  padding:0 16px 0 6px;
+  border-top:1px solid var(--separateur);
+  position:relative;
+}
+#calques .rangée .vignette{
+  width:56px; height:56px; flex:none; border-radius:4px; overflow:hidden;
+  background:
+    conic-gradient(var(--damier-clair) 0 25%, var(--damier-sombre) 0 50%,
+                   var(--damier-clair) 0 75%, var(--damier-sombre) 0)
+    0 0/12px 12px;
+}
+#calques .rangée .nom{ flex:1; min-width:0; }
+#calques .rangée .nom b{ display:block; font:400 16px/1.25 var(--police);
+  letter-spacing:-.01em; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; font-weight:400; }
+#calques .rangée .nom i{ display:block; font:400 12px/1.35 var(--police);
+  font-style:normal; color:var(--texte-doux); margin-top:2px; }
+
+/* lettre de fusion : NUE. Pas de chip, pas d'arrondi, pas de bleu. */
+#calques .rangée .fusion{
+  width:22px; flex:none; text-align:center;
+  font:400 15px/1 var(--police); color:var(--icone);
+}
+
+/* case de visibilité : dessinée, 26 px */
+#calques .rangée .oeil{
+  width:26px; height:26px; flex:none; border-radius:6px; padding:0;
+  border:1.5px solid var(--voile-25); background:none;
+}
+#calques .rangée .oeil.coche{
+  border-color:transparent; background:var(--case-pleine);
+  color:var(--charbon-plein);      /* la coche prend la couleur DU FOND de rangée */
+}
+/* --case-pleine : blanc à .92 en sombre, encre à .88 en clair. Sans ce jeton,
+   la case cochée est blanche sur un panneau blanc dès qu'on bascule. */
+#calques .rangée .oeil svg{ width:18px; height:18px; }
+
+/* sélection : aplat pleine largeur, coins droits */
+#calques .rangée.actif{ background:var(--accent-appui); }
+#calques .rangée.actif .fusion{ color:var(--voile-75); }
+#calques .rangée.actif .oeil.coche{
+  background:var(--sur-accent); color:var(--accent-appui);
+}
+#calques .rangée.secondaire{ background:var(--accent-voile-fort); }
+#calques .rangée:hover:not(.actif){ background:var(--surface-survol); }
+
+/* indicateurs α / S / écrêtage : à droite du nom, jamais sur la vignette */
+#calques .rangée .badge{
+  height:18px; padding:0 6px; border-radius:5px; flex:none;
+  font:500 11px/18px var(--police); color:var(--icone);
+  background:var(--voile-10);
+}
+
+/* groupe replié : un creux, pas un relief */
+#calques .rangée.groupe{ background:var(--surface-basse); }
+
+/* fond de canvas : épinglé en bas, plus court, filet au-dessus */
+#calques .fond-canvas{
+  flex:none; height:52px; display:flex; align-items:center; gap:14px;
+  padding:0 16px 0 6px; border-top:1px solid var(--separateur);
+}
+#calques .fond-canvas .swatch{
+  width:56px; height:40px; border-radius:4px; flex:none;
+  box-shadow:inset 0 0 0 1px var(--voile-10);
+}
+
+/* glisser-déposer (ton rowdrag.ts) */
+#calques .rangée.glisse{ opacity:.3; }
+#calques .rangée.drag-ghost{ box-shadow:0 12px 30px var(--ombre-55);
+  border-radius:var(--rayon-petit); }
+#calques .espace-depot{ height:64px; margin:0 8px; border-radius:var(--rayon-petit);
+  border:1.5px dashed var(--accent); background:var(--accent-voile); }
+La hauteur de la rangée « Fond de canvas » : mesurée entre 41 et 52 pt selon le point de sondage, la case de visibilité fausse la détection de bord. Hypothèse : 52 px, soit une rangée normale moins la place du sous-libellé qu'elle n'a jamais. La couleur de la coche sur une rangée normale n'est pas non plus lisible au pixel (la case est petite et floutée) — hypothèse : la couleur du FOND de rangée, ce qui explique qu'elle apparaisse bleue sur la rangée sélectionnée.
+Sélecteur Couleur
+#palette / #selecteur-couleur
+colors-if-01.png (géométrie fiable)
+
+Ta structure est déjà la bonne (5 onglets, Disque par défaut) — c'est le rendu qui ne l'est pas, et c'est le point que tu as nommé toi-même. Trois choses le trahissent : la barre d'onglets est en haut chez toi et EN BAS chez Procreate, avec icône au-dessus du libellé ; les créneaux d'historique et les pastilles de palette sont CONTIGUS (gap 0) alors que tu les espaces ; et le disque fait 300 px, pas 160.
+
+#palette, #couleur-fenetre{ right:12px; top:56px; width:380px; }
+#selecteur-couleur{ display:flex; flex-direction:column; position:relative; }
+
+/* en-tête : titre + paire actuel/précédent */
+#selecteur-couleur .cc-entete{
+  display:flex; align-items:center; justify-content:space-between;
+  height:56px; padding:0 18px;
+}
+#selecteur-couleur .cc-titre{ font:640 22px/1 var(--police); letter-spacing:-.02em; }
+#selecteur-couleur .cc-carres{ display:flex; gap:8px; }
+#selecteur-couleur .cc-carre{ width:48px; height:30px; border-radius:var(--rayon-petit);
+  border:none; box-shadow:inset 0 0 0 1px var(--voile-12); }
+#selecteur-couleur .cc-carre.cc-petit{ width:44px; }
+
+/* ——— le disque ——— */
+#selecteur-couleur .cc-roue{ padding:6px 18px 18px; }
+#selecteur-couleur .cc-roue canvas{ width:300px; height:300px; display:block;
+  margin:0 auto; border-radius:50%; cursor:crosshair; touch-action:none; }
+/* anneau de teinte : 46 px d'épaisseur, 10 px de vide avant le disque interne */
+#selecteur-couleur .cc-noeud{
+  position:absolute; width:44px; height:44px; border-radius:50%;
+  border:3px solid var(--poignee-bord); box-shadow:0 2px 8px var(--ombre-45);
+  transform:translate(-50%,-50%); pointer-events:none;
+}
+#selecteur-couleur .cc-noeud.interne{ width:26px; height:26px; border-width:2.5px; }
+
+/* ——— historique : dix créneaux CONTIGUS ——— */
+#selecteur-couleur .cc-history-titre{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 18px 8px; font:400 15px/1 var(--police); color:var(--texte-doux);
+}
+#selecteur-couleur .cc-history-titre button{
+  height:28px; padding:0 14px; border-radius:var(--rayon-petit);
+  background:var(--surface); color:var(--texte-doux); font:400 13px/1 var(--police);
+}
+#selecteur-couleur .cc-history{
+  display:flex; gap:0; margin:0 18px; height:34px;
+  border-radius:var(--rayon-petit); overflow:hidden;
+}
+#selecteur-couleur .cc-hist{ flex:1; height:100%; border:none; border-radius:0; padding:0; }
+#selecteur-couleur .cc-hist.vide{ background:var(--voile-08); cursor:default; }
+
+/* ——— palette en pied : contiguë aussi ——— */
+#selecteur-couleur .cc-pal-actif{
+  padding:14px 18px 8px; font:400 15px/1 var(--police); color:var(--texte-doux);
+}
+#selecteur-couleur .cc-compact{
+  display:grid; grid-template-columns:repeat(10,1fr); gap:0;
+  margin:0 18px; border-radius:var(--rayon-petit); overflow:hidden;
+}
+#selecteur-couleur .cc-compact .cc-swatch{ aspect-ratio:1; border:none;
+  border-radius:0; padding:0; }
+
+/* ——— la barre d'onglets : EN BAS, icône au-dessus du libellé ——— */
+#selecteur-couleur .cc-modes{
+  display:flex; height:64px; margin-top:14px; flex:none;
+  border-top:1px solid var(--separateur);
+}
+#selecteur-couleur .cc-modes button{
+  flex:1; height:100%; border-radius:0; background:none; padding:0;
+  display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:5px;
+  font:400 12px/1 var(--police); color:var(--icone);
+}
+#selecteur-couleur .cc-modes button svg{ width:24px; height:24px; }
+#selecteur-couleur .cc-modes button.actif{ color:var(--texte); background:none; }
+#selecteur-couleur .cc-modes button.actif svg{ color:var(--accent); }
+/* ↑ le LIBELLÉ passe au blanc, l'ICÔNE seule prend l'accent — c'est le motif
+   qu'on retrouve partout ailleurs (barre haute, barre de sélection). */
+Le vide entre l'anneau de teinte et le disque interne (mesuré ~10 px) et l'épaisseur de l'anneau (~46 px) sont pris sur un rendu du handbook : la géométrie est fiable, mais un vrai écran pourrait porter 1 à 2 px d'écart. Le diamètre 300 est en revanche cohérent sur les deux sources.
+Ajustements — menu et barre de valeur
+#ajustements
+blur-01.jpg · adjc-01.jpg (vraies captures)
+
+Le menu est le meilleur exemple de la géométrie Procreate parce qu'il ne contient rien d'autre que du texte : 330 px de large, un bloc de titre de 68 px, des rangées de 40, des groupes séparés par des filets INSET à gauche (alignés sur le libellé, pas sur le bord du panneau) et un vide franc entre groupes. La barre de valeur pleine largeur qui apparaît une fois l'ajustement choisi est spécifiée en dessous.
+
+/* ——— le menu ——— */
+#ajustements{
+  left:12px; top:56px; width:330px; padding:0 0 8px;
+  display:flex; flex-direction:column;
+  max-height:calc(100vh - 68px - 56px);  /* barre haute + barre de valeur */
+}
+/* le défilement va sur la LISTE, pas sur le panneau : un overflow:auto posé
+   sur #ajustements écrêterait son caret, qui vit en dehors de sa boîte. */
+#ajustements .liste{ overflow-y:auto; scrollbar-width:thin;
+  scrollbar-color:var(--surface-haute) transparent; }
+#ajustements .pop-titre{ height:68px; padding:0 18px;
+  font:640 22px/1 var(--police); letter-spacing:-.02em; }
+#ajustements .item{
+  display:flex; align-items:center; width:100%; height:40px;
+  padding:0 18px; border-radius:0; text-align:left;
+  font:400 16px/1 var(--police); letter-spacing:-.01em; color:var(--texte);
+}
+#ajustements .item:hover{ background:var(--surface-survol); }
+#ajustements .item.actif{ background:var(--accent-appui); color:var(--sur-accent); }
+#ajustements .item + .item{ box-shadow:inset 0 1px 0 var(--separateur); }
+#ajustements .groupe + .groupe{ margin-top:14px; }
+#ajustements .groupe + .groupe .item:first-child{ box-shadow:none; }
+/* NB : le filet est posé en inset box-shadow et non en border-top pour qu'il
+   commence à 18 px — un border-top le collerait au bord du panneau. */
+
+/* ——— la barre de valeur, en bas, pleine largeur ——— */
+#ajust-barre{
+  position:fixed; left:0; right:0; bottom:0; height:56px; z-index:24;
+  display:flex; align-items:center; gap:18px; padding:0 20px;
+  background:var(--charbon); backdrop-filter:var(--flou);
+}
+#ajust-barre .nom{ font:400 15px/1 var(--police); color:var(--texte);
+  flex:none; min-width:150px; }
+#ajust-barre .piste{
+  flex:1; height:34px; border-radius:var(--rayon-petit);
+  background:var(--piste); position:relative; cursor:ew-resize;
+  touch-action:none; overflow:hidden;
+}
+/* la valeur se lit par un REMPLISSAGE ici — et c'est la seule piste de l'app
+   qui se remplit, parce qu'elle est horizontale et pleine largeur : sans
+   remplissage on ne lirait rien. Les curseurs de la sidebar, eux, ne se
+   remplissent pas (mesuré). */
+#ajust-barre .piste .rempli{ position:absolute; inset:0 auto 0 0;
+  background:var(--voile-22); }
+#ajust-barre .valeur{ font:500 13px/1 var(--police);
+  font-variant-numeric:tabular-nums; color:var(--texte); min-width:52px;
+  text-align:right; flex:none; }
+#ajust-barre .segments{ display:flex; gap:0; flex:none;
+  background:var(--voile-08); border-radius:var(--rayon-petit); padding:2px; }
+#ajust-barre .segments button{ height:26px; padding:0 14px;
+  border-radius:6px; font:400 13px/1 var(--police); color:var(--icone); }
+#ajust-barre .segments button.actif{ background:var(--accent);
+  color:var(--sur-accent); }
+
+/* disque focal (Flou de perspective, Cloner) : poignée posée SUR le canvas */
+.disque-focal{
+  position:fixed; border-radius:50%; pointer-events:none;
+  border:2px solid var(--poignee-bord); background:var(--poignee-fond);
+  box-shadow:0 2px 10px var(--ombre-45);
+}
+La barre de valeur en bas d'écran n'apparaît sur AUCUNE de mes captures — la photothèque ne contient que le menu. Toute cette seconde moitié est une hypothèse construite par cohérence : je reprends la hauteur de la barre haute (44 → 56 pour loger une piste de 34), le matériau --charbon des barres, et la géométrie de segment mesurée sur sel-03. À reconfirmer si tu trouves une capture.
+Sélection et Transform — la barre flottante basse
+#barre-selection / #barre-transform
+sel-03.jpg · trans-01.jpg (vraies captures)
+
+Les deux barres sont le MÊME objet, à trois pixels près : une barre flottante centrée en bas, deux rangées. Rangée 1, un contrôle segmenté (le mode) ; rangée 2, sept actions en icône + micro-libellé. L'action armée porte une pastille pleine derrière son icône seulement — le libellé, lui, reste blanc. C'est un motif que tu peux écrire une fois pour les deux.
+
+.barre-outil{
+  position:fixed; left:50%; bottom:12px; transform:translateX(-50%);
+  z-index:24; width:810px; max-width:calc(100vw - 24px);
+  padding:12px 14px 14px;
+  background:var(--charbon); backdrop-filter:var(--flou);
+  border-radius:var(--rayon); box-shadow:0 14px 44px var(--ombre-50);
+  /* aucune valeur de left/right en dur : translateX(-50%) est symétrique,
+     le mode gaucher n'a rien à miroiter ici. */
+}
+
+/* ——— rangée 1 : le contrôle segmenté ——— */
+.barre-outil .segments{
+  display:flex; gap:0; margin:0 auto 12px; width:530px; max-width:100%;
+  background:var(--voile-08); border-radius:var(--rayon-petit); padding:2px;
+}
+.barre-outil .segments button{
+  flex:1; height:29px; border-radius:6px;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  font:400 13px/1 var(--police); color:var(--icone);
+}
+.barre-outil .segments button svg{ width:17px; height:17px; }
+.barre-outil .segments button.actif{
+  background:var(--accent); color:var(--sur-accent);
+  box-shadow:0 1px 3px var(--ombre-35);
+}
+
+/* ——— rangée 2 : les actions ——— */
+.barre-outil .actions{ display:flex; }
+.barre-outil .actions button{
+  flex:1; display:flex; flex-direction:column; align-items:center; gap:6px;
+  padding:4px 0; background:none; border-radius:var(--rayon-petit);
+  font:400 12px/1 var(--police); color:var(--texte);
+}
+.barre-outil .actions button .glyphe{
+  width:30px; height:30px; border-radius:7px;
+  display:inline-flex; align-items:center; justify-content:center;
+  color:var(--icone);
+}
+.barre-outil .actions button .glyphe svg{ width:24px; height:24px; }
+.barre-outil .actions button:hover .glyphe{ background:var(--surface-survol); }
+/* ARMÉ : la pastille est derrière l'icône SEULE, le libellé reste blanc */
+.barre-outil .actions button.arme .glyphe{
+  background:var(--accent); color:var(--sur-accent);
+}
+.barre-outil .actions button:disabled{ opacity:.32; }
+.barre-outil .actions button.destructif.arme .glyphe{ background:var(--danger); }
+
+/* les réglages s'ouvrent AU-DESSUS de la barre, avec le caret vers le bas */
+#sel-reglages, #sel-simplify{
+  top:auto; bottom:132px; left:50%; transform:translateX(-50%); width:330px;
+}
+
+/* ——— la signalétique posée sur le canvas ——— */
+.marching-ants{ stroke:var(--poignee-bord); stroke-width:1; fill:none;
+  stroke-dasharray:5 4; animation:defiler 1s linear infinite; }
+.poignee-echelle{ width:12px; height:12px; border-radius:50%;
+  background:var(--accent); box-shadow:0 0 0 2px var(--poignee-bord); }
+.poignee-rotation{ width:12px; height:12px; border-radius:50%;
+  background:#30d158; box-shadow:0 0 0 2px var(--poignee-bord); }
+.poignee-ancre{ width:10px; height:10px; border-radius:2px;
+  background:var(--alerte); box-shadow:0 0 0 1.5px var(--poignee-bord); }
+La largeur 810 px est la mesure directe (592 px sur une capture de 1000 pour un iPad de 1366 pt). Sur un 1440 desktop elle occupe 56 % de la largeur — c'est le bon rapport. La hauteur totale mesurée (116 px) inclut une marge basse que l'indicateur d'accueil iPad impose ; je la ramène à 100 px + 12 px de retrait, ce qui donne la même silhouette sans le vide.
+Hub Actions
+#actions
+blur-01.jpg pour la géométrie de menu · onglets non visibles
+
+Ton hub à onglets est déjà la bonne structure. Deux corrections de métrique : les onglets sont aujourd'hui des puces de 24 px de haut à 11 px de texte — chez Procreate, un onglet de hub est un contrôle segmenté de 29 px, même objet que celui de la barre de sélection ; et le contenu doit descendre à 40 px de rangée. Je réserve la place des trois choses qui arrivent (Information, Time-lapse, Gestes).
+
+#actions{ left:12px; top:56px; width:330px; padding:0 0 12px; }
+#actions .pop-titre{ height:68px; padding:0 18px;
+  font:640 22px/1 var(--police); letter-spacing:-.02em; }
+
+/* onglets = le MÊME contrôle segmenté que la barre de sélection */
+#actions .hub-onglets{
+  display:flex; gap:0; margin:0 18px 14px; padding:2px;
+  background:var(--voile-08); border-radius:var(--rayon-petit);
+}
+#actions .hub-onglets button{
+  flex:1; height:29px; border-radius:6px; padding:0 8px;
+  font:400 13px/1 var(--police); color:var(--icone); background:none;
+}
+#actions .hub-onglets button.actif{ background:var(--accent);
+  color:var(--sur-accent); }
+
+#actions .hub-vue{ display:none; }
+#actions .hub-vue.actif{ display:block; }
+
+/* une rangée de réglage : libellé à gauche, contrôle à droite */
+#actions .rangée{
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  min-height:40px; padding:0 18px;
+  font:400 16px/1.25 var(--police); letter-spacing:-.01em;
+}
+#actions .rangée + .rangée{ box-shadow:inset 0 1px 0 var(--separateur); }
+#actions .groupe-titre{
+  padding:18px 18px 8px; font:400 12px/1 var(--police);
+  letter-spacing:.05em; text-transform:uppercase; color:var(--texte-doux);
+}
+
+/* interrupteur — le seul contrôle iOS qu'il faut redessiner en entier */
+#actions .bascule{
+  width:48px; height:29px; border-radius:var(--rayon-pastille); flex:none;
+  background:var(--voile-12); position:relative; transition:background .18s;
+}
+#actions .bascule::after{
+  content:''; position:absolute; top:2.5px; left:2.5px;
+  width:24px; height:24px; border-radius:50%; background:#fff;
+  box-shadow:0 1px 3px var(--ombre-35); transition:transform .18s;
+}
+#actions .bascule.on{ background:#30d158; }
+#actions .bascule.on::after{ transform:translateX(19px); }
+
+#actions select{
+  background:var(--surface); color:var(--texte); border:none;
+  border-radius:var(--rayon-petit); padding:6px 10px;
+  font:400 14px/1 var(--police);
+}
+#actions .pop-action{ width:calc(100% - 36px); margin:14px 18px 0; }
+#actions .pop-action.sobre{ margin-top:8px; }
+#actions .exp-sep{ border:0; border-top:1px solid var(--separateur);
+  margin:16px 0 10px; }
+#exp-lecture.refus{ color:var(--refus); }
+#actions.depot{ outline:2px dashed var(--accent); outline-offset:-4px; }
+
+/* ——— place réservée pour ce qui arrive ——— */
+/* onglet Information : réutilise .rangée + .groupe-titre, rien de neuf.
+   Time-lapse : une .rangée avec un aperçu 96×54 (rayon-petit) à droite.
+   Gestes configurables : .rangée + un .segments à 3 branches par geste ;
+   un conflit se signale par .rangée.conflit{ box-shadow:inset 3px 0 0
+   var(--alerte); } — un liseré, pas un fond, pour rester lisible en survol. */
+Les onglets du hub ne sont visibles sur aucune de mes captures (la photothèque montre le menu Actions ouvert sur sa première vue). Hypothèse assumée : Procreate n'a qu'UN vocabulaire d'onglet, celui mesuré sur sel-03 et trans-01, et le hub le réutilise. C'est aussi ce que ton commentaire de code prescrivait déjà (« un seul vocabulaire d'onglet dans toute l'app ») — je ne fais que lui donner les bonnes métriques.
+Galerie, toasts, alertes, confirmations
+#galerie / .toast / .alerte
+non visible — hypothèses cohérentes
+
+La photothèque fournie ne contient aucune capture de toast, d'alerte ou de confirmation, et sa section Galerie est faite de rendus marketing. Tout ce bloc est donc dérivé : je reprends les métriques déjà mesurées ailleurs (rayon 14, matériau charbon, hauteur de rangée 40) et je n'invente que ce qui manque. À traiter comme une proposition, pas comme un relevé.
+
+/* ——— Galerie ——— */
+#galerie{ position:fixed; inset:0; z-index:40;
+  background:var(--charbon-plein); overflow-y:auto; }
+#galerie .grille{
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+  gap:26px; padding:26px 26px 80px;
+}
+#galerie .carte{ cursor:pointer; }
+#galerie .carte .apercu{
+  aspect-ratio:4/3; border-radius:var(--rayon-petit);
+  background:var(--surface-creuse);
+  box-shadow:0 4px 14px var(--ombre-35);
+  transition:transform .16s, box-shadow .16s;
+}
+#galerie .carte:hover .apercu{ transform:translateY(-3px);
+  box-shadow:0 10px 26px var(--ombre-45); }
+#galerie .carte.actif .apercu{ box-shadow:0 0 0 3px var(--accent); }
+#galerie .carte .nom{ margin-top:10px; font:400 15px/1.3 var(--police); }
+#galerie .carte .meta{ font:400 12px/1.3 var(--police); color:var(--texte-doux); }
+
+/* ——— toast : centré bas, éphémère, jamais d'action ——— */
+.toast{
+  position:fixed; left:50%; bottom:76px; transform:translateX(-50%);
+  z-index:60; display:flex; align-items:center; gap:10px;
+  height:44px; padding:0 18px; border-radius:var(--rayon-pastille);
+  background:var(--charbon); backdrop-filter:var(--flou);
+  color:var(--texte); font:400 14px/1 var(--police);
+  box-shadow:0 10px 30px var(--ombre-50);
+  animation:toast-entre .22s cubic-bezier(.2,.9,.3,1);
+}
+.toast svg{ width:20px; height:20px; }
+.toast.succes svg{ color:#30d158; }
+.toast.alerte{ color:var(--alerte); }
+.toast.refus{ color:var(--refus); }
+@keyframes toast-entre{ from{ opacity:0; transform:translate(-50%,10px) } }
+
+/* ——— alerte persistante : DANS le panneau, pas en surimpression ——— */
+.alerte-inline{
+  display:flex; gap:10px; align-items:flex-start;
+  margin:0 18px; padding:12px 14px; border-radius:var(--rayon-petit);
+  background:var(--voile-05); box-shadow:inset 0 0 0 1px var(--alerte-bord);
+  color:var(--alerte); font:400 13px/1.5 var(--police);
+}
+
+/* ——— confirmation destructive : modale centrée, 300 px ——— */
+.voile-modal{ position:fixed; inset:0; z-index:70;
+  background:rgba(0,0,0,.4); backdrop-filter:blur(3px);
+  display:flex; align-items:center; justify-content:center; }
+.modal{
+  width:300px; border-radius:var(--rayon); overflow:hidden;
+  background:var(--charbon); backdrop-filter:var(--flou);
+  box-shadow:0 24px 64px var(--ombre-55); text-align:center;
+}
+.modal .corps{ padding:22px 22px 18px; }
+.modal .titre{ font:640 17px/1.3 var(--police); letter-spacing:-.01em; }
+.modal .texte{ margin-top:6px; font:400 13px/1.5 var(--police);
+  color:var(--texte-doux); }
+.modal .pied{ display:flex; border-top:1px solid var(--separateur); }
+.modal .pied button{
+  flex:1; height:46px; border-radius:0;
+  font:400 16px/1 var(--police); color:var(--accent-texte);
+}
+.modal .pied button + button{ box-shadow:inset 1px 0 0 var(--separateur); }
+.modal .pied button.destructif{ color:var(--danger); font-weight:600; }
+/* une confirmation destructive ne porte PAS de bouton rouge plein : le rouge
+   est sur le TEXTE. Un aplat rouge attire le doigt vers l'action à éviter. */
+Tout ce bloc : non visible dans la photothèque. La règle que je me suis donnée pour ne rien inventer de gratuit : aucune valeur nouvelle qui ne soit déjà mesurée sur une autre surface. Le seul choix libre est la couleur verte du succès (#30d158, vert système iOS) et celle de l'interrupteur — à trancher avec toi.
+Brush Studio
+#brush-studio
+non visible en interface — specs dérivées
+
+Il n'entre pas dans les huit maquettes (tu as arbitré la profondeur plutôt que la couverture) mais il a besoin d'une place dans le système, sinon il repartira sur ses propres valeurs. C'est le seul écran modal plein-cadre de l'app : deux colonnes, la liste d'attributs à gauche, les réglages à droite, l'aperçu de tracé en bandeau haut.
+
+#brush-studio{
+  position:fixed; inset:24px; z-index:50; display:flex; overflow:hidden;
+  border-radius:var(--rayon);
+  background:var(--charbon); backdrop-filter:var(--flou);
+  box-shadow:0 30px 90px var(--ombre-55);
+}
+#brush-studio .apercu{
+  position:absolute; inset:0 0 auto; height:150px;
+  background:var(--papier);          /* jeton CANVAS : c'est du papier */
+  border-radius:var(--rayon) var(--rayon) 0 0;
+}
+#brush-studio .colonnes{ display:flex; flex:1; margin-top:150px; }
+#brush-studio .attributs{
+  width:230px; flex:none; overflow-y:auto; padding:10px 0;
+  border-right:1px solid var(--separateur);
+}
+#brush-studio .attributs button{
+  display:flex; align-items:center; width:100%; height:40px; padding:0 18px;
+  border-radius:0; text-align:left;
+  font:400 16px/1 var(--police); letter-spacing:-.01em; color:var(--texte);
+}
+#brush-studio .attributs button.actif{ background:var(--accent-appui);
+  color:var(--sur-accent); }
+#brush-studio .reglages{ flex:1; overflow-y:auto; padding:6px 24px 24px; }
+#brush-studio .reglage{ padding:16px 0; }
+#brush-studio .reglage + .reglage{ box-shadow:inset 0 1px 0 var(--separateur); }
+#brush-studio .reglage .tete{
+  display:flex; align-items:baseline; justify-content:space-between;
+  margin-bottom:10px; font:400 15px/1 var(--police);
+}
+#brush-studio .reglage .tete b{ font:500 13px/1 var(--police);
+  font-variant-numeric:tabular-nums; color:var(--texte-doux); }
+/* piste horizontale : même objet que #ajust-barre .piste, en 26 px */
+#brush-studio .reglage .piste{ height:26px; border-radius:var(--rayon-petit);
+  background:var(--piste); position:relative; }
+#brush-studio .reglage .piste .rempli{ position:absolute; inset:0 auto 0 0;
+  background:var(--voile-22); border-radius:inherit; }
+#brush-studio .graphe{ height:150px; border-radius:var(--rayon-petit);
+  background:var(--fond-graphe); }
+Entièrement dérivé : la photothèque contient des captures de Brush Studio mais aucune assez nette pour en tirer des pixels. Les 230 px de colonne et les 150 px d'aperçu sont des proportions lues à l'œil sur ces captures, pas mesurées — à confirmer avant de coder.
+03
+Les maquettes
+huit surfaces · bascule Sombre / Clair en haut de page
+
+Chaque scène ne consomme que les jetons de la section 1 — la bascule en haut de page les repeint toutes en même temps. L'œuvre derrière les panneaux est une composition abstraite : elle est là parce que sur un gris uni les mêmes valeurs paraissent fausses. Les scènes font la largeur de cette page (≈ 1320 px) et non 1440 ; les surfaces, elles, sont à leur taille réelle en pixels.
+
+M1 — BARRE HAUTE + SIDEBAR
+Galerie
+34 px
+Sélection est en MODE actif — pastille circulaire pleine. Le pinceau, lui, est l'outil actif : il ne prend qu'une teinte. Deux états, deux signes.
+Les pistes ne se remplissent pas. C'est la mesure la plus contre-intuitive du lot et c'est la plus déterminante pour la sensation.
+Pas de bordure basse, pas de séparateur vertical, pas de cerne sur la pastille — trois traits en moins, et la barre respire.
+M2 — PANNEAU CALQUES
+Galerie
+Calques
+Esquisse
+N
+Aplats
+Écrêté
+α
+M
+Encrage
+N
+Décor
+3 calques
+Ombres portées
+S
+M
+Lumière
+A
+Fond de canvas
+380 px, colonne haute, caret vers son bouton. Le panneau n'est plus un rectangle posé au hasard : il sort du bouton Calques.
+La rangée sélectionnée est un aplat pleine largeur à coins droits, en --accent-appui pour tenir l'AA sous son texte de 16 px.
+Sont montrés au passage : un groupe replié (creux), un survol, une rangée désactivée, l'espace de dépôt d'un glisser, les badges α et S, la lettre de fusion nue.
+M3 — SÉLECTEUR COULEUR · la surface que tu as nommée en premier
+Galerie
+Couleur
+Historique
+Effacer
+Ascension
+Disque
+Classique
+Harmonie
+Valeur
+Palettes
+Les onglets descendent en bas, icône au-dessus du libellé, 64 px. C'est le changement qui fait le plus pour « ça ressemble à Procreate » sur cette surface.
+Historique et palette sont CONTIGUS (gap 0, rayon sur le bloc). Tes 2 à 3 px d'écart entre pastilles transforment une réglette en collection de boutons.
+Le disque fait 300 px, l'anneau 46, le vide 10. Un panneau de 200 px de large ne peut pas porter ça — d'où les 380.
+M4 — AJUSTEMENTS · menu à caret + barre de valeur
+Galerie
+Ajustements
+Teinte, saturation, luminosité
+Balance des couleurs
+Courbes
+Carte de dégradé
+Flou gaussien
+Flou directionnel
+Flou de perspective
+Bruit
+Netteté
+Éclat
+Aberration chromatique
+Fluidifier
+Cloner
+Flou gaussien
+38 %
+Calque
+Pinceau
+Le caret pointe le bouton Ajustements. Le menu ne flotte plus : il sort de quelque part.
+Les filets sont INSET (ils démarrent à 18 px, sous le libellé) et les groupes se séparent par un VIDE, pas par un trait de plus.
+Hypothèse : la barre de valeur du bas n'est sur aucune de mes captures. Elle est construite avec des métriques déjà mesurées ailleurs — à reconfirmer.
+M5 — HUB ACTIONS
+Galerie
+Actions
+Partager
+Canvas
+Préfs
+Aide
+INTERFACE
+Mode gaucher
+Apparence
+Auto
+Sombre
+Clair
+Masquer l'interface au dessin
+GESTES
+Deux doigts
+Annuler
+Trois doigts
+Conflit
+Exporter le document
+Importer…
+Les onglets du hub sont le même objet que les segments de la barre de sélection : un vocabulaire, pas deux.
+Un conflit de geste se signale par un liseré de 3 px en --alerte, jamais par un fond : un fond coloré survit mal au survol et au thème clair.
+La place de l'onglet Information et de la rangée Time-lapse est prévue dans la spec §2 — rien de neuf à inventer quand tu les coderas.
+M6 / M7 — BARRE DE SÉLECTION ET BARRE DE TRANSFORM · le même objet, à trois pixels près
+Rotation
+20°
+Automatique
+Main levée
+Rectangle
+Ellipse
+Ajouter
+Retirer
+Inverser
+Copier-coller
+Adoucir
+Enregistrer
+Remplir
+Effacer
+Libre
+Uniforme
+Distordre
+Déformer
+Magnétisme
+Miroir H
+Miroir V
+Pivoter 45°
+Ajuster
+Interpolation
+Réinitialiser
+Une pastille derrière l'icône SEULE. Le libellé reste blanc quand l'action est armée — c'est ce qui permet de lire l'état sans relire le mot.
+Effacer porte --danger, pas l'accent : dans une rangée de sept, la seule action irréversible doit se distinguer des six autres.
+La signalétique du canvas est celle que tu as déjà tranchée en 3E — nœuds bleus (échelle), vert (rotation) — plus l'ancre jaune de ton backlog, montrée ici à sa place.
+M8 — TOASTS, ALERTE, CONFIRMATION · dérivé, non mesuré
+Supprimer 3 calques ?
+Cette action est annulable avec ⌘Z tant que le document reste ouvert.
+Annuler
+Supprimer
+Palette crépuscule.json illisible : 4 couleurs sur 32 n'ont pas pu être lues.
+PNG exporté — 4 032 × 2 268
+Export PDF refusé — le document dépasse 200 Mo
+La confirmation destructive n'a pas de bouton rouge PLEIN. Le rouge est sur le texte : un aplat rouge attire le doigt vers l'action à éviter.
+Une alerte persistante vit DANS son panneau, pas en surimpression : elle décrit un état, pas un événement.
+Trois familles de toast : succès (vert sur le glyphe seul), alerte, refus. Aucune ne porte d'action — un toast qu'on peut rater ne doit rien demander.
+04
+La planche d'états
+une classe par état · le format que ton code consomme
+
+Le contrat d'abord, la planche ensuite. Une règle traverse tout : le survol ne peut jamais ressembler à un état actif. Procreate n'ayant pas de souris, c'est la seule famille d'états entièrement de notre côté — et la seule où on peut se tromper sans qu'aucune capture ne nous corrige.
+
+/* LE CONTRAT — six classes, et rien d'autre à retenir */
+
+.actif      /* OUTIL sélectionné        → color:var(--accent), pas de fond      */
+.ouvert     /* MODE / PANNEAU ouvert    → pastille pleine var(--accent)          */
+.arme       /* action destructive armée → pastille pleine var(--danger)          */
+:hover      /* pointeur                 → background:var(--surface-survol)       */
+:disabled   /* indisponible             → opacity:.32; cursor:default            */
+.glisse     /* objet en cours de drag   → opacity:.3 (l'original), le fantôme suit */
+
+/* les deux seuls cumuls légaux, et ils sont déjà dans ton code : */
+.pipette          { box-shadow: inset 0 0 0 2px var(--accent); }
+.pipette.actif    { box-shadow: inset 0 0 0 2px var(--sur-accent); }
+/* ↑ sur un fond d'accent, un cerclage d'accent est invisible. Cette paire est
+   la bonne réponse et elle se généralise : tout indicateur cerclé posé sur
+   .actif ou .ouvert doit basculer sur var(--sur-accent). */
+Bouton de barre haute
+40 × 34 · icône 24 · rayon 8
+repos
+survol
+.actif
+.ouvert
+:disabled
+Bouton de sidebar
+34 × 34 · icône 22 · rayon 9
+repos
+survol
+.actif
+.pipette
+.pipette.actif
+:disabled
+Curseur vertical
+piste 30 · pouce 30 × 12 · sans remplissage
+repos
+62 %
+en glissement
+:disabled
+Rangée de calque
+64 px · aplat pleine largeur
+Encrage
+N
+repos
+Encrage
+N
+survol
+Encrage
+N
+.actif
+Encrage
+N
+.secondaire
+Décor
+.groupe
+Encrage
+.glisse (l'original)
+Contrôle segmenté
+29 px · rayon 6 dans un socle rayon 8
+Libre
+Uniforme
+Déformer
+Le segment actif porte une ombre de contact de 1 px : sans elle, il paraît enfoncé au lieu de posé.
+Action de barre basse
+pastille 30 derrière l'icône seule
+Inverser
+repos
+Inverser
+survol
+Magnétisme
+.arme
+Effacer
+.destructif.arme
+Copier
+:disabled
+Case de visibilité
+26 px dessinée · jamais l'input natif
+décochée
+cochée
+cochée sur .actif
+:disabled
+Boutons d'action
+38 px · un seul plein par panneau
+Exporter
+Importer…
+Tout supprimer
+Rejouer
+Un panneau ne porte qu'UN bouton plein — celui qu'il propose d'abord.
+05
+La liste des écarts
+classés par impact visuel décroissant
+
+Établie sur la capture que tu m'as donnée (thème clair, 1440 × 900) confrontée aux quatre vraies captures Procreate. « Impact » veut dire : ce qu'un œil voit en une seconde, avant d'avoir lu quoi que ce soit. Le coût est mon estimation, à ta main.
+
+01
+L'état actif est un aplat bleu sur un bouton rectangulaire
+C'est le premier écart qu'on voit, avant même de lire la barre. Procreate ne remplit JAMAIS un bouton de barre en rectangle. Un outil actif se contente d'une teinte sur son glyphe ; un mode ou un panneau ouvert prend une pastille circulaire pleine. Ta barre allume un rectangle bleu de 40 × 34 — l'œil le lit comme un onglet de navigateur, pas comme un outil sélectionné.
+interface-01.jpg y=16 : glyphe pinceau bleu, fond de barre inchangé à ±1/255 · sel-03.jpg + trans-01.jpg + blur-01.jpg : pastille circulaire pleine sur le mode actif · ta capture : #topbar button.actif { background: var(--accent) }
+HAUT
+S
+02
+Les curseurs sont des input[type=range] natifs
+Piste bleue remplie, pouce rond de 20 px, ombre du navigateur. Procreate a une piste UNIFORME (mesurée : même valeur au-dessus et au-dessous du pouce, ±3/255) et un pouce en PILULE gris clair de 30 × 12. Ce n'est pas un détail de goût : une piste remplie raconte « une quantité sur un total », une piste vide raconte « une position », et le geste de dessin veut la seconde.
+interface-01.jpg colonne x=16 : y 200→245 = #2b2644, y 260→315 = #2a2739, pouce #a4a5a9 sur 8 px · ta feuille : accent-color: var(--accent) sur les deux curseurs de la sidebar
+HAUT
+S
+03
+Les panneaux sont opaques là où Procreate est translucide
+Tu appliques --charbon (0,94) à tout. Mesuré, la barre haute EST à 0,94 — ta valeur est juste pour elle — mais les panneaux sont à 0,80. À 0,94 le backdrop-filter ne sert à rien : l'œuvre ne transparaît plus, et le panneau redevient une boîte grise posée sur un dessin.
+layers-01.png : rangée #43332c sur œuvre #e59e5f ⇒ α=0,80 · interface-01.jpg : barre #1d1c21 sur néon #3f2f78 ⇒ α≈0,94
+HAUT
+XS
+04
+Le bandeau de raccourcis en monospace, en bas de l'écran
+« pincer / ctrl+molette : zoom · espace+glisser : pan · p/b/t/h : brosses… » sur deux lignes, en police à chasse fixe, sur toute la largeur. Rien de comparable n'existe dans Procreate, et c'est l'élément qui casse le plus l'illusion d'app native — plus que n'importe quel écart de couleur. Le coût de retrait est nul, l'effet est immédiat.
+ta capture, bas d'écran · l'information a déjà sa place : le hub Actions, onglet Aide
+HAUT
+XS
+05
+La zone gauche porte dix boutons, Procreate en porte quatre
+Galerie · Signet · Déplacer · Texte · | · Clé · Baguette · S · Flèche · Ciseaux · Pipette. Le séparateur vertical n'existe pas non plus chez Procreate. Conséquence directe : ton pas d'icône descend à 46 px alors que le mesuré est 54 à gauche et 68 à droite — et la barre paraît chargée là où Procreate paraît vide.
+interface-01.jpg : Galerie · clé(85) · baguette(123) · S(163) · flèche(205), pas ≈ 40 px sur 1000 = 54 pt · zone droite pas ≈ 50 px = 68 pt
+HAUT
+M — voir déplacement A
+06
+Rayons à 10 px partout, Procreate est à 14
+Un seul chiffre, mesuré sur trois surfaces indépendantes, et c'est celui qui déplace le plus la silhouette générale sans toucher à une seule couleur. Il faut le décliner : 14 pour les panneaux, 8 pour les puces et segments, pastille pour les ronds.
+blur-01.jpg (menu) · colors-if-01.png (panneau) · sel-03.jpg (barre basse) : rayon apparent ≈ 14 pt dans les trois cas
+MOYEN
+XS
+07
+Aucun popover n'a de caret
+Chez Procreate chaque panneau porte une flèche de 16 × 8 vers le bouton qui l'a ouvert. Sans elle, un panneau qui apparaît flotte ; avec elle, il est manifestement issu du geste qu'on vient de faire. C'est le lien de causalité de l'interface, et il est absent partout chez toi.
+blur-01.jpg : caret nettement visible sous le bouton Ajustements actif
+MOYEN
+S
+08
+Les filets de séparation sont blancs, Procreate creuse en noir
+Tu poses var(--bord) (blanc à 0,09) entre tes rangées. Le filet mesuré entre deux rangées de calque est un voile NOIR à 0,15. La différence de sens est nette : un filet blanc AJOUTE une arête, un filet noir CREUSE une rainure — et sur un matériau translucide, seule la seconde lecture tient.
+layers-01.png : filet #392820 sur rangée #43332c ⇒ noir 0,15
+MOYEN
+XS
+09
+Le panneau Calques fait 232 px et montre deux rangées
+Procreate en fait 380 et occupe la hauteur utile. Sur ta capture, le panneau est plus petit que la place qu'il occupe visuellement, la vignette est écrasée à 40 × 30 et la rangée à 53 px. Chez Procreate : vignette 56 carrée à damier, rangée 70 pt (64 chez nous), sous-libellé disponible.
+layers-01.png : panneau x 980→1364,5 pt = 384,5 · rangée = 140 px @2× = 70 pt · ta capture : rangée ≈ 53 px
+MOYEN
+M — voir déplacement B
+10
+Le badge de mode de fusion est une chip bleue arrondie
+Le « N » de ta capture est dans un carré bleu de 22 px à coins arrondis. Chez Procreate c'est une LETTRE NUE, sur 22 px de large, en rgba(255,255,255,.78). Une chip colorée fait passer une information passive (le mode courant) pour un contrôle actif.
+layers-01.png : lettres N / M nues, sans fond, alignées sur une colonne fixe
+MOYEN
+XS
+11
+Les cases de visibilité sont des checkbox natives
+Bleu système du navigateur, taille non maîtrisée, rendu différent Safari/Chrome/Firefox. Procreate dessine un carré de 26 px : bordure seule quand c'est décoché, fond blanc avec la coche à la couleur DU FOND DE RANGÉE quand c'est coché — ce qui explique la coche bleue sur la rangée sélectionnée.
+layers-01.png : #ffffff dans la case cochée de la rangée bleue, la coche prend l'accent
+MOYEN
+S
+12
+La pastille de couleur porte un cerne blanc de 2 px et fait 22 px
+Procreate : disque plein de 34 px, aucun cerne. Le cerne était une solution à un vrai problème (lisibilité sur n'importe quelle encre), mais il coûte le seul objet de la barre qui doit être une tache de couleur pure. Le contraste est déjà tenu par le fond de barre à 0,94.
+interface-01.jpg : disque magenta plein x 965→992, aucun liseré · colors-if-01.png : disque jaune plein
+MOYEN
+XS
+13
+Les icônes mélangent les familles et les graisses
+Sur ta capture : un T de labeur sérif, un S en italique sérif, un signet plein, des ciseaux pleins, une clé fine, une flèche à bout carré. Procreate est mono-graisse : trait 1,7 sur 24, bouts ronds, aucun remplissage sauf quand le remplissage est la métaphore. C'est un écart de cohérence, pas de dessin — chaque icône prise seule est correcte.
+ta capture, zone gauche · le jeu proposé en §6 tient les 44 glyphes sur un gabarit unique
+MOYEN
+M
+14
+La barre haute porte une bordure basse
+border-bottom: 1px solid var(--bord). Procreate n'en a pas : mesuré, la transition entre la barre et l'œuvre est abrupte, sans hairline intermédiaire. Un trait de moins, et la barre cesse d'être un « header de site ».
+layers-01.png : y=86 #2a2e2f, y=88 #fef6e4, aucune valeur intermédiaire
+BAS
+XS
+15
+Le « ••• » central de la barre haute est absent
+Procreate le porte au milieu de sa barre : c'est lui qui rend les trois blocs lisibles COMME trois blocs. Sans point d'ancrage central, la zone gauche et la zone droite paraissent flotter aux extrémités. Il déclenche le masquage de l'interface.
+interface-01.jpg · adj-01.jpg · sel-01.jpg · trans-01.jpg : présent sur les quatre
+BAS
+S
+Les déplacements de structure — à séquencer par toi
+
+Ceux-là ne sont pas de l'habillage : ils bougent des contrôles de place ou changent un composant de nature. Je les sors de la liste ci-dessus comme tu l'as demandé, avec ma recommandation pour chacun — mais aucun n'est appliqué dans les maquettes sauf mention contraire.
+
+A
+Ramener la zone gauche à cinq entrées
+Galerie · Actions · Ajustements · Sélection · Transform. Les cinq boutons en trop (Signet, Déplacer, Texte, Découper, Pipette) doivent aller quelque part — et c'est le seul point de cette liste qui touche à ce que tu peux faire, pas à ce que tu vois.
+Ma reco : Texte et Découper dans la barre de Sélection (ils n'ont de sens qu'avec une sélection) · Signet dans le hub Actions, onglet Canvas · Pipette dans la sidebar, où elle est DÉJÀ armable · Déplacer en geste seul. Séquence-le en premier : les écarts 05 et 06 en dépendent.
+B
+Passer le panneau Calques du popover à la colonne ancrée
+380 px de large, hauteur = contenu, plafonnée à 100vh − 68px, liste défilable, « Fond de canvas » épinglé en bas hors défilement. C'est un changement de conteneur, pas de contenu : tes rangées, ton rowdrag et ton menu d'options ne bougent pas.
+Ma reco : Appliqué dans la maquette M2 — c'est le seul déplacement que j'ai maquetté, parce que tu l'as nommé comme surface prioritaire n°2 et qu'on ne peut pas juger l'habillage d'un panneau dont la taille est fausse.
+C
+Ajouter le « ••• » central
+Nouveau contrôle : il masque l'interface (et la rend au tap suivant). Il structure la barre en trois blocs et il donne enfin une sortie au mode plein écran de la T7.
+Ma reco : À coder avec la T7 plutôt qu'avec la T9 : c'est une fonction, pas un habillage. Réserver sa place dès maintenant dans le CSS de la barre (position:absolute; left:50%) pour ne pas re-centrer deux fois.
+D
+Sélection et Transform : du popover à la barre flottante basse
+Deux rangées (segments de mode + sept actions), 810 px, centrée en bas. Tes réglages actuels s'ouvrent déjà au-dessus de la barre de sélection : l'ancrage est bon, c'est le conteneur qui manque. Les deux barres sont le même composant paramétré.
+Ma reco : Un seul composant .barre-outil pour les deux, comme dans la spec §2 et la maquette M6/M7. Deux composants jumeaux divergeront en trois tranches.
+E
+Ajustements : du popover-liste au menu à groupes
+Rangées de 40 px, filets INSET à 18, groupes séparés par un vide de 14 et non par un trait de plus. Plus la barre de valeur pleine largeur en bas d'écran, qui est aujourd'hui un curseur dans un popover.
+Ma reco : Le menu d'abord (mesuré, sans risque) ; la barre de valeur ensuite, quand tu auras une capture pour la confirmer — c'est la seule partie de cette proposition que je n'ai pas pu mesurer.
+06
+Les icônes
+44 glyphes · provenance déclarée une par une
+
+Aucun fichier Savage ni SF Symbol n'a été ouvert, copié, décalqué ou converti. Tous les glyphes ci-dessous sont dans ce document en SVG lisible : tu peux vérifier chaque chemin. Le gabarit commun : viewBox 0 0 24 24, trait 1,7, bouts et jointures ronds, aucune icône remplie sauf quand le remplissage EST la métaphore (pastille, carré plein, éclair).
+
+« Phosphor ajusté » veut dire : j'ai repris la construction géométrique du glyphe Phosphor correspondant (MIT) et redessiné les chemins sur le gabarit ci-dessus — jamais un copier-coller de path. « Dessiné » veut dire qu'aucun jeu MIT n'avait la métaphore et que le glyphe part de zéro. Les métaphores (une clé pour les actions, une baguette pour les ajustements) ne sont pas protégeables ; le dessin exact l'est, et c'est celui-là qui est à nous.
+
+Actions
+i-cle
+Phosphor ajusté
+Ajustements
+i-baguette
+Phosphor ajusté
+Sélection
+i-lasso
+Dessinée
+Transform
+i-fleche
+Phosphor ajusté
+Pinceau
+i-pinceau
+Phosphor ajusté
+Doigt
+i-doigt
+Phosphor ajusté
+Gomme
+i-gomme
+Phosphor ajusté
+Calques
+i-calques
+Phosphor ajusté
+Ajouter un calque
+i-plus
+Phosphor ajusté
+Déplier
+i-chevron
+Phosphor ajusté
+Annuler
+i-annuler
+Phosphor ajusté
+Rétablir
+i-retablir
+Phosphor ajusté
+Modifier (sidebar)
+i-carre
+Dessinée
+Verrou alpha
+i-cadenas
+Phosphor ajusté
+Magnétisme (sidebar)
+i-aimant
+Phosphor ajusté
+Onglet Disque
+i-disque
+Dessinée
+Onglet Classique
+i-classique
+Dessinée
+Onglet Harmonie
+i-harmonie
+Dessinée
+Onglet Valeur
+i-valeur
+Phosphor ajusté
+Onglet Palettes
+i-palettes
+Dessinée
+Sélection automatique
+i-auto
+Dessinée
+Main levée
+i-mainlevee
+Dessinée
+Rectangle
+i-rectangle
+Dessinée
+Ellipse
+i-ellipse
+Dessinée
+Ajouter à la sélection
+i-ajouter
+Dessinée
+Retirer de la sélection
+i-retirer
+Dessinée
+Inverser
+i-inverser
+Dessinée
+Copier-coller
+i-copier
+Phosphor ajusté
+Adoucir
+i-adoucir
+Dessinée
+Enregistrer / charger
+i-coeur
+Phosphor ajusté
+Remplir de couleur
+i-remplir
+Phosphor ajusté
+Effacer la sélection
+i-balai
+Dessinée
+Magnétisme (transform)
+i-eclair
+Phosphor ajusté
+Miroir horizontal
+i-miroir-h
+Dessinée
+Miroir vertical
+i-miroir-v
+Dessinée
+Pivoter 45°
+i-pivot
+Phosphor ajusté
+Ajuster au canvas
+i-ajuster
+Phosphor ajusté
+Réinitialiser
+i-reinit
+Phosphor ajusté
+Mode libre
+i-libre
+Dessinée
+Mode uniforme
+i-uniforme
+Dessinée
+Mode distordre
+i-distordre
+Dessinée
+Mode déformer
+i-deformer
+Dessinée
+Partager
+i-partager
+Phosphor ajusté
+Préférences
+i-reglages
+Phosphor ajusté
+À propos
+i-info
+Phosphor ajusté
+Aide
+i-aide
+Phosphor ajusté
+Succès
+i-check
+Phosphor ajusté
+Alerte
+i-triangle
+Phosphor ajusté
+Refus / fermer
+i-croix
+Phosphor ajusté
+Signet
+i-signet
+Phosphor ajusté
+Texte
+i-texte
+Dessinée
+Pipette
+i-pipette
+Phosphor ajusté
+Découper
+i-ciseaux
+Phosphor ajusté
+Masquer l’interface
+i-points
+Dessinée
+Ce qui manque encore et qu'il faudra dessiner : les 12 attributs du Brush Studio (Trait, Stabilisation, Fuseau, Grain, Rendu, Humidité…), les 8 guides de dessin, les 5 types de fichier de la galerie, et le glyphe de time-lapse. Je ne les ai pas dessinés parce qu'ils n'apparaissent dans aucune des huit maquettes : les dessiner à l'aveugle, c'est produire 26 glyphes dont la moitié seront refaits. Le gabarit ci-dessus suffit à les tenir cohérents quand tu y arriveras.
+Made with Claude Design

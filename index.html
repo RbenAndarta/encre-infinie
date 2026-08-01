@@ -22,22 +22,82 @@
          La bascule de thème n'est PAS ici : la T2 ne livre que le vocabulaire
          et la preuve que rien n'a bougé d'un pixel. ————— */
       :root {
+        /* ————— VAGUE 10, T9 — LA PASSE DESIGN —————
+           Les valeurs de cette table viennent de `docs/passe-design-t9.html`
+           (mesures sur les vraies captures Procreate + les rendus du handbook).
+           Chaque changement y est justifié par un relevé ; rien n'est réglé ici
+           « à l'œil ». Les jetons marqués HYPOTHÈSE dans le document sont
+           appliqués ET listés au dossier de gate — Reda tranche à l'œil ce
+           qu'aucune capture ne montre. ————— */
+
+        /* Matériau des BARRES (barre haute, sidebar, barres flottantes). Mesuré
+           #1d1c21 par-dessus un néon violet : à cette opacité l'œuvre ne passe
+           plus, et c'est juste — la valeur ne bouge pas. Ce qui bouge, c'est
+           qu'elle ne s'applique plus aux PANNEAUX. */
         --charbon: rgba(28, 28, 31, 0.94);
-        /* JAMAIS RÉFÉRENCÉ par la feuille — et il l'était déjà avant cette
-           tranche : le commit précédent n'en comptait aucun appel. Gardé plutôt
-           que retiré, c'est le charbon OPAQUE, exactement ce dont un panneau
-           aura besoin le jour où le flou d'arrière-plan ne sera pas disponible ;
-           le retirer est une décision de design (T9), pas de refactor. (Son
-           appel n'est pas écrit ici en toutes lettres : ce serait un usage de
-           plus pour tout compteur qui relit ce fichier — leçon n°88.) */
+        /* Matériau des PANNEAUX (popovers, menus, barres d'outil). NOUVEAU, et
+           c'est la première des trois trouvailles de mesure : une rangée de
+           calque lue par-dessus quatre œuvres de teintes différentes donne
+           α = 0,80, pas 0,94. À 0,94 le flou d'arrière-plan ne servait à rien —
+           l'œuvre ne transparaissait plus et le panneau redevenait une boîte
+           grise posée sur le dessin. */
+        --panneau: rgba(28, 28, 31, 0.8);
+        /* Le FLOU, en un seul endroit : `blur` seul rend un gris sale, la
+           saturation est ce qui fait transparaître l'œuvre EN TEINTE (et non en
+           détail). Un jeton plutôt qu'une valeur par surface — les quatre
+           `backdrop-filter` de la feuille disaient trois choses différentes. */
+        --flou: blur(30px) saturate(180%);
+        /* Repli opaque quand le flou d'arrière-plan n'est pas disponible. */
         --charbon-plein: #1c1c1f;
-        --surface: #2a2a2e;
-        --surface-haute: #38383d;
-        --texte: #ececf0;
-        --texte-doux: rgba(236, 236, 240, 0.55);
-        --accent: #2f6ee0;
-        --bord: rgba(255, 255, 255, 0.09);
-        --rayon: 10px;
+        /* CHANGEMENT DE NATURE : aplat → voile. Un aplat opaque posé sur un
+           panneau translucide se voit comme une pièce rapportée. */
+        --surface: rgba(255, 255, 255, 0.1);
+        --surface-haute: rgba(255, 255, 255, 0.18);
+        --texte: #ffffff;
+        --texte-doux: rgba(255, 255, 255, 0.6);
+        /* L'ENCRE DES GLYPHES. NOUVEAU, et c'est un des jetons qui manquaient le
+           plus : Procreate ne dessine jamais une icône en blanc pur (mesuré
+           #c8c8c8). Les nôtres sortaient en `--texte` — elles criaient. */
+        --icone: rgba(255, 255, 255, 0.78);
+        /* UN SEUL BLEU pour les trois du projet. `#0a84ff` est la valeur système
+           qui couvre les deux relevés (anneau d'onglet actif #0076ff, rangée de
+           calque sélectionnée #3274f6). */
+        --accent: #0a84ff;
+        /* La SEULE variante d'accent, et elle a une raison mesurée : blanc sur
+           `#0a84ff` ne rend que 3,65:1, sous le seuil AA. Celui-ci rend 4,91:1 et
+           ne s'emploie QUE sous du texte blanc ≤ 16 px (rangée sélectionnée,
+           segment actif, bouton plein). Une pastille qui ne porte qu'un glyphe
+           garde `--accent` : un glyphe de 24 px n'est pas du petit texte. */
+        --accent-appui: #0a6fd8;
+        /* L'accent employé comme ENCRE (lien, valeur, glyphe seul). En sombre
+           aucune correction n'est nécessaire ; en clair `#0a84ff` ne rend que
+           3,65:1 sur blanc. */
+        --accent-texte: #0a84ff;
+        --bord: rgba(255, 255, 255, 0.06);
+        /* Le FILET ENTRE DEUX RANGÉES, et c'est une INVERSION DE SENS : mesuré
+           #392820 sur une rangée à #43332c, c'est un voile NOIR. Un filet blanc
+           AJOUTE une arête, un filet noir CREUSE une rainure — sur un matériau
+           translucide, seule la seconde lecture tient. `--bord` reste le liseré
+           EXTERNE d'un panneau ; les deux ne se confondent plus. */
+        --separateur: rgba(0, 0, 0, 0.15);
+        --rayon: 14px;
+        /* Puces, chips, segments, cases, vignettes. Mesuré ≈ 7–8 px. */
+        --rayon-petit: 8px;
+        /* Pastille d'outil, pouce de curseur, pilule de valeur. Un rayon NOMMÉ
+           évite les `999px` éparpillés. */
+        --rayon-pastille: 999px;
+        /* LA PISTE d'un curseur, et c'est la deuxième trouvaille de mesure : la
+           piste Procreate a la MÊME valeur au-dessus et au-dessous du pouce
+           (±3/255). Elle ne se remplit pas — une piste remplie raconte « une
+           quantité sur un total », une piste vide raconte « une position », et le
+           geste de dessin veut la seconde. */
+        --piste: rgba(255, 255, 255, 0.1);
+        /* Le POUCE : une pilule gris clair de 30 × 12, jamais un rond bleu. */
+        --curseur: #c8c8c8;
+        /* Case de visibilité COCHÉE : un aplat. Écrite en dur elle serait blanche
+           sur un panneau blanc dès la bascule en clair — donc invisible. Elle
+           porte l'opposé du panneau, et la coche porte la couleur DU FOND. */
+        --case-pleine: rgba(255, 255, 255, 0.92);
 
         /* — Texte et pastilles PORTÉS par une surface accentuée (bouton actif,
              chip, bandeau). Un seul jeton pour 31 sites : en mode clair, tout ce
@@ -50,18 +110,31 @@
              dette de design, pas une décision de refactor. La réduire change des
              pixels, donc elle appartient à la T9 (passe design, avec Reda), et
              les valeurs sont reprises ici AU CHIFFRE. — */
-        --voile-05: rgba(255, 255, 255, 0.05);
-        /* Ajouté par la T3 : la grille du graphe de pression le dessinait en dur
-           dans son canvas-2D, où `var()` ne résout pas. Il rejoint la table plutôt
-           que de rester le seul gris de l'app à ignorer le thème. */
-        --voile-08: rgba(255, 255, 255, 0.08);
-        --voile-10: rgba(255, 255, 255, 0.1);
-        --voile-12: rgba(255, 255, 255, 0.12);
-        --voile-14: rgba(255, 255, 255, 0.14);
-        --voile-18: rgba(255, 255, 255, 0.18);
-        --voile-20: rgba(255, 255, 255, 0.2);
-        --voile-22: rgba(255, 255, 255, 0.22);
-        --voile-25: rgba(255, 255, 255, 0.25);
+        /* T9 — TROIS RÔLES AU LIEU DE NEUF ÉCHELONS. Sur toute la photothèque,
+           la mesure ne relève que trois valeurs distinctes de voile : ~0,08
+           (filets, pistes, survol), ~0,12 (chips, créneaux, segments), ~0,22
+           (appuyé, pouce, coche). Les six autres échelons ne correspondaient à
+           rien de visible — c'était une dette de design, pas un vocabulaire.
+
+           Les NEUF NOMS RESTENT VIVANTS, en alias : la migration se fait donc
+           sans toucher un seul des ~90 sites d'appel, et le jour où l'on
+           voudra les supprimer, ce sera un renommage mécanique et non une
+           relecture. Ce que ça déplace, dit honnêtement : 05→08 (+3) et 10→08
+           (−2), imperceptibles sur un panneau flouté ; 18→12 (−6), le seul
+           mouvement visible à l'œil, sur les bordures de pastilles du
+           sélecteur ; 25→22 (−3), invisible. */
+        --voile-repos: rgba(255, 255, 255, 0.08);
+        --voile-appui: rgba(255, 255, 255, 0.12);
+        --voile-fort: rgba(255, 255, 255, 0.22);
+        --voile-05: var(--voile-repos);
+        --voile-08: var(--voile-repos);
+        --voile-10: var(--voile-repos);
+        --voile-12: var(--voile-appui);
+        --voile-14: var(--voile-appui);
+        --voile-18: var(--voile-appui);
+        --voile-20: var(--voile-fort);
+        --voile-22: var(--voile-fort);
+        --voile-25: var(--voile-fort);
         --voile-75: rgba(255, 255, 255, 0.75);
         /* Cerne vif d'une pastille de couleur ou de la loupe : il doit trancher
            sur N'IMPORTE quelle encre, d'où son opacité à part. */
@@ -76,33 +149,48 @@
         --ombre-50: rgba(0, 0, 0, 0.5);
         --ombre-55: rgba(0, 0, 0, 0.55);
 
-        /* — Lavis d'accent : espace de dépôt d'un glisser, rangée secondaire. — */
-        --accent-voile: rgba(47, 110, 224, 0.12);
-        --accent-voile-fort: rgba(47, 110, 224, 0.3);
+        /* — Lavis d'accent : espace de dépôt d'un glisser, rangée secondaire.
+             Les composantes suivent l'accent unifié — un lavis qui garderait
+             l'ancien bleu serait le seul endroit où les deux cohabiteraient. — */
+        --accent-voile: rgba(10, 132, 255, 0.12);
+        --accent-voile-fort: rgba(10, 132, 255, 0.3);
 
-        /* — Trois nuances sombres distinctes de `--surface`, chacune à un seul
-             usage : survol d'une rangée de repères, fond de dossier, creux d'une
-             vignette de galerie. — */
-        --surface-survol: #2c2c30;
-        --surface-basse: #232327;
-        --surface-creuse: #1a1a1c;
+        /* — Trois voiles, chacun à un seul usage. Ils passent d'APLATS à des
+             voiles pour la même raison que `--surface` : posés sur un panneau
+             translucide, des aplats gris se voyaient comme des pièces
+             rapportées. Le survol reste le DEMI-échelon sous `--surface` (un
+             survol ne doit jamais ressembler à un état actif) ; le fond de
+             groupe et le creux de vignette CREUSENT — un groupe s'enfonce, il ne
+             monte pas. Les trois sont des hypothèses du document : Procreate est
+             tactile et n'a aucun état de survol. — */
+        --surface-survol: rgba(255, 255, 255, 0.06);
+        --surface-basse: rgba(0, 0, 0, 0.1);
+        --surface-creuse: rgba(0, 0, 0, 0.22);
 
         /* — ÉTATS. Quatre familles, et elles ne se confondent pas : `danger` est
              une action destructrice ARMÉE, `alerte` un avertissement qu'on peut
              ignorer, `refus` un export qui n'aura pas lieu, `abime` un document
              illisible. — */
-        --danger: #c0392b;
-        --alerte: #f0b429;
-        --alerte-bord: rgba(240, 180, 41, 0.4);
-        --refus: #ff9f6b;
-        --arme-bord: #c0562c;
-        --arme-texte: #ffb694;
-        --abime-bord: #a8582f;
-        --abime-texte: #e08a5a;
-        /* Fond du graphe de courbes. Même valeur que `--ombre-35` aujourd'hui, et
-           c'est une COÏNCIDENCE : un creux n'est pas une ombre portée, et les
-           deux divergeront en mode clair. */
-        --fond-graphe: rgba(0, 0, 0, 0.35);
+        /* Les quatre familles passent aux rouges/jaunes/oranges SYSTÈME : à côté
+           d'un bleu système, un rouge « flat UI » de 2013 date visiblement
+           l'app. Aucune capture de confirmation destructive n'existe dans la
+           photothèque — ces quatre-là sont des HYPOTHÈSES du document, listées au
+           dossier de gate. `--arme-*` et `--abime-*` s'alignent sur `--danger` et
+           `--refus` plutôt que de tenir des bruns à part : quatre familles
+           suffisent, huit teintes voisines ne se distinguent plus une fois
+           floutées. */
+        --danger: #ff453a;
+        --alerte: #ffd60a;
+        --alerte-bord: rgba(255, 214, 10, 0.4);
+        --refus: #ff9f0a;
+        --arme-bord: rgba(255, 69, 58, 0.55);
+        --arme-texte: #ff453a;
+        --abime-bord: rgba(255, 159, 10, 0.55);
+        --abime-texte: #ff9f0a;
+        /* Fond du graphe de courbes. Descendu de 0,35 à 0,28 : sur un panneau à
+           0,80 d'opacité, un creux à 0,35 devient un trou noir et le graphe
+           flotte au lieu d'être encastré. */
+        --fond-graphe: rgba(0, 0, 0, 0.28);
         /* Les trois jetons des GRAPHES dessinés en canvas-2D (courbe de
            pression, courbes d'ajustement). Ils étaient en dur dans le JS, où
            `var()` ne résout pas ; `theme.ts` les leur porte désormais. Séparés
@@ -173,35 +261,50 @@
          clair qui repeindrait le papier de Reda ferait l'inverse de ce qu'on
          lui demande.
 
-         L'ACCENT NE CHANGE PAS NON PLUS, et ce n'est pas un oubli : mesuré,
-         `#2f6ee0` rend 4,83:1 contre le blanc — au-dessus du seuil AA (4,5:1)
-         dans les deux sens (texte bleu sur blanc, texte blanc sur bleu). Il n'y
-         avait donc aucune décision de design à prendre pour rendre le clair
-         lisible, et les valeurs restent à la T9 avec Reda. ————— */
+         L'ACCENT NE BASCULE PAS, et depuis la T9 c'est une décision et non plus
+         un constat. La T3 le laissait tel quel parce que l'ancien bleu rendait
+         4,83:1 contre le blanc, au-dessus du seuil AA dans les deux sens. Le
+         bleu système de la T9 ne rend que 3,65:1 : l'accent reste donc le MÊME
+         dans les deux thèmes (c'est une identité, pas une couleur de fond), et
+         ce sont deux jetons dérivés qui portent la lisibilité — `--accent-appui`
+         sous le texte blanc (4,91:1), `--accent-texte` quand l'accent sert
+         d'encre sur du clair (5,84:1). ————— */
       html[data-apparence='clair'] {
-        --charbon: rgba(250, 250, 252, 0.94);
-        --charbon-plein: #fafafc;
-        --surface: #e8e8ec;
-        --surface-haute: #dcdce2;
-        --surface-survol: #e2e2e8;
-        --surface-basse: #f0f0f4;
-        --surface-creuse: #dedee4;
-        --texte: #1c1c1f;
-        --texte-doux: rgba(28, 28, 31, 0.58);
-        --bord: rgba(0, 0, 0, 0.12);
+        /* T9 : la colonne CLAIRE de la table du document. Les valeurs sombres
+           ne sont pas « inversées » mécaniquement — un panneau clair à 0,72
+           d'opacité ne se comporte pas comme un panneau sombre à 0,80. */
+        --charbon: rgba(246, 246, 248, 0.88);
+        --panneau: rgba(246, 246, 248, 0.72);
+        --charbon-plein: #f6f6f8;
+        --surface: rgba(0, 0, 0, 0.06);
+        --surface-haute: rgba(0, 0, 0, 0.13);
+        --surface-survol: rgba(0, 0, 0, 0.04);
+        --surface-basse: rgba(0, 0, 0, 0.04);
+        --surface-creuse: rgba(0, 0, 0, 0.1);
+        --texte: #1c1c1e;
+        --texte-doux: rgba(28, 28, 30, 0.56);
+        --icone: rgba(28, 28, 30, 0.72);
+        /* L'accent NE BASCULE PAS — c'est une identité, pas une couleur de
+           fond. Ce qui bascule, c'est l'accent employé comme ENCRE : sur blanc
+           il ne rend que 3,65:1. */
+        --accent-texte: #0a63c0;
+        --bord: rgba(0, 0, 0, 0.08);
+        --separateur: rgba(0, 0, 0, 0.09);
+        --piste: rgba(0, 0, 0, 0.1);
+        --curseur: #ffffff;
+        --case-pleine: rgba(28, 28, 30, 0.88);
 
         /* Les voiles s'INVERSENT : sur du charbon ils éclaircissent, sur du
-           clair ils doivent assombrir. Même échelle, même nombre d'échelons —
-           la réduire reste un sujet de design (T9), pas de bascule. */
-        --voile-05: rgba(0, 0, 0, 0.04);
-        --voile-10: rgba(0, 0, 0, 0.07);
-        --voile-12: rgba(0, 0, 0, 0.09);
-        --voile-14: rgba(0, 0, 0, 0.1);
-        --voile-18: rgba(0, 0, 0, 0.13);
-        --voile-20: rgba(0, 0, 0, 0.15);
-        --voile-22: rgba(0, 0, 0, 0.16);
-        --voile-25: rgba(0, 0, 0, 0.18);
-        --voile-08: rgba(0, 0, 0, 0.06);
+           clair ils doivent assombrir. Les NEUF ALIAS n'ont rien à faire ici —
+           ils pointent sur les trois rôles, qui sont les seuls à redéfinir. La
+           règle de dérivation est celle que la table applique au sombre : un
+           rôle prend la valeur de l'échelon qui le NOMME (repos = l'ancien 08,
+           appui = l'ancien 12, fort = l'ancien 22), échelons clairs remontés de
+           +0,01 à +0,02 — inversés tels quels ils étaient trop faibles d'un cran
+           sur un panneau à 0,72 d'opacité. */
+        --voile-repos: rgba(0, 0, 0, 0.06);
+        --voile-appui: rgba(0, 0, 0, 0.1);
+        --voile-fort: rgba(0, 0, 0, 0.18);
         --voile-75: rgba(255, 255, 255, 0.85);
         /* Le cerne d'une pastille de couleur doit trancher sur N'IMPORTE quelle
            encre : sur fond clair c'est le noir qui joue ce rôle. */
@@ -219,23 +322,25 @@
         --ombre-40: rgba(0, 0, 0, 0.14);
         --ombre-45: rgba(0, 0, 0, 0.16);
         --ombre-50: rgba(0, 0, 0, 0.18);
-        --ombre-55: rgba(0, 0, 0, 0.2);
+        /* T9 : 0,20 → 0,24 — un panneau translucide clair posé sur une œuvre
+           saturée ne décollait pas en dessous. */
+        --ombre-55: rgba(0, 0, 0, 0.24);
 
-        --accent-voile: rgba(47, 110, 224, 0.14);
-        --accent-voile-fort: rgba(47, 110, 224, 0.26);
+        --accent-voile: rgba(10, 132, 255, 0.14);
+        --accent-voile-fort: rgba(10, 132, 255, 0.26);
 
         /* ÉTATS — la TEINTE de chacun est conservée, seule la clarté descend
            pour rester lisible sur du clair. Ce sont des dérivations de
            LISIBILITÉ, pas des choix de design : les quatre familles gardent leur
            sens (danger / alerte / refus / abîmé) et la T9 peut les rejouer. */
-        --danger: #a5281c;
+        --danger: #c9241a;
         --alerte: #8a6100;
         --alerte-bord: rgba(138, 97, 0, 0.45);
-        --refus: #b4441a;
-        --arme-bord: #a5421f;
-        --arme-texte: #8a3413;
-        --abime-bord: #8a4526;
-        --abime-texte: #8a4213;
+        --refus: #b45309;
+        --arme-bord: rgba(201, 36, 26, 0.5);
+        --arme-texte: #c9241a;
+        --abime-bord: rgba(180, 83, 9, 0.5);
+        --abime-texte: #b45309;
         /* Un creux sur fond clair est une ombre très légère, pas un puits noir. */
         --fond-graphe: rgba(0, 0, 0, 0.06);
       }
@@ -276,10 +381,6 @@
         left: auto;
         right: 8px;
       }
-      html[data-main='gauche'] #hint {
-        left: auto;
-        right: 56px;
-      }
       html[data-main='gauche'] #debug {
         left: auto;
         right: 8px;
@@ -303,9 +404,11 @@
         right: auto;
         left: 10px;
       }
+      /* La colonne s'ancre à l'autre bord, à la même distance : la T9 lui a
+         donné 12 px à droite, le miroir en donne 12 à gauche. */
       html[data-main='gauche'] #calques {
         right: auto;
-        left: 60px;
+        left: 12px;
       }
       html[data-main='gauche'] #brosses {
         right: auto;
@@ -364,9 +467,13 @@
         background: transparent;
         border: none;
         cursor: pointer;
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         padding: 0;
       }
+      /* L'ENCRE DES GLYPHES (T9) est posée SUR LE BOUTON, surface par surface
+         (barre haute, sidebar) et jamais par une règle globale visant le `svg` :
+         un `svg { color }` bat l'héritage, donc il aurait éteint la teinte d'un
+         outil actif — le premier des deux signes — sans que rien ne le dise. */
       button:disabled {
         opacity: 0.32;
         cursor: default;
@@ -382,55 +489,120 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 0 10px;
+        padding: 0 12px;
         background: var(--charbon);
-        backdrop-filter: blur(14px);
-        border-bottom: 1px solid var(--bord);
+        backdrop-filter: var(--flou);
+        /* T9 : PAS de bordure basse. Mesuré, la transition entre la barre et
+           l'œuvre est abrupte, sans hairline intermédiaire — un trait de moins,
+           et la barre cesse d'être un « header de site ». */
+        border-bottom: none;
         z-index: 20;
         user-select: none;
       }
       #topbar .zone {
         display: flex;
         align-items: center;
-        gap: 4px;
+      }
+      /* Les deux zones n'ont PAS le même pas, et ce n'est pas une erreur de leur
+         part : mesuré 54 pt à gauche contre 68 à droite, ce qui sépare
+         visuellement les MODES des OUTILS. Les classes suivent le DOM et non le
+         côté affiché — le mode gaucher inverse l'ordre visuel (T4), pas le
+         contenu des deux blocs. */
+      #topbar .zone.gauche {
+        gap: 14px;
+      }
+      #topbar .zone.droite {
+        gap: 28px;
       }
       #topbar button {
-        min-width: 38px;
+        width: 40px;
         height: 34px;
-        padding: 0 10px;
+        padding: 0;
+        border-radius: var(--rayon-petit);
         font-size: 0.9375rem;
+        color: var(--icone);
         display: inline-flex;
         align-items: center;
         justify-content: center;
       }
-      #topbar button svg,
-      #sidebar button svg {
-        width: 20px;
-        height: 20px;
+      #topbar button svg {
+        width: 24px;
+        height: 24px;
         display: block;
       }
-      #topbar button:hover:not(:disabled) {
-        background: var(--surface);
+      #sidebar button svg {
+        width: 22px;
+        height: 22px;
+        display: block;
       }
+      /* Le survol est de NOTRE côté seul : Procreate est tactile et n'en a
+         aucun. La règle qui le gouverne — et elle traverse toute la planche
+         d'états — est qu'un survol ne doit JAMAIS ressembler à un état actif,
+         sinon un pointeur qui traverse la barre l'allume entière. */
+      #topbar button:hover:not(:disabled) {
+        background: var(--surface-survol);
+      }
+      #topbar button:disabled {
+        opacity: 0.32;
+      }
+      /* ————— LES DEUX SIGNES (T9) —————
+         La première trouvaille du document, et le premier écart qu'on voit avant
+         même d'avoir lu la barre : Procreate ne remplit JAMAIS un bouton de
+         barre en rectangle. Il en distingue deux, nous n'en avions qu'un.
+
+          · `.actif`  — un OUTIL sélectionné : le GLYPHE se teinte, le fond ne
+            bouge pas (mesuré : fond de barre inchangé à ±1/255).
+          · `.ouvert` — un MODE ou un PANNEAU ouvert : une PASTILLE CIRCULAIRE
+            pleine. C'est un état qui a une sortie, et il se voit comme tel.
+
+         Un rectangle bleu de 40 × 34 se lisait comme un onglet de navigateur,
+         pas comme un outil sélectionné. ————— */
       #topbar button.actif {
+        color: var(--accent);
+        background: none;
+      }
+      #topbar button.ouvert {
+        width: 34px;
+        border-radius: var(--rayon-pastille);
         background: var(--accent);
         color: var(--sur-accent);
       }
       #topbar #btn-galerie {
+        width: auto;
+        padding: 0 6px;
+        margin-right: 6px;
         font-size: 0.8125rem;
         font-weight: 600;
+        color: var(--texte);
       }
+      /* Procreate n'a pas de séparateur vertical dans sa barre : les blocs se
+         lisent par leur pas, pas par un trait. */
       #topbar .sep {
-        width: 1px;
-        height: 22px;
-        background: var(--bord);
-        margin: 0 6px;
+        display: none;
+      }
+      /* Le « ••• » central : hors du flux des deux zones, centré sur la BARRE et
+         non sur un bloc.
+         Il DISPARAÎT avec la barre en plein écran — c'est la règle structurelle
+         de la T7, qui masque tout enfant direct de `body` hors de sa liste, et
+         il n'y a aucune raison de l'excepter : le mode a déjà son indicateur ET
+         sa sortie (`#sortie-plein-ecran`, coin haut-gauche, plus Échap). Deux
+         sorties concurrentes pour un même état, c'est deux vérités à tenir
+         d'accord. Ce bouton est donc l'ENTRÉE visible qui manquait, pas la
+         sortie. */
+      #topbar .voile-ui {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
       }
       #pastille-couleur {
-        width: 22px;
-        height: 22px;
-        border-radius: 50%;
-        border: 2px solid var(--cerne-vif);
+        /* T9 : disque PLEIN de 34 px, aucun cerne. Le cerne répondait à un vrai
+           problème (lisibilité sur n'importe quelle encre) mais il coûtait le
+           seul objet de la barre qui doit être une tache de couleur pure — et le
+           contraste est déjà tenu par le fond de barre à 0,94. */
+        width: 34px;
+        height: 34px;
+        border-radius: var(--rayon-pastille);
+        border: none;
         display: inline-block;
         /* SEUL littéral de couleur restant hors de la table de jetons, et c'est
            délibéré : ce n'est pas du chrome, c'est de l'ENCRE. La valeur est la
@@ -459,20 +631,62 @@
         gap: 10px;
         padding: 12px 0;
         background: var(--charbon);
-        backdrop-filter: blur(14px);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         z-index: 20;
         user-select: none;
       }
+      /* ————— LE CURSEUR (T9) — le plus gros écart de sensation de l'app —————
+         Il tient en une mesure : la piste d'un curseur Procreate a exactement la
+         même valeur au-dessus et au-dessous du pouce (±3/255 relevés). Il n'y a
+         PAS de remplissage. Un `input[type=range]` avec `accent-color` dessine
+         une piste bleue remplie et un pouce rond — la signature visuelle d'un
+         formulaire web, pas d'un outil de dessin.
+
+         Le pouce devient une PILULE gris clair de 30 × 12. Les deux moteurs sont
+         écrits (`-webkit-` et `-moz-`) : une seule des deux familles laisserait
+         Firefox sur le rendu natif, c'est-à-dire sur le défaut qu'on corrige. —— */
       #sidebar input[type='range'] {
+        -webkit-appearance: none;
+        appearance: none;
         writing-mode: vertical-lr;
         direction: rtl;
-        width: 22px;
+        width: 30px;
         height: 120px;
         margin: 0;
-        accent-color: var(--accent);
+        background: transparent;
+        /* On REPREND LA MAIN : sans cette ligne, le navigateur continue de
+           teinter la piste et le pouce natifs sous nos pseudo-éléments. */
+        accent-color: initial;
         cursor: ns-resize;
+      }
+      #sidebar input[type='range']::-webkit-slider-runnable-track {
+        width: 30px;
+        border-radius: var(--rayon-petit);
+        background: var(--piste);
+      }
+      #sidebar input[type='range']::-moz-range-track {
+        width: 30px;
+        border-radius: var(--rayon-petit);
+        background: var(--piste);
+      }
+      #sidebar input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 30px;
+        height: 12px;
+        border-radius: 6px;
+        border: none;
+        background: var(--curseur);
+        box-shadow: 0 1px 3px var(--ombre-40);
+      }
+      #sidebar input[type='range']::-moz-range-thumb {
+        width: 30px;
+        height: 12px;
+        border-radius: 6px;
+        border: none;
+        background: var(--curseur);
+        box-shadow: 0 1px 3px var(--ombre-40);
       }
       #sidebar .etiquette {
         font-size: 0.5625rem;
@@ -480,16 +694,21 @@
         letter-spacing: 0.04em;
       }
       #sidebar button {
-        width: 30px;
-        height: 30px;
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        color: var(--icone);
         font-size: 0.9375rem;
       }
       #sidebar button:hover:not(:disabled) {
-        background: var(--surface);
+        background: var(--surface-survol);
       }
+      /* Un bouton de sidebar qui s'allume OUVRE un panneau (réglages de brosse,
+         gomme) : c'est le second signe, la pastille pleine. */
       #sidebar button.actif {
         background: var(--accent);
         color: var(--sur-accent);
+        border-radius: var(--rayon-pastille);
       }
       /* Pipette ARMÉE : marque du bouton Modify qui survit à la fermeture du
          popover portant son bouton. Cerclage — les deux états sont
@@ -510,7 +729,11 @@
         display: flex;
         flex-direction: column;
         gap: 2px;
-        border-top: 1px solid var(--bord);
+        /* Un filet COURT (24 px), et un creux plutôt qu'une arête : la même
+           inversion de sens que les rangées de panneau. */
+        border-top: 1px solid var(--separateur);
+        width: 24px;
+        align-items: center;
         padding-top: 8px;
       }
       /* Pastille de valeur pendant le glissement d'un curseur de la sidebar
@@ -523,11 +746,14 @@
         display: none;
         transform: translateY(-50%);
         background: var(--charbon);
+        backdrop-filter: var(--flou);
         color: var(--texte);
-        border: 1px solid var(--bord);
-        border-radius: 7px;
-        padding: 3px 9px;
-        font: 600 0.75rem -apple-system, sans-serif;
+        border: none;
+        border-radius: var(--rayon-petit);
+        padding: 5px 11px;
+        font: 500 0.8125rem -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        box-shadow: 0 4px 14px var(--ombre-40);
         white-space: nowrap;
         pointer-events: none;
         user-select: none;
@@ -538,14 +764,19 @@
       .popover {
         position: fixed;
         top: 50px;
-        background: var(--charbon);
-        backdrop-filter: blur(16px);
+        /* T9 : le matériau des PANNEAUX, pas celui des barres. À 0,94 le flou ne
+           servait à rien ; à 0,80 l'œuvre transparaît en teinte et le panneau
+           redevient une plaque posée SUR le dessin plutôt qu'un trou dedans. */
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         padding: 10px;
         z-index: 25;
         color: var(--texte);
-        box-shadow: 0 10px 34px var(--ombre-40);
+        /* DEUX couches : une ombre longue et douce qui fait décoller, un contact
+           court qui pose. Une seule ombre colle le panneau au fond. */
+        box-shadow: 0 18px 50px var(--ombre-50), 0 2px 8px var(--ombre-35);
         display: none;
       }
       .popover.ouvert {
@@ -586,23 +817,33 @@
          molette, et son menu Actions EST un hub à onglets ; le nôtre en portait
          UN (Partager) sans le dire. Mêmes métriques que les onglets du sélecteur
          de couleur : un seul vocabulaire d'onglet dans toute l'app. */
+      /* LE CONTRÔLE SEGMENTÉ (T9) — un SOCLE creusé qui CONTIENT ses segments,
+         et non des puces posées côte à côte. Mesuré : 29 px de haut, rayon 6
+         dans un socle de rayon 8, aucun écart entre les segments. Le segment
+         actif porte une ombre de CONTACT de 1 px — sans elle il paraît enfoncé
+         au lieu d'être posé. C'est le même objet dans toute l'app. */
       #actions .hub-onglets {
         display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-bottom: 10px;
+        gap: 0;
+        padding: 2px;
+        background: var(--voile-08);
+        border-radius: var(--rayon-petit);
+        margin-bottom: 12px;
       }
       #actions .hub-onglets button {
-        flex: 1 0 auto;
-        height: 24px;
+        flex: 1;
+        height: 29px;
         border-radius: 6px;
-        font-size: 0.6875rem;
+        font-size: 0.8125rem;
+        font-weight: 400;
         padding: 0 8px;
-        background: var(--surface);
+        color: var(--icone);
+        background: none;
       }
       #actions .hub-onglets button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
+        box-shadow: 0 1px 3px var(--ombre-35);
       }
       /* Une vue se montre par sa CLASSE, jamais par un style en ligne posé à la
          construction : l'indicateur d'un état doit se mesurer AU RENDU, et un
@@ -630,11 +871,13 @@
       }
       #actions .pop-action {
         width: 100%;
+        height: 38px;
         margin-top: 10px;
-        padding: 6px 0;
-        background: var(--accent);
+        padding: 0;
+        border-radius: var(--rayon-petit);
+        background: var(--accent-appui);
         color: var(--sur-accent);
-        font-size: 0.75rem;
+        font-size: 0.875rem;
         font-weight: 600;
       }
       /* Importer REMPLACE : il ne porte donc pas l'accent, qui est réservé à
@@ -643,12 +886,12 @@
       #actions .pop-action.sobre {
         background: var(--surface);
         color: var(--texte);
-        border: 1px solid var(--bord);
-        margin-top: 6px;
+        border: none;
+        margin-top: 8px;
       }
       #actions .exp-sep {
         border: 0;
-        border-top: 1px solid var(--bord);
+        border-top: 1px solid var(--separateur);
         margin: 14px 0 10px;
       }
       /* Dépôt d'un fichier sur le panneau : la cible se voit pendant le survol,
@@ -657,18 +900,25 @@
         outline: 2px dashed var(--accent);
         outline-offset: -4px;
       }
+      /* LE TITRE DE PANNEAU (T9) — 22 px, graisse 640. C'est le plus gros
+         écart de typographie du document : nos titres faisaient 12 px là où la
+         mesure en donne 22, si bien qu'un panneau n'avait pas de tête, juste une
+         ligne de plus. La graisse 600 d'avant était juste ; c'est la TAILLE qui
+         manquait. L'échelle complète tient en six tailles — 22 · 16 · 15 · 13 ·
+         12 — et deux graisses, 400 et 640 : Procreate n'emploie ni 500 ni 700. */
       #sel-reglages .pop-titre,
       #sel-simplify .pop-titre,
       #actions .pop-titre {
-        font-size: 0.75rem;
-        font-weight: 600;
-        margin-bottom: 10px;
+        font-size: 1.375rem;
+        font-weight: 640;
+        letter-spacing: -0.02em;
+        margin-bottom: 14px;
       }
       #sel-simplify .pop-action {
         width: 100%;
         margin-top: 8px;
         padding: 6px 0;
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         font-size: 0.75rem;
       }
@@ -680,9 +930,18 @@
         font-size: 0.75rem;
         margin-bottom: 9px;
       }
+      /* Les curseurs HORIZONTAUX de panneau (T9). Ils gardent leur
+         REMPLISSAGE — la spec le réserve aux pistes horizontales, où il dit
+         « une quantité sur un total » et sans lequel on ne lirait rien —, mais
+         il cesse d'être BLEU : c'est la signature de formulaire web que l'écart
+         n°02 nomme, et l'accent doit rester le signe d'un état, pas d'un niveau.
+         Leur pouce en pilule vient avec la refonte des pistes en composant
+         (barre de valeur pleine largeur, Brush Studio) : c'est un changement de
+         MÉCANISME, pas d'habillage, et il attend sa remise. */
       .sel-rgl input[type='range'] {
         flex: 1;
         max-width: 130px;
+        accent-color: var(--voile-fort);
       }
       .sel-rgl b {
         font-variant-numeric: tabular-nums;
@@ -705,9 +964,61 @@
         right: 10px;
         width: 200px;
       }
+      /* ————— DÉPLACEMENT B (T9) : LA COLONNE ANCRÉE —————
+         Le panneau Calques passe du popover court (232 px, deux rangées
+         visibles) à une COLONNE : 380 px mesurés, la hauteur du contenu plafonnée
+         à la fenêtre, la liste défilable, et le Fond de canvas ÉPINGLÉ en bas
+         hors du défilement.
+
+         C'est un changement de CONTENEUR, pas de contenu : les rangées, le
+         glisser-déposer et le menu d'options ne bougent pas d'une ligne. Et
+         c'est la condition pour que le gate ait un sens — on ne peut pas juger
+         l'habillage d'un panneau dont la taille est fausse.
+
+         `top: 56px` : sous la barre (44) plus le jeu qui laisse voir le caret. */
       #calques {
-        right: 60px;
-        width: 232px;
+        right: 12px;
+        top: 56px;
+        width: 380px;
+        max-height: calc(100vh - 68px);
+        display: flex;
+        flex-direction: column;
+        /* Les 380 px du document sont la largeur MESURÉE À L'ÉCRAN, bord
+           compris. Sans cette ligne, le rembourrage de `.popover` et son liseré
+           s'ajoutent par-dessus et la colonne sort à 402 — mesuré au banc, qui a
+           refusé le chiffre. Même raison pour la hauteur : le plafond doit être
+           celui de la boîte, pas celui de son contenu. */
+        box-sizing: border-box;
+      }
+      /* La liste prend ce qui reste et défile SEULE : un `overflow` posé sur le
+         panneau écrêterait son caret, qui vit en dehors de sa boîte. */
+      /* Le pied épinglé. `flex: none` : il ne se comprime pas quand la liste
+         est longue — c'est tout l'intérêt de l'avoir sorti du défilement. */
+      #calques .pied {
+        flex: none;
+      }
+      /* ————— LE CARET (T9, écart n°07) —————
+         Chaque panneau Procreate porte une flèche vers le bouton qui l'a
+         ouvert : sans elle un panneau qui apparaît FLOTTE, avec elle il est
+         manifestement issu du geste qu'on vient de faire. C'est le lien de
+         causalité de l'interface, et il manquait partout.
+
+         Posé ici sur le seul panneau Calques — la colonne est la surface que
+         Reda a nommée prioritaire, et un caret se juge sur une surface avant
+         d'être généralisé à onze. `--caret-x` est écrit par `tools.ts` à
+         l'ouverture (centre du bouton − bord du panneau − 8) : il suit donc le
+         bouton, y compris en mode gaucher, sans qu'aucune valeur soit figée. */
+      #calques::before {
+        content: '';
+        position: absolute;
+        top: -7px;
+        left: var(--caret-x, 24px);
+        width: 16px;
+        height: 8px;
+        background: var(--panneau);
+        -webkit-backdrop-filter: var(--flou);
+        backdrop-filter: var(--flou);
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
       }
 
       /* — popover brosses — */
@@ -723,7 +1034,7 @@
         background: var(--surface);
       }
       #brosses .grille button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #brosses .reglage {
@@ -751,7 +1062,7 @@
         background: var(--surface);
       }
       #brosses .reglage button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #brosses .pied {
@@ -770,7 +1081,7 @@
         font-size: 0.8125rem;
       }
       #brosses .pied button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
 
@@ -825,8 +1136,8 @@
         position: fixed;
         z-index: 26;
         width: 222px;
-        background: var(--charbon);
-        backdrop-filter: blur(16px);
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         padding: 0 10px 10px;
@@ -964,7 +1275,7 @@
         background: var(--surface);
       }
       #selecteur-couleur .cc-modes button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       /* Une rangée de la vue Valeur : la piste dégradée et son champ numérique
@@ -1112,7 +1423,7 @@
         touch-action: none;
       }
       #selecteur-couleur .pal-rangée.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #selecteur-couleur .pal-rangée.fixe {
@@ -1246,14 +1557,14 @@
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
-        border-top: 1px solid var(--bord);
+        border-top: 1px solid var(--separateur);
         padding-top: 8px;
       }
       #selecteur-couleur .cc-onglets button {
         flex: 1 0 auto;
       }
       #selecteur-couleur .cc-onglets button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #selecteur-couleur input[type='text'] {
@@ -1283,9 +1594,12 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-weight: 700;
-        font-size: 0.8125rem;
-        margin-bottom: 8px;
+        /* Même titre de panneau que les autres : 22 px / 640, jamais 700 —
+           l'échelle n'a que deux graisses. */
+        font-weight: 640;
+        font-size: 1.375rem;
+        letter-spacing: -0.02em;
+        margin-bottom: 10px;
       }
       #calques .entete button {
         width: 26px;
@@ -1299,7 +1613,7 @@
         font-size: 0.6875rem;
         font-weight: 600;
         padding: 0 8px;
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         margin-left: auto;
         margin-right: 6px;
@@ -1410,7 +1724,7 @@
         bottom: 14px;
         right: 14px;
         background: var(--charbon);
-        backdrop-filter: blur(14px);
+        backdrop-filter: var(--flou);
         color: var(--texte);
         border: 1px solid var(--bord);
         border-radius: 999px;
@@ -1456,7 +1770,7 @@
         padding: 8px 10px 8px 14px;
         border-radius: 10px;
         background: var(--charbon);
-        backdrop-filter: blur(14px);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         color: var(--texte);
         font: 0.75rem -apple-system, sans-serif;
@@ -1471,14 +1785,24 @@
         cursor: pointer;
       }
       #rejeu-bandeau button:hover {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #calques .rangées {
         display: flex;
         flex-direction: column;
-        gap: 4px;
-        max-height: calc(100vh - 150px);
+        /* T9 : plus d'écart entre les rangées — une LISTE continue séparée par
+           des filets, et non une pile de plaques. Le gap de 4 px n'existait que
+           parce que chaque rangée portait son propre fond. */
+        gap: 0;
+        /* La liste prend ce qui reste de la colonne et défile SEULE. Le
+           plafond calculé à la main a disparu : c est le panneau qui borne
+           désormais, et un second plafond aurait fini par contredire le premier.
+           `min-height: 0` est obligatoire — sans lui un enfant flex refuse de se
+           comprimer sous sa taille de contenu, et la liste pousserait le pied
+           épinglé hors de l écran. */
+        flex: 1;
+        min-height: 0;
         overflow-y: auto;
         scrollbar-width: thin;
         scrollbar-color: var(--surface-haute) transparent;
@@ -1493,19 +1817,29 @@
       #calques .rangées::-webkit-scrollbar-track {
         background: transparent;
       }
+      /* LA RANGÉE (T9) : plus de fond propre, un FILET qui la sépare de la
+         précédente. Une rangée de calque n'est pas une carte posée sur le
+         panneau — c'est une ligne d'une liste, et le seul objet qui porte un
+         aplat est celle qui est SÉLECTIONNÉE. */
       #calques .rangée {
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 5px 6px;
-        border-radius: 8px;
+        padding: 7px 6px;
+        border-radius: var(--rayon-petit);
         cursor: pointer;
-        background: var(--surface);
+        background: none;
         border: 1px solid transparent;
         position: relative;
       }
+      #calques .rangée + .rangée {
+        box-shadow: inset 0 1px 0 var(--separateur);
+      }
+      #calques .rangée:hover:not(.actif) {
+        background: var(--surface-survol);
+      }
       #calques .rangée.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
       }
       #calques .rangée.actif .nom {
         color: var(--sur-accent);
@@ -1612,12 +1946,18 @@
       #calques .rangée.masque .vignette {
         opacity: 0.38;
       }
+      /* LA LETTRE DE FUSION EST NUE (T9). Chez Procreate, le mode courant est
+         une LETTRE, alignée sur une colonne fixe, sans fond : une chip colorée
+         fait passer une information PASSIVE (ce que le calque fait) pour un
+         contrôle actif. Le bouton reste cliquable — c'est son dessin qui cesse
+         de crier, pas sa fonction. */
       #calques .rangée .blend {
-        width: 24px;
+        width: 22px;
         height: 24px;
-        font-size: 0.6875rem;
-        font-weight: 700;
-        background: var(--voile-10);
+        font-size: 0.8125rem;
+        font-weight: 400;
+        color: var(--icone);
+        background: none;
         flex: none;
       }
       #calques .rangée .mini-solo,
@@ -1627,7 +1967,7 @@
         padding: 0;
         font-size: 0.6875rem;
         font-weight: 700;
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         flex: none;
       }
@@ -1637,12 +1977,12 @@
         color: var(--accent);
       }
       #calques .rangée.actif .blend {
-        background: var(--voile-22);
-        color: var(--sur-accent);
+        background: none;
+        color: var(--voile-75);
       }
       /* rangée « Fond de canvas » (3B.2) — sous la pile, non déplaçable */
       #calques .rangée.fond {
-        border-top: 1px solid var(--voile-12);
+        border-top: 1px solid var(--separateur);
         margin-top: 4px;
         padding-top: 8px;
         border-radius: 0 0 10px 10px;
@@ -1658,7 +1998,7 @@
           repeating-conic-gradient(var(--damier-sombre) 0% 25%, var(--damier-clair) 0% 50%) 0 0 / 12px 12px;
       }
       #palette .cible-bandeau {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         font-size: 0.6875rem;
         font-weight: 600;
@@ -1666,13 +2006,50 @@
         border-radius: 7px;
         margin-bottom: 7px;
       }
+      /* LA CASE DE VISIBILITÉ EST DESSINÉE (T9), jamais l'input natif — dont le
+         bleu système, la taille et le rendu changent d'un navigateur à l'autre.
+         Procreate en dessine une de 26 px : bordure seule quand elle est
+         décochée, APLAT quand elle est cochée, avec la coche à la couleur DU
+         FOND DE RANGÉE. C'est ce qui explique qu'elle apparaisse bleue sur la
+         rangée sélectionnée — et c'est pour ça que `--case-pleine` est un jeton :
+         écrite en dur, elle serait blanche sur un panneau blanc en mode clair.
+         La coche est un `::after` en trait, pas un caractère : une police ne
+         garantit pas le même glyphe partout. */
       #calques .rangée input[type='checkbox'] {
-        accent-color: var(--accent);
-        width: 15px;
-        height: 15px;
+        -webkit-appearance: none;
+        appearance: none;
+        width: 22px;
+        height: 22px;
         margin: 0;
         flex: none;
         cursor: pointer;
+        border-radius: 6px;
+        border: 1.5px solid var(--voile-25);
+        background: none;
+        position: relative;
+      }
+      #calques .rangée input[type='checkbox']:checked {
+        border-color: transparent;
+        background: var(--case-pleine);
+      }
+      #calques .rangée input[type='checkbox']:checked::after {
+        content: '';
+        position: absolute;
+        left: 6px;
+        top: 3px;
+        width: 5px;
+        height: 10px;
+        border: solid var(--charbon-plein);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+      }
+      /* Sur la rangée sélectionnée, la case s'inverse : l'aplat prend le blanc
+         de l'accent et la coche reprend le fond de la rangée. */
+      #calques .rangée.actif input[type='checkbox']:checked {
+        background: var(--sur-accent);
+      }
+      #calques .rangée.actif input[type='checkbox']:checked::after {
+        border-color: var(--accent-appui);
       }
       #calques .rangée input[type='text'] {
         flex: 1;
@@ -1695,7 +2072,7 @@
       #blend-pop {
         position: fixed;
         width: 200px;
-        background: var(--charbon);
+        background: var(--panneau);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         padding: 8px;
@@ -1750,14 +2127,14 @@
         background: var(--surface);
       }
       #blend-pop .mode.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       /* menu contextuel calque */
       #calque-menu,
       #groupe-menu {
         position: fixed;
-        background: var(--charbon);
+        background: var(--panneau);
         border: 1px solid var(--bord);
         border-radius: 8px;
         padding: 4px;
@@ -1794,7 +2171,7 @@
         justify-content: center;
         max-width: calc(100vw - 24px);
         background: var(--charbon);
-        backdrop-filter: blur(14px);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         padding: 6px;
@@ -1829,7 +2206,7 @@
          invisible en silence). */
       #sel-modes button.actif,
       #sel-actions button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       /* Champ d'angle (T17) : la lecture de la 3E devenue saisissable. Largeur
@@ -1861,21 +2238,7 @@
         margin: 0 2px;
       }
 
-      /* ————— Divers ————— */
-      #hint {
-        position: fixed;
-        bottom: 8px;
-        left: 56px;
-        font: 0.6875rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: var(--texte-canvas);
-        /* JAMAIS de `pointer-events: auto` ici : ce bandeau court sur le bas de
-           l'écran, qui est une zone de DESSIN — le rendre cliquable y ouvrirait
-           une bande morte de 600 px. Il informe, il ne commande pas. */
-        pointer-events: none;
-        user-select: none;
-        z-index: 10;
-      }
-      /* Aide-mémoire des raccourcis (touche ?) — un seul panneau centré,
+        /* Aide-mémoire des raccourcis (touche ?) — un seul panneau centré,
          colonnes automatiques : rien à mesurer, rien à placer en JS. */
       #aide {
         position: fixed;
@@ -1885,8 +2248,8 @@
         max-width: min(880px, calc(100vw - 32px));
         max-height: calc(100vh - 96px);
         overflow: auto;
-        background: var(--charbon);
-        backdrop-filter: blur(16px);
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         padding: 16px 18px;
@@ -1972,7 +2335,7 @@
         width: min(880px, calc(100vw - 32px));
         height: min(520px, calc(100vh - 96px));
         background: var(--charbon);
-        backdrop-filter: blur(16px);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         color: var(--texte);
@@ -1990,7 +2353,7 @@
         align-items: center;
         justify-content: space-between;
         padding: 10px 12px;
-        border-bottom: 1px solid var(--bord);
+        border-bottom: 1px solid var(--separateur);
         flex: none;
       }
       #studio .studio-titre {
@@ -2017,7 +2380,7 @@
         min-height: 0;
       }
       #studio .studio-sections {
-        border-right: 1px solid var(--bord);
+        border-right: 1px solid var(--separateur);
         padding: 8px;
         overflow: auto;
       }
@@ -2034,7 +2397,7 @@
         background: var(--surface);
       }
       #studio .studio-sections button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #studio .studio-sections button .a-venir {
@@ -2073,7 +2436,7 @@
       }
       #studio .reglage input[type='range'] {
         flex: 1;
-        accent-color: var(--accent);
+        accent-color: var(--voile-fort);
         margin: 0;
       }
       #studio .reglage .valeur {
@@ -2088,7 +2451,7 @@
         font-size: 0.75rem;
       }
       #studio .reglage button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         border-color: transparent;
         color: var(--sur-accent);
       }
@@ -2138,7 +2501,7 @@
          distincts. Un `.studio-pad` de classe à côté d'un `#studio-pad` d'id
          désignait deux choses différentes à une lettre près. */
       #studio .studio-pad-cadre {
-        border-left: 1px solid var(--bord);
+        border-left: 1px solid var(--separateur);
         display: flex;
         flex-direction: column;
         min-height: 0;
@@ -2278,7 +2641,7 @@
       }
       #ajust-barre button {
         flex: 1;
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         border: none;
         border-radius: 6px;
@@ -2294,7 +2657,7 @@
       /* L'état ACTIF se prouve AU RENDU (leçon n°83) : un fond calculé par la
          feuille de style, jamais un `cssText` posé à la construction. */
       #ajust-barre button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         border-color: var(--accent);
       }
@@ -2500,7 +2863,7 @@
         color: var(--texte-doux);
       }
       #region-barre button {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
         border: none;
         border-radius: 6px;
@@ -2522,9 +2885,10 @@
         width: 272px;
       }
       #guides .pop-titre {
-        font-size: 0.75rem;
-        font-weight: 600;
-        margin-bottom: 10px;
+        font-size: 1.375rem;
+        font-weight: 640;
+        letter-spacing: -0.02em;
+        margin-bottom: 14px;
       }
       .gd-modes {
         display: flex;
@@ -2555,7 +2919,7 @@
          ici, dans la feuille, jamais en style en ligne — un style en ligne posé
          à la construction neutralise silencieusement toute la feuille. */
       .gd-modes button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         border-color: var(--accent);
         color: var(--sur-accent);
         font-weight: 600;
@@ -2591,9 +2955,10 @@
         overflow: auto;
       }
       #texte .pop-titre {
-        font-size: 0.75rem;
-        font-weight: 600;
-        margin-bottom: 10px;
+        font-size: 1.375rem;
+        font-weight: 640;
+        letter-spacing: -0.02em;
+        margin-bottom: 14px;
       }
       .tx-section {
         font-size: 0.625rem;
@@ -2624,7 +2989,7 @@
       }
       .tx-police.actif,
       .tx-style.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         border-color: var(--accent);
         color: var(--sur-accent);
       }
@@ -2668,7 +3033,7 @@
         margin-top: 0;
       }
       #tx-termine {
-        background: var(--accent);
+        background: var(--accent-appui);
         border-color: var(--accent);
         color: var(--sur-accent);
         font-weight: 600;
@@ -2704,7 +3069,7 @@
         gap: 2px;
         padding-bottom: 6px;
         margin-bottom: 4px;
-        border-bottom: 1px solid var(--bord);
+        border-bottom: 1px solid var(--separateur);
       }
       #reperes .rep-rangee {
         display: flex;
@@ -2821,8 +3186,8 @@
         transform: translate(-50%, -50%);
         width: min(880px, calc(100vw - 32px));
         max-height: calc(100vh - 96px);
-        background: var(--charbon);
-        backdrop-filter: blur(16px);
+        background: var(--charbon-plein);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         color: var(--texte);
@@ -2840,7 +3205,7 @@
         align-items: center;
         justify-content: space-between;
         padding: 10px 12px;
-        border-bottom: 1px solid var(--bord);
+        border-bottom: 1px solid var(--separateur);
         flex: none;
       }
       #galerie .gal-titre {
@@ -2973,7 +3338,7 @@
         font-size: 0.625rem;
         line-height: 1.5;
         color: var(--texte-doux);
-        border-top: 1px solid var(--bord);
+        border-top: 1px solid var(--separateur);
         flex: none;
       }
       /* ————— QuickMenu radial (vague 4, tranche 10) —————
@@ -3057,7 +3422,7 @@
         width: 220px;
         max-height: 280px;
         overflow-y: auto;
-        background: var(--charbon);
+        background: var(--panneau);
         border: 1px solid var(--bord);
         border-radius: 10px;
         padding: 6px;
@@ -3082,7 +3447,7 @@
         color: var(--texte);
       }
       #qm-choix button.actif {
-        background: var(--accent);
+        background: var(--accent-appui);
         color: var(--sur-accent);
       }
       #debug {
@@ -3172,8 +3537,10 @@
        *     indicateurs d'état persistant `#pastille-rot` (canevas tourné) et
        *     `#xform-angle` (lecture d'angle). Un mode OUVERT qui perd son
        *     indicateur, c'est le posé qui règle au lieu de dessiner sans que
-       *     rien ne le dise — la règle UX de Reda à la lettre. `#hint`, lui,
-       *     est masqué : il n'énonce aucun état, il rappelle des raccourcis.
+       *     rien ne le dise — la règle UX de Reda à la lettre. (Le bandeau de
+       *     raccourcis que cette liste excluait n'existe plus : la T9 l'a
+       *     retiré, et son information a une adresse — hub Actions, onglet
+       *     Aide.)
        *
        * Conséquence de méthode : l'ordre des `Échap` redevient évident. Le
        * premier ferme un ajustement qu'on VOIT, le second sort du plein écran.
@@ -3199,7 +3566,7 @@
         padding: 5px 10px;
         border-radius: 8px;
         background: var(--charbon);
-        backdrop-filter: blur(14px);
+        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         color: var(--texte-doux);
         font: 0.6875rem -apple-system, sans-serif;
@@ -3284,7 +3651,7 @@
          y en a sept, et ils nomment tous un groupe, pas un contrôle.
          ═══════════════════════════════════════════════════════════════════════ -->
     <div id="topbar">
-      <div class="zone">
+      <div class="zone gauche">
         <!-- GALERIE (vague 7, T4) : l'adresse Procreate du multi-document. Le
              bouton est allumé par src/galerie.ts une fois l'index ouvert — s'il
              reste éteint, son `title` DIT pourquoi (mode banc, persistance
@@ -3347,7 +3714,24 @@
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11.6 3.4 16 7.8l-8.6 8.6H3.6l-.1-3.8z"/><path d="m9.4 5.6 4.4 4.4" stroke-linecap="round"/></svg>
         </button>
       </div>
-      <div class="zone">
+      <!-- LE « ••• » CENTRAL (T9, déplacement C). Procreate le porte au milieu
+           de sa barre, et c'est lui qui rend les trois blocs lisibles COMME
+           trois blocs : sans point d'ancrage central, les deux zones paraissent
+           flotter aux extrémités. Il masque l'interface — c'est l'entrée VISIBLE
+           qui manquait au plein écran de la T7, qui n'avait qu'un geste et une
+           touche. Hors des deux `.zone` : il est centré sur la BARRE, pas sur un
+           bloc, donc il ne doit pas entrer dans leur flux. -->
+      <button
+        id="btn-masquer"
+        class="voile-ui"
+        title="Masquer l'interface — le canvas seul (même bouton pour revenir, ou Échap)"
+        aria-pressed="false"
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" />
+        </svg>
+      </button>
+      <div class="zone droite">
         <button id="btn-brosse" title="Brosses (B)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M16.5 3.5 10 10"/><path d="M9.3 10.7c-1.9.2-3 1.4-3.4 3.9 2.5-.4 3.7-1.5 3.9-3.4z" fill="currentColor" stroke="none"/></svg>
         </button>
@@ -3493,6 +3877,23 @@
           title="Ce que contient ce document — traits, calques, étendue, dates"
         >
           Information
+        </button>
+        <!-- AIDE (vague 10, T9) : l'onglet qui recueille le bandeau de
+             raccourcis retiré de l'écran. Le retrait était l'écart n°04 du
+             livrable design — deux lignes de monospace en bas de l'œuvre, « ce
+             qui casse le plus l'illusion d'app native ». Ce qu'il portait
+             n'était pas perdu (l'aide-mémoire complet existe depuis toujours
+             derrière `?`), mais il en était le SEUL chemin visible : le retirer
+             sans cet onglet aurait rendu une fonctionnalité inatteignable à qui
+             ne connaît pas la touche. -->
+        <button
+          id="hub-tab-aide"
+          role="tab"
+          aria-selected="false"
+          aria-controls="hub-vue-aide"
+          title="Raccourcis clavier et gestes"
+        >
+          Aide
         </button>
       </div>
       <div
@@ -3771,6 +4172,30 @@
         <p class="sel-rgl-note">
           <b>Encre Infinie</b> — canvas infini de dessin, 100 % local : rien de
           ce que tu dessines ne quitte ce navigateur.
+        </p>
+      </div>
+      <!-- AIDE (T9). Cet onglet NE RECOPIE PAS la liste des raccourcis : elle
+           vit dans l'aide-mémoire complet, et deux listes de la même chose
+           divergent à la première touche ajoutée (leçon n°60). Il donne les
+           trois gestes qu'on ne devine pas, et la PORTE vers le reste. -->
+      <div class="hub-vue" id="hub-vue-aide" role="tabpanel" aria-labelledby="hub-tab-aide">
+        <div class="pop-titre">Se déplacer</div>
+        <p class="sel-rgl-note">
+          <b>Pincer</b> ou <b>ctrl + molette</b> : zoom · <b>espace + glisser</b>
+          ou deux doigts : déplacer la vue · <b>deux doigts posés puis tournés</b> :
+          faire pivoter le canevas.
+        </p>
+        <div class="pop-titre">Annuler</div>
+        <p class="sel-rgl-note">
+          <b>⌘Z</b> / <b>⇧⌘Z</b>, ou un tap à deux doigts pour annuler et à trois
+          pour rétablir. Maintenir enchaîne la rafale.
+        </p>
+        <button id="aide-ouvrir" class="pop-action" title="Ouvre l'aide-mémoire complet (touche ?)">
+          Tous les raccourcis
+        </button>
+        <p class="sel-rgl-note">
+          La touche <b>?</b> ouvre cette même liste à tout moment, sans passer
+          par ce panneau.
         </p>
       </div>
     </div>
@@ -4405,13 +4830,6 @@
           Inverser
         </button>
       </div>
-    </div>
-    <div id="hint">
-      pincer / ctrl+molette : zoom &nbsp;·&nbsp; espace+glisser : pan &nbsp;·&nbsp;
-      p/b/t/h : brosses &nbsp;·&nbsp; e : gomme &nbsp;·&nbsp; s/v : lasso
-      &nbsp;·&nbsp; [ ] : taille &nbsp;·&nbsp; flèches : déplacer la sélection
-      &nbsp;·&nbsp; ⌘Z/⇧⌘Z : annuler/rétablir &nbsp;·&nbsp;
-      <b>? : tous les raccourcis</b>
     </div>
     <!-- Aide-mémoire (touche ?) : DOM pur, écrit en dur — aucun coût tant
          qu'il est fermé. Ouverture/fermeture : src/aide.ts. -->

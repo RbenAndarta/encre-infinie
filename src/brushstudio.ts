@@ -919,7 +919,12 @@ function dessinerCourbe(): void {
   // ré-interpolée ici (leçon n°60 — deux implémentations de la même règle
   // divergent, et c'est le dessin qui mentirait sur ce que fait le moteur).
   echantillonnerCourbe(portee, trace)
-  g.strokeStyle = vif ? '#2f6ee0' : 'rgba(47,110,224,0.35)'
+  // T9 : les trois derniers littéraux de couleur du fichier passent aux jetons.
+  // C'est un canvas-2D, où `var()` ne résout pas — d'où `jeton()`, qui les lit
+  // au montage et les relit à chaque bascule d'apparence. La courbe ÉTEINTE
+  // prend le lavis d'accent existant plutôt qu'une quatrième opacité inventée :
+  // deux alphas voisins (0,35 et 0,40) disaient la même chose.
+  g.strokeStyle = vif ? jeton('accent') : jeton('accent-voile-fort')
   g.lineWidth = 2
   g.beginPath()
   for (let i = 0; i <= N_TRACE; i++) {
@@ -934,7 +939,11 @@ function dessinerCourbe(): void {
     const tire = edit.pointer !== -1 && edit.noeud === i
     g.beginPath()
     g.arc(gx(n.x), gy(n.y), tire ? 6 : 5, 0, Math.PI * 2)
-    g.fillStyle = tire && edit.rejet ? '#e04a3f' : vif ? '#2f6ee0' : 'rgba(47,110,224,0.4)'
+    // Le rouge de REJET rejoint la famille `danger` : il dit exactement ce
+    // qu'elle dit — un geste qui ne prendra pas —, et un rouge à lui seul aurait
+    // continué de vieillir dans son coin.
+    g.fillStyle =
+      tire && edit.rejet ? jeton('danger') : vif ? jeton('accent') : jeton('accent-voile-fort')
     g.fill()
     g.lineWidth = 1.5
     g.strokeStyle = jeton('cerne-vif')

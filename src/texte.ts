@@ -2,6 +2,7 @@ import { Graphics } from 'pixi.js'
 import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
+import { ACCENT_GPU } from './theme'
 
 /**
  * VAGUE 8, TRANCHE 7 — TEXTE : l'outil, la boîte, le style, les polices.
@@ -895,8 +896,8 @@ export function texteActif(): boolean {
   return composition !== null
 }
 
-const XBOITE = 0x2662d9
-const XNOEUD = 0x2662d9
+const XBOITE = ACCENT_GPU
+const XNOEUD = ACCENT_GPU
 
 /**
  * Trace la boîte, le texte et le curseur pour la frame courante. Appelée à

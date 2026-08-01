@@ -107,6 +107,28 @@ export function onApparence(fn: () => void): void {
 }
 
 /**
+ * L'ACCENT CÔTÉ GPU (vague 10, T9) — le troisième bleu du projet, et le dernier.
+ *
+ * C'est le MÊME `#0a84ff` que `--accent`, écrit en entier plutôt que lu par
+ * `jeton()` : ces couleurs-là sont posées sur des `Graphics` de la scène, et un
+ * `getComputedStyle` par frontière de sélection tomberait dans un chemin qui se
+ * redessine à chaque `pointermove` de lasso. Un entier littéral n'a pas de coût.
+ *
+ * ⚠️ L'ESPACE COLORIMÉTRIQUE, et c'est le piège que la spec nomme : Pixi
+ * compose en NON LINÉAIRE par défaut, donc la valeur sRGB part telle quelle
+ * (0,0392 · 0,5176 · 1,0000 une fois normalisée) et sort identique au CSS. Sur
+ * une cible flottante en espace LINÉAIRE il faudrait 0,0030 · 0,2307 · 1,0000 —
+ * la même couleur, l'autre écriture. Nous sommes dans le premier cas ; si une
+ * passe d'effet devait un jour lire ces Graphics en linéaire, c'est ici que la
+ * conversion se poserait, pas au site d'appel.
+ *
+ * ⚠️ CE QU'IL NE COUVRE PAS, par décision de Reda (3E) : le VERT de rotation et
+ * le JAUNE d'accrochage de la boîte de transformation sont GELÉS. Ils disent une
+ * fonction (échelle / rotation / aimant), pas une identité de marque.
+ */
+export const ACCENT_GPU = 0x0a84ff
+
+/**
  * LA VALEUR D'UN JETON, telle que le CSS la résout — le pont pour les surfaces
  * canvas-2D, où `var(--)` ne résout pas.
  *

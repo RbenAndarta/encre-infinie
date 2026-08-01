@@ -273,7 +273,7 @@ import {
   setPleinEcran,
   sortirPleinEcran,
 } from './prefs'
-import { apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
+import { ACCENT_GPU, apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
 import { gestesSelfTest, tapVers } from './gestes'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
@@ -500,7 +500,7 @@ function textureFor(color: string): Texture {
  * contre-preuve (`saboter = 1` rejoue l'ancienne règle et doit s'effondrer).
  *
  * Les deux accents sont BLEUS : c'est déjà la couleur de la sélection dans ce
- * projet (frontière en pointillés `0x2662d9`, nœuds d'échelle de la 3E).
+ * projet (frontière en pointillés `ACCENT_GPU`, nœuds d'échelle de la 3E).
  */
 const SEL_ACCENT_CLAIR = '#63ccff'
 const SEL_ACCENT_SOMBRE = '#0b2545'
@@ -9495,7 +9495,7 @@ function dessinerHalo(n: number, sx: (i: number) => number, sy: (i: number) => n
     for (let i = 1; i < n; i++) lassoGfx.lineTo(sx(i), sy(i))
     lassoGfx.lineTo(sx(0), sy(0)) // fermé, comme la frontière
     lassoGfx.stroke({
-      color: 0x2662d9,
+      color: ACCENT_GPU,
       width: selFeather * 2 * f,
       // L'alpha DÉCROÎT avec la largeur : les couches se recouvrent, donc la
       // plus étroite reçoit la somme des trois et le bord s'éteint vers
@@ -9563,7 +9563,7 @@ function dessinerFrontiere(w: number[], decalage = 0, provisoire = false): void 
   // Épaisseur en px ÉCRAN, donc constante à tout zoom : `lassoGfx` vit sur le
   // `stage` et ne subit aucun transform de caméra (vérifié — les sommets y sont
   // déjà projetés à la main, ligne par ligne, au-dessus).
-  lassoGfx.stroke({ color: 0x2662d9, width: provisoire ? 1 : 1.5, alpha: provisoire ? 0.65 : 1 })
+  lassoGfx.stroke({ color: ACCENT_GPU, width: provisoire ? 1 : 1.5, alpha: provisoire ? 0.65 : 1 })
 }
 
 /**
@@ -9588,14 +9588,14 @@ function dessinerChemin(w: number[]): void {
     if (n >= 2) {
       lassoGfx.moveTo(sx(0), sy(0))
       for (let i = 1; i < n; i++) lassoGfx.lineTo(sx(i), sy(i))
-      lassoGfx.stroke({ color: 0x2662d9, width: 1.5 })
+      lassoGfx.stroke({ color: ACCENT_GPU, width: 1.5 })
     }
   }
-  lassoGfx.circle(sx(n - 1), sy(n - 1), 3).fill({ color: 0x2662d9 })
+  lassoGfx.circle(sx(n - 1), sy(n - 1), 3).fill({ color: ACCENT_GPU })
   lassoGfx
     .circle(sx(0), sy(0), NODE_R)
-    .fill({ color: cheminPres && n >= 3 ? 0x2662d9 : 0xffffff })
-    .stroke({ color: 0x2662d9, width: 1.5 })
+    .fill({ color: cheminPres && n >= 3 ? ACCENT_GPU : 0xffffff })
+    .stroke({ color: ACCENT_GPU, width: 1.5 })
 }
 
 function drawSelectionBox(): void {
@@ -9627,7 +9627,7 @@ function drawSelectionBox(): void {
   const c3 = toScreen(q3[0], q3[1])
   selGfx
     .poly([c0[0], c0[1], c1[0], c1[1], c2[0], c2[1], c3[0], c3[1]], true)
-    .stroke({ color: 0x2662d9, width: 1.5 })
+    .stroke({ color: ACCENT_GPU, width: 1.5 })
   /**
    * GUIDES D'ACCROCHAGE (T19). Une ligne pleine largeur/hauteur d'écran, BLEUE
    * quand la boîte s'aligne sur un trait voisin, JAUNE sur un axe du canvas ou
@@ -9652,7 +9652,7 @@ function drawSelectionBox(): void {
     selGfx
       .moveTo(x + camera.sinA * DIAG, y - camera.cosA * DIAG)
       .lineTo(x - camera.sinA * DIAG, y + camera.cosA * DIAG)
-      .stroke({ color: snapGuideXj ? XBOX_YELLOW : 0x2662d9, width: 1 })
+      .stroke({ color: snapGuideXj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
   }
   if (!Number.isNaN(snapGuideYv)) {
     const x = camera.worldToScreenX(camera.x, snapGuideYv)
@@ -9660,7 +9660,7 @@ function drawSelectionBox(): void {
     selGfx
       .moveTo(x - camera.cosA * DIAG, y - camera.sinA * DIAG)
       .lineTo(x + camera.cosA * DIAG, y + camera.sinA * DIAG)
-      .stroke({ color: snapGuideYj ? XBOX_YELLOW : 0x2662d9, width: 1 })
+      .stroke({ color: snapGuideYj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
   }
   // poignées : seulement au repos (pendant un geste le pointeur est capturé).
   // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT = rotation, et
@@ -9672,7 +9672,7 @@ function drawSelectionBox(): void {
   selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.boxrot[0], p.boxrot[1]).stroke({ color: XROT_GREEN, width: 1.5 })
   for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as XformHandle[]) {
     const pos = p[h]
-    selGfx.circle(pos[0], pos[1], 5.5).fill({ color: 0x2662d9 }).stroke({ color: 0xffffff, width: 1.5 })
+    selGfx.circle(pos[0], pos[1], 5.5).fill({ color: ACCENT_GPU }).stroke({ color: 0xffffff, width: 1.5 })
   }
   selGfx.circle(p.rotate[0], p.rotate[1], 6).fill({ color: XROT_GREEN }).stroke({ color: 0xffffff, width: 1.5 })
   selGfx.circle(p.boxrot[0], p.boxrot[1], 6).fill({ color: XBOX_YELLOW }).stroke({ color: 0xffffff, width: 1.5 })
@@ -10647,7 +10647,7 @@ surface.addEventListener('pointermove', (e) => {
     // Marquee = contour FERMÉ (c'est déjà la frontière définitive) ; lasso =
     // polyligne ouverte qui suit la pointe, refermée seulement au relâché.
     if (lassoPts.length >= 4) {
-      lassoGfx.poly(lassoPts, estMarquee(lassoMode)).stroke({ color: 0x2662d9, width: 1.5 })
+      lassoGfx.poly(lassoPts, estMarquee(lassoMode)).stroke({ color: ACCENT_GPU, width: 1.5 })
     }
     return
   }
@@ -14990,6 +14990,40 @@ noterSession({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.ang
 
 // Aide-mémoire des raccourcis (touche `?`) — DOM pur, cf. src/aide.ts.
 installAide()
+/**
+ * LA PORTE DE L'AIDE-MÉMOIRE (vague 10, T9). Le bandeau de raccourcis qui
+ * courait en bas de l'œuvre est retiré (écart n°04 du livrable design) ; il
+ * était le seul chemin VISIBLE vers l'aide-mémoire complet, et son onglet le
+ * remplace. Câblé ici et non dans `prefs.ts` : c'est `main.ts` qui connaît
+ * `toggleAide`, et le hub n'a pas à importer un panneau pour ouvrir une porte.
+ *
+ * `pointerdown` avec `stopPropagation`, comme tous les boutons de l'app : un
+ * tap d'interface ne doit jamais atteindre les filets `window.pointer*`
+ * (leçon n°70). Le hub se referme au passage — deux panneaux pleins ouverts
+ * l'un sur l'autre, c'est un état sans sortie lisible.
+ */
+document.getElementById('aide-ouvrir')?.addEventListener('pointerdown', (ev) => {
+  ev.stopPropagation()
+  ev.preventDefault()
+  togglePopover(null, false)
+  toggleAide()
+})
+
+/**
+ * LE « ••• » CENTRAL (vague 10, T9, déplacement C) — l'entrée VISIBLE du plein
+ * écran de la T7, qui n'en avait aucune : elle s'ouvrait par un geste à quatre
+ * doigts ou une touche, c'est-à-dire par ce qu'il faut déjà savoir.
+ *
+ * Il APPELLE le même point que le geste (`setPleinEcran`), il n'en écrit pas un
+ * second : la bascule, le masquage et la sortie restent une seule mécanique —
+ * et c'est cette fonction-là qui tient son `aria-pressed` à jour, quelle que
+ * soit l'entrée employée (bouton, tap à quatre doigts, touche, Échap).
+ */
+document.getElementById('btn-masquer')?.addEventListener('pointerdown', (ev) => {
+  ev.stopPropagation()
+  ev.preventDefault()
+  setPleinEcran(!pleinEcranActif())
+})
 
 /**
  * HUB ACTIONS + PRÉFÉRENCES (vague 10, T1) — DOM pur, cf. src/prefs.ts.

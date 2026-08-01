@@ -452,12 +452,14 @@ export function premiereRepetitionMs(): number {
 
 // ————————————————————————————————————————————————— le hub à onglets
 
-/** Les vues du hub. « Information » et « Vidéo » viendront en T7 et T8 : un
- * onglet qui n'affiche rien serait un état sans contenu, donc on ne l'écrit
- * qu'avec ce qu'il montre. */
-export type HubVue = 'partager' | 'prefs' | 'info'
+/** Les vues du hub, dans l'ordre où elles s'affichent. Chacune n'est écrite
+ * qu'avec ce qu'elle montre : un onglet qui n'affiche rien est un état sans
+ * contenu (« Information » est arrivé en T7, « Aide » en T9 avec le bandeau de
+ * raccourcis qu'elle a retiré de l'écran). Le rejeu vidéo, lui, n'a PAS pris
+ * d'onglet : c'est un export, il vit sous « Partager ». */
+export type HubVue = 'partager' | 'prefs' | 'info' | 'aide'
 
-const VUES: readonly HubVue[] = ['partager', 'prefs', 'info']
+const VUES: readonly HubVue[] = ['partager', 'prefs', 'info', 'aide']
 
 /**
  * Montre une vue du hub. L'état actif est porté par une CLASSE et stylé par la
@@ -987,6 +989,15 @@ export function pleinEcranActif(): boolean {
 export function setPleinEcran(on: boolean): void {
   if (on) document.documentElement.dataset.pleinEcran = '1'
   else delete document.documentElement.dataset.pleinEcran
+  /**
+   * L'INDICATEUR DU « ••• » SUIT L'ÉTAT, et il le suit ICI (T9, déplacement C).
+   * Le mode a QUATRE entrées — le bouton, le tap à quatre doigts, la touche
+   * assignée, Échap pour sortir — et une seule écrit l'état : cette fonction.
+   * Poser `aria-pressed` dans le gestionnaire du bouton l'aurait laissé mentir
+   * dès qu'on serait sorti autrement, ce qui est le trou classique du miroir à
+   * deux écrivains. Dérivé de l'écrivain unique, il ne peut pas diverger.
+   */
+  document.getElementById('btn-masquer')?.setAttribute('aria-pressed', on ? 'true' : 'false')
 }
 
 /** Rend VRAI si le mode était actif — l'appelant sait alors que sa touche a été

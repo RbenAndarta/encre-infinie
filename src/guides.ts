@@ -1,6 +1,7 @@
 import { Graphics } from 'pixi.js'
 import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
+import { ACCENT_GPU } from './theme'
 
 /**
  * VAGUE 8, TRANCHE 1 — SOCLE DE GUIDES + SYMÉTRIE V/H
@@ -1190,7 +1191,7 @@ export function dessinerGuides(cam: Camera): void {
         if (qx < -40 || qy < -40 || qx > cam.viewW + 40 || qy > cam.viewH + 40) continue
         gfx
           .circle(qx, qy, i === pfSelection ? 8 : 6)
-          .fill({ color: 0x2662d9 })
+          .fill({ color: ACCENT_GPU })
           .stroke({ color: 0xffffff, width: i === pfSelection ? 2.5 : 1.5 })
       }
     }
@@ -1235,7 +1236,7 @@ export function dessinerGuides(cam: Camera): void {
     const bx = sx + Math.cos(ang0) * BRAS
     const by = sy + Math.sin(ang0) * BRAS
     gfx.circle(bx, by, 6).fill({ color: XROT_VERT }).stroke({ color: 0xffffff, width: 1.5 })
-    gfx.circle(sx, sy, 6).fill({ color: 0x2662d9 }).stroke({ color: 0xffffff, width: 1.5 })
+    gfx.circle(sx, sy, 6).fill({ color: ACCENT_GPU }).stroke({ color: 0xffffff, width: 1.5 })
   }
   guidesStats.rebuilds++
   guidesStats.dernierMs = +(performance.now() - t0).toFixed(3)

@@ -205,7 +205,22 @@ export function installLayerPanel(
 
   const rows = document.createElement('div')
   rows.className = 'rangées'
-  host.append(header, rows)
+  /**
+   * LE PIED ÉPINGLÉ (vague 10, T9, déplacement B). La rangée « Fond de canvas »
+   * quitte la LISTE pour un conteneur frère : sur une colonne pleine hauteur,
+   * elle défilait hors de vue dès qu'il y avait plus de calques que d'écran,
+   * alors que c'est justement la rangée qu'on doit toujours pouvoir atteindre
+   * (elle porte la couleur du papier). Chez Procreate elle est épinglée en bas.
+   *
+   * Un conteneur de plus, et RIEN d'autre : la rangée est construite par le même
+   * `makeBackgroundRow`, elle porte les mêmes classes et les mêmes écouteurs.
+   * C'est la promesse du déplacement — un changement de conteneur, pas de
+   * contenu — et c'est ce qui permet au glisser-déposer de ne pas la voir : il
+   * travaille sur `rows`, qui ne la contient plus.
+   */
+  const pied = document.createElement('div')
+  pied.className = 'pied'
+  host.append(header, rows, pied)
 
   // ——— popover blend + opacité (ouvert par la lettre, façon Procreate) ———
   let blendFor = -1
@@ -864,7 +879,9 @@ export function installLayerPanel(
       }
       rows.appendChild(makeRow(rec, list.length - 1 - i, list.length))
     }
-    rows.appendChild(makeBackgroundRow())
+    // Le fond va au PIED, hors du défilement (T9, déplacement B).
+    pied.textContent = ''
+    pied.appendChild(makeBackgroundRow())
     addBtn.disabled = list.length >= MAX_LAYERS
     addBtn.title =
       list.length >= MAX_LAYERS

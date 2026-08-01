@@ -549,7 +549,69 @@ export function togglePopover(
   // FERMÉ celui qu'on demandait (second tap sur le même bouton), le miroir se
   // relit donc sur la classe plutôt que de déduire l'état du paramètre.
   popoverOuvert = id !== null && document.getElementById(id)!.classList.contains('ouvert') ? id : null
+  refletBoutons()
   for (const f of popoverAbonnes) f()
+}
+
+/**
+ * LE SECOND SIGNE (vague 10, T9) — un PANNEAU OUVERT se voit sur le bouton qui
+ * l'a ouvert, par une pastille circulaire pleine (`.ouvert`), là où un OUTIL
+ * sélectionné se contente de teinter son glyphe (`.actif`). Notre code n'avait
+ * qu'un signe pour les deux, et c'était le premier écart que le document relève
+ * : un rectangle bleu se lit comme un onglet de navigateur, pas comme un état.
+ *
+ * DÉRIVÉ, jamais réénuméré (leçon n°79) : la table associe chaque popover au
+ * bouton qui le porte, et le reflet se recalcule sur `popoverOuvert` — le seul
+ * qui sache lequel est ouvert. Un popover ajouté sans sa ligne ici n'allume
+ * simplement rien ; il ne peut pas allumer le mauvais bouton.
+ *
+ * Les popovers ANCRÉS À LA SIDEBAR (réglages de brosse) n'y figurent pas : leur
+ * bouton porte déjà `.actif`, posé par `refreshControls`, et deux écrivains pour
+ * un même indicateur, c'est la garantie qu'ils divergeront.
+ */
+const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
+  brosses: 'btn-brosse',
+  palette: 'btn-couleur',
+  calques: 'btn-calques',
+  actions: 'btn-actions',
+  reperes: 'btn-reperes',
+  guides: 'btn-guides',
+  texte: 'btn-texte',
+  ajust: 'btn-ajust',
+}
+
+function refletBoutons(): void {
+  for (const p of POPOVERS) {
+    const bid = BOUTON_DE_POPOVER[p]
+    if (bid === undefined) continue
+    const b = document.getElementById(bid)
+    // Un bouton absent ne se signale pas ici : cette fonction tourne à chaque
+    // ouverture de panneau, et un `console.warn` par bascule serait du bruit.
+    // Les ids sont ceux du balisage, et le typecheck ne les couvre pas.
+    if (b === null) continue
+    const el = document.getElementById(p)
+    const ouvert = el?.classList.contains('ouvert') === true
+    b.classList.toggle('ouvert', ouvert)
+    /**
+     * LE CARET (T9, écart n°07) — la flèche qui relie un panneau au bouton qui
+     * l'a ouvert. Sa position est la seule chose que le CSS ne peut pas
+     * dériver : elle dépend de deux rectangles.
+     *
+     * Écrit à l'OUVERTURE et pas par frame : un panneau ne bouge pas tant qu'il
+     * est ouvert. Lire les deux rectangles force un calcul de style synchrone —
+     * acceptable ici (c'est un tap, pas une frame), impensable dans un ticker.
+     *
+     * Borné aux 8 px de rayon de chaque côté : sur un panneau ancré loin de son
+     * bouton, un caret non borné sortirait de la boîte et pointerait le vide.
+     * La variable vaut pour TOUS les panneaux qui ont un bouton ; seul celui
+     * qui dessine un `::before` la consomme aujourd'hui.
+     */
+    if (!ouvert || el === null) continue
+    const rb = b.getBoundingClientRect()
+    const rp = el.getBoundingClientRect()
+    const x = rb.left + rb.width / 2 - rp.left - 8
+    el.style.setProperty('--caret-x', `${Math.max(8, Math.min(rp.width - 24, x))}px`)
+  }
 }
 
 /** Maintien d'Annuler/Rétablir = RAFALE (Procreate).
@@ -2442,10 +2504,15 @@ export class Tools {
     cdOutil(estOutilSelection(kind) ? null : kind) // idem (vague 5, T9)
     if (this.isBrush()) this.lastBrush = kind as BrushKind
     for (const [k, b] of this.brushButtons) b.classList.toggle('actif', k === kind)
+    // T9 — LES DEUX SIGNES. Un OUTIL qui pose de l'encre teinte son glyphe
+    // (`.actif`) ; la Sélection et la Transformation sont des MODES — ils
+    // ouvrent une signalétique sur le canvas et une barre de réglages, et ils
+    // ont une sortie — donc ils prennent la pastille (`.ouvert`), comme les
+    // panneaux. C'est la répartition que le document mesure sur les captures.
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
-    this.topSelect.classList.toggle('actif', kind === 'lasso')
-    this.topTransform.classList.toggle('actif', kind === 'lasso')
+    this.topSelect.classList.toggle('ouvert', kind === 'lasso')
+    this.topTransform.classList.toggle('ouvert', kind === 'lasso')
     this.topScissors.classList.toggle('actif', kind === 'scissors')
     this.topCutter.classList.toggle('actif', kind === 'cut')
     this.refreshControls()
