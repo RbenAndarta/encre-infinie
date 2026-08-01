@@ -3396,6 +3396,39 @@
           panneaux changent de côté.
         </p>
         <hr class="exp-sep" />
+        <!-- GESTES (T5). Présentés PAR DÉCLENCHEUR (« un tap à N doigts fait
+             quoi ? ») et non par action comme le handbook, qui liste ses
+             fonctions et leurs déclencheurs possibles. La divergence est
+             assumée et vaut d'être dite : notre modèle EST indexé par le nombre
+             de doigts — un déclencheur y porte une action et une seule, par
+             construction — donc présenter par action ferait dessiner à l'écran
+             une structure que le code n'a pas. -->
+        <div class="pop-titre">Gestes</div>
+        <label class="sel-rgl"><span>Tap 2 doigts</span><select id="pref-tap2" data-geste="gesteTap2"></select></label>
+        <label class="sel-rgl"><span>Tap 3 doigts</span><select id="pref-tap3" data-geste="gesteTap3"></select></label>
+        <label class="sel-rgl"><span>Tap 4 doigts</span><select id="pref-tap4" data-geste="gesteTap4"></select></label>
+        <label class="sel-rgl"><span>Tap 5 doigts</span><select id="pref-tap5" data-geste="gesteTap5"></select></label>
+        <label class="sel-rgl">
+          <span>Frotter à 3 doigts vide le calque</span>
+          <input id="pref-scrub" type="checkbox" checked />
+        </label>
+        <label class="sel-rgl">
+          <span>Durée max d’un tap <b id="pref-tapseuil-val">350 ms</b></span>
+          <input id="pref-tapseuil" type="range" min="120" max="800" step="10" value="350" />
+        </label>
+        <p class="sel-rgl-note" id="pref-gestes-conflit"></p>
+        <button id="pref-gestes-usine" class="pop-action sobre" title="Remet les quatre taps, le frottement et la durée à leurs valeurs d’origine">
+          Réinitialiser les gestes
+        </button>
+        <p class="sel-rgl-note">
+          Ces gestes demandent un <b>écran tactile ou un trackpad</b>. Sans
+          équivalent web et donc absents de cette liste plutôt qu’inventés :
+          double-tap et pression du Apple&nbsp;Pencil, survol du stylet, et le
+          compagnon à un doigt — ils dépendent d’un matériel que le navigateur ne
+          nous expose pas. Le menu Copier/Coller au balayage à trois doigts
+          appartient, lui, à une autre vague.
+        </p>
+        <hr class="exp-sep" />
         <div class="pop-titre">Entrée</div>
         <label class="sel-rgl">
           <span>Rafale d’annulation <b id="pref-rafale-val">350 ms</b></span>

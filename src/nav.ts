@@ -1,3 +1,4 @@
+import { G_ANNULER, G_RETABLIR, G_VIDER, scrubActif, seuilTapMs, tapVers } from './gestes'
 import type { Camera } from './camera'
 
 /**
@@ -633,7 +634,11 @@ export function installNavigation(
       // lève) ré-arme de son côté, dans `release` : le va-et-vient se compte
       // toujours sur une main posée, jamais à cheval sur un changement du
       // nombre de contacts, où le centroïde saute d'un coup.
-      if (touches.size === 3) scrubArmer()
+      // Le scrub est désarmable depuis les préférences (T5). `scrubActif` est
+      // une variable de module, lue comme l'était la constante implicite d'avant
+      // : le geste éteint ne coûte donc pas une frame de plus qu'avant, il coûte
+      // une comparaison de moins (l'armement n'a plus lieu).
+      if (scrubActif && touches.size === 3) scrubArmer()
     }
   })
 
@@ -802,9 +807,25 @@ export function installNavigation(
       // celui de main.ts (la navigation est installée en premier) : un geste en
       // cours n'y est pas encore retombé, et dépiler sous lui détruirait des
       // ops au lâcher (le geste pousse la sienne après coup).
-      if (!tapMoved && dt < 350 && !hooks.gestureActive()) {
-        if (tapMax === 2) hooks.undo()
-        else hooks.redo()
+      /**
+       * DISPATCH DU TAP (T5) — configurable, et au MÊME COÛT qu'avant.
+       *
+       * Ce qui était `dt < 350` est une variable de module (liaison ESM vive) ;
+       * ce qui était `tapMax === 2 ? undo : redo` est un index dans un tampon
+       * typé compilé à l'écriture des préférences. Aucune allocation, aucune
+       * `Map`, aucun appel de résolution, aucune lecture de `localStorage` : une
+       * comparaison de bornes, un accès indexé, deux comparaisons d'entiers.
+       *
+       * La borne est nécessaire et pas décorative : `tapMax` compte des contacts
+       * réels et rien n'interdit à un trackpad d'en rendre plus que la table
+       * n'a de cases. Au-delà, on ne fait rien — plutôt que de lire hors
+       * tableau et de comparer `undefined`.
+       */
+      if (!tapMoved && dt < seuilTapMs && !hooks.gestureActive() && tapMax < tapVers.length) {
+        const action = tapVers[tapMax]
+        if (action === G_ANNULER) hooks.undo()
+        else if (action === G_RETABLIR) hooks.redo()
+        else if (action === G_VIDER) hooks.scrubClear()
       }
       tapMax = 0
     }

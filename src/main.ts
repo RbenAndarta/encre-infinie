@@ -265,6 +265,7 @@ import {
 import { installAide, toggleAide } from './aide'
 import { installPrefs, prefsCourantes, prefsSelfTest } from './prefs'
 import { apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
+import { gestesSelfTest, tapVers } from './gestes'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
@@ -15560,6 +15561,16 @@ window.addEventListener('keyup', (e) => {
    */
   prefs: (saboter = 0) => prefsSelfTest(saboter),
   prefsValeurs: () => prefsCourantes(),
+  /**
+   * GESTES (vague 10, T5). `gestes(1)` laisse la QUEUE de la table à zéro —
+   * l'erreur naturelle, celle qui perdrait en silence les taps de six doigts et
+   * plus, que le trackpad d'un Mac sait produire. Les deux cas de queue doivent
+   * alors passer au rouge (leçon n°75, temps 1).
+   */
+  gestes: (saboter = 0) => gestesSelfTest(saboter),
+  /** La TABLE CHAUDE telle que `nav.ts` la lit — une copie, pour qu'une sonde
+   * ne puisse pas muter ce qu'elle mesure. */
+  gestesTable: () => Array.from(tapVers),
   /**
    * APPARENCE (vague 10, T3) — l'auto-test de la RÉSOLUTION, et l'état courant.
    *

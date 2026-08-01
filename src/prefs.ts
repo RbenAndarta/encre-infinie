@@ -1,4 +1,5 @@
 import { installApparence, setChoixApparence, type Apparence, type ChoixApparence } from './theme'
+import { ACTIONS, ACTIONS_LIBELLE, compiler, conflits, GESTES_USINE, type ActionGeste } from './gestes'
 
 /**
  * PRÉFÉRENCES D'APPLICATION (vague 10, T1) — le socle, et le hub qui l'héberge.
@@ -69,6 +70,19 @@ export interface Prefs {
    * réponse. Il n'a donc pas de cache — le script anti-flash le lit tel quel.
    */
   main: 'droite' | 'gauche'
+  /**
+   * GESTES (T5) — un champ de CHOIX par échelon de doigts, plus le scrub et le
+   * seuil du tap. Six champs ordinaires, et c'est délibéré : ils passent par la
+   * même lecture défensive et la même garde à deux étages que tout le reste, au
+   * lieu qu'un format de sérialisation soit inventé pour eux. Leur COMPILATION
+   * en table chaude vit dans `gestes.ts` ; ici on ne stocke que le choix.
+   */
+  gesteTap2: ActionGeste
+  gesteTap3: ActionGeste
+  gesteTap4: ActionGeste
+  gesteTap5: ActionGeste
+  gesteScrub: 'actif' | 'inactif'
+  gesteSeuilMs: number
 }
 
 /**
@@ -95,6 +109,15 @@ const USINE: Required<Prefs> = {
   // n'indique la main d'un utilisateur, et se tromper déplacerait toute son
   // interface sans qu'il l'ait demandé.
   main: 'droite',
+  // Les défauts des gestes ne sont pas choisis ici : ils sont RECOPIÉS de
+  // `GESTES_USINE`, qui est lui-même la transcription littérale du code d'avant
+  // la tranche. Une seule source, donc rien à tenir d'accord.
+  gesteTap2: GESTES_USINE.tap2,
+  gesteTap3: GESTES_USINE.tap3,
+  gesteTap4: GESTES_USINE.tap4,
+  gesteTap5: GESTES_USINE.tap5,
+  gesteScrub: GESTES_USINE.scrub ? 'actif' : 'inactif',
+  gesteSeuilMs: GESTES_USINE.seuilMs,
 }
 
 /**
@@ -113,6 +136,15 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   apparence: { type: 'choix', valeurs: ['auto', 'sombre', 'clair', 'canvas'] },
   apparenceResolue: { type: 'choix', valeurs: ['sombre', 'clair'] },
   main: { type: 'choix', valeurs: ['droite', 'gauche'] },
+  gesteTap2: { type: 'choix', valeurs: ACTIONS },
+  gesteTap3: { type: 'choix', valeurs: ACTIONS },
+  gesteTap4: { type: 'choix', valeurs: ACTIONS },
+  gesteTap5: { type: 'choix', valeurs: ACTIONS },
+  gesteScrub: { type: 'choix', valeurs: ['actif', 'inactif'] },
+  // 120 ms : au-dessous, un tap bref cesse d'être détectable à la main. 800 ms :
+  // au-dessus, ce n'est plus un tap mais un maintien, et le geste entrerait en
+  // concurrence avec le pincement.
+  gesteSeuilMs: { type: 'nombre', min: 120, max: 800, pas: 10 },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -215,6 +247,26 @@ export function lirePrefs(
  * installation) — et il n'y a qu'un chemin de chargement, donc pas de fenêtre
  * où l'un lirait l'usine pendant que l'autre a déjà lu le disque.
  */
+/**
+ * COMPILE les gestes dans leur table chaude (T5). Appelée à la fin du
+ * chargement et après CHAQUE écriture d'un champ `geste*` — jamais depuis un
+ * gestionnaire de pointeur, et c'est l'invariant que la garde doit vérifier.
+ *
+ * Un seul point de code fait le pont entre le modèle persisté et la structure
+ * lue par `nav.ts` : deux chemins de compilation auraient fini par diverger, et
+ * c'est le genre de divergence qui ne se voit qu'à la main.
+ */
+function compilerGestes(): void {
+  compiler({
+    tap2: valeurs.gesteTap2,
+    tap3: valeurs.gesteTap3,
+    tap4: valeurs.gesteTap4,
+    tap5: valeurs.gesteTap5,
+    scrub: valeurs.gesteScrub === 'actif',
+    seuilMs: valeurs.gesteSeuilMs,
+  })
+}
+
 function assurerCharge(): void {
   if (charge) return
   charge = true
@@ -224,6 +276,14 @@ function assurerCharge(): void {
   } catch {
     // Mode privé, quota, stockage refusé : on dessine quand même, aux valeurs
     // d'usine. Une préférence perdue ne vaut pas un canvas perdu.
+    //
+    // ⚠️ La compilation des gestes est OBLIGATOIRE ici aussi, et c'est un piège
+    // que ce chemin a bien failli garder : la table chaude naît à zéro, donc un
+    // retour anticipé la laisserait vide et TOUS les taps deviendraient inertes
+    // — annuler et rétablir morts, en navigation privée, sans un message. Un
+    // chemin de repli qui saute l'initialisation est exactement le « chemin non
+    // exercé » de la leçon n°58.
+    compilerGestes()
     return
   }
   const { prefs, manquants } = lirePrefs(brut)
@@ -231,6 +291,11 @@ function assurerCharge(): void {
   for (const nom of manquants) {
     console.warn(`[encre] Préférences : « ${nom} » illisible ou absent — valeur d'usine appliquée`)
   }
+  // ICI et pas à l'installation du panneau : `nav.ts` peut recevoir un tap
+  // AVANT que le hub ne soit installé, et il lirait alors une table vide. La
+  // compilation suit donc le CHARGEMENT, qui est lui-même déclenché par le
+  // premier lecteur — quel qu'il soit.
+  compilerGestes()
 }
 
 /** Écrit si quelque chose a bougé. Appelée aux points de REPOS (relâché d'un
@@ -268,6 +333,12 @@ export function reglerPref<K extends keyof Prefs>(clef: K, v: Prefs[K]): void {
   if (valeurs[clef] === propre) return
   ;(valeurs as Record<string, unknown>)[clef] = propre
   sale = true
+  // RECOMPILATION à l'ÉCRITURE — le seul moment où la table chaude change, et
+  // il est aussi loin d'un geste qu'on peut l'être : on vient de taper un bouton
+  // du panneau. Le test de préfixe est dérivé du NOM du champ plutôt qu'écrit en
+  // liste : un septième réglage de geste se compilera sans qu'on y pense, là où
+  // une énumération l'aurait oublié (leçon n°79).
+  if (clef.startsWith('geste')) compilerGestes()
 }
 
 /**
@@ -508,6 +579,86 @@ export function installPrefs(): void {
       enregistrerPrefs()
     })
   }
+
+  /**
+   * GESTES (T5). Tout se passe DANS le panneau : le chemin chaud, lui, ne voit
+   * jamais ce code — il lit la table que `reglerPref` a recompilée.
+   */
+  const scrubEl = document.getElementById('pref-scrub') as HTMLInputElement | null
+  const seuilEl = document.getElementById('pref-tapseuil') as HTMLInputElement | null
+  const seuilVal = document.getElementById('pref-tapseuil-val')
+  const conflitEl = document.getElementById('pref-gestes-conflit')
+  const selects = [...document.querySelectorAll<HTMLSelectElement>('select[data-geste]')]
+  for (const s of selects) {
+    for (let i = 0; i < ACTIONS.length; i++) {
+      const o = document.createElement('option')
+      o.value = ACTIONS[i]!
+      o.textContent = ACTIONS_LIBELLE[i]!
+      s.append(o)
+    }
+  }
+  const majGestes = (): void => {
+    for (const s of selects) s.value = String(valeurs[s.dataset.geste as keyof Prefs])
+    if (scrubEl !== null) scrubEl.checked = valeurs.gesteScrub === 'actif'
+    if (seuilEl !== null) seuilEl.value = String(valeurs.gesteSeuilMs)
+    if (seuilVal !== null) seuilVal.textContent = `${valeurs.gesteSeuilMs} ms`
+    if (conflitEl === null) return
+    /**
+     * LE CONFLIT SE DIT, ET IL NOMME SES DEUX DÉCLENCHEURS. Un avertissement
+     * qui dirait seulement « conflit » laisserait l'utilisateur chercher lequel
+     * — et un geste qu'on croit cassé sans savoir pourquoi, c'est la leçon n°64.
+     * On n'INTERDIT pas la saisie : on la laisse, on la nomme, et on dit ce
+     * qu'elle coûte. Refuser en silence serait pire que prévenir.
+     */
+    const c = conflits({
+      tap2: valeurs.gesteTap2,
+      tap3: valeurs.gesteTap3,
+      tap4: valeurs.gesteTap4,
+      tap5: valeurs.gesteTap5,
+      scrub: valeurs.gesteScrub === 'actif',
+      seuilMs: valeurs.gesteSeuilMs,
+    })
+    conflitEl.classList.toggle('refus', c.length > 0)
+    conflitEl.textContent =
+      c.length === 0
+        ? ''
+        : c
+            .map((x) => {
+              const nom = ACTIONS_LIBELLE[ACTIONS.indexOf(x.action)] ?? x.action
+              return `⚠ « ${nom} » est à la fois sur le TAP à ${x.doigts.join('+')} doigts et sur le FROTTEMENT à 3 doigts : les mêmes doigts feront la même chose, qu'ils bougent ou non. Éteins le frottement, ou choisis une autre action.`
+            })
+            .join(' ')
+  }
+  majGestes()
+  for (const s of selects) {
+    s.addEventListener('change', () => {
+      reglerPref(s.dataset.geste as 'gesteTap2', s.value as ActionGeste)
+      majGestes()
+      enregistrerPrefs()
+    })
+  }
+  scrubEl?.addEventListener('change', () => {
+    reglerPref('gesteScrub', scrubEl.checked ? 'actif' : 'inactif')
+    majGestes()
+    enregistrerPrefs()
+  })
+  seuilEl?.addEventListener('input', () => {
+    reglerPref('gesteSeuilMs', Number(seuilEl.value))
+    majGestes()
+  })
+  seuilEl?.addEventListener('change', enregistrerPrefs)
+  document.getElementById('pref-gestes-usine')?.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    reglerPref('gesteTap2', GESTES_USINE.tap2)
+    reglerPref('gesteTap3', GESTES_USINE.tap3)
+    reglerPref('gesteTap4', GESTES_USINE.tap4)
+    reglerPref('gesteTap5', GESTES_USINE.tap5)
+    reglerPref('gesteScrub', GESTES_USINE.scrub ? 'actif' : 'inactif')
+    reglerPref('gesteSeuilMs', GESTES_USINE.seuilMs)
+    majGestes()
+    enregistrerPrefs()
+  })
 
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
