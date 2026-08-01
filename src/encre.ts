@@ -1,5 +1,6 @@
 import type { BrushOptions } from './tessellate'
 import { migrerFx } from './layers'
+import type { MasqueTrait } from './fx'
 import type { BlendKind, LayerGroup, LayerRec } from './layers'
 
 /**
@@ -539,6 +540,39 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
         if (Object.keys(reglage).length > 0) carte[passe] = reglage
       }
       if (Object.keys(carte).length > 0) rec.fx = carte
+    }
+    /**
+     * LE MASQUE (T9). Relu comme la carte, et BORNÉ : un fichier n'est pas une
+     * source de confiance. Les points hors du fini sont écartés — un NaN
+     * traverserait jusqu'au rasterizer, où il ne se voit qu'à l'écran vide.
+     *
+     * ⚠️ ON ÉCARTE DES POINTS, PAS DES NOMBRES, et c'est un correctif. `pts` est
+     * une suite `x, y, x, y…` : filtrer valeur par valeur retirait UNE
+     * coordonnée et décalait toutes les suivantes — l'abscisse du point d'après
+     * devenait son ordonnée, et une longueur IMPAIRE laissait un dernier point
+     * dont l'ordonnée valait `undefined`, donc le NaN que ce garde prétend
+     * fermer, reparu à sa sortie. Le couple entier tombe : la longueur reste
+     * paire par construction, et les points survivants gardent leur géométrie.
+     */
+    if (Array.isArray(r.fxMasque)) {
+      const traits: MasqueTrait[] = []
+      for (const brut of r.fxMasque as Record<string, unknown>[]) {
+        if (brut === null || typeof brut !== 'object' || !Array.isArray(brut.pts)) continue
+        const bruts = brut.pts as unknown[]
+        const pts: number[] = []
+        for (let i = 0; i + 1 < bruts.length; i += 2) {
+          const x = bruts[i]
+          const y = bruts[i + 1]
+          if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) continue
+          pts.push(x, y)
+        }
+        if (pts.length < 2) continue
+        const t: MasqueTrait = { pts, r: Math.max(0.01, Math.min(10000, Number(brut.r) || 1)) }
+        if (brut.retrait === true) t.retrait = true
+        traits.push(t)
+      }
+      if (traits.length > 0) rec.fxMasque = traits
+      if (r.fxMasqueInverse === true) rec.fxMasqueInverse = true
     }
     // Un `.encre` de la T5 (champ `flou` seul) se replie dans la carte ici, par
     // la MÊME fonction que le disque et l'undo — jamais une seconde migration.

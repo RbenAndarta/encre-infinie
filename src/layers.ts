@@ -10,7 +10,8 @@ import {
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
-import { PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseGlitch, PassePerspective, PasseSeuil, PasseTrame, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, type EtatFlou } from './fx'
+import { MasqueArdoise, PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseGlitch, PasseMasque, PassePerspective, PasseSeuil, PasseTrame, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, signatureMasque, type EtatFlou } from './fx'
+import type { MasqueTrait } from './fx'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
@@ -121,6 +122,27 @@ export interface LayerRec {
    * c'est justement parce que nos effets restent vivants qu'elle se pose ici.
    */
   fx?: Record<string, Record<string, number>>
+  /**
+   * MASQUE DES EFFETS (vague 9, T9 — le « mode Pencil » du handbook) : les
+   * zones du calque où ses effets s'appliquent.
+   *
+   * Des TRAITS, pas un raster — la même matière que l'encre, donc juste à toute
+   * échelle. L'ardoise de couverture qu'on en tire vit à l'échelle de la vue et
+   * n'est JAMAIS persistée.
+   *
+   * UN masque par CALQUE et non par passe : une ardoise au lieu de quatre, un
+   * seul geste, et une phrase explicable — « cette zone du calque reçoit ses
+   * effets ». Prix assumé, au dossier : flouter une zone et bruiter l'autre
+   * demande deux calques.
+   *
+   * ⚠️ LE NEUTRE DU MASQUE EST « PAS DE MASQUE », ET IL VAUT EFFET PLEIN.
+   * Absent ou vide, les effets s'appliquent PARTOUT — surtout pas « rien ne
+   * passe ». Un masque vide qui éteindrait les effets ferait disparaître le
+   * travail de quelqu'un au premier trait de gomme de masque.
+   */
+  fxMasque?: MasqueTrait[]
+  /** Complémente la couverture (le « Inverser » du masque). */
+  fxMasqueInverse?: boolean
 }
 
 /**
@@ -176,6 +198,8 @@ export const ORDRE_FX: readonly string[] = ['flou', 'motion', 'persp', 'sharpen'
  * boucle de composition. Elle n'est jamais mutée — ses appelants ne font que la
  * parcourir. */
 const VIDE_FX: ReadonlyArray<{ passe: string; r: Record<string, number> }> = []
+/** Le « aucun masque » partagé — jamais muté, seulement parcouru. */
+const VIDE_MASQUE: readonly MasqueTrait[] = []
 
 /**
  * CE CALQUE PORTE-T-IL UN EFFET RASTER ? — sur l'ENREGISTREMENT seul, sans
@@ -378,6 +402,13 @@ export class LayerStack {
   private perspPass: PassePerspective | null = null
   private tramePass: PasseTrame | null = null
   private glitchPass: PasseGlitch | null = null
+  private masquePass: PasseMasque | null = null
+  private masqueArdoise: MasqueArdoise | null = null
+  /** Version du masque : incrémentée à chaque mutation. C'est elle qui distingue
+   * « la caméra n'a pas bougé » de « le masque a changé » pour le mémo de
+   * l'ardoise — sans elle, peindre sous une caméra immobile ne re-rasteriserait
+   * rien (le défaut de l'onglet de la T6, transposé). */
+  private masqueVersion = 0
   /** Deux ardoises pleine taille pour les passes qui ne sont pas le flou
    * (netteté, bruit). Elles n'appartiennent PAS à `PasseFlou`, donc une passe
    * qui reçoit une sortie de flou peut écrire ici sans lire et écrire la même
@@ -965,6 +996,67 @@ export class LayerStack {
     return parts.length > 0 ? parts.join(' + ') : 'aucun effet'
   }
 
+  /** Les traits de masque d'un calque (vide = aucun masque = effet PLEIN). */
+  masqueDe(id: number): readonly MasqueTrait[] {
+    return this.byId.get(id)?.rec.fxMasque ?? VIDE_MASQUE
+  }
+
+  /** Écrit le masque d'un calque. Un tableau vide RETIRE le champ : un document
+   * sans masque doit se relire comme un document d'avant la T9. */
+  setMasque(id: number, traits: readonly MasqueTrait[] | null, inverse?: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    const vide = traits === null || traits.length === 0
+    sc.rec.fxMasque = vide ? undefined : traits.map((t) => ({ ...t, pts: [...t.pts] }))
+    // RETIRER LE MASQUE RETIRE SON INVERSION. Sans ça, le drapeau survivait à
+    // son sujet : reposer un masque plus tard le rendait inversé sans que rien
+    // ne l'ait demandé, et le bouton « Inverser » se serait retrouvé allumé sur
+    // un état que l'utilisateur croyait effacé — un état sans sortie, ce que la
+    // règle UX interdit. Trouvé au banc, en lisant la signature.
+    if (vide) sc.rec.fxMasqueInverse = undefined
+    else if (inverse !== undefined) sc.rec.fxMasqueInverse = inverse || undefined
+    this.masqueVersion++
+    this.touch(id)
+    this.onChange?.()
+  }
+
+  /**
+   * POSE VIVE — le masque PENDANT un geste de peinture (T9, le geste).
+   *
+   * Même écriture que `setMasque`, aux deux notifications près : ni `touch` ni
+   * `onChange`. Le trait en cours ré-écrit le champ à chaque segment, et
+   * `onChange` reconstruit le PANNEAU DOM des calques (`panel.refresh`) — une
+   * reconstruction par `pointermove` sous le doigt, pour une rangée dont rien
+   * n'a bougé. La vignette et le panneau se rattrapent au relâché, par
+   * `setMasque` : ils décrivent un état stable, et un trait en cours n'en est
+   * pas un.
+   *
+   * La COPIE, elle, reste : c'est l'invariant de `setMasque` (l'historique
+   * aliase des instantanés, personne ne mute un trait en place), et elle coûte
+   * O(points) là où la rasterisation qu'elle déclenche coûte ~0,5 ms.
+   */
+  setMasqueVif(id: number, traits: readonly MasqueTrait[], inverse: boolean): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    const vide = traits.length === 0
+    sc.rec.fxMasque = vide ? undefined : traits.map((t) => ({ ...t, pts: [...t.pts] }))
+    if (vide) sc.rec.fxMasqueInverse = undefined
+    else sc.rec.fxMasqueInverse = inverse || undefined
+    this.masqueVersion++
+  }
+
+  /** SIGNATURE du masque — pour que la fusion voie ce que `fxSignature` ne voit
+   * pas : deux calques aux mêmes effets mais aux masques DIFFÉRENTS ne
+   * fusionnent pas sans mentir (le visuel n'est pas préservable). */
+  masqueSignature(id: number): string {
+    const rec = this.byId.get(id)?.rec
+    if (rec === undefined) return ''
+    // La FORMULE vit dans `fx.ts`, avec le type qu'elle décrit, et elle est la
+    // même que celle de l'engagement d'un ajustement (leçon n°66) : ici on ne
+    // fait que dire QUEL masque on signe.
+    return signatureMasque({ traits: rec.fxMasque ?? VIDE_MASQUE, inverse: rec.fxMasqueInverse === true })
+  }
+
   /** Lecture du banc : quels calques portent quoi, et ce que la dernière passe
    * a réellement fait. `derniere` est celle du dernier appel, tous calques et
    * toutes passes confondus — c'est un instrument de coût, pas un journal. */
@@ -1032,6 +1124,24 @@ export class LayerStack {
     }
     this.scenes = []
     this.byId.clear()
+    /**
+     * LA VERSION DU MASQUE CHANGE ICI, parce que TOUT le document change (T9).
+     *
+     * `masqueVersion` n'était incrémentée que par les écrivains de masque
+     * (`setMasque`, `setMasqueVif`) — or un chargement disque, une bascule de
+     * Galerie ou un import `.encre` posent `fxMasque` directement sur les
+     * enregistrements, puis passent par ici. `MasqueArdoise` vit sur le
+     * `LayerStack` et SURVIT donc au remplacement : elle gardait le `v` du
+     * document précédent, et à pose caméra identique de part et d'autre (deux
+     * documents à leur pose initiale) le masque du document A modulait les
+     * effets du document B, jusqu'au premier pixel de caméra.
+     *
+     * Le compteur est bougé là où le remplacement se DÉCIDE, à côté des deux
+     * autres grandeurs que cette fonction recompte pour la même raison (l'encre,
+     * `nextId`) : une dérivation qui manque un chemin d'entrée est la famille de
+     * la leçon n°51, et `restoreAll` est ce chemin-là.
+     */
+    this.masqueVersion++
     // les compteurs d'encre se recomptent depuis le document (un seul
     // balayage, au chargement — jamais dans une frame)
     this.ink.clear()
@@ -1667,12 +1777,41 @@ export class LayerStack {
      * haut, et il est ainsi le même pour `compose`, pour la pastille et pour
      * les refus de fusion et d'export.
      */
-    let src: Texture = this.blitTexMsaa!
+    const origine: Texture = this.blitTexMsaa!
+    let src: Texture = origine
     for (const { passe, r } of actifs) {
       const out = this.appliquerUnFx(passe, r, src, w, h, res, camera)
       if (out !== null) src = out
     }
-    return src
+    /**
+     * LE MASQUE, UNE FOIS, EN FIN DE CHAÎNE (T9).
+     *
+     * Un masque vit par CALQUE : « les effets s'appliquent ici » se dit donc en
+     * mélangeant le résultat de la chaîne avec l'ORIGINAL, selon la couverture
+     * peinte. Le moduler passe par passe coûterait autant de lectures que de
+     * passes pour dire exactement la même chose.
+     *
+     * ⚠️ NEUTRE : pas de masque ⇒ pas de mélange, effet PLEIN. C'est un
+     * court-circuit en tête, pas un mélange à couverture 1 — même discipline
+     * que le neutre des passes (leçon n°76), et surtout la seule sémantique
+     * sûre : un masque vide qui éteindrait les effets ferait disparaître le
+     * travail au premier trait de gomme.
+     */
+    const traits = this.masqueDe(sc.rec.id)
+    if (traits.length === 0 || src === origine) return src
+    this.masquePass ??= new PasseMasque()
+    this.masqueArdoise ??= new MasqueArdoise()
+    const couv = this.masqueArdoise.couverture(
+      this.renderer, traits, this.masqueVersion, w, h, res,
+      (wx, wy) => [camera.worldToScreenX(wx, wy), camera.worldToScreenY(wx, wy)],
+      camera.zoom,
+    )
+    const cible = this.ardoiseLibre(src, origine, w, h, res)
+    this.masquePass.rendre(
+      this.renderer, origine.source, src.source, couv, cible,
+      sc.rec.fxMasqueInverse === true,
+    )
+    return cible
   }
 
   /** UNE passe. Rend `null` quand elle n'a rien produit (rayon sous le texel) :

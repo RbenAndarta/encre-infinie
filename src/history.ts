@@ -1,4 +1,5 @@
 import type { BlendKind, LayerRec } from './layers'
+import type { MasqueTrait } from './fx'
 import type { BrushOptions } from './tessellate'
 
 /** Géométrie complète d'un trait (tranche 3E). Les Float32Array sont
@@ -119,6 +120,22 @@ export type HistoryOp =
       from: Record<string, number> | null
       to: Record<string, number> | null
     }
+  /**
+   * MASQUE D'EFFETS d'un calque (vague 9, T9). Les deux états, avant et après —
+   * undo par RE-SWAP, jamais une opération inverse rejouée (doctrine de
+   * `transform` et de `recolor`).
+   *
+   * Op SÉPARÉE de `layer-fx` et non un élargissement : le masque a un autre
+   * cycle de vie (il se peint trait par trait, là où un réglage se glisse), et
+   * l'engagement qui doit rendre les deux ensemble les réunit dans un `batch` —
+   * le type existe déjà pour « un pas d'annulation, deux écritures ».
+   */
+  | {
+      type: 'layer-fx-masque'
+      layerId: number
+      from: { traits: MasqueTrait[]; inverse: boolean } | null
+      to: { traits: MasqueTrait[]; inverse: boolean } | null
+    }
   /** Groupe d'opérations = UN pas d'annulation (suppression multiple…). */
   | { type: 'batch'; ops: HistoryOp[] }
 
@@ -150,6 +167,8 @@ export interface HistoryHooks {
   layerClip(id: number, v: boolean): void
   /** Effet raster d'un calque (T5) : `passe` nomme lequel, `v` sa valeur. */
   layerFx(id: number, passe: string, r: Record<string, number> | null): void
+  /** Masque d'effets d'un calque (T9). `null` = aucun masque. */
+  layerFxMasque(id: number, m: { traits: MasqueTrait[]; inverse: boolean } | null): void
   layerReorder(order: number[]): void
   groupAssign(gid: number, name: string, memberIds: number[]): void
   groupDissolve(gid: number): void
@@ -375,6 +394,9 @@ export class History {
         break
       case 'layer-clip':
         this.hooks.layerClip(op.layerId, inverse ? !op.to : op.to)
+        break
+      case 'layer-fx-masque':
+        this.hooks.layerFxMasque(op.layerId, inverse ? op.from : op.to)
         break
       case 'layer-fx':
         // Re-swap pur : jamais « retire le flou », toujours « remets CE

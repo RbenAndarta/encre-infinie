@@ -1887,3 +1887,92 @@ capture englobait la **barre du mode**, donc je mesurais le graphe des courbes
 qui se redessine (29 790 octets) et j'aurais conclu à une régression. La fenêtre
 est désormais dérivée du rect vivant de la barre, sous elle. Une sonde qui
 inclut l'interface mesure l'interface.
+
+## Tranche 9.9 — Le masque d'effets (mode Pencil) — CŒUR livré, geste NON
+
+⚠️ **Le cœur du masque est livré et mesuré ; le GESTE de peinture ne l'est pas.**
+Le masque se pose aujourd'hui par la porte de banc (`__encre.fxMasquePoser`),
+pas au pinceau. Dit en tête.
+
+**Ce qui est livré** : un calque porte un **masque d'effets** fait de TRAITS
+(polylignes + rayon, en unités monde — la même matière que l'encre), rasterisé
+en couverture à l'échelle de la vue, qui module **toute la chaîne d'effets** du
+calque. Persisté (meta + `.encre`), comparé par la fusion, inversable.
+
+### Les arbitrages
+
+1. **Des traits, jamais un raster persisté.** Sur un zoom de 10¹², une image
+   cuite est fausse partout ailleurs. L'ardoise de couverture vit à l'échelle de
+   la vue et ne quitte jamais la mémoire.
+2. **UN masque par CALQUE**, pas par passe : une ardoise au lieu de quatre, un
+   seul geste, une phrase explicable. **Prix : flouter une zone et bruiter
+   l'autre demande deux calques.** → question de gate.
+3. **Le masque module la chaîne UNE FOIS, en fin de parcours** (`mix(original,
+   chaîne, couverture)`) et non passe par passe : pour un masque de calque, le
+   résultat est identique et le coût divisé par le nombre d'effets.
+4. **Le neutre du masque est « pas de masque », et il vaut EFFET PLEIN** —
+   surtout pas « rien ne passe ». Un masque vide qui éteindrait les effets
+   ferait disparaître le travail au premier trait de gomme de masque.
+5. **Voie R seulement.** La voie V sous masque demanderait de recolorer une
+   PARTIE d'un trait, donc de le découper (leçon n°56, chantier reverté une
+   fois) ; par recouvrement de trait entier, elle donnerait un bord dur sous une
+   brosse douce — un mensonge d'outil. → question de gate.
+6. **Mini-tessellateur dédié** : `tessellateStroke` produit un ruban destiné à
+   être VU (fuseaux, streamline, LOD, pression) ; une couverture n'a besoin
+   d'aucun des quatre, et le critère de qualité y est tout autre.
+
+### Le banc, JOUÉ
+
+| | empreinte | |
+|---|---|---|
+| sans effet | `3624668345` | |
+| effet plein, sans masque | `4065818809` | |
+| **masque VIDE** | **`4065818809`** | **= effet plein — le neutre tient** |
+| masque partiel | `2193669412` | ≠ plein et ≠ rien |
+| masque inversé | `2041449287` | ≠ partiel |
+| **masque retiré** | **`4065818809`** | **= effet plein AU BIT** |
+
+**BUDGET PENDANT UN PAN VIVANT** (90 frames de caméra en mouvement continu,
+masque de **40 traits**, re-rasterisation à chaque frame) : médiane **0,5 ms**,
+p90 **1,0 ms**, pire **2,4 ms**. **0 frame > 8,33 ms.** C'est cette mesure qui
+tranche le point 8 de ma note : **l'ardoise en espace ÉCRAN suffit**, le repli
+« ardoise ancrée monde » n'est pas nécessaire.
+
+**Un défaut trouvé au banc, corrigé** : retirer le masque laissait le drapeau
+« Inverser » armé — reposer un masque plus tard l'aurait rendu inversé sans que
+personne l'ait demandé, avec un bouton allumé sur un état qu'on croyait effacé.
+Le retrait efface l'inversion.
+
+### Ce qui N'EST PAS livré
+
+- **Le geste de peinture** (sparkle, « Régler » / « Peindre » / « Gomme » /
+  « Inverser » dans la barre) : conçu (note de conception, point 6) mais non
+  écrit. **Sans lui, le masque n'est pas atteignable par un utilisateur.**
+- Voie V sous masque ; masque par passe ; masque partagé entre calques.
+
+### Addendum 9.9 — le masque est ANNULABLE
+
+L'op `layer-fx-masque` est écrite : les deux états, avant et après, **undo par
+RE-SWAP** — jamais une opération inverse rejouée (doctrine de `transform` et de
+`recolor`). Op SÉPARÉE de `layer-fx` et non un élargissement : le masque a un
+autre cycle de vie (il se peint trait par trait, là où un réglage se glisse), et
+un engagement qui doit rendre les deux ensemble les réunira dans un `batch` — le
+type existe déjà pour « un pas d'annulation, deux écritures ».
+
+L'écrivain capture l'état d'avant **par COPIE** et non par référence : invariant
+jumeau de celui écrit à `fxEngager` (« l'historique aliase »), et quelques
+dizaines de points copiés ferment la question définitivement.
+
+**Mesuré** — deux masques posés l'un après l'autre, puis ⌘Z ⌘Z ⇧⌘Z ⇧⌘Z :
+
+| étape | empreinte | traits |
+|---|---|---|
+| effet plein | `4065818809` | 0 |
+| masque 1 | `2193669412` | 1 |
+| masque 2 | `3703314904` | 2 |
+| ⌘Z | **`2193669412`** | 1 |
+| ⌘Z | **`4065818809`** (au bit) | 0 |
+| ⇧⌘Z | **`2193669412`** | 1 |
+| ⇧⌘Z | **`3703314904`** | 2 |
+
+Chaque pas rend exactement l'image et le compte de son étage. Zéro erreur.

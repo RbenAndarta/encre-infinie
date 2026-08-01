@@ -265,7 +265,8 @@ import {
 import { installAide, toggleAide } from './aide'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
-import { fxLibelle, fxNeutre } from './fx'
+import { fxLibelle, fxNeutre, signatureMasque } from './fx'
+import type { MasqueTrait } from './fx'
 import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './region'
 /** ⚠️ `ajust*` = le MENU AJUSTEMENTS (vague 9) ; `*Ajustement` juste en dessous
  * = le cadrage de l'IMAGE DE RÉFÉRENCE (7.9). Deux sujets sans rapport dont les
@@ -273,8 +274,10 @@ import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './regio
 import {
   ajustActif,
   ajustCibleIds,
+  ajustEchapSousMode,
   ajustEtat,
   ajustFinir,
+  ajustMasqueInverser,
   ajustNeutreSelfTest,
   ajustPasseEnCours,
   ajustPreset,
@@ -284,12 +287,14 @@ import {
   ajustOnglet,
   ajustRegler,
   ajustSaisir,
+  ajustSousMode,
   ajustTick,
   fermerAjust,
   installAjust,
   ouvrirAjust,
   type AjustCible,
   type AjustEffet,
+  type AjustSousMode,
 } from './ajust'
 import {
   ajustementActif,
@@ -3756,6 +3761,11 @@ const history = new History({
    * serait payer plusieurs secondes de cuisson pour rien. Le mur n°2 du plan,
    * dans sa conséquence la moins visible.
    */
+  layerFxMasque: (id, mq) => {
+    stack.setMasque(id, mq?.traits ?? null, mq?.inverse ?? false)
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+  },
   layerFx: (id, passe, r) => {
     stack.setFx(id, passe, r)
     camera.dirty = true
@@ -11904,11 +11914,21 @@ const layerOps: LayerPanelHooks = {
      * `flouEngage` et non `flouOf` : ce qui compte est ce que le DOCUMENT porte
      * (leçon n°48), pas ce qu'un aperçu en cours montre à l'écran.
      */
-    if (stack.fxSignature(id) !== stack.fxSignature(below.id)) {
+    /**
+     * LE MASQUE ENTRE DANS LA COMPARAISON (T9) : deux calques aux MÊMES effets
+     * mais aux masques DIFFÉRENTS ne fusionnent pas sans mentir — le visuel
+     * n'est pas préservable, puisque les effets ne portent pas aux mêmes
+     * endroits. Comparé à part de `fxSignature` parce que le masque n'est pas
+     * un réglage : c'est de la géométrie.
+     */
+    if (
+      stack.fxSignature(id) !== stack.fxSignature(below.id) ||
+      stack.masqueSignature(id) !== stack.masqueSignature(below.id)
+    ) {
       const dessus = stack.layers()[idx]!
       toast(
-        `Fusion impossible : « ${dessus.name} » porte ${stack.fxDescription(id)} et « ${below.name} » ` +
-          `${stack.fxDescription(below.id)} — fusionner changerait le dessin. Donne-leur les mêmes effets, ou retire-les.`,
+        `Fusion impossible : « ${dessus.name} » porte ${stack.fxDescription(id)}${stack.masqueDe(id).length > 0 ? ' (masqué)' : ''} et ` +
+          `« ${below.name} » ${stack.fxDescription(below.id)}${stack.masqueDe(below.id).length > 0 ? ' (masqué)' : ''} — fusionner changerait le dessin. Donne-leur les mêmes effets et le même masque, ou retire-les.`,
       )
       return
     }
@@ -13723,6 +13743,17 @@ const VIDE_IDS = new Uint32Array(0)
  * Deux compteurs comparés, pas deux listes de causes à tenir à jour.
  */
 let ajustEcrits = -1
+/** Le masque du calque À L'OUVERTURE d'un ajustement (T9) — le `base` du
+ * masque. C'est à lui que l'engagement se compare pour savoir s'il doit joindre
+ * un pas de masque au pas de valeurs. */
+let ajustMasqueBase: { traits: MasqueTrait[]; inverse: boolean } | null = null
+/** L'engagement a-t-il DÉJÀ soldé le masque ? `fxEngager` le fait quand une
+ * valeur a bougé (il réunit les deux dans un `batch`), mais il n'est appelé
+ * QU'À cette condition : sans ce drapeau, peindre un masque sans toucher au
+ * rayon sortait par le toast « réglage inchangé » en laissant la peinture dans
+ * le document, sans pas d'annulation. Remis à faux au même endroit que
+ * `ajustMasqueBase` — un seul point de solde (`ferme`). */
+let ajustMasquePousse = false
 let ajustCuissons = -1
 
 /**
@@ -13836,6 +13867,76 @@ function peindreCouleurs(
   camera.dirty = true
 }
 
+/**
+ * LE SEUL ÉCRIVAIN DU MASQUE avec son pas d'annulation (T9).
+ *
+ * Il capture l'état AVANT par COPIE — jamais la référence vivante : `setMasque`
+ * remplace le tableau, mais les objets de trait qu'il recopie sont neufs, et un
+ * jour où quelqu'un muterait un trait en place l'historique se réécrirait. La
+ * copie ici coûte quelques dizaines de points et ferme la question (invariant
+ * jumeau de celui écrit à `fxEngager`).
+ */
+/** Le masque d'un calque, copié — jamais la référence vivante (l'historique
+ * aliase, invariant jumeau de celui de `fxEngager`). */
+function instantaneMasque(id: number): { traits: MasqueTrait[]; inverse: boolean } | null {
+  const t = stack.masqueDe(id)
+  if (t.length === 0) return null
+  return {
+    traits: t.map((x) => ({ ...x, pts: [...x.pts] })),
+    inverse: stack.layers().find((l) => l.id === id)?.fxMasqueInverse === true,
+  }
+}
+
+/**
+ * Les deux masques sont-ils le même ? Comparaison par SIGNATURE — LA MÊME
+ * FONCTION que celle de la fusion, et non la même formule recopiée.
+ *
+ * La version d'origine invoquait la leçon n°66 dans son commentaire tout en la
+ * commettant deux lignes plus bas : le calcul était dupliqué mot pour mot
+ * depuis `LayerStack.masqueSignature`. Il vit maintenant dans `fx.ts`, avec le
+ * type qu'il décrit, et les deux appelants — un refus de fusion, un pas
+ * d'annulation — ne peuvent plus diverger.
+ */
+function memeMasque(
+  a: { traits: MasqueTrait[]; inverse: boolean } | null,
+  b: { traits: MasqueTrait[]; inverse: boolean } | null,
+): boolean {
+  return signatureMasque(a) === signatureMasque(b)
+}
+
+function poserMasque(
+  id: number,
+  traits: Array<{ pts: number[]; r: number; retrait?: boolean }> | null,
+  inverse?: boolean,
+): void {
+  const avant = stack.masqueDe(id)
+  const from = avant.length === 0 ? null : {
+    traits: avant.map((t) => ({ ...t, pts: [...t.pts] })),
+    inverse: stack.layers().find((l) => l.id === id)?.fxMasqueInverse === true,
+  }
+  stack.setMasque(id, traits, inverse)
+  const apres = stack.masqueDe(id)
+  const to = apres.length === 0 ? null : {
+    traits: apres.map((t) => ({ ...t, pts: [...t.pts] })),
+    inverse: stack.layers().find((l) => l.id === id)?.fxMasqueInverse === true,
+  }
+  /**
+   * ⚠️ PENDANT UN AJUSTEMENT OUVERT, LE MASQUE NE POUSSE PAS SON PAS.
+   *
+   * C'est la doctrine de la coquille depuis la T1 : rien ne s'engage tant qu'on
+   * n'a pas dit « Appliquer ». Un masque qui pousserait son op à chaque trait
+   * ferait un pas d'annulation par trait de pinceau ET séparerait le masque des
+   * valeurs qu'il module — alors que l'utilisateur a fait UN geste
+   * (« applique cet effet, ici »). L'engagement les réunit en un `batch`.
+   *
+   * Hors mode (porte de banc, édition directe), le pas est poussé ici : le
+   * masque reste annulable quand personne ne l'engage pour nous.
+   */
+  if (!ajustActif()) history.push({ type: 'layer-fx-masque', layerId: id, from, to })
+  persist.markLayers(stack.layers())
+  camera.dirty = true
+}
+
 installAjust({
   /**
    * Les raisons de ne PAS ouvrir un ajustement, en un seul endroit. Deux
@@ -13895,6 +13996,7 @@ installAjust({
       }
       ajustEcrits = persist.traitsEcrits
       ajustCuissons = tiles.cuissons
+      ajustMasqueBase = instantaneMasque(layerId)
       return {
         layerId,
         nom: rec.name,
@@ -13946,6 +14048,7 @@ installAjust({
     }
     ajustEcrits = persist.traitsEcrits
     ajustCuissons = tiles.cuissons
+    ajustMasqueBase = instantaneMasque(layerId)
     return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles }
   },
   /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
@@ -14028,6 +14131,35 @@ installAjust({
    */
   ecranDe: (wx, wy) => [camera.worldToScreenX(wx, wy), camera.worldToScreenY(wx, wy)],
   mondeDe: (sx, sy) => camera.screenToWorld(sx, sy),
+  /**
+   * COMBIEN D'UNITÉS MONDE VAUT UN PIXEL ÉCRAN (T9) — l'inverse du zoom, par
+   * définition de `screenToWorld`. Le pinceau de masque se pense en px écran et
+   * s'écrit en unités monde ; le facteur passe par ici plutôt que par deux
+   * `mondeDe` soustraits, qui perdraient tous leurs chiffres significatifs au
+   * zoom profond.
+   */
+  mondeParPixel: () => 1 / camera.zoom,
+  /** Le masque du calque visé, par COPIE — la coquille y ajoute les traits d'un
+   * geste avant de le rendre, elle ne doit pas écrire le document par un alias
+   * (invariant jumeau de celui d'`instantaneMasque`). */
+  masqueLire: (layerId) => instantaneMasque(layerId) ?? { traits: [], inverse: false },
+  /**
+   * ÉCRIT le masque pendant le mode. AUCUN pas d'annulation ici : le masque
+   * peint est transitoire tant que l'ajustement vit, et c'est `ferme` /
+   * `fxEngager` qui le soldent en UN pas (cf. `poserMasque`, qui pousse le sien
+   * seulement HORS mode).
+   *
+   * `vif` = pendant le trait : `setMasqueVif` écrit le calque et l'image
+   * change, mais ni la vignette ni le panneau ne se refont — `stack.onChange`
+   * reconstruit le panneau DOM, et une reconstruction par `pointermove` sous le
+   * doigt n'a aucune chance de tenir la frame. Le relâché repasse par
+   * `setMasque`, qui les rattrape.
+   */
+  masqueEcrire: (layerId, traits, inverse, vif) => {
+    if (vif) stack.setMasqueVif(layerId, traits, inverse)
+    else stack.setMasque(layerId, traits, inverse)
+    camera.dirty = true
+  },
   fxLire: (layerId, passe): Record<string, number> => {
     // Une passe que le calque ne porte pas rend un réglage VIDE : la coquille
     // ouvrira sur des canaux à zéro, ce qui est le seul état honnête. Aucun
@@ -14071,7 +14203,19 @@ installAjust({
     const neutre = fxNeutre(passe, r)
     const to = neutre ? null : { ...r }
     stack.setFx(c.layerId, passe, to)
-    history.push({ type: 'layer-fx', layerId: c.layerId, passe, from, to })
+    /**
+     * UN SEUL PAS D'ANNULATION POUR LES DEUX (T9) : si le masque a changé
+     * pendant le mode, les valeurs et le masque partent ensemble dans un
+     * `batch`. ⌘Z rend alors le masque AVEC les valeurs — c'est un geste, donc
+     * un pas.
+     */
+    const mAvant = ajustMasqueBase
+    const mApres = instantaneMasque(c.layerId)
+    const opFx: HistoryOp = { type: 'layer-fx', layerId: c.layerId, passe, from, to }
+    if (memeMasque(mAvant, mApres)) history.push(opFx)
+    else history.push({ type: 'batch', ops: [opFx, { type: 'layer-fx-masque', layerId: c.layerId, from: mAvant, to: mApres }] })
+    // Le masque est soldé : `ferme` ne doit pas en pousser un second pas.
+    ajustMasquePousse = true
     persist.markLayers(stack.layers())
     camera.dirty = true
     toast(
@@ -14134,6 +14278,43 @@ installAjust({
       stack.touch(c.layerId)
       camera.dirty = true
     }
+    /**
+     * LE MASQUE PEINT PENDANT LE MODE SE SOLDE ICI (T9), sur les DEUX chemins —
+     * le seul endroit qui les voit tous les deux.
+     *
+     * Le masque s'écrit dans le calque à chaque trait (il faut bien le voir se
+     * poser) mais ne pousse aucun pas tant que le mode vit : c'est la doctrine
+     * de la coquille depuis la T1, rien ne s'engage tant qu'on n'a pas dit
+     * « Appliquer ». D'où deux devoirs symétriques, et aucun des deux n'est
+     * couvert ailleurs :
+     *
+     * - ANNULER rend le masque D'OUVERTURE. Sans ça, « Annuler » rendait les
+     *   couleurs et GARDAIT la peinture — un demi-état, et une mutation du
+     *   document qu'aucune op ne porte, donc invisible à ⌘Z pour toujours.
+     * - APPLIQUER quand SEUL le masque a changé pousse quand même son pas.
+     *   `fxEngager` réunit valeurs et masque dans un `batch`, mais il n'est
+     *   appelé que si une VALEUR a bougé (`fermerAjust`) : peindre sur un calque
+     *   déjà flouté sans toucher au rayon sortait par « réglage inchangé » en
+     *   laissant la peinture derrière lui.
+     *
+     * Comparaison par la MÊME signature que la fusion et que l'engagement
+     * (`memeMasque`) : trois façons de dire « c'est le même masque » finiraient
+     * par ne pas dire la même chose (leçon n°66).
+     */
+    const mFin = instantaneMasque(c.layerId)
+    if (!memeMasque(ajustMasqueBase, mFin)) {
+      if (!engage) stack.setMasque(c.layerId, ajustMasqueBase?.traits ?? null, ajustMasqueBase?.inverse ?? false)
+      else if (!ajustMasquePousse) {
+        history.push({ type: 'layer-fx-masque', layerId: c.layerId, from: ajustMasqueBase, to: mFin })
+        persist.markLayers(stack.layers())
+      }
+      // Les traits vifs du geste ont sauté la vignette (`setMasqueVif`) : elle se
+      // rattrape ici, quel que soit le chemin de sortie.
+      stack.touch(c.layerId)
+      camera.dirty = true
+    }
+    ajustMasqueBase = null
+    ajustMasquePousse = false
     // Le mémo hexadécimal a avalé une couleur par cran de glissement et par
     // encre de la cible : sur un glissement de bout en bout, des milliers
     // d'entrées qui ne resserviront jamais. Il est re-semé par `cible` à chaque
@@ -15133,6 +15314,18 @@ window.addEventListener('keydown', (e) => {
      * vrai. L'ordre ne survit ici que comme préférence si l'exclusion venait à
      * être rompue.
      */
+    /**
+     * ÉCHAP REMONTE D'UN CRAN DANS L'AJUSTEMENT (9.9) avant d'en sortir : en
+     * Peindre ou en Gomme, il rend le sous-mode « Régler » et le mode reste
+     * ouvert ; en Régler, il n'a rien à consommer et l'annulation suit son
+     * cours, ligne suivante. C'est l'ordre habituel des modes empilés — on
+     * quitte le plus intérieur d'abord — et c'est ce que la ligne d'aide de la
+     * barre annonce pendant qu'on peint.
+     */
+    if (ajustEchapSousMode()) {
+      toast('Retour au réglage — le masque peint est gardé')
+      return
+    }
     // L'AJUSTEMENT (9.1) EN PREMIER : c'est le seul mode qui tient le posé du
     // canvas, et sa sortie est ANNULER (arbitrage 3 — rien ne s'engage en
     // silence), ce que sa barre annonce avant. Il rend les couleurs de base
@@ -15583,6 +15776,28 @@ window.addEventListener('keyup', (e) => {
    *   — coût, aperçu en cours, profondeur de pyramide → `fx()`.
    */
   fxDoc: () => stack.fxEtat().calques,
+  /** LE MASQUE d'un calque (T9) : lecture et écriture par la même porte que
+   * l'interface utilisera. `null` retire le masque — et « pas de masque » vaut
+   * effet PLEIN, jamais « rien ne passe ». */
+  fxMasque: (layerId?: number) => stack.masqueDe(layerId ?? stack.activeId).map((t) => ({ ...t, pts: [...t.pts] })),
+  fxMasquePoser: (traits: Array<{ pts: number[]; r: number; retrait?: boolean }> | null, inverse?: boolean) => {
+    poserMasque(stack.activeId, traits, inverse)
+    return stack.masqueDe(stack.activeId).length
+  },
+  /**
+   * LE GESTE DU MASQUE (T9), par ses portes — les MÊMES que les quatre boutons
+   * de la barre, jamais un second chemin. Le banc s'en sert pour POSER un état ;
+   * la preuve du câblage, elle, se joue sur les boutons du DOM, et l'état se
+   * relit ensuite dans `ajustEtat().sousMode` / `.masque`.
+   */
+  ajustSousMode: (m: AjustSousMode) => {
+    ajustSousMode(m)
+    return ajustEtat().sousMode
+  },
+  ajustMasqueInverser: () => {
+    ajustMasqueInverser()
+    return ajustEtat().masque
+  },
   ajustOuvrir: (effet: AjustEffet = 'hsb') => {
     ouvrirAjust(effet)
     return ajustEtat()

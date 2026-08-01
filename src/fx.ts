@@ -1,4 +1,4 @@
-import { Container, Geometry, Mesh, RenderTexture, Shader, Texture, type Renderer, type TextureSource } from 'pixi.js'
+import { Container, Geometry, Graphics, Mesh, RenderTexture, Shader, Texture, type Renderer, type TextureSource } from 'pixi.js'
 
 /**
  * VAGUE 9, T5 — LE SOCLE DES EFFETS RASTER, ET SON PREMIER EFFET : LE FLOU.
@@ -1435,5 +1435,202 @@ export class PasseGlitch {
     u.uZoom = Math.max(0.01, r.zoom ?? 8)
     this.mesh.scale.set(cible.width, cible.height)
     renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T9 — LE MASQUE (mode Pencil) ═══════════════════
+
+/**
+ * UN TRAIT DE MASQUE — la même matière que l'encre : une polyligne et un rayon.
+ *
+ * Pas un raster : sur un zoom qui court sur 10¹², une image cuite est fausse
+ * partout ailleurs qu'à l'échelle où on l'a cuite. Des traits sont justes à
+ * toute échelle par construction, et l'ardoise qu'on en tire est recalculée à
+ * l'échelle de TRAVAIL — jamais persistée, jamais relue.
+ *
+ * `pts` est une suite plate `x, y, x, y…` en unités MONDE ; `r` le rayon, en
+ * unités monde lui aussi. `retrait` marque un trait de GOMME de masque.
+ */
+export interface MasqueTrait {
+  pts: number[]
+  r: number
+  retrait?: boolean
+}
+
+/**
+ * SIGNATURE D'UN MASQUE — la SEULE écriture de « ces deux masques sont-ils le
+ * même ? ».
+ *
+ * Elle vivait en deux exemplaires recopiés à l'identique : la fusion, dans
+ * `LayerStack.masqueSignature`, et l'engagement d'un ajustement, dans
+ * `memeMasque` de `main.ts` — ce dernier sous un commentaire qui invoquait la
+ * leçon n°66 en la commettant. Deux formules pour une même question finissent
+ * par ne plus répondre pareil, et celle-ci décide à la fois d'un REFUS DE
+ * FUSION et d'un PAS D'ANNULATION : le jour où elles divergeraient, un calque
+ * fusionnerait en mentant, ou un ⌘Z ne rendrait pas ce qu'il a pris.
+ *
+ * `null` et un masque VIDE rendent la même chaîne vide : « pas de masque » est
+ * un seul état, quelle que soit la façon dont l'appelant le représente.
+ */
+export function signatureMasque(m: { traits: readonly MasqueTrait[]; inverse: boolean } | null): string {
+  if (m === null || m.traits.length === 0) return ''
+  return (m.inverse ? 'i|' : '') +
+    m.traits.map((x) => (x.retrait === true ? 'g' : 'p') + x.r.toFixed(3) + ':' + x.pts.map((v) => v.toFixed(2)).join(',')).join(';')
+}
+
+const MASQUE_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uOrig;   // le calque AVANT ses effets
+  uniform sampler2D uEffet;  // le calque APRÈS la chaîne d'effets
+  uniform sampler2D uCouv;   // la couverture du masque (rouge = peint)
+  uniform float uInverse;
+
+  void main() {
+    vec4 o = texture(uOrig, vUV);
+    vec4 e = texture(uEffet, vUV);
+    float c = texture(uCouv, vUV).r;
+    if (uInverse > 0.5) c = 1.0 - c;
+    // LE MASQUE MODULE LA CHAÎNE ENTIÈRE, une fois, et non chaque passe : un
+    // masque vit par CALQUE, donc « les effets s'appliquent ici » se dit en
+    // mélangeant le résultat de la chaîne avec l'original. Une modulation par
+    // passe coûterait autant de lectures que de passes pour le même pixel.
+    finalColor = mix(o, e, clamp(c, 0.0, 1.0));
+  }
+`
+
+/** Mélange « avant » et « après » selon la couverture peinte. */
+export class PasseMasque {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: MASQUE_SRC },
+      resources: {
+        uOrig: Texture.WHITE.source,
+        uEffet: Texture.WHITE.source,
+        uCouv: Texture.WHITE.source,
+        masqueUniforms: { uInverse: { value: 0, type: 'f32' } },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+  rendre(
+    renderer: Renderer, orig: TextureSource, effet: TextureSource, couv: TextureSource,
+    cible: RenderTexture, inverse: boolean,
+  ): void {
+    this.mesh.shader!.resources.uOrig = orig
+    this.mesh.shader!.resources.uEffet = effet
+    this.mesh.shader!.resources.uCouv = couv
+    ;(this.mesh.shader!.resources.masqueUniforms as { uniforms: { uInverse: number } }).uniforms.uInverse = inverse ? 1 : 0
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+/**
+ * RASTERISE les traits de masque en COUVERTURE, à l'échelle de la vue.
+ *
+ * Mini-tessellateur DÉLIBÉRÉ, et il faut dire pourquoi il ne réutilise pas
+ * celui de l'encre : `tessellateStroke` produit un ruban destiné à être VU —
+ * fuseaux d'extrémité, streamline, LOD, pression. Une couverture de masque n'a
+ * besoin d'aucun des quatre : elle veut un disque à chaque point et un quad
+ * entre deux points, ce qui tient en quarante lignes et ne peut pas dériver du
+ * jour où le ruban de l'encre changera de forme. Le critère de qualité est
+ * aussi tout autre — ici un demi-pixel de bord ne se voit pas, là il se voit.
+ */
+export class MasqueArdoise {
+  private tex: RenderTexture | null = null
+  private gfx = new Graphics()
+  private conteneur = new Container()
+  /**
+   * Pose caméra et version du masque de la dernière rasterisation — l'ardoise
+   * ne se refait QUE sur différence (patron du mémo du disque).
+   *
+   * ⚠️ LA POSE SE LIT SUR DEUX POINTS PROJETÉS, et c'est un correctif. Un seul
+   * point — l'origine du monde — n'épingle que la TRANSLATION : à
+   * `camera.x = y = 0` (l'état de départ, et celui qui suit chaque rebasage
+   * d'origine flottante) il tombe au centre de la fenêtre QUEL QUE SOIT l'angle
+   * du canevas. Tourner le dessin ne changeait donc rien de ce qui était
+   * comparé, et le masque gardait son orientation pendant que l'encre tournait
+   * dessous. Le mémo déclarait bien un champ `a`… que personne n'écrivait ni ne
+   * lisait — un garde-fou en trompe-l'œil.
+   *
+   * Deux points donnent QUATRE nombres, qui épinglent les quatre degrés de
+   * liberté (deux de translation, la rotation, l'échelle), et ils se DÉRIVENT
+   * de la projection au lieu d'énumérer les champs de la caméra — qui en
+   * gagnera un cinquième un jour (leçon n°51). `z` reste à côté d'eux, et ce
+   * n'est pas une redondance gratuite : au dézoom extrême, `p1 − p0` devient si
+   * petit devant `p0` qu'un changement d'échelle n'a plus de bit où s'inscrire,
+   * alors que `echelle` le porte toujours exactement.
+   */
+  private memo = { x: 0, y: 0, x2: 0, y2: 0, z: 0, v: -1, w: 0, h: 0 }
+
+  constructor() {
+    this.conteneur.addChild(this.gfx)
+  }
+
+  /** La texture de couverture, rasterisée si besoin. `version` change à chaque
+   * mutation du masque : c'est ce qui distingue « rien n'a bougé » de « la
+   * caméra n'a pas bougé mais le masque, si ». */
+  couverture(
+    renderer: Renderer, traits: readonly MasqueTrait[], version: number,
+    w: number, h: number, res: number,
+    projeter: (wx: number, wy: number) => [number, number],
+    echelle: number,
+  ): TextureSource {
+    if (this.tex === null) {
+      this.tex = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
+    } else if (this.tex.width !== w || this.tex.height !== h || this.tex.source.resolution !== res) {
+      this.tex.resize(w, h, res)
+    }
+    const m = this.memo
+    const p0 = projeter(0, 0)
+    // L'image de l'unité MONDE en x : (p1 − p0) porte l'angle du canevas ET
+    // l'échelle, que l'origine seule ne pouvait pas dire.
+    const p1 = projeter(1, 0)
+    if (
+      m.v === version && m.x === p0[0] && m.y === p0[1] &&
+      m.x2 === p1[0] && m.y2 === p1[1] && m.z === echelle && m.w === w && m.h === h
+    ) {
+      return this.tex.source
+    }
+    m.v = version; m.x = p0[0]; m.y = p0[1]; m.x2 = p1[0]; m.y2 = p1[1]; m.z = echelle; m.w = w; m.h = h
+    const g = this.gfx
+    g.clear()
+    for (const t of traits) {
+      const n = t.pts.length / 2
+      if (n === 0) continue
+      // Le retrait peint en NOIR : la couverture est un canal, et retirer y est
+      // écrire zéro — pas effacer, ce qui laisserait passer le fond.
+      const teinte = t.retrait === true ? 0x000000 : 0xffffff
+      const rp = Math.max(0.75, t.r * echelle)
+      let [px, py] = projeter(t.pts[0]!, t.pts[1]!)
+      g.circle(px, py, rp).fill(teinte)
+      for (let i = 1; i < n; i++) {
+        const [cx, cy] = projeter(t.pts[i * 2]!, t.pts[i * 2 + 1]!)
+        const dx = cx - px
+        const dy = cy - py
+        const len = Math.hypot(dx, dy)
+        if (len > 1e-6) {
+          const nx = (-dy / len) * rp
+          const ny = (dx / len) * rp
+          g.poly([px + nx, py + ny, cx + nx, cy + ny, cx - nx, cy - ny, px - nx, py - ny]).fill(teinte)
+        }
+        g.circle(cx, cy, rp).fill(teinte)
+        px = cx
+        py = cy
+      }
+    }
+    renderer.render({ container: this.conteneur, target: this.tex, clear: true, clearColor: [0, 0, 0, 1] })
+    return this.tex.source
   }
 }

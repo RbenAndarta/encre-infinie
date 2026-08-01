@@ -1,4 +1,5 @@
 import { fxNeutre } from './fx'
+import type { MasqueTrait } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
 import { togglePopover } from './tools'
 
@@ -1707,6 +1708,36 @@ export interface AjustHote {
   ecranDe(wx: number, wy: number): [number, number]
   /** ÉCRAN → MONDE, pour lire où il vient de le poser. */
   mondeDe(sx: number, sy: number): [number, number]
+  /**
+   * COMBIEN D'UNITÉS MONDE VAUT UN PIXEL ÉCRAN (T9, le pinceau de masque).
+   *
+   * Le rayon du pinceau se pense en px ÉCRAN (une taille sous la main), le
+   * masque se stocke en unités MONDE (il doit zoomer avec le dessin, comme le
+   * rayon d'un flou). Le facteur vient donc de l'hôte, EXACT et en une lecture
+   * — le dériver de deux `mondeDe` se paierait en annulation catastrophique au
+   * zoom profond, là où deux coordonnées monde voisines n'ont plus de chiffres
+   * significatifs à se partager.
+   */
+  mondeParPixel(): number
+  /**
+   * LE MASQUE DU CALQUE VISÉ (T9) — par COPIE. La coquille garde ces traits le
+   * temps d'un geste et y ajoute les siens : un alias sur le document ferait
+   * écrire le calque par un chemin qui ne pousse aucun pas.
+   */
+  masqueLire(layerId: number): { traits: MasqueTrait[]; inverse: boolean }
+  /**
+   * ÉCRIT le masque du calque. `vif` distingue les deux moments d'un geste,
+   * comme le `final` de `choisirCouleur` : `true` pendant le trait (l'image
+   * change, mais ni la vignette ni le panneau ne se refont sous le doigt),
+   * `false` à l'état stable du relâché.
+   *
+   * ⚠️ AUCUN PAS D'ANNULATION NI DANS L'UN NI DANS L'AUTRE. Le masque peint est
+   * TRANSITOIRE tant que le mode vit — même doctrine que l'aperçu de la voie R
+   * (arbitrage 5) : ce que l'utilisateur a fait est UN geste (« applique cet
+   * effet, ici »), donc UN pas, poussé à l'engagement par l'hôte. C'est aussi
+   * lui qui rend le masque d'ouverture quand on annule.
+   */
+  masqueEcrire(layerId: number, traits: MasqueTrait[], inverse: boolean, vif: boolean): void
   fxLire(layerId: number, passe: string): Reglage
   fxApercu(layerId: number, passe: string, r: Reglage | null): void
   fxEngager(cible: AjustCible, passe: string, r: Reglage): void
@@ -1831,6 +1862,59 @@ let presetsEl: HTMLElement | null = null
  * différence. */
 let disqueEl: HTMLElement | null = null
 let disquePose: [number, number] | null = null
+/** La rangée du masque (T9) et ses quatre boutons. Montée seulement sur la voie
+ * R : un effet de COULEUR n'a pas de masque, et une rangée grisée qui ne sert
+ * jamais serait un contrôle muet (règle UX de Reda). */
+let masqueEl: HTMLElement | null = null
+let masqueInfoEl: HTMLElement | null = null
+let aideEl: HTMLElement | null = null
+const masqueBtns = new Map<string, HTMLElement>()
+
+/**
+ * CE QUE LE POSÉ SUR LE CANVAS FAIT (T9 — le « mode Pencil » du handbook).
+ *
+ * `regler` est le défaut et le comportement de toujours : glisser règle le
+ * canal, un posé près du foyer saisit le disque. `peindre` et `gomme` font du
+ * posé un PINCEAU DE MASQUE — la zone peinte reçoit les effets du calque, la
+ * zone frottée les perd.
+ *
+ * ⚠️ LE SOUS-MODE DÉCIDE, JAMAIS LA DISTANCE. Le conflit disque/réglage se
+ * tranche au rayon de prise parce que ces deux-là n'ont pas de mode ; le
+ * pinceau, lui, doit pouvoir peindre SUR le foyer. Deux arbitres pour un même
+ * posé auraient fait une zone de 28 px où le pinceau ne peint pas, sans que
+ * rien ne le dise.
+ */
+export type AjustSousMode = 'regler' | 'peindre' | 'gomme'
+let sousMode: AjustSousMode = 'regler'
+
+/**
+ * RAYON DU PINCEAU DE MASQUE, en px ÉCRAN — converti en unités MONDE au moment
+ * du posé (`hote.mondeParPixel`), donc le masque zoome avec le dessin comme le
+ * rayon d'un flou.
+ *
+ * 26 px de rayon : on masque une ZONE (« ce coin-là est flou »), pas un détail
+ * — un pinceau fin demanderait vingt allers-retours pour couvrir un visage.
+ */
+const MASQUE_RAYON_PX = 26
+/**
+ * RÉPONSE À LA PRESSION : de 40 % à 100 % du rayon. Une plage étroite est une
+ * réponse INEXISTANTE pour la main (leçon n°18, deux fois payée) ; 2,5× entre
+ * l'effleuré et l'appuyé se voit sans rendre le pinceau impossible à viser.
+ */
+const MASQUE_PRESSION_MIN = 0.4
+/**
+ * QUANTIFICATION DU RAYON, en pas géométriques de 12 %.
+ *
+ * Un `MasqueTrait` porte UN rayon pour toute sa polyligne : suivre la pression
+ * demande donc de commencer un trait neuf quand elle change. Quantifier borne
+ * ce découpage — le bruit de main d'un stylet ne le déclenche plus — et 12 %
+ * sur un bord de couverture (qui n'est ni vu ni comparé au pixel près, cf. le
+ * mini-tessellateur de `MasqueArdoise`) ne se voit pas.
+ */
+const MASQUE_PAS = Math.log(1.12)
+/** Sous 2 px écran, un `pointermove` est du bruit de main : le point est
+ * ignoré. Le même seuil borne la longueur de la polyligne d'un geste lent. */
+const MASQUE_PAS_MIN_PX = 2
 
 /**
  * RAYON DE PRISE du disque, en px écran. Sous ce rayon, un posé SAISIT LE
@@ -2061,6 +2145,133 @@ function majDisque(force = false): void {
   disqueEl.style.transform = `translate(${rx}px, ${ry}px)`
 }
 
+/** La phrase d'aide du sous-mode « Régler » — celle de la barre depuis la T1,
+ * gardée ici parce que `majMasque` doit pouvoir la REMETTRE. Déclarée AVANT son
+ * lecteur : une constante de module lue par une fonction d'interface est le
+ * couloir même de la leçon n°11, et le typecheck ne le voit pas. */
+const AIDE_REGLER = 'Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.'
+
+/**
+ * LA RANGÉE DU MASQUE, ET CE QU'ELLE DIT (T9).
+ *
+ * Trois choses au même endroit, parce qu'elles décrivent le même état et que
+ * les séparer les ferait diverger : quel sous-mode est ALLUMÉ, ce que le masque
+ * PORTE, et ce qu'un posé sur le canvas va FAIRE. La règle UX de Reda demande
+ * les trois — un mode qui ne se voit pas est un mode dont on ne sort pas.
+ *
+ * Appelée aux gestes d'interface (ouverture, clic de sous-mode, relâché d'un
+ * trait, inversion, fermeture) et JAMAIS par frame ni par `pointermove`.
+ */
+function majMasque(): void {
+  if (masqueEl === null) return
+  const montre = actif && voieR() !== null
+  masqueEl.style.display = montre ? '' : 'none'
+  if (masqueInfoEl !== null) masqueInfoEl.style.display = montre ? '' : 'none'
+  for (const [clef, el] of masqueBtns) {
+    // `inverser` n'est pas un sous-mode mais une BASCULE : son allumage lit le
+    // document, pas la variable de mode — deux vérités pour un même état
+    // finiraient par ne pas dire la même chose (leçon n°66).
+    if (clef !== 'inverser') el.classList.toggle('actif', clef === sousMode)
+  }
+  if (!montre || cible === null || hote === null) {
+    // La ligne d'aide reprend sa phrase de toujours dès que la rangée disparaît
+    // (voie V, mode fermé) : laissée sur « peins sur le canvas », elle
+    // décrirait un geste qui n'existe plus.
+    if (aideEl !== null) aideEl.textContent = AIDE_REGLER
+    return
+  }
+  const m = hote.masqueLire(cible.layerId)
+  masqueBtns.get('inverser')?.classList.toggle('actif', m.inverse)
+  if (masqueInfoEl !== null) {
+    masqueInfoEl.textContent =
+      m.traits.length === 0
+        ? 'Aucun masque — l’effet porte sur tout le calque.'
+        : `Masque : ${m.traits.length} trait${m.traits.length > 1 ? 's' : ''}` +
+          (m.inverse ? ' — INVERSÉ (l’effet porte hors de la zone peinte).' : ' — l’effet porte sur la zone peinte.')
+  }
+  if (aideEl !== null) {
+    aideEl.textContent =
+      sousMode === 'peindre'
+        ? 'Peins sur le canvas : la zone peinte reçoit l’effet. Échap = revenir au réglage.'
+        : sousMode === 'gomme'
+          ? 'Frotte sur le canvas : la zone frottée perd l’effet. Échap = revenir au réglage.'
+          : AIDE_REGLER
+  }
+}
+
+/**
+ * CHANGE DE SOUS-MODE. Porte des quatre boutons ET du banc — un seul chemin,
+ * donc l'interface ne peut pas atteindre un état que le banc ne sait pas poser.
+ *
+ * Les deux refus sont ANNONCÉS plutôt que silencieux (leçon n°64) :
+ * - hors voie R, il n'y a pas de masque à peindre ;
+ * - une GOMME sur un masque VIDE éteindrait l'effet PARTOUT au lieu de retirer
+ *   une zone. Le neutre du masque est « pas de masque = effet plein », mais dès
+ *   qu'un trait existe la couverture se calcule depuis une ardoise NOIRE : le
+ *   premier trait de gomme d'un masque vierge est donc un interrupteur, pas une
+ *   gomme. Refuser et le dire vaut mieux que laisser le calque s'éteindre.
+ */
+export function ajustSousMode(m: AjustSousMode): void {
+  if (!actif || hote === null || cible === null) return
+  if (voieR() === null) {
+    hote.toast('Le masque est réservé aux effets de rendu — celui-ci recolore l’encre, calque par calque')
+    return
+  }
+  if (m === 'gomme' && hote.masqueLire(cible.layerId).traits.length === 0) {
+    hote.toast('Rien à gommer — peins d’abord une zone (sans masque, l’effet porte partout)')
+    return
+  }
+  if (m === sousMode) return
+  // Un sous-mode qui change SOUS LE DOIGT laisserait un geste écrire ce que la
+  // barre ne montre plus : le trait en cours se solde d'abord, à sa valeur —
+  // même règle qu'au changement de canal.
+  geste?.fin()
+  sousMode = m
+  majMasque()
+}
+
+/**
+ * INVERSE la couverture du masque. Une BASCULE, pas un sous-mode : elle écrit le
+ * document (l'état vit sur le calque), et son allumage se lit là.
+ */
+export function ajustMasqueInverser(): void {
+  if (!actif || hote === null || cible === null || voieR() === null) return
+  /**
+   * LE TRAIT EN COURS SE SOLDE D'ABORD — même règle qu'au changement de
+   * sous-mode et de canal, et ici elle CORRIGE : le trait en cours réécrit le
+   * masque avec l'inversion qu'il a lue à son posé, donc un « Inverser » tapé
+   * de l'autre main pendant qu'on peint aurait été effacé au segment suivant.
+   * La barre arrête la propagation de ses posés (c'est un contrôle, pas une
+   * surface de dessin), donc le filet `autreDoigt` du geste ne les voit jamais
+   * — cette ligne est la seule qui puisse le dire.
+   */
+  geste?.fin()
+  const m = hote.masqueLire(cible.layerId)
+  if (m.traits.length === 0) {
+    hote.toast('Rien à inverser — sans masque, l’effet porte déjà partout')
+    return
+  }
+  hote.masqueEcrire(cible.layerId, m.traits, !m.inverse, false)
+  majMasque()
+}
+
+/**
+ * ÉCHAP REMONTE D'UN CRAN (T9).
+ *
+ * En Peindre ou en Gomme, il rend le sous-mode « Régler » et le mode reste
+ * OUVERT ; en Régler, il n'a rien à consommer et l'annulation du mode suit son
+ * cours (`fermerAjust(false)`, inchangé). C'est la sortie que la ligne d'aide
+ * annonce, et l'ordre habituel des modes empilés : on quitte le plus intérieur
+ * d'abord. Rend VRAI si la touche a été consommée.
+ */
+export function ajustEchapSousMode(): boolean {
+  if (!actif || sousMode === 'regler') return false
+  geste?.fin()
+  sousMode = 'regler'
+  majMasque()
+  return true
+}
+
 /** Traits restant à repeindre dans la génération courante (banc). */
 function restant(): number {
   if (cible === null) return 0
@@ -2196,6 +2407,12 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   // posé. C'est aussi ce qui le rend juste AVANT la première frame, donc
   // saisissable dès l'ouverture.
   majDisque(true)
+  // LE SOUS-MODE REPART À « RÉGLER » À CHAQUE OUVERTURE (T9) : un mode s'ouvre
+  // sur son comportement de toujours, jamais sur celui qu'on avait laissé la
+  // fois d'avant — et surtout pas sur un pinceau, qui écrirait le calque au
+  // premier posé de quelqu'un venu régler un rayon.
+  sousMode = 'regler'
+  majMasque()
   majBouton()
 }
 
@@ -2292,6 +2509,12 @@ export function fermerAjust(engager = false): boolean {
   // l'ajustement serait un état sans sortie (règle UX de Reda).
   disqueEl?.classList.remove('montre')
   disquePose = null
+  // LE SOUS-MODE MEURT AVEC LE MODE, et sa rangée avec lui : un pinceau de
+  // masque qui survivrait à la fermeture serait un état sans indicateur (la
+  // barre est partie) et sans sortie (plus un bouton à cliquer). `majMasque`
+  // remet aussi la ligne d'aide à sa phrase de réglage.
+  sousMode = 'regler'
+  majMasque()
   majBouton()
   return true
 }
@@ -2624,6 +2847,18 @@ export function ajustEtat(): {
    * qu'elle prétend distinguer, et l'empreinte des couleurs ne bouge JAMAIS
    * sous un flou). */
   voie: 'V' | 'R'
+  /**
+   * CE QUE LE POSÉ FAIT (T9) et CE QUE LE MASQUE PORTE — les deux observables
+   * du geste de masque, lisibles côté PRODUIT.
+   *
+   * `masque` compte des traits ET des points : un banc qui ne verrait que le
+   * nombre de traits ne saurait pas distinguer « le geste a peint » de « le
+   * posé a déposé un point et les `pointermove` ne sont arrivés à personne ».
+   * Il rend `traits: 0` hors voie R, où il n'y a pas de masque — jamais une
+   * valeur du calque précédent (leçon n°83 : un indicateur ne ment pas).
+   */
+  sousMode: AjustSousMode
+  masque: { traits: number; points: number; inverse: boolean }
   canal: string
   onglet: string
   reglage: Reglage
@@ -2642,10 +2877,17 @@ export function ajustEtat(): {
   restant: number
   passe: { dernierMs: number; pireMs: number; traits: number }
 } {
+  const mq = actif && cible !== null && voieR() !== null ? hote?.masqueLire(cible.layerId) ?? null : null
   return {
     actif,
     effet,
     voie: def().voie,
+    sousMode,
+    masque: {
+      traits: mq?.traits.length ?? 0,
+      points: mq === null ? 0 : mq.traits.reduce((n, t) => n + t.pts.length / 2, 0),
+      inverse: mq?.inverse ?? false,
+    },
     canal,
     onglet,
     reglage: { ...reglage },
@@ -2723,6 +2965,124 @@ export function ajustCibleIds(): Uint32Array | null {
 // ═══════════════ le geste : glisser sur le canvas ═══════════════
 
 /**
+ * LE PINCEAU DE MASQUE (T9) — le posé peint la zone où les effets portent.
+ *
+ * MÊME GRAMMAIRE DE GESTE que le disque et le glissé-réglage : porteur unique
+ * rangé dans `geste`, écouteurs sur `window` (un relâché hors canvas ne colle
+ * pas le pinceau à la pointe), filtre par `pointerId`, et `blur` sans filtre
+ * (leçon n°71 — plus personne à filtrer). Toutes les sorties SOLDENT le trait à
+ * l'état où il en est, y compris le second doigt : un demi-état (« ton
+ * pincement a effacé ce que tu venais de peindre ») serait pire que l'arrêt
+ * net, et c'est déjà l'arbitrage du glissé-réglage juste en dessous.
+ *
+ * CE QUI EST ÉCRIT, ET QUAND. À chaque segment accepté, le masque du calque est
+ * ré-écrit en mode VIF : l'image change sous la pointe (la couverture se voit se
+ * poser, ~0,5 ms de rasterisation, une seule par frame quoi qu'il arrive
+ * puisque l'ardoise se refait sur différence de version) mais ni la vignette ni
+ * le panneau ne se refont. Au relâché, une écriture STABLE les rattrape. AUCUN
+ * pas d'annulation dans les deux cas : le masque est transitoire tant que le
+ * mode vit, et l'hôte le solde à la fermeture — un geste, un pas.
+ */
+function peindreMasque(e: PointerEvent): boolean {
+  if (hote === null || cible === null) return true
+  // L'hôte est capturé une fois : il est posé à l'installation et ne redevient
+  // jamais nul, et le relire dans chaque fermeture n'apporterait qu'un `!`.
+  const h = hote
+  const id = cible.layerId
+  const retrait = sousMode === 'gomme'
+  const pid = e.pointerId
+  /**
+   * LE MASQUE D'ENTRÉE, PAR COPIE, FIGÉ POUR LE GESTE. Les morceaux du trait en
+   * cours s'y ajoutent, et c'est ce tableau-là qui part à chaque segment : rien
+   * n'est relu du document en cours de route, donc un rafraîchissement
+   * quelconque ne peut pas doubler ce qu'on vient de poser.
+   */
+  const base = h.masqueLire(id)
+  const traits = base.traits
+  /** Rayon en px ÉCRAN, de 40 % à 100 % selon la pression. `|| 0.5` comme
+   * l'encre : souris et tactile rendent 0, et un pinceau qui s'évanouirait à la
+   * souris serait un outil cassé. */
+  const rayonEcran = (ev: PointerEvent): number => {
+    const p = Math.min(1, Math.max(0, ev.pressure || 0.5))
+    return MASQUE_RAYON_PX * (MASQUE_PRESSION_MIN + (1 - MASQUE_PRESSION_MIN) * p)
+  }
+  const pasDe = (rp: number): number => Math.round(Math.log(rp) / MASQUE_PAS)
+  const neuf = (wx: number, wy: number, rp: number): MasqueTrait => {
+    // UNITÉS : `rp` est en px ÉCRAN, `mondeParPixel` est le facteur monde/px, le
+    // produit est en unités MONDE — celles de `MasqueTrait.r`, que l'ardoise
+    // reprojette en px écran par `r × zoom`.
+    const t: MasqueTrait = { pts: [wx, wy], r: rp * h.mondeParPixel() }
+    if (retrait) t.retrait = true
+    traits.push(t)
+    return t
+  }
+  let re = rayonEcran(e)
+  let pas = pasDe(re)
+  let [wx, wy] = h.mondeDe(e.clientX, e.clientY)
+  let vif = neuf(wx, wy, re)
+  let sx = e.clientX
+  let sy = e.clientY
+  h.masqueEcrire(id, traits, base.inverse, true)
+  const bouger = (ev: PointerEvent): void => {
+    if (ev.pointerId !== pid) return
+    // Sous 2 px écran, c'est du bruit de main : ni point ajouté, ni ardoise
+    // refaite. Les deux membres sont en px ÉCRAN.
+    if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < MASQUE_PAS_MIN_PX) return
+    sx = ev.clientX
+    sy = ev.clientY
+    // `mondeParPixel` et `mondeDe` sont relus À CHAQUE POINT : une molette
+    // pendant le geste change les deux, et un facteur figé au posé ferait un
+    // trait dont la fin est à la mauvaise échelle ET au mauvais endroit.
+    const [px, py] = h.mondeDe(sx, sy)
+    re = rayonEcran(ev)
+    const p2 = pasDe(re)
+    if (p2 !== pas) {
+      // LA PRESSION A CHANGÉ DE PAS : un `MasqueTrait` ne porte qu'un rayon,
+      // donc le suivi de pression est un trait NEUF — qui repart du DERNIER
+      // point posé, sans quoi la bande se romprait à chaque changement.
+      pas = p2
+      vif = neuf(wx, wy, re)
+    }
+    wx = px
+    wy = py
+    vif.pts.push(wx, wy)
+    h.masqueEcrire(id, traits, base.inverse, true)
+  }
+  const fin = (): void => {
+    window.removeEventListener('pointermove', bouger)
+    window.removeEventListener('pointerup', relacher)
+    window.removeEventListener('pointercancel', relacher)
+    window.removeEventListener('pointerdown', autreDoigt)
+    window.removeEventListener('blur', fin)
+    geste = null
+    /**
+     * LE MODE A PU SE REFERMER SOUS LE DOIGT (Échap d'une autre main,
+     * « Appliquer » tapé de l'autre). `fermerAjust` a alors DÉJÀ soldé le
+     * masque — l'hôte a rendu celui d'ouverture, ou poussé le pas de
+     * l'engagement — et il appelle ce `fin` juste après, pour démonter les
+     * écouteurs. Réécrire ici ressusciterait la peinture qu'on vient d'annuler.
+     * Même garde, mot pour mot, que le maintien d'« Aperçu ».
+     */
+    if (!actif) return
+    h.masqueEcrire(id, traits, base.inverse, false)
+    majMasque()
+  }
+  const relacher = (ev: PointerEvent): void => {
+    if (ev.pointerId === pid) fin()
+  }
+  const autreDoigt = (ev: PointerEvent): void => {
+    if (ev.pointerId !== pid) fin()
+  }
+  geste = { pid, fin }
+  window.addEventListener('pointermove', bouger)
+  window.addEventListener('pointerup', relacher)
+  window.addEventListener('pointercancel', relacher)
+  window.addEventListener('pointerdown', autreDoigt)
+  window.addEventListener('blur', fin)
+  return true
+}
+
+/**
  * LE POSÉ RÈGLE, IL NE DESSINE PAS — et le mode le DIT (la barre est à l'écran
  * tout du long). Appelé en tête du `pointerdown` du canvas, comme `texteSaisir`
  * et `guidesSaisir` : sort sur une comparaison de booléen quand aucun ajustement
@@ -2736,6 +3096,14 @@ export function ajustCibleIds(): Uint32Array | null {
 export function ajustSaisir(e: PointerEvent): boolean {
   if (!actif) return false
   if (geste !== null) return true // un second doigt ne vole pas le geste
+  /**
+   * LE PINCEAU DE MASQUE PASSE EN PREMIER (T9), avant le disque et avant le
+   * canal : en Peindre ou en Gomme, le posé peint OÙ QU'IL TOMBE. Le disque
+   * reste dessiné — il dit toujours où est le foyer — mais il n'est plus
+   * saisissable, et un effet sans canal (aucun aujourd'hui sur la voie R) n'en
+   * perdrait pas son pinceau pour autant.
+   */
+  if (sousMode !== 'regler' && voieR() !== null) return peindreMasque(e)
   const k = canalDef(canal)
   // Un effet SANS canal (Inverser) n'a rien à régler : le posé est quand même
   // AVALÉ — il ne doit surtout pas dessiner par-dessus l'aperçu — mais il
@@ -3575,6 +3943,9 @@ export function installAjust(h: AjustHote): void {
   bandeEl = document.getElementById('ajust-bande') as HTMLCanvasElement | null
   presetsEl = document.getElementById('ajust-presets')
   disqueEl = document.getElementById('ajust-disque')
+  masqueEl = document.getElementById('ajust-masque')
+  masqueInfoEl = document.getElementById('ajust-masque-info')
+  aideEl = document.getElementById('ajust-aide')
   if (
     barreEl === null || lectureEl === null || jaugeEl === null || porteeEl === null ||
     nomEl === null || canauxEl === null || ongletsEl === null || railEl === null ||
@@ -3685,6 +4056,36 @@ export function installAjust(h: AjustHote): void {
     // personne à filtrer (leçon n°71).
     window.addEventListener('blur', fin)
   })
+  /**
+   * LES QUATRE BOUTONS DU MASQUE (T9), câblés depuis une table pour la raison
+   * de toujours (leçon n°79) : un sous-mode de plus se câble tout seul, et il
+   * n'existe qu'UNE façon d'en changer — `ajustSousMode`, celle du banc.
+   *
+   * « Inverser » est à part parce qu'il n'est pas un sous-mode : c'est une
+   * bascule qui écrit le calque, et son allumage se lit sur le document.
+   */
+  for (const m of ['regler', 'peindre', 'gomme'] as AjustSousMode[]) {
+    const el = document.getElementById(`ajust-m-${m}`)
+    if (el === null) continue
+    masqueBtns.set(m, el)
+    el.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      ajustSousMode(m)
+    })
+  }
+  const invEl = document.getElementById('ajust-m-inverser')
+  if (invEl !== null) {
+    masqueBtns.set('inverser', invEl)
+    invEl.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      ajustMasqueInverser()
+    })
+  }
+  // La rangée part CACHÉE : elle n'existe que pendant un effet de rendu, et le
+  // HTML ne peut pas le savoir.
+  majMasque()
   bouton('ajust-reinit', reinitialiser)
   bouton('ajust-appliquer', () => fermerAjust(true))
   bouton('ajust-annuler', () => {
