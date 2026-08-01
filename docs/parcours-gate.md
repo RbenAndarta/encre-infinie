@@ -2608,6 +2608,14 @@ pas dans les docs de tranche.
   lignes disparaissent, les blocs de réglages du panneau se replient.
   **`Échap` ne l'éteint pas** — il ne fait que fermer le panneau (arbitrage n°2,
   vérifié : `main.ts:15646`).
+  🔧 **CORRIGÉ LE 2026-08-02, à re-tester en priorité** (ton signalement) :
+  jusqu'à ce jour, « Aucun » éteignait le modèle et le bouton **mais laissait
+  l'axe peint à l'écran** jusqu'au rechargement de la page — d'où « impossible
+  de désactiver la symétrie ». La branche d'effacement était du **code mort**
+  depuis la 8.1 : elle n'avait jamais tourné une seule fois. Leçon n°92.
+  ⚠️ La phrase « les lignes disparaissent » ci-dessus a été écrite en lisant le
+  code, avant la mesure — et elle était fausse. Elle est vraie depuis le
+  correctif ; c'est ton œil qui le confirme.
 - **PERSISTE ?** : **OUI, par document.** Mode, type de symétrie, rotationnel,
   angle, position de l'axe, couleur, opacité, épaisseur, pas, points de fuite :
   tout part dans la meta `guides`. Après `Aucun`, la clef est **effacée** et le

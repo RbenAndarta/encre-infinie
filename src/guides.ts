@@ -197,6 +197,23 @@ const etat: EtatGuides = { ...USINE }
 // ───────────────────────────── l'état du module ──────────────────────────────
 
 const gfx = new Graphics()
+/**
+ * « Le `Graphics` porte un tracé » — un fait DISTINCT de « le mémo est valable ».
+ * Confondre les deux a laissé l'axe peint après extinction (cf. `dessinerGuides`) :
+ * invalider un cache et vider un dessin sont deux gestes, il leur faut deux
+ * drapeaux.
+ *
+ * Déclaré ICI, collé à `gfx`, et pas près du mémo : c'est sa grandeur, et
+ * `oublierGuides` le lit ~600 lignes plus haut que le mémo — un `let` déclaré
+ * après son premier lecteur est la classe d'erreur n°11 (trois récidives), que
+ * le typecheck ne voit pas. Un drapeau du `Graphics` vit avec le `Graphics`.
+ *
+ * Écrit aux TROIS endroits qui touchent au contenu de `gfx`, et à eux seuls :
+ * `oublierGuides`, la branche d'extinction de `dessinerGuides`, et la fin d'un
+ * tracé réel. Personne d'autre ne peint dedans (`guidesOverlay()` ne sert qu'à
+ * l'accrocher à la scène et à la liste des surcouches que l'export éteint).
+ */
+let gfxPorteUnTrace = false
 let hote: GuideHote | null = null
 /** Longueur ÉCRAN, en px, du bras qui porte le nœud vert. Fixe à l'écran comme
  * les poignées de la boîte de transform (3E) : une poignée dont la taille
@@ -439,6 +456,7 @@ export function oublierGuides(): void {
   pfSelection = -1
   memo = null
   gfx.clear()
+  gfxPorteUnTrace = false
   majPanneau()
 }
 
@@ -1116,8 +1134,41 @@ export const guidesStats = {
  */
 export function dessinerGuides(cam: Camera): void {
   if (etat.mode === 'aucun') {
-    if (memo !== null) {
+    /**
+     * L'EFFACEMENT SE DÉCIDE SUR `gfxPorteUnTrace`, JAMAIS SUR `memo`.
+     *
+     * Ce test lisait `memo !== null`, et il ne pouvait pas marcher : la seule
+     * porte d'écriture du mode (`setModeGuide`) fait `memo = null` — pour
+     * invalider le cache — AVANT d'appeler `repeindre()`. La frame suivante
+     * trouvait donc `mode === 'aucun'` ET `memo === null`, sortait sans rien
+     * effacer, et l'axe restait peint jusqu'au rechargement de la page. Le
+     * bouton s'éteignait, le modèle disait « aucun », l'écran disait « actif ».
+     *
+     * La faute de fond n'est pas le test, c'est que `memo` portait DEUX rôles :
+     * « le tracé précédent est encore valable » et « il y a quelque chose à
+     * l'écran ». Les invalider ensemble était juste pour le premier et fatal
+     * pour le second. Un drapeau par fait, et le sibling sain (`oublierGuides`,
+     * qui fait bien `memo = null` ET `gfx.clear()`) devient la règle générale.
+     *
+     * Pire que « cassé » : cette branche était MORTE. `memo` n'est assigné qu'en
+     * fin de reconstruction, donc jamais quand le mode vaut `'aucun'` ; et les
+     * TROIS seuls écrivains du mode (`setModeGuide`, `chargerGuides`,
+     * `oublierGuides`) le nullifient tous. La condition `memo !== null &&
+     * mode === 'aucun'` était inatteignable : l'effacement n'a jamais tourné
+     * une seule fois depuis la 8.1.
+     */
+    if (gfxPorteUnTrace) {
       gfx.clear()
+      gfxPorteUnTrace = false
+      // Les DEUX statistiques du tracé retombent ensemble. `pfRegime` seul
+      // survivrait à l'extinction d'un guide de perspective et ferait mentir la
+      // sonde sur la même frame — « lignes: 0 » et « pfRegime: 'faisceau' »,
+      // deux phrases contradictoires, contre le contrat écrit du champ lui-même
+      // (« Vide hors perspective »). Avant le diff les deux étaient périmées
+      // ENSEMBLE : faux, mais cohérent. N'en rafraîchir qu'une serait un progrès
+      // qui fabrique une sonde qui se contredit (classe n°46).
+      guidesStats.lignes = 0
+      guidesStats.pfRegime = ''
       memo = null
     }
     return
@@ -1241,6 +1292,9 @@ export function dessinerGuides(cam: Camera): void {
   guidesStats.rebuilds++
   guidesStats.dernierMs = +(performance.now() - t0).toFixed(3)
   if (guidesStats.dernierMs > guidesStats.pireMs) guidesStats.pireMs = guidesStats.dernierMs
+  // Un tracé vient d'être posé : `gfx` porte quelque chose, et la branche
+  // d'extinction devra l'effacer même si le mémo, lui, a été invalidé entre-temps.
+  gfxPorteUnTrace = true
   memo = {
     mode: etat.mode,
     sym: etat.sym,

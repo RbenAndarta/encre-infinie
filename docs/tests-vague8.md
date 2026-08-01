@@ -1975,3 +1975,83 @@ d'épaisseur, alors le banc est passé à côté et il me faut le contexte manqu
 
 Bancs : `banc/symetrie-dezoom.mjs`, `banc/symetrie-angles-morts.mjs`,
 planches `planche-a-cheval.png`, `planche-dense-sym.png` (scratchpad de session).
+
+## SECOND SIGNALEMENT DU GATE MANUEL (2026-08-02, Reda — capture) — CORRIGÉ
+
+**« Impossible de désactiver l'option symétrie, même si je choisis une autre
+fonctionnalité. »** Capture : bouton Guides allumé, axe vertical tracé, panneau
+Calques ouvert par-dessus, dessin symétrique terminé.
+
+### Le banc — clics RÉELS, trois faits indépendants par étape
+
+Aucun appel à `guidesOps` : rien que `page.click` sur les vrais boutons (un banc
+qui bascule un drapeau à la main prouverait un chemin que Reda n'a pas). À
+chaque étape on lit **trois faits qui peuvent diverger** :
+
+1. le **MODÈLE** — `guides().etat.mode` ;
+2. le **RENDU** — les pixels bleus de l'axe sur une ligne de balayage ;
+3. l'**INDICATEUR** — la classe `actif` du bouton de la barre haute.
+
+⚠️ Première sonde JETÉE : elle balayait la ligne MÉDIANE, que le popover ouvert
+traverse — elle comptait les boutons d'accent du panneau comme de l'axe (12 px
+au lieu de 2). Le balayage est descendu sous le popover, et l'écart entre les
+deux mesures est resté au rapport comme témoin du piège.
+
+### Le défaut — le modèle et l'indicateur disaient vrai, seul l'écran mentait
+
+| étape | modèle | bouton | **axe au rendu** |
+|---|---|---|---|
+| au départ | `aucun` | éteint | 0 px |
+| symétrie armée | `symetrie` | allumé | 2 px |
+| **après « Aucun »** | `aucun` ✅ | éteint ✅ | **2 px** ❌ |
+| après « Aucun », Calques ouvert | `aucun` ✅ | éteint ✅ | **2 px** ❌ |
+| après changement d'outil | — | — | 2 px ❌ |
+| après rechargement de page | `aucun` | éteint | 0 px |
+
+L'axe restait peint **jusqu'au rechargement**. Aucun autre geste ne l'enlevait.
+Mesuré aussi : basculer d'un mode à l'autre (symétrie → grille) était DÉJÀ
+correct (26 px avant comme après le correctif) — c'est bien « Aucun », et lui
+seul, qui était cassé.
+
+### La cause racine — et elle est pire que « cassé »
+
+La branche d'extinction de `dessinerGuides` gardait son `gfx.clear()` derrière
+`memo !== null`. Or `setModeGuide` fait `memo = null` — pour invalider le cache
+— **avant** d'appeler `repeindre()` : la frame suivante trouvait `mode ===
+'aucun'` ET `memo === null`, et sortait sans rien effacer.
+
+**La branche était en fait du CODE MORT.** `memo` n'est assigné qu'en fin de
+reconstruction, donc jamais quand le mode vaut `'aucun'` ; et les trois seuls
+écrivains du mode (`setModeGuide`, `chargerGuides`, `oublierGuides`) le
+nullifient tous. La condition était inatteignable : l'effacement n'a **jamais
+tourné une seule fois depuis la 8.1**.
+
+Fond du problème : `memo` portait deux rôles — « le tracé précédent est encore
+valable » et « il y a quelque chose à l'écran ». Correctif : un drapeau par fait
+(`gfxPorteUnTrace`), écrit aux trois seuls sites qui touchent au contenu de
+`gfx`. Leçon n°92.
+
+### La garde adverse — une violation réelle, six points RAS
+
+Elle a relevé que la branche remettait `guidesStats.lignes = 0` **sans**
+`pfRegime`, alors que les deux champs sont écrits ensemble, lus ensemble, et que
+le contrat écrit du champ dit « Vide hors perspective » : après extinction d'un
+guide de perspective, la sonde aurait affirmé sur la même frame `lignes: 0` et
+`pfRegime: 'faisceau'`. Avant le diff les deux étaient périmées **ensemble** —
+faux mais cohérent ; n'en rafraîchir qu'une fabriquait une sonde qui se
+contredit. Vérifiée dans le code, appliquée. Ses six autres points : recensement
+des 14 sites qui touchent `gfx` (aucun peintre sans drapeau, et par
+construction — les helpers de peinture n'ont pas d'appelant hors
+`dessinerGuides`), huit chemins de sortie du mode couverts, TDZ impossible
+(aucun cycle d'import, aucune instruction de module avant la déclaration),
+convergence en une frame sans ré-armement possible, chemin pointeur→pixel
+intact, aucune comparaison numérique nouvelle, aucune régression sur les cinq
+modes allumés ni sur les nœuds d'édition.
+
+### Ce qui reste à confirmer par Reda
+
+Le correctif est prouvé au pixel mais **n'a pas encore son feu vert ressenti** :
+allumer la symétrie, dessiner, cliquer `Guides → Aucun`, et vérifier que la
+ligne bleue disparaît **sans recharger la page**. Puis le refaire avec la
+grille, l'isométrique, les points et la perspective — les cinq modes passent par
+la même branche.
