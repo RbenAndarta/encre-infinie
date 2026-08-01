@@ -220,6 +220,86 @@
         --fond-graphe: rgba(0, 0, 0, 0.06);
       }
 
+      /* ————— MODE GAUCHER (vague 10, T4) —————
+         `data-main` dit quelle main DESSINE. En droitier (défaut, inchangé), la
+         main couvre la droite de l'écran : les contrôles se tiennent donc à
+         gauche. En gaucher, tout ce qui est ancré à un BORD passe de l'autre
+         côté.
+
+         UN SEUL BLOC, et c'est le mécanisme : la liste des ancres existe à un
+         seul endroit du fichier. Un panneau futur qui s'ancre à un bord sans
+         s'inscrire ici se voit — sa ligne manque dans une liste qui se lit d'un
+         coup. Un miroir écrit au cas par cas, dispersé dans trente règles,
+         aurait été le contraire : invérifiable, et faux au premier oubli.
+
+         CE QUI NE MIROITE PAS, et chaque exclusion a sa raison :
+          · les panneaux CENTRÉS (aide, Studio, Galerie, QuickMenu, barres de
+            sélection / d'ajustement / de région, toast, loupe hexa) — un
+            panneau centré n'a pas de main, et sa croix de fermeture reste dans
+            SON coin ;
+          · tout ce qui est posé SUR le canvas et positionné par le code (loupe,
+            disque d'ajustement, secteurs du QuickMenu, cadres de région et de
+            référence) — ils marquent des positions dans le DESSIN, les miroiter
+            les décrocherait de ce qu'ils désignent ;
+          · le QUICKMENU, décision écrite au cadrage : ses six secteurs sont
+            persistés PAR INDEX et il s'ouvre au curseur. Le miroiter changerait
+            ce que fait un geste appris par la main, ce qui est exactement le
+            contraire du service rendu ;
+          · la POSITION CHOISIE d'un panneau détaché (fenêtre couleur) : le
+            miroir déplace les ancrages par DÉFAUT, jamais un endroit où
+            l'utilisateur a posé quelque chose lui-même.
+
+         Le CANVAS et ses gestes ne bougent pas d'un pixel : ce bloc est du CSS
+         sur du chrome, il n'y a rien ici qui touche le chemin pointeur→pixel, et
+         les coordonnées d'un geste sont identiques dans les deux modes. ————— */
+      html[data-main='gauche'] #sidebar {
+        left: auto;
+        right: 8px;
+      }
+      html[data-main='gauche'] #hint {
+        left: auto;
+        right: 56px;
+      }
+      html[data-main='gauche'] #debug {
+        left: auto;
+        right: 8px;
+      }
+      html[data-main='gauche'] #pastille-rot {
+        right: auto;
+        left: 14px;
+      }
+      /* Les popovers ancrés SOUS leur bouton de barre haute. Ils suivent le
+         miroir parce que leur bouton le suit : un panneau qui s'ouvrirait à
+         l'autre bout de l'écran du bouton qu'on vient de taper se cherche —
+         c'est la règle déjà écrite sur `#actions` et sur `#sel-reglages`. */
+      html[data-main='gauche'] #actions,
+      html[data-main='gauche'] #ajust,
+      html[data-main='gauche'] #guides,
+      html[data-main='gauche'] #texte {
+        left: auto;
+        right: 10px;
+      }
+      html[data-main='gauche'] #palette {
+        right: auto;
+        left: 10px;
+      }
+      html[data-main='gauche'] #calques {
+        right: auto;
+        left: 60px;
+      }
+      html[data-main='gauche'] #brosses {
+        right: auto;
+        left: 176px;
+      }
+      /* Les DEUX BLOCS de la barre haute s'échangent — édition et peinture. Sans
+         ça le mode gaucher ne serait qu'un déplacement de sidebar, et les
+         popovers ci-dessus s'ouvriraient à l'opposé de leurs boutons. L'ordre
+         des boutons À L'INTÉRIEUR de chaque bloc ne change pas : on miroite des
+         blocs, on ne renverse pas une lecture. */
+      html[data-main='gauche'] #topbar {
+        flex-direction: row-reverse;
+      }
+
       html,
       body {
         margin: 0;
@@ -2949,10 +3029,16 @@
     <script>
       try {
         var b = localStorage.getItem('encre-prefs-v1')
-        var a = b ? JSON.parse(b).apparenceResolue : null
+        var p = b ? JSON.parse(b) : null
+        var a = p ? p.apparenceResolue : null
         document.documentElement.dataset.apparence = a === 'clair' ? 'clair' : 'sombre'
+        // La MAIN (T4) suit le même chemin, et pour la même raison : sans elle,
+        // un gaucher verrait la sidebar naître à gauche puis sauter à droite.
+        // Aucune résolution ici non plus — le choix est déjà une réponse.
+        document.documentElement.dataset.main = p && p.main === 'gauche' ? 'gauche' : 'droite'
       } catch (e) {
         document.documentElement.dataset.apparence = 'sombre'
+        document.documentElement.dataset.main = 'droite'
       }
     </script>
   </head>
@@ -3292,6 +3378,22 @@
           L'apparence ne touche que <b>l'interface</b>. La couleur du papier
           appartient au dessin : elle se change par le thème de canvas, dans le
           sélecteur de couleur, et elle ne bouge pas d'un ton ici.
+        </p>
+        <hr class="exp-sep" />
+        <!-- MAIN (T4) — « Right-hand interface » du handbook, dit dans le sens
+             qui se comprend : on choisit la main qui DESSINE, pas le côté où va
+             la barre. La conséquence est écrite en dessous, parce que le lien
+             entre les deux n'est évident qu'une fois qu'on l'a vu. -->
+        <div class="pop-titre">Main</div>
+        <div class="hub-onglets" id="pref-main" role="radiogroup" aria-label="Main qui dessine">
+          <button data-main-choix="droite" role="radio" aria-checked="true" title="Les contrôles se tiennent à gauche, hors de la trajectoire de la main">Droitier</button>
+          <button data-main-choix="gauche" role="radio" aria-checked="false" title="Les contrôles passent à droite, hors de la trajectoire de la main">Gaucher</button>
+        </div>
+        <p class="sel-rgl-note">
+          La barre latérale et les panneaux se tiennent du côté opposé à ta main,
+          pour qu'elle ne les couvre pas en dessinant. Le <b>dessin ne bouge
+          pas</b> : ni le canvas, ni tes traits, ni les gestes — seuls les
+          panneaux changent de côté.
         </p>
         <hr class="exp-sep" />
         <div class="pop-titre">Entrée</div>

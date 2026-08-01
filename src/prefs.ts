@@ -61,6 +61,14 @@ export interface Prefs {
    * valeur était de toute façon la bonne à l'instant où l'utilisateur a quitté.
    */
   apparenceResolue: Apparence
+  /**
+   * La main qui DESSINE (T4) — le « Right-hand interface » du handbook, nommé
+   * par sa cause plutôt que par son effet.
+   *
+   * Aucune résolution : contrairement à l'apparence, ce choix EST déjà sa
+   * réponse. Il n'a donc pas de cache — le script anti-flash le lit tel quel.
+   */
+  main: 'droite' | 'gauche'
 }
 
 /**
@@ -82,6 +90,11 @@ const USINE: Required<Prefs> = {
   // par une tranche censée être neutre. Auto est un CHOIX, pas un défaut.
   apparence: 'sombre',
   apparenceResolue: 'sombre',
+  // DROITIER par défaut : c'est la disposition qui existe depuis l'étape 1, et
+  // celle de Procreate. Le mode gaucher ne se DEVINE pas — aucun signal
+  // n'indique la main d'un utilisateur, et se tromper déplacerait toute son
+  // interface sans qu'il l'ait demandé.
+  main: 'droite',
 }
 
 /**
@@ -99,6 +112,7 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   rafaleDelaiMs: { type: 'nombre', min: 0, max: 1500, pas: 50 },
   apparence: { type: 'choix', valeurs: ['auto', 'sombre', 'clair', 'canvas'] },
   apparenceResolue: { type: 'choix', valeurs: ['sombre', 'clair'] },
+  main: { type: 'choix', valeurs: ['droite', 'gauche'] },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -466,6 +480,31 @@ export function installPrefs(): void {
       ev.preventDefault()
       reglerPref('apparence', b.dataset.apparenceChoix as ChoixApparence)
       majApparence()
+      enregistrerPrefs()
+    })
+  }
+
+  /**
+   * MAIN (T4). Une écriture d'attribut, et rien d'autre : le miroir vit
+   * entièrement dans la feuille de style (un seul bloc, cf. `index.html`). La
+   * bascule est donc VIVANTE — pas de rechargement, pas de reconstruction de
+   * DOM, et strictement rien par frame : ce code ne s'exécute qu'au tap.
+   */
+  const majMain = (): void => {
+    document.documentElement.dataset.main = valeurs.main
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-main-choix]')) {
+      const actif = b.dataset.mainChoix === valeurs.main
+      b.classList.toggle('actif', actif)
+      b.setAttribute('aria-checked', actif ? 'true' : 'false')
+    }
+  }
+  majMain()
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-main-choix]')) {
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      reglerPref('main', b.dataset.mainChoix as 'droite' | 'gauche')
+      majMain()
       enregistrerPrefs()
     })
   }
