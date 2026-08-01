@@ -276,7 +276,10 @@ import {
   ajustFinir,
   ajustNeutreSelfTest,
   ajustPasseEnCours,
+  ajustPreset,
+  ajustPresets,
   ajustCourbe,
+  ajustDegrade,
   ajustOnglet,
   ajustRegler,
   ajustSaisir,
@@ -13869,6 +13872,27 @@ installAjust({
     }
     return { r, v, b, max }
   },
+  /**
+   * Le sélecteur de couleur CIBLÉ sur un point du dégradé (T4) — exactement le
+   * chemin du fond de canvas (`pickFor` + ouverture du popover s'il est fermé).
+   * Un second chemin de choix de couleur aurait eu sa propre idée du bandeau, de
+   * la paire de comparaison et de l'aperçu pendant le glissement.
+   */
+  choisirCouleur: (label, poser, initial) => {
+    paletteApi.pickFor(label, poser, initial)
+    if (!document.getElementById('palette')!.classList.contains('ouvert')) togglePopover('palette')
+  },
+  /**
+   * La sortie symétrique : on REFERME le popover de la palette, et c'est sa
+   * fermeture qui fait le vrai travail — l'observateur de classe de `palette.ts`
+   * solde le glissement en cours (`pickCommit`) PUIS retire la destination
+   * (`clearTarget`). Passer par ce chemin plutôt que d'inventer un « annule le
+   * ciblage » : l'ordre solde-puis-démonte y est déjà écrit, et il n'est pas
+   * intuitif — l'inverse enverrait la couleur du point dans la BROSSE.
+   */
+  congedierCouleur: () => {
+    if (document.getElementById('palette')!.classList.contains('ouvert')) togglePopover('palette')
+  },
   peindre: (layerId, ids, rgb, n) => peindreCouleurs(layerId, ids, rgb, n, false),
   /**
    * LES TROIS TROUS de la promesse « l'aperçu ne mémorise rien », et aucun ne
@@ -15377,6 +15401,20 @@ window.addEventListener('keyup', (e) => {
     ajustCourbe(clef, noeuds)
     return ajustEtat()
   },
+  /** Pose un DÉGRADÉ entier (T4) — mêmes normalisation et repeinte que les
+   * pastilles de la bande. Positions en 0-255 (une luminance d'encre). */
+  ajustDegrade: (points: Array<{ pos: number; hex: string }>) => {
+    ajustDegrade(points)
+    return ajustEtat()
+  },
+  /** Choisit un PRÉRÉGLAGE par son nom (T4) — même chemin que ses boutons. Un
+   * nom inconnu est refusé en le disant. */
+  ajustPreset: (nom: string) => {
+    ajustPreset(nom)
+    return ajustEtat()
+  },
+  /** Les huit noms de préréglages, dans l'ordre du handbook. */
+  ajustPresets: () => ajustPresets(),
   /** Mène la passe d'aperçu à son terme sans attendre les frames — le banc
    * mesure alors le coût TOTAL de la repeinte, pas ce qu'une tranche en a fait. */
   ajustFinir: () => ajustFinir(),

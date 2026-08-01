@@ -1943,6 +1943,36 @@
       #ajust-graphe.montre {
         display: block;
       }
+      /* LA BANDE DE DÉGRADÉ (T4). Même discipline que le graphe : `outline` et
+         non `border` (les deux boîtes doivent être identiques — le dessin lit
+         `clientWidth`, le pointage `getBoundingClientRect`), et les deux états
+         d'affichage dans la feuille. La hauteur laisse 14 px sous la rampe pour
+         la rangée de pastilles. */
+      #ajust-bande {
+        display: none;
+        width: 100%;
+        height: 46px;
+        outline: 1px solid var(--bord);
+        border-radius: 6px;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      #ajust-bande.montre {
+        display: block;
+      }
+      #ajust-barre .aj-presets {
+        display: none;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      #ajust-barre .aj-presets.montre {
+        display: flex;
+      }
+      #ajust-barre .aj-presets button {
+        flex: 0 0 auto;
+        font-size: 11px;
+        padding: 3px 9px;
+      }
       #ajust-barre .aj-aide {
         font-size: 10px;
         color: var(--texte-doux);
@@ -2917,8 +2947,8 @@
       <button id="ajust-curves" class="pop-action" title="Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque">
         Courbes
       </button>
-      <button class="pop-action sobre" disabled title="8 préréglages + dégradé perso, mappé par la luminance du trait">
-        Carte de dégradé — tranche 9.4
+      <button id="ajust-gradient" class="pop-action" title="La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou un dégradé à toi">
+        Carte de dégradé
       </button>
       <hr class="exp-sep" />
       <p class="sel-rgl-note aj-moitie">
@@ -2963,6 +2993,11 @@
            parce qu'il se pilote au doigt : sans ça, le navigateur happe le
            glissement pour faire défiler la page. -->
       <canvas id="ajust-graphe" width="260" height="180"></canvas>
+      <!-- LA CARTE DE DÉGRADÉ (T4) : les huit préréglages, puis la bande
+           éditable. Second éditeur déclaré par la capacité `editeur`, montré par
+           la même classe `.montre` que le graphe. -->
+      <div class="aj-presets" id="ajust-presets"></div>
+      <canvas id="ajust-bande" width="260" height="44"></canvas>
       <div class="aj-rail" id="ajust-rail"><i id="ajust-jauge"></i></div>
       <span id="ajust-lecture"></span>
       <div class="aj-actions">

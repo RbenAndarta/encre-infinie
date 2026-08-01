@@ -1,4 +1,4 @@
-import { hsvToRgb, rgbToHsv } from './palette'
+import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
 import { togglePopover } from './tools'
 
 /**
@@ -579,6 +579,9 @@ function reinitCourbes(): void {
 function reinitEditeurs(): void {
   reinitCourbes()
   noeudTenu = -1
+  reinitDegrade()
+  pointTenu = -1
+  selecteurCible = null
 }
 
 /**
@@ -608,6 +611,197 @@ function courberRgb(rgb: number): number {
     (luts.v![g[(rgb >> 8) & 255]!]! << 8) |
     luts.b![g[rgb & 255]!]!
   )
+}
+
+// ═══════════════ T4 — Gradient Map ═══════════════
+
+/** Un point du dégradé : sa position sur la rampe de LUMINANCE (0-255) et sa
+ * couleur. Même unité que les nœuds de courbe, et pour la même raison — c'est
+ * une luminance d'encre qui indexe, pas un pourcentage de bande. */
+export interface PointDegrade {
+  pos: number
+  hex: string
+}
+
+/** Points MAXIMUM d'un dégradé perso — le chiffre du handbook. */
+export const DEGRADE_MAX = 12
+
+/**
+ * LES HUIT PRÉRÉGLAGES, aux noms du handbook (`adjustments.md` l.61) : Mystic,
+ * Breeze, Instant, Venice, Blaze, Neon, Noir, Mocha.
+ *
+ * ⚠️ LES NOMS viennent de la source ; les COULEURS, non — le handbook ne donne
+ * aucune valeur, il ne donne que la liste. Elles sont donc COMPOSÉES ici, à
+ * partir de ce que chaque nom évoque, et c'est une divergence à assumer, pas une
+ * parité (leçon n°82 : une source de rétro-ingénierie décrit ce qu'elle décrit,
+ * et ce qu'elle tait ne se déduit pas). Reda les jugera à l'œil.
+ *
+ * Chacun VA de 0 à 255 : un préréglage qui ne couvrirait pas toute la rampe
+ * laisserait une plage de luminance figée sur une couleur, ce qui se lit comme
+ * un aplat et non comme un dégradé. L'auto-test le garde.
+ */
+const PRESETS: Array<{ nom: string; points: PointDegrade[] }> = [
+  { nom: 'Mystic', points: [
+    { pos: 0, hex: '#160a2b' }, { pos: 96, hex: '#5b2a8c' },
+    { pos: 176, hex: '#c94fb0' }, { pos: 255, hex: '#9fe8ff' },
+  ] },
+  { nom: 'Breeze', points: [
+    { pos: 0, hex: '#07203f' }, { pos: 110, hex: '#1f7a8c' },
+    { pos: 190, hex: '#8fd6c6' }, { pos: 255, hex: '#fbf6e4' },
+  ] },
+  { nom: 'Instant', points: [
+    { pos: 0, hex: '#2c1810' }, { pos: 110, hex: '#9c5a2d' },
+    { pos: 190, hex: '#e0a256' }, { pos: 255, hex: '#f7ecc9' },
+  ] },
+  { nom: 'Venice', points: [
+    { pos: 0, hex: '#0d2c34' }, { pos: 100, hex: '#2f6f6b' },
+    { pos: 185, hex: '#c19a5b' }, { pos: 255, hex: '#f0e0bd' },
+  ] },
+  { nom: 'Blaze', points: [
+    { pos: 0, hex: '#120200' }, { pos: 90, hex: '#a81c07' },
+    { pos: 175, hex: '#f2760c' }, { pos: 255, hex: '#ffe07a' },
+  ] },
+  // NEON n'est PAS monotone en luminance, et c'est voulu : c'est ce qui fait un
+  // néon. Il sert aussi de contre-exemple à l'auto-test — la propriété qu'on
+  // garde n'est pas la monotonie (aucun dégradé ne la doit), c'est l'exactitude
+  // aux points de contrôle et le confinement dans l'enveloppe des couleurs.
+  { nom: 'Neon', points: [
+    { pos: 0, hex: '#1b0033' }, { pos: 80, hex: '#ff2d95' },
+    { pos: 150, hex: '#7a1fd6' }, { pos: 205, hex: '#00e5ff' },
+    { pos: 255, hex: '#f2ffff' },
+  ] },
+  { nom: 'Noir', points: [
+    { pos: 0, hex: '#000000' }, { pos: 128, hex: '#7c8087' },
+    { pos: 255, hex: '#ffffff' },
+  ] },
+  { nom: 'Mocha', points: [
+    { pos: 0, hex: '#1a0f0a' }, { pos: 105, hex: '#6b4430' },
+    { pos: 190, hex: '#b98f6b' }, { pos: 255, hex: '#efe3d2' },
+  ] },
+]
+
+/**
+ * NORMALISE un dégradé : positions bornées et entières, triées, sans doublon,
+ * couleurs relues, plafonné à `DEGRADE_MAX`.
+ *
+ * Le jumeau de `normaliserNoeuds` (T3), avec le même suivi du point tenu et la
+ * même raison : la LUT suppose des positions strictement croissantes, et une
+ * porte de banc peut envoyer n'importe quoi. Deux normalisations séparées
+ * auraient été deux idées du même geste.
+ */
+export function normaliserDegrade(bruts: PointDegrade[], suivi = -1): { points: PointDegrade[]; suivi: number } {
+  const b = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : 0)
+  const tries = bruts
+    .map((p, i) => ({ pos: b(p.pos), hex: hexValide(p.hex), src: i }))
+    .sort((p, q) => p.pos - q.pos || (p.src === suivi ? 1 : q.src === suivi ? -1 : 0))
+  const out: Array<{ pos: number; hex: string; src: number }> = []
+  for (const p of tries) {
+    if (out.length > 0 && out[out.length - 1]!.pos === p.pos) out[out.length - 1] = p
+    else out.push(p)
+  }
+  if (out.length === 0) out.push({ pos: 0, hex: '#000000', src: -1 })
+  while (out.length > DEGRADE_MAX) {
+    let i = Math.floor(out.length / 2)
+    if (out[i]!.src === suivi && suivi >= 0) i = i > 1 ? i - 1 : i + 1
+    out.splice(i, 1)
+  }
+  return {
+    points: out.map((p) => ({ pos: p.pos, hex: p.hex })),
+    suivi: suivi < 0 ? -1 : out.findIndex((p) => p.src === suivi),
+  }
+}
+
+/** Une couleur lisible, ou du noir. Le seul analyseur du module : une couleur
+ * illisible ne doit pas produire `NaN` dans une LUT. */
+function hexValide(hex: string): string {
+  const c = hexToRgb(hex)
+  return c === null ? '#000000' : '#' + ((c[0] << 16) | (c[1] << 8) | c[2]).toString(16).padStart(6, '0')
+}
+
+/**
+ * La LUT du dégradé : 256 couleurs packées `0xrrggbb`, indexées par la LUMINANCE
+ * de l'encre. Reconstruite au changement de dégradé, comme celle des courbes —
+ * appliquer la carte est ensuite une seule indexation.
+ *
+ * INTERPOLATION LINÉAIRE EN RVB entre points, et MAINTIEN aux deux bouts (sous
+ * le premier point, sa couleur ; au-dessus du dernier, la sienne). Le maintien
+ * plutôt qu'une extrapolation : prolonger une pente sortirait de l'enveloppe des
+ * couleurs choisies, c'est-à-dire inventerait une couleur que personne n'a mise
+ * dans le dégradé.
+ */
+export function construireLutDegrade(points: PointDegrade[]): Uint32Array<ArrayBuffer> {
+  const lut = new Uint32Array(256)
+  const p = normaliserDegrade(points).points
+  // Les composantes sont décodées UNE fois, en tableaux plats : un `hexToRgb`
+  // par entrée de LUT relirait 256 chaînes pour 12 couleurs.
+  const cr: number[] = []
+  const cv: number[] = []
+  const cb: number[] = []
+  for (const q of p) {
+    const c = hexToRgb(q.hex) ?? [0, 0, 0]
+    cr.push(c[0])
+    cv.push(c[1])
+    cb.push(c[2])
+  }
+  const dernier = p.length - 1
+  const pack = (i: number): number => (cr[i]! << 16) | (cv[i]! << 8) | cb[i]!
+  let seg = 0
+  for (let x = 0; x < 256; x++) {
+    // MAINTIEN aux deux bouts : sous le premier point sa couleur, au-dessus du
+    // dernier la sienne. Prolonger la pente sortirait de l'enveloppe des
+    // couleurs choisies — donc inventerait une couleur que personne n'a mise
+    // dans le dégradé.
+    if (x <= p[0]!.pos) {
+      lut[x] = pack(0)
+      continue
+    }
+    if (x >= p[dernier]!.pos) {
+      lut[x] = pack(dernier)
+      continue
+    }
+    while (seg < dernier - 1 && x > p[seg + 1]!.pos) seg++
+    const h = p[seg + 1]!.pos - p[seg]!.pos
+    const t = h === 0 ? 0 : (x - p[seg]!.pos) / h
+    const r = Math.round(cr[seg]! + (cr[seg + 1]! - cr[seg]!) * t)
+    const v = Math.round(cv[seg]! + (cv[seg + 1]! - cv[seg]!) * t)
+    const bl = Math.round(cb[seg]! + (cb[seg + 1]! - cb[seg]!) * t)
+    lut[x] = (r << 16) | (v << 8) | bl
+  }
+  return lut
+}
+
+/** ÉTAT DE L'ÉDITEUR DE DÉGRADÉ — hors du `Reglage`, comme les courbes, et pour
+ * la même raison : une liste de points colorés n'est pas un nombre. */
+let degrade: PointDegrade[] = []
+let lutDegrade: Uint32Array<ArrayBuffer> = new Uint32Array(256)
+/** Le préréglage choisi, ou `''` quand le dégradé a été édité à la main. Il
+ * n'est pas une seconde vérité : le dégradé fait foi, ce nom ne sert qu'à
+ * allumer la bonne pastille — et il s'éteint dès qu'on touche un point. */
+let preset = ''
+
+function reinitDegrade(): void {
+  preset = PRESETS[0]!.nom
+  degrade = PRESETS[0]!.points.map((p) => ({ ...p }))
+  lutDegrade = construireLutDegrade(degrade)
+}
+reinitDegrade()
+
+/**
+ * GRADIENT MAP sur UNE couleur d'encre : sa LUMINANCE choisit la couleur.
+ *
+ * PAS DE NEUTRE, et ce n'est pas un oubli : aucun dégradé ne rend l'identité
+ * (il faudrait qu'il soit exactement la rampe de gris, et même là seules les
+ * encres grises seraient inchangées). C'est le second effet à identité pure
+ * après Inverser — la sortie sans engagement passe par le court-circuit
+ * `identite` de la coquille, qui ne dépend d'aucun neutre.
+ *
+ * La luminance est celle de `luma`, la MÊME que la pondération tonale de Color
+ * Balance : une seconde formule de « quelle est la clarté de cette encre »
+ * aurait fait répondre deux choses différentes à la même question (leçon n°66).
+ */
+function mapperRgb(rgb: number): number {
+  const l = luma((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255)
+  return lutDegrade[Math.max(0, Math.min(255, Math.round(l)))]!
 }
 
 /**
@@ -655,6 +849,20 @@ const AJUST_DEFS = {
     neutre: () => false,
     couleur: (rgb: number) => inverserRgb(rgb),
   },
+  gradient: {
+    nom: 'Carte de dégradé',
+    // Ni canal ni onglet : les huit préréglages sont des BOUTONS de l'éditeur,
+    // pas des onglets — choisir un préréglage ÉCRIT le dégradé (donc repeint),
+    // là où un onglet ne fait que changer ce qu'on a sous la main. Les ranger
+    // dans `onglets` aurait confondu deux gestes que tout sépare.
+    canaux: [],
+    onglets: [],
+    editeur: 'degrade',
+    // Aucun dégradé ne rend l'identité : second effet à identité pure après
+    // Inverser, et la coquille s'en charge (`identite`).
+    neutre: () => false,
+    couleur: (rgb: number) => mapperRgb(rgb),
+  },
   curves: {
     nom: 'Courbes',
     // AUCUN canal : une courbe n'est pas un curseur. Les quatre onglets
@@ -679,6 +887,7 @@ export const AJUST_EFFETS: Record<AjustEffet, string> = {
   balance: AJUST_DEFS.balance.nom,
   invert: AJUST_DEFS.invert.nom,
   curves: AJUST_DEFS.curves.nom,
+  gradient: AJUST_DEFS.gradient.nom,
 }
 
 function def(): AjustDef {
@@ -727,6 +936,26 @@ export function ajustNeutreSelfTest(saboter = 0): {
   /** Points FIXES d'une courbe en S (T3) : **3 attendus**, ses intersections
    * avec la diagonale. 256 voudrait dire un éditeur mort. */
   fixesCourbes: number
+  /**
+   * LES TROIS PROPRIÉTÉS DU DÉGRADÉ (T4). **Tous à 0.**
+   *
+   * La monotonie en luminance N'EN EST PAS UNE, et il fallait le trancher : un
+   * dégradé n'a aucune raison d'être monotone — Neon monte, redescend et
+   * remonte, et c'est ce qui en fait un néon. La garder aurait été inventer une
+   * contrainte que l'outil ne doit pas avoir. Ce qui se garde vraiment :
+   *
+   *  - `interpolation` : la LUT rend EXACTEMENT la couleur de chaque point de
+   *    contrôle à sa position. C'est la seule promesse qu'un dégradé fait à
+   *    l'œil — « la couleur que j'ai posée là est là ».
+   *  - `enveloppe` : aucune entrée de LUT ne sort, canal par canal, de
+   *    l'intervalle des couleurs choisies. L'analogue du non-dépassement de la
+   *    spline (T3) : une interpolation linéaire ne doit jamais inventer une
+   *    couleur plus saturée ou plus sombre que celles qu'on lui a données.
+   *  - `presetsMalFormes` : chaque préréglage a ≥ 2 points, couvre 0 ET 255, et
+   *    n'a que des couleurs lisibles. Un préréglage qui ne couvrirait pas la
+   *    rampe laisserait une plage de clarté figée — un aplat déguisé en dégradé.
+   */
+  degrade: { interpolation: number; enveloppe: number; presetsMalFormes: number }
   /** Somme des poids des trois plages, écart max à 1 sur tout le domaine de
    * luminance (T2). C'est la propriété qui fait de la pondération tonale une
    * PARTITION : si elle dérive, régler les trois plages pareil creuserait un
@@ -953,6 +1182,35 @@ export function ajustNeutreSelfTest(saboter = 0): {
     const somme = ONGLETS_BALANCE.reduce((s, p) => s + poidsPlage(p.clef, l), 0)
     partition = Math.max(partition, Math.abs(somme - 1))
   }
+  // ——— T4 : les trois propriétés du dégradé ———
+  const deg = { interpolation: 0, enveloppe: 0, presetsMalFormes: 0 }
+  for (const p of PRESETS) {
+    const pts = normaliserDegrade(p.points).points
+    if (pts.length < 2 || pts[0]!.pos !== 0 || pts[pts.length - 1]!.pos !== 255) deg.presetsMalFormes++
+    if (p.points.some((q) => hexToRgb(q.hex) === null)) deg.presetsMalFormes++
+    const lut = construireLutDegrade(pts)
+    // Exactitude AUX POINTS DE CONTRÔLE.
+    for (const q of pts) {
+      const c = hexToRgb(q.hex) ?? [0, 0, 0]
+      if (lut[q.pos] !== ((c[0] << 16) | (c[1] << 8) | c[2])) deg.interpolation++
+    }
+    // ENVELOPPE, canal par canal.
+    const cx = pts.map((q) => hexToRgb(q.hex) ?? [0, 0, 0])
+    for (let k = 0; k < 3; k++) {
+      const dec = 16 - 8 * k
+      let lo = 255
+      let hi = 0
+      for (const c of cx) {
+        const v = c[k]!
+        if (v < lo) lo = v
+        if (v > hi) hi = v
+      }
+      for (let x = 0; x < 256; x++) {
+        const v = (lut[x]! >> dec) & 255
+        if (v < lo || v > hi) deg.enveloppe++
+      }
+    }
+  }
   // L'état de l'éditeur rendu tel qu'il était, AVANT le retour : une sonde qui
   // laisse son sujet déplacé n'est pas une sonde.
   rendreLesCourbes()
@@ -961,6 +1219,7 @@ export function ajustNeutreSelfTest(saboter = 0): {
     neutre: { echecs, premiers },
     morts,
     fixesCourbes,
+    degrade: deg,
     partition: +partition.toExponential(2),
     depassements,
     involution,
@@ -1012,6 +1271,24 @@ export interface AjustHote {
    * lit une fois, pas cent mille fois.
    */
   filtreVisible(): (id: number) => boolean
+  /**
+   * Ouvre le sélecteur de couleur CIBLÉ sur un point du dégradé (T4) — le motif
+   * du fond de canvas (`pickFor`). L'hôte connaît la palette, le module non.
+   * `final` distingue l'aperçu (glissement dans le sélecteur) de l'engagement
+   * (relâché) : les deux repeignent, seul le second est un état stable.
+   */
+  choisirCouleur(label: string, poser: (hex: string, final: boolean) => void, initial: string): void
+  /**
+   * CONGÉDIE le sélecteur ciblé — la sortie symétrique de `choisirCouleur`.
+   *
+   * Sans elle, fermer l'ajustement pendant que le sélecteur est ouvert laissait
+   * à l'écran un bandeau « Couleur du point N du dégradé » désignant un mode
+   * MORT : un indicateur qui ment, et sans sortie propre. C'est la règle UX de
+   * Reda mot pour mot. L'hôte referme le popover de la palette, dont la
+   * fermeture solde le geste en cours puis retire la destination
+   * (`palette.ts`, l'observateur de classe).
+   */
+  congedierCouleur(): void
   /**
    * L'HISTOGRAMME de la cible (T3) : 256 casiers par canal, chaque couleur
    * PONDÉRÉE par l'aire d'encre approximée de son trait. Calculé sur le
@@ -1135,6 +1412,8 @@ let ongletsEl: HTMLElement | null = null
 let railEl: HTMLElement | null = null
 let reinitEl: HTMLElement | null = null
 let grapheEl: HTMLCanvasElement | null = null
+let bandeEl: HTMLCanvasElement | null = null
+let presetsEl: HTMLElement | null = null
 
 export function ajustActif(): boolean {
   return actif
@@ -1370,7 +1649,7 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
    * plus bas en passant AVANT son contenu. Une loi citée n'est pas une loi
    * appliquée.
    */
-  majGraphe()
+  majEditeurs()
   majBouton()
 }
 
@@ -1395,6 +1674,15 @@ export function fermerAjust(engager = false): boolean {
     identite = true
     generation()
     passe(Infinity)
+  }
+  // LE SÉLECTEUR CIBLÉ EST CONGÉDIÉ AVANT TOUT LE RESTE : tant qu'il vit, il
+  // porte à l'écran un bandeau qui nomme un point d'un mode qu'on est en train
+  // de fermer. Sortie symétrique de l'entrée (`choisirCouleur`), et posée ICI —
+  // dans la porte de fermeture — pour que le prochain éditeur qui ouvrira un
+  // sélecteur en hérite sans y penser.
+  if (selecteurCible !== null) {
+    selecteurCible = null
+    hote?.congedierCouleur()
   }
   hote?.ferme(c, engager)
   actif = false
@@ -1484,8 +1772,16 @@ function reinitialiser(): void {
     reinitCourbes()
     change = true
   }
+  // Pour la carte de dégradé, « Réinitialiser » ne peut pas vouloir dire « le
+  // neutre » — elle n'en a pas. Il veut dire « reviens au PREMIER préréglage »,
+  // c'est-à-dire à l'état d'ouverture : le seul point de repère que l'effet
+  // possède, et celui que la main cherche quand elle a trop édité.
+  if (def().editeur === 'degrade') {
+    const p0 = PRESETS[0]!
+    if (ecrireDegrade(p0.points.map((q) => ({ ...q })), -1, p0.nom).change) change = true
+  }
   if (change) generation()
-  majGraphe()
+  majEditeurs()
   majLecture()
 }
 
@@ -1515,7 +1811,7 @@ export function ajustOnglet(clef: string): void {
   onglet = clef
   canal = canauxVisibles()[0]?.clef ?? ''
   batirOnglets()
-  majGraphe()
+  majEditeurs()
   majLecture()
 }
 
@@ -1609,8 +1905,71 @@ export function ajustCourbe(clef: string, noeuds: Noeud[]): void {
   // rien — et le banc n'aurait eu aucun moyen de distinguer « ça a changé » de
   // « c'était déjà ça ».
   if (ecrireCourbe(clef, noeuds).change) generation()
-  majGraphe()
+  majEditeurs()
   majLecture()
+}
+
+// ═══════════════ T4 — l'éditeur de dégradé ═══════════════
+
+/**
+ * ÉCRIT le dégradé — le mutateur unique, par lequel passent la bande, les
+ * préréglages, le sélecteur de couleur et le banc. Jumeau d'`ecrireCourbe`.
+ *
+ * `depuisPreset` : le nom du préréglage qui écrit, ou `''` quand c'est une
+ * édition à la main. Le nom n'est PAS une seconde vérité (le dégradé fait foi) ;
+ * il n'allume qu'une pastille, et il s'éteint dès qu'on touche un point —
+ * sinon la barre continuerait d'annoncer « Neon » sur un dégradé que
+ * l'utilisateur a modifié.
+ */
+function ecrireDegrade(bruts: PointDegrade[], suivi = -1, depuisPreset = ''): { change: boolean; suivi: number } {
+  const n = normaliserDegrade(bruts, suivi)
+  const memes =
+    n.points.length === degrade.length &&
+    n.points.every((p, i) => p.pos === degrade[i]!.pos && p.hex === degrade[i]!.hex)
+  if (memes && depuisPreset === preset) return { change: false, suivi: n.suivi }
+  degrade = n.points
+  lutDegrade = construireLutDegrade(degrade)
+  preset = depuisPreset
+  return { change: !memes, suivi: n.suivi }
+}
+
+/** Pose un dégradé entier (banc) — MÊME chemin que les pastilles. */
+export function ajustDegrade(points: PointDegrade[]): void {
+  if (!actif) return
+  if (ecrireDegrade(points).change) generation()
+  // Le plafond REFUSE EN LE DISANT sur cette porte comme sur la bande : une
+  // normalisation qui rabote en silence laisserait le banc (ou un futur
+  // appelant) croire que ses douze points de plus ont été posés.
+  if (points.length > degrade.length) {
+    hote?.toast(`${DEGRADE_MAX} points au maximum — ${points.length - degrade.length} écarté(s)`)
+  }
+  majEditeurs()
+  majLecture()
+}
+
+/** Choisit un PRÉRÉGLAGE par son nom (banc + boutons). Un nom inconnu est
+ * refusé en le disant : silencieux, il serait indiscernable d'un préréglage
+ * qui ne changerait rien (leçon n°64). */
+export function ajustPreset(nom: string): void {
+  if (!actif) return
+  const p = PRESETS.find((q) => q.nom.toLowerCase() === nom.toLowerCase())
+  if (p === undefined) {
+    hote?.toast(`Préréglage « ${nom} » inconnu — ${PRESETS.map((q) => q.nom).join(', ')}`)
+    return
+  }
+  if (ecrireDegrade(p.points.map((q) => ({ ...q })), -1, p.nom).change) generation()
+  majEditeurs()
+  majLecture()
+}
+
+/** Le dégradé courant et le préréglage allumé (banc + lecture). */
+export function ajustDegradeEtat(): { preset: string; points: PointDegrade[] } {
+  return { preset, points: degrade.map((p) => ({ ...p })) }
+}
+
+/** Les noms des huit préréglages, dans l'ordre du handbook. */
+export function ajustPresets(): string[] {
+  return PRESETS.map((p) => p.nom)
 }
 
 /** Les courbes courantes (banc + lecture) — copie, l'état ne s'écrit que par
@@ -1639,6 +1998,10 @@ export function ajustEtat(): {
   compare: boolean
   neutre: boolean
   courbes: Record<string, Noeud[]> | null
+  /** État de l'éditeur de DÉGRADÉ (T4) — `preset` : le préréglage allumé (`''`
+   * quand le dégradé a été édité à la main) ; `points` : la rampe telle qu'elle
+   * est ; `tenu` : l'index du point sous le doigt, ou −1. */
+  degrade: { preset: string; points: PointDegrade[]; tenu: number } | null
   /** Journal du dernier posé sur le graphe (T3) — `saisi` : l'index saisi au
    * posé ; `bord` : était-ce une extrémité (abscisse épinglée) ; `tenu` : où en
    * est le suivi. Trois causes indiscernables à l'image, séparées ici. */
@@ -1661,6 +2024,17 @@ export function ajustEtat(): {
     // L'état de l'ÉDITEUR, quand l'effet en déclare un (T3) : les quatre
     // courbes telles qu'elles sont, pas une reconstruction.
     courbes: def().editeur === 'courbes' ? ajustCourbes() : null,
+    /**
+     * L'ÉTAT DU DÉGRADÉ (T4) — même motif que `courbes` et `graphe` juste
+     * au-dessus : le préréglage allumé (`''` = édité à la main), les points tels
+     * qu'ils sont, et l'index du point TENU.
+     *
+     * Il manquait, et mon rapport de tranche l'annonçait quand même : une porte
+     * décrite et non câblée est un chemin que personne n'a exercé (leçon n°58),
+     * et elle a coûté au banc son premier essai. `ajustDegradeEtat()` existait
+     * bien — mais elle n'était appelée par personne, ce qui revient au même.
+     */
+    degrade: def().editeur === 'degrade' ? { ...ajustDegradeEtat(), tenu: pointTenu } : null,
     /**
      * LE JOURNAL DU DERNIER GESTE DE GRAPHE — l'observable qui manquait.
      *
@@ -1804,6 +2178,14 @@ function majLecture(): void {
           '   · l’histogramme montre l’AVANT'
       return
     }
+    if (def().editeur === 'degrade') {
+      const n = degrade.length
+      lectureEl.textContent = identite
+        ? 'Carte de dégradé — aperçu : AVANT (relâche pour revoir le résultat)'
+        : `${preset === '' ? 'Dégradé perso' : preset} — ${String(n).padStart(2, ' ')} point${n > 1 ? 's' : ''} sur ${DEGRADE_MAX}` +
+          '   · tape la bande pour ajouter, une pastille pour sa couleur, relâche dehors pour retirer'
+      return
+    }
     // Inverser : il n'y a rien à lire, il y a quelque chose à DÉCIDER.
     lectureEl.textContent = identite
       ? 'Inversé — aperçu : AVANT (relâche pour revoir le résultat)'
@@ -1852,6 +2234,228 @@ export function valeurVersGraphe(n: Noeud, w: number, h: number): [number, numbe
 
 /** Histogramme de la cible, calculé une fois à l'ouverture (cf. `hote.histogramme`). */
 let histo: { r: Float64Array; v: Float64Array; b: Float64Array; max: number } | null = null
+
+/**
+ * MONTRE L'ÉDITEUR DÉCLARÉ par l'effet, et lui seul. Une table clef → élément :
+ * ajouter un éditeur, c'est ajouter une ligne ici et un `editeur:` dans la
+ * déclaration — jamais un `if (effet === …)`. La classe `.montre` porte les deux
+ * états côté feuille (le correctif de la T3, généralisé au second éditeur).
+ */
+function majEditeurs(): void {
+  const quel = def().editeur ?? ''
+  if (grapheEl !== null) grapheEl.classList.toggle('montre', quel === 'courbes')
+  if (bandeEl !== null) bandeEl.classList.toggle('montre', quel === 'degrade')
+  if (presetsEl !== null) presetsEl.classList.toggle('montre', quel === 'degrade')
+  if (quel === 'courbes') majGraphe()
+  if (quel === 'degrade') majBande()
+}
+
+/**
+ * LA BANDE DE DÉGRADÉ — le second éditeur, en Canvas 2D comme le graphe et pour
+ * les mêmes raisons (hors du dessin, hors du chemin pointeur→pixel, impossible à
+ * faire entrer dans un `renderer.extract`).
+ *
+ * Elle montre la rampe telle que la LUT la rend — pas une seconde évaluation du
+ * dégradé. Si les deux divergeaient un jour, la bande mentirait sur ce que le
+ * moteur applique (leçon n°66), et c'est gratuit puisque la LUT est déjà là.
+ */
+function majBande(): void {
+  if (bandeEl === null) return
+  const ctx = bandeEl.getContext('2d')
+  if (ctx === null) return
+  const dpr = Math.min(3, Math.max(1, devicePixelRatio || 1))
+  const w = bandeEl.clientWidth
+  const h = bandeEl.clientHeight
+  if (w <= 0 || h <= 0) return
+  if (bandeEl.width !== Math.round(w * dpr) || bandeEl.height !== Math.round(h * dpr)) {
+    bandeEl.width = Math.round(w * dpr)
+    bandeEl.height = Math.round(h * dpr)
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  const hRampe = h - 14
+  for (let x = 0; x < 256; x++) {
+    const c = lutDegrade[x]!
+    ctx.fillStyle = '#' + c.toString(16).padStart(6, '0')
+    ctx.fillRect((x / 255) * w, 0, Math.max(1, w / 256) + 0.5, hRampe)
+  }
+  // Les PASTILLES sous la rampe : leur couleur, un liseré, et la tenue mise en
+  // évidence — un point tenu qu'on ne voit pas grossir est un geste dont on ne
+  // sait pas s'il a pris (même règle que les nœuds du graphe).
+  for (let i = 0; i < degrade.length; i++) {
+    const p = degrade[i]!
+    const px = (p.pos / 255) * w
+    ctx.beginPath()
+    ctx.arc(px, hRampe + 6, i === pointTenu ? 6.5 : 5, 0, Math.PI * 2)
+    ctx.fillStyle = p.hex
+    ctx.fill()
+    ctx.strokeStyle = i === pointTenu ? '#0a84ff' : 'rgba(255,255,255,0.85)'
+    ctx.lineWidth = i === pointTenu ? 2 : 1
+    ctx.stroke()
+  }
+}
+
+/** Index du point de dégradé tenu, ou −1. */
+let pointTenu = -1
+
+/**
+ * LE POINT confié au sélecteur de couleur ciblé, par son IDENTITÉ (position +
+ * couleur) et non par son index — `null` quand aucun sélecteur n'est armé.
+ *
+ * L'index ne survit pas : pendant que le sélecteur est ouvert, choisir un
+ * préréglage remplace le dégradé ENTIER, et un index capturé au tap désignerait
+ * alors une autre pastille — ou aucune. Troisième occurrence de cette famille
+ * dans la vague (les nœuds de la T3, un cadre périmé au banc) ; la bande avait
+ * été corrigée par l'index rendu par l'écriture, ce rappel-ci ne l'avait pas
+ * suivi.
+ *
+ * Il vaut AUSSI de sortie : tant qu'il n'est pas nul, un sélecteur ciblé porte
+ * notre bandeau à l'écran, et c'est ce qui permet de le congédier quand le mode
+ * se ferme.
+ */
+let selecteurCible: PointDegrade | null = null
+
+/**
+ * Le rappel du sélecteur ciblé. UNE fonction nommée, et pas une fermeture par
+ * tap : c'est ce qui la rend démontable depuis la fermeture du mode.
+ *
+ * TROIS GARDES, et chacune ferme un chemin réel :
+ *  - `!actif` — le mode a pu se fermer pendant que le sélecteur était ouvert
+ *    (Échap ferme l'ajustement en PREMIER et rend la main, le popover de la
+ *    palette, lui, reste ouvert). C'était le seul écrivain du module sans garde
+ *    d'activité ;
+ *  - l'effet a changé — un autre ajustement a pu être ouvert entre-temps ;
+ *  - le point a DISPARU — un préréglage a remplacé le dégradé sous le sélecteur.
+ *    On ne recolore alors rien plutôt que la mauvaise pastille, en silence.
+ */
+function rappelCouleur(c: string): void {
+  if (!actif || def().editeur !== 'degrade' || selecteurCible === null) return
+  const cible = selecteurCible
+  const i = degrade.findIndex((q) => q.pos === cible.pos && q.hex === cible.hex)
+  if (i === -1) return
+  const liste = degrade.map((q, k) => (k === i ? { pos: q.pos, hex: c } : q))
+  if (ecrireDegrade(liste).change) generation()
+  // L'identité SUIT la couleur qu'on vient d'écrire : sans ça, le second aperçu
+  // du même glissement ne retrouverait plus son point (il chercherait encore la
+  // couleur d'avant).
+  //
+  // `hexValide` et non `c` brut : `degrade` ne stocke QUE la forme canonique
+  // (la normalisation la passe par là), donc mémoriser la chaîne telle que la
+  // palette l'émet ferait dépendre l'identité de la casse de l'appelant. Elle
+  // émet du canonique aujourd'hui ; le jour où un autre appelant de `pickFor`
+  // n'en émettra plus, le point cesserait de répondre au milieu d'un
+  // glissement, en silence. Les deux côtés de la comparaison passent désormais
+  // par la même porte.
+  selecteurCible = { pos: cible.pos, hex: hexValide(c) }
+  majBande()
+  majLecture()
+}
+
+/**
+ * Le geste de la bande. Même grammaire que le graphe des courbes, à un geste
+ * près : un tap SUR une pastille sans la déplacer ouvre le sélecteur de couleur
+ * CIBLÉ (le motif du fond de canvas, `pickFor`) au lieu de ne rien faire.
+ */
+function saisirBande(ev: PointerEvent): void {
+  if (!actif || bandeEl === null || def().editeur !== 'degrade') return
+  ev.stopPropagation()
+  ev.preventDefault()
+  if (geste !== null) return
+  const cadre = (): DOMRect => bandeEl!.getBoundingClientRect()
+  const r0 = cadre()
+  const posDe = (clientX: number, r: DOMRect): number =>
+    Math.max(0, Math.min(255, ((clientX - r.left) / Math.max(1, r.width)) * 255))
+  let idx = -1
+  let meilleur = GRAPHE_PRISE
+  for (let i = 0; i < degrade.length; i++) {
+    const px = (degrade[i]!.pos / 255) * r0.width
+    const d = Math.abs(ev.clientX - r0.left - px)
+    if (d <= meilleur) {
+      meilleur = d
+      idx = i
+    }
+  }
+  if (idx === -1) {
+    if (degrade.length >= DEGRADE_MAX) {
+      hote?.toast(`${DEGRADE_MAX} points au maximum — retires-en un pour en poser un autre`)
+      return
+    }
+    // Le point neuf prend la couleur que la rampe a DÉJÀ à cet endroit : poser
+    // un point ne déforme pas le dégradé, il ouvre un point de contrôle.
+    const pos = Math.round(posDe(ev.clientX, r0))
+    const c = lutDegrade[pos]!
+    const liste = [...degrade, { pos, hex: '#' + c.toString(16).padStart(6, '0') }]
+    idx = ecrireDegrade(liste, liste.length - 1).suivi
+    if (idx < 0) return
+  }
+  const pid = ev.pointerId
+  pointTenu = idx
+  const depart = degrade[idx]!.pos
+  let bouge = false
+  majBande()
+  const bouger = (e2: PointerEvent): void => {
+    if (e2.pointerId !== pid) return
+    const r = cadre()
+    const pos = posDe(e2.clientX, r)
+    if (!bouge && Math.abs(pos - depart) < 2) return
+    bouge = true
+    const liste = degrade.map((p, i) => (i === pointTenu ? { pos, hex: p.hex } : p))
+    const ecrit = ecrireDegrade(liste, pointTenu)
+    if (ecrit.change) {
+      if (ecrit.suivi >= 0) pointTenu = ecrit.suivi
+      generation()
+      majBande()
+      majLecture()
+    }
+  }
+  const fin = (): void => {
+    window.removeEventListener('pointermove', bouger)
+    window.removeEventListener('pointerup', relacher)
+    window.removeEventListener('pointercancel', relacher)
+    window.removeEventListener('pointerdown', autreDoigt)
+    window.removeEventListener('blur', fin)
+    geste = null
+    pointTenu = -1
+    majBande()
+  }
+  const autreDoigt = (e2: PointerEvent): void => {
+    if (e2.pointerId !== pid) fin()
+  }
+  const relacher = (e2: PointerEvent): void => {
+    if (e2.pointerId !== pid) return
+    const r = cadre()
+    const dedans =
+      e2.clientX >= r.left - 4 && e2.clientX <= r.right + 4 &&
+      e2.clientY >= r.top - 4 && e2.clientY <= r.bottom + 12
+    const tenu = pointTenu
+    if (!bouge && dedans) {
+      // TAP SUR UNE PASTILLE = choisir sa couleur, par le sélecteur CIBLÉ (le
+      // motif du fond de canvas). L'aperçu est gratuit pendant le glissement du
+      // sélecteur, l'engagement au relâché — donc on repeint dans les deux cas,
+      // mais seul le second est un état stable.
+      const p = degrade[tenu]
+      if (p !== undefined) {
+        // Le point est mémorisé par son IDENTITÉ (position + couleur), pas par
+        // son index : voir `cible` ci-dessous.
+        selecteurCible = { pos: p.pos, hex: p.hex }
+        hote?.choisirCouleur(`Couleur du point ${tenu + 1} du dégradé`, rappelCouleur, p.hex)
+      }
+    } else if (!dedans && degrade.length > 2) {
+      // SUPPRESSION par « relâcher hors bande », comme les nœuds du graphe. Le
+      // plancher est de DEUX points : un dégradé à un seul point est un aplat,
+      // et on ne peut plus en sortir sans en reposer un.
+      if (ecrireDegrade(degrade.filter((_, i) => i !== tenu)).change) generation()
+    }
+    fin()
+    majLecture()
+  }
+  geste = { pid, fin }
+  window.addEventListener('pointermove', bouger)
+  window.addEventListener('pointerup', relacher)
+  window.addEventListener('pointercancel', relacher)
+  window.addEventListener('pointerdown', autreDoigt)
+  window.addEventListener('blur', fin)
+}
 
 function majGraphe(): void {
   if (grapheEl === null) return
@@ -2189,6 +2793,8 @@ export function installAjust(h: AjustHote): void {
   railEl = document.getElementById('ajust-rail')
   reinitEl = document.getElementById('ajust-reinit')
   grapheEl = document.getElementById('ajust-graphe') as HTMLCanvasElement | null
+  bandeEl = document.getElementById('ajust-bande') as HTMLCanvasElement | null
+  presetsEl = document.getElementById('ajust-presets')
   if (
     barreEl === null || lectureEl === null || jaugeEl === null || porteeEl === null ||
     nomEl === null || canauxEl === null || ongletsEl === null || railEl === null ||
@@ -2212,11 +2818,28 @@ export function installAjust(h: AjustHote): void {
   // propagation pour que le posé sur un nœud ne soit pas lu comme un posé sur
   // la barre).
   grapheEl.addEventListener('pointerdown', saisirGraphe)
+  bandeEl?.addEventListener('pointerdown', saisirBande)
+  // Les huit préréglages, bâtis DEPUIS la table : un préréglage ajouté câble son
+  // bouton tout seul (leçon n°79).
+  if (presetsEl !== null) {
+    for (const p of PRESETS) {
+      const b = document.createElement('button')
+      b.className = 'sobre'
+      b.textContent = p.nom
+      b.title = `Préréglage « ${p.nom} » — les noms viennent du handbook, les couleurs sont les nôtres`
+      b.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation()
+        ev.preventDefault()
+        ajustPreset(p.nom)
+      })
+      presetsEl.appendChild(b)
+    }
+  }
   // Le graphe se redimensionne avec la fenêtre : sans ce redessin, son canvas
   // garderait la taille en px de la dernière ouverture et la courbe tomberait à
   // côté des nœuds (la conversion px ↔ valeur lit `clientWidth`).
   addEventListener('resize', () => {
-    if (actif) majGraphe()
+    if (actif) majEditeurs()
   })
   document.getElementById('btn-ajust')?.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()

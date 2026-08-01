@@ -800,3 +800,144 @@ grandeurs qui séparent les causes indiscernables à l'image : `saisi` (l'index
 attrapé au posé), `bord` (extrémité, donc abscisse épinglée) et `tenu` (où en est
 le suivi). Un `saisi` inattendu accuse le hit-test ; un `bord` à vrai explique un
 nœud qui ne bouge qu'en hauteur ; un `tenu` qui saute accuse le suivi.
+
+## Tranche 9.4 — Carte de dégradé
+
+**Ce qui est livré** : la dernière entrée de la moitié « corrections ». La
+couleur de chaque trait est remplacée par celle d'un **dégradé, à sa clarté** —
+un trait sombre prend la couleur de gauche du dégradé, un trait clair celle de
+droite. **8 préréglages** (Mystic, Breeze, Instant, Venice, Blaze, Neon, Noir,
+Mocha) et un **dégradé à toi** : taper la bande ajoute un point, le glisser le
+déplace, relâcher **hors de la bande** le retire, taper une pastille ouvre le
+**sélecteur de couleur** sur ce point-là. Douze points au maximum.
+
+Avec elle, la promesse de la vague — les corrections couleur — est livrée.
+
+### Les gestes à jouer
+
+1. **Ouvre « Carte de dégradé »** : l'aperçu est **immédiat**, sur le premier
+   préréglage (Mystic). Il n'y a pas de neutre : ouvrir, c'est déjà demander.
+2. **Passe les huit préréglages** : chacun doit changer le dessin sous ta pointe.
+   Regarde **Neon** en particulier — il monte, redescend et remonte en clarté,
+   c'est ce qui en fait un néon.
+3. **Ajoute un point** : tape la bande. Il prend la couleur que la rampe a déjà
+   là — poser un point ne déforme pas le dégradé, il ouvre un point de contrôle.
+4. **Tape une pastille** (sans la déplacer) : le sélecteur de couleur s'ouvre,
+   **avec le bandeau qui dit quel point tu règles**. Glisse dedans : l'aperçu
+   suit. Relâche : c'est posé.
+5. **Déplace un point** : la rampe se refait sous la pointe. **Traîne-le sur un
+   autre** : c'est celui que tu tiens qui survit, comme les nœuds des courbes.
+6. **Relâche un point hors de la bande** : il est retiré. Descends à deux
+   points : le troisième retrait doit être **refusé** (un dégradé à un point est
+   un aplat dont on ne peut plus sortir).
+7. **Douze points** : ajoute jusqu'au refus. Le treizième doit être **refusé en
+   le disant**.
+8. **« Réinitialiser »** : retour au premier préréglage — le seul repère qu'un
+   effet sans neutre possède.
+9. **Applique, ⌘Z, ⇧⌘Z** : au pixel, comme les tranches précédentes.
+10. **Tous les gardes des 9.1→9.3 valent** : ⌘Z refusé pendant le mode, calque
+    verrouillé/masqué/vide, Galerie/import, scrub trois doigts, bloc de texte,
+    pincement, point à cheval, second doigt pendant un glissement de pastille.
+11. **Échap PENDANT que le sélecteur de couleur est ouvert.** Tape une pastille
+    pour ouvrir le sélecteur, puis appuie sur Échap : l'ajustement s'annule (tes
+    couleurs reviennent) **et le sélecteur se referme avec lui**. Il ne doit
+    surtout pas rester à l'écran un bandeau « Couleur du point N du dégradé »
+    désignant un mode qui n'existe plus — et choisir une couleur après coup ne
+    doit rien écrire.
+12. **Change de préréglage PENDANT que le sélecteur est ouvert**, puis choisis
+    une couleur : elle ne doit recolorer **aucune** pastille (le point que tu
+    avais désigné n'existe plus). Jamais la mauvaise, jamais en silence.
+
+### Les arbitrages que j'ai pris seul
+
+1. **Les NOMS viennent du handbook, les COULEURS sont les miennes.** La source
+   (`adjustments.md` l.61) donne la liste — Mystic, Breeze, Instant, Venice,
+   Blaze, Neon, Noir, Mocha — et **aucune valeur**. Les huit rampes sont donc
+   composées ici à partir de ce que chaque nom évoque. C'est une divergence, pas
+   une parité (leçon n°82 : ce qu'une source tait ne se déduit pas). **À juger à
+   l'œil** — et à me dire lesquelles sonnent faux.
+   ⚠️ Le brief de tranche citait une autre liste (Bright, Toxic, Vintage) : c'est
+   celle du handbook qui a été retenue, après vérification à la ligne.
+2. **Pas de neutre, et c'est structurel** : aucun dégradé ne rend l'identité.
+   C'est le second effet à identité pure après Inverser, et la sortie passe par
+   le même court-circuit de coquille — donc « Annuler » rend tes couleurs au bit
+   sans que l'effet ait à savoir ce qu'est un neutre.
+3. **La clarté est celle de Color Balance**, la même `luma` Rec. 709. Une seconde
+   formule de « quelle est la clarté de cette encre » aurait fait répondre deux
+   choses à la même question.
+4. **Interpolation linéaire en RVB, maintien aux deux bouts.** Prolonger la pente
+   au-delà du premier et du dernier point inventerait des couleurs que personne
+   n'a mises dans le dégradé.
+5. **Les préréglages sont des BOUTONS, pas des onglets.** Choisir un préréglage
+   **écrit** le dégradé (donc repeint) ; un onglet ne fait que changer ce qu'on a
+   sous la main. Les ranger ensemble aurait confondu deux gestes que tout sépare.
+6. **Le nom du préréglage s'éteint dès qu'on touche un point** : la barre annonce
+   alors « Dégradé perso ». Le dégradé fait foi, le nom n'allume qu'une pastille.
+
+### Ce que les auto-tests mesurent
+
+`__encre.ajustNeutre()`, étendu (mêmes 4 352 couleurs) :
+
+```
+degrade : { interpolation: 0, enveloppe: 0, presetsMalFormes: 0 }
+```
+
+- **`interpolation`** : la LUT rend **exactement** la couleur de chaque point de
+  contrôle à sa position — la seule promesse qu'un dégradé fait à l'œil.
+- **`enveloppe`** : aucune entrée de LUT ne sort, canal par canal, de l'intervalle
+  des couleurs choisies. C'est l'analogue du non-dépassement de la spline (T3).
+- **`presetsMalFormes`** : chaque préréglage a ≥ 2 points, couvre 0 **et** 255, et
+  n'a que des couleurs lisibles.
+
+**La monotonie en luminance N'EST PAS une propriété gardée**, et il fallait le
+trancher : un dégradé n'a aucune raison d'être monotone — Neon ne l'est pas, par
+construction. La garder aurait été inventer une contrainte que l'outil ne doit
+pas avoir.
+
+Normalisation vérifiée comme celle des nœuds (T3) : 13 points → **12** ; positions
+hors bornes ramenées (−5 → 0, 300 → 255) ; doublons dédupliqués, **le point tenu
+gagnant**.
+
+### Ce que le banc doit prouver
+
+Portes : `__encre.ajustOuvrir('gradient')`, `.ajustPreset(nom)`,
+`.ajustDegrade([{pos, hex}…])`, `.ajustPresets()`, et la lecture d'état
+`__encre.ajust().degrade` = `{ preset, points: [{pos, hex}…], tenu }`, `null` hors
+de cet effet.
+
+⚠️ **Cette dernière manquait à la livraison** : le rapport de tranche l'annonçait,
+le code ne l'exposait pas. La fonction `ajustDegradeEtat()` existait bien — mais
+personne ne l'appelait, ce qui revient au même. Une porte décrite et non câblée
+est un chemin que personne n'a exercé (leçon n°58), et elle a coûté au banc son
+premier essai.
+
+1. **Identité pure** : ouvrir, annuler → empreinte identique au bit (il n'y a pas
+   de neutre à tester, seulement le court-circuit de la coquille).
+2. **La carte est bien la LUT** : trait de couleur connue, préréglage connu,
+   comparer la couleur rendue à `lutDegrade[round(luma(couleur))]`. Exemple
+   calculé pour « Noir » : `#1c1c1e` (luma 28) → `#1b1c1e`, `#ff3b30` (luma 100)
+   → `#616469`, `#e8d9b0` (luma 217) → `#d8d9db`.
+3. **Deux encres de MÊME clarté deviennent la MÊME couleur** — c'est la
+   sémantique de l'outil, et c'est le geste qui la montre : `#ff3b30` (luma 100)
+   et `#2f6fed` (luma 106) atterrissent à six niveaux l'un de l'autre.
+4. **Les huit préréglages changent tous quelque chose** sur un document donné
+   (aucun n'est mort).
+5. **Le sélecteur ciblé** : taper une pastille ouvre la palette avec le bandeau
+   nommant le point, et l'aperçu suit le glissement dans le sélecteur.
+6. **Les points 3, 4, 6 et 8 de la 9.1** rejoués sur `gradient`.
+
+### Réserves connues
+
+- **Les huit rampes sont mon invention** (arbitrage 1) : c'est la réserve n°1 de
+  la tranche, et la seule qui demande un œil plutôt qu'une mesure.
+- **Une carte de dégradé APLATIT la couleur** : deux encres de clartés voisines
+  mais de teintes opposées deviennent presque la même couleur. C'est la
+  définition de l'outil, mais sur un dessin très coloré l'effet est brutal — à
+  éprouver sur un vrai dessin, pas sur un banc.
+- **Recolor n'est pas livré.** Le handbook le mentionne dans l'aperçu de la
+  section sans le développer (« détails non développés sur cette page ») : il n'y
+  a pas de quoi en faire une parité, et l'inventer serait le contraire de ce que
+  la leçon n°82 demande. À rouvrir si Reda le réclame, avec sa sémantique à
+  définir.
+- **Aucun banc navigateur de mon côté** : la bande, ses pastilles, le sélecteur
+  ciblé et le geste « relâcher dehors » sont du code d'interaction.
