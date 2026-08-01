@@ -41,15 +41,16 @@ export const G_AUCUNE = 0
 export const G_ANNULER = 1
 export const G_RETABLIR = 2
 export const G_VIDER = 3
+export const G_PLEIN_ECRAN = 4
 
 /** Identifiants persistés des actions. L'ordre de ce tableau EST l'encodage :
  * l'indice est le code entier ci-dessus. Une seule table, donc pas de second
  * dictionnaire à tenir d'accord (leçon n°79). */
-export const ACTIONS = ['aucune', 'annuler', 'retablir', 'vider'] as const
+export const ACTIONS = ['aucune', 'annuler', 'retablir', 'vider', 'plein-ecran'] as const
 export type ActionGeste = (typeof ACTIONS)[number]
 
 /** Libellés d'interface, dans le même ordre — même raison. */
-export const ACTIONS_LIBELLE = ['Aucune', 'Annuler', 'Rétablir', 'Vider le calque'] as const
+export const ACTIONS_LIBELLE = ['Aucune', 'Annuler', 'Rétablir', 'Vider le calque', 'Plein écran'] as const
 
 /**
  * LA TABLE CHAUDE : nombre de doigts → code d'action.

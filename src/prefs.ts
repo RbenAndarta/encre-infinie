@@ -169,6 +169,11 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
 
 const LS_PREFS = 'encre-prefs-v1'
 
+/** Version affichée à l'à-propos. Le tampon (commit court + heure de build) est
+ * injecté par `vite.config.ts` ; hors build, on le DIT au lieu d'afficher un
+ * vide qui ressemblerait à une panne. */
+const VERSION_BUILD = typeof __ENCRE_BUILD__ === 'string' ? __ENCRE_BUILD__ : 'développement'
+
 /**
  * Numéro de schéma ÉCRIT dans la charge utile, et **jamais relu** — c'est écrit
  * ici pour qu'aucun lecteur ne le prenne pour un verrou de compatibilité.
@@ -450,9 +455,9 @@ export function premiereRepetitionMs(): number {
 /** Les vues du hub. « Information » et « Vidéo » viendront en T7 et T8 : un
  * onglet qui n'affiche rien serait un état sans contenu, donc on ne l'écrit
  * qu'avec ce qu'il montre. */
-export type HubVue = 'partager' | 'prefs'
+export type HubVue = 'partager' | 'prefs' | 'info'
 
-const VUES: readonly HubVue[] = ['partager', 'prefs']
+const VUES: readonly HubVue[] = ['partager', 'prefs', 'info']
 
 /**
  * Montre une vue du hub. L'état actif est porté par une CLASSE et stylé par la
@@ -461,6 +466,28 @@ const VUES: readonly HubVue[] = ['partager', 'prefs']
  * boutons rendaient la même couleur depuis toujours). C'est ce qui rend
  * l'indicateur mesurable AU RENDU, et pas seulement présent dans le DOM.
  */
+/**
+ * Ce que le hub sait demander au DOCUMENT pour son onglet Information (T7).
+ * Des fonctions et non des valeurs : elles ne sont appelées qu'à l'OUVERTURE de
+ * l'onglet, jamais par frame — et `main.ts`, qui les fournit, est le seul à
+ * savoir où vivent ces vérités.
+ */
+export interface InfosDoc {
+  /** Vivants et effacés SÉPARÉMENT : « 12 400 traits » sans dire s'il compte la
+   * corbeille est un piège (leçon n°78). */
+  traits(): { vivants: number; effaces: number }
+  calques(): { calques: number; groupes: number }
+  /** Bbox MONDE de l'encre visible, ou `null` si le document est vide. */
+  etendue(): { x0: number; y0: number; x1: number; y1: number } | null
+  /** Nom et date d'écriture, quand la galerie est disponible. La date de
+   * CRÉATION existe dans l'index (`DocEntree.cree`) mais n'est pas exposée par
+   * `galerieEtat()` : je ne l'ajoute pas ici — élargir l'API de la galerie pour
+   * une ligne d'affichage serait un second sujet dans ce diff. */
+  document(): { nom: string; modifie: number } | null
+}
+
+let infos: InfosDoc | null = null
+
 export function hubVue(vue: HubVue): void {
   for (const v of VUES) {
     const onglet = document.getElementById(`hub-tab-${v}`)
@@ -471,6 +498,87 @@ export function hubVue(vue: HubVue): void {
     onglet.setAttribute('aria-selected', actif ? 'true' : 'false')
     panneau.classList.toggle('actif', actif)
   }
+  // Le SEUL déclencheur du calcul des chiffres : l'ouverture de l'onglet. Pas
+  // l'ouverture du hub (qui se fait toujours sur Partager — garantie de la T1),
+  // pas une frame, pas un intervalle. Fermer et rouvrir recalcule, ce qui est
+  // exactement ce qu'on attend d'un panneau d'information.
+  if (vue === 'info') majInfos()
+}
+
+/** Formate un nombre à la française — l'UI est en français, et un séparateur de
+ * milliers change tout à la lecture de « 124000 ». */
+function nb(n: number): string {
+  return Math.round(n).toLocaleString('fr-FR')
+}
+
+/**
+ * Remplit l'onglet Information. Le COÛT est mesuré et AFFICHÉ : l'étendue de
+ * l'encre est le seul chiffre qui ne se lit pas d'un compteur, elle balaie les
+ * bbox déjà en cache de chaque trait (`wx0…wy1`, tenues à la tessellation). Sur
+ * un document de 100 000 traits c'est 100 000 tours de quatre comparaisons —
+ * quelques millisecondes, payées UNE fois, à l'ouverture d'un onglet, jamais
+ * pendant qu'on dessine. C'est le même calcul que celui du panneau Partager,
+ * qui le paie déjà à chaque changement de cadre.
+ */
+function majInfos(): void {
+  if (infos === null) return
+  const t0 = performance.now()
+  const tr = infos.traits()
+  const ca = infos.calques()
+  const et = infos.etendue()
+  const doc = infos.document()
+  const ms = performance.now() - t0
+
+  const elDoc = document.getElementById('info-doc')
+  if (elDoc !== null) {
+    elDoc.textContent =
+      doc === null
+        ? "Document local, sans nom — la galerie n'est pas disponible dans ce navigateur."
+        : `« ${doc.nom} »` +
+          (doc.modifie > 0
+            ? ` — enregistré le ${new Date(doc.modifie).toLocaleDateString('fr-FR')} à ${new Date(doc.modifie).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+            : ' — jamais enregistré depuis l’ouverture')
+  }
+
+  const elC = document.getElementById('info-contenu')
+  if (elC !== null) {
+    // Les deux comptes sont NOMMÉS. « Effacés » veut dire annulables : rien
+    // n'est détruit tant que la session vit, et un export n'emporte pas la
+    // corbeille — c'est la promesse du format, elle mérite d'être lisible ici.
+    elC.textContent =
+      `${nb(tr.vivants)} trait${tr.vivants > 1 ? 's' : ''} vivant${tr.vivants > 1 ? 's' : ''}, ` +
+      `${nb(tr.effaces)} effacé${tr.effaces > 1 ? 's' : ''} (annulables, jamais exportés) · ` +
+      `${nb(ca.calques)} calque${ca.calques > 1 ? 's' : ''}` +
+      (ca.groupes > 0 ? `, ${nb(ca.groupes)} groupe${ca.groupes > 1 ? 's' : ''}` : '')
+  }
+
+  const elE = document.getElementById('info-etendue')
+  if (elE !== null) {
+    if (et === null) {
+      elE.textContent = 'Aucune encre visible — le canvas est vide, ou tous les calques sont masqués.'
+    } else {
+      const w = et.x1 - et.x0
+      const h = et.y1 - et.y0
+      /**
+       * L'ÉQUIVALENCE DE SURFACE, et ses hypothèses écrites.
+       *
+       * Notre canvas n'a ni bord ni DPI : « largeur × hauteur en pixels » n'a
+       * pas de sens ici, et le handbook s'appuie précisément dessus. La
+       * transposition honnête est celle d'Endless Paper — dire l'étendue de
+       * l'ENCRE, et la traduire en surface familière. Le facteur est déclaré :
+       * une unité monde = un pixel de dessin au zoom 1, et une page A4 fait
+       * 210 × 297 mm à 96 ppp, soit 794 × 1123 px.
+       */
+      const a4 = (w * h) / (794 * 1123)
+      elE.textContent =
+        `${nb(w)} × ${nb(h)} unités monde — environ ${a4 < 0.1 ? a4.toFixed(2).replace('.', ',') : nb(a4)} page${a4 >= 2 ? 's' : ''} A4 ` +
+        `(une unité = un pixel de dessin au zoom 1 ; A4 à 96 ppp = 794 × 1123). ` +
+        `Calculé en ${ms.toFixed(1).replace('.', ',')} ms à l'ouverture de cet onglet.`
+    }
+  }
+
+  const elV = document.getElementById('info-version')
+  if (elV !== null) elV.textContent = `Version ${VERSION_BUILD}`
 }
 
 /**
@@ -502,8 +610,12 @@ function libelleRafale(): string {
  * n'importe quel autre popover. Ajouter une quatrième sortie propre à ce
  * panneau ferait un second écrivain pour un invariant qui n'en a qu'un.
  */
-export function installPrefs(): void {
+export function installPrefs(infosDoc?: InfosDoc): void {
   assurerCharge()
+  // Optionnel, et c'est délibéré : sans les crochets, l'onglet Information
+  // reste vide plutôt que de mentir. C'est le cas du mode banc, où `main.ts`
+  // peut installer le hub avant que le document existe.
+  if (infosDoc !== undefined) infos = infosDoc
 
   for (const v of VUES) {
     const onglet = document.getElementById(`hub-tab-${v}`)
@@ -707,6 +819,14 @@ export function installPrefs(): void {
     enregistrerPrefs()
   })
 
+  document
+    .getElementById('sortie-plein-ecran')
+    ?.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      setPleinEcran(false)
+    })
+
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
   const usine = document.getElementById('pref-usine') as HTMLButtonElement | null
@@ -835,4 +955,45 @@ export function prefsSelfTest(saboter = 0): {
 export function annonceCouleurActive(): boolean {
   assurerCharge()
   return valeurs.annonceCouleur === 'actif'
+}
+
+/**
+ * PLEIN ÉCRAN (T7) — « rien que l'œuvre et la main ».
+ *
+ * Un attribut, et rien d'autre : le masquage vit entièrement dans la feuille,
+ * en une règle STRUCTURELLE qui atteint tout enfant direct de `body` sauf la
+ * toile et l'indicateur de sortie. Le moteur ne sait même pas que ce mode
+ * existe — le canvas continue de dessiner, ce qui EST la fonctionnalité.
+ *
+ * L'état a son indicateur (le bandeau de coin, qui n'apparaît que là) et TROIS
+ * sorties : sa propre pression, `Échap`, et le raccourci qui l'a ouvert. Un
+ * mode qui masque toute l'interface sans dire comment en sortir serait
+ * indistinguable d'une application cassée.
+ */
+/**
+ * ⚠️ CE MODE NE SE PERSISTE PAS, ET C'EST VOULU.
+ *
+ * Il vit dans un attribut du document, jamais dans les préférences : un mode de
+ * VUE transitoire ne se garde pas d'une session à l'autre. Rouvrir l'application
+ * sur une interface entièrement masquée, sans se souvenir de l'avoir demandée,
+ * ressemble à une application cassée — et le seul indice serait un petit bandeau
+ * de coin qu'on n'a aucune raison de chercher. C'est la différence avec
+ * l'apparence et la main, qui sont des PRÉFÉRENCES et se persistent, elles.
+ */
+export function pleinEcranActif(): boolean {
+  return document.documentElement.dataset.pleinEcran === '1'
+}
+
+export function setPleinEcran(on: boolean): void {
+  if (on) document.documentElement.dataset.pleinEcran = '1'
+  else delete document.documentElement.dataset.pleinEcran
+}
+
+/** Rend VRAI si le mode était actif — l'appelant sait alors que sa touche a été
+ * consommée et qu'Échap ne doit pas, en plus, désélectionner. Même contrat que
+ * `closeAide`. */
+export function sortirPleinEcran(): boolean {
+  if (!pleinEcranActif()) return false
+  setPleinEcran(false)
+  return true
 }

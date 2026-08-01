@@ -3089,6 +3089,76 @@
           transition: none;
         }
       }
+
+      /**
+       * PLEIN ÉCRAN (vague 10, T7) — « rien que l'œuvre et la main ».
+       *
+       * La règle est STRUCTURELLE et non une liste : elle masque TOUT enfant
+       * direct de `body`, sauf ce que le CRITÈRE ci-dessous préserve. Une liste
+       * de ce qu'on masque aurait été juste le jour où on l'écrit et fausse au
+       * premier panneau ajouté — et fausse EN SILENCE, puisqu'un panneau oublié
+       * resterait visible par-dessus l'œuvre. Dériver de la structure, jamais
+       * réénumérer (leçon n°79).
+       *
+       * ————— LE CRITÈRE : SURVIT CE QUI PARLE POUR UN ÉTAT —————
+       *
+       * La première version ne gardait que la toile et la sortie, et elle
+       * retirait à l'application sa VOIX — l'ironie étant que son propre
+       * commentaire invoquait la règle UX pour justifier la pastille de sortie
+       * pendant qu'il rendait tout le reste muet. Trois familles survivent
+       * donc, et ce sont des familles, pas des cas :
+       *
+       *  1. LA SORTIE DU MODE (`#sortie-plein-ecran`) — sans elle, un état sans
+       *     issue.
+       *  2. LA VOIX DE L'APPLICATION (`#toast`) — tous les refus passent par
+       *     là. Muet, « Terminez le trait pour annuler » n'arrive jamais et un
+       *     échec devient indiscernable d'un succès (leçon n°64) ; pire, le
+       *     `role="status"` de la T6 sortait de l'arbre d'accessibilité, donc
+       *     l'accessibilité était annulée précisément là où l'utilisateur a le
+       *     moins de repères.
+       *  3. LES BARRES DE MODE — `#ajust-barre`, `#selection-bar`, plus les
+       *     indicateurs d'état persistant `#pastille-rot` (canevas tourné) et
+       *     `#xform-angle` (lecture d'angle). Un mode OUVERT qui perd son
+       *     indicateur, c'est le posé qui règle au lieu de dessiner sans que
+       *     rien ne le dise — la règle UX de Reda à la lettre. `#hint`, lui,
+       *     est masqué : il n'énonce aucun état, il rappelle des raccourcis.
+       *
+       * Conséquence de méthode : l'ordre des `Échap` redevient évident. Le
+       * premier ferme un ajustement qu'on VOIT, le second sort du plein écran.
+       *
+       * Le canvas continue de dessiner : on ne masque que le chrome, le moteur
+       * ne sait même pas que le mode existe.
+       *
+       * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
+       * doublement : il doit battre les `display` des panneaux ouverts.
+       */
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle) {
+        display: none !important;
+      }
+      /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
+         offrir sa sortie, sinon il est indistinguable d'une application cassée
+         (règle UX de Reda, et leçon n°64). Coin haut-gauche, comme Procreate. */
+      #sortie-plein-ecran {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        display: none;
+        z-index: 60;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: var(--charbon);
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--bord);
+        color: var(--texte-doux);
+        font: 0.6875rem -apple-system, sans-serif;
+      }
+      html[data-plein-ecran='1'] #sortie-plein-ecran {
+        display: block;
+      }
+      html[data-main='gauche'] #sortie-plein-ecran {
+        left: auto;
+        right: 8px;
+      }
     </style>
     <!-- ANTI-FLASH (vague 10, T3). Le seul script en tête du document, et il
          est ici pour une raison qu'aucun module ne peut satisfaire : l'attribut
@@ -3129,6 +3199,12 @@
   </head>
   <body>
     <div id="app"></div>
+    <!-- L'unique survivant du plein écran avec la toile. Bouton et non pastille
+         inerte : la sortie doit être atteignable à la souris autant qu'au
+         clavier. -->
+    <button id="sortie-plein-ecran" title="Quitter le plein écran (Échap ou ⇧F)">
+      ⤢ Plein écran — Échap pour sortir
+    </button>
     <div id="debug"></div>
     <!-- Icônes : dessins SVG ORIGINAUX (filaires, monochromes) dans le
          langage visuel Procreate — jamais d'assets copiés (règle n°1 du
@@ -3353,6 +3429,18 @@
           title="Réglages d’application — ils valent pour tous les documents"
         >
           Préférences
+        </button>
+        <!-- INFORMATION (T7) — l'onglet que la T1 avait différé, avec sa raison :
+             un onglet sans contenu est un état sans contenu. Il arrive avec ce
+             qu'il montre. -->
+        <button
+          id="hub-tab-info"
+          role="tab"
+          aria-selected="false"
+          aria-controls="hub-vue-info"
+          title="Ce que contient ce document — traits, calques, étendue, dates"
+        >
+          Information
         </button>
       </div>
       <div
@@ -3585,6 +3673,29 @@
           rechargement. Ce qui appartient à une brosse (pression, lissage,
           effilage) reste dans le Brush&nbsp;Studio ; ce qui appartient au dessin
           (fond, calques) reste dans le document.
+        </p>
+      </div>
+      <!-- INFORMATION (T7). Tout le contenu est CALCULÉ À L'OUVERTURE de
+           l'onglet, jamais par frame et jamais à l'ouverture du hub — qui
+           s'ouvre toujours sur Partager, donc ne paie rien (garantie de la T1).
+           Le coût et la date du calcul sont AFFICHÉS : un chiffre qui ne dit ni
+           quand ni comment il a été obtenu est invérifiable (leçon n°78). -->
+      <div class="hub-vue" id="hub-vue-info" role="tabpanel" aria-labelledby="hub-tab-info">
+        <div class="pop-titre">Ce document</div>
+        <p class="sel-rgl-note" id="info-doc"></p>
+        <div class="pop-titre">Contenu</div>
+        <p class="sel-rgl-note" id="info-contenu"></p>
+        <div class="pop-titre">Étendue de l’encre</div>
+        <p class="sel-rgl-note" id="info-etendue"></p>
+        <button id="info-copier" class="pop-action sobre" title="Copie ces chiffres dans le presse-papiers, pour les joindre à un rapport">
+          Copier le diagnostic
+        </button>
+        <hr class="exp-sep" />
+        <div class="pop-titre">À propos</div>
+        <p class="sel-rgl-note" id="info-version"></p>
+        <p class="sel-rgl-note">
+          <b>Encre Infinie</b> — canvas infini de dessin, 100 % local : rien de
+          ce que tu dessines ne quitte ce navigateur.
         </p>
       </div>
     </div>

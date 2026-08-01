@@ -1,4 +1,4 @@
-import { G_ANNULER, G_RETABLIR, G_VIDER, scrubActif, seuilTapMs, tapVers } from './gestes'
+import { G_ANNULER, G_PLEIN_ECRAN, G_RETABLIR, G_VIDER, scrubActif, seuilTapMs, tapVers } from './gestes'
 import type { Camera } from './camera'
 
 /**
@@ -30,6 +30,8 @@ export interface NavHooks {
   undo(): void
   /** tap bref à 3 doigts */
   redo(): void
+  /** Plein écran (T7) — bascule tout le chrome. Le canvas continue de dessiner. */
+  pleinEcran(): void
   /** SCRUB à 3 doigts (va-et-vient) = vider le calque actif. Le hook fait le
    * travail ET l'annonce : ce module ne connaît ni les calques ni le DOM. */
   scrubClear(): void
@@ -826,6 +828,7 @@ export function installNavigation(
         if (action === G_ANNULER) hooks.undo()
         else if (action === G_RETABLIR) hooks.redo()
         else if (action === G_VIDER) hooks.scrubClear()
+        else if (action === G_PLEIN_ECRAN) hooks.pleinEcran()
       }
       tapMax = 0
     }

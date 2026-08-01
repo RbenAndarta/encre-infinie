@@ -263,7 +263,14 @@ import {
   suffixePrediction,
 } from './predict'
 import { installAide, toggleAide } from './aide'
-import { installPrefs, prefsCourantes, prefsSelfTest } from './prefs'
+import {
+  installPrefs,
+  pleinEcranActif,
+  prefsCourantes,
+  prefsSelfTest,
+  setPleinEcran,
+  sortirPleinEcran,
+} from './prefs'
 import { apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
 import { gestesSelfTest, tapVers } from './gestes'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
@@ -3301,6 +3308,12 @@ function ajustGele(): boolean {
 }
 
 const nav = installNavigation(surface, camera, {
+  // PLEIN ÉCRAN (T7) : le geste ne connaît que l'intention, l'état vit dans
+  // `prefs.ts` avec sa règle de masquage. Bascule et non activation — le même
+  // geste ouvre et referme, comme le tap qui l'a déclenché.
+  pleinEcran: () => {
+    setPleinEcran(!pleinEcranActif())
+  },
   // `cutActive` en fait partie : `cutPts` est en px ÉCRAN et n'est converti en
   // monde qu'au RELÂCHÉ, avec l'état caméra de FIN. Une molette pendant la coupe
   // rendrait donc faux tous les points antérieurs — la lame trancherait le long
@@ -14863,7 +14876,31 @@ installAide()
  * de `main.ts` et n'ajoute donc aucune variable au couloir
  * `tools.install → clearSelection` (leçon n°11, trois récidives).
  */
-installPrefs()
+installPrefs({
+  /** Les DEUX comptes, séparés : « vivants » et « effacés » ne se confondent
+   * pas, et l'onglet le DIT (leçon n°78). Vérité DOCUMENT, jamais le champ de
+   * chunks (leçon n°48). */
+  traits: () => {
+    let vivants = 0
+    for (const s of strokes) if (!s.deleted) vivants++
+    return { vivants, effaces: strokes.length - vivants }
+  },
+  calques: () => {
+    const l = stack.layers()
+    return { calques: l.length, groupes: stack.groups.size }
+  },
+  /** L'étendue passe par le MÊME calcul que le cadre « Tout le dessin » de
+   * l'export : une seule vérité de bbox pour les deux panneaux. */
+  etendue: () => rectangleCadre('tout'),
+  // La galerie porte déjà nom et dates (`DocEntree`) ; quand elle est
+  // indisponible, on rend `null` et le panneau le DIT plutôt que d'inventer.
+  document: () => {
+    const g = galerieEtat()
+    if (!g.indexVivant || g.courant === null) return null
+    const d = g.docs.find((x) => x.id === g.courant)
+    return d === undefined ? null : { nom: d.nom, modifie: d.modifie }
+  },
+})
 
 /**
  * BRUSH STUDIO (tranche 4.3) — la maison des réglages de brosse, cf.
@@ -15274,7 +15311,13 @@ window.addEventListener('keydown', (e) => {
    * sauterait après coup, sans que rien ne le relie au `F` tapé avant.
    */
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) {
-    if (gestureActive()) toast('Terminez le geste pour cadrer')
+    // ⇧F = PLEIN ÉCRAN (T7), f = cadrer. La majuscule pour le mode, la minuscule
+    // pour le geste courant : le raccourci le plus fréquent garde la frappe la
+    // plus légère, et le mode le plus englobant demande un modificateur.
+    // Le juge n'a pas d'écran tactile — sans ce raccourci, le plein écran ne
+    // serait atteignable que par un geste qu'il ne peut pas produire.
+    if (e.shiftKey) setPleinEcran(!pleinEcranActif())
+    else if (gestureActive()) toast('Terminez le geste pour cadrer')
     else fitToInk()
   }
   /**
@@ -15360,6 +15403,11 @@ window.addEventListener('keydown', (e) => {
       toast('Ajustement de la référence terminé')
       return
     }
+    // PLEIN ÉCRAN (T7) — la sortie la plus attendue, donc tôt dans la chaîne :
+    // masquer toute l'interface est l'état le plus "intérieur" qu'Échap puisse
+    // avoir à défaire, et le rendre avant de toucher à la sélection évite qu'un
+    // seul Échap fasse deux choses.
+    if (sortirPleinEcran()) return
     if (closeQuick()) return
     // Les panneaux PLEINS ensuite : Échap referme ce qui flotte PAR-DESSUS
     // avant de toucher au document. Le registre (7.4) les tient tous — l'aide,
