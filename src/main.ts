@@ -276,6 +276,7 @@ import {
   ajustFinir,
   ajustNeutreSelfTest,
   ajustPasseEnCours,
+  ajustPlage,
   ajustRegler,
   ajustSaisir,
   ajustTick,
@@ -283,6 +284,7 @@ import {
   installAjust,
   ouvrirAjust,
   type AjustCible,
+  type AjustEffet,
 } from './ajust'
 import {
   ajustementActif,
@@ -15302,12 +15304,21 @@ window.addEventListener('keyup', (e) => {
    * avancer d'une unité. Sa contre-preuve est gratuite — un « Appliquer » la
    * fait bondir du nombre de traits de la cible. */
   ajust: () => ({ ...ajustEtat(), disque: persist.traitsEcrits }),
-  ajustOuvrir: (effet: 'hsb' = 'hsb') => {
+  ajustOuvrir: (effet: AjustEffet = 'hsb') => {
     ouvrirAjust(effet)
     return ajustEtat()
   },
-  ajustRegler: (r: { h?: number; s?: number; b?: number }) => {
+  /** Clefs GÉNÉRIQUES depuis la T2 : `{h, s, b}` pour HSB (la forme du banc T1,
+   * inchangée), `{rc_o, vm_m, bj_h, …}` pour Color Balance — axe puis plage. Une
+   * clef inconnue de l'effet ouvert est ignorée, jamais écrite. */
+  ajustRegler: (r: Record<string, number>) => {
     ajustRegler(r)
+    return ajustEtat()
+  },
+  /** Choisit la plage tonale visible (T2) : `'o'`, `'m'` ou `'h'`. Ce n'est pas
+   * un réglage — les neuf valeurs vivent toutes en même temps. */
+  ajustPlage: (p: string) => {
+    ajustPlage(p)
     return ajustEtat()
   },
   /** Mène la passe d'aperçu à son terme sans attendre les frames — le banc

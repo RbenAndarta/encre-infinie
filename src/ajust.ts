@@ -2,11 +2,20 @@ import { hsvToRgb, rgbToHsv } from './palette'
 import { togglePopover } from './tools'
 
 /**
- * VAGUE 9, TRANCHE 1 — LA COQUILLE NON DESTRUCTIVE + HSB.
+ * VAGUE 9 — LE MENU AJUSTEMENTS ET SES EFFETS DE COULEUR.
  *
- * Le menu Ajustements (`docs/vague9-tranches.md` §2.1) et le premier effet qui
- * le traverse. Tout ce qui est ici est réutilisé par T2→T4 : le mode nommé, le
- * geste de réglage, la passe budgétée, la sortie honnête.
+ * T1 (coquille non destructive + HSB), puis T2 (Color Balance + Inverser). Le
+ * menu (`docs/vague9-tranches.md` §2.1) et les effets qui le traversent : le
+ * mode nommé, le geste de réglage, la passe budgétée, la sortie honnête.
+ *
+ * CE QUE LA T2 A CHANGÉ DANS LA COQUILLE, et pourquoi c'est le contraire d'un
+ * cas particulier : un effet DÉCLARE ses canaux et ses plages (`AJUST_DEFS`), et
+ * tout le reste s'y règle — la barre bâtit ses onglets, le glissement lit les
+ * bornes du canal actif, la lecture nomme les unités, l'auto-test balaie les
+ * effets. Color Balance a neuf canaux répartis en trois plages tonales,
+ * Inverser n'en a AUCUN (ni rail, ni « Réinitialiser », et un posé qui ne
+ * dessine toujours pas) : deux formes que la T1 n'aurait pas pu porter, et
+ * aucune ligne de `if (effet === …)` pour les distinguer.
  *
  * CE MODULE NE CONNAÎT PAS LE DOCUMENT. Il tient un réglage, une cible figée et
  * deux curseurs ; c'est `main.ts` (l'hôte) qui sait ce qu'est un trait, un
@@ -20,14 +29,18 @@ import { togglePopover } from './tools'
  *
  * LES TROIS PROMESSES DE LA TRANCHE, et où elles sont tenues :
  *
- * 1. **Le neutre est un COURT-CIRCUIT** (leçon n°76) — `ajusterRgb`, première
- *    ligne. Réglages à zéro : aucune conversion TSV, aucune quantification,
- *    l'entier d'entrée ressort tel quel. C'est ce qui rend « ouvrir, ne rien
- *    toucher, ressortir » bit-identique par CONSTRUCTION, et non par mesure.
- * 2. **Rien ne s'engage en silence** (arbitrage 3) — `fermer(false)` remet le
- *    réglage au neutre et repasse sur TOUTE la cible : les couleurs de base
- *    reviennent au bit, sans opération inverse rejouée (doctrine du re-swap de
- *    la 3E). Échap, « Annuler » et la fermeture du mode passent par là.
+ * 1. **Le neutre est un COURT-CIRCUIT** (leçon n°76) — première ligne de chaque
+ *    algèbre. Réglages à zéro : aucune conversion TSV, aucune pondération
+ *    tonale, aucune quantification, l'entier d'entrée ressort tel quel. C'est ce
+ *    qui rend « ouvrir, ne rien toucher, ressortir » bit-identique par
+ *    CONSTRUCTION, et non par mesure.
+ * 2. **Rien ne s'engage en silence** (arbitrage 3) — `fermerAjust(false)` lève
+ *    le court-circuit d'IDENTITÉ (`identite`) et repasse sur TOUTE la cible :
+ *    les couleurs de base reviennent au bit, sans opération inverse rejouée
+ *    (doctrine du re-swap de la 3E). Porté par la coquille et non par le neutre
+ *    d'un effet, parce qu'**Inverser n'a pas de neutre** : ouvrir Inverser,
+ *    c'est déjà demander l'inversion. Échap, « Annuler » et la fermeture du
+ *    mode passent tous par là.
  * 3. **L'aperçu ne touche ni les tuiles ni la persistance** (arbitrage 5) — il
  *    n'appelle QUE `hote.peindre`, dont c'est tout le contrat ; les tuiles, le
  *    disque, la vignette et l'historique n'existent que dans `hote.engager`.
@@ -44,42 +57,70 @@ import { togglePopover } from './tools'
  * couleurs de base.
  */
 
-export type AjustCanal = 'h' | 's' | 'b'
-
 /**
- * Les effets de la moitié « corrections ». UN seul est livré ; la table existe
- * parce que T2→T4 s'y ajoutent sans toucher à la coquille — et parce qu'un mode
- * doit être NOMMÉ à l'écran par la même donnée qui l'a ouvert, jamais par un
- * libellé recopié dans le HTML (leçon n°79 : une liste tenue à la main est un
- * oubli en attente).
+ * Le réglage : une valeur par CANAL, indexée par la clef du canal. Un `Record`
+ * et non trois champs nommés depuis la T2 — les effets n'ont ni le même nombre
+ * de canaux ni les mêmes noms (HSB en a 3, Color Balance 9, Inverser 0), et
+ * trois champs auraient fait de chaque effet nouveau un cas particulier dans la
+ * coquille. La forme `{h, s, b}` du banc T1 reste valide telle quelle.
  */
-export const AJUST_EFFETS = {
-  hsb: 'Teinte, saturation, luminosité',
-} as const
-export type AjustEffet = keyof typeof AJUST_EFFETS
+export type Reglage = Record<string, number>
 
-/** Le réglage HSB : un décalage de teinte en DEGRÉS, deux poussées en POURCENTS
- * signés. Zéro sur les trois = neutre, et le neutre ne calcule rien. */
-export interface Reglage {
-  h: number
-  s: number
-  b: number
+/** Lecture d'un canal : absent = 0. La seule porte de lecture du réglage, pour
+ * qu'un canal jamais touché ne se distingue pas d'un canal remis à zéro. */
+function lire(r: Reglage, clef: string): number {
+  return r[clef] ?? 0
 }
 
 /**
- * Bornes et unités des trois canaux — l'unité fait partie de la grandeur
- * (leçon n°78 : un chiffre affiché sans ses hypothèses est invérifiable). La
- * teinte est en degrés parce que c'est ce qu'elle EST (une rotation sur la
- * roue) ; la saturation et la luminosité sont en pourcents SIGNÉS, où le signe
- * dit vers quel bout on pousse.
+ * UN CANAL d'un effet : ce qu'il vaut, comment il s'appelle, dans quelle unité.
+ * L'unité fait partie de la grandeur (leçon n°78 : un chiffre affiché sans ses
+ * hypothèses est invérifiable).
+ *
+ * `plage` (Color Balance) range le canal dans une PLAGE TONALE : les canaux
+ * d'une même plage s'affichent ensemble, le sélecteur choisit laquelle. Absent =
+ * le canal est visible quelle que soit la plage, ce qui est le cas de HSB.
  */
-export const AJUST_CANAUX: Record<AjustCanal, { nom: string; min: number; max: number; unite: string }> = {
-  h: { nom: 'Teinte', min: -180, max: 180, unite: '°' },
-  s: { nom: 'Saturation', min: -100, max: 100, unite: ' %' },
-  b: { nom: 'Luminosité', min: -100, max: 100, unite: ' %' },
+export interface AjustCanalDef {
+  clef: string
+  nom: string
+  min: number
+  max: number
+  unite: string
+  titre: string
+  plage?: string
 }
 
-const NEUTRE: Reglage = { h: 0, s: 0, b: 0 }
+/** Une PLAGE TONALE — un onglet de plus au-dessus des canaux. */
+export interface AjustPlageDef {
+  clef: string
+  nom: string
+  titre: string
+}
+
+/**
+ * UN EFFET DE LA MOITIÉ « CORRECTIONS ».
+ *
+ * Tout ce que la coquille a besoin de savoir tient ici : son nom à l'écran, ses
+ * canaux (zéro pour Inverser — la barre s'adapte, elle ne fait pas de cas
+ * particulier), ses plages, sa porte de neutre et son algèbre. Ajouter T3/T4,
+ * c'est ajouter une entrée à `AJUST_EFFETS` ; la barre, le glissement, la passe
+ * budgétée, l'op d'historique et les portes de banc suivent sans une ligne.
+ *
+ * `neutre` est SÉPARÉ de `couleur` bien que `couleur` porte déjà sa propre
+ * porte en tête : la coquille a besoin de la question « ce réglage change-t-il
+ * quelque chose ? » sans avoir une couleur sous la main (pour l'engagement à
+ * vide, pour la lecture). Deux expressions du même fait, donc — et c'est le
+ * genre de doublon que la leçon n°66 punit. Elles sont écrites l'une SOUS
+ * l'autre, dans le même objet, et l'auto-test les compare sur tout le domaine.
+ */
+interface AjustDef {
+  nom: string
+  canaux: AjustCanalDef[]
+  plages: AjustPlageDef[]
+  neutre(r: Reglage): boolean
+  couleur(rgb: number, r: Reglage): number
+}
 
 /**
  * Luminance Rec. 709 sur des composantes 0-255 — la GRANDEUR VERS LAQUELLE une
@@ -134,15 +175,26 @@ function vers(c: number, cible: number, t: number): number {
  *    (mesuré : `ff3b30` à +40 % rendait `ff3b30`). Une réponse imperceptible est
  *    inexistante pour la main (leçon n°18).
  */
+/** Le neutre de HSB, écrit UNE fois : la porte en tête de `ajusterRgb` et le
+ * `neutre` de la déclaration sont le MÊME appel. Ils étaient deux expressions
+ * jumelles, ce que la leçon n°66 punit — et une sonde qui les compare vaut moins
+ * qu'une écriture qui rend la divergence impossible. */
+function hsbNeutre(r: Reglage): boolean {
+  return lire(r, 'h') === 0 && lire(r, 's') === 0 && lire(r, 'b') === 0
+}
+
 export function ajusterRgb(rgb: number, r: Reglage): number {
-  if (r.h === 0 && r.s === 0 && r.b === 0) return rgb
+  if (hsbNeutre(r)) return rgb
+  const h = lire(r, 'h')
+  const s = lire(r, 's')
+  const b = lire(r, 'b')
   let rr = (rgb >> 16) & 255
   let gg = (rgb >> 8) & 255
   let bb = rgb & 255
-  if (r.h !== 0) {
+  if (h !== 0) {
     const hsv = rgbToHsv(rr, gg, bb)
     // La roue BOUCLE : un décalage sort du domaine par les deux bouts.
-    const o = hsvToRgb((((hsv[0] + r.h) % 360) + 360) % 360, hsv[1], hsv[2])
+    const o = hsvToRgb((((hsv[0] + h) % 360) + 360) % 360, hsv[1], hsv[2])
     rr = o[0]
     gg = o[1]
     bb = o[2]
@@ -150,9 +202,9 @@ export function ajusterRgb(rgb: number, r: Reglage): number {
   // Un gris PUR n'a pas de teinte : la saturer inventerait la teinte 0 (du
   // rouge) à partir de rien. Les quasi-gris, eux, en ont une — faible, mais
   // réelle : ils montent normalement.
-  if (r.s !== 0 && !(r.s > 0 && rr === gg && gg === bb)) {
-    const t = Math.abs(r.s) / 100
-    if (r.s < 0) {
+  if (s !== 0 && !(s > 0 && rr === gg && gg === bb)) {
+    const t = Math.abs(s) / 100
+    if (s < 0) {
       const l = luma(rr, gg, bb)
       rr = vers(rr, l, t)
       gg = vers(gg, l, t)
@@ -165,14 +217,182 @@ export function ajusterRgb(rgb: number, r: Reglage): number {
       bb = vers(bb, pur[2]!, t)
     }
   }
-  if (r.b !== 0) {
-    const t = Math.abs(r.b) / 100
-    const cible = r.b > 0 ? 255 : 0
+  if (b !== 0) {
+    const t = Math.abs(b) / 100
+    const cible = b > 0 ? 255 : 0
     rr = vers(rr, cible, t)
     gg = vers(gg, cible, t)
     bb = vers(bb, cible, t)
   }
   return (rr << 16) | (gg << 8) | bb
+}
+
+// ═══════════════ T2 — Color Balance ═══════════════
+
+/** Les trois plages tonales, dans l'ordre du handbook. */
+const PLAGES: AjustPlageDef[] = [
+  { clef: 'o', nom: 'Ombres', titre: 'Agit surtout sur les encres SOMBRES' },
+  { clef: 'm', nom: 'Tons moyens', titre: 'Agit surtout sur les encres de clarté moyenne' },
+  { clef: 'h', nom: 'Hautes lumières', titre: 'Agit surtout sur les encres CLAIRES' },
+]
+
+/** Les trois axes appariés, dans l'ordre du handbook. Chaque axe agit sur UN
+ * canal RVB : ajouter du cyan, c'est retirer du rouge — ce sont deux façons de
+ * dire la même chose, et c'est ce qui rend le curseur monotone d'un bout à
+ * l'autre au lieu d'avoir un point mort au milieu. */
+const AXES: Array<{ clef: string; nom: string; canal: 0 | 1 | 2 }> = [
+  { clef: 'rc', nom: 'Rouge ↔ Cyan', canal: 0 },
+  { clef: 'vm', nom: 'Vert ↔ Magenta', canal: 1 },
+  { clef: 'bj', nom: 'Bleu ↔ Jaune', canal: 2 },
+]
+
+/**
+ * POIDS d'une plage tonale pour une luminance donnée — la pièce où se joue la
+ * divergence §2.2 du plan, et elle mérite d'être lue avant d'être jugée.
+ *
+ * `l01` est la luminance Rec. 709 du TRAIT, ramenée dans [0, 1]. Les trois poids
+ * forment une **partition de l'unité** : ils somment exactement à 1 pour toute
+ * luminance (sous 0,5 : `(1−2l) + 2l + 0` ; au-dessus : `0 + (2−2l) + (2l−1)`).
+ * C'est la propriété qui compte, parce qu'elle garantit qu'un même réglage posé
+ * sur les TROIS plages agit uniformément — donc qu'on ne peut pas fabriquer un
+ * trou tonal en réglant les trois pareil.
+ *
+ * ⚠️ LA DIVERGENCE, écrite ici parce que c'est ici qu'elle naît : chez
+ * Procreate, ce poids se calcule par PIXEL ; chez nous par TRAIT, qui n'a
+ * qu'une couleur donc qu'une luminance. Un trait sombre est traité comme un
+ * tout, y compris là où il croise du clair. C'est plus grossier, et c'est
+ * exactement ce que veut dire « une couleur par trait » — à juger à l'usage,
+ * pas à cacher (dossier de vague, arbitrage annoncé).
+ */
+function poidsPlage(clef: string, l01: number): number {
+  if (clef === 'o') return l01 >= 0.5 ? 0 : 1 - 2 * l01
+  if (clef === 'h') return l01 <= 0.5 ? 0 : 2 * l01 - 1
+  return l01 < 0.5 ? 2 * l01 : 2 - 2 * l01
+}
+
+/**
+ * COLOR BALANCE sur UNE couleur d'encre.
+ *
+ * NEUTRE EN TÊTE, comme partout (leçon n°76) : les neuf réglages à zéro rendent
+ * l'entier d'entrée, sans lire la luminance ni pondérer quoi que ce soit. Et le
+ * neutre est indépendant de la PLAGE choisie — le sélecteur ne fait que dire
+ * quels trois curseurs sont sous la main, il n'est pas un réglage.
+ *
+ * L'algèbre est celle de la T1, `vers()`, pour la même raison : un axe pousse
+ * son canal RVB vers 255 (côté primaire) ou vers 0 (côté complémentaire), donc
+ * la course est monotone, les deux extrêmes sont exactement atteignables, et
+ * rien n'écrête. Une addition brute `c + t·255` aurait saturé bien avant le bout
+ * du curseur, c'est-à-dire un curseur mort sur sa fin de course.
+ *
+ * La somme pondérée des trois plages reste dans [−1, 1] : les poids somment à 1
+ * et chaque valeur est bornée à ±1. Aucun écrêtage à prévoir, donc, et c'est
+ * démontré plutôt que constaté.
+ */
+export function equilibrerRgb(rgb: number, r: Reglage): number {
+  if (balanceNeutre(r)) return rgb
+  const c = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255]
+  // La luminance se lit sur la couleur D'ORIGINE, une fois, avant toute
+  // poussée : la pondérer par un canal déjà déplacé ferait dépendre le résultat
+  // de l'ordre des trois axes.
+  const l01 = luma(c[0]!, c[1]!, c[2]!) / 255
+  for (const axe of AXES) {
+    let t = 0
+    for (const p of PLAGES) {
+      const v = lire(r, `${axe.clef}_${p.clef}`)
+      if (v !== 0) t += (v / 100) * poidsPlage(p.clef, l01)
+    }
+    if (t === 0) continue
+    c[axe.canal] = vers(c[axe.canal]!, t > 0 ? 255 : 0, Math.abs(t))
+  }
+  return (c[0]! << 16) | (c[1]! << 8) | c[2]!
+}
+
+function balanceNeutre(r: Reglage): boolean {
+  for (const axe of AXES) {
+    for (const p of PLAGES) {
+      if (lire(r, `${axe.clef}_${p.clef}`) !== 0) return false
+    }
+  }
+  return true
+}
+
+// ═══════════════ T2 — Inverser ═══════════════
+
+/**
+ * INVERSER : `255 − c` par canal, soit un XOR sur les 24 bits.
+ *
+ * Le premier effet SANS réglage, et il n'a donc PAS de neutre : `neutre` rend
+ * toujours faux, et c'est exact — ouvrir Inverser, c'est déjà demander quelque
+ * chose. Ce n'est pas une exception à la leçon n°76 mais son autre face : le
+ * court-circuit d'identité de la coquille (`identite`) ne dépend PAS du neutre
+ * d'un effet, si bien qu'annuler une inversion rend les couleurs de base au bit
+ * exactement comme annuler un HSB à zéro.
+ *
+ * L'involution est exacte (`0xffffff ^ (0xffffff ^ x) === x`) : appliquer deux
+ * fois rend le document au bit, sans passer par l'historique.
+ */
+export function inverserRgb(rgb: number): number {
+  return 0xffffff ^ rgb
+}
+
+/**
+ * LES EFFETS. Ajouter T3/T4 se fait ICI et nulle part ailleurs : la barre, le
+ * glissement, la passe, l'historique et les portes de banc s'y branchent seuls.
+ */
+const AJUST_DEFS = {
+  hsb: {
+    nom: 'Teinte, saturation, luminosité',
+    canaux: [
+      { clef: 'h', nom: 'Teinte', min: -180, max: 180, unite: '°', titre: 'Décalage de teinte, en degrés sur la roue (−180 à +180)' },
+      { clef: 's', nom: 'Saturation', min: -100, max: 100, unite: ' %', titre: 'Vers le gris de même clarté (négatif) ou vers la couleur pure (positif)' },
+      { clef: 'b', nom: 'Luminosité', min: -100, max: 100, unite: ' %', titre: 'Vers le noir (négatif) ou vers le blanc (positif)' },
+    ],
+    plages: [],
+    neutre: hsbNeutre,
+    couleur: ajusterRgb,
+  },
+  balance: {
+    nom: 'Balance des couleurs',
+    // NEUF canaux, trois visibles à la fois — c'est le modèle de Procreate et
+    // de Photoshop : chaque plage tonale garde SES trois valeurs. Un jeu unique
+    // de trois curseurs que le sélecteur réinterpréterait aurait perdu le
+    // réglage de la plage qu'on quitte, en silence.
+    canaux: PLAGES.flatMap((p) =>
+      AXES.map((a) => ({
+        clef: `${a.clef}_${p.clef}`,
+        nom: a.nom,
+        min: -100,
+        max: 100,
+        unite: ' %',
+        titre: `${a.nom} — ${p.titre.toLowerCase()}`,
+        plage: p.clef,
+      })),
+    ),
+    plages: PLAGES,
+    neutre: balanceNeutre,
+    couleur: equilibrerRgb,
+  },
+  invert: {
+    nom: 'Inverser',
+    canaux: [],
+    plages: [],
+    // Pas de neutre : ouvrir Inverser, c'est déjà demander l'inversion.
+    neutre: () => false,
+    couleur: (rgb: number) => inverserRgb(rgb),
+  },
+} as const satisfies Record<string, AjustDef>
+
+export type AjustEffet = keyof typeof AJUST_DEFS
+
+/** Les noms d'effet, pour le menu et le banc. */
+export const AJUST_EFFETS: Record<AjustEffet, string> = {
+  hsb: AJUST_DEFS.hsb.nom,
+  balance: AJUST_DEFS.balance.nom,
+  invert: AJUST_DEFS.invert.nom,
+}
+
+function def(): AjustDef {
+  return AJUST_DEFS[effet]
 }
 
 /**
@@ -193,8 +413,12 @@ export function ajusterRgb(rgb: number, r: Reglage): number {
  *    curseur mort sur un sixième de son domaine et une désaturation qui délave,
  *    rien d'autre ne les aurait dits avant la main de Reda.
  *
+ * DEUX SABOTAGES, parce qu'il y a deux instruments à qualifier (leçon n°75).
+ * `saboter = 2` déclare TOUT réglage neutre : `desaccords` doit alors exploser
+ * (mesuré : 0 sain contre **84 984** saboté — la sonde sépare).
+ *
  * `saboter = 1` retire le court-circuit du neutre et le fait passer par la
- * machinerie — le temps 1 de la leçon n°75, celui qui qualifie l'instrument.
+ * machinerie — même intention, sur l'autre sonde.
  * ⚠️ IL REND 0 : mesuré, l'aller-retour TSV de la maison est bit-exact sur ce
  * domaine (c'est ce que `colorRoundTripSelfTest` garantit par ailleurs). Le
  * court-circuit ne SAUVE donc pas le bit aujourd'hui ; il garantit qu'aucune
@@ -206,8 +430,54 @@ export function ajusterRgb(rgb: number, r: Reglage): number {
 export function ajustNeutreSelfTest(saboter = 0): {
   total: number
   neutre: { echecs: number; premiers: Array<{ entree: string; rendu: string }> }
-  morts: { h: number; s: number; b: number }
+  morts: Record<string, number>
+  /** Somme des poids des trois plages, écart max à 1 sur tout le domaine de
+   * luminance (T2). C'est la propriété qui fait de la pondération tonale une
+   * PARTITION : si elle dérive, régler les trois plages pareil creuserait un
+   * trou tonal au lieu d'agir uniformément. */
+  partition: number
+  /** L'involution d'Inverser : appliquer deux fois doit rendre l'entier. GARDE
+   * ANTI-RÉÉCRITURE assumée — elle est vraie par construction d'un XOR, et son
+   * rôle est de crier si quelqu'un remplace un jour l'algèbre par autre chose.
+   * Idem pour `morts.invert`. */
+  involution: number
+  /**
+   * L'IMPLICATION `neutre(r) ⇒ ∀rgb, couleur(rgb, r) === rgb`, mesurée sur des
+   * réglages NON triviaux : clefs inconnues (le vrai risque d'un `Record`),
+   * zéros explicites, mélanges de clefs d'un autre effet, et réglages actifs
+   * (pour lesquels l'implication est vide mais l'algèbre s'exécute).
+   *
+   * Ce qu'elle NE mesure pas, et c'est volontaire : la réciproque. Un réglage
+   * non neutre peut parfaitement laisser une couleur donnée inchangée — c'est
+   * `morts` qui garde ce côté-là, et seulement hors des immobilités légitimes.
+   *
+   * (Première écriture : une comparaison sur le seul réglage VIDE. Elle était
+   * vraie des deux côtés quel que soit le code, donc elle ne mesurait rien —
+   * leçon n°75, une vérification qui reste vraie quand le défaut est là n'est
+   * pas une vérification. Relevée par la relecture adverse.)
+   */
+  desaccords: number
 } {
+  /** Réglages d'épreuve pour l'implication ci-dessus. Les clefs inconnues sont
+   * là parce qu'un `Record` ouvert est précisément ce qui peut faire mentir un
+   * `neutre` : `{inconnu: 100}` DOIT être déclaré neutre et rendre l'identité. */
+  const epreuves: Reglage[] = [
+    {},
+    { inconnu: 100 },
+    { h: 0, s: 0, b: 0 },
+    { h: 0, s: 0, b: 0, inconnu: -50 },
+    { rc_o: 0, vm_m: 0, bj_h: 0 },
+    // Clefs d'un AUTRE effet : neutres pour celui qu'on interroge, donc
+    // identité attendue (c'est la garde de `reglerUn` vue depuis l'algèbre).
+    { rc_o: 100, vm_m: -100 },
+    { h: 40, s: -20 },
+    { h: 180 },
+    { s: 100 },
+    { b: -100 },
+    { rc_o: 100 },
+    { bj_h: -100 },
+    { rc_o: 100, rc_m: 100, rc_h: 100 },
+  ]
   const hex = (v: number): string => '#' + v.toString(16).padStart(6, '0')
   const cas: number[] = []
   for (let r = 0; r < 256; r += 17) {
@@ -218,7 +488,9 @@ export function ajustNeutreSelfTest(saboter = 0): {
   for (let v = 0; v < 256; v++) cas.push((v << 16) | (v << 8) | v)
   let echecs = 0
   const premiers: Array<{ entree: string; rendu: string }> = []
-  const morts = { h: 0, s: 0, b: 0 }
+  const morts: Record<string, number> = { h: 0, s: 0, b: 0, rc: 0, vm: 0, bj: 0, invert: 0 }
+  let involution = 0
+  let desaccords = 0
   for (const c of cas) {
     // Le sabotage n'invente pas un défaut : il fait EXACTEMENT ce que ferait un
     // neutre écrit comme un calcul plutôt que comme une porte.
@@ -229,28 +501,73 @@ export function ajustNeutreSelfTest(saboter = 0): {
             const o = hsvToRgb((((hsv[0] + 0) % 360) + 360) % 360, hsv[1], hsv[2])
             return (o[0] << 16) | (o[1] << 8) | o[2]
           })()
-        : ajusterRgb(c, NEUTRE)
-    if (rendu !== c) {
-      echecs++
-      if (premiers.length < 8) premiers.push({ entree: hex(c), rendu: hex(rendu) })
+        : ajusterRgb(c, {})
+    // LE NEUTRE DES DEUX EFFETS RÉGLABLES, sur le même domaine : un effet de
+    // plus, une ligne de plus, jamais un second auto-test (leçon n°79).
+    const rendus = [rendu, equilibrerRgb(c, {})]
+    for (const x of rendus) {
+      if (x !== c) {
+        echecs++
+        if (premiers.length < 8) premiers.push({ entree: hex(c), rendu: hex(x) })
+      }
     }
     // Les immobilités LÉGITIMES sont exclues, sans quoi la vérification
     // crierait sur ce qu'elle approuve (leçon n°75 par l'autre bout : une
     // sonde qui compte des cas conformes ne sépare plus rien). Un gris n'a ni
     // teinte à tourner ni saturation à monter ; une couleur déjà pure (canal
     // minimal à 0) est au bout de sa saturation ; le blanc est au bout de sa
-    // clarté.
+    // clarté ; un canal déjà à 255 ne monte plus.
     const cr = (c >> 16) & 255
     const cg = (c >> 8) & 255
     const cb = c & 255
     const gris = cr === cg && cg === cb
     const pur = Math.min(cr, cg, cb) === 0
     const blanc = cr === 255 && cg === 255 && cb === 255
-    if (!gris && ajusterRgb(c, { h: 120, s: 0, b: 0 }) === c) morts.h++
-    if (!gris && !pur && ajusterRgb(c, { h: 0, s: 100, b: 0 }) === c) morts.s++
-    if (!blanc && ajusterRgb(c, { h: 0, s: 0, b: 100 }) === c) morts.b++
+    if (!gris && ajusterRgb(c, { h: 120 }) === c) morts.h!++
+    if (!gris && !pur && ajusterRgb(c, { s: 100 }) === c) morts.s!++
+    if (!blanc && ajusterRgb(c, { b: 100 }) === c) morts.b!++
+    // Color Balance : le réglage extrême est posé sur les TROIS plages à la
+    // fois, sinon on compterait comme « mort » ce qui est simplement hors de la
+    // plage tonale du trait — et cette immobilité-là est la FONCTION même du
+    // sélecteur, pas un défaut.
+    const composantes = [cr, cg, cb]
+    for (let i = 0; i < AXES.length; i++) {
+      const a = AXES[i]!
+      const plein: Reglage = { [`${a.clef}_o`]: 100, [`${a.clef}_m`]: 100, [`${a.clef}_h`]: 100 }
+      if (composantes[a.canal]! !== 255 && equilibrerRgb(c, plein) === c) morts[a.clef]!++
+    }
+    if (inverserRgb(inverserRgb(c)) !== c) involution++
+    if (inverserRgb(c) === c) morts.invert!++
+    // L'IMPLICATION, sur tous les effets × tous les réglages d'épreuve : ce qui
+    // est déclaré neutre doit rendre l'entier d'entrée. L'algèbre est exécutée
+    // dans les deux cas — un réglage actif ne peut donc pas jeter en silence.
+    for (const d of Object.values(AJUST_DEFS) as AjustDef[]) {
+      for (const r of epreuves) {
+        // `saboter = 2` déclare TOUT neutre : la sonde doit alors crier sur
+        // chaque réglage actif. C'est le temps 1 de la leçon n°75 — sans lui,
+        // « 0 désaccord » ne dirait pas si l'instrument regarde le bon endroit.
+        const dit = saboter === 2 ? true : d.neutre(r)
+        if (dit && d.couleur(c, r) !== c) desaccords++
+      }
+    }
   }
-  return { total: cas.length, neutre: { echecs, premiers }, morts }
+  // La partition de l'unité, sur 1 001 luminances : la propriété se DÉMONTRE
+  // par morceaux (deux droites de chaque côté de 0,5) mais un balayage la garde
+  // contre un futur poids ajouté sans son complément.
+  let partition = 0
+  for (let i = 0; i <= 1000; i++) {
+    const l = i / 1000
+    const somme = PLAGES.reduce((s, p) => s + poidsPlage(p.clef, l), 0)
+    partition = Math.max(partition, Math.abs(somme - 1))
+  }
+  return {
+    total: cas.length,
+    neutre: { echecs, premiers },
+    morts,
+    partition: +partition.toExponential(2),
+    involution,
+    desaccords,
+  }
 }
 
 // ═══════════════ la cible et l'hôte ═══════════════
@@ -331,17 +648,30 @@ let cible: AjustCible | null = null
 /** MUTÉ EN PLACE, jamais remplacé : le glissement l'écrit à chaque
  * `pointermove` et le dossier promet qu'un réglage n'alloue rien. Les deux
  * sorties publiques (`ajustReglage`, `ajustEtat`) en rendent des copies, donc
- * personne d'autre ne peut l'écrire. */
-const reglage: Reglage = { h: 0, s: 0, b: 0 }
-let canal: AjustCanal = 'h'
+ * personne d'autre ne peut l'écrire. Ses clefs sont posées à l'ouverture depuis
+ * les canaux de l'effet — jamais à la main. */
+const reglage: Reglage = {}
+/** L'effet ouvert. Lu par `def()`, qui est la seule porte vers son algèbre. */
+let effet: AjustEffet = 'hsb'
+/** Le canal que le GLISSEMENT règle, et la plage tonale visible (T2). `''`
+ * quand l'effet n'a pas de canal (Inverser) : la barre s'adapte, elle ne fait
+ * pas de cas particulier. */
+let canal = ''
+let plage = ''
 /**
- * « Aperçu » MAINTENU = la comparaison avant/après de Procreate : tant que le
- * bouton est tenu, la cible reprend ses couleurs de base. Ce n'est pas un
- * second chemin — le réglage effectif passe au neutre, et toute la passe se
- * rejoue telle quelle. Un aperçu qui aurait son propre code de rendu serait une
- * seconde vérité (leçon n°66).
+ * COURT-CIRCUIT D'IDENTITÉ : tant qu'il est levé, la cible reprend ses couleurs
+ * de BASE, quel que soit l'effet et quel que soit son réglage.
+ *
+ * Deux usages, un seul mécanisme. (a) « Aperçu » MAINTENU — la comparaison
+ * avant/après de Procreate. (b) La SORTIE sans engagement. La T1 faisait (b) en
+ * remettant le réglage à zéro et en s'appuyant sur le neutre de l'effet ; ça ne
+ * pouvait pas survivre à la T2, où **Inverser n'a pas de neutre** (ouvrir
+ * Inverser, c'est déjà demander l'inversion). Le court-circuit est donc porté
+ * par la coquille et non par l'algèbre : annuler une inversion rend les
+ * couleurs de base au bit exactement comme annuler un HSB à zéro, et le
+ * prochain effet sans neutre héritera de la même garantie sans y penser.
  */
-let compare = false
+let identite = false
 
 /**
  * LA PASSE BUDGÉTÉE (mur n°1 du plan). Recolorer 100 000 traits en un tick
@@ -376,6 +706,10 @@ let lectureSale = false
 
 /** Geste de réglage en cours (un seul porteur — leçons n°70/71). */
 let geste: { pid: number; fin: () => void } | null = null
+/** Maintien d'« Aperçu » en cours. Rangé comme le glissement, et pour la même
+ * raison : `fermerAjust` doit pouvoir éteindre TOUT ce que le mode a allumé,
+ * sans quoi un Échap sous le doigt laisse des écouteurs `window` derrière lui. */
+let maintien: { fin: () => void } | null = null
 
 /** Instrumentation du banc : ce que la passe a coûté et ce qu'il lui reste. */
 let passeDernierMs = 0
@@ -387,6 +721,10 @@ let lectureEl: HTMLElement | null = null
 let jaugeEl: HTMLElement | null = null
 let porteeEl: HTMLElement | null = null
 let nomEl: HTMLElement | null = null
+let canauxEl: HTMLElement | null = null
+let plagesEl: HTMLElement | null = null
+let railEl: HTMLElement | null = null
+let reinitEl: HTMLElement | null = null
 
 export function ajustActif(): boolean {
   return actif
@@ -398,9 +736,10 @@ export function ajustReglage(): Reglage {
 }
 
 function couleurDe(base: number): number {
+  if (identite) return base
   const memoise = memo.get(base)
   if (memoise !== undefined) return memoise
-  const out = ajusterRgb(base, compare ? NEUTRE : reglage)
+  const out = def().couleur(base, reglage)
   memo.set(base, out)
   return out
 }
@@ -531,11 +870,24 @@ function restant(): number {
 
 // ═══════════════ entrée, sortie, réglage ═══════════════
 
+/** Les canaux VISIBLES : ceux de la plage courante, plus ceux qui n'ont pas de
+ * plage. Une seule dérivation, lue par la barre, par le rail et par la lecture —
+ * trois filtres séparés auraient fini par ne plus montrer la même chose. */
+function canauxVisibles(): AjustCanalDef[] {
+  return def().canaux.filter((c) => c.plage === undefined || c.plage === plage)
+}
+
+function canalDef(clef: string): AjustCanalDef | null {
+  return def().canaux.find((c) => c.clef === clef) ?? null
+}
+
 /**
- * Ouvre le mode. Un seul effet pour l'instant ; le paramètre existe pour que
- * T2→T4 s'y branchent sans toucher à la coquille.
+ * Ouvre le mode sur un effet. Toute la coquille se règle sur la DÉCLARATION de
+ * l'effet (`AJUST_DEFS`) : ses canaux, ses plages, son nom. Un effet sans canal
+ * (Inverser) ouvre une barre sans rail ni « Réinitialiser » — pas un cas
+ * particulier, juste une liste vide qui traverse le même code.
  */
-export function ouvrirAjust(effet: AjustEffet = 'hsb'): void {
+export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   if (hote === null || actif) return
   const refus = hote.refusDOuverture()
   if (refus !== null) {
@@ -547,11 +899,16 @@ export function ouvrirAjust(effet: AjustEffet = 'hsb'): void {
   // indiscernable d'un outil cassé).
   if (c === null) return
   cible = c
-  reglage.h = 0
-  reglage.s = 0
-  reglage.b = 0
-  canal = 'h'
-  compare = false
+  effet = quoi
+  // Les clefs du réglage sont posées DEPUIS les canaux de l'effet, et les
+  // anciennes retirées : un réglage qui garderait les clefs de l'effet
+  // précédent ferait mentir `neutre` et l'auto-test (leçon n°79 — dériver de la
+  // structure, jamais réénumérer).
+  for (const k of Object.keys(reglage)) delete reglage[k]
+  for (const cd of def().canaux) reglage[cd.clef] = 0
+  plage = def().plages[0]?.clef ?? ''
+  canal = canauxVisibles()[0]?.clef ?? ''
+  identite = false
   peints = new Uint8Array(c.ids.length)
   // Les tampons de lot ne portent qu'un LOT, pas la cible entière : 16 Ko au
   // lieu de 800 Ko sur 100 000 traits, et c'est tout ce qu'un tour de boucle
@@ -565,7 +922,8 @@ export function ouvrirAjust(effet: AjustEffet = 'hsb'): void {
   generation()
   togglePopover(null)
   barreEl?.classList.add('ouvert')
-  if (nomEl !== null) nomEl.textContent = AJUST_EFFETS[effet]
+  if (nomEl !== null) nomEl.textContent = def().nom
+  batirOnglets()
   if (porteeEl !== null) {
     const v = c.verrouilles
     porteeEl.textContent =
@@ -578,9 +936,9 @@ export function ouvrirAjust(effet: AjustEffet = 'hsb'): void {
 
 /**
  * Ferme le mode. `engager` : la couleur devient celle du document, avec son pas
- * d'annulation. Sinon on RESTAURE — réglage au neutre, passe menée à son terme,
- * donc les couleurs de base au bit (le neutre étant un court-circuit, chaque
- * trait reçoit exactement l'entier qu'il avait à l'entrée).
+ * d'annulation. Sinon on RESTAURE — court-circuit d'identité levé, passe menée à
+ * son terme, donc les couleurs de base au bit, sans dépendre du neutre de
+ * l'effet (Inverser n'en a pas).
  *
  * Rend VRAI si le mode était ouvert : Échap sait alors que sa touche a été
  * consommée et n'ira pas toucher au document derrière.
@@ -590,23 +948,25 @@ export function fermerAjust(engager = false): boolean {
   const c = cible
   if (engager) {
     const apres = new Uint32Array(c.ids.length)
-    for (let i = 0; i < c.ids.length; i++) apres[i] = ajusterRgb(c.base[i]!, reglage)
+    const d = def()
+    for (let i = 0; i < c.ids.length; i++) apres[i] = d.couleur(c.base[i]!, reglage)
     hote?.engager(c, apres)
   } else {
-    reglage.h = 0
-    reglage.s = 0
-    reglage.b = 0
-    compare = false
+    identite = true
     generation()
     passe(Infinity)
   }
   hote?.ferme(c, engager)
   actif = false
   cible = null
-  // Le mode peut se refermer EN PLEIN GLISSEMENT (Échap d'une autre main) : le
-  // geste démonte ses propres écouteurs, sinon ils survivraient au mode qui les
-  // a fait naître (motif de `region.ts`).
+  // Le mode peut se refermer EN PLEIN GESTE (Échap d'une autre main) : chacun
+  // démonte ses propres écouteurs, sinon ils survivraient au mode qui les a fait
+  // naître (motif de `region.ts`). LES DEUX, pas seulement le glissement — le
+  // maintien d'« Aperçu » en est un aussi, et il vit sur `window` comme lui.
+  // APRÈS `actif = false` : les deux `fin` s'en servent pour ne pas toucher à
+  // l'état d'un mode qui n'existe plus.
   geste?.fin()
+  maintien?.fin()
   peints = new Uint8Array(0)
   lotIds = new Uint32Array(0)
   lotRgb = new Uint32Array(0)
@@ -623,29 +983,77 @@ export function fermerAjust(engager = false): boolean {
  * valeur a bougé (l'arrondi à l'unité fait que la plupart des mouvements de
  * quelques pixels ne changent rien).
  */
-function reglerUn(c: AjustCanal, v: number): boolean {
-  const n = borner(c, v)
-  if (n === reglage[c]) return false
-  reglage[c] = n
+function reglerUn(clef: string, v: number): boolean {
+  const k = canalDef(clef)
+  // Un canal inconnu de l'effet courant est IGNORÉ, pas écrit : sans ça, le
+  // banc pourrait poser une clef `h` sur Color Balance et fabriquer un réglage
+  // que `neutre` ne sait pas lire — un état dont aucune sortie ne se relève.
+  if (k === null) return false
+  const n = Number.isFinite(v) ? Math.max(k.min, Math.min(k.max, Math.round(v))) : 0
+  if (n === reglage[clef]) return false
+  reglage[clef] = n
   return true
 }
 
 /** Écrit un réglage — porte des boutons et du banc. Le glissement passe par
  * `reglerUn` directement (zéro allocation) ; les deux finissent sur le même
- * mutateur, donc il n'existe qu'une façon de régler. */
-export function ajustRegler(r: Partial<Reglage>): void {
+ * mutateur, donc il n'existe qu'une façon de régler. Les clefs sont GÉNÉRIQUES
+ * depuis la T2 : `{h, s, b}` pour HSB, `{rc_o, vm_m, …}` pour Color Balance —
+ * la forme du banc T1 reste valide telle quelle. */
+export function ajustRegler(r: Reglage): void {
   if (!actif) return
   let change = false
-  if (r.h !== undefined && reglerUn('h', r.h)) change = true
-  if (r.s !== undefined && reglerUn('s', r.s)) change = true
-  if (r.b !== undefined && reglerUn('b', r.b)) change = true
+  for (const clef of Object.keys(r)) {
+    if (reglerUn(clef, r[clef]!)) change = true
+  }
   if (change) generation()
 }
 
-function borner(c: AjustCanal, v: number): number {
-  const k = AJUST_CANAUX[c]
-  if (!Number.isFinite(v)) return 0
-  return Math.max(k.min, Math.min(k.max, Math.round(v)))
+/**
+ * REMET TOUS LES CANAUX DE L'EFFET À ZÉRO — les NEUF de Color Balance, pas les
+ * trois de la plage visible.
+ *
+ * Deux raisons, et la seconde est la vraie. C'est la parité Procreate ; mais
+ * surtout, « Réinitialiser » veut dire « retour au neutre de l'effet », ce qui
+ * est la même notion que le court-circuit d'identité de la coquille. Une remise
+ * à zéro partielle laisserait des valeurs actives dans une plage qu'on ne
+ * regarde pas : un état à moitié caché, que le bouton prétendrait avoir effacé.
+ *
+ * DÉRIVÉ de la déclaration de l'effet, jamais réénuméré : la version d'origine
+ * écrivait `{h, s, b}` à la main et ne faisait donc **rigoureusement rien** sur
+ * Color Balance — les trois clefs y sont inconnues, et la garde de `reglerUn`
+ * les ignorait en silence. Un bouton affiché qui n'agit pas, dans la tranche
+ * même qui cite la leçon n°79.
+ */
+function reinitialiser(): void {
+  if (!actif) return
+  let change = false
+  for (const c of def().canaux) {
+    if (reglerUn(c.clef, 0)) change = true
+  }
+  if (change) generation()
+  majLecture()
+}
+
+/**
+ * Choisit la PLAGE TONALE visible (T2). Ce n'est PAS un réglage : les neuf
+ * valeurs de Color Balance vivent toutes en même temps, la plage dit seulement
+ * lesquelles sont sous la main. Changer de plage ne repeint donc rien — d'où
+ * l'absence de `generation()` ici, et la lecture qui se contente de suivre.
+ */
+export function ajustPlage(clef: string): void {
+  if (!actif || plage === clef) return
+  if (!def().plages.some((p) => p.clef === clef)) return
+  // LE DOIGT POSÉ REND LA MAIN D'ABORD, à sa valeur courante (jumeau du
+  // correctif « second pointeur » de la T1, sur l'autre porte). Un glissement
+  // est lié au canal qu'il a saisi : le laisser vivre pendant qu'on change de
+  // plage ferait écrire un canal DEVENU INVISIBLE — en T1 on voyait au moins
+  // l'ancien canal bouger dans la lecture, ici la plage cache le témoin.
+  geste?.fin()
+  plage = clef
+  canal = canauxVisibles()[0]?.clef ?? ''
+  batirOnglets()
+  majLecture()
 }
 
 /** Mène la passe à son terme (sortie du mode, banc). Rend ce qu'elle a coûté. */
@@ -659,18 +1067,27 @@ export function ajustFinir(): { traits: number; ms: number } {
 /** État complet — la porte du banc. Les mêmes grandeurs que la barre affiche. */
 export function ajustEtat(): {
   actif: boolean
-  canal: AjustCanal
+  effet: AjustEffet
+  canal: string
+  plage: string
   reglage: Reglage
   compare: boolean
+  neutre: boolean
   cible: { layerId: number; nom: string; traits: number; verrouilles: number } | null
   restant: number
   passe: { dernierMs: number; pireMs: number; traits: number }
 } {
   return {
     actif,
+    effet,
     canal,
+    plage,
     reglage: { ...reglage },
-    compare,
+    // `compare` garde son nom de la T1 (le banc le lit) : c'est le court-circuit
+    // d'identité, dont le maintien d'« Aperçu » est l'un des deux usages.
+    compare: identite,
+    // Ce réglage change-t-il quelque chose ? Faux pour Inverser, toujours.
+    neutre: def().neutre(reglage),
     cible:
       cible === null
         ? null
@@ -706,11 +1123,16 @@ export function ajustCibleIds(): Uint32Array | null {
 export function ajustSaisir(e: PointerEvent): boolean {
   if (!actif) return false
   if (geste !== null) return true // un second doigt ne vole pas le geste
+  const k = canalDef(canal)
+  // Un effet SANS canal (Inverser) n'a rien à régler : le posé est quand même
+  // AVALÉ — il ne doit surtout pas dessiner par-dessus l'aperçu — mais il
+  // n'ouvre aucun geste. C'est ce `return true` qui tient la promesse « en mode
+  // ajustement, le posé ne dessine pas » pour les effets sans curseur.
+  if (k === null) return true
   const pid = e.pointerId
   const x0 = e.clientX
-  const depart = reglage[canal]
   const canalDuGeste = canal
-  const k = AJUST_CANAUX[canalDuGeste]
+  const depart = lire(reglage, canalDuGeste)
   // COURSE : la largeur de la fenêtre balaie la PLAGE ENTIÈRE du canal. Les
   // deux membres sont en px ÉCRAN ; le quotient est sans dimension, et c'est lui
   // seul qui multiplie une amplitude exprimée dans l'unité du canal.
@@ -765,17 +1187,85 @@ function majBouton(): void {
 }
 
 function majLecture(): void {
-  if (lectureEl === null || jaugeEl === null) return
-  const parts: string[] = []
-  for (const c of ['h', 's', 'b'] as AjustCanal[]) {
-    const k = AJUST_CANAUX[c]
-    const v = reglage[c]
-    const txt = `${k.nom} ${v > 0 ? '+' : ''}${v}${k.unite}`
-    parts.push(c === canal ? `▸ ${txt}` : txt)
+  if (lectureEl === null || jaugeEl === null || railEl === null || reinitEl === null) return
+  const visibles = canauxVisibles()
+  // RAIL ET « RÉINITIALISER » suivent la présence de canaux, ils ne sont pas
+  // cachés par un test d'effet : un rail sans canal à montrer et un bouton qui
+  // ne remet rien à zéro seraient deux contrôles muets (règle UX de Reda).
+  const aDesCanaux = visibles.length > 0
+  railEl.style.display = aDesCanaux ? '' : 'none'
+  reinitEl.style.display = aDesCanaux ? '' : 'none'
+  if (!aDesCanaux) {
+    // Inverser : il n'y a rien à lire, il y a quelque chose à DÉCIDER.
+    lectureEl.textContent = identite
+      ? 'Inversé — aperçu : AVANT (relâche pour revoir le résultat)'
+      : 'Inversé — Appliquer pour écrire ces couleurs, Annuler pour les rendre'
+    return
   }
-  lectureEl.textContent = compare ? `${parts.join('   ')}   — aperçu : AVANT` : parts.join('   ')
-  const k = AJUST_CANAUX[canal]
-  jaugeEl.style.left = `${((reglage[canal] - k.min) / (k.max - k.min)) * 100}%`
+  const parts: string[] = []
+  for (const k of visibles) {
+    const v = lire(reglage, k.clef)
+    const txt = `${k.nom} ${v > 0 ? '+' : ''}${v}${k.unite}`
+    parts.push(k.clef === canal ? `▸ ${txt}` : txt)
+  }
+  lectureEl.textContent = identite ? `${parts.join('   ')}   — aperçu : AVANT` : parts.join('   ')
+  const k = canalDef(canal)
+  if (k !== null) {
+    jaugeEl.style.left = `${((lire(reglage, canal) - k.min) / (k.max - k.min)) * 100}%`
+  }
+}
+
+/**
+ * (Re)construit les deux rangées d'onglets DEPUIS la déclaration de l'effet —
+ * les canaux visibles, et les plages tonales s'il y en a. Le DOM est refait à
+ * l'ouverture et au changement de plage, deux gestes d'interface : jamais par
+ * frame, jamais pendant un glissement.
+ *
+ * Construit plutôt qu'écrit en dur dans le HTML parce que le nombre d'onglets
+ * dépend de l'effet (3 pour HSB, 3 sur 9 pour Color Balance, 0 pour Inverser).
+ * Trois jeux de boutons figés dans la page auraient été trois listes à tenir
+ * d'accord avec `AJUST_DEFS` (leçon n°79).
+ */
+function batirOnglets(): void {
+  if (canauxEl === null || plagesEl === null) return
+  const d = def()
+  plagesEl.textContent = ''
+  plagesEl.style.display = d.plages.length > 0 ? '' : 'none'
+  for (const p of d.plages) {
+    const b = document.createElement('button')
+    b.className = p.clef === plage ? 'sobre actif' : 'sobre'
+    b.textContent = p.nom
+    b.title = p.titre
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      ajustPlage(p.clef)
+    })
+    plagesEl.appendChild(b)
+  }
+  const visibles = canauxVisibles()
+  canauxEl.textContent = ''
+  canauxEl.style.display = visibles.length > 0 ? '' : 'none'
+  for (const k of visibles) {
+    const b = document.createElement('button')
+    b.className = k.clef === canal ? 'sobre actif' : 'sobre'
+    b.textContent = k.nom
+    b.title = k.titre
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      // Même règle qu'au changement de plage : le doigt posé rend la main à sa
+      // valeur courante avant que l'onglet ne bascule. `canalDuGeste` est bien
+      // figé côté glissement, mais un geste qui continue d'écrire un canal que
+      // la barre ne montre plus est un état sans témoin.
+      geste?.fin()
+      canal = k.clef
+      for (const autre of canauxEl!.children) autre.classList.remove('actif')
+      b.classList.add('actif')
+      majLecture()
+    })
+    canauxEl.appendChild(b)
+  }
 }
 
 /**
@@ -798,7 +1288,14 @@ export function installAjust(h: AjustHote): void {
   jaugeEl = document.getElementById('ajust-jauge')
   porteeEl = document.getElementById('ajust-portee')
   nomEl = document.getElementById('ajust-nom')
-  if (barreEl === null || lectureEl === null || jaugeEl === null || porteeEl === null || nomEl === null) {
+  canauxEl = document.getElementById('ajust-canaux')
+  plagesEl = document.getElementById('ajust-plages')
+  railEl = document.getElementById('ajust-rail')
+  reinitEl = document.getElementById('ajust-reinit')
+  if (
+    barreEl === null || lectureEl === null || jaugeEl === null || porteeEl === null ||
+    nomEl === null || canauxEl === null || plagesEl === null || railEl === null || reinitEl === null
+  ) {
     console.warn('[encre] Ajustements : coquille absente du DOM')
     return
   }
@@ -820,51 +1317,63 @@ export function installAjust(h: AjustHote): void {
     if (actif) hote?.toast('Ajustement en cours — Appliquer, Annuler ou Échap')
     else togglePopover('ajust')
   })
-  bouton('ajust-hsb', () => ouvrirAjust('hsb'))
-  for (const c of ['h', 's', 'b'] as AjustCanal[]) {
-    bouton(`ajust-canal-${c}`, () => {
-      canal = c
-      for (const autre of ['h', 's', 'b'] as AjustCanal[]) {
-        document.getElementById(`ajust-canal-${autre}`)?.classList.toggle('actif', autre === c)
-      }
-      majLecture()
-    })
+  // Les entrées du menu : une par effet, dérivées de `AJUST_DEFS` et non
+  // réénumérées ici — un effet ajouté à la table câble son bouton tout seul,
+  // pourvu que le HTML porte l'id qui va avec (leçon n°79).
+  for (const clef of Object.keys(AJUST_EFFETS) as AjustEffet[]) {
+    bouton(`ajust-${clef}`, () => ouvrirAjust(clef))
   }
-  // « Aperçu » se TIENT (comparaison avant/après de Procreate) : il rend les
-  // couleurs de base tant que le doigt est dessus, et le réglage au relâché.
+  /**
+   * « Aperçu » se TIENT (comparaison avant/après de Procreate) : il rend les
+   * couleurs de base tant que le doigt est dessus, et le réglage au relâché.
+   *
+   * Son `fin` est rangé dans `maintien`, exactement comme le glissement range le
+   * sien dans `geste` : `fermerAjust` éteint les DEUX. Sans cette poignée, un
+   * Échap pendant le maintien laissait trois écouteurs `window` vivants jusqu'au
+   * relâché — et rouvrir un ajustement avant de relâcher faisait basculer
+   * `identite` sous le mode NEUF, donc une repeinte complète de sa cible pour un
+   * bouton qui n'existait plus. Un état de geste se démonte au point de sortie
+   * de ce qui l'a fait naître (leçon n°49).
+   */
   const apercuEl = document.getElementById('ajust-apercu')
   apercuEl?.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()
-    if (!actif) return
-    compare = true
+    if (!actif || maintien !== null) return
+    identite = true
     apercuEl.classList.add('actif')
     generation()
-    // FILTRÉ PAR LE PORTEUR, comme le glissement dix lignes plus haut : sans ce
-    // filtre, le relâché d'un doigt étranger — l'autre main sur le canvas, un
-    // stylet approché — rendrait le réglage alors que le bouton est toujours
-    // tenu. C'est la leçon n°71 prise à l'envers, et l'asymétrie entre les deux
-    // gestes du même module était le vrai signal.
+    // FILTRÉ PAR LE PORTEUR, comme le glissement : sans ce filtre, le relâché
+    // d'un doigt étranger — l'autre main sur le canvas, un stylet approché —
+    // rendrait le réglage alors que le bouton est toujours tenu. C'est la leçon
+    // n°71 prise à l'envers, et l'asymétrie entre les deux gestes du même module
+    // était le vrai signal.
     const pid = ev.pointerId
     const fin = (): void => {
-      compare = false
       apercuEl.classList.remove('actif')
-      generation()
       window.removeEventListener('pointerup', relacher)
       window.removeEventListener('pointercancel', relacher)
       window.removeEventListener('blur', fin)
+      maintien = null
+      // La comparaison ne se lève QUE si le mode qui l'a demandée vit encore :
+      // appelé depuis `fermerAjust`, `identite` porte la RESTAURATION, et la
+      // baisser ici rendrait les couleurs d'aperçu au lieu des couleurs de base.
+      if (!actif) return
+      identite = false
+      generation()
     }
     const relacher = (e2: PointerEvent): void => {
       if (e2.pointerId !== pid) return
       fin()
     }
+    maintien = { fin }
     window.addEventListener('pointerup', relacher)
     window.addEventListener('pointercancel', relacher)
     // `blur` SANS filtre : plus aucun événement de pointeur n'arrivera, il n'y a
     // personne à filtrer (leçon n°71).
     window.addEventListener('blur', fin)
   })
-  bouton('ajust-reinit', () => ajustRegler({ h: 0, s: 0, b: 0 }))
+  bouton('ajust-reinit', reinitialiser)
   bouton('ajust-appliquer', () => fermerAjust(true))
   bouton('ajust-annuler', () => {
     if (fermerAjust(false)) hote?.toast('Ajustement annulé — les couleurs sont revenues')

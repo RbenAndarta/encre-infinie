@@ -358,3 +358,212 @@ Les portes sont exposées et passent **par les mêmes fonctions que l'interface*
   **Piste pour plus tard** : donner au chemin mesh une texture blanche PARTAGÉE
   et poser la couleur en `tint`, ce qui supprime le cache. À trancher avec une
   mesure, hors de cette tranche.
+
+## Tranche 9.2 — Balance des couleurs + Inverser
+
+**Ce qui est livré** : deux entrées de plus dans la moitié « corrections » du
+menu. **Balance des couleurs** — trois axes appariés *Rouge ↔ Cyan*,
+*Vert ↔ Magenta*, *Bleu ↔ Jaune*, chacun réglable séparément dans **trois plages
+tonales** (Ombres / Tons moyens / Hautes lumières), soit neuf valeurs qui vivent
+en même temps, trois sous la main à la fois. **Inverser** — la couleur de chaque
+trait retournée, et c'est le premier effet **sans curseur** : la barre s'ouvre
+avec l'aperçu déjà inversé, sans rail ni « Réinitialiser », et dit ce qu'il reste
+à décider.
+
+Tout le reste est celui de la 9.1, sans une ligne de plus : la passe budgétée,
+la sortie qui rend les couleurs de base au bit, l'op `recolor` et son undo par
+re-swap, les refus nommés, les réparations de sortie (disque, tuiles, vignette).
+
+### Les gestes à jouer
+
+1. **Le neutre, encore.** Ouvre « Balance des couleurs », ne touche à rien,
+   ressors : le document est intact et ⌘Z n'a rien à annuler. Change de plage
+   tonale sans rien régler, ressors : pareil (choisir une plage n'est pas un
+   réglage).
+2. **Un axe, une plage.** Sur un dessin qui contient du sombre ET du clair, pose
+   *Bleu ↔ Jaune* à **+100 dans « Ombres »**. Seules tes encres sombres virent au
+   bleu ; les claires ne bougent pas. Recommence dans **« Hautes lumières »** :
+   c'est l'inverse. **C'est le geste qui montre la divergence** — voir ci-dessous.
+3. **La partition, à l'œil.** Pose le même +100 sur les **trois** plages à la
+   fois : *toutes* tes encres reçoivent la même poussée, quelle que soit leur
+   clarté. Si une encre restait en arrière, la pondération serait trouée.
+4. **Les neuf valeurs vivent ensemble.** Règle quelque chose dans « Ombres »,
+   passe à « Tons moyens », règle autre chose, reviens à « Ombres » : ta première
+   valeur est toujours là, et l'aperçu porte bien les deux.
+4bis. **« Réinitialiser » remet LES NEUF à zéro**, pas seulement les trois que tu
+   as sous les yeux. Vérifie-le : règle dans deux plages, réinitialise, refais le
+   tour des trois plages — tout doit être à 0, et le dessin revenu à son état
+   d'avant l'ajustement.
+4ter. **Change d'onglet SANS lever le doigt.** Commence un glissement sur le
+   canvas, et de l'autre main tape un autre canal ou une autre plage : le
+   glissement doit **s'arrêter net à sa valeur**, et l'onglet basculer proprement.
+   Jamais un doigt qui continue d'écrire un curseur qu'on ne voit plus.
+5. **Inverser.** Ouvre-le : l'aperçu est **immédiat** — il n'y a rien à régler,
+   donc pas de rail et pas de « Réinitialiser ». La barre dit ce qui reste à
+   faire. Maintiens « Aperçu » : tu revois l'avant. **Échap** : tout revient.
+6. **Inverser deux fois.** Applique, rouvre, applique encore : tu dois retrouver
+   tes couleurs exactes. Puis **⌘Z ⌘Z** : idem, dans l'autre sens.
+7. **Un posé pendant Inverser** ne dessine pas (il n'y a rien à régler non plus :
+   il ne se passe simplement rien, et la barre est là pour dire pourquoi).
+8. **Tous les gardes de la 9.1 valent pour ces deux effets** : rejoue les gestes
+   9 à 15 de la tranche précédente (⌘Z refusé, calque verrouillé/masqué/vide,
+   trait verrouillé épargné, rechargement, point à cheval, Galerie/import, scrub
+   à trois doigts, bloc de texte, pincement) avec « Balance » et « Inverser » —
+   ils passent par exactement le même code.
+
+### Les arbitrages que j'ai pris seul
+
+1. **La pondération tonale se décide sur la luminance du TRAIT**, pas du pixel —
+   c'est la divergence annoncée au §2.2 du plan, et voici ce qu'elle donne, mesuré
+   (réglage *Bleu +100*, luminance Rec. 709 ramenée dans [0, 1]) :
+
+   | encre | luminance | Ombres | Tons moyens | Hautes lumières | les trois |
+   |---|---|---|---|---|---|
+   | `#1c1c1e` | 0,110 | `#1c1ccd` | `#1c1c50` | *inchangée* | `#1c1cff` |
+   | `#8a6d3b` | 0,437 | `#8a6d54` | `#8a6de6` | *inchangée* | `#8a6dff` |
+   | `#e8d9b0` | 0,852 | *inchangée* | `#e8d9c7` | `#e8d9e8` | `#e8d9ff` |
+
+   Un trait sombre est traité **comme un tout**, y compris là où il croise du
+   clair : chez Procreate, un même trait pourrait recevoir la poussée « ombres »
+   d'un côté et « hautes lumières » de l'autre. Chez nous, une couleur = une
+   luminance = un poids. **À juger à l'usage** — c'est plus grossier, et c'est
+   exactement ce que veut dire « une couleur par trait ».
+2. **Neuf valeurs, pas trois réinterprétées.** Chaque plage garde ses propres
+   réglages (le modèle de Procreate et de Photoshop). Trois curseurs que le
+   sélecteur relirait auraient perdu, en silence, le réglage de la plage qu'on
+   quitte.
+3. **Un axe agit sur UN canal RVB.** Ajouter du cyan, c'est retirer du rouge : ce
+   sont deux façons de dire la même chose. D'où un curseur monotone d'un bout à
+   l'autre, sans point mort au milieu.
+4. **Inverser n'a pas de neutre**, et ça a demandé un changement de coquille : la
+   sortie sans engagement ne remet plus « le réglage à zéro », elle lève un
+   **court-circuit d'identité** porté par la coquille. Annuler une inversion rend
+   donc les couleurs de base au bit exactement comme annuler un HSB à zéro — et
+   le prochain effet sans neutre héritera de la garantie sans y penser.
+5. **Inverser s'ouvre en mode, pas en un tap.** Procreate engagerait ; l'arbitrage
+   3 de la vague dit que rien ne s'engage en silence, et une inversion de
+   100 000 traits est irréparable au ressenti même si elle est annulable.
+6. **« Réinitialiser » remet les NEUF valeurs à zéro**, pas les trois de la plage
+   visible. C'est la parité Procreate, mais la vraie raison est ailleurs :
+   « Réinitialiser » veut dire « retour au neutre de l'effet », qui est la même
+   notion que le court-circuit d'identité de la coquille. Une remise partielle
+   laisserait des valeurs actives dans une plage qu'on ne regarde pas — un état à
+   moitié caché que le bouton prétendrait avoir effacé.
+7. **Changer d'onglet termine le glissement en cours** (à sa valeur, sans retour
+   en arrière). Même arbitrage que le pincement de la 9.1 : un demi-état vaut
+   moins qu'un arrêt net, et un geste qui écrit un curseur devenu invisible n'a
+   plus de témoin.
+
+### Ce que les auto-tests mesurent (banc navigateur non joué de mon côté)
+
+`__encre.ajustNeutre()` couvre désormais les trois effets. Mesuré sur le cube RVB
+à pas de 17 + les 256 gris purs, **4 352 couleurs** :
+
+- **neutre** : 0 échec (HSB *et* Balance rendent l'entier d'entrée à réglage vide) ;
+- **canaux morts** : **0** sur les six canaux réglables, hors immobilités
+  légitimes ;
+- **partition de l'unité** : écart max à 1 sur 1 001 luminances = **0** (exact,
+  pas « négligeable ») ;
+- **involution d'Inverser** : 0 écart sur les 4 352 couleurs (garde
+  anti-réécriture : vraie par construction d'un XOR, elle est là pour crier si
+  quelqu'un remplace l'algèbre) ;
+- **implication `neutre(r) ⇒ identité`** : 0 sur 13 réglages d'épreuve × 3 effets
+  × 4 352 couleurs — dont des clefs INCONNUES (`{inconnu: 100}`) et des clefs
+  d'un autre effet, qui sont le vrai risque d'un réglage en `Record` ouvert.
+  **Sa contre-preuve est câblée** : `__encre.ajustNeutre(2)` déclare tout neutre
+  et la sonde crie — **84 984** désaccords contre 0. La première écriture de
+  cette sonde ne comparait que sur le réglage VIDE : elle était vraie des deux
+  côtés quel que soit le code, donc elle ne mesurait rien (leçon n°75, relevée
+  par la relecture adverse).
+
+**La contre-preuve qui qualifie l'instrument** (leçon n°75), sur le même domaine
+— la Color Balance **additive** (`c + t × 255`, celle qu'on écrit
+spontanément) : sur 13 056 paires (couleur, canal), **6 531 ont une seconde
+moitié de course entièrement morte** du côté positif et **6 528** du côté
+négatif, soit **50 %** — l'écrêtage mange la fin du curseur dès que le canal est
+un peu haut. Avec l'algèbre retenue (`vers`, la même qu'en 9.1) : **774**, et ce
+sont exactement les paires dont le canal vaut déjà 255, c'est-à-dire les
+immobilités qu'on veut.
+
+### Le banc, JOUÉ — les chiffres (2026-08-01)
+
+Tous les points de la liste ci-dessous tenus (Playwright headless,
+`banc-ajust-t2.mjs` au scratchpad de session) :
+
+- **Balance, neutre aller-retour au bit** (empreinte identique après
+  +100 → 0 → annuler), et le réglage réel la fait bouger.
+- **L'algèbre validée AU TRAIT, contre le tableau de cette section** :
+  `#1c1c1e` + Bleu +100 sur Ombres → **`#1c1ccd` exactement** ; ⌘Z rend
+  `#1c1c1e`.
+- **Inverser** : l'aperçu est DÉJÀ inversé à l'ouverture (`#e3e3e1` sur
+  l'encre d'usine), l'involution tient À TRAVERS LE PIPELINE COMPLET
+  (inverser-appliquer deux fois = empreinte de départ au bit), et deux ⌘Z
+  remontent les deux états exactement.
+- **Changer de plage ne déclenche aucune génération** (compteur de passe
+  immobile, restant nul).
+- **La preuve AU RENDU (leçon n°83)** : sur Balance, rail et onglets de
+  plage visibles ; sur Inverser, rail et « Réinitialiser » ABSENTS du rendu
+  (offsetParent nul) — la règle « zéro canal = pas de rail » prouvée au DOM,
+  pas à la classe.
+- **Auto-tests étendus** : 0 échec de neutre (HSB ET Balance), 0 canal mort
+  sur les 7, partition exacte, involution exacte, 0 désaccord
+  neutre()/couleur().
+- **À 100 000 traits (Balance, pondération comprise)** : aperçu convergé en
+  5 tranches, pire tick complet **3,3 ms** (< 8,33) ; engagement **53,3 ms**
+  (< 100 — la pondération coûte ~4× le HSB, dans la cible) ; undo
+  **6,8 ms**, bit-exact.
+- Zéro erreur de page ; trio neutre 3 modes re-vérifié au commit.
+- **Les correctifs de la garde, prouvés au geste réel** : le bouton
+  « Réinitialiser » DU DOM, sur Balance réglée dans DEUX plages → les
+  **9 clefs à zéro** et l'empreinte de base retrouvée en mode ouvert (avant
+  le correctif, les clefs HSB écrites à la main y étaient ignorées en
+  silence — leçon n°79, dans la tranche qui la cite) ; un glissement en
+  cours (rc_o à 25) + bascule d'onglet de plage + deux moves → la valeur
+  reste **figée à 25**, le geste est mort proprement.
+
+Portes : `__encre.ajustOuvrir('balance' | 'invert')`, `__encre.ajustPlage('o' |
+'m' | 'h')`, `__encre.ajustRegler({ rc_o, vm_m, bj_h, … })` — clefs `axe_plage`.
+La forme T1 `{h, s, b}` reste valide sur `'hsb'`.
+
+1. **Neutre bit-identique** pour `balance` (empreinte avant/après, contre-preuve
+   par un vrai réglage) — et pour `invert`, la garantie N'EST PAS le neutre mais
+   le **court-circuit d'identité** : ouvrir, annuler, empreinte identique.
+2. **Involution au document** : `invert` appliqué deux fois → empreinte égale à
+   celle du départ ; et ⌘Z ⌘Z aussi.
+3. **La pondération, au pixel** : trois traits de luminance connue, réglage
+   « Ombres » seul, comparer les trois couleurs rendues au tableau ci-dessus.
+4. **Les neuf valeurs indépendantes** : régler dans deux plages, lire
+   `__encre.ajust().reglage` — les deux clefs doivent y être, et l'engagement
+   doit porter les deux.
+5. **Les mêmes points 3, 4, 6 et 8 de la 9.1** (mur n°1 à 100 000 traits,
+   `disque` immobile pendant l'aperçu, `?legacy=1`, sorties forcées) rejoués sur
+   `balance` — c'est le même code, mais c'est le genre d'affirmation que la
+   leçon n°62 punit quand on la généralise sans la mesurer.
+6. **La barre sans curseur** : ouvrir `invert` et vérifier au rendu que le rail
+   et « Réinitialiser » sont bien absents (leçon n°83 — l'état d'un indicateur se
+   prouve au rendu, pas par la présence d'une classe).
+
+### Réserves connues
+
+- **Tenir « Aperçu » d'une main et taper « Appliquer » de l'autre** engage le
+  VRAI réglage pendant que l'écran montre l'AVANT (l'engagement repeint
+  aussitôt sur la couleur appliquée). Sémantique voulue — Aperçu est une
+  comparaison visuelle, pas un état d'engagement — mais c'est le seul endroit
+  où ce qui est à l'écran à l'instant du tap n'est pas ce qui s'écrit
+  (observation de la garde, versée telle quelle).
+- **Homonymie de clefs `'h'`** : teinte côté canal (hsb), hautes lumières côté
+  plage (balance). Espaces disjoints par construction aujourd'hui (les canaux
+  de Balance sont des composites `axe_plage`) — signalé pour la tranche future
+  où un effet aurait un canal nommé comme une plage.
+- **La divergence par trait** (arbitrage 1) est la réserve principale, et elle
+  est structurelle : elle ne se corrigera pas sans passer au raster.
+- **Un trait à cheval sur deux plages n'existe pas** : sa luminance le range dans
+  une pondération et une seule. Un dégradé de traits proches donnera donc une
+  transition par PALIERS de trait, pas continue — visible surtout sur un dessin
+  fait de grandes aplats de clarté voisine.
+- **Inverser ignore l'opacité** (`alpha`) : il retourne la couleur, pas la
+  translucidité. Un surligneur inversé reste aussi transparent qu'avant, ce qui
+  est le comportement attendu mais mérite d'être dit.
+- **Les canaux morts sont mesurés sur un cube à pas de 17**, pas sur les 16,7 M
+  de couleurs : le domaine est écrit ici pour que la revue suivante n'hérite pas
+  d'une certitude plus large que la mesure (leçon n°62).

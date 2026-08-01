@@ -1852,9 +1852,16 @@
         color: var(--texte-doux);
       }
       #ajust-barre .aj-canaux,
+      #ajust-barre .aj-plages,
       #ajust-barre .aj-actions {
         display: flex;
         gap: 6px;
+      }
+      /* La rangée des PLAGES TONALES (T2) se distingue de celle des canaux :
+         choisir une plage ne règle rien, ça change ce qu'on a sous la main. */
+      #ajust-barre .aj-plages button {
+        font-size: 11px;
+        padding: 3px 8px;
       }
       #ajust-barre button {
         flex: 1;
@@ -2873,11 +2880,11 @@
       <button id="ajust-hsb" class="pop-action" title="Décaler la teinte, la saturation et la luminosité de l’encre du calque actif">
         Teinte, saturation, luminosité
       </button>
-      <button class="pop-action sobre" disabled title="Trois curseurs appariés R↔C / G↔M / B↔J, pondérés par la luminance du trait">
-        Balance des couleurs — tranche 9.2
+      <button id="ajust-balance" class="pop-action" title="Trois axes appariés Rouge↔Cyan / Vert↔Magenta / Bleu↔Jaune, par plage tonale (ombres, tons moyens, hautes lumières)">
+        Balance des couleurs
       </button>
-      <button class="pop-action sobre" disabled title="Inverser la couleur de l’encre du calque">
-        Inverser — tranche 9.2
+      <button id="ajust-invert" class="pop-action" title="Inverse la couleur de chaque trait du calque actif — l’aperçu est immédiat, Appliquer ou Annuler concluent">
+        Inverser
       </button>
       <button class="pop-action sobre" disabled title="Graphe à 11 nœuds, canaux R/V/B + gamma, histogramme pondéré par l’aire d’encre">
         Courbes — tranche 9.3
@@ -2916,12 +2923,14 @@
         <b id="ajust-nom"></b>
         <span id="ajust-portee"></span>
       </div>
-      <div class="aj-canaux">
-        <button id="ajust-canal-h" class="sobre actif" title="Décalage de teinte, en degrés sur la roue (−180 à +180)">Teinte</button>
-        <button id="ajust-canal-s" class="sobre" title="Vers le gris de même clarté (négatif) ou vers la couleur pure (positif)">Saturation</button>
-        <button id="ajust-canal-b" class="sobre" title="Vers le noir (négatif) ou vers le blanc (positif)">Luminosité</button>
-      </div>
-      <div class="aj-rail"><i id="ajust-jauge"></i></div>
+      <!-- Les onglets sont BÂTIS par src/ajust.ts depuis la déclaration de
+           l'effet (`AJUST_DEFS`) : 3 canaux pour HSB, 3 sur 9 + un sélecteur de
+           plage pour Color Balance, aucun pour Inverser. Trois jeux figés ici
+           auraient été trois listes à tenir d'accord avec le code (leçon n°79),
+           et un effet sans curseur aurait demandé un cas particulier. -->
+      <div class="aj-plages" id="ajust-plages"></div>
+      <div class="aj-canaux" id="ajust-canaux"></div>
+      <div class="aj-rail" id="ajust-rail"><i id="ajust-jauge"></i></div>
       <span id="ajust-lecture"></span>
       <div class="aj-actions">
         <button id="ajust-apercu" class="sobre" title="MAINTENIR pour revoir l’avant — relâcher rend le réglage">Aperçu</button>
