@@ -199,6 +199,11 @@ export function fxNeutre(passe: string, r: Record<string, number>): boolean {
   // taille 40 mais d'intensité nulle n'ajoute aucune lumière.
   if (passe === 'bloom') return v('burn') <= 0
   if (passe === 'chroma') return v('amount') <= 0
+  if (passe === 'persp') return v('amount') <= 0
+  // Trame : c'est le PAS qui décide — un pas nul n'est pas une trame fine, c'est
+  // pas de trame du tout.
+  if (passe === 'trame') return v('pas') <= 0
+  if (passe === 'glitch') return v('amount') <= 0
   return true
 }
 
@@ -219,6 +224,9 @@ export function fxLibelle(passe: string, r: Record<string, number>): string {
   if (passe === 'noise') return `bruit ${v('intensite')} %`
   if (passe === 'bloom') return `lueur ${v('burn')} % (taille ${v('size')} u)`
   if (passe === 'chroma') return `aberration ${v('amount')} %`
+  if (passe === 'persp') return `flou de perspective ${v('amount')} %`
+  if (passe === 'trame') return `trame ${v('pas')} u`
+  if (passe === 'glitch') return `glitch ${v('amount')} %`
   return passe
 }
 
@@ -662,6 +670,26 @@ export class PasseCombine {
  * donc le champ est infini et sans motif répété — ce que demande un canvas
  * infini, où une période finirait par se voir en dézoomant.
  */
+/**
+ * LE HACHAGE, écrit UNE fois et partagé par toutes les passes qui ont besoin
+ * d'aléa (le bruit de la T6, le glitch de la T8).
+ *
+ * Extrait à la T8 plutôt que recopié : deux hachages, ce sont deux champs
+ * aléatoires différents qui divergeraient au premier ajustement de constante,
+ * et rien à l'écran ne le dirait. Il est DÉTERMINISTE — même point, même
+ * valeur, toujours — ce qui est la condition pour que deux frames au même état
+ * rendent la même image. Aucune passe n'appelle jamais un générateur de hasard
+ * de l'hôte : une image qui change sans que l'état change n'est pas mesurable.
+ */
+const HASH_GLSL = /* glsl */ `
+  float hash(vec2 p) {
+    // Hachage entier-flottant classique : pas de texture, donc pas de période.
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+`
+
 const BRUIT_SRC = /* glsl */ `#version 300 es
   precision highp float;
   in vec2 vUV;
@@ -681,12 +709,7 @@ const BRUIT_SRC = /* glsl */ `#version 300 es
   uniform float uMulti;     // 0 monochrome, 1 couleur
   uniform float uAdditif;   // 0 remplace, 1 ajoute
 
-  float hash(vec2 p) {
-    // Hachage entier-flottant classique : pas de texture, donc pas de période.
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
+${HASH_GLSL}
 
   /** Bruit de VALEUR : hachage aux quatre coins d'une cellule, interpolation
    * lissée (Hermite) — la même famille que le générateur du module de grain, dont
@@ -1012,6 +1035,404 @@ export class PasseChroma {
     u.uTransition = Math.max(0, Math.min(1, (r.transition ?? 0) / 100))
     u.uFalloff = Math.max(0, Math.min(1, (r.falloff ?? 0) / 100))
     u.uDisplace = (r.displace ?? 0) > 0 ? 1 : 0
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T8 — FLOU DE PERSPECTIVE ═══════════════════
+
+/**
+ * FLOU RADIAL « zoom / blast » autour d'un point focal, vérifié à la ligne :
+ *  - **Positional** : rayonne dans TOUTES les directions depuis le disque ;
+ *  - **Directional** : le long d'un axe, avec une flèche de direction réglable.
+ *
+ * Dans les deux cas la LONGUEUR de la trainée croît avec la distance au foyer —
+ * c'est ce qui distingue ce flou du flou de mouvement (uniforme partout) et ce
+ * qui lui donne son air de vitesse vers l'avant.
+ *
+ * Pas de pyramide ici, et c'est une limite assumée : le noyau n'est pas
+ * séparable (chaque pixel a sa propre direction et sa propre longueur), donc on
+ * échantillonne le long du rayon à nombre de taps FIXE. Le coût est constant,
+ * la qualité se dégrade quand la trainée devient très longue — des taps espacés
+ * finissent par se lire comme des copies fantômes. Borné, et dit au dossier.
+ */
+const PERSP_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uTex;
+  uniform vec2 uTaille;
+  uniform vec2 uFoyer;
+  uniform float uAmount;
+  uniform float uDirectionnel;
+  uniform vec2 uDir;
+
+  void main() {
+    vec2 px = vUV * uTaille;
+    vec2 v = px - uFoyer;
+    // La trainée pointe vers le foyer (Positional) ou suit l'axe donné
+    // (Directional), et sa longueur croît avec la distance au foyer.
+    vec2 axe = uDirectionnel > 0.5 ? uDir : (length(v) > 1e-4 ? normalize(v) : vec2(0.0));
+    float longueur = length(v) * uAmount;
+    vec4 somme = vec4(0.0);
+    float poids = 0.0;
+    for (int i = 0; i < 12; i++) {
+      float t = float(i) / 11.0 - 0.5;
+      vec2 uv = (px - axe * longueur * t) / uTaille;
+      // Un poids uniforme donnerait une trainée à bords francs ; le triangle
+      // la fait s'éteindre à ses deux bouts, ce qu'une vraie trainée fait.
+      float w = 1.0 - abs(t) * 2.0 * 0.8;
+      somme += texture(uTex, uv) * w;
+      poids += w;
+    }
+    finalColor = somme / max(poids, 1e-5);
+  }
+`
+
+export class PassePerspective {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: PERSP_SRC },
+      resources: {
+        uTex: Texture.WHITE.source,
+        perspUniforms: {
+          uTaille: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+          uFoyer: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+          uDir: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+          uAmount: { value: 0, type: 'f32' },
+          uDirectionnel: { value: 0, type: 'f32' },
+        },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+  rendre(
+    renderer: Renderer, src: TextureSource, cible: RenderTexture,
+    w: number, h: number, foyer: [number, number], r: Record<string, number>,
+  ): void {
+    this.mesh.shader!.resources.uTex = src
+    const u = (this.mesh.shader!.resources.perspUniforms as { uniforms: Record<string, Float32Array | number> })
+      .uniforms as { uTaille: Float32Array; uFoyer: Float32Array; uDir: Float32Array; uAmount: number; uDirectionnel: number }
+    u.uTaille[0] = w; u.uTaille[1] = h
+    u.uFoyer[0] = foyer[0]; u.uFoyer[1] = foyer[1]
+    const a = (r.angle ?? 0) * (Math.PI / 180)
+    u.uDir[0] = Math.cos(a); u.uDir[1] = Math.sin(a)
+    u.uAmount = Math.max(0, Math.min(1, (r.amount ?? 0) / 100)) * 0.5
+    u.uDirectionnel = (r.directionnel ?? 0) > 0 ? 1 : 0
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T8 — TRAME (Halftone) ═══════════════════
+
+/**
+ * TRAME D'IMPRIMERIE — trois modes vérifiés à la ligne :
+ *  - **Full Color** : trame couleur, le fond garde ses couleurs d'origine ;
+ *  - **Screen Print** : trame couleur, le BLANC traverse le fond (sérigraphie) ;
+ *  - **Newspaper** : trame en niveaux de gris.
+ *
+ * ─────────────── LE PAS DE TRAME EST EN UNITÉS MONDE, et pourquoi ───────────
+ *
+ * La question s'est posée dans les deux sens. Une trame d'imprimerie est bien
+ * une propriété du TIRAGE — donc de la vitre, comme la netteté. Mais chez nous
+ * le « tirage » n'existe pas à une taille : le même document sort en PNG à ×1
+ * comme à ×4, et une trame ancrée à l'écran donnerait **deux images
+ * différentes** — des points quatre fois plus fins à ×4, c'est-à-dire une autre
+ * œuvre, pas la même en plus grand. C'est déjà ce qui a obligé la netteté à
+ * s'annoncer au panneau d'export ; sur un effet aussi structurant qu'une trame,
+ * l'avertissement ne suffirait pas.
+ *
+ * Ancrée au MONDE, la trame est collée au dessin : elle ne nage pas au pan, et
+ * elle sort identique à toutes les tailles d'export. Le prix, dit franchement :
+ * **zoomer grossit les points**, comme quand on approche le nez d'une affiche
+ * imprimée. C'est physiquement juste et c'est une divergence avec Procreate,
+ * dont la toile finie fixe une taille d'écran une fois pour toutes.
+ */
+const TRAME_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uTex;
+  uniform vec2 uTaille;
+  uniform vec2 uMondeO;
+  uniform vec2 uMondeA;
+  uniform vec2 uMondeB;
+  uniform float uPas;    // pas de trame, en unités monde
+  uniform float uMode;   // 0 Full Color, 1 Screen Print, 2 Newspaper
+
+  /** Un point de trame : rayon proportionnel à la racine de la couverture. */
+  float point(vec2 p, float v) {
+    vec2 c = fract(p) - 0.5;
+    float rayon = sqrt(clamp(v, 0.0, 1.0)) * 0.72;
+    return 1.0 - smoothstep(rayon - 0.08, rayon + 0.08, length(c));
+  }
+
+  void main() {
+    vec4 s = texture(uTex, vUV);
+    if (s.a <= 0.0) { finalColor = s; return; }
+    vec3 c = s.rgb / max(s.a, 1e-6);
+    vec2 px = vUV * uTaille - uTaille * 0.5;
+    vec2 monde = uMondeO + uMondeA * px.x + uMondeB * px.y;
+    vec2 g = monde / max(uPas, 0.0001);
+    vec3 sortie;
+    if (uMode > 1.5) {
+      // NEWSPAPER : une seule trame, en niveaux de gris.
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      sortie = vec3(point(g, l));
+    } else {
+      // Trames COULEUR : les trois canaux sur des réseaux tournés, comme les
+      // angles de trame d'une quadrichromie — sans quoi les trois points se
+      // superposeraient exactement et la couleur ne se recomposerait pas.
+      mat2 r15 = mat2(0.966, -0.259, 0.259, 0.966);
+      mat2 r75 = mat2(0.259, -0.966, 0.966, 0.259);
+      sortie = vec3(point(r15 * g, c.r), point(g, c.g), point(r75 * g, c.b));
+    }
+    /**
+     * ⚠️ CE QUE CHAQUE PASSE FAIT DE L'ALPHA — la famille, en un endroit.
+     *
+     * L'alpha d'un calque n'est pas une décoration : c'est la SILHOUETTE que
+     * les calques écrêtés du dessus prennent pour masque (le masque est copié
+     * APRÈS la chaîne d'effets, T5). Les trois comportements de la vague :
+     *
+     *  - le FLOU (gaussien, mouvement, perspective) ÉLARGIT la silhouette — un
+     *    bord flou déborde, donc le masque déborde avec lui ;
+     *  - le BLOOM et l'ABERRATION la PRÉSERVENT — ils rendent l'alpha de
+     *    l'original tel quel (au prix, pour le bloom, d'une lueur qui ne
+     *    rayonne pas dans le vide : réserve écrite à sa passe) ;
+     *  - la TRAME en Screen Print la PERFORE — hors des points, l'encre cède,
+     *    donc le masque se troue.
+     *
+     * Conséquence assumée et écrite au dossier : un calque écrêté sur une base
+     * tramée devient tramé aux points. C'est la cohérence du principe (le
+     * masque suit la silhouette RENDUE, jamais une silhouette d'avant les
+     * effets), et c'est une question de gate — « écrêter aux points : garder,
+     * ou prendre le masque avant la trame ? » — pas une décision d'auteur.
+     *
+     * SCREEN PRINT : « le blanc traverse le fond » (handbook). C'est l'ALPHA
+     * qui porte la différence, pas la couleur : hors des points, l'encre CÈDE
+     * et laisse voir ce qu'il y a dessous, là où Full Color repose une couleur
+     * pleine. Les deux modes ne peuvent donc pas se distinguer en ne touchant
+     * qu'au RGB.
+     *
+     * ⚠️ Ma première écriture le faisait pourtant : un maximum entre la sortie
+     * et zéro, sur des valeurs déjà positives — une branche MORTE, donc deux modes rendant
+     * la même image sous deux noms différents. L'onglet annonçait un état que
+     * le rendu ne produisait pas (leçon n°83), et rien ne l'aurait dit sans la
+     * comparaison d'empreintes : un succès indiscernable d'un échec (n°64).
+     */
+    float couv = uMode > 0.5 && uMode < 1.5 ? max(sortie.r, max(sortie.g, sortie.b)) : 1.0;
+    float aOut = s.a * couv;
+    finalColor = vec4(clamp(sortie * aOut, 0.0, aOut), aOut);
+  }
+`
+
+export class PasseTrame {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: TRAME_SRC },
+      resources: {
+        uTex: Texture.WHITE.source,
+        trameUniforms: {
+          uTaille: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+          uMondeO: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+          uMondeA: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+          uMondeB: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
+          uPas: { value: 4, type: 'f32' },
+          uMode: { value: 0, type: 'f32' },
+        },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+  rendre(
+    renderer: Renderer, src: TextureSource, cible: RenderTexture, w: number, h: number,
+    repere: { ox: number; oy: number; ax: number; ay: number; bx: number; by: number },
+    r: Record<string, number>,
+  ): void {
+    this.mesh.shader!.resources.uTex = src
+    const u = (this.mesh.shader!.resources.trameUniforms as { uniforms: Record<string, Float32Array | number> })
+      .uniforms as { uTaille: Float32Array; uMondeO: Float32Array; uMondeA: Float32Array; uMondeB: Float32Array; uPas: number; uMode: number }
+    u.uTaille[0] = w; u.uTaille[1] = h
+    u.uMondeO[0] = repere.ox; u.uMondeO[1] = repere.oy
+    u.uMondeA[0] = repere.ax; u.uMondeA[1] = repere.ay
+    u.uMondeB[0] = repere.bx; u.uMondeB[1] = repere.by
+    u.uPas = Math.max(0.5, r.pas ?? 4)
+    u.uMode = Math.max(0, Math.min(2, Math.round(r.mode ?? 0)))
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T8 — GLITCH ═══════════════════
+
+/**
+ * QUATRE TYPES DE CORRUPTION, vérifiés à la ligne au handbook :
+ *  - **Artifact** : lignes horizontales éparses + blocs décalés (Amount = blocs,
+ *    Block Size) ;
+ *  - **Wave** : désalignement analogique — décalage horizontal ondulant
+ *    (Amplitude = décalage horizontal, Frequency = décalage vertical) ;
+ *  - **Signal** : lignes horizontales CONNECTÉES + blocs épars + léger offset ;
+ *  - **Diverge** : artefact + aberration chromatique (Red / Green / Blue Shift).
+ * Plus un **Zoom** commun aux quatre, qui change l'échelle du motif.
+ *
+ * ────────────────────── L'ALÉA EST DÉTERMINISTE, ET ANCRÉ ──────────────────
+ *
+ * Aucun appel à un générateur de hasard : le champ vient de `HASH_GLSL`, le même
+ * que le bruit de la T6, évalué en coordonnées MONDE. Deux frames au même état
+ * rendent donc la MÊME image — condition sans laquelle rien de tout ceci ne
+ * serait mesurable, et sans laquelle un export ne rendrait pas ce que l'écran
+ * montrait. Le prix est le même que pour le bruit : le motif est collé au
+ * dessin, donc il grandit au zoom au lieu de rester à l'échelle de la vitre.
+ */
+const GLITCH_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uTex;
+  uniform vec2 uTaille;
+  uniform vec2 uMondeO;
+  uniform vec2 uMondeA;
+  uniform vec2 uMondeB;
+  uniform float uType;    // 0 Artifact, 1 Wave, 2 Signal, 3 Diverge
+  uniform float uAmount;  // 0..1
+  uniform float uTaille2; // « Block Size » / Amplitude selon le type
+  uniform float uFreq;    // Frequency (Wave) / densité des blocs
+  uniform float uZoom;    // échelle commune du motif
+${HASH_GLSL}
+
+  /**
+   * LE BORD DE L'ÉCRAN, et pourquoi on le laisse au sampler.
+   *
+   * Les déplacements vont jusqu'à ±0,12 en UV : près du bord, ils
+   * échantillonnent HORS de la texture, et c'est le CLAMP-TO-EDGE (mode par
+   * défaut de nos render targets) qui répond. C'est la bonne réponse des trois
+   * possibles : un WRAP importerait le bord opposé de l'écran — de l'encre qui
+   * n'a rien à faire là, et qui bougerait à chaque pan ; un bord NOIR creuserait
+   * des bandes sombres franches le long des quatre côtés, qu'aucun réglage ne
+   * rattrape. Le clamp étire le pixel du bord : visible si on cherche, mais
+   * continu. Même limite que le flou de la T5, pour la même raison — un effet
+   * d'écran ne peut pas aller chercher ce qui n'a pas été rendu.
+   */
+  void main() {
+    vec2 px = vUV * uTaille - uTaille * 0.5;
+    vec2 monde = uMondeO + uMondeA * px.x + uMondeB * px.y;
+    // Le motif vit en MONDE, à l'échelle donnée par Zoom : c'est ce qui le colle
+    // au dessin au lieu de le laisser nager sous lui.
+    vec2 g = monde / max(uZoom, 0.01);
+    float bande = floor(g.y / max(uTaille2, 0.05));
+    float alea = hash(vec2(bande, 3.7));
+    vec2 duv = vec2(0.0);
+    vec4 c;
+    if (uType < 0.5) {
+      // ARTIFACT : quelques bandes tirées au sort partent en biais, et des
+      // blocs se décalent horizontalement.
+      float bloc = hash(vec2(bande, floor(g.x / max(uTaille2, 0.05))));
+      float actif = step(1.0 - uAmount * 0.5, alea);
+      duv.x = (bloc - 0.5) * actif * uAmount * 0.12;
+      c = texture(uTex, vUV + duv);
+    } else if (uType < 1.5) {
+      // WAVE : décalage horizontal ONDULANT — pas de tirage, une sinusoïde,
+      // c'est ce qui distingue un désalignement analogique d'une corruption.
+      duv.x = sin(g.y * max(uFreq, 0.01)) * uAmount * 0.06;
+      c = texture(uTex, vUV + duv);
+    } else if (uType < 2.5) {
+      // SIGNAL : bandes CONNECTÉES (le tirage varie lentement le long de y) +
+      // un léger offset général.
+      float lent = hash(vec2(floor(bande * 0.25), 11.0));
+      float actif = step(1.0 - uAmount * 0.7, lent);
+      duv.x = (hash(vec2(bande, 5.0)) - 0.5) * actif * uAmount * 0.08 + uAmount * 0.004;
+      c = texture(uTex, vUV + duv);
+    } else {
+      // DIVERGE : artefact PLUS séparation chromatique — les trois plans
+      // partent chacun de leur côté, ce qui est ce que le handbook décrit.
+      float actif = step(1.0 - uAmount * 0.6, alea);
+      float d = actif * uAmount * 0.05;
+      vec2 dr = vec2(d, 0.0);
+      vec2 dg = vec2(0.0, d * 0.35);
+      vec2 db = vec2(-d, 0.0);
+      vec4 base = texture(uTex, vUV);
+      c = vec4(
+        texture(uTex, vUV + dr).r,
+        texture(uTex, vUV + dg).g,
+        texture(uTex, vUV + db).b,
+        base.a
+      );
+      c.rgb = clamp(c.rgb, 0.0, base.a);
+    }
+    finalColor = c;
+  }
+`
+
+export class PasseGlitch {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: GLITCH_SRC },
+      resources: {
+        uTex: Texture.WHITE.source,
+        glitchUniforms: {
+          uTaille: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+          uMondeO: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+          uMondeA: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+          uMondeB: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
+          uType: { value: 0, type: 'f32' },
+          uAmount: { value: 0, type: 'f32' },
+          uTaille2: { value: 4, type: 'f32' },
+          uFreq: { value: 1, type: 'f32' },
+          uZoom: { value: 8, type: 'f32' },
+        },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+  rendre(
+    renderer: Renderer, src: TextureSource, cible: RenderTexture, w: number, h: number,
+    repere: { ox: number; oy: number; ax: number; ay: number; bx: number; by: number },
+    r: Record<string, number>,
+  ): void {
+    this.mesh.shader!.resources.uTex = src
+    const u = (this.mesh.shader!.resources.glitchUniforms as { uniforms: Record<string, Float32Array | number> })
+      .uniforms as {
+      uTaille: Float32Array; uMondeO: Float32Array; uMondeA: Float32Array; uMondeB: Float32Array
+      uType: number; uAmount: number; uTaille2: number; uFreq: number; uZoom: number
+    }
+    u.uTaille[0] = w; u.uTaille[1] = h
+    u.uMondeO[0] = repere.ox; u.uMondeO[1] = repere.oy
+    u.uMondeA[0] = repere.ax; u.uMondeA[1] = repere.ay
+    u.uMondeB[0] = repere.bx; u.uMondeB[1] = repere.by
+    u.uType = Math.max(0, Math.min(3, Math.round(r.type ?? 0)))
+    u.uAmount = Math.max(0, Math.min(1, (r.amount ?? 0) / 100))
+    u.uTaille2 = Math.max(0.05, r.bloc ?? 4)
+    u.uFreq = Math.max(0.01, r.freq ?? 1)
+    u.uZoom = Math.max(0.01, r.zoom ?? 8)
     this.mesh.scale.set(cible.width, cible.height)
     renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
   }

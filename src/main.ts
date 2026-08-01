@@ -13711,6 +13711,11 @@ function nb2(v: number): string {
 
 // ——————————— AJUSTEMENTS (vague 9, T1) ———————————
 
+/** Les tableaux vides que la voie R rend à la place d'une récolte. Une
+ * constante partagée : ils ne sont jamais écrits, seulement parcourus (et par
+ * personne, sur ce chemin). */
+const VIDE_IDS = new Uint32Array(0)
+
 /**
  * `persist.traitsEcrits` et `tiles.cuissons` à l'ouverture du dernier
  * ajustement — les deux signaux qui distinguent « rien n'a mémorisé une couleur
@@ -13868,6 +13873,40 @@ installAjust({
       toast(`« ${rec.name} » est masqué — coche sa case pour voir l’ajustement`)
       return null
     }
+    /**
+     * LA RÉCOLTE EST RÉSERVÉE À LA VOIE V (T8).
+     *
+     * La voie R ne touche AUCUN trait : elle filtre le calque composé. Elle n'a
+     * donc besoin ni de la liste d'ids, ni des couleurs de base — mais elle a
+     * besoin des TROIS REFUS NOMMÉS et du COMPTE de traits pour sa portée, qui
+     * sont tous O(1) (le compteur d'encre est tenu aux trois points où
+     * l'appartenance change).
+     *
+     * Mesuré avant ce découpage : ouvrir un effet raster sur 100 000 traits
+     * parcourait les 100 000 traits et allouait deux tableaux de 400 Ko pour
+     * que personne ne les lise. Le coût n'était pas dans une frame, mais il
+     * grandissait avec le document — et un chemin qui paie pour un autre est
+     * une divergence en attente.
+     */
+    if (voie === 'R') {
+      if (stack.isEmpty(layerId)) {
+        toast(`« ${rec.name} » n'a aucune encre à ajuster`)
+        return null
+      }
+      ajustEcrits = persist.traitsEcrits
+      ajustCuissons = tiles.cuissons
+      return {
+        layerId,
+        nom: rec.name,
+        ids: VIDE_IDS,
+        base: VIDE_IDS,
+        nbTraits: stack.inkOf(layerId),
+        // Aucun trait n'est écarté : un effet de rendu les prend tous, y compris
+        // les verrouillés. Dire « n verrouillés ignorés » y serait un
+        // indicateur qui ment (leçon n°83).
+        verrouilles: 0,
+      }
+    }
     const liste: number[] = []
     let verrouilles = 0
     for (const s of strokes) {
@@ -13907,7 +13946,7 @@ installAjust({
     }
     ajustEcrits = persist.traitsEcrits
     ajustCuissons = tiles.cuissons
-    return { layerId, nom: rec.name, ids, base, verrouilles }
+    return { layerId, nom: rec.name, ids, base, nbTraits: liste.length, verrouilles }
   },
   /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
    * chaque comparaison sont en unités MONDE (bbox d'encre du trait contre bornes

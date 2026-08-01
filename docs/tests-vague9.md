@@ -1716,3 +1716,174 @@ perspective).
 - **Non joués** : budgets à 100 000 traits, aller-retour disque/`.encre` au geste
   réel, `?legacy=1`, point à cheval, export. La 9.6 les avait ; la 9.7 hérite du
   socle mais ne les a pas rejoués.
+
+## Tranche 9.8 — Flou de perspective + Trame + Glitch
+
+**Ce qui est livré** : le **flou de perspective** (radial autour d'un disque
+déplaçable, régimes Positional et Directional), la **trame d'imprimerie**
+(Full Color / Screen Print / Newspaper) et le **Glitch** (Artifact / Wave /
+Signal / Diverge, plus un Zoom commun).
+
+### Les gestes à jouer
+
+1. **Flou de perspective** : ouvre-le, un **disque** apparaît. Glisse-le pour
+   poser l'origine du rayonnement, puis monte « Amount » : la trainée part du
+   disque et s'allonge en s'en éloignant.
+2. **Bascule « Directional »** : la trainée suit un axe unique au lieu de
+   rayonner. La direction se règle à part.
+3. **Trame** : les trois modes changent vraiment l'image — **Full Color** garde
+   les couleurs du fond, **Screen Print** laisse passer le blanc entre les
+   points (l'encre cède), **Newspaper** est en niveaux de gris.
+4. **Zoome sur une trame** : les points GROSSISSENT, comme quand on approche le
+   nez d'une affiche imprimée. C'est le prix de l'ancrage au dessin — voir
+   l'arbitrage 2.
+5. **Trois effets ensemble** (flou + lueur + trame) : ⌘Z les retire **un par
+   un**, dans l'ordre inverse de la pose.
+
+### Les arbitrages
+
+1. **Le pari du disque de la T7 est GAGNÉ.** Le flou de perspective déclare
+   `disque: { x: 'foyerX', y: 'foyerY' }` et **rien d'autre n'a été écrit pour
+   lui** : overlay, saisie, rayon de prise, canal continu, resynchronisation à
+   l'ouverture, undo, persistance, `.encre` — tout a suivi. Vérifié au diff :
+   les seules lignes de la tranche qui mentionnent le disque sont les lignes de
+   DÉCLARATION du nouvel effet ; aucun site de lecture n'a bougé.
+2. **La trame est en unités MONDE**, et la question s'est posée dans les deux
+   sens. Une trame d'imprimerie est une propriété du TIRAGE, donc de la vitre —
+   c'est l'argument pour l'ancrer à l'écran, comme la netteté. Mais chez nous le
+   tirage n'a pas de taille unique : le même document sort en PNG à ×1 comme à
+   ×4, et une trame ancrée à l'écran donnerait **deux images différentes** — des
+   points quatre fois plus fins à ×4, c'est-à-dire une autre œuvre, pas la même
+   en plus grand. La netteté a déjà dû s'annoncer au panneau d'export pour bien
+   moins que ça. Ancrée au monde, la trame ne nage pas au pan et sort identique
+   à toutes les tailles. **Prix : zoomer grossit les points.**
+3. **Pas de pyramide sur le flou de perspective** : son noyau n'est pas
+   séparable (chaque pixel a sa direction et sa longueur), donc 12 taps fixes le
+   long du rayon. Coût constant ; qualité qui se dégrade quand la trainée
+   devient très longue — les taps espacés finissent par se lire comme des
+   copies fantômes.
+4. **Place dans l'ordre moteur** : `persp` **avec les flous** (il étale la
+   matière, et tout ce qui réagit au contenu doit la voir déjà étalée) ; `trame`
+   **en dernier, après le bruit** (une trame IMPRIME l'image finie ; la poser
+   avant le bruit ferait bruiter les points eux-mêmes et casserait la régularité
+   qui la fait lire comme une trame).
+
+### Le banc, JOUÉ
+
+- **SIX empreintes distinctes sur six** : rien `3624668345` · perspective
+  Positional `3171430652` · Directional `1846196678` · trame Full Color
+  `3406059770` · Screen Print `3981858296` · Newspaper `2933106890`.
+  **Retrait au bit** (`3624668345`).
+- **Le disque sur la NOUVELLE passe**, séquence de la T7 rejouée : ouverture au
+  centre `translate(720px, 450px)` → pose `translate(700px, 360px)` (foyer
+  `−20,−90`) → Appliquer → **réouverture `translate(700px, 360px)`** → zoom ×2 →
+  `translate(680px, 270px)` (exact) → **caché à la fermeture**.
+- **Chaîne à trois étages** (flou T5 + lueur T7 + trame T8) : description
+  « flou gaussien 8 u + lueur 50 % (taille 10 u) + trame 6 u », et ⌘Z retire
+  **un étage à la fois** — `["flou","bloom"]` → `["flou"]` → `[]` — avec retour
+  **au bit** à l'image sans effet.
+- **Zéro erreur de page.** Les égalités passent par `fxDoc()`.
+
+**LE DÉFAUT QUE CE BANC A TROUVÉ** : à la première mesure, **Full Color et
+Screen Print rendaient la MÊME empreinte**. Ma branche Screen Print était un
+maximum entre la sortie et zéro sur des valeurs déjà positives — une branche
+MORTE. Deux modes sous deux noms, une seule image : l'onglet annonçait un état
+que le rendu ne produisait pas (leçon n°83), et le succès était indiscernable de
+l'échec (n°64). La différence entre les deux modes est portée par l'**ALPHA**
+(hors des points l'encre CÈDE), pas par le RGB — elle ne pouvait pas exister
+sans y toucher.
+
+### Réserves
+
+- **LA PROMESSE « `PasseSeuil` RESSERVIRA AU GLITCH » N'EST PAS TENUE**, et
+  c'est la seconde fois que j'annonce une réutilisation qui ne vient pas. En T7
+  j'avais prédit « isole une bande de TONS » ; le glitch, lui, sélectionne par
+  **POSITION** — des bandes, des blocs, une ondulation — jamais par luminance.
+  `PasseSeuil` n'a donc rien à y faire, pas même sous un uniforme de mode. La
+  leçon est sur moi : une brique ne se déclare réutilisable qu'après l'avoir
+  réutilisée, et deux prédictions sur trois se sont révélées optimistes
+  (`PasseCombine` à moitié, `PasseSeuil` pas du tout ; seule `PasseFlou` a
+  tenu, trois fois).
+- **Ce qui A été partagé, en revanche** : le **hachage**, extrait en une
+  constante GLSL unique (`HASH_GLSL`) désormais lue par le bruit de la T6 et par
+  le glitch. Deux hachages auraient été deux champs aléatoires divergeant au
+  premier ajustement de constante, sans que rien à l'écran le dise. **Extraction
+  prouvée NEUTRE** : le bruit rend `969802052`, exactement son empreinte de la
+  T6.
+- **La trame grossit au zoom** (arbitrage 2), divergence assumée avec Procreate.
+- **Le flou de perspective n'a pas de pyramide** (arbitrage 3) : trainée très
+  longue = copies fantômes.
+- **Non joués** : budgets à 100 000 traits, `?legacy=1`, point à cheval, export,
+  aller-retour disque/`.encre` au geste réel.
+- **Mon banc s'est trompé une fois de plus, et c'est instructif** : il appelait
+  `ajustOuvrir('flou')` — le nom de la PASSE — là où la clef d'EFFET est
+  `'blur'`. L'assertion de portée exigée par le protocole (« `fxDoc` porte bien
+  la passe ») a échoué bruyamment au lieu de mesurer une image fausse. C'est le
+  quatrième faux rouge de la vague venu de l'instrument, et le premier que le
+  protocole attrape tout seul.
+
+### Addendum 9.8 — le Glitch, joué
+
+- **QUATRE TYPES DISTINCTS, plus le Zoom commun** : Artifact `1199700711` ·
+  Wave `37399572` · Signal `3852983188` · Diverge `3927134527` · Artifact au
+  Zoom 30 `8426476` — **6 empreintes distinctes sur 6** avec l'image nue.
+  **Retrait au bit.**
+- **ALÉA DÉTERMINISTE, prouvé** : deux captures du même état, à six frames
+  d'écart, rendent la même empreinte (`1199700711`). Aucun générateur de hasard
+  n'est appelé dans une passe — le champ vient du hachage partagé, évalué en
+  coordonnées monde. Sans cette propriété, ni l'export ni la moindre mesure ne
+  voudraient dire quoi que ce soit.
+- **`?legacy=1`** : le glitch est visible (`3624668345` → `1199700711`) et
+  s'annule **au bit**.
+- **Budgets à 100 000 traits** : tick médian **0,1 ms**, pire **0,3 ms**,
+  `compose` **0,2 ms** — avec le glitch seul comme avec glitch + trame
+  chaînés. **Plat**, et très en deçà de 8,33 ms.
+- **Zéro erreur de page.** Assertion `fxDoc` après chaque pose.
+
+**⚠️ UNE MESURE QUI MÉRITE D'ÊTRE NOMMÉE** : la séquence complète de pose sur
+100 000 traits (ouvrir + régler + appliquer) prend **124 ms** vue depuis le
+banc. Ce n'est pas la passe — elle coûte 0,2 ms — c'est `cible()`, qui parcourt
+les 100 000 traits pour construire la liste d'ids et le tableau des couleurs de
+base. **La voie R n'a besoin d'aucun des deux** : un effet de rendu ne touche
+aucun trait, il lui faut seulement l'identité du calque et de quoi refuser
+proprement. Elle paie donc un coût de la voie V qu'elle n'utilise pas. Ni un
+bug ni un blocage (c'est une fois, à l'ouverture, hors chemin de frame), mais
+c'est du gaspillage mesuré, et il grandira avec les documents. Le chiffre inclut
+aussi les allers-retours du harnais, donc c'est une borne HAUTE.
+
+### Addendum 9.8 ter — l'onglet qui ne régénérait pas (défaut de la T6, fermé)
+
+**Basculer un onglet de MODE en cours d'aperçu ne changeait pas un pixel.** On
+cliquait « Ridges », l'onglet disait Ridges, et l'image montrait Clouds —
+jusqu'à ce qu'on touche un curseur sans rapport, qui rattrapait le mode au
+passage. Présent depuis la T6, relevé par la relecture adverse.
+
+La cause est un commentaire devenu faux : `ajustOnglet` portait « changer
+d'onglet ne modifie AUCUNE valeur, d'où l'absence de `generation()` ici ».
+C'était vrai jusqu'à la T5 (une plage de Balance et une courbe choisissent ce
+qu'on a SOUS LA MAIN), et la T6 l'a rendu faux en introduisant `ongletCanal` :
+le mode du bruit, le type du glitch et le mode de la trame descendent, eux, dans
+le réglage. **Leçon n°83 au produit** : l'état était appliqué, il n'était pas
+visible.
+
+**Fermé par la DÉCLARATION, pas par une liste d'effets** : un effet qui déclare
+`ongletCanal` régénère au changement d'onglet ; les autres n'ont rien à
+re-rendre. Un effet futur hérite du bon comportement en déclarant — ou non.
+
+**Mesuré** (octets pleins différents, fenêtre de mesure **hors de la barre**) :
+
+| bascule d'onglet, sans toucher un curseur | octets changés | attendu |
+|---|---|---|
+| Bruit : Clouds → Ridges | **17 595** | ≫ 0 |
+| Glitch : Artifact → Wave | **6 495** | ≫ 0 |
+| Courbes : Gamma → Rouge | **0** | 0 |
+| Balance : Ombres → Hautes lumières | **0** | 0 |
+
+Les deux dernières lignes sont la contre-preuve : la distinction est au bon
+endroit, un onglet d'éditeur pur ne re-rend toujours rien.
+
+⚠️ **Ma première mesure des contre-preuves était FAUSSE** : ma fenêtre de
+capture englobait la **barre du mode**, donc je mesurais le graphe des courbes
+qui se redessine (29 790 octets) et j'aurais conclu à une régression. La fenêtre
+est désormais dérivée du rect vivant de la barre, sous elle. Une sonde qui
+inclut l'interface mesure l'interface.

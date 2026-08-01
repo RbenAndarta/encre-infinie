@@ -1122,7 +1122,95 @@ const AJUST_DEFS = {
     onglets: [],
     neutre: (r: Reglage) => fxNeutre('chroma', r),
   },
+  persp: {
+    voie: 'R',
+    nom: 'Flou de perspective',
+    passe: 'persp',
+    // LA VALIDATION DU PARI DE LA T7 : le disque se déclare, et rien d'autre
+    // n'est écrit pour lui — ni overlay, ni saisie, ni resync, ni undo, ni
+    // persistance. Si cette ligne avait demandé une seule retouche au site qui
+    // lit la capacité, c'est que la capacité aurait fui.
+    disque: { x: 'foyerX', y: 'foyerY' },
+    canaux: [
+      { clef: 'amount', nom: 'Amount', min: 0, max: 100, unite: ' %', titre: 'Longueur de la trainée — elle croît avec la distance au disque' },
+      { clef: 'directionnel', nom: 'Directional', min: 0, max: 1, unite: '', titre: '0 = Positional (rayonne dans toutes les directions), 1 = Directional (le long d’un axe)' },
+      { clef: 'angle', nom: 'Direction', min: -180, max: 180, unite: '°', titre: 'Axe de la trainée — régime Directional seul' },
+      { clef: 'foyerX', nom: 'Foyer X', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Origine du rayonnement — pose-la en glissant le disque' },
+      { clef: 'foyerY', nom: 'Foyer Y', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Origine du rayonnement — pose-la en glissant le disque' },
+    ],
+    onglets: [],
+    neutre: (r: Reglage) => fxNeutre('persp', r),
+  },
+  trame: {
+    voie: 'R',
+    nom: 'Trame (Halftone)',
+    passe: 'trame',
+    ongletCanal: 'mode',
+    onglets: [
+      { clef: 'full', nom: 'Full Color', titre: 'Trame couleur, le fond garde ses couleurs d’origine (façon magazine)' },
+      { clef: 'screen', nom: 'Screen Print', titre: 'Trame couleur, le blanc traverse le fond (façon sérigraphie)' },
+      { clef: 'news', nom: 'Newspaper', titre: 'Trame en niveaux de gris (façon journal)' },
+    ],
+    canaux: [
+      { clef: 'pas', nom: 'Taille', min: 0, max: 40, unite: ' u', titre: 'Pas de la trame en unités de DESSIN — elle est collée au dessin, donc identique à toutes les tailles d’export' },
+    ],
+    neutre: (r: Reglage) => fxNeutre('trame', r),
+  },
+  glitch: {
+    voie: 'R',
+    nom: 'Glitch',
+    passe: 'glitch',
+    ongletCanal: 'type',
+    onglets: [
+      { clef: 'artifact', nom: 'Artifact', titre: 'Corruption numérique — lignes éparses et blocs décalés' },
+      { clef: 'wave', nom: 'Wave', titre: 'Désalignement analogique — décalage horizontal ondulant' },
+      { clef: 'signal', nom: 'Signal', titre: 'Interférence — lignes horizontales connectées et blocs épars' },
+      { clef: 'diverge', nom: 'Diverge', titre: 'Artefact + séparation chromatique des plans R/V/B' },
+    ],
+    canaux: [
+      { clef: 'amount', nom: 'Amount', min: 0, max: 100, unite: ' %', titre: 'Intensité de la corruption' },
+      { clef: 'bloc', nom: 'Block Size', min: 0.1, max: 40, unite: ' u', continu: true, titre: 'Hauteur des bandes / taille des blocs (Amplitude en mode Wave)' },
+      { clef: 'freq', nom: 'Frequency', min: 0.1, max: 20, unite: '', continu: true, titre: 'Fréquence de l’ondulation — mode Wave' },
+      { clef: 'zoom', nom: 'Zoom', min: 0.5, max: 60, unite: ' u', continu: true, titre: 'Échelle du motif, commune aux quatre types' },
+    ],
+    neutre: (r: Reglage) => fxNeutre('glitch', r),
+  },
 } as const satisfies Record<string, AjustDef>
+
+/**
+ * GARDE DE DÉVELOPPEMENT — un canal DISCRET à borne FRACTIONNAIRE est un bug.
+ *
+ * L'invariant de reglerUn (« les bornes d'un canal discret sont entières ») a
+ * été écrit à la T7… et violé à la T8, deux heures plus tard, par trois canaux
+ * du Glitch (0,1 / 0,1 / 0,5). Une ligne de documentation ne fait pas respecter
+ * un invariant ; un avertissement au chargement, si.
+ *
+ * Ce qu'un tel canal produit : l'arrondi ramène tout ce qui est sous 0,5 à
+ * ZÉRO — donc une valeur SOUS le minimum déclaré part dans l'op d'historique,
+ * sur le disque et dans le .encre — et la plage [0,1 ; 0,5) n'existe pas : une
+ * zone morte au bas du rail, ce que la leçon n°18 appelle une réponse
+ * inexistante pour la main.
+ *
+ * Elle tourne INCONDITIONNELLEMENT, et c'est un écart assumé au « en dev
+ * seulement » : le projet ne type pas import.meta.env, et lui en ajouter un
+ * pour économiser une trentaine de comparaisons faites UNE fois au chargement
+ * serait payer plus cher que ce qu'on évite. Une garde qui ne tournerait qu'en
+ * dev ne protégerait pas non plus quelqu'un qui teste un build.
+ */
+{
+  for (const [nom, d] of Object.entries(AJUST_DEFS)) {
+    for (const c of d.canaux as readonly AjustCanalDef[]) {
+      if (c.continu === true) continue
+      if (Number.isInteger(c.min) && Number.isInteger(c.max)) continue
+      console.warn(
+        "[encre] ajust : le canal « " + nom + "." + c.clef + " » est DISCRET mais ses " +
+          "bornes (" + c.min + ", " + c.max + ") ne sont pas entières — l'arrondi rendra " +
+          "une partie du rail morte et pourra écrire une valeur hors bornes. " +
+          "Déclarer continu: true.",
+      )
+    }
+  }
+}
 
 export type AjustEffet = keyof typeof AJUST_DEFS
 
@@ -1139,6 +1227,9 @@ export const AJUST_EFFETS: Record<AjustEffet, string> = {
   noise: AJUST_DEFS.noise.nom,
   bloom: AJUST_DEFS.bloom.nom,
   chroma: AJUST_DEFS.chroma.nom,
+  persp: AJUST_DEFS.persp.nom,
+  trame: AJUST_DEFS.trame.nom,
+  glitch: AJUST_DEFS.glitch.nom,
 }
 
 function def(): AjustDef {
@@ -1507,6 +1598,17 @@ export interface AjustCible {
   ids: Uint32Array
   /** Couleur de DOCUMENT de chaque trait à l'entrée (`0xrrggbb`). */
   base: Uint32Array
+  /**
+   * NOMBRE de traits encrés du calque — annoncé par la barre.
+   *
+   * Séparé de `ids.length` depuis la T8, et c'est tout l'objet du découpage :
+   * la voie R n'a PAS besoin de la liste (elle ne touche aucun trait), mais
+   * elle a besoin du COMPTE pour dire sa portée. Le lire au compteur d'encre
+   * (O(1)) au lieu de le déduire d'un tableau qu'on aurait construit pour rien
+   * fait tomber l'ouverture d'un effet raster sur 100 000 traits de dizaines de
+   * millisecondes à zéro.
+   */
+  nbTraits: number
   /** Traits du calque écartés parce que VERROUILLÉS (`StrokeRec.locked`) : un
    * trait verrouillé ne se recolore pas, et le compte le DIT plutôt que de
    * laisser croire à un ajustement qui aurait raté (leçon n°69).
@@ -2058,7 +2160,7 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   if (porteeEl !== null) {
     const v = c.verrouilles
     porteeEl.textContent =
-      `Calque « ${c.nom} » — ${c.ids.length} trait${c.ids.length > 1 ? 's' : ''}` +
+      `Calque « ${c.nom} » — ${c.nbTraits} trait${c.nbTraits > 1 ? 's' : ''}` +
       (v > 0 ? ` (${v} verrouillé${v > 1 ? 's' : ''} ignoré${v > 1 ? 's' : ''})` : '') +
       // La voie R filtre le calque COMPOSÉ : sa portée est le calque entier, et
       // la barre le dit — sinon « 12 traits » laisserait croire à une opération
@@ -2128,8 +2230,11 @@ export function fermerAjust(engager = false): boolean {
     if (change) hote?.fxEngager(c, d.passe, reglageAvecOnglet(d))
     else hote?.toast('Réglage inchangé — rien n’a été appliqué')
   } else if (engager) {
+    // Pas de garde de voie ici : la branche R est sortie plus haut, donc `d` est
+    // forcément un effet de couleur. Le ternaire qui traînait était MORT, et un
+    // repli mort sur un chemin d'engagement est un résultat faux en attente.
     const apres = new Uint32Array(c.ids.length)
-    for (let i = 0; i < c.ids.length; i++) apres[i] = d.voie === 'V' ? d.couleur(c.base[i]!, reglage) : c.base[i]!
+    for (let i = 0; i < c.ids.length; i++) apres[i] = (d as AjustDefV).couleur(c.base[i]!, reglage)
     hote?.engager(c, apres)
   } else if (d.voie === 'V') {
     identite = true
@@ -2307,6 +2412,29 @@ export function ajustOnglet(clef: string): void {
   geste?.fin()
   onglet = clef
   canal = canauxVisibles()[0]?.clef ?? ''
+  /**
+   * ⚠️ UN ONGLET QUI ÉCRIT UN CANAL DOIT RÉGÉNÉRER L'APERÇU.
+   *
+   * Le commentaire ci-dessus disait « changer d'onglet ne modifie AUCUNE
+   * valeur, d'où l'absence de generation() ici ». C'était VRAI jusqu'à la T5 —
+   * une plage de Color Balance et une courbe de Curves choisissent ce qu'on a
+   * SOUS LA MAIN, pas ce que l'image montre. La T6 l'a rendu FAUX en
+   * introduisant `ongletCanal` : le mode du bruit, le type du glitch et le mode
+   * de la trame descendent, eux, dans le réglage et changent le rendu.
+   *
+   * Le défaut vécu (relevé par la relecture adverse) : cliquer « Ridges » en
+   * plein aperçu ne changeait pas un octet — l'onglet disait Ridges, l'image
+   * montrait Clouds — jusqu'à ce qu'on touche un curseur sans rapport, qui
+   * rattrapait le mode au passage. C'est la leçon n°83 au produit : l'état
+   * était appliqué, il n'était pas VISIBLE.
+   *
+   * La distinction n'est pas une liste d'effets, c'est la DÉCLARATION : un
+   * effet qui déclare `ongletCanal` fait de son onglet une valeur, donc une
+   * génération ; les autres n'ont rien à re-rendre. Un effet futur à onglets
+   * hérite du bon comportement en déclarant — ou en ne déclarant pas.
+   */
+  const d = def()
+  if (d.voie === 'R' && d.ongletCanal !== undefined) generation()
   batirOnglets()
   majEditeurs()
   majLecture()
@@ -2557,7 +2685,11 @@ export function ajustEtat(): {
         : {
             layerId: cible.layerId,
             nom: cible.nom,
-            traits: cible.ids.length,
+            // `nbTraits` et NON `ids.length` : la voie R ne récolte plus la
+            // liste, donc la longueur y vaut zéro alors que le calque est
+            // plein. Une porte de banc qui répondrait « 0 traits » sur un
+            // calque de 100 000 serait un indicateur qui ment (leçon n°83).
+            traits: cible.nbTraits,
             verrouilles: cible.verrouilles,
           },
     restant: restant(),
@@ -2567,7 +2699,25 @@ export function ajustEtat(): {
 
 /** Les ids de la cible (banc : empreinte des couleurs avant/après). */
 export function ajustCibleIds(): Uint32Array | null {
-  return cible === null ? null : cible.ids
+  /**
+   * ⚠️ `null` QUAND LA RÉCOLTE A ÉTÉ SAUTÉE — et pas un tableau vide.
+   *
+   * La voie R ne récolte pas d'ids (T8) : son `cible.ids` est vide parce qu'il
+   * n'EXISTE pas, pas parce que le calque serait vide. Rendre ce tableau vide
+   * désarmait l'instrument de neutralité de la vague : `ajustEmpreinte` branche
+   * sur « ids non nul », bouclait zéro fois et rendait la graine FNV nue —
+   * la MÊME valeur des deux côtés de n'importe quelle comparaison. Une sonde
+   * qui ne peut plus échouer ne mesure plus rien (leçon n°75), et elle ne
+   * pouvait plus échouer tant qu'un mode raster était ouvert.
+   *
+   * Le correctif est ICI et non au site de test : une porte qui rend « vide »
+   * là où la vérité est « rien à récolter » ment sur ce qu'elle rend, et le
+   * prochain appelant retomberait dans le même trou. `null` dit la vérité, et
+   * `ajustEmpreinte` retombe alors sur son balayage du calque actif — la bonne
+   * réponse pour un effet de rendu, qui ne change aucune couleur de document.
+   */
+  if (cible === null || voieR() !== null) return null
+  return cible.ids
 }
 
 // ═══════════════ le geste : glisser sur le canvas ═══════════════

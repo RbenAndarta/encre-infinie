@@ -10,7 +10,7 @@ import {
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
-import { PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseSeuil, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, type EtatFlou } from './fx'
+import { PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseGlitch, PassePerspective, PasseSeuil, PasseTrame, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, type EtatFlou } from './fx'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
@@ -148,8 +148,28 @@ export interface LayerRec {
  * - **`chroma` après `bloom`** : l'aberration est un défaut d'OBJECTIF, elle
  *   s'applique donc à l'image formée, lueur comprise — un halo réel se
  *   décompose lui aussi en franges colorées.
+ *
+ * T8 — deux places de plus :
+ *
+ * - **`persp` avec les FLOUS**, juste après le mouvement : c'est un flou, il
+ *   étale la matière, et tout ce qui réagit au contenu (netteté, seuil de
+ *   lueur) doit voir la matière déjà étalée. Le mettre après la lueur ferait
+ *   traîner le halo en éventail — un effet qu'on peut vouloir, mais qui n'est
+ *   plus « la lueur de ce dessin ».
+ * - **`glitch` AVANT `trame`, et c'est la nature des deux qui tranche** : un
+ *   glitch est un défaut de SIGNAL — il corrompt l'image AVANT qu'elle soit
+ *   imprimée — tandis qu'une trame est un défaut de TIRAGE. Dans cet ordre, la
+ *   trame imprime une image déjà corrompue, ce qui est la chaîne réelle. Dans
+ *   l'autre, le glitch déchirerait des points de trame déjà posés : lisible
+ *   aussi, mais c'est l'histoire d'un tirage abîmé après coup, pas d'un signal
+ *   corrompu. Deux images, deux récits ; on garde celui de la chaîne physique.
+ * - **`trame` EN DERNIER, après le bruit** : une trame est ce qui IMPRIME
+ *   l'image finie. Tout ce qui la précède est le dessin ; elle, c'est le
+ *   tirage. La poser avant le bruit ferait bruiter les points de trame
+ *   eux-mêmes, donc casserait la régularité qui fait qu'on la lit comme une
+ *   trame.
  */
-export const ORDRE_FX: readonly string[] = ['flou', 'motion', 'sharpen', 'bloom', 'chroma', 'noise']
+export const ORDRE_FX: readonly string[] = ['flou', 'motion', 'persp', 'sharpen', 'bloom', 'chroma', 'noise', 'glitch', 'trame']
 
 /** Le « aucun effet » partagé, rendu par `fxActifs` au cas neutre. Une constante
  * et non un `[]` neuf : la fonction est appelée par calque et par frame dans la
@@ -355,6 +375,9 @@ export class LayerStack {
   private bruitPass: PasseBruit | null = null
   private seuilPass: PasseSeuil | null = null
   private chromaPass: PasseChroma | null = null
+  private perspPass: PassePerspective | null = null
+  private tramePass: PasseTrame | null = null
+  private glitchPass: PasseGlitch | null = null
   /** Deux ardoises pleine taille pour les passes qui ne sont pas le flou
    * (netteté, bruit). Elles n'appartiennent PAS à `PasseFlou`, donc une passe
    * qui reçoit une sortie de flou peut écrire ici sans lire et écrire la même
@@ -1287,6 +1310,14 @@ export class LayerStack {
    * avait rien à vider (un succès indiscernable d'un échec est un bug, leçon
    * n°64). Il fallait donc LA vérité du document, celle qui est O(1) — surtout
    * pas un balayage de `strokes[]` par geste. */
+  /** Nombre de traits ENCRÉS vivants d'un calque — O(1), le compteur tenu aux
+   * trois points où l'appartenance change. Exposé pour la voie R, qui a besoin
+   * du COMPTE pour l'annoncer sans avoir à parcourir le document (leçon n°48 :
+   * la vérité vient du document, mais elle ne coûte pas un balayage). */
+  inkOf(layerId: number): number {
+    return this.ink.get(layerId) ?? 0
+  }
+
   isEmpty(layerId: number): boolean {
     return (this.ink.get(layerId) ?? 0) <= 0
   }
@@ -1730,6 +1761,36 @@ export class LayerStack {
         camera.worldToScreenY(r.foyerX ?? 0, r.foyerY ?? 0),
       ]
       this.chromaPass.rendre(this.renderer, src.source, cible, w, h, foyer, r)
+      return cible
+    }
+    if (passe === 'persp') {
+      this.perspPass ??= new PassePerspective()
+      const cible = this.ardoiseLibre(src, null, w, h, res)
+      const foyer: [number, number] = [
+        camera.worldToScreenX(r.foyerX ?? 0, r.foyerY ?? 0),
+        camera.worldToScreenY(r.foyerX ?? 0, r.foyerY ?? 0),
+      ]
+      this.perspPass.rendre(this.renderer, src.source, cible, w, h, foyer, r)
+      return cible
+    }
+    if (passe === 'glitch') {
+      this.glitchPass ??= new PasseGlitch()
+      const cible = this.ardoiseLibre(src, null, w, h, res)
+      const cg = Math.cos(camera.angle) / camera.zoom
+      const sg = Math.sin(camera.angle) / camera.zoom
+      this.glitchPass.rendre(this.renderer, src.source, cible, w, h, {
+        ox: camera.x, oy: camera.y, ax: cg, ay: -sg, bx: sg, by: cg,
+      }, r)
+      return cible
+    }
+    if (passe === 'trame') {
+      this.tramePass ??= new PasseTrame()
+      const cible = this.ardoiseLibre(src, null, w, h, res)
+      const c2 = Math.cos(camera.angle) / camera.zoom
+      const s2 = Math.sin(camera.angle) / camera.zoom
+      this.tramePass.rendre(this.renderer, src.source, cible, w, h, {
+        ox: camera.x, oy: camera.y, ax: c2, ay: -s2, bx: s2, by: c2,
+      }, r)
       return cible
     }
     if (passe === 'noise') {
