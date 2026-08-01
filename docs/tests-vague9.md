@@ -567,3 +567,236 @@ La forme T1 `{h, s, b}` reste valide sur `'hsb'`.
 - **Les canaux morts sont mesurés sur un cube à pas de 17**, pas sur les 16,7 M
   de couleurs : le domaine est écrit ici pour que la revue suivante n'hérite pas
   d'une certitude plus large que la mesure (leçon n°62).
+
+## Tranche 9.3 — Courbes + histogramme
+
+**Ce qui est livré** : l'entrée **Courbes** du menu ouvre le premier effet à
+**éditeur** — un graphe dans la barre du mode, avec l'**histogramme du calque en
+fond**, quatre onglets (**Gamma**, **Rouge**, **Vert**, **Bleu**) et jusqu'à
+**11 nœuds** par courbe. Taper la courbe ajoute un nœud, le glisser le déplace,
+le relâcher **hors du graphe** le supprime. « Réinitialiser » redresse les
+quatre courbes.
+
+### Les gestes à jouer
+
+1. **Le neutre.** Ouvre Courbes, ne touche à rien, ressors : rien n'a bougé, ⌘Z
+   n'a rien à annuler. Le graphe doit montrer une **diagonale** parfaite et la
+   lecture dire « courbes droites : rien ne change ».
+2. **Une courbe en S** sur Gamma : tire un nœud vers le bas dans le quart
+   sombre, un autre vers le haut dans le quart clair. Le contraste monte **sous
+   ta pointe**. C'est le geste de base de l'outil.
+3. **Un canal seul** : onglet **Rouge**, tire la courbe vers le haut — ton dessin
+   se réchauffe sans que les deux autres canaux bougent. Reviens sur **Gamma** :
+   ta courbe rouge est toujours là (les quatre courbes vivent en même temps,
+   comme les neuf curseurs de la 9.2).
+4. **Onze nœuds** : ajoute des nœuds jusqu'au refus. Le douzième doit être
+   **refusé en le disant**, pas ignoré.
+5. **Supprimer un nœud** : prends-en un et relâche **hors du graphe**. Les deux
+   nœuds des extrémités ne se suppriment pas (ils tiennent le domaine) — vérifie
+   qu'ils résistent.
+5bis. **Tire un nœud AU-DELÀ DU BORD GAUCHE, sans lâcher, puis reviens.** Le
+   doigt doit garder **le même nœud** du début à la fin. C'est le défaut que la
+   relecture adverse a reproduit : l'index se retrouvait par la valeur, sur une
+   abscisse non bornée, et le doigt se mettait à traîner le nœud d'à côté.
+5ter. **Traîne un nœud SUR un autre**, dans un sens puis dans l'autre. Dans les
+   deux cas c'est **le nœud que tu tiens** qui survit, avec la hauteur que tu
+   viens de lui donner — pas celui qui était là. Avant correction, le survivant
+   dépendait du sens du glissement.
+6. **L'histogramme ne bouge pas quand tu règles**, et c'est voulu : il montre
+   **l'avant**. La lecture le dit en toutes lettres. Vérifie aussi qu'il **ne
+   bouge pas quand tu déplaces la caméra** — il décrit le document, pas la vue.
+7. **L'histogramme correspond à ton dessin** : sur un calque à dominante sombre,
+   la masse est à gauche ; ajoute un grand aplat clair, ressors, rouvre — la
+   masse s'est déplacée (il est recalculé à chaque ouverture).
+8. **Applique, ⌘Z, ⇧⌘Z** : au pixel, comme les tranches précédentes.
+9. **Tous les gardes des 9.1/9.2 valent** : ⌘Z refusé pendant le mode, calque
+   verrouillé/masqué/vide, Galerie/import, scrub trois doigts, bloc de texte,
+   pincement, point à cheval. Rejoue-les sur Courbes.
+10. **Le graphe ne dessine pas.** Un posé sur le graphe édite la courbe ; un
+    posé sur le canvas, en mode Courbes, ne fait **rien** (il n'y a pas de canal
+    à glisser) et surtout ne trace pas.
+
+### Les arbitrages que j'ai pris seul
+
+1. **Spline monotone (Fritsch-Carlson), pas Catmull-Rom.** Une Catmull-Rom
+   dépasse entre deux nœuds proches en x et éloignés en y ; le dépassement sort
+   de [0, 255] et se fait écrêter à la construction de la LUT — un **écrêtage
+   caché**, c'est-à-dire une portion de courbe dessinée que le moteur ne rend
+   pas, sans le dire. Mesuré sur 400 jeux de nœuds tirés déterministement :
+   **289 dépassements pour Catmull-Rom, 0 pour la nôtre**.
+2. **Le gamma s'applique AVANT les canaux.** Le handbook ne le dit pas : il
+   décrit les contrôles (« défaut = tous (gamma) ; taper Red/Green/Blue pour
+   isoler un canal ») et jamais leur composition — c'est la leçon n°82, une
+   source de rétro-ingénierie décrit l'effet, pas la règle. Le choix est donc
+   nôtre : le gamma est une correction **tonale** de l'ensemble, les courbes de
+   canal sont des corrections de **couleur** posées par-dessus le ton corrigé.
+   C'est aussi l'ordre de Photoshop, et les deux ordres coûtent exactement pareil
+   (une composition de LUT faite une fois).
+3. **Supprimer un nœud = le relâcher hors du graphe.** Le handbook dit « tap →
+   Delete » ; ce menu-là suppose un second niveau d'interface pour un geste qui
+   doit être immédiat. « Traîner dehors pour jeter » est le geste que la main
+   connaît déjà du panneau de calques. **Divergence assumée, à juger.**
+4. **Taper la courbe pose le nœud SUR la courbe**, pas à la hauteur du tap : le
+   tap ajoute un point de contrôle, il ne déforme pas encore. Un tap approximatif
+   ne tire donc pas la courbe d'un coup.
+5. **L'histogramme est calculé à l'OUVERTURE et ne suit pas l'aperçu.** Il montre
+   l'avant, ce qui est ce qu'on veut quand on dessine une courbe ; le suivre
+   coûterait un recalcul par cran de nœud pour une information qu'on lit
+   justement comme référence.
+6. **Le graphe vit DANS la barre**, pas dans un panneau flottant : la barre est
+   déjà l'endroit que l'œil regarde, et un second cadre à déplacer aurait été un
+   état de plus à ranger (règle UX de Reda).
+7. **Le mot « plage » est devenu « onglet »** dans tout le module. Color Balance
+   choisit une plage tonale, Courbes choisit une courbe : même mécanique, deux
+   sens. Le renommage a été fait **seul et `tsc` vert avant** que Courbes
+   n'existe — la discipline du `locked → thicknessLocked` de `types.ts`. La porte
+   de banc `ajustPlage` reste vivante comme alias.
+
+### Ce que les auto-tests mesurent
+
+`__encre.ajustNeutre()`, étendu à Courbes (4 352 couleurs) :
+
+- **neutre** : 0 échec sur les **trois** effets à neutre — Courbes y entre par
+  son état d'usine, quatre courbes droites, que le module pose **au chargement**
+  et pas seulement à l'ouverture du mode ;
+- **`depassements`** : `{ monotone: 0, catmull: 289 }` sur 400 jeux de nœuds ;
+- **`fixesCourbes`** — rangé HORS de `morts`, dont le succès est 0 partout, pour
+  que « morts tous à 0 » redevienne une assertion écrivable : **3** — une courbe
+  en S ne laisse immobiles que ses trois
+  intersections avec la diagonale (les deux bouts et le croisement). 256 aurait
+  voulu dire un éditeur mort ;
+- LUT d'identité : **0 écart** sur les 256 entrées.
+
+**Ce que la contre-preuve a attrapé, et c'est le fait de la tranche** : ma
+première écriture de la spline « monotone » **dépassait plus que Catmull-Rom**
+(492 contre 289). Il manquait la clause standard « tangente nulle aux extremums
+locaux » : le limiteur de Fritsch-Carlson borne les pentes sur un intervalle où
+la pente ne change pas de signe, mais à un sommet la moyenne des deux pentes
+fait bosser la courbe au-delà du nœud. Sans la sonde de dépassement — écrite
+AVANT de mesurer, pour comparer les deux interpolations — la tranche partait
+avec une spline qui ne tenait pas la propriété au nom de laquelle elle avait été
+choisie.
+
+### Le banc, JOUÉ — les chiffres (2026-08-01)
+
+- **L'ordre gamma → canaux prouvé AU TRAIT** : `#1c1c1e` sous gamma inversé
+  + R demi → **`#72e3e1`**, la valeur théorique exacte (l'ordre inverse
+  donnerait `#f1…`) ; undo/redo au bit.
+- **Le graphe au RENDU** : visible, réellement peint, histogramme stable
+  quand la caméra bouge (pour la bonne raison — la première sonde lisait un
+  canvas jamais peint) ; tap au centre → **nœud à (128, 128) exact**.
+- **Le nœud tenu, prouvé au geste dans LES DEUX SENS** : tiré hors du bord
+  gauche puis revenu → le MÊME nœud est suivi, l'extrémité droite intacte ;
+  traîné sur un autre nœud vers la droite (200, 230) ET vers la gauche
+  (100, 30) → c'est le tenu qui survit, avec sa hauteur. Et le premier
+  rouge « gauche » du banc était LA SONDE (rect périmé par l'élargissement
+  de la barre après ajustCourbe — le posé ratait le nœud et en ajoutait un
+  autre) : quand une sonde et le code partagent une hypothèse de layout,
+  elle casse des deux côtés, et le faux rouge coûte plus cher que le vrai
+  (note de la garde, versée telle quelle).
+- **12 nœuds hostiles** (NaN, hors bornes, x dupliqués et décroissants) →
+  11 nœuds finis, bornés, triés, zéro throw ; le 12e refusé en le disant.
+- **Auto-test propre après ouvrir-tirer-annuler** (reinitEditeurs dans la
+  porte de fermeture) : 0 échec.
+- **À 100 000 traits** : ouverture **18,2 ms** histogramme compris, aperçu
+  5 tranches / pire tick **3,4 ms**, engagement **8,3 ms**, undo **6,7 ms**.
+- Trio neutre 3 modes bit-identique ; canvas interne à 4 px de la cible CSS
+  (négligeable, géométrie couverte par le rect vivant).
+
+### Ce que le banc doit prouver (liste d'origine, tenue ci-dessus)
+
+Portes : `__encre.ajustOuvrir('curves')`, `__encre.ajustOnglet('gamma'|'r'|'v'|'b')`,
+`__encre.ajustCourbe(clef, [{x,y}, …])` (le même mutateur que le glissement de
+nœud), `__encre.ajust().courbes`.
+
+1. **Neutre bit-identique** : ouvrir, poser une courbe, la redresser
+   (« Réinitialiser »), annuler — empreinte identique. Contre-preuve par une
+   vraie courbe.
+2. **La LUT est bien ce qui s'applique** : poser une courbe connue par
+   `ajustCourbe`, lire la couleur rendue d'un trait de couleur connue, comparer
+   au calcul `lut[canal][gamma[v]]`.
+3. **L'ordre gamma → canaux** : poser une courbe sur Gamma ET une sur Rouge, et
+   vérifier que le résultat est bien la composition dans cet ordre (l'ordre
+   inverse donne un autre nombre — c'est mesurable, pas discutable).
+4. **11 nœuds** : le douzième est refusé, le compte reste à 11.
+5. **L'histogramme ne dépend pas de la caméra** : l'ouvrir, lire, bouger la
+   caméra, rouvrir — même distribution. Et il ne fait **aucune lecture GPU**
+   (le compteur de la loupe/pipette doit rester immobile).
+6. **Les points 3, 4, 6 et 8 de la 9.1** rejoués sur `curves` (mur n°1 à
+   100 000 traits, `disque` immobile, `?legacy=1`, sorties forcées).
+
+### Réserves connues
+
+- **La suppression par « relâcher dehors » n'est pas le geste du handbook**
+  (arbitrage 3) — c'est la divergence la plus visible de la tranche.
+- **Le graphe n'apparaissait JAMAIS, et c'est le banc de rendu qui l'a dit.**
+  Le module écrivait `style.display = ''` pour le montrer — or la chaîne vide
+  EFFACE l'override en ligne et retombe sur la feuille, qui posait `display:
+  none` comme état de base. Corrigé par une CLASSE (`.montre`), l'idiome de
+  `.ouvert` / `.actif` : les deux états vivent dans la feuille, le script ne dit
+  que lequel. C'est la famille de la leçon n°83 — un état « appliqué » n'est pas
+  un état « visible », et seul un rendu le prouve. La classe entière a été
+  auditée : les quatre autres bascules du module (`.aj-rail`, `#ajust-reinit`,
+  `.aj-canaux`, `.aj-plages`) retombent toutes sur un état de base VISIBLE, donc
+  leur `''` est correct. La règle est écrite dans le code : `display = ''` n'est
+  juste que si la base de la feuille est l'état visible.
+- **Le graphe est en px CSS × dpr** : il se redessine au redimensionnement de la
+  fenêtre, et le cadre est **relu à chaque événement** du glissement (figé, il
+  faussait l'échelle ET le test « relâché dehors » après un resize en plein
+  geste). Un graphe dont les nœuds tombent à côté du curseur après un resize
+  serait le symptôme d'un dpr mal repris.
+- **Netteté du canvas au premier affichage — c'ÉTAIT un vrai défaut, corrigé.**
+  Mesuré 390 px de tampon pour 585 px CSS (rapport 1,5 exact). Ce n'était pas le
+  `devicePixelRatio` : `majGraphe()` mesurait la barre **avant** que la portée et
+  la lecture n'y posent leur texte, or la largeur de la barre suit son contenu.
+  Le canvas prenait donc un tampon à l'ancienne largeur, que la CSS étirait.
+  Portée : **netteté seule** — le pointage passe par un cadre lu en direct, donc
+  les nœuds tombaient juste — et c'était rattrapé au premier geste ; mais le
+  premier coup d'œil était flou. Corrigé en appelant `majGraphe()` **en dernier**.
+  Deux gardes de plus au passage : un canvas de largeur nulle n'est plus
+  redimensionné (il resterait vide), et le compte de nœuds est cadré sur deux
+  caractères pour qu'une lecture en fonte à chasse fixe n'élargisse pas la barre
+  en passant de 9 à 10 nœuds.
+- **L'histogramme pondère par `wSize`**, qui est le plus grand côté de la bbox
+  monde d'un trait — donc un proxy de sa **longueur**, pas de son aire. À largeur
+  de brosse comparable les deux sont proportionnelles ; le mot « aire » du plan
+  est écrit ici pour ce qu'il est, une approximation.
+- **Un histogramme par CANAL, sans luminance** : les trois courbes R/V/B sont
+  superposées (comme le handbook le décrit), il n'y a pas de quatrième courbe de
+  luminance. Elle serait facile à ajouter si le gate la réclame.
+- **Aucun banc navigateur joué de mon côté** : tout le geste du graphe (ajout,
+  glissement, suppression, changement d'onglet sous le doigt) est du code
+  d'interaction qu'un typecheck ne voit pas.
+
+### Addendum T3 — ce que le rejeu du geste a trouvé (2026-08-01)
+
+Le banc de rendu signalait « le nœud tenu perd vers la GAUCHE ». Rejeu du geste
+au niveau des fonctions RÉELLES (harnais node, mêmes `ecrireCourbe`,
+`normaliserNoeuds`, `valeurVersGraphe`, `grapheVersValeur`) : **les deux sens
+passent**, en un pas comme en huit — le nœud tenu garde sa hauteur (y = 30) qu'on
+le traîne vers la gauche ou vers la droite. Deux vrais défauts ont quand même été
+trouvés en cherchant, et les deux sont réparés :
+
+- **Référentiels du graphe : dessin en boîte de CONTENU, pointage en boîte de
+  BORDURE.** Le tampon du canvas était dimensionné sur `clientWidth`
+  (bordure exclue) et les coordonnées du doigt converties avec
+  `getBoundingClientRect` (bordure incluse) : 2 px d'écart en largeur et une
+  origine décalée d'un pixel — un nœud dessiné à un endroit, saisi à un autre.
+  C'est la leçon n°50. Corrigé **structurellement** en passant la bordure du
+  canvas en `outline`, qui ne prend aucune place : les deux boîtes deviennent
+  identiques par construction, au lieu d'être égalisées par un calcul de plus.
+  (C'est aussi l'explication des 4 px résiduels entre tampon et taille CSS.)
+- **L'auto-test lisait l'état VIVANT des courbes.** Le correctif précédent
+  (remise à l'usine à la fermeture du mode) ne couvrait que la sortie : interrogé
+  pendant qu'une courbe est tirée, `ajustNeutre()` criait **4 342 faux échecs sur
+  4 352**. L'instrument est désormais FROID — il mémorise les courbes, mesure sur
+  l'état d'usine, puis **les rend intactes**. Sauve-restaure et non remise sèche :
+  appelée pendant un ajustement ouvert, une remise détruirait la courbe que
+  l'utilisateur est en train de dessiner. Une sonde ne modifie pas son sujet.
+
+**Ce qu'il reste à séparer côté banc.** Si le rouge persiste au navigateur, ce
+n'est pas la normalisation. `__encre.ajust().graphe` expose maintenant les trois
+grandeurs qui séparent les causes indiscernables à l'image : `saisi` (l'index
+attrapé au posé), `bord` (extrémité, donc abscisse épinglée) et `tenu` (où en est
+le suivi). Un `saisi` inattendu accuse le hit-test ; un `bord` à vrai explique un
+nœud qui ne bouge qu'en hauteur ; un `tenu` qui saute accuse le suivi.

@@ -77,9 +77,9 @@ function lire(r: Reglage, clef: string): number {
  * L'unité fait partie de la grandeur (leçon n°78 : un chiffre affiché sans ses
  * hypothèses est invérifiable).
  *
- * `plage` (Color Balance) range le canal dans une PLAGE TONALE : les canaux
+ * `onglet` (Color Balance) range le canal dans une PLAGE TONALE : les canaux
  * d'une même plage s'affichent ensemble, le sélecteur choisit laquelle. Absent =
- * le canal est visible quelle que soit la plage, ce qui est le cas de HSB.
+ * le canal est visible quel que soit l'onglet, ce qui est le cas de HSB.
  */
 export interface AjustCanalDef {
   clef: string
@@ -88,11 +88,11 @@ export interface AjustCanalDef {
   max: number
   unite: string
   titre: string
-  plage?: string
+  onglet?: string
 }
 
 /** Une PLAGE TONALE — un onglet de plus au-dessus des canaux. */
-export interface AjustPlageDef {
+export interface AjustOngletDef {
   clef: string
   nom: string
   titre: string
@@ -117,7 +117,19 @@ export interface AjustPlageDef {
 interface AjustDef {
   nom: string
   canaux: AjustCanalDef[]
-  plages: AjustPlageDef[]
+  onglets: AjustOngletDef[]
+  /**
+   * ÉDITEUR à monter dans la barre, à la place (ou en plus) des curseurs. `'courbes'`
+   * en T3, et c'est le seul aujourd'hui. Une CAPACITÉ déclarée, pas une identité
+   * d'effet : le seul site qui la lit monte l'éditeur nommé, il ne demande jamais
+   * « est-ce que c'est Curves ? ».
+   *
+   * Un effet à éditeur porte son état AILLEURS que dans `Reglage` (une courbe
+   * n'est pas un nombre) : ses `neutre`/`couleur` lisent l'état du module. C'est
+   * la seule entorse à « tout l'effet tient dans sa déclaration », elle est
+   * assumée, et elle est bornée à ce champ-là.
+   */
+  editeur?: string
   neutre(r: Reglage): boolean
   couleur(rgb: number, r: Reglage): number
 }
@@ -230,7 +242,7 @@ export function ajusterRgb(rgb: number, r: Reglage): number {
 // ═══════════════ T2 — Color Balance ═══════════════
 
 /** Les trois plages tonales, dans l'ordre du handbook. */
-const PLAGES: AjustPlageDef[] = [
+const ONGLETS_BALANCE: AjustOngletDef[] = [
   { clef: 'o', nom: 'Ombres', titre: 'Agit surtout sur les encres SOMBRES' },
   { clef: 'm', nom: 'Tons moyens', titre: 'Agit surtout sur les encres de clarté moyenne' },
   { clef: 'h', nom: 'Hautes lumières', titre: 'Agit surtout sur les encres CLAIRES' },
@@ -247,7 +259,7 @@ const AXES: Array<{ clef: string; nom: string; canal: 0 | 1 | 2 }> = [
 ]
 
 /**
- * POIDS d'une plage tonale pour une luminance donnée — la pièce où se joue la
+ * POIDS d'une PLAGE TONALE pour une luminance donnée — la pièce où se joue la
  * divergence §2.2 du plan, et elle mérite d'être lue avant d'être jugée.
  *
  * `l01` est la luminance Rec. 709 du TRAIT, ramenée dans [0, 1]. Les trois poids
@@ -297,7 +309,7 @@ export function equilibrerRgb(rgb: number, r: Reglage): number {
   const l01 = luma(c[0]!, c[1]!, c[2]!) / 255
   for (const axe of AXES) {
     let t = 0
-    for (const p of PLAGES) {
+    for (const p of ONGLETS_BALANCE) {
       const v = lire(r, `${axe.clef}_${p.clef}`)
       if (v !== 0) t += (v / 100) * poidsPlage(p.clef, l01)
     }
@@ -309,7 +321,7 @@ export function equilibrerRgb(rgb: number, r: Reglage): number {
 
 function balanceNeutre(r: Reglage): boolean {
   for (const axe of AXES) {
-    for (const p of PLAGES) {
+    for (const p of ONGLETS_BALANCE) {
       if (lire(r, `${axe.clef}_${p.clef}`) !== 0) return false
     }
   }
@@ -335,6 +347,269 @@ export function inverserRgb(rgb: number): number {
   return 0xffffff ^ rgb
 }
 
+// ═══════════════ T3 — Curves ═══════════════
+
+/** Un nœud de courbe : entrée et sortie, tous deux en 0-255. Le graphe est en
+ * px DOM, la courbe en valeurs de canal — la conversion vit dans le seul
+ * endroit qui touche au DOM (`grapheVersValeur`), jamais dans l'algèbre. */
+export interface Noeud {
+  x: number
+  y: number
+}
+
+/** Les quatre courbes, dans l'ordre du handbook (« défaut = tous (gamma) »). */
+const COURBES: AjustOngletDef[] = [
+  { clef: 'gamma', nom: 'Gamma', titre: 'La courbe composite — elle agit sur les trois canaux' },
+  { clef: 'r', nom: 'Rouge', titre: 'La courbe du canal rouge seul' },
+  { clef: 'v', nom: 'Vert', titre: 'La courbe du canal vert seul' },
+  { clef: 'b', nom: 'Bleu', titre: 'La courbe du canal bleu seul' },
+]
+
+/** Nœuds MAXIMUM par courbe — le chiffre du handbook. */
+export const NOEUDS_MAX = 11
+
+/** L'identité : deux nœuds aux coins. Toute courbe naît comme ça, et c'est
+ * l'état que `courbesNeutres` reconnaît. */
+function courbeIdentite(): Noeud[] {
+  return [
+    { x: 0, y: 0 },
+    { x: 255, y: 255 },
+  ]
+}
+
+/**
+ * SPLINE CUBIQUE MONOTONE (Fritsch-Carlson, 1980), et ce n'est pas un goût.
+ *
+ * Une Catmull-Rom — le réflexe pour faire passer une courbe par des points —
+ * DÉPASSE : entre deux nœuds proches en x et éloignés en y, elle sort de
+ * l'intervalle de ses propres nœuds. Sur une courbe de couleur, ce dépassement
+ * tombe hors de [0, 255] et se fait écrêter à la construction de la LUT : un
+ * **écrêtage caché**, c'est-à-dire une portion de courbe que l'utilisateur a
+ * dessinée et que le moteur ne rend pas, sans le dire.
+ *
+ * Fritsch-Carlson borne les tangentes (`alpha² + beta² > 9` → réduction par
+ * `tau = 3/√(alpha²+beta²)`) de sorte que l'interpolant est monotone sur chaque
+ * intervalle. Conséquence : la sortie reste TOUJOURS entre les `y` des deux
+ * nœuds qui l'encadrent, donc dans [0, 255] par construction — l'écrêtage
+ * n'existe plus, il n'est pas « rare ». Mesuré contre Catmull-Rom dans
+ * `ajustNeutreSelfTest` (`depassements`).
+ */
+function tangentes(n: Noeud[]): number[] {
+  const k = n.length
+  if (k < 2) return [0]
+  const delta: number[] = []
+  for (let i = 0; i < k - 1; i++) {
+    const dx = n[i + 1]!.x - n[i]!.x
+    delta.push(dx === 0 ? 0 : (n[i + 1]!.y - n[i]!.y) / dx)
+  }
+  const m: number[] = new Array<number>(k)
+  m[0] = delta[0]!
+  m[k - 1] = delta[k - 2]!
+  for (let i = 1; i < k - 1; i++) {
+    /**
+     * TANGENTE NULLE AUX EXTREMUMS LOCAUX — la règle que j'avais oubliée, et
+     * que ma propre contre-preuve a attrapée : sans elle, `depassements.monotone`
+     * valait **492** contre 289 à Catmull-Rom, c'est-à-dire que la spline
+     * « monotone » dépassait PLUS que celle qu'elle devait remplacer.
+     *
+     * La raison est nette : le limiteur de Fritsch-Carlson (ci-dessous) borne
+     * les tangentes sur un intervalle où la pente ne change pas de signe. À un
+     * sommet — là où `delta` change de signe — la moyenne des deux pentes est
+     * non nulle et fait BOSSER la courbe au-delà du nœud. Annuler la tangente y
+     * est la clause standard de l'algorithme monotone, et c'est elle qui rend la
+     * borne « la sortie reste entre les y des deux nœuds » vraie PARTOUT.
+     */
+    m[i] = delta[i - 1]! * delta[i]! <= 0 ? 0 : (delta[i - 1]! + delta[i]!) / 2
+  }
+  for (let i = 0; i < k - 1; i++) {
+    if (delta[i] === 0) {
+      // Palier : les deux tangentes s'annulent, sinon la courbe ondulerait
+      // autour d'un segment plat que l'utilisateur a demandé droit.
+      m[i] = 0
+      m[i + 1] = 0
+      continue
+    }
+    const alpha = m[i]! / delta[i]!
+    const beta = m[i + 1]! / delta[i]!
+    const s = alpha * alpha + beta * beta
+    if (s > 9) {
+      const tau = 3 / Math.sqrt(s)
+      m[i] = tau * alpha * delta[i]!
+      m[i + 1] = tau * beta * delta[i]!
+    }
+  }
+  return m
+}
+
+/**
+ * Les tangentes de Catmull-Rom — l'interpolation qu'on écrit spontanément.
+ * ELLE N'EST PAS UTILISÉE PAR LE MOTEUR : elle n'existe que pour la
+ * contre-preuve de `ajustNeutreSelfTest`, qui compte ses dépassements contre
+ * ceux de la nôtre. Sans ce témoin, « notre spline ne dépasse pas » serait une
+ * affirmation sans instrument (leçon n°75, temps 1).
+ */
+function tangentesCatmull(n: Noeud[]): number[] {
+  const k = n.length
+  const m: number[] = new Array<number>(k)
+  for (let i = 0; i < k; i++) {
+    const p = n[Math.max(0, i - 1)]!
+    const q = n[Math.min(k - 1, i + 1)]!
+    const dx = q.x - p.x
+    m[i] = dx === 0 ? 0 : (q.y - p.y) / dx
+  }
+  return m
+}
+
+/**
+ * La LUT 256 d'une courbe. Reconstruite au changement de nœud — jamais par
+ * couleur, jamais par frame : l'application d'une courbe est ensuite une simple
+ * indexation, c'est-à-dire le coût d'une lecture de tableau par canal.
+ *
+ * `Uint8Array` : la sortie EST un octet, et l'arrondi se fait ici, une fois.
+ */
+export function construireLut(noeuds: Noeud[]): Uint8Array {
+  const lut = new Uint8Array(256)
+  const n = [...noeuds].sort((a, b) => a.x - b.x)
+  if (n.length === 0) {
+    for (let i = 0; i < 256; i++) lut[i] = i
+    return lut
+  }
+  const m = tangentes(n)
+  let seg = 0
+  for (let x = 0; x < 256; x++) {
+    // Avant le premier nœud / après le dernier : on tient la valeur du nœud.
+    // Prolonger la tangente sortirait du domaine et redemanderait un écrêtage.
+    if (x <= n[0]!.x) {
+      lut[x] = Math.round(n[0]!.y)
+      continue
+    }
+    if (x >= n[n.length - 1]!.x) {
+      lut[x] = Math.round(n[n.length - 1]!.y)
+      continue
+    }
+    while (seg < n.length - 2 && x > n[seg + 1]!.x) seg++
+    const p0 = n[seg]!
+    const p1 = n[seg + 1]!
+    const h = p1.x - p0.x
+    if (h === 0) {
+      lut[x] = Math.round(p1.y)
+      continue
+    }
+    const t = (x - p0.x) / h
+    const t2 = t * t
+    const t3 = t2 * t
+    // Base de Hermite.
+    const y =
+      (2 * t3 - 3 * t2 + 1) * p0.y +
+      (t3 - 2 * t2 + t) * h * m[seg]! +
+      (-2 * t3 + 3 * t2) * p1.y +
+      (t3 - t2) * h * m[seg + 1]!
+    // Le `clamp` est une CEINTURE, pas la bretelle : la monotonie garantit déjà
+    // que `y` est entre `p0.y` et `p1.y`, tous deux dans [0, 255]. Il reste
+    // contre une poussière flottante d'un demi-ulp au bord, et l'auto-test
+    // compte combien de fois il mord réellement (réponse attendue : jamais).
+    lut[x] = y < 0 ? 0 : y > 255 ? 255 : Math.round(y)
+  }
+  return lut
+}
+
+/** Une courbe est-elle l'IDENTITÉ ? Se lit sur les NŒUDS et jamais sur la LUT :
+ * une LUT identité échantillonnée n'est pas une identité numérique — c'est le
+ * cas d'école de la leçon n°76, celui qui a déplacé tous les traits d'un ulp à
+ * la T4 de la vague 4. */
+function courbeEstIdentite(n: Noeud[]): boolean {
+  return n.length === 2 && n[0]!.x === 0 && n[0]!.y === 0 && n[1]!.x === 255 && n[1]!.y === 255
+}
+
+/**
+ * ÉTAT DE L'ÉDITEUR DE COURBES — hors du `Reglage`, et il faut le dire.
+ *
+ * `Reglage` est un `Record<string, number>` : une courbe n'est pas un nombre,
+ * elle est une liste de nœuds. Plutôt que de l'encoder en nombres (neuf clefs
+ * par courbe, quatre courbes, et une sérialisation à tenir juste), l'éditeur
+ * porte son propre état, déclaré par `AjustDef.editeur`. Les deux vivent côte à
+ * côte et se remettent à zéro au même endroit (`ouvrirAjust`).
+ */
+const courbes: Record<string, Noeud[]> = {}
+/** Les quatre LUT, reconstruites à chaque changement de nœud. */
+const luts: Record<string, Uint8Array> = {}
+/**
+ * INITIALISÉES AU CHARGEMENT DU MODULE, et pas seulement à l'ouverture du mode.
+ *
+ * Ce n'est pas une précaution de style : sans cette ligne, `courbes` est vide au
+ * repos, donc `courbesNeutres()` rend FAUX (une liste vide n'est pas la paire de
+ * nœuds de l'identité) et `courberRgb` va chercher `luts.gamma`, qui n'existe
+ * pas. Tout appelant hors du mode — l'auto-test qui balaie les effets, une porte
+ * de banc, un futur aperçu de vignette — jetterait. L'état d'usine d'un effet
+ * doit être VALIDE avant que quiconque l'ouvre.
+ */
+reinitCourbes()
+
+function courbesNeutres(): boolean {
+  for (const c of COURBES) {
+    if (!courbeEstIdentite(courbes[c.clef] ?? [])) return false
+  }
+  return true
+}
+
+/** Remet les quatre courbes à l'identité et reconstruit leurs LUT. */
+function reinitCourbes(): void {
+  for (const c of COURBES) {
+    courbes[c.clef] = courbeIdentite()
+    luts[c.clef] = construireLut(courbes[c.clef]!)
+  }
+}
+
+/**
+ * REMET TOUS LES ÉTATS D'ÉDITEUR À L'USINE — la porte unique, appelée à
+ * l'OUVERTURE et à la FERMETURE du mode, plus par « Réinitialiser ».
+ *
+ * Elle existe parce que l'état d'un éditeur SURVIVAIT à la sortie du mode : après
+ * « ouvrir Courbes, tirer un nœud, Annuler », les couleurs revenaient bien au
+ * bit, mais `courbes` gardait le nœud tiré. L'auto-test, qui lit cet état
+ * VIVANT, criait alors sur un document parfaitement sain — l'instrument mentait
+ * (leçon n°85, prise par l'autre bout : une sonde dont la grandeur ne décrit
+ * plus ce qu'elle prétend décrire).
+ *
+ * Posée dans la porte de FERMETURE et non dans chaque effet : le prochain
+ * éditeur (T4, la carte de dégradé) héritera de la remise à l'usine en
+ * s'ajoutant ici, sans que personne n'ait à y penser (leçon n°49 — une sortie se
+ * tient en un point, pas par énumération).
+ */
+function reinitEditeurs(): void {
+  reinitCourbes()
+  noeudTenu = -1
+}
+
+/**
+ * COURBES sur UNE couleur d'encre.
+ *
+ * NEUTRE EN TÊTE (leçon n°76) : quatre courbes à l'identité → l'entier d'entrée
+ * ressort tel quel, **sans traverser la moindre LUT**. C'est le cas d'école de
+ * la leçon : une LUT d'identité est une identité MATHÉMATIQUE, pas numérique —
+ * elle rend `round(f(x))`, et il suffit d'un jour où `f` passe par une spline
+ * pour que 99 999 valeurs sur 100 001 cessent de rendre `x`.
+ *
+ * ORDRE : le GAMMA d'abord, les canaux ENSUITE. Le handbook ne le dit pas — il
+ * décrit les contrôles (« défaut = tous (gamma) ; taper Red/Green/Blue pour
+ * isoler un canal ») et jamais leur composition ; c'est la leçon n°82, une
+ * source de rétro-ingénierie décrit l'EFFET, pas la RÈGLE. Le choix est donc
+ * NÔTRE et il est écrit ici : le gamma est une correction TONALE de l'ensemble,
+ * les courbes de canal sont des corrections de COULEUR posées par-dessus le ton
+ * corrigé. C'est aussi l'ordre de Photoshop. Les deux ordres coûtent
+ * exactement pareil (une composition de LUT, faite une fois), donc le choix est
+ * sémantique et non un compromis de performance.
+ */
+function courberRgb(rgb: number): number {
+  if (courbesNeutres()) return rgb
+  const g = luts.gamma!
+  return (
+    (luts.r![g[(rgb >> 16) & 255]!]! << 16) |
+    (luts.v![g[(rgb >> 8) & 255]!]! << 8) |
+    luts.b![g[rgb & 255]!]!
+  )
+}
+
 /**
  * LES EFFETS. Ajouter T3/T4 se fait ICI et nulle part ailleurs : la barre, le
  * glissement, la passe, l'historique et les portes de banc s'y branchent seuls.
@@ -347,7 +622,7 @@ const AJUST_DEFS = {
       { clef: 's', nom: 'Saturation', min: -100, max: 100, unite: ' %', titre: 'Vers le gris de même clarté (négatif) ou vers la couleur pure (positif)' },
       { clef: 'b', nom: 'Luminosité', min: -100, max: 100, unite: ' %', titre: 'Vers le noir (négatif) ou vers le blanc (positif)' },
     ],
-    plages: [],
+    onglets: [],
     neutre: hsbNeutre,
     couleur: ajusterRgb,
   },
@@ -356,8 +631,8 @@ const AJUST_DEFS = {
     // NEUF canaux, trois visibles à la fois — c'est le modèle de Procreate et
     // de Photoshop : chaque plage tonale garde SES trois valeurs. Un jeu unique
     // de trois curseurs que le sélecteur réinterpréterait aurait perdu le
-    // réglage de la plage qu'on quitte, en silence.
-    canaux: PLAGES.flatMap((p) =>
+    // réglage de l'onglet qu'on quitte, en silence.
+    canaux: ONGLETS_BALANCE.flatMap((p) =>
       AXES.map((a) => ({
         clef: `${a.clef}_${p.clef}`,
         nom: a.nom,
@@ -365,20 +640,34 @@ const AJUST_DEFS = {
         max: 100,
         unite: ' %',
         titre: `${a.nom} — ${p.titre.toLowerCase()}`,
-        plage: p.clef,
+        onglet: p.clef,
       })),
     ),
-    plages: PLAGES,
+    onglets: ONGLETS_BALANCE,
     neutre: balanceNeutre,
     couleur: equilibrerRgb,
   },
   invert: {
     nom: 'Inverser',
     canaux: [],
-    plages: [],
+    onglets: [],
     // Pas de neutre : ouvrir Inverser, c'est déjà demander l'inversion.
     neutre: () => false,
     couleur: (rgb: number) => inverserRgb(rgb),
+  },
+  curves: {
+    nom: 'Courbes',
+    // AUCUN canal : une courbe n'est pas un curseur. Les quatre onglets
+    // choisissent la courbe qu'on ÉDITE, exactement comme les trois onglets de
+    // Color Balance choisissent les curseurs qu'on VOIT — même mécanique, deux
+    // sens, et c'est pour ça que le mot « plage » a été généralisé en « onglet ».
+    canaux: [],
+    onglets: COURBES,
+    editeur: 'courbes',
+    // `neutre` et `couleur` ignorent le `Reglage` : l'état de cet effet est
+    // celui de son ÉDITEUR (cf. `courbes`), pas une liste de nombres.
+    neutre: () => courbesNeutres(),
+    couleur: (rgb: number) => courberRgb(rgb),
   },
 } as const satisfies Record<string, AjustDef>
 
@@ -389,6 +678,7 @@ export const AJUST_EFFETS: Record<AjustEffet, string> = {
   hsb: AJUST_DEFS.hsb.nom,
   balance: AJUST_DEFS.balance.nom,
   invert: AJUST_DEFS.invert.nom,
+  curves: AJUST_DEFS.curves.nom,
 }
 
 function def(): AjustDef {
@@ -430,12 +720,28 @@ function def(): AjustDef {
 export function ajustNeutreSelfTest(saboter = 0): {
   total: number
   neutre: { echecs: number; premiers: Array<{ entree: string; rendu: string }> }
+  /** Canaux MORTS, hors immobilités légitimes. **Tous à 0** est l'assertion
+   * qu'on veut pouvoir écrire d'un coup d'œil — c'est pour ça que le compteur de
+   * points fixes des courbes vit à côté et non dedans (son succès vaut 3). */
   morts: Record<string, number>
+  /** Points FIXES d'une courbe en S (T3) : **3 attendus**, ses intersections
+   * avec la diagonale. 256 voudrait dire un éditeur mort. */
+  fixesCourbes: number
   /** Somme des poids des trois plages, écart max à 1 sur tout le domaine de
    * luminance (T2). C'est la propriété qui fait de la pondération tonale une
    * PARTITION : si elle dérive, régler les trois plages pareil creuserait un
    * trou tonal au lieu d'agir uniformément. */
   partition: number
+  /**
+   * DÉPASSEMENTS de la spline (T3) : sur 400 jeux de nœuds tirés
+   * DÉTERMINISTEMENT, combien de valeurs de LUT sortiraient de [0, 255] avant
+   * écrêtage. `monotone` est notre Fritsch-Carlson, `catmull` l'interpolation
+   * qu'on écrit spontanément — c'est la contre-preuve qui justifie le choix
+   * (leçon n°75) : une Catmull-Rom dépasse, et le dépassement devient un
+   * ÉCRÊTAGE CACHÉ, c'est-à-dire une portion de courbe dessinée que le moteur
+   * ne rend pas, sans le dire.
+   */
+  depassements: { monotone: number; catmull: number }
   /** L'involution d'Inverser : appliquer deux fois doit rendre l'entier. GARDE
    * ANTI-RÉÉCRITURE assumée — elle est vraie par construction d'un XOR, et son
    * rôle est de crier si quelqu'un remplace un jour l'algèbre par autre chose.
@@ -478,6 +784,26 @@ export function ajustNeutreSelfTest(saboter = 0): {
     { bj_h: -100 },
     { rc_o: 100, rc_m: 100, rc_h: 100 },
   ]
+  /**
+   * L'AUTO-TEST EST FROID : il mesure l'état d'USINE des éditeurs, jamais celui
+   * du moment — et il le rend intact en sortant.
+   *
+   * `AJUST_DEFS.curves.couleur` lit les courbes VIVANTES (une courbe n'est pas
+   * un nombre, elle ne tient pas dans le `Reglage`). Sans cette mise au froid,
+   * interroger l'auto-test pendant qu'une courbe est tirée le fait crier sur un
+   * document parfaitement sain : **4 342 faux échecs sur 4 352**, mesuré. La
+   * remise à l'usine dans `fermerAjust` ne couvrait que la sortie du mode ; ici
+   * c'est l'instrument lui-même qui doit être indépendant de l'état.
+   *
+   * SAUVE-RESTAURE plutôt que « remets à l'usine » : appelée pendant qu'un
+   * ajustement est ouvert, une remise sèche détruirait la courbe que
+   * l'utilisateur est en train de dessiner. Une sonde ne modifie pas son sujet.
+   */
+  const memoire = ajustCourbes()
+  reinitCourbes()
+  const rendreLesCourbes = (): void => {
+    for (const c of COURBES) ecrireCourbe(c.clef, memoire[c.clef] ?? courbeIdentite())
+  }
   const hex = (v: number): string => '#' + v.toString(16).padStart(6, '0')
   const cas: number[] = []
   for (let r = 0; r < 256; r += 17) {
@@ -502,9 +828,11 @@ export function ajustNeutreSelfTest(saboter = 0): {
             return (o[0] << 16) | (o[1] << 8) | o[2]
           })()
         : ajusterRgb(c, {})
-    // LE NEUTRE DES DEUX EFFETS RÉGLABLES, sur le même domaine : un effet de
+    // LE NEUTRE DES TROIS EFFETS À NEUTRE, sur le même domaine : un effet de
     // plus, une ligne de plus, jamais un second auto-test (leçon n°79).
-    const rendus = [rendu, equilibrerRgb(c, {})]
+    // Curves y entre par son état d'USINE (quatre courbes droites), celui que le
+    // module pose à son chargement.
+    const rendus = [rendu, equilibrerRgb(c, {}), courberRgb(c)]
     for (const x of rendus) {
       if (x !== c) {
         echecs++
@@ -551,20 +879,90 @@ export function ajustNeutreSelfTest(saboter = 0): {
       }
     }
   }
+  /**
+   * T3 — une courbe NON droite bouge-t-elle vraiment ? Le pendant de `morts`
+   * pour l'éditeur : une courbe en S doit déplacer presque tout son domaine.
+   *
+   * ⚠️ HORS de `morts`, et c'est le point : ici la valeur attendue est **3**, pas
+   * 0 (les trois intersections de la courbe en S avec la diagonale — les deux
+   * bouts et le croisement). Rangée parmi les `morts`, elle rendait fausse la
+   * seule assertion qu'on veut pouvoir écrire d'un coup d'œil, « morts tous à
+   * 0 », et faisait mentir tous les rapports qui disent « auto-tests à 0
+   * partout ». Un compteur dont le succès n'est pas 0 ne vit pas dans une
+   * structure dont le succès est 0.
+   */
+  let fixesCourbes = 0
+  {
+    const s = construireLut([
+      { x: 0, y: 0 },
+      { x: 64, y: 32 },
+      { x: 192, y: 224 },
+      { x: 255, y: 255 },
+    ])
+    for (let x = 0; x < 256; x++) if (s[x] === x) fixesCourbes++
+  }
+  // ——— T3 : la spline dépasse-t-elle ? ———
+  // Tirage DÉTERMINISTE (mulberry32, la graine fixe de `colordyn.ts`) : une
+  // preuve qui ne se rejoue pas n'est pas une preuve — une seule courbe fautive
+  // sur 400 et la session suivante ne la retrouve pas (leçon n°76 du sélecteur).
+  let graine = 0x9e3779b9
+  const alea = (): number => {
+    graine = (graine + 0x6d2b79f5) | 0
+    let t = Math.imul(graine ^ (graine >>> 15), 1 | graine)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const depassements = { monotone: 0, catmull: 0 }
+  for (let essai = 0; essai < 400; essai++) {
+    const k = 2 + Math.floor(alea() * (NOEUDS_MAX - 2))
+    const bruts: Noeud[] = [{ x: 0, y: Math.round(alea() * 255) }]
+    for (let i = 1; i < k - 1; i++) bruts.push({ x: Math.round(alea() * 255), y: Math.round(alea() * 255) })
+    bruts.push({ x: 255, y: Math.round(alea() * 255) })
+    const n = normaliserNoeuds(bruts).noeuds
+    // Notre spline, évaluée SANS l'écrêtage final, pour voir ce que l'écrêtage
+    // aurait eu à rattraper. (Avec l'écrêtage, la sonde ne verrait rien : elle
+    // serait aveugle à ce qu'elle mesure — leçon n°73.)
+    const m = tangentes(n)
+    const cat = tangentesCatmull(n)
+    for (let seg = 0; seg < n.length - 1; seg++) {
+      const p0 = n[seg]!
+      const p1 = n[seg + 1]!
+      const h = p1.x - p0.x
+      if (h <= 0) continue
+      for (let s = 1; s < 16; s++) {
+        const t = s / 16
+        const t2 = t * t
+        const t3 = t2 * t
+        const h00 = 2 * t3 - 3 * t2 + 1
+        const h10 = t3 - 2 * t2 + t
+        const h01 = -2 * t3 + 3 * t2
+        const h11 = t3 - t2
+        const yMono = h00 * p0.y + h10 * h * m[seg]! + h01 * p1.y + h11 * h * m[seg + 1]!
+        const yCat = h00 * p0.y + h10 * h * cat[seg]! + h01 * p1.y + h11 * h * cat[seg + 1]!
+        if (yMono < -0.5 || yMono > 255.5) depassements.monotone++
+        if (yCat < -0.5 || yCat > 255.5) depassements.catmull++
+      }
+    }
+  }
   // La partition de l'unité, sur 1 001 luminances : la propriété se DÉMONTRE
   // par morceaux (deux droites de chaque côté de 0,5) mais un balayage la garde
   // contre un futur poids ajouté sans son complément.
   let partition = 0
   for (let i = 0; i <= 1000; i++) {
     const l = i / 1000
-    const somme = PLAGES.reduce((s, p) => s + poidsPlage(p.clef, l), 0)
+    const somme = ONGLETS_BALANCE.reduce((s, p) => s + poidsPlage(p.clef, l), 0)
     partition = Math.max(partition, Math.abs(somme - 1))
   }
+  // L'état de l'éditeur rendu tel qu'il était, AVANT le retour : une sonde qui
+  // laisse son sujet déplacé n'est pas une sonde.
+  rendreLesCourbes()
   return {
     total: cas.length,
     neutre: { echecs, premiers },
     morts,
+    fixesCourbes,
     partition: +partition.toExponential(2),
+    depassements,
     involution,
     desaccords,
   }
@@ -615,6 +1013,17 @@ export interface AjustHote {
    */
   filtreVisible(): (id: number) => boolean
   /**
+   * L'HISTOGRAMME de la cible (T3) : 256 casiers par canal, chaque couleur
+   * PONDÉRÉE par l'aire d'encre approximée de son trait. Calculé sur le
+   * DOCUMENT, sans lecture GPU — c'est la remarque du plan §2.3, et c'est ce qui
+   * le rend O(traits) au lieu d'un readback synchrone (leçon n°54).
+   *
+   * Il décrit donc **le document**, pas la vue : il ne bouge pas quand la caméra
+   * bouge. Sur un canvas infini, un histogramme qui dépend du cadrage ne veut
+   * rien dire.
+   */
+  histogramme(cible: AjustCible): { r: Float64Array; v: Float64Array; b: Float64Array; max: number }
+  /**
    * Peint une liste de traits : couleur de document, tampon de couleur de leur
    * chunk (UN téléversement par chunk touché) et mesh individuel s'ils en ont
    * un. NE TOUCHE NI AUX TUILES NI À LA PERSISTANCE — c'est tout le contrat de
@@ -653,11 +1062,11 @@ let cible: AjustCible | null = null
 const reglage: Reglage = {}
 /** L'effet ouvert. Lu par `def()`, qui est la seule porte vers son algèbre. */
 let effet: AjustEffet = 'hsb'
-/** Le canal que le GLISSEMENT règle, et la plage tonale visible (T2). `''`
+/** Le canal que le GLISSEMENT règle, et l'onglet courant (plage tonale en T2, courbe en T3). `''`
  * quand l'effet n'a pas de canal (Inverser) : la barre s'adapte, elle ne fait
  * pas de cas particulier. */
 let canal = ''
-let plage = ''
+let onglet = ''
 /**
  * COURT-CIRCUIT D'IDENTITÉ : tant qu'il est levé, la cible reprend ses couleurs
  * de BASE, quel que soit l'effet et quel que soit son réglage.
@@ -722,9 +1131,10 @@ let jaugeEl: HTMLElement | null = null
 let porteeEl: HTMLElement | null = null
 let nomEl: HTMLElement | null = null
 let canauxEl: HTMLElement | null = null
-let plagesEl: HTMLElement | null = null
+let ongletsEl: HTMLElement | null = null
 let railEl: HTMLElement | null = null
 let reinitEl: HTMLElement | null = null
+let grapheEl: HTMLCanvasElement | null = null
 
 export function ajustActif(): boolean {
   return actif
@@ -774,7 +1184,7 @@ const LOT = 2048
  * un second chemin qui pourrait diverger de l'aperçu.
  *
  * CE QUE LE BUDGET COUVRE, et il faut le dire : le CPU de remplissage des
- * tampons. `Buffer.update` de Pixi n'écrit rien au GPU — il marque une plage
+ * tampons. `Buffer.update` de Pixi n'écrit rien au GPU — il marque un onglet
  * sale et émet un événement ; le téléversement réel a lieu à la liaison du
  * mesh, pendant le rendu de la frame. Le budget borne donc notre part, pas la
  * frame entière : c'est le banc, avec ses `?seed=100000`, qui doit mesurer la
@@ -870,11 +1280,11 @@ function restant(): number {
 
 // ═══════════════ entrée, sortie, réglage ═══════════════
 
-/** Les canaux VISIBLES : ceux de la plage courante, plus ceux qui n'ont pas de
- * plage. Une seule dérivation, lue par la barre, par le rail et par la lecture —
+/** Les canaux VISIBLES : ceux de l'onglet courante, plus ceux qui n'ont pas de
+ * onglet. Une seule dérivation, lue par la barre, par le rail et par la lecture —
  * trois filtres séparés auraient fini par ne plus montrer la même chose. */
 function canauxVisibles(): AjustCanalDef[] {
-  return def().canaux.filter((c) => c.plage === undefined || c.plage === plage)
+  return def().canaux.filter((c) => c.onglet === undefined || c.onglet === onglet)
 }
 
 function canalDef(clef: string): AjustCanalDef | null {
@@ -906,9 +1316,18 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   // structure, jamais réénumérer).
   for (const k of Object.keys(reglage)) delete reglage[k]
   for (const cd of def().canaux) reglage[cd.clef] = 0
-  plage = def().plages[0]?.clef ?? ''
+  // L'état de l'ÉDITEUR se remet à l'usine au même endroit que le réglage : ce
+  // sont les deux moitiés d'un même « à quoi cet effet est réglé », et les
+  // séparer ferait rouvrir Curves sur les nœuds de la fois d'avant.
+  reinitEditeurs()
+  onglet = def().onglets[0]?.clef ?? ''
   canal = canauxVisibles()[0]?.clef ?? ''
   identite = false
+  // L'HISTOGRAMME décrit la cible telle qu'elle est MAINTENANT, et il ne bougera
+  // plus : il montre l'AVANT pendant qu'on règle. Calculé sur le DOCUMENT, sans
+  // la moindre lecture GPU (leçon n°54 — c'est ce readback-là qui calait le
+  // pipeline aux vignettes).
+  histo = def().editeur === 'courbes' ? hote.histogramme(c) : null
   peints = new Uint8Array(c.ids.length)
   // Les tampons de lot ne portent qu'un LOT, pas la cible entière : 16 Ko au
   // lieu de 800 Ko sur 100 000 traits, et c'est tout ce qu'un tour de boucle
@@ -931,6 +1350,27 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
       (v > 0 ? ` (${v} verrouillé${v > 1 ? 's' : ''} ignoré${v > 1 ? 's' : ''})` : '')
   }
   majLecture()
+  /**
+   * LE GRAPHE EN DERNIER, et c'est un correctif.
+   *
+   * Il se dimensionne sur son `clientWidth`, donc sur la largeur de la barre —
+   * qui n'est PAS connue tant que la barre n'a pas reçu tout son contenu : le
+   * nom de l'effet, les onglets, la portée (« Calque "X" — N traits ») et la
+   * lecture la font grandir au-delà de son `min-width`. Appelé avant eux, le
+   * canvas prenait un tampon à l'ANCIENNE largeur que la CSS étirait ensuite —
+   * mesuré au banc : tampon de 390 pour 585 px CSS, soit un rapport de 1,5
+   * exact. Conséquence : NETTETÉ seulement (le pointage passe par un
+   * `getBoundingClientRect` vivant, donc les nœuds tombaient juste), et rattrapée
+   * au premier geste — mais le premier coup d'œil était flou, sur l'écran d'un
+   * dessinateur.
+   *
+   * C'est la leçon n°9 (« ce qui se remplit après le layout se positionne après
+   * le layout ») dans sa version DOM. Mon commentaire d'origine l'invoquait pour
+   * justifier de passer APRÈS l'ouverture de la barre… et la violait deux lignes
+   * plus bas en passant AVANT son contenu. Une loi citée n'est pas une loi
+   * appliquée.
+   */
+  majGraphe()
   majBouton()
 }
 
@@ -967,6 +1407,11 @@ export function fermerAjust(engager = false): boolean {
   // l'état d'un mode qui n'existe plus.
   geste?.fin()
   maintien?.fin()
+  // L'ÉTAT DES ÉDITEURS repart à l'usine ICI, dans la porte de fermeture : il
+  // survivait à la sortie du mode, si bien qu'après « ouvrir, tirer un nœud,
+  // Annuler » les couleurs revenaient au bit mais l'auto-test — qui lit l'état
+  // vivant — criait sur un document sain.
+  reinitEditeurs()
   peints = new Uint8Array(0)
   lotIds = new Uint32Array(0)
   lotRgb = new Uint32Array(0)
@@ -1011,12 +1456,12 @@ export function ajustRegler(r: Reglage): void {
 
 /**
  * REMET TOUS LES CANAUX DE L'EFFET À ZÉRO — les NEUF de Color Balance, pas les
- * trois de la plage visible.
+ * trois de l'onglet visible.
  *
  * Deux raisons, et la seconde est la vraie. C'est la parité Procreate ; mais
  * surtout, « Réinitialiser » veut dire « retour au neutre de l'effet », ce qui
  * est la même notion que le court-circuit d'identité de la coquille. Une remise
- * à zéro partielle laisserait des valeurs actives dans une plage qu'on ne
+ * à zéro partielle laisserait des valeurs actives dans un onglet qu'on ne
  * regarde pas : un état à moitié caché, que le bouton prétendrait avoir effacé.
  *
  * DÉRIVÉ de la déclaration de l'effet, jamais réénuméré : la version d'origine
@@ -1031,29 +1476,149 @@ function reinitialiser(): void {
   for (const c of def().canaux) {
     if (reglerUn(c.clef, 0)) change = true
   }
+  // Et l'ÉDITEUR, s'il y en a un : « Réinitialiser » veut dire « retour au
+  // neutre de l'effet », et le neutre de Curves vit dans ses nœuds. Le tester
+  // AVANT de remettre à l'identité — sinon on repeindrait pour rien à chaque
+  // clic sur une courbe déjà droite.
+  if (def().editeur === 'courbes' && !courbesNeutres()) {
+    reinitCourbes()
+    change = true
+  }
   if (change) generation()
+  majGraphe()
   majLecture()
 }
 
 /**
- * Choisit la PLAGE TONALE visible (T2). Ce n'est PAS un réglage : les neuf
- * valeurs de Color Balance vivent toutes en même temps, la plage dit seulement
- * lesquelles sont sous la main. Changer de plage ne repeint donc rien — d'où
- * l'absence de `generation()` ici, et la lecture qui se contente de suivre.
+ * Choisit l'ONGLET courant : ce qui est SOUS LA MAIN, jamais une valeur.
+ *
+ * Le mot a été généralisé en T3, et le renommage `plage → onglet` a été fait
+ * SEUL, `tsc` vert, avant que Curves n'existe — même discipline que le
+ * `locked → thicknessLocked` de types.ts, et pour la même raison : à partir du
+ * moment où un mot désigne deux choses, un site finit par lire la mauvaise.
+ * Ce que l'onglet désigne dépend de l'effet, et c'est tout l'intérêt :
+ *  - Color Balance : une PLAGE TONALE (ombres / tons moyens / hautes lumières),
+ *    qui choisit lesquels des neuf curseurs sont visibles ;
+ *  - Curves : une COURBE (gamma / R / V / B), qui choisit laquelle on édite.
+ * Dans les deux cas, changer d'onglet ne modifie AUCUNE valeur — d'où l'absence
+ * de `generation()` ici, et la lecture qui se contente de suivre.
  */
-export function ajustPlage(clef: string): void {
-  if (!actif || plage === clef) return
-  if (!def().plages.some((p) => p.clef === clef)) return
+export function ajustOnglet(clef: string): void {
+  if (!actif || onglet === clef) return
+  if (!def().onglets.some((p) => p.clef === clef)) return
   // LE DOIGT POSÉ REND LA MAIN D'ABORD, à sa valeur courante (jumeau du
   // correctif « second pointeur » de la T1, sur l'autre porte). Un glissement
-  // est lié au canal qu'il a saisi : le laisser vivre pendant qu'on change de
-  // plage ferait écrire un canal DEVENU INVISIBLE — en T1 on voyait au moins
-  // l'ancien canal bouger dans la lecture, ici la plage cache le témoin.
+  // est lié au canal qu'il a saisi : le laisser vivre pendant qu'on change
+  // d'onglet ferait écrire un canal DEVENU INVISIBLE — en T1 on voyait au moins
+  // l'ancien canal bouger dans la lecture, ici l'onglet cache le témoin.
   geste?.fin()
-  plage = clef
+  onglet = clef
   canal = canauxVisibles()[0]?.clef ?? ''
   batirOnglets()
+  majGraphe()
   majLecture()
+}
+
+/** Nom de la T2, gardé VIVANT parce que le banc de la tranche précédente
+ * l'appelle et que ses scripts sont archivés tels quels. Un alias d'une ligne
+ * coûte moins qu'une preuve qu'on ne peut plus rejouer. */
+export const ajustPlage = ajustOnglet
+
+// ═══════════════ T3 — l'éditeur de courbes ═══════════════
+
+/**
+ * NORMALISE une liste de nœuds : bornée, entière, triée, sans doublon d'abscisse,
+ * avec ses deux extrémités, plafonnée à `NOEUDS_MAX`.
+ *
+ * Tout ce qui entre dans l'état passe par ici — le graphe comme le banc. Deux
+ * portes qui normaliseraient chacune à leur façon, ce serait deux courbes
+ * différentes pour le même geste ; et la LUT, elle, suppose des abscisses
+ * strictement croissantes (division par `p1.x - p0.x`).
+ */
+export function normaliserNoeuds(bruts: Noeud[], suivi = -1): { noeuds: Noeud[]; suivi: number } {
+  const b = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : 0)
+  const tries = bruts.map((n, i) => ({ x: b(n.x), y: b(n.y), src: i }))
+  /**
+   * LE NŒUD TENU GAGNE, STRUCTURELLEMENT — clef de tri secondaire.
+   *
+   * La première écriture disait « le dernier gagne, donc celui qu'on tient
+   * l'emporte » : c'était FAUX une fois sur deux. `Array.sort` est stable, donc
+   * à abscisse égale l'ordre du tableau d'entrée survit, et le survivant du
+   * dédoublonnage dépendait du SENS du glissement — traîner un nœud vers la
+   * droite le faisait gagner, vers la gauche il perdait, et la hauteur qu'on
+   * venait de régler était jetée sous le doigt.
+   *
+   * Ici le nœud suivi est explicitement trié EN DERNIER parmi ses ex æquo : la
+   * règle « le dernier gagne » devient alors une propriété, plus une espérance.
+   */
+  tries.sort((p, q) => p.x - q.x || (p.src === suivi ? 1 : q.src === suivi ? -1 : 0))
+  const out: Array<{ x: number; y: number; src: number }> = []
+  for (const n of tries) {
+    if (out.length > 0 && out[out.length - 1]!.x === n.x) out[out.length - 1] = n
+    else out.push(n)
+  }
+  if (out.length === 0 || out[0]!.x !== 0) out.unshift({ x: 0, y: out[0]?.y ?? 0, src: -1 })
+  if (out[out.length - 1]!.x !== 255) out.push({ x: 255, y: out[out.length - 1]!.y, src: -1 })
+  // Le plafond mord au MILIEU : les deux extrémités ne se retirent jamais (une
+  // courbe sans bord n'a plus de domaine défini), et JAMAIS le nœud tenu — le
+  // doigt perdrait son sujet en plein geste.
+  while (out.length > NOEUDS_MAX) {
+    let i = Math.floor(out.length / 2)
+    if (out[i]!.src === suivi && suivi >= 0) i = i > 1 ? i - 1 : i + 1
+    out.splice(i, 1)
+  }
+  return {
+    noeuds: out.map((n) => ({ x: n.x, y: n.y })),
+    suivi: suivi < 0 ? -1 : out.findIndex((n) => n.src === suivi),
+  }
+}
+
+function memesNoeuds(a: Noeud[], b: Noeud[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.x !== b[i]!.x || a[i]!.y !== b[i]!.y) return false
+  }
+  return true
+}
+
+/**
+ * ÉCRIT une courbe — le mutateur unique, par lequel passent le glissement de
+ * nœud, le tap d'ajout, la suppression, « Réinitialiser » et le banc. Rend VRAI
+ * si quelque chose a bougé (donc si une repeinte est due).
+ */
+export function ecrireCourbe(clef: string, bruts: Noeud[], suivi = -1): { change: boolean; suivi: number } {
+  if (!COURBES.some((c) => c.clef === clef)) return { change: false, suivi: -1 }
+  const n = normaliserNoeuds(bruts, suivi)
+  if (memesNoeuds(n.noeuds, courbes[clef] ?? [])) return { change: false, suivi: n.suivi }
+  courbes[clef] = n.noeuds
+  luts[clef] = construireLut(n.noeuds)
+  return { change: true, suivi: n.suivi }
+}
+
+/**
+ * Pose une courbe entière (banc). MÊME chemin que le graphe : `ecrireCourbe`
+ * normalise, reconstruit la LUT, et la génération de repeinte part d'ici comme
+ * elle partirait d'un glissement de nœud. Un second chemin de banc mesurerait
+ * une courbe que personne ne peut dessiner.
+ */
+export function ajustCourbe(clef: string, noeuds: Noeud[]): void {
+  if (!actif) return
+  // `.change` et non l'objet lui-même : un objet est TOUJOURS vrai, et le
+  // typecheck ne dit rien d'une condition sur un objet. Sans ce champ, poser
+  // deux fois la même courbe relançait une repeinte complète de la cible pour
+  // rien — et le banc n'aurait eu aucun moyen de distinguer « ça a changé » de
+  // « c'était déjà ça ».
+  if (ecrireCourbe(clef, noeuds).change) generation()
+  majGraphe()
+  majLecture()
+}
+
+/** Les courbes courantes (banc + lecture) — copie, l'état ne s'écrit que par
+ * `ecrireCourbe`. */
+export function ajustCourbes(): Record<string, Noeud[]> {
+  const out: Record<string, Noeud[]> = {}
+  for (const c of COURBES) out[c.clef] = (courbes[c.clef] ?? []).map((n) => ({ ...n }))
+  return out
 }
 
 /** Mène la passe à son terme (sortie du mode, banc). Rend ce qu'elle a coûté. */
@@ -1069,10 +1634,15 @@ export function ajustEtat(): {
   actif: boolean
   effet: AjustEffet
   canal: string
-  plage: string
+  onglet: string
   reglage: Reglage
   compare: boolean
   neutre: boolean
+  courbes: Record<string, Noeud[]> | null
+  /** Journal du dernier posé sur le graphe (T3) — `saisi` : l'index saisi au
+   * posé ; `bord` : était-ce une extrémité (abscisse épinglée) ; `tenu` : où en
+   * est le suivi. Trois causes indiscernables à l'image, séparées ici. */
+  graphe: { saisi: number; bord: boolean; tenu: number }
   cible: { layerId: number; nom: string; traits: number; verrouilles: number } | null
   restant: number
   passe: { dernierMs: number; pireMs: number; traits: number }
@@ -1081,13 +1651,27 @@ export function ajustEtat(): {
     actif,
     effet,
     canal,
-    plage,
+    onglet,
     reglage: { ...reglage },
     // `compare` garde son nom de la T1 (le banc le lit) : c'est le court-circuit
     // d'identité, dont le maintien d'« Aperçu » est l'un des deux usages.
     compare: identite,
     // Ce réglage change-t-il quelque chose ? Faux pour Inverser, toujours.
     neutre: def().neutre(reglage),
+    // L'état de l'ÉDITEUR, quand l'effet en déclare un (T3) : les quatre
+    // courbes telles qu'elles sont, pas une reconstruction.
+    courbes: def().editeur === 'courbes' ? ajustCourbes() : null,
+    /**
+     * LE JOURNAL DU DERNIER GESTE DE GRAPHE — l'observable qui manquait.
+     *
+     * Un banc qui voit « le mauvais nœud a bougé » ne peut pas dire POURQUOI :
+     * mauvais nœud saisi au posé, index périmé en route, ou nœud d'extrémité
+     * dont l'abscisse est épinglée ? Ces trois-là produisent la même image et
+     * demandent trois correctifs différents. Les trois grandeurs sont donc
+     * lisibles : ce que le posé a saisi, si c'était une extrémité, et où le
+     * suivi en est. Sans elles, on rejoue à l'aveugle.
+     */
+    graphe: { saisi: grapheSaisi, bord: grapheBord, tenu: noeudTenu },
     cible:
       cible === null
         ? null
@@ -1194,8 +1778,32 @@ function majLecture(): void {
   // ne remet rien à zéro seraient deux contrôles muets (règle UX de Reda).
   const aDesCanaux = visibles.length > 0
   railEl.style.display = aDesCanaux ? '' : 'none'
-  reinitEl.style.display = aDesCanaux ? '' : 'none'
+  // « Réinitialiser » suit ce qu'il y a À REMETTRE À ZÉRO — des curseurs OU un
+  // éditeur. Le lier au seul rail l'aurait fait disparaître sur Curves, qui en a
+  // pourtant le plus besoin (redresser quatre courbes à la main, sinon).
+  reinitEl.style.display = aDesCanaux || def().editeur !== undefined ? '' : 'none'
   if (!aDesCanaux) {
+    if (def().editeur === 'courbes') {
+      // La lecture d'un ÉDITEUR n'est pas une valeur, c'est un état : quelle
+      // courbe on tient, combien de nœuds elle a, et — le point important — que
+      // l'histogramme montre l'AVANT. Sans cette phrase, un histogramme qui ne
+      // bouge pas pendant qu'on règle passe pour un graphe figé (leçon n°64 :
+      // un comportement voulu, indiscernable d'une panne, est un défaut).
+      const n = (courbes[onglet] ?? []).length
+      const nom = COURBES.find((c) => c.clef === onglet)?.nom ?? onglet
+      // COMPTE À LARGEUR FIXE : la lecture est en fonte à chasse fixe, donc un
+      // compte cadré sur deux caractères garde la même largeur de 2 à 11 nœuds.
+      // Sans ça, passer de 9 à 10 gagne un caractère et peut ÉLARGIR la barre en
+      // plein glissement — le rect relu à chaque événement encaisse le coup,
+      // mais autant ne pas le provoquer à chaque nœud posé.
+      const compte = String(n).padStart(2, ' ')
+      lectureEl.textContent = identite
+        ? `${nom} — aperçu : AVANT (relâche pour revoir le résultat)`
+        : `${nom} — ${compte} nœud${n > 1 ? 's' : ''} sur ${NOEUDS_MAX}` +
+          (courbesNeutres() ? '   (courbes droites : rien ne change)' : '') +
+          '   · l’histogramme montre l’AVANT'
+      return
+    }
     // Inverser : il n'y a rien à lire, il y a quelque chose à DÉCIDER.
     lectureEl.textContent = identite
       ? 'Inversé — aperçu : AVANT (relâche pour revoir le résultat)'
@@ -1216,9 +1824,297 @@ function majLecture(): void {
 }
 
 /**
+ * LE GRAPHE — DOM et Canvas 2D, jamais Pixi, jamais le chemin pointeur→pixel.
+ *
+ * Même raisonnement que le rectangle de `region.ts` : un graphe d'édition ne
+ * fait pas partie du dessin, il ne doit pas pouvoir entrer dans un
+ * `renderer.extract`, et il n'a rien à faire dans la boucle du trait. Il vit
+ * dans la barre du mode, sous les onglets — pas dans un panneau flottant : la
+ * barre est déjà l'endroit que l'œil regarde, et un second cadre à déplacer
+ * aurait été un état de plus à ranger.
+ *
+ * Il se redessine sur GESTE (ouverture, nœud bougé, onglet changé), jamais par
+ * frame : au repos il ne coûte rien.
+ */
+const GRAPHE_PRISE = 14
+
+/** px du canvas → valeur 0-255. Les DEUX conversions vivent ici et nulle part
+ * ailleurs : ce sont les seules lignes du module où un pixel d'écran rencontre
+ * une valeur de canal (leçon n°50 — la classe d'erreur la plus fréquente du
+ * projet est justement ce croisement-là). `y` est RETOURNÉ : en DOM l'origine
+ * est en haut, sur une courbe tonale le clair est en haut. */
+export function grapheVersValeur(px: number, py: number, w: number, h: number): Noeud {
+  return { x: (px / Math.max(1, w)) * 255, y: (1 - py / Math.max(1, h)) * 255 }
+}
+export function valeurVersGraphe(n: Noeud, w: number, h: number): [number, number] {
+  return [(n.x / 255) * w, (1 - n.y / 255) * h]
+}
+
+/** Histogramme de la cible, calculé une fois à l'ouverture (cf. `hote.histogramme`). */
+let histo: { r: Float64Array; v: Float64Array; b: Float64Array; max: number } | null = null
+
+function majGraphe(): void {
+  if (grapheEl === null) return
+  /**
+   * VISIBILITÉ PAR CLASSE, et c'est un correctif.
+   *
+   * La première écriture affectait une chaîne VIDE au display en ligne pour
+   * montrer le graphe. Une chaîne vide n'est pas « visible » : elle EFFACE
+   * l'override et retombe sur la feuille — or la feuille pose ici un display à
+   * `none` comme état de base. Le graphe n'apparaissait donc JAMAIS, et seul un
+   * banc de RENDU pouvait le dire (`offsetParent` nul) : c'est la famille de la
+   * leçon n°83, un style en ligne et une feuille qui se neutralisent, un état
+   * « appliqué » qui n'est pas un état « visible ».
+   *
+   * LA RÈGLE, pour les quatre autres bascules de ce module : effacer l'override
+   * n'est correct que si l'état de BASE de la feuille est l'état VISIBLE.
+   * Vérifié élément par élément — `.aj-rail` (aucun display déclaré, donc
+   * `block`), `#ajust-reinit` (un `button`, donc `inline-block`), `.aj-canaux`
+   * et `.aj-plages` (`flex`) : les quatre retombent sur du visible, ils sont
+   * justes. Le graphe était le seul dont la base était cachée.
+   *
+   * Une CLASSE plutôt qu'une valeur en ligne parce que c'est l'idiome de la
+   * maison (`.ouvert` des popovers, `.actif` des boutons) : les deux états
+   * vivent dans la feuille, et le module ne dit que « lequel ».
+   *
+   * (Le motif fautif n'est PAS recopié tel quel dans ce commentaire, et c'est
+   * délibéré : cité verbatim, il faisait sonner tous les `grep` d'audit sur une
+   * ligne de prose et donnait à croire que le défaut était encore là.)
+   */
+  const montre = def().editeur === 'courbes'
+  grapheEl.classList.toggle('montre', montre)
+  if (!montre) return
+  const ctx = grapheEl.getContext('2d')
+  if (ctx === null) return
+  // Le canvas est dimensionné en px CSS × dpr : sans ça le graphe est flou sur
+  // un écran Retina, et les positions de nœud tomberaient à côté du curseur.
+  const dpr = Math.min(3, Math.max(1, devicePixelRatio || 1))
+  const w = grapheEl.clientWidth
+  const h = grapheEl.clientHeight
+  // TAILLE NULLE = on ne dessine PAS, et on ne redimensionne surtout pas le
+  // canvas à zéro : la barre vient peut-être d'être montrée et le layout n'a pas
+  // encore donné sa largeur. Un canvas ramené à 0×0 resterait vide jusqu'au
+  // prochain redessin, et les nœuds tomberaient tous sur le bord gauche — la
+  // variante DOM de la leçon n°9 (ce qui se remplit après le layout se
+  // positionne après le layout). L'appel suivant (resize, geste, onglet)
+  // rattrape.
+  if (w <= 0 || h <= 0) return
+  if (grapheEl.width !== Math.round(w * dpr) || grapheEl.height !== Math.round(h * dpr)) {
+    grapheEl.width = Math.round(w * dpr)
+    grapheEl.height = Math.round(h * dpr)
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  // 1. L'HISTOGRAMME EN FOND. Il décrit l'AVANT et ne bouge pas pendant qu'on
+  //    règle : c'est la distribution de la cible telle qu'elle était à
+  //    l'ouverture. La barre le dit en toutes lettres.
+  if (histo !== null && histo.max > 0) {
+    const canaux: Array<[Float64Array, string]> = [
+      [histo.r, 'rgba(255,80,80,0.45)'],
+      [histo.v, 'rgba(80,255,120,0.45)'],
+      [histo.b, 'rgba(90,140,255,0.45)'],
+    ]
+    for (const [data, couleur] of canaux) {
+      ctx.fillStyle = couleur
+      for (let i = 0; i < 256; i++) {
+        const v = data[i]! / histo.max
+        if (v <= 0) continue
+        ctx.fillRect((i / 255) * w, h - v * h, Math.max(1, w / 256), v * h)
+      }
+    }
+  }
+  // 2. La diagonale d'identité, repère de « je n'ai rien changé ».
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(0, h)
+  ctx.lineTo(w, 0)
+  ctx.stroke()
+  // 3. La courbe de l'onglet courant, tracée DEPUIS SA LUT — pas depuis une
+  //    seconde évaluation de la spline. C'est exactement ce que le moteur
+  //    appliquera : si les deux divergeaient un jour, le graphe mentirait
+  //    (leçon n°66, et c'est gratuit ici puisque la LUT est déjà là).
+  const lut = luts[onglet] ?? construireLut(courbeIdentite())
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  for (let x = 0; x < 256; x++) {
+    const px = (x / 255) * w
+    const py = (1 - lut[x]! / 255) * h
+    if (x === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.stroke()
+  // 4. Les nœuds.
+  const n = courbes[onglet] ?? []
+  for (let i = 0; i < n.length; i++) {
+    const [px, py] = valeurVersGraphe(n[i]!, w, h)
+    ctx.beginPath()
+    ctx.arc(px, py, i === noeudTenu ? 6 : 4.5, 0, Math.PI * 2)
+    ctx.fillStyle = i === noeudTenu ? '#0a84ff' : '#fff'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+}
+
+/** Index du nœud tenu, ou −1. Sert au rendu (le nœud saisi grossit) autant
+ * qu'au geste : un nœud tenu qu'on ne voit pas grossir est un geste dont on ne
+ * sait pas s'il a pris. */
+let noeudTenu = -1
+/** Journal du dernier posé sur le graphe (banc) : quel index a été saisi, et
+ * était-ce une extrémité. Écrits au posé, lus par `ajustEtat` — ce sont les
+ * deux grandeurs qui séparent trois causes indiscernables à l'image. */
+let grapheSaisi = -1
+let grapheBord = false
+
+/**
+ * Le geste du graphe. Vit sur `window` avec son porteur, comme les deux autres
+ * gestes du module — et pour la même raison : un relâché hors du canvas ne doit
+ * pas laisser un nœud collé à la pointe.
+ */
+function saisirGraphe(ev: PointerEvent): void {
+  if (!actif || grapheEl === null || def().editeur !== 'courbes') return
+  ev.stopPropagation()
+  ev.preventDefault()
+  if (geste !== null) return
+  /**
+   * LE CADRE SE RELIT À CHAQUE ÉVÉNEMENT, il n'est pas figé au posé.
+   *
+   * Figé, c'était un mémo qui survit à son sujet (leçon n°51) : il faussait
+   * l'échelle, décalait le nœud, et surtout faussait le test « relâché hors du
+   * graphe » — donc supprimait un nœud qu'on gardait, ou gardait celui qu'on
+   * jetait.
+   *
+   * DEUX causes de géométrie mouvante, pas une. Le redimensionnement de fenêtre
+   * est la plus évidente ; l'autre est le CONTENU DE LA BARRE lui-même, dont la
+   * largeur suit son texte le plus long — la lecture « N nœuds sur 11 » gagne un
+   * caractère en passant de 9 à 10, ce qui peut élargir la barre EN PLEIN
+   * GLISSEMENT. Une géométrie ne se mémorise pas parce qu'on ne voit pas ce qui
+   * pourrait la changer.
+   *
+   * Une lecture de `getBoundingClientRect` par `pointermove` coûte un calcul de
+   * layout sur un petit élément fixe ; c'est un geste d'ÉDITEUR, pas le chemin
+   * du trait.
+   */
+  const cadre = (): DOMRect => grapheEl!.getBoundingClientRect()
+  const r0 = cadre()
+  const cible0 = grapheVersValeur(ev.clientX - r0.left, ev.clientY - r0.top, r0.width, r0.height)
+  const liste = [...(courbes[onglet] ?? courbeIdentite())]
+  // Nœud sous la pointe ? La prise se mesure en px ÉCRAN (c'est une cible pour
+  // un doigt), pas en valeurs de canal — d'où la conversion des deux côtés.
+  let idx = -1
+  let meilleur = GRAPHE_PRISE
+  for (let i = 0; i < liste.length; i++) {
+    const [px, py] = valeurVersGraphe(liste[i]!, r0.width, r0.height)
+    const d = Math.hypot(ev.clientX - r0.left - px, ev.clientY - r0.top - py)
+    if (d <= meilleur) {
+      meilleur = d
+      idx = i
+    }
+  }
+  if (idx === -1) {
+    if (liste.length >= NOEUDS_MAX) {
+      hote?.toast(`${NOEUDS_MAX} nœuds au maximum — retires-en un pour en poser un autre`)
+      return
+    }
+    // Poser un nœud SUR la courbe (pas à la hauteur du tap) : le tap ajoute un
+    // point de contrôle, il ne déforme pas encore. C'est ce que fait Procreate,
+    // et ça évite qu'un tap approximatif tire la courbe d'un coup.
+    const lut = luts[onglet] ?? construireLut(courbeIdentite())
+    const x = Math.max(0, Math.min(255, Math.round(cible0.x)))
+    liste.push({ x, y: lut[x]! })
+    // L'index du nœud posé vient de l'ÉCRITURE, jamais d'une redécouverte par
+    // valeur : c'est elle qui sait où il a atterri après tri et dédoublonnage.
+    idx = ecrireCourbe(onglet, liste, liste.length - 1).suivi
+    if (idx < 0) return
+  }
+  const pid = ev.pointerId
+  noeudTenu = idx
+  const bord = idx === 0 || idx === (courbes[onglet] ?? []).length - 1
+  grapheSaisi = idx
+  grapheBord = bord
+  majGraphe()
+  const bouger = (e2: PointerEvent): void => {
+    if (e2.pointerId !== pid) return
+    const n = [...(courbes[onglet] ?? [])]
+    if (noeudTenu < 0 || noeudTenu >= n.length) return
+    const r = cadre()
+    const v = grapheVersValeur(e2.clientX - r.left, e2.clientY - r.top, r.width, r.height)
+    // Un nœud d'EXTRÉMITÉ garde son abscisse : sans les deux bords, la courbe
+    // n'a plus de domaine. Sa hauteur, elle, se règle (c'est le noir et le blanc
+    // de sortie).
+    n[noeudTenu] = { x: bord ? n[noeudTenu]!.x : v.x, y: v.y }
+    /**
+     * L'INDEX VIENT DE L'ÉCRITURE. Il était auparavant redécouvert par
+     * `findIndex(p => p.x === Math.round(v.x))` — sur une abscisse NON bornée
+     * (hors du graphe, `grapheVersValeur` rend du négatif) comparée à des
+     * abscisses bornées par la normalisation. Le `findIndex` rendait −1, l'index
+     * restait celui d'avant sur un tableau qui avait pu RÉTRÉCIR (fusion avec
+     * une extrémité), et le doigt se retrouvait à traîner le nœud d'à côté.
+     * Trace de la relecture adverse : nœud (100,100) tenu, tiré à x = −30 → le
+     * doigt tenait (200,200).
+     */
+    const ecrit = ecrireCourbe(onglet, n, noeudTenu)
+    if (ecrit.change) {
+      if (ecrit.suivi >= 0) noeudTenu = ecrit.suivi
+      generation()
+      majGraphe()
+      majLecture()
+    }
+  }
+  const fin = (): void => {
+    window.removeEventListener('pointermove', bouger)
+    window.removeEventListener('pointerup', relacher)
+    window.removeEventListener('pointercancel', relacher)
+    window.removeEventListener('pointerdown', autreDoigt)
+    window.removeEventListener('blur', fin)
+    geste = null
+    noeudTenu = -1
+    majGraphe()
+  }
+  /**
+   * UN SECOND DOIGT TERMINE LE GESTE, à la valeur où il en est — troisième
+   * geste du module à recevoir cette sortie, après le glissement de canal (T1)
+   * et le maintien d'« Aperçu » (T2). Sans elle, poser deux doigts sur le canvas
+   * de DESSIN pendant qu'on tient un nœud fait panner la vue ET bouger la
+   * courbe : `nav.capturesPointer` détourne le second contact bien avant le
+   * handler du canvas, mais le premier doigt continue d'écrire ici.
+   */
+  const autreDoigt = (e2: PointerEvent): void => {
+    if (e2.pointerId !== pid) fin()
+  }
+  const relacher = (e2: PointerEvent): void => {
+    if (e2.pointerId !== pid) return
+    const rect = cadre()
+    // SUPPRESSION : relâcher HORS du graphe retire le nœud (jamais une
+    // extrémité). Le handbook dit « tap → Delete » ; ce menu-là suppose un
+    // second niveau d'interface pour un geste qui doit être immédiat, et
+    // « traîner dehors pour jeter » est le geste que la main connaît déjà du
+    // panneau de calques. Divergence assumée, écrite au dossier.
+    const dedans =
+      e2.clientX >= rect.left - 4 && e2.clientX <= rect.right + 4 &&
+      e2.clientY >= rect.top - 4 && e2.clientY <= rect.bottom + 4
+    if (!dedans && !bord) {
+      const n = (courbes[onglet] ?? []).filter((_, i) => i !== noeudTenu)
+      if (ecrireCourbe(onglet, n).change) generation()
+    }
+    fin()
+    majLecture()
+  }
+  geste = { pid, fin }
+  window.addEventListener('pointermove', bouger)
+  window.addEventListener('pointerup', relacher)
+  window.addEventListener('pointercancel', relacher)
+  window.addEventListener('pointerdown', autreDoigt)
+  window.addEventListener('blur', fin)
+}
+
+/**
  * (Re)construit les deux rangées d'onglets DEPUIS la déclaration de l'effet —
  * les canaux visibles, et les plages tonales s'il y en a. Le DOM est refait à
- * l'ouverture et au changement de plage, deux gestes d'interface : jamais par
+ * l'ouverture et au changement d'onglet, deux gestes d'interface : jamais par
  * frame, jamais pendant un glissement.
  *
  * Construit plutôt qu'écrit en dur dans le HTML parce que le nombre d'onglets
@@ -1227,13 +2123,13 @@ function majLecture(): void {
  * d'accord avec `AJUST_DEFS` (leçon n°79).
  */
 function batirOnglets(): void {
-  if (canauxEl === null || plagesEl === null) return
+  if (canauxEl === null || ongletsEl === null) return
   const d = def()
-  plagesEl.textContent = ''
-  plagesEl.style.display = d.plages.length > 0 ? '' : 'none'
-  for (const p of d.plages) {
+  ongletsEl.textContent = ''
+  ongletsEl.style.display = d.onglets.length > 0 ? '' : 'none'
+  for (const p of d.onglets) {
     const b = document.createElement('button')
-    b.className = p.clef === plage ? 'sobre actif' : 'sobre'
+    b.className = p.clef === onglet ? 'sobre actif' : 'sobre'
     b.textContent = p.nom
     b.title = p.titre
     b.addEventListener('pointerdown', (ev) => {
@@ -1241,7 +2137,7 @@ function batirOnglets(): void {
       ev.preventDefault()
       ajustPlage(p.clef)
     })
-    plagesEl.appendChild(b)
+    ongletsEl.appendChild(b)
   }
   const visibles = canauxVisibles()
   canauxEl.textContent = ''
@@ -1254,7 +2150,7 @@ function batirOnglets(): void {
     b.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation()
       ev.preventDefault()
-      // Même règle qu'au changement de plage : le doigt posé rend la main à sa
+      // Même règle qu'au changement d'onglet : le doigt posé rend la main à sa
       // valeur courante avant que l'onglet ne bascule. `canalDuGeste` est bien
       // figé côté glissement, mais un geste qui continue d'écrire un canal que
       // la barre ne montre plus est un état sans témoin.
@@ -1289,12 +2185,14 @@ export function installAjust(h: AjustHote): void {
   porteeEl = document.getElementById('ajust-portee')
   nomEl = document.getElementById('ajust-nom')
   canauxEl = document.getElementById('ajust-canaux')
-  plagesEl = document.getElementById('ajust-plages')
+  ongletsEl = document.getElementById('ajust-plages')
   railEl = document.getElementById('ajust-rail')
   reinitEl = document.getElementById('ajust-reinit')
+  grapheEl = document.getElementById('ajust-graphe') as HTMLCanvasElement | null
   if (
     barreEl === null || lectureEl === null || jaugeEl === null || porteeEl === null ||
-    nomEl === null || canauxEl === null || plagesEl === null || railEl === null || reinitEl === null
+    nomEl === null || canauxEl === null || ongletsEl === null || railEl === null ||
+    reinitEl === null || grapheEl === null
   ) {
     console.warn('[encre] Ajustements : coquille absente du DOM')
     return
@@ -1309,6 +2207,17 @@ export function installAjust(h: AjustHote): void {
   // La barre est un contrôle, pas une surface de dessin : aucun de ses posés ne
   // descend vers le canvas ni vers les filets de `main.ts`.
   barreEl.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+  // Le graphe est DANS la barre, donc déjà protégé du canvas par la ligne
+  // ci-dessus ; ce second écouteur est celui qui ÉDITE (il arrête à son tour la
+  // propagation pour que le posé sur un nœud ne soit pas lu comme un posé sur
+  // la barre).
+  grapheEl.addEventListener('pointerdown', saisirGraphe)
+  // Le graphe se redimensionne avec la fenêtre : sans ce redessin, son canvas
+  // garderait la taille en px de la dernière ouverture et la courbe tomberait à
+  // côté des nœuds (la conversion px ↔ valeur lit `clientWidth`).
+  addEventListener('resize', () => {
+    if (actif) majGraphe()
+  })
   document.getElementById('btn-ajust')?.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()

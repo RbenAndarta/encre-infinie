@@ -276,7 +276,8 @@ import {
   ajustFinir,
   ajustNeutreSelfTest,
   ajustPasseEnCours,
-  ajustPlage,
+  ajustCourbe,
+  ajustOnglet,
   ajustRegler,
   ajustSaisir,
   ajustTick,
@@ -13831,6 +13832,43 @@ installAjust({
       return s !== undefined && s.wx1 > vx0 && s.wy1 > vy0 && s.wx0 < vx1 && s.wy0 < vy1
     }
   },
+  /**
+   * L'HISTOGRAMME (T3), calculé sur le DOCUMENT et sans une seule lecture GPU.
+   *
+   * PONDÉRATION : chaque couleur pèse l'aire d'encre approximée de son trait.
+   * `wSize` est le plus grand côté de sa bbox monde — donc un proxy de sa
+   * LONGUEUR, pas de son aire ; à largeur de brosse comparable, longueur et aire
+   * sont proportionnelles, et c'est exactement le degré de précision qu'un
+   * histogramme demande. Le dire plutôt que d'écrire « aire » et laisser croire
+   * à une intégration (leçon n°78 : un chiffre sans ses hypothèses est
+   * invérifiable). Plancher à 1 : un trait minuscule COMPTE, il ne disparaît pas
+   * de la distribution.
+   *
+   * O(traits) sur la cible, une fois à l'ouverture. Le readback GPU qu'un
+   * histogramme « du rendu » aurait demandé est précisément ce qui calait le
+   * pipeline aux vignettes (leçon n°54).
+   */
+  histogramme: (c) => {
+    const r = new Float64Array(256)
+    const v = new Float64Array(256)
+    const b = new Float64Array(256)
+    let max = 0
+    for (let i = 0; i < c.ids.length; i++) {
+      const s = strokes[c.ids[i]!]
+      if (s === undefined) continue
+      const poids = Math.max(1, s.wSize)
+      const col = c.base[i]!
+      r[(col >> 16) & 255]! += poids
+      v[(col >> 8) & 255]! += poids
+      b[col & 255]! += poids
+    }
+    for (let i = 0; i < 256; i++) {
+      if (r[i]! > max) max = r[i]!
+      if (v[i]! > max) max = v[i]!
+      if (b[i]! > max) max = b[i]!
+    }
+    return { r, v, b, max }
+  },
   peindre: (layerId, ids, rgb, n) => peindreCouleurs(layerId, ids, rgb, n, false),
   /**
    * LES TROIS TROUS de la promesse « l'aperçu ne mémorise rien », et aucun ne
@@ -15315,10 +15353,28 @@ window.addEventListener('keyup', (e) => {
     ajustRegler(r)
     return ajustEtat()
   },
-  /** Choisit la plage tonale visible (T2) : `'o'`, `'m'` ou `'h'`. Ce n'est pas
-   * un réglage — les neuf valeurs vivent toutes en même temps. */
+  /**
+   * Choisit l'ONGLET courant — ce qui est sous la main, jamais une valeur.
+   * Color Balance : la plage tonale (`'o'`, `'m'`, `'h'`). Curves : la courbe
+   * éditée (`'gamma'`, `'r'`, `'v'`, `'b'`).
+   */
+  ajustOnglet: (p: string) => {
+    ajustOnglet(p)
+    return ajustEtat()
+  },
+  /** Le nom de la T2, gardé vivant pour que ses scripts de banc se rejouent. */
   ajustPlage: (p: string) => {
-    ajustPlage(p)
+    ajustOnglet(p)
+    return ajustEtat()
+  },
+  /**
+   * Pose une COURBE entière (T3) — `clef` ∈ gamma/r/v/b, nœuds en 0-255. Passe
+   * par le MÊME mutateur que le glissement de nœud dans le graphe : normalisation,
+   * reconstruction de la LUT et repeinte y sont les mêmes. Un second chemin de
+   * banc mesurerait une courbe que personne ne peut dessiner à la main.
+   */
+  ajustCourbe: (clef: string, noeuds: Array<{ x: number; y: number }>) => {
+    ajustCourbe(clef, noeuds)
     return ajustEtat()
   },
   /** Mène la passe d'aperçu à son terme sans attendre les frames — le banc

@@ -1915,6 +1915,34 @@
         font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte);
       }
+      /* LE GRAPHE (T3). Carré-ish et large : les nœuds se visent au doigt, et
+         un graphe étroit rendrait les 11 nœuds impossibles à séparer. */
+      /* Les DEUX états vivent ici, et le script ne dit que lequel (classe
+         `montre`) — idiome de `.ouvert` / `.actif`. Écrit autrement, en effaçant
+         l'override en ligne côté script, on retombait sur le `display: none`
+         ci-dessous et le graphe ne s'affichait jamais. */
+      #ajust-graphe {
+        display: none;
+        width: 100%;
+        height: 190px;
+        /* OUTLINE et non BORDER, et c'est un correctif d'unités (leçon n°50).
+           Le DESSIN dimensionne le tampon sur `clientWidth/clientHeight` — la
+           boîte de CONTENU, bordure exclue —, tandis que le POINTAGE convertit
+           avec `getBoundingClientRect` — la boîte de BORDURE, bordure incluse.
+           Avec un `border`, les deux référentiels diffèrent de 2 px en largeur
+           et l'origine glisse d'un pixel : un nœud dessiné à un endroit, saisi à
+           un autre. Un `outline` ne prend aucune place, donc les deux boîtes
+           sont IDENTIQUES par construction — plutôt qu'égalisées par un calcul
+           qu'il faudrait tenir juste. */
+        outline: 1px solid var(--bord);
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.35);
+        touch-action: none;
+        cursor: crosshair;
+      }
+      #ajust-graphe.montre {
+        display: block;
+      }
       #ajust-barre .aj-aide {
         font-size: 10px;
         color: var(--texte-doux);
@@ -2886,8 +2914,8 @@
       <button id="ajust-invert" class="pop-action" title="Inverse la couleur de chaque trait du calque actif — l’aperçu est immédiat, Appliquer ou Annuler concluent">
         Inverser
       </button>
-      <button class="pop-action sobre" disabled title="Graphe à 11 nœuds, canaux R/V/B + gamma, histogramme pondéré par l’aire d’encre">
-        Courbes — tranche 9.3
+      <button id="ajust-curves" class="pop-action" title="Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque">
+        Courbes
       </button>
       <button class="pop-action sobre" disabled title="8 préréglages + dégradé perso, mappé par la luminance du trait">
         Carte de dégradé — tranche 9.4
@@ -2930,6 +2958,11 @@
            et un effet sans curseur aurait demandé un cas particulier. -->
       <div class="aj-plages" id="ajust-plages"></div>
       <div class="aj-canaux" id="ajust-canaux"></div>
+      <!-- LE GRAPHE DES COURBES (T3) : Canvas 2D, dans la barre. Masqué tant
+           qu'aucun effet ne déclare l'éditeur `courbes`. `touch-action: none`
+           parce qu'il se pilote au doigt : sans ça, le navigateur happe le
+           glissement pour faire défiler la page. -->
+      <canvas id="ajust-graphe" width="260" height="180"></canvas>
       <div class="aj-rail" id="ajust-rail"><i id="ajust-jauge"></i></div>
       <span id="ajust-lecture"></span>
       <div class="aj-actions">
