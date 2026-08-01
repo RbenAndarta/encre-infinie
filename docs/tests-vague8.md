@@ -1855,3 +1855,15 @@ Pixi, quelques dizaines d'octets par chunk **créé** dans la session, jamais
 nettoyés — quelques Mo après une très longue session de zoom continu. La fuite
 jumelle, elle, est **fermée** (`shader.destroy()` dans `Chunk.destroy()` : sans
 lui, chaque chunk recuit laissait deux écouteurs de plus, à vie).
+
+## SIGNALEMENT DU GATE MANUEL (2026-08-02, Reda — capture) — À INVESTIGUER
+
+**Symétrie active + dézoom : « l'encre se modifie et ne respecte pas les
+tailles ».** Constaté sur un canvas réel (guide Symétrie verticale, miroir,
+plusieurs traits épais), au dézoom l'encre semble changer d'aspect/d'épaisseur.
+Pistes à départager AVANT de corriger : (a) LOD/re-tessellation au zoom qui
+traite différemment les copies assistées ; (b) Thickness Lock compté sur le
+trait source mais pas sur ses copies ; (c) simple transitoire de recuisson des
+tuiles (auquel cas c'est le défaut connu de « zone froide », pas un bug
+nouveau). Protocole : reproduire avec ?seed, comparer trait source et copie au
+MÊME zoom (mesure d'épaisseur au pixel), A/B avec guide éteint.
