@@ -1,4 +1,5 @@
 import { setCanvasClair } from './theme'
+import { annonceCouleurActive } from './prefs'
 /**
  * Couleurs (DOM, hors chemin chaud) : pastilles rapides (touches 1-6),
  * pastilles personnalisées (persistées en localStorage), et panneau couleur à
@@ -2155,6 +2156,24 @@ export function installPalette(
     if (hsv) [hue, sat, val] = hsv
     rafraichirVue()
     setColor(hex, true)
+    /**
+     * ANNONCE DU NOM (T6) — les « Color Description Notifications » du handbook
+     * §3. Branchée ICI parce qu'`adopter` est le point de passage UNIQUE de tout
+     * changement de couleur active : pastille, roue, hexadécimal, pipette,
+     * permutation, thème. Un second point d'annonce aurait été un second
+     * comportement à tenir d'accord.
+     *
+     * Le nom passe par le bandeau de message, qui porte `aria-live` depuis cette
+     * même tranche : un seul chemin sert donc l'œil et le lecteur d'écran. Et
+     * l'annonce est ÉTEINTE par défaut — un message à chaque pastille serait
+     * bavard pour qui n'en a pas besoin.
+     *
+     * ⚠️ Pas d'annonce pendant un GLISSEMENT : `adopter` n'est appelé qu'au
+     * solde d'un geste, jamais par échantillon, donc promener le doigt sur la
+     * roue ne produit pas cent messages. Si un appelant futur le faisait, c'est
+     * ici que la garde devrait sonner.
+     */
+    if (annonceCouleurActive()) toast(nomApproximatif(hex))
   }
 
   /** Permute primaire et secondaire. Le secondaire n'étant qu'une chaîne en

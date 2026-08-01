@@ -132,6 +132,26 @@
            `--sur-accent` restera blanc sur son bleu. */
         --poignee-bord: #fff;
         --poignee-fond: rgba(255, 255, 255, 0.18);
+
+        /* ÉCHELLE DE TEXTE (vague 10, T6) — le « Dynamic Type » du handbook §3.
+           Les 113 tailles de la feuille sont passées en `rem` : elles se
+           multiplient donc toutes par ce seul nombre. Les conversions sont
+           EXACTES (11 px → 0,6875 rem, et 0,6875 × 16 = 11 au chiffre près :
+           toutes les valeurs employées sont des fractions binaires), donc à
+           l'échelle 1 le rendu est identique au pixel. */
+        --echelle-texte: 1;
+      }
+
+      /**
+       * La racine porte l'échelle. `calc(16px * …)` et non `100%` : le second
+       * suivrait la taille de police du NAVIGATEUR, ce qui changerait le rendu
+       * par défaut chez quiconque a réglé la sienne — une tranche
+       * d'accessibilité ne doit pas commencer par déplacer l'interface de tout
+       * le monde. Limite assumée et écrite : nous ignorons donc ce réglage-là,
+       * et nous offrons le nôtre à la place.
+       */
+      html {
+        font-size: calc(16px * var(--echelle-texte));
       }
 
       /* ————— MODE CLAIR (vague 10, T3) —————
@@ -307,7 +327,26 @@
         overflow: hidden;
         overscroll-behavior: none;
         background: var(--papier);
-        font: 13px -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      /**
+       * LA POLICE DE BASE VIT SUR `body` SEUL, et plus sur `html, body` — c'est
+       * le correctif du défaut de cascade de la T6.
+       *
+       * Tant que cette règle couvrait aussi `html`, elle BATTAIT (plus bas dans
+       * la feuille, spécificité égale) la règle d'échelle posée sur la racine :
+       * la racine restait à 13 px, et les 113 tailles en `rem` se résolvaient
+       * donc contre 13 au lieu de 16 — tout le texte rétréci de 13/16, et le
+       * curseur d'échelle sans effet.
+       *
+       * La racine porte l'échelle, `body` garde SA taille d'avant (0,8125 rem
+       * = 13 px), et c'est ce qui rend le correctif neutre : tout ce qui
+       * n'a pas de taille propre hérite de `body`, donc toujours 13 px. La
+       * racine à 16 px n'est visible nulle part — rien ne se rend hors de
+       * `body` — mais elle est l'unité contre laquelle chaque `rem` se mesure,
+       * et c'est pour ça qu'elle doit valoir 16.
+       */
+      body {
+        font: 0.8125rem -apple-system, BlinkMacSystemFont, sans-serif;
       }
       #app {
         position: fixed;
@@ -359,7 +398,7 @@
         min-width: 38px;
         height: 34px;
         padding: 0 10px;
-        font-size: 15px;
+        font-size: 0.9375rem;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -378,7 +417,7 @@
         color: var(--sur-accent);
       }
       #topbar #btn-galerie {
-        font-size: 13px;
+        font-size: 0.8125rem;
         font-weight: 600;
       }
       #topbar .sep {
@@ -436,14 +475,14 @@
         cursor: ns-resize;
       }
       #sidebar .etiquette {
-        font-size: 9px;
+        font-size: 0.5625rem;
         color: var(--texte-doux);
         letter-spacing: 0.04em;
       }
       #sidebar button {
         width: 30px;
         height: 30px;
-        font-size: 15px;
+        font-size: 0.9375rem;
       }
       #sidebar button:hover:not(:disabled) {
         background: var(--surface);
@@ -488,7 +527,7 @@
         border: 1px solid var(--bord);
         border-radius: 7px;
         padding: 3px 9px;
-        font: 600 12px -apple-system, sans-serif;
+        font: 600 0.75rem -apple-system, sans-serif;
         white-space: nowrap;
         pointer-events: none;
         user-select: none;
@@ -557,7 +596,7 @@
         flex: 1 0 auto;
         height: 24px;
         border-radius: 6px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         padding: 0 8px;
         background: var(--surface);
       }
@@ -582,7 +621,7 @@
         border-radius: 6px;
         padding: 3px 6px;
         font: inherit;
-        font-size: 12px;
+        font-size: 0.75rem;
       }
       /* Un refus se LIT comme un refus : la ligne de lecture change de couleur,
          elle ne se contente pas de changer de texte. */
@@ -595,7 +634,7 @@
         padding: 6px 0;
         background: var(--accent);
         color: var(--sur-accent);
-        font-size: 12px;
+        font-size: 0.75rem;
         font-weight: 600;
       }
       /* Importer REMPLACE : il ne porte donc pas l'accent, qui est réservé à
@@ -621,7 +660,7 @@
       #sel-reglages .pop-titre,
       #sel-simplify .pop-titre,
       #actions .pop-titre {
-        font-size: 12px;
+        font-size: 0.75rem;
         font-weight: 600;
         margin-bottom: 10px;
       }
@@ -631,14 +670,14 @@
         padding: 6px 0;
         background: var(--accent);
         color: var(--sur-accent);
-        font-size: 12px;
+        font-size: 0.75rem;
       }
       .sel-rgl {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        font-size: 12px;
+        font-size: 0.75rem;
         margin-bottom: 9px;
       }
       .sel-rgl input[type='range'] {
@@ -652,7 +691,7 @@
       }
       .sel-rgl-note {
         margin: 10px 0 0;
-        font-size: 11px;
+        font-size: 0.6875rem;
         line-height: 1.45;
         color: var(--texte-doux);
       }
@@ -680,7 +719,7 @@
       }
       #brosses .grille button {
         height: 42px;
-        font-size: 18px;
+        font-size: 1.125rem;
         background: var(--surface);
       }
       #brosses .grille button.actif {
@@ -695,7 +734,7 @@
       }
       #brosses .reglage label {
         width: 64px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
       }
       #brosses .reglage input[type='range'] {
@@ -722,13 +761,13 @@
         margin-top: 8px;
       }
       #brosses .pied .nom-outil {
-        font-size: 12px;
+        font-size: 0.75rem;
         color: var(--texte-doux);
       }
       #brosses .pied button {
         padding: 3px 9px;
         background: var(--surface);
-        font-size: 13px;
+        font-size: 0.8125rem;
       }
       #brosses .pied button.actif {
         background: var(--accent);
@@ -807,7 +846,7 @@
         border-radius: var(--rayon) var(--rayon) 0 0;
         background: var(--surface);
         color: var(--texte-doux);
-        font-size: 11px;
+        font-size: 0.6875rem;
         cursor: grab;
         touch-action: none;
         user-select: none;
@@ -816,7 +855,7 @@
         width: 18px;
         height: 18px;
         border-radius: 5px;
-        font-size: 10px;
+        font-size: 0.625rem;
         background: var(--voile-10);
         color: inherit;
       }
@@ -825,7 +864,7 @@
         height: 22px;
         flex: none;
         border-radius: 6px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         background: var(--surface);
         color: var(--texte-doux);
       }
@@ -877,7 +916,7 @@
       #selecteur-couleur .cc-history-titre button {
         height: 18px;
         border-radius: 5px;
-        font-size: 10px;
+        font-size: 0.625rem;
         padding: 0 6px;
         background: var(--surface);
       }
@@ -907,7 +946,7 @@
       /* Ligne d'aide : elle porte ce qu'une géométrie ne peut pas dire d'elle-
          même (la roue d'Harmonie n'est PAS celle du Disque) et les unités. */
       #selecteur-couleur .cc-aide {
-        font-size: 10px;
+        font-size: 0.625rem;
         line-height: 1.3;
         color: var(--texte-doux);
       }
@@ -920,7 +959,7 @@
         flex: 1 0 auto;
         height: 22px;
         border-radius: 6px;
-        font-size: 10px;
+        font-size: 0.625rem;
         padding: 0 6px;
         background: var(--surface);
       }
@@ -944,7 +983,7 @@
         width: 46px;
         flex: none;
         text-align: right;
-        font: 11px ui-monospace, monospace;
+        font: 0.6875rem ui-monospace, monospace;
         padding: 3px 5px;
         border: 1px solid var(--bord);
         border-radius: 6px;
@@ -974,7 +1013,7 @@
         gap: 6px;
         background: none;
         padding: 0;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte);
         text-align: left;
         cursor: pointer;
@@ -991,7 +1030,7 @@
         border-radius: 50%;
         background: var(--accent);
         color: var(--sur-accent);
-        font-size: 10px;
+        font-size: 0.625rem;
         line-height: 15px;
         text-align: center;
         flex: none;
@@ -1068,7 +1107,7 @@
         padding: 3px 5px;
         border-radius: 7px;
         background: var(--surface);
-        font-size: 11px;
+        font-size: 0.6875rem;
         cursor: grab;
         touch-action: none;
       }
@@ -1106,7 +1145,7 @@
         height: 18px;
         min-width: 18px;
         border-radius: 5px;
-        font-size: 10px;
+        font-size: 0.625rem;
         padding: 0 4px;
         background: var(--voile-10);
         color: inherit;
@@ -1122,13 +1161,13 @@
       #selecteur-couleur .cc-pal-neuve {
         height: 22px;
         border-radius: 6px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         background: var(--surface);
       }
       #selecteur-couleur input[type='text'].cc-nom-edit {
         flex: none;
         width: 90px;
-        font: 11px -apple-system, sans-serif;
+        font: 0.6875rem -apple-system, sans-serif;
       }
       /* Compact : rangées de 10 (le défaut). Cards : rangées de 3 avec le nom
          de la couleur — la parité Procreate des deux présentations. */
@@ -1161,7 +1200,7 @@
         width: 100%;
       }
       #selecteur-couleur .cc-card-nom {
-        font-size: 9px;
+        font-size: 0.5625rem;
         line-height: 1.2;
         color: var(--texte-doux);
       }
@@ -1220,7 +1259,7 @@
       #selecteur-couleur input[type='text'] {
         flex: 1;
         min-width: 0;
-        font: 12px ui-monospace, monospace;
+        font: 0.75rem ui-monospace, monospace;
         padding: 3px 6px;
         border: 1px solid var(--bord);
         border-radius: 6px;
@@ -1234,7 +1273,7 @@
       #selecteur-couleur .cc-onglets button {
         height: 24px;
         border-radius: 6px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         padding: 0 8px;
         background: var(--surface);
       }
@@ -1245,19 +1284,19 @@
         justify-content: space-between;
         align-items: center;
         font-weight: 700;
-        font-size: 13px;
+        font-size: 0.8125rem;
         margin-bottom: 8px;
       }
       #calques .entete button {
         width: 26px;
         height: 26px;
-        font-size: 15px;
+        font-size: 0.9375rem;
         background: var(--surface);
       }
       #calques .entete .solo-chip {
         width: auto;
         height: 22px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 600;
         padding: 0 8px;
         background: var(--accent);
@@ -1269,7 +1308,7 @@
       #calques .entete .sel-chip {
         width: auto;
         height: 22px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 600;
         padding: 0 8px;
         background: var(--surface-haute);
@@ -1290,7 +1329,7 @@
         border: 1px solid var(--bord);
         border-radius: 8px;
         padding: 8px 14px;
-        font: 12px -apple-system, sans-serif;
+        font: 0.75rem -apple-system, sans-serif;
         z-index: 50;
         opacity: 0;
         pointer-events: none;
@@ -1342,7 +1381,7 @@
         border: 1px solid var(--bord);
         border-radius: 5px;
         padding: 2px 6px;
-        font: 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.625rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
       }
       /* lecture d'angle temps réel pendant une rotation de sélection (3E) */
       #xform-angle {
@@ -1354,7 +1393,7 @@
         border: 1px solid var(--bord);
         border-radius: 6px;
         padding: 3px 8px;
-        font: 600 12px -apple-system, sans-serif;
+        font: 600 0.75rem -apple-system, sans-serif;
         z-index: 50;
         pointer-events: none;
       }
@@ -1376,7 +1415,7 @@
         border: 1px solid var(--bord);
         border-radius: 999px;
         padding: 5px 11px;
-        font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 600 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         cursor: pointer;
         z-index: 40;
       }
@@ -1443,7 +1482,7 @@
         flex: none;
         width: 18px;
         padding: 0;
-        font-size: 12px;
+        font-size: 0.75rem;
         color: var(--texte-doux);
         background: none;
         border: none;
@@ -1455,12 +1494,12 @@
         justify-content: center;
         width: 100%;
         height: 100%;
-        font-size: 16px;
+        font-size: 1rem;
         user-select: none;
       }
       #calques .rangée .clip-fleche {
         color: var(--texte-doux);
-        font-size: 13px;
+        font-size: 0.8125rem;
         flex: none;
         margin-right: -4px;
         user-select: none;
@@ -1511,7 +1550,7 @@
       }
       #calques .rangée .nom {
         flex: 1;
-        font-size: 12px;
+        font-size: 0.75rem;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1524,7 +1563,7 @@
       #calques .rangée .blend {
         width: 24px;
         height: 24px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 700;
         background: var(--voile-10);
         flex: none;
@@ -1534,7 +1573,7 @@
         width: 20px;
         height: 20px;
         padding: 0;
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 700;
         background: var(--accent);
         color: var(--sur-accent);
@@ -1569,7 +1608,7 @@
       #palette .cible-bandeau {
         background: var(--accent);
         color: var(--sur-accent);
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 600;
         padding: 5px 9px;
         border-radius: 7px;
@@ -1586,7 +1625,7 @@
       #calques .rangée input[type='text'] {
         flex: 1;
         min-width: 0;
-        font: 12px -apple-system, sans-serif;
+        font: 0.75rem -apple-system, sans-serif;
         border: 1px solid var(--accent);
         border-radius: 4px;
         padding: 2px 4px;
@@ -1614,7 +1653,7 @@
         color: var(--texte);
       }
       #blend-pop .libelle {
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
         margin: 2px 0 4px;
       }
@@ -1635,7 +1674,7 @@
         background: transparent;
       }
       #blend-pop .groupe {
-        font-size: 10px;
+        font-size: 0.625rem;
         font-weight: 700;
         letter-spacing: 0.06em;
         text-transform: uppercase;
@@ -1652,7 +1691,7 @@
         width: 100%;
         text-align: left;
         padding: 6px 8px;
-        font-size: 12px;
+        font-size: 0.75rem;
         border-radius: 6px;
       }
       #blend-pop .mode:hover {
@@ -1680,7 +1719,7 @@
         width: 100%;
         text-align: left;
         padding: 6px 12px;
-        font-size: 12px;
+        font-size: 0.75rem;
         border-radius: 6px;
       }
       #calque-menu button:hover:not(:disabled),
@@ -1713,7 +1752,7 @@
       }
       #selection-bar button {
         padding: 6px 12px;
-        font-size: 12px;
+        font-size: 0.75rem;
         background: var(--surface);
       }
       #selection-bar button:hover {
@@ -1748,7 +1787,7 @@
         display: flex;
         align-items: center;
         gap: 2px;
-        font-size: 12px;
+        font-size: 0.75rem;
         color: var(--texte-doux);
         padding: 0 4px;
       }
@@ -1756,7 +1795,7 @@
         width: 44px;
         padding: 5px 4px;
         text-align: right;
-        font-size: 12px;
+        font-size: 0.75rem;
         font-variant-numeric: tabular-nums;
         background: var(--surface);
         border: 1px solid var(--bord);
@@ -1775,7 +1814,7 @@
         position: fixed;
         bottom: 8px;
         left: 56px;
-        font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-canvas);
         /* JAMAIS de `pointer-events: auto` ici : ce bandeau court sur le bas de
            l'écran, qui est une zone de DESSIN — le rendre cliquable y ouvrirait
@@ -1809,7 +1848,7 @@
       }
       #aide h2 {
         margin: 0 0 12px;
-        font-size: 14px;
+        font-size: 0.875rem;
         font-weight: 600;
       }
       #aide-fermer {
@@ -1822,7 +1861,7 @@
         border-radius: 6px;
         width: 26px;
         height: 26px;
-        font-size: 14px;
+        font-size: 0.875rem;
         line-height: 1;
         cursor: pointer;
       }
@@ -1836,7 +1875,7 @@
       }
       #aide h3 {
         margin: 0 0 4px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.06em;
@@ -1847,10 +1886,10 @@
         display: grid;
         grid-template-columns: auto 1fr;
         gap: 3px 10px;
-        font-size: 12px;
+        font-size: 0.75rem;
       }
       #aide dt {
-        font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte);
         background: var(--surface);
         border: 1px solid var(--bord);
@@ -1866,7 +1905,7 @@
       }
       #aide .note {
         margin: 4px 0 0;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
       }
       /* ————— Brush Studio (vague 4, tranche 3) : l'éditeur de brosse à
@@ -1903,7 +1942,7 @@
         flex: none;
       }
       #studio .studio-titre {
-        font-size: 13px;
+        font-size: 0.8125rem;
         font-weight: 600;
       }
       #studio .studio-titre span {
@@ -1916,7 +1955,7 @@
         border-radius: 6px;
         width: 26px;
         height: 26px;
-        font-size: 14px;
+        font-size: 0.875rem;
         line-height: 1;
       }
       #studio .studio-corps {
@@ -1936,7 +1975,7 @@
         text-align: left;
         padding: 7px 9px;
         margin-bottom: 2px;
-        font-size: 12px;
+        font-size: 0.75rem;
         color: var(--texte-doux);
       }
       #studio .studio-sections button:hover {
@@ -1948,7 +1987,7 @@
       }
       #studio .studio-sections button .a-venir {
         float: right;
-        font-size: 10px;
+        font-size: 0.625rem;
         opacity: 0.7;
       }
       #studio .studio-reglages {
@@ -1957,7 +1996,7 @@
       }
       #studio .studio-reglages h3 {
         margin: 0 0 2px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.06em;
@@ -1965,7 +2004,7 @@
       }
       #studio .studio-intro {
         margin: 0 0 12px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
         line-height: 1.5;
       }
@@ -1977,7 +2016,7 @@
       }
       #studio .reglage label {
         width: 96px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
       }
       #studio .reglage input[type='range'] {
@@ -1988,13 +2027,13 @@
       #studio .reglage .valeur {
         width: 56px;
         text-align: right;
-        font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
       }
       #studio .reglage button {
         padding: 4px 10px;
         background: var(--surface);
         border: 1px solid var(--bord);
-        font-size: 12px;
+        font-size: 0.75rem;
       }
       #studio .reglage button.actif {
         background: var(--accent);
@@ -2004,7 +2043,7 @@
       #studio .lecture {
         display: flex;
         justify-content: space-between;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
         margin: 7px 0;
       }
@@ -2027,7 +2066,7 @@
       }
       #studio .lecture b {
         color: var(--texte);
-        font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
         font-weight: 400;
       }
       /* Pressure Graph (tranche 4.4) : carré entrée→sortie. Sa HAUTEUR est
@@ -2057,7 +2096,7 @@
         align-items: center;
         justify-content: space-between;
         padding: 8px 10px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
         flex: none;
       }
@@ -2065,7 +2104,7 @@
         padding: 3px 9px;
         background: var(--surface);
         border: 1px solid var(--bord);
-        font-size: 11px;
+        font-size: 0.6875rem;
       }
       #studio-pad {
         flex: 1;
@@ -2107,7 +2146,7 @@
         background: var(--charbon);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
-        font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
         pointer-events: auto;
       }
@@ -2166,11 +2205,11 @@
         justify-content: space-between;
         align-items: baseline;
         gap: 14px;
-        font-size: 12px;
+        font-size: 0.75rem;
         color: var(--texte);
       }
       #ajust-barre .aj-tete span {
-        font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
       }
       #ajust-barre .aj-canaux,
@@ -2182,7 +2221,7 @@
       /* La rangée des PLAGES TONALES (T2) se distingue de celle des canaux :
          choisir une plage ne règle rien, ça change ce qu'on a sous la main. */
       #ajust-barre .aj-plages button {
-        font-size: 11px;
+        font-size: 0.6875rem;
         padding: 3px 8px;
       }
       #ajust-barre button {
@@ -2192,7 +2231,7 @@
         border: none;
         border-radius: 6px;
         padding: 5px 10px;
-        font-size: 12px;
+        font-size: 0.75rem;
         cursor: pointer;
       }
       #ajust-barre button.sobre {
@@ -2234,7 +2273,7 @@
         border: 1px solid var(--poignee-bord);
       }
       #ajust-lecture {
-        font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte);
       }
       /* LE GRAPHE (T3). Carré-ish et large : les nœuds se visent au doigt, et
@@ -2292,7 +2331,7 @@
       }
       #ajust-barre .aj-presets button {
         flex: 0 0 auto;
-        font-size: 11px;
+        font-size: 0.6875rem;
         padding: 3px 9px;
       }
       /* LE DISQUE MANIPULABLE (9.7) — overlay pur : il ne capte AUCUN pointeur
@@ -2323,7 +2362,7 @@
         background: var(--poignee-bord);
       }
       #ajust-barre .aj-aide {
-        font-size: 10px;
+        font-size: 0.625rem;
         color: var(--texte-doux);
       }
       /* LA RANGÉE DU MASQUE (T9). Même grammaire que les canaux — `sobre` au
@@ -2340,7 +2379,7 @@
         align-items: center;
         justify-content: center;
         gap: 5px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         padding: 3px 8px;
       }
       #ajust-barre .aj-masque svg {
@@ -2405,7 +2444,7 @@
         cursor: default;
       }
       #region-barre span {
-        font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
       }
       #region-barre button {
@@ -2414,7 +2453,7 @@
         border: none;
         border-radius: 6px;
         padding: 5px 12px;
-        font-size: 12px;
+        font-size: 0.75rem;
         cursor: pointer;
       }
       #region-barre button.sobre {
@@ -2431,7 +2470,7 @@
         width: 272px;
       }
       #guides .pop-titre {
-        font-size: 12px;
+        font-size: 0.75rem;
         font-weight: 600;
         margin-bottom: 10px;
       }
@@ -2457,7 +2496,7 @@
         border: 1px solid var(--bord);
         border-radius: 6px;
         font: inherit;
-        font-size: 12px;
+        font-size: 0.75rem;
         cursor: pointer;
       }
       /* L'ÉTAT SE VOIT AU RENDU (leçon n°83) : la couleur d'un bouton actif vit
@@ -2478,7 +2517,7 @@
         border: 1px solid var(--bord);
         border-radius: 6px;
         font: inherit;
-        font-size: 12px;
+        font-size: 0.75rem;
         cursor: pointer;
       }
       #guides input[type='color'] {
@@ -2500,12 +2539,12 @@
         overflow: auto;
       }
       #texte .pop-titre {
-        font-size: 12px;
+        font-size: 0.75rem;
         font-weight: 600;
         margin-bottom: 10px;
       }
       .tx-section {
-        font-size: 10px;
+        font-size: 0.625rem;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--texte-doux);
@@ -2527,7 +2566,7 @@
         color: var(--texte);
         border: 1px solid var(--bord);
         border-radius: 6px;
-        font-size: 15px;
+        font-size: 0.9375rem;
         line-height: 1.2;
         cursor: pointer;
       }
@@ -2550,7 +2589,7 @@
         border: 1px solid var(--bord);
         border-radius: 6px;
         font: inherit;
-        font-size: 12px;
+        font-size: 0.75rem;
         cursor: pointer;
       }
       #texte .pop-action {
@@ -2562,7 +2601,7 @@
         border: 1px solid var(--bord);
         border-radius: 6px;
         font: inherit;
-        font-size: 12px;
+        font-size: 0.75rem;
         cursor: pointer;
       }
       /* Terminé / Annuler côte à côte : les deux sorties du mode, toujours
@@ -2636,7 +2675,7 @@
       }
       #reperes .rep-nom {
         flex: 1 1 auto;
-        font-size: 12px;
+        font-size: 0.75rem;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2648,11 +2687,11 @@
         border: 1px solid var(--accent);
         border-radius: 5px;
         padding: 1px 5px;
-        font-size: 12px;
+        font-size: 0.75rem;
         min-width: 0;
       }
       #reperes .rep-zoom {
-        font: 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.625rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte-doux);
         flex: none;
       }
@@ -2669,7 +2708,7 @@
         width: 20px;
         height: 20px;
         padding: 0;
-        font-size: 11px;
+        font-size: 0.6875rem;
         line-height: 1;
         cursor: pointer;
       }
@@ -2697,11 +2736,11 @@
         color: var(--texte-doux);
         cursor: pointer;
         padding: 0 2px;
-        font-size: 11px;
+        font-size: 0.6875rem;
       }
       #reperes .rep-vide {
         margin: 6px 2px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
       }
       #reperes .glisse {
@@ -2753,7 +2792,7 @@
         flex: none;
       }
       #galerie .gal-titre {
-        font-size: 13px;
+        font-size: 0.8125rem;
         font-weight: 600;
       }
       #galerie .gal-titre span {
@@ -2771,7 +2810,7 @@
         border: 1px solid var(--bord);
         border-radius: 6px;
         padding: 4px 9px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         cursor: pointer;
       }
       #galerie button:hover:not(:disabled) {
@@ -2785,7 +2824,7 @@
         width: 26px;
         height: 26px;
         padding: 0;
-        font-size: 14px;
+        font-size: 0.875rem;
         line-height: 1;
       }
       #galerie .gal-grille {
@@ -2834,11 +2873,11 @@
         display: block;
       }
       #galerie .gal-sans-vig {
-        font-size: 10px;
+        font-size: 0.625rem;
         color: var(--texte-doux);
       }
       #galerie .gal-nom {
-        font-size: 12px;
+        font-size: 0.75rem;
         font-weight: 600;
         white-space: nowrap;
         overflow: hidden;
@@ -2850,16 +2889,16 @@
         border: 1px solid var(--accent);
         border-radius: 5px;
         padding: 1px 5px;
-        font-size: 12px;
+        font-size: 0.75rem;
         width: 100%;
         box-sizing: border-box;
       }
       #galerie .gal-meta {
-        font-size: 10px;
+        font-size: 0.625rem;
         color: var(--texte-doux);
       }
       #galerie .gal-alerte {
-        font-size: 10px;
+        font-size: 0.625rem;
         color: var(--abime-texte);
         line-height: 1.35;
       }
@@ -2879,7 +2918,7 @@
       #galerie .gal-note {
         margin: 0;
         padding: 8px 14px 12px;
-        font-size: 10px;
+        font-size: 0.625rem;
         line-height: 1.5;
         color: var(--texte-doux);
         border-top: 1px solid var(--bord);
@@ -2924,7 +2963,7 @@
         border: 1px solid var(--bord);
         border-radius: 10px;
         box-shadow: 0 8px 26px var(--ombre-45);
-        font-size: 11px;
+        font-size: 0.6875rem;
         line-height: 1.25;
         color: var(--texte);
         pointer-events: auto;
@@ -2982,7 +3021,7 @@
         width: 100%;
         text-align: left;
         padding: 5px 8px;
-        font-size: 11px;
+        font-size: 0.6875rem;
         color: var(--texte-doux);
         border-radius: 6px;
       }
@@ -2998,7 +3037,7 @@
         position: fixed;
         top: 52px;
         left: 8px;
-        font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 0.6875rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
         color: var(--texte);
         background: var(--charbon);
         border: 1px solid var(--bord);
@@ -3008,6 +3047,47 @@
         white-space: pre;
         display: none;
         z-index: 40;
+      }
+
+      /* ═════════════════════════════════════════════════════════════════════
+         SURCHARGES CONDITIONNELLES — TOUJOURS EN FIN DE FEUILLE.
+
+         RÈGLE DU PROJET, écrite ici parce que deux bugs de la T6 l'ont prouvée
+         le même jour : **un bloc conditionnel se place APRÈS ce qu'il
+         surcharge.** À spécificité égale, c'est la dernière règle qui gagne —
+         une `@media` posée en tête de feuille ne surcharge donc RIEN, et elle
+         le fait en silence, sans erreur ni avertissement.
+
+         Les deux instances : cette règle de mouvement réduit, qui vivait en
+         tête et laissait la transition du bandeau intacte (mesuré à 0,18 s sous
+         émulation) ; et la police de base sur `html, body`, qui battait la
+         règle d'échelle posée plus haut sur la racine et rétrécissait tout le
+         texte de 13/16. Le mode clair et le mode gaucher, eux, échappent au
+         piège parce qu'ils gagnent par SPÉCIFICITÉ (`html[data-…]`) et pas par
+         position — mais ils ne doivent pas servir de modèle : la spécificité
+         est une chance ici, la position est une règle.
+         ═════════════════════════════════════════════════════════════════════ */
+
+      /**
+       * MOUVEMENT RÉDUIT (T6) — la seule animation du chrome de toute la
+       * feuille (le fondu-glissé du bandeau de message) tombe à zéro quand le
+       * système le demande. Une seule, parce que l'interface n'anime rien
+       * d'autre : aucune `@keyframes`, une seule `transition`. Le relevé est au
+       * dossier plutôt que supposé.
+       *
+       * ⚠️ LA PORTÉE EST LA CLÉ, et elle est volontairement étroite : cette règle
+       * ne peut atteindre QUE du CSS, donc que le chrome. Les fondus du MOTEUR
+       * — l'émergence des traits (`aBirth`/`uNow` dans le shader de chunk), les
+       * relèves de tuiles, le tramage de naissance — vivent au GPU et ne sont
+       * pas concernés. C'est voulu deux fois : ce ne sont pas des animations
+       * décoratives mais des transitoires de rendu, et les couper ferait
+       * apparaître les traits d'un coup, ce qui est précisément le défaut que
+       * les leçons n°34-35 ont corrigé.
+       */
+      @media (prefers-reduced-motion: reduce) {
+        #toast {
+          transition: none;
+        }
       }
     </style>
     <!-- ANTI-FLASH (vague 10, T3). Le seul script en tête du document, et il
@@ -3036,6 +3116,11 @@
         // un gaucher verrait la sidebar naître à gauche puis sauter à droite.
         // Aucune résolution ici non plus — le choix est déjà une réponse.
         document.documentElement.dataset.main = p && p.main === 'gauche' ? 'gauche' : 'droite'
+        // L'ÉCHELLE DE TEXTE suit le même chemin : sans elle, un utilisateur qui
+        // a agrandi l'interface la verrait naître petite puis grossir sous ses
+        // yeux à chaque chargement.
+        var e = p && typeof p.echelleTexte === 'number' ? p.echelleTexte : 1
+        if (e >= 0.8 && e <= 1.6) document.documentElement.style.setProperty('--echelle-texte', String(e))
       } catch (e) {
         document.documentElement.dataset.apparence = 'sombre'
         document.documentElement.dataset.main = 'droite'
@@ -3048,6 +3133,28 @@
     <!-- Icônes : dessins SVG ORIGINAUX (filaires, monochromes) dans le
          langage visuel Procreate — jamais d'assets copiés (règle n°1 du
          brief : réimplémenter, ne pas copier). -->
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         NOM ACCESSIBLE : LE CRITÈRE, écrit une fois pour toute la feuille.
+
+         **Un bouton qui porte un `title` n'a PAS besoin d'`aria-label`.** Le
+         `title` EST son nom accessible quand rien d'autre ne le nomme — et nos
+         boutons ne contiennent qu'un SVG, donc c'est exactement le cas.
+
+         Et un `aria-label` statique posé en plus est pire qu'inutile : il PRIME
+         sur le `title`, donc il FIGE le nom. La T6 a créé ce défaut en copiant
+         126 `title` en `aria-label` d'un coup — copies verbatim, zéro
+         information ajoutée. Une vingtaine de ces boutons voient pourtant leur
+         `title` réécrit à l'exécution : le bouton Galerie, désactivé au départ,
+         est rallumé par `galerie.ts` avec un titre neuf tandis que le label
+         gelé continuait d'annoncer « indisponible ». Un contrôle FONCTIONNEL
+         annoncé comme indisponible — et le contrôle était plus accessible AVANT
+         la tranche censée l'améliorer. Les 126 sont retirés.
+
+         La règle qui reste, donc : `aria-label` est réservé aux éléments qui
+         n'ont PAS de `title` et que rien d'autre ne nomme — les CONTENEURS
+         (un groupe d'onglets, un groupe de boutons radio, un panneau modal). Il
+         y en a sept, et ils nomment tous un groupe, pas un contrôle.
+         ═══════════════════════════════════════════════════════════════════════ -->
     <div id="topbar">
       <div class="zone">
         <!-- GALERIE (vague 7, T4) : l'adresse Procreate du multi-document. Le
@@ -3403,6 +3510,30 @@
              de doigts — un déclencheur y porte une action et une seule, par
              construction — donc présenter par action ferait dessiner à l'écran
              une structure que le code n'a pas. -->
+        <!-- ACCESSIBILITÉ (T6). Ce qui est livré porte sur le CHROME, et le
+             panneau le dit en toutes lettres : un canvas WebGL est opaque à un
+             lecteur d'écran, il n'y a pas d'arbre d'accessibilité du dessin, et
+             cette tranche n'en fabrique pas. -->
+        <div class="pop-titre">Accessibilité</div>
+        <label class="sel-rgl">
+          <span>Taille du texte <b id="pref-echelle-val">100 %</b></span>
+          <input id="pref-echelle" type="range" min="0.8" max="1.6" step="0.1" value="1" />
+        </label>
+        <label class="sel-rgl">
+          <span>Annoncer le nom de la couleur</span>
+          <input id="pref-annonce" type="checkbox" />
+        </label>
+        <p class="sel-rgl-note">
+          Le nom est <b>approximatif</b> — « Bleu violet » couvre beaucoup de
+          bleus violets. C'est un repère de lecture, pas une identité : deux
+          teintes voisines portent le même nom, et c'est voulu.
+        </p>
+        <p class="sel-rgl-note">
+          Ces réglages agissent sur <b>l'interface</b>. Le dessin reste hors de
+          portée d'un lecteur d'écran : la toile est un canvas WebGL, et rien ici
+          ne prétend le contraire.
+        </p>
+        <hr class="exp-sep" />
         <div class="pop-titre">Gestes</div>
         <label class="sel-rgl"><span>Tap 2 doigts</span><select id="pref-tap2" data-geste="gesteTap2"></select></label>
         <label class="sel-rgl"><span>Tap 3 doigts</span><select id="pref-tap3" data-geste="gesteTap3"></select></label>
@@ -3853,7 +3984,11 @@
     <div id="calques" class="popover"></div>
     <div id="blend-pop"></div>
     <div id="calque-menu"></div>
-    <div id="toast"></div>
+    <!-- LE POINT DE BRANCHEMENT UNIQUE de l'accessibilité (T6) : 178 appels à
+         `toast()` traversent ce seul nœud. `polite` et non `assertive` — un
+         message d'encre ne doit pas couper la lecture en cours ; `atomic` pour
+         que le message soit lu ENTIER et non par le fragment qui a changé. -->
+    <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
     <!-- Loupe de pipette (vague 5, T10) : cercle SCINDÉ — la couleur visée en
          haut, la couleur courante en bas (handbook § Color, réticule scindé).
          Purement décorative : `pointer-events: none`, elle ne peut intercepter
@@ -4082,7 +4217,7 @@
     </div>
     <!-- Aide-mémoire (touche ?) : DOM pur, écrit en dur — aucun coût tant
          qu'il est fermé. Ouverture/fermeture : src/aide.ts. -->
-    <div id="aide">
+    <div id="aide" role="dialog" aria-modal="true" aria-label="Aide-mémoire des raccourcis">
       <button id="aide-fermer" title="Fermer (Échap)">×</button>
       <h2>Raccourcis clavier</h2>
       <div class="cols">
@@ -4215,7 +4350,7 @@
          Coquille en dur (3 zones), garnie par src/brushstudio.ts ; les tranches
          4 à 7 y emménagent. Quatre sorties : la croix, Échap, un clic dehors,
          et le bouton « modifier » de la sidebar (2e tap = ferme). -->
-    <div id="studio">
+    <div id="studio" role="dialog" aria-modal="true" aria-label="Studio de brosse">
       <div class="studio-barre">
         <div class="studio-titre">Studio de brosse — <span id="studio-outil"></span></div>
         <button id="studio-fermer" title="Fermer (Échap)">×</button>
@@ -4235,7 +4370,7 @@
     <!-- GALERIE (vague 7, T4) : le troisième panneau plein. Coquille en dur,
          grille garnie par src/galerie.ts. Quatre sorties, comme ses deux aînés :
          la croix, Échap, un clic dehors, et le second tap du bouton Galerie. -->
-    <div id="galerie">
+    <div id="galerie" role="dialog" aria-modal="true" aria-label="Galerie des documents">
       <div class="gal-barre">
         <div class="gal-titre">Galerie — <span id="gal-compte"></span></div>
         <div class="gal-barre-actions">

@@ -83,6 +83,20 @@ export interface Prefs {
   gesteTap5: ActionGeste
   gesteScrub: 'actif' | 'inactif'
   gesteSeuilMs: number
+  /**
+   * ÉCHELLE DU TEXTE de l'interface (T6) — le « Dynamic Type » du handbook §3.
+   * Multiplie les 113 tailles de la feuille, toutes passées en `rem` par cette
+   * tranche. 1 = le rendu d'avant, au pixel.
+   */
+  echelleTexte: number
+  /**
+   * ANNONCE DU NOM de la couleur active à chaque changement (les « Color
+   * Description Notifications » du handbook §3). ÉTEINTE par défaut : un
+   * message à chaque pastille serait bavard pour qui n'en a pas besoin, et la
+   * règle de la vague est qu'un réglage neuf ne change rien tant que personne
+   * ne l'a ouvert.
+   */
+  annonceCouleur: 'actif' | 'inactif'
 }
 
 /**
@@ -118,6 +132,8 @@ const USINE: Required<Prefs> = {
   gesteTap5: GESTES_USINE.tap5,
   gesteScrub: GESTES_USINE.scrub ? 'actif' : 'inactif',
   gesteSeuilMs: GESTES_USINE.seuilMs,
+  echelleTexte: 1,
+  annonceCouleur: 'inactif',
 }
 
 /**
@@ -145,6 +161,10 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   // au-dessus, ce n'est plus un tap mais un maintien, et le geste entrerait en
   // concurrence avec le pincement.
   gesteSeuilMs: { type: 'nombre', min: 120, max: 800, pas: 10 },
+  // 0,8 a 1,6 : au-dela l'interface deborde de l'ecran (mesure a la vague 5 :
+  // la barre d'onglets du selecteur debordait deja a l'echelle 1).
+  echelleTexte: { type: 'nombre', min: 0.8, max: 1.6, pas: 0.1 },
+  annonceCouleur: { type: 'choix', valeurs: ['actif', 'inactif'] },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -660,6 +680,33 @@ export function installPrefs(): void {
     enregistrerPrefs()
   })
 
+  /**
+   * ACCESSIBILITÉ (T6). L'échelle s'applique en écrivant UN jeton sur la racine
+   * — les 113 tailles de la feuille sont en `rem`, elles suivent donc toutes
+   * seules. Aucune n'est retouchée une par une, et c'est ce qui rend le réglage
+   * complet par construction plutôt que par entretien.
+   */
+  const echelleEl = document.getElementById('pref-echelle') as HTMLInputElement | null
+  const echelleVal = document.getElementById('pref-echelle-val')
+  const annonceEl = document.getElementById('pref-annonce') as HTMLInputElement | null
+  const majAcces = (): void => {
+    document.documentElement.style.setProperty('--echelle-texte', String(valeurs.echelleTexte))
+    if (echelleEl !== null) echelleEl.value = String(valeurs.echelleTexte)
+    if (echelleVal !== null) echelleVal.textContent = `${Math.round(valeurs.echelleTexte * 100)} %`
+    if (annonceEl !== null) annonceEl.checked = valeurs.annonceCouleur === 'actif'
+  }
+  majAcces()
+  echelleEl?.addEventListener('input', () => {
+    reglerPref('echelleTexte', Number(echelleEl.value))
+    majAcces()
+  })
+  echelleEl?.addEventListener('change', enregistrerPrefs)
+  annonceEl?.addEventListener('change', () => {
+    reglerPref('annonceCouleur', annonceEl.checked ? 'actif' : 'inactif')
+    majAcces()
+    enregistrerPrefs()
+  })
+
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
   const usine = document.getElementById('pref-usine') as HTMLButtonElement | null
@@ -779,4 +826,13 @@ export function prefsSelfTest(saboter = 0): {
   verifier('apparence numérique → usine', String(lu('{"v":1,"apparence":3}').apparence), 'sombre')
 
   return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
+}
+
+/**
+ * L'annonce du nom de couleur est-elle demandée (T6) ? Lue par `palette.ts` à
+ * chaque changement de couleur active — un geste d'interface, jamais une frame.
+ */
+export function annonceCouleurActive(): boolean {
+  assurerCharge()
+  return valeurs.annonceCouleur === 'actif'
 }

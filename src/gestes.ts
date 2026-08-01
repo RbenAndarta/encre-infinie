@@ -73,10 +73,29 @@ export const tapVers = new Int8Array(11)
  * fonction. C'est la seule façon d'exposer un réglage à un chemin chaud sans
  * lui faire payer une indirection.
  */
-export let seuilTapMs = 350
+export let seuilTapMs = 0
 
 /** Le frottement à trois doigts vide-t-il le calque ? Même forme, même raison. */
-export let scrubActif = true
+export let scrubActif = false
+
+/**
+ * ⚠️ LES VALEURS DE NAISSANCE CI-DESSUS SONT INERTES, ET C'EST DÉLIBÉRÉ.
+ *
+ * `seuilTapMs = 0` rend `dt < seuilTapMs` toujours faux : avant compilation,
+ * aucun tap ne déclenche rien. On aurait pu naître à 350 et à `true` — les
+ * valeurs d'usine — et c'est ce que faisait la première version. Le saboteur
+ * l'a démasquée : avec les valeurs d'usine en naissance, un état « JAMAIS
+ * COMPILÉ » est indistinguable d'un état « compilé aux défauts », donc
+ * l'auto-test restait vert sur un moteur mort. C'est la leçon n°85 mot pour
+ * mot — une valeur par défaut qui coïncide avec une valeur légitime du domaine
+ * ne sépare plus les deux cas.
+ *
+ * Le risque que ce choix introduit est BORNÉ et déjà fermé : la compilation est
+ * appelée sur les DEUX chemins de chargement des préférences, y compris celui
+ * où `localStorage` refuse de répondre. Et s'il venait à s'ouvrir un jour, la
+ * panne serait bruyante (plus aucun tap) au lieu d'être silencieuse — ce qui
+ * est exactement le sens de la leçon n°64.
+ */
 
 /**
  * La configuration, sous la forme où elle est persistée : une action par
@@ -208,7 +227,22 @@ export function gestesSelfTest(saboter = 0): {
   const avantSeuil = seuilTapMs
   const avantScrub = scrubActif
 
-  compiler(GESTES_USINE)
+  /**
+   * DEUX SABOTEURS, et ils ne qualifient pas la même surface (observation de la
+   * garde en T5) :
+   *
+   *  · `1` ne vide que la QUEUE — il qualifie les deux cas de tap à six doigts
+   *    et plus, et laisse les onze autres verts. C'est le témoin FIN, celui qui
+   *    prouve que ces deux cas-là regardent bien quelque chose.
+   *  · `2` saute la compilation ENTIÈRE — la table reste à zéro, le seuil et le
+   *    scrub à leurs valeurs de naissance. Les TREIZE doivent tomber. C'est le
+   *    témoin LARGE, celui qui prouve que l'auto-test ne mesure pas du silence
+   *    sur les onze cas que le témoin fin laissait passer.
+   *
+   * Un instrument dont on n'a vu qu'une partie sonner est un instrument dont on
+   * ignore la surface aveugle (leçon n°75, prise par l'autre bout).
+   */
+  if (saboter !== 2) compiler(GESTES_USINE)
   if (saboter === 1) for (let n = 6; n < tapVers.length; n++) tapVers[n] = G_AUCUNE
 
   // 1-6 : l'ancien code, à la lettre — `tapMax === 2 ? undo : redo`.
