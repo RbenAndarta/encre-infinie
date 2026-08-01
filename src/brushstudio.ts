@@ -40,6 +40,7 @@
 
 import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
+import { GRAIN_BORNES } from './grain'
 
 /**
  * REPOS D'UN GESTE DE RÉGLAGE — le seul endroit d'où les réglages d'entrée
@@ -61,6 +62,11 @@ function reposReglages(): void {
   enregistrerStab()
   enregistrerPrediction()
   tools?.flushTaper()
+  // Le grain (8.9) n'écrit rien sur le disque ici — sa taille part par
+  // `markGrain` dès le premier cran. Ce qu'il attend du repos, c'est la
+  // RECUISSON du champ lointain, qui cuit le motif dans son raster : à chaque
+  // cran, elle ferait clignoter les tuiles en papier pendant tout le geste.
+  hooks?.grainTailleAuRepos()
 }
 import {
   apercuCouleurs,
@@ -149,6 +155,16 @@ export interface StudioHooks {
   brush(pointerType: string): { brush: BrushOptions; alpha: number; pressureOn: boolean }
   /** Couleur d'encre courante. */
   color(): string
+  /** GRAIN (8.9) : la TAILLE du motif est un réglage de DOCUMENT, elle ne vit
+   * donc pas dans `Tools`. Le Studio la lit et l'écrit par l'hôte, comme il le
+   * fait déjà pour la couleur. */
+  grainTaille(): number
+  setGrainTaille(v: number): void
+  /** REPOS du curseur de taille : les tuiles du champ lointain cuisent le grain
+   * dans leur raster, aucun uniforme ne peut le changer après coup — elles se
+   * recuisent donc à la FIN du geste, pas à chaque cran. L'hôte compare la
+   * valeur et ne fait rien si elle n'a pas bougé. */
+  grainTailleAuRepos(): void
   /** Couleur SECONDAIRE (T5) : la dynamique de couleur (T9) tire entre elle et
    * la primaire, et le bloc d'essai comme la bande d'aperçu doivent pouvoir le
    * montrer. Lue, jamais écrite. */
@@ -1354,6 +1370,48 @@ function construireSections(): void {
       // Le RÉSULTAT en px de dessin — c'est ce que la main voit, et c'est la
       // même formule que celle servie au moteur (multiple × taille).
       enPx.textContent = m.actif ? `${libTaille(f.taperStart)} → ${libTaille(f.taperEnd)}` : '—'
+    }
+  })
+
+  /**
+   * GRAIN « Texturized » (8.9) — le seul grain qui tombe dans notre
+   * architecture (le mur n°1 de la vague nomme les autres). Deux réglages de
+   * natures différentes, et la section le dit : l'INTENSITÉ appartient à la
+   * brosse, la TAILLE du motif au document — un grain est celui du papier, et
+   * deux brosses grainées à deux échelles ne se ressembleraient pas.
+   */
+  ajouterSection('grain', 'Grain', null, (host) => {
+    titre(host, 'Grain')
+    intro(host, "Une matière FIXE DANS LE MONDE, sous l'encre : elle reste collée au dessin quand tu panes, et elle grandit avec lui quand tu zoomes (Procreate, lui, garde la sienne à l'échelle de l'écran — c'est une différence à juger).")
+    const c = curseur(host, 'Intensité', "0 = aucun grain. Le grain ramène la couleur de l'encre vers celle du papier.", (v) =>
+      t().setGrain(v),
+    )
+    const taille = curseur(host, 'Taille du motif', 'En px MONDE, et pour tout le document — pas par brosse.', (v) =>
+      hooks!.setGrainTaille(v),
+    )
+    taille.input.min = String(GRAIN_BORNES.echelle.min)
+    taille.input.max = String(GRAIN_BORNES.echelle.max)
+    taille.input.step = '1'
+    // Le paragraphe du refus est gardé par référence : il n'apparaît que
+    // lorsqu'il a quelque chose à dire.
+    const pourquoi = document.createElement('p')
+    pourquoi.className = 'studio-intro'
+    pourquoi.style.display = 'none'
+    host.appendChild(pourquoi)
+    intro(host, "Le grain ne s'applique qu'à l'encre OPAQUE. Sur un surligneur, ramener la couleur vers le papier ÉCLAIRCIRAIT au lieu d'amincir : le curseur est alors grisé plutôt que menteur.")
+    return () => {
+      const f = t().facets()
+      c.input.min = String(f.grain.min)
+      c.input.max = String(f.grain.max)
+      c.input.step = String(f.grain.step)
+      c.input.value = String(f.grain.value)
+      c.input.disabled = !f.grain.actif
+      c.valeur.textContent = f.grain.actif ? `${Math.round(f.grain.value * 100)} %` : '—'
+      taille.input.value = String(hooks!.grainTaille())
+      taille.valeur.textContent = `${Math.round(hooks!.grainTaille())} px`
+      // Le refus se DIT, et seulement quand il mord.
+      pourquoi.textContent = f.grain.raison
+      pourquoi.style.display = f.grain.raison === '' ? 'none' : ''
     }
   })
 

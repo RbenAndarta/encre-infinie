@@ -199,6 +199,12 @@ interface BrushSettings {
    */
   taperStart: number
   taperEnd: number
+  /**
+   * GRAIN « Texturized » (8.9), 0 à 1 — 0 par défaut sur les quatre brosses,
+   * ce qui fait du neutre une propriété STRUCTURELLE et non un réglage : le
+   * shader court-circuite son prélèvement à zéro.
+   */
+  grain: number
   /** Épaisseur RÉSIDUELLE du bout, en fraction du rayon plein (le « Tip » de
    * Procreate : bas = pointe fine, haut = pointe épaisse). 0 = la pointe va à
    * zéro, c'est-à-dire exactement le comportement d'avant la tranche. */
@@ -216,6 +222,11 @@ interface BrushSettings {
  * 40 % de la longueur du tracé). */
 const TAPER_DEF = { min: 0, max: 3, step: 0.1 }
 const POINTE_DEF = { min: 0, max: 0.9, step: 0.05 }
+/** GRAIN « Texturized » (8.9), au MODÈLE comme ses voisins. Le pas de 0,05
+ * suffit : la modulation est une grandeur perceptive, pas une mesure. Les
+ * bornes de la TAILLE du motif, elles, vivent dans `grain.ts` avec la texture
+ * qu'elles décrivent — une par sujet, jamais deux vérités. */
+const GRAIN_DEF = { min: 0, max: 1, step: 0.05 }
 
 /**
  * Défauts d'USINE de la gomme. Extraits en fonction parce que la 4.9 doit les
@@ -239,6 +250,9 @@ function defaultsEraser(): BrushSettings {
     taperTip: 0,
     taperLie: false,
     tip: 'round',
+    // La gomme n'est jamais grainée : sa géométrie sculpte la profondeur, un
+    // grain y ferait des trous dans le trou.
+    grain: 0,
   }
 }
 /** Clef de persistance de l'effilage. Les AUTRES réglages de brosse (taille,
@@ -375,6 +389,14 @@ export interface ToolFacets {
    * curseur règle. `actif` = faux pour le lasso. */
   taperMul: { min: number; max: number; step: number; debut: number; fin: number; actif: boolean }
   pointe: { min: number; max: number; step: number; value: number; actif: boolean }
+  /**
+   * GRAIN « Texturized » (8.9). `actif` est faux sur la gomme, sur les outils de
+   * sélection ET sur toute brosse TRANSLUCIDE : le grain ramène la couleur vers
+   * le papier, ce qui sur un surligneur éclaircirait au lieu d'amincir. Le
+   * curseur est alors GRISÉ et la note dit pourquoi — un curseur qui bouge sans
+   * rien changer est indiscernable d'un bug (leçon n°64).
+   */
+  grain: { min: number; max: number; step: number; value: number; actif: boolean; raison: string }
   taperLie: boolean
   tip: 'round' | 'flat'
   /** La forme est-elle réglable ? (faux pour le lasso) */
@@ -397,6 +419,9 @@ function defaultsFor(kind: BrushKind): BrushSettings {
     taperTip: 0,
     taperLie: false,
     tip: kind === 'highlight' ? 'flat' : 'round',
+    // NEUTRE STRUCTUREL : zéro sur les quatre brosses d'usine, donc le shader
+    // court-circuite son prélèvement tant que personne n'a bougé le curseur.
+    grain: 0,
   }
 }
 
@@ -724,6 +749,21 @@ export class Tools {
       // Embout : réglable depuis la 4.8 ; le surligneur naît `flat`, les autres
       // `round` (cf. `defaultsFor`).
       tip: s.tip,
+      /**
+       * GRAIN (8.9) : 0 pour toutes les brosses d'usine, donc le champ part à
+       * zéro et le shader court-circuite. La gomme n'en reçoit PAS — sa
+       * géométrie ne sert qu'à sculpter la profondeur, un grain y ferait des
+       * trous dans le trou.
+       *
+       * ET IL EST RÉSERVÉ À L'ENCRE OPAQUE, ici et en un seul point. Le grain
+       * ramène la couleur vers le PAPIER ; sur un surligneur, cela
+       * ÉCLAIRCIRAIT au lieu d'amincir — un contresens visuel. Une modulation
+       * d'alpha partielle sur du translucide serait un TROISIÈME modèle de
+       * composition non prouvé, et le translucide de ce projet a déjà sa
+       * sémantique à part (glaze, flux ordonné, leçons n°40-42).
+       * L'interface le DIT plutôt que d'offrir un curseur qui ment.
+       */
+      grain: s.opacity >= 1 ? s.grain : 0,
     }
     return {
       geo,
@@ -1412,6 +1452,7 @@ export class Tools {
     taperEnd: 0,
     taperMul: { min: 0, max: 1, step: 1, debut: 0, fin: 0, actif: false },
     pointe: { min: 0, max: 1, step: 1, value: 0, actif: false },
+    grain: { min: 0, max: 1, step: 0.05, value: 0, actif: false, raison: '' },
     taperLie: false,
     tip: 'round',
     tipActif: false,
@@ -1465,6 +1506,18 @@ export class Tools {
     f.pointe.step = POINTE_DEF.step
     f.pointe.actif = s !== null
     f.pointe.value = s !== null ? s.taperTip : 0
+    f.grain.min = GRAIN_DEF.min
+    f.grain.max = GRAIN_DEF.max
+    f.grain.step = GRAIN_DEF.step
+    f.grain.value = s !== null ? s.grain : 0
+    // Le grain est réservé à l'encre OPAQUE, et le refus se DIT.
+    f.grain.actif = s !== null && kind !== 'eraser' && s.opacity >= 1
+    f.grain.raison =
+      s === null || kind === 'eraser'
+        ? ''
+        : s.opacity >= 1
+          ? ''
+          : 'Le grain ne s’applique qu’à l’encre OPAQUE — remonte l’opacité de la brosse à 100 %.'
     f.taperLie = s !== null ? s.taperLie : false
     f.tipActif = s !== null
     f.tip = p.tip
@@ -1515,6 +1568,24 @@ export class Tools {
         s.taperEnd = b
       }
     }
+    this.taperSale = true
+    this.refreshControls()
+    this.changed()
+  }
+
+  /**
+   * GRAIN (8.9) — même couple que `setTaper` : modèle → `refreshControls` →
+   * moteur, et la valeur est FIGÉE DANS LE TRAIT au posé. Régler le curseur ne
+   * touche donc aucun trait déjà là, recuisson de LOD comprise.
+   *
+   * La gomme est exclue ici comme partout : sa géométrie sculpte la profondeur.
+   * Le refus TRANSLUCIDE, lui, n'est pas posé dans ce setter mais dans
+   * `brushParams` — un seul point, celui que TOUS les chemins traversent.
+   */
+  setGrain(v: number): void {
+    if (this.tool === 'eraser' || !this.isBrush()) return
+    const s = this.settings[this.tool as BrushKind]
+    s.grain = Math.min(GRAIN_DEF.max, Math.max(GRAIN_DEF.min, Number(v)))
     this.taperSale = true
     this.refreshControls()
     this.changed()
@@ -1974,13 +2045,19 @@ export class Tools {
     const taperStart = nb(b.taperStart, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
     const taperEnd = nb(b.taperEnd, TAPER_DEF.min, TAPER_DEF.max, TAPER_DEF.step)
     const taperTip = nb(b.taperTip, POINTE_DEF.min, POINTE_DEF.max, POINTE_DEF.step)
+    // GRAIN (8.9) : ABSENT des enregistrements d'avant la tranche, et son
+    // absence est LÉGITIME — on retombe sur zéro, qui est l'usine. Un `?? 0`
+    // plutôt qu'un refus : un réglage neuf ne doit jamais faire jeter la
+    // mémoire de brosse de quelqu'un (leçon n°80).
+    const grain = b.grain === undefined ? 0 : nb(b.grain, GRAIN_DEF.min, GRAIN_DEF.max, GRAIN_DEF.step)
     if (
       size === null ||
       opacity === null ||
       streamline === null ||
       taperStart === null ||
       taperEnd === null ||
-      taperTip === null
+      taperTip === null ||
+      grain === null
     )
       return null
     // La dynamique et les trois stabilisations passent par la MÊME grille que
@@ -2041,6 +2118,7 @@ export class Tools {
       // Énumération INFALSIFIABLE (4.8) : rien d'exotique n'atteint le
       // tessellateur.
       tip: b.tip === 'flat' ? 'flat' : 'round',
+      grain,
     }
     /**
      * GARDE DE COMPLÉTUDE — le dernier site de la mémoire qui ÉNUMÈRE.
@@ -2155,6 +2233,7 @@ export class Tools {
           taperTip: avant.base.taperTip === 0.5 ? 0.25 : 0.5,
           taperLie: false,
           tip: avant.base.tip === 'flat' ? 'round' : 'flat',
+          grain: avant.base.grain === 0.5 ? 0.25 : 0.5,
         },
         courbe: [
           [0, 0],

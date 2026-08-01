@@ -8,6 +8,7 @@ import {
   MeshSimple,
   Rectangle,
   Texture,
+  type Shader,
 } from 'pixi.js'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
@@ -31,6 +32,180 @@ import {
 import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { setChunkClock } from './chunks'
+import {
+  GRAIN_BORNES,
+  grainCoutureSelfTest,
+  grainLecture,
+  grainMatrice,
+  grainMeshEncre,
+  grainMeshRepereEchelle,
+  grainMeshRepereMatrice,
+  grainMeshShader,
+  prechaufferGrain,
+  setGrainFrame,
+} from './grain'
+
+/** Papier du document en RVB normalisé, pour le shader. Mémoïsé sur la valeur
+ * entière : le fond ne change qu'à la demande, et une conversion par frame
+ * pour une couleur immobile serait du travail pour rien. */
+const grainPapierBuf = new Float32Array([1, 1, 1])
+let grainPapierMemo = ''
+function grainPapierRvb(): Float32Array {
+  const hex = grainPapierHex()
+  if (hex !== grainPapierMemo) {
+    grainPapierMemo = hex
+    const v = Number.parseInt(hex.slice(1), 16)
+    grainPapierBuf[0] = ((v >> 16) & 255) / 255
+    grainPapierBuf[1] = ((v >> 8) & 255) / 255
+    grainPapierBuf[2] = (v & 255) / 255
+  }
+  return grainPapierBuf
+}
+/** Le papier en `#rrggbb`, tel que le fond du document le donne — UNE
+ * dérivation, dont `grainPapierRvb` tire les trois flottants du groupe de
+ * frame. Deux lectures du même fond finiraient par ne plus dire la même chose,
+ * et le symptôme serait un grain dont les creux ne sont pas de la couleur du
+ * papier. */
+function grainPapierHex(): string {
+  const c = stack.background.color
+  return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : '#ffffff'
+}
+/**
+ * Taille du motif de grain, en px MONDE. Un réglage de DOCUMENT et non de
+ * brosse : deux brosses grainées à des échelles différentes sur le même dessin
+ * donneraient deux matières qui ne se ressemblent pas, là où le grain est censé
+ * être celui du PAPIER — c'est le sens du mot « Texturized » dans le handbook
+ * (« une texture fixe derrière le trait »). L'intensité, elle, est bien par
+ * brosse.
+ */
+const GRAIN_TAILLE_USINE = 64
+let grainTaille = GRAIN_TAILLE_USINE
+
+/**
+ * L'ÉTAT ET SES EFFETS DE RENDU, sans un octet de persistance — partagé par la
+ * porte d'écriture (`setGrainTaille`) et par le chargeur (`chargerGrainTaille`).
+ *
+ * DEUX RÉGIMES, et il faut les dire tous les deux :
+ *
+ * - **chunks et meshes : VIVANT.** La taille est un uniforme de FRAME
+ *   (`setGrainFrame`, une écriture par frame partagée par les deux shaders) —
+ *   ils la relisent à la frame suivante, sans rien recuire. C'est ce qui permet
+ *   au curseur de répondre en direct.
+ * - **tuiles du champ lointain : GELÉ.** Une tuile est un RASTER : le grain y
+ *   est cuit, et aucun uniforme ne peut le changer après coup. Les tuiles se
+ *   recuisent donc au REPOS du curseur (`grainTailleAuRepos`), pas à chaque
+ *   cran — un `tiles.clear()` par tick ferait clignoter le champ lointain en
+ *   papier pendant tout le glissement.
+ *
+ * Le compromis assumé : pendant le glissement, si la vue est en champ lointain,
+ * l'écran garde l'ancienne taille jusqu'au relâché.
+ */
+function appliquerGrainTaille(b: number): void {
+  if (b === grainTaille) return
+  grainTaille = b
+  camera.dirty = true
+}
+
+/**
+ * Taille du motif avec laquelle les tuiles VIVANTES ont été cuites.
+ *
+ * Une VALEUR comparée, pas un drapeau de geste : un drapeau demanderait qu'on
+ * l'arme au premier cran et qu'on le désarme sur chacune des quatre sorties du
+ * Studio (`change`, bouton, fermeture, `blur`), c'est-à-dire quatre occasions
+ * de l'oublier (leçon n°49). Une valeur, elle, répond toute seule à « faut-il
+ * recuire ? », et un repos qui n'a rien changé ne coûte qu'une comparaison.
+ */
+let grainTailleDesTuiles = GRAIN_TAILLE_USINE
+
+/**
+ * REPOS DU CURSEUR de taille — la recuisson du champ lointain, une fois, à la
+ * fin du geste. Branchée sur `reposReglages` du Studio, qui est déjà LE point
+ * de repos des réglages d'entrée : elle hérite donc de ses quatre sorties (fin
+ * de glissement, clic de bouton, fermeture du panneau, `window.blur`), y
+ * compris celle qui rattrape un onglet quitté en plein glissement.
+ *
+ * Sans elle, glisser le curseur en champ lointain (chunks cachés par
+ * `setFarHidden`) ne changeait RIEN à l'écran, et une couverture partielle
+ * faisait cohabiter deux tailles — leçon n°14, « tout mode de rendu doit
+ * produire la même couleur perçue ».
+ */
+function grainTailleAuRepos(): void {
+  if (grainTaille === grainTailleDesTuiles) return
+  grainTailleDesTuiles = grainTaille
+  tiles.clear()
+  camera.dirty = true
+}
+
+/**
+ * Ce que la persistance doit écrire pour la taille du motif : `undefined` quand
+ * c'est l'usine — la clef 'grain' est alors EFFACÉE plutôt que laissée à 64,
+ * exactement comme `guidesEnregistrement` et `texteEnregistrement`. Un document
+ * qui n'a jamais touché au grain a donc une base identique à l'octet près à
+ * celle d'avant la tranche.
+ *
+ * Une seule dérivation pour les deux appelants (réglage et remplacement de
+ * document) : le « est-ce l'usine ? » écrit à deux endroits finit par ne plus
+ * dire la même chose (leçon n°66).
+ */
+function grainEnregistrement(): number | undefined {
+  return grainTaille === GRAIN_TAILLE_USINE ? undefined : grainTaille
+}
+
+/**
+ * LA PORTE D'ÉCRITURE — le seul chemin par lequel un UTILISATEUR change la
+ * taille du motif (Studio, et `__encre.grainOps` qui passe par la même). Elle
+ * applique ET persiste ; le chargement, lui, passe par `chargerGrainTaille`,
+ * qui n'écrit jamais. Deux chemins séparés, et c'est ce qui empêche la boucle
+ * « je restaure → je marque sale → je réécris ce que je viens de lire » (le
+ * motif de `chargerGuides`/`markGuides`).
+ *
+ * `markGrain` est appelé même quand la valeur ne bouge pas : la porte enregistre
+ * une INTENTION d'utilisateur, et le coût est un champ plus un minuteur débouncé
+ * de 800 ms — jamais une écriture disque par cran de curseur. En mode `?seed=`,
+ * `markGrain` sort seul sur son garde `enabled`.
+ */
+function setGrainTaille(v: number): void {
+  const b = Math.max(GRAIN_BORNES.echelle.min, Math.min(GRAIN_BORNES.echelle.max, v))
+  appliquerGrainTaille(b)
+  persist.markGrain(grainEnregistrement())
+}
+
+/**
+ * CHARGE la taille du motif depuis la meta 'grain' (8.9) — le jumeau de
+ * `chargerGuides` et `chargerTexte`, et il en a les trois propriétés : il
+ * VALIDE, il APPLIQUE, il n'écrit JAMAIS.
+ *
+ * `null` (clef absente, document écrit avant la 8.9, ou base d'un document neuf)
+ * remet l'USINE, inconditionnellement : à la bascule de document, un canvas neuf
+ * ne doit pas hériter du grain du précédent.
+ *
+ * Relecture DÉFENSIVE, comme partout ailleurs (leçon n°80) : une valeur écrite
+ * par une version future, tronquée ou trafiquée est NOMMÉE et remplacée par
+ * l'usine — on n'expulse pas le dessinateur pour une clef douteuse. Rend ses
+ * avertissements plutôt que de les journaliser, pour que l'appelant décide (le
+ * boot les affiche, l'import les verse au dossier du fichier).
+ */
+function chargerGrainTaille(raw: unknown): string[] {
+  const avertissements: string[] = []
+  let v = GRAIN_TAILLE_USINE
+  if (raw !== null && raw !== undefined) {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+      avertissements.push(
+        `grain : taille illisible au disque (${String(raw)}) — usine ${GRAIN_TAILLE_USINE} px`,
+      )
+    } else {
+      v = Math.max(GRAIN_BORNES.echelle.min, Math.min(GRAIN_BORNES.echelle.max, raw))
+      if (v !== raw) avertissements.push(`grain : taille ${raw} hors bornes — ramenée à ${v} px`)
+    }
+  }
+  appliquerGrainTaille(v)
+  // Les tuiles du document PRÉCÉDENT sont déjà parties : les deux chemins de
+  // chargement passent par `viderDocument()` (import natif, bascule Galerie),
+  // et au démarrage il n'y en a aucune. Le mémo se réaligne donc ici — sinon le
+  // premier repos du Studio recuirait un champ lointain qui n'a jamais menti.
+  grainTailleDesTuiles = v
+  return avertissements
+}
 import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
@@ -366,7 +541,9 @@ function repaintStroke(s: StrokeRec): void {
   // bien membre de la sélection (leçon n°53). Sa couleur cuite est (0,0,0,0).
   if (s.erase) return
   const col = s.selTint ?? s.color
-  if (s.mesh) s.mesh.texture = textureFor(col)
+  // MÊME porte que la création du mesh (`meshFromGeo`) : une seconde expression
+  // ici perdait le grain du trait sélectionné (leçon n°66).
+  if (s.mesh) appliquerEncreMesh(s.mesh, col, s.brush.grain ?? 0)
   if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, col, s.alpha)
 }
 
@@ -796,13 +973,86 @@ const tiles = new TileField(app.renderer, index, strokes, textureFor, {
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
 
-function meshFromGeo(geo: StrokeGeometry, color: string, zIndex: number): MeshSimple {
+/**
+ * Le shader d'un mesh, TYPÉ. Pixi déclare `Mesh.shader` comme un
+ * `TextureShader` (le shader par DÉFAUT en est un, il porte une texture) ; le
+ * nôtre n'en a pas — même cast explicite que pour `blendMode` ailleurs dans ce
+ * fichier. Deux fonctions plutôt qu'un cast dispersé : le jour où Pixi élargit
+ * le type, il y a UN endroit à corriger.
+ */
+function meshShader(m: Mesh): Shader | null {
+  return (m as unknown as { shader: Shader | null }).shader ?? null
+}
+function poserMeshShader(m: Mesh, sh: Shader | null): void {
+  ;(m as unknown as { shader: Shader | null }).shader = sh
+}
+
+/**
+ * LA PORTE UNIQUE de l'apparence d'un mesh de trait — couleur ET grain (8.9).
+ *
+ * Deux appelants : la CRÉATION (`meshFromGeo`) et la REPEINTE de sélection
+ * (`repaintStroke`). Écrite deux fois, elle s'était déjà perdue dans le second :
+ * sélectionner un trait grainé écrasait sa matière par une texture unie, donc
+ * lui faisait perdre son grain jusqu'à la désélection (relevé par la garde —
+ * leçon n°66, le piège des deux sites, pour la troisième fois de cette tranche).
+ *
+ * Sans grain, la ligne exécutée est EXACTEMENT celle d'avant la tranche.
+ */
+function appliquerEncreMesh(mesh: MeshSimple, color: string, grain: number): void {
+  const sh = meshShader(mesh)
+  if (grain > 0 && sh !== null) grainMeshEncre(sh, color, grain)
+  else mesh.texture = textureFor(color)
+}
+
+/**
+ * DÉTRUIT un mesh de trait ET le shader de grain qu'il porte peut-être.
+ *
+ * `mesh.destroy()` se contente de mettre le shader à null (lu au source de
+ * Pixi) ; or le `BindGroup` de ce shader a posé un écouteur `change` sur la
+ * texture de grain et sur son style, deux ressources PARTAGÉES. Sans cette
+ * fonction, chaque mesh monté puis démonté en laisserait deux de plus, à vie —
+ * et en `?legacy=1` un document se monte et se démonte par milliers.
+ *
+ * Elle est appelée par TOUS les sites qui détruisent un mesh de trait ; la
+ * liste s'établit par `grep '\.destroy()'`, jamais de mémoire.
+ */
+function detruireMeshGrain(mesh: MeshSimple): void {
+  const sh = meshShader(mesh)
+  mesh.destroy()
+  sh?.destroy()
+}
+
+function meshFromGeo(
+  geo: StrokeGeometry,
+  color: string,
+  zIndex: number,
+  /** Le trait d'où sort cette géométrie, quand il y en a un : c'est lui qui
+   * porte le grain et l'origine monde qui le place. */
+  s: StrokeRec | null = null,
+): MeshSimple {
+  const grain = s === null ? 0 : (s.brush.grain ?? 0)
   const mesh = new MeshSimple({
     texture: textureFor(color),
     vertices: geo.positions.slice(0, geo.vertexCount * 2),
     uvs: new Float32Array(geo.vertexCount * 2),
     indices: geo.indices.slice(0, geo.indexCount),
   })
+  if (grain > 0) {
+    /**
+     * GRAIN sur un mesh INDIVIDUEL — verrou d'épaisseur, sélection en
+     * déplacement, aperçu de découpe, `?legacy=1`.
+     *
+     * Ses sommets sont dans le repère du TRAIT (px de dessin, relatifs à son
+     * origine) et le mesh est placé par un transform : le passage au monde est
+     * donc l'homothétie `origine + position / drawZoom`, connue à la CRÉATION.
+     * Elle ne rebouge qu'au REBASAGE de l'origine flottante (cf. le site jumeau
+     * qui décale `originX`/`originY`), jamais par frame.
+     */
+    const sh = grainMeshShader()
+    grainMeshRepereEchelle(sh, 1 / s!.drawZoom, s!.originX, s!.originY)
+    poserMeshShader(mesh, sh)
+  }
+  appliquerEncreMesh(mesh, color, grain)
   mesh.autoUpdate = false
   mesh.zIndex = zIndex
   return mesh
@@ -1564,7 +1814,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
     }
     return
   }
-  s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
+  s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
   if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   s.tessAtZoom = camera.zoom
   stack.meshHostFor(s.layerId).addChild(s.mesh)
@@ -1575,7 +1825,7 @@ function unmountStroke(s: StrokeRec): void {
   if (!s.mesh) return
   s.mesh.removeFromParent()
   // Ne JAMAIS destroy(true) : la texture de couleur est partagée entre traits.
-  s.mesh.destroy()
+  detruireMeshGrain(s.mesh)
   s.mesh = null
 }
 
@@ -2145,10 +2395,74 @@ liveEraseMesh.state.depthTest = true
 liveEraseMesh.state.depthMask = true
 stack.attachLiveErase(liveEraseMesh)
 
+/**
+ * UNE SEULE PORTE pour l'apparence du ruban vif — couleur ET grain (8.9).
+ *
+ * Deux sites la franchissent (le posé, et la dynamique de couleur qui repeint
+ * en cours de trait). Écrite deux fois, elle aurait divergé au premier des deux,
+ * et le symptôme aurait été un trait qui perd son grain quand sa couleur bouge.
+ *
+ * Sans grain, la ligne exécutée est EXACTEMENT celle d'avant la tranche : même
+ * texture unie, même teinte blanche implicite.
+ */
+function appliquerEncreVive(color: string): void {
+  const grain = liveBrush.grain ?? 0
+  if (grain > 0) {
+    // UNE seule instance pour toute la session : le ruban vif est unique, et
+    // il n'y a jamais deux gestes à la fois. Fabriquée à la première brosse
+    // grainée — qui n'existe pas chez qui n'y touche jamais.
+    shaderGrainVif ??= grainMeshShader()
+    grainMeshEncre(shaderGrainVif, color, grain)
+    poserMeshShader(liveMesh, shaderGrainVif)
+  } else {
+    // RETOUR au pipe STANDARD, et c'est la ligne qui garde le neutre : sans
+    // elle, une brosse lisse choisie après une brosse grainée garderait le
+    // shader de la précédente. `shader = null` est la bascule que lit
+    // `GlMeshAdaptor.execute` (« pas de shader → celui du pipe »).
+    poserMeshShader(liveMesh, null)
+    liveMesh.texture = textureFor(color)
+  }
+  liveMesh.tint = 0xffffff
+}
+
+/**
+ * Le shader de GRAIN du ruban vif (8.9) — UNE instance pour la session, posée
+ * sur `liveMesh` quand la brosse est grainée et retirée quand elle ne l'est
+ * plus. Déclaré ICI, en tête de module : `appliquerEncreVive` l'écrit, et tout
+ * ce qui vit dans une fonction appelée pendant l'évaluation du module est un
+ * piège à TDZ (leçon n°11, trois récidives).
+ */
+let shaderGrainVif: Shader | null = null
+/** Tampon de la matrice écran → monde du ruban vif. Séparé de celui du ticker :
+ * deux consommateurs, deux tampons, aucune dépendance d'ordre entre eux. */
+const grainBufVif = new Float32Array(9)
+
 function uploadLive(mesh: MeshSimple, geo: StrokeGeometry): void {
   const g = mesh.geometry
   g.getBuffer('aPosition').data = geo.positions.subarray(0, geo.vertexCount * 2)
-  g.getBuffer('aUV').data = geo.uvs.subarray(0, geo.vertexCount * 2)
+  /**
+   * LE REPÈRE DU GRAIN du ruban d'ENCRE (jamais l'aperçu de gomme, dont la
+   * géométrie ne sert qu'à sculpter la profondeur).
+   *
+   * UNE MATRICE, et plus une boucle par sommet. Les sommets du ruban vif sont
+   * en px ÉCRAN : `grainMatrice` — l'inverse exact de `worldToScreen` — les
+   * ramène au MONDE, et le shader fait le produit par sommet, là où il est
+   * gratuit. La première version écrivait ces coordonnées à la main dans
+   * `geo.uvs` à chaque frame de tracé, donc sur le chemin pointeur→pixel ;
+   * `scratchUv` redevient ce que son commentaire d'origine promettait : jamais
+   * écrit, que des zéros.
+   *
+   * Le chunk, lui, n'a pas d'écran à défaire — ses sommets sont déjà rangés
+   * dans une affine du monde (`uGrainMonde`). Deux repères, une seule
+   * DESTINATION : les mêmes px monde × la même `uGrainEchelle`, lue dans le
+   * MÊME groupe d'uniformes de frame. C'est cette égalité-là qui empêche le
+   * grain de sauter au lâcher, et c'est ce que le banc de continuité mesure.
+   */
+  const n = geo.vertexCount
+  if (mesh === liveMesh && shaderGrainVif !== null && (liveBrush.grain ?? 0) > 0) {
+    grainMeshRepereMatrice(shaderGrainVif, grainMatrice(camera, grainBufVif))
+  }
+  g.getBuffer('aUV').data = geo.uvs.subarray(0, n * 2)
   g.indexBuffer.data = geo.indices.subarray(0, geo.indexCount)
 }
 
@@ -2177,6 +2491,13 @@ const repliquesVives: Mesh[] = []
 function synchroniserReplique(rep: Mesh, src: MeshSimple): void {
   if (rep.geometry !== src.geometry) rep.geometry = src.geometry
   if (rep.state !== src.state) rep.state = src.state
+  // GRAIN (8.9) : la MÊME instance de shader que la source — donc le même
+  // repère écran → monde. Une réplique échantillonne ainsi le grain à la
+  // position monde de la SOURCE et non à la sienne ; c'est exactement ce que
+  // faisaient les UV partagées d'avant ce diff (elles vivaient dans la
+  // géométrie commune), donc le comportement est inchangé au pixel.
+  const sh = meshShader(src)
+  if (meshShader(rep) !== sh) poserMeshShader(rep, sh)
   // La texture change EN COURS de trait quand Color Pressure pilote (T9) : elle
   // se relit donc à chaque frame, pas seulement au posé.
   rep.texture = src.texture
@@ -2811,7 +3132,7 @@ function majCouleurVive(): void {
   )
   if (c === liveColor) return
   liveColor = c
-  liveMesh.texture = textureFor(c)
+  appliquerEncreVive(c)
 }
 
 /**
@@ -7019,7 +7340,7 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
     // 44 800 à ×6 sur un surligneur — leçon n°60). Bénéfice de bord : plus
     // d'`alpha` posé PAR MESH dans un conteneur filtré, qui défaisait ce que
     // le filtre garantit (l'aplatissement à plat, cf. `alphaFilterFor`).
-    const mesh = meshFromGeo(geo, r.inside ? teinte : s.color, s.order)
+    const mesh = meshFromGeo(geo, r.inside ? teinte : s.color, s.order, s)
     host.addChild(mesh)
   }
   if (host.children.length === 0) {
@@ -7051,7 +7372,7 @@ function destroyPreviewHost(host: Container): void {
   host.removeFromParent()
   // jamais destroy(true) : la texture de couleur est partagée (leçon n°6) —
   // les meshes se détruisent un à un, le conteneur n'en porte aucune.
-  for (const m of host.removeChildren()) m.destroy()
+  for (const m of host.removeChildren()) detruireMeshGrain(m as MeshSimple)
   host.destroy()
 }
 
@@ -7479,7 +7800,7 @@ function beginSelectionDrag(): void {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount === 0) continue
-      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
+      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       s.tessAtZoom = camera.zoom
       stack.meshHostFor(s.layerId).addChild(s.mesh)
@@ -8086,12 +8407,12 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   if (s.mesh) {
     // trait verrouillé / legacy : reconstruire le mesh depuis les points neufs
     s.mesh.removeFromParent()
-    s.mesh.destroy()
+    detruireMeshGrain(s.mesh)
     s.mesh = null
     if (!s.deleted) {
       const geo = tessellateStroke(s.points, tessOptionsFor(s))
       if (geo.indexCount > 0) {
-        s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
+        s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
         if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
         stack.meshHostFor(s.layerId).addChild(s.mesh)
         s.tessAtZoom = camera.zoom
@@ -9891,10 +10212,12 @@ surface.addEventListener('pointerdown', (e) => {
     liveBrush = mb.brush
     liveAlpha = mb.alpha
     livePressureOn = mb.pressureOn
-    if (liveColor !== currentColor) {
-      liveColor = currentColor
-      liveMesh.texture = textureFor(liveColor)
-    }
+    // Inconditionnel depuis la 8.9 : la couleur peut ne pas avoir changé alors
+    // que la BROSSE, elle, vient de passer de lisse à grainée (ou l'inverse).
+    // Le garde d'égalité sur la seule couleur laissait alors le ruban avec la
+    // matière du trait précédent.
+    liveColor = currentColor
+    appliquerEncreVive(liveColor)
     liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
   }
   /**
@@ -10924,8 +11247,8 @@ function retessVisible(): void {
     const geo = tessellateStroke(s.points, tessOptionsFor(s))
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
-      s.mesh.destroy()
-      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order)
+      detruireMeshGrain(s.mesh)
+      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
       if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
       stack.meshHostFor(s.layerId).addChild(s.mesh)
       layoutStroke(s)
@@ -11040,6 +11363,30 @@ const persist = new Persistence((id) => {
 }
 
 /**
+ * PRÉCHAUFFAGE DU GRAIN (8.9) — ICI, après le boot, et pas une ligne plus tôt.
+ *
+ * Le shader de chunk déclare le sampler du grain : sans ce préchauffage, la
+ * texture se fabriquerait à la naissance du premier chunk, c'est-à-dire à la
+ * FINALISATION DU PREMIER TRAIT — 16,7 ms de bruit + 3,0 ms de mise en RGBA
+ * mesurées, dans le pire endroit du projet, et y compris sur un document qui
+ * n'aura jamais une once de grain (relevé par la garde).
+ *
+ * `prechaufferGrain` travaille en tranches de 4 ms rendues au navigateur entre
+ * chacune : il ne retarde ni le premier paint, ni le premier trait. Le chemin
+ * synchrone reste en repli — un chunk né pendant le préchauffage paie ce qui
+ * reste, jamais plus.
+ *
+ * Le shader du ruban VIF se construit dans la même foulée, et pour la même
+ * raison : sans ça, sa toute première instance naîtrait dans le `pointerdown`
+ * du premier trait grainé. `??=` reste en repli (une brosse grainée choisie
+ * avant la fin du préchauffage), et la garde d'identité de `poserMeshShader`
+ * rend l'ordre des deux sans importance.
+ */
+prechaufferGrain(() => {
+  shaderGrainVif ??= grainMeshShader()
+})
+
+/**
  * CHARGE dans le moteur ce qu'une base vient de rendre (7.4).
  *
  * Extrait du bloc de démarrage SANS y changer une ligne d'ordre : le boot et la
@@ -11068,6 +11415,7 @@ function appliquerBase(
     bookmarks: savedReperes,
     guides: savedGuides,
     texte: savedTexte,
+    grain: savedGrain,
   } = data
   /**
    * REPÈRES (7.5) — chargés INCONDITIONNELLEMENT, y compris quand la clef est
@@ -11087,6 +11435,11 @@ function appliquerBase(
    * inconditionnellement, `chargerTexte(null)` remettant l'usine. Un document
    * neuf ne doit pas hériter de la police ni du corps du précédent. */
   for (const a of chargerTexte(savedTexte)) console.warn(`[encre] ${a}`)
+  /** TAILLE DU MOTIF DE GRAIN (8.9) — même règle, quatrième application : chargée
+   * inconditionnellement, `chargerGrainTaille(null)` remettant l'usine. Un
+   * document neuf ne doit pas hériter du grain du précédent, et le chargeur
+   * n'écrit rien (sinon la restauration réécrirait ce qu'elle vient de lire). */
+  for (const a of chargerGrainTaille(savedGrain)) console.warn(`[encre] ${a}`)
   /** Un seul avertissement pour tout le chargement : un document dont TOUS
    * les groupes sont invalides ne doit pas produire cent mille lignes. */
   let groupIdSignale = false
@@ -11874,6 +12227,19 @@ let camMoved = false
 app.ticker.add(() => {
   const tickStart = performance.now()
   setChunkClock(tickStart / 1000) // horloge du fondu d'apparition des chunks
+  /**
+   * RÉGLAGES DU GRAIN (8.9) — une écriture par frame, comme l'horloge juste
+   * au-dessus, et pour la même raison : ces deux grandeurs sont celles du
+   * DOCUMENT (taille du motif, couleur du papier), pas celles d'un chunk. Le
+   * repère, lui, n'est plus ici : il est porté par chaque chunk, ce qui rend
+   * cette ligne indépendante de la caméra — donc juste même quand une passe
+   * est rendue hors de ce ticker (export PNG, extraction de vignette).
+   *
+   * Les deux shaders de grain (chunks et meshes) lisent le MÊME groupe : cette
+   * ligne suffit à faire vivre la taille du motif et la couleur du papier
+   * partout, sans recuire une tuile ni refabriquer une texture.
+   */
+  setGrainFrame(1 / grainTaille, grainPapierRvb())
   // `camera.update` porte aussi l'inertie du pan (4.11). `erasing`/`xforming`
   // sont absents de cette liste SANS ouvrir de trou : la glisse est morte avant
   // d'y arriver — tout geste commence par un posé, et le tueur en phase de
@@ -11896,6 +12262,17 @@ app.ticker.add(() => {
       s.wx1 -= shift.dx
       s.wy0 -= shift.dy
       s.wy1 -= shift.dy
+      // GRAIN (8.9) : un mesh individuel grainé porte son affine locale → monde
+      // dans un uniforme, posée à sa création depuis `originX`/`originY` — que
+      // la ligne du dessus vient justement de changer. Site JUMEAU du
+      // `setRepere` des chunks, quinze lignes plus bas (`stack.shift`) : les
+      // deux chemins de rendu détiennent la même grandeur, les deux doivent la
+      // rafraîchir ici. Le ruban VIF n'est pas concerné — sa matrice est
+      // réécrite à chaque frame par `uploadLive`.
+      if (s.mesh) {
+        const sh = meshShader(s.mesh)
+        if (sh !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, s.originX, s.originY)
+      }
       persist.markDirty(s.id) // l'origine flottante change le repère persisté
     }
     index.shift(shift.dx, shift.dy)
@@ -12746,6 +13123,18 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // Réglages de TEXTE du fichier (8.7) — même contrat, troisième application.
   for (const a of chargerTexte(doc.manifeste.texte ?? null)) doc.avertissements.push(a)
   persist.markTexte(texteEnregistrement())
+  /**
+   * TAILLE DU MOTIF DE GRAIN (8.9) — même contrat, quatrième application, avec
+   * UNE RÉSERVE À DIRE : le format `.encre` ne porte PAS encore ce réglage (il
+   * n'est ni dans `EncreManifeste`, ni dans `CONNUS`, ni écrit par
+   * `planifierEncre`). La source est donc `null` en dur, et non
+   * `doc.manifeste.grain` — remplacer un document par un fichier importé remet
+   * le grain à l'usine, ce qui est le bon comportement pour un REMPLACEMENT mais
+   * perd la taille du document exporté. Le jour où le format la portera, seule
+   * cette ligne change ; le `markGrain` en dessous, lui, est déjà juste.
+   */
+  for (const a of chargerGrainTaille(null)) doc.avertissements.push(a)
+  persist.markGrain(grainEnregistrement())
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   camera.x = camera.tx = c.x
@@ -13636,6 +14025,12 @@ installStudio(tools, {
   // La SECONDAIRE (T5) : la dynamique de couleur tire entre elle et la primaire,
   // et le bloc d'essai doit pouvoir le montrer. Lue, jamais écrite.
   secondaire: () => paletteApi.getSecondary(),
+  // GRAIN (8.9) : la TAILLE du motif est un réglage de DOCUMENT, pas de brosse
+  // — un grain est celui du papier. Elle vit donc ici et le Studio y accède par
+  // l'hôte, comme il le fait déjà pour la couleur.
+  grainTaille: () => grainTaille,
+  setGrainTaille: (v: number) => setGrainTaille(v),
+  grainTailleAuRepos: () => grainTailleAuRepos(),
   // Le Studio est un panneau PLEIN ÉCRAN : il fait place nette, compagnon
   // détaché compris (`false` = ne pas garder les flottants).
   closePopovers: () => togglePopover(null, false),
@@ -14873,6 +15268,41 @@ window.addEventListener('keyup', (e) => {
         : shapeState.kind,
   guides: () => guidesLecture(),
   guidesOps: guidesBanc,
+  /**
+   * GRAIN (8.9). `grain()` est une LECTURE ; `grainOps.taille` passe par le
+   * même champ que le réglage de document, et l'intensité, elle, se règle par
+   * la BROSSE (`tools`) — un banc ne doit jamais pouvoir prouver un chemin que
+   * l'utilisateur n'a pas.
+   */
+  grain: () => ({
+    ...grainLecture(),
+    taille: grainTaille,
+    /**
+     * Les bornes RÉELLES, chacune lue là où elle est APPLIQUÉE : la taille au
+     * modèle du document (`GRAIN_BORNES`), l'intensité au modèle du CURSEUR
+     * (`tools.facets().grain`, alimenté par `GRAIN_DEF`).
+     *
+     * L'intensité a eu une seconde définition dans `GRAIN_BORNES`, sans un seul
+     * consommateur et pourtant publiée ici : un banc pouvait donc « vérifier »
+     * des bornes que rien n'imposait. Un chiffre exposé doit venir de celui qui
+     * l'applique, sinon il ne prouve que sa propre existence (n°66).
+     */
+    bornes: {
+      echelle: GRAIN_BORNES.echelle,
+      intensite: {
+        min: tools.facets().grain.min,
+        max: tools.facets().grain.max,
+        step: tools.facets().grain.step,
+      },
+    },
+    /** Écart maximal, en niveaux 8 bits, entre les deux bords de la texture et
+     * ce que la continuation périodique y prédit : c'est la preuve d'absence de
+     * COUTURE, prise sur le générateur plutôt que sur des pixels filtrés. */
+    couture: grainCoutureSelfTest(),
+  }),
+  grainOps: {
+    taille: (v: number): void => setGrainTaille(v),
+  },
   /** TEXTE (8.7) — lecture d'état et commandes, par les MÊMES fonctions que les
    * boutons du panneau : un banc ne doit jamais pouvoir prouver un chemin que
    * l'utilisateur n'a pas. */

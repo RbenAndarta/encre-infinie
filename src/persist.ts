@@ -169,6 +169,8 @@ export class Persistence {
     /** TEXTE (8.7) — idem : validation dans `texte.ts`, clef purement additive
      * (et jamais écrite tant que les réglages sont ceux de l'usine). */
     texte: unknown
+    /** GRAIN (8.9) — taille du motif, réglage de document. Clef additive. */
+    grain: unknown
   }> {
     this.db = await openDb(base)
     this.base = base
@@ -205,6 +207,8 @@ export class Persistence {
     this.guidesSale = false
     this.texteDirty = null
     this.texteSale = false
+    this.grainDirty = null
+    this.grainSale = false
     const db = this.db
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['strokes', 'meta'], 'readwrite')
@@ -227,6 +231,7 @@ export class Persistence {
       const bmReq = tx.objectStore('meta').get('bookmarks')
       const gdReq = tx.objectStore('meta').get('guides')
       const txReq = tx.objectStore('meta').get('texte')
+      const grReq = tx.objectStore('meta').get('grain')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -250,6 +255,7 @@ export class Persistence {
           bookmarks: bmReq.result ?? null,
           guides: gdReq.result ?? null,
           texte: txReq.result ?? null,
+          grain: grReq.result ?? null,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -337,6 +343,18 @@ export class Persistence {
     if (!this.enabled) return
     this.guidesDirty = v ?? null
     this.guidesSale = true
+    this.schedule()
+  }
+
+  /** GRAIN (8.9) — meta 'grain' : la TAILLE du motif, réglage de DOCUMENT.
+   * Même paire valeur + drapeau que les guides et le texte : `undefined` veut
+   * dire « valeur d'usine, efface la clef ». */
+  private grainDirty: unknown = null
+  private grainSale = false
+  markGrain(v: unknown): void {
+    if (!this.enabled) return
+    this.grainDirty = v ?? null
+    this.grainSale = true
     this.schedule()
   }
 
@@ -447,7 +465,8 @@ export class Persistence {
         // n'atteignaient le disque QUE lorsqu'autre chose était sale par
         // hasard, ce qui est le pire des symptômes : intermittent.
         !this.guidesSale &&
-        !this.texteSale)
+        !this.texteSale &&
+        !this.grainSale)
     )
       return null
     this.lastWriteAt = Date.now()
@@ -489,6 +508,12 @@ export class Persistence {
       else tx.objectStore('meta').put(this.texteDirty, 'texte')
       this.texteDirty = null
       this.texteSale = false
+    }
+    if (this.grainSale) {
+      if (this.grainDirty === null) tx.objectStore('meta').delete('grain')
+      else tx.objectStore('meta').put(this.grainDirty, 'grain')
+      this.grainDirty = null
+      this.grainSale = false
     }
     return tx
   }

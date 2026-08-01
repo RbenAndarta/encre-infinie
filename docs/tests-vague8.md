@@ -1310,3 +1310,329 @@ Trois éléments pour trancher, sans que je choisisse à ta place :
 
 Ma lecture, en une phrase : si la V1 doit savoir **annoter** un dessin, les
 pleins passent devant ; si elle doit savoir **lettrer**, le contour suffit.
+
+## Tranche 8.9 — Grain « Texturized » — **LIVRÉ SUR L'ENCRE OPAQUE, réserves LEVÉES**
+
+Le grain module la COULEUR de l'encre vers le papier, dans les quatre chemins de
+rendu, avec une amplitude prouvée identique du ruban vif à l'encre montée, et il
+se règle dans le Brush Studio (section **Grain** : intensité par brosse, taille
+du motif par document, les deux persistées). La réserve visuelle de la première
+passe (« les grains ne tombent pas aux mêmes endroits d'un chemin à l'autre »)
+est **LEVÉE PAR AUTOPSIE : le moteur était exact, c'était la sonde** — et
+l'autopsie a débusqué un VRAI défaut ailleurs (l'export), corrigé par un
+changement de conception. Tout est au registre des réserves, chiffré.
+
+**Ce qui est livré** : une intensité de grain **par brosse** (0 partout par
+défaut), une texture de bruit **procédurale** (rien à télécharger, rien à
+licencier, la formule est dans `src/grain.ts`), et un prélèvement en **espace
+MONDE** — c'est ce qui colle le grain au dessin au lieu de le faire nager sous
+le trait quand on pane. Depuis la seconde passe, la position monde d'un sommet
+n'est plus reconstruite en repassant par l'écran : chaque chunk **porte son
+affine locale → monde** (`uGrainMonde`, une constante posée à sa naissance et
+rafraîchie au seul site qui déplace un chunk né, le rebasage) — le grain est
+donc le même à l'écran, dans une vignette, dans une extraction et dans un
+fichier exporté, par construction et non par accord de deux calculs.
+
+Et depuis la TROISIÈME passe (verdict de la garde adverse : 6 violations dont
+2 bloquantes, toutes fermées), **le mélange est en shader sur les QUATRE
+chemins** — chunk, ruban vif, mesh individuel, tuile — chacun portant son
+affine locale → monde en uniforme, la taille du motif et le papier vivant dans
+UN groupe d'uniformes de frame partagé. La machinerie de « textures peintes »
+par couleur (canvas 256², cache LRU) qui servait les chemins MeshSimple
+n'existe plus : la garde a mesuré qu'elle coûtait 1,2-3,5 ms par défaut de
+cache SUR LE pointerdown ET DANS le ticker, et que la dynamique de couleur
+(32 niveaux) saturait un cache de 32 par construction. Désormais, changer la
+couleur d'une encre grainée = écrire 4 nombres dans un uniforme ; le bruit se
+préchauffe au boot en tranches de 4 ms (temps mort), et le pic de 16,8 ms que
+la garde avait mesuré à la finalisation du premier trait est mort (re-mesuré :
+max 1,1 ms sur 30 traits grainés, médiane 0,1 ms).
+
+### Les gestes à jouer
+
+1. **Le neutre, d'abord.** Aucune brosse n'a de grain à l'usine : dessine, rien
+   ne doit avoir changé. Au banc, les trois empreintes sont revenues **au bit**
+   alors que le shader du moteur a été modifié — c'est la promesse de la
+   tranche.
+2. **Monte le grain** d'une brosse (Brush Studio → section **Grain** →
+   Intensité), trace un gros aplat : l'encre se creuse d'une matière
+   irrégulière. Le curseur « Taille du motif », lui, vaut pour tout le
+   document.
+3. **Pane** : le grain reste **collé au dessin**, il ne glisse pas dessous.
+   C'est le point de ressenti de la tranche.
+4. **Zoome** : le motif grandit **avec** l'encre. C'est une divergence assumée
+   avec Procreate — voir l'arbitrage n°45, c'est une vraie question de gate.
+5. **Deux brosses**, l'une grainée, l'autre lisse, dans le même dessin : chacune
+   garde sa matière.
+6. **Regarde le trait PENDANT que tu le traces, et au lâcher** : il porte déjà
+   sa matière, et RIEN ne doit bouger au lâcher — ni la densité, ni la place
+   des grains. Mesuré : le vif et le monté corrèlent tous deux à −0,9999 avec
+   le même oracle monde (voir la réserve n°1, levée).
+7. **Prends un surligneur** : le curseur d'intensité est GRISÉ et le panneau dit
+   pourquoi. C'est voulu (arbitrage n°3 des réserves).
+8. **Recharge la page** : la taille du motif réglée revient (elle est au
+   document), et l'intensité revient avec chaque brosse (mémoire de brosse).
+9. **Exporte en PNG un dessin grainé** : le fichier doit porter exactement la
+   matière de l'écran. C'était FAUX avant la seconde passe (réserve n°1) — dis
+   ce que tu en vois sur une vraie impression si tu en fais une.
+
+### Les arbitrages que j'ai pris seul (suite)
+
+45. **Le grain a une taille MONDE, donc il grandit au zoom.** C'est la
+    conséquence directe du prélèvement en espace monde, qui est lui-même ce qui
+    rend le grain stable au pan. Procreate fait l'inverse : son grain garde la
+    même finesse à l'écran quel que soit le zoom, mais il ne désigne alors plus
+    le même endroit du dessin — le motif nage quand on navigue. **Les deux sont
+    défendables, et je ne peux pas choisir à ta place** : veux-tu un grain qui
+    appartient au DESSIN (le nôtre) ou à l'ÉCRAN (Procreate) ?
+46. **La texture est PROCÉDURALE, pas un fichier.** Bruit de valeur sur réseau
+    périodique, quatre octaves (périodes 4, 8, 16, 32 cellules sur 256 px,
+    amplitudes 8/15, 4/15, 2/15, 1/15). Deux raisons : aucune licence à
+    documenter, et surtout l'absence de couture devient une **identité** — la
+    périodicité du réseau referme chaque octave sur la largeur exacte de la
+    texture — au lieu d'une propriété qu'on espère d'un PNG.
+47. **L'intensité est par BROSSE, la taille du motif par DOCUMENT.** Un grain
+    est censé être celui du PAPIER (c'est le sens de *Texturized* dans le
+    handbook) : deux brosses grainées à deux échelles différentes sur le même
+    dessin donneraient deux matières qui ne se ressemblent pas.
+48. **La gomme n'est jamais grainée.** Sa géométrie ne sert qu'à sculpter la
+    profondeur ; un grain y ferait des trous dans le trou.
+
+### Ce que le banc a mesuré
+
+- **NEUTRE BIT-IDENTIQUE, trois modes, ALORS QUE LE SHADER DU MOTEUR A CHANGÉ** :
+  `fd9235d8` / `f752cbb1` / 7 231 ; `add7494` / `4283bb5f` / 10 589 ;
+  `fd9235d8` / `3fe1a57a` / 7 230. Identiques à toutes les tranches de la vague.
+  Et le neutre est **structurel, pas réglé** : à intensité nulle le fragment ne
+  prélève RIEN (`if (vGrain > 0.0)`), il n'exécute pas un `texture()` multiplié
+  par zéro — leçon n°76 portée au GPU.
+- **LA COUTURE EST UNE IDENTITÉ, pas une observation** : l'écart entre chaque
+  bord de la texture et ce que la continuation périodique y prédit vaut
+  **exactement 0,000000** sur les deux axes, mesuré sur les 256 texels de
+  chaque bord. Pris sur le GÉNÉRATEUR : un banc de pixels y aurait ajouté le
+  filtrage bilinéaire et l'échelle, deux façons de manquer un vrai défaut.
+- **LE GRAIN SE VOIT, et la sonde SÉPARE** — mesuré sous le modèle QUI EST
+  LIVRÉ (couleur vers le papier, alpha plein) : sur un aplat de 20 000 px,
+  l'encre sans grain a une luminance de 28,23 et un écart-type de **0,00**
+  (parfaitement plate) ; à intensité 0,5, luminance **81,11** et écart-type
+  **17,19**. L'amplitude va donc bien vers le papier, et dans la proportion
+  attendue.
+- **L'AMPLITUDE EST LA MÊME DANS LES DEUX CHEMINS** : sur 42 000 pixels, le
+  ruban VIF rend une luminance moyenne de 89,24 (écart-type 18,70) et l'encre
+  MONTÉE 89,83 (18,62) — **rapport d'amplitude 1,004**. Témoin sans grain :
+  écart-type **0,00** des deux côtés, images identiques (corrélation 1).
+- **TROIS SONDES DE CETTE TRANCHE SONT MORTES DE LA MÊME CAUSE**, et c'est la
+  leçon à en tirer : elles mesuraient l'ALPHA. Le modèle ayant changé pour
+  moduler la COULEUR, l'alpha vaut 255 partout et ces sondes rendaient 0 —
+  c'est-à-dire « aucun grain » sur un grain parfaitement présent. Une sonde doit
+  suivre le MÉCANISME, pas l'habitude (leçon n°85).
+- **LA STABILITÉ AU ZOOM EST PROUVÉE SOUS LE MODÈLE LIVRÉ, avec une sonde qui a
+  du signal cette fois** : un ORACLE — le bruit de `grain.ts` recalculé en JS
+  depuis les coordonnées monde, échantillonnage bilinéaire compris — corrélé
+  aux pixels d'encre d'une capture plein cadre. À ×4 : **−0,9999 sur 154 306
+  échantillons** (puis −1,0000 sur 51 268 au banc Playwright rejouable) ; au
+  retour ×1 : −0,9974 puis −0,9999 ; zoom atteint 3,9999 → 1,0 exactement. Le
+  signe est NÉGATIF par construction (bruit haut = encre pleine = luminance
+  basse) — une corrélation positive aurait dénoncé un modèle inversé.
+- **L'ANCRAGE PAR CHUNK, prouvé par son témoin** : sous l'ancienne
+  reconstruction (écran → monde par l'uniforme de frame), une extraction à
+  cadre non aligné rendait −0,62 au meilleur décalage ; sous l'ancrage,
+  **−0,9999 au décalage zéro, même cadre** — l'artefact de passe est mort par
+  construction. Et l'ancre d'un chunk vivant, lue dans son uniforme, est
+  **exactement** `screenToWorld(groupTransform(0,0))` (écart relatif 0,0e+0).
+- **L'EXPORT réel rend le grain du monde** : `exporter({cadre:'tout'})` — le
+  chemin du bouton — puis l'image relue au pixel : **−0,89 sur 33 475 px
+  d'encre** contre l'oracle, à taille 4096 (à 1024, le motif de 64 px monde
+  tombe à ~28 px d'image : sa plus fine octave passe SOUS le pixel et aucun
+  oracle analytique ne peut suivre un grain aliasé — le résidu est le
+  demi-pixel du recalage d'image, pas le repère). Avant l'ancrage, ce chemin
+  était FAUX : l'export pilote la caméra hors ticker, et l'uniforme de frame
+  gardait le repère de la dernière frame affichée — mauvaise échelle ET
+  mauvaise position, jamais mesurées parce que jamais exportées grainées.
+- **Le COMPOSITE est exact aussi** : deux calques, trait grainé sur chacun,
+  pipeline FBO complet — −0,998 à −0,9999 selon la bande, sur ~10 000 px.
+- **La dérive de fond est ÉTEINTE** (protocole des diffs chunks) : 91 traits
+  grainés + aller-retour ×4 (qui force la recuisson `openFresh`), convergence,
+  puis 600 ticks de repos SANS entrée — le poste « chunks » de
+  `__encre.perf()` retombe à 0,1 ms et le compte de cuissons ne bouge plus.
+  Et l'ancrage par chunk RETIRE du travail par frame : un `uniformMatrix3fv`
+  inconditionnel par chunk en moins (le setter mat3 de Pixi n'a pas de
+  cache), au plus un `uniform3f` en plus (le setter vec3 compare d'abord).
+- **Deux fuites au passage du shader par chunk — une fermée, une documentée** :
+  chaque `BindGroup` pose des écouteurs `change` sur la texture de grain et
+  son style (ressources PARTAGÉES) — sans le `shader.destroy()` ajouté à
+  `Chunk.destroy()`, chaque chunk recuit en laissait deux de plus, à vie
+  (fermée). Reste `programData.uniformDirtyGroups` côté Pixi : quelques
+  dizaines d'octets par chunk CRÉÉ dans la session, jamais nettoyés par Pixi
+  — quelques Mo après une très longue session de zoom continu (documentée,
+  hors tranche : un diff, un sujet).
+- **Pré-existant signalé, pas corrigé** (mot pour mot le cas d'avant le diff) :
+  tant qu'aucun chunk n'existe, les réglages de frame (taille du motif,
+  papier) ne s'écrivent nulle part — un chunk créé en cours de frame rend sa
+  PREMIÈRE frame aux valeurs d'usine si le document en a d'autres. Une frame,
+  encre grainée seulement.
+- **Les DEUX chemins jamais mesurés le sont désormais, contre le même
+  oracle** : le mesh INDIVIDUEL (`?legacy=1`, bande médiane d'un trait) rend
+  **−1,0000 sur 6 335 px**. La TUILE, elle, a demandé de débusquer la sonde :
+  en `?legacy=1` le champ lointain garde les traits récents MONTÉS PAR-DESSUS
+  les tuiles (l'ancien moteur ne les cache pas), et la première mesure
+  « tuile » (−0,9974) mesurait en réalité CES meshes — démasqué par un test à
+  2 ticks (les pixels suivaient l'uniforme plus vite qu'aucune cuisson ne le
+  permet). En mode CHUNKÉ, où `setFarHidden` cache tout et ne laisse QUE les
+  tuiles (`?seed=8000`, bloc grainé dessiné à ×0,25, `farMode` + couverture
+  complète à ×0,06) : **−0,66 sur 7 139 px** à la taille de cuisson (témoin
+  128 : −0,10), et **−0,92 sur 7 100 px** après recuisson à 128 (témoin 64 :
+  −0,11) — le raster de tuile porte bien le grain du monde, à travers son
+  double rééchantillonnage.
+- **La taille du motif est VIVANTE, sans recuisson** : 64 → 128 au curseur,
+  deux ticks, et l'encre corrèle à **−0,9999 avec l'oracle 128** (témoin 64 :
+  +0,03). Le `tiles.clear()` par cran de curseur a été SUPPRIMÉ — un drag ne
+  déclenche plus de tempête de recuisson, la taille est un uniforme de frame.
+- **Le coût de la finalisation, re-mesuré après préchauffage** : 30 traits
+  grainés d'affilée, pointerup chronométré à chaque fois — **max 1,1 ms,
+  médiane 0,1 ms**, et le bruit est déjà construit avant le premier trait
+  (`construite: true` au boot). La contre-preuve du pic est la mesure de la
+  garde elle-même : 16,8 ms de génération dans le constructeur du premier
+  chunk avant le correctif.
+- **Coût par frame**, grain actif, redessins forcés : **médiane 0,0 ms, pire
+  0,2 ms**. Le prélèvement est un accès texture par fragment, payé seulement par
+  les fragments dont l'intensité est non nulle.
+- **Mémoire** : +2 octets par sommet (`unorm8x2`), sur ~28 — **+7 %** du champ
+  chunké. C'est le prix d'une intensité PAR TRAIT dans un chunk qui en mêle des
+  centaines ; une intensité par chunk aurait grainé les voisins.
+- **La persistance de brosse est ADDITIVE** : un enregistrement d'avant la
+  tranche n'a pas de champ `grain`, et son absence est légitime — on retombe sur
+  zéro, qui est l'usine, sans jeter la mémoire de brosse (leçon n°80).
+
+### Réserves dites franchement
+
+1. **LEVÉE — « LE MOTIF NE S'ALIGNE PAS ENTRE LE VIF ET LE MONTÉ » : le moteur
+   était EXACT, c'était la sonde** (leçon n°87). L'autopsie, en trois temps :
+   - **L'oracle a séparé ce que la comparaison confondait.** Le bruit de
+     `grain.ts` recalculé en JS depuis le monde, corrélé à chaque capture : le
+     VIF collait à l'oracle (**−0,9999**) pendant que le monté décrochait
+     (−0,62 au meilleur décalage) — or les deux étaient exacts À L'ÉCRAN, et
+     un seul était déformé par l'instrument.
+   - **Le shader de débogage a donné le chiffre qui accuse.** `fract(vMonde)`
+     rendu en couleur : le « désaccord » est un décalage CONSTANT de
+     **(+4,02, +4,02) px = −(380, 444) mod 64** — l'origine du CADRE
+     d'extraction de la sonde. `extract.pixels` à cadre (fx,fy) re-rend la
+     cible avec une racine translatée, et la reconstruction écran → monde du
+     shader la répercutait. Le **−0,14 « sans pic ±6 px »** de la première
+     passe s'explique au px près : son cadre (470,280) fabriquait un fantôme
+     de (42,40) ≡ (−22,−24) — hors de sa fenêtre de recherche.
+   - **Cadre aligné sur le motif (384,448) : −0,9999.** Vif et monté sont
+     identiques à l'écran ; le « fourmillement au lâcher » écrit dans la
+     première passe était une INTERPRÉTATION de la mesure, pas une
+     observation.
+
+   **Et l'autopsie a payé deux fois** : si la reconstruction dépendait du
+   repère de la passe, alors toute passe pilotée mentait aussi — l'EXPORT
+   (caméra pilotée hors ticker : échelle et position fausses) et les vignettes
+   (cadre de contenu). D'où le changement de conception livré dans cette
+   passe : **l'ancre par chunk** (`uGrainMonde`, affine locale → monde,
+   constante de naissance, rafraîchie au seul site qui déplace un chunk né —
+   le rebasage). Programme GL et groupe d'uniformes de frame partagés, trois
+   flottants par chunk ; le neutre est resté bit-identique dans les trois
+   modes. Reste une limite CONCEPTUELLE assumée, hors tranche : un REBASAGE de
+   l'origine flottante (|centre|·zoom ≥ 1e12) redistribue le champ de grain
+   sous l'encre (le monde entier change de coordonnées, le motif est
+   périodique en monde) — vrai de toute matière procédurale ancrée au monde,
+   quel que soit le repère choisi.
+
+2. **L'HISTOIRE DU MODÈLE D'ALPHA, gardée parce qu'elle explique le diff.** Moduler l'ALPHA d'un ruban qui se RECOUVRE lui-même ne peut pas
+   donner un grain stable : le ruban est une union de quads et de disques (un
+   disque à chaque sub-point, c'est ce qui le rend étanche à tout zoom), et
+   chaque fragment recompose vers l'opaque — `α = 1 − (1 − a)^n`, où `n` est le
+   nombre de recouvrements locaux. Le grain visible dépend donc de la
+   GÉOMÉTRIE, pas de la texture.
+
+   **Mesuré, et sans appel** — moyenne d'alpha sur un aplat, contre ce que la
+   formule prédit :
+
+   | intensité | attendu | mesuré | min | max |
+   |---|---|---|---|---|
+   | 0 | 255,0 | 255,0 | 255 | 255 |
+   | 0,25 | 223,1 | **254,7** | 242 | 255 |
+   | 0,5 | 191,3 | **252,6** | 201 | 255 |
+   | 1 | 127,5 | **230,5** | 42 | 255 |
+
+   Le `min` de 42 à intensité 1 prouve que la modulation est bien APPLIQUÉE par
+   fragment ; la moyenne de 230 prouve qu'elle est ensuite LAVÉE par le
+   recouvrement. Et c'est aussi pourquoi les deux chemins ne s'accordent pas :
+   corrélation vif ↔ monté de **0,03** sur 42 000 pixels, avec des amplitudes
+   voisines (2,85 et 3,23) mais des motifs sans rapport — leurs structures de
+   recouvrement diffèrent (le ruban vif blende sans test de profondeur, le
+   chunk avec). Témoin propre : sans grain, les deux images ont un écart-type
+   de **0,00**.
+
+   **CORRIGÉ dans cette tranche** : l'encre opaque module désormais sa COULEUR
+   vers le papier, alpha plein — tous les fragments d'un même point monde
+   écrivent la même valeur, et le recouvrement devient sans effet. Mesuré
+   après : l'amplitude rejoint la prédiction et les deux chemins l'ont à
+   1,004 près.
+
+3. **LE GRAIN NE S'APPLIQUE QU'À L'ENCRE OPAQUE** (arbitrage de la vague). Sur
+   une brosse translucide — le surligneur — l'intensité est **ignorée**, parce
+   que ramener la couleur vers le papier y ÉCLAIRCIRAIT au lieu d'amincir : un
+   contresens visuel. Le refus est posé en UN point (`brushParams`), donc aucun
+   chemin ne peut y échapper. **QUESTION DE GATE** : veux-tu du grain sur le
+   surligneur un jour ? Si oui, c'est un chantier de composition à part entière
+   (un troisième modèle, à concevoir), pas une ligne.
+4. **Ce qui n'est PAS dans cette vague, et n'y rentrera pas par cette porte** :
+   les grains *Moving*, Shape Source, Dual Brush et le Stamp Color Jitter de
+   Procreate. Ils présupposent tous un **tampon répété le long d'un chemin**, là
+   où notre trait est un ruban continu — c'est le mur n°1 du plan, et c'est un
+   second tessellateur, donc une vague, pas une tranche.
+5. **LEVÉE — la TAILLE du motif est persistée** : meta `grain` du document,
+   clef ADDITIVE (un enregistrement d'avant la tranche n'en a pas et retombe
+   sur 64 px, l'usine), EFFACÉE quand la valeur revient à l'usine (le motif
+   d'extinction des guides et du texte — commit 5060099). L'INTENSITÉ, elle,
+   se persiste avec la brosse depuis la première passe. `?seed=` coupe tout,
+   comme toujours. **Mesuré au banc** (profil jetable, vraie IndexedDB) :
+   128 → clef = 128 sur disque → relue 128 au rechargement ; retour 64 →
+   clef ABSENTE (pas « 64 stocké ») → relue 64 ; meta trafiquée à 99999 →
+   **clampée à 512 au chargement** (la validation mord, le document reste
+   intact) ; sous `?seed=`, un réglage à 256 ne touche pas un octet de la
+   clef. La bascule Galerie et le boot passent par LE MÊME chargeur
+   (`chargerGrainTaille`, jumeau de `chargerGuides` : il valide, il
+   applique, il n'écrit jamais — la boucle d'écriture est fermée par
+   construction, pas par un drapeau).
+
+   **Deux réserves de la persistance, dites franchement** :
+   - **le format `.encre` ne porte PAS la taille du motif** (son manifeste
+     s'arrête à `texte`) : exporter un dessin grainé à 200 px puis le
+     réimporter le ramène à 64 — l'intensité par trait, elle, voyage avec
+     les traits. La lacune est NOMMÉE dans le code à l'endroit exact où le
+     format la comblera (5 sites + validation = un autre diff). QUESTION DE
+     GATE : la taille du motif doit-elle entrer au format `.encre` ?
+   - `markGrain` s'arme même quand le curseur revient à sa valeur de départ
+     (la porte enregistre une INTENTION, pas un delta) — une écriture
+     débouncée de plus, sans conséquence, dite quand même.
+6. **FERMÉE (re-garde) — les tuiles recuisent au REPOS du curseur.** La
+   seconde garde a montré qu'en champ lointain (chunks cachés) le curseur de
+   taille ne faisait plus RIEN à l'écran (leçon n°14). Correctif : pendant le
+   glissement les tuiles restent GELÉES (aucun clignotement — un clear par
+   cran aurait fait flasher le champ lointain en papier), et la recuisson part
+   au REPOS du curseur, branchée sur `reposReglages` du Studio dont elle
+   hérite les quatre sorties (fin de glissement, bouton, fermeture, `blur`).
+   Mémo par VALEUR (`grainTailleDesTuiles`), pas par drapeau (leçon n°49) : un
+   repos sans changement ne coûte qu'une comparaison. **Mesuré (chunké,
+   `farMode` + couverture complète)** : pendant le réglage 64→128, capture
+   IDENTIQUE à l'avant (−0,6587 vs oracle-64, au chiffre près) ; après le
+   repos, −0,92 vs oracle-128 (témoin 64 : −0,11) ; un second repos sans
+   changement rend une capture BIT-IDENTIQUE. Le compromis assumé et écrit :
+   pendant le glissement, le champ lointain garde l'ancienne taille jusqu'au
+   relâché. Note de la garde, versée ici : `__encre.grainOps` n'expose que la
+   moitié VIVANTE (`taille`) — le REPOS n'a pas de porte de banc, et ma mesure
+   l'a atteint par `window.blur` (l'une de ses quatre sorties réelles). Un
+   `grainOps.repos()` rendrait les deux régimes prouvables par la même porte ;
+   à ajouter à la première tranche qui re-touche ce fichier.
+7. **Les répliques de symétrie échantillonnent le grain à la position monde de
+   la SOURCE**, pas à la leur — comportement STRICTEMENT identique à la
+   première passe (les UV vivaient déjà dans la géométrie partagée), donc pas
+   une régression, mais peut-être un défaut à part entière : les huit copies
+   d'un trait grainé portent le même motif. À arbitrer au gate.
+8. Au démarrage d'un glisser de sélection, un shader de grain est alloué PAR
+   trait grainé sélectionné (~1 µs pièce) — l'ancien code allouait au même
+   endroit un canvas + une texture de 256 Ko par trait ; ce n'est plus une
+   classe de coût, c'est dit pour l'honnêteté.

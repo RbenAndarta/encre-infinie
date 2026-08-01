@@ -1,4 +1,5 @@
-import { Buffer, BufferUsage, Geometry, Mesh, Shader } from 'pixi.js'
+import { Buffer, BufferUsage, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js'
+import { grainFrame, grainTexture } from './grain'
 import type { StrokeGeometry } from './tessellate'
 
 /**
@@ -21,6 +22,10 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
   in vec4 aColor;
   in float aDepth;
   in float aBirth;
+  // GRAIN (8.9) : intensité PAR SOMMET, donc par trait — un chunk mêle les
+  // brosses, et une intensité par chunk aurait grainé les voisins d'un trait
+  // grainé. Le canal y reste libre pour un second paramètre de matière.
+  in vec2 aGrain;
   out vec4 vColor;
 
   uniform mat3 uProjectionMatrix;
@@ -28,8 +33,27 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
   uniform vec4 uWorldColorAlpha;
   uniform mat3 uTransformMatrix;
   uniform float uNow;
+  // GRAIN (8.9) : l'affine LOCAL → MONDE de CE chunk — (origine monde x,
+  // origine monde y, 1 / échelle du chunk). Les sommets sont relatifs à
+  // l'origine du chunk (cf. Chunk.append), donc ce passage au monde est une
+  // CONSTANTE du chunk : il ne dépend ni de la caméra, ni de la passe en cours.
+  //
+  // Il l'a dépendu, et c'était le défaut : reconstruire le monde en repassant
+  // par l'ÉCRAN (uWorldTransformMatrix × uTransformMatrix, puis une matrice
+  // écran → monde de la frame) suppose que la passe rendue EST celle de
+  // l'écran. Toute passe à racine translatée mentait — extraction de vignette
+  // ou de planche à cadre non aligné (grain décalé de −(cadre mod motif)), et
+  // export PNG (piloté hors ticker : le grain y prenait le repère de la
+  // dernière frame AFFICHÉE, donc la mauvaise échelle ET la mauvaise position).
+  uniform vec3 uGrainMonde;
+  uniform float uGrainEchelle;
 
   out float vRamp;
+  out float vGrain;
+  // highp DES DEUX CÔTÉS (le fragment est en mediump) : une coordonnée monde
+  // dépasse 65 504 dès qu'on s'éloigne de l'origine flottante, et un fp16 y
+  // écraserait le motif en bandes.
+  out highp vec2 vMonde;
 
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
@@ -40,6 +64,12 @@ const VERTEX_SRC = /* glsl */ `#version 300 es
     // fondu d'apparition (tranche D) : progression 0→1 en ~150 ms —
     // aBirth = 0 pour un trait déjà établi (vRamp ≥ 1 aussitôt)
     vRamp = (uNow - aBirth) * 6.667;
+    vGrain = aGrain.x;
+    // Le sommet en MONDE, puis en motifs. Deux multiplications et une addition
+    // par sommet — aucun produit de matrice, et aucune lecture du repère de la
+    // passe : c'est ce qui rend le grain identique à l'écran, dans une
+    // extraction et dans un fichier exporté.
+    vMonde = (aPosition * uGrainMonde.z + uGrainMonde.xy) * uGrainEchelle;
   }
 `
 
@@ -47,6 +77,14 @@ const FRAGMENT_SRC = /* glsl */ `#version 300 es
   precision mediump float;
   in vec4 vColor;
   in float vRamp;
+  in float vGrain;
+  // highp : cf. la déclaration jumelle du vertex — la précision par défaut de
+  // ce fragment est mediump, et le monde n'y tient pas.
+  in highp vec2 vMonde;
+  uniform sampler2D uGrainTex;
+  // Couleur du PAPIER : c'est vers elle que le grain ramène l'encre. Poussée
+  // une fois par frame avec la taille du motif, depuis le fond du document.
+  uniform vec3 uGrainPapier;
   out vec4 finalColor;
 
   void main() {
@@ -64,28 +102,95 @@ const FRAGMENT_SRC = /* glsl */ `#version 300 es
       ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
       if (vRamp * 16.0 < bayer[p.x + p.y * 4]) discard;
     }
-    finalColor = vColor;
+    /**
+     * LE NEUTRE EST UN COURT-CIRCUIT, jamais un facteur à 1 (leçon n°76,
+     * portée au GPU). Sans intensité, on ne prélève PAS : un texture() posé
+     * inconditionnellement coûterait un accès mémoire par fragment sur tout le
+     * document, y compris pour les 100 % d'utilisateurs qui n'ont pas de
+     * grain — et l'octet de sortie devrait alors se prouver identique au lieu
+     * de l'être par construction.
+     *
+     * (Aucun accent grave dans ce commentaire : il vit DANS un template
+     * literal, et un accent grave y fermerait la chaîne — la SyntaxError de la
+     * leçon n°86, rejouée ici pendant l'écriture de cette tranche.)
+     */
+    if (vGrain > 0.0) {
+      // LA COULEUR VA VERS LE PAPIER, L'ALPHA RESTE PLEIN — et ce n'est pas un
+      // goût. Moduler l'ALPHA d'un ruban qui se recouvre lui-même ne peut pas
+      // tenir : chaque fragment recompose vers l'opaque, et le grain visible
+      // finit par dépendre du nombre de recouvrements, donc de la géométrie.
+      // Mesuré : alpha moyen 230 là où la formule en prédisait 127. En
+      // modulant la couleur, tous les fragments d'un même point monde écrivent
+      // la MÊME valeur et le recouvrement devient sans effet.
+      // Le grain est réservé à l'encre OPAQUE (arbitrage de la tranche), donc
+      // vColor prémultipliée vaut sa couleur droite : le mix est licite tel quel.
+      float g = texture(uGrainTex, vMonde).a;
+      float f = mix(1.0, g, vGrain);
+      finalColor = vec4(mix(uGrainPapier, vColor.rgb, f), vColor.a);
+    } else {
+      finalColor = vColor;
+    }
   }
 `
 
-let sharedShader: Shader | null = null
-function chunkShader(): Shader {
-  if (!sharedShader) {
-    sharedShader = Shader.from({
-      gl: { vertex: VERTEX_SRC, fragment: FRAGMENT_SRC },
-      // Groupe d'uniformes custom, synchronisé par nom à chaque bind (contrat
-      // GlShaderSystem/GlMeshAdaptor — groupes 100/101 réservés au pipe).
-      resources: { chunkAnim: { uNow: { value: 1e9, type: 'f32' } } },
-    })
+/**
+ * UN objet Shader PAR CHUNK, et ce n'est pas un renoncement au shader unique :
+ * le programme GL compilé et le groupe d'uniformes de FRAME sont partagés par
+ * RÉFÉRENCE ; seul le petit groupe du repère (`uGrainMonde`, trois flottants)
+ * est propre à chaque chunk. Le grain a besoin d'une grandeur par chunk, et
+ * Pixi ne lie les uniformes que par le shader du mesh.
+ *
+ * Ce que ça coûte, mesuré au source de Pixi (leçon n°8) : `GlShaderSystem.bind`
+ * mémorise la fonction de synchronisation PAR PROGRAMME (`_shaderSyncFunctions`
+ * indexé par `glProgram._key`) et la génère depuis le PREMIER shader lié — elle
+ * n'adresse ensuite les ressources que par indices de groupe/liaison. Tous nos
+ * shaders doivent donc déclarer EXACTEMENT les mêmes ressources dans le MÊME
+ * ordre : c'est pourquoi il n'existe qu'un seul site de construction, ici. Le
+ * groupe du repère n'est PAS `isStatic` : il se ré-uploade à chaque liaison,
+ * donc aucun site ne peut oublier de le marquer sale (le setter généré compare
+ * d'abord la valeur en cache du programme — deux chunks de même ancre ne font
+ * même pas l'appel GL).
+ */
+/** Le programme et le groupe de FRAME (une écriture par frame pour tous les
+ * chunks) naissent ENSEMBLE, dans un seul objet : deux `let` nullables auraient
+ * laissé au compilateur l'idée qu'un shader peut se construire avec l'un sans
+ * l'autre — et à ce moment-là Pixi jette sur une ressource nulle. */
+let shared: { program: GlProgram; anim: UniformGroup } | null = null
+
+function chunkShader(repere: Float32Array): Shader {
+  if (!shared) {
+    shared = {
+      program: GlProgram.from({ vertex: VERTEX_SRC, fragment: FRAGMENT_SRC }),
+      anim: new UniformGroup({ uNow: { value: 1e9, type: 'f32' } }),
+    }
   }
-  return sharedShader
+  const tex = grainTexture()
+  return new Shader({
+    glProgram: shared.program,
+    // Groupes d'uniformes custom, synchronisés par nom à chaque bind (contrat
+    // GlShaderSystem/GlMeshAdaptor — groupes 100/101 réservés au pipe).
+    // Le SAMPLER suit le contrat lu dans `GlMeshAdaptor` : la source ET son
+    // style, sous deux noms distincts (leçon n°8 — lire le source de Pixi
+    // plutôt que deviner l'API).
+    resources: {
+      chunkAnim: shared.anim,
+      // Le groupe de FRAME du grain (taille du motif, couleur du papier) est
+      // celui de `grain.ts`, PARTAGÉ avec le shader des meshes : une écriture
+      // par frame sert les deux programmes, et la taille du motif ne peut donc
+      // pas dire deux choses selon le chemin de rendu (leçon n°14).
+      grainFrame,
+      chunkRepere: { uGrainMonde: { value: repere, type: 'vec3<f32>' } },
+      uGrainTex: tex.source,
+      uGrainTexSampler: tex.source.style,
+    },
+  })
 }
 
 /** Horloge du fondu d'apparition, en secondes (une écriture par frame,
- * partagée par tous les chunks via le shader unique). */
+ * partagée par tous les chunks via le groupe de frame). */
 export function setChunkClock(seconds: number): void {
-  if (sharedShader) {
-    ;(sharedShader.resources.chunkAnim as { uniforms: { uNow: number } }).uniforms.uNow = seconds
+  if (shared) {
+    ;(shared.anim.uniforms as { uNow: number }).uNow = seconds
   }
 }
 
@@ -116,18 +221,39 @@ export class Chunk {
   private col: Uint32Array
   private dep: Float32Array
   private birth: Float32Array
+  /** GRAIN (8.9) : intensité par sommet, deux octets — `unorm8x2`, le plus
+   * petit format de sommet que WebGPU expose. Sur ~28 octets par sommet
+   * (position 8, couleur 4, profondeur 4, naissance 4, plus ~8 d'indices),
+   * c'est +7 % — le prix d'une intensité PAR TRAIT dans un chunk qui en mêle
+   * des centaines. `.y` reste libre pour un second paramètre de matière. */
+  private grain: Uint8Array
+  /** GRAIN (8.9) : (origine monde x, origine monde y, 1 / échelle) — l'affine
+   * locale → monde du chunk, celle-là même que `ChunkField.convert` inverse
+   * pour ranger les sommets. Uniforme du shader : la MÊME instance est tenue
+   * par le groupe d'uniformes, donc une écriture en place suffit. */
+  private repere: Float32Array
   private idx: Uint32Array
   private posBuf: Buffer
   private colBuf: Buffer
   private depBuf: Buffer
   private birthBuf: Buffer
+  private grainBuf: Buffer
   private idxBuf: Buffer
   usedVerts = 0
   usedIdx = 0
   /** Sommets/indices morts (traits supprimés) — déclenche la compaction. */
   deadIdx = 0
 
-  constructor(vertexCapacity = 1 << 13, indexCapacity = 1 << 14) {
+  /**
+   * `wx`/`wy`/`scale` : l'ancre MONDE du chunk et son échelle — les deux
+   * appelants (`makeEntry` et `openFresh`) les connaissent déjà, ce sont les
+   * champs jumeaux de `ChunkEntry`. AUCUNE valeur par défaut, volontairement :
+   * un chunk sans ancre grainerait au mauvais endroit en silence, et c'est
+   * exactement la classe « champ oublié à un site sur deux » (leçon n°79) —
+   * ici le compilateur la ferme.
+   */
+  constructor(vertexCapacity: number, indexCapacity: number, wx: number, wy: number, scale: number) {
+    this.repere = new Float32Array([wx, wy, 1 / scale])
     this.pos = new Float32Array(vertexCapacity * 2)
     this.col = new Uint32Array(vertexCapacity)
     this.idx = new Uint32Array(indexCapacity)
@@ -149,6 +275,11 @@ export class Chunk {
       data: this.birth,
       usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
     })
+    this.grain = new Uint8Array(vertexCapacity * 2)
+    this.grainBuf = new Buffer({
+      data: this.grain,
+      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+    })
     this.idxBuf = new Buffer({
       data: this.idx,
       usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
@@ -159,13 +290,29 @@ export class Chunk {
         aColor: { buffer: this.colBuf, format: 'unorm8x4' },
         aDepth: { buffer: this.depBuf, format: 'float32' },
         aBirth: { buffer: this.birthBuf, format: 'float32' },
+        aGrain: { buffer: this.grainBuf, format: 'unorm8x2' },
       },
       indexBuffer: this.idxBuf,
     })
-    this.mesh = new Mesh({ geometry, shader: chunkShader() })
+    this.mesh = new Mesh({ geometry, shader: chunkShader(this.repere) })
     // profondeur = ordre de création (leçon n°12/16) : test + écriture
     this.mesh.state.depthTest = true
     this.mesh.state.depthMask = true
+  }
+
+  /**
+   * L'origine flottante a bougé (`ChunkField.shift`) : les SOMMETS restent
+   * valides — ils sont relatifs à l'origine du chunk, qui bouge du même
+   * offset — mais l'ancre monde, elle, change. Sans cette ligne le grain
+   * resterait accroché à l'ancienne origine et sauterait au rebasage.
+   *
+   * Écriture EN PLACE : le groupe d'uniformes tient cette instance de
+   * `Float32Array`, et le groupe se ré-uploade à chaque liaison.
+   */
+  setRepere(wx: number, wy: number, scale: number): void {
+    this.repere[0] = wx
+    this.repere[1] = wy
+    this.repere[2] = 1 / scale
   }
 
   get vertexCapacity(): number {
@@ -187,7 +334,7 @@ export class Chunk {
    * Ajoute un trait tessellé. `positions` du trait sont RELATIVES à l'origine
    * du chunk (l'appelant fait la conversion). Retourne son emplacement.
    */
-  append(geo: StrokeGeometry, packedColor: number, depth: number, birth = 0): ChunkSlot {
+  append(geo: StrokeGeometry, packedColor: number, depth: number, birth = 0, grain = 0): ChunkSlot {
     const vStart = this.usedVerts
     const iStart = this.usedIdx
     const vc = geo.vertexCount
@@ -196,6 +343,10 @@ export class Chunk {
     this.col.fill(packedColor, vStart, vStart + vc)
     this.dep.fill(depth, vStart, vStart + vc)
     this.birth.fill(birth, vStart, vStart + vc)
+    // Un seul canal écrit : l'intensité, quantifiée sur 8 bits (pas de 1/255,
+    // soit très en dessous de ce que l'œil distingue sur une modulation).
+    if (grain > 0) for (let i = 0; i < vc; i++) this.grain[(vStart + i) * 2] = Math.round(grain * 255)
+    else this.grain.fill(0, vStart * 2, (vStart + vc) * 2)
     for (let i = 0; i < ic; i++) {
       this.idx[iStart + i] = geo.indices[i]! + vStart
     }
@@ -206,6 +357,7 @@ export class Chunk {
     this.colBuf.update(this.usedVerts * 4)
     this.depBuf.update(this.usedVerts * 4)
     this.birthBuf.update(this.usedVerts * 4)
+    this.grainBuf.update(this.usedVerts * 2)
     this.idxBuf.update(this.usedIdx * 4)
     this.syncDrawRange()
     return { indexStart: iStart, indexCount: ic, vertexStart: vStart, vertexCount: vc, birth }
@@ -253,9 +405,18 @@ export class Chunk {
     // mesh.destroy() seul DÉTACHE la geometry sans la détruire → les 5
     // buffers GPU resteraient dans le hash du renderer jusqu'au GC Pixi.
     // Avec la recuisson continue, ça s'accumule : destruction explicite.
-    // Buffers PAR-CHUNK, jamais partagés ; le shader partagé n'est pas touché.
+    // Buffers PAR-CHUNK, jamais partagés.
     const geometry = this.mesh.geometry
+    // Le SHADER est désormais par chunk (cf. `chunkShader`) et lui aussi
+    // s'accumule : `mesh.destroy()` se contente de le mettre à null. Son
+    // `BindGroup` a posé un écouteur `change` sur la TEXTURE de grain et sur
+    // son style — deux ressources PARTAGÉES : sans ce `destroy`, chaque chunk
+    // recuit laisserait deux écouteurs de plus sur elles, à vie. Le drapeau
+    // reste à faux : le programme GL, lui, est partagé et doit survivre
+    // (leçon n°6 — jamais `destroy(true)` sur une ressource partagée).
+    const shader = this.mesh.shader
     this.mesh.destroy()
+    shader?.destroy()
     geometry.destroy(true)
   }
 }

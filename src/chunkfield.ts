@@ -182,13 +182,20 @@ export class ChunkField {
 
   private makeEntry(cellKey: string, level: number, cellX: number, cellY: number, vcap: number, icap: number, detail: number, locked = false): ChunkEntry {
     const scale = 2 ** level
+    // GRAIN (8.9), site 1 sur 2 de l'ancre monde d'un chunk (l'autre est
+    // `openFresh`) : le chunk PORTE son affine locale → monde, celle que
+    // `convert` inverse pour ranger les sommets. Une seule dérivation pour
+    // l'entrée et pour l'uniforme — deux calculs du même repère, c'est la
+    // divergence garantie (leçon n°66).
+    const wx = (cellX * CELL) / scale
+    const wy = (cellY * CELL) / scale
     const entry: ChunkEntry = {
-      chunk: new Chunk(vcap, icap),
+      chunk: new Chunk(vcap, icap, wx, wy, scale),
       cellKey,
       locked,
       level,
-      wx: (cellX * CELL) / scale,
-      wy: (cellY * CELL) / scale,
+      wx,
+      wy,
       scale,
       ox: cellX * CELL,
       oy: cellY * CELL,
@@ -323,6 +330,11 @@ export class ChunkField {
       s.erase ? 0 : packColor(s.selTint ?? s.color, s.alpha),
       Chunk.depthFor(s.order),
       fade ? performance.now() / 1000 : 0,
+      // GRAIN (8.9) : troisième grandeur à se lire aux DEUX sites de cuisson,
+      // avec la couleur et la profondeur. Posée dans un seul des deux, elle se
+      // défait au premier changement de zoom — c'est très exactement ce qui est
+      // arrivé à la teinte de sélection (leçon n°66, deux constructeurs).
+      s.erase ? 0 : (s.brush.grain ?? 0),
     )
     // premier append de l'entrée : zIndex de bande posé INCONDITIONNELLEMENT
     // (le cliquet « < » ne s'engage jamais vers la bande négative de la
@@ -613,22 +625,26 @@ export class ChunkField {
     let oy: number
     if (job.cellKey === STREAM) {
       level = ChunkField.levelFor(s.drawZoom)
-      const scale = 2 ** level
-      ox = Math.floor((s.originX * scale) / CELL) * CELL
-      oy = Math.floor((s.originY * scale) / CELL) * CELL
+      const sc = 2 ** level
+      ox = Math.floor((s.originX * sc) / CELL) * CELL
+      oy = Math.floor((s.originY * sc) / CELL) * CELL
     } else {
       const sample = job.snapshot[0]!
       level = sample.level
       ox = sample.ox
       oy = sample.oy
     }
+    // GRAIN (8.9), site 2 sur 2 de l'ancre monde d'un chunk (l'autre est
+    // `makeEntry`) : `ox / scale` est EXACTEMENT le `wx` que la bascule posera
+    // sur l'entrée (cf. stepRebake) — même expression, une seule vérité.
+    const scale = 2 ** level
     return {
-      chunk: new Chunk(vcap, icap),
+      chunk: new Chunk(vcap, icap, ox / scale, oy / scale, scale),
       slots: new Map(),
       firstOrder: Infinity,
       lastOrder: -1,
       level,
-      scale: 2 ** level,
+      scale,
       ox,
       oy,
       locked: job.cellKey === STREAM && s.alphaLocked && !s.erase,
@@ -693,6 +709,8 @@ export class ChunkField {
         s.erase ? 0 : packColor(s.selTint ?? s.color, s.alpha),
         Chunk.depthFor(s.order),
         job.births.get(id) ?? 0,
+        // Le second des deux sites — cf. le commentaire jumeau dans `add`.
+        s.erase ? 0 : (s.brush.grain ?? 0),
       )
       f.slots.set(id, slot)
       if (s.order < f.firstOrder) f.firstOrder = s.order
@@ -719,6 +737,8 @@ export class ChunkField {
         level: f.level,
         wx: f.ox / f.scale,
         wy: f.oy / f.scale,
+        // GRAIN (8.9) : l'ancre monde du chunk a déjà été posée par
+        // `openFresh` avec ces deux mêmes expressions — rien à réécrire ici.
         scale: f.scale,
         ox: f.ox,
         oy: f.oy,
@@ -819,6 +839,11 @@ export class ChunkField {
         e.wy -= dy
         e.ox -= dx * e.scale
         e.oy -= dy * e.scale
+        // GRAIN (8.9) : SEUL site qui déplace un chunk déjà né, donc seul site
+        // qui doit rafraîchir son ancre monde. L'échelle, elle, ne bouge
+        // jamais. Les chunks de COULISSE n'en ont pas besoin : `cancelJob()`
+        // ci-dessus les a détruits avant qu'on arrive ici.
+        e.chunk.setRepere(e.wx, e.wy, e.scale)
         e.bx0 -= dx
         e.bx1 -= dx
         e.by0 -= dy

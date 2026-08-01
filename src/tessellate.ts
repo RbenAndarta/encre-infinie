@@ -82,6 +82,20 @@ export interface BrushOptions {
    * déjà calculé — c'est ici qu'on le remet à l'échelle. Défaut 1.
    */
   radiusScale?: number
+  /**
+   * GRAIN « Texturized » (8.9) : 0 = aucun (le défaut de toutes les brosses),
+   * 1 = l'encre est entièrement modulée par la texture de grain.
+   *
+   * Il vit dans `BrushOptions` — donc sur le trait, donc PERSISTÉ — et non dans
+   * les options de RENDU comme `netCut` ou `detail` : c'est une propriété de la
+   * brosse qui a servi, pas une décision de la frame. Un trait grainé le reste,
+   * même si l'on change de brosse ensuite.
+   *
+   * Le tessellateur ne le lit PAS : la géométrie d'un trait grainé est
+   * exactement celle d'un trait lisse. Le champ voyage ici parce que c'est le
+   * sac que le trait porte déjà jusqu'au chunk, où le shader le consomme.
+   */
+  grain?: number
 }
 
 export interface StrokeGeometry {

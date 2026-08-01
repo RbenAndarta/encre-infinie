@@ -1,4 +1,5 @@
-import { Container, Graphics, MeshSimple, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js'
+import { Container, Graphics, MeshSimple, RenderTexture, Sprite, type Renderer, type Shader, type Texture } from 'pixi.js'
+import { grainMeshEncre, grainMeshRepereEchelle, grainMeshShader } from './grain'
 import type { StrokeRec } from './types'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
@@ -68,6 +69,11 @@ interface ColorBatch {
   posN: number
   idx: Uint32Array
   idxN: number
+  /** GRAIN (8.9) : l'intensité de la brosse dont ce lot est fait. Elle entre
+   * dans la CLEF du lot, parce qu'elle change la texture : sans elle, un trait
+   * grainé et un trait lisse de même couleur atterriraient dans le même mesh et
+   * le second hériterait de la matière du premier. */
+  grain: number
 }
 
 function ensureBatch(b: ColorBatch, quads: number): void {
@@ -417,17 +423,46 @@ export class TileField {
     if (job.renderQueue) {
       const next = job.renderQueue.shift()
       if (next) {
-        const [color, batch] = next
+        const [cle, batch] = next
         if (batch.idxN > 0) {
+          /**
+           * GRAIN dans le champ LOINTAIN (8.9) — troisième et dernier chemin
+           * `MeshSimple`, et le plus important à ne pas oublier : `farMode` se
+           * décide sur la DENSITÉ, pas sur le zoom (`MAX_MOUNTED`), si bien
+           * qu'un document chargé bascule en tuiles à un zoom où le grain est
+           * parfaitement visible. L'omettre y ferait redevenir l'encre lisse
+           * quand la vue bascule — c'est la leçon n°14 (« tout mode de rendu
+           * doit produire la MÊME couleur perçue »), et la n°31 juste à côté.
+           *
+           * Les sommets du lot sont en px de TUILE : le passage au monde est
+           * l'homothétie `local / s + origine`, connue pour toute la tuile. Une
+           * MATRICE par lot, écrite ici, et rien du tout par sommet.
+           */
           const mesh = new MeshSimple({
-            texture: this.textureFor(color),
+            // La clef porte « couleur|grain » quand il y a du grain : on ne
+            // reteinte donc que la partie couleur.
+            texture: this.textureFor(batch.grain > 0 ? cle.slice(0, cle.indexOf('|')) : cle),
             vertices: batch.pos.subarray(0, batch.posN),
             uvs: new Float32Array(batch.posN),
             indices: batch.idx.subarray(0, batch.idxN),
           })
+          let sh: Shader | null = null
+          if (batch.grain > 0) {
+            const sT = 2 ** job.level
+            const wT = TILE_PX / sT
+            sh = grainMeshShader()
+            grainMeshRepereEchelle(sh, 1 / sT, job.tx * wT, job.ty * wT)
+            grainMeshEncre(sh, cle.slice(0, cle.indexOf('|')), batch.grain)
+            ;(mesh as unknown as { shader: Shader | null }).shader = sh
+          }
           mesh.autoUpdate = false
           this.renderer.render({ container: mesh, target: job.texture!, clear: false })
           mesh.destroy()
+          // Le shader meurt AVEC son mesh : son `BindGroup` a posé deux
+          // écouteurs sur la texture de grain PARTAGÉE, et une tuile en cuit un
+          // lot par couleur, à chaque recuisson (cf. `detruireMeshGrain` dans
+          // main.ts, même règle).
+          sh?.destroy()
         }
       }
       if (job.renderQueue.length === 0) this.finishBake(job)
@@ -474,14 +509,17 @@ export class TileField {
     // vers le fond). Gomme pixel : ruban couleur du FOND (approximation à
     // plat du champ lointain — cohérente avec les blends approximés Normal).
     const eff = rec.alpha * layerAlpha
-    const key = rec.erase
+    const couleur = rec.erase
       ? this.bgHex
       : eff < 1
         ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt)
         : rec.color
+    // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
+    const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)
+    const key = grain > 0 ? `${couleur}|${grain}` : couleur
     let batch = job.byColor.get(key)
     if (!batch) {
-      batch = { pos: new Float32Array(1 << 12), posN: 0, idx: new Uint32Array(1 << 12), idxN: 0 }
+      batch = { pos: new Float32Array(1 << 12), posN: 0, idx: new Uint32Array(1 << 12), idxN: 0, grain }
       job.byColor.set(key, batch)
     }
 
