@@ -206,6 +206,20 @@ au fil de l'eau sur la branche) :
   `.popover` (un id bat toute classe). Le flex est désormais conditionné à
   `.ouvert` ; banc rejoué (fermé au chargement, ouverture/fermeture au geste,
   380 px, pastille, touche L). Leçon n°89.
+- 2026-08-01 — pastille de couleur invisible sur encre sombre : la T9 l'avait
+  voulue « sans cerne » ; ton œil a tranché l'arbitrage dans l'autre sens. Le
+  cerne d'avant-T9 revient (`--cerne-vif`, un jeton par thème) en ombre interne,
+  boîte inchangée à 34 px. Prouvé à la coupe pixel : barre 40 → cerne 221 →
+  encre 28.
+- 2026-08-01 — sidebar : icônes décalées de −6 px (svg bloc de 22 px sans
+  centrage flex dans un bouton de 34 — l'idiome `#topbar button` manquait) et
+  bouton réglages INERTE : `toggleStudio` s'ouvrait AVANT d'appeler le registre
+  des panneaux pleins, qui contient aussi sa propre fermeture — le Studio se
+  refermait lui-même dans le même geste (régression 7.4, leçon n°90). Banc :
+  centrage 0,00 sur les cinq boutons, Studio ouvert/fermé/exclusions dans les
+  deux sens. Garde RAS + une dette pré-existante notée : `closeGalerie` répond
+  « fermé » sans fermer pendant une bascule de document (`occupe`) — fenêtre
+  étroite, à reprendre avec la dette du registre.
 
 > ⚠️ **Deux corrections au cadrage ci-dessus**, à lire avant le reste, parce que
 > ce fichier a été écrit AVANT la vague et que la vague l'a démenti sur deux

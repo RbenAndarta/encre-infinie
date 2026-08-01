@@ -699,9 +699,16 @@
       #sidebar button {
         width: 34px;
         height: 34px;
+        padding: 0;
         border-radius: 9px;
         color: var(--icone);
         font-size: 0.9375rem;
+        /* Le même idiome que `#topbar button` : le svg est un bloc de 22 px
+           dans un bouton de 34 — sans centrage flex il se colle au bord
+           gauche (mesuré : −6 px sur les cinq boutons, gate de Reda). */
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
       }
       #sidebar button:hover:not(:disabled) {
         background: var(--surface-survol);

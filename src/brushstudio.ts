@@ -324,15 +324,20 @@ export function closeStudio(): boolean {
 export function toggleStudio(): void {
   if (el === null) return
   if (closeStudio()) return
-  ouvert = true
-  el.classList.add('ouvert')
-  modifyBtn?.classList.add('actif')
   // Les panneaux PLEINS s'excluent : même `z-index`, tous opaques — un
   // aide-mémoire ou une Galerie ouverts derrière le Studio seraient un état
   // ouvert que personne ne voit (règle UX de Reda). Depuis la 7.4 c'est le
   // registre de `panneaux.ts` qui tient la liste, ce qui a supprimé le cycle
-  // d'imports croisés avec `aide.ts`.
+  // d'imports croisés avec `aide.ts`. Et l'ordre est le CONTRAT du registre :
+  // il contient AUSSI `closeStudio`, donc on fait place AVANT de s'ouvrir —
+  // « l'appelant n'est pas encore ouvert, sa propre fermeture est un no-op ».
+  // S'ouvrir d'abord faisait se refermer le Studio dans le même geste,
+  // silencieusement (régression de la 7.4, débusquée par le gate manuel :
+  // l'aide et la Galerie avaient le bon ordre, lui non).
   fermerPanneauxPleins()
+  ouvert = true
+  el.classList.add('ouvert')
+  modifyBtn?.classList.add('actif')
   // Même doctrine pour le QuickMenu (4.10) : celui qui s'ouvre ferme les
   // autres. Le Studio n'a pas de raccourci clavier aujourd'hui — donc tout
   // chemin qui l'ouvre passe par un clic, que le filet du menu intercepte
