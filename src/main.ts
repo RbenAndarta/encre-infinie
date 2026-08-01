@@ -8,6 +8,7 @@ import {
   MeshSimple,
   Rectangle,
   Texture,
+  UPDATE_PRIORITY,
   type Shader,
 } from 'pixi.js'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
@@ -214,6 +215,7 @@ import { TileField } from './tiles'
 import { FOND_USINE, LayerStack, MAX_LAYERS } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
+import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
 import { BLENDS_PDF_CONNUS, ecrirePdf, pdfCercleSelfTest, planifierPdf } from './pdf'
 import type {
@@ -861,7 +863,27 @@ let poseDeLienEnAttente = false
  */
 let regionExport: { x0: number; y0: number; x1: number; y1: number } | null = null
 
+/**
+ * REJEU VIDÉO (T8) — l'objet est construit tout en bas, avec le panneau qui le
+ * lance ; sa LIAISON est déclarée ici, en tête de module, parce que trois
+ * lecteurs la lisent depuis des endroits que rien n'ordonne : le filet
+ * `resize` juste en dessous, le ticker, et le filet clavier. Une liaison lue
+ * avant sa ligne d'initialisation est une TDZ que le typecheck ne voit PAS
+ * (leçon n°11, trois récidives) — et la règle du protocole est de ne pas
+ * arbitrer au cas par cas : en tête de module, la question ne se pose plus.
+ * `null` tant que l'installation n'a pas eu lieu, et chaque lecteur le teste.
+ */
+let rejeu: Rejeu | null = null
+
 window.addEventListener('resize', () => {
+  /**
+   * REJEU (T8) : la fenêtre change de taille pendant l'enregistrement → on SORT
+   * de l'état avant d'appliquer la nouvelle taille. Le rejeu a mémorisé le
+   * viewport d'AVANT pour le rendre à la fin ; le laisser courir rendrait un
+   * viewport qui n'existe plus, c'est-à-dire une vue fausse après coup. Sans
+   * objet — un test de booléen — quand aucun rejeu ne tourne.
+   */
+  rejeu?.interrompre('La fenêtre a changé de taille : rejeu annulé, rien n’a été enregistré.')
   camera.setViewport(window.innerWidth, window.innerHeight)
   // Le SEUL changement d'état qui périme un cadrage sans écrire de cible
   // différente : la fenêtre a changé de taille, donc la pose d'arrivée du
@@ -12455,6 +12477,32 @@ app.ticker.add(() => {
    * partout, sans recuire une tuile ni refabriquer une texture.
    */
   setGrainFrame(1 / grainTaille, grainPapierRvb())
+  /**
+   * REJEU VIDÉO (T8) — MODE MODAL : tout ce qui suit est SUSPENDU, et chacune
+   * des trois raisons est une correction, pas une économie.
+   *
+   *  1. **Le montage** (`refreshVisible` + `processMountQueue`) remplirait le
+   *     champ NEUF d'un seul coup — `field.has()` y est faux pour tous les
+   *     traits, donc la première requête de visibilité les mettrait tous en
+   *     file. Il n'y aurait plus de reconstruction à filmer.
+   *  2. **Le rebasage d'origine flottante** (`rebaseIfNeeded` → `stack.shift`)
+   *     ne décalerait que les champs EN PLACE, c'est-à-dire ceux du rejeu : les
+   *     champs de travail mis de côté reviendraient décalés de `dx, dy`, soit
+   *     très loin. Le rejeu épingle la caméra sur l'encre, donc le cas ne peut
+   *     pas se produire — mais il ne peut pas se produire parce que la boucle
+   *     ne tourne pas, et c'est écrit ici plutôt que supposé.
+   *  3. **Les vignettes** feraient affirmer à la Galerie et au panneau de
+   *     calques un état de rendu à moitié reconstruit (leçons n°43/48) : un
+   *     document plein se photographierait vide.
+   *
+   * Ce que le rejeu paie à la place — un palier de traits, un layout, une
+   * composition — est dans `rejeu.pas()`. Le budget de 8,33 ms n'a pas cours
+   * ici : personne ne dessine, et c'est la définition du mode.
+   */
+  if (rejeu !== null && rejeu.actif()) {
+    rejeu.pas()
+    return
+  }
   // `camera.update` porte aussi l'inertie du pan (4.11). `erasing`/`xforming`
   // sont absents de cette liste SANS ouvrir de trou : la glisse est morte avant
   // d'y arriver — tout geste commence par un posé, et le tueur en phase de
@@ -13148,6 +13196,81 @@ const exporteur = panneauExport.exporteur
 /** Recalcule le devis du panneau depuis l'EXTÉRIEUR : une région validée ou une
  * sélection faite changent le cadre sans que le panneau ait rien vu passer. */
 const majLectureExport = panneauExport.majLecture
+
+// ————————————— REJEU VIDÉO (vague 10, T8) —————————————
+
+/**
+ * UN TRAIT DU DOCUMENT ENTRE DANS LE CHAMP DE REJEU. Jumeau volontairement
+ * étroit de `mountStroke` : ni file, ni fondu, ni mesh individuel, ni
+ * `noteInk`, ni `stack.touch`.
+ *
+ *  - **pas de fondu** : le fondu d'apparition court sur des millisecondes
+ *    RÉELLES (leçon n°47/41) ; un trait posé à l'image *n* serait encore
+ *    translucide à l'image *n+1*, et la dernière image de la vidéo montrerait
+ *    une poignée de traits à moitié nés. Un trait rejoué APPARAÎT, il n'émerge
+ *    pas.
+ *  - **pas de `noteInk` ni de `touch`** : le compteur d'encre et les vignettes
+ *    sont des vérités du DOCUMENT (leçons n°43/48), et le rejeu ne le touche
+ *    pas. Les incrémenter ferait mentir la Galerie sur un document qui n'a pas
+ *    bougé d'un trait.
+ *  - **`detail` du trait** (`tessOptionsFor`), exactement comme les trois autres
+ *    sites qui appellent `field.add` : relatif au `drawZoom` DU TRAIT, jamais à
+ *    l'échelle de la cellule (leçon n°50).
+ *
+ * Les traits à épaisseur verrouillée ne passent pas ici : ils ne vivent pas
+ * dans un champ, et leur mesh individuel est éteint le temps du rejeu. Le
+ * panneau COMPTE cette absence avant le clic plutôt que de la taire.
+ */
+function rejeuMonter(s: StrokeRec): void {
+  if (s.thicknessLocked) return
+  const opts = tessOptionsFor(s)
+  const geo = tessellateStroke(s.points, opts)
+  if (geo.indexCount === 0) return
+  stack.fieldFor(s.layerId).add(s, geo, opts.detail ?? 1, false)
+}
+
+rejeu = installRejeu({
+  camera,
+  stack,
+  canvas: app.canvas,
+  /** LA CHRONOLOGIE, prise sur le DOCUMENT et sur rien d'autre (leçon n°48) :
+   * `strokes[]` est indexé par `id`, et `id` EST l'ordre de création. Les
+   * effacés en sont exclus — un trait supprimé n'apparaît jamais, c'est la
+   * divergence n°3 du contrat, écrite dans le panneau. */
+  chronologie: () => strokes.filter((s) => !s.deleted),
+  etendue: bboxEncreVisible,
+  moteurChunke: () => useChunks,
+  gesteActif: gestureActive,
+  surcouches: surcouchesVisibles,
+  teinteSelection: teinteSelectionCapture,
+  /** RESTITUÉ À `true` sans mémo, et ce n'est pas une supposition : cette ligne
+   * est le SEUL écrivain de `tiles.layer.visible` du programme (le champ
+   * lointain s'éteint autrement — `setFarHidden` sur les chunks, l'alpha des
+   * tuiles). Sa valeur de repos est donc connue. */
+  tuiles: (v) => {
+    tiles.layer.visible = v
+  },
+  monter: rejeuMonter,
+  repeindre: repeindreApresCapture,
+  toast,
+})
+
+/**
+ * LA CAPTURE D'IMAGE, en `UTILITY` — c'est-à-dire APRÈS le rendu de Pixi, qui
+ * tourne en `LOW`. `requestFrame()` prélève le canvas TEL QU'IL EST : appelé
+ * dans le ticker ordinaire (priorité normale), il prélèverait l'image de la
+ * frame PRÉCÉDENTE, et toute la vidéo serait décalée d'une image — un défaut
+ * qu'aucune sonde de compte ne verrait.
+ *
+ * Coût hors rejeu : une comparaison de pointeur et un test de booléen.
+ */
+app.ticker.add(
+  () => {
+    if (rejeu !== null) rejeu.capturerImage()
+  },
+  undefined,
+  UPDATE_PRIORITY.UTILITY,
+)
 
 // ——————— FORMAT NATIF .encre (vague 7, T2 écriture / T3 lecture) ———————
 
@@ -15103,6 +15226,25 @@ function sensCrochet(e: KeyboardEvent): -1 | 0 | 1 {
 }
 
 window.addEventListener('keydown', (e) => {
+  /**
+   * REJEU (T8) — L'ENTRÉE EST GELÉE, et le clavier est la moitié qu'un voile ne
+   * couvre pas : il n'a pas de cible, il va toujours à la fenêtre. Tout est donc
+   * écarté ici, EN TÊTE (avant même les crochets, qui s'exécutent avant tous les
+   * filtres) — Suppr, ⌘Z, un changement d'outil ou une bascule de calque
+   * pendant l'enregistrement changeraient l'image en cours de film et, pour
+   * certains, le document lui-même.
+   *
+   * Échap reste, et c'est la SORTIE (règle UX de Reda : jamais d'état sans
+   * sortie). Elle appelle le même `interrompre` que le bouton du bandeau — deux
+   * chemins, un seul mécanisme.
+   */
+  if (rejeu !== null && rejeu.actif()) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      rejeu.interrompre()
+    }
+    return
+  }
   // ——— `[` / `]` : paliers de taille (⌘ 1 %, seul 5 %, ⇧ 10 %) et d'opacité
   // (⇧⌘ 5 %). EN TÊTE du gestionnaire : ces paliers se distinguent justement
   // par leurs modificateurs, que le filtre `if (metaKey || ...) return`
@@ -16293,6 +16435,24 @@ window.addEventListener('keyup', (e) => {
   exportSabotage: (on: boolean) => {
     exporteur.sabotageDrain = on
   },
+  /**
+   * REJEU VIDÉO (vague 10, T8) à la demande — le MÊME chemin que le bouton.
+   * `telecharger: false` rejoue et encode sans rien écrire sur le disque ; le
+   * bilan (octets du WebM compris) se lit ensuite dans `rejeuBilan()`.
+   */
+  rejouer: (dureeS = 3, telecharger = false) => rejeu?.demarrer({ dureeS, telecharger }) ?? null,
+  /** L'état EN COURS : avancement, images poussées. Deux lectures croissantes
+   * prouvent que la progression progresse — un pourcentage figé ne dirait pas
+   * si le rejeu travaille ou s'il est mort. */
+  rejeuProgres: () => rejeu?.progres() ?? null,
+  /** Le bilan du dernier rejeu CLOS : images, ms, retard, écart max entre deux
+   * images (« le fil respire »), octets du fichier, annulation. */
+  rejeuBilan: () => rejeu?.dernier ?? null,
+  rejeuAnnuler: () => rejeu?.interrompre(),
+  /** CONTRE-PREUVE de l'encodeur (leçon n°75, temps 1) : force le chemin
+   * « ce navigateur ne sait pas encoder le WebM ». Sans l'avoir vu refuser, le
+   * refus n'est qu'une branche non exécutée. Hors production. */
+  rejeuSabotage: (on: boolean) => rejeuSabotageEncodeur(on),
   /**
    * FORMAT NATIF (vague 7, T2/T3) — le MÊME chemin que les deux boutons, jamais
    * un second : un banc qui écrirait le fichier en direct prouverait quelque

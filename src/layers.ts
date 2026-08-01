@@ -295,6 +295,18 @@ const PAPER_RGBA: [number, number, number, number] = [0xf7 / 255, 0xf5 / 255, 0x
  */
 export const FOND_USINE: { color: string; visible: boolean } = { color: '#f7f5f0', visible: true }
 
+/**
+ * Mémo du troc de champs du REJEU (T8). Opaque à l'appelant — il le reçoit de
+ * `rejeuDebut` et le rend à `rejeuFin`, sans jamais avoir à le lire : la scène
+ * qu'il désigne est privée à ce module, et c'est très bien ainsi.
+ */
+export type RejeuMemo = Array<{
+  sc: LayerScene
+  /** Le champ DE TRAVAIL, mis de côté intact le temps du rejeu. */
+  champ: ChunkField
+  meshesVisible: boolean
+}>
+
 interface LayerScene {
   rec: LayerRec
   /** [chunks.layer, meshes, (liveMesh si actif)] — rendu direct ou en RT. */
@@ -1179,6 +1191,59 @@ export class LayerStack {
 
   meshHostFor(layerId: number): Container {
     return (this.byId.get(layerId) ?? this.scenes[0]!).meshes
+  }
+
+  /**
+   * REJEU VIDÉO (vague 10, T8) — chaque calque troque son champ de chunks
+   * contre un champ VIDE, et rend le mémo qui les remet.
+   *
+   * C'est un TROC, pas un vidage, et c'est toute la propriété qui rend le rejeu
+   * sûr : les champs de travail ne sont ni parcourus, ni vidés, ni recuits — ils
+   * sont mis de côté intacts, donc le retour est bit-exact et gratuit, quoi qu'il
+   * arrive au rejeu (fin normale, Échap, exception). Reconstruire le document
+   * dans les vrais champs aurait coûté deux O(N) et laissé, en cas d'abandon, un
+   * état de rendu que rien ne saurait prouver identique à celui d'avant.
+   *
+   * Le champ neuf prend la PLACE EXACTE de l'ancien dans les enfants du root
+   * (`getChildIndex`) : l'aperçu de gomme pixel s'insère AVANT lui et le ruban
+   * vif APRÈS — un `addChild` naïf aurait fait passer les chunks par-dessus la
+   * bande d'effacement, c'est-à-dire changé l'ordre de rendu du calque.
+   *
+   * Les meshes INDIVIDUELS (traits à épaisseur verrouillée, aperçus de découpe
+   * en attente) sont éteints le temps du rejeu : ils ne vivent pas dans un champ
+   * et se montreraient donc d'emblée, entiers, dès la première image. Leur
+   * absence est une divergence NOMMÉE dans le panneau, pas un oubli.
+   */
+  rejeuDebut(): RejeuMemo {
+    const memo: RejeuMemo = this.scenes.map((sc) => ({
+      sc,
+      champ: sc.chunks,
+      meshesVisible: sc.meshes.visible,
+    }))
+    for (const e of memo) {
+      const neuf = new ChunkField(this.strokes, this.tessellate)
+      const i = e.sc.root.getChildIndex(e.champ.layer)
+      e.sc.root.removeChild(e.champ.layer)
+      e.sc.root.addChildAt(neuf.layer, i)
+      e.sc.chunks = neuf
+      e.sc.meshes.visible = false
+    }
+    return memo
+  }
+
+  /** Fin du rejeu : les champs de travail reprennent leur place, le champ de
+   * rejeu rend ses ressources GPU (`destroy` — un `removeChild` seul laisserait
+   * les geometries et leurs buffers derrière lui). */
+  rejeuFin(memo: RejeuMemo): void {
+    for (const e of memo) {
+      const rejeu = e.sc.chunks
+      const i = e.sc.root.getChildIndex(rejeu.layer)
+      e.sc.root.removeChild(rejeu.layer)
+      rejeu.destroy()
+      e.sc.root.addChildAt(e.champ.layer, i)
+      e.sc.chunks = e.champ
+      e.sc.meshes.visible = e.meshesVisible
+    }
   }
 
   /** Calque de repli (bas de pile) pour un trait orphelin. */

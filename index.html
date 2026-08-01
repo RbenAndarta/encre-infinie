@@ -1422,6 +1422,58 @@
       #pastille-rot:hover {
         background: var(--surface-haute);
       }
+      /* REJEU VIDÉO (vague 10, T8) — le mode MODAL, ses deux pièces.
+
+         LE VOILE est TRANSPARENT et c'est délibéré : il ne cache rien, il
+         GÈLE. Le canvas n'étant pas son ancêtre, aucun `pointerdown` de dessin
+         ne l'atteint plus, et la molette de `nav.ts` sort d'elle-même sur son
+         test `e.target !== surface`. Assombrir l'écran aurait teinté ce qu'on
+         est justement en train de regarder — et de filmer.
+
+         LE BANDEAU est l'indicateur ET la sortie (règle UX de Reda) : il dit le
+         pourcentage et porte le bouton d'annulation. Au-DESSUS du voile, sinon
+         c'est le voile qui mangerait le clic de sa propre sortie. Ni l'un ni
+         l'autre n'entre dans la vidéo : `captureStream` filme le canvas, pas la
+         page. */
+      #rejeu-voile {
+        position: fixed;
+        inset: 0;
+        display: none;
+        z-index: 70;
+        background: transparent;
+        touch-action: none;
+        cursor: progress;
+      }
+      #rejeu-bandeau {
+        position: fixed;
+        top: 56px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        gap: 12px;
+        z-index: 71;
+        padding: 8px 10px 8px 14px;
+        border-radius: 10px;
+        background: var(--charbon);
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--bord);
+        color: var(--texte);
+        font: 0.75rem -apple-system, sans-serif;
+      }
+      #rejeu-bandeau button {
+        border: 1px solid var(--bord);
+        background: var(--surface-haute);
+        color: var(--texte);
+        border-radius: 7px;
+        padding: 4px 10px;
+        font: 600 0.6875rem -apple-system, sans-serif;
+        cursor: pointer;
+      }
+      #rejeu-bandeau button:hover {
+        background: var(--accent);
+        color: var(--sur-accent);
+      }
       #calques .rangées {
         display: flex;
         flex-direction: column;
@@ -3132,7 +3184,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #rejeu-voile, #rejeu-bandeau) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -3498,6 +3550,29 @@
           « Tout le dessin » cadre la boîte de ton encre — l'image commence et finit
           sur le trait, sans marge. Fond décoché = PNG transparent ; le damier n'est
           jamais exporté. JPEG ne connaît pas la transparence : le fond y est imposé.
+        </p>
+        <!-- REJEU VIDÉO (vague 10, T8). Sous l'image parce que c'en est une
+             variété — un export —, et le libellé DIT ce qu'il produit : pas un
+             time-lapse du passé (nous n'enregistrons rien pendant que la main
+             dessine, ce serait le chemin pointeur→pixel), mais la
+             RECONSTRUCTION de la construction, rejouée depuis le document. -->
+        <hr class="exp-sep" />
+        <div class="pop-titre">Rejeu vidéo</div>
+        <label class="sel-rgl">
+          <span>Durée visée</span>
+          <select id="rej-duree"></select>
+        </label>
+        <p class="sel-rgl-note" id="rej-lecture" style="white-space: pre-line"></p>
+        <button id="rej-go" class="pop-action" title="Reconstruit le dessin trait par trait et enregistre un .webm">
+          Rejouer et enregistrer (.webm)
+        </button>
+        <p class="sel-rgl-note">
+          Le rejeu <b>reconstruit</b> ton dessin dans l'ordre où il a été fait —
+          il ne rejoue pas le passé, il le rebâtit. Un trait déplacé apparaît
+          <b>déjà à sa place finale</b>, un trait recoloré de sa couleur finale,
+          un trait supprimé <b>jamais</b>, et les réglages de calque sont à leur
+          état d'aujourd'hui. L'écran est <b>gelé</b> pendant l'enregistrement
+          (Échap l'annule) et rien n'est modifié : le document est rendu au bit.
         </p>
         <!-- FORMAT NATIF (vague 7, T2/T3). Séparé de l'image : une image se
              REGARDE, un .encre se ROUVRE. Le dépôt de fichier se fait sur CE
@@ -4100,6 +4175,18 @@
          message d'encre ne doit pas couper la lecture en cours ; `atomic` pour
          que le message soit lu ENTIER et non par le fragment qui a changé. -->
     <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    <!-- REJEU VIDÉO (vague 10, T8) : le mode MODAL. Le voile GÈLE l'entrée (il
+         intercepte les gestes sans rien cacher) et le bandeau porte les deux
+         choses qu'un état global doit à celui qui le subit — dire où il en est,
+         et offrir d'en sortir. Écrit en dur ici comme tout le reste du chrome :
+         zéro construction, rien à payer tant qu'aucun rejeu ne tourne. -->
+    <div id="rejeu-voile"></div>
+    <div id="rejeu-bandeau" role="status" aria-live="polite">
+      <span id="rejeu-texte"></span>
+      <button id="rejeu-stop" title="Arrêter le rejeu — aucun fichier ne sera écrit (Échap)">
+        Annuler
+      </button>
+    </div>
     <!-- Loupe de pipette (vague 5, T10) : cercle SCINDÉ — la couleur visée en
          haut, la couleur courante en bas (handbook § Color, réticule scindé).
          Purement décorative : `pointer-events: none`, elle ne peut intercepter
