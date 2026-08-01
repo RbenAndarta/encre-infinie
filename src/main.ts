@@ -265,6 +265,7 @@ import {
 import { installAide, toggleAide } from './aide'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
+import { fxLibelle, fxNeutre } from './fx'
 import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './region'
 /** ⚠️ `ajust*` = le MENU AJUSTEMENTS (vague 9) ; `*Ajustement` juste en dessous
  * = le cadrage de l'IMAGE DE RÉFÉRENCE (7.9). Deux sujets sans rapport dont les
@@ -3755,8 +3756,8 @@ const history = new History({
    * serait payer plusieurs secondes de cuisson pour rien. Le mur n°2 du plan,
    * dans sa conséquence la moins visible.
    */
-  layerFx: (id, passe, v) => {
-    if (passe === 'flou') stack.setFlou(id, v)
+  layerFx: (id, passe, r) => {
+    stack.setFx(id, passe, r)
     camera.dirty = true
     persist.markLayers(stack.layers())
     // Pas de `panelRef?.refresh()` ici, contrairement à `layerOpacity` juste
@@ -11767,14 +11768,25 @@ const layerOps: LayerPanelHooks = {
    * un refus muet est indiscernable d'un bug, leçon n°69).
    */
   onFxClear: (id) => {
-    if (refuseCalqueVerrouille(id, 'retirer son flou')) return
-    const from = stack.flouEngage(id)
-    if (from <= 0) return
-    stack.setFlou(id, 0)
-    history.push({ type: 'layer-fx', layerId: id, passe: 'flou', from, to: 0 })
+    if (refuseCalqueVerrouille(id, 'retirer ses effets')) return
+    const actifs = stack.fxActifs(id)
+    if (actifs.length === 0) return
+    // TOUTES les passes du calque, en UN pas d'annulation : la pastille dit
+    // « les effets de ce calque », pas « le premier de la liste ». Un retrait
+    // partiel laisserait un effet derrière une pastille qu'on vient d'éteindre.
+    const quoi = stack.fxDescription(id)
+    const ops: HistoryOp[] = actifs.map((a) => ({
+      type: 'layer-fx' as const,
+      layerId: id,
+      passe: a.passe,
+      from: stack.fxEngage(id, a.passe),
+      to: null,
+    }))
+    for (const a of actifs) stack.setFx(id, a.passe, null)
+    history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
     persist.markLayers(stack.layers())
     camera.dirty = true
-    toast('Flou retiré — ⌘Z le remet')
+    toast(`Effets retirés (${quoi}) — ⌘Z les remet`)
   },
   onToggleVisible: (id) => {
     const rec = stack.layers().find((l) => l.id === id)
@@ -11892,14 +11904,11 @@ const layerOps: LayerPanelHooks = {
      * `flouEngage` et non `flouOf` : ce qui compte est ce que le DOCUMENT porte
      * (leçon n°48), pas ce qu'un aperçu en cours montre à l'écran.
      */
-    const flouSrc = stack.flouEngage(id)
-    const flouDst = stack.flouEngage(below.id)
-    if (flouSrc !== flouDst) {
-      const dit = (r: number): string => (r > 0 ? `un flou de ${Math.round(r)} u` : 'aucun flou')
+    if (stack.fxSignature(id) !== stack.fxSignature(below.id)) {
       const dessus = stack.layers()[idx]!
       toast(
-        `Fusion impossible : « ${dessus.name} » a ${dit(flouSrc)} et « ${below.name} » ${dit(flouDst)} — ` +
-          'fusionner changerait le dessin. Retire le flou de l’un des deux, ou donne-leur le même.',
+        `Fusion impossible : « ${dessus.name} » porte ${stack.fxDescription(id)} et « ${below.name} » ` +
+          `${stack.fxDescription(below.id)} — fusionner changerait le dessin. Donne-leur les mêmes effets, ou retire-les.`,
       )
       return
     }
@@ -12689,7 +12698,7 @@ app.ticker.add(() => {
   // Composition des calques (≥ 2 calques uniquement — sinon chemin direct) :
   // en toute fin de ticker, contenu à jour, avant le rendu de la scène.
   const t6 = performance.now()
-  stack.compose(camera.zoom)
+  stack.compose(camera)
   const t7 = performance.now()
   if (t7 - t6 > perf.compose) perf.compose = t7 - t6
   // vignettes du panneau : une au plus, throttlée, JAMAIS pendant un geste
@@ -12987,7 +12996,7 @@ function repeindreApresCapture(): void {
   layoutPreview()
   if (useChunks) stack.layout(camera)
   stack.setFarHidden(farMode && tiles.coverageComplete)
-  stack.compose(camera.zoom)
+  stack.compose(camera)
   app.render()
 }
 
@@ -13979,11 +13988,10 @@ installAjust({
    * l'effet ».
    */
   fxLire: (layerId, passe): Record<string, number> => {
-    // Une passe inconnue rend un réglage VIDE plutôt que d'inventer une valeur :
-    // la coquille ouvrira alors sur des canaux à zéro, ce qui est le seul état
-    // honnête quand personne ne sait ce que ce calque porte.
-    if (passe !== 'flou') return {}
-    return { rayon: stack.flouEngage(layerId) }
+    // Une passe que le calque ne porte pas rend un réglage VIDE : la coquille
+    // ouvrira sur des canaux à zéro, ce qui est le seul état honnête. Aucun
+    // `if (passe === …)` ici depuis la T6 — la carte répond pour toutes.
+    return { ...(stack.fxEngage(layerId, passe) ?? {}) }
   },
   /**
    * `fxApercu` : le réglage TRANSITOIRE. Il n'écrit ni sur le disque, ni dans
@@ -13997,28 +14005,38 @@ installAjust({
    * glissement, là où la voie V repeint jusqu'à 100 000 traits.
    */
   fxApercu: (layerId, passe, r) => {
-    if (passe === 'flou') stack.setFlouApercu(layerId, r === null ? null : (r.rayon ?? 0))
+    stack.setFxApercu(layerId, passe, r)
     camera.dirty = true
   },
   /** `fxEngager` : le réglage devient celui du calque, avec son pas
    * d'annulation et sa ligne sur le disque. */
   fxEngager: (c, passe, r) => {
-    if (passe !== 'flou') return
-    // `flouEngage` et NON `flouOf` : l'aperçu est encore posé à cet instant (la
+    // `fxEngage` et NON `fxOf` : l'aperçu est encore posé à cet instant (la
     // coquille ne le lève qu'après l'engagement, pour qu'aucune frame ne montre
-    // le calque net entre les deux). Lire la valeur d'aperçu ici pousserait dans
+    // le calque nu entre les deux). Lire la valeur d'aperçu ici pousserait dans
     // l'historique un point quelconque du glissement au lieu de l'état d'avant
     // le mode, et ⌘Z ne rendrait plus rien de reconnaissable.
-    const from = stack.flouEngage(c.layerId)
-    const to = r.rayon ?? 0
-    stack.setFlou(c.layerId, to)
+    /**
+     * ⚠️ INVARIANT : **jamais de mutation EN PLACE d'un `Record` de passe —
+     * l'historique l'aliase.** `from` est la référence VIVANTE que portait le
+     * calque, et le pas d'annulation la garde telle quelle. C'est sûr parce que
+     * `setFx` et `setFxApercu` REMPLACENT toujours l'objet (ils en copient un
+     * neuf) au lieu d'écrire dans ses champs. Le jour où un site écrirait
+     * `rec.fx.flou.rayon = …`, il réécrirait le passé : ⌘Z rendrait la valeur
+     * d'après. Le repérer par le symptôme serait très cher — d'où cette phrase
+     * au point de capture.
+     */
+    const from = stack.fxEngage(c.layerId, passe)
+    const neutre = fxNeutre(passe, r)
+    const to = neutre ? null : { ...r }
+    stack.setFx(c.layerId, passe, to)
     history.push({ type: 'layer-fx', layerId: c.layerId, passe, from, to })
     persist.markLayers(stack.layers())
     camera.dirty = true
     toast(
-      to > 0
-        ? `Flou ${Math.round(to)} u posé sur « ${c.nom} » — il vit avec le calque, ⌘Z le retire`
-        : `Flou retiré de « ${c.nom} » — ⌘Z le remet`,
+      to !== null
+        ? `${fxLibelle(passe, to)} posé sur « ${c.nom} » — il vit avec le calque, ⌘Z le retire`
+        : `Effet retiré de « ${c.nom} » — ⌘Z le remet`,
     )
   },
   /**
@@ -15509,6 +15527,21 @@ window.addEventListener('keyup', (e) => {
    * coût par frame se lit dans `__encre.perf().compose` et dans `tickMs`.
    */
   fx: () => stack.fxEtat(),
+  /**
+   * LE DOCUMENT SEUL — quels calques portent quels effets, et rien d'autre.
+   *
+   * `fx()` mêle trois natures : l'état du DOCUMENT (`calques`), un état
+   * TRANSITOIRE (`apercu`) et une MESURE D'INSTRUMENT (`derniere`, dont le
+   * `ms` est un chronomètre — il ne rend jamais deux fois le même nombre).
+   * Comparer `fx()` à `fx()` pour prouver qu'un document n'a pas bougé produit
+   * donc des rouges qui ne disent rien du code : c'est arrivé TROIS fois dans
+   * cette vague, et à chaque fois la sonde avait tort.
+   *
+   * D'où la séparation, et la règle qui va avec :
+   *   — égalité de DOCUMENT (avant/après, undo/redo, rechargement) → `fxDoc()` ;
+   *   — coût, aperçu en cours, profondeur de pyramide → `fx()`.
+   */
+  fxDoc: () => stack.fxEtat().calques,
   ajustOuvrir: (effet: AjustEffet = 'hsb') => {
     ouvrirAjust(effet)
     return ajustEtat()

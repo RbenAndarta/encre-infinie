@@ -627,11 +627,15 @@ export function installLayerPanel(
      * annonce sa valeur, et elle EST sa propre sortie.
      */
     let fxChip: HTMLButtonElement | null = null
-    if ((rec.flou ?? 0) > 0) {
+    const fxActifs = stack.fxActifs(rec.id)
+    if (fxActifs.length > 0) {
       fxChip = document.createElement('button')
       fxChip.className = 'mini-alock'
-      fxChip.textContent = '≈'
-      fxChip.title = `Flou gaussien ${Math.round(rec.flou!)} u — effet RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour le retirer)`
+      // Le COMPTE quand il y en a plusieurs : une pastille muette sur le nombre
+      // laisserait croire qu'un seul effet est posé, et le clic (qui les retire
+      // TOUS) surprendrait. L'indicateur dit ce que sa sortie fait.
+      fxChip.textContent = fxActifs.length > 1 ? `≈${fxActifs.length}` : '≈'
+      fxChip.title = `${stack.fxDescription(rec.id)} — effet${fxActifs.length > 1 ? 's' : ''} RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour ${fxActifs.length > 1 ? 'les' : 'le'} retirer)`
       fxChip.addEventListener('pointerdown', (e) => {
         e.stopPropagation()
         e.preventDefault()

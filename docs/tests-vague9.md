@@ -1320,6 +1320,24 @@ par frame se lit dans `__encre.perf().compose` et dans `tickMs`.
   résolution du renderer puis ré-échantillonne, comme il le fait déjà pour tout
   le composite. Pré-existant, hérité, non aggravé — mais un flou est plus
   sensible qu'un aplat.
+- **Les bancs des tranches suivantes comparent `__encre.fxDoc()`, pas
+  `__encre.fx()`.** `fx()` mêle trois natures — l'état du DOCUMENT
+  (`calques`), un état TRANSITOIRE (`apercu`) et une MESURE D'INSTRUMENT
+  (`derniere`, dont le `ms` est un chronomètre). Exiger l'égalité de `fx()`
+  entre deux instants revient à exiger qu'un chronomètre rende deux fois le
+  même temps : **trois faux rouges de cette vague sont venus de là**, et à
+  chaque fois la sonde avait tort, pas le code. `fxDoc()` ne rend QUE les
+  calques et leurs effets. Règle : **égalité de document → `fxDoc()` ; coût,
+  aperçu en cours, profondeur de pyramide → `fx()`.**
+- **L'avertissement d'export teste la PRÉSENCE d'une netteté, pas sa
+  non-neutralité** : il lit `fxEngage(…, 'sharpen') !== null` là où
+  `fxSignature` et `fxDescription` passent, eux, par `fxNeutre`. C'est juste
+  aujourd'hui parce que `setFx` SUPPRIME l'entrée d'une passe dont le réglage
+  est neutre — donc une entrée stockée n'est jamais neutre. L'asymétrie repose
+  entièrement sur cette garantie d'ÉCRIVAIN, et elle est écrite ici pour que la
+  revue suivante sache sur quoi elle s'appuie : si un jour un site écrivait une
+  entrée neutre dans la carte, cet avertissement se déclencherait sur une
+  netteté qui ne fait rien.
 - **DUPLIQUER UN CALQUE PERD PRESQUE TOUS SES ATTRIBUTS — défaut PRÉ-EXISTANT,
   que la T5 rend seulement plus visible.** `onDuplicate` crée un calque neuf puis
   ne lui recopie que **deux** choses : son **nom** et son **groupe**. Tout le
@@ -1339,3 +1357,257 @@ par frame se lit dans `__encre.perf().compose` et dans `tickMs`.
   étale l'enregistrement entier, la lecture le réénumère). Le prochain champ de
   calque tombera dans le même trou. Un garde `Required<LayerRec>` à cet endroit
   serait le vrai correctif, et il déborde cette tranche.
+
+## Tranche 9.6 — Multi-effets par calque + Motion, Netteté, Bruit
+
+**Ce qui est livré** : un calque peut porter **plusieurs effets à la fois**, et
+trois passes de plus — **Flou de mouvement** (le geste donne direction ET
+course), **Netteté** (masque flou), **Bruit** procédural (Clouds / Billows /
+Ridges, Scale / Octaves / Turbulence, Single / Multi / Additive).
+
+**Ce qui est livré** : un calque peut désormais porter **plusieurs effets à la
+fois**, et le **Flou de mouvement** — une trainée directionnelle dont le geste
+donne *la direction et la course* (glisse sur le canvas dans le sens voulu).
+
+### Les gestes à jouer
+
+1. **Le neutre, encore** : sans ouvrir le menu, rien n'a changé depuis la 9.5.
+2. **Ouvre « Flou de mouvement »** et glisse **en diagonale** sur le canvas : la
+   trainée part dans la direction de ton geste, et sa longueur suit celle du
+   glissé. Recommence à la verticale, à l'horizontale.
+3. **Tourne le canevas** (deux doigts) sur un calque à flou de mouvement : la
+   trainée doit rester sur **le même axe du DESSIN**, pas de l'écran.
+4. **Pose un flou gaussien PUIS un flou de mouvement** sur le même calque : les
+   deux tiennent ensemble. La pastille de la rangée affiche **« ≈2 »** et son
+   infobulle les nomme tous les deux.
+5. **⌘Z** : il retire **le dernier posé** et laisse l'autre. ⇧⌘Z le remet.
+6. **Clique la pastille « ≈2 »** : elle retire **les deux** en UN pas d'undo —
+   c'est ce que son infobulle annonce.
+7. **Fusion et export** : les refus de la 9.5 valent pour toutes les passes
+   (deux calques aux effets différents ne fusionnent pas ; la vue dense refuse
+   d'exporter). Les messages nomment maintenant **tous** les effets.
+8. **Un document de la 9.5** (un calque flouté, enregistré avant cette tranche)
+   doit se rouvrir **avec son flou** — au rechargement comme à l'import `.encre`.
+
+### Les arbitrages que j'ai pris seul
+
+1. **Un calque porte une CARTE d'effets, pas un seul.** « Un à la fois avec
+   remplacement » aurait été plus simple, mais il faut alors dire « poser
+   Netteté va retirer ton flou » et le faire confirmer — un état détruit en
+   silence, ou une question de plus à chaque geste. Le coût de la carte est
+   **borné par construction** : un calque ne peut pas porter plus d'effets qu'il
+   n'existe de passes déclarées (quatre), et chacune court-circuite sur son
+   neutre. Procreate ne se pose pas la question parce qu'il **cuit** ; c'est
+   justement parce que nos effets restent vivants qu'elle se pose.
+2. **L'ORDRE des passes est celui du MOTEUR** (`ORDRE_FX` : flous → netteté →
+   bruit), jamais l'ordre où on les a posés. Deux calques portant les mêmes
+   effets rendent ainsi la même image, ce qui est la seule règle explicable. Le
+   prix : on ne peut pas demander « bruite PUIS floute ».
+3. **Le flou de mouvement est UNE passe orientée**, pas deux : un flou
+   directionnel *est* une convolution 1D le long de son axe. La séparabilité en
+   deux passes n'existe que pour la gaussienne. Mesuré : 7 passes GPU contre 8
+   au gaussien à profondeur de pyramide égale.
+4. **L'angle est mémorisé en unités MONDE** et le rendu y ajoute l'angle du
+   canevas. Sans ce terme, tourner le canevas ferait pivoter la trainée par
+   rapport au trait qu'elle floute — un flou qui « nage » sous le dessin.
+5. **Le geste 2D part de zéro**, il n'incrémente pas l'angle en place : un
+   glissé directionnel DÉSIGNE un vecteur. Reprendre l'ancien angle ferait
+   dépendre le résultat d'un état invisible. L'angle n'est écrit qu'au-delà de
+   6 px de glissé — sous ce seuil, la direction est du bruit de main.
+
+### Le banc, JOUÉ — les chiffres (2026-08-01)
+
+Même protocole que la 9.5 (vrai Chrome, GPU Apple M2, frames pilotées, caméra
+épinglée). `banc-t6.mjs`. **Zéro erreur de page.**
+
+- **Les quatre images SÉPARENT** (empreintes de capture 800×500) : sans effet
+  `3624668345` · mouvement 0° `247983023` · mouvement 90° `2921348087` ·
+  gaussien `4065818809`. La direction change donc bien l'image, et un flou de
+  mouvement n'est pas un gaussien.
+- **Retrait bit-identique** : après `onFxClear`, l'empreinte revient à
+  `3624668345`, exactement celle d'avant.
+- **DEUX effets sur un calque** : image distincte (`134319961`), signature
+  `flou:rayon=12|motion:angle=30,longueur=25`, pastille **« ≈2 »** dont
+  l'infobulle dit « flou gaussien 12 u + flou de mouvement 25 u à 30° ».
+  **⌘Z retire le dernier et laisse l'autre** (`fx` ne porte plus que le flou),
+  ⇧⌘Z rend l'image **au bit** (`134319961`).
+- **Coût, caméra immobile, 90 frames** : deux effets chaînés = `compose`
+  **0,4 ms**, tick médian 0,1 ms ; zéro effet = 0,0 / 0,0 ms. Un pire tick à
+  **4,0 ms** a été relevé sur la série à deux effets (contre 0,2 sans) —
+  sous le budget, mais c'est une pointe que je n'explique pas et qui n'a pas
+  été isolée : à re-mesurer.
+- **Migration 9.5 → 9.6** : un enregistrement portant `flou: 17` seul se relit
+  en `fx.flou = { rayon: 17 }` par le chemin réel (`addLayer` depuis un rec).
+
+**LE DÉFAUT QUE CE BANC A TROUVÉ, et c'est le fait de la tranche** : à la
+première exécution, les **quatre images étaient identiques** — les effets
+étaient dans le document et **aucune passe ne tournait**. En passant de
+`flou: number` à la carte `fx`, j'avais changé le champ ÉCRIT sans changer le
+champ LU par le prédicat de `syncMode` : le document restait sur le chemin
+DIRECT, où il n'y a pas de render target à filtrer. **C'est la leçon n°52/63
+pour la troisième fois du projet**, et par l'auteur qui venait de l'écrire en
+commentaire dans ce même fichier. Le prédicat dérive désormais d'une fonction
+unique (`fxPorteEffet`), lue par le seul site qui décide du mode.
+
+### Netteté et Bruit — les décisions
+
+- **Netteté** : *masque flou* `original + k × (original − flou)`, en
+  RÉUTILISANT la passe gaussienne plutôt qu'un noyau de convolution neuf (un
+  second noyau aurait sa propre pyramide, son propre plafond et sa propre
+  saturation à tenir d'accord avec la première). La passe de COMBINAISON à deux
+  entrées qui manquait est écrite, et elle resservira telle quelle au Bloom de
+  la T7 (même motif « original ⊕ f(original) »).
+  ⚠️ **Son rayon est en pixels d'ÉCRAN (1,5 texel), pas en unités monde** — la
+  seule exception de la vague, et c'est un arbitrage : la netteté renforce la
+  transition entre pixels VOISINS, et « voisin » se dit à l'écran. En unités
+  monde, le même réglage serait un no-op sous-pixel au dézoom et un halo de
+  contraste local à fort zoom. Elle appartient donc à la vitre, contrairement
+  aux deux flous et au bruit.
+- **Bruit** : décision sur la réutilisation de
+  `src/grain.ts`, **argumentée** : son bruit est généré **en JavaScript** dans
+  une texture 256×256 (`bruitBrut`), octaves et amplitudes **figées**. Or Scale
+  / Octaves / Turbulence sont des curseurs qui changent **sous le doigt** :
+  réutiliser ce générateur mettrait une reconstruction de texture de 1,2 à
+  3,5 ms **par cran de glissement** — exactement le coût que la relecture
+  adverse a tué dans la première version de la 8.9. Le bruit de la voie R doit
+  donc être **calculé dans le fragment shader**. Ce n'est pas une seconde
+  algèbre par confort : les deux répondent à deux questions différentes (une
+  texture de papier FIXE, cuite une fois / un bruit PARAMÉTRÉ, vivant). Une
+  unification supposerait de porter aussi le générateur de `grain.ts` dans un
+  shader — chantier du grain, pas de la vague 9.
+- **La liste du handbook, vérifiée à la ligne** (l.100-102) : Clouds / Billows /
+  Ridges pour les modes ; Scale / Octaves / Turbulence pour les curseurs ;
+  **Single / Multi / Additive** pour les canaux — et `Additive` y est décrit
+  comme un **toggle de transparence**, pas comme un troisième mode exclusif.
+  ⚠️ La source annonce « **4 boutons** de canal couleur » et n'en nomme que
+  **trois** : le quatrième n'est pas déductible (leçon n°82), il est signalé
+  ici comme question de gate plutôt qu'inventé.
+
+### Réserves connues
+
+- **La pyramide réduit ISOTROPIQUEMENT**, y compris pour le flou de mouvement :
+  une trainée très longue perd donc un peu de netteté **en travers** de son axe,
+  là où un vrai flou de vitesse resterait net. Le corriger demanderait des
+  réductions anisotropes (une chaîne de mips par direction).
+- **Le pire tick à 4,0 ms** de la série à deux effets n'est pas expliqué.
+- **L'ordre des passes n'est pas réglable** (arbitrage 2).
+- **Non rejoué depuis la T5** : `?seed=100000`, point à cheval, `?legacy=1`,
+  aller-retour disque et `.encre` au geste réel, export PNG. Le refus de fusion
+  étendu n'a **pas** été rejoué (mon script de banc posait l'effet sur un calque
+  vide, qui le refuse à juste titre — le test était faux, pas le code).
+
+### Addendum 9.6 — les trois effets JOUÉS, et la pointe isolée (2026-08-01)
+
+Second banc (`banc-t6b.mjs`), même protocole (vrai Chrome, GPU Apple M2, frames
+pilotées, caméra épinglée). **Zéro erreur de page.**
+
+- **CINQ empreintes DISTINCTES** sur la même vue : rien `3624668345` · netteté
+  80 % `1888384267` · bruit Clouds `969802052` · bruit **Ridges** `834881947` ·
+  bruit **Multi** `424755322`. Chaque effet et chaque variante change donc
+  réellement l'image — et le retour au neutre rend `3624668345`, **au bit**.
+- **L'onglet atteint le shader** : en mode Ridges, l'état du calque porte
+  `mode: 2`. C'est ce que `ongletCanal` garantit — sans lui l'onglet aurait été
+  un indicateur sans effet (leçon n°83).
+- **LA POINTE À 4,0 ms EST ISOLÉE, et c'est un coût d'ENTRÉE.** Trois séries de
+  90 frames à la suite, deux effets chaînés :
+
+  | série | 1re frame | 2e | médiane | pire | `compose` |
+  |---|---|---|---|---|---|
+  | juste après l'engagement | **1,3 ms** | 0,5 | 0,2 | 1,3 | 1,1 |
+  | régime établi | 0,4 | 0,1 | 0,1 | 0,4 | 0,2 |
+  | régime établi (bis) | 0,2 | 0,1 | 0,1 | 0,3 | 0,2 |
+  | zéro effet | 0,2 | 0,1 | 0,0 | 0,2 | 0,0 |
+
+  La pointe vit dans les **deux premières frames** qui suivent un engagement
+  (allocation paresseuse des ardoises pleine taille + compilation des shaders),
+  puis disparaît. En régime, deux effets coûtent **0,2 ms de `compose`** et
+  0,1 ms de tick médian. **Coût d'entrée unique, documenté, sous le budget** —
+  un préchauffage à l'ouverture du mode le supprimerait, il n'est pas fait.
+- **REFUS DE FUSION, sur calques NON VIDES, les deux sens** : deux calques
+  encrés, effets différents (`sharpen:intensite=70` contre rien) → **refusée**
+  (2 → 2) avec « Fusion impossible : … porte netteté 70 % et … aucun effet — …
+  Donne-leur les mêmes effets, ou retire-les. » ; **mêmes effets des deux
+  côtés** → **fusionne** (2 → 1). Le test précédent était faux (il posait
+  l'effet sur un calque vide, que l'ouverture refuse à juste titre) ; celui-ci
+  prouve le code.
+
+### Réserves ajoutées par cet addendum
+
+- **L'ANCRAGE MONDE DU BRUIT EST PROUVÉ** (banc complémentaire de la boucle, par
+  CADRE COMPENSÉ du pan — la sonde qui manquait à mon propre banc). Calibration
+  encre seule : **au bit**. Bruit posé : **4 px sur 108 000 à ±2 niveaux**, soit
+  de la poussière f32 aux frontières de cellules du réseau. Contre-hypothèse
+  « ancré à l'ÉCRAN » : **10 786 px à 659 niveaux**. Les deux hypothèses sont
+  donc séparées par trois ordres de grandeur, et c'est bien le monde qui gagne.
+  Ma réserve précédente disait vrai sur MON instrument (comparer deux captures
+  non compensées ne distingue rien — leçon n°85) ; elle est levée par le bon
+  protocole, pas par un raisonnement.
+- **Le bruit grandit avec le zoom**, comme le grain de la 8.9 et pour la même
+  raison (échelle en unités monde). Procreate régénère le sien à l'échelle de
+  l'écran. Cohérence interne choisie contre la parité.
+- **Précision du bruit à très fort zoom** : les coordonnées monde varient très
+  peu d'un pixel à l'autre, et le hachage travaille en f32 — le motif peut se
+  quantifier en marches à zoom extrême. Non mesuré.
+- **Le message de refus de fusion peut nommer DEUX FOIS le même nom** quand le
+  calque vient d'une duplication (la copie garde le nom de l'original). Le
+  message reste juste, mais il se lit mal — c'est la copie partielle de
+  `onDuplicate` déjà en réserve qui se voit ici par un autre bout.
+- **Single/Multi/Additive sont exposés en CANAUX 0/1** (curseurs à deux crans)
+  plutôt qu'en boutons : la coquille n'a pas de contrôle booléen, et en
+  fabriquer un pour cette tranche aurait été un chantier d'interface. À juger —
+  c'est la divergence d'habillage la plus visible de la tranche.
+
+### Addendum 9.6 bis — le banc complémentaire de la boucle (2026-08-01)
+
+Chiffres joués par la boucle, versés ici parce qu'ils couvrent ce que mes
+propres bancs n'atteignaient pas.
+
+- **Ancrage MONDE du bruit : PROUVÉ** par cadre compensé du pan — calibration
+  encre seule au bit ; bruit **4 px / 108 000 à ±2** (poussière f32 aux
+  frontières de cellules) contre **10 786 px à 659** pour la contre-hypothèse
+  « ancré à l'écran ». Trois ordres de grandeur entre les deux.
+- **Trio neutre, A/B au bit** contre les références de la T5. Un rouge unique au
+  premier RUN, identifié comme **transitoire d'amorçage de serveur froid** et
+  rejoué stable 2 × 2 : la règle de la capture à blanc vaut aussi pour la
+  première exécution d'une série.
+- **Carte à deux effets** : persistance rechargement **et** `.encre` ; chaîne
+  d'undo exacte ; la pastille retire les deux en **UN** pas.
+- **Refus d'export étendu, prouvé à 100 000 traits**, avec contre-preuve, et le
+  message nomme bien la carte entière : « flou gaussien 10 u + bruit 50 % ».
+- **`?legacy=1`** : la netteté est visible et s'annule **au bit**.
+- **Budgets à 100 000 traits** : engagement flou **31,7 ms**, bruit **15,9 ms** ;
+  régime **0,1 / 0,2 ms** ; **coût d'entrée unique de 7,5 ms** à la première
+  `compose`. ⚠️ Sémantique vérifiée au passage : `perf().compose` est un
+  **pire-depuis-la-dernière-lecture**, pas une moyenne — tout chiffre qu'on en
+  tire doit se lire comme un maximum.
+
+### Ce que la relecture adverse a changé APRÈS ces mesures
+
+1. **Une seule vérité sur « ce calque porte-t-il des effets »** (le point
+   sérieux). Il y avait quatre lecteurs, dont **un seul** (`fxPorteEffet`)
+   repliait le champ hérité `rec.flou`. Aucun bug vivant — la migration est
+   complète et vérifiée site par site — mais l'accord des quatre reposait sur un
+   invariant tenu AILLEURS pendant qu'un commentaire affirmait une unité qui
+   n'existait pas : le mécanisme **exact** de la récidive 52/63, pas son
+   symptôme. Le repli est retiré ; les quatre lisent `rec.fx` seul ; l'invariant
+   (« tout `LayerRec` qui entre dans la pile a sa carte à jour ») est porté par
+   `migrerFx` SEUL, écrit à son site, avec la liste de ses trois chemins
+   d'entrée et la consigne : un quatrième chemin appelle `migrerFx`, il ne se
+   défend pas dans un lecteur.
+2. **La revendication « vignette » retirée** d'un commentaire du bruit : une
+   vignette extrait `sc.root` directement, donc sans compositing ni passe
+   d'effet — elle n'atteint jamais ce code. (Que les vignettes ne montrent aucun
+   effet reste la réserve T5, inchangée.)
+3. **La netteté s'annonce à l'export.** Elle est en texels de la CIBLE : un
+   export ×4 sort une netteté quatre fois plus fine que l'aperçu. Le panneau le
+   dit maintenant AVANT le clic (« la netteté de « X » s'applique aux pixels du
+   FICHIER : à ×4, elle sortira plus fine que dans l'aperçu »), dans la ligne
+   des avertissements. Ni bug ni refus : l'image est juste, elle n'est
+   simplement pas celle qu'on regardait.
+4. **Le cas neutre n'alloue plus rien** : `fxActifs` est appelée par calque et
+   par frame dans la boucle de composition, et fabriquait un tableau vide même
+   sans le moindre effet. Sortie sur constante partagée en tête.
+5. **L'invariant d'aliasing est écrit au point de capture** : l'op `layer-fx`
+   garde la référence VIVANTE du réglage, ce qui n'est sûr que parce que
+   `setFx`/`setFxApercu` REMPLACENT toujours l'objet. « Jamais de mutation en
+   place d'un `Record` de passe — l'historique aliase. »

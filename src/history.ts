@@ -108,7 +108,17 @@ export type HistoryOp =
    * qui déclare son flou. C'est ce qui rend l'undo exact sans mémoriser une
    * seule image, et le rétablissement gratuit.
    */
-  | { type: 'layer-fx'; layerId: number; passe: string; from: number; to: number }
+  | {
+      type: 'layer-fx'
+      layerId: number
+      passe: string
+      /** Le RÉGLAGE ENTIER de la passe, pas un nombre : depuis la T6 une passe
+       * en porte plusieurs (le flou de mouvement a une longueur ET un angle), et
+       * mémoriser la seule grandeur « principale » aurait fait revenir un ⌘Z
+       * sur un angle qu'on n'avait pas choisi. `null` = la passe n'était pas là. */
+      from: Record<string, number> | null
+      to: Record<string, number> | null
+    }
   /** Groupe d'opérations = UN pas d'annulation (suppression multiple…). */
   | { type: 'batch'; ops: HistoryOp[] }
 
@@ -139,7 +149,7 @@ export interface HistoryHooks {
   layerBlend(id: number, b: BlendKind): void
   layerClip(id: number, v: boolean): void
   /** Effet raster d'un calque (T5) : `passe` nomme lequel, `v` sa valeur. */
-  layerFx(id: number, passe: string, v: number): void
+  layerFx(id: number, passe: string, r: Record<string, number> | null): void
   layerReorder(order: number[]): void
   groupAssign(gid: number, name: string, memberIds: number[]): void
   groupDissolve(gid: number): void

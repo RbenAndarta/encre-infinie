@@ -1,3 +1,4 @@
+import { fxNeutre } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
 import { togglePopover } from './tools'
 
@@ -163,6 +164,25 @@ interface AjustDefV extends AjustDefCommun {
 interface AjustDefR extends AjustDefCommun {
   voie: 'R'
   passe: string
+  /**
+   * LE GLISSÉ DONNE DEUX GRANDEURS — c'est le geste du Motion Blur, et le
+   * handbook est explicite (`adjustments.md` l.81 : « glisser dans n'importe
+   * quelle direction (dont diagonale) définit intensité ET direction »).
+   *
+   * Une CAPACITÉ déclarée, comme `editeur` : le site qui la lit règle deux
+   * canaux au lieu d'un, il ne demande jamais « est-ce que c'est Motion ? ».
+   * Absent = glissé horizontal ordinaire, celui de tous les autres effets.
+   */
+  geste2D?: { angle: string; longueur: string }
+  /**
+   * Le canal qui reçoit l'INDEX de l'onglet courant (Bruit : Clouds/Billows/
+   * Ridges). Un onglet choisit d'ordinaire ce qu'on a SOUS LA MAIN sans rien
+   * régler ; ici il choisit une variante de l'algèbre, donc il DOIT descendre
+   * dans le réglage — sinon la passe ne saurait pas ce que l'utilisateur a
+   * choisi, et l'onglet serait un indicateur sans effet (leçon n°83).
+   * Déclaré plutôt que codé en dur : le prochain effet à variantes l'hérite.
+   */
+  ongletCanal?: string
 }
 
 type AjustDef = AjustDefV | AjustDefR
@@ -951,7 +971,87 @@ const AJUST_DEFS = {
     onglets: [],
     // Rayon nul = pas de passe DU TOUT (pas un flou de rayon zéro) : le
     // court-circuit est en tête de `passeFx` dans `layers.ts` (leçon n°76).
-    neutre: (r: Reglage) => lire(r, 'rayon') <= 0,
+    // DÉLÉGUÉ à `fx.ts`, qui possède les passes : le neutre décide à la fois de
+    // ce que la barre affiche, de ce que `compose` exécute et de ce que la
+    // pastille allume. Trois écritures auraient fini par ne plus s'accorder,
+    // et un neutre discordant, c'est une passe qui tourne pour rien d'un côté
+    // et un indicateur éteint de l'autre (leçon n°66).
+    neutre: (r: Reglage) => fxNeutre('flou', r),
+  },
+  motion: {
+    voie: 'R',
+    nom: 'Flou de mouvement',
+    passe: 'motion',
+    // LE GESTE DONNE LES DEUX : la direction du glissé écrit l'angle, sa
+    // longueur écrit l'intensité (handbook l.81). Les deux canaux existent
+    // quand même comme canaux ordinaires — la barre les affiche, le banc les
+    // pose, et un glissé horizontal reste possible sur le canal choisi.
+    geste2D: { angle: 'angle', longueur: 'longueur' },
+    canaux: [
+      {
+        clef: 'longueur',
+        nom: 'Course',
+        min: 0,
+        max: 60,
+        unite: ' u',
+        titre: 'Longueur de la trainée, en unités de DESSIN — glisse sur le canvas dans la direction voulue',
+      },
+      {
+        clef: 'angle',
+        nom: 'Direction',
+        min: -180,
+        max: 180,
+        unite: '°',
+        // L'angle est mémorisé par rapport au DESSIN : tourner le canevas ne
+        // fait pas pivoter la trainée par rapport au trait qu'elle floute.
+        titre: 'Direction de la trainée, en degrés — ancrée au DESSIN, elle suit le canevas quand il tourne',
+      },
+    ],
+    onglets: [],
+    neutre: (r: Reglage) => fxNeutre('motion', r),
+  },
+  sharpen: {
+    voie: 'R',
+    nom: 'Netteté',
+    passe: 'sharpen',
+    canaux: [
+      {
+        clef: 'intensite',
+        nom: 'Netteté',
+        min: 0,
+        // 0-100 % — le domaine du handbook (l.116), pas un choix.
+        max: 100,
+        unite: ' %',
+        titre: 'Renforce les transitions clair/sombre — le seul effet de la vague dont le rayon est en pixels d’ÉCRAN, parce que « voisin » se dit à l’écran',
+      },
+    ],
+    onglets: [],
+    neutre: (r: Reglage) => fxNeutre('sharpen', r),
+  },
+  noise: {
+    voie: 'R',
+    nom: 'Bruit',
+    passe: 'noise',
+    // Les modes du handbook (l.100) sont des ONGLETS : ils choisissent le
+    // repliement du champ, pas une valeur. Single/Multi/Additive sont, eux,
+    // des canaux BOOLÉENS — le handbook décrit Additive comme un TOGGLE de
+    // transparence (l.102), pas comme un troisième mode exclusif, et c'est ce
+    // qui interdisait d'en faire un quatrième onglet.
+    ongletCanal: 'mode',
+    onglets: [
+      { clef: 'clouds', nom: 'Clouds', titre: 'Grain grossier, nuageux à grande échelle' },
+      { clef: 'billows', nom: 'Billows', titre: 'Comme Clouds, mais plus fin et plus texturé' },
+      { clef: 'ridges', nom: 'Ridges', titre: 'Très détaillé, façon reflets sur l’eau' },
+    ],
+    canaux: [
+      { clef: 'intensite', nom: 'Intensité', min: 0, max: 100, unite: ' %', titre: 'Quantité de bruit posée sur l’encre du calque' },
+      { clef: 'echelle', nom: 'Scale', min: 1, max: 60, unite: ' u', titre: 'Taille du grain, en unités de DESSIN — il grandit donc avec le zoom, comme le grain de brosse' },
+      { clef: 'octaves', nom: 'Octaves', min: 1, max: 6, unite: '', titre: 'Couches de détail empilées' },
+      { clef: 'turbulence', nom: 'Turbulence', min: 0, max: 100, unite: ' %', titre: 'Tord le motif en déformant son domaine' },
+      { clef: 'multi', nom: 'Multi', min: 0, max: 1, unite: '', titre: '0 = Single (monochrome), 1 = Multi (multicolore)' },
+      { clef: 'additif', nom: 'Additive', min: 0, max: 1, unite: '', titre: '0 = le bruit remplace, 1 = il s’ajoute (semi-transparent)' },
+    ],
+    neutre: (r: Reglage) => fxNeutre('noise', r),
   },
 } as const satisfies Record<string, AjustDef>
 
@@ -965,6 +1065,9 @@ export const AJUST_EFFETS: Record<AjustEffet, string> = {
   curves: AJUST_DEFS.curves.nom,
   gradient: AJUST_DEFS.gradient.nom,
   blur: AJUST_DEFS.blur.nom,
+  motion: AJUST_DEFS.motion.nom,
+  sharpen: AJUST_DEFS.sharpen.nom,
+  noise: AJUST_DEFS.noise.nom,
 }
 
 function def(): AjustDef {
@@ -1555,6 +1658,20 @@ export function ajustReglage(): Reglage {
   return { ...reglage }
 }
 
+/**
+ * Le réglage d'un effet R, l'index de son onglet compris. Une seule fabrique,
+ * appelée par l'aperçu comme par l'engagement : deux constructions du même
+ * réglage auraient fini par ne pas transmettre le même onglet (leçon n°66).
+ */
+function reglageAvecOnglet(d: AjustDefR): Reglage {
+  const out: Reglage = { ...reglage }
+  if (d.ongletCanal !== undefined) {
+    const i = d.onglets.findIndex((o) => o.clef === onglet)
+    out[d.ongletCanal] = i < 0 ? 0 : i
+  }
+  return out
+}
+
 function couleurDe(base: number): number {
   if (identite) return base
   const memoise = memo.get(base)
@@ -1584,7 +1701,7 @@ function couleurDe(base: number): number {
 function generation(): void {
   const r = voieR()
   if (r !== null) {
-    if (cible !== null) hote?.fxApercu(cible.layerId, r.passe, identite ? (fxBase ?? {}) : reglage)
+    if (cible !== null) hote?.fxApercu(cible.layerId, r.passe, identite ? (fxBase ?? {}) : reglageAvecOnglet(r))
     lectureSale = true
     return
   }
@@ -1869,7 +1986,7 @@ export function fermerAjust(engager = false): boolean {
     for (const cd of d.canaux) {
       if (lire(reglage, cd.clef) !== (fxBase?.[cd.clef] ?? 0)) change = true
     }
-    if (change) hote?.fxEngager(c, d.passe, { ...reglage })
+    if (change) hote?.fxEngager(c, d.passe, reglageAvecOnglet(d))
     else hote?.toast('Réglage inchangé — rien n’a été appliqué')
   } else if (engager) {
     const apres = new Uint32Array(c.ids.length)
@@ -2319,6 +2436,63 @@ export function ajustSaisir(e: PointerEvent): boolean {
   if (k === null) return true
   const pid = e.pointerId
   const x0 = e.clientX
+  const y0 = e.clientY
+  /**
+   * GESTE 2D (T6, Motion Blur) — le glissé donne la DIRECTION et la COURSE.
+   *
+   * Il part du réglage à zéro plutôt que de la valeur en place, et c'est
+   * délibéré : un glissé directionnel DÉSIGNE un vecteur, il ne l'incrémente
+   * pas. Reprendre l'ancien angle ferait que le même geste rendrait un résultat
+   * différent selon ce qui était posé — un geste dont l'effet dépend d'un état
+   * invisible est un geste qu'on ne peut pas viser.
+   *
+   * L'angle est en degrés ÉCRAN au moment du geste ; `layers.ts` y ajoute
+   * l'angle du canevas pour rendre, et c'est ce qui l'ancre au dessin.
+   */
+  const d2 = voieR()?.geste2D ?? null
+  if (d2 !== null) {
+    const kL = canalDef(d2.longueur)
+    const kA = canalDef(d2.angle)
+    if (kL !== null && kA !== null) {
+      const bouger2 = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) return
+        const dx = ev.clientX - x0
+        const dy = ev.clientY - y0
+        // La COURSE suit la longueur du glissé, à la même échelle que le glissé
+        // horizontal des autres effets (la largeur de fenêtre balaie la plage).
+        const long = (Math.hypot(dx, dy) / Math.max(1, innerWidth)) * (kL.max - kL.min)
+        let change = reglerUn(d2.longueur, long)
+        // L'ANGLE n'est écrit qu'au-delà d'un seuil : sous quelques pixels, la
+        // direction d'un glissé est du bruit de main, et elle ferait tourner la
+        // trainée follement au départ du geste.
+        if (Math.hypot(dx, dy) >= 6) {
+          if (reglerUn(d2.angle, (Math.atan2(dy, dx) * 180) / Math.PI)) change = true
+        }
+        if (change) generation()
+      }
+      const fin2 = (): void => {
+        window.removeEventListener('pointermove', bouger2)
+        window.removeEventListener('pointerup', relacher2)
+        window.removeEventListener('pointercancel', relacher2)
+        window.removeEventListener('pointerdown', autre2)
+        window.removeEventListener('blur', fin2)
+        geste = null
+      }
+      const relacher2 = (ev: PointerEvent): void => {
+        if (ev.pointerId === pid) fin2()
+      }
+      const autre2 = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid) fin2()
+      }
+      geste = { pid, fin: fin2 }
+      window.addEventListener('pointermove', bouger2)
+      window.addEventListener('pointerup', relacher2)
+      window.addEventListener('pointercancel', relacher2)
+      window.addEventListener('pointerdown', autre2)
+      window.addEventListener('blur', fin2)
+      return true
+    }
+  }
   const canalDuGeste = canal
   const depart = lire(reglage, canalDuGeste)
   // COURSE : la largeur de la fenêtre balaie la PLAGE ENTIÈRE du canal. Les

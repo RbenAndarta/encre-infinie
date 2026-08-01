@@ -10,7 +10,7 @@ import {
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
-import { PasseFlou, type EtatFlou } from './fx'
+import { PasseBruit, PasseCombine, PasseFlou, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, type EtatFlou } from './fx'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
@@ -85,8 +85,123 @@ export interface LayerRec {
    *
    * Champ OPTIONNEL, absent tant qu'il vaut zéro — un document d'avant la T5 se
    * relit sans lui (même facture que `assisted` et `locked`).
+   *
+   * ⚠️ HÉRITÉ DE LA T5, LU MAIS PLUS ÉCRIT depuis la T6 : les effets vivent
+   * désormais dans `fx` (plusieurs par calque). Il reste ici pour que les
+   * documents enregistrés par la T5 se relisent — `migrerFx` le replie dans
+   * `fx.flou` au chargement. À supprimer quand plus aucun document de cette
+   * fenêtre-là ne circule ; d'ici là, le retirer PERDRAIT le flou de Reda.
    */
   flou?: number
+  /**
+   * EFFETS RASTER DU CALQUE (vague 9, T6) — un réglage par PASSE, appliquées
+   * dans l'ordre déclaré `ORDRE_FX`. Absent = aucun effet, donc aucune passe.
+   *
+   * ─────────── POURQUOI UNE CARTE ET NON UN SEUL EFFET À LA FOIS ───────────
+   *
+   * La T5 portait `flou: number` : un calque, un effet. La T6 en ajoute trois,
+   * et il fallait trancher. « Un seul à la fois, avec remplacement » aurait été
+   * plus simple à écrire, mais il demande à l'interface de dire « poser Netteté
+   * va retirer ton flou » et à l'utilisateur d'y consentir — un état qu'on
+   * détruit en silence, ou une question de plus à chaque geste.
+   *
+   * La carte est retenue, et son coût est BORNÉ PAR CONSTRUCTION : un calque ne
+   * peut pas porter plus d'effets qu'il n'existe de passes déclarées (quatre
+   * aujourd'hui), et chacune court-circuite sur son propre neutre. Le pire cas
+   * par frame est donc connu d'avance et mesurable, ce qu'une pile libre
+   * d'effets répétables n'aurait pas offert.
+   *
+   * L'ORDRE est déclaré une fois (`ORDRE_FX`) et ne dépend pas de l'ordre où
+   * l'utilisateur les a posés : deux calques portant les mêmes effets rendent
+   * la même image, ce qui est la seule règle qu'on puisse expliquer. Le prix,
+   * dit au dossier : on ne peut pas demander « bruite PUIS floute » — l'ordre
+   * est celui du moteur, pas du geste.
+   *
+   * Procreate, lui, CUIT chaque ajustement : la question ne s'y pose pas, et
+   * c'est justement parce que nos effets restent vivants qu'elle se pose ici.
+   */
+  fx?: Record<string, Record<string, number>>
+}
+
+/**
+ * L'ORDRE DES PASSES, et il fait loi — jamais l'ordre où l'utilisateur a posé
+ * ses effets. Deux calques portant les mêmes effets doivent rendre la même
+ * image ; un ordre par historique de geste rendrait ça indémontrable.
+ *
+ * Le choix de CET ordre : les deux flous d'abord (ils étalent la matière),
+ * la netteté ensuite (elle réagit à ce qui est là, et l'appliquer avant un flou
+ * reviendrait à l'effacer), le bruit en dernier (il se pose SUR l'image finie —
+ * un bruit flouté n'est plus du bruit, c'est une tache).
+ */
+export const ORDRE_FX: readonly string[] = ['flou', 'motion', 'sharpen', 'noise']
+
+/** Le « aucun effet » partagé, rendu par `fxActifs` au cas neutre. Une constante
+ * et non un `[]` neuf : la fonction est appelée par calque et par frame dans la
+ * boucle de composition. Elle n'est jamais mutée — ses appelants ne font que la
+ * parcourir. */
+const VIDE_FX: ReadonlyArray<{ passe: string; r: Record<string, number> }> = []
+
+/**
+ * CE CALQUE PORTE-T-IL UN EFFET RASTER ? — sur l'ENREGISTREMENT seul, sans
+ * passer par la pile.
+ *
+ * C'est le prédicat que `syncMode` interroge pour forcer le chemin composite, et
+ * il doit rester lisible depuis un `LayerRec` NU : `syncMode` tourne pendant
+ * `addLayer`, à un instant où la scène n'est pas encore dans `byId`.
+ *
+ * ⚠️ IL A DÉJÀ MORDU, à la T6, et de la façon exacte que la T5 avait documentée :
+ * en passant de `flou: number` à la carte `fx`, j'ai changé le champ ÉCRIT sans
+ * changer le champ LU ici. Le prédicat ne voyait plus rien, le document restait
+ * en chemin DIRECT, et les passes ne tournaient tout simplement pas — quatre
+ * images bit-identiques au banc, effets « posés » dans le document et invisibles
+ * à l'écran. C'est la leçon n°52/63 pour la troisième fois : une capacité qui
+ * exige une ressource du render target doit l'EXIGER, et le site qui l'exige
+ * doit lire la même vérité que celui qui l'écrit.
+ *
+ * ⚠️ ET IL NE LIT QUE `rec.fx` — le repli vers le `rec.flou` hérité a été RETIRÉ
+ * (relevé par la relecture adverse). Il n'y avait pas de bug vivant, mais ce
+ * repli faisait de ce site le SEUL défensif sur les quatre lecteurs de « ce
+ * calque porte-t-il des effets » (`fxActifs`, `fxSignature`, `fxEngage` lisent
+ * `rec.fx` seul) : l'accord des quatre reposait donc sur un invariant tenu
+ * ailleurs, pendant que le commentaire d'à côté affirmait une unité qui
+ * n'existait pas. C'est le mécanisme EXACT de la récidive 52/63 — pas son
+ * symptôme, son mécanisme. Un lecteur défensif de plus n'aurait fait
+ * qu'institutionnaliser la divergence.
+ *
+ * L'invariant est donc porté par `migrerFx` SEUL, et il est écrit là-bas.
+ */
+export function fxPorteEffet(rec: LayerRec): boolean {
+  if (rec.fx === undefined) return false
+  for (const [passe, r] of Object.entries(rec.fx)) {
+    if (!fxNeutre(passe, r)) return true
+  }
+  return false
+}
+
+/**
+ * L'INVARIANT DE LA CARTE D'EFFETS, et le seul endroit qui le tienne :
+ *
+ *   **tout `LayerRec` qui entre dans la pile a sa carte `fx` à jour, et
+ *   `rec.flou` n'est plus lu par personne après ce point.**
+ *
+ * Tous les lecteurs (`fxActifs`, `fxPorteEffet`, `fxSignature`, `fxEngage`)
+ * dérivent de `rec.fx` seul, sans repli — c'est ce qui les rend d'accord par
+ * construction plutôt que par vigilance répétée quatre fois.
+ *
+ * D'où l'obligation, pour tout chemin qui fait entrer un enregistrement venu
+ * d'ailleurs, de passer par ici. Les trois qui existent sont couverts :
+ * `addLayer(rec)` (undo d'une suppression, duplication, collage, restauration),
+ * `restoreAll` (chargement du disque) et la lecture `.encre`. **Un quatrième
+ * chemin d'entrée devra appeler `migrerFx` — c'est ici que le doute se ferme,
+ * jamais dans un lecteur.**
+ *
+ * Idempotente : un enregistrement déjà migré n'est pas touché.
+ */
+export function migrerFx(rec: LayerRec): LayerRec {
+  if (rec.flou !== undefined && rec.flou > 0 && rec.fx?.flou === undefined) {
+    rec.fx = { ...(rec.fx ?? {}), flou: { rayon: rec.flou } }
+  }
+  return rec
 }
 
 /** Groupe de calques (3D) — décision Reda 2026-07-20 : zéro cuisson, zéro
@@ -220,6 +335,28 @@ export class LayerStack {
   /** Passe d'effet raster (T5) — paresseuse : rien n'existe tant qu'aucun flou
    * n'a été demandé, et le chemin neutre ne la traverse jamais. */
   private flouPass: PasseFlou | null = null
+  private combinePass: PasseCombine | null = null
+  private bruitPass: PasseBruit | null = null
+  /** Deux ardoises pleine taille pour les passes qui ne sont pas le flou
+   * (netteté, bruit). Elles n'appartiennent PAS à `PasseFlou`, donc une passe
+   * qui reçoit une sortie de flou peut écrire ici sans lire et écrire la même
+   * texture — le piège de chaînage déjà fermé côté flou. Paresseuses. */
+  private fxScratch: [RenderTexture | null, RenderTexture | null] = [null, null]
+
+  /** Une ardoise pleine taille qui n'est ni `a` ni `b`. Deux suffisent : une
+   * passe lit au plus deux entrées et n'en écrit qu'une. */
+  private ardoiseLibre(a: Texture, b: Texture | null, w: number, h: number, res: number): RenderTexture {
+    for (let i = 0; i < 2; i++) {
+      if (this.fxScratch[i] === null) {
+        this.fxScratch[i] = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
+      } else {
+        const t = this.fxScratch[i]!
+        if (t.width !== w || t.height !== h || t.source.resolution !== res) t.resize(w, h, res)
+      }
+    }
+    const t0 = this.fxScratch[0]!
+    return t0 !== a && t0 !== b ? t0 : this.fxScratch[1]!
+  }
   /** Texture du RT MSAA, sous sa forme blittable. Extraite d'`ensureResources`
    * parce que le blit a maintenant DEUX sources possibles : le calque nu, ou le
    * calque passé par un effet. */
@@ -301,7 +438,7 @@ export class LayerStack {
   addLayer(rec?: LayerRec, index?: number): LayerRec | null {
     if (this.scenes.length >= MAX_LAYERS) return null
     const r: LayerRec = rec
-      ? { ...rec }
+      ? migrerFx({ ...rec })
       : {
           id: this.nextId,
           name: `Calque ${this.nextId + 1}`,
@@ -653,23 +790,56 @@ export class LayerStack {
    * T1. Écrit à côté de `rec` et non dedans, pour qu'aucun `markLayers` déclenché
    * par autre chose ne puisse l'envoyer sur le disque.
    */
-  private fxApercu: { layerId: number; flou: number } | null = null
+  private fxApercu: { layerId: number; passe: string; r: Record<string, number> } | null = null
 
-  /** Rayon de flou EFFECTIF d'un calque, en unités MONDE : l'aperçu s'il y en a
-   * un, sinon la valeur engagée. UNE dérivation, lue par `compose` comme par le
-   * prédicat de mode — deux lectures séparées auraient fini par diverger. */
-  flouOf(id: number): number {
-    if (this.fxApercu !== null && this.fxApercu.layerId === id) return this.fxApercu.flou
-    return this.flouEngage(id)
+  /**
+   * Le réglage EFFECTIF d'une passe sur un calque : l'aperçu s'il porte sur
+   * CETTE passe de CE calque, sinon la valeur engagée. UNE dérivation, lue par
+   * `compose` comme par le prédicat de mode — deux lectures séparées auraient
+   * fini par diverger.
+   *
+   * ⚠️ L'aperçu ne masque QUE sa propre passe : régler le bruit d'un calque
+   * déjà flouté doit continuer de montrer le flou. Un aperçu qui remplacerait
+   * toute la carte ferait disparaître les autres effets pendant le réglage,
+   * puis les ferait revenir à la sortie — un clignotement que rien n'explique.
+   */
+  fxOf(id: number, passe: string): Record<string, number> | null {
+    if (this.fxApercu !== null && this.fxApercu.layerId === id && this.fxApercu.passe === passe) {
+      return this.fxApercu.r
+    }
+    return this.fxEngage(id, passe)
   }
 
-  /** Rayon ENGAGÉ, l'aperçu ignoré — la valeur que le calque porte vraiment,
-   * donc celle que l'historique doit mémoriser et que le disque enregistre.
-   * Distincte de `flouOf` parce que les confondre ferait pousser dans
-   * l'historique la valeur qu'on est en train de régler : ⌘Z ne rendrait plus
-   * l'état d'avant le mode mais un point quelconque du glissement. */
-  flouEngage(id: number): number {
-    return this.byId.get(id)?.rec.flou ?? 0
+  /** Le réglage ENGAGÉ d'une passe, l'aperçu ignoré — ce que le calque porte
+   * vraiment, donc ce que l'historique mémorise et ce que le disque enregistre.
+   * Le confondre avec `fxOf` ferait pousser dans l'historique la valeur qu'on
+   * est en train de régler : ⌘Z ne rendrait plus l'état d'avant le mode. */
+  fxEngage(id: number, passe: string): Record<string, number> | null {
+    return this.byId.get(id)?.rec.fx?.[passe] ?? null
+  }
+
+  /** Les passes ACTIVES d'un calque, aperçu compris, dans l'ordre du moteur.
+   * Une seule dérivation pour `compose`, `syncMode`, la pastille, les refus de
+   * fusion et d'export — le genre de liste qui, réénumérée, finit par ne plus
+   * dire la même chose d'un site à l'autre (leçon n°79). */
+  fxActifs(id: number): ReadonlyArray<{ passe: string; r: Record<string, number> }> {
+    /**
+     * LE CAS NEUTRE N'ALLOUE RIEN, et c'est la boucle de composition qui
+     * l'exige : cette fonction y est appelée UNE FOIS PAR CALQUE ET PAR FRAME.
+     * Sans cette sortie, un document sans le moindre effet fabriquait un tableau
+     * vide par calque et par frame — du déchet à 60 Hz pour répondre « rien ».
+     * Le tableau littéral ci-dessous n'est donc atteint que quand un effet
+     * existe vraiment (relevé par la relecture adverse).
+     */
+    const rec = this.byId.get(id)?.rec
+    if (rec === undefined) return VIDE_FX
+    if (rec.fx === undefined && (this.fxApercu === null || this.fxApercu.layerId !== id)) return VIDE_FX
+    const out: Array<{ passe: string; r: Record<string, number> }> = []
+    for (const p of ORDRE_FX) {
+      const r = this.fxOf(id, p)
+      if (r !== null && !fxNeutre(p, r)) out.push({ passe: p, r })
+    }
+    return out
   }
 
   /**
@@ -686,37 +856,92 @@ export class LayerStack {
    * D'où le contrat : `syncMode` n'est appelé qu'aux DEUX bouts du mode
    * (ouverture, fermeture), jamais entre — reposer un rayon est O(1).
    */
-  setFlouApercu(layerId: number, flou: number | null): void {
+  setFxApercu(layerId: number, passe: string, r: Record<string, number> | null): void {
     const avait = this.fxApercu !== null
-    this.fxApercu = flou === null ? null : { layerId, flou: Math.max(0, flou) }
+    this.fxApercu = r === null ? null : { layerId, passe, r: { ...r } }
     if ((this.fxApercu !== null) !== avait) this.syncMode()
   }
 
-  /** ENGAGE le flou d'un calque (undo, redo et « Appliquer » passent tous
-   * par ici). Un rayon nul RETIRE le champ plutôt que d'écrire un zéro : un
-   * document sans flou doit se relire comme un document d'avant la T5. */
-  setFlou(id: number, rayon: number): void {
+  /**
+   * ENGAGE le réglage d'une passe sur un calque (undo, redo et « Appliquer »
+   * passent tous par ici).
+   *
+   * Un réglage NEUTRE retire la passe de la carte plutôt que d'y écrire des
+   * zéros, et une carte devenue vide retire le champ : un document sans effet
+   * doit se relire comme un document d'avant la vague 9 — sinon chaque calque
+   * jamais flouté traînerait un `fx: {}` sur le disque, et la migration des
+   * versions suivantes aurait à distinguer « pas d'effet » de « effets remis à
+   * zéro », ce qui est la même chose.
+   */
+  setFx(id: number, passe: string, r: Record<string, number> | null): void {
     const sc = this.byId.get(id)
     if (!sc) return
-    const r = Number.isFinite(rayon) ? Math.max(0, rayon) : 0
-    sc.rec.flou = r > 0 ? r : undefined
-    // `syncMode` relit le champ qu'on vient d'écrire : rien à notifier, rien à
-    // mémoriser. Le mode monte quand un flou apparaît et redescend quand le
+    const carte = { ...(sc.rec.fx ?? {}) }
+    if (r === null || fxNeutre(passe, r)) delete carte[passe]
+    else carte[passe] = { ...r }
+    sc.rec.fx = Object.keys(carte).length > 0 ? carte : undefined
+    // Le champ hérité de la T5 s'efface avec : le laisser vivre ferait relire
+    // un flou que la carte ne porte plus (deux vérités, la plus vieille gagnant
+    // au prochain chargement).
+    sc.rec.flou = undefined
+    // `syncMode` relit ce qu'on vient d'écrire : rien à notifier, rien à
+    // mémoriser. Le mode monte quand un effet apparaît et redescend quand le
     // dernier disparaît.
     this.syncMode()
     this.touch(id)
     this.onChange?.()
   }
 
-  /** Lecture du banc : ce que la dernière passe de flou a réellement fait, et
-   * sur quel calque. `null` = aucune passe n'a tourné depuis le chargement. */
-  fxEtat(): { flous: Array<{ layerId: number; rayonMonde: number }>; apercu: boolean; derniere: EtatFlou | null } {
-    const flous: Array<{ layerId: number; rayonMonde: number }> = []
-    for (const sc of this.scenes) {
-      const r = this.flouOf(sc.rec.id)
-      if (r > 0) flous.push({ layerId: sc.rec.id, rayonMonde: r })
+  /**
+   * SIGNATURE des effets ENGAGÉS d'un calque : deux calques de même signature
+   * rendent la même image, et c'est tout ce dont les refus ont besoin.
+   *
+   * Dérivée de `ORDRE_FX` et des réglages, jamais réénumérée par l'appelant :
+   * la fusion et l'export comparaient un seul rayon en T5, et à trois passes de
+   * plus chacun aurait fini par en oublier une (leçon n°79). Ajouter une passe
+   * étend les deux refus sans les toucher.
+   */
+  fxSignature(id: number): string {
+    const parts: string[] = []
+    for (const p of ORDRE_FX) {
+      const r = this.fxEngage(id, p)
+      if (r === null || fxNeutre(p, r)) continue
+      const clefs = Object.keys(r).sort()
+      parts.push(p + ':' + clefs.map((k) => `${k}=${r[k]}`).join(','))
     }
-    return { flous, apercu: this.fxApercu !== null, derniere: this.flouPass?.etat() ?? null }
+    return parts.join('|')
+  }
+
+  /** Les effets ENGAGÉS d'un calque, en toutes lettres — pour les messages de
+   * refus. « aucun effet » quand il n'y en a pas : un message qui dit « et
+   * rien » se lit, un message qui dit « et  » accuse un bug. */
+  fxDescription(id: number): string {
+    const parts: string[] = []
+    for (const p of ORDRE_FX) {
+      const r = this.fxEngage(id, p)
+      if (r !== null && !fxNeutre(p, r)) parts.push(fxLibelle(p, r))
+    }
+    return parts.length > 0 ? parts.join(' + ') : 'aucun effet'
+  }
+
+  /** Lecture du banc : quels calques portent quoi, et ce que la dernière passe
+   * a réellement fait. `derniere` est celle du dernier appel, tous calques et
+   * toutes passes confondus — c'est un instrument de coût, pas un journal. */
+  fxEtat(): {
+    calques: Array<{ layerId: number; passes: ReadonlyArray<{ passe: string; r: Record<string, number> }> }>
+    apercu: { layerId: number; passe: string } | null
+    derniere: EtatFlou | null
+  } {
+    const calques: Array<{ layerId: number; passes: ReadonlyArray<{ passe: string; r: Record<string, number> }> }> = []
+    for (const sc of this.scenes) {
+      const passes = this.fxActifs(sc.rec.id)
+      if (passes.length > 0) calques.push({ layerId: sc.rec.id, passes })
+    }
+    return {
+      calques,
+      apercu: this.fxApercu === null ? null : { layerId: this.fxApercu.layerId, passe: this.fxApercu.passe },
+      derniere: this.flouPass?.etat() ?? null,
+    }
   }
 
   /** Aperçu de couleur du fond PENDANT un drag du sélecteur : compose()
@@ -780,7 +1005,7 @@ export class LayerStack {
     // la montée seule donnait déjà (le constructeur ne l'avait mise qu'à 1).
     this.nextId = 0
     for (const r of recs.slice(0, MAX_LAYERS)) {
-      const scene = this.makeScene({ ...r })
+      const scene = this.makeScene(migrerFx({ ...r }))
       this.scenes.push(scene)
       this.byId.set(r.id, scene)
       if (r.id >= this.nextId) this.nextId = r.id + 1
@@ -860,14 +1085,14 @@ export class LayerStack {
    * l'accumulateur (papier) avec opacité + blend. En mode direct : rien.
    */
   /**
-   * `zoom` = px écran CSS par unité MONDE (`camera.zoom`), et il n'entre ici
-   * que pour UNE conversion : le rayon d'un effet raster est en unités monde
-   * (pour suivre le dessin), la passe le veut en pixels d'écran. Les deux
-   * appelants l'ont sous la main ; le mémoriser aurait fait un second état
-   * caméra à tenir d'accord avec le vrai (leçon n°50 — le référentiel doit
-   * voyager avec la grandeur).
+   * LA CAMÉRA ENTIÈRE depuis la T6, et non plus le seul zoom : un effet raster
+   * a besoin du zoom (rayons en unités monde → px écran) ET de l'angle du
+   * canevas (une direction de flou est ancrée au DESSIN, pas à la vitre). La
+   * passer plutôt que d'en recopier deux champs évite un second état caméra à
+   * tenir d'accord avec le vrai (leçon n°50 — le référentiel voyage avec la
+   * grandeur, et T7/T8 en demanderont d'autres).
    */
-  compose(zoom: number): void {
+  compose(camera: Camera): void {
     if (!this.composite || !this.host.visible) return
     this.ensureResources()
     const renderer = this.renderer
@@ -929,7 +1154,7 @@ export class LayerStack {
        * `src` et non plus le RT nu, en UNE branche : trois lectures séparées
        * auraient fini par ne plus montrer la même chose (leçon n°66).
        */
-      const src = this.passeFx(sc, w, h, res, zoom)
+      const src = this.passeFx(sc, w, h, res, camera)
       if (this.blitSprite!.texture !== src) this.blitSprite!.texture = src
       // Base d'une chaîne écrêtée : copier son contenu BRUT dans le masque
       // AVANT son blit (l'opacité du calque ne rogne pas le masque). Le masque
@@ -1382,23 +1607,106 @@ export class LayerStack {
    * demande de séparer les tuiles PAR CALQUE : c'est un chantier de tuiles, pas
    * une branche à ajouter ici.
    */
-  private passeFx(sc: LayerScene, w: number, h: number, res: number, zoom: number): Texture {
-    const rayonMonde = this.flouOf(sc.rec.id)
-    if (rayonMonde <= 0) return this.blitTexMsaa!
+  private passeFx(sc: LayerScene, w: number, h: number, res: number, camera: Camera): Texture {
+    const actifs = this.fxActifs(sc.rec.id)
+    if (actifs.length === 0) return this.blitTexMsaa!
     this.flouPass ??= new PasseFlou()
-    // MONDE → ÉCRAN : `zoom` est en px CSS par unité monde, `rayonMonde` en
+    /**
+     * LA CHAÎNE : chaque passe lit la SORTIE de la précédente, dans l'ordre du
+     * moteur (`ORDRE_FX`). `fxActifs` a déjà écarté les neutres, donc aucune
+     * passe ne tourne pour rien — le court-circuit n'est pas ici, il est plus
+     * haut, et il est ainsi le même pour `compose`, pour la pastille et pour
+     * les refus de fusion et d'export.
+     */
+    let src: Texture = this.blitTexMsaa!
+    for (const { passe, r } of actifs) {
+      const out = this.appliquerUnFx(passe, r, src, w, h, res, camera)
+      if (out !== null) src = out
+    }
+    return src
+  }
+
+  /** UNE passe. Rend `null` quand elle n'a rien produit (rayon sous le texel) :
+   * l'appelant garde alors l'entrée, ce qui est exactement ce qu'une passe sans
+   * effet doit laisser derrière elle. */
+  private appliquerUnFx(
+    passe: string,
+    r: Record<string, number>,
+    src: Texture,
+    w: number,
+    h: number,
+    res: number,
+    camera: Camera,
+  ): Texture | null {
+    const p = this.flouPass!
+    // MONDE → ÉCRAN : `camera.zoom` est en px CSS par unité monde, les rayons en
     // unités monde, donc le produit est en px CSS — la même unité que `w`/`h`,
     // qui est ce que la passe attend (elle convertit elle-même en texels).
-    const out = this.flouPass.appliquer(
-      this.renderer,
-      this.msaaRT!.colorTexture,
-      w,
-      h,
-      res,
-      rayonMonde * zoom,
-      rayonMonde,
-    )
-    return out ?? this.blitTexMsaa!
+    if (passe === 'flou') {
+      return p.appliquer(this.renderer, src.source, w, h, res, (r.rayon ?? 0) * camera.zoom, r.rayon ?? 0)
+    }
+    if (passe === 'sharpen') {
+      /**
+       * NETTETÉ = masque flou : `original + k × (original − flou)`. On
+       * RÉUTILISE la passe gaussienne pour produire le flou, plutôt que
+       * d'écrire un noyau de netteté — un second noyau aurait sa propre
+       * pyramide, son propre plafond et sa propre saturation à tenir d'accord
+       * avec la première (leçon n°66).
+       *
+       * Le rayon est en TEXELS d'écran, fixe : c'est le seul effet de la vague
+       * qui appartienne à la vitre, et `SHARPEN_RAYON_TEXELS` dit pourquoi.
+       */
+      const flou = p.appliquer(this.renderer, src.source, w, h, res, SHARPEN_RAYON_TEXELS / res, 0)
+      if (flou === null) return null
+      this.combinePass ??= new PasseCombine()
+      // La cible ne peut être NI l'entrée NI le flou : la passe lit les deux.
+      const cible = this.ardoiseLibre(src, flou, w, h, res)
+      this.combinePass.rendre(this.renderer, src.source, flou.source, (r.intensite ?? 0) / 100, cible)
+      return cible
+    }
+    if (passe === 'noise') {
+      this.bruitPass ??= new PasseBruit()
+      const cible = this.ardoiseLibre(src, null, w, h, res)
+      /**
+       * LE REPÈRE ÉCRAN → MONDE, dérivé de la CAMÉRA et non de la matrice de la
+       * passe (leçon n°87) : c'est ce qui rend le bruit juste dans un EXPORT
+       * cadré, où la racine est translatée.
+       *
+       * ⚠️ Pas « ou une vignette » : une vignette n'atteint jamais cette
+       * fonction — elle extrait `sc.root` directement, donc sans compositing et
+       * sans aucune passe d'effet. Que les vignettes ne montrent aucun effet est
+       * une réserve à part (T5, au dossier), et l'écrire ici revenait à
+       * revendiquer une justesse sur un chemin qu'on ne traverse pas.
+       *
+       * Inverse de `worldToScreen` : (dx, dy) écran depuis le centre, rotation
+       * inverse, division par le zoom.
+       */
+      const c = Math.cos(camera.angle) / camera.zoom
+      const s = Math.sin(camera.angle) / camera.zoom
+      this.bruitPass.rendre(this.renderer, src.source, cible, w, h, {
+        ox: camera.x, oy: camera.y, ax: c, ay: -s, bx: s, by: c,
+      }, r)
+      return cible
+    }
+    if (passe === 'motion') {
+      const l = r.longueur ?? 0
+      /**
+       * L'ANGLE EST EN MONDE, et il faut y ajouter celui du CANEVAS.
+       *
+       * Le réglage mémorise la direction par rapport au DESSIN (c'est ce qui
+       * fait qu'une trainée de vitesse reste sur son axe quand on tourne le
+       * canevas, T22). L'écran, lui, voit `angle_monde + camera.angle` : sans ce
+       * terme, tourner le canevas ferait pivoter le flou par rapport au trait
+       * qu'il floute — un flou qui « nage » sous le dessin, le défaut le plus
+       * visible qu'un effet ancré puisse avoir.
+       */
+      const a = (r.angle ?? 0) * (Math.PI / 180) + camera.angle
+      return p.appliquer(this.renderer, src.source, w, h, res, l * camera.zoom, l, {
+        x: Math.cos(a),
+        y: Math.sin(a),
+      })
+    }
+    return null
   }
 
   /** Y a-t-il, juste au-dessus de la scène i, une chaîne écrêtée qui va
@@ -1474,7 +1782,7 @@ export class LayerStack {
       this.fxApercu !== null ||
       !this.background.visible ||
       this.scenes.some(
-        (sc) => sc.rec.alphaLock === true || sc.rec.clip === true || (sc.rec.flou ?? 0) > 0,
+        (sc) => sc.rec.alphaLock === true || sc.rec.clip === true || fxPorteEffet(sc.rec),
       )
     this.composite = wantComposite
     this.host.removeChildren()

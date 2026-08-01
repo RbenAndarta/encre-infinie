@@ -162,6 +162,60 @@ const FRAGMENT_SRC = /* glsl */ `#version 300 es
   }
 `
 
+/**
+ * RAYON du flou de NETTETÉ, en TEXELS d'écran — fixe, et c'est un arbitrage.
+ *
+ * Tous les autres rayons de cette vague sont en unités MONDE, pour que l'effet
+ * suive le dessin. La netteté fait exception parce qu'elle n'est pas une
+ * grandeur du dessin : elle renforce la transition entre pixels VOISINS, et
+ * « voisin » se dit à l'écran. En unités monde, le même réglage serait un
+ * no-op sous-pixel au dézoom et un halo de contraste local à fort zoom — deux
+ * choses qui ne s'appellent pas « netteté ». La divergence est écrite au
+ * dossier : c'est le seul effet de la vague qui appartienne à la vitre.
+ */
+export const SHARPEN_RAYON_TEXELS = 1.5
+
+/**
+ * LE NEUTRE D'UNE PASSE, écrit ICI et nulle part ailleurs (leçon n°76 + n°66).
+ *
+ * `ajust.ts` le DÉLÈGUE à cette fonction dans la déclaration de chaque effet R,
+ * et `layers.ts` l'appelle pour savoir quelles passes sont réellement actives.
+ * Trois écritures du même fait auraient fini par ne plus s'accorder — et un
+ * neutre sur lequel deux modules ne s'accordent pas, c'est une passe qui tourne
+ * pour rien d'un côté et un indicateur éteint de l'autre.
+ *
+ * Une passe INCONNUE est déclarée neutre : elle ne s'appliquera pas, plutôt que
+ * de s'appliquer avec des paramètres que personne ne sait lire.
+ */
+export function fxNeutre(passe: string, r: Record<string, number>): boolean {
+  const v = (k: string): number => r[k] ?? 0
+  if (passe === 'flou') return v('rayon') <= 0
+  // Motion : c'est la LONGUEUR qui décide, jamais l'angle — un flou de course
+  // nulle ne floute rien, quelle que soit sa direction.
+  if (passe === 'motion') return v('longueur') <= 0
+  if (passe === 'sharpen') return v('intensite') <= 0
+  if (passe === 'noise') return v('intensite') <= 0
+  return true
+}
+
+/**
+ * Ce qu'une passe réglée DIT à l'utilisateur — une ligne, avec ses unités.
+ *
+ * Écrit ici, à côté du neutre, parce que les deux répondent à la même question
+ * (« que porte ce calque ? ») et que trois messages qui la posent — la pastille
+ * du panneau, le refus de fusion, le refus d'export — ne doivent pas avoir
+ * chacun leur idée de la réponse (leçon n°66). L'unité fait partie de la
+ * grandeur (n°78) : « 20 » ne veut rien dire, « 20 u » se vérifie.
+ */
+export function fxLibelle(passe: string, r: Record<string, number>): string {
+  const v = (k: string): number => Math.round(r[k] ?? 0)
+  if (passe === 'flou') return `flou gaussien ${v('rayon')} u`
+  if (passe === 'motion') return `flou de mouvement ${v('longueur')} u à ${v('angle')}°`
+  if (passe === 'sharpen') return `netteté ${v('intensite')} %`
+  if (passe === 'noise') return `bruit ${v('intensite')} %`
+  return passe
+}
+
 /** Ce que la passe a fait de son dernier appel — la porte de lecture du banc.
  * Toutes les grandeurs sont NOMMÉES avec leur unité (leçon n°78) : un rayon
  * sans son référentiel est invérifiable, et il y en a trois ici (monde, px
@@ -280,6 +334,20 @@ export class PasseFlou {
     res: number,
     rayonEcran: number,
     rayonMonde: number,
+    /**
+     * DIRECTION du flou, en composantes d'écran normalisées. `null` = flou
+     * GAUSSIEN (isotrope), obtenu par deux passes orthogonales — c'est la
+     * séparabilité de la gaussienne, et elle n'existe que pour elle. Une
+     * direction = flou de MOUVEMENT : UNE seule passe orientée, parce qu'un
+     * flou directionnel EST une convolution 1D le long de son axe.
+     *
+     * ⚠️ La pyramide, elle, réduit ISOTROPIQUEMENT : un flou de mouvement très
+     * long perd donc un peu de netteté EN TRAVERS de son axe, là où un vrai
+     * flou de vitesse resterait net. Le corriger demanderait des réductions
+     * anisotropes (une chaîne de mips par direction) ; le défaut est borné par
+     * le même plafond que le reste et il est écrit au dossier.
+     */
+    dir: { x: number; y: number } | null = null,
   ): Texture | null {
     if (rayonEcran <= 0 || w <= 0 || h <= 0) return null
     const t0 = performance.now()
@@ -327,20 +395,57 @@ export class PasseFlou {
       source = cible.source
       passes++
     }
-    // 2. LE FLOU, séparable : H puis V, au niveau réduit.
+    // 2. LE FLOU, au niveau réduit.
+    /**
+     * ⚠️ LE CHAÎNAGE — depuis la T6, l'entrée d'une passe peut être la SORTIE
+     * d'une autre, donc l'une de NOS propres textures pleine taille.
+     *
+     * Écrire dans la texture qu'on est en train de lire, dans la même passe,
+     * c'est un résultat indéfini (le GPU ne garantit rien). Le cas n'existait
+     * pas en T5 (l'entrée était toujours le RT du calque) et il apparaît dès
+     * qu'un calque porte DEUX effets : flou puis mouvement, la seconde passe
+     * recevait `pleinB` et voulait y écrire.
+     *
+     * On choisit donc les deux ardoises EN FONCTION de l'entrée, plutôt que de
+     * les figer. Le niveau 0 est le seul concerné : dès qu'il y a réduction,
+     * l'entrée est consommée par la première copie vers `paire(1).a`, qui n'est
+     * jamais une texture pleine taille.
+     */
+    const entreeEstB = this.pleinB !== null && src === this.pleinB.source
     const [hh, vv] = niveaux === 0
-      ? [this.pleinB!, this.pleinA!]
+      ? entreeEstB
+        ? [this.pleinA!, this.pleinB!]
+        : [this.pleinB!, this.pleinA!]
       : [this.paire(niveaux).b, this.paire(niveaux).a]
     const lw = Math.max(1, Math.round(w / 2 ** niveaux)) * res
     const lh = Math.max(1, Math.round(h / 2 ** niveaux)) * res
-    this.rendre(renderer, source, hh, 1 / lw, 0, r)
-    this.rendre(renderer, hh.source, vv, 0, 1 / lh, r)
-    passes += 2
+    /** La texture qui PORTE le flou à la fin de cette étape — nommée plutôt que
+     * déduite : en pyramide, `source` EST `vv` (les deux valent `paire(n).a`),
+     * si bien qu'écrire le résultat dans `vv` ferait lire et écrire la même
+     * texture dans la même passe. Le gaussien y échappait par accident (il
+     * passe par `hh` d'abord) ; la passe orientée, non. */
+    let flou: RenderTexture
+    if (dir === null) {
+      // GAUSSIEN : deux passes orthogonales (la séparabilité n'existe que pour
+      // la gaussienne).
+      this.rendre(renderer, source, hh, 1 / lw, 0, r)
+      this.rendre(renderer, hh.source, vv, 0, 1 / lh, r)
+      flou = vv
+      passes += 2
+    } else {
+      // MOUVEMENT : UNE passe le long de l'axe — un flou directionnel EST une
+      // convolution 1D. Le pas est en UV, donc chaque composante se divise par
+      // la taille de SON axe, sinon la direction se déformerait avec le rapport
+      // d'aspect de la fenêtre (leçon n°50 : deux membres, deux référentiels).
+      this.rendre(renderer, source, hh, dir.x / lw, dir.y / lh, r)
+      flou = hh
+      passes += 1
+    }
     // 3. RÉ-ÉTALEMENT en chaîne, ×2 par palier. Un seul étirement ×2^n
     //    donnerait les facettes bilinéaires classiques des flous « en blocs » :
     //    chaque palier, lui, reconstruit un signal déjà lissé sur au moins
     //    `RAYON_CIBLE` texels, régime où le bilinéaire ne se voit pas.
-    let sortie: RenderTexture = vv
+    let sortie: RenderTexture = flou
     for (let k = niveaux - 1; k >= 1; k--) {
       const cible = this.paire(k).b
       this.rendre(renderer, sortie.source, cible, 0, 0, 0)
@@ -348,8 +453,12 @@ export class PasseFlou {
       passes++
     }
     if (niveaux >= 1) {
-      this.rendre(renderer, sortie.source, this.pleinA!, 0, 0, 0)
-      sortie = this.pleinA!
+      // Même précaution qu'au niveau 0 : le dernier ré-étalement ne doit pas
+      // atterrir dans la texture qui portait l'ENTRÉE de la passe, qu'un
+      // effet précédent peut encore désigner.
+      const cible = entreeEstB ? this.pleinA! : this.pleinB!
+      this.rendre(renderer, sortie.source, cible, 0, 0, 0)
+      sortie = cible
       passes++
     }
     this.etatDernier = {
@@ -432,5 +541,261 @@ export class PasseFlou {
         this.niv[k - 1]!.b.resize(lw, lh, res)
       }
     }
+  }
+}
+
+// ═══════════════════ T6 — NETTETÉ (masque flou) ═══════════════════
+
+const COMBINE_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uNet;    // l'original
+  uniform sampler2D uFlou;   // sa version floutée
+  uniform float uK;          // intensité
+
+  void main() {
+    vec4 o = texture(uNet, vUV);
+    vec4 f = texture(uFlou, vUV);
+    // MASQUE FLOU : original + k·(original − flou). Le détail, c'est
+    // exactement ce que le flou a retiré ; on le rajoute.
+    //
+    // ⚠️ SUR LE RGB PRÉMULTIPLIÉ SEUL, l'alpha rendu tel quel. Renforcer aussi
+    // l'alpha creuserait un liseré de transparence autour de chaque trait — un
+    // halo qu'aucun réglage ne rattrape. Et le résultat est borné à [0, a] :
+    // hors de cet intervalle un prémultiplié n'est plus une couleur valide, et
+    // le blit d'après en ferait n'importe quoi.
+    vec3 rgb = o.rgb + uK * (o.rgb - f.rgb);
+    finalColor = vec4(clamp(rgb, 0.0, o.a), o.a);
+  }
+`
+
+/** La passe à DEUX entrées qui manquait au socle : elle recombine une image
+ * avec une version transformée d'elle-même. Écrite pour la netteté, elle sert
+ * telle quelle à tout effet « original ⊕ f(original) » (le Bloom de la T7 est
+ * le même motif, avec un seuil en plus). */
+export class PasseCombine {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: COMBINE_SRC },
+      resources: {
+        uNet: Texture.WHITE.source,
+        uFlou: Texture.WHITE.source,
+        combineUniforms: { uK: { value: 0, type: 'f32' } },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+
+  rendre(renderer: Renderer, net: TextureSource, flou: TextureSource, k: number, cible: RenderTexture): void {
+    this.mesh.shader!.resources.uNet = net
+    this.mesh.shader!.resources.uFlou = flou
+    ;(this.mesh.shader!.resources.combineUniforms as { uniforms: { uK: number } }).uniforms.uK = k
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T6 — BRUIT PROCÉDURAL ═══════════════════
+
+/**
+ * BRUIT DE VALEUR ANCRÉ AU MONDE, calculé au fragment.
+ *
+ * ─────────────────────────── L'ANCRAGE, ET SON PRIX ─────────────────────────
+ *
+ * Le bruit est échantillonné en coordonnées MONDE, comme le grain de la 8.9 et
+ * pour la même raison : le monde est la seule grandeur que la caméra ne change
+ * pas, donc le bruit reste COLLÉ au dessin. En espace écran il « nagerait »
+ * sous le trait à chaque pan — le défaut le plus visible qu'un bruit puisse
+ * avoir. Le prix est le même qu'en 8.9 : un bruit de taille monde GRANDIT quand
+ * on zoome. Procreate régénère le sien à l'échelle de l'écran ; les deux sont
+ * défendables, et nous restons cohérents avec notre propre grain.
+ *
+ * ⚠️ LE REPÈRE MONDE ARRIVE PAR UNIFORMES, jamais reconstruit depuis la matrice
+ * de la passe — c'est la leçon n°87 mot pour mot : une grandeur reconstruite du
+ * repère de la PASSE se décale dès qu'on rend dans un cadre translaté (export
+ * piloté, vignette cadrée), et le décalage est invisible à l'écran ordinaire.
+ * Ancré à la pose caméra, le bruit est juste dans toutes les passes par
+ * construction.
+ *
+ * ───────────────────────── PÉRIODIQUE OU INFINI : INFINI ────────────────────
+ *
+ * Le grain de la 8.9 est PÉRIODIQUE parce qu'il cuit une texture qui doit se
+ * répéter sans couture. Ici rien n'est cuit : le hachage se calcule au point,
+ * donc le champ est infini et sans motif répété — ce que demande un canvas
+ * infini, où une période finirait par se voir en dézoomant.
+ */
+const BRUIT_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+
+  uniform sampler2D uTex;
+  /** Repère ÉCRAN → MONDE, en uniformes (leçon n°87). */
+  uniform vec2 uTaille;   // taille écran en px CSS
+  uniform vec2 uMondeO;   // monde au centre de l'écran
+  uniform vec2 uMondeA;   // monde par px écran, axe x
+  uniform vec2 uMondeB;   // monde par px écran, axe y
+  uniform float uIntensite; // 0..1
+  uniform float uEchelle;   // taille du grain, en unités monde
+  uniform float uOctaves;   // 1..6
+  uniform float uTurbulence;// 0..1
+  uniform float uMode;      // 0 Clouds, 1 Billows, 2 Ridges
+  uniform float uMulti;     // 0 monochrome, 1 couleur
+  uniform float uAdditif;   // 0 remplace, 1 ajoute
+
+  float hash(vec2 p) {
+    // Hachage entier-flottant classique : pas de texture, donc pas de période.
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+
+  /** Bruit de VALEUR : hachage aux quatre coins d'une cellule, interpolation
+   * lissée (Hermite) — la même famille que le générateur du module de grain, dont
+   * seule la fabrication diffère (là une texture cuite, ici un calcul). */
+  float valeur(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+
+  /** Somme d'octaves, repliée selon le MODE. Les trois modes du handbook ne
+   * sont pas trois bruits : c'est le même champ, replié différemment. */
+  float champ(vec2 p) {
+    float somme = 0.0;
+    float amp = 0.5;
+    float total = 0.0;
+    for (int o = 0; o < 6; o++) {
+      if (float(o) >= uOctaves) break;
+      float v = valeur(p);
+      if (uMode > 1.5) {
+        // RIDGES : crêtes — 1 − |signé|, au carré pour les affûter.
+        float r = 1.0 - abs(2.0 * v - 1.0);
+        v = r * r;
+      } else if (uMode > 0.5) {
+        // BILLOWS : bourgeons — |signé|, plus fin et plus texturé que Clouds.
+        v = abs(2.0 * v - 1.0);
+      }
+      somme += v * amp;
+      total += amp;
+      amp *= 0.5;
+      p *= 2.0;
+    }
+    return somme / max(total, 1e-5);
+  }
+
+  void main() {
+    vec4 src = texture(uTex, vUV);
+    // Rien sous le pixel : pas de bruit. Un ajustement porte sur l'ENCRE du
+    // calque, pas sur le vide autour — sinon le bruit remplirait tout l'écran
+    // et le calque cesserait d'être transparent là où il l'était.
+    if (src.a <= 0.0) { finalColor = src; return; }
+    vec2 px = vUV * uTaille - uTaille * 0.5;
+    vec2 monde = uMondeO + uMondeA * px.x + uMondeB * px.y;
+    vec2 p = monde / max(uEchelle, 0.0001);
+    // TURBULENCE : on tord le DOMAINE avant de l'échantillonner (domain warp).
+    // Déformer la sortie changerait le contraste ; déformer l'entrée déplace le
+    // motif, ce que le mot « tord » décrit.
+    if (uTurbulence > 0.0) {
+      vec2 w = vec2(valeur(p + 5.2), valeur(p + 1.3)) - 0.5;
+      p += w * uTurbulence * 4.0;
+    }
+    vec3 n = uMulti > 0.5
+      ? vec3(champ(p), champ(p + 17.0), champ(p + 43.0))
+      : vec3(champ(p));
+    vec3 rgb;
+    if (uAdditif > 0.5) {
+      // ADDITIF : le bruit s'AJOUTE (semi-transparent par-dessus l'encre).
+      rgb = src.rgb + n * uIntensite * src.a;
+    } else {
+      // OPAQUE : il REMPLACE, à hauteur de l'intensité — c'est le « masque le
+      // dessous à 100 % » du handbook quand le curseur est à fond.
+      rgb = mix(src.rgb, n * src.a, uIntensite);
+    }
+    finalColor = vec4(clamp(rgb, 0.0, src.a), src.a);
+  }
+`
+
+/** Les trois modes du handbook, dans son ordre. Exporté pour que la
+ * déclaration de l'effet et le shader ne puissent pas diverger sur l'indice. */
+export const BRUIT_MODES: readonly string[] = ['clouds', 'billows', 'ridges']
+
+export class PasseBruit {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: BRUIT_SRC },
+      resources: {
+        uTex: Texture.WHITE.source,
+        bruitUniforms: {
+          uTaille: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+          uMondeO: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+          uMondeA: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+          uMondeB: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
+          uIntensite: { value: 0, type: 'f32' },
+          uEchelle: { value: 8, type: 'f32' },
+          uOctaves: { value: 3, type: 'f32' },
+          uTurbulence: { value: 0, type: 'f32' },
+          uMode: { value: 0, type: 'f32' },
+          uMulti: { value: 0, type: 'f32' },
+          uAdditif: { value: 0, type: 'f32' },
+        },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+
+  rendre(
+    renderer: Renderer,
+    src: TextureSource,
+    cible: RenderTexture,
+    w: number,
+    h: number,
+    /** Repère écran → monde, DÉRIVÉ DE LA CAMÉRA et non de la passe (n°87). */
+    repere: { ox: number; oy: number; ax: number; ay: number; bx: number; by: number },
+    r: Record<string, number>,
+  ): void {
+    this.mesh.shader!.resources.uTex = src
+    const u = (this.mesh.shader!.resources.bruitUniforms as { uniforms: Record<string, Float32Array | number> })
+      .uniforms as {
+      uTaille: Float32Array; uMondeO: Float32Array; uMondeA: Float32Array; uMondeB: Float32Array
+      uIntensite: number; uEchelle: number; uOctaves: number; uTurbulence: number
+      uMode: number; uMulti: number; uAdditif: number
+    }
+    u.uTaille[0] = w; u.uTaille[1] = h
+    u.uMondeO[0] = repere.ox; u.uMondeO[1] = repere.oy
+    u.uMondeA[0] = repere.ax; u.uMondeA[1] = repere.ay
+    u.uMondeB[0] = repere.bx; u.uMondeB[1] = repere.by
+    u.uIntensite = Math.max(0, Math.min(1, (r.intensite ?? 0) / 100))
+    u.uEchelle = Math.max(0.5, r.echelle ?? 8)
+    u.uOctaves = Math.max(1, Math.min(6, Math.round(r.octaves ?? 3)))
+    u.uTurbulence = Math.max(0, Math.min(1, (r.turbulence ?? 0) / 100))
+    u.uMode = Math.max(0, Math.min(2, Math.round(r.mode ?? 0)))
+    u.uMulti = (r.multi ?? 0) > 0 ? 1 : 0
+    u.uAdditif = (r.additif ?? 0) > 0 ? 1 : 0
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
   }
 }

@@ -1,4 +1,5 @@
 import type { BrushOptions } from './tessellate'
+import { migrerFx } from './layers'
 import type { BlendKind, LayerGroup, LayerRec } from './layers'
 
 /**
@@ -518,6 +519,30 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     if (Number.isFinite(r.flou) && (r.flou as number) > 0) {
       rec.flou = Math.min(60, r.flou as number)
     }
+    /**
+     * LA CARTE D'EFFETS (T6). Relue passe par passe, et chaque valeur BORNÉE :
+     * un fichier n'est pas une source de confiance, et un rayon de 10 000 ferait
+     * descendre la pyramide jusqu'à sa saturation pour un écran uni. On garde
+     * les nombres FINIS uniquement — un `NaN` traverserait tout le pipeline
+     * jusqu'au shader, où il ne se voit qu'à l'écran noir.
+     */
+    if (r.fx !== null && typeof r.fx === 'object') {
+      const carte: Record<string, Record<string, number>> = {}
+      for (const [passe, brut] of Object.entries(r.fx as Record<string, unknown>)) {
+        if (brut === null || typeof brut !== 'object') continue
+        const reglage: Record<string, number> = {}
+        for (const [k, v] of Object.entries(brut as Record<string, unknown>)) {
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            reglage[k] = Math.max(-360, Math.min(360, v))
+          }
+        }
+        if (Object.keys(reglage).length > 0) carte[passe] = reglage
+      }
+      if (Object.keys(carte).length > 0) rec.fx = carte
+    }
+    // Un `.encre` de la T5 (champ `flou` seul) se replie dans la carte ici, par
+    // la MÊME fonction que le disque et l'undo — jamais une seconde migration.
+    migrerFx(rec)
     if (entier(r.groupId, -1) >= 0) rec.groupId = entier(r.groupId, 0)
     layers.push(rec)
   }

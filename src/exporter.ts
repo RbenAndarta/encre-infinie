@@ -133,6 +133,12 @@ export interface ExportPlan {
   /** Non nul = rien ne sera exporté, et voici pourquoi, avec les chiffres. */
   refus: string | null
   lecture: string
+  /**
+   * Ce que l'image AURA de différent de l'aperçu, dit AVANT le clic. Jumeau de
+   * celui du planificateur vectoriel : jamais une divergence découverte après
+   * coup dans un fichier déjà écrit.
+   */
+  avertissements: string[]
 }
 
 export interface ExportBilan {
@@ -327,7 +333,7 @@ export class Exporteur {
               : 'Rien à exporter — aucune encre visible dans le document'
         return {
           w: 0, h: 0, cadreW: 0, cadreH: 0, resolution: 1, monde: null, octets: 0,
-          refus: m, lecture: m,
+          refus: m, lecture: m, avertissements: [],
         }
       }
       monde = b
@@ -357,7 +363,27 @@ export class Exporteur {
     const lecture = refus
       ? refus
       : `${nb(w)} × ${nb(h)} px — ${mo(octets)} de pixels bruts (RGBA). ${hypothese}.`
-    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, lecture }
+    /**
+     * LA NETTETÉ EST LE SEUL EFFET DE LA VAGUE DONT LE RAYON EST EN PIXELS
+     * D'ÉCRAN, et c'est ici que ça change le LIVRABLE : elle s'applique aux
+     * texels de la CIBLE, donc un export ×4 rend une netteté quatre fois plus
+     * fine que ce que l'aperçu montrait. Ni un bug ni un refus — l'image est
+     * juste, elle n'est simplement pas celle qu'on regardait. Le dire avant le
+     * clic est tout ce qu'on doit à l'utilisateur (relevé par la relecture
+     * adverse).
+     */
+    const avertissements: string[] = []
+    if (resolution !== 1) {
+      const net = this.hote.stack
+        .layers()
+        .find((l) => this.hote.stack.fxEngage(l.id, 'sharpen') !== null && this.hote.stack.alphaOf(l.id) > 0)
+      if (net) {
+        avertissements.push(
+          `la netteté de « ${net.name} » s'applique aux pixels du FICHIER : à ×${resolution}, elle sortira plus fine que dans l'aperçu`,
+        )
+      }
+    }
+    return { w, h, cadreW, cadreH, resolution, monde, octets, refus, lecture, avertissements }
   }
 
   /** Le refus, chiffré, ou `null`. Il dit toujours ce qui EST possible : un
@@ -534,11 +560,11 @@ export class Exporteur {
       if (drain.tuiles) {
         const flouté = stack
           .layers()
-          .find((l) => stack.flouEngage(l.id) > 0 && stack.alphaOf(l.id) > 0)
+          .find((l) => stack.fxSignature(l.id) !== '' && stack.alphaOf(l.id) > 0)
         if (flouté) {
           const m =
-            `Export refusé : la vue dense (tuiles) ne porte pas le flou du calque « ${flouté.name} » ` +
-            `(${nb(stack.flouEngage(flouté.id))} u), l'image sortirait nette. Approchez la vue à l'échelle de travail pour l'exporter.`
+            `Export refusé : la vue dense (tuiles) ne porte pas les effets du calque « ${flouté.name} » ` +
+            `(${stack.fxDescription(flouté.id)}), l'image sortirait sans eux. Approchez la vue à l'échelle de travail pour l'exporter.`
           dire(m)
           return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
         }
@@ -547,7 +573,7 @@ export class Exporteur {
       // raster dont le rayon est en unités monde doit se calculer à l'échelle à
       // laquelle l'image sort, sinon un « tout le dessin » exporterait le flou
       // du zoom où l'on se trouvait.
-      stack.compose(cam.zoom)
+      stack.compose(cam)
       canvas = r.extract.canvas({
         target: this.hote.stage,
         frame: new Rectangle(0, 0, plan.cadreW, plan.cadreH),
@@ -891,6 +917,7 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
     }
     const plan = exporteur.planifier(d)
     const lignes = [plan.lecture, impressionLigne()].filter((x) => x !== null)
+    for (const a of plan.avertissements) lignes.push(`⚠ ${a}`)
     if (note !== null) lignes.push(`⚠ ${note}`)
     lectureEl.textContent = lignes.join('\n')
     lectureEl.classList.toggle('refus', plan.refus !== null)
