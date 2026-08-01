@@ -1636,3 +1636,222 @@ max 1,1 ms sur 30 traits grainés, médiane 0,1 ms).
    trait grainé sélectionné (~1 µs pièce) — l'ancien code allouait au même
    endroit un canvas + une texture de 256 Ko par trait ; ce n'est plus une
    classe de coût, c'est dit pour l'honnêteté.
+
+---
+
+## DOSSIER DE GATE — vague 8 (2026-08-01) — la vague est complète, à toi
+
+**Huit tranches livrées sur neuf**, tip `2a59aee` sur `vague8-texte`, `main`
+intact. La neuvième — **la 8.8, les glyphes PLEINS — est REPORTÉE avec son
+chiffre** (14 à 22 h, dominées par la dispersion sur 12 sites de
+re-tessellation, pas par l'algorithmique) : c'est la décision d'orchestration
+n°44, et sa question de gate est la plus lourde de la vague.
+
+Ce que la vague livre, en une ligne : des guides qui vivent **dans le monde**
+(symétrie V/H/Quadrant/Radial + rotationnel, grille/isométrique/points,
+perspective 1-3 points), le **Drawing Assist par calque**, **QuickShape à 6
+formes sur 6**, le **texte en contour** (parseur TrueType maison, cinq fontes
+embarquées, import de tes fichiers) et le **grain « Texturized »**.
+
+Régime inchangé : marathon, aucun arrêt de tranche pour test manuel, filet
+technique entier (garde adverse bloquante, banc réel, un commit par tranche).
+**Le gate global couvre désormais les vagues 4 → 8** ; rien ne merge sur `main`
+sans ton « c'est bon ».
+
+Et une chose la distingue des vagues 5 à 7 : celles-ci étaient **additives par
+construction**. Pas celle-ci. Le Drawing Assist s'insère entre ta main et le
+pixel, la symétrie duplique dans le chemin de finalisation, et le grain a
+**modifié le shader du moteur**. C'est ce qui fait du point 0 ci-dessous non pas
+une formalité mais **la** promesse de la vague : à chaque tranche livrée, les
+trois empreintes de référence sont revenues **au bit** — `?seed=1` `fd9235d8` /
+`f752cbb1` / 7 231 px ; `?seed=8000` `add7494` / `4283bb5f` / 10 589 ;
+`?seed=1&legacy=1` `fd9235d8` / `3fe1a57a` / 7 230 — avec contre-preuve à chaque
+fois (témoin décalé d'un pixel : `910f419b` / `954f4a2d`). Le banc dit que rien
+n'a bougé ; c'est ta main qui tranche.
+
+### Ordre de passage conseillé
+
+L'ordre du fichier n'est PAS l'ordre de test. Celui-ci va du **passif au
+prescriptif** : d'abord ce qui ne fait que se montrer (les guides), ensuite ce
+qui prend la main sur ton trait (l'assistance, QuickShape), enfin ce qui ajoute
+de la matière (le texte, le grain). Chaque bloc renvoie aux **gestes déjà
+numérotés** dans sa section — ce tableau orchestre, il ne récrit pas.
+
+| # | Section | Gestes | Pourquoi ici | Arbitrages |
+|---|---|---|---|---|
+| **0** | **LE NEUTRE** (en tête de fichier) | ses **4** points | Guides éteints, le trait doit être celui de la vague 7. Le shader du moteur a changé : si le trait « traîne » ou si la pression du premier trait diffère, **tout s'arrête là** | — |
+| 1 | **8.1 — Socle + symétrie V/H** | 11 gestes | Le socle de tout le reste (nœuds, éditeur, persistance, rebasage). Le geste **6** — un posé à l'endroit exact du nœud, éditeur fermé, **dessine** — est la garantie qui protège ton geste dans les quatre tranches de guides | 1-6 |
+| 2 | **8.2 — Symétrie complète** | 7 gestes | Enchaîne directement : même axe, mêmes nœuds, quatre modes de plus. Le point de ressenti est le geste **6**, le lâcher en radial (8 traits finalisés d'un coup) | 7-11 |
+| 3 | **8.3 — Grilles** | 7 gestes | Premier guide purement visuel. Le geste **1** porte **la** question à l'œil de la vague : le pop d'alpha au franchissement de décade (réserve n°1, chiffrée, deux sorties écrites) | 12-16 |
+| 4 | **8.4 — Perspective** | 7 gestes | Même famille que la grille, une grammaire de plus (taper POSE quelque chose). Le geste **5** re-vérifie la garantie du posé, sur un guide qui, lui, s'édite au canevas | 17-21 |
+| 5 | **8.5 — Drawing Assist** | 7 gestes | **La bascule de la vague** : à partir d'ici, un guide agit sur ton trait. À faire quand les quatre guides te sont familiers, sinon tu ne sauras pas ce qui te surprend | 22-26 |
+| 6 | **8.6 — QuickShape** | 5 gestes | Juste après, parce que la 8.5 a mesuré leur **collision** (une forme cristallisée quitte la règle en silence, réserve n°1 de la 8.5) : tu juges les deux d'affilée | 27-30 |
+| 7 | **8.7 — Texte** | 10 gestes | Bloc autonome, le plus long. Prévois un `.ttf` ou un `.ttc` du Mac pour le geste **8** (`/System/Library/Fonts/`) — et sache d'avance qu'un `.otf` PostScript sera refusé, en le disant | 31-43 |
+| 8 | **8.9 — Grain** | 9 gestes | En dernier parce qu'il se juge sur du dessin déjà fait. Gestes **3** et **4** = les deux points de ressenti (le grain collé au dessin en panant, le motif qui grandit au zoom — arbitrage 45, vraie question de gate) | 45-48 |
+| — | **8.8 — Glyphes pleins** | aucun (reportée) | Rien à tester : à **décider**. Sa question de gate est à la fin de sa section | 44 |
+
+Les durées ne sont pas données : elles seraient une estimation d'orchestration,
+pas une mesure. Chaque bloc est autonome et peut s'étaler sur plusieurs
+sessions — à condition de refaire **le point 0** à chaque reprise.
+
+### Les trois choses à regarder même si tu manques de temps
+
+1. **Le neutre**, guides éteints (les 4 points). C'est la seule vague depuis la 4
+   qui a touché le chemin d'ingestion ET le shader du moteur. Le banc dit
+   bit-identique dans les trois modes ; ton doigt est le juge de paix.
+2. **Le verrou du Drawing Assist** (8.5, gestes 2 et 3) : le trait part libre sur
+   8 px d'écran, puis il ne quitte plus son axe jusqu'au lâcher. Aide ou prison ?
+   C'est la seule chose de la vague qui décide **à ta place** pendant le geste.
+3. **Le grain en panant et en zoomant** (8.9, gestes 3 et 4) : il est collé au
+   dessin — c'est voulu — donc il **grossit** quand tu zoomes, à l'inverse de
+   Procreate. Les deux sont défendables et je ne peux pas choisir pour toi.
+
+### Les 48 arbitrages, vérifiés un par un
+
+**Compte : 48**, série continue **1 → 48**, sans trou ni doublon (vérifiée
+numéro par numéro dans les neuf sections). Répartition : 8.1 → 6, 8.2 → 5,
+8.3 → 5, 8.4 → 5, 8.5 → 5, 8.6 → 4, 8.7 → 13, 8.8 → 1, 8.9 → 4 ; somme = 48.
+
+⚠️ **Un défaut de numérotation, dit plutôt que maquillé.** Les **cinq décisions
+de cadrage** (section « Les ARBITRAGES de la vague », en tête de fichier) portent
+elles aussi les numéros **1 à 5**, et entrent donc en collision avec les
+numéros 1 à 5 de la 8.1. La vague 7 n'avait pas ce défaut (série unique 1→44) ;
+ici la 8.1 a redémarré à 1. **Convention pour lever l'ambiguïté** : les décisions
+de cadrage se citent par leur **LETTRE** (A, B, C, D, E — c'est ainsi que le plan
+`docs/vague8-tranches.md` §4 les nomme), les arbitrages de tranche par leur
+**numéro**. Rien d'autre n'est ambigu.
+
+**Les cinq décisions de cadrage** (détail : en tête de ce fichier) — **A** la
+symétrie fabrique de vrais traits séparés ; **B** les guides vivent dans le
+monde, pas sur l'écran ; **C** le Drawing Assist projette dur et verrouille
+l'axe ; **D** la grille change de pas quand tu zoomes ; **E** le texte arrive en
+contour d'abord, en plein ensuite.
+
+**Tranche 8.1 — socle + symétrie V/H**
+
+1. La symétrie duplique aussi la **gomme** (même chemin de finalisation que l'encre ; l'exclure aurait demandé une exception).
+2. **Échap ferme l'éditeur, il n'éteint pas le guide** — éteindre a son propre bouton, « Aucun ».
+3. **Les nœuds n'existent que l'écran d'édition ouvert** : c'est ce qui interdit à un guide allumé de voler un posé de pinceau. Prix : rouvrir le panneau pour déplacer l'axe.
+4. **L'axe naît au centre de la VUE**, pas au point (0, 0) — sur un canvas infini, zéro n'est pas un lieu.
+5. **Les répliques ont des `order` CONSÉCUTIFS**, pas partagés : ce sont deux traits, donc un translucide **s'assombrit** là où il recouvre sa réplique (comme dans Procreate).
+6. **« Verticale » = axe vertical**, donc miroir gauche/droite (vocabulaire Procreate), écrit en toutes lettres dans le panneau.
+
+**Tranche 8.2 — symétrie, modes complets**
+
+7. **Rotationnel = le groupe CYCLIQUE de même ordre** (lecture du handbook : les réflexions sont remplacées par des rotations, à nombre de copies constant).
+8. **Conséquence assumée : en rotationnel, Verticale et Horizontale font la même chose** — la note du panneau le DIT plutôt que de griser (le grisage ferait perdre le choix V/H au décochage).
+9. **Les lignes du guide restent affichées en rotationnel** : elles ne sont plus des miroirs mais elles disent le centre et les secteurs.
+10. **Un seul angle pour tout le faisceau** — on ne peut pas incliner un axe seul (modèle Procreate).
+11. **Le schéma persisté porte une VERSION** (`v: 2`), pour que la garde de la leçon n°80 distingue un champ jamais existé d'un champ manquant.
+
+**Tranche 8.3 — grilles**
+
+12. **Trois modes, un seul éditeur** (grille, isométrique, points partagent modèle, nœuds, persistance, rendu) ; seul réglage ajouté : le **pas**, commun aux trois.
+13. **La bande lisible est [24, 240) px, pas [24, 160)** : avec des décades pures, la borne du plan est **arithmétiquement impossible**. Décades gardées, bande ancrée sur le seuil bas ; le fondu ramène la densité **perçue** entre 24 et 120 px.
+14. **L'isométrique est à 30° / 150° / verticale** (convention du dessin technique ; le handbook hésite).
+15. **Les points n'ont pas de subdivision** — une décade de plus les multiplierait par cent.
+16. **Le pas est une LONGUEUR, pas un lieu** : il ne participe donc pas au rebasage d'origine flottante (prouvé au banc plutôt que raisonné).
+
+**Tranche 8.4 — perspective**
+
+17. **Densité angulaire BINAIRE (×2), pas décimale** — et comme le rapport de la bande égale le rapport de subdivision, le franchissement y est **continu en alpha comme en ensemble** : c'est exactement ce que les décades de la grille ne peuvent pas offrir, donc la sortie si le pop de la 8.3 te gêne.
+18. **Le point à l'infini est une BRANCHE, pas un accident** : au-delà d'une distance, les rayons deviennent des parallèles, et le banc l'exerce.
+19. **L'horizon se DÉDUIT des points de fuite, il ne se règle pas** (Procreate le laisse glisser ; un horizon qui contredirait ses points serait une figure fausse).
+20. **Retirer un point se fait au bouton, en un clic**, sur le point sélectionné — pas de confirmation en deux temps.
+21. **La sélection d'un point n'est pas persistée** : c'est une intention d'édition, pas une propriété du dessin.
+
+**Tranche 8.5 — Drawing Assist**
+
+22. **L'assistance ne s'applique PAS à la symétrie** (le handbook range deux choses sous le même mot). **Divergence restante** : chez Procreate la réplication elle-même est conditionnée au calque assisté ; chez nous elle s'applique partout depuis la 8.1.
+23. **La règle est posée par le POSÉ**, pas par la ligne de guide la plus proche — snapper sur la plus proche téléporterait le premier pixel du trait.
+24. **Projection DURE, pas attraction molle** (décision C ; le handbook autorise ailleurs l'autre lecture).
+25. **La gomme est contrainte elle aussi** — même ingestion, et une règle valable pour l'encre mais pas pour la gomme serait une surprise de plus à retenir.
+26. **Allumer l'assistance sans guide réactive le dernier utilisé** ; si le document n'en a jamais eu, l'assistance **refuse en le disant** (leçon n°64).
+
+**Tranche 8.6 — QuickShape**
+
+27. **UNE détection pour trois formes** : triangle, quadrilatère et poly-ligne sortent du même calcul (Douglas-Peucker, puis classement par nombre de coins et fermeture).
+28. **Le test de polygone fermé passe AVANT celui de l'ellipse** — correctif d'un défaut **pré-existant** (le rectangle se cristallisait en ovale) par l'ORDRE et non par un seuil durci, qui aurait risqué de refuser de vraies ellipses.
+29. **Les nouvelles formes s'éditent par une SIMILITUDE** (échelle + rotation autour du centroïde) ; l'étirement non uniforme appartient au mode Edit Shape, qui est la part reportée.
+30. **Aucun genre de géométrie nouveau ne descend dans le moteur** : une forme cristallisée est un trait de points ordinaires.
+
+**Tranche 8.7 — texte en contour**
+
+31. **UN BLOC POSÉ EST FIGÉ** : au « Terminé », le texte devient N traits ordinaires et on ne re-tape plus dedans. Corriger = ⌘Z, et on recommence. C'est la divergence de fond avec Procreate, et c'est la 8.8.
+32. **Aucun décodeur CFF, aucun WOFF** : un `.otf` PostScript ou un WOFF/WOFF2 est **refusé en le disant** (deux seconds parseurs, pas un réglage). Les `.ttc` du Mac marchent — Helvetica donne 6 faces.
+33. **Les polices importées vivent pour la SESSION** ; un document qui réclame une police absente le **DIT** et retombe sur la première embarquée.
+34. **Échap POSE, il n'annule pas** ; « Annuler » est un bouton distinct, toujours visible. Un bloc vide sort sans pousser un pas d'undo qui ne défait rien.
+35. **⌘Z est REFUSÉ pendant la saisie, en le disant** — sinon il défairait un trait d'AVANT sous un texte pas encore posé. Il n'y a **pas d'undo de frappe**.
+36. **La taille du texte est en px de DESSIN**, figés à l'ouverture de la boîte : zoomer pendant la saisie **rapproche** le texte, il ne le grossit pas — comme l'encre déjà posée.
+37. **Le souligné est un trait plein**, pas un rectangle en contour (qui donnerait deux lignes parallèles).
+38. **Le contour est OBLIGATOIRE dans cette tranche** (décision E), et le panneau écrit ce qui manque avec.
+39. **Un septième curseur, hors handbook : l'ÉPAISSEUR du contour** — chez Procreate *Outline* est un booléen sur du plein ; chez nous tout est contour, donc son épaisseur décide de l'allure.
+40. **Les fontes embarquées sont RÉDUITES à ~230 caractères latins** (DejaVu, 2,8 Mo → **176 Ko**), glyphes prouvés identiques à l'original (217 caractères × 5 faces, zéro écart, avec contre-preuve). Ni grec, ni cyrillique, ni CJK : pour eux, importer une police complète.
+41. **Aucun crénage AUTOMATIQUE** (ni `kern` ni GPOS) : ça se voit sur « AV », « To », « Ya » — et c'est à ça que sert le curseur Crénage.
+42. **UN BUDGET DE TRAVAIL, pas seulement une profondeur** (correctif de la garde) : 256 composants par glyphe, 300 000 entrées de table de caractères ; au-delà, le décodage s'arrête et **le dit**. Deux ordres de grandeur au-dessus des vrais glyphes composites.
+43. **Un caractère absent de la police se DIT** (nombre de manquants + la sortie), au lieu de ne rien dessiner en silence.
+
+**Tranche 8.8 — glyphes pleins (reportée)**
+
+44. **Je REPORTE la 8.8 plutôt que de la commencer**, avec son tableau de coût (**14-22 h**) : une demi-8.8 serait très exactement la leçon n°66 sur du texte — plein au montage, creux au premier aller-retour de zoom.
+
+**Tranche 8.9 — grain « Texturized »**
+
+45. **Le grain a une taille MONDE, donc il grandit au zoom** — conséquence directe du prélèvement en espace monde, qui est lui-même ce qui le rend stable au pan. Procreate fait l'inverse (finesse constante à l'écran, motif qui nage quand on navigue).
+46. **La texture est PROCÉDURALE, pas un fichier** (bruit de valeur, quatre octaves) : aucune licence à documenter, et l'absence de couture devient une **identité** au lieu d'une propriété espérée d'un PNG.
+47. **L'intensité est par BROSSE, la taille du motif par DOCUMENT** : un grain est celui du PAPIER, deux échelles sur un même dessin donneraient deux matières étrangères.
+48. **La gomme n'est jamais grainée** — sa géométrie sculpte la profondeur ; un grain y ferait des trous dans le trou.
+
+### Les questions de gate, rassemblées
+
+Dire « oui », « non » ou « plus tard » suffit : aucune ne bloque le reste. Les
+deux premières sont d'un autre poids que les autres — elles engagent une
+direction, pas un réglage.
+
+| # | La question | Siège |
+|---|---|---|
+| **A** | **Le texte en CONTOUR te suffit-il pour la V1, ou les glyphes PLEINS passent-ils devant la vague 9 ?** Ma lecture : si la V1 doit **annoter** un dessin, les pleins passent devant ; si elle doit **lettrer**, le contour suffit. Coût du plein : 14-22 h | 8.8, § « La question de gate, pour Reda » |
+| **B** | **Veux-tu un grain qui appartient au DESSIN (le nôtre, il grandit au zoom) ou à l'ÉCRAN (Procreate, il nage quand on navigue) ?** Les deux sont défendables | 8.9, arbitrage n°45 |
+| C | Le **pop d'alpha** de la grille au franchissement de décade (0,600 → 1,000 en une frame, neuf lignes sur dix) **se voit-il** en zoomant lentement ? Deux sorties écrites : déplacer la bascule, ou fondre le principal aussi (une décision de conception) — plus une troisième, passer la grille en ×2 comme la perspective | 8.3, réserve n°1 ; arbitrage n°17 |
+| D | Le **verrou** du Drawing Assist (axe choisi à 8 px, plus rien ne le change) se sent-il comme une aide ou comme une contrainte ? Et 8 px est-il le bon endroit ? | Cadrage C ; 8.5, gestes 2-3 |
+| E | Veux-tu une **aimantation qu'on peut forcer** plutôt que la projection dure ? | 8.5, arbitrage n°24 |
+| F | Veux-tu qu'une forme **QuickShape cristallisée reste calée sur le guide** ? Aujourd'hui elle quitte la règle **en silence** (0,00° contraint → 47,98° après cristallisation) | 8.5, réserve n°1 ; 8.6, réserve n°3 |
+| G | Veux-tu qu'un **calque puisse échapper à la symétrie** (c'est le modèle Procreate ; chez nous elle s'applique partout depuis la 8.1) ? | 8.5, arbitrage n°22 |
+| H | La symétrie fabrique de **vrais traits séparés** : gommer un côté ne gomme pas l'autre, le lasso peut n'attraper qu'une moitié. Attendais-tu qu'ils restent solidaires ? | Cadrage A ; 8.1, réserve n°3 |
+| I | Veux-tu **gommer en miroir** par défaut ? | 8.1, arbitrage n°1 |
+| J | Les guides **vivent dans le monde** (ils glissent et zooment avec le dessin) : c'est bien ce que tu veux ? | Cadrage B |
+| K | La grille **change de pas au zoom** (règle graduée) ou tu préfères un **pas fixe** réglé une fois pour toutes ? | Cadrage D |
+| L | Le **rotationnel** : ma lecture du handbook (rotations au lieu de réflexions, nombre de copies constant) est à juger sur un « L » | 8.2, arbitrages n°7-8 |
+| M | Texte : « **⌘Z et je retape** » te suffit-il, ou veux-tu un bloc ré-éditable (c'est la 8.8) ? | 8.7, arbitrage n°31 |
+| N | Texte : **fermer le panneau, ou changer d'outil, doit-il poser le bloc** ? Aujourd'hui la saisie survit (deux indicateurs restent : la boîte et le bouton allumé) | 8.7, réserve n°7 |
+| O | Veux-tu du **grain sur le surligneur** un jour ? Si oui, c'est un troisième modèle de composition à concevoir, pas une ligne | 8.9, réserve n°3 |
+| P | La **taille du motif de grain doit-elle entrer au format `.encre`** ? Aujourd'hui le manifeste s'arrête à `texte` : exporter un dessin grainé à 200 px puis le réimporter le ramène à 64 (l'intensité, elle, voyage avec les traits). Lacune nommée dans le code à l'endroit exact où le format la comblera : 5 sites + validation | 8.9, réserve n°5 |
+| Q | Les **répliques de symétrie échantillonnent le grain à la position monde de la SOURCE** : les huit copies portent le même motif. Comportement identique à la première passe (donc pas une régression), mais peut-être un défaut à part entière | 8.9, réserve n°7 |
+
+### Les réserves ouvertes, une ligne chacune
+
+- **8.1** — aucun **raccourci clavier** pour les guides ; le nœud vert tourne l'axe **sans lecture d'angle** pendant le geste (la 3E, elle, l'affiche) ; une réplique n'est pas liée à son original (réserve n°3 = question **H**).
+- **8.2** — le **radial est fixé à 8 segments** (une table à changer, rien dans l'UI, rien de mesuré à 6 ou 12) ; rien n'empêche de poser l'axe **hors de l'écran** puis de dessiner (les répliques atterrissent loin de la vue) ; le résidu de réflexion du radial (**0,072**) n'est pas nul — les axes diagonaux sont rééchantillonnés par la grille de pixels, sub-pixel mais mesurable.
+- **8.3** — le **pop d'alpha** (question **C**) ; **pas de snap** (c'est la 8.5, et c'est voulu : le plan sépare le guide et l'assist pour que le gate reste décidable) ; le nombre de lignes n'a **pas de plafond dur** (borné par la règle, pas par un garde — un plafond jamais atteint serait un chemin non exercé).
+- **8.4** — l'**horizon ne se déplace pas indépendamment** (n°19) ; un point de fuite aux **coordonnées non finies** tombe dans la branche du point à l'infini et n'y trace qu'une ligne (inoffensif et borné, mais indevinable).
+- **8.5** — **QuickShape éteint l'assistance en plein geste et ne le dit pas** (question **F**) ; le **seuil de 8 px est en pixels ÉCRAN**, donc au zoom ×40 la zone libre fait 0,2 px de monde ; **l'assistance ne se voit pas AVANT de dessiner** (Procreate non plus, mais candidat d'amélioration si le verrou surprend).
+- **8.6** — le **second doigt n'est pas livré** (contrainte cercle/carré/équilatéral + crans de 15°, **un seul geste** dans le handbook) : il entre en collision frontale avec la grammaire à deux doigts déjà livrée (pincement = zoom, tap deux doigts = annuler), ça se conçoit avec toi ; le **mode Edit Shape n'est pas livré** (nœuds déplaçables — une tranche à lui seul) ; les seuils sont réglés sur des gestes **synthétiques** (tremblement simulé ±2,2 px), et le chiffre à bouger si ta main tremble autrement est la tolérance de simplification (4,5 % de la diagonale).
+- **8.7** — **pas de CFF, pas de WOFF** (une part réelle de ta bibliothèque `~/Library/Fonts` sera refusée, en le disant) ; **bloc figé** (question **M**) ; **polices importées non persistées** ; **pas de crénage automatique** ; une **fonte piégée est BORNÉE, pas refusée à l'import** (refuser le fichier entier ferait payer ses 6 000 glyphes à toutes les polices honnêtes) ; **pas de sélection de texte à la souris** ni de ⌘V ; **bloc plafonné à 1 000 caractères**, refus dit ; **fermer le panneau ne ferme pas la saisie** (question **N**) ; les **surrogates UTF-16** comptent pour deux caractères au curseur.
+- **8.9** — le **grain ne s'applique qu'à l'encre opaque** (question **O**) ; le **`.encre` ne porte pas la taille du motif** (question **P**) ; les **répliques de symétrie** échantillonnent au monde de la source (question **Q**) ; `markGrain` s'arme même quand le curseur revient à sa valeur de départ (une écriture débouncée de plus, sans conséquence) ; **pendant le glissement du curseur de taille, le champ lointain garde l'ancienne taille** jusqu'au relâché (compromis assumé contre un clignotement) ; `__encre.grainOps` n'expose que la moitié **vivante** — le REPOS n'a pas de porte de banc, à ajouter à la première tranche qui re-touche ce fichier.
+- **Toute la vague** — **aucun test au stylet réel ni au tactile** : tout est joué en événements synthétiques. Poser un point de fuite du doigt pendant qu'un autre doigt navigue, dessiner à la Wacom sous assistance, cristalliser au stylet : trois cas que seul ton matériel exercera.
+- **Ce qui n'entrera pas par cette porte** — grains *Moving*, Shape Source, Dual Brush, Stamp Color Jitter : tous présupposent un **tampon répété le long d'un chemin** là où notre trait est un ruban continu. C'est un second tessellateur, donc une vague, pas une tranche (mur n°1 du plan).
+
+### Les défauts PRÉ-EXISTANTS mesurés en gatant
+
+Quatre, tous antérieurs au diff de leur tranche, tous mesurés plutôt que déduits :
+
+1. **Le rectangle cristallisait en OVALE** (le test d'ellipse absorbait tout ce qui se referme). **CORRIGÉ en 8.6** par l'ordre des tests ; la preuve chiffrée est que le quadrilatère rendait, avant le diff, l'empreinte de l'ellipse. Leçon versée : *un classifieur à une seule classe n'en est pas un* — le correctif juste n'est pas un seuil, c'est une alternative. (§ 8.6, arbitrage n°28)
+2. **Une clef de persistance ne pouvait pas s'EFFACER** : les files testaient leur VALEUR pour décider d'écrire, si bien qu'éteindre la symétrie laissait `symetrie` sur le disque et la ramenait au rechargement. **Mesuré, pas déduit** (allumer → recharger → éteindre → recharger → toujours là), avec sonde qualifiée (le même protocole sur le texte passait). **CORRIGÉ dans un diff SÉPARÉ**, `src/persist.ts` seul, commit `5060099` ; les quatre autres files n'avaient pas ce défaut et n'ont pas été touchées. (§ 8.7, réserve n°10)
+3. **Un second pointeur combiné à Espace, à la molette ou à la touche `R` pendant un trait passe par `panDirect`, hors du gel de caméra** (`nav.ts:583`). Relevé par la garde en vérifiant la 8.5, plus large qu'elle, **non corrigé** — consigné pour ne pas être redécouvert. L'assistance suppose la caméra gelée pendant le geste, et elle l'est par tous les chemins ordinaires (prouvé par la garde). (§ 8.5, réserve n°6)
+4. **Tant qu'aucun chunk n'existe, les réglages de frame du grain ne s'écrivent nulle part** : un chunk créé en cours de frame rend sa PREMIÈRE frame aux valeurs d'usine si le document en a d'autres. Une frame, encre grainée seulement. **Signalé, pas corrigé** (mot pour mot le cas d'avant le diff). (§ 8.9, banc)
+
+Et une **fuite documentée hors tranche** : `programData.uniformDirtyGroups` côté
+Pixi, quelques dizaines d'octets par chunk **créé** dans la session, jamais
+nettoyés — quelques Mo après une très longue session de zoom continu. La fuite
+jumelle, elle, est **fermée** (`shader.destroy()` dans `Chunk.destroy()` : sans
+lui, chaque chunk recuit laissait deux écouteurs de plus, à vie).

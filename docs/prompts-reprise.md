@@ -1,35 +1,56 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> **ÉTAT au 2026-07-31 ~00h30 (marathon relancé par Reda le 30 : « on
+> **ÉTAT au 2026-08-01 (marathon relancé par Reda le 30 juillet : « on
 > continue toutes les vagues en loop ») :**
-> - **VAGUES 5, 6 ET 7 COMPLÈTES.** v5 : 10/10 sur `vague5-couleurs`
+> - **VAGUES 5, 6, 7 ET 8 COMPLÈTES.** v5 : 10/10 sur `vague5-couleurs`
 >   (tip `b35e900`, ~15 arbitrages). v6 : 25/25 sur `vague6-selections`
 >   (tip `04f4ba4`, rotation du canvas comprise, ~30 arbitrages). v7 :
 >   9/9 sur `vague7-exports` (tip `fd28ec5` — PNG/JPEG, .encre
 >   écriture/lecture, Galerie multi-document, repères+dossiers+liens #hash,
 >   SVG, PDF main-écrit, cadre région/DPI/sélection, image de référence ;
 >   44 arbitrages, dossier tests-vague7.md ordre de passage rédigé).
-> - **VAGUE 8 EN COURS** sur `vague8-texte` (chaînée sur `vague7-exports`).
->   Plan : `docs/vague8-tranches.md` (9 tranches, 8.1 socle guides+symétrie
->   → … → 8.8 glyphes pleins XL reportable → 8.9 grain). Implémenteur frais
->   par vague ; garde persistante `garde-t1` (la relancer par message pour
->   obtenir chaque verdict).
-> - `main` n'a PAS bougé. Le gate global ressenti couvre les vagues 4→N :
->   dérouler tests-vague4.md → 5 → 6 → 7 (→ 8…), arbitrages groupés
->   (~110 cumulés à la fin de la v7).
+> - **VAGUE 8 COMPLÈTE** sur `vague8-texte` (tip `2a59aee`) : **8 tranches
+>   livrées sur 9** — socle de guides + symétrie V/H, symétrie complète
+>   (quadrant/radial/rotationnel), grilles 2D/iso/points, perspective 1-3
+>   points, Drawing Assist par calque, QuickShape 6 formes sur 6, texte en
+>   CONTOUR (parseur TrueType maison, 5 fontes embarquées, import), grain
+>   « Texturized ». **La 8.8 (glyphes PLEINS) est REPORTÉE AVEC SON CHIFFRE**
+>   (14-22 h, dominées par la dispersion sur 12 sites de re-tessellation,
+>   pas par l'algorithmique — commit `1dc29cd`) : c'est une question de gate
+>   pour Reda, pas une dette silencieuse. **48 arbitrages** + les 5 décisions
+>   de cadrage (A→E) ; dossier de gate rédigé **à la FIN** de
+>   `docs/tests-vague8.md` (ordre de passage, 17 questions de gate, réserves,
+>   4 défauts pré-existants mesurés). ⚠️ Défaut de numérotation dit dans le
+>   dossier : les décisions de cadrage portent aussi 1→5 — les citer par
+>   LETTRE, les arbitrages de tranche par numéro.
+> - `main` n'a PAS bougé. Le gate global ressenti couvre les vagues **4→8** :
+>   dérouler tests-vague4.md → 5 → 6 → 7 → 8, arbitrages groupés (les 53 de
+>   la v8 s'ajoutent aux ~110 cumulés à la fin de la v7).
 > - Bilans de garde : v5 deux familles récidivistes (transitions non
 >   soldées, portée CSS) ; v6 zéro défaut chemin pointeur→pixel sur 24
 >   tranches ; v7 UNE famille (« l'état qui survit à son sujet », deux
->   occurrences, une ligne chacune). Le chemin pointeur→pixel n'a JAMAIS
->   été entamé depuis la vague 4.
+>   occurrences, une ligne chacune) ; v8 des BLOQUANTS réels et fermés (les
+>   deux fontes piégées de la 8.7 ; six violations dont deux bloquantes à la
+>   8.9, dont un pic de 16,8 ms à la finalisation du premier trait grainé).
+>   La v8 est la première depuis la 4 à toucher l'ingestion du trait (8.5)
+>   et le shader du moteur (8.9) : le neutre est resté **bit-identique dans
+>   les 3 modes à chaque tranche**, avec contre-preuve — mais c'est là que le
+>   gate ressenti de Reda compte le plus.
 >
 > **REPRISE (deux options)** :
 > 1. **Gate global d'abord** (si Reda veut tester) : skill `gate-etape`,
 >    dérouler les tests-vagueN.md dans l'ordre, arbitrages groupés ; merge
 >    sur `main` SEULEMENT après « c'est bon ».
-> 2. **Continuer le marathon** : coller le PROMPT DE MARATHON ci-dessous,
->    en pointant la vague en cours (« lis docs/vague8-tranches.md, le plan
->    est prêt ; branche vague8-texte »).
+> 2. **Continuer le marathon** : coller le PROMPT DE MARATHON ci-dessous, en
+>    pointant la **vague 9**. **Son plan est DÉJÀ ÉCRIT** :
+>    `docs/vague9-tranches.md` (T1→T9 + Liquify scopé, murs chiffrés §3,
+>    arbitrages d'autonomie §4 — l'arbitrage-mère : couleur = VECTORIEL,
+>    effets = raster) et le squelette `docs/tests-vague9.md`. Commencer par
+>    T1 (coquille non destructive + HSB, §2.1 — elle paie toute la
+>    plomberie). Branche `vague9-adjustments` chaînée sur `vague8-texte`.
+>    ⚠️ Le mur du « raster des calques » (`docs/plan-vagues.md` l.108) est
+>    déjà décomposé dans le plan : voie V (T1-T4) sans raster du tout, voie
+>    R (T5+) avec ses trois murs chiffrés à T5.
 >
 > (Réglages inchangés : modèle `fable` = boucle, elle ORCHESTRE et committe,
 > ne code jamais src/ ; agents mécaniques = `opus` explicitement ; harnais
@@ -145,12 +166,23 @@ matériel posée d'avance). Commit docs, pas de garde nécessaire.
   scoper honnêtement), import d'images, **bookmarks + dossiers** (la
   décision d'ANCRAGE d'abord — audit §3.E, précision à zoom extrême),
   Galerie multi-document, crop/resize.
-- **VAGUE 8 — Texte & guides** : symétrie d'abord, grilles/perspective/
-  Drawing Assist, texte vectoriel ; grains/Shape/Dual Brush = murs
-  probables à nommer.
-- **VAGUE 9 — Adjustments** : HSB/Balance/Curves puis effets ; beaucoup
-  de murs de compositing possibles — chiffrer avant de promettre ;
-  Liquify = chantier.
+- **VAGUE 8 — Texte & guides** (`vague8-texte`) — **FAITE**, 8/9, tip
+  `2a59aee`. Les murs annoncés au cadrage ont tous été NOMMÉS avec leur
+  chiffre plutôt que forcés : glyphes pleins = 8.8 reportée (14-22 h) ;
+  grains *Moving*/Shape Source/Dual Brush = second tessellateur, donc une
+  vague (seul le grain « Texturized » était à notre portée, et il est
+  livré) ; second doigt de QuickShape et mode Edit Shape = non livrés,
+  raisons écrites.
+- **VAGUE 9 — Adjustments** (`docs/plan-vagues.md` l.108) — **PROCHAIN
+  CHANTIER, plan DÉJÀ ÉCRIT** (`docs/vague9-tranches.md`, 428 l. : T1→T9,
+  murs chiffrés, Liquify scopé non promis, Clone hors vague). Voie V
+  (vectoriel, T1-T4 = la promesse de la vague) : coquille non destructive +
+  HSB, Color Balance+Invert, Curves+histogramme pondéré par l'aire d'encre,
+  Gradient Map. Voie R (raster, T5-T9) : socle fxRT + Gaussian Blur (les 3
+  murs mesurés là), Motion/Sharpen/Noise, Bloom/Chromatic, Perspective
+  Blur/Halftone/Glitch, mode Pencil ; interaction « glisser = valeur % » ;
+  Liquify/Clone en phase ultérieure. Chiffrer les murs de compositing
+  AVANT de promettre, comme la 8.8.
 - **VAGUE 10 — Polish & préférences** : mode clair, gaucher, sidebar
   configurable, Gesture Controls, Rapid Undo Delay, aide, i18n — et y
   RAPATRIER les réglages « en attendant les Préférences » (courbe
