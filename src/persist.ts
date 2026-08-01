@@ -101,6 +101,16 @@ function openDb(name: string): Promise<IDBDatabase> {
 export class Persistence {
   private db: IDBDatabase | null = null
   private dirty = new Set<number>()
+  /**
+   * Enregistrements de TRAIT réellement écrits depuis le chargement (vague 9,
+   * T1). Un compteur, pas un journal : il répond à « le disque a-t-il pu
+   * recevoir quelque chose depuis cet instant ? », qui est la question de
+   * l'aperçu d'un ajustement — il promet de ne rien écrire, et il doit pouvoir
+   * le PROUVER plutôt qu'énumérer les causes qui écrivent à sa place (rebasage
+   * de l'origine flottante, file débouncée déjà pleine à l'ouverture…). Une
+   * énumération oublie ; un compteur, non.
+   */
+  traitsEcrits = 0
   private cameraDirty: SavedCamera | null = null
   private layersDirty: LayerRec[] | null = null
   private groupsDirty: LayerGroup[] | null = null
@@ -474,7 +484,10 @@ export class Persistence {
     const store = tx.objectStore('strokes')
     for (const id of this.dirty) {
       const snap = this.snapshot(id)
-      if (snap) store.put(snap)
+      if (snap) {
+        store.put(snap)
+        this.traitsEcrits++
+      }
     }
     this.dirty.clear()
     if (this.cameraDirty) {

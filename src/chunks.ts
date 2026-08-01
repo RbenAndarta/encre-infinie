@@ -204,15 +204,27 @@ export interface ChunkSlot {
   birth: number
 }
 
+/**
+ * rgba8 prémultiplié depuis un RVB DÉJÀ décodé (`0xrrggbb`) + alpha.
+ *
+ * Le cœur de `packColor`, extrait pour la recoloration EN MASSE (vague 9, T1) :
+ * un ajustement de calque repacke la couleur de 100 000 traits, et relire une
+ * chaîne `#rrggbb` par trait, c'est une expression régulière par trait pour une
+ * donnée que l'appelant tient déjà en entier. Une seule algèbre pour les deux
+ * portes — la prémultiplication et ses arrondis ne peuvent pas diverger.
+ */
+export function packRgb(rgb: number, alpha: number): number {
+  const a = Math.max(0, Math.min(1, alpha))
+  const r = Math.round(((rgb >> 16) & 255) * a)
+  const g = Math.round(((rgb >> 8) & 255) * a)
+  const b = Math.round((rgb & 255) * a)
+  return (Math.round(a * 255) << 24) | (b << 16) | (g << 8) | r // little-endian ABGR
+}
+
 /** rgba8 prémultiplié depuis '#rrggbb' + alpha. */
 export function packColor(hex: string, alpha: number): number {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
-  const v = m ? parseInt(m[1]!, 16) : 0
-  const a = Math.max(0, Math.min(1, alpha))
-  const r = Math.round(((v >> 16) & 255) * a)
-  const g = Math.round(((v >> 8) & 255) * a)
-  const b = Math.round((v & 255) * a)
-  return (Math.round(a * 255) << 24) | (b << 16) | (g << 8) | r // little-endian ABGR
+  return packRgb(m ? parseInt(m[1]!, 16) : 0, alpha)
 }
 
 export class Chunk {
@@ -391,7 +403,26 @@ export class Chunk {
 
   /** Réécrit la couleur d'un trait (sélection, opacité) sans re-tesseller. */
   recolorSlot(slot: ChunkSlot, packedColor: number): void {
+    this.writeSlotColor(slot, packedColor)
+    this.flushColors()
+  }
+
+  /**
+   * Écrit la couleur d'un trait SANS téléverser (vague 9, T1 — mur n°1).
+   *
+   * `colBuf.update` téléverse TOUT le tampon utilisé, soit 32 Ko pour un chunk
+   * plein, quelle que soit la taille du slot. C'est sans conséquence pour la
+   * teinte de sélection (une poignée de traits) ; sur un ajustement de calque,
+   * un appel par trait ferait ~3,2 Go de téléversement pour 100 000 traits.
+   * D'où la séparation : la recoloration en masse remplit tous les slots d'un
+   * chunk puis appelle `flushColors` UNE fois.
+   */
+  writeSlotColor(slot: ChunkSlot, packedColor: number): void {
     this.col.fill(packedColor, slot.vertexStart, slot.vertexStart + slot.vertexCount)
+  }
+
+  /** Téléverse le tampon de couleurs — une fois, après un lot d'écritures. */
+  flushColors(): void {
     this.colBuf.update(this.usedVerts * 4)
   }
 

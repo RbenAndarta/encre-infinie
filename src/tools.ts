@@ -477,8 +477,14 @@ export interface ShellHooks {
 // même raison que les précédents. Une nuance propre à lui : Échap ferme les
 // popovers, mais `texte.ts` capte la touche AVANT (phase de capture) tant qu'un
 // bloc est en saisie — Échap POSE alors le bloc, ce que le plan tranche au §6.
+// `ajust` (vague 9, T1 — le menu Ajustements) est le dixième, et pour la même
+// raison que les précédents : il hérite ainsi de l'exclusion mutuelle, d'Échap
+// et du miroir d'état sans en redemander une ligne. Nuance propre à lui : Échap
+// ferme le MENU comme tous les autres, mais le MODE d'ajustement (la barre) a sa
+// propre sortie, captée plus haut dans `main.ts` — refermer un menu et annuler
+// un ajustement sur 100 000 traits ne sont pas le même geste.
 const POPOVERS = [
-  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes', 'guides', 'texte',
+  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes', 'guides', 'texte', 'ajust',
 ] as const
 
 /**

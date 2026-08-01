@@ -15,6 +15,7 @@ import { DebugOverlay } from './debug'
 import {
   COULEURS,
   colorRoundTripSelfTest,
+  hexToRgb,
   installPalette,
   palettesMigrationSelfTest,
   themesSelfTest,
@@ -31,7 +32,7 @@ import {
 } from './tessellate'
 import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
 import { Camera } from './camera'
-import { setChunkClock } from './chunks'
+import { packColor, packRgb, setChunkClock } from './chunks'
 import {
   GRAIN_BORNES,
   grainCoutureSelfTest,
@@ -265,6 +266,24 @@ import { installAide, toggleAide } from './aide'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fermerRegion, installRegion, ouvrirRegion, regionActive } from './region'
+/** ⚠️ `ajust*` = le MENU AJUSTEMENTS (vague 9) ; `*Ajustement` juste en dessous
+ * = le cadrage de l'IMAGE DE RÉFÉRENCE (7.9). Deux sujets sans rapport dont les
+ * noms se ressemblent : le préfixe les sépare partout, ici comme aux sites. */
+import {
+  ajustActif,
+  ajustCibleIds,
+  ajustEtat,
+  ajustFinir,
+  ajustNeutreSelfTest,
+  ajustPasseEnCours,
+  ajustRegler,
+  ajustSaisir,
+  ajustTick,
+  fermerAjust,
+  installAjust,
+  ouvrirAjust,
+  type AjustCible,
+} from './ajust'
 import {
   ajustementActif,
   chargerReference,
@@ -2887,6 +2906,7 @@ const shellHooks: ShellHooks = {
     // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
     // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
     onUndo: () => {
+      if (ajustGele()) return false
       if (gestureActive()) {
         toast('Terminez le trait pour annuler')
         return false
@@ -2895,6 +2915,7 @@ const shellHooks: ShellHooks = {
       return true
     },
     onRedo: () => {
+      if (ajustGele()) return false
       if (gestureActive()) {
         toast('Terminez le trait pour rétablir')
         return false
@@ -3238,6 +3259,32 @@ function gestureActive(): boolean {
   return drawing || erasing || lassoActive || cutActive || movingSel || xforming
 }
 
+/**
+ * LE DOCUMENT EST-IL GELÉ PAR UN AJUSTEMENT EN COURS (vague 9, T1) ?
+ *
+ * Un aperçu a écrit des couleurs qui ne sont dans AUCUN pas d'annulation, et sa
+ * sortie promet de rendre les couleurs de base. Dépiler l'historique entre les
+ * deux ferait diverger le document de sa pile (l'ancienne couleur restaurée par
+ * l'op serait recouverte par la restauration de l'aperçu) ; MUTER le document
+ * entre les deux est pire encore, puisque la mutation pousse sa propre op dans
+ * cette même fenêtre.
+ *
+ * Quatre portes le lisent, et c'est la liste entière de ce qui touche à la pile
+ * hors d'un geste de pointeur : `shellHooks.onUndo`, `.onRedo` (sidebar,
+ * QuickMenu et taps 2/3 doigts y passent), le ⌘Z du clavier, et le scrub à
+ * trois doigts qui vide le calque. Le message est VERBE-NEUTRE pour cette
+ * raison — il sert les quatre.
+ *
+ * Le refus s'ANNONCE (règle UX de Reda) : muet, il passerait pour un ⌘Z cassé.
+ * Déclaration de FONCTION, donc hissée — elle est lue par `shellHooks`, qui est
+ * construit plus haut dans le module (leçon n°11).
+ */
+function ajustGele(): boolean {
+  if (!ajustActif()) return false
+  toast('Ajustement en cours — Appliquer, Annuler ou Échap d’abord')
+  return true
+}
+
 const nav = installNavigation(surface, camera, {
   // `cutActive` en fait partie : `cutPts` est en px ÉCRAN et n'est converti en
   // monde qu'au RELÂCHÉ, avec l'état caméra de FIN. Une molette pendant la coupe
@@ -3246,8 +3293,13 @@ const nav = installNavigation(surface, camera, {
   isDrawing: () => drawing || erasing || lassoActive || cutActive || movingSel,
   cancelStroke,
   gestureActive,
-  undo: () => history.undo(),
-  redo: () => history.redo(),
+  // Les taps 2/3 doigts passent par les MÊMES portes que la sidebar et le
+  // QuickMenu depuis la 9.1 : c'étaient les seules entrées à appeler
+  // `history` en direct, donc les seules qu'un verrou d'historique ne pouvait
+  // pas couvrir. `nav.ts` teste déjà `gestureActive` avant d'appeler — le
+  // double contrôle ne change aucun comportement, il ferme la divergence.
+  undo: () => void shellHooks.onUndo(),
+  redo: () => void shellHooks.onRedo(),
   /**
    * SCRUB à trois doigts = vider le calque actif (4.15).
    *
@@ -3275,6 +3327,11 @@ const nav = installNavigation(surface, camera, {
       toast('Terminez le geste pour vider le calque')
       return
     }
+    // ET le verrou d'AJUSTEMENT (9.1), pour la raison qui a mis l'autre ici :
+    // ce geste MUTE le document et POUSSE une op, dans la fenêtre même que
+    // `ajustGele` déclare gelée. Il refuse et le dit, comme les trois autres
+    // portes de l'historique.
+    if (ajustGele()) return
     const id = stack.activeId
     if (stack.isEmpty(id)) {
       toast('Calque déjà vide')
@@ -3628,6 +3685,27 @@ const history = new History({
   applyOrders: (ids, orders) => appliquerOrdres(ids, orders),
   applyGroups: (ids, gids) => appliquerGroupes(ids, gids),
   applyLocks: (ids, to) => appliquerVerrous(ids, to),
+  /**
+   * Recoloration (vague 9, T1) : le MÊME écrivain que l'engagement — un pas
+   * d'ajustement annulé doit rendre exactement ce qu'il a pris, dans les
+   * chunks, les meshes, les tuiles et sur le disque.
+   *
+   * Le calque de routage est celui du PREMIER trait retrouvé, pas une valeur
+   * mémorisée dans l'op : un ajustement porte sur un calque, mais ses traits
+   * ont pu déménager entre-temps (fusion) — `peindreCouleurs` a l'échappatoire
+   * unitaire pour ceux-là.
+   */
+  applyColors: (ids, colors) => {
+    let layerId = stack.activeId
+    for (let i = 0; i < ids.length; i++) {
+      const s = strokes[ids[i]!]
+      if (s !== undefined) {
+        layerId = s.layerId
+        break
+      }
+    }
+    peindreCouleurs(layerId, ids, colors, ids.length, true)
+  },
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
   // le calque est restauré avant les traits qui en dépendent.
   layerRestore: (rec, index) => {
@@ -9870,6 +9948,33 @@ surface.addEventListener('pointerdown', (e) => {
   }
 
   /**
+   * LE MODE D'AJUSTEMENT (9.1) prend la main en PREMIER, avant le texte et les
+   * nœuds du guide : tant qu'un ajustement est ouvert, **le posé règle, il ne
+   * dessine pas** — et ça se dit, la barre du mode est à l'écran tout du long
+   * avec ses sorties. Même rang qu'à Échap, où l'ajustement passe aussi en
+   * tête : un mode qui tient le posé du canvas est le plus modal des états.
+   *
+   * `ajustSaisir` sort sur une comparaison de booléen le reste du temps, donc
+   * rien n'est ajouté au chemin du trait. Le glissement, lui, vit sur `window`
+   * (porteur filtré) et non ici.
+   */
+  if (ajustSaisir(e)) {
+    e.preventDefault()
+    return
+  }
+  /**
+   * LE MODE TEXTE (8.7) ensuite — et devant les nœuds du guide. C'est
+   * l'exigence d'étanchéité de sa tranche : tant qu'un bloc est en saisie, un
+   * posé ne pose JAMAIS de trait. `texteSaisir` rend donc toujours vrai quand
+   * une composition vit (elle saisit un nœud, déplace la boîte, ou POSE le bloc
+   * si le posé tombe dehors) — et sort sur une comparaison de pointeur nul le
+   * reste du temps, c'est-à-dire pendant qu'on dessine.
+   */
+  if (texteSaisir(e, camera)) {
+    e.preventDefault()
+    return
+  }
+  /**
    * LES NŒUDS DU GUIDE (8.1) prennent la main avant tout geste de canvas — et
    * AVANT `setPointerCapture` : le geste de nœud vit sur `window` (motif par
    * geste de `rowdrag.ts`), capturer le pointeur sur la surface lui enverrait en
@@ -9880,18 +9985,6 @@ surface.addEventListener('pointerdown', (e) => {
    * comparaison de booléen. Un guide simplement allumé ne coûte rien ici et ne
    * vole aucun posé.
    */
-  /**
-   * LE MODE TEXTE (8.7) prend la main AVANT tout — y compris avant les nœuds du
-   * guide. C'est l'exigence d'étanchéité de la tranche : tant qu'un bloc est en
-   * saisie, un posé ne pose JAMAIS de trait. `texteSaisir` rend donc toujours
-   * vrai quand une composition vit (elle saisit un nœud, déplace la boîte, ou
-   * POSE le bloc si le posé tombe dehors) — et sort sur une comparaison de
-   * pointeur nul le reste du temps, c'est-à-dire pendant qu'on dessine.
-   */
-  if (texteSaisir(e, camera)) {
-    e.preventDefault()
-    return
-  }
   if (guidesSaisir(e, camera)) {
     e.preventDefault()
     return
@@ -12352,8 +12445,14 @@ app.ticker.add(() => {
   if (useChunks) {
     stack.layout(camera)
     // recuisson budgétée : LOD + compaction — JAMAIS en vue dense (les
-    // chunks troués en attente des tuiles ne doivent pas bouger)
-    stack.maintain(camera, !drawing && !farMode)
+    // chunks troués en attente des tuiles ne doivent pas bouger), et JAMAIS
+    // pendant qu'une repeinte d'ajustement est en vol (9.1) : chaque cran de
+    // glissement repeint toute la cible, ce qui ANNULE le job de recuisson en
+    // cours, que `maintain` ré-armerait à la frame suivante pour le faire
+    // annuler encore. Oscillation bornée mais pure perte — et une recuisson qui
+    // lit des couleurs à moitié rafraîchies n'a rien de bon à cuire. Elle
+    // reprend d'elle-même à la convergence, donc dès que la main s'arrête.
+    stack.maintain(camera, !drawing && !farMode && !ajustPasseEnCours())
   }
   const t3 = performance.now()
   if (t3 - t2 > perf.chunks) perf.chunks = t3 - t2
@@ -12362,6 +12461,14 @@ app.ticker.add(() => {
   if (t4 - t3 > perf.mount) perf.mount = t4 - t3
   retessVisible()
   retessPreview() // LOD des aperçus de découpe (hors `mounted`), 1 par frame
+  /**
+   * APERÇU D'AJUSTEMENT (9.1) — la recoloration se répartit sur les frames,
+   * comme les recuissons de coulisse, et commence par ce qui est à l'écran.
+   * 2 ms : le reste du tick en dépense déjà ~2,5 (recuisson) + ~3 (tuiles) sur
+   * le budget de 8,33. Sort sur une comparaison de booléen quand aucun
+   * ajustement n'est ouvert — c'est-à-dire pendant qu'on dessine.
+   */
+  ajustTick(2)
   // Tuiles UNIQUEMENT en champ lointain : à l'échelle de travail leur modèle
   // (requête bbox + sous-échantillonnage + rubans à largeur constante) MENT —
   // c'était la source des « traits fantômes » pendant le remplissage d'une
@@ -13026,7 +13133,21 @@ function documentPourEncre(): EncreSource {
  * et il a besoin d'un `strokes[]` déjà vide pour recompter l'encre.
  */
 function viderDocument(): number[] {
-  // Le geste et la sélection d'abord : `clearSelection` referme aussi les
+  /**
+   * L'AJUSTEMENT EN COURS D'ABORD (9.1), avant même la sélection : sa cible est
+   * une liste d'INDEX de `strokes[]` figée à son ouverture. Après remplacement,
+   * ces index désignent d'autres traits — la passe d'aperçu irait recolorer, à
+   * chaque frame, l'encre du document qui arrive, et « Appliquer » persisterait
+   * la corruption. Exactement le raisonnement de `history.clear()` trois lignes
+   * plus bas, et la même famille que `fitMemo` et `regionExport` : un mémo qui
+   * survit à son sujet affirme un état faux (leçon n°51).
+   *
+   * `false` = on ANNULE : la passe rend leurs couleurs de base aux traits qu'on
+   * quitte, tant qu'ils sont encore là. C'est le bon ordre — un document qu'on
+   * abandonne doit partir avec ses vraies couleurs, pas avec un aperçu.
+   */
+  fermerAjust(false)
+  // Le geste et la sélection ensuite : `clearSelection` referme aussi les
   // découpes EN ATTENTE et leurs meshes d'aperçu, qui pointent des traits
   // qu'on est sur le point de faire disparaître.
   clearSelection()
@@ -13501,6 +13622,296 @@ installRegion({
 function nb2(v: number): string {
   return Math.round(v).toLocaleString('fr-FR')
 }
+
+// ——————————— AJUSTEMENTS (vague 9, T1) ———————————
+
+/**
+ * `persist.traitsEcrits` et `tiles.cuissons` à l'ouverture du dernier
+ * ajustement — les deux signaux qui distinguent « rien n'a mémorisé une couleur
+ * d'aperçu » de « quelque chose a pu en mémoriser une » (cf. `ferme` plus bas).
+ * Deux compteurs comparés, pas deux listes de causes à tenir à jour.
+ */
+let ajustEcrits = -1
+let ajustCuissons = -1
+
+/**
+ * Mémo `0xrrggbb → '#rrggbb'`. `StrokeRec.color` est une CHAÎNE et le restera
+ * (c'est ce que lisent les deux sites de cuisson, les textures de mesh, le SVG
+ * et le disque) ; l'ajustement, lui, travaille en entiers. Un document a
+ * beaucoup de traits et peu d'encres : ce mémo est ce qui rend le coût de la
+ * conversion indépendant du nombre de traits.
+ *
+ * Il est SEMÉ par `cible` avec les chaînes RÉELLES du document, si bien qu'un
+ * retour au neutre réécrit sur chaque trait la chaîne qu'il portait déjà — pas
+ * une reconstruction équivalente. Même doctrine que le re-swap de la 3E : on
+ * rend ce qu'on a pris, on ne le refabrique pas.
+ */
+const hexParEntier = new Map<number, string>()
+function hexDeRgb(v: number): string {
+  const memo = hexParEntier.get(v)
+  if (memo !== undefined) return memo
+  const out = '#' + v.toString(16).padStart(6, '0')
+  hexParEntier.set(v, out)
+  return out
+}
+
+/** Tampons du LOT de recoloration — alloués une fois, agrandis au besoin.
+ * `peindreCouleurs` est appelée jusqu'à une fois par frame pendant un aperçu :
+ * deux tableaux neufs par frame sur 100 000 traits, ce serait 800 Ko de déchet
+ * par frame. */
+let recolorIds = new Uint32Array(0)
+let recolorPk = new Uint32Array(0)
+
+/**
+ * LE SEUL ÉCRIVAIN de la couleur d'un lot de traits déjà cuits (vague 9, T1).
+ *
+ * Trois appelants, un seul chemin : l'aperçu budgété (`engage = false`),
+ * l'engagement d'un ajustement et l'annulation/rétablissement de son pas
+ * d'historique (`engage = true`). Deux implémentations de « repeindre N
+ * traits » auraient été deux façons de le faire à moitié — c'est exactement la
+ * classe de la leçon n°66.
+ *
+ * `rgb[i]` est la couleur de DOCUMENT de `ids[i]` (`0xrrggbb`). Ce qui est écrit :
+ *
+ * - `s.color`, la vérité que TOUS les chemins de rendu relisent — cuisson et
+ *   recuisson de LOD comprises. Sans elle, l'aperçu se déferait au premier
+ *   changement de zoom ;
+ * - `s.selTint`, RE-DÉRIVÉE de la nouvelle couleur quand le trait est
+ *   sélectionné : la teinte n'est pas une seconde couleur de document, c'est une
+ *   fonction de la première (`selectionTint`) ;
+ * - le tampon de couleur du chunk, par LOT — un téléversement par chunk touché
+ *   (mur n°1 du plan : un appel unitaire par trait ferait ~3,2 Go de
+ *   téléversement sur 100 000 traits) ;
+ * - la texture du mesh individuel quand le trait en a un (épaisseur
+ *   verrouillée, aperçu de découpe, `?legacy=1`).
+ *
+ * Ce qui n'est écrit QUE si `engage` (arbitrage 5 — un aperçu qui salit le
+ * document a déjà engagé) : l'invalidation des tuiles, sur la bbox d'UNION et
+ * non une par trait ; la persistance, marquée en lot puis programmée UNE fois ;
+ * la vignette du calque.
+ */
+function peindreCouleurs(
+  layerId: number,
+  ids: Uint32Array,
+  rgb: Uint32Array,
+  n: number,
+  engage: boolean,
+): void {
+  if (recolorIds.length < n) {
+    recolorIds = new Uint32Array(n)
+    recolorPk = new Uint32Array(n)
+  }
+  let k = 0
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let i = 0; i < n; i++) {
+    const s = strokes[ids[i]!]
+    // Une bande de GOMME PIXEL ne se recolore JAMAIS (sa couleur cuite est
+    // (0,0,0,0) : elle sculpte l'encre, elle n'en est pas). Elle est déjà hors
+    // de la cible, ce test couvre l'annulation d'un pas ancien.
+    if (s === undefined || s.erase) continue
+    const hex = hexDeRgb(rgb[i]!)
+    s.color = hex
+    if (s.selTint !== null) s.selTint = selectionTint(hex)
+    if (s.mesh) appliquerEncreMesh(s.mesh, s.selTint ?? hex, s.brush.grain ?? 0)
+    if (s.layerId === layerId) {
+      recolorIds[k] = s.id
+      recolorPk[k] = s.selTint === null ? packRgb(rgb[i]!, s.alpha) : packColor(s.selTint, s.alpha)
+      k++
+    } else if (useChunks) {
+      // Échappatoire : un trait qui a changé de calque depuis l'ajustement
+      // (annulation tardive, après une fusion). Un appel unitaire plutôt qu'un
+      // second lot — le cas est rare et le chemin doit rester juste, pas rapide.
+      stack.fieldFor(s.layerId).recolor(s.id, s.selTint ?? hex, s.alpha)
+    }
+    if (engage) {
+      if (s.wx0 < x0) x0 = s.wx0
+      if (s.wy0 < y0) y0 = s.wy0
+      if (s.wx1 > x1) x1 = s.wx1
+      if (s.wy1 > y1) y1 = s.wy1
+      persist.markDirtyQuiet(s.id)
+    }
+  }
+  if (useChunks && k > 0) stack.fieldFor(layerId).recolorBatch(recolorIds, recolorPk, k)
+  if (!engage) return
+  // Une SEULE invalidation, sur l'union : `tiles.invalidate` parcourt toutes les
+  // tuiles ET abandonne le job de cuisson à chaque appel — par trait, ce serait
+  // O(traits × tuiles) et une cuisson qui ne finit jamais (mur n°1).
+  if (x0 <= x1) tiles.invalidate(x0, y0, x1, y1)
+  persist.schedulePending()
+  stack.touch(layerId)
+  camera.dirty = true
+}
+
+installAjust({
+  /**
+   * Les raisons de ne PAS ouvrir un ajustement, en un seul endroit. Deux
+   * aujourd'hui, et la seconde n'est pas décorative : `texte.ts` capte Échap en
+   * phase de CAPTURE tant qu'un bloc est en composition (la touche POSE le
+   * bloc), si bien que « Échap = annuler », qu'annonce la barre du mode, serait
+   * FAUX — et les deux modes se tiendraient mutuellement la sortie. Un mode
+   * dont la sortie affichée ne fonctionne pas est pire qu'un mode fermé.
+   */
+  refusDOuverture: () =>
+    gestureActive()
+      ? 'Termine le geste avant d’ouvrir un ajustement'
+      : texteActif()
+        ? 'Termine ton bloc de texte (Terminé ou Échap) avant d’ouvrir un ajustement'
+        : null,
+  toast,
+  /**
+   * LA CIBLE, prouvée sur le DOCUMENT et non sur le champ de chunks (leçon
+   * n°48) : un trait pas encore monté, en zone froide ou en cours de
+   * déplacement n'est dans aucun chunk, et il doit être ajusté quand même.
+   *
+   * Trois refus, et chacun NOMME son calque (leçon n°69 — la portée muette du
+   * cutter a coûté deux sessions). Les traits VERROUILLÉS sont écartés, mais
+   * comptés : « rien ne s'est passé » et « tes traits sont verrouillés » ne
+   * doivent pas se ressembler.
+   */
+  cible: (): AjustCible | null => {
+    const layerId = stack.activeId
+    const rec = stack.active
+    if (stack.isLocked(layerId)) {
+      toast(`« ${rec.name} » est verrouillé — le cadenas de sa rangée le libère`)
+      return null
+    }
+    if (!stack.effVisible(rec)) {
+      toast(`« ${rec.name} » est masqué — coche sa case pour voir l’ajustement`)
+      return null
+    }
+    const liste: number[] = []
+    let verrouilles = 0
+    for (const s of strokes) {
+      if (s.layerId !== layerId || s.deleted || s.erase) continue
+      if (s.locked === true) {
+        verrouilles++
+        continue
+      }
+      liste.push(s.id)
+    }
+    if (liste.length === 0) {
+      toast(
+        verrouilles > 0
+          ? `« ${rec.name} » : ses ${verrouilles} traits sont verrouillés — rien à ajuster`
+          : `« ${rec.name} » n’a aucune encre à ajuster`,
+      )
+      return null
+    }
+    const ids = new Uint32Array(liste)
+    const base = new Uint32Array(liste.length)
+    for (let i = 0; i < liste.length; i++) {
+      const s = strokes[liste[i]!]!
+      const c = hexToRgb(s.color)
+      base[i] = c === null ? 0 : (c[0] << 16) | (c[1] << 8) | c[2]
+      // Semence du mémo : au neutre, chaque trait retrouvera SA chaîne, pas une
+      // reconstruction équivalente. Seule la forme canonique est semée — une
+      // couleur écrite autrement (majuscules, dièse absent) se canonise, ce qui
+      // est le bon sens de l'écart.
+      if (!hexParEntier.has(base[i]!) && /^#[0-9a-f]{6}$/.test(s.color)) {
+        hexParEntier.set(base[i]!, s.color)
+      }
+    }
+    ajustEcrits = persist.traitsEcrits
+    ajustCuissons = tiles.cuissons
+    return { layerId, nom: rec.name, ids, base, verrouilles }
+  },
+  /** Une lecture de la vue par TRANCHE, pas une par trait. Les deux membres de
+   * chaque comparaison sont en unités MONDE (bbox d'encre du trait contre bornes
+   * monde de la fenêtre) — c'est un ORDRE DE PRIORITÉ, pas un culling : ce qui
+   * est écarté ici est repeint par la seconde boucle de la passe. */
+  filtreVisible: () => {
+    const [vx0, vy0, vx1, vy1] = camera.viewWorldBounds()
+    return (id: number): boolean => {
+      const s = strokes[id]
+      return s !== undefined && s.wx1 > vx0 && s.wy1 > vy0 && s.wx0 < vx1 && s.wy0 < vy1
+    }
+  },
+  peindre: (layerId, ids, rgb, n) => peindreCouleurs(layerId, ids, rgb, n, false),
+  /**
+   * LES TROIS TROUS de la promesse « l'aperçu ne mémorise rien », et aucun ne
+   * vient de l'aperçu : ce sont d'autres mécanismes qui écrivent pendant qu'on
+   * règle, chacun pour sa propre raison légitime.
+   *
+   * 1. **Le DISQUE.** `camera.rebaseIfNeeded` marque TOUS les traits sales
+   *    quand l'origine flottante bouge (leur repère persisté change) ; et une
+   *    file débouncée déjà pleine à l'ouverture se vide 800 ms plus tard. Le
+   *    disque reçoit alors des couleurs d'APERÇU que l'annulation ne réécrirait
+   *    jamais — corruption silencieuse et définitive, invisible au banc
+   *    (`?seed=` désactive la persistance).
+   * 2. **Les TUILES.** Une cuisson tombée pendant l'aperçu fige la couleur
+   *    qu'elle a lue. `tiles.invalidate` n'est appelé qu'à l'engagement (c'est
+   *    l'arbitrage 5), donc rien ne la défait : au dézoom suivant, le champ
+   *    lointain montrerait une couleur que le document n'a plus. C'est la forme
+   *    exacte de la leçon n°31 — une tuile au contenu mensonger.
+   * 3. **La VIGNETTE.** Même chose, en plus petit : `stack.touch` est réservé à
+   *    l'engagement, une vignette re-rendue pendant l'aperçu garderait les
+   *    couleurs annulées. Le `touch` est INCONDITIONNEL, lui : il ne coûte qu'un
+   *    rafraîchissement différé, et il n'existe pas de compteur qui séparerait
+   *    proprement les captures faites pendant le mode.
+   *
+   * On ne teste donc pas les CAUSES (une énumération en oublie une — leçon
+   * n°49) mais l'EFFET : deux compteurs, comparés à leur valeur d'entrée. Ils
+   * n'ont pas bougé → l'annulation n'écrit rien et n'invalide rien, ce que
+   * l'arbitrage 5 promet. Ils ont bougé → une réparation, une seule fois.
+   */
+  ferme: (c, engage) => {
+    // `engager` a déjà fait le tour (tuiles, disque, vignette) : il ne reste
+    // que le relâchement des ressources.
+    if (!engage) {
+      if (ajustEcrits !== persist.traitsEcrits) {
+        for (let i = 0; i < c.ids.length; i++) persist.markDirtyQuiet(c.ids[i]!)
+        persist.schedulePending()
+      }
+      if (ajustCuissons !== tiles.cuissons) {
+        let x0 = Infinity
+        let y0 = Infinity
+        let x1 = -Infinity
+        let y1 = -Infinity
+        for (let i = 0; i < c.ids.length; i++) {
+          const s = strokes[c.ids[i]!]
+          if (s === undefined) continue
+          if (s.wx0 < x0) x0 = s.wx0
+          if (s.wy0 < y0) y0 = s.wy0
+          if (s.wx1 > x1) x1 = s.wx1
+          if (s.wy1 > y1) y1 = s.wy1
+        }
+        // UNE invalidation d'union, jamais une par trait (mur n°1).
+        if (x0 <= x1) tiles.invalidate(x0, y0, x1, y1)
+      }
+      stack.touch(c.layerId)
+      camera.dirty = true
+    }
+    // Le mémo hexadécimal a avalé une couleur par cran de glissement et par
+    // encre de la cible : sur un glissement de bout en bout, des milliers
+    // d'entrées qui ne resserviront jamais. Il est re-semé par `cible` à chaque
+    // ouverture, donc le vider ici ne coûte rien et le borne à la durée d'UN
+    // ajustement.
+    hexParEntier.clear()
+  },
+  engager: (c, apres) => {
+    let change = false
+    for (let i = 0; i < apres.length; i++) {
+      if (apres[i] !== c.base[i]) {
+        change = true
+        break
+      }
+    }
+    // La passe d'aperçu a pu s'arrêter en chemin (budget) : l'engagement repeint
+    // TOUT, y compris quand rien ne change — sinon un écran à moitié rattrapé
+    // resterait tel quel. Sans changement, il ne fait QUE peindre : ni tuile, ni
+    // disque, ni pas d'annulation.
+    peindreCouleurs(c.layerId, c.ids, apres, c.ids.length, change)
+    if (!change) {
+      toast('Réglages neutres — aucune couleur ne change, rien n’a été appliqué')
+      return
+    }
+    history.push({ type: 'recolor', ids: c.ids, before: c.base, after: apres })
+    toast(`${c.ids.length} trait${c.ids.length > 1 ? 's' : ''} recoloré${c.ids.length > 1 ? 's' : ''} — ⌘Z pour annuler`)
+  },
+})
 
 // ——————————— IMAGE DE RÉFÉRENCE (vague 7, T9) ———————————
 
@@ -14297,6 +14708,9 @@ window.addEventListener('keydown', (e) => {
     // geste a pu muter le document à son pointerdown et ne pousse son op qu'au
     // lâcher — cf. `gestureActive`. Le raccourci est simplement ignoré.
     if (gestureActive()) return
+    // Un AJUSTEMENT en cours gèle aussi la pile (9.1), et lui le DIT : son
+    // aperçu a écrit des couleurs qu'aucune op ne porte encore.
+    if (ajustGele()) return
     if (e.shiftKey) history.redo()
     else history.undo()
     return
@@ -14469,7 +14883,15 @@ window.addEventListener('keydown', (e) => {
      * vrai. L'ordre ne survit ici que comme préférence si l'exclusion venait à
      * être rompue.
      */
-    // Le CHOIX DE RÉGION (7.8) d'abord : c'est un mode modal à voile, et Échap
+    // L'AJUSTEMENT (9.1) EN PREMIER : c'est le seul mode qui tient le posé du
+    // canvas, et sa sortie est ANNULER (arbitrage 3 — rien ne s'engage en
+    // silence), ce que sa barre annonce avant. Il rend les couleurs de base
+    // au bit ; le pas d'annulation, lui, n'a jamais été poussé.
+    if (fermerAjust(false)) {
+      toast('Ajustement annulé — les couleurs sont revenues')
+      return
+    }
+    // Le CHOIX DE RÉGION (7.8) ensuite : c'est un mode modal à voile, et Échap
     // en est la sortie que sa barre annonce. Il passe avant les panneaux parce
     // qu'il recouvre tout l'écran, y compris eux.
     if (fermerRegion()) {
@@ -14870,6 +15292,70 @@ window.addEventListener('keyup', (e) => {
   pipetteSabotage: (on: boolean) => {
     loupeSabotage = on
   },
+  /**
+   * AJUSTEMENTS (vague 9, T1) — les portes du banc passent par les MÊMES
+   * fonctions que l'interface : ouvrir, régler, appliquer, annuler. Un second
+   * chemin de banc mesurerait un moteur que personne n'utilise.
+   */
+  /** `disque` = enregistrements de trait écrits depuis le chargement. C'est LA
+   * grandeur qui prouve l'arbitrage 5 : promener un curseur ne doit pas la faire
+   * avancer d'une unité. Sa contre-preuve est gratuite — un « Appliquer » la
+   * fait bondir du nombre de traits de la cible. */
+  ajust: () => ({ ...ajustEtat(), disque: persist.traitsEcrits }),
+  ajustOuvrir: (effet: 'hsb' = 'hsb') => {
+    ouvrirAjust(effet)
+    return ajustEtat()
+  },
+  ajustRegler: (r: { h?: number; s?: number; b?: number }) => {
+    ajustRegler(r)
+    return ajustEtat()
+  },
+  /** Mène la passe d'aperçu à son terme sans attendre les frames — le banc
+   * mesure alors le coût TOTAL de la repeinte, pas ce qu'une tranche en a fait. */
+  ajustFinir: () => ajustFinir(),
+  ajustAppliquer: () => fermerAjust(true),
+  ajustAnnuler: () => fermerAjust(false),
+  /**
+   * EMPREINTE des couleurs de document de la cible (ou du calque actif quand
+   * aucun ajustement n'est ouvert) — FNV-1a sur les entiers `0xrrggbb`, jamais
+   * sur les chaînes : c'est la COULEUR qu'on prouve identique, pas sa graphie.
+   *
+   * C'est LA sonde du neutre : elle doit rendre le même nombre avant et après
+   * un aller-retour à 0, et un nombre DIFFÉRENT après un vrai réglage — sans ce
+   * second temps, elle ne mesurerait que du silence (leçon n°75).
+   */
+  ajustEmpreinte: () => {
+    const ids = ajustCibleIds()
+    let h = 0x811c9dc5
+    let n = 0
+    const compte = (s: StrokeRec): void => {
+      const c = hexToRgb(s.color)
+      const v = c === null ? 0 : (c[0] << 16) | (c[1] << 8) | c[2]
+      h = Math.imul(h ^ (v & 255), 0x01000193)
+      h = Math.imul(h ^ ((v >> 8) & 255), 0x01000193)
+      h = Math.imul(h ^ ((v >> 16) & 255), 0x01000193)
+      n++
+    }
+    if (ids !== null) {
+      for (let i = 0; i < ids.length; i++) {
+        const s = strokes[ids[i]!]
+        if (s !== undefined) compte(s)
+      }
+    } else {
+      for (const s of strokes) {
+        if (s.layerId !== stack.activeId || s.deleted || s.erase) continue
+        compte(s)
+      }
+    }
+    return { traits: n, empreinte: h >>> 0 }
+  },
+  /**
+   * Auto-test du NEUTRE de l'ajustement, avec sa CONTRE-PREUVE (leçon n°75) :
+   * `saboter = 1` retire le court-circuit et fait passer le neutre PAR la
+   * machinerie TSV. C'est le temps qui qualifie l'instrument — sans lui,
+   * « 0 échec » ne dit rien.
+   */
+  ajustNeutre: (saboter?: number) => ajustNeutreSelfTest(saboter),
   /** Auto-test de la migration des palettes (vague 5 T6) : v1 (liste plate) →
    * v2 (palettes nommées) sans perdre une couleur ni changer l'ordre, v2
    * prioritaire, v2 corrompu qui retombe sur v1, aucun des deux qui rend la

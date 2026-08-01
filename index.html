@@ -1804,6 +1804,114 @@
       #refajust-cadre .no, #refajust-cadre .oo, #refajust-cadre .so { left: 0; }
       #refajust-cadre .ne, #refajust-cadre .ee, #refajust-cadre .se { left: 100%; }
       #refajust-cadre .nn, #refajust-cadre .ss { left: 50%; }
+      /* ————— Ajustements (vague 9, tranche 1) —————
+         Le MENU est ancré sous son bouton, comme ses voisins de la barre haute.
+         Ses deux moitiés sont séparées par la même règle que le panneau
+         Partager (`.exp-sep`) : une seule grammaire de séparateur dans la
+         coquille. */
+      #ajust {
+        left: 10px;
+        width: 288px;
+      }
+      #ajust .aj-moitie {
+        margin: 8px 0 6px;
+      }
+      /* LA BARRE DU MODE. En HAUT (le plan : « barre de valeur en haut avec le
+         % en direct »), sous la barre d'outils, centrée. `display: none` au
+         repos : le mode se voit ou n'existe pas. */
+      #ajust-barre {
+        position: fixed;
+        top: 52px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 56;
+        display: none;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 380px;
+        padding: 9px 12px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        user-select: none;
+      }
+      #ajust-barre.ouvert {
+        display: flex;
+      }
+      #ajust-barre .aj-tete {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 14px;
+        font-size: 12px;
+        color: var(--texte);
+      }
+      #ajust-barre .aj-tete span {
+        font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--texte-doux);
+      }
+      #ajust-barre .aj-canaux,
+      #ajust-barre .aj-actions {
+        display: flex;
+        gap: 6px;
+      }
+      #ajust-barre button {
+        flex: 1;
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        padding: 5px 10px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #ajust-barre button.sobre {
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+      }
+      /* L'état ACTIF se prouve AU RENDU (leçon n°83) : un fond calculé par la
+         feuille de style, jamais un `cssText` posé à la construction. */
+      #ajust-barre button.actif {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      /* Le rail : la position du curseur dans la plage du canal choisi. Zéro est
+         AU MILIEU parce que les trois plages sont signées — c'est l'indicateur
+         du neutre autant que de la valeur. */
+      #ajust-barre .aj-rail {
+        position: relative;
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(
+          to right,
+          var(--surface) 0%,
+          var(--surface) 49.6%,
+          var(--texte-doux) 49.6%,
+          var(--texte-doux) 50.4%,
+          var(--surface) 50.4%
+        );
+      }
+      #ajust-barre .aj-rail i {
+        position: absolute;
+        top: -4px;
+        width: 12px;
+        height: 12px;
+        margin-left: -6px;
+        border-radius: 3px;
+        background: var(--accent);
+        border: 1px solid #fff;
+      }
+      #ajust-lecture {
+        font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--texte);
+      }
+      #ajust-barre .aj-aide {
+        font-size: 10px;
+        color: var(--texte-doux);
+      }
       /* ————— Région d'export (vague 7, tranche 8) —————
          Le VOILE assombrit ce qui sortira du cadre : c'est l'indicateur de
          l'état (règle UX de Reda), et il montre le cadrage avant l'export.
@@ -2507,7 +2615,10 @@
         <button id="btn-actions" title="Actions — partager (export PNG / JPEG)">
           <svg viewBox="0 0 20 20"><path d="M15.8 4.2a4 4 0 0 1-5 5.2L5.6 14.6a1.5 1.5 0 0 1-2.2-2.2l5.2-5.2a4 4 0 0 1 5.2-5l-2.5 2.5 1.7 1.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         </button>
-        <button id="btn-ajust" title="Ajustements — à venir (vague 9)" disabled>
+        <!-- AJUSTEMENTS (vague 9, T1) : la porte était verrouillée depuis le
+             premier jour. Le bouton reste ALLUMÉ tant qu'un ajustement est en
+             cours — un mode sans indicateur est ce que la règle UX interdit. -->
+        <button id="btn-ajust" title="Ajustements — teinte, saturation, luminosité du calque actif">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16 12 8"/><path d="M14 3v3M12.5 4.5h3"/><path d="M16.5 8.5v2M15.5 9.5h2"/></svg>
         </button>
         <button id="btn-selection" title="Sélection — lasso (S)">
@@ -2746,6 +2857,79 @@
         courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
         un fichier sur ce panneau.
       </p>
+    </div>
+    <!-- AJUSTEMENTS (vague 9, T1) — le menu, en DEUX MOITIÉS comme le handbook.
+         Les deux moitiés DISENT ce qu'elles sont : c'est le risque n°1 de la
+         vague (deux physiques dans un même menu — vague9-tranches.md §6), et il
+         se traite par l'UI, pas par le moteur. Ce qui n'est pas livré est grisé
+         AVEC sa tranche : un bouton mort qui ne dit pas pourquoi se lit comme
+         un bug. -->
+    <div id="ajust" class="popover">
+      <div class="pop-titre">Ajustements</div>
+      <p class="sel-rgl-note aj-moitie">
+        <b>Corrections</b> — vectorielles : la couleur de tes traits est
+        réécrite, donc <b>nette à tout zoom</b>, annulable au bit, exportée juste.
+      </p>
+      <button id="ajust-hsb" class="pop-action" title="Décaler la teinte, la saturation et la luminosité de l’encre du calque actif">
+        Teinte, saturation, luminosité
+      </button>
+      <button class="pop-action sobre" disabled title="Trois curseurs appariés R↔C / G↔M / B↔J, pondérés par la luminance du trait">
+        Balance des couleurs — tranche 9.2
+      </button>
+      <button class="pop-action sobre" disabled title="Inverser la couleur de l’encre du calque">
+        Inverser — tranche 9.2
+      </button>
+      <button class="pop-action sobre" disabled title="Graphe à 11 nœuds, canaux R/V/B + gamma, histogramme pondéré par l’aire d’encre">
+        Courbes — tranche 9.3
+      </button>
+      <button class="pop-action sobre" disabled title="8 préréglages + dégradé perso, mappé par la luminance du trait">
+        Carte de dégradé — tranche 9.4
+      </button>
+      <hr class="exp-sep" />
+      <p class="sel-rgl-note aj-moitie">
+        <b>Effets</b> — rendus à une échelle donnée : un flou ne se
+        re-tessellise pas, aucun logiciel ne sait faire ça. Aucun n'est livré.
+      </p>
+      <button class="pop-action sobre" disabled title="Le socle de filtre (fxRT + passe de shader) et le premier effet raster">
+        Flou gaussien — tranche 9.5
+      </button>
+      <button class="pop-action sobre" disabled title="Direction donnée au glissé ; convolution ; bruit procédural">
+        Flou directionnel, Netteté, Bruit — tranche 9.6
+      </button>
+      <button class="pop-action sobre" disabled title="Seuil → flou → additif ; décalage R/B sur un disque manipulable">
+        Bloom, Aberration chromatique — tranche 9.7
+      </button>
+      <button class="pop-action sobre" disabled title="Flou radial, trame 3 modes, 4 types de glitch">
+        Flou de perspective, Trame, Glitch — tranche 9.8
+      </button>
+      <p class="sel-rgl-note">
+        Un ajustement porte sur le <b>calque actif</b> seul, et <b>rien ne
+        s'engage en silence</b> : sortir sans « Appliquer » annule.
+      </p>
+    </div>
+    <!-- LA BARRE DU MODE (vague 9, T1). On ENTRE dans un mode, donc il est
+         nommé, sa portée est écrite, sa valeur se lit en direct et ses sorties
+         sont sous les yeux (règle UX de Reda). Elle est en DOM, hors du chemin
+         pointeur→pixel : le réglage, lui, se fait en glissant sur le CANVAS. -->
+    <div id="ajust-barre">
+      <div class="aj-tete">
+        <b id="ajust-nom"></b>
+        <span id="ajust-portee"></span>
+      </div>
+      <div class="aj-canaux">
+        <button id="ajust-canal-h" class="sobre actif" title="Décalage de teinte, en degrés sur la roue (−180 à +180)">Teinte</button>
+        <button id="ajust-canal-s" class="sobre" title="Vers le gris de même clarté (négatif) ou vers la couleur pure (positif)">Saturation</button>
+        <button id="ajust-canal-b" class="sobre" title="Vers le noir (négatif) ou vers le blanc (positif)">Luminosité</button>
+      </div>
+      <div class="aj-rail"><i id="ajust-jauge"></i></div>
+      <span id="ajust-lecture"></span>
+      <div class="aj-actions">
+        <button id="ajust-apercu" class="sobre" title="MAINTENIR pour revoir l’avant — relâcher rend le réglage">Aperçu</button>
+        <button id="ajust-reinit" class="sobre" title="Remettre les trois canaux à zéro">Réinitialiser</button>
+        <button id="ajust-appliquer" title="Écrire ces couleurs dans le document (⌘Z les rend)">Appliquer</button>
+        <button id="ajust-annuler" class="sobre" title="Sortir sans rien écrire (Échap)">Annuler</button>
+      </div>
+      <span class="aj-aide">Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.</span>
     </div>
     <!-- AJUSTEMENT DE LA RÉFÉRENCE (vague 7, T9). PAS de voile, contrairement
          au sélecteur de région : on aligne une image SUR le dessin, il faut donc

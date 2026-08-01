@@ -376,6 +376,44 @@ export class ChunkField {
     loc.entry.chunk.recolorSlot(loc.slot, packColor(color, alpha))
   }
 
+  /**
+   * RECOLORATION PAR LOTS (vague 9, T1 — mur n°1 du plan de vague).
+   *
+   * Exactement la même écriture que `recolor` ci-dessus, mais UN téléversement
+   * par CHUNK touché au lieu d'un par TRAIT : `colBuf.update` pousse tout le
+   * tampon utilisé (32 Ko pour un chunk plein) à chaque appel, ce qui fait de
+   * `recolor` une primitive utilisable pour une poignée de traits (la teinte de
+   * sélection) et inutilisable pour un calque entier — ~3,2 Go de téléversement
+   * sur 100 000 traits, soit un gel de plusieurs secondes.
+   *
+   * `packed[i]` est la couleur GPU de `ids[i]`, déjà prémultipliée par
+   * l'appelant (`packRgb`) : ce module ne décide pas de la couleur de rendu, il
+   * l'écrit. Les ids inconnus du champ — trait pas encore monté, en cours de
+   * déplacement, verrouillé sur un mesh — sont ignorés en silence, comme
+   * `recolor` : leur couleur sera cuite au montage depuis `s.color`, qui est la
+   * vérité (leçon n°66).
+   *
+   * Le `Set` est LOCAL et non un champ réutilisé : cette passe est appelée au
+   * plus une fois par frame et par calque, et un état de lot porté par l'objet
+   * serait un état transitoire de plus à démonter sur chaque sortie (leçon
+   * n°49) pour une allocation qui ne se mesure pas.
+   */
+  recolorBatch(ids: ArrayLike<number>, packed: ArrayLike<number>, n: number): number {
+    const touches = new Set<Chunk>()
+    for (let i = 0; i < n; i++) {
+      const loc = this.byStroke.get(ids[i]!)
+      if (!loc) continue
+      // Même règle que `recolor` : recolorer un trait de la cellule en recuisson
+      // annule la recuisson (elle repartira d'un état frais). Le test coûte une
+      // comparaison par trait et devient nul dès le premier abandon.
+      if (this.job && this.job.cellKey === loc.entry.cellKey) this.cancelJob()
+      loc.entry.chunk.writeSlotColor(loc.slot, packed[i]!)
+      touches.add(loc.entry.chunk)
+    }
+    for (const c of touches) c.flushColors()
+    return touches.size
+  }
+
   /** La suppression/recoloration d'un trait de la cellule en recuisson
    * annule la recuisson (elle repartira d'un état frais). Les AJOUTS, eux,
    * vont dans une nouvelle entrée de la cellule (add). */

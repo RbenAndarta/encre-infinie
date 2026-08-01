@@ -58,6 +58,19 @@ export type HistoryOp =
    * pour grouper ET dégrouper : ce sont deux valeurs d'une même écriture, pas
    * deux opérations, donc un seul chemin d'undo à tenir juste. */
   | { type: 'group'; ids: number[]; before: (number | undefined)[]; after: (number | undefined)[] }
+  /**
+   * RECOLORATION (vague 9, T1) — un ajustement de couleur réécrit la `color` de
+   * N traits. Jumelle de `transform` : deux tableaux, undo = re-swap, jamais
+   * une opération inverse rejouée (une teinte inversée ne rend pas la couleur
+   * de départ, la conversion TSV n'est pas bijective aux arrondis).
+   *
+   * ⚠️ En couleurs PACKÉES `0xrrggbb`, pas en chaînes. `StrokeRec.color` est un
+   * `string` : mémoriser avant/après sur 100 000 traits ferait 200 000 chaînes,
+   * ~8 Mo par pas d'annulation — et l'annulation est ILLIMITÉE, donc dix
+   * ajustements feraient 80 Mo sur la machine plancher (MacBook Air 8 Go). En
+   * `Uint32Array` : 800 Ko, et le re-swap reste bit-exact.
+   */
+  | { type: 'recolor'; ids: Uint32Array; before: Uint32Array; after: Uint32Array }
   /** Verrou d'OBJET (vague 6, T15). Une seule valeur `to` et pas une liste :
    * les deux commandes ne verrouillent QUE ce qui ne l'était pas et ne
    * libèrent QUE ce qui l'était, donc l'état d'avant est constant sur `ids`. */
@@ -96,6 +109,11 @@ export interface HistoryHooks {
   applyOrders(ids: number[], orders: number[]): void
   /** Réécrit l'appartenance de GROUPE des traits (T14). */
   applyGroups(ids: number[], groupIds: (number | undefined)[]): void
+  /** Réécrit la COULEUR des traits (vague 9, T1) — couleurs packées `0xrrggbb`.
+   * Le même chemin que l'engagement d'un ajustement : un seul écrivain de la
+   * couleur d'un trait déjà cuit, donc une seule façon de la rendre juste dans
+   * les chunks, les meshes, les tuiles et sur le disque. */
+  applyColors(ids: Uint32Array, colors: Uint32Array): void
   /** Pose ou retire le verrou d'OBJET (T15). */
   applyLocks(ids: number[], to: boolean): void
   /** Vide la sélection : une découpe annulée/rétablie change l'identité des
@@ -253,6 +271,13 @@ export class History {
         break
       case 'group':
         this.hooks.applyGroups(op.ids, inverse ? op.before : op.after)
+        break
+      case 'recolor':
+        // La sélection SURVIT (comme `arrange`, contrairement à `split`) :
+        // recolorer ne change l'identité d'aucun trait. La teinte de sélection
+        // des traits sélectionnés est re-dérivée de la nouvelle couleur par
+        // l'écrivain — `s.color` reste la seule vérité.
+        this.hooks.applyColors(op.ids, inverse ? op.before : op.after)
         break
       case 'lock':
         this.hooks.applyLocks(op.ids, inverse ? !op.to : op.to)

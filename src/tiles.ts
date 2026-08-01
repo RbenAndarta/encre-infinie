@@ -156,6 +156,18 @@ export class TileField {
   readonly layer = new Container()
   /** Vrai quand toutes les tuiles du niveau courant sont cuites et affichées. */
   coverageComplete = true
+  /**
+   * Tuiles CUITES depuis le chargement (vague 9, T1). Jumeau de
+   * `Persistence.traitsEcrits`, et pour la même question : « une structure a-t-
+   * elle MÉMORISÉ une couleur depuis cet instant ? » Une tuile fige la couleur
+   * qu'elle a lue au moment de sa cuisson ; un aperçu d'ajustement, qui promet
+   * de ne toucher ni au disque ni aux tuiles, doit pouvoir constater qu'une
+   * cuisson est tombée pendant qu'il vivait — sinon l'annulation laisserait
+   * dans le champ lointain des couleurs que le document n'a plus.
+   *
+   * Un compteur et non un journal : on teste l'EFFET, pas les causes.
+   */
+  cuissons = 0
   private tiles = new Map<string, Tile>()
   private job: BakeJob | null = null
   private clock = 0
@@ -576,6 +588,7 @@ export class TileField {
   /** Phase finale : la texture est complète, on l'installe dans la pyramide. */
   private finishBake(job: BakeJob): void {
     this.job = null
+    this.cuissons++
     const texture = job.texture!
     const sprite = new Sprite(texture)
     sprite.visible = false
