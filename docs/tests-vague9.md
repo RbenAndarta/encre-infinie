@@ -1888,11 +1888,18 @@ qui se redessine (29 790 octets) et j'aurais conclu à une régression. La fenê
 est désormais dérivée du rect vivant de la barre, sous elle. Une sonde qui
 inclut l'interface mesure l'interface.
 
-## Tranche 9.9 — Le masque d'effets (mode Pencil) — CŒUR livré, geste NON
+## Tranche 9.9 — Le masque d'effets (mode Pencil)
 
-⚠️ **Le cœur du masque est livré et mesuré ; le GESTE de peinture ne l'est pas.**
-Le masque se pose aujourd'hui par la porte de banc (`__encre.fxMasquePoser`),
-pas au pinceau. Dit en tête.
+> ⚠️ **Le titre de cette section a changé, et la phrase qui suivait aussi.** Elle
+> disait « cœur livré, geste NON » — c'était vrai à l'heure où le cœur a été
+> écrit, et faux depuis que le geste l'a rejoint dans le même commit de tranche.
+> Une section qui annonce un manque comblé est un indicateur qui ment ; le
+> détail du geste est en **addendum 9.9 bis**, à la fin de cette section.
+
+**Ce que le cœur livre** (première moitié de la tranche, écrite en premier) : la
+matière du masque et sa mécanique. **Ce que le geste livre** (seconde moitié,
+autre implémenteur) : les quatre boutons et le pinceau qui la rendent
+atteignable à la main. Les deux sont dans la tranche.
 
 **Ce qui est livré** : un calque porte un **masque d'effets** fait de TRAITS
 (polylignes + rayon, en unités monde — la même matière que l'encre), rasterisé
@@ -1945,9 +1952,9 @@ Le retrait efface l'inversion.
 
 ### Ce qui N'EST PAS livré
 
-- **Le geste de peinture** (sparkle, « Régler » / « Peindre » / « Gomme » /
-  « Inverser » dans la barre) : conçu (note de conception, point 6) mais non
-  écrit. **Sans lui, le masque n'est pas atteignable par un utilisateur.**
+- ~~Le geste de peinture~~ — **LIVRÉ depuis, addendum 9.9 bis.** La ligne est
+  barrée plutôt que retirée : elle date de l'heure où le cœur seul existait, et
+  la garder montre l'ordre dans lequel la tranche s'est écrite.
 - Voie V sous masque ; masque par passe ; masque partagé entre calques.
 
 ### Addendum 9.9 — le masque est ANNULABLE
@@ -1976,3 +1983,310 @@ dizaines de points copiés ferment la question définitivement.
 | ⇧⌘Z | **`3703314904`** | 2 |
 
 Chaque pas rend exactement l'image et le compte de son étage. Zéro erreur.
+
+### Addendum 9.9 bis — LE GESTE, livré (seconde moitié de la tranche)
+
+Quatre boutons dans la barre du mode, **pour les effets de rendu seulement** :
+**Régler** (le défaut, comportement intégral d'avant), **Peindre** (icône
+sparkle, SVG original), **Gomme**, **Inverser**. Un effet de couleur n'affiche
+aucun des quatre — il n'a pas de masque.
+
+**Les gestes à jouer**
+
+1. **Ouvre un flou** (~15) sur un dessin, puis clique **Peindre**. Le bouton
+   s'allume, la ligne d'aide de la barre change de phrase. Peins sur la moitié
+   gauche : **la netteté doit revenir sous ta pointe pendant le trait**, pas au
+   relâché. C'est le point de ressenti de la tranche.
+2. **Appuie fort, puis léger, dans le même trait** : la bande doit grossir et
+   maigrir visiblement (2,3× entre l'effleuré et l'appuyé — leçon n°18, une
+   réponse subtile n'existe pas pour la main).
+3. **Gomme** : reprends une partie de ce que tu viens de peindre, le flou revient
+   là. **Inverser** : tout bascule, le bouton s'allume ; re-clic, ça revient.
+4. **Échap une fois** : tu restes dans le mode, en Régler, ta peinture est là.
+   **Échap deux fois** : le mode s'annule et **le masque d'ouverture revient** —
+   ce que tu as peint pendant la session disparaît (il était transitoire).
+5. **Recommence, Appliquer, puis UN SEUL ⌘Z** : le flou et le masque doivent
+   partir **ensemble**. ⇧⌘Z les remet.
+6. **Deux gestes tordus** : peindre de la main droite et taper **Annuler** de la
+   gauche sans lever le stylet ; et **zoomer à la molette pendant** qu'on peint
+   (le trait doit rester sous la pointe, son épaisseur suivre l'échelle du
+   dessin). Puis : **peins, applique, et fais tourner le canevas** — la zone
+   masquée doit tourner avec le dessin.
+7. **Ouvre un effet de COULEUR** (Teinte/Saturation) : aucun des quatre boutons.
+
+**Les arbitrages du geste**
+
+7. **Le sous-mode décide, jamais la distance.** Le pinceau est testé avant le
+   disque : en Peindre, le posé peint où qu'il tombe. Le disque reste **dessiné**
+   (il dit toujours où est le foyer) mais n'est plus **saisissable**. Deux
+   arbitres pour un même posé auraient fait une zone de 28 px où le pinceau ne
+   peint pas, sans que rien ne le dise.
+8. **Rayon fixe de 26 px écran × pression** (40 % → 100 %), converti en unités
+   MONDE au posé : le masque zoome donc avec le dessin, comme un rayon de flou.
+   Pas de curseur de taille. → question de gate.
+9. **La pression DÉCOUPE le trait** : un `MasqueTrait` ne porte qu'un rayon,
+   donc suivre la pression impose de commencer un morceau neuf quand elle
+   change. Quantifié par pas de 12 % (le bruit de main ne le déclenche plus),
+   chaque morceau repart du dernier point posé — sinon la bande se romprait.
+10. **Échap remonte d'un cran** (Peindre → Régler, mode ouvert), puis annule au
+    second appui. C'est l'ordre des modes empilés, et la ligne d'aide l'annonce.
+11. **Deux refus annoncés** : la **gomme sur masque vide** (elle éteindrait
+    l'effet PARTOUT au lieu d'en retirer une zone — la couverture part d'une
+    ardoise noire dès qu'un trait existe) et l'**inversion d'un masque vide**.
+
+**Le banc du geste, JOUÉ** — 12 sections Playwright, **0 erreur de page**.
+
+| ce qui est mesuré | le chiffre |
+|---|---|
+| 3 traits au pointeur | masque **1→2→3 traits, 19→38→57 points**, image différente après chacun |
+| bouton actif | fond calculé **`rgb(47,110,224)`** contre `rgb(42,42,46)` au repos (état prouvé AU RENDU, leçon n°83) |
+| Appliquer puis **un seul ⌘Z** | image + carte + masque rendus **au bit** ; ⇧⌘Z les rend |
+| gomme au pointeur | 4 traits (76 pts) → 6 traits (114 pts), image dans l'autre sens |
+| annulation du mode | masque d'ouverture rendu **au bit** (3 traits de session disparus) |
+| pression 0,05 → 1 | **9 morceaux**, rayons 11,18 → 25,38 (**2,27×**), monotones et **continus** |
+| pression constante | **1 seul trait** (le découpage ne part pas sur du bruit) |
+| coût d'un tick en peignant | médiane **0,5 ms**, pire **1,1 ms** (30 segments) |
+| `?legacy=1` et `?seed=8000` | cycle complet vert des deux côtés |
+
+**Six contre-preuves**, chacune remise ensuite (leçon n°75) : sans la
+restauration à l'annulation → `{image:false, masque:false}` ; sans le pas
+autonome → `{false,false}` ; sans la garde « le mode a pu se refermer sous le
+doigt » → masque et image faux dès la fermeture ; sans le solde du trait avant
+« Inverser » → l'inversion s'éteint au segment suivant ; mémo de l'ardoise à un
+seul point → la rotation n'invalide pas ; filtre du `.encre` valeur par valeur →
+`n:5, pair:false`.
+
+**Les quatre correctifs de la garde sur le cœur, tous fermés dans la tranche** :
+(1) le masque peint puis **ANNULÉ** restait sur le calque — aucune op poussée
+(transitoire, voulu) et `ferme` ne restaurait pas : un état engagé en silence,
+sur la vague dont l'arbitrage est « rien ne s'engage en silence » ; la quatrième
+réparation d'annulation rejoint ses trois sœurs (disque, tuiles, vignette). Le
+geste a trouvé son **symétrique** en chemin : « Appliquer » quand SEUL le masque
+a changé sortait par « réglage inchangé » en laissant la peinture au document,
+sans undo. (2) le mémo de l'ardoise déclarait l'angle sans jamais l'écrire ni le
+lire — à `camera.x = y = 0` (l'état courant), tourner le canevas laissait le
+masque dans son orientation d'avant : fermé par un **second point projeté**.
+(3) `memeMasque` **recopiait** la formule de `masqueSignature` sous un
+commentaire qui invoquait la leçon n°66 en la commettant : extraite en une
+fonction, appelée des deux côtés. (4) le filtre de points du `.encre` n'écarte
+plus des NOMBRES mais des **POINTS entiers** — filtrer valeur par valeur
+décalait la phase (l'abscisse du point suivant devenait son ordonnée) là où la
+parité seule n'aurait fermé que le symptôme. Plus un mineur de delta :
+`masqueVersion` ne connaissait pas la **bascule de document** (`restoreAll`).
+
+---
+
+## DOSSIER DE GATE — vague 9 (2026-08-01) — la vague est complète, à toi
+
+**Neuf tranches sur neuf**, tip `73a8456` sur `vague9-adjustments`, `main`
+intact. Aucun arrêt pour test manuel, filet technique entier à chaque tranche
+(garde adverse bloquante, banc réel, un commit par tranche). **Le gate global
+couvre les vagues 4 → 9** ; rien ne merge sans ton « c'est bon ».
+
+Ce que la vague livre, en une ligne : le bouton **Ajustements**, verrouillé
+depuis le premier jour, s'ouvre sur **deux familles d'outils qui ne sont pas de
+la même nature** — et c'est l'arbitrage-mère que tu juges à l'usage.
+
+- **Voie V, tranches 1 → 4** (Teinte/Saturation/Luminosité, Balance des
+  couleurs, Inverser, Courbes, Carte de dégradé) : elles **réécrivent la couleur
+  de tes traits**. Nettes à ×10 000, annulation exacte au bit, export juste.
+- **Voie R, tranches 5 → 9** (Flou, Flou de mouvement, Netteté, Bruit, Lueur,
+  Aberration, Flou de perspective, Trame, Glitch, + le **masque**) : ce sont des
+  **effets de rendu vivants**, attachés au calque, recalculés à chaque échelle.
+  Un flou ne se re-tessellise pas — aucun logiciel ne sait faire ça.
+
+### Le bilan de la garde adverse, sur les neuf tranches
+
+**Deux formes de défauts ont couvert toute la vague.** Aucune n'est une faute de
+calcul ; les deux sont des fautes de *portée*, et les nommer vaut mieux que les
+compter.
+
+1. **« Un état capturé qui survit à son sujet »** — index de nœud (T3), rect
+   périmé côté produit ET côté sonde (T3), index de pastille (T4), mémo de
+   l'ardoise aveugle à la rotation (T9), `masqueVersion` aveugle à la bascule de
+   document (T9). À chaque fois : quelque chose a été mémorisé, puis le sujet a
+   changé sans que le mémo l'apprenne.
+2. **« Une dérivation qui rate une porte d'entrée »** — `fxPorteEffet` (T6),
+   `ajustEmpreinte` (T8), `masqueVersion` encore (T9, qui appartient aux deux
+   familles). À chaque fois : une règle juste, appliquée à tous les chemins
+   connus, et un chemin d'entrée oublié.
+
+**Zéro défaut dans le chemin pointeur→pixel du dessin** sur les neuf tranches :
+tout ce que la vague ajoute sort sur une comparaison de booléen tant qu'aucun
+ajustement n'est ouvert.
+
+### Ordre de passage conseillé
+
+L'ordre du fichier n'est pas l'ordre de test. Celui-ci va du **réversible au
+définitif**, et de la **couleur** (que tu peux juger sur un trait) au **rendu**
+(qu'il faut juger en zoomant et en dézoomant).
+
+| # | Bloc | Gestes | Pourquoi ici |
+|---|---|---|---|
+| **0** | **LE NEUTRE** (en tête de fichier) | ses **5** points | Menu jamais ouvert : le trait doit être celui de la vague 8. Si l'existence de la vague change le ressenti du trait, **tout s'arrête là** |
+| 1 | **9.1 — Coquille + HSB** | 15 gestes | Le socle de tout : le mode nommé, l'aperçu, les quatre sorties, le refus de ⌘Z. Les huit tranches suivantes héritent de ces gardes — si la coquille te gêne ici, elle te gênera partout |
+| 2 | **9.2 — Balance + Inverser** | 8 gestes | Même coquille, deux formes qu'elle ne portait pas : neuf canaux en trois plages, et un effet **sans neutre** (ouvrir Inverser, c'est déjà demander l'inversion) |
+| 3 | **9.3 — Courbes** | 10 gestes | Premier éditeur (graphe, 11 nœuds, histogramme). Le geste **6** porte une question de confiance : l'histogramme **ne bouge pas** pendant qu'on règle, et c'est voulu |
+| 4 | **9.4 — Carte de dégradé** | 12 gestes | Second éditeur, et le seul qui ouvre un **sélecteur de couleur par-dessus le mode** (gestes 11-12 : Échap et changement de préréglage pendant qu'il est ouvert) |
+| 5 | **9.5 — Flou** | 16 gestes | **La bascule de la vague** : à partir d'ici, l'effet vit sur le calque et se recalcule. Les gestes **7** et **8** sont les deux pièges nommés au cadrage (le flou au dézoom, le grain à fort zoom) |
+| 6 | **9.6 — Motion / Netteté / Bruit** | 8 gestes | Le multi-effets : plusieurs passes sur un calque, ⌘Z qui en retire **une**, la pastille qui les retire **toutes en un pas** |
+| 7 | **9.7 — Lueur + Aberration + le disque** | 7 gestes | Le disque manipulable : un **point du monde**, pas un curseur. Gestes **3-6** = le pose, il reste sur le dessin en panant, et il meurt avec le mode |
+| 8 | **9.8 — Perspective / Trame / Glitch** | 5 gestes | Les trois plus spectaculaires, et le geste **4** porte l'arbitrage assumé de la vague : la trame **grossit au zoom** |
+| 9 | **9.9 — Pencil (le masque)** | 7 gestes (addendum 9.9 bis) | En dernier parce qu'il se juge sur des effets déjà familiers : peindre OÙ l'effet s'applique |
+
+Chaque bloc est autonome et peut s'étaler sur plusieurs sessions — à condition
+de refaire **le point 0** à chaque reprise.
+
+### Les trois choses à regarder même si tu manques de temps
+
+1. **Le neutre** (5 points). La vague touche le composite ; le banc dit
+   bit-identique, ton doigt tranche.
+2. **Le flou au dézoom** (9.5, geste 7). En vue lointaine ce sont les **tuiles**
+   qui affichent, et elles ne portent pas les effets : la limite est bornée,
+   écrite, et l'export la refuse plutôt que de mentir. C'est la réserve la plus
+   structurante de la vague — à voir de tes yeux avant de dire oui.
+3. **Peindre le masque** (9.9, gestes 1-3). C'est le seul endroit de la vague où
+   ta main entre dans le rendu ; la couverture doit se poser **sous la pointe**.
+
+### Le parcours, tranche par tranche
+
+Neutre, sans jugement : ce que tu fais, ce que tu dois voir. Le détail complet
+est dans chaque section ci-dessus ; ceci est le chemin court.
+
+**9.1 — Coquille + HSB.** Ouvre le menu et ressors sans rien toucher (le
+document est intact, ⌘Z n'a rien à annuler). Ouvre HSB, glisse la saturation à
+fond à gauche (ton dessin se désature **sous la pointe**). Maintiens
+« Aperçu » (l'avant revient tant que tu tiens). Échap (les couleurs reviennent
+exactement). Essaie ⌘Z pendant que le mode est ouvert (il doit **refuser en le
+disant**). Verrouille le calque et rouvre (le refus se nomme).
+
+**9.2 — Balance + Inverser.** Pose +100 sur « Ombres » d'un dessin qui a du
+sombre et du clair (seules les zones sombres bougent). Pose le même +100 sur les
+trois plages (le résultat doit différer d'un +100 unique). Ouvre Inverser
+(l'aperçu est **immédiat**, il n'y a rien à régler). Applique, rouvre, applique
+encore (tu retrouves ton dessin de départ).
+
+**9.3 — Courbes.** Tire une courbe en S sur Gamma (contraste). Passe à l'onglet
+Rouge et tire vers le haut (dominante chaude). Ajoute des nœuds jusqu'au refus
+(le douzième est **refusé en le disant**). Prends un nœud et relâche-le **hors du
+graphe** (il est supprimé). Regarde l'histogramme pendant que tu règles : **il
+ne bouge pas**, il montre l'avant. Applique, ⌘Z, ⇧⌘Z.
+
+**9.4 — Carte de dégradé.** Passe les huit préréglages (chacun change le dessin).
+Tape la bande pour ajouter un point, tape une pastille pour ouvrir le sélecteur
+de couleur. Traîne un point sur un autre, relâche un point hors de la bande (il
+est retiré). Descends à deux points (le troisième retrait est refusé).
+**Échap pendant que le sélecteur est ouvert** : les deux doivent se fermer
+proprement.
+
+**9.5 — Flou.** Ouvre-le, glisse lentement (le calque se dissout sous la
+pointe). Regarde la pastille dans le panneau de calques. ⌘Z / ⇧⌘Z (le flou part
+et revient **avec son rayon**). **Dézoome jusqu'au champ lointain puis rezoome**
+(le flou n'est pas dans les tuiles — limite écrite, et l'export d'une vue dense
+**refuse** plutôt que de sortir une image fausse). **Zoome à fond dans une zone
+floutée** (à quel zoom vois-tu le grain ?). Dessine **sur** un calque flouté (ton
+trait naît flou). Essaie de **fusionner** deux calques aux effets différents (le
+refus doit nommer les deux).
+
+**9.6 — Motion / Netteté / Bruit.** Glisse **en diagonale** pour le flou de
+mouvement (le geste donne direction **et** course). Tourne le canevas
+(la trainée reste ancrée au dessin). Pose un flou gaussien **puis** un flou de
+mouvement sur le même calque, puis ⌘Z (il retire **le dernier** et laisse
+l'autre). Clique la pastille « ≈2 » (elle retire **les deux en un seul pas**).
+Passe les onglets du bruit (Clouds / Billows / Ridges : les trois doivent
+vraiment changer l'image).
+
+**9.7 — Lueur + Aberration + le disque.** Monte « Burn » sur un dessin qui a des
+zones claires. Zoome (la lueur grandit **avec le dessin**). Ouvre l'aberration :
+un **disque blanc** apparaît — glisse-le, il se pose là où tu le mets ; pan et
+zoom, **il reste sur le dessin** ; règle l'intensité en glissant **à côté** du
+disque ; Échap, il disparaît avec le mode. Rouvre : il est **là où tu l'avais
+laissé**.
+
+**9.8 — Perspective / Trame / Glitch.** Pose le disque du flou de perspective et
+bascule « Directional ». Passe les trois modes de trame (Full Color, Screen
+Print, Newspaper). **Zoome sur une trame** : les points grossissent — c'est
+l'arbitrage assumé. Pose trois effets ensemble et ⌘Z (ils partent **un par un**,
+dans l'ordre inverse).
+
+**9.9 — Pencil.** Voir l'addendum 9.9 bis ci-dessus, gestes 1 à 7 : Peindre au
+stylet (la netteté revient sous la pointe **pendant** le trait), pression forte
+puis légère, Gomme, Inverser, Échap une fois puis deux, Appliquer + **un seul
+⌘Z**, et un effet de couleur pour vérifier que les quatre boutons **n'y sont
+pas**.
+
+### Les questions d'arbitrage, rassemblées
+
+Dire « oui », « non » ou « plus tard » suffit ; aucune ne bloque le reste. Les
+deux premières engagent une direction, pas un réglage.
+
+| # | La question | Siège |
+|---|---|---|
+| **A** | **Le masque vit par CALQUE, pas par passe.** Une ardoise au lieu de quatre, un seul geste, une phrase explicable — mais **flouter une zone et bruiter l'autre demande deux calques**. Est-ce le bon compromis, ou veux-tu un masque par effet ? | 9.9, arbitrage 2 |
+| **B** | **La voie V n'a pas de masque** (on ne peut pas peindre « la teinte seulement ici »). Le faire exigerait de **découper** les traits (leçon n°56, chantier reverté une fois) ; par trait entier, ça donnerait un bord dur sous une brosse douce — un mensonge d'outil. Tu confirmes le refus ? | 9.9, arbitrage 5 |
+| C | **Bruit** : le handbook nomme un **quatrième** type ; trois sont livrés (Clouds / Billows / Ridges). Le quatrième, plus tard, ou jamais ? | 9.6 |
+| D | **Lueur** : la source est ambiguë entre un « seuil » et une « Transition » ; **un seul seuil** a été retenu. À juger à l'usage — deux curseurs pour la même idée en font un de trop | 9.7 |
+| E | **La lueur est bornée à l'ENCRE** : elle ne rayonne pas dans le vide autour du trait. Corriger exigerait d'écrire de l'alpha là où il n'y en a pas — un autre modèle de composition | 9.7 |
+| F | **Écrêter (clipping) sur une base tramée en Screen Print** : le masque suit la **silhouette rendue**, points de trame compris. Conservé tel quel : c'est cohérent (« ce que tu vois est ce qui masque »), mais ça surprend | 9.8 |
+| G | **Vignettes du panneau sans effets** : la vignette extrait le calque **avant** ses passes, donc la pastille dit « flou » et l'image ne le montre pas. L'indicateur et l'image se contredisent — à corriger, ou à assumer ? | 9.5, arbitrage 8 |
+| H | **Dupliquer un calque perd presque tous ses attributs** (défaut **pré-existant**, que la vague rend seulement plus visible) : seuls le **nom** et le **groupe** sont copiés ; opacité, fusion, Alpha Lock, écrêtage, verrou, Drawing Assist, visibilité — et maintenant les effets et le masque — repartent aux valeurs d'usine. Correctif structurel (copier l'enregistrement entier), pas un correctif de vague | 9.5, réserves |
+| I | **L'ordre des passes est figé par le moteur** (`ORDRE_FX`) : on ne peut pas demander « bruite PUIS floute ». Un ordre libre serait une vague à lui seul | 9.6 |
+| J | **Bruit, trame et glitch grandissent au zoom** : ils appartiennent au **dessin**, pas à l'écran. Procreate fait l'inverse. Cohérence interne contre parité — les deux sont défendables | 9.8, arbitrage 2 |
+| K | **La netteté est en pixels d'ÉCRAN**, seule exception de la vague, et à l'export elle devient des **texels du FICHIER** : la même valeur ne rend donc pas la même image selon la taille d'export. Averti au panneau | 9.6 |
+| L | **Tracer sur un calque à effets : le trait les reçoit** (l'effet est vivant, il porte tout le calque). Attendu, ou surprenant ? | 9.5, geste 10 |
+| M | **Single / Multi / Additive** (bruit) et **Displace** (aberration) sont des **curseurs 0/1** au lieu de boutons : une porte de curseurs réutilisée pour un choix. Ça marche, mais ce n'est pas la grammaire Procreate | 9.6, 9.7 |
+| N | **Le flou de perspective n'a pas de pyramide** : sur une trainée très longue, on voit des **copies fantômes** au lieu d'un continuum | 9.8, arbitrage 3 |
+| O | **Le foyer d'un disque est borné à ±100 000 unités** et **écrêté sans le dire** : poser un point focal très loin du dessin le ramène en silence à la borne | 9.7 |
+| P | **Le masque : pas de curseur de taille de pinceau** (26 px écran × pression). Suffisant, ou veux-tu viser ? | 9.9 bis, arbitrage 8 |
+
+### Les réserves techniques
+
+- **Le champ lointain ne porte aucun effet.** En vue dense, ce sont les tuiles
+  qui affichent ; elles sont cuites sans les passes. Limite **bornée, écrite
+  partout où on peut la rencontrer**, et l'**export d'une vue dense refuse**
+  plutôt que de sortir une image que le document dément. Fermer ça est un
+  chantier de champ lointain (mémoire, cuisson, ordre inter-calques), pas une
+  tranche.
+- **`cible()` coûte encore à la voie V.** L'ouverture d'un ajustement de couleur
+  sur 100 000 traits parcourt le document pour bâtir la liste d'ids et les
+  couleurs de base : **16,8 ms**, une fois, hors chemin de frame. La **voie R**,
+  elle, ne récolte plus rien depuis la T8 (elle n'en a pas besoin) — c'est ce
+  qui a fait tomber l'ouverture d'un effet raster de dizaines de millisecondes à
+  zéro. Inchangé pour la voie V, mesuré, non bloquant.
+- **`PasseSeuil` : le bilan des promesses de réutilisation.** Trois briques ont
+  été déclarées réutilisables en cours de vague ; le bilan honnête est
+  **3 / ½ / 0** — `PasseFlou` a tenu (réutilisée trois fois), `PasseCombine` à
+  moitié (uniforme de mode), `PasseSeuil` **pas du tout** (le glitch sélectionne
+  par POSITION, jamais par luminance). La règle qui en sort : une brique ne se
+  déclare réutilisable **qu'après** l'avoir réutilisée.
+- **Aucun test au stylet réel ni au tactile** : toute la vague est jouée en
+  événements synthétiques. La pression du pinceau de masque, le disque posé du
+  doigt pendant qu'un autre doigt navigue, la rotation à deux doigts sous un
+  effet : trois cas que seul ton matériel exercera.
+
+### L'outillage, pour les vagues suivantes
+
+Les bancs sont **rejouables** depuis le scratchpad de session
+(`banc-ajust-t5` → `t9`, plus `banc-r-morts` — le « morts » de la voie R, qui
+balaie **31 canaux + le masque** et vérifie qu'aucun ne rend une image
+identique à son neutre). À reconstruire depuis les sections ci-dessus si le
+scratchpad a tourné.
+
+**La doctrine de sonde, durcie par six faux rouges** — et sur les six, le
+produit était **innocent six fois** :
+
+1. **Une sonde d'interface émet des `PointerEvent`, jamais `.click()`.** Les
+   contrôles de ce projet écoutent `pointerdown` **par doctrine** (leçon n°70 :
+   un tap d'interface ne doit jamais atteindre les filets `window`). Une sonde
+   qui clique mesure un bouton mort et accuse le produit.
+2. **Égalités de document par `fxDoc()`, jamais `fx()`** — ce dernier mêle
+   l'état du document, un état transitoire et un **chronomètre**, qui ne rend
+   jamais deux fois le même nombre.
+3. **Tout état construit s'AFFIRME côté produit avant d'être mesuré** (« le
+   calque porte-t-il bien cette passe ? »). C'est ce qui a attrapé, tout seul,
+   une sonde qui ouvrait `'flou'` — le nom de la PASSE — là où la clef d'EFFET
+   est `'blur'`.
+4. **Capture et run à blanc d'amorçage** : le premier run après toute
+   re-transformation de vite est un transitoire (vu deux fois).
+5. **La fenêtre de mesure se dérive du rect VIVANT**, jamais d'un rect figé
+   avant un changement de contenu de barre.
