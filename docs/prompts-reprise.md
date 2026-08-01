@@ -58,6 +58,30 @@
 > implémenteur frais croit « ne pas piloter Chrome », le corriger d'entrée.
 > L'historique du fichier vit dans git.)
 
+## ⏭️ PROMPT DE REPRISE — PHASE GATE MANUEL (à coller après le /clear du 2026-08-02)
+
+> Reprise phase GATE MANUEL d'Encre Infinie (le marathon vagues 4→10 est FINI,
+> tip `d0806d8` sur `vague10-theme`, main INTACT — rien ne merge sans mon
+> « c'est bon »). Je teste à la main avec les 7 docs `docs/tests-vague*.md`
+> (dossiers de gate en fin de fichier) ; je signale les accrocs par capture
+> annotée, tu corriges AU FIL DE L'EAU sur la branche : autopsie d'abord
+> (innocenter/accuser au chiffre), banc de rendu réel, garde adverse bloquante
+> si src/ touché, un commit par correctif (messages français), leçon au
+> registre si vraie leçon. Déjà corrigés (2026-08-01/02) : Calques ouvert par
+> défaut (id bat classe, leçon 89), cerne pastille couleur restauré, icônes
+> sidebar centrées + Studio qui s'auto-refermait (régression 7.4, leçon 90).
+> OUVERT à investiguer : symétrie + dézoom, « l'encre se modifie » —
+> signalement consigné en fin de `docs/tests-vague8.md` avec 3 pistes.
+> PREMIÈRE TÂCHE si je dis oui : construire `docs/parcours-gate.md` — le
+> parcours de test CONSOLIDÉ par feature (fusion des 7 dossiers) : pour chaque
+> outil, OÙ il est, comment l'ACTIVER, comment le DÉSACTIVER (mes tests butent
+> là-dessus), quoi juger, et les questions d'arbitrage rattachées — ordre
+> intelligent, du dessin nu vers les features composées. Bancs : serveur 5173
+> (mon dev), harnais playwright dans le scratchpad de session (banc/*.mjs, à
+> recréer sinon). Économie : déléguer le mécanique à des agents (passation
+> `docs/passation-opus.md`), leçons `docs/lecons-erreurs.md` (90) à relire
+> avant tout chantier.
+
 ## ⏭️ PROMPT DE MARATHON (à coller après le /clear)
 
 ```
