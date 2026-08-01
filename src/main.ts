@@ -263,6 +263,7 @@ import {
   suffixePrediction,
 } from './predict'
 import { installAide, toggleAide } from './aide'
+import { installPrefs, prefsCourantes, prefsSelfTest } from './prefs'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
@@ -14853,6 +14854,16 @@ noterSession({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.ang
 installAide()
 
 /**
+ * HUB ACTIONS + PRÉFÉRENCES (vague 10, T1) — DOM pur, cf. src/prefs.ts.
+ *
+ * Installé ICI, avec les autres panneaux, et non près de `tools.install` : ce
+ * module ne touche que le DOM et son propre modèle, il n'appelle aucune closure
+ * de `main.ts` et n'ajoute donc aucune variable au couloir
+ * `tools.install → clearSelection` (leçon n°11, trois récidives).
+ */
+installPrefs()
+
+/**
  * BRUSH STUDIO (tranche 4.3) — la maison des réglages de brosse, cf.
  * src/brushstudio.ts. Il ne reçoit AUCUN état : il lit et écrit le modèle de
  * `tools`. Ses deux seuls crochets servent son bloc d'essai, et le premier est
@@ -15535,6 +15546,19 @@ window.addEventListener('keyup', (e) => {
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
   orderSort: (cases?: number) => orderSortSelfTest(cases),
+  /**
+   * PRÉFÉRENCES (vague 10, T1) — l'auto-test de la lecture défensive, de
+   * l'invariant du tap, et l'état courant.
+   *
+   * `prefs(1)` est la CONTRE-PREUVE : balayage et plancher désarmés, les cas qui
+   * les exercent DOIVENT passer au rouge — mesuré, 8 échecs sur 15, dont la
+   * première répétition qui retombe à 75 ms, DANS la durée d'un tap. Un
+   * auto-test qu'on n'a jamais vu échouer ne mesure que du silence (leçon n°75,
+   * temps 1). Le compte est cité avec son domaine : il bougera si des cas
+   * s'ajoutent, et c'est `prefs()`/`prefs(1)` qui font foi, pas ce chiffre.
+   */
+  prefs: (saboter = 0) => prefsSelfTest(saboter),
+  prefsValeurs: () => prefsCourantes(),
   /**
    * ANGLE DU CANEVAS (T22) — la SEULE écriture, et elle vit ici exprès.
    *

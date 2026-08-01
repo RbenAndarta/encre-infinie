@@ -253,6 +253,38 @@
         left: 10px;
         width: 280px;
       }
+      /* HUB ACTIONS À ONGLETS (vague 10, T1). Procreate n'a qu'une clé à
+         molette, et son menu Actions EST un hub à onglets ; le nôtre en portait
+         UN (Partager) sans le dire. Mêmes métriques que les onglets du sélecteur
+         de couleur : un seul vocabulaire d'onglet dans toute l'app. */
+      #actions .hub-onglets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 10px;
+      }
+      #actions .hub-onglets button {
+        flex: 1 0 auto;
+        height: 24px;
+        border-radius: 6px;
+        font-size: 11px;
+        padding: 0 8px;
+        background: var(--surface);
+      }
+      #actions .hub-onglets button.actif {
+        background: var(--accent);
+        color: #fff;
+      }
+      /* Une vue se montre par sa CLASSE, jamais par un style en ligne posé à la
+         construction : l'indicateur d'un état doit se mesurer AU RENDU, et un
+         style en ligne bat silencieusement toute la feuille pour son élément
+         (leçon n°83 — deux boutons rendaient la même couleur depuis toujours). */
+      #actions .hub-vue {
+        display: none;
+      }
+      #actions .hub-vue.actif {
+        display: block;
+      }
       #actions select {
         background: var(--surface);
         color: var(--texte);
@@ -2870,107 +2902,171 @@
          c'est elle aussi qui annonce un refus AVANT le clic, plutôt qu'un bouton
          grisé sans explication (règle UX de Reda : les refus s'annoncent). -->
     <div id="actions" class="popover">
-      <div class="pop-titre">Partager</div>
-      <label class="sel-rgl">
-        <span>Cadre</span>
-        <select id="exp-cadre">
-          <option value="vue">Vue actuelle</option>
-          <option value="tout">Tout le dessin</option>
-          <!-- Les deux cadres que la décision B réservait à la 7.8. -->
-          <option value="region">Région choisie</option>
-          <option value="selection">Sélection</option>
-        </select>
-      </label>
-      <button id="exp-region" class="pop-action sobre" title="Tirer un rectangle à l'écran — il servira de cadre d'export">
-        ⬚ Choisir une région…
-      </button>
-      <label class="sel-rgl">
-        <span>Format</span>
-        <select id="exp-format">
-          <option value="png">PNG</option>
-          <option value="jpeg">JPEG</option>
-          <!-- VECTORIEL (vague 7, T6) : même panneau, mêmes cadres, même ligne
-               de lecture qui annonce le refus AVANT le clic. Les réglages qui
-               n'ont pas de sens hors du raster (taille, qualité) se cachent. -->
-          <option value="svg">SVG (vectoriel)</option>
-          <option value="pdf">PDF (vectoriel, 1 page)</option>
-        </select>
-      </label>
-      <label class="sel-rgl" id="exp-taille-ligne">
-        <span>Taille</span>
-        <select id="exp-taille"></select>
-      </label>
-      <label class="sel-rgl" id="exp-dpi-ligne">
-        <span>Impression (dpi)</span>
-        <input id="exp-dpi" type="number" min="36" max="1200" step="1" value="300" />
-      </label>
-      <label class="sel-rgl">
-        <span>Fond du canvas</span>
-        <input id="exp-fond" type="checkbox" checked />
-      </label>
-      <label class="sel-rgl" id="exp-qualite-ligne">
-        <span>Qualité <b id="exp-qualite-val">92 %</b></span>
-        <input id="exp-qualite" type="range" min="50" max="100" step="1" value="92" />
-      </label>
-      <p class="sel-rgl-note" id="exp-lecture" style="white-space: pre-line"></p>
-      <button id="exp-go" class="pop-action" title="Rend l'image hors caméra de travail, puis la télécharge">
-        Exporter
-      </button>
-      <p class="sel-rgl-note">
-        « Tout le dessin » cadre la boîte de ton encre — l'image commence et finit
-        sur le trait, sans marge. Fond décoché = PNG transparent ; le damier n'est
-        jamais exporté. JPEG ne connaît pas la transparence : le fond y est imposé.
-      </p>
-      <!-- FORMAT NATIF (vague 7, T2/T3). Séparé de l'image : une image se
-           REGARDE, un .encre se ROUVRE. Le dépôt de fichier se fait sur CE
-           panneau et jamais sur le canvas — le canvas est à l'encre. -->
-      <hr class="exp-sep" />
-      <div class="pop-titre">Document</div>
-      <button id="exp-encre" class="pop-action" title="Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre">
-        Exporter le document (.encre)
-      </button>
-      <button id="exp-import" class="pop-action sobre" title="Ouvre un .encre — remplace le document courant, après en avoir sauvegardé une copie">
-        Importer un .encre…
-      </button>
-      <input id="exp-fichier" type="file" accept=".encre" hidden />
-      <!-- IMAGE DE RÉFÉRENCE (vague 7, T9) : elle ne fait PAS partie du
-           document — d'où sa place à part, sous une règle, avec une note qui le
-           dit en toutes lettres. -->
-      <hr class="exp-sep" />
-      <div class="pop-titre">Référence</div>
-      <button id="ref-importer" class="pop-action sobre" title="Afficher une image sous ton dessin pour la décalquer">
-        ▣ Importer une image…
-      </button>
-      <input id="ref-fichier" type="file" accept="image/*" hidden />
-      <div id="ref-controles" style="display: none">
-        <p class="sel-rgl-note" id="ref-nom"></p>
-        <label class="sel-rgl">
-          <span>Opacité</span>
-          <input id="ref-opacite" type="range" min="0" max="100" step="1" value="50" />
-        </label>
-        <label class="sel-rgl">
-          <span>Au-dessus de l’encre</span>
-          <input id="ref-dessus" type="checkbox" />
-        </label>
-        <button id="ref-ajuster" class="pop-action sobre" title="Déplacer et redimensionner l’image (Échap pour sortir)">
-          ⤢ Ajuster la référence
+      <!-- Les onglets REMPLACENT le titre « Partager » : l'onglet actif nomme la
+           vue, un titre en plus dirait la même chose deux fois. `btn-actions`
+           rouvre TOUJOURS sur Partager (cf. exporter.ts) — l'accès à l'export ne
+           coûte pas un geste de plus qu'avant la tranche. -->
+      <div class="hub-onglets" role="tablist" aria-label="Actions">
+        <button
+          id="hub-tab-partager"
+          class="actif"
+          role="tab"
+          aria-selected="true"
+          aria-controls="hub-vue-partager"
+          title="Exporter une image ou le document, importer une référence"
+        >
+          Partager
         </button>
-        <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
+        <button
+          id="hub-tab-prefs"
+          role="tab"
+          aria-selected="false"
+          aria-controls="hub-vue-prefs"
+          title="Réglages d’application — ils valent pour tous les documents"
+        >
+          Préférences
+        </button>
       </div>
-      <p class="sel-rgl-note">
-        Une référence sert à <b>décalquer</b> : elle vit dans le canvas, se zoome
-        avec lui, et n’entre <b>jamais</b> dans un export ni dans une vignette.
-        Elle ne fait pas partie du document — <b>elle ne survit pas à la
-        fermeture</b>, et il faudra la réimporter.
-      </p>
-      <p class="sel-rgl-note">
-        Le <b>.encre</b> est le format complet : tout ce qui n'est pas dans une
-        image (calques, groupes, verrous, ordre d'empilement, caméra) y est. Les
-        traits effacés, non : un fichier n'exporte pas la corbeille.
-        <b>L'import REMPLACE</b> le document courant — une copie de sécurité du
-        courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
-        un fichier sur ce panneau.
-      </p>
+      <div
+        class="hub-vue actif"
+        id="hub-vue-partager"
+        role="tabpanel"
+        aria-labelledby="hub-tab-partager"
+      >
+        <label class="sel-rgl">
+          <span>Cadre</span>
+          <select id="exp-cadre">
+            <option value="vue">Vue actuelle</option>
+            <option value="tout">Tout le dessin</option>
+            <!-- Les deux cadres que la décision B réservait à la 7.8. -->
+            <option value="region">Région choisie</option>
+            <option value="selection">Sélection</option>
+          </select>
+        </label>
+        <button id="exp-region" class="pop-action sobre" title="Tirer un rectangle à l'écran — il servira de cadre d'export">
+          ⬚ Choisir une région…
+        </button>
+        <label class="sel-rgl">
+          <span>Format</span>
+          <select id="exp-format">
+            <option value="png">PNG</option>
+            <option value="jpeg">JPEG</option>
+            <!-- VECTORIEL (vague 7, T6) : même panneau, mêmes cadres, même ligne
+                 de lecture qui annonce le refus AVANT le clic. Les réglages qui
+                 n'ont pas de sens hors du raster (taille, qualité) se cachent. -->
+            <option value="svg">SVG (vectoriel)</option>
+            <option value="pdf">PDF (vectoriel, 1 page)</option>
+          </select>
+        </label>
+        <label class="sel-rgl" id="exp-taille-ligne">
+          <span>Taille</span>
+          <select id="exp-taille"></select>
+        </label>
+        <label class="sel-rgl" id="exp-dpi-ligne">
+          <span>Impression (dpi)</span>
+          <input id="exp-dpi" type="number" min="36" max="1200" step="1" value="300" />
+        </label>
+        <label class="sel-rgl">
+          <span>Fond du canvas</span>
+          <input id="exp-fond" type="checkbox" checked />
+        </label>
+        <label class="sel-rgl" id="exp-qualite-ligne">
+          <span>Qualité <b id="exp-qualite-val">92 %</b></span>
+          <input id="exp-qualite" type="range" min="50" max="100" step="1" value="92" />
+        </label>
+        <p class="sel-rgl-note" id="exp-lecture" style="white-space: pre-line"></p>
+        <button id="exp-go" class="pop-action" title="Rend l'image hors caméra de travail, puis la télécharge">
+          Exporter
+        </button>
+        <p class="sel-rgl-note">
+          « Tout le dessin » cadre la boîte de ton encre — l'image commence et finit
+          sur le trait, sans marge. Fond décoché = PNG transparent ; le damier n'est
+          jamais exporté. JPEG ne connaît pas la transparence : le fond y est imposé.
+        </p>
+        <!-- FORMAT NATIF (vague 7, T2/T3). Séparé de l'image : une image se
+             REGARDE, un .encre se ROUVRE. Le dépôt de fichier se fait sur CE
+             panneau et jamais sur le canvas — le canvas est à l'encre. -->
+        <hr class="exp-sep" />
+        <div class="pop-titre">Document</div>
+        <button id="exp-encre" class="pop-action" title="Écrit tout le document (traits, calques, groupes, fond, caméra) dans un fichier .encre">
+          Exporter le document (.encre)
+        </button>
+        <button id="exp-import" class="pop-action sobre" title="Ouvre un .encre — remplace le document courant, après en avoir sauvegardé une copie">
+          Importer un .encre…
+        </button>
+        <input id="exp-fichier" type="file" accept=".encre" hidden />
+        <!-- IMAGE DE RÉFÉRENCE (vague 7, T9) : elle ne fait PAS partie du
+             document — d'où sa place à part, sous une règle, avec une note qui le
+             dit en toutes lettres. -->
+        <hr class="exp-sep" />
+        <div class="pop-titre">Référence</div>
+        <button id="ref-importer" class="pop-action sobre" title="Afficher une image sous ton dessin pour la décalquer">
+          ▣ Importer une image…
+        </button>
+        <input id="ref-fichier" type="file" accept="image/*" hidden />
+        <div id="ref-controles" style="display: none">
+          <p class="sel-rgl-note" id="ref-nom"></p>
+          <label class="sel-rgl">
+            <span>Opacité</span>
+            <input id="ref-opacite" type="range" min="0" max="100" step="1" value="50" />
+          </label>
+          <label class="sel-rgl">
+            <span>Au-dessus de l’encre</span>
+            <input id="ref-dessus" type="checkbox" />
+          </label>
+          <button id="ref-ajuster" class="pop-action sobre" title="Déplacer et redimensionner l’image (Échap pour sortir)">
+            ⤢ Ajuster la référence
+          </button>
+          <button id="ref-retirer" class="pop-action sobre" title="Retirer l’image">✕ Retirer</button>
+        </div>
+        <p class="sel-rgl-note">
+          Une référence sert à <b>décalquer</b> : elle vit dans le canvas, se zoome
+          avec lui, et n’entre <b>jamais</b> dans un export ni dans une vignette.
+          Elle ne fait pas partie du document — <b>elle ne survit pas à la
+          fermeture</b>, et il faudra la réimporter.
+        </p>
+        <p class="sel-rgl-note">
+          Le <b>.encre</b> est le format complet : tout ce qui n'est pas dans une
+          image (calques, groupes, verrous, ordre d'empilement, caméra) y est. Les
+          traits effacés, non : un fichier n'exporte pas la corbeille.
+          <b>L'import REMPLACE</b> le document courant — une copie de sécurité du
+          courant est téléchargée d'abord, automatiquement. Tu peux aussi déposer
+          un fichier sur ce panneau.
+        </p>
+      </div>
+      <!-- PRÉFÉRENCES (vague 10, T1). Un seul réglage, choisi pour être le plus
+           petit possible : il prouve la plomberie modèle → panneau →
+           consommateur → persistance → défaut sans rien risquer d'autre. Les
+           valeurs d'usine SONT le comportement d'avant la tranche : qui n'ouvre
+           jamais cet onglet ne voit rien changer. -->
+      <div class="hub-vue" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
+        <div class="pop-titre">Entrée</div>
+        <label class="sel-rgl">
+          <span>Rafale d’annulation <b id="pref-rafale-val">350 ms</b></span>
+          <input id="pref-rafale" type="range" min="0" max="1500" step="50" value="350" />
+        </label>
+        <p class="sel-rgl-note">
+          Temps de <b>maintien</b> sur ↶ / ↷ avant que les coups s’enchaînent.
+          Ensuite ils partent à ~13 par seconde (un pas toutes les 75 ms, non
+          réglable — Procreate ne l’expose pas non plus). Un <b>appui bref
+          vaut toujours un seul pas</b> : sous 150 ms, le réglage est tenu à
+          200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et
+          le chiffre affiché le dit.
+        </p>
+        <button
+          id="pref-usine"
+          class="pop-action sobre"
+          title="Remet tous les réglages de cet onglet à leur valeur d’origine"
+        >
+          Valeurs d’usine
+        </button>
+        <p class="sel-rgl-note">
+          Ces réglages valent pour <b>tous</b> tes documents et survivent au
+          rechargement. Ce qui appartient à une brosse (pression, lissage,
+          effilage) reste dans le Brush&nbsp;Studio ; ce qui appartient au dessin
+          (fond, calques) reste dans le document.
+        </p>
+      </div>
     </div>
     <!-- AJUSTEMENTS (vague 9, T1) — le menu, en DEUX MOITIÉS comme le handbook.
          Les deux moitiés DISENT ce qu'elles sont : c'est le risque n°1 de la
@@ -3118,9 +3214,12 @@
       <div id="refajust-barre"><span id="refajust-info"></span></div>
     </div>
     <!-- RÉGION D'EXPORT (vague 7, T8) : le cadre tiré à l'écran. DOM pur — un
-         `<div>` ne peut pas entrer dans un `renderer.extract`, donc le
+         nœud HTML ne peut pas entrer dans un `renderer.extract`, donc le
          rectangle ne risque JAMAIS de se retrouver dans une image exportée.
-         Signalétique de la boîte de transform (3E) : poignées carrées BLEUES. -->
+         Signalétique de la boîte de transform (3E) : poignées carrées BLEUES.
+         (La balise est NOMMÉE et non recopiée : un motif de balisage cité
+         verbatim dans un commentaire fait sonner tout compteur de balises qui
+         relit ce fichier — leçon n°88.) -->
     <div id="region">
       <div id="region-cadre">
         <i class="rp no"></i><i class="rp nn"></i><i class="rp ne"></i>

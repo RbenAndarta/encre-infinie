@@ -2,6 +2,7 @@ import { Rectangle, type Container, type Renderer } from 'pixi.js'
 import type { Camera } from './camera'
 import type { LayerStack } from './layers'
 import { onPopoverChange, togglePopover } from './tools'
+import { hubVue } from './prefs'
 
 /**
  * VAGUE 7, TRANCHE 1 — EXPORT PNG / JPEG (docs/vague7-tranches.md rangée 7.1).
@@ -959,6 +960,22 @@ export function installExport(hote: ExportHote, svg: SvgHooks): ExportPanneau {
   el<HTMLButtonElement>('btn-actions').addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()
+    /**
+     * LA CLÉ À MOLETTE ROUVRE TOUJOURS SUR PARTAGER (vague 10, T1).
+     *
+     * Le popover est devenu un hub à onglets, et un hub qui se rouvre sur le
+     * dernier onglet consulté ferait payer un geste de plus à une habitude
+     * installée : celui qui exporte tous les jours ne doit pas retrouver les
+     * Préférences parce qu'il y est passé une fois. La vue est donc posée AVANT
+     * le basculement, et elle est déterministe.
+     *
+     * Posée même quand ce tap FERME le panneau : l'onglet est alors invisible,
+     * l'écriture est sans effet à l'écran, et la prochaine ouverture — d'où
+     * qu'elle vienne — trouve Partager. Une branche « seulement si ça ouvre »
+     * aurait fait dépendre l'état d'un test que le prochain lecteur devrait
+     * refaire.
+     */
+    hubVue('partager')
     togglePopover('actions')
   })
 

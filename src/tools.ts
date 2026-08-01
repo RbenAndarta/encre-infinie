@@ -1,4 +1,6 @@
 import { toggleStudio } from './brushstudio'
+// `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
+import { delaiAmorcageMs, RAFALE_PERIODE_MS } from './prefs'
 import {
   estIdentitePortee,
   lireCourbe,
@@ -550,10 +552,16 @@ export function togglePopover(
   for (const f of popoverAbonnes) f()
 }
 
-/** Maintien d'Annuler/Rétablir = RAFALE (Procreate). ~13,3 coups/s : le pas de
- * 90 ms d'avant ne donnait que 11,1/s, sous la fourchette visée de 12-15/s. */
-const RAFALE_DELAI_MS = 350
-const RAFALE_PERIODE_MS = 75
+/** Maintien d'Annuler/Rétablir = RAFALE (Procreate).
+ *
+ * Les deux constantes ont déménagé dans `prefs.ts` (vague 10, T1) et le
+ * déménagement n'est pas décoratif : le DÉLAI y devient réglable (le « Rapid
+ * Undo Delay » du handbook, valeur d'usine 350 — le chiffre qui vivait ici,
+ * déplacé sans être touché), et la PÉRIODE y suit parce que le libellé du
+ * panneau doit la citer. Un seul point de code produit désormais l'instant de
+ * la première répétition, pour le mécanisme comme pour l'affichage. La période
+ * reste non réglable : Procreate ne l'expose pas, et une seconde molette serait
+ * un réglage que personne ne sait juger. */
 
 /** Hauteur du pouce natif d'un `input[type=range]` vertical, le long du rail.
  * Sert à rentrer la course de la pastille d'un demi-pouce à chaque bout. */
@@ -1009,9 +1017,22 @@ export class Tools {
         }
         coup()
         if (owner === -1) return // pile épuisée dès le premier coup
+        /**
+         * Le délai est relu À CHAQUE POSÉ, jamais capturé au montage : c'est ce
+         * qui fait qu'un réglage change le comportement tout de suite, sans
+         * rechargement. Une lecture de champ, au posé d'un bouton — jamais par
+         * frame, jamais pendant un trait.
+         *
+         * `delaiAmorcageMs()` et non le réglage brut : le réglage gouverne QUAND
+         * la rafale s'enclenche, mais un appui BREF doit valoir UN pas, toujours.
+         * `setInterval` livrant sa première répétition une période APRÈS
+         * l'amorçage, un réglage bas la faisait tomber dans la durée d'un tap
+         * humain (~100 ms) et le tap annulait deux fois. Le plancher vit dans
+         * `prefs.ts`, avec le chiffre et sa justification.
+         */
         delay = setTimeout(() => {
           rep = setInterval(coup, RAFALE_PERIODE_MS)
-        }, RAFALE_DELAI_MS)
+        }, delaiAmorcageMs())
       })
       el.addEventListener('pointermove', (ev) => {
         if (ev.pointerId !== owner || box === null) return

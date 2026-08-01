@@ -228,7 +228,7 @@ diff qui l'a produite.
 
 | # | Tranche | Livrables concrets | Effort | Dépend de |
 |---|---|---|---|---|
-| **T1** | **Le hub Actions à onglets + `src/prefs.ts`** | `#actions` devient un popover à onglets (**Partager · Préférences · Information**) ; `src/prefs.ts` = UN modèle, UNE clé `encre-prefs-v1`, lecture défensive champ par champ + garde `Required<Prefs>` (leçon n°80) ; **un seul locataire pilote : le Rapid Undo Delay** (350 ms lu au lieu d'être en dur) | **M** | — |
+| **T1** | **Le hub Actions à onglets + `src/prefs.ts`** | `#actions` devient un popover à onglets — **deux onglets livrés en T1 : Partager · Préférences** (« Information » est créé en **T7**, avec son contenu : un onglet qui n'affiche rien est un état sans contenu) ; `src/prefs.ts` = UN modèle, UNE clé `encre-prefs-v1`, lecture défensive champ par champ + garde `Required<Prefs>` (leçon n°80) ; **un seul locataire pilote : le Rapid Undo Delay** (350 ms lu au lieu d'être en dur) — plus le **plancher de première répétition** que ce locataire a fait apparaître (§2, T1) | **M** | — |
 | **T2** | **Jetons de thème** | ~114 littéraux de chrome de `index.html` portés sur des jetons nommés (`--sur-accent`, `--danger`, `--avertissement`, `--voile`, `--ombre`, `--papier`) ; les **21 sites canvas-2D** lus par `getComputedStyle` au montage **+ invalidation** ; zéro pixel de différence | **M** | T1 (pour l'invalidation au changement) |
 | **T3** | **Mode clair** | Apparence à 4 états — **Auto · Sombre · Clair · Suivre le canvas** ; `--accent` devient un jeton PAR thème ; damier de transparence re-teinté ou assumé chiffré ; contraste WCAG AA vérifié au banc, pas à l'œil | **M** | T2 |
 | **T4** | **Mode gaucher + réglages d'interface** | `data-main="gauche\|droite"` sur `<html>` ; les 7 ancrages passent par `--bord-primaire`/`--bord-secondaire` ; **les deux `.zone` de `#topbar` s'inversent** (`order` flex, aucune réécriture de HTML) ; hauteur et position verticale de la sidebar ; taille de barre d'outils | **M** | T2 |
@@ -275,8 +275,24 @@ Actions EST un hub à onglets : Add · Canvas · Share · Video · Prefs · Help
 celle qui existe** — et c'est plus fidèle que ce qui était prévu.
 
 Onglets livrés en T1 : **Partager** (l'existant, déplacé sous un onglet, zéro
-changement de comportement) · **Préférences** · **Information** (coquille vide,
-remplie en T7). « Vidéo » arrive en T8, « Aide » pointe sur `aide.ts`.
+changement de comportement) · **Préférences**. « Information » arrive en T7,
+« Vidéo » en T8, « Aide » pointera sur `aide.ts`.
+
+> **Correction portée à l'écriture de la tranche (2026-08-01).** Ce paragraphe
+> annonçait TROIS onglets, le troisième étant « Information » en coquille vide.
+> Il en a DEUX. Un onglet qui n'affiche rien est un état sans contenu : il
+> promet une vue et n'en rend aucune, ce qui est la leçon n°64 en petit (un
+> contrôle dont on ne peut pas savoir s'il est vide ou cassé). La T7 écrira
+> l'onglet avec ce qu'il montre. Le reste du paragraphe est livré tel quel.
+>
+> **Second écart, sur le locataire pilote.** Le Rapid Undo Delay n'a pas pu être
+> un simple déménagement de constante : le rendre réglable a révélé un défaut
+> du mécanisme (`setInterval` livre sa première répétition une période APRÈS
+> l'amorçage, donc à réglage bas elle tombait dans la durée d'un tap et un appui
+> bref annulait DEUX fois). La T1 livre donc aussi un **plancher de première
+> répétition** (200 ms, `prefs.ts`), neutre au réglage d'usine — `350 + 75 = 425`
+> est déjà au-dessus. C'est le genre de chose qu'une tranche pilote est là pour
+> trouver : le plus petit locataire possible a quand même trouvé un bug.
 
 **`src/prefs.ts`** : UN modèle, UNE clé `encre-prefs-v1`, lecture défensive
 champ par champ avec défaut NOMMÉ, marque de saleté, écriture aux points de

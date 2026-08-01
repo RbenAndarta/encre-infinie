@@ -1,0 +1,462 @@
+/**
+ * PRÉFÉRENCES D'APPLICATION (vague 10, T1) — le socle, et le hub qui l'héberge.
+ *
+ * Neuf vagues ont posé leurs réglages là où ils tombaient : vingt-sept clés
+ * `localStorage`, une courbe de pression globale logée dans le Brush Studio
+ * « en attendant les Préférences », un horizon de prédiction qui se déclare
+ * lui-même global dans son propre commentaire. Ce module leur construit une
+ * maison. Il n'en RAPATRIE aucun aujourd'hui : inventer un modèle et migrer
+ * vingt-sept clés dans le même diff, c'est rejouer la leçon n°36 — celle qui a
+ * coûté un trait à Reda. Le hub les adoptera plus tard, par leur API, sans
+ * jamais toucher à leurs données.
+ *
+ * UN seul locataire ici, et il est choisi pour être le plus petit possible : le
+ * délai de rafale d'annulation (« Rapid Undo Delay », handbook Actions §8). Il
+ * suffit à prouver la plomberie de bout en bout — modèle → panneau →
+ * consommateur → persistance → défaut — sans rien risquer d'autre.
+ *
+ * DEUX PROPRIÉTÉS QUI NE SE NÉGOCIENT PAS :
+ *
+ *  - **Un utilisateur qui n'ouvre jamais ce panneau ne voit RIEN changer.** Les
+ *    valeurs d'usine SONT le comportement d'avant la tranche, au bit.
+ *  - **Aucun import.** Ce module ne dépend de rien dans `src/`, donc aucun
+ *    cycle n'est possible quand `tools.ts` vient y lire son délai.
+ *
+ * Il ne touche pas le chemin pointeur→pixel : sa seule lecture chaude est un
+ * accès de champ, au POSÉ d'un bouton d'annulation — jamais par frame.
+ */
+
+/**
+ * Le modèle. Un champ = un réglage global, indépendant du document ET de la
+ * brosse (c'est la règle de tri de la vague : ce qui appartient à une brosse
+ * reste dans la brosse, ce qui appartient au document reste dans le document).
+ */
+export interface Prefs {
+  /**
+   * Maintien sur ↶ / ↷ avant que les coups s'enchaînent, en millisecondes.
+   * Handbook Actions §8 : « Rapid Undo Delay — slider 0 à 1,5 s ». La PÉRIODE
+   * de la rafale, elle, n'est pas exposée chez Procreate et ne l'est pas ici.
+   */
+  rafaleDelaiMs: number
+}
+
+/**
+ * VALEURS D'USINE — et le premier des deux étages de garde de la leçon n°80.
+ * Le type `Required<Prefs>` fait que **l'ajout d'un champ à `Prefs` sans son
+ * usine NE COMPILE PAS**. Un frère oublié n'est plus un oubli silencieux, c'est
+ * une erreur de `tsc`.
+ *
+ * `rafaleDelaiMs: 350` n'est pas un chiffre choisi ici : c'est la constante qui
+ * vivait en dur dans `tools.ts` depuis la vague 4, déplacée sans être touchée.
+ * C'est ce qui rend la tranche neutre par construction.
+ */
+const USINE: Required<Prefs> = { rafaleDelaiMs: 350 }
+
+/**
+ * Domaine de chaque réglage, dans l'unité du réglage. Même garde au TYPE que
+ * l'usine (`Record<keyof Prefs, …>`) : un champ ajouté sans son domaine ne
+ * compile pas non plus. Le `pas` est celui du curseur — un modèle hors grille
+ * afficherait un autre nombre que celui qu'il porte, donc deux états au lieu
+ * d'un (la remarque est déjà écrite sur `surGrille`, dans `tools.ts`).
+ */
+const DOMAINE: Record<keyof Prefs, { min: number; max: number; pas: number }> = {
+  rafaleDelaiMs: { min: 0, max: 1500, pas: 50 },
+}
+
+const LS_PREFS = 'encre-prefs-v1'
+
+/** Schéma versionné, comme la persistance du document : un `v` inconnu se relit
+ * quand même champ par champ, il ne fait jamais jeter l'enregistrement. */
+const SCHEMA = 1
+
+let valeurs: Required<Prefs> = { ...USINE }
+let charge = false
+let sale = false
+
+/** Ramène une valeur sur la grille de son réglage, bornée à son domaine. */
+function surGrille(clef: keyof Prefs, v: number): number {
+  const d = DOMAINE[clef]
+  const k = Math.round((v - d.min) / d.pas)
+  return Math.min(d.max, Math.max(d.min, +(d.min + k * d.pas).toFixed(4)))
+}
+
+/**
+ * LECTURE DÉFENSIVE, champ par champ — le second étage de la leçon n°80.
+ *
+ * Fonction PURE (elle prend le texte brut, elle ne lit pas la base) pour que
+ * l'auto-test puisse l'exercer sur des enregistrements fabriqués, y compris
+ * ceux qu'aucun utilisateur n'a jamais produits.
+ *
+ * Elle **NOMME** ce qui manque au lieu de le taire, et elle **NE JETTE PAS**
+ * l'enregistrement pour autant : on n'expulse pas le dessinateur pour la ligne
+ * oubliée d'un développeur. Un champ absent, illisible, hors bornes ou hors
+ * grille retombe sur son usine, et son nom part dans `manquants`.
+ *
+ * `saboter = 1` SAUTE le balayage et prend l'enregistrement tel quel : c'est le
+ * temps 1 de la leçon n°75 — sans avoir vu la sonde dire « défaut », « tout va
+ * bien » ne mesure que du silence.
+ */
+export function lirePrefs(
+  brut: string | null,
+  saboter = 0,
+): { prefs: Required<Prefs>; manquants: string[] } {
+  const out: Required<Prefs> = { ...USINE }
+  const manquants: string[] = []
+  if (brut === null) return { prefs: out, manquants }
+  let obj: Record<string, unknown>
+  try {
+    const p: unknown = JSON.parse(brut)
+    if (p === null || typeof p !== 'object') {
+      return { prefs: out, manquants: ['(enregistrement illisible)'] }
+    }
+    obj = p as Record<string, unknown>
+  } catch {
+    return { prefs: out, manquants: ['(JSON illisible)'] }
+  }
+  if (saboter === 1) {
+    // Le témoin : on recopie sans rien vérifier. Un champ absent reste absent,
+    // un « vite » reste une chaîne — et l'auto-test DOIT le voir.
+    for (const clef of Object.keys(USINE) as Array<keyof Prefs>) {
+      ;(out as Record<string, unknown>)[clef] = obj[clef]
+    }
+    return { prefs: out, manquants }
+  }
+  for (const clef of Object.keys(USINE) as Array<keyof Prefs>) {
+    const v = obj[clef]
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      manquants.push(clef)
+      continue
+    }
+    out[clef] = surGrille(clef, v)
+  }
+  return { prefs: out, manquants }
+}
+
+/**
+ * Charge à la PREMIÈRE demande, jamais à l'import. Deux lecteurs l'appellent —
+ * le consommateur (`rafaleDelaiMs`, au posé d'un bouton) et le panneau (à son
+ * installation) — et il n'y a qu'un chemin de chargement, donc pas de fenêtre
+ * où l'un lirait l'usine pendant que l'autre a déjà lu le disque.
+ */
+function assurerCharge(): void {
+  if (charge) return
+  charge = true
+  let brut: string | null = null
+  try {
+    brut = localStorage.getItem(LS_PREFS)
+  } catch {
+    // Mode privé, quota, stockage refusé : on dessine quand même, aux valeurs
+    // d'usine. Une préférence perdue ne vaut pas un canvas perdu.
+    return
+  }
+  const { prefs, manquants } = lirePrefs(brut)
+  valeurs = prefs
+  for (const nom of manquants) {
+    console.warn(`[encre] Préférences : « ${nom} » illisible ou absent — valeur d'usine appliquée`)
+  }
+}
+
+/** Écrit si quelque chose a bougé. Appelée aux points de REPOS (relâché d'un
+ * curseur, fermeture de page), jamais à chaque échantillon d'un glissement :
+ * `localStorage` est une écriture synchrone. */
+export function enregistrerPrefs(): void {
+  if (!sale) return
+  sale = false
+  try {
+    localStorage.setItem(LS_PREFS, JSON.stringify({ v: SCHEMA, ...valeurs }))
+  } catch {
+    // idem : le stockage peut refuser, le dessin continue.
+  }
+}
+
+/** L'état courant, en copie — personne ne mute le modèle par la bande. */
+export function prefsCourantes(): Required<Prefs> {
+  assurerCharge()
+  return { ...valeurs }
+}
+
+/** Règle un champ (sur grille) et marque à écrire. L'écriture, elle, attend
+ * `enregistrerPrefs()`. */
+export function reglerPref<K extends keyof Prefs>(clef: K, v: Prefs[K]): void {
+  assurerCharge()
+  const propre = surGrille(clef, v)
+  if (valeurs[clef] === propre) return
+  valeurs[clef] = propre
+  sale = true
+}
+
+/**
+ * LE CONSOMMATEUR — lu au POSÉ du bouton d'annulation, jamais par frame, jamais
+ * pendant un trait. C'est une lecture de champ derrière un booléen déjà vrai.
+ *
+ * Lu à CHAQUE posé et non capturé une fois : c'est ce qui fait qu'un réglage
+ * change le comportement tout de suite, sans rechargement.
+ */
+export function rafaleDelaiMs(): number {
+  assurerCharge()
+  return valeurs.rafaleDelaiMs
+}
+
+/**
+ * Période de la rafale, une fois enclenchée. ~13,3 coups/s : le pas de 90 ms
+ * d'avant ne donnait que 11,1/s, sous la fourchette visée de 12-15/s. Elle vit
+ * ICI et non dans `tools.ts` depuis que le libellé du panneau doit la citer :
+ * **un seul point de code produit la grandeur, pour ses deux usages** — le
+ * mécanisme et l'affichage (leçon n°78, où deux copies d'un même modèle
+ * annonçaient un chiffre faux).
+ */
+export const RAFALE_PERIODE_MS = 75
+
+/**
+ * PLANCHER DE LA PREMIÈRE RÉPÉTITION, en ms depuis le posé — l'invariant
+ * « un appui BREF vaut UN pas, TOUJOURS ».
+ *
+ * Sans lui, le mécanisme comptait double sur un tap dès que le réglage
+ * descendait sous ~125 ms : le coup du posé part immédiatement, puis
+ * `setInterval` livre sa première répétition une période après l'amorçage —
+ * soit 75 ms après le posé à réglage 0. Un tap humain dure ~100 ms : il
+ * franchissait ce seuil et annulait deux fois.
+ *
+ * 200 ms et non 75 : le seuil doit être au-dessus du DOMAINE du tap, pas au
+ * ras d'un de ses tirages. C'est le même raisonnement que le seuil de tap bref
+ * de `nav.ts` (350 ms), pris ici à sa borne basse pour ne pas manger la moitié
+ * de la plage du réglage.
+ *
+ * Il ne touche PAS le défaut : à 350 ms, `350 + 75 = 425 > 200`, donc le
+ * plancher n'a rien à corriger et la rafale d'avant la tranche est rendue au
+ * bit. Il ne mord que sous 125 ms de réglage, c'est-à-dire exactement là où le
+ * comptage double existait.
+ */
+export const RAFALE_PLANCHER_MS = 200
+
+/**
+ * Le délai à ARMER pour un réglage donné — fonction PURE, pour que l'auto-test
+ * l'exerce sans toucher au modèle vivant (une sonde qui mute ce qu'elle mesure
+ * n'est pas une sonde).
+ *
+ * `saboter = 1` retire le plancher : c'est la contre-preuve du temps 1 de la
+ * leçon n°75. Sans elle, « un tap ne compte jamais double » ne mesurerait que
+ * du silence — il faut avoir VU la sonde annoncer le double comptage.
+ */
+export function delaiAmorcagePour(delaiMs: number, saboter = 0): number {
+  if (saboter === 1) return delaiMs
+  return Math.max(delaiMs, RAFALE_PLANCHER_MS - RAFALE_PERIODE_MS)
+}
+
+/** L'instant de la PREMIÈRE répétition pour un réglage donné, en ms depuis le
+ * posé. Un seul point de code le produit ; le mécanisme, le libellé et
+ * l'auto-test le lisent tous les trois ici. */
+export function premiereRepetitionPour(delaiMs: number, saboter = 0): number {
+  return delaiAmorcagePour(delaiMs, saboter) + RAFALE_PERIODE_MS
+}
+
+/** Le délai à ARMER pour le réglage COURANT — ce que `tools.ts` passe à
+ * `setTimeout`. Le réglage gouverne QUAND la rafale s'enclenche ; le plancher
+ * garantit seulement que sa première répétition ne tombe jamais dans la durée
+ * d'un tap. */
+export function delaiAmorcageMs(): number {
+  return delaiAmorcagePour(rafaleDelaiMs())
+}
+
+/**
+ * L'instant de la première répétition pour le réglage courant. C'est la
+ * grandeur que l'utilisateur RESSENT, donc celle que le libellé affiche quand
+ * elle diffère du réglage — sinon le panneau annoncerait « immédiate » pour
+ * quelque chose qui prend 200 ms, et le lecteur ne pourrait ni le confirmer ni
+ * le contredire (leçon n°78).
+ */
+export function premiereRepetitionMs(): number {
+  return premiereRepetitionPour(rafaleDelaiMs())
+}
+
+// ————————————————————————————————————————————————— le hub à onglets
+
+/** Les vues du hub. « Information » et « Vidéo » viendront en T7 et T8 : un
+ * onglet qui n'affiche rien serait un état sans contenu, donc on ne l'écrit
+ * qu'avec ce qu'il montre. */
+export type HubVue = 'partager' | 'prefs'
+
+const VUES: readonly HubVue[] = ['partager', 'prefs']
+
+/**
+ * Montre une vue du hub. L'état actif est porté par une CLASSE et stylé par la
+ * feuille — jamais par un style en ligne posé à la construction, qui bat
+ * silencieusement toute la feuille pour cet élément (leçon n°83, où deux
+ * boutons rendaient la même couleur depuis toujours). C'est ce qui rend
+ * l'indicateur mesurable AU RENDU, et pas seulement présent dans le DOM.
+ */
+export function hubVue(vue: HubVue): void {
+  for (const v of VUES) {
+    const onglet = document.getElementById(`hub-tab-${v}`)
+    const panneau = document.getElementById(`hub-vue-${v}`)
+    if (onglet === null || panneau === null) continue
+    const actif = v === vue
+    onglet.classList.toggle('actif', actif)
+    onglet.setAttribute('aria-selected', actif ? 'true' : 'false')
+    panneau.classList.toggle('actif', actif)
+  }
+}
+
+/**
+ * Libellé du délai. Sous le plancher, il dit la grandeur VRAIE en plus du
+ * réglage : « immédiate » seul laisserait croire à un enchaînement instantané
+ * alors que la première répétition attend 200 ms, et un chiffre qu'on ne peut
+ * pas confronter à ce qu'on ressent est invérifiable (leçon n°78).
+ */
+function libelleRafale(): string {
+  // Aucun paramètre, et c'est voulu : le libellé et le mécanisme lisent LE MÊME
+  // modèle. Un `ms` passé en argument aurait pu, un jour, ne plus être celui que
+  // `premiereRepetitionMs()` dérive — deux vérités pour un seul chiffre.
+  const ms = valeurs.rafaleDelaiMs
+  const reel = premiereRepetitionMs()
+  if (ms + RAFALE_PERIODE_MS < reel) {
+    return ms === 0 ? `immédiate (1er enchaînement à ${reel} ms)` : `${ms} ms (1er à ${reel} ms)`
+  }
+  return `${ms} ms`
+}
+
+/**
+ * Installe le hub et le panneau. Le balisage est écrit EN DUR dans
+ * `index.html`, comme celui de l'aide : zéro construction, zéro allocation, et
+ * rien à payer tant que le panneau est fermé.
+ *
+ * Aucune SORTIE n'est inventée ici : le popover `#actions` en a déjà trois, et
+ * elles couvrent le panneau du seul fait qu'il vit dedans — second appui sur la
+ * clé à molette, Échap (`togglePopover(null, false)`), et l'ouverture de
+ * n'importe quel autre popover. Ajouter une quatrième sortie propre à ce
+ * panneau ferait un second écrivain pour un invariant qui n'en a qu'un.
+ */
+export function installPrefs(): void {
+  assurerCharge()
+
+  for (const v of VUES) {
+    const onglet = document.getElementById(`hub-tab-${v}`)
+    if (onglet === null) {
+      console.warn(`[encre] Hub Actions : onglet « ${v} » absent du DOM`)
+      continue
+    }
+    /**
+     * `pointerdown` avec `stopPropagation`, comme TOUS les boutons de l'app
+     * (`press`, dans `tools.ts`) : un tap d'interface ne doit jamais atteindre
+     * les filets `window.pointer*` de `main.ts` — leçon n°70, où un tap
+     * tronquait le trait en cours.
+     *
+     * Conséquence assumée, et elle n'est pas propre à ces onglets : aucun bouton
+     * de cette application ne s'active au CLAVIER, puisque aucun n'écoute
+     * `click` ni `keydown`. Les `role`/`aria-selected` posés ici décrivent donc
+     * juste ce que ces boutons SONT et dans quel état ils sont, sans rendre le
+     * clavier opérant. C'est le chantier de la T6 (accessibilité), et il est
+     * transverse : le régler pour ces deux onglets seulement ferait un widget
+     * navigable au milieu de vingt-six qui ne le sont pas.
+     */
+    onglet.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      hubVue(v)
+    })
+  }
+
+  const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
+  const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
+  const usine = document.getElementById('pref-usine') as HTMLButtonElement | null
+  if (rafale === null || rafaleVal === null || usine === null) {
+    console.warn('[encre] Préférences : contrôle absent du DOM')
+    return
+  }
+
+  const refleter = (): void => {
+    rafale.value = String(valeurs.rafaleDelaiMs)
+    rafaleVal.textContent = libelleRafale()
+  }
+  refleter()
+
+  // Deux événements, deux rôles : `input` APPLIQUE (à chaque échantillon du
+  // glissement, gratuit), `change` ENREGISTRE (au relâché, une écriture).
+  rafale.addEventListener('input', () => {
+    reglerPref('rafaleDelaiMs', Number(rafale.value))
+    rafaleVal.textContent = libelleRafale()
+  })
+  rafale.addEventListener('change', enregistrerPrefs)
+
+  usine.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    for (const clef of Object.keys(USINE) as Array<keyof Prefs>) reglerPref(clef, USINE[clef])
+    refleter()
+    enregistrerPrefs()
+  })
+
+  /**
+   * FILET D'ÉCRITURE. `change` couvre le relâché d'un curseur, mais pas l'onglet
+   * qu'on ferme au milieu d'un glissement — et une préférence réglée puis perdue
+   * est pire qu'une préférence jamais offerte. `pagehide` plutôt que
+   * `beforeunload` : c'est celui que les navigateurs mobiles émettent
+   * réellement.
+   */
+  window.addEventListener('pagehide', enregistrerPrefs)
+}
+
+// ————————————————————————————————————————————————— auto-test
+
+/**
+ * AUTO-TEST de la lecture défensive (`__encre.prefs()`), sur le patron des
+ * auto-tests du projet (`colorDynSelfTest`, `themesSelfTest`, `polyRuleSelfTest`).
+ *
+ * Il ne vérifie pas des goûts : il vérifie les deux promesses du socle — un
+ * enregistrement abîmé ne casse rien, et un champ manquant se NOMME.
+ *
+ * `saboter = 1` désarme le balayage. Les cas 4 à 7 DOIVENT alors échouer : c'est
+ * cette ligne-là qui qualifie l'instrument (leçon n°75, temps 1). Un auto-test
+ * qui ne passe jamais au rouge ne mesure rien.
+ */
+export function prefsSelfTest(saboter = 0): {
+  saboter: number
+  total: number
+  echecs: number
+  details: Array<{ cas: string; ok: boolean; obtenu: unknown; attendu: unknown }>
+} {
+  const details: Array<{ cas: string; ok: boolean; obtenu: unknown; attendu: unknown }> = []
+  const verifier = (cas: string, obtenu: unknown, attendu: unknown): void => {
+    details.push({ cas, ok: obtenu === attendu, obtenu, attendu })
+  }
+  const lu = (brut: string | null): Required<Prefs> => lirePrefs(brut, saboter).prefs
+  const noms = (brut: string | null): string => lirePrefs(brut, saboter).manquants.join(',')
+
+  // 1-3 : les chemins qui n'exercent PAS le balayage — vrais des deux côtés du
+  // saboteur, et c'est normal : ils gardent l'usine avant lui.
+  verifier('rien en base → usine', lu(null).rafaleDelaiMs, 350)
+  verifier('JSON illisible → usine', lu('{pas du json').rafaleDelaiMs, 350)
+  verifier('valeur valide → relue', lu('{"v":1,"rafaleDelaiMs":800}').rafaleDelaiMs, 800)
+
+  // 4-7 : les cas que le balayage traite. Le saboteur les fait tomber.
+  verifier('champ ABSENT → usine', lu('{"v":1}').rafaleDelaiMs, 350)
+  verifier('champ absent → NOMMÉ', noms('{"v":1}'), 'rafaleDelaiMs')
+  verifier('non numérique → usine', lu('{"v":1,"rafaleDelaiMs":"vite"}').rafaleDelaiMs, 350)
+  verifier('sous la borne → borné', lu('{"v":1,"rafaleDelaiMs":-400}').rafaleDelaiMs, 0)
+  verifier('au-dessus → borné', lu('{"v":1,"rafaleDelaiMs":9999}').rafaleDelaiMs, 1500)
+  verifier('hors grille → sur grille', lu('{"v":1,"rafaleDelaiMs":377}').rafaleDelaiMs, 400)
+
+  // 8 : un `v` inconnu ne fait pas jeter l'enregistrement — la migration
+  // ascendante du document (`persist.ts`) suit la même règle.
+  verifier('version inconnue → champs relus', lu('{"v":99,"rafaleDelaiMs":600}').rafaleDelaiMs, 600)
+
+  /**
+   * 9-13 : L'INVARIANT DU TAP — « un appui BREF vaut UN pas, toujours ».
+   *
+   * Un tap humain dure ~100 ms. La première répétition doit donc tomber APRÈS,
+   * quel que soit le réglage. Le défaut par 350 ms est vérifié inchangé : c'est
+   * lui qui rend la tranche neutre pour qui n'ouvre jamais le panneau.
+   *
+   * Le saboteur retire le plancher, et les trois réglages bas passent au rouge —
+   * à 0 la première répétition retombe à 75 ms, DANS la durée d'un tap. C'est
+   * exactement le double comptage qu'on répare, vu par la sonde avant d'être
+   * corrigé (leçon n°75, temps 1).
+   */
+  verifier('rafale à 0 → 1re répétition hors du tap', premiereRepetitionPour(0, saboter), 200)
+  verifier('rafale à 100 → hors du tap', premiereRepetitionPour(100, saboter), 200)
+  verifier('rafale à 125 → hors du tap', premiereRepetitionPour(125, saboter), 200)
+  verifier('rafale à 150 → le réglage reprend la main', premiereRepetitionPour(150, saboter), 225)
+  verifier('DÉFAUT 350 → inchangé par le plancher', premiereRepetitionPour(350, saboter), 425)
+
+  return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
+}
