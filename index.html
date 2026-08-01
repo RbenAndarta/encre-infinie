@@ -595,14 +595,17 @@
         transform: translateX(-50%);
       }
       #pastille-couleur {
-        /* T9 : disque PLEIN de 34 px, aucun cerne. Le cerne répondait à un vrai
-           problème (lisibilité sur n'importe quelle encre) mais il coûtait le
-           seul objet de la barre qui doit être une tache de couleur pure — et le
-           contraste est déjà tenu par le fond de barre à 0,94. */
+        /* T9 posait le disque de 34 px SANS cerne (« une tache de couleur
+           pure ») ; le gate de Reda a tranché l'arbitrage dans l'autre sens :
+           une encre sombre sur la barre sombre était invisible — la pastille
+           doit se voir QUELLE QUE SOIT l'encre. Le cerne d'avant-T9 revient
+           (`--cerne-vif`, un jeton par thème), en ombre INTERNE et non en
+           bordure : la boîte reste à 34 px, la barre ne bouge pas d'un pixel. */
         width: 34px;
         height: 34px;
         border-radius: var(--rayon-pastille);
         border: none;
+        box-shadow: inset 0 0 0 2px var(--cerne-vif);
         display: inline-block;
         /* SEUL littéral de couleur restant hors de la table de jetons, et c'est
            délibéré : ce n'est pas du chrome, c'est de l'ENCRE. La valeur est la
