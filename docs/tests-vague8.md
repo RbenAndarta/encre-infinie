@@ -1856,14 +1856,122 @@ nettoyés — quelques Mo après une très longue session de zoom continu. La fu
 jumelle, elle, est **fermée** (`shader.destroy()` dans `Chunk.destroy()` : sans
 lui, chaque chunk recuit laissait deux écouteurs de plus, à vie).
 
-## SIGNALEMENT DU GATE MANUEL (2026-08-02, Reda — capture) — À INVESTIGUER
+## SIGNALEMENT DU GATE MANUEL (2026-08-02, Reda — capture) — AUTOPSIÉ
 
 **Symétrie active + dézoom : « l'encre se modifie et ne respecte pas les
 tailles ».** Constaté sur un canvas réel (guide Symétrie verticale, miroir,
 plusieurs traits épais), au dézoom l'encre semble changer d'aspect/d'épaisseur.
-Pistes à départager AVANT de corriger : (a) LOD/re-tessellation au zoom qui
-traite différemment les copies assistées ; (b) Thickness Lock compté sur le
-trait source mais pas sur ses copies ; (c) simple transitoire de recuisson des
-tuiles (auquel cas c'est le défaut connu de « zone froide », pas un bug
-nouveau). Protocole : reproduire avec ?seed, comparer trait source et copie au
-MÊME zoom (mesure d'épaisseur au pixel), A/B avec guide éteint.
+Trois pistes avaient été ouvertes : (a) LOD/re-tessellation au zoom qui traite
+différemment les copies assistées ; (b) Thickness Lock compté sur le trait
+source mais pas sur ses copies ; (c) transitoire de recuisson des tuiles
+(défaut connu de « zone froide »).
+
+### Le banc (2026-08-02) — un A/B qui doit innocenter ou accuser
+
+Harnais Playwright sur le serveur de dev, Chromium hors écran, profil éphémère
+(la base de Reda n'est jamais touchée). Brosse de **40 px**, tracés par de vrais
+`PointerEvent` avec **départ lent** (leçon n°59). Mesure au **pixel** sur le
+rendu — pas une sonde de texte : sur une ligne de balayage horizontale, la
+largeur de chaque plage d'encre.
+
+- **VOLET A** — symétrie `v` armée, **un** trait tracé à 200 px à gauche de
+  l'axe, sa réplique émise à droite.
+- **VOLET B** — contre-preuve : symétrie ÉTEINTE, **deux** traits tracés à la
+  main aux **mêmes** positions écran.
+- Six paliers de dézoom communs : ×1 → ×0,5 → ×0,25 → ×0,125 → ×0,0625 → ×0,03125.
+
+### (a) et (b) — INNOCENTÉES, au chiffre
+
+Largeurs mesurées, source et réplique, aux six paliers :
+
+| zoom | attendu | **A — symétrie** | **B — à la main** |
+|---|---|---|---|
+| ×1 | 40 | **48 / 48** | 48 / 48 |
+| ×0,5 | 20 | **24 / 24** | 24 / 24 |
+| ×0,25 | 10 | **12 / 12** | 12 / 12 |
+| ×0,125 | 5 | **6 / 6** | 6 / 6 |
+| ×0,0625 | 2,5 | **3 / 3** | 3 / 3 |
+| ×0,03125 | 1,25 | **2 / 2** | 2 / 2 |
+
+**Écart source/réplique : 0 pixel aux six paliers**, et la colonne A est
+identique à la colonne B. Le rapport suit exactement le zoom (le surplus
+constant sur l'attendu est l'antialiasing, il vaut pareil des deux côtés).
+Sondes : les deux traits portent `size: 40`, `drawZoom: 1`, `thicknessLocked:
+false` — la réplique hérite explicitement de `rec.thicknessLocked` et de
+`rec.drawZoom` dans `emettreRepliques` (`main.ts`). **La piste (b) n'a pas de
+siège dans le code, et la piste (a) est démentie par la mesure.**
+
+### (c) — RÉELLE, mais INDÉPENDANTE de la symétrie
+
+Le banc A/B ne l'atteignait pas (2 traits : `farMode` reste faux, aucune tuile
+cuite). Rejoué sur un document **dense** (semis 20 000 + 4 traits épais), en
+comparant l'image **2 frames après le dézoom** à l'image **au repos**, pixel à
+pixel :
+
+| zoom | `farMode` | pixels qui bougent, **symétrie ON** | **symétrie OFF** |
+|---|---|---|---|
+| ×0,25 | non | 68 748 (6,71 %) | 68 537 (6,69 %) |
+| ×0,0625 | oui | 51 173 (5,00 %) | 76 976 (7,52 %) |
+| ×0,015625 | oui | 40 637 (3,97 %) | 40 712 (3,98 %) |
+| ×0,001 | oui | 323 (0,03 %) | 323 (0,03 %) |
+
+Le transitoire est **gros** — jusqu'à 7,5 % de l'écran change entre l'instant où
+le dézoom s'arrête et l'instant où l'image se pose — et il est **le même avec et
+sans symétrie** (0,3 % d'écart au premier palier ; là où l'écart est large,
+×0,0625, c'est la symétrie qui en a le MOINS). C'est le défaut de zone froide
+déjà consigné (tranche D), pas un défaut de la vague 8.
+
+### (d) — LA CAUSE PROBABLE, qui n'était dans aucune des trois pistes
+
+L'A/B a fait apparaître une grandeur qu'aucune hypothèse ne prévoyait :
+**l'écart d'encre entre le volet A et le volet B vaut 1 600 px, CONSTANT aux six
+paliers.** Un écart qui ne dépend pas du zoom n'est pas un défaut d'échelle :
+c'est un objet à **taille écran**. Ici, l'axe du guide — 2 px de large mesurés
+(réglage 1,5), sur 800 px de haut.
+
+Sa part du poids visuel, elle, explose :
+
+| zoom | encre du dessin | axe du guide | l'axe pèse |
+|---|---|---|---|
+| ×1 | 27 586 px | 1 600 px | **5,8 %** |
+| ×0,25 | 1 746 px | 1 600 px | **92 %** |
+| ×0,0625 | 116 px | 1 600 px | **1 379 %** |
+| ×0,03125 | 38 px | 1 600 px | **4 211 %** |
+
+Au palier le plus profond, **le trait de 40 px et l'axe du guide font tous les
+deux 2 px de large**. Le dessin rétrécit, le guide non. Sur la planche-contact,
+au troisième palier, l'œuvre est un point et la ligne bleue barre tout l'écran.
+
+C'est très probablement ce que Reda a vu : l'image « se modifie » au dézoom et
+« ne respecte pas les tailles » — non parce que l'encre change, mais parce que
+le repère qui l'accompagne cesse d'être un repère et devient l'objet dominant.
+
+**Ce n'est pas mécaniquement un bug** : un guide est de l'UI, pas de l'encre, et
+Procreate le dessine aussi à taille écran constante. Mais Procreate a un canvas
+BORNÉ ; nous avons un zoom quasi illimité, donc un régime que la parité ne
+couvre pas. **C'est un arbitrage pour Reda**, pas un correctif à décider seul :
+
+1. **ne rien changer** (parité Procreate stricte, le guide est de l'UI) ;
+2. **estomper le guide** sous un seuil de zoom — il ne sert plus à rien quand le
+   dessin fait 2 px ;
+3. **plafonner sa part** : que son épaisseur écran suive l'encre en dessous d'un
+   seuil, de sorte qu'il ne puisse jamais peser plus qu'elle.
+
+### Ce que le banc n'a PAS pu atteindre — à confirmer avec Reda
+
+- Le **trait à cheval sur l'axe** (source et réplique superposées) rend un RVB
+  **identique au bit aux trois paliers testés** — donc l'échelle y est exacte —
+  mais la colonne de l'axe est **couverte par l'overlay** : ce banc ne peut rien
+  dire de l'assombrissement d'un translucide sur sa propre réplique. Le dossier
+  l'annonce comme voulu (§ 8.1) ; ça reste non mesuré.
+- **Aucun stylet réel, aucun tactile** — tout est en événements synthétiques.
+- **Un seul calque, une seule brosse.**
+
+**La question qui referme le signalement** : Reda, ce que tu as vu, c'est bien la
+ligne bleue du guide qui reste épaisse pendant que le dessin rétrécit ? Si oui,
+c'est l'arbitrage (d) ci-dessus. Si tu as vu l'ENCRE elle-même changer
+d'épaisseur, alors le banc est passé à côté et il me faut le contexte manquant
+(brosse, translucide ou opaque, plusieurs calques, trait à cheval).
+
+Bancs : `banc/symetrie-dezoom.mjs`, `banc/symetrie-angles-morts.mjs`,
+planches `planche-a-cheval.png`, `planche-dense-sym.png` (scratchpad de session).
