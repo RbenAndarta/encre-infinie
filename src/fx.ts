@@ -195,6 +195,10 @@ export function fxNeutre(passe: string, r: Record<string, number>): boolean {
   if (passe === 'motion') return v('longueur') <= 0
   if (passe === 'sharpen') return v('intensite') <= 0
   if (passe === 'noise') return v('intensite') <= 0
+  // Bloom : c'est le BURN (l'intensité, cf. handbook) qui décide — un bloom de
+  // taille 40 mais d'intensité nulle n'ajoute aucune lumière.
+  if (passe === 'bloom') return v('burn') <= 0
+  if (passe === 'chroma') return v('amount') <= 0
   return true
 }
 
@@ -213,6 +217,8 @@ export function fxLibelle(passe: string, r: Record<string, number>): string {
   if (passe === 'motion') return `flou de mouvement ${v('longueur')} u à ${v('angle')}°`
   if (passe === 'sharpen') return `netteté ${v('intensite')} %`
   if (passe === 'noise') return `bruit ${v('intensite')} %`
+  if (passe === 'bloom') return `lueur ${v('burn')} % (taille ${v('size')} u)`
+  if (passe === 'chroma') return `aberration ${v('amount')} %`
   return passe
 }
 
@@ -551,8 +557,11 @@ const COMBINE_SRC = /* glsl */ `#version 300 es
   in vec2 vUV;
   out vec4 finalColor;
   uniform sampler2D uNet;    // l'original
-  uniform sampler2D uFlou;   // sa version floutée
+  uniform sampler2D uFlou;   // sa version transformée (floutée, ou seuillée+floutée)
   uniform float uK;          // intensité
+  /** 0 = DIFFÉRENCE (netteté : on rajoute ce que le flou a retiré) ;
+   *  1 = ADDITION (bloom : on ajoute une lueur qui n'était pas là). */
+  uniform float uAdditif;
 
   void main() {
     vec4 o = texture(uNet, vUV);
@@ -565,7 +574,16 @@ const COMBINE_SRC = /* glsl */ `#version 300 es
     // halo qu'aucun réglage ne rattrape. Et le résultat est borné à [0, a] :
     // hors de cet intervalle un prémultiplié n'est plus une couleur valide, et
     // le blit d'après en ferait n'importe quoi.
-    vec3 rgb = o.rgb + uK * (o.rgb - f.rgb);
+    vec3 rgb = uAdditif > 0.5 ? o.rgb + uK * f.rgb : o.rgb + uK * (o.rgb - f.rgb);
+    /**
+     * ⚠️ L'ALPHA DU BLOOM EST CELUI DE L'ORIGINAL, et c'est une limite assumée,
+     * pas un oubli : une vraie lueur DÉBORDE de la silhouette qui l'émet, or
+     * notre couche est bornée par son propre alpha. La lueur s'arrête donc au
+     * bord de l'encre au lieu de rayonner dans le vide du calque. Le corriger
+     * demanderait de laisser le bloom écrire de l'alpha — donc d'agrandir la
+     * silhouette du calque, ce qui change ce que les calques du dessus écrêtent.
+     * Écrit au dossier plutôt que décidé ici.
+     */
     finalColor = vec4(clamp(rgb, 0.0, o.a), o.a);
   }
 `
@@ -588,7 +606,7 @@ export class PasseCombine {
       resources: {
         uNet: Texture.WHITE.source,
         uFlou: Texture.WHITE.source,
-        combineUniforms: { uK: { value: 0, type: 'f32' } },
+        combineUniforms: { uK: { value: 0, type: 'f32' }, uAdditif: { value: 0, type: 'f32' } },
       },
     })
     this.mesh = new Mesh({ geometry, shader })
@@ -597,10 +615,19 @@ export class PasseCombine {
     this.racine.addChild(this.mesh)
   }
 
-  rendre(renderer: Renderer, net: TextureSource, flou: TextureSource, k: number, cible: RenderTexture): void {
+  rendre(
+    renderer: Renderer,
+    net: TextureSource,
+    flou: TextureSource,
+    k: number,
+    cible: RenderTexture,
+    additif = false,
+  ): void {
     this.mesh.shader!.resources.uNet = net
     this.mesh.shader!.resources.uFlou = flou
-    ;(this.mesh.shader!.resources.combineUniforms as { uniforms: { uK: number } }).uniforms.uK = k
+    const uc = (this.mesh.shader!.resources.combineUniforms as { uniforms: { uK: number; uAdditif: number } }).uniforms
+    uc.uK = k
+    uc.uAdditif = additif ? 1 : 0
     this.mesh.scale.set(cible.width, cible.height)
     renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
   }
@@ -795,6 +822,196 @@ export class PasseBruit {
     u.uMode = Math.max(0, Math.min(2, Math.round(r.mode ?? 0)))
     u.uMulti = (r.multi ?? 0) > 0 ? 1 : 0
     u.uAdditif = (r.additif ?? 0) > 0 ? 1 : 0
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T7 — SEUIL (l'entrée du Bloom) ═══════════════════
+
+/**
+ * ISOLE LES ZONES QUI ÉMETTENT LA LUEUR, avant de les flouter.
+ *
+ * Le handbook (l.«Bloom») décrit DEUX réglages qui parlent tous deux des tons
+ * touchés : le curseur principal (« % bas = seules les zones claires ; % élevé =
+ * la lueur s'étend aux tons sombres ») et **Transition** (« à 0 % = tous les
+ * tons ; vers la droite = réduit le Bloom sur les tons sombres/moyens »). Les
+ * deux décrivent presque la même chose, en sens inverse l'un de l'autre — la
+ * source ne dit pas comment ils se composent. Retenu ici, et signalé comme
+ * question de gate plutôt qu'inventé (leçon n°82) : **un seul seuil**, dont
+ * `transition` règle la DURETÉ du bord (le « genou »), là où le curseur
+ * principal règle sa POSITION.
+ */
+const SEUIL_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uTex;
+  uniform float uSeuil;      // luminance à partir de laquelle ça rayonne
+  uniform float uTransition; // 0 = bord doux (genou large), 1 = bord dur
+
+  void main() {
+    vec4 s = texture(uTex, vUV);
+    if (s.a <= 0.0) { finalColor = vec4(0.0); return; }
+    // Couleur DROITE pour juger la luminance : un prémultiplié sombre et un
+    // translucide clair ont le même rgb, et seul le droit dit la vraie teinte.
+    vec3 c = s.rgb / max(s.a, 1e-6);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    // Genou : large quand la transition est basse, franc quand elle est haute.
+    float genou = mix(0.35, 0.01, clamp(uTransition, 0.0, 1.0));
+    float k = smoothstep(uSeuil - genou, uSeuil + genou, l);
+    // On rend la part ÉMETTRICE, re-prémultipliée : le flou qui suit travaille
+    // dans le même espace que tout le reste de ce module.
+    finalColor = vec4(c * k * s.a, s.a);
+  }
+`
+
+/** La passe de seuil du Bloom. Séparée de la combinaison parce qu'elle a un
+ * autre rôle — choisir CE QUI rayonne, pas comment on le rajoute — et parce que
+ * le Glitch de la T8 aura besoin du même « isole une bande de tons ». */
+export class PasseSeuil {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: SEUIL_SRC },
+      resources: {
+        uTex: Texture.WHITE.source,
+        seuilUniforms: { uSeuil: { value: 0.7, type: 'f32' }, uTransition: { value: 0, type: 'f32' } },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+
+  rendre(renderer: Renderer, src: TextureSource, cible: RenderTexture, seuil: number, transition: number): void {
+    this.mesh.shader!.resources.uTex = src
+    const u = (this.mesh.shader!.resources.seuilUniforms as { uniforms: { uSeuil: number; uTransition: number } }).uniforms
+    u.uSeuil = seuil
+    u.uTransition = transition
+    this.mesh.scale.set(cible.width, cible.height)
+    renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
+  }
+}
+
+// ═══════════════════ T7 — ABERRATION CHROMATIQUE ═══════════════════
+
+/**
+ * DÉCALE LES PLANS ROUGE ET BLEU, façon défaut d'objectif.
+ *
+ * Deux régimes, vérifiés à la ligne au handbook :
+ *  - **Perspective** : radial autour d'un POINT FOCAL déplaçable, avec
+ *    `transition` (douceur des bords : 0 % doux, 100 % francs) et `falloff`
+ *    (distance radiale avant que l'effet ne commence : 0 % immédiat) ;
+ *  - **Displace** : uniforme et directionnel, sans point focal.
+ *
+ * Le vert n'est jamais déplacé : c'est ce qui fait lire le défaut comme une
+ * dispersion d'objectif et non comme un flou de couleur.
+ */
+const CHROMA_SRC = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 finalColor;
+  uniform sampler2D uTex;
+  uniform vec2 uTaille;    // écran en px CSS
+  uniform vec2 uFoyer;     // point focal, en px CSS écran
+  uniform float uAmount;   // 0..1
+  uniform float uTransition;
+  uniform float uFalloff;
+  uniform float uDisplace; // 0 = perspective (radial), 1 = displace (uniforme)
+  uniform vec2 uDir;       // direction du displace, normalisée
+
+  void main() {
+    vec2 px = vUV * uTaille;
+    vec2 dec;
+    if (uDisplace > 0.5) {
+      // DISPLACE : même décalage partout, direction et distance données.
+      dec = uDir * uAmount * 40.0;
+    } else {
+      // PERSPECTIVE : le décalage croît avec la distance au foyer, après le
+      // délai du falloff, et avec un bord d autant plus franc que la
+      // transition est haute.
+      vec2 v = px - uFoyer;
+      float d = length(v) / max(length(uTaille) * 0.5, 1.0);
+      float debut = uFalloff;
+      float fin = mix(1.0, debut + 0.02, uTransition);
+      float k = smoothstep(debut, max(fin, debut + 0.001), d);
+      dec = (d > 1e-5 ? v / (d * max(length(uTaille) * 0.5, 1.0)) : vec2(0.0)) * k * uAmount * 40.0;
+    }
+    vec2 duv = dec / uTaille;
+    // Le ROUGE part d'un côté, le BLEU de l'autre, le VERT ne bouge pas.
+    float r = texture(uTex, vUV + duv).r;
+    vec4 g = texture(uTex, vUV);
+    float b = texture(uTex, vUV - duv).b;
+    // L'alpha reste celui du pixel NON décalé : laisser les plans décalés
+    // écrire l'alpha élargirait la silhouette du calque, donc changerait ce que
+    // les calques écrêtés du dessus voient (même raison qu'au bloom).
+    finalColor = vec4(clamp(vec3(r, g.g, b), 0.0, g.a), g.a);
+  }
+`
+
+export class PasseChroma {
+  private readonly mesh: Mesh<Geometry, Shader>
+  private readonly racine = new Container()
+
+  constructor() {
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    })
+    const shader = Shader.from({
+      gl: { vertex: VERTEX_SRC, fragment: CHROMA_SRC },
+      resources: {
+        uTex: Texture.WHITE.source,
+        chromaUniforms: {
+          uTaille: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+          uFoyer: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+          uDir: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+          uAmount: { value: 0, type: 'f32' },
+          uTransition: { value: 0, type: 'f32' },
+          uFalloff: { value: 0, type: 'f32' },
+          uDisplace: { value: 0, type: 'f32' },
+        },
+      },
+    })
+    this.mesh = new Mesh({ geometry, shader })
+    this.mesh.blendMode = 'none'
+    this.mesh.state.depthTest = false
+    this.racine.addChild(this.mesh)
+  }
+
+  rendre(
+    renderer: Renderer,
+    src: TextureSource,
+    cible: RenderTexture,
+    w: number,
+    h: number,
+    /** Le foyer, déjà projeté en px ÉCRAN par l'appelant — c'est lui qui a la
+     * caméra, et le shader n'a pas à refaire une projection (leçon n°87). */
+    foyer: [number, number],
+    r: Record<string, number>,
+  ): void {
+    this.mesh.shader!.resources.uTex = src
+    const u = (this.mesh.shader!.resources.chromaUniforms as { uniforms: Record<string, Float32Array | number> })
+      .uniforms as {
+      uTaille: Float32Array; uFoyer: Float32Array; uDir: Float32Array
+      uAmount: number; uTransition: number; uFalloff: number; uDisplace: number
+    }
+    u.uTaille[0] = w; u.uTaille[1] = h
+    u.uFoyer[0] = foyer[0]; u.uFoyer[1] = foyer[1]
+    const a = (r.angle ?? 0) * (Math.PI / 180)
+    u.uDir[0] = Math.cos(a); u.uDir[1] = Math.sin(a)
+    u.uAmount = Math.max(0, Math.min(1, (r.amount ?? 0) / 100))
+    u.uTransition = Math.max(0, Math.min(1, (r.transition ?? 0) / 100))
+    u.uFalloff = Math.max(0, Math.min(1, (r.falloff ?? 0) / 100))
+    u.uDisplace = (r.displace ?? 0) > 0 ? 1 : 0
     this.mesh.scale.set(cible.width, cible.height)
     renderer.render({ container: this.racine, target: cible, clear: true, clearColor: [0, 0, 0, 0] })
   }

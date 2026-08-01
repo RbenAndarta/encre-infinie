@@ -10,7 +10,7 @@ import {
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
-import { PasseBruit, PasseCombine, PasseFlou, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, type EtatFlou } from './fx'
+import { PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseSeuil, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, type EtatFlou } from './fx'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
@@ -132,8 +132,24 @@ export interface LayerRec {
  * la netteté ensuite (elle réagit à ce qui est là, et l'appliquer avant un flou
  * reviendrait à l'effacer), le bruit en dernier (il se pose SUR l'image finie —
  * un bruit flouté n'est plus du bruit, c'est une tache).
+ *
+ * T7 — LUEUR ET ABERRATION s'insèrent APRÈS la netteté et AVANT le bruit, et
+ * les deux places se justifient :
+ *
+ * - **`bloom` après `sharpen`** : la lueur émane de ce que l'œil verra, donc de
+ *   l'image déjà nette. Avant, la netteté rehausserait les bords de la lueur
+ *   elle-même — on affûterait un halo, ce qui est le contraire de ce qu'on lui
+ *   demande.
+ * - **`bloom` AVANT `noise`** : c'est le choix qui change le plus l'image, et
+ *   il est délibéré. Après le bruit, le seuil du bloom verrait des grains
+ *   clairs isolés et allumerait une lueur autour de CHAQUE grain — une image
+ *   qui scintille. Avant, la lueur est celle du dessin, et le bruit se pose
+ *   dessus comme sur le reste.
+ * - **`chroma` après `bloom`** : l'aberration est un défaut d'OBJECTIF, elle
+ *   s'applique donc à l'image formée, lueur comprise — un halo réel se
+ *   décompose lui aussi en franges colorées.
  */
-export const ORDRE_FX: readonly string[] = ['flou', 'motion', 'sharpen', 'noise']
+export const ORDRE_FX: readonly string[] = ['flou', 'motion', 'sharpen', 'bloom', 'chroma', 'noise']
 
 /** Le « aucun effet » partagé, rendu par `fxActifs` au cas neutre. Une constante
  * et non un `[]` neuf : la fonction est appelée par calque et par frame dans la
@@ -337,6 +353,8 @@ export class LayerStack {
   private flouPass: PasseFlou | null = null
   private combinePass: PasseCombine | null = null
   private bruitPass: PasseBruit | null = null
+  private seuilPass: PasseSeuil | null = null
+  private chromaPass: PasseChroma | null = null
   /** Deux ardoises pleine taille pour les passes qui ne sont pas le flou
    * (netteté, bruit). Elles n'appartiennent PAS à `PasseFlou`, donc une passe
    * qui reçoit une sortie de flou peut écrire ici sans lire et écrire la même
@@ -1662,6 +1680,56 @@ export class LayerStack {
       // La cible ne peut être NI l'entrée NI le flou : la passe lit les deux.
       const cible = this.ardoiseLibre(src, flou, w, h, res)
       this.combinePass.rendre(this.renderer, src.source, flou.source, (r.intensite ?? 0) / 100, cible)
+      return cible
+    }
+    if (passe === 'bloom') {
+      /**
+       * BLOOM = seuil → flou → additif, et les TROIS briques existaient déjà.
+       *
+       * `PasseFlou` resserve **telle quelle** (promesse tenue). `PasseCombine`
+       * resserve dans sa STRUCTURE mais pas à l'identique : la netteté ajoute
+       * une DIFFÉRENCE (`o − f`), le bloom ajoute la transformée elle-même
+       * (`f`). Un uniforme de mode les sépare — je l'avais annoncée « telle
+       * quelle », c'était un uniforme trop optimiste, et c'est dit au dossier.
+       *
+       * Le rayon (`size`) est en unités MONDE comme les deux flous : une lueur
+       * ÉMANE de l'encre, elle appartient donc au dessin. C'est l'inverse de la
+       * netteté, qui appartient à la vitre — et les deux exceptions sont
+       * nommées là où elles naissent plutôt que déduites d'une règle générale.
+       */
+      this.seuilPass ??= new PasseSeuil()
+      this.combinePass ??= new PasseCombine()
+      const emis = this.ardoiseLibre(src, null, w, h, res)
+      // `1 − amount` : le curseur du handbook monte quand la lueur GAGNE les
+      // tons sombres, donc le seuil de luminance DESCEND quand il monte.
+      this.seuilPass.rendre(
+        this.renderer,
+        src.source,
+        emis,
+        1 - Math.max(0, Math.min(1, (r.amount ?? 50) / 100)),
+        (r.transition ?? 0) / 100,
+      )
+      const taille = r.size ?? 0
+      const lueur = p.appliquer(this.renderer, emis.source, w, h, res, taille * camera.zoom, taille) ?? emis
+      const cible = this.ardoiseLibre(src, lueur, w, h, res)
+      this.combinePass.rendre(this.renderer, src.source, lueur.source, (r.burn ?? 0) / 100, cible, true)
+      return cible
+    }
+    if (passe === 'chroma') {
+      this.chromaPass ??= new PasseChroma()
+      const cible = this.ardoiseLibre(src, null, w, h, res)
+      // Le FOYER est projeté ICI, par l'appelant qui a la caméra : le shader ne
+      // refait aucune projection, donc il est juste dans un export cadré comme
+      // à l'écran (leçon n°87, même discipline que le bruit).
+      // Pas de repli « centre de l'écran » : `camera` n'est pas nullable, et un
+      // repli sur un paramètre qui ne peut pas manquer est un résultat FAUX ET
+      // PLAUSIBLE en attente — il s'activerait en silence le jour où quelqu'un
+      // rendrait le paramètre nullable. Mieux vaut échouer bruyamment.
+      const foyer: [number, number] = [
+        camera.worldToScreenX(r.foyerX ?? 0, r.foyerY ?? 0),
+        camera.worldToScreenY(r.foyerX ?? 0, r.foyerY ?? 0),
+      ]
+      this.chromaPass.rendre(this.renderer, src.source, cible, w, h, foyer, r)
       return cible
     }
     if (passe === 'noise') {

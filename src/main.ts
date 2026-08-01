@@ -13987,6 +13987,8 @@ installAjust({
    * réglage en place, et « Réinitialiser » (retour à zéro) veut dire « retire
    * l'effet ».
    */
+  ecranDe: (wx, wy) => [camera.worldToScreenX(wx, wy), camera.worldToScreenY(wx, wy)],
+  mondeDe: (sx, sy) => camera.screenToWorld(sx, sy),
   fxLire: (layerId, passe): Record<string, number> => {
     // Une passe que le calque ne porte pas rend un réglage VIDE : la coquille
     // ouvrira sur des canaux à zéro, ce qui est le seul état honnête. Aucun

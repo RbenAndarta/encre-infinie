@@ -1973,6 +1973,33 @@
         font-size: 11px;
         padding: 3px 9px;
       }
+      /* LE DISQUE MANIPULABLE (9.7) — overlay pur : il ne capte AUCUN pointeur
+         (`pointer-events: none`), c'est `ajustSaisir` qui décide par la DISTANCE
+         si un posé le saisit. Un élément qui capterait masquerait le canvas sous
+         lui et casserait le glissé-réglage qui passe juste à côté. */
+      #ajust-disque {
+        position: fixed;
+        left: 0; top: 0;
+        width: 22px; height: 22px;
+        margin: -11px 0 0 -11px;
+        border-radius: 50%;
+        border: 2px solid #fff;
+        box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.45);
+        background: rgba(255,255,255,.18);
+        pointer-events: none;
+        display: none;
+        z-index: 60;
+      }
+      #ajust-disque.montre { display: block; }
+      #ajust-disque::after {
+        content: '';
+        position: absolute;
+        left: 50%; top: 50%;
+        width: 2px; height: 2px;
+        margin: -1px 0 0 -1px;
+        border-radius: 50%;
+        background: #fff;
+      }
       #ajust-barre .aj-aide {
         font-size: 10px;
         color: var(--texte-doux);
@@ -2970,8 +2997,11 @@
       <button id="ajust-noise" class="pop-action" title="Bruit procédural ancré au dessin — Clouds / Billows / Ridges, Scale / Octaves / Turbulence">
         Bruit
       </button>
-      <button class="pop-action sobre" disabled title="Seuil → flou → additif ; décalage R/B sur un disque manipulable">
-        Bloom, Aberration chromatique — tranche 9.7
+      <button id="ajust-bloom" class="pop-action" title="Lueur atmosphérique : seuil, étalement, intensité — la lueur émane de l encre">
+        Lueur (Bloom)
+      </button>
+      <button id="ajust-chroma" class="pop-action" title="Décale les plans rouge et bleu — radial autour d un point focal déplaçable, ou uniforme">
+        Aberration chromatique
       </button>
       <button class="pop-action sobre" disabled title="Flou radial, trame 3 modes, 4 types de glitch">
         Flou de perspective, Trame, Glitch — tranche 9.8
@@ -3017,6 +3047,11 @@
       </div>
       <span class="aj-aide">Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.</span>
     </div>
+    <!-- LE DISQUE MANIPULABLE (vague 9, T7) : le « point focal » du handbook.
+         Hors de la barre, parce qu'il vit SUR le canvas — mais en DOM, donc
+         hors du chemin pointeur→pixel, et repeint seulement quand sa position
+         projetée change. -->
+    <div id="ajust-disque"></div>
     <!-- AJUSTEMENT DE LA RÉFÉRENCE (vague 7, T9). PAS de voile, contrairement
          au sélecteur de région : on aligne une image SUR le dessin, il faut donc
          voir le dessin. Le conteneur ne capte que ce qui touche le cadre — un

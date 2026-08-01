@@ -1611,3 +1611,108 @@ propres bancs n'atteignaient pas.
    garde la référence VIVANTE du réglage, ce qui n'est sûr que parce que
    `setFx`/`setFxApercu` REMPLACENT toujours l'objet. « Jamais de mutation en
    place d'un `Record` de passe — l'historique aliase. »
+
+## Tranche 9.7 — Lueur (Bloom) + Aberration chromatique + le disque manipulable
+
+**Ce qui est livré** : deux effets de plus sur le socle de la 9.6, et le
+**disque manipulable** — un point du monde qu'on pose au doigt sur le canvas,
+déclaré comme capacité réutilisable (la 9.8 le reprendra pour le flou de
+perspective).
+
+### Les gestes à jouer
+
+1. **Lueur** : ouvre-la sur un dessin qui a des zones claires. « Burn » monte
+   l'intensité, « Size » l'étalement, « Seuil » choisit **quels tons rayonnent**
+   (bas = les clairs seuls ; haut = la lueur gagne les sombres).
+2. **Zoome sur une zone qui rayonne** : la lueur grandit avec le dessin — elle
+   en émane, donc elle lui appartient (contrairement à la Netteté, qui
+   appartient à la vitre).
+3. **Aberration chromatique** : à l'ouverture, un **disque blanc** apparaît au
+   centre. Glisse-le : il se POSE là où tu le mets. Les franges rouge et bleue
+   s'écartent en s'éloignant de lui.
+4. **Pan/zoom avec le disque posé** : il reste **sur le dessin**, pas sur
+   l'écran. C'est ce qui fait qu'un point focal veut dire quelque chose.
+5. **Règle l'intensité juste à côté du disque** : un posé à plus de 28 px du
+   disque règle la valeur, un posé plus près déplace le disque. Aucun mode à
+   armer — c'est la distance qui tranche.
+6. **Échap** : le disque disparaît avec le mode.
+7. **Lueur + Bruit ensemble** : la lueur est calculée AVANT le bruit (sinon
+   chaque grain clair allumerait son propre halo et l'image scintillerait).
+
+### Les arbitrages, et deux constats de source
+
+1. **« Burn » n'assombrit RIEN.** Le handbook est explicite : *« Burn :
+   intensité du Bloom »*. Le nom suggère le contraire ; on suit la source
+   (leçon n°82) et le libellé de l'infobulle le dit, pour que personne n'aille
+   chercher un assombrissement qui n'existe pas.
+2. **⚠️ AMBIGUÏTÉ DE SOURCE, laissée ouverte comme question de gate.** Le
+   handbook décrit DEUX réglages qui parlent tous deux des tons touchés : le
+   curseur principal (« % bas = seules les zones claires ; % élevé = la lueur
+   s'étend aux tons sombres ») **et** Transition (« 0 % = tous les tons ; vers
+   la droite = réduit le Bloom sur les tons sombres/moyens »). Les deux disent
+   presque la même chose, en sens inverse, et la source ne dit pas comment ils
+   se composent. Retenu ici : **un seul seuil**, dont le curseur principal règle
+   la POSITION et Transition la DURETÉ du bord. Ce n'est pas de la parité, c'est
+   un choix — à confirmer ou corriger au gate.
+3. **La lueur est en unités MONDE** (elle émane de l'encre), la **netteté en
+   pixels d'écran** (elle traite des voisins). Les deux exceptions sont nommées
+   là où elles naissent, pas déduites d'une règle générale.
+4. **Le disque POSE, il n'incrémente pas** : désigner un point n'est pas
+   l'ajouter à un point précédent. Reprendre le geste repart donc de là où le
+   disque est.
+5. **Rayon de prise : 28 px.** Assez pour une cible tactile confortable (le
+   disque fait 22 px), assez petit pour régler l'intensité juste à côté sans
+   déplacer le foyer. Le conflit de gestes est tranché par la DISTANCE, jamais
+   par un mode — rien à armer, rien à désarmer.
+6. **Place dans l'ordre moteur** : `… netteté → bloom → chroma → bruit`. La
+   lueur après la netteté (sinon on affûterait un halo) et **avant le bruit**
+   (sinon le seuil verrait des grains clairs isolés et allumerait une lueur
+   autour de chacun — une image qui scintille). L'aberration après la lueur :
+   c'est un défaut d'OBJECTIF, il s'applique à l'image formée, halo compris.
+
+### Le banc, JOUÉ (vrai Chrome, GPU Apple M2, frames pilotées)
+
+- **Empreintes distinctes** : rien `3624668345` · lueur `2398464432` ·
+  aberration `1237442710` · lueur+bruit chaînés `3307727172`. **Retrait au bit**
+  dans les deux cas (`3624668345`). Bloom = **6 passes GPU**.
+- **LE DISQUE, au geste souris réel** : visible à l'ouverture, centré
+  (`translate(720px, 450px)`) ; un glissé écrit **les DEUX canaux**
+  (`foyerX 0 → 260`, `foyerY 0 → 140`) et le disque suit **exactement**
+  (`translate(980px, 590px)` = 720+260, 450+140) — il POSE, il n'incrémente pas.
+- **ANCRAGE MONDE DU FOYER, prouvé par une sonde qui SÉPARE** : après un pan de
+  +120 unités monde, le disque passe de `980px` à `860px`, soit −120 px écran.
+  Un disque ancré à l'écran n'aurait pas bougé. (C'est la sonde séparante que la
+  9.6 avait manquée sur le bruit, appliquée du premier coup ici.)
+- **Sortie** : à la fermeture du mode, le disque n'a plus la classe `montre`.
+- **Carte à deux effets** : `fxDoc()` porte la lueur ET l'aberration avec son
+  foyer — donc `layer-fx` les rend, la persistance et le `.encre` les
+  transportent, sans une ligne écrite pour ça.
+- **Zéro erreur de page.** Les égalités de document passent par `fxDoc()`.
+
+### Réserves
+
+- **PROMESSE À MOITIÉ TENUE, et c'est moi qui l'avais faite.** J'avais annoncé
+  en T6 que `PasseCombine` resservirait « telle quelle » au Bloom. `PasseFlou`,
+  oui. `PasseCombine`, **non** : la netteté ajoute une DIFFÉRENCE (`o − f`), la
+  lueur ajoute la transformée elle-même (`f`). Il a fallu un uniforme de mode.
+  La structure resservait, la formule non — l'annonce était un uniforme trop
+  optimiste.
+- **La lueur ne déborde pas de la silhouette du calque.** Son alpha est celui de
+  l'original, donc le halo s'arrête au bord de l'encre au lieu de rayonner dans
+  le vide. Le corriger demanderait de laisser le bloom ÉCRIRE de l'alpha, donc
+  d'agrandir la silhouette du calque — ce qui change ce que les calques écrêtés
+  du dessus voient. Même chose pour l'aberration. À arbitrer, pas décidé ici.
+- **Le régime Displace est exposé par un canal 0/1** comme Single/Multi du
+  bruit — même divergence d'habillage, même raison (la coquille n'a pas de
+  bouton).
+- **Le foyer est borné à ±100 000 unités par les bornes de canal, et l'écrêtage
+  est MUET en plein glissé.** Il est acceptable parce que le rebasage d'origine
+  flottante garde les coordonnées monde petites — on n'atteint pas cette borne
+  en travaillant. Mais c'est la même famille que l'arrondi qu'on vient de
+  retirer : **une porte de CURSEURS réutilisée pour une POSITION**. Un curseur a
+  des bornes qui veulent dire quelque chose ; une position du monde n'en a pas,
+  et quand elle en reçoit, elle se tait en les touchant. À rouvrir si un jour un
+  disque doit se poser loin.
+- **Non joués** : budgets à 100 000 traits, aller-retour disque/`.encre` au geste
+  réel, `?legacy=1`, point à cheval, export. La 9.6 les avait ; la 9.7 hérite du
+  socle mais ne les a pas rejoués.

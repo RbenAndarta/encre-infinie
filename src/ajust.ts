@@ -90,6 +90,23 @@ export interface AjustCanalDef {
   unite: string
   titre: string
   onglet?: string
+  /**
+   * CANAL CONTINU — sa valeur n'est PAS arrondie à l'unité.
+   *
+   * Tous les autres canaux de la vague sont des réglages qu'on lit (« 40 % »,
+   * « 12 u ») : l'arrondi y rend la lecture stable et ne coûte rien. Les
+   * coordonnées d'un DISQUE ne sont pas des réglages qu'on lit, ce sont des
+   * positions du monde — et l'arrondi y faisait deux dégâts : la position écran
+   * se quantifiait sur un pas de `zoom` px (6 px de saut à ×6, 40 à ×40), et
+   * surtout, entre deux crans, `reglerUn` rendait FAUX, donc `generation()`
+   * n'était jamais appelée : **l'aperçu était mort entre les sauts**.
+   *
+   * Déclaré sur le CANAL et lu par l'unique porte d'écriture — pas une seconde
+   * porte : l'invariant d'aliasing de la T6 (« jamais de mutation en place d'un
+   * Record de passe ») tient précisément parce que l'écriture passe par un seul
+   * endroit.
+   */
+  continu?: true
 }
 
 /** Une PLAGE TONALE — un onglet de plus au-dessus des canaux. */
@@ -183,6 +200,21 @@ interface AjustDefR extends AjustDefCommun {
    * Déclaré plutôt que codé en dur : le prochain effet à variantes l'hérite.
    */
   ongletCanal?: string
+  /**
+   * DISQUE MANIPULABLE — un point du MONDE que l'utilisateur pose sur le canvas
+   * (le « Focal Point » du handbook, l.«Chromatic Aberration»). Nomme les deux
+   * canaux qui portent sa position ; absent = l'effet n'a pas de disque.
+   *
+   * CAPACITÉ déclarée, comme `editeur` et `geste2D` : le site qui la lit dessine
+   * le disque et le saisit, il ne demande jamais « est-ce l'aberration ? ». La
+   * T8 (Perspective Blur) la reprendra telle quelle.
+   *
+   * La position vit dans le `Reglage` en DEUX CANAUX NUMÉRIQUES, en unités
+   * MONDE. Ce n'est pas un détail d'encodage : `layer-fx` porte le Reglage
+   * entier, donc l'undo la rend, la persistance et le `.encre` la transportent,
+   * et `fxSignature` la compare — sans une ligne de plus nulle part.
+   */
+  disque?: { x: string; y: string }
 }
 
 type AjustDef = AjustDefV | AjustDefR
@@ -1053,6 +1085,43 @@ const AJUST_DEFS = {
     ],
     neutre: (r: Reglage) => fxNeutre('noise', r),
   },
+  bloom: {
+    voie: 'R',
+    nom: 'Lueur (Bloom)',
+    passe: 'bloom',
+    // Les QUATRE réglages du handbook, avec sa sémantique vérifiée à la ligne.
+    // ⚠️ « Burn » y est décrit comme l'INTENSITÉ du bloom, pas comme un
+    // assombrissement — le nom suggère le contraire, la source est explicite,
+    // et on suit la source (leçon n°82).
+    canaux: [
+      { clef: 'burn', nom: 'Burn', min: 0, max: 100, unite: ' %', titre: 'Intensité de la lueur (le mot du handbook : Burn = intensité, pas assombrissement)' },
+      { clef: 'amount', nom: 'Seuil', min: 0, max: 100, unite: ' %', titre: 'Quels tons rayonnent : bas = les zones claires seules, haut = la lueur gagne les tons sombres' },
+      { clef: 'size', nom: 'Size', min: 0, max: 60, unite: ' u', titre: 'Étalement de la lueur, en unités de DESSIN — elle émane de l’encre, donc elle appartient au dessin' },
+      { clef: 'transition', nom: 'Transition', min: 0, max: 100, unite: ' %', titre: 'Dureté du bord de sélection des tons (0 = doux, 100 = franc)' },
+    ],
+    onglets: [],
+    neutre: (r: Reglage) => fxNeutre('bloom', r),
+  },
+  chroma: {
+    voie: 'R',
+    nom: 'Aberration chromatique',
+    passe: 'chroma',
+    // LE DISQUE : deux canaux de position, en unités MONDE. Déclarés comme
+    // n'importe quels canaux, donc portés par layer-fx, rendus par l'undo,
+    // persistés et transportés par le .encre sans une ligne de plus.
+    disque: { x: 'foyerX', y: 'foyerY' },
+    canaux: [
+      { clef: 'amount', nom: 'Amount', min: 0, max: 100, unite: ' %', titre: 'Distance de séparation du rouge et du bleu' },
+      { clef: 'transition', nom: 'Transition', min: 0, max: 100, unite: ' %', titre: 'Douceur du bord de l’effet (0 = doux, 100 = franc) — régime Perspective' },
+      { clef: 'falloff', nom: 'Fall off', min: 0, max: 100, unite: ' %', titre: 'Distance radiale avant que l’effet ne commence (0 = immédiat) — régime Perspective' },
+      { clef: 'displace', nom: 'Displace', min: 0, max: 1, unite: '', titre: '0 = Perspective (radial autour du point focal), 1 = Displace (uniforme et directionnel)' },
+      { clef: 'angle', nom: 'Direction', min: -180, max: 180, unite: '°', titre: 'Direction de la séparation — régime Displace seul' },
+      { clef: 'foyerX', nom: 'Foyer X', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Position du point focal — pose-le en le glissant sur le canvas' },
+      { clef: 'foyerY', nom: 'Foyer Y', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Position du point focal — pose-le en le glissant sur le canvas' },
+    ],
+    onglets: [],
+    neutre: (r: Reglage) => fxNeutre('chroma', r),
+  },
 } as const satisfies Record<string, AjustDef>
 
 export type AjustEffet = keyof typeof AJUST_DEFS
@@ -1068,6 +1137,8 @@ export const AJUST_EFFETS: Record<AjustEffet, string> = {
   motion: AJUST_DEFS.motion.nom,
   sharpen: AJUST_DEFS.sharpen.nom,
   noise: AJUST_DEFS.noise.nom,
+  bloom: AJUST_DEFS.bloom.nom,
+  chroma: AJUST_DEFS.chroma.nom,
 }
 
 function def(): AjustDef {
@@ -1530,6 +1601,10 @@ export interface AjustHote {
    *   l'historique — c'est l'arbitrage 5 de la vague, sur l'autre voie.
    * - `fxEngager` l'écrit sur le calque avec son pas d'annulation.
    */
+  /** MONDE → ÉCRAN, pour poser le disque là où l'utilisateur l'a mis. */
+  ecranDe(wx: number, wy: number): [number, number]
+  /** ÉCRAN → MONDE, pour lire où il vient de le poser. */
+  mondeDe(sx: number, sy: number): [number, number]
   fxLire(layerId: number, passe: string): Reglage
   fxApercu(layerId: number, passe: string, r: Reglage | null): void
   fxEngager(cible: AjustCible, passe: string, r: Reglage): void
@@ -1648,6 +1723,23 @@ let reinitEl: HTMLElement | null = null
 let grapheEl: HTMLCanvasElement | null = null
 let bandeEl: HTMLCanvasElement | null = null
 let presetsEl: HTMLElement | null = null
+/** LE DISQUE MANIPULABLE (T7) — un overlay DOM, hors du chemin pointeur→pixel.
+ * Il n'est repeint que quand sa position à l'écran CHANGE (caméra ou réglage),
+ * jamais par frame : le ticker compare deux nombres et n'écrit le style que sur
+ * différence. */
+let disqueEl: HTMLElement | null = null
+let disquePose: [number, number] | null = null
+
+/**
+ * RAYON DE PRISE du disque, en px écran. Sous ce rayon, un posé SAISIT LE
+ * DISQUE ; au-delà, il tombe dans le glissé-réglage ordinaire de la coquille.
+ *
+ * 28 px : la cible tactile confortable (le disque en fait 22 de diamètre), et
+ * assez petite pour qu'on puisse régler l'intensité au glissé juste à côté sans
+ * déplacer le point focal par mégarde. Le conflit de gestes est tranché par la
+ * DISTANCE et non par un mode : rien à armer, rien à désarmer.
+ */
+const DISQUE_PRISE = 28
 
 export function ajustActif(): boolean {
   return actif
@@ -1820,11 +1912,51 @@ export function ajustPasseEnCours(): boolean {
  */
 export function ajustTick(budgetMs: number): void {
   if (!actif) return
+  majDisque()
   if (lectureSale) {
     majLecture()
     lectureSale = false
   }
   passe(budgetMs)
+}
+
+/**
+ * Place le disque à l'écran, ou le cache.
+ *
+ * Écrit le DOM **seulement si la position projetée a bougé** : la caméra n'est
+ * pas forcément immobile pendant un ajustement (on peut zoomer en réglant),
+ * donc cette fonction tourne à chaque frame — mais elle ne touche au style
+ * qu'au pixel près, sur différence.
+ *
+ * ⚠️ LA RÈGLE DU MÉMO, et elle a mordu : **`disquePose` compare des
+ * PROJECTIONS, il ne POSSÈDE pas le foyer.** Le foyer n'a qu'un propriétaire,
+ * le `Reglage`. Tant que le mémo n'est comparé qu'à une projection recalculée
+ * depuis ce propriétaire, il est juste ; dès qu'un chemin RECHARGE le réglage
+ * sans l'invalider, il fige une position calculée depuis une valeur périmée et
+ * l'interface MENT — le disque s'affiche là où le foyer n'est plus.
+ *
+ * D'où `force`, à passer par tout chemin qui recharge le réglage (ouverture du
+ * mode, « Réinitialiser ») : le mémo tombe, la projection repart du réglage.
+ */
+function majDisque(force = false): void {
+  const d = voieR()
+  const cfg = d?.disque
+  if (disqueEl === null) return
+  if (cfg === undefined || hote === null) {
+    if (disquePose !== null) {
+      disqueEl.classList.remove('montre')
+      disquePose = null
+    }
+    return
+  }
+  if (force) disquePose = null
+  const [sx, sy] = hote.ecranDe(lire(reglage, cfg.x), lire(reglage, cfg.y))
+  const rx = Math.round(sx)
+  const ry = Math.round(sy)
+  if (disquePose !== null && disquePose[0] === rx && disquePose[1] === ry) return
+  disquePose = [rx, ry]
+  disqueEl.classList.add('montre')
+  disqueEl.style.transform = `translate(${rx}px, ${ry}px)`
 }
 
 /** Traits restant à repeindre dans la génération courante (banc). */
@@ -1955,6 +2087,13 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
    * appliquée.
    */
   majEditeurs()
+  // LE DISQUE SE RESYNCHRONISE ICI, depuis le réglage qu'on vient de charger —
+  // et pas à la frame suivante. Sans ça, le mémo de projection survivait à la
+  // fermeture précédente et l'overlay repartait d'un foyer périmé : le disque
+  // s'affichait au centre alors que le foyer valait ce que l'utilisateur avait
+  // posé. C'est aussi ce qui le rend juste AVANT la première frame, donc
+  // saisissable dès l'ouverture.
+  majDisque(true)
   majBouton()
 }
 
@@ -2044,6 +2183,10 @@ export function fermerAjust(engager = false): boolean {
   fxBase = null
   memo.clear()
   barreEl?.classList.remove('ouvert')
+  // LE DISQUE DISPARAÎT AVEC LE MODE : un point focal qui survivrait à
+  // l'ajustement serait un état sans sortie (règle UX de Reda).
+  disqueEl?.classList.remove('montre')
+  disquePose = null
   majBouton()
   return true
 }
@@ -2061,7 +2204,20 @@ function reglerUn(clef: string, v: number): boolean {
   // banc pourrait poser une clef `h` sur Color Balance et fabriquer un réglage
   // que `neutre` ne sait pas lire — un état dont aucune sortie ne se relève.
   if (k === null) return false
-  const n = Number.isFinite(v) ? Math.max(k.min, Math.min(k.max, Math.round(v))) : 0
+  /**
+   * Borné d'abord, arrondi ENSUITE et seulement si le canal est discret.
+   *
+   * ⚠️ INVARIANT : **les bornes d'un canal DISCRET sont entières.** Cet ordre
+   * (`round ∘ clamp`) ne rend le même résultat que l'ancien (`clamp ∘ round`)
+   * que grâce à ça — vérifié sur toutes les bornes du fichier (±100, ±180,
+   * 0/1, 0/60, 0/100, 1/6, 1/60). Le jour où une passe déclarera un canal
+   * discret à borne FRACTIONNAIRE, les deux ordres divergeront au bord.
+   */
+  const borne = Number.isFinite(v) ? Math.max(k.min, Math.min(k.max, v)) : 0
+  const n = k.continu === true ? borne : Math.round(borne)
+  // Comparaison des valeurs TELLES QU'ÉCRITES, sans epsilon : un seuil « assez
+  // proche » sur un canal continu serait une re-quantification déguisée, donc
+  // le défaut qu'on vient de retirer, sous un autre nom.
   if (n === reglage[clef]) return false
   reglage[clef] = n
   return true
@@ -2121,6 +2277,8 @@ function reinitialiser(): void {
   }
   if (change) generation()
   majEditeurs()
+  // « Réinitialiser » recharge le réglage, foyer compris : même invalidation.
+  majDisque(true)
   majLecture()
 }
 
@@ -2449,6 +2607,56 @@ export function ajustSaisir(e: PointerEvent): boolean {
    * L'angle est en degrés ÉCRAN au moment du geste ; `layers.ts` y ajoute
    * l'angle du canevas pour rendre, et c'est ce qui l'ancre au dessin.
    */
+  /**
+   * LE DISQUE GAGNE DANS SON RAYON DE PRISE, et il est testé AVANT tout autre
+   * geste : un posé à moins de `DISQUE_PRISE` du point focal le DÉPLACE, un
+   * posé plus loin règle la valeur. Désigner un point n'est pas l'incrémenter —
+   * le disque prend la position du doigt, il ne s'y ajoute pas, donc reprendre
+   * le geste repart de là où le disque est.
+   */
+  const dsq = voieR()?.disque ?? null
+  if (dsq !== null && hote !== null) {
+    /**
+     * ⚠️ LA PRISE SE MESURE SUR LE FOYER, PAS SUR LE MÉMO D'AFFICHAGE.
+     *
+     * Lire `disquePose` ici aurait fait dépendre la saisie d'un état de RENDU :
+     * si les deux divergent — ce qui est exactement ce qui est arrivé à la
+     * réouverture — le disque devient saisissable là où il n'est PAS dessiné,
+     * ou insaisissable là où il l'est. Deux vérités pour une position, et
+     * l'utilisateur au milieu. La projection est donc refaite ici, depuis le
+     * seul propriétaire du foyer : le `Reglage`.
+     */
+    const [fx, fy] = hote.ecranDe(lire(reglage, dsq.x), lire(reglage, dsq.y))
+    const dx0 = e.clientX - fx
+    const dy0 = e.clientY - fy
+    if (Math.hypot(dx0, dy0) <= DISQUE_PRISE) {
+      const poser = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pid || hote === null) return
+        const [wx, wy] = hote.mondeDe(ev.clientX, ev.clientY)
+        let ch = reglerUn(dsq.x, wx)
+        if (reglerUn(dsq.y, wy)) ch = true
+        if (ch) generation()
+      }
+      const finD = (): void => {
+        window.removeEventListener('pointermove', poser)
+        window.removeEventListener('pointerup', relD)
+        window.removeEventListener('pointercancel', relD)
+        window.removeEventListener('pointerdown', autreD)
+        window.removeEventListener('blur', finD)
+        geste = null
+      }
+      const relD = (ev: PointerEvent): void => { if (ev.pointerId === pid) finD() }
+      const autreD = (ev: PointerEvent): void => { if (ev.pointerId !== pid) finD() }
+      geste = { pid, fin: finD }
+      poser(e)
+      window.addEventListener('pointermove', poser)
+      window.addEventListener('pointerup', relD)
+      window.addEventListener('pointercancel', relD)
+      window.addEventListener('pointerdown', autreD)
+      window.addEventListener('blur', finD)
+      return true
+    }
+  }
   const d2 = voieR()?.geste2D ?? null
   if (d2 !== null) {
     const kL = canalDef(d2.longueur)
@@ -3216,6 +3424,7 @@ export function installAjust(h: AjustHote): void {
   grapheEl = document.getElementById('ajust-graphe') as HTMLCanvasElement | null
   bandeEl = document.getElementById('ajust-bande') as HTMLCanvasElement | null
   presetsEl = document.getElementById('ajust-presets')
+  disqueEl = document.getElementById('ajust-disque')
   if (
     barreEl === null || lectureEl === null || jaugeEl === null || porteeEl === null ||
     nomEl === null || canauxEl === null || ongletsEl === null || railEl === null ||
