@@ -199,6 +199,14 @@ Aucun arrêt pour test manuel, filet technique entier à chaque tranche (garde
 adverse bloquante, banc réel, un commit par tranche). **Le gate global couvre
 les vagues 4 → 10** ; rien ne merge sans ton « c'est bon ».
 
+**Correctifs du gate en cours** (bugs débusqués par ton test manuel, corrigés
+au fil de l'eau sur la branche) :
+- 2026-08-01 — panneau Calques ouvert au chargement et infermable : la colonne
+  T9 posait `display: flex` sur l'id nu, qui battait le `display: none` de
+  `.popover` (un id bat toute classe). Le flex est désormais conditionné à
+  `.ouvert` ; banc rejoué (fermé au chargement, ouverture/fermeture au geste,
+  380 px, pastille, touche L). Leçon n°89.
+
 > ⚠️ **Deux corrections au cadrage ci-dessus**, à lire avant le reste, parce que
 > ce fichier a été écrit AVANT la vague et que la vague l'a démenti sur deux
 > points. (1) La branche s'appelle `vague10-theme`, pas `vague10-polish`.

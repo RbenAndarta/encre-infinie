@@ -981,14 +981,19 @@
         top: 56px;
         width: 380px;
         max-height: calc(100vh - 68px);
-        display: flex;
-        flex-direction: column;
         /* Les 380 px du document sont la largeur MESURÉE À L'ÉCRAN, bord
            compris. Sans cette ligne, le rembourrage de `.popover` et son liseré
            s'ajoutent par-dessus et la colonne sort à 402 — mesuré au banc, qui a
            refusé le chiffre. Même raison pour la hauteur : le plafond doit être
            celui de la boîte, pas celui de son contenu. */
         box-sizing: border-box;
+      }
+      /* Le `display` vit dans la règle CONDITIONNÉE à `.ouvert`, jamais sur
+         l'id nu : un id (1,0,0) bat `.popover { display: none }` (0,1,0), et
+         la colonne resterait affichée en permanence, classe ou pas. */
+      #calques.ouvert {
+        display: flex;
+        flex-direction: column;
       }
       /* La liste prend ce qui reste et défile SEULE : un `overflow` posé sur le
          panneau écrêterait son caret, qui vit en dehors de sa boîte. */
