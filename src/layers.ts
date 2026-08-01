@@ -1,3 +1,4 @@
+import { jeton } from './theme'
 import {
   Container,
   Rectangle,
@@ -2091,13 +2092,19 @@ export class LayerStack {
     this.blitRoot.addChild(this.blitSprite)
     this.accumA = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
     this.accumSprite = new Sprite(this.accumA)
-    // damier de transparence (fond masqué) — texture 2×2 cases, écran fixe
+    // Damier de transparence (fond masqué) — texture 2×2 cases, écran fixe.
+    // Les deux gris se lisent aux jetons du damier : la moitié CSS (pastille
+    // de fond du panneau de calques) et cette moitié GPU disaient le même gris
+    // en DEUX endroits, et rien ne les tenait d'accord. Une seule vérité
+    // désormais. Ces jetons appartiennent au groupe CANVAS : ils ne changent PAS
+    // avec l'apparence de l'interface, donc aucune invalidation ici — la texture
+    // est cuite une fois, comme avant.
     const cnv = document.createElement('canvas')
     cnv.width = cnv.height = 32
     const ctx = cnv.getContext('2d')!
-    ctx.fillStyle = '#e9e9e9'
+    ctx.fillStyle = jeton('damier-clair')
     ctx.fillRect(0, 0, 32, 32)
-    ctx.fillStyle = '#d2d2d2'
+    ctx.fillStyle = jeton('damier-sombre')
     ctx.fillRect(0, 0, 16, 16)
     ctx.fillRect(16, 16, 16, 16)
     this.checker = new TilingSprite({ texture: Texture.from(cnv), width: w, height: h })

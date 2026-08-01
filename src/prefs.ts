@@ -1,3 +1,5 @@
+import { installApparence, setChoixApparence, type Apparence, type ChoixApparence } from './theme'
+
 /**
  * PRÉFÉRENCES D'APPLICATION (vague 10, T1) — le socle, et le hub qui l'héberge.
  *
@@ -19,8 +21,10 @@
  *
  *  - **Un utilisateur qui n'ouvre jamais ce panneau ne voit RIEN changer.** Les
  *    valeurs d'usine SONT le comportement d'avant la tranche, au bit.
- *  - **Aucun import.** Ce module ne dépend de rien dans `src/`, donc aucun
- *    cycle n'est possible quand `tools.ts` vient y lire son délai.
+ *  - **Une seule dépendance, et elle est une FEUILLE.** Depuis la T3, ce module
+ *    importe `theme.ts` (le résolveur d'apparence) — qui, lui, n'importe rien
+ *    du tout. La chaîne reste donc acyclique par construction, et `tools.ts`
+ *    peut continuer d'y lire son délai sans risque.
  *
  * Il ne touche pas le chemin pointeur→pixel : sa seule lecture chaude est un
  * accès de champ, au POSÉ d'un bouton d'annulation — jamais par frame.
@@ -38,6 +42,25 @@ export interface Prefs {
    * de la rafale, elle, n'est pas exposée chez Procreate et ne l'est pas ici.
    */
   rafaleDelaiMs: number
+  /** Apparence de l'interface, telle que l'utilisateur la CHOISIT (T3). */
+  apparence: ChoixApparence
+  /**
+   * Apparence RÉSOLUE au dernier calcul — un CACHE, jamais une seconde source.
+   *
+   * Il n'existe que pour supprimer le flash au chargement : le script en tête de
+   * `index.html` doit poser l'attribut AVANT le premier rendu, donc avant que le
+   * moindre module soit évalué. Lui faire refaire la résolution supposerait d'y
+   * recopier la règle (et, pour « suivre le canvas », la table des six thèmes) —
+   * deux vérités à tenir d'accord, exactement ce que la leçon n°79 interdit. Il
+   * relit donc simplement ce que le résolveur a écrit la dernière fois.
+   *
+   * Péremption assumée et bornée : si l'environnement a changé entre deux
+   * sessions (macOS passé en clair, thème de canvas changé), le cache est faux
+   * pendant l'intervalle entre le premier rendu et `installPrefs()` — une frame.
+   * C'est le prix du zéro-flash, et il est payé dans le seul cas où l'ancienne
+   * valeur était de toute façon la bonne à l'instant où l'utilisateur a quitté.
+   */
+  apparenceResolue: Apparence
 }
 
 /**
@@ -50,7 +73,16 @@ export interface Prefs {
  * vivait en dur dans `tools.ts` depuis la vague 4, déplacée sans être touchée.
  * C'est ce qui rend la tranche neutre par construction.
  */
-const USINE: Required<Prefs> = { rafaleDelaiMs: 350 }
+const USINE: Required<Prefs> = {
+  rafaleDelaiMs: 350,
+  // SOMBRE et non « auto », et c'est argumenté : sombre est l'état validé par
+  // Reda depuis l'étape 1. Avec « auto » par défaut, un `prefers-color-scheme:
+  // light` sur son Mac ferait basculer toute son interface au premier
+  // chargement après la mise à jour — un changement qu'il n'a pas demandé, posé
+  // par une tranche censée être neutre. Auto est un CHOIX, pas un défaut.
+  apparence: 'sombre',
+  apparenceResolue: 'sombre',
+}
 
 /**
  * Domaine de chaque réglage, dans l'unité du réglage. Même garde au TYPE que
@@ -59,8 +91,14 @@ const USINE: Required<Prefs> = { rafaleDelaiMs: 350 }
  * afficherait un autre nombre que celui qu'il porte, donc deux états au lieu
  * d'un (la remarque est déjà écrite sur `surGrille`, dans `tools.ts`).
  */
-const DOMAINE: Record<keyof Prefs, { min: number; max: number; pas: number }> = {
-  rafaleDelaiMs: { min: 0, max: 1500, pas: 50 },
+type Domaine =
+  | { type: 'nombre'; min: number; max: number; pas: number }
+  | { type: 'choix'; valeurs: readonly string[] }
+
+const DOMAINE: Record<keyof Prefs, Domaine> = {
+  rafaleDelaiMs: { type: 'nombre', min: 0, max: 1500, pas: 50 },
+  apparence: { type: 'choix', valeurs: ['auto', 'sombre', 'clair', 'canvas'] },
+  apparenceResolue: { type: 'choix', valeurs: ['sombre', 'clair'] },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -86,11 +124,23 @@ let valeurs: Required<Prefs> = { ...USINE }
 let charge = false
 let sale = false
 
-/** Ramène une valeur sur la grille de son réglage, bornée à son domaine. */
-function surGrille(clef: keyof Prefs, v: number): number {
+/**
+ * Ramène une valeur DANS son domaine : sur la grille pour un nombre, dans la
+ * liste pour un choix. Rend `null` quand la valeur n'appartient pas au domaine
+ * et qu'aucun rattrapage n'a de sens — c'est ce `null` qui fait retomber le
+ * champ sur son usine ET le fait NOMMER par la lecture défensive.
+ */
+function dansDomaine(clef: keyof Prefs, v: unknown): number | string | null {
   const d = DOMAINE[clef]
-  const k = Math.round((v - d.min) / d.pas)
-  return Math.min(d.max, Math.max(d.min, +(d.min + k * d.pas).toFixed(4)))
+  if (d.type === 'nombre') {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null
+    const k = Math.round((v - d.min) / d.pas)
+    return Math.min(d.max, Math.max(d.min, +(d.min + k * d.pas).toFixed(4)))
+  }
+  // Un choix hors liste ne se « rapproche » pas : on ne devine pas ce qu'un
+  // « sombree » voulait dire. Il retombe sur son usine et son nom part au
+  // journal, comme un champ absent.
+  return typeof v === 'string' && d.valeurs.includes(v) ? v : null
 }
 
 /**
@@ -135,12 +185,12 @@ export function lirePrefs(
     return { prefs: out, manquants }
   }
   for (const clef of Object.keys(USINE) as Array<keyof Prefs>) {
-    const v = obj[clef]
-    if (typeof v !== 'number' || !Number.isFinite(v)) {
+    const v = dansDomaine(clef, obj[clef])
+    if (v === null) {
       manquants.push(clef)
       continue
     }
-    out[clef] = surGrille(clef, v)
+    ;(out as Record<string, unknown>)[clef] = v
   }
   return { prefs: out, manquants }
 }
@@ -192,9 +242,17 @@ export function prefsCourantes(): Required<Prefs> {
  * `enregistrerPrefs()`. */
 export function reglerPref<K extends keyof Prefs>(clef: K, v: Prefs[K]): void {
   assurerCharge()
-  const propre = surGrille(clef, v)
+  const propre = dansDomaine(clef, v)
+  // Une valeur hors domaine posée PAR LE CODE est un bug de code, pas une base
+  // abîmée : elle se signale au lieu d'être silencieusement remplacée par
+  // l'usine (ce que fait la lecture, elle, parce qu'elle lit un disque qu'on ne
+  // contrôle pas).
+  if (propre === null) {
+    console.warn(`[encre] Préférences : valeur hors domaine pour « ${clef} » — ignorée`)
+    return
+  }
   if (valeurs[clef] === propre) return
-  valeurs[clef] = propre
+  ;(valeurs as Record<string, unknown>)[clef] = propre
   sale = true
 }
 
@@ -369,6 +427,49 @@ export function installPrefs(): void {
     })
   }
 
+  /**
+   * APPARENCE (T3). L'ordre compte : on applique le choix persisté AVANT de
+   * câbler quoi que ce soit, pour que la résolution vraie corrige tout de suite
+   * le cache anti-flash si l'environnement a changé entre deux sessions.
+   */
+  installApparence()
+  const majApparence = (): void => {
+    const resolue = setChoixApparence(valeurs.apparence)
+    // Le résultat est REMIS au cache : c'est lui que le script de tête relira au
+    // prochain chargement. Un cache qu'on ne rafraîchit pas est un cache qui
+    // ment un peu plus à chaque session.
+    reglerPref('apparenceResolue', resolue)
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-apparence-choix]')) {
+      const actif = b.dataset.apparenceChoix === valeurs.apparence
+      b.classList.toggle('actif', actif)
+      b.setAttribute('aria-checked', actif ? 'true' : 'false')
+    }
+    const lect = document.getElementById('pref-apparence-lecture')
+    if (lect !== null) {
+      // La ligne DIT ce que le choix a résolu, et elle ne le dit que pour les
+      // deux états dérivés : sur « Sombre » ou « Clair », répéter le nom du
+      // bouton actif serait du bruit. Sur « Auto » et « Papier », c'est la seule
+      // façon de savoir dans quel mode on est (leçon n°78 : un état affiché sans
+      // sa conséquence est invérifiable).
+      lect.textContent =
+        valeurs.apparence === 'auto'
+          ? `Le système demande « ${resolue} » — l'interface suit.`
+          : valeurs.apparence === 'canvas'
+            ? `Le papier courant est ${resolue === 'clair' ? 'clair' : 'sombre'} — l'interface suit.`
+            : ''
+    }
+  }
+  majApparence()
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-apparence-choix]')) {
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      reglerPref('apparence', b.dataset.apparenceChoix as ChoixApparence)
+      majApparence()
+      enregistrerPrefs()
+    })
+  }
+
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
   const usine = document.getElementById('pref-usine') as HTMLButtonElement | null
@@ -443,7 +544,15 @@ export function prefsSelfTest(saboter = 0): {
 
   // 4-7 : les cas que le balayage traite. Le saboteur les fait tomber.
   verifier('champ ABSENT → usine', lu('{"v":1}').rafaleDelaiMs, 350)
-  verifier('champ absent → NOMMÉ', noms('{"v":1}'), 'rafaleDelaiMs')
+  /**
+   * L'attendu est DÉRIVÉ de la structure, jamais réénuméré : un enregistrement
+   * vide doit nommer TOUS les champs, quels qu'ils soient. La version d'avant
+   * comparait à une liste écrite à la main (`'rafaleDelaiMs'`) et elle a cassé
+   * au premier champ ajouté — l'auto-test attrapait la maladie qu'il était censé
+   * dépister (leçon n°79, second étage : le gardien qui réénumère partage
+   * l'angle mort de ce qu'il garde).
+   */
+  verifier('enregistrement VIDE → tous les champs nommés', noms('{"v":1}'), Object.keys(USINE).join(','))
   verifier('non numérique → usine', lu('{"v":1,"rafaleDelaiMs":"vite"}').rafaleDelaiMs, 350)
   verifier('sous la borne → borné', lu('{"v":1,"rafaleDelaiMs":-400}').rafaleDelaiMs, 0)
   verifier('au-dessus → borné', lu('{"v":1,"rafaleDelaiMs":9999}').rafaleDelaiMs, 1500)
@@ -470,6 +579,14 @@ export function prefsSelfTest(saboter = 0): {
   verifier('rafale à 125 → hors du tap', premiereRepetitionPour(125, saboter), 200)
   verifier('rafale à 150 → le réglage reprend la main', premiereRepetitionPour(150, saboter), 225)
   verifier('DÉFAUT 350 → inchangé par le plancher', premiereRepetitionPour(350, saboter), 425)
+
+  /**
+   * 14-16 : L'APPARENCE (T3) — la lecture défensive d'un CHOIX, qui n'est pas un
+   * nombre. Un choix hors liste ne se rapproche pas : il retombe sur l'usine.
+   */
+  verifier('apparence valide → relue', String(lu('{"v":1,"apparence":"clair"}').apparence), 'clair')
+  verifier('apparence inconnue → usine', String(lu('{"v":1,"apparence":"sombree"}').apparence), 'sombre')
+  verifier('apparence numérique → usine', String(lu('{"v":1,"apparence":3}').apparence), 'sombre')
 
   return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
 }

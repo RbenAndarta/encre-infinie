@@ -264,6 +264,7 @@ import {
 } from './predict'
 import { installAide, toggleAide } from './aide'
 import { installPrefs, prefsCourantes, prefsSelfTest } from './prefs'
+import { apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
 import { installStudio, isCourbeDragging, toggleStudio } from './brushstudio'
 import { fermerPanneauxPleins } from './panneaux'
 import { fxLibelle, fxNeutre, signatureMasque } from './fx'
@@ -15559,6 +15560,21 @@ window.addEventListener('keyup', (e) => {
    */
   prefs: (saboter = 0) => prefsSelfTest(saboter),
   prefsValeurs: () => prefsCourantes(),
+  /**
+   * APPARENCE (vague 10, T3) — l'auto-test de la RÉSOLUTION, et l'état courant.
+   *
+   * `apparence(1)` est la contre-preuve : il fait résoudre « Papier » comme
+   * « Auto » (l'erreur qu'on ferait en fusionnant les deux états dérivés), et
+   * les deux cas où le système et le papier DIVERGENT doivent alors passer au
+   * rouge. Sans ces deux cas-là, un banc ne saurait pas distinguer les deux
+   * états — il mesurerait leur ressemblance, pas leur différence (leçon n°85).
+   */
+  apparence: (saboter = 0) => apparenceSelfTest(saboter),
+  apparenceEtat: () => ({
+    portee: apparenceCourante(),
+    generation: apparenceGeneration(),
+    attribut: document.documentElement.dataset.apparence ?? null,
+  }),
   /**
    * ANGLE DU CANEVAS (T22) — la SEULE écriture, et elle vit ici exprès.
    *

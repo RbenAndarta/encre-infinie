@@ -1,3 +1,4 @@
+import { setCanvasClair } from './theme'
 /**
  * Couleurs (DOM, hors chemin chaud) : pastilles rapides (touches 1-6),
  * pastilles personnalisées (persistées en localStorage), et panneau couleur à
@@ -886,6 +887,20 @@ export function installPalette(
     // stockage indisponible : on démarre sans thème mémorisé
   }
   const themeCourant = (): ThemeCanvas | null => THEMES.find((t) => t.id === themeId) ?? null
+
+  /**
+   * Dit au résolveur d'apparence si le papier courant est CLAIR (T3). Le seuil
+   * est celui qui sert déjà à choisir une encre lisible sur un thème
+   * (`luminance` > 0,25 dans `themesSelfTest`) : une seule règle de clarté dans
+   * le module, pas deux qui divergeraient.
+   *
+   * Sans thème choisi, le papier est celui du projet depuis toujours — clair.
+   */
+  const pousserClarteCanvas = (): void => {
+    const t = themeCourant()
+    setCanvasClair(t === null ? true : luminance(t.fond) >= 0.25)
+  }
+  pousserClarteCanvas()
 
   let palettes: PaletteRec[] = []
   let activePaletteId = ID_DEFAUT
@@ -2418,6 +2433,12 @@ export function installPalette(
       } catch {
         // stockage indisponible : le thème tient pour la session
       }
+      // Le PAPIER informe l'INTERFACE (T3), jamais l'inverse. C'est le seul sens
+      // qui ne boucle pas : l'apparence « Papier » a besoin de savoir si le fond
+      // est clair, et cette connaissance vit ici, avec la table des six thèmes.
+      // Faire tirer `theme.ts` supposerait qu'il importe ce module — un cycle,
+      // et la table des thèmes recopiée ailleurs (leçon n°79).
+      pousserClarteCanvas()
     }
     majPalettes()
     // Un refus muet et un succès muet se ressemblent : on NOMME ce qui a bougé,

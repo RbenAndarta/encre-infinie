@@ -51,6 +51,10 @@
              pixels, donc elle appartient à la T9 (passe design, avec Reda), et
              les valeurs sont reprises ici AU CHIFFRE. — */
         --voile-05: rgba(255, 255, 255, 0.05);
+        /* Ajouté par la T3 : la grille du graphe de pression le dessinait en dur
+           dans son canvas-2D, où `var()` ne résout pas. Il rejoint la table plutôt
+           que de rester le seul gris de l'app à ignorer le thème. */
+        --voile-08: rgba(255, 255, 255, 0.08);
         --voile-10: rgba(255, 255, 255, 0.1);
         --voile-12: rgba(255, 255, 255, 0.12);
         --voile-14: rgba(255, 255, 255, 0.14);
@@ -99,6 +103,15 @@
            c'est une COÏNCIDENCE : un creux n'est pas une ombre portée, et les
            deux divergeront en mode clair. */
         --fond-graphe: rgba(0, 0, 0, 0.35);
+        /* Les trois jetons des GRAPHES dessinés en canvas-2D (courbe de
+           pression, courbes d'ajustement). Ils étaient en dur dans le JS, où
+           `var()` ne résout pas ; `theme.ts` les leur porte désormais. Séparés
+           de `--texte-doux` et de `--sur-accent` malgré des valeurs voisines :
+           un tracé de courbe et un libellé de panneau n'ont pas la même
+           contrainte de lisibilité sur fond clair. */
+        --texte-graphe: rgba(236, 236, 240, 0.45);
+        --trait-graphe: #fff;
+        --cerne-noeud: rgba(0, 0, 0, 0.5);
 
         /* ————— CANVAS — ces jetons NE SUIVENT PAS le thème d'interface —————
            Ils sont posés sur le PAPIER, pas sur le chrome. Un mode clair ne les
@@ -120,6 +133,93 @@
         --poignee-bord: #fff;
         --poignee-fond: rgba(255, 255, 255, 0.18);
       }
+
+      /* ————— MODE CLAIR (vague 10, T3) —————
+         La SECONDE table de valeurs, et rien d'autre : aucun sélecteur de la
+         feuille ne connaît le thème, ils ne connaissent que les jetons. C'est
+         tout le bénéfice de la T2, et c'est pourquoi ce bloc peut tenir en une
+         page là où le mode clair aurait autrement demandé 105 retouches.
+
+         La résolution des quatre états (Auto · Sombre · Clair · Suivre le
+         canvas) vit dans `src/theme.ts` et n'écrit qu'UNE chose ici :
+         `data-apparence` sur `<html>`. Le CSS ne décide de rien — « suivre le
+         canvas » dépend de la luminance d'un thème de papier, qu'aucune requête
+         média ne sait exprimer.
+
+         ⚠️ CE QUI NE BOUGE PAS, ET C'EST LA RÈGLE : les jetons du groupe CANVAS
+         (`--papier`, `--damier-*`, `--voile-canvas`, `--texte-canvas`,
+         `--poignee-*`) ne sont PAS redéfinis ici. Ils appartiennent au dessin,
+         pas au chrome, et ils suivent le thème de CANVAS de la 5.T8. Un mode
+         clair qui repeindrait le papier de Reda ferait l'inverse de ce qu'on
+         lui demande.
+
+         L'ACCENT NE CHANGE PAS NON PLUS, et ce n'est pas un oubli : mesuré,
+         `#2f6ee0` rend 4,83:1 contre le blanc — au-dessus du seuil AA (4,5:1)
+         dans les deux sens (texte bleu sur blanc, texte blanc sur bleu). Il n'y
+         avait donc aucune décision de design à prendre pour rendre le clair
+         lisible, et les valeurs restent à la T9 avec Reda. ————— */
+      html[data-apparence='clair'] {
+        --charbon: rgba(250, 250, 252, 0.94);
+        --charbon-plein: #fafafc;
+        --surface: #e8e8ec;
+        --surface-haute: #dcdce2;
+        --surface-survol: #e2e2e8;
+        --surface-basse: #f0f0f4;
+        --surface-creuse: #dedee4;
+        --texte: #1c1c1f;
+        --texte-doux: rgba(28, 28, 31, 0.58);
+        --bord: rgba(0, 0, 0, 0.12);
+
+        /* Les voiles s'INVERSENT : sur du charbon ils éclaircissent, sur du
+           clair ils doivent assombrir. Même échelle, même nombre d'échelons —
+           la réduire reste un sujet de design (T9), pas de bascule. */
+        --voile-05: rgba(0, 0, 0, 0.04);
+        --voile-10: rgba(0, 0, 0, 0.07);
+        --voile-12: rgba(0, 0, 0, 0.09);
+        --voile-14: rgba(0, 0, 0, 0.1);
+        --voile-18: rgba(0, 0, 0, 0.13);
+        --voile-20: rgba(0, 0, 0, 0.15);
+        --voile-22: rgba(0, 0, 0, 0.16);
+        --voile-25: rgba(0, 0, 0, 0.18);
+        --voile-08: rgba(0, 0, 0, 0.06);
+        --voile-75: rgba(255, 255, 255, 0.85);
+        /* Le cerne d'une pastille de couleur doit trancher sur N'IMPORTE quelle
+           encre : sur fond clair c'est le noir qui joue ce rôle. */
+        --cerne-vif: rgba(0, 0, 0, 0.45);
+
+        /* Les graphes : sur fond clair, une courbe blanche disparaît. */
+        --texte-graphe: rgba(28, 28, 31, 0.5);
+        --trait-graphe: #1c1c1f;
+        --cerne-noeud: rgba(255, 255, 255, 0.8);
+
+        /* Une ombre reste noire — c'est de la lumière absente, pas une couleur
+           d'interface. Mais elle s'allège : la même opacité sur fond clair
+           produit un halo sale. */
+        --ombre-35: rgba(0, 0, 0, 0.12);
+        --ombre-40: rgba(0, 0, 0, 0.14);
+        --ombre-45: rgba(0, 0, 0, 0.16);
+        --ombre-50: rgba(0, 0, 0, 0.18);
+        --ombre-55: rgba(0, 0, 0, 0.2);
+
+        --accent-voile: rgba(47, 110, 224, 0.14);
+        --accent-voile-fort: rgba(47, 110, 224, 0.26);
+
+        /* ÉTATS — la TEINTE de chacun est conservée, seule la clarté descend
+           pour rester lisible sur du clair. Ce sont des dérivations de
+           LISIBILITÉ, pas des choix de design : les quatre familles gardent leur
+           sens (danger / alerte / refus / abîmé) et la T9 peut les rejouer. */
+        --danger: #a5281c;
+        --alerte: #8a6100;
+        --alerte-bord: rgba(138, 97, 0, 0.45);
+        --refus: #b4441a;
+        --arme-bord: #a5421f;
+        --arme-texte: #8a3413;
+        --abime-bord: #8a4526;
+        --abime-texte: #8a4213;
+        /* Un creux sur fond clair est une ombre très légère, pas un puits noir. */
+        --fond-graphe: rgba(0, 0, 0, 0.06);
+      }
+
       html,
       body {
         margin: 0;
@@ -2830,6 +2930,31 @@
         z-index: 40;
       }
     </style>
+    <!-- ANTI-FLASH (vague 10, T3). Le seul script en tête du document, et il
+         est ici pour une raison qu'aucun module ne peut satisfaire : l'attribut
+         d'apparence doit être posé AVANT le premier rendu. Les modules sont
+         différés — quand `installPrefs()` s'exécute, la barre charbon a déjà
+         été peinte, et un utilisateur en mode clair verrait un éclair sombre à
+         chaque chargement.
+
+         Il ne DÉCIDE rien : il rejoue le dernier résultat connu du résolveur
+         (`apparenceResolue`, écrit par `src/theme.ts`). Lui faire refaire la
+         résolution supposerait d'y recopier la règle et, pour « suivre le
+         canvas », la table des six thèmes de papier — deux vérités à tenir
+         d'accord (leçon n°79). Il lit, il applique, il se tait.
+
+         Trois défenses, parce qu'un script de tête qui jette laisse la page
+         blanche : `try` autour de tout, une valeur inconnue traitée comme
+         absente, et le sombre en repli — qui est le défaut du projet. -->
+    <script>
+      try {
+        var b = localStorage.getItem('encre-prefs-v1')
+        var a = b ? JSON.parse(b).apparenceResolue : null
+        document.documentElement.dataset.apparence = a === 'clair' ? 'clair' : 'sombre'
+      } catch (e) {
+        document.documentElement.dataset.apparence = 'sombre'
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>
@@ -3150,6 +3275,25 @@
            valeurs d'usine SONT le comportement d'avant la tranche : qui n'ouvre
            jamais cet onglet ne voit rien changer. -->
       <div class="hub-vue" id="hub-vue-prefs" role="tabpanel" aria-labelledby="hub-tab-prefs">
+        <!-- APPARENCE (T3). Quatre états, dont deux DÉRIVÉS : « Auto » suit le
+             système, « Papier » suit le thème de canvas. L'état courant se lit
+             sur le bouton actif ET sur la ligne de lecture en dessous, qui dit
+             ce que le choix a RÉSOLU — sans elle, « Auto » n'indique pas dans
+             quel mode on se trouve, ce qui est un état sans indicateur. -->
+        <div class="pop-titre">Apparence</div>
+        <div class="hub-onglets" id="pref-apparence" role="radiogroup" aria-label="Apparence de l'interface">
+          <button data-apparence-choix="auto" role="radio" aria-checked="false" title="Suivre le réglage clair/sombre du système">Auto</button>
+          <button data-apparence-choix="sombre" role="radio" aria-checked="true" title="Interface charbon (défaut)">Sombre</button>
+          <button data-apparence-choix="clair" role="radio" aria-checked="false" title="Interface claire, pour un environnement lumineux">Clair</button>
+          <button data-apparence-choix="canvas" role="radio" aria-checked="false" title="Suivre la clarté du papier : un canvas Whiteboard donne une interface claire, un Chalkboard une interface sombre">Papier</button>
+        </div>
+        <p class="sel-rgl-note" id="pref-apparence-lecture"></p>
+        <p class="sel-rgl-note">
+          L'apparence ne touche que <b>l'interface</b>. La couleur du papier
+          appartient au dessin : elle se change par le thème de canvas, dans le
+          sélecteur de couleur, et elle ne bouge pas d'un ton ici.
+        </p>
+        <hr class="exp-sep" />
         <div class="pop-titre">Entrée</div>
         <label class="sel-rgl">
           <span>Rafale d’annulation <b id="pref-rafale-val">350 ms</b></span>

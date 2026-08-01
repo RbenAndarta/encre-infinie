@@ -1,3 +1,4 @@
+import { jeton, onApparence } from './theme'
 import { fxNeutre } from './fx'
 import type { MasqueTrait } from './fx'
 import { hexToRgb, hsvToRgb, rgbToHsv } from './palette'
@@ -3436,7 +3437,7 @@ function majBande(): void {
     ctx.arc(px, hRampe + 6, i === pointTenu ? 6.5 : 5, 0, Math.PI * 2)
     ctx.fillStyle = p.hex
     ctx.fill()
-    ctx.strokeStyle = i === pointTenu ? '#0a84ff' : 'rgba(255,255,255,0.85)'
+    ctx.strokeStyle = i === pointTenu ? ACCENT_TENU : jeton('cerne-vif')
     ctx.lineWidth = i === pointTenu ? 2 : 1
     ctx.stroke()
   }
@@ -3604,6 +3605,15 @@ function saisirBande(ev: PointerEvent): void {
   window.addEventListener('blur', fin)
 }
 
+/**
+ * ACCENT DE TENUE (T3) : le bleu système iOS des nœuds tenus. Il ne suit PAS
+ * l'apparence — c'est une signalétique de geste (« ce nœud est sous ton doigt »),
+ * pas une couleur de chrome, et il doit rester reconnaissable dans les deux
+ * modes. C'est aussi le troisième bleu du projet, relevé en T2 : sa valeur est
+ * une question de design pour la T9, pas de bascule.
+ */
+const ACCENT_TENU = '#0a84ff'
+
 function majGraphe(): void {
   if (grapheEl === null) return
   /**
@@ -3675,7 +3685,7 @@ function majGraphe(): void {
     }
   }
   // 2. La diagonale d'identité, repère de « je n'ai rien changé ».
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)'
+  ctx.strokeStyle = jeton('voile-18')
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(0, h)
@@ -3686,7 +3696,7 @@ function majGraphe(): void {
   //    appliquera : si les deux divergeaient un jour, le graphe mentirait
   //    (leçon n°66, et c'est gratuit ici puisque la LUT est déjà là).
   const lut = luts[onglet] ?? construireLut(courbeIdentite())
-  ctx.strokeStyle = '#fff'
+  ctx.strokeStyle = jeton('trait-graphe')
   ctx.lineWidth = 1.5
   ctx.beginPath()
   for (let x = 0; x < 256; x++) {
@@ -3702,9 +3712,9 @@ function majGraphe(): void {
     const [px, py] = valeurVersGraphe(n[i]!, w, h)
     ctx.beginPath()
     ctx.arc(px, py, i === noeudTenu ? 6 : 4.5, 0, Math.PI * 2)
-    ctx.fillStyle = i === noeudTenu ? '#0a84ff' : '#fff'
+    ctx.fillStyle = i === noeudTenu ? ACCENT_TENU : jeton('trait-graphe')
     ctx.fill()
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)'
+    ctx.strokeStyle = jeton('cerne-noeud')
     ctx.lineWidth = 1
     ctx.stroke()
   }
@@ -3930,6 +3940,12 @@ function bouton(id: string, run: () => void): void {
 }
 
 export function installAjust(h: AjustHote): void {
+  // Idem pour les deux éditeurs graphiques des ajustements (courbes, rampe de
+  // dégradé) : redessinés à la bascule, et à elle seule.
+  onApparence(() => {
+    majGraphe()
+    majBande()
+  })
   barreEl = document.getElementById('ajust-barre')
   lectureEl = document.getElementById('ajust-lecture')
   jaugeEl = document.getElementById('ajust-jauge')

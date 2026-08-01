@@ -1,3 +1,4 @@
+import { jeton, onApparence } from './theme'
 /**
  * BRUSH STUDIO — la coquille (vague 4, tranche 3). DOM pur, hors chemin chaud.
  *
@@ -871,10 +872,10 @@ function dessinerCourbe(): void {
   const noeuds = lireCourbe(portee)
   const vif = porteeEditable(portee)
   g.clearRect(0, 0, c, c)
-  g.fillStyle = '#232327'
+  g.fillStyle = jeton('surface-basse')
   g.fillRect(0, 0, c, c)
   // grille 4×4 (le « graphe 4×4 » du handbook) + diagonale de référence
-  g.strokeStyle = 'rgba(255,255,255,0.08)'
+  g.strokeStyle = jeton('voile-08')
   g.lineWidth = 1
   g.beginPath()
   for (let i = 1; i < 4; i++) {
@@ -885,7 +886,7 @@ function dessinerCourbe(): void {
     g.lineTo(c, t)
   }
   g.stroke()
-  g.strokeStyle = 'rgba(255,255,255,0.18)'
+  g.strokeStyle = jeton('voile-18')
   g.setLineDash([3, 3])
   g.beginPath()
   g.moveTo(0, c)
@@ -901,7 +902,7 @@ function dessinerCourbe(): void {
    */
   const autre: Portee = portee === 'brosse' ? 'globale' : 'brosse'
   if (vif && !estIdentitePortee(autre)) {
-    g.strokeStyle = 'rgba(236,236,240,0.45)'
+    g.strokeStyle = jeton('texte-graphe')
     g.lineWidth = 1.5
     g.setLineDash([4, 3])
     g.beginPath()
@@ -936,7 +937,7 @@ function dessinerCourbe(): void {
     g.fillStyle = tire && edit.rejet ? '#e04a3f' : vif ? '#2f6ee0' : 'rgba(47,110,224,0.4)'
     g.fill()
     g.lineWidth = 1.5
-    g.strokeStyle = 'rgba(255,255,255,0.85)'
+    g.strokeStyle = jeton('cerne-vif')
     g.stroke()
   }
 }
@@ -1616,6 +1617,14 @@ function libOpacite(v: number): string {
 }
 
 export function installStudio(t: Tools, h: StudioHooks): void {
+  // BASCULE D'APPARENCE (T3) : les deux surfaces canvas-2D du Studio se
+  // redessinent, parce qu'une variable CSS n'y résout pas et qu'elles gardent donc
+  // des couleurs cuites. Appelé UNIQUEMENT à la bascule — jamais au tick, jamais
+  // par frame : le résolveur ne notifie que quand l'apparence CHANGE vraiment.
+  onApparence(() => {
+    dessinerCourbe()
+    dessinerPad()
+  })
   tools = t
   hooks = h
   el = document.getElementById('studio') as HTMLDivElement
