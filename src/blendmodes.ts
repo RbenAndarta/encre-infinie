@@ -239,10 +239,21 @@ export class BlendPass {
     this.mesh.state.depthTest = false
   }
 
-  /** Prépare la passe : backdrop courant, mode, opacité, taille écran,
-   * et masque d'écrêtage éventuel (alpha du calque de base). */
+  /**
+   * Prépare la passe : backdrop courant, SOURCE, mode, opacité, taille écran,
+   * et masque d'écrêtage éventuel (alpha du calque de base).
+   *
+   * La source est un PARAMÈTRE depuis la vague 9 (T5), alors qu'elle était
+   * figée à la construction : le calque ne va plus forcément au blit tel qu'il
+   * sort du RT — un effet raster peut s'intercaler, et c'est alors sa sortie
+   * qu'il faut fusionner. Passée à chaque appel plutôt que « seulement quand
+   * elle change » : un uSrc laissé sur la texture d'effet du calque précédent
+   * ferait fusionner le mauvais bitmap, et ce genre d'état résiduel ne se voit
+   * qu'à la frame où deux calques diffèrent.
+   */
   set(
     backdrop: TextureSource,
+    src: TextureSource,
     mode: number,
     opacity: number,
     w: number,
@@ -250,6 +261,7 @@ export class BlendPass {
     clip: TextureSource | null = null,
   ): void {
     this.mesh.shader!.resources.uBackdrop = backdrop
+    this.mesh.shader!.resources.uSrc = src
     this.mesh.shader!.resources.uClipTex = clip ?? Texture.WHITE.source
     const u = (
       this.mesh.shader!.resources.blendUniforms as {

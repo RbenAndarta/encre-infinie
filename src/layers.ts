@@ -10,6 +10,7 @@ import {
 } from 'pixi.js'
 import { ChunkField } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
+import { PasseFlou, type EtatFlou } from './fx'
 import type { StrokeRec } from './types'
 import type { StrokeGeometry } from './tessellate'
 import type { Camera } from './camera'
@@ -68,6 +69,24 @@ export interface LayerRec {
    * INVARIANT : les membres d'un groupe sont CONSÉCUTIFS dans la pile
    * (maintenu par les opérations, jamais par normalisation silencieuse). */
   groupId?: number
+  /**
+   * FLOU GAUSSIEN du calque (vague 9, T5) — rayon en unités MONDE, absent ou 0
+   * = aucun flou, donc aucune passe du tout.
+   *
+   * C'est un ATTRIBUT DE CALQUE et non une cuisson, et c'est LA décision de la
+   * tranche : un flou n'a aucune expression dans « une couleur par trait », il
+   * ne peut donc pas se réécrire dans le document comme le font les quatre
+   * corrections de couleur (voie V, T1→T4). Les deux issues étaient (1) le
+   * garder vivant et le rejouer à chaque frame, (2) le cuire en raster une fois
+   * pour toutes. La (2) contredit le zoom infini — un raster cuit à une échelle
+   * est faux à toutes les autres — et l'arbitrage-mère de la vague la refuse.
+   * D'où (1) : le calque PORTE son flou, le rendu le rejoue, `⌘Z` le retire, et
+   * le rayon reste en unités monde donc le flou suit le dessin.
+   *
+   * Champ OPTIONNEL, absent tant qu'il vaut zéro — un document d'avant la T5 se
+   * relit sans lui (même facture que `assisted` et `locked`).
+   */
+  flou?: number
 }
 
 /** Groupe de calques (3D) — décision Reda 2026-07-20 : zéro cuisson, zéro
@@ -198,6 +217,13 @@ export class LayerStack {
   private blendRoot = new Container()
   private accumSprite: Sprite | null = null
   private nothing = new Container()
+  /** Passe d'effet raster (T5) — paresseuse : rien n'existe tant qu'aucun flou
+   * n'a été demandé, et le chemin neutre ne la traverse jamais. */
+  private flouPass: PasseFlou | null = null
+  /** Texture du RT MSAA, sous sa forme blittable. Extraite d'`ensureResources`
+   * parce que le blit a maintenant DEUX sources possibles : le calque nu, ou le
+   * calque passé par un effet. */
+  private blitTexMsaa: Texture | null = null
 
   constructor(
     private renderer: Renderer,
@@ -617,6 +643,82 @@ export class LayerStack {
   }
   private eraseEver = false
 
+  // ------------------------------------------------ effets raster (T5)
+
+  /**
+   * Réglage TRANSITOIRE d'un effet, le temps qu'on le règle : jamais persisté,
+   * jamais cuit, jamais un pas d'annulation. Il PRIME sur la valeur engagée du
+   * calque, et sa disparition rend exactement l'état d'avant — c'est le
+   * pendant, pour la voie R, de « l'aperçu écrit `s.color` en mémoire » de la
+   * T1. Écrit à côté de `rec` et non dedans, pour qu'aucun `markLayers` déclenché
+   * par autre chose ne puisse l'envoyer sur le disque.
+   */
+  private fxApercu: { layerId: number; flou: number } | null = null
+
+  /** Rayon de flou EFFECTIF d'un calque, en unités MONDE : l'aperçu s'il y en a
+   * un, sinon la valeur engagée. UNE dérivation, lue par `compose` comme par le
+   * prédicat de mode — deux lectures séparées auraient fini par diverger. */
+  flouOf(id: number): number {
+    if (this.fxApercu !== null && this.fxApercu.layerId === id) return this.fxApercu.flou
+    return this.flouEngage(id)
+  }
+
+  /** Rayon ENGAGÉ, l'aperçu ignoré — la valeur que le calque porte vraiment,
+   * donc celle que l'historique doit mémoriser et que le disque enregistre.
+   * Distincte de `flouOf` parce que les confondre ferait pousser dans
+   * l'historique la valeur qu'on est en train de régler : ⌘Z ne rendrait plus
+   * l'état d'avant le mode mais un point quelconque du glissement. */
+  flouEngage(id: number): number {
+    return this.byId.get(id)?.rec.flou ?? 0
+  }
+
+  /**
+   * Pose (ou retire, avec `null`) l'aperçu d'effet.
+   *
+   * ⚠️ `null` veut dire « AUCUN aperçu en cours », et un rayon de ZÉRO est un
+   * aperçu comme un autre — celui d'un calque qu'on est en train de rendre net.
+   * Confondre les deux ferait tomber puis remonter `fxApercu` chaque fois que
+   * le glissement traverse zéro, donc `syncMode()` — qui re-parente TOUTES les
+   * racines de calque — à l'intérieur d'un `pointermove`. C'est la classe de la
+   * leçon n°49 : un état transitoire doit avoir la même durée que le geste qui
+   * le porte, pas la durée de la valeur qu'il transporte.
+   *
+   * D'où le contrat : `syncMode` n'est appelé qu'aux DEUX bouts du mode
+   * (ouverture, fermeture), jamais entre — reposer un rayon est O(1).
+   */
+  setFlouApercu(layerId: number, flou: number | null): void {
+    const avait = this.fxApercu !== null
+    this.fxApercu = flou === null ? null : { layerId, flou: Math.max(0, flou) }
+    if ((this.fxApercu !== null) !== avait) this.syncMode()
+  }
+
+  /** ENGAGE le flou d'un calque (undo, redo et « Appliquer » passent tous
+   * par ici). Un rayon nul RETIRE le champ plutôt que d'écrire un zéro : un
+   * document sans flou doit se relire comme un document d'avant la T5. */
+  setFlou(id: number, rayon: number): void {
+    const sc = this.byId.get(id)
+    if (!sc) return
+    const r = Number.isFinite(rayon) ? Math.max(0, rayon) : 0
+    sc.rec.flou = r > 0 ? r : undefined
+    // `syncMode` relit le champ qu'on vient d'écrire : rien à notifier, rien à
+    // mémoriser. Le mode monte quand un flou apparaît et redescend quand le
+    // dernier disparaît.
+    this.syncMode()
+    this.touch(id)
+    this.onChange?.()
+  }
+
+  /** Lecture du banc : ce que la dernière passe de flou a réellement fait, et
+   * sur quel calque. `null` = aucune passe n'a tourné depuis le chargement. */
+  fxEtat(): { flous: Array<{ layerId: number; rayonMonde: number }>; apercu: boolean; derniere: EtatFlou | null } {
+    const flous: Array<{ layerId: number; rayonMonde: number }> = []
+    for (const sc of this.scenes) {
+      const r = this.flouOf(sc.rec.id)
+      if (r > 0) flous.push({ layerId: sc.rec.id, rayonMonde: r })
+    }
+    return { flous, apercu: this.fxApercu !== null, derniere: this.flouPass?.etat() ?? null }
+  }
+
   /** Aperçu de couleur du fond PENDANT un drag du sélecteur : compose()
    * lit bgRGBA par frame, l'aperçu est gratuit — AUCUNE notification
    * (pas de refresh du panneau par pointermove, revue hot-path). */
@@ -757,7 +859,15 @@ export class LayerStack {
    * chaque calque visible dans le RT MSAA partagé puis le blitte dans
    * l'accumulateur (papier) avec opacité + blend. En mode direct : rien.
    */
-  compose(): void {
+  /**
+   * `zoom` = px écran CSS par unité MONDE (`camera.zoom`), et il n'entre ici
+   * que pour UNE conversion : le rayon d'un effet raster est en unités monde
+   * (pour suivre le dessin), la passe le veut en pixels d'écran. Les deux
+   * appelants l'ont sous la main ; le mémoriser aurait fait un second état
+   * caméra à tenir d'accord avec le vrai (leçon n°50 — le référentiel doit
+   * voyager avec la grandeur).
+   */
+  compose(zoom: number): void {
     if (!this.composite || !this.host.visible) return
     this.ensureResources()
     const renderer = this.renderer
@@ -809,8 +919,22 @@ export class LayerStack {
       // base masquée ou vide → sa chaîne écrêtée n'a aucun support
       if (isClip && !maskValid) continue
       renderer.render({ container: sc.root, target: this.msaaRT!, clear: true, clearColor: [0, 0, 0, 0] })
+      /**
+       * LA COUTURE DES EFFETS RASTER (T5), et c'est la seule du moteur.
+       *
+       * Entre les deux lignes qui l'encadrent, le calque est un bitmap plein
+       * écran ISOLÉ : c'est le seul instant où un filtre a un sujet qui soit
+       * exactement « ce calque, et rien d'autre ». Tout ce qui suit — masque
+       * d'écrêtage, blit natif, passe de fusion avancée — lit désormais
+       * `src` et non plus le RT nu, en UNE branche : trois lectures séparées
+       * auraient fini par ne plus montrer la même chose (leçon n°66).
+       */
+      const src = this.passeFx(sc, w, h, res, zoom)
+      if (this.blitSprite!.texture !== src) this.blitSprite!.texture = src
       // Base d'une chaîne écrêtée : copier son contenu BRUT dans le masque
-      // AVANT son blit (l'opacité du calque ne rogne pas le masque).
+      // AVANT son blit (l'opacité du calque ne rogne pas le masque). Le masque
+      // est pris APRÈS l'effet : une chaîne écrêtée sur une base floutée suit
+      // la silhouette floutée, ce qui est la seule lecture cohérente.
       if (!isClip && clipOn && this.chainAbove(i)) {
         this.ensureClipTex()
         this.blitSprite!.alpha = 1
@@ -827,7 +951,7 @@ export class LayerStack {
           renderer.render({ container: this.nothing, target: accums()[0], clear: true, clearColor: base })
         }
         const [cur] = accums()
-        this.blendPass!.set(cur.source, SHADER_MODE[blend], sc.rec.opacity, w, h, this.clipTex!.source)
+        this.blendPass!.set(cur.source, src.source, SHADER_MODE[blend], sc.rec.opacity, w, h, this.clipTex!.source)
         this.accumCur = this.accumCur === 0 ? 1 : 0
         renderer.render({
           container: this.blendRoot,
@@ -852,7 +976,7 @@ export class LayerStack {
           renderer.render({ container: this.nothing, target: accums()[0], clear: true, clearColor: base })
         }
         const [cur] = accums()
-        this.blendPass!.set(cur.source, ADVANCED_MODE[blend] ?? 0, sc.rec.opacity, w, h, null)
+        this.blendPass!.set(cur.source, src.source, ADVANCED_MODE[blend] ?? 0, sc.rec.opacity, w, h, null)
         this.accumCur = this.accumCur === 0 ? 1 : 0
         renderer.render({
           container: this.blendRoot,
@@ -1237,6 +1361,46 @@ export class LayerStack {
     return chunksToDraw || sc.meshes.children.length > 0 || liveHere
   }
 
+  /**
+   * Fait passer le calque, déjà rendu seul dans `msaaRT`, par ses effets
+   * raster — et rend la texture à blitter.
+   *
+   * LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76), et il est en tête : sans flou,
+   * cette fonction rend la texture du RT elle-même, sans allouer, sans
+   * soumettre une passe, sans même lire la résolution. Un flou de rayon 0 n'est
+   * PAS calculé comme un flou de rayon 0 — il n'est pas calculé du tout. C'est
+   * ce qui rend la promesse « aucun effet actif ⇒ le chemin exact d'avant »
+   * démontrable par construction plutôt que par mesure.
+   *
+   * ⚠️ CE QUE CETTE FONCTION NE PEUT PAS COUVRIR — le mur n°2 du plan, écrit
+   * ici parce que c'est ici qu'il se voit. En vue DENSE, `setFarHidden` cache
+   * les chunks de tous les calques et ce sont les TUILES qui affichent : le
+   * calque qui arrive ici est alors presque vide, et son flou ne porte sur
+   * rien. Les tuiles, elles, sont cuites À PLAT (tous calques confondus, lots
+   * groupés par COULEUR — `tiles.ts`), donc elles n'ont aucun moyen d'isoler la
+   * contribution d'un calque pour la flouter. Rendre le flou au champ lointain
+   * demande de séparer les tuiles PAR CALQUE : c'est un chantier de tuiles, pas
+   * une branche à ajouter ici.
+   */
+  private passeFx(sc: LayerScene, w: number, h: number, res: number, zoom: number): Texture {
+    const rayonMonde = this.flouOf(sc.rec.id)
+    if (rayonMonde <= 0) return this.blitTexMsaa!
+    this.flouPass ??= new PasseFlou()
+    // MONDE → ÉCRAN : `zoom` est en px CSS par unité monde, `rayonMonde` en
+    // unités monde, donc le produit est en px CSS — la même unité que `w`/`h`,
+    // qui est ce que la passe attend (elle convertit elle-même en texels).
+    const out = this.flouPass.appliquer(
+      this.renderer,
+      this.msaaRT!.colorTexture,
+      w,
+      h,
+      res,
+      rayonMonde * zoom,
+      rayonMonde,
+    )
+    return out ?? this.blitTexMsaa!
+  }
+
   /** Y a-t-il, juste au-dessus de la scène i, une chaîne écrêtée qui va
    * réellement se dessiner ? (borne la copie du masque aux frames utiles) */
   private chainAbove(i: number): boolean {
@@ -1279,8 +1443,39 @@ export class LayerStack {
       this.scenes[0]!.rec.blend !== 'normal' ||
       this.lockEver ||
       this.eraseEver ||
+      /**
+       * T5 — UN EFFET RASTER EXIGE LE COMPOSITE, et il l'exige de deux façons.
+       *
+       * La passe lit le calque rendu SEUL dans un render target plein écran, et
+       * seul le composite en fournit un : dans le chemin direct, qui rend au
+       * backbuffer, il n'y a rien à filtrer et l'effet ne ferait RIEN, en
+       * silence. C'est mot pour mot la leçon n°52 (la gomme pixel qui n'a jamais
+       * fonctionné sur un document à UN calque) et sa récidive n°63.
+       *
+       * `fxApercu` = un ajustement raster OUVERT. Il exige le RT dès l'aperçu,
+       * avant même qu'un rayon soit posé — sinon le premier cran de glissement
+       * basculerait le mode de composition sous la main — et il redescend à la
+       * fermeture : ouvrir un flou puis annuler rend le document à son chemin
+       * exact d'avant.
+       *
+       * ⚠️ Le flou ENGAGÉ, lui, est lu dans le balayage des scènes juste en
+       * dessous, et surtout PAS par un drapeau « Ever ». `lockEver` et
+       * `eraseEver` en sont parce que leur exigence vient du CONTENU DES TRAITS,
+       * que `LayerStack` n'énumère pas : il faut qu'on la lui notifie, et une
+       * notification s'oublie. Ici l'exigence vient du `LayerRec` lui-même, que
+       * ce balayage parcourt DÉJÀ pour l'Alpha Lock et l'écrêtage — la dériver
+       * de la structure la rend impossible à oublier (leçon n°79) et couvre du
+       * même coup les six chemins qui posent un `flou` sans passer par
+       * `setFlou` : chargement du disque, import `.encre`, undo d'une
+       * suppression de calque, duplication, fusion, collage. En `Ever`, un
+       * document RECHARGÉ avec un flou serait reparti dans le chemin direct,
+       * donc avec un flou muet, au premier coup d'œil de Reda.
+       */
+      this.fxApercu !== null ||
       !this.background.visible ||
-      this.scenes.some((sc) => sc.rec.alphaLock === true || sc.rec.clip === true)
+      this.scenes.some(
+        (sc) => sc.rec.alphaLock === true || sc.rec.clip === true || (sc.rec.flou ?? 0) > 0,
+      )
     this.composite = wantComposite
     this.host.removeChildren()
     if (wantComposite) {
@@ -1315,7 +1510,8 @@ export class LayerStack {
     // mises à jour de frame/UVs de leur texture : après un redimensionnement
     // de fenêtre, leurs quads gardent l'ANCIENNE taille et tout le dessin se
     // compose décalé/agrandi (le « décalage pointe/trait » de Reda).
-    this.blitSprite = new Sprite(new Texture({ source: this.msaaRT.colorTexture, dynamic: true }))
+    this.blitTexMsaa = new Texture({ source: this.msaaRT.colorTexture, dynamic: true })
+    this.blitSprite = new Sprite(this.blitTexMsaa)
     this.blitRoot.addChild(this.blitSprite)
     this.accumA = RenderTexture.create({ width: w, height: h, resolution: res, dynamic: true })
     this.accumSprite = new Sprite(this.accumA)

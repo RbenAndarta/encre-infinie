@@ -3744,6 +3744,25 @@ const history = new History({
     camera.dirty = true
     persist.markLayers(stack.layers())
   },
+  /**
+   * EFFET RASTER d'un calque (T5) — le MÊME chemin que l'engagement, comme
+   * `applyColors` l'est pour la recoloration : deux façons de poser un flou
+   * auraient fini par ne pas rafraîchir les mêmes structures.
+   *
+   * AUCUN `tiles.clear()`, et c'est une décision, pas un oubli : les tuiles du
+   * champ lointain ne portent pas les effets raster (elles sont cuites À PLAT,
+   * tous calques mêlés), donc les recuire ne changerait pas un pixel — ce
+   * serait payer plusieurs secondes de cuisson pour rien. Le mur n°2 du plan,
+   * dans sa conséquence la moins visible.
+   */
+  layerFx: (id, passe, v) => {
+    if (passe === 'flou') stack.setFlou(id, v)
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+    // Pas de `panelRef?.refresh()` ici, contrairement à `layerOpacity` juste
+    // au-dessus : `setFlou` émet `onChange`, que le panneau écoute déjà. Son
+    // voisin doit le faire parce que `setOpacity`, lui, ne le fait pas.
+  },
   layerReorder: (order) => {
     stack.reorder(order)
     tiles.clear()
@@ -11741,6 +11760,22 @@ const layerOps: LayerPanelHooks = {
     history.push({ type: 'layer-blend', layerId: id, from, to })
     persist.markLayers(stack.layers())
   },
+  /**
+   * RETRAIT de l'effet raster depuis sa pastille (T5) — annulable comme le
+   * geste qui l'a posé, et refusé sur un calque verrouillé comme tout ce qui
+   * touche à un calque verrouillé (`refuseCalqueVerrouille` NOMME le calque :
+   * un refus muet est indiscernable d'un bug, leçon n°69).
+   */
+  onFxClear: (id) => {
+    if (refuseCalqueVerrouille(id, 'retirer son flou')) return
+    const from = stack.flouEngage(id)
+    if (from <= 0) return
+    stack.setFlou(id, 0)
+    history.push({ type: 'layer-fx', layerId: id, passe: 'flou', from, to: 0 })
+    persist.markLayers(stack.layers())
+    camera.dirty = true
+    toast('Flou retiré — ⌘Z le remet')
+  },
   onToggleVisible: (id) => {
     const rec = stack.layers().find((l) => l.id === id)
     if (!rec) return
@@ -11830,6 +11865,42 @@ const layerOps: LayerPanelHooks = {
       // Rien ne permet de l'en exempter (il n'existe pas de dé-verrou
       // alpha), donc on refuse au lieu d'altérer.
       toast('Fusion impossible : le calque du dessous est écrêté — le contenu fusionné serait masqué par sa base alors qu’il ne l’est pas')
+      return
+    }
+    /**
+     * FLOU (vague 9, T5) — TROISIÈME refus de la même famille, et le même bug
+     * exactement : un attribut porté par le CALQUE que la fusion ferait
+     * disparaître ou apparaître en silence, alors que son contrat est « visuel
+     * préservé » (le commentaire dix lignes plus bas).
+     *
+     * Les deux sens cassent :
+     *  - source floutée, destination nette → les traits renaissent sur la
+     *    destination, qui n'a pas de flou : **le flou disparaît** ;
+     *  - source nette, destination floutée → les traits migrés héritent du flou
+     *    de la destination : **du net devient flou**.
+     *
+     * Rien ne permet de le rabattre au niveau du trait, contrairement à
+     * l'écrêtage : un flou n'a AUCUNE expression dans « une couleur par trait »
+     * — c'est la raison d'être de la voie R. Donc on refuse plutôt que d'altérer
+     * le dessin sans le dire.
+     *
+     * DEUX flous IDENTIQUES fusionnent SANS mensonge : le calque résultant porte
+     * le même rayon, tout son contenu est flouté comme il l'était. C'est le seul
+     * cas autorisé, et il n'est pas théorique — c'est celui d'un dessin qu'on a
+     * flouté par morceaux puis qu'on range.
+     *
+     * `flouEngage` et non `flouOf` : ce qui compte est ce que le DOCUMENT porte
+     * (leçon n°48), pas ce qu'un aperçu en cours montre à l'écran.
+     */
+    const flouSrc = stack.flouEngage(id)
+    const flouDst = stack.flouEngage(below.id)
+    if (flouSrc !== flouDst) {
+      const dit = (r: number): string => (r > 0 ? `un flou de ${Math.round(r)} u` : 'aucun flou')
+      const dessus = stack.layers()[idx]!
+      toast(
+        `Fusion impossible : « ${dessus.name} » a ${dit(flouSrc)} et « ${below.name} » ${dit(flouDst)} — ` +
+          'fusionner changerait le dessin. Retire le flou de l’un des deux, ou donne-leur le même.',
+      )
       return
     }
     // (La gomme survit désormais à la fusion : sa disparition venait du
@@ -12618,7 +12689,7 @@ app.ticker.add(() => {
   // Composition des calques (≥ 2 calques uniquement — sinon chemin direct) :
   // en toute fin de ticker, contenu à jour, avant le rendu de la scène.
   const t6 = performance.now()
-  stack.compose()
+  stack.compose(camera.zoom)
   const t7 = performance.now()
   if (t7 - t6 > perf.compose) perf.compose = t7 - t6
   // vignettes du panneau : une au plus, throttlée, JAMAIS pendant un geste
@@ -12916,7 +12987,7 @@ function repeindreApresCapture(): void {
   layoutPreview()
   if (useChunks) stack.layout(camera)
   stack.setFarHidden(farMode && tiles.coverageComplete)
-  stack.compose()
+  stack.compose(camera.zoom)
   app.render()
 }
 
@@ -13777,7 +13848,7 @@ installAjust({
    * comptés : « rien ne s'est passé » et « tes traits sont verrouillés » ne
    * doivent pas se ressembler.
    */
-  cible: (): AjustCible | null => {
+  cible: (voie): AjustCible | null => {
     const layerId = stack.activeId
     const rec = stack.active
     if (stack.isLocked(layerId)) {
@@ -13792,7 +13863,12 @@ installAjust({
     let verrouilles = 0
     for (const s of strokes) {
       if (s.layerId !== layerId || s.deleted || s.erase) continue
-      if (s.locked === true) {
+      // Un trait VERROUILLÉ ne se recolore pas (voie V) — mais il se rend, donc
+      // il passe sous un effet de rendu (voie R) exactement comme les autres.
+      // La portée d'un flou est le calque composé, pas une liste de traits
+      // modifiables : l'écarter ici aurait fait refuser un flou à un calque
+      // entièrement verrouillé, qui peut parfaitement en recevoir un.
+      if (voie === 'V' && s.locked === true) {
         verrouilles++
         continue
       }
@@ -13894,6 +13970,57 @@ installAjust({
     if (document.getElementById('palette')!.classList.contains('ouvert')) togglePopover('palette')
   },
   peindre: (layerId, ids, rgb, n) => peindreCouleurs(layerId, ids, rgb, n, false),
+  /**
+   * LES TROIS PORTES DE LA VOIE R (T5) — le pendant exact de `cible().base`,
+   * `peindre` et `engager`, pour un effet qui ne s'écrit dans aucun trait.
+   *
+   * `fxLire` : ce que le calque PORTE. Un ajustement raster s'ouvre donc sur le
+   * réglage en place, et « Réinitialiser » (retour à zéro) veut dire « retire
+   * l'effet ».
+   */
+  fxLire: (layerId, passe): Record<string, number> => {
+    // Une passe inconnue rend un réglage VIDE plutôt que d'inventer une valeur :
+    // la coquille ouvrira alors sur des canaux à zéro, ce qui est le seul état
+    // honnête quand personne ne sait ce que ce calque porte.
+    if (passe !== 'flou') return {}
+    return { rayon: stack.flouEngage(layerId) }
+  },
+  /**
+   * `fxApercu` : le réglage TRANSITOIRE. Il n'écrit ni sur le disque, ni dans
+   * les tuiles, ni dans l'historique — l'arbitrage 5 de la vague, tenu ici par
+   * construction et non par vigilance : `setFlouApercu` écrit dans un champ qui
+   * vit à CÔTÉ de `LayerRec`, si bien qu'un `markLayers` déclenché par autre
+   * chose pendant qu'on règle ne peut pas l'emporter sur le disque.
+   *
+   * `camera.dirty` et rien d'autre : reposer un rayon ne démonte aucun chunk,
+   * ne re-tessellise rien et ne touche à aucun trait. C'est O(1) par cran de
+   * glissement, là où la voie V repeint jusqu'à 100 000 traits.
+   */
+  fxApercu: (layerId, passe, r) => {
+    if (passe === 'flou') stack.setFlouApercu(layerId, r === null ? null : (r.rayon ?? 0))
+    camera.dirty = true
+  },
+  /** `fxEngager` : le réglage devient celui du calque, avec son pas
+   * d'annulation et sa ligne sur le disque. */
+  fxEngager: (c, passe, r) => {
+    if (passe !== 'flou') return
+    // `flouEngage` et NON `flouOf` : l'aperçu est encore posé à cet instant (la
+    // coquille ne le lève qu'après l'engagement, pour qu'aucune frame ne montre
+    // le calque net entre les deux). Lire la valeur d'aperçu ici pousserait dans
+    // l'historique un point quelconque du glissement au lieu de l'état d'avant
+    // le mode, et ⌘Z ne rendrait plus rien de reconnaissable.
+    const from = stack.flouEngage(c.layerId)
+    const to = r.rayon ?? 0
+    stack.setFlou(c.layerId, to)
+    history.push({ type: 'layer-fx', layerId: c.layerId, passe, from, to })
+    persist.markLayers(stack.layers())
+    camera.dirty = true
+    toast(
+      to > 0
+        ? `Flou ${Math.round(to)} u posé sur « ${c.nom} » — il vit avec le calque, ⌘Z le retire`
+        : `Flou retiré de « ${c.nom} » — ⌘Z le remet`,
+    )
+  },
   /**
    * LES TROIS TROUS de la promesse « l'aperçu ne mémorise rien », et aucun ne
    * vient de l'aperçu : ce sont d'autres mécanismes qui écrivent pendant qu'on
@@ -15366,6 +15493,22 @@ window.addEventListener('keyup', (e) => {
    * avancer d'une unité. Sa contre-preuve est gratuite — un « Appliquer » la
    * fait bondir du nombre de traits de la cible. */
   ajust: () => ({ ...ajustEtat(), disque: persist.traitsEcrits }),
+  /**
+   * L'ÉTAT DES EFFETS RASTER (T5) — la seule lecture qui sépare les causes
+   * indiscernables à l'image d'un flou.
+   *
+   * « Le flou n'a pas l'air d'agir » peut vouloir dire quatre choses très
+   * différentes : aucun calque n'en porte (`flous` vide), il est en aperçu et
+   * pas engagé (`apercu`), il est calculé si loin dans la pyramide qu'on en voit
+   * le grain (`derniere.niveaux`), ou il a SATURÉ (`derniere.sature` — le noyau
+   * tronqué, le rayon ne grandit plus). Sans ces quatre grandeurs, un banc
+   * rejoue à l'aveugle (leçon n°64 : la première question n'est pas « où est le
+   * bug » mais « comment sais-tu que ça n'a pas marché »).
+   *
+   * ⚠️ `derniere.ms` est du temps CPU de SOUMISSION, pas du temps GPU : le vrai
+   * coût par frame se lit dans `__encre.perf().compose` et dans `tickMs`.
+   */
+  fx: () => stack.fxEtat(),
   ajustOuvrir: (effet: AjustEffet = 'hsb') => {
     ouvrirAjust(effet)
     return ajustEtat()

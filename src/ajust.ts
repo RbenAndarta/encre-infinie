@@ -99,22 +99,22 @@ export interface AjustOngletDef {
 }
 
 /**
- * UN EFFET DE LA MOITIÉ « CORRECTIONS ».
+ * UN EFFET DU MENU — ce que la coquille a besoin d'en savoir.
  *
- * Tout ce que la coquille a besoin de savoir tient ici : son nom à l'écran, ses
- * canaux (zéro pour Inverser — la barre s'adapte, elle ne fait pas de cas
- * particulier), ses plages, sa porte de neutre et son algèbre. Ajouter T3/T4,
- * c'est ajouter une entrée à `AJUST_EFFETS` ; la barre, le glissement, la passe
- * budgétée, l'op d'historique et les portes de banc suivent sans une ligne.
+ * Son nom à l'écran, ses canaux (zéro pour Inverser — la barre s'adapte, elle
+ * ne fait pas de cas particulier), ses onglets, sa porte de neutre. Ajouter un
+ * effet, c'est ajouter une entrée à `AJUST_DEFS` ; la barre, le glissement, la
+ * passe budgétée, l'op d'historique et les portes de banc suivent sans une
+ * ligne.
  *
- * `neutre` est SÉPARÉ de `couleur` bien que `couleur` porte déjà sa propre
- * porte en tête : la coquille a besoin de la question « ce réglage change-t-il
- * quelque chose ? » sans avoir une couleur sous la main (pour l'engagement à
- * vide, pour la lecture). Deux expressions du même fait, donc — et c'est le
- * genre de doublon que la leçon n°66 punit. Elles sont écrites l'une SOUS
- * l'autre, dans le même objet, et l'auto-test les compare sur tout le domaine.
+ * `neutre` est SÉPARÉ de l'algèbre bien que celle-ci porte déjà sa propre porte
+ * en tête : la coquille a besoin de la question « ce réglage change-t-il quelque
+ * chose ? » sans avoir une couleur sous la main (pour l'engagement à vide, pour
+ * la lecture). Deux expressions du même fait, donc — et c'est le genre de
+ * doublon que la leçon n°66 punit. Elles sont écrites l'une SOUS l'autre, dans
+ * le même objet, et l'auto-test les compare sur tout le domaine.
  */
-interface AjustDef {
+interface AjustDefCommun {
   nom: string
   canaux: AjustCanalDef[]
   onglets: AjustOngletDef[]
@@ -131,8 +131,41 @@ interface AjustDef {
    */
   editeur?: string
   neutre(r: Reglage): boolean
+}
+
+/**
+ * VOIE V — l'effet réécrit la COULEUR DE CHAQUE TRAIT (T1→T4).
+ *
+ * Le résultat est *une autre couleur d'encre*, donc exprimable dans le modèle :
+ * le zoom infini reste parfait, l'undo est exact au bit, les tuiles recuisent
+ * la vraie couleur, l'export sort juste.
+ */
+interface AjustDefV extends AjustDefCommun {
+  voie: 'V'
   couleur(rgb: number, r: Reglage): number
 }
+
+/**
+ * VOIE R — l'effet est une PASSE DE RENDU sur le calque composé (T5→T8).
+ *
+ * Le résultat est *un voisinage de pixels* : un flou n'a aucune expression dans
+ * « une couleur par trait », et il n'en aura jamais. Un effet R ne déclare donc
+ * NI `couleur` NI la moindre algèbre d'encre — le type l'en empêche — il
+ * déclare le NOM DE SA PASSE, que l'hôte sait poser sur un calque. C'est
+ * l'union discriminée qui tient la promesse : on ne peut pas écrire un effet
+ * raster qui recolore par mégarde, ni un effet de couleur sans algèbre.
+ *
+ * Son réglage vit dans le MÊME `Reglage` que les autres (un rayon est un
+ * nombre) : le glissement, le rail, la lecture, « Réinitialiser » et le neutre
+ * marchent sans une ligne de plus. Ce qui change est ce que la coquille FAIT
+ * d'une génération — repeindre des traits, ou reposer un paramètre de rendu.
+ */
+interface AjustDefR extends AjustDefCommun {
+  voie: 'R'
+  passe: string
+}
+
+type AjustDef = AjustDefV | AjustDefR
 
 /**
  * Luminance Rec. 709 sur des composantes 0-255 — la GRANDEUR VERS LAQUELLE une
@@ -805,11 +838,20 @@ function mapperRgb(rgb: number): number {
 }
 
 /**
- * LES EFFETS. Ajouter T3/T4 se fait ICI et nulle part ailleurs : la barre, le
- * glissement, la passe, l'historique et les portes de banc s'y branchent seuls.
+ * LES EFFETS. Ajouter un effet se fait ICI et nulle part ailleurs : la barre,
+ * le glissement, la passe, l'historique et les portes de banc s'y branchent
+ * seuls.
+ *
+ * La table porte les DEUX physiques du menu, et c'est voulu — la fracture
+ * annoncée au §6 du plan de vague se lit ici, sur un champ (`voie`) :
+ * `'V'` = la couleur des traits est réécrite (net à tout zoom, undo au bit) ;
+ * `'R'` = une passe de rendu s'applique au calque composé (rendu à l'échelle de
+ * la vue). Les quatre corrections sont en V, le flou est en R, et rien dans la
+ * coquille ne demande jamais « est-ce que c'est le flou ? ».
  */
 const AJUST_DEFS = {
   hsb: {
+    voie: 'V',
     nom: 'Teinte, saturation, luminosité',
     canaux: [
       { clef: 'h', nom: 'Teinte', min: -180, max: 180, unite: '°', titre: 'Décalage de teinte, en degrés sur la roue (−180 à +180)' },
@@ -821,6 +863,7 @@ const AJUST_DEFS = {
     couleur: ajusterRgb,
   },
   balance: {
+    voie: 'V',
     nom: 'Balance des couleurs',
     // NEUF canaux, trois visibles à la fois — c'est le modèle de Procreate et
     // de Photoshop : chaque plage tonale garde SES trois valeurs. Un jeu unique
@@ -842,6 +885,7 @@ const AJUST_DEFS = {
     couleur: equilibrerRgb,
   },
   invert: {
+    voie: 'V',
     nom: 'Inverser',
     canaux: [],
     onglets: [],
@@ -850,6 +894,7 @@ const AJUST_DEFS = {
     couleur: (rgb: number) => inverserRgb(rgb),
   },
   gradient: {
+    voie: 'V',
     nom: 'Carte de dégradé',
     // Ni canal ni onglet : les huit préréglages sont des BOUTONS de l'éditeur,
     // pas des onglets — choisir un préréglage ÉCRIT le dégradé (donc repeint),
@@ -864,6 +909,7 @@ const AJUST_DEFS = {
     couleur: (rgb: number) => mapperRgb(rgb),
   },
   curves: {
+    voie: 'V',
     nom: 'Courbes',
     // AUCUN canal : une courbe n'est pas un curseur. Les quatre onglets
     // choisissent la courbe qu'on ÉDITE, exactement comme les trois onglets de
@@ -877,6 +923,36 @@ const AJUST_DEFS = {
     neutre: () => courbesNeutres(),
     couleur: (rgb: number) => courberRgb(rgb),
   },
+  blur: {
+    // LE PREMIER EFFET DE LA VOIE R (T5). Il ne déclare aucune algèbre d'encre
+    // — le type le lui interdit — il déclare la PASSE que l'hôte sait poser sur
+    // un calque. Tout le reste (rail, glissement, lecture, Réinitialiser,
+    // neutre, sorties forcées) est celui des quatre corrections, sans une ligne.
+    voie: 'R',
+    nom: 'Flou gaussien',
+    passe: 'flou',
+    canaux: [
+      {
+        clef: 'rayon',
+        nom: 'Flou',
+        min: 0,
+        // 60 UNITÉS DE DESSIN, et la borne se justifie par la matière, pas par
+        // le coût (la pyramide rend un grand rayon MOINS cher qu'un petit) :
+        // 60 est la taille de la plus large brosse du programme (la gomme,
+        // `tools.ts:138` — le surligneur monte à 48). Un rayon de flou égal à
+        // la largeur entière du trait le plus gros DISSOUT ce trait ; au-delà,
+        // il n'y a plus de forme à lire, seulement une tache qui pâlit.
+        max: 60,
+        unite: ' u',
+        titre:
+          'Rayon du flou en unités de DESSIN (= px écran au zoom ×1) — il suit le dessin, pas la vitre : zoomer agrandit le flou avec le trait',
+      },
+    ],
+    onglets: [],
+    // Rayon nul = pas de passe DU TOUT (pas un flou de rayon zéro) : le
+    // court-circuit est en tête de `passeFx` dans `layers.ts` (leçon n°76).
+    neutre: (r: Reglage) => lire(r, 'rayon') <= 0,
+  },
 } as const satisfies Record<string, AjustDef>
 
 export type AjustEffet = keyof typeof AJUST_DEFS
@@ -888,10 +964,19 @@ export const AJUST_EFFETS: Record<AjustEffet, string> = {
   invert: AJUST_DEFS.invert.nom,
   curves: AJUST_DEFS.curves.nom,
   gradient: AJUST_DEFS.gradient.nom,
+  blur: AJUST_DEFS.blur.nom,
 }
 
 function def(): AjustDef {
   return AJUST_DEFS[effet]
+}
+
+/** L'effet ouvert est-il une PASSE DE RENDU (voie R) ? La seule question que la
+ * coquille pose sur la voie — et elle la pose sur le champ, jamais sur
+ * l'identité d'un effet. */
+function voieR(): AjustDefR | null {
+  const d = def()
+  return d.voie === 'R' ? d : null
 }
 
 /**
@@ -1099,6 +1184,12 @@ export function ajustNeutreSelfTest(saboter = 0): {
     // est déclaré neutre doit rendre l'entier d'entrée. L'algèbre est exécutée
     // dans les deux cas — un réglage actif ne peut donc pas jeter en silence.
     for (const d of Object.values(AJUST_DEFS) as AjustDef[]) {
+      // La voie R n'a pas d'algèbre d'encre à confronter à son neutre : son
+      // neutre se prouve au RENDU (aucune passe soumise), pas sur une couleur.
+      // Le laisser passer ici ferait compter zéro désaccord sur zéro épreuve —
+      // une sous-vérification vraie des deux côtés, exactement ce que la leçon
+      // n°75 interdit d'écrire.
+      if (d.voie !== 'V') continue
       for (const r of epreuves) {
         // `saboter = 2` déclare TOUT neutre : la sonde doit alors crier sur
         // chaque réglage actif. C'est le temps 1 de la leçon n°75 — sans lui,
@@ -1244,7 +1335,12 @@ export interface AjustCible {
   base: Uint32Array
   /** Traits du calque écartés parce que VERROUILLÉS (`StrokeRec.locked`) : un
    * trait verrouillé ne se recolore pas, et le compte le DIT plutôt que de
-   * laisser croire à un ajustement qui aurait raté (leçon n°69). */
+   * laisser croire à un ajustement qui aurait raté (leçon n°69).
+   *
+   * TOUJOURS 0 SUR LA VOIE R, et ce n'est pas un raccourci : une passe de rendu
+   * ne modifie aucun trait, elle filtre le calque COMPOSÉ. Un trait verrouillé
+   * y passe comme les autres — il n'y a donc rien à écarter, et annoncer
+   * « n verrouillés ignorés » y serait un indicateur qui ment (leçon n°83). */
   verrouilles: number
 }
 
@@ -1263,8 +1359,16 @@ export interface AjustHote {
    * La cible du moment, ou `null` — et dans ce cas l'hôte a DÉJÀ dit pourquoi
    * (calque verrouillé, masqué, sans encre). Le refus se nomme là où il se
    * décide : c'est l'hôte qui sait ce qu'il a trouvé.
+   *
+   * `voie` change ce que « la cible » VEUT DIRE, et c'est pour ça qu'elle
+   * traverse : la voie V recolore des traits, donc elle écarte les traits
+   * verrouillés et refuse s'il n'en reste aucun ; la voie R filtre le calque
+   * composé, donc sa portée est le calque ENTIER, verrouillés compris. Sans ce
+   * paramètre, un calque dont tous les traits sont verrouillés se serait vu
+   * refuser un flou qu'il pouvait parfaitement recevoir — et la barre aurait
+   * annoncé des « verrouillés ignorés » qui ne l'étaient pas.
    */
-  cible(): AjustCible | null
+  cible(voie: 'V' | 'R'): AjustCible | null
   /**
    * Prédicat « ce trait est-il sous les yeux ? », dérivé de la caméra AU MOMENT
    * de l'appel. Une fermeture par TRANCHE et non un appel par trait : la vue se
@@ -1309,6 +1413,23 @@ export interface AjustHote {
   peindre(layerId: number, ids: Uint32Array, rgb: Uint32Array, n: number): void
   /** ENGAGE : pas d'annulation, tuiles, persistance, vignette — une fois. */
   engager(cible: AjustCible, apres: Uint32Array): void
+  /**
+   * VOIE R (T5) — les trois portes d'une PASSE DE RENDU, jumelles exactes des
+   * trois de la couleur (`cible().base` / `peindre` / `engager`) :
+   *
+   * - `fxLire` rend le réglage ENGAGÉ du calque. C'est le `base` de la voie R :
+   *   ce à quoi « Appliquer » se compare (pour savoir s'il y a quelque chose à
+   *   écrire) et ce que « Annuler » rend. Un ajustement raster n'ouvre donc PAS
+   *   à zéro sur un calque déjà flouté — il ouvre sur son réglage, et
+   *   « Réinitialiser » (retour à zéro) veut dire « retire le flou ».
+   * - `fxApercu` pose le réglage TRANSITOIRE, ou le retire avec `null`. Il ne
+   *   touche ni au document persisté, ni aux tuiles, ni au disque, ni à
+   *   l'historique — c'est l'arbitrage 5 de la vague, sur l'autre voie.
+   * - `fxEngager` l'écrit sur le calque avec son pas d'annulation.
+   */
+  fxLire(layerId: number, passe: string): Reglage
+  fxApercu(layerId: number, passe: string, r: Reglage | null): void
+  fxEngager(cible: AjustCible, passe: string, r: Reglage): void
   /**
    * LE MODE SE FERME — appelé sur les DEUX chemins, en dernier.
    *
@@ -1358,6 +1479,16 @@ let onglet = ''
  * prochain effet sans neutre héritera de la même garantie sans y penser.
  */
 let identite = false
+
+/**
+ * VOIE R — le réglage ENGAGÉ du calque à l'entrée du mode, ou `null` hors d'un
+ * effet raster. Strict pendant d'`AjustCible.base` (les couleurs d'entrée) : la
+ * sortie doit pouvoir rendre exactement ce qu'elle a pris, et l'engagement doit
+ * savoir s'il a quelque chose à écrire. C'est ce qui distingue « rien n'a
+ * changé » de « le neutre » — sur un calque déjà flouté, ramener le rayon à
+ * zéro est un vrai changement, alors que c'est le neutre de l'effet.
+ */
+let fxBase: Reglage | null = null
 
 /**
  * LA PASSE BUDGÉTÉE (mur n°1 du plan). Recolorer 100 000 traits en un tick
@@ -1428,13 +1559,35 @@ function couleurDe(base: number): number {
   if (identite) return base
   const memoise = memo.get(base)
   if (memoise !== undefined) return memoise
-  const out = def().couleur(base, reglage)
+  const d = def()
+  // Un effet de la voie R n'a pas d'algèbre d'encre, et `passe()` sort avant
+  // d'arriver jusqu'ici : la branche est celle du compilateur, pas un repli.
+  const out = d.voie === 'V' ? d.couleur(base, reglage) : base
   memo.set(base, out)
   return out
 }
 
-/** Nouvelle génération : le réglage a changé, tout est à repeindre. */
+/**
+ * Nouvelle génération : le réglage a changé.
+ *
+ * VOIE V — tout est à repeindre, et la passe budgétée s'en charge sur les
+ * frames qui viennent. VOIE R — il n'y a rien à repeindre : on repose le
+ * paramètre de rendu, et c'est O(1).
+ *
+ * ⚠️ Le court-circuit d'identité (« Aperçu » maintenu) repose le réglage
+ * D'ENTRÉE, il ne RETIRE PAS l'aperçu. Les deux montrent la même image — c'est
+ * la même valeur — mais retirer l'aperçu ferait redescendre l'exigence de
+ * composite, donc rebasculer le mode de rendu du document deux fois par appui
+ * sur « Aperçu ». Un aperçu vit le temps du MODE, pas le temps d'une valeur ;
+ * sa seule levée est la fermeture (`fermerAjust`), où elle est explicite.
+ */
 function generation(): void {
+  const r = voieR()
+  if (r !== null) {
+    if (cible !== null) hote?.fxApercu(cible.layerId, r.passe, identite ? (fxBase ?? {}) : reglage)
+    lectureSale = true
+    return
+  }
   memo.clear()
   peints.fill(0)
   curVisible = 0
@@ -1472,6 +1625,10 @@ const LOT = 2048
 function passe(budgetMs: number): void {
   const c = cible
   if (c === null || hote === null) return
+  // VOIE R : rien à repeindre — l'effet vit dans le rendu, pas dans les
+  // couleurs du document. Sortie avant toute lecture d'horloge, donc un
+  // ajustement raster ne coûte pas même une mesure de temps par frame.
+  if (voieR() !== null) return
   const n = c.ids.length
   if (curVisible >= n && curReste >= n) return
   const t0 = performance.now()
@@ -1532,6 +1689,10 @@ function passe(budgetMs: number): void {
  * main s'arrête.
  */
 export function ajustPasseEnCours(): boolean {
+  // Voie R : aucune repeinte n'est jamais en vol, donc la recuisson de LOD ne
+  // se suspend pas — un flou ne touche à aucune couleur de trait, il n'y a rien
+  // dont une cuisson pourrait lire une version à moitié rafraîchie.
+  if (voieR() !== null) return false
   return actif && cible !== null && (curVisible < cible.ids.length || curReste < cible.ids.length)
 }
 
@@ -1583,18 +1744,38 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
     hote.toast(refus)
     return
   }
-  const c = hote.cible()
+  // L'effet est choisi AVANT la cible : c'est sa voie qui dit ce que « la
+  // cible » veut dire (les traits recolorables, ou le calque entier).
+  effet = quoi
+  const c = hote.cible(def().voie)
   // `null` = refus DÉJÀ annoncé par l'hôte (leçon n°69 : une portée muette est
   // indiscernable d'un outil cassé).
   if (c === null) return
   cible = c
-  effet = quoi
   // Les clefs du réglage sont posées DEPUIS les canaux de l'effet, et les
   // anciennes retirées : un réglage qui garderait les clefs de l'effet
   // précédent ferait mentir `neutre` et l'auto-test (leçon n°79 — dériver de la
   // structure, jamais réénumérer).
   for (const k of Object.keys(reglage)) delete reglage[k]
   for (const cd of def().canaux) reglage[cd.clef] = 0
+  /**
+   * VOIE R — le réglage part de ce que le calque PORTE DÉJÀ, pas de zéro.
+   *
+   * C'est la conséquence directe de « l'effet raster est un attribut de calque
+   * persistant » : ouvrir le flou sur un calque flouté, c'est venir le
+   * MODIFIER. Ouvrir à zéro montrerait le calque net d'un coup et obligerait à
+   * retrouver son réglage à la main — et surtout, « ce que l'aperçu montre » ne
+   * serait plus « ce que le calque porte » à l'instant où l'on entre.
+   * `fxBase` retient cette valeur d'entrée : c'est le `base` de la couleur, et
+   * c'est à lui que l'engagement se compare (pas au neutre — un rayon ramené à
+   * zéro sur un calque flouté EST un changement à écrire).
+   */
+  fxBase = null
+  const dR = voieR()
+  if (dR !== null) {
+    fxBase = hote.fxLire(c.layerId, dR.passe)
+    for (const cd of def().canaux) reglerUn(cd.clef, fxBase[cd.clef] ?? 0)
+  }
   // L'état de l'ÉDITEUR se remet à l'usine au même endroit que le réglage : ce
   // sont les deux moitiés d'un même « à quoi cet effet est réglé », et les
   // séparer ferait rouvrir Curves sur les nœuds de la fois d'avant.
@@ -1607,11 +1788,14 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
   // la moindre lecture GPU (leçon n°54 — c'est ce readback-là qui calait le
   // pipeline aux vignettes).
   histo = def().editeur === 'courbes' ? hote.histogramme(c) : null
-  peints = new Uint8Array(c.ids.length)
+  // Les tampons de la passe de repeinte n'existent QUE pour la voie V : sur un
+  // calque de 100 000 traits, la voie R n'a rien à repeindre et ces trois
+  // allocations (un octet par trait + deux lots) seraient du déchet pur.
+  peints = new Uint8Array(dR === null ? c.ids.length : 0)
   // Les tampons de lot ne portent qu'un LOT, pas la cible entière : 16 Ko au
   // lieu de 800 Ko sur 100 000 traits, et c'est tout ce qu'un tour de boucle
   // peut y écrire.
-  const taille = Math.min(c.ids.length, LOT)
+  const taille = dR === null ? Math.min(c.ids.length, LOT) : 0
   lotIds = new Uint32Array(taille)
   lotRgb = new Uint32Array(taille)
   passePireMs = 0
@@ -1626,7 +1810,11 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
     const v = c.verrouilles
     porteeEl.textContent =
       `Calque « ${c.nom} » — ${c.ids.length} trait${c.ids.length > 1 ? 's' : ''}` +
-      (v > 0 ? ` (${v} verrouillé${v > 1 ? 's' : ''} ignoré${v > 1 ? 's' : ''})` : '')
+      (v > 0 ? ` (${v} verrouillé${v > 1 ? 's' : ''} ignoré${v > 1 ? 's' : ''})` : '') +
+      // La voie R filtre le calque COMPOSÉ : sa portée est le calque entier, et
+      // la barre le dit — sinon « 12 traits » laisserait croire à une opération
+      // trait par trait, qui n'a aucun sens pour un flou.
+      (voieR() !== null ? ' — tout le calque (effet de rendu)' : '')
   }
   majLecture()
   /**
@@ -1665,16 +1853,47 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
 export function fermerAjust(engager = false): boolean {
   if (!actif || cible === null) return false
   const c = cible
-  if (engager) {
+  const d = def()
+  if (engager && d.voie === 'R') {
+    /**
+     * VOIE R — l'engagement compare au réglage D'ENTRÉE, jamais au neutre.
+     *
+     * Sur la voie V, « le réglage est neutre » et « rien n'a changé » sont la
+     * même chose, parce que le point de départ EST le document. Ici le point de
+     * départ est ce que le calque portait : ramener un flou de 20 à 0 est
+     * neutre POUR L'EFFET et pourtant c'est le changement le plus fréquent
+     * qu'on lui demande (retirer un flou). Confondre les deux aurait rendu le
+     * retrait d'un flou impossible autrement qu'en supprimant le calque.
+     */
+    let change = false
+    for (const cd of d.canaux) {
+      if (lire(reglage, cd.clef) !== (fxBase?.[cd.clef] ?? 0)) change = true
+    }
+    if (change) hote?.fxEngager(c, d.passe, { ...reglage })
+    else hote?.toast('Réglage inchangé — rien n’a été appliqué')
+  } else if (engager) {
     const apres = new Uint32Array(c.ids.length)
-    const d = def()
-    for (let i = 0; i < c.ids.length; i++) apres[i] = d.couleur(c.base[i]!, reglage)
+    for (let i = 0; i < c.ids.length; i++) apres[i] = d.voie === 'V' ? d.couleur(c.base[i]!, reglage) : c.base[i]!
     hote?.engager(c, apres)
-  } else {
+  } else if (d.voie === 'V') {
     identite = true
     generation()
     passe(Infinity)
   }
+  /**
+   * L'APERÇU DE LA VOIE R EST LEVÉ ICI, UNE FOIS, SUR LES DEUX CHEMINS.
+   *
+   * C'est sa seule sortie, et elle est explicite plutôt que dérivée du
+   * court-circuit d'identité : l'aperçu vit le temps du MODE, il ne doit ni
+   * survivre à sa fermeture (il forcerait le composite à jamais et masquerait
+   * la valeur engagée) ni disparaître pendant (chaque appui sur « Aperçu »
+   * rebasculerait le mode de rendu du document).
+   *
+   * APRÈS l'engagement, jamais avant : à cet instant le calque porte déjà la
+   * valeur écrite, donc la levée ne change pas un pixel. Dans l'autre ordre,
+   * une frame pourrait s'intercaler et montrer le calque nu.
+   */
+  if (d.voie === 'R') hote?.fxApercu(c.layerId, d.passe, null)
   // LE SÉLECTEUR CIBLÉ EST CONGÉDIÉ AVANT TOUT LE RESTE : tant qu'il vit, il
   // porte à l'écran un bandeau qui nomme un point d'un mode qu'on est en train
   // de fermer. Sortie symétrique de l'entrée (`choisirCouleur`), et posée ICI —
@@ -1703,6 +1922,9 @@ export function fermerAjust(engager = false): boolean {
   peints = new Uint8Array(0)
   lotIds = new Uint32Array(0)
   lotRgb = new Uint32Array(0)
+  // Le réglage d'entrée de la voie R meurt avec le mode : gardé, il ferait
+  // comparer le prochain ajustement à l'état d'un calque qu'il ne vise pas.
+  fxBase = null
   memo.clear()
   barreEl?.classList.remove('ouvert')
   majBouton()
@@ -1992,6 +2214,13 @@ export function ajustFinir(): { traits: number; ms: number } {
 export function ajustEtat(): {
   actif: boolean
   effet: AjustEffet
+  /** `'V'` = la couleur des traits est réécrite ; `'R'` = une passe de rendu
+   * s'applique au calque composé (T5). Le banc en a besoin pour savoir QUELLE
+   * sonde qualifie le neutre : une empreinte de couleurs pour la voie V, un
+   * pixel rendu pour la voie R (leçon n°85 — une sonde doit séparer les cas
+   * qu'elle prétend distinguer, et l'empreinte des couleurs ne bouge JAMAIS
+   * sous un flou). */
+  voie: 'V' | 'R'
   canal: string
   onglet: string
   reglage: Reglage
@@ -2013,6 +2242,7 @@ export function ajustEtat(): {
   return {
     actif,
     effet,
+    voie: def().voie,
     canal,
     onglet,
     reglage: { ...reglage },
@@ -2198,7 +2428,24 @@ function majLecture(): void {
     const txt = `${k.nom} ${v > 0 ? '+' : ''}${v}${k.unite}`
     parts.push(k.clef === canal ? `▸ ${txt}` : txt)
   }
-  lectureEl.textContent = identite ? `${parts.join('   ')}   — aperçu : AVANT` : parts.join('   ')
+  /**
+   * LA PHYSIQUE DE L'EFFET SE LIT DANS LA BARRE, tout du long — c'est le
+   * traitement du risque n°1 du plan de vague (deux physiques dans le même
+   * menu). Personne ne lit un plan de vague : on lit un menu, puis une barre.
+   *
+   * Et la phrase dit les DEUX limites du raster, celles que le dossier de gate
+   * demande à Reda de chercher exprès : le champ lointain ne porte pas l'effet
+   * (mur n°2), et le calcul a une résolution qu'un zoom assez fort atteint
+   * (mur n°3). Les taire ferait passer deux comportements voulus pour des
+   * pannes (leçon n°64).
+   */
+  const suffixe =
+    def().voie === 'R'
+      ? '   · rendu à l’échelle de la vue — la vue dense (tuiles) ne le porte pas, et un zoom fort finit par montrer son grain'
+      : ''
+  lectureEl.textContent = identite
+    ? `${parts.join('   ')}   — aperçu : AVANT`
+    : parts.join('   ') + suffixe
   const k = canalDef(canal)
   if (k !== null) {
     jaugeEl.style.left = `${((lire(reglage, canal) - k.min) / (k.max - k.min)) * 100}%`

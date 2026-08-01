@@ -512,7 +512,42 @@ export class Exporteur {
         dire(m)
         return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
       }
-      stack.compose()
+      /**
+       * LE FLOU N'EXISTE PAS DANS LE CHAMP LOINTAIN — et un export est la SEULE
+       * conséquence permanente de ce mur (vague 9, T5, mur n°2) : le fichier
+       * quitte la machine, et personne ne saura jamais qu'il lui manque un effet.
+       *
+       * En vue dense, les chunks de tous les calques sont cachés et ce sont les
+       * TUILES qui affichent ; elles sont cuites à plat, tous calques confondus,
+       * donc elles ne peuvent pas porter le flou d'UN calque. L'image sortirait
+       * NETTE, sans un mot. C'est exactement le raisonnement du refus juste
+       * au-dessus (« une image à moitié montée serait un mensonge ») appliqué à
+       * un second mensonge possible, et le seul traitement honnête est le même :
+       * ne pas produire de fichier.
+       *
+       * `drain.tuiles` est le champ lointain de la pose D'EXPORT (l'hôte le
+       * dérive de `farMode` après le drain), pas de la vue de travail : c'est
+       * bien l'image qu'on s'apprête à écrire qu'on interroge. Et `alphaOf`
+       * plutôt que `visible` : il tient compte du Solo et d'une base d'écrêtage
+       * masquée — un flou sur un calque qu'on ne verrait pas n'a rien à refuser.
+       */
+      if (drain.tuiles) {
+        const flouté = stack
+          .layers()
+          .find((l) => stack.flouEngage(l.id) > 0 && stack.alphaOf(l.id) > 0)
+        if (flouté) {
+          const m =
+            `Export refusé : la vue dense (tuiles) ne porte pas le flou du calque « ${flouté.name} » ` +
+            `(${nb(stack.flouEngage(flouté.id))} u), l'image sortirait nette. Approchez la vue à l'échelle de travail pour l'exporter.`
+          dire(m)
+          return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
+        }
+      }
+      // Le zoom de la pose D'EXPORT, pas celui de la vue de travail : un effet
+      // raster dont le rayon est en unités monde doit se calculer à l'échelle à
+      // laquelle l'image sort, sinon un « tout le dessin » exporterait le flou
+      // du zoom où l'on se trouvait.
+      stack.compose(cam.zoom)
       canvas = r.extract.canvas({
         target: this.hote.stage,
         frame: new Rectangle(0, 0, plan.cadreW, plan.cadreH),

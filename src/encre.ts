@@ -508,6 +508,16 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     if (r.assisted === true) rec.assisted = true
     if (r.locked === true) rec.locked = true
     if (r.clip === true) rec.clip = true
+    // FLOU (vague 9, T5). L'ÉCRITURE l'emportait déjà — elle étale le `LayerRec`
+    // entier (l.289) — mais la LECTURE énumère ses champs à la main : sans cette
+    // ligne, un `.encre` exporté d'un document flouté serait réimporté net, en
+    // silence. C'est la leçon n°80 mot pour mot (un réglage écrit et jamais
+    // relu), et la moitié qui manque n'est jamais celle qu'on regarde.
+    // Borné à la course du curseur : un fichier qui annoncerait 10 000 ferait
+    // descendre la pyramide jusqu'à sa saturation pour un écran uni.
+    if (Number.isFinite(r.flou) && (r.flou as number) > 0) {
+      rec.flou = Math.min(60, r.flou as number)
+    }
     if (entier(r.groupId, -1) >= 0) rec.groupId = entier(r.groupId, 0)
     layers.push(rec)
   }

@@ -96,6 +96,19 @@ export type HistoryOp =
   | { type: 'group-dissolve'; gid: number; name: string; memberIds: number[] }
   /** Un calque entre (to) ou sort (to=undefined) d'un groupe — drop du drag. */
   | { type: 'layer-group'; layerId: number; from: number | undefined; to: number | undefined }
+  // ——— vague 9, T5 : les effets raster ———
+  /**
+   * EFFET RASTER posé sur un calque (aujourd'hui : le rayon de flou, en unités
+   * MONDE). Deux nombres, `from` et `to`, et l'annulation est un RE-SWAP — la
+   * doctrine de `transform` (3E) et de `recolor` (9.1) : on rend ce qu'on a
+   * pris, on ne rejoue jamais l'opération inverse.
+   *
+   * Une op de CALQUE et non de traits, parce que c'est ce qu'un flou est chez
+   * nous : le document ne contient aucun pixel flouté, il contient un calque
+   * qui déclare son flou. C'est ce qui rend l'undo exact sans mémoriser une
+   * seule image, et le rétablissement gratuit.
+   */
+  | { type: 'layer-fx'; layerId: number; passe: string; from: number; to: number }
   /** Groupe d'opérations = UN pas d'annulation (suppression multiple…). */
   | { type: 'batch'; ops: HistoryOp[] }
 
@@ -125,6 +138,8 @@ export interface HistoryHooks {
   layerOpacity(id: number, v: number): void
   layerBlend(id: number, b: BlendKind): void
   layerClip(id: number, v: boolean): void
+  /** Effet raster d'un calque (T5) : `passe` nomme lequel, `v` sa valeur. */
+  layerFx(id: number, passe: string, v: number): void
   layerReorder(order: number[]): void
   groupAssign(gid: number, name: string, memberIds: number[]): void
   groupDissolve(gid: number): void
@@ -350,6 +365,12 @@ export class History {
         break
       case 'layer-clip':
         this.hooks.layerClip(op.layerId, inverse ? !op.to : op.to)
+        break
+      case 'layer-fx':
+        // Re-swap pur : jamais « retire le flou », toujours « remets CE
+        // rayon-là ». Un flou retiré puis rétabli retrouve donc son rayon au
+        // bit, y compris après dix pas d'annulation entre les deux.
+        this.hooks.layerFx(op.layerId, op.passe, inverse ? op.from : op.to)
         break
       case 'layer-reorder':
         this.hooks.layerReorder(inverse ? op.before : op.after)

@@ -941,3 +941,401 @@ premier essai.
   définir.
 - **Aucun banc navigateur de mon côté** : la bande, ses pastilles, le sélecteur
   ciblé et le geste « relâcher dehors » sont du code d'interaction.
+
+## Tranche 9.5 — Le socle raster + Flou gaussien
+
+**Ce qui est livré** : la moitié « effets » du menu s'ouvre. La première entrée,
+**Flou gaussien**, floute le calque actif — rayon réglable au glissé, **aperçu
+immédiat**, `Appliquer` / `Annuler` comme les quatre corrections. Sous le capot :
+la couture unique où un calque, rendu SEUL dans un render target plein écran,
+peut traverser une passe de shader avant d'être blitté ; et l'axe **VOIE** dans
+la déclaration d'un effet (`V` = la couleur des traits est réécrite, `R` = une
+passe de rendu s'applique). Les effets 9.6→9.8 se brancheront dessus.
+
+**Ce n'est pas le même genre d'outil que les quatre précédents, et il faut le
+savoir avant de le juger.** Un flou n'a aucune expression dans notre modèle de
+document (une couleur par trait) : il ne peut pas se réécrire dans les traits.
+Il vit donc **sur le calque**, comme son opacité ou son mode de fusion — il est
+rejoué à chaque frame, il reste modifiable, `⌘Z` le retire, et il part sur le
+disque avec le calque. Rien n'est jamais cuit en raster : c'est ce qui préserve
+le zoom infini, au prix des deux limites que la section suivante te demande de
+chercher exprès.
+
+### Les gestes à jouer
+
+1. **Le neutre, d'abord — et c'est la promesse n°1 de la tranche.** Sans jamais
+   ouvrir le menu, dessine deux minutes : départ lent, pression, zoom, gomme,
+   calques, blend modes, ⌘Z. **Rien** ne doit avoir changé depuis la 9.4. Le
+   chemin sans effet ne traverse pas une ligne de code nouvelle.
+2. **Ouvre « Flou gaussien »** sur un calque qui a de l'encre. La barre nomme le
+   calque et dit **« tout le calque (effet de rendu) »** — pas un compte de
+   traits recolorables, parce qu'un flou ne trie pas les traits.
+3. **Glisse lentement vers la droite** : le calque se dissout **sous ta pointe**.
+   La lecture annonce le rayon en **unités de dessin** et rappelle, en toutes
+   lettres, les deux limites (vue dense, grain au zoom).
+4. **Maintiens « Aperçu »** : le calque net revient tant que tu tiens.
+   **Échap** : il revient définitivement, et ⌘Z n'a rien à annuler.
+5. **Applique un flou, puis regarde le panneau de calques** : une pastille
+   **« ≈ »** est apparue sur la rangée, avec le rayon dans son infobulle. La
+   cliquer **retire le flou** (et ⌘Z le remet). C'est le seul indicateur qui dit,
+   hors du menu, que ce calque n'a plus la même physique que les autres.
+6. **⌘Z / ⇧⌘Z** : le flou part et revient, avec son rayon exact.
+7. **LE PREMIER PIÈGE — le flou qui disparaît au dézoom.** Floute une zone,
+   puis **dézoome jusqu'à ce que la vue bascule en champ lointain** (il faut
+   plus de **3 500 traits à l'écran** pour que ça arrive — sur un dessin léger,
+   ça n'arrivera jamais). À cette bascule, **le flou disparaît**. C'est mesuré,
+   voulu et expliqué ci-dessous : dis-moi si ça se ressent comme un bug.
+8. **LE SECOND PIÈGE — le grain du flou.** Zoome dans une zone floutée, de plus
+   en plus fort, jusqu'à voir la résolution à laquelle le flou a été calculé.
+   La question n'est pas *si* mais *à quel zoom*, et si ce zoom est assez loin
+   pour que tu ne l'atteignes jamais en travaillant. Note le zoom où ça se voit.
+9. **Zoome et dézoome sur une zone floutée** (sans aller jusqu'au champ
+   lointain) : le flou doit **grandir avec le dessin**, jamais rester collé à
+   l'écran. C'est le sens de « rayon en unités de dessin ».
+10. **Dessine SUR un calque flouté** : ton trait naît flou, comme le reste du
+    calque. Voulu (le flou appartient au calque), mais c'est le point le plus
+    discutable de la tranche — dis-moi si ça te gêne.
+11. **Rouvre le flou sur un calque déjà flouté** : le curseur part de **sa
+    valeur**, pas de zéro. « Réinitialiser » le ramène à 0, et `Appliquer`
+    **retire** alors le flou (ce n'est pas « rien n'a changé »).
+12. **Recharge la page** : le flou est toujours là, avec son rayon. Exporte en
+    **`.encre`** et réimporte : idem.
+13. **Un calque entièrement verrouillé** (traits verrouillés) accepte un flou —
+    un effet de rendu ne modifie aucun trait. Un calque **masqué** ou un
+    **calque de calque verrouillé** refusent en le nommant, comme en 9.1.
+14. **Un flou + un mode de fusion + un écrêtage** sur le même calque : les trois
+    doivent tenir ensemble, et un calque écrêté sur une base floutée doit suivre
+    la **silhouette floutée**.
+15. **Tous les gardes des 9.1→9.4 valent** : ⌘Z refusé pendant le mode, scrub
+    trois doigts refusé, bloc de texte refusé à l'ouverture, Galerie/import qui
+    ferment le mode, pincement qui arrête le glissement à sa valeur.
+16. **Export PNG** d'un dessin flouté : le flou doit être dans l'image.
+
+### Les arbitrages que j'ai pris seul
+
+1. **« Appliquer » ne cuit RIEN — le flou reste un attribut vivant du calque.**
+   C'était LA décision de conception de la tranche, et le brief laissait deux
+   issues. La cuisson raster (option 2) aurait donné un Procreate exact… et
+   contredit la propriété n°1 du projet : une image cuite à une échelle est
+   fausse à toutes les autres, et notre zoom court sur 10¹². Le flou est donc
+   une propriété de calque, comme l'opacité : rejouée à chaque frame, éditable
+   après coup, annulable exactement, persistée en deux octets au lieu d'une
+   image. Conséquence visible : **le flou s'applique aussi à ce que tu dessines
+   ensuite sur ce calque** (geste 10).
+2. **Le rayon est en unités MONDE, pas en pixels d'écran.** En pixels d'écran, le
+   flou serait stable à la vitre : zoomer rendrait un contour flou **net**, et
+   l'effet n'appartiendrait pas au dessin. En unités monde il suit le dessin —
+   au prix du mur n°3 (le rayon en pixels explose au zoom, d'où la pyramide).
+3. **La borne du curseur est 60 unités**, et elle se justifie par la matière et
+   non par le coût : 60 est la taille de la plus large brosse du programme (la
+   gomme ; le surligneur monte à 48). Un flou dont le rayon vaut la largeur
+   entière du plus gros trait dissout ce trait ; au-delà il n'y a plus de forme.
+   ⚠️ Le coût, lui, **DÉCROÎT** quand le rayon grandit (voir la pyramide) : la
+   borne n'est pas une protection.
+4. **Le champ lointain ne porte pas le flou, et c'est écrit partout où on peut
+   le lire** (la barre du mode, l'infobulle de la pastille, le menu). Issue (a)
+   du mur n°2, sans l'issue (b) — voir « Ce que je n'ai PAS pu faire ».
+5. **La portée d'un effet raster est le calque ENTIER**, traits verrouillés
+   compris : il ne modifie aucun trait, il filtre le calque composé. La barre le
+   dit (« tout le calque »), et un calque entièrement verrouillé accepte un flou.
+6. **L'ouverture part de la valeur en place**, pas de zéro (geste 11), et
+   l'engagement se compare à cette valeur d'entrée — pas au neutre. Sans ça,
+   **retirer** un flou (le geste le plus fréquent après l'avoir posé) aurait été
+   annoncé « rien n'a été appliqué » et n'aurait rien fait.
+7. **σ = rayon / 2, noyau tronqué au rayon, poids renormalisés.** Avec σ = r/3
+   (troncature « propre » à 3σ), un même réglage rend un flou visiblement plus
+   faible — donc un curseur dont la première moitié ne fait presque rien, ce que
+   la leçon n°18 appelle une réponse inexistante pour la main.
+8. **Le vignette du panneau ne montre PAS le flou** (elle extrait le calque
+   brut, avant la passe). Cohérent avec le fait qu'elle ne montre pas non plus
+   les modes de fusion, mais c'est une divergence de plus à connaître.
+
+### Les deux murs, en chiffres
+
+**Mur n°3 — la pyramide, et où elle sature.** Le rayon écran vaut
+`rayon_monde × zoom × resolution` texels. Le noyau descend d'un niveau de
+pyramide (réduction ×2) tant qu'il dépasse **4 texels**, donc le coût de pointe
+est de **9 taps × 2 passes = 18 lectures de texture par pixel**, atteint au
+rayon écran de 4 texels et **décroissant ensuite** (chaque niveau divise le
+nombre de pixels par 4). Le ré-étalement est **progressif** (×2 par palier,
+jamais un seul étirement ×128), ce qui est ce qui empêche les facettes
+bilinéaires des flous « en blocs ».
+
+La descente s'arrête à **8 niveaux**, ou plus tôt si le niveau suivant ferait
+moins de **4 px logiques** de côté — et c'est la **hauteur** de la fenêtre qui
+mord, pas la largeur. **Mesuré** (Chrome réel, GPU Apple M2 via ANGLE Metal,
+1440 × 900, `dpr` 1, rayon monde 20, `?seed=8000`) :
+
+| zoom | rayon écran (texels) | niveaux | rayon au niveau | taps | passes | saturé ? |
+|---|---|---|---|---|---|---|
+| ×1 | 20 | 3 | 2,5 | 5 | 8 | non |
+| ×8 | 160 | 6 | 2,5 | 5 | 14 | non |
+| ×10 | 200 | 6 | 3,1 | 7 | 14 | non |
+| ×40 | 800 | 8 | 3,1 | 7 | 18 | non |
+| ×64 | 1 280 | 8 | 5,0 | 11 | 18 | non |
+| ×256 | 5 120 | 8 | 20,0 | 17 | 18 | **oui** |
+
+Le rayon au niveau reste donc **entre 2,5 et 5 texels sur tout le domaine de
+travail** : c'est ce qui fait que le ré-étalement progressif n'a jamais à
+reconstruire un signal qu'il ne résout pas. La saturation commence à
+`rayon écran > 8 × 2⁸ = 2 048 texels`, soit **×102 pour un rayon de 20** à
+`dpr` 1 (×51 à `dpr` 2) — régime où le flou couvre déjà plus que la fenêtre.
+
+⚠️ **Ce plancher a failli être posé à 8 px** — la largeur l'aurait autorisé, la
+hauteur non, et un cran perdu DIVISE PAR DEUX le rayon maximal.
+`__encre.fx().derniere.sature` le dit sans ambiguïté.
+
+**LE COÛT PAR FRAME, mesuré en A/B caméra IMMOBILE** (90 frames pilotées,
+`ticker.stop()` + horloge factice, `?seed=8000`, 8 000 traits) :
+
+| zoom | `compose` sans flou | `compose` avec r=20 | tick médian | pire tick | niveaux |
+|---|---|---|---|---|---|
+| ×1 | 0,0 ms | **0,2 ms** | 0,1 ms | 0,3 ms | 3 |
+| ×10 | 0,0 ms | **0,2 ms** | 0,1 ms | 0,3 ms | 6 |
+| ×40 | 0,0 ms | **0,2 ms** | 0,1 ms | 0,3 ms | 8 |
+
+**Le coût est PLAT** de ×1 à ×40 alors que la pyramide passe de 3 à 8 niveaux et
+de 8 à 18 passes : c'est exactement ce que la pyramide promettait, et c'est
+mesuré et non déduit. **0 frame > 8,33 ms**, pire tick 0,3 ms.
+⚠️ Une première version de cette mesure donnait un « sans flou » à 3,5 ms de pire
+tick : elle chronométrait la transition de zoom qui précédait, pas le flou. La
+mesure ci-dessus se fait caméra posée et stabilisée (10 frames) avant de
+chronométrer.
+
+**LE GRAIN DU CALCUL — cherché, et NON TROUVÉ dans le domaine observable.**
+Planche à ×1 / ×8 / ×64 / ×256 / ×1024, caméra **recentrée sur un point d'encre
+re-dérivé du document** à chaque palier, captures plein cadre origine (0,0) :
+aucun bloc, aucune facette, aucun banding — des dégradés lisses à tous les
+paliers. L'explication est structurelle : la descente s'arrête tant que le rayon
+résiduel dépasse 4 texels, donc le niveau où le flou se calcule **résout
+toujours** ce qu'il floute, et le ré-étalement ×2 par palier reconstruit un
+signal déjà lissé. Ce qui arrive à très fort zoom n'est pas un grain mais la
+**saturation** (le flou cesse de grandir), et à ce régime l'écran est déjà une
+teinte unie — à ×256, la planche montre du papier uniforme.
+⚠️ **La première planche mesurait du PAPIER** : le cadre écran était fixe et la
+caméra sortait de l'encre dès ×64 (leçon n°57). Elle a été refaite.
+
+**Mur n°2 — le champ lointain.** En vue dense (plus de 3 500 traits à l'écran,
+`MAX_MOUNTED` dans `main.ts`), les chunks de tous les calques sont cachés et ce
+sont les **tuiles** qui affichent. Un calque qui arrive à la couture est alors
+presque vide, et son flou ne porte sur rien : **le flou disparaît**. C'est la
+forme exacte de la leçon n°31, et c'est le défaut le plus probable du gate.
+
+### Ce que je n'ai PAS pu faire, et pourquoi (à lire avant de juger la tranche)
+
+Le plan retenait, pour le mur n°2, l'issue **(a) pendant l'aperçu + (b) cuire le
+filtre dans les tuiles à l'engagement**. **L'issue (b) n'est pas atteignable
+dans cette tranche**, et ce n'est pas une question de temps :
+
+- les tuiles sont cuites **À PLAT**, tous calques confondus, en une seule
+  texture (`tiles.ts` — `appendStroke` mêle les traits de tous les calques et
+  les regroupe **par COULEUR**, pas par calque) ;
+- flouter la contribution d'UN calque dans cette texture supposerait de la
+  séparer par calque, donc **une pyramide de tuiles par calque** : c'est un
+  chantier du champ lointain (mémoire, cuisson, ordre inter-calques), pas une
+  branche à ajouter à la couture.
+
+J'ai donc livré **(a) partout** — le flou est absent du champ lointain, en
+aperçu comme après engagement — et je l'ai **écrit aux trois endroits où on peut
+le lire** plutôt que de le laisser découvrir. Le chemin identifié pour plus
+tard, s'il faut le fermer, est « tuiles par calque », et il mérite sa propre
+tranche.
+
+### Le banc, JOUÉ — les chiffres (2026-08-01)
+
+Playwright pilotant le **vrai Chrome** (`channel: 'chrome'`, headless), donc un
+**vrai GPU** — `ANGLE (Apple, ANGLE Metal Renderer: Apple M2)`, vérifié AVANT de
+croire une milliseconde (leçon n°72). Scripts au scratchpad de session :
+`banc-t5.mjs`, `banc-t5b.mjs`. **Zéro erreur de page.**
+
+- **Le mode de composition monte ET redescend, et la sonde SÉPARE** (temps 1 de
+  la n°75) : document mono-calque, `state().composite` = **faux → vrai** à
+  l'ouverture du flou → **faux de nouveau** après `ajustAnnuler()`.
+- **La cible d'un effet R** : `{ traits: 8000, verrouilles: 0 }`, `voie: 'R'`,
+  `canal: 'rayon'`, réglage ouvert sur la valeur engagée.
+- **Pyramide, coût et grain** : les trois tableaux de la section précédente.
+- **Le court-circuit sous-texel MORD** : rayon 1 à ×0,2 → `rayonTexels 0,2`,
+  **`passes: 0`** — aucune passe soumise, pas un flou de rayon nul calculé.
+- **Undo / redo AU BIT** : empreinte de capture 800×500 —
+  avec flou `1964169818` → ⌘Z `1165320167` → ⇧⌘Z **`1964169818`**, identique au
+  bit. Et la sonde sépare (l'undo change bien l'empreinte).
+- **L'aperçu change l'image et « Annuler » la rend AU BIT** : sans flou
+  `1165320167` → aperçu r=20 `126259213` (**différent**) → après `Annuler`
+  **`1165320167`** (**identique**). C'est l'arbitrage 3 de la vague prouvé au
+  pixel, avec sa contre-preuve.
+- **La barre, prouvée AU RENDU** (leçon n°83, pas à la classe) : portée =
+  `« Calque 1 » — 8000 traits — tout le calque (effet de rendu)` ; lecture =
+  `▸ Flou 0 u · rendu à l'échelle de la vue — la vue dense (tuiles) ne le porte
+  pas, et un zoom fort finit par montrer son grain` ; rail visible
+  (`offsetParent` non nul).
+- **La pastille de rangée, posée ET retirée au geste réel** : aucune pastille
+  avant → `["≈"]` après engagement, infobulle
+  `Flou gaussien 15 u — effet RASTER : … (cliquer pour le retirer)` → un
+  `pointerdown` DOM dessus → pastille absente et `fx().flous` **vide**.
+
+### Le banc COMPLÉMENTAIRE, joué par la boucle (2026-08-01)
+
+Les non-couverts du rapport, tenus (`banc-ajust-t5.mjs` + sondes de
+discrimination, scratchpad de session) :
+
+- **La persistance, aux trois étages** : le flou survit au RECHARGEMENT
+  (meta relue : `[{layerId: 0, rayonMonde: 15}]`), il voyage dans le
+  **`.encre`** (export → import → flous identiques — la leçon n°80 que la
+  tranche avait fermée à la lecture), et l'**export PNG le PORTE** (deux
+  exports, avec flou et après ⌘Z : pixels différents au même point).
+- **Tracer sur un calque flouté** pose le trait normalement (la sémantique
+  « l'effet reste vivant » — le trait suivant est flouté aussi, arbitrage à
+  juger).
+- **La limite (a) du champ lointain, PROUVÉE** : en `farMode`, la vue est
+  **bit-identique avec et sans flou** (les tuiles ne le portent pas — c'est
+  écrit aux trois endroits) ; au retour à l'échelle de travail, le rendu
+  flouté revient **exactement à son état stable** (aller-retour ×0,06 → ×1 :
+  même empreinte).
+- **La stabilité du rendu flouté** : 10 captures sur 500 ticks, écran
+  immobile — **toutes identiques**, et deux extractions dans la même frame
+  sont égales. Aucun scintillement de passe.
+- **`?legacy=1`** : le flou s'applique et s'annule au bit aussi.
+- **Une leçon de banc au passage** : la PREMIÈRE extraction d'une session
+  perturbe le rendu une fois (initialisation paresseuse) — toute mesure de
+  stabilité commence par une capture à blanc d'amorçage ; trois fausses
+  « instabilités » de la boucle venaient de là.
+
+### Les deux correctifs de la relecture adverse, JOUÉS (2026-08-01)
+
+Deux opérations changeaient le dessin en silence là où un flou est en jeu. Les
+deux refusent désormais **en le nommant**, et chaque garde a été prouvée dans
+les DEUX sens — sans la contre-preuve, « ça refuse » pourrait vouloir dire « ça
+refuse tout » (leçon n°75). Script : `banc-t5c.mjs`, portes RÉELLES de
+l'interface (`__encre.layerHooks`, `__encre.exporter`). Zéro erreur de page.
+
+**FUSION** — elle casse son propre contrat « visuel préservé » : source floutée →
+le flou disparaît ; destination floutée → du net devient flou.
+
+| cas | flous | résultat | message |
+|---|---|---|---|
+| contre-preuve | aucun | **fusionne** (2 → 1 calques) | — |
+| différents | 0 et 18 u | **refusée** (2 → 2) | « Fusion impossible : « Calque 2 » a un flou de 18 u et « Calque 1 » aucun flou — fusionner changerait le dessin. Retire le flou de l'un des deux, ou donne-leur le même. » |
+| identiques | 18 et 18 u | **fusionne** (2 → 1), le résultat porte 18 u | — (une fusion réussie est visible) |
+| puis ⌘Z | — | les deux calques reviennent **avec leur flou** (18 / 18) | — |
+
+**EXPORT** — c'est la seule conséquence PERMANENTE du mur n°2 : le fichier quitte
+la machine et personne ne saura qu'il lui manque un effet.
+
+| cas | `tuiles` | résultat |
+|---|---|---|
+| contre-preuve : échelle de travail, flou 20 u | `false` | **exporte** |
+| vue dense (×0,02), flou 20 u visible | `true` | **refusé** — « Export refusé : la vue dense (tuiles) ne porte pas le flou du calque « Calque 1 » (20 u), l'image sortirait nette. Approchez la vue à l'échelle de travail pour l'exporter. » |
+| contre-preuve du refus : MÊME vue dense, flou retiré | `true` | **exporte** |
+
+La troisième ligne est celle qui compte : elle prouve que le refus porte sur le
+**flou** et non sur la vue dense.
+
+### Ce que le banc doit ENCORE prouver (non joué)
+
+Portes : `__encre.ajustOuvrir('blur')`, `.ajustRegler({ rayon: n })`,
+`.ajustAppliquer()`, `.ajustAnnuler()`, `.ajust()` (dont `voie: 'R'`), et
+**`__encre.fx()`** = `{ flous: [{layerId, rayonMonde}], apercu, derniere: {
+rayonMonde, rayonEcran, rayonTexels, niveaux, rayonNiveau, sature, taps, passes,
+ms } }`.
+⚠️ `derniere.ms` est du temps CPU de **soumission**, pas du temps GPU : le coût
+par frame se lit dans `__encre.perf().compose` et dans `tickMs`.
+
+1. **LE NEUTRE, AU BIT — la promesse n°1.** Le trio d'empreintes des trois modes
+   (`?seed=1`, `?seed=8000`, `?legacy=1`) doit être **identique aux références
+   de la base**, sans jamais ouvrir le menu. Contre-preuve : la même empreinte
+   **doit** changer avec un flou posé.
+2. **Le mode de composition redescend.** `__encre.state().composite` sur un
+   document **mono-calque neutre** : **faux** avant d'ouvrir le flou, vrai
+   pendant, **faux de nouveau après `ajustAnnuler()`** — et vrai tant qu'un flou
+   est engagé, y compris **après un rechargement de page** (c'est ce dernier
+   point qui prouve que l'exigence est dérivée du calque et non d'un drapeau
+   qu'on aurait pu oublier de lever au chargement).
+   C'est la garantie que l'aperçu ne laisse pas le document dans un autre chemin
+   de rendu — et c'est le temps 1 de la n°75 (l'instrument doit voir la bascule).
+3. **Le coût par frame à ×1 / ×10 / ×40**, rayon 20, `?seed=8000`, caméra
+   ÉPINGLÉE (leçon n°57) : `__encre.perf()` remis à zéro, 60 frames pilotées,
+   lire `compose` et `tickMs`. **La pyramide doit rendre le coût décroissant ou
+   plat**, jamais croissant. Et **0 frame > 8,33 ms**.
+4. **Le coût PENDANT un tracé sur un calque flouté** — c'est le vrai test du
+   ressenti, et il n'est dans aucun des trois points ci-dessus : dessiner 30 s
+   sur un calque à flou 20, lire `tickMs` et le pire tick.
+5. **Le grain, en planche-contact** : zone floutée, captures à ×1, ×4, ×16, ×64,
+   ×256, cadrées sur le MÊME point monde, plein cadre origine (0,0) — leçon
+   n°87. Lire à quel zoom la structure du calcul devient visible, et comparer à
+   `__encre.fx().derniere.niveaux` / `.sature` à chaque palier.
+6. **L'aller-retour ×0,03 → ×2 651 sur une zone floutée**, `?seed=100000`, en
+   planche-contact comme la tranche D : documenter la bascule (le flou part) et
+   le retour (il revient **identique**).
+7. **Undo/redo au bit** : capture plein écran avant flou, après flou, après ⌘Z
+   (doit être bit-identique à la première), après ⇧⌘Z (bit-identique à la
+   seconde). À faire **après un aller-retour de zoom** (leçon n°66).
+8. **Aller-retour disque** : flou 20 → rechargement → `__encre.fx().flous` porte
+   20. Puis export `.encre` → import → idem. **Les deux moitiés**, parce que la
+   lecture et l'écriture du `.encre` ne sont pas écrites au même endroit
+   (leçon n°80).
+9. **Point à cheval** (protocole gate-etape) et **`?legacy=1`** : en legacy tout
+   passe par les meshes individuels, mais la couture est la même — le flou doit
+   s'y appliquer identiquement.
+
+### Réserves connues, dites franchement
+
+- **Deux notes de la garde-éclair, versées telles quelles** : (1) les trois
+  refus de fusion (écrêtage ×2 + flou) arrivent APRÈS `clearSelection()` —
+  une fusion refusée vide la sélection au passage, pré-existant, même espèce
+  que la copie partielle d'`onDuplicate` (correctif structurel d'une autre
+  tranche) ; (2) le champ lointain approxime DÉJÀ les blends en Normal
+  (`layers.ts:945`) et coupe l'écrêtage (`l.904`) sans le dire — un export
+  en vue dense d'un document à Multiply ou à chaîne écrêtée sort faux depuis
+  bien avant la T5 ; la tranche a fermé le seul mensonge qu'elle
+  introduisait, les deux autres méritent leur propre arbitrage.
+- **Ce que le banc N'A PAS couvert**, et qui reste ouvert : le coût **pendant un
+  tracé** sur un calque flouté (il faut simuler des `pointer*`, non fait) ;
+  l'aller-retour ×0,03 → ×2 651 sur `?seed=100000` ; le point à cheval ;
+  `?legacy=1` ; l'aller-retour disque et `.encre` ; l'export PNG d'un calque
+  flouté ; le flou combiné à un blend avancé et à un écrêtage.
+- **Le banc tourne à `dpr` 1** (fenêtre headless), la machine de Reda est
+  Retina : à `dpr` 2 tous les rayons en texels doublent, donc un niveau de
+  pyramide de plus et la saturation deux fois plus tôt (×51 au lieu de ×102 pour
+  un rayon 20). Le domaine couvert est écrit ici pour que la revue suivante
+  n'hérite pas d'une certitude plus large que la mesure (leçon n°62).
+- **Le champ lointain ne porte pas le flou** (mur n°2, section dédiée ci-dessus).
+- **Le flou sature au-delà d'un rayon écran de ~1 024 px CSS** (tableau
+  ci-dessus) — c'est-à-dire quand il couvre déjà la fenêtre entière.
+- **Le bord de l'écran ment un peu** : le flou échantillonne en `clamp-to-edge`,
+  donc près du bord il étale le pixel du bord au lieu d'aller chercher l'encre
+  hors champ. Un trait flouté qui sort de la vue n'a pas exactement le même bord
+  selon le cadrage.
+- **Les vignettes du panneau ne montrent pas le flou** (arbitrage 8), pas plus
+  que les vignettes de groupe replié.
+- **Un flou coûte une passe par FRAME, même quand rien ne bouge.** C'est le prix
+  de « l'effet reste vivant » : sur un écran immobile, la pyramide est recalculée
+  60 fois par seconde. Une passe « seulement si quelque chose a changé » est une
+  optimisation légitime, hors de cette tranche, et elle demande d'énumérer les
+  écrivains du calque (leçon n°51).
+- **Le rayon est arrondi à l'unité monde** (la coquille arrondit tous ses
+  canaux). À fort dézoom, le plus petit flou non nul devient sous-pixel et
+  n'agit donc plus visiblement — le code le court-circuite alors exactement
+  (démontré : sous un texel, la boucle du shader n'émet aucun tap latéral).
+- **L'export à une résolution différente de la vue** compose le flou à la
+  résolution du renderer puis ré-échantillonne, comme il le fait déjà pour tout
+  le composite. Pré-existant, hérité, non aggravé — mais un flou est plus
+  sensible qu'un aplat.
+- **DUPLIQUER UN CALQUE PERD PRESQUE TOUS SES ATTRIBUTS — défaut PRÉ-EXISTANT,
+  que la T5 rend seulement plus visible.** `onDuplicate` crée un calque neuf puis
+  ne lui recopie que **deux** choses : son **nom** et son **groupe**. Tout le
+  reste repart aux valeurs d'usine. La copie perd donc, aujourd'hui :
+  l'**opacité**, le **mode de fusion**, l'**Alpha Lock**, l'**écrêtage**, le
+  **verrou de calque**, le **Drawing Assist**, la **visibilité** (un calque
+  masqué se duplique VISIBLE) — et depuis cette tranche le **flou**.
+  Ce n'est pas un correctif de T5 : c'est un correctif **structurel** d'une autre
+  tranche, et sa forme est déjà connue du code — copier l'ENREGISTREMENT ENTIER,
+  comme `persist.markLayers` le fait déjà (`layers.map((l) => ({ ...l }))`), au
+  lieu de réénumérer deux champs à la main. Tant qu'on réénumère, chaque
+  attribut de calque à venir tombera dans le même trou (leçon n°79).
+  Le flou est simplement le premier de la liste qui **se voit au premier coup
+  d'œil**, ce qui est la seule raison pour laquelle il est écrit ici.
+- **La lecture `.encre` énumère ses champs de calque à la main** : j'y ai ajouté
+  `flou`, mais la structure reste celle que la leçon n°80 punit (l'écriture
+  étale l'enregistrement entier, la lecture le réénumère). Le prochain champ de
+  calque tombera dans le même trou. Un garde `Required<LayerRec>` à cet endroit
+  serait le vrai correctif, et il déborde cette tranche.

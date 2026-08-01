@@ -33,6 +33,11 @@ export interface LayerPanelHooks {
   onAssist(id: number): void
   /** Bascule le VERROU du calque (T15) : ni tracé, ni gomme, ni sélection. */
   onLayerLock(id: number): void
+  /** RETIRE l'effet raster du calque (vague 9, T5) — la sortie de la pastille
+   * « ≈ ». Un seul sens, comme le cadenas : la pastille n'existe que quand
+   * l'effet est là, donc la cliquer ne peut vouloir dire que « enlève-le ».
+   * Le poser, lui, se fait dans le menu Ajustements, avec son aperçu. */
+  onFxClear(id: number): void
   /** Fond de canvas (3B.2) : choisir la couleur (ouvre le sélecteur). */
   onBackgroundPick(): void
   /** Fond de canvas : afficher/masquer (masqué = damier de transparence). */
@@ -613,6 +618,26 @@ export function installLayerPanel(
     // clic dessus déverrouille). Un état qui ne se voit ni ne se quitte est ce
     // que la règle UX de Reda interdit, et un calque qui refuse en silence est
     // indiscernable d'un bug de rendu (leçon n°64).
+    /**
+     * EFFET RASTER (vague 9, T5) : quatrième pastille de la même famille, et
+     * elle est EXIGÉE par le plan de vague (§6, risque n°1) — un effet raster
+     * ne se voit pas dans le panneau autrement, alors qu'il change la physique
+     * du calque (rendu à l'échelle de la vue, absent du champ lointain). Comme
+     * ses trois voisines : elle n'existe que quand l'effet est actif, elle
+     * annonce sa valeur, et elle EST sa propre sortie.
+     */
+    let fxChip: HTMLButtonElement | null = null
+    if ((rec.flou ?? 0) > 0) {
+      fxChip = document.createElement('button')
+      fxChip.className = 'mini-alock'
+      fxChip.textContent = '≈'
+      fxChip.title = `Flou gaussien ${Math.round(rec.flou!)} u — effet RASTER : rendu à l’échelle de la vue, absent de la vue dense (cliquer pour le retirer)`
+      fxChip.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        e.preventDefault()
+        hooks.onFxClear(rec.id)
+      })
+    }
     let lockChip: HTMLButtonElement | null = null
     if (rec.locked) {
       lockChip = document.createElement('button')
@@ -755,6 +780,7 @@ export function installLayerPanel(
     if (soloBtn) row.append(soloBtn)
     if (alockBtn) row.append(alockBtn)
     if (assistBtn) row.append(assistBtn)
+    if (fxChip) row.append(fxChip)
     if (lockChip) row.append(lockChip)
     row.append(blend, vis)
     return row
