@@ -326,8 +326,24 @@ JavaScript pour un `<canvas>` 2D **ne sont pas du CSS** : `var(--)` n'y résout
 pas. **21 sites** relevés (§0.1), dont 6 tout neufs en `ajust.ts`. Ils exigent
 une lecture de `getComputedStyle` au montage **et une invalidation au changement
 de thème**. Sans l'invalidation, changer de thème laisse un réticule noir sur
-fond sombre — l'exact défaut que T3 est censée corriger. **À câbler ici, pas en
-T3**, où personne ne le chercherait.
+fond sombre — l'exact défaut que T3 est censée corriger. ~~**À câbler ici, pas
+en T3**, où personne ne le chercherait.~~
+
+> **REPORT DÉCIDÉ À L'ÉCRITURE DE LA T2 (2026-08-01) — la phrase barrée
+> ci-dessus ne vaut plus.** Les 21 sites n'ont PAS été traités en T2, et le
+> report est délibéré : ce mécanisme n'existe que pour réagir à un changement de
+> thème qui n'existe pas avant la T3. Écrit en T2, il serait **inexerçable** —
+> aucun banc ne pourrait le faire mordre, aucune contre-preuve ne pourrait le
+> voir échouer. C'est la définition d'un chemin de repli jamais exercé, donc
+> d'un bug en attente (leçons n°58 et n°82), et le protocole interdit de livrer
+> une garde qu'on n'a pas vue dire « défaut ».
+>
+> **Ce que la T2 a livré à la place : la certitude que le report est traçable.**
+> Les 21 sites sont inscrits comme **prérequis BLOQUANT** dans les murs de la
+> T3 ci-dessous — c'est-à-dire dans la liste que la T3 lira, et non seulement
+> ici, dans la section d'une tranche déjà close. La crainte que la phrase barrée
+> exprimait était juste ; elle se traite par l'endroit où l'exigence est écrite,
+> pas par du code prématuré.
 
 **Décision à écrire dans le commit.** Les ~84 hexadécimaux de `palette.ts` et
 les ~36 d'`ajust.ts` qui sont des `COULEURS`, des thèmes de canvas, des presets
@@ -348,11 +364,32 @@ validé par Reda depuis l'étape 1. Si le défaut était Auto, un
 premier chargement après la mise à jour — un changement qu'il n'a pas demandé,
 posé par une tranche censée être neutre. **Auto est un choix, pas un défaut.**
 
-Murs nommés : le **damier de transparence** (`layers.ts:2098-2100`) est en
-couleurs fixes — le re-teinter ou l'assumer, chiffré avant de promettre ;
-l'**accent** `#2f6ee0` tient le contraste sur charbon, pas sur blanc pur — donc
-`--accent` devient **un jeton par thème** ; les SVG `currentColor` suivent
-gratuitement.
+**⛔ PRÉREQUIS BLOQUANT, hérité de la T2 : les 21 sites canvas-2D.** La T2 a
+porté les 105 littéraux de `index.html` sur 46 jetons, mais `var(--)` ne résout
+PAS dans un contexte `<canvas>` 2D. **Vingt et un sites dessinent donc encore du
+chrome en couleurs figées** — `brushstudio.ts` 7 (grille et poignées du graphe
+de pression), `palette.ts` 6 (disque, roue, réticules), `ajust.ts` 6 (courbes,
+histogramme, nœuds), `layers.ts` 2 (damier de la vignette). Ils exigent une
+lecture de `getComputedStyle` **au montage** ET une **invalidation au changement
+de thème**.
+
+Ce n'est pas une option de la T3, c'est sa condition d'existence : sans cette
+plomberie, basculer en clair laisse un réticule noir sur fond sombre et un
+graphe de pression illisible — la bascule livrerait le défaut qu'elle prétend
+corriger. **La T3 ne peut pas être déclarée finie tant que les 21 sites ne
+suivent pas le thème**, et sa contre-preuve est immédiate une fois la bascule
+écrite : basculer, capturer le graphe et la roue, les couleurs doivent avoir
+changé. C'est précisément parce que cette contre-preuve n'existait pas en T2 que
+le câblage y a été refusé (voir l'encadré de report en §T2).
+
+Les autres murs : le **damier de transparence** (`layers.ts:2098-2100` — l'un
+des 21, et le seul dont une moitié soit déjà tokenisée côté CSS) est en couleurs
+fixes, le re-teinter ou l'assumer, chiffré avant de promettre ; l'**accent**
+`#2f6ee0` tient le contraste sur charbon, pas sur blanc pur — donc `--accent`
+devient **un jeton par thème** ; les SVG `currentColor` suivent gratuitement ;
+et les **trois bleus du projet**, relevés en T2 (`#2f6ee0` chrome, `0x2662d9`
+outillage GPU sur 12 sites, `#0a84ff` nœud tenu des courbes), restent tels quels
+— leurs valeurs sont une question de design pour la T9, pas de bascule.
 
 ---
 

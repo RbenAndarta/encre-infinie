@@ -65,8 +65,21 @@ const DOMAINE: Record<keyof Prefs, { min: number; max: number; pas: number }> = 
 
 const LS_PREFS = 'encre-prefs-v1'
 
-/** Schéma versionné, comme la persistance du document : un `v` inconnu se relit
- * quand même champ par champ, il ne fait jamais jeter l'enregistrement. */
+/**
+ * Numéro de schéma ÉCRIT dans la charge utile, et **jamais relu** — c'est écrit
+ * ici pour qu'aucun lecteur ne le prenne pour un verrou de compatibilité.
+ *
+ * La compatibilité de ce module tient par le NOM des champs et par la lecture
+ * défensive champ par champ : un enregistrement d'un autre schéma est relu
+ * exactement comme les autres, et ce qui n'est plus lisible retombe sur son
+ * usine. `lirePrefs` n'inspecte donc pas `v`, et le cas 10 de l'auto-test le
+ * PROUVE (`{"v":99,…}` rend bien sa valeur). La rupture, si elle devient un jour
+ * nécessaire, se fera par la CLÉ (`encre-prefs-v2`), qui est le seul mécanisme
+ * capable d'ignorer un ancien enregistrement sans le détruire.
+ *
+ * Il reste écrit parce qu'il coûte quatre octets et qu'il datera l'enregistrement
+ * pour un humain qui ouvrirait la base à la main.
+ */
 const SCHEMA = 1
 
 let valeurs: Required<Prefs> = { ...USINE }
