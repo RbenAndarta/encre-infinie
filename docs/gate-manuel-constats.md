@@ -215,6 +215,19 @@ champ à sa position d'arrivée (le « passe sous la gomme invisible » du premi
 signalement devient le comportement voulu — l'encre masquée est masquée par
 TOUTE gomme plus récente, qu'elle voyage ou qu'elle reste).
 
+## Décision de méthode (Reda, 2026-08-02, fin de journée)
+
+**Le protocole reste inchangé : garde adverse BLOQUANTE avant chaque commit.**
+La question « committer d'abord, garde après ? » a été posée (lassitude des
+attentes, légitime), un compromis proposé (commit après banc vert, garde en
+parallèle), et Reda a tranché : « on garde le même protocole ». Contexte qui
+appuie la décision : ce jour-là les gardes ont attrapé DIX défauts réels avant
+commit — dont quatre sur la tranche du drag que l'implémenteur ET
+l'orchestrateur avaient manqués (le correctif qui se désarme au zoom pendant
+une transformation, le surligneur hors couverture, la gomme noire opaque, le
+rejeu anachronique). Si la question revient : la reposer avec les chiffres
+d'une journée SANS trouvaille, pas avec une impression de lenteur.
+
 ## Arbitrage REPORTÉ (« pour une autre fois », Reda 2026-08-02)
 
 **« Un trait déplacé devrait-il passer DEVANT (déplacé = dernière modification
