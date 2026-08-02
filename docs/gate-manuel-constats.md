@@ -191,8 +191,12 @@ GESTE (transitoire assumé, commentaire de `beginSelectionDrag`). Mesuré
 identique avant/après le correctif du spectre (3 522 px, 28 créneaux).
 
 **RENVERSÉ le jour même** : Reda a d'abord dit s'en accommoder, puis « Ah non
-je veux que l'encre masquée reste masquée pendant le déplacement ». **Chantier
-OUVERT** — le mécanisme existe déjà dans le moteur : `liveErase` (la gomme VIVE
+je veux que l'encre masquée reste masquée pendant le déplacement ».
+✅ **LIVRÉ** (`8ce0ab1`, 2026-08-02 soir) — **À TESTER PAR REDA** : déplacer un
+trait partiellement gommé (le trou suit pendant TOUT le geste, surligneur
+compris) ; le prix connu du translucide : les croisements d'un surligneur
+FONCENT pendant qu'on le déplace et redeviennent plats au lâcher. Chantier
+d'origine — le mécanisme existe déjà dans le moteur : `liveErase` (la gomme VIVE
 pendant le tracé) est rendu AVANT le champ, à l'index 0 du calque
 (`layers.ts:604`), et écrit sa profondeur pour tout ce qui suit. Les bandes de
 gomme en cours de DRAG doivent emprunter le même chemin : un mesh qui écrit le
