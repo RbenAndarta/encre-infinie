@@ -182,6 +182,17 @@ morceaux, 14 traits vivants — dans les deux cas).
 morceau lui posait un `capEnd: true` menteur : l'aller-retour couper → recoller
 rendait un trait à **bout rond**, et refusait des paires pourtant contiguës.
 
+## Arbitrage rendu (2026-08-02, fin de journée)
+
+**Le transitoire du déplacement** (« le trait partiellement effacé réapparaît en
+plein pendant le déplacement puis la gomme posée dessus réapparaît ») : c'est le
+comportement documenté du drag — la bande de gomme sort du champ LE TEMPS DU
+GESTE (transitoire assumé, commentaire de `beginSelectionDrag`) et tout se
+remet en place au lâcher. Mesuré identique avant/après le correctif du spectre
+(3 522 px, 28 créneaux). **Reda s'en accommode** (« au déplacement tout est
+bon, je m'en accommode ») : aucun chantier ouvert. T7 (gomme destructive) fera
+disparaître la question avec la bande elle-même.
+
 ## MURS NOMMÉS, NON FRANCHIS
 
 ### 1. Le spectre DEMEURE sur l'encre translucide (surligneur)
