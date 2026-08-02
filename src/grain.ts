@@ -360,6 +360,24 @@ const MESH_VERTEX_SRC = /* glsl */ `#version 300 es
   // ses sommets en px ÉCRAN et que son passage au monde tourne avec le canevas.
   uniform mat3 uVersMonde;
   uniform float uGrainEchelle;
+  // PROFONDEUR de ce mesh, dans la convention EXACTE des chunks
+  // (Chunk.depthFor(order)), ou 0 pour « devant tout ».
+  //
+  // ATTENTION : commentaires en // ici, jamais de bloc — cette source vit dans
+  // un template literal, et un backtick (autour d'un nom de symbole, par
+  // réflexe) le refermerait au milieu du GLSL.
+  //
+  // 0 est la valeur historique — elle était écrite en dur ici — donc tout mesh
+  // qui ne la règle pas exécute la même chose qu'avant : le ruban VIF (chemin
+  // chaud) et les traits verrouillés n'ont rien à connaître de cet uniforme.
+  //
+  // Ce qui la règle, c'est l'APERÇU DE DÉCOUPE : il sort son trait du champ de
+  // chunks, donc du depth buffer où la gomme PIXEL creuse son trou — et l'encre
+  // effacée réapparaissait entière dès qu'un lasso coupait le trait (« spectre »
+  // signalé par Reda le 2026-08-02 ; mesuré 5,7 % → 11,4 % d'encre au rendu).
+  // Le depth buffer étant PARTAGÉ entre le champ et les meshes d'un calque
+  // (layers.ts), écrire cette profondeur suffit à lui rendre son trou.
+  uniform float uDepth;
 
   out vec4 vColor;
   // highp DES DEUX CÔTÉS (le fragment est en mediump) : une coordonnée monde
@@ -369,7 +387,7 @@ const MESH_VERTEX_SRC = /* glsl */ `#version 300 es
 
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
-    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+    gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, uDepth, 1.0);
     vColor = uColor * uWorldColorAlpha;
     vMonde = (uVersMonde * vec3(aPosition, 1.0)).xy * uGrainEchelle;
   }
@@ -398,13 +416,29 @@ const MESH_FRAGMENT_SRC = /* glsl */ `#version 300 es
      * finirait par dependre du nombre de recouvrements, donc de la geometrie
      * (mesure : alpha moyen 230 la ou la formule en predisait 127).
      *
-     * PAS de branche neutre ici, et ce n'est pas un oubli de la leçon n°76 : le
-     * court-circuit est un cran plus haut, dans l'appelant. Un mesh sans grain
-     * ne porte pas ce shader du tout — il reste sur le pipe standard de Pixi,
-     * ligne pour ligne comme avant la tranche.
+     * PAS de branche neutre ici, et ce n'est pas un oubli de la leçon n°76 :
+     * elle est INUTILE. Sans grain, uGrain vaut 0, donc f = mix(1.0, g, 0.0)
+     * = 1.0 EXACTEMENT, donc mix(uGrainPapier, uEncre, f) = uEncre — la couleur
+     * demandée, à l'identique, sans que la texture de grain n'entre en jeu.
      *
-     * (Aucun accent grave dans ce commentaire : il vit DANS un template
-     * literal, et un accent grave y fermerait la chaine — leçon n°86.)
+     * CE COMMENTAIRE DISAIT AUTRE CHOSE, et c'était devenu faux : « un mesh
+     * sans grain ne porte pas ce shader du tout ». L'APERÇU DE DÉCOUPE le porte
+     * désormais toujours, pour sa PROFONDEUR (uDepth). L'appelant qui
+     * court-circuitait sur grain superieur a zero renvoyait alors le mesh vers
+     * sa texture — que Pixi ne lie JAMAIS quand un shader maison est pose — et
+     * uEncre restait a (0,0,0) : un aplat NOIR sur toute brosse standard. La
+     * regle qui reste vraie : l'apparence d'un mesh se decide sur « porte-t-il
+     * ce shader ? », jamais sur « est-il graine ? ».
+     *
+     * (Aucun BACKTICK dans ce commentaire : il vit DANS un template literal,
+     * et seul U+0060 y ferme la chaine — leçon n°86. Ce bloc disait « accent
+     * grave », ce qui est faux et coûteux : un « à » ne ferme rien, alors que
+     * le réflexe d'encadrer un nom de symbole, lui, casse le GLSL. J'ai rejoué
+     * la leçon deux fois dans la même session en écrivant des backticks ici,
+     * pendant que le commentaire du VERTEX énonçait, lui, la règle juste. Deux
+     * formulations de la même leçon dans un même fichier, dont une imprécise :
+     * c'est le motif qui fabrique la récidive. Dite en « backtick », la règle
+     * se vérifie mécaniquement — grep U+0060 — au lieu de se lire.)
      */
     float g = texture(uGrainTex, vMonde).a;
     float f = mix(1.0, g, uGrain);
@@ -444,7 +478,26 @@ export function grainMeshShader(): Shader {
       grainMesh: {
         uVersMonde: { value: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), type: 'mat3x3<f32>' },
         uGrain: { value: 0, type: 'f32' },
+        /**
+         * (0,0,0) NE DOIT JAMAIS ATTEINDRE L'ÉCRAN — et c'est délibérément une
+         * valeur ABSURDE, pas une valeur plausible.
+         *
+         * Tout mesh qui porte ce shader reçoit son encre à la construction, aux
+         * deux seuls sites qui le fabriquent : `meshFromGeo` (main.ts, via
+         * `appliquerEncreMesh`, trois lignes plus bas — impossible à dissocier
+         * par accident) et `tiles.ts` (`grainMeshEncre` juste après).
+         *
+         * Le jour où un troisième site l'oublie, le rendu sort NOIR : personne
+         * ne confond ça avec « correct ». Une valeur de repli plausible (du
+         * blanc, l'encre courante) rendrait le même oubli invisible — « une
+         * couleur un peu à côté ». C'est exactement ce qui est arrivé le
+         * 2026-08-02 : l'aperçu de découpe sortait assombri de 40 % et quatre
+         * bancs successifs l'ont déclaré vert. Cette valeur absurde est ce qui
+         * rend l'invariant FALSIFIABLE ; ne pas la « sécuriser ».
+         */
         uEncre: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
+        /** Cf. le vertex : 0 = « devant tout », la valeur historique. */
+        uDepth: { value: 0, type: 'f32' },
       },
       uGrainTex: tex.source,
       uGrainTexSampler: tex.source.style,
@@ -457,12 +510,25 @@ function uniformesMesh(sh: Shader): {
   uVersMonde: Float32Array
   uGrain: number
   uEncre: Float32Array
+  uDepth: number
 } {
   return (sh.resources.grainMesh as UniformGroup).uniforms as {
     uVersMonde: Float32Array
     uGrain: number
     uEncre: Float32Array
+    uDepth: number
   }
+}
+
+/**
+ * Pose la PROFONDEUR d'un mesh individuel, dans la convention des chunks.
+ *
+ * Le seul appelant est l'aperçu de découpe : c'est lui qui sort un trait du
+ * champ, donc du depth buffer où vit le trou de la gomme pixel. Tout autre mesh
+ * garde 0 (« devant tout »), qui est le comportement d'avant ce correctif.
+ */
+export function grainMeshDepth(sh: Shader, d: number): void {
+  uniformesMesh(sh).uDepth = d
 }
 
 /**

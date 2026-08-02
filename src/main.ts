@@ -33,12 +33,13 @@ import {
 } from './tessellate'
 import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
 import { Camera } from './camera'
-import { packColor, packRgb, setChunkClock } from './chunks'
+import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
   GRAIN_BORNES,
   grainCoutureSelfTest,
   grainLecture,
   grainMatrice,
+  grainMeshDepth,
   grainMeshEncre,
   grainMeshRepereEchelle,
   grainMeshRepereMatrice,
@@ -1063,7 +1064,20 @@ function poserMeshShader(m: Mesh, sh: Shader | null): void {
  */
 function appliquerEncreMesh(mesh: MeshSimple, color: string, grain: number): void {
   const sh = meshShader(mesh)
-  if (grain > 0 && sh !== null) grainMeshEncre(sh, color, grain)
+  // LE SHADER D'ABORD, le grain ENSUITE — et surtout pas l'inverse. Un mesh qui
+  // porte le shader maison ne lit plus JAMAIS sa texture : `GlMeshAdaptor.execute`
+  // ne lie `uTexture` que dans sa branche `if (!shader)` (vérifié au source de
+  // Pixi, pas supposé), et `mesh.texture = …` n'y pose qu'une propriété inerte.
+  //
+  // Tester `grain > 0` ici a donc un angle mort depuis que l'APERÇU DE DÉCOUPE
+  // pose le shader pour sa profondeur : sans grain, on partait dans le `else`,
+  // `uEncre` restait à sa valeur de construction (0,0,0) et le fragment rendait
+  // `vec4(uEncre, 1) * vColor` — un aplat NOIR, sur toute brosse standard et sur
+  // tout surligneur. Invisible à un banc qui compte l'encre en « non-papier ».
+  //
+  // Sans grain, `f = mix(1.0, g, 0.0) = 1.0` donc `mix(papier, encre, f) = encre`
+  // À L'IDENTIQUE : la même couleur, par identité GLSL, sans branche neutre.
+  if (sh !== null) grainMeshEncre(sh, color, grain)
   else mesh.texture = textureFor(color)
 }
 
@@ -1092,6 +1106,17 @@ function meshFromGeo(
   /** Le trait d'où sort cette géométrie, quand il y en a un : c'est lui qui
    * porte le grain et l'origine monde qui le place. */
   s: StrokeRec | null = null,
+  /**
+   * PROFONDEUR à écrire, dans la convention des chunks — `null` = « devant
+   * tout », le comportement historique de TOUS les meshes individuels.
+   *
+   * Seul l'aperçu de découpe la fournit, et c'est ce qui éteint le « spectre » :
+   * en sortant son trait du champ, l'aperçu lui retirait le trou que la gomme
+   * pixel avait creusé dans le depth buffer PARTAGÉ, et l'encre effacée
+   * revenait entière. La fournir oblige à poser le shader maison même sans
+   * grain — le pipe Mesh par défaut de Pixi n'écrit aucune profondeur.
+   */
+  depth: number | null = null,
 ): MeshSimple {
   const grain = s === null ? 0 : (s.brush.grain ?? 0)
   const mesh = new MeshSimple({
@@ -1100,7 +1125,7 @@ function meshFromGeo(
     uvs: new Float32Array(geo.vertexCount * 2),
     indices: geo.indices.slice(0, geo.indexCount),
   })
-  if (grain > 0) {
+  if (grain > 0 || depth !== null) {
     /**
      * GRAIN sur un mesh INDIVIDUEL — verrou d'épaisseur, sélection en
      * déplacement, aperçu de découpe, `?legacy=1`.
@@ -1112,8 +1137,17 @@ function meshFromGeo(
      * qui décale `originX`/`originY`), jamais par frame.
      */
     const sh = grainMeshShader()
-    grainMeshRepereEchelle(sh, 1 / s!.drawZoom, s!.originX, s!.originY)
+    if (s !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, s.originX, s.originY)
+    if (depth !== null) grainMeshDepth(sh, depth)
     poserMeshShader(mesh, sh)
+  }
+  if (depth !== null) {
+    // TEST sans ÉCRITURE : l'aperçu doit être CACHÉ par ce que le champ a déjà
+    // posé devant lui (la gomme, un trait plus récent), mais il ne doit rien
+    // graver — il est transitoire, et son parent réintégrera le champ au
+    // relâché. Écrire polluerait le buffer d'un état qui n'existe plus après.
+    mesh.state.depthTest = true
+    mesh.state.depthMask = false
   }
   appliquerEncreMesh(mesh, color, grain)
   mesh.autoUpdate = false
@@ -7595,7 +7629,7 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
     // 44 800 à ×6 sur un surligneur — leçon n°60). Bénéfice de bord : plus
     // d'`alpha` posé PAR MESH dans un conteneur filtré, qui défaisait ce que
     // le filtre garantit (l'aplatissement à plat, cf. `alphaFilterFor`).
-    const mesh = meshFromGeo(geo, r.inside ? teinte : s.color, s.order, s)
+    const mesh = meshFromGeo(geo, r.inside ? teinte : s.color, s.order, s, Chunk.depthFor(s.order))
     host.addChild(mesh)
   }
   if (host.children.length === 0) {
