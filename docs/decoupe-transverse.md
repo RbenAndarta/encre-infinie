@@ -158,6 +158,15 @@ la conversion » — mesurable et falsifiable. Et **pas de second chemin de repl
 non exercé** (leçon n°58) : le chemin unique est toujours bande →
 matérialisation.
 
+**Symptôme de Reda tracé pour le gate de T7** (2026-08-02, « le déplacement
+d'une sélection se place toujours sous la gomme ») : déposer une sélection sur
+une zone gommée fait mordre l'encre déposée par les bandes présentes à
+l'arrivée — une gomme est aujourd'hui une bande VIVANTE qui mange tout trait
+plus ancien passant dessous, où qu'il aille. Après T7, une zone gommée est une
+zone VIDE, pas une zone piégée : le banc de T7 doit prouver « déposer sur une
+zone anciennement gommée ne mord plus », et c'est LE test ressenti que Reda
+refera.
+
 > ⛔ **T7 ne doit JAMAIS découper pendant le `pointermove`.** Un dab de gomme est
 > aujourd'hui O(1) (une bande) ; en destructif il devient O(traits × points) sur
 > un chemin de geste à 120 Hz. C'est la raison d'être de la gomme par depth.
