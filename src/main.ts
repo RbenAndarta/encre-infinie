@@ -34,7 +34,15 @@ import {
 import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
-import { pointInPoly, segPolyCrossings, segTs, transverseSelfTest } from './transverse'
+import {
+  pointInPoly,
+  rubansDepuisSections,
+  sectionsTransverses,
+  segPolyCrossings,
+  segTs,
+  transverse2SelfTest,
+  transverseSelfTest,
+} from './transverse'
 import {
   GRAIN_BORNES,
   grainCoutureSelfTest,
@@ -16420,6 +16428,23 @@ window.addEventListener('keyup', (e) => {
    * encore — cette sonde EST son seul consommateur, et c'est voulu : la
    * tranche est bit-identique par construction. */
   transverse: () => transverseSelfTest(),
+  /** T2 : les sections deviennent des RUBANS (composantes connexes, offset +
+   * rayon). Toujours aucun appelant de production — le lasso ne branche qu'en
+   * T3. */
+  transverse2: () => transverse2SelfTest(),
+  /** L'ORACLE du banc (T0) : exécute la chaîne T1→T2 sur des données FOURNIES
+   * par le banc, qui fait ensuite lui-même l'échantillonnage contre la vérité
+   * géométrique. Sonde de banc pure — aucune production n'y passe. */
+  transverseOracle: (baked: number[], poly: number[], capStart = true, capEnd = true) => {
+    const b = Float32Array.from(baked)
+    const rubans = rubansDepuisSections(b, sectionsTransverses(b, poly), capStart, capEnd, poly)
+    return rubans.map((r) => ({
+      points: [...r.points],
+      inside: r.inside,
+      capStart: r.capStart,
+      capEnd: r.capEnd,
+    }))
+  },
   /** Auto-test de la courbe de pression (tranche 4.4) : l'identité doit
    * court-circuiter la table (sortie === entrée AU BIT — une identité passée
    * par la LUT ne le fait PAS), et la table doit suivre la courbe qu'elle

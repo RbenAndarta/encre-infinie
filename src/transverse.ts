@@ -346,6 +346,466 @@ export function sectionsTransverses(baked: Float32Array, poly: number[]): Sectio
   return out
 }
 
+// ————————————————————————— T2 : DES SECTIONS AUX RUBANS —————————————————————————
+
+/**
+ * Un ruban issu de la découpe transverse : des triplets (x, y, rayon) BAKÉS
+ * dans le repère du trait — c'est-à-dire exactement un `StrokeRec` en devenir,
+ * le format que `splitStroke` consomme (arbitrage D, `docs/decoupe-transverse.md` :
+ * le morceau coupé dans la largeur RESTE un ruban, jamais un polygone).
+ */
+export interface RubanTransverse {
+  points: Float32Array
+  /** Ce ruban est-il DANS le polygone de sélection ? */
+  inside: boolean
+  capStart: boolean
+  capEnd: boolean
+}
+
+/**
+ * Section transverse d'un point INTERPOLÉ le long du segment (i−1 → i), à la
+ * normale DU SEGMENT (fixe le long de lui). C'est l'instrument de la bissection
+ * de frontière : entre deux points de grille, où exactement l'intervalle
+ * apparaît-il ?
+ */
+function sectionSegmentAu(
+  baked: Float32Array,
+  i: number,
+  tt: number,
+  poly: number[],
+  iv: number[],
+): void {
+  iv.length = 0
+  const ax0 = baked[(i - 1) * 3]!
+  const ay0 = baked[(i - 1) * 3 + 1]!
+  const ar0 = baked[(i - 1) * 3 + 2]!
+  const bx0 = baked[i * 3]!
+  const by0 = baked[i * 3 + 1]!
+  const br0 = baked[i * 3 + 2]!
+  const cx = ax0 + (bx0 - ax0) * tt
+  const cy = ay0 + (by0 - ay0) * tt
+  const r = ar0 + (br0 - ar0) * tt
+  if (!(r > 0)) return
+  let tx = bx0 - ax0
+  let ty = by0 - ay0
+  const len = Math.hypot(tx, ty)
+  if (len < 1e-9) return
+  tx /= len
+  ty /= len
+  const nx = -ty
+  const ny = tx
+  const sax = cx - nx * r
+  const say = cy - ny * r
+  const sbx = cx + nx * r
+  const sby = cy + ny * r
+  const nc = segPolyCrossings(sax, say, sbx, sby, poly)
+  let t0 = 0
+  for (let k = 0; k <= nc; k++) {
+    const t1 = k < nc ? segTs[k]! : 1
+    if (t1 > t0) {
+      const tm = (t0 + t1) / 2
+      if (pointInPoly(sax + (sbx - sax) * tm, say + (sby - say) * tm, poly)) iv.push(2 * t0 - 1, 2 * t1 - 1)
+    }
+    t0 = t1
+  }
+}
+
+/** COMPLÉMENT d'un jeu d'intervalles sur [−1, 1], écrit dans `out`. Une seule
+ * définition — la boucle de `rubansDepuisSections` et la bissection du DEHORS
+ * en ont toutes deux besoin, et deux copies divergeraient (leçon n°94). */
+function complementIv(src: number[], out: number[]): void {
+  out.length = 0
+  let cur = -1
+  for (let k = 0; k + 1 < src.length; k += 2) {
+    if (src[k]! - cur > 1e-9) out.push(cur, src[k]!)
+    cur = Math.max(cur, src[k + 1]!)
+  }
+  if (1 - cur > 1e-9) out.push(cur, 1)
+}
+
+/** Tampons de la bissection — la recherche est strictement séquentielle.
+ * `ivBiss2` porte le complément quand on bissecte un ruban DEHORS. */
+const ivBiss: number[] = []
+const ivBiss2: number[] = []
+
+/** Résultat de la bissection, tampon module (hors chemin chaud, mais appelé
+ * par frontière : pas d'objet neuf par appel). `t` est la borne GÉNÉREUSE ;
+ * `fa`/`fb` est l'intervalle lu du CÔTÉ OÙ IL EXISTE. */
+const bissRes = { t: 0, fa: 0, fb: 0 }
+
+/**
+ * BISSECTION DE FRONTIÈRE le long du segment (i−1 → i) : le plus petit (ou le
+ * plus grand, selon `sens`) `tt` où un intervalle chevauchant (a, b) existe.
+ * Cinq itérations = la frontière à 3 % du pas de grille. C'est l'équivalent
+ * transverse du point de croisement que `clipBakedByPoly` INSÈRE — mon premier
+ * essai débordait d'un pas ENTIER au rayon plein, et l'oracle l'a refusé
+ * (29 échantillons de sur-couverture au-delà de la zone exemptée).
+ */
+function bissectionFrontiere(
+  baked: Float32Array,
+  i: number,
+  a: number,
+  b: number,
+  poly: number[],
+  sens: 'apparition' | 'disparition',
+  /** Le ruban bissecté est-il DEDANS ? `sectionSegmentAu` ne rend que les
+   * intervalles INTÉRIEURS : pour un ruban DEHORS, le prédicat porte sur le
+   * COMPLÉMENT. Sans ce paramètre, le bracket était INVERSÉ et le reste du
+   * trait débordait À PLEINE LARGEUR dans la sélection — mesuré par la garde :
+   * une langue d'encre que Reda avait entourée restait sur place au premier
+   * déplacement (défaut B). */
+  inside: boolean,
+): void {
+  // Évaluation en un `tt`, avec mémoire de l'intervalle : le point de
+  // frontière doit porter l'intervalle DU CÔTÉ OÙ IL EXISTE. Ma première
+  // version relisait la section À LA BORNE GÉNÉREUSE — où l'invariant de la
+  // bissection venait de prouver qu'il n'y a RIEN — et le repli « largeur
+  // nulle » s'armait donc SYSTÉMATIQUEMENT : chaque morceau pris se terminait
+  // en POINTE au lieu d'une coupe (défaut A, masqué à l'oracle par le disque
+  // du point voisin tant que pas ≤ rayon).
+  let vu = false
+  // INVARIANT : `fa`/`fb` ne sont écrits qu'en cas de SUCCÈS, et le dernier
+  // `evalue(tExiste)` ne peut pas échouer après un succès au même `tt` —
+  // `sectionSegmentAu` est déterministe. Pas de `fa`/`fb` orphelins d'une
+  // autre position, mais l'invariant tient sur ce déterminisme : le dire ici
+  // évite qu'un cache ou un arrondi introduit plus bas le casse en silence.
+  const evalue = (tt: number): boolean => {
+    sectionSegmentAu(baked, i, tt, poly, ivBiss)
+    const iv = inside ? ivBiss : (complementIv(ivBiss, ivBiss2), ivBiss2)
+    for (let k = 0; k + 1 < iv.length; k += 2) {
+      if (iv[k]! < b && iv[k + 1]! > a) {
+        bissRes.fa = iv[k]!
+        bissRes.fb = iv[k + 1]!
+        vu = true
+        return true
+      }
+    }
+    return false
+  }
+  // Repli si aucune évaluation n'aboutit : l'intervalle du point d'ANCRAGE.
+  bissRes.fa = a
+  bissRes.fb = b
+  // Amorce au côté où l'existence est GARANTIE par l'appelant, pour que
+  // `fa`/`fb` soit toujours lu d'un état réel. Nuance (garde) : la garantie de
+  // l'appelant vient de la normale CENTRÉE (T1) et l'amorce interroge celle DU
+  // SEGMENT — en virage les deux diffèrent et l'amorce PEUT échouer ; le repli
+  // `fa/fb = (a, b)` prend alors le relais, et c'est le bon (l'intervalle du
+  // ruban lui-même). Ce repli n'est PAS du code mort.
+  evalue(sens === 'apparition' ? 1 : 0)
+  let lo = 0
+  let hi = 1
+  for (let k = 0; k < 5; k++) {
+    const mid = (lo + hi) / 2
+    const existe = evalue(mid)
+    if (sens === 'apparition') {
+      if (existe) hi = mid
+      else lo = mid
+    } else {
+      if (existe) lo = mid
+      else hi = mid
+    }
+  }
+  // La POSITION est la borne GÉNÉREUSE (déborder de ~3 % du pas plutôt que
+  // découvrir un croissant — perte de silhouette bornée à 0, stricte) ; mais
+  // un dernier `evalue` du côté existant re-fixe `fa`/`fb` au plus près de la
+  // frontière, parce que la boucle peut avoir terminé sur un `mid` inexistant.
+  const tExiste = sens === 'apparition' ? hi : lo
+  if (!vu || tExiste !== (sens === 'apparition' ? 1 : 0)) evalue(tExiste)
+  bissRes.t = sens === 'apparition' ? lo : hi
+}
+
+/**
+ * LE CŒUR DE T2 — recompose les sections transverses point à point en RUBANS
+ * continus : composantes connexes le long du tracé, appariées par recouvrement
+ * en `u`. Un intervalle qui se scinde ferme son ruban et en ouvre deux ; deux
+ * qui fusionnent n'en continuent qu'un.
+ *
+ * GÉOMÉTRIE (celle de l'arbitrage) : un intervalle `[a, b]` au point de centre
+ * `c`, de rayon `r` et de normale `n` devient le point de ruban
+ * `c + ((a+b)/2)·r·n` avec le rayon `((b−a)/2)·r`. L'union des disques de ce
+ * ruban EST le demi-ruban voulu — exact sur un tronçon droit, à la courbure
+ * près en virage (risque n°1 du dossier, mesuré contre l'oracle au banc).
+ *
+ * `capStartTrait`/`capEndTrait` : les embouts que LE TRAIT porte déjà — lus par
+ * l'appelant sur `s.brush` (leçon n°94 : jamais supposés). Toute frontière
+ * INTERNE (apparition, disparition, scission, fusion) est une coupe, donc
+ * plate. Un ruban ouvert au tout premier point hérite de l'embout du trait —
+ * approximation assumée pour un demi-ruban (la moitié d'un embout rond n'est
+ * pas exprimable en caps), couverte par la doctrine du recouvrement généreux.
+ *
+ * AU REBROUSSEMENT (`normaleEn` rend faux), la section vaut tout ou rien
+ * (T1) : `mid` vaut alors 0 et la normale n'est jamais lue — le point de ruban
+ * est le centre lui-même, au rayon plein.
+ */
+export function rubansDepuisSections(
+  baked: Float32Array,
+  sections: SectionTransverse[],
+  capStartTrait: boolean,
+  capEndTrait: boolean,
+  /** Le MÊME polygone que celui des sections — la bissection de frontière le
+   * réinterroge entre deux points de grille. Le passer deux fois est le prix
+   * d'une signature qui ne stocke rien : T1 et T2 restent des fonctions pures. */
+  polyRef: number[],
+): RubanTransverse[] {
+  const n = baked.length / 3
+  const finis: RubanTransverse[] = []
+  interface Ouvert {
+    pts: number[]
+    inside: boolean
+    capStart: boolean
+    a: number
+    b: number
+    vu: boolean
+  }
+  let ouverts: Ouvert[] = []
+  const clore = (o: Ouvert, capEnd: boolean): void => {
+    // Moins de deux points : rien de tessellable — même seuil que ClipRun.
+    if (o.pts.length >= 6)
+      finis.push({ points: Float32Array.from(o.pts), inside: o.inside, capStart: o.capStart, capEnd })
+  }
+  // Le point PRÉCÉDENT, mémorisé pour le DÉBORD D'UN PAS aux frontières : le
+  // clip longitudinal interpole son point de croisement ; ici la frontière
+  // d'apparition tombe entre deux points de grille, et s'arrêter au point
+  // courant laissait une ENCOCHE d'un pas (mesurée à l'oracle : 4 échantillons
+  // de vérité ratés près de la coupe). On applique la doctrine du moteur —
+  // recouvrir généreusement, le depth déduplique : un ruban qui s'ouvre au
+  // point i se préfixe du point i−1 au même intervalle, un ruban qui se ferme
+  // au point i s'y suffixe. Le débord est CONTENU dans le disque du trait au
+  // point voisin (|mid| + half ≤ 1), donc la silhouette totale ne change pas
+  // d'un pixel — seul le partage pris/reste déborde d'un pas, invisible
+  // puisque les deux se recouvrent au même order.
+  let pcx = 0
+  let pcy = 0
+  let pr = 0
+  for (let i = 0; i < n; i++) {
+    const cx = baked[i * 3]!
+    const cy = baked[i * 3 + 1]!
+    const r = baked[i * 3 + 2]!
+    // ⚠️ `nrm` est le SEUL tampon dont la durée de vie ENJAMBE des appels : il
+    // est rempli ici puis lu dans `traiter`, avec des bissections ENTRE les
+    // deux. C'est sûr aujourd'hui parce que ni `sectionSegmentAu` ni
+    // `bissectionFrontiere` ne passent par `normaleEn` (elles recalculent la
+    // normale du SEGMENT en local) — si l'une d'elles s'y met un jour, le
+    // préfixe corrompra `nrm` en silence. Réserve posée par la garde.
+    const okN = normaleEn(baked, i, n, nrm)
+    const sec = sections[i] ?? []
+    // Paires INTÉRIEURES de largeur non nulle. Les `[0,0]` (pointe effilée
+    // prise sur largeur nulle) sont écartés ICI et pas dans T1 : ils portent
+    // l'information « le tracé passe par là », mais aucune matière — et
+    // surtout ils ne doivent PAS trancher le complément en deux.
+    const dedans: number[] = []
+    for (let k = 0; k + 1 < sec.length; k += 2)
+      if (sec[k + 1]! - sec[k]! > 1e-9) dedans.push(sec[k]!, sec[k + 1]!)
+    // Le COMPLÉMENT = le dehors. C'est lui qui fait que le reste du trait
+    // survit à la découpe : les sections ne décrivent que le pris. PAR
+    // `complementIv`, obligatoirement : l'appariement compare `o.a`/`o.b`
+    // issus d'ICI, la bissection place ses frontières avec le complément de
+    // LÀ-BAS — deux définitions divergeraient exactement comme le défaut B.
+    // (Tableau frais et non tampon module : il est capturé par `traiter` et
+    // par la boucle de disparition dans la même itération.)
+    const dehors: number[] = []
+    complementIv(dedans, dehors)
+    // APPARIEMENT rubans ouverts ↔ intervalles du point, par recouvrement en u
+    // et à drapeau `inside` égal. Les effectifs sont minuscules (2-3 de chaque
+    // côté) : le O(n²) local est moins cher qu'un tri.
+    for (const o of ouverts) o.vu = false
+    const rest: Ouvert[] = []
+    const traiter = (a: number, b: number, inside: boolean): void => {
+      let pris: Ouvert | null = null
+      for (const o of ouverts) {
+        if (o.vu || o.inside !== inside) continue
+        if (o.b > a && o.a < b) {
+          pris = o
+          break
+        }
+      }
+      // AUX BOUTS VRAIS À EMBOUT ROND, chaque ruban reprend le RAYON PLEIN.
+      // Sans ça, la découpe AMPUTE le disque d'embout du trait original : un
+      // ruban fin de rayon 2 pose un embout de rayon 2 là où le trait avait un
+      // disque de rayon 10 — la calotte manquante est une PERTE DE SILHOUETTE
+      // dès le relâché du lasso, avant tout déplacement, ce que « un trait
+      // posé ne bouge jamais » interdit. Mesuré à l'oracle : 14 % de vérité
+      // ratée sur la morsure fine, tout aux deux bouts. Avec le rayon plein,
+      // l'union des morceaux couvre EXACTEMENT le cap (doctrine : recouvrir
+      // généreusement, partager l'order, laisser le depth dédupliquer) ; le
+      // partage pris/reste y est grossier — les morceaux se recouvrent sur le
+      // disque du cap — et c'est l'approximation assumée : la moitié d'un
+      // embout rond n'est pas exprimable en rubans. Un bout PLAT (déjà coupé)
+      // n'a pas de disque, donc rien à couvrir : il garde son offset exact.
+      const capRond = (i === 0 && capStartTrait) || (i === n - 1 && capEndTrait)
+      const mid = capRond ? 0 : (a + b) / 2
+      const half = capRond ? 1 : (b - a) / 2
+      const px = cx + (okN ? nrm[0]! * mid * r : 0)
+      const py = cy + (okN ? nrm[1]! * mid * r : 0)
+      const pw = half * r
+      if (pris) {
+        pris.vu = true
+        pris.a = a
+        pris.b = b
+        pris.pts.push(px, py, pw)
+        rest.push(pris)
+      } else {
+        const pts: number[] = []
+        if (i > 0) {
+          // PRÉFIXE AU POINT DE FRONTIÈRE, bissecté le long du segment — l'équi-
+          // valent du point de croisement que le clip longitudinal insère. Le
+          // ruban commence là où l'intervalle apparaît vraiment, pas au point de
+          // grille suivant (encoche d'un pas) ni un pas entier en arrière
+          // (sur-couverture hors zone exemptée, refusée par l'oracle).
+          bissectionFrontiere(baked, i, a, b, polyRef, 'apparition', inside)
+          const tf = bissRes.t
+          const fx = pcx + (cx - pcx) * tf
+          const fy = pcy + (cy - pcy) * tf
+          const fr = pr + (r - pr) * tf
+          const fmid = (bissRes.fa + bissRes.fb) / 2
+          const fhalf = (bissRes.fb - bissRes.fa) / 2
+          // normale du SEGMENT au point de frontière
+          const slen = Math.hypot(cx - pcx, cy - pcy)
+          const snx = slen > 1e-9 ? -(cy - pcy) / slen : 0
+          const sny = slen > 1e-9 ? (cx - pcx) / slen : 0
+          pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
+        }
+        pts.push(px, py, pw)
+        rest.push({ pts, inside, capStart: i === 0 ? capStartTrait : false, a, b, vu: true })
+      }
+    }
+    for (let k = 0; k + 1 < dedans.length; k += 2) traiter(dedans[k]!, dedans[k + 1]!, true)
+    for (let k = 0; k + 1 < dehors.length; k += 2) traiter(dehors[k]!, dehors[k + 1]!, false)
+    // MERGE, disparition : un ruban non-vu se ferme ICI — avec le débord d'un
+    // pas en avant (son dernier intervalle, aux données du point courant),
+    // symétrique du débord d'ouverture.
+    for (const o of ouverts) {
+      if (o.vu) continue
+      if (i > 0) {
+        bissectionFrontiere(baked, i, o.a, o.b, polyRef, 'disparition', o.inside)
+        const tf = bissRes.t
+        const fx = pcx + (cx - pcx) * tf
+        const fy = pcy + (cy - pcy) * tf
+        const fr = pr + (r - pr) * tf
+        const slen = Math.hypot(cx - pcx, cy - pcy)
+        const snx = slen > 1e-9 ? -(cy - pcy) / slen : 0
+        const sny = slen > 1e-9 ? (cx - pcx) / slen : 0
+        const fmid = (bissRes.fa + bissRes.fb) / 2
+        const fhalf = (bissRes.fb - bissRes.fa) / 2
+        o.pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
+      }
+      clore(o, false)
+    }
+    ouverts = rest
+    pcx = cx
+    pcy = cy
+    pr = r
+  }
+  for (const o of ouverts) clore(o, capEndTrait)
+  return finis
+}
+
+/**
+ * AUTO-TEST de T2, en FORME CLOSE — chaque cas connaît ses offsets et rayons
+ * attendus analytiquement, jamais « au moins N morceaux » (la leçon du banc de
+ * T1 : un effectif ne contraint pas une géométrie).
+ */
+export function transverse2SelfTest(): {
+  cas: Array<{ nom: string; attendu: string; obtenu: string; ok: boolean }>
+  ok: boolean
+} {
+  const cas: Array<{ nom: string; attendu: string; obtenu: string; ok: boolean }> = []
+  const arrondi = (v: number): number => +v.toFixed(3)
+  const ruban = new Float32Array(11 * 3)
+  for (let i = 0; i <= 10; i++) {
+    ruban[i * 3] = i * 10
+    ruban[i * 3 + 1] = 0
+    ruban[i * 3 + 2] = 10
+  }
+  const decoupe = (poly: number[]): RubanTransverse[] =>
+    rubansDepuisSections(ruban, sectionsTransverses(ruban, poly), true, true, poly)
+
+  // CAS 1 — DEMI-LARGEUR (la demande « b » de Reda). Bande y ≥ 0 : le pris est
+  // le demi-ruban offsetté à +r/2 au rayon r/2, le reste à −r/2. Analytique.
+  {
+    const rs = decoupe([-50, 0.001, 150, 0.001, 150, 60, -50, 60])
+    const din = rs.find((x) => x.inside)
+    const dout = rs.find((x) => !x.inside)
+    const pin = din ? [din.points[15]!, din.points[16]!, din.points[17]!] : []
+    const pout = dout ? [dout.points[15]!, dout.points[16]!, dout.points[17]!] : []
+    const ok =
+      rs.length === 2 &&
+      pin.length === 3 && Math.abs(pin[1]! - 5) < 1e-3 && Math.abs(pin[2]! - 5) < 1e-3 &&
+      pout.length === 3 && Math.abs(pout[1]! + 5) < 1e-3 && Math.abs(pout[2]! - 5) < 1e-3
+    cas.push({
+      nom: 'demi-largeur : deux rubans offsettés à ±r/2, rayon r/2',
+      attendu: '2 rubans, milieu (50, ±5, r=5)',
+      obtenu: `${String(rs.length)} rubans, in(${pin.map(arrondi).join(',')}) out(${pout.map(arrondi).join(',')})`,
+      ok,
+    })
+  }
+
+  // CAS 2 — MORSURE AU MILIEU (u ∈ [−0,2 ; 0,2]) : le pris est un ruban FIN sur
+  // la ligne centrale (r=2), le reste DEUX rubans à ±0,6·r (r=4). C'est le cas
+  // inexprimable par le découpage longitudinal.
+  {
+    const rs = decoupe([-50, -2, 150, -2, 150, 2, -50, 2])
+    const ins = rs.filter((x) => x.inside)
+    const outs = rs.filter((x) => !x.inside)
+    const pi = ins[0] ? [ins[0].points[16]!, ins[0].points[17]!] : []
+    const offs = outs.map((o) => arrondi(o.points[16]!)).sort((p, q) => p - q)
+    const ok =
+      ins.length === 1 && outs.length === 2 &&
+      pi.length === 2 && Math.abs(pi[0]!) < 1e-3 && Math.abs(pi[1]! - 2) < 1e-3 &&
+      offs.length === 2 && Math.abs(offs[0]! + 6) < 1e-3 && Math.abs(offs[1]! - 6) < 1e-3
+    cas.push({
+      nom: 'morsure au milieu : 1 ruban pris (r=2) entre 2 restes (±6, r=4)',
+      attendu: 'in(0, r2) · out(−6) out(+6)',
+      obtenu: `in(${pi.map(arrondi).join(',')}) outs(${offs.join(' ')})`,
+      ok,
+    })
+  }
+
+  // CAS 3 — COUPE LONGITUDINALE FRANCHE (demi-plan x ≥ 55) : le classique, qui
+  // doit continuer de marcher. Les embouts disent la vérité du trait aux VRAIS
+  // bouts et la coupe aux frontières internes (leçon n°94).
+  {
+    const rs = decoupe([55, -60, 150, -60, 150, 60, 55, 60])
+    const din = rs.find((x) => x.inside)
+    const dout = rs.find((x) => !x.inside)
+    // Le point de FRONTIÈRE bissecté s'ajoute aux comptes (il est PARTAGÉ,
+    // comme le point de croisement du clip longitudinal) : in = frontière + 5,
+    // out = 6 + frontière. Et la frontière doit être À la coupe (x = 55 ± le
+    // trente-deuxième de pas de la bissection).
+    const xFront = din === undefined ? NaN : din.points[0]!
+    const ok =
+      rs.length === 2 &&
+      din !== undefined && din.points.length / 3 === 6 && !din.capStart && din.capEnd &&
+      Math.abs(xFront - 55) < 10 / 16 &&
+      dout !== undefined && dout.points.length / 3 === 7 && dout.capStart && !dout.capEnd
+    cas.push({
+      nom: 'coupe en travers : embouts vrais aux bouts, plats à la coupe',
+      attendu: 'in 6pts dès x≈55 (plat→rond) · out 7pts (rond→plat)',
+      obtenu: rs.map((x) => `${x.inside ? 'in' : 'out'} ${String(x.points.length / 3)}pts ${x.capStart ? 'R' : 'P'}→${x.capEnd ? 'R' : 'P'}`).join(' · '),
+      ok,
+    })
+  }
+
+  // CAS 4 — SCISSION : le lasso en C couvre tout à gauche puis épargne le cœur
+  // à droite. Le ruban pris UNIQUE doit se scinder en deux ; le complément
+  // s'ouvre au même endroit. 2 in + 1 out.
+  {
+    const rs = decoupe([
+      -50, -60, 150, -60, 150, -4, 20, -4, 20, 4, 150, 4, 150, 60, -50, 60,
+    ])
+    const nin = rs.filter((x) => x.inside).length
+    const nout = rs.filter((x) => !x.inside).length
+    cas.push({
+      nom: 'scission : un ruban pris devient deux, le reste s’ouvre',
+      attendu: '2 in + 1 out',
+      obtenu: `${String(nin)} in + ${String(nout)} out`,
+      ok: nin === 2 && nout === 1,
+    })
+  }
+
+  return { cas, ok: cas.every((c) => c.ok) }
+}
+
 /**
  * AUTO-TEST de T1, sur de la géométrie FABRIQUÉE ici — c'est le seul cas du
  * dépôt où c'est légitime : la fonction est pure et n'a encore aucun appelant,

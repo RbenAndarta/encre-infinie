@@ -219,6 +219,42 @@ déjà). **Repli, pas plan A.**
    translucide, sachant que trancher la géométrie y crée une couture claire que
    trois variantes n'ont pas su refermer ?
 
+## DÉCISIONS ISSUES DE LA GARDE DE T2 (2026-08-02)
+
+1. **Les booléens de sélection : MATÉRIALISER AVANT.** `runsVersIntervalles`
+   suppose une partition ordonnée le long du tracé ; des rubans transverses
+   coexistent au même `t` et leurs arcs somment à ~2×. Le chemin est atteignable
+   sans rien changer (⇧-lasso → `composerEtats` → re-découpe LONGITUDINALE
+   silencieuse). Décision, sur recommandation de la garde : **tout aperçu
+   transverse est matérialisé avant toute opération booléenne.** À câbler en T3.
+2. **L'HALTÈRE de `capRond`, assumé et chiffré.** Sur une coupe longitudinale
+   d'un trait SANS fuseau, chaque demi-ruban porte un disque de diamètre PLEIN à
+   chaque bout vrai. Le chiffre, pas le mot : sur le Surligneur par défaut
+   (size 22, taper 0 — son cas NOMINAL), couper en deux dans la longueur donne
+   deux morceaux au corps de **11 px** portant chacun deux bulbes de **22 px**.
+   L'alternative « disque au seul ruban contenant u=0 » casserait
+   l'AUTOSUFFISANCE des morceaux (un reste déplacé seul laisserait un trou au
+   bout du trait). Repli si Reda refuse le bulbe au gate T3 : **2-3 points d'arc
+   de calotte par ruban, sur SON offset, à rayon décroissant** — autonome,
+   jamais la largeur du parent, strictement meilleur que l'amputation et que le
+   bulbe (piste garde, non faite). **À juger par Reda au gate T3, surligneur.**
+3. **Le coût, mesuré par la garde** (node, cette machine) : ×5 à ×10 le clip
+   longitudinal par trait à cheval (2,7 → 9,6 ms selon lasso/trait), ~85 % dans
+   la bissection. Deux gardes à poser en T3 : le plafond `PREVIEW_MAX` se teste
+   AVANT de payer le clip (aujourd'hui après) ; et l'optimisation « frontière
+   sans bissection via `segPolyCrossings` sur la ligne centrale » reste en
+   réserve si le pointerup gèle sur l'Air 8 Go.
+4. **n=1 (tap)** : `rubansDepuisSections` rend `[]` — le garde amont
+   `n < 2 → trait entier` (main.ts) doit survivre en T3, il n'y a AUCUN filet
+   dans T2.
+5. **Deux défauts A/B fermés avec assertions directes au banc** : le point de
+   frontière porte l'intervalle du côté où il EXISTE (jamais le repli « largeur
+   nulle » → pointe), et la bissection du DEHORS teste le COMPLÉMENT (sinon le
+   reste débordait à pleine largeur dans la sélection — visible au premier
+   déplacement). Ils se COMPENSAIENT dans la métrique de silhouette : leçon de
+   banc — une métrique d'union est aveugle à une paire de défauts symétriques ;
+   il faut aussi mesurer CHAQUE moitié (rayon de frontière, position de fin).
+
 ## Journal
 
 - **2026-08-02** — plan écrit, décision « a et b » de Reda, arbitrage
