@@ -215,6 +215,20 @@ champ à sa position d'arrivée (le « passe sous la gomme invisible » du premi
 signalement devient le comportement voulu — l'encre masquée est masquée par
 TOUTE gomme plus récente, qu'elle voyage ou qu'elle reste).
 
+## Arbitrage REPORTÉ (« pour une autre fois », Reda 2026-08-02)
+
+**« Un trait déplacé devrait-il passer DEVANT (déplacé = dernière modification
+= récent) ? »** Intuition de Reda, venue du modèle raster de Procreate (déposer
+écrase les pixels, donc le déposé finit devant). Avis rendu et accepté pour
+l'instant : cette règle entrerait en collision frontale avec « l'encre masquée
+reste masquée » — rajeunir un trait déplacé le ferait passer devant SES GOMMES,
+donc l'encre gommée réapparaîtrait au dépôt, en permanence (le spectre, mais
+voulu). L'ordre de création reste sacré (doctrine moteur-ordre, leçon n°56) ;
+le besoin explicite passe par **Arrange → Premier plan** (vague 6), le choix
+d'Illustrator/Figma. Si le besoin revient souvent sous ses doigts : raccourci ou
+préférence, jamais le défaut. À rejuger au gate global si le ressenti le
+réclame.
+
 ## MURS NOMMÉS, NON FRANCHIS
 
 ### 1. Le spectre DEMEURE sur l'encre translucide (surligneur)
