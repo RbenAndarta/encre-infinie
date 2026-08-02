@@ -58,50 +58,69 @@
 > implémenteur frais croit « ne pas piloter Chrome », le corriger d'entrée.
 > L'historique du fichier vit dans git.)
 
-## ⏭️ PROMPT DE REPRISE — GATE MANUEL EN COURS (à coller après le /clear du 2026-08-02, 2ᵉ version)
+## ⏭️ PROMPT DE REPRISE — GATE MANUEL + CHANTIER DÉCOUPE (à coller après le /clear du 2026-08-02 soir, 3ᵉ version)
 
-> Reprise du GATE MANUEL d'Encre Infinie. Tip `a4ae046` sur `vague10-theme`,
-> poussé sur GitHub PRIVÉ (`RbenAndarta/encre-infinie`) ; **`main` reste
-> INTACT** — rien ne merge sans mon « c'est bon ». Je teste à la main avec
-> **`docs/parcours-gate.md`** (4 205 l., 138 entrées : pour chaque outil OÙ /
-> ACTIVER / **DÉSACTIVER** / PERSISTE ? / QUOI JUGER / QUESTIONS / PIÈGE,
-> vérifiés dans `src/`). Il ouvre sur la carte de l'interface et sur
-> « Revenir à un canvas nu », puis un ordre de test en 12 étapes qui TRAVERSE
-> les vagues. Je signale les accrocs par capture ; tu corriges AU FIL DE L'EAU :
-> autopsie au chiffre d'abord (innocenter/accuser), banc de rendu réel, garde
-> adverse BLOQUANTE si `src/` est touché — **elle finit toujours en veille sans
-> transmettre, la relancer par message** —, un commit par correctif en
-> français, leçon au registre si vraie leçon.
+> Reprise du GATE MANUEL d'Encre Infinie + du CHANTIER DÉCOUPE TRANSVERSE.
+> Branche `vague10-theme`, **`main` INTACT** — rien ne merge sans mon
+> « c'est bon ». Support de test : `docs/parcours-gate.md` (138 entrées,
+> 12 étapes). Registre VIVANT des constats : **`docs/gate-manuel-constats.md`**
+> (17 constats + arbitrages + feux verts — le lire EN PREMIER).
 >
-> **Corrigés et validés** : Calques ouvert par défaut (leçon 89), cerne de la
-> pastille, icônes sidebar, Studio auto-refermé (leçon 90), et
-> **« Guides → Aucun » qui n'effaçait pas l'axe** — branche d'effacement MORTE
-> depuis la 8.1, feu vert de Reda (leçon 92).
+> **JOURNÉE DU 2026-08-02 — 7 constats fermés à MON ressenti** : l'arrondi ×3
+> (`ae2d476`), le spectre 4 modes (`7b5454a`), le drag masqué 3 gestes
+> (`8ce0ab1`). Leçons **94-95-96** au registre. Protocole CONFIRMÉ par moi :
+> garde adverse BLOQUANTE avant chaque commit (dix défauts attrapés ce jour-là).
 >
-> **DEUX ARBITRAGES M'ATTENDENT** (aucun ne bloque le parcours) : (1) l'axe du
-> guide garde 2 px à l'écran quel que soit le zoom, donc au dézoom profond il
-> pèse 4 211 % de l'encre — ne rien changer / l'estomper sous un seuil / le
-> faire maigrir avec le dessin (autopsie complète en fin de
-> `docs/tests-vague8.md`, leçon 91) ; (2) le bandeau « enregistrement
-> suspendu » crée 640×48 px de canevas indessinable pour la session.
+> **CHANTIER DÉCOUPE TRANSVERSE** (`docs/decoupe-transverse.md` — plan complet,
+> arbitrage D « le morceau reste un RUBAN », 8 tranches, murs chiffrés) :
+> - **T1 + T2 LIVRÉES** (`0663269`, `d3a7aac`) : `src/transverse.ts`,
+>   sections → rubans, oracle au banc, garde RAS deux fois.
+> - **Drag masqué LIVRÉ** (`8ce0ab1`) : porte unique `poserMeshDeTrait` (les
+>   5 constructeurs de `s.mesh`), bandes de gomme en drag = meshes
+>   depth-writers pré-champ, feu vert ressenti.
+> - **T3 ÉTAIT EN COURS chez un implémenteur au moment du /clear** : brancher
+>   le lasso sur la chaîne transverse. ⚠️ **Vérifier `git status` en arrivant**
+>   — un diff T3 partiel peut traîner dans l'arbre : le LIRE ; s'il est
+>   substantiel le reprendre, sinon `git checkout -- src/` et relancer un
+>   implementeur-canvas frais avec le brief re-dérivable du plan (§ T3 +
+>   décisions de garde : fast-path neutre bit-identique, détection candidats
+>   par rayon, PREVIEW_MAX AVANT le clip, garde n<2, matérialiser avant tout
+>   booléen, garde provisoire des lamelles).
+> - Après T3 (gate ressenti : oblique + demi-largeur + **l'HALTÈRE du
+>   surligneur à juger** — bulbes 22 px sur corps 11, repli consigné) :
+>   T4 (garde d'arc transverse) → T5 (jumeaux lame/ciseaux/booléens) → T6
+>   (hygiène strokeHitAt) → **T7 gomme destructive** (bande pendant le geste,
+>   matérialisation au relâché ; le symptôme tracé « déposer une sélection sur
+>   une zone gommée ne mord plus » = MON test).
 >
-> **APRÈS mon feu vert global : VAGUE 11 — durcissement**, plan et triage dans
-> `docs/vague11-durcissement.md` (82 constats Codex réduits à 8-10 causes
-> racines ; 11A les filets, 11B la machine à états des gestes). 11A-0 est déjà
-> livré. **Ne pas suivre les 82 comme une liste de courses.**
+> **ENSUITE, la file** : 3 petits correctifs (modal Simplifier qui ne se
+> referme pas, layout Préférences coupé, pipette qui reste armée) → chantiers
+> arbitrés (brosses : bibliothèque + création + Studio dans le bouton Brosse,
+> AVEC points d'arrêt stylet ; pipette → panneau couleur ; vol de caméra Van
+> Wijk-Nuij) → étapes du parcours NON testées : 2 (naviguer), 10 (ajustements),
+> 11 (exports), rotation + Ruler Snap de la 7.
+>
+> **Murs OUVERTS nommés** : spectre translucide de l'APERÇU (RenderTexture sans
+> depth) ; netCut translucide (= le même mur, arbitrages joints, à me poser à
+> T4/T5) ; backlog : mesh de masque unique par calque (aDepth par sommet),
+> depthMask sur l'encre en glissement (option 3 de la garde).
+>
+> Méthode inchangée : autopsie au chiffre d'abord, banc réel A/B au stash avec
+> CONTRE-PREUVE (un banc vert sans elle ne prouve rien — leçon 96 : le saboter
+> avant de le croire), garde adverse bloquante RELANCÉE par message (elle finit
+> toujours en veille muette), un commit FR par tranche, leçons au registre.
+> Fable orchestre et committe, `implementeur-canvas` (opus) code src/,
+> arbitrages d'architecture → `fable-arbitre`.
 >
 > Bancs : serveur 5173 (le mien), harnais Playwright dans le SCRATCHPAD de
-> session (`banc/lib.mjs` + scénarios) — **à recréer à chaque session** :
-> `npm i playwright-core` dans le scratchpad + Chromium déjà en cache
-> (`~/Library/Caches/ms-playwright/chromium-1228/chrome-mac-arm64/…`) pointé
-> par `executablePath`. Le verser au dépôt est le point 11A-4.
-> Leçons `docs/lecons-erreurs.md` (**93**) à relire avant tout chantier.
+> session — à recréer (`npm i playwright-core`) ; ⚠️ le cache ms-playwright a
+> DISPARU : `executablePath = /Applications/Google Chrome.app/Contents/MacOS/
+> Google Chrome`, headless. Le verser au dépôt reste le point 11A-4.
 >
-> **Hors code, en attente** : je cherche un NOM (ni « ink », ni « infini » —
-> écartés ; registre visé = Procreate/Illustrator, un mot qui se vend). Un
-> prompt pour faire sortir 500 noms par Codex est dans notre historique ;
-> quand j'aurai ma short-list, vérifier domaines et marques. Le dépôt
-> s'appelle `encre-infinie` en attendant (`gh repo rename`).
+> **Hors code, en attente** : le NOM (registre Procreate/Illustrator) ; les
+> 2 arbitrages anciens (axe du guide à 4 211 %, bandeau enregistrement
+> 640×48) ; l'arbitrage reporté « déplacé = devant ? » (consigné avec sa
+> contradiction) ; la passe d'icônes (44 glyphes) quand j'envoie ma liste.
 
 ## ⏭️ PROMPT DE MARATHON (à coller après le /clear)
 
