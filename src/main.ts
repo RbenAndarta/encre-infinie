@@ -34,6 +34,7 @@ import {
 import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
+import { pointInPoly, segPolyCrossings, segTs, transverseSelfTest } from './transverse'
 import {
   GRAIN_BORNES,
   grainCoutureSelfTest,
@@ -4318,23 +4319,12 @@ function marqueePoly(
  * version pair-impair en faisait une) — ce test balaie tous les candidats au
  * relâché du lasso, jusqu'à 20 000 traits.
  */
-function pointInPoly(px: number, py: number, poly: number[]): boolean {
-  let wn = 0
-  const n = poly.length / 2
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xj = poly[j * 2]!
-    const yj = poly[j * 2 + 1]!
-    const xi = poly[i * 2]!
-    const yi = poly[i * 2 + 1]!
-    // Arête j→i. Bande semi-ouverte en y (`<=` d'un côté, `>` de l'autre) :
-    // un sommet exactement à la hauteur `py` n'est compté qu'une seule fois.
-    // `isLeft` = produit vectoriel (j→i) × (j→P) : > 0 ⇔ P est à gauche.
-    if (yj <= py) {
-      if (yi > py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) > 0) wn++
-    } else if (yi <= py && (xi - xj) * (py - yj) - (px - xj) * (yi - yj) < 0) wn--
-  }
-  return wn !== 0
-}
+// DÉPLACÉE dans `src/transverse.ts` (T1, 2026-08-02) : la coupe TRANSVERSE a
+// besoin de la MÊME règle du « dedans » que la coupe longitudinale, et deux
+// implémentations — même identiques le jour où on les écrit — sont le motif
+// qui a produit le bug des embouts le matin même (leçon n°94). Le corps
+// n'a pas changé d'un caractère ; seul son lieu a changé.
+// (import en tête de fichier)
 
 /**
  * Preuve dans le code du passage pair-impair → non-nulle (`__encre.polyRule()`,
@@ -4447,53 +4437,14 @@ function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
   return out
 }
 
-/**
- * Tampon des paramètres de croisement, RÉUTILISÉ d'un segment à l'autre. Il
- * grandit jusqu'au pire segment jamais rencontré et ne rétrécit plus : c'est
- * une allocation par SESSION au lieu d'une par segment de polyligne, sur un
- * chemin qui tourne au relâché du lasso pour chaque trait à cheval (un lasso à
- * main levée fait ~300 sommets, un tracé quelques centaines de points).
- * Aucune ré-entrance : `clipBakedByPoly` consomme le tampon avant l'appel
- * suivant, et c'est son unique lecteur.
- */
-const segTs: number[] = []
-
-/** Paramètres t ∈ (0,1) le long du segment AB où il croise un bord du polygone,
- * TRIÉS, écrits dans `segTs` ; renvoie leur nombre. Bord semi-ouvert côté
- * polygone (u ∈ [0,1)) pour ne pas compter deux fois un croisement tombant sur
- * un sommet partagé. */
-function segPolyCrossings(ax: number, ay: number, bx: number, by: number, poly: number[]): number {
-  let n = 0
-  const rx = bx - ax
-  const ry = by - ay
-  const m = poly.length / 2
-  for (let i = 0, j = m - 1; i < m; j = i++) {
-    const cx = poly[j * 2]!
-    const cy = poly[j * 2 + 1]!
-    const sx = poly[i * 2]! - cx
-    const sy = poly[i * 2 + 1]! - cy
-    const denom = rx * sy - ry * sx
-    if (denom === 0) continue // parallèle
-    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
-    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
-    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) {
-      // INSERTION triée plutôt qu'un `sort` : un segment de tracé traverse le
-      // bord du lasso 0, 1 ou 2 fois dans l'immense majorité des cas, régime où
-      // l'insertion bat un tri générique — et surtout elle n'alloue ni tableau
-      // ni closure de comparaison. Le pire cas (un segment qui traverse un
-      // lasso très dentelé) reste O(k²) sur k croisements du MÊME segment, une
-      // poignée : la structure de coût est dominée par le balayage des arêtes
-      // au-dessus, en O(sommets du lasso), qui n'a pas bougé.
-      let k = n++
-      while (k > 0 && segTs[k - 1]! > t) {
-        segTs[k] = segTs[k - 1]!
-        k--
-      }
-      segTs[k] = t
-    }
-  }
-  return n
-}
+// DÉPLACÉS dans `src/transverse.ts` (T1, 2026-08-02) : `segTs` et
+// `segPolyCrossings`. La coupe TRANSVERSE avait besoin des mêmes croisements
+// segment/polygone et j'en avais écrit une copie — mesurée identique au bit par
+// la garde (0 différence sur 180 000 segments), MAIS portant un plafond de 64
+// croisements que celle-ci n'a jamais eu. Deux jumeaux dont un seul sature en
+// silence : la configuration exacte que la leçon n°94 décrit. Le corps ci-dessous
+// n'a pas changé d'un caractère ; seul son lieu a changé.
+// (import en tête de fichier)
 
 /** Un tronçon issu de la découpe. `capStart`/`capEnd` disent si l'extrémité
  * correspondante est une VRAIE extrémité du tracé d'origine (true) ou une
@@ -16464,6 +16415,11 @@ window.addEventListener('keyup', (e) => {
    * sur les polygones SIMPLES (non-régression du geste courant), et divergente
    * — dans le seul sens sûr — sur les lassos auto-intersectants. */
   polyRule: (cases?: number) => polyRuleSelfTest(cases),
+  /** DÉCOUPE TRANSVERSE, T1 (`docs/decoupe-transverse.md`) : la part de la
+   * LARGEUR d'un trait qu'un polygone prend, point par point. Aucun appelant
+   * encore — cette sonde EST son seul consommateur, et c'est voulu : la
+   * tranche est bit-identique par construction. */
+  transverse: () => transverseSelfTest(),
   /** Auto-test de la courbe de pression (tranche 4.4) : l'identité doit
    * court-circuiter la table (sortie === entrée AU BIT — une identité passée
    * par la LUT ne le fait PAS), et la table doit suivre la courbe qu'elle
