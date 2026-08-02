@@ -200,6 +200,21 @@ depth sans couleur, dans un conteneur pré-champ, suivi par transform — et les
 meshes de trait en drag reçoivent `uDepth` (le correctif du spectre appliqué au
 site jumeau `main.ts:8082`). Tranche dédiée, après T2.
 
+Repérage fait (2026-08-02, lecture seule) : `liveEraseMesh` (`main.ts:2492-2502`)
+porte déjà `depthTest = true` + `depthMask = true` et `attachLiveErase` le place
+à l'index 0 du root du calque (`layers.ts:604`, `:1180`, `:1262`) — rendu AVANT
+le champ, donc son depth masque tout ce qui suit. La tranche : (a) au
+`beginSelectionDrag`, les bandes `s.erase` (aujourd'hui : sorties du champ SANS
+mesh, `continue`) reçoivent un mesh à profondeur écrite dans un conteneur
+homologue de `liveErase`, UN PAR CALQUE (les gommes d'une sélection traversent
+les calques — `bandesSoeurs`) ; (b) les meshes de trait du drag reçoivent
+`uDepth` + `depthTest` ; (c) démontage sur TOUS les chemins de sortie du geste
+(pointerup, pointercancel, Échap, Suppr, ⌘Z — leçon n°49). Conséquence
+assumée, cohérente avec la demande : le trait déplacé subit AUSSI les gommes du
+champ à sa position d'arrivée (le « passe sous la gomme invisible » du premier
+signalement devient le comportement voulu — l'encre masquée est masquée par
+TOUTE gomme plus récente, qu'elle voyage ou qu'elle reste).
+
 ## MURS NOMMÉS, NON FRANCHIS
 
 ### 1. Le spectre DEMEURE sur l'encre translucide (surligneur)
