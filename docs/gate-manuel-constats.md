@@ -187,11 +187,18 @@ rendait un trait à **bout rond**, et refusait des paires pourtant contiguës.
 **Le transitoire du déplacement** (« le trait partiellement effacé réapparaît en
 plein pendant le déplacement puis la gomme posée dessus réapparaît ») : c'est le
 comportement documenté du drag — la bande de gomme sort du champ LE TEMPS DU
-GESTE (transitoire assumé, commentaire de `beginSelectionDrag`) et tout se
-remet en place au lâcher. Mesuré identique avant/après le correctif du spectre
-(3 522 px, 28 créneaux). **Reda s'en accommode** (« au déplacement tout est
-bon, je m'en accommode ») : aucun chantier ouvert. T7 (gomme destructive) fera
-disparaître la question avec la bande elle-même.
+GESTE (transitoire assumé, commentaire de `beginSelectionDrag`). Mesuré
+identique avant/après le correctif du spectre (3 522 px, 28 créneaux).
+
+**RENVERSÉ le jour même** : Reda a d'abord dit s'en accommoder, puis « Ah non
+je veux que l'encre masquée reste masquée pendant le déplacement ». **Chantier
+OUVERT** — le mécanisme existe déjà dans le moteur : `liveErase` (la gomme VIVE
+pendant le tracé) est rendu AVANT le champ, à l'index 0 du calque
+(`layers.ts:604`), et écrit sa profondeur pour tout ce qui suit. Les bandes de
+gomme en cours de DRAG doivent emprunter le même chemin : un mesh qui écrit le
+depth sans couleur, dans un conteneur pré-champ, suivi par transform — et les
+meshes de trait en drag reçoivent `uDepth` (le correctif du spectre appliqué au
+site jumeau `main.ts:8082`). Tranche dédiée, après T2.
 
 ## MURS NOMMÉS, NON FRANCHIS
 
