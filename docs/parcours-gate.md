@@ -78,8 +78,8 @@ plaisir immédiat**. Tout le reste attend.
 - Studio → Effilage (fuseaux d'extrémité)
 - Studio → Forme (embout rond / rectangulaire)
 - Brush Studio — ouvrir, fermer, bloc d'essai
-- Bibliothèque → Mémoire (4 emplacements par brosse)
-- Bibliothèque → Brosse → Réinitialiser
+- Popover Brosses → Mémoire (4 emplacements par brosse)
+- Popover Brosses → Brosse → Réinitialiser
 
 ### Étape 2 — Naviguer
 
@@ -727,7 +727,7 @@ L'ordre de TEST, lui, est celui du préambule — il traverse ces sections.
   l'essai ment, tout le Studio ment. À juger aussi : les trois colonnes
   tiennent-elles sur l'écran du MacBook Air, et le bloc est-il assez grand pour un
   vrai geste ?
-- **QUESTIONS** : arbitrage n°4 — le popover-bibliothèque garde ses propres
+- **QUESTIONS** : arbitrage n°4 — le popover Brosses garde ses propres
   curseurs Taille/Opacité/Lissage : deux endroits pour régler la même chose.
   Faut-il que le popover perde ses curseurs au profit du seul Studio ?
 - **PIÈGE** : quatre divergences **assumées** du bloc d'essai, à ne PAS prendre
@@ -1029,7 +1029,13 @@ L'ordre de TEST, lui, est celui du préambule — il traverse ces sections.
 
 ---
 
-### Bibliothèque → Mémoire (4 emplacements par brosse) — 4.9
+### Popover Brosses → Mémoire (4 emplacements par brosse) — 4.9
+
+> ⚠️ **Ce popover ne s'appelle « Bibliothèque » nulle part dans l'interface** —
+> le mot était une commodité de rédaction et il envoyait chercher un panneau qui
+> n'existe pas (`tools.ts:1275`). Corrigé le 2026-08-02. Une vraie bibliothèque
+> de brosses, elle, est un **chantier ouvert** : cf. `docs/gate-manuel-constats.md`
+> § C.
 
 - **OÙ** : barre haute → **Brosses** → dans le popover, rangée **« Mémoire »**
   avec quatre boutons.
@@ -1048,7 +1054,7 @@ L'ordre de TEST, lui, est celui du préambule — il traverse ces sections.
   Et : un trait **déjà posé** ne doit pas broncher quand tu rappelles un
   emplacement très différent, ni tout de suite, ni après un zoom avant/arrière.
 - **QUESTIONS** : arbitrage n°12 — « retaper = oublier » sans ⌘Z te surprend-il ?
-  Le bouton Reset est-il au bon endroit (dans la bibliothèque) ? **Faut-il pouvoir
+  Le bouton Reset est-il au bon endroit (dans ce popover) ? **Faut-il pouvoir
   nommer les emplacements** (la source ne nomme pas ses repères ; l'infobulle
   décrit le contenu à la place) ?
 - **PIÈGE** : sous le **lasso**, les quatre boutons sont grisés (pas de brosse), et
@@ -1059,7 +1065,7 @@ L'ordre de TEST, lui, est celui du préambule — il traverse ces sections.
 
 ---
 
-### Bibliothèque → Brosse → Réinitialiser — 4.9
+### Popover Brosses → Brosse → Réinitialiser — 4.9
 
 - **OÙ** : barre haute → **Brosses** → rangée **« Brosse »**, bouton
   **« Réinitialiser »**, juste sous la rangée Mémoire.
