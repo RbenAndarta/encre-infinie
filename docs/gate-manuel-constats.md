@@ -31,8 +31,9 @@ la 7 : rotation du canevas, Ruler Snap.
 | N° | Famille | Constat | État |
 |---|---|---|---|
 | 1 | Intégrité | **Le spectre** — un trait effacé à la gomme RÉAPPARAÎT quand le lasso passe dessus. L'encre est partie de l'écran, le trait reste sélectionnable. | à autopsier |
-| 2 | Géométrie | Un trait **sectionné perd sa forme et devient arrondi** (signalé deux fois : « toujours ce problème ») | à autopsier |
-| 3 | Géométrie | Les **extrémités se déforment** quand on re-sélectionne un morceau déjà déplacé | à autopsier |
+| 2 | Géométrie | Un trait **sectionné perd sa forme et devient arrondi** (signalé deux fois : « toujours ce problème ») | ✅ **CORRIGÉ** `ae2d476` |
+| 3 | Géométrie | Les **extrémités se déforment** quand on re-sélectionne un morceau déjà déplacé | ✅ **CORRIGÉ** `ae2d476` (même cause) |
+| 3bis | Géométrie | *(trouvé par la garde, jamais testé par Reda)* Les **booléens** de sélection (⇧-lasso Ajouter, ⌥-lasso Retirer, Intersecter, Inverser) rendaient eux aussi l'embout rond — et l'écrivaient dans le document **persisté** | ✅ **CORRIGÉ** `ae2d476` |
 | 4 | Sélection | Le **lasso ne suit pas le tracé** dessiné | à autopsier |
 | 5 | Sélection | **Rectangle et Ellipse** ne produisent pas de rectangle / d'ellipse stricts (« Traits droits !!? ») | à autopsier |
 | 6 | Sélection | La **sélection automatique est incompréhensible** | à cadrer |
@@ -147,6 +148,39 @@ franchement absentes — frustrant, mais ça ne trompe personne.
    (n°12).
 
 ---
+
+## Mesures versées au dossier de gate
+
+### Le garde d'arc devient plus sévère (effet de bord du correctif `ae2d476`)
+
+Le garde d'arc dérive son seuil des drapeaux `capStart`/`capEnd`. Avant le
+correctif, un morceau recoupé se déclarait « vraie extrémité » et recevait le
+seuil **nul** réservé aux fuseaux — il était donc inerte là où sa propre
+doctrine (`main.ts` §2bis) dit qu'il doit mordre.
+
+Chiffré sur les **4 presets réels** plutôt qu'estimé (garde adverse, primitive
+`bakeRadius` réelle, tracé de 1 000 px, coupe antérieure balayée au quart de px) :
+
+| brosse | décision changée | amplitude max hors fuseau | dans le fuseau |
+|---|---|---|---|
+| Stylo (pen) | **1,00 %** des positions | 0,402 px d'arc | **0,818 px** |
+| Pinceau (paint) | **2,99 %** | 0,904 px | **2,020 px** |
+| Technique (tech, sans effilage) | **0,00 %** | 0,016 px | — |
+| Surligneur (high, sans effilage) | **0,00 %** | 0,002 px | — |
+
+> Le garde devient strictement plus sévère, d'un montant borné par la **chute de
+> rayon sur le tronçon**. Seule une recoupe **à l'intérieur d'un fuseau** peut
+> changer de verdict ; aucun trait entier n'est concerné.
+
+Confirmé au navigateur : 12 coupes rapprochées autour d'une coupe antérieure,
+A/B au stash **identique au trait près** (1 refus, 11 traits tranchés, 22
+morceaux, 14 traits vivants — dans les deux cas).
+
+### Bénéfice non demandé : couper puis recoller redevient neutre
+
+`⌘J` exige les deux embouts exactement `false`. Avant le correctif, recouper un
+morceau lui posait un `capEnd: true` menteur : l'aller-retour couper → recoller
+rendait un trait à **bout rond**, et refusait des paires pourtant contiguës.
 
 ## Défaut du parcours de gate lui-même
 
