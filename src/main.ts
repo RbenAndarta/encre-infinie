@@ -52,6 +52,7 @@ import {
   grainMeshEncre,
   grainMeshRepereEchelle,
   grainMeshRepereMatrice,
+  grainMeshSansCouleur,
   grainMeshShader,
   prechaufferGrain,
   setGrainFrame,
@@ -1126,6 +1127,19 @@ function meshFromGeo(
    * grain — le pipe Mesh par défaut de Pixi n'écrit aucune profondeur.
    */
   depth: number | null = null,
+  /**
+   * MESH DE MASQUE : aucune couleur rendue, la profondeur GRAVÉE. Les deux vont
+   * ensemble et ne se séparent pas — un mesh qui ne peint rien n'existe que
+   * pour sa profondeur, et un mesh qui grave la profondeur des autres ne doit
+   * rien peindre.
+   *
+   * Seule la bande de GOMME PIXEL en cours de déplacement le demande : au champ
+   * elle est cuite en couleur nulle et grave son ordre (`ERASE_Z`,
+   * `chunkfield.ts`) ; sortie du champ le temps du geste, elle doit faire
+   * EXACTEMENT la même chose, sans quoi l'encre qu'elle masque réapparaît
+   * pendant qu'on la déplace.
+   */
+  masque = false,
 ): MeshSimple {
   const grain = s === null ? 0 : (s.brush.grain ?? 0)
   const mesh = new MeshSimple({
@@ -1148,20 +1162,90 @@ function meshFromGeo(
     const sh = grainMeshShader()
     if (s !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, s.originX, s.originY)
     if (depth !== null) grainMeshDepth(sh, depth)
+    if (masque) grainMeshSansCouleur(sh)
     poserMeshShader(mesh, sh)
   }
   if (depth !== null) {
-    // TEST sans ÉCRITURE : l'aperçu doit être CACHÉ par ce que le champ a déjà
-    // posé devant lui (la gomme, un trait plus récent), mais il ne doit rien
-    // graver — il est transitoire, et son parent réintégrera le champ au
-    // relâché. Écrire polluerait le buffer d'un état qui n'existe plus après.
+    // TEST sans ÉCRITURE pour l'ENCRE : l'aperçu (et le trait qu'on déplace)
+    // doit être CACHÉ par ce que le champ a déjà posé devant lui (la gomme, un
+    // trait plus récent), mais il ne doit rien graver — il est transitoire, et
+    // son parent réintégrera le champ au relâché. Écrire polluerait le buffer
+    // d'un état qui n'existe plus après.
+    //
+    // Un mesh de MASQUE, lui, GRAVE : c'est son unique raison d'être, et c'est
+    // ce que fait déjà l'aperçu de gomme vive (`liveEraseMesh`).
     mesh.state.depthTest = true
-    mesh.state.depthMask = false
+    mesh.state.depthMask = masque
   }
   appliquerEncreMesh(mesh, color, grain)
   mesh.autoUpdate = false
   mesh.zIndex = zIndex
   return mesh
+}
+
+/**
+ * LA PORTE UNIQUE du mesh individuel d'un trait — profondeur, masque, hôte,
+ * opacité, placement. Elle POSE `s.mesh` et le place ; elle ne détruit rien
+ * (chaque appelant a ses propres conditions pour libérer l'ancien).
+ *
+ * Elle existe parce que les constructeurs de `s.mesh` sont CINQ et pas deux :
+ * `mountStroke`, les deux branches de `beginSelectionDrag`, `setStrokeGeometry`
+ * et `retessVisible`. Chacun rebâtissait le mesh avec ses propres décisions, et
+ * la profondeur du glissement (« l'encre masquée reste masquée ») n'avait été
+ * posée que dans les trois premiers : une dérive de zoom de ×1,35 pendant une
+ * transformation, ou un Simplifier au milieu d'une salve de flèches, suffisait
+ * à la désarmer — sans erreur, sans symptôme partiel. C'est la leçon n°66
+ * rendue STRUCTURELLE : il n'y a plus de liste de jumeaux à tenir à jour, il y
+ * a une fonction.
+ *
+ * Les trois décisions qu'elle centralise, et leur pourquoi :
+ *
+ * 1. PROFONDEUR — `depthFor(order)` dès que le trait GLISSE, `null` sinon
+ *    (« devant tout », le comportement historique du verrou d'épaisseur et du
+ *    legacy). Un trait qui glisse a quitté le champ de chunks, donc le depth
+ *    buffer où les gommes pixel creusent leur trou ; sans elle, il revient
+ *    entier le temps du geste.
+ * 2. MASQUE — une bande de gomme qui glisse ne peint RIEN et GRAVE sa
+ *    profondeur : elle emporte son trou. Son `alpha` est forcé à 1 et ce n'est
+ *    pas cosmétique — un mesh à `alpha = 0` est SAUTÉ par Pixi (`MeshPipe`
+ *    sort sur `isRenderable`, qui exige `groupAlpha > 0`), donc une gomme
+ *    réglée à 0 % d'opacité perdrait sa profondeur avec sa couleur. Le champ
+ *    ignore déjà l'alpha d'une bande (`chunkfield` cuit 0), on fait pareil.
+ * 3. OPACITÉ — un mesh de GLISSEMENT porte son opacité en direct
+ *    (`mesh.alpha`), les autres passent par l'AlphaFilter. C'est un ARBITRAGE
+ *    (décision de la boucle, 2026-08-02) : un filtre rend son sujet dans une
+ *    RenderTexture SANS tampon de profondeur, où le depth test réussit
+ *    toujours — le trou d'un surligneur gommé serait donc perdu pendant tout
+ *    le geste. En direct, il est conservé, au prix d'un léger
+ *    auto-assombrissement aux auto-croisements du trait (leçon n°60) PENDANT
+ *    le geste seulement : au lâcher, le champ reprend et déduplique.
+ *    ⚠️ ASYMÉTRIE VOULUE avec l'APERÇU DE DÉCOUPE (`buildPreviewHost`), qui
+ *    GARDE son filtre : ses tronçons se chevauchent généreusement aux coupes,
+ *    donc un alpha par tronçon y raviverait la n°60 en PERMANENCE, tout le
+ *    temps d'une sélection. Le spectre translucide de l'aperçu reste le mur
+ *    nommé du dossier de gate, inchangé.
+ *
+ * Pas de paramètre de couleur : les cinq sites veulent la même expression
+ * (`selTint ?? color`) — une bande de gomme n'est jamais teintée, donc son
+ * `selTint` est toujours nul et l'expression rend son `color`. Un paramètre
+ * serait exactement la divergence que cette porte supprime.
+ */
+function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
+  const masque = s.dragging && s.erase
+  s.mesh = meshFromGeo(
+    geo,
+    s.selTint ?? s.color,
+    s.order,
+    s,
+    s.dragging ? Chunk.depthFor(s.order) : null,
+    masque,
+  )
+  if (masque) s.mesh.alpha = 1
+  else if (s.dragging) s.mesh.alpha = s.alpha
+  else if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
+  s.tessAtZoom = camera.zoom
+  ;(masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
+  layoutStroke(s)
 }
 
 /**
@@ -1920,11 +2004,12 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
     }
     return
   }
-  s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
-  if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-  s.tessAtZoom = camera.zoom
-  stack.meshHostFor(s.layerId).addChild(s.mesh)
-  layoutStroke(s)
+  // Un trait arrive ici en GLISSEMENT quand la découpe a été matérialisée au
+  // début du geste : le morceau intérieur naît `dragging` et prend son mesh
+  // ICI, jamais dans la boucle de `beginSelectionDrag` (qui le saute). C'est
+  // le lasso à cheval — le geste même que Reda a signalé —, et la porte lui
+  // donne la profondeur du glissement sans que ce site ait à le savoir.
+  poserMeshDeTrait(s, geo)
 }
 
 function unmountStroke(s: StrokeRec): void {
@@ -8030,12 +8115,37 @@ function beginSelectionDrag(): void {
   const coarse = selected.size > 64
   for (const s of selected) {
     if (s.dragging || s.thicknessLocked) continue // verrouillé = déjà un mesh
-    // GOMME PIXEL : pas de mesh de drag — la bande est invisible par nature
-    // et son effet passe par le depth buffer du champ, qu'un mesh individuel
-    // n'a pas. On la sort du champ (son trou disparaît LE TEMPS DU GESTE,
-    // transitoire assumé comme l'aperçu d'encre) et elle re-rentre au lâcher
-    // à sa nouvelle position via le chemin normal d'endSelectionDrag.
+    /**
+     * GOMME PIXEL : un mesh de MASQUE, qui emporte le trou avec la bande.
+     *
+     * « Je veux que l'encre masquée reste masquée pendant le déplacement »
+     * (Reda, gate manuel du 2026-08-02) — avant cette tranche, la bande sortait
+     * du champ SANS rien, donc sans son trou : toute l'encre qu'elle masquait
+     * réapparaissait le temps du geste.
+     *
+     * Le mesh ne peint rien (`masque`) et grave `depthFor(order)` dans un
+     * conteneur rendu AVANT le champ du calque : c'est le chemin EXACT de
+     * l'aperçu de gomme vive (`liveEraseMesh`, index 0 du root), et c'est aussi
+     * ce que la bande fait une fois cuite (couleur nulle à `ERASE_Z`). Sa
+     * profondeur étant celle de son `order`, elle n'entame que les traits plus
+     * anciens qu'elle — jamais ceux posés après.
+     */
     if (s.erase) {
+      if (!s.mesh) {
+        const opts = tessOptionsFor(s)
+        const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+        // Géométrie inexploitable : on retombe sur le comportement d'avant la
+        // tranche (bande sortie du champ, sans mesh) plutôt que de la laisser
+        // au champ à son ANCIENNE position pendant que l'encre s'en va.
+        if (geo.indexCount > 0) {
+          // Le drapeau AVANT la porte : c'est lui, et lui seul, qui lui dit de
+          // faire un masque (couleur éteinte, profondeur gravée, conteneur
+          // pré-champ). Aucune décision de rendu ne se prend ici.
+          s.dragging = true
+          poserMeshDeTrait(s, geo)
+          mounted.push(s)
+        }
+      }
       s.epoch = epoch
       s.dragging = true
       stack.fieldFor(s.layerId).remove(s.id)
@@ -8048,11 +8158,13 @@ function beginSelectionDrag(): void {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
       if (geo.indexCount === 0) continue
-      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
-      if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-      s.tessAtZoom = camera.zoom
-      stack.meshHostFor(s.layerId).addChild(s.mesh)
-      layoutStroke(s)
+      // Le trait déplacé sort du champ, donc du depth buffer où les gommes
+      // creusent leur trou : sans profondeur il réapparaissait ENTIER le temps
+      // du geste. La porte la lui donne parce que `dragging` est posé AVANT
+      // elle — après le `continue` ci-dessus, donc un trait sans géométrie
+      // exploitable reste au champ exactement comme avant.
+      s.dragging = true
+      poserMeshDeTrait(s, geo)
       mounted.push(s)
     }
     s.epoch = epoch
@@ -8653,19 +8765,18 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
   }
   if (s.mesh) {
-    // trait verrouillé / legacy : reconstruire le mesh depuis les points neufs
+    // trait verrouillé / legacy / EN GLISSEMENT : reconstruire le mesh depuis
+    // les points neufs. Le cas du glissement n'est pas théorique — une salve de
+    // flèches laisse ses traits hors du champ, et `materializeSelection` ne la
+    // referme pas : un bouton de la barre (Simplifier) passe donc ici avec
+    // `dragging` levé. Bâti à la main, ce mesh-là redevenait une bande de gomme
+    // NOIRE et OPAQUE dans le conteneur des meshes ; la porte le sait.
     s.mesh.removeFromParent()
     detruireMeshGrain(s.mesh)
     s.mesh = null
     if (!s.deleted) {
       const geo = tessellateStroke(s.points, tessOptionsFor(s))
-      if (geo.indexCount > 0) {
-        s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
-        if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-        stack.meshHostFor(s.layerId).addChild(s.mesh)
-        s.tessAtZoom = camera.zoom
-        layoutStroke(s)
-      }
+      if (geo.indexCount > 0) poserMeshDeTrait(s, geo)
     }
   } else if (inField && !s.deleted) {
     const opts = tessOptionsFor(s)
@@ -11511,11 +11622,13 @@ function retessVisible(): void {
     if (geo.indexCount > 0) {
       s.mesh.removeFromParent()
       detruireMeshGrain(s.mesh)
-      s.mesh = meshFromGeo(geo, s.selTint ?? s.color, s.order, s)
-      if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
-      stack.meshHostFor(s.layerId).addChild(s.mesh)
-      layoutStroke(s)
-      s.tessAtZoom = camera.zoom
+      // Par la PORTE : ce site voit aussi les traits EN GLISSEMENT (une molette
+      // pendant une transformation ou une salve de flèches n'est bloquée par
+      // rien — `isDrawing` ne couvre ni l'une ni l'autre), et il les rebâtissait
+      // sans profondeur : le correctif se désarmait tout seul dès ×1,35 de
+      // dérive. Les bandes de gomme y reviennent aussi, et gardent donc leur
+      // LOD pendant le geste au lieu de rester figées à la finesse du posé.
+      poserMeshDeTrait(s, geo)
     }
     budget--
   }

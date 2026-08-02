@@ -305,16 +305,26 @@ export type RejeuMemo = Array<{
   /** Le champ DE TRAVAIL, mis de côté intact le temps du rejeu. */
   champ: ChunkField
   meshesVisible: boolean
+  /** Même raison que `meshesVisible`, pour les masques de gomme en cours de
+   * déplacement : une bande laissée là creuserait un trou anachronique dès la
+   * première image de la vidéo. */
+  dragEraseVisible: boolean
 }>
 
 interface LayerScene {
   rec: LayerRec
-  /** [chunks.layer, meshes, (liveMesh si actif)] — rendu direct ou en RT. */
+  /** [(gommes en déplacement), chunks.layer, meshes, (liveMesh si actif)] —
+   * rendu direct ou en RT. */
   root: Container
   chunks: ChunkField
   /** Meshes individuels (verrouillés + legacy), zIndex = `order` (moteur-ordre :
    * l'empilement est DÉCOUPLÉ de l'id — un morceau découpé a un id neuf). */
   meshes: Container
+  /** Bandes de GOMME PIXEL en cours de déplacement — rendues AVANT le champ,
+   * comme l'aperçu de gomme vive : elles n'écrivent qu'une profondeur, et tout
+   * ce qui suit est rejeté là où elles passent. `null` tant qu'aucune gomme de
+   * ce calque n'a été déplacée (alloué à la demande). */
+  dragErase: Container | null
 }
 
 export class LayerStack {
@@ -1194,6 +1204,36 @@ export class LayerStack {
   }
 
   /**
+   * Le conteneur des bandes de GOMME PIXEL en cours de déplacement, pour CE
+   * calque — rendu AVANT son champ de chunks, donc sa profondeur masque tout ce
+   * qui suit dans le même render target.
+   *
+   * Un conteneur PAR CALQUE, et pas un seul partagé : le depth buffer est remis
+   * à neuf à chaque calque (`compose` rend chaque root avec `clear`), donc une
+   * bande ne peut masquer que l'encre de SON calque — et une sélection déplacée
+   * traverse les calques (`bandesSoeurs`).
+   *
+   * JAMAIS le conteneur de `attachLiveErase` : celui-là appartient au ruban de
+   * gomme VIF, il suit le calque ACTIF et son mesh est unique pour la session.
+   *
+   * Alloué à la demande : un document où l'on n'a jamais déplacé de gomme a la
+   * scène EXACTE d'avant cette tranche, sans un enfant de plus à parcourir.
+   */
+  dragEraseHostFor(layerId: number): Container {
+    const sc = this.byId.get(layerId) ?? this.scenes[0]!
+    if (sc.dragErase === null) {
+      sc.dragErase = new Container()
+      // index 0 : avant le champ, quoi qu'il arrive ensuite au reste du root
+      // (`setActive` réinsère le ruban de gomme vif en 0 — deux écrivains de
+      // profondeur voisins, dont l'ordre relatif est sans effet : le depth test
+      // garde le MINIMUM, donc la gomme la plus récente gagne dans les deux
+      // sens).
+      sc.root.addChildAt(sc.dragErase, 0)
+    }
+    return sc.dragErase
+  }
+
+  /**
    * REJEU VIDÉO (vague 10, T8) — chaque calque troque son champ de chunks
    * contre un champ VIDE, et rend le mémo qui les remet.
    *
@@ -1213,12 +1253,19 @@ export class LayerStack {
    * en attente) sont éteints le temps du rejeu : ils ne vivent pas dans un champ
    * et se montreraient donc d'emblée, entiers, dès la première image. Leur
    * absence est une divergence NOMMÉE dans le panneau, pas un oubli.
+   *
+   * Les MASQUES de gomme en cours de déplacement s'éteignent pour la raison
+   * SYMÉTRIQUE : eux ne montreraient rien, ils CREUSERAIENT — un trou
+   * anachronique dès l'image 1, à une position que le rejeu n'a pas encore
+   * atteinte. La fenêtre existe : une salve de flèches n'est pas dans
+   * `gestureActive`, donc rien n'empêche d'ouvrir le rejeu pendant qu'elle vit.
    */
   rejeuDebut(): RejeuMemo {
     const memo: RejeuMemo = this.scenes.map((sc) => ({
       sc,
       champ: sc.chunks,
       meshesVisible: sc.meshes.visible,
+      dragEraseVisible: sc.dragErase?.visible ?? true,
     }))
     for (const e of memo) {
       const neuf = new ChunkField(this.strokes, this.tessellate)
@@ -1227,6 +1274,7 @@ export class LayerStack {
       e.sc.root.addChildAt(neuf.layer, i)
       e.sc.chunks = neuf
       e.sc.meshes.visible = false
+      if (e.sc.dragErase) e.sc.dragErase.visible = false
     }
     return memo
   }
@@ -1243,6 +1291,10 @@ export class LayerStack {
       e.sc.root.addChildAt(e.champ.layer, i)
       e.sc.chunks = e.champ
       e.sc.meshes.visible = e.meshesVisible
+      // `dragErase` a pu naître PENDANT le rejeu (un déplacement de gomme lancé
+      // depuis la fenêtre de rejeu) : on ne restaure que ce qu'on a éteint, et
+      // la valeur mémorisée d'un conteneur alors inexistant est `true`.
+      if (e.sc.dragErase) e.sc.dragErase.visible = e.dragEraseVisible
     }
   }
 
@@ -2073,7 +2125,7 @@ export class LayerStack {
     meshes.sortableChildren = true
     root.addChild(chunks.layer, meshes)
     root.visible = rec.visible
-    return { rec, root, chunks, meshes }
+    return { rec, root, chunks, meshes, dragErase: null }
   }
 
   /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les

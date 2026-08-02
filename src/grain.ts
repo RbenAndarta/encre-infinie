@@ -378,6 +378,22 @@ const MESH_VERTEX_SRC = /* glsl */ `#version 300 es
   // Le depth buffer étant PARTAGÉ entre le champ et les meshes d'un calque
   // (layers.ts), écrire cette profondeur suffit à lui rendre son trou.
   uniform float uDepth;
+  // MASQUE : 0 = ce mesh ne rend AUCUNE couleur, il ne pose que sa profondeur.
+  // C'est la bande de GOMME PIXEL pendant qu'on la DÉPLACE : le champ, lui,
+  // obtient le même résultat en cuisant une couleur de sommet nulle (aColor = 0
+  // pour une bande, chunks.ts) — ce qu'un mesh individuel ne peut pas faire, sa
+  // couleur venant d'un uniforme.
+  //
+  // Pourquoi pas simplement alpha 0 sur le mesh : Pixi SAUTE le mesh entier
+  // (MeshPipe.execute sort sur isRenderable, qui exige groupAlpha superieur a
+  // zero — lu au source, pas suppose), donc ni couleur NI profondeur. Le seul
+  // endroit qui peut annuler la couleur en gardant le fragment est ici.
+  //
+  // Le neutre est un COURT-CIRCUIT et pas un facteur a 1 (leçon n°76) : a 1 la
+  // ligne executee est EXACTEMENT celle d'avant, sans une multiplication de
+  // plus, donc rien a prouver au bit pour les 100 % des meshes qui rendent leur
+  // couleur.
+  uniform float uMasque;
 
   out vec4 vColor;
   // highp DES DEUX CÔTÉS (le fragment est en mediump) : une coordonnée monde
@@ -388,7 +404,7 @@ const MESH_VERTEX_SRC = /* glsl */ `#version 300 es
   void main() {
     mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
     gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, uDepth, 1.0);
-    vColor = uColor * uWorldColorAlpha;
+    vColor = uMasque > 0.5 ? uColor * uWorldColorAlpha : vec4(0.0);
     vMonde = (uVersMonde * vec3(aPosition, 1.0)).xy * uGrainEchelle;
   }
 `
@@ -498,6 +514,8 @@ export function grainMeshShader(): Shader {
         uEncre: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
         /** Cf. le vertex : 0 = « devant tout », la valeur historique. */
         uDepth: { value: 0, type: 'f32' },
+        /** Cf. le vertex : 1 = ce mesh rend sa couleur, la valeur historique. */
+        uMasque: { value: 1, type: 'f32' },
       },
       uGrainTex: tex.source,
       uGrainTexSampler: tex.source.style,
@@ -511,12 +529,14 @@ function uniformesMesh(sh: Shader): {
   uGrain: number
   uEncre: Float32Array
   uDepth: number
+  uMasque: number
 } {
   return (sh.resources.grainMesh as UniformGroup).uniforms as {
     uVersMonde: Float32Array
     uGrain: number
     uEncre: Float32Array
     uDepth: number
+    uMasque: number
   }
 }
 
@@ -529,6 +549,19 @@ function uniformesMesh(sh: Shader): {
  */
 export function grainMeshDepth(sh: Shader, d: number): void {
   uniformesMesh(sh).uDepth = d
+}
+
+/**
+ * Ce mesh ne rendra AUCUNE couleur — seulement sa profondeur.
+ *
+ * Le seul appelant est la bande de GOMME PIXEL en cours de déplacement : elle
+ * doit emporter son trou avec elle, or le trou est une PROFONDEUR (l'encre
+ * reste intacte dessous) et rien de plus. Cuite au champ, la même bande porte
+ * une couleur de sommet nulle ; sortie du champ le temps du geste, elle n'a
+ * plus que cet uniforme pour dire la même chose.
+ */
+export function grainMeshSansCouleur(sh: Shader): void {
+  uniformesMesh(sh).uMasque = 0
 }
 
 /**
