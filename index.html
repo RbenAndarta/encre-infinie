@@ -1668,6 +1668,70 @@
         opacity: 1;
         transform: translateX(-50%) translateY(0);
       }
+      /* ENREGISTREMENT SUSPENDU (vague 11, ID-02). Même couloir que `#toast`,
+         sous la barre haute — et quand il est là, le toast descend d'un cran
+         (règle ci-dessous) : deux messages empilés au même endroit, c'est un
+         seul message lisible et un autre perdu. `--alerte` et pas `--danger` :
+         rien n'est détruit, une promesse est tombée. */
+      #sans-sauvegarde {
+        position: fixed;
+        top: 56px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        max-width: min(92vw, 640px);
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--alerte-bord);
+        border-left: 3px solid var(--alerte);
+        border-radius: 8px;
+        padding: 9px 14px;
+        font: 0.75rem -apple-system, sans-serif;
+        /* `--flou` comme les deux AUTRES surfaces permanentes (`#rejeu-bandeau`,
+           `#galerie`) : `--charbon` est TRANSLUCIDE, donc sans lui le contraste
+           du texte dépend de l'encre qui se trouve dessous. `#toast` s'en passe,
+           mais il dure 2,4 s — celui-ci dure la session. */
+        backdrop-filter: var(--flou);
+        /* AU-DESSUS DE TOUT, et c'est délibéré. Le couloir haut est déjà occupé
+           par `#rejeu-bandeau` (z-71, MÊME `top`, MÊME centrage — au pixel) et
+           traversé par `#galerie` (z-60, mais plus loin dans le DOM, donc
+           gagnante à égalité). À z-60 ce bandeau était invisible pendant un
+           rejeu vidéo ET derrière la Galerie — c'est-à-dire précisément à
+           l'instant où sa seconde cause se déclenche, l'échec de bascule de
+           document. Une alerte de perte de données prime sur un export vidéo. */
+        z-index: 72;
+      }
+      #sans-sauvegarde[hidden] {
+        display: none;
+      }
+      /* UN OCCUPANT PAR VOIE. Le bandeau prend la voie haute ; ce qui la
+         partageait descend d'un cran tant qu'il est là. Sans ces deux règles,
+         trois éléments se superposent au pixel près à `top: 56px`. */
+      body.sans-sauvegarde #rejeu-bandeau {
+        top: 104px;
+      }
+      #sans-sauvegarde button {
+        flex: none;
+        padding: 5px 10px;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: 6px;
+        font: inherit;
+        font-size: 0.6875rem;
+        cursor: pointer;
+      }
+      #sans-sauvegarde button:hover {
+        background: var(--surface-survol);
+      }
+      #sans-sauvegarde #sans-sauvegarde-export {
+        border-color: var(--alerte-bord);
+      }
+      body.sans-sauvegarde #toast {
+        top: 104px;
+      }
       /* Loupe de pipette (vague 5, T10) — cercle scindé : moitié HAUTE = la
          couleur visée, moitié BASSE = la couleur courante. Le scindé est ce qui
          rend la pipette lisible : sans lui, on ne saurait pas si la couleur
@@ -3566,7 +3630,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #rejeu-voile, #rejeu-bandeau) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -4615,6 +4679,23 @@
          message d'encre ne doit pas couper la lecture en cours ; `atomic` pour
          que le message soit lu ENTIER et non par le fragment qui a changé. -->
     <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    <!-- ENREGISTREMENT SUSPENDU (vague 11, ID-02) — le seul état GLOBAL du
+         projet qui pouvait vivre sans indicateur. Quand IndexedDB refuse au
+         démarrage ou qu'une bascule de document échoue des DEUX côtés, le code
+         posait `persist.enabled = false` et laissait le canevas parfaitement
+         utilisable : on dessine une heure et on perd tout au rechargement, avec
+         pour seul signe un bouton Galerie grisé.
+
+         `assertive` et non `polite`, contrairement à `#toast` juste au-dessus :
+         ce n'est pas un message d'encre, c'est la promesse de sauvegarde qui
+         tombe — ça DOIT couper la lecture en cours. Et il ne se ferme pas :
+         la règle UX exige un indicateur ET une sortie, la sortie est ici de
+         recharger, pas de masquer le symptôme. -->
+    <div id="sans-sauvegarde" role="alert" aria-live="assertive" hidden>
+      <span id="sans-sauvegarde-texte"></span>
+      <button id="sans-sauvegarde-export" type="button">Exporter maintenant</button>
+      <button id="sans-sauvegarde-recharger" type="button">Recharger</button>
+    </div>
     <!-- REJEU VIDÉO (vague 10, T8) : le mode MODAL. Le voile GÈLE l'entrée (il
          intercepte les gestes sans rien cacher) et le bandeau porte les deux
          choses qu'un état global doit à celui qui le subit — dire où il en est,

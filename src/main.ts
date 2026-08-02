@@ -3255,6 +3255,65 @@ let assistArme = false
 const debug = new DebugOverlay()
 const surface = app.canvas
 
+/**
+ * ENREGISTREMENT SUSPENDU (vague 11, constat ID-02 de la revue Codex).
+ *
+ * Trois sites éteignent `persist.enabled`. **UN SEUL est délibéré** : le mode
+ * banc `?seed=`, où ne rien écrire est le contrat. Les deux autres sont des
+ * PANNES — IndexedDB refuse au démarrage, ou une bascule de document échoue et
+ * la base précédente ne se rouvre pas — et jusqu'ici elles ne disaient rien :
+ * un `console.warn`, un bouton Galerie grisé, et un canevas parfaitement
+ * utilisable. On dessine une heure, on recharge, tout est perdu.
+ *
+ * C'est la règle UX de Reda prise en défaut à l'échelle du document entier :
+ * un état sans indicateur. La sortie, elle, n'est pas de masquer le bandeau
+ * (ce serait rendre l'état invisible une seconde fois) — c'est d'EXPORTER tout
+ * de suite, puis de recharger. Le bandeau porte les deux.
+ *
+ * Déclaré ICI, très au-dessus de ses deux appelants (le bloc de démarrage et
+ * `changerBaseDocument`, ~8 000 lignes plus bas) : un `let` lu avant sa ligne
+ * de déclaration est la classe d'erreur n°11, que le typecheck ne voit pas, et
+ * le bloc de démarrage s'exécute À L'ÉVALUATION DU MODULE.
+ *
+ * Volontairement PAS dérivé de `persist.enabled` : ce drapeau confond la panne
+ * et le mode banc, et un bandeau d'alarme sur tous les bancs `?seed=` serait un
+ * indicateur qui ment. Deux causes, deux grandeurs.
+ */
+let sauvegardeSuspendue: string | null = null
+function suspendreSauvegarde(raison: string): void {
+  // Idempotent : les deux sites peuvent se suivre (une bascule qui échoue après
+  // un démarrage déjà dégradé). Le PREMIER motif est le bon — c'est la cause
+  // racine ; le second n'en est que la conséquence.
+  if (sauvegardeSuspendue !== null) return
+  const el = document.getElementById('sans-sauvegarde')
+  const txt = document.getElementById('sans-sauvegarde-texte')
+  if (el === null || txt === null) {
+    // Le bandeau manque du DOM : on ne peut pas se taire pour autant. Et on ne
+    // pose PAS le drapeau ici — sinon la seconde cause serait avalée par le
+    // garde ci-dessus sans même laisser cette trace. Un chemin qui a échoué à
+    // parler ne doit pas faire taire le suivant.
+    console.error(`[encre] ENREGISTREMENT SUSPENDU — ${raison}`)
+    return
+  }
+  sauvegardeSuspendue = raison
+  // DÉVOILER PUIS ÉCRIRE, jamais l'inverse. Un `role="alert"` masqué est absent
+  // de l'arbre d'accessibilité : plusieurs lecteurs d'écran n'annoncent pas une
+  // région vivante qui apparaît avec son texte DÉJÀ en place. On expose la
+  // région, puis on y insère le contenu — c'est l'insertion qui déclenche.
+  el.hidden = false
+  txt.textContent = `Enregistrement suspendu — ton travail n'est plus sauvegardé (${raison}). Exporte-le, puis recharge.`
+  // Le toast partage ce couloir : il descend tant que le bandeau est là.
+  document.body.classList.add('sans-sauvegarde')
+  // `click` et non `pointerdown` : un bouton de secours doit s'atteindre au
+  // clavier (constat H14 de la même revue — on n'ajoute pas à cette dette).
+  document.getElementById('sans-sauvegarde-export')?.addEventListener('click', () => {
+    void exporterEncre(true)
+  })
+  document.getElementById('sans-sauvegarde-recharger')?.addEventListener('click', () => {
+    location.reload()
+  })
+}
+
 // Toast transitoire (messages d'usage : calque masqué…) — DOM, hors chemin chaud.
 const toastEl = document.getElementById('toast') as HTMLDivElement
 let toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -11525,6 +11584,7 @@ const persist = new Persistence((id) => {
     } catch (err) {
       console.warn('[encre] persistance indisponible', err)
       persist.enabled = false
+      suspendreSauvegarde('IndexedDB indisponible au démarrage')
     }
   }
 }
@@ -13753,6 +13813,9 @@ async function changerBaseDocument(base: string): Promise<{
     } catch (err2) {
       persist.enabled = false
       console.warn('[encre] base précédente irrécupérable', err2)
+      // Le message de retour disait déjà « recharge la page », mais il partait
+      // dans un toast de 2,4 secondes — pour un état qui dure toute la session.
+      suspendreSauvegarde('la base du document ne s’ouvre plus')
       return {
         ok: false,
         erreur: `${err instanceof Error ? err.message : String(err)} — et la base précédente n'a pas pu être rouverte : l'enregistrement est SUSPENDU, recharge la page`,
