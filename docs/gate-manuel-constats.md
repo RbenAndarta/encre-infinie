@@ -30,7 +30,7 @@ la 7 : rotation du canevas, Ruler Snap.
 
 | N° | Famille | Constat | État |
 |---|---|---|---|
-| 1 | Intégrité | **Le spectre** — un trait effacé à la gomme RÉAPPARAÎT quand le lasso passe dessus. L'encre est partie de l'écran, le trait reste sélectionnable. | à autopsier |
+| 1 | Intégrité | **Le spectre** — un trait effacé à la gomme RÉAPPARAÎT quand le lasso passe dessus. L'encre est partie de l'écran, le trait reste sélectionnable. | ✅ **CORRIGÉ** `7b5454a` (encre opaque) — **mur nommé** sur le translucide, cf. § ci-dessous |
 | 2 | Géométrie | Un trait **sectionné perd sa forme et devient arrondi** (signalé deux fois : « toujours ce problème ») | ✅ **CORRIGÉ** `ae2d476` |
 | 3 | Géométrie | Les **extrémités se déforment** quand on re-sélectionne un morceau déjà déplacé | ✅ **CORRIGÉ** `ae2d476` (même cause) |
 | 3bis | Géométrie | *(trouvé par la garde, jamais testé par Reda)* Les **booléens** de sélection (⇧-lasso Ajouter, ⌥-lasso Retirer, Intersecter, Inverser) rendaient eux aussi l'embout rond — et l'écrivaient dans le document **persisté** | ✅ **CORRIGÉ** `ae2d476` — **FEU VERT RESSENTI de Reda le 2026-08-02** (« c'est ok test fait », sur le geste ⇧-lasso que la garde avait trouvé) |
@@ -181,6 +181,53 @@ morceaux, 14 traits vivants — dans les deux cas).
 `⌘J` exige les deux embouts exactement `false`. Avant le correctif, recouper un
 morceau lui posait un `capEnd: true` menteur : l'aller-retour couper → recoller
 rendait un trait à **bout rond**, et refusait des paires pourtant contiguës.
+
+## MURS NOMMÉS, NON FRANCHIS
+
+### 1. Le spectre DEMEURE sur l'encre translucide (surligneur)
+
+Le correctif `7b5454a` fait subir à l'aperçu de découpe le depth de son calque,
+ce qui lui rend le trou de la gomme pixel. **Il est inerte sur une encre
+translucide.**
+
+Mécanisme exact (garde adverse, vérifié au source de Pixi) : `main.ts` pose
+`host.filters = [alphaFilterFor(s.alpha)]` dès que `s.alpha < 1`. Un filtre rend
+le conteneur dans une texture du pool, et `RenderTarget.defaultOptions` vaut
+`{ stencil: false, depth: false }` — la RenderTexture **n'a pas de tampon de
+profondeur**. Or sans tampon, le depth test **réussit toujours** (GL ES 3.0
+§4.1.5). Le trou n'est pas restitué, sans erreur ni symptôme partiel.
+
+**Ce n'est pas une régression** : le spectre translucide existait déjà. Trois
+voies, toutes coûteuses, à mesurer avant de promettre :
+1. porter l'alpha sur les meshes plutôt que sur le conteneur — **déjà documentée
+   comme fausse** dans `main.ts` (coutures sombres aux embouts) ;
+2. demander la profondeur sur la RenderTexture du filtre ;
+3. renoncer au filtre pour l'aperçu.
+
+### 2. La gomme MASQUE au lieu d'effacer — la racine commune
+
+Arbitrage de Reda du 2026-08-02 : « la gomme est une gomme […] c'est effacé donc
+effacé, je ne vois pas pourquoi cette gomme interagit encore avec d'autres ».
+
+État actuel : la gomme pixel pose une bande invisible qui écrit sa profondeur.
+L'encre reste intacte dessous — c'est ce qui rend la gomme nette à tout zoom.
+Conséquence : la gomme est un OBJET du document, avec position et ordre, donc
+elle participe aux sélections. Les deux comportements possibles sont mauvais :
+
+| | conséquence |
+|---|---|
+| la gomme SUIT la sélection *(actuel, leçon n°53)* | le morceau déplacé arrive **dentelé**, mordu par une bande invisible |
+| la gomme NE SUIT PAS | le morceau arrive **rebouché** (l'encre effacée réapparaît) et les trous restent orphelins — **c'est le bug que Reda avait lui-même signalé** et qui a fait écrire la leçon n°53 |
+
+Mesuré : le déplacement d'une sélection est **identique** avec et sans le
+correctif du spectre (3 522 px, 415 colonnes, 28 créneaux) — ce que Reda voit est
+**préexistant**, pas introduit par `7b5454a`.
+
+**La seule sortie qui supprime la question au lieu de l'arbitrer** : que la gomme
+retire réellement l'encre de la géométrie. C'est un **booléen sur contours** —
+et c'est **la même brique** que « le lasso doit être respecté » (constat n°4).
+Les deux plus gros constats de Reda convergent donc sur UN seul chantier, celui
+sur lequel la 3F.1 avait été revertée en juillet (leçon n°56).
 
 ## Défaut du parcours de gate lui-même
 
