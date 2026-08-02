@@ -86,12 +86,62 @@ Les deux murs qui avaient fait **reverter la 3F.1** de `main` en juillet
 Troisième acquis relevé par l'arbitre : **le LOD survit déjà à une découpe**, un
 morceau baké repasse par `retessVisible` comme n'importe quel trait.
 
-## LES 7 TRANCHES
+## L'OPTION E (clipper primitive par primitive) — proposée, DÉMOLIE, puis RÉCUPÉRÉE
+
+J'ai proposé en cours de route une option E : puisqu'un trait est une soupe de
+primitives CONVEXES, clipper chacune par le polygone (Sutherland-Hodgman) sans
+jamais construire d'outline. **Théoriquement exacte** sur l'opaque — c'est de la
+théorie des ensembles : `(∪ Pᵢ) ∩ C = ∪ (Pᵢ ∩ C)`.
+
+**Trois raisons la disqualifient, toutes ancrées dans le dépôt :**
+
+1. **Elle a DÉJÀ été mesurée fausse sur le translucide.** `netCut`
+   (`src/tessellate.ts:56-71`) EST l'option E en miniature — un clip par
+   demi-plan appliqué sommet par sommet. Sa doc porte le chiffre du
+   2026-07-27 : « **1 264 px différents et un creux de 250 → 184** dans la
+   colonne de coupure, contre 155 px et aucun creux sans tranchage ; **trois
+   variantes écrites, aucune ne referme** ». Mécanisme exact, et ce n'est pas
+   celui que je supposais : clipper **crée une arête là où il n'y en avait
+   pas**, à l'intérieur du ruban ; cette arête est antialiasée donc à couverture
+   partielle, et la primitive voisine qui la compléterait est **rejetée par le
+   depth** (même `order`, test `LESS`). La couverture ne se referme jamais.
+2. **Le coût est 5 à 15× au-dessus du budget**, parce que le nombre de
+   primitives n'est PAS le nombre de points stockés : la spline subdivise
+   jusqu'à 80 sub-points par segment et les disques montent à 96 segments — un
+   zigzag de 300 points à ×100 donne **~7 800 disques + ~7 800 quads**. Soit
+   15-60 ms par trait et par re-tessellation, contre ~4 ms disponibles. Et **le
+   pire cas de E est exactement son cas d'usage** : dans une coupe
+   LONGITUDINALE (la demande de Reda), le lasso longe le trait, donc **toutes**
+   les primitives sont à cheval et le rejet par bbox ne sauve rien. C'est la
+   leçon n°58 mot pour mot — la mesure au point de dimensionnement dirait « ça
+   passe ».
+3. **L'export SVG divergerait en silence** : `centerlineFor` alimente l'export
+   vectoriel et déclare déjà ne pas porter les plans de coupe de `netCut`. Avec
+   E, tout trait clippé s'exporterait **non clippé** — l'encre coupée
+   réapparaîtrait dans le PDF.
+
+**La doctrine du moteur, que E viole et que D respecte** : recouvrir
+généreusement, partager l'`order`, laisser le depth dédupliquer. C'est pourquoi
+la découpe actuelle ne fait pas de couture — un bout coupé **garde son disque**
+(`src/tessellate.ts:889-901`), les morceaux se recouvrent d'un disque entier, et
+un recouvrement est un pavé plein sans arête intérieure.
+
+**CE QU'ON EN GARDE — E devient l'ORACLE du banc de T2.** Mauvaise
+représentation, excellent algorithme, et exacte sur l'opaque : écrite en ~30
+lignes, exécutée UNE FOIS, hors production, elle donne la **vérité géométrique**
+contre laquelle mesurer le ruban de D. Sans elle, on ne saurait juger T2 qu'en
+lisant des pixels — or ce dossier vient d'établir que quatre bancs successifs
+ont validé un aperçu assombri de 40 % (leçon n°95). C'est la « sonde complice »
+appliquée au bon endroit, et elle ne coûte rien puisqu'elle ne tourne jamais en
+production.
+
+## LES 8 TRANCHES
 
 | # | contenu | banc | Reda teste ? |
 |---|---|---|---|
-| **T1** | `transverseRuns(baked, polyLocal)` → intervalles `[a,b]` par point. Fonction **pure**, aucun appelant. | lasso synthétique le long d'un ruban droit épais ; intervalle attendu point par point | non (bit-identique par construction) |
-| **T2** | `intervallesVersRubans(…)` → `SplitPiece[]` : composantes connexes le long de `t` (un intervalle qui se scinde, deux qui fusionnent), offset + rayon. **Le cœur.** | delta pixel contre la vérité depth sur 4 cas : droit / virage serré opaque / virage serré **surligneur** / morsure au milieu de la largeur | non |
+| **T0** | **Oracle E** : Sutherland-Hodgman primitive × polygone, ~30 l., hors production, aucun appelant. | auto-test : un clip par demi-plan doit rendre le même résultat que `netCut` | non |
+| **T1** | `sectionsTransverses(baked, polyLocal)` → intervalles `[a,b]` par point, en fraction du rayon. Fonction **pure**, aucun appelant. ✅ **LIVRÉE** (6/6 à l'auto-test) | lasso synthétique sur un ruban droit épais ; la **largeur prise** doit GLISSER sur une coupe oblique (0 → 0,28 → … → 2), là où une coupe perpendiculaire ne peut produire que 0 ou 2 | non (bit-identique par construction) |
+| **T2** | `intervallesVersRubans(…)` → `SplitPiece[]` : composantes connexes le long de `t` (un intervalle qui se scinde, deux qui fusionnent), offset + rayon, **chevauchement δ** (doctrine `src/tessellate.ts:889-901` : recouvrir généreusement, laisser le depth dédupliquer). **Le cœur.** | **contre l'ORACLE T0**, pas contre des pixels : droit / virage serré opaque / virage serré **surligneur** / morsure au milieu. Bornes annoncées AVANT la mesure | non |
 | **T3** | le lasso l'utilise : longitudinal PUIS transverse. Format inchangé donc `beginPreviewSplit`/`buildPreviewHost` intacts — ⚠️ leçon n°95, les meshes d'aperçu écrivent leur depth | **le cas de Reda** : demi-largeur d'un trait épais | **OUI — gate** |
 | **T4** | `decoupeUtile` **re-dérivé** en grandeur transverse | le garde doit mordre sur une lamelle transverse et laisser passer une vraie demi-largeur | non |
 | **T5** | les **JUMEAUX**, énumérés par la structure (leçon n°94) : `cutBakedByLine`, `couperAuxCiseaux`, `intervallesVersRuns` | compte des morceaux + embouts des DEUX côtés, aux 4 sites | **OUI** (la lame) |
@@ -112,9 +162,9 @@ matérialisation.
 > aujourd'hui O(1) (une bande) ; en destructif il devient O(traits × points) sur
 > un chemin de geste à 120 Hz. C'est la raison d'être de la gomme par depth.
 
-## LE CHIFFRE — 20 à 32 h
+## LE CHIFFRE — 21 à 33 h
 
-- **T1→T6 (« le lasso est respecté ») : 12-19 h**, dominées par **la dispersion
+- **T0→T6 (« le lasso est respecté ») : 13-20 h**, dominées par **la dispersion
   sur les 4 fabricants de morceaux et la re-dérivation du garde d'arc** — pas
   par l'algorithmique (le balayage d'intervalles est la partie tranquille). Même
   profil de coût que la 8.8.
@@ -162,6 +212,12 @@ déjà). **Repli, pas plan A.**
 3. **La gomme par NIVEAU DE ZOOM** (`comparatif-procreate.md` item D) : une
    gomme destructive détruit du micro-détail invisible **sans retour hors ⌘Z**,
    là où la bande depth était réversible. À arbitrer **avec** T7.
+4. **Le MUR n°4 (`netCut` sur translucide) est LE MÊME mur** que celui qui
+   disqualifie E — `src/tessellate.ts:70` le dit « limite CONNUE, arbitrage de
+   Reda en attente » depuis le 2026-07-27. Les deux arbitrages n'en font qu'un
+   et **se posent ensemble** : que doit faire une coupe nette sur de l'encre
+   translucide, sachant que trancher la géométrie y crée une couture claire que
+   trois variantes n'ont pas su refermer ?
 
 ## Journal
 
