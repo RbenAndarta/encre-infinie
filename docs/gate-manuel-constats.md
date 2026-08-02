@@ -33,7 +33,7 @@ la 7 : rotation du canevas, Ruler Snap.
 | 1 | Intégrité | **Le spectre** — un trait effacé à la gomme RÉAPPARAÎT quand le lasso passe dessus. L'encre est partie de l'écran, le trait reste sélectionnable. | à autopsier |
 | 2 | Géométrie | Un trait **sectionné perd sa forme et devient arrondi** (signalé deux fois : « toujours ce problème ») | ✅ **CORRIGÉ** `ae2d476` |
 | 3 | Géométrie | Les **extrémités se déforment** quand on re-sélectionne un morceau déjà déplacé | ✅ **CORRIGÉ** `ae2d476` (même cause) |
-| 3bis | Géométrie | *(trouvé par la garde, jamais testé par Reda)* Les **booléens** de sélection (⇧-lasso Ajouter, ⌥-lasso Retirer, Intersecter, Inverser) rendaient eux aussi l'embout rond — et l'écrivaient dans le document **persisté** | ✅ **CORRIGÉ** `ae2d476` |
+| 3bis | Géométrie | *(trouvé par la garde, jamais testé par Reda)* Les **booléens** de sélection (⇧-lasso Ajouter, ⌥-lasso Retirer, Intersecter, Inverser) rendaient eux aussi l'embout rond — et l'écrivaient dans le document **persisté** | ✅ **CORRIGÉ** `ae2d476` — **FEU VERT RESSENTI de Reda le 2026-08-02** (« c'est ok test fait », sur le geste ⇧-lasso que la garde avait trouvé) |
 | 4 | Sélection | Le **lasso ne suit pas le tracé** dessiné | à autopsier |
 | 5 | Sélection | **Rectangle et Ellipse** ne produisent pas de rectangle / d'ellipse stricts (« Traits droits !!? ») | à autopsier |
 | 6 | Sélection | La **sélection automatique est incompréhensible** | à cadrer |
