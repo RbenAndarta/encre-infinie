@@ -58,29 +58,50 @@
 > implémenteur frais croit « ne pas piloter Chrome », le corriger d'entrée.
 > L'historique du fichier vit dans git.)
 
-## ⏭️ PROMPT DE REPRISE — PHASE GATE MANUEL (à coller après le /clear du 2026-08-02)
+## ⏭️ PROMPT DE REPRISE — GATE MANUEL EN COURS (à coller après le /clear du 2026-08-02, 2ᵉ version)
 
-> Reprise phase GATE MANUEL d'Encre Infinie (le marathon vagues 4→10 est FINI,
-> tip `d0806d8` sur `vague10-theme`, main INTACT — rien ne merge sans mon
-> « c'est bon »). Je teste à la main avec les 7 docs `docs/tests-vague*.md`
-> (dossiers de gate en fin de fichier) ; je signale les accrocs par capture
-> annotée, tu corriges AU FIL DE L'EAU sur la branche : autopsie d'abord
-> (innocenter/accuser au chiffre), banc de rendu réel, garde adverse bloquante
-> si src/ touché, un commit par correctif (messages français), leçon au
-> registre si vraie leçon. Déjà corrigés (2026-08-01/02) : Calques ouvert par
-> défaut (id bat classe, leçon 89), cerne pastille couleur restauré, icônes
-> sidebar centrées + Studio qui s'auto-refermait (régression 7.4, leçon 90).
-> OUVERT à investiguer : symétrie + dézoom, « l'encre se modifie » —
-> signalement consigné en fin de `docs/tests-vague8.md` avec 3 pistes.
-> PREMIÈRE TÂCHE si je dis oui : construire `docs/parcours-gate.md` — le
-> parcours de test CONSOLIDÉ par feature (fusion des 7 dossiers) : pour chaque
-> outil, OÙ il est, comment l'ACTIVER, comment le DÉSACTIVER (mes tests butent
-> là-dessus), quoi juger, et les questions d'arbitrage rattachées — ordre
-> intelligent, du dessin nu vers les features composées. Bancs : serveur 5173
-> (mon dev), harnais playwright dans le scratchpad de session (banc/*.mjs, à
-> recréer sinon). Économie : déléguer le mécanique à des agents (passation
-> `docs/passation-opus.md`), leçons `docs/lecons-erreurs.md` (90) à relire
-> avant tout chantier.
+> Reprise du GATE MANUEL d'Encre Infinie. Tip `a4ae046` sur `vague10-theme`,
+> poussé sur GitHub PRIVÉ (`RbenAndarta/encre-infinie`) ; **`main` reste
+> INTACT** — rien ne merge sans mon « c'est bon ». Je teste à la main avec
+> **`docs/parcours-gate.md`** (4 205 l., 138 entrées : pour chaque outil OÙ /
+> ACTIVER / **DÉSACTIVER** / PERSISTE ? / QUOI JUGER / QUESTIONS / PIÈGE,
+> vérifiés dans `src/`). Il ouvre sur la carte de l'interface et sur
+> « Revenir à un canvas nu », puis un ordre de test en 12 étapes qui TRAVERSE
+> les vagues. Je signale les accrocs par capture ; tu corriges AU FIL DE L'EAU :
+> autopsie au chiffre d'abord (innocenter/accuser), banc de rendu réel, garde
+> adverse BLOQUANTE si `src/` est touché — **elle finit toujours en veille sans
+> transmettre, la relancer par message** —, un commit par correctif en
+> français, leçon au registre si vraie leçon.
+>
+> **Corrigés et validés** : Calques ouvert par défaut (leçon 89), cerne de la
+> pastille, icônes sidebar, Studio auto-refermé (leçon 90), et
+> **« Guides → Aucun » qui n'effaçait pas l'axe** — branche d'effacement MORTE
+> depuis la 8.1, feu vert de Reda (leçon 92).
+>
+> **DEUX ARBITRAGES M'ATTENDENT** (aucun ne bloque le parcours) : (1) l'axe du
+> guide garde 2 px à l'écran quel que soit le zoom, donc au dézoom profond il
+> pèse 4 211 % de l'encre — ne rien changer / l'estomper sous un seuil / le
+> faire maigrir avec le dessin (autopsie complète en fin de
+> `docs/tests-vague8.md`, leçon 91) ; (2) le bandeau « enregistrement
+> suspendu » crée 640×48 px de canevas indessinable pour la session.
+>
+> **APRÈS mon feu vert global : VAGUE 11 — durcissement**, plan et triage dans
+> `docs/vague11-durcissement.md` (82 constats Codex réduits à 8-10 causes
+> racines ; 11A les filets, 11B la machine à états des gestes). 11A-0 est déjà
+> livré. **Ne pas suivre les 82 comme une liste de courses.**
+>
+> Bancs : serveur 5173 (le mien), harnais Playwright dans le SCRATCHPAD de
+> session (`banc/lib.mjs` + scénarios) — **à recréer à chaque session** :
+> `npm i playwright-core` dans le scratchpad + Chromium déjà en cache
+> (`~/Library/Caches/ms-playwright/chromium-1228/chrome-mac-arm64/…`) pointé
+> par `executablePath`. Le verser au dépôt est le point 11A-4.
+> Leçons `docs/lecons-erreurs.md` (**93**) à relire avant tout chantier.
+>
+> **Hors code, en attente** : je cherche un NOM (ni « ink », ni « infini » —
+> écartés ; registre visé = Procreate/Illustrator, un mot qui se vend). Un
+> prompt pour faire sortir 500 noms par Codex est dans notre historique ;
+> quand j'aurai ma short-list, vérifier domaines et marques. Le dépôt
+> s'appelle `encre-infinie` en attendant (`gh repo rename`).
 
 ## ⏭️ PROMPT DE MARATHON (à coller après le /clear)
 
