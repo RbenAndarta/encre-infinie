@@ -56,7 +56,7 @@ design) : partout ailleurs, le chemin d'UI écrit ici a été retrouvé dans `sr
 
 ## L'ORDRE DE TEST
 
-Onze étapes, du dessin nu vers les features composées. Chaque ligne renvoie au
+Douze étapes, du dessin nu vers les features composées. Chaque ligne renvoie au
 titre exact d'une entrée : cherche-le dans le document (`⌘F`).
 
 ### Étape 1 — Le trait nu *(rien d'autre d'activé)*
