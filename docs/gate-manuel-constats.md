@@ -192,7 +192,8 @@ identique avant/après le correctif du spectre (3 522 px, 28 créneaux).
 
 **RENVERSÉ le jour même** : Reda a d'abord dit s'en accommoder, puis « Ah non
 je veux que l'encre masquée reste masquée pendant le déplacement ».
-✅ **LIVRÉ** (`8ce0ab1`, 2026-08-02 soir) — **À TESTER PAR REDA** : déplacer un
+✅ **LIVRÉ** (`8ce0ab1`) — **FEU VERT RESSENTI de Reda le 2026-08-02 soir**
+(« oui on est bon ») sur les trois gestes : déplacer un
 trait partiellement gommé (le trou suit pendant TOUT le geste, surligneur
 compris) ; le prix connu du translucide : les croisements d'un surligneur
 FONCENT pendant qu'on le déplace et redeviennent plats au lâcher. Chantier
