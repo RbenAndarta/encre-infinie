@@ -474,6 +474,17 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       ox: nombre(r.ox, 0),
       oy: nombre(r.oy, 0),
       drawZoom: nombre(r.drawZoom, 1) || 1,
+      /**
+       * LA BROSSE PASSE ENTIÈRE, ET DOIT LE RESTER. Tous ses voisins ici sont
+       * validés champ par champ avec repli d'usine (leçon n°80) ; elle, non — et
+       * c'est ce qui la sauve. `capStart`/`capEnd` y sont OPTIONNELS et la
+       * convention de lecture est `!== false` (`tessellate.ts`) : un champ qu'un
+       * validateur zélé oublierait de recopier revient donc à `undefined`, donc
+       * à un embout ROND. Un document déjà enregistré perdrait ses coupes nettes
+       * AU RECHARGEMENT, en silence — exactement le défaut d'« ARRONDI » que
+       * Reda a vu le 2026-08-02, mais ressuscité par la porte de la relecture.
+       * Valider cette structure = énumérer TOUS ses champs, embouts compris.
+       */
       brush: br as unknown as BrushOptions,
       color: hexa(r.color, '#1c1c1e'),
       alpha: Math.min(1, Math.max(0, nombre(r.alpha, 1))),

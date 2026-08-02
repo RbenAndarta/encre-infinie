@@ -4482,7 +4482,14 @@ interface ClipRun {
  * Robuste aux lassos concaves : chaque tronçon est classé par son point
  * MILIEU, jamais par une parité de croisements qui dériverait.
  */
-function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
+function clipBakedByPoly(
+  baked: Float32Array,
+  polyLocal: number[],
+  /** Les embouts que le trait porte DÉJÀ. Un trait d'origine les a ronds ; un
+   * morceau issu d'une découpe antérieure en a au moins un PLAT, et le
+   * redécouper ne doit pas le lui rendre rond (cf. `capStart` plus bas). */
+  brush: BrushOptions,
+): ClipRun[] {
   const n = baked.length / 3
   const runs: ClipRun[] = []
   if (n < 2) return runs
@@ -4512,7 +4519,13 @@ function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
   //    quoi il resterait un trou de la largeur du trait.
   let run: number[] = [bp[0]!, bp[1]!, bp[2]!]
   let runIn = pointInPoly((bp[0]! + bp[3]!) / 2, (bp[1]! + bp[4]!) / 2, polyLocal)
-  let capStart = true // la 1re suite démarre à la vraie extrémité du tracé
+  // La 1re suite démarre à l'extrémité D'ORIGINE du tracé — et celle-ci n'est
+  // « vraie » (donc ronde) que si le trait n'a jamais été coupé là. Écrire
+  // `true` ici RENDAIT SON EMBOUT ROND à tout morceau déjà tranché qu'on
+  // re-sélectionnait : la coupe nette redevenait une pastille (constat de Reda
+  // du 2026-08-02, « ARRONDI »). On lit donc la vérité du trait au lieu de la
+  // supposer.
+  let capStart = brush.capStart !== false
   for (let k = 1; k < m; k++) {
     const x = bp[k * 3]!
     const y = bp[k * 3 + 1]!
@@ -4529,7 +4542,10 @@ function clipBakedByPoly(baked: Float32Array, polyLocal: number[]): ClipRun[] {
       capStart = false
     }
   }
-  if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: true })
+  // Même raison qu'au départ, à l'autre bout : la DERNIÈRE suite se termine sur
+  // l'extrémité d'origine, plate si une coupe antérieure l'avait tranchée.
+  if (run.length >= 6)
+    runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: brush.capEnd !== false })
   return runs
 }
 
@@ -4688,12 +4704,19 @@ function segLineCrossings(ax: number, ay: number, bx: number, by: number, line: 
  * rayon y est INTERPOLÉ, ce qui est exactement la grandeur à interpoler depuis
  * le bakage : c'est ce qui garantit que couper ne déforme pas (leçon n°59).
  */
-function cutBakedByLine(baked: Float32Array, lineLocal: number[]): SplitPiece[] {
+function cutBakedByLine(
+  baked: Float32Array,
+  lineLocal: number[],
+  /** Cf. `clipBakedByPoly` : les embouts que le trait porte déjà. */
+  brush: BrushOptions,
+): SplitPiece[] {
   const n = baked.length / 3
   const pieces: SplitPiece[] = []
   if (n < 2) return pieces
   let run: number[] = [baked[0]!, baked[1]!, baked[2]!]
-  let capStart = true // le 1er morceau démarre à la vraie extrémité du tracé
+  // Même correctif que dans la jumelle, et pour la même raison : trancher DEUX
+  // FOIS au même endroit rendait l'embout rond au premier morceau.
+  let capStart = brush.capStart !== false
   for (let i = 1; i < n; i++) {
     const ax = baked[(i - 1) * 3]!
     const ay = baked[(i - 1) * 3 + 1]!
@@ -4716,7 +4739,8 @@ function cutBakedByLine(baked: Float32Array, lineLocal: number[]): SplitPiece[] 
     }
     run.push(bx, by, br)
   }
-  if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: true })
+  if (run.length >= 6)
+    pieces.push({ points: Float32Array.from(run), capStart, capEnd: brush.capEnd !== false })
   return pieces
 }
 
@@ -4887,7 +4911,7 @@ function selectByLasso(poly: number[]): void {
     // RIEN n'est appliqué ici : le clip est mémorisé et affiché en aperçu ; le
     // document ne bouge qu'au premier geste qui l'exige.
     const polyLocal = polyToStrokeLocal(s, poly)
-    const runs = clipBakedByPoly(bakeRadius(s.points, s.brush), polyLocal)
+    const runs = clipBakedByPoly(bakeRadius(s.points, s.brush), polyLocal, s.brush)
     // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
     // Sans ce garde, REJOUER le même lasso re-découpe à l'infini — les bouts
     // d'un morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
@@ -5226,9 +5250,14 @@ function couperAuxCiseaux(px: number, py: number): void {
   clearSelection()
   // Un bout COUPÉ n'est pas une extrémité de tracé, et un bout qui l'ÉTAIT le
   // reste : recouper un morceau ne doit pas ressusciter le fuseau d'un bout que
-  // la coupe précédente avait tranché. (`clipBakedByPoly` pose, lui, `capStart`
-  // vrai sur son premier tronçon sans regarder le parent — défaut PRÉ-EXISTANT
-  // du chemin lasso, relevé et laissé hors de ce diff.)
+  // la coupe précédente avait tranché.
+  //
+  // Les Ciseaux ont été le SEUL découpeur à le faire pendant des semaines, et le
+  // commentaire qui vivait ici le disait : il relevait le même défaut chez
+  // `clipBakedByPoly` et le laissait « hors de ce diff ». Il y est resté jusqu'à
+  // ce que Reda le voie à l'écran le 2026-08-02 (« ARRONDI »). Les quatre
+  // découpeurs lisent désormais la même vérité — un défaut CONNU et non corrigé
+  // ne se signale pas dans un commentaire, il se date et se planifie.
   const pieces: SplitPiece[] = [
     {
       points: coupeAvant(baked, bestSeg, sommet, cx, cy, cr),
@@ -5483,7 +5512,7 @@ function performCut(line: number[]): void {
       continue
     }
     const lineLocal = polyToStrokeLocal(s, line)
-    const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal)
+    const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal, s.brush)
     // Moins de 2 morceaux = la ligne n'a rien tranché (elle frôle, ou elle croise
     // hors de la matière). Remplacer le trait par une copie de lui-même coûterait
     // des ids neufs, un pas d'undo et une écriture disque pour RIEN.
@@ -6154,15 +6183,30 @@ function ivOp(a: number[], b: number[], f: (ia: boolean, ib: boolean) => boolean
  * Intervalles → `ClipRun[]`, en recoupant la polyligne bakée aux frontières.
  *
  * Rigoureusement les mêmes conventions que `clipBakedByPoly`, et c'est la
- * condition pour que la suite marche : point de coupure PARTAGÉ entre deux
- * tronçons (sinon un trou de la largeur du trait), `capStart`/`capEnd` vrais
- * seulement aux VRAIES extrémités du tracé, et **aucun tronçon de moins de deux
- * points**. Ce dernier point n'est pas cosmétique : `splitStroke` saute les
- * morceaux trop courts SANS rendre d'id, si bien que `materializeSelection`,
- * qui apparie `pieceIds[i]` et `runs[i]` par INDICE, se décalerait d'un cran et
- * teinterait les mauvais morceaux.
+ * condition pour que la suite marche :
+ *
+ * - point de coupure PARTAGÉ entre deux tronçons, sinon un trou de la largeur
+ *   du trait ;
+ * - `capStart`/`capEnd` HÉRITÉS DU TRAIT aux deux extrémités du tracé.
+ *   « Extrémité d'origine » ne veut pas dire « extrémité ronde » : un trait
+ *   déjà découpé arrive ici avec un bout plat, et le lui rendre rond était le
+ *   bug d'« ARRONDI » ;
+ * - **aucun tronçon de moins de deux points**. Ce dernier point n'est pas
+ *   cosmétique : `splitStroke` saute les morceaux trop courts SANS rendre
+ *   d'id, si bien que `materializeSelection`, qui apparie `pieceIds[i]` et
+ *   `runs[i]` par INDICE, se décalerait d'un cran et teinterait les mauvais
+ *   morceaux.
  */
-function intervallesVersRuns(baked: Float32Array, iv: number[], total: number): ClipRun[] {
+function intervallesVersRuns(
+  baked: Float32Array,
+  iv: number[],
+  total: number,
+  /** Cf. `clipBakedByPoly` : les embouts que le trait porte déjà. Sans lui, les
+   * BOOLÉENS de sélection (Ajouter / Retirer / Intersecter / Inverser) rendaient
+   * ronds les bouts plats d'un morceau déjà découpé — même bug que la lame, par
+   * un autre geste, et à SENS UNIQUE puisque la brosse du morceau est persistée. */
+  brush: BrushOptions,
+): ClipRun[] {
   const n = baked.length / 3
   const runs: ClipRun[] = []
   if (n < 2 || iv.length === 0) return runs
@@ -6179,7 +6223,7 @@ function intervallesVersRuns(baked: Float32Array, iv: number[], total: number): 
     runs.push({
       points: Float32Array.from(cur),
       inside: dansIv(iv, (debut + fin) / 2),
-      capStart: debut <= eps,
+      capStart: debut <= eps ? brush.capStart !== false : false,
       capEnd,
     })
   }
@@ -6206,7 +6250,7 @@ function intervallesVersRuns(baked: Float32Array, iv: number[], total: number): 
     cur.push(bx, by, br)
     pos += len
   }
-  pousser(pos, true)
+  pousser(pos, brush.capEnd !== false)
   return runs
 }
 
@@ -6247,7 +6291,7 @@ function composerEtats(s: StrokeRec, a: EtatSel, b: EtatSel, op: 'add' | 'remove
   // découpe qui ne coupe rien (elle créerait des morceaux, un pas d'undo et une
   // écriture disque pour un résultat identique au parent).
   if (r.length === 2 && r[0]! <= eps && r[1]! >= total - eps) return { plein: true, runs: null }
-  const runs = intervallesVersRuns(baked, r, total)
+  const runs = intervallesVersRuns(baked, r, total, s.brush)
   return runs.some((x) => x.inside) ? { plein: false, runs } : SEL_VIDE
 }
 
@@ -6284,8 +6328,8 @@ function composeSelfTest(id = 0): {
   const par = (iv: number[]): number[] => iv.map((t) => +((t / total) * 100).toFixed(3))
   // Deux découpes d'essai construites PAR la primitive de reconstruction :
   // l'auto-test exerce donc le même code que la production.
-  const a: EtatSel = { plein: false, runs: intervallesVersRuns(baked, [0, total * 0.6], total) }
-  const b: EtatSel = { plein: false, runs: intervallesVersRuns(baked, [total * 0.4, total], total) }
+  const a: EtatSel = { plein: false, runs: intervallesVersRuns(baked, [0, total * 0.6], total, s.brush) }
+  const b: EtatSel = { plein: false, runs: intervallesVersRuns(baked, [total * 0.4, total], total, s.brush) }
   const resultat: Record<string, { plein: boolean; intervalles: number[]; troncons: number | null }> = {}
   for (const op of ['add', 'inter', 'remove'] as const) {
     const r = composerEtats(s, a, b, op)
@@ -16454,7 +16498,14 @@ window.addEventListener('keyup', (e) => {
     const pieces: SplitPiece[] = []
     for (let a = 0; a + 1 < n; a += per) {
       const fin = Math.min(n, a + per + 1)
-      pieces.push({ points: baked.slice(a * 3, fin * 3), capStart: a === 0, capEnd: fin >= n })
+      // Les DEUX bouts extrêmes héritent du trait, comme en production : une
+      // sonde de banc qui suppose « extrémité d'origine = ronde » prouverait le
+      // comportement que le correctif d'« ARRONDI » vient précisément de retirer.
+      pieces.push({
+        points: baked.slice(a * 3, fin * 3),
+        capStart: a === 0 ? s.brush.capStart !== false : false,
+        capEnd: fin >= n ? s.brush.capEnd !== false : false,
+      })
     }
     const ids = splitStroke(s, pieces)
     if (ids.length > 0) {
