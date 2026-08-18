@@ -1697,3 +1697,41 @@ Critère d'arrêt, pour que « parquer » ne devienne pas « ignorer » : un poi
 poursuit s'il est **une régression contre le commit précédent**, s'il **détruit de
 l'encre**, ou s'il rend **fausse une phrase écrite dans le code**. Tout le reste
 est parqué avec sa mesure.
+
+### NEUF POINTS PARQUÉS (garde n°5, 2026-08-18) — avec leur chiffre, sans mesure de plus
+
+Régime « réserves parquées » appliqué : aucun de ces points n'est une régression
+non traitée, ils sont écrits pour ne pas être redécouverts.
+
+1. **La marche vaut 2 538 px² (22,6 %)** sur un crochet terminal pris au
+   demi-plan — même défaut que la « marche » de 193,8 px², autre géométrie, **autre
+   ordre de grandeur**. C'est la condition « le bout d'en face est-il une coupure »
+   qui ouvre ce trou, et 2 538 px² c'est **cinq fois** le défaut de recoupe (523)
+   qu'elle servait à fermer.
+2. **Ruban transverse ÉTROIT sur brosse ÉPAISSE** : jusqu'à **100 % du trim perdu**
+   (r=90 / bande 30-35 px → 7,5 px² contre 7 610). À RE-MESURER maintenant que les
+   quads sont rabattus.
+3. **Morceau court coupé aux DEUX bouts** : l'encre gardée hors des deux plans
+   passe de 180 à **10 702 px² à r=60 (×59)** — les deux bouts redeviennent RONDS,
+   c'est-à-dire l'arrondi de coupure que `netCut` existe pour supprimer.
+4. **Le bout PLAT** : l'implication écrite (« un embout plat porte un plan ») est
+   FAUSSE au code — `capEnd === false` veut dire COUPÉ, pas plat ; `tip === 'flat'`
+   est un drapeau ORTHOGONAL. La conclusion tenait par deux garde-fous réels
+   (`netCut: alpha >= 1`, et les quads jamais rabattus) — **le second vient de
+   tomber**. Traits OPAQUES à embout plat qui existent déjà : le remplissage
+   (`main.ts:11328`) et toute brosse en « Rectangulaire » (`brushstudio.ts:1583`).
+5. `const bout = arcTotal - r` est hissé au-dessus du court-circuit : le trait en
+   cours l'évalue une fois par sub-point, alors que le commentaire dit qu'il
+   « n'évalue rien de tout ceci ». **Coût mesuré 0,26 ms/trait sur 900 points,
+   indiscernable sous le bruit — la PHRASE est à corriger, pas le code.**
+6. `TEMOIN_MARGE = 20` contre un témoin de 25,5 : la marge laisse passer plus du
+   double de ce qu'elle prétend encadrer.
+7. Le **cas 10 est INERTE** vis-à-vis du changement qu'il est censé mesurer : le
+   manque est identique (18 px, 1,05 %) sous les trois fenêtres, et c'est le manque
+   qu'il asserte.
+8. Le **+2 px du cas 1 nominal** reste à établir comme GIGUE : sur la géométrie
+   exacte, `arcTotal = 4,63 r` et la borne serait inerte d'un facteur 2. À prouver
+   par deux passes du même build, **pas à expliquer**.
+9. L'empreinte `7b7ddea7b997` que j'avais donnée aux gardes est le `shasum` du
+   TEXTE de `git diff -- src/`, **pas un blob git** — elle n'est reproductible par
+   aucun outil git. Donner désormais un blob ou un commit, jamais un hash de diff.
