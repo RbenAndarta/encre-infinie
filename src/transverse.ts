@@ -360,6 +360,26 @@ export interface RubanTransverse {
   inside: boolean
   capStart: boolean
   capEnd: boolean
+  /**
+   * LE PLAN DE COUPE, qui voyage avec le ruban (`BrushOptions.cutStartDir`) —
+   * la TANGENTE DU PARENT au point de frontière, dans le sens du tracé, en px de
+   * dessin et dans le repère de `baked` (donc celui de `points`).
+   *
+   * Elle n'est renseignée que là où le bout est une VRAIE coupure : un ruban qui
+   * s'arrête sur un bout à embout ROND du trait n'a aucun plan à porter, et le
+   * tessellateur ne le lirait pas (il n'y tranche pas). Un bout du trait qui
+   * était DÉJÀ une coupure, lui, reçoit la tangente du parent à ce bout-là —
+   * c'est-à-dire exactement le plan que le parent portait.
+   *
+   * ⚠️ INVARIANT — LES DEUX CÔTÉS D'UNE MÊME COUPURE SONT TRANCHÉS PAR LE MÊME
+   * PLAN (le commentaire du bloc `netCut` en fait sa raison d'être). Ici c'est
+   * GRATUIT et par construction : le ruban INTÉRIEUR et son COMPLÉMENT naissent
+   * au même point de frontière, sur le MÊME segment `(pcx,pcy) → (cx,cy)`, et
+   * reçoivent donc littéralement la même tangente — la seule expression qui la
+   * calcule est partagée par les deux branches (ouverture et fermeture).
+   */
+  dirStart?: [number, number]
+  dirEnd?: [number, number]
 }
 
 /**
@@ -553,15 +573,41 @@ export function rubansDepuisSections(
     pts: number[]
     inside: boolean
     capStart: boolean
+    dirStart: [number, number] | undefined
     a: number
     b: number
     vu: boolean
   }
+  /**
+   * LA TANGENTE DU PARENT À SES DEUX BOUTS VRAIS. Elle ne sert qu'aux rubans
+   * ouverts au point 0 (resp. fermés au point n−1) d'un trait dont ce bout est
+   * DÉJÀ une coupure (`capStartTrait` faux) : le plan à leur donner est alors
+   * celui que le parent portait, et c'est celui-là — le parent, à ce bout,
+   * n'avait rien d'autre à trancher que son propre premier (dernier) segment.
+   * Nulle quand le trait n'a pas deux points : `rubansDepuisSections` ne rend
+   * alors rien de tessellable de toute façon.
+   */
+  const tangenteBout = (i0: number, i1: number): [number, number] | undefined => {
+    if (n < 2) return undefined
+    const tx = baked[i1 * 3]! - baked[i0 * 3]!
+    const ty = baked[i1 * 3 + 1]! - baked[i0 * 3 + 1]!
+    const L = Math.hypot(tx, ty)
+    return L > 1e-9 ? [tx / L, ty / L] : undefined
+  }
+  const dirTrait0 = capStartTrait ? undefined : tangenteBout(0, 1)
+  const dirTraitN = capEndTrait ? undefined : tangenteBout(n - 2, n - 1)
   let ouverts: Ouvert[] = []
-  const clore = (o: Ouvert, capEnd: boolean): void => {
+  const clore = (o: Ouvert, capEnd: boolean, dirEnd: [number, number] | undefined): void => {
     // Moins de deux points : rien de tessellable — même seuil que ClipRun.
     if (o.pts.length >= 6)
-      finis.push({ points: Float32Array.from(o.pts), inside: o.inside, capStart: o.capStart, capEnd })
+      finis.push({
+        points: Float32Array.from(o.pts),
+        inside: o.inside,
+        capStart: o.capStart,
+        capEnd,
+        dirStart: o.dirStart,
+        dirEnd,
+      })
   }
   // Le point PRÉCÉDENT, mémorisé pour le DÉBORD D'UN PAS aux frontières : le
   // clip longitudinal interpole son point de croisement ; ici la frontière
@@ -588,6 +634,25 @@ export function rubansDepuisSections(
     // normale du SEGMENT en local) — si l'une d'elles s'y met un jour, le
     // préfixe corrompra `nrm` en silence. Réserve posée par la garde.
     const okN = normaleEn(baked, i, n, nrm)
+    /**
+     * TANGENTE DU SEGMENT (i−1 → i), calculée UNE FOIS par point — et c'est la
+     * même expression pour les DEUX branches qui l'utilisent (un ruban qui
+     * s'ouvre ici, un ruban qui s'y ferme). C'est ce qui rend STRUCTUREL, et non
+     * coïncident, l'invariant du bloc `netCut` : les deux côtés d'une même
+     * coupure naissent sur ce segment-là, donc reçoivent littéralement le même
+     * plan (leçon n°94 — les jumeaux se déplacent, ils ne se recopient pas).
+     *
+     * La normale des offsets s'en déduit par un quart de tour : `snx = -sty` et
+     * `sny = stx` valent littéralement `-(cy − pcy) / slen` et
+     * `(cx − pcx) / slen`, les deux expressions d'avant ce diff (la négation
+     * IEEE754 est exacte) — la géométrie des rubans ne bouge pas d'un ulp.
+     */
+    const slen = i > 0 ? Math.hypot(cx - pcx, cy - pcy) : 0
+    const stx = slen > 1e-9 ? (cx - pcx) / slen : 0
+    const sty = slen > 1e-9 ? (cy - pcy) / slen : 0
+    const snx = -sty
+    const sny = stx
+    const dirSeg: [number, number] | undefined = slen > 1e-9 ? [stx, sty] : undefined
     const sec = sections[i] ?? []
     // Paires INTÉRIEURES de largeur non nulle. Les `[0,0]` (pointe effilée
     // prise sur largeur nulle) sont écartés ICI et pas dans T1 : ils portent
@@ -659,14 +724,23 @@ export function rubansDepuisSections(
           const fr = pr + (r - pr) * tf
           const fmid = (bissRes.fa + bissRes.fb) / 2
           const fhalf = (bissRes.fb - bissRes.fa) / 2
-          // normale du SEGMENT au point de frontière
-          const slen = Math.hypot(cx - pcx, cy - pcy)
-          const snx = slen > 1e-9 ? -(cy - pcy) / slen : 0
-          const sny = slen > 1e-9 ? (cx - pcx) / slen : 0
+          // normale du SEGMENT au point de frontière (cf. `snx`/`sny` plus haut)
           pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
         }
         pts.push(px, py, pw)
-        rest.push({ pts, inside, capStart: i === 0 ? capStartTrait : false, a, b, vu: true })
+        rest.push({
+          pts,
+          inside,
+          capStart: i === 0 ? capStartTrait : false,
+          // Ouvert au point 0 : le bout est celui du TRAIT, donc son plan est
+          // celui que le parent portait (`dirTrait0`, nul si l'embout est rond
+          // — il n'y a alors rien à trancher). Ouvert ailleurs : le bout est une
+          // coupure, et son plan est la tangente du segment de frontière.
+          dirStart: i === 0 ? dirTrait0 : dirSeg,
+          a,
+          b,
+          vu: true,
+        })
       }
     }
     for (let k = 0; k + 1 < dedans.length; k += 2) traiter(dedans[k]!, dedans[k + 1]!, true)
@@ -682,21 +756,22 @@ export function rubansDepuisSections(
         const fx = pcx + (cx - pcx) * tf
         const fy = pcy + (cy - pcy) * tf
         const fr = pr + (r - pr) * tf
-        const slen = Math.hypot(cx - pcx, cy - pcy)
-        const snx = slen > 1e-9 ? -(cy - pcy) / slen : 0
-        const sny = slen > 1e-9 ? (cx - pcx) / slen : 0
         const fmid = (bissRes.fa + bissRes.fb) / 2
         const fhalf = (bissRes.fb - bissRes.fa) / 2
         o.pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
       }
-      clore(o, false)
+      // Fermé en cours de tracé : le bout est une COUPURE, et son plan est la
+      // tangente du MÊME segment que celui qui vient d'ouvrir son voisin.
+      clore(o, false, dirSeg)
     }
     ouverts = rest
     pcx = cx
     pcy = cy
     pr = r
   }
-  for (const o of ouverts) clore(o, capEndTrait)
+  // Encore ouvert au dernier point : le bout est celui du TRAIT (`dirTraitN`,
+  // nul si son embout est rond — rien à trancher).
+  for (const o of ouverts) clore(o, capEndTrait, dirTraitN)
   return finis
 }
 

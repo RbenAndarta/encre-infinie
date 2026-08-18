@@ -23,7 +23,8 @@
     "banc:export-teinte": "node bancs/banc-export-teinte.mjs",
     "banc:gomme-ordre": "node bancs/banc-gomme-ordre.mjs",
     "banc:visee-calques": "node bancs/banc-visee-calques.mjs",
-    "banc:gestes": "node bancs/banc-gestes-interrompus.mjs"
+    "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",
+    "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

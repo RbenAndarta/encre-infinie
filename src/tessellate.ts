@@ -71,6 +71,37 @@ export interface BrushOptions {
    */
   netCut?: boolean
   /**
+   * LE PLAN DE COUPE VOYAGE AVEC LE MORCEAU (découpe transverse) — direction du
+   * tracé PARENT au point exact où il a été tranché, en px de DESSIN et dans le
+   * repère LOCAL du morceau, celui de `points`.
+   *
+   * Sans elle, le bloc `netCut` DEVINE la normale de son plan sur le premier
+   * (resp. dernier) segment BRUT du morceau. Sur un morceau LONGITUDINAL ce
+   * segment suit la ligne centrale du parent et la devinette tombe juste. Sur un
+   * ruban TRANSVERSE elle est fausse : le premier point est le point de
+   * frontière bissecté, décalé LATÉRALEMENT de `mid · r`, donc le premier
+   * segment part en biais — mesuré −64° sur un trait HORIZONTAL. Le plan ne fait
+   * alors plus face à l'embout, `clampS`/`clampE` ne rabattent presque rien, et
+   * les disques des sub-points suivants reforment le bout ROND que la leçon n°65
+   * dit qu'on ne peut retirer qu'en TRANCHANT (mesuré : +481 px d'encre, +7,7 %
+   * de la surface prise, entièrement en deux croissants aux deux bouts).
+   *
+   * ⚠️ C'est de la GÉOMÉTRIE du morceau, pas une décision de la frame : ces deux
+   * champs sont donc PERSISTÉS — contrairement à `netCut`, qui est du RENDU et
+   * que `tessOptionsFor` dérive de l'opacité à chaque tessellation. Corollaire :
+   * ils vivent dans un repère que `applyXformToStroke` RÉÉCRIT, donc ils tournent
+   * (et se mirroitent) avec le morceau, sinon une rotation rouvrirait l'arrondi
+   * en silence.
+   *
+   * Convention, la MÊME pour les deux bouts : le vecteur pointe dans le SENS DU
+   * TRACÉ. `cutEndDir` n'est pas retourné ici — le bloc `netCut` le retourne
+   * lui-même, exactement comme il retournait `rawX[n−1] − rawX[n−2]`. Ni la
+   * norme ni la finitude ne sont supposées : une direction dégénérée fait
+   * retomber sur la devinette d'avant, AU BIT.
+   */
+  cutStartDir?: [number, number]
+  cutEndDir?: [number, number]
+  /**
    * Le 3e canal des points est le RAYON (px de dessin, échelle 1), et non la
    * pression : les points SONT la ligne centrale. La passe 1 les prend tels
    * quels — ni streamline, ni pression, ni fuseau (cf. `bakeRadius`).
@@ -838,6 +869,15 @@ let cutEpx = 0
 let cutEpy = 0
 let cutEnx = 0
 let cutEny = 0
+/**
+ * Le plan a-t-il été FOURNI par le découpeur (`cutStartDir`/`cutEndDir`) plutôt
+ * que deviné ? Ce n'est pas qu'une provenance : c'est ce qui commande la
+ * FENÊTRE du rabattement, et le pourquoi est au bloc `netCut` (« LA FENÊTRE
+ * D'UN PLAN FOURNI »). Faux sur toute coupe longitudinale, donc sur tout ce qui
+ * existait avant ces deux champs.
+ */
+let cutSFourni = false
+let cutEFourni = false
 
 /**
  * LIGNE CENTRALE LISSÉE + RAYON par sub-point — c'est-à-dire les deux premières
@@ -960,8 +1000,21 @@ export function tessellateStroke(
   // côtés, là où deux voisinages de spline différents donneraient deux plans
   // légèrement tournés — un jour d'épaisseur sub-pixel, invisible à ×1 et bien
   // visible au zoom profond (leçon n°61 : mesurer à plusieurs paliers).
+  //
+  // …SAUF quand le découpeur a FOURNI le plan (`cutStartDir`/`cutEndDir`) : la
+  // devinette ci-dessus suppose que le premier segment du morceau suit la ligne
+  // centrale du parent, ce qui est vrai d'une coupe longitudinale et FAUX d'un
+  // ruban transverse (cf. `BrushOptions.cutStartDir`). La direction fournie est
+  // la tangente du PARENT au point de coupure : elle garantit le même invariant,
+  // et plus fortement — les deux côtés d'une même coupure naissent du même
+  // segment du parent, donc reçoivent littéralement la même direction.
+  //
+  // Toujours en px de DESSIN, dans le repère local du morceau : la même unité et
+  // le même référentiel que `rawX`/`rawY` qu'elle remplace (leçon n°50).
   cutSOn = false
   cutEOn = false
+  cutSFourni = false
+  cutEFourni = false
   // Les deux morceaux se CHEVAUCHENT d'un peu moins d'un pixel écran au lieu de
   // se toucher exactement : le plan est reculé de `eps` vers l'extérieur. Sans
   // ça, les pixels à cheval sur la frontière ne reçoivent que la couverture
@@ -995,11 +1048,17 @@ export function tessellateStroke(
     const apparent = Math.max(detail, rs > 1e-9 ? 1 / rs : 1)
     const eps = 0.7 / apparent
     if (clipStart) {
-      const dx = rawX[1]! - rawX[0]!
-      const dy = rawY[1]! - rawY[0]!
-      const L = Math.hypot(dx, dy)
+      // Direction FOURNIE d'abord ; dégénérée ou non finie (`hypot` rend NaN,
+      // que `> 1e-9` écarte), on retombe sur la devinette d'avant, au bit.
+      const f = opts.cutStartDir
+      const fL = f === undefined ? 0 : Math.hypot(f[0], f[1])
+      const donnee = f !== undefined && fL > 1e-9
+      const dx = donnee ? f[0] : rawX[1]! - rawX[0]!
+      const dy = donnee ? f[1] : rawY[1]! - rawY[0]!
+      const L = donnee ? fL : Math.hypot(dx, dy)
       if (L > 1e-9) {
         cutSOn = true
+        cutSFourni = donnee
         cutSnx = dx / L
         cutSny = dy / L
         cutSpx = subX[0]! - cutSnx * eps
@@ -1007,11 +1066,18 @@ export function tessellateStroke(
       }
     }
     if (clipEnd) {
-      const dx = rawX[n - 1]! - rawX[n - 2]!
-      const dy = rawY[n - 1]! - rawY[n - 2]!
-      const L = Math.hypot(dx, dy)
+      // Même convention qu'au début : la direction fournie est celle du SENS DU
+      // TRACÉ, comme `rawX[n−1] − rawX[n−2]` qu'elle remplace — c'est la normale
+      // du plan, ci-dessous, qui la retourne vers l'intérieur du morceau.
+      const f = opts.cutEndDir
+      const fL = f === undefined ? 0 : Math.hypot(f[0], f[1])
+      const donnee = f !== undefined && fL > 1e-9
+      const dx = donnee ? f[0] : rawX[n - 1]! - rawX[n - 2]!
+      const dy = donnee ? f[1] : rawY[n - 1]! - rawY[n - 2]!
+      const L = donnee ? fL : Math.hypot(dx, dy)
       if (L > 1e-9) {
         cutEOn = true
+        cutEFourni = donnee
         cutEnx = -dx / L
         cutEny = -dy / L
         cutEpx = subX[m - 1]! - cutEnx * eps
@@ -1028,15 +1094,50 @@ export function tessellateStroke(
    *
    * Le total ne se calcule que pour un morceau coupé ; un trait ordinaire ne
    * paie pas cette boucle.
+   *
+   * ⚠️ LA FENÊTRE D'UN PLAN FOURNI EST AUTRE, ET SANS ELLE LE PLAN EST INERTE.
+   * Mesuré, pas déduit : sur un ruban TRANSVERSE, `arc < r` ne s'ouvre JAMAIS.
+   * Le ruban commence là où la section prise a une largeur nulle, puis grossit
+   * en TRAVERSANT la largeur du parent — son arc et son rayon montent donc du
+   * même pas (relevé sur un lasso à 81° d'un trait horizontal de rayon 20 :
+   * deuxième point à l'arc 17,4 pour un rayon 16,4, donc fenêtre FERMÉE), et le
+   * disque de rayon 16,4 qui débordait de 10,7 px en arrière du plan restait
+   * entier : c'est le croissant que Reda voyait (+22,6 % d'encre en trop à 81°).
+   * Poser le bon plan sans ouvrir cette fenêtre ne changeait pas UN pixel — les
+   * deux moitiés du correctif ne valent que réunies.
+   *
+   * La grandeur juste est l'AVANCE le long de la NORMALE du plan (`|Δ·n|`
+   * accumulé), et non la longueur du chemin : c'est elle qui borne la distance
+   * au plan (`h ≤ avance`, par inégalité triangulaire), donc `avance < r` reste
+   * une fenêtre CONSERVATRICE, jamais l'exacte `h < r`. Et c'est bien
+   * `h < r` qu'il ne faut PAS prendre : elle a été mesurée à **443 px d'encre
+   * perdus** sur une coupe longitudinale en courbe, où la distance au plan
+   * SATURE sous le rayon et où le rabattement finissait par couvrir tout le
+   * morceau (voir « LES QUADS NE SONT JAMAIS RABATTUS »). L'avance, elle,
+   * accumule et ne sature pas.
+   *
+   * Réservée aux plans FOURNIS (`cutSFourni`/`cutEFourni`), c'est-à-dire à la
+   * seule coupe transverse : la coupe longitudinale garde `arc` au bit, avec la
+   * mesure des 443 px qui l'a réglée.
    */
   const needArc = cutSOn || cutEOn
+  const needAvance = cutSFourni || cutEFourni
   let arcTotal = 0
+  let avanceETotal = 0
   if (needArc) {
     for (let i = 1; i < m; i++) {
-      arcTotal += Math.hypot(subX[i]! - subX[i - 1]!, subY[i]! - subY[i - 1]!)
+      const ddx = subX[i]! - subX[i - 1]!
+      const ddy = subY[i]! - subY[i - 1]!
+      arcTotal += Math.hypot(ddx, ddy)
+      if (cutEFourni) avanceETotal += Math.abs(ddx * cutEnx + ddy * cutEny)
     }
   }
   let arc = 0
+  /** Avance le long de la normale de chaque plan, accumulée depuis le DÉBUT du
+   * morceau. Celle de la fin se lit à rebours (`avanceETotal − avanceE`), comme
+   * `arcTotal − arc` juste à côté. */
+  let avanceS = 0
+  let avanceE = 0
   let v = 0
   let ii = 0
 
@@ -1046,8 +1147,8 @@ export function tessellateStroke(
     const r = subR[i]!
     // Deux comparaisons par sub-point ; sur un trait ordinaire, `cutSOn` et
     // `cutEOn` sont faux et rien d'autre n'est évalué.
-    const clampS = cutSOn && arc < r
-    const clampE = cutEOn && arcTotal - arc < r
+    const clampS = cutSOn && (cutSFourni ? avanceS : arc) < r
+    const clampE = cutEOn && (cutEFourni ? avanceETotal - avanceE : arcTotal - arc) < r
     const anyClamp = clampS || clampE
 
     // Disque à CHAQUE point : cap aux extrémités, joint rond partout ailleurs.
@@ -1233,7 +1334,18 @@ export function tessellateStroke(
     // pas sur `x1`/`x2` que le cap carré de l'embout plat déplace ; et sous
     // `needArc`, pour ne pas ajouter un `Math.hypot` par sub-point au trait en
     // cours, à chaque frame, pour un cas qui ne s'y présente jamais.
-    if (needArc && i < m - 1) arc += Math.hypot(subX[i + 1]! - x, subY[i + 1]! - y)
+    if (needArc && i < m - 1) {
+      const ddx = subX[i + 1]! - x
+      const ddy = subY[i + 1]! - y
+      arc += Math.hypot(ddx, ddy)
+      // Sous `needAvance` : deux produits scalaires par sub-point d'un morceau
+      // TRANSVERSE, et rien pour tout le reste — le trait en cours n'entre même
+      // pas dans le bloc englobant.
+      if (needAvance) {
+        if (cutSFourni) avanceS += Math.abs(ddx * cutSnx + ddy * cutSny)
+        if (cutEFourni) avanceE += Math.abs(ddx * cutEnx + ddy * cutEny)
+      }
+    }
   }
 
   return { positions: pos, uvs: scratchUv, indices: idx, vertexCount: v, indexCount: ii }

@@ -1425,3 +1425,143 @@ un trait précisément pour pouvoir gommer autour sans l'atteindre.
   le commentaire de `pileSousPointe` qui doit être corrigé, pas le code.
 
 Le premier sens est celui de Procreate et celui que le commentaire annonce.
+
+## CONSTAT N°21 DE REDA (2026-08-18) — « au lasso, ça ne respecte pas le lasso »
+
+> Signalé avec deux captures : un petit morceau pris au lasso ressort en
+> **capsule à bouts ronds** qui DÉBORDE du tracé pointillé du lasso. Formulé
+> par lui : « la partie sélectionnée perd ses propriétés posées, après la
+> sélection elle se déforme ».
+
+### Reproduit, et mesuré au pixel
+
+Trait épais (Pinceau, 75 % de la taille max) avec profil de pression en fuseau,
+lasso oblique de 4 sommets à mi-longueur, morceau déplacé de (260, 200) px puis
+désélectionné. Comparaison entre **l'encre que le lasso enfermait** (encre du
+trait AVANT tout lasso ∩ polygone du lasso) et **l'encre arrivée à destination**
+(translatée du même vecteur) :
+
+| grandeur | valeur |
+|---|---|
+| encre enfermée par le lasso | 6 269 px |
+| encre réellement emportée | 6 706 px |
+| **encre EN TROP** | **+481 px = +7,7 % de surface** |
+| encre manquante | 44 px = 0,7 % |
+| reste sur place mangé par la coupe | 64 px = 0,5 % |
+
+Le surplus n'est pas diffus : il est **entièrement dans deux croissants**, un à
+chaque bout — les embouts ronds que la coupe aurait dû trancher. Le morceau
+pris n'est donc **pas le complément du trou qu'il laisse** : le trou est coupé
+à plat, le morceau est arrondi.
+
+### L'A/B qui désigne le chemin fautif
+
+Même trait horizontal épais, même geste de déplacement, seule la GÉOMÉTRIE du
+lasso change :
+
+| lasso | `decoupeEnAttente()` | bouts du morceau pris |
+|---|---|---|
+| perpendiculaire au trait | `transverse: false` (longitudinal) | **coupes droites** ✅ |
+| **en biais** | `transverse: true` (T3) | **arrondis, débordants** ❌ |
+
+C'est donc le chemin TRANSVERSE — la tranche qui existe précisément pour que
+le lasso soit respecté à la lettre — qui perd le tranchage net.
+
+### La cause, vérifiée au code puis à la sonde
+
+`tessellateStroke` (bloc « TRANCHAGE NET (T20, `netCut`) ») prend la normale de
+son plan sur **la direction du premier/dernier segment BRUT du morceau**. Sur un
+run longitudinal ce segment suit la ligne centrale : le plan tombe juste. Sur un
+ruban transverse, le premier point est le point de frontière bissecté, **décalé
+latéralement** de `fmid·fr` : le premier segment part en biais.
+
+Sonde sur un trait HORIZONTAL (axe attendu ≈ 0°) :
+
+| morceau | `capStart` / `capEnd` | premier segment | dernier segment | axe |
+|---|---|---|---|---|
+| reste gauche | true / false | 0° | **−65°** | −6° |
+| **pris** | false / false | **−64°** | **−64°** | −11° |
+| reste droit | false / true | **−65°** | 0° | −5° |
+
+Le plan est tourné de ~64°, il ne fait plus face à l'embout, `clampS`/`clampE`
+ne rabattent presque rien, et les disques des sub-points suivants reforment un
+bout rond : **c'est la leçon n°65 qui revient par une porte que personne n'avait
+fermée**. Le modèle, lui, est JUSTE — les trois morceaux portent bien
+`capStart`/`capEnd` à faux sur leurs bouts coupés. Le défaut est entièrement au
+RENDU du plan.
+
+### Correctif retenu
+
+Faire **voyager le plan de coupe avec le morceau** plutôt que de le deviner
+depuis sa géométrie : `cutStartDir`/`cutEndDir` en options de brosse (géométrie
+du morceau, donc persistées), renseignées par `rubansDepuisSections` avec la
+TANGENTE DU PARENT au point de frontière. L'invariant « les deux côtés d'une
+même coupure sont tranchés par le MÊME plan » devient gratuit et par
+construction : le ruban intérieur et son complément naissent au même point de
+frontière, sur le même segment, donc reçoivent la même tangente.
+
+⚠️ Point mineur non traité, consigné : `applyXformToStroke` réécrit les points
+d'un morceau — une direction stockée doit subir la même rotation/miroir, sinon
+tourner un morceau coupé rouvre le défaut en silence.
+
+### RÉSULTAT NÉGATIF ACQUIS — subdiviser la ligne centrale n'y fait RIEN
+
+Le correctif du plan fait tomber le débord de **22,71 % à 15,04 %** (banc
+`banc:coupe-biais`, A/B rejoué dans deux worktrees séparés). Le résidu a été
+attribué par lecture à « les sections franchissent le bord oblique en un seul
+pas ». **Mesuré, l'hypothèse est FAUSSE** — et dans le sens contraire à
+l'intuition.
+
+Prototype jetable : densification de `bakeRadius` par interpolation linéaire des
+triplets (x, y, rayon) avant la passe transverse, facteur `K` piloté depuis la
+page. Trait horizontal épais, pression constante, lasso oblique à 4 sommets,
+glissement d'un décalage ENTIER, caméra au repos.
+
+| subdivision | encre en trop | encre manquante |
+|---|---|---|
+| K = 1 (aucune) | 311 px = **4,33 %** | 0,26 % |
+| K = 4 | 470 px = **6,55 %** | 0 % |
+| K = 12 | 496 px = **6,91 %** | 0 % |
+
+Subdiviser **AGGRAVE** le débord et fait tomber le manquant à zéro : plus de
+points = plus de disques = plus de couverture. Le résidu n'est donc pas une
+affaire de résolution, c'est la **forme même des primitives** — un disque centré
+sur la ligne offsettée déborde toujours d'une corde oblique, et les quads ne sont
+jamais rabattus (`tessellate.ts`, « LES QUADS NE SONT JAMAIS RABATTUS »,
+leçon n°69).
+
+⚠️ **NE PAS RE-CHERCHER LA SUBDIVISION.** En revanche la conclusion « il faut
+l'option E » était PRÉMATURÉE, et la suite l'a corrigée — voir l'ÉCHELLE
+ci-dessous : deux marches bien moins chères la précèdent.
+
+> Piège de mesure rencontré et consigné : la première passe annonçait **92,88 %**
+> de débord. La fenêtre d'arrivée descendait sur la **barre d'outils du bas**,
+> sombre, donc comptée comme de l'encre. Une fenêtre de mesure se borne sur ce
+> qu'elle prétend voir, pas sur ce qui tient à l'écran.
+
+
+### L'ÉCHELLE MESURÉE — trois marches, sur la géométrie de la capture de Reda
+
+Trait en diagonale, lasso oblique à 4 sommets, morceau déplacé d'un décalage
+ENTIER, caméra au repos. Même document, même geste, seule change l'origine du
+plan de coupe.
+
+| plan de coupe | encre en trop | encre manquante |
+|---|---|---|
+| aucun (état d'avant) | 481 px = **7,67 %** | 0,70 % |
+| **tangente du parent** (le correctif livré) | 448 px = **7,15 %** | 0,70 % |
+| **arête du LASSO** (prototype mesuré) | 288 px = **4,59 %** | 0,69 % |
+
+Deux enseignements, tous deux à l'image plutôt qu'au chiffre :
+
+1. **La tangente du parent est le mauvais plan** — elle tranche PERPENDICULAIREMENT
+   au trait alors que le lasso coupe EN BIAIS, et le quartier au-delà de l'arête
+   survit. Le correctif livré ne vaut donc pleinement que sur les lassos très
+   inclinés (22,71 → 15,04 % au banc) et presque rien aux angles courants
+   (7,67 → 7,15 %). **C'est la PLOMBERIE qui compte** : elle fait voyager un plan
+   avec le morceau, quel que soit celui qui le calcule.
+2. **Le résidu change de NATURE** avec le bon plan : le croissant devient un
+   **peigne** le long de la coupe — la signature des QUADS, qui ne sont jamais
+   rabattus (`tessellate.ts`, leçon n°69), là où seuls les DISQUES le sont. La
+   troisième marche est donc bornée et nommée : **rabattre aussi les quads au
+   même plan**, et non l'option E.

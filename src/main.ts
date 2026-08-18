@@ -3822,6 +3822,23 @@ interface SplitPiece {
    * (`ClipRun`), absent au banc par index — il ne sert qu'à savoir lesquels
    * partent en glissement (`forDrag`), jamais à la géométrie. */
   inside?: boolean
+  /**
+   * LE PLAN DE COUPE DE CE BOUT, quand le découpeur le connaît : la tangente du
+   * PARENT là où il a tranché, en px de dessin et dans le repère du parent (donc
+   * invariante par le rebasage que `splitStroke` fait juste après — une
+   * translation ne touche pas une direction).
+   *
+   * Elle EXISTE pour la coupe transverse (`RubanTransverse`), dont le premier
+   * point est décalé latéralement et dont le premier segment ne dit donc rien du
+   * plan ; elle est ABSENTE de la coupe longitudinale, où la devinette du
+   * tessellateur (le premier segment du morceau) est exacte et doit le rester au
+   * bit. Voir `BrushOptions.cutStartDir` pour le chiffre du défaut.
+   *
+   * ⚠️ JUMEAU DÉCLARÉ : `ClipRun` porte les deux mêmes champs, pour la même
+   * raison — c'est lui que `pendingSplits` mémorise et que l'aperçu tessellise.
+   */
+  dirStart?: [number, number]
+  dirEnd?: [number, number]
 }
 
 /**
@@ -3869,10 +3886,30 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
     if (pts.length < 6) continue
     // Un bout COUPÉ n'est pas une extrémité de tracé : l'embout plat ne doit
     // pas y supprimer son disque, sinon chaque coupure laisse une couture.
+    //
+    // LES PLANS DE COUPE SONT ÉCRITS EXPLICITEMENT, y compris à `undefined`, dès
+    // que l'un des deux côtés en a un À POSER ou À RETIRER. Le retrait n'est pas
+    // une précaution : `base` est la brosse du PARENT, et si celui-ci était
+    // lui-même un morceau tranché, ses plans à LUI se seraient propagés par le
+    // `...` à des morceaux dont les bouts ne sont plus les siens — un plan hérité
+    // au mauvais endroit trancherait de travers, en silence et pour de bon
+    // (`brush` est persisté). Recouper un morceau déjà découpé est le cas
+    // NOMINAL de ce moteur, pas un cas limite (cf. `bakeRadius`).
+    const plans =
+      piece.dirStart !== undefined ||
+      piece.dirEnd !== undefined ||
+      base.cutStartDir !== undefined ||
+      base.cutEndDir !== undefined
     const brush =
-      piece.capStart && piece.capEnd
+      piece.capStart && piece.capEnd && !plans
         ? base
-        : { ...base, capStart: piece.capStart, capEnd: piece.capEnd }
+        : {
+            ...base,
+            capStart: piece.capStart,
+            capEnd: piece.capEnd,
+            cutStartDir: piece.dirStart,
+            cutEndDir: piece.dirEnd,
+          }
     // Le repère d'un trait est relatif à SON premier point : on rebase.
     const fx = pts[0]!
     const fy = pts[1]!
@@ -4709,6 +4746,11 @@ interface ClipRun {
   inside: boolean
   capStart: boolean
   capEnd: boolean
+  /** Le plan de coupe de ce bout — voir `SplitPiece.dirStart`, dont ces deux
+   * champs sont le jumeau déclaré. `clipBakedByPoly` ne les renseigne JAMAIS
+   * (sa devinette est exacte) ; `rubansDepuisSections`, si. */
+  dirStart?: [number, number]
+  dirEnd?: [number, number]
 }
 
 /**
@@ -6756,6 +6798,14 @@ function joindreSelection(): void {
     ...a.brush,
     capStart: a.brush.capStart !== false,
     capEnd: b.brush.capEnd !== false,
+    // LES PLANS DE COUPE SUIVENT LEURS EMBOUTS, exactement comme la ligne du
+    // dessus : le début du recollé est celui de `a`, sa FIN celle de `b`. Le
+    // `...` a recopié le plan de fin de `a` — le laisser ferait trancher le bout
+    // de `b` selon un azimut qui n'a jamais été le sien. Écrits tous les deux,
+    // et pas seulement celui qui change : une paire de champs qui se lit d'un
+    // seul côté est ce qui a produit la leçon n°94.
+    cutStartDir: a.brush.cutStartDir,
+    cutEndDir: b.brush.cutEndDir,
   }
   // Le morceau recollé naît AVANT que les deux sources ne partent : même règle
   // que `splitStroke`, et elle tient pour la même raison — tout se joue dans la
@@ -8207,10 +8257,23 @@ const MEME_COULEUR_PCT = 2
  *  - `detail`, `radiusScale`, `minRadius` : réglés au RENDU par `tessOptionsFor`
  *    (LOD, verrou d'épaisseur) — deux traits identiques dessinés à deux zooms
  *    en diffèrent ;
- *  - `capStart`, `capEnd`, `bakedRadius` : posés par la DÉCOUPE — sans cette
- *    exclusion, deux morceaux d'un même trait n'auraient pas la même brosse.
+ *  - `capStart`, `capEnd`, `bakedRadius`, `cutStartDir`, `cutEndDir` : posés par
+ *    la DÉCOUPE — sans cette exclusion, deux morceaux d'un même trait n'auraient
+ *    pas la même brosse. Les deux plans de coupe sont dans la liste pour
+ *    exactement la raison qui y met les embouts, et leur oubli se serait payé
+ *    deux fois : « Même brosse » séparerait les deux moitiés d'une coupure, et
+ *    ⌘J refuserait de les recoller (`paireAJoindre` compare ces signatures).
  */
-const BROSSE_HORS_SIGNATURE = new Set(['detail', 'radiusScale', 'minRadius', 'capStart', 'capEnd', 'bakedRadius'])
+const BROSSE_HORS_SIGNATURE = new Set([
+  'detail',
+  'radiusScale',
+  'minRadius',
+  'capStart',
+  'capEnd',
+  'bakedRadius',
+  'cutStartDir',
+  'cutEndDir',
+])
 /** Mémo par objet `brush` (identité), donc libéré avec le trait. */
 const brosseSigCache = new WeakMap<BrushOptions, string>()
 /**
@@ -8576,8 +8639,26 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
     // le résultat sont la même géométrie au demi-ulp près — le morceau réel
     // rebase ses points sur SON premier point en Float32, ce qui déplace
     // l'arrondi, et son détail LOD est celui du même `tessOptionsFor`.
+    //
+    // Plans de coupe posés ET retirés à l'identique de `splitStroke` — c'est la
+    // condition de la promesse ci-dessus : un aperçu qui garderait le plan du
+    // parent (ou n'aurait pas celui du ruban) montrerait un bout que la
+    // matérialisation ne rendrait pas.
+    const plans =
+      r.dirStart !== undefined ||
+      r.dirEnd !== undefined ||
+      base.cutStartDir !== undefined ||
+      base.cutEndDir !== undefined
     const opts: BrushOptions =
-      r.capStart && r.capEnd ? base : { ...base, capStart: r.capStart, capEnd: r.capEnd }
+      r.capStart && r.capEnd && !plans
+        ? base
+        : {
+            ...base,
+            capStart: r.capStart,
+            capEnd: r.capEnd,
+            cutStartDir: r.dirStart,
+            cutEndDir: r.dirEnd,
+          }
     const geo = tessellateStroke(r.points, opts)
     if (geo.indexCount === 0) continue
     // Teinte de sélection portée par la COULEUR du tronçon, exactement comme
@@ -9298,7 +9379,25 @@ const XBOX_YELLOW = 0xffcc00
 const xformMat = new Matrix()
 
 function snapshotGeom(s: StrokeRec): StrokeGeom {
-  return { points: s.points, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+  const g: StrokeGeom = { points: s.points, originX: s.originX, originY: s.originY, drawZoom: s.drawZoom }
+  /**
+   * LES PLANS DE COUPE SONT DE LA GÉOMÉTRIE, pas un réglage de brosse — ils
+   * vivent dans le repère LOCAL du trait, celui que toute transformation
+   * réécrit (`applyXformToStroke`). Un snapshot qui ne les porterait pas
+   * rendrait, au premier ⌘Z, les points d'AVANT avec les plans d'APRÈS : le
+   * bout tranché se remettrait à trancher de travers, donc à s'arrondir
+   * (leçon n°65), sans le moindre pas d'historique qui le décrive.
+   *
+   * Posés SEULEMENT quand ils existent : `brush` reste `undefined` sur tout
+   * trait ordinaire, donc `setStrokeGeometry` ne touche pas à la brosse et les
+   * chemins d'avant ce diff sont inchangés au bit. Même contrat que la
+   * simplification (T16b), qui est l'autre écrivain de ce champ — et c'est ici,
+   * dans le SEUL constructeur de snapshots, plutôt qu'à ses huit appelants
+   * (`selOriginal`, `applyTransformOp`, `resetSelection`…) : une liste de sites
+   * à tenir à jour est exactement ce que la leçon n°66 fait payer.
+   */
+  if (s.brush.cutStartDir !== undefined || s.brush.cutEndDir !== undefined) g.brush = s.brush
+  return g
 }
 
 // ————————————————— modes de transformation et angle de boîte (T17) —————————————————
@@ -9622,6 +9721,47 @@ function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
   s.mesh.scale.set(k * tf.sx, k * tf.sy)
 }
 
+/**
+ * LA PARTIE LINÉAIRE de la transformation, appliquée à une DIRECTION — rotation,
+ * échelle, miroir, cisaillement de boîte ; ni pivot ni translation, une direction
+ * n'a pas de position.
+ *
+ * Écrite à côté de `xformPoint`/`xformPointOblique` et dans le MÊME ordre
+ * d'opérations (échelle dans les axes de la boîte, retour au monde, rotation) :
+ * c'est la seule façon qu'une direction reste solidaire des points qu'elle
+ * accompagne. Rendue NORMALISÉE — le tessellateur n'en lit que l'azimut, et une
+ * échelle non uniforme change bien cet azimut (c'est correct : le morceau, lui,
+ * s'incline aussi). Rend `null` sur une matrice qui écrase la direction
+ * (`sx = 0`), auquel cas l'appelant la LAISSE TOMBER plutôt que d'écrire une
+ * direction fausse.
+ *
+ * `dx`/`dy` sont en px de DESSIN du trait, et le résultat aussi : la conversion
+ * vers le monde (÷ `drawZoom`) puis le retour (× `newDrawZoom`) sont deux
+ * facteurs POSITIFS, qui ne peuvent pas changer un azimut (leçon n°50 — l'unité
+ * est nommée parce qu'elle est le piège).
+ */
+function xformDirection(dx: number, dy: number, tf: XformState): [number, number] | null {
+  let ax = dx * tf.sx
+  let ay = dy * tf.sy
+  if (tf.phi !== 0) {
+    const cp = Math.cos(tf.phi)
+    const sp = Math.sin(tf.phi)
+    const lx = (dx * cp + dy * sp) * tf.sx
+    const ly = (-dx * sp + dy * cp) * tf.sy
+    ax = lx * cp - ly * sp
+    ay = lx * sp + ly * cp
+  }
+  const cs = Math.cos(tf.theta)
+  const sn = Math.sin(tf.theta)
+  const rx = ax * cs - ay * sn
+  const ry = ax * sn + ay * cs
+  const L = Math.hypot(rx, ry)
+  // `!(L > 1e-9)` et non `L < 1e-9` : la première forme attrape AUSSI NaN
+  // (même idiome que `tessOptionsFor`).
+  if (!(L > 1e-9)) return null
+  return [rx / L, ry / L]
+}
+
 /** Géométrie NEUVE d'un trait après application de la matrice : échelle
  * uniforme s → drawZoom/s (l'épaisseur suit, LOD intact) ; non uniforme →
  * drawZoom/√(sx·sy) (approximation honnête) ; rotation absorbée dans les
@@ -9639,6 +9779,35 @@ function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
     np[i * 3] = (nwx - nox) * newDrawZoom
     np[i * 3 + 1] = (nwy - noy) * newDrawZoom
     np[i * 3 + 2] = s.points[i * 3 + 2]!
+  }
+  /**
+   * LES PLANS DE COUPE TOURNENT AVEC LE MORCEAU. Ils sont exprimés dans le
+   * repère local que cette fonction vient de réécrire : les laisser tels quels
+   * ferait trancher un morceau tourné de 45° selon l'azimut d'AVANT — le plan ne
+   * ferait plus face à son embout et l'arrondi de la leçon n°65 reviendrait, en
+   * silence, sans que rien à l'écran n'annonce que la géométrie a divergé du
+   * document. C'est la classe « unités / référentiel » (leçon n°50) : deux
+   * grandeurs du même trait, l'une transformée et l'autre pas.
+   *
+   * La TRANSLATION ne les atteint pas (une direction n'a pas de position) et
+   * l'échelle uniforme non plus (`xformDirection` renormalise) ; la rotation, le
+   * miroir et l'échelle non uniforme, si.
+   *
+   * Sur un trait ORDINAIRE (aucun plan), rien de tout ceci ne s'évalue et la
+   * fonction rend exactement l'objet d'avant ce diff, `brush` compris (absent).
+   */
+  const ds = s.brush.cutStartDir
+  const de = s.brush.cutEndDir
+  if (ds !== undefined || de !== undefined) {
+    const ns = ds === undefined ? null : xformDirection(ds[0], ds[1], tf)
+    const ne = de === undefined ? null : xformDirection(de[0], de[1], tf)
+    return {
+      points: np,
+      originX: nox,
+      originY: noy,
+      drawZoom: newDrawZoom,
+      brush: { ...s.brush, cutStartDir: ns ?? undefined, cutEndDir: ne ?? undefined },
+    }
   }
   return { points: np, originX: nox, originY: noy, drawZoom: newDrawZoom }
 }
@@ -9724,6 +9893,12 @@ function applyTransformOp(tf: XformState): void {
     if (s.dragging) {
       anyDragging = true
       tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+      // La brosse AVANT les points, comme dans `setStrokeGeometry` : tout ce qui
+      // suit la lit sur le trait. Cette branche écrit à la main ce que l'autre
+      // délègue — un morceau tranché tourné PENDANT un glissement (le cas
+      // nominal : on tourne ce qu'on vient de découper au lasso) passe par ici,
+      // et sans cette ligne ses plans de coupe resteraient à l'azimut d'avant.
+      if (geom.brush !== undefined) s.brush = geom.brush
       s.points = geom.points
       s.originX = geom.originX
       s.originY = geom.originY
