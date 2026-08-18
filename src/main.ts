@@ -4309,11 +4309,30 @@ function eraseAt(px: number, py: number): void {
   let top = -1
   const scope = eraseScope
   if (scope === null) {
-    // Scopée au calque ACTIF (comportement Procreate) — chemin d'avant la T16,
-    // mot pour mot : une comparaison, aucune indirection de plus.
+    /**
+     * Scopée au calque ACTIF (comportement Procreate).
+     *
+     * « Le dessus » se lit sur l'`order`, l'`id` ne départageant que les ex
+     * æquo — la MÊME clef d'empilement que `pileSousPointe` et que la branche
+     * multi-calques ci-dessous, jamais une seconde vérité. Cette branche
+     * comparait des `id`, ce que les deux commentaires relevaient : depuis
+     * moteur-ordre les deux grandeurs sont DÉCOUPLÉES, et les morceaux d'une
+     * découpe portent des `id` NEUFS avec l'`order` du parent (leçon n°61) —
+     * la gomme pelait donc le morceau récent d'un VIEUX trait avant le trait
+     * réellement au-dessus. Tant que `order === id` (un document jamais
+     * découpé) la clef rend exactement la même chose.
+     */
+    let topOrder = -Infinity
     index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
-      if (id > top && !s.erase && s.layerId === stack.activeId && strokeHitAt(s, wx, wy, rw)) top = id
+      if (s.erase || s.layerId !== stack.activeId) return
+      // Écarté AVANT le test de recouvrement, comme ci-dessous : un candidat
+      // qui ne peut plus gagner ne mérite pas un `strokeHitAt` (le seul coût
+      // par point non trivial de cette boucle).
+      if (s.order < topOrder || (s.order === topOrder && id < top)) return
+      if (!strokeHitAt(s, wx, wy, rw)) return
+      topOrder = s.order
+      top = id
     })
   } else {
     /**
@@ -4324,11 +4343,11 @@ function eraseAt(px: number, py: number): void {
      * pour les ex æquo — la même clef d'empilement que `selectAt` (T3), et pas
      * une seconde vérité.
      *
-     * Corollaire : sur ce chemin la gomme cesse de comparer des `id`, ce que le
-     * commentaire de `pileSousPointe` relève comme un défaut du chemin mono-
-     * calque. Ce défaut n'est PAS corrigé ici (il vit dans la branche ci-dessus,
-     * qui doit rester bit-identique) — il est seulement évité là où il aurait
-     * produit un choix arbitraire entre deux calques.
+     * Corollaire : sur ce chemin la gomme a cessé de comparer des `id` dès la
+     * T16a, là où l'`id` aurait produit un choix arbitraire entre deux calques.
+     * La branche mono-calque ci-dessus le fait désormais aussi — les deux
+     * portent la même clef, il n'y a plus de chemin qui empile autrement que
+     * l'autre.
      */
     let topRang = -1
     let topOrder = -Infinity
@@ -5719,8 +5738,8 @@ function selectByLasso(poly: number[]): void {
  * EMPILEMENT par `order`, jamais par `id` : les deux ne sont plus synonymes
  * depuis moteur-ordre, et les morceaux d'une découpe PARTAGENT l'`order` du
  * parent (leçon n°61) — l'`id` ne départage que les ex æquo, dans le même sens
- * (le plus récent devant). `eraseAt` compare encore des ids : c'est un défaut de
- * la gomme, relevé et laissé hors de ce diff.
+ * (le plus récent devant). `eraseAt` porte désormais la MÊME clef, sur ses deux
+ * branches : le défaut que cette phrase relevait est corrigé.
  *
  * SELECT BEHIND (`behind`) : chaque ⌘clic au MÊME point descend d'un cran et
  * boucle au bout. Une pile de traits qui se recouvrent est invisible par

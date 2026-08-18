@@ -1358,3 +1358,40 @@ morceaux.
 La rafale d'écriture IndexedDB des 514 traits neufs (autosave débouncé à 800 ms,
 hors de la fenêtre de mesure) et le coût de l'undo d'une entrée `split` à 448
 groupes. Hors chemin chaud par construction, mais **non vus**.
+
+## UNE QUATRIÈME LECTURE DE « QUI EST DESSUS » — le clic vise le trait CACHÉ
+
+> Trouvé par la garde du correctif de la gomme, **hors de son diff**. Même
+> classe de défaut, un cran plus haut : plusieurs lectures d'une même notion
+> qui divergent.
+
+`main.ts:5808` — `pileSousPointe` trie `b.order - a.order || b.id - a.id` et
+**ignore `stack.orderIndex(layerId)`**. Or sa portée `inSelectionGroup`
+(`layers.ts:362`) couvre le Primary **ET** les Secondary, et `order` est un
+compteur **GLOBAL** (`nextOrder`, `main.ts:11949`), pas par calque.
+
+**Le scénario** : Secondary armé sur un calque du BAS ; on y trace un trait
+après ceux du calque du haut. Il a le plus grand `order` et s'affiche pourtant
+**DESSOUS**.
+
+- `selectAt` (`:5838`, `pile[0]`) et `couperAuxCiseaux` (`:5925`, `pile[0]`)
+  désignent alors le trait **visuellement CACHÉ** ;
+- `eraseAt` multi-calques (`:4361`, rang de calque D'ABORD) désigne celui du
+  **dessus**.
+
+**Deux vérités de visée entre la gomme et le clic/les ciseaux** — exactement le
+défaut que le correctif de la gomme vient de fermer côté mono-calque.
+
+**Corollaire de rédaction** : le commentaire de `main.ts:4343` dit « la même
+clef d'empilement que `selectAt` ». Vrai en mono-calque ; **en multi c'est
+`eraseAt` qui a raison et `selectAt` qui diverge.** À corriger avec le
+correctif, pas avant.
+
+**Correctif suggéré, hors chemin chaud** : trier `pileSousPointe` sur
+`stack.orderIndex(a.layerId)` d'abord, puis `order`, puis `id`. Le tri a lieu
+au relâché, sur une poignée de candidats — aucun coût chaud.
+
+**Ce qui est vérifié SAIN au passage** : `strokeHitAt` n'a que **trois** sites
+d'appel dans tout `main.ts` (`eraseAt` mono, `eraseAt` multi, `pileSousPointe`)
+et les trois portent la même clef `order desc → id desc`. La divergence est
+donc uniquement sur le RANG DE CALQUE, pas sur la clef elle-même.
