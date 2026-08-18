@@ -13,7 +13,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "banc:t3": "node bancs/banc-t3.mjs",
-    "banc:quickshape": "node bancs/banc-quickshape.mjs"
+    "banc:quickshape": "node bancs/banc-quickshape.mjs",
+    "banc:cout-lasso": "node bancs/banc-cout-lasso.mjs",
+    "banc:texte": "node bancs/banc-texte.mjs",
+    "banc:texte-colonne": "node bancs/banc-texte-colonne.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

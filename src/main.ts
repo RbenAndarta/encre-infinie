@@ -5016,7 +5016,154 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
   return out
 }
 
+/** Côté de la GRILLE DES ARÊTES, en cellules sur le grand côté du lasso. */
+const BORD_GRILLE_N = 128
+
+/** La frontière du lasso passe-t-elle par un rectangle donné ? */
+interface GrilleBord {
+  /** Rectangle en px ÉCRAN, bornes comprises. */
+  touche(x0: number, y0: number, x1: number, y1: number): boolean
+}
+
+/**
+ * GRILLE DES ARÊTES DU LASSO — « la frontière passe-t-elle par ce rectangle ? »
+ * en quatre lectures, quel que soit le nombre de sommets.
+ *
+ * Construite UNE fois par `selectByLasso`, en O(sommets + cellules), pour
+ * répondre au garde de coût de la passe transverse (cf. `aPortee` plus bas).
+ *
+ * POURQUOI UNE IMAGE INTÉGRALE et pas un simple balayage de cellules : un trait
+ * dont la bbox couvre la moitié de la grille paierait la moitié des cellules à
+ * chaque requête, et on aurait DÉPLACÉ le coût au lieu de le retirer. Les
+ * drapeaux « une arête me traverse » sont donc sommés une fois pour toutes ;
+ * une requête rectangulaire est ensuite une addition de quatre entiers, quel
+ * que soit sa taille.
+ *
+ * LA MAILLE, et sa raison : le grand côté de la bbox du lasso divisé par
+ * `BORD_GRILLE_N`, cellule CARRÉE. Sur un lasso plein écran cela fait ~10 px —
+ * l'ordre de grandeur du rayon écran d'une vraie brosse, c'est-à-dire de la
+ * dilatation `rEcr` qu'on applique de toute façon à la requête : descendre plus
+ * fin n'affinerait plus rien et ferait dominer la somme intégrale (16 384
+ * additions à 128, quatre fois plus à 256). Monter plus grossier — 32 cellules,
+ * soit ~40 px de maille — ferait payer la passe à tout trait passant à 40 px de
+ * la frontière, c'est-à-dire à une bonne part de ce qu'on cherche à écarter.
+ *
+ * TOUT EST EN PX ÉCRAN (classe n°1) : le polygone arrive en écran, les bbox
+ * interrogées sont celles des points PROJETÉS à l'écran, et la maille en
+ * dérive. Aucune longueur de ce bloc n'est en px de dessin.
+ */
+function grilleAretes(
+  poly: number[],
+  bx0: number,
+  by0: number,
+  bx1: number,
+  by1: number,
+): GrilleBord {
+  const larg = bx1 - bx0
+  const haut = by1 - by0
+  // `1e-6` en plancher : un lasso réduit à un point (ou vide, bornes infinies)
+  // ne doit pas produire une maille nulle ou négative. La grille dégénère alors
+  // en une cellule, et la garde de bbox de `touche` répond avant de la lire.
+  const maille = Math.max(larg, haut, 1e-6) / BORD_GRILLE_N
+  const nx = Math.max(1, Math.min(BORD_GRILLE_N, Math.ceil(larg / maille)))
+  const ny = Math.max(1, Math.min(BORD_GRILLE_N, Math.ceil(haut / maille)))
+  const pas = nx + 1
+  // Image intégrale décalée de 1 : la ligne 0 et la colonne 0 restent nulles,
+  // ce qui évite un cas particulier à chaque lecture.
+  const somme = new Int32Array(pas * (ny + 1))
+  const cellule = (v: number, min: number, n: number): number => {
+    const k = Math.floor((v - min) / maille)
+    return k < 0 ? 0 : k >= n ? n - 1 : k
+  }
+  const m = poly.length / 2
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const ax = poly[j * 2]!
+    const ay = poly[j * 2 + 1]!
+    const bx = poly[i * 2]!
+    const by = poly[i * 2 + 1]!
+    // BBOX de l'arête, marquée PLEINE plutôt que rastérisée au trait :
+    // sur-marquer ne peut produire qu'un faux POSITIF (un trait qui paie la
+    // passe pour rien), jamais un faux négatif — le seul sens d'erreur
+    // admissible ici. Sur un lasso à main levée une arête fait quelques
+    // pixels et tient dans une ou deux cellules ; sur un lasso polygonal ses
+    // longues arêtes obliques marquent leur rectangle, ce qui reste SÛR.
+    const gx0 = cellule(Math.min(ax, bx), bx0, nx)
+    const gx1 = cellule(Math.max(ax, bx), bx0, nx)
+    const gy0 = cellule(Math.min(ay, by), by0, ny)
+    const gy1 = cellule(Math.max(ay, by), by0, ny)
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const base = (gy + 1) * pas
+      for (let gx = gx0; gx <= gx1; gx++) somme[base + gx + 1] = 1
+    }
+  }
+  for (let gy = 1; gy <= ny; gy++) {
+    for (let gx = 1; gx <= nx; gx++) {
+      const k = gy * pas + gx
+      somme[k] =
+        somme[k]! + somme[k - 1]! + somme[k - pas]! - somme[k - pas - 1]!
+    }
+  }
+  return {
+    touche(x0, y0, x1, y1) {
+      // Hors de la bbox du lasso il n'y a AUCUNE arête : répondre « non » n'est
+      // pas une approximation, c'est la définition de la bbox.
+      if (x1 < bx0 || x0 > bx1 || y1 < by0 || y0 > by1) return false
+      const cx0 = cellule(x0, bx0, nx)
+      const cx1 = cellule(x1, bx0, nx)
+      const cy0 = cellule(y0, by0, ny)
+      const cy1 = cellule(y1, by0, ny)
+      return (
+        somme[(cy1 + 1) * pas + cx1 + 1]! -
+          somme[(cy1 + 1) * pas + cx0]! -
+          somme[cy0 * pas + cx1 + 1]! +
+          somme[cy0 * pas + cx0]! >
+        0
+      )
+    },
+  }
+}
+
+/**
+ * LE COÛT DU DERNIER RELÂCHÉ DE LASSO — l'instrument qui manquait (leçon n°97).
+ *
+ * Un banc mesurait la CORRECTION de la découpe, jamais son COÛT : la passe
+ * transverse a donc pu tourner sur 96,8 % des candidats pendant trois bancs
+ * verts. La milliseconde seule est bruitée ; le RATIO `payants / candidats`,
+ * lui, ne l'est pas — c'est la grandeur que `banc:cout-lasso` verrouille.
+ *
+ * Ce ne sont que des incréments d'entiers et deux `performance.now()`, sur un
+ * chemin qui ne s'exécute qu'AU RELÂCHÉ (deux appelants, jamais le ticker ni
+ * `pointermove`).
+ */
+const lassoCout = {
+  /** Durée totale de `selectByLasso`, en ms. */
+  ms: 0,
+  /** Traits arrivés à la classification (après les filtres calque/verrou). */
+  candidats: 0,
+  /** Sortis d'emblée : hors de la bbox du lasso, LARGEUR comprise. */
+  horsPortee: 0,
+  /** Médiane dedans ET dehors. */
+  aCheval: 0,
+  /** Médiane entièrement dedans. */
+  enfermes: 0,
+  /** Médiane entièrement dehors, mais dans la bbox élargie du rayon. */
+  dehorsProches: 0,
+  /** Traits ayant payé `polyToStrokeLocal` + `bakeRadius`. */
+  payants: 0,
+  /** Traits ayant payé `sectionsTransverses` — la passe chère. */
+  transverses: 0,
+}
+
 function selectByLasso(poly: number[]): void {
+  const tCout = performance.now()
+  lassoCout.ms = 0
+  lassoCout.candidats = 0
+  lassoCout.horsPortee = 0
+  lassoCout.aCheval = 0
+  lassoCout.enfermes = 0
+  lassoCout.dehorsProches = 0
+  lassoCout.payants = 0
+  lassoCout.transverses = 0
   clearSelection()
   // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
   // vient de l'effacer, et c'est ce geste-ci qui la définit.
@@ -5050,6 +5197,10 @@ function selectByLasso(poly: number[]): void {
     if (poly[i + 1]! < polyY0) polyY0 = poly[i + 1]!
     if (poly[i + 1]! > polyY1) polyY1 = poly[i + 1]!
   }
+  // Grille des ARÊTES, construite ICI et une seule fois : elle est la même pour
+  // tous les candidats, et sa construction (O(sommets + cellules)) doit rester
+  // hors de la boucle sous peine de recréer le coût qu'elle supprime.
+  const bord = grilleAretes(poly, polyX0, polyY0, polyX1, polyY1)
   // Copie : en legacy, `selectionCandidates` renvoie la liste VIVANTE
   // `mounted`, que `beginPreviewSplit` MUTE (le parent d'un aperçu en sort, son
   // mesh étant remplacé par ceux de ses tronçons) — itérer la liste vivante
@@ -5077,7 +5228,7 @@ function selectByLasso(poly: number[]): void {
     const n = s.points.length / 3
     // Classification dedans/dehors en px ÉCRAN, contre le polygone d'origine.
     //
-    // Deux précautions de coût, parce que ce balayage tourne sur TOUS les
+    // Trois précautions de coût, parce que ce balayage tourne sur TOUS les
     // candidats (jusqu'à 20 000, filtre par bbox) au relâché du lasso :
     // - **rejet par la bbox du polygone d'abord** : hors bbox ⇒ hors polygone,
     //   c'est une implication, pas une approximation. Sans elle, un trait
@@ -5086,7 +5237,13 @@ function selectByLasso(poly: number[]): void {
     //   document dense : un lasso à main levée fait ~300 sommets) ;
     // - classification en ÉCRAN, donc **pas de copie du polygone par
     //   candidat** (elle coûtait ~96 Mo transitoires par geste). Le repère
-    //   local n'est calculé que pour les traits À CHEVAL, qui seuls clippent.
+    //   local n'est calculé que pour les traits À CHEVAL, qui seuls clippent ;
+    // - **la passe TRANSVERSE est conditionnée à la proximité de la
+    //   FRONTIÈRE**, pas à l'appartenance au lasso (cf. `anyBord` plus bas, et
+    //   la mesure qui l'a rendue nécessaire). Sans ce garde, 96,8 % des
+    //   candidats d'un lasso qui enferme sans chevaucher payaient
+    //   `polyToStrokeLocal`, `bakeRadius` et `sectionsTransverses` pour
+    //   ressortir sur le chemin neutre.
     const sc = camera.zoom / s.drawZoom
     const osx = camera.worldToScreenX(s.originX, s.originY)
     const osy = camera.worldToScreenY(s.originX, s.originY)
@@ -5121,6 +5278,10 @@ function selectByLasso(poly: number[]): void {
      * médiane entièrement DEHORS dont la LARGEUR est mordue (le lasso longe le
      * bord du trait sans croiser sa ligne centrale) était ignorée.
      *
+     * Il sert AUSSI de dilatation à la requête de `bord.touche` (garde de coût
+     * `anyBord`) : même grandeur, même unité, même référentiel — une seule
+     * écriture du rayon majorant pour les deux questions.
+     *
      * NUL quand la coupe transverse est hors-jeu : les quatre comparaisons
      * ci-dessous redeviennent alors les quatre d'avant, AU BIT.
      */
@@ -5130,11 +5291,29 @@ function selectByLasso(poly: number[]): void {
     /** Un point dont le DISQUE peut toucher le lasso — lu seulement quand la
      * médiane est entièrement dehors (trou (b)). */
     let anyNear = false
+    /**
+     * BBOX ÉCRAN des points du trait, tenue au fil du même balayage — quatre
+     * comparaisons de plus par point, contre un `pointInPoly` en O(sommets) qui
+     * y tourne déjà. C'est le rectangle que `bord.touche` interrogera.
+     *
+     * Elle n'est LUE que si la boucle est allée au bout : le `break` sur
+     * `anyIn && anyOut` la laisse partielle, et ce cas-là n'en a pas besoin
+     * (cf. `aPortee`).
+     */
+    let sx0 = Infinity
+    let sy0 = Infinity
+    let sx1 = -Infinity
+    let sy1 = -Infinity
+    lassoCout.candidats++
     for (let i = 0; i < n; i++) {
       const lx = s.points[i * 3]!
       const ly = s.points[i * 3 + 1]!
       const px = osx + sc * (lx * c - ly * sn)
       const py = osy + sc * (lx * sn + ly * c)
+      if (px < sx0) sx0 = px
+      if (px > sx1) sx1 = px
+      if (py < sy0) sy0 = py
+      if (py > sy1) sy1 = py
       // Rejet par la bbox ÉLARGIE DU RAYON d'abord : hors d'elle, ni la médiane
       // ni la largeur ne peuvent toucher le lasso — implication, pas
       // approximation. C'est le rejet rapide du cas majoritaire, et il coûte
@@ -5149,7 +5328,14 @@ function selectByLasso(poly: number[]): void {
       }
       if (anyIn && anyOut) break
     }
-    if (!anyIn && !anyNear) continue // entièrement dehors, LARGEUR comprise
+    if (!anyIn && !anyNear) {
+      lassoCout.horsPortee++
+      continue // entièrement dehors, LARGEUR comprise
+    }
+    if (anyIn) {
+      if (anyOut) lassoCout.aCheval++
+      else lassoCout.enfermes++
+    } else lassoCout.dehorsProches++
     if (n < 2) {
       // Trait d'un seul point : aucune section transverse n'a de sens et
       // `rubansDepuisSections` n'a AUCUN filet pour ce cas (garde de T2,
@@ -5170,9 +5356,56 @@ function selectByLasso(poly: number[]): void {
       }
       continue
     }
-    if (!transverse) {
-      // Sans coupe transverse, les deux cas dégénérés rendent ce que rendait le
-      // code d'avant : entier si la médiane est dedans, rien si elle est dehors.
+    /**
+     * LA FRONTIÈRE PASSE-T-ELLE À PORTÉE DE CE TRAIT ? — le garde de COÛT.
+     *
+     * ⚠️ CE QU'IL RÉPARE, dit avec sa mesure (leçon n°97 : un commentaire qui
+     * affirme une propriété de COÛT doit porter le chiffre qui l'établit). Le
+     * commentaire d'ici disait « les deux cas dégénérés rendent ce que rendait
+     * le code d'avant » : c'est le RÉSULTAT qui l'était, jamais le CHEMIN. Comme
+     * `transverse = !s.thicknessLocked` et que le verrou est éteint PAR DÉFAUT,
+     * ces deux sorties se jouaient APRÈS `polyToStrokeLocal`, `bakeRadius` et
+     * `sectionsTransverses` — donc tout trait ordinaire payait la passe entière,
+     * y compris la copie de polygone que `selectByLasso` dit plus haut avoir
+     * supprimée. Mesuré (semis 6000, dézoom ×0,10, lasso à main levée de 1201
+     * sommets) : 619 candidats, 20 à cheval — **599 sur 619, soit 96,8 %,
+     * payaient pour ressortir sur le chemin neutre**, 115 ms de tâche au
+     * relâché contre 64 avant la tranche, dont ~55 ms de `sectionsTransverses`.
+     * Le pire cas était le geste le plus banal : entourer un dessin.
+     *
+     * CE QUE LE GARDE TESTE, et pourquoi c'est EXACT et non une heuristique.
+     * La passe transverse ne change le résultat que si `mordLaLargeur` est vrai,
+     * c'est-à-dire s'il existe un point BAKÉ dont la section — un segment de
+     * longueur `2·r` centré sur lui — est PARTIELLEMENT dedans. Une section
+     * n'est partielle que si `segPolyCrossings` y trouve un croisement (sans
+     * croisement elle est pleine ou vide, et les deux branches dégénérées de
+     * `sectionsTransverses`, rayon nul et rebroussement, ne rendent jamais
+     * autre chose que `[]`, `[0,0]` ou `[-1,1]`). Donc : morsure de largeur ⇒
+     * la frontière passe à moins de `r` d'un point baké ⇒ elle passe à moins de
+     * `rEcr` (écran) d'un point de la BBOX du trait, car `r ≤ brush.size` et
+     * parce que `getStrokePoints` ne fabrique ses points que par interpolations
+     * successives entre les points bruts — ils vivent donc dans leur enveloppe
+     * convexe, donc dans leur bbox. Pas de morsure possible sans arête dans la
+     * bbox dilatée : refuser la passe ici n'écarte AUCUNE coupe transverse.
+     *
+     * LE CAS DE REDA PASSE, et c'est le critère qui prime sur la milliseconde :
+     * son lasso qui LONGE un trait épais pour n'en prendre que la demi-largeur
+     * court à l'intérieur de la bbox de ce trait — la grille y trouve ses arêtes
+     * et le trait paie la passe, comme avant. Ce qui retombe au coût d'avant,
+     * ce sont les traits ENFERMÉS ET LOIN, ceux dont aucune arête ne s'approche.
+     *
+     * `anyIn && anyOut` court-circuite la grille dans le seul sens SÛR : la
+     * médiane traverse la frontière, donc celle-ci passe forcément par la bbox.
+     * C'est aussi le cas où la bbox n'est pas fiable — la boucle a pu sortir par
+     * son `break` avant d'avoir vu tous les points.
+     */
+    const anyBord =
+      transverse && ((anyIn && anyOut) || bord.touche(sx0 - rEcr, sy0 - rEcr, sx1 + rEcr, sy1 + rEcr))
+    if (!anyBord) {
+      // Ni coupe transverse jouable, ni frontière à portée : les deux cas
+      // dégénérés rendent ce que rendait le code d'avant — entier si la médiane
+      // est dedans, rien si elle est dehors — et ils le rendent SANS payer le
+      // clip, ce qui est tout l'objet du garde ci-dessus.
       if (!anyIn) continue
       if (!anyOut) {
         tintSelected(s)
@@ -5184,9 +5417,10 @@ function selectByLasso(poly: number[]): void {
     // exacte du parent et le rayon s'interpole proprement à la coupure. Mais
     // RIEN n'est appliqué ici : le clip est mémorisé et affiché en aperçu ; le
     // document ne bouge qu'au premier geste qui l'exige.
+    lassoCout.payants++
     const polyLocal = polyToStrokeLocal(s, poly)
     const baked = bakeRadius(s.points, s.brush)
-    if (transverse) {
+    if (anyBord) {
       /**
        * LA COUPE TRANSVERSE (T3) — le constat fondateur de Reda : son lasso
        * traversait un trait épais EN DIAGONALE et la coupe sortait
@@ -5204,6 +5438,7 @@ function selectByLasso(poly: number[]): void {
        * rendre, `clipBakedByPoly` fait de même ensuite — jamais à cheval sur
        * les deux.
        */
+      lassoCout.transverses++
       const sections = sectionsTransverses(baked, polyLocal)
       if (mordLaLargeur(baked, sections, sc)) {
         // Les embouts que le trait porte DÉJÀ, lus et jamais supposés (leçon
@@ -5277,6 +5512,7 @@ function selectByLasso(poly: number[]): void {
   selOriginal.clear()
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
   syncSelectionBar()
+  lassoCout.ms = performance.now() - tCout
 }
 
 /**
@@ -16412,6 +16648,16 @@ window.addEventListener('keyup', (e) => {
     sortIdsByLayerThenOrder(ids, strokes, (layerId) => stack.orderIndex(layerId))
     return ids
   },
+  /**
+   * COÛT DU DERNIER RELÂCHÉ DE LASSO (bloquante T3) — la grandeur qui manquait.
+   *
+   * `payants / candidats` est ce qui TRANCHE : la milliseconde est bruitée d'une
+   * machine à l'autre, le ratio de discrimination non. Il valait 96,8 % avant le
+   * garde `anyBord` ; sur un lasso qui enferme sans chevaucher il doit tomber au
+   * voisinage du seul ensemble qui a quelque chose à couper. `banc:cout-lasso`
+   * le verrouille, avec sa contre-preuve.
+   */
+  coutLasso: () => ({ ...lassoCout }),
   /** Auto-test du tri d'empilement des tuiles (moteur-ordre Temps 2) : le tri
    * par base doit être ÉGAL au comparateur de référence sur des `order`
    * fractionnaires — que le document courant n'en contient pas encore. */
