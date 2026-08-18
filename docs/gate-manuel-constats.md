@@ -719,3 +719,117 @@ toute la vague 8**. Le correctif de D1 pose le chiffre **et** sa raison.
 3. **D3 + D8** — l'instrumentation, sans quoi rien de ce qui précède n'est
    vérifiable.
 4. **D5** — attend un mot de Reda.
+
+## BLOQUANTE T3 — la passe transverse tourne sur TOUS les candidats (2026-08-18)
+
+> ⚠️ **Trouvée par la garde adverse APRÈS le commit `ebef639`.** L'orchestrateur
+> avait fait la passe lui-même, l'agent restant muet, et avait conclu « fast-path
+> neutre ✓ ». Il regardait le RÉSULTAT, qui est neutre ; la garde a mesuré le
+> CHEMIN, qui ne l'est pas. **Le protocole avait raison, le raccourci non.**
+
+### Le défaut
+
+`src/main.ts:5159-5179` — le `if (transverse)` est placé **après** le seul
+`continue` qui protégeait la zone chère. Les deux sorties dégénérées (`!anyIn`,
+`!anyOut`) ont été déplacées **APRÈS** `polyToStrokeLocal`, `bakeRadius` et
+`sectionsTransverses`.
+
+Or `transverse = !s.thicknessLocked` : le verrou est éteint **par défaut**. Donc
+pour tout trait ordinaire, chaque candidat paie :
+- `polyToStrokeLocal` — une copie de 2402 nombres, **exactement la copie que le
+  commentaire de `selectByLasso:5060` dit avoir supprimée** (« ~96 Mo transitoires
+  par geste ») ;
+- `bakeRadius` par candidat ;
+- un tableau par point dans `sectionsTransverses`.
+
+**Le pire cas est le geste nominal** : entourer un dessin sans presque rien
+chevaucher.
+
+### Les mesures (semis 6000, dézoom ×0,10, lasso à main levée de 1201 sommets)
+
+| | HEAD | T3 |
+|---|---|---|
+| plus longue tâche au relâché | **64 ms** puis < 50 | **115 / 96 / 95 ms** |
+| `selectByLasso` chronométré | — | **97 ms, dont ~55 de `sectionsTransverses`** |
+
+`candidats 619 · aCheval 20 · enfermes 535 · dehorsProches 64` →
+**599 sur 619 (96,8 %) paient la passe pour ressortir sur le chemin neutre.**
+
+Coût de la chaîne T1→T2 par trait (`__encre.transverseOracle`) : 0,068 ms
+(13 pts / 1201 sommets) · **0,63 ms** (400 pts / 300 sommets) · **2,05 ms**
+(400 pts / 1201 sommets). Sur de vrais traits, 300 à 500 traits enfermés =
+**0,2 à 1 s de gel au relâché**. C'est la RÈGLE N°1 en défaut.
+
+### Le correctif retenu
+
+**Conditionner la passe chère à la proximité de la FRONTIÈRE, pas à
+l'appartenance.** Une grille uniforme des arêtes du lasso construite une fois par
+`selectByLasso` (O(sommets)) ; dans la boucle de classification, lever `anyBord`
+quand le disque de rayon `rEcr` d'un point atteint une cellule portant une arête ;
+n'entrer en `polyToStrokeLocal`/`bakeRadius`/`sectionsTransverses` que si
+`anyBord`.
+
+**Le cas de Reda est préservé** : le lasso qui LONGE un trait pour n'en prendre
+que la demi-largeur a tous ses points près de la frontière. Les enfermés-et-loin
+retombent au coût de HEAD.
+
+### Les six signalements joints
+
+1. **`main.ts:5096-5099` + `5145-5153`** — le commentaire « fast-path neutre »
+   est FAUX hors Thickness Lock : c'est le RÉSULTAT qui est neutre, pas le
+   CHEMIN. C'est ce commentaire qui autorisera la prochaine régression. À
+   réécrire avec la bloquante.
+2. **`main.ts:4802` (`decoupeTransverseUtile`) + `transverse.ts:622` — HAUTE
+   PRIORITÉ, PLUS GRAVE QU'ANNONCÉ.** La saturation de largeur ne touche pas que
+   la SONDE : elle frappe la **production**. Mesuré — sur un lasso qui ne mord
+   que **0,3 px** d'un trait de 40, les deux rubans rendent `largeurMax: 40`
+   (règle « aux bouts vrais à embout rond, rayon plein »). Le garde dégénère en
+   « il existe un pris et un reste » et ne peut **JAMAIS** refuser sur un trait à
+   embouts ronds ; sa branche de repli n'est **jamais exercée**. Seul
+   `mordLaLargeur` filtre encore, et il est seul. → mesurer la largeur **hors des
+   deux points d'embout**, ou porter le seuil sur les sections. **Ne pas bâtir le
+   seuil de T4 dessus.**
+3. **`main.ts:5183-5195` → `buildPreviewHost`/`retessPreview`** — le nombre de
+   rubans est linéaire en DENTELURE du lasso : mesuré 2 / 32 / 128, et **400
+   rubans pour UN trait** à 200 dents (16 ms). Or `PREVIEW_MAX` calibre son
+   plafond sur des tronçons LONGITUDINAUX, bornés par les croisements de la
+   médiane. Et `retessPreview` tourne **DANS LE TICKER**, reconstruit un parent
+   entier par frame, et `gestureActive()` ne couvre **ni wheel ni pinch** :
+   zoomer sur une sélection transverse peut tesseller 400 rubans en une frame.
+   → borner les rubans par trait (repli longitudinal ANNONCÉ au-delà de N), ou
+   budgétiser `retessPreview` au ruban.
+4. **`main.ts:5138-5144`** — sous plafond, le cas NEUF de la tranche
+   (`!anyIn && anyNear` : médiane dehors, largeur mordue) tombe par `if (anyIn)`
+   **sans teinte, sans `rabattus++`, sans un mot**. Refus muet de la promesse de
+   T3 au-delà du 64ᵉ aperçu. → le compter dans `rabattus`.
+5. **`main.ts:6714-6748` + `6795`** — la justification écrite (« le sens SÛR pour
+   `remove`/`inter` : le trait sort de la sélection ») est **FAUSSE** pour `inter`
+   et `add` : avec `anc = plein` et `frais` converti en `plein`, `composerEtats`
+   rend `plein` — le trait reste sélectionné ENTIER, l'inverse de ce qui est
+   demandé, et le glissement suivant emporte tout. Annoncé par le toast donc pas
+   silencieux, mais **la raison est fausse** et autorisera d'étendre le repli.
+   Second point : `transverses` compte **deux fois** le même trait quand il est
+   transverse des deux côtés.
+6. **`main.ts:4740` (`MORSURE_MIN_PX`)** — un seuil en px ÉCRAN décide d'une
+   mutation du DOCUMENT, alors que `decoupeUtile` compare arc et rayon en px de
+   dessin, indépendamment du zoom. Le même geste sur la même géométrie coupe ou
+   ne coupe pas selon la caméra. Annoncé provisoire (T4) : **à ne pas geler**.
+7. **`main.ts:16814` et `16818`** — les sondes `transverse`/`transverse2` disent
+   encore « Aucun appelant encore » / « le lasso ne branche qu'en T3 » : périmé
+   par cette tranche même, **et c'est cette phrase qui justifiait leur laxité**.
+
+### Ce que la garde a confirmé sain
+
+- **`pointermove` et le ticker : RAS.** `selectByLasso` n'a que deux appelants,
+  tous deux au relâché. (Mais une entrée indirecte dans le ticker via
+  `retessPreview` — signalement 3.)
+- **`rEcr` n'est pas un vecteur de blow-up** : l'index est interrogé sur la bbox
+  monde du lasso et les bbox stockées portent déjà la marge `brush.size` — la
+  bande élargie et l'index sont cohérents. Vérifié à zoom extrême : 0 candidat.
+  Il est le **multiplicateur** du gaspillage, pas sa cause.
+- **`PREVIEW_MAX` et `n < 2` : les deux AVANT le clip, dans le bon ordre.**
+- **`runsTransverses` : sain.** Tableaux toujours neufs, et le seul trou possible
+  (marque perdue) va dans le sens SÛR.
+- **`appliquerBooleen` : mécanique correcte dans les TROIS modes** — aucun
+  `RubanTransverse` ne peut atteindre `runsVersIntervalles`. C'est la SÉMANTIQUE
+  annoncée qui est fausse (signalement 5).
