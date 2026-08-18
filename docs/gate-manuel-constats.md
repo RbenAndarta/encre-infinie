@@ -1395,3 +1395,33 @@ au relâché, sur une poignée de candidats — aucun coût chaud.
 d'appel dans tout `main.ts` (`eraseAt` mono, `eraseAt` multi, `pileSousPointe`)
 et les trois portent la même clef `order desc → id desc`. La divergence est
 donc uniquement sur le RANG DE CALQUE, pas sur la clef elle-même.
+
+## UN VERROU QUI NE VERROUILLE PAS — la gomme efface un trait verrouillé
+
+> Trouvé par la garde du correctif de visée, **hors de son diff**. Ce n'est plus
+> une divergence de CLEF (les quatre sont réalignées) mais une divergence de
+> **PORTÉE**.
+
+`pileSousPointe` écarte `estVerrouille(s)` — le verrou **PAR TRAIT** de la T15.
+`eraseAt` ne teste que le verrou de **CALQUE** (via `porteeGomme`, `main.ts:4169`,
+et `layerId !== activeId` en mono).
+
+**Conséquence** : un trait individuellement verrouillé, sur un calque
+déverrouillé, est intouchable au clic et aux Ciseaux — **et la gomme au trait
+l'emporte quand même.**
+
+Et le commentaire de `pileSousPointe` affirme qu'un trait verrouillé est « hors
+d'atteinte de toute désignation ». **C'est faux**, et c'est le genre de phrase
+qui fabrique la prochaine erreur.
+
+**Un verrou qui ne verrouille pas est pire que pas de verrou** : Reda verrouille
+un trait précisément pour pouvoir gommer autour sans l'atteindre.
+
+À trancher avec lui plutôt qu'unilatéralement — la question n'est pas
+« corriger ou non » mais **quelle est la portée VOULUE du verrou par trait** :
+- s'il protège de toute modification, `eraseAt` doit tester `estVerrouille` dans
+  ses deux branches ;
+- s'il ne protège que de la SÉLECTION (déplacement, transformation), alors c'est
+  le commentaire de `pileSousPointe` qui doit être corrigé, pas le code.
+
+Le premier sens est celui de Procreate et celui que le commentaire annonce.

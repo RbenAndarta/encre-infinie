@@ -4340,8 +4340,15 @@ function eraseAt(px: number, py: number): void {
      * du calque actif : entre deux calques, c'est LA PILE DE CALQUES qui tranche,
      * et l'`id` ne dirait rien de leur ordre. Le rang se lit donc d'abord
      * (`orderIndex`, bas → haut), l'`order` du trait ensuite, l'`id` en dernier
-     * pour les ex æquo — la même clef d'empilement que `selectAt` (T3), et pas
-     * une seconde vérité.
+     * pour les ex æquo — la même clef d'empilement que `pileSousPointe`, le
+     * viseur du clic (T3), des ciseaux (T10) et de l'Automatic (T6), et pas une
+     * seconde vérité.
+     *
+     * Ce commentaire a MENTI jusqu'ici : il annonçait déjà cette égalité alors
+     * que `pileSousPointe` ne triait que sur `order` puis `id`, sans le rang.
+     * En mono-calque les deux clefs rendent la même chose, donc l'affirmation
+     * passait ; en multi c'était `eraseAt` qui avait raison et le clic qui
+     * désignait le trait CACHÉ. Le rang est désormais dans les deux.
      *
      * Corollaire : sur ce chemin la gomme a cessé de comparer des `id` dès la
      * T16a, là où l'`id` aurait produit un choix arbitraire entre deux calques.
@@ -5805,7 +5812,26 @@ function pileSousPointe(
   // Le DESSUS de la pile en tête. Tri sur une poignée de candidats (ce qui
   // passe sous une tolérance de 8 px écran), au relâché d'un geste : jamais par
   // frame, jamais pendant le tracé.
-  pile.sort((a, b) => b.order - a.order || b.id - a.id)
+  //
+  // LE RANG DE CALQUE D'ABORD, l'`order` ensuite, l'`id` en dernier — la MÊME
+  // clef que la branche multi-calques d'`eraseAt` et que la cuisson à plat
+  // (`sortIdsByLayerThenOrder`), jamais une seconde vérité de visée. Ce tri
+  // ignorait le rang : or la portée du clic (`inSelectionGroup`) couvre le
+  // Primary ET les Secondary, et `order` est un compteur GLOBAL au document, pas
+  // par calque. Un trait tracé EN DERNIER sur un calque du BAS portait donc le
+  // plus grand `order` tout en s'affichant DESSOUS, et le clic comme les
+  // ciseaux désignaient le trait visuellement CACHÉ pendant que la gomme
+  // multi-calques prenait celui du dessus (mesuré : clic sur `id 2`/order 2 du
+  // calque du bas là où la gomme pelait `id 1`/order 1 du calque du haut —
+  // `banc:visee-calques`, qui exige que les TROIS gestes désignent le même id).
+  // `orderIndex` est un accès de Map, et ce tri reste au relâché d'un geste sur
+  // une poignée de candidats : rien de tout cela n'entre dans le chemin chaud.
+  pile.sort(
+    (a, b) =>
+      stack.orderIndex(b.layerId) - stack.orderIndex(a.layerId) ||
+      b.order - a.order ||
+      b.id - a.id,
+  )
   return { pile, horsPortee }
 }
 
