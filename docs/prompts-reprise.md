@@ -58,6 +58,140 @@
 > implémenteur frais croit « ne pas piloter Chrome », le corriger d'entrée.
 > L'historique du fichier vit dans git.)
 
+## ⏭️ PROMPT DE REPRISE — APRÈS LA CAMPAGNE DE DURCISSEMENT (2026-08-18, 18 commits)
+
+> À coller après le /clear du 18 août. La campagne autonome demandée par Reda
+> (« que je trouve le moins de bugs possible ») a produit 18 commits sur
+> `vague10-theme`, 12 bancs au dépôt, 135 cas verts, et les leçons 97 à 109.
+> **`main` n'a jamais bougé.**
+
+### CE QUI EST ACQUIS
+
+**Les TROIS bugs signalés par Reda le 18 août, corrigés et mesurés :**
+- **n°19, le trait qui sort du cadre** (`ccbd299`) — ce n'était pas la pression
+  écrasée : **QuickShape se déclenchait tout seul**, son horloge unique
+  confondant « pointe immobile » et « pointeur disparu ». A/B : 81 points /
+  4 changements de cap / pression constante AU BIT → 161 / 76 / étendue 0,7.
+- **n°20, la zone trop large** (`a8dc459`) — **pas un défaut** : le cadre montre
+  la COLONNE de retour à la ligne (460 px figés), pas l'encre. Un repère fin
+  montre désormais où finit le texte, avec un PIED qui l'empêche d'être lu
+  comme un caret.
+- **n°18, le texte posé qui s'arrondit** (`197e6fb`) — le lissage de la main
+  levée s'appliquait aux glyphes. Écart **9,000 px → 0 EXACTEMENT** (recopie,
+  donc égalité au bit). Contre-preuve : le zigzag témoin garde son empreinte
+  `bebf0850` et son lissage de 2,424 px.
+
+**SIX défauts que personne ne cherchait, trouvés par les passes adverses :**
+- le lasso ne sélectionnait **RIEN dès 17° de rotation** (`4eb26fe`) — AABB
+  monde construite de deux coins d'écran, inversée sous rotation. Antérieur à
+  la campagne (vague 6) ;
+- le garde `decoupeTransverseUtile` était **DÉSARMÉ** (`f9b7305`) — il ne
+  pouvait refuser AUCUNE morsure, sa branche de repli étant du code mort ;
+- la lame payait **97 % de son balayage pour rien** (`246c063`) — le garde du
+  lasso lui manquait depuis le même jour ;
+- un **export pris avec un aperçu armé sortait en BLEU** (`21d2f72`) ;
+- la gomme **pelait le mauvais trait** (`41237dc`) — elle comparait des `id` là
+  où tout le reste compare l'`order` ;
+- le **clic désignait le trait CACHÉ** en multi-calques (`116c19e`).
+
+**Et les DEUX plus graves, trouvés en dernier** (`c044a14`) : après un second
+doigt, **la lame COUPAIT** (6 → 11 traits) et **la gomme EFFAÇAIT pendant le
+pan** (5 → 4). `cancelStroke` était la porte du second doigt et ne connaissait
+que `drawing`.
+
+### DEUX TRANCHES ANNULÉES PAR LA MESURE — NE PAS LES ROUVRIR
+
+- le **repli longitudinal** ne borne rien (201 et 401 tronçons y passent) ;
+- un **plafond de morceaux sur la lame** bornerait l'axe le plus petit ET
+  demandé par l'utilisateur (642 morceaux → 0 ms).
+
+### RÉSULTATS NÉGATIFS ACQUIS — NE PAS RE-CHERCHER
+
+La lame coupe identiquement sous rotation · les Ciseaux n'ont aucune exposition
+(un tap = un trait = 2 morceaux) · la classe « deux coins » est FERMÉE ·
+`exactCenterline` va au SVG ET au PDF · il n'existe pas de cinquième lecture de
+« qui est dessus » · le facettage des O n'est PAS un point de gate (1,3 à 1,8 px
+entre ×100 et ×500, rien au-delà).
+
+### LES DOUZE BANCS
+
+`banc:t3` 11 · `banc:rotation` 13 · `banc:cout-lasso` 6 · `banc:cout-lame` 11 ·
+`banc:lame-morceaux` · `banc:texte` 12 · `banc:quickshape` 9 ·
+`banc:texte-colonne` 20 · `banc:export-teinte` 7 · `banc:gomme-ordre` 5 ·
+`banc:visee-calques` 7 · `banc:gestes` 23. **Tous verts, contre-preuves
+tombées.** Harnais au dépôt (`bancs/harnais.mjs`, `bancs/pilote.mjs`) — il ne
+meurt plus au /clear.
+
+### CE QUI ATTEND REDA AU GATE
+
+1. **LA SEULE CHOSE BLOQUANTE, 30 SECONDES** : touche `d`, pointe posée sur la
+   Wacom, vérifier que `events/s` reste **> 10**. Tout le correctif du n°19
+   repose sur cette prémisse matérielle, et **le harnais FABRIQUE le tremblement
+   qu'il prétend mesurer** — aucun banc ne peut la prouver.
+2. L'alpha à 35 % du repère de colonne sur fond sombre.
+3. Les **550 ms** de QuickShape, non sourcées (Procreate est ressenti vers 1 s).
+4. Le repère absent pendant la frappe **en mono-ligne seulement** (dès 2 lignes
+   il est visible).
+5. La **gomme cristallisable** (audit D5) — Procreate le fait aussi.
+6. Le **texte DÉJÀ POSÉ** reste arrondi (pas de rétro-application : ce serait
+   réécrire ses documents).
+7. **QUESTION DE COMPORTEMENT** : un trait verrouillé individuellement est
+   intouchable au clic et aux Ciseaux, **mais la gomme l'efface**. Quelle est la
+   portée VOULUE du verrou par trait ?
+8. Nuance du dernier correctif : un booléen armé PENDANT un tracé de lasso est
+   perdu si on pane à deux doigts au milieu.
+
+### LA FILE, PAR ORDRE
+
+1. **La lame DROITE (⌥)** : deux sommets, une arête dont la bbox EST la grille,
+   donc le garde ne rend rien. Pas une perte de correction — le gain s'évapore.
+   Correctif = supercover DDA ; ⚠️ `grilleAretes` est PARTAGÉE avec le lasso,
+   donc re-mesurer `banc:cout-lasso`.
+2. **⌘Z ne referme pas le chemin ouvert** (cas 16 de `banc:gestes`, épinglé).
+3. **`__encre.entree()`** — spec écrite. ⚠️ 6 des 13 cas exigent le VRAI
+   matériel : le harnais ne coalesce JAMAIS. Premier consommateur = une session
+   Wacom de Reda.
+4. **T4 → T5** (y verser `main.ts:10651`) **→ T6 → T7** de la découpe.
+5. Paris non mesurés : ce qui survit à un aperçu armé (⌘S, galerie, rejeu — le
+   snapshot écrit le PARENT ENTIER) ; la rafale IndexedDB de 514 traits neufs ;
+   l'undo d'une entrée `split` à 448 groupes ; **la réjection de paume**, qui
+   n'existe nulle part.
+
+### LES RÈGLES DE CONDUITE, TOUTES PAYÉES CETTE NUIT
+
+- **Ne JAMAIS faire la passe d'une garde adverse à sa place** (n°97) — ça m'a
+  coûté un commit à refaire. Si elle se tait, **en convoquer une NEUVE**.
+- **Réduire la demande à DEUX QUESTIONS FERMÉES** : huit agents se sont tus sur
+  des briefs de cinq points ; ceux qui répondent le font sur une demande courte.
+- **Vérifier les implémenteurs en JOUANT LE BANC SOI-MÊME** — cinq ont rendu
+  « livré » ou rien du tout sur un banc inchangé.
+- **Ne JAMAIS mesurer pendant qu'un agent écrit dans `src/`** (arbre et serveur
+  partagés).
+- Mesures de perf : **worktree jetable + port propre + `ENCRE_URL` en vraie
+  variable d'environnement** (`pilote.mjs` la lit à l'import).
+- **Ni le lasso ni la lame ne lisent `getCoalescedEvents`** : un banc fait un
+  `await` par sommet, sinon Chrome coalesce et les sommets disparaissent.
+- **Un seuil encadre les deux colonnes de SON PROPRE A/B, à SA densité** (n°107)
+  — vérification en une phrase : « si je retire le correctif, ce cas rougit-il ? »
+- **Chercher la preuve d'EXACTITUDE plutôt que l'absence de contre-exemple**
+  (n°108) quand la structure le permet.
+- **Écrire l'assertion AVANT le titre du cas** (n°109) — test : « quel bug
+  ferait tomber ce cas ? ». Deux tautologies ont été démasquées cette nuit.
+- **Une perte déduite d'une LECTURE DE CODE peut être un ensemble VIDE** (n°103)
+  — mesurer par ENSEMBLES, jamais par cardinaux, avant de refermer un silence.
+  J'ai « corrigé » deux fois un silence inexistant, en ajoutant 674 faux positifs.
+- **Corriger un motif à un endroit ne le corrige pas là où il se répète** (n°105)
+  — j'ai fermé un défaut et l'ai rouvert quinze lignes après sa description.
+- Messages de commit **TOUJOURS en heredoc `<< 'EOF'`** (les accents graves en
+  `-m` sont interprétés par le shell).
+
+### LE TABLEAU DE BORD
+
+https://claude.ai/code/artifact/68758b6a-c694-493b-ae0a-6ab5b40c9070
+Source : `docs/tableau-de-bord.html` — éditer le bloc `PROJET` (données pures)
+puis republier. **Après un /clear, passer cette URL en paramètre `url`**, sinon
+un doublon est créé.
+
 ## ⏭️ PROMPT DE REPRISE — GATE MANUEL + CHANTIER DÉCOUPE (à coller après le /clear du 2026-08-02 soir, 3ᵉ version)
 
 > Reprise du GATE MANUEL d'Encre Infinie + du CHANTIER DÉCOUPE TRANSVERSE.
