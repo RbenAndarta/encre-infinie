@@ -887,3 +887,150 @@ fréquent.
 Le seul chiffre discutable est donc `QS_MAINTIEN_MS = 550`, **non sourcé** (leçon
 n°99) et **court** — Procreate est ressenti autour d'1 s. À poser au dossier de
 gate avec `QS_IMMOBILE_PX = 3`, pas à trancher dans un diff mono-sujet.
+
+## SIGNALEMENT 3 DE LA GARDE T3 — TRANCHÉ : réel, mesuré, mais hors de portée de la main
+
+> Passe de garde du 2026-08-18, sur worktree jetable depuis `ccbd299`, avec A/B
+> strict (même document neuf, même zoom de départ). **Ce ne sont pas des
+> déductions.**
+
+### Le mécanisme est CONFIRMÉ, les trois maillons
+
+- `main.ts:13241` — `retessPreview()` est bien dans le ticker.
+- `main.ts:12051-12073` — il reconstruit **un parent ENTIER par frame** :
+  `buildPreviewHost` boucle sur TOUS les rubans du parent, un `tessellateStroke`
+  + un `meshFromGeo` + un `addChild` chacun. **Rien ne borne ce nombre** :
+  `PREVIEW_MAX = 64` plafonne les **parents**, jamais les **rubans**.
+- `main.ts:3536` — `gestureActive()` ne couvre **ni molette ni pincement**.
+
+Atténuation non notée jusque-là : le déclencheur n'est pas la frame mais la
+**dérive de zoom** (`|log(zoom/v.zoom)| > 0.3`, remise à zéro après chaque
+reconstruction). C'est « un parent par frame tant que le zoom dérive », pas
+« 400 rubans à chaque frame ».
+
+### L'attribution, par un contrôle qui isole
+
+Même document, **8040 rubans d'aperçu vivants** :
+
+| geste | pire frame | frames > 33 ms |
+|---|---|---|
+| REPOS (caméra immobile) | 18,4 ms | 0 — *les 8040 meshes ne coûtent rien à rendre* |
+| PAN (caméra très mobile, zoom INCHANGÉ) | 24,9 ms | 0 — *même charge, zéro coût* |
+| **ZOOM** (le seul déclencheur) | **85 ms** | **49 frames consécutives entre 38 et 85 ms** ≈ 2,5 s à 12-25 fps |
+
+Le pan est le contrôle parfait : il isole `retessPreview` sans rien changer
+d'autre. Et deux détails : le coût **monte** avec la profondeur du zoom (le LOD
+se raffine), et la queue à 30 ms **survit à la fin du geste**.
+
+### La gravité : NON, ce n'est pas atteignable à la main
+
+| geste | rubans/parent | écart au contrôle |
+|---|---|---|
+| lasso nominal (rectangle) sur 40 traits | 3 | gratuit |
+| **gribouillis d'ombrage réel** (25 allers-retours) + lasso droit | 51 | gratuit |
+| **le pire plausible construit** : 16 gribouillis superposés, lasso tranchant l'ombrage en son milieu — 781 rubans | ~52 (un à 103) | **−6,9 ms**, indiscernable |
+| peigne délibéré 40 dents | 81 | 2 frames > 33 ms |
+| peigne délibéré 100 dents | 201 | **38 à 45 frames sur 63** |
+
+**La falaise est entre 41 et 81 rubans par parent.** Il faut que le bord du lasso
+traverse le MÊME trait 40 fois et plus, sur des dizaines de traits — un peigne
+délibéré ou des taps polygonaux posés exprès. Ni le tremblement de la main, ni
+l'ombrage, ni le geste-phare de T3 (le lasso qui LONGE un trait, mesuré à ~50
+rubans) n'y arrivent. **Facteur 4 entre le pire geste plausible et le premier
+coût mesurable ; facteur 10 avant que ça se ressente.**
+
+### ⚠️ UN DES DEUX CORRECTIFS PROPOSÉS EST MESURÉ INEFFICACE
+
+**« Repli LONGITUDINAL annoncé au-delà de N » NE MARCHE PAS.** Les peignes à 100
+et 200 dents rendent 201 et 401 rubans **par le chemin longitudinal** —
+`decoupeEnAttente()` y rend `transverse: false`. Le clip longitudinal est lui
+aussi linéaire en croisements de la médiane. La garde précédente avait supposé
+qu'il était le chemin sobre ; **il ne l'est pas.** Une tranche entière aurait été
+dépensée sur ce repli.
+
+**« Étendre `gestureActive()` » : à écarter aussi.** Ça verrouillerait ⌘Z et les
+taps 2/3 doigts à chaque coup de molette (régressif et hors sujet), ça ne ferait
+que **déplacer** la saccade — qui survit déjà au geste —, et l'aperçu garderait
+un LOD faux pendant tout le zoom, c'est-à-dire pile pendant qu'on le regarde.
+
+### LE CORRECTIF RETENU — le filet, pas le mécanisme (5 lignes)
+
+Étendre le garde qui **existe déjà** (`main.ts:5166`, `if (previewSplits.size >=
+PREVIEW_MAX)`) de « trop de parents » à « trop de rubans » : au-delà de **~128
+rubans pour un trait**, prendre le trait **ENTIER** et l'ajouter à `rabattus` —
+le compteur et le toast (`main.ts:5268`) existent et disent déjà exactement ça.
+
+**Aucun chemin de repli neuf** (leçon n°58 : c'est le chemin « pris entier » que
+`PREVIEW_MAX` exerce déjà). 128 est calibré sur la mesure : au-dessus de tout ce
+qui a pu être produit à la main (max 103), en dessous de la première bande
+coûteuse (121).
+
+La borne dure — budgétiser `retessPreview` au ruban — n'est **pas** cinq lignes :
+un aperçu se remplace atomiquement, donc bâtir sur plusieurs frames demande un
+curseur de progression par parent et un second conteneur en vol. L'idiome existe
+(`tiles.ts:492`), mais c'est une vraie tranche. **Au vu du facteur 10, non
+recommandée maintenant.**
+
+### Trouvaille incidente, utile à tout futur banc de zoom
+
+**`deltaY = -40` ne zoome PAS, il PAN** : `nav.ts:100` exige `|dy| ≥ 100` entier,
+ou ctrl/meta. Quatorze crans de molette ont laissé le zoom à ×1,00 exactement.
+
+## HYPOTHÈSE À PROUVER — le lasso sélectionnerait-il RIEN sur canevas TOURNÉ ?
+
+> Trouvée au code par la garde adverse du correctif de perf (2026-08-18),
+> **hors de son périmètre** — les lignes en cause sont inchangées depuis
+> longtemps. **NON PROUVÉE EMPIRIQUEMENT** : ma première sonde ad hoc a échoué
+> sur son propre instrument (lasso plein écran passant sur la barre d'outils,
+> mode de sélection non affirmé), et elle rougissait aussi à angle 0 — donc elle
+> ne mesurait pas ce qu'elle prétendait. **Écrite ici comme hypothèse, pas
+> comme constat.**
+
+### Ce qui est VÉRIFIÉ au code
+
+`main.ts:5010-5011` — `selectionCandidates` construit l'AABB **monde** à partir
+de **deux coins opposés de l'écran** :
+
+```ts
+const [wx0, wy0] = camera.screenToWorld(x0, y0)
+const [wx1, wy1] = camera.screenToWorld(x1, y1)
+index.query(wx0, wy0, wx1, wy1, 0, …)
+```
+
+Sous rotation du canevas (T22), le rectangle monde obtenu de deux coins n'est
+plus l'enveloppe de la bbox écran — et **au-delà de ~90° il est inversé**
+(`wx1 < wx0`). Or `SpatialIndex.query` (`spatial.ts:176-186`) **ne normalise pas
+min/max** et teste `tx0 > … || tx1 < …` : un rectangle inversé rendrait **zéro
+candidat**.
+
+Le chemin de RENDU résout déjà exactement ce problème avec `camera.viewQuad`
+(`main.ts:2070`). **Le chemin de SÉLECTION ne l'a pas suivi.**
+
+### Pourquoi ça compte
+
+C'est le risque que j'avais nommé pour la garde du correctif de perf — « un
+lasso qui ne coupe plus » — mais par une autre porte, et **antérieure à tous nos
+diffs**. Reda a la rotation du canevas depuis la vague 6, et un lasso qui ne
+sélectionne rien est le genre de défaut qu'il lit comme « l'outil est cassé ».
+
+### Comment le prouver PROPREMENT (ce que ma sonde n'a pas fait)
+
+1. **Garde de prémisse d'abord** : mode de sélection affirmé (`lasso`, pas
+   rectangle), `obstacle()` du pilote pour vérifier que le tracé atteint bien le
+   canvas et pas la barre d'outils, compte de traits affirmé.
+2. **Le lasso doit SUIVRE le trait à l'écran** : après rotation, demander où le
+   trait se trouve (ne pas le supposer), et l'entourer là. Sinon le banc mesure
+   sa propre géométrie et accuse le code (leçon n°100).
+3. **Le couple qui décide** : même document, même geste relatif au trait, à 0 rad
+   puis à π/2 et π. Si la sélection tombe à 0 alors qu'elle vaut 1 à plat, c'est
+   démontré.
+4. **Contre-preuve** : un lasso qui rate volontairement le trait doit rendre 0
+   aux DEUX angles — sinon le banc ne distingue pas « rotation cassée » de
+   « lasso mal placé ».
+
+### Si c'est confirmé
+
+Le correctif est probablement de faire suivre au chemin de sélection ce que le
+rendu fait déjà : passer par `camera.viewQuad` plutôt que par deux coins, ou
+normaliser min/max dans `query`. ⚠️ Normaliser dans `query` toucherait TOUS ses
+appelants — à mesurer, pas à supposer.

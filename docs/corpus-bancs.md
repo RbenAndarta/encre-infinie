@@ -1057,3 +1057,53 @@ oracle tiers (L87). Là où le corpus compare deux chemins entre eux (aperçu vs
 posé, vif vs monté, direct vs composite), il ne peut désigner le fautif qu'avec
 une vérité indépendante. Quand elle manque, le cas rend **deux chiffres** et la
 lecture appartient à Reda (P28).
+
+---
+
+## LIMITE STRUCTURELLE DU HARNAIS — mesurée le 2026-08-18, pas supposée
+
+> Caractérisation faite avec un écouteur jetable, sur un geste CDP de 18
+> événements traversant le bord gauche de la fenêtre. **Ce sont des mesures.**
+
+```
+down  x= 400 pt=pen pressure=0.699999988 nCoalesced=0
+move  x= 380 pt=pen pressure=0.100000001 nCoalesced=1 pCo=[0.100000001]
+move  x= -20 pt=pen pressure=0.050000000 nCoalesced=1 pCo=[0.050000000]  ← HORS CADRE
+move  x= 300 pt=pen pressure=0           nCoalesced=1 pCo=[0]            ← pression EXACTEMENT 0
+— pointermove vus sur WINDOW : 16 | dont hors cadre : 6 | erreurs page : 0
+```
+
+### Les trois faits
+
+1. **`getCoalescedEvents()` rend EXACTEMENT 1 par `Input.dispatchMouseEvent`**,
+   dedans comme dehors, sans exception. **Le harnais ne coalesce JAMAIS.** Il n'a
+   donc aucun coalescing à effondrer — et c'est précisément l'effondrement hors
+   cadre que certains cas prétendent mesurer.
+2. **La fréquence des échantillons est celle du SCRIPT**, pas d'un numériseur.
+   Un cas qui mesure « points/s dedans contre dehors » mesure alors le harnais.
+   Idem pour la PRESSION : c'est le banc qui la choisit des deux côtés, donc les
+   deux distributions sont identiques **par construction** — le cas serait vert
+   à vide.
+3. **Les événements ARRIVENT bien hors cadre** (6 moves à `x < 0` reçus via la
+   capture de pointeur), et **`force: 0` sur un `pen` arrive en `e.pressure === 0`
+   exact** — donc la substitution `|| 0.5` EST exerçable au banc.
+
+### Ce que ça change pour les 13 cas de `__encre.entree()`
+
+| verdict | cas |
+|---|---|
+| **jouables et CONCLUANTS** — ils interrogent le CODE (`\|\| 0.5`, la branche `pointerType`, le test DOM), pas le pilote | A17, P13, P14, P20 |
+| **partiels** — la moitié « code » se joue, la moitié « pilote » non | P12 (c'est la contre-preuve, son vide est utile), P17, P21 |
+| **MATÉRIEL RÉEL OBLIGATOIRE** | **A07, A19, O17, O18, P11, P15** |
+
+### La conséquence de cap, à dire à Reda
+
+**Le premier consommateur de `entree()` n'est pas le banc, c'est une session
+réelle de Reda à la Wacom** — il dessine, on lit la télémétrie. La sonde reste
+nécessaire aux 4 cas concluants, mais son gros gain est HORS banc.
+
+Et la règle générale que ça pose pour toute la campagne : **un cas dont la
+grandeur mesurée est produite par le pilote lui-même ne prouve rien.** Il faut
+l'écrire comme tel dans le corpus, pas le compter vert. C'est la forme la plus
+insidieuse de la leçon n°95 — non pas une sonde complice, mais un PILOTE
+complice.
