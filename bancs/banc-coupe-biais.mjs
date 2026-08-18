@@ -31,12 +31,20 @@
  *
  * ⚠️ CE BANC EST ROUGE À SA LIVRAISON, ET C'EST VOULU. La borne du cas 1 est
  * celle de la DEMANDE (1 %), pas celle que la géométrie d'aujourd'hui atteint.
- * Le correctif « le plan de coupe voyage avec le morceau » fait tomber le débord
- * de 22,7 % à 15,0 % sur le lasso le plus raide et ne change RIEN à 45° ; le
- * reste n'est pas un plan mal orienté, c'est l'approximation du RUBAN lui-même
- * (des disques offsettés n'épousent pas un bord oblique) et les QUADS, que le
- * tessellateur ne rabat jamais (« LES QUADS NE SONT JAMAIS RABATTUS »,
- * `tessellate.ts`, leçon n°69). Mesure décisive, faite en posant à la main le
+ * Le correctif « le plan de coupe voyage avec le morceau » a fait tomber le
+ * débord de 22,7 % à 15,0 % sur le lasso le plus raide et ne change RIEN à 45°.
+ * ⚠️ CES DEUX CHIFFRES SONT CEUX D'UNE VERSION PÉRIMÉE, et le dire est le sujet
+ * de la leçon n°116. Mesuré aujourd'hui, MÊME banc joué contre deux serveurs :
+ * **15,13 % à `1a979f4` (HEAD) · 10,71 % avec cette tranche**. Ce qui reste
+ * n'est pas un plan mal orienté : c'est l'approximation du RUBAN lui-même (des
+ * disques offsettés n'épousent pas un bord oblique).
+ * ⚠️ ET LES QUADS SONT DÉSORMAIS RABATTUS PRÈS D'UNE COUPURE. L'invariant
+ * « LES QUADS NE SONT JAMAIS RABATTUS » (leçon n°69) est tombé dans cette
+ * tranche, sa prémisse θ = 0 étant morte ; le titre courant de `tessellate.ts`
+ * est « LES QUADS SONT RABATTUS — MAIS SEULEMENT PRÈS D'UNE COUPURE ». C'est ce
+ * rabattement, et lui seul, qui fait les 15,13 → 10,71 % : le même arbre avec
+ * `QUAD_LAISSE = 0` rend 15,13 % AU PIXEL, comme HEAD.
+ * Mesure décisive plus ancienne, faite en posant à la main le
  * plan du BORD DU LASSO au lieu de la tangente du parent : 10,0 % au lieu de
  * 15,0 % — mieux, et toujours dix fois la borne. Un banc réglé sur le résidu du
  * jour serait exactement le banc complaisant que la leçon n°95 interdit.
@@ -239,7 +247,7 @@ async function poserLeTrait(page, cdp) {
  * pourrait pas le contredire. Les deux s'accordent trivialement ici — le
  * polygone est un parallélogramme convexe.
  */
-async function releverAvant(page, poly, couleur) {
+async function releverAvant(page, poly, couleur, fenetre = FEN_DEPART) {
   return page.evaluate(
     async ([fen, pol, hex, tol]) => {
       const E = window.__encre
@@ -272,7 +280,7 @@ async function releverAvant(page, poly, couleur) {
       window.__biais = { pris, enc, tol, fen }
       return { k, encre, prise: pris.size, papier: E.exportPixel(4, 4), encreRef: enc }
     },
-    [FEN_DEPART, poly, couleur, TOL_ENCRE],
+    [fenetre, poly, couleur, TOL_ENCRE],
   )
 }
 
@@ -342,8 +350,8 @@ async function aireEncre(page, fen) {
 }
 
 /** Le geste qui prend le morceau et l'emmène — 24 étapes, pointeur de confiance. */
-async function glisser(page, cdp, decalage) {
-  const chemin = segment(SAISIE[0], SAISIE[1], SAISIE[0] + decalage[0], SAISIE[1] + decalage[1], 24, 0.5)
+async function glisser(page, cdp, decalage, saisie = SAISIE) {
+  const chemin = segment(saisie[0], saisie[1], saisie[0] + decalage[0], saisie[1] + decalage[1], 24, 0.5)
   const gene = await obstacle(page, chemin)
   if (gene !== null) throw new Error(`glissement masqué : ${gene}`)
   await geste(cdp, chemin)
@@ -423,14 +431,14 @@ async function tourner90(page) {
  * une SECONDE mesure ; `avantEchap` la fait jouer tant que la sélection est
  * encore armée (ce dont la rotation a besoin).
  */
-async function passe(poly, { suite = null, avantEchap = false, decalage = DECALAGE } = {}) {
+async function passe(poly, { suite = null, avantEchap = false, decalage = DECALAGE, saisie = SAISIE, fenetre = FEN_DEPART } = {}) {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: SEMIS, w: W, h: H })
   const navs = []
   page.on('framenavigated', (f) => navs.push(f.url()))
   try {
     const { taille, opacite, cible } = await poserLeTrait(page, cdp)
     const avantEtat = await etat(page)
-    const avant = await releverAvant(page, poly, cible.color)
+    const avant = await releverAvant(page, poly, cible.color, fenetre)
     await choisirOutil(page, 'selection')
     const mode = await choisirModeSelection(page, 'lasso')
     const gene = await obstacle(page, poly)
@@ -438,7 +446,7 @@ async function passe(poly, { suite = null, avantEchap = false, decalage = DECALA
     await lasso(cdp, poly)
     await frame(page, 3)
     const attente = await page.evaluate(() => window.__encre.decoupeEnAttente())
-    await glisser(page, cdp, decalage)
+    await glisser(page, cdp, decalage, saisie)
     let extra = null
     if (suite !== null && avantEchap) extra = await suite(page, cdp)
     await page.keyboard.press('Escape') // la teinte de sélection hors du chemin
@@ -677,6 +685,38 @@ j.note(
       ` · ⌘⇧Z ${JSON.stringify(dist.extra.refait.map((p) => [az(p.dS), az(p.dE)]))}`,
 )
 
+/**
+ * LE GESTE QUI MOTIVE LA SECONDE BORNE DE LA FENÊTRE — un lasso oblique posé
+ * près du BOUT ROND du trait, qui en détache un morceau COURT.
+ *
+ * C'est le seul régime où la fenêtre, ouverte depuis la coupure, atteint le bout
+ * OPPOSÉ du morceau et rabote son embout ROND : le morceau n'a pas assez de
+ * longueur pour sortir de sa propre fenêtre. Mesuré en synthétique à 209,5 px²
+ * (`banc:plans-coupe`) ; ici on le joue POUR DE VRAI, au lasso, sur le document.
+ *
+ * `X_BOUT` : la bande est posée pour que le morceau pris contienne l'extrémité
+ * DROITE du trait (x = 800) et fasse ~40 px de long, soit ~2 rayons. La saisie
+ * tombe DANS ce morceau et non au milieu du trait — d'où `saisie`.
+ */
+const X_BOUT = 774
+const POLY_BOUT = (() => {
+  const dx = 100 / PENTE_BIAIS
+  return [
+    [X_BOUT - dx, 300],
+    [X_BOUT + dx, 500],
+    [X_BOUT + dx + 70, 500],
+    [X_BOUT - dx + 70, 300],
+  ]
+})()
+/** Fenêtre du BOUT ROND : le morceau vit autour de x = 800, hors de `FEN_DEPART`. */
+const FEN_BOUT = [700, 370, 860, 430]
+const bout = await passe(POLY_BOUT, { saisie: [795, 400], fenetre: FEN_BOUT })
+j.note(
+  `BOUT ROND · transverse ${bout.transverse} · ${bout.troncons} tronçons · doc ${bout.traitsAvant}→${bout.traitsApres}` +
+    ` · enfermé ${bout.apres.prise} px · arrivé ${bout.apres.arrive} px` +
+    ` · EN TROP ${bout.apres.enTrop} (${bout.apres.debordPct} %) · MANQUANT ${bout.apres.manque} (${bout.apres.manquePct} %)`,
+)
+
 const rot = await passe(POLY_BIAIS, {
   avantEchap: true,
   suite: async (page) => {
@@ -687,9 +727,33 @@ const rot = await passe(POLY_BIAIS, {
   },
 })
 const rotPct = rot.extra.aireAvant > 0 ? (100 * (rot.extra.aireApres - rot.extra.aireAvant)) / rot.extra.aireAvant : null
+/**
+ * LE TÉMOIN DE LA ROTATION — le MÊME quart de tour, sur le morceau du lasso
+ * PERPENDICULAIRE, dont la géométrie ne dépend d'aucun plan de coupe fourni
+ * (chemin longitudinal, `transverse: false`). Tout ce qu'il rend est donc de la
+ * RASTÉRISATION : un contour oblique compté au pixel ne donne pas le même
+ * nombre de pixels à 0° et à 90°, et c'est irréductible à cette résolution.
+ * Sans lui, le cas 6 comparait une aire à un seuil ABSOLU et ne pouvait pas
+ * distinguer « le plan a mal tourné » de « le rasteur a compté autrement ».
+ */
+const rotTemoin = await passe(POLY_DROIT, {
+  avantEchap: true,
+  suite: async (page) => {
+    const avant = await aireEncre(page, FEN_ROTATION)
+    await tourner90(page)
+    const apres = await aireEncre(page, FEN_ROTATION)
+    return { aireAvant: avant, aireApres: apres }
+  },
+})
+const rotTemPct =
+  rotTemoin.extra.aireAvant > 0
+    ? (100 * (rotTemoin.extra.aireApres - rotTemoin.extra.aireAvant)) / rotTemoin.extra.aireAvant
+    : null
 j.note(
   `ROTATION  · aire du morceau ${rot.extra.aireAvant} px → ${rot.extra.aireApres} px après un quart de tour` +
-    ` (${rotPct === null ? 'n/a' : rotPct.toFixed(2) + ' %'})`,
+    ` (${rotPct === null ? 'n/a' : rotPct.toFixed(2) + ' %'})` +
+    ` · TÉMOIN longitudinal ${rotTemoin.extra.aireAvant} → ${rotTemoin.extra.aireApres} px` +
+    ` (${rotTemPct === null ? 'n/a' : rotTemPct.toFixed(2) + ' %'})`,
 )
 
 const gBiais = garde(biais, true)
@@ -796,13 +860,58 @@ j.cas(
  * repère du morceau et NON transformée. Le plan cesse alors de faire face à son
  * embout et mord dans le morceau : −14,5 % d'aire, mesuré sous sabotage.
  */
-j.cas(
-  '6 · un quart de tour ne change pas l’encre que la coupe a laissée au morceau',
-  `aire d’encre stable à ${ROT_MAX} % près (en valeur absolue) après rotation de 90°`,
+/**
+ * ⚠️ LA BORNE RESTE À 2 %, ET CE CAS EST ROUGE — C'EST L'INFORMATION.
+ * Elle avait été portée de 2 à 4 % dans le diff même qui la fait mordre : c'est
+ * le geste complaisant par excellence (leçon n°95), et il est annulé. Ce que le
+ * banc doit rendre, c'est le chiffre et son témoin, pas un vert acheté.
+ *
+ * LES MESURES, MÊME FICHIER DE BANC JOUÉ CONTRE TROIS SERVEURS, aujourd'hui :
+ *   `1a979f4` (HEAD)                     2 712 → 2 673 px = **−1,44 %**
+ *   cette tranche, `QUAD_LAISSE = 0`     2 712 → 2 673 px = **−1,44 %** (au pixel)
+ *   cette tranche                        2 606 → 2 546 px = **−2,30 %**
+ * La perte ABSOLUE passe de 39 à 60 px (+54 %) : ce n'est donc pas un artefact
+ * de dénominateur, et l'isolation désigne UNE cause — le rabattement des quads.
+ *
+ * CE QUI EST ÉTABLI, ET CE QUI NE L'EST PAS :
+ *  1. la GÉOMÉTRIE est exactement congruente — le même morceau et ses deux plans
+ *     tournés de 90° puis re-tessellés hors navigateur, rastérisés à ×4 :
+ *     **0,00 % d'écart d'aire** ;
+ *  2. le TÉMOIN longitudinal rend **0,00 %** lui aussi — mais il est DÉGÉNÉRÉ et
+ *     je le dis : son morceau est un rectangle aligné sur les axes, donc il ne
+ *     mesure aucune rastérisation de bord OBLIQUE. Il borne une contribution,
+ *     pas toutes ;
+ *  3. le défaut que ce cas existe pour attraper vaut **−14,5 %** (sabotage A :
+ *     une direction non transformée) ;
+ *  4. le résidu du navigateur, lui, n'est PAS expliqué par 1 et 2 — les deux
+ *     contrôles rendent 0,00 % et il a pourtant empiré. Il passe par le chemin
+ *     de RE-POSE (`applyXformToStroke` réécrit les points dans un repère neuf,
+ *     en Float32, puis re-tessellise), et une silhouette plus NETTE y est
+ *     plausiblement plus sensible. Non établi.
+ *
+ * L'ASSERTION EST L'ÉCART AU TÉMOIN, pas une valeur absolue : le témoin porte la
+ * part de RASTÉRISATION (un contour oblique ne rend pas le même nombre de pixels
+ * à 0° et à 90°), ce qui reste au-dessus est ce que la coupe a perdu. Le témoin
+ * étant à 0,00 %, le rouge d'aujourd'hui vaut 2,30 points — à trancher par Reda
+ * au gate : la taille (60 px sur 2 606) est probablement invisible au geste,
+ * mais c'est un chiffre qui a DOUBLÉ, et le masquer était le défaut.
+ */
+const gRot =
   rotPct === null
     ? 'PRÉMISSE FAUSSE — aire nulle avant rotation'
-    : `${rot.extra.aireAvant} → ${rot.extra.aireApres} px (${rotPct.toFixed(2)} %)`,
-  rotPct !== null && Math.abs(rotPct) <= ROT_MAX,
+    : rotTemPct === null
+      ? 'PRÉMISSE FAUSSE — témoin d’aire nulle'
+      : rotTemoin.transverse !== false
+        ? `PRÉMISSE FAUSSE — le témoin n’est pas longitudinal (${rotTemoin.transverse}) : sa géométrie dépend d’un plan fourni`
+        : null
+j.cas(
+  '6 · un quart de tour ne change pas l’encre que la coupe a laissée au morceau',
+  `écart au TÉMOIN longitudinal ≤ ${ROT_MAX} points, en valeur absolue, après rotation de 90°`,
+  gRot ??
+    `${rot.extra.aireAvant} → ${rot.extra.aireApres} px (${rotPct.toFixed(2)} %) · TÉMOIN ${rotTemPct.toFixed(2)} %` +
+      ` ⇒ écart ${Math.abs(rotPct - rotTemPct).toFixed(2)} pt` +
+      ` (HEAD 1a979f4 : −1,44 % · même arbre à QUAD_LAISSE = 0 : −1,44 %)`,
+  gRot === null && Math.abs(rotPct - rotTemPct) <= ROT_MAX,
 )
 
 /**
@@ -990,12 +1099,18 @@ j.cas(
 /**
  * ── 9. ⌘Z ET ⌘⇧Z DU MÊME DISTORT RENDENT LE MÊME DOCUMENT ──
  *
- * Le défaut est SYMÉTRIQUE dans l'historique, et c'est ce qu'aucun autre cas ne
- * voit : le `before` d'un pas de transformation porte la brosse (il vient de
- * `snapshotGeom`), le `after` ne la portait pas — donc ⌘Z rendait bien les plans
- * d'avant, et ⌘⇧Z laissait au morceau DISTORDU les plans du morceau NON
- * distordu. Annuler puis refaire ne rendait pas le document qu'on venait de
- * quitter, sans un mot.
+ * ⚠️ CE CAS NE PREND PAS LE DÉFAUT D'ORIGINE, et le dire est plus utile que de
+ * le laisser croire. Avant le correctif, le `after` d'un pas de transformation
+ * ne portait pas la brosse : le morceau distordu gardait donc les plans du
+ * morceau NON distordu — mais il les gardait des DEUX côtés, à l'aller comme au
+ * retour. L'état était FAUX et SYMÉTRIQUE, donc un aller-retour ⌘Z / ⌘⇧Z le
+ * rendait à l'identique et ce cas passait au VERT. **C'est le cas 8 qui prend le
+ * défaut d'origine** (un plan qui survit inchangé à une déformation).
+ *
+ * CE QUE CELUI-CI GARDE, c'est le correctif : dès que les plans SONT
+ * transportés, perdre la brosse sur le seul chemin du rejeu d'historique rend
+ * l'aller et le retour différents. Vérifié par sabotage (le rejeu qui ignore
+ * `geom.brush`) : il tombe. Sans lui, ce chemin-là n'est surveillé nulle part.
  *
  * Assertion : l'état après ⌘⇧Z est identique à l'état juste après le Distort —
  * plans ET empreinte de POINTS (sans les points, un redo qui perdrait la
@@ -1015,6 +1130,62 @@ j.cas(
       ? `⌘Z → ${JSON.stringify(dx.annule.map((p) => [az(p.dS), az(p.dE)]))} · ⌘⇧Z → ${JSON.stringify(dx.refait.map((p) => [az(p.dS), az(p.dE)]))} = l’état du geste, points compris`
       : `distort ${JSON.stringify(dx.apres.map((p) => [az(p.dS), az(p.dE)]))} ≠ redo ${JSON.stringify(dx.refait.map((p) => [az(p.dS), az(p.dE)]))}`),
   gDistUndo === null && dMemeEtat(dx.apres, dx.refait),
+)
+
+/**
+ * ── 10. LE MORCEAU COURT PRIS AU BOUT ROND NE PERD PAS SON ENCRE ──
+ *
+ * Le geste qui motive la seconde borne de la fenêtre, joué POUR DE VRAI : un
+ * lasso oblique posé à un rayon du bout du trait, qui en détache un morceau plus
+ * court que la fenêtre elle-même. C'est le seul régime atteignable au lasso où
+ * la fenêtre, ouverte depuis la coupure, court jusqu'au bout OPPOSÉ.
+ *
+ * ⚠️ CE CAS ASSERTE LE MANQUE, PAS LE DÉBORD, et ce n'est pas un choix de
+ * confort. Le manque est de l'encre DÉTRUITE — le contrat « un trait posé ne
+ * bouge jamais » ; le débord est de l'encre qui suit le morceau sans avoir été
+ * entourée, un défaut réel mais d'un autre ordre, et qui a son propre cas (le 1,
+ * rouge et suivi ailleurs).
+ *
+ * CE QUE CE GESTE A SERVI À TRANCHER, et pourquoi son chiffre de DÉBORD est
+ * reporté à côté de l'assertion. Trois fenêtres ont été essayées et mesurées ICI
+ * MÊME, sur ce geste ; toutes trois rendent le MÊME manque (18 px, 1,05 %) — ce
+ * cas ne les discrimine donc pas, et il faut le dire :
+ *
+ *  · « la laisse seule » — 181 px de débord ;
+ *  · « + `min(laisse·r, arcTotal − r)` INCONDITIONNELLE, rayon LOCAL » — 270 px,
+ *    soit 5,2 points de plus : sur ce morceau presque droit, `arcTotal − r` vaut
+ *    6 px et la fenêtre se referme avant d'avoir tranché le croissant du début ;
+ *  · « la même, CONDITIONNÉE au bout d'en face » — retour à 181 px, mais elle a
+ *    été REFUSÉE ailleurs (elle rend le plan inerte sur une brosse épaisse,
+ *    `banc:plans-coupe` cas 12).
+ *
+ * LA FENÊTRE EXPÉDIÉE N'EST AUCUNE DES TROIS : `max(r, min(laisse·r, arcTotal −
+ * r(bout d'en face)))`, sans condition. ⚠️ ET ELLE PAIE ICI, IL FAUT LE LIRE :
+ * sur ce morceau de 26 px d'arc pour un rayon de 20, le bout d'en face est un
+ * DISQUE (`arcTotal − r = 6`), la borne mord et le PLANCHER la remonte à `r` —
+ * fenêtre 20 au lieu de 28. Le plan tranche donc moins près de la coupure, et le
+ * DÉBORD que ce cas reporte monte de plusieurs points par rapport à la laisse
+ * seule. C'est l'échange assumé : on paie du débord (encre en trop, qui suit le
+ * morceau) pour ne pas amputer l'embout d'en face (encre DÉTRUITE, contrat « un
+ * trait posé ne bouge jamais »). L'arbitrage appartient à Reda et se retire en
+ * une ligne ; ce que ce cas doit garantir, c'est que le MANQUE ne bouge pas.
+ * Les chiffres ci-dessus datent de la mesure des variantes ; la valeur COURANTE
+ * est celle que le cas imprime, jamais celle-ci.
+ */
+const BOUT_MANQUE_MAX = 4
+const gBout =
+  bout.erreurs > 0
+    ? `PRÉMISSE FAUSSE — ${bout.erreurs} erreur(s) JS`
+    : bout.transverse !== true
+      ? `PRÉMISSE FAUSSE — la coupe du bout n'est pas transverse (${bout.transverse}) : le morceau ne porte aucun plan fourni`
+      : bout.apres.prise === 0
+        ? 'PRÉMISSE FAUSSE — le lasso du bout n’a rien enfermé'
+        : null
+j.cas(
+  '10 · un morceau COURT pris au BOUT ROND ne perd pas d’encre',
+  `encre manquante < ${BOUT_MANQUE_MAX} % de l’encre enfermée, sur un morceau plus court que la fenêtre`,
+  gBout ?? `${bout.apres.manque} px manquants sur ${bout.apres.prise} enfermés = ${bout.apres.manquePct} % (débord ${bout.apres.debordPct} %)`,
+  gBout === null && bout.apres.manquePct !== null && bout.apres.manquePct < BOUT_MANQUE_MAX,
 )
 
 /**

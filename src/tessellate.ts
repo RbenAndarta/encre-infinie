@@ -880,6 +880,21 @@ let cutSFourni = false
 let cutEFourni = false
 
 /**
+ * TAMPONS DU CLIP DE QUAD — deux jeux, en ping-pong entre les deux demi-plans.
+ * 8 places : un quadrilatère convexe clippé par deux demi-plans rend au plus 6
+ * sommets, la marge est là pour qu'un dépassement soit impossible plutôt
+ * qu'improbable. Au niveau module et jamais réalloués : ce bloc tourne par quad
+ * d'un morceau coupé, au relâché du lasso.
+ */
+/** Laisse du rabattement des QUADS, en rayons d'arc depuis la coupure. */
+const QUAD_LAISSE = 1.4
+
+const qAx = new Float64Array(8)
+const qAy = new Float64Array(8)
+const qBx = new Float64Array(8)
+const qBy = new Float64Array(8)
+
+/**
  * LA LAISSE D'UN PLAN FOURNI, en multiples du rayon LOCAL : au-delà de tant
  * d'arc depuis le bout coupé, le plan ne tranche plus rien.
  *
@@ -893,7 +908,7 @@ let cutEFourni = false
  * mangés, 2,3 %). L'arc, lui, ne plafonne pas : c'est la seule des trois
  * grandeurs qui croît toujours, donc la seule qui ferme à coup sûr.
  *
- * Pourquoi 2 et pas 1 (`arc < r`, la règle d'avant, gardée telle quelle pour les
+ * Pourquoi plus que 1 (`arc < r`, la règle d'avant, gardée telle quelle pour les
  * plans DEVINÉS) : sur un ruban transverse l'arc est GONFLÉ par le saut latéral
  * du premier segment — le ruban naît en pointe au point de frontière, puis
  * traverse la largeur du parent. Relevé sur la géométrie du banc (trait
@@ -910,76 +925,175 @@ let cutEFourni = false
  * avant que le ruban transverse ait fini de traverser. Il n'y a pas de valeur
  * sans défaut, il y a une BANDE.
  *
- * LA BANDE, MESURÉE, sur les cinq cas de `banc:plans-coupe` (`✗` = borne
- * franchie) — trois courbures de parent, le coude, et un demi-tour bouclé à
- * 1,5 rayon d'arc :
+ * ⚠️ CE COMMENTAIRE NE RECOPIE PLUS AUCUN CHIFFRE DE BANC, et c'est une décision
+ * prise après que la même faute s'est produite TROIS FOIS dans la même journée
+ * (leçon n°104, puis n°116) : une table de mesures recopiée ici survit au code
+ * qu'elle décrivait. La dernière fois, sept cellules sur huit étaient périmées en
+ * moins d'une heure — pas par négligence, mais parce qu'un second correctif dans
+ * le même fichier avait changé toutes les valeurs.
  *
- *   laisse | c1 droit | c4 Rc300 | Rc150 | Rc80 | c2 coude | c5 demi-tour
- *          |  (≥ 100) |   (≥ 60) | (≥60) | (≥60)|   (≤ 50) |     (≤ 50)
- *     1    |    2,3 ✗ |   20,3 ✗ | 20,0✗ | 21,8✗|    0,0   |      0,0
- *     1,2  |  298,3   |   94,3   | 97,8  | 103,8|   15,8   |      2,5
- *     1,3  |  298,3   |  109,3   | 97,8  | 105,0|   15,8   |      2,5
- *   → 1,4  |  298,3   |  109,3   | 97,8  | 105,0|   15,8   |      2,5
- *     1,5  |  310,3   |  109,3   | 97,8  | 105,0|   15,8   |    420,8 ✗
- *     2    |  310,3   |  109,3   | 97,8  | 105,0|   15,8   |    420,8 ✗
+ * LES CHIFFRES VIVENT DANS `banc:plans-coupe`, où chaque cas IMPRIME sa valeur et
+ * son témoin à chaque exécution. Ce qu'on écrit ici, c'est ce qui ne bouge pas :
+ * la STRUCTURE de la règle, et quel cas défend quoi.
  *
- * **Tout satisfaire exige `laisse ∈ [1,3 ; 1,5[`**, et les deux bornes ont une
- * cause, pas un réglage : en dessous de 1,3 la fenêtre se referme avant que le
- * ruban transverse ait traversé la largeur du parent (le gain courbe tombe de
- * 109 à 94 px²) ; à 1,5 la fenêtre atteint le demi-tour que le cas 5 protège, et
- * la perte saute de 2,5 à 420,8 px² d'un coup — la bascule est FRANCHE parce
- * que la fenêtre est ouverte ou fermée, jamais entre les deux.
+ * ═══════════════ LES TROIS TERMES, ET CE QUI DÉFEND CHACUN ═══════════════
  *
- * **1,4 est pris à 8 % au-dessus de la borne basse**, qui est la contrainte
- * DURE (elle porte sur ce que Reda voit), et sous la borne haute, qui n'est
- * qu'un arbitrage — la valeur de `RETOUR_R` du banc. Monter la laisse
- * n'achèterait RIEN : le gain est plat dès 1,3, parce qu'au-delà de la traversée
- * c'est le test géométrique `h < r` qui décide et non la fenêtre.
+ *     arc < max( r , min( PLAN_LAISSE · r , arcTotal − r(bout d'en face) ) )
  *
- * ⚠️ CORRECTION D'UNE AFFIRMATION QUE J'AVAIS ÉCRITE ICI : j'ai d'abord posé 2,
- * « au milieu d'un plateau ». Le plateau était réel mais mesuré sur des
- * géométries qui ne rebouclent JAMAIS (le coude file tout droit) — il ne
- * plafonnait rien. Dès qu'un morceau revient sur son plan, 2 mange 420 px² là
- * où 1,4 en laisse 2,5. Un plateau observé sur un axe n'est pas un plateau.
+ *  · le PLANCHER à `r` — la règle d'ORIGINE, celle d'avant `PLAN_LAISSE`. Sans
+ *    lui, un morceau plus court que son rayon voit sa fenêtre ne jamais s'ouvrir,
+ *    ses deux bouts redeviennent RONDS et il emporte deux bulbes : c'est
+ *    l'arrondi de coupure que `netCut` existe pour supprimer, et le constat
+ *    fondateur de Reda. **Défendu par les cas 8 (oracle de SURPLUS) ET 11
+ *    (l'embout du crochet)** — le sabotage du plancher fait tomber LES DEUX
+ *    (−20,1 % / −22,9 % au cas 11), mesuré par contre-garde sur CE build.
+ *    ⚠️ ET IL SE PAIE, sur un seul régime : un morceau COURT détaché près d'un
+ *    BOUT ROND. Le plancher y remonte la fenêtre à `r` alors que la laisse seule
+ *    la laissait à `1,4 r` ; le plan tranche donc moins près de la coupure et le
+ *    morceau emporte quelques points de DÉBORD de plus (`banc:coupe-biais`
+ *    cas 10, qui le reporte). L'échange est assumé dans ce sens-là et pas dans
+ *    l'autre : le débord est de l'encre EN TROP qui suit le morceau, l'amputation
+ *    est de l'encre DÉTRUITE. Il se retire en une ligne si Reda tranche autrement.
+ *  · la LAISSE — au-delà, le plan ne tranche plus. Sans elle, un morceau qui
+ *    s'éloigne puis revient LONGER son plan se fait raser loin de la coupure :
+ *    c'est la famille des 443 px. **Défendue par les cas 2 ET 7.**
+ *  · la BORNE DU BOUT D'EN FACE — le plan ne doit pas atteindre l'autre
+ *    extrémité et raboter son embout. Sans elle, une recoupe DÉTRUIT de l'encre.
+ *    **Défendue par le cas 6, et lui seul.**
  *
- * ══════════════ RÉSERVE OUVERTE — DE L'AUTRE CÔTÉ C'EST UNE MARCHE ══════════════
+ * Les trois sont nécessaires — mais ce n'est PAS « un cas chacun », et la phrase
+ * qui le disait était fausse. L'attribution ci-dessus est celle des sabotages
+ * JOUÉS sur CETTE version, chacun retirant UN terme de l'expression :
+ *   · plancher retiré → les cas 8 (11 061 px² au-delà des plans, borne 500)
+ *     ET 11 (l'embout du crochet tombe de −20,1 % / −22,9 %) ;
+ *   · laisse retirée  → les cas 2 (MANQUE 156 px², borne 50) ET 7 (297,25 px²
+ *     retirés, borne 50) ;
+ *   · borne retirée   → le cas 6 SEUL (MANQUE 77,5 px² contre un TÉMOIN de 6,0 à
+ *     r = 20 ; le cas imprime aussi le couple à r = 60). Le cas 2 y reste VERT à
+ *     8,5 px² et le cas 5 à 4,0 px² pour une borne de 50 : ni l'un ni l'autre ne
+ *     défend cette borne, contrairement à ce qui était écrit ici et dans
+ *     `banc-plans-coupe`.
+ * Les valeurs vivent dans le banc, qui les imprime ; ce qui est écrit ici, c'est
+ * QUEL cas tombe, pas combien il rend (leçon n°116).
  *
- * Relevée par la relecture adverse, REPRODUITE ici indépendamment : la fenêtre
- * atteint le bout OPPOSÉ de tout morceau plus court que la laisse, et rabote son
- * embout ROND. Le morceau court n'a tout simplement pas assez de longueur pour
- * sortir de sa propre fenêtre.
+ * ⚠️ ET LE RAYON EST CELUI DU BOUT D'EN FACE, PAS LE RAYON LOCAL. Le prendre
+ * local a été la cause COMMUNE de deux régressions : sur un ruban transverse —
+ * qui s'effile en POINTE à ses frontières — le rayon local vaut jusqu'à la
+ * demi-largeur du parent alors que le bout d'en face n'a AUCUN disque à
+ * protéger ; la borne mordait donc là où il n'y avait rien à garder, et le plan
+ * redevenait inerte sur une brosse épaisse coupée par une bande étroite.
  *
- *   morceau (coude, r = 20) | arc total 1,25 r | arc total 3 r
- *   encre retirée           |    209,5 px²     |    15,8 px²
+ * ═══════════ LA SECONDE BORNE : NE JAMAIS TOUCHER L'AUTRE BOUT ═══════════
  *
- * 209,5 px² — le CHIFFRE EXACT du défaut que cette laisse ferme par ailleurs.
- * Ce n'est PAS une régression : la fenêtre d'avant (`arc < r`) en fait autant sur
- * un morceau aussi court, et l'écart ne s'ouvre qu'à partir de `arc ≈ 2 r`. Et
- * c'est atteignable au geste réel — un lasso oblique près du BOUT ROND d'un trait
- * épais donne un morceau de cette taille.
+ * La laisse ne fait que la MOITIÉ du travail. Un morceau plus court qu'elle n'a
+ * pas assez de longueur pour sortir de sa propre fenêtre : le plan atteint alors
+ * son bout OPPOSÉ et rabote son embout. D'où `arcTotal − r(bout d'en face)`,
+ * INCONDITIONNELLE — elle ne demande rien sur ce qu'il y a en face, c'est le
+ * RAYON de ce bout qui le lui dit (une POINTE la désarme d'elle-même).
  *
- * LA PISTE, ET ELLE EST MESURÉE (pas seulement proposée) :
+ * Ce que cette borne ajoute, et ce qu'elle n'ajoute pas : par rapport à « la
+ * laisse seule », elle ne change RIEN sur le ruban transverse, l'équerre et le
+ * retour loin, et tout sur la RECOUPE et sur le morceau qui BOUCLE court. Les
+ * valeurs sont imprimées par les cas 5 et 6 à chaque exécution du banc, avec
+ * leur témoin ; aucune n'est recopiée ici.
  *
- *     arc < min(PLAN_LAISSE · r, arcTotal − r)
+ * ═══════════ LA MARCHE — CE QU'ELLE ÉTAIT, CE QU'IL EN RESTE ═══════════
  *
- * — « le plan n'agit jamais au-delà de la laisse, NI assez loin pour toucher
- * l'autre bout ». Balayage sur les sept géométries de `banc:plans-coupe` et de
- * sa sonde, à laisse 1,4 comme à 2 :
+ * L'HISTOIRE, parce qu'elle sera reprise. Un morceau plus court que sa fenêtre
+ * n'a pas assez de longueur pour en sortir : le plan atteint alors son bout
+ * OPPOSÉ et rabote son embout. Sur un morceau COUDÉ, `h` plafonne et l'embout
+ * reste exposé même loin ; sur un morceau DROIT, `h ≈ arc` et le test `h < r` le
+ * protège tout seul. Cette différence droit/coudé a coûté deux règles :
  *
- *   fenêtre | ruban | Rc300 | Rc80 | coude | demi-tour | COURT  | ruban ÉTROIT
- *    1,4    | 298,3 | 109,3 | 105,0|  15,8 |    2,5    | 209,5  |   237,5
- *    min    | 298,3 | 109,3 | 105,0|  15,8 |  **0,0**  | **0,0**|   237,5
+ *  · une borne INCONDITIONNELLE `min(laisse·r, arcTotal − r)` fermait la marche
+ *    mais rendait le plan inerte sur une brosse ÉPAISSE coupée par une bande
+ *    ÉTROITE — le croissant de Reda, entier, revenu ;
+ *  · la même borne CONDITIONNÉE à « le bout d'en face est une coupure » rendait
+ *    le croissant, mais laissait un morceau à CROCHET terminal perdre 22,6 % de
+ *    son embout — cinq fois le défaut qu'elle fermait. ⚠️ Ce 22,6 % est HÉRITÉ
+ *    du build d'AVANT le rabattement des quads, jamais reproduit sur celui-ci :
+ *    la contre-garde y rejoue le même régime à 1,7 % / 0,6 %.
  *
- * Elle ferme les DEUX défauts (le morceau court ET le demi-tour) et ne coûte
- * RIEN sur les quatre géométries de gain — y compris un ruban transverse ÉTROIT
- * (arc 43,9 pour r = 20), le seul régime où `arcTotal − r` mord vraiment sur la
- * laisse et où l'on pouvait craindre qu'elle referme trop tôt.
+ * CE QUI LES A REMPLACÉES, et pourquoi ça ferme les deux : le PLANCHER à `r` (la
+ * règle d'origine) garantit une fenêtre minimale dans TOUS les cas, donc plus
+ * besoin de demander ce qu'il y a en face ; et la borne se fonde sur le rayon DU
+ * BOUT D'EN FACE, donc elle est inerte là où ce bout est une POINTE (un ruban
+ * transverse) et active là où c'est un DISQUE (un embout rond).
  *
- * ⚠️ CE QUI RESTE NON MESURÉ, et pourquoi elle n'est pas appliquée ici : le
- * balayage porte sur le plan de DÉBUT ; le symétrique de fin partage la formule
- * mais pas les mêmes géométries, et rien n'a été joué au navigateur ni sur un
- * document réel. Elle change une règle du chemin de rendu pour fermer une réserve
- * qui n'est pas une régression — c'est un diff à part, pas un « tant qu'on y est ».
+ * CE QU'IL EN RESTE, et c'est le cas 11 du banc qui l'imprime : l'embout du
+ * crochet perd moins de 5 % de son disque. Le « 22,6 % » de la règle conditionnée
+ * est un chiffre HÉRITÉ (build d'avant le rabattement des quads) — rejoué sur ce
+ * build, le même régime rend 1,7 % / 0,6 %. Le résidu n'est pas nul et le cas le
+ * rapporte à chaque exécution.
+ *
+ * ═══════════ IL N'Y A PLUS DE DISCRIMINANT ═══════════
+ *
+ * Une version antérieure ne posait la seconde borne QUE si l'autre bout était
+ * lui-même une COUPURE. Cette condition n'existe plus, et ce sont le PLANCHER à
+ * `r` et le rayon DU BOUT D'EN FACE qui l'ont rendue inutile : le premier
+ * garantit une fenêtre minimale partout, le second désarme la borne là où il n'y
+ * a pas de disque à garder. Deux lectures du discriminant ont été essayées avant
+ * eux, et les deux sont MESURÉES FAUSSES — elles restent écrites ici parce
+ * qu'elles seront re-proposées :
+ *
+ *  · « conditionner au plan FOURNI d'en face » — à la recoupe, le bout d'en face
+ *    est une coupure NEUVE, donc à plan DEVINÉ : la condition désarme la
+ *    protection exactement là où elle sert (523,3 px² détruits, inchangés) ;
+ *  · « conditionner à un PLAN d'en face » — un ruban transverse a TOUJOURS ses
+ *    deux bouts coupés, donc la condition ne le protège jamais ; et sur un
+ *    morceau qui TOURNE à moins d'un rayon du plan, bout d'en face rond, elle
+ *    laissait l'embout perdre **22,6 % de sa surface, 2 538 px² à r = 60** — cinq
+ *    fois le défaut de recoupe qu'elle servait à fermer. (Chiffre HÉRITÉ du build
+ *    d'avant le rabattement des quads ; rejoué ici : 1,7 % / 0,6 %.)
+ *
+ * ⚠️ ET LE BOUT PLAT DU SURLIGNEUR N'EST PAS L'EXEMPLE QU'ON CROIT. On lisait
+ * ici « il porte un plan (`clipEnd` vient de `capEnd === false`) » : c'est faux
+ * au code. `capEnd === false` veut dire **COUPÉ**, pas plat ; l'embout marqueur
+ * est `opts.tip === 'flat'`, un drapeau ORTHOGONAL, et à une vraie extrémité
+ * `capEnd !== false` donc `clipEnd` est FAUX. Le surligneur n'est donc protégé ni
+ * par ça ni par la fenêtre, mais par UNE ligne : `netCut: s.alpha >= 1`
+ * (`main.ts:1044` et `1290`). Translucide, il n'a AUCUN plan — ni fenêtre, ni
+ * rabattement de disque, ni rabattement de quad.
+ *
+ * ⚠️ CE N'EST PAS SUPPOSÉ, C'EST MESURÉ, parce que c'est la brosse qui a coûté
+ * trois retours à Reda (leçon n°69). `banc:plans-coupe` cas 13 le rejoue à chaque
+ * exécution : un trait translucide rend la MÊME géométrie, au sommet près, avec
+ * et sans plans fournis — et le même trait en OPAQUE, lui, diffère. Le cas tombe
+ * si l'on retire `netCut` de `clipStart`/`clipEnd` (sabotage joué).
+ * L'autre garde-fou qu'on invoquait ici — « les quads ne sont jamais rabattus » —
+ * est TOMBÉ dans ce même diff, et c'est pourquoi le cas 13 existe : il ne restait
+ * plus qu'une protection au lieu de deux. Un trait OPAQUE à embout plat, lui,
+ * existe (le remplissage, `main.ts:11328` ; toute brosse passée en
+ * « Rectangulaire » au Brush Studio, `brushstudio.ts:1583`) : sa VRAIE extrémité
+ * n'a pas de plan, donc rien ne la clippe, et sur une extrémité COUPÉE il est
+ * traité comme n'importe quelle encre opaque.
+ *
+ * ═══════════ POURQUOI 1,4, ET PAS UN CHIFFRE ROND ═══════════
+ *
+ * Re-logé ici parce que le diff qui a réécrit ce bloc l'avait perdu, et que
+ * c'est la règle la plus chère du chantier. 1,4 est pris à 8 % au-dessus d'une
+ * borne BASSE mesurée : sous ~1,3 la fenêtre se referme avant qu'un ruban
+ * transverse ait fini de traverser la largeur du parent (le plan redevient à
+ * moitié inerte) ; à partir de 1,5 elle atteint le demi-tour que le cas 5
+ * protège, et la perte y saute d'un coup. La bascule est FRANCHE — la fenêtre
+ * est ouverte ou fermée, jamais entre les deux —, donc l'intervalle est une
+ * CONTRAINTE et non un goût. Les valeurs sont celles que les cas 1, 2, 4 et 5
+ * impriment ; aucune n'est recopiée ici.
+ *
+ * ⚠️ ET CORRECTION D'UNE AFFIRMATION QUI A ÉTÉ ÉCRITE ICI : j'avais d'abord posé
+ * 2, « au milieu d'un plateau ». Le plateau était réel, mais mesuré sur des
+ * géométries qui ne rebouclent JAMAIS — il ne plafonnait rien, et dès qu'un
+ * morceau revient sur son plan, 2 mange des centaines de px² là où 1,4 en laisse
+ * quelques-uns. **Un plateau observé sur un axe n'est pas un plateau** : c'est ce
+ * qu'on balaie (rayon × courbure × largeur de bande) qui fait un plateau.
+ *
+ * ⚠️ IL N'Y A PLUS DE DÉGRADATION ASSUMÉE ICI NON PLUS. On lisait à cet endroit
+ * qu'un morceau plus court que son propre rayon et coupé aux DEUX bouts voyait
+ * sa fenêtre ne jamais s'ouvrir (`arcTotal − r` négatif), et que lui rendre des
+ * bords ronds valait mieux que l'amputer. C'est le PLANCHER qui a tranché
+ * autrement, et il a raison contre ce paragraphe : ces bulbes-là sont l'arrondi
+ * de coupure du constat fondateur de Reda, pas un moindre mal. Les cas 8 et 11
+ * mesurent ce qu'il en reste, et ce qu'il en resterait sans plancher.
  */
 const PLAN_LAISSE = 1.4
 
@@ -1034,6 +1148,46 @@ export function centerlineFor(
   return { x, y, r }
 }
 
+
+/**
+ * CLIP D'UN POLYGONE CONVEXE PAR UN DEMI-PLAN (Sutherland–Hodgman, un seul
+ * plan). Garde le côté `dot(P − p, n) >= 0`, lit `qA*`, écrit `qB*`, rend le
+ * nombre de sommets écrits.
+ *
+ * ⚠️ LES SOMMETS GLISSENT LE LONG DES ARÊTES DU QUAD, ils ne sont pas PROJETÉS
+ * sur le plan — et c'est la même distinction qui a réglé le liseré de Reda sur
+ * les disques (leçon n°69, 8 px d'encre devenus papier, éclat de 7 × 20 px).
+ * Projeter un coin tire le bord EXTÉRIEUR du ruban vers l'intérieur et y ouvre
+ * un croissant clair ; couper l'arête à son intersection exacte laisse le bord
+ * intact et ne retire que ce qui est derrière le plan. Pour un disque l'analogue
+ * était de glisser le long du CERCLE ; pour un quad, c'est le long de ses
+ * ARÊTES, c'est-à-dire un vrai clip polygonal.
+ */
+function clipDemiPlan(n: number, px: number, py: number, nx: number, ny: number): number {
+  let out = 0
+  for (let k = 0; k < n; k++) {
+    const j = k + 1 === n ? 0 : k + 1
+    const ax = qAx[k]!
+    const ay = qAy[k]!
+    const bx = qAx[j]!
+    const by = qAy[j]!
+    const da = (ax - px) * nx + (ay - py) * ny
+    const db = (bx - px) * nx + (by - py) * ny
+    if (da >= 0) {
+      qBx[out] = ax
+      qBy[out] = ay
+      out++
+    }
+    if (da >= 0 !== db >= 0) {
+      // `da - db` ne peut pas être nul ici : les deux signes diffèrent.
+      const t = da / (da - db)
+      qBx[out] = ax + (bx - ax) * t
+      qBy[out] = ay + (by - ay) * t
+      out++
+    }
+  }
+  return out
+}
 export function tessellateStroke(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
@@ -1061,7 +1215,19 @@ export function tessellateStroke(
   const JOIN_SEGMENTS = segmentsFor(maxR, detail)
   const { cos: COS, sin: SIN } = lutFor(JOIN_SEGMENTS)
   const quads = Math.max(0, m - 1)
-  ensureGeometry((m * (JOIN_SEGMENTS + 1) + quads * 4) * 2, m * JOIN_SEGMENTS * 3 + quads * 6)
+  /**
+   * BUDGET DU QUAD : 4 sommets d'ordinaire, 6 au pire sur un morceau COUPÉ.
+   * Clipper un quadrilatère convexe par UN demi-plan donne au plus 5 sommets ;
+   * par les DEUX (un morceau tranché à ses deux bouts, plus court que sa propre
+   * fenêtre), 6. Le trait ORDINAIRE garde son budget d'avant AU BIT — le
+   * prédicat se lit sur `opts`, pas sur les drapeaux de plan, qui ne sont
+   * calculés que plus bas.
+   */
+  const quadCoupe = opts.netCut === true && (opts.capStart === false || opts.capEnd === false)
+  ensureGeometry(
+    (m * (JOIN_SEGMENTS + 1) + quads * (quadCoupe ? 6 : 4)) * 2,
+    m * JOIN_SEGMENTS * 3 + quads * (quadCoupe ? 12 : 6),
+  )
   const pos = scratchPos
   const idx = scratchIdx
   const flat = opts.tip === 'flat'
@@ -1211,11 +1377,13 @@ export function tessellateStroke(
    * deux moitiés du correctif ne valent que réunies.
    *
    * La grandeur reste donc l'ARC, avec une LAISSE plus longue (`PLAN_LAISSE`, où
-   * le chiffre 2 est mesuré et non choisi) — et surtout PAS la distance au plan
+   * le chiffre **1,4** est mesuré et non choisi — sa calibration est au bloc de
+   * `PLAN_LAISSE`, « POURQUOI 1,4 ») — et surtout PAS la distance au plan
    * `h` : celle-ci SATURE sous le rayon quand le morceau revient LONGER le plan,
    * et le rabattement finissait par couvrir tout le morceau (**443 px d'encre
    * perdus**, mesurés sur une coupe longitudinale en courbe ; voir « LES QUADS
-   * NE SONT JAMAIS RABATTUS »). Une avance cumulée le long de la normale
+   * SONT RABATTUS — MAIS SEULEMENT PRÈS D'UNE COUPURE », qui a remplacé
+   * l'invariant inverse dans cette même tranche). Une avance cumulée le long de la normale
    * (`Σ|Δ·n|`) partage exactement ce défaut : elle plafonne là où `h` sature.
    *
    * La laisse LONGUE est réservée aux plans FOURNIS (`cutSFourni`/`cutEFourni`) :
@@ -1229,6 +1397,12 @@ export function tessellateStroke(
       arcTotal += Math.hypot(subX[i]! - subX[i - 1]!, subY[i]! - subY[i - 1]!)
     }
   }
+  /** Rayons des DEUX bouts, constants pour tout le morceau : la borne du bout
+   * d'en face les lit (cf. la fenêtre plus bas). Un ruban transverse s'effile en
+   * POINTE à ses frontières, donc `rFin ≈ 0` et la borne y est inerte — ce qui
+   * est juste : une pointe n'a pas de disque à protéger. */
+  const rDeb = m > 0 ? subR[0]! : 0
+  const rFin = m > 0 ? subR[m - 1]! : 0
   let arc = 0
   let v = 0
   let ii = 0
@@ -1237,11 +1411,27 @@ export function tessellateStroke(
     const x = subX[i]!
     const y = subY[i]!
     const r = subR[i]!
-    // Deux comparaisons par sub-point ; sur un trait ordinaire, `cutSOn` et
-    // `cutEOn` sont faux et rien d'autre n'est évalué — pas même la
-    // multiplication de la laisse, qui est sous le même court-circuit.
-    const clampS = cutSOn && arc < (cutSFourni ? r * PLAN_LAISSE : r)
-    const clampE = cutEOn && arcTotal - arc < (cutEFourni ? r * PLAN_LAISSE : r)
+    // LA FENÊTRE D'UN PLAN FOURNI, en une expression et trois termes (cf.
+    // `PLAN_LAISSE`) : un PLANCHER à `r` — la règle d'origine, celle qui
+    // protégeait déjà l'embout d'en face —, un plafond à la LAISSE, et entre les
+    // deux la borne du BOUT D'EN FACE. Chaque clamp lit le rayon de SON bout
+    // opposé (`rFin` pour le plan de début, `rDeb` pour celui de fin) : c'est ce
+    // rayon-là qui dit la taille du disque à ne pas raboter, et le prendre LOCAL
+    // était la cause commune de deux régressions.
+    //
+    // COÛT EXACT SUR UN TRAIT ORDINAIRE, dit sans l'arrondir : `fenS`/`fenE` sont
+    // DEUX AFFECTATIONS par sub-point, hissées au-dessus des deux clamps — elles
+    // ne sont donc PAS sous le court-circuit, contrairement à ce qui était écrit
+    // ici. Ce qui l'est, c'est leur contenu : `cutSFourni` étant faux hors d'un
+    // morceau coupé, le ternaire ne fait que recopier `r` — ni `Math.max`, ni
+    // `Math.min`, ni multiplication, ni allocation. Mesuré sur la tessellation
+    // COMPLÈTE d'un trait de 900 points, cette version contre `92a4cb7` :
+    // 0,0877 ms contre 0,0864, séries entrelacées dont les plages se
+    // CHEVAUCHENT — sous le bruit, pour un budget de frame de 8,33 ms.
+    const fenS = cutSFourni ? Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rFin)) : r
+    const fenE = cutEFourni ? Math.max(r, Math.min(r * PLAN_LAISSE, arcTotal - rDeb)) : r
+    const clampS = cutSOn && arc < fenS
+    const clampE = cutEOn && arcTotal - arc < fenE
     const anyClamp = clampS || clampE
 
     // Disque à CHAQUE point : cap aux extrémités, joint rond partout ailleurs.
@@ -1257,11 +1447,24 @@ export function tessellateStroke(
     // rien : un morceau détaché puis DÉPLACÉ garde ainsi son bout arrondi au
     // lieu de finir tronqué à plat, et le double disque y est gratuit
     // (même `order` ⇒ même profondeur ⇒ rejet par `LESS`).
-    // BOUT TRANCHÉ (`netCut`) : le disque du point de coupure lui-même ne sert
-    // plus à rien — le ruban s'arrête sur la corde du plan — et les suivants
-    // sont clippés juste dessous.
+    // BOUT TRANCHÉ (`netCut`) : le disque du point de coupure ne sert plus à rien
+    // — le ruban s'arrête sur la corde du plan — et les suivants sont clippés
+    // juste dessous.
+    //
+    // ⚠️ …SAUF SI LE PLAN EST FOURNI, et c'est le JUMEAU du rabattement des
+    // quads : les deux reposaient sur la même hypothèse θ = 0. Elle était vraie
+    // tant que la normale du plan était DÉRIVÉE du premier segment (le disque du
+    // point de coupure était alors exactement sous la corde, donc inutile) ; un
+    // plan FOURNI la découple, θ vaut jusqu'à 64° sur un ruban transverse, et ce
+    // disque-là devient précisément ce qui remplit le coin entre le quad clippé
+    // et le plan. Le sauter tout en clippant les quads remplacerait une DENT par
+    // une ENCOCHE — d'où « les deux ensemble, ou aucun ». Son budget est déjà
+    // alloué (`m` disques ci-dessus, celui-ci compris) : le réémettre est
+    // gratuit. Plan DEVINÉ : comportement d'avant AU BIT.
     const skipDisk =
-      ((i === 0 && (flatStart || clipStart)) || (i === m - 1 && (flat || clipEnd))) && m > 1
+      ((i === 0 && (flatStart || (clipStart && !cutSFourni))) ||
+        (i === m - 1 && (flat || (clipEnd && !cutEFourni)))) &&
+      m > 1
     if (!skipDisk) {
       const c = v
       // Le CENTRE n'est jamais derrière un plan (le plan est reculé de `eps`
@@ -1382,44 +1585,165 @@ export function tessellateStroke(
         const nx = -dy / len
         const ny = dx / len
         const r2 = subR[i + 1]!
-        const a = v
-        // LES QUADS NE SONT JAMAIS RABATTUS, et c'est la distinction qui règle le
-        // LISERÉ vu par Reda au test du 2026-07-28 (leçon n°69, mesuré : 8 px
-        // d'encre devenus papier, éclat de 7 × 20 px). Elle est géométrique, pas
-        // empirique :
-        //  - un quad a ses deux arêtes AUX sub-points, et le premier sub-point EST
-        //    le point de coupure. Un quad ne peut donc pas déborder du plan « à
-        //    cause de la coupe » ; s'il déborde, c'est par COURBURE — le ruban
-        //    revient sur lui-même, ce qui arrive dès que la brosse est plus épaisse
-        //    que le rayon de courbure. Cette encre-là appartient au morceau et
-        //    aucun autre ne la fournit : la rabattre, c'est la voler ;
-        //  - un DISQUE, lui, déborde systématiquement d'un rayon en arrière du
-        //    plan. C'est lui, et lui seul, qui fait l'arrondi.
-        // Deux autres fenêtres ont été écrites et mesurées avant de comprendre ça,
-        // toutes deux PIRES : « le disque chevauche le plan » (443 px d'encre
-        // perdus — sur une courbe la distance au plan SATURE sous le rayon, le run
-        // couvrait tout le morceau) et une fenêtre de distance au point de coupure
-        // (443 px aussi — sur une courbe serrée le retour du ruban est à moins d'un
-        // rayon). Ce que la primitive ne ferme pas reste un RÉSIDU connu : 4 px sur
-        // le cas extrême r/R = 0,89 (mur n°5 du plan de vague).
-        pos[v * 2] = x1 + nx * r
-        pos[v * 2 + 1] = y1 + ny * r
-        v++
-        pos[v * 2] = x1 - nx * r
-        pos[v * 2 + 1] = y1 - ny * r
-        v++
-        pos[v * 2] = x2 + nx * r2
-        pos[v * 2 + 1] = y2 + ny * r2
-        v++
-        pos[v * 2] = x2 - nx * r2
-        pos[v * 2 + 1] = y2 - ny * r2
-        v++
-        idx[ii++] = a
-        idx[ii++] = a + 1
-        idx[ii++] = a + 2
-        idx[ii++] = a + 1
-        idx[ii++] = a + 3
-        idx[ii++] = a + 2
+        /**
+         * LES QUADS SONT RABATTUS — MAIS SEULEMENT PRÈS D'UNE COUPURE, et
+         * c'est le renversement d'une décision dont la prémisse est morte.
+         *
+         * CE QUI DISAIT LE CONTRAIRE ICI, et pourquoi c'était vrai : « un quad
+         * a ses deux arêtes AUX sub-points, et le premier sub-point EST le point
+         * de coupure ; un quad ne peut donc pas déborder du plan à cause de la
+         * coupe ». L'argument est TAUTOLOGIQUE — sous la condition θ = 0, où θ
+         * est l'angle entre la normale du plan et la direction locale du
+         * segment. Et θ = 0 était garanti par construction : la normale était
+         * DÉRIVÉE du premier segment brut, donc l'arête du premier quad vivait
+         * littéralement DANS le plan. `fb35589` découple les deux — c'est tout
+         * son objet — et θ vaut désormais jusqu'à 64° sur un ruban transverse.
+         * La prémisse tombe, la décision avec.
+         *
+         * CE QUI DÉPASSE, exactement : les deux coins d'un quad sont
+         * `P ± r·ŵ`, `ŵ` la perpendiculaire du segment, donc leur distance
+         * signée au plan vaut `h ± r·(ŵ·n)` et `|ŵ·n| = sin θ` — **un coin
+         * passe derrière le plan de `r·sin θ − h`**, indépendant du pas de
+         * sub-point (le pas ne fixe que la PÉRIODE de la dentelure). Mesuré sur
+         * un ruban droit de rayon 20, encre restée derrière le plan :
+         *
+         *   θ    | total    | QUAD seul | disque seul | profondeur | r·sin θ
+         *   45°  |  208 px² |  **183**  |     11      |  14,0 px   | 14,14
+         *   64°  |  420 px² |  **379**  |     31      |  17,8 px   | 17,98
+         *   81°  | 1273 px² | **1176**  |     86      |  19,6 px   | 19,75
+         *
+         * — 88 à 92 % du résidu ne sont touchés QUE par des triangles de quad.
+         *
+         * ⚠️ CE QUE LA DÉCISION PROTÉGEAIT RESTE ENTIER, et c'est pourquoi le
+         * rabattement est sous `clampS`/`clampE` et pas inconditionnel : le
+         * régime visé par l'ancien commentaire est le retour du ruban par
+         * COURBURE, LOIN de la coupure, contre un plan INFINI — la famille des
+         * 443 px. Cette encre-là appartient au morceau et aucun autre ne la
+         * fournit ; la fenêtre, restreinte au voisinage de la coupe, ne l'atteint
+         * pas. Rabattre SANS fenêtre casserait cette protection et coûterait plus
+         * cher que le peigne.
+         *
+         * ⚠️ ET LE LISERÉ DE 8 px du même commentaire n'argumente PAS contre : il
+         * porte sur la MÉTHODE (projeter rentre le bord, glisser ne le rentre
+         * pas), et l'analogue correct pour un quad est de glisser le long de ses
+         * ARÊTES — c'est `clipDemiPlan`. Le chevauchement voulu de `eps` survit :
+         * le plan est déjà reculé de `eps` au-delà de l'extrémité, et on clippe
+         * sur CE plan-là.
+         *
+         * ⚠️ SON JUMEAU EST `skipDisk` : le disque du point de coupure remplit le
+         * coin entre le quad clippé et le plan. Les deux ensemble, ou la
+         * silhouette gagne une ENCOCHE là où elle avait une DENT.
+         */
+        const l1x = x1 + nx * r
+        const l1y = y1 + ny * r
+        const r1x = x1 - nx * r
+        const r1y = y1 - ny * r
+        const l2x = x2 + nx * r2
+        const l2y = y2 + ny * r2
+        const r2x = x2 - nx * r2
+        const r2y = y2 - ny * r2
+        // FENÊTRE DU QUAD : la LAISSE SEULE (`QUAD_LAISSE`), SANS le plancher ni
+        // la borne du bout d'en face qui bornent celle du disque. Elle n'est donc
+        // JAMAIS plus serrée qu'elle — la phrase inverse a vécu ici et elle était
+        // fausse — et elle est plus large de 40 % sur un plan DEVINÉ (`1,4 r`
+        // contre `r`, cf. `fenS`/`fenE`).
+        // ⚠️ CE N'EST PAS QU'UNE NUANCE DE RÉDACTION : sur un plan DEVINÉ — donc
+        // sur tout ce qui existait avant les plans fournis (coupe longitudinale,
+        // gomme) — le rabattement du quad mord LÀ OÙ LE DISQUE NE MORD PLUS. Un
+        // morceau qui TOURNE serré fait passer des quads derrière son plan :
+        // mesuré sur CETTE version, arc balayé sur 2 r, 2,9 à 79,9 px² retirés à
+        // Rc/r ∈ [0,25 ; 0,35] pour r = 20/60/90, 0,00 px² dès Rc/r ≥ 0,5 — et
+        // 0,00 px² EN AVANT du plan partout (aucun liseré). `banc:plans-coupe`
+        // cas 14 le rejoue. Aligner cette fenêtre sur `fenS`/`fenE` reste
+        // possible et n'a PAS été fait ici : ce serait un second sujet, qui
+        // déplace toutes les mesures de la tranche.
+        // Puis « un coin passe-t-il derrière ce plan ? », quatre produits
+        // scalaires par plan.
+        // ⚠️ LE PRÉDICAT EST ÉCRIT DEUX FOIS EN TOUTES LETTRES, et c'est délibéré :
+        // une fonction locale le factoriserait joliment mais serait ALLOUÉE par
+        // quad — donc par sub-point ET par frame sur le TRAIT EN COURS, qui
+        // traverse ce bloc à chaque re-tessellation. Le chemin pointeur→pixel ne
+        // paie ici aucune allocation, et le `&&` court-circuite avant la première
+        // multiplication quand le trait n'a pas de plan.
+        const coupeS =
+          cutSOn &&
+          arc < r * QUAD_LAISSE &&
+          ((l1x - cutSpx) * cutSnx + (l1y - cutSpy) * cutSny < 0 ||
+            (r1x - cutSpx) * cutSnx + (r1y - cutSpy) * cutSny < 0 ||
+            (l2x - cutSpx) * cutSnx + (l2y - cutSpy) * cutSny < 0 ||
+            (r2x - cutSpx) * cutSnx + (r2y - cutSpy) * cutSny < 0)
+        const coupeE =
+          cutEOn &&
+          arcTotal - arc < r * QUAD_LAISSE &&
+          ((l1x - cutEpx) * cutEnx + (l1y - cutEpy) * cutEny < 0 ||
+            (r1x - cutEpx) * cutEnx + (r1y - cutEpy) * cutEny < 0 ||
+            (l2x - cutEpx) * cutEnx + (l2y - cutEpy) * cutEny < 0 ||
+            (r2x - cutEpx) * cutEnx + (r2y - cutEpy) * cutEny < 0)
+        if (!coupeS && !coupeE) {
+          // CHEMIN D'AVANT, AU BIT : mêmes sommets, même ordre, mêmes deux
+          // triangles. Un trait ordinaire ne quitte jamais cette branche, et un
+          // morceau coupé n'en sort que pour les quads réellement à cheval.
+          const a = v
+          pos[v * 2] = l1x
+          pos[v * 2 + 1] = l1y
+          v++
+          pos[v * 2] = r1x
+          pos[v * 2 + 1] = r1y
+          v++
+          pos[v * 2] = l2x
+          pos[v * 2 + 1] = l2y
+          v++
+          pos[v * 2] = r2x
+          pos[v * 2 + 1] = r2y
+          v++
+          idx[ii++] = a
+          idx[ii++] = a + 1
+          idx[ii++] = a + 2
+          idx[ii++] = a + 1
+          idx[ii++] = a + 3
+          idx[ii++] = a + 2
+        } else {
+          // ANNEAU du quad, dans l'ordre : L1 → L2 → R2 → R1.
+          qAx[0] = l1x
+          qAy[0] = l1y
+          qAx[1] = l2x
+          qAy[1] = l2y
+          qAx[2] = r2x
+          qAy[2] = r2y
+          qAx[3] = r1x
+          qAy[3] = r1y
+          let cnt = 4
+          if (coupeS) {
+            cnt = clipDemiPlan(cnt, cutSpx, cutSpy, cutSnx, cutSny)
+            for (let k = 0; k < cnt; k++) {
+              qAx[k] = qBx[k]!
+              qAy[k] = qBy[k]!
+            }
+          }
+          if (coupeE && cnt >= 3) {
+            cnt = clipDemiPlan(cnt, cutEpx, cutEpy, cutEnx, cutEny)
+            for (let k = 0; k < cnt; k++) {
+              qAx[k] = qBx[k]!
+              qAy[k] = qBy[k]!
+            }
+          }
+          // Moins de trois sommets : le quad est ENTIÈREMENT derrière le plan et
+          // ne peint rien. C'est un cas nominal au premier quad d'une coupe très
+          // oblique, pas une erreur.
+          if (cnt >= 3) {
+            const a = v
+            for (let k = 0; k < cnt; k++) {
+              pos[v * 2] = qAx[k]!
+              pos[v * 2 + 1] = qAy[k]!
+              v++
+            }
+            for (let k = 1; k + 1 < cnt; k++) {
+              idx[ii++] = a
+              idx[ii++] = a + k
+              idx[ii++] = a + k + 1
+            }
+          }
+        }
       }
     }
 

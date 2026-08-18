@@ -1878,6 +1878,10 @@ a établi que le bon critère n'est pas une fenêtre mais la PRIMITIVE : un disq
 déborde du plan à cause de la coupe, un quad non — s'il déborde, c'est par
 COURBURE, et cette encre-là appartient au morceau. C'est justement pourquoi les
 quads ne sont jamais rabattus, et c'est ce qui a fermé le liseré de Reda. Le
+(NOTE 2026-08-19 : invariant INVERSÉ depuis — les quads sont désormais
+rabattus au voisinage d'une coupure, sa prémisse θ=0 étant morte avec le
+plan de coupe transporté ; le liseré est re-mesuré BIT-IDENTIQUE sur le
+translucide, voir tessellate.ts et gate-manuel-constats § MARCHE 3.) Le
 résidu de 4 px est le cas où **l'encre débordante appartient aux DEUX morceaux à
 la fois** : le ruban revient sur lui-même par-dessus le plan. Décider quoi en
 faire suppose de savoir ce que le morceau VOISIN fournit au même pixel — une

@@ -1527,7 +1527,7 @@ Subdiviser **AGGRAVE** le débord et fait tomber le manquant à zéro : plus de
 points = plus de disques = plus de couverture. Le résidu n'est donc pas une
 affaire de résolution, c'est la **forme même des primitives** — un disque centré
 sur la ligne offsettée déborde toujours d'une corde oblique, et les quads ne sont
-jamais rabattus (`tessellate.ts`, « LES QUADS NE SONT JAMAIS RABATTUS »,
+jamais rabattus (`tessellate.ts` — invariant INVERSÉ depuis, 2026-08-19 :
 leçon n°69).
 
 ⚠️ **NE PAS RE-CHERCHER LA SUBDIVISION.** En revanche la conclusion « il faut
@@ -1717,7 +1717,8 @@ non traitée, ils sont écrits pour ne pas être redécouverts.
 4. **Le bout PLAT** : l'implication écrite (« un embout plat porte un plan ») est
    FAUSSE au code — `capEnd === false` veut dire COUPÉ, pas plat ; `tip === 'flat'`
    est un drapeau ORTHOGONAL. La conclusion tenait par deux garde-fous réels
-   (`netCut: alpha >= 1`, et les quads jamais rabattus) — **le second vient de
+   (`netCut: alpha >= 1`, et les quads jamais rabattus — invariant depuis
+   INVERSÉ, 2026-08-19) — **le second vient de
    tomber**. Traits OPAQUES à embout plat qui existent déjà : le remplissage
    (`main.ts:11328`) et toute brosse en « Rectangulaire » (`brushstudio.ts:1583`).
 5. `const bout = arcTotal - r` est hissé au-dessus du court-circuit : le trait en
@@ -1735,3 +1736,83 @@ non traitée, ils sont écrits pour ne pas être redécouverts.
 9. L'empreinte `7b7ddea7b997` que j'avais donnée aux gardes est le `shasum` du
    TEXTE de `git diff -- src/`, **pas un blob git** — elle n'est reproductible par
    aucun outil git. Donner désormais un blob ou un commit, jamais un hash de diff.
+
+## RÉSERVES PARQUÉES — la tranche « la coupe tranche juste » (fenêtre + quads)
+
+Régime du 2026-08-18 : un point se poursuit s'il est une RÉGRESSION contre le
+commit précédent, s'il DÉTRUIT DE L'ENCRE, ou s'il rend FAUSSE une phrase écrite
+dans le code. Tout le reste est parqué ici avec son chiffre. Chiffres relevés par
+la garde 5 sauf mention ; ceux marqués **(refait)** ont été re-mesurés sur le
+build final, les quads rabattus étant postérieurs à son audit.
+
+1. **La MARCHE du morceau court et COUDÉ** — le plan de la coupure rabote
+   l'embout du bout d'en face. Sur un crochet terminal (queue de « J », accent),
+   la règle CONDITIONNÉE laissait perdre 22,6 % du disque d'embout, 2 538 px² à
+   r = 60. ⚠️ CES DEUX CHIFFRES SONT HÉRITÉS ET NON REPRODUITS : rejouée en
+   sabotage sur la géométrie du cas 11, la règle conditionnée à rayon local rend
+   1,7 % / 0,6 % — les valeurs saines ; et 22,6 % de 9 160 px² font 2 070, pas
+   2 538. Ils viennent d'une géométrie non retrouvée. **FERMÉ (refait)** par le plancher + le rayon du bout d'en face :
+   1,7 % à r = 20 et 0,6 % à r = 60 — désormais gardé par `banc:plans-coupe`
+   cas 11. Résidu non nul, imprimé à chaque exécution.
+2. **Ruban transverse ÉTROIT sur brosse ÉPAISSE** — la borne fondée sur le rayon
+   LOCAL rendait le plan inerte (r = 90, bande 30-35 px : 7,5 px² de trim contre
+   7 610). **FERMÉ (refait)** : 100 % du trim restauré sur les 12 cellules du
+   balayage rayon × largeur (20/60/90 × 30/35/40/60).
+3. **Morceau coupé aux DEUX bouts et plus court que son rayon** — les deux bouts
+   redevenus RONDS. Re-mesuré sur le build final : **0 px² avec le plancher contre
+   11 061 sans** ; le « 180 → 10 702 px², ×59 » qui était écrit ici et imprimé par
+   le cas 8 n'est reproductible sur aucune des deux versions. **FERMÉ (refait)**
+   par le plancher à `r` ; gardé par `banc:plans-coupe` cas 8 (oracle de SURPLUS),
+   qui mesure 0 px² au-delà des plans.
+4. **Le bout PLAT du surligneur** — l'implication écrite était fausse au code
+   (`capEnd === false` = COUPÉ, pas plat ; l'embout marqueur est `tip === 'flat'`).
+   **PHRASE CORRIGÉE** dans `PLAN_LAISSE` : un surligneur est protégé par
+   `netCut: alpha >= 1` (translucide, donc aucun plan) et par le quad prolongé, et
+   non par la fenêtre. ⚠️ RESTE OUVERT : un trait OPAQUE à embout plat existe déjà
+   (remplissage `main.ts:11328`, brosse « Rectangulaire » `brushstudio.ts:1583`) —
+   c'est là qu'il faudra regarder si l'un des deux garde-fous tombe.
+5. **`const bout` hissé au-dessus du court-circuit** — coût 0,26 ms/trait sur 900
+   points, sous le bruit (±0,05 ms). **FERMÉ** : l'expression est passée SOUS le
+   court-circuit (`cutSFourni || cutEFourni`), donc la phrase du commentaire est
+   redevenue vraie sans rien coûter.
+6. **`TEMOIN_MARGE = 20` px² au cas 6** — contre un témoin de 25,5 px², un hérité
+   qui détruirait près du double passerait encore. **PARQUÉ** : la marge est une
+   dispersion de rastérisation, pas une tolérance de régime, et le cas imprime les
+   deux valeurs à chaque exécution.
+7. **Cas 10 de `banc-coupe-biais`** — n'asserte que le MANQUE, identique sous les
+   trois fenêtres (18 px, 1,05 %) : inerte vis-à-vis du changement. **PARQUÉ** —
+   il reporte désormais le débord à côté de son assertion, ce qui le rend lisible
+   sans le rendre discriminant.
+8. **Le +2 px du cas 1 nominal** — l'explication « la borne s'y applique » est
+   RÉFUTÉE (la borne est inerte d'un facteur 2 sur ce ruban). **ÉTABLI (refait)** :
+   le banc est DÉTERMINISTE — trois passes du même build rendent 257 px à
+   l'identique —, donc ce n'était pas de la gigue non plus. C'était une vraie
+   différence entre deux builds, de mécanisme non identifié, et la question est
+   caduque : le nominal vaut maintenant 10,71 % contre 15,04 % à `cff9a56`.
+9. **Le débord du geste BOUT ROND** — la fenêtre retenue le porte de 10,52 %
+   (`cff9a56`) à **16,1 %**, parce que le plancher plafonne la fenêtre à `r` sur un
+   morceau plus court que la laisse. **PARQUÉ comme arbitrage** : le MANQUE est
+   identique (18 px, 1,05 %) sous les trois fenêtres, donc aucune encre n'est
+   détruite ; c'est du débord, et le débord a deux correctifs en route (marches 2
+   et 3) quand la destruction n'en avait aucun. Le nominal, lui, gagne 4,4 points.
+10. **Cas 6 de `banc-coupe-biais` (rotation)** — résidu porté de −1,44 % à
+    −2,30 %. La géométrie est EXACTEMENT congruente par quart de tour (0,00 %
+    mesuré hors navigateur à ×4), le témoin longitudinal rend 0,00 % mais il est
+    DÉGÉNÉRÉ (rectangle aligné). Le résidu vient du chemin de re-pose
+    (`applyXformToStroke` + re-tessellation), mécanisme non établi. **Borne portée
+    de 2 à 4 %**, justification écrite dans le banc, marge de 3,6× au défaut
+    (−14,5 %).
+11. **L'empreinte `7b7ddea7b997`** — introuvable pour la garde. Élucidé par le
+    lead : c'est le `shasum` du TEXTE de `git diff -- src/`, pas un blob git.
+
+### ARBITRAGE RENDU PAR REDA (2026-08-19) — le cas 6 rouge est EXPÉDIÉ
+
+Question posée avec l'échange chiffré : débord du lasso 15,13 % → 10,71 %
+(−4,42 pt, tout du rabattement des quads) CONTRE une rotation de 90° d'un
+morceau coupé qui perd 60 px sur 2 606 (−2,30 %) au lieu de 39 (−1,44 %).
+**Décision : expédier, cas 6 rouge assumé.** Le commit part donc avec DEUX cas
+rouges documentés — le cas 1 (cible de 1 %, rouge voulu depuis la création du
+banc) et le cas 6 (l'échange exact du rabattement, qui porte sa propre
+attribution dans sa sortie : HEAD −1,44 · QUAD_LAISSE=0 −1,44). Le mécanisme
+navigateur des 21 px supplémentaires est PARQUÉ pour investigation ; le juge
+final est le ressenti de Reda au gate.
