@@ -1565,3 +1565,62 @@ Deux enseignements, tous deux à l'image plutôt qu'au chiffre :
    rabattus (`tessellate.ts`, leçon n°69), là où seuls les DISQUES le sont. La
    troisième marche est donc bornée et nommée : **rabattre aussi les quads au
    même plan**, et non l'option E.
+
+### MARCHE 3, CONÇUE ET CHIFFRÉE — rabattre les QUADS (et le disque qui va avec)
+
+Question posée à une garde en LECTURE DE CODE, pour ne pas lancer un
+implémenteur sur une intuition. Réponse en deux temps, les deux utiles.
+
+**1. Le peigne est bien la signature des quads.** Tout le rabattement vit dans
+`if (anyClamp)` À L'INTÉRIEUR du fan de disque (`tessellate.ts:1179-1241`) ; les
+quatre sommets de quad (`tessellate.ts:1312-1323`) sont écrits **sans une seule
+lecture** de `cutSOn`/`cutEOn`/`clampS`/`clampE`. Ce qui dépasse, exactement : un
+coin de quad passe derrière le plan de `r_i·sin θ − h_i`, où θ est l'angle entre
+la normale du plan et la direction du segment local. Au premier sub-point
+`h = eps`, donc **le pire cas est `r·sin θ`, INDÉPENDANT du pas de sub-point** —
+le pas ne fixe que la PÉRIODE de la dentelure, pas sa profondeur.
+
+Mesuré en séparant les triangles de disque de ceux de quad, ruban droit r = 20 :
+
+| θ | aire derrière le plan | dont quad SEUL | profondeur | `r·sin θ` |
+|---|---|---|---|---|
+| 45° | 208 px² | **183** | 14,0 | 14,14 |
+| 64° | 420 px² | **379** | 17,8 | 17,98 |
+| 81° | 1 273 px² | **1 176** | 19,6 | 19,75 |
+
+**88 à 92 % du résidu n'est touché QUE par des quads**, et la loi de profondeur
+est confirmée aux trois angles. Réserve honnête de la garde : mesuré sur un ruban
+DROIT, où l'enveloppe est un coin lisse — la dentelure demande en plus la
+variation de `r_i` et de l'offset d'un sub-point à l'autre.
+
+**2. « Les quads ne sont jamais rabattus » était une DÉCISION — dont la prémisse
+vient de mourir.** Son commentaire dit : « le premier sub-point EST le point de
+coupure, donc un quad ne peut pas déborder à cause de la coupe ». C'était
+**tautologique** tant que la normale du plan était DÉRIVÉE du premier segment
+(`tessellate.ts:1056-1057`) : l'arête du premier quad était littéralement DANS le
+plan, donc θ = 0. `fb35589` découple les deux — c'est tout son objet — donc θ vaut
+64° et la prémisse tombe avec. **Ce qu'on voit n'est pas un défaut neuf : c'est
+l'hypothèse d'une ancienne décision devenue fausse.**
+
+Ce que la décision protégeait reste ENTIER, et c'est un AUTRE régime : le retour
+du ruban par courbure, LOIN de la coupure, contre un plan infini — la famille des
+443 px. Rabattre les quads avec une fenêtre restreinte au VOISINAGE de la coupe
+n'y touche pas ; sans fenêtre, ça la casse.
+
+**Le piège, à traiter dans le même diff** : `skipDisk` (`tessellate.ts:1170-1171`)
+repose sur la MÊME hypothèse θ = 0 (« le ruban s'arrête sur la corde du plan »).
+Faux dès que le plan est oblique : ce disque sauté est précisément ce qui remplit
+le coin entre le quad clippé et le plan. Le budget de sommets l'alloue déjà, donc
+**le réémettre est gratuit — et faire l'un sans l'autre remplace une dent par une
+encoche.**
+
+Coût : un clip par demi-plan donne au plus 5 sommets, mais le cas DOMINANT près
+d'une coupe oblique (les deux coins du même côté derrière) reste un quad. Seul le
+quad de transition demande le 5ᵉ : une ligne de budget à corriger
+(`tessellate.ts:960`). Et le chevauchement voulu de `eps` survit, le plan étant
+déjà reculé de `eps`.
+
+⚠️ Le liseré de 8 px cité dans le même commentaire n'argumente PAS contre :
+il porte sur la MÉTHODE (projeter rentre le bord, glisser le long du cercle ne le
+rentre pas). L'analogue pour un quad est de glisser les coins le long des ARÊTES
+DU QUAD — c'est-à-dire un vrai clip polygonal.
