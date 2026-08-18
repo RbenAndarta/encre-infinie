@@ -1159,3 +1159,115 @@ pour le texte coûterait des points sur tous les contours courbes (un O est déj
 Si la ligne doit rester au dossier, c'est avec CES chiffres : « 1,3 à 1,8 px de
 bombement résiduel du bord entre ×100 et ×500, contre 0,6 avant, rien de visible
 au-delà » — sinon on demande à Reda de chercher un défaut qui n'est pas là.
+
+## PASSE DE COMPLÉTUDE (2026-08-18) — trois défauts CERTAINS avant le gate
+
+> Question posée à la garde après les trois correctifs : non pas « est-ce que ça
+> marche » — six bancs verts y répondent — mais **« qu'est-ce qui va sauter au
+> visage de Reda que nous ne regardons pas ? »**. Carte des appelants dérivée
+> par grep, pas de mémoire (leçon n°94).
+
+### ① LA LAME ET LES CISEAUX N'ONT AUCUN DES DEUX FILETS — le point le plus faible
+
+`TRONCONS_MAX` et `PREVIEW_MAX` bornent `selectByLasso` et `appliquerBooleen`.
+`couperAuxCiseaux` (`main.ts:5858`) et la lame (`:6231`) n'ont que
+`pieces.length < 2` et `morceauxUtiles` — un garde d'**ARC**, jamais un plafond
+de **COMPTE**.
+
+**Et la lame est pire que ce qu'on vient de borner** : elle ne fait pas
+d'aperçu, elle **MUTE dans le `pointerup`** — N `splitStroke` synchrones,
+N meshes, N `markDirty`, N entrées d'undo, **sans budget ni frame de
+rattrapage**. La mesure du filet (201 tronçons → 38-45 frames sur 63, jusqu'à
+92 ms) portait sur un chemin qui, lui, s'étale sur des frames. Une lame en
+peigne sur une zone dense n'a rien pour s'étaler.
+
+**C'est le seul des trois défauts qui casse la RÈGLE N°1** — ② produit une image
+fausse (réparable, il refera l'export), ③ efface le mauvais trait (⌘Z existe),
+① **gèle l'app pendant un geste destructeur**, et le gel est ce qui a tué la v1.
+
+Trois raisons de le traiter en tête :
+- **l'asymétrie DATE DE CETTE NUIT** : c'est le seul chemin de découpe sans
+  plafond alors que les deux autres viennent d'en recevoir un ;
+- **il mute sans aperçu**, donc il n'existe aucun « repli trait pris entier » à
+  lui offrir — le filet est à CONCEVOIR, pas à recopier ;
+- **il hérite silencieusement** du correctif des quatre coins par
+  `selectionCandidates` (son second appelant), donc son comportement sous
+  rotation a changé cette nuit **sans qu'un seul cas ne le joue**.
+
+**Correctif recommandé** : un plafond de morceaux sur la lame et les Ciseaux,
+avec le même repli ANNONCÉ que le lasso — « trait laissé intact — lame trop
+découpée pour ce trait ».
+
+### ② LA TEINTE D'APERÇU EST INEFFAÇABLE POUR LA CAPTURE — un export sort en BLEU
+
+`buildPreviewHost` (`main.ts:8379`) pose `selectionTint(s.color)`
+**inconditionnellement**, sans jamais lire `selFill` — là où `tintSelected` fait
+`selFill ? selectionTint(…) : null`. Donc `teinteSelectionCapture(false)`
+(`:14005`) **ne peut pas** la retirer : elle pose `selFill = false` puis
+`repeindreSelection()`, qui force `v.zoom = 0`, donc `retessPreview` reconstruit
+l'aperçu… **par `buildPreviewHost`, qui re-teinte**. Le drain d'export lui donne
+bien ses tours (`:14104`), donc la reconstruction a lieu — teintée.
+
+**Et son garde sort trop tôt sur le cas ORDINAIRE** : `if (!selFill ||
+selected.size === 0) return`. Or `beginPreviewSplit` ne touche JAMAIS `selected`
+— un lasso qui **TRAVERSE** des traits sans en enfermer aucun donne
+`selected.size === 0` et `pendingSplits.size = N`.
+
+**Un export PNG/JPEG pris avec un aperçu armé sort avec les morceaux en BLEU.**
+Effet de bord visible à l'écran aussi : les aperçus restent teintés même quand
+Reda a éteint « Remplissage ». Famille L du corpus (32 cas, 24 hauts) : **jamais
+jouée**.
+
+### ③ LA GOMME COMPARE DES `id` LÀ OÙ TOUT LE RESTE COMPARE DES `order`
+
+`eraseAt` (`main.ts:4303`), branche mono-calque : `if (id > top && …)`. Le
+commentaire de `pileSousPointe` le relève, celui d'`eraseAt` dit qu'il est
+« seulement évité » sur le chemin multi-calques et **« PAS corrigé ici »**.
+
+Or moteur-ordre a découplé les deux, et **les morceaux d'une découpe partagent
+l'`order` du parent avec des `id` NEUFS**. La campagne vient de rendre la
+découpe réellement utilisable (T3 en biais, booléens) : la population de morceaux
+dans le document de Reda va exploser, et la gomme pèlera un morceau récent d'un
+VIEUX trait avant le trait qui est réellement au-dessus.
+
+**Le défaut n'a pas bougé ; c'est sa PROBABILITÉ D'ÊTRE RENCONTRÉ qui a changé
+cette nuit.**
+
+### ④ et ⑤ — deux paris, non mesurés
+
+**④ Ce qui survit à un aperçu armé.** `materializeSelection()` a 8 appelants
+(verrou, rotation, retournement, transform…) — **aucun n'est un export, une
+sauvegarde, une bascule de galerie ni un rejeu**. `pendingSplits` est un état de
+geste qui survit à tout ce qui ne le nomme pas, et le snapshot de persistance
+écrit **le PARENT ENTIER** : écran ≠ disque, sans qu'un mot le dise. À jouer :
+⌘S, bascule de document, rejeu, undo — avec un aperçu armé. Famille M (28 cas,
+23 hauts), zéro banc.
+
+**⑤ Les familles O et Q** — 60 cas dont 46 maladroits, zéro banc. Les six bancs
+jouent tous des gestes NOMINAUX à un seul pointeur, alors que tous les correctifs
+de cette nuit vivent dans des machines à états de geste (`finQuickShape` sur
+trois sorties, `gesturePointer`, `lassoActive`, `cutActive`, `previewSplits`) —
+et le commentaire de `beginPreviewSplit` dit lui-même que la leçon n°49 « a déjà
+mordu trois fois » sur ce mécanisme. Geste-type à jouer : **lasso à cheval armé →
+second doigt → `abortGestures`**.
+
+### CE QUI EST MESURÉ SAIN, et qu'il ne faut pas re-chercher
+
+- **La classe « deux coins » est FERMÉE.** Tous les rectangles écran→monde du
+  dépôt ont été balayés : il n'en reste que deux, celui qu'on a corrigé et
+  `main.ts:14902-14905`, déjà à quatre coins avec sa sur-capture nommée.
+  `viewWorldBounds` gère l'angle par projection des demi-axes, et les six autres
+  `index.query` sont des **cercles** (`wx ± r`), invariants par rotation.
+- **`exactCenterline` va bien au SVG *et* au PDF** — `sourceVectorielle` les
+  alimente par le même chemin. Pas de trou.
+- **Les 11 appelants de `tessellateStroke`** reçoivent `s.brush` par spread : le
+  drapeau passe partout.
+- **`quickShapeArme` : RAS.** Un seul appelant, `finQuickShape` sur les trois
+  sorties, tous les lecteurs de `shapeState`/`quickShaped` sont intra-geste, et
+  l'ordre `endStroke` → `finQuickShape` est délibéré.
+
+### Doctrine retenue pour le gate
+
+**Un défaut nommé d'avance ne coûte pas la confiance de Reda — c'est celui qu'on
+lui laisse découvrir qui la coûte.** ① se durcit avant qu'il ouvre l'app ; ② et
+③ lui sont dits comme réserves nommées, avec leur mécanisme.
