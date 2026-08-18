@@ -455,7 +455,7 @@
 const PROJET = {
   nom: "Encre Infinie",
   soustitre: "canvas infini de dessin — registre vivant",
-  maj: "18 août 2026 — constat n°21 : neuf défauts, dont deux qui détruisaient de l'encre",
+  maj: "19 août 2026 — les quads rabattus : ton débord tombe de 15,1 à 10,7 %",
   meta: [
     ["branche", "vague10-theme"],
     ["main", "intact"],
@@ -480,7 +480,8 @@ const PROJET = {
       { cle: "T2", quoi: "rubans", etat: "valide" },
       { cle: "T3", quoi: "le lasso", etat: "valide" },
       { cle: "T3b", quoi: "plan de coupe", etat: "valide" },
-      { cle: "T3c", quoi: "quads rabattus", etat: "encours" },
+      { cle: "T3c", quoi: "quads rabattus", etat: "valide" },
+      { cle: "T3d", quoi: "arête du lasso", etat: "attente" },
       { cle: "T4", quoi: "garde d'arc", etat: "attente" },
       { cle: "T5", quoi: "jumeaux", etat: "attente" },
       { cle: "T6", quoi: "visée", etat: "attente" },
@@ -507,9 +508,9 @@ const PROJET = {
       titre: "Ce que tu as signalé — causes tranchées au code",
       note: "Les trois constats du 18 août ont été autopsiés. Deux de mes hypothèses de première lecture étaient fausses : je les corrige ici plutôt que de les laisser traîner. Chaque cause est vérifiée ligne à ligne, pas devinée.",
       entrees: [
-        { etat: "encours", titre: "Le lasso en biais n'est pas respecté — la cause est fermée, le symptôme pas encore",
-          detail: "Ta capture montrait juste : le morceau pris ressortait en capsule à bouts RONDS qui débordait de ton tracé. Mesuré au pixel — il n'est pas le complément du trou qu'il laisse, et il emporte +7,7 % de surface en trop, en deux croissants. CAUSE : le tranchage net orientait son plan sur le premier segment du morceau — juste sur une coupe droite, faux de 64° en biais. CE QUI EST RÉPARÉ, et que tu peux vérifier à la main : le plan VOYAGE avec le morceau · le déformer ne l'AMPUTE plus (−14,5 % d'aire partaient en silence, sans pas d'annulation) · ⌘Z puis ⌘⇧Z rendent enfin le MÊME document · le redécouper ne le casse plus (le plan était re-deviné à 64°) · et une découpe ne détruit plus d'encre à la recoupe (523 px² partaient, il en reste 19, exactement le témoin). CE QUI NE L'EST PAS : ton symptôme visible. Le débord reste à 15 %. Deux marches restent, dans cet ORDRE — rabattre les quads (88 à 92 % du résidu, la dent vaut rayon × sin de l'angle), PUIS donner au plan l'arête de ton lasso (10,0 % mesuré). L'inverse AGGRAVE : donner le bon angle sans rabattre les quads agrandit la dent qu'on voulait supprimer.",
-          refs: ["constat n°21", "fb35589 · 92a4cb7", "leçons 110-115"] },
+        { etat: "encours", titre: "Le lasso en biais — ton débord tombe de 15,1 % à 10,7 % (c23b3f5)",
+          detail: "La tranche « la coupe tranche juste » est committée, produite en orchestration : un implémenteur, CINQ gardes adverses en parallèle, une passe de correction sur leurs 13 bloquants, une contre-vérification, une synthèse — 13 agents. Les QUADS sont rabattus au plan de coupe (c'était 88-92 % du résidu, et la mesure l'a confirmé : tout le gain vient d'eux) et la fenêtre de rabattement a trois termes, chacun défendu par son cas de banc. Le liseré de ton surligneur est MESURÉ intact : bit-identique sur le translucide aux trois rayons, et il DIMINUE sur l'opaque. La recoupe ne détruit plus d'encre (~1 100 px² réparés). Deux cas de banc restent ROUGES par ta décision explicite : la cible de 1 % (le résidu est l'échantillonnage du ruban — marche suivante : l'arête de ton lasso, déjà écrite et parquée), et la rotation d'un morceau coupé qui perd 21 px de plus sur 2 606 — l'échange exact du rabattement, que tu as arbitré « expédier ». Fait notable : les cinq gardes ont rendu bloquant, TOUTES sur de la prose, AUCUNE sur le code.",
+          refs: ["constat n°21", "fb35589 · 92a4cb7 · c23b3f5", "leçons 110-119"] },
         { etat: "ouvert", titre: "Ce que la relecture adverse a trouvé DANS mes correctifs — cinq fois",
           detail: "J'ai committé une fois sans garde adverse, en l'inscrivant honnêtement dans le message. C'est précisément ce commit-là qui contenait une AMPUTATION. Depuis, aucun commit n'est passé sans verdict, et le compte est là : un jumeau oublié qui déformait sans mettre à jour son plan · une fenêtre qui mangeait 210 px² d'encre valide · un plan re-deviné à la recoupe (64°) · un plan jeté aux bouts du parent · et une régression que ma propre marche suivante introduisait. Deux fois, une hypothèse à moi qui « marchait sur le papier » a été réfutée par la mesure — dont une où ma condition était fausse d'un cran et où c'est mon propre garde-fou qui disait juste.",
           refs: ["gardes 1 à 5", "leçon n°112", "2 verdicts bloquants"] },
