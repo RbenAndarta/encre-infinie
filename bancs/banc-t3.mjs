@@ -24,13 +24,18 @@
  * (zoom 1, angle 0), donc px de dessin = px écran = px de viewport : les
  * gestes ci-dessous sont écrits dans la même unité que les largeurs mesurées.
  *
- * ⚠️ PIÈGE DE LA SONDE, relevé au banc : `largeur` est le rayon MAXIMAL du
- * ruban × 2, et `rubansDepuisSections` donne le RAYON PLEIN à tout ruban qui
- * touche un embout rond d'origine (transverse.ts, « AUX BOUTS VRAIS À EMBOUT
- * ROND »). Un ruban qui atteint un bout du trait mesure donc la largeur
- * NOMINALE, quelle que soit la morsure. Le cas 2 fait donc longer le MILIEU du
- * trait : son ruban intérieur ne touche aucun bout, et la mesure redevient
- * discriminante.
+ * ⚠️ LE PIÈGE DE LA SONDE EST FERMÉ — et c'était un piège de PRODUCTION, pas
+ * seulement de banc. `largeur` valait le rayon MAXIMAL du ruban × 2, or
+ * `rubansDepuisSections` donne le RAYON PLEIN à tout ruban qui touche un embout
+ * rond d'origine (transverse.ts, « AUX BOUTS VRAIS À EMBOUT ROND ») : un ruban
+ * atteignant un bout du trait annonçait donc la largeur NOMINALE, quelle que
+ * soit la morsure — et `decoupeTransverseUtile`, qui lisait la même grandeur,
+ * ne pouvait plus refuser personne. Sonde et garde lisent désormais
+ * `largeurHorsEmbouts`, la même fonction, qui exclut ces deux points-là de la
+ * MESURE sans toucher à la géométrie. Le cas 10 le mesure (le même lasso, selon
+ * qu'il déborde le bout ou non, rend le même chiffre) et le cas 9 exerce le
+ * refus. Le cas 2 continue de longer le MILIEU du trait : c'est lui qui tient le
+ * chiffre de Reda, et il ne dépend d'aucun de ces deux correctifs.
  */
 
 import { fileURLToPath } from 'node:url'
@@ -82,6 +87,28 @@ const ANTIDIAGONALE = [[760, 400], [600, 560], [420, 560], [420, 400], [760, 400
 const DEMI = [[560, 482], [840, 482], [840, 560], [560, 560], [560, 482]]
 /** Un lasso qui RATE tout : ni la médiane, ni la largeur, ni le disque d'embout. */
 const A_COTE = [[520, 150], [760, 150], [760, 260], [520, 260], [520, 150]]
+/**
+ * LA MORSURE QUI N'EXISTE QU'AU POINT D'EMBOUT — le couple qui prouve le seuil.
+ *
+ * Le lasso longe le trait par en dessous et remonte juste avant son bout : il
+ * en mord **3 px au dernier point baké** (x = 900, où le trait s'arrête) et
+ * **0,75 px au précédent** (x = 890), rien avant. Une seule section franchit
+ * donc `MORSURE_MIN_PX`, et c'est celle du point à qui `rubansDepuisSections`
+ * donne le RAYON PLEIN pour ne pas amputer le disque de cap.
+ *
+ * MESURÉ, SANS le correctif : la coupe transverse est ACCEPTÉE et la sonde
+ * annonce `pris: 40` — la largeur NOMINALE du trait, pas la morsure. AVEC :
+ * refusée, `enAttente = 0`. C'est la branche de repli du garde, qui n'avait
+ * jusque-là jamais été empruntée par personne.
+ */
+const EMBOUT_SEUL = [[888, 500], [896, 497], [1030, 497], [1030, 580], [888, 580], [888, 500]]
+/**
+ * LE MÊME LASSO QUE `DEMI`, mais DÉBORDANT le bout du trait (x jusqu'à 1030 au
+ * lieu de 840) : la morsure est la même — 18 px des 40 — et le ruban pris
+ * touche cette fois le point à rayon plein. La grandeur mesurée ne doit pas
+ * bouger d'un chiffre pour autant.
+ */
+const DEMI_DEBORD = [[560, 482], [1030, 482], [1030, 560], [560, 560], [560, 482]]
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 
@@ -467,6 +494,88 @@ await jouer('BANC T3 — coupe transverse (lasso oblique sur trait épais)', asy
         ok8,
       )
       if (!ok8) j.note(await tombe('t3-8-filet'))
+    }
+
+    /* ── 9. LE SEUIL — une morsure qui n'existe qu'au POINT D'EMBOUT ────────
+     *
+     * Ce que ce cas tient, et que rien d'autre ne tenait : `decoupeTransverseUtile`
+     * lisait le rayon MAXIMAL des rubans, or `rubansDepuisSections` donne le rayon
+     * PLEIN au point qui tombe sur un bout à embout rond. Le maximum d'un ruban qui
+     * touche ce bout vaut donc la largeur NOMINALE du trait, quelle que soit la
+     * morsure — et comme `mordLaLargeur` venait d'imposer le même seuil aux
+     * SECTIONS, le garde ne pouvait plus refuser personne. Sa branche de repli
+     * était du code mort, sur le régime PAR DÉFAUT (le verrou d'épaisseur éteint).
+     *
+     * CE QUE LE CAS SÉPARE, et par quel instrument. `coutLasso().transverses`
+     * compte les traits qui ont réellement payé `sectionsTransverses` : à 1, la
+     * passe chère A tourné sur ce trait, donc un `enAttente` nul ne peut pas
+     * s'expliquer par « le lasso a raté le trait ». Ce qu'il ne sépare pas — le
+     * refus de `mordLaLargeur` de celui de `decoupeTransverseUtile` — est tenu par
+     * l'A/B au stash, consigné dans le rapport de la tranche : SANS le correctif,
+     * cette même géométrie rend `enAttente = 1`, `transverse = true`, `pris = 40`.
+     */
+    {
+      const dep = await planter(page, cdp)
+      const mauvais = ecart(dep, { outilModele: 'lasso', taille: TAILLE, verrou: false, enAttente: 0, traits: 2 })
+      if (mauvais !== null) {
+        j.cas('9 · morsure au seul point d’embout', 'refusée, repli emprunté', `PRÉMISSE FAUSSE — ${mauvais}`, false)
+      } else {
+        await tracerLasso(page, cdp, EMBOUT_SEUL)
+        const att = await attente(page)
+        const e = await etat(page)
+        const cout = await page.evaluate(() => window.__encre.coutLasso())
+        // La passe transverse a tourné (prémisse), et pourtant AUCUNE découpe
+        // transverse n'existe : c'est le repli. Le trait reste ENTIER — ni
+        // découpé, ni sélectionné (sa médiane est hors du lasso).
+        const ok = cout.transverses === 1 && att.length === 0 && e.traits === 2 && e.selection === 0
+        j.cas('9 · morsure au seul point d’embout',
+          'la passe transverse tourne (transverses = 1) et REFUSE : enAttente 0, traits 2, sélection 0',
+          { transverses: cout.transverses, enAttente: att.length, traits: e.traits, selection: e.selection }, ok)
+        if (!ok) j.note(await tombe('t3-9-embout-seul'))
+      }
+    }
+
+    /* ── CONTRE-PREUVE n°3 : la même mesure, avec l'affirmation D'AVANT ── */
+    {
+      const dep = await planter(page, cdp)
+      let att = []
+      if (ecart(dep, { outilModele: 'lasso', enAttente: 0, traits: 2 }) === null) {
+        await tracerLasso(page, cdp, EMBOUT_SEUL)
+        att = await attente(page)
+      }
+      j.cas('CP3 · « une morsure au seul embout découpe encore »',
+        'enAttente ≥ 1 sur la géométrie du cas 9',
+        { enAttente: att.length, largeurs: att.map((d) => d.largeurs) },
+        att.length >= 1, { contrePreuve: true })
+    }
+
+    /* ── 10. LA MESURE NE DÉPEND PLUS DE L'ENDROIT OÙ LE LASSO S'ARRÊTE ─────
+     *
+     * `DEMI` et `DEMI_DEBORD` mordent la MÊME demi-largeur (18 px des 40) ; le
+     * second déborde seulement le bout du trait, si bien que son ruban pris
+     * touche le point à rayon plein. La grandeur qui décide ne doit pas bouger
+     * d'un chiffre pour autant — c'est la propriété que la saturation cassait,
+     * et elle se mesure ICI plutôt que de se relire dans le code : SANS le
+     * correctif, `DEMI_DEBORD` annonce `pris: 40` là où `DEMI` annonce 18.
+     */
+    {
+      const mesurer = async (lasso) => {
+        const dep = await planter(page, cdp)
+        if (ecart(dep, { outilModele: 'lasso', taille: TAILLE, verrou: false, enAttente: 0, traits: 2 }) !== null) return null
+        await tracerLasso(page, cdp, lasso)
+        const att = await attente(page)
+        const d = att.find((x) => x.transverse) ?? null
+        return d === null ? { transverse: false } : { transverse: true, ...largeurs(d) }
+      }
+      const milieu = await mesurer(DEMI)
+      const debord = await mesurer(DEMI_DEBORD)
+      const ok = milieu !== null && debord !== null && milieu.transverse === true && debord.transverse === true
+        && milieu.pris === debord.pris && milieu.reste === debord.reste
+        && debord.pris >= DEMI_MIN && debord.pris <= DEMI_MAX
+      j.cas('10 · déborder le bout ne change ni le verdict ni le chiffre',
+        `même morsure ⇒ mêmes largeurs, et pris ∈ [${DEMI_MIN}, ${DEMI_MAX}]`,
+        { milieu, debord }, ok)
+      if (!ok) j.note(await tombe('t3-10-debord'))
     }
 
     /* ── CONTRE-PREUVE n°2 : un lasso qui RATE le trait ne découpe rien ── */

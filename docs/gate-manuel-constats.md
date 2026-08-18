@@ -1271,3 +1271,90 @@ second doigt → `abortGestures`**.
 **Un défaut nommé d'avance ne coûte pas la confiance de Reda — c'est celui qu'on
 lui laisse découvrir qui la coûte.** ① se durcit avant qu'il ouvre l'app ; ② et
 ③ lui sont dits comme réserves nommées, avec leur mécanisme.
+
+## LA LAME MESURÉE (2026-08-18) — la tranche « plafond de morceaux » est ANNULÉE
+
+> Mesuré par la garde sur arbre jetable, après la passe de complétude qui
+> classait la lame « point le plus faible ». **Le résultat annule la tranche
+> que j'allais dépenser** — et trouve le vrai défaut ailleurs.
+
+### Le compte de morceaux N'EST PAS l'axe du coût
+
+```
+peigne sur UN trait, épaisseur 2 :  320 dents → 642 morceaux
+                                     0 ms de tâche longue
+                                     0 frame > 33 ms sur 3 941
+```
+
+Et les deux lignes qui tranchent seules, à document égal :
+
+| geste | morceaux | scan | tâche |
+|---|---|---|---|
+| lame 1000 px | **123** | 55,9 ms | 65 ms |
+| **RATURE** (12 allers-retours) | **962** | 61,6 ms | 71 ms |
+
+**962 morceaux coûtent 61,6 ms, 123 en coûtent 55,9.** Un plafond de morceaux
+aurait borné l'axe GRATUIT et laissé l'axe coûteux intact.
+
+**Pourquoi la lame est déjà bornée, et par quoi** : `morceauxUtiles` exige
+`arc > rayon du bout coupé`, donc **au plus L/r morceaux par parent** — 82 pour
+un trait épais, 642 pour un fin, et au-delà **la coupe entière est refusée**.
+Ce n'est pas un plafond constant, c'est le rapport d'aspect du trait. Et il n'y
+a **pas de falaise dessus** : le coût est plat.
+
+### LE VRAI DÉFAUT — la discrimination, non corrigée sur la lame
+
+| lame | candidats | payants | scan |
+|---|---|---|---|
+| 100 px | 69 | 67 | 6,7 ms |
+| 500 px | 1 522 | 1 510 | 25,0 ms |
+| 1000 px | 5 487 | 5 474 | 55,9 ms |
+| RATURE | 2 210 | 2 199 | 61,6 ms |
+
+**`payants / candidats` = 97 à 99 % dans TOUS les cas.** C'est mot pour mot la
+discrimination de 96,8 % corrigée sur le lasso avec `grilleAretes` (`6ddfe32`)
+— **et laissée ouverte sur la lame le même jour.** Leçon n°105 en flagrant
+délit, par son propre auteur.
+
+Le seuil de 33 ms est franchi vers **3 000 candidats** ; pas de genou, une
+droite, ~10 µs par candidat.
+
+**Le correctif est une RECOPIE de travail déjà mesuré**, et il s'applique MIEUX
+ici qu'au lasso : la lame ne coupe QUE là où elle croise, donc « la lame
+passe-t-elle près de ce trait » n'est pas seulement nécessaire, c'est quasi
+exact. Attendu par extrapolation : 97-99 % → quelques %, 56 ms → ~2 ms.
+
+### Gravité : atteignable à la main, mais un à-coup, pas un gel
+
+La **RATURE** — le gribouillis d'annulation — est le pire geste plausible :
+71 ms de tâche, 82 ms de pire frame, 962 morceaux, 448 parents, document
+20 000 → 20 514 **en un geste**.
+
+À comparer à ce qui a justifié `TRONCONS_MAX` : 201 tronçons donnaient 38 à 45
+frames sur 63 et **49 frames CONSÉCUTIVES** au zoom. Ici c'est **UNE tâche de
+71 ms, une fois, au relâché** — un ordre de grandeur en dessous, et sans traîne.
+
+### DEUX RÉSULTATS NÉGATIFS, à ne pas re-chercher
+
+- **La rotation MARCHE.** `lame 1000 px @ 0° → 123 morceaux / 58 traits` ;
+  `@ 90° → 123 morceaux / 60 traits`. La contre-preuve « à 90° la lame ne coupe
+  plus rien » (le défaut du lasso) **TOMBE**. L'héritage des quatre coins est le
+  bon. **La question ouverte par la passe de complétude est fermée.**
+- **Les Ciseaux n'ont AUCUNE exposition**, répondu par la structure :
+  `couperAuxCiseaux` prend un POINT, pas une ligne — `pileSousPointe` rend UN
+  trait, coupé en EXACTEMENT deux morceaux, sur une requête circulaire.
+  Un tap = un trait = 2 morceaux, borné par construction.
+
+### Piège d'instrument confirmé une seconde fois
+
+**La lame ne lit pas `getCoalescedEvents`** (`main.ts:11641` pousse l'événement
+porteur brut). Les deux seuls lecteurs du dépôt sont le dessin (`:11748`) et le
+Brush Studio. Les peignes CDP dépassent donc n'importe quelle main — jusqu'à
+**15 365 sommets de lame** — et n'ont quand même pas su faire coûter les
+morceaux.
+
+### NON MESURÉ, dit et non compté comme sain
+
+La rafale d'écriture IndexedDB des 514 traits neufs (autosave débouncé à 800 ms,
+hors de la fenêtre de mesure) et le coût de l'undo d'une entrée `split` à 448
+groupes. Hors chemin chaud par construction, mais **non vus**.

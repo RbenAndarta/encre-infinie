@@ -35,6 +35,7 @@ import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homograp
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
+  largeurHorsEmbouts,
   pointInPoly,
   type RubanTransverse,
   rubansDepuisSections,
@@ -4863,21 +4864,32 @@ function mordLaLargeur(baked: Float32Array, sections: SectionTransverse[], sc: n
  *  - le plus large des rubans laissés aussi, sinon la découpe ne retire rien de
  *    visible — le refus que `decoupeUtile` prononce déjà de l'autre côté.
  *
- * Le rayon d'un ruban est en px de dessin locaux (`rubansDepuisSections` range
- * `((b−a)/2)·r` dans le triplet, même unité que le rayon baké d'où il vient) :
- * `2 · rayon · sc` est donc sa LARGEUR en px écran.
+ * LA LARGEUR SE LIT HORS DES POINTS D'EMBOUT (`largeurHorsEmbouts`), et sans
+ * elle ce garde était du CODE MORT. `rubansDepuisSections` donne le rayon PLEIN
+ * au point qui tombe sur un bout à embout rond, pour ne pas amputer le disque de
+ * cap : le maximum brut d'un ruban qui touche ce bout vaut donc la largeur
+ * NOMINALE du trait, quelle que soit la morsure. Mesuré au banc (Surligneur de
+ * 40 px, caméra au repos) : un lasso qui longe le trait pour n'en prendre que
+ * 18 px et qui déborde son bout faisait annoncer 40 au ruban pris ; une morsure
+ * de 3 px au seul point d'embout, 40 aussi. Comme `mordLaLargeur` a déjà imposé
+ * le même seuil aux SECTIONS juste avant, ce garde ne pouvait plus refuser
+ * personne sur un trait à embouts ronds — c'est-à-dire par défaut. La géométrie
+ * ne change pas d'un pixel ; seule la MESURE qui décide change.
+ *
+ * `largeurHorsEmbouts` rend une LARGEUR en px de dessin locaux au trait (2 × le
+ * rayon rangé dans le triplet, même unité que le rayon baké d'où il vient) :
+ * `× sc` la passe en px écran, l'unité de `MORSURE_MIN_PX`.
  */
 function decoupeTransverseUtile(rubans: RubanTransverse[], sc: number): boolean {
   let prisMax = 0
   let resteMax = 0
   for (const r of rubans) {
-    let rmax = 0
-    for (let i = 2; i < r.points.length; i += 3) if (r.points[i]! > rmax) rmax = r.points[i]!
+    const l = largeurHorsEmbouts(r)
     if (r.inside) {
-      if (rmax > prisMax) prisMax = rmax
-    } else if (rmax > resteMax) resteMax = rmax
+      if (l > prisMax) prisMax = l
+    } else if (l > resteMax) resteMax = l
   }
-  return prisMax * 2 * sc > MORSURE_MIN_PX && resteMax * 2 * sc > MORSURE_MIN_PX
+  return prisMax * sc > MORSURE_MIN_PX && resteMax * sc > MORSURE_MIN_PX
 }
 
 /**
@@ -17405,7 +17417,13 @@ window.addEventListener('keyup', (e) => {
       // sonde le DIT (`transverse: true`, `pris: null`) au lieu de rendre un
       // pourcentage plausible et faux : une sonde qui répond quand même est
       // exactement ce qui a validé quatre bancs complaisants (leçon n°96). La
-      // grandeur qui décrit un ruban est sa LARGEUR, rendue ici en px de dessin.
+      // grandeur qui décrit un ruban est sa LARGEUR, rendue ici en px de dessin
+      // — et lue HORS de ses points d'embout, par la même fonction que le garde
+      // `decoupeTransverseUtile` : le rayon PLEIN des bouts à embout rond faisait
+      // dire 40 à un ruban qui n'en prend que 18 (mesuré), donc une sonde qui
+      // lisait le maximum brut annonçait la largeur NOMINALE du trait au lieu de
+      // la morsure. Une seule écriture de cette grandeur, sinon la sonde et le
+      // garde divergeraient et c'est la sonde qu'on croirait.
       const tr = runsTransverses.has(runs)
       const iv = !tr && total > 0 ? runsVersIntervalles(runs, total) : []
       return {
@@ -17414,11 +17432,7 @@ window.addEventListener('keyup', (e) => {
         transverse: tr,
         pris: tr ? null : iv.map((t) => +((t / total) * 100).toFixed(2)),
         largeurs: tr
-          ? runs.map((r) => {
-              let rmax = 0
-              for (let i = 2; i < r.points.length; i += 3) if (r.points[i]! > rmax) rmax = r.points[i]!
-              return { inside: r.inside, largeur: +(rmax * 2).toFixed(2) }
-            })
+          ? runs.map((r) => ({ inside: r.inside, largeur: +largeurHorsEmbouts(r).toFixed(2) }))
           : null,
         troncons: runs.length,
       }

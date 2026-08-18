@@ -701,6 +701,51 @@ export function rubansDepuisSections(
 }
 
 /**
+ * LA LARGEUR D'UN RUBAN, MESURÉE HORS DE SES POINTS D'EMBOUT — la seule
+ * grandeur sur laquelle un seuil de visibilité puisse se poser.
+ *
+ * `rubansDepuisSections` donne délibérément le RAYON PLEIN au point qui tombe
+ * sur un bout VRAI à embout rond (cf. « AUX BOUTS VRAIS À EMBOUT ROND » plus
+ * haut) : sans ça la découpe amputerait le disque de cap, ce qu'« un trait posé
+ * ne bouge jamais » interdit. La géométrie est donc juste — et elle ne bouge pas
+ * d'un pixel ici. Mais elle a une conséquence pour qui la MESURE : ce point-là
+ * ne dit plus rien de la morsure, il dit la largeur NOMINALE du trait.
+ *
+ * MESURÉ, et c'est ce qui a rendu cette fonction nécessaire (banc T3, trait
+ * Surligneur de 40 px, caméra au repos) : un lasso qui longe le trait pour n'en
+ * prendre que 18 px de largeur ET qui déborde son bout fait annoncer **40** au
+ * ruban pris ; une morsure de **3 px au seul point d'embout** fait annoncer
+ * **40** aussi. Un seuil qui lit cette grandeur-là ne peut plus refuser quoi
+ * que ce soit sur un trait à embouts ronds — et c'est le cas par défaut.
+ *
+ * ET IL N'Y A RIEN À MESURER LÀ, de toute façon : le rayon plein est donné à
+ * TOUS les rubans qui touchent ce bout, le pris comme le laissé. C'est de la
+ * matière PARTAGÉE — la compter, c'est demander à un seuil de départager deux
+ * morceaux par ce qu'ils possèdent tous les deux.
+ *
+ * `capStart`/`capEnd` sont le marqueur EXACT de ces deux points, pas une
+ * approximation : un ruban ne porte `capStart` que s'il a été ouvert AU point 0
+ * d'un trait à embout rond de départ — son premier point EST donc le point
+ * saturé — et `capEnd` que s'il est encore ouvert au dernier point, dont il
+ * porte alors le point en dernier. Toute autre frontière (apparition,
+ * disparition, scission, fusion) est PLATE, et son point porte la largeur
+ * réelle : c'est la même condition `capRond` lue par ses deux drapeaux.
+ *
+ * Rend la LARGEUR (2 × rayon) en px de DESSIN locaux au trait — l'unité de
+ * `baked`, pas celle de l'écran. Un ruban dont il ne reste aucun point après
+ * exclusion rend 0 : il n'a rien à montrer que son voisin ne porte déjà.
+ */
+export function largeurHorsEmbouts(r: RubanTransverse): number {
+  const p = r.points
+  const n = p.length / 3
+  const i0 = r.capStart ? 1 : 0
+  const i1 = r.capEnd ? n - 1 : n
+  let rmax = 0
+  for (let i = i0; i < i1; i++) if (p[i * 3 + 2]! > rmax) rmax = p[i * 3 + 2]!
+  return rmax * 2
+}
+
+/**
  * AUTO-TEST de T2, en FORME CLOSE — chaque cas connaît ses offsets et rayons
  * attendus analytiquement, jamais « au moins N morceaux » (la leçon du banc de
  * T1 : un effectif ne contraint pas une géométrie).
