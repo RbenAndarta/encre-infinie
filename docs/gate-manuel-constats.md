@@ -1624,3 +1624,52 @@ déjà reculé de `eps`.
 il porte sur la MÉTHODE (projeter rentre le bord, glisser le long du cercle ne le
 rentre pas). L'analogue pour un quad est de glisser les coins le long des ARÊTES
 DU QUAD — c'est-à-dire un vrai clip polygonal.
+
+### L'ORDRE S'INVERSE — la marche 3 est un PRÉALABLE, pas une suite
+
+La marche 2 (le plan de coupe = l'arête du lasso) a été écrite, mesurée à
+**10,00 %** de débord contre 15,04 % — chiffre reproduit par moi depuis une base
+propre, exactement égal à la prévision que le banc portait d'avance pour ce plan.
+Elle est néanmoins **REFUSÉE**, sur verdict de garde adverse, et pour trois
+raisons dont aucune n'est un réglage.
+
+1. **L'invariant « les deux côtés d'une même coupure reçoivent le même plan » est
+   FAUX PAR CONSTRUCTION.** Mesuré `false` **14 fois sur 14**, jusqu'à **80°**
+   d'écart. La raison est structurelle et elle est belle : sur une coupe OBLIQUE,
+   les deux côtés ne naissent pas au même point du tracé (relevé : le reste finit
+   à x = 216,8, le pris commence à x = 183,2) — c'est la définition d'une coupe
+   oblique. Une mémoïsation PAR POINT ne peut donc garantir l'égalité que dans le
+   cas PERPENDICULAIRE, celui où l'ancienne tangente était déjà d'accord. La
+   preuve « les deux branches reçoivent la même RÉFÉRENCE de tableau » est vraie
+   et ne prouve pas ce qu'elle prétend.
+2. **Régression sur un geste ordinaire** : une tranche étroite dans un gros trait
+   fait recevoir au reste un plan à **100° d'erreur** (−50° au lieu de +50°), là
+   où `fb35589` n'en fait que 50. Bascule localisée au pixel (W = 140 faux,
+   W = 144 juste, r = 60).
+3. **Elle AGGRAVE les quatre bloquants connus, aucun atténué** — et en réveille un
+   cinquième : c'est elle, et non `fb35589`, qui rend l'angle θ **grand par
+   conception**. Or la dent d'un quad non rabattu vaut `r·sin θ`. **Donner le bon
+   plan sans rabattre les quads, c'est agrandir la dent qu'on voulait supprimer.**
+
+**Conséquence sur l'ordre, et c'est la leçon de la journée** : marche 1 (le plan
+voyage) → **marche 3 (rabattre les quads + réémettre le disque de `skipDisk`)** →
+marche 2 (le plan devient l'arête). La marche 2 n'est pas mauvaise : elle est
+PRÉMATURÉE. Son bénéfice est réel et mesuré, et il ne peut être encaissé qu'une
+fois les quads rabattus.
+
+**Ce qui survit de la marche 2 et ne sera pas réécrit** : `tessellate.ts` touché
+en commentaires SEULS (0 ligne exécutable, vérifié mécaniquement) ; son coût
+confirmé indépendamment à **+0,05 à +0,11 ms/trait** de 301 à 8 001 sommets, sans
+aucun cas quadratique — même sur bbox dégénérée ou polygone-étoile.
+
+**Deux seuils sans mesure, à ne pas laisser passer** : `PLAN_COS_MIN = 1/√5` —
+exact sur bord DROIT (0,03 px jusqu'à 63,4°), mais sur bord COURBE (Rc = 80,
+r = 20) l'erreur va de 4,8 px à **26,9 px au seuil**, plus d'une demi-largeur ; et
+aucun banc ne le touche (le cas nommé « 81° » du banc vaut **9,5°** dans la
+convention du seuil). Un second seuil de la même famille (`PLAN_LAISSE`) est
+apparu en cours de route : à sourcer ou à retirer.
+
+> Piège de méthode consigné : les chiffres de la marche 2 ont d'abord été produits
+> depuis un état du dépôt qui n'existait plus (patch non appliqué, stash consommé).
+> **Une mesure doit être rejouable depuis un commit nommé** — c'est la garde qui
+> l'a relevé, et j'ai dû tout rejouer depuis `7b0007a` + patch pour le confirmer.
