@@ -5139,6 +5139,14 @@ interface GrilleBord {
  * TOUT EST EN PX ÉCRAN (classe n°1) : le polygone arrive en écran, les bbox
  * interrogées sont celles des points PROJETÉS à l'écran, et la maille en
  * dérive. Aucune longueur de ce bloc n'est en px de dessin.
+ *
+ * LA LAME S'EN SERT AUSSI (`performCut`), et c'est tout l'objet de `ferme` : un
+ * lasso BOUCLE (le dernier sommet rejoint le premier), une lame NON. Marquer
+ * une arête qui n'existe pas ne peut jamais rater un croisement — c'est le sens
+ * d'erreur admissible — mais sur une RATURE de 15 000 sommets cette diagonale
+ * fantôme relierait le bout du gribouillis à son départ et marquerait sa bbox
+ * en travers : la grille resterait SÛRE et deviendrait aveugle, c'est-à-dire
+ * inutile là où on la pose. Le lasso garde donc le défaut `true`, au bit.
  */
 function grilleAretes(
   poly: number[],
@@ -5146,6 +5154,8 @@ function grilleAretes(
   by0: number,
   bx1: number,
   by1: number,
+  /** Le tracé boucle-t-il ? Vrai pour un lasso, faux pour une polyligne. */
+  ferme = true,
 ): GrilleBord {
   const larg = bx1 - bx0
   const haut = by1 - by0
@@ -5164,7 +5174,11 @@ function grilleAretes(
     return k < 0 ? 0 : k >= n ? n - 1 : k
   }
   const m = poly.length / 2
-  for (let i = 0, j = m - 1; i < m; j = i++) {
+  // Le premier tour est l'arête de FERMETURE (m−1 → 0) : une polyligne ouverte
+  // démarre donc au second, sans elle. Un tracé d'un seul sommet n'a alors
+  // aucune arête, et `touche` répond « non » partout — `performCut` exige
+  // quatre nombres, `selectByLasso` reste sur le chemin fermé.
+  for (let i = ferme ? 0 : 1, j = ferme ? m - 1 : 0; i < m; j = i++) {
     const ax = poly[j * 2]!
     const ay = poly[j * 2 + 1]!
     const bx = poly[i * 2]!
@@ -6088,6 +6102,23 @@ const LAME_EXAM_MAX = 300
  */
 let lameBilan = {
   sommets: 0,
+  /**
+   * Traits arrivés à la CLASSIFICATION — ceux dont la bbox écran croise celle
+   * de la lame. C'est le dénominateur du ratio de discrimination.
+   */
+  candidats: 0,
+  /**
+   * Traits ayant payé `polyToStrokeLocal` + `bakeRadius` + `cutBakedByLine` —
+   * la passe chère. `payants / candidats` valait 97 à 99 % avant le garde de
+   * proximité (`bord.touche`), sur les quatre gestes du constat.
+   *
+   * LA MILLISECONDE EST BRUITÉE, CE RATIO NON : c'est lui que
+   * `banc:cout-lame` verrouille, comme `banc:cout-lasso` pour sa jumelle.
+   */
+  payants: 0,
+  /** Durée du SCAN (la boucle de décision seule), en ms — la grandeur du
+   * constat, hors mutation et hors messages du chemin d'échec. */
+  scanMs: 0,
   /** Traits effectivement tranchés (= groupes d'historique). */
   traits: 0,
   /** Morceaux produits, toutes coupures confondues. */
@@ -6143,6 +6174,9 @@ function performCut(line: number[]): void {
   // de lire un toast. Réinitialisé ICI : chaque geste répond pour lui seul.
   lameBilan = {
     sommets: line.length / 2,
+    candidats: 0,
+    payants: 0,
+    scanMs: 0,
     traits: 0,
     morceaux: 0,
     translucides: 0,
@@ -6169,6 +6203,11 @@ function performCut(line: number[]): void {
     if (line[i + 1]! < ly0) ly0 = line[i + 1]!
     if (line[i + 1]! > ly1) ly1 = line[i + 1]!
   }
+  // Grille des ARÊTES de la lame, construite ICI et une seule fois : elle est la
+  // même pour tous les candidats, et sa construction (O(sommets + cellules))
+  // doit rester hors de la boucle sous peine de recréer le coût qu'elle
+  // supprime. `ferme: false` — la lame est une polyligne, cf. `grilleAretes`.
+  const bord = grilleAretes(line, lx0, ly0, lx1, ly1, false)
   const groups: { origId: number; pieceIds: number[] }[] = []
   /** Ce que la passe 1 a DÉCIDÉ de trancher — la mutation n'a lieu qu'ensuite
    * (cf. le commentaire des deux passes, plus bas). Borné par le nombre de
@@ -6180,6 +6219,7 @@ function performCut(line: number[]): void {
   const translucides: StrokeRec[] = []
   let verrouilles = 0
   let lamelles = 0
+  const tScan = performance.now()
   for (const s of selectionCandidates(line).slice()) {
     if (s.deleted) continue
     if (s.erase && !useChunks) continue // legacy : gomme inerte, rien à trancher
@@ -6208,6 +6248,7 @@ function performCut(line: number[]): void {
       if (py > by1) by1 = py
     }
     if (bx1 < lx0 || bx0 > lx1 || by1 < ly0 || by0 > ly1) continue
+    lameBilan.candidats++
     // PORTÉE : le calque ACTIF seul. Un trait d'ailleurs n'est pas tranché, mais
     // il est RETENU — s'il s'avère traversé et que la lame n'a rien coupé, c'est
     // lui la réponse à donner. Les bandes de gomme en sont exclues : on ne peut
@@ -6239,6 +6280,48 @@ function performCut(line: number[]): void {
       translucides.push(s)
       continue
     }
+    /**
+     * LA LAME PASSE-T-ELLE PAR LA BBOX DE CE TRAIT ? — le garde de COÛT, jumeau
+     * de l'`anyBord` de `selectByLasso` (`grilleAretes`), et mieux fondé ici.
+     *
+     * CE QU'IL RÉPARE, avec le chiffre qui l'établit (leçon n°97). La bbox de la
+     * LAME ne dit que « quelque part dans ce rectangle » : sur une lame de
+     * 1 000 px en travers d'un semis dense, elle retient 5 487 candidats dont
+     * **5 474 payaient** `polyToStrokeLocal`, `bakeRadius` et `cutBakedByLine`
+     * pour ressortir sur `pieces.length < 2` — 99,8 %, 55,9 ms de scan, 65 ms de
+     * tâche au relâché ; 97 à 99 % sur les quatre gestes mesurés, sans genou,
+     * ~10 µs par candidat, le seuil de 33 ms franchi vers 3 000. La bbox d'une
+     * DIAGONALE est presque toute la vue, alors que la lame n'en occupe qu'un
+     * fil.
+     *
+     * ET APRÈS — l'autre moitié du chiffre, celle que la leçon n°97 réclame et
+     * que son propre correctif de lasso avait omise. A/B `banc:cout-lame`
+     * (semis 6 000, dézoom ×0,075, lame diagonale de 1 000 px, 1 663
+     * candidats) : **100 % → 4,3 % de payants, 33,1 → 12,7 ms de scan**. Le
+     * reliquat n'est PAS la passe chère, c'est la boucle de bbox écran qui
+     * projette tous les points de tous les candidats avant que ce garde ait son
+     * mot à dire — hors sujet de ce diff. Sur une RATURE (gribouillis
+     * d'annulation) le gain est moindre et c'est normal : un gribouillis
+     * REMPLIT sa bbox, 100 % → 45,3 %.
+     *
+     * POURQUOI C'EST EXACT ICI, et non une heuristique. `cutBakedByLine` ne rend
+     * deux morceaux que si `segLineCrossings` trouve un croisement entre un
+     * segment BAKÉ et la lame — donc la lame doit passer par la bbox des points
+     * bakés. Ceux-ci vivent dans l'enveloppe convexe des points bruts
+     * (`buildProfile` n'interpole qu'entre eux), donc dans `bx0..by1`. Aucune
+     * dilatation n'est due, contrairement au lasso : la lame ne mord pas la
+     * LARGEUR, elle ne coupe que la ligne CENTRALE. C'est exactement la
+     * prémisse dont le rejet par bbox ci-dessus dépend déjà — le garde la
+     * resserre, il n'en introduit aucune.
+     *
+     * Ce qui retombe au coût d'avant, ce sont les traits dont la bbox recouvre
+     * celle de la lame SANS que la lame y passe : le cas majoritaire dès que le
+     * geste est oblique. Un trait réellement traversé lève forcément le drapeau,
+     * puisque le point de croisement est dans sa bbox comme dans une cellule
+     * marquée par l'arête qui le porte.
+     */
+    if (!bord.touche(bx0, by0, bx1, by1)) continue
+    lameBilan.payants++
     const lineLocal = polyToStrokeLocal(s, line)
     const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal, s.brush)
     // Moins de 2 morceaux = la ligne n'a rien tranché (elle frôle, ou elle croise
@@ -6254,6 +6337,7 @@ function performCut(line: number[]): void {
     }
     aTrancher.push({ s, pieces })
   }
+  lameBilan.scanMs = performance.now() - tScan
   /**
    * DEUX PASSES, et la frontière entre elles est ce qui rend le raté INOFFENSIF.
    *
