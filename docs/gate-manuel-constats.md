@@ -1126,3 +1126,36 @@ tableau `causes`, faire l'unique `toast()` en dernier.
 
 `nTraits(1)` donne « 1 trait **pris entiers** » (accord), et « lasso trop découpé
 pour **ce trait** » reste au singulier quand le compte est pluriel.
+
+## CORRECTION DE CHIFFRE — le facettage des O n'est PAS un point de gate
+
+> Le commit `197e6fb` verse au dossier de gate « ×2000 : 31,8 px contre 22,9 ».
+> **Ce chiffre est faux comme critère**, et c'est la garde qui a corrigé le
+> sien : il mesurait la flèche de corde de la LIGNE CENTRALE, sur une corde de
+> 4 600 px — quatre écrans. Une bosse qu'on ne peut pas voir entière n'est pas
+> une facette.
+
+**La grandeur qui compte est le bord d'encre RENDU, en pixels.** Mesuré sur un O
+de corps 200, cadré puis zoomé vers un point de sa courbe, résidu après retrait
+de l'arc (ajustement degré 4, donc la vraie courbure est ôtée) :
+
+| zoom | courant | HEAD |
+|---|---|---|
+| ×100 | **1,29 px** crête-à-crête · RMS 0,268 | 0,57 px · RMS 0,115 |
+| ×500 | **1,80 px** · RMS 0,331 | 0,55 px · RMS 0,119 |
+| ×2000 | canvas **100 % encre** — aucun contour à l'écran, les deux révisions **pixel-identiques** (différence max : 0 niveau) | idem |
+
+**Et ça SATURE** : ×5 de zoom entre les deux paliers pour 1,29 → 1,80, pas
+1,29 → 6,4. Raison, et c'est ce que la flèche de corde ne pouvait pas dire — **le
+bord du RUBAN n'est pas le polygone de la ligne centrale** : les disques de joint
+sont re-subdivisés avec `detail` (`segmentsFor(maxR, detail)`), donc le LOD
+travaille toujours sur le contour. Seule la médiane est figée.
+
+**VERDICT : cosmétique, ce n'est PAS un point de gate.** Baisser `TOL_DESSIN`
+pour le texte coûterait des points sur tous les contours courbes (un O est déjà
+à 193 sommets) pour racheter 1,2 px sur un bord visible seulement entre ×100 et
+×500. **Accepter.**
+
+Si la ligne doit rester au dossier, c'est avec CES chiffres : « 1,3 à 1,8 px de
+bombement résiduel du bord entre ×100 et ×500, contre 0,6 avant, rien de visible
+au-delà » — sinon on demande à Reda de chercher un défaut qui n'est pas là.
