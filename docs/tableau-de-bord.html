@@ -460,13 +460,13 @@ const PROJET = {
     ["branche", "vague10-theme"],
     ["main", "intact"],
     ["garde", "bloquante avant commit"],
-    ["leçons", "106"],
+    ["bancs", "8"],
   ],
 
   compteurs: [
-    { n: "69", l: "cas de banc joués, 0 échec", ton: "vert" },
+    { n: "93", l: "cas de banc joués, 0 échec", ton: "vert" },
     { n: "3/3", l: "de tes bugs corrigés et mesurés", ton: "vert" },
-    { n: "8", l: "commits, chacun passé par la garde adverse", ton: "vert" },
+    { n: "11", l: "commits, chacun passé par la garde adverse", ton: "vert" },
     { n: "74 %", l: "des cas prouvent vraiment quelque chose" },
     { n: "0", l: "merge sur main" },
   ],
@@ -606,8 +606,8 @@ const PROJET = {
       titre: "Ce qui est nommé mais non franchi",
       note: "Un mur nommé avec son chiffre n'est pas une dette silencieuse : c'est une décision qui t'attend. Écrits ici pour ne pas être redécouverts.",
       entrees: [
-        { etat: "ouvert", titre: "La lame n'a aucun des deux filets posés cette nuit",
-          detail: "Le lasso et les booléens viennent de recevoir un plafond de découpe. La lame et les Ciseaux n'en ont pas — et la lame est pire que ce qui vient d'être borné : elle ne fait pas d'aperçu, elle MUTE directement dans le relâché. N découpes synchrones, N meshes, N entrées d'annulation, sans budget ni frame de rattrapage. C'est le seul des trois défauts qui casse la règle n°1, et l'asymétrie DATE DE CETTE NUIT — elle est de mon fait. Elle hérite en plus silencieusement du correctif des quatre coins, donc son comportement sous rotation a changé sans qu'un seul cas ne le joue. En cours de mesure avant de concevoir son filet : concevoir un plafond sans chiffre serait refaire l'erreur du seuil à 128.",
+        { etat: "valide", titre: "La lame payait 97 % de son balayage pour rien — CORRIGÉ (246c063)",
+          detail: "Le plafond de morceaux que je voulais poser aurait été inutile : la mesure dit que 643 traits créés en un geste ne coûtent RIEN. Le vrai défaut était ailleurs, et c'était le mien — le lasso avait reçu son garde de discrimination le matin même, la lame non. 97 % de ses candidats payaient le découpage sans rien couper. Balayage 56 → 11 ms, et surtout : elle coupe EXACTEMENT les mêmes morceaux qu'avant, canevas tourné compris. Le garde est prouvé exact, pas seulement testé. Réserve nommée : la lame DROITE (⌥) n'a que deux sommets, donc le gain s'y évapore — tranche séparée.",
           refs: ["complétude ①", "main.ts:6231", "zéro banc"] },
         { etat: "ouvert", titre: "Un export pris avec un aperçu de découpe armé sort en BLEU",
           detail: "L'aperçu se teinte inconditionnellement, sans lire ton réglage de remplissage. Donc la fonction qui retire les teintes avant capture ne PEUT pas les retirer : elle éteint le réglage, force une reconstruction — et la reconstruction re-teinte. Son garde sort en plus trop tôt sur le cas ordinaire : un lasso qui TRAVERSE des traits sans en enfermer aucun laisse la sélection vide et les découpes en attente. Effet visible à l'écran aussi : les aperçus restent bleus même quand tu as éteint « Remplissage ».",

@@ -8472,7 +8472,12 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
   const base = { ...tessOptionsFor(s), bakedRadius: true }
   const host = new Container()
   host.zIndex = s.order
-  const teinte = selectionTint(s.color)
+  // COLOR FILL éteint (T8) : les tronçons intérieurs gardent la couleur de
+  // l'ENCRE, exactement comme `tintSelected` sort avant `selectionTint`. Même
+  // état, même règle — deux chemins de teinte qui lisent des choses différentes,
+  // c'est une capture qui sort en bleu pendant que le réglage dit le contraire
+  // (`teinteSelectionCapture` éteint `selFill` puis fait reconstruire ICI).
+  const teinte = selFill ? selectionTint(s.color) : s.color
   for (const r of runs) {
     // Mêmes options que celles qu'un morceau matérialisé recevra (`splitStroke`
     // → `bakedBrush` + embouts de coupure, puis `tessOptionsFor`) : l'aperçu et
@@ -14100,7 +14105,13 @@ let teinteCaptureMemo: boolean | null = null
 
 function teinteSelectionCapture(on: boolean): void {
   if (!on) {
-    if (!selFill || selected.size === 0) return
+    // `previewSplits` autant que `selected` : `beginPreviewSplit` ne touche
+    // JAMAIS `selected`, donc un lasso qui TRAVERSE sans rien enfermer laisse
+    // la sélection vide et N aperçus teintés. C'est la Map des aperçus qui a
+    // des hôtes (une bande de GOMME est dans `pendingSplits` sans hôte et
+    // n'est jamais teintée), et c'est exactement celle que `repeindreSelection`
+    // fait reconstruire.
+    if (!selFill || (selected.size === 0 && previewSplits.size === 0)) return
     teinteCaptureMemo = selFill
     selFill = false
     repeindreSelection()

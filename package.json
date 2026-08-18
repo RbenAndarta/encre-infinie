@@ -19,7 +19,8 @@
     "banc:lame-morceaux": "node bancs/banc-lame-morceaux.mjs",
     "banc:rotation": "node bancs/banc-rotation-selection.mjs",
     "banc:texte": "node bancs/banc-texte.mjs",
-    "banc:texte-colonne": "node bancs/banc-texte-colonne.mjs"
+    "banc:texte-colonne": "node bancs/banc-texte-colonne.mjs",
+    "banc:export-teinte": "node bancs/banc-export-teinte.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
