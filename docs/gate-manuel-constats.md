@@ -1673,3 +1673,27 @@ apparu en cours de route : à sourcer ou à retirer.
 > depuis un état du dépôt qui n'existait plus (patch non appliqué, stash consommé).
 > **Une mesure doit être rejouable depuis un commit nommé** — c'est la garde qui
 > l'a relevé, et j'ai dû tout rejouer depuis `7b0007a` + patch pour le confirmer.
+
+## RÉGIME DE TRAVAIL — décision de Reda (2026-08-18, en cours de chantier)
+
+Question posée après une demi-journée où son symptôme visible n'avait pas bougé
+alors que neuf défauts avaient été trouvés : **continuer à fond de cale, ou foncer
+sur le visible ?** Il a tranché pour un troisième régime, qui n'était pas dans sa
+question :
+
+> **Garde adverse BLOQUANTE conservée · réserves PARQUÉES.**
+
+Ce qui change, et ce qui ne change pas :
+- **ne change PAS** — la relecture adverse reste bloquante avant chaque commit,
+  les bancs sont rejoués par la boucle elle-même, les mesures restent
+  reproductibles depuis un commit nommé. C'est ce filet qui a attrapé **cinq
+  défauts DANS mes propres correctifs**, dont deux qui détruisaient de l'encre ;
+- **change** — quand une garde soulève un point qui **n'est PAS une régression**,
+  il est écrit au dossier **avec son chiffre** et le chantier avance. Trois fois
+  dans la journée, un tel point a été poursuivi jusqu'à sa mesure : c'est ce qui a
+  coûté le temps, pas l'écriture du code.
+
+Critère d'arrêt, pour que « parquer » ne devienne pas « ignorer » : un point se
+poursuit s'il est **une régression contre le commit précédent**, s'il **détruit de
+l'encre**, ou s'il rend **fausse une phrase écrite dans le code**. Tout le reste
+est parqué avec sa mesure.
