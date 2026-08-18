@@ -455,18 +455,18 @@
 const PROJET = {
   nom: "Encre Infinie",
   soustitre: "canvas infini de dessin — registre vivant",
-  maj: "18 août 2026 — campagne de durcissement en cours",
+  maj: "18 août 2026 — ton constat n°21 : le lasso en biais",
   meta: [
     ["branche", "vague10-theme"],
     ["main", "intact"],
     ["garde", "bloquante avant commit"],
-    ["bancs", "11"],
+    ["bancs", "13"],
   ],
 
   compteurs: [
-    { n: "112", l: "cas de banc joués, 0 échec", ton: "vert" },
-    { n: "3/3", l: "de tes bugs corrigés et mesurés", ton: "vert" },
-    { n: "15", l: "commits, chacun passé par la garde adverse", ton: "vert" },
+    { n: "131", l: "cas de banc joués, 1 échec VOULU", ton: "vert" },
+    { n: "3/3", l: "de tes bugs du matin, corrigés et mesurés", ton: "vert" },
+    { n: "16", l: "commits — le dernier sans garde, c'est écrit dedans", ton: "orange" },
     { n: "74 %", l: "des cas prouvent vraiment quelque chose" },
     { n: "0", l: "merge sur main" },
   ],
@@ -479,6 +479,7 @@ const PROJET = {
       { cle: "T1", quoi: "sections", etat: "valide" },
       { cle: "T2", quoi: "rubans", etat: "valide" },
       { cle: "T3", quoi: "le lasso", etat: "valide" },
+      { cle: "T3b", quoi: "plan de coupe", etat: "encours" },
       { cle: "T4", quoi: "garde d'arc", etat: "attente" },
       { cle: "T5", quoi: "jumeaux", etat: "attente" },
       { cle: "T6", quoi: "visée", etat: "attente" },
@@ -505,6 +506,9 @@ const PROJET = {
       titre: "Ce que tu as signalé — causes tranchées au code",
       note: "Les trois constats du 18 août ont été autopsiés. Deux de mes hypothèses de première lecture étaient fausses : je les corrige ici plutôt que de les laisser traîner. Chaque cause est vérifiée ligne à ligne, pas devinée.",
       entrees: [
+        { etat: "encours", titre: "Le lasso en biais n'est pas respecté — EN COURS, marche 1 sur 3 (fb35589)",
+          detail: "Ta capture montrait juste : le morceau pris ressortait en capsule à bouts RONDS qui débordait de ton tracé. Mesuré au pixel — il n'est pas le complément du trou qu'il laisse : le trou est coupé à plat, lui est arrondi, et il emporte +481 px, soit +7,7 % de surface en trop, entièrement en deux croissants. Cause : le tranchage net orientait son plan sur le premier segment du morceau — juste sur une coupe droite, faux en biais (sondé à −64° sur un trait horizontal). Marche 1 livrée : le plan VOYAGE désormais avec le morceau, et il survit à la recuisson, au rechargement et à une rotation. Mais je ne te vends pas ce que ça ne fait pas : la tangente du trait tranche PERPENDICULAIREMENT là où ton lasso coupe EN BIAIS, donc 7,67 → 7,15 % seulement sur ta géométrie (22,71 → 15,04 % sur les lassos très inclinés). Marche 2, en cours : donner au plan l'ARÊTE de ton lasso — 4,59 % mesuré au prototype. Marche 3 : rabattre aussi les quads, dont le peigne résiduel est la signature. Résultat négatif acquis : subdiviser la découpe AGGRAVE (4,33 → 6,91 %).",
+          refs: ["constat n°21", "banc:coupe-biais 7 OK · 1 KO voulu", "leçons 110-111"] },
         { etat: "valide", titre: "Le trait qui sort du cadre — CORRIGÉ (ccbd299)",
           detail: "L'app croyait que tu tenais la pointe immobile et décidait toute seule, 550 ms plus tard, que tu voulais une forme parfaite : elle remplaçait ton tracé par une polyligne simplifiée (les escaliers) et ta pression par sa moyenne. Elle sait maintenant distinguer « il ne bouge pas » de « il n'est plus là ». L'A/B au stash reproduit ton trait au chiffre : 81 points / 4 changements de cap / pression constante AU BIT avant — 161 points / 76 changements / 81 pressions après. La souris est exemptée (elle n'émet rien quand on ne la bouge pas, un stylet si), prouvé par un couple où seul le pointerType change.",
           refs: ["ccbd299", "9 OK · 2 contre-preuves", "leçons 98-99"] },
