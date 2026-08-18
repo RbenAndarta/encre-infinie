@@ -36,7 +36,9 @@ import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
   pointInPoly,
+  type RubanTransverse,
   rubansDepuisSections,
+  type SectionTransverse,
   sectionsTransverses,
   segPolyCrossings,
   segTs,
@@ -1736,6 +1738,23 @@ let gestureRefusals = 0
  * anti-redécoupe (leçon n°62), qu'aucun élargissement d'epsilon ne fermait.
  */
 const pendingSplits = new Map<number, ClipRun[]>()
+/**
+ * LES DÉCOUPES ISSUES DE LA COUPE TRANSVERSE (T3), marquées SUR LE TABLEAU de
+ * morceaux et non sur un id de trait.
+ *
+ * Pourquoi le tableau : c'est LUI qui voyage. `beginPreviewSplit` le range dans
+ * `pendingSplits`, `captureSelection` en garde la RÉFÉRENCE dans le mémo,
+ * `lireSelectionCourante` la ressort — la marque suit donc la donnée partout où
+ * elle va, et il n'y a RIEN à éteindre sur les chemins de sortie (Échap, Suppr,
+ * ⌘Z, changement d'outil…). Un `Set<number>` d'ids aurait été un état
+ * transitoire de plus à démonter dans chacune de ces branches, c'est-à-dire la
+ * leçon n°49 réarmée. `WeakSet` : un tableau abandonné (aperçu refusé,
+ * sélection défaite, composition qui le remplace) s'oublie tout seul.
+ *
+ * Un seul lecteur, `appliquerBooleen` : les rubans transverses ne sont PAS une
+ * partition 1D du tracé et ne doivent jamais entrer dans `runsVersIntervalles`.
+ */
+const runsTransverses = new WeakSet<ClipRun[]>()
 /**
  * PLAFOND d'aperçus vivants (traits à cheval d'UN lasso). Chaque parent traversé
  * coûte, À CHAQUE FRAME et tant que la sélection vit : un `Container` de plus
@@ -4710,6 +4729,90 @@ function gardeTrace(arc: number, rayon: number): void {
 }
 
 /**
+ * SEUIL COMMUN de la coupe TRANSVERSE (T3), en px ÉCRAN — la largeur en deçà de
+ * laquelle une part de trait n'existe pas pour l'œil. UN pixel : c'est la plus
+ * petite largeur qu'un écran sache montrer, donc le plus petit seuil qui ne soit
+ * pas un réglage. Même doctrine que `decoupeUtile` (ce qui n'est pas visible ne
+ * justifie pas une découpe), exprimée dans la grandeur TRANSVERSE au lieu de la
+ * longitudinale. PROVISOIRE : T4 re-dérive le garde d'arc en grandeur transverse
+ * et reprendra ces deux fonctions.
+ */
+const MORSURE_MIN_PX = 1
+
+/**
+ * LE LASSO MORD-IL LA LARGEUR DU TRAIT ? (T3) — le test qui choisit entre le
+ * chemin LONGITUDINAL historique et la coupe transverse.
+ *
+ * LE NEUTRE EST LE CHEMIN D'AVANT, délibérément : une section transverse VIDE,
+ * PLEINE ou réduite à une POINTE ne dit rien que la découpe longitudinale ne
+ * sache déjà exprimer. Un lasso qui traverse un trait PERPENDICULAIREMENT ne
+ * produit que celles-là — sa frontière est alors parallèle à la section, donc
+ * elle la laisse entière ou la rate, jamais entre les deux (c'est exactement le
+ * cas 3 de `transverse2SelfTest`). Seule une section PARTIELLE est la signature
+ * de l'oblique, et c'est précisément ce que Reda a vu manquer.
+ *
+ * UNITÉS (classe n°1) — `sections` est en fraction de rayon (u ∈ [−1, 1], sans
+ * dimension) ; `baked[i*3+2]` est un rayon en px de DESSIN locaux au trait ;
+ * `sc = camera.zoom / s.drawZoom` les passe en px ÉCRAN, l'unité du lasso et
+ * celle du seuil. Les deux membres de chaque comparaison sont donc des px
+ * écran.
+ *
+ * IL FAUT LES DEUX CÔTÉS — une part prise ET une part laissée, chacune au-dessus
+ * du seuil. C'est ce qui rend le test insensible au bruit flottant d'un bord de
+ * lasso qui LONGE un morceau déjà coupé : la section y est partielle d'un
+ * cheveu, et un cheveu ne relance pas une découpe (leçon n°62, la fuite que le
+ * garde d'arc a fermée du côté longitudinal).
+ */
+function mordLaLargeur(baked: Float32Array, sections: SectionTransverse[], sc: number): boolean {
+  for (let i = 0; i < sections.length; i++) {
+    const sec = sections[i]!
+    if (sec.length === 0) continue // rien de pris ici : la découpe longitudinale sait le dire
+    let pris = 0
+    for (let k = 0; k + 1 < sec.length; k += 2) pris += sec[k + 1]! - sec[k]!
+    // `pris` va de 0 (rien) à 2 (toute la section) ; le rayon en px écran est
+    // donc le facteur qui convertit l'un comme l'autre en largeur.
+    const rEcran = baked[i * 3 + 2]! * sc
+    if (pris * rEcran > MORSURE_MIN_PX && (2 - pris) * rEcran > MORSURE_MIN_PX) return true
+  }
+  return false
+}
+
+/**
+ * LA COUPE TRANSVERSE RETIRE-T-ELLE QUELQUE CHOSE DE VISIBLE ? (T3, PROVISOIRE)
+ *
+ * `decoupeUtile` pose la même question dans la grandeur LONGITUDINALE — « le
+ * tronçon qui part est-il plus long que le disque qui le recouvre ? » — et elle
+ * ne se transpose pas telle quelle : une lamelle TRANSVERSE a un arc LONG et
+ * une largeur presque nulle, donc elle franchit le garde d'arc sans être
+ * visible. Le garde ci-dessous est le minimum qui empêche de fabriquer un
+ * morceau que personne ne verra ; **T4 re-dérivera le seuil proprement**.
+ *
+ * Trois conditions, toutes en px ÉCRAN (cf. `MORSURE_MIN_PX`) :
+ *  - il existe un ruban PRIS et un ruban LAISSÉ. Sans les deux, rien n'est
+ *    coupé — c'est l'équivalent exact du `runs.length < 2 || !runs.some(inside)`
+ *    du chemin longitudinal, et c'est lui qui rend le RE-LASSO idempotent ;
+ *  - le plus large des rubans pris dépasse le seuil ;
+ *  - le plus large des rubans laissés aussi, sinon la découpe ne retire rien de
+ *    visible — le refus que `decoupeUtile` prononce déjà de l'autre côté.
+ *
+ * Le rayon d'un ruban est en px de dessin locaux (`rubansDepuisSections` range
+ * `((b−a)/2)·r` dans le triplet, même unité que le rayon baké d'où il vient) :
+ * `2 · rayon · sc` est donc sa LARGEUR en px écran.
+ */
+function decoupeTransverseUtile(rubans: RubanTransverse[], sc: number): boolean {
+  let prisMax = 0
+  let resteMax = 0
+  for (const r of rubans) {
+    let rmax = 0
+    for (let i = 2; i < r.points.length; i += 3) if (r.points[i]! > rmax) rmax = r.points[i]!
+    if (r.inside) {
+      if (rmax > prisMax) prisMax = rmax
+    } else if (rmax > resteMax) resteMax = rmax
+  }
+  return prisMax * 2 * sc > MORSURE_MIN_PX && resteMax * 2 * sc > MORSURE_MIN_PX
+}
+
+/**
  * Croisements d'un segment avec une polyligne OUVERTE — la lame du CUTTER (T20).
  *
  * Jumelle de `segPolyCrossings`, à UNE différence qui est tout l'outil : la
@@ -4965,23 +5068,88 @@ function selectByLasso(poly: number[]): void {
     // fois l'échelle.
     const c = camera.cosA
     const sn = camera.sinA
+    /**
+     * LA COUPE TRANSVERSE (T3) EST-ELLE JOUABLE SUR CE TRAIT ?
+     *
+     * Thickness Lock EXCLU, et c'est une question d'unités (classe n°1) : son
+     * rayon est mis à l'échelle AU RENDU (`tessOptionsFor` → `radiusScale =
+     * drawZoom / zoom`), donc la largeur qu'on VOIT n'est pas celle que porte la
+     * géométrie locale — alors que le polygone, lui, arrive en géométrie locale
+     * (`polyToStrokeLocal`). Couper la largeur d'après une largeur qui n'est pas
+     * la bonne serait faux sans que rien ne le dise. Le chemin LONGITUDINAL ne
+     * lit que la ligne médiane et n'a jamais eu ce problème : un trait
+     * verrouillé garde donc EXACTEMENT le comportement d'avant. (La recette pour
+     * l'ouvrir un jour : sections calculées sur `r · mult`, rayon des rubans
+     * redivisé par `mult` avant stockage, offsets gardés tels quels — hors de ce
+     * diff, qui doit rester mono-sujet.)
+     */
+    const transverse = !s.thicknessLocked
+    /**
+     * RAYON MAJORANT en px ÉCRAN, pour la détection de candidat.
+     *
+     * `brush.size` est la marge que `addStroke` et `pendingInsideBox` prennent
+     * déjà pour borner un trait — une sur-estimation SÛRE du rayon, en px de
+     * dessin locaux — et `sc` la passe en px écran. Il sert au trou (b) : une
+     * médiane entièrement DEHORS dont la LARGEUR est mordue (le lasso longe le
+     * bord du trait sans croiser sa ligne centrale) était ignorée.
+     *
+     * NUL quand la coupe transverse est hors-jeu : les quatre comparaisons
+     * ci-dessous redeviennent alors les quatre d'avant, AU BIT.
+     */
+    const rEcr = transverse ? s.brush.size * sc : 0
     let anyIn = false
     let anyOut = false
+    /** Un point dont le DISQUE peut toucher le lasso — lu seulement quand la
+     * médiane est entièrement dehors (trou (b)). */
+    let anyNear = false
     for (let i = 0; i < n; i++) {
       const lx = s.points[i * 3]!
       const ly = s.points[i * 3 + 1]!
       const px = osx + sc * (lx * c - ly * sn)
       const py = osy + sc * (lx * sn + ly * c)
-      if (px < polyX0 || px > polyX1 || py < polyY0 || py > polyY1) anyOut = true
-      else if (pointInPoly(px, py, poly)) anyIn = true
-      else anyOut = true
+      // Rejet par la bbox ÉLARGIE DU RAYON d'abord : hors d'elle, ni la médiane
+      // ni la largeur ne peuvent toucher le lasso — implication, pas
+      // approximation. C'est le rejet rapide du cas majoritaire, et il coûte
+      // toujours les mêmes quatre comparaisons.
+      if (px < polyX0 - rEcr || px > polyX1 + rEcr || py < polyY0 - rEcr || py > polyY1 + rEcr) {
+        anyOut = true
+      } else {
+        anyNear = true
+        if (px < polyX0 || px > polyX1 || py < polyY0 || py > polyY1) anyOut = true
+        else if (pointInPoly(px, py, poly)) anyIn = true
+        else anyOut = true
+      }
       if (anyIn && anyOut) break
     }
-    if (!anyIn) continue // entièrement dehors
-    if (!anyOut || n < 2) {
-      // entièrement dedans (ou trait d'un seul point) → sélection ENTIÈRE
-      tintSelected(s)
+    if (!anyIn && !anyNear) continue // entièrement dehors, LARGEUR comprise
+    if (n < 2) {
+      // Trait d'un seul point : aucune section transverse n'a de sens et
+      // `rubansDepuisSections` n'a AUCUN filet pour ce cas (garde de T2,
+      // point 4). Le garde reste donc ICI, en amont, exactement comme avant.
+      if (anyIn) tintSelected(s)
       continue
+    }
+    // PLAFOND d'aperçus, testé AVANT de payer le moindre clip — décision de la
+    // garde de T2 : il se testait APRÈS, et on payait donc le clip (×5 à ×10 en
+    // transverse) pour un trait qu'on allait de toute façon prendre entier. Le
+    // résultat À L'ÉCRAN est le même qu'avant ; seul le COMPTE annoncé grossit,
+    // parce qu'il inclut désormais les traits que le garde d'arc aurait refusés
+    // — et ceux-là étaient déjà pris entiers, sans être comptés.
+    if (previewSplits.size >= PREVIEW_MAX) {
+      if (anyIn) {
+        if (anyOut) rabattus++
+        tintSelected(s)
+      }
+      continue
+    }
+    if (!transverse) {
+      // Sans coupe transverse, les deux cas dégénérés rendent ce que rendait le
+      // code d'avant : entier si la médiane est dedans, rien si elle est dehors.
+      if (!anyIn) continue
+      if (!anyOut) {
+        tintSelected(s)
+        continue
+      }
     }
     // À CHEVAL → découpe DIFFÉRÉE (point 7). On clippe les points BAKÉS : le
     // rayon y est déjà figé (point 3), donc les morceaux gardent la largeur
@@ -4989,7 +5157,55 @@ function selectByLasso(poly: number[]): void {
     // RIEN n'est appliqué ici : le clip est mémorisé et affiché en aperçu ; le
     // document ne bouge qu'au premier geste qui l'exige.
     const polyLocal = polyToStrokeLocal(s, poly)
-    const runs = clipBakedByPoly(bakeRadius(s.points, s.brush), polyLocal, s.brush)
+    const baked = bakeRadius(s.points, s.brush)
+    if (transverse) {
+      /**
+       * LA COUPE TRANSVERSE (T3) — le constat fondateur de Reda : son lasso
+       * traversait un trait épais EN DIAGONALE et la coupe sortait
+       * PERPENDICULAIRE, parce que tout le découpage classe les points de la
+       * ligne MÉDIANE. Ici la LARGEUR entre dans le calcul.
+       *
+       * Une passe de sections décide, et le NEUTRE est le chemin d'avant :
+       * quand la largeur n'est pas mordue (`mordLaLargeur`), ou quand ce qui
+       * serait pris est invisible (`decoupeTransverseUtile`), on RETOMBE sur le
+       * clip longitudinal inchangé — jamais sur un second chemin de repli qui
+       * ne serait pas exercé par ailleurs (leçon n°58).
+       *
+       * `segTs` est le tampon partagé de `segPolyCrossings` :
+       * `sectionsTransverses` le remplit et le consomme ENTIÈREMENT avant de
+       * rendre, `clipBakedByPoly` fait de même ensuite — jamais à cheval sur
+       * les deux.
+       */
+      const sections = sectionsTransverses(baked, polyLocal)
+      if (mordLaLargeur(baked, sections, sc)) {
+        // Les embouts que le trait porte DÉJÀ, lus et jamais supposés (leçon
+        // n°94) — même lecture que `clipBakedByPoly` et que les Ciseaux.
+        const rubans = rubansDepuisSections(
+          baked,
+          sections,
+          s.brush.capStart !== false,
+          s.brush.capEnd !== false,
+          polyLocal,
+        )
+        if (decoupeTransverseUtile(rubans, sc)) {
+          // La marque voyage AVEC le tableau (cf. `runsTransverses`) : posée
+          // avant l'aperçu, elle reste juste même si celui-ci est refusé — le
+          // tableau est alors simplement abandonné.
+          runsTransverses.add(rubans)
+          if (!beginPreviewSplit(s, rubans)) tintSelected(s)
+          continue
+        }
+      }
+      // Retour au chemin longitudinal. Les deux cas dégénérés — médiane
+      // entièrement dedans, médiane entièrement dehors — n'y ont rien à faire :
+      // ils rendent ce que rendait le code d'avant.
+      if (!anyIn) continue
+      if (!anyOut) {
+        tintSelected(s)
+        continue
+      }
+    }
+    const runs = clipBakedByPoly(baked, polyLocal, s.brush)
     // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
     // Sans ce garde, REJOUER le même lasso re-découpe à l'infini — les bouts
     // d'un morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
@@ -5009,15 +5225,10 @@ function selectByLasso(poly: number[]): void {
       tintSelected(s)
       continue
     }
-    // PLAFOND d'aperçus : au-delà, le coût PAR FRAME de la sélection n'est plus
-    // borné (cf. `PREVIEW_MAX`). Les traits à cheval suivants sont pris
-    // ENTIERS — le même repli que l'aperçu refusé, donc un chemin déjà exercé
-    // et non un second chemin qui ne le serait jamais (leçon n°58).
-    if (previewSplits.size >= PREVIEW_MAX) {
-      rabattus++
-      tintSelected(s)
-      continue
-    }
+    // (Le PLAFOND d'aperçus `PREVIEW_MAX` se teste plus haut, AVANT le clip —
+    // décision de la garde de T2. Le repli est le même : trait pris ENTIER,
+    // chemin déjà exercé et non un second qui ne le serait jamais, leçon n°58.)
+    //
     // Aperçu refusé (rien de tessellable, aucun tronçon intérieur exploitable)
     // → le trait est pris ENTIER, exactement comme quand la découpe immédiate
     // ne produisait aucun morceau.
@@ -6500,6 +6711,44 @@ function appliquerBooleen(
 ): void {
   const anc = memoVersEtats(memo)
   const frais = lireSelectionCourante()
+  /**
+   * COUPE TRANSVERSE (T3) : elle ne passe JAMAIS par la composition.
+   *
+   * `runsVersIntervalles` suppose une PARTITION 1D le long du tracé — les
+   * tronçons s'y suivent et leurs arcs somment à la longueur du trait. Des
+   * rubans transverses, eux, coexistent AU MÊME `t` et leurs arcs somment à
+   * ~2× : les y faire entrer redécouperait le trait PERPENDICULAIREMENT, en
+   * silence, et le typecheck ne dirait rien (un `RubanTransverse` EST un
+   * `ClipRun` valide). C'est le chemin silencieux nommé par le plan.
+   *
+   * Décision retenue (plan §DÉCISIONS ISSUES DE LA GARDE DE T2, point 1, dans
+   * sa variante ANNONCÉE) : le parent est repris ENTIER et on le DIT. La
+   * variante « matérialiser avant » a été écartée pour un motif mécanique, pas
+   * par confort — matérialiser ici SUPPRIME le parent, or c'est son `id` qui
+   * apparie les deux opérandes (`anc` et `frais` sont indexés par id) : le côté
+   * ancien serait perdu par `memoVersEtats`, qui saute les traits supprimés, et
+   * un ⇧-lasso « ajouter » se mettrait à RETRANCHER l'ancienne sélection. Le
+   * point de matérialisation juste est le POSÉ du geste, où l'opération n'est
+   * pas encore connue (`opBooleenne` se lit au relâché, divergence assumée) :
+   * ce sera une tranche à part entière, pas un effet de bord de celle-ci.
+   *
+   * « Entier » est le sens SÛR pour `add` (on prend plus) et pour `remove`/
+   * `inter` (le trait sort de la sélection) — jamais une coupe fausse écrite
+   * dans le document.
+   */
+  let transverses = 0
+  const reprendreEntier = (m: Map<number, EtatSel>): void => {
+    for (const [id, e] of m) {
+      // Réécriture d'une clé EXISTANTE pendant l'itération : la spec le permet
+      // (aucune clé neuve n'est ajoutée), et l'ordre de visite ne bouge pas.
+      if (e.runs !== null && runsTransverses.has(e.runs)) {
+        m.set(id, { plein: true, runs: null })
+        transverses++
+      }
+    }
+  }
+  reprendreEntier(anc)
+  reprendreEntier(frais)
   const ids = new Set<number>([...anc.keys(), ...frais.keys()])
   const cible = new Map<number, EtatSel>()
   for (const id of ids) {
@@ -6540,14 +6789,21 @@ function appliquerBooleen(
   syncSelectionBar()
   camera.dirty = true
   const n = selected.size + pendingSplits.size
+  // Un refus s'ANNONCE (règle UX de Reda) : reprendre un trait entier alors que
+  // l'utilisateur venait d'en couper la largeur est un écart visible, et sans un
+  // mot il serait indiscernable d'un bug.
+  const biais = transverses > 0 ? ` — ${nTraits(transverses)} à coupe en biais repris entiers` : ''
+  if (transverses > 0) {
+    console.warn(`[encre] ${libelle} : ${transverses} coupes TRANSVERSES reprises entières (composition 1D)`)
+  }
   if (refuses > 0) {
     console.warn(`[encre] ${libelle} : ${refuses} traits laissés DEHORS (plafond ${PREVIEW_MAX})`)
-    toast(`${libelle} — ${nTraits(n)} (${refuses} traits partiels au-delà de la limite)`)
+    toast(`${libelle} — ${nTraits(n)} (${refuses} traits partiels au-delà de la limite)${biais}`)
     return
   }
   // Une opération qui VIDE la sélection ne laisse rien à l'écran : sans un mot,
   // elle est indiscernable d'un geste raté (leçon n°64, règle UX de Reda).
-  toast(n === 0 ? `${libelle} — la sélection est vide` : `${libelle} — ${nTraits(n)}`)
+  toast(n === 0 ? `${libelle} — la sélection est vide${biais}` : `${libelle} — ${nTraits(n)}${biais}`)
 }
 
 /**
@@ -16512,11 +16768,26 @@ window.addEventListener('keyup', (e) => {
     [...pendingSplits].map(([id, runs]) => {
       const s = strokes[id]!
       const total = arcTotal(bakeRadius(s.points, s.brush))
-      const iv = total > 0 ? runsVersIntervalles(runs, total) : []
+      // COUPE TRANSVERSE (T3) : `pris` n'a PAS de sens ici — les rubans
+      // coexistent au même `t` et la somme de leurs arcs vaut ~2× le tracé. La
+      // sonde le DIT (`transverse: true`, `pris: null`) au lieu de rendre un
+      // pourcentage plausible et faux : une sonde qui répond quand même est
+      // exactement ce qui a validé quatre bancs complaisants (leçon n°96). La
+      // grandeur qui décrit un ruban est sa LARGEUR, rendue ici en px de dessin.
+      const tr = runsTransverses.has(runs)
+      const iv = !tr && total > 0 ? runsVersIntervalles(runs, total) : []
       return {
         id,
         arc: +total.toFixed(2),
-        pris: iv.map((t) => +((t / total) * 100).toFixed(2)),
+        transverse: tr,
+        pris: tr ? null : iv.map((t) => +((t / total) * 100).toFixed(2)),
+        largeurs: tr
+          ? runs.map((r) => {
+              let rmax = 0
+              for (let i = 2; i < r.points.length; i += 3) if (r.points[i]! > rmax) rmax = r.points[i]!
+              return { inside: r.inside, largeur: +(rmax * 2).toFixed(2) }
+            })
+          : null,
         troncons: runs.length,
       }
     }),

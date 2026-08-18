@@ -11,13 +11,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "banc:t3": "node bancs/banc-t3.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
     "pixi.js": "^8.19.0"
   },
   "devDependencies": {
+    "playwright-core": "^1.62.1",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
   }

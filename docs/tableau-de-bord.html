@@ -1,0 +1,745 @@
+<title>Registre d'Encre Infinie</title>
+
+<style>
+  /* ══════════════════════════════ jetons ══════════════════════════════
+     L'encre bleu-noir d'un stylo-plume sur un papier froid ; l'accent est
+     le vert du surligneur des propres planches de Reda. Le vert dit aussi
+     « validé » — accent et sémantique disent ici la même chose, autant ne
+     pas multiplier les teintes. */
+  :root {
+    --papier:       #FBFAF8;
+    --papier-2:     #F3F1ED;
+    --papier-3:     #EBE8E2;
+    --encre:        #171B22;
+    --gris:         #6B7480;
+    --gris-clair:   #9AA1AB;
+    --trait:        #E2DFD9;
+    --trait-fort:   #CFCBC3;
+    --vert:         #2F8F5B;
+    --vert-fond:    #E6F1EA;
+    --rouille:      #B04628;
+    --rouille-fond: #F7E8E3;
+    --ambre:        #96751A;
+    --ambre-fond:   #F5EEDA;
+    --ardoise:      #47536A;
+    --ardoise-fond: #E9ECF2;
+    --ombre:        0 1px 2px rgba(23, 27, 34, .05);
+
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --papier:       #13161B;
+      --papier-2:     #1A1E25;
+      --papier-3:     #222731;
+      --encre:        #E9E7E2;
+      --gris:         #8B939F;
+      --gris-clair:   #69707B;
+      --trait:        #262B34;
+      --trait-fort:   #333A46;
+      --vert:         #5CBF87;
+      --vert-fond:    #14261C;
+      --rouille:      #E08765;
+      --rouille-fond: #2B1A14;
+      --ambre:        #D7AD4B;
+      --ambre-fond:   #292213;
+      --ardoise:      #97A6C0;
+      --ardoise-fond: #1C222C;
+      --ombre:        0 1px 2px rgba(0, 0, 0, .3);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --papier:       #13161B;
+    --papier-2:     #1A1E25;
+    --papier-3:     #222731;
+    --encre:        #E9E7E2;
+    --gris:         #8B939F;
+    --gris-clair:   #69707B;
+    --trait:        #262B34;
+    --trait-fort:   #333A46;
+    --vert:         #5CBF87;
+    --vert-fond:    #14261C;
+    --rouille:      #E08765;
+    --rouille-fond: #2B1A14;
+    --ambre:        #D7AD4B;
+    --ambre-fond:   #292213;
+    --ardoise:      #97A6C0;
+    --ardoise-fond: #1C222C;
+    --ombre:        0 1px 2px rgba(0, 0, 0, .3);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--papier);
+    color: var(--encre);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+
+  /* ══════════════════════════ ossature ══════════════════════════ */
+
+  .app {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 24px 80px;
+  }
+
+  .entete {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px 32px;
+    padding: 34px 0 18px;
+  }
+
+  .identite { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--gris-clair);
+  }
+
+  h1 {
+    font-family: var(--serif);
+    font-size: clamp(28px, 4vw, 40px);
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+    margin: 0;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--gris);
+    padding-bottom: 3px;
+  }
+  .meta b { color: var(--encre); font-weight: 500; }
+
+  .filet { display: block; width: 100%; height: 8px; }
+  .filet path { fill: var(--trait-fort); }
+
+  .corps-app {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    gap: 40px;
+    padding-top: 28px;
+  }
+
+  /* ══════════════════════════ rail ══════════════════════════ */
+
+  .rail {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .rail-titre {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gris-clair);
+    padding: 0 0 8px 11px;
+  }
+
+  .onglet {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: var(--gris);
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    border-left: 2px solid transparent;
+    transition: color .12s, background .12s;
+  }
+  .onglet:hover { color: var(--encre); background: var(--papier-2); }
+
+  .onglet[aria-current="true"] {
+    color: var(--encre);
+    font-weight: 500;
+    border-left-color: var(--encre);
+    background: var(--papier-2);
+  }
+
+  .onglet .cpt {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    color: var(--gris-clair);
+  }
+  .onglet[data-alerte="true"] .cpt { color: var(--rouille); font-weight: 600; }
+
+  /* ══════════════════════════ vues ══════════════════════════ */
+
+  .vue { display: flex; flex-direction: column; gap: 30px; }
+
+  .vue-tete { display: flex; flex-direction: column; gap: 6px; }
+
+  h2 {
+    font-family: var(--serif);
+    font-size: 26px;
+    font-weight: 400;
+    letter-spacing: -0.012em;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .note { color: var(--gris); font-size: 14px; max-width: 70ch; margin: 0; }
+
+  h3 {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gris-clair);
+    font-weight: 400;
+    margin: 0 0 12px;
+  }
+
+  .bloc { display: flex; flex-direction: column; }
+
+  /* ── tuiles de compteur ── */
+
+  .compteurs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 1px;
+    background: var(--trait);
+    border: 1px solid var(--trait);
+  }
+
+  .tuile {
+    background: var(--papier);
+    padding: 15px 16px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .tuile .n {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 27px;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .tuile .l { font-size: 11.5px; color: var(--gris); line-height: 1.35; }
+  .tuile[data-ton="vert"]    .n { color: var(--vert); }
+  .tuile[data-ton="rouille"] .n { color: var(--rouille); }
+  .tuile[data-ton="ambre"]   .n { color: var(--ambre); }
+
+  /* ── stepper du chantier ── */
+
+  .jalons { display: flex; gap: 0; overflow-x: auto; padding-bottom: 4px; }
+
+  .jalon {
+    flex: 1 1 0;
+    min-width: 86px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    position: relative;
+    padding-top: 13px;
+  }
+  /* la barre de liaison */
+  .jalon::before {
+    content: "";
+    position: absolute;
+    top: 4px; left: 0; right: 0;
+    height: 2px;
+    background: var(--trait);
+  }
+  .jalon:first-child::before { left: 50%; }
+  .jalon:last-child::before  { right: 50%; }
+  .jalon[data-etat="valide"]::before { background: var(--vert); }
+
+  .jalon .pastille {
+    position: absolute;
+    top: 0; left: calc(50% - 5px);
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--papier);
+    border: 2px solid var(--trait-fort);
+  }
+  .jalon[data-etat="valide"]  .pastille { background: var(--vert); border-color: var(--vert); }
+  .jalon[data-etat="encours"] .pastille { background: var(--ambre); border-color: var(--ambre); box-shadow: 0 0 0 3px var(--ambre-fond); }
+
+  .jalon .cle {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--gris-clair);
+  }
+  .jalon[data-etat="valide"]  .cle { color: var(--vert); }
+  .jalon[data-etat="encours"] .cle { color: var(--ambre); }
+
+  .jalon .quoi {
+    font-size: 11.5px;
+    color: var(--gris);
+    text-align: center;
+    line-height: 1.3;
+    padding: 0 5px;
+  }
+
+  /* ── bande des vagues ── */
+
+  .vagues { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .vague {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 8px 12px 9px;
+    border: 1px solid var(--trait);
+    min-width: 108px;
+    flex: 1 1 108px;
+    background: var(--papier);
+  }
+  .vague .num {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .vague .quoi { font-size: 12px; color: var(--gris); line-height: 1.3; }
+  .vague[data-etat="valide"] { background: var(--vert-fond); border-color: var(--vert); }
+  .vague[data-etat="valide"] .num { color: var(--vert); }
+  .vague[data-etat="livre"]  .num { color: var(--ardoise); }
+
+  /* ── entrées ── */
+
+  .liste { display: flex; flex-direction: column; }
+
+  .entree {
+    display: grid;
+    grid-template-columns: 3px 96px minmax(0, 1fr);
+    gap: 0 15px;
+    padding: 14px 0;
+    border-top: 1px solid var(--trait);
+    align-items: start;
+  }
+  .entree:last-child { border-bottom: 1px solid var(--trait); }
+
+  .stripe { align-self: stretch; background: var(--trait-fort); }
+  .entree[data-etat="valide"]  .stripe { background: var(--vert); }
+  .entree[data-etat="livre"]   .stripe { background: var(--ardoise); }
+  .entree[data-etat="encours"] .stripe { background: var(--ambre); }
+  .entree[data-etat="ouvert"]  .stripe { background: var(--rouille); }
+  .entree[data-etat="attente"] .stripe { background: var(--gris-clair); }
+  .entree[data-etat="parque"]  .stripe { background: var(--trait); }
+
+  .chip {
+    justify-self: start;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    padding: 3px 7px;
+    white-space: nowrap;
+    color: var(--gris);
+    background: var(--papier-2);
+    margin-top: 2px;
+  }
+  .entree[data-etat="valide"]  .chip { color: var(--vert);    background: var(--vert-fond); }
+  .entree[data-etat="livre"]   .chip { color: var(--ardoise); background: var(--ardoise-fond); }
+  .entree[data-etat="encours"] .chip { color: var(--ambre);   background: var(--ambre-fond); }
+  .entree[data-etat="ouvert"]  .chip { color: var(--rouille); background: var(--rouille-fond); }
+
+  .corps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+  .titre { font-size: 15px; font-weight: 500; letter-spacing: -0.005em; text-wrap: balance; }
+  .detail { color: var(--gris); font-size: 13.5px; max-width: 76ch; }
+
+  .refs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-top: 3px;
+  }
+  .refs code {
+    font-family: var(--mono);
+    background: var(--papier-2);
+    border: 1px solid var(--trait);
+    padding: 1px 6px;
+    color: var(--gris);
+  }
+
+  /* ── pied ── */
+
+  footer {
+    color: var(--gris-clair);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.7;
+    border-top: 1px solid var(--trait);
+    margin-top: 44px;
+    padding-top: 16px;
+    max-width: 88ch;
+  }
+
+  /* ══════════════════════════ étroit ══════════════════════════ */
+
+  @media (max-width: 880px) {
+    .corps-app { grid-template-columns: 1fr; gap: 24px; padding-top: 18px; }
+    .rail {
+      position: static;
+      flex-direction: row;
+      overflow-x: auto;
+      gap: 4px;
+      border-bottom: 1px solid var(--trait);
+      padding-bottom: 2px;
+    }
+    .rail-titre { display: none; }
+    .onglet {
+      border-left: 0;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      padding: 7px 10px;
+    }
+    .onglet[aria-current="true"] { border-bottom-color: var(--encre); }
+  }
+
+  @media (max-width: 560px) {
+    .app { padding: 0 16px 60px; }
+    .entree { grid-template-columns: 3px minmax(0, 1fr); }
+    .chip { grid-column: 2; }
+    .corps { grid-column: 2; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="app" id="app"></div>
+
+<script>
+/* ══════════════════════════════════════════════════════════════════════
+   LA DONNÉE — tout le contenu vit ici, et rien d'autre. Mettre le
+   tableau de bord à jour = éditer CE bloc. Le moteur de rendu en dessous
+   ne connaît rien d'Encre Infinie : c'est ce qui le rend réutilisable
+   d'un projet à l'autre.
+
+   états : valide · livre · encours · ouvert · attente · parque
+   ══════════════════════════════════════════════════════════════════════ */
+
+const PROJET = {
+  nom: "Encre Infinie",
+  soustitre: "canvas infini de dessin — registre vivant",
+  maj: "18 août 2026 — campagne de durcissement en cours",
+  meta: [
+    ["branche", "vague10-theme"],
+    ["main", "intact"],
+    ["garde", "bloquante avant commit"],
+    ["corpus", "568 cas"],
+  ],
+
+  compteurs: [
+    { n: "568", l: "cas de banc inventoriés", ton: "vert" },
+    { n: "9", l: "défauts trouvés, causes tranchées", ton: "rouille" },
+    { n: "1", l: "tranche prête à committer", ton: "ambre" },
+    { n: "74 %", l: "des cas prouvent vraiment quelque chose" },
+    { n: "0", l: "merge sur main" },
+  ],
+
+  chantier: {
+    nom: "Découpe transverse",
+    note: "Né de deux de tes constats qui n'en font qu'un : « le lasso n'est pas respecté » et « la gomme est une gomme, effacé donc effacé ». Le morceau coupé reste un ruban, jamais un polygone.",
+    jalons: [
+      { cle: "T0", quoi: "oracle", etat: "valide" },
+      { cle: "T1", quoi: "sections", etat: "valide" },
+      { cle: "T2", quoi: "rubans", etat: "valide" },
+      { cle: "T3", quoi: "le lasso", etat: "encours" },
+      { cle: "T4", quoi: "garde d'arc", etat: "attente" },
+      { cle: "T5", quoi: "jumeaux", etat: "attente" },
+      { cle: "T6", quoi: "visée", etat: "attente" },
+      { cle: "T7", quoi: "gomme destructive", etat: "attente" },
+    ],
+  },
+
+  vagues: [
+    { num: "1–3", quoi: "encre, caméra, charge", etat: "valide" },
+    { num: "4", quoi: "sensation", etat: "livre" },
+    { num: "5", quoi: "couleurs", etat: "livre" },
+    { num: "6", quoi: "sélections", etat: "livre" },
+    { num: "7", quoi: "exports", etat: "livre" },
+    { num: "8", quoi: "texte & guides", etat: "livre" },
+    { num: "9", quoi: "ajustements", etat: "livre" },
+    { num: "10", quoi: "thème", etat: "livre" },
+  ],
+
+  vues: [
+    {
+      id: "bugs",
+      onglet: "Bugs ouverts",
+      alerte: true,
+      titre: "Ce que tu as signalé — causes tranchées au code",
+      note: "Les trois constats du 18 août ont été autopsiés. Deux de mes hypothèses de première lecture étaient fausses : je les corrige ici plutôt que de les laisser traîner. Chaque cause est vérifiée ligne à ligne, pas devinée.",
+      entrees: [
+        { etat: "ouvert", titre: "Le trait qui sort du cadre — c'est QuickShape qui se déclenche tout seul",
+          detail: "Ma première piste (la pression écrasée par un défaut) était fausse. Le vrai mécanisme : le déclencheur QuickShape vit dans la boucle rAF, donc il tourne même quand plus aucun événement n'arrive. Son horloge n'est rafraîchie qu'au-delà de 3 px de déplacement — elle est donc périmée aussi bien quand la pointe est tenue immobile que quand le stylet est sorti. 550 ms plus tard, l'app décide toute seule que tu voulais une forme parfaite : Douglas-Peucker fabrique les escaliers, et une pression moyenne unique remplace la tienne. Le trait finalisé garde la forme cristallisée. Correctif : deux lignes — exiger la preuve d'une pointe PRÉSENTE, pas l'absence d'événements.",
+          refs: ["constat n°19", "main.ts:13135", "main.ts:11220"] },
+        { etat: "ouvert", titre: "Le texte posé s'arrondit — le lissage de la main levée appliqué aux glyphes",
+          detail: "Confirmé et chiffré. Une lettre posée devient un trait ordinaire, donc elle traverse smoothCenterline. Sur un angle droit de E ou de L, la ligne centrale est déplacée de 5,66 px ; jusqu'à 11,4 px sur un raccord doux entre longs segments. La tolérance que le texte s'était donnée est de 0,004 px : le lissage est 1 400 fois moins fidèle que l'aplatissement qu'il vient défaire. QuickShape ne court-circuite rien (question tranchée) — il s'en sort par densification. Correctif : un drapeau exactCenterline posé à trois endroits, dont les DEUX jumeaux du lissage, sinon le SVG exporté diverge de l'écran en silence.",
+          refs: ["constat n°18", "tessellate.ts:879", "texte.ts:795"] },
+        { etat: "valide", titre: "La zone trop large — ce n'est pas un défaut",
+          detail: "Le cadre bleu ne montre pas le texte, il montre la COLONNE : 460 px figés à l'ouverture, jamais réajustés. « O » et « ONELOVE » donnent le même cadre. Et c'est son rôle — cette largeur EST le retour à la ligne, la justification et l'alignement, avec ses deux poignées. Le chiffre colle à ce que tu as vu : ~300 px d'encre dans 460 px de colonne. Le redresser sur l'encre casserait la fonctionnalité. Ce qui manque est un INDICATEUR, pas de la géométrie : un second repère fin à la largeur d'encre réelle.",
+          refs: ["constat n°20", "texte.ts:988", "texte.ts:1442"] },
+        { etat: "ouvert", titre: "QuickShape cristallise aussi un trait qui n'a jamais cessé de bouger",
+          detail: "Même mécanisme que le bug du hors-cadre, par l'autre bout. Une pointe qui avance à moins de ~5,5 px/s à l'écran ne rafraîchit jamais l'horloge. Le seuil étant en px ÉCRAN, c'est le DÉZOOM qui est le régime à risque, pas le zoom.",
+          refs: ["audit D1", "main.ts:11216"] },
+        { etat: "ouvert", titre: "Deux drapeaux de geste survivent à leur geste",
+          detail: "quickShaped et shapeState ne sont remis à zéro qu'au pointerdown suivant. Ni endStroke, ni cancelStroke, ni abortGestures ne les touchent — alors que ces trois fonctions remettent cinq autres drapeaux en citant la leçon n°49 trois lignes plus haut. Conséquence : la sonde quickShapeVu() rend la forme du geste PRÉCÉDENT. Elle ment.",
+          refs: ["audit D2", "leçon n°49", "main.ts:10919"] },
+        { etat: "ouvert", titre: "Aucune sortie au clavier pour un tracé en cours",
+          detail: "cancelStroke() existe et fonctionne, mais son unique appelant est la détection à deux doigts en tactile. Au stylet et à la souris, aucune sortie. Et la chaîne d'Échap porte un commentaire qui revendique « un tracé en cours s'annule ici » — c'est vrai du lasso seulement. Sur ta Wacom, une cristallisation non voulue ne s'annule que par ⌘Z après avoir relâché.",
+          refs: ["audit D4", "nav.ts:630", "règle UX"] },
+        { etat: "attente", titre: "La gomme est cristallisable — un mot de toi",
+          detail: "QuickShape ne teste ni l'outil ni le mode gomme : une bande de gomme peut devenir une ellipse parfaite, et un effacement redressé en droite ne se voit sur rien. Chez Procreate ça s'applique aussi à la gomme, donc je garde le comportement par défaut (cap parité V1) et je corrige la cause dangereuse. Dis-moi au gate si tu veux l'interrupteur.",
+          refs: ["audit D5"] },
+        { etat: "ouvert", titre: "Les deux chiffres qui pilotent QuickShape ne sont documentés nulle part",
+          detail: "550 ms et 3 px : aucune justification écrite, aucune mesure, aucune source. Deux constantes qui règlent un comportement destructif — elles remplacent ton tracé — sans une ligne pour dire d'où elles viennent. C'est ce qui a rendu le défaut invisible pendant toute la vague 8.",
+          refs: ["audit D8"] },
+      ],
+    },
+
+    {
+      id: "campagne",
+      onglet: "Campagne de tests",
+      titre: "Le corpus de durcissement",
+      note: "568 cas inventoriés, soit 4,1× ton parcours manuel. Le chiffre qui compte n'est pas celui-là mais le suivant : combien prouvent réellement quelque chose.",
+      entrees: [
+        { etat: "valide", titre: "Le harnais est versé au dépôt", detail: "Il ne meurt plus au /clear. Les gestes passent par CDP, donc les événements sont de confiance : la capture de pointeur fonctionne et pointerType 'pen' + pression sont réellement portés jusqu'au code de dessin. Un événement fabriqué en page n'aurait rien prouvé du chemin réel.", refs: ["bancs/harnais.mjs"] },
+        { etat: "valide", titre: "La leçon n°95 est rendue mécanique", detail: "bilan() REFUSE de conclure vert si aucune contre-preuve n'a été jouée. L'instrument doit prouver qu'il sait encore dire non — quatre bancs successifs avaient validé un aperçu faux de 40 %.", refs: ["contre-preuve obligatoire"] },
+        { etat: "valide", titre: "568 cas, dont 198 gestes maladroits (35 %)", detail: "Une famille entière ne fait que ça : lasso qui se referme sur lui-même, changement d'outil sans relâcher, recharge de page en plein tracé, undo au milieu d'un geste.", refs: ["docs/corpus-bancs.md"] },
+        { etat: "livre", titre: "74 % des cas tranchent — et les 26 % restants sont étiquetés", detail: "157 cas ont un oracle indépendant (une vérité recalculée hors du moteur), 262 sont des assertions structurelles exactes prédites avant la mesure. 60 comparent des pixels à des pixels et 89 ne sont que des attestations : ils recevront un oracle tiers avant qu'on les croie. Un corpus qui dit où il est faible vaut mieux qu'un corpus vert partout." },
+        { etat: "attente", titre: "4 instruments à écrire avant de jouer le corpus", detail: "26 cas sont bloqués faute d'instrument. Les deux urgents sont exactement ceux de tes bugs : un oracle de contour de fonte (11 cas, pour le texte — il donnera 0 AU BIT après correctif, pas « sous tolérance ») et une télémétrie du pointeur (13 cas, pour le hors-cadre — sans elle je ne peux pas séparer les deux causes)." },
+        { etat: "ouvert", titre: "Une sonde existante est suspecte", detail: "__encre.split portait elle-même la supposition fautive de la leçon n°94 : elle aurait certifié le mauvais comportement. Elle se re-qualifie avant d'être réutilisée." },
+      ],
+    },
+
+    {
+      id: "chantier",
+      onglet: "Chantier en cours",
+      titre: "La découpe transverse, tranche par tranche",
+      note: "T0 à T2 posent la machine sans que personne ne l'appelle. T3 est la première que tu verras à l'écran.",
+      entrees: [
+        { etat: "valide", titre: "T0 — l'oracle géométrique", detail: "Clip par demi-plans, hors production, sans appelant. Sert de vérité contre laquelle mesurer, pour ne jamais avoir à juger aux pixels." },
+        { etat: "valide", titre: "T1 — les sections transverses", detail: "Pour chaque point du trait, l'intervalle de largeur attrapé par le lasso. Fonction pure, 6/6 à l'auto-test." },
+        { etat: "valide", titre: "T2 — les intervalles deviennent des rubans", detail: "Composantes connexes le long du trait, offset, rayon, chevauchement. Le cœur du chantier — l'oracle a démoli deux fois le travail avant de l'accepter.", refs: ["d3a7aac"] },
+        { etat: "encours", titre: "T3 — le lasso utilise enfin la machine", detail: "292 lignes dans l'arbre, typecheck vert, jamais committées : le /clear est tombé pendant. Fast-path neutre, détection par rayon, garde n<2, rubans transverses repris entiers dans les booléens. Reste : banc A/B avec contre-preuve, garde adverse, commit. C'est ce qui te donne la coupe en biais et la demi-largeur.", refs: ["non commitée", "gate : l'haltère du surligneur"] },
+        { etat: "attente", titre: "T4 — le garde d'arc en grandeur transverse", detail: "Doit mordre sur une lamelle et laisser passer une vraie demi-largeur." },
+        { etat: "attente", titre: "T5 — les jumeaux lame, ciseaux, booléens", detail: "Trois sites énumérés par la structure et non de mémoire (leçon n°94)." },
+        { etat: "attente", titre: "T6 — hygiène de la visée", detail: "strokeHitAt vise la demi-épaisseur nominale : deux fois trop indulgent sur un demi-ruban." },
+        { etat: "attente", titre: "T7 — la gomme destructive", detail: "La sortie qui supprime la question au lieu de l'arbitrer : une zone gommée devient une zone vide, pas une zone piégée. Ton test : déposer une sélection sur une zone anciennement gommée ne doit plus mordre." },
+      ],
+    },
+
+    {
+      id: "corrige",
+      onglet: "Corrigé & validé",
+      titre: "Fermé à ton ressenti",
+      note: "Journée du 2 août : sept constats du gate manuel clos par ton feu vert explicite. Dix défauts attrapés par la garde adverse avant commit ce jour-là — c'est ce chiffre qui t'a fait confirmer le protocole.",
+      entrees: [
+        { etat: "valide", titre: "L'arrondi des angles", detail: "Trois défauts d'un coup sur la même famille.", refs: ["ae2d476"] },
+        { etat: "valide", titre: "Le spectre — quatre modes de sélection", detail: "Polygone compris.", refs: ["7b5454a"] },
+        { etat: "valide", titre: "Le drag masqué", detail: "L'encre gommée reste gommée pendant le déplacement ; les cinq constructeurs de meshes passent désormais par une porte unique.", refs: ["8ce0ab1", "bc1dcfa"] },
+        { etat: "valide", titre: "Le parcours de gate lui-même", detail: "Il t'envoyait chercher un mot qui n'existe nulle part dans le code. Corrigé." },
+      ],
+    },
+
+    {
+      id: "livre",
+      onglet: "Livré, non validé",
+      titre: "Les dix vagues",
+      note: "Toutes committées sur des branches chaînées, aucune mergée. Leur gate ressenti est différé par ta décision : un seul gate global les couvrira toutes. C'est la distinction qui compte ici — livré n'est pas validé.",
+      entrees: [
+        { etat: "valide", titre: "1 à 3 — encre vivante, caméra infinie, tenue en charge", detail: "Feux verts ressentis les 17 et 18 juillet. Zoom composé ~10¹², 100 000 traits, quadtree loose et tuiles raster du champ lointain." },
+        { etat: "livre", titre: "4 — sensation et entrée pro", detail: "16 tranches sur 16, ~160 commits, 21 arbitrages restés ouverts.", refs: ["vague4-sensation"] },
+        { etat: "livre", titre: "5 — couleurs", detail: "10 tranches sur 10, ~15 arbitrages.", refs: ["b35e900"] },
+        { etat: "livre", titre: "6 — sélections et transform pro", detail: "25 sur 25, rotation du canvas comprise, ~30 arbitrages.", refs: ["04f4ba4"] },
+        { etat: "livre", titre: "7 — exports et galerie", detail: "PNG, JPEG, format .encre, galerie multi-document, SVG, PDF, cadre région et DPI, image de référence. 44 arbitrages.", refs: ["fd28ec5"] },
+        { etat: "livre", titre: "8 — texte et guides", detail: "8 tranches sur 9 : symétries, grilles, perspective 1 à 3 points, QuickShape 6/6, texte en contour avec parseur TrueType maison, grain.", refs: ["2a59aee"] },
+        { etat: "livre", titre: "9 — ajustements", detail: "9 sur 9. Arbitrage-mère : la couleur reste vectorielle, les effets sont raster.", refs: ["fc275f9"] },
+        { etat: "livre", titre: "10 — thème", detail: "9 sur 9, dont la passe design de ton livrable. Deux risques nommés à vérifier sur ta machine : fluidité du rejeu en vue dense, coût du compositeur de flou.", refs: ["82fbaf2"] },
+      ],
+    },
+
+    {
+      id: "murs",
+      onglet: "Murs & décisions",
+      titre: "Ce qui est nommé mais non franchi",
+      note: "Un mur nommé avec son chiffre n'est pas une dette silencieuse : c'est une décision qui t'attend. Écrits ici pour ne pas être redécouverts.",
+      entrees: [
+        { etat: "parque", titre: "Le spectre demeure sur l'encre translucide", detail: "L'aperçu passe par une RenderTexture sans depth. Trois voies, toutes coûteuses — la première est déjà démontrée fausse (coutures sombres aux embouts)." },
+        { etat: "parque", titre: "Les glyphes pleins", detail: "14 à 22 h, dominées par la dispersion sur 12 sites de re-tessellation, pas par l'algorithmique. Reporté avec son chiffre." },
+        { etat: "parque", titre: "Le cutter", detail: "Ses trois défauts sont corrigés et mesurés, mais la branche reste non mergée. Dette du trio cutter, lasso, sélection." },
+        { etat: "attente", titre: "Le nom du produit", detail: "Registre Procreate / Illustrator à faire." },
+        { etat: "attente", titre: "La passe d'icônes", detail: "44 glyphes du livrable, en attente de ta liste." },
+        { etat: "attente", titre: "« Déplacé = devant » ?", detail: "Reporté avec sa contradiction : entrerait en collision avec « masqué reste masqué ». L'ordre de création reste sacré, Arrange existe pour le geste explicite." },
+        { etat: "attente", titre: "Deux arbitrages anciens", detail: "L'axe du guide à 4 211 %, le bandeau d'enregistrement 640×48." },
+      ],
+    },
+  ],
+
+  pied: [
+    "Ce registre se met à jour à chaque tranche. Il ne remplace ni docs/gate-manuel-constats.md (le détail des constats) ni docs/lecons-erreurs.md (les 96 leçons) : il en donne la vue.",
+    "Un banc vert ne prouve rien sans contre-preuve. Le juge de paix reste ton test manuel dans ton navigateur.",
+  ],
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+   LE MOTEUR — générique, il ne sait rien du projet ci-dessus.
+   ══════════════════════════════════════════════════════════════════════ */
+
+const ETIQUETTES = {
+  valide: "feu vert", livre: "livré", encours: "en cours",
+  ouvert: "bug ouvert", attente: "en attente", parque: "parqué",
+};
+
+const esc = (s) => String(s).replace(/[&<>"]/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* Un filet qui enfle puis s'affine : la pression d'un trait, dessinée —
+   plutôt qu'une hairline qui pourrait servir sur n'importe quelle page. */
+const FILET = `<svg class="filet" viewBox="0 0 1000 8" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 3.9 C 190 3.9, 310 1.1, 510 0.9 C 710 0.7, 835 3.4, 1000 3.7
+           L 1000 4.4 C 835 4.6, 710 6.9, 510 7.1 C 310 7.3, 190 4.9, 0 4.7 Z"/>
+</svg>`;
+
+function entree(e) {
+  const refs = (e.refs || []).map((r) => `<code>${esc(r)}</code>`).join("");
+  return `<article class="entree" data-etat="${esc(e.etat)}">
+    <div class="stripe"></div>
+    <span class="chip">${esc(ETIQUETTES[e.etat] || e.etat)}</span>
+    <div class="corps">
+      <div class="titre">${esc(e.titre)}</div>
+      ${e.detail ? `<p class="detail">${esc(e.detail)}</p>` : ""}
+      ${refs ? `<div class="refs">${refs}</div>` : ""}
+    </div>
+  </article>`;
+}
+
+function vueSynthese() {
+  const c = PROJET.chantier;
+  const urgents = (PROJET.vues.find((v) => v.id === "bugs") || { entrees: [] }).entrees;
+
+  return `<div class="vue">
+    <div class="vue-tete">
+      <h2>Où en est le projet</h2>
+      <p class="note">Dix vagues sont écrites et committées ; aucune n'a encore reçu ton feu vert ressenti, et rien n'a été mergé sur main. Ce qui bloque aujourd'hui tient en trois bugs et une tranche à finir.</p>
+    </div>
+
+    <div class="bloc">
+      <div class="compteurs">
+        ${PROJET.compteurs.map((t) => `<div class="tuile" data-ton="${esc(t.ton || "")}">
+          <span class="n">${esc(t.n)}</span><span class="l">${esc(t.l)}</span>
+        </div>`).join("")}
+      </div>
+    </div>
+
+    <div class="bloc">
+      <h3>Chantier en cours — ${esc(c.nom)}</h3>
+      <div class="jalons">
+        ${c.jalons.map((j) => `<div class="jalon" data-etat="${esc(j.etat)}">
+          <span class="pastille"></span>
+          <span class="cle">${esc(j.cle)}</span>
+          <span class="quoi">${esc(j.quoi)}</span>
+        </div>`).join("")}
+      </div>
+    </div>
+
+    <div class="bloc">
+      <h3>Ce qui bloque</h3>
+      <div class="liste">${urgents.map(entree).join("")}</div>
+    </div>
+
+    <div class="bloc">
+      <h3>Les vagues — livrées, aucune validée</h3>
+      <div class="vagues">
+        ${PROJET.vagues.map((v) => `<div class="vague" data-etat="${esc(v.etat)}">
+          <span class="num">${esc(v.num)}</span><span class="quoi">${esc(v.quoi)}</span>
+        </div>`).join("")}
+      </div>
+    </div>
+  </div>`;
+}
+
+function vue(v) {
+  return `<div class="vue">
+    <div class="vue-tete">
+      <h2>${esc(v.titre)}</h2>
+      ${v.note ? `<p class="note">${esc(v.note)}</p>` : ""}
+    </div>
+    <div class="liste">${v.entrees.map(entree).join("")}</div>
+  </div>`;
+}
+
+const VUES = [{ id: "synthese", onglet: "Vue d'ensemble" }, ...PROJET.vues];
+
+function rendre(id) {
+  const active = VUES.some((v) => v.id === id) ? id : "synthese";
+
+  document.getElementById("app").innerHTML = `
+    <header class="entete">
+      <div class="identite">
+        <div class="eyebrow">${esc(PROJET.soustitre)} · maj ${esc(PROJET.maj)}</div>
+        <h1>${esc(PROJET.nom)}</h1>
+      </div>
+      <div class="meta">${PROJET.meta.map(([k, val]) =>
+        `<span>${esc(k)} · <b>${esc(val)}</b></span>`).join("")}</div>
+    </header>
+    ${FILET}
+    <div class="corps-app">
+      <nav class="rail" aria-label="Sections du registre">
+        <div class="rail-titre">registre</div>
+        ${VUES.map((v) => {
+          const n = v.entrees ? v.entrees.length : "";
+          return `<button class="onglet" data-vue="${esc(v.id)}"
+            aria-current="${v.id === active}" data-alerte="${!!v.alerte}">
+            <span>${esc(v.onglet)}</span><span class="cpt">${n}</span></button>`;
+        }).join("")}
+      </nav>
+      <main>
+        ${active === "synthese" ? vueSynthese() : vue(PROJET.vues.find((v) => v.id === active))}
+        <footer>${PROJET.pied.map((p) => `<div>${esc(p)}</div>`).join("")}</footer>
+      </main>
+    </div>`;
+
+  document.querySelectorAll(".onglet").forEach((b) => {
+    b.addEventListener("click", () => { location.hash = b.dataset.vue; });
+  });
+}
+
+window.addEventListener("hashchange", () => rendre(location.hash.slice(1)));
+rendre(location.hash.slice(1));
+</script>

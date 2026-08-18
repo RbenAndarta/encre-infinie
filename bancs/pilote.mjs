@@ -1,0 +1,296 @@
+/**
+ * PILOTE — « se servir de l'app comme un humain », au-dessus de `harnais.mjs`.
+ *
+ * Le harnais sait poser un pointeur DE CONFIANCE sur un pixel ; il ne sait pas
+ * ce qu'est un outil, une brosse ou un mode de sélection. Ce fichier est cette
+ * couche-là, et il a UNE règle : **tout passe par les VRAIS contrôles**. Un
+ * banc qui règlerait la taille de brosse par `tools.settings.highlight.size =
+ * 40` prouverait un chemin que l'utilisateur n'a pas, et laisserait le curseur,
+ * la persistance du réglage et `refreshControls` hors du banc — c'est-à-dire
+ * exactement le genre de trou qui a fait passer quatre bancs complaisants
+ * (leçon n°95).
+ *
+ * Les sélecteurs ci-dessous sont RELEVÉS dans `src/tools.ts` et `index.html`,
+ * jamais devinés :
+ *  - barre haute : `#btn-brosse`, `#btn-gomme`, `#btn-selection`,
+ *    `#btn-transform`, `#btn-ciseaux`, `#btn-cutter` (tools.ts ~876-897) ;
+ *  - bibliothèque de brosses : `#brosses .grille button`, une par `BrushKind`,
+ *    reconnaissable à son `title` (`BRUSHES[kind].title`, tools.ts ~1139-1152) ;
+ *  - onglets de mode : `#btn-sel-mode-<id>` dérivés de `SEL_MODES`
+ *    (tools.ts ~903-910), visibles seulement sous l'outil de sélection
+ *    (`syncSelectionBar`, main.ts ~3005) ;
+ *  - sidebar : `#curseur-taille`, `#curseur-opacite`, `#btn-epaisseur`.
+ *
+ * ENTORSE ASSUMÉE, et une seule : `etat()` LIT `window.__encre` (compte de
+ * traits, sélection, découpes en attente). C'est de l'OBSERVATION, jamais de la
+ * commande — aucune fonction de ce fichier ne pilote l'app autrement que par un
+ * clic, une touche ou un pointeur. Tout ce qui peut se lire dans le DOM s'y lit
+ * (l'outil actif se lit sur la CLASSE du bouton, pas sur `tools.tool`, et les
+ * deux sont rendus côte à côte pour qu'une divergence se voie).
+ */
+
+import { frame } from './harnais.mjs'
+
+const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
+
+/* ───────────────────────── remise à zéro ───────────────────────── */
+
+/**
+ * REPART D'UN DOCUMENT NEUF, sans changer de navigateur ni de session CDP.
+ *
+ * `?seed=N` avec N ≥ 1 coupe la persistance (main.ts : `persist.enabled =
+ * false`) — c'est le SEUL régime où un banc peut dessiner sans écrire dans le
+ * document de Reda. `?seed=0` ne le ferait PAS : le compteur retombe à zéro et
+ * l'app charge IndexedDB comme au démarrage normal.
+ */
+export async function recharger(page, { query = '?seed=1' } = {}) {
+  await page.goto(BASE + query, { waitUntil: 'load' })
+  await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
+    null, { timeout: 20000 })
+  await frame(page, 2)
+}
+
+/* ───────────────────────── outils ───────────────────────── */
+
+/** Noms d'usage → ce qu'il faut cliquer, et le `ToolKind` attendu en retour. */
+const OUTILS = {
+  stylo: { via: 'brosse', kind: 'pen', titre: 'Stylo' },
+  pinceau: { via: 'brosse', kind: 'paint', titre: 'Pinceau' },
+  technique: { via: 'brosse', kind: 'tech', titre: 'Stylo technique' },
+  surligneur: { via: 'brosse', kind: 'highlight', titre: 'Surligneur' },
+  gomme: { bouton: '#btn-gomme', kind: 'eraser' },
+  selection: { bouton: '#btn-selection', kind: 'lasso' },
+  lasso: { bouton: '#btn-selection', kind: 'lasso' },
+  transform: { bouton: '#btn-transform', kind: 'lasso' },
+  ciseaux: { bouton: '#btn-ciseaux', kind: 'scissors' },
+  cutter: { bouton: '#btn-cutter', kind: 'cut' },
+}
+
+const visible = (page, sel) =>
+  page.evaluate((s) => {
+    const el = document.querySelector(s)
+    if (el === null) return false
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0
+  }, sel)
+
+/**
+ * CHOISIT UN OUTIL par la barre haute (et par la bibliothèque pour les brosses).
+ *
+ * Les quatre brosses ne sont PAS sur la barre : `#btn-brosse` rend la dernière
+ * brosse utilisée, et c'est un SECOND tap qui ouvre la bibliothèque (geste
+ * Procreate, tools.ts ~882-889). D'où la boucle : on tape jusqu'à ce que le
+ * popover soit ouvert, on choisit, on referme par le même bouton.
+ *
+ * Rend le `ToolKind` que le modèle porte APRÈS le clic — l'appelant compare, il
+ * ne suppose pas.
+ */
+export async function choisirOutil(page, nom) {
+  const o = OUTILS[nom]
+  if (o === undefined) throw new Error(`outil inconnu : ${nom} (connus : ${Object.keys(OUTILS).join(', ')})`)
+  if (o.via === 'brosse') {
+    for (let i = 0; i < 3 && !(await visible(page, '#brosses')); i++) {
+      await page.click('#btn-brosse')
+      await page.waitForTimeout(120)
+    }
+    if (!(await visible(page, '#brosses'))) throw new Error('la bibliothèque de brosses ne s’ouvre pas')
+    await page.click(`#brosses .grille button[title^="${o.titre}"]`)
+    await page.waitForTimeout(80)
+    // Refermer : sous une brosse ACTIVE, `#btn-brosse` bascule le popover.
+    await page.click('#btn-brosse')
+    await page.waitForTimeout(120)
+  } else {
+    await page.click(o.bouton)
+    await page.waitForTimeout(120)
+  }
+  await frame(page, 2)
+  return page.evaluate(() => window.__encre.tools.tool)
+}
+
+/* ───────────────────────── mode de sélection ───────────────────────── */
+
+/**
+ * CHOISIT LE MODE DE SÉLECTION par son onglet.
+ *
+ * Les onglets ne vivent que sous l'outil de sélection : la fonction REFUSE
+ * plutôt que de cliquer dans le vide — un mode réglé sur un onglet invisible
+ * serait un état affirmé sans preuve (leçon n°48).
+ */
+export async function choisirModeSelection(page, mode) {
+  if (!(await visible(page, '#sel-modes'))) {
+    throw new Error('les onglets de mode sont cachés : choisis d’abord l’outil de sélection')
+  }
+  const sel = `#btn-sel-mode-${mode}`
+  if ((await page.$(sel)) === null) throw new Error(`mode de sélection inconnu : ${mode}`)
+  await page.click(sel)
+  await page.waitForTimeout(80)
+  return page.evaluate(() => window.__encre.tools.selMode)
+}
+
+/* ───────────────────────── curseurs ───────────────────────── */
+
+/**
+ * RÈGLE UN CURSEUR de la sidebar, au pointeur puis aux flèches.
+ *
+ * Les deux curseurs sont VERTICAUX (`writing-mode: vertical-lr; direction:
+ * rtl`, index.html ~653) : le MAXIMUM est en HAUT. Le clic place la valeur à
+ * un cran près, les flèches finissent — et les flèches sont un contrôle réel,
+ * qui émet le MÊME événement `input` qu'un glissement (c'est lui que
+ * `tools.ts` écoute). Le sens des flèches est MESURÉ, pas supposé : un
+ * `direction: rtl` peut l'inverser d'une version de Chrome à l'autre.
+ *
+ * Aucune écriture de `.value` : ce serait la seule façon de régler un curseur
+ * sans que la sidebar le sache.
+ */
+async function reglerCurseur(page, sel, cible) {
+  const info = await page.evaluate((s) => {
+    const e = document.querySelector(s)
+    const b = e.getBoundingClientRect()
+    return { x: b.x, y: b.y, w: b.width, h: b.height, min: +e.min, max: +e.max, step: +e.step || 1, on: !e.disabled }
+  }, sel)
+  if (!info.on) throw new Error(`${sel} est désactivé sous l’outil courant`)
+  const v = Math.max(info.min, Math.min(info.max, cible))
+  const frac = 1 - (v - info.min) / (info.max - info.min)
+  await page.mouse.click(info.x + info.w / 2, info.y + Math.max(1, Math.min(info.h - 1, info.h * frac)))
+  const lire = () => page.evaluate((s) => +document.querySelector(s).value, sel)
+  const eps = info.step / 2
+  let cur = await lire()
+  if (Math.abs(cur - v) <= eps) return cur
+  // Sens des flèches, mesuré une fois sur le curseur lui-même.
+  const avant = cur
+  await page.keyboard.press('ArrowUp')
+  const apres = await lire()
+  const hausse = apres > avant ? 'ArrowUp' : 'ArrowDown'
+  const baisse = hausse === 'ArrowUp' ? 'ArrowDown' : 'ArrowUp'
+  cur = apres
+  for (let g = 0; g < 400 && Math.abs(cur - v) > eps; g++) {
+    await page.keyboard.press(cur < v ? hausse : baisse)
+    const n = await lire()
+    if (n === cur) break // butée : inutile d'insister
+    cur = n
+  }
+  return cur
+}
+
+/** Taille de brosse, en px de dessin. Le curseur porte les bornes de la brosse
+ * ACTIVE (`BRUSHES[kind]`) : régler 40 px sous le Stylo (max 12) rendra 12, et
+ * c'est à l'appelant de le voir dans la valeur rendue. */
+export const reglerTaille = (page, px) => reglerCurseur(page, '#curseur-taille', px)
+
+/** Opacité de la brosse, dans [0,05 ; 1] (`OPACITE_DEF`). */
+export const reglerOpacite = (page, v) => reglerCurseur(page, '#curseur-opacite', v)
+
+/* ───────────────────────── verrou d'épaisseur ───────────────────────── */
+
+/**
+ * THICKNESS LOCK par son bouton (`#btn-epaisseur`), en s'appuyant sur son
+ * `aria-pressed` — l'indicateur que l'utilisateur voit EST l'état lu.
+ *
+ * ⚠️ Le verrou est cuit dans le trait AU MOMENT OÙ IL EST POSÉ
+ * (`StrokeRec.thicknessLocked`, main.ts ~11283) : le basculer après coup ne
+ * change RIEN aux traits déjà là. Un banc qui veut un trait verrouillé doit
+ * appeler ceci AVANT de dessiner.
+ */
+export async function verrouEpaisseur(page, actif) {
+  const etatDu = () => page.evaluate(() => document.getElementById('btn-epaisseur').getAttribute('aria-pressed') === 'true')
+  if ((await etatDu()) !== actif) {
+    await page.click('#btn-epaisseur')
+    await page.waitForTimeout(80)
+  }
+  await frame(page, 1)
+  return etatDu()
+}
+
+/* ───────────────────────── lecture d'état ───────────────────────── */
+
+/**
+ * L'ÉTAT COURANT, en un objet court et lisible.
+ *
+ * `outil` vient du DOM (la classe que le bouton porte), `outilModele` de
+ * `tools.tool` : les deux sont rendus pour qu'un écart entre ce que l'interface
+ * MONTRE et ce que le modèle CROIT soit visible au lieu d'être arbitré en
+ * silence. Même règle pour le mode de sélection.
+ */
+export async function etat(page) {
+  return page.evaluate(() => {
+    const cls = (id, c) => {
+      const el = document.getElementById(id)
+      return el !== null && el.classList.contains(c)
+    }
+    let outil = null
+    if (cls('btn-gomme', 'actif')) outil = 'gomme'
+    else if (cls('btn-selection', 'ouvert')) outil = 'selection'
+    else if (cls('btn-ciseaux', 'actif')) outil = 'ciseaux'
+    else if (cls('btn-cutter', 'actif')) outil = 'cutter'
+    else if (cls('btn-brosse', 'actif')) outil = 'brosse'
+    let modeDom = null
+    for (const b of document.querySelectorAll('#sel-modes button[id^="btn-sel-mode-"]')) {
+      if (b.classList.contains('actif')) modeDom = b.id.replace('btn-sel-mode-', '')
+    }
+    const st = window.__encre.state()
+    const att = window.__encre.decoupeEnAttente()
+    return {
+      outil,
+      outilModele: window.__encre.tools.tool,
+      mode: modeDom,
+      modeModele: window.__encre.tools.selMode,
+      taille: +document.getElementById('curseur-taille').value,
+      opacite: +document.getElementById('curseur-opacite').value,
+      verrou: document.getElementById('btn-epaisseur').getAttribute('aria-pressed') === 'true',
+      // VÉRITÉ DOCUMENT (leçon n°48) : `strokes[]` moins les effacés, jamais un
+      // compte de meshes ou de chunks.
+      traits: window.__encre.strokes.filter((s) => !s.deleted).length,
+      selection: st.selection,
+      enAttente: st.decoupesEnAttente,
+      transverses: att.filter((d) => d.transverse).length,
+      chemin: st.cheminOuvert === null ? null : st.cheminOuvert.sommets,
+    }
+  })
+}
+
+/* ───────────────────────── gardes de geste ───────────────────────── */
+
+/**
+ * LE GESTE VA-T-IL BIEN SUR LE CANVAS ? — garde de prémisse pour tout tracé.
+ *
+ * Les popovers, la barre haute, la sidebar et la barre de sélection sont des
+ * éléments DOM posés PAR-DESSUS le canvas : un geste qui les traverse ne va pas
+ * au dessin, et le banc mesurerait alors l'absence d'un trait qu'il croit avoir
+ * tracé. On interroge donc `elementFromPoint` sur les points du geste.
+ *
+ * Rend `null` si tout est libre, sinon la description du premier obstacle.
+ */
+export async function obstacle(page, pts) {
+  // Douze points RÉPARTIS, pas trois : une barre d'actions qui n'apparaît qu'au
+  // milieu d'un lasso (elle naît avec la sélection) se logeait exactement entre
+  // le point du milieu et celui de la fin.
+  const k = Math.min(pts.length, 12)
+  const echantillon = []
+  for (let i = 0; i < k; i++) echantillon.push(pts[Math.round((i * (pts.length - 1)) / Math.max(1, k - 1))])
+  return page.evaluate((liste) => {
+    for (const [x, y] of liste) {
+      const el = document.elementFromPoint(x, y)
+      if (el === null) return `(${x}, ${y}) : hors fenêtre`
+      if (el.tagName !== 'CANVAS') {
+        return `(${x}, ${y}) : ${el.tagName}${el.id ? '#' + el.id : ''} couvre le canvas`
+      }
+    }
+    return null
+  }, echantillon.map(([x, y]) => [Math.round(x), Math.round(y)]))
+}
+
+/** Le polygone d'un lasso, échantillonné arête par arête — un vrai tracé, pas
+ * quatre sommets téléportés. Le dernier point revient sur le premier : le lasso
+ * se referme comme sous la main. */
+export function contour(sommets, parArete = 12) {
+  const out = []
+  for (let i = 0; i + 1 < sommets.length; i++) {
+    const [x0, y0] = sommets[i]
+    const [x1, y1] = sommets[i + 1]
+    for (let k = i === 0 ? 0 : 1; k <= parArete; k++) {
+      const u = k / parArete
+      out.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 0.5])
+    }
+  }
+  return out
+}

@@ -9,3 +9,6 @@ docs/procreate-handbook/photos/
 
 # Binaire d'app tiers (IPA chiffré FairPlay) — étude locale, JAMAIS versionné
 docs/native/
+
+# Captures des bancs : produites SEULEMENT quand un cas tombe, jamais versionnées
+bancs/sorties/

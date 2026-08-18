@@ -300,3 +300,422 @@ sur lequel la 3F.1 avait été revertée en juillet (leçon n°56).
 « **Bibliothèque** → Brosse → Réinitialiser ». Le mot **n'existe nulle part
 dans `src/`** : c'est le popover de la barre latérale (`tools.ts:1275`). Reda l'a
 cherché pour rien. Corrigé le 2026-08-02.
+
+## NOUVEAUX CONSTATS DE REDA — 2026-08-18
+
+> Signalés en session, avec captures pour le n°18. À traiter DANS la loop.
+> Chacun porte sa piste au code : elle est une HYPOTHÈSE à prouver au banc,
+> jamais un diagnostic acquis (leçon n°95 — quatre bancs ont déjà validé un
+> aperçu faux).
+
+### 18. Le texte posé perd sa qualité — « la vectorisation est plus que médiocre »
+
+Deux captures : à l'édition, « ONELOVE » est net, les angles du E, du L et du V
+sont vifs. **Une fois posé (9 traits), les angles s'arrondissent et les
+segments droits ondulent.**
+
+**Ce n'est PAS l'aplatissement des courbes** : `TOL_DESSIN = 0,004 px de dessin`
+(`src/texte.ts:773`), calibré pour tenir au zoom ×100, sous l'échantillonnage
+MSAA. Vérifié au code.
+
+**Piste** : une lettre posée devient un `StrokeRec` ORDINAIRE (`traitsDuBloc`,
+`texte.ts:795`), donc elle traverse `smoothCenterline` (`src/tessellate.ts:213`)
+— le **lissage spline conçu pour un tracé à main levée**. Appliqué au contour
+d'un glyphe, il arrondit précisément ce qui doit rester vif. L'aperçu est net
+parce qu'il est dessiné depuis la fonte ; le posé est mou parce qu'il est passé
+par la moulinette du dessin.
+
+**Oracle du banc** (pas des pixels) : comparer les points POSÉS au contour de la
+fonte. Écart > tolérance = démontré, sans avoir à juger une capture.
+
+**Correctif probable** : un drapeau « géométrie exacte » par trait, qui
+court-circuite le lissage. ⚠️ À vérifier : que le LOD au zoom ne casse pas —
+la ligne centrale est figée à la pose, c'est tout l'objet de `TOL_DESSIN`.
+
+
+#### AUTOPSIE DU 2026-08-18 — confirmé, quantifié, et le correctif chiffré
+
+**La chaîne est vérifiée** : `traitsDuBloc()` (`texte.ts:795`) → `poserLeBloc()`
+(`texte.ts:1479`) → `hote.poser` (`main.ts:15045`) → `addStroke`. La brosse posée
+(`main.ts:15066-15071`) porte `streamline: 0` et `bakedRadius: true` — mais
+`bakedRadius` court-circuite **perfect-freehand SEULEMENT** (la passe 1). **La
+passe 2 est INCONDITIONNELLE** (`tessellate.ts:879`, aucun test sur le drapeau).
+
+Le commentaire de `hote.poser` dit « le streamline arrondirait les angles d'un M
+ou d'un W » : **la précaution a été prise contre le mauvais lisseur.**
+
+**QUANTIFICATION** — chaque sommet intérieur devient une Bézier quadratique dont
+le sommet n'est que le point de CONTRÔLE : il n'est **jamais sur la courbe**.
+Écart maximal = `0,5 · d · sin(θ/2)`, avec `d = min(l/2, dmax)` et
+`CORNER_CLAMP = 16` px (`tessellate.ts:112`) :
+
+| virage | écart de la ligne centrale |
+|---|---|
+| **90° (E, L), segments ≥ 32 px** | **5,66 px de dessin** |
+| 69° (θ = 1,2 rad) | 4,52 px |
+| **θ = 0,61 rad, segments ≥ 152 px** | **11,41 px ← le pire** |
+| θ = 0,6 rad, segments de 100 px | 7,39 px |
+
+À comparer à `TOL_DESSIN = 0,004` px : **le lissage est 1 400 à 2 850 fois moins
+fidèle que l'aplatissement de la fonte qu'il vient défaire.** Les deux symptômes
+de Reda sortent de cette table — les angles coupés (5,66 px sur un angle droit)
+**et** les droites qui ondulent (sous 0,6 rad `dmax` devient **infini**, donc un
+raccord doux entre deux longs segments dévie PLUS qu'un angle droit).
+
+**QUICKSHAPE NE COURT-CIRCUITE RIEN** (question tranchée). Ses formes repassent
+intégralement par `smoothCenterline`. Son mécanisme réel est la **DENSIFICATION**
+— 17 points sur une droite, 65 sur une ellipse, 16 par segment de polyligne :
+quand `l` est petit, l'écart s'effondre, et une droite reste droite parce que ses
+points sont **colinéaires**. Le lissage n'est pas contourné, il est rendu
+**inoffensif**. Réutilisable pour les glyphes ? Mécaniquement oui — mais c'est le
+**mauvais** correctif : gonfler chaque lettre pour compenser un lissage dont on
+ne veut pas.
+
+**CORRECTIF — quelques lignes, mais PAS une seule**, car il n'existe aujourd'hui
+aucun drapeau, aucune brosse spéciale, aucun chemin dédié :
+
+1. `tessellate.ts:14-100` — champ `exactCenterline?: boolean` dans `BrushOptions`.
+2. `tessellate.ts:879` (`tessellateStroke`) **ET** `tessellate.ts:846`
+   (`centerlineFor`) — **LES DEUX, OBLIGATOIREMENT**. Le fichier documente
+   lui-même (`:817-827`) que ces expressions vivent en double et que les
+   désynchroniser **désaligne le SVG exporté de l'écran EN SILENCE** (leçon
+   n°66). Le court-circuit est la branche `n <= 2` déjà écrite (`:214-222`) — à
+   **EXTRAIRE**, pas à dupliquer une troisième fois.
+3. `main.ts:15066-15071` — poser `exactCenterline: true` à côté de `bakedRadius`.
+
+Suit **automatiquement**, vérifié : `tessOptionsFor` propage par spread (le LOD),
+`persist.ts:60` range `brush` en entier (survit au rechargement), `bakedBrush`
+(`tessellate.ts:411`) le conserve (un morceau de texte **découpé** garde le
+drapeau).
+
+⚠️ **NE PAS conditionner le court-circuit à `bakedRadius`** : tous les morceaux
+DÉCOUPÉS le portent et sont aujourd'hui lissés exactement comme leur parent — les
+en dispenser ferait diverger un morceau coupé de l'original intact, **c'est la
+régression de la leçon n°56 rouverte**. Le drapeau doit être propre au texte.
+
+⚠️ **NE PAS toucher à `CORNER_CLAMP` ni à `dmax`** : la géométrie est recalculée
+AU RENDU depuis les points stockés — baisser la constante réécrirait
+l'apparence de **tout le document existant**, rétroactivement, y compris les
+traits à main levée déjà validés au gate.
+
+**Site jumeau à énoncer** : `BROSSE_HORS_SIGNATURE` (`main.ts:7559`) est dérivée
+de la structure (leçon n°79), donc le champ neuf entre **automatiquement** dans
+`brosseSignature`. Souhaitable — un contour de glyphe *est* une autre brosse —
+mais c'est un changement du regroupement « même brosse » à **annoncer**, pas à
+découvrir.
+
+**ZOOM/LOD : rien ne casse, et c'est vérifiable.** Les ancres du lissage ne
+dépendent pas de `quality` (seul `steps` en dépend) ; le court-circuit donne
+`m = n` et n'affecte pas le LOD des disques (`segmentsFor`). La ligne centrale
+était **déjà figée à la pose** : on ne change pas ce contrat, on l'honore mieux.
+
+**BANC — l'oracle existe déjà** : `centerlineFor(rec.points, tessOptionsFor(rec))`
+rend LA ligne centrale de l'écran. Distance max entre ses points et la polyligne
+source de `traitsDuBloc()`. **Aujourd'hui ≥ 5 px sur le L et le E ; après
+correctif 0 EXACTEMENT** — le court-circuit est une recopie, l'égalité est au
+BIT, pas « sous tolérance ». Un oracle sans epsilon ne se truque pas.
+**Contre-preuve** : sur un trait à main levée du même document, l'empreinte doit
+rester **bit-identique** — sans elle, un banc vert prouverait seulement qu'on a
+désactivé le lissage partout. **Garde de prémisse** : asserter
+`rec.brush.exactCenterline === true` sur les 9 traits d'abord, sinon on mesure 0
+sur un chemin jamais emprunté (le défaut exact de la leçon n°95).
+
+### 19. Le trait qui SORT DU CADRE fait des escaliers et perd sa pression
+
+Mots de Reda : « avec le stylet, si le trait sort du cadre il perd toute logique
+et pression — au lieu d'être ondulé comme le trait fait sur ma tablette, il fait
+des escaliers et perd sa pression ». Testé à la Wacom.
+
+> ⚠️ **CAUSE RACINE TRANCHÉE (autopsie du 2026-08-18) — ce n'est AUCUNE des deux
+> pistes de première lecture. C'est QUICKSHAPE QUI SE DÉCLENCHE TOUT SEUL.**
+
+**Le mécanisme, vérifié ligne à ligne** : le déclencheur QuickShape vit dans le
+ticker rAF (`main.ts:13135`), donc il tourne **même quand plus aucun événement
+n'arrive** :
+
+```ts
+if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550)
+```
+
+Or `lastInputT` n'est rafraîchi qu'en **un seul endroit** (`main.ts:11220-11224`)
+et **seulement au-delà d'un seuil de 3 px**. Il est donc périmé dans **DEUX**
+situations que le code ne sait pas distinguer :
+
+1. la pointe est **tenue immobile** — QuickShape voulu ;
+2. les `pointermove` **ont cessé d'arriver** — le stylet est sorti.
+
+Le projet documente déjà lui-même que ce trou existe pour de bon
+(`main.ts:11815-11820` : « `setPointerCapture` peut échouer, stylet sorti de
+proximité, et le relâché arrive alors hors du canvas, sans `pointerup` ni
+`pointercancel` »).
+
+**Ce que QuickShape fabrique alors**, sur un tracé ondulé qui n'est ni droit ni
+fermé ni un arc (`quickshape.ts:372-381`) — et les DEUX symptômes de Reda en
+sortent, chacun par son mécanisme :
+
+| symptôme | mécanisme |
+|---|---|
+| **les escaliers** | `sommets` = Douglas-Peucker à `tol = max(6, diag×0,045)` → 2 à 8 segments rigoureusement droits |
+| **la pression perdue** | `press = meanPressure(points)` — **une seule constante**, recopiée dans tous les points par `polyPoints` |
+| **« il perd toute logique »** | `quickShaped` est verrouillé : tout `pointermove` suivant part dans la branche d'ÉDITION DE FORME (`main.ts:11119-11190`) |
+
+Et les angles restent **vifs** parce que `polyPoints` densifie à 16 points par
+segment : `smoothCenterline` (`d = min(l/2, dmax)`) ne peut plus les arrondir.
+C'est pour ça que ça ressemble à un escalier et non à une courbe grossière.
+
+Le trait finalisé (`main.ts:11482`) est construit depuis `livePoints`,
+c'est-à-dire depuis la forme cristallisée : **le document garde les escaliers.**
+
+**Aggravant, et c'est la règle UX de Reda prise en défaut** : `quickShaped`
+n'est ni dans `debug.frame` (`main.ts:13306`) ni dans `__encre`
+(`main.ts:16150`). Une cristallisation est **totalement muette** — indiscernable
+d'un moteur cassé. Même motif que « le cutter ne marche pas ».
+
+**CORRECTIF — deux lignes, pas un chantier.** La condition doit exiger la preuve
+d'une pointe **PRÉSENTE**, pas l'absence d'événements : un `lastMoveT` rafraîchi
+à **CHAQUE** `pointermove` (donc **avant** le seuil de 3 px, vers
+`main.ts:11216`), et exiger en plus `now - lastMoveT < ~100 ms`. Immobile = des
+moves arrivent avec un petit déplacement ; disparu = plus de move du tout. Le
+seuil de 3 px reste ce qu'il est : il mesure l'immobilité, pas la présence.
++ exposer `quickShaped` dans `debug.frame` et `__encre` (sans ça le correctif
+est invérifiable et la prochaine occurrence sera de nouveau muette).
+
+⚠️ **Ne PAS se contenter d'allonger les 550 ms** (le trou peut durer plusieurs
+secondes) ni de désactiver QuickShape (fonctionnalité validée).
+
+**Banc — l'oracle est la donnée rangée, jamais l'écran** : geste sinusoïdal à
+pression variable **explicite**, puis **600 ms sans aucun événement** en laissant
+tourner le rAF, puis relâché. Sur `strokes[last].points` : changements de
+direction **≤ 8**, et 3ᵉ canal **constant AU BIT**. **Contre-preuve** : le même
+geste SANS la pause doit rendre ≥ 50 changements de direction ET un 3ᵉ canal
+variable.
+
+#### Le `|| 0.5` : défaut latent RÉEL, mais ce n'est PAS ce que Reda a vu
+
+La piste `ev.pressure || 0.5` est confirmée comme **code**, infirmée comme
+**cause** : son effet exigerait que le stylet livre `pressure === 0` *pendant que
+des événements arrivent encore*. Le mécanisme QuickShape explique le symptôme en
+entier sans rien supposer du navigateur.
+
+Elle reste à corriger, et **par la STRUCTURE** (leçon n°94) — `grep -rn "\.pressure" src/`
+rend **7 sites, dont 5 portent le défaut** :
+
+| site | à traiter |
+|---|---|
+| `main.ts:10893` (posé), `:11204` (coalescés), `:11209` (repli) | **oui** |
+| `brushstudio.ts:672` — chemin séparé, même défaut | **oui** |
+| `ajust.ts:3007` — rayon du masque d'entrée | **oui** |
+| `debug.ts:93` — lecture brute | non, c'est l'instrument |
+| `tessellate.ts:748` — en aval | non |
+
+Les cinq doivent passer par **UN SEUL** helper `pressionDe(e)`, sinon la liste
+sera refaite de mémoire au prochain ajout.
+
+**LE PIÈGE À NE PAS RATER** : le discriminant est `pointerType`, **jamais la
+valeur**. Par spec, souris et tactile rendent **exactement 0,5** en état de
+boutons actifs — donc `|| 0.5` est déjà un **no-op** pour eux pendant le dessin.
+Règle propre : `pointerType === 'pen'` → prendre `e.pressure` tel quel, et si
+elle vaut 0 alors que `e.buttons !== 0`, **tenir la dernière pression valide du
+trait** (continuité) plutôt qu'injecter une constante ; sinon → défaut 0,5.
+Le helper doit **garder** la neutralisation NaN (`pressure.ts:546`).
+
+⚠️ **PIÈGE DE BANC, à traiter AVANT le correctif** : un `PointerEvent` synthétique
+construit sans `pressure` vaut **0**. Tous les bancs à événements synthétiques
+reposent donc aujourd'hui, en silence, sur le `|| 0.5`. Retirer le défaut sans
+forcer `pressure` explicitement dans les bancs **les change tous**, et aucun
+typecheck ne le verra.
+
+**Bonus dans le même diff** : le commentaire `ajust.ts:3005-3006` affirme
+« souris et tactile rendent 0 ». C'est **faux** (la spec impose 0,5). Un
+commentaire faux fabrique la prochaine erreur.
+
+### 20. « La zone de dessin est très large » — TRANCHÉ : ce n'est PAS un défaut
+
+Question de Reda. **Verdict de l'autopsie du 2026-08-18 : c'est bien le cadre du
+bloc de texte, mais c'est un CADRE DE COLONNE, et son rôle est légitime.**
+
+**Ce qui est confirmé au code.** Le cadre bleu n'est pas calculé sur le texte du
+tout — `texte.ts:988` : `const largeurD = c.bl * c.zoomBase`, où `bl` et
+`zoomBase` sont posés **une fois pour toutes à l'ouverture** (`texte.ts:1441-1449`,
+`const largeurEcran = 460`). Donc `largeurD = 460 px de dessin, CONSTANTE` :
+« O », « ONELOVE » ou trois paragraphes donnent **le même cadre**. Seule la
+hauteur suit le contenu.
+
+**Et c'est son rôle** : `c.bl * c.zoomBase` est exactement le paramètre `largeur`
+passé à `composer()`, qui pilote le **retour à la ligne** (`texte.ts:680`),
+l'**alignement** (`:730-735`) et la **justification** (`:728`). Il porte deux
+poignées de redimensionnement (`:1003-1009`) dont le commentaire dit : « ils
+changent la FORME de la boîte, donc le retour à la ligne — jamais la taille du
+texte ». C'est un cadre de texte au sens InDesign/Procreate.
+
+**Le chiffre colle** : `etat.taille = 64` par défaut ; « ONELOVE » ≈ 7 × 64 ×
+~0,67 ≈ **~300 px** d'encre → écart ≈ **150-170 px**, exactement ce que Reda a
+relevé.
+
+**Ma piste « advance width vs bbox d'encre » est INFIRMÉE** — de deux ordres de
+grandeur : `mise.lignes[].largeur` (`texte.ts:750`) EST déjà l'avance
+typographique, espaces de fin retirés, et l'écart entre l'avance du dernier « E »
+et son encre vaut quelques px, pas 150.
+
+**La lecture « surface de dessin » est INFIRMÉE nettement** : `resizeTo: window`
+(`main.ts:438`) + `#app { position: fixed; inset: 0 }` + `body { margin: 0 }`. Le
+canvas fait **exactement** la fenêtre. Aucune zone morte.
+
+**Discriminant vérifié sur les captures de Reda** : le cadre à poignées rondes
+apparaît sur la capture d'ÉDITION (panneau Texte ouvert) ; après la pose
+(« Texte posé — 9 traits ») il n'y a plus de cadre. C'est donc bien le cadre de
+composition, pas la bbox de sélection (`selectionBBoxWorld`, `main.ts:8589`, qui
+est serrée).
+
+**Ce qu'il ne faut PAS faire** : poser `largeurD = max(lignes[].largeur)`
+supprimerait la colonne — plus de retour à la ligne réglable, plus de
+justification (`:728` diviserait par zéro), poignées sans objet, alignement
+centré/droite devenu l'identité. **Ce serait retirer une fonctionnalité pour
+répondre à une question.**
+
+**Ce qui manque vraiment est un INDICATEUR** (règle UX de Reda : rien ne dit que
+ce rectangle est une largeur de retour à la ligne réglable). Trois pistes, par
+ordre de rapport :
+1. **un second repère fin et atténué à `max(lignesPos[].largeur)`** dans le même
+   `dessinerTexte` — « voici la colonne, voici l'encre », ~6 lignes, aucun
+   changement de comportement ;
+2. **un « ajuster à l'encre »** (double-clic sur une poignée) qui pose
+   `bl = max(lignesPos[].largeur) / zoomBase` — explicite et réversible ;
+3. **ne pas figer 460 px** : dimensionner la colonne d'ouverture sur la vue. À
+   arbitrer — le chiffre n'est justifié par aucun commentaire.
+
+**Banc — l'instrument existe déjà, aucune capture** : `__encre.texte().composition`
+expose `bl`, `zoomBase`, `lignesPos: [{x0, largeur, y}]`. Mesure :
+`écart = bl × zoomBase − max(lignesPos[].largeur)` ≈ 150-170 px, et **strictement
+inchangé** entre « O » et « ONELOVE » — c'est cette **invariance** qui prouve que
+le cadre ne suit pas le texte, là où une mesure unique ne prouverait rien.
+**Contre-preuve** : tirer une poignée → `bl` change, `lignesPos[].largeur` non.
+**Discriminant de la lecture 2** : `app.canvas.width / resolution` contre
+`window.innerWidth`, égalité exacte.
+
+## AUDIT QUICKSHAPE — 2026-08-18
+
+> Ouvert par le constat n°19 : le déclencheur confond « pointe immobile » et
+> « pointeur disparu ». L'audit élargit la question — **quels autres états
+> arment QuickShape à tort, ou le laissent sans sortie ?**
+>
+> ⚠️ **Deux constats de l'audit ont été VÉRIFIÉS et l'un est à moitié faux.**
+> Ce qui suit porte la correction. Un rapport d'agent n'est pas une mesure.
+
+### D1 — Le seuil de 3 px cristallise un trait qui n'a jamais cessé de bouger
+
+`main.ts:11216-11224` : `holdX/holdY` **et** `lastInputT` ne sont rafraîchis
+qu'au franchissement de 3 px écran. Une pointe qui avance à moins de
+**3 px / 550 ms ≈ 5,5 px/s à l'écran** ne rafraîchit **jamais** l'horloge — et
+`main.ts:13135` déclenche sur un geste en pleine course.
+
+**Le régime à risque est le DÉZOOM, pas le zoom** : le seuil est en px ÉCRAN
+(`e.clientX`), il ne se convertit jamais en px de dessin. À fort zoom la même
+course document donne plus de px écran, donc le seuil est franchi plus
+facilement. C'est en vue large qu'un grand geste document vaut peu de px écran.
+
+C'est **le même mécanisme que le n°19** — `lastInputT` ne sait pas ce qu'elle
+mesure — par l'autre bout : là par disparition du pointeur, ici par lenteur de
+la main. **Même diff.**
+
+**Banc** : 12 `pointermove` d'1 px espacés de 250 ms (4 px/s), 3 s, sans
+interruption → `__encre.quickShapeVu() !== null` alors que la pointe n'a jamais
+été immobile. **Contre-preuve** : les mêmes 12 moves à 4 px d'écart → `null`.
+Seule la vitesse change : le banc isole bien le seuil.
+
+### D2 — `quickShaped` et `shapeState` survivent à leur geste (leçon n°49)
+
+VÉRIFIÉ : remis à zéro **au seul `pointerdown`** (`main.ts:10919-10920`). **Ni**
+`endStroke` **ni** `cancelStroke` **ni** `abortGestures` ne les touchent — alors
+que ces trois fonctions remettent explicitement `liveIsErase`, `eraseScope`,
+`liveDirty`, `cumulPressionActif`, `assistArme`, **en citant la leçon n°49 trois
+lignes plus haut** (`main.ts:11584-11587`). Deux drapeaux de geste échappent à
+une doctrine écrite juste au-dessus d'eux.
+
+**Conséquence mesurable** : `__encre.quickShapeVu()` rend la forme du geste
+**PRÉCÉDENT** entre deux traits. La sonde ment (leçon n°46).
+
+**Banc** : trait A cristallisé en ellipse → relâché → `quickShapeVu()` doit
+rendre `null`, rend `'ellipse'`. Une ligne d'assertion.
+
+### D3 — La sonde ne distingue pas « rien cristallisé » de « verrouillé sans forme »
+
+`main.ts:13136` pose `quickShaped = true` **avant** l'appel ; `shapeState` n'est
+écrit que si une forme sort. Or `quickShape()` rend `null` sur tout gribouillis
+non classifiable — **le cas le plus fréquent**. Le geste est alors **verrouillé
+pour de bon** (plus de prédiction `main.ts:13195`, plus de Ruler Snap au lâcher
+`main.ts:11469`, jamais de seconde tentative), mais `quickShapeVu()` rend `null`
+— indiscernable de « rien ne s'est passé ».
+
+`quickShapeVu()` existe donc bien (`main.ts:17093`) ; **c'est `quickShaped`, le
+drapeau qui VERROUILLE, qui n'est exposé nulle part** — ni `__encre`, ni
+`debug.frame`.
+
+### D4 — Aucune sortie AU CLAVIER (⚠️ la prémisse de l'audit était fausse)
+
+**CE QUI EST FAUX dans le rapport** : « `cancelStroke()` n'a aucun appelant,
+c'est du code mort ». **Il en a un** — `src/nav.ts:630`, via
+`hooks.cancelStroke()` câblé en `main.ts:3550`. Le grep de l'agent ne portait que
+sur `main.ts` et a manqué l'indirection par les hooks.
+
+**CE QUI RESTE VRAI, et c'est ce qui compte pour Reda** : cet appelant est
+`nav.ts:630`, dans une branche **`e.pointerType === 'touch'`, à DEUX DOIGTS**.
+Il n'existe donc **aucune sortie au stylet ni à la souris**.
+
+Et la chaîne d'Échap (`main.ts:16060-16090`) traite `lassoActive` et `cutActive`
+mais **n'a aucune branche `drawing`** — alors que son propre commentaire
+revendique « UN TRACÉ EN COURS S'ANNULE ICI (T5) ». C'est vrai du tracé de
+**lasso** seulement. **Un commentaire qui fait croire à une sortie qui n'existe
+pas pour la brosse.**
+
+**Conséquence pour Reda, à la Wacom** : une cristallisation non voulue ne
+s'annule que par ⌘Z **après** avoir relâché — et ⌘Z est verrouillé pendant le
+geste (`main.ts:3496`). Il doit terminer un trait qu'il sait faux, puis le
+défaire.
+
+**Correctif** : câbler `cancelStroke()` dans la chaîne d'Échap. La fonction
+existe et marche déjà ; elle est simplement inatteignable au clavier.
+
+**Et il n'y a aucun interrupteur** : rien dans `prefs.ts` ni `tools.ts`.
+QuickShape est armé en permanence, sans réglage.
+
+### D5 — La GOMME est cristallisable — À ARBITRER PAR REDA
+
+La condition `main.ts:13135` ne teste **ni** `liveIsErase` **ni** l'outil
+courant. Une bande de gomme — invisible par construction — peut devenir une
+ellipse parfaite ou une polyligne. Chez Procreate QuickShape s'applique bien à la
+gomme, donc ce n'est pas forcément un défaut ; mais c'est la conjonction la plus
+dangereuse avec le n°19 : **un effacement redressé en droite ne se voit sur
+rien.**
+
+### D6 — HYPOTHÈSE NON TRANCHÉE : un blocage du fil principal > 550 ms
+
+Cuisson de chunk, composite, flush de persistance, GC. Non tranchable au code :
+dépend de l'ordre navigateur entre les `pointermove` mis en file et le callback
+rAF de la frame de reprise. Banc possible (bloquer le fil 700 ms en plein geste
+synthétique), **compté comme hypothèse, pas comme défaut**.
+
+### D7 — ÉLIMINÉ, listé pour que personne ne le re-cherche
+
+`livePoints.length > 7` porte bien sur du réel : `main.ts:13135` s'exécute
+**avant** l'ajout du suffixe de prédiction (`:13195`) et son retrait (`:13216`).
+Redimensionnement, rechargement, undo : RAS côté QuickShape — `shapeState`
+n'entre ni dans l'History ni dans la persistance, et ⌘Z est verrouillé pendant le
+geste. La seule fuite est D2, **entre** deux gestes.
+
+### D8 — Les deux chiffres qui pilotent tout ne sont documentés nulle part
+
+550 ms et 3 px : **aucune** justification écrite, aucune mesure, aucune source —
+ni le handbook, ni `docs/recherche-procreate.md`. Deux constantes qui règlent un
+comportement **destructif** (elles remplacent le tracé de l'utilisateur) sans une
+ligne pour dire d'où elles viennent. C'est ce qui a rendu **D1 invisible pendant
+toute la vague 8**. Le correctif de D1 pose le chiffre **et** sa raison.
+
+### Ordre retenu
+
+1. **D2 + D4** — des une-lignes dans des fonctions qui existent déjà. Aucun
+   arbitrage : elles réparent des doctrines que le projet a lui-même écrites.
+2. **D1 + constat n°19** — même diff, même mécanisme.
+3. **D3 + D8** — l'instrumentation, sans quoi rien de ce qui précède n'est
+   vérifiable.
+4. **D5** — attend un mot de Reda.

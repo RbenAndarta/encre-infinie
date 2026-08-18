@@ -1,0 +1,202 @@
+/**
+ * HARNAIS DE BANC — pilote le VRAI Chrome sur le serveur de dev.
+ *
+ * Il vit DANS LE DÉPÔT (point 11A-4) : le scratchpad de session meurt à chaque
+ * `/clear`, et un harnais qu'on reconstruit à chaque fois est un harnais qu'on
+ * ne durcit jamais. Ce qui est écrit ici est acquis.
+ *
+ * DEUX RÈGLES DE FOND, tirées des leçons du projet :
+ *
+ * 1. **Un banc rend UNE LIGNE par cas** (`nom | attendu | mesuré | OK/KO`).
+ *    Aucune capture ne remonte tant qu'un cas ne tombe pas. C'est ce qui rend
+ *    une campagne de plusieurs centaines de cas lisible — et abordable.
+ *
+ * 2. **Un banc vert sans CONTRE-PREUVE ne compte pas** (leçon n°95 : quatre
+ *    bancs successifs ont validé un aperçu assombri de 40 %). Tout banc doit
+ *    exercer au moins un cas qu'il DOIT faire tomber. `bilan()` refuse de
+ *    conclure « vert » si aucune contre-preuve n'a été jouée.
+ *
+ * Les gestes passent par CDP (`Input.dispatchMouseEvent`), pas par des
+ * `PointerEvent` fabriqués en page : les événements sont alors DE CONFIANCE,
+ * `setPointerCapture` fonctionne, et `pointerType`/`force` sont réellement
+ * portés jusqu'au code de dessin. Un événement synthétique en page échouerait
+ * sur la capture de pointeur et ne prouverait rien du chemin réel.
+ */
+
+import { chromium } from 'playwright-core'
+
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
+
+/* ───────────────────────────── ouverture ───────────────────────────── */
+
+/**
+ * Ouvre l'app et rend `{ page, cdp, fermer }`.
+ *
+ * @param {object} [o]
+ * @param {string} [o.query]  suffixe d'URL, ex. `'?seed=1'`
+ * @param {number} [o.w]      largeur de la fenêtre
+ * @param {number} [o.h]      hauteur
+ */
+export async function ouvrir({ query = '', w = 1280, h = 800 } = {}) {
+  const navigateur = await chromium.launch({ executablePath: CHROME, headless: true })
+  const contexte = await navigateur.newContext({ viewport: { width: w, height: h } })
+  const page = await contexte.newPage()
+
+  const erreurs = []
+  page.on('pageerror', (e) => erreurs.push(String(e)))
+
+  await page.goto(BASE + query, { waitUntil: 'load' })
+  // L'app n'est prête que quand sa fenêtre de banc existe : attendre le `load`
+  // du document prouverait seulement que Vite a servi le HTML.
+  await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
+    null, { timeout: 20000 })
+  // Une frame rendue, sinon les premières mesures portent sur une scène vide.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+  const cdp = await contexte.newCDPSession(page)
+
+  return {
+    page,
+    cdp,
+    erreurs,
+    async fermer() { await navigateur.close() },
+  }
+}
+
+/* ───────────────────────────── gestes ───────────────────────────── */
+
+/**
+ * Un geste de pointeur complet, DE CONFIANCE.
+ *
+ * @param {object} cdp
+ * @param {Array<[number, number] | [number, number, number]>} pts
+ *        `[x, y]` ou `[x, y, pression]` en px de VIEWPORT.
+ * @param {object} [o]
+ * @param {'pen'|'mouse'} [o.type]     pointerType réellement porté par l'événement
+ * @param {number} [o.pression]        pression par défaut si le point ne la porte pas
+ * @param {boolean} [o.sansRelache]    ne pas relâcher (geste laissé EN COURS)
+ * @param {object} [o.modif]           `{ alt, shift, meta, ctrl }`
+ */
+export async function geste(cdp, pts, o = {}) {
+  const { type = 'pen', pression = 0.5, sansRelache = false, modif = {} } = o
+  let m = 0
+  if (modif.alt) m |= 1
+  if (modif.ctrl) m |= 2
+  if (modif.meta) m |= 4
+  if (modif.shift) m |= 8
+
+  const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: m }
+  const p = (pt) => (pt.length > 2 ? pt[2] : pression)
+
+  await cdp.send('Input.dispatchMouseEvent',
+    { ...commun, type: 'mousePressed', x: pts[0][0], y: pts[0][1], force: p(pts[0]) })
+  for (let i = 1; i < pts.length; i++) {
+    await cdp.send('Input.dispatchMouseEvent',
+      { ...commun, type: 'mouseMoved', x: pts[i][0], y: pts[i][1], force: p(pts[i]) })
+  }
+  if (!sansRelache) {
+    const d = pts[pts.length - 1]
+    await cdp.send('Input.dispatchMouseEvent',
+      { ...commun, type: 'mouseReleased', buttons: 0, x: d[0], y: d[1], force: 0 })
+  }
+}
+
+/** Relâche un geste laissé en cours par `geste(..., {sansRelache:true})`. */
+export async function relacher(cdp, x, y, type = 'pen') {
+  await cdp.send('Input.dispatchMouseEvent',
+    { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, pointerType: type, force: 0 })
+}
+
+/** Une frame rendue, pour que ce qui vient d'être posé soit observable. */
+export async function frame(page, n = 2) {
+  await page.evaluate((k) => new Promise((r) => {
+    let i = 0
+    const t = () => (++i >= k ? r() : requestAnimationFrame(t))
+    requestAnimationFrame(t)
+  }), n)
+}
+
+/** Segment droit échantillonné — un vrai geste, pas deux points téléportés. */
+export function segment(x0, y0, x1, y1, n = 24, pression = 0.5) {
+  const out = []
+  for (let i = 0; i <= n; i++) {
+    const u = i / n
+    out.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, pression])
+  }
+  return out
+}
+
+/* ───────────────────────────── le journal ───────────────────────────── */
+
+/**
+ * Le journal d'un banc : une ligne par cas, et rien d'autre.
+ *
+ * `contrePreuve: true` marque un cas qui DOIT tomber. Il est compté à part, et
+ * son échec est un SUCCÈS du banc — c'est lui qui prouve que l'instrument sait
+ * encore dire non.
+ */
+export function journal(titre) {
+  const lignes = []
+  let ok = 0, ko = 0, cp = 0, cpRatee = 0
+
+  const fmt = (v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))
+
+  return {
+    /**
+     * @param {string} nom
+     * @param {*} attendu      description courte de ce qui est attendu
+     * @param {*} mesure       ce qui a été mesuré
+     * @param {boolean} verdict `true` si le cas passe
+     * @param {object} [o]     `{ contrePreuve: true }`
+     */
+    cas(nom, attendu, mesure, verdict, o = {}) {
+      if (o.contrePreuve) {
+        cp++
+        // Une contre-preuve passe quand elle ÉCHOUE : le cas est saboté.
+        const bon = verdict === false
+        if (!bon) cpRatee++
+        lignes.push(`  ⊘ ${nom} | doit tomber : ${fmt(attendu)} | ${fmt(mesure)} | ${bon ? 'TOMBE (bon)' : 'PASSE — BANC COMPLAISANT'}`)
+        return bon
+      }
+      verdict ? ok++ : ko++
+      lignes.push(`  ${verdict ? '·' : '✗'} ${nom} | ${fmt(attendu)} | ${fmt(mesure)} | ${verdict ? 'OK' : 'KO'}`)
+      return verdict
+    },
+
+    note(txt) { lignes.push(`  … ${txt}`) },
+
+    /** Rend le rapport complet et le code de sortie. */
+    bilan() {
+      const sansCP = cp === 0
+      const vert = ko === 0 && cpRatee === 0 && !sansCP
+      const tete = `\n══ ${titre} ══`
+      const pied = [
+        `  ── ${ok} OK · ${ko} KO · ${cp} contre-preuve(s), ${cpRatee} ratée(s)`,
+        sansCP
+          ? `  ⚠ AUCUNE CONTRE-PREUVE — ce banc ne prouve rien (leçon n°95)`
+          : cpRatee > 0
+            ? `  ⚠ BANC COMPLAISANT : ${cpRatee} sabotage(s) non détecté(s)`
+            : ko > 0 ? `  ✗ ${ko} cas en échec` : `  ✓ vert, contre-preuves jouées`,
+      ].join('\n')
+      return { texte: [tete, ...lignes, pied].join('\n'), vert, ok, ko, cp, cpRatee }
+    },
+  }
+}
+
+/** Joue un banc et sort avec le bon code — un banc rouge doit BLOQUER. */
+export async function jouer(titre, fn) {
+  const j = journal(titre)
+  let boom = null
+  try {
+    await fn(j)
+  } catch (e) {
+    boom = e
+    j.cas('exception', 'aucune', String(e && e.message ? e.message : e), false)
+  }
+  const b = j.bilan()
+  console.log(b.texte)
+  if (boom) console.error(boom)
+  process.exitCode = b.vert ? 0 : 1
+  return b
+}
