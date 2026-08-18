@@ -833,3 +833,57 @@ retombent au coût de HEAD.
 - **`appliquerBooleen` : mécanique correcte dans les TROIS modes** — aucun
   `RubanTransverse` ne peut atteindre `runsVersIntervalles`. C'est la SÉMANTIQUE
   annoncée qui est fausse (signalement 5).
+
+## À VÉRIFIER PAR REDA AU GATE — la prémisse matérielle du correctif n°19
+
+> Signalement S1 de la garde adverse. **30 secondes, sans changer une ligne** —
+> et c'est la seule chose qu'aucun banc ne peut prouver à sa place.
+
+Tout le correctif du constat n°19 repose sur une propriété du MATÉRIEL :
+**une pointe posée et tenue immobile continue d'émettre des `pointermove` de
+tremblement.** Vrai d'un stylet et d'un doigt (le numériseur échantillonne),
+faux d'une souris — d'où l'exemption `liveType === 'mouse'`.
+
+Le banc **ne peut pas falsifier cette prémisse** : son `maintenir()` FABRIQUE le
+tremblement (un déplacement d'1 px toutes les 15 ms via CDP). Le cas 4 « NEUTRE »
+prouve donc que le code réagit au tremblement, **pas que la Wacom de Reda en
+produit**.
+
+**Si la prémisse est fausse sur sa machine, le correctif TUE QuickShape au
+stylet** — une régression aussi visible que le bug corrigé, et parfaitement
+invisible aux deux bancs verts.
+
+**Le test** : touche `d` (overlay d'entrée), poser la pointe sur la tablette,
+tenir sans bouger. Attendu :
+- `events/s` reste **> 10** (le tremblement existe) ;
+- la ligne `quickshape` — ajoutée par ce diff même — passe à **VERROUILLÉ**
+  après ~550 ms.
+
+Si `events/s` tombe à 0 sur une pointe posée, il faut revoir la condition de
+présence pour le stylet (et l'exemption souris devient le chemin par défaut).
+
+## DETTE D'INSTRUMENT — `quickShapeVu()` devient muette après le relâché
+
+Signalement S3. `finQuickShape()` corrige D2 (la sonde qui rendait la forme du
+geste PRÉCÉDENT) en rendant `quickShapeVu()` aveugle hors geste. Les bancs actuels
+sont sains — ils lisent tous AVANT le relâché — mais `docs/corpus-bancs.md`
+désigne `quickShapeVu` comme oracle de **7 cas encore à écrire** (J19-J24, Q25),
+dont plusieurs se lisent naturellement APRÈS le lâcher.
+
+**Correctif proposé, hors chemin chaud** : garder `quickShapeVu()` = le geste EN
+COURS, et ajouter `dernierQuickShape()` = le dernier geste ACHEVÉ, remis à zéro
+au `pointerdown`. D2 reste satisfait (plus de fuite entre deux traits) sans
+perdre l'oracle post-hoc.
+
+## ARBITRAGE DE RESSENTI POUR REDA — les 550 ms du maintien QuickShape
+
+Requalification par la garde (S4), et elle a raison contre ma lecture : **D1
+n'est pas une dette, c'est la SPEC.** « Déplacement net < 3 px pendant 550 ms »
+est la définition même du geste QuickShape, et Procreate cristallise ainsi. Le
+cas réel que ça attrape n'est pas « une main à 5,5 px/s » — c'est **l'utilisateur
+qui marque une pause, pointe posée, pour repositionner son bras**, et c'est
+fréquent.
+
+Le seul chiffre discutable est donc `QS_MAINTIEN_MS = 550`, **non sourcé** (leçon
+n°99) et **court** — Procreate est ressenti autour d'1 s. À poser au dossier de
+gate avec `QS_IMMOBILE_PX = 3`, pas à trancher dans un diff mono-sujet.

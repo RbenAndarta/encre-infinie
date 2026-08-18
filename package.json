@@ -12,7 +12,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "banc:t3": "node bancs/banc-t3.mjs"
+    "banc:t3": "node bancs/banc-t3.mjs",
+    "banc:quickshape": "node bancs/banc-quickshape.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

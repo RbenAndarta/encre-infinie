@@ -3490,6 +3490,34 @@ function cancelStroke(): void {
   cacherRepliquesVives() // symétrie (8.1) : elles suivent le ruban, ici aussi
   liveDirty = false
   cumulPressionActif = false // T9, seconde sortie du trait (leçon n°49)
+  finQuickShape() // le verrou et la forme meurent avec le geste (leçon n°49)
+  // LE PORTEUR MEURT AVEC LE GESTE (leçon n°71). Sans cette ligne, `drawing`
+  // tombe mais `gesturePointer` reste : `gestureActive()` devient faux, donc le
+  // filet `window.blur` ne nettoie plus, et le `pointerup` de la surface ne
+  // passe que s'il ARRIVE — or le scénario qu'on corrige ici est précisément
+  // celui où il n'arrive jamais. Aucun lecteur non gardé aujourd'hui, mais
+  // c'est le motif exact de la n°71 et c'est le prochain lecteur qui le paie.
+  gesturePointer = -1
+}
+
+/**
+ * QUICKSHAPE MEURT AVEC SON GESTE (constat D2, leçon n°49).
+ *
+ * `quickShaped` et `shapeState` n'étaient remis à zéro qu'au `pointerdown`
+ * suivant, alors que les trois sorties du trait juste à côté remettent cinq
+ * autres drapeaux EN CITANT cette leçon. Deux conséquences, l'une visible et
+ * l'autre pas : `__encre.quickShapeVu()` rendait la forme du geste PRÉCÉDENT
+ * entre deux traits (une sonde qui ment, leçon n°46), et tout code lisant
+ * `quickShaped` hors geste lisait un verrou levé sans geste à verrouiller.
+ *
+ * Appelée depuis `endStroke`, `cancelStroke` et `abortGestures` — c'est la
+ * liste ENTIÈRE des sorties du trait. Idempotente : `abortGestures` la déclenche
+ * deux fois (directement, puis par `endStroke`), et deux affectations de la même
+ * constante ne coûtent rien.
+ */
+function finQuickShape(): void {
+  quickShaped = false
+  shapeState = null
 }
 
 /**
@@ -10352,9 +10380,60 @@ function fillLayer(layerId: number): void {
 // QuickShape : maintien immobile en fin de geste → forme parfaite, puis
 // édition tant que la pointe reste posée (haut/bas = taille, gauche/droite =
 // aspect pour l'ellipse ; l'extrémité suit la pointe pour la ligne).
+/**
+ * LES TROIS CHIFFRES DE QUICKSHAPE, nommés et datés — parce qu'ils règlent un
+ * comportement DESTRUCTIF (la forme cristallisée REMPLACE le tracé de la main)
+ * et qu'aucun d'eux n'avait de justification écrite (constat D8).
+ *
+ * `QS_MAINTIEN_MS` et `QS_IMMOBILE_PX` sont des VALEURS HÉRITÉES, NON SOURCÉES :
+ * ni le handbook Procreate ni `docs/recherche-procreate.md` ne donnent de
+ * chiffre, et rien dans l'historique du dépôt ne dit d'où ils viennent. Elles
+ * sont laissées telles quelles ici — les changer serait un autre diff, à
+ * mesurer au ressenti de Reda — mais elles sont désormais NOMMÉES : le prochain
+ * qui les touche saura qu'il touche à deux constantes sans source.
+ */
+const QS_MAINTIEN_MS = 550
+const QS_IMMOBILE_PX = 3
+/**
+ * PRÉSENCE DE LA POINTE (constat n°19 + D1) — le seul chiffre de ce trio qui
+ * ait une raison, et la voici.
+ *
+ * Il ne mesure pas l'immobilité, il mesure « des événements arrivent encore ».
+ * Un stylet échantillonne entre 60 et 240 Hz, et Chrome livre au plus un
+ * `pointermove` par frame (les échantillons intermédiaires viennent dans
+ * `getCoalescedEvents`) : l'intervalle nominal est donc celui de la frame,
+ * 16,7 ms à 60 Hz. 100 ms = SIX frames — assez large pour traverser une frame
+ * longue (cuisson de chunk, composite, GC) sans se croire abandonné, assez
+ * court pour qu'un stylet sorti de proximité soit vu bien avant les 550 ms du
+ * maintien.
+ *
+ * ⚠️ CE QUE CE SEUIL SUPPOSE : qu'une pointe POSÉE ET IMMOBILE continue
+ * d'émettre des `pointermove` de tremblement. C'est vrai d'un stylet et d'un
+ * doigt (le numériseur rend un point à chaque échantillon) ; ce n'est PAS vrai
+ * d'une souris parfaitement immobile, qui n'émet rien du tout. Le compromis est
+ * assumé : QuickShape est un geste de dessin, et le cas de Reda (Wacom, trait
+ * perdu) coûte un tracé, là où une souris qui ne cristallise pas ne coûte
+ * qu'une forme non proposée.
+ */
+const QS_PRESENCE_MS = 100
 let holdX = 0
 let holdY = 0
+/**
+ * DEUX HORLOGES, et c'est tout le correctif du n°19 : elles ne mesurent pas la
+ * même chose et une seule ne pouvait pas répondre aux deux questions.
+ *
+ * - `lastInputT` = dernier vrai DÉPLACEMENT (> `QS_IMMOBILE_PX`). Elle répond à
+ *   « la pointe est-elle IMMOBILE ? ».
+ * - `lastMoveT` = dernier `pointermove` reçu, quel que soit son déplacement.
+ *   Elle répond à « la pointe est-elle encore LÀ ? ».
+ *
+ * Avec la seule première, « pointe tenue immobile » (QuickShape voulu) et
+ * « pointeur disparu sans `pointerup` » (le trait de Reda cristallisé en
+ * escaliers) étaient rigoureusement indiscernables — et la seconde lecture est
+ * la plus fréquente, puisqu'un stylet qui sort de proximité ne prévient pas.
+ */
 let lastInputT = 0
+let lastMoveT = 0
 let quickShaped = false
 let shapeState:
   | (ShapeResult & {
@@ -10377,6 +10456,41 @@ let shapeState:
       echelle: number
     })
   | null = null
+
+/**
+ * LE DÉCLENCHEUR EST-IL ARMÉ ? — la pointe est POSÉE, IMMOBILE, et ENCORE LÀ.
+ *
+ * Les deux conditions se lisent sur le MÊME instant (`now` pris une fois) :
+ * comparer deux âges à deux `performance.now()` différents mélangerait deux
+ * référentiels pour un écart de quelques dizaines de microsecondes, ce qui ne
+ * change rien ici mais rend la lecture ambiguë — et l'ambiguïté sur ces deux
+ * horloges est exactement ce qui a produit le n°19.
+ *
+ * Appelée depuis le ticker, jamais depuis un gestionnaire, et seulement quand
+ * un trait est en cours et pas encore cristallisé : même fréquence d'appel à
+ * `performance.now()` qu'avant le correctif (la condition qui la portait était
+ * déjà la dernière de sa conjonction).
+ *
+ * LA SOURIS EST EXEMPTÉE DE LA PRÉSENCE, et c'est une propriété du matériel,
+ * pas une commodité. Un stylet ou un doigt TENUS immobiles émettent quand même :
+ * le numériseur échantillonne, et le tremblement de la main produit des
+ * `pointermove` sous le seuil de `QS_IMMOBILE_PX`. Une souris qu'on ne bouge
+ * pas n'émet RIEN — son silence est donc indiscernable de celui d'un stylet
+ * sorti de proximité, alors que pour le stylet les deux sont distinguables.
+ *
+ * Sans cette exemption, le correctif du n°19 emporterait avec lui le QuickShape
+ * à la souris (maintenir sans bouger ne proposerait plus jamais de forme) — une
+ * régression gratuite, puisque `liveType` est déjà connu depuis le posé. La
+ * question « la pointe est-elle encore là ? » n'a de sens que pour un
+ * périphérique qui parle quand il est là.
+ */
+function quickShapeArme(): boolean {
+  const now = performance.now()
+  return (
+    (liveType === 'mouse' || now - lastMoveT < QS_PRESENCE_MS) &&
+    now - lastInputT > QS_MAINTIEN_MS
+  )
+}
 
 /**
  * TOUT posé de pointeur referme la salve de flèches — canvas, panneau Calques,
@@ -10920,7 +11034,11 @@ surface.addEventListener('pointerdown', (e) => {
   shapeState = null
   holdX = e.clientX
   holdY = e.clientY
+  // Les DEUX horloges partent du posé : un trait qui vient de naître a une
+  // pointe présente par construction, et `lastMoveT` laissé à zéro ferait
+  // refuser le tout premier maintien du geste.
   lastInputT = performance.now()
+  lastMoveT = lastInputT
   debug.sample(e, 1)
 })
 
@@ -11215,12 +11333,22 @@ surface.addEventListener('pointermove', (e) => {
   // lieu de 2). Sans elle, « une requête au posé, une au relâché » ne serait
   // qu'une affirmation (leçon n°75).
   if (accrocheSabotage) accrocherAuVoisin(e.clientX, e.clientY)
+  // PRÉSENCE (n°19) — une écriture scalaire, sur CHAQUE `pointermove` et AVANT
+  // le seuil : c'est la seule preuve que la pointe est encore là. Un stylet
+  // sorti de proximité ne produit ni `pointerup` ni `pointercancel` (cf. le
+  // filet de `window.blur` plus bas) — son seul symptôme est le silence, et
+  // seule une horloge qui bat à chaque événement peut l'entendre.
+  //
+  // Volontairement APRÈS le `return` de la branche d'ÉDITION DE FORME plus
+  // haut : une fois `quickShaped` levé, le déclencheur ne relit plus rien
+  // (`!quickShaped` le garde), et l'édition n'a aucune horloge.
+  lastMoveT = performance.now()
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
   // tremblement naturel de la pointe)
-  if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > 3) {
+  if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > QS_IMMOBILE_PX) {
     holdX = e.clientX
     holdY = e.clientY
-    lastInputT = performance.now()
+    lastInputT = lastMoveT
   }
   liveDirty = true
 })
@@ -11586,6 +11714,10 @@ function endStroke(): void {
   // suivant — mais un drapeau de geste qui survit à son geste est exactement ce
   // que cette leçon interdit de laisser passer.
   cumulPressionActif = false
+  // QuickShape rejoint la liste (D2). ICI et pas plus haut : le Ruler Snap lit
+  // `quickShaped` au-dessus pour s'exclure d'une forme parfaite — l'éteindre
+  // avant le ferait accrocher le bout d'une ellipse à un voisin.
+  finQuickShape()
 }
 
 surface.addEventListener('pointerup', (e) => {
@@ -11795,6 +11927,16 @@ function abortGestures(): void {
   clearLassoGfx()
   gesturePointer = -1
   endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
+  // QuickShape (D2) : INCONDITIONNEL, et pas seulement par `endStroke` — celui-ci
+  // sort à sa première ligne quand `drawing` est déjà faux (Échap puis blur,
+  // `cancelStroke` du tap deux doigts puis changement d'onglet). Une interruption
+  // système ne doit jamais laisser un verrou levé.
+  //
+  // APRÈS `endStroke` et jamais avant : la finalisation lit encore `quickShaped`
+  // pour exclure une forme parfaite du Ruler Snap. L'éteindre d'abord ferait
+  // accrocher le bout d'une ellipse cristallisée à un trait voisin — le geste
+  // interrompu poserait une géométrie que le geste normal n'aurait pas produite.
+  finQuickShape()
 }
 surface.addEventListener('pointercancel', (e) => {
   // Même propriété que le relâché : l'annulation système d'un pointeur
@@ -13131,8 +13273,12 @@ app.ticker.add(() => {
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
   // pointillés montrent le résultat au repos).
   if (!lassoActive) drawSelectionLasso()
-  // QuickShape : la pointe est immobile depuis > 550 ms → forme parfaite.
-  if (drawing && !quickShaped && livePoints.length > 7 && performance.now() - lastInputT > 550) {
+  // QuickShape : la pointe est PRÉSENTE et immobile depuis > 550 ms → forme
+  // parfaite. Les deux moitiés de la condition sont dans `quickShapeArme` —
+  // « immobile » sans « présente » cristallisait le trait d'un stylet sorti du
+  // cadre (constat n°19) et celui d'une main qui avance à moins de 5,5 px/s
+  // (D1, même horloge périmée par l'autre bout).
+  if (drawing && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
     const shaped = quickShape(livePoints)
     if (shaped) {
@@ -13337,6 +13483,10 @@ app.ticker.add(() => {
     // compteur de refus, témoin des pointeurs concurrents (1ter).
     gesturePointer,
     gestureRefusals,
+    // Le VERROU de QuickShape (D3), à côté du masque de gestes : c'est le seul
+    // état capable de changer ce que la pointe fait au trait — de l'allonger à
+    // l'ÉDITER — et il n'était lisible nulle part. Un booléen, rien d'alloué.
+    quickShape: quickShaped,
   })
 })
 
@@ -16059,10 +16209,35 @@ window.addEventListener('keydown', (e) => {
     // le Studio, la Galerie — et rend vrai s'il avait quelque chose à fermer.
     if (fermerPanneauxPleins()) return
     /**
-     * UN TRACÉ EN COURS S'ANNULE ICI (T5) — c'était le seul geste dont Échap ne
-     * faisait rien : la touche vidait la sélection, le tracé continuait sous la
-     * pointe, et le relâché sélectionnait quand même. Mesuré en A/B au stash
-     * avant le correctif : 1 trait sélectionné après le relâché, des deux côtés.
+     * LE TRAIT DE BROSSE S'ANNULE ICI (constat D4) — et c'est neuf.
+     *
+     * `cancelStroke` existait, marchait, et n'avait qu'UN appelant : `nav.ts:630`,
+     * dans une branche `pointerType === 'touch'` à DEUX DOIGTS. Au stylet et à la
+     * souris, un tracé en cours n'avait donc AUCUNE sortie — une cristallisation
+     * QuickShape non voulue ne se défaisait qu'en terminant le trait qu'on sait
+     * faux, puis en le défaisant (⌘Z est verrouillé pendant le geste). C'est la
+     * règle UX de Reda prise en défaut : jamais d'état sans sortie.
+     *
+     * `return` — et c'est la divergence assumée avec le lasso juste en dessous,
+     * qui, lui, tombe volontairement dans `clearSelection` (annuler son tracé ET
+     * sa sélection est UNE seule intention). Un trait de brosse n'a rien à voir
+     * avec la sélection : lui faire vider la sélection au passage serait le
+     * « un seul Échap fait deux choses » que ce bloc évite déjà pour le plein
+     * écran.
+     *
+     * Le relâché qui suivra traverse `handlePointerUp` sans rien poser : plus de
+     * `drawing`, donc plus aucune branche, et `endStroke` sort à sa garde.
+     */
+    if (drawing) {
+      cancelStroke()
+      return
+    }
+    /**
+     * LE TRACÉ DE LASSO S'ANNULE ICI (T5) — c'était le seul geste de SÉLECTION
+     * dont Échap ne faisait rien : la touche vidait la sélection, le tracé
+     * continuait sous la pointe, et le relâché sélectionnait quand même. Mesuré
+     * en A/B au stash avant le correctif : 1 trait sélectionné après le relâché,
+     * des deux côtés.
      *
      * Une seule sortie pour les deux états de la T5, et c'est voulu : Échap
      * annule le tracé EN COURS comme le chemin EN ATTENTE (que `clearSelection`
@@ -17095,6 +17270,16 @@ window.addEventListener('keyup', (e) => {
       : shapeState.kind === 'poly'
         ? `poly:${shapeState.forme}`
         : shapeState.kind,
+  /**
+   * LE VERROU, à côté de la forme (constat D3) — et les deux ne disent PAS la
+   * même chose. `quickShapeVu()` rend `null` dans DEUX cas que rien ne
+   * distinguait : « le déclencheur n'est jamais parti » et « il est parti, il
+   * n'a rien su classer, et il a verrouillé le geste pour de bon ». Le second
+   * est le plus fréquent (tout gribouillis y tombe) et le plus lourd de
+   * conséquences : plus de prédiction d'entrée, plus de Ruler Snap au lâcher.
+   * Un succès indiscernable d'un échec est un bug (leçon n°64).
+   */
+  quickShapeVerrou: () => quickShaped,
   guides: () => guidesLecture(),
   guidesOps: guidesBanc,
   /**

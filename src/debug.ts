@@ -64,6 +64,14 @@ export interface DebugFrameInfo {
    * de la tranche 1ter, qui autrement ne se voit à rien : sa réussite, c'est
    * l'ABSENCE de dégât. Entier, même discipline non allouante que `gesture`. */
   gestureRefusals: number
+  /** QUICKSHAPE A VERROUILLÉ LE GESTE (`quickShaped` de main.ts) — constat D3.
+   * Distinct de la FORME obtenue, et c'est tout l'intérêt : le verrou se lève
+   * AVANT la classification, et un gribouillis non classifiable (le cas le plus
+   * fréquent) le laisse levé sans aucune forme. Le geste est alors verrouillé
+   * pour de bon — plus de prédiction d'entrée, plus de Ruler Snap au lâcher,
+   * jamais de seconde tentative — et rien, nulle part, ne le disait. Un booléen,
+   * même discipline non allouante que `gesture`. */
+  quickShape: boolean
 }
 
 export class DebugOverlay {
@@ -144,6 +152,10 @@ export class DebugOverlay {
       // où il n'y a peut-être aucun réglage (même honnêteté que la ligne
       // d'inclinaison ci-dessus).
       `prédiction ${info.predictionPx === 0 ? '—' : `+${info.predictionPx.toFixed(1)} px`}\n` +
+      // « — » et non « off » : hors tracé, il n'y a rien à verrouiller, et
+      // afficher un état laisserait croire à une mesure (même honnêteté que les
+      // deux lignes ci-dessus).
+      `quickshape ${(info.gesture & 1) === 0 ? '—' : info.quickShape ? 'VERROUILLÉ' : 'libre'}\n` +
       `traits     ${info.visibleStrokes}/${info.strokes} visibles`
   }
 }
