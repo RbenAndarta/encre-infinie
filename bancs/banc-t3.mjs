@@ -362,6 +362,113 @@ await jouer('BANC T3 — coupe transverse (lasso oblique sur trait épais)', asy
       }
     }
 
+    /* ── 8. LE FILET DE TRONÇONS — le couple qui prouve le SEUIL ──────────
+     *
+     * `TRONCONS_MAX = 128` borne les TRONÇONS d'un seul trait, là où
+     * `PREVIEW_MAX` ne bornait que les PARENTS. Sans lui, `retessPreview` — qui
+     * tourne dans le ticker et reconstruit un parent ENTIER par frame dès que
+     * le zoom dérive — tessellait 201 à 401 tronçons en une frame. Mesuré par
+     * la garde au zoom, 40 parents × 201 tronçons : SANS filet 45 frames sur 60
+     * au-dessus de 33 ms dont 21 au-dessus de 50 ; AVEC, 5 sur 73 et plus
+     * aucune au-dessus de 50.
+     *
+     * ⚠️ DEUX PIÈGES D'INSTRUMENT, tous deux payés avant d'écrire ce cas.
+     *
+     * 1. LA CADENCE, et c'est le vrai. Le tracé de LASSO ne lit PAS
+     *    `getCoalescedEvents` — il pousse le seul événement porteur dans
+     *    `lassoPts`. Or Chrome coalesce les `mousemove` en un `pointermove` par
+     *    frame : envoyer vite fait donc PERDRE les sommets. Mesuré par la
+     *    garde, même géométrie : à 16,6 ms/sommet, 162 sommets sur 163 arrivent
+     *    et rendent 81 tronçons ; à 0,1 ms/sommet, 61 sur 163 arrivent et n'en
+     *    rendent que 19. C'est pourquoi un premier peigne « à 320 dents »
+     *    plafonnait à 28 tronçons, non monotone : l'aliasing tombait où il
+     *    tombait. `geste()` du harnais fait un `await` par sommet — ne jamais
+     *    le contourner ici. Et ce n'est pas un artefact : une main réelle
+     *    produit aussi au plus un sommet par frame.
+     * 2. LA FORME DU PEIGNE. Un va-et-vient simple croise la médiane UNE fois
+     *    par dent (N+1 tronçons) ; un peigne CARRÉ — monter, longer, redescendre
+     *    à un x différent — la croise DEUX fois (2N+1). Il faut le carré pour
+     *    atteindre le seuil dans un temps raisonnable.
+     *
+     * COÛT ASSUMÉ : 70 dents = 283 sommets ≈ 4,7 s, incompressible (un sommet
+     * par frame, sinon la coalescence les mange). Les deux cas ≈ 10 s.
+     */
+    {
+      /**
+       * GÉOMÉTRIE DE LA GARDE, reprise au chiffre — et le trait AVEC.
+       * Un premier essai gardait le trait du banc (x de 500 à 900) sous un
+       * peigne allant de 240 à 1000 : la moitié des dents tombait hors du
+       * trait, ne le croisait jamais, et les deux cas rendaient 0 tronçon.
+       * Le peigne et le trait se dimensionnent ENSEMBLE ou pas du tout.
+       */
+      const XP0 = 240
+      const XP1 = 1000
+      const YM = 400
+      const TRAIT_PEIGNE = [210, YM, 1030, YM]
+      /** Peigne CARRÉ : deux croisements de médiane par dent. */
+      const peigne = (n) => {
+        const o = [[XP0, YM + 36]]
+        const pas = (XP1 - XP0) / n
+        for (let k = 0; k < n; k++) {
+          const a = XP0 + k * pas
+          const b = a + pas * 0.5
+          o.push([a, YM + 36], [a, YM - 36], [b, YM - 36], [b, YM + 36])
+        }
+        o.push([XP1, YM + 36], [XP0, YM + 36])
+        return o
+      }
+
+      const mesure = async (dents) => {
+        const dep = await planter(page, cdp, { trait: TRAIT_PEIGNE })
+        if (ecart(dep, { outilModele: 'lasso', enAttente: 0, traits: 2 }) !== null) return null
+        await tracerLasso(page, cdp, peigne(dents))
+        const att = await attente(page)
+        const e = await etat(page)
+        return {
+          dents,
+          troncons: att.length > 0 ? att[0].troncons : 0,
+          enAttente: att.length,
+          selection: e.selection,
+        }
+      }
+
+      const bas = await mesure(30)
+      const sous = await mesure(60)
+      const sur = await mesure(70)
+      /**
+       * LA PRÉMISSE NE PEUT PAS ÊTRE « 70 dents rendent > 128 tronçons » — le
+       * filet fait justement DISPARAÎTRE la grandeur qu'il faudrait lire : une
+       * découpe refusée n'a pas de tronçons en attente, `decoupeEnAttente()`
+       * rend un tableau vide et `troncons` vaut 0. Mesurer le nombre qu'on vient
+       * d'empêcher est une contradiction.
+       *
+       * Ce qui la remplace, et qui vaut mieux qu'une supposition : la LOI est
+       * mesurée sur deux points OÙ LE FILET NE TIRE PAS. Un peigne carré croise
+       * la médiane deux fois par dent, donc `tronçons = 2N + 1` — vérifié à 30
+       * dents (61) et à 60 (121). Sur cette loi, 70 dents donnent 141, au-dessus
+       * du seuil, et c'est une DÉRIVATION appuyée sur deux mesures, pas un
+       * espoir. Si l'aliasing du lasso revenait (cf. les deux pièges ci-dessus),
+       * la loi tomberait la première et le cas dirait pourquoi.
+       */
+      const loi =
+        bas !== null && sous !== null && sur !== null &&
+        bas.troncons === 61 && sous.troncons === 121
+      const ok8 =
+        loi &&
+        // SOUS le seuil : découpe normale, le filet ne tire pas
+        sous.enAttente === 1 &&
+        // AU-DESSUS (141 par la loi) : refusé, trait pris ENTIER, rien en attente
+        sur.enAttente === 0 &&
+        sur.selection >= 1
+      j.cas(
+        '8 · FILET — une dent de part et d’autre du seuil, et seul le filet décide',
+        'loi tronçons = 2N+1 vérifiée à 30 (61) et 60 (121) dents · 60 dents découpe · 70 dents (141 par la loi) refusé, enAttente 0, trait pris entier',
+        { bas, sous, sur, loiVerifiee: loi },
+        ok8,
+      )
+      if (!ok8) j.note(await tombe('t3-8-filet'))
+    }
+
     /* ── CONTRE-PREUVE n°2 : un lasso qui RATE le trait ne découpe rien ── */
     {
       const dep = await planter(page, cdp)

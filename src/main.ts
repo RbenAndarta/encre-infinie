@@ -1771,6 +1771,46 @@ const runsTransverses = new WeakSet<ClipRun[]>()
  */
 const PREVIEW_MAX = 64
 /**
+ * PLAFOND DE TRONÇONS POUR UN SEUL TRAIT — le filet que `PREVIEW_MAX` ne pose
+ * pas, et il en faut un DEUXIÈME parce qu'ils bornent deux choses différentes.
+ *
+ * `PREVIEW_MAX` plafonne les PARENTS ; rien ne bornait les TRONÇONS d'un même
+ * parent. Or `retessPreview` tourne dans le ticker et reconstruit un parent
+ * ENTIER par frame dès que le zoom dérive — un `tessellateStroke` + un
+ * `meshFromGeo` + un `addChild` par tronçon, sans budget.
+ *
+ * MESURÉ par la garde adverse (worktree jetable, A/B strict, même document
+ * neuf, même zoom de départ) :
+ *
+ *   rubans/parent   41 → dans le bruit, parfois NÉGATIF
+ *                   81 → 2 frames > 33 ms
+ *                  201 → 38 à 45 frames sur 63, jusqu'à 92 ms
+ *   au zoom, 8040 rubans vivants : 49 frames CONSÉCUTIVES entre 38 et 85 ms
+ *
+ * Et l'attribution est nette, par un contrôle qui isole : au REPOS et au PAN
+ * (même charge de rendu, zoom inchangé donc `retessPreview` muet), 0 frame
+ * > 33 ms. C'est bien la re-tessellation au zoom, pas le rendu.
+ *
+ * 128 est calibré sur cette mesure : AU-DESSUS de tout ce que la garde a su
+ * produire avec des gestes plausibles (max 103 tronçons — un ombrage de 16
+ * gribouillis superposés tranché en son milieu), EN DESSOUS de la première
+ * bande coûteuse (121). Il faut un peigne DÉLIBÉRÉ dont le bord traverse le
+ * même trait 40 fois pour l'atteindre ; ni le tremblement de la main, ni un
+ * ombrage, ni le geste-phare de T3 (le lasso qui LONGE un trait, ~50 tronçons)
+ * n'y arrivent.
+ *
+ * ⚠️ IL BORNE LES DEUX CHEMINS, transverse ET longitudinal. La garde a MESURÉ
+ * que le repli longitudinal, proposé ailleurs comme la voie sobre, ne borne
+ * RIEN : les peignes à 100 et 200 dents rendent 201 et 401 tronçons PAR le
+ * chemin longitudinal (`decoupeEnAttente()` y rend `transverse: false`). Le
+ * clip longitudinal est lui aussi linéaire en croisements de la médiane.
+ *
+ * Le repli est « trait pris ENTIER », compté dans `rabattus` et ANNONCÉ par le
+ * toast qui existe déjà : aucun second chemin qui ne serait pas exercé par
+ * ailleurs (leçon n°58), et jamais de troncature silencieuse.
+ */
+const TRONCONS_MAX = 128
+/**
  * Rendu d'aperçu d'UN trait parent : un mesh PAR TRONÇON (`StrokeRec.mesh`
  * n'en porte qu'un seul, on ne le tord pas), tous enfants du MÊME conteneur.
  *
@@ -5007,8 +5047,44 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
     if (poly[i + 1]! < y0) y0 = poly[i + 1]!
     if (poly[i + 1]! > y1) y1 = poly[i + 1]!
   }
-  const [wx0, wy0] = camera.screenToWorld(x0, y0)
-  const [wx1, wy1] = camera.screenToWorld(x1, y1)
+  /**
+   * LES QUATRE COINS, ET PAS DEUX — sinon le lasso ne sélectionne plus rien dès
+   * que le canevas est TOURNÉ.
+   *
+   * Deux coins opposés de l'ÉCRAN ne bornent le rectangle MONDE que si les deux
+   * repères sont alignés. Sous rotation (T22) l'image des deux coins n'est plus
+   * une diagonale de l'enveloppe monde : le rectangle rétrécit, puis s'INVERSE.
+   * Or `SpatialIndex.query` ne normalise pas min/max et teste `tx0 > … ||
+   * tx1 < …` — un rectangle inversé rend donc ZÉRO candidat, et le lasso
+   * devient inerte sans un mot.
+   *
+   * MESURÉ AU BANC (`npm run banc:rotation`), sur un lasso qui entoure deux
+   * traits, à géométrie de document identique :
+   *
+   *     0°      → 2 / 2 sélectionnés
+   *     17,19°  → 1 / 2      ← ça commence là, PAS à 90°
+   *     45,84°  → 0 / 2, rectangle INVERSÉ en y
+   *     90°     → 0 / 2
+   *
+   * Et la cause est localisée, pas déduite : le MÊME geste en `?legacy=1` — qui
+   * ne passe pas par cette requête d'index — sélectionne correctement à 90°.
+   * Atteignable au vrai geste (`R` maintenu, glissement jusqu'au cran 90°), pas
+   * seulement par une fenêtre de banc.
+   *
+   * ⚠️ NORMALISER min/max NE SUFFIT PAS, et c'était le correctif évident : le
+   * banc mesure que le rectangle normalisé diffère encore de celui des quatre
+   * coins entre 17° et 46° — il est trop PETIT, donc il perd des traits sans
+   * les inverser. Il faut l'enveloppe des QUATRE coins, ce que le chemin de
+   * rendu fait déjà de son côté avec `camera.viewQuad`.
+   */
+  const c0 = camera.screenToWorld(x0, y0)
+  const c1 = camera.screenToWorld(x1, y0)
+  const c2 = camera.screenToWorld(x1, y1)
+  const c3 = camera.screenToWorld(x0, y1)
+  const wx0 = Math.min(c0[0], c1[0], c2[0], c3[0])
+  const wx1 = Math.max(c0[0], c1[0], c2[0], c3[0])
+  const wy0 = Math.min(c0[1], c1[1], c2[1], c3[1])
+  const wy1 = Math.max(c0[1], c1[1], c2[1], c3[1])
   const out: StrokeRec[] = []
   index.query(wx0, wy0, wx1, wy1, 0, (id) => {
     if (out.length < 20000) out.push(strokes[id]!)
@@ -5184,8 +5260,20 @@ function selectByLasso(poly: number[]): void {
     }
     selLassoWorld = w
   }
-  /** Traits à cheval RABATTUS sur « pris entiers » faute d'aperçu disponible. */
-  let rabattus = 0
+  /**
+   * Traits à cheval RABATTUS sur « pris entiers », par CAUSE et jamais agrégés.
+   *
+   * Les deux plafonds ne bornent pas la même chose et n'ont pas le même chiffre
+   * (`PREVIEW_MAX` compte les PARENTS, `TRONCONS_MAX` les TRONÇONS d'un seul
+   * trait). Un compteur unique forçait le message à citer une limite au hasard :
+   * la garde a mesuré un refus causé par 128 tronçons annoncé « limite de
+   * découpe : 64 » sur un document qui n'avait qu'UN trait — une limite de 64
+   * parents que rien n'avait atteinte. « Jamais de troncature silencieuse »
+   * restait tenu, mais l'explication était FAUSSE, et c'est la classe de la
+   * sonde qui ment (leçons n°46 et n°64).
+   */
+  let rabattusParents = 0
+  let rabattusTroncons = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -5351,7 +5439,17 @@ function selectByLasso(poly: number[]): void {
     // — et ceux-là étaient déjà pris entiers, sans être comptés.
     if (previewSplits.size >= PREVIEW_MAX) {
       if (anyIn) {
-        if (anyOut) rabattus++
+        if (anyOut) rabattusParents++
+        tintSelected(s)
+      } else if (anyNear) {
+        // LE TROU (b) SOUS PLAFOND — médiane dehors, largeur mordue. Il tombait
+        // au `continue` sans être ni teinté ni compté : le trait était perdu, en
+        // silence, alors que sans plafond il aurait été partiellement pris. Et
+        // l'incohérence sautait aux yeux une fois les deux plafonds côte à côte
+        // — le filet de tronçons répond `tintSelected` + compté au MÊME cas,
+        // celui-ci ne répondait rien. Deux plafonds ne peuvent pas donner deux
+        // réponses opposées à la même classe de trait.
+        rabattusParents++
         tintSelected(s)
       }
       continue
@@ -5451,6 +5549,14 @@ function selectByLasso(poly: number[]): void {
           polyLocal,
         )
         if (decoupeTransverseUtile(rubans, sc)) {
+          // FILET DE TRONÇONS (cf. `TRONCONS_MAX`) : au-delà, le trait est pris
+          // ENTIER et compté dans `rabattus`. Le même repli que l'aperçu refusé
+          // et que le plafond de parents — un chemin déjà exercé (leçon n°58).
+          if (rubans.length > TRONCONS_MAX) {
+            rabattusTroncons++
+            tintSelected(s)
+            continue
+          }
           // La marque voyage AVEC le tableau (cf. `runsTransverses`) : posée
           // avant l'aperçu, elle reste juste même si celui-ci est refusé — le
           // tableau est alors simplement abandonné.
@@ -5488,6 +5594,14 @@ function selectByLasso(poly: number[]): void {
       tintSelected(s)
       continue
     }
+    // FILET DE TRONÇONS sur le chemin LONGITUDINAL AUSSI — mesuré, pas supposé :
+    // un peigne à 100 dents y rend 201 tronçons, `transverse: false`. Se replier
+    // du transverse vers le longitudinal n'aurait donc rien borné.
+    if (runs.length > TRONCONS_MAX) {
+      rabattusTroncons++
+      tintSelected(s)
+      continue
+    }
     // (Le PLAFOND d'aperçus `PREVIEW_MAX` se teste plus haut, AVANT le clip —
     // décision de la garde de T2. Le repli est le même : trait pris ENTIER,
     // chemin déjà exercé et non un second qui ne le serait jamais, leçon n°58.)
@@ -5499,10 +5613,28 @@ function selectByLasso(poly: number[]): void {
   }
   // Jamais de troncature SILENCIEUSE : l'utilisateur doit savoir que ces
   // traits-là sont pris entiers, et la console garde la trace chiffrée.
-  if (rabattus > 0) {
-    console.warn(`[encre] découpe : ${rabattus} traits pris ENTIERS (plafond ${PREVIEW_MAX})`)
-    toast(`${rabattus} traits pris entiers (limite de découpe : ${PREVIEW_MAX})`)
+  /**
+   * UN SEUL TOAST, construit de parts — et c'est une contrainte de l'outil, pas
+   * une préférence. `toast()` écrase son contenu et remet son timer à zéro :
+   * deux appels d'affilée dans le même geste, et le second efface le premier
+   * avant qu'un œil l'ait vu. Les deux causes PEUVENT tirer ensemble (un lasso
+   * large sur un document griffonné : 64 parents à cheval ET un trait traversé
+   * plus de 128 fois), et le rabat des parents serait alors MUET — c'est-à-dire
+   * exactement le défaut qu'on vient de corriger, déplacé d'un cran.
+   *
+   * Les deux `console.warn` restent séparés : eux ne s'écrasent pas, et la
+   * console garde la trace chiffrée par cause.
+   */
+  const causes: string[] = []
+  if (rabattusParents > 0) {
+    console.warn(`[encre] découpe : ${rabattusParents} traits pris ENTIERS (plafond d'aperçus ${PREVIEW_MAX})`)
+    causes.push(`${nTraits(rabattusParents)} pris entiers — trop de traits à découper d'un coup`)
   }
+  if (rabattusTroncons > 0) {
+    console.warn(`[encre] découpe : ${rabattusTroncons} traits pris ENTIERS (plafond de tronçons ${TRONCONS_MAX})`)
+    causes.push(`${nTraits(rabattusTroncons)} pris entiers — lasso trop découpé pour ce trait`)
+  }
+  if (causes.length > 0) toast(causes.join(' · '))
   // GROUPES (T14) : l'extension a lieu ICI, une fois le balayage terminé — un
   // trait ajouté en cours de boucle serait re-testé contre le polygone, et un
   // membre hors du lasso en sortirait aussitôt.
@@ -7043,6 +7175,25 @@ function appliquerBooleen(
      * SÛR de l'échec, et il est ANNONCÉ — jamais silencieux.
      */
     if (previewSplits.size >= PREVIEW_MAX) {
+      refuses++
+      continue
+    }
+    /**
+     * LA TROISIÈME PORTE DE `previewSplits`, et elle manquait au filet.
+     *
+     * `TRONCONS_MAX` gardait les deux chemins de CLIP ; celui-ci n'en est pas
+     * un — `composerEtats` compose deux jeux d'intervalles et peut produire
+     * PLUS de tronçons que chacune de ses entrées. Deux peignes décalés à 121
+     * tronçons chacun — tous deux sous le seuil, tous deux acceptés — donnent
+     * une union qui le dépasse largement, et `retessPreview` la reconstruirait
+     * ensuite un parent par frame au zoom : exactement le coût que la constante
+     * prétend borner. Le commentaire disait « il borne les deux chemins » : vrai
+     * des chemins de clip, faux des PORTES.
+     *
+     * Le refus passe par `refuses`, la règle inverse déjà écrite et annoncée
+     * juste au-dessus — pas un second chemin de repli (leçon n°58).
+     */
+    if (e.runs.length > TRONCONS_MAX) {
       refuses++
       continue
     }
