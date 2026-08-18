@@ -3542,6 +3542,34 @@ function cancelStroke(): void {
 }
 
 /**
+ * LE SECOND DOIGT ABANDONNE LE GESTE EN COURS — quel qu'il soit.
+ *
+ * `nav.ts` déclare la navigation dès le DEUXIÈME contact, et appelait pour cela
+ * `cancelStroke`, qui ne connaît que `drawing` tout en RENDANT le porteur. Les
+ * cinq autres drapeaux — `erasing`, `lassoActive`, `cutActive`, `movingSel`,
+ * `xforming` — restaient donc levés ET sans porteur, si bien que le filtre de
+ * propriété du `pointermove` ne filtrait plus rien : la gomme mordait pendant
+ * le pan et la lame TRANCHAIT au relâché, alors qu'`abortGestures` promet noir
+ * sur blanc qu'une lame interrompue n'est jamais appliquée (leçon n°49).
+ *
+ * Ce n'est PAS `cancelStroke` qu'on a élargi : la liste exhaustive des six
+ * drapeaux et de leurs annulations (points remis en place, découpe scellée,
+ * booléen désarmé) vit déjà dans `abortGestures`. L'écrire une seconde fois ici
+ * ferait deux listes qui divergent — la même leçon, prise par l'autre bout.
+ *
+ * La SEULE divergence avec les autres interruptions est le sort du trait : le
+ * second doigt l'ABANDONNE (comportement d'avant ce diff, et le bon — on ne
+ * pose pas d'encre en commençant un pan), là où le blur et le `pointercancel`
+ * le FINALISENT. D'où le paramètre, plutôt qu'un second corps.
+ *
+ * Le garde est celui du filet `window.blur`, mot pour mot : un pan à deux
+ * doigts hors de tout geste — le cas ORDINAIRE — ne doit rien désarmer.
+ */
+function abandonGeste(): void {
+  if (gestureActive()) abortGestures(true)
+}
+
+/**
  * QUICKSHAPE MEURT AVEC SON GESTE (constat D2, leçon n°49).
  *
  * `quickShaped` et `shapeState` n'étaient remis à zéro qu'au `pointerdown`
@@ -3616,7 +3644,7 @@ const nav = installNavigation(surface, camera, {
   // rendrait donc faux tous les points antérieurs — la lame trancherait le long
   // d'un chemin que personne n'a tracé. Même donnée, même raison que `lassoPts`.
   isDrawing: () => drawing || erasing || lassoActive || cutActive || movingSel,
-  cancelStroke,
+  abandonGeste,
   gestureActive,
   // Les taps 2/3 doigts passent par les MÊMES portes que la sidebar et le
   // QuickMenu depuis la 9.1 : c'étaient les seules entrées à appeler
@@ -4148,6 +4176,25 @@ let lastEraseY = 0
  * qui survit à son geste est exactement ce que cette leçon interdit.
  */
 let eraseScope: number[] | null = null
+
+/**
+ * FERME LA GOMME AU TRAIT — le drapeau, la portée, et le pas d'annulation de ce
+ * qu'elle a DÉJÀ effacé. Les trois vont ensemble, et c'est toute la raison de
+ * cette porte : l'op était poussée au RELÂCHÉ seulement, si bien que toute
+ * sortie qui éteignait `erasing` sans passer par là rendait irrécupérables des
+ * traits déjà détruits — ⌘Z ne les connaissait pas. Détruire est le geste où
+ * « interrompu » ne peut pas vouloir dire « oublié » : l'encre effacée reste
+ * effacée, comme l'encre posée reste posée, mais elle reste ANNULABLE.
+ *
+ * Trois appelants, et c'est la liste ENTIÈRE des sorties de la gomme au trait :
+ * le relâché, `abortGestures` (blur, `pointercancel`, second doigt) et Échap.
+ */
+function finGomme(): void {
+  erasing = false
+  eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
+  if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
+  eraseHits = []
+}
 
 /**
  * Calques que la gomme MORD pour le geste qui s'ouvre — `null` quand la portée
@@ -11161,8 +11208,8 @@ surface.addEventListener('pointerdown', (e) => {
   // Un SECOND pointeur posé pendant un geste en cours ne prend PAS la main —
   // pour TOUS les gestes, plus seulement le lasso (la garde vivait dans sa
   // branche ; elle est ici, en tête, depuis la 1ter). Le tactile était couvert
-  // par `nav.capturesPointer` (deux doigts = navigation, et `cancelStroke`
-  // décide alors du sort du trait) ; ce qui traversait, c'est ce que la main de
+  // par `nav.capturesPointer` (deux doigts = navigation, et `abandonGeste`
+  // décide alors du sort du geste) ; ce qui traversait, c'est ce que la main de
   // Reda produit vraiment : un stylet posé pendant qu'un doigt trace, deux
   // stylets, souris + stylet. Mesuré AVANT ce diff : l'intrus RÉAFFECTAIT le
   // porteur et repartait de zéro — un trait de 17 points tombait à 2 (ses
@@ -12334,10 +12381,7 @@ function handlePointerUp(e: PointerEvent): void {
   // déclenchant une sélection sur un tracé à moitié fait.
   if (gestureActive() && gesturePointer !== -1 && e.pointerId !== gesturePointer) return
   if (erasing) {
-    erasing = false
-    eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
-    if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
-    eraseHits = []
+    finGomme()
     return
   }
   if (xforming) {
@@ -12471,10 +12515,15 @@ function handlePointerUp(e: PointerEvent): void {
   sealPendingSplitOp()
   endStroke()
 }
-function abortGestures(): void {
+/**
+ * `abandonnerLeTrait` — le SEUL point où les interruptions divergent. Par
+ * défaut l'encre déjà posée est finalisée (blur, `pointercancel`, relâché hors
+ * canvas : le trait a bien eu lieu). Le second doigt, lui, ouvre un pan et
+ * demande l'abandon (cf. `abandonGeste`).
+ */
+function abortGestures(abandonnerLeTrait = false): void {
   endNudge() // une salve de flèches se referme comme les autres gestes
-  erasing = false
-  eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
+  finGomme() // drapeau, portée ET pas d'undo de ce qu'elle a déjà détruit
   if (xforming) {
     cancelXform() // transform interrompu = abandonné (points inchangés)
     endSelectionDrag()
@@ -12510,11 +12559,14 @@ function abortGestures(): void {
   }
   clearLassoGfx()
   gesturePointer = -1
-  endStroke() // l'encre déjà posée est FINALISÉE, jamais jetée
+  // L'encre déjà posée est FINALISÉE, jamais jetée — sauf abandon demandé, où
+  // `cancelStroke` ferme exactement les mêmes suivis sans rien poser.
+  if (abandonnerLeTrait) cancelStroke()
+  else endStroke()
   // QuickShape (D2) : INCONDITIONNEL, et pas seulement par `endStroke` — celui-ci
   // sort à sa première ligne quand `drawing` est déjà faux (Échap puis blur,
-  // `cancelStroke` du tap deux doigts puis changement d'onglet). Une interruption
-  // système ne doit jamais laisser un verrou levé.
+  // second doigt puis changement d'onglet). Une interruption système ne doit
+  // jamais laisser un verrou levé.
   //
   // APRÈS `endStroke` et jamais avant : la finalisation lit encore `quickShaped`
   // pour exclure une forme parfaite du Ruler Snap. L'éteindre d'abord ferait
@@ -16810,9 +16862,10 @@ window.addEventListener('keydown', (e) => {
     /**
      * LE TRAIT DE BROSSE S'ANNULE ICI (constat D4) — et c'est neuf.
      *
-     * `cancelStroke` existait, marchait, et n'avait qu'UN appelant : `nav.ts:630`,
-     * dans une branche `pointerType === 'touch'` à DEUX DOIGTS. Au stylet et à la
-     * souris, un tracé en cours n'avait donc AUCUNE sortie — une cristallisation
+     * `cancelStroke` existait, marchait, et n'avait qu'UN appelant : le second
+     * doigt de `nav.ts` (aujourd'hui `abandonGeste`), dans une branche
+     * `pointerType === 'touch'` à DEUX DOIGTS. Au stylet et à la souris, un
+     * tracé en cours n'avait donc AUCUNE sortie — une cristallisation
      * QuickShape non voulue ne se défaisait qu'en terminant le trait qu'on sait
      * faux, puis en le défaisant (⌘Z est verrouillé pendant le geste). C'est la
      * règle UX de Reda prise en défaut : jamais d'état sans sortie.
@@ -16829,6 +16882,26 @@ window.addEventListener('keydown', (e) => {
      */
     if (drawing) {
       cancelStroke()
+      return
+    }
+    /**
+     * LA GOMME AU TRAIT SORT PAR LA MÊME TOUCHE, et c'était le seul geste du
+     * projet à n'en avoir aucune : ni Échap ni ⌘Z (verrouillé par
+     * `gestureActive`) ne l'arrêtaient, elle mordait jusqu'au relâché. C'est la
+     * règle UX de Reda prise en défaut — jamais d'état sans indicateur ni
+     * sortie.
+     *
+     * Ce qu'Échap fait ici, et pas plus : il ARRÊTE la gomme. Il ne rend pas
+     * les traits déjà effacés — même contrat que le trait de brosse, dont
+     * `abortGestures` garde l'encre posée —, mais `finGomme` pousse leur pas
+     * d'annulation, donc ⌘Z les rend au coup suivant.
+     *
+     * `return` pour la raison du bloc au-dessus : la gomme n'a rien à voir avec
+     * la sélection, et un seul Échap ne fait qu'une seule chose.
+     */
+    if (erasing) {
+      finGomme()
+      gesturePointer = -1 // le porteur meurt avec le geste (leçon n°71)
       return
     }
     /**

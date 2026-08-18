@@ -20,7 +20,10 @@ import type { Camera } from './camera'
 
 export interface NavHooks {
   isDrawing(): boolean
-  cancelStroke(): void
+  /** Le geste EN COURS, quel qu'il soit, est ABANDONNÉ — le deuxième contact
+   * fait de ce geste de la navigation. Les SIX drapeaux, pas seulement le
+   * tracé : une gomme ou une lame laissée levée ici détruit pendant le pan. */
+  abandonGeste(): void
   /** Un GESTE est en cours : tracé, gomme, lasso, CUTTER, déplacement,
    * transformation — les six de `gestureActive`. Distinct d'`isDrawing`, qui
    * n'arbitre que la molette et ignore la transformation : celui-ci VERROUILLE
@@ -246,7 +249,7 @@ export function installNavigation(
    * CE QUE ÇA ÉCARTE GRATUITEMENT : le faux positif redouté — « hachurer vite
    * EST un frottement » — n'existe pas ici. On ne hachure pas à trois doigts, et
    * un trait en cours est de toute façon déjà mort quand le troisième arrive
-   * (`hooks.cancelStroke()` part au DEUXIÈME doigt, plus bas). Le détecteur vit
+   * (`hooks.abandonGeste()` part au DEUXIÈME doigt, plus bas). Le détecteur vit
    * donc dans la navigation, jamais dans la chaîne d'ingestion.
    *
    * CE QUI RESTE À ÉCARTER, et ce sont les vrais voisins :
@@ -627,7 +630,7 @@ export function installNavigation(
       }
       if (touches.size > tapMax) tapMax = touches.size
       if (touches.size === 2) {
-        hooks.cancelStroke()
+        hooks.abandonGeste()
         armerVitesse() // le pan à deux doigts commence ici
         twistOublier() // et la torsion aussi : une zone morte par geste
       }

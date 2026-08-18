@@ -46,11 +46,25 @@
  *
  * ────────────────────────── CAS ÉPINGLÉS (défauts) ──────────────────────────
  *
- * Six cas assèrent un comportement RÉEL qui contredit le contrat écrit dans
- * `main.ts`. Ils sont VERTS parce qu'un banc rouge en permanence cesse d'être lu
- * — leur libellé commence par `ÉPINGLÉ` et dit ce que le code promet à côté de
- * ce qu'il fait. Le jour où l'un d'eux est corrigé, il passe au rouge : c'est le
+ * Un cas ÉPINGLÉ assère un comportement RÉEL qui contredit le contrat écrit
+ * dans `main.ts`. Il est VERT parce qu'un banc rouge en permanence cesse d'être
+ * lu — son libellé commence par `ÉPINGLÉ` et dit ce que le code promet à côté
+ * de ce qu'il fait. Le jour où il est corrigé, il passe au rouge : c'est le
  * signal, pas un accident.
+ *
+ * ─────────────────── CE QUI A CHANGÉ AVEC `abandonGeste` ────────────────────
+ *
+ * Cinq des six épingles (8, 11, 12, 13, 20) ont rougi et sont réécrites sur le
+ * comportement CORRIGÉ : le second doigt passe désormais par `abandonGeste`,
+ * qui éteint les SIX drapeaux au lieu du seul `drawing`, et Échap éteint la
+ * gomme au trait. La sixième (16, le chemin ouvert qui survit à ⌘Z) est un
+ * autre sujet et reste épinglée, telle quelle.
+ *
+ * Et une épingle de plus, NÉE du correctif : le cas 17 (même défaut que le 16,
+ * par l'autre porte d'undo) était vert PAR ACCIDENT — c'est le drapeau
+ * `lassoActive` survivant qui faisait du relâché un tap de sélection non
+ * demandé, dont le `clearSelection` refermait le chemin au passage. Le drapeau
+ * mort, le tap n'a plus lieu, et le défaut du 16 se lit à nu.
  */
 
 import { mkdirSync } from 'node:fs'
@@ -97,6 +111,16 @@ const MAINTIEN_MS = 900
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 
+/**
+ * LE DOCUMENT DU BANC. `?seed=1` par défaut, et TOUTES les assertions sont
+ * ancrées dessus (traits = 2, 5, 6 ; chemin = 49 sommets) : le semis ne se
+ * change pas sans les réécrire. Ce qui se change, en revanche, c'est le MOTEUR
+ * — `BANC_QUERY='?seed=1&legacy=1'` rejoue les vingt et un gestes sur le moteur
+ * de repli, qui rend le même document. C'est le bras `?legacy=1` que le
+ * protocole (§5) exige de tout diff de geste.
+ */
+const QUERY = process.env.BANC_QUERY ?? '?seed=1'
+
 const SORTIES = new URL('./sorties/', import.meta.url)
 
 /** Capture d'écran, UNIQUEMENT quand un cas tombe. */
@@ -108,6 +132,17 @@ async function capture(page, nom) {
   await page.screenshot({ path: chemin })
   return chemin
 }
+
+/**
+ * OÙ L'ÉCRAN VOIT L'ORIGINE DU MONDE. Sonde DÉRIVÉE du monde, jamais un membre
+ * interne de la caméra : un pan se juge au déplacement de ce que l'utilisateur
+ * regarde, et cette lecture reste vraie si `panDirect` change de représentation.
+ */
+const vise = (page) =>
+  page.evaluate(() => [
+    window.__encre.camera.worldToScreenX(0, 0),
+    window.__encre.camera.worldToScreenY(0, 0),
+  ])
 
 /** Rend `null` si la prémisse tient, sinon la première divergence en clair. */
 function ecart(vu, attendu) {
@@ -237,13 +272,18 @@ function main(cdp) {
 /** Document neuf, overlay debug OUVERT (c'est notre instrument), outil choisi. */
 async function planter(page, doigts, outil = null) {
   doigts.oublier()
-  await recharger(page, { query: '?seed=1' })
+  await recharger(page, { query: QUERY })
   await page.keyboard.press('d')
   await page.waitForTimeout(120)
   const ouvert = await page.evaluate(
     () => getComputedStyle(document.getElementById('debug')).display !== 'none',
   )
   if (!ouvert) throw new Error('l’overlay debug ne s’ouvre pas — le banc n’a plus d’instrument')
+  // GARDE DE PRÉMISSE du bras choisi : `?legacy=1` silencieusement perdu par un
+  // rechargement rendrait vingt et un cas verts sur le moteur qu'ils croyaient
+  // ne pas jouer (leçon n°95 — un vert sur un chemin jamais emprunté).
+  const jouee = await page.evaluate(() => location.search)
+  if (jouee !== QUERY) throw new Error(`le banc ne joue pas ce qu’il annonce : ${jouee} ≠ ${QUERY}`)
   if (outil !== null) await choisirOutil(page, outil)
 }
 
@@ -303,6 +343,19 @@ async function gommeAuTrait(page) {
  */
 const perdreFocus = (page) => page.evaluate(() => window.dispatchEvent(new Event('blur')))
 
+/** Continue un geste DÉJÀ posé (`geste(..., {sansRelache:true})`) : des
+ * `mouseMoved` et rien d'autre. Un second `mousePressed` rouvrirait le geste
+ * qu'on vient justement d'interrompre, et prouverait le contraire de ce qu'on
+ * mesure. */
+async function glisser(cdp, pts) {
+  for (const [x, y] of pts) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', button: 'left', buttons: 1, clickCount: 1,
+      pointerType: 'pen', x, y, force: 0.5,
+    })
+  }
+}
+
 /** Le maintien immobile qui fait cristalliser QuickShape (patron du banc dédié :
  * un `pointermove` de 1 px toutes les 15 ms, ce qu'un stylet pose quand la main
  * croit ne plus bouger). */
@@ -320,7 +373,7 @@ async function maintenir(cdp, x, y, dureeMs) {
 /* ─────────────────────────────── le banc ─────────────────────────────── */
 
 await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', async (j) => {
-  const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1', w: 1280, h: 800 })
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: QUERY, w: 1280, h: 800 })
   // Le tactile n'existe pas par défaut dans un contexte de bureau : sans ça,
   // `dispatchTouchEvent` part dans le vide et le banc mesurerait l'absence d'un
   // second doigt qu'il croit avoir posé.
@@ -532,7 +585,7 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       await doigts.tracer(1, contour(LASSO_CHEVAL).slice(0, 30))
       const avant = await drapeaux(page)
       if (reference.enAttente !== 1 || avant.leves.join() !== 'lasso' || avant.porteur === -1) {
-        j.cas('8 · ÉPINGLÉ · lasso à cheval + second doigt', 'le drapeau `lasso` survit SANS PORTEUR',
+        j.cas('8 · lasso à cheval + second doigt', 'le lasso meurt au second doigt',
           `PRÉMISSE FAUSSE — référence enAttente = ${reference.enAttente}, en cours = ${JSON.stringify(avant.brut)}`, false)
       } else {
         await poserLibre(page, doigts, 2, INTRUS)
@@ -540,15 +593,16 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
         await doigts.lever(2)
         await doigts.lever(1)
         const apres = await drapeaux(page)
-        // ÉPINGLÉ : `nav.ts` appelle `hooks.cancelStroke()` au deuxième doigt, et
-        // `cancelStroke` n'éteint que `drawing` — il remet pourtant `gesturePointer`
-        // à -1. `lassoActive` reste donc levé SANS porteur, l'overlay le dit lui-même
-        // (`@! SANS PORTEUR`), et le relâché applique une sélection que personne n'a
-        // demandée : ici une découpe ARMÉE sur le trait à cheval.
-        const ok = pendant.leves.join() === 'lasso' && pendant.porteur === -1
-          && apres.enAttente === 1 && survivants(apres).length === 0
-        j.cas('8 · ÉPINGLÉ · lasso à cheval + second doigt : `lasso` survit SANS PORTEUR et le relâché ARME une découpe',
-          'pendant : lasso levé, porteur = -1 — après : enAttente = 1 (sélection non demandée)',
+        // CORRIGÉ (`abandonGeste`) : le second doigt éteint `lassoActive` comme
+        // les cinq autres drapeaux, donc le relâché ne traverse plus la branche
+        // du lasso — aucune sélection, aucune découpe armée. La passe de
+        // RÉFÉRENCE au-dessus prouve que ce même lasso, non interrompu, arme
+        // bien une découpe : sans elle, `enAttente = 0` ne dirait rien.
+        const ok = survivants(pendant).length === 0 && pendant.porteur === -1
+          && survivants(apres).length === 0 && apres.enAttente === 0
+          && apres.selection === 0 && apres.chemin === null && apres.traits === 2
+        j.cas('8 · lasso à cheval + second doigt : le lasso MEURT au second doigt, et le relâché n’arme RIEN',
+          'pendant : survivants = [], porteur = -1 — après : enAttente = 0, selection = 0, chemin = null',
           { pendant: resume(pendant), apres: resume(apres), reference: reference.enAttente }, ok)
         if (!ok) j.note(await tombe('gi-8-lasso-second-doigt'))
       }
@@ -620,7 +674,7 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       await doigts.tracer(1, segment(...LAME, 20, 0.5))
       const avant = await drapeaux(page)
       if (reference.traits <= 6 || avant.leves.join() !== 'cutter' || avant.porteur === -1) {
-        j.cas('11 · ÉPINGLÉ · lame + second doigt', 'la coupe est appliquée quand même',
+        j.cas('11 · lame + second doigt', 'la coupe est abandonnée',
           `PRÉMISSE FAUSSE — référence traits = ${reference.traits} (attendu > 6), en cours = ${JSON.stringify(avant.brut)}`, false)
       } else {
         await poserLibre(page, doigts, 2, INTRUS)
@@ -628,14 +682,15 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
         await doigts.lever(2)
         await doigts.lever(1)
         const apres = await drapeaux(page)
-        // ÉPINGLÉ, et c'est le plus grave : `abortGestures` écrit noir sur blanc
-        // « LAME interrompue : le tracé est ABANDONNÉ, jamais appliqué. Couper est
-        // destructif ». Le chemin du deuxième doigt ne passe pas par elle mais par
-        // `cancelStroke`, qui laisse `cutActive` levé — et le relâché TRANCHE.
-        const ok = pendant.leves.join() === 'cutter' && pendant.porteur === -1
-          && apres.traits > avant.traits && survivants(apres).length === 0
-        j.cas('11 · ÉPINGLÉ · lame + second doigt : `cutter` survit SANS PORTEUR et le relâché TRANCHE quand même',
-          `pendant : cutter levé, porteur = -1 — après : traits > ${avant.traits} (la coupe a eu lieu)`,
+        // CORRIGÉ : le second doigt passe désormais par la porte qui écrit noir
+        // sur blanc « LAME interrompue : le tracé est ABANDONNÉ, jamais appliqué.
+        // Couper est destructif ». La RÉFÉRENCE au-dessus (traits 6 → 11) prouve
+        // que cette même lame, non interrompue, tranche vraiment — sans elle,
+        // « traits inchangés » serait vrai d'une géométrie qui ne coupe rien.
+        const ok = survivants(pendant).length === 0 && pendant.porteur === -1
+          && apres.traits === avant.traits && survivants(apres).length === 0
+        j.cas('11 · lame + second doigt : la coupe est ABANDONNÉE, comme au blur et à Échap',
+          `pendant : survivants = [], porteur = -1 — après : traits inchangés (${avant.traits})`,
           { pendant: resume(pendant), apres: resume(apres), reference: reference.traits }, ok)
         if (!ok) j.note(await tombe('gi-11-lame-second-doigt'))
       }
@@ -648,24 +703,30 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       const mode = await gommeAuTrait(page)
       await geste(cdp, segment(500, 380, 560, 380, 12, 0.5), { sansRelache: true })
       const avant = await drapeaux(page)
-      if (mode !== 'stroke' || avant.leves.join() !== 'gomme' || avant.porteur === -1) {
-        j.cas('12 · ÉPINGLÉ · Échap pendant la gomme au trait', '`gomme` reste levé',
-          `PRÉMISSE FAUSSE — mode = ${mode}, ${JSON.stringify(avant.brut)}`, false)
+      // PRÉMISSE MESURÉE : la gomme MORD (un trait de la nappe est déjà parti au
+      // posé). Sans elle, « elle n'efface plus après Échap » serait vrai d'une
+      // gomme qui n'a jamais rien touché.
+      if (mode !== 'stroke' || avant.leves.join() !== 'gomme' || avant.porteur === -1
+        || avant.traits !== 5) {
+        j.cas('12 · Échap pendant la gomme au trait', 'la touche l’éteint, elle cesse de mordre',
+          `PRÉMISSE FAUSSE — mode = ${mode}, traits = ${avant.traits} (attendu 5), ${JSON.stringify(avant.brut)}`, false)
       } else {
         await page.keyboard.press('Escape')
         const d = await drapeaux(page)
-        await relacher(cdp, 560, 380)
+        // ET ELLE NE MORD PLUS : la main CONTINUE son geste, à travers les
+        // quatre traits restants de la nappe. Un drapeau retombé qui laisserait
+        // le `pointermove` mordre quand même serait un indicateur qui ment
+        // (leçon n°48 : la preuve se lit sur le document).
+        await glisser(cdp, segment(560, 380, 560, 540, 24))
+        const pendant = await drapeaux(page)
+        await relacher(cdp, 560, 540)
         const apres = await drapeaux(page)
-        // ÉPINGLÉ : le bloc `Escape` de `main.ts` éteint `drawing`, `lassoActive`
-        // et `cutActive`, et `clearSelection` prend `movingSel`/`xforming` — mais
-        // RIEN n'éteint `erasing`. La gomme au trait est donc le seul geste sans
-        // sortie clavier : ⌘Z reste verrouillé et la gomme continue de mordre
-        // jusqu'au relâché. C'est la règle UX de Reda prise en défaut.
-        const ok = d.leves.join() === 'gomme' && d.porteur === avant.porteur
+        const ok = survivants(d).length === 0 && d.porteur === -1
+          && pendant.traits === d.traits && apres.traits === d.traits
           && survivants(apres).length === 0
-        j.cas('12 · ÉPINGLÉ · Échap pendant la gomme au trait : la touche NE L’ÉTEINT PAS',
-          'après Échap : `gomme` toujours levé, même porteur — il ne retombe qu’au relâché',
-          { echap: resume(d), relache: resume(apres) }, ok)
+        j.cas('12 · Échap pendant la gomme au trait : la touche l’ÉTEINT, et elle ne mord plus',
+          `après Échap : survivants = [], porteur = -1 — puis traits inchangés (${avant.traits}) malgré le glissement`,
+          { echap: resume(d), glissement: resume(pendant), relache: resume(apres) }, ok)
         if (!ok) j.note(await tombe('gi-12-gomme-echap'))
       }
     }
@@ -677,9 +738,10 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       const mode = await gommeAuTrait(page)
       await doigts.tracer(1, segment(500, 380, 520, 380, 4, 0.5))
       const avant = await drapeaux(page)
-      if (mode !== 'stroke' || avant.leves.join() !== 'gomme' || avant.porteur === -1) {
-        j.cas('13 · ÉPINGLÉ · gomme au trait + second doigt', 'elle efface encore après',
-          `PRÉMISSE FAUSSE — mode = ${mode}, ${JSON.stringify(avant.brut)}`, false)
+      if (mode !== 'stroke' || avant.leves.join() !== 'gomme' || avant.porteur === -1
+        || avant.traits !== 5) {
+        j.cas('13 · gomme au trait + second doigt', 'elle n’efface plus pendant le pan',
+          `PRÉMISSE FAUSSE — mode = ${mode}, traits = ${avant.traits} (attendu 5), ${JSON.stringify(avant.brut)}`, false)
       } else {
         await poserLibre(page, doigts, 2, INTRUS)
         const pendant = await drapeaux(page)
@@ -692,14 +754,15 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
         await doigts.lever(2)
         await doigts.lever(1)
         const apres = await drapeaux(page)
-        // ÉPINGLÉ : `cancelStroke` laisse `erasing` levé et remet le porteur à -1,
-        // si bien que le filtre de propriété du `pointermove` ne filtre plus rien.
-        // La gomme suit donc le doigt PENDANT le pan à deux doigts — c'est-à-dire
-        // qu'elle détruit sur un geste que `nav.ts` a déclaré être de la navigation.
-        const ok = pendant.leves.join() === 'gomme' && pendant.porteur === -1
-          && pendantPan.traits < pendant.traits && survivants(apres).length === 0
-        j.cas('13 · ÉPINGLÉ · gomme au trait + second doigt : elle EFFACE encore pendant le pan à deux doigts',
-          `pendant : gomme levée, porteur = -1 — puis traits < ${pendant.traits} (des traits sont partis APRÈS l’interruption)`,
+        // CORRIGÉ : `abandonGeste` éteint `erasing` au second doigt. La gomme ne
+        // suit donc plus le doigt pendant un geste que `nav.ts` a déclaré être de
+        // la navigation — et le trait déjà effacé AVANT l'interruption reste
+        // effacé (`finGomme` a poussé son pas d'undo, il est rendu par ⌘Z).
+        const ok = survivants(pendant).length === 0 && pendant.porteur === -1
+          && pendantPan.traits === pendant.traits && apres.traits === pendant.traits
+          && survivants(apres).length === 0
+        j.cas('13 · gomme au trait + second doigt : elle CESSE d’effacer pendant le pan à deux doigts',
+          `pendant : survivants = [], porteur = -1 — puis traits inchangés (${pendant.traits}) sur tout le pan`,
           { pendant: resume(pendant), pan: resume(pendantPan), apres: resume(apres) }, ok)
         if (!ok) j.note(await tombe('gi-13-gomme-second-doigt'))
       }
@@ -713,7 +776,7 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       [14, 'echap', 'Échap', { enAttente: 0, chemin: null, traits: 2 }],
       [15, 'outil', 'changement d’outil', { enAttente: 0, chemin: null, traits: 2 }],
       [16, 'undo', '⌘Z', { enAttente: 0, chemin: 49, traits: 1 }],
-      [17, 'doigts', 'tap deux doigts', { enAttente: 0, chemin: null, traits: 1 }],
+      [17, 'doigts', 'tap deux doigts', { enAttente: 0, chemin: 49, traits: 1 }],
     ]) {
       await planter(page, doigts)
       await tracer(page, cdp, TRAIT)
@@ -741,14 +804,25 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       const d = await drapeaux(page)
       const mauvais = ecart(d, attendu)
       const ok = mauvais === null && survivants(d).length === 0
-      // Le 16 est ÉPINGLÉ : `clearSelection` annonce ⌘Z parmi les portes qui
-      // ferment le CHEMIN OUVERT de la T5 (« Échap, changement d'outil, ⌘Z, clic
-      // dans le vide, opération de calque »). Mesuré : l'aperçu part bien, le
-      // chemin RESTE — 49 sommets qui survivent au trait qui vient d'être défait.
+      // Les 16 ET 17 sont ÉPINGLÉS, sur le MÊME défaut par deux portes :
+      // `clearSelection` annonce ⌘Z parmi les sorties du CHEMIN OUVERT de la T5
+      // (« Échap, changement d'outil, ⌘Z, clic dans le vide, opération de
+      // calque »), et aucune des deux portes d'undo ne l'emprunte — 49 sommets
+      // survivent au trait qui vient d'être défait.
+      //
+      // Le 17 était vert PAR ACCIDENT jusqu'à `abandonGeste`, et c'est instructif :
+      // le premier doigt ouvrait un lasso, le second le laissait LEVÉ, et le
+      // relâché tombait donc dans la branche du lasso pour y faire un tap de
+      // sélection que personne n'avait demandé — dont le `selectAt` →
+      // `clearSelection` refermait le chemin au passage. Un défaut en cachait un
+      // autre. Le drapeau mort, le 17 dit la même chose que le 16 : c'est l'UNDO
+      // qui ne referme pas le chemin, quelle que soit la porte.
       j.cas(
         n === 16
           ? '16 · ÉPINGLÉ · aperçu armé + ⌘Z : l’aperçu part, mais le CHEMIN OUVERT survit'
-          : `${n} · aperçu armé + ${titre} : aperçu défait, document entier, aucun drapeau`,
+          : n === 17
+            ? '17 · ÉPINGLÉ · aperçu armé + tap deux doigts : même défaut que le 16, par l’autre porte d’undo'
+            : `${n} · aperçu armé + ${titre} : aperçu défait, document entier, aucun drapeau`,
         JSON.stringify(attendu),
         { ...resume(d), attendu: mauvais ?? 'conforme' },
         ok,
@@ -816,7 +890,7 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       await doigts.tracer(1, segment(700, 460, 700, 430, 8, 0.5))
       const avant = await drapeaux(page)
       if (selectionne.selection !== 1 || avant.leves.length !== 1 || avant.porteur === -1) {
-        j.cas('20 · ÉPINGLÉ · geste de boîte + second doigt', 'le drapeau survit SANS PORTEUR',
+        j.cas('20 · geste de boîte + second doigt', 'le drapeau meurt, la sélection reste',
           `PRÉMISSE FAUSSE — selection = ${selectionne.selection}, ${JSON.stringify(avant.brut)}`, false)
       } else {
         await poserLibre(page, doigts, 2, INTRUS)
@@ -824,17 +898,91 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
         await doigts.lever(2)
         await doigts.lever(1)
         const apres = await drapeaux(page)
-        // ÉPINGLÉ : même cause que 8, 11 et 13 — `cancelStroke` ne connaît que
-        // `drawing`. Le drapeau de manipulation (`movingSel` ou `xforming` selon
-        // l'endroit saisi) reste levé après que la navigation a déclaré le geste
-        // annulé, et il est SANS PORTEUR, donc le filet `window.pointerup`
-        // redevient avortable par n'importe quel doigt.
-        const ok = pendant.leves.join() === avant.leves.join() && pendant.porteur === -1
+        // CORRIGÉ : même cause que 8, 11 et 13, donc même porte. `abandonGeste`
+        // passe par `abortGestures`, qui ANNULE la manipulation (`cancelXform` /
+        // `cancelSelectionMove` remettent les points là où ils étaient) — un
+        // geste dont on n'a pas vu la fin ne déplace rien. La SÉLECTION, elle,
+        // survit : le système a interrompu le geste, pas le choix des traits.
+        const ok = survivants(pendant).length === 0 && pendant.porteur === -1
           && survivants(apres).length === 0
-        j.cas(`20 · ÉPINGLÉ · manipulation de sélection + second doigt : « ${avant.leves.join()} » survit SANS PORTEUR`,
-          'pendant : même drapeau levé, porteur = -1 — après lever : aucun drapeau',
+          && apres.selection === selectionne.selection && apres.traits === avant.traits
+        j.cas(`20 · manipulation de sélection + second doigt : « ${avant.leves.join()} » MEURT, la sélection reste`,
+          `pendant : survivants = [], porteur = -1 — après : selection = ${selectionne.selection}, traits = ${avant.traits}`,
           { avant: resume(avant), pendant: resume(pendant), apres: resume(apres) }, ok)
         if (!ok) j.note(await tombe('gi-20-boite-second-doigt'))
+      }
+    }
+
+    /* ── 21. LE PAN MARCHE APRÈS L'INTERRUPTION (le cas qui manquait) ── */
+    {
+      /**
+       * Éteindre les drapeaux ne suffit pas : encore faut-il que le geste qui
+       * les a éteints — la NAVIGATION — fasse ce pour quoi il existe. Ce cas
+       * mesure le pan À TRAVERS l'interruption la plus destructive (la gomme au
+       * trait), au déplacement de l'ORIGINE DU MONDE à l'écran.
+       *
+       * L'attendu n'est pas choisi, il est CALCULÉ : `nav.ts` panote du
+       * déplacement du CENTROÏDE des deux contacts. Les deux doigts avancent du
+       * même pas, le centroïde donc aussi, et le contenu suit la main —
+       * l'origine du monde doit se déplacer de `PAS` px, sans dérive verticale.
+       *
+       * POURQUOI LES DOIGTS SONT SI PROCHES (`ECART` = 25 px) et le pas si
+       * petit. Chrome livre UN `pointermove` PAR CONTACT, jamais les deux en
+       * même temps : entre les deux, l'écartement de la paire varie, et
+       * `nav.ts` en tire un `zoomAtDirect` centré sur un point différent à
+       * chaque demi-pas. Doigts écartés (mesuré à 361 px), ce résidu ajoute
+       * 21 px sur 120 — c'est de la MÉCANIQUE DU PINCEMENT, pas du pan, et
+       * c'est le sujet d'un autre diff. Sous les 30 px que `nav.ts` exige pour
+       * armer pincement et torsion, les deux branches ne s'exécutent pas du
+       * tout : ce cas mesure alors le PAN et rien que lui.
+       *
+       * MESURÉ DOIGTS POSÉS, avant tout lever : l'inertie du pan (4.11) part au
+       * relâché et continuerait de déplacer la caméra sous la mesure.
+       */
+      const PAS = 120
+      const NPAS = 60
+      const ECART = 25
+      await planter(page, doigts)
+      await tracerNappe(page, cdp)
+      const mode = await gommeAuTrait(page)
+      await doigts.tracer(1, segment(500, 380, 520, 380, 4, 0.5))
+      const avant = await drapeaux(page)
+      if (mode !== 'stroke' || avant.leves.join() !== 'gomme' || avant.traits !== 5) {
+        j.cas('21 · le pan à deux doigts marche après l’interruption', `l’origine se déplace de ${PAS} px`,
+          `PRÉMISSE FAUSSE — mode = ${mode}, traits = ${avant.traits}, ${JSON.stringify(avant.brut)}`, false)
+      } else {
+        await poserLibre(page, doigts, 2, [520, 380 - ECART])
+        // AMORCE — un premier pas, HORS de la fenêtre de mesure. `nav.ts` ne
+        // tient son `touches` à jour que dans sa branche à DEUX contacts : le
+        // premier doigt y est encore à son point de POSÉ, et le premier
+        // événement de la paire rattrape d'un coup la moitié de ce qu'il a
+        // parcouru seul (mesuré : +10 px, pour les 20 px du geste de gomme).
+        // Ce rattrapage est d'avant ce diff et appartient à la formation de la
+        // paire, pas au pan — il est dit ici, et laissé hors de la fenêtre.
+        const X0 = 520 + PAS / NPAS
+        await doigts.bouger(1, X0, 380)
+        await doigts.bouger(2, X0, 380 - ECART)
+        await frame(page, 2)
+        const depart = await vise(page)
+        for (let i = 1; i <= NPAS; i++) {
+          await doigts.bouger(1, X0 + (i * PAS) / NPAS, 380)
+          await doigts.bouger(2, X0 + (i * PAS) / NPAS, 380 - ECART)
+        }
+        await frame(page, 3)
+        const arrivee = await vise(page)
+        const dx = arrivee[0] - depart[0]
+        const dy = arrivee[1] - depart[1]
+        const d = await drapeaux(page)
+        await doigts.lever(2)
+        await doigts.lever(1)
+        // 2 px de tolérance : les pas sont entiers, la caméra travaille en
+        // flottant, et `panDirect` n'est pas lissé — l'écart attendu est nul.
+        const ok = Math.abs(dx - PAS) <= 2 && Math.abs(dy) <= 2
+          && survivants(d).length === 0 && d.traits === avant.traits
+        j.cas('21 · après l’interruption, le pan à deux doigts déplace la caméra de ce qu’on lui demande',
+          `origine du monde : +${PAS} px en x, 0 en y — aucun drapeau, et rien d’effacé de plus`,
+          { dx: +dx.toFixed(1), dy: +dy.toFixed(1), attendu: PAS, apres: resume(d) }, ok)
+        if (!ok) j.note(await tombe('gi-21-pan'))
       }
     }
 
@@ -886,7 +1034,7 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       { contrePreuve: true })
 
     /* ── Aucune exception de page sur toute la campagne ── */
-    j.cas('21 · aucune exception de page sur les vingt gestes interrompus',
+    j.cas('22 · aucune exception de page sur les vingt et un gestes interrompus',
       '0 exception', { exceptions: erreurs.length, detail: erreurs.slice(0, 3) },
       erreurs.length === 0)
   } finally {
