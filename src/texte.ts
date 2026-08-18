@@ -884,10 +884,57 @@ export const texteStats = {
   contours: 0,
   /** Coût de la DERNIÈRE composition (mise en page seule), en ms. */
   miseMs: 0,
+  /**
+   * ABSCISSE du repère de largeur d'encre effectivement TRACÉ à la dernière
+   * frame (px de dessin, origine boîte), ou `null` s'il ne l'a pas été.
+   *
+   * C'est le dessinateur qui parle, écrit à l'endroit MÊME où la décision se
+   * prend : la sonde ne peut donc pas dire autre chose que ce qui est à
+   * l'écran. Un banc qui recalculerait la condition de son côté prouverait sa
+   * propre arithmétique, pas le tracé (leçon n°46 — une sonde qui ment est
+   * pire que pas de sonde).
+   *
+   * `null` couvre les TROIS cas de non-tracé, et ils ne se distinguent pas
+   * ici : bloc vide, coïncidence avec le bord de colonne, mode fermé.
+   *
+   * ⚠️ Le caret n'en fait PAS partie, et c'est une décision mesurée : voir
+   * `REPERE_PIED`. Une exclusion du caret a existé une heure, et elle éteignait
+   * le repère dans le cas MÊME du constat — bloc mono-ligne qu'on vient de
+   * taper, caret laissé où la frappe le pose. Toute doc qui énumère les cas de
+   * `null` doit rester à jour : une sonde dont la doc énumère faux envoie le
+   * prochain banc chercher un bug là où il y a une règle.
+   */
+  repereEncre: null as number | null,
 }
 
 export function texteOverlay(): Graphics {
   return gfx
+}
+
+/**
+ * OÙ L'ENCRE S'ARRÊTE — l'abscisse du repère de largeur (constat n°20), en px
+ * de dessin depuis le bord gauche de la colonne, ou `null` s'il n'y a rien à
+ * borner.
+ *
+ * Les lignes de largeur nulle sont SAUTÉES et non comptées comme une fin
+ * d'encre à `x0` : un retour à la ligne isolé produit une ligne vide dont le
+ * `x0` dépend de l'alignement, et la retenir ferait sauter le repère d'un bord
+ * à l'autre au premier ⏎. Même garde que le souligné, qui l'écrit déjà
+ * (`if (l.largeur <= 0) continue`).
+ *
+ * Un bloc VIDE rend donc `null` par la même règle, sans cas particulier : zéro
+ * ligne d'encre, zéro maximum. La vérité se lit sur la MISE EN PAGE, jamais sur
+ * la chaîne saisie — « ␣␣␣ » n'est pas vide au sens du texte et l'est au sens de
+ * l'encre, et c'est l'encre que le repère borne (leçon n°48).
+ */
+function finEncre(mise: Mise): number | null {
+  let x: number | null = null
+  for (const l of mise.lignes) {
+    if (l.largeur <= 0) continue
+    const fin = l.x0 + l.largeur
+    if (x === null || fin > x) x = fin
+  }
+  return x
 }
 
 /** Le mode texte est-il ouvert ? Une comparaison — c'est le court-circuit que
@@ -898,6 +945,75 @@ export function texteActif(): boolean {
 
 const XBOITE = ACCENT_GPU
 const XNOEUD = ACCENT_GPU
+
+/**
+ * LE REPÈRE DE LARGEUR D'ENCRE (constat n°20) — ses trois chiffres.
+ *
+ * Le cadre bleu ne montre pas le texte, il montre la COLONNE : `bl * zoomBase`
+ * est posé à l'ouverture et ne bouge que par ses poignées, si bien que « O » et
+ * « ONELOVE » donnent exactement le même rectangle. C'est son rôle — cette
+ * largeur EST le retour à la ligne, la justification et l'alignement — mais
+ * rien ne le disait, et Reda a demandé « la zone de dessin est très large,
+ * non ? ». Ce qui manquait n'est pas de la géométrie, c'est un INDICATEUR
+ * (règle UX de Reda : jamais d'état sans indicateur ni sortie).
+ *
+ * TEINTE : celle du cadre, `XBOITE`, et pas un littéral. Le secondaire se dit
+ * par l'ALPHA, pas par une seconde couleur — et c'est ce qui le rend juste dans
+ * les DEUX apparences sans rien connaître d'elles : un accent à 35 % se fond
+ * vers le papier qu'il a derrière, clair ou sombre, là où un gris choisi pour le
+ * papier clair deviendrait le plus contrasté des deux traits sur le sombre.
+ * `jeton()` aurait été l'autre voie, mais `theme.ts` dit pourquoi ces couleurs-là
+ * sont des entiers : elles sont posées sur des `Graphics` redessinés à la frame,
+ * et un `getComputedStyle` n'a rien à y faire.
+ */
+/**
+ * LE PIED DU REPÈRE — ce qui l'empêche d'être lu comme un caret.
+ *
+ * HISTOIRE, parce qu'elle a coûté deux passes et qu'elle est instructive.
+ * `composer` pose `caretX[fin] = x0 + largeur` et `lignes[].largeur = largeur` :
+ * sur un bloc mono-ligne qu'on vient de taper — l'état par défaut — le caret et
+ * la fin d'encre sont le MÊME point, à 5·10⁻⁴ px près. Le repère se superposait
+ * donc au caret ; or le caret CLIGNOTE et le repère non, si bien qu'à chaque
+ * phase éteinte un fantôme restait allumé, débordant au-dessus et en dessous.
+ * Ça ne se lisait pas comme un indicateur, ça se lisait comme un caret cassé.
+ *
+ * PREMIÈRE CORRECTION, ÉCARTÉE : éteindre le repère quand le caret est dessus.
+ * La garde adverse l'a démolie AU RENDU, et elle avait raison — elle éteignait
+ * le repère dans le cas MÊME du constat de Reda, et pendant la phase éteinte du
+ * caret (530 ms sur 1060, la moitié du temps) l'image redevenait exactement
+ * celle qui a produit sa question : le cadre large et vide, rien qui dise où
+ * l'encre s'arrête. Un indicateur absent la moitié du temps dans le seul
+ * scénario qui l'a motivé, c'est le succès indiscernable de l'échec (n°64).
+ *
+ * FAUSSE PISTE, à ne pas reprendre : ne tracer le repère que quand le caret est
+ * éteint. Déroulé sur les deux phases, ça redonne EXACTEMENT l'image du défaut
+ * d'origine — l'antiphase n'est pas une atténuation, elle en est la définition.
+ *
+ * CE QUI RÈGLE LA QUESTION AU LIEU DE L'ARBITRER : le conflit ne venait pas de
+ * la POSITION mais de la FORME. Un segment vertical de la teinte du cadre EST
+ * un caret ; le même segment avec un PIED ne l'est plus, quelle que soit la
+ * phase de clignotement. La géométrie distingue là où l'alpha ne distinguait
+ * pas. L'exclusion du caret disparaît avec le défaut qu'elle visait.
+ *
+ * Le pied part vers l'INTÉRIEUR de la boîte (vers la colonne), jamais vers
+ * l'encre : il désigne le blanc qu'il borne. 6 px de mise en page, deux
+ * `lineTo` de plus dans le même trait — mesuré ~5 ns.
+ */
+const REPERE_PIED = 6
+const REPERE_ALPHA = 0.35
+/** Plus fin que le cadre (1,5) : la hiérarchie se lit aussi à l'épaisseur. */
+const REPERE_LARGEUR = 1
+/**
+ * DISTANCE MINIMALE AU BORD DE COLONNE, en px ÉCRAN — en deçà, le repère ne
+ * borne plus rien, il ÉPAISSIT le cadre.
+ *
+ * En px d'écran et non de dessin, parce que « les deux traits se confondent »
+ * est un fait d'écran : à fort zoom, deux px de dessin sont largement séparés,
+ * et au dézoom la colonne entière tient dans quelques px. 3 px est la somme des
+ * deux demi-épaisseurs (0,75 + 0,5) plus une marge — le seuil où les deux
+ * traits cessent de se toucher.
+ */
+const REPERE_MIN_PX = 3
 
 /**
  * Trace la boîte, le texte et le curseur pour la frame courante. Appelée à
@@ -997,6 +1113,65 @@ export function dessinerTexte(cam: Camera): void {
   for (let i = 1; i < 4; i++) gfx.lineTo(px(coins[i]![0], coins[i]![1]), py(coins[i]![0], coins[i]![1]))
   gfx.closePath()
   gfx.stroke({ color: XBOITE, width: 1.5, alpha: 0.9 })
+
+  /**
+   * ——— LE REPÈRE DE LARGEUR D'ENCRE (constat n°20) ———
+   *
+   * « Voici la colonne, voici le texte » — les deux d'un coup d'œil. La
+   * grandeur n'est pas nouvelle : `l.x0 + l.largeur` est l'avance
+   * typographique de la ligne, espaces de fin déjà retirés (`composer`), et
+   * elle ne servait jusqu'ici qu'au souligné.
+   *
+   * POURQUOI `x0 + largeur` ET NON `largeur` SEULE, qui est la grandeur du
+   * constat : les deux sont ÉGALES sous les alignements à gauche et justifié
+   * (`x0 = 0`), c'est-à-dire dans le régime du constat et le défaut. Elles
+   * divergent au centré et à droite, où l'encre est poussée vers la droite —
+   * et là, `largeur` seule poserait le repère au MILIEU du blanc, à un endroit
+   * où il n'y a ni encre ni bord. Un indicateur doit pointer ce qu'il nomme.
+   *
+   * DESSINÉ AVANT LES NŒUDS, et jamais après : les poignées restent les seules
+   * prises, elles doivent donc rester au-dessus. Le repère, lui, n'est
+   * saisissable par rien — `texteSaisir` ne connaît que les deux nœuds et le
+   * rectangle de la boîte ; un posé dessus tombe DANS la boîte et place le
+   * curseur, exactement comme un posé sur le blanc à côté. Rien à ajouter au
+   * test de prise, et surtout rien à y ajouter : un repère qui aurait l'air
+   * d'une poignée sans en être une serait pire que pas de repère.
+   */
+  let repere: number | null = null
+  const brut = finEncre(mise)
+  /**
+   * BORNÉ À LA COLONNE. `composer` interdit la césure au premier caractère
+   * (`i > curDebut`), donc un glyphe unique plus large que la colonne DÉBORDE :
+   * mesuré, une colonne de 20 px au corps 64 pousse la fin d'encre à 43,8, soit
+   * 2,2 × la colonne. Le repère se traçait alors HORS de la boîte — et le
+   * `hypot` étant une distance absolue, l'exclusion de coïncidence ne le voyait
+   * pas. Deux raisons de le rentrer plutôt que de l'assumer : aucun autre
+   * élément de l'overlay ne sort de la boîte, et surtout `texteSaisir` teste
+   * `X <= largeurD + 4` — un posé sur ce trait-là tombait DEHORS et **posait le
+   * bloc**. Un trait qui a l'air d'appartenir au widget et qui valide quand on
+   * le touche est pire que pas de trait (règle UX de Reda). Rentré, il coïncide
+   * avec le bord, donc l'exclusion l'éteint : le débordement reste visible par
+   * le glyphe lui-même, qui dépasse.
+   */
+  const xEncre = brut === null ? null : Math.min(brut, largeurD)
+  if (xEncre !== null) {
+    // COÏNCIDENCE avec le bord de colonne, mesurée à l'écran entre les deux
+    // points RÉELLEMENT tracés : `px`/`py` portent la rotation du canevas, donc
+    // cette distance est la vraie séparation à l'œil, à tout angle (leçon n°50
+    // — la bonne unité ET le bon référentiel).
+    const dx = px(largeurD, 0) - px(xEncre, 0)
+    const dy = py(largeurD, 0) - py(xEncre, 0)
+    if (Math.hypot(dx, dy) >= REPERE_MIN_PX) {
+      repere = xEncre
+      gfx
+        .moveTo(px(xEncre, 0), py(xEncre, 0))
+        .lineTo(px(xEncre, hauteurD), py(xEncre, hauteurD))
+        // LE PIED — ce qui empêche de le lire comme un caret. Voir REPERE_PIED.
+        .lineTo(px(xEncre + REPERE_PIED, hauteurD), py(xEncre + REPERE_PIED, hauteurD))
+        .stroke({ color: XBOITE, width: REPERE_LARGEUR, alpha: REPERE_ALPHA })
+    }
+  }
+  texteStats.repereEncre = repere
 
   // ——— LES NŒUDS LATÉRAUX (le geste du handbook : ils changent la FORME de la
   // boîte, donc le retour à la ligne — jamais la taille du texte) ———
@@ -1423,6 +1598,20 @@ function fermerComposition(): void {
   caretVisible = true
   memo = null
   gfx.clear()
+  /**
+   * LE REPÈRE MEURT AVEC SA COMPOSITION (constat n°20, leçon n°49).
+   *
+   * ICI et pas dans le retour anticipé de `dessinerTexte` — première version du
+   * diff, et elle était MORTE : cette fonction pose déjà `memo = null`, si bien
+   * que la frame suivante voit `composition === null` ET `memo === null` et sort
+   * sans rien toucher. La sonde aurait gardé l'abscisse du bloc précédent après
+   * chaque pose et chaque annulation, c'est-à-dire dans le cas ordinaire.
+   *
+   * `composition = null` ne s'écrit qu'ici, dans tout le module : cette porte
+   * est la seule, et une seule remise à zéro suffit donc — un second écrivain
+   * pour un invariant qui n'en a qu'un est ce que la leçon n°51 interdit.
+   */
+  texteStats.repereEncre = null
   majPanneau()
   hote?.repeindre()
 }
@@ -1912,7 +2101,16 @@ export function texteLecture(): {
     contours: number
   } | null
   geste: string | null
-  overlay: { visible: boolean; rebuilds: number; dernierMs: number; pireMs: number; contours: number }
+  overlay: {
+    visible: boolean
+    rebuilds: number
+    dernierMs: number
+    pireMs: number
+    contours: number
+    /** Abscisse du repère de largeur d'encre TRACÉ (px de dessin), ou `null`
+     * s'il ne l'a pas été — constat n°20, cf. `texteStats.repereEncre`. */
+    repereEncre: number | null
+  }
 } {
   const c = composition
   const mise = c === null ? MISE_VIDE : miseCourante()
@@ -1967,6 +2165,7 @@ export function texteLecture(): {
       dernierMs: texteStats.dernierMs,
       pireMs: texteStats.pireMs,
       contours: texteStats.contours,
+      repereEncre: texteStats.repereEncre,
     },
   }
 }
