@@ -43,21 +43,26 @@
  * possible sans re-parser est le COMPTE de contours annoncé par la composition
  * (`__encre.texte().composition.contours`), que le banc vérifie.
  *
- * **LE RENDU : les centres de disques de l'export SVG.**
+ * **LE RENDU : `__encre.centerline(id)`, doublé par l'export SVG.**
  *
- * ⚠️ C'EST UN REPLI, et il faut savoir pourquoi. L'instrument que le constat
- * n°18 désigne est `centerlineFor(rec.points, tessOptionsFor(rec))` —
- * **il n'est exposé nulle part sur `__encre`**. Le chemin de repli n'en est pas
- * moins EXACT : `sourceVectorielle` (`main.ts:15306`) appelle littéralement
+ * L'instrument que le constat n°18 désigne est `centerlineFor(rec.points,
+ * tessOptionsFor(rec))` — c'est exactement ce que la sonde `centerline` appelle,
+ * et c'est par elle que passent désormais les MESURES : elle rend les `Float64`
+ * du moteur, donc l'égalité se lit AU BIT (`ligneCentraleSonde`).
+ *
+ * L'export SVG reste lu à côté, comme SECOND témoin — les deux jumeaux de la
+ * leçon n°66 doivent dire la même chose. Il est EXACT lui aussi à sa
+ * quantification près : `sourceVectorielle` (`main.ts:15306`) appelle littéralement
  * `centerlineFor`, et `emettreContour` (`vectoriel.ts:142`) émet **un disque par
  * sub-point**, centré sur le point de ligne centrale. Chaque `M…a…` du SVG porte
  * donc un point de la ligne centrale RENDUE, sans aucune ré-interprétation.
  *
- * Ses DEUX limites, mesurées :
+ * Ses DEUX limites, mesurées — et c'est pour elles que la sonde existe :
  *  1. **Quantification.** `num(v, dec)` arrondit, et `decimalesPour(k = 1)` rend
  *     UNE décimale : 0,05 px par axe, et `cx = (x du M) + r` en cumule deux,
  *     soit ~0,1 px. Assez fin pour un écart de 9 px, **incapable de prouver le
- *     « 0 EXACTEMENT, au bit » que le constat attend APRÈS correctif.**
+ *     « 0 EXACTEMENT, au bit » que le constat attend APRÈS correctif** — d'où
+ *     `ligneCentraleSonde`.
  *  2. **Couverture.** Le SVG ne porte pas les plans de coupe du tranchage net
  *     (`netCut`) — sans objet sur du texte, qui n'est jamais coupé au moment
  *     de la pose.
@@ -111,6 +116,27 @@ export function centresDisques(d, k = 1) {
 /** La ligne centrale RENDUE d'un chemin, prête à comparer à `stroke.points`. */
 export const ligneCentraleRendue = (chemin) => centresDisques(chemin.d, chemin.k)
 
+/**
+ * LA LIGNE CENTRALE, SANS EPSILON — `__encre.centerline(id)` mis à la forme des
+ * deux fonctions ci-dessus.
+ *
+ * C'est l'instrument que le constat n°18 désigne : la sonde appelle
+ * littéralement `centerlineFor(rec.points, tessOptionsFor(rec))`, donc elle rend
+ * les `Float64` du moteur, sans passer par la quantification à UNE décimale du
+ * fichier SVG. C'est ce qui permet d'exiger « 0 EXACTEMENT » après correctif au
+ * lieu de « ≤ 0,15 px » — un oracle sans epsilon ne se truque pas.
+ *
+ * Le chemin SVG reste utilisé à côté, et pas par nostalgie : `centerlineFor` et
+ * `tessellateStroke` portent la MÊME passe de lissage en DEUX exemplaires
+ * (leçon n°66), et les faire mesurer le même trait est la seule façon de voir
+ * qu'ils n'ont pas divergé.
+ */
+export const ligneCentraleSonde = (l) => {
+  const out = []
+  for (let i = 0; i < l.x.length; i++) out.push([l.x[i], l.y[i], l.r[i]])
+  return out
+}
+
 /* ─────────────────────── la mesure ─────────────────────── */
 
 /** Distance d'un point au segment [a, b]. */
@@ -144,6 +170,11 @@ export function distancePolyligne(px, py, source) {
  * pas décorative : elle sépare « le lissage a coupé DEUX angles » (max grand,
  * médiane nulle) de « toute la lettre a fondu » (les deux grands). Un maximum
  * seul ne distingue pas ces deux dégâts, qui n'appellent pas le même correctif.
+ *
+ * ⚠️ `max` est ARRONDI à 3 décimales — c'est ce qui rend le journal lisible, et
+ * c'est exactement ce qu'il ne faut PAS asserter quand on exige « 0 au bit » :
+ * `0,0004` s'y afficherait `0`. `brut` est la valeur non arrondie, et c'est elle
+ * que les cas comparent à zéro.
  */
 export function ecartMax(rendu, source) {
   let max = 0
@@ -159,7 +190,7 @@ export function ecartMax(rendu, source) {
   }
   tous.sort((a, b) => a - b)
   const med = tous.length === 0 ? 0 : tous[tous.length >> 1]
-  return { max: +max.toFixed(3), mediane: +med.toFixed(3), ou, points: rendu.length }
+  return { max: +max.toFixed(3), brut: max, mediane: +med.toFixed(3), ou, points: rendu.length }
 }
 
 /* ─────────────────────── gardes de prémisse ─────────────────────── */

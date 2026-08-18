@@ -96,6 +96,27 @@ export interface BrushOptions {
    * sac que le trait porte déjà jusqu'au chunk, où le shader le consomme.
    */
   grain?: number
+  /**
+   * GÉOMÉTRIE EXACTE (constat n°18) : la ligne centrale est celle des points
+   * rangés, sans lissage spline. `smoothCenterline` est écrit pour un tracé À
+   * MAIN LEVÉE — chaque sommet intérieur y devient le point de CONTRÔLE d'une
+   * quadratique, donc n'est plus SUR la courbe. Sur un contour de glyphe, dont
+   * les sommets sont la lettre elle-même, ça coupe les angles du E, du L et du
+   * V (9 px de dessin mesurés à 200 px de corps, contre 0,004 px de tolérance
+   * d'aplatissement de la fonte).
+   *
+   * Il vit dans `BrushOptions`, comme `grain` : c'est une propriété de ce qui a
+   * produit les points, pas une décision de la frame — donc persisté, propagé
+   * par `tessOptionsFor` et conservé par `bakedBrush` (un morceau de texte
+   * DÉCOUPÉ reste exact, comme son parent).
+   *
+   * ⚠️ DISTINCT de `bakedRadius`, et ça n'est pas un doublon : tous les
+   * morceaux découpés portent `bakedRadius`, et ils doivent continuer de se
+   * lisser EXACTEMENT comme leur parent intact — les en dispenser rouvrirait la
+   * leçon n°56 (un morceau qui diverge de l'original). Ce drapeau-ci est propre
+   * à ce dont la géométrie est DÉJÀ la vérité.
+   */
+  exactCenterline?: boolean
 }
 
 export interface StrokeGeometry {
@@ -205,21 +226,34 @@ function ensureSub(points: number): void {
 }
 
 /**
+ * Recopie rawX/rawY/rawR[0..n) dans subX/subY/subR — la ligne centrale EST la
+ * polyligne d'entrée, au bit près. Deux appelants : un tracé trop court pour
+ * qu'une spline ait un sens (n ≤ 2), et `exactCenterline` (contour de glyphe,
+ * constat n°18). EXTRAITE plutôt que dupliquée : ces trois lignes sont le
+ * court-circuit du lissage, et deux copies divergeraient au premier correctif
+ * (leçon n°66).
+ */
+function copyCenterline(n: number): number {
+  ensureSub(n)
+  for (let i = 0; i < n; i++) {
+    subX[i] = rawX[i]!
+    subY[i] = rawY[i]!
+    subR[i] = rawR[i]!
+  }
+  return n
+}
+
+/**
  * Lisse rawX/rawY/rawR[0..n) vers subX/subY/subR : la courbe passe par les
  * points milieux avec les points d'entrée comme contrôles. La subdivision est
  * proportionnelle à l'angle du virage — les lignes droites ne coûtent rien.
  * Retourne le nombre de points lissés.
+ *
+ * `exact` court-circuite tout le lissage : la ligne centrale sort telle qu'elle
+ * est entrée (cf. `BrushOptions.exactCenterline`).
  */
-function smoothCenterline(n: number, quality: number): number {
-  if (n <= 2) {
-    ensureSub(n)
-    for (let i = 0; i < n; i++) {
-      subX[i] = rawX[i]!
-      subY[i] = rawY[i]!
-      subR[i] = rawR[i]!
-    }
-    return n
-  }
+function smoothCenterline(n: number, quality: number, exact: boolean): number {
+  if (exact || n <= 2) return copyCenterline(n)
   const maxSteps = Math.min(80, Math.ceil(BASE_SPLINE_STEPS * quality))
   ensureSub((n - 2) * (maxSteps + 1) + 2)
   subX[0] = rawX[0]!
@@ -819,10 +853,11 @@ let cutEny = 0
  *
  * ⚠️ LEUR MISE EN PLACE, ELLE, EXISTE EN DEUX EXEMPLAIRES — les trois
  * expressions ci-dessous (`buildProfile`, l'écrêtage de `detail`, le
- * `smoothCenterline(n, min(20, √detail))`) sont dupliquées entre
- * `centerlineFor` et `tessellateStroke`. **Les modifier ici sans les modifier
- * là-bas désynchronise le SVG de l'écran EN SILENCE** : aucun typecheck, aucun
- * test unitaire ne le verrait, seul un A/B visuel le rattraperait (leçon n°66).
+ * `smoothCenterline(n, min(20, √detail), exactCenterline)`) sont dupliquées
+ * entre `centerlineFor` et `tessellateStroke`. **Les modifier ici sans les
+ * modifier là-bas désynchronise le SVG de l'écran EN SILENCE** : aucun
+ * typecheck, aucun test unitaire ne le verrait, seul un A/B visuel le
+ * rattraperait (leçon n°66).
  * Signalé plutôt qu'extrait : sortir ces lignes du corps de `tessellateStroke`,
  * qui est sur le chemin pointeur→pixel, coûterait plus cher que le renvoi.
  *
@@ -843,7 +878,7 @@ export function centerlineFor(
   const n = buildProfile(rawPoints, opts)
   if (n === 0) return { x: new Float64Array(0), y: new Float64Array(0), r: new Float64Array(0) }
   const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
-  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)))
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true)
   const x = new Float64Array(m)
   const y = new Float64Array(m)
   const r = new Float64Array(m)
@@ -876,7 +911,7 @@ export function tessellateStroke(
   // ici et dans `centerlineFor`, qui alimente l'export SVG. Les modifier d'un
   // seul côté désynchronise le fichier exporté de ce que montre l'écran, **en
   // silence** — rien dans le typecheck ne le verrait (leçon n°66).
-  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)))
+  const m = smoothCenterline(n, Math.min(20, Math.sqrt(detail)), opts.exactCenterline === true)
 
   // Passe 3 — géométrie (borne haute : un disque par point + un quad par segment).
   const JOIN_SEGMENTS = segmentsFor(maxR, detail)

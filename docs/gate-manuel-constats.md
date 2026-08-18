@@ -1034,3 +1034,95 @@ Le correctif est probablement de faire suivre au chemin de sélection ce que le
 rendu fait déjà : passer par `camera.viewQuad` plutôt que par deux coins, ou
 normaliser min/max dans `query`. ⚠️ Normaliser dans `query` toucherait TOUS ses
 appelants — à mesurer, pas à supposer.
+
+## BLOQUANTE OUVERTE sur `4eb26fe` — 674 traits sur-sélectionnés (2026-08-18)
+
+> Mesurée par la garde adverse en A/B strict, trois builds, même semis (20 000
+> traits), même lasso (ellipse de 300 sommets), même zoom, plafond atteint dans
+> tous les cas. **À CORRIGER AVANT TOUT AUTRE COMMIT.**
+
+### Le défaut, et c'est de moi
+
+Sous `PREVIEW_MAX`, un trait dont la médiane est DEHORS mais dont la largeur est
+mordue (`!anyIn && anyNear`) tombait au `continue` sans être ni teinté ni compté.
+J'ai voulu refermer ce silence en le prenant ENTIER et en le comptant. La garde a
+mesuré, et **j'ai conclu mon propre raisonnement à l'envers** :
+
+| build | sélection | aperçus | **total touché** | toast |
+|---|---|---|---|---|
+| **vérité** (`PREVIEW_MAX` neutralisé) | 4856 | 116 | **4972** | — |
+| **sans mon correctif** | 4908 | 64 | **4972** | « 53 traits pris entiers » |
+| **`4eb26fe`, avec** | 5582 | 64 | **5646** | « **727** » |
+
+**Sans le correctif, le plafond ne perd RIEN** (4972 = 4972) : il convertit 52
+découpes partielles en 52 traits pris entiers, et il les compte. **Avec, 674
+traits de plus partent dans la sélection** — des traits que la vérité ne
+sélectionne pas du tout. Le compte annoncé passe de 53 à 727, ×13,7.
+
+### Pourquoi c'est aussi gros
+
+**`anyNear` n'est pas « près du lasso », c'est « dans sa BBOX DILATÉE ».** Il est
+posé (`main.ts:5405`) dans le `else` du rejet par bbox élargie, **avant tout
+`pointInPoly`**. Sur un lasso elliptique, `dehorsProches` vaut **1423** —
+l'essentiel étant des traits assis dans les **coins de la bbox**, visiblement
+hors de la boucle dessinée. Reda verrait des traits sélectionnés manifestement
+en dehors de la forme qu'il vient de tracer, et ensuite déplaçables et
+supprimables. C'est la sur-sélection la plus lisible qui soit.
+
+Et la perte que je refermais **n'a pas eu lieu** : les 52 rabats étaient tous des
+`anyIn && anyOut`, déjà teintés et comptés. Le trou (b) sous plafond est réel en
+théorie, mais de taille **0 face à 674**.
+
+Mon argument — « deux plafonds ne peuvent pas donner deux réponses opposées à la
+même classe de trait » — reste juste, mais il conclut dans l'AUTRE sens : c'est
+le **filet de tronçons** qui est trop généreux au cas `!anyIn`, pas le plafond de
+parents qui était trop avare.
+
+### Le correctif retenu (celui de la garde, meilleur que mes deux)
+
+Se servir de la grille **déjà construite hors boucle** (`main.ts:5291`) :
+
+```ts
+} else if (anyNear && bord.touche(sx0 - rEcr, sy0 - rEcr, sx1 + rEcr, sy1 + rEcr)) {
+```
+
+Un seul lookup O(1) par trait. Et la bbox `sx0…sy1` est **complète et fiable dans
+cette branche précisément parce que `!anyIn` empêche le `break`** de la boucle de
+points. Même grandeur, même unité, même référentiel que le garde `anyBord` vingt
+lignes plus bas.
+
+### Les deux autres points de la même passe
+
+**BLOQUANTE — `main.ts:7214` : la troisième porte rouvre le défaut du message.**
+`refuses` compte désormais DEUX causes et le message en cite UNE au hasard
+(« plafond 64 » pour un refus causé par 129 tronçons). **C'est mot pour mot le
+défaut que je viens de fermer dans `selectByLasso` et de rouvrir dans
+`appliquerBooleen`.** Correctif : `refusesParents`/`refusesTroncons`, deux
+`console.warn`, une seule phrase composée — le patron écrit vingt lignes plus haut.
+
+**Signalement — `main.ts:5642` : `toast(\`Groupe — …\`)` écrase le toast fusionné.**
+Même mécanisme, et **plus facile à déclencher** que la collision qu'on vient de
+fermer (un groupe dans la sélection + un seul rabat suffisent). Correctif à trois
+lignes de là : sortir `etendreAuxGroupes()` avant, pousser sa phrase dans le même
+tableau `causes`, faire l'unique `toast()` en dernier.
+
+### Ce qui est mesuré SAIN, et n'a pas à être retouché
+
+- **Le toast fusionné** : `#toast` a `max-width: none`, `white-space: normal`,
+  `overflow: visible` — il ENVELOPPE, il ne tronque jamais, et sa largeur est
+  plafonnée à 50 vw par son conteneur. Le message des deux causes fait 118
+  caractères, 627 px, **une seule ligne** sur la machine cible.
+- **L'ordre des parts** : sur semis 20 000, la cause parents tire 727 fois, la
+  cause tronçons **0** (elle demande un peigne délibéré de 65 dents). Le plus
+  fréquent est bien en tête.
+- **Les deux rabats muets mineurs** (`5554`, `5602`) : instrumentés et rejoués
+  sur 498 payants → **0 et 0**. Ils ne sont pas atteints : ce sont les cas
+  dégénérés que `decoupeTransverseUtile` et `decoupeUtile` filtrent en amont.
+  Les laisser ; un chiffre toujours nul dans un message est du bruit.
+- **La troisième porte** : bon endroit, bonne grandeur (`e.runs` est littéralement
+  le tableau passé à `beginPreviewSplit` la ligne suivante).
+
+### Détail de forme, à corriger au passage
+
+`nTraits(1)` donne « 1 trait **pris entiers** » (accord), et « lasso trop découpé
+pour **ce trait** » reste au singulier quand le compte est pluriel.

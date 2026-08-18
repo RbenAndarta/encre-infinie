@@ -5441,17 +5441,38 @@ function selectByLasso(poly: number[]): void {
       if (anyIn) {
         if (anyOut) rabattusParents++
         tintSelected(s)
-      } else if (anyNear) {
-        // LE TROU (b) SOUS PLAFOND — médiane dehors, largeur mordue. Il tombait
-        // au `continue` sans être ni teinté ni compté : le trait était perdu, en
-        // silence, alors que sans plafond il aurait été partiellement pris. Et
-        // l'incohérence sautait aux yeux une fois les deux plafonds côte à côte
-        // — le filet de tronçons répond `tintSelected` + compté au MÊME cas,
-        // celui-ci ne répondait rien. Deux plafonds ne peuvent pas donner deux
-        // réponses opposées à la même classe de trait.
-        rabattusParents++
-        tintSelected(s)
       }
+      /**
+       * ⚠️ PAS DE RABAT POUR LE TROU (b) SOUS PLAFOND — et c'est une MESURE qui
+       * l'a décidé, contre deux tentatives de ma part.
+       *
+       * Un trait dont la médiane est DEHORS mais dont la largeur est mordue
+       * (`!anyIn && anyNear`) tombe ici sans être teinté ni compté. J'ai cru
+       * deux fois que c'était un silence à refermer, par lecture de code. Les
+       * deux fois, la mesure a dit non — et la seconde compare les ENSEMBLES
+       * d'ids, pas les cardinaux (semis 20 000, lasso elliptique de 300
+       * sommets, plafond réellement atteint, 10 691 candidats) :
+       *
+       *   vérité (plafond neutralisé)      8650 ids touchés
+       *   SANS rabat                       8650 — jeu IDENTIQUE, 0 perdu
+       *   rabat sur `anyNear` seul         9949 — 1 299 en trop
+       *   rabat filtré par `bord.touche`   8834 — 184 en trop, tous FAUX
+       *
+       * **Le plafond nu ne perd RIEN.** Le silence que je voulais fermer est un
+       * ensemble VIDE, et chaque rabat n'ajoutait que des faux positifs.
+       *
+       * Pourquoi aucun filtre bon marché ne peut marcher : `bord.touche` sur une
+       * bbox dilatée est une condition NÉCESSAIRE d'une morsure de largeur,
+       * jamais SUFFISANTE. La réponse exacte demande `sectionsTransverses` —
+       * exactement ce que ce plafond existe pour ne pas payer. Cette branche ne
+       * peut pas être à la fois bon marché et juste.
+       *
+       * (Un second défaut avait échappé aux deux tentatives : la branche perdait
+       * le garde `transverse` que porte son jumeau plus bas. Sur un trait à
+       * épaisseur VERROUILLÉE, le chemin sans plafond ne sélectionne pas, le
+       * chemin sous plafond teintait — deux réponses opposées à la même classe
+       * de trait, précisément ce que le rabat prétendait fermer.)
+       */
       continue
     }
     /**
@@ -5634,12 +5655,22 @@ function selectByLasso(poly: number[]): void {
     console.warn(`[encre] découpe : ${rabattusTroncons} traits pris ENTIERS (plafond de tronçons ${TRONCONS_MAX})`)
     causes.push(`${nTraits(rabattusTroncons)} pris entiers — lasso trop découpé pour ce trait`)
   }
-  if (causes.length > 0) toast(causes.join(' · '))
   // GROUPES (T14) : l'extension a lieu ICI, une fois le balayage terminé — un
   // trait ajouté en cours de boucle serait re-testé contre le polygone, et un
   // membre hors du lasso en sortirait aussitôt.
   const enGroupe = etendreAuxGroupes()
-  if (enGroupe > 0) toast(`Groupe — ${nTraits(enGroupe)} de plus pris`)
+  // ⚠️ SA PHRASE ENTRE DANS LE MÊME TOAST, elle ne s'ajoute pas après. Un second
+  // `toast()` ÉCRASE le premier — et celui-ci était plus facile à déclencher que
+  // la collision des deux rabats qu'on vient de fermer (il suffit d'un groupe
+  // dans la sélection et d'UN seul rabat). Le toast se construit donc en un seul
+  // endroit. ⚠️ « Une seule fois » vaut pour CETTE fonction, pas pour le geste :
+  // `finirGesteSelection` enchaîne sur `appliquerBooleen`, qui toaste sur TOUTES
+  // ses sorties — donc au moindre ⇧-lasso, geste ordinaire, cette phrase part et
+  // meurt avant d'être lue. Antérieur à ce diff, non couvert par un banc (le cas
+  // 6 de `banc:t3` lit la CONSOLE, pas le toast), et à traiter quand le toast
+  // deviendra une file plutôt qu'un slot.
+  if (enGroupe > 0) causes.push(`Groupe — ${nTraits(enGroupe)} de plus pris`)
+  if (causes.length > 0) toast(causes.join(' · '))
   // géométrie d'origine (bouton Réinitialiser) — buffers partagés, réf suffit
   selOriginal.clear()
   for (const s of selected) selOriginal.set(s.id, snapshotGeom(s))
@@ -7158,7 +7189,16 @@ function appliquerBooleen(
     if (pendingSplits.has(id)) restorePreviewParent(s)
     untintSelected(s)
   }
-  let refuses = 0
+  /**
+   * DEUX CAUSES DE REFUS, DEUX COMPTEURS — le même motif que
+   * `rabattusParents`/`rabattusTroncons` dans `selectByLasso`, et il a fallu
+   * qu'une garde me montre que je venais de FERMER ce défaut là-bas et de le
+   * ROUVRIR ici : un compteur unique forçait le message à citer une limite au
+   * hasard entre deux (« plafond 64 » pour un refus causé par 129 tronçons).
+   * Corriger un motif à un endroit ne le corrige pas là où il se répète.
+   */
+  let refusesParents = 0
+  let refusesTroncons = 0
   for (const [id, e] of cible) {
     const s = strokes[id]!
     if (e.plein) {
@@ -7175,7 +7215,7 @@ function appliquerBooleen(
      * SÛR de l'échec, et il est ANNONCÉ — jamais silencieux.
      */
     if (previewSplits.size >= PREVIEW_MAX) {
-      refuses++
+      refusesParents++
       continue
     }
     /**
@@ -7190,11 +7230,11 @@ function appliquerBooleen(
      * prétend borner. Le commentaire disait « il borne les deux chemins » : vrai
      * des chemins de clip, faux des PORTES.
      *
-     * Le refus passe par `refuses`, la règle inverse déjà écrite et annoncée
+     * Le refus passe par `refusesTroncons`, la règle inverse déjà écrite et
      * juste au-dessus — pas un second chemin de repli (leçon n°58).
      */
     if (e.runs.length > TRONCONS_MAX) {
-      refuses++
+      refusesTroncons++
       continue
     }
     beginPreviewSplit(s, e.runs)
@@ -7211,9 +7251,20 @@ function appliquerBooleen(
   if (transverses > 0) {
     console.warn(`[encre] ${libelle} : ${transverses} coupes TRANSVERSES reprises entières (composition 1D)`)
   }
+  const refuses = refusesParents + refusesTroncons
   if (refuses > 0) {
-    console.warn(`[encre] ${libelle} : ${refuses} traits laissés DEHORS (plafond ${PREVIEW_MAX})`)
-    toast(`${libelle} — ${nTraits(n)} (${refuses} traits partiels au-delà de la limite)${biais}`)
+    // Chaque cause dit SA limite : la console garde les deux traces séparées, et
+    // le toast nomme celle qui a réellement tiré plutôt qu'un chiffre au hasard.
+    const pourquoi: string[] = []
+    if (refusesParents > 0) {
+      console.warn(`[encre] ${libelle} : ${refusesParents} traits laissés DEHORS (plafond d'aperçus ${PREVIEW_MAX})`)
+      pourquoi.push(`${refusesParents} au-delà du nombre d'aperçus`)
+    }
+    if (refusesTroncons > 0) {
+      console.warn(`[encre] ${libelle} : ${refusesTroncons} traits laissés DEHORS (plafond de tronçons ${TRONCONS_MAX})`)
+      pourquoi.push(`${refusesTroncons} trop découpés`)
+    }
+    toast(`${libelle} — ${nTraits(n)} (traits partiels laissés dehors : ${pourquoi.join(', ')})${biais}`)
     return
   }
   // Une opération qui VIDE la sélection ne laisse rien à l'écran : sans un mot,
@@ -15598,6 +15649,14 @@ installTexte(
        * glyphe n'a ni pression, ni fuseau d'extrémité (il est FERMÉ : ses deux
        * bouts sont le même point), et le streamline arrondirait les angles
        * d'un « M » ou d'un « W ».
+       *
+       * ET `exactCenterline` (constat n°18) : `bakedRadius` ne court-circuite
+       * que perfect-freehand — la passe de LISSAGE SPLINE, elle, reste sur le
+       * chemin de tout trait, et c'est ELLE qui arrondit les angles du E, du L
+       * et du V (9 px de dessin mesurés à 200 px de corps, contre les 0,004 px
+       * de `TOL_DESSIN` auxquels la fonte a été aplatie). La précaution du
+       * streamline avait été prise contre le mauvais lisseur ; les points
+       * rangés SONT le contour, il n'y a rien à interpréter.
        */
       const brosse: BrushOptions = {
         size: epaisseur,
@@ -15605,6 +15664,7 @@ installTexte(
         streamline: 0,
         simulatePressure: false,
         bakedRadius: true,
+        exactCenterline: true,
       }
       const ops: HistoryOp[] = []
       for (const t of traits) {
@@ -17452,6 +17512,23 @@ window.addEventListener('keyup', (e) => {
     if (!s || s.deleted) return null
     const g = tessellateStroke(s.points, tessOptionsFor(s))
     return { pos: Array.from(g.positions.subarray(0, g.vertexCount * 2)), sommets: g.vertexCount }
+  },
+  /**
+   * LIGNE CENTRALE d'un trait, par le VRAI constructeur d'options — la passe 2
+   * de `tessellateStroke`, arrêtée avant les triangles (`centerlineFor`).
+   *
+   * Sonde du constat n°18 : l'écart entre le tracé RANGÉ et la ligne centrale
+   * RENDUE est exactement ce que le lissage spline lui prend. Sans elle, un
+   * banc doit passer par l'export SVG, qui écrit à UNE décimale et plafonne
+   * donc à ~0,15 px — incapable de prouver le « 0 exactement » que le
+   * court-circuit promet. Ici l'égalité se lit au BIT, et un oracle sans
+   * epsilon ne se truque pas (leçon n°95).
+   */
+  centerline: (id: number) => {
+    const s = strokes[id]
+    if (!s || s.deleted) return null
+    const l = centerlineFor(s.points, tessOptionsFor(s))
+    return { x: Array.from(l.x), y: Array.from(l.y), r: Array.from(l.r) }
   },
   /** Preuve du bakage de RAYON (moteur-ordre Temps 2, point 3) sur les traits
    * RÉELS du document : le bakage doit être neutre sur la géométrie, et
