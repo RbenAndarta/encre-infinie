@@ -31,7 +31,7 @@ import {
   type BrushOptions,
   type StrokeGeometry,
 } from './tessellate'
-import { appliquerH, facteurLocal, quadHomographie, type Quad } from './homography'
+import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homographie, type Quad } from './homography'
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
@@ -3830,9 +3830,14 @@ interface SplitPiece {
    *
    * Elle EXISTE pour la coupe transverse (`RubanTransverse`), dont le premier
    * point est décalé latéralement et dont le premier segment ne dit donc rien du
-   * plan ; elle est ABSENTE de la coupe longitudinale, où la devinette du
-   * tessellateur (le premier segment du morceau) est exacte et doit le rester au
-   * bit. Voir `BrushOptions.cutStartDir` pour le chiffre du défaut.
+   * plan. Elle est absente des bouts INTÉRIEURS d'une coupe longitudinale, où la
+   * devinette du tessellateur (le premier segment du morceau) est exacte et doit
+   * le rester au bit — mais elle est PRÉSENTE aux deux bouts EXTRÊMES quand le
+   * parent en portait un : ce bout-là n'est pas neuf, c'est le bout DU PARENT, et
+   * il a été tranché par le plan du parent. Chaque découpeur qui donne à un
+   * morceau le `capStart` du parent lui donne donc aussi son `cutStartDir` —
+   * les deux décrivent le MÊME bout, et les séparer, c'est rendre l'arrondi en
+   * silence. Voir `BrushOptions.cutStartDir` pour le chiffre du défaut.
    *
    * ⚠️ JUMEAU DÉCLARÉ : `ClipRun` porte les deux mêmes champs, pour la même
    * raison — c'est lui que `pendingSplits` mémorise et que l'aperçu tessellise.
@@ -4747,8 +4752,10 @@ interface ClipRun {
   capStart: boolean
   capEnd: boolean
   /** Le plan de coupe de ce bout — voir `SplitPiece.dirStart`, dont ces deux
-   * champs sont le jumeau déclaré. `clipBakedByPoly` ne les renseigne JAMAIS
-   * (sa devinette est exacte) ; `rubansDepuisSections`, si. */
+   * champs sont le jumeau déclaré. `clipBakedByPoly` ne les renseigne qu'aux
+   * deux bouts EXTRÊMES, et seulement s'ils venaient déjà tranchés du parent
+   * (aux bouts intérieurs, neufs, sa devinette est exacte) ;
+   * `rubansDepuisSections`, à tous ses bouts. */
   dirStart?: [number, number]
   dirEnd?: [number, number]
 }
@@ -4807,6 +4814,14 @@ function clipBakedByPoly(
   // du 2026-08-02, « ARRONDI »). On lit donc la vérité du trait au lieu de la
   // supposer.
   let capStart = brush.capStart !== false
+  // LE PLAN VOYAGE AVEC LE CAP, parce qu'ils décrivent le MÊME bout. Le premier
+  // tronçon démarre sur l'extrémité D'ORIGINE : si celle-ci était déjà une
+  // coupure, elle avait un plan, et c'est CELUI-LÀ qu'il faut lui rendre. Le
+  // retirer — ce que faisait `splitStroke` pour TOUS les morceaux — rend l'embout
+  // ROND au bout que personne n'a recoupé, en silence et pour de bon.
+  // `undefined` dès la première coupure, exactement comme `capStart` passe à
+  // faux : les bouts suivants sont NEUFS et la devinette y est exacte.
+  let dirStart = brush.cutStartDir
   for (let k = 1; k < m; k++) {
     const x = bp[k * 3]!
     const y = bp[k * 3 + 1]!
@@ -4817,16 +4832,25 @@ function clipBakedByPoly(
     if (midIn === runIn) {
       run.push(x, y, r)
     } else {
-      if (run.length >= 6) runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: false })
+      if (run.length >= 6)
+        runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: false, dirStart })
       run = [px, py, bp[(k - 1) * 3 + 2]!, x, y, r]
       runIn = midIn
       capStart = false
+      dirStart = undefined
     }
   }
   // Même raison qu'au départ, à l'autre bout : la DERNIÈRE suite se termine sur
   // l'extrémité d'origine, plate si une coupe antérieure l'avait tranchée.
   if (run.length >= 6)
-    runs.push({ points: Float32Array.from(run), inside: runIn, capStart, capEnd: brush.capEnd !== false })
+    runs.push({
+      points: Float32Array.from(run),
+      inside: runIn,
+      capStart,
+      capEnd: brush.capEnd !== false,
+      dirStart,
+      dirEnd: brush.cutEndDir,
+    })
   return runs
 }
 
@@ -5093,6 +5117,9 @@ function cutBakedByLine(
   // Même correctif que dans la jumelle, et pour la même raison : trancher DEUX
   // FOIS au même endroit rendait l'embout rond au premier morceau.
   let capStart = brush.capStart !== false
+  // …et le PLAN de ce bout-là avec lui (cf. `clipBakedByPoly`) : un cap sans son
+  // plan, c'est le même arrondi, simplement plus discret.
+  let dirStart = brush.cutStartDir
   for (let i = 1; i < n; i++) {
     const ax = baked[(i - 1) * 3]!
     const ay = baked[(i - 1) * 3 + 1]!
@@ -5109,14 +5136,21 @@ function cutBakedByLine(
       const cy = ay + (by - ay) * t
       const cr = ar + (br - ar) * t
       run.push(cx, cy, cr)
-      if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: false })
+      if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: false, dirStart })
       run = [cx, cy, cr]
       capStart = false
+      dirStart = undefined
     }
     run.push(bx, by, br)
   }
   if (run.length >= 6)
-    pieces.push({ points: Float32Array.from(run), capStart, capEnd: brush.capEnd !== false })
+    pieces.push({
+      points: Float32Array.from(run),
+      capStart,
+      capEnd: brush.capEnd !== false,
+      dirStart,
+      dirEnd: brush.cutEndDir,
+    })
   return pieces
 }
 
@@ -5708,6 +5742,11 @@ function selectByLasso(poly: number[]): void {
           sections,
           s.brush.capStart !== false,
           s.brush.capEnd !== false,
+          // …ET les plans qu'il porte déjà à ces mêmes bouts, LUS et jamais
+          // redevinés : sur un morceau transverse, la devinette du premier
+          // segment ment de 64° (cf. `tangenteBout`).
+          s.brush.cutStartDir,
+          s.brush.cutEndDir,
           polyLocal,
         )
         if (decoupeTransverseUtile(rubans, sc)) {
@@ -6134,16 +6173,22 @@ function couperAuxCiseaux(px: number, py: number): void {
   // ce que Reda le voie à l'écran le 2026-08-02 (« ARRONDI »). Les quatre
   // découpeurs lisent désormais la même vérité — un défaut CONNU et non corrigé
   // ne se signale pas dans un commentaire, il se date et se planifie.
+  // Le plan de chaque bout EXTRÊME suit son cap — même règle que chez les trois
+  // autres découpeurs, et pour la même raison : un bout que personne n'a recoupé
+  // garde le plan qui l'avait tranché. Le bout NEUF du milieu n'en a pas : la
+  // devinette du tessellateur y est exacte (le morceau part dans l'axe).
   const pieces: SplitPiece[] = [
     {
       points: coupeAvant(baked, bestSeg, sommet, cx, cy, cr),
       capStart: s.brush.capStart !== false,
       capEnd: false,
+      dirStart: s.brush.cutStartDir,
     },
     {
       points: coupeApres(baked, bestSeg, sommet, cx, cy, cr),
       capStart: false,
       capEnd: s.brush.capEnd !== false,
+      dirEnd: s.brush.cutEndDir,
     },
   ]
   const ids = splitStroke(s, pieces)
@@ -7172,13 +7217,27 @@ function intervallesVersRuns(
   let debut = 0
   let pos = 0
   let ci = 0
-  const pousser = (fin: number, capEnd: boolean): void => {
+  const pousser = (fin: number, capEnd: boolean, dernier = false): void => {
     if (cur.length < 6) return
+    // Le PLAN suit le CAP, aux deux bouts extrêmes et seulement là (même règle
+    // que les trois autres découpeurs) : `debut <= eps` dit « ce bout-là est
+    // celui du parent ».
+    //
+    // ⚠️ Le bout de FIN se lit sur `dernier`, PAS sur `capEnd`. Lire `capEnd`
+    // aurait paru marcher et se serait trompé sur exactement le cas qui compte :
+    // quand le parent est LUI-MÊME un morceau déjà tranché, son `capEnd` vaut
+    // faux, donc le dernier tronçon reçoit `capEnd: false` — et on aurait jeté
+    // son plan en croyant le garder. Le cap dit « ce bout est-il rond ? »,
+    // `dernier` dit « ce bout est-il celui du parent ? » ; ce sont deux
+    // questions, et seule la seconde décide ici.
+    const auDepart = debut <= eps
     runs.push({
       points: Float32Array.from(cur),
       inside: dansIv(iv, (debut + fin) / 2),
-      capStart: debut <= eps ? brush.capStart !== false : false,
+      capStart: auDepart ? brush.capStart !== false : false,
       capEnd,
+      dirStart: auDepart ? brush.cutStartDir : undefined,
+      dirEnd: dernier ? brush.cutEndDir : undefined,
     })
   }
   for (let i = 1; i < n; i++) {
@@ -7204,7 +7263,7 @@ function intervallesVersRuns(
     cur.push(bx, by, br)
     pos += len
   }
-  pousser(pos, brush.capEnd !== false)
+  pousser(pos, brush.capEnd !== false, true)
   return runs
 }
 
@@ -9815,6 +9874,40 @@ function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
 /** Installe une géométrie sur un trait NON en cours de drag (transform
  * instantané / undo-redo / legacy) : retrait du champ/mesh, réécriture des
  * points, recalcul, re-tessellation. Invalide les tuiles départ + arrivée. */
+
+/**
+ * LE SEUL ÉCRIVAIN DE LA BROSSE À LA POSE D'UNE GÉOMÉTRIE, et il y en a
+ * exactement DEUX appelants : `setStrokeGeometry` et la branche GLISSEMENT de
+ * `applyTransformOp`, qui écrit à la main ce que la première délègue.
+ *
+ * POURQUOI UNE FONCTION POUR DEUX LIGNES. Les plans de coupe vivent dans le
+ * repère LOCAL que ces deux chemins réécrivent : un producteur de `StrokeGeom`
+ * qui oublie sa brosse laisse donc des azimuts PÉRIMÉS sur des points neufs. Ce
+ * n'est pas un embout arrondi, c'est une amputation — un plan désorienté MORD,
+ * mesuré à −14,5 % d'aire (sabotage A du banc), persisté, sans pas d'historique
+ * qui le décrive.
+ *
+ * Et c'est arrivé exactement comme ça : `applyXformToStroke` transportait ses
+ * plans, son jumeau `appliquerDistort` non. Corriger le jumeau connu et laisser
+ * la règle dans DEUX lignes jumelles, c'est reproduire la leçon n°105 d'un cran
+ * plus loin — la garde a d'ailleurs relevé que le second des deux n'avait pas
+ * reçu le filet. UN écrivain, donc : la règle ne peut plus être vraie d'un côté
+ * et fausse de l'autre.
+ *
+ * LA RÈGLE : pas de brosse fournie ⇒ le trait PERD ses plans. On dégrade par
+ * construction vers le défaut CONNU (un bout redevenu rond — visible, borné,
+ * réparable) au lieu d'une amputation silencieuse.
+ *
+ * Sûr, et vérifié plutôt que supposé : aucun producteur légitime n'omet la
+ * brosse sur un trait qui porte des plans (`snapshotGeom` la pose toujours dans
+ * ce cas, donc l'undo n'est pas touché), et `moveStrokes` — translation pure,
+ * azimut invariant — ne passe par aucun des deux appelants.
+ */
+function poserBrosse(s: StrokeRec, geom: StrokeGeom): void {
+  if (geom.brush !== undefined) s.brush = geom.brush
+  else if (s.brush.cutStartDir !== undefined || s.brush.cutEndDir !== undefined)
+    s.brush = { ...s.brush, cutStartDir: undefined, cutEndDir: undefined }
+}
 function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   // Réécrire les points PÉRIME le clip d'une découpe en attente (il est
   // exprimé dans l'ancien repère local) : on l'abandonne. Atteignable par
@@ -9836,9 +9929,8 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   index.remove(s.id)
   if (inField) stack.fieldFor(s.layerId).remove(s.id)
   // La brosse AVANT les points : tout ce qui suit (`recomputeBounds` par
-  // `brush.size`, `tessOptionsFor`) la lit sur le trait. Absente sur tous les
-  // chemins d'avant la T16b — la simplification est la seule à en poser une.
-  if (geom.brush !== undefined) s.brush = geom.brush
+  // `brush.size`, `tessOptionsFor`) la lit sur le trait.
+  poserBrosse(s, geom)
   s.points = geom.points
   s.originX = geom.originX
   s.originY = geom.originY
@@ -9893,12 +9985,12 @@ function applyTransformOp(tf: XformState): void {
     if (s.dragging) {
       anyDragging = true
       tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
-      // La brosse AVANT les points, comme dans `setStrokeGeometry` : tout ce qui
-      // suit la lit sur le trait. Cette branche écrit à la main ce que l'autre
-      // délègue — un morceau tranché tourné PENDANT un glissement (le cas
-      // nominal : on tourne ce qu'on vient de découper au lasso) passe par ici,
-      // et sans cette ligne ses plans de coupe resteraient à l'azimut d'avant.
-      if (geom.brush !== undefined) s.brush = geom.brush
+      // Cette branche écrit à la main ce que `setStrokeGeometry` délègue — un
+      // morceau tranché tourné PENDANT un glissement (le cas nominal : on tourne
+      // ce qu'on vient de découper au lasso) passe par ici. Elle appelle donc le
+      // MÊME écrivain, et c'est tout l'objet de `poserBrosse` : la règle du
+      // filet ne peut plus être vraie d'un jumeau et fausse de l'autre.
+      poserBrosse(s, geom)
       s.points = geom.points
       s.originX = geom.originX
       s.originY = geom.originY
@@ -10309,6 +10401,70 @@ function quadConvexe(q: Quad): boolean {
   return !(pos && neg)
 }
 
+/**
+ * LES PLANS DE COUPE, TRANSPORTÉS PAR LE DISTORT. Rend la brosse à poser sur le
+ * `StrokeGeom` du morceau distordu — la MÊME quand il n'y a aucun plan, auquel
+ * cas cette fonction ne calcule rien.
+ *
+ * Une homographie n'a pas de partie linéaire unique : elle en a une PAR POINT.
+ * Chaque plan est donc transporté par la jacobienne prise à SON ANCRE — le
+ * PREMIER point du trait pour `cutStartDir`, le DERNIER pour `cutEndDir`, parce
+ * que c'est exactement là que `tessellate.ts` pose ses deux plans (`subX[0]` et
+ * `subX[m−1]`). Prendre une jacobienne unique au centre, comme le fait `echelle`
+ * pour le rayon, remettrait le mur n°8 sur un azimut : en perspective les deux
+ * bouts ne tournent pas du même angle.
+ *
+ * Transportées comme des TANGENTES (`J·d`), c'est-à-dire par la même convention
+ * que `xformDirection` chez le jumeau `applyXformToStroke` — deux conventions
+ * pour la même grandeur divergeraient au premier correctif appliqué à une seule
+ * (leçon n°66).
+ *
+ * ⚠️ RÉSERVE OUVERTE, ET ELLE N'EST PAS UN RÉSIDU : le tessellateur se sert de
+ * ces directions comme de NORMALES DE PLAN, qui se transportent en `J⁻ᵀ·d` et
+ * non en `J·d`. Les deux coïncident pour toute SIMILITUDE (rotation, miroir,
+ * échelle uniforme) et divergent dès qu'il y a cisaillement. J'avais écrit
+ * « divergent en cisaillement » sans chiffre, ce qui la faisait lire comme un
+ * détail ; la relecture adverse l'a mesurée, et l'ordre de grandeur est celui du
+ * défaut que cette fonction corrige :
+ *
+ *   rotation pure (témoin)          |  0°
+ *   le Distort du banc (coin tiré de 46, 28) | **35°**
+ *   un tirage fort                  | **90°**
+ *
+ * Non traité ici, et le choix est délibéré : corriger `J·d` → `J⁻ᵀ·d` ICI
+ * SEULEMENT rouvrirait la leçon n°66 qu'on vient de refermer — les deux jumeaux
+ * doivent changer ENSEMBLE, avec un banc qui distingue les deux formules (celui
+ * d'aujourd'hui ne le fait pas : il n'exerce que le quart de tour, où
+ * `J⁻ᵀ = J`). C'est un diff à part, et il est plus gros qu'il n'en a l'air.
+ *
+ * Direction dégénérée ou non finie ⇒ `undefined` : le tessellateur retombe sur
+ * sa devinette, c'est-à-dire sur un embout redevenu rond — le défaut CONNU,
+ * jamais une amputation.
+ */
+function brosseDistordue(s: StrokeRec, H: Homographie): BrushOptions {
+  const ds = s.brush.cutStartDir
+  const de = s.brush.cutEndDir
+  if (ds === undefined && de === undefined) return s.brush
+  const n = s.points.length / 3
+  /** Le plan `d`, transporté par la jacobienne au point d'indice `i`. Le repère
+   * local ne fait qu'une translation et une homothétie POSITIVE entre les points
+   * et le monde : une direction y est invariante, on n'a donc à convertir que la
+   * POSITION de l'ancre. */
+  const porter = (d: [number, number] | undefined, i: number): [number, number] | undefined => {
+    if (d === undefined || n < 1) return undefined
+    const wx = s.originX + s.points[i * 3]! / s.drawZoom
+    const wy = s.originY + s.points[i * 3 + 1]! / s.drawZoom
+    const j = jacobienneEn(H, wx, wy)
+    const rx = j.a * d[0] + j.b * d[1]
+    const ry = j.d * d[0] + j.e * d[1]
+    const L = Math.hypot(rx, ry)
+    // `!(L > 1e-9)` et non `L < 1e-9` : la première forme attrape AUSSI NaN
+    // (même idiome que `xformDirection`).
+    return !(L > 1e-9) ? undefined : [rx / L, ry / L]
+  }
+  return { ...s.brush, cutStartDir: porter(ds, 0), cutEndDir: porter(de, n - 1) }
+}
+
 function appliquerDistort(): void {
   if (distSrc === null || distDst === null) return
   const src = distSrc
@@ -10372,7 +10528,15 @@ function appliquerDistort(): void {
       // Troisième canal INCHANGÉ — cf. le mur n°8 ci-dessus.
       np[i * 3 + 2] = s.points[i * 3 + 2]!
     }
-    after.push({ points: np, originX: nox, originY: noy, drawZoom: newDrawZoom })
+    // `brosseDistordue` LIT `s` avant que `setStrokeGeometry` ne le réécrive :
+    // l'ancre de chaque plan doit être prise dans le repère où ce plan vit.
+    after.push({
+      points: np,
+      originX: nox,
+      originY: noy,
+      drawZoom: newDrawZoom,
+      brush: brosseDistordue(s, H),
+    })
   }
   for (let i = 0; i < ids.length; i++) setStrokeGeometry(strokes[ids[i]!]!, after[i]!)
   pushGestureOp({ type: 'transform', ids, before, after })
@@ -17183,6 +17347,18 @@ window.addEventListener('keyup', (e) => {
    * (8.5) : un banc qui bascule un drapeau à la main prouverait un chemin que
    * l utilisateur n a pas. */
   layerHooks: layerOps,
+  /**
+   * LES POIGNÉES DE LA BOÎTE DE SÉLECTION, en px écran — sonde de banc, lecture
+   * seule. Elle rend ce que `handlePositions` rend au moteur, PAS une seconde
+   * dérivation : un banc qui recalculerait la boîte depuis les bornes des traits
+   * saisirait à côté dès que la boîte tourne, et son échec se lirait « le geste
+   * n'a rien fait » au lieu de « la sonde vise mal » (leçon n°66).
+   * `null` = aucune sélection, ce qui est une réponse et pas une erreur.
+   */
+  poignees: () => {
+    const b = selectionBBoxWorld()
+    return b === null ? null : handlePositions(b)
+  },
   state: () => ({
     farMode,
     mounted: mounted.length,
@@ -17855,7 +18031,8 @@ window.addEventListener('keyup', (e) => {
    * géométrique. Sonde de banc pure — aucune production n'y passe. */
   transverseOracle: (baked: number[], poly: number[], capStart = true, capEnd = true) => {
     const b = Float32Array.from(baked)
-    const rubans = rubansDepuisSections(b, sectionsTransverses(b, poly), capStart, capEnd, poly)
+    // L'oracle part d'un tracé NU fourni par le banc : aucun plan hérité.
+    const rubans = rubansDepuisSections(b, sectionsTransverses(b, poly), capStart, capEnd, undefined, undefined, poly)
     return rubans.map((r) => ({
       points: [...r.points],
       inside: r.inside,
@@ -17951,10 +18128,20 @@ window.addEventListener('keyup', (e) => {
       // Les DEUX bouts extrêmes héritent du trait, comme en production : une
       // sonde de banc qui suppose « extrémité d'origine = ronde » prouverait le
       // comportement que le correctif d'« ARRONDI » vient précisément de retirer.
+      //
+      // …ET LEUR PLAN AVEC LEUR CAP, exactement comme les quatre découpeurs
+      // (`clipBakedByPoly`, `cutBakedByLine`, les Ciseaux, les booléens). Cette
+      // sonde n'est PAS inerte — elle pousse un pas d'historique et persiste —
+      // donc un banc qui passerait par elle certifierait des bouts RONDS là où
+      // la production garde un plan. Une sonde qui diverge de la production est
+      // une sonde qui ment (leçon n°46), et celle-ci a le droit de mentir moins
+      // cher que les autres : deux lignes.
       pieces.push({
         points: baked.slice(a * 3, fin * 3),
         capStart: a === 0 ? s.brush.capStart !== false : false,
         capEnd: fin >= n ? s.brush.capEnd !== false : false,
+        dirStart: a === 0 ? s.brush.cutStartDir : undefined,
+        dirEnd: fin >= n ? s.brush.cutEndDir : undefined,
       })
     }
     const ids = splitStroke(s, pieces)

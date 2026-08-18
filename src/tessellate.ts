@@ -880,6 +880,110 @@ let cutSFourni = false
 let cutEFourni = false
 
 /**
+ * LA LAISSE D'UN PLAN FOURNI, en multiples du rayon LOCAL : au-delà de tant
+ * d'arc depuis le bout coupé, le plan ne tranche plus rien.
+ *
+ * Pourquoi une laisse d'ARC, et pas la grandeur cumulée `Σ|Δ·n|` qui vivait ici :
+ * cette dernière est bornée par l'arc (`|Δ·n| ≤ |Δ|`), donc sa fenêtre était un
+ * SUR-ensemble de `arc < r` et rouvrait la classe d'échec des 443 px. Pire, elle
+ * PLAFONNE dès que le morceau court PARALLÈLEMENT au plan : mesuré sur un morceau
+ * de rayon 20 qui tourne à 90° cinq pixels après sa coupure, `avance` se fige à 5
+ * et la fenêtre ne se referme JAMAIS — le plan de DÉPART finissait par trancher à
+ * plat l'embout de l'AUTRE bout, 200 px plus loin (210 px² d'encre valide
+ * mangés, 2,3 %). L'arc, lui, ne plafonne pas : c'est la seule des trois
+ * grandeurs qui croît toujours, donc la seule qui ferme à coup sûr.
+ *
+ * Pourquoi 2 et pas 1 (`arc < r`, la règle d'avant, gardée telle quelle pour les
+ * plans DEVINÉS) : sur un ruban transverse l'arc est GONFLÉ par le saut latéral
+ * du premier segment — le ruban naît en pointe au point de frontière, puis
+ * traverse la largeur du parent. Relevé sur la géométrie du banc (trait
+ * horizontal de rayon 20, bande de pente 6) : `arc = 20,89` au sub-point 1 pour
+ * `r = 20`, donc `arc < r` ferme AVANT le premier disque qui ait quelque chose à
+ * trancher. Il faut ~1,46 r d'arc pour que le ruban ait fini de traverser.
+ *
+ * LA LAISSE EST EXACTEMENT LE CROCHET LE PLUS SERRÉ QU'ON PROTÈGE — c'est la
+ * façon honnête de la lire, et elle dispense de la « régler ». La fenêtre est
+ * ouverte tant que `arc < laisse · r` ; donc un morceau qui fait DEMI-TOUR et
+ * revient frôler son propre plan AVANT `laisse` rayons d'arc se fait raser (la
+ * classe des 443 px), et tout ce qui boucle plus large est protégé. Monter la
+ * laisse, c'est élargir cet ensemble ; la baisser, c'est refermer la fenêtre
+ * avant que le ruban transverse ait fini de traverser. Il n'y a pas de valeur
+ * sans défaut, il y a une BANDE.
+ *
+ * LA BANDE, MESURÉE, sur les cinq cas de `banc:plans-coupe` (`✗` = borne
+ * franchie) — trois courbures de parent, le coude, et un demi-tour bouclé à
+ * 1,5 rayon d'arc :
+ *
+ *   laisse | c1 droit | c4 Rc300 | Rc150 | Rc80 | c2 coude | c5 demi-tour
+ *          |  (≥ 100) |   (≥ 60) | (≥60) | (≥60)|   (≤ 50) |     (≤ 50)
+ *     1    |    2,3 ✗ |   20,3 ✗ | 20,0✗ | 21,8✗|    0,0   |      0,0
+ *     1,2  |  298,3   |   94,3   | 97,8  | 103,8|   15,8   |      2,5
+ *     1,3  |  298,3   |  109,3   | 97,8  | 105,0|   15,8   |      2,5
+ *   → 1,4  |  298,3   |  109,3   | 97,8  | 105,0|   15,8   |      2,5
+ *     1,5  |  310,3   |  109,3   | 97,8  | 105,0|   15,8   |    420,8 ✗
+ *     2    |  310,3   |  109,3   | 97,8  | 105,0|   15,8   |    420,8 ✗
+ *
+ * **Tout satisfaire exige `laisse ∈ [1,3 ; 1,5[`**, et les deux bornes ont une
+ * cause, pas un réglage : en dessous de 1,3 la fenêtre se referme avant que le
+ * ruban transverse ait traversé la largeur du parent (le gain courbe tombe de
+ * 109 à 94 px²) ; à 1,5 la fenêtre atteint le demi-tour que le cas 5 protège, et
+ * la perte saute de 2,5 à 420,8 px² d'un coup — la bascule est FRANCHE parce
+ * que la fenêtre est ouverte ou fermée, jamais entre les deux.
+ *
+ * **1,4 est pris à 8 % au-dessus de la borne basse**, qui est la contrainte
+ * DURE (elle porte sur ce que Reda voit), et sous la borne haute, qui n'est
+ * qu'un arbitrage — la valeur de `RETOUR_R` du banc. Monter la laisse
+ * n'achèterait RIEN : le gain est plat dès 1,3, parce qu'au-delà de la traversée
+ * c'est le test géométrique `h < r` qui décide et non la fenêtre.
+ *
+ * ⚠️ CORRECTION D'UNE AFFIRMATION QUE J'AVAIS ÉCRITE ICI : j'ai d'abord posé 2,
+ * « au milieu d'un plateau ». Le plateau était réel mais mesuré sur des
+ * géométries qui ne rebouclent JAMAIS (le coude file tout droit) — il ne
+ * plafonnait rien. Dès qu'un morceau revient sur son plan, 2 mange 420 px² là
+ * où 1,4 en laisse 2,5. Un plateau observé sur un axe n'est pas un plateau.
+ *
+ * ══════════════ RÉSERVE OUVERTE — DE L'AUTRE CÔTÉ C'EST UNE MARCHE ══════════════
+ *
+ * Relevée par la relecture adverse, REPRODUITE ici indépendamment : la fenêtre
+ * atteint le bout OPPOSÉ de tout morceau plus court que la laisse, et rabote son
+ * embout ROND. Le morceau court n'a tout simplement pas assez de longueur pour
+ * sortir de sa propre fenêtre.
+ *
+ *   morceau (coude, r = 20) | arc total 1,25 r | arc total 3 r
+ *   encre retirée           |    209,5 px²     |    15,8 px²
+ *
+ * 209,5 px² — le CHIFFRE EXACT du défaut que cette laisse ferme par ailleurs.
+ * Ce n'est PAS une régression : la fenêtre d'avant (`arc < r`) en fait autant sur
+ * un morceau aussi court, et l'écart ne s'ouvre qu'à partir de `arc ≈ 2 r`. Et
+ * c'est atteignable au geste réel — un lasso oblique près du BOUT ROND d'un trait
+ * épais donne un morceau de cette taille.
+ *
+ * LA PISTE, ET ELLE EST MESURÉE (pas seulement proposée) :
+ *
+ *     arc < min(PLAN_LAISSE · r, arcTotal − r)
+ *
+ * — « le plan n'agit jamais au-delà de la laisse, NI assez loin pour toucher
+ * l'autre bout ». Balayage sur les sept géométries de `banc:plans-coupe` et de
+ * sa sonde, à laisse 1,4 comme à 2 :
+ *
+ *   fenêtre | ruban | Rc300 | Rc80 | coude | demi-tour | COURT  | ruban ÉTROIT
+ *    1,4    | 298,3 | 109,3 | 105,0|  15,8 |    2,5    | 209,5  |   237,5
+ *    min    | 298,3 | 109,3 | 105,0|  15,8 |  **0,0**  | **0,0**|   237,5
+ *
+ * Elle ferme les DEUX défauts (le morceau court ET le demi-tour) et ne coûte
+ * RIEN sur les quatre géométries de gain — y compris un ruban transverse ÉTROIT
+ * (arc 43,9 pour r = 20), le seul régime où `arcTotal − r` mord vraiment sur la
+ * laisse et où l'on pouvait craindre qu'elle referme trop tôt.
+ *
+ * ⚠️ CE QUI RESTE NON MESURÉ, et pourquoi elle n'est pas appliquée ici : le
+ * balayage porte sur le plan de DÉBUT ; le symétrique de fin partage la formule
+ * mais pas les mêmes géométries, et rien n'a été joué au navigateur ni sur un
+ * document réel. Elle change une règle du chemin de rendu pour fermer une réserve
+ * qui n'est pas une régression — c'est un diff à part, pas un « tant qu'on y est ».
+ */
+const PLAN_LAISSE = 1.4
+
+/**
  * LIGNE CENTRALE LISSÉE + RAYON par sub-point — c'est-à-dire les deux premières
  * passes de `tessellateStroke`, arrêtées juste avant l'émission des triangles.
  *
@@ -1095,7 +1199,7 @@ export function tessellateStroke(
    * Le total ne se calcule que pour un morceau coupé ; un trait ordinaire ne
    * paie pas cette boucle.
    *
-   * ⚠️ LA FENÊTRE D'UN PLAN FOURNI EST AUTRE, ET SANS ELLE LE PLAN EST INERTE.
+   * ⚠️ LA FENÊTRE D'UN PLAN FOURNI EST PLUS LARGE, ET SANS ÇA LE PLAN EST INERTE.
    * Mesuré, pas déduit : sur un ruban TRANSVERSE, `arc < r` ne s'ouvre JAMAIS.
    * Le ruban commence là où la section prise a une largeur nulle, puis grossit
    * en TRAVERSANT la largeur du parent — son arc et son rayon montent donc du
@@ -1106,38 +1210,26 @@ export function tessellateStroke(
    * Poser le bon plan sans ouvrir cette fenêtre ne changeait pas UN pixel — les
    * deux moitiés du correctif ne valent que réunies.
    *
-   * La grandeur juste est l'AVANCE le long de la NORMALE du plan (`|Δ·n|`
-   * accumulé), et non la longueur du chemin : c'est elle qui borne la distance
-   * au plan (`h ≤ avance`, par inégalité triangulaire), donc `avance < r` reste
-   * une fenêtre CONSERVATRICE, jamais l'exacte `h < r`. Et c'est bien
-   * `h < r` qu'il ne faut PAS prendre : elle a été mesurée à **443 px d'encre
-   * perdus** sur une coupe longitudinale en courbe, où la distance au plan
-   * SATURE sous le rayon et où le rabattement finissait par couvrir tout le
-   * morceau (voir « LES QUADS NE SONT JAMAIS RABATTUS »). L'avance, elle,
-   * accumule et ne sature pas.
+   * La grandeur reste donc l'ARC, avec une LAISSE plus longue (`PLAN_LAISSE`, où
+   * le chiffre 2 est mesuré et non choisi) — et surtout PAS la distance au plan
+   * `h` : celle-ci SATURE sous le rayon quand le morceau revient LONGER le plan,
+   * et le rabattement finissait par couvrir tout le morceau (**443 px d'encre
+   * perdus**, mesurés sur une coupe longitudinale en courbe ; voir « LES QUADS
+   * NE SONT JAMAIS RABATTUS »). Une avance cumulée le long de la normale
+   * (`Σ|Δ·n|`) partage exactement ce défaut : elle plafonne là où `h` sature.
    *
-   * Réservée aux plans FOURNIS (`cutSFourni`/`cutEFourni`), c'est-à-dire à la
-   * seule coupe transverse : la coupe longitudinale garde `arc` au bit, avec la
-   * mesure des 443 px qui l'a réglée.
+   * La laisse LONGUE est réservée aux plans FOURNIS (`cutSFourni`/`cutEFourni`) :
+   * un plan DEVINÉ garde `arc < r` AU BIT, avec la mesure des 443 px qui l'a
+   * réglée.
    */
   const needArc = cutSOn || cutEOn
-  const needAvance = cutSFourni || cutEFourni
   let arcTotal = 0
-  let avanceETotal = 0
   if (needArc) {
     for (let i = 1; i < m; i++) {
-      const ddx = subX[i]! - subX[i - 1]!
-      const ddy = subY[i]! - subY[i - 1]!
-      arcTotal += Math.hypot(ddx, ddy)
-      if (cutEFourni) avanceETotal += Math.abs(ddx * cutEnx + ddy * cutEny)
+      arcTotal += Math.hypot(subX[i]! - subX[i - 1]!, subY[i]! - subY[i - 1]!)
     }
   }
   let arc = 0
-  /** Avance le long de la normale de chaque plan, accumulée depuis le DÉBUT du
-   * morceau. Celle de la fin se lit à rebours (`avanceETotal − avanceE`), comme
-   * `arcTotal − arc` juste à côté. */
-  let avanceS = 0
-  let avanceE = 0
   let v = 0
   let ii = 0
 
@@ -1146,9 +1238,10 @@ export function tessellateStroke(
     const y = subY[i]!
     const r = subR[i]!
     // Deux comparaisons par sub-point ; sur un trait ordinaire, `cutSOn` et
-    // `cutEOn` sont faux et rien d'autre n'est évalué.
-    const clampS = cutSOn && (cutSFourni ? avanceS : arc) < r
-    const clampE = cutEOn && (cutEFourni ? avanceETotal - avanceE : arcTotal - arc) < r
+    // `cutEOn` sont faux et rien d'autre n'est évalué — pas même la
+    // multiplication de la laisse, qui est sous le même court-circuit.
+    const clampS = cutSOn && arc < (cutSFourni ? r * PLAN_LAISSE : r)
+    const clampE = cutEOn && arcTotal - arc < (cutEFourni ? r * PLAN_LAISSE : r)
     const anyClamp = clampS || clampE
 
     // Disque à CHAQUE point : cap aux extrémités, joint rond partout ailleurs.
@@ -1338,13 +1431,6 @@ export function tessellateStroke(
       const ddx = subX[i + 1]! - x
       const ddy = subY[i + 1]! - y
       arc += Math.hypot(ddx, ddy)
-      // Sous `needAvance` : deux produits scalaires par sub-point d'un morceau
-      // TRANSVERSE, et rien pour tout le reste — le trait en cours n'entre même
-      // pas dans le bloc englobant.
-      if (needAvance) {
-        if (cutSFourni) avanceS += Math.abs(ddx * cutSnx + ddy * cutSny)
-        if (cutEFourni) avanceE += Math.abs(ddx * cutEnx + ddy * cutEny)
-      }
     }
   }
 

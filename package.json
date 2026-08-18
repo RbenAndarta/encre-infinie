@@ -24,7 +24,8 @@
     "banc:gomme-ordre": "node bancs/banc-gomme-ordre.mjs",
     "banc:visee-calques": "node bancs/banc-visee-calques.mjs",
     "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",
-    "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs"
+    "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs",
+    "banc:plans-coupe": "node bancs/banc-plans-coupe.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

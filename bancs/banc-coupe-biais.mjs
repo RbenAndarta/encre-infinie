@@ -551,9 +551,16 @@ const POLY_RECOUPE = [
   [535, 120],
 ]
 async function recoupe(page, cdp) {
-  const avantIds = await page.evaluate(() =>
-    Math.max(...window.__encre.strokes.filter((s) => !s.deleted).map((s) => s.id)),
+  // Les plans du PARENT, relevés AVANT la recoupe : sans eux, le cas ne peut
+  // comparer que « y a-t-il un plan ? » et jamais « est-ce LE BON ? ». On relève
+  // tous les traits vivants ; le parent sera celui que la recoupe fait
+  // disparaître, ce qui l'identifie sans supposer d'ordre d'id.
+  const avant = await page.evaluate(() =>
+    window.__encre.strokes
+      .filter((s) => !s.deleted)
+      .map((s) => ({ id: s.id, dS: s.brush.cutStartDir ?? null, dE: s.brush.cutEndDir ?? null })),
   )
+  const avantIds = Math.max(...avant.map((p) => p.id))
   await choisirOutil(page, 'selection')
   await choisirModeSelection(page, 'lasso')
   const gene = await obstacle(page, POLY_RECOUPE)
@@ -581,13 +588,93 @@ async function recoupe(page, cdp) {
         })),
     avantIds,
   )
-  return { transverse: att.length === 1 ? att[0].transverse : null, avantIds, nes }
+  // LE PARENT = celui qui a disparu. `splitStroke` retire le trait découpé ; si
+  // rien n'a disparu, la recoupe n'a pas eu lieu et le cas doit le dire au lieu
+  // d'asserter sur un ensemble vide (leçon n°101).
+  const vivants = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).map((s) => s.id))
+  const parent = avant.find((p) => !vivants.includes(p.id)) ?? null
+  return { transverse: att.length === 1 ? att[0].transverse : null, avantIds, nes, parent }
 }
 const recoupee = await passe(POLY_BIAIS, { decalage: [0, -220], suite: recoupe })
 j.note(
   `RECOUPE   · second lasso transverse=${recoupee.extra.transverse}` +
     ` · ${recoupee.extra.nes.length} morceau(x) neuf(s) · plans : ` +
     JSON.stringify(recoupee.extra.nes.map((p) => [p.id, p.dS, p.dE])),
+)
+
+/**
+ * LE DISTORT — l'homographie, c'est-à-dire le SEUL producteur de géométrie qui
+ * réécrit les points d'un trait sans passer par une similitude.
+ *
+ * Pourquoi lui et pas la rotation (cas 6) : la rotation est traitée par
+ * `applyXformToStroke`, dont le jumeau `appliquerDistort` avait été oublié — la
+ * classe de la leçon n°105 prise en flagrant délit. Et le défaut y est
+ * SYMÉTRIQUE DANS L'HISTORIQUE, ce que le cas 6 ne peut pas voir : le `before`
+ * d'un pas de transformation porte la brosse (il vient de `snapshotGeom`), le
+ * `after` non — donc ⌘Z rend bien les plans d'AVANT, et ⌘⇧Z laisse au morceau
+ * DISTORDU les plans du morceau NON distordu. L'undo et le redo du même geste
+ * ne rendent alors pas le même document, et rien ne le dit.
+ *
+ * On saisit le coin `nw` de la boîte de sélection, calculé depuis la bbox MONDE
+ * du morceau par la même projection que le moteur (`camera.worldToScreen*`) —
+ * jamais une position devinée à l'écran.
+ */
+const DISTORT_TIRE = [46, 28] // le coin nw tiré en diagonale : ni translation, ni similitude
+async function etatDoc(page) {
+  return page.evaluate(() =>
+    window.__encre.strokes
+      .filter((s) => !s.deleted)
+      .map((s) => ({
+        id: s.id,
+        dS: s.brush.cutStartDir ?? null,
+        dE: s.brush.cutEndDir ?? null,
+        // Empreinte de GÉOMÉTRIE : sans elle, un undo/redo qui perdrait les
+        // POINTS passerait pour bon tant que les plans concordent.
+        pts: Array.from(s.points).reduce((h, v) => (Math.imul(h ^ Math.round(v * 64), 16777619) >>> 0), 2166136261),
+      })),
+  )
+}
+const az = (d) => (d === null ? null : Math.round((Math.atan2(d[1], d[0]) * 180) / Math.PI))
+async function distordre(page, cdp) {
+  await page.click('#btn-xform-distort')
+  await frame(page, 3)
+  // La poignée LÀ OÙ LE MOTEUR LA MET (`__encre.poignees()` rend
+  // `handlePositions`), et non une boîte recalculée par le banc : une seconde
+  // dérivation raterait la saisie et l'échec se lirait « le geste n'a rien
+  // fait » au lieu de « la sonde vise mal » (leçon n°66).
+  const coin = await page.evaluate(() => {
+    const p = window.__encre.poignees()
+    return p === null ? null : p.nw
+  })
+  if (coin === null) return { refus: 'aucune boîte de sélection : rien à distordre' }
+  const avant = await etatDoc(page)
+  const chemin = segment(coin[0], coin[1], coin[0] + DISTORT_TIRE[0], coin[1] + DISTORT_TIRE[1], 12, 0.5)
+  const gene = await obstacle(page, chemin)
+  if (gene !== null) return { refus: `poignée masquée : ${gene}` }
+  await geste(cdp, chemin)
+  await frame(page, 5)
+  const apres = await etatDoc(page)
+  // ⌘Z puis ⌘⇧Z : le document doit revenir EXACTEMENT là où le distort l'avait
+  // laissé — points ET plans. C'est la seule assertion qui voie la dissymétrie.
+  await page.keyboard.down('Meta'); await page.keyboard.press('z'); await page.keyboard.up('Meta')
+  await frame(page, 5)
+  const annule = await etatDoc(page)
+  await page.keyboard.down('Meta'); await page.keyboard.down('Shift')
+  await page.keyboard.press('z')
+  await page.keyboard.up('Shift'); await page.keyboard.up('Meta')
+  await frame(page, 5)
+  const refait = await etatDoc(page)
+  return { refus: null, coin, avant, apres, annule, refait }
+}
+const dist = await passe(POLY_BIAIS, { avantEchap: true, suite: distordre })
+j.note(
+  dist.extra.refus !== null
+    ? `DISTORT   · REFUSÉ — ${dist.extra.refus}`
+    : `DISTORT   · coin (${dist.extra.coin.map(Math.round).join(', ')}) tiré de ${DISTORT_TIRE.join(',')}` +
+      ` · plans avant ${JSON.stringify(dist.extra.avant.map((p) => [az(p.dS), az(p.dE)]))}` +
+      ` · après ${JSON.stringify(dist.extra.apres.map((p) => [az(p.dS), az(p.dE)]))}` +
+      ` · ⌘Z ${JSON.stringify(dist.extra.annule.map((p) => [az(p.dS), az(p.dE)]))}` +
+      ` · ⌘⇧Z ${JSON.stringify(dist.extra.refait.map((p) => [az(p.dS), az(p.dE)]))}`,
 )
 
 const rot = await passe(POLY_BIAIS, {
@@ -719,19 +806,41 @@ j.cas(
 )
 
 /**
- * ── 7. UN MORCEAU REDÉCOUPÉ N'HÉRITE PAS DU PLAN DE SON PARENT ──
- * Assertion : après avoir redécoupé LONGITUDINALEMENT un morceau qui portait
- * déjà des plans transverses, AUCUN des morceaux neufs ne porte de plan — parce
- * que leur découpeur (`clipBakedByPoly`) n'en fournit aucun, et que les bouts
- * qu'ils ont hérités du parent ne sont plus aux mêmes endroits.
+ * ── 7. LE PLAN SUIT LE BOUT : JETÉ AUX BOUTS NEUFS, GARDÉ AUX BOUTS DU PARENT ──
  *
- * Le bug qui fait tomber ce cas, et il n'est pas hypothétique : le `...` de la
- * brosse du parent recopie ses deux plans dans chaque morceau. Ils trancheraient
- * alors de travers, en silence, et le document le garderait — la brosse est
- * PERSISTÉE, donc le mensonge s'écrit sur le disque sans retour hors ⌘Z. C'est
- * la mécanique exacte de la leçon n°94, à la ligne près.
+ * ⚠️ CE CAS A CERTIFIÉ UN DÉFAUT, et c'est pour ça qu'il est réécrit. Sa version
+ * d'origine assertait « AUCUN morceau neuf ne porte de plan » : la bonne règle
+ * énoncée SANS SON EXCEPTION. Elle est vraie des bouts INTÉRIEURS, qui sont
+ * neufs, et fausse des deux bouts EXTRÊMES — `clipBakedByPoly` donne au PREMIER
+ * morceau le `capStart` du parent et au DERNIER son `capEnd`, donc les mêmes
+ * bouts, tranchés par les mêmes plans. Tant que l'assertion était là, le
+ * correctif la faisait rougir : le cas PROTÉGEAIT la perte (leçon n°109).
+ *
+ * La règle juste tient en une phrase et se mesure sans dépendre d'un ordre :
+ * **exactement autant de plans hérités que le parent en portait, chacun sur un
+ * morceau différent, et chacun ÉGAL à celui du parent.** Elle tombe des DEUX
+ * côtés — c'est ce qui la rend utile :
+ *   · si un découpeur JETTE les plans extrêmes (le défaut d'aujourd'hui), le
+ *     compte est 0 au lieu de 2 → ROUGE. Mesuré : `dS: null, dE: null` sur les
+ *     deux morceaux d'un parent qui portait `[1, 0]` aux deux bouts ;
+ *   · si le `...` de la brosse les RECOPIE sur tout le monde (le défaut que la
+ *     version d'origine surveillait, et qui reste réel), le compte dépasse, ou
+ *     un même bout est porté deux fois → ROUGE.
  */
-const heritages = recoupee.extra.nes.filter((p) => p.dS !== null || p.dE !== null)
+const par = recoupee.extra.parent
+const attendus = par === null ? 0 : (par.dS !== null ? 1 : 0) + (par.dE !== null ? 1 : 0)
+const porteursS = recoupee.extra.nes.filter((p) => p.dS !== null)
+const porteursE = recoupee.extra.nes.filter((p) => p.dE !== null)
+const meme = (a, b) => a !== null && b !== null && Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6
+const fautes = []
+if (par !== null) {
+  if (par.dS !== null && porteursS.length !== 1) fautes.push(`${porteursS.length} morceau(x) portent un dS, attendu 1`)
+  if (par.dS === null && porteursS.length !== 0) fautes.push(`${porteursS.length} dS INVENTÉ(s) — le parent n'en avait pas`)
+  if (par.dE !== null && porteursE.length !== 1) fautes.push(`${porteursE.length} morceau(x) portent un dE, attendu 1`)
+  if (par.dE === null && porteursE.length !== 0) fautes.push(`${porteursE.length} dE INVENTÉ(s) — le parent n'en avait pas`)
+  for (const p of porteursS) if (!meme(p.dS, par.dS)) fautes.push(`id ${p.id} dS ${JSON.stringify(p.dS)} ≠ parent ${JSON.stringify(par.dS)}`)
+  for (const p of porteursE) if (!meme(p.dE, par.dE)) fautes.push(`id ${p.id} dE ${JSON.stringify(p.dE)} ≠ parent ${JSON.stringify(par.dE)}`)
+}
 const gRecoupe =
   recoupee.erreurs > 0
     ? `PRÉMISSE FAUSSE — ${recoupee.erreurs} erreur(s) JS`
@@ -739,12 +848,173 @@ const gRecoupe =
       ? `PRÉMISSE FAUSSE — le second lasso est passé par transverse: ${recoupee.extra.transverse}, pas par le clip longitudinal`
       : recoupee.extra.nes.length < 2
         ? `PRÉMISSE FAUSSE — ${recoupee.extra.nes.length} morceau(x) neuf(s) : la recoupe n'a pas eu lieu`
-        : null
+        : par === null
+          ? "PRÉMISSE FAUSSE — aucun trait n'a disparu : le parent n'a pas été recoupé"
+          : attendus === 0
+            ? "PRÉMISSE FAUSSE — le parent ne porte AUCUN plan : le cas n'a rien à surveiller (leçon n°101)"
+            : null
 j.cas(
-  '7 · un morceau redécoupé n’hérite pas des plans de coupe de son parent',
-  'aucun des morceaux neufs ne porte cutStartDir/cutEndDir',
-  gRecoupe ?? (heritages.length === 0 ? `0 sur ${recoupee.extra.nes.length} morceaux neufs` : JSON.stringify(heritages)),
-  gRecoupe === null && heritages.length === 0,
+  '7 · le plan est JETÉ aux bouts neufs et GARDÉ aux deux bouts du parent',
+  `exactement ${attendus} plan(s) hérité(s), sur des morceaux distincts, chacun égal à celui du parent`,
+  gRecoupe ??
+    (fautes.length === 0
+      ? `parent dS ${JSON.stringify(par.dS)} dE ${JSON.stringify(par.dE)} → ${porteursS.length} dS + ${porteursE.length} dE hérités, conformes, sur ${recoupee.extra.nes.length} morceaux`
+      : fautes.join(' · ')),
+  gRecoupe === null && fautes.length === 0,
+)
+
+/** Deux états du document sont-ils LE MÊME ? Plans ET empreinte de points. */
+const dMemeEtat = (a, b) =>
+  a.length === b.length &&
+  a.every((p, i) => {
+    const q = b[i]
+    const d = (u, v) =>
+      (u === null) === (v === null) && (u === null || (Math.abs(u[0] - v[0]) < 1e-6 && Math.abs(u[1] - v[1]) < 1e-6))
+    return p.id === q.id && p.pts === q.pts && d(p.dS, q.dS) && d(p.dE, q.dE)
+  })
+
+/**
+ * ── 8. AUCUN PLAN NE SURVIT INCHANGÉ À UNE DÉFORMATION ──
+ *
+ * Un plan de coupe vit dans le repère LOCAL du trait. Le Distort réécrit ce
+ * repère par une homographie — donc, après lui, un plan qui porte encore le
+ * MÊME nombre porte un azimut du repère d'AVANT. Ce n'est pas un embout qui
+ * s'arrondit : un plan désorienté MORD (−14,5 % d'aire, sabotage A), il est
+ * PERSISTÉ, et aucun pas d'historique ne le décrit.
+ *
+ * Assertion : de chaque plan présent AVANT et APRÈS, l'azimut a CHANGÉ. Deux
+ * façons de la satisfaire, et les deux sont acceptables — le plan a été
+ * TRANSPORTÉ (`brosseDistordue`, la jacobienne à son ancre), ou il a été RETIRÉ
+ * (le filet de `setStrokeGeometry`, qui dégrade vers le défaut CONNU). Ce que
+ * l'assertion interdit, c'est la troisième : le plan LAISSÉ TEL QUEL.
+ *
+ * ⚠️ Elle a besoin d'une déformation qui ne soit ni une translation ni une
+ * similitude, sinon l'azimut serait légitimement invariant et le cas ne dirait
+ * rien. On tire donc UN coin en diagonale, et la prémisse vérifie que la
+ * géométrie a bougé (empreinte de points) avant de conclure quoi que ce soit.
+ */
+const dx = dist.extra
+const dGeoBouge = dx.refus !== null ? false : dx.avant.some((p, i) => dx.apres[i] !== undefined && dx.apres[i].pts !== p.pts)
+const dPerimes = dx.refus !== null ? [] : dx.avant.flatMap((p, i) => {
+  const q = dx.apres[i]
+  // SEULS LES TRAITS RÉÉCRITS SONT CONCERNÉS. Les morceaux laissés sur place —
+  // ceux que le lasso n'a pas emportés — gardent légitimement leurs plans : leur
+  // repère n'a pas bougé. Les inclure ferait rougir le cas sur du code correct,
+  // et c'est exactement ce qu'il a fait à sa première écriture.
+  if (q === undefined || q.pts === p.pts) return []
+  const fige = (u, v) => u !== null && v !== null && Math.abs(az(u) - az(v)) < 1
+  const out = []
+  if (fige(p.dS, q.dS)) out.push(`id ${p.id} dS figé à ${az(p.dS)}°`)
+  if (fige(p.dE, q.dE)) out.push(`id ${p.id} dE figé à ${az(p.dE)}°`)
+  return out
+})
+/** Traits dont les POINTS ont changé — c'est-à-dire ceux que le Distort a
+ * effectivement réécrits, et les seuls dont le repère a bougé. */
+const dReecrits = dx.refus !== null ? 0 : dx.avant.filter((p, i) => dx.apres[i] !== undefined && dx.apres[i].pts !== p.pts).length
+/** …et ceux d'entre eux qui portaient un plan : si aucun, le cas n'a rien à
+ * surveiller et il le DIT, plutôt que de passer sur un ensemble vide. */
+const dPlansReecrits = dx.refus !== null ? 0 : dx.avant.filter((p, i) => dx.apres[i] !== undefined && dx.apres[i].pts !== p.pts && (p.dS !== null || p.dE !== null)).length
+/**
+ * L'ÉCART ENTRE LES DEUX ROTATIONS d'un même morceau — la grandeur qui distingue
+ * une jacobienne PAR ANCRE d'une jacobienne UNIQUE.
+ *
+ * ⚠️ CE CHIFFRE EST LE TROU QUE LA RELECTURE ADVERSE A DÉMONTRÉ. Elle a remplacé
+ * la jacobienne par ancre par une jacobienne unique pour les deux bouts — le mur
+ * n°8 que le commentaire de `brosseDistordue` combat sur dix lignes — et les
+ * bancs rendaient des verdicts IDENTIQUES : seule la ligne de TRACE changeait
+ * (`[−12, −7]` devenait `[−12, −12]`). Un cas qui ne voit pas ça ne protège pas
+ * ce que son titre promet. Une homographie n'a pas de partie linéaire unique :
+ * elle en a une PAR POINT, et c'est précisément ce qu'on veut prouver.
+ */
+const dEcarts = dx.refus !== null ? [] : dx.avant.flatMap((p, i) => {
+  const q = dx.apres[i]
+  if (q === undefined || q.pts === p.pts) return []
+  if (p.dS === null || p.dE === null || q.dS === null || q.dE === null) return []
+  // ROTATION de chaque plan, puis écart entre les deux rotations. C'est l'écart
+  // des ROTATIONS et non des azimuts : deux plans peuvent partir d'azimuts
+  // différents et tourner pareil, et c'est « tourner pareil » qui trahit la
+  // jacobienne unique.
+  return [{ id: p.id, rS: az(q.dS) - az(p.dS), rE: az(q.dE) - az(p.dE) }]
+})
+const dEcartMax = dEcarts.reduce((m, e) => Math.max(m, Math.abs(e.rS - e.rE)), 0)
+const gDistBase =
+  dist.erreurs > 0
+    ? `PRÉMISSE FAUSSE — ${dist.erreurs} erreur(s) JS`
+    : dx.refus !== null
+      ? `PRÉMISSE FAUSSE — ${dx.refus}`
+      : !dGeoBouge
+        ? "PRÉMISSE FAUSSE — le Distort n'a réécrit AUCUN point : le geste n'a pas eu lieu"
+        : dPlansReecrits === 0
+          ? 'PRÉMISSE FAUSSE — aucun trait RÉÉCRIT ne portait de plan : rien à transporter (leçon n°101)'
+          : null
+j.cas(
+  '8 · aucun plan ne survit INCHANGÉ à un Distort (transporté ou retiré, jamais périmé)',
+  'tout plan présent avant ET après a changé d’azimut d’au moins 1°',
+  gDistBase ??
+    (dPerimes.length === 0
+      ? `${dReecrits} trait(s) réécrit(s) · plans ${JSON.stringify(dx.avant.map((p) => [az(p.dS), az(p.dE)]))} → ${JSON.stringify(dx.apres.map((p) => [az(p.dS), az(p.dE)]))}`
+      : dPerimes.join(' · ')),
+  gDistBase === null && dPerimes.length === 0,
+)
+
+/**
+ * ── 8bis. LES DEUX PLANS D'UN MÊME MORCEAU NE TOURNENT PAS DU MÊME ANGLE ──
+ *
+ * Le cas 8 dit « les plans ont bougé ». Celui-ci dit « ils ont bougé CHACUN
+ * SELON SON ANCRE », et c'est la seule assertion qui distingue une jacobienne
+ * par ancre d'une jacobienne unique — cf. `dEcarts`.
+ *
+ * `ECART_MIN = 2` : la moitié de l'écart mesuré sur ce geste-là (5°, de −12° à
+ * −7°), et il tombe à 0° EXACTEMENT sous la jacobienne unique. La borne ne
+ * sépare donc pas deux régimes voisins, elle sépare « il y a un écart » de « il
+ * n'y en a pas ». Elle est basse à dessein : c'est le SIGNE qui compte, pas la
+ * valeur, et un tirage plus franc l'augmenterait sans rien prouver de plus.
+ *
+ * ⚠️ Cette assertion a besoin d'une DÉFORMATION, pas d'une similitude : une
+ * rotation ou une échelle uniforme font tourner les deux plans du MÊME angle, et
+ * elles auraient raison. C'est `DISTORT_TIRE`, un seul coin tiré en diagonale,
+ * qui rend l'écart légitime — et la prémisse du cas 8 (les points ont été
+ * réécrits) protège déjà celle-ci.
+ */
+const ECART_MIN = 2
+j.cas(
+  '8bis · les deux plans d’un morceau distordu tournent CHACUN selon son ancre',
+  `écart entre les deux rotations ≥ ${ECART_MIN}° (0° exactement sous une jacobienne unique)`,
+  gDistBase ??
+    (dEcarts.length === 0
+      ? 'PRÉMISSE FAUSSE — aucun morceau réécrit ne porte SES DEUX plans : rien à comparer'
+      : dEcarts.map((e) => `id ${e.id} : début ${e.rS.toFixed(0)}° · fin ${e.rE.toFixed(0)}° · écart ${Math.abs(e.rS - e.rE).toFixed(0)}°`).join(' · ')),
+  gDistBase === null && dEcarts.length > 0 && dEcartMax >= ECART_MIN,
+)
+
+/**
+ * ── 9. ⌘Z ET ⌘⇧Z DU MÊME DISTORT RENDENT LE MÊME DOCUMENT ──
+ *
+ * Le défaut est SYMÉTRIQUE dans l'historique, et c'est ce qu'aucun autre cas ne
+ * voit : le `before` d'un pas de transformation porte la brosse (il vient de
+ * `snapshotGeom`), le `after` ne la portait pas — donc ⌘Z rendait bien les plans
+ * d'avant, et ⌘⇧Z laissait au morceau DISTORDU les plans du morceau NON
+ * distordu. Annuler puis refaire ne rendait pas le document qu'on venait de
+ * quitter, sans un mot.
+ *
+ * Assertion : l'état après ⌘⇧Z est identique à l'état juste après le Distort —
+ * plans ET empreinte de POINTS (sans les points, un redo qui perdrait la
+ * géométrie passerait pour bon tant que les azimuts concordent).
+ */
+const gDistUndo =
+  gDistBase !== null
+    ? gDistBase
+    : !dMemeEtat(dx.avant, dx.annule)
+      ? '⌘Z ne rend pas le document d’avant le Distort — la prémisse du redo n’est pas tenue'
+      : null
+j.cas(
+  '9 · après un Distort, ⌘Z puis ⌘⇧Z rendent le document du geste',
+  'état après ⌘⇧Z identique à l’état juste après le Distort (plans ET points)',
+  gDistUndo ??
+    (dMemeEtat(dx.apres, dx.refait)
+      ? `⌘Z → ${JSON.stringify(dx.annule.map((p) => [az(p.dS), az(p.dE)]))} · ⌘⇧Z → ${JSON.stringify(dx.refait.map((p) => [az(p.dS), az(p.dE)]))} = l’état du geste, points compris`
+      : `distort ${JSON.stringify(dx.apres.map((p) => [az(p.dS), az(p.dE)]))} ≠ redo ${JSON.stringify(dx.refait.map((p) => [az(p.dS), az(p.dE)]))}`),
+  gDistUndo === null && dMemeEtat(dx.apres, dx.refait),
 )
 
 /**

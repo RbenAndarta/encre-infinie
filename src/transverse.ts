@@ -368,15 +368,35 @@ export interface RubanTransverse {
    * Elle n'est renseignée que là où le bout est une VRAIE coupure : un ruban qui
    * s'arrête sur un bout à embout ROND du trait n'a aucun plan à porter, et le
    * tessellateur ne le lirait pas (il n'y tranche pas). Un bout du trait qui
-   * était DÉJÀ une coupure, lui, reçoit la tangente du parent à ce bout-là —
-   * c'est-à-dire exactement le plan que le parent portait.
+   * était DÉJÀ une coupure, lui, reçoit le plan que le parent PORTAIT
+   * (`planTrait0`/`planTraitN`, lus sur sa brosse) — jamais une devinette
+   * refaite sur sa géométrie, cf. `tangenteBout`.
    *
-   * ⚠️ INVARIANT — LES DEUX CÔTÉS D'UNE MÊME COUPURE SONT TRANCHÉS PAR LE MÊME
-   * PLAN (le commentaire du bloc `netCut` en fait sa raison d'être). Ici c'est
-   * GRATUIT et par construction : le ruban INTÉRIEUR et son COMPLÉMENT naissent
-   * au même point de frontière, sur le MÊME segment `(pcx,pcy) → (cx,cy)`, et
-   * reçoivent donc littéralement la même tangente — la seule expression qui la
-   * calcule est partagée par les deux branches (ouverture et fermeture).
+   * ⚠️ L'INVARIANT « LES DEUX CÔTÉS D'UNE MÊME COUPURE SONT TRANCHÉS PAR LE MÊME
+   * PLAN » (le bloc `netCut` en fait sa raison d'être) N'EST PAS TENU ICI, et le
+   * commentaire qui vivait à cette place affirmait le contraire. Il disait : les
+   * deux rubans « naissent au même point de frontière, sur le MÊME segment ».
+   * C'est faux, et faux par CONSTRUCTION : sur une coupe OBLIQUE, le morceau
+   * pris APPARAÎT et le reste DISPARAÎT à des abscisses DIFFÉRENTES — c'est la
+   * définition d'une coupe oblique. Mesuré sur une bande à 40°, trait de rayon
+   * 20 : le reste finit à x = 216,8 et le pris commence à x = 183,2, donc deux
+   * indices `i` distincts, donc deux évaluations distinctes. Le test d'identité
+   * `gauche.dirEnd === pris.dirStart` rend **faux 14 fois sur 14** sur les
+   * géométries obliques.
+   *
+   * CE QUI EST VRAI, et c'est plus étroit : les deux côtés reçoivent le même
+   * plan quand les deux événements tombent au MÊME point — c'est-à-dire la coupe
+   * PERPENDICULAIRE, précisément le cas où la tangente du parent donnait déjà la
+   * même valeur des deux côtés. Ailleurs, ils reçoivent la tangente de DEUX
+   * segments voisins du parent.
+   *
+   * POURQUOI C'EST INOFFENSIF AUJOURD'HUI, ET CE QUI LE RENDRAIT NOCIF : deux
+   * segments voisins d'un tracé lissé sont quasi colinéaires, donc les deux
+   * plans diffèrent d'un cheveu et la couture reste invisible. La marge tient à
+   * la CONTINUITÉ de la grandeur qu'on y met. Y mettre une grandeur qui SAUTE
+   * d'un point à l'autre — la normale d'une arête de lasso, par exemple — casse
+   * l'invariant pour de bon : écart mesuré jusqu'à 80° avec un coude de lasso
+   * dans la largeur du trait. Toute reprise de ce plan doit d'abord régler ça.
    */
   dirStart?: [number, number]
   dirEnd?: [number, number]
@@ -562,6 +582,19 @@ export function rubansDepuisSections(
   sections: SectionTransverse[],
   capStartTrait: boolean,
   capEndTrait: boolean,
+  /**
+   * LES PLANS QUE LE TRAIT PORTE DÉJÀ à ses deux bouts VRAIS — lus sur
+   * `s.brush.cutStartDir`/`cutEndDir` par l'appelant, comme les deux booléens
+   * juste au-dessus, et pour la MÊME raison : ce sont deux faces du même bout.
+   *
+   * NON OPTIONNELS, délibérément. Les rendre optionnels aurait laissé un
+   * appelant les omettre en silence et retomber sur la devinette — le défaut
+   * même que ces deux paramètres existent pour fermer (leçon n°94 : le manque ne
+   * se signale pas au moment où on l'écrit). Les trois appelants passent donc
+   * `undefined` explicitement quand il n'y a rien à transmettre.
+   */
+  planTrait0: [number, number] | undefined,
+  planTraitN: [number, number] | undefined,
   /** Le MÊME polygone que celui des sections — la bissection de frontière le
    * réinterroge entre deux points de grille. Le passer deux fois est le prix
    * d'une signature qui ne stocke rien : T1 et T2 restent des fonctions pures. */
@@ -579,11 +612,20 @@ export function rubansDepuisSections(
     vu: boolean
   }
   /**
-   * LA TANGENTE DU PARENT À SES DEUX BOUTS VRAIS. Elle ne sert qu'aux rubans
-   * ouverts au point 0 (resp. fermés au point n−1) d'un trait dont ce bout est
-   * DÉJÀ une coupure (`capStartTrait` faux) : le plan à leur donner est alors
-   * celui que le parent portait, et c'est celui-là — le parent, à ce bout,
-   * n'avait rien d'autre à trancher que son propre premier (dernier) segment.
+   * REPLI quand le trait porte un bout DÉJÀ coupé mais AUCUN plan pour le
+   * décrire : la tangente de son premier (dernier) segment.
+   *
+   * ⚠️ CE N'EST QU'UN REPLI, et il a été la RÉGRESSION de `fb35589` tant qu'il
+   * était le chemin principal. Sur un morceau TRANSVERSE, le premier segment
+   * n'est PAS l'axe du parent : c'est le segment de frontière, décalé
+   * latéralement — précisément le « −64° sur un trait horizontal » que tout ce
+   * chantier existe pour éliminer. Mesuré à la recoupe : un parent portant
+   * `[1, 0]` (0°, juste) donnait des enfants à **69,9°** et **57,6°**, persistés,
+   * et ACTIFS depuis que la fenêtre s'ouvre. On LIT donc `planTrait0`/
+   * `planTraitN` en priorité, et cette devinette ne sert plus qu'aux morceaux
+   * LONGITUDINAUX d'avant cette plomberie (et aux `.encre` anciens), où le
+   * premier segment SUIT la ligne centrale du parent et où elle est exacte.
+   *
    * Nulle quand le trait n'a pas deux points : `rubansDepuisSections` ne rend
    * alors rien de tessellable de toute façon.
    */
@@ -594,8 +636,8 @@ export function rubansDepuisSections(
     const L = Math.hypot(tx, ty)
     return L > 1e-9 ? [tx / L, ty / L] : undefined
   }
-  const dirTrait0 = capStartTrait ? undefined : tangenteBout(0, 1)
-  const dirTraitN = capEndTrait ? undefined : tangenteBout(n - 2, n - 1)
+  const dirTrait0 = capStartTrait ? undefined : planTrait0 ?? tangenteBout(0, 1)
+  const dirTraitN = capEndTrait ? undefined : planTraitN ?? tangenteBout(n - 2, n - 1)
   let ouverts: Ouvert[] = []
   const clore = (o: Ouvert, capEnd: boolean, dirEnd: [number, number] | undefined): void => {
     // Moins de deux points : rien de tessellable — même seuil que ClipRun.
@@ -838,7 +880,8 @@ export function transverse2SelfTest(): {
     ruban[i * 3 + 2] = 10
   }
   const decoupe = (poly: number[]): RubanTransverse[] =>
-    rubansDepuisSections(ruban, sectionsTransverses(ruban, poly), true, true, poly)
+    // Deux bouts RONDS : aucun plan à transmettre, les deux `undefined` le disent.
+    rubansDepuisSections(ruban, sectionsTransverses(ruban, poly), true, true, undefined, undefined, poly)
 
   // CAS 1 — DEMI-LARGEUR (la demande « b » de Reda). Bande y ≥ 0 : le pris est
   // le demi-ruban offsetté à +r/2 au rayon r/2, le reste à −r/2. Analytique.
