@@ -284,7 +284,20 @@ const LS_PRESETS = 'encre-presets-v1'
 /** Les outils qui ont une mémoire — le lasso ne trace rien (même domaine que
  * `CleCourbe`, `CleDyn` et `CleStab`, chacun déclaré chez lui). */
 type ClePreset = BrushKind | 'eraser'
-const CLES_PRESET: ClePreset[] = ['pen', 'paint', 'tech', 'highlight', 'eraser']
+/**
+ * ⚠️ TÉMOIN DE COMPLÉTUDE — même garde que les cinq modules de réglage, ici pour
+ * les DEUX familles de clefs que `tools.ts` énumère. Elles sont SÉPARÉES parce
+ * qu'elles ne disent pas la même chose : la mémoire de brosse couvre aussi la
+ * gomme (`ClePreset`), la bibliothèque et l'effilage ne couvrent que ce qui se
+ * choisit dans la grille (`BrushKind` — la gomme a son propre bouton et ses
+ * propres réglages). Les souder aurait donné à la gomme un bouton de brosse.
+ */
+const TOUS_PRESETS: Record<ClePreset, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const CLES_PRESET = Object.keys(TOUS_PRESETS) as ClePreset[]
+/** Les brosses SEULES (sans la gomme) — la grille du popover et les deux boucles
+ * de persistance de l'effilage. Dérivée de `BRUSHES`, qui est elle-même un
+ * `Record<BrushKind, …>` : une brosse ne peut donc pas exister sans bouton. */
+const CLES_BROSSE = Object.keys(BRUSHES) as BrushKind[]
 
 /**
  * Ce qu'un emplacement retient : l'INTÉGRALITÉ de ce qui est réglable par
@@ -1137,7 +1150,13 @@ export class Tools {
     const host = document.getElementById('brosses') as HTMLDivElement
     const grid = document.createElement('div')
     grid.className = 'grille'
-    for (const kind of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) {
+    /**
+     * ⚠️ LA LISTE DES BOUTONS EST DÉRIVÉE, et c'est le site le plus visible de la
+     * famille : une brosse absente d'ici existe, se persiste, se règle au
+     * Studio… et ne peut PAS être choisie. Le compilateur ne disait rien, la
+     * grille non plus.
+     */
+    for (const kind of CLES_BROSSE) {
       const b = document.createElement('button')
       b.textContent = BRUSHES[kind].label
       b.title = BRUSHES[kind].title
@@ -1718,7 +1737,7 @@ export class Tools {
       const mets = (k: string, s: BrushSettings): void => {
         o[k] = [s.taperStart, s.taperEnd, s.taperTip, s.taperLie ? 1 : 0, s.tip === 'flat' ? 1 : 0]
       }
-      for (const k of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) mets(k, this.settings[k])
+      for (const k of CLES_BROSSE) mets(k, this.settings[k])
       mets('eraser', this.eraserSettings)
       localStorage.setItem(LS_TAPER, JSON.stringify({ v: 1, outils: o }))
     } catch {
@@ -1758,7 +1777,7 @@ export class Tools {
         if (s.taperLie) s.taperEnd = s.taperStart
         if (t.length === 5) s.tip = v[4] === 1 ? 'flat' : 'round'
       }
-      for (const k of ['pen', 'paint', 'tech', 'highlight'] as BrushKind[]) pose(k, this.settings[k])
+      for (const k of CLES_BROSSE) pose(k, this.settings[k])
       pose('eraser', this.eraserSettings)
     } catch {
       // JSON invalide : on garde les défauts

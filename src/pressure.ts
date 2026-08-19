@@ -73,7 +73,29 @@ const MAX_NOEUDS: Record<Portee, number> = { brosse: 4, globale: 6 }
 const EPS_X = 0.02
 const LS_KEY = 'encre-pression-v1'
 
-const CLES: CleCourbe[] = ['pen', 'paint', 'tech', 'highlight', 'eraser']
+/**
+ * ⚠️ **LA LISTE EST DÉRIVÉE D'UN TÉMOIN, PAS ÉCRITE À LA MAIN.** `Record<CleCourbe, true>`
+ * ne compile pas si un membre s'ajoute à l'union sans être posé ici — c'est la
+ * garde au TYPE de `types.ts` (`OUTILS_SELECTION`, leçon n°80), appliquée aux
+ * NEUF sites de la famille « une liste plate de brosses » : les cinq modules de
+ * réglage et les quatre de `tools.ts` (`CLES_PRESET`, la grille du popover, et
+ * les deux boucles de persistance de l'effilage).
+ *
+ * Ce qu'elle empêche, précisément : une brosse ajoutée à `BrushKind` mais oubliée
+ * dans cette liste **compile, se dessine, et n'aurait jamais de table de pression CONSTRUITE (`reconstruireTout`), donc une courbe muette** — le
+ * compilateur n'aurait rien dit, et le défaut ne se voit qu'après un
+ * rechargement, loin du diff qui l'a causé.
+ *
+ * Le `as` est sûr **tant que le littéral reste un littéral** : ce sont ses clefs
+ * écrites une à une que le type contraint. Remplacer l'objet par une valeur
+ * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
+ * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
+ * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
+ * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
+ * sont des `for … of` (comptés, pas supposés).
+ */
+const TOUTES: Record<CleCourbe, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const CLES = Object.keys(TOUTES) as CleCourbe[]
 
 function identite(): Courbe {
   return [
