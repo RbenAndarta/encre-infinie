@@ -150,6 +150,46 @@ export interface BrushOptions {
    * à ce dont la géométrie est DÉJÀ la vérité.
    */
   exactCenterline?: boolean
+  /**
+   * DÉCALAGE D'ORIGINE — l'ANCRE DU ZOOM PROFOND (phase 1, tranche T1 de
+   * `docs/zoom-profond.md`). En px de DESSIN, dans le repère du trait, et lu en
+   * f64 : `(ax, ay) = ((P.x − s.originX) × s.drawZoom, …)` pour un point monde
+   * `P` choisi près de la caméra.
+   *
+   * ⚠️ CE QU'IL CORRIGE, et pourquoi il ne peut pas être ailleurs. Trois sites
+   * quantifient la géométrie en f32, et les trois ont la même loi :
+   * `erreur ≈ magnitude × 2⁻²⁴`. Le troisième (S3) est la sortie de ce fichier.
+   * À zoom profond, la magnitude d'un sommet dans le repère du trait, ramenée à
+   * l'écran, atteint des millions de pixels : le quantum f32 devient visible et
+   * l'encre se disloque. Soustraire l'ancre AVANT l'écriture f32 rend la
+   * magnitude petite — c'est tout le gain, et il n'existe que si la soustraction
+   * se fait en f64.
+   *
+   * ⚠️ **ELLE SE FAIT DONC DANS `buildProfile`, PAS AU MOMENT D'ÉCRIRE LES
+   * SOMMETS.** `rawX`/`rawY` puis `subX`/`subY` sont DÉJÀ des `Float32Array` :
+   * un sommet décalé à la dernière ligne aurait traversé deux arrondis f32 à
+   * pleine magnitude et n'aurait rien gagné. Le seul endroit qui vaut est le
+   * premier, avant que la coordonnée n'entre dans un f32.
+   *
+   * COROLLAIRE, et c'est la leçon n°66 réglée par construction : `buildProfile`
+   * est partagé par les DEUX constructeurs de géométrie (`tessellateStroke` et
+   * `centerlineFor`, dont le second alimente l'export SVG). Le décalage ne peut
+   * donc pas être appliqué à l'un sans l'autre — il n'y a pas deux sites à tenir
+   * synchronisés, il y en a un.
+   *
+   * ⚠️ **JAMAIS PERSISTÉ, ET `bakeRadius` LE FORCE À `undefined`.** C'est une
+   * décision de la FRAME (où est la caméra), pas une propriété du trait —
+   * exactement comme `netCut` ou `detail`, et à l'inverse de `grain` ou
+   * `exactCenterline`. Un décalage qui entrerait dans les points bakés d'un
+   * morceau découpé déplacerait le morceau dans le DOCUMENT, une fois pour
+   * toutes ; le contrat est forcé au même endroit et pour la même raison que
+   * `radiusScale: 1` l'est déjà.
+   *
+   * Absent, il ne coûte rien au sommet : la lecture est faite UNE fois par
+   * tessellation, hors de la boucle d'émission, et `x − 0` est l'identité au bit
+   * pour tout f64, ±0 compris (leçon n°76 : un neutre se court-circuite).
+   */
+  originShift?: [number, number]
 }
 
 export interface StrokeGeometry {
@@ -464,7 +504,13 @@ export function bakeRadius(rawPoints: number[][] | Float32Array, opts: BrushOpti
   // porte `radiusScale = mult`. Le facteur serait alors CUIT dans le rayon
   // puis réappliqué au rendu : à ×10 de zoom, un trait verrouillé découpé
   // sortirait 100 fois trop épais. Contrat vrai par construction.
-  const n = buildProfile(rawPoints, { ...opts, radiusScale: 1 }, false)
+  // ⚠️ `originShift: undefined` FORCÉ, pour la MÊME raison que `radiusScale: 1`
+  // juste au-dessus : ce que cette fonction rend part dans le DOCUMENT. Un
+  // décalage d'ancre est une décision de la FRAME ; cuit dans les points d'un
+  // morceau découpé, il déplacerait ce morceau une fois pour toutes, et le
+  // déplacement grandirait avec le zoom auquel la découpe a été faite. Contrat
+  // vrai par construction, pas par discipline d'appelant.
+  const n = buildProfile(rawPoints, { ...opts, radiusScale: 1, originShift: undefined }, false)
   const out = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) {
     out[i * 3] = rawX[i]!
@@ -769,6 +815,23 @@ let profileMaxR = 0
 function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, floorRadius = true): number {
   let maxR = 0
   const scale = opts.radiusScale ?? 1
+  /**
+   * L'ANCRE DU ZOOM PROFOND, lue UNE fois — cf. `BrushOptions.originShift`.
+   * C'est ICI qu'elle mord, et nulle part ailleurs — mais ce que « ici » achète
+   * DIFFÈRE PAR BRANCHE, mesuré (garde P1T1) : sur le trait EN COURS
+   * (`livePoints`, du f64), `rawX`/`rawY` sont le premier `Float32Array` de la
+   * chaîne et le décalage est EXACT (0,000000 px jusqu'à 2²³) ; sur un trait
+   * STOCKÉ, `Stroke.points` est DÉJÀ un `Float32Array` (types.ts) — la
+   * quantification a eu lieu chez l'appelant, `rawX` est le SECOND f32, et le
+   * décalage ne rend qu'une PARTIE de la précision (0,0076 à 0,27 px de résidu
+   * selon la magnitude). C'est S1/S2 du plan (`docs/zoom-profond.md` §1.3), que
+   * T2 traite en sortant le trait du champ. Absente, `ax` et `ay` valent zéro
+   * et `v − 0` rend `v` au bit (±0 compris) : le neutre est le court-circuit,
+   * pas une branche jumelle.
+   */
+  const shift = opts.originShift
+  const ax = shift === undefined ? 0 : shift[0]
+  const ay = shift === undefined ? 0 : shift[1]
   if (opts.bakedRadius) {
     // `number[][]` accepté ici aussi : sans ça, un appelant qui en passe un
     // tomberait dans le régime NORMAL et lirait le 3e canal comme une PRESSION
@@ -782,8 +845,8 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
     }
     ensureRaw(n)
     for (let i = 0; i < n; i++) {
-      rawX[i] = src[i * 3]!
-      rawY[i] = src[i * 3 + 1]!
+      rawX[i] = src[i * 3]! - ax
+      rawY[i] = src[i * 3 + 1]! - ay
       let r = src[i * 3 + 2]! * scale
       if (floorRadius && r < 0.05) r = 0.05
       rawR[i] = r
@@ -810,8 +873,11 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
   let simPressure = SIM_PRESSURE_START
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
-    rawX[i] = p.point[0]!
-    rawY[i] = p.point[1]!
+    // Le lissage de `getStrokePoints` a tourné sur les coordonnées d'ORIGINE,
+    // en f64 : son erreur y vaut `L × 2⁻⁵³`, sans commune mesure avec le f32
+    // qu'on protège. On décale sa SORTIE, qui est encore un f64.
+    rawX[i] = p.point[0]! - ax
+    rawY[i] = p.point[1]! - ay
     let pressure = p.pressure
     if (opts.simulatePressure) {
       simPressure = stepSimPressure(simPressure, p.distance, opts.size)

@@ -703,6 +703,244 @@ async function poserOblique(page, cdp) {
   await frame(page, 4)
 }
 
+/* ═══════ T1 — L'ANCRE DANS LE TESSELLATEUR (auto-test, sans navigateur) ═══════
+
+ * POURQUOI UN AUTO-TEST ET PAS LA CHASSE AU BORD. T1 est de la PLOMBERIE PURE :
+ * elle ajoute `BrushOptions.originShift` et le fait mordre, mais AUCUN appelant
+ * ne le pose encore (c'est T2). Le mur du §1.5 ne peut donc pas reculer d'un
+ * pouce, et un banc qui prétendrait le contraire mentirait. Ce qui SE mesure à
+ * T1, c'est la plomberie elle-même : le décalage translate-t-il EXACTEMENT ? le
+ * neutre est-il BIT-IDENTIQUE ? le gain de précision existe-t-il là où on
+ * l'annonce ? le décalage reste-t-il HORS du document ?
+ *
+ * L'INSTRUMENT : le code de PRODUCTION transpilé par esbuild à chaque exécution
+ * (jamais recopié, leçon n°66), et pour le neutre le MÊME fichier tel qu'il est
+ * dans `HEAD` — le témoin est l'état d'avant la tranche, lu de git, pas une
+ * table de nombres recopiée.
+ */
+
+const ANCRE_SEULE = process.argv.includes('--ancre')
+
+await jouer('ZOOM PROFOND T1 — l’ancre dans le tessellateur (plomberie, sans navigateur)', async (j) => {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtemp, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { build } = await import('esbuild')
+
+  const RACINE = process.cwd()
+  const dir = await mkdtemp(join(tmpdir(), 'zp-t1-'))
+  const charger = async (contenu, nom) => {
+    const out = join(dir, nom)
+    await build({
+      stdin: { contents: contenu, resolveDir: join(RACINE, 'src'), loader: 'ts', sourcefile: 'tessellate.ts' },
+      bundle: true, format: 'esm', outfile: out, logLevel: 'error',
+    })
+    return import(pathToFileURL(out).href)
+  }
+  const { readFile } = await import('node:fs/promises')
+  const SRC = await readFile(join(RACINE, 'src/tessellate.ts'), 'utf8')
+  const T = await charger(SRC, 'tess.mjs')
+  /** Le MÊME fichier tel qu'il est dans `HEAD` : le témoin du neutre. */
+  const AVANT = await charger(execFileSync('git', ['show', 'HEAD:src/tessellate.ts'], { cwd: RACINE, encoding: 'utf8', maxBuffer: 64 << 20 }), 'tessAvant.mjs')
+
+  /** La brosse du banc : opaque, rayon baké, caméra au repos — les longueurs du
+   * tessellateur sont alors en px de dessin, comparables telles quelles. */
+  const BROSSE = { size: 40, bakedRadius: true, netCut: true, detail: 1, radiusScale: 1, minRadius: 0.35 }
+  /** Un trait droit de 40 points, pas de 8 px, rayon 20 — et un DÉCALAGE entier
+   * de 2^20, exactement représentable en f32 comme en f64 : le seul choix qui
+   * rend l'assertion « décaler ≡ translater l'entrée » EXACTE plutôt que
+   * tolérante (leçon n°119 — un chiffre porte les conditions qui le rendent
+   * rejouable). */
+  const DEC = [1 << 20, 1 << 19]
+  const trait = (x0, y0) => {
+    const p = []
+    for (let i = 0; i < 40; i++) p.push(x0 + i * 8, y0 + (i % 2 === 0 ? 0 : 1), 20)
+    return Float32Array.from(p)
+  }
+  /** Le MÊME trait, entrée translatée de `−DEC` : la référence de l'exactitude. */
+  const traitDecale = (x0, y0) => {
+    const src = trait(x0, y0)
+    const out = new Float32Array(src.length)
+    for (let i = 0; i < src.length / 3; i++) {
+      out[i * 3] = src[i * 3] - DEC[0]
+      out[i * 3 + 1] = src[i * 3 + 1] - DEC[1]
+      out[i * 3 + 2] = src[i * 3 + 2]
+    }
+    return out
+  }
+  const copie = (g) => ({
+    pos: Float32Array.from(g.positions.subarray(0, g.vertexCount * 2)),
+    idx: Uint32Array.from(g.indices.subarray(0, g.indexCount)),
+    nv: g.vertexCount,
+    ni: g.indexCount,
+  })
+  /** Différence BIT À BIT de deux géométries : nombre de sommets/indices qui
+   * diffèrent, et le pire écart. `Object.is` pour que ±0 et NaN comptent. */
+  const diff = (a, b) => {
+    if (a.nv !== b.nv || a.ni !== b.ni) return { bits: -1, pire: Infinity, note: `tailles différentes (${a.nv}/${a.ni} vs ${b.nv}/${b.ni})` }
+    let bits = 0
+    let pire = 0
+    for (let i = 0; i < a.pos.length; i++) {
+      if (!Object.is(a.pos[i], b.pos[i])) {
+        bits++
+        pire = Math.max(pire, Math.abs(a.pos[i] - b.pos[i]))
+      }
+    }
+    for (let i = 0; i < a.idx.length; i++) if (a.idx[i] !== b.idx[i]) bits++
+    return { bits, pire, note: '' }
+  }
+
+  /* ── 1. LE DÉCALAGE TRANSLATE EXACTEMENT — rayon baké ── */
+  const P0 = trait(0, 0)
+  const gRef = copie(T.tessellateStroke(traitDecale(0, 0), { ...BROSSE }))
+  const gDec = copie(T.tessellateStroke(P0, { ...BROSSE, originShift: DEC }))
+  const d1 = diff(gRef, gDec)
+  j.cas(
+    'T1 · poser le décalage ≡ translater l’entrée, AU BIT (rayon baké)',
+    '0 sommet et 0 indice différents entre « entrée translatée » et « originShift posé »',
+    d1.note || `${d1.bits} bit(s) différent(s) sur ${gRef.pos.length} · ${gRef.nv} sommets · pire écart ${d1.pire}`,
+    d1.bits === 0,
+  )
+
+  /* ── 2. LE NEUTRE EST BIT-IDENTIQUE À L'ÉTAT D'AVANT ── */
+  const regimes = [
+    ['ordinaire (pression simulée, fuseaux)', [[100, 100, 0.5], [180, 130, 0.7], [260, 90, 0.4], [340, 160, 0.9], [420, 120, 0.5]], { size: 24, thinning: 0.6, streamline: 0.3, simulatePressure: true, taperStart: 0.6, taperEnd: 1.4, detail: 1 }],
+    ['verrouillé (radiusScale ≠ 1)', trait(0, 0), { ...BROSSE, radiusScale: 7.5, detail: 1 }],
+    ['translucide (aucun plan de coupe)', trait(0, 0), { ...BROSSE, netCut: false }],
+    ['embout plat', trait(0, 0), { ...BROSSE, tip: 'flat' }],
+    ['morceau à PLANS de coupe fournis', trait(0, 0), { ...BROSSE, capStart: false, capEnd: false, cutStartDir: [1, 0], cutEndDir: [0.98, 0.19] }],
+    ['ligne centrale EXACTE (texte)', trait(0, 0), { ...BROSSE, exactCenterline: true }],
+    ['zoom profond (detail élevé)', trait(0, 0), { ...BROSSE, detail: 4096 }],
+  ]
+  const neutres = regimes.map(([nom, pts, o]) => {
+    const a = copie(AVANT.tessellateStroke(pts, o))
+    const b = copie(T.tessellateStroke(pts, o))
+    return { nom, nv: b.nv, ...diff(a, b) }
+  })
+  const gN = neutres.some((r) => r.nv === 0) ? `PRÉMISSE FAUSSE — un régime rend 0 sommet : ${neutres.filter((r) => r.nv === 0).map((r) => r.nom).join(', ')}` : null
+  j.cas(
+    'T1 · sans `originShift`, la géométrie est BIT-IDENTIQUE à HEAD',
+    '0 bit différent dans les 7 régimes (positions ET indices), témoin = `git show HEAD:src/tessellate.ts`',
+    gN ?? neutres.map((r) => `${r.nom} ${r.bits === 0 ? '=' : r.bits + ' bits'}`).join(' · '),
+    gN === null && neutres.every((r) => r.bits === 0),
+  )
+
+  /* ── 3. LES DEUX CONSTRUCTEURS PORTENT LE MÊME DÉCALAGE ── */
+  const clRef = AVANT.centerlineFor(traitDecale(0, 0), { ...BROSSE })
+  const clDec = T.centerlineFor(P0, { ...BROSSE, originShift: DEC })
+  let clBits = 0
+  const clM = Math.min(clRef.x.length, clDec.x.length)
+  for (let i = 0; i < clM; i++) {
+    if (!Object.is(clRef.x[i], clDec.x[i]) || !Object.is(clRef.y[i], clDec.y[i]) || !Object.is(clRef.r[i], clDec.r[i])) clBits++
+  }
+  const gCl = clRef.x.length !== clDec.x.length ? `PRÉMISSE FAUSSE — ${clRef.x.length} points contre ${clDec.x.length}` : clM === 0 ? 'PRÉMISSE FAUSSE — ligne centrale vide' : null
+  j.cas(
+    'T1 · `centerlineFor` (l’export SVG) porte le MÊME décalage que `tessellateStroke`',
+    '0 point différent — les deux constructeurs partagent `buildProfile`, il n’y a PAS deux sites à tenir synchrones',
+    gCl ?? `${clM} points de ligne centrale · ${clBits} différent(s)`,
+    gCl === null && clBits === 0,
+  )
+
+  /* ── 4. LE GAIN — la raison d'être de la tranche ── */
+  /** Le trait, posé LOIN de l'origine du repère de dessin : c'est la magnitude
+   * qui tue (`erreur ≈ magnitude × 2⁻²⁴`). On compare le PAS entre sommets
+   * consécutifs — une grandeur que la quantification hache — au même trait posé
+   * à l'origine, qui est la vérité. */
+  const LOIN = 1 << 23
+  const ecartAuVrai = (g, vrai, dx, dy) => {
+    let pire = 0
+    for (let i = 0; i < vrai.pos.length; i += 2) {
+      pire = Math.max(pire, Math.abs(g.pos[i] - dx - vrai.pos[i]), Math.abs(g.pos[i + 1] - dy - vrai.pos[i + 1]))
+    }
+    return pire
+  }
+  const vrai = copie(T.tessellateStroke(trait(0, 0), { ...BROSSE }))
+  const GAIN_MIN = 100
+  /**
+   * DEUX CONFIGURATIONS, et la seconde existe pour que la première ne soit pas
+   * la seule. `LOIN` est une puissance de deux et l'ancre l'annule EXACTEMENT :
+   * c'est la démonstration propre, mais c'est aussi la plus flatteuse. La
+   * seconde prend une magnitude et une ancre qui ne s'annulent PAS (l'ancre est
+   * une grille dyadique grossière, ce que T4 posera), donc un résidu réel.
+   */
+  const gains = [
+    ['exacte', LOIN, [LOIN, LOIN]],
+    ['réaliste (ancre dyadique, résidu non nul)', 12_345_678.375, [12_582_912, 12_582_912]],
+  ].map(([nom, loin, anc]) => {
+    const sans = copie(T.tessellateStroke(trait(loin, loin), { ...BROSSE }))
+    const avec = copie(T.tessellateStroke(trait(loin, loin), { ...BROSSE, originShift: anc }))
+    const vraiDecale = copie(T.tessellateStroke(trait(loin - anc[0], loin - anc[1]), { ...BROSSE }))
+    return {
+      nom,
+      loin,
+      eSans: ecartAuVrai(sans, vrai, loin, loin),
+      eAvec: ecartAuVrai(avec, vraiDecale, 0, 0) + ecartAuVrai(vraiDecale, vrai, loin - anc[0], loin - anc[1]),
+    }
+  })
+  j.cas(
+    'T1 · à grande magnitude, le décalage RÉTABLIT la géométrie',
+    `écart au trait de référence divisé par ≥ ${GAIN_MIN}, dans les DEUX configurations`,
+    gains.map((g) => `${g.nom} (${g.loin.toExponential(2)} px, quantum f32 ${(g.loin * 2 ** -24).toFixed(3)}) : sans ${g.eSans.toFixed(4)} → avec ${g.eAvec.toFixed(4)} px · rapport ${g.eAvec === 0 ? '∞' : (g.eSans / g.eAvec).toFixed(0)}`).join(' · '),
+    gains.every((g) => g.eSans > 0 && (g.eAvec === 0 || g.eSans / g.eAvec >= GAIN_MIN)),
+  )
+
+  /* ── 5. LE DÉCALAGE N'ENTRE PAS DANS LE DOCUMENT ── */
+  /** ⚠️ Brosse À BAKER, jamais `BROSSE` (bakedRadius: true) : avec une brosse
+   * déjà bakée, `bakeRadius` sort par le PASSE-PLAT avant la ligne qui force
+   * `originShift: undefined` — et le cas mesurait le passe-plat, pas le
+   * garde-fou. Sabotage joué par la garde P1T1 : garde-fou retiré, brosse
+   * bakée → 0 différence (le cas restait VERT) ; brosse à baker → 44 valeurs,
+   * pire écart 1 048 576,027 px — LE DOCUMENT ENTIER déplacé d'une frame.
+   * C'est le seul garde-fou entre une décision de FRAME et le DOCUMENT. */
+  const BRUT5 = [[300, 400, 0.5], [340, 420, 0.7], [380, 400, 0.6], [420, 440, 0.8]]
+  const O5 = { size: 40, thinning: 0.5, streamline: 0.35, detail: 1 }
+  const bakeSans = T.bakeRadius(BRUT5, { ...O5 })
+  const bakeAvec = T.bakeRadius(BRUT5, { ...O5, originShift: DEC })
+  let bakeBits = 0
+  for (let i = 0; i < bakeSans.length; i++) if (!Object.is(bakeSans[i], bakeAvec[i])) bakeBits++
+  j.cas(
+    'T1 · `bakeRadius` IGNORE le décalage — le document ne bouge pas',
+    '0 valeur différente sur une brosse À BAKER (le vrai chemin de la découpe), pas sur le passe-plat',
+    bakeSans.length === 0 ? 'PRÉMISSE FAUSSE — bakeRadius rend un tableau vide' : `${bakeSans.length / 3} points bakés · ${bakeBits} différent(s)`,
+    bakeSans.length > 0 && bakeBits === 0,
+  )
+
+  /* ── CONTRE-PREUVE · le décalage posé AU MOMENT D'ÉCRIRE LES SOMMETS ── */
+  /** LE PIÈGE QUE CETTE TRANCHE EXISTE POUR ÉVITER, joué en vrai : soustraire
+   * l'ancre à la dernière ligne (au lieu de `buildProfile`) donne des sommets
+   * qui ont DÉJÀ traversé deux arrondis f32 à pleine magnitude. La translation
+   * paraît juste — et le GAIN n'existe pas. L'assertion « ce placement-là gagne
+   * autant » DOIT tomber. */
+  const ANCRE_LECTURE = '  const shift = opts.originShift\n  const ax = shift === undefined ? 0 : shift[0]\n  const ay = shift === undefined ? 0 : shift[1]'
+  if (!SRC.includes(ANCRE_LECTURE)) throw new Error('la lecture de `originShift` dans `buildProfile` est introuvable — la contre-preuve ne saboterait rien')
+  let sites = 0
+  const ANCRE_TESS = 'export function tessellateStroke(\n  rawPoints: number[][] | Float32Array,\n  opts: BrushOptions,\n): StrokeGeometry {'
+  if (!SRC.includes(ANCRE_TESS)) throw new Error('la signature de `tessellateStroke` est introuvable')
+  const tardSrc = SRC
+    // le décalage NE mord plus dans `buildProfile`…
+    .replace(ANCRE_LECTURE, '  const ax = 0\n  const ay = 0')
+    .replace(ANCRE_TESS, 'let zpTard: [number, number] = [0, 0]\n' + ANCRE_TESS + '\n  zpTard = opts.originShift ?? [0, 0]')
+    // …il est appliqué aux HUIT écritures de sommets, c'est-à-dire au dernier
+    // moment, exactement comme le ferait une implémentation naïve.
+    .replace(/^(\s*)pos\[v \* 2\] = (.+)$/gm, (_, sp, e) => (sites++, `${sp}pos[v * 2] = (${e}) - zpTard[0]`))
+    .replace(/^(\s*)pos\[v \* 2 \+ 1\] = (.+)$/gm, (_, sp, e) => (sites++, `${sp}pos[v * 2 + 1] = (${e}) - zpTard[1]`))
+  if (sites !== 16) throw new Error(`contre-preuve : ${sites} écritures de sommet patchées, 16 attendues`)
+  const TARD = await charger(tardSrc, 'tessTard.mjs')
+  const gLoin = gains[0]
+  const tardAvec = copie(TARD.tessellateStroke(trait(gLoin.loin, gLoin.loin), { ...BROSSE, originShift: [gLoin.loin, gLoin.loin] }))
+  const eTard = ecartAuVrai(tardAvec, vrai, 0, 0)
+  j.cas(
+    'contre-preuve · décaler À L’ÉCRITURE DES SOMMETS gagnerait autant',
+    `doit tomber : écart divisé par ≥ ${GAIN_MIN} comme au cas 4 (${sites} écritures patchées)`,
+    `sans décalage ${gLoin.eSans.toFixed(4)} px · décalé TARD ${eTard.toFixed(4)} px · rapport ${eTard === 0 ? '∞' : (gLoin.eSans / eTard).toFixed(2)}`,
+    gLoin.eSans > 0 && (eTard === 0 || gLoin.eSans / eTard >= GAIN_MIN),
+    { contrePreuve: true },
+  )
+})
+
+if (!ANCRE_SEULE)
 /* ═══════════════════════════ le banc ═══════════════════════════ */
 
 await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + quantum de pan)', async (j) => {
