@@ -1507,6 +1507,30 @@ let loupePlafond = false
 let loupePireA = 0
 let loupePireSource = 0
 /**
+ * LE SECOND TERME DE LA PRÉCISION D'ÉCRAN — L'ÉTENDUE (constat n°23, § 5a).
+ *
+ * `precisionEcran()` ne publiait que `A × 2⁻²⁴`, c'est-à-dire l'erreur due à la
+ * TRANSLATION du mesh (à quelle distance de la caméra son ancre est posée).
+ * Elle est aveugle à ce que le mesh CONTIENT — et c'est par là que le rendu
+ * meurt : la géométrie d'un trait sous loupe couvre toujours le trait ENTIER en
+ * unités de dessin (mesuré : ±330 pour un trait de 660 px), donc le GPU
+ * multiplie des coordonnées locales de cette taille par l'échelle du nœud.
+ *
+ * Ce que ça a coûté, en clair : au zoom de Reda la sonde annonçait `4,1e-5 px`
+ * — « parfait » — pendant que l'écran ne montrait PLUS D'ENCRE DU TOUT. Un
+ * indicateur qui certifie le parfait au pire de sa quantification est
+ * exactement la leçon n°43.
+ *
+ * La loi complète est donc `max(A, étendue_écran) × 2⁻²⁴`, et les DEUX termes
+ * sont publiés séparément : leur RAPPORT dit ce que le clip au visible (T3) a
+ * à gagner, et un seul nombre agrégé ne le dirait pas.
+ *
+ * ⚠️ Comme `aChamp`, c'est une SOUS-ESTIMATION pour un trait resté au champ :
+ * l'ancre lue est celle du TRAIT, quand le mesh de chunk porte celle de sa
+ * CELLULE, plus loin. Le terme réel est donc au moins celui-ci — jamais moins.
+ */
+let loupePireEtendue = 0
+/**
  * COMBIEN DE TRAITS LA DERNIÈRE REQUÊTE A PESÉS — sans lui, `pireA = 0` est
  * ambigu : « rien n'est mal placé » et « rien n'a été regardé » s'écrivent du
  * même zéro. C'est le défaut que la leçon n°43 nomme, et il s'est présenté au
@@ -2470,6 +2494,33 @@ function aRendu(s: StrokeRec): number {
 }
 
 /**
+ * L'ÉTENDUE À L'ÉCRAN DU MESH — la plus grande coordonnée locale que le GPU
+ * multiplie par l'échelle du nœud, en px écran (constat n°23, § 4).
+ *
+ * Dérivée de la BBOX MONDE du trait et de son ancre EFFECTIVE, donc O(1) et sans
+ * toucher à la géométrie : lire les sommets par frame coûterait le parcours que
+ * `refreshVisible` refuse. La bbox porte déjà la marge de rayon, donc la valeur
+ * couvre le contour et pas seulement la ligne médiane.
+ *
+ * C'est la grandeur dont le constat n°23 a mesuré la loi : le rendu casse quand
+ * elle dépasse ~10^15 px, et elle recule d'une décade par décade d'étendue de
+ * trait (traits de 660 px : mur à 10^12,5 ; de 40 px : mur à 10^13,5). C'est
+ * exactement ce que T3 (le clip au visible) fait baisser.
+ */
+function etendueEcran(s: StrokeRec): number {
+  const ax = ancreX(s)
+  const ay = ancreY(s)
+  return (
+    Math.max(
+      Math.abs(s.wx0 - ax),
+      Math.abs(s.wx1 - ax),
+      Math.abs(s.wy0 - ay),
+      Math.abs(s.wy1 - ay),
+    ) * camera.zoom
+  )
+}
+
+/**
  * LA PRÉCISION D'ÉCRAN DE LA POSE COURANTE (T4) — de combien de PIXELS l'encre
  * la plus mal placée de la vue peut être déplacée par la quantification f32.
  *
@@ -2495,14 +2546,24 @@ function aRendu(s: StrokeRec): number {
 function precisionEcran(): {
   pireA: number
   erreurPx: number
-  source: 'champ' | 'loupe'
+  pireEtendue: number
+  erreurAncrePx: number
+  source: 'champ' | 'loupe' | 'etendue'
   armee: boolean
   vus: number
 } {
+  const domineEtendue = loupePireEtendue > loupePireA
   return {
     pireA: loupePireA,
-    erreurPx: loupePireA * 2 ** -24,
-    source: loupePireSource === 1 ? 'loupe' : 'champ',
+    /** Le SECOND terme, publié à part : c'est son rapport à `pireA` qui dit ce
+     * que le clip au visible (T3) a à gagner. */
+    pireEtendue: loupePireEtendue,
+    erreurPx: Math.max(loupePireA, loupePireEtendue) * 2 ** -24,
+    /** L'erreur du seul terme d'ancre — gardée pour que la campagne zoom puisse
+     * confronter la sonde d'AVANT le constat n°23 à celle d'après sans rejouer
+     * la mesure. */
+    erreurAncrePx: loupePireA * 2 ** -24,
+    source: domineEtendue ? 'etendue' : loupePireSource === 1 ? 'loupe' : 'champ',
     armee: reancrageActif,
     vus: loupeVus,
   }
@@ -2551,6 +2612,10 @@ function refreshVisible(): void {
    * plutôt que garder la valeur d'une pose précédente (leçon n°51). */
   let pireA = 0
   let pireSource = 0
+  /** Pire ÉTENDUE écran de la passe (constat n°23 § 5a) — même statut de locale
+   * que `pireA`, et pour la même raison : une passe qui ne tourne pas doit
+   * publier « rien de mesuré », pas la valeur d'une pose précédente. */
+  let pireEtendue = 0
   let vus = 0
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
@@ -2602,6 +2667,11 @@ function refreshVisible(): void {
         pireA = aRen
         pireSource = s.loupe ? 1 : 0
       }
+      // LE SECOND TERME (constat n°23 § 5a) : relevé dans la MÊME boucle et sur
+      // les MÊMES traits que `A`, sans quoi les deux moitiés de la loi
+      // parleraient de deux populations et leur `max` ne voudrait rien dire.
+      const eRen = etendueEcran(s)
+      if (eRen > pireEtendue) pireEtendue = eRen
       if (reancrageActif && !s.thicknessLocked && !s.dragging) {
         const a = aChamp(s)
         if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
@@ -2661,6 +2731,7 @@ function refreshVisible(): void {
   // jamais la précision d'une pose qu'on a quittée.
   loupePireA = pireA
   loupePireSource = pireSource
+  loupePireEtendue = pireEtendue
   loupeVus = vus
   for (const s of rendusLoupe) retirerLoupe(s, true)
   for (const s of recalesLoupe) recalerLoupe(s, pGrille.x, pGrille.y)
@@ -16285,8 +16356,10 @@ app.ticker.add(() => {
     // dans l'overlay, qui ne s'exécute que s'il est ouvert.
     loupes: reancrageActif ? ancresLoupe.size : -1,
     loupePlafond: LOUPE_MAX,
-    loupeErreurPx: loupePireA * 2 ** -24,
-    loupeSource: loupePireSource,
+    loupeErreurPx: Math.max(loupePireA, loupePireEtendue) * 2 ** -24,
+    // `2` = le pire vient de l'ÉTENDUE du mesh et non de son ancre : c'est le
+    // cas que le HUD de Reda ne savait pas dire (constat n°23 § 5a).
+    loupeSource: loupePireEtendue > loupePireA ? 2 : loupePireSource,
     loupeVus,
   })
 })

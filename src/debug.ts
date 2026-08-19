@@ -56,7 +56,11 @@ function formatLoupe(n: number, plafond: number, erreurPx: number, source: numbe
   // sur son point de grille), la ligne dit « champ » alors qu'une loupe rend.
   // L'écart est purement d'étiquette (le chiffre 0 est juste) ; à revoir quand
   // la sonde sera branchée sur une décision.
-  const d = vus === 0 ? 'aucun trait vu' : source === 1 ? 'loupe' : 'champ'
+  // `2` = le pire vient de l'ÉTENDUE du mesh (constat n°23) — le terme que la
+  // sonde ignorait, et celui qui domine dès que le zoom devient profond. Le
+  // nommer À PART est tout l'intérêt : « loupe » sur une image sans encre était
+  // le message qui a coûté deux sessions à Reda.
+  const d = vus === 0 ? 'aucun trait vu' : source === 2 ? 'étendue' : source === 1 ? 'loupe' : 'champ'
   return `${etat} · pire écart ${err} px écran (${d})`
 }
 
