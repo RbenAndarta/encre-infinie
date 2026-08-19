@@ -12,7 +12,9 @@
  *  5. sur une installation neuve, les seize sont « déjà d'usine » (bouton
  *     Réinitialiser grisé) — le cas du RESET, sans le Studio ;
  *  6. le NEUTRE : les quatre brosses historiques rendent la même image qu'avant
- *     la tranche, au pixel.
+ *     la tranche, au pixel ;
+ *  7. le RÉGLAGE COURANT survit au rechargement, posé par les DEUX portes que
+ *     Reda a sous la main : le curseur et les paliers clavier (B3).
  *
  * Le cas 6 exige DEUX serveurs (l'arbre et un témoin sur la base, `ENCRE_TEMOIN`) ;
  * témoin absent, il **ROUGIT** — une exécution qui ne peut pas produire une
@@ -319,6 +321,22 @@ await jouer('brosses', async (j) => {
         const h = await import('./harnais.mjs')
         const s = await h.ouvrir({ query: SEMIS, w: 1280, h: 800, base: url })
         try {
+          /**
+           * ⚠️ STOCKAGE VIERGE DES DEUX CÔTÉS, et c'est une exigence NOUVELLE de
+           * B3 : depuis que le réglage courant se persiste, le trait dépend de
+           * l'historique du profil. Sans ce nettoyage, le neutre comparerait
+           * deux arbres réglés DIFFÉREMMENT et rendrait un rouge (ou un vert)
+           * qui ne dirait rien du code. La prémisse est VÉRIFIÉE et remontée :
+           * si le stockage ne se vide pas, le cas doit crier au lieu de mesurer.
+           */
+          const vierge = await s.page.evaluate(() => {
+            localStorage.clear()
+            return localStorage.length === 0
+          })
+          await s.page.reload({ waitUntil: 'load' })
+          await s.page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+          await h.frame(s.page, 3)
+          if (!vierge) return { vierge: false, cause: 'le stockage ne s’est pas vidé (navigation privée ? quota ?)' }
           await s.page.click('#btn-brosse'); await s.page.waitForTimeout(150)
           await s.page.click(`#brosses .grille button[title="${titre}"]`); await s.page.waitForTimeout(150)
           await s.page.click('#btn-brosse'); await s.page.waitForTimeout(150)
@@ -341,7 +359,7 @@ await jouer('brosses', async (j) => {
               somme = (somme * 31 + p[0] + 7 * p[1] + 13 * p[2] + 17 * p[3] + x + y) % 2147483647
               n++
             }
-            return { somme, n, outil: E.tools.tool }
+            return { somme, n, outil: E.tools.tool, vierge: true }
           })
         } finally { await s.fermer() }
       }
@@ -351,19 +369,110 @@ await jouer('brosses', async (j) => {
         const apres = await empreinte(ARBRE, titre)
         neutres.push({
           kind,
-          bon: base !== null && apres !== null && base.somme === apres.somme && base.n === apres.n,
-          base: base === null ? 'refus' : base.somme,
-          apres: apres === null ? 'refus' : apres.somme,
+          bon:
+            base !== null && apres !== null && base.vierge === true && apres.vierge === true &&
+            base.somme === apres.somme && base.n === apres.n,
+          base: base === null ? 'refus' : base.somme ?? 'vierge rompue',
+          apres: apres === null ? 'refus' : apres.somme ?? 'vierge rompue',
+          cause: base?.cause ?? apres?.cause,
         })
       }
       const changees = neutres.filter((x) => !x.bon)
       j.cas(
         'NEUTRE · les quatre brosses historiques rendent la MÊME image qu’avant la tranche',
-        'empreinte de 800 × 200 px identique entre le témoin et l’arbre, pour les quatre',
-        neutres.map((x) => `${x.kind} ${x.base}/${x.apres}`).join(' · '),
+        'stockage VIERGE des deux côtés (prémisse B3), puis empreinte de 800 × 200 px identique entre le témoin et l’arbre, pour les quatre',
+        neutres.map((x) => `${x.kind} ${x.base}/${x.apres}`).join(' · ') +
+          (neutres.some((x) => x.cause !== undefined) ? ` — PRÉMISSE ROMPUE : ${neutres.find((x) => x.cause !== undefined).cause}` : ''),
         changees.length === 0,
       )
     }
+
+    /* ══ 7. LE RÉGLAGE COURANT SURVIT AU RECHARGEMENT (B3) ══
+     *
+     * Avant cette tranche, seul l'effilage était persisté : régler la taille et
+     * l'opacité de douze brosses, recharger, tout perdre. On règle donc TROIS
+     * familles sur une brosse neuve, par les portes RÉELLES (`setFacet` est
+     * celle des curseurs de la sidebar), on relâche (`flushTaper` — l'écriture
+     * est au repos, jamais dans le geste), et on relit après rechargement.
+     *
+     * Les valeurs choisies ne sont l'usine d'AUCUNE brosse de la table : un
+     * oubli de persistance retomberait sur 20 / 1 / 0,1 pour le Fusain, et se
+     * verrait.
+     */
+    await page.evaluate(() => localStorage.clear())
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+    await frame(page, 3)
+    await choisirBrosse(page, 'Fusain')
+    /**
+     * ⚠️ ON JOUE LE CURSEUR, PLUS LE SETTER. Le premier jet appelait
+     * `tools.setFacet` — et son commentaire affirmait que c'était « la porte des
+     * curseurs de la sidebar ». C'était FAUX : les cinq curseurs réels
+     * écrivaient le modèle en direct, sans lever le drapeau d'écriture. Un
+     * réglage posé au curseur ne survivait donc à rien, pendant que le banc
+     * rendait vert. On dispatche maintenant `input` PUIS `change` sur
+     * `#curseur-taille` — l'événement du geste, puis celui du LÂCHER.
+     */
+    const pose = await page.evaluate(() => {
+      const E = window.__encre
+      const c = document.getElementById('curseur-taille')
+      c.value = '41'
+      c.dispatchEvent(new Event('input', { bubbles: true }))
+      c.dispatchEvent(new Event('change', { bubbles: true }))
+      const s = E.tools.settings.fusain
+      return [s.size, s.opacity, s.streamline]
+    })
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+    await frame(page, 3)
+    /**
+     * ⚠️ LA SIXIÈME PORTE : LE CLAVIER. Les paliers `⌘[`/`⌘]` écrivaient le
+     * modèle en direct, comme les curseurs avant ce pli — six frappes posaient
+     * 38 et rechargeaient à 20. On les joue par le VRAI raccourci, et on relit
+     * après rechargement.
+     *
+     * ⚠️ SEULE LA TAILLE EST MESURÉE ICI, et il faut le dire : l'opacité
+     * d'usine du Fusain vaut 1, donc `⇧⌘]` ne peut pas la faire monter — un cas
+     * qui « vérifierait » l'opacité sur cette brosse mesurerait une butée, pas
+     * une persistance. `opacityStep` passe par la même porte (lu au code) ;
+     * l'éprouver demande une brosse dont l'opacité d'usine est < 1, c'est-à-dire
+     * le Surligneur — une ligne de banc à part.
+     */
+    /**
+     * ⚠️ ON RESÉLECTIONNE LA BROSSE — le rechargement a rendu l'outil au Stylo,
+     * et le premier jet de cette ligne a donc tapé six paliers sur LUI : le
+     * Fusain restait à 41 pendant que le Stylo passait de 6 à 9… et **son 9 a
+     * survécu au rechargement suivant**, ce qui prouvait la persistance du
+     * clavier tout en faisant rougir le cas. Le banc mesurait la bonne chose sur
+     * le mauvais objet.
+     */
+    await choisirBrosse(page, 'Fusain')
+    for (let i = 0; i < 6; i++) await page.keyboard.press('Meta+BracketRight')
+    await frame(page, 3)
+    const auClavier = await page.evaluate(() => window.__encre.tools.settings.fusain.size)
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+    await frame(page, 3)
+    const reluClavier = await page.evaluate(() => window.__encre.tools.settings.fusain.size)
+
+    const relu = await page.evaluate(() => {
+      const s = window.__encre.tools.settings
+      return { fusain: [s.fusain.size, s.fusain.opacity, s.fusain.streamline], stylo: [s.pen.size, s.pen.opacity] }
+    })
+    j.cas(
+      'le RÉGLAGE COURANT survit au rechargement — posé AU CURSEUR *et* AU CLAVIER',
+      'Fusain réglé à 41 AU CURSEUR puis monté de six paliers AU CLAVIER : chaque valeur est retrouvée après rechargement, et le Stylo garde la sienne (6)',
+      `curseur : posé ${JSON.stringify(pose)} · relu ${JSON.stringify(relu.fusain)} · stylo ${JSON.stringify(relu.stylo)} ‖ ` +
+        `clavier : posé ${auClavier} · relu ${reluClavier}`,
+      Math.abs(pose[0] - 41) < 1e-6 &&
+        // La relecture finale vaut la valeur d'APRÈS le clavier (41 + 6 paliers),
+        // pas les 41 du curseur : les deux portes se suivent dans le même cas.
+        Math.abs(relu.fusain[0] - auClavier) < 1e-6 &&
+        Math.abs(relu.stylo[0] - 6) < 1e-6 &&
+        auClavier > 41 &&
+        Math.abs(reluClavier - auClavier) < 1e-6 &&
+        Math.abs(relu.stylo[1] - 1) < 1e-6,
+    )
 
     j.cas(
       'aucune erreur de page pendant la campagne',

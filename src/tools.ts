@@ -310,11 +310,34 @@ function defaultsEraser(): BrushSettings {
     grain: 0,
   }
 }
-/** Clef de persistance de l'effilage. Les AUTRES réglages de brosse (taille,
- * opacité, lissage) ne sont toujours pas persistés — c'est un manque connu et
- * plus large (`comparatif-procreate.md` §1.3), et le corriger changerait le
- * trait au rechargement, donc ce n'est pas le sujet de cette tranche. */
+/** Clef HISTORIQUE de l'effilage — **lue en repli, jamais réécrite** depuis B3,
+ * qui persiste le réglage COMPLET (cf. `LS_REGLAGES` juste en dessous). Elle
+ * reste pour qui a réglé ses fuseaux avant la tranche. */
 const LS_TAPER = 'encre-effilage-v1'
+/**
+ * ——— PERSISTANCE DU RÉGLAGE COURANT (B3) ———
+ *
+ * `LS_TAPER` ne portait que l'effilage, et son commentaire disait pourquoi :
+ * « corriger ce manque changerait le trait au rechargement ». Avec SEIZE
+ * brosses, le calcul s'inverse — régler douze brosses et tout perdre en
+ * rechargeant la page rend la bibliothèque frustrante plutôt que plaisante.
+ *
+ * ⚠️ **CE QUI CHANGE, DIT SANS L'ARRONDIR** : après cette tranche, le trait
+ * d'après rechargement est celui que l'utilisateur a RÉGLÉ, plus celui de
+ * l'usine. C'est le but, et c'est un changement de comportement observable —
+ * un document rouvert dessine avec les réglages qu'on lui a laissés.
+ *
+ * L'ANCIENNE CLEF EST LUE, JAMAIS ÉCRITE : un utilisateur qui a réglé son
+ * effilage hier le retrouve (`loadReglages` retombe sur `loadTaper` quand la
+ * nouvelle clef est absente), et la prochaine écriture le fait passer au format
+ * complet. Aucune migration destructive, aucune perte silencieuse.
+ *
+ * Écriture au REPOS (`flushTaper`, appelé par le Studio au `change` d'un
+ * curseur relâché, à un bouton, à `window.blur`) : le chemin chaud n'écrit
+ * jamais. Un curseur tiré émet un `input` par pixel — écrire là ferait autant
+ * d'accès synchrones au stockage pendant le geste.
+ */
+const LS_REGLAGES = 'encre-reglages-v1'
 
 /**
  * ——— MÉMOIRE DE BROSSE (tranche 4.9) ———
@@ -985,7 +1008,10 @@ export class Tools {
     this.changed = onChange
     // AVANT tout câblage : les réglages persistés doivent être en place quand
     // le premier `refreshControls` recopie le modèle dans le DOM.
-    this.loadTaper()
+    // Le réglage complet d'abord ; l'ancienne clef d'effilage en repli, pour
+    // qui a réglé ses fuseaux avant cette tranche (cf. `LS_REGLAGES`).
+    if (!this.loadReglages()) this.loadTaper()
+    this.installerRepos()
     this.loadPresets()
     this.loadSelMode()
     this.loadEraserScope()
@@ -1122,19 +1148,25 @@ export class Tools {
       this.hideBubble(this.sideSize)
       this.hideBubble(this.sideOpacity)
     })
+    /**
+     * ⚠️ LES CINQ CURSEURS PASSENT PAR `setFacet`, ET C'EST UN CORRECTIF (B3).
+     * Ils écrivaient `this.settings[…]` en DIRECT : le réglage changeait, le
+     * moteur suivait, et le drapeau d'écriture ne se levait jamais — donc rien
+     * n'était persisté par le chemin que Reda emprunte réellement. La tranche
+     * écrivait au bon endroit et le seul geste qui compte ne l'atteignait pas.
+     * UN SEUL ÉCRIVAIN pour un réglage (leçon n°115) — les cinq curseurs ET les
+     * deux paliers clavier y passent, il n'en reste aucun en direct : `setFacet` fait le
+     * modèle, le drapeau, `refreshControls` et le moteur, dans cet ordre.
+     */
     this.sideSize.addEventListener('input', () => {
-      const v = Number(this.sideSize.value)
-      if (this.tool === 'eraser') this.eraserSettings.size = v
-      else if (!estOutilSelection(this.tool)) this.settings[this.tool].size = v
+      this.setFacet('size', Number(this.sideSize.value))
       this.placeBubble(this.sideSize)
-      this.refreshControls()
       onChange()
     })
     this.sideOpacity.addEventListener('input', () => {
       if (this.isBrush()) {
-        this.settings[this.tool as BrushKind].opacity = Number(this.sideOpacity.value)
+        this.setFacet('opacity', Number(this.sideOpacity.value))
         this.placeBubble(this.sideOpacity)
-        this.refreshControls()
         onChange()
       }
     })
@@ -1312,24 +1344,19 @@ export class Tools {
     this.streamlineSlider.max = String(LISSAGE_DEF.max)
     this.streamlineSlider.step = String(LISSAGE_DEF.step)
     this.sizeSlider.addEventListener('input', () => {
-      const v = Number(this.sizeSlider.value)
-      if (this.tool === 'eraser') this.eraserSettings.size = v
-      else if (!estOutilSelection(this.tool)) this.settings[this.tool].size = v
-      this.refreshControls()
+      this.setFacet('size', Number(this.sizeSlider.value))
       onChange()
     })
     this.opacitySlider.addEventListener('input', () => {
       if (this.isBrush()) {
-        this.settings[this.tool as BrushKind].opacity = Number(this.opacitySlider.value)
-        this.refreshControls()
+        this.setFacet('opacity', Number(this.opacitySlider.value))
         onChange()
       }
     })
     this.streamlineSlider.addEventListener('input', () => {
       const v = Number(this.streamlineSlider.value)
-      if (this.tool === 'eraser') this.eraserSettings.streamline = v
-      else if (this.isBrush()) this.settings[this.tool as BrushKind].streamline = v
-      else return
+      if (this.tool !== 'eraser' && !this.isBrush()) return
+      this.setFacet('streamline', v)
       onChange()
     })
 
@@ -1565,9 +1592,13 @@ export class Tools {
     const cur = this.tool === 'eraser' ? this.eraserSettings.size : this.settings[this.tool].size
     const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
     const v = surGrille(cur + dir * pas, min, max, step)
-    if (this.tool === 'eraser') this.eraserSettings.size = v
-    else this.settings[this.tool].size = v
-    this.refreshControls()
+    // ⚠️ PAR LA PORTE, comme les cinq curseurs (B3) : les paliers CLAVIER
+    // étaient la SIXIÈME porte d'écriture, et la seule qui restait à écrire en
+    // direct. Mesuré avant ce correctif : six frappes de `]` sur le Fusain
+    // posaient 38 et rechargeaient à 20 — le réglage se voyait, se dessinait, et
+    // ne survivait pas. `v` est déjà sur la grille ; `setFacet` n'ajoute que le
+    // drapeau d'écriture et `refreshControls`.
+    this.setFacet('size', v)
     // Un doigt peut tenir le curseur pendant que l'autre main tape la touche :
     // la pastille suit alors la valeur, comme sur un `input`. No-op sinon (elle
     // n'a pas de rectangle tant qu'aucun posé ne l'a allumée).
@@ -1594,8 +1625,7 @@ export class Tools {
     const kind = this.tool as BrushKind
     const pas = Math.max(step, Math.round(((max - min) * pct) / step) * step)
     const v = surGrille(this.settings[kind].opacity + dir * pas, min, max, step)
-    this.settings[kind].opacity = v
-    this.refreshControls()
+    this.setFacet('opacity', v) // par la porte, cf. `sizeStep`
     this.placeBubble(this.sideOpacity) // cf. `sizeStep`
     this.changed()
     return libelleOpacite(v)
@@ -1761,6 +1791,14 @@ export class Tools {
       if (s === null) return
       s[k] = v
     }
+    /**
+     * ⚠️ B3 : LE DRAPEAU D'ÉCRITURE SE LÈVE ICI AUSSI. Il ne se levait qu'à
+     * l'effilage, parce que l'effilage était la seule chose persistée ; depuis
+     * que `saveReglages` écrit aussi taille, opacité et lissage, ne pas le lever
+     * ici revenait à ne persister que ce qu'on persistait déjà — mesuré au banc :
+     * Fusain posé à 37, relu à 20 (son usine), le cas rouge.
+     */
+    this.taperSale = true
     this.refreshControls()
     this.changed()
   }
@@ -1843,22 +1881,92 @@ export class Tools {
   flushTaper(): void {
     if (!this.taperSale) return
     this.taperSale = false
-    this.saveTaper()
+    this.saveReglages()
   }
   private taperSale = false
 
-  /** Persistance de l'EFFILAGE seul (cf. `LS_TAPER`). */
-  private saveTaper(): void {
+  /**
+   * UN REPOS QUI NE DÉPEND PAS DU STUDIO (B3). L'écriture différée n'était
+   * vidée que par le Studio (`change` d'un curseur, bouton, `blur`) : régler à
+   * la sidebar puis fermer l'onglet perdait tout. `pagehide` plutôt que
+   * `beforeunload` — c'est celui que les navigateurs mobiles émettent
+   * réellement (le motif est celui de `prefs.ts`, repris tel quel).
+   */
+  private installerRepos(): void {
+    window.addEventListener('pagehide', () => this.flushTaper())
+  }
+
+  /**
+   * Persistance du RÉGLAGE COMPLET de chaque brosse (B3, cf. `LS_REGLAGES`).
+   * L'effilage y est compris : c'est la même écriture, au même repos, et
+   * l'ancienne clef n'est plus écrite du tout (elle reste LUE en repli).
+   *
+   * Le `tip` voyage en booléen `plat` plutôt qu'en chaîne : le stockage ne doit
+   * pas pouvoir contenir une forme que le moteur ne connaît pas.
+   */
+  private saveReglages(): void {
     try {
-      const o: Record<string, number[]> = {}
+      const o: Record<string, unknown> = {}
       const mets = (k: string, s: BrushSettings): void => {
-        o[k] = [s.taperStart, s.taperEnd, s.taperTip, s.taperLie ? 1 : 0, s.tip === 'flat' ? 1 : 0]
+        o[k] = {
+          taille: s.size, opacite: s.opacity, pression: s.pressure, lissage: s.streamline,
+          fuseauD: s.taperStart, fuseauF: s.taperEnd, pointe: s.taperTip,
+          lie: s.taperLie, plat: s.tip === 'flat', grain: s.grain,
+        }
       }
       for (const k of CLES_BROSSE) mets(k, this.settings[k])
       mets('eraser', this.eraserSettings)
-      localStorage.setItem(LS_TAPER, JSON.stringify({ v: 1, outils: o }))
+      localStorage.setItem(LS_REGLAGES, JSON.stringify({ v: 1, outils: o }))
     } catch {
       // navigation privée, quota : le réglage vit le temps de la session
+    }
+  }
+
+  /**
+   * Relecture DÉFENSIVE du réglage complet — chaque nombre est ramené dans les
+   * bornes de SA brosse (`BRUSHES[k]`, `ERASER_DEF`, `OPACITE_DEF`…), jamais
+   * accepté tel quel : un stockage écrit par une version future, ou trafiqué,
+   * ne doit pas pouvoir poser une taille hors course ni une opacité négative.
+   * Ce qui n'est pas lisible est IGNORÉ, la brosse gardant son usine.
+   *
+   * Rend `false` quand il n'y a rien à lire : l'appelant retombe alors sur
+   * l'ancienne clef d'effilage.
+   */
+  private loadReglages(): boolean {
+    try {
+      const brut = localStorage.getItem(LS_REGLAGES)
+      if (brut === null) return false
+      const o = JSON.parse(brut) as { outils?: Record<string, Record<string, unknown>> }
+      if (o.outils === undefined || o.outils === null) return false
+      /** Borne ET QUANTIFIE sur la grille du curseur — sa jumelle `relirePreset`
+       * le fait déjà, et son commentaire nomme le piège : une valeur relue hors
+       * grille donne DEUX vérités pour un réglage (celle du modèle et celle
+       * qu'affiche le curseur, qui s'arrondit). */
+      const nb = (v: unknown, d: { min: number; max: number; step: number }, def: number): number => {
+        const x = Number(v)
+        return Number.isFinite(x) ? surGrille(x, d.min, d.max, d.step) : def
+      }
+      const pose = (k: string, s: BrushSettings, d: { min: number; max: number; step: number }): void => {
+        const r = o.outils![k]
+        if (r === undefined || r === null || typeof r !== 'object') return
+        s.size = nb(r.taille, d, s.size)
+        s.opacity = nb(r.opacite, OPACITE_DEF, s.opacity)
+        s.streamline = nb(r.lissage, LISSAGE_DEF, s.streamline)
+        s.taperStart = nb(r.fuseauD, TAPER_DEF, s.taperStart)
+        s.taperEnd = nb(r.fuseauF, TAPER_DEF, s.taperEnd)
+        s.taperTip = nb(r.pointe, POINTE_DEF, s.taperTip)
+        s.grain = nb(r.grain, GRAIN_DEF, s.grain)
+        if (typeof r.pression === 'boolean') s.pressure = r.pression
+        if (typeof r.lie === 'boolean') s.taperLie = r.lie
+        if (typeof r.plat === 'boolean') s.tip = r.plat ? 'flat' : 'round'
+        // L'INVARIANT du lien se rétablit au chargement, comme dans `loadTaper`.
+        if (s.taperLie) s.taperEnd = s.taperStart
+      }
+      for (const k of CLES_BROSSE) pose(k, this.settings[k], BRUSHES[k])
+      pose('eraser', this.eraserSettings, ERASER_DEF)
+      return true
+    } catch {
+      return false
     }
   }
 
