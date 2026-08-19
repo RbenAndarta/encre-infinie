@@ -1882,5 +1882,14 @@ L'option C. Séquencement acté :
    indicateur). ⚠️ Le clamp porte sur le RATIO effectif, pas le zoom absolu —
    un document dessiné à 10^12 doit pouvoir se zoomer à 10^23.
 2. **Le RÉ-ANCRAGE à la volée** (bascule de référentiel par trait, version EP)
-   devient un chantier nommé, placé APRÈS T7 — conception d'abord, avec le
-   non-élucidé du composite FBO multi-calques dedans.
+   devient un chantier nommé — conception d'abord, avec le non-élucidé du
+   composite FBO multi-calques dedans.
+
+**RÉVISÉ LE MÊME JOUR (demande explicite de Reda : « je veux qu'il soit beaucoup
+— 2 fois plus profond »)** : le chantier zoom REMONTE devant la file découpe.
+Ordre acté : arête du lasso (en cours) → clamp 10^11 → **ré-ancrage phase 1**
+(mur repoussé à ~10^15, la limite des données f64 — 10 000× aujourd'hui) →
+lame droite + ⌘Z en intercalaire → T4→T7 → **hiérarchie de référentiels
+phase 2** (le ×10^22 demandé, sans limite ensuite — EP le fait), en chantier
+dédié conçu pendant T4-T7. La preuve de la phase 1 est déjà au dossier : un
+trait posé À 10^12 se rend parfaitement, la variable qui tue est le ratio.
