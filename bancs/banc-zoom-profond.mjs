@@ -2253,6 +2253,38 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     // pixel ne cède. C'est la grandeur que le clamp devra connaître pour s'y
     // fier — une borne dont on ignore le facteur ne borne rien d'utile.
     const pessimisme = kBordPerdu - kSondeCrie
+    /**
+     * ⚠️ LE CAS QUI JOUE LA SONDE — celui qui manquait, et dont l'absence a
+     * laissé passer une régression SILENCIEUSE.
+     *
+     * Les instruments du constat n°23 (`etendueEcran`, `loupePireEtendue`,
+     * `erreurAncrePx`, la source « étendue ») ont été REVERTÉS par un commit de
+     * la phase 2 qui réécrivait `refreshVisible` depuis une base antérieure.
+     * Ça typechecke — les champs disparaissent ensemble —, et **aucun banc ne
+     * lisait ces champs** : la sonde n'avait jamais été JOUÉE. Le HUD est
+     * revenu pendant ce temps à « 4,1e-5 px (loupe) » sur un écran sans encre,
+     * c'est-à-dire au mensonge exact que le n°23 avait supprimé.
+     *
+     * Ce cas ferme le trou : à zoom profond avec un trait de racine long,
+     * l'ÉTENDUE domine forcément le terme d'ancre (la géométrie du mesh couvre
+     * le trait entier, l'ancre est près de la caméra). Il serait ROUGE sur le
+     * commit fautif, et c'est tout ce qu'on lui demande.
+     */
+    {
+      const p = await page.evaluate(() => window.__encre.reancrage().precision)
+      j.cas(
+        'T4 · la sonde publie les DEUX termes de la loi, et nomme celui qui domine',
+        'à ce zoom `pireEtendue > 0`, la source vaut « etendue », et `erreurPx` est le MAX des deux ' +
+          '(la sonde d’avant le n°23 ne publiait que le terme d’ancre et se taisait sur l’autre)',
+        `source ${p.source} · pireA ${p.pireA?.toExponential(2)} · pireEtendue ${p.pireEtendue?.toExponential(2)} · ` +
+          `erreurPx ${p.erreurPx?.toExponential(2)} · erreurAncrePx ${p.erreurAncrePx?.toExponential(2)}`,
+        typeof p.pireEtendue === 'number' &&
+          p.pireEtendue > 0 &&
+          typeof p.erreurAncrePx === 'number' &&
+          p.source === 'etendue' &&
+          Math.abs(p.erreurPx - Math.max(p.pireA, p.pireEtendue) * 2 ** -24) < 1e-12,
+      )
+    }
     j.note(
       'accord sonde/pixel (?reancrage=0) : ' +
         accordSonde.map((a) => `10^${a.k} ${a.erreurPx.toExponential(1)}px/${a.cols}col`).join(' · '),
