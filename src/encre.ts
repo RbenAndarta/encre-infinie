@@ -83,6 +83,18 @@ const ENTETE = 12 // magie (8) + longueur du manifeste (4)
 export interface EncreStrokeMeta {
   id: number
   order: number
+  /**
+   * NŒUD D'APPARTENANCE (zoom ∞, phase 2, T3) — le référentiel de `ox/oy` et
+   * des points. **Absent ⇒ 0, la racine** : tout document écrit avant cette
+   * tranche se relit à l'identique, sans bump de version (leçon n°80).
+   *
+   * ⚠️ RELECTURE DÉFENSIVE : un `nd` inconnu de la table des nœuds est NOMMÉ
+   * puis rabattu sur la racine — **jamais fatal, et le trait n'est jamais
+   * jeté**. Perdre un trait parce qu'on ne sait plus où il vit serait la
+   * pire des réponses : il est plus honnête de le montrer au mauvais étage
+   * que de le faire disparaître du document de quelqu'un.
+   */
+  nd?: number
   layerId: number
   groupId?: number
   erase: boolean
@@ -117,7 +129,14 @@ export interface EncreManifeste {
     /** Bbox d'encre dans le référentiel du fichier — l'ancre d'une fusion future. */
     bbox: { x0: number; y0: number; x1: number; y1: number } | null
   }
-  camera: { x: number; y: number; zoom: number; angle: number }
+  camera: { x: number; y: number; zoom: number; angle: number; nd?: number }
+  /**
+   * LA TABLE DES NŒUDS (zoom ∞, T3) — absente ou vide ⇒ un seul nœud racine,
+   * c'est-à-dire tout fichier écrit avant la phase 2. Les nœuds PROVISOIRES
+   * (aucun trait n'y est né) n'y entrent pas : un aller-retour de zoom ne doit
+   * pas faire grossir le fichier.
+   */
+  noeuds?: Array<{ id: number; parent: number; ox: number; oy: number }>
   background: { color: string; visible: boolean }
   /** Préférence d'APPLICATION, informative : l'import ne l'applique pas
    * (elle changerait la couleur courante de l'utilisateur, cf. `appliquerTheme`). */
@@ -166,7 +185,10 @@ export interface EncreManifeste {
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
 export interface EncreSource {
   build: string
-  camera: { x: number; y: number; zoom: number; angle: number }
+  camera: { x: number; y: number; zoom: number; angle: number; nd?: number }
+  /** La table des nœuds à écrire au manifeste (T3) — vide sur un document qui
+   * n'a jamais dessiné en profondeur, donc fichier identique à avant. */
+  noeuds?: Array<{ id: number; parent: number; ox: number; oy: number }>
   background: { color: string; visible: boolean }
   theme: string | null
   nextOrder: number
@@ -282,8 +304,13 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       note:
         "Toutes les coordonnées monde de ce fichier (ox/oy des traits, caméra, repères spatiaux) vivent dans UN référentiel commun, celui de la session qui a exporté. Il n'a pas d'ancrage absolu : l'application le déplace quand |centre| x zoom dépasse 1e12. Ne jamais mélanger ces coordonnées avec celles d'un autre document sans re-normaliser — c'est pourquoi l'import v1 remplace au lieu de fusionner.",
       bbox: src.bbox,
+      // DE QUEL NŒUD parle la convention ci-dessus. Écrit seulement quand le
+      // document est multi-référentiel : un fichier ordinaire reste identique
+      // à ce qu'il était avant la phase 2.
+      ...(src.noeuds !== undefined && src.noeuds.length > 0 ? { nd: src.camera.nd ?? 0 } : {}),
     },
     camera: src.camera,
+    ...(src.noeuds !== undefined && src.noeuds.length > 0 ? { noeuds: src.noeuds } : {}),
     background: src.background,
     theme: src.theme,
     nextOrder: src.nextOrder,

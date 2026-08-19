@@ -1066,6 +1066,66 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
       )
     }
 
+    /* ══ 11. LA PERSISTANCE DES NŒUDS — ce qui est exerçable, et rien de plus ══ */
+    {
+      // ⚠️ CETTE TRANCHE NE FAIT NAÎTRE AUCUN TRAIT HORS RACINE : les naissances
+      // vives y sont épinglées à la racine, faute du plan d'interaction. Le test
+      // « dessiner profond, recharger, l'encre est là au bit » n'a donc PAS
+      // d'objet ici — il appartient à la tranche qui rendra la naissance
+      // profonde possible, et l'écrire maintenant serait un banc qui se
+      // félicite d'un état qu'il a lui-même rendu trivial.
+      //
+      // Ce qui EST exerçable, et qui protège le document de quelqu'un : la
+      // relecture DÉFENSIVE. Un fichier trafiqué, tronqué, ou écrit par une
+      // version future ne doit ni lever, ni jeter un trait.
+      await planter(page, cdp, SEMIS)
+      const n = await page.evaluate(() =>
+        typeof window.__encre.noeuds === 'function' ? window.__encre.noeuds() : { sondeAbsente: true },
+      )
+      j.cas(
+        'prémisse · la sonde des nœuds répond, et le document est à la RACINE SEULE',
+        'table de taille 1 (la racine), aucune entrée persistable, aucun nœud inconnu',
+        JSON.stringify({ taille: n.taille, entrees: n.entrees?.length, ndInconnus: n.ndInconnus }),
+        n.sondeAbsente !== true && n.taille === 1 && n.entrees?.length === 0 && n.ndInconnus === 0,
+      )
+      j.cas(
+        'un lot de nœuds ILLISIBLES ne lève pas, et ne fait pas perdre les bons',
+        '14 entrées dont 12 volontairement mauvaises (null, nombre, chaîne, NaN, Infinity, id qui ne suit pas, parent inconnu, id CHAÎNE, id non entier) : 12 refus, 2 acceptées, table de 3, aucune exception',
+        JSON.stringify(n.defensif),
+        n.defensif?.erreur === null && n.defensif?.refuses === 12 && n.defensif?.taille === 3,
+      )
+    }
+
+    /* ══ 11bis. UN `nd` CHAÎNE NE DOIT PAS TRAVERSER ══ */
+    {
+      // ⚠️ LE CAS QUE LA GARDE A ÉCRIT, et il vise une classe précise : un champ
+      // déclaré `number` ne l'est PAS au chargement. Une chaîne `"1"` y survit,
+      // et elle ne se fait pas prendre plus loin — `TableNoeuds.get` est une
+      // clef d'objet, donc `noeuds["1"]` rend le nœud 1. Le trait partait alors
+      // dans une `Map` d'index où `"1" !== 1` : un index FANTÔME que
+      // `refreshVisible` n'interroge jamais. Invisible ET muet — ni jeté, ni
+      // compté. Et `"0"` était pire : `v === 0` est faux en strict, donc un
+      // trait de RACINE partait en exil.
+      const v = await page.evaluate(() => {
+        const f = window.__encre.ndValide
+        if (typeof f !== 'function') return { sondeAbsente: true }
+        return { s1: f('1'), s0: f('0'), neg: f(-1), frac: f(1.5), nan: f(NaN), ok: f(3), rien: f(undefined) }
+      })
+      j.cas(
+        'la règle de relecture d’un `nd` refuse TOUT ce qui n’est pas un entier positif',
+        'les chaînes « 1 » et « 0 », le négatif, le fractionnaire et NaN valent tous 0 ; seul un entier > 0 passe',
+        JSON.stringify(v),
+        v.sondeAbsente !== true &&
+          v.s1 === 0 &&
+          v.s0 === 0 &&
+          v.neg === 0 &&
+          v.frac === 0 &&
+          v.nan === 0 &&
+          v.rien === 0 &&
+          v.ok === 3,
+      )
+    }
+
     /* ══ CONTRE-PREUVES ══ */
     j.cas(
       'contre-preuve n°1 · la bascule n’a jamais lieu',

@@ -1,3 +1,4 @@
+import { ndValide } from './etage'
 import { installRowDrag } from './rowdrag'
 import { onPopoverChange, togglePopover } from './tools'
 
@@ -68,6 +69,15 @@ export interface Repere {
   cree: number
   /** Dossier d'appartenance. UN SEUL niveau, jamais de récursion. */
   dossierId?: number
+  /**
+   * LE NŒUD de la vue mémorisée (zoom ∞, T3) — absent ⇒ 0, la racine.
+   *
+   * C'est ce qui fait d'un repère une **adresse profonde** : `x/y/zoom` sont
+   * dans les unités de `nd`, et un repère posé à 10^400 tient dans la même
+   * poignée d'octets qu'un repère de surface. Sans lui, la seule façon
+   * d'atteindre un palier profond serait d'y naviguer — c'est-à-dire jamais.
+   */
+  nd?: number
 }
 
 export interface DossierRepere {
@@ -88,6 +98,8 @@ export interface Pose {
   y: number
   zoom: number
   angle: number
+  /** Le NŒUD dans lequel `x/y/zoom` sont exprimés (T3) — absent ⇒ racine. */
+  nd?: number
 }
 
 export interface RepereHote {
@@ -198,6 +210,16 @@ export function chargerReperes(brut: unknown): string[] {
       angle: nombre(r?.angle, 0),
       cree: nombre(r?.cree, 0),
     }
+    // Le NŒUD, relu défensivement : un entier positif, sinon la racine. La
+    // table ne peut pas être interrogée ici (elle vit dans le document, pas
+    // dans ce module) — c'est l'appelant qui saura si le nœud existe encore, et
+    // un repère qui pointe un nœud disparu doit ramener à la racine plutôt que
+    // de disparaître de la liste.
+    // LA MÊME règle que les cinq autres surfaces, importée et non recopiée : ce
+    // module portait déjà la bonne (`Number.isInteger && > 0`), et c'est en
+    // étant la SEULE à la porter qu'elle a laissé les autres passer à côté.
+    const nd = ndValide((r as { nd?: unknown })?.nd)
+    if (nd > 0) rec.nd = nd
     const dId = nombre(r?.dossierId, -1)
     if (Number.isInteger(dId) && dId >= 0) {
       if (connus.has(dId)) rec.dossierId = dId

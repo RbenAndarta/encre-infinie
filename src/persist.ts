@@ -52,12 +52,34 @@ interface Lot {
   readonly texteSale: boolean
   readonly grain: unknown
   readonly grainSale: boolean
+  /**
+   * LA TABLE DES NŒUDS (zoom ∞, T3) — capturée comme les onze autres surfaces,
+   * et pour une raison plus dure qu'elles : si une transaction avorte, les
+   * TRAITS repartent au flush suivant (ils sont re-marqués) mais la table, si
+   * elle n'était pas ici, ne repartirait JAMAIS. Au rechargement, `ndRestaure`
+   * ne trouverait plus le nœud et l'encre reviendrait à la racine **en
+   * silence** — un trait déplacé sans un mot, ce qui est pire qu'un trait
+   * perdu bruyamment.
+   */
+  readonly noeuds: unknown
 }
 const DB_VERSION = 1
 
 export interface SavedStroke {
   v: 1 | 2 | 3
   id: number
+  /**
+   * NŒUD D'APPARTENANCE (zoom ∞, phase 2, T3) — le référentiel de `ox/oy` et
+   * des points. **Absent ⇒ 0, la racine** : tout document écrit avant cette
+   * tranche se relit à l'identique, sans bump de version (leçon n°80).
+   *
+   * ⚠️ RELECTURE DÉFENSIVE : un `nd` inconnu de la table des nœuds est NOMMÉ
+   * puis rabattu sur la racine — **jamais fatal, et le trait n'est jamais
+   * jeté**. Perdre un trait parce qu'on ne sait plus où il vit serait la
+   * pire des réponses : il est plus honnête de le montrer au mauvais étage
+   * que de le faire disparaître du document de quelqu'un.
+   */
+  nd?: number
   /**
    * ORDRE D'EMPILEMENT (moteur-ordre, v:3) — absent avant : on retombe alors
    * sur l'`id` ENREGISTRÉ, qui portait l'ordre à lui seul jusqu'ici.
@@ -107,6 +129,20 @@ export interface SavedCamera {
   x: number
   y: number
   zoom: number
+  /**
+   * LE NŒUD de la caméra (zoom ∞, T3) — absent ⇒ 0.
+   *
+   * ⚠️ Aujourd'hui TOUJOURS absent, et ce n'est pas un oubli : la pose
+   * enregistrée vient des accesseurs COMPOSÉS de la caméra, donc c'est une pose
+   * de RACINE quel que soit l'étage où elle se trouve. L'omettre garde les
+   * enregistrements strictement identiques à ceux d'avant la phase 2.
+   *
+   * Le champ existe pour le jour où l'on rouvrira un document DANS son étage.
+   * Ce jour-là, `x/y/zoom` seront dans les unités de `nd`, et restaurer la pose
+   * sans le nœud mettrait la caméra 2³² fois trop loin — le document
+   * paraîtrait vide.
+   */
+  nd?: number
 }
 
 /** Fond de canvas (3B.2) — meta 'background'. */
@@ -277,6 +313,10 @@ export class Persistence {
     if (this.groupsDirty === null) this.groupsDirty = lot.groups
     if (this.backgroundDirty === null) this.backgroundDirty = lot.background
     if (this.bookmarksDirty === null) this.bookmarksDirty = lot.bookmarks
+    // La table des nœuds, même règle que les autres : on ne restaure que ce qui
+    // n'a pas été ré-écrit depuis. `null` est sa valeur « rien à écrire », donc
+    // le test est le même que pour la caméra.
+    if (this.noeudsDirty === null) this.noeudsDirty = lot.noeuds
     if (!this.guidesSale && lot.guidesSale) {
       this.guidesDirty = lot.guides
       this.guidesSale = true
@@ -311,6 +351,13 @@ export class Persistence {
     layers: LayerRec[] | null
     groups: LayerGroup[] | null
     background: SavedBackground | null
+    /**
+     * LA TABLE DES NŒUDS (zoom ∞, T3) — rendue BRUTE, comme les repères et les
+     * guides : sa validation vit dans `etage.ts`, avec le modèle qu'elle
+     * protège. Clef de meta neuve, purement additive — un document écrit avant
+     * la phase 2 n'en a pas et se relit sans elle, table vide = racine seule.
+     */
+    noeuds: unknown
     /**
      * REPÈRES (7.5) — rendus BRUTS, volontairement : leur validation vit dans
      * `reperes.ts`, avec le modèle qu'elle protège. Une clef de meta neuve est
@@ -388,6 +435,7 @@ export class Persistence {
       const gdReq = tx.objectStore('meta').get('guides')
       const txReq = tx.objectStore('meta').get('texte')
       const grReq = tx.objectStore('meta').get('grain')
+      const ndReq = tx.objectStore('meta').get('noeuds')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         if (purge.length > 0) {
@@ -412,6 +460,7 @@ export class Persistence {
           guides: gdReq.result ?? null,
           texte: txReq.result ?? null,
           grain: grReq.result ?? null,
+          noeuds: ndReq.result ?? null,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -436,6 +485,19 @@ export class Persistence {
 
   schedulePending(): void {
     if (!this.enabled) return
+    this.schedule()
+  }
+
+  /**
+   * LA TABLE DES NŒUDS a changé (un trait est né dans un nœud neuf).
+   *
+   * Écrite en BLOC et non par entrée : elle compte une poignée d'entrées, et un
+   * bloc rend l'écriture atomique — une table à moitié écrite rangerait des
+   * traits sous des nœuds absents.
+   */
+  noeudsDirty: unknown = null
+  markNoeuds(entrees: unknown): void {
+    this.noeudsDirty = entrees
     this.schedule()
   }
 
@@ -645,6 +707,7 @@ export class Persistence {
       texteSale: this.texteSale,
       grain: this.grainDirty,
       grainSale: this.grainSale,
+      noeuds: this.noeudsDirty,
     }
     for (const id of this.dirty) {
       const snap = this.snapshot(id)
@@ -677,6 +740,16 @@ export class Persistence {
     if (this.cameraDirty) {
       tx.objectStore('meta').put(this.cameraDirty, 'camera')
       this.cameraDirty = null
+    }
+    // La table des nœuds AVANT les traits n'aurait pas de sens ici : tout part
+    // dans la MÊME transaction, donc soit les deux arrivent, soit aucun — et
+    // sur un échec, `Lot.noeuds` la reprend comme les ids reprennent les
+    // traits. C'est cette SECONDE moitié qui fait la garantie : sans elle, les
+    // traits repartaient au flush suivant et la table jamais, ce qui ramenait
+    // l'encre à la racine sans un mot au rechargement.
+    if (this.noeudsDirty) {
+      tx.objectStore('meta').put(this.noeudsDirty, 'noeuds')
+      this.noeudsDirty = null
     }
     if (this.layersDirty) {
       tx.objectStore('meta').put(this.layersDirty, 'layers')

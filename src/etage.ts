@@ -212,6 +212,70 @@ export class TableNoeuds {
   }
 
   /**
+   * LES ENTRÉES PERSISTABLES — tous les nœuds SAUF la racine, qui est implicite
+   * (elle existe dans toute table neuve). Les provisoires en font partie
+   * volontairement **non** : un nœud où aucun trait n'est né n'a rien à dire au
+   * fichier, et l'y écrire ferait grossir le document à chaque aller-retour de
+   * zoom.
+   */
+  entrees(): Noeud[] {
+    return this.noeuds.filter((n) => n.parent !== RACINE && !this.provisoires.has(n.id))
+  }
+
+  /**
+   * RESTAURATION — DÉFENSIVE, entrée par entrée (leçon n°80).
+   *
+   * Une entrée illisible (champ manquant, non fini, parent inconnu, id qui ne
+   * suit pas) est IGNORÉE et comptée, jamais fatale : le reste du document se
+   * charge. Rend le nombre d'entrées refusées, pour que l'appelant puisse le
+   * DIRE — un refus silencieux ferait disparaître de l'encre sans un mot.
+   *
+   * ⚠️ Les ids doivent rester DENSES et croissants (`noeuds[i].id === i`) :
+   * `get` indexe le tableau. Une entrée dont l'id ne suit pas est donc refusée
+   * plutôt que rangée à côté de sa place.
+   */
+  charger(entrees: readonly unknown[]): number {
+    let refuses = 0
+    for (const e of entrees) {
+      // ⚠️ `null` D'ABORD, et `typeof` ENSUITE. `null as Partial<Noeud>` passe
+      // le typecheck sans broncher, et `n.id` lève alors une TypeError — au
+      // MILIEU du chargement d'un document, c'est-à-dire un document qui ne
+      // s'ouvre plus. Le banc l'a attrapé (« Cannot read properties of null »),
+      // pas le typecheck : c'est précisément pour ça que la relecture
+      // défensive a son propre auto-test.
+      if (e === null || typeof e !== 'object') {
+        refuses++
+        continue
+      }
+      const n = e as Partial<Noeud>
+      if (
+        typeof n.id !== 'number' ||
+        !Number.isInteger(n.id) ||
+        typeof n.parent !== 'number' ||
+        !Number.isInteger(n.parent) ||
+        typeof n.ox !== 'number' ||
+        typeof n.oy !== 'number' ||
+        !Number.isFinite(n.ox) ||
+        !Number.isFinite(n.oy) ||
+        n.id !== this.noeuds.length ||
+        this.get(n.parent) === undefined
+      ) {
+        refuses++
+        continue
+      }
+      this.noeuds.push({ id: n.id, parent: n.parent, ox: n.ox, oy: n.oy })
+    }
+    return refuses
+  }
+
+  /** Remise à neuf (import qui REMPLACE le document) : tout part sauf la
+   * racine, qui est la table vide. */
+  vider(): void {
+    this.noeuds.length = 1
+    this.provisoires.clear()
+  }
+
+  /**
    * LA CHAÎNE de `nd` (exclu) jusqu'à `ancetre` (exclu), du plus PROFOND au
    * plus superficiel — c'est l'ordre dans lequel les origines se composent.
    * Rend `null` si `ancetre` n'est pas un ancêtre de `nd` : la question n'a
@@ -553,6 +617,67 @@ const ecran = (x: number, camx: number, zoom: number): number => (x - camx) * zo
  * défaut (5 000 × 50 = **250 000**, jusqu'à 10^482) sont celles de la sonde de
  * conception, pour que les deux chiffres soient comparables.
  */
+/**
+ * AUTO-TEST DE LA RELECTURE DÉFENSIVE (T3) — la seule partie de la persistance
+ * des nœuds qui soit exerçable tant qu'aucun trait ne naît en profondeur.
+ *
+ * Il donne à `charger` un lot d'entrées volontairement mauvaises et vérifie
+ * DEUX choses : qu'aucune ne fait lever d'exception, et que les bonnes passent
+ * quand même. C'est le contrat qui protège le document de quelqu'un — un
+ * fichier trafiqué ou écrit par une version future ne doit pas emporter l'encre
+ * avec lui.
+ */
+/**
+ * LA RÈGLE DE RELECTURE D'UN `nd` — **une seule écriture pour les six
+ * surfaces** (IndexedDB, `.encre`, repères, pose, et les deux schémas de
+ * trait). Six copies auraient divergé (n°66), et c'est en divergeant qu'elles
+ * ont laissé passer ce qui suit.
+ *
+ * ⚠️ POURQUOI `typeof !== 'number'` NE SUFFIT PAS, ET POURQUOI C'EST GRAVE.
+ * Un `nd` de type CHAÎNE survit à un champ déclaré `number` (JSON, fichier
+ * trafiqué, version future). Et il ne se fait pas prendre plus loin :
+ * `TableNoeuds.get` est `this.noeuds[id]`, donc une clef d'objet, donc
+ * `noeuds["1"]` rend le nœud 1 — la validation « le nœud existe » passe. Le
+ * trait part alors dans une `Map` d'index où `"1" !== 1` : un index FANTÔME
+ * que `refreshVisible` n'interroge jamais. Résultat mesuré par la garde :
+ * **invisible et muet** — ni jeté, ni compté, ni affiché. `"0"` est pire
+ * encore : `v === 0` est faux en strict, donc un trait de racine part en exil.
+ *
+ * La règle est donc celle des repères (`reperes.ts`), harmonisée partout :
+ * un ENTIER, positif, fini. Tout le reste vaut la racine.
+ */
+export function ndValide(nd: unknown): number {
+  return typeof nd === 'number' && Number.isInteger(nd) && nd > 0 ? nd : 0
+}
+
+export function noeudsSelfTest(): { refuses: number; taille: number; erreur: string | null } {
+  try {
+    const t = new TableNoeuds()
+    const refuses = t.charger([
+      null,
+      undefined,
+      42,
+      'nœud',
+      {},
+      { id: 1, parent: 0, ox: 'x', oy: 0 },
+      { id: 1, parent: 0, ox: NaN, oy: 0 },
+      { id: 1, parent: 0, ox: Infinity, oy: 0 },
+      { id: 7, parent: 0, ox: 0.5, oy: 0.5 }, // id qui ne suit pas → refusé
+      { id: 1, parent: 99, ox: 0.5, oy: 0.5 }, // parent inconnu → refusé
+      { id: '1', parent: 0, ox: 0.5, oy: 0.5 }, // id CHAÎNE → refusé (la clef d'objet coercerait)
+      { id: 1.5, parent: 0, ox: 0.5, oy: 0.5 }, // id NON ENTIER → refusé
+      { id: 1, parent: 0, ox: 0.5, oy: 0.25 }, // ✓ la SEULE bonne
+      { id: 2, parent: 1, ox: 0.125, oy: 0 }, // ✓ enfant de la précédente
+    ])
+    // 12 refus attendus, 2 acceptées → taille 3 (racine + 2).
+    return { refuses, taille: t.taille, erreur: null }
+  } catch (e) {
+    // Une exception ICI est le pire cas : elle voudrait dire qu'un fichier
+    // trafiqué peut empêcher un document de s'ouvrir.
+    return { refuses: -1, taille: -1, erreur: String(e) }
+  }
+}
+
 export function etageSelfTest(tours = 5000, marches = 50, saboter: SabotageEtage = 'aucun'): string {
   const lignes: string[] = []
   let ok = 0

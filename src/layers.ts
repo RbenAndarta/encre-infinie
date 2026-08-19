@@ -1254,6 +1254,15 @@ export class LayerStack {
   /** Tous les champs d'une scène — racine d'abord, puis les nœuds. UNE seule
    * écriture de ce parcours, pour que les cinq boucles qui en ont besoin ne
    * puissent pas diverger (n°66). */
+  /** L'instant du dernier ajout d'encre dans CE calque, tous nœuds confondus.
+   * Une seule écriture, pour que les deux lecteurs de vignette ne divergent
+   * pas (n°66). */
+  private dernierAjout(sc: LayerScene): number {
+    let t = sc.chunks.lastAddAt
+    for (const f of sc.chunksParNoeud.values()) if (f.lastAddAt > t) t = f.lastAddAt
+    return t
+  }
+
   private champs(sc: LayerScene): ChunkField[] {
     if (sc.chunksParNoeud.size === 0) return [sc.chunks]
     return [sc.chunks, ...sc.chunksParNoeud.values()]
@@ -1703,7 +1712,11 @@ export class LayerStack {
       // capturée à +2 frames = 0 pixel, déclarée finale (leçon n°54, la
       // n°41 appliquée aux vignettes ; bug trouvé par Reda). Le calque
       // reste sale, on repasse quand le champ est au calme. Sortie O(1).
-      if (performance.now() - sc.chunks.lastAddAt < 300) continue
+      // Le champ le PLUS RÉCEMMENT écrit, tous nœuds confondus : si l'un d'eux
+      // vient de recevoir de l'encre, la vignette doit attendre comme avant —
+      // sinon elle capturerait un fondu de naissance en cours et se figerait
+      // sur du papier (leçon n°54).
+      if (performance.now() - this.dernierAjout(sc) < 300) continue
       // Extrait d'intérim DÉJÀ pris sous cette pose caméra exacte, contenu
       // inchangé depuis (touch() oublie le mémo) : refaire la capture
       // donnerait le pixel identique. On sort avant contentBounds ET avant
@@ -1711,6 +1724,13 @@ export class LayerStack {
       // comparaison est donc exacte et O(1).
       const pose = this.interimPose.get(id)
       if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom && pose.a === camera.angle) continue
+      // ⚠️ LES BORNES DE LA RACINE, et pas une union. Deux bbox de nœuds
+      // différents ne sont PAS dans la même unité (n°50) : les unir donnerait
+      // un cadre qui n'a de sens dans aucun repère. Un calque dont l'encre vit
+      // aussi ailleurs garde donc sa DERNIÈRE BONNE vignette plutôt que d'en
+      // afficher une qui cadrerait faux — c'est la doctrine des vignettes du
+      // projet : jamais leur faire affirmer un état qu'elles ne savent pas.
+      if (sc.chunksParNoeud.size > 0) continue
       const box = sc.chunks.contentBounds()
       if (!box) {
         // Pas de bornes de chunks ≠ calque vide : un trait pas encore
@@ -1840,7 +1860,7 @@ export class LayerStack {
       // diffère avant tout coût GPU ; le groupe reste sale.
       let moving = false
       for (const sc of members) {
-        if (performance.now() - sc.chunks.lastAddAt < 300) {
+        if (performance.now() - this.dernierAjout(sc) < 300) {
           moving = true
           break
         }
@@ -1858,6 +1878,8 @@ export class LayerStack {
       let x1 = -Infinity
       let y1 = -Infinity
       for (const sc of members) {
+        // Même raison qu'au-dessus : pas d'union de bbox entre nœuds.
+        if (sc.chunksParNoeud.size > 0) continue
         const box = sc.chunks.contentBounds()
         if (!box) continue
         if (box.x0 < x0) x0 = box.x0
@@ -1936,7 +1958,12 @@ export class LayerStack {
   /** Le calque a-t-il quelque chose à dessiner cette frame ? */
   private sceneDrawable(sc: LayerScene): boolean {
     const liveHere = this.live !== null && this.live.parent === sc.root && this.live.visible
-    const chunksToDraw = sc.chunks.layer.visible && sc.chunks.layer.children.length > 0
+    // ⚠️ TOUS LES CHAMPS, pas seulement celui de la racine. Un calque dont
+    // l'encre ne vivrait QUE dans un nœud rendrait `false` ici et ne serait
+    // JAMAIS composé : de l'encre invisible, sans un message. C'est un LECTEUR
+    // du champ, pas une boucle qui le parcourt — et c'est cette distinction que
+    // ma première énumération avait manquée.
+    const chunksToDraw = this.champs(sc).some((f) => f.layer.visible && f.layer.children.length > 0)
     return chunksToDraw || sc.meshes.children.length > 0 || liveHere
   }
 

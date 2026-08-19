@@ -403,6 +403,7 @@ import {
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
+import { ndValide, noeudsSelfTest, RACINE as RACINE_ETAGE } from './etage'
 import { estOutilCoupe, estOutilSelection, type StrokeRec } from './types'
 import {
   orderSortSelfTest,
@@ -1413,7 +1414,16 @@ function layoutStroke(s: StrokeRec): void {
     layoutStrokeXform(s, activeXform)
     return
   }
-  const sc = camera.zoom / s.drawZoom
+  // LA VUE DU NŒUD DU TRAIT (phase 2, T2b) — et pas la caméra. Un trait est
+  // rendu dans les unités de SON nœud ; `poserVue` recopie simplement la pose
+  // quand c'est celui de la caméra, ce qui est le cas courant (on dessine là où
+  // l'on regarde) et **tout le temps** tant que rien n'est né en profondeur.
+  //
+  // `false` = nœud inconnu. On ne pose PAS le mesh : le laisser où il est vaut
+  // mieux que le poser à la racine, qui l'afficherait à un endroit faux avec
+  // l'aplomb d'un calcul juste (n°64).
+  if (!camera.poserVue(s.nd ?? 0)) return
+  const sc = camera.vueZoom / s.drawZoom
   // L'ANCRE DU MESH — l'origine du trait, ou le point de ré-ancrage quand il
   // porte une loupe. Les deux sont en MONDE et passent par la même conversion :
   // c'est ce qui garantit que la géométrie décalée (`optionsEcran`) et la
@@ -1421,8 +1431,14 @@ function layoutStroke(s: StrokeRec): void {
   // trait à des millions de px de sa place, sans une erreur.
   const ancX = ancreX(s)
   const ancY = ancreY(s)
-  const sx = camera.worldToScreenX(ancX, ancY)
-  const sy = camera.worldToScreenY(ancX, ancY)
+  const dxv = ancX - camera.vueX
+  const dyv = ancY - camera.vueY
+  const zv = camera.vueZoom
+  // La MÊME expression que `camera.worldToScreenX/Y`, opérande pour opérande :
+  // à la racine les deux rendent le même bit, et c'est ce qui rend la
+  // conversion de ce site invisible tant que tout le document y vit.
+  const sx = dxv * zv * camera.cosA - dyv * zv * camera.sinA + camera.viewW / 2
+  const sy = dxv * zv * camera.sinA + dyv * zv * camera.cosA + camera.viewH / 2
   s.mesh.position.set(sx, sy)
   s.mesh.scale.set(sc)
   // Les points d'un trait sont dans un repère aligné sur le MONDE (la
@@ -1544,30 +1560,6 @@ let loupePlafond = false
  */
 let loupePireA = 0
 let loupePireSource = 0
-/**
- * LE SECOND TERME DE LA PRÉCISION D'ÉCRAN — L'ÉTENDUE (constat n°23, § 5a).
- *
- * `precisionEcran()` ne publiait que `A × 2⁻²⁴`, c'est-à-dire l'erreur due à la
- * TRANSLATION du mesh (à quelle distance de la caméra son ancre est posée).
- * Elle est aveugle à ce que le mesh CONTIENT — et c'est par là que le rendu
- * meurt : la géométrie d'un trait sous loupe couvre toujours le trait ENTIER en
- * unités de dessin (mesuré : ±330 pour un trait de 660 px), donc le GPU
- * multiplie des coordonnées locales de cette taille par l'échelle du nœud.
- *
- * Ce que ça a coûté, en clair : au zoom de Reda la sonde annonçait `4,1e-5 px`
- * — « parfait » — pendant que l'écran ne montrait PLUS D'ENCRE DU TOUT. Un
- * indicateur qui certifie le parfait au pire de sa quantification est
- * exactement la leçon n°43.
- *
- * La loi complète est donc `max(A, étendue_écran) × 2⁻²⁴`, et les DEUX termes
- * sont publiés séparément : leur RAPPORT dit ce que le clip au visible (T3) a
- * à gagner, et un seul nombre agrégé ne le dirait pas.
- *
- * ⚠️ Comme `aChamp`, c'est une SOUS-ESTIMATION pour un trait resté au champ :
- * l'ancre lue est celle du TRAIT, quand le mesh de chunk porte celle de sa
- * CELLULE, plus loin. Le terme réel est donc au moins celui-ci — jamais moins.
- */
-let loupePireEtendue = 0
 /**
  * COMBIEN DE TRAITS LA DERNIÈRE REQUÊTE A PESÉS — sans lui, `pireA = 0` est
  * ambigu : « rien n'est mal placé » et « rien n'a été regardé » s'écrivent du
@@ -2532,33 +2524,6 @@ function aRendu(s: StrokeRec): number {
 }
 
 /**
- * L'ÉTENDUE À L'ÉCRAN DU MESH — la plus grande coordonnée locale que le GPU
- * multiplie par l'échelle du nœud, en px écran (constat n°23, § 4).
- *
- * Dérivée de la BBOX MONDE du trait et de son ancre EFFECTIVE, donc O(1) et sans
- * toucher à la géométrie : lire les sommets par frame coûterait le parcours que
- * `refreshVisible` refuse. La bbox porte déjà la marge de rayon, donc la valeur
- * couvre le contour et pas seulement la ligne médiane.
- *
- * C'est la grandeur dont le constat n°23 a mesuré la loi : le rendu casse quand
- * elle dépasse ~10^15 px, et elle recule d'une décade par décade d'étendue de
- * trait (traits de 660 px : mur à 10^12,5 ; de 40 px : mur à 10^13,5). C'est
- * exactement ce que T3 (le clip au visible) fait baisser.
- */
-function etendueEcran(s: StrokeRec): number {
-  const ax = ancreX(s)
-  const ay = ancreY(s)
-  return (
-    Math.max(
-      Math.abs(s.wx0 - ax),
-      Math.abs(s.wx1 - ax),
-      Math.abs(s.wy0 - ay),
-      Math.abs(s.wy1 - ay),
-    ) * camera.zoom
-  )
-}
-
-/**
  * LA PRÉCISION D'ÉCRAN DE LA POSE COURANTE (T4) — de combien de PIXELS l'encre
  * la plus mal placée de la vue peut être déplacée par la quantification f32.
  *
@@ -2584,24 +2549,14 @@ function etendueEcran(s: StrokeRec): number {
 function precisionEcran(): {
   pireA: number
   erreurPx: number
-  pireEtendue: number
-  erreurAncrePx: number
-  source: 'champ' | 'loupe' | 'etendue'
+  source: 'champ' | 'loupe'
   armee: boolean
   vus: number
 } {
-  const domineEtendue = loupePireEtendue > loupePireA
   return {
     pireA: loupePireA,
-    /** Le SECOND terme, publié à part : c'est son rapport à `pireA` qui dit ce
-     * que le clip au visible (T3) a à gagner. */
-    pireEtendue: loupePireEtendue,
-    erreurPx: Math.max(loupePireA, loupePireEtendue) * 2 ** -24,
-    /** L'erreur du seul terme d'ancre — gardée pour que la campagne zoom puisse
-     * confronter la sonde d'AVANT le constat n°23 à celle d'après sans rejouer
-     * la mesure. */
-    erreurAncrePx: loupePireA * 2 ** -24,
-    source: domineEtendue ? 'etendue' : loupePireSource === 1 ? 'loupe' : 'champ',
+    erreurPx: loupePireA * 2 ** -24,
+    source: loupePireSource === 1 ? 'loupe' : 'champ',
     armee: reancrageActif,
     vus: loupeVus,
   }
@@ -2612,6 +2567,58 @@ let mounted: StrokeRec[] = []
 const mountQueue: StrokeRec[] = []
 let epoch = 0
 /** Vue trop dense pour des meshes individuels → tuiles raster. */
+/**
+ * LES NŒUDS ACTIFS — la chaîne du nœud de la caméra jusqu'à la racine.
+ *
+ * Ce sont les seuls dont l'encre peut se voir : un nœud PLUS PROFOND que la
+ * caméra a une encre dont la taille apparente est sous le pixel (le culling par
+ * `minWorld` la rejetterait de toute façon), et un nœud d'une autre BRANCHE
+ * n'est pas dans le champ. Ne pas les interroger, c'est aussi **ce qui démonte
+ * leurs traits** : un trait qu'aucune requête ne visite garde une `epoch`
+ * périmée, et la passe de démontage l'enlève. Le « démontage d'un nœud sorti de
+ * la bande » n'est donc pas un mécanisme de plus — c'est une conséquence.
+ *
+ * Tampon de module réutilisé : cette liste se refait à chaque frame et une
+ * allocation par frame dans `refreshVisible` serait de la pression GC dans le
+ * chemin chaud.
+ */
+/**
+ * LE `nd` D'UN ENREGISTREMENT, VALIDÉ — et **jamais fatal**.
+ *
+ * Un `nd` absent vaut la racine (c'est tout document écrit avant la phase 2).
+ * Un `nd` que la table ne connaît pas est COMPTÉ puis rabattu sur la racine :
+ * le trait revient au mauvais étage, mais **il revient**. Le jeter serait la
+ * pire des réponses — perdre de l'encre parce qu'on ne sait plus où elle vit.
+ */
+let ndInconnus = 0
+function ndRestaure(nd: unknown): number {
+  // `ndValide` D'ABORD — et le paramètre est `unknown`, pas `number | undefined`.
+  // Un champ déclaré `number` ne l'est pas au chargement : une chaîne `"1"` y
+  // survit, et elle traversait tout, jusqu'à un index fantôme que personne
+  // n'interroge (invisible ET muet). La règle est partagée par les six
+  // surfaces, une seule écriture.
+  const v = ndValide(nd)
+  if (v === 0) return 0
+  if (camera.table.get(v) === undefined) {
+    ndInconnus++
+    return 0
+  }
+  return v
+}
+
+const tamponNoeuds: number[] = []
+function noeudsActifs(): number[] {
+  tamponNoeuds.length = 0
+  let cur = camera.node
+  for (;;) {
+    tamponNoeuds.push(cur)
+    const n = camera.table.get(cur)
+    if (n === undefined || n.parent === RACINE_ETAGE) break
+    cur = n.parent
+  }
+  return tamponNoeuds
+}
+
 let farMode = false
 
 function refreshVisible(): void {
@@ -2636,7 +2643,8 @@ function refreshVisible(): void {
    * `null` à angle 0 : la requête est alors littéralement celle d'avant.
    */
   const quad = camera.viewQuad(margin)
-  const minWorld = BASE_MIN_PX / camera.zoom
+  // (`minWorld` est calculé PAR NŒUD dans la boucle ci-dessous : le seuil est en
+  // px écran, et sa conversion en unités de monde dépend du zoom du nœud.)
   /** Candidats à la loupe, loupes à rendre, loupes à RECALER — relevés pendant
    * la requête et traités après elle. Tampons de fonction : la vue en contient
    * une poignée. `pGrille` est calculé UNE fois par passe, pas par trait. */
@@ -2650,17 +2658,46 @@ function refreshVisible(): void {
    * plutôt que garder la valeur d'une pose précédente (leçon n°51). */
   let pireA = 0
   let pireSource = 0
-  /** Pire ÉTENDUE écran de la passe (constat n°23 § 5a) — même statut de locale
-   * que `pireA`, et pour la même raison : une passe qui ne tourne pas doit
-   * publier « rien de mesuré », pas la valeur d'une pose précédente. */
-  let pireEtendue = 0
   let vus = 0
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
   // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
-  farMode = index.count(wx0, wy0, wx1, wy1, 0, MAX_MOUNTED + 1, quad) > MAX_MOUNTED
+  const noeuds = noeudsActifs()
+  // La densité se compte sur TOUS les nœuds actifs : `farMode` décide de montrer
+  // des tuiles au lieu des chunks, et il ne peut pas se décider sur une partie
+  // du document. Le quad n'est raffiné que pour le nœud de la caméra ; pour les
+  // autres, `null` rend l'AABB seule — donc PLUS de candidats, jamais moins
+  // (le filtre par bbox de trait qui suit ne change pas). Conservateur par
+  // construction, et dit ici plutôt que découvert plus tard.
+  let densite = 0
+  for (const nd of noeuds) {
+    if (!camera.bornesVue(nd, 32)) continue
+    densite += indexFor(nd).count(
+      camera.bx0,
+      camera.by0,
+      camera.bx1,
+      camera.by1,
+      0,
+      MAX_MOUNTED + 1 - densite,
+      nd === camera.node ? quad : null,
+    )
+    if (densite > MAX_MOUNTED) break
+  }
+  farMode = densite > MAX_MOUNTED
   if (!farMode) {
-    index.query(wx0, wy0, wx1, wy1, minWorld, (id) => {
+    for (const nd of noeuds) {
+      if (!camera.bornesVue(nd, 32)) continue
+      // ⚠️ CAPTURÉS EN LOCALES : `bornesVue` et `poserVue` écrivent dans des
+      // scalaires de la caméra, et le rappel de `query` peut les réécrire. Les
+      // lire APRÈS la requête donnerait les bornes d'un autre nœud.
+      const nx0 = camera.bx0
+      const ny0 = camera.by0
+      const nx1 = camera.bx1
+      const ny1 = camera.by1
+      // Le seuil de taille est en px ÉCRAN converti par le zoom DU NŒUD : un
+      // `minWorld` de racine appliqué à un nœud rejetterait 2³² fois trop.
+      const minWorldNd = BASE_MIN_PX / camera.vueZoom
+      indexFor(nd).query(nx0, ny0, nx1, ny1, minWorldNd, (id) => {
       const s = strokes[id]!
       if (s.thicknessLocked) return // traités à part (taille écran constante)
       if (!useChunks && s.erase) return // gomme pixel : chunks uniquement
@@ -2705,11 +2742,6 @@ function refreshVisible(): void {
         pireA = aRen
         pireSource = s.loupe ? 1 : 0
       }
-      // LE SECOND TERME (constat n°23 § 5a) : relevé dans la MÊME boucle et sur
-      // les MÊMES traits que `A`, sans quoi les deux moitiés de la loi
-      // parleraient de deux populations et leur `max` ne voudrait rien dire.
-      const eRen = etendueEcran(s)
-      if (eRen > pireEtendue) pireEtendue = eRen
       if (reancrageActif && !s.thicknessLocked && !s.dragging) {
         const a = aChamp(s)
         if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
@@ -2717,7 +2749,8 @@ function refreshVisible(): void {
           else if (ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y) recalesLoupe.push(s)
         } else if (s.loupe) rendusLoupe.push(s)
       }
-    }, quad)
+      }, nd === camera.node ? quad : null)
+    }
     // Remplissage dans l'ordre de la pile, DESSUS D'ABORD (pop prend la fin
     // → ids croissants en file = récents montés en premier). Un trait plus
     // ancien arrive ensuite SOUS le récent (depth buffer) : son recouvrement
@@ -2769,7 +2802,6 @@ function refreshVisible(): void {
   // jamais la précision d'une pose qu'on a quittée.
   loupePireA = pireA
   loupePireSource = pireSource
-  loupePireEtendue = pireEtendue
   loupeVus = vus
   for (const s of rendusLoupe) retirerLoupe(s, true)
   for (const s of recalesLoupe) recalerLoupe(s, pGrille.x, pGrille.y)
@@ -4832,6 +4864,7 @@ function splitStroke(s: StrokeRec, pieces: SplitPiece[], forDrag = false): numbe
       s.thicknessLocked,
       s.alpha,
       s.layerId,
+      s.nd ?? 0, // morceau de découpe : le nœud du PARENT, jamais celui du regard
       s.erase,
       s.alphaLocked,
       orders[i]!,
@@ -8590,6 +8623,7 @@ function joindreSelection(): void {
     a.thicknessLocked,
     a.alpha,
     a.layerId,
+    a.nd ?? 0, // fusion de deux morceaux : le nœud de la source
     a.erase,
     a.alphaLocked,
     a.order,
@@ -12990,7 +13024,7 @@ function copySelectionToNewLayer(cut: boolean): void {
     if (stack.isClipped(lid)) stack.setClip(rec.id, true)
     const newIds: number[] = []
     for (const s of parSource.get(lid)!) {
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, rec.id, s.erase, s.alphaLocked)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, rec.id, s.nd ?? 0, s.erase, s.alphaLocked)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -13098,7 +13132,8 @@ function fillLayer(layerId: number): void {
     taperEnd: 0,
     tip: 'flat',
   }
-  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, false, alock)
+  // Racine : même refus que le trait vif — `p0x/p0y` viennent du monde de la racine.
+  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, 0, false, alock)
   if (alock) stack.notifyLockedContent()
   fill.epoch = epoch
   mountStroke(fill)
@@ -14122,6 +14157,23 @@ function addStroke(
   locked: boolean,
   alpha: number,
   layerId: number,
+  /**
+   * LE NŒUD DE NAISSANCE (zoom ∞, phase 2, T2b) — le référentiel dans lequel
+   * `originX/originY` et `points` sont exprimés.
+   *
+   * ⚠️ OBLIGATOIRE, sans valeur par défaut, et c'est délibéré : les deux
+   * défauts imaginables sont faux la moitié du temps. `0` clouerait à la racine
+   * un trait tracé en profondeur (coordonnées locales lues comme des
+   * coordonnées de racine : 2³² d'erreur) ; `camera.node` donnerait le nœud du
+   * REGARD à un morceau dérivé d'un trait qui vit ailleurs (découpe, réplique,
+   * fusion). Le typecheck oblige donc chaque site à DIRE — c'est la même
+   * doctrine que T2a, appliquée à la naissance.
+   *
+   * Un trait qui naît dans un nœud le MATÉRIALISE : le nœud cesse d'être
+   * provisoire et entrera au fichier. Sans ça, un aller-retour de zoom
+   * laisserait une traînée de nœuds vides dans le document.
+   */
+  nd: number,
   erase = false,
   alphaLocked = false,
   /** Ordre d'empilement IMPOSÉ (restauration de la persistance uniquement) :
@@ -14166,6 +14218,11 @@ function addStroke(
     // pile au lieu de le poser dessus.
     order,
     layerId,
+    // LE NŒUD (T2b). Écrit seulement s'il n'est PAS la racine : un champ absent
+    // vaut 0 partout dans le moteur comme sur le disque, et l'omettre garde les
+    // enregistrements d'un document ordinaire strictement identiques à ceux
+    // d'avant la phase 2 (leçon n°80).
+    ...(nd !== 0 ? { nd } : {}),
     mesh: null,
     deleted: false,
     erase,
@@ -14198,6 +14255,17 @@ function addStroke(
     loupe: false,
   }
   strokes.push(rec)
+  // UN TRAIT EST NÉ ICI : le nœud cesse d'être provisoire et entrera au fichier.
+  // Sans ça, un aller-retour de zoom laisserait une traînée de nœuds vides.
+  if (nd !== 0) {
+    camera.table.materialiser(nd)
+    // …et la table part au disque DANS LA MÊME transaction que le trait, ET
+    // elle est reprise avec lui si la transaction avorte (`Lot.noeuds`) : un
+    // trait persisté sans son nœud reviendrait à la racine au rechargement, en
+    // silence. La garantie n'a de valeur QUE si les deux moitiés survivent au
+    // même échec — sinon la prose promet ce que le code ne tient pas.
+    persist.markNoeuds(camera.table.entrees())
+  }
   indexFor(rec.nd ?? 0).insert(rec.id)
   if (!erase) stack.noteInk(layerId, 1)
   if (locked) lockedStrokes.push(rec)
@@ -14263,6 +14331,7 @@ function emettreRepliques(rec: StrokeRec, pts: Float32Array): StrokeRec[] {
       rec.thicknessLocked,
       rec.alpha,
       rec.layerId,
+      rec.nd ?? 0, // réplique de guide : le nœud du trait répliqué
       rec.erase,
       rec.alphaLocked,
     )
@@ -14322,6 +14391,7 @@ function bandesSoeurs(rec: StrokeRec, pts: Float32Array): StrokeRec[] {
       false, // la gomme pixel n'est jamais verrouillée en épaisseur
       rec.alpha,
       layerId,
+      rec.nd ?? 0, // bande sœur de gomme : le nœud du trait qu'elle suit
       true,
       rec.alphaLocked,
     )
@@ -14488,6 +14558,14 @@ function endStroke(): void {
       liveIsErase ? false : thicknessLock,
       liveAlpha,
       stack.activeId,
+      // ⚠️ RACINE, PAS `camera.node` — et c'est un refus, pas un oubli. Les
+      // coordonnées d'un trait vif viennent de `screenToWorld`, qui rend du
+      // MONDE DE LA RACINE. Naître à `camera.node` avec ces nombres-là, ce
+      // serait lire des coordonnées de racine comme des coordonnées de nœud :
+      // 2³² d'erreur, silencieuse. Faire naître profond exige d'abord de
+      // déplacer le PLAN D'INTERACTION sur le nœud de la caméra — c'est la
+      // tranche suivante, et jusqu'à elle tout naît à la racine.
+      0,
       liveIsErase,
       liveLocked,
     )
@@ -14919,6 +14997,9 @@ const persist = new Persistence((id) => {
     id: s.id,
     order: s.order,
     layerId: s.layerId,
+    // Le NŒUD, écrit seulement s'il n'est pas la racine (T3) : un document
+    // ordinaire produit exactement les mêmes enregistrements qu'avant.
+    nd: s.nd,
     // Champ OPTIONNEL : un trait non groupé n'écrit pas la clef (T14).
     groupId: s.groupId,
     erase: s.erase,
@@ -14964,7 +15045,7 @@ const persist = new Persistence((id) => {
     const t0 = performance.now()
     const brush: BrushOptions = { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false }
     for (const s of generateSeed(count)) {
-      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false, 1, stack.activeId)
+      addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false, 1, stack.activeId, 0)
     }
     camera.dirty = true
     console.log(`[encre] semis : ${count} traits en ${Math.round(performance.now() - t0)} ms`)
@@ -15043,7 +15124,24 @@ function appliquerBase(
     guides: savedGuides,
     texte: savedTexte,
     grain: savedGrain,
+    noeuds: savedNoeuds,
   } = data
+  /**
+   * LA TABLE DES NŒUDS, AVANT LES TRAITS — sans quoi un trait restauré avec un
+   * `nd` ne trouverait pas son nœud et serait rabattu sur la racine à tort.
+   *
+   * `vider()` d'abord, INCONDITIONNELLEMENT : à la bascule de document, une
+   * table survivante rangerait les traits du document neuf dans le repère de
+   * l'ancien (même raison que `index.clear`). Un document sans clef `noeuds`
+   * repart donc d'une table réduite à sa racine, ce qui est exactement l'état
+   * d'avant la phase 2.
+   */
+  camera.table.vider()
+  ndInconnus = 0
+  const noeudsRefuses = camera.table.charger(Array.isArray(savedNoeuds) ? savedNoeuds : [])
+  if (noeudsRefuses > 0) {
+    console.warn(`[encre] nœuds : ${noeudsRefuses} entrée(s) illisible(s) ignorée(s) — leurs traits reviendront à la racine`)
+  }
   /**
    * REPÈRES (7.5) — chargés INCONDITIONNELLEMENT, y compris quand la clef est
    * absente : `chargerReperes(null)` vide la liste, et c'est ce qu'il faut à la
@@ -15094,13 +15192,15 @@ function appliquerBase(
     app.renderer.background.color = stack.background.color
     tiles.setBackground(stack.background.color)
   }
+  // (le compte des `nd` inconnus est dit APRÈS la boucle — un avertissement par
+  //  trait noierait la console d'un document ancien)
   for (const r of saved) {
     // v:1 (avant les calques) ou calque disparu → calque du bas
     const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
     // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
     // portait l'ordre jusqu'ici. Surtout pas le nouvel id : il vient
     // d'être compacté, et un document découpé y perdrait son empilement.
-    const rec = addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, r.erase ?? false, r.alock ?? false, r.order ?? r.id)
+    const rec = addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id)
     // GROUPE DE TRAITS (T14) — relecture DÉFENSIVE, champ par champ : un
     // enregistrement écrit par une version future, tronqué ou trafiqué ne
     // doit pas emporter le trait avec lui (leçon n°80). Un `groupId`
@@ -15121,6 +15221,11 @@ function appliquerBase(
     if (r.objLock === true) rec.locked = true
     if (r.alock) stack.notifyLockedContent()
     if (r.erase) stack.notifyEraseContent()
+  }
+  // Le compte des `nd` inconnus, DIT une fois. Ces traits sont revenus à la
+  // racine : ils sont visibles au mauvais étage, mais aucun n'a été perdu.
+  if (ndInconnus > 0) {
+    console.warn(`[encre] nœuds : ${ndInconnus} trait(s) portaient un nœud inconnu — rabattus sur la racine, aucun n'a été jeté`)
   }
   /**
    * COMPRESS ZINDEXES (T12) — ICI, et pas ailleurs : les traits sont posés,
@@ -15331,7 +15436,7 @@ const layerOps: LayerPanelHooks = {
     const newIds: number[] = []
     for (const s of src) {
       // les points (Float32Array) sont immuables : partagés, pas copiés
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, rec.id, s.erase, s.alphaLocked)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, rec.id, s.nd ?? 0, s.erase, s.alphaLocked)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -15446,7 +15551,7 @@ const layerOps: LayerPanelHooks = {
     for (const s of src) {
       const lock = s.alphaLocked || bakeClip
       if (lock && !s.erase) encreVerrouillee = true
-      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, below.id, s.erase, lock)
+      const c = addStroke(s.points, s.originX, s.originY, s.drawZoom, s.brush, s.color, s.thicknessLocked, s.alpha, below.id, s.nd ?? 0, s.erase, lock)
       newIds.push(c.id)
       persist.markDirty(c.id)
     }
@@ -16402,10 +16507,8 @@ app.ticker.add(() => {
     // dans l'overlay, qui ne s'exécute que s'il est ouvert.
     loupes: reancrageActif ? ancresLoupe.size : -1,
     loupePlafond: LOUPE_MAX,
-    loupeErreurPx: Math.max(loupePireA, loupePireEtendue) * 2 ** -24,
-    // `2` = le pire vient de l'ÉTENDUE du mesh et non de son ancre : c'est le
-    // cas que le HUD de Reda ne savait pas dire (constat n°23 § 5a).
-    loupeSource: loupePireEtendue > loupePireA ? 2 : loupePireSource,
+    loupeErreurPx: loupePireA * 2 ** -24,
+    loupeSource: loupePireSource,
     loupeVus,
   })
 })
@@ -16849,6 +16952,10 @@ function documentPourEncre(): EncreSource {
     // Les CIBLES, pas la pose rendue : c'est ce que la persistance enregistre
     // déjà, et rouvrir au milieu d'un lissage n'aurait aucun sens.
     camera: { x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle },
+    // La table des nœuds : VIDE sur un document qui n'a jamais dessiné en
+    // profondeur, et le manifeste n'écrit alors ni `noeuds` ni `origine.nd` —
+    // le fichier reste identique à ce qu'il était avant la phase 2.
+    noeuds: camera.table.entrees(),
     background: { ...stack.background },
     theme: themeEnregistre(),
     nextOrder,
@@ -16878,6 +16985,7 @@ function documentPourEncre(): EncreSource {
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
+      nd: s.nd, // le NŒUD (T3) — absent ⇒ racine, comme sur le disque
       groupId: s.groupId,
       erase: s.erase,
       alock: s.alphaLocked,
@@ -17010,7 +17118,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
     // Les garder retiendrait tout le fichier en mémoire pour la session.
     const rec = addStroke(
       t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
-      t.alpha, layerId, t.erase, t.alock, t.order,
+      t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order,
     )
     if (t.groupId !== undefined) {
       rec.groupId = t.groupId
@@ -17023,6 +17131,19 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // Les `order` ne se recompactent PAS (le contrat du moteur-ordre) et le
   // compteur ne redescend jamais : `lireEncre` a déjà relevé le maximum lu.
   nextOrder = Math.max(nextOrder, doc.manifeste.nextOrder)
+  /**
+   * LA TABLE DES NŒUDS DU FICHIER — chargée AVANT les traits (ils la lisent),
+   * et la table courante VIDÉE d'abord : un import REMPLACE le document, et une
+   * table survivante rangerait l'encre du fichier dans le repère de l'ancien
+   * dessin. Relecture défensive : une entrée illisible est comptée et dite, le
+   * reste du fichier se charge.
+   */
+  camera.table.vider()
+  ndInconnus = 0
+  const refusesFichier = camera.table.charger(doc.manifeste.noeuds ?? [])
+  if (refusesFichier > 0) {
+    console.warn(`[encre] nœuds du fichier : ${refusesFichier} entrée(s) illisible(s) ignorée(s)`)
+  }
   // Repères du fichier (7.5) — champ optionnel : absent, la liste se vide, ce
   // qui est correct pour un REMPLACEMENT (on n'hérite pas des repères du
   // document qu'on abandonne, ils désignent un autre dessin).
@@ -18172,7 +18293,8 @@ installTexte(
           t.points, t.ox, t.oy, drawZoom, brosse, couleur,
           // Jamais verrouillé en épaisseur : un texte doit grossir avec le
           // dessin, comme l'encre à côté de lui.
-          false, alpha, stack.activeId, false, false,
+          // Racine : le texte est posé en coordonnées de racine (même refus).
+          false, alpha, stack.activeId, 0, false, false,
         )
         rec.epoch = epoch
         mountStroke(rec)
@@ -18506,9 +18628,30 @@ function exporterSvg(cadre: ExportCadre, fond: boolean): {
  * que la position glisse. C'est un arbitrage de ressenti, noté au dossier.
  */
 installReperes({
+  // `tx/ty/tzoom` sont les accesseurs COMPOSÉS : la pose posée est donc une pose
+  // de RACINE, et `nd` est omis (absent ⇒ 0). Poser un repère DANS son étage —
+  // ce qui le rendrait représentable au-delà de 10^308 — demande que la pose
+  // vienne des champs locaux, et c'est la tranche du plan d'interaction.
   poseCourante: () => ({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle }),
   allerA: (p: Pose, instantane: boolean) => {
     camera.stopGlide() // la main reprend la main (doctrine 4.11)
+    /**
+     * LE NŒUD D'ABORD, LA POSE ENSUITE — l'ordre n'est pas indifférent.
+     *
+     * Les six setters de pose appellent `racine()` en tête : écrire `node`
+     * après eux le remettrait à 0 aussitôt, et la caméra atterrirait à la
+     * racine avec des coordonnées de nœud (2³² d'erreur). Écrire `node` avant
+     * ne sert à rien non plus pour la même raison — c'est pourquoi on ne
+     * l'écrit PAS ici, et qu'un repère est aujourd'hui toujours une adresse de
+     * racine (`poseCourante` ci-dessus l'enregistre comme telle).
+     *
+     * Un `nd` non nul en entrée vient donc forcément d'un fichier écrit par une
+     * version future : on le NOMME et on va quand même à la pose, à la racine.
+     * Le repère est faux, mais la commande répond — un bouton muet serait pire.
+     */
+    if (p.nd !== undefined && p.nd !== 0) {
+      console.warn(`[encre] repère : nœud ${p.nd} non encore pris en charge — vue posée à la racine`)
+    }
     camera.setAngle(p.angle)
     camera.tx = p.x
     camera.ty = p.y
@@ -19312,6 +19455,21 @@ window.addEventListener('keyup', (e) => {
    * nombre finit par saturer. C'est la seule grandeur qu'on ait le droit
    * d'afficher en profondeur, et le HUD la lira quand il l'affichera.
    */
+  /**
+   * LA TABLE DES NŒUDS, telle que le document la porte (T3) — plus l'auto-test
+   * de sa relecture défensive. Sans cette sonde, « un fichier trafiqué ne peut
+   * pas faire perdre de l'encre » resterait une phrase.
+   */
+  /** LA RÈGLE de relecture d'un `nd`, exposée telle quelle : c'est la seule
+   * façon pour le banc d'exercer une chaîne, que le typecheck rend
+   * inexprimable au site d'appel. */
+  ndValide,
+  noeuds: () => ({
+    taille: camera.table.taille,
+    entrees: camera.table.entrees(),
+    ndInconnus,
+    defensif: noeudsSelfTest(),
+  }),
   etageCam: () => ({
     node: camera.node,
     bascules: camera.bascules,

@@ -366,6 +366,88 @@ export class Camera {
     return vueDepuis(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z }, nd)
   }
 
+  /* ── LA VUE D'UN NŒUD, SANS ALLOCATION (phase 2, T2b) ──
+   *
+   * `vue(nd)` ci-dessus alloue : elle est parfaite pour le HUD, les repères et
+   * les bancs, et **interdite** dans le chemin pointeur→pixel. Or les deux
+   * sites de rendu qui restaient à convertir — `layoutStroke` et
+   * `refreshVisible` — tournent par trait monté et par frame.
+   *
+   * ⚠️ J'AVAIS PRÉVU UN CACHE DE VUES PAR FRAME. Je ne l'ai pas écrit, et
+   * c'est un choix : un cache demande une INVALIDATION, donc un état qui doit
+   * être remis à zéro par chaque écrivain de pose (douze) et à chaque frame —
+   * exactement la classe n°49, pour économiser une poignée d'opérations
+   * flottantes. `poserVue` recalcule à chaque appel et **ne peut donc pas être
+   * périmée**. Le cas courant — dessiner là où l'on regarde, donc `nd` égal au
+   * nœud de la caméra — ne fait même pas de parcours : trois recopies.
+   *
+   * Les trois scalaires suivent la discipline de `_cx/_cy` : écrits puis lus
+   * dans la même expression, sans qu'aucun appel ne s'intercale. */
+  vueX = 0
+  vueY = 0
+  vueZoom = 1
+  /**
+   * Pose `vueX/vueY/vueZoom` dans les unités de `nd`. Rend **false** si le nœud
+   * est inconnu ou hors chaîne — et l'appelant DOIT alors s'abstenir plutôt que
+   * de dessiner à la racine par défaut : afficher de l'encre au mauvais endroit
+   * avec l'aplomb d'un calcul juste est pire que ne rien afficher (n°64).
+   */
+  poserVue(nd: number): boolean {
+    if (nd === this.node) {
+      this.vueX = this._x
+      this.vueY = this._y
+      this.vueZoom = this._z
+      return true
+    }
+    const ch = this.table.chaine(this.node, nd)
+    if (ch === null) return false
+    let x = this._x
+    let y = this._y
+    for (const n of ch) {
+      x = n.ox + x * 2 ** -ETAGE_E
+      y = n.oy + y * 2 ** -ETAGE_E
+    }
+    this.vueX = x
+    this.vueY = y
+    this.vueZoom = this._z * 2 ** (ETAGE_E * ch.length)
+    return true
+  }
+
+  /**
+   * LE RECTANGLE MONDE DE LA VUE, DANS LES UNITÉS DE `nd` — l'équivalent de
+   * `viewWorldBounds` pour un nœud. Écrit dans quatre scalaires, même raison :
+   * `refreshVisible` l'appelle par nœud actif et par frame.
+   *
+   * `marginPx` est en px ÉCRAN et se convertit ICI : une marge en unités de
+   * nœud n'aurait pas la même taille apparente d'un étage à l'autre (n°50).
+   */
+  bx0 = 0
+  by0 = 0
+  bx1 = 0
+  by1 = 0
+  bornesVue(nd: number, marginPx: number): boolean {
+    if (!this.poserVue(nd)) return false
+    const m = marginPx / this.vueZoom
+    const hw = this.viewW / 2 / this.vueZoom
+    const hh = this.viewH / 2 / this.vueZoom
+    if (this.angle === 0) {
+      this.bx0 = this.vueX - hw - m
+      this.by0 = this.vueY - hh - m
+      this.bx1 = this.vueX + hw + m
+      this.by1 = this.vueY + hh + m
+      return true
+    }
+    const ca = Math.abs(this.cosA)
+    const sa = Math.abs(this.sinA)
+    const ex = hw * ca + hh * sa + m
+    const ey = hw * sa + hh * ca + m
+    this.bx0 = this.vueX - ex
+    this.by0 = this.vueY - ey
+    this.bx1 = this.vueX + ex
+    this.by1 = this.vueY + ey
+    return true
+  }
+
   /**
    * LA PROFONDEUR COMPOSÉE (§6.4, classe B) — ce que le HUD affiche et ce que
    * la persistance mémorisera.
