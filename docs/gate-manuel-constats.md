@@ -1893,3 +1893,13 @@ lame droite + ⌘Z en intercalaire → T4→T7 → **hiérarchie de référentie
 phase 2** (le ×10^22 demandé, sans limite ensuite — EP le fait), en chantier
 dédié conçu pendant T4-T7. La preuve de la phase 1 est déjà au dossier : un
 trait posé À 10^12 se rend parfaitement, la variable qui tue est le ratio.
+
+**AMENDEMENT (Reda, même jour) : « j'en veux beaucoup beaucoup — 10^40 c'est
+possible ? »** Oui. La cible de la phase 2 passe de « 10^22 » à **illimitée par
+composition** (la hiérarchie multiplie la profondeur à chaque étage), avec une
+phase 2b nommée : l'évaluation en PRÉCISION ÉTENDUE logicielle (~134 bits pour
+10^40) des quelques arêtes visibles quand on plonge dans du contenu ANCIEN —
+coût négligeable, à cette profondeur il n'y a que quelques arêtes à l'écran.
+L'honnêteté due : à 10^40 dans un trait posé à l'échelle normale on voit de la
+couleur unie ou une arête droite exacte ; la richesse vient de DESSINER à chaque
+profondeur, ce que la hiérarchie rend natif (philosophie EP/Fractile).
