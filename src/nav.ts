@@ -29,6 +29,25 @@ export interface NavHooks {
    * n'arbitre que la molette et ignore la transformation : celui-ci VERROUILLE
    * undo/redo, comme Procreate. */
   gestureActive(): boolean
+  /**
+   * LE POINTEUR QUI PORTE LE GESTE EN COURS (`gesturePointer` de `main.ts`), ou
+   * −1 s'il n'y en a pas.
+   *
+   * Il ne sert qu'à UNE question, et elle n'a pas d'autre réponse : le geste que
+   * le deuxième contact s'apprête à abandonner appartient-il à CETTE main, ou à
+   * quelqu'un d'autre (un stylet, une souris) ? De la réponse dépend le droit de
+   * cette main à devenir un tap d'annulation — cf. `tapPossible`.
+   */
+  porteurDuGeste(): number
+  /**
+   * UN POINTEUR NON TACTILE EST-IL POSÉ sur la surface (stylet, souris) ?
+   *
+   * Distinct de `porteurDuGeste` et il le fallait : après un premier abandon, le
+   * stylet est encore SUR LA VITRE mais ne possède plus rien. La présence et la
+   * propriété sont deux grandeurs, et c'est la présence qui dit « la main qui
+   * arrive est une paume ».
+   */
+  styletPose(): boolean
   /** tap bref à 2 doigts */
   undo(): void
   /** tap bref à 3 doigts */
@@ -218,6 +237,79 @@ export function installNavigation(
   let tapMax = 0
   let tapStart = 0
   let tapMoved = false
+  /**
+   * CETTE MAIN PEUT-ELLE ENCORE DEVENIR UN TAP ? — armée au PREMIER contact,
+   * désarmée si le deuxième abandonne le geste D'UN AUTRE POINTEUR.
+   *
+   * ═══ LES DEUX DÉFAUTS QU'ELLE FERME (mesurés, huit variantes) ═══
+   *
+   * ⚠️ La première écriture de ce commentaire annonçait UNE fermeture alors
+   * qu'elle n'en tenait que la moitié : la garde adverse a trouvé la 8ᵉ
+   * variante — **la DEUXIÈME paume** détruisait encore un trait. La prose
+   * porte donc les deux, et le banc a un cas pour chacun (A et H).
+   *
+   * **Premier défaut.** Une paume brève et immobile posée pendant un tracé au
+   * STYLET coûtait DEUX traits : celui qu'on traçait (abandon voulu) ET LE
+   * PRÉCÉDENT, annulé sans qu'on l'ait demandé. Quatre maillons :
+   *
+   *  1. le 2ᵉ contact appelle `hooks.abandonGeste()` — le tracé est jeté, et
+   *     `gestureActive()` devient FAUX ;
+   *  2. au relâché, le tap était dispatché sous `!hooks.gestureActive()` ;
+   *  3. cette garde-là est PRÉCISÉMENT celle qui devait empêcher un tap pendant
+   *     un geste — et le maillon 1 venait de la désarmer ;
+   *  4. le tap passait → `undo()` → le trait d'avant disparaissait.
+   *
+   * **Second défaut**, celui de la DEUXIÈME paume : après le premier abandon,
+   * `gesturePointer` vaut −1 et le stylet, pourtant toujours sur la vitre, ne
+   * possède plus rien. Le premier doigt de la paume suivante démarre un tracé,
+   * devient porteur, appartient à `touches` — et le drapeau se ré-armait.
+   * Mesuré : `[0,1,2,3]` après la paume 1, `[0,1,2]` après la paume 2. C'est
+   * `hooks.styletPose()` qui répond à celui-là, et lui seul le pouvait : la
+   * PRÉSENCE du stylet survit à l'effacement de sa PROPRIÉTÉ.
+   *
+   * ═══ LE PIÈGE, ET POURQUOI LA GARDE A DEUX TERMES ═══
+   *
+   * « Le geste était-il actif au CONTACT ? » ne suffit PAS, et la mesure l'a dit
+   * avant que je le croie : **le premier doigt d'un tap à deux doigts DESSINE**
+   * (il n'y a aucune réjection de paume dans l'ingestion). Au deuxième contact,
+   * `gestureActive()` est donc VRAI même pour un tap parfaitement ordinaire, et
+   * une garde qui s'arrêterait là tuerait le geste d'annulation lui-même —
+   * mesuré : le tap à deux doigts cessait d'annuler.
+   *
+   * La question juste est donc : **le geste abandonné appartient-il à CETTE
+   * MAIN ?** Si oui (le premier doigt), la main ne s'est interrompue qu'elle-même
+   * et elle a le droit de taper. Si non (un stylet, une souris), elle vient de
+   * détruire le travail de quelqu'un d'autre et elle ne peut pas en plus
+   * l'annuler. C'est `hooks.porteurDuGeste()` contre `touches`.
+   *
+   * Un porteur à −1 — un geste SANS propriétaire, l'état pathologique que
+   * `c044a14` a fermé — n'est dans aucune main : le tap meurt. C'est le bon côté
+   * du doute.
+   *
+   * ═══ POURQUOI « POSSIBLE » ET NON « A AVORTÉ » ═══
+   *
+   * La polarité met le défaut de sûreté du bon côté : la `Map` des contacts
+   * n'est pas purgée au `blur` (fuite connue, consignée), donc une séquence peut
+   * démarrer à `touches.size === 2` sans passer par l'armement. Avec « a
+   * avorté », ce chemin garderait la valeur de la main précédente ; avec
+   * « possible », il ne tape pas. Ne rien faire est récupérable ; annuler ne
+   * l'est pas.
+   *
+   * ═══ SES QUATRE SORTIES (leçon n°49) ═══
+   *
+   *  - **armement** : `touches.size === 1` au posé, avec `tapMax`/`tapStart`/
+   *    `tapMoved` — elle vit et meurt avec eux, elle n'a pas de cycle à elle ;
+   *  - **désarmement** : `touches.size === 2` au posé, si un stylet est posé OU
+   *    si le geste abandonné est étranger à la main ;
+   *  - **fin de séquence** : dernier doigt levé (`release`), INCONDITIONNELLE ;
+   *  - **`blur`** : l'onglet part, les contacts restent dans la `Map` — pas elle.
+   *
+   * Elle couvre les QUATRE actions de tap d'un coup (annuler, rétablir, vider,
+   * plein écran) parce qu'elle garde le DISPATCH et non l'une d'elles : le tap à
+   * TROIS doigts avait exactement le même défaut, par la même chaîne — le
+   * corriger d'un seul côté aurait été la leçon n°105 rejouée.
+   */
+  let tapPossible = false
 
   /**
    * PINCH-TWIST (T24) : torsion accumulée depuis le posé des deux doigts, latch
@@ -627,9 +719,23 @@ export function installNavigation(
         tapMax = 1
         tapStart = performance.now()
         tapMoved = false
+        tapPossible = true
       }
       if (touches.size > tapMax) tapMax = touches.size
       if (touches.size === 2) {
+        // LU AVANT L'APPEL, et c'est tout le correctif : `abandonGeste` remet
+        // `gestureActive()` à faux, donc après lui la question n'a plus de
+        // réponse. `touches` contient déjà les DEUX contacts (le `set` est plus
+        // haut), donc un geste porté par l'un d'eux est bien « de cette main ».
+        // DEUX TERMES, et aucun ne couvre l'autre :
+        //  - `styletPose()` — un stylet est SUR LA VITRE : cette main est une
+        //    paume, même si le stylet ne possède plus rien (8ᵉ variante) ;
+        //  - `porteurDuGeste()` — le geste abandonné appartient à un pointeur
+        //    qui n'est pas de cette main, y compris s'il vient d'être relâché
+        //    (un geste orphelin n'est dans aucune main).
+        if (hooks.styletPose() || (hooks.gestureActive() && !touches.has(hooks.porteurDuGeste()))) {
+          tapPossible = false
+        }
         hooks.abandonGeste()
         armerVitesse() // le pan à deux doigts commence ici
         twistOublier() // et la torsion aussi : une zone morte par geste
@@ -826,7 +932,11 @@ export function installNavigation(
        * n'a de cases. Au-delà, on ne fait rien — plutôt que de lire hors
        * tableau et de comparer `undefined`.
        */
-      if (!tapMoved && dt < seuilTapMs && !hooks.gestureActive() && tapMax < tapVers.length) {
+      // `tapPossible` s'AJOUTE à la garde d'origine, elle ne la remplace pas : la
+      // seconde répond à « un geste tourne-t-il ENCORE ? », la première à « cette
+      // main a-t-elle tué le geste de quelqu'un d'autre ? ». Deux questions, deux
+      // instants — et c'est le second instant qui manquait.
+      if (!tapMoved && tapPossible && dt < seuilTapMs && !hooks.gestureActive() && tapMax < tapVers.length) {
         const action = tapVers[tapMax]
         if (action === G_ANNULER) hooks.undo()
         else if (action === G_RETABLIR) hooks.redo()
@@ -835,6 +945,13 @@ export function installNavigation(
       }
       tapMax = 0
     }
+    // FIN DE SÉQUENCE, INCONDITIONNELLE — et c'est ce que le commentaire des
+    // quatre sorties annonçait déjà. Elle était dans le `if` ci-dessus, donc une
+    // séquence à UN SEUL doigt (qui n'atteint jamais `tapMax >= 2`) laissait le
+    // drapeau armé en sortant. Sans conséquence mesurable — le posé suivant
+    // ré-arme, le `blur` désarme —, mais une sortie qui dépend du nombre de
+    // doigts n'est pas la sortie décrite (garde adverse, constat parqué n°3).
+    if (retire && touches.size === 0) tapPossible = false
   }
   surface.addEventListener('pointerup', release)
   surface.addEventListener('pointercancel', release)
@@ -895,6 +1012,12 @@ export function installNavigation(
     rotHeld = false
     finRotation()
     twistOublier()
+    // Le tap se démonte ici aussi, et c'est la sortie qui compte le plus : la
+    // `Map` des contacts, elle, N'EST PAS purgée (fuite connue, deux lignes plus
+    // bas). Sans ceci, un doigt fantôme laissé par l'onglet quitté ferait
+    // repartir la séquence suivante à `touches.size === 2` — sans passer par
+    // l'armement — avec un `tapPossible` hérité d'une main qui n'existe plus.
+    tapPossible = false
     // Le frottement se démonte ici aussi (4.15). Il ne peut pas se déclencher
     // tout seul — il faut trois contacts ET un va-et-vient — mais un compteur de
     // demi-tours laissé à 2 par un onglet quitté ferait déclencher le PROCHAIN

@@ -23,6 +23,36 @@ import type { LayerGroup, LayerRec } from './layers'
 /** La base du document HISTORIQUE. La Galerie l'adopte telle quelle comme
  * document n°1 : ce nom est donc une donnée du format, pas un détail. */
 export const BASE_DEFAUT = 'encre-infinie'
+
+/**
+ * CE QU'UNE ÉCRITURE A EMPORTÉ AVEC ELLE — capturé à l'émission de la
+ * transaction, relu seulement si elle échoue (cf. `reprendre`).
+ *
+ * On garde les VALEURS et non des drapeaux : entre l'émission et l'échec, les
+ * champs de la classe ont déjà été remis à zéro (c'est le principe du flush), et
+ * un drapeau seul ne saurait pas quoi réécrire.
+ */
+interface Lot {
+  /** Une transaction refusée émet SOUVENT `error` PUIS `abort` — mesuré au banc :
+   * le bandeau nommait « error » pendant que la console nommait « abort », donc
+   * `reprendre` tournait deux fois sur le même lot. Le re-marquage est idempotent
+   * (un `Set`), mais pas la correction de `traitsEcrits` : d'où ce drapeau, qui
+   * fait de la reprise une opération à UN SEUL coup par lot. */
+  repris: boolean
+  readonly base: string
+  readonly ids: number[]
+  readonly camera: SavedCamera | null
+  readonly layers: LayerRec[] | null
+  readonly groups: LayerGroup[] | null
+  readonly background: SavedBackground | null
+  readonly bookmarks: unknown
+  readonly guides: unknown
+  readonly guidesSale: boolean
+  readonly texte: unknown
+  readonly texteSale: boolean
+  readonly grain: unknown
+  readonly grainSale: boolean
+}
 const DB_VERSION = 1
 
 export interface SavedStroke {
@@ -152,7 +182,123 @@ export class Persistence {
    */
   lastWriteAt = 0
 
-  constructor(private snapshot: (id: number) => SavedStroke | null) {}
+  /**
+   * @param snapshot  l'enregistrement d'un trait, ou `null` s'il n'existe plus.
+   * @param onEchec   APPELÉ QUAND UNE ÉCRITURE EST REFUSÉE PAR LA BASE. Optionnel
+   *   pour que les bancs et les tests puissent construire une `Persistence` nue,
+   *   mais l'application le passe : sans lui, une écriture avortée serait de
+   *   nouveau silencieuse, et c'est précisément le défaut qu'on ferme.
+   */
+  /** Un refus a-t-il été signalé et pas encore démenti ? C'est ce qui rend
+   * `onReprise` UTILE : sans lui, chaque écriture réussie de la session
+   * appellerait le rappel « le calme est revenu », y compris quand rien n'a
+   * jamais échoué. */
+  private echecSignale = false
+
+  constructor(
+    private snapshot: (id: number) => SavedStroke | null,
+    private onEchec?: (raison: string) => void,
+    /** APPELÉ quand une écriture RÉUSSIT après un refus signalé — le retour du
+     * calme. Il existe parce qu'un message d'alarme qui ne sait pas se retirer
+     * devient du bruit, et qu'on n'y croit plus la fois d'après. */
+    private onReprise?: () => void,
+  ) {}
+
+  /**
+   * ═══ LE FILET DES ÉCRITURES REFUSÉES ═══
+   *
+   * `flush()` vide `dirty` SYNCHRONEMENT, juste après avoir émis ses `put` —
+   * donc AVANT que la transaction ait commité. Si elle avorte (quota atteint,
+   * éviction de stockage, base abîmée), les traits ne sont plus marqués nulle
+   * part : la prochaine écriture ne porte que les SUIVANTS, et ceux-là sont
+   * perdus pour de bon. Mesuré avant correctif : un seul avortement forcé,
+   * 65 traits en mémoire, **45 sur le disque après rechargement**, et pas un
+   * message — ni bandeau, ni console, ni `pageerror`. C'est la leçon n°36, à
+   * l'endroit exact où elle avait déjà mordu.
+   *
+   * Ce que ce filet fait, et pas plus : il REMET le lot dans `dirty` (le
+   * prochain flush le reprendra) et il PARLE. Il ne réessaie pas tout de suite —
+   * une base qui vient de refuser refusera encore, et une boucle de reprise
+   * immédiate transformerait une panne de disque en boucle de fond.
+   *
+   * ═══ LES QUATRE PIÈGES, ET LEUR TRAITEMENT ═══
+   *
+   * 1. **Un trait disparu entre-temps** — `snapshot` rend `null` pour un `id`
+   *    que `strokes[]` ne porte plus ; on ne le re-marque pas. ⚠️ Un trait
+   *    SUPPRIMÉ, lui, existe toujours et porte `deleted: true` : il DOIT être
+   *    réécrit, sinon la suppression ne survivrait pas au rechargement.
+   * 2. **Un changement de DOCUMENT** — le lot appartient à la base qui l'a émis.
+   *    Après une bascule de Galerie, les mêmes ids désignent d'autres traits :
+   *    re-marquer y écrirait l'encre d'un autre dessin. D'où `base` capturée
+   *    à l'émission et comparée à la reprise.
+   * 3. **Une valeur PLUS RÉCENTE déjà en attente** — entre l'échec et sa
+   *    notification, un `markCamera` a pu déposer une pose neuve. On ne restaure
+   *    donc un champ de meta QUE s'il est encore vide : restaurer par-dessus
+   *    ferait REVENIR une valeur périmée, c'est-à-dire réparer une perte en
+   *    créant une régression.
+   * 4. **Deux avortements qui s'enchaînent** — chaque flush porte SON lot,
+   *    `dirty` est un `Set` (donc idempotent), et la reprise d'un champ de meta
+   *    est gardée par le piège 3. Rien ne se compose de travers.
+   */
+  private reprendre(lot: Lot, quoi: string): void {
+    // Un seul coup par lot : `error` et `abort` peuvent tomber tous les deux.
+    if (lot.repris) return
+    lot.repris = true
+    // LE COMPTEUR SE CORRIGE DANS TOUS LES CAS, y compris quand le lot n'est
+    // plus reprenable : ces `put` n'ont pas atteint le disque, quel que soit le
+    // document courant (garde adverse, constat parqué n°2).
+    this.traitsEcrits -= lot.ids.length
+    // ⚠️ ON PARLE AVANT DE SORTIR. Le garde de base ci-dessous interdit le
+    // RE-MARQUAGE — et il a raison, les ids d'un autre document désignent une
+    // autre encre —, mais il ne doit pas interdire l'AVERTISSEMENT : un refus
+    // survenu après une bascule de Galerie était de nouveau TOTALEMENT MUET,
+    // c'est-à-dire exactement la classe de défaut que ce filet ferme, laissée
+    // ouverte sur une fenêtre étroite (garde adverse, constat parqué n°1).
+    if (lot.base !== this.base) {
+      console.warn(
+        `[encre] écriture refusée par la base (${quoi}) — ${lot.ids.length} trait(s) PERDUS : ` +
+          `le lot appartenait au document « ${lot.base} », on est passé à « ${this.base} »`,
+      )
+      this.echecSignale = true
+      this.onEchec?.(`une écriture du document précédent a été refusée (${quoi})`)
+      return
+    }
+    let repris = 0
+    for (const id of lot.ids) {
+      // Piège 1 : un `id` que le document ne porte plus n'est pas ressuscité.
+      if (this.snapshot(id) !== null) {
+        this.dirty.add(id)
+        repris++
+      }
+    }
+    // Piège 3 : on ne restaure que ce qui n'a pas été ré-écrit depuis.
+    if (this.cameraDirty === null) this.cameraDirty = lot.camera
+    if (this.layersDirty === null) this.layersDirty = lot.layers
+    if (this.groupsDirty === null) this.groupsDirty = lot.groups
+    if (this.backgroundDirty === null) this.backgroundDirty = lot.background
+    if (this.bookmarksDirty === null) this.bookmarksDirty = lot.bookmarks
+    if (!this.guidesSale && lot.guidesSale) {
+      this.guidesDirty = lot.guides
+      this.guidesSale = true
+    }
+    if (!this.texteSale && lot.texteSale) {
+      this.texteDirty = lot.texte
+      this.texteSale = true
+    }
+    if (!this.grainSale && lot.grainSale) {
+      this.grainDirty = lot.grain
+      this.grainSale = true
+    }
+    // Ré-armer le minuteur : sans lui, le lot repris dormirait jusqu'à la
+    // prochaine action de l'utilisateur — et si celle-ci n'arrive jamais (il
+    // pose son stylet et ferme l'onglet), la reprise n'aurait servi à rien.
+    this.schedule()
+    console.warn(`[encre] écriture refusée par la base (${quoi}) — ${repris} trait(s) remis en file`)
+    this.echecSignale = true
+    // Le message est TRANSITOIRE côté interface : le lot est en file, le travail
+    // est là. C'est `onReprise` qui l'effacera quand une écriture repassera.
+    this.onEchec?.(`une écriture a été refusée par la base (${quoi})`)
+  }
 
   /**
    * Ouvre `base` et rend tout ce qu'elle contient. Le nom par défaut est celui
@@ -482,14 +628,52 @@ export class Persistence {
     this.lastWriteAt = Date.now()
     const tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
     const store = tx.objectStore('strokes')
+    // LE LOT est constitué AVANT que les champs ne soient vidés — c'est la
+    // seule fenêtre où l'on sait encore ce que cette transaction emporte.
+    const lot: Lot = {
+      repris: false,
+      base: this.base,
+      ids: [],
+      camera: this.cameraDirty,
+      layers: this.layersDirty,
+      groups: this.groupsDirty,
+      background: this.backgroundDirty,
+      bookmarks: this.bookmarksDirty,
+      guides: this.guidesDirty,
+      guidesSale: this.guidesSale,
+      texte: this.texteDirty,
+      texteSale: this.texteSale,
+      grain: this.grainDirty,
+      grainSale: this.grainSale,
+    }
     for (const id of this.dirty) {
       const snap = this.snapshot(id)
       if (snap) {
         store.put(snap)
         this.traitsEcrits++
+        lot.ids.push(id)
       }
     }
     this.dirty.clear()
+    /**
+     * ⚠️ `addEventListener` et JAMAIS `tx.onabort = …` : `flushNow()` écrit
+     * `tx.oncomplete`/`tx.onerror`/`tx.onabort` sur cette même transaction, et
+     * une affectation ici écraserait — ou serait écrasée par — la sienne. Les
+     * deux mécanismes doivent coexister : le sien résout une promesse, celui-ci
+     * répare l'état. Le filet est donc posé sur les DEUX sorties d'échec, parce
+     * qu'elles sont distinctes : `error` est une requête refusée (quota), `abort`
+     * est la transaction entière rendue.
+     */
+    tx.addEventListener('abort', () => this.reprendre(lot, 'abort'))
+    tx.addEventListener('error', () => this.reprendre(lot, 'error'))
+    // LE RETOUR DU CALME — et il est gardé par `echecSignale`, sinon chaque
+    // écriture ordinaire de la session appellerait un rappel qui n'a rien à
+    // démentir.
+    tx.addEventListener('complete', () => {
+      if (!this.echecSignale) return
+      this.echecSignale = false
+      this.onReprise?.()
+    })
     if (this.cameraDirty) {
       tx.objectStore('meta').put(this.cameraDirty, 'camera')
       this.cameraDirty = null

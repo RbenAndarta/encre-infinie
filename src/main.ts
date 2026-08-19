@@ -3444,54 +3444,85 @@ const debug = new DebugOverlay()
 const surface = app.canvas
 
 /**
- * ENREGISTREMENT SUSPENDU (vague 11, constat ID-02 de la revue Codex).
+ * LE BANDEAU D'ÉTAT DE L'ENREGISTREMENT — DEUX NIVEAUX (vague 11, constat ID-02
+ * de la revue Codex ; second niveau ajouté après la garde adverse des paris).
  *
- * Trois sites éteignent `persist.enabled`. **UN SEUL est délibéré** : le mode
- * banc `?seed=`, où ne rien écrire est le contrat. Les deux autres sont des
- * PANNES — IndexedDB refuse au démarrage, ou une bascule de document échoue et
- * la base précédente ne se rouvre pas — et jusqu'ici elles ne disaient rien :
- * un `console.warn`, un bouton Galerie grisé, et un canevas parfaitement
- * utilisable. On dessine une heure, on recharge, tout est perdu.
+ * ═══ CE QUE LE BANDEAU DIT, ET POURQUOI IL Y EN A DEUX SORTES ═══
  *
- * C'est la règle UX de Reda prise en défaut à l'échelle du document entier :
- * un état sans indicateur. La sortie, elle, n'est pas de masquer le bandeau
- * (ce serait rendre l'état invisible une seconde fois) — c'est d'EXPORTER tout
- * de suite, puis de recharger. Le bandeau porte les deux.
+ * Il portait UNE seule phrase — « ton travail n'est plus sauvegardé, exporte-le
+ * puis recharge » — parce qu'il n'avait que des appelants FATALS : IndexedDB
+ * qui refuse au démarrage, une bascule de document dont la base précédente ne
+ * se rouvre pas. Dans ces deux cas `persist.enabled` tombe, plus rien ne sera
+ * jamais écrit, et exporter est la seule issue.
  *
- * Déclaré ICI, très au-dessus de ses deux appelants (le bloc de démarrage et
- * `changerBaseDocument`, ~8 000 lignes plus bas) : un `let` lu avant sa ligne
- * de déclaration est la classe d'erreur n°11, que le typecheck ne voit pas, et
- * le bloc de démarrage s'exécute À L'ÉVALUATION DU MODULE.
+ * Un TROISIÈME appelant est arrivé, et il n'est pas de cette nature : une
+ * écriture refusée par la base (quota, éviction) que `Persistence.reprendre`
+ * REMET EN FILE et qui repart toute seule. Lui prêter la phrase fatale la rend
+ * FAUSSE — mesuré : le bandeau annonçait « ton travail n'est plus sauvegardé »
+ * pendant que le banc mesurait, six lignes plus bas, 65 traits sur 65 sur le
+ * disque après rechargement. Et l'idempotence « premier motif = cause racine »,
+ * juste quand les deux causes étaient fatales, devenait un piège : un refus
+ * transitoire de 10 h masquait pour la session la panne fatale de 16 h.
+ *
+ * D'où deux fonctions, deux niveaux, et une règle de préséance :
+ *
+ * | niveau | appelant | message | sortie |
+ * |---|---|---|---|
+ * | **transitoire** | une écriture refusée mais REPRISE | « une écriture a échoué, elle a été reprise » | s'efface au retour du calme |
+ * | **fatal** | `persist.enabled` éteint | « ton travail n'est plus sauvegardé » | AUCUNE — c'est le contrat |
+ *
+ * **Le fatal ÉCRASE le transitoire, jamais l'inverse.** C'est la seule règle à
+ * retenir, et c'est celle qui manquait.
+ *
+ * ═══ LE COMPROMIS, ÉCRIT ICI PARCE QUE C'EST ICI QU'ON ATTERRIT ═══
+ *
+ * Un refus transitoire ALARME quand même. On aurait pu ne rien dire tant que la
+ * reprise réussit — c'est tentant, et c'est faux : une base qui refuse une fois
+ * refuse généralement encore, et le prochain refus pourrait tomber sur une
+ * fermeture d'onglet. On dit donc « ça a raté, c'est repris » plutôt que rien,
+ * et le message s'efface de lui-même quand une écriture repasse. Une alarme de
+ * trop se lit ; une perte silencieuse ne se voit pas.
+ *
+ * Déclaré ICI, très au-dessus de ses appelants (le bloc de démarrage,
+ * `changerBaseDocument` et la construction de `persist`, tous ~8 000 lignes plus
+ * bas) : un `let` lu avant sa ligne de déclaration est la classe d'erreur n°11,
+ * que le typecheck ne voit pas, et le bloc de démarrage s'exécute À
+ * L'ÉVALUATION DU MODULE.
  *
  * Volontairement PAS dérivé de `persist.enabled` : ce drapeau confond la panne
  * et le mode banc, et un bandeau d'alarme sur tous les bancs `?seed=` serait un
  * indicateur qui ment. Deux causes, deux grandeurs.
  */
 let sauvegardeSuspendue: string | null = null
-function suspendreSauvegarde(raison: string): void {
-  // Idempotent : les deux sites peuvent se suivre (une bascule qui échoue après
-  // un démarrage déjà dégradé). Le PREMIER motif est le bon — c'est la cause
-  // racine ; le second n'en est que la conséquence.
-  if (sauvegardeSuspendue !== null) return
+/** Le motif TRANSITOIRE affiché, ou `null`. Distinct du précédent : c'est ce
+ * qui permet au fatal d'écraser, et au calme d'effacer. */
+let ecritureRefuseeMotif: string | null = null
+/** Les boutons de secours ne se câblent qu'UNE fois. L'ancien code s'appuyait
+ * sur l'idempotence du bandeau pour ça ; maintenant qu'il peut s'afficher deux
+ * fois (transitoire puis fatal), un garde explicite est nécessaire — sinon un
+ * clic sur « Exporter » lancerait deux exports. */
+let secoursCables = false
+
+/** Les deux éléments du bandeau, ou `null` s'il manque du DOM. */
+function bandeauSauvegarde(): { el: HTMLElement; txt: HTMLElement } | null {
   const el = document.getElementById('sans-sauvegarde')
   const txt = document.getElementById('sans-sauvegarde-texte')
-  if (el === null || txt === null) {
-    // Le bandeau manque du DOM : on ne peut pas se taire pour autant. Et on ne
-    // pose PAS le drapeau ici — sinon la seconde cause serait avalée par le
-    // garde ci-dessus sans même laisser cette trace. Un chemin qui a échoué à
-    // parler ne doit pas faire taire le suivant.
-    console.error(`[encre] ENREGISTREMENT SUSPENDU — ${raison}`)
-    return
-  }
-  sauvegardeSuspendue = raison
-  // DÉVOILER PUIS ÉCRIRE, jamais l'inverse. Un `role="alert"` masqué est absent
-  // de l'arbre d'accessibilité : plusieurs lecteurs d'écran n'annoncent pas une
-  // région vivante qui apparaît avec son texte DÉJÀ en place. On expose la
-  // région, puis on y insère le contenu — c'est l'insertion qui déclenche.
-  el.hidden = false
-  txt.textContent = `Enregistrement suspendu — ton travail n'est plus sauvegardé (${raison}). Exporte-le, puis recharge.`
+  return el === null || txt === null ? null : { el, txt }
+}
+
+/** DÉVOILER PUIS ÉCRIRE, jamais l'inverse. Un `role="alert"` masqué est absent
+ * de l'arbre d'accessibilité : plusieurs lecteurs d'écran n'annoncent pas une
+ * région vivante qui apparaît avec son texte DÉJÀ en place. On expose la
+ * région, puis on y insère le contenu — c'est l'insertion qui déclenche. */
+function montrerBandeau(texte: string): void {
+  const b = bandeauSauvegarde()
+  if (b === null) return
+  b.el.hidden = false
+  b.txt.textContent = texte
   // Le toast partage ce couloir : il descend tant que le bandeau est là.
   document.body.classList.add('sans-sauvegarde')
+  if (secoursCables) return
+  secoursCables = true
   // `click` et non `pointerdown` : un bouton de secours doit s'atteindre au
   // clavier (constat H14 de la même revue — on n'ajoute pas à cette dette).
   document.getElementById('sans-sauvegarde-export')?.addEventListener('click', () => {
@@ -3500,6 +3531,69 @@ function suspendreSauvegarde(raison: string): void {
   document.getElementById('sans-sauvegarde-recharger')?.addEventListener('click', () => {
     location.reload()
   })
+}
+
+/**
+ * NIVEAU FATAL — plus rien ne sera écrit de la session. Sans sortie, par
+ * contrat : masquer le bandeau rendrait l'état invisible une seconde fois.
+ *
+ * Idempotent ENTRE FATALS (le premier motif est la cause racine, le second n'en
+ * est que la conséquence), mais il ÉCRASE un message transitoire : c'est le
+ * piège que la garde a nommé — sans cette préséance, un refus repris de 10 h
+ * avalait la panne de 16 h.
+ */
+function suspendreSauvegarde(raison: string): void {
+  if (sauvegardeSuspendue !== null) return
+  if (bandeauSauvegarde() === null) {
+    // Le bandeau manque du DOM : on ne peut pas se taire pour autant. Et on ne
+    // pose PAS le drapeau ici — sinon la seconde cause serait avalée par le
+    // garde ci-dessus sans même laisser cette trace. Un chemin qui a échoué à
+    // parler ne doit pas faire taire le suivant.
+    console.error(`[encre] ENREGISTREMENT SUSPENDU — ${raison}`)
+    return
+  }
+  sauvegardeSuspendue = raison
+  // Le transitoire est oublié : il n'a plus de sens sous une panne définitive,
+  // et le laisser armé ferait qu'un `calme` ultérieur essaierait de masquer le
+  // bandeau FATAL.
+  ecritureRefuseeMotif = null
+  montrerBandeau(`Enregistrement suspendu — ton travail n'est plus sauvegardé (${raison}). Exporte-le, puis recharge.`)
+}
+
+/**
+ * NIVEAU TRANSITOIRE — une écriture a été refusée, et REMISE EN FILE. Le travail
+ * est toujours là ; le message le dit, et il n'ordonne pas de recharger.
+ *
+ * Ne fait RIEN sous une panne fatale : celle-ci est plus grave et déjà affichée.
+ */
+function avertirEcritureRefusee(raison: string): void {
+  if (sauvegardeSuspendue !== null) return
+  ecritureRefuseeMotif = raison
+  if (bandeauSauvegarde() === null) {
+    console.error(`[encre] ÉCRITURE REFUSÉE — ${raison}`)
+    return
+  }
+  montrerBandeau(
+    `Une écriture a échoué (${raison}) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le.`,
+  )
+}
+
+/**
+ * LE CALME EST REVENU — une écriture est passée après un refus. On efface le
+ * message TRANSITOIRE, et lui seul : un bandeau fatal n'a pas de sortie.
+ *
+ * C'est la moitié qui manquait à la règle UX de Reda : un état qui s'affiche
+ * doit pouvoir se retirer quand il cesse d'être vrai, sinon il devient du bruit
+ * et on n'y croit plus la fois d'après.
+ */
+function ecritureReprise(): void {
+  if (sauvegardeSuspendue !== null || ecritureRefuseeMotif === null) return
+  ecritureRefuseeMotif = null
+  const b = bandeauSauvegarde()
+  if (b === null) return
+  b.el.hidden = true
+  b.txt.textContent = ''
+  document.body.classList.remove('sans-sauvegarde')
 }
 
 // Toast transitoire (messages d'usage : calque masqué…) — DOM, hors chemin chaud.
@@ -3632,6 +3726,54 @@ function ajustGele(): boolean {
   return true
 }
 
+/**
+ * LES POINTEURS NON TACTILES ACTUELLEMENT POSÉS SUR LA SURFACE — stylet(s) et
+ * souris, jamais les doigts.
+ *
+ * ═══ POURQUOI IL EXISTE (8ᵉ variante de la paume, garde adverse) ═══
+ *
+ * « Le geste abandonné appartient-il à cette main ? » ne suffit pas, et la
+ * mesure l'a montré sur une DEUXIÈME paume : après la première,
+ * `abandonGeste()` a remis `gesturePointer` à −1, si bien que le stylet — qui
+ * est TOUJOURS SUR LA VITRE — ne possède plus rien. Le premier doigt de la
+ * paume suivante démarre alors un tracé, devient le porteur, appartient à
+ * `touches`… et le tap se ré-arme. Mesuré : `ids [0,1,2,3]` après la paume 1,
+ * `[0,1,2]` après la paume 2 — un trait déjà posé, détruit.
+ *
+ * La grandeur qui manquait n'est pas la PROPRIÉTÉ du geste mais la PRÉSENCE du
+ * stylet : tant qu'il est posé, la main qui arrive est une paume, pas une
+ * intention. C'est une question à laquelle `gesturePointer` ne peut pas
+ * répondre, puisqu'il est justement effacé par l'abandon.
+ *
+ * ═══ POURQUOI UN `Set` ET NON UN BOOLÉEN ═══
+ *
+ * Deux pointeurs non tactiles peuvent se chevaucher (stylet + souris, ou deux
+ * stylets) : un booléen serait éteint par le premier relâché alors que l'autre
+ * est encore posé. Le `Set` compte, il ne devine pas.
+ *
+ * ═══ SES TROIS SORTIES (leçon n°49) ═══
+ *
+ * `pointerup` et `pointercancel` sont posés sur `window` — même filet que le
+ * porteur de geste : un relâché hors du canvas (capture perdue, stylet sorti de
+ * proximité) doit compter. Et `blur` VIDE tout : l'onglet quitté ne rendra
+ * jamais les relâchés, et un stylet fantôme bloquerait le tap pour la session.
+ *
+ * ⚠️ En CAPTURE sur le posé, donc AVANT les gestionnaires qui peuvent sortir
+ * tôt (pipette, refus d'un pointeur intrus) : un stylet refusé est quand même
+ * un stylet posé.
+ */
+const pointeursNonTactiles = new Set<number>()
+surface.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.pointerType !== 'touch') pointeursNonTactiles.add(e.pointerId)
+  },
+  true,
+)
+window.addEventListener('pointerup', (e) => pointeursNonTactiles.delete(e.pointerId))
+window.addEventListener('pointercancel', (e) => pointeursNonTactiles.delete(e.pointerId))
+window.addEventListener('blur', () => pointeursNonTactiles.clear())
+
 const nav = installNavigation(surface, camera, {
   // PLEIN ÉCRAN (T7) : le geste ne connaît que l'intention, l'état vit dans
   // `prefs.ts` avec sa règle de masquage. Bascule et non activation — le même
@@ -3646,6 +3788,23 @@ const nav = installNavigation(surface, camera, {
   isDrawing: () => drawing || erasing || lassoActive || cutActive || movingSel,
   abandonGeste,
   gestureActive,
+  /**
+   * SECONDE (et dernière) LIGNE D'INTERFACE de ce correctif dans `main.ts` :
+   * `nav.ts` a besoin de savoir À QUI appartient le geste qu'un deuxième contact
+   * s'apprête à abandonner, pour distinguer « cette main s'est interrompue
+   * elle-même » (le premier doigt d'un tap DESSINE — il n'y a pas de réjection
+   * de paume) de « cette main a détruit le tracé d'un stylet ». `gesturePointer`
+   * est déclaré plus bas dans le module ; cette fonction n'est appelée que
+   * depuis un événement de pointeur, jamais à l'initialisation (leçon n°11).
+   */
+  porteurDuGeste: () => gesturePointer,
+  /**
+   * TROISIÈME (et dernière) ligne d'interface de ce correctif : `nav.ts` doit
+   * savoir si un stylet est POSÉ, pas seulement s'il possède quelque chose.
+   * Voir `pointeursNonTactiles` pour le pourquoi — c'est la 8ᵉ variante de la
+   * paume, celle que le discriminant de propriété ne pouvait pas voir.
+   */
+  styletPose: () => pointeursNonTactiles.size > 0,
   // Les taps 2/3 doigts passent par les MÊMES portes que la sidebar et le
   // QuickMenu depuis la 9.1 : c'étaient les seules entrées à appeler
   // `history` en direct, donc les seules qu'un verrou d'historique ne pouvait
@@ -13078,7 +13237,22 @@ const persist = new Persistence((id) => {
     deleted: s.deleted,
     points: s.points,
   }
-})
+},
+/**
+ * LES DEUX CANAUX par lesquels l'état de l'écriture atteint le bandeau.
+ *
+ * `persist.ts` ne connaît pas le DOM et ne doit pas le connaître ; `main.ts`
+ * possède le bandeau. Passer les fonctions ici plutôt que d'importer le DOM dans
+ * la persistance garde la couche numérique muette sur l'interface — même partage
+ * que `toast` avec la Galerie.
+ *
+ * ⚠️ C'est `avertirEcritureRefusee` qui est branché ici, PAS
+ * `suspendreSauvegarde` : un refus repris n'est pas une panne définitive, et lui
+ * prêter la phrase fatale la rendrait fausse à l'instant où elle s'affiche. Le
+ * compromis complet est écrit au doc-comment du bandeau, là où on atterrit.
+ */
+(raison) => avertirEcritureRefusee(raison),
+(() => ecritureReprise()))
 {
   const param = new URLSearchParams(location.search).get('seed')
   const count = param ? Math.min(1_000_000, Math.max(0, Number(param) || 0)) : 0
