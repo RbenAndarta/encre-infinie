@@ -407,3 +407,25 @@ marathon. Le filet technique par tranche reste ENTIER (protocole-modif,
 garde bloquante, banc, un commit par tranche). **Le GATE GLOBAL final
 couvrira les vagues 4 → N : rien, absolument rien, ne merge sur `main`
 sans le « c'est bon » ressenti de Reda.**
+
+## ⏭️ CAMPAGNE 20H « FINALISER » (2026-08-19, GO de Reda — loop + ultracode)
+
+**Objectif** : à H+20 il ne reste QUE le gate manuel de Reda entre l'app et le
+merge. Plan : Rampe (atterrir arete-v2) → petites lames (clamp zoom 10^11 ·
+lame droite ⌥ · ⌘Z referme · verrou=protection TOTALE) → zoom phase 1
+(ré-ancrage → 10^15, workflow 5-gardes, selon docs/zoom-profond.md) → découpe
+T4→T6 → **T7 gomme destructive** → paris non mesurés + tous bancs rejoués →
+dossier de gate GLOBAL. HORS RUN, dit d'avance : phase 2 hiérarchie (conception
+livrée, code après), glyphes pleins, réjection de paume, __encre.entree()
+(exigent la Wacom).
+
+**Défauts pris sans réponse de Reda** (réversibles une ligne, parqués au gate) :
+verrou par trait = protège de TOUT y compris la gomme (le commentaire du code le
+promettait déjà) ; QuickShape RESTE à 550 ms ; gomme cristallisable GARDÉE — les
+deux derniers sont du ressenti, pas touchés.
+
+**Règles du run** : un seul écrivain src/ · rapports d'agents EN FICHIERS ·
+patchs figés + blobs avant garde · gardes bloquantes, réserves parquées ·
+créneaux de mesure sérialisés · un commit par tranche · JAMAIS de merge main ·
+workflows 5-gardes réservés aux tranches moteur · notifications téléphone aux
+jalons · caffeinate armé.
