@@ -57,10 +57,28 @@ export type CleDyn = BrushKind | 'eraser'
  * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
  * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
  * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
- * l'écriture, et aucun lecteur n'en dépend : les 2 usages de `CLES` de ce module
+ * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleDyn, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const TOUTES: Record<CleDyn, true> = {
+  pen: true,
+  paint: true,
+  tech: true,
+  highlight: true,
+  crayon: true,
+  crayonGras: true,
+  fusain: true,
+  bille: true,
+  plume: true,
+  calligraphie: true,
+  monoligne: true,
+  traceur: true,
+  marqueur: true,
+  feutre: true,
+  pinceauSouple: true,
+  pinceauSec: true,
+  eraser: true,
+}
 const CLES = Object.keys(TOUTES) as CleDyn[]
 const LS_KEY = 'encre-dynamics-v1'
 
@@ -119,13 +137,39 @@ const TAU_MS = 40
  */
 const FACTEUR_MIN = 0.08
 
-const parOutil: Record<CleDyn, number> = {
+/**
+ * VITESSE → TAILLE D'USINE, PAR BROSSE (B2) — littérale et non dérivée, parce
+ * que la valeur est ici une DÉCISION : un fusain s'élargit quand la main
+ * accélère (+0,25), une plume d'encrage s'affine (−0,20), un traceur technique
+ * ne bouge pas. Le compilateur exige donc une ligne par brosse, et c'est ce
+ * qu'on veut.
+ *
+ * ⚠️ ELLE EST AUSSI LA RÉFÉRENCE DE « RÉINITIALISER LA BROSSE » (`usineDyn`) :
+ * une seule vérité pour l'usine, sans quoi le bouton fabriquerait une brosse que
+ * la table ne décrit pas.
+ */
+const USINE: Record<CleDyn, number> = {
   pen: 0,
   paint: 0,
   tech: 0,
   highlight: 0,
+  crayon: 0.15,
+  crayonGras: 0.1,
+  fusain: 0.25,
+  bille: 0,
+  plume: -0.2,
+  calligraphie: 0,
+  monoligne: 0,
+  traceur: 0,
+  marqueur: 0,
+  feutre: 0.2,
+  pinceauSouple: 0.3,
+  pinceauSec: 0.35,
   eraser: 0,
 }
+
+const parOutil = {} as Record<CleDyn, number>
+for (const k of CLES) parOutil[k] = USINE[k]
 let cleActive: CleDyn | null = 'pen'
 /** Réglage de l'outil courant, recopié ici pour que le chemin chaud ne fasse
  * pas d'indexation par chaîne à chaque point. 0 = neutre = court-circuit. */
@@ -289,6 +333,13 @@ export function amplitude(cle?: CleDyn): number {
 /** Réglable ? Le lasso n'a pas de brosse. */
 export function dynamiqueEditable(): boolean {
   return cleActive !== null
+}
+
+/** Amplitude d'USINE d'une brosse — la référence du bouton « Réinitialiser la
+ * brosse » de `tools.ts`, qui écrivait `0` en dur avant que douze brosses ne
+ * naissent avec une valeur. */
+export function usineDyn(cle: CleDyn): number {
+  return USINE[cle]
 }
 
 export function setAmplitude(v: number): void {

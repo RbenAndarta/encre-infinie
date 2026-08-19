@@ -91,10 +91,28 @@ const LS_KEY = 'encre-pression-v1'
  * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
  * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
  * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
- * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
+ * l'écriture, et aucun lecteur n'en dépend : les 5 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleCourbe, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const TOUTES: Record<CleCourbe, true> = {
+  pen: true,
+  paint: true,
+  tech: true,
+  highlight: true,
+  crayon: true,
+  crayonGras: true,
+  fusain: true,
+  bille: true,
+  plume: true,
+  calligraphie: true,
+  monoligne: true,
+  traceur: true,
+  marqueur: true,
+  feutre: true,
+  pinceauSouple: true,
+  pinceauSec: true,
+  eraser: true,
+}
 const CLES = Object.keys(TOUTES) as CleCourbe[]
 
 function identite(): Courbe {
@@ -120,23 +138,21 @@ function estIdentite(c: Courbe): boolean {
 const VIDE: Courbe = identite()
 
 let globale: Courbe = identite()
-const parOutil: Record<CleCourbe, Courbe> = {
-  pen: identite(),
-  paint: identite(),
-  tech: identite(),
-  highlight: identite(),
-  eraser: identite(),
-}
+/**
+ * ⚠️ DÉRIVÉE DE `CLES`, PAS ÉNUMÉRÉE. La valeur de départ est la MÊME pour tous
+ * (l'identité) : il n'y a donc aucune décision par brosse à prendre, et une
+ * énumération n'aurait fait qu'offrir seize occasions d'en oublier une. La règle
+ * du diff de B2 est celle-là, et elle se lit à chaque site : **table littérale
+ * quand la valeur est propre à la brosse (le compilateur l'exige alors), table
+ * dérivée quand elle est uniforme (rien à oublier).**
+ */
+const parOutil = {} as Record<CleCourbe, Courbe>
+for (const k of CLES) parOutil[k] = identite()
 /** `null` = identité (court-circuit). Une table par outil : la composition
  * globale∘brosse est CUITE dedans, pour qu'un point ne paie jamais deux
  * lectures. */
-const luts: Record<CleCourbe, Float64Array | null> = {
-  pen: null,
-  paint: null,
-  tech: null,
-  highlight: null,
-  eraser: null,
-}
+const luts = {} as Record<CleCourbe, Float64Array | null>
+for (const k of CLES) luts[k] = null
 let cleActive: CleCourbe | null = 'pen'
 let lutActive: Float64Array | null = null
 const abonnes: Array<() => void> = []

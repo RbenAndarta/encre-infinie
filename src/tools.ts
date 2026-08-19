@@ -17,6 +17,7 @@ import {
   onDynamicsChange,
   setAmplitude,
   setDynamicsTool,
+  usineDyn,
   enregistrer as enregistrerDynamique,
 } from './dynamics'
 import {
@@ -30,6 +31,7 @@ import {
   enregistrerTilt,
   TILT_DEF,
   TILT_SEUIL_DEF,
+  usineTilt,
   SEUIL_USINE as TILT_SEUIL_USINE,
 } from './tilt'
 import {
@@ -48,6 +50,7 @@ import {
   reglage,
   setReglage,
   setStabTool,
+  stabEstUsine,
   STAB_DEF,
   enregistrer as enregistrerStab,
   type CleReglage,
@@ -118,13 +121,51 @@ interface BrushDef {
   /** fuseaux d'extrémités (× la taille de brosse) */
   taperStart: number
   taperEnd: number
+  /**
+   * TROIS CHAMPS AJOUTÉS EN B2, et ils ne sont pas des réglages de plus : ils
+   * étaient DÉJÀ dans `defaultsFor`, en dur, sous la forme `taperTip: 0`,
+   * `grain: 0` et surtout `tip: kind === 'highlight' ? 'flat' : 'round'`. Ce
+   * ternaire était le dernier endroit du fichier où une brosse était nommée
+   * dans du code au lieu d'être décrite par une donnée — avec douze brosses de
+   * plus, il en aurait fallu quatre. Les valeurs des quatre historiques sont
+   * reprises telles quelles : le neutre est bit-identique par construction.
+   */
+  defTip: 'round' | 'flat'
+  defTaperTip: number
+  defGrain: number
 }
 
+/**
+ * ⚠️ LES DOUZE DE B2 SONT DES DONNÉES, PAS DU CODE. Chaque ligne décrit une
+ * brosse avec les seuls leviers que le moteur expose déjà ; aucune n'a demandé
+ * une ligne de tessellateur. Les valeurs viennent du § C du rapport d'analyse
+ * des brosses, et les colonnes que ce rapport ne fixait pas — `step` et
+ * `label` — suivent une règle écrite : pas de 0,5 sous 20 px de course, 1
+ * au-delà ; libellé de DEUX LETTRES, provisoire et assumé (la vraie réponse est
+ * la vignette RENDUE, horizon 2 — un emoji ou deux lettres, c'est le même aveu :
+ * on ne sait pas encore montrer le trait).
+ *
+ * `thinning` est renseigné même sur les brosses SANS pression : il ne sert alors
+ * à rien, mais l'utilisateur peut activer la pression sur n'importe quelle
+ * brosse, et une valeur nulle lui donnerait un trait mort au premier essai.
+ */
 const BRUSHES: Record<BrushKind, BrushDef> = {
-  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4 },
-  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2 },
-  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0 },
-  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0 },
+  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
+  crayon: { label: 'Cs', title: 'Crayon sec', min: 1.5, max: 14, step: 0.5, def: 4, thinning: 0.55, defPressure: true, defOpacity: 1, defStreamline: 0.15, taperStart: 0.3, taperEnd: 0.6, defTip: 'round', defTaperTip: 0.25, defGrain: 0.55 },
+  crayonGras: { label: 'Cg', title: 'Crayon gras', min: 4, max: 28, step: 1, def: 10, thinning: 0.75, defPressure: true, defOpacity: 1, defStreamline: 0.2, taperStart: 0.4, taperEnd: 0.8, defTip: 'round', defTaperTip: 0.35, defGrain: 0.8 },
+  fusain: { label: 'Fu', title: 'Fusain', min: 8, max: 60, step: 1, def: 20, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.1, taperStart: 0.2, taperEnd: 0.5, defTip: 'flat', defTaperTip: 0.4, defGrain: 1 },
+  bille: { label: 'Bi', title: 'Stylo bille', min: 1, max: 8, step: 0.5, def: 2.5, thinning: 0.25, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.2, taperEnd: 0.4, defTip: 'round', defTaperTip: 0.15, defGrain: 0.2 },
+  plume: { label: 'Pl', title: 'Plume d\'encrage', min: 2, max: 20, step: 0.5, def: 6, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.45, taperStart: 0.5, taperEnd: 1.6, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  calligraphie: { label: 'Ca', title: 'Plume calligraphique', min: 4, max: 36, step: 1, def: 12, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.65, taperStart: 1.2, taperEnd: 2.4, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
+  monoligne: { label: 'Mo', title: 'Trait monoligne', min: 1, max: 16, step: 0.5, def: 3, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.55, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  traceur: { label: 'Tr', title: 'Traceur technique', min: 0.5, max: 12, step: 0.5, def: 2, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.75, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  marqueur: { label: 'Mq', title: 'Marqueur', min: 8, max: 50, step: 1, def: 18, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0.15 },
+  feutre: { label: 'Fe', title: 'Feutre à pointe souple', min: 3, max: 30, step: 1, def: 9, thinning: 0.65, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.3, taperEnd: 1, defTip: 'round', defTaperTip: 0.2, defGrain: 0.1 },
+  pinceauSouple: { label: 'Ps', title: 'Pinceau souple', min: 4, max: 48, step: 1, def: 14, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2.2, defTip: 'round', defTaperTip: 0, defGrain: 0.1 },
+  pinceauSec: { label: 'Pd', title: 'Pinceau sec', min: 6, max: 44, step: 1, def: 16, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.25, taperStart: 0.4, taperEnd: 1, defTip: 'flat', defTaperTip: 0.15, defGrain: 0.85 },
 }
 
 /**
@@ -157,6 +198,18 @@ const NOMS: Record<ToolKind, string> = {
   paint: 'Pinceau',
   tech: 'Technique',
   highlight: 'Surligneur',
+  crayon: 'Crayon sec',
+  crayonGras: 'Crayon gras',
+  fusain: 'Fusain',
+  bille: 'Stylo bille',
+  plume: 'Plume d\'encrage',
+  calligraphie: 'Plume calligraphique',
+  monoligne: 'Trait monoligne',
+  traceur: 'Traceur technique',
+  marqueur: 'Marqueur',
+  feutre: 'Feutre à pointe souple',
+  pinceauSouple: 'Pinceau souple',
+  pinceauSec: 'Pinceau sec',
   eraser: 'Gomme',
   lasso: 'Lasso',
   scissors: 'Ciseaux',
@@ -292,7 +345,25 @@ type ClePreset = BrushKind | 'eraser'
  * choisit dans la grille (`BrushKind` — la gomme a son propre bouton et ses
  * propres réglages). Les souder aurait donné à la gomme un bouton de brosse.
  */
-const TOUS_PRESETS: Record<ClePreset, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const TOUS_PRESETS: Record<ClePreset, true> = {
+  pen: true,
+  paint: true,
+  tech: true,
+  highlight: true,
+  crayon: true,
+  crayonGras: true,
+  fusain: true,
+  bille: true,
+  plume: true,
+  calligraphie: true,
+  monoligne: true,
+  traceur: true,
+  marqueur: true,
+  feutre: true,
+  pinceauSouple: true,
+  pinceauSec: true,
+  eraser: true,
+}
 const CLES_PRESET = Object.keys(TOUS_PRESETS) as ClePreset[]
 /** Les brosses SEULES (sans la gomme) — la grille du popover et les deux boucles
  * de persistance de l'effilage. Dérivée de `BRUSHES`, qui est elle-même un
@@ -431,12 +502,17 @@ function defaultsFor(kind: BrushKind): BrushSettings {
     streamline: d.defStreamline,
     taperStart: d.taperStart,
     taperEnd: d.taperEnd,
-    taperTip: 0,
+    taperTip: d.defTaperTip,
     taperLie: false,
-    tip: kind === 'highlight' ? 'flat' : 'round',
-    // NEUTRE STRUCTUREL : zéro sur les quatre brosses d'usine, donc le shader
-    // court-circuite son prélèvement tant que personne n'a bougé le curseur.
-    grain: 0,
+    // Les trois qui étaient en dur ici viennent maintenant de la TABLE (cf.
+    // `BrushDef`). Pour les quatre historiques, `BRUSHES` porte exactement les
+    // valeurs que ces trois lignes calculaient — dont le `flat` du surligneur,
+    // qui était le dernier nom de brosse écrit dans du code.
+    tip: d.defTip,
+    // NEUTRE STRUCTUREL sur les quatre historiques (grain 0 ⇒ le shader
+    // court-circuite son prélèvement) ; les brosses de matière de B2 le
+    // demandent explicitement.
+    grain: d.defGrain,
   }
 }
 
@@ -451,6 +527,18 @@ const USINE: Record<ClePreset, BrushSettings> = {
   paint: defaultsFor('paint'),
   tech: defaultsFor('tech'),
   highlight: defaultsFor('highlight'),
+  crayon: defaultsFor('crayon'),
+  crayonGras: defaultsFor('crayonGras'),
+  fusain: defaultsFor('fusain'),
+  bille: defaultsFor('bille'),
+  plume: defaultsFor('plume'),
+  calligraphie: defaultsFor('calligraphie'),
+  monoligne: defaultsFor('monoligne'),
+  traceur: defaultsFor('traceur'),
+  marqueur: defaultsFor('marqueur'),
+  feutre: defaultsFor('feutre'),
+  pinceauSouple: defaultsFor('pinceauSouple'),
+  pinceauSec: defaultsFor('pinceauSec'),
   eraser: defaultsEraser(),
 }
 
@@ -670,6 +758,18 @@ export class Tools {
     paint: defaultsFor('paint'),
     tech: defaultsFor('tech'),
     highlight: defaultsFor('highlight'),
+    crayon: defaultsFor('crayon'),
+    crayonGras: defaultsFor('crayonGras'),
+    fusain: defaultsFor('fusain'),
+    bille: defaultsFor('bille'),
+    plume: defaultsFor('plume'),
+    calligraphie: defaultsFor('calligraphie'),
+    monoligne: defaultsFor('monoligne'),
+    traceur: defaultsFor('traceur'),
+    marqueur: defaultsFor('marqueur'),
+    feutre: defaultsFor('feutre'),
+    pinceauSouple: defaultsFor('pinceauSouple'),
+    pinceauSec: defaultsFor('pinceauSec'),
   }
   /** Réglages PROPRES de la gomme (vague 4.1) — la gomme est une brosse
    * indépendante : sa taille/pression/streamline ne suivent pas la brosse de
@@ -753,6 +853,18 @@ export class Tools {
     paint: new Array<Preset | null>(PRESETS_N).fill(null),
     tech: new Array<Preset | null>(PRESETS_N).fill(null),
     highlight: new Array<Preset | null>(PRESETS_N).fill(null),
+    crayon: new Array<Preset | null>(PRESETS_N).fill(null),
+    crayonGras: new Array<Preset | null>(PRESETS_N).fill(null),
+    fusain: new Array<Preset | null>(PRESETS_N).fill(null),
+    bille: new Array<Preset | null>(PRESETS_N).fill(null),
+    plume: new Array<Preset | null>(PRESETS_N).fill(null),
+    calligraphie: new Array<Preset | null>(PRESETS_N).fill(null),
+    monoligne: new Array<Preset | null>(PRESETS_N).fill(null),
+    traceur: new Array<Preset | null>(PRESETS_N).fill(null),
+    marqueur: new Array<Preset | null>(PRESETS_N).fill(null),
+    feutre: new Array<Preset | null>(PRESETS_N).fill(null),
+    pinceauSouple: new Array<Preset | null>(PRESETS_N).fill(null),
+    pinceauSec: new Array<Preset | null>(PRESETS_N).fill(null),
     eraser: new Array<Preset | null>(PRESETS_N).fill(null),
   }
   private presetBtns: HTMLButtonElement[] = []
@@ -1151,10 +1263,15 @@ export class Tools {
     const grid = document.createElement('div')
     grid.className = 'grille'
     /**
-     * ⚠️ LA LISTE DES BOUTONS EST DÉRIVÉE, et c'est le site le plus visible de la
-     * famille : une brosse absente d'ici existe, se persiste, se règle au
-     * Studio… et ne peut PAS être choisie. Le compilateur ne disait rien, la
-     * grille non plus.
+     * ⚠️ LA LISTE DES BOUTONS EST DÉRIVÉE DE `BRUSHES`, et ce n'est pas une
+     * commodité : elle était le SIXIÈME site du défaut que la garde de B1
+     * ferme — une liste plate de `BrushKind`, non vérifiée, et la seule qui se
+     * VOIT. Une brosse absente d'ici aurait existé, se serait persistée, se
+     * serait réglée au Studio… sans jamais pouvoir être choisie.
+     *
+     * L'ordre est celui de la table, donc les quatre historiques d'abord : la
+     * grille CSS est en `repeat(4, 1fr)` (index.html), les seize brosses
+     * tiennent donc en quatre rangées sans une ligne de style à changer.
      */
     for (const kind of CLES_BROSSE) {
       const b = document.createElement('button')
@@ -1963,12 +2080,21 @@ export class Tools {
     const usine = USINE[cle] as unknown as Record<string, unknown>
     for (const k in vif) if (vif[k] !== usine[k]) return false
     return (
-      amplitude() === 0 &&
+      // ⚠️ L'USINE DE CETTE BROSSE, pas zéro (même correctif que `reinitTilt` et
+      // `reinitialiserBrosse`, côté LECTURE) : un Fusain fraîchement chargé porte
+      // +0,25 de dynamique de vitesse, et le comparer à zéro allumait
+      // « Réinitialiser » sur une brosse que personne n'avait touchée.
+      amplitude() === usineDyn(cle) &&
       tiltEstUsine() &&
+      // ⚠️ PARQUÉS NOMMÉMENT, et pas oubliés : `cdEstUsine` et
+      // `estIdentitePortee` comparent encore à une constante (zéro, l'identité).
+      // Ils sont JUSTES aujourd'hui — les seize brosses ont zéro et l'identité
+      // en usine sur ces deux familles — mais ils portent l'hypothèse qui vient
+      // de tomber. `cdEstUsine` est en plus le court-circuit d'un chemin chaud
+      // (« rien à calculer » ≠ « pas touché ») : les séparer est une décision,
+      // pas un nettoyage.
       cdEstUsine() &&
-      reglage('stab') === 0 &&
-      reglage('filtre') === 0 &&
-      reglage('expression') === 0 &&
+      stabEstUsine() &&
       estIdentitePortee('brosse')
     )
   }
@@ -1983,9 +2109,17 @@ export class Tools {
     this.appliquer({
       base: { ...USINE[cle] },
       courbe: [[0, 0], [1, 1]],
-      dyn: 0,
+      /**
+       * ⚠️ LES VALEURS D'USINE DE LA BROSSE, plus des zéros. Douze des seize
+       * brosses naissent avec une dynamique de vitesse ou une inclinaison non
+       * nulles ; écrire `0` ici aurait donné DEUX vérités pour la même notion
+       * d'usine — celle des modules et celle de ce bouton —, et « Réinitialiser
+       * la brosse » aurait silencieusement fabriqué une brosse que la table ne
+       * décrit nulle part. Les deux modules exposent donc leur table.
+       */
+      dyn: usineDyn(cle),
       stab: [0, 0, 0],
-      tilt: [0, TILT_SEUIL_USINE],
+      tilt: usineTilt(cle),
       couleur: couleurUsine(),
     })
   }

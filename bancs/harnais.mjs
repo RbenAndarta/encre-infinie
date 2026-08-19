@@ -38,7 +38,15 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
  * @param {number} [o.w]      largeur de la fenêtre
  * @param {number} [o.h]      hauteur
  */
-export async function ouvrir({ query = '', w = 1280, h = 800 } = {}) {
+/**
+ * ⚠️ `base` EN PARAMÈTRE (2026-08-19) — et c'est un correctif, pas un confort.
+ * `BASE` est figé à l'IMPORT du module : un appelant qui écrivait
+ * `process.env.ENCRE_URL` APRÈS l'import (pour ouvrir un second serveur témoin)
+ * obtenait silencieusement le PREMIER serveur, et comparait donc un arbre à
+ * LUI-MÊME. Mesuré : un témoin délibérément faux rendait « identique ». Une
+ * comparaison à deux serveurs passe désormais l'URL, jamais l'environnement.
+ */
+export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}) {
   const navigateur = await chromium.launch({ executablePath: CHROME, headless: true })
   const contexte = await navigateur.newContext({ viewport: { width: w, height: h } })
   const page = await contexte.newPage()
@@ -46,7 +54,7 @@ export async function ouvrir({ query = '', w = 1280, h = 800 } = {}) {
   const erreurs = []
   page.on('pageerror', (e) => erreurs.push(String(e)))
 
-  await page.goto(BASE + query, { waitUntil: 'load' })
+  await page.goto(base + query, { waitUntil: 'load' })
   // L'app n'est prête que quand sa fenêtre de banc existe : attendre le `load`
   // du document prouverait seulement que Vite a servi le HTML.
   await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,

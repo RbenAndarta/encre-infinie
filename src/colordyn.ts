@@ -100,10 +100,28 @@ export type CleCouleur = BrushKind | 'eraser'
  * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
  * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
  * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
- * l'écriture, et aucun lecteur n'en dépend : les 2 usages de `CLES` de ce module
+ * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleCouleur, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const TOUTES: Record<CleCouleur, true> = {
+  pen: true,
+  paint: true,
+  tech: true,
+  highlight: true,
+  crayon: true,
+  crayonGras: true,
+  fusain: true,
+  bille: true,
+  plume: true,
+  calligraphie: true,
+  monoligne: true,
+  traceur: true,
+  marqueur: true,
+  feutre: true,
+  pinceauSouple: true,
+  pinceauSec: true,
+  eraser: true,
+}
 const CLES = Object.keys(TOUTES) as CleCouleur[]
 const LS_KEY = 'encre-colordyn-v1'
 
@@ -128,13 +146,10 @@ function neuf(): Reglage {
   return r
 }
 
-const parOutil: Record<CleCouleur, Reglage> = {
-  pen: neuf(),
-  paint: neuf(),
-  tech: neuf(),
-  highlight: neuf(),
-  eraser: neuf(),
-}
+/** Dérivée de `CLES` : valeur de départ uniforme (six canaux à zéro), donc
+ * rien à décider par brosse (cf. la règle écrite dans `pressure.ts`). */
+const parOutil = {} as Record<CleCouleur, Reglage>
+for (const k of CLES) parOutil[k] = neuf()
 
 /** Réglage NEUTRE de repli, jamais muté : c'est lui que `actif` désigne quand
  * l'outil courant n'a pas de brosse (lasso). Un objet plutôt qu'un `null`

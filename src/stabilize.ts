@@ -73,10 +73,28 @@ export type CleStab = BrushKind | 'eraser'
  * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
  * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
  * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
- * l'écriture, et aucun lecteur n'en dépend : les 2 usages de `CLES` de ce module
+ * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleStab, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const TOUTES: Record<CleStab, true> = {
+  pen: true,
+  paint: true,
+  tech: true,
+  highlight: true,
+  crayon: true,
+  crayonGras: true,
+  fusain: true,
+  bille: true,
+  plume: true,
+  calligraphie: true,
+  monoligne: true,
+  traceur: true,
+  marqueur: true,
+  feutre: true,
+  pinceauSouple: true,
+  pinceauSec: true,
+  eraser: true,
+}
 const CLES = Object.keys(TOUTES) as CleStab[]
 const LS_KEY = 'encre-stabilisation-v1'
 
@@ -120,13 +138,10 @@ function neuf(): Reglage {
   return { stab: 0, filtre: 0, expression: 0 }
 }
 
-const parOutil: Record<CleStab, Reglage> = {
-  pen: neuf(),
-  paint: neuf(),
-  tech: neuf(),
-  highlight: neuf(),
-  eraser: neuf(),
-}
+/** Dérivée de `CLES` : valeur de départ uniforme, donc rien à décider par
+ * brosse et rien à oublier (cf. la règle écrite dans `pressure.ts`). */
+const parOutil = {} as Record<CleStab, Reglage>
+for (const k of CLES) parOutil[k] = neuf()
 let cleActive: CleStab | null = 'pen'
 /** Réglage de l'outil courant, recopié pour que le chemin chaud n'indexe pas
  * un enregistrement par chaîne à chaque point. */
@@ -436,6 +451,18 @@ export function stabilisationNeutre(): boolean {
 // ═══════════════ modèle ═══════════════
 
 export type CleReglage = 'stab' | 'filtre' | 'expression'
+
+/**
+ * CETTE FAMILLE EST-ELLE D'USINE ? — déclarée ICI, chez elle, et non par trois
+ * comparaisons à zéro écrites chez l'appelant. L'invariant que ça installe :
+ * **chaque famille de réglages dit elle-même si elle est d'usine**, donc le jour
+ * où une brosse naîtra avec une stabilisation non nulle, il y aura UN endroit à
+ * changer et il sera ici. C'est ce qui aurait rendu inécrivable le défaut de B2
+ * (l'usine écrite au bon endroit, lue à un autre — comparée à zéro).
+ */
+export function stabEstUsine(): boolean {
+  return reglage('stab') === 0 && reglage('filtre') === 0 && reglage('expression') === 0
+}
 
 export function reglage(k: CleReglage): number {
   if (cleActive === null) return 0

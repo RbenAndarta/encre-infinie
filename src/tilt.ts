@@ -89,10 +89,28 @@ export type CleTilt = BrushKind | 'eraser'
  * CALCULÉE (un `reduce`, un `fromEntries`) rendrait le `Record` satisfait sans
  * qu'aucune clef soit vérifiée, et la garde tomberait sans bruit. Même idiome que
  * `ajust.ts` (`Object.keys(AJUST_EFFETS) as AjustEffet[]`). L'ordre reste celui de
- * l'écriture, et aucun lecteur n'en dépend : les 2 usages de `CLES` de ce module
+ * l'écriture, et aucun lecteur n'en dépend : les 3 usages de `CLES` de ce module
  * sont des `for … of` (comptés, pas supposés).
  */
-const TOUTES: Record<CleTilt, true> = { pen: true, paint: true, tech: true, highlight: true, eraser: true }
+const TOUTES: Record<CleTilt, true> = {
+  pen: true,
+  paint: true,
+  tech: true,
+  highlight: true,
+  crayon: true,
+  crayonGras: true,
+  fusain: true,
+  bille: true,
+  plume: true,
+  calligraphie: true,
+  monoligne: true,
+  traceur: true,
+  marqueur: true,
+  feutre: true,
+  pinceauSouple: true,
+  pinceauSec: true,
+  eraser: true,
+}
 const CLES = Object.keys(TOUTES) as CleTilt[]
 const LS_KEY = 'encre-tilt-v1'
 
@@ -124,13 +142,39 @@ interface Reglage {
   seuil: number
 }
 
-const parOutil: Record<CleTilt, Reglage> = {
+/**
+ * INCLINAISON D'USINE, PAR BROSSE (B2) — littérale, comme la table jumelle de
+ * `dynamics.ts` et pour la même raison : coucher un fusain doit l'élargir
+ * (0,9), coucher un traceur technique ne doit rien faire (0). C'est une
+ * décision par brosse, donc le compilateur doit l'exiger.
+ *
+ * Le SEUIL reste commun (`SEUIL_USINE`) : c'est une propriété du STYLET, pas de
+ * la brosse — l'angle à partir duquel l'appareil commence à répondre.
+ */
+const USINE: Record<CleTilt, Reglage> = {
   pen: { amount: 0, seuil: SEUIL_USINE },
   paint: { amount: 0, seuil: SEUIL_USINE },
   tech: { amount: 0, seuil: SEUIL_USINE },
   highlight: { amount: 0, seuil: SEUIL_USINE },
+  crayon: { amount: 0.4, seuil: SEUIL_USINE },
+  crayonGras: { amount: 0.7, seuil: SEUIL_USINE },
+  fusain: { amount: 0.9, seuil: SEUIL_USINE },
+  bille: { amount: 0, seuil: SEUIL_USINE },
+  plume: { amount: 0, seuil: SEUIL_USINE },
+  calligraphie: { amount: 0.5, seuil: SEUIL_USINE },
+  monoligne: { amount: 0, seuil: SEUIL_USINE },
+  traceur: { amount: 0, seuil: SEUIL_USINE },
+  marqueur: { amount: 0, seuil: SEUIL_USINE },
+  feutre: { amount: 0.3, seuil: SEUIL_USINE },
+  pinceauSouple: { amount: 0.6, seuil: SEUIL_USINE },
+  pinceauSec: { amount: 0.5, seuil: SEUIL_USINE },
   eraser: { amount: 0, seuil: SEUIL_USINE },
 }
+
+/** Copie par valeur : `parOutil` est MUTÉ par les curseurs, `USINE` ne doit
+ * jamais bouger (elle est la référence de la réinitialisation). */
+const parOutil = {} as Record<CleTilt, Reglage>
+for (const k of CLES) parOutil[k] = { ...USINE[k] }
 
 /** Outil courant. Part sur `'pen'` comme chez les voisins (`dynamics.ts`,
  * `stabilize.ts`) : c'est l'outil que `Tools` sélectionne à l'installation, et
@@ -269,10 +313,17 @@ export function tiltOutil(cle: CleTilt | null): void {
 }
 
 /** Réglages d'usine de l'outil courant (bouton « Réinitialiser la brosse »). */
+/** Réglage d'USINE d'une brosse, pour le bouton de `tools.ts` — voir le
+ * commentaire de `USINE`. Rendu en TABLEAU parce que c'est la forme qu'un
+ * `Preset` porte (`[amount, seuil]`). */
+export function usineTilt(cle: CleTilt): [number, number] {
+  return [USINE[cle].amount, USINE[cle].seuil]
+}
+
 export function reinitTilt(): void {
   if (cleActive === null) return
-  parOutil[cleActive].amount = 0
-  parOutil[cleActive].seuil = SEUIL_USINE
+  parOutil[cleActive].amount = USINE[cleActive].amount
+  parOutil[cleActive].seuil = USINE[cleActive].seuil
   rafraichirActif()
   for (const f of abonnes) f()
   sale = true
@@ -280,8 +331,18 @@ export function reinitTilt(): void {
 
 /** L'outil courant est-il à l'usine ? (Grise « Réinitialiser » — jamais
  * d'action morte, règle UX de Reda.) */
+/**
+ * ⚠️ COMPARÉE À L'USINE DE **CETTE** BROSSE, pas à zéro — et c'est la moitié
+ * LECTURE du même correctif que `reinitTilt` (B2). Douze des seize brosses
+ * naissent avec une inclinaison non nulle : comparer à zéro déclarait « modifiée »
+ * une brosse qui sortait de l'usine, et le bouton « Réinitialiser » restait
+ * allumé sur un Fusain que personne n'avait touché. Écrire l'usine au bon
+ * endroit ne suffit pas : tout ce qui la LIT doit lire la même.
+ */
 export function tiltEstUsine(): boolean {
-  return amountActif === 0 && seuilActif === SEUIL_USINE
+  if (cleActive === null) return true
+  const u = USINE[cleActive]
+  return amountActif === u.amount && seuilActif === u.seuil
 }
 
 function borner(v: number, min: number, max: number): number {

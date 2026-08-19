@@ -1,7 +1,36 @@
 import type { MeshSimple } from 'pixi.js'
 import type { BrushOptions } from './tessellate'
 
-export type BrushKind = 'pen' | 'paint' | 'tech' | 'highlight'
+/**
+ * LES SEIZE BROSSES (B2). Les quatre premières sont les historiques et n'ont pas
+ * bougé d'un octet ; les douze suivantes sont des PRESETS — aucune ligne de
+ * moteur, ce sont les mêmes leviers (taille, pression, courbe, lissage,
+ * effilage, embout, grain, vitesse, inclinaison) réglés autrement.
+ *
+ * ⚠️ Ajouter un membre ICI fait rougir **TREIZE** sites typés (mesuré sur CET
+ * arbre, pas sur B1 : les cinq témoins `Record<Cle*, true>`, les DEUX tables
+ * `USINE` de `tilt`/`dynamics`, et les SIX de `tools.ts`). Les tables par outil
+ * des modules, elles, ne rougissent plus : B2 les a DÉRIVÉES de `CLES`, donc
+ * elles ne peuvent plus être oubliées du tout. Treize sites = treize décisions
+ * qu'aucun défaut ne peut prendre à la place ; le reste suit tout seul.
+ */
+export type BrushKind =
+  | 'pen'
+  | 'paint'
+  | 'tech'
+  | 'highlight'
+  | 'crayon'
+  | 'crayonGras'
+  | 'fusain'
+  | 'bille'
+  | 'plume'
+  | 'calligraphie'
+  | 'monoligne'
+  | 'traceur'
+  | 'marqueur'
+  | 'feutre'
+  | 'pinceauSouple'
+  | 'pinceauSec'
 
 /**
  * Les outils qui DÉSIGNENT au lieu de peindre — le vocabulaire d'outils vit ici,

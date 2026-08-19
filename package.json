@@ -35,6 +35,7 @@
     "banc:paume": "node bancs/banc-paume.mjs",
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs",
+    "banc:brosses": "node bancs/banc-brosses.mjs",
     "banc:visee": "node bancs/banc-visee.mjs",
     "banc:gomme-destructive": "node bancs/banc-gomme-destructive.mjs"
   },
