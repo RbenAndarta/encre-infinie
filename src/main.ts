@@ -3143,6 +3143,10 @@ const shellHooks: ShellHooks = {
         toast('Terminez le trait pour annuler')
         return false
       }
+      // Un dépilage REFUSÉ n'abandonne rien — et une PILE VIDE non plus :
+      // mesuré par la garde, le premier ⌘Z de réflexe sur un document frais
+      // détruisait le chemin ouvert (49 sommets) sans rien annuler.
+      if (history.canUndo()) abandonnerCheminOuvert() // porte 1/2 (cf. la fonction)
       history.undo()
       return true
     },
@@ -3152,6 +3156,7 @@ const shellHooks: ShellHooks = {
         toast('Terminez le trait pour rétablir')
         return false
       }
+      if (history.canRedo()) abandonnerCheminOuvert() // même garde, côté redo
       history.redo()
       return true
     },
@@ -8814,6 +8819,32 @@ function distanceAuNoeud(w: number[], i: number, px: number, py: number): number
  * visible — deux petits ronds qui disparaissent — est trop discret pour valoir
  * confirmation, et ⏎ n'a aucun effet visible propre.
  */
+/**
+ * LE CHEMIN OUVERT NE SURVIT PAS À UN DÉPILAGE (cas 16/17 de
+ * `banc:gestes-interrompus`, épinglés depuis leur écriture).
+ *
+ * `clearSelection` annonce ⌘Z parmi les sorties du chemin ouvert de la T5
+ * (« Échap, changement d'outil, ⌘Z, clic dans le vide, opération de calque »),
+ * et aucune des deux portes d'undo ne l'empruntait : 49 sommets survivaient au
+ * trait qu'on venait de défaire, avec leurs nœuds à l'écran et leur frontière.
+ * Un état qui reste sans son sujet affirme quelque chose de faux (leçon n°51).
+ *
+ * ⚠️ CE N'EST PAS `fermerChemin`, et c'est délibéré : celui-là est le GESTE de
+ * fermeture, il toaste « Sélection fermée — N traits ». Sur un ⌘Z, ce toast
+ * serait un mensonge (personne n'a fermé quoi que ce soit) et un bruit. On
+ * ABANDONNE le chemin, on ne le ferme pas.
+ *
+ * Appelée par les DEUX portes qui dépilent — `shellHooks.onUndo`/`onRedo` (barre,
+ * QuickMenu, taps 2 et 3 doigts) et le ⌘Z du clavier — parce qu'il y en a deux
+ * et qu'en corriger une seule est la leçon n°105. Elle est appelée APRÈS les
+ * verrous de geste : un dépilage REFUSÉ ne doit rien abandonner.
+ */
+function abandonnerCheminOuvert(): void {
+  if (chemin === null) return
+  setChemin(null)
+  camera.dirty = true
+}
+
 function fermerChemin(): void {
   const ch = chemin
   if (ch === null) return
@@ -17351,6 +17382,9 @@ window.addEventListener('keydown', (e) => {
     // Un AJUSTEMENT en cours gèle aussi la pile (9.1), et lui le DIT : son
     // aperçu a écrit des couleurs qu'aucune op ne porte encore.
     if (ajustGele()) return
+    // Même garde qu'à la porte 1 : pile vide ⇒ rien à dépiler ⇒ rien à abandonner.
+    if (e.shiftKey ? history.canRedo() : history.canUndo())
+      abandonnerCheminOuvert() // porte 2/2 (cf. la fonction)
     if (e.shiftKey) history.redo()
     else history.undo()
     return

@@ -784,8 +784,10 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
     for (const [n, sortie, titre, attendu] of [
       [14, 'echap', 'Échap', { enAttente: 0, chemin: null, traits: 2 }],
       [15, 'outil', 'changement d’outil', { enAttente: 0, chemin: null, traits: 2 }],
-      [16, 'undo', '⌘Z', { enAttente: 0, chemin: 49, traits: 1 }],
-      [17, 'doigts', 'tap deux doigts', { enAttente: 0, chemin: 49, traits: 1 }],
+      // 16/17 : le chemin ouvert est désormais ABANDONNÉ par le dépilage —
+      // `chemin: null` là où ces deux cas épinglaient `chemin: 49`.
+      [16, 'undo', '⌘Z', { enAttente: 0, chemin: null, traits: 1 }],
+      [17, 'doigts', 'tap deux doigts', { enAttente: 0, chemin: null, traits: 1 }],
     ]) {
       await planter(page, doigts)
       await tracer(page, cdp, TRAIT)
@@ -813,11 +815,13 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       const d = await drapeaux(page)
       const mauvais = ecart(d, attendu)
       const ok = mauvais === null && survivants(d).length === 0
-      // Les 16 ET 17 sont ÉPINGLÉS, sur le MÊME défaut par deux portes :
+      // Les 16 ET 17 étaient ÉPINGLÉS sur le MÊME défaut par deux portes :
       // `clearSelection` annonce ⌘Z parmi les sorties du CHEMIN OUVERT de la T5
       // (« Échap, changement d'outil, ⌘Z, clic dans le vide, opération de
-      // calque »), et aucune des deux portes d'undo ne l'emprunte — 49 sommets
-      // survivent au trait qui vient d'être défait.
+      // calque »), et aucune des deux portes d'undo ne l'empruntait — 49 sommets
+      // survivaient au trait qui venait d'être défait. **CORRIGÉ** par
+      // `abandonnerCheminOuvert`, posé sur les deux portes ; les deux cas
+      // asserent donc `chemin: null` et ne sont plus épinglés.
       //
       // Le 17 était vert PAR ACCIDENT jusqu'à `abandonGeste`, et c'est instructif :
       // le premier doigt ouvrait un lasso, le second le laissait LEVÉ, et le
@@ -828,9 +832,9 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       // qui ne referme pas le chemin, quelle que soit la porte.
       j.cas(
         n === 16
-          ? '16 · ÉPINGLÉ · aperçu armé + ⌘Z : l’aperçu part, mais le CHEMIN OUVERT survit'
+          ? '16 · aperçu armé + ⌘Z : l’aperçu part ET le chemin ouvert est ABANDONNÉ'
           : n === 17
-            ? '17 · ÉPINGLÉ · aperçu armé + tap deux doigts : même défaut que le 16, par l’autre porte d’undo'
+            ? '17 · aperçu armé + tap deux doigts : le chemin est abandonné par l’autre porte d’undo aussi'
             : `${n} · aperçu armé + ${titre} : aperçu défait, document entier, aucun drapeau`,
         JSON.stringify(attendu),
         { ...resume(d), attendu: mauvais ?? 'conforme' },
