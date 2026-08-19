@@ -1,4 +1,15 @@
-import { descendre, doitDescendre, doitMonter, E as ETAGE_E, monter, RACINE, SEUIL_EXACT, TableNoeuds } from './etage'
+import {
+  descendre,
+  doitDescendre,
+  doitMonter,
+  E as ETAGE_E,
+  monter,
+  RACINE,
+  SEUIL_EXACT,
+  TableNoeuds,
+  type Vue,
+  vue as vueDepuis,
+} from './etage'
 
 /**
  * Caméra infinie : centre monde (f64) + zoom composé (f64, ~10^12 de
@@ -323,6 +334,36 @@ export class Camera {
   set tzoom(v: number) {
     this.racine()
     this._tz = v
+  }
+
+  /**
+   * LA CAMÉRA VUE DEPUIS LE NŒUD `nd` (§6.4, classe A) — `{x, y, zoom}` **en
+   * unités de `nd`**, plus l'exposant composé et le drapeau d'exactitude.
+   *
+   * C'est ce que consomment les ~105 sites de classe A : ils n'ont jamais eu
+   * besoin d'autre chose qu'un RAPPORT écran/monde dans le repère de l'objet
+   * qu'ils traitent. `camera.zoom` était ce rapport tant que tout le document
+   * vivait à la racine ; `vue(nd)` l'est en général.
+   *
+   * ⚠️ TROIS PROPRIÉTÉS À NE PAS PERDRE :
+   *
+   *  1. **`nd === this.node` est le chemin NEUTRE** : les trois champs sont
+   *     RECOPIÉS depuis la pose locale, sans une opération flottante. C'est ce
+   *     qui rend le câblage de T2 bit-identique tant que la caméra et l'objet
+   *     sont au même étage — c'est-à-dire toujours, tant que rien n'est né en
+   *     profondeur.
+   *  2. **Elle ALLOUE** (un petit objet par appel). Elle se lit donc UNE FOIS
+   *     PAR FRAME ET PAR NŒUD ACTIF — il y en a une poignée — et jamais par
+   *     entrée ni par trait. Un appel dans une boucle de layout serait de la
+   *     pression GC dans le chemin pointeur→pixel.
+   *  3. **Elle peut rendre `null`** : quand `nd` n'est pas dans la table, ou
+   *     qu'aucune chaîne ne relie les deux nœuds. `null` veut dire « je ne sais
+   *     pas où est cet objet », et l'appelant doit le traiter comme tel — pas
+   *     le rabattre silencieusement sur la racine, ce qui afficherait de
+   *     l'encre au mauvais endroit avec l'aplomb d'un calcul juste (n°64).
+   */
+  vue(nd: number): Vue | null {
+    return vueDepuis(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z }, nd)
   }
 
   /**

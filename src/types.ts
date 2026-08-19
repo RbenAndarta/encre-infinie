@@ -105,6 +105,24 @@ export interface StrokeRec {
   order: number
   /** Calque d'appartenance (vague 3) — l'empilement inter-calques prime. */
   layerId: number
+  /**
+   * NŒUD D'APPARTENANCE (zoom ∞, phase 2, T2) — le référentiel dans lequel
+   * `originX/originY` et les points sont exprimés. **Absent ⇒ 0, la racine**,
+   * et c'est ce qui fait qu'un document existant se relit à l'identique sans
+   * bump de version (leçon n°80 : champ optionnel, absent = valeur d'avant).
+   *
+   * ⚠️ En T2a **AUCUN trait ne naît hors racine** : le champ existe, tout le
+   * moteur DIT désormais de quel nœud il parle, et la valeur reste 0 partout.
+   * C'est délibéré — le risque de perte de données naît exactement au moment
+   * où un trait peut naître à `nd ≠ 0`, et ce moment-là (T2b) ne se sépare
+   * jamais de sa persistance (T3).
+   *
+   * Deux nombres d'un nœud différent ne se comparent pas et ne s'additionnent
+   * pas : ils ne sont pas dans la même unité (n°50). Tout site qui manipule
+   * `originX`, un rayon, une bbox ou une tolérance doit donc savoir de quel
+   * nœud il parle — c'est tout l'objet du câblage de `vue(nd)`.
+   */
+  nd?: number
   /** Mesh monté, ou null si le trait est hors vue (dormant). */
   mesh: MeshSimple | null
   /** Effacé (gomme/lasso) mais conservé pour l'undo illimité. */

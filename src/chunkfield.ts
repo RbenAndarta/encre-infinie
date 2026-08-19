@@ -1,7 +1,41 @@
 import { Container } from 'pixi.js'
 import { Chunk, packColor, type ChunkSlot } from './chunks'
 import type { StrokeRec } from './types'
-import type { Camera } from './camera'
+/**
+ * LA VUE QUE CE CHAMP CONSOMME (zoom ∞, phase 2, T2a).
+ *
+ * Le champ de chunks ne veut pas « la caméra » : il veut un RAPPORT
+ * écran/monde et une origine, **dans le référentiel des traits qu'il range**.
+ * Tant que tout le document vivait à la racine, les deux étaient le même objet ;
+ * ils cessent de l'être dès qu'un trait naît à un autre nœud.
+ *
+ * Ce type ne fait donc qu'UNE chose : rendre la dépendance **structurelle** au
+ * lieu de nominale. `Camera` le satisfait tel quel — tous les appels existants
+ * passent inchangés, au bit — et T2b pourra passer la vue d'un nœud sans qu'une
+ * seule ligne d'ici ne bouge.
+ *
+ * ⚠️ `viewW/viewH/angle/cosA/sinA` sont des grandeurs d'ÉCRAN : elles ne
+ * dépendent d'aucun nœud et ne se composent pas. Seuls `x`, `y`, `zoom` (et les
+ * deux projections qui les emploient) changent de référentiel — c'est
+ * exactement la frontière de la leçon n°50 appliquée à ce fichier.
+ *
+ * Conséquence mesurable de ce type : **ce fichier n'importe plus `Camera` du
+ * tout.** Une zone minée du projet (routage, recuisson, ordre) qui cesse de
+ * connaître la caméra, c'est une dépendance de moins par laquelle un
+ * référentiel peut fuir.
+ */
+export interface VueCamera {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+  readonly viewW: number
+  readonly viewH: number
+  readonly angle: number
+  readonly cosA: number
+  readonly sinA: number
+  worldToScreenX(wx: number, wy: number): number
+  worldToScreenY(wx: number, wy: number): number
+}
 import type { StrokeGeometry } from './tessellate'
 import { sortIdsByOrder } from './order'
 
@@ -426,7 +460,7 @@ export class ChunkField {
 
   /** Layout par frame : un transform par chunk (f64 → écran), culling par
    * bbox d'ENCRE réelle de chaque entrée — flux ET cellules spatiales. */
-  layout(camera: Camera): number {
+  layout(camera: VueCamera): number {
     this.camZoom = camera.zoom
     this.camX = camera.x
     this.camY = camera.y
@@ -501,7 +535,7 @@ export class ChunkField {
    * compaction / remise en ordre avance en TRANCHES — l'ancien reste
    * affiché (leçon n°13), bascule atomique de la cellule à la fin.
    */
-  maintain(camera: Camera, allowWork: boolean, budgetMs = 2.5): void {
+  maintain(camera: VueCamera, allowWork: boolean, budgetMs = 2.5): void {
     if (!allowWork) return
     const deadline = performance.now() + budgetMs
     while (performance.now() < deadline) {
@@ -513,7 +547,7 @@ export class ChunkField {
 
   /** Choisit la CELLULE visible la plus dérivée (LOD), la plus trouée
    * (compaction) ou désordonnée (ordre translucide) et ouvre sa recuisson. */
-  private pickRebake(camera: Camera): boolean {
+  private pickRebake(camera: VueCamera): boolean {
     let bestKey: string | null = null
     let bestScore = 0
     for (const [key, list] of this.entries) {

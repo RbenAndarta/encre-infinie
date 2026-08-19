@@ -62,7 +62,7 @@ const FICHIER_BASE = new URL('./ligne-de-base-etage.json', import.meta.url).path
 /** Le commit sur lequel la ligne de base DOIT avoir été relevée (la base de la
  * tranche). Annoncé ici, vérifié par une prémisse qui crie — une base relevée
  * sur l'arbre PATCHÉ comparerait le build à lui-même et serait verte à tort. */
-const BASE_ATTENDUE = '2506a9a'
+const BASE_ATTENDUE = '78dfc74'
 
 /** ⚠️ `?seed=N` avec N ≥ 1 COUPE la persistance. */
 const SEMIS = '?seed=1'

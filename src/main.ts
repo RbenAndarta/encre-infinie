@@ -604,7 +604,7 @@ function repaintStroke(s: StrokeRec): void {
   // MÊME porte que la création du mesh (`meshFromGeo`) : une seconde expression
   // ici perdait le grain du trait sélectionné (leçon n°66).
   if (s.mesh) appliquerEncreMesh(s.mesh, col, s.brush.grain ?? 0)
-  if (useChunks) stack.fieldFor(s.layerId).recolor(s.id, col, s.alpha)
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).recolor(s.id, col, s.alpha)
 }
 
 /**
@@ -1006,7 +1006,7 @@ function compresserOrdres(raison: string, reconstruire: boolean): number {
  */
 function rebatirApresOrdres(): void {
   for (const s of strokes) {
-    if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+    if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
     unmountStroke(s)
     // `epoch` périmé + `queued` faux : le trait redevient un candidat neuf pour
     // `refreshVisible`, qui le remettra en file s'il est à l'écran.
@@ -1022,7 +1022,45 @@ function rebatirApresOrdres(): void {
 const lockedStrokes: StrokeRec[] = []
 /** Derniers traits dessinés : toujours montés, même en mode tuiles. */
 const recentStrokes: StrokeRec[] = []
+/**
+ * L'INDEX SPATIAL DE LA RACINE — l'expression d'avant la phase 2, mot pour mot.
+ * C'est lui que lisent toutes les requêtes de VUE (montage, visée, accrochage) :
+ * elles répondent à « qu'y a-t-il sous la fenêtre », et la fenêtre est celle de
+ * la caméra, qui est à la racine tant que rien n'est né en profondeur.
+ */
 const index = new SpatialIndex<StrokeRec>(strokes)
+/**
+ * LES INDEX DES AUTRES NŒUDS (zoom ∞, phase 2, T2a) — un index par nœud, sur le
+ * **même tableau `strokes[]`**.
+ *
+ * `SpatialIndex` est indexé par id sur un store partagé : plusieurs index
+ * coexistent donc sans une ligne dans `spatial.ts`, chacun ne contenant que les
+ * ids qu'on y a insérés. C'est ce qui rend cette tranche abordable.
+ *
+ * ⚠️ VIDE en T2a — aucun trait ne naît hors racine. Les branches sont écrites
+ * maintenant pour qu'aucune ne soit oubliée quand elle ne le sera plus.
+ *
+ * Deux bbox de nœuds différents ne se comparent pas : mélanger deux nœuds dans
+ * un même arbre rangerait des unités incomparables dans les mêmes cellules
+ * (n°50). D'où un arbre PAR nœud, et jamais un arbre partagé.
+ */
+const indexParNoeud = new Map<number, SpatialIndex<StrokeRec>>()
+/** L'index du nœud `nd`, créé à la demande. `0` rend l'index de la racine —
+ * même objet, aucune recherche de map : le chemin neutre reste ce qu'il était. */
+function indexFor(nd: number): SpatialIndex<StrokeRec> {
+  if (nd === 0) return index
+  let ix = indexParNoeud.get(nd)
+  if (ix === undefined) {
+    ix = new SpatialIndex<StrokeRec>(strokes)
+    indexParNoeud.set(nd, ix)
+  }
+  return ix
+}
+/** Tous les index, racine comprise — UNE écriture de ce parcours, pour que
+ * `clear` et `shift` ne puissent pas diverger l'un de l'autre (n°66). */
+function tousLesIndex(): SpatialIndex<StrokeRec>[] {
+  return indexParNoeud.size === 0 ? [index] : [index, ...indexParNoeud.values()]
+}
 
 // Moteur chunké PAR DÉFAUT (décision Reda 2026-07-18). Repli de secours :
 // ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
@@ -2319,7 +2357,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // trait est ré-ancré, sa géométrie n'est plus dans le repère que le champ
   // attend, et l'y insérer la placerait à des millions de px de sa place.
   if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe) {
-    const field = stack.fieldFor(s.layerId)
+    const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
     }
@@ -2421,7 +2459,7 @@ function recalerLoupe(s: StrokeRec, px: number, py: number): void {
 }
 
 function poserLoupe(s: StrokeRec, px: number, py: number): void {
-  if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   s.loupe = true
   loupePoses++
   ancresLoupe.set(s, { x: px, y: py })
@@ -2635,7 +2673,7 @@ function refreshVisible(): void {
       // LOUPE : le trait vit sur un mesh individuel, donc c'est la présence de ce
       // mesh — et pas celle d'une entrée de champ — qui dit s'il est monté.
       // Interroger le champ ici le remettrait en file à chaque frame.
-      if (!s.queued && !(useChunks && !s.loupe ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
+      if (!s.queued && !(useChunks && !s.loupe ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : !!s.mesh)) {
         s.queued = true
         mountQueue.push(s)
       }
@@ -2791,7 +2829,7 @@ function processMountQueue(capture = false): void {
     // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
     if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
     if (useChunks && !s.thicknessLocked && !s.loupe) {
-      if (!stack.fieldFor(s.layerId).has(s.id)) {
+      if (!stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
         mountStroke(s, true, coarse)
@@ -4848,9 +4886,9 @@ function removeStroke(id: number): void {
   // PUIS retire le parent — l'aperçu tombe ici, dans la même tâche JS, donc
   // sans une frame de double encre ni de trou.
   endPreviewSplit(s)
-  index.remove(id)
+  indexFor(s.nd ?? 0).remove(id)
   if (!s.erase) stack.noteInk(s.layerId, -1)
-  if (useChunks) stack.fieldFor(s.layerId).remove(id)
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(id)
   unmountStroke(s)
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
@@ -4881,7 +4919,7 @@ function restoreStroke(id: number): void {
   const s = strokes[id]!
   if (!s.deleted) return
   s.deleted = false
-  index.insert(id)
+  indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   camera.dirty = true
@@ -4903,15 +4941,15 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     // Même raison qu'à `poserBrosse` : l'ancre d'une loupe ne suit pas
     // `originX`, donc un trait déplacé resterait cloué à l'écran.
     retirerLoupe(s, false)
-    index.remove(id)
-    if (useChunks) stack.fieldFor(s.layerId).remove(id) // re-inséré à la nouvelle cellule via refresh
+    indexFor(s.nd ?? 0).remove(id)
+    if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(id) // re-inséré à la nouvelle cellule via refresh
     s.originX += dx
     s.originY += dy
     s.wx0 += dx
     s.wx1 += dx
     s.wy0 += dy
     s.wy1 += dy
-    index.insert(id)
+    indexFor(s.nd ?? 0).insert(id)
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     if (s.mesh) layoutStroke(s)
     persist.markDirtyQuiet(id) // une seule programmation, après la boucle
@@ -9657,7 +9695,7 @@ function appliquerOrdres(ids: number[], ordres: number[]): void {
     if (s.dragging || s.previewSplit) {
       if (s.mesh) s.mesh.zIndex = s.order
     } else {
-      if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+      if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
       unmountStroke(s)
       s.epoch = 0
       s.queued = false
@@ -10382,7 +10420,7 @@ function beginPreviewSplit(s: StrokeRec, runs: ClipRun[]): boolean {
   unmountStroke(s)
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
-  if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+  if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   // Le champ lointain doit oublier le parent ENTIER, sinon la tuile le repeint
   // à pleine couleur SOUS son propre aperçu et la sélection ne se voit plus
   // (`TileField.appendStroke` écarte `previewSplit`). Même symétrie que
@@ -10491,7 +10529,7 @@ function restorePreviewParent(s: StrokeRec): void {
   // exactement comme `restoreStroke` répond à `removeStroke`.
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
   if (useChunks && !s.thicknessLocked) {
-    const field = stack.fieldFor(s.layerId)
+    const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       const opts = tessOptionsFor(s)
       const geo = tessellateStroke(s.points, opts)
@@ -10922,7 +10960,7 @@ function beginSelectionDrag(): void {
       }
       s.epoch = epoch
       s.dragging = true
-      stack.fieldFor(s.layerId).remove(s.id)
+      stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
       continue
     }
     // On ne sort le trait du champ QU'UNE FOIS son mesh en place : sinon un
@@ -10943,7 +10981,7 @@ function beginSelectionDrag(): void {
     }
     s.epoch = epoch
     s.dragging = true
-    stack.fieldFor(s.layerId).remove(s.id)
+    stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   }
   camera.dirty = true
 }
@@ -10962,7 +11000,7 @@ function endSelectionDrag(): void {
       unmountStroke(s)
       continue
     }
-    const field = stack.fieldFor(s.layerId)
+    const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       const opts = tessOptionsFor(s)
       const detail = coarse ? 1 : (opts.detail ?? 1)
@@ -11659,8 +11697,8 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   if (s.previewSplit || pendingSplits.has(s.id)) restorePreviewParent(s)
   tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
   const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted
-  index.remove(s.id)
-  if (inField) stack.fieldFor(s.layerId).remove(s.id)
+  indexFor(s.nd ?? 0).remove(s.id)
+  if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   // La brosse AVANT les points : tout ce qui suit (`recomputeBounds` par
   // `brush.size`, `tessOptionsFor`) la lit sur le trait.
   poserBrosse(s, geom)
@@ -11670,7 +11708,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   s.drawZoom = geom.drawZoom
   recomputeBounds(s)
   if (!s.deleted) {
-    index.insert(s.id)
+    indexFor(s.nd ?? 0).insert(s.id)
     tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
   }
   if (s.mesh) {
@@ -11693,7 +11731,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     if (geo.indexCount > 0) {
       // `add` cuit déjà la couleur de rendu (il lit `selTint`) : plus de
       // repeinte à faire ici.
-      stack.fieldFor(s.layerId).add(s, geo, opts.detail ?? 1, false)
+      stack.fieldFor(s.layerId, s.nd ?? 0).add(s, geo, opts.detail ?? 1, false)
     }
   }
   s.tessAtZoom = camera.zoom
@@ -11729,8 +11767,8 @@ function applyTransformOp(tf: XformState): void {
       s.originY = geom.originY
       s.drawZoom = geom.drawZoom
       recomputeBounds(s)
-      index.remove(id)
-      index.insert(id)
+      indexFor(s.nd ?? 0).remove(id)
+      indexFor(s.nd ?? 0).insert(id)
       tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
     } else {
       setStrokeGeometry(s, geom)
@@ -14160,7 +14198,7 @@ function addStroke(
     loupe: false,
   }
   strokes.push(rec)
-  index.insert(rec.id)
+  indexFor(rec.nd ?? 0).insert(rec.id)
   if (!erase) stack.noteInk(layerId, 1)
   if (locked) lockedStrokes.push(rec)
   return rec
@@ -15994,6 +16032,14 @@ app.ticker.add(() => {
       }
       persist.markDirty(s.id) // l'origine flottante change le repère persisté
     }
+    // ⚠️ LA RACINE SEULEMENT, et ce n'est pas un oubli. Le rebasage d'origine
+    // flottante translate le monde de la RACINE ; les coordonnées d'un autre
+    // nœud ne sont pas dans cette unité, et leur appliquer `(dx, dy)` les
+    // déplacerait de 2³² fois le bon vecteur. Ce qui doit bouger pour un nœud,
+    // c'est l'origine `(ox, oy)` de son entrée dans la table — c'est le
+    // « rebasage PAR NŒUD » que `camera.rebaseIfNeeded` nomme en se refusant
+    // hors racine, et c'est une tranche, pas une ligne. Boucler ici sur tous
+    // les index aurait l'air juste et serait faux.
     index.shift(shift.dx, shift.dy)
     // les chunks aussi : entrées décalées (sommets valides, relatifs à
     // l'origine du chunk) — sans ça, tout le dessin chunké saute à côté
@@ -16722,7 +16768,7 @@ function rejeuMonter(s: StrokeRec): void {
   const opts = tessOptionsFor(s)
   const geo = tessellateStroke(s.points, opts)
   if (geo.indexCount === 0) return
-  stack.fieldFor(s.layerId).add(s, geo, opts.detail ?? 1, false)
+  stack.fieldFor(s.layerId, s.nd ?? 0).add(s, geo, opts.detail ?? 1, false)
 }
 
 rejeu = installRejeu({
@@ -16904,7 +16950,11 @@ function viderDocument(): number[] {
   strokes.length = 0
   mounted = []
   mountQueue.length = 0
-  index.clear()
+  // Remise à neuf du document : TOUS les index partent, et la table des nœuds
+  // avec — un index de nœud survivant rangerait les traits du fichier importé
+  // dans le repère de l'ancien document.
+  for (const ix of tousLesIndex()) ix.clear()
+  indexParNoeud.clear()
   tiles.clear()
   nextOrder = 0
   // Le mémo de cadrage parle d'un document qui n'existe plus.
@@ -17479,7 +17529,12 @@ function peindreCouleurs(
     s.color = hex
     if (s.selTint !== null) s.selTint = selectionTint(hex)
     if (s.mesh) appliquerEncreMesh(s.mesh, s.selTint ?? hex, s.brush.grain ?? 0)
-    if (s.layerId === layerId) {
+    // Le lot est celui d'un (CALQUE, NŒUD) : `recolorBatch` écrit dans UN champ,
+    // et deux nœuds n'en partagent pas. Un trait d'un autre nœud tombe donc dans
+    // l'échappatoire unitaire ci-dessous, qui, elle, sait où l'envoyer. À la
+    // racine — c'est-à-dire partout aujourd'hui — le test est vrai et le lot est
+    // exactement celui d'avant.
+    if (s.layerId === layerId && (s.nd ?? 0) === 0) {
       recolorIds[k] = s.id
       recolorPk[k] = s.selTint === null ? packRgb(rgb[i]!, s.alpha) : packColor(s.selTint, s.alpha)
       k++
@@ -17487,7 +17542,7 @@ function peindreCouleurs(
       // Échappatoire : un trait qui a changé de calque depuis l'ajustement
       // (annulation tardive, après une fusion). Un appel unitaire plutôt qu'un
       // second lot — le cas est rare et le chemin doit rester juste, pas rapide.
-      stack.fieldFor(s.layerId).recolor(s.id, s.selTint ?? hex, s.alpha)
+      stack.fieldFor(s.layerId, s.nd ?? 0).recolor(s.id, s.selTint ?? hex, s.alpha)
     }
     if (engage) {
       if (s.wx0 < x0) x0 = s.wx0
@@ -17497,7 +17552,7 @@ function peindreCouleurs(
       persist.markDirtyQuiet(s.id)
     }
   }
-  if (useChunks && k > 0) stack.fieldFor(layerId).recolorBatch(recolorIds, recolorPk, k)
+  if (useChunks && k > 0) stack.fieldFor(layerId, 0).recolorBatch(recolorIds, recolorPk, k)
   if (!engage) return
   // Une SEULE invalidation, sur l'union : `tiles.invalidate` parcourt toutes les
   // tuiles ET abandonne le job de cuisson à chaque appel — par trait, ce serait

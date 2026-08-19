@@ -309,6 +309,16 @@ export type RejeuMemo = Array<{
    * déplacement : une bande laissée là creuserait un trou anachronique dès la
    * première image de la vidéo. */
   dragEraseVisible: boolean
+  /**
+   * Visibilité des champs des AUTRES NŒUDS (zoom ∞, T2a), mémorisée nœud par
+   * nœud. Ils s'éteignent pendant un rejeu pour la raison EXACTE des meshes :
+   * ce sont des traits que la vidéo n'a pas encore posés, et les laisser
+   * allumés les ferait apparaître dès l'image 1.
+   *
+   * Vide en T2a (aucun trait ne naît hors racine) — écrit maintenant parce
+   * qu'une branche qu'on ajoute quand l'état arrive est une branche qu'on
+   * oublie (classe n°49). */
+  noeudsVisibles: Array<[number, boolean]>
 }>
 
 interface LayerScene {
@@ -316,7 +326,23 @@ interface LayerScene {
   /** [(gommes en déplacement), chunks.layer, meshes, (liveMesh si actif)] —
    * rendu direct ou en RT. */
   root: Container
+  /** LE CHAMP DE LA RACINE (nœud 0) — celui qui existait avant la phase 2, et
+   * dont l'identité comme le conteneur ne bougent pas d'un iota. */
   chunks: ChunkField
+  /**
+   * LES CHAMPS DES AUTRES NŒUDS (zoom ∞, phase 2, T2a) — un champ de chunks par
+   * (calque, nœud), exactement le motif de `fieldFor(layerId)` prolongé d'un
+   * cran. **VIDE en T2a**, et ce n'est pas un oubli : aucun trait ne naît hors
+   * racine tant que T2b+T3 ne sont pas là ensemble.
+   *
+   * Il existe quand même dès maintenant pour une raison précise : chaque boucle
+   * qui parcourt les champs (`layout`, `shift`, `maintain`, `destroy`, l'échange
+   * du rejeu) doit le parcourir AUSSI. Les écrire toutes pendant que la map est
+   * vide, c'est la seule façon de garantir qu'aucune ne sera oubliée le jour où
+   * elle ne le sera plus — la classe n°49 prise à l'envers : on liste les
+   * branches AVANT que l'état n'existe.
+   */
+  chunksParNoeud: Map<number, ChunkField>
   /** Meshes individuels (verrouillés + legacy), zIndex = `order` (moteur-ordre :
    * l'empilement est DÉCOUPLÉ de l'id — un morceau découpé a un id neuf). */
   meshes: Container
@@ -588,7 +614,7 @@ export class LayerStack {
     this.applyVisibility()
     // Ressources GPU du calque : chunks détruits explicitement (geometry +
     // buffers — mesh.destroy() seul ne suffit pas, méta-piège n°6).
-    scene.chunks.destroy()
+    for (const f of this.champs(scene)) f.destroy()
     scene.root.destroy({ children: true })
     this.syncMode()
     this.onChange?.()
@@ -1142,7 +1168,7 @@ export class LayerStack {
     this.soloId = null
     this.secondary.clear()
     for (const sc of this.scenes) {
-      sc.chunks.destroy()
+      for (const f of this.champs(sc)) f.destroy()
       sc.root.destroy({ children: true })
     }
     this.scenes = []
@@ -1195,8 +1221,42 @@ export class LayerStack {
 
   // ---------------------------------------------------------------- moteur
 
-  fieldFor(layerId: number): ChunkField {
-    return (this.byId.get(layerId) ?? this.scenes[0]!).chunks
+  /**
+   * LE CHAMP DE CHUNKS D'UN (CALQUE, NŒUD).
+   *
+   * `nd = 0` rend **exactement l'expression d'avant la phase 2** — le même
+   * objet, le même conteneur, aucune allocation, aucune recherche de map. C'est
+   * ce qui rend le câblage de T2a neutre au bit : tant que tout le document est
+   * à la racine, ce chemin est le seul emprunté.
+   *
+   * Pour un autre nœud, le champ est créé À LA DEMANDE et son conteneur inséré
+   * JUSTE APRÈS celui de la racine dans le même calque.
+   *
+   * ⚠️ CETTE POSITION EST UN EMPLACEMENT, PAS UNE DÉCISION D'ORDRE. L'ordre
+   * inter-nœuds — quelle encre passe devant quelle autre quand deux nœuds
+   * rendent ensemble — est le sujet de T2b, et **aucune encre ne l'exerce
+   * aujourd'hui** (la map reste vide). Le jour où T2b la remplira, cette ligne
+   * est le premier endroit à regarder : l'empilement du projet est piloté par
+   * `order` DANS un champ, et rien ne le pilote encore ENTRE deux champs.
+   */
+  fieldFor(layerId: number, nd = 0): ChunkField {
+    const sc = this.byId.get(layerId) ?? this.scenes[0]!
+    if (nd === 0) return sc.chunks
+    let f = sc.chunksParNoeud.get(nd)
+    if (f === undefined) {
+      f = new ChunkField(this.strokes, this.tessellate)
+      sc.root.addChildAt(f.layer, sc.root.getChildIndex(sc.chunks.layer) + 1)
+      sc.chunksParNoeud.set(nd, f)
+    }
+    return f
+  }
+
+  /** Tous les champs d'une scène — racine d'abord, puis les nœuds. UNE seule
+   * écriture de ce parcours, pour que les cinq boucles qui en ont besoin ne
+   * puissent pas diverger (n°66). */
+  private champs(sc: LayerScene): ChunkField[] {
+    if (sc.chunksParNoeud.size === 0) return [sc.chunks]
+    return [sc.chunks, ...sc.chunksParNoeud.values()]
   }
 
   meshHostFor(layerId: number): Container {
@@ -1266,6 +1326,7 @@ export class LayerStack {
       champ: sc.chunks,
       meshesVisible: sc.meshes.visible,
       dragEraseVisible: sc.dragErase?.visible ?? true,
+      noeudsVisibles: [...sc.chunksParNoeud].map(([nd, f]) => [nd, f.layer.visible] as [number, boolean]),
     }))
     for (const e of memo) {
       const neuf = new ChunkField(this.strokes, this.tessellate)
@@ -1275,6 +1336,7 @@ export class LayerStack {
       e.sc.chunks = neuf
       e.sc.meshes.visible = false
       if (e.sc.dragErase) e.sc.dragErase.visible = false
+      for (const f of e.sc.chunksParNoeud.values()) f.layer.visible = false
     }
     return memo
   }
@@ -1295,6 +1357,13 @@ export class LayerStack {
       // depuis la fenêtre de rejeu) : on ne restaure que ce qu'on a éteint, et
       // la valeur mémorisée d'un conteneur alors inexistant est `true`.
       if (e.sc.dragErase) e.sc.dragErase.visible = e.dragEraseVisible
+      // Même doctrine pour les champs de nœud : on ne rallume QUE ceux qu'on a
+      // éteints. Un champ né pendant le rejeu n'a jamais été caché — le
+      // rallumer d'office écraserait une visibilité qu'on n'a pas choisie.
+      for (const [nd, vis] of e.noeudsVisibles) {
+        const f = e.sc.chunksParNoeud.get(nd)
+        if (f !== undefined) f.layer.visible = vis
+      }
     }
   }
 
@@ -1317,13 +1386,13 @@ export class LayerStack {
 
   /** Origine flottante déplacée : décale tous les champs de chunks. */
   shift(dx: number, dy: number): void {
-    for (const sc of this.scenes) sc.chunks.shift(dx, dy)
+    for (const sc of this.scenes) for (const f of this.champs(sc)) f.shift(dx, dy)
   }
 
   /** Un transform par chunk et par frame, tous calques. */
   layout(camera: Camera): number {
     let visible = 0
-    for (const sc of this.scenes) visible += sc.chunks.layout(camera)
+    for (const sc of this.scenes) for (const f of this.champs(sc)) visible += f.layout(camera)
     return visible
   }
 
@@ -1337,7 +1406,15 @@ export class LayerStack {
     for (let k = 0; k < n; k++) {
       const remaining = deadline - performance.now()
       if (remaining <= 0.1) return
-      this.scenes[(this.maintainCursor + k) % n]!.chunks.maintain(camera, true, remaining)
+      // Le budget se partage entre les champs de la scène, nœuds compris : un
+      // champ de nœud qui recuirait hors budget mangerait la frame d'un geste.
+      const sc = this.scenes[(this.maintainCursor + k) % n]!
+      const fs = this.champs(sc)
+      for (const f of fs) {
+        const part = deadline - performance.now()
+        if (part <= 0.1) return
+        f.maintain(camera, true, part / fs.length)
+      }
     }
   }
 
@@ -1345,7 +1422,7 @@ export class LayerStack {
    * calques (les meshes verrouillés restent visibles, comme avant). */
   setFarHidden(hidden: boolean): void {
     this.farMode = hidden
-    for (const sc of this.scenes) sc.chunks.layer.visible = !hidden
+    for (const sc of this.scenes) for (const f of this.champs(sc)) f.layer.visible = !hidden
   }
 
   /**
@@ -2125,7 +2202,7 @@ export class LayerStack {
     meshes.sortableChildren = true
     root.addChild(chunks.layer, meshes)
     root.visible = rec.visible
-    return { rec, root, chunks, meshes, dragErase: null }
+    return { rec, root, chunks, chunksParNoeud: new Map(), meshes, dragErase: null }
   }
 
   /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les
