@@ -29,6 +29,7 @@
     "banc:zoom-profond": "node bancs/banc-zoom-profond.mjs",
     "banc:clamp-zoom": "node bancs/banc-clamp-zoom.mjs",
     "banc:verrou-gomme": "node bancs/banc-verrou-gomme.mjs",
+    "banc:lame-droite": "node bancs/banc-lame-droite.mjs",
     "banc:paume": "node bancs/banc-paume.mjs",
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs"

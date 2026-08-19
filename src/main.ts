@@ -5646,19 +5646,78 @@ function grilleAretes(
     const ay = poly[j * 2 + 1]!
     const bx = poly[i * 2]!
     const by = poly[i * 2 + 1]!
-    // BBOX de l'arête, marquée PLEINE plutôt que rastérisée au trait :
-    // sur-marquer ne peut produire qu'un faux POSITIF (un trait qui paie la
-    // passe pour rien), jamais un faux négatif — le seul sens d'erreur
-    // admissible ici. Sur un lasso à main levée une arête fait quelques
-    // pixels et tient dans une ou deux cellules ; sur un lasso polygonal ses
-    // longues arêtes obliques marquent leur rectangle, ce qui reste SÛR.
-    const gx0 = cellule(Math.min(ax, bx), bx0, nx)
-    const gx1 = cellule(Math.max(ax, bx), bx0, nx)
-    const gy0 = cellule(Math.min(ay, by), by0, ny)
-    const gy1 = cellule(Math.max(ay, by), by0, ny)
-    for (let gy = gy0; gy <= gy1; gy++) {
-      const base = (gy + 1) * pas
-      for (let gx = gx0; gx <= gx1; gx++) somme[base + gx + 1] = 1
+    /**
+     * L'ARÊTE EST SUIVIE CELLULE PAR CELLULE (supercover DDA), et non plus
+     * marquée par sa BBOX PLEINE.
+     *
+     * La bbox était SÛRE — sur-marquer ne produit qu'un faux positif, jamais un
+     * faux négatif — mais elle rendait le garde AVEUGLE sur le cas le plus
+     * simple qui soit : **une lame droite a DEUX sommets et UNE arête**, dont la
+     * bbox est tout le rectangle du geste. La grille marquait alors la totalité
+     * de sa surface et ne filtrait plus rien, c'est-à-dire qu'elle coûtait sa
+     * construction pour ne rien retirer. Une diagonale de lasso polygonal avait
+     * le même défaut, en plus discret.
+     *
+     * Le DDA marque exactement les cellules que le segment TRAVERSE (Amanatides
+     * & Woo, variante supercover : on avance sur la frontière la plus proche et
+     * on marque à chaque pas). Le résultat est un SOUS-ENSEMBLE strict de la
+     * bbox : le sens d'erreur reste le même, il y en a simplement beaucoup
+     * moins.
+     *
+     * ⚠️ FILET : si la marche n'atteint pas la cellule d'arrivée dans son budget
+     * de pas — ce qui ne peut venir que d'un cas numérique dégénéré —, on
+     * retombe sur la BBOX PLEINE. Perdre un croisement rendrait la lame
+     * silencieusement partielle ; en marquer trop ne coûte que du temps. Un
+     * filet qui choisit toujours le même sens d'erreur.
+     */
+    const marquerBbox = (): void => {
+      const qx0 = cellule(Math.min(ax, bx), bx0, nx)
+      const qx1 = cellule(Math.max(ax, bx), bx0, nx)
+      const qy0 = cellule(Math.min(ay, by), by0, ny)
+      const qy1 = cellule(Math.max(ay, by), by0, ny)
+      for (let gy = qy0; gy <= qy1; gy++) {
+        const base = (gy + 1) * pas
+        for (let gx = qx0; gx <= qx1; gx++) somme[base + gx + 1] = 1
+      }
+    }
+    let cx = cellule(ax, bx0, nx)
+    let cy = cellule(ay, by0, ny)
+    const fx = cellule(bx, bx0, nx)
+    const fy = cellule(by, by0, ny)
+    somme[(cy + 1) * pas + cx + 1] = 1
+    if (cx !== fx || cy !== fy) {
+      const dx = bx - ax
+      const dy = by - ay
+      const sx = dx > 0 ? 1 : -1
+      const sy = dy > 0 ? 1 : -1
+      // `t` est le paramètre le long du segment (0 au départ, 1 à l'arrivée).
+      // `tDelta` = ce que coûte la traversée d'une cellule entière ; `tMax` = ce
+      // qu'il reste jusqu'à la prochaine frontière. `Infinity` quand l'arête est
+      // parfaitement horizontale ou verticale : cet axe ne franchit jamais rien.
+      const tDeltaX = dx === 0 ? Infinity : Math.abs(maille / dx)
+      const tDeltaY = dy === 0 ? Infinity : Math.abs(maille / dy)
+      // La frontière visée dépend du SENS : le bord droit de la cellule quand on
+      // va vers la droite, le bord gauche sinon.
+      const bordX = bx0 + (cx + (sx > 0 ? 1 : 0)) * maille
+      const bordY = by0 + (cy + (sy > 0 ? 1 : 0)) * maille
+      // `max(0, …)` : la cellule de départ est ÉCRÊTÉE aux bornes de la grille,
+      // donc un point pile sur le bord peut rendre une distance négative — ce
+      // serait un premier pas dans le mauvais sens.
+      let tMaxX = dx === 0 ? Infinity : Math.max(0, (bordX - ax) / dx)
+      let tMaxY = dy === 0 ? Infinity : Math.max(0, (bordY - ay) / dy)
+      let pasRestants = nx + ny + 4
+      while ((cx !== fx || cy !== fy) && pasRestants-- > 0) {
+        if (tMaxX < tMaxY) {
+          cx += sx
+          tMaxX += tDeltaX
+        } else {
+          cy += sy
+          tMaxY += tDeltaY
+        }
+        if (cx < 0 || cx >= nx || cy < 0 || cy >= ny) break
+        somme[(cy + 1) * pas + cx + 1] = 1
+      }
+      if (cx !== fx || cy !== fy) marquerBbox()
     }
   }
   for (let gy = 1; gy <= ny; gy++) {
