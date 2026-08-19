@@ -35,6 +35,8 @@ import { appliquerH, facteurLocal, jacobienneEn, quadHomographie, type Homograph
 import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
+  bandeSelfTest,
+  contourDeBande,
   largeurHorsEmbouts,
   planFaisable,
   pointInPoly,
@@ -5095,6 +5097,388 @@ function porteeGomme(): number[] | null {
  * boucle — `eraseAt` passe ici depuis `pointermove`, ce n'est pas un chemin où
  * l'on paie pour rien.
  */
+/**
+ * BUDGET DE MATÉRIALISATION D'UN COUP DE GOMME (T7) — combien de traits un seul
+ * relâché a le droit de DÉCOUPER.
+ *
+ * Ce n'est pas un réglage de confort : c'est la borne qui garde le relâché de la
+ * gomme dans le même ordre de grandeur que celui du lasso, dont `PREVIEW_MAX`
+ * borne déjà les parents à 64. La gomme mord en général moins de traits qu'un
+ * lasso n'en enferme (sa bande est étroite), mais une rature de graffeur sur une
+ * planche dense peut en toucher beaucoup — et le relâché est le seul moment où
+ * l'utilisateur attend.
+ *
+ * AU-DELÀ, LE GESTE NE RATE PAS : on retombe sur le chemin d'aujourd'hui, la
+ * BANDE DE PROFONDEUR. Les deux sont visuellement équivalents (c'est la
+ * propriété qui rend cette tranche tenable), donc le repli ne se voit pas — il
+ * se DIT, parce qu'un document qui garde des bandes n'a pas les mêmes propriétés
+ * qu'un document découpé (une bande mord ce qui passe dessous plus tard).
+ */
+const GOMME_BUDGET_TRAITS = 64
+
+/**
+ * BILAN DU DERNIER COUP DE GOMME (T7) — la sonde sans laquelle « la gomme a-t-elle
+ * découpé ? » n'a pas de réponse.
+ *
+ * Une gomme destructive et une bande de profondeur sont VISUELLEMENT
+ * ÉQUIVALENTES : c'est la propriété qui rend cette tranche tenable, et c'est
+ * aussi ce qui rend son succès INVISIBLE. Un banc qui regarderait l'écran ne
+ * saurait pas dire lequel des deux mécanismes a tourné — exactement le piège de
+ * `f9b7305`, où un garde a passé une tranche entière mort sans que rien ne
+ * puisse l'interroger.
+ *
+ * `refus` porte la CAUSE quand la bande est conservée, jamais un simple booléen :
+ * les causes ne demandent pas la même action de qui les lit. Elles sont **SEPT**,
+ * et cette liste est tenue à jour parce qu'un compte faux y a déjà survécu à sa
+ * correction (elle était écrite « trois » quand le code en portait six) :
+ *
+ * | cause | ce qu'elle dit |
+ * |---|---|
+ * | `legacy` | pas de champ de profondeur : rien à matérialiser |
+ * | `symétrie` | un guide est actif — la bande sait creuser le miroir, pas la découpe |
+ * | `épaisseur verrouillée` | la largeur vue n'est pas celle de la géométrie |
+ * | `translucide` | trancher y ferait des embouts ronds (mur n°4) |
+ * | `budget (N > 64)` | trop de traits pour un seul relâché |
+ * | `trop de tronçons (N > 128)` | un trait en peigne sous une gomme droite |
+ * | `bande dégénérée` | garde d'entrée : contour à moins de 3 sommets |
+ *
+ * Les cinq premières sont exercées par `banc:gomme-destructive` ; la sixième
+ * l'est aussi depuis que la garde a montré comment l'atteindre. La septième est
+ * une garde d'entrée que je ne sais pas déclencher, et elle le dit.
+ */
+let gommeBilan: {
+  materialisee: boolean
+  refus: string | null
+  traits: number
+  coupes: number
+  avales: number
+  /** Candidats par bbox, et ceux que la bande MORD vraiment. L'écart entre les
+   * deux est ce que la géométrie a écarté — sans lui, « 0 coupe » ne dit pas si
+   * la gomme a raté sa cible ou si le garde a refusé. */
+  candidats: number
+  mordus: number
+  /** LE COÛT RÉEL du relâché, en ms — plan ET application, rien d'autre. C'est
+   * le seul chiffre de coût de cette tranche : le temps mesuré depuis un banc
+   * contient ses propres attentes de frames et ne dit rien du moteur. Jumeau de
+   * `coutLasso.ms`. */
+  ms: number
+} = {
+  materialisee: false,
+  refus: null,
+  traits: 0,
+  coupes: 0,
+  avales: 0,
+  candidats: 0,
+  mordus: 0,
+  ms: 0,
+}
+
+/**
+ * CE QU'UN COUP DE GOMME VA FAIRE — calculé AVANT de toucher au document.
+ *
+ * Trois temps, et l'ORDRE est le mécanisme (même doctrine qu'`appliquerBooleen`) :
+ * on CALCULE tout d'abord, on décide ENSUITE si la matérialisation est complète,
+ * on APPLIQUE enfin. Décider en cours de boucle laisserait un document à moitié
+ * découpé et à moitié couvert d'une bande, c'est-à-dire un état que personne n'a
+ * demandé et que l'undo ne saurait pas défaire d'un pas.
+ */
+interface PlanGomme {
+  /** Candidats rendus par l'index (bbox) — AVANT tout test géométrique. */
+  candidats: number
+  /** Ceux que la bande MORD vraiment. Sans ce compteur, « la gomme n'a rien
+   * coupé » ne distingue pas « aucun trait sous la bande » de « la géométrie a
+   * refusé » — deux causes qui demandent deux actions différentes de qui les
+   * lit (leçon n°64). */
+  mordus: number
+  /** Les découpes à appliquer : le parent, et les morceaux qui SURVIVENT. */
+  coupes: Array<{ s: StrokeRec; pieces: SplitPiece[] }>
+  /** Les traits que la bande recouvre ENTIÈREMENT — ils disparaissent. */
+  avales: StrokeRec[]
+  /**
+   * POURQUOI la matérialisation est refusée, quand elle l'est — et `null` quand
+   * elle passe. Un refus qui ne dit pas sa cause est un refus qu'on ne peut pas
+   * corriger (leçon n°64), et il y en a plusieurs ici qui n'ont rien à voir.
+   */
+  refus: string | null
+}
+
+/**
+ * LA GOMME DEVIENT DESTRUCTIVE (T7) — le plan d'un coup de gomme.
+ *
+ * ⛔ **JAMAIS APPELÉE PENDANT LE GESTE.** Un dab de gomme est O(1) aujourd'hui
+ * (une bande qui écrit sa profondeur) ; en destructif il devient
+ * O(traits × points). C'est la raison d'être de la gomme par depth, et le
+ * dossier l'écrit en encadré. Cette fonction ne tourne qu'au RELÂCHÉ.
+ *
+ * ═══ LA GÉOMÉTRIE, ET POURQUOI ELLE EST CELLE DU LASSO ═══
+ *
+ * La bande est rendue en POLYGONE (`contourDeBande`), puis tout le reste est le
+ * chemin de la coupe transverse, à l'identique : `sectionsTransverses`,
+ * `rubansDepuisSections`, les plans de coupe sous `planFaisable`, le garde. Une
+ * seule géométrie de coupe dans le moteur — l'alternative (une seconde
+ * implémentation « région bande ») était le mode d'erreur n°66/94, celui des
+ * jumeaux qui divergent au premier réglage.
+ *
+ * ═══ CE QUE LE PLAN REFUSE, ET POURQUOI CHAQUE REFUS EST NOMMÉ ═══
+ *
+ * - **`?legacy=1`** : pas de champ, donc pas de depth, donc la gomme y est déjà
+ *   inerte. Rien à matérialiser, et surtout rien à casser ;
+ * - **la SYMÉTRIE** : un guide actif fait creuser les deux côtés, et seule la
+ *   bande sait le faire (elle émet ses répliques et leurs sœurs) ;
+ * - **un trait à ÉPAISSEUR VERROUILLÉE dans la morsure** : son rayon est mis à
+ *   l'échelle AU RENDU, donc la largeur qu'on voit n'est pas celle que porte sa
+ *   géométrie locale — la couper d'après la mauvaise largeur serait faux sans
+ *   que rien ne le dise. C'est le MÊME refus que celui du lasso
+ *   (`transverse = !s.thicknessLocked`), et pour la même raison d'unités ;
+ * - **l'encre TRANSLUCIDE** : trancher sa géométrie y crée une couture (mur
+ *   n°4) — la lame la refuse déjà pour la même raison, et la mesure montre des
+ *   embouts ronds là où la bande laissait des bords droits ;
+ * - **le BUDGET** dépassé.
+ *
+ * Dans TOUS ces cas on garde la BANDE, c'est-à-dire le comportement d'avant
+ * cette tranche. La liste complète des sept causes, et laquelle est exercée par
+ * quel cas de banc, est au doc-comment de `gommeBilan` — un seul endroit la
+ * tient, parce qu'un compte écrit à deux endroits y a déjà divergé.
+ *
+ * ═══ ⚠️ LES BANDES ANCIENNES RESTENT VIVANTES — décision, pas oubli ═══
+ *
+ * Un document enregistré AVANT cette tranche contient des bandes de gomme
+ * persistées. Elles ne sont **pas** matérialisées : ni ici (on n'est appelé
+ * qu'au relâché d'un geste), ni au chargement. **Muter un document à
+ * l'ouverture** — sans geste de l'utilisateur, donc sans pas d'undo naturel, et
+ * avec l'autosave derrière — est la classe de risque qu'on ne prend pas.
+ *
+ * Conséquence, et elle est VISIBLE : dans un document ancien, les zones gommées
+ * restent PIÉGÉES (une bande vivante mord tout trait plus ancien qui passe
+ * dessous, où qu'il aille) ; dans un document neuf, elles sont VIDES. **Les deux
+ * mondes coexistent, et la frontière est le moment du geste, pas celui du
+ * document.** Le banc le mesure (`banc:gomme-destructive`, cas « une bande
+ * ANCIENNE mord encore ») plutôt que de le supposer, et c'est une question
+ * nommée au dossier de gate : une action explicite « assainir les gommes
+ * anciennes » serait le geste juste, et c'est un arbitrage de Reda sur SES
+ * documents. Ce n'est pas un chemin de repli inventé pour l'occasion
+ * (leçon n°58) : c'est le chemin de production d'aujourd'hui, exercé par tout
+ * document en `?legacy=1` et par tout trait verrouillé en épaisseur.
+ */
+function planifierGomme(bandePts: Float32Array, bandeBrush: BrushOptions, ox: number, oy: number, dz: number, portee: number[] | null, calque: number): PlanGomme {
+  const plan: PlanGomme = { candidats: 0, mordus: 0, coupes: [], avales: [], refus: null }
+  if (!useChunks) {
+    plan.refus = 'legacy'
+    return plan
+  }
+  /**
+   * ⚠️ LA SYMÉTRIE — le refus qui manquait, et il manquait EN SILENCE.
+   *
+   * Sous un guide de symétrie, un coup de gomme creuse les DEUX côtés : l'aperçu
+   * le montre pendant le geste (`majRepliquesVives` s'applique aussi à
+   * `liveEraseMesh`), et le chemin de bande le matérialise
+   * (`emettreRepliques`, qui pousse en plus les bandes SŒURS de chaque
+   * réplique). La découpe, elle, ne plane que la bande PRIMAIRE : aucune
+   * isométrie n'entre dans `planifierGomme`.
+   *
+   * Sans ce refus, le chemin de succès sortait AVANT la ligne qui émet les
+   * répliques — **l'encre du côté miroir, montrée effacée par l'aperçu,
+   * réapparaissait au relâché**, sans refus, sans warn, `materialisee: true`.
+   * C'est exactement la classe que le refus `translucide` existe pour
+   * fermer — « un geste qui rate sous les yeux de l'utilisateur » — appliquée
+   * cette fois à la moitié du canevas. Trouvé par la garde d'intégrité au flux
+   * de contrôle, pas par une mesure : le chemin est univoque.
+   *
+   * ON REFUSE PLUTÔT QUE DE PLANIFIER LES ISOMÉTRIES, et c'est la voie courte
+   * ET sûre : la bande d'aujourd'hui gère déjà miroir + sœurs par calque, donc
+   * le refus rend la parité EXACTE avec le comportement d'avant la tranche.
+   * Planifier N contours isométriques sous le même budget est faisable ; ce
+   * serait une tranche, pas une ligne.
+   */
+  if (symetrieActive()) {
+    plan.refus = 'symétrie'
+    return plan
+  }
+  // La bande, bakée puis rendue en polygone — dans SON repère local.
+  const bandeBaked = bakeRadius(bandePts, bandeBrush)
+  const contour = contourDeBande(bandeBaked)
+  if (contour.length < 6) {
+    plan.refus = 'bande dégénérée'
+    return plan
+  }
+  // …puis porté en MONDE, une seule fois. C'est le repère commun : chaque trait
+  // candidat le ramènera ensuite dans le sien. Passer par l'ÉCRAN
+  // (`polyToStrokeLocal`) serait un détour ET une dépendance à la caméra, que
+  // rien n'oblige ici — la bande vient d'être posée, pas visée.
+  const monde = new Array<number>(contour.length)
+  for (let i = 0; i < contour.length; i += 2) {
+    monde[i] = ox + contour[i]! / dz
+    monde[i + 1] = oy + contour[i + 1]! / dz
+  }
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (let i = 0; i < monde.length; i += 2) {
+    x0 = Math.min(x0, monde[i]!)
+    x1 = Math.max(x1, monde[i]!)
+    y0 = Math.min(y0, monde[i + 1]!)
+    y1 = Math.max(y1, monde[i + 1]!)
+  }
+  const cibles: StrokeRec[] = []
+  index.query(x0, y0, x1, y1, 0, (id) => {
+    const s = strokes[id]!
+    // LA PORTÉE EST EXACTEMENT CELLE DE LA GOMME D'AUJOURD'HUI — arbitrage 2 du
+    // dossier, et il ne se discute pas ici : une gomme qui change de portée en
+    // changeant de mécanisme serait deux corrections dans un diff.
+    if (s.deleted || s.erase) return
+    if (portee === null ? s.layerId !== calque : !portee.includes(s.layerId)) return
+    if (estVerrouille(s)) return // verrou par trait (lame 2) ET verrou de calque
+    cibles.push(s)
+  })
+  plan.candidats = cibles.length
+  if (cibles.length > GOMME_BUDGET_TRAITS) {
+    plan.refus = `budget (${cibles.length} > ${GOMME_BUDGET_TRAITS})`
+    return plan
+  }
+  /**
+   * ⚠️ LES REFUS PAR TRAIT SE DÉCIDENT SUR LA MORSURE, PAS SUR LA BBOX.
+   *
+   * Ils se décidaient sur les candidats de l'index, c'est-à-dire sur des
+   * RECTANGLES : un surligneur simplement PROCHE du geste — bbox sécante,
+   * jamais touché — forçait la bande pour tout le geste. Conservateur, invisible
+   * à l'image, mais le taux de refus était plus haut que nécessaire sur une
+   * planche mixte opaque/translucide, et le doc-comment de cette fonction
+   * disait déjà « dans la morsure ». (Constat de la garde d'intégrité.)
+   *
+   * Le BUDGET, lui, reste sur les candidats et c'est délibéré : c'est une borne
+   * de COÛT, et elle doit tomber AVANT le travail géométrique qu'elle borne.
+   */
+  for (const s of cibles) {
+    // Le polygone dans le repère de CE trait — cf. `mondeVersStrokeLocal`, et
+    // la note qui dit pourquoi son jumeau du lasso ne peut pas y déléguer.
+    const local = mondeVersStrokeLocal(s, monde)
+    const baked = bakeRadius(s.points, s.brush)
+    const sections = sectionsTransverses(baked, local)
+    let mord = false
+    for (const sec of sections) {
+      if (sec.length > 0) {
+        mord = true
+        break
+      }
+    }
+    if (!mord) continue // la bbox le disait candidat, la géométrie dit non
+    plan.mordus++
+    if (s.thicknessLocked) {
+      plan.refus = 'épaisseur verrouillée'
+      return plan
+    }
+    /**
+     * ⚠️ L'ENCRE TRANSLUCIDE — le MUR n°4, et la lame le refuse déjà.
+     *
+     * Trancher la géométrie d'un trait translucide y crée une couture que trois
+     * variantes n'ont pas su refermer (`src/tessellate.ts:70`, « limite CONNUE,
+     * arbitrage de Reda en attente » depuis le 2026-07-27) : `netCut` est
+     * conditionné à `alpha >= 1`, donc les morceaux d'un surligneur gardent des
+     * embouts RONDS au lieu d'être coupés à plat.
+     *
+     * MESURÉ à la capture, sur un surligneur de 40 coupé par une gomme de 40 :
+     * le mécanisme de BANDE laisse une encoche à bords DROITS ; la découpe
+     * laisse un bout BOMBÉ d'un côté et CREUSÉ de l'autre. Ce n'est pas un
+     * assombrissement (le profil de luminance ne descend pas : min 46 avant,
+     * min 46 après) — **c'est un défaut de FORME**, la famille du constat n°21.
+     *
+     * On refuse donc le GESTE ENTIER, et pas seulement ce trait-là : épargner le
+     * surligneur individuellement le laisserait INTACT sous une gomme qui vient
+     * de passer dessus, c'est-à-dire un geste qui rate sous les yeux de
+     * l'utilisateur. Garder la bande efface tout — l'opaque comme le
+     * translucide — exactement comme avant cette tranche. Le jour où le mur n°4
+     * tombera, cette ligne tombera avec lui.
+     */
+    if (s.alpha < 1) {
+      plan.refus = 'translucide'
+      return plan
+    }
+    const rubans = rubansDepuisSections(
+      baked,
+      sections,
+      s.brush.capStart !== false,
+      s.brush.capEnd !== false,
+      s.brush.cutStartDir,
+      s.brush.cutEndDir,
+      local,
+    )
+    // ON GARDE CE QUI EST DEHORS. C'est l'inverse du lasso — là-bas le `inside`
+    // est ce qu'on prend, ici c'est ce qu'on efface — et c'est la seule ligne de
+    // toute la chaîne qui change de sens entre les deux outils.
+    const survivants = rubans.filter((r) => !r.inside)
+    if (rubans.length > TRONCONS_MAX) {
+      plan.refus = `trop de tronçons (${rubans.length} > ${TRONCONS_MAX})`
+      return plan
+    }
+    if (survivants.length === 0) {
+      // La bande recouvre TOUT le trait : il n'en reste rien.
+      plan.avales.push(s)
+      continue
+    }
+    plan.coupes.push({
+      s,
+      pieces: survivants.map((r) => ({
+        points: r.points,
+        capStart: r.capStart,
+        capEnd: r.capEnd,
+        dirStart: r.dirStart,
+        dirEnd: r.dirEnd,
+      })),
+    })
+  }
+  return plan
+}
+
+/**
+ * LE COUP DE GOMME S'APPLIQUE (T7) — et il tient en UN pas d'undo.
+ *
+ * ⌘Z rend TOUT (arbitrage 1 du dossier) : les morceaux redeviennent les parents
+ * entiers, les traits avalés reviennent. C'est possible parce que `splitStroke`
+ * est bit-réversible — c'est sa raison d'être — et parce qu'on pousse un SEUL
+ * `batch` : sans lui, ⌘Z défairait la rature trait par trait et laisserait le
+ * document dans un état que personne n'a dessiné, exactement comme pour les
+ * bandes sœurs et les répliques de symétrie.
+ *
+ * ⚠️ ET LA BANDE N'EST JAMAIS AJOUTÉE AU DOCUMENT sur ce chemin. Le dossier
+ * décrit « la bande reste, puis on la supprime » ; la bande n'existe pendant le
+ * geste que comme APERÇU (`liveEraseMesh`), pas comme trait. Ne pas la créer du
+ * tout est donc strictement équivalent au fait de la créer puis de la
+ * supprimer — avec une propriété de plus : il n'y a aucun instant où le
+ * document contient une bande que l'undo devrait savoir ne pas ressusciter.
+ */
+function appliquerGomme(plan: PlanGomme): number {
+  const ops: HistoryOp[] = []
+  const groups: Array<{ origId: number; pieceIds: number[] }> = []
+  for (const { s, pieces } of plan.coupes) {
+    const ids = splitStroke(s, pieces)
+    // AUCUN morceau retenu : `splitStroke` n'a alors PAS retiré le parent (sa
+    // dernière ligne y est conditionnée), le trait est intact, il n'y a rien à
+    // historiser. Même garde que les Ciseaux, et pour la même raison.
+    if (ids.length > 0) groups.push({ origId: s.id, pieceIds: ids })
+  }
+  if (groups.length > 0) ops.push({ type: 'split', groups })
+  if (plan.avales.length > 0) {
+    const ids = plan.avales.map((s) => s.id)
+    for (const id of ids) removeStroke(id)
+    ops.push({ type: 'erase', ids })
+  }
+  if (ops.length === 0) return 0
+  // LES CALQUES TOUCHÉS, chacun une fois : leur contenu vient de changer, donc
+  // leur vignette est périmée. `addStroke` le fait pour chaque morceau créé,
+  // mais un trait AVALÉ ne passe pas par lui — sans cette boucle, un calque
+  // entièrement gommé garderait sa vignette d'avant (et une vignette qui affirme
+  // un état qu'elle n'a plus est exactement ce que le protocole interdit).
+  const touches = new Set<number>()
+  for (const { s } of plan.coupes) touches.add(s.layerId)
+  for (const s of plan.avales) touches.add(s.layerId)
+  for (const id of touches) stack.touch(id)
+  history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+  persist.schedulePending()
+  camera.dirty = true
+  return groups.length + plan.avales.length
+}
+
 function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): boolean {
   const lx = (wx - s.originX) * s.drawZoom
   const ly = (wy - s.originY) * s.drawZoom
@@ -5589,6 +5973,46 @@ function polyRuleSelfTest(cases = 40): string {
 }
 
 /** Polygone de lasso (px ÉCRAN) → repère LOCAL d'un trait (px de dessin). */
+/**
+ * UN POLYGONE MONDE DANS LE REPÈRE D'UN TRAIT — le transport que la gomme (T7)
+ * emploie, et le seul qui n'ait pas besoin de la caméra.
+ *
+ * Le repère d'un trait est aligné sur le MONDE : c'est donc une translation et
+ * une échelle, sans rotation à conjuguer. Rien de ce transport ne dépend de la
+ * vue — la bande de gomme vient d'être POSÉE, pas visée.
+ */
+function mondeVersStrokeLocal(s: StrokeRec, monde: number[]): number[] {
+  const out = new Array<number>(monde.length)
+  for (let i = 0; i < monde.length; i += 2) {
+    out[i] = (monde[i]! - s.originX) * s.drawZoom
+    out[i + 1] = (monde[i + 1]! - s.originY) * s.drawZoom
+  }
+  return out
+}
+
+/**
+ * UN POLYGONE ÉCRAN DANS LE REPÈRE D'UN TRAIT — le transport du LASSO.
+ *
+ * ⚠️ IL NE DÉLÈGUE PAS À `mondeVersStrokeLocal`, ET C'EST DÉLIBÉRÉ. Le trajet
+ * complet est écran → monde → local, et le composer en deux appels serait la
+ * bonne façon de partager — mais pas ici, pour deux raisons mesurables :
+ *
+ * 1. **la bit-identité.** Cette fonction plie les deux étapes en une seule
+ *    expression (`(dx·c + dy·sn) · inv`) et le commentaire ci-dessous atteste
+ *    qu'à angle 0 elle rend `(poly[i] − osx) · inv` AU BIT. Passer par un monde
+ *    intermédiaire changerait l'ordre des opérations flottantes, donc le
+ *    dernier bit, donc la géométrie de toutes les coupes au lasso ;
+ * 2. **l'allocation.** Le lasso appelle ce transport PAR CANDIDAT À CHEVAL, au
+ *    relâché ; un tableau monde intermédiaire par candidat est exactement le
+ *    coût que la classification en écran a été écrite pour supprimer (~96 Mo
+ *    transitoires par geste, mesuré).
+ *
+ * **CE QUI CRIERAIT SI LES DEUX DIVERGEAIENT** : `__encre.transportTest()`, qui
+ * fait passer le MÊME polygone monde par les deux routes (l'une via
+ * `worldToScreen` puis ce transport-ci, l'autre directement) et compare. Les
+ * deux jumeaux ne partagent pas leur code ; ils partagent un TEST qui les
+ * oblige à rester d'accord.
+ */
 function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
   const osx = camera.worldToScreenX(s.originX, s.originY)
   const osy = camera.worldToScreenY(s.originX, s.originY)
@@ -13880,6 +14304,70 @@ function endStroke(): void {
       }
     }
     const [wx, wy] = camera.screenToWorld(fx, fy)
+    /**
+     * LA GOMME DEVIENT DESTRUCTIVE (T7) — ICI, au relâché, et NULLE PART
+     * AILLEURS.
+     *
+     * ⛔ Ce point du code est le seul de tout le moteur où la gomme découpe. Le
+     * `pointermove` n'y touche pas : un dab reste O(1), c'est la raison d'être
+     * de la gomme par profondeur et le dossier l'écrit en encadré.
+     *
+     * TROIS TEMPS, et l'ordre est le mécanisme : on PLANIFIE (aucune écriture au
+     * document), on décide si la matérialisation est complète, on APPLIQUE.
+     * Décider en cours de route laisserait un document à moitié découpé et à
+     * moitié couvert d'une bande — un état que personne n'a demandé et que
+     * l'undo ne saurait pas défaire d'un pas.
+     *
+     * REFUS ⇒ LE CHEMIN D'AUJOURD'HUI, à l'octet près : la bande est posée, les
+     * sœurs aussi, l'op d'historique est celle d'avant ce diff. Ce n'est pas un
+     * repli inventé pour l'occasion (leçon n°58) — c'est le chemin de production
+     * de `?legacy=1` et de tout trait à épaisseur verrouillée.
+     */
+    if (liveIsErase) {
+      const t0 = performance.now()
+      const plan = planifierGomme(pts, liveBrush, wx, wy, camera.zoom, eraseScope, stack.activeId)
+      if (plan.refus === null) {
+        const n = appliquerGomme(plan)
+        gommeBilan = {
+          materialisee: true,
+          refus: null,
+          traits: n,
+          coupes: plan.coupes.length,
+          avales: plan.avales.length,
+          candidats: plan.candidats,
+          mordus: plan.mordus,
+          ms: +(performance.now() - t0).toFixed(3),
+        }
+        // RIEN N'EST AJOUTÉ AU DOCUMENT — pas même quand la gomme n'a mordu
+        // personne. Une bande qui ne mord rien est une dette pure : elle
+        // mordrait le premier trait qu'on déposerait là plus tard, ce qui est
+        // EXACTEMENT le symptôme que cette tranche existe pour fermer.
+        livePoints = []
+        liveMesh.visible = false
+        liveEraseMesh.visible = false
+        cacherRepliquesVives()
+        liveIsErase = false
+        eraseScope = null
+        liveDirty = false
+        cumulPressionActif = false
+        // Les deux dernières lignes de cette fonction, littéralement — pas une
+        // fonction inventée pour l'occasion : sortir plus tôt sans elles
+        // laisserait QuickShape armé après un coup de gomme.
+        finQuickShape()
+        return
+      }
+      gommeBilan = {
+        materialisee: false,
+        refus: plan.refus,
+        traits: 0,
+        coupes: 0,
+        avales: 0,
+        candidats: plan.candidats,
+        mordus: plan.mordus,
+        ms: +(performance.now() - t0).toFixed(3),
+      }
+      console.warn(`[encre] gomme : bande CONSERVÉE (${plan.refus}) — elle mordra ce qui passera dessous`)
+    }
     const rec = addStroke(
       pts,
       wx,
@@ -19321,6 +19809,52 @@ window.addEventListener('keyup', (e) => {
    * `decoupeTransverseUtile`.
    */
   decoupeGardeTransverse: () => gardeAnneauTransverse.map((d) => ({ ...d })),
+  /** Auto-test du CONTOUR DE BANDE (T7) — l'écart du polygone à la vérité
+   * capsulaire, avec ses deux bornes annoncées. Voir `bandeSelfTest`. */
+  bandeTest: () => bandeSelfTest(),
+  /**
+   * LES DEUX TRANSPORTS DE POLYGONE SONT-ILS D'ACCORD ? (T7)
+   *
+   * `polyToStrokeLocal` (écran → local, le LASSO) et `mondeVersStrokeLocal`
+   * (monde → local, la GOMME) sont deux jumeaux qui ne partagent PAS leur code —
+   * pour deux raisons écrites au site, la bit-identité du lasso et son
+   * allocation par candidat. Ils partagent donc un TEST, et c'est celui-ci : le
+   * MÊME polygone monde passe par les deux routes et les résultats doivent
+   * coïncider. Sans lui, une divergence ferait couper la gomme et le lasso à des
+   * endroits différents, en silence — le mode d'erreur n°66/94.
+   *
+   * La tolérance n'est PAS zéro et c'est dit : les deux routes ne font pas les
+   * mêmes opérations flottantes dans le même ordre (c'est précisément pourquoi
+   * l'une ne délègue pas à l'autre). `1e-6` px de dessin est très en dessous de
+   * ce qu'un pixel peut montrer, et très au-dessus du bruit d'arrondi.
+   */
+  transportTest: () => {
+    const TOL = 1e-6
+    const v = strokes.filter((z) => !z.deleted)
+    const s = v.length === 0 ? null : v.reduce((a, b) => (b.points.length > a.points.length ? b : a))
+    if (s === null) return { ok: false, raison: 'aucun trait au document', pire: 0, points: 0 }
+    // Un polygone MONDE quelconque autour du trait — la grandeur qu'on transporte.
+    const monde: number[] = []
+    for (let k = 0; k < 16; k++) {
+      const a = (2 * Math.PI * k) / 16
+      monde.push(s.originX + 137 * Math.cos(a) + 11, s.originY + 89 * Math.sin(a) - 7)
+    }
+    // Route A : monde → local, directement.
+    const A = mondeVersStrokeLocal(s, monde)
+    // Route B : monde → ÉCRAN, puis le transport du lasso.
+    const ecran: number[] = []
+    for (let i = 0; i < monde.length; i += 2) {
+      ecran.push(camera.worldToScreenX(monde[i]!, monde[i + 1]!), camera.worldToScreenY(monde[i]!, monde[i + 1]!))
+    }
+    const B = polyToStrokeLocal(s, ecran)
+    let pire = 0
+    for (let i = 0; i < A.length; i++) pire = Math.max(pire, Math.abs(A[i]! - B[i]!))
+    return { ok: pire <= TOL, pire: +pire.toExponential(3), tol: TOL, points: A.length / 2, raison: null }
+  },
+  /** Le dernier coup de gomme : a-t-il DÉCOUPÉ, ou laissé une bande, et
+   * pourquoi ? Voir `gommeBilan` — une gomme destructive et une bande de
+   * profondeur rendent la même image, donc l'écran ne peut pas répondre. */
+  gomme: () => ({ ...gommeBilan }),
   /**
    * Bilan du DERNIER coup de lame (T20) : sommets de la ligne, traits tranchés,
    * morceaux produits, et les quatre familles d'épargnés (translucide, verrou,

@@ -303,6 +303,7 @@ adverse. Leurs gestes seront versés ici quand leur verdict tombera.
 |---|---|---|
 | **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous | 2ᵉ itération, en garde |
 | **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **avec la même limite d'angle que le lasso, § 5.1** | 2ᵉ itération, en garde |
+| **Découpe T7** — la gomme DESTRUCTIVE | « effacé donc effacé » : un coup de gomme DÉCOUPE les traits au lieu de poser une bande qui les masque. ⚠️ **Une question nommée t'attend, § 2.4** | en garde |
 | **Zoom phase 1, T2** — la loupe | la re-tessellation locale qui doit repousser le mur de fidélité (§ 5.2) | en cours d'écriture |
 
 ### ⚠️ La T4 a été retirée par sa propre mesure — à connaître avant de tester le lasso
@@ -379,6 +380,42 @@ REMPLIR la zone délimitée par tes traits ?* (arbitrage B de
 commande **ColorDrop, SwatchDrop, la Reference layer, Live Paint et Shape
 Builder** — cinq entrées de parité d'un coup. C'est le seul de toute la vague
 dont la réponse ouvre ou ferme un chantier entier.
+
+## § 2.4 — ⚠️ UNE QUESTION NEUVE, ET ELLE PORTE SUR TES DOCUMENTS
+
+*(2026-08-19 — tranche en garde, § 1.4)*
+
+**Ce qui change** : jusqu'ici, gommer posait une **bande invisible** qui MASQUE
+l'encre sans la retirer. C'est ce qui rendait une zone gommée **piégée** — la
+bande reste vivante et mange tout trait plus ancien qui passe dessous, où qu'il
+aille. C'est ton constat du 2026-08-02 (« le déplacement d'une sélection se
+place toujours sous la gomme »). Désormais, un coup de gomme **DÉCOUPE** : la
+zone devient VIDE.
+
+Mesuré, sur le même geste — déposer un trait sur une zone gommée :
+
+| | l'encre dans l'encoche, après le dépôt |
+|---|---|
+| **avant** | **+0 px** — la bande mord exactement l'encre qui arrive |
+| **après** | **+2 448 px** — la zone se remplit |
+
+⚠️ **MAIS ÇA NE VAUT QUE POUR LES GESTES FAITS À PARTIR DE MAINTENANT.**
+
+Tes documents existants contiennent des bandes déjà enregistrées. **Elles ne
+sont pas converties**, et c'est une décision, pas un oubli : convertir un
+document **à son ouverture** le modifierait sans geste de ta part, donc sans pas
+d'undo naturel, avec l'autosave derrière. On ne prend pas ce risque-là sur tes
+documents en fin de campagne.
+
+**Conséquence concrète** : dans un dessin ancien, les zones que tu avais gommées
+restent piégées ; celles que tu gommeras maintenant sont vides. **Les deux
+mondes coexistent, et la frontière est le moment du GESTE, pas celui du
+document.** C'est mesuré au banc, pas supposé.
+
+- [ ] **LA QUESTION** : veux-tu une action **explicite** — un bouton
+  « assainir les gommes anciennes », avec son pas d'undo et son budget — pour
+  convertir les bandes d'un vieux document quand TU le décides ? Ou préfères-tu
+  les laisser telles quelles ?
 
 ## § 2.3 — CE QUE LES CAMPAGNES ONT TRANCHÉ (ne le rejuge que si tu veux)
 
@@ -543,6 +580,11 @@ au scratchpad de session.* En résumé :
   c'est-à-dire au **dézoom** — et ce cas-là n'a pas su être fabriqué au banc. Le
   garde est aujourd'hui *interrogeable* (`__encre.decoupeGardeTransverse()`), ce
   qui est la seule chose qu'on puisse en garantir.
+- **Les bandes de gomme ANCIENNES restent vivantes** (§ 2.4) — mesuré : dans un
+  document qui en porte une, déposer un trait dessus rend **+0 px** dans
+  l'encoche, contre **+2 448 px** sur une zone gommée après la tranche. Les deux
+  mondes coexistent et la frontière est le geste ; c'est une question qui
+  t'attend, pas un défaut.
 - **Non mesuré : l'effet du retrait de la T4 en vue DENSE** (`?seed=8000`).
   Laisser passer des découpes que la T4 refusait peut fabriquer plus de morceaux
   qu'hier sur une planche chargée ; les deux bancs de coût tiennent leurs bornes

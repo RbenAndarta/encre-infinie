@@ -374,6 +374,209 @@ export function sectionsTransverses(baked: Float32Array, poly: number[]): Sectio
   return out
 }
 
+// ————————————————————— T7 : LA BANDE DE GOMME EN POLYGONE —————————————————————
+
+/**
+ * SEGMENTS D'UN DEMI-TOUR D'EMBOUT, pour le contour d'une bande.
+ *
+ * 12 — donc un demi-cercle en 12 cordes, soit 15° par corde. L'erreur de flèche
+ * d'une corde vaut `r · (1 − cos(θ/2))` = **0,85 % du rayon** : sur la plus
+ * grosse gomme du projet (rayon 200 px de dessin) c'est 1,7 px de dessin, et
+ * c'est le MÊME ordre que ce que le tessellateur s'autorise pour la silhouette
+ * rendue (`segmentsFor` vise < 0,75 px APPARENT, à un détail qui dépend du
+ * zoom). Ce n'est pas un réglage : c'est la valeur qui rend l'écart de contour
+ * inférieur à l'écart de rendu que le moteur accepte déjà par ailleurs — un
+ * contour plus fin que le rendu ne servirait à rien, un contour plus grossier se
+ * verrait.
+ */
+const EMBOUT_SEGMENTS = 12
+
+/**
+ * LE CONTOUR D'UNE BANDE — un tracé baké (x, y, RAYON) rendu en POLYGONE fermé.
+ *
+ * ═══ POURQUOI CETTE FONCTION EXISTE (T7) ═══
+ *
+ * Toute la machine de découpe transverse (T1→T5) prend un POLYGONE de coupe :
+ * `sectionsTransverses`, `rubansDepuisSections`, la condition de faisabilité, le
+ * garde. La gomme destructive doit couper selon une BANDE — un tracé épais. Deux
+ * routes s'offraient :
+ *
+ * 1. généraliser toute la chaîne sur une « région » abstraite (polygone OU
+ *    bande), avec trois primitives à réécrire pour la bande (`pointInPoly`,
+ *    `disqueTouchePoly`, `segPolyCrossings`) ;
+ * 2. rendre la bande SOUS FORME DE POLYGONE, et ne toucher à rien d'autre.
+ *
+ * **La 2 est choisie, et ce n'est pas de la paresse.** La route 1 duplique la
+ * décision de coupe en deux implémentations qui doivent rester d'accord pour
+ * toujours — c'est le mode d'erreur n°66/94 (les jumeaux qui divergent), celui
+ * qui a coûté 427 px d'encre à la lame trois heures plus tôt. La route 2 garde
+ * **une seule** géométrie de coupe, déjà mesurée, déjà gardée, déjà bornée.
+ *
+ * ═══ CE QUE LE CONTOUR EST, EXACTEMENT ═══
+ *
+ * Le bord gauche parcouru dans le sens du tracé, un demi-tour d'embout, le bord
+ * droit parcouru à l'envers, un demi-tour d'embout. Les normales viennent de
+ * `normaleEn` — LA MÊME que celle qui décide des sections, donc les deux
+ * lectures de « en travers de quoi ? » ne peuvent pas diverger.
+ *
+ * ⚠️ CE QU'IL N'EST PAS : l'union exacte des capsules. Sur un virage dont le
+ * rayon de courbure passe SOUS le rayon de la bande, le bord intérieur se
+ * REPLIE et le polygone s'auto-intersecte. C'est le risque n°1 du dossier,
+ * assumé et borné : sur un virage très serré, la gomme laisse un îlot d'encre
+ * au creux du virage au lieu de tout manger. **C'est un défaut de MOINS-manger,
+ * jamais de plus-manger** — et cette asymétrie-là est la seule qui soit
+ * acceptable pour un geste destructif.
+ *
+ * ═══ POURQUOI LE PLUS-MANGER EST IMPOSSIBLE — la démonstration, et elle ne
+ *     passe PAS par la parité ═══
+ *
+ * ⚠️ J'avais écrit ici que `pointInPoly` répondait « par la règle pair-impair ».
+ * **C'est faux, et la règle annoncée aurait été un BUG** : `pointInPoly` est un
+ * test de NOMBRE D'ENROULEMENT (`wn++/wn--` selon le sens de l'arête, verdict
+ * `wn !== 0`). En pair-impair, un geste de gomme qui CROISE SON PROPRE TRAJET —
+ * un X, un gribouillis, le geste le plus banal qui soit — double-couvrirait la
+ * zone du croisement, qui compterait alors DEHORS : la gomme y laisserait un
+ * losange d'encre intacte. L'enroulement, lui, y rend `wn = 2` → mangé. Le code
+ * avait raison, le commentaire décrivait un autre algorithme. (Constat de la
+ * garde adverse « géométrie », qui a aussi fourni la démonstration ci-dessous.)
+ *
+ * La sécurité de cette tranche tient donc sur trois faits, et elle vaut pour
+ * TOUTE géométrie — pas seulement pour les quatre que l'auto-test balaie :
+ *
+ * 1. **chaque sommet du polygone est dans le disque de son point générateur** :
+ *    `normaleEn` NORMALISE sa sortie, donc l'offset `p_i ± n_i · r_i` est à
+ *    distance EXACTEMENT `r_i` de `p_i` ; les points d'embout sont SUR le
+ *    cercle du bout ; et au rebroussement on reprend la normale précédente
+ *    (unitaire) — jamais un onglet de miter allongé, qui lui sortirait ;
+ * 2. **chaque corde entre deux sommets consécutifs reste dans la capsule des
+ *    deux disques** — un segment de l'enveloppe convexe de deux disques est
+ *    inclus dans leur capsule ;
+ * 3. **le polygone se contracte sur la ligne centrale sans sortir de la bande**
+ *    (bord gauche à l'aller, bord droit au retour, embouts vers leurs bouts).
+ *
+ * Tout point HORS de l'union des capsules a donc un enroulement NUL, et
+ * `pointInPoly` le dit dehors : **le plus-manger est impossible par
+ * construction**, replis, auto-croisements et rayons variables compris. Et le
+ * « repli compté dehors » du virage serré n'est pas une affaire de parité — la
+ * boucle du bord intérieur s'y enroule en sens INVERSE, donc s'annule (+1/−1).
+ * Quand un repli s'enroule dans le MÊME sens, il compte dedans, ce qui est alors
+ * géométriquement juste. C'est pourquoi le cas du virage serré ne montre que
+ * 7 désaccords et pas une zone entière.
+ */
+export function contourDeBande(baked: Float32Array): number[] {
+  const n = baked.length / 3
+  const out: number[] = []
+  if (n < 1) return out
+  const nr = new Float64Array(2)
+  // UN SEUL POINT : la bande est un disque. Un polygone à 2 × EMBOUT_SEGMENTS
+  // côtés le dit exactement, et le reste de la fonction n'a pas de sens ici.
+  if (n === 1) {
+    const cx = baked[0]!
+    const cy = baked[1]!
+    const r = baked[2]!
+    if (!(r > 0)) return out
+    const m = 2 * EMBOUT_SEGMENTS
+    for (let k = 0; k < m; k++) {
+      const a = (2 * Math.PI * k) / m
+      out.push(cx + r * Math.cos(a), cy + r * Math.sin(a))
+    }
+    return out
+  }
+  // Les normales, calculées UNE fois : elles servent au bord gauche puis au
+  // bord droit, et les recalculer serait deux lectures de la même géométrie.
+  const nx = new Float64Array(n)
+  const ny = new Float64Array(n)
+  for (let i = 0; i < n; i++) {
+    if (normaleEn(baked, i, n, nr)) {
+      nx[i] = nr[0]!
+      ny[i] = nr[1]!
+    } else {
+      // Rebroussement ou points confondus : `normaleEn` refuse, et il a raison
+      // — aucune direction transverse n'a de sens ici. On reprend la normale du
+      // point PRÉCÉDENT (celle du suivant n'est pas encore connue) plutôt que
+      // d'en inventer une : le contour y fait un embout local, ce qui est
+      // exactement ce qu'un rebroussement est.
+      nx[i] = i > 0 ? nx[i - 1]! : 0
+      ny[i] = i > 0 ? ny[i - 1]! : 1
+    }
+  }
+  const bord = (signe: number, deb: number, fin: number, pas: number): void => {
+    for (let i = deb; pas > 0 ? i <= fin : i >= fin; i += pas) {
+      const r = baked[i * 3 + 2]!
+      out.push(baked[i * 3]! + signe * nx[i]! * r, baked[i * 3 + 1]! + signe * ny[i]! * r)
+    }
+  }
+  /**
+   * LE DEMI-TOUR D'EMBOUT au point `i`, à partir de l'angle du bord d'où l'on
+   * arrive.
+   *
+   * ⚠️ LE SENS EST FIXÉ, PAS DÉDUIT — et c'est une correction payée par la
+   * mesure. J'avais d'abord calculé l'écart entre les deux angles de bord en le
+   * ramenant dans (−π, π] : sur une bande DROITE cet écart vaut EXACTEMENT ±π,
+   * la normalisation choisit alors le mauvais côté, et l'arc repart À L'INTÉRIEUR
+   * de la bande. L'auto-test l'a dit tout de suite — 702 désaccords sur 3 729
+   * sondes, dont 598 LOIN du bord — là où un liseré en aurait donné zéro.
+   *
+   * `normaleEn` rend `(−ty, tx)`, c'est-à-dire la tangente tournée d'un quart de
+   * tour DIRECT. Tourner de −π/2 depuis `+n` redonne donc `+t`, et de −π redonne
+   * `−n` : **l'arc de fin se balaie dans le sens HORAIRE**, en passant par la
+   * tangente, c'est-à-dire par l'extérieur. Au départ on arrive par `−n` et le
+   * même balayage horaire passe par `−t`, l'extérieur de l'autre bout. Un seul
+   * sens pour les deux embouts, et il se démontre au lieu de se deviner.
+   */
+  const embout = (i: number, de: number): void => {
+    const r = baked[i * 3 + 2]!
+    if (!(r > 0)) return // rayon nul : le fuseau d'un bout effilé, pas d'arc
+    const cx = baked[i * 3]!
+    const cy = baked[i * 3 + 1]!
+    for (let k = 1; k < EMBOUT_SEGMENTS; k++) {
+      const a = de - (Math.PI * k) / EMBOUT_SEGMENTS
+      out.push(cx + r * Math.cos(a), cy + r * Math.sin(a))
+    }
+  }
+  const ang = (i: number, signe: number): number => Math.atan2(signe * ny[i]!, signe * nx[i]!)
+  bord(1, 0, n - 1, 1)
+  embout(n - 1, ang(n - 1, 1))
+  bord(-1, n - 1, 0, -1)
+  embout(0, ang(0, -1))
+  return out
+}
+
+/**
+ * LA VÉRITÉ EXACTE, pour l'auto-test de `contourDeBande` : le point est-il dans
+ * l'UNION DES CAPSULES du tracé ?
+ *
+ * C'est l'oracle, et il n'a pas d'appelant en production : la production coupe
+ * par le POLYGONE (une seule géométrie de coupe, cf. `contourDeBande`). Il
+ * existe pour que l'écart entre le polygone et la vérité soit MESURÉ et
+ * ANNONCÉ, au lieu d'être supposé petit.
+ */
+export function dansLaBande(baked: Float32Array, px: number, py: number): boolean {
+  const n = baked.length / 3
+  for (let i = 0; i < n; i++) {
+    const cx = baked[i * 3]!
+    const cy = baked[i * 3 + 1]!
+    const r = baked[i * 3 + 2]!
+    if (i + 1 < n) {
+      const dx = baked[(i + 1) * 3]! - cx
+      const dy = baked[(i + 1) * 3 + 1]! - cy
+      const len2 = dx * dx + dy * dy
+      let t = len2 > 0 ? ((px - cx) * dx + (py - cy) * dy) / len2 : 0
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      const rr = r + (baked[(i + 1) * 3 + 2]! - r) * t
+      const ex = px - (cx + dx * t)
+      const ey = py - (cy + dy * t)
+      if (ex * ex + ey * ey <= rr * rr) return true
+    } else {
+      const ex = px - cx
+      const ey = py - cy
+      if (ex * ex + ey * ey <= r * r) return true
+    }
+  }
+  return false
+}
+
 // ————————————————————————— T2 : DES SECTIONS AUX RUBANS —————————————————————————
 
 /**
@@ -1343,6 +1546,173 @@ export function largeurHorsEmbouts(r: RubanTransverse): number {
  * attendus analytiquement, jamais « au moins N morceaux » (la leçon du banc de
  * T1 : un effectif ne contraint pas une géométrie).
  */
+/**
+ * AUTO-TEST DU CONTOUR DE BANDE (T7) — l'écart au réel, MESURÉ et BORNÉ.
+ *
+ * ⚠️ LES DEUX BORNES SONT ANNONCÉES AVANT LA MESURE (leçon n°78), et elles ne
+ * disent pas la même chose parce que les deux régimes ne sont pas comparables :
+ *
+ * 1. **courbure DOUCE** (rayon de courbure ≥ 2 × rayon de bande) — le polygone
+ *    est une approximation de corde, donc l'écart est un LISERÉ : `0` désaccord
+ *    à plus de **2 % du rayon** de la frontière. C'est la flèche d'une corde
+ *    (0,85 %) plus la maille de la grille de sondes ;
+ * 2. **virage SERRÉ** (rayon de courbure < rayon de bande) — le bord intérieur
+ *    se replie, sa boucle s'enroule en sens inverse et s'annule, donc la zone
+ *    repliée compte comme DEHORS (cf. la démonstration de `contourDeBande` : par
+ *    l'ENROULEMENT, jamais par la parité), et des désaccords FRANCS
+ *    apparaissent. La borne n'est donc pas leur nombre, c'est
+ *    **leur SENS** : `100 %` doivent être « le polygone dit DEHORS là où la
+ *    vérité dit DEDANS ». Autrement dit la gomme peut LAISSER de l'encre
+ *    qu'elle aurait dû manger, jamais MANGER de l'encre qu'elle n'a pas
+ *    couverte. Pour un geste destructif, c'est la seule asymétrie tolérable, et
+ *    c'est elle que ce test garde.
+ */
+export function bandeSelfTest(): {
+  cas: Array<{ nom: string; attendu: string; obtenu: string; ok: boolean }>
+  ok: boolean
+} {
+  const cas: Array<{ nom: string; attendu: string; obtenu: string; ok: boolean }> = []
+  /** Tolérance du liseré, en fraction du rayon de bande. Annoncée ci-dessus. */
+  const LISERE = 0.02
+  /** Pas de la grille de sondes, en fraction du rayon — la maille qui fixe la
+   * résolution de la mesure, et donc la moitié du budget de `LISERE`. */
+  const MAILLE = 0.1
+
+  /** Distance signée au bord de la bande, par bissection sur le rayon : elle dit
+   * À QUELLE DISTANCE de la frontière un désaccord se produit, ce qu'un simple
+   * booléen ne dirait pas. */
+  const distAuBord = (b: Float32Array, px: number, py: number, r: number): number => {
+    let lo = 0
+    let hi = 4 * r
+    const dedans = dansLaBande(b, px, py)
+    for (let k = 0; k < 24; k++) {
+      const m = (lo + hi) / 2
+      // Un point à distance `m` dans une direction quelconque ne suffit pas :
+      // on cherche le rayon du plus grand disque centré ici qui reste du même
+      // côté. On l'approche en balayant 16 directions — grossier, mais c'est un
+      // ORACLE de test, et il n'a qu'à être JUSTE.
+      let memeCote = true
+      for (let a = 0; a < 16; a++) {
+        const th = (2 * Math.PI * a) / 16
+        if (dansLaBande(b, px + m * Math.cos(th), py + m * Math.sin(th)) !== dedans) {
+          memeCote = false
+          break
+        }
+      }
+      if (memeCote) lo = m
+      else hi = m
+    }
+    return lo
+  }
+
+  /** Balaie une grille de sondes autour de la bande et compare polygone / vérité. */
+  const comparer = (b: Float32Array, r: number): { total: number; ecarts: number; loin: number; moinsManger: number; plusManger: number } => {
+    const poly = contourDeBande(b)
+    const n = b.length / 3
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (let i = 0; i < n; i++) {
+      x0 = Math.min(x0, b[i * 3]! - r * 1.6)
+      x1 = Math.max(x1, b[i * 3]! + r * 1.6)
+      y0 = Math.min(y0, b[i * 3 + 1]! - r * 1.6)
+      y1 = Math.max(y1, b[i * 3 + 1]! + r * 1.6)
+    }
+    const pas = r * MAILLE
+    let total = 0
+    let ecarts = 0
+    let loin = 0
+    let moinsManger = 0
+    let plusManger = 0
+    for (let x = x0; x <= x1; x += pas) {
+      for (let y = y0; y <= y1; y += pas) {
+        total++
+        const vrai = dansLaBande(b, x, y)
+        const vu = pointInPoly(x, y, poly)
+        if (vrai === vu) continue
+        ecarts++
+        if (vrai && !vu) moinsManger++
+        else plusManger++
+        if (distAuBord(b, x, y, r) > LISERE * r) loin++
+      }
+    }
+    return { total, ecarts, loin, moinsManger, plusManger }
+  }
+
+  const R = 10
+  // CAS 1 — BANDE DROITE. Le régime nominal d'un coup de gomme.
+  {
+    const b = new Float32Array(11 * 3)
+    for (let i = 0; i <= 10; i++) {
+      b[i * 3] = i * 8
+      b[i * 3 + 1] = 0
+      b[i * 3 + 2] = R
+    }
+    const m = comparer(b, R)
+    cas.push({
+      nom: 'bande DROITE — le polygone dit la même chose que la vérité, au liseré près',
+      attendu: `0 désaccord à plus de ${LISERE * 100} % du rayon de la frontière`,
+      obtenu: `${m.ecarts} désaccord(s) sur ${m.total} sondes, dont ${m.loin} LOIN du bord`,
+      ok: m.loin === 0,
+    })
+  }
+  // CAS 2 — COURBURE DOUCE : un arc de rayon 4 × R, donc bien au-dessus du seuil
+  // de repli. C'est le geste ordinaire d'une gomme qui suit une forme.
+  {
+    const N = 24
+    const b = new Float32Array(N * 3)
+    const Rc = 4 * R
+    for (let i = 0; i < N; i++) {
+      const a = (Math.PI * i) / (N - 1)
+      b[i * 3] = Rc * Math.cos(a)
+      b[i * 3 + 1] = Rc * Math.sin(a)
+      b[i * 3 + 2] = R
+    }
+    const m = comparer(b, R)
+    cas.push({
+      nom: 'courbure DOUCE (rayon de courbure = 4 × rayon de bande) — même verdict',
+      attendu: `0 désaccord à plus de ${LISERE * 100} % du rayon de la frontière`,
+      obtenu: `${m.ecarts} désaccord(s) sur ${m.total} sondes, dont ${m.loin} LOIN du bord`,
+      ok: m.loin === 0,
+    })
+  }
+  // CAS 3 — VIRAGE SERRÉ : rayon de courbure = R / 2, donc le bord intérieur se
+  // REPLIE. C'est le risque n°1 du dossier, et on ne le cache pas : on borne son
+  // SENS.
+  {
+    const N = 24
+    const b = new Float32Array(N * 3)
+    const Rc = R / 2
+    for (let i = 0; i < N; i++) {
+      const a = (Math.PI * i) / (N - 1)
+      b[i * 3] = Rc * Math.cos(a)
+      b[i * 3 + 1] = Rc * Math.sin(a)
+      b[i * 3 + 2] = R
+    }
+    const m = comparer(b, R)
+    cas.push({
+      nom: 'virage SERRÉ — les désaccords vont TOUS dans le sens « moins manger »',
+      attendu: '100 % des désaccords sont « le polygone dit DEHORS là où la vérité dit DEDANS » — 0 dans l’autre sens',
+      obtenu: `${m.ecarts} désaccord(s) sur ${m.total} : ${m.moinsManger} moins-manger · ${m.plusManger} PLUS-MANGER`,
+      ok: m.plusManger === 0,
+    })
+  }
+  // CAS 4 — LE DISQUE : un seul point, la gomme posée sans bouger. Le contour
+  // doit être un cercle, pas un polygone vide.
+  {
+    const b = new Float32Array([0, 0, R])
+    const m = comparer(b, R)
+    cas.push({
+      nom: 'la gomme POSÉE SANS BOUGER rend un disque, pas un polygone vide',
+      attendu: `un contour fermé, et 0 désaccord à plus de ${LISERE * 100} % du bord`,
+      obtenu: `${contourDeBande(b).length / 2} sommets · ${m.ecarts} désaccord(s), dont ${m.loin} loin`,
+      ok: contourDeBande(b).length >= 6 && m.loin === 0,
+    })
+  }
+  return { cas, ok: cas.every((c) => c.ok) }
+}
+
 export function transverse2SelfTest(): {
   cas: Array<{ nom: string; attendu: string; obtenu: string; ok: boolean }>
   ok: boolean
