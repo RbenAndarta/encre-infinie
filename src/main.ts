@@ -36,6 +36,7 @@ import { Camera } from './camera'
 import { Chunk, packColor, packRgb, setChunkClock } from './chunks'
 import {
   largeurHorsEmbouts,
+  planFaisable,
   pointInPoly,
   type RubanTransverse,
   rubansDepuisSections,
@@ -5797,6 +5798,27 @@ function decoupeTransverseUtile(rubans: RubanTransverse[], sc: number): boolean 
  * coupe qui se TERMINE pile sur un trait ne le coupe pas, là où une coupe qui en
  * PART le coupe.
  */
+/**
+ * QUELLE ARÊTE DE LA LAME a fait chaque croisement de `segTs` — l'indice `i` de
+ * son SECOND sommet, c'est-à-dire le segment `line[i−1] → line[i]`.
+ *
+ * ⚠️ **PRIVÉ À CE FICHIER, ET C'EST LE MÊME POINT QUE `segJs`.** `transverse.ts`
+ * porte le tampon jumeau pour le POLYGONE et refuse de l'exporter, parce que la
+ * jumelle d'ici (`segLineCrossings`) ne l'écrivait pas : un tampon qu'une moitié
+ * de ses écrivains laisse périmé est la leçon n°94. La réponse n'est donc pas de
+ * partager le sien, c'est que chaque jumelle porte le SIEN — celui-ci est écrit
+ * par la seule boucle qui le remplit, et lu trois lignes après, dans
+ * `cutBakedByLine` et nulle part ailleurs.
+ *
+ * ⚠️ MÊME RÉSERVE que son jumeau : la synchronisation des deux tampons dans
+ * l'insertion triée (`segLineIs[k] = segLineIs[k−1]` qui accompagne le
+ * `segTs[k] = segTs[k−1]`) n'est exercée que si une même paire de sommets du
+ * TRAIT est croisée par deux arêtes de lame arrivant dans le désordre des `t` —
+ * une rature qui repasse sur elle-même dans le même segment. Le banc en pose
+ * une (cas « rature qui recroise »), et c'est plus que ce que le jumeau a.
+ */
+const segLineIs: number[] = []
+
 function segLineCrossings(ax: number, ay: number, bx: number, by: number, line: number[]): number {
   let n = 0
   const rx = bx - ax
@@ -5818,12 +5840,89 @@ function segLineCrossings(ax: number, ay: number, bx: number, by: number, line: 
       let k = n++
       while (k > 0 && segTs[k - 1]! > t) {
         segTs[k] = segTs[k - 1]!
+        segLineIs[k] = segLineIs[k - 1]!
         k--
       }
       segTs[k] = t
+      segLineIs[k] = i
     }
   }
   return n
+}
+
+/**
+ * LE PLAN DE COUPE D'UNE LAME — la NORMALE de l'arête qui a tranché, orientée
+ * dans le sens du tracé, ET SOUMISE À LA MÊME CONDITION QUE CELLE DU LASSO.
+ *
+ * ═══ CE QUE CETTE FONCTION PARTAGE AVEC `transverse.ts`, ET CE QU'ELLE A FAILLI
+ *     NE PAS PARTAGER ═══
+ *
+ * Deux choses viennent de là-bas, et il faut les deux :
+ *
+ * 1. **la convention de signe** — quart de tour de l'arête, puis retournement
+ *    dans le sens du tracé du TRAIT (jamais celui du geste). C'est celle de
+ *    `cutStartDir`, donc un morceau de lame se recoupe au lasso sans changer de
+ *    langue ;
+ * 2. **le contrat de faisabilité** (`planFaisable`) — un plan trop oblique pour
+ *    la largeur du trait DÉTRUIT de l'encre, et doit être refusé.
+ *
+ * ⚠️ LA PREMIÈRE VERSION DE CETTE FONCTION N'AVAIT QUE LA PREMIÈRE, en se
+ * décrivant comme « `planFrontiere` réduit à son cas simple ». La réduction
+ * était juste sur l'ambiguïté — là-bas la bissection choisit entre DEUX arêtes
+ * candidates, ici le croisement en désigne UNE — mais elle laissait tomber LA
+ * GARDE, qui n'a rien à voir avec le nombre de candidates. La garde adverse l'a
+ * mesuré au pixel : trait horizontal opaque, lame droite à θ de la
+ * perpendiculaire, **427 px d'encre détruits** à θ = 75° et r = 16 (1,5 % d'un
+ * trait de 28 064 px, sous la forme d'une encoche à la coupure), contre **0 px
+ * à tous les angles et toutes les tailles** avant la tranche. Et la loi du
+ * lasso prédisait chaque case : tout ce que `2·r·sin θ ≤ pas·cos θ` accepte
+ * détruit ≤ 3 px, tout ce qu'elle refuse détruit de 7 à 427. C'est le mode
+ * d'erreur n°66/94 — les jumeaux qui RECOPIENT au lieu de PARTAGER —, ici
+ * commis sur un contrat plutôt que sur du code.
+ *
+ * Les deux longueurs de la condition sont LUES sur la géométrie au croisement,
+ * jamais des constantes : `rayon` est le rayon INTERPOLÉ au point de coupure
+ * (celui-là même qui sera écrit dans le morceau) et `pas` la longueur du segment
+ * de tracé qui porte le croisement — exactement les deux champs `rayon`/`pas`
+ * d'une `Frontiere` de `transverse.ts`.
+ *
+ * ⚠️ LE MÊME VECTEUR VA AUX DEUX CÔTÉS de la coupure (`dirEnd` du morceau qui
+ * finit, `dirStart` de celui qui commence). C'est l'invariant « les deux côtés
+ * d'une même coupure sont tranchés par la MÊME droite », que `transverse.ts`
+ * tient par l'appariement explicite de ses rubans et qui se tient ici par
+ * construction : il n'y a qu'une arête et qu'un appel. **`undefined` EN FAIT
+ * PARTIE** : un plan refusé par la condition rend `undefined` aux DEUX côtés,
+ * qui retombent donc ensemble sur la tangente. Un demi-repli rouvrirait
+ * exactement le désappariement contre lequel `apparier` a été écrit.
+ */
+function planDeLame(
+  line: number[],
+  i: number,
+  stx: number,
+  sty: number,
+  rayon: number,
+  pas: number,
+): [number, number] | undefined {
+  if (stx === 0 && sty === 0) return undefined // tangente dégénérée : rien à orienter
+  const cx = line[(i - 1) * 2]
+  const cy = line[(i - 1) * 2 + 1]
+  const dx2 = line[i * 2]
+  const dy2 = line[i * 2 + 1]
+  if (cx === undefined || cy === undefined || dx2 === undefined || dy2 === undefined) return undefined
+  const ex = dx2 - cx
+  const ey = dy2 - cy
+  const eL = Math.hypot(ex, ey)
+  if (!(eL > 1e-9)) return undefined // sommets confondus : aucune normale
+  // Quart de tour, puis retourné dans le sens du tracé — mot pour mot la
+  // convention de `planFrontiere`.
+  const nx = -ey / eL
+  const ny = ex / eL
+  // LA CONDITION AVANT L'ORIENTATION : elle porte sur la DROITE, pas sur le sens
+  // — `planFaisable` prend les valeurs absolues du cos et du sin, donc retourner
+  // la normale ne peut pas changer son verdict. La tester ici évite d'avoir à le
+  // refaire dans les deux branches.
+  if (!planFaisable(nx, ny, stx, sty, rayon, pas)) return undefined
+  return nx * stx + ny * sty > 0 ? [nx, ny] : [-nx, -ny]
 }
 
 /**
@@ -5868,11 +5967,36 @@ function cutBakedByLine(
       const cx = ax + (bx - ax) * t
       const cy = ay + (by - ay) * t
       const cr = ar + (br - ar) * t
+      /**
+       * LE PLAN DE CETTE COUPURE — T5, et c'est tout ce que la lame gagne ici.
+       *
+       * Il valait `undefined` : le tessellateur devinait alors le plan sur la
+       * TANGENTE du morceau, donc coupait PERPENDICULAIREMENT au trait quel que
+       * soit l'angle de la lame. Sur un trait épais tranché en biais, la face de
+       * coupe sortait droite là où la main avait tracé une oblique — le constat
+       * fondateur de Reda pour le lasso (T3), à l'identique pour la lame.
+       *
+       * ⚠️ La tangente est celle du SEGMENT COURANT du trait, pas celle du
+       * morceau : au croisement, c'est elle qui donne le sens du tracé.
+       *
+       * ⚠️ ET LES DEUX LONGUEURS DE LA CONDITION DE FAISABILITÉ SONT LUES ICI,
+       * au croisement, jamais posées en constantes : `cr` est le rayon INTERPOLÉ
+       * au point de coupure — celui-là même qui part dans les deux morceaux — et
+       * la longueur du segment porteur est le `pas` du tracé. Ce sont exactement
+       * les champs `rayon`/`pas` d'une `Frontiere` de `transverse.ts`, et c'est
+       * ce qui fait que les deux outils décident sur la même géométrie et non
+       * sur deux approximations.
+       */
+      const plan = planDeLame(lineLocal, segLineIs[c]!, bx - ax, by - ay, cr, Math.hypot(bx - ax, by - ay))
       run.push(cx, cy, cr)
-      if (run.length >= 6) pieces.push({ points: Float32Array.from(run), capStart, capEnd: false, dirStart })
+      // LE MÊME `plan` des deux côtés : `dirEnd` pour le morceau qui finit,
+      // `dirStart` pour celui qui commence. C'est l'appariement par coupure.
+      if (run.length >= 6) {
+        pieces.push({ points: Float32Array.from(run), capStart, capEnd: false, dirStart, dirEnd: plan })
+      }
       run = [cx, cy, cr]
       capStart = false
-      dirStart = undefined
+      dirStart = plan
     }
     run.push(bx, by, br)
   }

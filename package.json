@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "banc:t3": "node bancs/banc-t3.mjs",
     "banc:garde-transverse": "node bancs/banc-garde-transverse.mjs",
+    "banc:plan-lame": "node bancs/banc-plan-lame.mjs",
     "banc:quickshape": "node bancs/banc-quickshape.mjs",
     "banc:cout-lasso": "node bancs/banc-cout-lasso.mjs",
     "banc:cout-lame": "node bancs/banc-cout-lame.mjs",

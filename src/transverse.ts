@@ -725,6 +725,45 @@ const FUSION_COS_MIN = 1 / Math.SQRT2
  */
 const RECOUVREMENT_MARGE = 1
 
+/**
+ * LA CONDITION DE FAISABILITÉ D'UN PLAN DE COUPE — `2·r·sin θ ≤ marge · pas · cos θ`.
+ *
+ * ⚠️ ELLE EST EXPORTÉE PARCE QU'ELLE A DEUX CLIENTS, ET QUE LE SECOND L'A APPRIS
+ * EN DÉTRUISANT DE L'ENCRE. `rubansDepuisSections` (le LASSO) la porte depuis la
+ * tranche qui l'a inventée ; `planDeLame` dans `main.ts` (la LAME droite) posait
+ * ses plans sans elle, et la garde adverse a mesuré jusqu'à **427 px d'encre
+ * détruits** (1,5 % d'un trait de 28 064 px) à θ = 75° sur un rayon de 16, là où
+ * l'état d'avant en détruisait **0 à tous les angles et toutes les tailles**.
+ * Recopier la formule dans `main.ts` aurait refait le jumeau qui diverge en
+ * silence le jour où `RECOUVREMENT_MARGE` bouge (leçons n°66 et n°94) : une
+ * seule condition, un seul chiffre, deux appelants.
+ *
+ * Ce qu'elle refuse, dit une fois pour toutes : un plan trop oblique pour la
+ * largeur du trait. Un plan à θ de la perpendiculaire mord `2·r·tan θ` le long
+ * de l'axe ; si cette morsure dépasse le recouvrement que le morceau d'en face
+ * apporte (un `pas` de tracé), l'encre part sans que personne la remplace. À
+ * θ → 90° elle ne peut jamais être satisfaite, ce qui est bien le comportement
+ * voulu pour une arête rasante.
+ *
+ * UNITÉS (classe n°1) : `rayon` et `pas` sont deux LONGUEURS dans le même
+ * repère — celui du trait baké. `(px, py)` est une normale et `(stx, sty)` une
+ * tangente ; le prédicat est INVARIANT à leur norme (cos et sin sont tous deux
+ * proportionnels à `|st|`, des deux côtés de l'inégalité), donc un appelant peut
+ * passer sa tangente non normalisée sans changer la décision.
+ */
+export function planFaisable(
+  px: number,
+  py: number,
+  stx: number,
+  sty: number,
+  rayon: number,
+  pas: number,
+): boolean {
+  const cos = Math.abs(px * stx + py * sty)
+  const sin = Math.abs(px * sty - py * stx)
+  return 2 * rayon * sin <= RECOUVREMENT_MARGE * pas * cos
+}
+
 function planFrontiere(poly: number[], stx: number, sty: number): [number, number] | undefined {
   if (stx === 0 && sty === 0) return undefined // tangente dégénérée : rien à orienter
   const m = poly.length / 2
@@ -1011,11 +1050,11 @@ export function rubansDepuisSections(
    * classe du bord qui LONGE la largeur (900 px² détruits contre 9 en revue), sans
    * qu'un second seuil ait à l'écrire.
    */
-  const faisable = (p: [number, number], f: Frontiere): boolean => {
-    const cos = Math.abs(p[0] * f.stx + p[1] * f.sty)
-    const sin = Math.abs(p[0] * f.sty - p[1] * f.stx)
-    return 2 * f.rayon * sin <= RECOUVREMENT_MARGE * f.pas * cos
-  }
+  // Le prédicat vit hors d'ici depuis que la LAME en a besoin aussi
+  // (`planFaisable`) : cette closure n'est plus qu'une lecture des champs de la
+  // frontière. Même arithmétique, dans le même ordre — donc même décision au bit.
+  const faisable = (p: [number, number], f: Frontiere): boolean =>
+    planFaisable(p[0], p[1], f.stx, f.sty, f.rayon, f.pas)
   const apparier = (f: Frontiere): void => {
     for (let k = frontieres.length - 1; k >= 0; k--) {
       const g = frontieres[k]!
