@@ -1024,6 +1024,17 @@ const index = new SpatialIndex<StrokeRec>(strokes)
 // Moteur chunké PAR DÉFAUT (décision Reda 2026-07-18). Repli de secours :
 // ?legacy=1 réactive l’ancien moteur par mesh individuel (validé à 100k).
 const useChunks = !new URLSearchParams(location.search).has('legacy')
+/**
+ * `?reancrage=0` — LA LOUPE DÉSARMÉE (zoom profond, phase 1). Elle existe pour
+ * le BANC et pour lui seul : `banc:zoom-profond` §4.2 contre-preuve n°2 exige de
+ * pouvoir mesurer le MÊME document, dans le MÊME processus, avec et sans le
+ * ré-ancrage — sinon « le mur a reculé » n'est adossé à rien.
+ *
+ * Un drapeau de query, comme `?legacy=1`, et pour la même raison : il ne coûte
+ * rien au produit (une lecture au chargement), il n'ajoute aucun état, et il ne
+ * peut pas être atteint par mégarde depuis l'interface.
+ */
+const reancrageActif = new URLSearchParams(location.search).get('reancrage') !== '0'
 // Pile de calques (vague 3) : chaque calque possède son ChunkField et son
 // conteneur de meshes (zIndex = `order`, PAS l'id — l'empilement fait foi DANS le
 // calque, l'empilement inter-calques prime).
@@ -1163,7 +1174,13 @@ function meshFromGeo(
      * qui décale `originX`/`originY`), jamais par frame.
      */
     const sh = grainMeshShader()
-    if (s !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, s.originX, s.originY)
+    // ⚠️ L'ANCRE, PAS L'ORIGINE — sinon le GRAIN GLISSE SOUS L'ENCRE. Les
+    // sommets d'un trait ré-ancré sont dans le repère de sa loupe : leur passage
+    // au monde est `ancre + position / drawZoom`. Lire `s.originX` ici pendant
+    // que la géométrie est décalée décrirait un autre point, et le motif de
+    // papier partirait de plusieurs millions de px monde — visible à l'œil, sans
+    // une erreur (piège n°1 du dossier de la tranche).
+    if (s !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, ancreX(s), ancreY(s))
     if (depth !== null) grainMeshDepth(sh, depth)
     if (masque) grainMeshSansCouleur(sh)
     poserMeshShader(mesh, sh)
@@ -1235,16 +1252,25 @@ function meshFromGeo(
  */
 function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
   const masque = s.dragging && s.erase
+  /**
+   * ⚠️ LA PROFONDEUR, ET C'EST LE PIÈGE LE PLUS PROBABLE DE LA PHASE 1 (mur n°4
+   * de `docs/zoom-profond.md`). Un mesh individuel qui n'écrit pas la profondeur
+   * du trait sort du jeu de la gomme : les bandes de gomme sculptent le depth,
+   * et un trait ré-ancré qui l'ignore REVIENDRAIT sous son propre trou. La
+   * loupe prend donc exactement la même voie que le glissement — le seul
+   * précédent éprouvé de « ce trait quitte le champ mais reste dans le jeu ».
+   */
+  const horsChamp = s.dragging || s.loupe
   s.mesh = meshFromGeo(
     geo,
     s.selTint ?? s.color,
     s.order,
     s,
-    s.dragging ? Chunk.depthFor(s.order) : null,
+    horsChamp ? Chunk.depthFor(s.order) : null,
     masque,
   )
   if (masque) s.mesh.alpha = 1
-  else if (s.dragging) s.mesh.alpha = s.alpha
+  else if (horsChamp) s.mesh.alpha = s.alpha
   else if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   s.tessAtZoom = camera.zoom
   ;(masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
@@ -1290,6 +1316,32 @@ function tessOptionsFor(s: StrokeRec, echelle = camera.zoom): BrushOptions {
   return { ...s.brush, minRadius: 0.35, detail, radiusScale: mult, netCut: s.alpha >= 1 }
 }
 
+/**
+ * LES OPTIONS DE TESSELLATION DU MESH À L'ÉCRAN — celles de `tessOptionsFor`,
+ * plus l'ANCRE de la loupe quand le trait en porte une.
+ *
+ * ⚠️ POURQUOI PAS DANS `tessOptionsFor` DIRECTEMENT, alors que ce serait un site
+ * de moins. Parce que ses douze appelants ne vont pas tous à l'écran : l'export
+ * SVG (`centerlineFor(s.points, tessOptionsFor(s, echelle))`), la vignette et le
+ * bake y passent aussi. Un décalage d'ancre y entrerait comme un DÉPLACEMENT
+ * — un SVG exporté pendant que la loupe est active sortirait translaté de
+ * plusieurs millions de px. L'ancre est une décision du RENDU À L'ÉCRAN, et
+ * cette fonction est exactement la frontière de ce rendu-là.
+ *
+ * UNE seule dérivation, deux appelants (`mountStroke` et `retessVisible`) : la
+ * forme de `poserMeshDeTrait`, la porte qui empêche deux jumeaux de diverger
+ * (leçon n°66). Sans loupe, elle rend l'objet de `tessOptionsFor` TEL QUEL —
+ * pas une copie, pas un champ de plus : le court-circuit est l'identité.
+ */
+function optionsEcran(s: StrokeRec): BrushOptions {
+  const o = tessOptionsFor(s)
+  if (!s.loupe) return o
+  // px de DESSIN, repère du trait : la même unité que `s.points`, et la seule
+  // que `BrushOptions.originShift` accepte (leçon n°50 — l'ancre est en MONDE,
+  // le décalage en DESSIN, et c'est ici que la conversion a lieu, une fois).
+  return { ...o, originShift: [(ancreX(s) - s.originX) * s.drawZoom, (ancreY(s) - s.originY) * s.drawZoom] }
+}
+
 function layoutStroke(s: StrokeRec): void {
   if (!s.mesh) return
   // Pendant un geste de transformation, un trait sélectionné suit la MATRICE
@@ -1300,8 +1352,15 @@ function layoutStroke(s: StrokeRec): void {
     return
   }
   const sc = camera.zoom / s.drawZoom
-  const sx = camera.worldToScreenX(s.originX, s.originY)
-  const sy = camera.worldToScreenY(s.originX, s.originY)
+  // L'ANCRE DU MESH — l'origine du trait, ou le point de ré-ancrage quand il
+  // porte une loupe. Les deux sont en MONDE et passent par la même conversion :
+  // c'est ce qui garantit que la géométrie décalée (`optionsEcran`) et la
+  // position qui la porte parlent du MÊME point. Les dissocier remettrait le
+  // trait à des millions de px de sa place, sans une erreur.
+  const ancX = ancreX(s)
+  const ancY = ancreY(s)
+  const sx = camera.worldToScreenX(ancX, ancY)
+  const sy = camera.worldToScreenY(ancX, ancY)
   s.mesh.position.set(sx, sy)
   s.mesh.scale.set(sc)
   // Les points d'un trait sont dans un repère aligné sur le MONDE (la
@@ -1310,6 +1369,73 @@ function layoutStroke(s: StrokeRec): void {
   // en clair pour effacer le reste d'un geste de transformation — la ligne
   // change de valeur, pas de rôle.
   s.mesh.rotation = camera.angle
+}
+
+/**
+ * ═══════════ LA LOUPE — le ré-ancrage du zoom profond (phase 1, T2) ═══════════
+ *
+ * `docs/zoom-profond.md` §2.3 : quand un trait VISIBLE est rendu depuis une
+ * ancre trop lointaine, sa géométrie f32 se disloque (`erreur ≈ magnitude ×
+ * 2⁻²⁴`). Il SORT alors du champ de chunks et vit sur un mesh individuel
+ * tessellé avec `originShift`, ancré sur un point proche de la caméra.
+ *
+ * ⚠️ DÉCLARÉ ICI, AU-DESSUS DE `tools.install`, et ce n'est pas décoratif :
+ * `clearSelection` et les sorties de geste appellent `retirerLoupes`, donc ces
+ * trois liaisons sont lues depuis le couloir de la leçon n°11 (trois récidives
+ * sur ce couloir ; la quatrième serait de la négligence).
+ *
+ * L'ANCRE VIT ICI ET PAS SUR `StrokeRec` : une poignée de traits sont ré-ancrés
+ * à la fois, alors qu'un champ de plus pèserait sur les cent mille du semis.
+ * `StrokeRec` ne porte que le booléen, qui est déjà la forme de `dragging`.
+ */
+const ancresLoupe = new Map<StrokeRec, { x: number; y: number }>()
+/**
+ * SEUILS D'ENTRÉE ET DE SORTIE, en px ÉCRAN — `A = max(|ancre − cam|) × zoom`,
+ * la distance ancre→caméra ramenée à l'écran (§2.4). L'unité des deux membres
+ * est la même et c'est la seule qui vaille : ni `detail` ni `tessDetail` n'y
+ * entrent (ils sont relatifs à des échelles différentes, leçon n°50).
+ *
+ * ⚠️ **PROVISOIRES, ET LA TRANCHE T4 LES REMPLACE.** Elle apportera la grille
+ * dyadique de `P`, l'hystérésis chiffrée et `precisionEcran()`. Ici, deux
+ * constantes suffisent à brancher le chemin, et les concevoir deux fois serait
+ * du gaspillage. Le rapport 8,4 entre les deux vient du dossier : 0,05 px
+ * d'erreur à l'entrée, 0,006 px à la sortie.
+ */
+const LOUPE_A_HAUT = 8.4e5
+const LOUPE_A_BAS = 1.0e5
+/**
+ * PLAFOND DUR du nombre de loupes simultanées (§2.3, même idiome que
+ * `pendingSplits`). Au-delà, on n'en ré-ancre AUCUNE de plus : l'ancien rendu
+ * reste, dégradé mais présent — jamais d'écran vide. Le dépassement se DIT
+ * (`__encre.reancrage().plafondAtteint`), il ne se subit pas en silence.
+ *
+ * 24 : à ratio ≥ 10^5 la fenêtre couvre moins de 10⁻² px de dessin, et les
+ * traits qui la recouvrent physiquement se comptent sur une main (mesuré au
+ * dossier : 30 traits dans la vue à 10^0 sur `?seed=8000`, 0 dès 10^1 hors zone
+ * d'encre). Le plafond n'est donc pas un budget, c'est un garde-fou.
+ */
+const LOUPE_MAX = 24
+/** Compteurs de la sonde `__encre.reancrage()` — un livelock est MASQUÉ par le
+ * budget de temps (leçon n°33) : seul un compteur le dénonce. */
+let loupeRetess = 0
+let loupePlafond = false
+
+/**
+ * L'ANCRE MONDE D'UN TRAIT — son origine, ou son point de ré-ancrage s'il porte
+ * une loupe. **UNE seule dérivation, QUATRE consommateurs** : la géométrie
+ * (`optionsEcran`), la position du mesh (`layoutStroke`), le repère du GRAIN
+ * (`meshFromGeo` et le rebasage d'origine flottante), et le déclencheur
+ * (`aEcran`). Les laisser lire `s.originX` chacun de son côté, c'est exactement
+ * la forme que la leçon n°66 punit — et ici le prix serait visible à l'œil : le
+ * grain glisserait sous l'encre, ou le trait atterrirait à des millions de px.
+ */
+function ancreX(s: StrokeRec): number {
+  const a = ancresLoupe.get(s)
+  return a === undefined ? s.originX : a.x
+}
+function ancreY(s: StrokeRec): number {
+  const a = ancresLoupe.get(s)
+  return a === undefined ? s.originY : a.y
 }
 
 const selected = new Set<StrokeRec>()
@@ -2049,7 +2175,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   if (!useChunks && s.erase) return
   // File en surcharge : montage GROSSIER (détail 1) — l'important est de
   // couvrir vite, la recuisson LOD raffinera (continuum net ← flou).
-  const opts = tessOptionsFor(s)
+  const opts = optionsEcran(s)
   const detail = coarse ? 1 : opts.detail
   const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
   if (geo.indexCount === 0) return
@@ -2057,7 +2183,10 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   // démontage (le chunk est résident) — dans le champ du calque du trait.
   // Un trait en cours de DÉPLACEMENT est exclu : il vit sur un mesh qui
   // suit la pointe (sinon, fondu de naissance redémarré à chaque frame).
-  if (useChunks && !s.thicknessLocked && !s.dragging) {
+  // `loupe` s'ajoute à `dragging` pour la MÊME raison et par le MÊME test : le
+  // trait est ré-ancré, sa géométrie n'est plus dans le repère que le champ
+  // attend, et l'y insérer la placerait à des millions de px de sa place.
+  if (useChunks && !s.thicknessLocked && !s.dragging && !s.loupe) {
     const field = stack.fieldFor(s.layerId)
     if (!field.has(s.id)) {
       field.add(s, geo, detail ?? 1, fade)
@@ -2078,6 +2207,156 @@ function unmountStroke(s: StrokeRec): void {
   // Ne JAMAIS destroy(true) : la texture de couleur est partagée entre traits.
   detruireMeshGrain(s.mesh)
   s.mesh = null
+}
+
+/**
+ * ═══════════ POSER ET RETIRER UNE LOUPE ═══════════
+ *
+ * Les deux SEULS points où `StrokeRec.loupe` change de valeur. Tout le reste du
+ * fichier le LIT ; aucune branche ne l'écrit ailleurs — c'est ce qui rend la
+ * liste de la leçon n°49 vérifiable au lieu d'être promise.
+ */
+
+/**
+ * LE TRAIT SORT DU CHAMP et prend son mesh ré-ancré, DANS LA MÊME FRAME.
+ *
+ * ⚠️ AUCUN FONDU (leçon n°47) : `mountStroke(s, false)`. Le trait était déjà à
+ * l'écran — il change de chemin de rendu, il ne NAÎT pas. `previewSplit` porte
+ * exactement la même clause pour exactement la même raison.
+ *
+ * L'ANCRE EST FIXÉE UNE FOIS, à l'entrée, et ne bouge plus tant que la loupe
+ * dure. C'est ce qui rend la tranche STABLE sans la grille dyadique de T4 : une
+ * ancre qui suivrait la caméra à chaque frame re-tessellerait à chaque frame
+ * (leçon n°33, le livelock que le budget de temps masque). Le prix est écrit :
+ * après un très long pan l'ancre vieillit, et c'est T4 — avec `P = round(cam/g)
+ * × g` — qui la fera suivre par PALIERS.
+ */
+/**
+ * `P`, LE POINT D'ANCRAGE — **un point de GRILLE, pas la caméra** (§2.4).
+ *
+ * `P = round(cam / g) × g` avec `g = 2^ceil(log2(fenêtre monde))`. Trois
+ * propriétés, et ce sont elles qui tuent la boucle :
+ *  1. `P` est une fonction EN ESCALIER de la caméra — bouger d'un demi-pas ne
+ *     change pas `P`, donc ne re-tessèle rien ;
+ *  2. `|P − cam| ≤ g` par construction, donc `A ≤ 2 × largeur de fenêtre`
+ *     juste après ré-ancrage. LA BORNE donne ~2,5 ordres sous le seuil
+ *     d'entrée (`g·zoom` ≈ 2 000-2 500 px écran contre 8,4·10⁵) — c'est elle
+ *     qui garantit. Le `pireA` MESURÉ est bien meilleur (0,72 px écran au
+ *     dernier palier du banc, soit ~6 ordres), mais il ne se DÉDUIT pas de la
+ *     borne : les deux chiffres sont vrais, chacun avec son statut (garde
+ *     P1T2 — la première version enchaînait la borne lâche à la conclusion
+ *     mesurée) ;
+ *  3. le pas est DYADIQUE : entre deux zooms voisins `g` est identique ou
+ *     double, et la grille GROSSIÈRE est un sous-ensemble de la FINE (ses
+ *     points de pas `2g` sont tous des points de pas `g` — l'inclusion
+ *     inverse est fausse, vérifié numériquement). La propriété est donc
+ *     ASYMÉTRIQUE : franchir la frontière en ZOOMANT laisse `P` en place,
+ *     la franchir en DÉZOOMANT peut le déplacer de `g/2` — utile dans les
+ *     deux cas (jamais d'oscillation par frame : `retess` monte de 23 sur 36
+ *     changements de zoom sur une plongée 10¹→10¹¹ aller-retour, jamais par
+ *     frame), mais pas symétrique comme la première version l'écrivait.
+ *
+ * ⚠️ ELLE EST ICI, ET PAS EN T4, PARCE QU'ELLE EST LE MÉCANISME ET NON LE
+ * RÉGLAGE. Une ancre POSÉE UNE FOIS a été écrite d'abord, en croyant remettre
+ * la grille à T4 : mesurée, elle VIEILLIT dans la plongée même — `pireA` passait
+ * de 9·10² à 10⁷ entre ×10⁵ et ×10⁹, et l'erreur d'écran remontait à 0,6 px,
+ * c'est-à-dire que la tranche ne reculait plus rien. Ce que T4 garde : les deux
+ * SEUILS, l'hystérésis chiffrée et `precisionEcran()`.
+ */
+function ancreGrille(): { x: number; y: number } {
+  const fenetre = camera.viewW / camera.zoom
+  const g = 2 ** Math.ceil(Math.log2(fenetre))
+  return { x: Math.round(camera.x / g) * g, y: Math.round(camera.y / g) * g }
+}
+
+/**
+ * L'ANCRE D'UNE LOUPE A BOUGÉ D'UN PAS DE GRILLE : on la repose et on
+ * re-tessèle. UN pas de grille = UNE re-tessellation, jamais deux (le nouveau
+ * `P` est point fixe de sa propre grille).
+ */
+function recalerLoupe(s: StrokeRec, px: number, py: number): void {
+  const a = ancresLoupe.get(s)
+  if (a === undefined || (a.x === px && a.y === py)) return
+  a.x = px
+  a.y = py
+  if (!s.mesh) return
+  const geo = tessellateStroke(s.points, optionsEcran(s))
+  if (geo.indexCount === 0) return
+  loupeRetess++
+  s.mesh.removeFromParent()
+  detruireMeshGrain(s.mesh)
+  poserMeshDeTrait(s, geo)
+}
+
+function poserLoupe(s: StrokeRec, px: number, py: number): void {
+  if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
+  s.loupe = true
+  ancresLoupe.set(s, { x: px, y: py })
+  unmountStroke(s)
+  mountStroke(s, false)
+  if (s.mesh && mounted.indexOf(s) < 0) mounted.push(s)
+  stack.touch(s.layerId)
+}
+
+/**
+ * LE TRAIT REND SA LOUPE. `remonter` dit s'il faut le remettre au champ TOUT DE
+ * SUITE (il est à l'écran : pas d'inter-frame vide, et pas de fondu) ou le
+ * laisser au chemin normal (il est hors écran : il refera son entrée, en fondu,
+ * quand il reviendra — là il APPARAÎT vraiment, donc le fondu est juste).
+ */
+function retirerLoupe(s: StrokeRec, remonter: boolean): void {
+  if (!s.loupe) return
+  s.loupe = false
+  ancresLoupe.delete(s)
+  unmountStroke(s)
+  const mi = mounted.indexOf(s)
+  if (mi >= 0) mounted.splice(mi, 1)
+  if (remonter && !s.deleted) mountStroke(s, false)
+  stack.touch(s.layerId)
+}
+
+/** TOUTES les loupes rendues — le point d'appui des sorties de la leçon n°49
+ * (⌘Z, changement de calque, rechargement, bascule Galerie, rejeu). */
+function retirerLoupes(): void {
+  if (ancresLoupe.size === 0) return // court-circuit : le cas de tous les jours
+  for (const s of [...ancresLoupe.keys()]) retirerLoupe(s, false)
+  loupePlafond = false
+}
+
+/**
+ * `A` DU CHAMP — LA DISTANCE ANCRE→CAMÉRA, EN PX ÉCRAN (§2.4). C'est LE
+ * déclencheur, et il ne dépend NI de `detail` NI de `tessDetail` (relatifs à
+ * deux échelles différentes — le piège nommé de la leçon n°50).
+ *
+ * ⚠️ **IL LIT TOUJOURS L'ANCRE DU CHAMP, JAMAIS CELLE DE LA LOUPE — DANS LES
+ * DEUX SENS.** C'est la condition de sortie de la conception, mot pour mot : le
+ * trait rentre au champ quand `A` est petit « `A_cellule` étant recalculé avec
+ * l'ancre de cellule qu'il RETROUVERAIT ». Lire l'ancre de la loupe ferait
+ * osciller : elle vaut la caméra, donc `A = 0`, donc « rends ta loupe », donc
+ * `A` redevient énorme, donc « reprends-la » — un ré-ancrage PAR FRAME. Ce
+ * n'est pas une hypothèse : cette version a été écrite, et c'est la sonde
+ * `__encre.reancrage()` qui l'a dénoncée (`actifs` alternant 1/0 palier après
+ * palier), exactement le rôle que la conception lui donne (leçon n°33 — un
+ * livelock est masqué par le budget de temps).
+ *
+ * ⚠️ L'ANCRE LUE EST CELLE DU TRAIT (`s.originX/Y`), PAS celle de sa CELLULE de
+ * chunk. La conception veut la seconde ; l'obtenir demanderait de faire parler
+ * `chunkfield.ts`, la zone la plus minée du dépôt, pour un gain de seuil. Comme
+ * l'ancre de cellule est au plus à une cellule du trait, `A` est ici une
+ * SOUS-ESTIMATION : la loupe se pose un peu TARD, jamais trop tôt. T4, qui
+ * possède les seuils, décidera s'il faut la vraie.
+ */
+function aChamp(s: StrokeRec): number {
+  return Math.max(Math.abs(s.originX - camera.x), Math.abs(s.originY - camera.y)) * camera.zoom
+}
+
+/**
+ * `A` DU RENDU COURANT — avec l'ancre EFFECTIVE, donc celle de la loupe quand
+ * il y en a une. Ce n'est PAS le déclencheur : c'est la grandeur que la sonde
+ * publie, celle qui dit ce que la géométrie affichée vaut vraiment.
+ */
+function aRendu(s: StrokeRec): number {
+  return Math.max(Math.abs(ancreX(s) - camera.x), Math.abs(ancreY(s) - camera.y)) * camera.zoom
 }
 
 // --- visibilité : requête quadtree + file de montage budgétée ---
@@ -2110,6 +2389,13 @@ function refreshVisible(): void {
    */
   const quad = camera.viewQuad(margin)
   const minWorld = BASE_MIN_PX / camera.zoom
+  /** Candidats à la loupe, loupes à rendre, loupes à RECALER — relevés pendant
+   * la requête et traités après elle. Tampons de fonction : la vue en contient
+   * une poignée. `pGrille` est calculé UNE fois par passe, pas par trait. */
+  const candidatsLoupe: StrokeRec[] = []
+  const rendusLoupe: StrokeRec[] = []
+  const recalesLoupe: StrokeRec[] = []
+  const pGrille = ancreGrille()
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
   // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
@@ -2125,9 +2411,29 @@ function refreshVisible(): void {
       // d'aperçu. Le remonter le ferait apparaître EN DOUBLE (et en fondu de
       // naissance) sous ses propres tronçons — même règle que `dragging`.
       if (s.previewSplit) return
-      if (!s.queued && !(useChunks ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
+      // LOUPE : le trait vit sur un mesh individuel, donc c'est la présence de ce
+      // mesh — et pas celle d'une entrée de champ — qui dit s'il est monté.
+      // Interroger le champ ici le remettrait en file à chaque frame.
+      if (!s.queued && !(useChunks && !s.loupe ? stack.fieldFor(s.layerId).has(s.id) : !!s.mesh)) {
         s.queued = true
         mountQueue.push(s)
+      }
+      // LE DÉCLENCHEUR DE LA LOUPE — décidé ici (on tient la liste des traits
+      // VISIBLES, c'est-à-dire exactement les candidats), APPLIQUÉ après la
+      // requête : `poserLoupe` retire du champ et tessèle, deux choses qu'on ne
+      // fait pas au milieu d'un parcours de quadtree.
+      // ⚠️ PAS DE `useChunks` ICI, et c'est mesuré : en `?legacy=1` le trait vit
+      // DÉJÀ sur un mesh individuel, ancré sur son origine — donc il souffre du
+      // MÊME mur, et la loupe y est presque gratuite (elle ne fait que déplacer
+      // l'ancre d'un mesh qui existe). Gater le déclencheur sur le moteur chunké
+      // laissait le legacy à son mur d'origine : l'oracle l'a dit en une ligne
+      // (« legacy 10^6 contre direct 10^10 »).
+      if (reancrageActif && !s.thicknessLocked && !s.dragging) {
+        const a = aChamp(s)
+        if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
+          if (!s.loupe) candidatsLoupe.push(s)
+          else if (ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y) recalesLoupe.push(s)
+        } else if (s.loupe) rendusLoupe.push(s)
       }
     }, quad)
     // Remplissage dans l'ordre de la pile, DESSUS D'ABORD (pop prend la fin
@@ -2173,6 +2479,23 @@ function refreshVisible(): void {
     }
   }
 
+  // LES BASCULES DE LOUPE, hors de la requête. La descente d'abord : rendre une
+  // loupe libère une place sous le plafond, mais on ne veut pas qu'un trait
+  // rendu à cette frame reprenne la place d'un autre à la même frame.
+  for (const s of rendusLoupe) retirerLoupe(s, true)
+  for (const s of recalesLoupe) recalerLoupe(s, pGrille.x, pGrille.y)
+  for (const s of candidatsLoupe) {
+    if (ancresLoupe.size >= LOUPE_MAX) {
+      // PLAFOND ATTEINT : on n'en ré-ancre aucune de plus. L'ancien rendu reste
+      // — dégradé mais PRÉSENT, jamais un écran vide — et le dépassement se DIT
+      // par la sonde au lieu de se subir en silence.
+      loupePlafond = true
+      break
+    }
+    poserLoupe(s, pGrille.x, pGrille.y)
+  }
+  if (ancresLoupe.size < LOUPE_MAX) loupePlafond = false
+
   // Démonte ce qui est sorti du champ (ou passé sous le seuil). Un trait en
   // cours de DÉPLACEMENT est épinglé : il n'est plus dans le champ de chunks
   // et son seul rendu est ce mesh. Le démonter (sortie de l'écran pendant le
@@ -2182,6 +2505,11 @@ function refreshVisible(): void {
   const still: StrokeRec[] = []
   for (const s of mounted) {
     if (s.dragging || (s.epoch === epoch && !s.deleted)) still.push(s)
+    // LOUPE HORS ÉCRAN : elle est rendue au lieu d'être seulement démontée —
+    // sans ça le trait resterait hors du champ ET sans mesh, invisible au
+    // retour, et sa place sous le plafond serait tenue par un absent. Il
+    // reviendra par le chemin normal, en fondu : là il APPARAÎT vraiment.
+    else if (s.loupe) retirerLoupe(s, false)
     else unmountStroke(s)
   }
   mounted = still
@@ -2211,7 +2539,7 @@ function processMountQueue(capture = false): void {
     // l'ancien → mesh orphelin visible à jamais à l'ancienne position (leçons
     // 34-35, et le trou (b) de la leçon n°49 rejoué à l'identique).
     if (s.epoch !== epoch || s.deleted || s.dragging || s.previewSplit) continue
-    if (useChunks && !s.thicknessLocked) {
+    if (useChunks && !s.thicknessLocked && !s.loupe) {
       if (!stack.fieldFor(s.layerId).has(s.id)) {
         // montage différé (zone froide) : le trait émerge en fondu — jamais
         // d'apparition sèche pendant un zoom (les « traits fantômes »)
@@ -4256,6 +4584,10 @@ function removeStroke(id: number): void {
   // un trait supprimé PENDANT un déplacement (Suppr la pointe posée) ne doit
   // pas être réinséré dans les chunks à la fin du geste : fantôme cuit
   s.dragging = false
+  // Et sa LOUPE au MÊME endroit, jamais dans une fonction jumelle (leçon n°49,
+  // et c'est le point d'appui que la conception désigne) : un trait supprimé
+  // qui garderait sa place sous le plafond la tiendrait pour un absent.
+  retirerLoupe(s, false)
   // Ce trait comptait-il dans la sélection ? Relevé AVANT de l'en sortir, et
   // sur les deux formes qu'elle prend (trait entier / découpe en attente).
   const wasSelected = selected.has(s) || pendingSplits.has(id)
@@ -4317,6 +4649,9 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     // garde protège le replay.
     if (s.deleted) continue
     if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    // Même raison qu'à `poserBrosse` : l'ancre d'une loupe ne suit pas
+    // `originX`, donc un trait déplacé resterait cloué à l'écran.
+    retirerLoupe(s, false)
     index.remove(id)
     if (useChunks) stack.fieldFor(s.layerId).remove(id) // re-inséré à la nouvelle cellule via refresh
     s.originX += dx
@@ -9569,6 +9904,12 @@ function beginSelectionDrag(): void {
   const coarse = selected.size > 64
   for (const s of selected) {
     if (s.dragging || s.thicknessLocked) continue // verrouillé = déjà un mesh
+    // LA LOUPE CÈDE LA PLACE AU GESTE. Un trait qui glisse voit son `originX`
+    // réécrit à la fin du geste : son ancre de loupe, elle, est figée — les deux
+    // ne parleraient plus du même point, et le morceau atterrirait à des
+    // millions de px de la pointe. Rendue ICI, avant que `dragging` ne soit
+    // posé, elle sera reprise à la frame suivante si le zoom l'exige encore.
+    retirerLoupe(s, false)
     /**
      * GOMME PIXEL : un mesh de MASQUE, qui emporte le trou avec la bande.
      *
@@ -10303,6 +10644,20 @@ function applyXformToStroke(s: StrokeRec, tf: XformState): StrokeGeom {
  * azimut invariant — ne passe par aucun des deux appelants.
  */
 function poserBrosse(s: StrokeRec, geom: StrokeGeom): void {
+  /**
+   * LA LOUPE TOMBE ICI, et ce site est choisi pour la raison que le commentaire
+   * du jumeau ci-dessous donne : `poserBrosse` est l'écrivain PARTAGÉ des deux
+   * branches qui réécrivent la géométrie d'un trait, précisément pour qu'une
+   * règle ne puisse pas être vraie de l'une et fausse de l'autre.
+   *
+   * POURQUOI ELLE DOIT TOMBER : la loupe fige la POSITION du mesh sur son ancre
+   * `P`, qui ne dépend PAS de `s.originX`. Un trait dont on réécrit l'origine —
+   * un déplacement, une transformation, un ⌘Z sur l'un des deux — garderait donc
+   * son mesh EXACTEMENT où il était : il ne bougerait pas à l'écran. Sans
+   * remonter (`false`) : la passe de visibilité le remet au champ, et la loupe
+   * se repose d'elle-même à la frame suivante si le zoom l'exige encore.
+   */
+  retirerLoupe(s, false)
   if (geom.brush !== undefined) s.brush = geom.brush
   else if (s.brush.cutStartDir !== undefined || s.brush.cutEndDir !== undefined)
     s.brush = { ...s.brush, cutStartDir: undefined, cutEndDir: undefined }
@@ -12823,6 +13178,7 @@ function addStroke(
     queued: false,
     dragging: false,
     previewSplit: false,
+    loupe: false,
   }
   strokes.push(rec)
   index.insert(rec.id)
@@ -13415,8 +13771,9 @@ function retessVisible(): void {
     if (!s.mesh) continue
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
     if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
-    const geo = tessellateStroke(s.points, tessOptionsFor(s))
+    const geo = tessellateStroke(s.points, optionsEcran(s))
     if (geo.indexCount > 0) {
+      if (s.loupe) loupeRetess++
       s.mesh.removeFromParent()
       detruireMeshGrain(s.mesh)
       // Par la PORTE : ce site voit aussi les traits EN GLISSEMENT (une molette
@@ -14563,6 +14920,17 @@ app.ticker.add(() => {
   if (!drawing && !movingSel && !lassoActive && !cutActive) camera.update(app.ticker.deltaMS)
   const shift = camera.rebaseIfNeeded()
   if (shift) {
+    /**
+     * LES ANCRES DE LOUPE SONT EN MONDE, elles aussi — et l'origine flottante
+     * vient de bouger sous elles. Ne pas les décaler ici les laisserait
+     * désigner un point qui n'existe plus : le trait ré-ancré sauterait de la
+     * distance du rebasage (jusqu'à 1e12 unités monde), et son grain avec.
+     * Même geste, même boucle, même raison que les six lignes ci-dessous.
+     */
+    for (const a of ancresLoupe.values()) {
+      a.x -= shift.dx
+      a.y -= shift.dy
+    }
     for (const s of strokes) {
       s.originX -= shift.dx
       s.originY -= shift.dy
@@ -14579,7 +14947,7 @@ app.ticker.add(() => {
       // réécrite à chaque frame par `uploadLive`.
       if (s.mesh) {
         const sh = meshShader(s.mesh)
-        if (sh !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, s.originX, s.originY)
+        if (sh !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, ancreX(s), ancreY(s))
       }
       persist.markDirty(s.id) // l'origine flottante change le repère persisté
     }
@@ -15461,6 +15829,9 @@ function viderDocument(): number[] {
   // Après remplacement ces indices désignent d'autres traits : un ⌘Z hérité
   // irait mordre une encre qui n'a rien à voir.
   history.clear()
+  // Les loupes AVANT le démontage : elles portent une ancre et une place sous le
+  // plafond, et les deux parlent d'un document qui n'existe plus.
+  retirerLoupes()
   for (const s of strokes) unmountStroke(s)
   const anciensIds = strokes.map((s) => s.id)
   strokes.length = 0
@@ -17803,6 +18174,51 @@ window.addEventListener('keyup', (e) => {
 ;(window as unknown as Record<string, unknown>).__encre = {
   camera,
   strokes,
+  /**
+   * SONDE DU RÉ-ANCRAGE (zoom profond, phase 1, T2) — `docs/zoom-profond.md`
+   * §2.4 l'exige NOMMÉMENT, et pour une raison précise : « un livelock est
+   * masqué par le budget de temps ; seul un compteur le dénonce ». `retess`
+   * doit rester à ZÉRO dans la plage de zoom ordinaire, et ne monter que d'UN
+   * par franchissement de LOD.
+   *
+   * `pireA` est la grandeur du déclencheur (px ÉCRAN) sur les traits ré-ancrés,
+   * et `erreurPx` ce qu'elle vaut une fois passée au quantum f32 : c'est la
+   * forme que `precisionEcran()` prendra en T4, pas encore son contrat.
+   */
+  reancrage: () => {
+    let pireA = 0
+    /**
+     * LA GÉOMÉTRIE QUE LES LOUPES TIENNENT, en sommets et en triangles — un
+     * COMPTE, jamais une durée : c'est la seule grandeur de coût qu'un banc
+     * headless puisse rendre honnêtement (le GPU d'une fenêtre sans écran ne
+     * dit rien de celui de Reda), et c'est elle qui décide du sort de la
+     * tranche T3 (le clip O(visible)). Lue sur les meshes POSÉS, pas
+     * re-dérivée : une seconde dérivation mesurerait autre chose que ce qui
+     * est à l'écran (leçon n°66).
+     */
+    let sommets = 0
+    let triangles = 0
+    for (const s of ancresLoupe.keys()) {
+      pireA = Math.max(pireA, aRendu(s))
+      const g = s.mesh?.geometry
+      if (g === undefined) continue
+      sommets += g.positions.length / 2
+      triangles += g.indices.length / 3
+    }
+    return {
+      actifs: ancresLoupe.size,
+      sommets,
+      triangles,
+      retess: loupeRetess,
+      plafond: LOUPE_MAX,
+      plafondAtteint: loupePlafond,
+      seuilHaut: LOUPE_A_HAUT,
+      seuilBas: LOUPE_A_BAS,
+      pireA,
+      erreurPx: pireA * 2 ** -24,
+      ids: [...ancresLoupe.keys()].map((s) => s.id),
+    }
+  },
   app,
   tiles,
   index,

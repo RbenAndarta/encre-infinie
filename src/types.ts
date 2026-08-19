@@ -190,6 +190,26 @@ export interface StrokeRec {
    * jamais (il ne fait pas son apparition, il était déjà là — leçon n°47). */
   previewSplit: boolean
   /**
+   * LOUPE (zoom profond, phase 1, tranche T2) : ce trait est RÉ-ANCRÉ près de
+   * la caméra. Il quitte le champ de chunks — comme `dragging` et
+   * `previewSplit` — et vit sur un mesh individuel dont la géométrie est
+   * tessellée avec `BrushOptions.originShift`, si bien que ses coordonnées
+   * restent PETITES au lieu de valoir des millions de pixels écran.
+   *
+   * POURQUOI : trois sites quantifient la géométrie en f32 et tous suivent
+   * `erreur ≈ magnitude × 2⁻²⁴` (`docs/zoom-profond.md` §1.3). Au zoom profond
+   * la magnitude d'un sommet, ramenée à l'écran, atteint des millions de
+   * pixels : l'encre se disloque. La loupe ramène cette magnitude à la fenêtre.
+   *
+   * MÊME DISCIPLINE QUE `dragging` : aucune branche de montage ne doit le
+   * remettre au champ, et le fondu de naissance ne le concerne JAMAIS — le
+   * trait était déjà à l'écran, il change de chemin, il n'apparaît pas
+   * (leçon n°47). Son ANCRE ne vit pas ici mais dans une table de module
+   * (`ancresLoupe`, main.ts) : une poignée de traits la portent à la fois,
+   * alors que ce drapeau-ci pèse sur les cent mille.
+   */
+  loupe: boolean
+  /**
    * GROUPE DE TRAITS (vague 6, T14) — ≠ groupe de CALQUES (3D, `LayerRec.groupId`).
    * Deux traits du même groupe se sélectionnent ensemble : viser l'un prend
    * l'autre. `undefined` = pas groupé, et c'est le cas de l'immense majorité

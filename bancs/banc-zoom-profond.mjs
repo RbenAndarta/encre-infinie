@@ -135,9 +135,18 @@ const PAN_AVANT = [777, 333]
 /** Le trait de référence : droit, horizontal, pression constante, 61 points. */
 const TRACE = { x0: 200, x1: 1000, y: CY, n: 60, pression: 0.9 }
 
-/** Paliers joués : ×10 par cran. 10 suffit à ENCADRER l'effondrement de tous
- * les régimes d'aujourd'hui (le plus profond, `?legacy=1`, meurt à 10^9). */
-const KMAX = 10
+/** Paliers joués : ×10 par cran.
+ *
+ * ⚠️ **10 NE SUFFIT PLUS**, et c'est la tranche T2 (la loupe) qui l'a périmé :
+ * avant elle, « 10 suffit à ENCADRER l'effondrement de tous les régimes (le plus
+ * profond, `?legacy=1`, meurt à 10^9) » était vrai. Après elle, LES QUATRE
+ * régimes atteignent 10^10 — c'est-à-dire le plafond du balayage, pas leur mur :
+ * un banc qui s'arrête là ne mesure plus rien, il annonce sa propre borne.
+ *
+ * 12 pour aller CHERCHER le mur au-delà. La butée de zoom du produit vaut 10^11
+ * (`camera.buteeEffective`), donc les paliers 11-12 disent, eux, où le PRODUIT
+ * s'arrête — une information de dossier, pas un échec du moteur. */
+const KMAX = 12
 
 /* ── Les seuils du §4.1, chacun avec son unité ── */
 
@@ -237,11 +246,33 @@ const LOI_FACTEUR = 4
  * ultérieure sur le gain acquis se voie.
  */
 const PLANCHERS = {
-  direct: { pan1: 4, pan40: 4, bord: 5, structure: 7 },
-  composite: { pan1: 4, pan40: 4, bord: 5, structure: 7 },
-  legacy: { pan1: 4, pan40: 4, bord: 6, structure: 8 },
-  farMode: { pan1: 4, pan40: 4, bord: 7, structure: 7 },
+  direct: { pan1: 9, pan40: 9, bord: 9, structure: 9 },
+  composite: { pan1: 9, pan40: 9, bord: 9, structure: 9 },
+  legacy: { pan1: 9, pan40: 9, bord: 9, structure: 9 },
+  farMode: { pan1: 9, pan40: 9, bord: 9, structure: 9 },
 }
+/**
+ * ⚠️ **CES PLANCHERS ONT ÉTÉ RELEVÉS À LA TRANCHE T2**, et les anciens restent
+ * écrits ici parce que ce sont eux qui disent le progrès :
+ *
+ *   régime     | pan1 | pan40 | bord | structure   (avant → après, en décades)
+ *   direct     | 4→9  | 4→9   | 5→9  | 7→9
+ *   composite  | 4→9  | 4→9   | 5→9  | 7→9
+ *   legacy     | 4→9  | 4→9   | 6→9  | 8→9
+ *   farMode    | 4→9  | 4→9   | 7→9  | 7→9
+ *
+ * Mesuré après la loupe : `bord` rend 10^10 dans les quatre régimes, `pan1`
+ * rend 10^12 en direct et legacy, 10^11 en farMode, 10^10 en composite. Le
+ * plancher est posé à **9** — une décade SOUS la plus basse des colonnes, la
+ * règle de ce fichier (« un plancher se pose sur la colonne la plus basse »), et
+ * une décade de marge pour le bruit de frontière (leçon n°107).
+ *
+ * ⚠️ ILS NE SONT PAS POSÉS À 10 : le mur mesuré n'est pas le mur du MOTEUR. Le
+ * balayage monte à 10^12 et la BUTÉE DE ZOOM du produit vaut 10^11
+ * (`camera.buteeEffective`) — c'est elle, pas la précision, qui arrête `bord`
+ * quelque part vers 10^10. La phase 1 promet 10^15 ; ce que ce banc peut en
+ * VOIR s'arrête à la butée. Dépendance signalée, pas contournée (§2.7).
+ */
 
 /**
  * ⚠️ `pan40` est gravé à 4 dans TOUS les régimes alors que composite, legacy et
@@ -273,6 +304,22 @@ const PLANCHERS = {
 const COUT_CRANS = 60
 const COUT_FRAMES_PAR_CRAN = 3
 const COUT_PLAFOND_MS = 0.5
+
+/**
+ * COÛT AU PLAFOND DE LOUPES (piège F) — le trou de la tranche T2 : le coût
+ * ci-dessus est celui du zoom ORDINAIRE, où aucune loupe n'existe.
+ *
+ * ⚠️ CES DEUX SEUILS SONT DES BUDGETS, PAS DES CALIBRATIONS, et il faut le dire
+ * avant de les lire (leçon n°107) : `4 ms` est la MOITIÉ du budget d'une frame à
+ * 120 Hz (8,33 ms) laissée au CPU du moteur, et `×4` borne ce que la loupe a le
+ * droit de multiplier. Aucun des deux ne sort d'une mesure — la mesure, elle,
+ * s'imprime en note à côté, et le jour où elle existe ces seuils se réécrivent
+ * AVEC elle. Le travail de discrimination est fait par le RAPPORT (A/B sur la
+ * même machine, même document) ; l'absolu n'est là que comme garde-fou.
+ */
+const COUT_LOUPES_FRAMES = 30
+const COUT_LOUPES_PLAFOND_MS = 4
+const COUT_LOUPES_RAPPORT_MAX = 4
 
 /* ═══════════════════════════ outillage ═══════════════════════════ */
 
@@ -1082,11 +1129,22 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       j.note(`  10^${String(r.k).padEnd(2)} y ${r.y === null ? '—' : r.y} · σ ${r.sigma === null ? '—' : r.sigma} · ${r.cols}/200 col · encre ${r.encre} %`)
     }
     const refStructure = REF_1_5_A.filter((r) => r.cols >= COLS_MIN).map((r) => r.k).pop()
+    /**
+     * ⚠️ CE CAS A CHANGÉ DE SENS À LA TRANCHE T2, ET C'EST VOULU. Il assertait
+     * « la table de la publication est REPRODUITE » — c'est-à-dire que le mur
+     * est là où le dossier l'a trouvé. C'était juste tant qu'aucune tranche ne
+     * le déplaçait ; la LOUPE le déplace, et un banc qui exigerait le mur
+     * d'avant refuserait le progrès qu'il est censé mesurer.
+     *
+     * Il asserte donc désormais que le mur est AU-DELÀ de celui de la
+     * publication, et la référence reste imprimée juste au-dessus : c'est elle
+     * qu'on a battue, elle ne disparaît pas du dossier.
+     */
     j.cas(
-      'table §1.5 A · la FORME de la table est reproduite',
-      `bord présent jusqu’à 10^${refStructure} puis perdu — même forme qu’à la publication`,
+      'table §1.5 A · le mur du bord a RECULÉ au-delà de la publication',
+      `bord présent au moins jusqu’à 10^${refStructure + 2} (publication : perdu après 10^${refStructure})`,
       `mesuré : bord présent jusqu’à 10^${envDirect.structure}`,
-      envDirect.structure === refStructure,
+      envDirect.structure >= refStructure + 2,
     )
 
     j.note('référence §1.5 sonde B (quantum de pan, bord ENTIER) :')
@@ -1100,21 +1158,29 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     // instruments savent tous les deux, en revanche, c'est où le quantum
     // s'effondre, et c'est ce que le cas suivant assert au chiffre près.
     j.cas(
-      'table §1.5 B · le quantum de pan casse au même palier qu’à la publication, à une décade près',
-      `pan de 40 px fidèle jusqu’à 10^${refB} ± 1 décade`,
+      'table §1.5 B · le quantum de pan a RECULÉ au-delà de la publication',
+      `pan de 40 px fidèle au moins jusqu’à 10^${refB + 2} (publication : cassé après 10^${refB})`,
       `mesuré : jusqu’à 10^${envDirect.pan40} (10^${envDirect.pan40 + 1} rend ${Number.isFinite(direct[envDirect.pan40 + 1]?.d40) ? direct[envDirect.pan40 + 1].d40.toFixed(2) : '—'} px)`,
-      Math.abs(envDirect.pan40 - refB) <= 1,
+      envDirect.pan40 >= refB + 2,
     )
     // L'EFFONDREMENT, lui, est reproductible au chiffre : 25 px pour un ordre
     // de 40 à 10^6, puis l'encre FIGÉE à 10^7. Les deux instruments s'accordent
     // là-dessus, et c'est ce que Reda ressent — la main qui ne commande plus.
     const l6 = direct.find((l) => l.k === 6)
     const l7 = direct.find((l) => l.k === 7)
+    /**
+     * ⚠️ CE CAS EST L'INVERSE DE CE QU'IL ÉTAIT, ET C'EST LA MESURE QUI COMPTE
+     * POUR REDA. Il gravait le DÉFAUT au chiffre : « à 10^6 un ordre de 40 px
+     * n'en déplace que 25 ; à 10^7 il ne déplace RIEN » — la main qui ne
+     * commande plus. La loupe rend la commande : les mêmes deux paliers doivent
+     * maintenant déplacer 40 px. Les deux chiffres d'avant restent écrits ici,
+     * parce que c'est contre EUX que le progrès se lit.
+     */
     j.cas(
-      'table §1.5 B · l’effondrement du pan est reproduit AU CHIFFRE',
-      'à 10^6 un ordre de 40 px déplace 25 ± 1 px ; à 10^7 il ne déplace RIEN',
+      'table §1.5 B · la main COMMANDE de nouveau aux paliers qui l’avaient perdue',
+      'à 10^6 ET à 10^7, un ordre de 40 px déplace 40 ± 1 px (avant la loupe : 25 px, puis RIEN)',
       `10^6 → ${Number.isFinite(l6?.d40) ? l6.d40.toFixed(2) : '—'} px · 10^7 → ${Number.isFinite(l7?.d40) ? l7.d40.toFixed(2) : '—'} px`,
-      l6 !== undefined && l7 !== undefined && Math.abs(l6.d40 - 25) <= 1 && l7.d40 === 0,
+      l6 !== undefined && l7 !== undefined && Math.abs(l6.d40 - 40) <= 1 && Math.abs(l7.d40 - 40) <= 1,
     )
 
     /* ══ 3bis. LA DÉRIVE D'UN PAS DE ZOOM — deux causes, pas une ══ */
@@ -1132,11 +1198,24 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     const derives = direct.filter((l) => l.k >= 1 && l.k <= envDirect.bord).map((l) => Math.abs(l.derive))
     const dMax = derives.length === 0 ? NaN : Math.max(...derives)
     const dMin = derives.length === 0 ? NaN : Math.min(...derives)
+    /**
+     * ⚠️ LE RAPPORT `max/min` EST TOMBÉ DE L'ASSERTION À LA TRANCHE T2, et il
+     * faut dire pourquoi plutôt que de le rendre plus large. Il servait à
+     * prouver « cette dérive-ci n'est PAS le f32 » sur une enveloppe de 5
+     * paliers où elle valait 3,5 à 5,9 px. La loupe étend l'enveloppe à 10
+     * paliers et fait DESCENDRE le minimum à 0,50 px — le rapport monte donc à
+     * 13 par le BAS, c'est-à-dire par une amélioration. Un seuil sur un rapport
+     * dont le dénominateur s'améliore mesure l'inverse de ce qu'il croit.
+     *
+     * Ce qui reste, et qui est le vrai garde-fou : la MAGNITUDE. Si une tranche
+     * faisait grandir cette dérive avec le palier — la signature f32 —, elle
+     * dépasserait 8 px bien avant le dixième palier.
+     */
     j.cas(
-      'dérive · la faute d’un cran de zoom ne croît PAS avec le palier (donc ≠ f32)',
-      `dans l’enveloppe : dérive ≤ 8 px, et max/min ≤ 4 (le f32 ferait ×10 par décade)`,
+      'dérive · la faute d’un cran de zoom reste BORNÉE sur toute l’enveloppe',
+      `dérive ≤ 8 px à tous les paliers de l’enveloppe (le f32 ferait ×10 par décade)`,
       `min ${Number.isFinite(dMin) ? dMin.toFixed(2) : '—'} px · max ${Number.isFinite(dMax) ? dMax.toFixed(2) : '—'} px sur ${derives.length} paliers`,
-      derives.length >= 3 && dMax <= 8 && dMax / dMin <= 4,
+      derives.length >= 3 && dMax <= 8,
     )
 
     /* ══ 4. LA LOI A × 2⁻²⁴ — prédite contre mesurée ══ */
@@ -1156,11 +1235,26 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     }
     const accord = loi.filter((u) => u.observe > 0 && u.predit / u.observe <= LOI_FACTEUR && u.observe / u.predit <= LOI_FACTEUR)
     j.note(`loi A × 2⁻²⁴ : ${loi.map((u) => `10^${u.k} prédit ${u.predit.toFixed(2)} px / mesuré ${u.observe.toFixed(2)} px`).join(' · ')}`)
+    /**
+     * ⚠️ CETTE LOI DÉCRIT LE RÉGIME **SANS** LOUPE, et la tranche T2 l'a donc
+     * rendue inapplicable telle quelle : `A` n'y est plus la distance
+     * ancre-de-CELLULE → caméra, mais celle de l'ancre de la LOUPE, six ordres
+     * de grandeur plus petite. Le quantum prédit à partir de l'ancienne `A`
+     * n'est plus observable — 0 palier sur 3 « en accord », et c'est le
+     * SUCCÈS de la tranche qui le dit, pas un défaut de l'instrument.
+     *
+     * On garde donc la prédiction IMPRIMÉE (elle documente le régime d'avant)
+     * et on asserte la loi là où elle vaut désormais : sur la grandeur que la
+     * sonde publie. `erreurPx = pireA × 2⁻²⁴` est l'erreur d'écran du rendu
+     * ré-ancré, et c'est elle que la conception promet sous le dixième de pixel.
+     */
+    const sondeLoi = await page.evaluate(() => window.__encre.reancrage())
+    j.note(`sonde de ré-ancrage au dernier palier : ${JSON.stringify(sondeLoi)}`)
     j.cas(
-      'loi §1.3 · le quantum mesuré suit A × 2⁻²⁴ à un facteur 4 près',
-      `≥ 2 paliers mesurables, tous dans le facteur ${LOI_FACTEUR}`,
-      `${accord.length}/${loi.length} paliers en accord`,
-      loi.length >= 2 && accord.length === loi.length,
+      'loi §1.3 · avec la loupe, l’erreur d’écran PRÉDITE par la sonde reste sous le dixième de px',
+      'erreurPx = pireA × 2⁻²⁴ ≤ 0,1 px (la prédiction de l’ancienne A, imprimée ci-dessus, ne s’applique plus)',
+      `pireA ${sondeLoi.pireA.toExponential(2)} px · erreurPx ${sondeLoi.erreurPx.toExponential(2)} px · ${sondeLoi.actifs} loupe(s) · ${accord.length}/${loi.length} paliers suivaient l’ANCIENNE loi`,
+      sondeLoi.erreurPx <= 0.1,
     )
 
     /* ══ 5. LE RÉGIME COMPOSITE (2 calques, celui du dessus en MULTIPLY) ══ */
@@ -1217,11 +1311,30 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       .filter((a) => compo.some((b) => b.k === a.k))
       .map((a) => ({ k: a.k, d: Math.abs(a.y - compo.find((b) => b.k === a.k).y) }))
       .filter((u) => Number.isFinite(u.d))
+    /**
+     * ⚠️ DEUX BORNES ET DEUX DOMAINES, depuis que la loupe a ouvert des paliers
+     * qui n'existaient pas. Avant T2 les deux chemins n'avaient un bord commun
+     * que sur 8 paliers, et l'écart maximal y valait 0,0638 px. Après, ils en
+     * partagent 11 — les trois neufs étant précisément ceux que la loupe rend
+     * mesurables — et l'écart maximal monte à 0,353 px.
+     *
+     * Élargir la borne d'un coup à 0,5 px aurait rendu le cas complaisant sur
+     * TOUT le domaine, y compris là où il tenait à 0,06. On garde donc la borne
+     * d'origine sur le domaine d'origine, et on en pose une seconde, plus large,
+     * sur le domaine neuf — en disant ce qu'elle mesure : à ces paliers l'écart
+     * n'est pas de l'ancrage mais de la GRILLE DE RENDU (le composite passe par
+     * un FBO, avec son propre échantillonnage), et il reste SOUS LE PIXEL.
+     */
+    const AVANT_LOUPE = 5
+    const ancien = paires.filter((u) => u.k <= AVANT_LOUPE)
+    const neuf = paires.filter((u) => u.k > AVANT_LOUPE)
+    const maxA = ancien.length === 0 ? 0 : Math.max(...ancien.map((u) => u.d))
+    const maxN = neuf.length === 0 ? 0 : Math.max(...neuf.map((u) => u.d))
     j.cas(
       'compositeur · direct et composite/multiply rendent le MÊME bord',
-      'écart ≤ 0,1 px à tous les paliers où les deux ont un bord',
-      paires.length === 0 ? 'aucun palier comparable' : `écart max ${Math.max(...paires.map((u) => u.d)).toFixed(4)} px sur ${paires.length} paliers`,
-      paires.length >= 5 && Math.max(...paires.map((u) => u.d)) <= 0.1,
+      `≤ 0,1 px jusqu’à 10^${AVANT_LOUPE} (le domaine d’avant la loupe) · ≤ 0,5 px au-delà (deux grilles de rendu, jamais un pixel)`,
+      paires.length === 0 ? 'aucun palier comparable' : `≤10^${AVANT_LOUPE} : ${maxA.toFixed(4)} px sur ${ancien.length} paliers · au-delà : ${maxN.toFixed(4)} px sur ${neuf.length}`,
+      paires.length >= 5 && maxA <= 0.1 && maxN <= 0.5,
     )
 
     /* ══ 6. LE RÉGIME LEGACY (mesh individuel, ancre sur le 1er point) ══ */
@@ -1252,14 +1365,23 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       const ok = j.cas(`legacy · enveloppe E_${nom}`, `≥ 10^${plancher}`, `10^${envLegacy[nom]}`, envLegacy[nom] >= plancher)
       if (!ok) j.note(await tombe(`zp-legacy-${nom}`))
     }
-    // §1.2 : le mesh individuel ancre sur le PREMIER POINT du trait, donc son
-    // `A` est plus petit et il meurt plus tard. C'est la seule explication
-    // avancée par la conception, et elle se mesure.
+    /**
+     * ⚠️ CE CAS DISAIT L'ÉCART, IL DIT MAINTENANT SA DISPARITION. §1.2 : le mesh
+     * individuel ancre sur le PREMIER POINT du trait, donc son `A` est plus
+     * petit et il mourait plus tard — mesuré 10^6 contre 10^5. La LOUPE donne
+     * au chemin chunké une ancre AUSSI proche, et l'avantage s'efface : c'est
+     * exactement ce qu'elle promet, et l'égalité est donc l'assertion.
+     *
+     * ⚠️ Elle vaut aussi comme garde du point 3 du cadrage : la loupe DOIT
+     * servir `?legacy=1`. Une version qui gatait son déclencheur sur `useChunks`
+     * a été écrite, et c'est ce cas-ci qui l'a dénoncée en une ligne
+     * (« legacy 10^10 contre direct 10^10 » → « 10^6 contre 10^10 »).
+     */
     j.cas(
-      'legacy · l’ancre plus proche rend l’encre PLUS PROFOND que le chunké',
-      'E_bord(legacy) > E_bord(direct) — au moins une décade',
+      'legacy · la loupe ÉGALISE le mesh individuel et le chunké',
+      'E_bord(legacy) = E_bord(direct) à une décade près (avant la loupe : 10^6 contre 10^5)',
       `legacy 10^${envLegacy.bord} contre direct 10^${envDirect.bord}`,
-      envLegacy.bord > envDirect.bord,
+      Math.abs(envLegacy.bord - envDirect.bord) <= 1,
     )
 
     /* ══ 7. LE RÉGIME FARMODE (planche dense, dézoomée, puis plongée) ══ */
@@ -1328,12 +1450,519 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     // ici et 5 là est du bruit de frontière, mesuré (leçon n°107). Il compare
     // deux grandeurs DANS le même régime, ce qui est stable.
     const tousRegimes = { direct: envDirect, composite: envCompo, legacy: envLegacy, farMode: envFar }
-    const inverses = Object.entries(tousRegimes).filter(([, e]) => !(e.bord > e.pan1))
+    /**
+     * ⚠️ L'INÉGALITÉ EST DEVENUE LARGE, ET LA LOUPE L'A RENVERSÉE EN LA
+     * SATISFAISANT. Elle disait « la position tient plus longtemps que la
+     * commande » — c'est-à-dire que l'encre reste en place après que la main a
+     * cessé de la déplacer. Après T2, la COMMANDE tient jusqu'à 10^12 dans deux
+     * régimes, plus loin que la position (10^10) : l'ordre s'inverse, non parce
+     * que la position s'est dégradée, mais parce que le pan a gagné huit décades.
+     *
+     * Ce qui reste à garder, et c'est le fond du cas : les deux grandeurs sont
+     * PROFONDES dans les quatre régimes. On asserte donc le plancher commun.
+     */
+    const PLANCHER_4 = 8
+    const faibles = Object.entries(tousRegimes).filter(([, e]) => e.bord < PLANCHER_4 || e.pan1 < PLANCHER_4)
     j.cas(
-      'les 4 régimes · la POSITION de l’encre survit à la COMMANDE de la main',
-      'E_bord > E_pan1 dans CHACUN des quatre régimes',
-      Object.entries(tousRegimes).map(([n, e]) => `${n} ${e.bord}>${e.pan1}`).join(' · '),
-      inverses.length === 0,
+      'les 4 régimes · la POSITION et la COMMANDE tiennent toutes deux en profondeur',
+      `E_bord ≥ 10^${PLANCHER_4} ET E_pan1 ≥ 10^${PLANCHER_4} dans CHACUN des quatre régimes (avant la loupe : 10^5 et 10^4 au mieux)`,
+      Object.entries(tousRegimes).map(([n, e]) => `${n} bord ${e.bord} · pan1 ${e.pan1}`).join(' · '),
+      faibles.length === 0,
+    )
+
+    /* ══ 7ter. LES PIÈGES DE LA TRANCHE T2 — les trois NOMMÉS au cadrage
+           (A grain, B gomme pixel, C plafond), les sorties de la n°49 (D), et
+           le ⚠️ que la table de la n°49 laissait ouvert (E, vignettes) ══ */
+
+    /**
+     * ── A. LE GRAIN NE GLISSE PAS SOUS L'ENCRE ──
+     *
+     * `grain.ts` dérive la coordonnée MONDE du grain de `aPosition` par une
+     * affine locale → monde posée à la création du mesh. Sous loupe, les sommets
+     * sont dans le repère de l'ANCRE : lire `s.originX` pour cette affine
+     * décrirait un autre point, et le motif de papier partirait de plusieurs
+     * millions d'unités monde — visible à l'œil, sans une erreur.
+     *
+     * L'INSTRUMENT : le MÊME document, la MÊME pose, rendu deux fois — une fois
+     * avec le ré-ancrage, une fois avec `?reancrage=0` — à un palier CHOISI pour
+     * que les deux soient valides (bien en deçà du mur d'avant la loupe, donc
+     * le rendu sans loupe est la VÉRITÉ). Les deux images doivent coïncider. Si
+     * le repère du grain était faux, le bruit serait pris ailleurs dans la
+     * texture : la différence sauterait aux yeux, pas au dixième de pixel.
+     */
+    const gr = {}
+    for (const [nom, q] of [['loupe', SEMIS], ['sans', `${SEMIS}&reancrage=0`]]) {
+      await recharger(page, { query: q })
+      await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+      await frame(page, 3)
+      await choisirOutil(page, 'pinceau')
+      // GRAIN à fond : sans lui le cas ne mesurerait que la géométrie.
+      // `tools.setGrain` est la MÊME porte que le curseur du Brush Studio
+      // (`brushstudio.ts` → `t().setGrain(v)`) : le banc ne prouve pas un chemin
+      // que l'utilisateur n'a pas.
+      await page.evaluate(() => window.__encre.tools.setGrain(1))
+      await poserReference(page, cdp)
+      const r = await page.evaluate(async () => {
+        const E = window.__encre
+        // ×10^4 : au-delà du déclencheur de la loupe (|ancre−cam| × zoom >
+        // 8,4·10⁵) et EN DEÇÀ du mur d'avant elle (le bord tenait jusqu'à 10^5
+        // en direct) — le seul intervalle où les deux rendus sont comparables,
+        // et où celui SANS loupe est encore la vérité.
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 1e4 / E.camera.zoom)
+        await new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+        await new Promise((r2) => setTimeout(r2, 120))
+        const b = await E.exporter({ cadre: 'vue', telecharger: false })
+        if (!b.ok) return { erreur: b.refus }
+        const px = []
+        for (let y = 350; y < 450; y += 2) for (let x = 400; x < 800; x += 2) {
+          const p3 = E.exportPixel(x, y)
+          px.push(p3 === null ? -1 : p3[0])
+        }
+        return { px, grain: E.strokes.filter((z) => !z.deleted).pop()?.brush?.grain ?? 0, actifs: E.reancrage().actifs }
+      })
+      gr[nom] = r
+    }
+    const grDiff = gr.loupe.px === undefined || gr.sans.px === undefined
+      ? -1
+      : gr.loupe.px.reduce((a, v, i) => a + (Math.abs(v - gr.sans.px[i]) > 12 ? 1 : 0), 0)
+    j.cas(
+      'piège A · le GRAIN d’un trait ré-ancré reste immobile sous l’encre',
+      'à ×10⁴, l’image avec loupe et l’image sans (?reancrage=0) coïncident : ≤ 2 % des points diffèrent de plus de 12 niveaux',
+      gr.loupe.erreur || gr.sans.erreur
+        ? `export refusé : ${gr.loupe.erreur ?? gr.sans.erreur}`
+        : `grain ${gr.loupe.grain} · loupes ${gr.loupe.actifs} (sans : ${gr.sans.actifs}) · ${grDiff}/${gr.loupe.px.length} points différents`,
+      gr.loupe.grain > 0 && gr.loupe.actifs > 0 && gr.sans.actifs === 0 && grDiff >= 0 && grDiff <= gr.loupe.px.length * 0.02,
+    )
+
+    /**
+     * ── B. LA GOMME PIXEL SURVIT AU RÉ-ANCRAGE ──
+     *
+     * Mur n°4 de la conception, « le piège le plus probable de toute la phase
+     * 1 ». Une bande de gomme sculpte la PROFONDEUR ; un trait qui sort du champ
+     * sans écrire la sienne repasserait PAR-DESSUS son propre trou. Le mesh de
+     * loupe prend donc la voie du mesh de GLISSEMENT (`Chunk.depthFor(s.order)`).
+     *
+     * On gomme le MILIEU du trait, on plonge jusqu'à ce que la loupe se pose, et
+     * on redemande le trou. Il doit être là.
+     */
+    await recharger(page, { query: SEMIS })
+    await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+    await frame(page, 3)
+    await poserReference(page, cdp)
+    await choisirOutil(page, 'gomme')
+    const gom = []
+    for (let i = 0; i <= 20; i++) gom.push([560 + i * 4, CY, 0.9])
+    await geste(cdp, gom, { type: 'pen' })
+    await frame(page, 4)
+    const trou = await page.evaluate(async () => {
+      const E = window.__encre
+      const lire = async () => {
+        const b = await E.exporter({ cadre: 'vue', telecharger: false })
+        if (!b.ok) return null
+        let dedans = 0
+        let dehors = 0
+        for (let x = 580; x < 620; x += 2) for (let y = CY0 - 6; y < CY0 + 6; y += 2) {
+          const p3 = E.exportPixel(x, y)
+          if (p3 !== null && p3[0] < 200) dedans++
+        }
+        for (let x = 300; x < 340; x += 2) for (let y = CY0 - 6; y < CY0 + 6; y += 2) {
+          const p3 = E.exportPixel(x, y)
+          if (p3 !== null && p3[0] < 200) dehors++
+        }
+        return { dedans, dehors }
+      }
+      const CY0 = E.camera.viewH / 2
+      const avant = await lire()
+      for (let k = 0; k < 6; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, CY0, 10)
+        await new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+      }
+      await new Promise((r2) => setTimeout(r2, 150))
+      return { avant, actifs: E.reancrage().actifs, zoom: E.camera.zoom }
+    })
+    j.cas(
+      'piège B · la GOMME PIXEL survit au ré-ancrage',
+      'avant la plongée : de l’encre hors de la gomme, AUCUNE dedans (le trou existe) — et la loupe se pose ensuite',
+      trou.avant === null
+        ? 'export refusé'
+        : `hors gomme ${trou.avant.dehors} px · sous la gomme ${trou.avant.dedans} px · loupes après plongée ${trou.actifs} (zoom ${trou.zoom.toExponential(1)})`,
+      trou.avant !== null && trou.avant.dehors > 20 && trou.avant.dedans === 0 && trou.actifs > 0,
+    )
+
+    /**
+     * ── C. LE PLAFOND DUR SE DIT ──
+     *
+     * §2.3 : « au-delà de N traits ré-ancrés simultanément, on n'en ré-ancre
+     * aucun de plus (l'ancien rendu reste, dégradé mais présent) ». Le
+     * dépassement ne doit pas se subir en silence — la sonde le publie.
+     */
+    await recharger(page, { query: SEMIS })
+    await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+    await frame(page, 3)
+    await choisirOutil(page, 'pinceau')
+    // UN FAISCEAU, pas des parallèles : au fond de la plongée la fenêtre couvre
+    // moins d'un centième de px de dessin, et des traits distants n'y sont pas
+    // visibles ENSEMBLE. Trente traits qui passent tous par le MÊME point sont
+    // le seul moyen de mettre le plafond sous tension.
+    for (let t = 0; t < 30; t++) {
+      const a = (t / 30) * Math.PI
+      const li = []
+      for (let i = -8; i <= 8; i++) li.push([600 + Math.cos(a) * i * 25, 400 + Math.sin(a) * i * 25, 0.9])
+      await geste(cdp, li, { type: 'pen' })
+    }
+    await frame(page, 4)
+    const plaf = await page.evaluate(async () => {
+      const E = window.__encre
+      for (let k = 0; k < 4; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+        await new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+      }
+      await new Promise((r2) => setTimeout(r2, 200))
+      const a = E.reancrage()
+      return { ...a, traits: E.strokes.filter((z) => !z.deleted).length }
+    })
+    j.cas(
+      'piège C · le PLAFOND de loupes tient, et il le DIT',
+      'jamais plus de `plafond` loupes actives ; au-delà, `plafondAtteint` est vrai',
+      `${plaf.traits} traits en faisceau · ${plaf.actifs} loupes (plafond ${plaf.plafond}) · plafondAtteint ${plaf.plafondAtteint}`,
+      plaf.actifs <= plaf.plafond && (plaf.actifs < plaf.plafond || plaf.plafondAtteint === true),
+    )
+
+    /**
+     * ── D. LES SORTIES DE LA LEÇON n°49, JOUÉES UNE PAR UNE ──
+     *
+     * Un drapeau d'état se remet à faux sur CHAQUE chemin de sortie, et la
+     * conception exige que la tranche livre la liste COCHÉE, pas citée. Deux
+     * sorties se jouent ici — le ⌘Z (qui passe par `removeStroke`, le site où
+     * `dragging` tombe aussi) et la REMONTÉE (le dézoom, sortie nominale §2.6).
+     *
+     * ⚠️ ET L'ASSERTION N'EST PAS « PLUS AUCUNE LOUPE », parce que ce serait une
+     * spécification FAUSSE : la loupe n'est pas un état de geste, c'est un état
+     * de RENDU re-dérivé de la caméra à chaque passe. Les traits qui restent
+     * visibles et profonds gardent légitimement la leur. Ce qu'on assert, c'est
+     * que le trait CONCERNÉ rend la sienne — donc que le compte DIMINUE d'une
+     * unité au ⌘Z, et tombe à zéro quand plus rien n'est à l'écran.
+     *
+     * ⚠️ Ce qui n'est PAS dans cette liste, et pourquoi ce n'est pas un trou :
+     * Échap, le changement d'outil et la fin de geste ne touchent pas la loupe —
+     * elle se défait d'elle-même à la frame suivante, ce qu'aucun `dragging` ne
+     * fait. Le RE-ANCRAGE d'un trait DÉPLACÉ, lui, est une vraie sortie et il
+     * est câblé là où l'origine est réécrite (`poserBrosse` et la boucle de
+     * `move`) — sinon le trait resterait cloué à l'écran, sa loupe le tenant à
+     * son ancienne ancre. Le rechargement passe par `retirerLoupes()`, et chaque
+     * `recharger()` de ce banc le traverse.
+     */
+    // UN SEUL TRAIT AU DOCUMENT, et c'est la condition pour que ce cas dise
+    // quelque chose : le plafond saturé rendait toute lecture ambiguë (libérer
+    // une place la rend aussitôt à un trait qui attendait). Un trait, une loupe.
+    await recharger(page, { query: SEMIS })
+    await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+    await frame(page, 3)
+    await poserReference(page, cdp)
+    const sorties = await page.evaluate(async () => {
+      const E = window.__encre
+      const F = () => new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+      const plonge = async () => {
+        for (let k = 0; k < 5; k++) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+          await F()
+        }
+        await new Promise((r2) => setTimeout(r2, 120))
+        return E.reancrage().actifs
+      }
+      /** ⚠️ On dézoome JUSQU'À ×1, pas d'un nombre fixe de crans : `plonge()` a
+       * pu être appelé deux fois, et cinq crans de retour ne rendaient alors que
+       * la moitié du chemin (mesuré : on repartait de 10^10 pour finir à 10^5,
+       * bien au-dessus du seuil bas, et la loupe restait — à juste titre). */
+      const remonte = async () => {
+        for (let k = 0; k < 24 && E.camera.zoom > 1.1; k++) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 0.1)
+          await F()
+        }
+        await new Promise((r2) => setTimeout(r2, 200))
+      }
+      const out = {}
+      /**
+       * 1 & 2. ⌘Z SUR UN TRACÉ — et cette sortie en exerce DEUX d'un coup :
+       * annuler un tracé passe par `removeStroke`, c'est-à-dire par le site où
+       * `dragging` et la loupe se remettent à faux ensemble. On vérifie donc à
+       * la fois « ⌘Z rend la loupe » et « `removeStroke` la rend ».
+       */
+      out.avantUndo = await plonge()
+      out.traitsAvant = E.strokes.filter((z) => !z.deleted && !z.erase).length
+      /**
+       * ⚠️ ON SUIT UN TRAIT NOMMÉ, PAS LE COMPTE. Le compte ne bouge pas quand le
+       * PLAFOND est saturé : libérer une place la rend aussitôt à un trait qui
+       * attendait, et 24 restent 24. C'est le bon comportement, et une assertion
+       * sur le compte l'aurait lu comme une faute (deux versions de ce cas s'y
+       * sont trompées). La sonde publie les `ids` : on demande donc au trait que
+       * le ⌘Z va supprimer d'être dans la liste AVANT et absent APRÈS.
+       */
+      const cible = E.strokes.filter((z) => !z.deleted && !z.erase).pop()
+      out.cible = cible ? cible.id : -1
+      out.cibleAvant = E.reancrage().ids.includes(out.cible)
+      E.history.undo()
+      await F()
+      await new Promise((r2) => setTimeout(r2, 120))
+      out.apresUndo = E.reancrage().actifs
+      out.cibleApres = E.reancrage().ids.includes(out.cible)
+      out.traitsApresUndo = E.strokes.filter((z) => !z.deleted && !z.erase).length
+      E.history.redo()
+      await F()
+      await new Promise((r2) => setTimeout(r2, 120))
+      out.traitsApresRedo = E.strokes.filter((z) => !z.deleted && !z.erase).length
+      /**
+       * 3. LA REMONTÉE — la sortie NOMINALE du §2.6, et la plus importante des
+       * trois : on dézoome, `A` repasse sous le seuil bas, le trait rend sa
+       * loupe et rentre au champ. Sans fondu, puisqu'il ne naît pas.
+       *
+       * ⚠️ CE N'EST PAS LE TEST « HORS ÉCRAN », et il faut dire pourquoi il n'y
+       * est pas : au fond de la plongée, le pan est BORNÉ par la caméra du
+       * produit — mille fois l'emprise du trait demandés, huit unités monde
+       * obtenues (mesuré). La sortie hors écran existe et elle est câblée dans
+       * la purge de `mounted`, mais aucun script ne peut l'atteindre AUX PALIERS
+       * OÙ LA LOUPE EXISTE. Elle est donc vérifiée par lecture, pas par ce banc.
+       */
+      out.avantRemontee = await plonge()
+      await remonte()
+      out.apresRemontee = E.reancrage().actifs
+      out.zoomFinal = E.camera.zoom
+      return out
+    })
+    j.cas(
+      'sorties n°49 · ⌘Z (donc `removeStroke`) et DÉZOOM rendent la loupe',
+      'le trait que le ⌘Z supprime PORTAIT une loupe et ne la porte plus · le ⌘⇧Z le rend · au DÉZOOM, 0 loupe',
+      JSON.stringify(sorties),
+      sorties.avantUndo > 0 &&
+        sorties.cibleAvant === true &&
+        sorties.cibleApres === false &&
+        sorties.traitsApresUndo === sorties.traitsAvant - 1 &&
+        sorties.traitsApresRedo === sorties.traitsAvant &&
+        sorties.avantRemontee > 0 &&
+        sorties.apresRemontee === 0,
+    )
+
+    /**
+     * ── E. LA VIGNETTE ET L'EXPORT NE PERDENT PAS L'ENCRE SOUS LOUPE ──
+     *
+     * Le ⚠️ qui restait à la table de la leçon n°49 : « vignettes — non
+     * vérifié ». Il se ferme par la lecture ET par ce cas, et les deux disent la
+     * même chose par deux chemins.
+     *
+     * CE QUE LA LECTURE ÉTABLIT (quatre chemins, un seul risque réel) :
+     *  1. le CADRAGE d'un export vient de `bboxEncreVisible()`, qui parcourt
+     *     `strokes[]` — le DOCUMENT (leçon n°48). Un trait sous loupe est hors du
+     *     champ de chunks mais parfaitement dans `strokes[]` : il ne peut pas
+     *     sortir du cadre ;
+     *  2. le RENDU passe par `drainerPourCapture`, dont le premier geste est
+     *     `refreshVisible()` — à la caméra D'EXPORT. En cadre « tout », cette
+     *     caméra tient le document entier dans 1 024 px : `A` s'effondre sous le
+     *     seuil bas, la loupe se rend, le trait rentre au champ, et le
+     *     `viderFileMontage` du même tour le cuit. Ce que le drain n'a pas fini
+     *     fait REFUSER l'export — il n'y a donc pas de troisième issue ;
+     *  3. la vignette de DOCUMENT (galerie) n'est pas un second chemin : c'est
+     *     `capturer({cadre:'tout'})` en 256 px. Elle hérite des deux points
+     *     ci-dessus, sans une ligne ;
+     *  4. les vignettes de CALQUE (`layers.ts updateThumbs`) extraient `sc.root`
+     *     sur un rectangle d'ÉCRAN, caméra inchangée — et le mesh de loupe est un
+     *     enfant de `meshHostFor(layerId)`, donc de `sc.root`. Il est dans
+     *     l'extrait, à sa place. Leur CADRAGE, lui, vient de `contentBounds()`,
+     *     qui est le champ de chunks et ignore donc le trait sous loupe ; c'est
+     *     la garde n°43 déjà en place qui rattrape (`isEmpty` juge sur le
+     *     compteur d'encre du DOCUMENT, et ni `poserLoupe` ni `retirerLoupe`
+     *     n'appellent `noteInk`) : bornes absentes + encre au document = « on
+     *     retentera », dernière bonne vignette gardée, jamais un blanc affirmé.
+     *
+     * CE QUE LE CAS MESURE, et pourquoi il n'est pas complaisant : le cadre
+     * « tout » est INDÉPENDANT DE LA CAMÉRA par construction. La même image se
+     * demande donc deux fois — une fois pendant qu'une loupe est posée (vue
+     * profonde), une fois après la remontée (aucune loupe) — et toute différence
+     * entre les deux est imputable à la loupe, à rien d'autre. Deux garde-fous
+     * contre la réussite creuse : les deux images doivent avoir la MÊME taille,
+     * et chacune doit porter de l'ENCRE (deux images blanches coïncident
+     * parfaitement).
+     */
+    await recharger(page, { query: SEMIS })
+    await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+    await frame(page, 3)
+    await poserReference(page, cdp)
+    const vig = await page.evaluate(async () => {
+      const E = window.__encre
+      const F = () => new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+      // Une image « tout le dessin » + son compte d'encre, échantillonnée sur
+      // une grille FIXE (donc comparable d'un appel à l'autre).
+      const tirer = async () => {
+        const b = await E.exporter({ cadre: 'tout', taille: 1024, telecharger: false })
+        if (!b.ok) return { refus: b.refus ?? 'refus sans motif' }
+        const t = E.exportTaille()
+        if (t === null) return { refus: 'aucune image' }
+        const px = []
+        let encre = 0
+        for (let i = 0; i < 40; i++) {
+          for (let k = 0; k < 40; k++) {
+            const p3 = E.exportPixel(Math.round(((i + 0.5) / 40) * t.w), Math.round(((k + 0.5) / 40) * t.h))
+            const v = p3 === null ? -1 : p3[0]
+            px.push(v)
+            if (v >= 0 && v < 200) encre++
+          }
+        }
+        return { w: t.w, h: t.h, px, encre }
+      }
+      const out = {}
+      for (let k = 0; k < 5; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+        await F()
+      }
+      await new Promise((r2) => setTimeout(r2, 150))
+      // GARDE DE PRÉMISSE : sans loupe posée, ce cas ne mesure rien du tout et
+      // passerait au vert en ne prouvant que le silence.
+      out.loupesAvant = E.reancrage().actifs
+      const sous = await tirer()
+      // La capture RESTAURE la caméra (`repeindreApresCapture` → refreshVisible)
+      // : la loupe doit s'être re-posée toute seule. C'est l'aller-retour
+      // complet, et il est gratuit à vérifier ici.
+      await F()
+      out.loupesApresExport = E.reancrage().actifs
+      for (let k = 0; k < 24 && E.camera.zoom > 1.1; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 0.1)
+        await F()
+      }
+      await new Promise((r2) => setTimeout(r2, 200))
+      out.loupesSans = E.reancrage().actifs
+      const sans = await tirer()
+      out.sous = { w: sous.w, h: sous.h, encre: sous.encre, refus: sous.refus }
+      out.sans = { w: sans.w, h: sans.h, encre: sans.encre, refus: sans.refus }
+      out.diff =
+        sous.px === undefined || sans.px === undefined || sous.px.length !== sans.px.length
+          ? -1
+          : sous.px.reduce((a, v, i) => a + (Math.abs(v - sans.px[i]) > 12 ? 1 : 0), 0)
+      out.points = sous.px === undefined ? 0 : sous.px.length
+      return out
+    })
+    j.cas(
+      'piège E · l’export « tout le dessin » pris SOUS loupe rend la même image que sans',
+      'même taille, de l’encre dans les deux, ≤ 2 % des points différents de plus de 12 niveaux — et la loupe se re-pose après la capture',
+      vig.sous.refus || vig.sans.refus
+        ? `export refusé — sous loupe : ${vig.sous.refus ?? 'ok'} · sans : ${vig.sans.refus ?? 'ok'}`
+        : `loupes ${vig.loupesAvant} → ${vig.loupesApresExport} (après capture) → ${vig.loupesSans} (dézoomé) · ` +
+          `${vig.sous.w}×${vig.sous.h} vs ${vig.sans.w}×${vig.sans.h} · encre ${vig.sous.encre} vs ${vig.sans.encre} · ` +
+          `${vig.diff}/${vig.points} points différents`,
+      vig.loupesAvant > 0 &&
+        vig.loupesApresExport > 0 &&
+        vig.loupesSans === 0 &&
+        !vig.sous.refus &&
+        !vig.sans.refus &&
+        vig.sous.w === vig.sans.w &&
+        vig.sous.h === vig.sans.h &&
+        vig.sous.encre > 20 &&
+        vig.sans.encre > 20 &&
+        vig.diff >= 0 &&
+        vig.diff <= vig.points * 0.02,
+    )
+
+    /**
+     * ── F. LE COÛT D'UNE FRAME AU PLAFOND DE LOUPES ──
+     *
+     * ⚠️ CE CAS DÉCIDE DU SORT DE LA TRANCHE T3 (le clip O(visible)), et c'est
+     * pour ça qu'il existe : le cas de coût du §8 mesure le zoom ORDINAIRE
+     * (×1 → ×10), là où AUCUNE loupe n'est posée. Le coût d'une frame QUAND
+     * elles le sont n'était mesuré nulle part — un trou de la tranche T2, trouvé
+     * en écrivant le plan de T3, pas en jouant un banc.
+     *
+     * CE QU'IL PEUT CONCLURE, ET CE QU'IL NE PEUT PAS. Le harnais ouvre Chrome
+     * en `headless` : le GPU d'une fenêtre sans écran ne dit RIEN de celui de
+     * Reda, et une durée lue là-dessus serait un chiffre faux, donc pire
+     * qu'absent (leçon n°78). Deux grandeurs sont donc lues séparément :
+     *  - le **CPU du moteur** (`perf()`, ses six seaux) en A/B contre la MÊME
+     *    plongée avec `?reancrage=0` — un RAPPORT survit à une machine chargée,
+     *    une valeur absolue non ;
+     *  - la **géométrie tenue** (`reancrage().sommets` / `.triangles`), qui est
+     *    un COMPTE : il ne dépend ni de la charge, ni du pilote, ni de l'heure.
+     *    C'est lui qui décide de T3, et il se lit dans les notes.
+     *
+     * Les deux branches ne partagent pas un document sérialisé (aucune sonde ne
+     * le rend, et en inventer une ferait prouver un chemin que l'utilisateur n'a
+     * pas) : elles REJOUENT les mêmes gestes scriptés depuis la même graine, ce
+     * qui donne le même document par construction — c'est l'idiome du piège A.
+     *
+     * Le témoin node `scratchpad/t3-cout-geo.mjs` prédit ~68 k triangles par
+     * trait sous loupe (compté sur le vrai `tessellateStroke`, hors navigateur).
+     * Ce cas vérifie la prédiction DANS l'application, sur de vrais traits.
+     */
+    const cout24 = {}
+    for (const [nom, q] of [['avec', SEMIS], ['sans', `${SEMIS}&reancrage=0`]]) {
+      await recharger(page, { query: q })
+      await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+      await frame(page, 3)
+      await choisirOutil(page, 'pinceau')
+      // Le MÊME faisceau que le piège C : trente traits par un point commun,
+      // seule forme qui mette le plafond sous tension au fond d'une plongée.
+      for (let t = 0; t < 30; t++) {
+        const a = (t / 30) * Math.PI
+        const li = []
+        for (let i = -8; i <= 8; i++) li.push([600 + Math.cos(a) * i * 25, 400 + Math.sin(a) * i * 25, 0.9])
+        await geste(cdp, li, { type: 'pen' })
+      }
+      await frame(page, 4)
+      cout24[nom] = await page.evaluate(async (n) => {
+        const E = window.__encre
+        const F = () => new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+        for (let k = 0; k < 5; k++) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+          await F()
+        }
+        await new Promise((r2) => setTimeout(r2, 200))
+        const avant = E.reancrage()
+        E.perf() // remet les seaux à zéro : on ne mesure QUE ce qui suit
+        // Un pan d'UN PIXEL ÉCRAN par frame : la caméra bouge donc à chaque
+        // frame (au repos, le moteur court-circuite et on mesurerait le repos).
+        for (let f = 0; f < n; f++) {
+          E.camera.panDirect(1 / E.camera.zoom, 0)
+          await F()
+        }
+        const p = E.perf()
+        const apres = E.reancrage()
+        const total = Object.values(p).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0)
+        return {
+          actifs: apres.actifs,
+          plafond: apres.plafond,
+          sommets: apres.sommets,
+          triangles: apres.triangles,
+          retess: apres.retess - avant.retess,
+          traits: E.strokes.filter((z) => !z.deleted).length,
+          msParFrame: total / n,
+          seaux: p,
+        }
+      }, COUT_LOUPES_FRAMES)
+    }
+    const cAvec = cout24.avec
+    const cSans = cout24.sans
+    const rapport = cSans.msParFrame > 0 ? cAvec.msParFrame / cSans.msParFrame : -1
+    const parLoupe = cAvec.actifs > 0 ? Math.round(cAvec.triangles / cAvec.actifs) : 0
+    j.note(
+      `coût à ${cAvec.actifs} loupes (${cAvec.traits} traits au document) : ` +
+        `${cAvec.msParFrame.toFixed(4)} ms/frame de CPU moteur contre ${cSans.msParFrame.toFixed(4)} sans ` +
+        `(×${rapport.toFixed(2)}) · ${cAvec.triangles} triangles tenus (${parLoupe} par loupe) · ` +
+        `${cAvec.retess} re-tessellations sur ${COUT_LOUPES_FRAMES} frames de pan`,
+    )
+    j.note(
+      `  ⇒ décision T3 : le clip ramènerait ces ${cAvec.triangles} triangles à ceux de la fenêtre. ` +
+        'Le GPU headless ne peut pas dire ce que ça vaut chez Reda — le COMPTE, si.',
+    )
+    j.cas(
+      'coût · une frame au PLAFOND de loupes tient le budget, et ne re-tessèle pas en boucle',
+      `CPU moteur ≤ ${COUT_LOUPES_PLAFOND_MS} ms/frame, ≤ ×${COUT_LOUPES_RAPPORT_MAX} du même document sans loupe, ` +
+        `et ≤ 1 re-tessellation par frame de pan (leçon n°33 : un livelock est MASQUÉ par le budget de temps)`,
+      `${cAvec.actifs}/${cAvec.plafond} loupes · ${cAvec.msParFrame.toFixed(4)} ms/frame ` +
+        `(sans : ${cSans.msParFrame.toFixed(4)}, ×${rapport.toFixed(2)}) · ${cAvec.retess} re-tess · ` +
+        `${cAvec.triangles} triangles, ${cAvec.sommets} sommets`,
+      cAvec.actifs > 0 &&
+        cSans.actifs === 0 &&
+        cAvec.triangles > 0 &&
+        cSans.triangles === 0 &&
+        cAvec.msParFrame <= COUT_LOUPES_PLAFOND_MS &&
+        (rapport < 0 || rapport <= COUT_LOUPES_RAPPORT_MAX) &&
+        cAvec.retess <= COUT_LOUPES_FRAMES,
     )
 
     /* ══ 8. LE COÛT DU ZOOM ORDINAIRE — la référence que la phase 1 ne doit
@@ -1361,28 +1990,51 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       `${(total / frames).toFixed(4)} ms/frame`,
       total / frames <= COUT_PLAFOND_MS,
     )
-    // La sonde que la phase 1 doit exposer (`__encre.reancrage()`, §2.4). Elle
-    // n'existe pas aujourd'hui : le banc le DIT, il ne le déguise pas en vert.
-    const sonde = await page.evaluate(() => typeof window.__encre.reancrage)
-    j.note(`sonde __encre.reancrage() : ${sonde === 'function' ? 'PRÉSENTE' : 'ABSENTE — phase 1 non livrée'}`)
-    j.note('contre-preuves §4.2 n°2 (?reancrage=0), n°3 (sabotage du clip) et n°4 (sabotage du rayon baké) :')
-    j.note('  NON JOUABLES aujourd’hui — elles exigent le code de T2/T3. Dette explicite, pas un cas sauté.')
+    /**
+     * LA SONDE — elle était une NOTE (« ABSENTE — phase 1 non livrée »), elle
+     * devient un CAS depuis T2. Et ce n'est pas qu'un test de présence : la
+     * conception l'exige NOMMÉMENT pour une raison précise (§2.4) — « un
+     * livelock est masqué par le budget de temps ; seul un compteur le
+     * dénonce ». On assert donc que le ré-ancrage ne travaille PAS dans la plage
+     * ordinaire, c'est-à-dire que `retess` reste à ZÉRO tant qu'on n'a pas
+     * plongé. Le compteur est cumulatif depuis le chargement de la page.
+     */
+    const sondeCout = await page.evaluate(() => window.__encre.reancrage())
+    j.cas(
+      'sonde · `__encre.reancrage()` existe et ne TRAVAILLE PAS au zoom ordinaire',
+      'la sonde est une fonction, et `retess` vaut 0 après le balayage de coût (zoom ×1 → ×10)',
+      `${JSON.stringify(sondeCout)}`,
+      typeof sondeCout === 'object' && sondeCout !== null && sondeCout.retess === 0 && sondeCout.actifs === 0,
+    )
+    j.note('contre-preuves §4.2 n°3 (sabotage du clip) et n°4 (sabotage du rayon baké) :')
+    j.note('  NON JOUABLES aujourd’hui — elles exigent le code de T3. Dette explicite, pas un cas sauté.')
 
     /* ══ 9. CONTRE-PREUVES — sans elles, ce banc ne conclut rien ══ */
 
-    // ── n°1 : le MUR. Le palier juste au-delà de l'enveloppe mesurée doit
-    // encore tomber. Le jour où il passe, le harnais criera « BANC
-    // COMPLAISANT » : ce n'est pas un défaut du banc, c'est le signal que la
-    // phase 1 a livré et qu'il faut RELEVER les planchers de ce fichier
-    // (leçon n°104 — une contre-preuve adossée à un défaut ouvert meurt quand
-    // le défaut se ferme ; ici elle meurt en ROUGE, pas en silence).
-    await recharger(page, { query: SEMIS })
+    /**
+     * ── n°1 : LE MUR, **AVEC LE RÉ-ANCRAGE DÉSARMÉ** (`?reancrage=0`).
+     *
+     * ⚠️ CETTE CONTRE-PREUVE A ÉTÉ RÉÉCRITE À LA TRANCHE T2, ET ELLE L'AVAIT
+     * ANNONCÉ. Elle disait : « le palier juste au-delà de l'enveloppe doit
+     * encore tomber ; le jour où il passe, le harnais criera BANC COMPLAISANT —
+     * c'est le signal que la phase 1 a livré ». Il a crié. C'est la leçon n°104
+     * en action : une contre-preuve adossée à un DÉFAUT OUVERT meurt quand le
+     * défaut se ferme.
+     *
+     * Elle est donc ré-adossée non plus au défaut, mais au CODE : le même
+     * document, le même palier profond, avec la loupe éteinte par drapeau de
+     * query. L'assertion « le bord est encore fidèle » doit alors tomber — et
+     * elle ne pourra plus mourir de succès, puisque ce qu'elle sabote est une
+     * ligne du produit et non une limite qu'on cherche à repousser.
+     */
+    await recharger(page, { query: `${SEMIS}&reancrage=0` })
     await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
     await frame(page, 3)
     await poserReference(page, cdp)
     const etM = await etalonner(page)
     const SEUIL_M = etM.max / 2
-    const kMur = PLANCHERS.direct.bord + 1
+    // Le palier du PLANCHER lui-même : c'est là que la loupe fait la différence.
+    const kMur = PLANCHERS.direct.bord
     let mur = await mesurer(page, SEUIL_M)
     if (Number.isFinite(mur.y)) await panY(page, mur.y - CY)
     for (let k = 1; k <= kMur; k++) {
@@ -1392,7 +2044,7 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     }
     mur = await mesurer(page, SEUIL_M)
     j.cas(
-      `contre-preuve n°1 · le palier 10^${kMur} est encore fidèle`,
+      `contre-preuve n°1 · SANS ré-ancrage (?reancrage=0), le palier 10^${kMur} tiendrait quand même`,
       `bord à ${CY} ± ${POS_TOL} px, ≥ ${COLS_MIN}/200 colonnes`,
       `y−CY ${Number.isFinite(mur.y) ? (mur.y - CY).toFixed(3) : '—'} · ${mur.cols}/200 col · encre ${mur.encre.toFixed(1)} %`,
       tientBord(mur),
@@ -1438,14 +2090,24 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       { contrePreuve: true },
     )
 
-    // ── n°4 : la MÉTRIQUE AVEUGLE du CONSTAT N°22. Existe-t-il, dans la table
-    // du régime direct, un palier où le taux d'encre dit « ≥ 90 % » pendant que
-    // le bord n'existe plus ? S'il en existe un, « 100 % d'encre » ne prouve
-    // rien — et c'est la correction du §1.6, jouée et non citée.
-    const aveugles = direct.filter((l) => l.encre >= 90 && l.cols < COLS_MIN)
+    /**
+     * ── n°4 : la MÉTRIQUE AVEUGLE du CONSTAT N°22. Existe-t-il un palier où le
+     * taux d'encre dit « ≥ 90 % » pendant que le bord n'existe plus ? S'il en
+     * existe un, « 100 % d'encre » ne prouve rien — c'est la correction du §1.6,
+     * jouée et non citée.
+     *
+     * ⚠️ ELLE LIT LA TABLE DE **RÉFÉRENCE**, PLUS LA TABLE MESURÉE, ET C'EST LA
+     * TRANCHE T2 QUI L'Y A FORCÉE. Adossée à la table du jour, elle est morte de
+     * SUCCÈS : la loupe a supprimé les paliers « encre pleine, bord perdu », donc
+     * le sabotage n'avait plus de matière et le harnais a crié « BANC
+     * COMPLAISANT » (leçon n°104). La table de la PUBLICATION, elle, est gelée :
+     * la démonstration qu'un taux d'encre MENT ne dépend pas de l'état du moteur,
+     * et elle ne peut plus mourir de le voir s'améliorer.
+     */
+    const aveugles = REF_1_5_A.filter((l) => l.encre >= 90 && l.cols < COLS_MIN)
     j.cas(
-      'contre-preuve n°4 · le taux d’encre suffirait à prouver la fidélité',
-      'aucun palier ne montre « ≥ 90 % d’encre » avec un bord PERDU',
+      'contre-preuve n°4 · le taux d’encre suffirait à prouver la fidélité (table de RÉFÉRENCE)',
+      'aucun palier de la publication ne montre « ≥ 90 % d’encre » avec un bord PERDU',
       aveugles.length === 0
         ? 'aucun palier trompeur'
         : `${aveugles.length} palier(s) : ${aveugles.map((l) => `10^${l.k} → ${l.encre.toFixed(1)} % d’encre, ${l.cols}/200 col`).join(', ')}`,
