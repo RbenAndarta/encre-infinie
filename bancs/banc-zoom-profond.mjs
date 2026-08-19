@@ -555,6 +555,28 @@ const panY = async (page, d) => {
   await frame(page, 5)
 }
 
+/**
+ * RECENTRAGE GROSSIER PAR LE MONDE — le filet quand le bord a QUITTÉ la fenêtre
+ * de mesure. L'instrument de pixel ne rend alors que `NaN`, et un recentrage qui
+ * s'appuie dessus ne peut plus rien rattraper : c'est ce qui a fait rendre
+ * « 0/200 colonnes » à toute une table du balayage T4, en silence.
+ *
+ * Il POSITIONNE, il ne MESURE pas : la grandeur sous test reste lue par
+ * `mesurer`. On amène le bord haut du dernier trait à `CY` en lisant sa bbox
+ * MONDE (donc le document, leçon n°48), à quelques pixels près — le recentrage
+ * fin par le pixel se fait ensuite, comme d'habitude.
+ */
+const recentrerParLeMonde = async (page) => {
+  const d = await page.evaluate(([cy]) => {
+    const E = window.__encre
+    const v = E.strokes.filter((s) => !s.deleted)
+    const s = v[v.length - 1]
+    if (s === undefined) return null
+    return E.camera.worldToScreenY(s.wx0, s.wy0) - cy
+  }, [CY])
+  if (d !== null && Number.isFinite(d)) await panY(page, d)
+}
+
 /** Un palier : ×10 vers le CENTRE de l'écran, par le chemin direct. */
 const plonger = async (page, f = 10) => {
   await page.evaluate(([x, y, k]) => window.__encre.camera.zoomAtDirect(x, y, k), [CX, CY, f])
@@ -1914,10 +1936,18 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
         await new Promise((r2) => setTimeout(r2, 200))
         const avant = E.reancrage()
         E.perf() // remet les seaux à zéro : on ne mesure QUE ce qui suit
-        // Un pan d'UN PIXEL ÉCRAN par frame : la caméra bouge donc à chaque
-        // frame (au repos, le moteur court-circuite et on mesurerait le repos).
+        /**
+         * Un pan d'UN PIXEL ÉCRAN par frame : la caméra bouge donc à chaque
+         * frame (au repos, le moteur court-circuite et on mesurerait le repos).
+         *
+         * ⚠️ `panDirect` prend des px ÉCRAN (`camera.ts`, `panDirect(dxPx, dyPx)`).
+         * Le premier jet passait `1 / zoom`, croyant convertir en unités monde :
+         * au fond d'une plongée cela commandait 10⁻⁵ px, c'est-à-dire RIEN. Le
+         * cas mesurait donc l'absence de livelock d'une caméra immobile — la
+         * leçon n°50 dans sa forme la plus banale, et elle a tenu deux passes.
+         */
         for (let f = 0; f < n; f++) {
-          E.camera.panDirect(1 / E.camera.zoom, 0)
+          E.camera.panDirect(1, 0)
           await F()
         }
         const p = E.perf()
@@ -1963,6 +1993,357 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
         cAvec.msParFrame <= COUT_LOUPES_PLAFOND_MS &&
         (rapport < 0 || rapport <= COUT_LOUPES_RAPPORT_MAX) &&
         cAvec.retess <= COUT_LOUPES_FRAMES,
+    )
+
+
+    /* ══ 7quater. LES SEUILS DE LA TRANCHE T4 — sourcés, encadrés, confrontés ══ */
+
+    /**
+     * ── A. LE BALAYAGE QUI SOURCE `A_HAUT` ──
+     *
+     * T2 avait posé 8,4·10⁵ parce que le dossier l'écrivait. Un seuil dont la
+     * seule source est la prose de celui qui l'a choisi n'est pas encadré
+     * (leçon n°107) : on le fait donc VARIER sur quatre décades et on rend les
+     * trois colonnes qui décident.
+     *
+     *  1. **l'erreur au bord**, mesurée par l'instrument sous-pixel, au fond
+     *     d'une plongée à 10^8 — ce que le seuil coûte en FIDÉLITÉ ;
+     *  2. **`actifs` après un zoom ORDINAIRE ×1 → ×10** — ce que le seuil coûte
+     *     en USAGE COURANT. Une loupe posée là serait un coût invisible payé par
+     *     tout le monde ;
+     *  3. **`retess`**, le travail que la descente a demandé.
+     *
+     * RÈGLE DE DÉCISION, ÉCRITE AVANT LA MESURE : on garde le plus GRAND
+     * `A_HAUT` dont l'erreur pire reste sous 0,02 px — deux fois la résolution
+     * de l'instrument (~10⁻² px), parce qu'un seuil sous sa propre résolution
+     * est un seuil qu'on ne sait pas vérifier (leçon n°119) — ET dont la
+     * colonne 2 vaut 0.
+     */
+    const balayageHaut = []
+    for (const haut of [8.4e4, 8.4e5, 8.4e6, 8.4e7]) {
+      await recharger(page, { query: `${SEMIS}&loupeHaut=${haut}` })
+      await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+      await frame(page, 3)
+      await poserReference(page, cdp)
+      const et = await etalonner(page)
+      const seuil = et.max / 2
+      // (2) LE ZOOM ORDINAIRE D'ABORD, à la molette (×1,3 par cran, neuf crans
+      // ≈ ×10,6) : c'est la plage où PERSONNE ne doit voir une loupe se poser.
+      for (let i = 0; i < 9; i++) {
+        await page.evaluate(([x, y]) => window.__encre.camera.zoomAtDirect(x, y, 1.3), [CX, CY])
+        await frame(page, 3)
+      }
+      const ordinaire = await page.evaluate(() => window.__encre.reancrage())
+      /**
+       * ⚠️ RECENTRAGE AVANT LA PLONGÉE, et il est PORTEUR DE CORRECTION : les
+       * neuf crans de molette zooment vers le CENTRE DE L'ÉCRAN, pas vers le
+       * trait — au bout du compte le bord avait quitté la fenêtre de 200 × 400
+       * px et la table entière rendait « 0/200 colonnes ». Le premier jet de ce
+       * cas mesurait donc le vide, en silence (leçon n°114 : un banc vert — ou
+       * rouge — sur un autre objet que celui que son titre nomme).
+       */
+      await recentrerParLeMonde(page)
+      let m = await mesurer(page, seuil)
+      if (Number.isFinite(m.y)) await panY(page, m.y - CY)
+      for (let k = 1; k <= 7; k++) {
+        await plonger(page)
+        const brut = await mesurer(page, seuil)
+        // Pixel d'abord ; le monde en filet quand le pixel ne voit plus le bord.
+        if (Number.isFinite(brut.y)) await panY(page, brut.y - CY)
+        else {
+          await recentrerParLeMonde(page)
+          const rattrape = await mesurer(page, seuil)
+          if (Number.isFinite(rattrape.y)) await panY(page, rattrape.y - CY)
+        }
+      }
+      const fin = await mesurer(page, seuil)
+      const sonde = await page.evaluate(() => window.__encre.reancrage())
+      balayageHaut.push({
+        haut,
+        // GARDE DE PRÉMISSE : sans traits vus, « 0 px d'erreur » ne dit rien
+        // (cf. `loupeVus` dans main.ts).
+        vus: sonde.precision.vus,
+        yCY: Number.isFinite(fin.y) ? +(fin.y - CY).toFixed(3) : NaN,
+        sigma: +fin.sigma.toFixed(3),
+        cols: fin.cols,
+        erreurPx: sonde.precision.erreurPx,
+        actifsOrdinaire: ordinaire.actifs,
+        retessOrdinaire: ordinaire.retess,
+        actifs: sonde.actifs,
+        retess: sonde.retess,
+      })
+    }
+    for (const b of balayageHaut) {
+      j.note(
+        `A_HAUT ${b.haut.toExponential(1)} → au fond (10^8) : y−CY ${b.yCY} px · σ ${b.sigma} · ${b.cols}/200 col · ` +
+          `sonde ${b.erreurPx.toExponential(2)} px · ${b.actifs} loupe(s), ${b.retess} re-tess ` +
+          `‖ au zoom ORDINAIRE : ${b.actifsOrdinaire} loupe(s), ${b.retessOrdinaire} re-tess`,
+      )
+    }
+    const RETENU = 8.4e5
+    const ligneRetenue = balayageHaut.find((b) => b.haut === RETENU)
+    const SEUIL_ERREUR_PX = 0.02
+    j.cas(
+      'T4 · le seuil RETENU tient ses deux colonnes',
+      `à ${RETENU.toExponential(1)} : erreur de sonde ≤ ${SEUIL_ERREUR_PX} px écran au fond, bord à ±1 px du centre, ` +
+        'et AUCUNE loupe posée au zoom ordinaire (×1 → ×10)',
+      ligneRetenue === undefined
+        ? 'valeur absente du balayage'
+        : `erreur ${ligneRetenue.erreurPx.toExponential(2)} px · y−CY ${ligneRetenue.yCY} px · ` +
+          `${ligneRetenue.cols}/200 col · ordinaire ${ligneRetenue.actifsOrdinaire} loupe(s)`,
+      ligneRetenue !== undefined &&
+        ligneRetenue.vus > 0 &&
+        ligneRetenue.erreurPx <= SEUIL_ERREUR_PX &&
+        Math.abs(ligneRetenue.yCY) <= 1 &&
+        ligneRetenue.cols >= COLS_MIN &&
+        ligneRetenue.actifsOrdinaire === 0,
+    )
+
+    /**
+     * ── B. L'HYSTÉRÉSIS SE MESURE EN BATTEMENTS, PAS EN RAPPORT ──
+     *
+     * Le rapport 8,4 de T2 était un nombre sans mesure. Ce qui se mesure, c'est
+     * le nombre de prises/rendus qu'un aller-retour de molette provoque quand on
+     * se tient JUSTE AU-DESSUS du seuil d'entrée — l'endroit exact où une bande
+     * trop étroite fait battre le mécanisme.
+     *
+     * Le cas porte SA PROPRE contre-preuve : la même manœuvre est jouée avec la
+     * bande RÉDUITE À RIEN (`?loupeBas=` = `A_HAUT`), et le battement doit alors
+     * exploser. Sans cette seconde colonne, « 0 re-tess » ne prouverait que le
+     * calme de la manœuvre, pas l'effet de la bande (leçon n°96).
+     */
+    /**
+     * ⚠️ TROIS BRAS ET DEUX AMPLITUDES — et le troisième bras est là parce que la
+     * mesure a REFUSÉ ce que la tranche proposait.
+     *
+     * T4 voulait ÉLARGIR la bande (de ×8,4 à ×84, en descendant `A_BAS`), au
+     * motif que relâcher tard est gratuit. Le bras `large` (`?loupeBas=10000`)
+     * est exactement cette proposition, et il rend **le même travail que la bande
+     * d'origine sur les deux amplitudes** : à la molette (×1,3) comme au saut
+     * (×10), 0 prise et 0 rendu des deux côtés. L'élargissement n'achète rien de
+     * mesurable, donc `A_BAS` reste à la valeur de T2 — et c'est ce bras qui le
+     * dit, pas une opinion.
+     *
+     * Deux bras auraient suffi à montrer que la bande SERT (contre `nulle`) ; il
+     * en fallait un troisième pour montrer qu'elle est ASSEZ LARGE. La raison de
+     * fond, mesurée au diagnostic : le facteur de zoom PAR FRAME d'un geste réel
+     * ne dépasse pas ~1,5 (la molette vaut ×1,3), soit très loin dans la bande.
+     * Traverser celle-ci demande un saut discret de plus de ×8, et aucun chemin
+     * d'entrée du produit n'en produit.
+     */
+    const battement = {}
+    for (const [nom, q] of [
+      ['bande', SEMIS],
+      ['large', `${SEMIS}&loupeBas=10000`],
+      ['nulle', `${SEMIS}&loupeBas=840000`],
+    ]) {
+      await recharger(page, { query: q })
+      await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+      await frame(page, 3)
+      await poserReference(page, cdp)
+      battement[nom] = await page.evaluate(async () => {
+        const E = window.__encre
+        const F = () => new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+        // On monte à la molette JUSQU'À la première prise : c'est le seul point
+        // de départ qui met la bande sous tension (un palier arbitraire serait
+        // soit trop loin, soit pas encore dedans).
+        let crans = 0
+        while (E.reancrage().actifs === 0 && crans < 80) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 1.3)
+          await F()
+          crans++
+        }
+        const depart = E.reancrage()
+        // Amplitude 1 : la MOLETTE (×1,3 par cran), 20 allers-retours.
+        for (let i = 0; i < 20; i++) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, i % 2 === 0 ? 1 / 1.3 : 1.3)
+          await F()
+        }
+        const milieu = E.reancrage()
+        // Amplitude 2 : le SAUT (double-tap, pincement rapide) — ×10, la seule
+        // amplitude qui puisse séparer une bande de 8,4 d une bande de 84.
+        for (let i = 0; i < 10; i++) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, i % 2 === 0 ? 0.1 : 10)
+          await F()
+        }
+        const fin = E.reancrage()
+        return {
+          crans,
+          hysteresis: fin.hysteresis,
+          actifsDepart: depart.actifs,
+          actifsFin: fin.actifs,
+          retess: fin.retess - depart.retess,
+          /**
+           * ⚠️ LE BON COMPTEUR, ET LE PREMIER JET REGARDAIT À CÔTÉ : `retess` ne
+           * compte que les RÉ-ANCRAGES d'une loupe déjà posée. Un battement au
+           * seuil ne ré-ancre RIEN — il PREND et REND. À bande nulle, le premier
+           * jet lisait donc « 0 re-tess » et concluait au calme pendant que le
+           * mécanisme battait. `poses`/`rendus` comptent le travail réel.
+           */
+          poses: fin.poses - depart.poses,
+          rendus: fin.rendus - depart.rendus,
+          // Le travail de la MOLETTE seule, isolé de celui du pincement.
+          posesMolette: milieu.poses - depart.poses,
+          rendusMolette: milieu.rendus - depart.rendus,
+          retessMolette: milieu.retess - depart.retess,
+        }
+      })
+    }
+    const travail = (b) => b.poses + b.rendus + b.retess
+    const travailMolette = (b) => b.posesMolette + b.rendusMolette + b.retessMolette
+    for (const [nom, b] of Object.entries(battement)) {
+      j.note(
+        `battement ×${b.hysteresis} (${nom}) : molette ${travailMolette(b)} · molette+pincement ${travail(b)} ` +
+          `(prises ${b.poses}, rendus ${b.rendus}, re-tess ${b.retess}) · prise après ${b.crans} crans`,
+      )
+    }
+    j.cas(
+      'T4 · la BANDE retenue suffit — et l’élargir n’achète rien',
+      'avec la bande : aucune prise ni rendu sur 20 crans de molette PUIS 10 sauts ×10 · ' +
+        'l’élargir (×84) rend exactement le même travail · la supprimer fait battre le mécanisme',
+      `bande ×${battement.bande.hysteresis} : ${travail(battement.bande)} ` +
+        `(prises ${battement.bande.poses}, rendus ${battement.bande.rendus}) ‖ ` +
+        `large ×${battement.large.hysteresis} : ${travail(battement.large)} ` +
+        `(prises ${battement.large.poses}, rendus ${battement.large.rendus}) ‖ ` +
+        `nulle ×${battement.nulle.hysteresis} : ${travail(battement.nulle)} ` +
+        `(prises ${battement.nulle.poses}, rendus ${battement.nulle.rendus})`,
+      battement.bande.actifsDepart > 0 &&
+        battement.large.actifsDepart > 0 &&
+        battement.nulle.actifsDepart > 0 &&
+        battement.bande.poses + battement.bande.rendus === 0 &&
+        battement.large.poses + battement.large.rendus === battement.bande.poses + battement.bande.rendus &&
+        battement.nulle.poses + battement.nulle.rendus > 0,
+    )
+
+    /**
+     * ── C. LA SONDE DIT-ELLE LA VÉRITÉ ? — deux instruments confrontés ──
+     *
+     * `precisionEcran()` annonce `pireA × 2⁻²⁴`. Une sonde qui annonce une
+     * précision que le pixel dément est pire qu'aucune sonde (leçon n°78) : on la
+     * confronte donc à l'instrument sous-pixel, **avec le ré-ancrage DÉSARMÉ**,
+     * là où le mur existe et se voit.
+     *
+     * L'accord demandé n'est pas numérique mais de PALIER : le palier où la
+     * sonde annonce plus d'un pixel d'erreur doit être celui où le bord se perd,
+     * à une décade près. Deux instruments indépendants qui tombent sur la même
+     * décade, c'est ce qui fait qu'on peut croire l'un quand l'autre est muet.
+     */
+    await recharger(page, { query: `${SEMIS}&reancrage=0` })
+    await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+    await frame(page, 3)
+    await poserReference(page, cdp)
+    const etAccord = await etalonner(page)
+    const seuilAccord = etAccord.max / 2
+    const accordSonde = []
+    {
+      let m = await mesurer(page, seuilAccord)
+      if (Number.isFinite(m.y)) await panY(page, m.y - CY)
+      for (let k = 1; k <= 9; k++) {
+        await plonger(page)
+        const brut = await mesurer(page, seuilAccord)
+        if (Number.isFinite(brut.y)) await panY(page, brut.y - CY)
+        const apres = await mesurer(page, seuilAccord)
+        const p = await page.evaluate(() => window.__encre.reancrage().precision)
+        accordSonde.push({ k, cols: apres.cols, erreurPx: p.erreurPx, armee: p.armee, source: p.source, vus: p.vus })
+      }
+    }
+    const kBordPerdu = accordSonde.find((a) => a.cols < COLS_MIN)?.k ?? Infinity
+    const kSondeCrie = accordSonde.find((a) => a.erreurPx > 1)?.k ?? Infinity
+    // Le PESSIMISME de la sonde, en décades : de combien elle crie avant que le
+    // pixel ne cède. C'est la grandeur que le clamp devra connaître pour s'y
+    // fier — une borne dont on ignore le facteur ne borne rien d'utile.
+    const pessimisme = kBordPerdu - kSondeCrie
+    j.note(
+      'accord sonde/pixel (?reancrage=0) : ' +
+        accordSonde.map((a) => `10^${a.k} ${a.erreurPx.toExponential(1)}px/${a.cols}col`).join(' · '),
+    )
+    j.cas(
+      'T4 · `precisionEcran()` est une BORNE HAUTE du terme d’ANCRE — jamais optimiste sur |ancre − caméra|, ' +
+        'aveugle à l’étendue de l’encre dans la fenêtre (plancher omis : demi-fenêtre × 2⁻²⁴ ≈ 3,8e-5 px, atteint dès que pireA = 0)',
+      'la sonde crie AVANT que le pixel ne cède (jamais après), elle dit la vérité même désarmée, ' +
+        'et l’écart entre les deux est publié pour que le clamp sache ce qu’il achète',
+      `bord perdu à 10^${kBordPerdu} · sonde > 1 px à 10^${kSondeCrie} · pessimisme ${pessimisme} décade(s) · ` +
+        `armee ${accordSonde[0]?.armee} · source ${accordSonde[0]?.source} · vus ${accordSonde[0]?.vus}`,
+      Number.isFinite(kBordPerdu) &&
+        Number.isFinite(kSondeCrie) &&
+        pessimisme >= 0 &&
+        accordSonde.every((a) => a.vus > 0) &&
+        accordSonde[0]?.armee === false &&
+        accordSonde.some((a) => a.erreurPx > 0),
+    )
+
+    /**
+     * ── D. LA LIGNE DE HUD — la règle UX de Reda appliquée à un état invisible ──
+     *
+     * Un trait sous loupe est rigoureusement identique à l'œil : c'est tout son
+     * objet. Rien ne disait donc s'il l'était. La ligne sous `d` doit dire les
+     * trois choses, et surtout ne pas afficher « 0 loupe · 0 px » quand le
+     * mécanisme est ÉTEINT — un état éteint qui se lit comme un état sain est
+     * l'indicateur menteur de la leçon n°43. Les deux moitiés du cas sont donc
+     * l'armée et la désarmée.
+     */
+    const hud = {}
+    for (const [nom, q] of [['armee', SEMIS], ['desarmee', `${SEMIS}&reancrage=0`]]) {
+      await recharger(page, { query: q })
+      await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+      await frame(page, 3)
+      await poserReference(page, cdp)
+      const lireLigne = () =>
+        page.evaluate(() => {
+          const el = document.getElementById('debug')
+          const t = el === null ? '' : el.textContent
+          const ligne = t.split('\n').find((l) => l.startsWith('loupe')) ?? ''
+          return { ligne, visible: el !== null && el.style.display !== 'none' }
+        })
+      await page.keyboard.press('d')
+      await frame(page, 12)
+      await new Promise((r2) => setTimeout(r2, 300))
+      await frame(page, 6)
+      /**
+       * PREMIÈRE LECTURE, À ZOOM ORDINAIRE ET L'ENCRE HORS DE LA VUE : la ligne
+       * doit dire « — » et non « 0 px » — zéro se lirait « rien n'est mal
+       * placé » quand la vérité est « rien n'a été regardé ». C'est la doctrine
+       * des lignes d'inclinaison et de prédiction du même overlay, et le défaut
+       * s'est présenté ici même avant d'être corrigé.
+       *
+       * ⚠️ ELLE EST PRISE AVANT LA PLONGÉE, et c'est une contrainte du produit,
+       * pas un choix : au fond d'une plongée le pan est BORNÉ (mille fenêtres
+       * demandées, huit unités monde obtenues — déjà relevé en T2), donc l'encre
+       * ne peut PAS être poussée hors de la vue à ces paliers.
+       */
+      await page.evaluate(() => window.__encre.camera.panDirect(6000, 6000))
+      await frame(page, 12)
+      await new Promise((r2) => setTimeout(r2, 300))
+      await frame(page, 6)
+      hud[`${nom}Vide`] = await lireLigne()
+      await page.evaluate(() => window.__encre.camera.panDirect(-6000, -6000))
+      await frame(page, 6)
+      await page.evaluate(async () => {
+        const E = window.__encre
+        for (let k = 0; k < 6; k++) {
+          E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+          await new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)))
+        }
+      })
+      await frame(page, 20)
+      await new Promise((r2) => setTimeout(r2, 300))
+      await frame(page, 10)
+      hud[nom] = await lireLigne()
+    }
+    j.cas(
+      'T4 · la ligne de HUD dit COMBIEN, QUELLE PRÉCISION, et si c’est désarmé',
+      'sous `d` : une ligne `loupe` qui porte le compte, son plafond, l’erreur AVEC son unité (px écran), ' +
+        '« DÉSARMÉE » quand `?reancrage=0` — et « — » quand rien n’a été regardé, jamais un zéro rassurant',
+      `armée : « ${hud.armee.ligne.trim()} » ‖ désarmée : « ${hud.desarmee.ligne.trim()} » ‖ ` +
+        `hors vue : « ${hud.armeeVide.ligne.trim()} »`,
+      hud.armee.visible &&
+        /\/\d+ active/.test(hud.armee.ligne) &&
+        hud.armee.ligne.includes('px écran') &&
+        !hud.armee.ligne.includes('DÉSARMÉE') &&
+        hud.desarmee.ligne.includes('DÉSARMÉE') &&
+        hud.desarmee.ligne.includes('px écran') &&
+        hud.armeeVide.ligne.includes('—') &&
+        hud.armeeVide.ligne.includes('aucun trait vu'),
     )
 
     /* ══ 8. LE COÛT DU ZOOM ORDINAIRE — la référence que la phase 1 ne doit

@@ -32,6 +32,34 @@ function formatGesture(mask: number, porteur: number, refus: number): string {
   return `${out.join('+')} ${p} (⌘Z verrouillé)${r}`
 }
 
+/**
+ * LA LIGNE DU ZOOM PROFOND (T4). Formatée ICI et pas dans le ticker : `frame()`
+ * sort à sa première ligne quand l'overlay est fermé, donc aucune de ces
+ * chaînes n'existe en usage normal.
+ *
+ * La précision s'écrit avec SON UNITÉ (« px écran ») et en notation
+ * exponentielle sous le millième : « 0,000 px » ne dit pas si l'on est à 10⁻⁴
+ * ou à 10⁻¹⁵, alors que c'est exactement l'écart que la phase 1 achète.
+ */
+function formatLoupe(n: number, plafond: number, erreurPx: number, source: number, vus: number): string {
+  // « — » et NON « 0 px » quand la dernière requête n'a vu aucun trait : zéro
+  // voudrait dire « rien n'est mal placé », alors que la vérité est « rien n'a
+  // été regardé ». C'est la même honnêteté que les lignes d'inclinaison et de
+  // prédiction ci-dessous, et le défaut s'est présenté au banc T4 (« 1/24
+  // active · pire écart 0 px » sur une vue où l'encre était hors champ).
+  const err = vus === 0 ? '—' : erreurPx === 0 ? '0' : erreurPx < 1e-3 ? erreurPx.toExponential(1) : erreurPx.toFixed(3)
+  // DÉSARMÉE : on dit que le mécanisme est éteint, ET on continue d'afficher la
+  // précision — c'est justement là qu'elle est intéressante (elle montre le mur).
+  const etat = n < 0 ? 'DÉSARMÉE (?reancrage=0)' : `${n}/${plafond} active${n > 1 ? 's' : ''}`
+  // Limite connue : `pireSource` n'est promu « loupe » que sous `aRen > pireA` —
+  // quand une loupe est active et que `pireA` reste exactement 0 (caméra posée
+  // sur son point de grille), la ligne dit « champ » alors qu'une loupe rend.
+  // L'écart est purement d'étiquette (le chiffre 0 est juste) ; à revoir quand
+  // la sonde sera branchée sur une décision.
+  const d = vus === 0 ? 'aucun trait vu' : source === 1 ? 'loupe' : 'champ'
+  return `${etat} · pire écart ${err} px écran (${d})`
+}
+
 export interface DebugFrameInfo {
   fps: number
   /** coût CPU de notre boucle par frame (moyenne mobile, ms). */
@@ -72,6 +100,32 @@ export interface DebugFrameInfo {
    * jamais de seconde tentative — et rien, nulle part, ne le disait. Un booléen,
    * même discipline non allouante que `gesture`. */
   quickShape: boolean
+  /**
+   * LOUPES ACTIVES (zoom profond, T4) — combien de traits sont rendus sur une
+   * ancre RÉ-ANCRÉE près de la caméra, et **`-1` = mécanisme DÉSARMÉ**
+   * (`?reancrage=0`). Le sentinel est celui de `gesturePointer` juste au-dessus,
+   * pour la même raison : `0` voudrait dire « armé, rien à ré-ancrer », ce qui
+   * n'est pas du tout « éteint ».
+   *
+   * Cet état n'avait AUCUN témoin : un trait sous loupe est rigoureusement
+   * identique à l'œil (c'est tout son objet), et rien ne disait s'il l'était.
+   * Un état sans indicateur est ce que la règle UX de Reda proscrit.
+   */
+  loupes: number
+  /** Plafond de loupes simultanées — affiché AVEC le compte, sans quoi « 24 »
+   * ne se lit pas comme « saturé ». */
+  loupePlafond: number
+  /** PRÉCISION D'ÉCRAN de la pose : de combien de px l'encre la plus mal placée
+   * peut être déplacée par la quantification f32 (`pireA × 2⁻²⁴`). En px ÉCRAN
+   * — l'unité s'écrit à l'affichage, faute de quoi elle se relira un jour en px
+   * de dessin (leçon n°50). */
+  loupeErreurPx: number
+  /** D'où vient ce pire : `1` = un trait SOUS LOUPE, `0` = un trait du champ.
+   * Entier et non chaîne, même discipline non allouante que `gesture`. */
+  loupeSource: number
+  /** Traits pesés par la dernière requête de visibilité — `0` fait afficher
+   * « — » plutôt qu'un zéro qui se lirait « tout va bien ». */
+  loupeVus: number
 }
 
 export class DebugOverlay {
@@ -156,6 +210,12 @@ export class DebugOverlay {
       // afficher un état laisserait croire à une mesure (même honnêteté que les
       // deux lignes ci-dessus).
       `quickshape ${(info.gesture & 1) === 0 ? '—' : info.quickShape ? 'VERROUILLÉ' : 'libre'}\n` +
+      // ZOOM PROFOND (T4) — trois choses en une ligne, et pas une de plus : le
+      // COMPTE avec son plafond, la PRÉCISION d'écran avec son unité, et d'OÙ
+      // elle vient. « désarmée » quand le mécanisme est éteint : un état éteint
+      // qui s'afficherait « 0 loupe · 0,000 px » se lirait comme un état sain
+      // (leçon n°43, l'indicateur qui affirme ce qu'il ne sait pas).
+      `loupe      ${formatLoupe(info.loupes, info.loupePlafond, info.loupeErreurPx, info.loupeSource, info.loupeVus)}\n` +
       `traits     ${info.visibleStrokes}/${info.strokes} visibles`
   }
 }

@@ -1036,6 +1036,27 @@ const useChunks = !new URLSearchParams(location.search).has('legacy')
  * peut pas être atteint par mégarde depuis l'interface.
  */
 const reancrageActif = new URLSearchParams(location.search).get('reancrage') !== '0'
+/**
+ * UN NOMBRE DE BANC PRIS DANS L'URL (T4) — le levier qui rend un seuil
+ * ENCADRABLE : `?loupeHaut=8.4e4` remplace la valeur par défaut le temps d'un
+ * balayage. Sans lui, « ce seuil est le bon » ne s'adosse qu'à la prose de celui
+ * qui l'a écrit (leçon n°107).
+ *
+ * ⚠️ Une DÉCLARATION DE FONCTION, pas une `const` fléchée : elle est appelée par
+ * des initialiseurs de module situés PLUS HAUT dans le fichier, et seule la
+ * forme hoistée survit à cet ordre (le cousin d'initialisation de la leçon n°11,
+ * que le typecheck ne voit pas davantage).
+ *
+ * Refus SILENCIEUX d'une valeur qui n'est pas un nombre fini strictement
+ * positif : un `?loupeHaut=abc` doit rendre le comportement NORMAL, jamais un
+ * NaN qui désarmerait toutes les comparaisons sans un mot.
+ */
+function nombreDUrl(cle: string, defaut: number): number {
+  const brut = new URLSearchParams(location.search).get(cle)
+  if (brut === null) return defaut
+  const v = Number(brut)
+  return Number.isFinite(v) && v > 0 ? v : defaut
+}
 // Pile de calques (vague 3) : chaque calque possède son ChunkField et son
 // conteneur de meshes (zIndex = `order`, PAS l'id — l'empilement fait foi DANS le
 // calque, l'empilement inter-calques prime).
@@ -1396,14 +1417,60 @@ const ancresLoupe = new Map<StrokeRec, { x: number; y: number }>()
  * est la même et c'est la seule qui vaille : ni `detail` ni `tessDetail` n'y
  * entrent (ils sont relatifs à des échelles différentes, leçon n°50).
  *
- * ⚠️ **PROVISOIRES, ET LA TRANCHE T4 LES REMPLACE.** Elle apportera la grille
- * dyadique de `P`, l'hystérésis chiffrée et `precisionEcran()`. Ici, deux
- * constantes suffisent à brancher le chemin, et les concevoir deux fois serait
- * du gaspillage. Le rapport 8,4 entre les deux vient du dossier : 0,05 px
- * d'erreur à l'entrée, 0,006 px à la sortie.
+ * ══ D'OÙ VIENNENT CES DEUX NOMBRES (tranche T4) ══
+ *
+ * `A_HAUT` **est la seule constante de ce couple qui décrive une TOLÉRANCE**, et
+ * elle se lit par la loi du §1.3 : `erreur_écran = A × 2⁻²⁴`. À 8,4·10⁵, cette
+ * erreur vaut **0,05 px**. C'est la valeur du dossier, et T4 la SOUMET à un
+ * balayage sur quatre décades (`?loupeHaut=`) dont la table est au rapport : on
+ * garde le plus GRAND seuil dont l'erreur pire mesurée au bord reste sous
+ * 0,02 px — deux fois la résolution de l'instrument sous-pixel, parce qu'un
+ * seuil sous sa propre résolution est un seuil qu'on ne sait pas vérifier
+ * (leçon n°119) — et qui ne pose AUCUNE loupe au zoom ordinaire.
+ *
+ * `A_BAS` **ne décrit aucune tolérance** : la sortie n'est pas une question de
+ * précision (rentrer au champ ne PEUT que dégrader), c'est une question de
+ * BATTEMENT. Le rapport entre les deux seuils est l'hystérésis :
+ *
+ *   ratio = A_HAUT / A_BAS = 8,4
+ *
+ * ⚠️ **T4 A PROPOSÉ DE L'ÉLARGIR À 84, ET SA PROPRE MESURE L'A REFUSÉ.**
+ * L'argument était bon sur le papier (relâcher tard ne coûte rien — un mesh
+ * individuel vaut ×0,87 du champ, mesuré au banc T2 à 24 loupes), mais le banc
+ * ne montre AUCUNE différence : au seuil, 20 allers-retours de molette (×1,3)
+ * puis 10 sauts de ×10 rendent **0 prise et 0 rendu à ×8,4 comme à ×84**. Ce
+ * qu'on croyait acheter n'existait pas.
+ *
+ * La raison est mesurable : le facteur de zoom PAR FRAME d'un geste réel ne
+ * dépasse pas ~1,5 (la molette vaut ×1,3, le pincement est continu), soit très
+ * loin dans une bande de 8,4. La traverser demande un saut DISCRET de plus de
+ * ×8, et aucun chemin d'entrée du produit n'en produit. La valeur reste donc
+ * celle de T2 — non par prudence, mais parce que la mesure ne distingue pas.
+ *
+ * ⚠️ **LE CYCLE DE LA LEÇON n°33, DÉROULÉ AVEC CES VALEURS** (« après
+ * convergence + 1 zoom, ça se stabilise ou ça repart ? »), et chaque étape est
+ * relevée au banc (cas du battement, compteurs `poses`/`rendus`/`retess`) :
+ *  - convergence : trait ré-ancré sur `P₀`, `A_champ` juste au-dessus de
+ *    8,4·10⁵, aucun travail par frame ;
+ *  - +1 cran (×1,3) : `A_champ` → 1,1·10⁶ ; `g` ne change pas (dyadique,
+ *    ×1,3 < ×2) donc `P` ne change pas ; **aucune re-tessellation** ;
+ *  - −1 cran : `A_champ` → 6,5·10⁵, **toujours au-dessus de `A_BAS` = 10⁵** :
+ *    la loupe reste. Mesuré : 20 allers-retours de molette au seuil = 0 prise,
+ *    0 rendu, 0 re-tess ;
+ *  - saut de ×10 : `g` double (ou est divisé), `P` bouge d'un pas — **une**
+ *    re-tessellation, jamais deux, le nouveau `P` étant point fixe de sa
+ *    grille. Mesuré : 10 sauts = 10 re-tess, 0 prise, 0 rendu ; c'est le prix
+ *    de la grille, pas un battement ;
+ *  - dézoom continu : `A_champ` finit sous 10⁵ et le trait rentre au champ —
+ *    où il n'est plus candidat. **Stable dans les deux sens.**
+ *
+ * ⚠️ Les deux se laissent REMPLACER PAR L'URL (`?loupeHaut=`, `?loupeBas=`), et
+ * c'est le levier du BALAYAGE : un seuil qui ne peut pas être bougé ne peut pas
+ * être encadré par son propre A/B (leçon n°107). Hors banc, personne ne les
+ * écrit — même idiome que `?reancrage=0`.
  */
-const LOUPE_A_HAUT = 8.4e5
-const LOUPE_A_BAS = 1.0e5
+const LOUPE_A_HAUT = nombreDUrl('loupeHaut', 8.4e5)
+const LOUPE_A_BAS = nombreDUrl('loupeBas', 1.0e5)
 /**
  * PLAFOND DUR du nombre de loupes simultanées (§2.3, même idiome que
  * `pendingSplits`). Au-delà, on n'en ré-ancre AUCUNE de plus : l'ancien rendu
@@ -1420,6 +1487,44 @@ const LOUPE_MAX = 24
  * budget de temps (leçon n°33) : seul un compteur le dénonce. */
 let loupeRetess = 0
 let loupePlafond = false
+/**
+ * LE PIRE `A` DU RENDU COURANT, en px écran, et D'OÙ IL VIENT (T4) — la matière
+ * de `precisionEcran()` et de la ligne de HUD.
+ *
+ * ⚠️ **IL SE CALCULE DANS `refreshVisible`, JAMAIS DANS LE TICKER**, et c'est un
+ * point de coût, pas de style : le tenir à jour demande de parcourir les traits
+ * visibles, ce que `refreshVisible` fait DÉJÀ (et où `A` est déjà calculé pour
+ * le déclencheur). Le ticker, lui, n'en lit qu'un nombre — deux lectures par
+ * frame, overlay ouvert ou fermé.
+ *
+ * `loupePireSource` vaut `1` quand le pire vient d'un trait SOUS LOUPE et `0`
+ * quand il vient du champ. Un entier et pas une chaîne, pour la raison que
+ * `debug.ts` écrit déjà à propos de `gesture` : ce champ se construit à chaque
+ * frame et le formatage ne doit rien allouer dans le ticker.
+ */
+let loupePireA = 0
+let loupePireSource = 0
+/**
+ * COMBIEN DE TRAITS LA DERNIÈRE REQUÊTE A PESÉS — sans lui, `pireA = 0` est
+ * ambigu : « rien n'est mal placé » et « rien n'a été regardé » s'écrivent du
+ * même zéro. C'est le défaut que la leçon n°43 nomme, et il s'est présenté au
+ * banc (une plongée où le trait était sorti de la fenêtre publiait 0,00 px de
+ * la même façon qu'une pose parfaite).
+ */
+let loupeVus = 0
+/**
+ * PRISES ET RENDUS CUMULÉS (T4) — **et ils ne font pas double emploi avec
+ * `loupeRetess`** : celui-ci ne compte que les RÉ-ANCRAGES d'une loupe déjà
+ * posée. Un battement au seuil ne re-tessèle rien de ce compte-là : il PREND et
+ * REND, encore et encore, et chaque prise paie une tessellation entière.
+ *
+ * Mesuré au banc T4 : un aller-retour de molette à bande nulle rendait
+ * `retess = 0` pendant que le mécanisme battait — le compteur de T2 regardait à
+ * côté. C'est la leçon n°33 au second degré : le compteur qui dénonce doit
+ * compter le travail RÉEL, pas celui qu'on avait prévu de faire.
+ */
+let loupePoses = 0
+let loupeRendus = 0
 
 /**
  * L'ANCRE MONDE D'UN TRAIT — son origine, ou son point de ré-ancrage s'il porte
@@ -2292,6 +2397,7 @@ function recalerLoupe(s: StrokeRec, px: number, py: number): void {
 function poserLoupe(s: StrokeRec, px: number, py: number): void {
   if (useChunks) stack.fieldFor(s.layerId).remove(s.id)
   s.loupe = true
+  loupePoses++
   ancresLoupe.set(s, { x: px, y: py })
   unmountStroke(s)
   mountStroke(s, false)
@@ -2308,6 +2414,7 @@ function poserLoupe(s: StrokeRec, px: number, py: number): void {
 function retirerLoupe(s: StrokeRec, remonter: boolean): void {
   if (!s.loupe) return
   s.loupe = false
+  loupeRendus++
   ancresLoupe.delete(s)
   unmountStroke(s)
   const mi = mounted.indexOf(s)
@@ -2360,6 +2467,45 @@ function aRendu(s: StrokeRec): number {
   return Math.max(Math.abs(ancreX(s) - camera.x), Math.abs(ancreY(s) - camera.y)) * camera.zoom
 }
 
+/**
+ * LA PRÉCISION D'ÉCRAN DE LA POSE COURANTE (T4) — de combien de PIXELS l'encre
+ * la plus mal placée de la vue peut être déplacée par la quantification f32.
+ *
+ * `erreurPx = pireA × 2⁻²⁴`, la loi du §1.3 de `docs/zoom-profond.md`, vérifiée
+ * au banc contre l'instrument sous-pixel du bord. `source` dit d'où vient le
+ * pire : `'loupe'` (un trait ré-ancré, donc la valeur que la phase 1 a achetée)
+ * ou `'champ'` (un trait resté sur son ancre de cellule). Sans le référentiel,
+ * le nombre ne veut rien dire (leçon n°50) — d'où le champ, et non un commentaire.
+ *
+ * `armee` dit si le mécanisme est en service (`?reancrage=0` l'éteint). Il est
+ * SÉPARÉ de la mesure, et c'est délibéré : désarmée, la sonde continue de dire
+ * la précision RÉELLE de la pose — elle montre le mur au lieu de le cacher.
+ * Rendre « 0 » aurait annoncé un moteur parfait au pire de sa quantification,
+ * c'est-à-dire l'indicateur menteur de la leçon n°43 ; et c'est cette continuité
+ * qui permet au banc de CONFRONTER la sonde au pixel des deux côtés.
+ *
+ * ⚠️ **CE QU'ELLE N'EST PAS** : un appel par frame. Elle ALLOUE (un objet), donc
+ * le ticker ne l'appelle jamais — il lit `loupePireA` directement. Ses clients
+ * sont les sondes de banc et, à terme, **le clamp de zoom de la lame 1, qui
+ * pourra y raffiner sa butée au lieu de la coder** ; ce branchement-là est une
+ * AUTRE tranche, et T4 ne le fait pas (un diff, un sujet).
+ */
+function precisionEcran(): {
+  pireA: number
+  erreurPx: number
+  source: 'champ' | 'loupe'
+  armee: boolean
+  vus: number
+} {
+  return {
+    pireA: loupePireA,
+    erreurPx: loupePireA * 2 ** -24,
+    source: loupePireSource === 1 ? 'loupe' : 'champ',
+    armee: reancrageActif,
+    vus: loupeVus,
+  }
+}
+
 // --- visibilité : requête quadtree + file de montage budgétée ---
 let mounted: StrokeRec[] = []
 const mountQueue: StrokeRec[] = []
@@ -2397,6 +2543,13 @@ function refreshVisible(): void {
   const rendusLoupe: StrokeRec[] = []
   const recalesLoupe: StrokeRec[] = []
   const pGrille = ancreGrille()
+  /** Pire `A` du rendu, relevé PENDANT la requête (T4) — cf. `loupePireA`. Une
+   * locale plutôt que l'écriture directe du module : la requête peut ne pas
+   * tourner du tout (vue dense), et le module doit alors dire « rien de mesuré »
+   * plutôt que garder la valeur d'une pose précédente (leçon n°51). */
+  let pireA = 0
+  let pireSource = 0
+  let vus = 0
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
   // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
@@ -2429,6 +2582,24 @@ function refreshVisible(): void {
       // l'ancre d'un mesh qui existe). Gater le déclencheur sur le moteur chunké
       // laissait le legacy à son mur d'origine : l'oracle l'a dit en une ligne
       // (« legacy 10^6 contre direct 10^10 »).
+      /**
+       * Le pire `A` du RENDU (T4) : celui de la loupe quand le trait en porte
+       * une, celui du champ sinon. C'est la grandeur que `precisionEcran()`
+       * publie — ce que la géométrie AFFICHÉE vaut, et non ce qu'elle vaudrait.
+       *
+       * ⚠️ **HORS DE LA GARDE `reancrageActif`, ET C'EST LE POINT** : la
+       * précision d'écran est une propriété de la POSE, pas du mécanisme. La
+       * mettre sous la garde rendait « 0 » avec `?reancrage=0` — c'est-à-dire
+       * qu'un moteur au pire de sa quantification se serait annoncé PARFAIT.
+       * Ici, la sonde désarmée montre le mur au lieu de le cacher, et c'est ce
+       * qui la rend confrontable au pixel (le cas d'accord du banc).
+       */
+      const aRen = s.loupe ? aRendu(s) : aChamp(s)
+      vus++
+      if (aRen > pireA) {
+        pireA = aRen
+        pireSource = s.loupe ? 1 : 0
+      }
       if (reancrageActif && !s.thicknessLocked && !s.dragging) {
         const a = aChamp(s)
         if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
@@ -2483,6 +2654,12 @@ function refreshVisible(): void {
   // LES BASCULES DE LOUPE, hors de la requête. La descente d'abord : rendre une
   // loupe libère une place sous le plafond, mais on ne veut pas qu'un trait
   // rendu à cette frame reprenne la place d'un autre à la même frame.
+  // Publication du pire `A` (T4). Écrit à CHAQUE passe, y compris quand la
+  // requête n'a rien vu : `precisionEcran()` doit dire « 0 » sur une vue vide,
+  // jamais la précision d'une pose qu'on a quittée.
+  loupePireA = pireA
+  loupePireSource = pireSource
+  loupeVus = vus
   for (const s of rendusLoupe) retirerLoupe(s, true)
   for (const s of recalesLoupe) recalerLoupe(s, pGrille.x, pGrille.y)
   for (const s of candidatsLoupe) {
@@ -15553,6 +15730,15 @@ app.ticker.add(() => {
     // état capable de changer ce que la pointe fait au trait — de l'allonger à
     // l'ÉDITER — et il n'était lisible nulle part. Un booléen, rien d'alloué.
     quickShape: quickShaped,
+    // ZOOM PROFOND (T4) — l'état de la loupe, qui n'avait aucun témoin : un
+    // trait ré-ancré est identique à l'œil (c'est tout son objet). Quatre
+    // NOMBRES, zéro allocation : `-1` porte « désarmée » et le formatage vit
+    // dans l'overlay, qui ne s'exécute que s'il est ouvert.
+    loupes: reancrageActif ? ancresLoupe.size : -1,
+    loupePlafond: LOUPE_MAX,
+    loupeErreurPx: loupePireA * 2 ** -24,
+    loupeSource: loupePireSource,
+    loupeVus,
   })
 })
 
@@ -18469,10 +18655,21 @@ window.addEventListener('keyup', (e) => {
       sommets,
       triangles,
       retess: loupeRetess,
+      /** PRISES et RENDUS cumulés — le travail que `retess` ne voit pas (cf.
+       * `loupePoses`). Un battement au seuil se lit ICI et nulle part ailleurs. */
+      poses: loupePoses,
+      rendus: loupeRendus,
       plafond: LOUPE_MAX,
       plafondAtteint: loupePlafond,
       seuilHaut: LOUPE_A_HAUT,
       seuilBas: LOUPE_A_BAS,
+      /** L'HYSTÉRÉSIS, publiée plutôt que déduite par l'appelant : c'est elle
+       * que le cas de battement fait varier, et une sonde qui laisse recalculer
+       * son propre rapport laisse deux versions de la vérité (leçon n°66). */
+      hysteresis: LOUPE_A_HAUT / LOUPE_A_BAS,
+      /** La précision d'écran de la pose (T4) — la MÊME fonction que le clamp
+       * pourra consulter, jamais une seconde dérivation pour le banc. */
+      precision: precisionEcran(),
       pireA,
       erreurPx: pireA * 2 ** -24,
       ids: [...ancresLoupe.keys()].map((s) => s.id),
