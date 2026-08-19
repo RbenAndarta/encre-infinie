@@ -1,3 +1,5 @@
+import { descendre, doitDescendre, doitMonter, E as ETAGE_E, monter, RACINE, SEUIL_EXACT, TableNoeuds } from './etage'
+
 /**
  * Caméra infinie : centre monde (f64) + zoom composé (f64, ~10^12 de
  * profondeur). Cible + valeur rendue interpolée exponentiellement (~90 ms)
@@ -73,13 +75,328 @@ const GLIDE_STOP_PX_MS = 0.03
 const GLIDE_MAX_PX_MS = 6
 
 export class Camera {
-  x = 0
-  y = 0
-  zoom = 1
-  tx = 0
-  ty = 0
-  tzoom = 1
+  /* ─────────── LA POSE LOCALE — l'état AUTORITAIRE (phase 2, T1) ───────────
+   *
+   * Ces six nombres sont la caméra DANS LES UNITÉS DE SON NŒUD (`node`), et
+   * c'est sur eux que tous les écrivains travaillent. Ce que le reste du moteur
+   * lit — `x`, `y`, `zoom`, `tx`, `ty`, `tzoom` — sont des ACCESSEURS qui
+   * composent jusqu'à la racine.
+   *
+   * ⚠️ TANT QUE `node === 0`, LA COMPOSITION EST L'IDENTITÉ : les accesseurs
+   * rendent ces champs tels quels, au bit. C'est ce qui rend le neutre de cette
+   * tranche prouvable PAR CONSTRUCTION plutôt que vérifiable site par site — et
+   * c'est la raison pour laquelle on ne câble pas `vue(nd)` aux ~105 sites de
+   * classe A : ils demandent tous la vue depuis le nœud des objets qu'ils
+   * traitent, et en T1 tous les objets sont à la racine.
+   */
+  /* ─── LA RÈGLE, EN UNE LIGNE : qui a le droit de lire `_x/_y/_z` ───
+   *
+   * Ce partage a produit CINQ défauts pendant l'écriture de la tranche — la
+   * butée débranchée, `fitTo` qui envoyait le document 2³² fois trop loin, six
+   * fonctions-frontière qui lisaient encore le local, et la composition qui
+   * allouait un couple par appel dans le chemin chaud — tous invisibles au
+   * typecheck et tous du même motif. Il s'énonce donc UNE fois, ici :
+   *
+   *  • **ARITHMÉTIQUE INTERNE → champs LOCAUX.** Tout ce qui n'exprime que des
+   *    DELTAS ou des ancres dérivées de la pose elle-même : `panBy`,
+   *    `panDirect`, `zoomAt`, `zoomAtDirect`, `update`, `startGlide`. Un delta
+   *    écran vaut `dPx / zoomLocal` en unités du nœud — c'est exactement
+   *    `dPx / zoomTotal` en unités de racine, la même chose écrite deux fois.
+   *    Y composer serait FAUX.
+   *
+   *  • **FRONTIÈRES (elles rendent ou reçoivent du MONDE) → accesseurs
+   *    COMPOSÉS.** `screenToWorld`, `worldToScreenX/Y`, `screenVecToWorld`,
+   *    `viewWorldBounds`, `viewQuad`, `worldRectToScreen`. Le document est en
+   *    unités de RACINE (en T1, tout y vit) : leur faire lire un champ local
+   *    mélangerait deux référentiels dans une même soustraction (n°50).
+   *
+   *  • **ÉCRIVAINS DE POSE ABSOLUE → `racine()` d'abord.** Les six setters,
+   *    `fitTo`, `setAngleAround` : on leur donne un point du monde, ils ne
+   *    peuvent pas l'écrire dans un champ de nœud.
+   *
+   *  • **COMPARAISONS À UNE BORNE DE RACINE → grandeur TOTALE.** La butée de
+   *    `zoomAt` (`plafondZoom`, `MAX_ZOOM`) ; le seuil de `rebaseIfNeeded`,
+   *    qui s'y soustrait en REFUSANT hors racine.
+   *
+   * ⚠️ Et la précision, elle, ne vient PAS d'ici en T1 : composer jusqu'à la
+   * racine rend exactement l'arithmétique d'avant la tranche. C'est voulu — le
+   * document est encore tout entier à la racine, et c'est le ré-ancrage de la
+   * phase 1 qui tient la précision. Le gain de précision est en T2, quand les
+   * traits porteront leur propre `nd`.
+   */
+  private _x = 0
+  private _y = 0
+  private _z = 1
+  private _tx = 0
+  private _ty = 0
+  private _tz = 1
   dirty = true
+
+  /* ─────────────────── L'ÉTAGE (phase 2, T1) ─────────────────── */
+
+  /**
+   * LE NŒUD DE LA CAMÉRA. `0` = la racine, et c'est l'état de tout document
+   * jusqu'à ce qu'on plonge. La caméra POSSÈDE son `node` ; la table de nœuds,
+   * elle, appartient au document (§6.3) — T3 la persistera.
+   */
+  node = 0
+
+  /**
+   * La table de nœuds. Elle vit ici pour l'instant parce que T1 est la seule
+   * tranche qui en crée, et que rien d'autre ne la lit encore ; T2/T3 la
+   * remonteront au document, où elle appartient.
+   */
+  readonly table = new TableNoeuds()
+
+  /**
+   * ⚠️ COMBIEN DE BASCULES ONT EU LIEU — un compteur, pas un drapeau.
+   *
+   * Il n'est lu par AUCUNE décision : il existe pour que le banc puisse
+   * demander « la bascule a-t-elle eu lieu ? » au lieu de le déduire d'un
+   * pixel. Un mécanisme qu'on ne peut pas interroger est un mécanisme qui peut
+   * mourir en silence — c'est `f9b7305`, et ça a coûté une tranche entière.
+   */
+  bascules = 0
+
+  /* ── LES ACCESSEURS — la caméra vue depuis la RACINE ──
+   *
+   * `composer` remonte les origines des nœuds traversés. Quand `node === 0` la
+   * chaîne est VIDE : les accesseurs rendent le champ local tel quel, sans une
+   * opération flottante ni un appel, donc AU BIT.
+   */
+
+  /**
+   * La composition `local → racine` d'un point. Elle écrit dans `_cx/_cy` et ne
+   * rend RIEN.
+   *
+   * ⚠️ Pas de couple rendu par valeur, et ce n'est pas un détail de style :
+   * `worldToScreenX/Y` appellent les accesseurs, et elles tournent par chunk et
+   * par frame. Un `[x, y]` par appel serait de la pression GC dans le chemin
+   * pointeur→pixel — précisément là où la tranche promet d'être invisible.
+   *
+   * `_cx/_cy` ne sont PAS un état au sens de la classe n°49 : ils n'ont ni
+   * cycle de vie, ni branche qui les monte ou les démonte. Ils sont écrits puis
+   * lus dans la même expression, sans qu'aucun appel ne s'intercale (rien
+   * ici n'appelle de rappel).
+   */
+  private _cx = 0
+  private _cy = 0
+  private composer(lx: number, ly: number): void {
+    let x = lx
+    let y = ly
+    let n = this.table.get(this.node)
+    while (n !== undefined && n.parent !== RACINE) {
+      x = n.ox + x * 2 ** -ETAGE_E
+      y = n.oy + y * 2 ** -ETAGE_E
+      n = this.table.get(n.parent)
+    }
+    this._cx = x
+    this._cy = y
+  }
+
+  /**
+   * MÉMO DE PROFONDEUR, **CLÉ SUR `node`** — donc auto-invalidant : il n'y a
+   * aucune invalidation à ne pas oublier quelque part (classe n°49), la clé EST
+   * l'état. La profondeur d'un nœud ne change jamais : sa chaîne de parents est
+   * immuable dès sa création.
+   *
+   * Pourquoi : `chunkfield.layout` lit `x`, `y` et `zoom` par entrée et par
+   * frame ; sans mémo, chaque `get zoom` retraverse la table de nœuds. À la
+   * racine rien de tout ça ne s'exécute (les accesseurs sortent avant), donc ce
+   * mémo ne coûte ni ne rapporte quoi que ce soit au neutre — il ne sert que
+   * pendant un plongeon, qui est justement le moment où l'on regarde le fps.
+   *
+   * La composition des ORIGINES (`composer`) continue, elle, de traverser la
+   * chaîne : sa forme fermée ferait UN arrondi au lieu de `d`, ce qui changerait
+   * le résultat au dernier bit à partir de la profondeur 2. Inatteignable en T1
+   * (`node ∈ {0, 1}`), mais je ne change pas une sémantique d'exactitude pour
+   * un gain qui n'existe pas encore : à revoir en T2, mesures à l'appui.
+   */
+  private _memoNode = -1
+  private _memoProf = 0
+  private _memoFacteur = 1
+  private majMemo(): void {
+    if (this._memoNode === this.node) return
+    let d = 0
+    let n = this.table.get(this.node)
+    while (n !== undefined && n.parent !== RACINE) {
+      d++
+      n = this.table.get(n.parent)
+    }
+    this._memoProf = d
+    this._memoFacteur = 2 ** (ETAGE_E * d)
+    this._memoNode = this.node
+  }
+
+  /** Le facteur qui passe un zoom LOCAL en zoom RACINE : `2^(E · profondeur)`. */
+  private get facteurRacine(): number {
+    if (this.node === 0) return 1
+    this.majMemo()
+    return this._memoFacteur
+  }
+
+  /** La profondeur du nœud courant, en nombre d'étages sous la racine. */
+  private get profondeurNoeud(): number {
+    this.majMemo()
+    return this._memoProf
+  }
+
+  get x(): number {
+    if (this.node === 0) return this._x
+    this.composer(this._x, this._y)
+    return this._cx
+  }
+  get y(): number {
+    if (this.node === 0) return this._y
+    this.composer(this._x, this._y)
+    return this._cy
+  }
+  get zoom(): number {
+    return this.node === 0 ? this._z : this._z * this.facteurRacine
+  }
+  get tx(): number {
+    if (this.node === 0) return this._tx
+    this.composer(this._tx, this._ty)
+    return this._cx
+  }
+  get ty(): number {
+    if (this.node === 0) return this._ty
+    this.composer(this._tx, this._ty)
+    return this._cy
+  }
+  get tzoom(): number {
+    return this.node === 0 ? this._tz : this._tz * this.facteurRacine
+  }
+
+  /**
+   * ⚠️ ÉCRIRE UNE POSE RACINE RAMÈNE LA CAMÉRA À LA RACINE, et c'est délibéré.
+   *
+   * Les six écrivains externes de ces champs (`fitMemo`, la restauration de
+   * caméra, les repères, le rejeu, l'export, la sonde de banc) restaurent tous
+   * une pose ABSOLUE, enregistrée en unités de la racine — en T1 il n'en existe
+   * pas d'autre, `nd` n'entrant au fichier qu'en T3. Écrire une telle pose sans
+   * remettre `node` à 0 laisserait la caméra prétendre être à un étage dont
+   * elle ne porte plus les coordonnées : une position juste-en-apparence, la
+   * classe d'erreur exacte que `Vue.exigeExact` existe pour rendre impossible.
+   *
+   * Quand `node === 0` — c'est-à-dire TOUJOURS, tant qu'on n'a pas plongé — la
+   * remise est un test et une affectation : le neutre est intact au bit.
+   */
+  private racine(): void {
+    if (this.node === 0) return
+    this.composer(this._x, this._y)
+    const x = this._cx
+    const y = this._cy
+    this.composer(this._tx, this._ty)
+    const tx = this._cx
+    const ty = this._cy
+    const f = this.facteurRacine
+    this._x = x
+    this._y = y
+    this._z = this._z * f
+    this._tx = tx
+    this._ty = ty
+    this._tz = this._tz * f
+    this.node = 0
+  }
+
+  set x(v: number) {
+    this.racine()
+    this._x = v
+  }
+  set y(v: number) {
+    this.racine()
+    this._y = v
+  }
+  set zoom(v: number) {
+    this.racine()
+    this._z = v
+  }
+  set tx(v: number) {
+    this.racine()
+    this._tx = v
+  }
+  set ty(v: number) {
+    this.racine()
+    this._ty = v
+  }
+  set tzoom(v: number) {
+    this.racine()
+    this._tz = v
+  }
+
+  /**
+   * LA PROFONDEUR COMPOSÉE (§6.4, classe B) — ce que le HUD affiche et ce que
+   * la persistance mémorisera.
+   *
+   * `log2` est une ADDITION D'EXPOSANTS : elle ne déborde jamais, là où le
+   * `zoom` nombre finit par saturer. C'est la grandeur qui rend l'infini
+   * représentable, et la seule qu'on ait le droit d'afficher en profondeur.
+   */
+  profondeur(): { etage: number; zoomLocal: number; log2: number } {
+    const d = this.profondeurNoeud
+    return { etage: d, zoomLocal: this._z, log2: Math.log2(this._z) + ETAGE_E * d }
+  }
+
+  /**
+   * LA BASCULE D'ÉTAGE (§6.3) — appelée depuis `update()`, et de NULLE PART
+   * AILLEURS.
+   *
+   * ⚠️ **RIEN D'AUTRE QUE LA CAMÉRA NE PEUT LA DÉCLENCHER** : ni un append, ni
+   * une recuisson, ni le montage d'un trait, ni le ré-ancrage de la phase 1 —
+   * qui lit `zoomₐ` mais n'écrit jamais l'étage. C'est ce qui rend le déroulé
+   * « convergence + 1 zoom » décidable (leçon n°33) : la seule entrée est le
+   * zoom local, et l'hystérésis est dans la BANDE elle-même.
+   *
+   * LA BANDE et son hystérésis, en crans de molette (un cran vaut ×1,3) :
+   * après une DESCENTE on atterrit dans [1, 2) — la remontée exige de repasser
+   * sous 2⁻⁴, soit un facteur ≥ 16, soit **11 à 13 crans consécutifs dans le
+   * même sens**, quand la re-descente en exigerait ~82. Après une MONTÉE on
+   * atterrit dans [2²⁸, 2³²) — la re-descente exige 11 crans au pire. **Le pire
+   * cas du cycle est donc 11 crans**, un ordre de grandeur au-dessus du bruit
+   * d'un geste. Aucune séquence ne peut osciller.
+   *
+   * LA POSE RENDUE **ET** LA CIBLE basculent ensemble. Ne basculer que l'une
+   * des deux ferait converger l'interpolation vers une cible exprimée dans les
+   * unités d'un autre étage — la caméra partirait à l'infini en douceur, ce
+   * qu'aucun test de zoom ne rattraperait.
+   */
+  private basculer(): void {
+    // ⚠️ LE GARDE-FOU DE LA TRANCHE : `log₂ zoomₐ ≤ 48`. En T1 tous les traits
+    // sont à la racine, donc `zoomₐ` est le zoom TOTAL — et refuser de
+    // descendre au-delà borne mécaniquement Δ à 1 (Δ = 2 imposerait
+    // `log₂ zoomₐ ≥ 60`), ce qui est exactement ce qui rend T4 (les arêtes
+    // exactes) pas encore nécessaire.
+    if (doitDescendre(this._z) && this.profondeur().log2 <= SEUIL_EXACT) {
+      const p = descendre(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z })
+      // La CIBLE traverse la MÊME transformation, avec la MÊME ancre : c'est
+      // l'origine du nœud créé qui la porte, pas un second arrondi.
+      const n = this.table.get(p.nd)
+      if (n === undefined) return
+      this._tx = (this._tx - n.ox) * 2 ** ETAGE_E
+      this._ty = (this._ty - n.oy) * 2 ** ETAGE_E
+      this._tz = this._tz * 2 ** -ETAGE_E
+      this.node = p.nd
+      this._x = p.x
+      this._y = p.y
+      this._z = p.zoom
+      this.bascules++
+      return
+    }
+    if (doitMonter(this._z) && this.node !== 0) {
+      const n = this.table.get(this.node)
+      if (n === undefined) return
+      const p = monter(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z })
+      this._tx = n.ox + this._tx * 2 ** -ETAGE_E
+      this._ty = n.oy + this._ty * 2 ** -ETAGE_E
+      this._tz = this._tz * 2 ** ETAGE_E
+      this.node = p.nd
+      this._x = p.x
+      this._y = p.y
+      this._z = p.zoom
+      this.bascules++
+    }
+  }
   viewW: number
   viewH: number
   /**
@@ -162,12 +479,14 @@ export class Camera {
   }
 
   screenToWorld(px: number, py: number): [number, number] {
+    // FRONTIÈRE : rend des coordonnées de MONDE, donc lit la pose COMPOSÉE.
+    // Les accesseurs rendent le champ local mot pour mot à la racine.
+    const cx = this.x
+    const cy = this.y
+    const z = this.zoom
     const ax = px - this.viewW / 2
     const ay = py - this.viewH / 2
-    return [
-      this.x + (ax * this.cosA + ay * this.sinA) / this.zoom,
-      this.y + (ay * this.cosA - ax * this.sinA) / this.zoom,
-    ]
+    return [cx + (ax * this.cosA + ay * this.sinA) / z, cy + (ay * this.cosA - ax * this.sinA) / z]
   }
 
   /**
@@ -177,11 +496,20 @@ export class Camera {
    * chaud. C'est l'inverse EXACT de `screenToWorld`.
    */
   worldToScreenX(wx: number, wy: number): number {
-    return (wx - this.x) * this.zoom * this.cosA - (wy - this.y) * this.zoom * this.sinA + this.viewW / 2
+    // FRONTIÈRE : `wx/wy` viennent du DOCUMENT (unités de racine) — la pose se
+    // lit donc composée. Les trois accesseurs sont hissés en tête plutôt
+    // qu'appelés quatre fois : cette fonction tourne par chunk et par frame.
+    const cx = this.x
+    const cy = this.y
+    const z = this.zoom
+    return (wx - cx) * z * this.cosA - (wy - cy) * z * this.sinA + this.viewW / 2
   }
 
   worldToScreenY(wx: number, wy: number): number {
-    return (wx - this.x) * this.zoom * this.sinA + (wy - this.y) * this.zoom * this.cosA + this.viewH / 2
+    const cx = this.x
+    const cy = this.y
+    const z = this.zoom
+    return (wx - cx) * z * this.sinA + (wy - cy) * z * this.cosA + this.viewH / 2
   }
 
   /**
@@ -191,23 +519,24 @@ export class Camera {
    * quel que soit l'angle du canevas.
    */
   screenVecToWorld(dxPx: number, dyPx: number): [number, number] {
-    return [
-      (dxPx * this.cosA + dyPx * this.sinA) / this.zoom,
-      (dyPx * this.cosA - dxPx * this.sinA) / this.zoom,
-    ]
+    // FRONTIÈRE : un vecteur MONDE (les appelants le retranchent d'origines de
+    // traits), donc le zoom COMPOSÉ. Un vecteur n'a pas d'origine, seule
+    // l'échelle change.
+    const z = this.zoom
+    return [(dxPx * this.cosA + dyPx * this.sinA) / z, (dyPx * this.cosA - dxPx * this.sinA) / z]
   }
 
   /** Pan en pixels écran, appliqué à la cible (glisse via le lissage). */
   panBy(dxPx: number, dyPx: number): void {
-    this.tx += (dxPx * this.cosA + dyPx * this.sinA) / this.tzoom
-    this.ty += (dyPx * this.cosA - dxPx * this.sinA) / this.tzoom
+    this._tx += (dxPx * this.cosA + dyPx * this.sinA) / this._tz
+    this._ty += (dyPx * this.cosA - dxPx * this.sinA) / this._tz
   }
 
   /** Pan 1:1 (drag) : cible ET valeur rendue. */
   panDirect(dxPx: number, dyPx: number): void {
     this.panBy(dxPx, dyPx)
-    this.x = this.tx
-    this.y = this.ty
+    this._x = this._tx
+    this._y = this._ty
     this.dirty = true
   }
 
@@ -251,19 +580,35 @@ export class Camera {
     const dy = py - this.viewH / 2
     const ax = dx * this.cosA + dy * this.sinA
     const ay = dy * this.cosA - dx * this.sinA
-    const wx = this.tx + ax / this.tzoom
-    const wy = this.ty + ay / this.tzoom
-    let nz = this.tzoom * f
+    const wx = this._tx + ax / this._tz
+    const wy = this._ty + ay / this._tz
+    let nz = this._tz * f
     // Deux plafonds, et l'ordre compte : le plafond du DOCUMENT d'abord (c'est
     // celui qui a un sens pour l'utilisateur et qui s'annonce), la borne
     // ARITHMÉTIQUE ensuite (elle n'est jamais atteinte quand l'autre mord).
     const plafond = Math.min(this.plafondZoom, MAX_ZOOM)
-    this.buteeZoom = nz > plafond
-    if (nz < MIN_ZOOM) nz = MIN_ZOOM
-    else if (nz > plafond) nz = plafond
-    this.tzoom = nz
-    this.tx = wx - ax / nz
-    this.ty = wy - ay / nz
+    /**
+     * ⚠️ LA BUTÉE SE COMPARE SUR LE ZOOM **TOTAL**, PAS SUR LE LOCAL (phase 2).
+     *
+     * `nz` est le zoom dans les unités du NŒUD courant ; `plafondZoom` et
+     * `MAX_ZOOM` sont des grandeurs de la RACINE. Les comparer directement
+     * marchait tant que les deux coïncidaient — c'est-à-dire tant qu'aucune
+     * bascule n'avait eu lieu. Après une descente, `nz` est divisé par 2³² et
+     * ne dépasse plus jamais le plafond : **la butée aurait été mise hors
+     * service par le premier plongeon**, silencieusement, alors qu'elle est
+     * précisément ce qui protège du régime où l'image se casse (constat n°22).
+     *
+     * `f0 === 1` à la racine, donc `nz * 1` et `plafond / 1` sont EXACTS : le
+     * neutre reste bit-identique.
+     */
+    const f0 = this.facteurRacine
+    const total = nz * f0
+    this.buteeZoom = total > plafond
+    if (total < MIN_ZOOM) nz = MIN_ZOOM / f0
+    else if (total > plafond) nz = plafond / f0
+    this._tz = nz
+    this._tx = wx - ax / nz
+    this._ty = wy - ay / nz
   }
 
   /**
@@ -289,19 +634,24 @@ export class Camera {
    * l'inertie du pan évite déjà.
    */
   setAngleAround(rad: number, px: number, py: number, wx: number, wy: number): void {
+    // `wx/wy` est un point du MONDE fourni par l'appelant : cette méthode écrit
+    // donc une pose ABSOLUE, et rejoint la racine avant, comme `fitTo` et les
+    // six setters. À la racine — donc toujours, tant qu'on n'a pas plongé —
+    // c'est un test et rien d'autre.
+    this.racine()
     this.setAngle(rad)
     const [ox, oy] = this.screenVecToWorld(px - this.viewW / 2, py - this.viewH / 2)
-    this.x = this.tx = wx - ox
-    this.y = this.ty = wy - oy
+    this._x = this._tx = wx - ox
+    this._y = this._ty = wy - oy
     this.dirty = true
   }
 
   /** Zoom 1:1 (pincement tactile) : cible ET valeur rendue. */
   zoomAtDirect(px: number, py: number, f: number): void {
     this.zoomAt(px, py, f)
-    this.x = this.tx
-    this.y = this.ty
-    this.zoom = this.tzoom
+    this._x = this._tx
+    this._y = this._ty
+    this._z = this._tz
     this.dirty = true
   }
 
@@ -344,8 +694,19 @@ export class Camera {
    * négatif — un cadrage qui explose est pire qu'un cadrage qui ne zoome pas.
    */
   fitTo(x0: number, y0: number, x1: number, y1: number, marginPx: number): void {
-    this.tx = (x0 + x1) / 2
-    this.ty = (y0 + y1) / 2
+    /**
+     * ⚠️ `fitTo` VISE UNE POSE ABSOLUE, en coordonnées MONDE : il ramène donc à
+     * la racine avant d'écrire, exactement comme les six setters de pose. Sans
+     * ça, il écrirait des coordonnées de racine dans des champs qui sont ceux
+     * d'un nœud — la caméra atterrirait 2³² fois trop loin, et « Ajuster »
+     * enverrait le document hors de l'écran après le premier plongeon.
+     *
+     * À la racine — c'est-à-dire toujours, tant qu'on n'a pas plongé — c'est un
+     * test et rien d'autre : le neutre est intact au bit.
+     */
+    this.racine()
+    this._tx = (x0 + x1) / 2
+    this._ty = (y0 + y1) / 2
     const w = x1 - x0
     const h = y1 - y0
     const dispoW = this.viewW - 2 * marginPx
@@ -363,7 +724,9 @@ export class Camera {
     // millième de pixel de large demanderait un zoom que le rendu ne sait pas
     // tenir, et « Ajuster » y arriverait par la porte de derrière.
     const plafondFit = Math.min(this.plafondZoom, MAX_ZOOM)
-    this.tzoom = z < MIN_ZOOM ? MIN_ZOOM : z > plafondFit ? plafondFit : z
+    // `racine()` a été appelée en tête : `facteurRacine` vaut 1 ici par
+    // construction, et l'expression est celle d'avant la tranche, au bit.
+    this._tz = z < MIN_ZOOM ? MIN_ZOOM : z > plafondFit ? plafondFit : z
   }
 
   /**
@@ -380,10 +743,14 @@ export class Camera {
    * qui est visible : `viewQuad` la raffine là où ça compte.
    */
   viewWorldBounds(marginWorld = 0): [number, number, number, number] {
+    // FRONTIÈRE : un rectangle du MONDE, comparé à des bbox de traits — pose
+    // composée, et le demi-cadre suit le zoom TOTAL.
+    const cx = this.x
+    const cy = this.y
     const hw = this.viewW / 2 / this.zoom
     const hh = this.viewH / 2 / this.zoom
     if (this.angle === 0) {
-      return [this.x - hw - marginWorld, this.y - hh - marginWorld, this.x + hw + marginWorld, this.y + hh + marginWorld]
+      return [cx - hw - marginWorld, cy - hh - marginWorld, cx + hw + marginWorld, cy + hh + marginWorld]
     }
     // Demi-étendues de l'AABB du quad : la projection des deux demi-axes de la
     // fenêtre sur chaque axe du monde, en valeur absolue.
@@ -391,7 +758,7 @@ export class Camera {
     const sa = Math.abs(this.sinA)
     const ex = hw * ca + hh * sa + marginWorld
     const ey = hw * sa + hh * ca + marginWorld
-    return [this.x - ex, this.y - ey, this.x + ex, this.y + ey]
+    return [cx - ex, cy - ey, cx + ex, cy + ey]
   }
 
   /**
@@ -403,6 +770,7 @@ export class Camera {
    */
   viewQuad(marginWorld = 0): ViewQuad | null {
     if (this.angle === 0) return null
+    // FRONTIÈRE, comme `viewWorldBounds` dont il est le raffinement.
     return {
       cx: this.x,
       cy: this.y,
@@ -475,22 +843,38 @@ export class Camera {
         this.gvy = 0
       }
     }
-    if (this.x === this.tx && this.y === this.ty && this.zoom === this.tzoom) return
+    /**
+     * LA BASCULE, ICI ET NULLE PART AILLEURS — et **AVANT le court-circuit**.
+     *
+     * ⚠️ Je l'avais mise en FIN d'`update`, ce qui paraissait le bon endroit
+     * (« après que la pose a convergé »). Elle n'a JAMAIS été atteinte : la ligne
+     * suivante sort dès que la pose est stabilisée, et `zoomAtDirect` — le
+     * chemin du pincement et de toutes les sondes — pose justement `x = tx`,
+     * `y = ty`, `z = tz`. Mesuré : zoom local porté à 5·10⁹, soit au-dessus de
+     * 2³², et `bascules` restait à **0**. Le mécanisme était mort-né, et aucun
+     * test de zoom ne l'aurait dit — seul un compteur exposé pouvait le montrer.
+     *
+     * Elle tourne donc à CHAQUE frame, après la glisse (qui a pu déplacer la
+     * pose) et avant tout court-circuit. La caméra reste la seule à pouvoir la
+     * déclencher : `basculer` ne lit que le zoom local.
+     */
+    this.basculer()
+    if (this._x === this._tx && this._y === this._ty && this._z === this._tz) return
     const a = 1 - Math.exp(-dtMs / SMOOTH_TAU_MS)
-    const lz = Math.log(this.zoom)
-    const ltz = Math.log(this.tzoom)
+    const lz = Math.log(this._z)
+    const ltz = Math.log(this._tz)
     const nlz = lz + (ltz - lz) * a
-    this.zoom = Math.exp(nlz)
-    this.x += (this.tx - this.x) * a
-    this.y += (this.ty - this.y) * a
+    this._z = Math.exp(nlz)
+    this._x += (this._tx - this._x) * a
+    this._y += (this._ty - this._y) * a
     if (
       Math.abs(ltz - nlz) < 1e-5 &&
-      Math.abs(this.tx - this.x) * this.zoom < 0.01 &&
-      Math.abs(this.ty - this.y) * this.zoom < 0.01
+      Math.abs(this._tx - this._x) * this._z < 0.01 &&
+      Math.abs(this._ty - this._y) * this._z < 0.01
     ) {
-      this.x = this.tx
-      this.y = this.ty
-      this.zoom = this.tzoom
+      this._x = this._tx
+      this._y = this._ty
+      this._z = this._tz
     }
     this.dirty = true
   }
@@ -505,15 +889,62 @@ export class Camera {
    * une translation commune (cf. la doctrine en tête de classe). Un rebasage
    * sous canevas tourné rend donc exactement la même image.
    */
+  /**
+   * LA GRANDEUR QUE LE SEUIL COMPARE — |centre| × zoom, c'est-à-dire des px
+   * ÉCRAN cumulés depuis l'origine du NŒUD courant (leçon n°50 : ce n'est ni
+   * du monde ni du dessin).
+   *
+   * Elle est publique pour une raison de banc, pas de confort : `rebaseIfNeeded`
+   * rend `null` de DEUX façons — « refusé hors racine » et « rien à faire » — et
+   * un cas qui ne lit que le `null` ne distingue pas les deux. Il passerait au
+   * vert sur un seuil jamais atteint en croyant prouver le refus (n°117, les
+   * polarités qu'on sépare). Le banc lit donc le produit ET le seuil.
+   *
+   * La décision et la sonde lisent la MÊME expression : une recopie ici serait
+   * un jumeau qui dérive (n°66).
+   */
+  get produitRebase(): number {
+    const m = Math.max(Math.abs(this._x), Math.abs(this._y), Math.abs(this._tx), Math.abs(this._ty))
+    return m * Math.max(this._z, this._tz)
+  }
+
+  /** Le seuil, annoncé par le code plutôt que recopié dans le banc (n°78). */
+  get seuilRebase(): number {
+    return REBASE_THRESHOLD
+  }
+
   rebaseIfNeeded(): { dx: number; dy: number } | null {
-    const m = Math.max(Math.abs(this.x), Math.abs(this.y), Math.abs(this.tx), Math.abs(this.ty))
-    if (m * Math.max(this.zoom, this.tzoom) < REBASE_THRESHOLD) return null
-    const dx = this.x
-    const dy = this.y
-    this.x = 0
-    this.y = 0
-    this.tx -= dx
-    this.ty -= dy
+    /**
+     * ⚠️ LE REBASAGE EST UNE OPÉRATION DE RACINE, ET IL SE REFUSE HORS D'ELLE.
+     *
+     * L'offset rendu ici est SOUSTRAIT par l'appelant à toutes les origines de
+     * traits — qui sont en unités de la RACINE (en T1 tout le document y vit).
+     * Hors racine, `this._x` est une coordonnée LOCALE : la rendre telle quelle
+     * ferait décaler le document d'un facteur 2³² du bon déplacement. Ce serait
+     * un saut de tout le dessin, silencieux, et déclenché par un simple pan
+     * long après un plongeon.
+     *
+     * On REFUSE plutôt que de composer, et ce n'est pas une facilité : à un
+     * étage, la pose locale est BORNÉE PAR CONSTRUCTION — la bascule la ramène
+     * dans [1, 2) en zoom et l'ancre dyadique la recentre —, donc le problème
+     * que le rebasage résout (des coordonnées trop grandes pour le f64) **ne s'y
+     * pose pas**. Chiffré, parce qu'un « ça ne peut pas arriver » se vérifie :
+     * au sortir d'une descente, `|centre|` local vaut au plus `2^-(Q+1) · 2^E`
+     * ≈ 2·10³ et le zoom local est dans [1, 2), soit un produit ≈ 4·10³ ; et
+     * comme il croît d'environ 1 par pixel écran parcouru, atteindre le seuil de
+     * 10¹² demanderait 10¹² px de pan SANS changer d'étage. Le banc mesure ce
+     * produit au lieu de le supposer. Le jour où le document lui-même vivra à plusieurs étages
+     * (T2, `s.nd`), le rebasage devra se faire PAR NŒUD : c'est une tranche,
+     * pas une ligne, et ce refus la nomme au lieu de la laisser se découvrir.
+     */
+    if (this.node !== 0) return null
+    if (this.produitRebase < REBASE_THRESHOLD) return null
+    const dx = this._x
+    const dy = this._y
+    this._x = 0
+    this._y = 0
+    this._tx -= dx
+    this._ty -= dy
     this.dirty = true
     return { dx, dy }
   }

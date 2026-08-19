@@ -60,6 +60,33 @@ function formatLoupe(n: number, plafond: number, erreurPx: number, source: numbe
   return `${etat} · pire écart ${err} px écran (${d})`
 }
 
+/**
+ * LA LIGNE D'ÉTAGE (phase 2, T1) — quatre choses et pas une de plus : où l'on
+ * est, le zoom DANS cet étage, le zoom total en exposant, et combien de fois on
+ * a basculé.
+ *
+ * Les deux zooms vivent dans DEUX référentiels (local à l'étage / racine) et
+ * leurs étiquettes le disent en toutes lettres : sans elles, le « ×1,13 » qui
+ * suit un plongeon profond se relirait « je suis à peine zoomé », alors qu'il
+ * vaut 2^33 en unités du document (leçon n°50).
+ *
+ * Le total s'écrit en `2^n` et non en `×` : un exposant s'additionne et ne
+ * déborde jamais, là où le nombre de la ligne `zoom` au-dessus finit par
+ * saturer quand on descend. C'est la seule grandeur qu'on ait le droit
+ * d'afficher en profondeur.
+ *
+ * Le compteur de bascules est là pour une raison précise : une bascule est
+ * INVISIBLE par construction (l'image ne bouge pas d'un pixel, c'est tout son
+ * objet). S'il grimpe alors que la main ne touche plus à rien, c'est
+ * l'hystérésis qui ne tient pas — l'oscillation de la leçon n°33, qu'aucun
+ * autre témoin ne peut montrer.
+ */
+function formatEtage(etage: number, zoomLocal: number, log2: number, bascules: number): string {
+  const ou = etage === 0 ? '0 (racine)' : `${etage}`
+  const b = `${bascules} bascule${bascules > 1 ? 's' : ''}`
+  return `${ou} · zoom local ×${formatZoom(zoomLocal)} · total 2^${log2.toFixed(1)} · ${b}`
+}
+
 export interface DebugFrameInfo {
   fps: number
   /** coût CPU de notre boucle par frame (moyenne mobile, ms). */
@@ -75,6 +102,24 @@ export interface DebugFrameInfo {
   pointerType: string
   zoom: number
   thicknessLock: boolean
+  /** ÉTAGE COMPOSÉ de la caméra (phase 2, T1) — `0` = racine. La bascule d'étage
+   * ne change RIEN à l'image (c'est sa définition), donc aucun pixel ne dit à
+   * quel étage on se trouve : un état sans indicateur, ce que la règle UX de
+   * Reda proscrit. Quatre NOMBRES, zéro allocation — le libellé est composé par
+   * l'overlay, au plus toutes les 200 ms et seulement s'il est ouvert. */
+  etage: number
+  /** Zoom LOCAL, dans le référentiel de l'étage courant. Ce n'est PAS le
+   * `zoom` ci-dessus, qui est en unités de la RACINE : les deux cohabitent à
+   * l'écran et seules leurs étiquettes les séparent (leçon n°50). */
+  zoomLocal: number
+  /** log₂ du zoom TOTAL (racine) — une addition d'exposants, qui ne sature
+   * jamais là où le nombre `zoom` finit par déborder en profondeur. */
+  zoomLog2: number
+  /** Bascules d'étage depuis le chargement. Aucune décision ne le lit : il
+   * existe pour que l'œil (et le banc) puissent DEMANDER si une bascule a eu
+   * lieu — sans quoi « elle n'a pas basculé » et « elle a basculé sans rien
+   * changer » sont le même écran. */
+  bascules: number
   /** Masque des gestes en cours (bit 0 tracé, 1 gomme, 2 lasso, 3 déplacement,
    * 4 transformation) — un ENTIER et non une chaîne : ce champ est construit à
    * chaque frame, y compris overlay fermé, et le formatage ne doit pas allouer
@@ -186,6 +231,7 @@ export class DebugOverlay {
       `fps        ${info.fps.toFixed(0)}\n` +
       `tick       ${info.tickMs.toFixed(2)} ms\n` +
       `zoom       ×${formatZoom(info.zoom)}\n` +
+      `étage      ${formatEtage(info.etage, info.zoomLocal, info.zoomLog2, info.bascules)}\n` +
       `verrou ép. ${info.thicknessLock ? 'ON' : 'off'}\n` +
       `geste      ${formatGesture(info.gesture, info.gesturePointer, info.gestureRefusals)}\n` +
       `pointer    ${info.pointerType}\n` +

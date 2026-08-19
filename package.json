@@ -37,7 +37,9 @@
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs",
     "banc:brosses": "node bancs/banc-brosses.mjs",
     "banc:visee": "node bancs/banc-visee.mjs",
-    "banc:gomme-destructive": "node bancs/banc-gomme-destructive.mjs"
+    "banc:gomme-destructive": "node bancs/banc-gomme-destructive.mjs",
+    "banc:etage": "node bancs/banc-etage.mjs",
+    "banc:capture-etage": "node bancs/banc-etage.mjs --capture"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

@@ -16227,6 +16227,11 @@ app.ticker.add(() => {
   // composite des groupes REPLIÉS (même budget, même repos caméra)
   stack.updateGroupThumbs((gid, cv) => panel.drawGroupThumb(gid, cv), thumbsAllow, camera)
   tickMsEma += (performance.now() - tickStart - tickMsEma) * 0.05
+  // L'étage composé, lu UNE fois : `profondeur()` est la seule arithmétique de
+  // profondeur du fichier, et la recopier ici en ferait un jumeau qui dérive
+  // (leçon n°66). Un petit objet par frame, dans une fonction qui en construit
+  // déjà un — aucune chaîne n'est formée tant que l'overlay est fermé.
+  const prof = camera.profondeur()
   debug.frame({
     fps: app.ticker.FPS,
     tickMs: tickMsEma,
@@ -16243,6 +16248,14 @@ app.ticker.add(() => {
     pointerType: liveType,
     zoom: camera.zoom,
     thicknessLock,
+    // L'ÉTAGE (phase 2, T1) — la bascule ne déplace pas un pixel, donc l'écran
+    // seul ne peut pas dire à quel étage on est, ni si l'on vient de basculer.
+    // Le zoom local part À CÔTÉ du zoom total ci-dessus : ce sont deux
+    // référentiels, et l'overlay écrit lequel est lequel (leçon n°50).
+    etage: prof.etage,
+    zoomLocal: prof.zoomLocal,
+    zoomLog2: prof.log2,
+    bascules: camera.bascules,
     // Masque des drapeaux de `gestureActive` — les SIX, dans l'ordre. `cutter`
     // en fait partie : cet overlay est le seul indicateur du verrou ⌘Z / taps
     // 2-3 doigts, et un `cutActive` resté levé serait donc le seul état capable
@@ -19154,6 +19167,38 @@ window.addEventListener('keyup', (e) => {
 // Hook de dev (tests automatisés, inspection console).
 ;(window as unknown as Record<string, unknown>).__encre = {
   camera,
+  /**
+   * LA PROFONDEUR COMPOSÉE (phase 2, T1) — l'étage, le zoom LOCAL, et le
+   * `log₂` du zoom TOTAL.
+   *
+   * ⚠️ ELLE EXISTE PARCE QUE L'ÉCRAN NE PEUT PAS RÉPONDRE. Une bascule d'étage
+   * est INVISIBLE par construction (c'est toute la promesse de la tranche) :
+   * aucun pixel ne dit si la caméra est à l'étage 0 ou 1, ni combien de
+   * bascules ont eu lieu. Un mécanisme qu'on ne peut pas interroger est un
+   * mécanisme qui peut mourir en silence — et celui-ci l'a fait pendant une
+   * heure : posé en fin d'`update`, il n'était jamais atteint (la fonction sort
+   * tôt dès que la pose est stabilisée), `bascules` restait à 0, et RIEN à
+   * l'écran ne l'aurait dit.
+   *
+   * `log2` est une ADDITION D'EXPOSANTS : elle ne déborde pas là où le `zoom`
+   * nombre finit par saturer. C'est la seule grandeur qu'on ait le droit
+   * d'afficher en profondeur, et le HUD la lira quand il l'affichera.
+   */
+  etageCam: () => ({
+    node: camera.node,
+    bascules: camera.bascules,
+    ...camera.profondeur(),
+    // Le zoom TOTAL tel que tout le moteur le lit — pour que le banc puisse
+    // vérifier que la composition et l'accesseur disent la même chose.
+    zoomTotal: camera.zoom,
+    butee: camera.buteeZoom,
+    plafond: camera.buteeEffective,
+    // Le produit surveillé par le rebasage d'origine flottante ET son seuil :
+    // sans eux, un banc qui lit le `null` de `rebaseIfNeeded` ne sait pas s'il
+    // observe le REFUS hors racine ou un seuil simplement pas atteint.
+    produitRebase: camera.produitRebase,
+    seuilRebase: camera.seuilRebase,
+  }),
   strokes,
   /**
    * SONDE DU RÉ-ANCRAGE (zoom profond, phase 1, T2) — `docs/zoom-profond.md`
