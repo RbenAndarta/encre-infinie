@@ -271,8 +271,98 @@ function ensureGeometry(floats: number, indices: number): void {
  * (avec les fuseaux et le streamline) ; c'est pour ça qu'on bake le RAYON et
  * non la pression (leçon n°59).
  */
+/**
+ * PAS DE RÉFÉRENCE de la pression simulée — la distance, entre deux points de
+ * trait, à laquelle la main est réputée aller « vite ».
+ *
+ * ═══ POURQUOI UNE CONSTANTE, ET PLUS `size` ═══
+ *
+ * La ligne d'avant divisait par la TAILLE DE BROSSE. Une même main donnait donc
+ * un régime différent selon la brosse, et sur les petites elle SATURAIT : dès
+ * que le pas dépasse la taille, `sp` vaut 1, donc `rp` vaut 0, et la récurrence
+ * ne peut plus que faire CHUTER la pression, de moitié à chaque point. Un O
+ * tracé vite avance de ~17 px par échantillon ; les brosses d'usine mesurent 5,
+ * 6, 12 et 22. Les trois premières étaient donc en butée d'un bout à l'autre du
+ * geste — mesuré, la plume rendait 41 % de sa largeur nominale et le pinceau
+ * 31 %, et le même serpentin de main y occupait 25 % de la largeur du trait
+ * contre 4,7 % au surligneur (banc `banc-boucle-ronde`, cas 1).
+ *
+ * ═══ D'OÙ SORT LE CHIFFRE (leçon n°99 : une constante se SOURCE) ═══
+ *
+ * L'invariant qu'il pose : **un geste à la vitesse de référence rend EXACTEMENT
+ * la taille qu'affiche le curseur**, et sur toutes les brosses. La récurrence
+ * converge vers `p* = 1 − sp` ; à `sp = 1/2` elle converge vers `p* = 1/2`, et
+ * `r = size · (0,5 − thinning · (0,5 − p))` vaut alors `size/2` quel que soit
+ * `thinning`. Le pas de référence est donc DEUX FOIS le pas du geste de
+ * référence.
+ *
+ * Geste de référence = celui du constat de Reda, « un O tracé vite » : un rond
+ * de ~220 px de diamètre refermé en ~0,4 s, soit ~1 730 px/s. Les pointeurs qui
+ * passent ici sont la souris et le trackpad (le stylet a une vraie pression et
+ * ne descend jamais dans cette fonction) ; ils rendent ~100 à 125 échantillons
+ * coalescés par seconde, soit **14 à 17 px par point**. D'où 2 × 17 ≈ 34.
+ *
+ * ⚠️ L'UNITÉ EST LE PIXEL ÉCRAN AU MOMENT DU TRACÉ, et c'est ce qui rend la
+ * constante invariante au zoom. `livePoints` range des coordonnées CLIENT
+ * (`main.ts`, l'appel à `ingerer` sur chaque échantillon coalescé) et `size`
+ * est réglée dans la même unité ; le zoom du moment part à côté, dans
+ * `drawZoom`. Le rapport `distance / size` d'avant était invariant au zoom
+ * parce que ses deux termes l'étaient ; celui-ci l'est parce que son numérateur
+ * l'est et que son dénominateur est un nombre. Un trait RANGÉ garde ses points
+ * dans ce même repère : le rejouer à un autre zoom ne change ni `distance`, ni
+ * la pression, ni le rayon (vérifié au bit, banc cas 9).
+ *
+ * ⚠️ CE QU'IL FAUT SAVOIR AVANT DE LE BOUGER (leçon n°59) : la pression simulée
+ * est une RÉCURRENCE que les traits déjà rangés REJOUENT — `addStroke` range
+ * les points bruts `(x, y, pression)`, pas un rayon. Changer ce nombre change
+ * donc aussi l'encre DÉJÀ POSÉE au prochain re-tessellage (LOD, cuisson d'un
+ * chunk, rechargement). Ce n'est pas un effet de bord discret : c'est mesuré au
+ * cas 7 du banc, et c'est une question de gate, pas une décision de ce fichier.
+ * Seuls les morceaux DÉCOUPÉS y échappent, parce qu'ils portent `bakedRadius`.
+ */
+const PAS_REFERENCE = 34
+
+/**
+ * ⚠️ PORTE DE MESURE `?pression=v1` — INSTRUMENT DE GATE, À RETIRER APRÈS
+ * L'ARBITRAGE DE REDA.
+ *
+ * Elle force l'ancienne normalisation par `size`. Elle n'existe pas pour offrir
+ * un choix : elle existe parce que la correction ci-dessus est RÉTROACTIVE sur
+ * les documents déjà dessinés — la pression simulée est une récurrence que
+ * `addStroke` ne bake pas, donc chaque trait souris déjà posé la rejoue au
+ * prochain re-tessellage et s'épaissit (mesuré : +131 % à la plume, +212 % au
+ * pinceau, +26 % au surligneur). Séparer les deux mondes proprement demanderait
+ * de baker le rayon AU POSÉ, ce qui est dans `main.ts` et hors du périmètre de
+ * cette tranche. À défaut de séparer les mondes, on donne de quoi COMPARER : la
+ * porte permet à Reda de basculer d'un rechargement, sur SES dessins, entre ce
+ * qu'ils étaient et ce qu'ils deviennent.
+ *
+ * Trois issues possibles, et c'est lui qui tranche au doigt : (a) garder le
+ * rétroactif comme une réparation de l'existant, (b) exiger la tranche
+ * « baker au posé » avant de livrer, (c) rester en v1 pour toujours.
+ *
+ * Même idiome que `?legacy=1` et `?reancrage=0` : un drapeau de query lu UNE
+ * fois au chargement du module, donc rien dans le chemin chaud — la branche
+ * ci-dessous est une lecture de booléen déjà en cache.
+ *
+ * ⚠️ Le garde `typeof location` n'est pas de la superstition : ce module est le
+ * seul du chemin de rendu à tourner AUSSI hors navigateur (le banc l'appelle
+ * directement depuis Node, et c'est ce qui rend ses mesures indépendantes de la
+ * charge machine). Sans lui, l'import lèverait et le banc ne pourrait plus rien
+ * mesurer du tout.
+ */
+const PRESSION_V1 = ((): boolean => {
+  try {
+    if (typeof location === 'undefined') return false
+    return new URLSearchParams(location.search).get('pression') === 'v1'
+  } catch {
+    return false
+  }
+})()
+
 function stepSimPressure(prev: number, distance: number, size: number): number {
-  const sp = Math.min(1, distance / size)
+  // LA PORTE EST ICI, et nulle part ailleurs : un seul dénominateur change.
+  const sp = Math.min(1, distance / (PRESSION_V1 ? size : PAS_REFERENCE))
   const rp = Math.min(1, 1 - sp)
   return Math.min(1, prev + (rp - prev) * (sp / 2))
 }
@@ -867,9 +957,214 @@ function buildProfile(rawPoints: number[][] | Float32Array, opts: BrushOptions, 
   // Sur un trait court, les fuseaux se réduisent pour ne jamais l'avaler.
   const tStart = Math.min(opts.taperStart ?? 0, total * 0.4)
   const tEnd = Math.min(opts.taperEnd ?? 0, total * 0.4)
-  // Épaisseur résiduelle au bout du fuseau — constante du tracé, comme les
-  // deux longueurs ci-dessus : lue une fois, pas à chaque point.
-  const pointe = opts.taperTip ?? 0
+  /**
+   * Épaisseur RÉSIDUELLE au bout du fuseau (le « Tip » de Procreate), et le
+   * levier par lequel un fuseau s'EFFACE — cf. le bloc de fermeture ci-dessous.
+   * Constante du tracé, comme les deux longueurs ci-dessus : lue une fois, pas
+   * à chaque point.
+   */
+  let pointe = opts.taperTip ?? 0
+  /**
+   * LES FUSEAUX S'EFFACENT QUAND LE TRACÉ SE REFERME SUR LUI-MÊME
+   * (constat de Reda « la boucle n'est pas vraiment ronde », 2026-08-19).
+   *
+   * Sur un O, le départ et l'arrivée tombent au MÊME endroit. Les deux fuseaux
+   * y ramènent la largeur à zéro côte à côte, et le rond finit en filet sur son
+   * propre départ : mesuré à la plume, 7,9 % du tour sous 40 % de la largeur du
+   * trait. C'est le seul endroit d'une boucle où l'œil ait une référence exacte
+   * — les deux bords devraient coïncider — donc le seul où le défaut se lise
+   * comme « pas rond ».
+   *
+   * ═══ CE QUE LA RÈGLE DIT EXACTEMENT ═══
+   *
+   * Pas « les deux bouts sont proches », mais **le tracé se referme ET repart
+   * comme il est parti**. La distance seule prend un « P », un « B », un « D »
+   * ou un hachurage aller-retour, qui repassent près de leur départ sans rien
+   * refermer ; au pinceau, dont la fenêtre est la plus large, ils y tombaient
+   * tous. C'est la continuité de TANGENTE qui fait la différence, et c'est elle
+   * qui donne à la règle sa portée réelle.
+   *
+   * ═══ TROIS FACTEURS, ET AUCUN N'EST UN ÉCHELON ═══
+   *
+   * Le détail de chacun est au bloc de calcul, plus bas. Ce qu'il faut savoir
+   * ici : ils sont TROIS, continus, et l'on retient le plus PROTECTEUR
+   * (`max`) — jamais un prédicat franc. La raison est que le trait EN COURS est
+   * re-tessellé à chaque frame et que deux de ces grandeurs CHANGENT pendant
+   * qu'on dessine : un seuil net ferait disparaître les fuseaux d'une frame à
+   * l'autre, et surtout rendrait deux gestes voisins radicalement différents.
+   * Une version antérieure de ce bloc portait un tel prédicat sur la longueur,
+   * et un rond de rayon 7,6 gardait ses fuseaux quand un rond de rayon 7,7 les
+   * perdait entièrement.
+   *
+   * ⚠️ POLARITÉ (leçon n°117) : un trait OUVERT ne doit rien payer et rien
+   * changer. Deux sorties le protègent — la brosse sans fuseau ne franchit même
+   * pas le `if` ci-dessous, et le trait dont les bouts sont éloignés sort sur la
+   * comparaison de distance. `tStart`/`tEnd` ne sont réécrits que dans la
+   * fenêtre de fermeture, et seulement si le facteur retenu est < 1 : partout
+   * ailleurs ils gardent leurs bits (banc, cas 3, 5a, 6a, 6c).
+   *
+   * ⚠️ La sensibilité des seuils est IMPRIMÉE par le banc (cas 8) plutôt que
+   * recopiée ici : une table de mesures dans un commentaire survit au code
+   * qu'elle décrivait (leçons n°104 et n°116).
+   */
+  if (tStart > 0 || tEnd > 0) {
+    const seuil = tStart + tEnd
+    /**
+     * LES BOUTS DU GESTE, lus dans la forme où ils sont arrivés — et lus BRUTS,
+     * pas sur la ligne lissée. C'est un correctif, pas une commodité :
+     * `getStrokePoints` est un retard, et son dernier point TRAÎNE derrière la
+     * main. Sur une boucle refermée EXACTEMENT, l'écart entre premier et dernier
+     * points LISSÉS valait encore 8,7 px (mesuré, plume d'usine) — de quoi passer
+     * sous le nez d'un seuil qui en vaut 12. Le lissage est notre filtre, pas
+     * l'intention de l'utilisateur : « la main a-t-elle refermé sa boucle ? » se
+     * demande à l'entrée. C'est la leçon n°77 prise dans l'autre sens — un filtre
+     * ne doit pas non plus servir de JUGE à ce qu'on lui a demandé.
+     */
+    let x0, y0, x1, y1
+    if (Array.isArray(rawPoints)) {
+      const a = rawPoints[0]!
+      const b = rawPoints[rawPoints.length - 1]!
+      x0 = a[0]!; y0 = a[1]!; x1 = b[0]!; y1 = b[1]!
+    } else {
+      const k = rawPoints.length - 3
+      x0 = rawPoints[0]!; y0 = rawPoints[1]!; x1 = rawPoints[k]!; y1 = rawPoints[k + 1]!
+    }
+    const dEcartX = x1 - x0
+    const dEcartY = y1 - y0
+    const ecart2 = dEcartX * dEcartX + dEcartY * dEcartY
+    const fenetre = 2 * seuil
+    // Comparaison au CARRÉ : la racine ne se paie que dans la fenêtre. `NaN` est
+    // faux ici comme il l'était avec la distance, donc une entrée dégénérée
+    // retombe sur le comportement d'avant, au bit.
+    /**
+     * LE GARDE COMPTE LES POINTS **BRUTS** — le tableau que les tangentes
+     * LISENT — et pas `n` (la sortie LISSÉE de `getStrokePoints`). La garde
+     * adverse a prouvé l'écart au TypeError : sur UN point posé (le geste le
+     * plus banal de Reda), perfect-freehand fabrique n = 2 points lissés
+     * pendant que `rawPoints[1]` n'existe pas — le bloc entrait, et la lecture
+     * du voisin jetait hors de la frame (aucun catch dans le ticker). D'où :
+     *  - `nBrut >= 3` : en dessous, `rawPoints[1]` / `[len − 2]` ne donnent pas
+     *    deux segments DISTINCTS — à 2 points bruts exactement, les deux
+     *    tangentes sont le même segment, `cos` vaut 1 par construction et
+     *    `fAngle` serait tautologiquement permissif ;
+     *  - les lectures de voisins vivent DANS ce bloc : un garde qui protège des
+     *    lectures faites 20 lignes plus haut ne protège rien.
+     */
+    const nBrut = Array.isArray(rawPoints) ? rawPoints.length : (rawPoints.length / 3) | 0
+    if (nBrut >= 3 && ecart2 < fenetre * fenetre) {
+      /**
+       * TROIS FACTEURS, ET AUCUN N'EST UN ÉCHELON — c'est la contrainte qui
+       * commande la forme de ce bloc, pas une élégance.
+       *
+       * Le trait EN COURS est re-tessellé à CHAQUE frame, et `total` comme
+       * `ecart` CHANGENT pendant qu'on dessine. Un prédicat franc sur l'un
+       * d'eux ferait disparaître les deux fuseaux d'une frame à l'autre — dont
+       * celui du DÉPART, à l'autre bout du geste, déjà dessiné. Pire, il rendrait
+       * deux tracés voisins radicalement différents : à la version précédente de
+       * ce bloc, un rond de rayon 7,6 gardait ses fuseaux et un rond de rayon 7,7
+       * les perdait entièrement (relevé par la garde adverse). Chaque facteur va
+       * donc de 0 à 1 continûment, et l'on prend le PLUS PROTECTEUR des trois.
+       *
+       * 1. `fEcart` — la fermeture géométrique. Le seuil EST la longueur d'encre
+       *    que les fuseaux amincissent (`tStart + tEnd`) : c'est la seule
+       *    grandeur qui réponde à la vraie question, « la zone amincie d'un bout
+       *    touche-t-elle l'encre pleine de l'autre ? ». Elle se règle donc seule
+       *    avec la brosse — 12 px à la plume d'usine, 33,6 px au pinceau.
+       *
+       * 2. `fCourt` — un tracé n'est une boucle que s'il est plusieurs fois plus
+       *    long que l'écart qui le déclare fermé. Sans ce terme, « les deux bouts
+       *    sont proches » serait vrai par construction du moindre petit trait,
+       *    qui perdrait son fuseau et deviendrait un pâté à plat.
+       *
+       * 3. `fAngle` — **une boucle REPART comme elle est partie.** C'est ce qui
+       *    distingue un « o » d'un « P », d'un « B » ou d'un hachurage, qui
+       *    repassent près de leur départ sans rien refermer. Sans ce terme, la
+       *    portée réelle de la règle n'aurait pas été « le O » mais « la majeure
+       *    partie d'une écriture cursive » — au pinceau, dont la fenêtre vaut
+       *    67 px, un P et un hachurage y tombaient tous les deux. Mesuré sur des
+       *    formes types, tangentes lues sur le geste BRUT (le bloc des
+       *    tangentes ci-dessous dit pourquoi la ligne lissée mentait) :
+       *    boucles de 0,75 à 0,97 (sonde adverse jusqu'à 0,707) ; P, B, D vers
+       *    0,10 ; hachurage à −1,00. La rampe [0,2 ; 0,6] passe entre les deux
+       *    paquets — marge d'au moins 0,10 du côté des boucles, pas 0,31 :
+       *    le chiffre confortable venait d'une mesure sur la ligne lissée.
+       *
+       * ⚠️ LIMITE CONNUE, ET ELLE N'EST PAS DANS CE FICHIER : sous prédiction
+       * d'entrée active, `main.ts` ajoute des points EXTRAPOLÉS à la fin de
+       * `rawPoints` juste avant la tessellation, et les retire après. Le
+       * « dernier point du geste » lu ici est alors le point PRÉDIT, en avance
+       * de l'horizon réglé, et l'encre commise au lâcher ne verra pas le même
+       * `ecart` que le rendu vif. Dormant au défaut (`horizonMs = 0`), mais
+       * réglable depuis le Studio : le jour où ce réglage sert, c'est
+       * `predict.ts` qui doit dire combien de points il a ajoutés, ce que le
+       * tessellateur ne peut pas deviner.
+       */
+      const fEcart = Math.max(0, Math.sqrt(ecart2) / seuil - 1)
+      const fCourt = Math.min(1, Math.max(0, 2 - total / (4 * seuil)))
+      // Les VOISINS des deux bouts, pour les tangentes — mêmes conventions
+      // d'accès que les extrémités, et LUS ICI SEULEMENT : nBrut >= 3 les rend
+      // sûrs, un accès hors du garde a déjà jeté sur un point posé.
+      let xa, ya, xb, yb
+      if (Array.isArray(rawPoints)) {
+        const a2 = rawPoints[1]!
+        const b2 = rawPoints[rawPoints.length - 2]!
+        xa = a2[0]!; ya = a2[1]!; xb = b2[0]!; yb = b2[1]!
+      } else {
+        const k2 = rawPoints.length - 6
+        xa = rawPoints[3]!; ya = rawPoints[4]!; xb = rawPoints[k2]!; yb = rawPoints[k2 + 1]!
+      }
+      /**
+       * ⚠️ LES TANGENTES SE LISENT SUR LE GESTE BRUT, comme l'écart — et pour la
+       * même raison, découverte deux fois. Prises sur la ligne LISSÉE, elles ne
+       * sont pas comparables entre elles : celle d'arrivée porte sur un
+       * échantillon, mais `getStrokePoints` saute les points tant que la
+       * longueur parcourue n'atteint pas `size`, si bien que celle de DÉPART
+       * porte sur une corde d'environ `size` px. Le cosinus dépendait donc de
+       * la TAILLE DE BROSSE et du lissage, pas seulement de la forme : sur la
+       * plume calligraphique (taille 12, StreamLine 0,65), un « P » montait de
+       * 0,087 à 0,290 et se faisait rogner un quart de son fuseau.
+       *
+       * Sur le geste brut, à un échantillon de chaque côté, la séparation est
+       * franche et ne dépend d'aucun réglage : lettres à fût et hachurages de
+       * −1,00 à 0,10, boucles de 0,75 à 0,97. La rampe ci-dessous passe au
+       * milieu, avec de la marge des deux côtés.
+       */
+      const ax = xa - x0
+      const ay = ya - y0
+      const bx = x1 - xb
+      const by = y1 - yb
+      const na = Math.sqrt(ax * ax + ay * ay)
+      const nb = Math.sqrt(bx * bx + by * by)
+      // Directions dégénérées : on ne conclut rien, donc on protège.
+      const cos = na > 1e-9 && nb > 1e-9 ? (ax * bx + ay * by) / (na * nb) : -1
+      const fAngle = Math.min(1, Math.max(0, (0.6 - cos) / 0.4))
+      const f = Math.max(fEcart, fCourt, fAngle)
+      /**
+       * ═══ LE FONDU PORTE SUR LA PROFONDEUR DU FUSEAU, PAS SUR SA LONGUEUR ═══
+       *
+       * Raccourcir le fuseau NE L'EFFACE PAS continûment, et c'est un piège que
+       * seul un balayage trouve. La rampe vaut `pointe + (1 − pointe)·t·(2 − t)`
+       * avec `t = 0` au bout : le point terminal est donc pincé à zéro QUEL QUE
+       * SOIT `tEnd`, fût-il de 0,03 px. Seul `tEnd == 0` exactement supprime le
+       * pincement, si bien qu'un `f` qui tend vers 0 laissait un saut fini à
+       * l'arrivée — mesuré, le rayon du dernier point sautait de 0,05 à 3,00 px
+       * quand `total` franchissait le haut de la rampe de `fCourt`, soit 1,7 %
+       * d'encre en un pas de rayon de 0,05 px.
+       *
+       * On garde donc la longueur et l'on remonte le PLANCHER : à `f = 0` la
+       * pointe résiduelle vaut la pleine largeur, la rampe devient plate, et le
+       * fuseau a disparu sans jamais avoir sauté. Entre les deux, il s'aplatit.
+       *
+       * `f === 1` n'écrit rien : le neutre est un court-circuit, jamais une
+       * arithmétique réglée à l'identité (leçon n°76). Et la composition
+       * respecte le réglage de l'utilisateur — à `f = 1` la pointe reste
+       * exactement son `taperTip`.
+       */
+      if (f < 1) {
+        pointe = pointe + (1 - pointe) * (1 - f)
+      }
+    }
+  }
   let simPressure = SIM_PRESSURE_START
   for (let i = 0; i < n; i++) {
     const p = pts[i]!
