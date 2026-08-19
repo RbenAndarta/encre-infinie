@@ -419,11 +419,12 @@ dossier de gate GLOBAL. HORS RUN, dit d'avance : phase 2 hiérarchie (conception
 livrée, code après), glyphes pleins, réjection de paume, __encre.entree()
 (exigent la Wacom).
 
-**RÉVISÉ — Reda a tranché les trois AVANT le lancement** (cddc4cc) : la gomme
-est SOUVERAINE (le verrou ne bloque QUE sélection/déplacement — corriger le
-COMMENTAIRE de `pileSousPointe`, pas le code) ; **QuickShape 550 → 1 000 ms**
-(source : décision Reda 2026-08-19, ressenti Procreate ~1 s — adapter
-`banc:quickshape`) ; gomme cristallisable GARDÉE.
+**RÉVISÉ DEUX FOIS — décisions finales de Reda** (cddc4cc puis contre-ordre) :
+**VERROU COMPLET** — un trait verrouillé résiste AUSSI à la gomme (code :
+`eraseAt` teste `estVerrouille` dans ses DEUX branches, cas de banc à deux
+moitiés ; le commentaire de `pileSousPointe` devient vrai tel quel) ;
+**QuickShape 550 → 1 000 ms** (source : décision Reda 2026-08-19, ressenti
+Procreate ~1 s — adapter `banc:quickshape`) ; gomme cristallisable GARDÉE.
 
 **Règles du run** : un seul écrivain src/ · rapports d'agents EN FICHIERS ·
 patchs figés + blobs avant garde · gardes bloquantes, réserves parquées ·

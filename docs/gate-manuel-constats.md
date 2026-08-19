@@ -1932,3 +1932,14 @@ seulement sur les arêtes visibles.
 3. **La gomme cristallisable est GARDÉE** (recommandation acceptée par défaut,
    révocable d'un mot) : QuickShape s'applique à la gomme, parité Procreate ;
    le risque d'accident chute avec le maintien à 1 s.
+
+**CONTRE-ORDRE DE REDA (même heure) : « ah non je suis ta reco = le verrou
+complet, et ok pour la gomme cristallisable. »** L'arbitrage n°1 ci-dessus est
+INVERSÉ : le verrou par trait protège de TOUT, **gomme comprise** (sens
+Procreate, celui que le commentaire de `pileSousPointe` promettait déjà).
+Le correctif redevient du CODE : `eraseAt` teste `estVerrouille` dans ses
+branches (gomme au trait ET gomme pixel — les DEUX, leçon n°105), avec un cas
+de banc qui rougit sans lui (`banc:gomme-ordre` ou cas dédié : un trait
+verrouillé survit au passage de la gomme, un déverrouillé meurt — les deux
+moitiés). Le commentaire de `pileSousPointe` devient VRAI tel quel.
+Les n°2 (QuickShape 1 000 ms) et n°3 (cristallisation gardée) sont confirmés.
