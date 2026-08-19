@@ -823,21 +823,105 @@ qui prélève, Échap, un re-clic sur le bouton, le relâché d'`⌥`, `⌥+Tab`
 
 ## Arbitrages
 
-<!-- Choix faits en autonomie qui attendent le oui/non/plus tard de Reda. Un par
-     ligne, numérotés, chacun renvoyant à sa section de tests. Les candidats déjà
-     connus au cadrage (à confirmer ou remplacer au fil des tranches) :
+*(Section reconstituée le 2026-08-19. Elle était restée le GABARIT du cadrage —
+sept candidats commentés, « à confirmer ou remplacer au fil des tranches », que
+les tranches n'ont jamais remplacés. Les vraies décisions, elles, ont bien été
+prises et écrites : chaque tranche les a posées en encadré dans SA section, sous
+« Divergence assumée », « Question de gate » ou « À juger à la main ». Elles sont
+rassemblées ici, chacune avec **la ligne où elle vit en entier** et **le commit
+qui l'a posée**. Rien n'a été fabriqué : une tranche sans encadré n'a pas
+d'entrée.)*
 
-     - le champ hexa gardé dans l'en-tête commun au lieu de l'onglet Valeur (T1) ;
-     - le Disque continu contre la roue EP à 119 couleurs discrètes (T2) ;
-     - l'History capturée à l'USAGE ENGAGÉ et non au geste de choix (T5) ;
-     - les six jeux de couleurs des thèmes EP, qui sont les NÔTRES (T8) ;
-     - le jitter de couleur PAR TRAIT seulement — 6e mur de la famille
-       « attribut par sommet » (T9) ;
-     - la loupe de pipette temps réel contre le prélèvement au relâcher, selon
-       ce que la mesure du stall GPU autorise (T10) ;
-     - ARBITRAGE B du comparatif (§3) : *veux-tu pouvoir remplir la zone
-       délimitée par tes traits ?* — il commande ColorDrop, SwatchDrop,
-       Reference layer, Live Paint et Shape Builder d'un seul coup.           -->
+**Dire « oui », « non » ou « plus tard » suffit pour chacune.** Le détail, les
+chiffres et le raisonnement sont à la ligne citée — ces lignes ne les recopient
+pas.
+
+### ⚠️ CELUI-LÀ D'ABORD — il commande cinq fonctionnalités d'un coup
+
+**A. Veux-tu pouvoir REMPLIR la zone délimitée par tes traits ?**
+(arbitrage B de `docs/comparatif-procreate.md` §3, posé au cadrage de la vague,
+jamais tranché.) Il commande **ColorDrop, SwatchDrop, la Reference layer, Live
+Paint et Shape Builder** — cinq entrées de la parité Procreate qui tiennent
+toutes au même mécanisme. C'est le seul de cette liste dont la réponse ouvre ou
+ferme un chantier entier.
+
+### Tranche 1 — la coquille (commit `3cebc26`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 1 | **Le sélecteur est TOUJOURS déplié** quand le panneau est ouvert : le gros pastillon a disparu, remplacé par la paire actuel/précédent. C'est le geste Procreate et ça supprime un état — mais ça supprime aussi la vue compacte « juste les 6 pastilles ». Elle revient en une ligne si tu la veux. | L113 |
+| 2 | **Le champ hexadécimal vit dans l'en-tête COMMUN**, visible sur tous les onglets ; chez Procreate il est dans l'onglet Valeur. Le juge est au clavier. | L113, re-dit L230 |
+| 3 | **Une couleur choisie ailleurs** (pastille, touche 1-6, pipette) est désormais ADOPTÉE par le modèle du sélecteur. C'est une correction, pas un goût — mais elle change ce que tu vois en rouvrant le panneau. | L113 |
+
+### Tranches 2-4 — Disque, Harmonie, Valeur (commit `76c184f`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 4 | **Orientation du disque** : la teinte 0 (rouge) est EN HAUT et tourne dans le sens HORAIRE. Procreate ne documente pas la sienne. | L152 |
+| 5 | **La roue EP à 119 couleurs discrètes n'est PAS faite** — c'est un arbitrage, pas une tranche : le Disque est continu. (Le zoom au pincement du disque est reporté au jour tablette.) | L157 |
+| 6 | **Le snapping du disque est au DOUBLE-CLIC**, dont la synthèse est moins fiable au doigt et au stylet qu'à la souris. S'il te rate souvent, il faudra un second déclencheur (appui long, ou bouton). | L173 |
+| 7 | **La zone de capture d'un réticule secondaire fait 22 px** de diamètre effectif (la cible recommandée au doigt est 44). L'élargir est un chiffre — mais en mode Analogue deux réticules ne sont qu'à 30° l'un de l'autre et se voleraient les taps. | L197 |
+
+### Tranche 5 — Primary/Secondary, History (commit `5986ee5`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 8 | **Le carré « actuelle » a DISPARU** : la primaire EST la couleur en cours d'édition, deux carrés montraient la même valeur. Il ne reste que « précédente ». | L263 |
+| 9 | **Sous ciblage du fond de canvas, un ⌥clic sur un réticule d'Harmonie change quand même la SECONDAIRE** — alors que les carrés de l'en-tête sont gelés, donc seul le bandeau transitoire le dit. Surprenant, ou bien ce qu'on veut (construire sa paire pendant qu'on choisit un fond) ? **Rien n'a été corrigé en attendant ta réponse.** | L273 |
+| 10 | **L'History capture à l'USAGE ENGAGÉ** (trait terminé, fond posé), jamais au geste de choix. Le handbook ne dit pas quand. | L280 |
+
+### Tranche 6 — Palettes multiples (commit `d2b0330`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 11 | **Le pied ne montre plus que la palette ACTIVE**, plus les 6 fixes puis les perso. | L352 |
+| 12 | **« + palette » sur la palette Défaut n'est pas REFUSÉ, il est AIGUILLÉ** (l'intention est claire, on la sert ailleurs plutôt que de bloquer le geste). | L359 |
+| 13 | **Supprimer la palette active BASCULE** sur la voisine au lieu de refuser ; le bandeau la nomme. | L366 |
+| 14 | **Les touches 1-6 adressent la palette du THÈME, pas l'active.** ⚠️ Mis à jour par la tranche 8 : la palette « fixe » est FOURNIE PAR LE THÈME, donc `1` change quand tu changes de thème. Deux lectures défendables — « 1-6 = les six couleurs du thème » contre « 1-6 = les six premières de ce que je regarde ». Chez Procreate, ce serait la palette courante. **Une ligne à changer si tu veux l'autre.** | L372 |
+| 15 | **La confirmation de suppression se désarme seule au bout de 4 s**, et **supprimer une palette n'a PAS d'undo** (les palettes sont des préférences, pas le document). | L419 |
+
+### Tranche 7 — Color Companion (commit `fba47c3`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 16 | **Le panneau détaché n'est pas un troisième panneau** : c'est le MÊME sous-arbre qui change de parent. C'est ce qui rend « deux panneaux couleur » structurellement impossible. | L465 |
+| 17 | **Un panneau DÉTACHÉ n'est plus refermé par l'ouverture d'un autre** — l'exclusivité des popovers a donc une exception. Échap ferme toujours tout. | L471 |
+
+### Tranche 8 — les 6 thèmes de canvas (commit `fba47c3`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 18 | **Les six jeux de couleurs sont les NÔTRES.** EP donne les six NOMS et la règle, mais **aucune valeur hexadécimale** : Carbon `#16161a`, Chill `#eaf1f6`, Warm `#f7efe2`, Chalkboard `#24352c`, Blueprint `#10335c`, Whiteboard = notre papier. **À juger à l'œil — c'est le genre de choix qui ne se prouve pas.** | L520 |
+| 19 | **Choisir un thème change aussi la couleur COURANTE.** EP ne parle que du fond et des palettes ; nous posons l'encre aussi, sinon un thème sombre laisse le premier trait invisible. Le bandeau nomme les trois parties qui bougent. | L527 |
+| 20 | **« Custom » n'est pas un bouton** : l'état libre existe déjà (« modifié à la main »). | L532 |
+| 21 | **Le thème est persisté en `localStorage`**, pas en meta IndexedDB comme le plan le disait. | L538 |
+| 22 | **Le changement de fond fait CLIGNOTER** (1 recuisson, 18 frames pilotées, une frame quasi vide au début). ⚠️ **A/B décisif : le même changement fait à la main coûte EXACTEMENT pareil** — ce n'est pas un défaut des thèmes, c'est le coût du changement de fond, que les thèmes rendent seulement plus facile à déclencher. **À juger : acceptable sur un document chargé, ou faut-il une transition ?** | L558 |
+
+### Tranche 9 — Color Dynamics (commit `b35e900`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 23 | **Le jitter est PAR TRAIT, jamais par tampon.** Le handbook distingue les deux ; le nôtre est le *Stroke* Color Jitter. C'est le 6ᵉ mur de la famille « attribut par sommet ». | L653 |
+| 24 | **Color Pressure n'a qu'une cible sur quatre** : Secondary Color seul, là où le handbook attache aussi Hue, Saturation et Brightness. Ce n'est pas un mur — une ligne chacune — c'est un arbitrage de budget. **Dis-moi si tu en veux d'autres.** | L663 |
+| 25 | **La pression qui compte est la MOYENNE du geste**, parce qu'un trait chez nous porte UNE couleur. | L669 |
+| 26 | **Dès qu'un canal est armé, la couleur est ramenée sur une grille de 32 niveaux par canal** (±1,6 % au plus) — le prix de la borne mémoire. | L676 |
+
+### Tranche 10 — Pipette pro (commit `b35e900`)
+
+| # | l'arbitrage | où |
+|---|---|---|
+| 27 | **La bascule de portée est `Maj`, pas un second doigt** (le juge n'a pas de dalle tactile). | L800 |
+| 28 | **La loupe ne GROSSIT pas** : le cercle montre LA COULEUR, pas les pixels agrandis. | L805 |
+| 29 | **Le clic relit une fois de plus** que ce que la loupe montrait (elle affiche la frame précédente). Sur un dégradé, s'y fier au pixel près peut décevoir. | L812 |
+
+---
+
+**Ce qui n'est PAS ici, et pourquoi.** Les sept candidats du gabarit de cadrage
+qui n'ont pas survécu aux tranches ne sont pas repris : le champ hexa, le Disque
+continu, l'History à l'usage engagé, les six jeux de thèmes, le jitter par trait
+et la loupe temps réel sont devenus les entrées 2, 5, 10, 18, 23 et 28 ci-dessus,
+avec ce qui a réellement été livré ; l'arbitrage B est en tête. **Aucune tranche
+n'a été laissée de côté** : les dix en ont chacune au moins une.
 
 ## Réserves dites franchement
 

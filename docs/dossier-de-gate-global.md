@@ -1,0 +1,710 @@
+# DOSSIER DE GATE GLOBAL — vagues 4 → 10 + les deux campagnes
+
+> **État de ce document : `22b69d1`** (`vague10-theme`, 2026-08-19).
+> **`main` est INTACT** — rien n'a jamais été mergé sans ton « c'est bon ».
+> Ce document est **INCOMPLET PAR CONSTRUCTION** : la campagne en cours y
+> ajoutera des sections datées jusqu'à sa fin. Chaque section porte la date et
+> le commit de son état ; si une section n'a pas de date, elle n'a pas été
+> revue depuis l'entête.
+>
+> **Sections à compléter en fin de campagne** : § 1.4 (les gestes de la
+> campagne — T4/T5 de la découpe et les tranches du zoom encore en garde),
+> § 3.3 (table des correctifs, dernières lignes), § 4.4 (réserves des tranches
+> non closes).
+
+## À quoi sert ce document
+
+C'est le SEUL document dont tu as besoin pour le gate. Il ne recopie rien : il
+**ordonne** et **renvoie**. Les gestes détaillés vivent ailleurs et y restent.
+
+Trois documents seulement, en descendant :
+
+| tu veux | va dans |
+|---|---|
+| l'ordre, les questions, ce qui a changé, ce qui ne marche pas | **ce fichier** |
+| le geste exact d'une fonctionnalité (où c'est, comment l'allumer, **comment l'éteindre**) | `docs/parcours-gate.md` — 138 entrées, 12 étapes |
+| le détail chiffré d'une vague, ses réserves, ses arbitrages | `docs/tests-vague4.md` … `tests-vague10.md` |
+
+**Avant de commencer, lis « Revenir à un canvas nu »** (`parcours-gate.md`,
+§ ligne 352). C'est la section la plus utile de tout le corpus : les tests du
+2026-08-01/02 se sont contaminés faute de savoir revenir à un canvas vierge.
+
+⚠️ **Une convention à connaître avant tout** : `?seed=N` (N ≥ 1) **coupe la
+persistance**. Tout ce qui est marqué « banc » ci-dessous s'y joue sans risque
+pour ton document. Tout ce qui est marqué « ressenti » se joue SANS `?seed=`,
+sur ton vrai canvas — et il faut alors annuler tes traits d'essai après.
+
+## ⏱️ Combien de temps, et par où commencer
+
+**Le déroulé COMPLET fait ~7 h** (somme des durées annoncées par les quatre
+dossiers qui en donnent une, plus ~1 h pour chacun des trois qui refusent d'en
+donner). Ce n'est pas ce que je te propose de faire d'un coup.
+
+| tu as | fais |
+|---|---|
+| **30 min** | § 1.0 (bloc A, dont **la seule chose bloquante**) puis § 1.3 blocs **D.1** et **D.8** — le lasso et la paume, les deux qui touchent ton geste |
+| **~3 h** | § 1.0 · § 1.2 (les 8 points du durcissement) · § 1.3 en entier (les 9 outils de la campagne) · puis, dans les vagues **7, 8, 9 et 10 seulement**, leurs sections « Les trois choses à regarder même si tu manques de temps » (les vagues 4, 5 et 6 n'en ont pas — pour elles, prends leur point 0, LE NEUTRE) |
+| **une journée** | tout, dans l'ordre des §§ 1.0 → 1.4 |
+
+**Dans tous les cas, lis le § 5 avant de juger le lasso** : ton geste de la
+capture n°21 ne gagne rien, et c'est un arbitrage chiffré, pas un oubli.
+
+---
+
+# § 1 — LE PARCOURS ORDONNÉ
+
+Quatre blocs, dans cet ordre. Le bloc A est le seul qui puisse tout arrêter.
+
+## § 1.0 — BLOC A : LE NEUTRE, ET LA SEULE CHOSE VRAIMENT BLOQUANTE (~10 min)
+
+- [ ] **A.1 — LE NEUTRE.** Sans rien ouvrir, sans rien régler : **dessine deux
+  minutes**. Trait, pression, départ lent, zoom, pan, undo, calques. Rien ne
+  doit avoir bougé depuis ton dernier test. **Si quelque chose te chiffonne
+  ici, tout s'arrête là** — sept vagues promettent le bit-identique tant que
+  leurs fonctions ne sont pas ouvertes.
+- [ ] **A.2 — LA PRÉMISSE MATÉRIELLE, 30 SECONDES, ET C'EST LA SEULE CHOSE
+  BLOQUANTE DU DOSSIER.** Touche `d` (overlay d'entrée), pointe de la **Wacom
+  posée et immobile** sur la tablette. **Vérifier que `events/s` reste > 10.**
+  Tout le correctif du constat n°19 (le trait qui sort du cadre) repose sur
+  cette prémisse, et **aucun banc ne peut la prouver** — le harnais fabrique
+  lui-même le tremblement qu'il prétend mesurer.
+  Source : `docs/gate-manuel-constats.md:837` § « À VÉRIFIER PAR REDA AU GATE ».
+
+## § 1.1 — BLOC B : LES SEPT VAGUES (~7 h si tu déroules tout)
+
+L'ordre ci-dessous est celui des vagues, parce que chaque dossier suppose le
+précédent. **Chaque dossier a déjà son propre ordre de passage interne** — suis
+celui-là à l'intérieur d'un bloc, il n'est pas recopié ici.
+
+| # | vague | dossier + son ordre interne | durée annoncée | ce qui a bougé DEPUIS sa rédaction |
+|---|---|---|---|---|
+| B1 | **4 — sensation & entrée pro** | `tests-vague4.md:14` § DOSSIER DE GATE, puis tranches 1→16 dans l'ordre du fichier | **~1 h – 1 h 30** | QuickShape 550 → **1 000 ms** (`14c7041`) ; le trait qui sort du cadre corrigé (`ccbd299`) ; ⌘Z abandonne un lasso ouvert (`802e1e9`) ; la paume ne coûte plus de trait (`d926bcf`) |
+| B2 | **5 — couleurs avancées** | `tests-vague5.md:20` § Ordre de passage conseillé | **~1 h** | rien de la campagne ne l'a touchée ⚠️ sa section « Arbitrages » (L823) est **restée un gabarit vide** — voir § 2.2 |
+| B3 | **6 — sélections & transform pro** | `tests-vague6.md`, tranches 1→24 | **~1 h 30** (la plus longue, 24 tranches) | **c'est la vague la plus retouchée** : lasso en biais, plans de coupe, garde de découpe, Ciseaux, verrou par trait, clic sur le trait du dessus — toute la § 3.2 |
+| B4 | **7 — galerie, format natif & exports** | `tests-vague7.md:31` (tableau à 9 blocs, du PNG au Référence) | **~1 h 30** | l'export pris pendant un aperçu de découpe ne sort plus en BLEU (`21d2f72`) ; une écriture IndexedDB refusée se reprend et s'annonce (`d926bcf`) |
+| B5 | **8 — texte & guides** | `tests-vague8.md:1672` § Ordre de passage (du passif au prescriptif) | **non chiffrée** (choix assumé du dossier) | le texte posé suit son contour au bit (`197e6fb`) ; le repère de colonne (`a8dc459`) ; QuickShape à 1 000 ms touche aussi la 8.6 |
+| B6 | **9 — adjustments** | `tests-vague9.md:2118` § Ordre de passage (du réversible au définitif) | **non chiffrée** | rien de la campagne ne l'a touchée |
+| B7 | **10 — polish, préférences & thème** | `tests-vague10.md:285` § Ordre de passage (de l'invisible au visible) | **non chiffrée** | rien de la campagne ne l'a touchée |
+
+**Les trois vagues sans durée annoncée l'assument** : « les durées seraient une
+estimation d'orchestration, pas une mesure » (`tests-vague8.md:1694`). Compte à
+la louche 1 h chacune.
+
+**Si tu manques de temps** : les dossiers **7, 8, 9 et 10** ont chacun une
+section « Les trois choses à regarder même si tu manques de temps » — les
+dossiers 4, 5 et 6 n'en ont pas. Condensées :
+- v7 → le **point 4 de la Galerie** : un trait posé moins d'une seconde avant de
+  changer de document (`tests-vague7.md:37`) ;
+- v8 → le **neutre guides éteints** (seule vague à avoir touché le shader) ;
+- v9 → le **flou au dézoom** (9.5, geste 7) et **peindre le masque** (9.9) ;
+- v10 → la **fluidité du rejeu en vue dense** (T8) — mesurée chez moi en rendu
+  logiciel (19 images pour 5 s à 8 000 traits, 798 ms entre deux images dont
+  786 de rendu) et **je ne peux pas la mesurer sur ton GPU**.
+
+## § 1.2 — BLOC C : LES HUIT POINTS DE LA CAMPAGNE DE DURCISSEMENT (~20 min)
+
+18 commits du 2026-08-18 (`ebef639` → `a0fee9e`), 12 bancs, 135 cas verts.
+Source intégrale : `docs/prompts-reprise.md:125` § CE QUI ATTEND REDA AU GATE.
+
+Le point 1 a été **remonté en A.2** (c'est le seul bloquant du dossier).
+Les points 3, 5 et 7 ont été **TRANCHÉS depuis** — ils sont barrés ici et
+reportés en § 2.3.
+
+- [ ] **C.2 — l'alpha à 35 %** du repère de colonne de texte, sur fond sombre :
+  assez visible ? trop ?
+- [x] ~~C.3 — les 550 ms de QuickShape, non sourcées~~ → **TRANCHÉ par toi le
+  2026-08-19 : 1 000 ms**, appliqué (`14c7041`). Reste à juger au doigt.
+- [ ] **C.4 — le repère de colonne absent pendant la frappe**, mais **en
+  mono-ligne seulement** (dès 2 lignes il est visible). Gênant ?
+- [x] ~~C.5 — la gomme cristallisable~~ → **TRANCHÉ par toi : gardée**
+  (`cddc4cc`). Procreate le fait aussi.
+- [ ] **C.6 — le texte DÉJÀ POSÉ reste arrondi.** Pas de rétro-application : ce
+  serait réécrire tes documents existants. Acceptable ?
+- [x] ~~C.7 — quelle est la portée VOULUE du verrou par trait ?~~ → **TRANCHÉ
+  par toi : VERROU COMPLET**, la gomme respecte le verrou (`3cfb7e6` décision,
+  `08e59c2` code). ⚠️ Deux trous subsistent, chiffrés en § 4.1.
+- [ ] **C.8 — un booléen armé PENDANT un tracé de lasso est perdu** si tu panes
+  à deux doigts au milieu. Nuance du correctif `c044a14`. Acceptable ?
+
+## § 1.3 — BLOC D : LES GESTES DE LA CAMPAGNE 20 H, PAR OUTIL (~50 min)
+
+17 commits du 2026-08-19 (`d08ef8b` → `22b69d1`). **Ces gestes sont ceux que
+les bancs ne peuvent PAS jouer** — ils sont extraits verbatim des rapports
+d'implémentation, et rangés **par outil**, pas par tranche, pour que tu ne
+changes d'outil qu'une fois.
+
+Serveur : `npm run dev`, ton URL habituelle. **Sans `?seed=`** (c'est ton canvas
+que tu juges) — mais alors, annule tes traits d'essai en sortant.
+
+### D.1 — LE LASSO (11 gestes) — le gros morceau, commit `31ab1e2`
+
+C'est le constat n°21 (« au lasso, ça ne respecte pas le lasso »). Prépare un
+**pinceau taille ~32, opacité 1**.
+
+- [ ] **D.1.1 — LE GESTE DE TON CONSTAT.** Trait diagonal ÉPAIS en appuyant
+  progressivement (fuseau), bas-gauche → haut-droite. Sélection → Lasso.
+  Entourer une portion avec un lasso **PEU INCLINÉ** par rapport au trait
+  (quadrilatère franc, en biais, pas perpendiculaire). Relâcher, glisser le
+  morceau de 300 px.
+  **À REGARDER, au pixel** : les deux BOUTS du morceau déplacé.
+  ⚠️ **LIS LE § 5.1 AVANT DE JUGER CE GESTE** — sur ce geste-là précisément,
+  les bouts sortent **PERPENDICULAIRES, comme avant**, et c'est un arbitrage
+  chiffré qui t'attend, pas un oubli.
+- [ ] **D.1.2 — LES DEUX MOITIÉS SE RECOLLENT.** Même geste, **ne pas
+  déplacer** : Échap. Puis zoomer à fond sur chaque coupure.
+  **À REGARDER** : aucune ligne de papier entre le morceau et le reste ; les
+  deux bords doivent être la MÊME droite.
+- [ ] **D.1.3 — LE LASSO QUI LONGE** (non-régression). Trait épais horizontal ;
+  lasso qui longe le trait pour n'en prendre qu'une demi-largeur **dans le sens
+  de la longueur** ; déplacer.
+  **À REGARDER** : les bouts du demi-ruban restent DROITS et perpendiculaires,
+  pas rasés en biais sur toute leur longueur.
+- [ ] **D.1.4 — LE COIN DANS LA LARGEUR.** Trait TRÈS épais (taille max) ;
+  lasso en pointe (V franc) dont la POINTE tombe au milieu de la largeur ;
+  relâcher, déplacer.
+  **À REGARDER** : le reste ne doit pas être MORDU — juste s'amincir autour de
+  l'encoche.
+- [ ] **D.1.5 — LE LASSO PERPENDICULAIRE** (neutralité). Même trait, lasso
+  franchement perpendiculaire. **Rien ne doit avoir changé** : coupe droite,
+  nette, aucun arrondi.
+- [ ] **D.1.6 — APRÈS COUP.** Zoom profond ×50 sur une coupure après le
+  relâché (recuisson LOD), puis ⌘Z / ⌘⇧Z, puis export/import `.encre` si tu
+  veux. La coupe doit rester identique. (Vert au banc — ton œil tranche.)
+- [ ] **D.1.7 — DENSE + LEGACY.** `?seed=8000` dézoomé : le lasso reste
+  instantané au relâché (mesuré 76-91 ms sur machine chargée). Puis
+  `?legacy=1` : la coupe transverse ne doit rien y casser.
+- [ ] **D.1.8 — LE TRAIT À PEINE COURBE.** Un long trait presque droit (légère
+  courbe du poignet, pas un arc franc), épais ; lasso oblique qui le traverse ;
+  relâcher SANS déplacer, zoomer à fond sur les DEUX coupures.
+  **À REGARDER** : aucun jour de papier. C'est le régime où la revue avait
+  trouvé **28° d'écart** entre les deux plans d'une même coupure — invisible à
+  ×1, visible au zoom profond.
+- [ ] **D.1.9 — LE LASSO À MAIN LEVÉE**, pas un rectangle. Vrai geste rond et
+  un peu tremblé autour d'une portion de trait ÉPAIS ; relâcher, déplacer,
+  zoomer à fond sur les deux coupures.
+  **À REGARDER** : pas de petites ENCOCHES en dents de scie aux coupures. Le
+  défaut est **réduit, pas annulé**.
+- [ ] **D.1.10 — LE COIN DU LASSO SUR LE TRAIT.** Faire passer un SOMMET franc
+  du lasso juste à côté du trait, de sorte que la coupure tombe près de l'angle.
+  **À REGARDER** : le bout coupé suit UN des deux bords du lasso — jamais une
+  direction intermédiaire qui n'est celle d'aucun des deux.
+- [ ] **D.1.11 — LE GRAND APLAT** (⚠️ ce geste a changé de statut). Poser un
+  REMPLISSAGE large et le couper en deux au lasso à main levée, bien tremblé.
+  Il était le pire cas de la tranche ; la **condition de faisabilité** finale
+  l'a fermé en refusant la coupe oblique quand elle détruirait de l'encre.
+  **À REGARDER** : le bord de la coupe — il doit être franc, pas dentelé.
+
+### D.2 — LA LAME DROITE ⌥ (1 geste) — commit `93418a7`
+
+⚠️ **`⌥ + posé` est la PIPETTE.** Une lame droite se fait en tenant **⌥ pendant
+le GLISSEMENT**, pas au posé.
+
+- [ ] **D.2.1 — LA LAME OBLIQUE EN VUE DENSE.** `?seed=8000`, dézoomer,
+  puis une lame droite **en DIAGONALE** à travers beaucoup de traits.
+  **À REGARDER** : que ce soit instantané au relâché. Le correctif fait tomber
+  les candidats testés de **64/64 (100 %) à 8/64 (12,5 %)** — c'est du temps,
+  pas de la correction, donc c'est ton doigt qui le voit ou non. Une lame
+  HORIZONTALE ne montre rien (sa bbox est plate, le pré-filtre faisait déjà le
+  travail).
+
+### D.3 — LES CISEAUX (1 geste) — commits `f9b7305`, T4/T5 en garde
+
+- [ ] **D.3.1 — LE TAP QUI COUPE.** Ciseaux, un tap franc au milieu d'un trait
+  épais, puis glisser un des deux morceaux.
+  **À REGARDER** : le bout neuf est **ROND**, pas plat — un tap n'a pas de
+  direction, il n'y a aucun plan à poser. C'est voulu et mesuré.
+
+### D.4 — LA GOMME (2 gestes) — commit `08e59c2`, ta décision
+
+- [ ] **D.4.1 — LE VERROU TIENT.** Verrouiller un trait (cadenas du trait),
+  passer la **gomme au trait** dessus franchement.
+  **À REGARDER** : il survit. Puis **déverrouiller et repasser la MÊME gomme** :
+  il doit mourir. (Le second geste est la preuve que la survie est le verrou et
+  pas une visée ratée.)
+- [ ] **D.4.2 — LE TROU NOMMÉ.** Même trait verrouillé, mais avec la **gomme
+  PIXEL** cette fois.
+  **À REGARDER** : elle passe quand même. C'est écrit dans le code
+  (`main.ts:4683-4688`) et c'est un chantier à part — voir § 4.1.
+
+### D.5 — QUICKSHAPE (2 gestes) — commit `14c7041`, ta décision
+
+- [ ] **D.5.1 — LA SECONDE ENTIÈRE.** Tracer un cercle approximatif et
+  **maintenir**. La forme doit se cristalliser à **1 000 ms**, pas avant.
+  **À REGARDER** : est-ce que ça se sent comme Procreate, ou est-ce trop long ?
+- [ ] **D.5.2 — LA DÉRIVE LENTE.** Tracer, puis faire dériver la pointe très
+  lentement sans la lever.
+  **À REGARDER** : au-dessus de **3 px/s** la forme ne cristallise plus (c'était
+  5,45 px/s avant). En dessous de 3 px/s, elle cristallise **encore** : le seuil
+  a reculé, il n'a pas disparu.
+
+### D.6 — LE ZOOM (2 gestes) — commit `3268eb8`, constat n°22
+
+- [ ] **D.6.1 — LA BUTÉE S'ANNONCE.** Zoomer à fond dans un trait ordinaire.
+  **À REGARDER** : au mur, un toast **« Zoom maximal atteint pour ce dessin
+  (×10^11) »**, une fois. Redescendre d'un facteur 2 puis remonter : il se
+  ré-arme. Et surtout : **plus aucun parasite de couleur** (les bandes et
+  rectangles à bords nets de ton constat n°22).
+  ⚠️ Ce chiffre-là dit où le zoom S'ARRÊTE ; il en existe un second, qui dit où
+  l'encre ancienne cesse d'être fidèle. **Les deux sont vrais** — § 5.2.
+- [ ] **D.6.2 — « AJUSTER » EST MUET AU MUR.** Sur un dessin minuscule, faire
+  « Ajuster » : si le zoom tape le plafond, **rien n'est annoncé** (la molette,
+  elle, l'annonce). Parqué, § 4.1.
+
+### D.7 — ⌘Z (2 gestes) — commit `802e1e9`
+
+- [ ] **D.7.1 — ⌘Z REFERME LE LASSO OUVERT.** Sélection → Lasso polygonal,
+  poser quelques sommets **sans fermer**, puis ⌘Z.
+  **À REGARDER** : le chemin ouvert est abandonné (plus de sommets fantômes),
+  et **aucun toast « Sélection fermée »** — on abandonne, on ne ferme pas.
+- [ ] **D.7.2 — ⌘Z SUR UNE PILE VIDE.** Recharger, tracer un lasso ouvert
+  **sans rien avoir à annuler**, puis ⌘Z.
+  **À REGARDER** : le chemin **survit**. Un dépilage qui ne dépile rien ne doit
+  rien détruire. (C'était le défaut trouvé par la garde ; corrigé dans le même
+  commit.)
+
+### D.8 — LA PAUME ET LE TACTILE (3 gestes) — commit `d926bcf`
+
+⚠️ Ces trois-là **exigent la tablette** : rien ne les remplace.
+
+- [ ] **D.8.1 — LA PAUME BRÈVE.** Dessiner un trait, le finir. Puis en
+  commencer un second et **poser la paume brièvement (< 350 ms) et immobile**
+  sur la vitre pendant le tracé.
+  **À REGARDER** : le trait EN COURS meurt (c'est normal), mais **le trait
+  PRÉCÉDENT doit survivre**. Avant le correctif, une paume brève coûtait
+  **DEUX** traits.
+- [ ] **D.8.2 — LA SECONDE PAUME.** Recommencer immédiatement : poser la paume
+  une deuxième fois, stylet toujours sur la vitre.
+  **À REGARDER** : même chose. C'était la 8ᵉ variante, trouvée par la garde —
+  le drapeau se ré-armait entre deux paumes.
+- [ ] **D.8.3 — LE TAP À DEUX DOIGTS RESTE VIVANT.** Sans stylet sur la vitre,
+  taper à deux doigts.
+  **À REGARDER** : ça annule (undo). Le correctif de paume ne doit pas avoir
+  tué ce geste.
+
+### D.9 — LA SAUVEGARDE (2 gestes) — commit `d926bcf`
+
+- [ ] **D.9.1 — AU REPOS, RIEN.** Dessiner normalement pendant une minute.
+  **À REGARDER** : **aucun bandeau**. Un bandeau qui crie au loup à chaque
+  écriture serait pire que pas de bandeau.
+- [ ] **D.9.2 — LE BANDEAU A DEUX NIVEAUX** (difficile à provoquer à la main —
+  à connaître plutôt qu'à tester) : « une écriture a échoué, elle a été reprise,
+  ton travail est là » (transitoire, s'efface tout seul) **contre** « ton
+  travail n'est plus sauvegardé » (fatal, sans sortie). Le fatal écrase le
+  transitoire, jamais l'inverse.
+
+## § 1.4 — BLOC E : LES TRANCHES ENCORE EN GARDE (à compléter)
+
+*(section datée du 2026-08-19, `22b69d1` — À COMPLÉTER en fin de campagne)*
+
+Trois tranches sont livrées mais **pas encore committées**, en relecture
+adverse. Leurs gestes seront versés ici quand leur verdict tombera.
+
+| tranche | ce que c'est | état |
+|---|---|---|
+| **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous | 2ᵉ itération, en garde |
+| **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **mais seulement jusqu'à ~15° sur un trait épais**, voir ci-dessous | 2ᵉ itération, en garde |
+| **Zoom phase 1, T2** — la loupe | la re-tessellation locale qui doit repousser le mur de fidélité (§ 5.2) | en cours d'écriture |
+
+### ⚠️ La T4 a été retirée par sa propre mesure — à connaître avant de tester le lasso
+
+*(2026-08-19)*
+
+La T4 devait refuser les découpes de lasso « trop minces pour se voir » et te
+l'annoncer. Elle a été écrite, puis **mesurée à l'encre RENDUE** (jouer le
+lasso, supprimer le morceau, compter les pixels avant/après) — et la mesure l'a
+condamnée :
+
+- sur trois des quatre formes de morceau qu'elle visait, elle **ne pouvait pas
+  décider** (arc 340,4 contre un rayon de 0,00 : le test était vrai par
+  construction) ;
+- là où elle décidait, elle coupait un **palier** : sur un trait ordinaire, les
+  fentes de 11 à 26 px retirent toutes **230 pixels** et laissent **la même
+  image**, à l'empreinte près ;
+- sur un trait dense, elle **refusait du visible** : une découpe qui retire
+  **20 pixels rendus** était rejetée avec le message « la lamelle découpée
+  aurait été invisible ».
+
+**Elle est donc retirée, pas recalibrée**, et avec elle son message. Ce qui
+tient vraiment la frontière du visible est le garde d'avant (`mordLaLargeur`),
+mesuré : sous 11 px de fente rien n'est découpé et **le geste reste muet** ;
+au-dessus, la découpe retire pour de bon.
+
+**Ce que ça change pour ton test** : rien de neuf à chercher — c'est le
+comportement d'avant qui est préservé.
+
+### ⚠️ La lame ⌥ vient de rejoindre l'arbitrage du lasso — même cause, même chiffre
+
+*(2026-08-19)*
+
+La T5 fait suivre à la face de coupe l'arête de la lame, au lieu de la laisser
+perpendiculaire au trait. Sa première version le faisait **sans la condition qui
+protège l'encre**, et la garde a mesuré au pixel : jusqu'à **427 px détruits**
+(1,5 % d'un trait) sur une lame rasante, là où l'état d'avant n'en détruisait
+**aucun**. La condition du lasso lui a été branchée — le pire cas tombe à
+**10 px** — et elle a la même conséquence visible que côté lasso :
+
+> **Sur un trait ÉPAIS, la face de coupe ne suit la lame que jusqu'à ~15° de la
+> perpendiculaire.** Au-delà, elle retombe droite. Sur un trait fin, elle suit
+> jusqu'à 45° et plus.
+
+C'est **exactement** l'arbitrage du § 5.1, sur l'autre outil : une coupe oblique
+n'est gratuite que si la largeur du trait tient dans le recouvrement des deux
+morceaux. Si tu veux que ton geste soit suivi sur un trait épais, c'est le même
+chantier (élargir le recouvrement) qui l'ouvrira pour les deux outils à la fois. Si un jour tu vois passer un toast
+« la lamelle découpée aurait été invisible » sur un geste dont tu vois
+clairement qu'il a mordu ton trait, c'est ce mécanisme-là qui serait revenu.
+
+---
+
+# § 2 — LES ARBITRAGES QUI ATTENDENT TON RESSENTI
+
+**Ils ne bloquent rien.** « Oui », « non » ou « plus tard » suffit pour chacun.
+Ils sont **205** au total ; **ce document n'en recopie AUCUN** — il te donne leur
+adresse et le compte, puis extrait **seulement** ceux que les deux campagnes ont
+tranchés ou rendus caducs.
+
+## § 2.1 — Où ils vivent, et combien
+
+| vague | siège exact | compte |
+|---|---|---|
+| 4 | `tests-vague4.md:32` § Les ARBITRAGES accumulés | **21** |
+| 5 | `tests-vague5.md:824` § Arbitrages — **reconstituée le 2026-08-19**, voir § 2.2 | **29** |
+| 6 | `tests-vague6.md:2387` § Arbitrages qui attendent Reda | **25** |
+| 7 | `tests-vague7.md:90` § Les ARBITRAGES de la vague | **44** |
+| 8 | `tests-vague8.md:41` (**5 décisions de cadrage, citées par LETTRE A-E**) **+** les **48** arbitrages de tranche numérotés 1→48, orchestrés par le tableau `tests-vague8.md:1680` ⚠️ les deux séries se recouvrent sur 1-5 : la convention est écrite à `tests-vague8.md:1716` | **53** |
+| 9 | `tests-vague9.md:2218` § Les questions d'arbitrage, rassemblées | **16** (A → P) |
+| 10 | `tests-vague10.md:101` (9 de cadrage) **+** `tests-vague10.md:402` § Les questions rassemblées | **17** |
+
+**Total : 205.** Les deux premières de la v9 (A, B) et les cinq premières de la
+v10 (1-5) sont marquées comme **engageant une direction**, pas un réglage — ce
+sont les sept à traiter en priorité si tu manques de temps.
+
+## § 2.2 — La vague 5 : sa liste a été RECONSTITUÉE (elle manquait)
+
+*(2026-08-19)*
+
+`tests-vague5.md` § Arbitrages était resté le **gabarit du cadrage** — sept
+candidats commentés, « à confirmer ou remplacer au fil des tranches », que les
+tranches n'ont jamais remplacés. C'était un trou du corpus, pas un manque de
+décisions : **les dix tranches en ont bien pris, et les ont écrites** — chacune
+en encadré dans SA section, sous « Divergence assumée », « Question de gate » ou
+« À juger à la main ».
+
+Elles sont désormais rassemblées : **29 entrées, chacune avec la ligne où elle
+vit en entier et le commit qui l'a posée** (`tests-vague5.md:824`). Rien n'a été
+fabriqué — une tranche sans encadré n'aurait pas d'entrée ; les dix en ont au
+moins une.
+
+⚠️ **Une de ces 29 passe avant les autres, et c'est la n°A** : *veux-tu pouvoir
+REMPLIR la zone délimitée par tes traits ?* (arbitrage B de
+`docs/comparatif-procreate.md` §3, posé au cadrage et jamais tranché). Il
+commande **ColorDrop, SwatchDrop, la Reference layer, Live Paint et Shape
+Builder** — cinq entrées de parité d'un coup. C'est le seul de toute la vague
+dont la réponse ouvre ou ferme un chantier entier.
+
+## § 2.3 — CE QUE LES CAMPAGNES ONT TRANCHÉ (ne le rejuge que si tu veux)
+
+Six arbitrages ne t'attendent plus. Ils sont listés ici pour que tu ne les
+cherches pas dans les dossiers, où ils sont encore écrits comme ouverts.
+
+| arbitrage | où il est écrit ouvert | tranché | par quoi |
+|---|---|---|---|
+| **QuickShape : 550 ms non sourcées** | `prompts-reprise.md:132` pt 3 ; `gate-manuel-constats.md:878` | **1 000 ms** — ta décision du 2026-08-19, ressenti Procreate ~1 s | `cddc4cc` (décision), `14c7041` (code) |
+| **Portée du verrou par trait** | `prompts-reprise.md:138` pt 7 | **VERROU COMPLET** — la gomme au trait le respecte | `3cfb7e6` (contre-ordre), `08e59c2` (code) |
+| **La gomme cristallisable** | `prompts-reprise.md:135` pt 5 (audit D5) | **GARDÉE** — Procreate le fait aussi | `cddc4cc` |
+| **v4 n°21 — le clamp ±120 du zoom** | `tests-vague4.md:73` | ⚠️ **PAS tranché**, mais le zoom a changé ailleurs : une butée de ratio a été posée (§ D.6) | `3268eb8` |
+| **Le cas 6 de `banc:coupe-biais` (rotation)** — tu l'avais **expédié rouge** le 2026-08-19 | `gate-manuel-constats.md:1810` pt 10 | **REDEVENU VERT** : écart de **1,34 point** au témoin, contre une borne de **2** (`ROT_MAX`, `bancs/banc-coupe-biais.mjs:200`). La question est caduque | `31ab1e2` |
+| **Le débord du lasso, cible 1 %** | `gate-manuel-constats.md` § réserves pt 8 | **10,71 % → 4,50 %** — toujours rouge au banc, mais 2,4× mieux ; la cible de 1 % reste hors d'atteinte et c'est dit | `31ab1e2` |
+
+---
+
+# § 3 — CE QUI A CHANGÉ SOUS TES PIEDS DEPUIS LES DOSSIERS DE VAGUE
+
+Les sept dossiers de vague ont été écrits entre le 2026-07-29 et le 2026-08-01.
+**Deux campagnes autonomes sont passées après** — 18 + 17 commits — et une
+partie de ce qu'ils décrivent n'est plus exact. Cette section est la liste
+complète, avec le geste qui vérifie chacun.
+
+## § 3.1 — Ce qui n'a PAS changé, et c'est le plus important
+
+Aucune des deux campagnes n'a touché : **les vagues 5, 9 et 10**. Ce que leurs
+dossiers décrivent est intact. Les campagnes se sont concentrées sur le
+**dessin**, la **sélection/découpe**, le **texte** et la **persistance**.
+
+## § 3.2 — Campagne de DURCISSEMENT (2026-08-18, `ebef639` → `a0fee9e`, 18 commits)
+
+Trois bugs que tu avais signalés + six que personne ne cherchait + deux trouvés
+en dernier, qui étaient les plus graves. 12 bancs au dépôt, 135 cas verts.
+
+| # | ce qui était cassé | commit | le geste qui le vérifie | vague touchée |
+|---|---|---|---|---|
+| 1 | **Le trait qui sort du cadre** (ton constat n°19) — ce n'était pas la pression écrasée : **QuickShape se déclenchait tout seul**, son horloge confondant « pointe immobile » et « pointeur disparu ». A/B : 81 pts / 4 changements de cap / pression constante **au bit** → 161 / 76 / étendue 0,7 | `ccbd299` | tracer un trait qui SORT de la fenêtre et revient : la pression doit rester la tienne | 4, 8 |
+| 2 | **La zone trop large** (ton constat n°20) — **pas un défaut** : le cadre montre la COLONNE de retour à la ligne (460 px figés), pas l'encre. Un repère fin montre maintenant où finit le texte, avec un PIED pour ne pas le lire comme un caret | `a8dc459` | outil Texte, taper une ligne : le repère fin doit être lisible (voir C.2 et C.4) | 8 |
+| 3 | **Le texte posé qui s'arrondit** (ton constat n°18) — le lissage de la main levée s'appliquait aux glyphes. Écart **9,000 px → 0 EXACTEMENT** | `197e6fb` | poser un texte : ses angles (E, L, V) doivent être francs. ⚠️ Le texte **déjà posé** reste arrondi (§ C.6) | 8 |
+| 4 | **Le lasso ne sélectionnait RIEN dès 17° de rotation** — AABB monde construite de deux coins d'écran, inversée sous rotation. Bug antérieur, de la vague 6 | `4eb26fe` | tourner le canevas, puis lasso : il doit prendre | 6 |
+| 5 | **Le garde de découpe transverse était DÉSARMÉ** — il ne pouvait refuser AUCUNE morsure, sa branche de repli étant du code mort | `f9b7305` | (durci par T4, § 1.4) | 6 |
+| 6 | **La lame payait 97 % de son balayage pour rien** — le garde du lasso lui manquait depuis le même jour | `246c063` | lame en vue dense (§ D.2) | 6 |
+| 7 | **Un export pris avec un aperçu de découpe armé sortait en BLEU** | `21d2f72` | armer un lasso, puis exporter en PNG sans relâcher | 7 |
+| 8 | **La gomme pelait le MAUVAIS trait** — elle comparait des `id` là où tout le reste compare l'`order` | `41237dc` | superposer deux traits, gommer le point de croisement : c'est celui du DESSUS qui doit partir | 4, 6 |
+| 9 | **Le clic désignait le trait CACHÉ** en multi-calques | `116c19e` | deux calques, deux traits superposés, cliquer : c'est le visible qui doit être pris | 3, 6 |
+| 10 | **⚠️ LES DEUX PLUS GRAVES** — après un second doigt, **la lame COUPAIT** (6 → 11 traits) et **la gomme EFFAÇAIT pendant le pan** (5 → 4). `cancelStroke` était la porte du second doigt et ne connaissait que `drawing` | `c044a14` | lame ou gomme en cours, poser un second doigt et paner : **rien ne doit être détruit** | 4, 6 |
+
+## § 3.3 — Campagne 20 H (2026-08-19, `d08ef8b` → `22b69d1`, 17 commits)
+
+*(section datée du 2026-08-19 — À COMPLÉTER : trois tranches sont encore en garde, § 1.4)*
+
+| # | ce que ça change | commit | le geste | § du parcours |
+|---|---|---|---|---|
+| 1 | **Le plan de coupe est l'arête du lasso** — un morceau pris en biais est coupé PARALLÈLEMENT aux bords du lasso, apparié par coupure, borné par une loi de faisabilité | `31ab1e2` | les 11 gestes du lasso | **D.1** |
+| 2 | **La butée de zoom porte sur le RATIO**, et elle s'annonce — les parasites de couleur de ton constat n°22 sont morts | `3268eb8` | zoomer à fond | **D.6** |
+| 3 | **Le verrou par trait résiste à la gomme** — ta décision | `08e59c2` | verrouiller, gommer | **D.4** |
+| 4 | **QuickShape à 1 000 ms** — ta décision, avec sa source écrite dans le code | `14c7041` | maintenir une forme | **D.5** |
+| 5 | **⌘Z abandonne le chemin ouvert** — mais seulement si quelque chose se dépile vraiment | `802e1e9` | lasso ouvert + ⌘Z | **D.7** |
+| 6 | **La lame droite ⌥ paie son garde** — supercover DDA, 100 % → 12,5 % de candidats testés | `93418a7` | lame diagonale en vue dense | **D.2** |
+| 7 | **La paume ne coûte plus aucun trait**, et une écriture refusée se reprend toute seule et le DIT | `d926bcf` | paume, tap 2 doigts, bandeau | **D.8**, **D.9** |
+| 8 | **Zoom phase 1, T1** — l'ancre du tessellateur en un seul site. Invisible : c'est de la plomberie, neutre au bit sur 20 régimes | `22b69d1` | (rien à voir — c'est le § A.1 qui le garde) | A.1 |
+| 9 | *Travaux de mesure sans effet visible* : l'oracle du zoom profond (`051cbb2`), les quatre paris (`5f1a6a6`), la représentation sans plafond (`79be8ec`) | — | — | — |
+
+---
+
+# § 4 — LES RÉSERVES OUVERTES, AVEC LEURS CHIFFRES
+
+Compilation dédoublonnée des `[PARQUÉ]` des huit verdicts de garde adverse de la
+campagne, des réserves des rapports d'implémentation, et de
+`docs/gate-manuel-constats.md` § RÉSERVES PARQUÉES (L1740).
+
+**Rien ici ne détruit d'encre.** Ce qui détruisait a été corrigé et mesuré (§ 3).
+
+## § 4.1 — Ce que tu peux RENCONTRER en dessinant (7 points)
+
+- [ ] **1. La gomme PIXEL ignore le verrou par trait.** Ta décision « verrou
+  complet » couvre la gomme AU TRAIT ; la gomme pixel ne passe pas par la même
+  porte — elle pose un trait `erase` qui écrit une profondeur, et rien dans ce
+  mécanisme ne sait lire un verrou d'objet (leçon n°52). Le verrou de **calque**,
+  lui, la couvre. Écrit dans le code au-dessus d'`eraseAt` (`src/main.ts:5000-5005` au
+  2026-08-19 — `main.ts` bouge, cherche « La gomme PIXEL, elle, ne passe pas par
+  ici »).
+  **Chantier séparé**, pas un oubli. Geste : § D.4.2.
+- [ ] **2. « Vider le calque » emporte un trait VERROUILLÉ.** Mesuré :
+  `vivants [0,1] · verrouillés [1]` → `vivants []`. Atteignable par le panneau
+  de calques ET par le scrub à trois doigts. **Antérieur** à la décision du
+  verrou, et **annulable par ⌘Z**. Source : `verdict-garde-lames.md` § PARQUÉ 2.a.
+- [ ] **3. « Ajuster » tape le mur de zoom en silence.** `fitTo` applique le
+  plafond mais ne lève pas l'annonce, alors que la molette l'annonce. Source :
+  `verdict-garde-lames.md` § PARQUÉ 1.a. Geste : § D.6.2.
+- [ ] **4. Le spectre du surligneur.** L'aperçu de découpe ne récupère PAS le
+  trou de la gomme pixel sur une encre **translucide**. Mécanisme exact : un
+  filtre d'alpha rend le conteneur dans une RenderTexture, et
+  `RenderTarget.defaultOptions` vaut `{ depth: false }` — sans tampon de
+  profondeur, le test de profondeur **réussit toujours** (GL ES 3.0 §4.1.5).
+  **Ce n'est pas une régression** : le spectre existait déjà. Trois sorties,
+  toutes coûteuses, aucune promise. Source : `gate-manuel-constats.md:252`
+  § MURS NOMMÉS, NON FRANCHIS n°1.
+- [ ] **5. La gomme MASQUE au lieu d'effacer, et c'est la racine commune.** La
+  gomme pixel pose une bande invisible : l'encre reste dessous (c'est ce qui la
+  rend nette à tout zoom), donc la gomme est un OBJET du document et participe
+  aux sélections. **Les deux comportements possibles sont mauvais** : si la
+  gomme suit la sélection, le morceau déplacé arrive **dentelé** ; si elle ne
+  suit pas, il arrive **rebouché** — et c'est le bug que tu avais toi-même
+  signalé (leçon n°53). Mesuré : le déplacement est **identique** avec et sans
+  le correctif du spectre (3 522 px, 415 colonnes, 28 créneaux) — ce que tu vois
+  est **préexistant**. La seule sortie qui supprime la question au lieu de
+  l'arbitrer est un **booléen sur contours**, et c'est **la même brique** que
+  « le lasso doit être respecté ». Tes deux plus gros constats convergent donc
+  sur UN chantier. Source : `gate-manuel-constats.md:272` n°2.
+- [ ] **6. Un booléen armé pendant un tracé de lasso est perdu** si tu panes à
+  deux doigts au milieu (§ C.8).
+- [ ] **7. Les booléens de sélection reprennent le PARENT ENTIER** quand
+  l'aperçu est une découpe transverse (en biais). Autrement dit : Ajouter /
+  Retirer / Intersecter sur un morceau coupé en biais reprend le trait complet
+  plutôt qu'un morceau. C'est le choix SÛR (jamais une coupe fausse écrite dans
+  le document) ; le point de matérialisation juste serait le POSÉ du geste, où
+  l'opération n'est pas encore connue — c'est une tranche à part.
+
+## § 4.2 — Résidus CHIFFRÉS de la découpe (5 points, mesurés, aucun ne détruit)
+
+| # | résidu | chiffre | statut |
+|---|---|---|---|
+| 1 | **Débord du morceau pris au lasso** (le morceau n'est pas exactement le complément de son trou) | cible **1 %**, mesuré **4,50 %** — il valait 15,13 % avant les deux campagnes, puis 10,71 % | **rouge assumé au banc**, 3,4× mieux qu'au départ |
+| 2 | **Encoches en dents de scie** sur un lasso à main levée bien tremblé | **réduit, pas annulé** (résidu imprimé à chaque exécution du banc) | ouvert, geste § D.1.9 |
+| 3 | **Débord du geste « bout rond »** — le plancher plafonne la fenêtre sur un morceau plus court que la laisse | 10,52 % → **16,1 %**, mais le **MANQUE est identique** (18 px, 1,05 %) sous les trois fenêtres : aucune encre détruite | **arbitrage parqué** ; le nominal, lui, gagne 4,4 points |
+| 4 | **La rotation d'un morceau coupé** perd un peu d'encre au re-tessellage | écart de **1,34 point** au témoin, contre une borne de **2** (`ROT_MAX`) — il était monté à 2,30, que tu avais expédié rouge | **redevenu VERT** |
+| 5 | **La fenêtre où le garde T4 décide est étroite à zoom 1** : sous ~11 px de fente c'est un autre garde qui refuse d'abord, parce que les sections transverses sont calculées PAR POINT de la médiane | seuil décisif mesuré entre **12 px** (refusé, marge 0,60) et **14 px** (passe, marge 1,48) | signalé, pas un défaut du garde |
+
+## § 4.3 — Dette interne (ne te concerne pas — listée pour ne rien lisser)
+
+*~20 constats parqués par les gardes, tous documentaires ou méthodologiques.
+Aucun n'a d'effet visible. Sièges : `verdict-garde-*.md` et `wf-verdict-*.md`
+au scratchpad de session.* En résumé :
+
+- **Prose périmée dans le code** : `sectionSegmentAu` et `tessellate.ts`
+  décrivent encore le mécanisme d'une itération remplacée ; la table θ ne dit
+  pas de quelle version elle parle ; `QUAD_LAISSE = 1.4` n'est défendu par aucun
+  cas à sa valeur.
+- **Trous de banc nommés** : le sabotage `R` ne tombe que parce que toutes les
+  géométries partagent le même pas ; le cas 17 n'asserte que les découpages à
+  3 rubans, soit **41 lassos sur 156 (26 %)** ; les sabotages `E`, `O` et `K`
+  ne sont pas attrapés par le banc et l'auteur les déclare.
+- **Filet mort** : le repli du DDA n'a été emprunté **0 fois sur 728 arêtes** et
+  il est inatteignable par construction ; il est correct quand on le force, mais
+  **muet** s'il se déclenchait.
+- **Un chiffre non reproductible** : `banc:cout-lame` annonce « scan 5,8 ms », la
+  garde mesure 11,7 et 12,1 ms sur sa machine (seuil ≤ 22 ms largement tenu).
+- **Une dépendance à venir** : `grain.ts:408` dérive sa coordonnée monde de la
+  position brute — à la tranche suivante du zoom, le grain glisserait de
+  `ancre / zoom` si personne ne s'en occupe. Noté avant qu'il n'arrive.
+
+## § 4.4 — Réserves des tranches non closes
+
+*(section datée du 2026-08-19 — à compléter, T4, T5 et la loupe sont en garde)*
+
+- **Le garde transverse n'a pas été vu refuser.** Sur ~60 lassos (4 familles de
+  géométrie, 3 densités d'échantillonnage, 7 tailles de brosse), la largeur qu'il
+  mesure n'est jamais descendue sous **1,85 px écran** contre un seuil de 1 : il
+  ne peut trancher que sur un trait dont le rayon à l'écran est sous ~2,8 px,
+  c'est-à-dire au **dézoom** — et ce cas-là n'a pas su être fabriqué au banc. Le
+  garde est aujourd'hui *interrogeable* (`__encre.decoupeGardeTransverse()`), ce
+  qui est la seule chose qu'on puisse en garantir.
+- **Non mesuré : l'effet du retrait de la T4 en vue DENSE** (`?seed=8000`).
+  Laisser passer des découpes que la T4 refusait peut fabriquer plus de morceaux
+  qu'hier sur une planche chargée ; les deux bancs de coût tiennent leurs bornes
+  mais ne mesurent pas ce régime.
+
+---
+
+# § 5 — LES LIMITES CONNUES, DITES D'AVANCE
+
+Pour que tu ne les **découvres** pas. Chacune est mesurée, chacune a une raison,
+et aucune n'est un oubli.
+
+## § 5.1 — ⚠️ TON GESTE DE LA CAPTURE N°21 NE GAGNE RIEN. C'est l'arbitrage.
+
+**À lire avant le geste § D.1.1.**
+
+> Ton geste exact — trait épais au pinceau, lasso peu incliné — ressort
+> **PERPENDICULAIRE**, comme avant. Ce n'est pas un oubli : la coupe oblique
+> n'est gratuite que si la largeur du trait tient dans le recouvrement des deux
+> morceaux, et sur ce geste-là **il manque un facteur 2,2** — au-delà, la coupe
+> commence à **DÉTRUIRE de l'encre ailleurs**. Refais le même geste avec une
+> brosse plus fine, ou un lasso plus franchement en travers : les bouts suivent
+> le lasso. Si tu veux ton geste tel quel, il faut élargir le recouvrement des
+> morceaux, et c'est un chantier à part.
+
+La bande intermédiaire a été **balayée** : elle est vide. Il faudrait accorder
+~2,2 pas à la coupure franche d'un trait épais **sans** en accorder autant au
+régime du remplissage, ce qu'un facteur global ne peut pas faire. **Le gain
+existe ailleurs** et il est mesuré : débord des lassos à main levée **−8 %** à
+petit rayon, cas nominal 10,71 % → 4,50 %.
+
+**L'arbitrage, en une question** : acceptes-tu que la coupe oblique ne
+s'applique qu'aux traits **fins** (ou aux lassos franchement en travers), ou
+faut-il payer l'élargissement du recouvrement ?
+
+## § 5.2 — LE ZOOM : deux grandeurs, et il faut les deux
+
+Tu vas lire deux chiffres qui n'ont pas l'air d'accord. **Ils le sont : ils ne
+mesurent pas la même chose.**
+
+- **LA BUTÉE — ×10^11 — est un FAIT** : c'est là que le zoom s'ARRÊTE, et c'est
+  le chiffre que l'app t'annonce (§ D.6.1). Elle est posée à la limite
+  **structurelle**, celle au-delà de laquelle l'image se casse en bandes — ton
+  constat n°22.
+- **LA FIDÉLITÉ DE BORD — ~10^4 à 10^5 — est une QUALITÉ** : c'est là où l'encre
+  ANCIENNE commence à dériver sous le pixel, et où la main cesse de commander
+  franchement le pan.
+
+| enveloppe | ratio | ce qui se passe au-delà |
+|---|---|---|
+| **fidèle** (le bord de l'encre est sous le pixel) | **~10^4** (garanti ~10^3 au pire cas d'ancre) | l'encre est déplacée en bloc, sans référence visible pour t'en apercevoir |
+| **habitable** (la main commande encore) | **~10^5** | le pan avance par sauts (**25 px** à 10^6), puis se fige (10^7) |
+| **structurelle** (l'image tient) | **~10^11,3** | bandes et fragments à bords droits |
+
+**Ce que ça veut dire en dessinant** : entre 10^5 et 10^11 tu peux zoomer, et
+l'image tient — mais le bord d'un trait ancien n'est plus exactement là où le
+document le dit, et le pan devient grossier.
+
+**Et c'est en train d'être comblé pendant que tu lis ceci.** La **loupe** (zoom
+phase 1, tranche T2, § 1.4) re-tessellise localement la portion visible d'un
+trait avec des coordonnées ré-ancrées près de la caméra : c'est exactement la
+grandeur « fidélité de bord » qu'elle repousse. **Si elle atterrit avant ton
+gate, ce paragraphe sera mis à jour avec ses chiffres.**
+
+La butée n'inscrit d'ailleurs **aucune constante en dur** : elle lit une
+fonction, précisément pour que la loupe la fasse reculer d'elle-même sans qu'on
+ait à la réécrire.
+Source : `docs/zoom-profond.md:221-230`.
+
+## § 5.3 — Le texte est en CONTOUR, pas en PLEIN
+
+Les lettres sont **creuses** : on voit le contour de chaque forme,
+contre-poinçons compris (le « o » a deux cercles). C'est l'attribut *Outline* de
+Procreate — une vraie fonction, très utilisée en lettering — mais c'est
+**l'inverse du défaut** attendu d'un outil de texte. La tranche des glyphes
+pleins (8.8) a été **reportée AVEC son chiffre**, pas bâclée.
+Sa question de gate est à `tests-vague8.md:1245`.
+
+**Contrainte de plateforme, dite d'avance** : **aucun navigateur ne donne les
+contours d'une police système** (protection anti-fingerprinting). Seules les
+polices dont on a le fichier — celles qu'on embarque, plus celles que tu
+importes — sont disponibles en texte vectoriel. La liste sera donc **courte**,
+et ce n'est pas un oubli.
+
+## § 5.4 — La réjection de paume est PARTIELLE, et voici sa carte
+
+Avant la campagne, elle **n'existait pas** : une paume brève coûtait **deux
+traits** (celui en cours ET le précédent). Ce qui est couvert maintenant :
+
+| variante | avant | après |
+|---|---|---|
+| **paume brève et immobile (< 350 ms)** | le trait en cours **+ le trait PRÉCÉDENT** | seul le trait en cours meurt |
+| paume posée > 350 ms, immobile | seul le trait en cours | inchangé, conforme |
+| paume qui glisse | seul le trait en cours (et ça pane) | inchangé, conforme |
+| **deuxième paume consécutive** | coûtait encore un trait | corrigé (8ᵉ variante, trouvée par la garde) |
+
+**Ce qui n'est PAS fait** : il n'y a **aucune réjection de paume à
+l'ingestion** — le contact tactile n'est jamais ignoré *a priori* sur sa taille
+ou sa forme. Ce qui existe est un filet : le geste en cours est abandonné, mais
+plus rien d'autre. Une vraie réjection demanderait de la surface de contact que
+le navigateur ne donne pas de façon fiable.
+**Et ces trois gestes exigent ta tablette** : § D.8.
+
+## § 5.5 — Ce que la vue LOINTAINE ne porte pas
+
+- **Aucun effet d'ajustement** (flou, bruit, lueur, trame…) : en vue dense ce
+  sont les **tuiles** qui affichent, et elles sont cuites sans les passes. La
+  limite est bornée, écrite partout où on peut la rencontrer, et l'**export
+  d'une vue dense REFUSE** plutôt que de sortir une image que le document
+  dément. Source : `tests-vague9.md` § réserves techniques.
+- **Un flou ne se re-tessellise pas.** Aucun logiciel ne sait faire ça : les
+  effets de la voie R sont des effets de RENDU vivants, attachés au calque.
+
+## § 5.6 — Ce qui n'a jamais pu être mesuré, et attend TA machine
+
+1. **Tous les fps** ont été mesurés sous **SwiftShader** (rasterisation
+   logicielle). Le 60/120 réel, c'est ta machine qui le dira.
+2. **La fluidité du rejeu vidéo en vue dense** (v10, T8) : 19 images pour 5 s à
+   8 000 traits, jusqu'à **798 ms** entre deux images — dont **786 sont le rendu
+   de la scène**, pas la reconstruction (le palier est borné à 12 ms, mesuré).
+   Sur ton GPU ce devrait être tout autre chose, **mais je ne peux pas le
+   mesurer et je ne l'affirme pas**.
+3. **Le coût du compositeur** de la passe design (flou d'arrière-plan doublé,
+   douze surfaces) : 0,1 ms médian par trame de tracé chez moi, panneau ouvert
+   comme fermé — mais c'est le compositeur qui le paie, pas le ticker.
+4. **Tout le tactile** (scrub à 3 doigts, tap 4 doigts, pincements fins) est
+   **hors banc** : `docs/tests-tablette.md` les regroupe.
+5. **La prémisse Wacom `events/s` > 10** — c'est le § A.2, le seul bloquant.
+
+---
+
+# ANNEXE — la carte des sources
+
+| ce que tu cherches | où |
+|---|---|
+| le geste d'une fonctionnalité, et **comment l'éteindre** | `docs/parcours-gate.md` (138 entrées) |
+| le détail chiffré d'une vague | `docs/tests-vague4.md` … `tests-vague10.md` |
+| tes constats et leurs autopsies | `docs/gate-manuel-constats.md` (22 constats) |
+| ce qui attend depuis la campagne de durcissement | `docs/prompts-reprise.md:125` |
+| pourquoi une erreur ne se reproduira pas | `docs/lecons-erreurs.md` (119 leçons) |
+| les bancs rejouables | `package.json` → `npm run banc:*` |
+
+**`main` est intact. Rien ne part sur `main` sans ton « c'est bon » global.**

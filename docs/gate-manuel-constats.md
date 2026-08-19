@@ -1799,9 +1799,12 @@ build final, les quads rabattus étant postérieurs à son audit.
     −2,30 %. La géométrie est EXACTEMENT congruente par quart de tour (0,00 %
     mesuré hors navigateur à ×4), le témoin longitudinal rend 0,00 % mais il est
     DÉGÉNÉRÉ (rectangle aligné). Le résidu vient du chemin de re-pose
-    (`applyXformToStroke` + re-tessellation), mécanisme non établi. **Borne portée
-    de 2 à 4 %**, justification écrite dans le banc, marge de 3,6× au défaut
-    (−14,5 %).
+    (`applyXformToStroke` + re-tessellation), mécanisme non établi.
+    ⚠️ PÉRIMÉ LE JOUR MÊME, corrigé ici le 2026-08-19 : la borne avait été
+    portée de 2 à 4 %, mais cet élargissement MASQUAIT une régression et la
+    garde du workflow l'a fait REVENIR à 2 (`ROT_MAX = 2`,
+    banc-coupe-biais.mjs:200). Cette ligne a déjà induit en erreur le dossier
+    de gate (« borne de 4 % ») — leçon n°116, encore.
 11. **L'empreinte `7b7ddea7b997`** — introuvable pour la garde. Élucidé par le
     lead : c'est le `shasum` du TEXTE de `git diff -- src/`, pas un blob git.
 
