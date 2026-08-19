@@ -1903,3 +1903,15 @@ coût négligeable, à cette profondeur il n'y a que quelques arêtes à l'écra
 L'honnêteté due : à 10^40 dans un trait posé à l'échelle normale on voit de la
 couleur unie ou une arête droite exacte ; la richesse vient de DESSINER à chaque
 profondeur, ce que la hiérarchie rend natif (philosophie EP/Fractile).
+
+**SECOND AMENDEMENT (Reda, même jour) : « si on peut aller au-delà, allons-y —
+quelle est la limite ? »** Réponse versée telle quelle : il n'y a PAS de limite
+dure. La phase 2 se conçoit **SANS PLAFOND** — l'exposant de profondeur est un
+ENTIER qui se compose à travers la hiérarchie (i64 ⇒ 10^(9×10^18)), jamais un
+f64 qui sature à 10^308. Les limites réelles : la mémoire pour le CONTENU
+dessiné (un trait coûte pareil à toute profondeur), et le temps de navigation
+(⇒ les repères/bookmarks devront téléporter EN PROFONDEUR — exigence nouvelle
+pour la vague repères). Palier de banc à nommer AU-DELÀ de 10^308 pour prouver
+que la composition passe là où un nombre seul meurt. Précision des arêtes
+anciennes : linéaire en profondeur (134 bits à 10^40, ~3 300 à 10^1000), payée
+seulement sur les arêtes visibles.
