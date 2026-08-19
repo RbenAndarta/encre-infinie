@@ -34,14 +34,21 @@
            #1d1c21 par-dessus un néon violet : à cette opacité l'œuvre ne passe
            plus, et c'est juste — la valeur ne bouge pas. Ce qui bouge, c'est
            qu'elle ne s'applique plus aux PANNEAUX. */
-        --charbon: rgba(28, 28, 31, 0.94);
+        /* CONSOLIDATION (option A) : 0,94 → 0,88. La T9 avait deux matériaux
+           (barres 0,94, panneaux 0,80) et la règle « barres vs panneaux » n'était
+           tenue ni par les barres flottantes, ni par les modales, ni par le
+           Studio — trois familles y dérogeaient. Un seul matériau, à mi-chemin
+           des deux valeurs mesurées : les barres laissent un peu plus passer
+           l'œuvre, les panneaux la laissent un peu moins. C'est le changement
+           le plus visible de la tranche, et il se juge à l'œil. */
+        --charbon: rgba(28, 28, 31, 0.88);
         /* Matériau des PANNEAUX (popovers, menus, barres d'outil). NOUVEAU, et
            c'est la première des trois trouvailles de mesure : une rangée de
            calque lue par-dessus quatre œuvres de teintes différentes donne
            α = 0,80, pas 0,94. À 0,94 le flou d'arrière-plan ne servait à rien —
            l'œuvre ne transparaissait plus et le panneau redevenait une boîte
            grise posée sur le dessin. */
-        --panneau: rgba(28, 28, 31, 0.8);
+        --panneau: var(--charbon);
         /* Le FLOU, en un seul endroit : `blur` seul rend un gris sale, la
            saturation est ce qui fait transparaître l'œuvre EN TEINTE (et non en
            détail). Un jeton plutôt qu'une valeur par surface — les quatre
@@ -73,6 +80,12 @@
            aucune correction n'est nécessaire ; en clair `#0a84ff` ne rend que
            3,65:1 sur blanc. */
         --accent-texte: #0a84ff;
+        /* CONSOLIDATION : `--bord` est la plus faible marque visible du
+           système, et `--surface-survol` porte exactement le même poids — les
+           deux valaient 0,06 par coïncidence. La coïncidence devient une
+           dérivation : le survol EST le liseré, posé à plat. (La définition de
+           `--surface-survol` suit plus bas ; en CSS, une variable peut citer une
+           variable déclarée après elle.) */
         --bord: rgba(255, 255, 255, 0.06);
         /* Le FILET ENTRE DEUX RANGÉES, et c'est une INVERSION DE SENS : mesuré
            #392820 sur une rangée à #43332c, c'est un voile NOIR. Un filet blanc
@@ -86,12 +99,19 @@
         /* Pastille d'outil, pouce de curseur, pilule de valeur. Un rayon NOMMÉ
            évite les `999px` éparpillés. */
         --rayon-pastille: 999px;
+        /* CONSOLIDATION — DÉVIATION ASSUMÉE : l'échelle annoncée était 14 / 8 /
+           999, elle en compte QUATRE. Les micro-éléments (poignées de cadre
+           10 × 10, nuanciers, ascenseurs, vignettes, puces de raccourci) ne
+           peuvent pas prendre 8 px : un nuancier de 18 px à rayon 8 n'est plus
+           un carré, c'est une pastille. Quatre jetons nommés valent mieux que
+           douze littéraux — la feuille en comptait douze. */
+        --rayon-mini: 4px;
         /* LA PISTE d'un curseur, et c'est la deuxième trouvaille de mesure : la
            piste Procreate a la MÊME valeur au-dessus et au-dessous du pouce
            (±3/255). Elle ne se remplit pas — une piste remplie raconte « une
            quantité sur un total », une piste vide raconte « une position », et le
            geste de dessin veut la seconde. */
-        --piste: rgba(255, 255, 255, 0.1);
+        --piste: var(--surface);
         /* Le POUCE : une pilule gris clair de 30 × 12, jamais un rond bleu. */
         --curseur: #c8c8c8;
         /* Case de visibilité COCHÉE : un aplat. Écrite en dur elle serait blanche
@@ -163,7 +183,7 @@
              groupe et le creux de vignette CREUSENT — un groupe s'enfonce, il ne
              monte pas. Les trois sont des hypothèses du document : Procreate est
              tactile et n'a aucun état de survol. — */
-        --surface-survol: rgba(255, 255, 255, 0.06);
+        --surface-survol: var(--bord);
         --surface-basse: rgba(0, 0, 0, 0.1);
         --surface-creuse: rgba(0, 0, 0, 0.22);
 
@@ -273,12 +293,20 @@
         /* T9 : la colonne CLAIRE de la table du document. Les valeurs sombres
            ne sont pas « inversées » mécaniquement — un panneau clair à 0,72
            d'opacité ne se comporte pas comme un panneau sombre à 0,80. */
-        --charbon: rgba(246, 246, 248, 0.88);
-        --panneau: rgba(246, 246, 248, 0.72);
+        /* CONSOLIDATION : un seul matériau ici aussi. 0,80 et non 0,88 — un
+           panneau CLAIR est déjà proche du blanc de l'écran ; à 0,88 il cesse de
+           décoller de l'œuvre, alors qu'un panneau sombre à 0,88 tranche encore.
+           L'écart de 0,08 entre les deux thèmes est la même correction que la T9
+           avait faite entre 0,94 et 0,88. */
+        --charbon: rgba(246, 246, 248, 0.8);
+        /* `--panneau` n'est plus redéfini : il cite `--charbon`, donc il suit. */
         --charbon-plein: #f6f6f8;
         --surface: rgba(0, 0, 0, 0.06);
         --surface-haute: rgba(0, 0, 0, 0.13);
-        --surface-survol: rgba(0, 0, 0, 0.04);
+        /* CONSOLIDATION : le survol cite le liseré, comme en sombre. En clair
+           les deux divergeaient (0,04 contre 0,08) ; c'est le liseré qui gagne —
+           un survol à 4 % de noir sur un panneau à 0,80 ne se voyait pas. */
+        --surface-survol: var(--bord);
         --surface-basse: rgba(0, 0, 0, 0.04);
         --surface-creuse: rgba(0, 0, 0, 0.1);
         --texte: #1c1c1e;
@@ -290,7 +318,8 @@
         --accent-texte: #0a63c0;
         --bord: rgba(0, 0, 0, 0.08);
         --separateur: rgba(0, 0, 0, 0.09);
-        --piste: rgba(0, 0, 0, 0.1);
+        /* CONSOLIDATION : la piste cite la surface, comme en sombre. */
+        --piste: var(--surface);
         --curseur: #ffffff;
         --case-pleine: rgba(28, 28, 30, 0.88);
 
@@ -496,7 +525,13 @@
            l'œuvre est abrupte, sans hairline intermédiaire — un trait de moins,
            et la barre cesse d'être un « header de site ». */
         border-bottom: none;
-        z-index: 20;
+        /* CONSOLIDATION : 20 → 21. Trois éléments partageaient 20 (barre haute,
+           sidebar, barre de sélection) ; à égalité c'est l'ordre du DOM qui
+           tranchait, donc rien d'écrit. L'ordre voulu, du bas vers le haut :
+           sidebar (20) — chrome permanent latéral ; barre haute (21) — chrome
+           permanent qui la surplombe ; barre de sélection (22) — bandeau
+           transitoire, qui répond à un état et ne doit jamais passer dessous. */
+        z-index: 21;
         user-select: none;
       }
       #topbar .zone {
@@ -512,7 +547,12 @@
         gap: 14px;
       }
       #topbar .zone.droite {
-        gap: 28px;
+        /* CONSOLIDATION : 28 → 14, le même pas que la zone gauche. Le
+           groupement que le pas double portait (modes / outils) n'est pas perdu
+           pour autant : il passe au FILET ci-dessous, qui le dit en 1 px au lieu
+           de 14. Un pas irrégulier dans une même barre se lit comme un défaut
+           d'alignement avant de se lire comme une intention. */
+        gap: 14px;
       }
       #topbar button {
         width: 40px;
@@ -562,7 +602,11 @@
         background: none;
       }
       #topbar button.ouvert {
-        width: 34px;
+        /* CONSOLIDATION : plus de `width: 34px`. Ouvrir un panneau rétrécissait
+           son bouton de 6 px et décalait TOUS ses voisins dans la barre — un
+           mouvement latéral que rien ne demandait, et qui se voit d'autant plus
+           que le pas est désormais régulier. La pastille reste une pastille :
+           à 40 × 34 avec un rayon de 999, c'est un stade, pas un rectangle. */
         border-radius: var(--rayon-pastille);
         background: var(--accent);
         color: var(--sur-accent);
@@ -575,10 +619,19 @@
         font-weight: 600;
         color: var(--texte);
       }
-      /* Procreate n'a pas de séparateur vertical dans sa barre : les blocs se
-         lisent par leur pas, pas par un trait. */
+      /* CONSOLIDATION : le `<span class="sep">` était dans le DOM depuis
+         toujours, à `display: none` — un élément mort. Il reprend son office
+         maintenant que les deux zones ont le même pas : c'est LUI qui porte le
+         groupement (à gauche : ce qui pose dans le monde / ce qui agit sur
+         l'encre ; à droite : les outils de trait / les panneaux). `--separateur`
+         et non `--bord` : c'est un voile NOIR, donc une rainure et non une
+         arête — la lecture que la T9 a fixée pour tout filet interne. */
       #topbar .sep {
-        display: none;
+        display: block;
+        flex: none;
+        width: 1px;
+        height: 20px;
+        background: var(--separateur);
       }
       /* Le « ••• » central : hors du flux des deux zones, centré sur la BARRE et
          non sur un bloc.
@@ -678,7 +731,7 @@
         -webkit-appearance: none;
         width: 30px;
         height: 12px;
-        border-radius: 6px;
+        border-radius: var(--rayon-pastille);
         border: none;
         background: var(--curseur);
         box-shadow: 0 1px 3px var(--ombre-40);
@@ -686,7 +739,7 @@
       #sidebar input[type='range']::-moz-range-thumb {
         width: 30px;
         height: 12px;
-        border-radius: 6px;
+        border-radius: var(--rayon-pastille);
         border: none;
         background: var(--curseur);
         box-shadow: 0 1px 3px var(--ombre-40);
@@ -700,7 +753,7 @@
         width: 34px;
         height: 34px;
         padding: 0;
-        border-radius: 9px;
+        border-radius: var(--rayon-petit);
         color: var(--icone);
         font-size: 0.9375rem;
         /* Le même idiome que `#topbar button` : le svg est un bloc de 22 px
@@ -767,13 +820,22 @@
         white-space: nowrap;
         pointer-events: none;
         user-select: none;
-        z-index: 26;
+        /* CONSOLIDATION : 26 → 27. `#couleur-fenetre` occupait aussi 26 ; à
+           égalité l'ordre dépendait du DOM. La pilule de valeur passe DEVANT :
+           elle n'existe que pendant un glissement de curseur, et une lecture
+           qu'on ne peut pas lire ne sert à rien. */
+        z-index: 27;
       }
 
       /* ————— Popovers (brosses, couleur, calques) ————— */
       .popover {
         position: fixed;
-        top: 50px;
+        /* CONSOLIDATION : 50 → 52. Trois valeurs d'ancrage cohabitaient sous une
+           barre de 44 px — 50 (popovers), 52 (barre d'ajustement, débogage),
+           56 (Calques, toast, bandeaux). Rien ne les distinguait qu'un
+           historique. 52 est la valeur déjà tenue par les deux surfaces qui
+           s'alignent sur le bouton qui les ouvre : 44 + 8 de jeu. */
+        top: 52px;
         /* T9 : le matériau des PANNEAUX, pas celui des barres. À 0,94 le flou ne
            servait à rien ; à 0,80 l'œuvre transparaît en teinte et le panneau
            redevient une plaque posée SUR le dessin plutôt qu'un trou dedans. */
@@ -788,13 +850,24 @@
            court qui pose. Une seule ombre colle le panneau au fond. */
         box-shadow: 0 18px 50px var(--ombre-50), 0 2px 8px var(--ombre-35);
         display: none;
+        /* CONSOLIDATION — L'ASCENSEUR DE PANNEAU, ÉCRIT UNE FOIS. Quatre listes
+           internes stylaient déjà le leur (`.pal-rangées`, `.cc-compact`,
+           `#calques .rangées`, `#blend-pop .modes`) pendant que les panneaux qui
+           défilent EUX-MÊMES — `#texte`, `#reperes`, et `#actions` depuis cette
+           tranche — gardaient l'ascenseur par défaut du navigateur : un
+           cinquième éparpillement. Porté ici, il habille les trois d'un coup.
+           Sans effet sur un panneau qui ne défile pas. */
+        scrollbar-width: thin;
+        scrollbar-color: var(--surface-haute) transparent;
       }
       .popover.ouvert {
         display: block;
       }
       #brosses {
         right: 176px;
-        width: 216px;
+        /* CONSOLIDATION : neuf largeurs de popover sans grille (200 · 216 · 222 ·
+           260 · 268 · 272 · 280 · 288 · 300 · 380) → DEUX (280 · 380). 216 → 280. */
+        width: 280px;
       }
       /* Réglages de sélection (T8) : ancré AU-DESSUS de la barre de sélection
          d'où on l'ouvre, et pas en haut comme ses trois voisins — un panneau qui
@@ -805,7 +878,7 @@
         bottom: 62px;
         left: 50%;
         transform: translateX(-50%);
-        width: 260px;
+        width: 280px;
       }
       /* Simplifier (T16b) : même ancrage que son voisin — on l'ouvre depuis la
          barre de sélection, il s'ouvre au-dessus d'elle. */
@@ -814,7 +887,7 @@
         bottom: 62px;
         left: 50%;
         transform: translateX(-50%);
-        width: 268px;
+        width: 280px;
       }
       /* Partager (vague 7, T1) : ancré sous le bouton Actions, à gauche de la
          barre du haut — un panneau qui s'ouvre à l'autre bout de l'écran du
@@ -822,6 +895,37 @@
       #actions {
         left: 10px;
         width: 280px;
+        /* CONSOLIDATION — LA BORNE QUI MANQUAIT À LA SÉRIE. Le hub Partager
+           mesure 1302 px de haut dans une fenêtre de 900 : son bas était
+           INJOIGNABLE, c'est-à-dire un état sans sortie — ce que la règle UX
+           interdit. Onze surfaces du fichier bornent déjà leur hauteur, dont ses
+           deux frères `#texte` (76vh) et `#reperes` (70vh) ; `#actions` était le
+           seul panneau plein sans borne. Ce n'est donc pas un geste de design,
+           c'est un membre manquant qu'on remet dans sa série.
+           `calc(100vh - 64px)` n'est pas un dixième chiffre : c'est EXACTEMENT
+           la borne que cette tranche vient d'écrire pour `#calques` (52
+           d'ancrage + 12 de marge basse). On réutilise, on n'invente pas.
+           `overflow-y` et non `overflow` : rien ne déborde horizontalement ici,
+           et l'axe libre évite d'armer un ascenseur qui ne servirait jamais.
+           Sûr, et vérifié plutôt que supposé : le seul danger d'un `overflow`
+           sur un popover est le CARET, qui vit à `top: -7px` hors de la boîte —
+           or il n'existe que sur `#calques`, et c'est bien pourquoi ce dernier
+           porte sa borne sur la boîte mais délègue son défilement à
+           `.rangées`. Aucune des règles de `#actions` ne pose de
+           `position: absolute`, de marge négative ni de `::before`.
+           LE `- 22px`, ET POURQUOI IL N'EST PAS UN CHIFFRE DE PLUS : mesuré au
+           banc, `calc(100vh - 64px)` seul laissait le panneau dépasser de 10 px.
+           `.popover` est en `content-box` (le défaut) : la borne s'applique donc
+           au CONTENU, et le rembourrage (2 × 10) plus le liseré (2 × 1) s'y
+           ajoutent par-dessus — 836 de contenu font 858 de boîte, et 52 + 858
+           sortent de 900. `#calques` achète le même résultat avec
+           `box-sizing: border-box`, mais on ne peut pas l'imiter ici : à
+           `width: 280px` en border-box, ce panneau serait le seul de la grille à
+           mesurer 280 de boîte quand ses huit voisins en mesurent 302. On garde
+           donc la borne PARTAGÉE (64 = 52 d'ancrage + 12 de marge basse) et on
+           lui retranche ce que la boîte ajoute (22). Vérifié : dépassement 0. */
+        max-height: calc(100vh - 64px - 22px);
+        overflow-y: auto;
       }
       /* HUB ACTIONS À ONGLETS (vague 10, T1). Procreate n'a qu'une clé à
          molette, et son menu Actions EST un hub à onglets ; le nôtre en portait
@@ -842,8 +946,12 @@
       }
       #actions .hub-onglets button {
         flex: 1;
-        height: 29px;
-        border-radius: 6px;
+        /* CONSOLIDATION : 29 → 28. La feuille comptait NEUF hauteurs de bouton
+           (38 · 34 · 29 · 26 · 24 · 22 · 20 · 18 · 15) ; elle en compte quatre :
+           38 (action pleine), 34 (bouton de barre), 28 (bouton d'en-tête,
+           segment, fermeture de modale), 22 (bouton d'appoint dans une rangée). */
+        height: 28px;
+        border-radius: var(--rayon-petit);
         font-size: 0.8125rem;
         font-weight: 400;
         padding: 0 8px;
@@ -869,7 +977,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         padding: 3px 6px;
         font: inherit;
         font-size: 0.75rem;
@@ -916,11 +1024,19 @@
          ligne de plus. La graisse 600 d'avant était juste ; c'est la TAILLE qui
          manquait. L'échelle complète tient en six tailles — 22 · 16 · 15 · 13 ·
          12 — et deux graisses, 400 et 640 : Procreate n'emploie ni 500 ni 700. */
-      #sel-reglages .pop-titre,
-      #sel-simplify .pop-titre,
-      #actions .pop-titre {
+      /* CONSOLIDATION — LE TITRE DE PANNEAU, ÉCRIT UNE FOIS. Trois blocs
+         identiques nommaient cinq panneaux ; les DEUX autres qui portent un
+         `.pop-titre` dans le DOM (Ajustements, Repères) n'étaient couverts par
+         aucun et sortaient à la taille du corps de texte, 13 px au lieu de 22.
+         Une règle de classe, et le titre suit le composant.
+         GRAISSE 640 → 600 : 640 n'existe que sur une police VARIABLE (SF sur
+         macOS) ; partout ailleurs elle tombe sur 700, c'est-à-dire un cran plus
+         gras que voulu. 600 rend la même chose sur SF et se tient partout. La
+         nuance visuelle sur macOS est d'un quarantième de graisse — invisible
+         à côté du fait qu'ailleurs c'était faux. */
+      .pop-titre {
         font-size: 1.375rem;
-        font-weight: 640;
+        font-weight: 600;
         letter-spacing: -0.02em;
         margin-bottom: 14px;
       }
@@ -951,7 +1067,16 @@
       .sel-rgl input[type='range'] {
         flex: 1;
         max-width: 130px;
-        accent-color: var(--voile-fort);
+        /* CONSOLIDATION : `--voile-fort` → `--accent`. Deux `accent-color`
+           cohabitaient sur des curseurs natifs de MÊME nature (le gris ici et au
+           Studio, le bleu au popover Brosses et au blend) : un même contrôle
+           disait deux choses selon le panneau qui l'hébergeait. Le commentaire
+           de la T9 défendait le gris pour que l'accent reste « le signe d'un
+           état, pas d'un niveau » — l'argument tient, mais il n'a jamais été
+           appliqué qu'à la moitié des curseurs, et une règle à moitié tenue
+           n'est pas une règle. Si Reda préfère le gris, c'est ce jeton-ci qui
+           bascule pour les quatre. */
+        accent-color: var(--accent);
       }
       .sel-rgl b {
         font-variant-numeric: tabular-nums;
@@ -988,9 +1113,14 @@
          `top: 56px` : sous la barre (44) plus le jeu qui laisse voir le caret. */
       #calques {
         right: 12px;
-        top: 56px;
+        /* CONSOLIDATION : 56 → 52, l'ancrage commun. Le caret garde son jeu —
+           il est haut de 8 px et vit à `top: -7px` hors de la boîte, donc sa
+           pointe atteint 45 px : elle reste sous la barre (44) au pixel près.
+           Le plafond de hauteur suit le déplacement (68 → 64) pour que la marge
+           basse ne bouge pas. */
+        top: 52px;
         width: 380px;
-        max-height: calc(100vh - 68px);
+        max-height: calc(100vh - 64px);
         /* Les 380 px du document sont la largeur MESURÉE À L'ÉCRAN, bord
            compris. Sans cette ligne, le rembourrage de `.popover` et son liseré
            s'ajoutent par-dessus et la colonne sort à 402 — mesuré au banc, qui a
@@ -1043,6 +1173,10 @@
         gap: 6px;
         margin-bottom: 10px;
       }
+      /* CONSOLIDATION — HORS de l'échelle des quatre hauteurs (38/34/28/22),
+         et c'est délibéré : une TUILE de brosse n'est pas un bouton, c'est une
+         surface d'aperçu qui doit montrer son glyphe. Sa hauteur dit ce qu'elle
+         donne à voir, pas une cible de doigt. Même famille que `.cc-card`. */
       #brosses .grille button {
         height: 42px;
         font-size: 1.125rem;
@@ -1121,6 +1255,18 @@
         gap: 8px;
         flex: 1 1 100%;
       }
+      /* CONSOLIDATION — DÉVIATION MESURÉE, ET C'EST LE CONTENEUR QUI TRANCHE.
+         Ces 26 px devaient monter à 28 comme les autres boutons d'en-tête. Ils
+         restent à 26 : la rangée tient six pastilles avec 8 px de jeu, soit
+         6 × 28 + 5 × 8 = 208 px de contenu, pour un panneau qui n'en offre que
+         200 — mesuré à l'écran, la sixième pastille passe à la ligne. Et les
+         200 px ne sont pas négociables ici : ils viennent de `VUE_W` dans
+         src/palette.ts, qui dimensionne les surfaces de picking (hors périmètre
+         de cette tranche). C'est d'ailleurs la même raison qui garde `#palette`
+         à 200 quand tous ses voisins passent à 280.
+         Au demeurant une pastille de couleur est un NUANCIER, pas un bouton de
+         l'échelle : elle rejoint `.cc-carre`, `.cc-hist` et `.cc-swatch`, dont
+         la taille dit une surface d'encre et non une cible de doigt. */
       #selecteur-couleur .pastilles button {
         width: 26px;
         height: 26px;
@@ -1162,6 +1308,9 @@
       /* Poignée grise : la seule zone qui déplace la fenêtre (le reste du
          panneau garde ses gestes). `touch-action: none` — le geste est piloté
          par les Pointer Events, pas par le défilement du navigateur. */
+      /* CONSOLIDATION — hors échelle des hauteurs : ce n'est pas un bouton mais
+         une BARRE DE TITRE, qui doit rester plus haute que les boutons qu'elle
+         loge (22 px depuis cette tranche). 26 est ce qui les contient. */
       #couleur-fenetre .cf-barre {
         display: flex;
         align-items: center;
@@ -1178,9 +1327,9 @@
         user-select: none;
       }
       #couleur-fenetre .cf-barre button {
-        width: 18px;
-        height: 18px;
-        border-radius: 5px;
+        width: 22px;
+        height: 22px;
+        border-radius: var(--rayon-petit);
         font-size: 0.625rem;
         background: var(--voile-10);
         color: inherit;
@@ -1189,13 +1338,13 @@
         width: 22px;
         height: 22px;
         flex: none;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font-size: 0.6875rem;
         background: var(--surface);
         color: var(--texte-doux);
       }
       #selecteur-couleur canvas {
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         cursor: crosshair;
         touch-action: none;
         display: block;
@@ -1210,7 +1359,7 @@
       }
       #selecteur-couleur .cc-paire {
         display: flex;
-        border-radius: 7px;
+        border-radius: var(--rayon-petit);
         overflow: hidden;
         border: 1px solid var(--voile-20);
         flex: none;
@@ -1240,8 +1389,8 @@
         align-items: center;
       }
       #selecteur-couleur .cc-history-titre button {
-        height: 18px;
-        border-radius: 5px;
+        height: 22px;
+        border-radius: var(--rayon-petit);
         font-size: 0.625rem;
         padding: 0 6px;
         background: var(--surface);
@@ -1253,7 +1402,7 @@
       #selecteur-couleur .cc-hist {
         flex: 1;
         height: 18px;
-        border-radius: 3px;
+        border-radius: var(--rayon-mini);
         border: 1px solid var(--voile-12);
         padding: 0;
       }
@@ -1284,7 +1433,7 @@
       #selecteur-couleur .cc-modes button {
         flex: 1 0 auto;
         height: 22px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font-size: 0.625rem;
         padding: 0 6px;
         background: var(--surface);
@@ -1312,7 +1461,7 @@
         font: 0.6875rem ui-monospace, monospace;
         padding: 3px 5px;
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         background: var(--surface);
         color: var(--texte);
       }
@@ -1350,6 +1499,9 @@
       /* La coche de la palette ACTIVE : un rond bleu. Le même élément sert de
          créneau VIDE (bordure seule) sur les rangées non actives, pour que les
          noms restent alignés. */
+      /* CONSOLIDATION — hors échelle des hauteurs : pastille INDICATRICE posée
+         sur un nuancier, pas une cible. La monter à 22 la ferait déborder de ce
+         qu'elle marque. */
       #selecteur-couleur .cc-coche {
         width: 15px;
         height: 15px;
@@ -1372,7 +1524,7 @@
       #selecteur-couleur .cc-alerte {
         color: var(--alerte);
         border: 1px solid var(--alerte-bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         padding: 4px 6px;
       }
       /* Thèmes de canvas (T8) : six vignettes qui MONTRENT le thème (son fond,
@@ -1383,8 +1535,8 @@
         gap: 4px;
       }
       #selecteur-couleur .cc-theme {
-        height: 26px;
-        border-radius: 5px;
+        height: 28px;
+        border-radius: var(--rayon-petit);
         border: 1px solid var(--voile-18);
         padding: 0;
         display: flex;
@@ -1431,7 +1583,7 @@
         align-items: center;
         gap: 5px;
         padding: 3px 5px;
-        border-radius: 7px;
+        border-radius: var(--rayon-petit);
         background: var(--surface);
         font-size: 0.6875rem;
         cursor: grab;
@@ -1465,12 +1617,12 @@
       #selecteur-couleur .pal-apercu span {
         width: 9px;
         height: 14px;
-        border-radius: 2px;
+        border-radius: var(--rayon-mini);
       }
       #selecteur-couleur .pal-rangée button {
-        height: 18px;
-        min-width: 18px;
-        border-radius: 5px;
+        height: 22px;
+        min-width: 22px;
+        border-radius: var(--rayon-petit);
         font-size: 0.625rem;
         padding: 0 4px;
         background: var(--voile-10);
@@ -1486,7 +1638,7 @@
       }
       #selecteur-couleur .cc-pal-neuve {
         height: 22px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font-size: 0.6875rem;
         background: var(--surface);
       }
@@ -1504,7 +1656,7 @@
       }
       #selecteur-couleur .cc-compact .cc-swatch {
         aspect-ratio: 1;
-        border-radius: 3px;
+        border-radius: var(--rayon-mini);
         border: 1px solid var(--voile-14);
         padding: 0;
       }
@@ -1518,9 +1670,10 @@
         flex-direction: column;
         gap: 2px;
       }
+      /* CONSOLIDATION — TUILE, hors échelle des hauteurs (cf. `.grille button`). */
       #selecteur-couleur .cc-card button {
         height: 42px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         border: 1px solid var(--voile-14);
         padding: 0;
         width: 100%;
@@ -1553,7 +1706,7 @@
       }
       #selecteur-couleur .drop-gap {
         border: 2px dashed var(--accent);
-        border-radius: 7px;
+        border-radius: var(--rayon-petit);
         background: var(--accent-voile);
         box-sizing: border-box;
         flex: none;
@@ -1588,7 +1741,7 @@
         font: 0.75rem ui-monospace, monospace;
         padding: 3px 6px;
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         background: var(--surface);
         color: var(--texte);
       }
@@ -1597,8 +1750,8 @@
          leur propre forme ronde. */
       #selecteur-couleur .cc-pied > button,
       #selecteur-couleur .cc-onglets button {
-        height: 24px;
-        border-radius: 6px;
+        height: 22px;
+        border-radius: var(--rayon-petit);
         font-size: 0.6875rem;
         padding: 0 8px;
         background: var(--surface);
@@ -1609,16 +1762,15 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        /* Même titre de panneau que les autres : 22 px / 640, jamais 700 —
-           l'échelle n'a que deux graisses. */
-        font-weight: 640;
+        /* Même titre de panneau que les autres : 22 px / 600 (cf. `.pop-titre`). */
+        font-weight: 600;
         font-size: 1.375rem;
         letter-spacing: -0.02em;
         margin-bottom: 10px;
       }
       #calques .entete button {
-        width: 26px;
-        height: 26px;
+        width: 28px;
+        height: 28px;
         font-size: 0.9375rem;
         background: var(--surface);
       }
@@ -1650,13 +1802,13 @@
       }
       #toast {
         position: fixed;
-        top: 56px;
+        top: 52px;
         left: 50%;
         transform: translateX(-50%) translateY(-8px);
         background: var(--charbon);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         padding: 8px 14px;
         font: 0.75rem -apple-system, sans-serif;
         z-index: 50;
@@ -1675,7 +1827,7 @@
          rien n'est détruit, une promesse est tombée. */
       #sans-sauvegarde {
         position: fixed;
-        top: 56px;
+        top: 52px;
         left: 50%;
         transform: translateX(-50%);
         display: flex;
@@ -1686,7 +1838,7 @@
         color: var(--texte);
         border: 1px solid var(--alerte-bord);
         border-left: 3px solid var(--alerte);
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         padding: 9px 14px;
         font: 0.75rem -apple-system, sans-serif;
         /* `--flou` comme les deux AUTRES surfaces permanentes (`#rejeu-bandeau`,
@@ -1708,9 +1860,12 @@
       }
       /* UN OCCUPANT PAR VOIE. Le bandeau prend la voie haute ; ce qui la
          partageait descend d'un cran tant qu'il est là. Sans ces deux règles,
-         trois éléments se superposent au pixel près à `top: 56px`. */
+         les trois occupants de la voie — `#sans-sauvegarde`, `#toast` et
+         `#rejeu-bandeau` — se superposent au pixel près à `top: 52px`
+         (CONSOLIDATION : 56 auparavant, pour les trois). Le dégagement suit le
+         déplacement, 104 → 100, et il vaut 48 px pour les DEUX descendants. */
       body.sans-sauvegarde #rejeu-bandeau {
-        top: 104px;
+        top: 100px;
       }
       #sans-sauvegarde button {
         flex: none;
@@ -1718,7 +1873,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font: inherit;
         font-size: 0.6875rem;
         cursor: pointer;
@@ -1730,7 +1885,7 @@
         border-color: var(--alerte-bord);
       }
       body.sans-sauvegarde #toast {
-        top: 104px;
+        top: 100px;
       }
       /* Loupe de pipette (vague 5, T10) — cercle scindé : moitié HAUTE = la
          couleur visée, moitié BASSE = la couleur courante. Le scindé est ce qui
@@ -1772,7 +1927,7 @@
         background: var(--charbon);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 5px;
+        border-radius: var(--rayon-mini);
         padding: 2px 6px;
         font: 0.625rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
       }
@@ -1784,7 +1939,7 @@
         background: var(--charbon);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         padding: 3px 8px;
         font: 600 0.75rem -apple-system, sans-serif;
         z-index: 50;
@@ -1806,7 +1961,7 @@
         backdrop-filter: var(--flou);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 999px;
+        border-radius: var(--rayon-pastille);
         padding: 5px 11px;
         font: 600 0.6875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
         cursor: pointer;
@@ -1839,7 +1994,15 @@
       }
       #rejeu-bandeau {
         position: fixed;
-        top: 56px;
+        /* CONSOLIDATION : 56 → 52. TROISIÈME occupant de la voie haute, et il
+           avait été oublié quand ses deux colocataires (`#toast`,
+           `#sans-sauvegarde`) l'ont rejointe — une règle appliquée à deux
+           lecteurs sur trois n'est pas une règle. Le laisser à 56 faisait
+           apparaître le bandeau de rejeu 4 px plus bas que le toast au MÊME
+           endroit de l'écran (invisible en superposition, ils sont rarement
+           simultanés ; visible en SÉQUENCE), et cassait le pas du dégagement :
+           48 px pour le toast contre 44 pour lui. */
+        top: 52px;
         left: 50%;
         transform: translateX(-50%);
         display: none;
@@ -1847,7 +2010,7 @@
         gap: 12px;
         z-index: 71;
         padding: 8px 10px 8px 14px;
-        border-radius: 10px;
+        border-radius: var(--rayon);
         background: var(--charbon);
         backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
@@ -1858,7 +2021,7 @@
         border: 1px solid var(--bord);
         background: var(--surface-haute);
         color: var(--texte);
-        border-radius: 7px;
+        border-radius: var(--rayon-petit);
         padding: 4px 10px;
         font: 600 0.6875rem -apple-system, sans-serif;
         cursor: pointer;
@@ -1891,7 +2054,7 @@
       }
       #calques .rangées::-webkit-scrollbar-thumb {
         background: var(--surface-haute);
-        border-radius: 3px;
+        border-radius: var(--rayon-mini);
       }
       #calques .rangées::-webkit-scrollbar-track {
         background: transparent;
@@ -1992,7 +2155,7 @@
       /* ESPACE de dépôt : emplacement dépointillé où le calque va atterrir. */
       #calques .drop-gap {
         border: 2px dashed var(--accent);
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         background: var(--accent-voile);
         box-sizing: border-box;
         flex: none;
@@ -2000,7 +2163,7 @@
       #calques .rangée .vignette {
         width: 44px;
         height: 30px;
-        border-radius: 4px;
+        border-radius: var(--rayon-mini);
         background:
           repeating-conic-gradient(var(--voile-14) 0 25%, transparent 0 50%) 0 0 / 12px
           12px,
@@ -2032,7 +2195,7 @@
          de crier, pas sa fonction. */
       #calques .rangée .blend {
         width: 22px;
-        height: 24px;
+        height: 22px;
         font-size: 0.8125rem;
         font-weight: 400;
         color: var(--icone);
@@ -2041,8 +2204,8 @@
       }
       #calques .rangée .mini-solo,
       #calques .rangée .mini-alock {
-        width: 20px;
-        height: 20px;
+        width: 22px;
+        height: 22px;
         padding: 0;
         font-size: 0.6875rem;
         font-weight: 700;
@@ -2064,12 +2227,12 @@
         border-top: 1px solid var(--separateur);
         margin-top: 4px;
         padding-top: 8px;
-        border-radius: 0 0 10px 10px;
+        border-radius: 0 0 var(--rayon) var(--rayon);
       }
       #calques .rangée.fond .fond-pastille {
         width: 100%;
         height: 100%;
-        border-radius: 6px;
+        border-radius: var(--rayon-mini);
         border: 1px solid var(--voile-25);
       }
       #calques .rangée.fond .fond-pastille.damier {
@@ -2082,7 +2245,7 @@
         font-size: 0.6875rem;
         font-weight: 600;
         padding: 5px 9px;
-        border-radius: 7px;
+        border-radius: var(--rayon-petit);
         margin-bottom: 7px;
       }
       /* LA CASE DE VISIBILITÉ EST DESSINÉE (T9), jamais l'input natif — dont le
@@ -2102,7 +2265,7 @@
         margin: 0;
         flex: none;
         cursor: pointer;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         border: 1.5px solid var(--voile-25);
         background: none;
         position: relative;
@@ -2135,14 +2298,14 @@
         min-width: 0;
         font: 0.75rem -apple-system, sans-serif;
         border: 1px solid var(--accent);
-        border-radius: 4px;
+        border-radius: var(--rayon-mini);
         padding: 2px 4px;
         background: var(--surface-haute);
         color: var(--texte);
       }
       #calques .insertion {
         height: 2px;
-        border-radius: 1px;
+        border-radius: var(--rayon-pastille);
         background: var(--accent);
         margin: 1px 4px;
         display: none;
@@ -2176,7 +2339,7 @@
       }
       #blend-pop .modes::-webkit-scrollbar-thumb {
         background: var(--surface-haute);
-        border-radius: 3px;
+        border-radius: var(--rayon-mini);
       }
       #blend-pop .modes::-webkit-scrollbar-track {
         background: transparent;
@@ -2200,7 +2363,7 @@
         text-align: left;
         padding: 6px 8px;
         font-size: 0.75rem;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
       }
       #blend-pop .mode:hover {
         background: var(--surface);
@@ -2215,7 +2378,7 @@
         position: fixed;
         background: var(--panneau);
         border: 1px solid var(--bord);
-        border-radius: 8px;
+        border-radius: var(--rayon);
         padding: 4px;
         z-index: 31;
         display: none;
@@ -2228,7 +2391,7 @@
         text-align: left;
         padding: 6px 12px;
         font-size: 0.75rem;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
       }
       #calque-menu button:hover:not(:disabled),
       #groupe-menu button:hover:not(:disabled) {
@@ -2254,7 +2417,9 @@
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         padding: 6px;
-        z-index: 20;
+        /* CONSOLIDATION : 20 → 22, le haut de l'échelle du chrome permanent
+           (cf. `#topbar`). */
+        z-index: 22;
         box-shadow: 0 8px 28px var(--ombre-35);
         user-select: none;
       }
@@ -2307,7 +2472,7 @@
         font-variant-numeric: tabular-nums;
         background: var(--surface);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         color: inherit;
       }
       #selection-bar .sel-sep {
@@ -2342,7 +2507,7 @@
       }
       #aide h2 {
         margin: 0 0 12px;
-        font-size: 0.875rem;
+        font-size: 1.0625rem;
         font-weight: 600;
       }
       #aide-fermer {
@@ -2352,9 +2517,9 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
-        width: 26px;
-        height: 26px;
+        border-radius: var(--rayon-petit);
+        width: 28px;
+        height: 28px;
         font-size: 0.875rem;
         line-height: 1;
         cursor: pointer;
@@ -2387,7 +2552,7 @@
         color: var(--texte);
         background: var(--surface);
         border: 1px solid var(--bord);
-        border-radius: 5px;
+        border-radius: var(--rayon-mini);
         padding: 0 6px;
         white-space: nowrap;
         justify-self: start;
@@ -2435,8 +2600,14 @@
         border-bottom: 1px solid var(--separateur);
         flex: none;
       }
+      /* CONSOLIDATION : 13 → 17 px. Il y avait TROIS traitements de titre
+         (22 px pour un popover, 14 px pour l'aide, 13 px pour le Studio et la
+         Galerie) — donc trois niveaux hiérarchiques pour deux familles de
+         surface. Il en reste DEUX : 22 px pour un popover, 17 px pour une
+         modale. Une modale est plus grande qu'un popover et portait le plus
+         petit titre de l'application. */
       #studio .studio-titre {
-        font-size: 0.8125rem;
+        font-size: 1.0625rem;
         font-weight: 600;
       }
       #studio .studio-titre span {
@@ -2446,9 +2617,9 @@
       #studio-fermer {
         background: var(--surface);
         border: 1px solid var(--bord);
-        border-radius: 6px;
-        width: 26px;
-        height: 26px;
+        border-radius: var(--rayon-petit);
+        width: 28px;
+        height: 28px;
         font-size: 0.875rem;
         line-height: 1;
       }
@@ -2515,7 +2686,7 @@
       }
       #studio .reglage input[type='range'] {
         flex: 1;
-        accent-color: var(--voile-fort);
+        accent-color: var(--accent);
         margin: 0;
       }
       #studio .reglage .valeur {
@@ -2549,7 +2720,7 @@
       #studio .cd-pastille {
         flex: 1;
         height: 22px;
-        border-radius: 4px;
+        border-radius: var(--rayon-mini);
         border: 1px solid var(--voile-18);
         min-width: 0;
       }
@@ -2571,7 +2742,7 @@
         width: 100%;
         max-width: 220px;
         border: 1px solid var(--bord);
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         touch-action: none;
         cursor: crosshair;
         margin: 2px 0 4px;
@@ -2604,7 +2775,7 @@
         flex: 1;
         min-height: 0;
         margin: 0 10px 10px;
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         background: var(--papier);
         touch-action: none;
         cursor: crosshair;
@@ -2644,6 +2815,14 @@
         color: var(--texte-doux);
         pointer-events: auto;
       }
+      /* CONSOLIDATION — 2 px → `--rayon-mini` (4). À NOTER, parce que c'est le
+         seul endroit où la migration des rayons touche une surface posée SUR LE
+         DESSIN et non sur le chrome : un carré de 10 px voit son rayon doubler,
+         donc un marqueur de précision s'adoucit. Les JETONS du groupe CANVAS
+         sont intacts (le neutre est tenu), mais l'œil de Reda verra ces
+         poignées-là — et celles de `#region-cadre`, et la poignée de rail de
+         `#ajust-barre` (12 px, 3 → 4). Si ça amollit le geste, ces trois sites
+         reviennent à 2 px sans toucher à l'échelle. */
       #refajust-cadre .rp {
         position: absolute;
         width: 10px;
@@ -2651,7 +2830,7 @@
         margin: -5px 0 0 -5px;
         background: var(--accent);
         border: 1px solid var(--poignee-bord);
-        border-radius: 2px;
+        border-radius: var(--rayon-mini);
       }
       #refajust-cadre .nn, #refajust-cadre .no, #refajust-cadre .ne { top: 0; }
       #refajust-cadre .ss, #refajust-cadre .so, #refajust-cadre .se { top: 100%; }
@@ -2666,7 +2845,7 @@
          coquille. */
       #ajust {
         left: 10px;
-        width: 288px;
+        width: 280px;
       }
       #ajust .aj-moitie {
         margin: 8px 0 6px;
@@ -2723,7 +2902,7 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
         border: none;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         padding: 5px 10px;
         font-size: 0.75rem;
         cursor: pointer;
@@ -2746,7 +2925,7 @@
       #ajust-barre .aj-rail {
         position: relative;
         height: 4px;
-        border-radius: 2px;
+        border-radius: var(--rayon-pastille);
         background: linear-gradient(
           to right,
           var(--surface) 0%,
@@ -2762,7 +2941,7 @@
         width: 12px;
         height: 12px;
         margin-left: -6px;
-        border-radius: 3px;
+        border-radius: var(--rayon-mini);
         background: var(--accent);
         border: 1px solid var(--poignee-bord);
       }
@@ -2790,7 +2969,7 @@
            sont IDENTIQUES par construction — plutôt qu'égalisées par un calcul
            qu'il faudrait tenir juste. */
         outline: 1px solid var(--bord);
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         background: var(--fond-graphe);
         touch-action: none;
         cursor: crosshair;
@@ -2808,7 +2987,7 @@
         width: 100%;
         height: 46px;
         outline: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         touch-action: none;
         cursor: crosshair;
       }
@@ -2914,7 +3093,7 @@
         margin: -5px 0 0 -5px;
         background: var(--accent);
         border: 1px solid var(--poignee-bord);
-        border-radius: 2px;
+        border-radius: var(--rayon-mini);
       }
       #region-cadre .nn, #region-cadre .no, #region-cadre .ne { top: 0; }
       #region-cadre .ss, #region-cadre .so, #region-cadre .se { top: 100%; }
@@ -2945,7 +3124,7 @@
         background: var(--accent-appui);
         color: var(--sur-accent);
         border: none;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         padding: 5px 12px;
         font-size: 0.75rem;
         cursor: pointer;
@@ -2961,13 +3140,7 @@
          (leçon n°66 en préventif). Ancré sous son bouton, comme ses voisins. */
       #guides {
         left: 10px;
-        width: 272px;
-      }
-      #guides .pop-titre {
-        font-size: 1.375rem;
-        font-weight: 640;
-        letter-spacing: -0.02em;
-        margin-bottom: 14px;
+        width: 280px;
       }
       .gd-modes {
         display: flex;
@@ -2989,7 +3162,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font: inherit;
         font-size: 0.75rem;
         cursor: pointer;
@@ -3010,18 +3183,22 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font: inherit;
         font-size: 0.75rem;
         cursor: pointer;
       }
+      /* CONSOLIDATION — `--rayon-mini` et non `--rayon-petit` : c'est un
+         NUANCIER, de la même nature et de la même hauteur (22) que
+         `#studio .cd-pastille`. Les deux partaient de 4 px ; les classer
+         différemment aurait donné deux réponses opposées à la même question. */
       #guides input[type='color'] {
         width: 46px;
         height: 22px;
         padding: 0;
         background: none;
         border: 1px solid var(--bord);
-        border-radius: 4px;
+        border-radius: var(--rayon-mini);
       }
       /* ————— Texte (vague 8, tranche 7) : l'écran « Edit Style » du handbook,
          ses quatre sections dans l'ordre (Police / Style / Design / Attributs).
@@ -3029,15 +3206,9 @@
          en ligne, qui neutraliserait silencieusement la feuille (leçon n°83). ————— */
       #texte {
         left: 10px;
-        width: 288px;
+        width: 280px;
         max-height: 76vh;
         overflow: auto;
-      }
-      #texte .pop-titre {
-        font-size: 1.375rem;
-        font-weight: 640;
-        letter-spacing: -0.02em;
-        margin-bottom: 14px;
       }
       .tx-section {
         font-size: 0.625rem;
@@ -3061,7 +3232,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font-size: 0.9375rem;
         line-height: 1.2;
         cursor: pointer;
@@ -3083,7 +3254,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font: inherit;
         font-size: 0.75rem;
         cursor: pointer;
@@ -3095,7 +3266,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         font: inherit;
         font-size: 0.75rem;
         cursor: pointer;
@@ -3122,7 +3293,7 @@
          `rowdrag.ts` — elles sont ici, jamais en ligne (leçon n°83 : un style en
          ligne neutralise silencieusement la feuille). ————— */
       #reperes {
-        width: 300px;
+        width: 280px;
         max-height: 70vh;
         overflow: auto;
         position: fixed;
@@ -3155,7 +3326,7 @@
         align-items: center;
         gap: 6px;
         padding: 4px 6px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         background: var(--surface);
         cursor: pointer;
         user-select: none;
@@ -3181,7 +3352,7 @@
         background: var(--charbon);
         color: var(--texte);
         border: 1px solid var(--accent);
-        border-radius: 5px;
+        border-radius: var(--rayon-petit);
         padding: 1px 5px;
         font-size: 0.75rem;
         min-width: 0;
@@ -3200,9 +3371,9 @@
         background: transparent;
         color: var(--texte-doux);
         border: 1px solid transparent;
-        border-radius: 5px;
-        width: 20px;
-        height: 20px;
+        border-radius: var(--rayon-petit);
+        width: 22px;
+        height: 22px;
         padding: 0;
         font-size: 0.6875rem;
         line-height: 1;
@@ -3222,7 +3393,7 @@
         gap: 4px;
         padding: 3px 6px;
         margin-top: 4px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         background: var(--surface-basse);
         font-weight: 600;
       }
@@ -3249,9 +3420,12 @@
         opacity: 0.9;
         box-shadow: 0 6px 18px var(--ombre-50);
       }
+      /* CONSOLIDATION : le troisième espace de dépôt de l'app disait 1 px là
+         où les deux autres disent 2 px. Même geste, même signe. */
       #reperes .drop-gap {
-        border: 1px dashed var(--accent);
-        border-radius: 6px;
+        border: 2px dashed var(--accent);
+        border-radius: var(--rayon-petit);
+        box-sizing: border-box;
         margin: 2px 0;
       }
       /* ————— Galerie (vague 7, tranche 4) : le TROISIÈME panneau plein —
@@ -3265,8 +3439,12 @@
         transform: translate(-50%, -50%);
         width: min(880px, calc(100vw - 32px));
         max-height: calc(100vh - 96px);
+        /* CONSOLIDATION : le fond OPAQUE reste (une planche-contact se lit sur
+           un fond neutre, pas à travers l'œuvre), mais le `backdrop-filter` s'en
+           va : il floutait un arrière-plan que l'opacité cachait déjà. Un flou
+           d'arrière-plan plein écran est le coût GPU le plus cher de la feuille,
+           et celui-là ne rendait rien du tout. */
         background: var(--charbon-plein);
-        backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
         border-radius: var(--rayon);
         color: var(--texte);
@@ -3288,7 +3466,7 @@
         flex: none;
       }
       #galerie .gal-titre {
-        font-size: 0.8125rem;
+        font-size: 1.0625rem;
         font-weight: 600;
       }
       #galerie .gal-titre span {
@@ -3304,7 +3482,7 @@
         background: var(--surface);
         color: var(--texte);
         border: 1px solid var(--bord);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         padding: 4px 9px;
         font-size: 0.6875rem;
         cursor: pointer;
@@ -3317,8 +3495,8 @@
         cursor: default;
       }
       #galerie #gal-fermer {
-        width: 26px;
-        height: 26px;
+        width: 28px;
+        height: 28px;
         padding: 0;
         font-size: 0.875rem;
         line-height: 1;
@@ -3333,7 +3511,7 @@
       }
       #galerie .gal-carte {
         border: 1px solid var(--bord);
-        border-radius: 10px;
+        border-radius: var(--rayon);
         padding: 8px;
         background: var(--surface);
         display: flex;
@@ -3353,7 +3531,7 @@
       }
       #galerie .gal-vig {
         height: 108px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         background: var(--surface-creuse);
         display: flex;
         align-items: center;
@@ -3383,7 +3561,7 @@
         background: var(--charbon);
         color: var(--texte);
         border: 1px solid var(--accent);
-        border-radius: 5px;
+        border-radius: var(--rayon-petit);
         padding: 1px 5px;
         font-size: 0.75rem;
         width: 100%;
@@ -3457,7 +3635,7 @@
         padding: 0 6px;
         background: var(--charbon);
         border: 1px solid var(--bord);
-        border-radius: 10px;
+        border-radius: var(--rayon);
         box-shadow: 0 8px 26px var(--ombre-45);
         font-size: 0.6875rem;
         line-height: 1.25;
@@ -3503,7 +3681,7 @@
         overflow-y: auto;
         background: var(--panneau);
         border: 1px solid var(--bord);
-        border-radius: 10px;
+        border-radius: var(--rayon);
         padding: 6px;
         box-shadow: 0 12px 34px var(--ombre-50);
         display: none;
@@ -3519,7 +3697,7 @@
         padding: 5px 8px;
         font-size: 0.6875rem;
         color: var(--texte-doux);
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
       }
       #qm-choix button:hover {
         background: var(--surface);
@@ -3538,7 +3716,7 @@
         background: var(--charbon);
         border: 1px solid var(--bord);
         padding: 6px 10px;
-        border-radius: 6px;
+        border-radius: var(--rayon-petit);
         pointer-events: none;
         white-space: pre;
         display: none;
@@ -3643,7 +3821,7 @@
         display: none;
         z-index: 60;
         padding: 5px 10px;
-        border-radius: 8px;
+        border-radius: var(--rayon-petit);
         background: var(--charbon);
         backdrop-filter: var(--flou);
         border: 1px solid var(--bord);
@@ -3820,6 +3998,12 @@
         <button id="btn-gomme" title="Gomme (E)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="m5.5 12.6 5.6-5.6a1.4 1.4 0 0 1 2 0l2.3 2.3a1.4 1.4 0 0 1 0 2l-4.2 4.2H8z"/><path d="M4.5 15.5h11" stroke-linecap="round"/></svg>
         </button>
+        <!-- CONSOLIDATION : le filet qui remplace le double pas. À gauche il
+             sépare ce qui pose dans le monde de ce qui agit sur l'encre ; ici
+             il sépare les OUTILS DE TRAIT (brosse, doigt, gomme) des PANNEAUX
+             (calques, couleur) — exactement le groupement que le `gap: 28px`
+             portait, dit en 1 px au lieu de 14. -->
+        <span class="sep"></span>
         <button id="btn-calques" title="Calques (L)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="6.5" y="3.5" width="10" height="10" rx="2"/><path d="M13.5 16.5h-8a2 2 0 0 1-2-2v-8"/></svg>
         </button>
