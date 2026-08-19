@@ -411,13 +411,17 @@ sans le « c'est bon » ressenti de Reda.**
 ## ⏭️ CAMPAGNE 20H « FINALISER » (2026-08-19, GO de Reda — loop + ultracode)
 
 **Objectif** : à H+20 il ne reste QUE le gate manuel de Reda entre l'app et le
-merge. Plan : Rampe (atterrir arete-v2) → petites lames (clamp zoom 10^11 ·
-lame droite ⌥ · ⌘Z referme · verrou=protection TOTALE) → zoom phase 1
-(ré-ancrage → 10^15, workflow 5-gardes, selon docs/zoom-profond.md) → découpe
-T4→T6 → **T7 gomme destructive** → paris non mesurés + tous bancs rejoués →
-dossier de gate GLOBAL. HORS RUN, dit d'avance : phase 2 hiérarchie (conception
-livrée, code après), glyphes pleins, réjection de paume, __encre.entree()
-(exigent la Wacom).
+merge. Plan RÉVISÉ (décision Reda : « on a 20 h pour TOUT faire ») :
+H0-2 Rampe (atterrir arete-v2 + clamp zoom 10^11 + lame droite ⌥ + ⌘Z referme
++ verrou complet + QuickShape 1 000 ms) → H2-5 **zoom phase 1** (ré-ancrage →
+10^15, workflow 5-gardes) → H5-11 **zoom PHASE 2 + 2b DANS LE RUN** (hiérarchie
+SANS PLAFOND : exposant entier composé, drawZoom composé = dessiner à profondeur
+arbitraire, .encre rétro-compatible, banc > 10^308 avec téléportation) → H11-16
+découpe T4→T6 puis **T7 gomme destructive** → H16-19 paris + tous bancs machine
+au repos → H19-20 dossier de gate GLOBAL. Règle de sortie : un bloc qui déborde
+déborde en HEURES, jamais en qualité (gardes bloquantes maintenues) ; chaque
+préfixe de tranches laisse l'app SAINE. HORS RUN (exigent la Wacom ou trop
+gros) : glyphes pleins, réjection de paume, __encre.entree().
 
 **RÉVISÉ DEUX FOIS — décisions finales de Reda** (cddc4cc puis contre-ordre) :
 **VERROU COMPLET** — un trait verrouillé résiste AUSSI à la gomme (code :
