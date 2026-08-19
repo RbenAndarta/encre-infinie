@@ -1871,3 +1871,16 @@ dans du bruit.
 ⚠️ Non élucidé, à mesurer au moment du chantier : la dépendance AUX CALQUES que
 Reda décrit (le calque voisin « qui n'est pas censé parasiter ») — le composite
 par FBO a peut-être SA propre perte de précision, distincte de celle des meshes.
+
+### ARBITRAGE RENDU PAR REDA (2026-08-19) — constat n°22 : « clamp maintenant, ré-ancrage ensuite »
+
+L'option C. Séquencement acté :
+1. **Le CLAMP entre dans la file de la loop**, juste après la tranche « arête du
+   lasso » en cours : le zoom bute proprement à ~10^11 (marge sous l'enveloppe
+   mesurée de 10^11,3), un banc verrouille « plus un pixel de parasite à la
+   butée » et « la butée est ANNONCÉE » (règle UX : jamais d'état sans
+   indicateur). ⚠️ Le clamp porte sur le RATIO effectif, pas le zoom absolu —
+   un document dessiné à 10^12 doit pouvoir se zoomer à 10^23.
+2. **Le RÉ-ANCRAGE à la volée** (bascule de référentiel par trait, version EP)
+   devient un chantier nommé, placé APRÈS T7 — conception d'abord, avec le
+   non-élucidé du composite FBO multi-calques dedans.
