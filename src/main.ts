@@ -3444,6 +3444,123 @@ const debug = new DebugOverlay()
 const surface = app.canvas
 
 /**
+ * ═══ LA BUTÉE DE ZOOM (CONSTAT N°22, arbitrage « clamp maintenant ») ═══
+ *
+ * Ce qui butait jusqu'ici était le zoom ABSOLU (`MAX_ZOOM = 1e15`), et c'est la
+ * mauvaise grandeur : ce qui casse le rendu n'est pas le zoom, c'est le RATIO
+ * `camera.zoom / stroke.drawZoom` — la distance entre l'échelle où l'encre a
+ * été cuite et celle où on la regarde (`docs/zoom-profond.md` §1.3, et l'oracle
+ * `banc:zoom-profond` qui le mesure). Un document dessiné à 10^12 doit pouvoir
+ * se zoomer à 10^23 : son encre y est vue au ratio 10^11, exactement comme
+ * l'encre d'un document ordinaire à 10^11.
+ *
+ * ⚠️ **CE QUE CETTE LAME NE FAIT PAS, ET IL FAUT LE LIRE AVANT LE RESTE.**
+ * La phrase ci-dessus décrit la SÉMANTIQUE, pas ce que le moteur sait rendre
+ * aujourd'hui. `MAX_ZOOM = 1e15` reste une borne ABSOLUE, et elle domine le
+ * plafond de ratio dès que l'encre est plus profonde que ×10^4. La composition
+ * réelle — celle que `banc:clamp-zoom` assert, après m'avoir pris en flagrant
+ * délit d'avoir écrit l'autre (leçon n°116) — est
+ *
+ *     butée = min(RATIO_MAX × maxDrawZoom, MAX_ZOOM)
+ *
+ * Concrètement : sur un document ordinaire (encre autour de ×1) la butée passe
+ * de 10^15 à **10^11**, et c'est tout l'objet de cette lame. Sur un document
+ * déjà profond, c'est `MAX_ZOOM` qui borne, exactement comme avant — le 10^23
+ * n'est pas atteignable.
+ *
+ * Ce n'est pas une limitation qu'on ajoute, c'est celle qui existait ; ce que la
+ * lame change, c'est la GRANDEUR sur laquelle la butée est écrite. Le jour où la
+ * phase 2 fera de `MAX_ZOOM` la bande stable d'un étage au lieu d'un plafond de
+ * profondeur (`docs/zoom-profond.md` §6.0), la sémantique de ratio jouera d'elle
+ * -même, sans qu'une ligne d'ici ne bouge.
+ *
+ * ═══ POURQUOI 10^11, ET PAS 10^7 NI 10^15 ═══
+ *
+ * L'oracle mesure TROIS enveloppes, et elles ne disent pas la même chose :
+ *
+ * | enveloppe | mesurée | ce qui se passe au-delà |
+ * |---|---|---|
+ * | `E_pan1` (la main commande) | 10^4 | le pan avance par sauts |
+ * | `E_bord` (l'encre est à sa place) | 10^5 à 10^7 selon le régime | l'encre est déplacée en bloc |
+ * | `E_structure` (l'image tient) | 10^7 à 10^8 par régime, **10^11,3 au cœur d'un pâté** | fragments, bandes, disparition |
+ *
+ * Buter sur `E_bord` (10^5) amputerait l'usage que Reda a VALIDÉ au ressenti
+ * jusqu'à 10^12 : la fidélité de bord sous 10^11 est le travail de la phase 1
+ * du zoom profond, pas celui d'un clamp. Buter sur `E_pan1` serait pire encore.
+ * **10^11 tue les parasites GROSSIERS** — ceux que Reda voit, fragments et
+ * disparition, dont le mur est mesuré à 10^11,3 — et ne touche à rien de ce
+ * qui a été validé.
+ *
+ * C'est donc une butée de PROPRETÉ, pas de fidélité, et c'est dit tel quel.
+ */
+const RATIO_MAX = 1e11
+
+/**
+ * LE `drawZoom` LE PLUS GRAND DU DOCUMENT — la seule grandeur dont la butée a
+ * besoin, et elle coûte une comparaison par trait créé.
+ *
+ * ⚠️ LE MAXIMUM, ET PAS LE MINIMUM. `plafond = RATIO_MAX × maxDrawZoom` autorise
+ * donc le zoom tant qu'il existe DE L'ENCRE que ce zoom-là rend proprement.
+ * Prendre le minimum bornerait le document par son encre la plus ancienne, et
+ * un dessin commencé à ×1 interdirait pour toujours de plonger dans ce qu'on
+ * vient de tracer à 10^12 — ce qui est l'usage même que cette butée doit
+ * préserver.
+ *
+ * La contrepartie, et elle est ASSUMÉE : dans un document qui contient de
+ * l'encre profonde ET de l'encre de ×1, la butée ouverte par la première laisse
+ * regarder la seconde à un ratio où elle est en miettes. La butée promet « il reste quelque chose de propre à regarder », pas
+ * « tout est propre » — c'est une borne de document, pas une garantie par
+ * région. La garantie par région est la phase 1.
+ *
+ * Déclaré ICI, au-dessus de `addStroke` et des chemins de chargement (leçon
+ * n°11 : le bloc de démarrage s'exécute à l'évaluation du module).
+ */
+let maxDrawZoomDoc = 1
+/** L'annonce ne se répète pas tant qu'on reste collé au plafond : un toast par
+ * frame serait un indicateur qui hurle, c'est-à-dire un indicateur qu'on
+ * n'écoute plus. Il se ré-arme quand la vue redescend franchement (facteur 2). */
+let buteeAnnoncee = false
+
+/** L'échelle, écrite comme un humain la lit : « 1 000 » sous 10^4, « 10^12 »
+ * au-delà. Le HUD a son propre `formatZoom` (`debug.ts`) et il n'est pas
+ * importable ici sans faire dépendre le moteur de l'overlay de debug ; celui-ci
+ * ne sert qu'au toast, une fois par arrivée au mur. */
+function formatterEchelle(z: number): string {
+  if (!Number.isFinite(z)) return '∞'
+  return z < 1e4 ? Math.round(z).toLocaleString('fr-FR') : `10^${Math.round(Math.log10(z))}`
+}
+
+/** Recale le plafond de la caméra sur le document. Appelé à chaque trait créé
+ * (O(1)) et à chaque chargement/remplacement (O(n), hors chemin chaud). */
+function majPlafondZoom(): void {
+  camera.plafondZoom = RATIO_MAX * maxDrawZoomDoc
+}
+
+/** Recalcule `maxDrawZoomDoc` DEPUIS LE DOCUMENT — un chargement, un import,
+ * une bascule de Galerie. Les traits effacés comptent : ils reviennent d'un
+ * ⌘Z, et une butée qui bougerait sous l'undo serait une butée qui ment. */
+function recalculerPlafondZoom(): void {
+  let m = 1
+  for (const s of strokes) if (s.drawZoom > m) m = s.drawZoom
+  maxDrawZoomDoc = m
+  majPlafondZoom()
+}
+
+/**
+ * ⚠️ POSÉ TOUT DE SUITE, et c'est une correction que le banc a exigée.
+ *
+ * La caméra naît avec `plafondZoom = Infinity` (sa valeur d'usine, celle qui
+ * rend le comportement d'avant cette lame). Le plafond n'était ensuite écrit
+ * que par `appliquerBase` — donc JAMAIS en mode semis `?seed=`, qui prend
+ * l'autre branche du démarrage — et par `addStroke`, dont le garde
+ * `drawZoom > maxDrawZoomDoc` est faux pour tout document tracé à ×1. Résultat
+ * mesuré : plafond `Infinity` pour toute la session, et un toast « ×∞ ».
+ *
+ * Un état par défaut n'est pas un état posé : il faut l'ÉCRIRE.
+ */
+majPlafondZoom()
+
+/**
  * LE BANDEAU D'ÉTAT DE L'ENREGISTREMENT — DEUX NIVEAUX (vague 11, constat ID-02
  * de la revue Codex ; second niveau ajouté après la garde adverse des paris).
  *
@@ -12499,6 +12616,13 @@ function addStroke(
    * ordre re-dérivé de ses nouveaux ids. Partout ailleurs : compteur. */
   orderOverride?: number,
 ): StrokeRec {
+  // LA BUTÉE SUIT L'ENCRE, en une comparaison : un trait posé plus profond
+  // ouvre le zoom d'autant (cf. `maxDrawZoomDoc`). C'est le seul endroit où le
+  // document grandit en profondeur, donc le seul qui ait à le dire.
+  if (drawZoom > maxDrawZoomDoc) {
+    maxDrawZoomDoc = drawZoom
+    majPlafondZoom()
+  }
   let minX = 0
   let minY = 0
   let maxX = 0
@@ -13467,6 +13591,10 @@ function appliquerBase(
   camera.dirty = true
   stack.touchAll()
   if (saved.length > 0) console.log(`[encre] canvas restauré : ${saved.length} traits`)
+  // LA BUTÉE SE RECALCULE SUR LE DOCUMENT QUI ARRIVE. Sans ceci, un document
+  // dessiné en profondeur se rouvrirait avec le plafond du PRÉCÉDENT — et
+  // l'utilisateur ne pourrait plus zoomer dans sa propre encre.
+  recalculerPlafondZoom()
 }
 
 // --- panneau calques (DOM, hors chemin chaud) ---
@@ -14259,6 +14387,25 @@ app.ticker.add(() => {
   if (rejeu !== null && rejeu.actif()) {
     rejeu.pas()
     return
+  }
+  /**
+   * L'ANNONCE DE LA BUTÉE (règle UX de Reda : jamais d'état sans indicateur).
+   *
+   * Un zoom qui cesse d'obéir SANS RIEN DIRE est indiscernable d'un zoom cassé
+   * — c'est la leçon n°64, celle qui a coûté deux sessions au cutter. On le dit
+   * donc, UNE fois par arrivée au mur : le latch ne se ré-arme qu'après être
+   * redescendu d'un facteur 2, sinon chaque cran de molette contre la butée
+   * relancerait le toast et l'indicateur deviendrait du bruit.
+   *
+   * Coût hors butée : une lecture de booléen par frame.
+   */
+  if (camera.buteeZoom) {
+    if (!buteeAnnoncee) {
+      buteeAnnoncee = true
+      toast(`Zoom maximal atteint pour ce dessin (×${formatterEchelle(camera.buteeEffective)})`)
+    }
+  } else if (buteeAnnoncee && camera.tzoom < camera.buteeEffective / 2) {
+    buteeAnnoncee = false
   }
   // `camera.update` porte aussi l'inertie du pan (4.11). `erasing`/`xforming`
   // sont absents de cette liste SANS ouvrir de trou : la glisse est morte avant

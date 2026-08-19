@@ -42,6 +42,14 @@ export interface ViewQuad {
 
 const SMOOTH_TAU_MS = 90
 const MIN_ZOOM = 1e-9
+/**
+ * BORNE ABSOLUE du zoom — la limite de l'arithmétique, pas celle du rendu.
+ *
+ * Elle reste ce qu'elle était : au-delà de 1e15 la chaîne f64 elle-même perd
+ * son sens (l'erreur d'origine flottante ramenée à l'écran, `1e12 × 2⁻⁵³`,
+ * cesse d'être négligeable). Ce n'est PAS la butée que l'utilisateur rencontre
+ * — celle-là est `plafondZoom`, et elle se calcule sur le DOCUMENT.
+ */
 const MAX_ZOOM = 1e15
 const REBASE_THRESHOLD = 1e12
 
@@ -203,6 +211,37 @@ export class Camera {
     this.dirty = true
   }
 
+  /**
+   * PLAFOND DE ZOOM DU DOCUMENT — la butée que l'utilisateur rencontre.
+   *
+   * Il n'appartient PAS à la caméra : c'est `main.ts` qui l'écrit, parce qu'il
+   * se dérive de l'encre (cf. `RATIO_MAX` là-bas). La caméra ne fait que
+   * l'appliquer, et `Infinity` — la valeur d'usine — rend le comportement
+   * EXACTEMENT celui d'avant cette lame : un document sans encre ne bute que
+   * sur `MAX_ZOOM`.
+   */
+  plafondZoom = Infinity
+
+  /** La butée EFFECTIVE — celle que le zoom rencontre vraiment : le plafond de
+   * RATIO du document, borné par `MAX_ZOOM` (la borne absolue du socle 1, qui
+   * DOMINE dès que l'encre dépasse ×10^4). C'est ELLE que l'annonce doit
+   * afficher et que le latch doit comparer : formater `plafondZoom` seul a fait
+   * dire « ×10^17 » à un toast pendant que le zoom butait à 10^15 (garde des
+   * lames, 2026-08-19). */
+  get buteeEffective(): number {
+    return Math.min(this.plafondZoom, MAX_ZOOM)
+  }
+  /**
+   * LA BUTÉE EST-ELLE ATTEINTE ? Vrai tant que la cible de zoom est écrêtée par
+   * `plafondZoom`. Lu par `main.ts` pour l'ANNONCER — la règle UX de Reda dit
+   * qu'un état sans indicateur n'existe pas, et un mur muet est indiscernable
+   * d'un zoom cassé (leçon n°64 : c'est ce qui a coûté deux sessions au cutter).
+   *
+   * ⚠️ C'est un ÉTAT, pas un événement : il retombe tout seul dès que la cible
+   * redescend. L'anti-répétition de l'annonce appartient à l'appelant.
+   */
+  buteeZoom = false
+
   /** Zoom ×f vers un point écran, appliqué à la cible (glisse via le lissage). */
   zoomAt(px: number, py: number, f: number): void {
     // L'ancre est le point écran ramené dans les axes du MONDE (R⁻¹) : c'est
@@ -215,8 +254,13 @@ export class Camera {
     const wx = this.tx + ax / this.tzoom
     const wy = this.ty + ay / this.tzoom
     let nz = this.tzoom * f
+    // Deux plafonds, et l'ordre compte : le plafond du DOCUMENT d'abord (c'est
+    // celui qui a un sens pour l'utilisateur et qui s'annonce), la borne
+    // ARITHMÉTIQUE ensuite (elle n'est jamais atteinte quand l'autre mord).
+    const plafond = Math.min(this.plafondZoom, MAX_ZOOM)
+    this.buteeZoom = nz > plafond
     if (nz < MIN_ZOOM) nz = MIN_ZOOM
-    else if (nz > MAX_ZOOM) nz = MAX_ZOOM
+    else if (nz > plafond) nz = plafond
     this.tzoom = nz
     this.tx = wx - ax / nz
     this.ty = wy - ay / nz
@@ -315,7 +359,11 @@ export class Camera {
     const eh = Math.abs(w * this.sinA) + Math.abs(h * this.cosA)
     // px écran / unité monde = un zoom, par définition de `screenToWorld`.
     const z = Math.min(dispoW / ew, dispoH / eh)
-    this.tzoom = z < MIN_ZOOM ? MIN_ZOOM : z > MAX_ZOOM ? MAX_ZOOM : z
+    // Le plafond du DOCUMENT s'applique ici aussi : cadrer une sélection d'un
+    // millième de pixel de large demanderait un zoom que le rendu ne sait pas
+    // tenir, et « Ajuster » y arriverait par la porte de derrière.
+    const plafondFit = Math.min(this.plafondZoom, MAX_ZOOM)
+    this.tzoom = z < MIN_ZOOM ? MIN_ZOOM : z > plafondFit ? plafondFit : z
   }
 
   /**

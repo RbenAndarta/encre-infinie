@@ -27,6 +27,7 @@
     "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs",
     "banc:plans-coupe": "node bancs/banc-plans-coupe.mjs",
     "banc:zoom-profond": "node bancs/banc-zoom-profond.mjs",
+    "banc:clamp-zoom": "node bancs/banc-clamp-zoom.mjs",
     "banc:paume": "node bancs/banc-paume.mjs",
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
     "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs"
