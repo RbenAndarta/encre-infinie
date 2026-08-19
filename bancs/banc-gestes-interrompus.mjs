@@ -105,9 +105,18 @@ const INTRUS_BIS = [250, 300]
 const OVERLAY_MS = 240
 
 /** Durée du maintien qui déclenche QuickShape, et le tremblement qui l'alimente
- * — mêmes grandeurs que `banc-quickshape.mjs`, à qui elles ont été mesurées. */
+ * — mêmes grandeurs que `banc-quickshape.mjs`, à qui elles ont été mesurées.
+ *
+ * ⚠️ `QS_MAINTIEN_MS` est passé de 550 à 1 000 ms (décision de Reda du
+ * 2026-08-19). Ce banc encodait la marge sur l'ANCIEN chiffre — 900 ms, soit
+ * 1,64× — et ses cas 18/19 sont tombés sur leur PRÉMISSE (« verrou = false ») :
+ * ils n'attendaient plus assez pour que QuickShape s'arme. La marge est
+ * conservée à l'identique sur le nouveau chiffre (leçon n°116 : une phrase à
+ * chiffre se re-mesure sur le build qui la porte, et il y avait DEUX bancs à
+ * re-mesurer, pas un). */
 const TREMBLE_MS = 15
-const MAINTIEN_MS = 900
+const QS_MAINTIEN_MS = 1000
+const MAINTIEN_MS = Math.round(QS_MAINTIEN_MS * 1.64)
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 

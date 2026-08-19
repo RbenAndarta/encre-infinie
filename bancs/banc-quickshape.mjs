@@ -85,9 +85,24 @@ const CERCLE_CX = 700
 const CERCLE_CY = 430
 const CERCLE_R = 130
 const CERCLE_N = 56
-/** Maintien : au-delà des 550 ms du déclencheur, avec de la marge pour les
- * allers-retours CDP. */
-const MAINTIEN_MS = 750
+/**
+ * LE DÉCLENCHEUR, gravé ici pour que ce banc échoue si quelqu'un le change sans
+ * le dire (leçon n°116 : une phrase à chiffre se re-mesure sur le build qui la
+ * porte). Il vaut 1 000 ms depuis la décision de Reda du 2026-08-19 (« ressenti
+ * Procreate ~1 s ») ; il valait 550 auparavant.
+ */
+const QS_MAINTIEN_MS = 1000
+/**
+ * Maintien joué par le banc : au-delà du déclencheur, avec de la marge pour les
+ * allers-retours CDP.
+ *
+ * ⚠️ Le rapport `MAINTIEN_MS / QS_MAINTIEN_MS` est ce qui compte, et il est
+ * CONSERVÉ (750/550 = 1,36 → 1 360/1 000 = 1,36) : un banc qui aurait gardé
+ * 750 ms n'aurait plus attendu assez et aurait déclaré QuickShape cassé, un
+ * banc qui aurait pris 5 s aurait ASSOUPLI ses cas sans le dire. La marge est
+ * la même, exprimée sur le nouveau chiffre.
+ */
+const MAINTIEN_MS = Math.round(QS_MAINTIEN_MS * 1.36)
 /**
  * Espacement des `pointermove` de tremblement pendant le maintien.
  *
@@ -340,18 +355,28 @@ await jouer('BANC QUICKSHAPE — présence de la pointe (n°19, D1-D4, D8)', asy
 
     /* ── 2. D1 : la pointe qui avance à 4 px/s, sans jamais s'arrêter ── */
     /**
-     * ⚠️ CE CAS ÉPINGLE UN DÉFAUT OUVERT, il ne le déclare pas corrigé.
+     * ⚠️ CE CAS A ÉTÉ RÉÉCRIT, ET IL AVAIT PRÉVU QU'IL LE SERAIT.
      *
-     * Le correctif de présence NE FERME PAS D1, et le mesurer était la moitié du
-     * travail demandé : `lastMoveT` est bien rafraîchi par ces douze
-     * `pointermove`, donc la pointe est PRÉSENTE — et `lastInputT`, lui, reste
-     * périmé parce que le déplacement depuis l'ancre n'atteint jamais 3 px. Les
-     * deux conditions sont vraies ensemble dans les 100 ms qui suivent chaque
-     * mouvement : QuickShape s'arme, exactement comme avant.
+     * Sa version précédente épinglait D1 — « la pointe quasi immobile
+     * cristallise » — et disait : « le jour où D1 sera traité, ce cas passera au
+     * rouge et devra être réécrit, c'est le but ». Ce jour est arrivé, par un
+     * chemin que personne n'avait prévu : le passage de `QS_MAINTIEN_MS` de 550
+     * à 1 000 ms (décision de Reda) **rétrécit D1 sans le fermer**, et le banc
+     * l'a dit en rougissant.
      *
-     * L'assertion porte donc sur le comportement RÉEL, nommé pour ce qu'il est.
-     * Le jour où D1 sera traité, ce cas passera au rouge et devra être réécrit —
-     * c'est le but : un défaut connu qui dérive en silence est un défaut oublié.
+     * L'ARITHMÉTIQUE, parce qu'elle explique tout. `lastInputT` est rafraîchi
+     * dès que la pointe s'écarte de `QS_IMMOBILE_PX` = 3 px de son ancre : une
+     * dérive régulière ré-arme donc le compteur tous les 3 px. Elle échappe à
+     * QuickShape tant que « 3 px » prend MOINS que `QS_MAINTIEN_MS` :
+     *
+     *     vitesse critique = 3 px / QS_MAINTIEN_MS
+     *     à 550 ms  →  5,45 px/s      à 1 000 ms  →  3,00 px/s
+     *
+     * Les dérives entre 3 et 5,45 px/s, qui cristallisaient, ne cristallisent
+     * plus. Les plus lentes, si. D1 n'est pas fermé — il est deux fois moins
+     * large, et c'est exactement ce que les deux cas ci-dessous mesurent, chacun
+     * d'un côté de la nouvelle frontière (leçon n°117 : deux polarités, deux
+     * cas ; un seul aurait laissé croire à une fermeture).
      */
     {
       const dep = await planter(page)
@@ -368,8 +393,43 @@ await jouer('BANC QUICKSHAPE — présence de la pointe (n°19, D1-D4, D8)', asy
         await relacher(cdp, 600 + LENT_N, 300)
         await frame(page, 3)
         j.cas(
-          '2 · SPEC — la pointe quasi immobile cristallise (pause de repositionnement)',
-          `verrou = true (${LENT_N} pas d'1 px / ${LENT_MS} ms = 4 px/s)`,
+          '2a · une dérive de 4 px/s ne cristallise PLUS (D1 rétréci par le seuil de 1 000 ms)',
+          `verrou = false (${LENT_N} pas d'1 px / ${LENT_MS} ms = 4 px/s, au-dessus des 3 px/s critiques)`,
+          { verrou: v, critique: `${(3000 / QS_MAINTIEN_MS).toFixed(2)} px/s` },
+          v === false,
+        )
+      }
+    }
+
+    /* ── 2b. D1, CE QUI EN RESTE : sous la vitesse critique, ça cristallise
+          ENCORE. Sans ce cas, le 2a laisserait croire à une fermeture. ── */
+    {
+      const dep = await planter(page)
+      const mauvais = ecart(dep, { outilModele: 'pen', traits: 1 })
+      if (mauvais !== null) {
+        j.cas('2b · sous la vitesse critique, la dérive cristallise encore', 'verrou = true', `PRÉMISSE FAUSSE — ${mauvais}`, false)
+      } else {
+        // 1 px toutes les 500 ms = 2 px/s, sous les 3 px/s critiques : l'ancre
+        // n'est jamais ré-armée avant le seuil.
+        const gene = await obstacle(page, [[600, 300], [600 + LENT_N, 300]])
+        if (gene !== null) throw new Error(`geste masqué : ${gene}`)
+        await geste(cdp, [[600, 300, 0.5]], { sansRelache: true })
+        // 0,2 px toutes les 100 ms = 2 px/s : la POINTE reste présente (les
+        // 100 ms de `QS_PRESENCE_MS`) pendant que la DÉRIVE reste sous la
+        // vitesse critique. Un pas d'un pixel toutes les 500 ms serait aussi à
+        // 2 px/s mais laisserait la pointe pour absente entre deux moves — et le
+        // cas mesurerait l'absence au lieu de la lenteur.
+        await marcherLentement(cdp, 600, 300, 40, 0.2, 100)
+        // `verrou(page)` et non `quickShapeVu().verrou` : ce sont DEUX sondes —
+        // `quickShapeVu()` rend la FORME (une chaîne ou `null`), `quickShapeVerrou()`
+        // le VERROU. Lire l'une pour l'autre rendait `undefined`, donc « pas de
+        // verrou », donc un cas vert sur une mesure qui n'existait pas.
+        const v = await verrou(page)
+        await relacher(cdp, 608, 300)
+        await frame(page, 3)
+        j.cas(
+          '2b · sous la vitesse critique, la dérive cristallise ENCORE (D1 n’est pas fermé)',
+          `verrou = true (40 pas de 0,2 px / 100 ms = 2 px/s, sous les 3 px/s critiques)`,
           { verrou: v },
           v === true,
         )

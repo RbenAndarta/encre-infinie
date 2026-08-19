@@ -11664,14 +11664,32 @@ function fillLayer(layerId: number): void {
  * comportement DESTRUCTIF (la forme cristallisée REMPLACE le tracé de la main)
  * et qu'aucun d'eux n'avait de justification écrite (constat D8).
  *
- * `QS_MAINTIEN_MS` et `QS_IMMOBILE_PX` sont des VALEURS HÉRITÉES, NON SOURCÉES :
- * ni le handbook Procreate ni `docs/recherche-procreate.md` ne donnent de
- * chiffre, et rien dans l'historique du dépôt ne dit d'où ils viennent. Elles
- * sont laissées telles quelles ici — les changer serait un autre diff, à
- * mesurer au ressenti de Reda — mais elles sont désormais NOMMÉES : le prochain
- * qui les touche saura qu'il touche à deux constantes sans source.
+ * `QS_IMMOBILE_PX` reste une VALEUR HÉRITÉE, NON SOURCÉE : ni le handbook
+ * Procreate ni `docs/recherche-procreate.md` ne donnent de chiffre, et rien
+ * dans l'historique du dépôt ne dit d'où elle vient. Elle est laissée telle
+ * quelle — la changer serait un autre diff, à mesurer au ressenti de Reda —
+ * mais elle est NOMMÉE : le prochain qui la touche saura qu'il touche à une
+ * constante sans source.
+ *
+ * `QS_MAINTIEN_MS`, elle, EN A UNE MAINTENANT — voir sa ligne.
  */
-const QS_MAINTIEN_MS = 550
+/**
+ * MAINTIEN AVANT CRISTALLISATION.
+ *
+ * **Source : décision de Reda, 2026-08-19 — « ressenti Procreate ~1 s ».**
+ *
+ * C'est la première justification que cette constante ait jamais eue. Elle
+ * valait 550 ms, héritées de nulle part (constat D8, leçon n°99 : une constante
+ * sans source est un défaut qui attend) ; 550 ms était court pour un geste
+ * DESTRUCTIF — la forme cristallisée REMPLACE le tracé de la main, et une
+ * hésitation d'une demi-seconde en fin de trait suffisait à la déclencher.
+ *
+ * Ce que le chiffre change, et rien d'autre : il faut tenir la pointe immobile
+ * DEUX FOIS plus longtemps pour que QuickShape morde. Le geste volontaire ne
+ * s'en aperçoit pas (on tient jusqu'à ce que ça change, pas un chrono fixe) ;
+ * l'hésitation involontaire, si.
+ */
+const QS_MAINTIEN_MS = 1000
 const QS_IMMOBILE_PX = 3
 /**
  * PRÉSENCE DE LA POINTE (constat n°19 + D1) — le seul chiffre de ce trio qui
@@ -14602,10 +14620,12 @@ app.ticker.add(() => {
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
   // pointillés montrent le résultat au repos).
   if (!lassoActive) drawSelectionLasso()
-  // QuickShape : la pointe est PRÉSENTE et immobile depuis > 550 ms → forme
+  // QuickShape : la pointe est PRÉSENTE et immobile depuis > QS_MAINTIEN_MS
+  // (1 000 ms, sourcé — décision Reda 2026-08-19) → forme
   // parfaite. Les deux moitiés de la condition sont dans `quickShapeArme` —
   // « immobile » sans « présente » cristallisait le trait d'un stylet sorti du
-  // cadre (constat n°19) et celui d'une main qui avance à moins de 5,5 px/s
+  // cadre (constat n°19) et celui d'une main qui avance à moins de 3,0 px/s
+  // (= QS_IMMOBILE_PX / QS_MAINTIEN_MS — la vitesse critique suit le seuil)
   // (D1, même horloge périmée par l'autre bout).
   if (drawing && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
