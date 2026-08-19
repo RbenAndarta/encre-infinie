@@ -34,7 +34,8 @@
     "banc:lame-droite": "node bancs/banc-lame-droite.mjs",
     "banc:paume": "node bancs/banc-paume.mjs",
     "banc:paume-variantes": "node bancs/banc-paume-variantes.mjs",
-    "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs"
+    "banc:ecriture-refusee": "node bancs/banc-ecriture-refusee.mjs",
+    "banc:visee": "node bancs/banc-visee.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

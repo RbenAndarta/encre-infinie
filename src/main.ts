@@ -5059,23 +5059,67 @@ function porteeGomme(): number[] | null {
   return ids.length > 1 ? ids : null
 }
 
+/**
+ * AI-JE TOUCHÉ CE TRAIT ? — LA vérité de visée, partagée par les trois gestes.
+ *
+ * Trois appelants et pas un de plus : le viseur du clic/des Ciseaux/d'Automatic
+ * (`pileSousPointe`) et les DEUX branches de la gomme au trait (`eraseAt`, calque
+ * actif et tous calques). C'est délibéré — quatre lectures de « qui est dessus »
+ * ont dû être réalignées en une nuit (`116c19e`) parce qu'elles répondaient
+ * différemment à la même question. **Ne pas en écrire une cinquième** : ce qui
+ * doit changer change ICI, et les trois gestes bougent ensemble.
+ *
+ * ═══ LE RAYON EST CELUI DU TRAIT, PLUS CELUI DU GESTE ═══
+ *
+ * `rWorld` est la tolérance du POINTEUR (le doigt n'est pas un pixel) ; le rayon
+ * du TRAIT s'y ajoute, parce que la question est « ai-je touché son ENCRE », pas
+ * « ai-je touché sa ligne centrale » (celle-là, c'est `projeterSurTrait`).
+ *
+ * ⚠️ ET CE RAYON N'EST PAS LE MÊME DANS LES DEUX RÉGIMES DE POINTS (T6).
+ *
+ * - **normal** : le 3ᵉ canal est une PRESSION, le rayon n'est pas dans les
+ *   points. On prend `size / 2`, la demi-épaisseur NOMINALE — c'est le MAXIMUM
+ *   que la brosse atteindra, donc une visée généreuse sur un trait effilé. C'est
+ *   le comportement d'avant cette tranche, et il ne change pas d'un bit ;
+ * - **baké** (`bakedRadius`) : le 3ᵉ canal EST le rayon, point par point, et
+ *   c'est le seul qui dise la vérité. Un morceau de découpe transverse est un
+ *   DEMI-ruban : ses points portent ~la moitié du rayon, mais son `brush.size`
+ *   reste celui du PARENT (`bakedBrush` est un spread, il ne touche pas `size`).
+ *   Viser sur le nominal y était donc **×2 trop indulgent** : on désignait le
+ *   morceau en cliquant à côté de lui, dans le papier. Le rayon est INTERPOLÉ le
+ *   long du segment, comme il l'est partout ailleurs sur un tracé baké (leçon
+ *   n°59 : c'est l'interpolation du rayon qui fait que couper ne déforme pas).
+ *
+ * Le coût : une soustraction et une multiplication par segment, sur le SEUL
+ * régime baké. Le régime normal garde son `r2` constant, hissé hors de la
+ * boucle — `eraseAt` passe ici depuis `pointermove`, ce n'est pas un chemin où
+ * l'on paie pour rien.
+ */
 function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): boolean {
   const lx = (wx - s.originX) * s.drawZoom
   const ly = (wy - s.originY) * s.drawZoom
-  const r = rWorld * s.drawZoom + s.brush.size * 0.5
-  const r2 = r * r
   const pts = s.points
   const n = pts.length / 3
+  const bake = s.brush.bakedRadius === true
+  // La tolérance du GESTE seule ; le rayon du TRAIT s'y ajoute ci-dessous, et
+  // c'est lui qui diffère entre les deux régimes.
+  const rq = rWorld * s.drawZoom
+  // Le rayon du régime NORMAL, hissé : constant tout le long du trait, il ne
+  // doit rien coûter dans la boucle.
+  const r = rq + s.brush.size * 0.5
   let ax = pts[0]!
   let ay = pts[1]!
+  let ar = pts[2]!
   if (n === 1) {
     const dx = ax - lx
     const dy = ay - ly
-    return dx * dx + dy * dy < r2
+    const r1 = bake ? rq + ar : r
+    return dx * dx + dy * dy < r1 * r1
   }
   for (let i = 1; i < n; i++) {
     const bx = pts[i * 3]!
     const by = pts[i * 3 + 1]!
+    const br = pts[i * 3 + 2]!
     const vx = bx - ax
     const vy = by - ay
     const len2 = vx * vx + vy * vy
@@ -5084,9 +5128,13 @@ function strokeHitAt(s: StrokeRec, wx: number, wy: number, rWorld: number): bool
     else if (t > 1) t = 1
     const dx = lx - (ax + vx * t)
     const dy = ly - (ay + vy * t)
-    if (dx * dx + dy * dy < r2) return true
+    // Le rayon AU POINT LE PLUS PROCHE, pas au sommet : sur un morceau en fuseau
+    // les deux diffèrent, et c'est le point le plus proche qu'on vise.
+    const rs = bake ? rq + (ar + (br - ar) * t) : r
+    if (dx * dx + dy * dy < rs * rs) return true
     ax = bx
     ay = by
+    ar = br
   }
   return false
 }
