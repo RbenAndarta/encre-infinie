@@ -59,10 +59,36 @@ export type SectionTransverse = number[]
 export const segTs: number[] = []
 
 /**
+ * QUELLE ARÊTE a fait chaque croisement de `segTs` — l'indice `j` de son PREMIER
+ * sommet, c'est-à-dire le segment `poly[j] → poly[(j + 1) % m]`. Tampon parallèle
+ * à `segTs`, écrit par la même boucle et déplacé par la même insertion : les deux
+ * ne peuvent pas se désynchroniser sans que ce soit visible sur trois lignes.
+ *
+ * ⚠️ **NON EXPORTÉ, ET C'EST LE POINT.** `main.ts` porte une JUMELLE de
+ * `segPolyCrossings` (`clipBakedByLine`, même tampon `segTs`, même epsilon) qui
+ * n'écrit PAS celui-ci — un `segJs` visible d'ailleurs serait donc un tampon que
+ * la moitié de ses écrivains laisse périmé (leçon n°94). Le rendre privé au
+ * fichier rend ce faux impossible : l'unique lecteur est `sectionSegmentAu`,
+ * trois lignes après l'appel qui l'a rempli.
+ *
+ * ⚠️ RÉSERVE, ÉCRITE PARCE QU'ELLE N'EST PAS COUVERTE : la SYNCHRONISATION des
+ * deux tampons dans l'insertion triée (le `segJs[k] = segJs[k−1]` qui accompagne
+ * le `segTs[k] = segTs[k−1]`) n'est attrapée par AUCUN cas de banc. Le sabotage a
+ * été joué — retirer cette ligne — et `banc:plans-coupe` reste vert. Raison
+ * structurelle : pour l'exercer il faut qu'une même section soit croisée par deux
+ * arêtes NON PARALLÈLES arrivant dans le désordre des `t`, et que ces deux-là
+ * bornent l'intervalle qui DISPARAÎT ; trois géométries construites exprès (bande
+ * étroite, coin à pentes opposées, sommets inversés) n'y sont pas parvenues. La
+ * ligne se relit donc à l'œil, et c'est tout ce qu'on a.
+ */
+const segJs: number[] = []
+
+/**
  * Paramètres `t ∈ (0,1)` le long du segment AB où il croise un bord du
  * polygone, TRIÉS, écrits dans `segTs` ; renvoie leur nombre. Bord semi-ouvert
  * côté polygone (`u ∈ [0,1)`) pour ne pas compter deux fois un croisement
- * tombant sur un sommet partagé.
+ * tombant sur un sommet partagé. L'ARÊTE de chaque croisement part en parallèle
+ * dans `segJs` — c'est elle qui devient le PLAN DE COUPE (`planFrontiere`).
  *
  * ⚠️ **UNE SEULE DÉFINITION DANS LE DÉPÔT.** Comme `pointInPoly` ci-dessous,
  * et pour la même raison : la coupe longitudinale et la coupe transverse
@@ -103,9 +129,11 @@ export function segPolyCrossings(
       let k = n++
       while (k > 0 && segTs[k - 1]! > t) {
         segTs[k] = segTs[k - 1]!
+        segJs[k] = segJs[k - 1]!
         k--
       }
       segTs[k] = t
+      segJs[k] = j
     }
   }
   return n
@@ -362,8 +390,10 @@ export interface RubanTransverse {
   capEnd: boolean
   /**
    * LE PLAN DE COUPE, qui voyage avec le ruban (`BrushOptions.cutStartDir`) —
-   * la TANGENTE DU PARENT au point de frontière, dans le sens du tracé, en px de
-   * dessin et dans le repère de `baked` (donc celui de `points`).
+   * la NORMALE DE L'ARÊTE DU LASSO qui a fait cette frontière, orientée dans le
+   * sens du tracé, en px de dessin et dans le repère de `baked` (donc celui de
+   * `points`). À défaut d'arête utilisable, la TANGENTE DU PARENT : c'est
+   * `planFrontiere` qui choisit, et c'est là qu'est écrit le pourquoi.
    *
    * Elle n'est renseignée que là où le bout est une VRAIE coupure : un ruban qui
    * s'arrête sur un bout à embout ROND du trait n'a aucun plan à porter, et le
@@ -372,31 +402,31 @@ export interface RubanTransverse {
    * (`planTrait0`/`planTraitN`, lus sur sa brosse) — jamais une devinette
    * refaite sur sa géométrie, cf. `tangenteBout`.
    *
-   * ⚠️ L'INVARIANT « LES DEUX CÔTÉS D'UNE MÊME COUPURE SONT TRANCHÉS PAR LE MÊME
-   * PLAN » (le bloc `netCut` en fait sa raison d'être) N'EST PAS TENU ICI, et le
-   * commentaire qui vivait à cette place affirmait le contraire. Il disait : les
-   * deux rubans « naissent au même point de frontière, sur le MÊME segment ».
-   * C'est faux, et faux par CONSTRUCTION : sur une coupe OBLIQUE, le morceau
-   * pris APPARAÎT et le reste DISPARAÎT à des abscisses DIFFÉRENTES — c'est la
-   * définition d'une coupe oblique. Mesuré sur une bande à 40°, trait de rayon
-   * 20 : le reste finit à x = 216,8 et le pris commence à x = 183,2, donc deux
-   * indices `i` distincts, donc deux évaluations distinctes. Le test d'identité
-   * `gauche.dirEnd === pris.dirStart` rend **faux 14 fois sur 14** sur les
-   * géométries obliques.
+   * ⚠️ L'INVARIANT « LES DEUX CÔTÉS D'UNE MÊME COUPURE SONT TRANCHÉS PAR LA MÊME
+   * DROITE » (le bloc `netCut` en fait sa raison d'être) est tenu par
+   * l'APPARIEMENT explicite des deux côtés, et par rien d'autre. TROIS
+   * constructions ont été écrites ici avant, et les trois ont été mesurées
+   * fausses par une revue — c'est la seule raison pour laquelle ce paragraphe
+   * cite une grandeur de banc :
    *
-   * CE QUI EST VRAI, et c'est plus étroit : les deux côtés reçoivent le même
-   * plan quand les deux événements tombent au MÊME point — c'est-à-dire la coupe
-   * PERPENDICULAIRE, précisément le cas où la tangente du parent donnait déjà la
-   * même valeur des deux côtés. Ailleurs, ils reçoivent la tangente de DEUX
-   * segments voisins du parent.
+   *  1. « les deux rubans naissent au même point, sur le MÊME segment » — faux :
+   *     sur une coupe OBLIQUE, le pris APPARAÎT et le reste DISPARAÎT à des
+   *     abscisses différentes, c'est la définition d'une coupe oblique ;
+   *  2. la même chose MÉMOÏSÉE par point — sans garantie, pour la même raison ;
+   *  3. « les deux frontières sont faites par la MÊME ARÊTE, donc l'identité
+   *     d'arête suffit » — faux dès qu'UN côté ne trouve AUCUNE arête : sa
+   *     bissection retombe sur son repli (T1 pose la section à la normale
+   *     CENTRÉE, la bissection à celle DU SEGMENT), l'autre côté monte à l'arête,
+   *     et l'écart mesuré était de **28,3°** sur un arc à peine courbe, contre
+   *     **0,95°** avec la tangente des deux côtés. Un trou d'un seul côté suffit.
    *
-   * POURQUOI C'EST INOFFENSIF AUJOURD'HUI, ET CE QUI LE RENDRAIT NOCIF : deux
-   * segments voisins d'un tracé lissé sont quasi colinéaires, donc les deux
-   * plans diffèrent d'un cheveu et la couture reste invisible. La marge tient à
-   * la CONTINUITÉ de la grandeur qu'on y met. Y mettre une grandeur qui SAUTE
-   * d'un point à l'autre — la normale d'une arête de lasso, par exemple — casse
-   * l'invariant pour de bon : écart mesuré jusqu'à 80° avec un coude de lasso
-   * dans la largeur du trait. Toute reprise de ce plan doit d'abord régler ça.
+   * CE QUI LE TIENT AUJOURD'HUI : `apparier` (dans `rubansDepuisSections`) relie
+   * les deux frontières d'une coupure et donne le plan trouvé au côté qui n'a
+   * rien trouvé. LA GRANDEUR QUE LE BANC VERROUILLE est l'écart entre les deux
+   * plans d'une même coupure, mesuré en SINUS : `banc:plans-coupe` cas 16, sur
+   * deux géométries dont celle de la revue. Seule l'ORIENTATION du vecteur reste
+   * locale à chaque côté, et c'est sain : chaque morceau garde la matière de SON
+   * côté de la même droite.
    */
   dirStart?: [number, number]
   dirEnd?: [number, number]
@@ -407,6 +437,15 @@ export interface RubanTransverse {
  * normale DU SEGMENT (fixe le long de lui). C'est l'instrument de la bissection
  * de frontière : entre deux points de grille, où exactement l'intervalle
  * apparaît-il ?
+ *
+ * `ivJ` reçoit, POUR CHAQUE BORNE de `iv` et dans le même ordre, l'ARÊTE du
+ * polygone qui l'a produite — ou `−1` quand la borne est un BOUT DE SECTION
+ * (`u = ±1`), c'est-à-dire le bord du trait et non le lasso. C'est de là que
+ * `planFrontiere` tire le plan de coupe : l'arête est une identité, pas une
+ * proximité. ⚠️ Cette identité ne suffit PAS à accorder les deux côtés d'une
+ * même coupure — un côté peut n'élire AUCUNE arête (mesuré : 28,3° d'écart,
+ * cf. `RubanTransverse.dirStart`, construction n°3). C'est `apparier` qui les
+ * accorde, en donnant le plan trouvé au côté qui n'a rien trouvé.
  */
 function sectionSegmentAu(
   baked: Float32Array,
@@ -414,8 +453,10 @@ function sectionSegmentAu(
   tt: number,
   poly: number[],
   iv: number[],
+  ivJ: number[],
 ): void {
   iv.length = 0
+  ivJ.length = 0
   const ax0 = baked[(i - 1) * 3]!
   const ay0 = baked[(i - 1) * 3 + 1]!
   const ar0 = baked[(i - 1) * 3 + 2]!
@@ -440,38 +481,76 @@ function sectionSegmentAu(
   const sby = cy + ny * r
   const nc = segPolyCrossings(sax, say, sbx, sby, poly)
   let t0 = 0
+  // `j0` suit `t0` comme `segJs` suit `segTs` : la borne BASSE du sous-intervalle
+  // courant vient du croisement précédent (`k − 1`), la HAUTE du croisement `k`.
+  // Aux deux extrémités (`t = 0` et `t = 1`), la borne n'est pas une arête du
+  // lasso mais le bord du trait : `−1`.
+  let j0 = -1
   for (let k = 0; k <= nc; k++) {
     const t1 = k < nc ? segTs[k]! : 1
+    const j1 = k < nc ? segJs[k]! : -1
     if (t1 > t0) {
       const tm = (t0 + t1) / 2
-      if (pointInPoly(sax + (sbx - sax) * tm, say + (sby - say) * tm, poly)) iv.push(2 * t0 - 1, 2 * t1 - 1)
+      if (pointInPoly(sax + (sbx - sax) * tm, say + (sby - say) * tm, poly)) {
+        iv.push(2 * t0 - 1, 2 * t1 - 1)
+        ivJ.push(j0, j1)
+      }
     }
     t0 = t1
+    j0 = j1
   }
 }
 
 /** COMPLÉMENT d'un jeu d'intervalles sur [−1, 1], écrit dans `out`. Une seule
  * définition — la boucle de `rubansDepuisSections` et la bissection du DEHORS
- * en ont toutes deux besoin, et deux copies divergeraient (leçon n°94). */
-function complementIv(src: number[], out: number[]): void {
+ * en ont toutes deux besoin, et deux copies divergeraient (leçon n°94).
+ *
+ * `srcJ`/`outJ` transportent l'ARÊTE de chaque borne (cf. `sectionSegmentAu`).
+ * UNE BORNE DU COMPLÉMENT EST UNE BORNE DE LA SOURCE, la même arête au même
+ * endroit : c'est ce qui donne au ruban de DEHORS le même plan qu'au ruban de
+ * DEDANS d'en face. Les deux sont NON OPTIONNELS et se passent `null` ensemble —
+ * la boucle de `rubansDepuisSections` complémente `sections[i]`, que T1 produit
+ * sans arêtes ; l'omission y est légitime, mais elle doit être ÉCRITE (même
+ * raison que `planTrait0`/`planTraitN` : un paramètre facultatif se laisse
+ * oublier en silence). */
+function complementIv(src: number[], out: number[], srcJ: number[] | null, outJ: number[] | null): void {
   out.length = 0
+  if (outJ !== null) outJ.length = 0
   let cur = -1
+  let curJ = -1
   for (let k = 0; k + 1 < src.length; k += 2) {
-    if (src[k]! - cur > 1e-9) out.push(cur, src[k]!)
+    if (src[k]! - cur > 1e-9) {
+      out.push(cur, src[k]!)
+      if (outJ !== null) outJ.push(curJ, srcJ === null ? -1 : srcJ[k]!)
+    }
+    // `cur` ne recule pas (intervalles sources qui se chevauchent) : son arête
+    // ne bouge que quand lui bouge, sans quoi elle décrirait une autre borne.
+    // `Math.max` gardé tel quel — l'expression de la borne ne change pas d'un
+    // ulp, seule l'arête est ajoutée à côté.
+    const avant = cur
     cur = Math.max(cur, src[k + 1]!)
+    if (cur !== avant) curJ = srcJ === null ? -1 : srcJ[k + 1]!
   }
-  if (1 - cur > 1e-9) out.push(cur, 1)
+  if (1 - cur > 1e-9) {
+    out.push(cur, 1)
+    if (outJ !== null) outJ.push(curJ, -1)
+  }
 }
 
 /** Tampons de la bissection — la recherche est strictement séquentielle.
- * `ivBiss2` porte le complément quand on bissecte un ruban DEHORS. */
+ * `ivBiss2` porte le complément quand on bissecte un ruban DEHORS. Les deux
+ * `…J` portent l'arête de chaque borne, dans le même ordre. */
 const ivBiss: number[] = []
 const ivBiss2: number[] = []
+const ivBissJ: number[] = []
+const ivBiss2J: number[] = []
 
 /** Résultat de la bissection, tampon module (hors chemin chaud, mais appelé
  * par frontière : pas d'objet neuf par appel). `t` est la borne GÉNÉREUSE ;
- * `fa`/`fb` est l'intervalle lu du CÔTÉ OÙ IL EXISTE. */
-const bissRes = { t: 0, fa: 0, fb: 0 }
+ * `fa`/`fb` est l'intervalle lu du CÔTÉ OÙ IL EXISTE ; `ja`/`jb` sont les ARÊTES
+ * du lasso qui portent ces deux bornes (`−1` = bord du trait, pas le lasso),
+ * c'est-à-dire le PLAN de cette frontière, lu par `planFrontiere`. */
+const bissRes = { t: 0, fa: 0, fb: 0, ja: -1, jb: -1 }
 
 /**
  * BISSECTION DE FRONTIÈRE le long du segment (i−1 → i) : le plus petit (ou le
@@ -510,21 +589,32 @@ function bissectionFrontiere(
   // autre position, mais l'invariant tient sur ce déterminisme : le dire ici
   // évite qu'un cache ou un arrondi introduit plus bas le casse en silence.
   const evalue = (tt: number): boolean => {
-    sectionSegmentAu(baked, i, tt, poly, ivBiss)
-    const iv = inside ? ivBiss : (complementIv(ivBiss, ivBiss2), ivBiss2)
+    sectionSegmentAu(baked, i, tt, poly, ivBiss, ivBissJ)
+    const iv = inside ? ivBiss : (complementIv(ivBiss, ivBiss2, ivBissJ, ivBiss2J), ivBiss2)
+    const ivJ = inside ? ivBissJ : ivBiss2J
     for (let k = 0; k + 1 < iv.length; k += 2) {
       if (iv[k]! < b && iv[k + 1]! > a) {
         bissRes.fa = iv[k]!
         bissRes.fb = iv[k + 1]!
+        // Les arêtes voyagent AVEC leurs bornes, écrites au même endroit et sous
+        // la même condition : un `ja` d'une autre évaluation que son `fa` serait
+        // exactement le faux que la mémoïsation par POINT de la version parquée
+        // n'avait pas su éviter.
+        bissRes.ja = ivJ[k]!
+        bissRes.jb = ivJ[k + 1]!
         vu = true
         return true
       }
     }
     return false
   }
-  // Repli si aucune évaluation n'aboutit : l'intervalle du point d'ANCRAGE.
+  // Repli si aucune évaluation n'aboutit : l'intervalle du point d'ANCRAGE, et
+  // AUCUNE arête — `planFrontiere` retombe alors sur la tangente du parent,
+  // c'est-à-dire sur le comportement d'avant cette tranche.
   bissRes.fa = a
   bissRes.fb = b
+  bissRes.ja = -1
+  bissRes.jb = -1
   // Amorce au côté où l'existence est GARANTIE par l'appelant, pour que
   // `fa`/`fb` soit toujours lu d'un état réel. Nuance (garde) : la garantie de
   // l'appelant vient de la normale CENTRÉE (T1) et l'amorce interroge celle DU
@@ -552,6 +642,116 @@ function bissectionFrontiere(
   const tExiste = sens === 'apparition' ? hi : lo
   if (!vu || tExiste !== (sens === 'apparition' ? 1 : 0)) evalue(tExiste)
   bissRes.t = sens === 'apparition' ? lo : hi
+}
+
+/**
+ * ═══ IL N'Y A PLUS DE SEUIL D'ANGLE — LA CONDITION L'A REMPLACÉ ═══
+ *
+ * Deux versions ont posé ici un seuil sur l'angle arête↔tangente (`PLAN_COS_MIN`),
+ * et les deux ont été démolies par la mesure. Il n'en reste rien, et le pourquoi
+ * mérite d'être gardé parce qu'il sera re-proposé :
+ *
+ *  · la première justification bornait la MAUVAISE GRANDEUR (l'étendue de la
+ *    coupe, pas son erreur), et son balayage ne faisait varier qu'UNE bande à
+ *    quatre sommets — jamais la FORME du lasso (leçon n°113, l'axe manquant) ;
+ *  · la seconde, dérivée de la fenêtre du plan, fermait bien la classe du bord
+ *    qui LONGE la largeur (900 px² détruits contre 9), mais ne rachetait RIEN de
+ *    la destruction sur les lassos à main levée : balayée de 15° à 85° sur DEUX
+ *    familles de 160 lassos, la destruction reste à la moitié de sa valeur même à
+ *    15°, et **le pire lasso ne bouge pas d'un px²** — ses plans sont à 12-17° de
+ *    la tangente, des coupes FRANCHES. L'hypothèse « l'arête rasante détruit »
+ *    est mesurée fausse.
+ *
+ * Ce qui la remplace est une CONDITION, pas un seuil : `2 · r · tan θ ≤
+ * recouvrement` (cf. `faisable`, dans `rubansDepuisSections`). Elle refuse le
+ * même bord rasant — à θ → 90° elle ne peut pas être satisfaite — mais elle
+ * refuse AUSSI les coupes franches trop obliques pour la largeur du trait, qui
+ * sont la vraie cause. Une grandeur géométrique lue sur le morceau, à la place de
+ * deux constantes posées.
+ */
+
+/**
+ * COSINUS AU-DELÀ DUQUEL DEUX ARÊTES SONT « D'ACCORD » et se moyennent
+ * (`fusionner`). En deçà, elles décrivent deux bords DIFFÉRENTS d'un même lasso —
+ * un coin — et leur moyenne ne suit ni l'un ni l'autre ; on prend alors la plus
+ * transverse. `cos 45° = 1/√2` : deux normales à moins d'un quart de tour l'une
+ * de l'autre sont deux lectures du même bord ; au-delà, c'est un angle du lasso.
+ */
+const FUSION_COS_MIN = 1 / Math.SQRT2
+
+/**
+ * MARGE DU RECOUVREMENT dans la condition de faisabilité (`faisable`) :
+ * `2·r·tan θ ≤ RECOUVREMENT_MARGE · pas`.
+ *
+ * **ELLE VAUT 1 — c'est-à-dire AUCUNE MARGE — et ce n'est pas un défaut de
+ * réglage : c'est le résultat d'un balayage qui a rendu une bande VIDE.**
+ *
+ * ═══ LE BALAYAGE, son instrument et son pas ═══
+ *
+ * `f` de 1,0 à 2,2 PAR PAS DE 0,1 · instrument de la revue (rastérisation à 4
+ * sous-pixels de la géométrie de production transpilée, témoin `planFrontiere`
+ * neutralisé = l'état d'avant la tranche) · 160 lassos À MAIN LEVÉE à deux
+ * rayons · et la coupe franche qui a ouvert tout ce chantier, mesurée AU
+ * NAVIGATEUR sur le vrai tracé.
+ *
+ *   f   | Δ détruit r=20 | Δ détruit r=60 | la coupe franche, AU NAVIGATEUR
+ *   1,0 |      −3        |       1        | refusée
+ *   1,5 |      −2        |       0        | refusée
+ *   1,7 |       0        |      −1        | refusée
+ *   1,9 |      −6        |      22        | partielle (5,42 % de débord)
+ *   2,0 |       8        |    **67**      | —
+ *   2,2 |      10        |     158        | **acceptée (3,08 %)**
+ *
+ * ═══ LES DEUX BORDS NE SE RENCONTRENT PAS ═══
+ *
+ *  · **en haut, 1,9** : au-delà, la condition laisse passer des coupes trop
+ *    obliques pour la largeur au régime ÉPAIS et l'encre DÉTRUITE sort du bruit
+ *    (67 px² à 2,0, 158 à 2,2, contre ±10 dans toute la bande) ;
+ *  · **en bas, 2,2** : c'est le facteur qu'il faut pour que la coupe franche d'un
+ *    trait épais passe.
+ *
+ * **2,2 > 1,9 : il n'y a pas de valeur qui satisfasse les deux.** On prend donc
+ * la plus conservatrice — 1, aucune marge — et le gain sur les traits ÉPAIS coupés
+ * en biais est renoncé, au profit de « rien n'est détruit nulle part ».
+ *
+ * ⚠️ ET LA LEÇON DE MÉTHODE, parce qu'elle a failli faire poser 1,7 : la même
+ * géométrie RECONSTRUITE dans un banc de géométrie pure passait dès 1,5, quand le
+ * VRAI tracé exige 2,2. Un trait de perfect-freehand n'a ni le pas ni le profil de
+ * rayon de sa reconstruction synthétique, et c'est le VRAI qui décide. La bande
+ * n'a été trouvée vide qu'en rejouant la mesure AU NAVIGATEUR.
+ *
+ * ⚠️ LE FACTEUR MULTIPLIE LE PAS LU, IL NE LE REMPLACE PAS : un tracé dense a des
+ * segments courts, sa condition reste serrée. Il est sans dimension.
+ */
+const RECOUVREMENT_MARGE = 1
+
+function planFrontiere(poly: number[], stx: number, sty: number): [number, number] | undefined {
+  if (stx === 0 && sty === 0) return undefined // tangente dégénérée : rien à orienter
+  const m = poly.length / 2
+  let meilleur: [number, number] | undefined
+  let meilleurCos = 0
+  for (let k = 0; k < 2; k++) {
+    const j = k === 0 ? bissRes.ja : bissRes.jb
+    if (j < 0) continue // borne = bord du trait, pas une arête du lasso
+    const j2 = (j + 1) % m
+    const ex = poly[j2 * 2]! - poly[j * 2]!
+    const ey = poly[j2 * 2 + 1]! - poly[j * 2 + 1]!
+    const eL = Math.hypot(ex, ey)
+    if (!(eL > 1e-9)) continue // sommets confondus : aucune normale
+    // Normale de l'arête (quart de tour), puis retournée dans le sens du tracé —
+    // la convention de `cutStartDir`, la même que la tangente qu'elle remplace.
+    const nx = -ey / eL
+    const ny = ex / eL
+    const cos = nx * stx + ny * sty
+    const abs = Math.abs(cos)
+    // `>` strict : à égalité (un coin symétrique), la borne BASSE l'emporte —
+    // un départage qui ne dépend ni du sens du polygone ni du trait interrogé.
+    if (abs > meilleurCos) {
+      meilleurCos = abs
+      meilleur = cos > 0 ? [nx, ny] : [-nx, -ny]
+    }
+  }
+  return meilleur
 }
 
 /**
@@ -639,17 +839,227 @@ export function rubansDepuisSections(
   const dirTrait0 = capStartTrait ? undefined : planTrait0 ?? tangenteBout(0, 1)
   const dirTraitN = capEndTrait ? undefined : planTraitN ?? tangenteBout(n - 2, n - 1)
   let ouverts: Ouvert[] = []
-  const clore = (o: Ouvert, capEnd: boolean, dirEnd: [number, number] | undefined): void => {
+  const clore = (o: Ouvert, capEnd: boolean, dirEnd: [number, number] | undefined): RubanTransverse | null => {
     // Moins de deux points : rien de tessellable — même seuil que ClipRun.
-    if (o.pts.length >= 6)
-      finis.push({
-        points: Float32Array.from(o.pts),
-        inside: o.inside,
-        capStart: o.capStart,
-        capEnd,
-        dirStart: o.dirStart,
-        dirEnd,
-      })
+    if (o.pts.length < 6) return null
+    const r: RubanTransverse = {
+      points: Float32Array.from(o.pts),
+      inside: o.inside,
+      capStart: o.capStart,
+      capEnd,
+      dirStart: o.dirStart,
+      dirEnd,
+    }
+    finis.push(r)
+    return r
+  }
+
+  /**
+   * ═══════════ L'APPARIEMENT DES DEUX CÔTÉS D'UNE COUPURE ═══════════
+   *
+   * UNE COUPURE EST UN ÉVÉNEMENT, PAS DEUX. Le plan s'y élit UNE fois et les deux
+   * morceaux séparés reçoivent la MÊME droite. Sans ça, `planFrontiere` élit PAR
+   * CÔTÉ et rien ne relie les deux — c'est ce qui a été mesuré, et c'était une
+   * RÉGRESSION, pas une imperfection.
+   *
+   * CE QUI A ÉTÉ MESURÉ, et qu'il faut garder sous les yeux : sur un arc à peine
+   * courbe (11,5° sur toute sa longueur), un côté élisait son arête et l'autre
+   * n'en trouvait AUCUNE — sa bissection tombait sur son repli, parce que T1 pose
+   * la section à la normale CENTRÉE et la bissection à la normale DU SEGMENT, et
+   * qu'en virage les deux ne trouvent pas le même intervalle. L'un montait à
+   * l'arête, l'autre restait à la tangente : 28,3° d'écart, là où la tangente des
+   * DEUX côtés n'en faisait que 0,95. Le trou d'un côté suffit à casser la
+   * coupure ; c'est ce trou qu'on rebouche ici, pas l'invariant qu'on réaffirme.
+   *
+   * QUI GAGNE, ET POURQUOI : **l'appariement ne remplit qu'un TROU.** Un côté qui
+   * a trouvé son arête la garde ; un côté qui n'a rien trouvé adopte celle de son
+   * partenaire. Deux côtés qui trouvent des arêtes DIFFÉRENTES les gardent
+   * chacune — c'est le cas du COIN, où les deux arêtes sont réellement
+   * différentes et où forcer l'une des deux rendrait à un morceau une arête qui
+   * n'est pas la sienne (la régression à 100° de la revue précédente). L'arête
+   * trouvée est une INFORMATION ; l'absence d'arête n'en est pas une.
+   *
+   * LE PARTENAIRE : la dernière frontière NON APPARIÉE du côté OPPOSÉ **ET DE
+   * SENS OPPOSÉ** (une apparition avec une disparition). Une coupure est faite par
+   * une arête qui BALAIE la section : elle y entre — le morceau qui apparaît naît
+   * — et elle en sort — le morceau d'en face meurt. Les deux événements sont donc
+   * l'un une apparition et l'autre une disparition, toujours ; leur ORDRE, lui,
+   * n'est PAS garanti et le supposer a coûté deux corrections mesurées (le reste
+   * d'aval peut s'ouvrir avant que le pris ne se ferme ; le reste d'amont peut se
+   * fermer après). Une SCISSION ou une FUSION (même `inside` des deux côtés) n'est
+   * pas une coupure entre deux mondes : elle ne s'apparie avec rien et garde son
+   * propre plan, ou la tangente.
+   *
+   * PORTÉE : une frontière reste appariable jusqu'à la fin du découpage. Une
+   * version la retirait à la fermeture de son ruban, en croyant sa coupure
+   * périmée ; mesuré faux sur un lasso à main levée, où le RESTE d'amont se ferme
+   * APRÈS le morceau pris. La liste est bornée par le nombre de frontières du
+   * trait — une poignée —, et elle meurt avec l'appel.
+   *
+   * L'ORIENTATION N'EST PAS TRANSMISE, elle est REFAITE. Le plan adopté est
+   * retourné dans le sens de la tangente LOCALE du receveur : les deux côtés
+   * portent la même DROITE, et chacun garde la matière de SON côté. C'est
+   * exactement la grandeur que le banc verrouille — l'écart entre les deux plans
+   * d'une même coupure, mesuré en SINUS (donc en droite, pas en sens).
+   */
+  interface Frontiere {
+    inside: boolean
+    /** Le ruban dont c'est le DÉBUT, tant qu'il est ouvert ; `null` pour une fin. */
+    o: Ouvert | null
+    /** Le ruban FINI dont c'est la fin ; `null` pour un début, et null aussi quand
+     * `clore` a jeté le ruban (trop court) — la frontière reste alors DONNEUSE. */
+    r: RubanTransverse | null
+    plan: [number, number] | undefined
+    /** Tangente du segment où cette frontière est née — sert à ré-orienter un
+     * plan adopté, jamais à en fabriquer un. */
+    stx: number
+    sty: number
+    /** Rayon du PARENT à cette frontière, et longueur du segment de tracé qui la
+     * porte. Ce sont les deux longueurs de la CONDITION DE FAISABILITÉ
+     * (`faisable`) — lues sur la géométrie, jamais des constantes. */
+    rayon: number
+    pas: number
+  }
+  const frontieres: Frontiere[] = []
+  const poser = (f: Frontiere, p: [number, number]): void => {
+    const sens = p[0] * f.stx + p[1] * f.sty
+    const v: [number, number] = sens < 0 ? [-p[0], -p[1]] : [p[0], p[1]]
+    if (f.o !== null) f.o.dirStart = v
+    else if (f.r !== null) f.r.dirEnd = v
+  }
+  /**
+   * LE PLAN D'UNE COUPURE À PARTIR DES DEUX ARÊTES QUE SES DEUX CÔTÉS ONT ÉLUES.
+   *
+   * Une seule des deux : celle-là. Aucune : rien (les deux gardent la tangente).
+   * DEUX ARÊTES DIFFÉRENTES : leur BISSECTRICE — et c'est le cas NOMINAL d'un
+   * lasso à main levée, pas un cas limite. Son bord est une polyligne de
+   * quelques pixels par segment ; les deux frontières d'une coupure tombent à
+   * des `t` différents, donc sur deux SEGMENTS voisins de ce bord, dont les
+   * normales diffèrent de toute l'ondulation du poignet. Mesuré en revue sur 41
+   * lassos doux : **33,3° d'écart moyen entre les deux côtés d'une coupure, 41
+   * sur 41**, alors que la tangente du parent en donnait 0,00°.
+   *
+   * ET CE N'EST PAS COSMÉTIQUE : deux droites de rabotage différentes laissent
+   * entre elles un coin qui n'appartient à AUCUN morceau — des ENCOCHES sur la
+   * silhouette, aux coupures. Sur 288 lassos à main levée, l'élection par côté
+   * détruisait plus d'encre que la tangente dans 228 cas et n'en sauvait AUCUN.
+   *
+   * POURQUOI LA BISSECTRICE ET PAS « la tangente dès qu'ils diffèrent » : il n'y
+   * a alors aucun seuil à poser (le grief B1 de la revue précédente), et sur un
+   * lasso à bords DROITS — le geste de la capture de Reda — les deux côtés
+   * élisent la MÊME arête, donc la bissectrice EST cette arête et le gain est
+   * intact. Sur un bord ondulé, elle est la meilleure droite unique entre les
+   * deux normales réelles ; sur un COIN, elle en est la bissectrice, ce qu'un
+   * coin non exprimable en un plan peut espérer de mieux.
+   */
+  const fusionner = (
+    a: [number, number] | undefined,
+    b: [number, number] | undefined,
+    tx: number,
+    ty: number,
+  ): [number, number] | undefined => {
+    if (a === undefined) return b
+    if (b === undefined) return a
+    // ⚠️ DEUX ARÊTES QUASI PERPENDICULAIRES NE SE MOYENNENT PAS. Sur un bord
+    // ONDULÉ, les deux normales diffèrent d'un cheveu et leur bissectrice est la
+    // bonne droite. Sur un COIN FRANC — deux côtés d'un lasso à angle droit, le
+    // cas de la capture de Reda près d'un sommet — elle tombe entre les deux et
+    // ne suit AUCUN des deux bords : mesuré, le débord du morceau déplacé passait
+    // de 3,08 % à 6,26 % à cause de ce seul point. On ne moyenne donc que ce qui
+    // est déjà d'accord, et au-delà on tranche par la TRANSVERSALITÉ — le même
+    // critère que `planFrontiere` applique entre les deux bornes d'un côté.
+    const s = a[0] * b[0] + a[1] * b[1] < 0 ? -1 : 1
+    const cosA = Math.abs(a[0] * tx + a[1] * ty)
+    const cosB = Math.abs(b[0] * tx + b[1] * ty)
+    if (a[0] * s * b[0] + a[1] * s * b[1] < FUSION_COS_MIN) return cosA >= cosB ? a : b
+    const x = a[0] + s * b[0]
+    const y = a[1] + s * b[1]
+    const L = Math.hypot(x, y)
+    // Exactement opposées après alignement : impossible par construction (`s`
+    // vient d'être choisi pour l'éviter), mais la norme se vérifie au lieu de se
+    // supposer — on garde alors la plus transverse, jamais un vecteur nul.
+    return L > 1e-9 ? [x / L, y / L] : cosA >= cosB ? a : b
+  }
+  /**
+   * ═══════ LA CONDITION DE FAISABILITÉ D'UNE COUPE OBLIQUE ═══════
+   *
+   * **`2 · r · tan θ  ≤  recouvrement`** — et ce n'est pas un seuil de goût,
+   * c'est la condition sous laquelle la coupe oblique est GRATUITE.
+   *
+   * D'OÙ ELLE SORT, mesurée. Deux morceaux voisins ne se touchent pas : ils se
+   * RECOUVRENT (« recouvrir généreusement, le depth déduplique »), et ce
+   * recouvrement vaut UN SEGMENT DE TRACÉ — le préfixe/suffixe bissecté que la
+   * boucle ajoute à chaque frontière. Un plan à l'angle θ de la tangente, lui,
+   * retire de l'encre sur une étendue AXIALE de `2 · r · tan θ` : il traverse la
+   * largeur `2 r` en biais. Tant que cette étendue tient dans le recouvrement, ce
+   * que le plan retire d'un morceau, le morceau d'en face le couvre encore. Au-
+   * delà, il reste un coin qui n'appartient à personne — une ENCOCHE sur la
+   * silhouette, au bord du trait, à la coupure.
+   *
+   * VÉRIFIÉE PAR PRÉDICTION, pas par ajustement : à angles constants, la
+   * destruction doit suivre le RAYON. Sur 160 lassos à main levée identiques,
+   * seul `r` changeant : r 60 → +3 482 px² contre la tangente, r 30 → +627,
+   * r 20 → +34 (le recouvrement exigé y rejoint le pas de tracé).
+   *
+   * ⚠️ LES DEUX LONGUEURS SONT LUES SUR LA GÉOMÉTRIE, jamais posées : `rayon` est
+   * le rayon du parent à cette frontière, `pas` la longueur du segment qui la
+   * porte. Un tracé dense a des segments courts et donc un recouvrement court :
+   * la condition se resserre d'elle-même, ce qu'une constante ne ferait pas.
+   *
+   * ÉCRITE SANS TANGENTE ni division : `2 r · sin θ ≤ pas · cos θ`. À θ → 90° le
+   * membre droit tend vers 0 et la condition refuse — c'est aussi ce qui ferme la
+   * classe du bord qui LONGE la largeur (900 px² détruits contre 9 en revue), sans
+   * qu'un second seuil ait à l'écrire.
+   */
+  const faisable = (p: [number, number], f: Frontiere): boolean => {
+    const cos = Math.abs(p[0] * f.stx + p[1] * f.sty)
+    const sin = Math.abs(p[0] * f.sty - p[1] * f.stx)
+    return 2 * f.rayon * sin <= RECOUVREMENT_MARGE * f.pas * cos
+  }
+  const apparier = (f: Frontiere): void => {
+    for (let k = frontieres.length - 1; k >= 0; k--) {
+      const g = frontieres[k]!
+      // DEUX CONDITIONS, ET LA SECONDE A ÉTÉ APPRISE PAR LA MESURE. Côté OPPOSÉ,
+      // évidemment — une coupure sépare le dedans du dehors. Mais aussi SENS
+      // opposé : une coupure apparie une APPARITION avec une DISPARITION, jamais
+      // deux apparitions. Sans elle, sur un lasso à main levée où le reste d'AVAL
+      // s'ouvre avant que le pris ne se ferme, l'ordre des événements devient
+      // `O-dedans · O-dehors · F-dedans · F-dehors` et « le plus récent du côté
+      // opposé » appariait les deux OUVERTURES entre elles, c'est-à-dire deux
+      // coupures DIFFÉRENTES (mesuré : 59,1° d'écart là où la tangente en fait 0).
+      if (g.inside === f.inside || (g.o !== null) === (f.o !== null)) continue
+      frontieres.splice(k, 1)
+      const t = fusionner([f.stx, f.sty], [g.stx, g.sty], f.stx, f.sty)
+      const p = fusionner(f.plan, g.plan, t === undefined ? f.stx : t[0], t === undefined ? f.sty : t[1])
+      // UNE COUPURE, UN PLAN : les deux côtés reçoivent la même droite, chacun
+      // orientée sur SA tangente. Y compris quand l'un des deux l'avait déjà —
+      // c'est le seul moyen que les deux soient égales.
+      if (p === undefined) return
+      if (faisable(p, f) && faisable(p, g)) {
+        poser(f, p)
+        poser(g, p)
+      } else {
+        // Trop rasant pour l'un des deux : la coupure ENTIÈRE retombe sur la
+        // tangente, jamais un côté seul — un demi-repli rouvrirait exactement le
+        // désappariement que cet appariement existe pour fermer.
+        //
+        // ⚠️ ET LE REPLI SE PARTAGE COMME LE PLAN. Les deux tangentes ne sont pas
+        // la même sur un parent COURBE : rendre à chacun la sienne, c'est
+        // exactement l'écart que `banc:plans-coupe` cas 16 attrape (mesuré 7,9° à
+        // l'entrée et 12,7° à la sortie sur son arc). On fusionne donc les deux
+        // tangentes comme on fusionne deux arêtes.
+        if (t !== undefined) {
+          poser(f, t)
+          poser(g, t)
+        }
+      }
+      return
+    }
+    // Sans partenaire, il n'y a pas de coupure à accorder — mais le plan reste
+    // soumis à la même condition : elle porte sur la géométrie du morceau, pas
+    // sur l'appariement.
+    if (f.plan !== undefined && !faisable(f.plan, f)) poser(f, [f.stx, f.sty])
+    frontieres.push(f)
   }
   // Le point PRÉCÉDENT, mémorisé pour le DÉBORD D'UN PAS aux frontières : le
   // clip longitudinal interpole son point de croisement ; ici la frontière
@@ -711,7 +1121,10 @@ export function rubansDepuisSections(
     // (Tableau frais et non tampon module : il est capturé par `traiter` et
     // par la boucle de disparition dans la même itération.)
     const dehors: number[] = []
-    complementIv(dedans, dehors)
+    // `null` pour les arêtes, et ÉCRIT : `sections[i]` vient de T1, qui ne les
+    // porte pas. Aucune importance ici — le plan de coupe n'est jamais lu de
+    // cette boucle-ci, mais de la BISSECTION, qui refait la section avec elles.
+    complementIv(dedans, dehors, null, null)
     // APPARIEMENT rubans ouverts ↔ intervalles du point, par recouvrement en u
     // et à drapeau `inside` égal. Les effectifs sont minuscules (2-3 de chaque
     // côté) : le O(n²) local est moins cher qu'un tri.
@@ -753,6 +1166,9 @@ export function rubansDepuisSections(
         rest.push(pris)
       } else {
         const pts: number[] = []
+        /** Le plan de CE bout, lu sur l'arête du lasso qui a fait la frontière
+         * (`planFrontiere`) — la tangente du segment n'en est plus que le repli. */
+        let dirFrontiere: [number, number] | undefined
         if (i > 0) {
           // PRÉFIXE AU POINT DE FRONTIÈRE, bissecté le long du segment — l'équi-
           // valent du point de croisement que le clip longitudinal insère. Le
@@ -760,6 +1176,10 @@ export function rubansDepuisSections(
           // grille suivant (encoche d'un pas) ni un pas entier en arrière
           // (sur-couverture hors zone exemptée, refusée par l'oracle).
           bissectionFrontiere(baked, i, a, b, polyRef, 'apparition', inside)
+          // Lu ICI, collé à la bissection qui l'a écrit : `bissRes` est un tampon
+          // module et la bissection SUIVANTE l'écrasera (celle du ruban d'à côté,
+          // quelques lignes plus bas).
+          dirFrontiere = planFrontiere(polyRef, stx, sty)
           const tf = bissRes.t
           const fx = pcx + (cx - pcx) * tf
           const fy = pcy + (cy - pcy) * tf
@@ -770,19 +1190,25 @@ export function rubansDepuisSections(
           pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
         }
         pts.push(px, py, pw)
-        rest.push({
+        const neuf: Ouvert = {
           pts,
           inside,
           capStart: i === 0 ? capStartTrait : false,
           // Ouvert au point 0 : le bout est celui du TRAIT, donc son plan est
           // celui que le parent portait (`dirTrait0`, nul si l'embout est rond
           // — il n'y a alors rien à trancher). Ouvert ailleurs : le bout est une
-          // coupure, et son plan est la tangente du segment de frontière.
-          dirStart: i === 0 ? dirTrait0 : dirSeg,
+          // coupure FAITE PAR LE LASSO, et son plan est celui de son arête ; à
+          // défaut d'arête utilisable, la tangente du segment de frontière — que
+          // l'appariement remplacera si l'autre côté de la coupure, lui, a trouvé.
+          dirStart: i === 0 ? dirTrait0 : dirFrontiere ?? dirSeg,
           a,
           b,
           vu: true,
-        })
+        }
+        rest.push(neuf)
+        // Le point 0 n'est pas une coupure du lasso mais le bout du TRAIT : il
+        // n'a pas de partenaire et n'en cherche pas.
+        if (i > 0) apparier({ inside, o: neuf, r: null, plan: dirFrontiere, stx, sty, rayon: r, pas: slen })
       }
     }
     for (let k = 0; k + 1 < dedans.length; k += 2) traiter(dedans[k]!, dedans[k + 1]!, true)
@@ -792,8 +1218,11 @@ export function rubansDepuisSections(
     // symétrique du débord d'ouverture.
     for (const o of ouverts) {
       if (o.vu) continue
+      /** Le plan de ce bout, lu sur l'arête du lasso — cf. l'ouverture. */
+      let dirFrontiere: [number, number] | undefined
       if (i > 0) {
         bissectionFrontiere(baked, i, o.a, o.b, polyRef, 'disparition', o.inside)
+        dirFrontiere = planFrontiere(polyRef, stx, sty)
         const tf = bissRes.t
         const fx = pcx + (cx - pcx) * tf
         const fy = pcy + (cy - pcy) * tf
@@ -802,9 +1231,17 @@ export function rubansDepuisSections(
         const fhalf = (bissRes.fb - bissRes.fa) / 2
         o.pts.push(fx + snx * fmid * fr, fy + sny * fmid * fr, fhalf * fr)
       }
-      // Fermé en cours de tracé : le bout est une COUPURE, et son plan est la
-      // tangente du MÊME segment que celui qui vient d'ouvrir son voisin.
-      clore(o, false, dirSeg)
+      // Fermé en cours de tracé : le bout est une COUPURE, et son plan est celui
+      // de L'ARÊTE DU LASSO qui l'a faite. L'appariement ci-dessous le donne au
+      // morceau d'en face s'il n'a rien trouvé, ou le reçoit de lui.
+      const fini = clore(o, false, dirFrontiere ?? dirSeg)
+      // ⚠️ ON NE RETIRE PAS la frontière d'OUVERTURE de ce ruban de la liste des
+      // appariables, et c'est une correction : une version l'a fait, en croyant
+      // que « sa coupure a eu toute la vie du ruban pour trouver sa partenaire ».
+      // Mesuré faux sur un lasso à main levée — le RESTE d'amont peut se fermer
+      // APRÈS que le pris se soit fermé, et c'est lui la partenaire de l'ouverture
+      // du pris. La retirer laissait 17,9° d'écart sur cette coupure-là.
+      if (i > 0) apparier({ inside: o.inside, o: null, r: fini, plan: dirFrontiere, stx, sty, rayon: r, pas: slen })
     }
     ouverts = rest
     pcx = cx

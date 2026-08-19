@@ -104,6 +104,33 @@ const TB = await (async () => {
   return import(pathToFileURL(out).href)
 })()
 const V = await charger('src/transverse.ts', 'transverse.mjs')
+/**
+ * LE DÉCOUPEUR SOUS LA RÈGLE D'AVANT — `planFrontiere` neutralisé, c'est-à-dire
+ * le plan = la TANGENTE du parent, l'état de `fdb8dd7`. Il ne sert qu'au TÉMOIN
+ * du cas 17 : une grandeur d'encre détruite ne veut rien dire sans le nombre que
+ * la version d'avant rendait sur LA MÊME géométrie. La substitution ASSERTE
+ * d'avoir trouvé sa ligne (leçon n°104).
+ */
+const SRC_TRANSVERSE = await readFile(join(RACINE, 'src/transverse.ts'), 'utf8')
+const SIG_PLAN = 'function planFrontiere(poly: number[], stx: number, sty: number): [number, number] | undefined {'
+const VT = await (async () => {
+  const brut = await readFile(join(RACINE, 'src/transverse.ts'), 'utf8')
+  if (!brut.includes(SIG_PLAN)) throw new Error(`signature introuvable : « ${SIG_PLAN} »`)
+  const out = join(dir, 'transverseTan.mjs')
+  await build({
+    stdin: {
+      contents: brut.replace(SIG_PLAN, SIG_PLAN + '\n  return undefined // TÉMOIN : la tangente du parent'),
+      resolveDir: join(RACINE, 'src'),
+      loader: 'ts',
+      sourcefile: 'transverse.ts',
+    },
+    bundle: true,
+    format: 'esm',
+    outfile: out,
+    logLevel: 'error',
+  })
+  return import(pathToFileURL(out).href)
+})()
 
 const j = journal('BANC DES PLANS DE COUPE — fenêtre et héritage')
 
@@ -450,15 +477,34 @@ function arcParent(Rc, longueur = 500) {
 }
 /** La bande oblique du banc, posée sur la TANGENTE LOCALE de l'arc à l'abscisse
  * curviligne `s0` — sinon, sur un arc serré, elle raterait le trait. */
-function bandeSur(bake, s0, largeur = 60) {
+function bandeSur(bake, s0, largeur = 60, pente = PENTE) {
   const i = Math.min(bake.length / 3 - 2, Math.max(1, Math.round(s0 / PAS)))
   const cx = bake[i * 3], cy = bake[i * 3 + 1]
   const L = Math.hypot(bake[(i + 1) * 3] - bake[(i - 1) * 3], bake[(i + 1) * 3 + 1] - bake[(i - 1) * 3 + 1])
   const ux = (bake[(i + 1) * 3] - bake[(i - 1) * 3]) / L
   const uy = (bake[(i + 1) * 3 + 1] - bake[(i - 1) * 3 + 1]) / L
-  const d = 100 / PENTE
+  const d = 100 / pente
   const P = (a, b) => [cx + ux * a - uy * b, cy + uy * a + ux * b]
   return [...P(-d, -100), ...P(d, 100), ...P(d + largeur, 100), ...P(-d + largeur, -100)]
+}
+
+/**
+ * LA MÊME BANDE, mais TRAPÉZOÏDALE : ses deux arêtes coupantes n'ont PAS la même
+ * pente, donc les deux coupures n'ont pas le même plan. C'est la seule forme qui
+ * distingue « apparier avec le côté OPPOSÉ » de « apparier avec n'importe qui » —
+ * sur un parallélogramme les deux arêtes sont parallèles et un appariement du
+ * mauvais côté rend la MÊME valeur, donc passe inaperçu (sabotage joué).
+ */
+function bandeTrapeze(bake, s0, largeur, penteA, penteB) {
+  const i = Math.min(bake.length / 3 - 2, Math.max(1, Math.round(s0 / PAS)))
+  const cx = bake[i * 3], cy = bake[i * 3 + 1]
+  const L = Math.hypot(bake[(i + 1) * 3] - bake[(i - 1) * 3], bake[(i + 1) * 3 + 1] - bake[(i - 1) * 3 + 1])
+  const ux = (bake[(i + 1) * 3] - bake[(i - 1) * 3]) / L
+  const uy = (bake[(i + 1) * 3 + 1] - bake[(i - 1) * 3 + 1]) / L
+  const dA = 100 / penteA
+  const dB = 100 / penteB
+  const P = (a, b) => [cx + ux * a - uy * b, cy + uy * a + ux * b]
+  return [...P(-dA, -100), ...P(dA, 100), ...P(dB + largeur, 100), ...P(-dB + largeur, -100)]
 }
 
 /**
@@ -795,42 +841,69 @@ j.cas(
   surplus8 <= SURPLUS_MAX,
 )
 
-/* ═════ 9. LE PEIGNE — l'encre restée DERRIÈRE le plan ═════ */
+/* ═════ 9. LE PEIGNE — l'encre restée DU MAUVAIS CÔTÉ DU BORD DU LASSO ═════ */
 
 /**
- * ── 9. AUCUNE ENCRE DU MORCEAU NE RESTE DERRIÈRE SON PROPRE PLAN ──
+ * ── 9. LE MORCEAU PRIS NE DÉBORDE PAS DU BORD QUE REDA A TRACÉ ──
  *
  * C'est la grandeur du symptôme que Reda voit : une DENTELURE le long de la
  * coupe oblique. Les cas 1 à 8 mesurent ce que le plan RETIRE ; celui-ci mesure
- * ce qu'il LAISSE — l'encre du morceau qui se trouve encore du mauvais côté de
- * son plan. C'est la seule formulation qui ne dépende ni d'une référence, ni
- * d'un voisin : on compte des pixels contre une DROITE.
+ * ce qu'il LAISSE — l'encre du morceau qui se trouve encore du mauvais côté du
+ * bord. On compte des pixels contre une DROITE, sans référence ni voisin.
  *
- * LE MÉCANISME, et pourquoi il n'était pas couvert : les quatre sommets d'un
- * quad s'écrivaient sans une seule lecture des drapeaux de rabattement, tous
- * situés dans le fan de DISQUE. Un coin passe derrière le plan de `r·sin θ − h`,
- * donc au pire `r·sin θ` — indépendant du pas de sub-point, qui ne fixe que la
- * PÉRIODE de la dentelure. Relevé avant le correctif, ruban droit de rayon 20 :
+ * LE MÉCANISME : les quatre sommets d'un quad s'écrivaient sans une seule
+ * lecture des drapeaux de rabattement, tous situés dans le fan de DISQUE. Un
+ * coin passe derrière le plan de `r·sin θ − h`, donc au pire `r·sin θ` —
+ * indépendant du pas de sub-point, qui ne fixe que la PÉRIODE de la dentelure.
  *
- *   θ    | encre derrière | dont QUAD seul | profondeur | r·sin θ
- *   45°  |  208 px²       |  183  (88 %)   |  14,0 px   | 14,14
- *   64°  |  420 px²       |  379  (90 %)   |  17,8 px   | 17,98
- *   81°  | 1273 px²       | 1176  (92 %)   |  19,6 px   | 19,75
+ * ⚠️ **LA DROITE EST CELLE DU LASSO, PLUS CELLE DU MORCEAU — ET C'EST UNE
+ * RÉÉCRITURE, PAS UN RÉGLAGE.** Ce cas comptait l'encre derrière le PLAN QUE LE
+ * MORCEAU PORTE. Tant que ce plan était la tangente du parent, cette droite était
+ * FIXE (perpendiculaire au trait) et la mesure comparable d'une version à
+ * l'autre. Depuis que le plan est l'ARÊTE DU LASSO, la droite TOURNE avec la
+ * correction : la grandeur n'est plus comparable à elle-même, et le cas a lu
+ * comme une régression un changement de sa propre référence. Ventilé sur la
+ * géométrie de ce banc, ruban pris, avec l'instrument de ce fichier :
  *
- * `DERRIERE_MAX = 60` : bien au-dessus de la bande de chevauchement voulue
- * (`eps`, ~10 px² mesurés) et bien au-dessous du défaut (420 px² au régime du
- * banc). Elle ne sépare pas deux régimes voisins.
+ *   plan porté   | derrière SON plan | hors du LASSO
+ *   tangente     |  47,5 px²         | 197,0 px²
+ *   arête        | 126,75 px²        | 163,0 px²
+ *
+ * Le nombre qui MONTE et celui qui BAISSE décrivent le même morceau : le premier
+ * change de droite, le second non. C'est le second qui dit ce que Reda voit —
+ * l'encre arrivée hors de ce qu'il avait entouré — donc c'est lui qu'on borne.
+ * Les deux sont imprimés à chaque exécution ; un seul est asserté (leçon n°117 :
+ * on ne borne pas deux termes qui ne mesurent pas la même chose).
+ *
+ * `PEIGNE_MAX_PCT` — la borne est RELATIVE au TÉMOIN (le même ruban, quads NON
+ * rabattus), pas à une constante : c'est le défaut lui-même, pas le résidu du
+ * jour, qui la fixe. Le rabattement doit retirer au moins un quart de l'encre
+ * hors du lasso. 75 % sépare 65 % (état mesuré) de 100 % (sabotage `QUAD_LAISSE
+ * = 0`, joué) — deux régimes qui ne se touchent pas.
  */
-const DERRIERE_MAX = 60
-/** Aire du morceau située derrière le plan `(p, n)` — `dot(P − p, n) < 0`. */
-function encreDerriere(pts, opts, dir, box) {
-  const g = aire(tess(pts, { ...opts, cutStartDir: dir }), ...box)
+const PEIGNE_MAX_PCT = 75
+/** L'ARÊTE D'ENTRÉE DE LA BANDE — la droite que Reda a tracée, écrite ici depuis
+ * les sommets de `bande()` et non lue sur le morceau : c'est une donnée du banc,
+ * pas une grandeur de la production, donc elle ne peut pas bouger avec elle. */
+function bordDuLasso(x, ox, oy) {
+  const d = 100 / PENTE
+  const ax = x - d - ox, ay = -100 - oy
+  const bx = x + d - ox, by = 100 - oy
+  const L = Math.hypot(bx - ax, by - ay)
+  // Normale orientée vers l'INTÉRIEUR de la bande (vers les x croissants).
+  let nx = -(by - ay) / L
+  let ny = (bx - ax) / L
+  if (nx < 0) {
+    nx = -nx
+    ny = -ny
+  }
+  return { px: ax, py: ay, nx, ny }
+}
+/** Aire du morceau située derrière la droite `(p, n)` — `dot(P − p, n) < 0`. */
+function encreDerriere(pts, opts, dir, box, droite, M = T) {
+  const g = aire(tess(pts, { ...opts, cutStartDir: dir }, M), ...box)
   const [X0, X1, Y0, Y1] = box
   const W = Math.round((X1 - X0) * S)
-  // Le plan passe par le PREMIER point du morceau, reculé de `eps` : les points
-  // sont rebasés sur ce premier point, il est donc à l'origine.
-  const px = -dir[0] * EPS_PLAN
-  const py = -dir[1] * EPS_PLAN
   let derriere = 0
   let tot = 0
   for (let gy = 0; gy < g.g.length / W; gy++)
@@ -839,21 +912,37 @@ function encreDerriere(pts, opts, dir, box) {
       tot++
       const qx = X0 + (gx + 0.5) / S
       const qy = Y0 + (gy + 0.5) / S
-      if ((qx - px) * dir[0] + (qy - py) * dir[1] < 0) derriere++
+      if ((qx - droite.px) * droite.nx + (qy - droite.py) * droite.ny < 0) derriere++
     }
   const u = S * S
   return { tot: tot / u, derriere: derriere / u }
 }
-const peigne = rubanPris === undefined ? null
-  : encreDerriere(rebase(rubanPris.points), { ...BROSSE, capStart: rubanPris.capStart, capEnd: rubanPris.capEnd, cutEndDir: rubanPris.dirEnd }, rubanPris.dirStart, [-120, 120, -60, 60])
-const gPeigne = peigne === null ? 'PRÉMISSE FAUSSE — aucun ruban pris'
+const BOITE_PEIGNE = [-120, 120, -60, 60]
+const peigne = (() => {
+  if (rubanPris === undefined || rubanPris.dirStart === undefined) return null
+  const pts = rebase(rubanPris.points)
+  const o = { ...BROSSE, capStart: rubanPris.capStart, capEnd: rubanPris.capEnd, cutEndDir: rubanPris.dirEnd }
+  const bord = bordDuLasso(220, rubanPris.points[0], rubanPris.points[1])
+  // Le plan que le morceau PORTE, comme droite : il passe par son premier point
+  // (l'origine, les points étant rebasés), reculé de `eps`.
+  const d = rubanPris.dirStart
+  const sien = { px: -d[0] * EPS_PLAN, py: -d[1] * EPS_PLAN, nx: d[0], ny: d[1] }
+  const horsLasso = encreDerriere(pts, o, d, BOITE_PEIGNE, bord)
+  const temoin = encreDerriere(pts, o, d, BOITE_PEIGNE, bord, TQ)
+  const sonPlan = encreDerriere(pts, o, d, BOITE_PEIGNE, sien)
+  return { horsLasso, temoin, sonPlan, pct: temoin.derriere === 0 ? null : (100 * horsLasso.derriere) / temoin.derriere }
+})()
+const gPeigne = rubanPris === undefined ? 'PRÉMISSE FAUSSE — aucun ruban pris'
   : rubanPris.dirStart === undefined ? 'PRÉMISSE FAUSSE — le ruban ne porte pas de plan de début'
-    : null
+    : peigne.pct === null ? 'PRÉMISSE FAUSSE — le témoin ne laisse RIEN hors du lasso : il n’y a pas de peigne à retirer'
+      : null
 j.cas(
-  '9 · aucune encre du morceau ne reste derrière son propre plan de coupe',
-  `≤ ${DERRIERE_MAX} px² derrière le plan (le peigne en laisse 420 au même régime)`,
-  gPeigne ?? `${peigne.derriere} px² derrière, sur ${peigne.tot} px² de morceau`,
-  gPeigne === null && peigne.derriere <= DERRIERE_MAX,
+  '9 · le morceau pris ne déborde pas du bord que le lasso a tracé',
+  `encre hors du lasso ≤ ${PEIGNE_MAX_PCT} % de celle du TÉMOIN sans rabattement des quads`,
+  gPeigne ??
+    `hors du lasso ${peigne.horsLasso.derriere} px² · témoin ${peigne.temoin.derriere} px² = ${peigne.pct.toFixed(1)} %` +
+      ` · (reporté, non borné : ${peigne.sonPlan.derriere} px² derrière SON plan) · morceau ${peigne.horsLasso.tot} px²`,
+  gPeigne === null && peigne.pct <= PEIGNE_MAX_PCT,
 )
 
 /* ═════ 10. LE LISERÉ — le rabattement ne rentre JAMAIS le bord ═════ */
@@ -1235,6 +1324,591 @@ j.cas(
   '0 px² retirés du côté AVANT, contre la référence SANS rabattement — ce qui est retiré DERRIÈRE est reporté',
   gDev ?? devine.map((d) => `r ${d.r}/Rc ${d.k.toFixed(2)} r : arrière ${d.derriere} · avant ${d.devant}`).join(' · '),
   gDev === null && devine.every((d) => d.devant === 0),
+)
+
+/* ═════ 15-16. LE PLAN EST L'ARÊTE DU LASSO — et la MÊME des deux côtés ═════ */
+
+/**
+ * ── 15. LE PLAN D'UNE FRONTIÈRE INTERNE EST LA NORMALE DE L'ARÊTE DU LASSO ──
+ *
+ * Le constat de Reda, dans sa formulation la plus courte : son lasso traversait
+ * un trait épais EN DIAGONALE et la coupe sortait PERPENDICULAIRE au trait.
+ * L'attendu n'est donc PAS une constante — c'est la normale de l'arête que le
+ * banc a lui-même posée, recalculée ici depuis les sommets de `bande()`, jamais
+ * lue sur la production qu'elle juge.
+ *
+ * ⚠️ LES CAS 1 À 14 RESTENT TOUS VERTS SI `planFrontiere` REDEVIENT LA TANGENTE —
+ * vérifié en jouant le sabotage : ils mesurent ce que le plan FAIT (il tranche,
+ * il ne détruit rien, il survit à une recoupe), pas son ORIENTATION. Sans les cas
+ * 15 à 17, la tranche entière serait couverte par des bancs qui ne la protègent
+ * pas (leçon n°96). ⚠️ ET CE CAS N'EST PAS « LE SEUL » À TOMBER, contrairement à
+ * ce qui était écrit ici : le sabotage fait tomber le 15 ET le 16, la revue l'a
+ * rejoué (15 OK · 2 KO) et le rapport de la tranche le disait déjà — le
+ * commentaire contredisait son propre rapport.
+ */
+const AZ_MAX = 0.5
+const azArete = (() => {
+  const d = 100 / PENTE
+  // Arête d'ENTRÉE de la bande, orientée dans le sens du tracé ([1, 0]).
+  const ex = 2 * d
+  const ey = 200
+  const L = Math.hypot(ex, ey)
+  let nx = -ey / L
+  let ny = ex / L
+  if (nx < 0) {
+    nx = -nx
+    ny = -ny
+  }
+  return azimut([nx, ny])
+})()
+/** Les plans des frontières INTERNES du découpage : tout bout qui n'est pas un
+ * bout du trait. Sur cette géométrie, le trait est coupé aux deux bouts par la
+ * MÊME paire d'arêtes parallèles, donc tous doivent rendre le même azimut. */
+const internes = []
+for (const r of rubans0) {
+  const n = r.points.length / 3
+  const debutTrait = r.points[0] === bake0[0] && r.points[1] === bake0[1]
+  const finTrait = r.points[(n - 1) * 3] === bake0[(bake0.length / 3 - 1) * 3] && r.points[(n - 1) * 3 + 1] === bake0[(bake0.length / 3 - 1) * 3 + 1]
+  if (!debutTrait && r.dirStart !== undefined) internes.push({ quoi: `${r.inside ? 'pris' : 'reste'}.début`, az: azimut(r.dirStart) })
+  if (!finTrait && r.dirEnd !== undefined) internes.push({ quoi: `${r.inside ? 'pris' : 'reste'}.fin`, az: azimut(r.dirEnd) })
+}
+const pireAz = internes.reduce((m, h) => Math.max(m, Math.abs(h.az - azArete)), 0)
+
+/**
+ * ── LA CAPTURE DE REDA, dans le banc ──
+ *
+ * Trait DIAGONAL épais, lasso QUADRILATÈRE peu incliné, et surtout **ÉCHANTILLONNÉ
+ * comme le geste réel** : `lassoPts` contient la polyligne du pointeur, pas les
+ * quatre sommets du dessin. C'est ce qui met le CROISEMENT près d'un SOMMET du
+ * quadrilatère — un côté de la coupure est alors borné par une arête et l'autre
+ * par sa perpendiculaire.
+ *
+ * ⚠️ **SA COLONNE EST REPORTÉE, PAS ASSERTÉE, ET C'EST UNE LEÇON DE BANC.** Cette
+ * reconstruction n'est PAS le tracé de Reda : un trait de perfect-freehand n'a ni
+ * le pas ni le profil de rayon de sa doublure synthétique. Mesuré : la
+ * reconstruction passe la CONDITION DE FAISABILITÉ (`transverse.ts`) dès une
+ * marge de 1,5, quand le VRAI tracé, joué au navigateur, en exige 2,2. Asserter
+ * ici que ses plans valent l'arête ferait dire au banc ce que le produit NE FAIT
+ * PAS. Le chiffre reste imprimé — il sert à voir la marge —, il ne décide de rien.
+ *
+ * ⚠️ C'EST LE SEUL CAS QUI VOIT CE PIÈGE, et il a mordu : une version fusionnait
+ * les deux arêtes d'une coupure par leur BISSECTRICE sans condition. Sur un bord
+ * ondulé c'est juste ; sur ce coin-ci, la bissectrice tombe à −66° entre une arête
+ * à −21° et sa perpendiculaire, et le débord du morceau déplacé passait de 3,08 %
+ * à 6,26 % au banc navigateur. Sur les quatre sommets NUS (sans échantillonnage),
+ * le piège n'existe pas : tous les plans valent −21° dans les deux versions.
+ */
+const REDA_AZ = -21.04
+/** La marge de la condition, LUE sur `src/transverse.ts` — un jumeau numérique
+ * du facteur de production mentirait au premier réglage (leçon n°94). La lecture
+ * ASSERTE d'avoir trouvé sa ligne (leçon n°104). */
+const RECOUVREMENT_MARGE_BANC = (() => {
+  const m = /const RECOUVREMENT_MARGE = ([0-9.]+)/.exec(SRC_TRANSVERSE)
+  if (m === null) throw new Error('`RECOUVREMENT_MARGE` introuvable dans src/transverse.ts')
+  return Number(m[1])
+})()
+const redaTrait = (() => {
+  const p = []
+  const n = Math.round(Math.hypot(500, -450) / PAS)
+  for (let k = 0; k <= n; k++) p.push(300 + (500 * k) / n, 700 - (450 * k) / n, Math.max(0.5, 16 * Math.sin((Math.PI * k) / n)))
+  return Float32Array.from(p)
+})()
+const redaLasso = (() => {
+  const som = [[460, 415], [590, 365], [640, 495], [510, 545]]
+  const out = []
+  for (let i = 0; i < som.length; i++) {
+    const a = som[i]
+    const b = som[(i + 1) % som.length]
+    for (let k = 0; k < 10; k++) out.push(a[0] + ((b[0] - a[0]) * k) / 10, a[1] + ((b[1] - a[1]) * k) / 10)
+  }
+  return out
+})()
+const redaPlans = (() => {
+  const rs = V.rubansDepuisSections(redaTrait, V.sectionsTransverses(redaTrait, redaLasso), true, true, undefined, undefined, redaLasso)
+  const nB = redaTrait.length / 3
+  const out = []
+  for (const r of rs) {
+    const n = r.points.length / 3
+    const debut = r.points[0] === redaTrait[0] && r.points[1] === redaTrait[1]
+    const fin = r.points[(n - 1) * 3] === redaTrait[(nB - 1) * 3] && r.points[(n - 1) * 3 + 1] === redaTrait[(nB - 1) * 3 + 1]
+    if (!debut && r.dirStart !== undefined) out.push({ quoi: `${r.inside ? 'pris' : 'reste'}.début`, az: azimut(r.dirStart) })
+    if (!fin && r.dirEnd !== undefined) out.push({ quoi: `${r.inside ? 'pris' : 'reste'}.fin`, az: azimut(r.dirEnd) })
+  }
+  return out
+})()
+const pireReda = redaPlans.reduce((m, h) => Math.max(m, Math.abs(h.az - REDA_AZ)), 0)
+/**
+ * LA MARGE DE LA CONDITION sur la capture de Reda — `2·r·tan θ` contre le pas de
+ * tracé, aux deux croisements. C'est le nombre qui décide si sa coupe franche est
+ * GRATUITE, et il est REPORTÉ ici parce qu'il ne s'asserte pas : il appartient à
+ * l'arbitrage, pas au banc.
+ */
+const redaMarge = (() => {
+  const th = Math.abs(((REDA_AZ - (-42.0)) * Math.PI) / 180)
+  const nB = redaTrait.length / 3
+  const out = []
+  // Les deux abscisses où le tracé traverse le quadrilatère, relevées sur les
+  // rubans eux-mêmes (aucune position supposée).
+  const rs = V.rubansDepuisSections(redaTrait, V.sectionsTransverses(redaTrait, redaLasso), true, true, undefined, undefined, redaLasso)
+  for (const rb of rs) {
+    if (!rb.inside) continue
+    for (const p of [[rb.points[0], rb.points[1]], [rb.points[(rb.points.length / 3 - 1) * 3], rb.points[(rb.points.length / 3 - 1) * 3 + 1]]]) {
+      let best = 0
+      let d2 = Infinity
+      for (let k = 0; k < nB; k++) {
+        const dx = redaTrait[k * 3] - p[0]
+        const dy = redaTrait[k * 3 + 1] - p[1]
+        if (dx * dx + dy * dy < d2) { d2 = dx * dx + dy * dy; best = k }
+      }
+      const r = redaTrait[best * 3 + 2]
+      const i0 = Math.max(1, best)
+      const pas = Math.hypot(redaTrait[i0 * 3] - redaTrait[(i0 - 1) * 3], redaTrait[i0 * 3 + 1] - redaTrait[(i0 - 1) * 3 + 1])
+      out.push({ r, pas, exige: 2 * r * Math.tan(th) })
+    }
+  }
+  return out
+})()
+const gAz = internes.length === 0 ? 'PRÉMISSE FAUSSE — aucune frontière interne : le cas asserterait sur un ensemble VIDE (leçon n°101)'
+  : redaPlans.length === 0 ? 'PRÉMISSE FAUSSE — la capture de Reda ne rend aucune frontière interne' : null
+j.cas(
+  '15 · le plan d’une frontière INTERNE est la normale de l’ARÊTE DU LASSO',
+  `${azArete.toFixed(1)}° sur la bande, au degré près (écart ≤ ${AZ_MAX}°) — 0,0° serait la tangente du parent, le défaut`,
+  gAz ?? `bande : ${internes.length} frontière(s), pire écart ${pireAz.toFixed(1)}°` +
+    ` ‖ REPORTÉ, non borné — la capture de Reda RECONSTRUITE ici rend ${redaPlans.map((h) => h.az.toFixed(1) + '°').join(' ')}` +
+    ` (l’arête vaut ${REDA_AZ}°, la tangente −42,0°) · la condition lui accorde ${redaMarge.map((m) => `${(RECOUVREMENT_MARGE_BANC * m.pas).toFixed(1)} px pour ${m.exige.toFixed(1)} exigés`).join(' · ')}`,
+  gAz === null && pireAz <= AZ_MAX,
+)
+
+/**
+ * ── 16. LES DEUX CÔTÉS D'UNE MÊME COUPURE SONT TRANCHÉS PAR LA MÊME DROITE ──
+ *
+ * C'est l'invariant dont le bloc `netCut` fait sa raison d'être, et il a été
+ * affirmé DEUX FOIS dans des commentaires avant d'être mesuré FAUX. Ce que la
+ * revue avait démoli : sur une coupe OBLIQUE, le morceau pris APPARAÎT et le
+ * reste DISPARAÎT à des points `i` DIFFÉRENTS, donc toute grandeur du PARENT
+ * évaluée « au point de la frontière » donne deux valeurs différentes.
+ *
+ * ⚠️ IL FAUT UN PARENT COURBE POUR QUE LE CAS AIT UN SENS. Sur un trait DROIT,
+ * les tangentes de deux points distincts sont égales : l'ancienne construction y
+ * passait, et le cas serait vert des deux côtés du correctif. Sur un arc, elles
+ * ne le sont plus — c'est la seule géométrie qui SÉPARE les deux constructions.
+ * L'écart est mesuré comme le SINUS entre les deux vecteurs (donc en droite, pas
+ * en sens : les deux plans d'une coupure sont la même DROITE, chacun orienté vers
+ * la matière de SON côté — cf. `planFrontiere`).
+ *
+ * ⚠️ ET LA COURBURE SE CHOISIT ENTRE DEUX MURS, les deux mesurés en balayant
+ * (Rc, longueur, s0, pente) — pas au jugé. TROP DROIT : la rotation de la
+ * tangente entre les deux points de frontière tombe sous la tolérance et le cas
+ * ne sépare plus rien. TROP COURBE : le trait s'échappe de la bande par le CÔTÉ
+ * au lieu de sa face de sortie, ou boucle et la retraverse — la prémisse « une
+ * entrée, une sortie, trois rubans » devient fausse, et à `Rc = 80` sur 500 px
+ * (l'arc que le cas 4 utilise, qui fait un TOUR COMPLET) les deux plans de la
+ * sortie sont légitimement DIFFÉRENTS : l'un est l'arête de sortie, l'autre
+ * l'arête de FLANC par laquelle le trait est parti. La garde de prémisse
+ * ci-dessous refuse de conclure dans ce régime plutôt que de le lire comme un
+ * défaut. Le premier couple retenu, `Rc = 300` sur 400 px (76° d'arc, sans
+ * boucle) avec une bande à 45°, laisse la tangente tourner ~7,6° entre les deux
+ * frontières — treize fois la tolérance.
+ *
+ * ⚠️ ET UNE GÉOMÉTRIE NE SUFFIT PAS. Celle-ci sépare l'ARÊTE de la TANGENTE et
+ * ne voit rien de l'APPARIEMENT des deux côtés : la revue a trouvé le défaut sur
+ * un arc BEAUCOUP plus mou (11,5° sur toute sa longueur), où un côté n'a aucune
+ * arête à élire. Les deux vivent donc dans ce cas, chacune avec son sabotage.
+ *
+ * `SIN_MAX = 0,01` ≈ 0,6° : la tolérance d'égalité de deux flottants, pas un
+ * seuil de qualité. Le défaut qu'il attrape se compte en degrés (sabotage joué).
+ */
+const SIN_MAX = 0.01
+/**
+ * DEUX GÉOMÉTRIES, ET CHACUNE DÉFEND UN DÉFAUT DIFFÉRENT — c'est pour ça qu'il
+ * en faut deux et pas une (sabotages joués, cf. le rapport de la tranche) :
+ *  · **A, l'arc large à bande de 45°** fait tourner la tangente du parent entre
+ *    les deux points de frontière : elle sépare le PLAN D'ARÊTE de la TANGENTE.
+ *    Elle ne voit RIEN du défaut d'appariement.
+ *  · **B, la géométrie de la revue** (arc de rayon 1500 sur 300 px — 11,5° d'arc,
+ *    un trait ORDINAIRE à peine courbe —, bande à 63°) : un côté élit son arête,
+ *    l'autre n'en trouve AUCUNE et retombe sur la tangente. Elle sépare
+ *    l'APPARIEMENT de l'élection par CÔTÉ, et elle seule. Sans elle, la marche
+ *    passait au vert en créant 28° d'écart là où l'état d'avant en faisait 1.
+ */
+const COUPURES = [
+  { nom: 'A · arc large, bande à 45°', bake: () => arcParent(300, 400), s0: 200, pente: 1 },
+  { nom: 'B · arc de la revue (Rc 1500), bande à 63°', bake: () => arcParent(1500, 300), s0: 150, pente: 2 },
+  { nom: 'C · le même, bande TRAPÈZE (63° puis 81°)', bake: () => arcParent(1500, 300), s0: 150, pente: 2, pente2: 6 },
+]
+const coupuresAppariees = COUPURES.map((c) => {
+  const bake = c.bake()
+  const poly = c.pente2 === undefined ? bandeSur(bake, c.s0, 60, c.pente) : bandeTrapeze(bake, c.s0, 60, c.pente, c.pente2)
+  const rs = V.rubansDepuisSections(bake, V.sectionsTransverses(bake, poly), true, true, undefined, undefined, poly)
+  const pris = rs.filter((r) => r.inside)
+  const nB = bake.length / 3
+  // Les deux restes, identifiés par le BOUT DU TRAIT qu'ils portent — pas par
+  // leur rang dans le tableau, qui est un détail de l'ordre de fermeture.
+  const avant = rs.filter((r) => !r.inside && r.points[0] === bake[0] && r.points[1] === bake[1])
+  const apres = rs.filter((r) => {
+    const n = r.points.length / 3
+    return !r.inside && r.points[(n - 1) * 3] === bake[(nB - 1) * 3] && r.points[(n - 1) * 3 + 1] === bake[(nB - 1) * 3 + 1]
+  })
+  if (rs.length !== 3 || pris.length !== 1 || avant.length !== 1 || apres.length !== 1)
+    return { nom: c.nom, garde: `PRÉMISSE FAUSSE — ${rs.length} rubans (${pris.length} pris, ${avant.length} avant, ${apres.length} après) : la coupe attendue n’a pas eu lieu` }
+  // ⚠️ GARDE DE PRÉMISSE — « trois rubans » ne donne PAS la topologie
+  // « avant · pris · après ». Quand la bande est plus ÉTROITE que le trait est
+  // large, le dehors est en DEUX morceaux LATÉRAUX qui COEXISTENT tout du long ;
+  // les étiquettes avant/après mentent alors, et le cas comparerait les plans de
+  // DEUX COUPURES DIFFÉRENTES — un faux positif à 45° mesuré en balayage. On
+  // exige donc que les deux restes ne se chevauchent pas le long du tracé.
+  const proche = (x, y) => {
+    let best = 0
+    let d2 = Infinity
+    for (let k = 0; k < nB; k++) {
+      const dx = bake[k * 3] - x
+      const dy = bake[k * 3 + 1] - y
+      const d = dx * dx + dy * dy
+      if (d < d2) {
+        d2 = d
+        best = k
+      }
+    }
+    return best
+  }
+  const nA = avant[0].points.length / 3
+  const finAvant = proche(avant[0].points[(nA - 1) * 3], avant[0].points[(nA - 1) * 3 + 1])
+  const debutApres = proche(apres[0].points[0], apres[0].points[1])
+  if (finAvant >= debutApres)
+    return { nom: c.nom, garde: `PRÉMISSE FAUSSE — les deux restes COEXISTENT (avant finit au point ${finAvant}, après commence au ${debutApres}) : ce n’est pas une coupe traversante` }
+  const sinus = (a, b) => (a === undefined || b === undefined ? null : Math.abs(a[0] * b[1] - a[1] * b[0]))
+  const entree = sinus(avant[0].dirEnd, pris[0].dirStart)
+  const sortie = sinus(pris[0].dirEnd, apres[0].dirStart)
+  if (entree === null || sortie === null) return { nom: c.nom, garde: 'PRÉMISSE FAUSSE — une des quatre frontières ne porte pas de plan' }
+  return {
+    nom: c.nom,
+    garde: null,
+    entree,
+    sortie,
+    dits: `${c.nom} : entrée ${azimut(avant[0].dirEnd).toFixed(1)}° vs ${azimut(pris[0].dirStart).toFixed(1)}° (sin ${entree.toFixed(4)})` +
+      ` · sortie ${azimut(pris[0].dirEnd).toFixed(1)}° vs ${azimut(apres[0].dirStart).toFixed(1)}° (sin ${sortie.toFixed(4)})`,
+  }
+})
+const gCoupure = coupuresAppariees.find((x) => x.garde !== null)
+j.cas(
+  '16 · les deux côtés d’une coupure portent la MÊME droite, sur TROIS géométries',
+  `sinus entre les deux plans ≤ ${SIN_MAX} aux DEUX coupures de CHAQUE géométrie`,
+  gCoupure ? `${gCoupure.nom} → ${gCoupure.garde}` : coupuresAppariees.map((x) => x.dits).join(' | '),
+  gCoupure === undefined && coupuresAppariees.every((x) => x.entree <= SIN_MAX && x.sortie <= SIN_MAX),
+)
+
+/* ═════ 17. LE LASSO À MAIN LEVÉE — la FORME, l'axe qui manquait ═════ */
+
+/**
+ * ── 17. SUR DES LASSOS À MAIN LEVÉE, LES DEUX CÔTÉS D'UNE COUPURE S'ACCORDENT ──
+ *
+ * ⚠️ CE CAS EXISTE PARCE QUE LES CAS 15 ET 16 NE SUFFISENT PAS, ET C'EST MESURÉ,
+ * pas supposé : ils jouent des BANDES à quatre sommets. Une revue a balayé la
+ * FORME du lasso — l'axe qu'aucun balayage de cette tranche ne faisait varier —
+ * et a trouvé **41 lassos sur 41** où les deux côtés d'une même coupure portaient
+ * des droites DIFFÉRENTES (33,3° d'écart moyen, 69,3° au pire) là où la tangente
+ * du parent en donnait 0,00°. Le générateur ci-dessous est le SIEN, repris tel
+ * quel avec sa graine : un banc qui reconstruirait sa propre forme de lasso
+ * repartirait à zéro sur l'axe qui a mordu.
+ *
+ * POURQUOI CE N'EST PAS COSMÉTIQUE : deux droites de rabotage différentes
+ * laissent entre elles un coin qui n'appartient à AUCUN morceau — des ENCOCHES
+ * sur la silhouette, aux coupures.
+ *
+ * DEUX GRANDEURS, DE POLARITÉ OPPOSÉE, ET UNE SEULE EST ASSERTÉE (leçon n°117) :
+ *  · l'ÉCART entre les deux plans d'une coupure — c'est l'invariant, il est
+ *    borné ici, et il doit valoir zéro comme la tangente ;
+ *  · l'encre DÉTRUITE contre le témoin TANGENTE — REPORTÉE, PAS BORNÉE, et il
+ *    faut dire pourquoi : elle reste SUPÉRIEURE à celle de la tangente, et ce
+ *    n'est pas ce cas-ci qui en décidera. Sa cause est mesurée et elle est
+ *    AILLEURS : le recouvrement d'un pas aux frontières (`rubansDepuisSections`)
+ *    est calibré pour une coupe PERPENDICULAIRE ; un plan OBLIQUE mord plus loin
+ *    le long de l'axe et le voisin ne l'atteint plus. La borner ici figerait dans
+ *    un banc un arbitrage qui appartient à Reda.
+ */
+const LASSOS_N = 160
+const DESAPP_MAX = 0.01
+/** LE GÉNÉRATEUR DE LA REVUE, à la ligne près : boucle fermée bruitée de 48 à 88
+ * sommets, ondulation 2-10 % — un lasso DOUX, pas une étoile. Graine 31. */
+function lassosLibres(graine, combien) {
+  let s = graine
+  const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  const out = []
+  for (let k = 0; k < combien; k++) {
+    const cx = 150 + rnd() * 300
+    const cy = -40 + rnd() * 80
+    const rx = 60 + rnd() * 160
+    const ry = 60 + rnd() * 160
+    const rot = rnd() * Math.PI
+    const n = 48 + Math.floor(rnd() * 40)
+    const amp = 0.02 + rnd() * 0.08
+    const f1 = 2 + Math.floor(rnd() * 4)
+    const f2 = 3 + Math.floor(rnd() * 5)
+    const ph1 = rnd() * 6.28
+    const ph2 = rnd() * 6.28
+    const p = []
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI * 2
+      const kk = 1 + amp * (Math.sin(f1 * t + ph1) + 0.6 * Math.sin(f2 * t + ph2))
+      const x = rx * kk * Math.cos(t)
+      const y = ry * kk * Math.sin(t)
+      p.push(cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot))
+    }
+    out.push(p)
+  }
+  return out
+}
+/** Le trait de la revue : 600 px, incliné de 3° — jamais axé sur l'écran. Le
+ * RAYON est un paramètre, et c'est le sujet : voir les deux régimes ci-dessous. */
+function trait17(r) {
+  const t = (3 * Math.PI) / 180
+  const p = []
+  const L = 600
+  const n = Math.round(L / PAS)
+  for (let k = 0; k <= n; k++) p.push(((L * k) / n) * Math.cos(t), ((L * k) / n) * Math.sin(t), r)
+  return Float32Array.from(p)
+}
+/** Boîte serrée sur l'encre du parent le plus large — `manque` et `hors` en sont
+ * tous deux des sous-ensembles, et les deux colonnes partagent la même boîte. */
+const BOX17 = [-80, 680, -80, 120]
+/** L'écart entre les deux plans d'une MÊME coupure — rubans triés le long du
+ * trait, la coupure `k` est la paire `(rubans[k].dirEnd, rubans[k+1].dirStart)`.
+ * C'est l'appariement de la revue, aucun voisinage inventé. */
+function desappariement(rs) {
+  const tri = [...rs].sort((a, b) => a.points[0] - b.points[0])
+  let pire = 0
+  let n = 0
+  for (let k = 0; k + 1 < tri.length; k++) {
+    // ⚠️ UNE COUPURE SÉPARE LE DEDANS DU DEHORS. Deux rubans VOISINS du MÊME
+    // côté ne sont pas les deux faces d'une coupure : c'est une SCISSION du
+    // dehors en deux morceaux latéraux, et leurs deux plans viennent de coupures
+    // DIFFÉRENTES. L'instrument de la revue ne posait pas cette condition — sur
+    // son rayon 60 la topologie ne se présentait pas, sur un rayon 20 si, et il
+    // lisait alors 24,8° d'écart entre deux bouts qui n'ont rien à s'accorder.
+    if (tri[k].inside === tri[k + 1].inside) continue
+    const a = tri[k].dirEnd
+    const b = tri[k + 1].dirStart
+    if (a === undefined || b === undefined) continue
+    n++
+    pire = Math.max(pire, Math.abs(a[0] * b[1] - a[1] * b[0]))
+  }
+  return { pire, n }
+}
+/**
+ * DEUX RÉGIMES DE RAYON, ET C'EST LE CŒUR DE CE CAS.
+ *
+ * Le recouvrement des morceaux aux frontières vaut UN PAS de tracé (~8,3 px de
+ * dessin, `rubansDepuisSections`, « recouvrir généreusement »). Un plan OBLIQUE à
+ * θ de la tangente exige, lui, `2·r·tan θ` de recouvrement AXIAL pour que le
+ * morceau voisin atteigne encore ce que ce plan a retiré. Le rapport de ces deux
+ * longueurs décide de tout, et le rayon y est le seul terme libre :
+ *
+ *  · **r ≤ 24**, le domaine des quatre BROSSES (Stylo 6, Technique 12,5,
+ *    Pinceau 16, Surligneur 24 en rayon de dessin) : `2·r·tan 12°` vaut ~10 px,
+ *    l'ordre du pas. L'encre détruite est au bruit et le débord s'effondre. C'est
+ *    le régime ASSERTÉ ici, sur les deux polarités.
+ *  · **r = 60**, hors de portée des brosses mais ATTEIGNABLE par le REMPLISSAGE
+ *    (`main.ts`, un ruban rectangulaire dont le rayon monte à 300 px de dessin) :
+ *    ~25 px exigés contre 8,3 disponibles. La CONDITION DE FAISABILITÉ y refuse
+ *    donc la quasi-totalité des arêtes et la coupe redevient celle de la tangente
+ *    — l'encre détruite y est asservie AUSSI, et le prix est visible dans la
+ *    colonne débord : il n'y a plus de gain à ce rayon-là. C'est le choix assumé
+ *    « ne rien casser » plutôt que « gagner en détruisant ».
+ */
+const R17_BROSSE = 20
+const R17_REMPLI = 60
+/** Encre détruite tolérée EN TOTAL sur les lassos rastérisés, en px². Le témoin
+ * TANGENTE en laisse déjà quelques dizaines sur le même balayage (la découpe en
+ * rubans n'est pas exacte) : on borne l'ÉCART, pas la valeur. */
+const DETRUIT_MARGE = 40
+function balayerMainLevee(r, combien) {
+  const bake = trait17(r)
+  const br = { ...BROSSE, size: 2 * r }
+  const parent = aire(tess([...bake], { ...br, capStart: true, capEnd: true }), ...BOX17)
+  const res = { n: 0, pireEcart: 0, pireSeed: -1, detruitA: 0, detruitB: 0, horsA: 0, horsB: 0, nRaster: 0 }
+  const lassos = lassosLibres(31, LASSOS_N)
+  const union = (rs, pris) => {
+    const g = new Uint8Array(parent.g.length)
+    for (const rb of rs) {
+      if (pris && !rb.inside) continue
+      const o = { ...br, capStart: rb.capStart, capEnd: rb.capEnd }
+      if (rb.dirStart !== undefined) o.cutStartDir = rb.dirStart
+      if (rb.dirEnd !== undefined) o.cutEndDir = rb.dirEnd
+      const p0 = rb.points[0]
+      const p1 = rb.points[1]
+      const pts = []
+      for (let i = 0; i < rb.points.length / 3; i++) pts.push(rb.points[i * 3] - p0, rb.points[i * 3 + 1] - p1, rb.points[i * 3 + 2])
+      const gg = aire(tess(pts, o), BOX17[0] - p0, BOX17[1] - p0, BOX17[2] - p1, BOX17[3] - p1)
+      for (let i = 0; i < g.length && i < gg.g.length; i++) if (gg.g[i]) g[i] = 1
+    }
+    return g
+  }
+  for (let k = 0; k < lassos.length; k++) {
+    const poly = lassos[k]
+    let A
+    let B
+    try {
+      A = V.rubansDepuisSections(bake, V.sectionsTransverses(bake, poly), true, true, undefined, undefined, poly)
+      B = VT.rubansDepuisSections(bake, VT.sectionsTransverses(bake, poly), true, true, undefined, undefined, poly)
+    } catch {
+      continue
+    }
+    if (!A.some((x) => x.inside)) continue
+    // ⚠️ DEUX PRÉMISSES DIFFÉRENTES, ET C'EST LE POINT. L'ÉCART entre les deux
+    // côtés d'une coupure n'a de sens que là où une coupure est DÉFINIE : garde
+    // stricte de la revue (exactement 3 rubans, 2 coupures à plan des deux
+    // côtés). Les deux grandeurs d'ENCRE, elles, se mesurent sur la réunion
+    // contre le parent — aucun appariement n'y entre, donc AUCUNE raison de
+    // filtrer. Les filtrer était un défaut mesuré du cas : le régime coûteux
+    // d'une marge trop large vit précisément dans les topologies à plus de trois
+    // rubans, et le sabotage « f hors bande » passait au vert.
+    const d = desappariement(A)
+    if (A.length === 3 && B.length === 3 && d.n === 2) {
+      res.n++
+      if (res.pireSeed < 0 || d.pire > res.pireEcart) {
+        res.pireEcart = d.pire
+        res.pireSeed = k
+      }
+    }
+    // Les DEUX POLARITÉS, sur les `combien` premiers lassos : la rastérisation
+    // coûte, et `combien` suffit à les chiffrer.
+    if (res.nRaster >= combien) continue
+    res.nRaster++
+    const uA = union(A, false)
+    const uB = union(B, false)
+    const pA = union(A, true)
+    const pB = union(B, true)
+    for (let i = 0; i < parent.g.length; i++) {
+      const gx = i % parent.W
+      const gy = (i - gx) / parent.W
+      const dedans = pointInPolyBanc(BOX17[0] + (gx + 0.5) / S, BOX17[2] + (gy + 0.5) / S, poly)
+      if (parent.g[i]) {
+        if (!uA[i]) res.detruitA++
+        if (!uB[i]) res.detruitB++
+      }
+      if (!dedans) {
+        if (pA[i]) res.horsA++
+        if (pB[i]) res.horsB++
+      }
+    }
+    res.detruitA /= 1
+    res.detruitB /= 1
+  }
+  res.detruitA /= S * S
+  res.detruitB /= S * S
+  res.horsA /= S * S
+  res.horsB /= S * S
+  return res
+}
+/** Le prédicat d'appartenance DU BANC (lancer de rayon), pas celui de la
+ * production : un instrument qui emprunterait le prédicat qu'il vérifie ne
+ * pourrait pas le contredire. */
+function pointInPolyBanc(x, y, poly) {
+  let dedans = false
+  const m = poly.length / 2
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    const xi = poly[i * 2]
+    const yi = poly[i * 2 + 1]
+    const xj = poly[j * 2]
+    const yj = poly[j * 2 + 1]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) dedans = !dedans
+  }
+  return dedans
+}
+const mlBrosse = balayerMainLevee(R17_BROSSE, 30)
+const mlRempli = balayerMainLevee(R17_REMPLI, 30)
+const gML = mlBrosse.n < 20 ? `PRÉMISSE FAUSSE — seulement ${mlBrosse.n} lassos concluants sur ${LASSOS_N} : le balayage ne dit plus rien` : null
+j.cas(
+  '17 · sur des lassos À MAIN LEVÉE, la coupe s’accorde et ne détruit rien, AUX DEUX RAYONS',
+  `sinus ≤ ${DESAPP_MAX} · encre détruite ≤ tangente + ${DETRUIT_MARGE} px² · débord ≤ celui de la tangente — aux DEUX régimes de rayon`,
+  gML ??
+    `r ${R17_BROSSE} (brosses) : ${mlBrosse.n} lassos · pire sinus ${mlBrosse.pireEcart.toFixed(4)} (seed ${mlBrosse.pireSeed})` +
+      ` · détruit ${mlBrosse.detruitA.toFixed(0)} vs ${mlBrosse.detruitB.toFixed(0)} px² · débord ${mlBrosse.horsA.toFixed(0)} vs ${mlBrosse.horsB.toFixed(0)} px²` +
+      ` ‖ r ${R17_REMPLI} (remplissage) : ${mlRempli.n} lassos · pire sinus ${mlRempli.pireEcart.toFixed(4)}` +
+      ` · détruit ${mlRempli.detruitA.toFixed(0)} vs ${mlRempli.detruitB.toFixed(0)} px²` +
+      ` · débord ${mlRempli.horsA.toFixed(0)} vs ${mlRempli.horsB.toFixed(0)} px²`,
+  gML === null &&
+    mlBrosse.pireEcart <= DESAPP_MAX &&
+    mlRempli.pireEcart <= DESAPP_MAX &&
+    mlBrosse.detruitA <= mlBrosse.detruitB + DETRUIT_MARGE &&
+    mlBrosse.horsA <= mlBrosse.horsB &&
+    // AUX DEUX RAYONS, et sans report : c'est la CONDITION DE FAISABILITÉ qui le
+    // permet — au régime du remplissage elle refuse la quasi-totalité des arêtes,
+    // donc la coupe y redevient celle de la tangente au px² près. Le prix est
+    // écrit dans la colonne débord : il n'y a plus de gain là-bas.
+    mlRempli.detruitA <= mlRempli.detruitB + DETRUIT_MARGE &&
+    mlRempli.horsA <= mlRempli.horsB,
+)
+
+/* ═════ 18. LE BORD QUI LONGE LA LARGEUR — ce que le seuil refuse ═════ */
+
+/**
+ * ── 18. UNE ARÊTE PRESQUE PARALLÈLE AU TRACÉ NE DEVIENT PAS UN PLAN DE COUPE ──
+ *
+ * La géométrie est celle qu'une revue a construite pour mettre en défaut le
+ * RETRAIT du seuil : un lasso dont le bord bas passe DANS la largeur d'un trait
+ * épais (y = −50 pour un rayon 60) et remonte de `a` degrés seulement. Ce bord
+ * est alors la SEULE borne de l'intervalle, donc l'arête élue ; sa normale est à
+ * ~90° de la tangente, le plan devient PARALLÈLE au trait et RASE le ruban sur
+ * toute sa longueur au lieu de le couper. Chiffré par la revue : **900,1 px²
+ * détruits contre 9,2** à a = 0,5°.
+ *
+ * C'est ce cas, et lui seul, que `PLAN_COS_MIN` existe pour refuser — les lassos
+ * à main levée du cas 17 n'y touchent pas (le seuil n'y change la destruction que
+ * de quelques pour cent, mesuré). Sans ce cas-ci, retirer le seuil ne ferait
+ * tomber AUCUN banc (sabotage joué).
+ *
+ * La borne est le TÉMOIN, pas une constante : l'arête ne doit pas détruire plus
+ * que la tangente, à `MARGE_LONGE` près. On ne demande pas un zéro que la
+ * représentation en rubans ne rend pas.
+ */
+const MARGE_LONGE = 20
+const longeLargeur = (() => {
+  const R18 = 60
+  const B18 = { ...BROSSE, size: 2 * R18 }
+  const BOX = [-150, 750, -260, 400]
+  const bake = (() => {
+    const p = []
+    for (let x = 0; x <= 600; x += PAS) p.push(x, 0, R18)
+    return Float32Array.from(p)
+  })()
+  const parent = aire(tess([...bake], { ...B18, capStart: true, capEnd: true }), ...BOX)
+  const manqueDe = (Vm, poly) => {
+    const rs = Vm.rubansDepuisSections(bake, Vm.sectionsTransverses(bake, poly), true, true, undefined, undefined, poly)
+    const g = new Uint8Array(parent.g.length)
+    for (const r of rs) {
+      const o = { ...B18, capStart: r.capStart, capEnd: r.capEnd }
+      if (r.dirStart !== undefined) o.cutStartDir = r.dirStart
+      if (r.dirEnd !== undefined) o.cutEndDir = r.dirEnd
+      const p0 = r.points[0]
+      const p1 = r.points[1]
+      const pts = []
+      for (let i = 0; i < r.points.length / 3; i++) pts.push(r.points[i * 3] - p0, r.points[i * 3 + 1] - p1, r.points[i * 3 + 2])
+      const gg = aire(tess(pts, o), BOX[0] - p0, BOX[1] - p0, BOX[2] - p1, BOX[3] - p1)
+      for (let i = 0; i < g.length && i < gg.g.length; i++) if (gg.g[i]) g[i] = 1
+    }
+    let m = 0
+    for (let i = 0; i < parent.g.length; i++) if (parent.g[i] && !g[i]) m++
+    return { manque: m / (S * S), plans: rs.filter((r) => r.dirStart !== undefined || r.dirEnd !== undefined).length }
+  }
+  const out = []
+  for (const a of [0.5, 2, 10]) {
+    const ta = Math.tan((a * Math.PI) / 180)
+    const poly = [200, -50, 400, -50 + 200 * ta, 400, -50 + 200 * ta + 350, 200, -50 + 350]
+    const A = manqueDe(V, poly)
+    const B = manqueDe(VT, poly)
+    out.push({ a, mA: A.manque, mB: B.manque, plans: A.plans })
+  }
+  return out
+})()
+const gLonge = longeLargeur.every((x) => x.plans === 0)
+  ? 'PRÉMISSE FAUSSE — aucun morceau ne porte de plan : le lasso ne coupe rien, le cas asserterait sur du vide'
+  : null
+j.cas(
+  '18 · un bord qui LONGE la largeur ne devient pas un plan de coupe',
+  `encre détruite ≤ celle du témoin TANGENTE + ${MARGE_LONGE} px² (900,1 contre 9,2 px² sans le seuil, à a = 0,5°)`,
+  gLonge ?? longeLargeur.map((x) => `a ${x.a}° : arête ${x.mA.toFixed(1)} vs tangente ${x.mB.toFixed(1)} px²`).join(' · '),
+  gLonge === null && longeLargeur.every((x) => x.mA <= x.mB + MARGE_LONGE),
 )
 
 /* ═══════════════════════ LES CONTRE-PREUVES ═══════════════════════ */

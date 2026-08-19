@@ -71,9 +71,11 @@ export interface BrushOptions {
    */
   netCut?: boolean
   /**
-   * LE PLAN DE COUPE VOYAGE AVEC LE MORCEAU (découpe transverse) — direction du
-   * tracé PARENT au point exact où il a été tranché, en px de DESSIN et dans le
-   * repère LOCAL du morceau, celui de `points`.
+   * LE PLAN DE COUPE VOYAGE AVEC LE MORCEAU (découpe transverse) — normale du
+   * plan qui a tranché, en px de DESSIN et dans le repère LOCAL du morceau,
+   * celui de `points`. C'est la normale de l'ARÊTE DU LASSO au point de coupure
+   * (`transverse.ts`, `planFrontiere`) ; à défaut d'arête utilisable, la tangente
+   * du tracé PARENT à ce point.
    *
    * Sans elle, le bloc `netCut` DEVINE la normale de son plan sur le premier
    * (resp. dernier) segment BRUT du morceau. Sur un morceau LONGITUDINAL ce
@@ -1275,9 +1277,12 @@ export function tessellateStroke(
   // devinette ci-dessus suppose que le premier segment du morceau suit la ligne
   // centrale du parent, ce qui est vrai d'une coupe longitudinale et FAUX d'un
   // ruban transverse (cf. `BrushOptions.cutStartDir`). La direction fournie est
-  // la tangente du PARENT au point de coupure : elle garantit le même invariant,
-  // et plus fortement — les deux côtés d'une même coupure naissent du même
-  // segment du parent, donc reçoivent littéralement la même direction.
+  // la normale de l'ARÊTE DU LASSO au point de coupure. L'invariant « les deux
+  // côtés d'une même coupure portent la MÊME droite » n'est PAS garanti par
+  // l'identité d'arête (un côté peut n'en élire aucune — mesuré, 28,3° d'écart) :
+  // c'est `apparier` (`transverse.ts`) qui le tient, en donnant le plan trouvé
+  // au côté qui n'a rien trouvé, sous la condition de faisabilité
+  // `2·r·tanθ ≤ pas·cosθ` — au-delà, repli sur la tangente PARTAGÉE.
   //
   // Toujours en px de DESSIN, dans le repère local du morceau : la même unité et
   // le même référentiel que `rawX`/`rawY` qu'elle remplace (leçon n°50).
