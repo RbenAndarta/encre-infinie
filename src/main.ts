@@ -4666,6 +4666,32 @@ function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
   return [camera.worldToScreenX(bx, by), camera.worldToScreenY(bx, by)]
 }
 
+/**
+ * ═══ LE VERROU, DANS LES DEUX BRANCHES (décision Reda) ═══
+ *
+ * `estVerrouille` écarte le trait dans les DEUX portées ci-dessous — mono-calque
+ * et multi-calques. Écrit deux fois parce qu'il y a deux boucles, et c'est
+ * exactement la classe de la leçon n°105 : corriger un motif à un endroit ne le
+ * corrige pas là où il se répète. Un banc à deux moitiés le vérifie
+ * (`banc:verrou-gomme`), et un sabotage d'une ligne le fait tomber.
+ *
+ * ⚠️ CE QUE LE VERROU COUVRE, ET CE QU'IL NE COUVRE PAS. Cette gomme-ci est la
+ * gomme AU TRAIT : elle supprime des objets, donc le verrou d'objet la concerne
+ * directement. La gomme PIXEL, elle, ne passe pas par ici : elle pose un trait
+ * `erase` qui écrit une profondeur dans le champ, et rien dans ce mécanisme ne
+ * sait lire un `objLock` — masquer un trait verrouillé au depth buffer serait un
+ * autre chantier (leçon n°52). Le verrou de CALQUE, lui, la couvre déjà par
+ * l'autre bout : on ne dessine pas sur un calque verrouillé
+ * (`refuseCalqueVerrouille`). C'est donc `objLock` + gomme pixel qui reste
+ * ouvert, et c'est dit plutôt que tu.
+ *
+ * ⚠️ EFFET DE BORD VOULU sur le commentaire de `pileSousPointe` : il annonce
+ * « le MÊME hit-test que la gomme au trait, jamais une seconde vérité de
+ * visée ». C'était vrai du HIT-TEST et faux de la PORTÉE — le clic
+ * (`inSelectionGroup`) et l'Automatic (`dansPorteeVisible`) écartaient déjà les
+ * traits verrouillés, la gomme non. Les trois portent maintenant la même règle,
+ * et la phrase est vraie telle quelle. Vérifié aux trois sites.
+ */
 function eraseAt(px: number, py: number): void {
   const [wx, wy] = camera.screenToWorld(px, py)
   const rw = tools.eraserSize / camera.zoom
@@ -4691,6 +4717,10 @@ function eraseAt(px: number, py: number): void {
     index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
       if (s.erase || s.layerId !== stack.activeId) return
+      // BRANCHE 1/2 — le verrou. Testé AVANT le hit-test, comme les deux autres
+      // rejets : un trait qu'on n'a pas le droit de toucher ne mérite pas un
+      // `strokeHitAt`.
+      if (estVerrouille(s)) return
       // Écarté AVANT le test de recouvrement, comme ci-dessous : un candidat
       // qui ne peut plus gagner ne mérite pas un `strokeHitAt` (le seul coût
       // par point non trivial de cette boucle).
@@ -4726,6 +4756,9 @@ function eraseAt(px: number, py: number): void {
     index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
       if (s.erase || !scope.includes(s.layerId)) return
+      // BRANCHE 2/2 — le MÊME verrou. Deux boucles, deux écritures : c'est la
+      // leçon n°105, et elle se paie ici en une ligne plutôt qu'en une session.
+      if (estVerrouille(s)) return
       const rang = stack.orderIndex(s.layerId)
       // Écarté AVANT le test de recouvrement : un candidat qui ne peut plus
       // gagner ne mérite pas un `strokeHitAt` (le seul coût par point non trivial
