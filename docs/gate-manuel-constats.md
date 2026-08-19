@@ -1943,3 +1943,29 @@ de banc qui rougit sans lui (`banc:gomme-ordre` ou cas dédié : un trait
 verrouillé survit au passage de la gomme, un déverrouillé meurt — les deux
 moitiés). Le commentaire de `pileSousPointe` devient VRAI tel quel.
 Les n°2 (QuickShape 1 000 ms) et n°3 (cristallisation gardée) sont confirmés.
+
+## LES QUATRE PARIS, MESURÉS (campagne 20h, rapport-paris.md — 297 l, verdicts par ENSEMBLES)
+
+| pari | verdict |
+|---|---|
+| 1 · ce qui survit à un aperçu armé (⌘S, galerie, rejeu, import) | **VERT 4/4** — le parent entier, prouvé par ensembles d'ids |
+| 2 · la rafale IndexedDB (514 traits, collage) | **VERT** — mais 1 ROUGE trouvé à côté (2c) |
+| 3 · l'undo d'un `split` à ~450 groupes | **VERT** — 3 ms, intégrité parfaite |
+| 4 · la réjection de paume | **ROUGE** — n'existe pas, et pire (voir A) |
+
+**ROUGE 2c — l'écriture avortée perd des traits EN SILENCE, définitivement.**
+`flush()` fait `dirty.clear()` AVANT le commit, aucun gestionnaire sur le chemin
+débouncé. Mesuré : un seul `transaction.abort()` (= quota atteint, éviction,
+base abîmée) → **20 traits perdus au rechargement, 0 message, bandeau jamais
+appelé**. Forme exacte de la leçon n°36. → TRANCHE DE CORRECTION en file :
+re-marquer `dirty` sur abort/error + appeler `suspendreSauvegarde()`.
+
+**ROUGE 4-A — une paume brève coûte DEUX traits.** Un second contact < 350 ms
+pendant un tracé : `abandonGeste()` jette le tracé en cours ET éteint
+`gestureActive` — puis, au relâché, la garde du tap-2-doigts (`nav.ts:829`)
+teste `!gestureActive()`… désarmée par l'étape d'avant → `undo()` → **le trait
+PRÉCÉDENT disparaît aussi**. Motif de `c044a14` pris par l'autre bout :
+l'extinction du drapeau ouvre la porte que le drapeau gardait. → TRANCHE DE
+CORRECTION en file : le tap-undo doit lire l'état AU CONTACT, pas au relâché.
+La réjection de paume COMPLÈTE (équiv. « Disable touch actions » Procreate)
+reste HORS RUN : exige la tablette de Reda et une préférence produit.
