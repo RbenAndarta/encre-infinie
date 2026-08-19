@@ -1,16 +1,15 @@
 # DOSSIER DE GATE GLOBAL — vagues 4 → 10 + les deux campagnes
 
-> **État de ce document : `22b69d1`** (`vague10-theme`, 2026-08-19).
+> **État de ce document : fin de campagne, `vague10-theme` (2026-08-19).**
 > **`main` est INTACT** — rien n'a jamais été mergé sans ton « c'est bon ».
-> Ce document est **INCOMPLET PAR CONSTRUCTION** : la campagne en cours y
-> ajoutera des sections datées jusqu'à sa fin. Chaque section porte la date et
-> le commit de son état ; si une section n'a pas de date, elle n'a pas été
-> revue depuis l'entête.
+> La campagne 20 H est **CLOSE** : ce document est **COMPLET** — les § 1.4,
+> § 3.3 et § 4.4 annoncés « à compléter » l'ont été en fin de campagne.
+> Chaque section porte la date et le commit de son état ; si une section n'a
+> pas de date, elle n'a pas été revue depuis l'entête.
 >
-> **Sections à compléter en fin de campagne** : § 1.4 (les gestes de la
-> campagne — T4/T5 de la découpe et les tranches du zoom encore en garde),
-> § 3.3 (table des correctifs, dernières lignes), § 4.4 (réserves des tranches
-> non closes).
+> Une **version à cases cochables** de ce dossier existe en artifact
+> (« Pupitre de gate ») — elle est GÉNÉRÉE depuis ce fichier, qui reste la
+> seule source de vérité.
 
 ## À quoi sert ce document
 
@@ -292,7 +291,7 @@ le GLISSEMENT**, pas au posé.
   travail n'est plus sauvegardé » (fatal, sans sortie). Le fatal écrase le
   transitoire, jamais l'inverse.
 
-## § 1.4 — BLOC E : LES TRANCHES ENCORE EN GARDE (à compléter)
+## § 1.4 — BLOC E : LES TRANCHES DE FIN DE CAMPAGNE (toutes committées)
 
 *(section mise à jour le 2026-08-19 en fin de campagne, `8455a61` — TOUT est
 committé, plus rien n'est en garde)*
@@ -387,7 +386,7 @@ dont la réponse ouvre ou ferme un chantier entier.
 
 ## § 2.4 — ⚠️ UNE QUESTION NEUVE, ET ELLE PORTE SUR TES DOCUMENTS
 
-*(2026-08-19 — tranche en garde, § 1.4)*
+*(2026-08-19 — tranche committée `8455a61`, § 1.4)*
 
 **Ce qui change** : jusqu'ici, gommer posait une **bande invisible** qui MASQUE
 l'encre sans la retirer. C'est ce qui rendait une zone gommée **piégée** — la
@@ -671,7 +670,7 @@ faut-il payer l'élargissement du recouvrement ?
 
 ### Et la LAME ⌥ vient de rejoindre exactement le même arbitrage
 
-*(2026-08-19 — tranche en garde, § 1.4)*
+*(2026-08-19 — tranche committée `8455a61`, § 1.4)*
 
 Ce qui précède parle du lasso. **La lame droite ⌥ tombe sous la même loi, pour
 la même raison, et elle sera fermée par le même chantier.**
