@@ -304,7 +304,7 @@ session, chiffres dans les messages de commit) :
 |---|---|---|
 | **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous — il reste son observabilité | `adbc927` |
 | **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **avec la même limite d'angle que le lasso, § 5.1** | `146b1a3` |
-| **Zoom phase 1, T2** — LA LOUPE | la re-tessellation locale : le mur de fidélité recule de 10^5 à 10^10 (§ 5.2) | `0fa5d4e` |
+| **Zoom phase 1, T2** — LA LOUPE | la re-tessellation locale ré-ancrée. ⚠️ **Corrigé après coup (constat n°23)** : elle ne répare que le terme de TRANSLATION — l'étendue du mesh reste entière, et l'encre DISPARAÎT au-delà de ~10^12 sur un trait long. Le vrai correctif est le clip au visible (T3), en chantier | `0fa5d4e` |
 | **Zoom phase 1, T4** — seuils + HUD | les seuils de la loupe sourcés à la mesure (deux propositions de changement REFUSÉES par leurs propres chiffres), ligne HUD | `aca16cf` |
 | **Visée T6** | le rayon de prise du clic/gomme/lasso suit le trait RÉEL : resserré sur un morceau fin, élargi sur un trait épais | `2a51e99` |
 | **Découpe T7** — la gomme DESTRUCTIVE | « effacé donc effacé » : un coup de gomme DÉCOUPE les traits au lieu de poser une bande qui les masque. ⚠️ **Une question nommée t'attend, § 2.4** ; 7 refus nommés, dont symétrie et translucide | `8455a61` |
@@ -482,7 +482,7 @@ en dernier, qui étaient les plus graves. 12 bancs au dépôt, 135 cas verts.
 | 7 | **La paume ne coûte plus aucun trait**, et une écriture refusée se reprend toute seule et le DIT | `d926bcf` | paume, tap 2 doigts, bandeau | **D.8**, **D.9** |
 | 8 | **Zoom phase 1, T1** — l'ancre du tessellateur en un seul site. Invisible : c'est de la plomberie, neutre au bit sur 20 régimes | `22b69d1` | (rien à voir — c'est le § A.1 qui le garde) | A.1 |
 | 9 | *Travaux de mesure sans effet visible* : l'oracle du zoom profond (`051cbb2`), les quatre paris (`5f1a6a6`), la représentation sans plafond (`79be8ec`) | — | — | — |
-| 10 | **LA LOUPE** — le mur de fidélité du zoom recule de 10^5 à **10^10** (re-tessellation locale ancrée près de la caméra, plafond 24, hystérésis) | `0fa5d4e` | plonger au cœur d'un trait | **D.6**, § 5.2 |
+| 10 | **LA LOUPE** — re-tessellation locale ancrée près de la caméra (plafond 24, hystérésis). ⚠️ le « mur reculé à 10^10 » annoncé était mesuré par un instrument aveugle à l'ÉTENDUE — voir § 5.2 et le constat n°23 : l'enveloppe réelle d'un trait long reste ~10^12 | `0fa5d4e` | plonger au cœur d'un trait | **D.6**, § 5.2 |
 | 11 | **Découpe T4 retirée par sa propre mesure** — il reste l'observabilité du garde | `adbc927` | (rien — voir § 1.4) | § 1.4 |
 | 12 | **La lame ⌥ coupe en biais comme le lasso** — même loi, même code partagé | `146b1a3` | lame en biais sur un trait épais | **D.2**, § 5.1 |
 | 13 | **Seuils de la loupe sourcés à la mesure** + ligne HUD (touche `d`) — deux changements de seuil proposés puis REFUSÉS par leurs propres chiffres | `aca16cf` | (HUD debug seulement) | § 5.2 |
@@ -723,11 +723,20 @@ mesurent pas la même chose.**
 l'image tient — mais le bord d'un trait ancien n'est plus exactement là où le
 document le dit, et le pan devient grossier.
 
-**Et c'est en train d'être comblé pendant que tu lis ceci.** La **loupe** (zoom
-phase 1, tranche T2, § 1.4) re-tessellise localement la portion visible d'un
-trait avec des coordonnées ré-ancrées près de la caméra : c'est exactement la
-grandeur « fidélité de bord » qu'elle repousse. **Si elle atterrit avant ton
-gate, ce paragraphe sera mis à jour avec ses chiffres.**
+**La loupe a atterri (`0fa5d4e`), et ton constat n°23 (2026-08-19, parasites à
+10^14,9 malgré elle) a forcé la mise à jour honnête de ce paragraphe.** Ce que
+l'enquête a mesuré : la loupe ne répare que le terme de TRANSLATION (où le mesh
+est posé — exact au bit sur le trait vif) mais PAS le terme d'ÉTENDUE : le mesh
+couvre toujours le trait ENTIER, et quand son étendue à l'écran dépasse
+**~10^15 px** (soit ~10^12 de zoom pour un trait de 660 px — plus court, le mur
+recule d'autant), le rastériseur f32 du GPU cesse de couvrir l'écran :
+**l'encre DISPARAÎT par plaques à bords nets** — le fond que tu vois n'est pas
+« ce qui perce », c'est « ce qui reste ». Deux instruments certifiaient le faux
+pendant que tu voyais le vrai : la sonde de la loupe (aveugle à l'étendue) et
+l'extract du banc (qui ne lit pas le même rendu que ton écran). **Le correctif
+est la tranche T3 « clip au visible »** (ne tesseller que la portion du trait
+dans la fenêtre, ré-ancrée) — en chantier dans la campagne en cours, avec la
+correction des deux instruments AVANT tout banc.
 
 La butée n'inscrit d'ailleurs **aucune constante en dur** : elle lit une
 fonction, précisément pour que la loupe la fasse reculer d'elle-même sans qu'on

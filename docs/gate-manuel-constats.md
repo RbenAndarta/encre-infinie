@@ -1972,3 +1972,48 @@ l'extinction du drapeau ouvre la porte que le drapeau gardait. → TRANCHE DE
 CORRECTION en file : le tap-undo doit lire l'état AU CONTACT, pas au relâché.
 La réjection de paume COMPLÈTE (équiv. « Disable touch actions » Procreate)
 reste HORS RUN : exige la tablette de Reda et une préférence produit.
+
+---
+
+# CONSTAT N°23 (Reda, 2026-08-19) — l'encre DISPARAÎT au zoom profond malgré la loupe
+
+**Le signalement** : « j'ai fait ⌘R et j'ai toujours le bug à 10^14,9 » puis, repro
+exacte : Repère 7 (×3,919e14), « le fond est censé être orange mais on voit le fond
+de canvas ». HUD au même instant : loupe 20/24 actives, « pire écart 4,1e-5 px » —
+l'indicateur certifiait le parfait pendant que l'écran montrait le défaut.
+
+**L'enquête** (agent enq-zoom23, lecture seule, contexte navigateur neuf, rapport
+complet `rapport-constat23.md` au scratchpad de session + captures c23*) :
+
+1. **L'étage coupable est le MESH SOUS LOUPE lui-même** — prouvé par coupure
+   d'étage : sans le champ de chunks l'image est bit-identique ; sans les meshes,
+   plus un pixel d'aplat. Tuiles hors de cause par constat (`farMode=false`,
+   0 enfant) ; calques hors de cause pour CE symptôme.
+2. **Rien ne « perce » : l'encre est ABSENTE.** À ×3,9e14, image de référence et
+   image meshes-coupés sont identiques au bit (SHA-1 `e7d0566b`) alors que les
+   24 loupes sont posées, visibles, positionnées. Le fond est ce qui reste.
+3. **La loi du mur, mesurée** : la grandeur qui casse est **l'ÉTENDUE À L'ÉCRAN du
+   mesh** = étendue_du_trait × camZoom/drawZoom, seuil empirique **~10^15 px**
+   (trait 660 px → mur à ~10^12,5 ; trait 40 px → mur à ~10^13,5). La loupe corrige
+   la TRANSLATION (ancre), pas l'ÉTENDUE : au fond du zoom l'écran tombe DANS un
+   triangle dont les sommets sont à ~10^17 px, que le rastériseur f32 ne couvre plus.
+   C'est le raffinement du n°22 (dont le « ratio 10^11,3 » était l'étendue d'un
+   gribouillis particulier).
+4. **Deux instruments MENTENT, à corriger avant tout banc du correctif** :
+   `precisionEcran()` ignore le terme d'étendue (loi complète :
+   `max(A, étendue_écran) × 2⁻²⁴`) ; et `renderer.extract` ne rend PAS ce que
+   l'écran montre à ces zooms (0 % vs 29,6 % mesurés au même instant) — le 51/0 de
+   `banc:zoom-profond` est vert sur cet instrument-là.
+5. **Le composite (3 calques) est faux AUTREMENT** : il ne fabrique pas d'aplats,
+   il PERD toute l'encre à ces zooms (100 % → 0 %). La piste « calques » du n°22
+   reste ouverte sur la combinaison exacte de Reda (non reproduite : pas de porte
+   de banc pour la couleur active).
+6. **Non vérifié** : `?legacy=1` ; l'origine matérielle exacte du seuil ~10^15 px
+   (empirique, deux encadrements).
+
+**Le correctif** : la tranche **T3 « clip au visible »** (`docs/zoom-profond.md`,
+phase 1) — ne tesseller que la portion visible, ré-ancrée ; `optionsEcran()` doit
+BORNER en plus de décaler, `tessellateStroke` accepte une fenêtre, `recalerLoupe`
+se rebranche sur la fenêtre (plus seulement l'ancre) ; les capuchons des bouts
+coupés ne doivent pas apparaître au bord de l'écran. Sans elle, la loupe n'achète
+rien au-delà de ~10^12. En chantier (campagne ZOOM∞), instruments d'abord.
