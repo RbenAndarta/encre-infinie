@@ -1816,3 +1816,58 @@ banc) et le cas 6 (l'échange exact du rabattement, qui porte sa propre
 attribution dans sa sortie : HEAD −1,44 · QUAD_LAISSE=0 −1,44). Le mécanisme
 navigateur des 21 px supplémentaires est PARQUÉ pour investigation ; le juge
 final est le ressenti de Reda au gate.
+
+## CONSTAT N°22 DE REDA (2026-08-19) — parasites de couleur au zoom très profond
+
+> Signalé avec quatre captures : fond de canvas JAUNE, calque 2 peint en orange,
+> zoom ×10^5,5 sain ; à ×10^13-14,6 le jaune FAIT SURFACE à travers l'orange en
+> bandes et rectangles à bords nets, « en fonction du calque en dessous ou au
+> dessus qui n'est pas censé parasiter ». Son HUD montre `traits 0/266 visibles`.
+
+### Reproduit et BISSECTÉ (worktree fdb8dd7, port 5195, gribouillis épais noir,
+### plongée au cœur de l'encre par `zoomAtDirect`, capture par palier)
+
+| zoom | encre à l'écran (attendu 100 %) |
+|---|---|
+| 10^10 → 10^11,2 | **100 %** — sain |
+| **10^11,4** | **63,6 %** — bandes à bords DROITS (les parasites de Reda) |
+| **10^11,6** | **68,8 %** — fragments |
+| 10^11,8 → 10^15 | **0 %** — l'encre a entièrement disparu |
+
+**L'enveloppe réelle meurt à ~10^11,3** — en dessous du ~10^12 annoncé par la
+conception (`camera.ts:2` : « zoom composé (f64, ~10^12 de profondeur) ») et
+validé au gate de l'étape 2. Aucun garde-fou n'existe : on peut zoomer à 10^15
+dans du bruit.
+
+### Trois mesures qui localisent le mécanisme
+
+1. **`?legacy=1` meurt AUSSI** (95 % à 10^11,4 — mieux que le chunké à 63,6 % —
+   puis 0 % à 10^12) : la racine est PARTAGÉE (transform/tessellation), pas un
+   défaut du moteur chunké, même si le chunké fragmente plus tôt.
+2. **Un trait FRAIS posé À 10^12 se rend parfaitement** : la variable qui tue
+   est le RATIO `camZoom / drawZoom` (~10^11,3), pas le zoom absolu. Un trait
+   dessiné à zoom 1 meurt à ×10^11,3 ; un trait dessiné à 10^12 vivrait
+   jusqu'à ~10^23.
+3. **Les bords des fragments sont droits** (bandes, biseaux) : quantification
+   float32 du GPU — `échelle × coordonnée_locale` à ~2,5×10^11 demande une
+   précision relative de ~10^-15 là où le f32 en donne 6×10^-8. C'est le mur
+   que la hiérarchie de référentiels d'EP (« coordonnées locales petites par
+   nœud, bascule parent/enfant ») existe précisément pour franchir
+   (ENDLESS_PAPER_RECHERCHE, cité au CLAUDE.md).
+
+### Les issues possibles, pour l'arbitrage
+
+- **A. Clamper le zoom à l'enveloppe sûre (~10^11)** — une ligne, honnête,
+  tue les parasites ; renonce à « quasi illimité » au-delà.
+- **B. Ré-ancrage à la volée** : quand `camZoom/drawZoom` d'un trait dépasse
+  ~10^10, re-tesseller sa portion visible ANCRÉE près de la caméra (la
+  recuisson LOD re-tesselle déjà au zoom — il lui manque le ré-ancrage des
+  coordonnées et la levée de son plafond de détail). Enveloppe repoussée d'un
+  facteur ~10^11 par ré-ancrage, répétable — c'est le « bascule parent/enfant »
+  d'EP en version par-trait.
+- **C. Les deux** : clamp d'abord (le mur devient propre), ré-ancrage ensuite
+  (le mur recule). 
+
+⚠️ Non élucidé, à mesurer au moment du chantier : la dépendance AUX CALQUES que
+Reda décrit (le calque voisin « qui n'est pas censé parasiter ») — le composite
+par FBO a peut-être SA propre perte de précision, distincte de celle des meshes.
