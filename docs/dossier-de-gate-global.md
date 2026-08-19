@@ -294,17 +294,21 @@ le GLISSEMENT**, pas au posé.
 
 ## § 1.4 — BLOC E : LES TRANCHES ENCORE EN GARDE (à compléter)
 
-*(section datée du 2026-08-19, `22b69d1` — À COMPLÉTER en fin de campagne)*
+*(section mise à jour le 2026-08-19 en fin de campagne, `8455a61` — TOUT est
+committé, plus rien n'est en garde)*
 
-Trois tranches sont livrées mais **pas encore committées**, en relecture
-adverse. Leurs gestes seront versés ici quand leur verdict tombera.
+Les tranches qui étaient en garde à l'écriture de ce dossier sont **toutes
+passées** (garde adverse bloquante à chaque fois, verdicts au scratchpad de
+session, chiffres dans les messages de commit) :
 
-| tranche | ce que c'est | état |
+| tranche | ce que c'est | commit |
 |---|---|---|
-| **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous | 2ᵉ itération, en garde |
-| **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **avec la même limite d'angle que le lasso, § 5.1** | 2ᵉ itération, en garde |
-| **Découpe T7** — la gomme DESTRUCTIVE | « effacé donc effacé » : un coup de gomme DÉCOUPE les traits au lieu de poser une bande qui les masque. ⚠️ **Une question nommée t'attend, § 2.4** | en garde |
-| **Zoom phase 1, T2** — la loupe | la re-tessellation locale qui doit repousser le mur de fidélité (§ 5.2) | en cours d'écriture |
+| **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous — il reste son observabilité | `adbc927` |
+| **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **avec la même limite d'angle que le lasso, § 5.1** | `146b1a3` |
+| **Zoom phase 1, T2** — LA LOUPE | la re-tessellation locale : le mur de fidélité recule de 10^5 à 10^10 (§ 5.2) | `0fa5d4e` |
+| **Zoom phase 1, T4** — seuils + HUD | les seuils de la loupe sourcés à la mesure (deux propositions de changement REFUSÉES par leurs propres chiffres), ligne HUD | `aca16cf` |
+| **Visée T6** | le rayon de prise du clic/gomme/lasso suit le trait RÉEL : resserré sur un morceau fin, élargi sur un trait épais | `2a51e99` |
+| **Découpe T7** — la gomme DESTRUCTIVE | « effacé donc effacé » : un coup de gomme DÉCOUPE les traits au lieu de poser une bande qui les masque. ⚠️ **Une question nommée t'attend, § 2.4** ; 7 refus nommés, dont symétrie et translucide | `8455a61` |
 
 ### ⚠️ La T4 a été retirée par sa propre mesure — à connaître avant de tester le lasso
 
@@ -464,9 +468,9 @@ en dernier, qui étaient les plus graves. 12 bancs au dépôt, 135 cas verts.
 | 9 | **Le clic désignait le trait CACHÉ** en multi-calques | `116c19e` | deux calques, deux traits superposés, cliquer : c'est le visible qui doit être pris | 3, 6 |
 | 10 | **⚠️ LES DEUX PLUS GRAVES** — après un second doigt, **la lame COUPAIT** (6 → 11 traits) et **la gomme EFFAÇAIT pendant le pan** (5 → 4). `cancelStroke` était la porte du second doigt et ne connaissait que `drawing` | `c044a14` | lame ou gomme en cours, poser un second doigt et paner : **rien ne doit être détruit** | 4, 6 |
 
-## § 3.3 — Campagne 20 H (2026-08-19, `d08ef8b` → `22b69d1`, 17 commits)
+## § 3.3 — Campagne 20 H (2026-08-19, `d08ef8b` → `8455a61`, 25 commits)
 
-*(section datée du 2026-08-19 — À COMPLÉTER : trois tranches sont encore en garde, § 1.4)*
+*(section complétée en fin de campagne — plus rien en garde, § 1.4)*
 
 | # | ce que ça change | commit | le geste | § du parcours |
 |---|---|---|---|---|
@@ -479,6 +483,12 @@ en dernier, qui étaient les plus graves. 12 bancs au dépôt, 135 cas verts.
 | 7 | **La paume ne coûte plus aucun trait**, et une écriture refusée se reprend toute seule et le DIT | `d926bcf` | paume, tap 2 doigts, bandeau | **D.8**, **D.9** |
 | 8 | **Zoom phase 1, T1** — l'ancre du tessellateur en un seul site. Invisible : c'est de la plomberie, neutre au bit sur 20 régimes | `22b69d1` | (rien à voir — c'est le § A.1 qui le garde) | A.1 |
 | 9 | *Travaux de mesure sans effet visible* : l'oracle du zoom profond (`051cbb2`), les quatre paris (`5f1a6a6`), la représentation sans plafond (`79be8ec`) | — | — | — |
+| 10 | **LA LOUPE** — le mur de fidélité du zoom recule de 10^5 à **10^10** (re-tessellation locale ancrée près de la caméra, plafond 24, hystérésis) | `0fa5d4e` | plonger au cœur d'un trait | **D.6**, § 5.2 |
+| 11 | **Découpe T4 retirée par sa propre mesure** — il reste l'observabilité du garde | `adbc927` | (rien — voir § 1.4) | § 1.4 |
+| 12 | **La lame ⌥ coupe en biais comme le lasso** — même loi, même code partagé | `146b1a3` | lame en biais sur un trait épais | **D.2**, § 5.1 |
+| 13 | **Seuils de la loupe sourcés à la mesure** + ligne HUD (touche `d`) — deux changements de seuil proposés puis REFUSÉS par leurs propres chiffres | `aca16cf` | (HUD debug seulement) | § 5.2 |
+| 14 | **La visée suit le trait réel** — le clic prend un morceau fin sans fantôme à 8 px, et un trait épais n'a plus d'anneau incliquable au cœur | `2a51e99` | cliquer un cheveu, cliquer un trait épais | D.1, D.4 |
+| 15 | **LA GOMME DEVIENT DESTRUCTIVE** — elle découpe au lieu de masquer ; 7 refus nommés (elle POSE une bande, comme avant, sur : legacy, épaisseur verrouillée, translucide, symétrie, budget, tronçons, dégénérée). ⚠️ ta question au § 2.4 | `8455a61` | gommer, ⌘Z, gommer sous symétrie | **D.4**, § 2.4 |
 
 ---
 
@@ -569,9 +579,48 @@ au scratchpad de session.* En résumé :
   position brute — à la tranche suivante du zoom, le grain glisserait de
   `ancre / zoom` si personne ne s'en occupe. Noté avant qu'il n'arrive.
 
-## § 4.4 — Réserves des tranches non closes
+## § 4.4 — Réserves des tranches de fin de campagne (toutes closes, § 1.4)
 
-*(section datée du 2026-08-19 — à compléter, T4, T5 et la loupe sont en garde)*
+*(section complétée en fin de campagne — chaque réserve est sourcée aux
+verdicts de garde et aux rapports, avec son chiffre)*
+
+**Réserves de la GOMME DESTRUCTIVE (T7, `8455a61`)** :
+
+- **Sur une sortie anormale** (perte de focus, `pointercancel` — PAS Échap ni
+  le second doigt, qui annulent), le geste de gomme est **FINALISÉ**, pas
+  annulé : la découpe tourne — et avec la portée « calque actif » même si tu
+  avais choisi « tous » (l'ordre interne d'`abortGestures` vide la portée avant
+  de finaliser). Pré-existant à l'identique en régime bande, UN ⌘Z répare tout ;
+  0 cas de banc ne le couvre. Et c'est l'inverse de la LAME, qui REFUSE de
+  trancher sur interruption — contradiction de doctrine à arbitrer un jour.
+- **La doctrine translucide n'est PAS celle de la lame, et c'est dit** : la
+  gomme refuse le **geste ENTIER** dès qu'un surligneur est réellement mordu
+  (elle a un repli visuellement équivalent : la bande) ; la lame épargne le
+  translucide **par trait** et coupe quand même les opaques du même geste
+  (elle n'a pas de repli). Les deux tombent ensemble le jour où le mur n°4
+  (netCut sous alpha < 1) tombe.
+- **Une bande ne mord PAS visuellement un trait à épaisseur verrouillée**
+  (0 px retirés sur 4 386 mesurés) : sur ce trait, « refus ⇒ bande » signifie
+  « la gomme ne fait rien de visible ». Ton verrou COMPLET (décision T15) est
+  en revanche pleinement tenu par la découpe, qui l'épargne.
+- **L'oracle de mesure de la bande est approché à rayon VARIABLE** (pression) :
+  exact à rayon constant, il peut sous-couvrir les flancs coniques — un faux
+  « plus-manger » d'instrument y resterait possible alors que le vrai est
+  impossible par construction (démonstration par enroulement au code). 2 cas
+  d'auto-test manquants notés (rayon variable, gribouillis en X).
+- **Le virage serré à la gomme mange MOINS que la vérité, jamais plus** —
+  borné à l'auto-test du contour ; si tu gommes en boucle très serrée, il peut
+  rester un liséré d'encre qu'un second passage enlève.
+
+**Réserves du ZOOM (loupe T2/T4, `0fa5d4e`/`aca16cf`)** :
+
+- **`A_HAUT` reste à 8,4·10⁵ par choix conservateur** : quatre valeurs sur
+  trois décades rendent le même pixel aux instruments ; desserrer n'achèterait
+  que 3 ré-ancrages de moins sur huit décades. La mesure qui manquerait pour
+  rouvrir : où le bord d'un trait COURT cède réellement (seule sa borne est
+  mesurée — elle crie 2-3 décades avant le pixel).
+- **La ligne HUD de la loupe n'a pas été jugée au RESSENTI** (elle est exacte
+  aux trois régimes mesurés) — c'est ton œil qui dira si elle aide.
 
 - **Le garde transverse n'a pas été vu refuser.** Sur ~60 lassos (4 familles de
   géométrie, 3 densités d'échantillonnage, 7 tailles de brosse), la largeur qu'il
