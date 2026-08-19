@@ -5586,13 +5586,34 @@ function gardeTrace(arc: number, rayon: number): void {
 }
 
 /**
+ * LES DÉCISIONS DU GARDE TRANSVERSE, pour le banc et pour le gate — jumeau
+ * exact de `gardeAnneau`, et il existe pour la même raison, doublée d'une
+ * histoire : ce garde a DÉJÀ été silencieusement mort une fois (`f9b7305`, sa
+ * branche de repli était du code mort sur le régime PAR DÉFAUT), et rien ne
+ * l'avait dit parce que rien ne pouvait l'interroger. Un garde qu'on ne peut
+ * pas lire est un garde dont on ignore le taux de fuite (leçon n°62).
+ *
+ * Anneau BORNÉ, rempli au relâché du lasso — une fois par ruban d'un trait à
+ * cheval, jamais par frame.
+ */
+const gardeAnneauTransverse: {
+  largeurPx: number
+  inside: boolean
+  visible: boolean
+}[] = []
+function gardeTraceTransverse(largeurPx: number, inside: boolean, visible: boolean): void {
+  if (gardeAnneauTransverse.length >= 32) gardeAnneauTransverse.shift()
+  gardeAnneauTransverse.push({ largeurPx: +largeurPx.toFixed(3), inside, visible })
+}
+
+/**
  * SEUIL COMMUN de la coupe TRANSVERSE (T3), en px ÉCRAN — la largeur en deçà de
  * laquelle une part de trait n'existe pas pour l'œil. UN pixel : c'est la plus
  * petite largeur qu'un écran sache montrer, donc le plus petit seuil qui ne soit
  * pas un réglage. Même doctrine que `decoupeUtile` (ce qui n'est pas visible ne
  * justifie pas une découpe), exprimée dans la grandeur TRANSVERSE au lieu de la
- * longitudinale. PROVISOIRE : T4 re-dérive le garde d'arc en grandeur transverse
- * et reprendra ces deux fonctions.
+ * longitudinale. Ce n'est PLUS provisoire : T4 a essayé d'y adjoindre le garde
+ * d'arc et la mesure de rendu l'a refusé — voir `decoupeTransverseUtile`.
  */
 const MORSURE_MIN_PX = 1
 
@@ -5668,16 +5689,79 @@ function mordLaLargeur(baked: Float32Array, sections: SectionTransverse[], sc: n
  * rayon rangé dans le triplet, même unité que le rayon baké d'où il vient) :
  * `× sc` la passe en px écran, l'unité de `MORSURE_MIN_PX`.
  */
+/**
+ * LA COUPE TRANSVERSE RETIRE-T-ELLE QUELQUE CHOSE DE VISIBLE ? (T3, et T4 s'y
+ * est CASSÉ LES DENTS — lire ci-dessous avant d'y ajouter un second critère.)
+ *
+ * ═══ CE QUE T4 A ESSAYÉ, ET POURQUOI IL N'EN RESTE RIEN ═══
+ *
+ * T4 devait re-dériver ici le garde LONGITUDINAL `decoupeUtile` — « ce qui part
+ * est-il plus long que le disque qui le recouvre ? », soit `arc > rayon ` — dans
+ * la grandeur transverse. Le critère a été écrit, puis MESURÉ AU RENDU (jouer le
+ * lasso, supprimer le morceau, compter l'encre RENDUE avant/après). Il a été
+ * retiré, et voici les trois mesures qui l'ont condamné — elles sont au banc
+ * (`banc:garde-transverse`), pas seulement dans ce commentaire.
+ *
+ * 1. **IL NE PEUT PAS DÉCIDER là où on l'avait justifié.** `rayonCouvrant` ne
+ *    vaut plus de zéro que si les DEUX bouts du ruban sont de vraies coupures.
+ *    Un lasso qui LONGE le trait (la pelure, le « fin sauf en un point », la
+ *    demi-largeur — trois des quatre formes qui motivaient ce code) rend un
+ *    ruban à deux embouts RONDS hérités du parent : `rayonCouvrant = 0`, donc
+ *    `arc > 0` est vrai par construction. Mesuré : arc 340,4 contre rayon 0,00
+ *    sur les trois.
+ * 2. **Là où il décide, il coupe un PLATEAU.** Sur la seule forme qui lui donne
+ *    deux vraies coupures — un copeau pris par une fente qui mord la largeur —
+ *    l'encre RENDUE que la découpe retire est un ESCALIER quantifié par
+ *    l'échantillonnage de la médiane, quand l'arc, lui, est continu. Trait à
+ *    24 points sur 400 px : les fentes de 11 à 26 px retirent TOUTES 230 px
+ *    rendus et laissent une image identique à l'empreinte près, puis 34-40 px
+ *    en retirent 489, 60 px 921, 90 px 1 821. Un seuil sur l'arc tombe donc au
+ *    milieu d'une marche, jamais à sa frontière.
+ * 3. **Sur un trait dense, il refuse du VISIBLE.** Même scène à 200 points
+ *    (pas ~2 px) : l'encre retirée devient une rampe continue — fente 2 → 5 px,
+ *    8 → 12, 11 → 16, 13 → 20, 14 → 24, 30 → 91. Le critère refusait tout ce
+ *    qui est sous 13,10 : il détruisait donc des découpes retirant jusqu'à
+ *    20 px rendus, en annonçant qu'elles « auraient été invisibles ».
+ *
+ * Et le seuil n'était pas même stable : `rayonCouvrant` vaut 13,10 sur la fente
+ * étroite et 3,10 sur la fente large, pour la même brosse.
+ *
+ * ⚠️ CE QUI TIENT VRAIMENT LA FRONTIÈRE VISIBLE, mesuré : `mordLaLargeur`, en
+ * amont. Sur la scène de référence il refuse jusqu'à 10 px de fente (aucun
+ * ruban n'est même construit, donc l'anneau reste VIDE et le geste est muet),
+ * et la première fente qui passe retire 230 px. Il n'y a pas d'intervalle entre
+ * les deux à récupérer par un second critère.
+ *
+ * ═══ CE QUI RESTE ICI ═══
+ *
+ * Le critère de la T3, inchangé : la LARGEUR du ruban hors de ses embouts, en
+ * px ÉCRAN. C'est le seul des deux qui ait jamais séparé du visible d'un
+ * invisible.
+ *
+ * ⚠️ ET IL N'A PAS ÉTÉ VU REFUSER — écrit plutôt que tu. Sur les ~60 lassos du
+ * balayage (4 familles de géométrie, 3 densités d'échantillonnage, 7 tailles de
+ * brosse), `largeurHorsEmbouts` n'est jamais descendu sous 1,85 px écran : il a
+ * un PLANCHER d'environ 0,36 × le rayon écran, et `MORSURE_MIN_PX` vaut 1. Ce
+ * garde ne peut donc trancher que sur un trait dont le rayon à l'écran est sous
+ * ~2,8 px — c'est-à-dire au DÉZOOM. C'est exactement la classe de silence qui a
+ * tué ce garde une première fois (`f9b7305`), et c'est pour ça que
+ * `decoupeGardeTransverse()` existe : l'anneau permet de LUI DEMANDER ce qu'il a
+ * tranché, au lieu de le supposer.
+ */
 function decoupeTransverseUtile(rubans: RubanTransverse[], sc: number): boolean {
-  let prisMax = 0
-  let resteMax = 0
+  let prisVisible = false
+  let resteVisible = false
   for (const r of rubans) {
     const l = largeurHorsEmbouts(r)
-    if (r.inside) {
-      if (l > prisMax) prisMax = l
-    } else if (l > resteMax) resteMax = l
+    const visible = l * sc > MORSURE_MIN_PX
+    gardeTraceTransverse(l * sc, r.inside, visible)
+    if (r.inside) prisVisible ||= visible
+    else resteVisible ||= visible
   }
-  return prisMax * sc > MORSURE_MIN_PX && resteMax * sc > MORSURE_MIN_PX
+  // Les deux côtés doivent être visibles : sans le pris, la découpe ne retire
+  // rien ; sans le reste, elle ne laisse rien — et le trait entier dit déjà
+  // l'un comme l'autre, sans fabriquer de morceau.
+  return prisVisible && resteVisible
 }
 
 /**
@@ -6157,6 +6241,23 @@ function selectByLasso(poly: number[]): void {
    */
   let rabattusParents = 0
   let rabattusTroncons = 0
+  /**
+   * Traits pris ENTIERS parce que ce qui aurait été découpé n'aurait rien retiré
+   * de visible — le refus du garde d'arc LONGITUDINAL (`decoupeUtile`). C'est le
+   * seul des replis qui laisse l'utilisateur devant un geste sans effet, donc le
+   * seul qui DOIVE parler (leçon n°64 : un refus muet est indiscernable d'un
+   * bug, et c'est ce qui a coûté deux sessions au cutter).
+   *
+   * ⚠️ « PRIS ENTIER » N'EST EXACT QUE PARCE QUE CE CHEMIN-LÀ APPELLE
+   * `tintSelected(s)`. Le refus TRANSVERSE, lui, faisait `continue` SANS teinter
+   * — rien n'était pris, la barre d'actions ne s'affichait même pas — et il
+   * partageait ce compteur, donc cette phrase. La garde adverse l'a mesuré :
+   * `SÉLECTION 0 · #btn-sel-suppr présent mais NON VISIBLE`, pendant que le
+   * toast annonçait « 1 trait pris entier ». Le chemin transverse a été retiré
+   * avec le critère qui l'ouvrait ; si un jour un refus transverse revient, il
+   * lui faut SON compteur et SA phrase, jamais ceux-ci (leçon n°117).
+   */
+  let rabattusInvisibles = 0
   // BBox du lasso, calculée UNE fois : le rejet le plus rapide possible.
   let polyX0 = Infinity
   let polyY0 = Infinity
@@ -6477,6 +6578,18 @@ function selectByLasso(poly: number[]): void {
       // Retour au chemin longitudinal. Les deux cas dégénérés — médiane
       // entièrement dedans, médiane entièrement dehors — n'y ont rien à faire :
       // ils rendent ce que rendait le code d'avant.
+      //
+      // ⚠️ T4 AVAIT AJOUTÉ ICI UNE PAROLE, ET ELLE EST RETIRÉE AVEC SA CAUSE.
+      // Un drapeau par trait faisait annoncer « médiane dehors après un refus du
+      // garde transverse » — un geste sans effet à expliquer (leçon n°64). Ce
+      // chemin n'était atteignable QUE parce que le critère d'arc refusait ; la
+      // garde adverse l'a mesuré aux fentes de 11 et 12 px, et il annonçait
+      // alors « 1 trait pris entier » sur une sélection VIDE (`continue` sans
+      // `tintSelected`, barre d'actions non affichée). Le critère d'arc retiré,
+      // `decoupeTransverseUtile` ne refuse plus sur aucune géométrie du balayage
+      // (~60 lassos) et ce repli redevient inatteignable. Une phrase qu'on ne
+      // sait pas déclencher est une phrase qu'on ne sait pas tester : elle part
+      // avec le mécanisme, plutôt que de rester en dette (leçon n°58).
       if (!anyIn) continue
       if (!anyOut) {
         tintSelected(s)
@@ -6499,7 +6612,18 @@ function selectByLasso(poly: number[]): void {
     // croisement ? », lui demande « ce qui part est-il visible ? ». Le premier
     // reste devant, parce qu'il est plus rapide et qu'il attrape le cas franc
     // sans parcourir un seul point.
-    if (runs.length < 2 || !runs.some((r) => r.inside) || !decoupeUtile(runs)) {
+    // ⚠️ LES DEUX REFUS SONT SÉPARÉS, et ce n'est pas cosmétique : le premier
+    // est un NON-ÉVÉNEMENT (le clip n'a trouvé aucun croisement — c'est le
+    // re-lasso idempotent, il ne doit RIEN annoncer), le second est un REFUS DE
+    // VISIBILITÉ, et lui laisse l'utilisateur devant un lasso qui n'a rien fait.
+    // Les compter ensemble ferait crier le cas ordinaire (leçon n°117 : deux
+    // polarités, deux compteurs).
+    if (runs.length < 2 || !runs.some((r) => r.inside)) {
+      tintSelected(s)
+      continue
+    }
+    if (!decoupeUtile(runs)) {
+      rabattusInvisibles++
       tintSelected(s)
       continue
     }
@@ -6542,6 +6666,17 @@ function selectByLasso(poly: number[]): void {
   if (rabattusTroncons > 0) {
     console.warn(`[encre] découpe : ${rabattusTroncons} traits pris ENTIERS (plafond de tronçons ${TRONCONS_MAX})`)
     causes.push(`${nTraits(rabattusTroncons)} pris entiers — lasso trop découpé pour ce trait`)
+  }
+  if (rabattusInvisibles > 0) {
+    console.warn(
+      `[encre] découpe : ${rabattusInvisibles} traits pris ENTIERS (la coupe n'aurait rien retiré de visible, seuil ${MORSURE_MIN_PX} px)`,
+    )
+    // Le mot « lamelle » est choisi : c'est ce que l'utilisateur a sous les yeux
+    // — une écharde de trait plus fine que le pixel — et le message doit dire
+    // POURQUOI rien n'a bougé, pas seulement que rien n'a bougé.
+    causes.push(
+      `${nTraits(rabattusInvisibles)} pris entier${rabattusInvisibles > 1 ? 's' : ''} — la lamelle découpée aurait été invisible`,
+    )
   }
   // GROUPES (T14) : l'extension a lieu ICI, une fois le balayage terminé — un
   // trait ajouté en cours de boucle serait re-testé contre le polygone, et un
@@ -18803,6 +18938,20 @@ window.addEventListener('keyup', (e) => {
    * quelle distance du refus passe une coupe légitime — c'est le chiffre qui
    * répond à « ce garde refuse-t-il jamais une coupe qu'on voulait ? ». */
   decoupeGarde: () => gardeAnneau.map((d) => ({ ...d, marge: +(d.arc / d.rayon).toFixed(3) })),
+  /**
+   * LES DÉCISIONS DU GARDE TRANSVERSE — l'anneau, plus la grandeur sur laquelle
+   * il tranche (la largeur du ruban hors embouts, en px ÉCRAN). Sans elle,
+   * « le garde a-t-il mordu, et sur quoi ? » n'a pas de réponse, et c'est
+   * exactement l'état dans lequel il est resté mort pendant toute une tranche
+   * (`f9b7305`).
+   *
+   * ⚠️ UN ANNEAU NON VIDE DONT TOUTES LES DÉCISIONS SONT `visible: true` EST UNE
+   * MESURE, pas un silence : il dit que le garde a TOURNÉ sans refuser. C'est
+   * l'état constaté sur tout le balayage de la T4 (~60 lassos), et la raison
+   * pour laquelle le critère d'arc a été retiré plutôt que recalibré — voir
+   * `decoupeTransverseUtile`.
+   */
+  decoupeGardeTransverse: () => gardeAnneauTransverse.map((d) => ({ ...d })),
   /**
    * Bilan du DERNIER coup de lame (T20) : sommets de la ligne, traits tranchés,
    * morceaux produits, et les quatre familles d'épargnés (translucide, verrou,
