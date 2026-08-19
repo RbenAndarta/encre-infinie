@@ -1915,3 +1915,20 @@ pour la vague repères). Palier de banc à nommer AU-DELÀ de 10^308 pour prouve
 que la composition passe là où un nombre seul meurt. Précision des arêtes
 anciennes : linéaire en profondeur (134 bits à 10^40, ~3 300 à 10^1000), payée
 seulement sur les arêtes visibles.
+
+## LES TROIS ARBITRAGES DE RESSENTI — TRANCHÉS PAR REDA (2026-08-19, avant la campagne 20h)
+
+1. **Le verrou par trait ne bloque PAS la gomme** — « je veux que la gomme
+   efface, elle gêne ». La gomme est SOUVERAINE : elle efface tout, verrouillé
+   ou non. Le verrou ne protège que de la sélection et du déplacement.
+   Conséquence : AUCUN changement de code — c'est le COMMENTAIRE de
+   `pileSousPointe` (« hors d'atteinte de toute désignation ») qui ment et se
+   corrige. La question de gate n°7 du prompt de reprise est FERMÉE.
+2. **QuickShape passe de 550 ms à 1 000 ms** — « environ une seconde c'est
+   bien ». La constante `QS_MAINTIEN_MS` reçoit enfin sa SOURCE (leçon n°99) :
+   décision Reda 2026-08-19, ressenti Procreate ~1 s. À jouer au banc
+   `banc:quickshape` (les cas qui encodent 550 devront suivre — leçon n°116,
+   une table nomme sa version).
+3. **La gomme cristallisable est GARDÉE** (recommandation acceptée par défaut,
+   révocable d'un mot) : QuickShape s'applique à la gomme, parité Procreate ;
+   le risque d'accident chute avec le maintien à 1 s.
