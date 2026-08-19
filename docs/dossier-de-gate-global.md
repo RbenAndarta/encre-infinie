@@ -302,7 +302,7 @@ adverse. Leurs gestes seront versés ici quand leur verdict tombera.
 | tranche | ce que c'est | état |
 |---|---|---|
 | **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous | 2ᵉ itération, en garde |
-| **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **mais seulement jusqu'à ~15° sur un trait épais**, voir ci-dessous | 2ᵉ itération, en garde |
+| **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **avec la même limite d'angle que le lasso, § 5.1** | 2ᵉ itération, en garde |
 | **Zoom phase 1, T2** — la loupe | la re-tessellation locale qui doit repousser le mur de fidélité (§ 5.2) | en cours d'écriture |
 
 ### ⚠️ La T4 a été retirée par sa propre mesure — à connaître avant de tester le lasso
@@ -331,28 +331,6 @@ au-dessus, la découpe retire pour de bon.
 
 **Ce que ça change pour ton test** : rien de neuf à chercher — c'est le
 comportement d'avant qui est préservé.
-
-### ⚠️ La lame ⌥ vient de rejoindre l'arbitrage du lasso — même cause, même chiffre
-
-*(2026-08-19)*
-
-La T5 fait suivre à la face de coupe l'arête de la lame, au lieu de la laisser
-perpendiculaire au trait. Sa première version le faisait **sans la condition qui
-protège l'encre**, et la garde a mesuré au pixel : jusqu'à **427 px détruits**
-(1,5 % d'un trait) sur une lame rasante, là où l'état d'avant n'en détruisait
-**aucun**. La condition du lasso lui a été branchée — le pire cas tombe à
-**10 px** — et elle a la même conséquence visible que côté lasso :
-
-> **Sur un trait ÉPAIS, la face de coupe ne suit la lame que jusqu'à ~15° de la
-> perpendiculaire.** Au-delà, elle retombe droite. Sur un trait fin, elle suit
-> jusqu'à 45° et plus.
-
-C'est **exactement** l'arbitrage du § 5.1, sur l'autre outil : une coupe oblique
-n'est gratuite que si la largeur du trait tient dans le recouvrement des deux
-morceaux. Si tu veux que ton geste soit suivi sur un trait épais, c'est le même
-chantier (élargir le recouvrement) qui l'ouvrira pour les deux outils à la fois. Si un jour tu vois passer un toast
-« la lamelle découpée aurait été invisible » sur un geste dont tu vois
-clairement qu'il a mordu ton trait, c'est ce mécanisme-là qui serait revenu.
 
 ---
 
@@ -599,6 +577,38 @@ petit rayon, cas nominal 10,71 % → 4,50 %.
 **L'arbitrage, en une question** : acceptes-tu que la coupe oblique ne
 s'applique qu'aux traits **fins** (ou aux lassos franchement en travers), ou
 faut-il payer l'élargissement du recouvrement ?
+
+### Et la LAME ⌥ vient de rejoindre exactement le même arbitrage
+
+*(2026-08-19 — tranche en garde, § 1.4)*
+
+Ce qui précède parle du lasso. **La lame droite ⌥ tombe sous la même loi, pour
+la même raison, et elle sera fermée par le même chantier.**
+
+La tranche qui fait suivre à la face de coupe l'arête de la LAME l'a d'abord
+fait **sans cette loi**. Mesuré au pixel par la relecture adverse : jusqu'à
+**427 px d'encre détruits** (1,5 % d'un trait de 28 064 px, sous la forme d'une
+encoche à la coupure) sur une lame rasante, là où l'état d'avant n'en détruisait
+**aucun, à tous les angles et toutes les tailles**. La loi du lasso prédisait
+chaque case : tout ce que `2·r·sin θ ≤ pas·cos θ` accepte détruit ≤ 3 px, tout
+ce qu'elle refuse détruit de 7 à 427.
+
+La loi lui a donc été branchée — **le pire cas tombe à 10 px** — et elle a la
+même conséquence visible que côté lasso :
+
+> **Sur un trait ÉPAIS, la face de coupe ne suit la lame que jusqu'à ~15° de la
+> perpendiculaire.** Au-delà, elle retombe droite. Sur un trait fin, elle suit
+> jusqu'à 45° et au-delà.
+
+C'est **le même facteur qui manque** : la coupe oblique n'est gratuite que si la
+largeur du trait tient dans le recouvrement des deux morceaux — il manque 2,2
+au lasso sur ton geste de la capture, et l'équivalent à la lame sur un trait
+épais.
+
+**LES DEUX SE FERMENT ENSEMBLE, ET PAR UN SEUL CHANTIER** : élargir le
+recouvrement des morceaux (la tranche nommée « recouvrement exact »). Ce n'est
+donc pas deux arbitrages à rendre, c'est **un seul** — et ta réponse à la
+question ci-dessus vaut pour le lasso ET pour la lame.
 
 ## § 5.2 — LE ZOOM : deux grandeurs, et il faut les deux
 
