@@ -145,7 +145,7 @@ import {
   type CleCourbe,
   type Portee,
 } from './pressure'
-import { tessellateStroke, type BrushOptions } from './tessellate'
+import { tessellateStroke, type BrushOptions, type StrokeGeometry } from './tessellate'
 import type { Tools } from './tools'
 
 export interface StudioHooks {
@@ -509,6 +509,55 @@ function planifierPad(): void {
   })
 }
 
+/**
+ * Remplit une géométrie tessellée dans un contexte 2D — LE remplisseur du
+ * projet côté DOM, partagé par le bloc d'essai du Studio et par les vignettes
+ * de la bibliothèque de brosses (B4). Il ne pose ni la couleur, ni l'opacité,
+ * ni le nettoyage : l'appelant règle `fillStyle` et décide de sa composition.
+ *
+ * ⚠️ IL EXISTE POUR NE PAS ÊTRE RÉÉCRIT. Un second remplisseur « naïf » —
+ * `beginPath()`, tous les triangles, un `fill()` — retomberait dans les deux
+ * pièges déjà payés ci-dessous, et rien dans un typecheck ne le dirait.
+ *
+ * 1. **Rempli par LOTS, et c'est le point de perf du fichier.** Accumuler tout
+ *    le trait dans UN chemin est QUADRATIQUE — mesuré au banc, et c'est du JS,
+ *    pas du rasterizer (donc vrai sur toute machine) : 7 000 triangles = 244 ms
+ *    rien qu'à construire le chemin, 56 000 = 11,4 s, et un `Path2D` comme un
+ *    chemin de contexte se comportent pareil. Par lots, le coût redevient
+ *    LINÉAIRE : 175 ms pour les mêmes 56 000, soit ×65.
+ *
+ * 2. **Les lots se CHEVAUCHENT d'un triangle.** Deux triangles qui partagent
+ *    une arête mais sont remplis dans deux appels distincts composent leur
+ *    couverture d'antialiasing au lieu de la saturer : il reste un cheveu clair
+ *    sur l'arête. Le chevauchement garantit que toute paire d'indices
+ *    CONSÉCUTIFS tombe entière dans au moins un lot.
+ *
+ * PORTÉE EXACTE DE CETTE SECONDE GARANTIE, à ne pas surestimer : elle vaut pour
+ * les voisins d'INDEX, pas pour les voisins GÉOMÉTRIQUES. Elle repose donc sur
+ * une propriété de `tessellateStroke` que rien ici n'impose — que deux
+ * triangles partageant une arête soient émis consécutivement (c'est le cas
+ * aujourd'hui : le disque d'un point sort en éventail, puis le quad du segment
+ * suivant). Si l'ordre d'émission changeait, la couture reviendrait EN SILENCE.
+ * Vérifié à l'œil ET au pixel sur le cas le plus défavorable — grosse brosse
+ * sur une courbe plus serrée que son épaisseur, le régime de la leçon n°69 :
+ * aucune couture (chiffres au banc `banc-3d`).
+ *
+ * ⚠️ Les buffers de `StrokeGeometry` sont PARTAGÉS et réécrits à la
+ * tessellation suivante (contrat de `tessellate.ts`) : cette fonction les
+ * consomme tout de suite et n'en garde rien.
+ */
+export function peindreGeometrie(g: CanvasRenderingContext2D, geo: StrokeGeometry): void {
+  const pos = geo.positions
+  const idx = geo.indices
+  for (let base = 0; base < geo.indexCount; base += LOT_TRIANGLES * 3) {
+    const debut = base === 0 ? 0 : base - 3
+    const fin = Math.min(geo.indexCount, base + LOT_TRIANGLES * 3)
+    g.beginPath()
+    remplirLot(g, pos, idx, debut, fin)
+    g.fill('nonzero')
+  }
+}
+
 function dessinerPad(): void {
   if (ctx === null || sctx === null || scratch === null || hooks === null) return
   ctx.clearRect(0, 0, padW, padH)
@@ -516,41 +565,9 @@ function dessinerPad(): void {
     const { brush, alpha, pressureOn } = hooks.brush(e.type)
     const geo = tessellateStroke(courber(e.pts, pressureOn), brush)
     if (geo.indexCount === 0) continue
-    const pos = geo.positions
-    const idx = geo.indices
     sctx.clearRect(0, 0, padW, padH)
     sctx.fillStyle = e.color
-    /**
-     * Rempli par LOTS, et c'est le point de perf du fichier. Accumuler tout le
-     * trait dans UN chemin est QUADRATIQUE — mesuré au banc, et c'est du JS,
-     * pas du rasterizer (donc vrai sur toute machine) : 7 000 triangles = 244 ms
-     * rien qu'à construire le chemin, 56 000 = 11,4 s, et un `Path2D` comme un
-     * chemin de contexte se comportent pareil. Par lots, le coût redevient
-     * LINÉAIRE : 175 ms pour les mêmes 56 000, soit ×65.
-     *
-     * Les lots se CHEVAUCHENT d'un triangle. Deux triangles qui partagent une
-     * arête mais sont remplis dans deux appels distincts composent leur
-     * couverture d'antialiasing au lieu de la saturer : il reste un cheveu
-     * clair sur l'arête. Le chevauchement garantit que toute paire d'indices
-     * CONSÉCUTIFS tombe entière dans au moins un lot.
-     *
-     * PORTÉE EXACTE DE CETTE GARANTIE, à ne pas surestimer : elle vaut pour les
-     * voisins d'INDEX, pas pour les voisins GÉOMÉTRIQUES. Elle repose donc sur
-     * une propriété de `tessellateStroke` que rien ici n'impose — que deux
-     * triangles partageant une arête soient émis consécutivement (c'est le cas
-     * aujourd'hui : le disque d'un point sort en éventail, puis le quad du
-     * segment suivant). Si l'ordre d'émission changeait, la couture
-     * reviendrait EN SILENCE. Vérifié à l'œil ET au pixel sur le cas le plus
-     * défavorable — grosse brosse sur une courbe plus serrée que son épaisseur,
-     * le régime de la leçon n°69 : aucune couture (chiffres au banc `banc-3d`).
-     */
-    for (let base = 0; base < geo.indexCount; base += LOT_TRIANGLES * 3) {
-      const debut = base === 0 ? 0 : base - 3
-      const fin = Math.min(geo.indexCount, base + LOT_TRIANGLES * 3)
-      sctx.beginPath()
-      remplirLot(sctx, pos, idx, debut, fin)
-      sctx.fill('nonzero')
-    }
+    peindreGeometrie(sctx, geo)
     ctx.globalAlpha = alpha
     ctx.drawImage(scratch, 0, 0, padW, padH)
   }

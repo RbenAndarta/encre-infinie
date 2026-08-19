@@ -1,7 +1,8 @@
-import { toggleStudio } from './brushstudio'
+import { peindreGeometrie, toggleStudio } from './brushstudio'
 // `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
 import { delaiAmorcageMs, RAFALE_PERIODE_MS } from './prefs'
 import {
+  shapePressureDe,
   estIdentitePortee,
   lireCourbe,
   onCourbeChange,
@@ -55,7 +56,10 @@ import {
   enregistrer as enregistrerStab,
   type CleReglage,
 } from './stabilize'
-import type { BrushOptions } from './tessellate'
+import { tessellateStroke, type BrushOptions } from './tessellate'
+// `theme.ts` n'importe RIEN de `src/` (règle écrite en tête du module) :
+// aucun cycle possible en venant y lire les jetons d'apparence.
+import { jeton, onApparence } from './theme'
 import { estOutilSelection, type BrushKind, type ToolKind } from './types'
 
 /**
@@ -107,7 +111,13 @@ const LS_SELMODE = 'encre-selmode-v1'
 const LS_ERASER_SCOPE = 'encre-gomme-portee-v1'
 
 interface BrushDef {
-  label: string
+  /**
+   * Nom complet, porté par le `title` de la tuile ET par son `aria-label`.
+   * C'est le SEUL texte d'une tuile depuis B4 : le libellé de deux lettres qui
+   * l'accompagnait a disparu avec les vignettes rendues, qui étaient sa raison
+   * d'attendre (« un emoji ou deux lettres, c'est le même aveu : on ne sait pas
+   * encore montrer le trait »).
+   */
   title: string
   min: number
   max: number
@@ -139,33 +149,38 @@ interface BrushDef {
  * ⚠️ LES DOUZE DE B2 SONT DES DONNÉES, PAS DU CODE. Chaque ligne décrit une
  * brosse avec les seuls leviers que le moteur expose déjà ; aucune n'a demandé
  * une ligne de tessellateur. Les valeurs viennent du § C du rapport d'analyse
- * des brosses, et les colonnes que ce rapport ne fixait pas — `step` et
- * `label` — suivent une règle écrite : pas de 0,5 sous 20 px de course, 1
- * au-delà ; libellé de DEUX LETTRES, provisoire et assumé (la vraie réponse est
- * la vignette RENDUE, horizon 2 — un emoji ou deux lettres, c'est le même aveu :
- * on ne sait pas encore montrer le trait).
+ * des brosses, et la seule colonne que ce rapport ne fixait pas — `step` —
+ * suit une règle écrite : pas de 0,5 sous 20 px de course, 1 au-delà.
+ *
+ * ⚠️ LA COLONNE `label` A DISPARU EN B4, et sa disparition est le SUJET de la
+ * tranche. Elle portait deux lettres (`Cs`, `Cg`, `Fu`…) que B2 assumait comme
+ * provisoires en écrivant sa propre condamnation : « la vraie réponse est la
+ * vignette RENDUE — un emoji ou deux lettres, c'est le même aveu : on ne sait
+ * pas encore montrer le trait ». La tuile montre désormais un mini-trait tracé
+ * par la brosse avec SES réglages ; il ne reste donc aucun texte à porter, et
+ * le nom complet vit dans `title` comme avant.
  *
  * `thinning` est renseigné même sur les brosses SANS pression : il ne sert alors
  * à rien, mais l'utilisateur peut activer la pression sur n'importe quelle
  * brosse, et une valeur nulle lui donnerait un trait mort au premier essai.
  */
 const BRUSHES: Record<BrushKind, BrushDef> = {
-  pen: { label: '✒︎', title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  paint: { label: '🖌', title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  tech: { label: '⊙', title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  highlight: { label: '▮', title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
-  crayon: { label: 'Cs', title: 'Crayon sec', min: 1.5, max: 14, step: 0.5, def: 4, thinning: 0.55, defPressure: true, defOpacity: 1, defStreamline: 0.15, taperStart: 0.3, taperEnd: 0.6, defTip: 'round', defTaperTip: 0.25, defGrain: 0.55 },
-  crayonGras: { label: 'Cg', title: 'Crayon gras', min: 4, max: 28, step: 1, def: 10, thinning: 0.75, defPressure: true, defOpacity: 1, defStreamline: 0.2, taperStart: 0.4, taperEnd: 0.8, defTip: 'round', defTaperTip: 0.35, defGrain: 0.8 },
-  fusain: { label: 'Fu', title: 'Fusain', min: 8, max: 60, step: 1, def: 20, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.1, taperStart: 0.2, taperEnd: 0.5, defTip: 'flat', defTaperTip: 0.4, defGrain: 1 },
-  bille: { label: 'Bi', title: 'Stylo bille', min: 1, max: 8, step: 0.5, def: 2.5, thinning: 0.25, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.2, taperEnd: 0.4, defTip: 'round', defTaperTip: 0.15, defGrain: 0.2 },
-  plume: { label: 'Pl', title: 'Plume d\'encrage', min: 2, max: 20, step: 0.5, def: 6, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.45, taperStart: 0.5, taperEnd: 1.6, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  calligraphie: { label: 'Ca', title: 'Plume calligraphique', min: 4, max: 36, step: 1, def: 12, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.65, taperStart: 1.2, taperEnd: 2.4, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
-  monoligne: { label: 'Mo', title: 'Trait monoligne', min: 1, max: 16, step: 0.5, def: 3, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.55, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  traceur: { label: 'Tr', title: 'Traceur technique', min: 0.5, max: 12, step: 0.5, def: 2, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.75, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
-  marqueur: { label: 'Mq', title: 'Marqueur', min: 8, max: 50, step: 1, def: 18, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0.15 },
-  feutre: { label: 'Fe', title: 'Feutre à pointe souple', min: 3, max: 30, step: 1, def: 9, thinning: 0.65, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.3, taperEnd: 1, defTip: 'round', defTaperTip: 0.2, defGrain: 0.1 },
-  pinceauSouple: { label: 'Ps', title: 'Pinceau souple', min: 4, max: 48, step: 1, def: 14, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2.2, defTip: 'round', defTaperTip: 0, defGrain: 0.1 },
-  pinceauSec: { label: 'Pd', title: 'Pinceau sec', min: 6, max: 44, step: 1, def: 16, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.25, taperStart: 0.4, taperEnd: 1, defTip: 'flat', defTaperTip: 0.15, defGrain: 0.85 },
+  pen: { title: 'Stylo (p)', min: 2, max: 12, step: 0.5, def: 6, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.3, taperStart: 0.6, taperEnd: 1.4, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  paint: { title: 'Pinceau (b)', min: 4, max: 32, step: 0.5, def: 12, thinning: 0.8, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  tech: { title: 'Stylo technique (t)', min: 1, max: 25, step: 2, def: 5, thinning: 0.5, defPressure: false, defOpacity: 1, defStreamline: 0.25, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  highlight: { title: 'Surligneur (h)', min: 10, max: 48, step: 1, def: 22, thinning: 0.45, defPressure: true, defOpacity: 0.45, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
+  crayon: { title: 'Crayon sec', min: 1.5, max: 14, step: 0.5, def: 4, thinning: 0.55, defPressure: true, defOpacity: 1, defStreamline: 0.15, taperStart: 0.3, taperEnd: 0.6, defTip: 'round', defTaperTip: 0.25, defGrain: 0.55 },
+  crayonGras: { title: 'Crayon gras', min: 4, max: 28, step: 1, def: 10, thinning: 0.75, defPressure: true, defOpacity: 1, defStreamline: 0.2, taperStart: 0.4, taperEnd: 0.8, defTip: 'round', defTaperTip: 0.35, defGrain: 0.8 },
+  fusain: { title: 'Fusain', min: 8, max: 60, step: 1, def: 20, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.1, taperStart: 0.2, taperEnd: 0.5, defTip: 'flat', defTaperTip: 0.4, defGrain: 1 },
+  bille: { title: 'Stylo bille', min: 1, max: 8, step: 0.5, def: 2.5, thinning: 0.25, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.2, taperEnd: 0.4, defTip: 'round', defTaperTip: 0.15, defGrain: 0.2 },
+  plume: { title: 'Plume d\'encrage', min: 2, max: 20, step: 0.5, def: 6, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.45, taperStart: 0.5, taperEnd: 1.6, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  calligraphie: { title: 'Plume calligraphique', min: 4, max: 36, step: 1, def: 12, thinning: 0.6, defPressure: true, defOpacity: 1, defStreamline: 0.65, taperStart: 1.2, taperEnd: 2.4, defTip: 'flat', defTaperTip: 0, defGrain: 0 },
+  monoligne: { title: 'Trait monoligne', min: 1, max: 16, step: 0.5, def: 3, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.55, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  traceur: { title: 'Traceur technique', min: 0.5, max: 12, step: 0.5, def: 2, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.75, taperStart: 0, taperEnd: 0, defTip: 'round', defTaperTip: 0, defGrain: 0 },
+  marqueur: { title: 'Marqueur', min: 8, max: 50, step: 1, def: 18, thinning: 0.3, defPressure: false, defOpacity: 1, defStreamline: 0.3, taperStart: 0, taperEnd: 0, defTip: 'flat', defTaperTip: 0, defGrain: 0.15 },
+  feutre: { title: 'Feutre à pointe souple', min: 3, max: 30, step: 1, def: 9, thinning: 0.65, defPressure: true, defOpacity: 1, defStreamline: 0.35, taperStart: 0.3, taperEnd: 1, defTip: 'round', defTaperTip: 0.2, defGrain: 0.1 },
+  pinceauSouple: { title: 'Pinceau souple', min: 4, max: 48, step: 1, def: 14, thinning: 0.85, defPressure: true, defOpacity: 1, defStreamline: 0.4, taperStart: 0.8, taperEnd: 2.2, defTip: 'round', defTaperTip: 0, defGrain: 0.1 },
+  pinceauSec: { title: 'Pinceau sec', min: 6, max: 44, step: 1, def: 16, thinning: 0.7, defPressure: true, defOpacity: 1, defStreamline: 0.25, taperStart: 0.4, taperEnd: 1, defTip: 'flat', defTaperTip: 0.15, defGrain: 0.85 },
 }
 
 /**
@@ -392,6 +407,148 @@ const CLES_PRESET = Object.keys(TOUS_PRESETS) as ClePreset[]
  * de persistance de l'effilage. Dérivée de `BRUSHES`, qui est elle-même un
  * `Record<BrushKind, …>` : une brosse ne peut donc pas exister sans bouton. */
 const CLES_BROSSE = Object.keys(BRUSHES) as BrushKind[]
+
+// ═════════════ VIGNETTES DE LA BIBLIOTHÈQUE (B4) ═════════════
+/**
+ * Chaque tuile de la grille montre un mini-trait tracé par SA brosse avec SES
+ * réglages, à la place du libellé de deux lettres de B2.
+ *
+ * ⚠️ LE GESTE EST LE MÊME POUR LES SEIZE, et c'est la règle qui donne son sens
+ * à la grille : si le tracé variait d'une tuile à l'autre, on ne saurait plus
+ * si une différence vient de la BROSSE ou du geste. Une seule courbe en S, une
+ * seule montée-descente de pression, seize profils — tout écart visible est
+ * imputable à la brosse et à rien d'autre.
+ *
+ * CE QUE LA VIGNETTE MONTRE, exactement : le profil GÉOMÉTRIQUE que
+ * `brushParams` sert au moteur (taille, réponse à la pression, lissage,
+ * fuseaux, pointe, embout) composé à l'OPACITÉ de la brosse. C'est ce qui
+ * distingue un fusain d'un traceur au premier regard.
+ *
+ * ⚠️ « SES RÉGLAGES RÉELS » A DEUX BORNES, et elles sont de natures
+ * différentes : l'une est un manque qu'on peut combler, l'autre est un mur.
+ * Les nommer ici plutôt que de laisser la phrase promettre plus qu'elle ne
+ * tient.
+ *
+ * BORNE 1 — LA COURBE DE PRESSION (4.4) EST APPLIQUÉE, et par la clef de LA
+ * TUILE. Elle a failli ne pas l'être, et le détour vaut d'être écrit.
+ *
+ * Ses trois voisines, elles, ne sont toujours pas rejouées et n'ont pas à
+ * l'être : la dynamique de vitesse (4.5), la stabilisation (4.6) et
+ * l'inclinaison (4.13) ne diraient RIEN ici — le geste de démonstration a une
+ * vitesse constante par construction et une inclinaison nulle. La courbe, elle,
+ * DIT quelque chose : la pression du geste va de 0,35 à 1 puis retombe à 0,35,
+ * et une courbe non identité la déforme visiblement.
+ *
+ * ⚠️ CE QU'IL NE FAUT PAS ÉCRIRE ICI, et qui a été proposé : `shapePressure(p)`.
+ * Elle lit `lutActive`, une table de module que seul `setPressureTool` écrit au
+ * changement d'outil — les SEIZE vignettes seraient donc passées par la courbe
+ * de la brosse ACTIVE, la tuile du Fusain dessinée avec celle du Stylo. Un
+ * mensonge PAR BROSSE, c'est-à-dire la faute exacte que cette grille existe pour
+ * effacer. Et INVISIBLE sur une installation neuve : toutes les courbes y sont
+ * l'identité, donc un banc l'aurait déclaré neutre sans mentir, et le défaut
+ * n'aurait paru qu'après la première édition dans le Studio.
+ *
+ * D'où `shapePressureDe(cle, p)` (`pressure.ts`), écrite pour ce besoin sur le
+ * modèle exact d'`amplitude(cle)` de `dynamics.ts` : la table se choisit par la
+ * clef de la tuile, jamais par l'outil courant. À l'identité elle est
+ * l'identité STRICTE — les seize empreintes d'une installation neuve sont donc
+ * inchangées, et c'est mesuré au banc, pas déduit.
+ *
+ * BORNE 2 — LE GRAIN NE PEUT PAS SE VOIR ICI, et aucune ligne ne le changera.
+ * HUIT des seize brosses en portent un d'usine (crayon 0,55 · crayonGras 0,8 ·
+ * fusain 1 · bille 0,2 · marqueur 0,15 · feutre 0,1 · pinceauSouple 0,1 ·
+ * pinceauSec 0,85 — comptées, pas estimées). Mais le grain n'est pas une
+ * propriété de la GÉOMÉTRIE : « le tessellateur ne le lit PAS, la géométrie d'un
+ * trait grainé est exactement celle d'un trait lisse » (tessellate.ts, champ
+ * `grain`) — il est consommé par le SHADER, dans le chunk. Une vignette est un
+ * canvas 2D : elle reçoit la même géométrie avec ou sans grain, et le champ
+ * voyage bien dans sa signature (donc un changement de grain la repeint) sans
+ * rien pouvoir changer à ses pixels. Deux fusains, l'un grainé à 1 et l'autre à
+ * 0, rendent la MÊME vignette. Le montrer demanderait de rendre la tuile en
+ * WebGL par le vrai pipeline — une autre tranche, et un autre coût.
+ */
+const VIGNETTE_POINTS = 22
+/** Pression au DÉPART et à l'arrivée du geste ; elle monte à 1 au milieu. Non
+ * nulle : à 0 un fuseau et une pression se cumuleraient en un trait qui
+ * commence par n'exister nulle part. */
+const VIGNETTE_P_MIN = 0.35
+/** Marge horizontale du geste, en fraction de la largeur de la tuile. */
+const VIGNETTE_MARGE_X = 0.09
+/**
+ * Demi-amplitude verticale du S, en fraction de la hauteur de la tuile.
+ *
+ * ⚠️ 0,10 EST UNE VALEUR MESURÉE, PAS UN GOÛT — et le premier jet en portait
+ * le double. Voici pourquoi le double ne marchait pas : une tuile fait 42 px de
+ * haut, et le Surligneur d'usine 22 px de LARGE. Quand la demi-amplitude du S
+ * (8 px) est plus petite que la demi-largeur du trait (11 px), les deux lobes de
+ * la courbe se RECOUVRENT et fusionnent : la tuile ne montre plus un trait, elle
+ * montre une tache. Cinq des seize étaient des taches (Surligneur, Fusain,
+ * Marqueur, Pinceau souple, Pinceau sec) — indistinguables entre elles, donc
+ * exactement l'aveu que la vignette devait faire disparaître.
+ *
+ * Aucun banc ne l'aurait dit : les seize empreintes étaient bien distinctes et
+ * les seize toiles bien encrées. C'est la planche-contact qui l'a montré, et
+ * c'est pour ça qu'on en fait une.
+ *
+ * Le remède ÉCARTÉ, et je le nomme pour qu'on ne le reprenne pas : mettre les
+ * tailles à l'échelle pour qu'elles tiennent. Ce serait mentir sur la seule
+ * chose que la vignette promet — SES réglages réels — et ferait mentir aussi
+ * son suivi du curseur. On aplatit le GESTE, qui n'appartient à personne ; on ne
+ * touche pas à la brosse.
+ */
+const VIGNETTE_AMPLI_Y = 0.1
+
+/** Le geste, mémoïsé sur la boîte : `[x, y, pression]`, en px CSS de la tuile.
+ * Un seul tableau pour les seize — elles ont toutes la même boîte, et
+ * `tessellateStroke` ne fait que le LIRE. */
+const GESTE_VIGNETTE: number[][] = []
+let gesteW = -1
+let gesteH = -1
+function gesteVignette(w: number, h: number): number[][] {
+  if (w === gesteW && h === gesteH) return GESTE_VIGNETTE
+  gesteW = w
+  gesteH = h
+  GESTE_VIGNETTE.length = 0
+  const x0 = w * VIGNETTE_MARGE_X
+  const dx = w * (1 - 2 * VIGNETTE_MARGE_X)
+  const amp = h * VIGNETTE_AMPLI_Y
+  for (let i = 0; i < VIGNETTE_POINTS; i++) {
+    const t = i / (VIGNETTE_POINTS - 1)
+    GESTE_VIGNETTE.push([
+      x0 + dx * t,
+      h / 2 - amp * Math.sin(2 * Math.PI * t),
+      VIGNETTE_P_MIN + (1 - VIGNETTE_P_MIN) * Math.sin(Math.PI * t),
+    ])
+  }
+  return GESTE_VIGNETTE
+}
+
+/**
+ * Toile de travail PARTAGÉE par les seize vignettes, exactement au motif du
+ * bloc d'essai du Studio — et pour la même raison, qui n'est pas l'économie :
+ * un trait à l'opacité 0,45 (le surligneur) qui se recouvre lui-même
+ * COMPOSERAIT ses recouvrements si on peignait directement avec un
+ * `globalAlpha`. On peint donc en opaque à part, puis on reporte la toile
+ * ENTIÈRE en une fois sous l'opacité de la brosse : le trait a une opacité, pas
+ * chacun de ses triangles.
+ */
+let vScratch: HTMLCanvasElement | null = null
+let vScratchCtx: CanvasRenderingContext2D | null = null
+function toileVignette(pw: number, ph: number, dpr: number): CanvasRenderingContext2D | null {
+  if (vScratch === null) {
+    vScratch = document.createElement('canvas')
+    vScratchCtx = vScratch.getContext('2d')
+  }
+  if (vScratch.width !== pw || vScratch.height !== ph) {
+    vScratch.width = pw
+    vScratch.height = ph
+  }
+  // Re-posée à chaque appel : redimensionner un canvas remet sa transformation
+  // à l'identité, et la poser seulement au redimensionnement laisserait la
+  // seconde vignette peindre à l'échelle 1 sur une toile à l'échelle `dpr`.
+  vScratchCtx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  return vScratchCtx
+}
 
 /**
  * Ce qu'un emplacement retient : l'INTÉGRALITÉ de ce qui est réglable par
@@ -824,6 +981,24 @@ export class Tools {
 
   private lastBrush: BrushKind = 'pen'
   private brushButtons = new Map<BrushKind, HTMLButtonElement>()
+  /** La toile d'aperçu de chaque tuile (B4). Une par brosse, posée à
+   * l'installation, jamais recréée. */
+  private vignettes = new Map<BrushKind, HTMLCanvasElement>()
+  /**
+   * Ce que chaque vignette a DÉJÀ peint. Le cache est comparé à la SIGNATURE de
+   * ce qu'elle devrait peindre, et non piloté par une liste d'événements à
+   * tenir à jour : c'est ce qui rend la tranche insensible au réglage qu'on
+   * ajoutera demain. `refreshVignettes` détaille pourquoi.
+   */
+  private vignetteSig = new Map<BrushKind, string>()
+  private vignettesSales = new Set<BrushKind>()
+  /** rAF à un coup : plusieurs réglages écrits dans la même tâche ne peignent
+   * qu'une fois. 0 = rien d'armé. Même motif que `planifierPad` du Studio. */
+  private vignetteRaf = 0
+  /** Boîte de la dernière passe, `LxH@dpr`. Un changement (zoom du navigateur,
+   * écran externe) rend les seize sales — c'est la SEULE lecture de géométrie
+   * de tout le mécanisme, et elle a lieu une fois par passe, pas par tuile. */
+  private vignetteBoite = ''
   private topBrush!: HTMLButtonElement
   private topEraser!: HTMLButtonElement
   private topSelect!: HTMLButtonElement
@@ -893,8 +1068,23 @@ export class Tools {
   private presetBtns: HTMLButtonElement[] = []
   private resetBtn!: HTMLButtonElement
 
-  /** Paramètres du trait à dessiner avec l'outil courant. */
-  brushParams(): {
+  /**
+   * Paramètres du trait à dessiner avec l'outil courant — ou, sur demande
+   * explicite, avec un AUTRE outil que celui qui est actif.
+   *
+   * ⚠️ POURQUOI UN PARAMÈTRE PLUTÔT QU'UNE SECONDE FONCTION (B4, vignettes) :
+   * la bibliothèque doit montrer les seize brosses avec LEURS réglages pendant
+   * qu'une seule est active. La tentation était d'écrire à côté un petit
+   * constructeur « profil d'une brosse quelconque » ; c'est exactement la faute
+   * que la 4.7 a payée et que le sous-objet `geo` existe pour fermer (leçon
+   * n°66) — un champ ajouté au modèle et oublié dans le second constructeur
+   * donne un réglage MORT en silence, ici une vignette qui ment sur sa brosse.
+   * Un paramètre par défaut garde UN seul constructeur.
+   *
+   * Le défaut `this.tool` rend l'appel du moteur (`makeBrush`) inchangé, au
+   * caractère près.
+   */
+  brushParams(pour: ToolKind = this.tool): {
     /**
      * Profil GÉOMÉTRIQUE du trait, prêt à ÉTALER dans un `BrushOptions`.
      *
@@ -925,7 +1115,7 @@ export class Tools {
     taperTip: number
     tip: 'round' | 'flat'
   } {
-    const kind = this.tool
+    const kind = pour
     if (kind === 'eraser') {
       // La gomme = vraie brosse : profil tiré de ses propres réglages (4.1).
       // Opacité = pleine (soft eraser → vague 4.4). Taper = 0 (→ vague 4.3).
@@ -1157,17 +1347,30 @@ export class Tools {
      * UN SEUL ÉCRIVAIN pour un réglage (leçon n°115) — les cinq curseurs ET les
      * deux paliers clavier y passent, il n'en reste aucun en direct : `setFacet` fait le
      * modèle, le drapeau, `refreshControls` et le moteur, dans cet ordre.
+     *
+     * ⚠️ ET UNE SEULE NOTIFICATION — le second temps du même invariant, ajouté en
+     * B4 sur un constat de la garde. B3 a routé les sept portes par `setFacet`,
+     * qui notifie le moteur (`this.changed()`) ; les sept appelants avaient
+     * gardé LEUR notification par-dessus. La même fonction partait donc DEUX
+     * fois par événement — et un curseur tiré émet un `input` par pixel : sur un
+     * glissement de 200 px, 400 passages au lieu de 200, dont 200
+     * `clearSelection` de trop (`main.ts` : le rappel fait `updateEraserCursor`,
+     * `clearSelection`, `syncSelectionBar`). Aucun état faux — les trois sont
+     * idempotents — mais du travail en double, et surtout une règle floue : « qui
+     * notifie ? ». Réponse, désormais : **la porte, et elle seule**. Aucun de ces
+     * sept gestionnaires ne rappelle `onChange`.
+     *
+     * `select()` notifie encore en direct, et c'est normal : un changement
+     * d'OUTIL ne passe par aucune porte de réglage.
      */
     this.sideSize.addEventListener('input', () => {
       this.setFacet('size', Number(this.sideSize.value))
       this.placeBubble(this.sideSize)
-      onChange()
     })
     this.sideOpacity.addEventListener('input', () => {
       if (this.isBrush()) {
         this.setFacet('opacity', Number(this.sideOpacity.value))
         this.placeBubble(this.sideOpacity)
-        onChange()
       }
     })
     // Modify = ouvre/ferme le BRUSH STUDIO (tranche 4.3), qui est désormais la
@@ -1307,8 +1510,42 @@ export class Tools {
      */
     for (const kind of CLES_BROSSE) {
       const b = document.createElement('button')
-      b.textContent = BRUSHES[kind].label
       b.title = BRUSHES[kind].title
+      /**
+       * Le nom complet DOIT rester lisible sans souris depuis que le texte de
+       * la tuile a disparu : `title` est une infobulle, elle ne se survole pas
+       * au doigt et aucun lecteur d'écran n'en fait un nom fiable. La tuile
+       * porte donc son nom en `aria-label` — c'est ce qui remplace le libellé,
+       * pas le dessin.
+       */
+      b.setAttribute('aria-label', BRUSHES[kind].title)
+      /**
+       * La vignette COUVRE la tuile, plutôt que d'occuper un flux dans son
+       * padding : la surface d'aperçu est alors exactement le bouton, quelle que
+       * soit la feuille de style, et la tranche ne touche pas une ligne
+       * d'`index.html`. Quatre précautions, chacune pour un défaut VU :
+       *
+       * - ⚠️ `width`/`height` à 100 %, ET PAS SEULEMENT `inset: 0`. Un canvas est
+       *   un élément REMPLACÉ : en position absolue avec `left` et `right` posés
+       *   mais `width: auto`, il ne s'étire pas comme une div — il prend sa
+       *   taille INTRINSÈQUE, c'est-à-dire 300 × 150. Mesuré au banc : seize
+       *   toiles de 300 × 150 débordant de tuiles de 60 × 42, chacune par-dessus
+       *   ses voisines. Le trait était pourtant bien dessiné et les seize
+       *   empreintes bien distinctes — un cas qui ne regarde que l'encre serait
+       *   passé au vert sur cette bouillie ;
+       * - `border-radius: inherit` — un rectangle plein sur un bouton arrondi
+       *   déborde de ses coins ;
+       * - `pointer-events: none` — la cible du clic reste le BOUTON, sinon
+       *   l'`event.target` du geste devient la toile ;
+       * - `display: block` — un canvas est `inline` par défaut, il traîne une
+       *   ligne de base sous lui.
+       */
+      const vig = document.createElement('canvas')
+      vig.style.cssText =
+        'position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none'
+      b.style.position = 'relative'
+      b.appendChild(vig)
+      this.vignettes.set(kind, vig)
       // Geste Procreate : la bibliothèque CHOISIT ; un second tap sur la brosse
       // DÉJÀ active ouvre son éditeur (le Studio). Une entrée par intention.
       press(b, () => {
@@ -1345,19 +1582,14 @@ export class Tools {
     this.streamlineSlider.step = String(LISSAGE_DEF.step)
     this.sizeSlider.addEventListener('input', () => {
       this.setFacet('size', Number(this.sizeSlider.value))
-      onChange()
     })
     this.opacitySlider.addEventListener('input', () => {
-      if (this.isBrush()) {
-        this.setFacet('opacity', Number(this.opacitySlider.value))
-        onChange()
-      }
+      if (this.isBrush()) this.setFacet('opacity', Number(this.opacitySlider.value))
     })
     this.streamlineSlider.addEventListener('input', () => {
       const v = Number(this.streamlineSlider.value)
       if (this.tool !== 'eraser' && !this.isBrush()) return
       this.setFacet('streamline', v)
-      onChange()
     })
 
     // mode de gomme (visible quand la gomme est active)
@@ -1474,7 +1706,15 @@ export class Tools {
      * dépend pas d'eux), il est mémoïsé, et il ne mute aucun modèle : aucune
      * boucle possible.
      */
-    const suivreModeles = (): void => this.refreshPresets()
+    const suivreModeles = (): void => {
+      this.refreshPresets()
+      // Les vignettes ne dépendent PAS de ces quatre modèles (elles ne rejouent
+      // pas la chaîne d'entrée, cf. `VIGNETTE_POINTS`) ; elles sont appelées
+      // ici parce que `suivreModeles` porte aussi `onPopoverChange`, et c'est
+      // l'OUVERTURE qui doit les rattraper. Popover fermé, les deux sortent à
+      // leur première ligne : ces abonnements ne coûtent rien pendant le dessin.
+      this.refreshVignettes()
+    }
     onCourbeChange(suivreModeles)
     onDynamicsChange(suivreModeles)
     onTiltChange(suivreModeles) // même raison (4.13) : il ne passe pas par `refreshControls`
@@ -1485,6 +1725,52 @@ export class Tools {
     // était fermé (changement d'outil, curseur de la sidebar, réglage du
     // Studio) doit être rattrapé à l'ouverture, avant le premier regard.
     onPopoverChange(suivreModeles)
+    /**
+     * COURBE DE PRESSION (B4) — LE TROU QUE LA SIGNATURE NE POUVAIT PAS VOIR, et
+     * c'est un cas de banc qui l'a trouvé, pas une relecture.
+     *
+     * `signatureVignette` est complète pour tout ce qui passe par
+     * `brushParams` — c'est sa force et c'est sa BORNE. La courbe de pression,
+     * elle, ne passe pas par là : elle vit dans `pressure.ts`, par brosse, et le
+     * profil géométrique ne la porte pas. Mesuré au banc : poignée tirée dans le
+     * carré du Studio sur le Fusain, le carré change (`1351542135 → 1947512983`)
+     * et AUCUNE tuile ne bouge. Le mapping était bien posé ; c'est
+     * l'invalidation qui ne savait pas.
+     *
+     * Elle a en revanche son propre signal, auquel ce fichier était DÉJÀ abonné
+     * pour la mémoire de brosse. On lui donne donc son abonnement à lui — un
+     * second, `onCourbeChange` empile ses abonnés — plutôt que d'alourdir
+     * `suivreModeles`, qui porte aussi `onPopoverChange` : y marquer les seize
+     * sales aurait tout repeint à CHAQUE ouverture, c'est-à-dire supprimé le
+     * cache.
+     *
+     * Il marque les SEIZE et non la seule brosse éditée, faute de savoir laquelle
+     * l'a été (le signal ne porte pas de clef). Sur-invalider ne coûte rien ici :
+     * l'éditeur de courbe vit dans le STUDIO, qui ferme la bibliothèque — la
+     * passe est donc court-circuitée pendant tout le glissement, et les quinze
+     * tuiles non concernées se repeignent à l'identique à la réouverture.
+     */
+    onCourbeChange(() => {
+      this.toutesVignettesSales()
+      this.refreshVignettes()
+    })
+    /**
+     * CHANGEMENT D'APPARENCE (B4) — la seconde et dernière entrée des vignettes.
+     * Leur encre est un JETON du thème, et `jeton()` mémoïse : au basculement
+     * sombre↔clair, les seize signatures changent d'un coup et les seize tuiles
+     * se repeignent. Sans cet abonnement, la bibliothèque rouverte après un
+     * changement de thème montrerait seize traits blancs sur fond blanc — et
+     * rien n'aurait rien signalé, puisqu'aucun réglage n'a bougé.
+     *
+     * Les rendre SALES en plus de rafraîchir n'est pas une ceinture-bretelles :
+     * `jeton()` vide son mémo à la génération, donc les nouvelles signatures
+     * suffiraient — mais seulement si `refreshVignettes` s'exécute, ce qu'il ne
+     * fait pas popover fermé. Le marquage, lui, survit à la fermeture.
+     */
+    onApparence(() => {
+      this.toutesVignettesSales()
+      this.refreshVignettes()
+    })
 
     const pied = document.createElement('div')
     pied.className = 'pied'
@@ -1603,7 +1889,8 @@ export class Tools {
     // la pastille suit alors la valeur, comme sur un `input`. No-op sinon (elle
     // n'a pas de rectangle tant qu'aucun posé ne l'a allumée).
     this.placeBubble(this.sideSize)
-    this.changed()
+    // Pas de `this.changed()` ici : `setFacet` vient de le faire (cf. l'invariant
+    // « une porte, UNE notification » au câblage des curseurs).
     return libelleTaille(v)
   }
 
@@ -1627,7 +1914,7 @@ export class Tools {
     const v = surGrille(this.settings[kind].opacity + dir * pas, min, max, step)
     this.setFacet('opacity', v) // par la porte, cf. `sizeStep`
     this.placeBubble(this.sideOpacity) // cf. `sizeStep`
-    this.changed()
+    // Pas de `this.changed()` : cf. `sizeStep`.
     return libelleOpacite(v)
   }
 
@@ -2323,6 +2610,200 @@ export class Tools {
       this.resetBtn.disabled = usine
     }
   }
+
+  // ——— vignettes de la grille (B4) ———
+
+  /**
+   * L'encre d'UNE tuile. Elle vient du THÈME D'INTERFACE et non d'un noir en
+   * dur : `--texte` est blanc en sombre et presque noir en clair, l'inverse
+   * serait invisible la moitié du temps.
+   *
+   * Et elle suit l'ÉTAT de la tuile comme le faisait le texte qu'elle remplace :
+   * la tuile active est peinte en `--accent-appui`, un bleu franc identique
+   * dans les deux thèmes, sur lequel la feuille de style posait déjà
+   * `--sur-accent`. Une encre unique aurait donné du presque-noir sur bleu en
+   * thème clair — la seule tuile qu'on cherche du regard serait devenue la
+   * moins lisible.
+   */
+  private encreVignette(kind: BrushKind): string {
+    return kind === this.tool ? jeton('sur-accent') : jeton('texte')
+  }
+
+  /**
+   * SIGNATURE de ce qu'une vignette devrait montrer : tout ce dont son dessin
+   * dépend, et rien d'autre.
+   *
+   * ⚠️ C'EST LA DÉCISION DE LA TRANCHE, et elle mérite d'être lue avant d'être
+   * « simplifiée » en une liste d'appels d'invalidation. La porte d'écriture des
+   * réglages est unique depuis B3 (`setFacet` pour les curseurs), mais elle
+   * n'est pas la SEULE : `setTaper`, `setGrain`, `setTip`, `togglePressure`,
+   * `reinitialiserBrosse` et le rappel d'un emplacement écrivent aussi, chacun
+   * par son setter. Accrocher l'invalidation à une liste de ces setters, c'est
+   * signer que le dix-septième — celui de la tranche suivante — y sera pensé.
+   * Il ne l'aurait pas été : c'est mot pour mot la faute de la 4.7 (« le
+   * curseur Pointe bougeait sans rien changer au trait ») et celle de la 4.9
+   * (« écrire l'usine au bon endroit ne suffit pas, tout ce qui la LIT doit
+   * lire la même »).
+   *
+   * On ne demande donc à personne de se signaler : on compare ce qui est peint
+   * à ce qui devrait l'être, et la comparaison passe par le MÊME `brushParams`
+   * que le moteur. Un réglage ajouté au profil arrive dans la signature sans
+   * qu'on y pense — exactement ce que le sous-objet `geo` a été créé pour
+   * garantir côté moteur (leçon n°66).
+   *
+   * ⚠️ SA BORNE, et elle est le revers exact de sa force : elle ne voit QUE ce
+   * qui passe par `brushParams`. La courbe de pression n'y passe pas — elle vit
+   * dans `pressure.ts`, par brosse — et le banc a montré qu'une courbe éditée
+   * ne repeignait donc rien. Ce qui échappe à `brushParams` doit avoir son
+   * abonnement, comme la courbe et comme le thème (cf. `install`). Un réglage
+   * futur qui vivrait hors du profil géométrique aurait le même besoin.
+   *
+   * Le PRIX, mesuré et assumé : `refreshControls` part jusqu'à ~120/s quand un
+   * curseur est tenu, et cette fonction y tourne seize fois. Elle alloue donc
+   * — deux objets et une chaîne par brosse — là où le reste du fichier n'alloue
+   * pas. C'est acceptable ICI et nulle part ailleurs, pour une raison de fond :
+   * elle est court-circuitée popover FERMÉ, c'est-à-dire pendant 100 % du temps
+   * où l'on dessine. Le chemin pointeur→pixel ne la traverse jamais.
+   */
+  private signatureVignette(kind: BrushKind): string {
+    const p = this.brushParams(kind)
+    return this.encreVignette(kind) + '|' + p.alpha + '|' + JSON.stringify(p.geo)
+  }
+
+  /**
+   * Reflet des seize tuiles — appelé depuis `refreshControls`, comme
+   * `refreshPresets`, et court-circuité pour la même raison et avec le même
+   * rattrapage à l'ouverture (`onPopoverChange` dans `install`).
+   */
+  private refreshVignettes(): void {
+    if (popoverOuvert !== 'brosses') return
+    for (const kind of CLES_BROSSE) {
+      const sig = this.signatureVignette(kind)
+      if (this.vignetteSig.get(kind) === sig) continue
+      this.vignetteSig.set(kind, sig)
+      this.vignettesSales.add(kind)
+    }
+    if (this.vignettesSales.size !== 0) this.planifierVignettes()
+  }
+
+  /** Un repeint AU PLUS par frame. Ce n'est pas un ticker : rien n'est planifié
+   * tant qu'aucune signature n'a bougé. (Motif de `planifierPad`, Studio.) */
+  private planifierVignettes(): void {
+    if (this.vignetteRaf !== 0) return
+    this.vignetteRaf = requestAnimationFrame(() => {
+      this.vignetteRaf = 0
+      this.dessinerVignettes()
+    })
+  }
+
+  /** Rend les seize sales — le thème a changé, ou la boîte. */
+  private toutesVignettesSales(): void {
+    for (const kind of CLES_BROSSE) this.vignettesSales.add(kind)
+  }
+
+  /**
+   * COÛT de la dernière passe — deux `performance.now()` et deux affectations,
+   * une fois par frame AU PLUS et popover OUVERT seulement. C'est la même
+   * décision que le compteur du bloc d'essai : un budget qu'on ne peut pas lire
+   * est un budget qu'on ne tiendra pas.
+   *
+   * ⚠️ C'EST UN CHIFFRE QUE LE CODE SE DÉCLARE À LUI-MÊME. Il vaut comme
+   * corroboration, jamais comme preuve : ce qui gate au banc est l'observation
+   * de RENDU (les seize tuiles portent de l'encre à la première frame après
+   * l'ouverture). Les deux ensemble disent quelque chose ; celui-ci seul, non.
+   */
+  private vignettePasseMs = 0
+  private vignettePasseN = 0
+  coutVignettes(): { ms: number; n: number } {
+    return { ms: this.vignettePasseMs, n: this.vignettePasseN }
+  }
+
+  private dessinerVignettes(): void {
+    if (popoverOuvert !== 'brosses') return
+    const premiere = this.vignettes.get(CLES_BROSSE[0]!)
+    if (premiere === undefined) return
+    const r = premiere.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1) return
+    const dpr = window.devicePixelRatio || 1
+    const pw = Math.round(r.width * dpr)
+    const ph = Math.round(r.height * dpr)
+    // Taille CSS RE-DÉRIVÉE de la taille en pixels d'appareil, et non l'inverse
+    // — la leçon n°50 du bloc d'essai, mot pour mot : `Math.round` a pu
+    // déplacer le bord d'un demi-pixel, et c'est cette taille-là qui doit
+    // servir de repère aux deux bouts du `drawImage`, sinon chaque report
+    // rééchantillonne d'un demi-pixel et floute.
+    const w = pw / dpr
+    const h = ph / dpr
+    const boite = pw + 'x' + ph
+    if (boite !== this.vignetteBoite) {
+      this.vignetteBoite = boite
+      this.toutesVignettesSales()
+    }
+    if (this.vignettesSales.size === 0) return
+    const pts = gesteVignette(w, h)
+    const toile = toileVignette(pw, ph, dpr)
+    if (toile === null) return
+    const t0 = performance.now()
+    for (const kind of this.vignettesSales) this.peindreVignette(kind, pts, w, h, pw, ph, dpr, toile)
+    this.vignettePasseN = this.vignettesSales.size
+    this.vignettePasseMs = performance.now() - t0
+    this.vignettesSales.clear()
+  }
+
+  private peindreVignette(
+    kind: BrushKind,
+    pts: number[][],
+    w: number,
+    h: number,
+    pw: number,
+    ph: number,
+    dpr: number,
+    toile: CanvasRenderingContext2D,
+  ): void {
+    const cnv = this.vignettes.get(kind)
+    if (cnv === undefined) return
+    if (cnv.width !== pw || cnv.height !== ph) {
+      cnv.width = pw
+      cnv.height = ph
+    }
+    const g = cnv.getContext('2d')
+    if (g === null) return
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.clearRect(0, 0, w, h)
+    const p = this.brushParams(kind)
+    /**
+     * `simulatePressure: false` — les points du geste PORTENT leur pression, il
+     * n'y a rien à simuler. Le laisser à la valeur du moteur ferait pire que
+     * doubler : `simulatePressure` JETTE le canal du point pour une récurrence
+     * vitesse→largeur (cf. `stepSimPressure`), et les seize vignettes
+     * montreraient alors la même chose — la réponse à la pression, qui est LA
+     * différence entre un traceur et un fusain, ne se verrait plus.
+     *
+     * `brushParams` le laisse déjà à `false` (c'est `makeBrush` qui l'écrase,
+     * lui seul connaissant le type de pointeur) : on l'écrit quand même, parce
+     * que la vignette ne doit pas dépendre d'un défaut posé pour un autre
+     * appelant.
+     */
+    /**
+     * LA COURBE DE PRESSION DE **CETTE** BROSSE, appliquée au geste partagé —
+     * cf. « BORNE 1 » en tête de fichier pour ce que `shapePressure` aurait
+     * cassé ici. On copie plutôt que de transformer en place : `GESTE_VIGNETTE`
+     * est le geste COMMUN aux seize, l'écraser ferait porter à la deuxième
+     * tuile la courbe de la première (et à la troisième la composition des
+     * deux). Seize copies de vingt-deux points, une fois par passe de peinture,
+     * hors chemin chaud.
+     */
+    const courbes = pts.map((q) => [q[0]!, q[1]!, shapePressureDe(kind, q[2]!)])
+    const geo = tessellateStroke(courbes, { ...p.geo, simulatePressure: false })
+    if (geo.indexCount === 0) return
+    toile.clearRect(0, 0, w, h)
+    toile.fillStyle = this.encreVignette(kind)
+    peindreGeometrie(toile, geo)
+    g.globalAlpha = p.alpha
+    g.drawImage(toile.canvas, 0, 0, w, h)
+    g.globalAlpha = 1
+  }
+
   private presetVu: Array<Preset | null> = []
   private presetEtat: number[] = []
   /** `null` = jamais écrit (le premier reflet écrit donc toujours). */
@@ -2860,6 +3341,10 @@ export class Tools {
     // Mémoire de brosse (4.9) : reflet LOCAL du popover, donc avant les reflets
     // externes. Mémoïsé — en régime établi, il ne coûte que ses comparaisons.
     this.refreshPresets()
+    // Vignettes (B4) : même famille et même place — un reflet LOCAL du popover,
+    // mémoïsé, court-circuité fermé. Il vient APRÈS la mémoire de brosse parce
+    // que celle-ci ne peint rien, alors que celui-là peut armer un rAF.
+    this.refreshVignettes()
     // Reflets externes EN DERNIER : ils lisent `facets()`, donc le modèle, mais
     // l'ordre garde la règle « le DOM local d'abord » et rend le coût du Studio
     // strictement additif (il s'auto-court-circuite quand il est fermé).

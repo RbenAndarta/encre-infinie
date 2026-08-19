@@ -278,7 +278,42 @@ function reconstruireTout(): void {
  * `main.ts`, et une fois par point d'essai au redessin du bloc du Studio.
  */
 export function shapePressure(p: number): number {
-  const lut = lutActive
+  return appliquer(lutActive, p)
+}
+
+/**
+ * LA MÊME transformation, pour une brosse QUELCONQUE — celle dont on donne la
+ * clef, active ou non.
+ *
+ * ⚠️ ELLE EXISTE POUR LES VIGNETTES DE LA BIBLIOTHÈQUE (B4), et le besoin dit
+ * pourquoi elle ne pouvait pas être `shapePressure` : cette grille montre SEIZE
+ * brosses en même temps, alors qu'une seule est active. Passer les seize par
+ * `lutActive` aurait dessiné la tuile du Fusain avec la courbe du Stylo — un
+ * mensonge PAR BROSSE, invisible sur une installation neuve (toutes les courbes
+ * y sont l'identité) et qui n'apparaîtrait qu'après la première édition dans le
+ * Studio.
+ *
+ * MÊME FORME QU'`amplitude(cle)` de `dynamics.ts`, délibérément : les deux
+ * modules décrivent un réglage par brosse et doivent se lire pareil. La symétrie
+ * entre modules voisins est ce qui permet d'écrire un appelant sans relire les
+ * deux fichiers.
+ *
+ * HORS CHEMIN CHAUD : le canvas continue de passer par `shapePressure`, qui lit
+ * la table déjà pointée et n'a pas d'indexation par chaîne à payer.
+ */
+export function shapePressureDe(cle: CleCourbe, p: number): number {
+  return appliquer(luts[cle], p)
+}
+
+/**
+ * Le corps partagé des deux — UNE dérivation, pas deux (leçon n°66). Une
+ * seconde copie de cette interpolation aurait dérivé le jour où l'une des deux
+ * change, et rien ne l'aurait dit.
+ *
+ * Le NEUTRE reste un court-circuit à la première ligne, pour les deux
+ * appelants : table nulle = identité stricte, zéro travail.
+ */
+function appliquer(lut: Float64Array | null, p: number): number {
   if (lut === null) return p
   // `!(p > 0)` et non `p <= 0` : un NaN rend FAUX les deux comparaisons et
   // traverserait en silence jusqu'à `lut[NaN|0]` — la négation le rabat sur
