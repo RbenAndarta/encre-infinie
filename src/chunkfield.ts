@@ -211,6 +211,13 @@ export class ChunkField {
       indices: geo.indices,
       vertexCount: vc,
       indexCount: geo.indexCount,
+      /** `-1` = NON MESURÉE (cf. `StrokeGeometry.etendue`), et c'est la seule
+       * valeur juste ici : un trait qui entre au champ n'est jamais clippé à la
+       * fenêtre (le clip est réservé au rendu à l'écran sous loupe), et cette
+       * conversion change de REPÈRE — recopier l'étendue du repère de dessin
+       * dans le repère local de cellule serait un nombre sans référentiel
+       * (leçon n°50). Personne ne la lit sur ce chemin. */
+      etendue: -1,
     }
   }
 

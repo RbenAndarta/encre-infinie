@@ -190,6 +190,46 @@ export interface BrushOptions {
    * pour tout f64, ±0 compris (leçon n°76 : un neutre se court-circuite).
    */
   originShift?: [number, number]
+  /**
+   * ═══ LA FENÊTRE DU CLIP AU VISIBLE — T3 du zoom profond (constat n°23) ═══
+   *
+   * `[x0, y0, x1, y1]`, en px de DESSIN et dans le repère du TRAIT : la MÊME
+   * unité et le MÊME référentiel qu'`originShift` et que `points` (leçon n°50).
+   * La géométrie émise est l'intersection EXACTE de la géométrie complète avec
+   * ce rectangle ; en dehors, plus un seul sommet.
+   *
+   * ⚠️ CE QU'ELLE CORRIGE, ET POURQUOI `originShift` NE SUFFISAIT PAS. Le
+   * décalage d'origine corrige le terme de TRANSLATION (où le mesh est posé) ;
+   * il ne touche pas au terme d'ÉTENDUE (ce que le mesh CONTIENT). Mesuré au
+   * constat n°23 : un trait de 660 px de dessin sous loupe à ×7,9e14 pose des
+   * sommets à **5,15e17 px de l'écran**, et le rendu casse dès ~1e15 px
+   * d'étendue écran — l'écran tombe alors à l'intérieur d'un unique triangle
+   * dont le rastériseur f32 place le bord où il veut. Résultat vu par Reda :
+   * l'encre DISPARAÎT, et le fond du canevas est ce qui reste.
+   *
+   * Le clip borne l'étendue à celle de la fenêtre, quelle que soit la longueur
+   * du trait et quel que soit le zoom : c'est ce qui rend la profondeur
+   * INDÉPENDANTE de ce qui est dessiné.
+   *
+   * ⚠️ **C'EST UN CLIP GÉOMÉTRIQUE, PAS UNE SÉLECTION DE POINTS**, et la
+   * différence est tout le correctif. À ces zooms la fenêtre est à l'INTÉRIEUR
+   * du ruban : le rayon de la brosse (10 px de dessin ≈ 1e16 px écran) déborde
+   * la fenêtre de douze ordres de grandeur. Ne garder que les points proches
+   * laisserait donc des disques d'étendue 1e16 — au-delà du mur. Ce sont les
+   * COURONNES et les QUADS eux-mêmes qui sont clippés, en f64, avant que la
+   * moindre coordonnée n'entre dans un `Float32Array`.
+   *
+   * ⚠️ **JAMAIS PERSISTÉE, ET RÉSERVÉE AU RENDU À L'ÉCRAN**, pour la raison
+   * exacte d'`originShift` : c'est une décision de la FRAME. `optionsEcran()`
+   * est son seul producteur ; l'export SVG, la vignette et le bakage passent par
+   * `tessOptionsFor` et ne doivent JAMAIS la voir — un SVG clippé à l'écran
+   * serait un SVG amputé.
+   *
+   * Absente, elle ne coûte rien : une lecture par tessellation, et chaque site
+   * d'émission garde son chemin d'avant AU BIT (leçon n°76 — le neutre est le
+   * court-circuit, pas une branche jumelle).
+   */
+  fenetre?: [number, number, number, number]
 }
 
 export interface StrokeGeometry {
@@ -199,6 +239,29 @@ export interface StrokeGeometry {
   indices: Uint32Array
   vertexCount: number
   indexCount: number
+  /**
+   * L'ÉTENDUE RÉELLEMENT ÉMISE — `max(|x|, |y|)` sur les sommets écrits, en px
+   * de DESSIN et dans le repère DÉCALÉ (celui des sommets, donc relatif à
+   * `originShift` quand il y en a un).
+   *
+   * ⚠️ **VAUT `-1` QUAND AUCUNE `fenetre` N'EST POSÉE — « non mesurée », et non
+   * « mesurée à zéro ».** La relever coûterait un `max` par SOMMET sur le chemin
+   * pointeur→pixel, pour une valeur dont seul un trait clippé a besoin : sans
+   * fenêtre, l'étendue est celle de la bbox du trait et l'appelant la dérive en
+   * O(1). Les deux zéros distincts (« rien émis » et « rien regardé ») sont la
+   * confusion exacte que la leçon n°43 nomme, d'où la valeur négative plutôt
+   * qu'un zéro de plus.
+   *
+   * ⚠️ **MESURÉE, JAMAIS DÉDUITE**, et c'est ce qui la rend utile : c'est la
+   * grandeur dont le constat n°23 a mesuré la loi (le rendu casse vers 1e15 px
+   * d'étendue ÉCRAN = cette valeur × `camZoom / drawZoom`), donc celle que la
+   * sonde `precisionEcran()` publie et que le banc confronte au pixel. Publier
+   * à la place la borne CONÇUE (« la fenêtre fait M écrans ») certifierait
+   * l'hypothèse au lieu de la vérifier — c'est la leçon n°43, et c'est
+   * exactement l'erreur qui a laissé le HUD annoncer « 4,1e-5 px » sur un écran
+   * sans encre.
+   */
+  etendue: number
 }
 
 const BASE_SPLINE_STEPS = 10
@@ -1243,19 +1306,24 @@ let cutSFourni = false
 let cutEFourni = false
 
 /**
- * TAMPONS DU CLIP DE QUAD — deux jeux, en ping-pong entre les deux demi-plans.
- * 8 places : un quadrilatère convexe clippé par deux demi-plans rend au plus 6
- * sommets, la marge est là pour qu'un dépassement soit impossible plutôt
- * qu'improbable. Au niveau module et jamais réalloués : ce bloc tourne par quad
- * d'un morceau coupé, au relâché du lasso.
+ * TAMPONS DU CLIP DE POLYGONE — deux jeux, en ping-pong entre les demi-plans.
+ *
+ * Deux clients, et c'est le second qui fixe la taille : le rabattement d'un QUAD
+ * de morceau coupé (4 sommets, 2 plans, au plus 6 en sortie) et le CLIP AU
+ * VISIBLE (T3, `BrushOptions.fenetre`), qui clippe la COURONNE d'un disque —
+ * jusqu'à `SEGMENT_TIERS[dernier] = 96` sommets — par les 2 plans de coupe PUIS
+ * les 4 bords de la fenêtre, soit au plus 96 + 6 = 102 sommets. 112 places : la
+ * marge est là pour qu'un dépassement soit impossible plutôt qu'improbable.
+ * Au niveau module et jamais réalloués.
  */
 /** Laisse du rabattement des QUADS, en rayons d'arc depuis la coupure. */
 const QUAD_LAISSE = 1.4
 
-const qAx = new Float64Array(8)
-const qAy = new Float64Array(8)
-const qBx = new Float64Array(8)
-const qBy = new Float64Array(8)
+const QCAP = 112
+const qAx = new Float64Array(QCAP)
+const qAy = new Float64Array(QCAP)
+const qBx = new Float64Array(QCAP)
+const qBy = new Float64Array(QCAP)
 
 /**
  * LA LAISSE D'UN PLAN FOURNI, en multiples du rayon LOCAL : au-delà de tant
@@ -1551,16 +1619,70 @@ function clipDemiPlan(n: number, px: number, py: number, nx: number, ny: number)
   }
   return out
 }
+/**
+ * LE PING-PONG DU CLIP : `clipDemiPlan` lit `qA` et écrit `qB` ; enchaîner
+ * plusieurs plans demande de recopier `qB` dans `qA` entre deux passes. Le
+ * chaînage à SIX plans du clip au visible (2 plans de coupe + 4 bords de
+ * fenêtre) écrivait cette recopie six fois ; elle est ici, une fois, et rend le
+ * compte pour que l'appel se lise `cnt = echangerClip(clipDemiPlan(...))`.
+ *
+ * Fonction de MODULE et non fermeture locale : elle est appelée par primitive
+ * clippée, et le chemin pointeur→pixel ne paie aucune allocation ici (un trait
+ * sans fenêtre ni coupure ne l'appelle jamais).
+ */
+function echangerClip(cnt: number): number {
+  for (let k = 0; k < cnt; k++) {
+    qAx[k] = qBx[k]!
+    qAy[k] = qBy[k]!
+  }
+  return cnt
+}
+
 export function tessellateStroke(
   rawPoints: number[][] | Float32Array,
   opts: BrushOptions,
 ): StrokeGeometry {
   const n = buildProfile(rawPoints, opts)
   if (n === 0) {
-    return { positions: scratchPos, uvs: scratchUv, indices: scratchIdx, vertexCount: 0, indexCount: 0 }
+    return {
+      positions: scratchPos,
+      uvs: scratchUv,
+      indices: scratchIdx,
+      vertexCount: 0,
+      indexCount: 0,
+      etendue: opts.fenetre === undefined ? -1 : 0,
+    }
   }
   const detail = Math.min(Math.max(opts.detail ?? 1, 1), 1e6)
   const maxR = profileMaxR
+
+  /**
+   * ═══ LE CLIP AU VISIBLE (T3) — la fenêtre, ramenée dans le repère des sommets ═══
+   *
+   * `opts.fenetre` est donnée dans le repère du TRAIT ; `subX`/`subY` vivent dans
+   * le repère DÉCALÉ par `originShift`. La conversion se fait ICI, UNE fois, en
+   * f64 — jamais par sommet, et jamais après qu'une coordonnée soit passée par un
+   * `Float32Array` : à ×1e15, un f32 de magnitude 24 px de dessin porte déjà un
+   * quantum de 1e9 px ÉCRAN, si bien qu'un clip calculé sur les sommets émis
+   * placerait le bord n'importe où. Le clip doit précéder le f32, pas le suivre.
+   *
+   * Les deux membres de chaque comparaison sont alors en px de DESSIN, repère
+   * décalé : la même unité et le même référentiel (leçon n°50).
+   */
+  const fen = opts.fenetre
+  const fenOn = fen !== undefined
+  const shiftT = opts.originShift
+  const shiftTx = shiftT === undefined ? 0 : shiftT[0]
+  const shiftTy = shiftT === undefined ? 0 : shiftT[1]
+  const fx0 = fenOn ? fen[0] - shiftTx : 0
+  const fy0 = fenOn ? fen[1] - shiftTy : 0
+  const fx1 = fenOn ? fen[2] - shiftTx : 0
+  const fy1 = fenOn ? fen[3] - shiftTy : 0
+  /** L'étendue RÉELLEMENT émise (cf. `StrokeGeometry.etendue`) — relevée sur la
+   * géométrie ÉCRITE, et SOUS `fenOn` uniquement : hors clip elle reste à `-1`,
+   * « non mesurée », et le chemin pointeur→pixel ne paie pas un `max` par
+   * sommet pour une valeur que personne ne lui demande. */
+  let etendue = fenOn ? 0 : -1
 
   // Passe 2 — lissage spline de la ligne centrale (finesse ∝ √zoom apparent).
   // Cap 20 (et non 8) : à ×100-200 de zoom apparent, le cap à 8 laissait des
@@ -1587,9 +1709,23 @@ export function tessellateStroke(
    * calculés que plus bas.
    */
   const quadCoupe = opts.netCut === true && (opts.capStart === false || opts.capEnd === false)
+  /**
+   * BUDGET SOUS FENÊTRE (T3) : quatre bords de plus à clipper, donc au plus
+   * quatre sommets de plus par primitive — et un éventail de `cnt − 2`
+   * triangles là où le disque en émettait `JOIN_SEGMENTS`. Une borne HAUTE, pas
+   * une prédiction : le clip émet presque toujours beaucoup moins (c'est tout
+   * son objet), mais `ensureGeometry` doit couvrir le pire, sinon un
+   * dépassement s'écrirait hors tampon.
+   *
+   * `+ 4` au disque : la couronne de `JOIN_SEGMENTS` sommets clippée par 2 plans
+   * de coupe puis 4 bords rend au plus `JOIN_SEGMENTS + 6` sommets — mais le
+   * chemin clippé n'émet PAS le sommet central (l'éventail part du polygone),
+   * d'où `JOIN_SEGMENTS + 6` contre `JOIN_SEGMENTS + 1` alloués, soit `+ 5` ;
+   * on prend `+ 6` pour n'avoir pas à raisonner à un sommet près.
+   */
   ensureGeometry(
-    (m * (JOIN_SEGMENTS + 1) + quads * (quadCoupe ? 6 : 4)) * 2,
-    m * JOIN_SEGMENTS * 3 + quads * (quadCoupe ? 12 : 6),
+    (m * (JOIN_SEGMENTS + (fenOn ? 6 : 1)) + quads * (quadCoupe ? (fenOn ? 10 : 6) : fenOn ? 8 : 4)) * 2,
+    m * (JOIN_SEGMENTS + (fenOn ? 4 : 0)) * 3 + quads * (quadCoupe ? (fenOn ? 24 : 12) : fenOn ? 18 : 6),
   )
   const pos = scratchPos
   const idx = scratchIdx
@@ -1831,7 +1967,74 @@ export function tessellateStroke(
       ((i === 0 && (flatStart || (clipStart && !cutSFourni))) ||
         (i === m - 1 && (flat || (clipEnd && !cutEFourni)))) &&
       m > 1
-    if (!skipDisk) {
+    /**
+     * ═══ LE CLIP AU VISIBLE, CÔTÉ DISQUE (T3) — trois cas, et deux d'entre eux
+     * ne coûtent qu'une comparaison de bbox ═══
+     *
+     *  - **DEHORS** : la bbox du disque ne touche pas la fenêtre → rien n'est
+     *    émis. C'est le cas MAJORITAIRE au zoom profond, et c'est lui qui fait
+     *    tomber le compte de triangles.
+     *  - **DEDANS** : la bbox du disque tient entièrement dans la fenêtre → le
+     *    chemin d'avant, AU BIT, sommet pour sommet (leçon n°76).
+     *  - **À CHEVAL** : la couronne est clippée par les bords de la fenêtre.
+     *
+     * ⚠️ **LE CAS À CHEVAL EST LE CAS NORMAL AU FOND DU ZOOM**, contre-intuitif
+     * mais mesuré : à ×1e15 la fenêtre est mille milliards de fois plus petite
+     * que le rayon de la brosse, si bien que l'écran est à l'INTÉRIEUR du ruban
+     * et qu'un seul disque le recouvre tout entier. C'est précisément pour ce
+     * cas-là que le clip est géométrique et pas une sélection de points.
+     *
+     * ⚠️ Le clip à cheval passe par `clipDemiPlan` — un VRAI clip polygonal —
+     * et non par le glissement le long du cercle du bloc `anyClamp`. Les deux
+     * sont d'accord au sommet près (le glissement pose le sommet SUR le cercle,
+     * le clip sur la CORDE du polygone inscrit) et le clip est le plus
+     * conservateur des deux ; surtout, il compose avec les plans de coupe sans
+     * les réécrire, donc sans jumeau à tenir (leçon n°66).
+     */
+    const disqueDehors = fenOn && (x + r < fx0 || x - r > fx1 || y + r < fy0 || y - r > fy1)
+    const disqueACheval = fenOn && !disqueDehors && (x - r < fx0 || x + r > fx1 || y - r < fy0 || y + r > fy1)
+    if (fenOn && !skipDisk && !disqueDehors && disqueACheval) {
+      // COURONNE BRUTE dans les tampons du clip, puis les plans de coupe
+      // (`netCut`) et enfin les quatre bords de la fenêtre. L'éventail part du
+      // sommet 0 du polygone résultant : une intersection de convexes est
+      // convexe, donc l'éventail est toujours valide.
+      for (let k = 0; k < JOIN_SEGMENTS; k++) {
+        qAx[k] = x + COS[k]! * r
+        qAy[k] = y + SIN[k]! * r
+      }
+      let cnt = JOIN_SEGMENTS
+      if (clampS) cnt = echangerClip(clipDemiPlan(cnt, cutSpx, cutSpy, cutSnx, cutSny))
+      if (clampE && cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, cutEpx, cutEpy, cutEnx, cutEny))
+      if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, fx0, 0, 1, 0))
+      if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, fx1, 0, -1, 0))
+      if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, 0, fy0, 0, 1))
+      if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, 0, fy1, 0, -1))
+      if (cnt >= 3) {
+        const c = v
+        for (let k = 0; k < cnt; k++) {
+          const vx = qAx[k]!
+          const vy = qAy[k]!
+          pos[v * 2] = vx
+          pos[v * 2 + 1] = vy
+          v++
+          const e = Math.max(Math.abs(vx), Math.abs(vy))
+          if (e > etendue) etendue = e
+        }
+        for (let k = 1; k + 1 < cnt; k++) {
+          idx[ii++] = c
+          idx[ii++] = c + k
+          idx[ii++] = c + k + 1
+        }
+      }
+    } else if (!skipDisk && !disqueDehors) {
+      if (fenOn) {
+        // DEDANS : l'étendue émise est celle de la bbox du disque. Majorant sous
+        // `anyClamp` (le rabattement rentre des sommets), et c'est le bon sens :
+        // un indicateur de précision se trompe vers le PIRE, jamais vers le
+        // parfait (leçon n°43).
+        const e = Math.max(Math.abs(x) + r, Math.abs(y) + r)
+        if (e > etendue) etendue = e
+      }
       const c = v
       // Le CENTRE n'est jamais derrière un plan (le plan est reculé de `eps`
       // au-delà de l'extrémité, et le centre est un sub-point du morceau).
@@ -2045,10 +2248,40 @@ export function tessellateStroke(
             (r1x - cutEpx) * cutEnx + (r1y - cutEpy) * cutEny < 0 ||
             (l2x - cutEpx) * cutEnx + (l2y - cutEpy) * cutEny < 0 ||
             (r2x - cutEpx) * cutEnx + (r2y - cutEpy) * cutEny < 0)
-        if (!coupeS && !coupeE) {
+        /**
+         * LE CLIP AU VISIBLE, CÔTÉ QUAD (T3) — la MÊME lecture en trois cas que
+         * pour le disque, et elle se greffe sur la machinerie de coupe qui
+         * existe déjà : le rabattement par demi-plans ne fait qu'accueillir
+         * quatre plans de plus, ceux des bords de la fenêtre. Aucun chemin
+         * jumeau, aucun sommet recalculé ailleurs.
+         *
+         * La bbox se lit sur les QUATRE coins déjà calculés (`l1`…`r2`) — pas
+         * sur la ligne centrale : c'est le ruban qui doit toucher la fenêtre,
+         * pas son axe, et à ces zooms l'axe est hors écran de douze ordres de
+         * grandeur pendant que le ruban recouvre tout.
+         */
+        // ⚠️ LES QUATRE `min`/`max` SONT SOUS `fenOn`, ET CE N'EST PAS DU STYLE :
+        // ce bloc traverse le TRAIT EN COURS, par sub-point et par frame. Huit
+        // appels de plus par quad y auraient été le premier coût réel de ce diff
+        // sur le chemin pointeur→pixel. Hors fenêtre, ce qui reste est quatre
+        // ternaires sur un booléen faux.
+        const qMinX = fenOn ? Math.min(l1x, r1x, l2x, r2x) : 0
+        const qMaxX = fenOn ? Math.max(l1x, r1x, l2x, r2x) : 0
+        const qMinY = fenOn ? Math.min(l1y, r1y, l2y, r2y) : 0
+        const qMaxY = fenOn ? Math.max(l1y, r1y, l2y, r2y) : 0
+        const quadDehors = fenOn && (qMaxX < fx0 || qMinX > fx1 || qMaxY < fy0 || qMinY > fy1)
+        const quadACheval =
+          fenOn && !quadDehors && (qMinX < fx0 || qMaxX > fx1 || qMinY < fy0 || qMaxY > fy1)
+        if (quadDehors) {
+          // Rien : le ruban de ce segment ne touche pas la fenêtre.
+        } else if (!coupeS && !coupeE && !quadACheval) {
           // CHEMIN D'AVANT, AU BIT : mêmes sommets, même ordre, mêmes deux
           // triangles. Un trait ordinaire ne quitte jamais cette branche, et un
           // morceau coupé n'en sort que pour les quads réellement à cheval.
+          if (fenOn) {
+            const e = Math.max(Math.abs(qMinX), Math.abs(qMaxX), Math.abs(qMinY), Math.abs(qMaxY))
+            if (e > etendue) etendue = e
+          }
           const a = v
           pos[v * 2] = l1x
           pos[v * 2 + 1] = l1y
@@ -2079,19 +2312,17 @@ export function tessellateStroke(
           qAx[3] = r1x
           qAy[3] = r1y
           let cnt = 4
-          if (coupeS) {
-            cnt = clipDemiPlan(cnt, cutSpx, cutSpy, cutSnx, cutSny)
-            for (let k = 0; k < cnt; k++) {
-              qAx[k] = qBx[k]!
-              qAy[k] = qBy[k]!
-            }
-          }
-          if (coupeE && cnt >= 3) {
-            cnt = clipDemiPlan(cnt, cutEpx, cutEpy, cutEnx, cutEny)
-            for (let k = 0; k < cnt; k++) {
-              qAx[k] = qBx[k]!
-              qAy[k] = qBy[k]!
-            }
+          if (coupeS) cnt = echangerClip(clipDemiPlan(cnt, cutSpx, cutSpy, cutSnx, cutSny))
+          if (coupeE && cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, cutEpx, cutEpy, cutEnx, cutEny))
+          // LES QUATRE BORDS DE LA FENÊTRE, après les plans de coupe : l'ordre
+          // est indifférent (l'intersection est commutative), la position ici
+          // ne l'est pas — ils ne doivent s'évaluer QUE sous `quadACheval`,
+          // sinon un morceau coupé sans fenêtre paierait quatre clips pour rien.
+          if (quadACheval) {
+            if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, fx0, 0, 1, 0))
+            if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, fx1, 0, -1, 0))
+            if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, 0, fy0, 0, 1))
+            if (cnt >= 3) cnt = echangerClip(clipDemiPlan(cnt, 0, fy1, 0, -1))
           }
           // Moins de trois sommets : le quad est ENTIÈREMENT derrière le plan et
           // ne peint rien. C'est un cas nominal au premier quad d'une coupe très
@@ -2099,9 +2330,15 @@ export function tessellateStroke(
           if (cnt >= 3) {
             const a = v
             for (let k = 0; k < cnt; k++) {
-              pos[v * 2] = qAx[k]!
-              pos[v * 2 + 1] = qAy[k]!
+              const vx = qAx[k]!
+              const vy = qAy[k]!
+              pos[v * 2] = vx
+              pos[v * 2 + 1] = vy
               v++
+              if (fenOn) {
+                const e = Math.max(Math.abs(vx), Math.abs(vy))
+                if (e > etendue) etendue = e
+              }
             }
             for (let k = 1; k + 1 < cnt; k++) {
               idx[ii++] = a
@@ -2124,5 +2361,5 @@ export function tessellateStroke(
     }
   }
 
-  return { positions: pos, uvs: scratchUv, indices: idx, vertexCount: v, indexCount: ii }
+  return { positions: pos, uvs: scratchUv, indices: idx, vertexCount: v, indexCount: ii, etendue }
 }

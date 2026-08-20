@@ -1336,6 +1336,21 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
   else if (horsChamp) s.mesh.alpha = s.alpha
   else if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   s.tessAtZoom = camera.zoom
+  /**
+   * L'ÉTENDUE MESURÉE À LA POSE (T3) — rangée ICI parce que c'est LA PORTE :
+   * les trois sites qui tessèlent une loupe (`mountStroke`, `retessVisible`,
+   * `recalerLoupe`) passent tous par `poserMeshDeTrait`, et un quatrième qui
+   * naîtrait y passerait aussi (leçon n°66). La ranger sur `StrokeRec` aurait
+   * coûté un champ aux cent mille traits du semis pour une poignée de loupes —
+   * même raison que l'ancre elle-même.
+   *
+   * Le test lit `s.loupe` AVANT la Map : sur le chemin du trait ordinaire, ce
+   * diff coûte une lecture de booléen faux.
+   */
+  if (s.loupe) {
+    const anc = ancresLoupe.get(s)
+    if (anc !== undefined) anc.etendue = geo.etendue
+  }
   ;(masque ? stack.dragEraseHostFor(s.layerId) : stack.meshHostFor(s.layerId)).addChild(s.mesh)
   layoutStroke(s)
 }
@@ -1398,11 +1413,45 @@ function tessOptionsFor(s: StrokeRec, echelle = camera.zoom): BrushOptions {
  */
 function optionsEcran(s: StrokeRec): BrushOptions {
   const o = tessOptionsFor(s)
-  if (!s.loupe) return o
+  const a = ancresLoupe.get(s)
+  if (!s.loupe || a === undefined) return o
   // px de DESSIN, repère du trait : la même unité que `s.points`, et la seule
   // que `BrushOptions.originShift` accepte (leçon n°50 — l'ancre est en MONDE,
   // le décalage en DESSIN, et c'est ici que la conversion a lieu, une fois).
-  return { ...o, originShift: [(ancreX(s) - s.originX) * s.drawZoom, (ancreY(s) - s.originY) * s.drawZoom] }
+  const dx = (a.x - s.originX) * s.drawZoom
+  const dy = (a.y - s.originY) * s.drawZoom
+  if (!clipFenetreActif) return { ...o, originShift: [dx, dy] }
+  /**
+   * ═══ T3 — LA FENÊTRE, POSÉE ICI ET NULLE PART AILLEURS ═══
+   *
+   * Un CARRÉ de `M` écrans de côté centré sur l'ANCRE — pas sur la caméra, et
+   * c'est le point qui rend la tranche stable : centrée sur la caméra, la
+   * fenêtre bougerait à chaque frame de pan et re-tessellerait à chaque frame
+   * (leçon n°33, le livelock que le budget de temps masque). Centrée sur
+   * l'ancre, elle ne bouge QUE quand l'ancre bouge, c'est-à-dire par pas de
+   * grille dyadique — le mécanisme que T4 a déjà mesuré.
+   *
+   * CARRÉ, et non le rectangle de la vue : sous rotation l'AABB de la vue
+   * penchée grandit jusqu'à ×1,41, et le côté le plus long est le seul qui
+   * borne dans toutes les orientations (mur n°6 de `refreshVisible`). Le prix
+   * est nul — la fenêtre est déjà 16 fois trop grande — et l'alternative aurait
+   * été un débord de fenêtre à 45°, donc de l'encre absente en biais.
+   *
+   * ⚠️ Le passage MONDE → DESSIN est le MÊME que celui d'`originShift`, à la
+   * ligne au-dessus, et c'est ce qui garantit que la fenêtre et le décalage
+   * parlent du même point (leçon n°50 ; les dissocier clipperait à côté).
+   */
+  const demiMonde = (LOUPE_FENETRE_M * Math.max(camera.viewW, camera.viewH)) / camera.zoom / 2
+  a.fx0 = a.x - demiMonde
+  a.fy0 = a.y - demiMonde
+  a.fx1 = a.x + demiMonde
+  a.fy1 = a.y + demiMonde
+  const demiDessin = demiMonde * s.drawZoom
+  return {
+    ...o,
+    originShift: [dx, dy],
+    fenetre: [dx - demiDessin, dy - demiDessin, dx + demiDessin, dy + demiDessin],
+  }
 }
 
 function layoutStroke(s: StrokeRec): void {
@@ -1466,7 +1515,49 @@ function layoutStroke(s: StrokeRec): void {
  * à la fois, alors qu'un champ de plus pèserait sur les cent mille du semis.
  * `StrokeRec` ne porte que le booléen, qui est déjà la forme de `dragging`.
  */
-const ancresLoupe = new Map<StrokeRec, { x: number; y: number }>()
+/**
+ * L'entrée porte l'ANCRE (`x`, `y`, en MONDE) et, depuis T3, la FENÊTRE DE CLIP
+ * qui a réellement servi (`fx0`…`fy1`, en MONDE) plus l'ÉTENDUE que la
+ * tessellation a émise (`etendue`, en px de DESSIN ; `-1` = non mesurée).
+ *
+ * ⚠️ La fenêtre est RANGÉE, pas re-dérivée, et c'est la garde : re-calculer
+ * « la fenêtre qu'on aurait posée » depuis la caméra COURANTE ne dirait rien de
+ * ce que le mesh CONTIENT — c'est exactement l'erreur que `precisionEcran()`
+ * faisait avant le constat n°23 (mesurer l'intention au lieu de la pose).
+ * Comparer la vue à la fenêtre RANGÉE est la seule question qui compte : « ce
+ * qui est à l'écran est-il dans ce que ce mesh porte ? »
+ */
+const ancresLoupe = new Map<
+  StrokeRec,
+  {
+    x: number
+    y: number
+    fx0: number
+    fy0: number
+    fx1: number
+    fy1: number
+    etendue: number
+    /**
+     * LE ZOOM AUQUEL LE CLIP A RENDU UNE GÉOMÉTRIE VIDE — `-1` quand la loupe
+     * porte du mesh (le cas de tous les jours).
+     *
+     * Il existe pour une raison précise et mesurable : sans lui, une loupe dont
+     * la fenêtre ne contient rien serait remise en file de montage à CHAQUE
+     * frame (la file lit `!!s.mesh`), c'est-à-dire une tessellation complète du
+     * trait par frame — le livelock de la leçon n°33, et il est d'autant plus
+     * probable que le zoom est profond : la requête quadtree répond sur des
+     * BBOX, et au fond du zoom la plupart des bbox qui croisent la vue
+     * appartiennent à des traits qui ne la traversent pas.
+     *
+     * Il porte un ZOOM et pas un booléen parce que le verdict « vide » a une
+     * DATE : au dézoom la fenêtre grandit et le trait peut y rentrer. Le seuil
+     * de péremption est celui de `retessVisible` (0,3 en log, soit ×1,35), et
+     * c'est le même pour la raison qui l'a fixé là — en deçà, la géométrie
+     * n'aurait de toute façon pas été refaite.
+     */
+    videZoom: number
+  }
+>()
 /**
  * SEUILS D'ENTRÉE ET DE SORTIE, en px ÉCRAN — `A = max(|ancre − cam|) × zoom`,
  * la distance ancre→caméra ramenée à l'écran (§2.4). L'unité des deux membres
@@ -1528,6 +1619,47 @@ const ancresLoupe = new Map<StrokeRec, { x: number; y: number }>()
 const LOUPE_A_HAUT = nombreDUrl('loupeHaut', 8.4e5)
 const LOUPE_A_BAS = nombreDUrl('loupeBas', 1.0e5)
 /**
+ * ═══════════ T3 — LA FENÊTRE DU CLIP AU VISIBLE, EN ÉCRANS ═══════════
+ *
+ * `M` = largeur de la fenêtre tessellée, en largeurs d'écran. La géométrie d'un
+ * trait sous loupe est l'intersection EXACTE de sa géométrie complète avec un
+ * carré de `M` écrans de côté, centré sur l'ANCRE de la loupe.
+ *
+ * ⚠️ **`M` NE SE CHOISIT PAS SUR LA PRÉCISION**, et c'est le cadeau de la mesure
+ * du constat n°23 : le rendu casse vers 1e15 px d'ÉTENDUE ÉCRAN, or une
+ * géométrie clippée mesure `M × 1 200 px` — même `M = 1e8` resterait SEPT ordres
+ * de grandeur sous le mur. `M` est donc un réglage de CONFORT (coût de la
+ * géométrie retenue), pas un compromis de justesse.
+ *
+ * ⚠️ **ET IL NE COMMANDE AUCUN RÉ-ANCRAGE, contrairement à ce que la conception
+ * annonçait.** Le § 1.1 de la conception T3 prévoyait un SECOND déclencheur
+ * (« la géométrie clippée est vide au premier écran de pan ») et donc une
+ * re-tessellation tous les `(M−1)/2` écrans. C'est faux SUR CE CODE, parce que
+ * T4 y a déjà mis la grille dyadique : l'ancre `P = round(cam/g)·g` avec
+ * `g ∈ [fenêtre, 2·fenêtre)` garantit `|cam − P| ≤ g/2 < 1 écran`, donc la
+ * caméra ne quitte JAMAIS le cœur d'une fenêtre de 16 écrans centrée sur `P`,
+ * et le ré-ancrage d'ancre — qui existait avant T3 — arrive TOUJOURS le
+ * premier. Le clip n'ajoute donc aucune re-tessellation : il en retire du
+ * travail. Ce n'est pas un raisonnement qu'on croit sur parole : `retessFenetre`
+ * compte les fois où la garde ci-dessous a dû forcer la main, et le banc
+ * l'assert à zéro sur un balayage de pan.
+ *
+ * Valeur : 16 écrans, SOURCÉE au banc de coût (`banc:zoom-profond`, section du
+ * coût) parmi 4/8/16/32 — cf. le rapport de tranche. Remplaçable par
+ * `?fenetreM=` (leçon n°107 : un seuil qu'on ne peut pas bouger ne peut pas
+ * être encadré par son propre A/B).
+ */
+const LOUPE_FENETRE_M = nombreDUrl('fenetreM', 16)
+/**
+ * LE CLIP DÉSARMÉ — `?fenetre=0`. La loupe garde son ancre, sa grille et ses
+ * seuils, et ne clippe RIEN : c'est la contre-preuve n°3 du dossier (« ré-ancrer
+ * SANS clipper »), celle qui montre que la profondeur ne vient pas du ré-ancrage
+ * seul. Elle DOIT retomber au mur mesuré du constat n°23. Même idiome que
+ * `?reancrage=0`, et pour la même raison : un correctif qu'on ne peut pas
+ * éteindre ne peut pas être attribué.
+ */
+const clipFenetreActif = new URLSearchParams(location.search).get('fenetre') !== '0'
+/**
  * PLAFOND DUR du nombre de loupes simultanées (§2.3, même idiome que
  * `pendingSplits`). Au-delà, on n'en ré-ancre AUCUNE de plus : l'ancien rendu
  * reste, dégradé mais présent — jamais d'écran vide. Le dépassement se DIT
@@ -1542,6 +1674,38 @@ const LOUPE_MAX = 24
 /** Compteurs de la sonde `__encre.reancrage()` — un livelock est MASQUÉ par le
  * budget de temps (leçon n°33) : seul un compteur le dénonce. */
 let loupeRetess = 0
+/**
+ * RE-TESSELLATIONS FORCÉES PAR LA FENÊTRE (T3) — **et surtout pas confondues
+ * avec `loupeRetess`**, qui compte celles de l'ANCRE.
+ *
+ * Un compteur unique dirait « 12 » sans dire lequel des deux mécanismes bat, et
+ * un livelock de la fenêtre se lirait comme un livelock de l'ancre : on
+ * corrigerait le mauvais. Deux causes, deux compteurs — la forme que la leçon
+ * n°33 exige d'une sonde qui doit DÉNONCER.
+ *
+ * Sa valeur attendue est ZÉRO, à tous les paliers et sur tout balayage de pan :
+ * la grille d'ancre bouge toujours avant la fenêtre (cf. `LOUPE_FENETRE_M`).
+ * Ce zéro-là est une MESURE, pas une promesse.
+ */
+let loupeRetessFenetre = 0
+/**
+ * COMBIEN DE FOIS LE CLIP A RENDU UNE GÉOMÉTRIE VIDE (T3) — « ce trait ne
+ * traverse pas la fenêtre ».
+ *
+ * ⚠️ IL EXISTE PARCE QUE LE DÉFAUT QUE LA GARDE A TROUVÉ ÉTAIT INVISIBLE. Une
+ * loupe vide remise en file à chaque frame ne fige rien (la file est budgétée),
+ * ne rougit aucun cas, et `retessFenetre` — le compteur qu'on croyait suffisant
+ * — reste à ZÉRO pendant que ça tourne : la boucle passe par `mountStroke`, pas
+ * par la garde de couverture. Sans ce compteur-ci, le même défaut reviendrait
+ * par la même porte sans qu'aucun instrument ne le dise (leçon n°33 : un
+ * livelock est masqué par le budget de temps ; seul un compteur le dénonce).
+ *
+ * Ce n'est PAS une anomalie en soi : au fond du zoom, la requête répond sur des
+ * BBOX, et la plupart des bbox qui croisent la vue appartiennent à des traits
+ * qui ne la traversent pas. Un compte STABLE est sain ; un compte qui monte
+ * frame après frame est la boucle.
+ */
+let loupeVides = 0
 let loupePlafond = false
 /**
  * LE PIRE `A` DU RENDU COURANT, en px écran, et D'OÙ IL VIENT (T4) — la matière
@@ -2363,7 +2527,50 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   const opts = optionsEcran(s)
   const detail = coarse ? 1 : opts.detail
   const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
-  if (geo.indexCount === 0) return
+  if (geo.indexCount === 0) {
+    /**
+     * ⚠️ **LE QUATRIÈME SITE QUI TESSÈLE UNE LOUPE — DATÉ PAR COHÉRENCE, ET NON
+     * PARCE QU'UN DÉFAUT A ÉTÉ MESURÉ. La distinction est le tout de ce bloc.**
+     *
+     * Les trois autres sites (`poserLoupe`, `recalerLoupe`, `retessVisible`)
+     * datent le verdict « la fenêtre ne contient rien » ; celui-ci sortait nu,
+     * et c'est le seul par lequel la FILE de montage repasse. Le mécanisme est
+     * réel : `videZoom` resté périmé laisse `loupeATesseller` remettre le trait
+     * en file, et `optionsEcran` ayant déjà écrit `fx0…fy1` par effet de bord,
+     * `fenetreCouvre` répond « couvert » — les deux gardes se taisent sur le
+     * même événement.
+     *
+     * ⚠️ **MAIS LA CONSÉQUENCE QU'ON EN TIRAIT — « une tessellation du trait
+     * entier par frame » — N'A PAS ÉTÉ REPRODUITE, ET ON A CHERCHÉ.** La garde
+     * adverse a construit l'état manquant (un trait en V dont la bbox croise la
+     * vue pendant que son encre n'entre pas dans la fenêtre : `actifs 1 ·
+     * triangles 0 · vides 8`) et comparé l'arbre AVEC cette ligne et l'arbre
+     * SANS : **chiffres identiques** — 8 vides sur une plongée de 11 décades,
+     * pente nulle à pose figée des deux côtés. `refreshVisible` ne remet pas ce
+     * trait en file à chaque frame. Sonde et résultat :
+     * `scratchpad/sonde-vides-garde.mjs`.
+     *
+     * Cette ligne est donc gardée pour ce qu'elle est — **rendre explicite un
+     * invariant que trois sites sur quatre respectaient déjà** — et pas pour un
+     * symptôme. Elle ne coûte qu'une lecture de booléen faux au trait ordinaire.
+     * Le compteur `loupeVides`, lui, a une valeur DÉMONTRÉE : c'est par lui que
+     * tout ce qui précède a pu être mesuré.
+     *
+     * ⚠️ **AUCUN BANC NE GARDE CETTE LIGNE**, et c'est écrit ici plutôt qu'omis :
+     * le cas qu'on avait livré pour elle était vert par construction (à caméra
+     * immobile rien n'est remis en file), et un cas correctement visé ne la
+     * distinguerait pas davantage puisque les deux arbres mesurent pareil. La
+     * dette est nommée au dossier, pas maquillée en couverture.
+     */
+    if (s.loupe) {
+      const a = ancresLoupe.get(s)
+      if (a !== undefined) {
+        a.videZoom = camera.zoom
+        loupeVides++
+      }
+    }
+    return
+  }
   // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
   // démontage (le chunk est résident) — dans le champ du calque du trait.
   // Un trait en cours de DÉPLACEMENT est exclu : il vit sur un mesh qui
@@ -2459,27 +2666,60 @@ function ancreGrille(): { x: number; y: number } {
  * re-tessèle. UN pas de grille = UNE re-tessellation, jamais deux (le nouveau
  * `P` est point fixe de sa propre grille).
  */
-function recalerLoupe(s: StrokeRec, px: number, py: number): void {
+function recalerLoupe(s: StrokeRec, px: number, py: number, force = false): void {
   const a = ancresLoupe.get(s)
-  if (a === undefined || (a.x === px && a.y === py)) return
+  if (a === undefined || (!force && a.x === px && a.y === py)) return
   a.x = px
   a.y = py
-  if (!s.mesh) return
   const geo = tessellateStroke(s.points, optionsEcran(s))
-  if (geo.indexCount === 0) return
   loupeRetess++
-  s.mesh.removeFromParent()
-  detruireMeshGrain(s.mesh)
+  /**
+   * ⚠️ **LA GÉOMÉTRIE VIDE EST UN CAS NOMINAL DEPUIS T3, ET LE GARDER EN PLACE
+   * SERAIT LE PIRE DES DEUX MONDES.** Avant le clip, une géométrie vide ne se
+   * présentait pas : un trait visible produisait toujours des triangles, et
+   * `return` sur `indexCount === 0` gardait l'ancien mesh sans conséquence.
+   * Avec le clip, « vide » veut dire « ce trait ne touche plus la fenêtre » — et
+   * l'ancien mesh, lui, est clippé à l'ANCIENNE fenêtre. Le garder afficherait
+   * de l'encre là où il n'y en a plus. Le mesh est donc DÉTRUIT, et le calque
+   * marqué sale : c'est une disparition d'encre, elle doit repeindre.
+   *
+   * La réciproque compte autant : un trait sans mesh se fait RE-tesseller ici
+   * (l'ancien code sortait sur `if (!s.mesh) return`), sans quoi une loupe
+   * devenue vide ne serait jamais revenue quand le pan la ramène dans la
+   * fenêtre — de l'encre absente pour de bon, ce qui est exactement le constat
+   * qu'on répare.
+   */
+  if (geo.indexCount === 0) {
+    if (s.mesh) {
+      unmountStroke(s)
+      const mi = mounted.indexOf(s)
+      if (mi >= 0) mounted.splice(mi, 1)
+      stack.touch(s.layerId)
+    }
+    a.videZoom = camera.zoom
+    return
+  }
+  unmountStroke(s)
+  a.videZoom = -1
   poserMeshDeTrait(s, geo)
+  if (mounted.indexOf(s) < 0) mounted.push(s)
 }
 
 function poserLoupe(s: StrokeRec, px: number, py: number): void {
   if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   s.loupe = true
   loupePoses++
-  ancresLoupe.set(s, { x: px, y: py })
+  // La fenêtre naît VIDE et dégénérée (`fx0 > fx1`) : elle n'est écrite que par
+  // `optionsEcran`, à la tessellation, et une fenêtre « pas encore posée » ne
+  // doit pas se lire comme « la vue est dedans ». La garde de couverture
+  // rougirait donc plutôt que de se taire — mais `mountStroke` tessèle dans la
+  // foulée, si bien que ce vide ne survit pas à la ligne d'après.
+  ancresLoupe.set(s, { x: px, y: py, fx0: 1, fy0: 1, fx1: -1, fy1: -1, etendue: -1, videZoom: -1 })
   unmountStroke(s)
   mountStroke(s, false)
+  // Le clip peut n'avoir rien laissé (le trait ne traverse pas la fenêtre) :
+  // on le DATE, sinon la file de montage le reprend à chaque frame.
+  ancresLoupe.get(s)!.videZoom = s.mesh ? -1 : camera.zoom
   if (s.mesh && mounted.indexOf(s) < 0) mounted.push(s)
   stack.touch(s.layerId)
 }
@@ -2538,6 +2778,52 @@ function aChamp(s: StrokeRec): number {
 }
 
 /**
+ * « CE TRAIT EST-IL DÉJÀ TESSELLÉ ? » — la réponse que la file de montage
+ * attend, et qui n'est plus « il a un mesh » depuis le clip au visible.
+ *
+ * Un mesh POSÉ répond oui. Une loupe SANS mesh répond oui aussi, tant que le
+ * verdict « la fenêtre ne contient rien » n'est pas périmé — sinon la file la
+ * reprendrait à chaque frame, pour re-tesseller un trait entier et jeter le
+ * résultat. La péremption est celle de `retessVisible` (0,3 en log) : au-delà,
+ * la fenêtre a assez changé de taille pour que la question se repose.
+ *
+ * Hors loupe, l'expression rend exactement `!!s.mesh` — le prédicat d'avant, au
+ * bit, et sans une lecture de plus (le `s.loupe` faux court-circuite).
+ */
+function loupeATesseller(s: StrokeRec): boolean {
+  if (s.mesh) return true
+  if (!s.loupe) return false
+  const a = ancresLoupe.get(s)
+  if (a === undefined || a.videZoom < 0) return false
+  return Math.abs(Math.log(camera.zoom / a.videZoom)) < 0.3
+}
+
+/**
+ * ═══ LA GARDE DE COUVERTURE DE LA FENÊTRE (T3) ═══
+ *
+ * « Ce que ce mesh PORTE couvre-t-il encore ce qui est à l'ÉCRAN ? » — la
+ * question posée à la fenêtre RANGÉE (celle qui a servi à la tessellation), et
+ * non à celle qu'on poserait maintenant.
+ *
+ * Le cœur SÛR retire UN écran de chaque côté de la fenêtre tessellée : sans
+ * cette bande morte, une vue qui affleure exactement le bord re-tessellerait à
+ * chaque frame de micro-pan — la leçon n°33 par la porte de service. Un écran
+ * sur les huit de demi-fenêtre laisse une hystérésis de 7/8, très au-delà du
+ * mouvement d'une frame.
+ *
+ * Clip désarmé (`?fenetre=0`) : il n'y a pas de fenêtre, donc rien à couvrir —
+ * la garde rend `true` et ne force jamais. Sans ce court-circuit, la
+ * contre-preuve n°3 se serait re-tessellée en boucle au lieu de montrer le mur.
+ */
+function fenetreCouvre(s: StrokeRec, vx0: number, vy0: number, vx1: number, vy1: number): boolean {
+  if (!clipFenetreActif) return true
+  const a = ancresLoupe.get(s)
+  if (a === undefined) return true
+  const marge = Math.max(camera.viewW, camera.viewH) / camera.zoom
+  return vx0 >= a.fx0 + marge && vy0 >= a.fy0 + marge && vx1 <= a.fx1 - marge && vy1 <= a.fy1 - marge
+}
+
+/**
  * `A` DU RENDU COURANT — avec l'ancre EFFECTIVE, donc celle de la loupe quand
  * il y en a une. Ce n'est PAS le déclencheur : c'est la grandeur que la sonde
  * publie, celle qui dit ce que la géométrie affichée vaut vraiment.
@@ -2565,6 +2851,31 @@ function aRendu(s: StrokeRec): number {
  * — c'est-à-dire partout aujourd'hui — c'est `camera.zoom`, mot pour mot.
  */
 function etendueEcran(s: StrokeRec, zoomNoeud: number): number {
+  /**
+   * ⚠️ T3 — SOUS LOUPE, C'EST LA GÉOMÉTRIE ÉMISE QUI FAIT FOI, PAS LA BBOX.
+   * Le clip au visible ne change RIEN à la bbox du trait (le trait est toujours
+   * long de 660 px) : continuer à la lire ici aurait rendu la sonde AVEUGLE au
+   * correctif — elle aurait annoncé 5e17 px sur un mesh qui n'en porte plus que
+   * 1e4, c'est-à-dire l'indicateur menteur de la leçon n°43 retourné, cette
+   * fois vers le pessimisme. `etendue` est relevée sur les sommets écrits
+   * (`StrokeGeometry.etendue`), en px de DESSIN.
+   *
+   * ⚠️ LE FACTEUR EST `zoomNoeud / drawZoom`, ET LE `zoomNoeud` EST CELUI DE LA
+   * RESTAURATION (8a74b0a), PAS `camera.zoom`. Les deux moitiés de la fonction
+   * doivent ramener à l'écran par le MÊME référentiel, sinon la sonde
+   * comparerait une valeur du nœud du trait à une valeur de la racine et son
+   * `max` ne voudrait rien dire (n°50 — c'est exactement le mélange que le
+   * commentaire ci-dessus interdit à la branche bbox). À la racine, `zoomNoeud`
+   * vaut `camera.zoom` mot pour mot, donc ce chemin est celui mesuré au banc.
+   * `drawZoom` reste le zoom du TRACÉ : c'est ce qui fait de `zoomNoeud /
+   * drawZoom` le zoom APPARENT, le facteur de l'échelle du mesh.
+   *
+   * `-1` (non mesurée : clip désarmé, ou pose antérieure au premier
+   * `poserMeshDeTrait`) retombe sur la dérivation par bbox ci-dessous, qui reste
+   * la seule juste pour un trait resté au champ.
+   */
+  const a = ancresLoupe.get(s)
+  if (a !== undefined && a.etendue >= 0) return (a.etendue * zoomNoeud) / s.drawZoom
   const ax = ancreX(s)
   const ay = ancreY(s)
   return (
@@ -2715,6 +3026,13 @@ function refreshVisible(): void {
   const candidatsLoupe: StrokeRec[] = []
   const rendusLoupe: StrokeRec[] = []
   const recalesLoupe: StrokeRec[] = []
+  /** Loupes dont la FENÊTRE tessellée ne couvre plus la vue (T3) — voir
+   * `fenetreCouvre`. Liste à part de `recalesLoupe` parce que leur ancre, elle,
+   * n'a PAS bougé : c'est une re-tessellation forcée, et elle se compte à part. */
+  const forcesLoupe: StrokeRec[] = []
+  /** Loupes SANS mesh sorties de l'écran (T3) — elles ne sont pas dans
+   * `mounted`, donc la boucle de démontage ne les rendrait jamais. */
+  const orphelinsLoupe: StrokeRec[] = []
   const pGrille = ancreGrille()
   /** Pire `A` du rendu, relevé PENDANT la requête (T4) — cf. `loupePireA`. Une
    * locale plutôt que l'écriture directe du module : la requête peut ne pas
@@ -2779,7 +3097,12 @@ function refreshVisible(): void {
       // LOUPE : le trait vit sur un mesh individuel, donc c'est la présence de ce
       // mesh — et pas celle d'une entrée de champ — qui dit s'il est monté.
       // Interroger le champ ici le remettrait en file à chaque frame.
-      if (!s.queued && !(useChunks && !s.loupe ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : !!s.mesh)) {
+      // ⚠️ `loupeATesseller` REMPLACE `!!s.mesh` POUR LES SEULES LOUPES, et il
+      // faut le lire dans ce sens : « ce trait a-t-il encore une tessellation à
+      // recevoir ? ». Depuis T3, une loupe peut légitimement n'avoir AUCUN mesh
+      // (sa fenêtre ne contient rien), et `!!s.mesh` la remettait alors en file
+      // à chaque frame — cf. `videZoom`.
+      if (!s.queued && !(useChunks && !s.loupe ? stack.fieldFor(s.layerId, s.nd ?? 0).has(s.id) : loupeATesseller(s))) {
         s.queued = true
         mountQueue.push(s)
       }
@@ -2823,6 +3146,15 @@ function refreshVisible(): void {
         if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
           if (!s.loupe) candidatsLoupe.push(s)
           else if (ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y) recalesLoupe.push(s)
+          else if (!fenetreCouvre(s, wx0, wy0, wx1, wy1)) {
+            // LE SECOND PRÉDICAT (T3) — celui qui n'est jamais censé parler.
+            // Il n'est pas ici « au cas où » : c'est le FALSIFIABLE de la
+            // tranche. Le raisonnement qui dit que l'ancre bouge toujours la
+            // première (cf. `LOUPE_FENETRE_M`) est un raisonnement ; ce
+            // compteur est la mesure. S'il monte, c'est le raisonnement qui est
+            // faux, et le rendu est réparé pendant qu'on l'apprend.
+            forcesLoupe.push(s)
+          }
         } else if (s.loupe) rendusLoupe.push(s)
       }
       }, nd === camera.node ? quad : null)
@@ -2833,6 +3165,23 @@ function refreshVisible(): void {
     // n'est jamais montré — fini le trait qui apparaît puis « disparaît à
     // la superposition » pendant un remplissage à froid (retour Reda).
     if (mountQueue.length > 1) mountQueue.sort((a, b) => a.order - b.order)
+    /**
+     * LES LOUPES VIDES SORTIES DE L'ÉCRAN (T3) — la porte que le clip a ouverte
+     * dans la liste de la leçon n°49.
+     *
+     * Une loupe dont la fenêtre ne contient rien n'a PAS de mesh, donc elle
+     * n'est pas dans `mounted`, donc la boucle « LOUPE HORS ÉCRAN » plus bas ne
+     * la voit pas : elle tiendrait sa place sous le plafond de 24 pour un trait
+     * qu'on ne regarde plus, et on cesserait de ré-ancrer ceux qu'on regarde.
+     * Le balayage est borné par le plafond lui-même (24 entrées), et il ne
+     * tourne que sous `!farMode`, c'est-à-dire quand la requête a bien mis les
+     * `epoch` à jour — sans quoi il rendrait TOUTES les loupes d'un coup.
+     */
+    if (ancresLoupe.size > 0) {
+      for (const s of ancresLoupe.keys()) {
+        if (!s.mesh && s.epoch !== epoch) orphelinsLoupe.push(s)
+      }
+    }
   } else {
     // Mode tuiles : les traits récents restent montés (visibles avant que
     // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas
@@ -2881,7 +3230,15 @@ function refreshVisible(): void {
   loupePireEtendue = pireEtendue
   loupeVus = vus
   for (const s of rendusLoupe) retirerLoupe(s, true)
+  // `remonter: false` : ces traits sont HORS écran (c'est leur définition ici).
+  // Ils referont leur entrée par le chemin normal, en fondu, quand ils
+  // reviendront — là ils APPARAISSENT vraiment, donc le fondu est juste.
+  for (const s of orphelinsLoupe) retirerLoupe(s, false)
   for (const s of recalesLoupe) recalerLoupe(s, pGrille.x, pGrille.y)
+  for (const s of forcesLoupe) {
+    loupeRetessFenetre++
+    recalerLoupe(s, ancreX(s), ancreY(s), true)
+  }
   for (const s of candidatsLoupe) {
     if (ancresLoupe.size >= LOUPE_MAX) {
       // PLAFOND ATTEINT : on n'en ré-ancre aucune de plus. L'ancien rendu reste
@@ -15008,8 +15365,32 @@ function retessVisible(): void {
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
     if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
     const geo = tessellateStroke(s.points, optionsEcran(s))
+    /**
+     * ⚠️ T3 — UNE LOUPE PEUT DEVENIR VIDE ICI AUSSI, et son ancien mesh est
+     * clippé à l'ANCIENNE fenêtre : le garder montrerait de l'encre que le
+     * trait ne pose plus. Même règle qu'à `recalerLoupe`, écrite au même
+     * endroit que la recuisson qui la déclenche. Le trait RESTE dans `mounted`
+     * (on itère dessus : le retirer d'ici déplacerait le curseur sous nos
+     * pieds) — sans mesh, la boucle le sautera, et `videZoom` empêche la file
+     * de montage de le reprendre à chaque frame.
+     */
+    if (geo.indexCount === 0 && s.loupe) {
+      const a = ancresLoupe.get(s)
+      if (a !== undefined) {
+        unmountStroke(s)
+        stack.touch(s.layerId)
+        a.videZoom = camera.zoom
+        a.etendue = 0
+        budget--
+        continue
+      }
+    }
     if (geo.indexCount > 0) {
-      if (s.loupe) loupeRetess++
+      if (s.loupe) {
+        loupeRetess++
+        const a = ancresLoupe.get(s)
+        if (a !== undefined) a.videZoom = -1
+      }
       s.mesh.removeFromParent()
       detruireMeshGrain(s.mesh)
       // Par la PORTE : ce site voit aussi les traits EN GLISSEMENT (une molette
@@ -19601,6 +19982,18 @@ window.addEventListener('keyup', (e) => {
       sommets,
       triangles,
       retess: loupeRetess,
+      /** T3 — les deux causes de re-tessellation, SÉPARÉES (cf.
+       * `loupeRetessFenetre`) : `retess` = la grille d'ancre a bougé,
+       * `retessFenetre` = la fenêtre de clip ne couvrait plus la vue. */
+      retessFenetre: loupeRetessFenetre,
+      /** Géométries VIDES rendues par le clip (cf. `loupeVides`) — un compte qui
+       * monte PAR FRAME est la boucle de montage que la garde a trouvée. */
+      vides: loupeVides,
+      /** La largeur de la fenêtre de clip en écrans, et si le clip est armé —
+       * un banc qui juge un rendu doit pouvoir dire dans quel régime il l'a
+       * jugé (`?fenetreM=`, `?fenetre=0`). */
+      fenetreM: LOUPE_FENETRE_M,
+      fenetreArmee: clipFenetreActif,
       /** PRISES et RENDUS cumulés — le travail que `retess` ne voit pas (cf.
        * `loupePoses`). Un battement au seuil se lit ICI et nulle part ailleurs. */
       poses: loupePoses,

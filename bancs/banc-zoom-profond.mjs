@@ -404,6 +404,178 @@ function decoderPng(buf) {
   return { w, h, bpp, px: out }
 }
 
+/* ═════════════════ L'INSTRUMENT JUMEAU — l'écran, pas le stage ═════════════════
+ *
+ * CONSTAT N°23, § 5b : `renderer.extract.pixels({target: app.stage})` NE REND PAS
+ * ce que l'écran montre au zoom profond. Mesuré au même instant, même caméra :
+ * l'extract dit 0 % d'encre là où la capture en montre 29,6 %, et 74,5 % là où
+ * elle en montre 0. Le 51/0 de ce banc était donc vert sur un instrument qui ne
+ * regarde pas le rendu que Reda regarde.
+ *
+ * D'où DEUX instruments, et une règle qui les départage :
+ *  - l'ÉCRAN (capture CDP → `decoderPng`) est la VÉRITÉ. C'est le framebuffer que
+ *    Chrome a réellement présenté ; c'est ce que l'œil de Reda reçoit.
+ *  - le STAGE (`extract`) est GARDÉ, parce qu'il porte l'état de rendu
+ *    (`farMode`, `mounted`, `composite`, `ratio`) que la capture ne peut pas dire,
+ *    et parce qu'il est bien moins cher.
+ *  - une PRÉMISSE D'ACCORD les tient ensemble là où ils doivent s'accorder
+ *    (`K_ACCORD`). Elle crie dans les DEUX sens : le jour où l'extract redevient
+ *    fiable au fond, ou cesse de l'être en surface, un cas le dit.
+ *
+ * ⚠️ La chasse au bord est ÉCRITE DEUX FOIS — ici en Node, et dans `LIRE_PIXELS`
+ * en page — et c'est exactement le piège de la leçon n°66. Elle n'est acceptée
+ * QUE parce que la prémisse d'accord est sa garde : deux copies qui divergeraient
+ * feraient tomber `casAccord` au premier palier sain. Réunir les deux aurait
+ * demandé de réécrire `LIRE_PIXELS`, donc de perturber les chiffres de référence
+ * que T3 doit retrouver bit-identiques. Le choix est celui-là, et il est gardé.
+ */
+
+/**
+ * LA CHASSE AU BORD, en Node — le jumeau littéral de `LIRE_PIXELS`, même règle
+ * (le HAUT de la plus longue plage d'encre de la colonne), même interpolation
+ * sous-pixel, même médiane/MAD. Seule la mesure de DISTANCE change de source :
+ * la capture est OPAQUE (Chrome a déjà composé sur le papier), là où l'extract
+ * doit composer lui-même sur l'alpha.
+ */
+function chasserBord(img, fen, papier, seuil) {
+  const dist = (x, y) => {
+    const o = ((fen.y0 + y) * img.w + (fen.x0 + x)) * img.bpp
+    let m = 0
+    for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(img.px[o + c] - papier[c]))
+    return m
+  }
+  const bords = []
+  const plages = []
+  let encre = 0
+  let lus = 0
+  for (let x = 0; x < fen.w; x++) {
+    let meilleurY = -1
+    let meilleurL = 0
+    let debut = -1
+    for (let y = 0; y < fen.h; y++) {
+      const dedans = dist(x, y) >= seuil
+      if (dedans && debut < 0) debut = y
+      if ((!dedans || y === fen.h - 1) && debut >= 0) {
+        const fin = dedans ? y : y - 1
+        const len = fin - debut + 1
+        if (len > meilleurL) {
+          meilleurL = len
+          meilleurY = debut
+        }
+        debut = -1
+      }
+      lus++
+      if (dedans) encre++
+    }
+    if (meilleurY > 0) {
+      const d0 = dist(x, meilleurY - 1)
+      const d1 = dist(x, meilleurY)
+      bords.push(fen.y0 + meilleurY - 1 + (d1 === d0 ? 0.5 : (seuil - d0) / (d1 - d0)))
+      plages.push(meilleurL)
+    }
+  }
+  const trie = bords.slice().sort((a, b) => a - b)
+  const median = (a) => (a.length === 0 ? NaN : a.length % 2 ? a[a.length >> 1] : (a[(a.length >> 1) - 1] + a[a.length >> 1]) / 2)
+  const moy = median(trie)
+  const ecarts = bords.map((u) => Math.abs(u - moy)).sort((a, b) => a - b)
+  return {
+    cols: bords.length,
+    colsTot: fen.w,
+    y: moy,
+    sigma: bords.length === 0 ? NaN : 1.4826 * median(ecarts),
+    plage: plages.length === 0 ? NaN : plages.slice().sort((a, b) => a - b)[plages.length >> 1],
+    encre: (100 * encre) / lus,
+  }
+}
+
+/** La mesure d'ÉCRAN : une capture, décodée, chassée sur la MÊME fenêtre. */
+async function mesurerEcran(page, seuil, papier) {
+  const img = decoderPng(await page.screenshot())
+  // Un `deviceScaleFactor ≠ 1` rendrait une image plus grande : la fenêtre FEN y
+  // tomberait DANS les bornes mais AILLEURS — donc sur du papier vierge, donc
+  // « pas de bord », donc un défaut imputé au moteur. Le banc doit exploser, pas
+  // mesurer à côté (leçon n°85).
+  if (img.w !== W || img.h !== H) {
+    throw new Error(`capture ${img.w}×${img.h} au lieu de ${W}×${H} — la fenêtre de mesure ne vise plus`)
+  }
+  return chasserBord(img, FEN, papier, seuil)
+}
+
+/**
+ * ATTENDRE QUE LA SCÈNE AIT FINI DE CONVERGER — une garde de prémisse, pas un
+ * `sleep`.
+ *
+ * Elle est née d'une mesure, et d'un défaut qui n'est PAS de cette campagne : le
+ * régime `farMode` (planche dense, tuiles cuites à la demande sous budget par
+ * frame) ne rend pas la même chose d'une passe à l'autre au palier 0. Relevé sur
+ * trois exécutions du MÊME code, même machine : taux d'encre 15,4 % / 19,0 % /
+ * 18,8 %, σ 0,076 / 0,075 / 0,265 px, et un quantum de pan qui a fini par sortir
+ * à 11,21 px au lieu de 1. Le banc mesurait la cuisson des tuiles en croyant
+ * mesurer le moteur ; il était vert par chance, et l'instrument d'écran (plus
+ * lent d'une capture) a fait tomber le dé de l'autre côté.
+ *
+ * On ne dort donc pas un nombre de millisecondes : on redemande la mesure
+ * jusqu'à ce que DEUX lectures consécutives coïncident, et on rend le nombre
+ * d'essais qu'il a fallu — pour qu'un jour où la convergence s'allonge, le
+ * chiffre le dise au lieu de se cacher dans une constante d'attente.
+ */
+const STAB_ESSAIS = 12
+const STAB_TOL = 0.05
+/**
+ * ⚠️ VERSION 2, ÉCRITE APRÈS LA GARDE ADVERSE. La première ne testait que la
+ * STABILITÉ : un champ de tuiles figé dans un état DÉGRADÉ (deux colonnes de
+ * poussière, 3 % d'encre) rendait deux lectures identiques, donc « convergé »,
+ * donc une prémisse verte sur une scène cassée. Elle ne mesurait aucune des
+ * grandeurs dont le symptôme est fait. Elle exige maintenant la SANTÉ en plus de
+ * l'immobilité — et elle lit les DEUX instruments, à la cadence exacte de
+ * `tableRegime` (extract + capture par palier), sans quoi elle certifierait une
+ * cadence qui n'est pas celle de la mesure qui suit.
+ */
+const sain = (m) =>
+  m.cols >= COLS_MIN &&
+  m.plage >= PLAGE_MIN &&
+  m.encre >= ENCRE_A_CHEVAL[0] &&
+  m.encre <= ENCRE_A_CHEVAL[1]
+async function stabiliser(page, seuil, papier) {
+  const lire = async () => {
+    const m = await mesurer(page, seuil)
+    // La capture est demandée MÊME si on n'en lit que le coût : c'est elle qui
+    // décale la cadence, et une garde qui ne la paie pas ne garde pas la bonne.
+    const e = await mesurerEcran(page, seuil, papier)
+    return { ...m, yE: e.y, colsE: e.cols }
+  }
+  let precedent = await lire()
+  for (let i = 1; i <= STAB_ESSAIS; i++) {
+    await frame(page, 6)
+    const m = await lire()
+    if (
+      sain(m) &&
+      Number.isFinite(m.y) &&
+      Number.isFinite(precedent.y) &&
+      Math.abs(m.y - precedent.y) <= STAB_TOL &&
+      Math.abs(m.encre - precedent.encre) <= 0.5
+    ) {
+      return { converge: true, essais: i, ...m }
+    }
+    precedent = m
+  }
+  return { converge: false, essais: STAB_ESSAIS, ...precedent }
+}
+
+/**
+ * Jusqu'où les deux instruments DOIVENT s'accorder. 11, parce que c'est la butée
+ * de zoom d'un document tracé à ×1 (`RATIO_MAX × drawZoom`) : au-delà, le banc
+ * ne mesure plus le moteur mais sa propre borne — sauf dans la section du MUR,
+ * qui lève la butée exprès.
+ */
+const K_ACCORD = 11
+/** L'accord exigé entre les deux instruments, en px de bord. */
+const ACCORD_TOL = 0.1
+/** Combien de paliers doivent avoir été RÉELLEMENT jugés pour que la prémisse
+ * d'accord veuille dire quelque chose. Sans ce plancher, une scène où tout est
+ * muet sauf le palier 0 rendrait « d'accord » (défaut relevé par la garde). */
+const MIN_JUGES = 8
+
 /**
  * LA LECTURE DE PIXELS, EN PAGE — une seule fonction, deux régimes.
  *
@@ -671,12 +843,48 @@ async function quantumPan(page, seuil) {
  * est amené exactement au centre avant que le premier ×10 ne parte, sans quoi
  * son résidu serait multiplié par 10 et se lirait comme une dérive du moteur.
  */
-async function tableRegime(page, seuil, { kmax = KMAX, quantum = true } = {}) {
+async function tableRegime(page, seuil, { kmax = KMAX, quantum = true, papier = null } = {}) {
   const lignes = []
-  let m = await mesurer(page, seuil)
+  /**
+   * LA MESURE D'UN PALIER, PAR LES DEUX INSTRUMENTS (constat n°23 § 5b). Le stage
+   * porte l'état de rendu, l'écran porte la vérité ; les champs d'écran prennent
+   * le suffixe `E` et ne remplacent RIEN — c'est `casAccord` qui dit s'il faut
+   * les croire l'un après l'autre, et le tableau imprime les deux côte à côte.
+   * `papier === null` : aucune capture (l'appelant n'a pas d'étalon), les champs
+   * `E` valent NaN et le disent — ils ne valent pas 0 (leçon n°101).
+   */
+  const lesDeux = async () => {
+    const m = await mesurer(page, seuil)
+    if (papier === null) return { ...m, yE: NaN, colsE: NaN, sigmaE: NaN, plageE: NaN, encreE: NaN, bouge: 0 }
+    const e = await mesurerEcran(page, seuil, papier)
+    /**
+     * LA SCÈNE A-T-ELLE BOUGÉ ENTRE LES DEUX INSTRUMENTS ? On relit le stage
+     * APRÈS la capture et on publie l'écart.
+     *
+     * Sans ça, un palier où les tuiles cuisent encore (`farMode`) fait regarder
+     * DEUX INSTANTS différents aux deux instruments, et la prémisse d'accord
+     * impute au rendu ce qui n'est qu'un décalage de cadence. Mesuré : elle est
+     * tombée à 10^1 sur `?seed=8000` avec 0,28 px d'écart, les deux instruments
+     * voyant pourtant 200/200 colonnes.
+     *
+     * ⚠️ Ce n'est PAS une excuse à divergence : un palier qui bouge est EXCLU
+     * du verdict mais COMPTÉ et IMPRIMÉ, et le plancher `MIN_JUGES` garde le
+     * cas — une scène qui bougerait partout ferait tomber la prémisse faute de
+     * paliers jugeables, au lieu de la faire passer sur un ensemble vide.
+     */
+    const m2 = await mesurer(page, seuil)
+    const bouge =
+      Number.isFinite(m.y) && Number.isFinite(m2.y)
+        ? Math.abs(m2.y - m.y)
+        : Number.isFinite(m.y) !== Number.isFinite(m2.y)
+          ? Infinity
+          : 0
+    return { ...m, yE: e.y, colsE: e.cols, sigmaE: e.sigma, plageE: e.plage, encreE: e.encre, bouge }
+  }
+  let m = await lesDeux()
   if (Number.isFinite(m.y)) {
     await panY(page, m.y - CY)
-    m = await mesurer(page, seuil)
+    m = await lesDeux()
   }
   lignes.push({ k: 0, derive: 0, ...m, ...(quantum ? await quantumPan(page, seuil) : { d40: NaN, d1: NaN }) })
   for (let k = 1; k <= kmax; k++) {
@@ -684,7 +892,7 @@ async function tableRegime(page, seuil, { kmax = KMAX, quantum = true } = {}) {
     const brut = await mesurer(page, seuil)
     const derive = brut.y - CY
     if (Number.isFinite(brut.y)) await panY(page, derive)
-    const apres = await mesurer(page, seuil)
+    const apres = await lesDeux()
     const q = quantum && Number.isFinite(apres.y) ? await quantumPan(page, seuil) : { d40: NaN, d1: NaN }
     lignes.push({ k, derive, ...apres, ...q })
   }
@@ -728,15 +936,75 @@ function enveloppe(lignes, predicat) {
 /** Une table, imprimée en clair : c'est elle qu'on relit quand un cas tombe. */
 function imprimer(j, nom, lignes) {
   const f = (v, n = 3) => (Number.isFinite(v) ? v.toFixed(n) : '—')
-  j.note(`table ${nom} — k | dérive | y−CY | σ(MAD) | σ(brut) | cols | plage | encre % | pan40 | pan1 | ratio`)
+  j.note(`table ${nom} — k | dérive | y−CY | σ(MAD) | σ(brut) | cols | plage | encre % | pan40 | pan1 | ratio ‖ ÉCRAN : y−CY | cols | plage | encre % | écart`)
   for (const l of lignes) {
+    const ecart = Math.abs(l.yE - l.y)
     j.note(
       `  10^${String(l.k).padEnd(2)} ${f(l.derive, 2).padStart(9)} ${f(l.y - CY, 3).padStart(9)} ` +
       `${f(l.sigma).padStart(7)} ${f(l.sigmaBrut).padStart(7)} ${String(l.cols).padStart(3)}/${l.colsTot} ${f(l.plage, 0).padStart(4)} ` +
       `${f(l.encre, 1).padStart(6)} ` +
-      `${f(l.d40, 2).padStart(7)} ${f(l.d1, 2).padStart(6)} ${Number.isFinite(l.ratio) ? l.ratio.toExponential(1) : '—'}`,
+      `${f(l.d40, 2).padStart(7)} ${f(l.d1, 2).padStart(6)} ${Number.isFinite(l.ratio) ? l.ratio.toExponential(1) : '—'}` +
+      ` ‖ ${f(l.yE - CY, 3).padStart(9)} ${String(l.colsE).padStart(3)}/${l.colsTot} ${f(l.plageE, 0).padStart(4)} ${f(l.encreE, 1).padStart(6)} ${f(ecart, 3).padStart(8)}`,
     )
   }
+}
+
+/**
+ * LA PRÉMISSE D'ACCORD (constat n°23 § 5b) — les deux instruments voient-ils le
+ * MÊME bord là où ils doivent ?
+ *
+ * Elle porte sur les paliers ≤ `K_ACCORD` UNIQUEMENT, et c'est tout son sens :
+ * au-delà, la divergence est le DÉFAUT MESURÉ, pas une panne de banc. Ici, sous
+ * la butée, une divergence ne peut vouloir dire que deux choses — l'extract a
+ * cessé d'être fidèle plus tôt qu'on croit, ou les deux copies de la chasse au
+ * bord ont divergé (leçon n°66). Les deux méritent un rouge.
+ *
+ * Les paliers sans bord des DEUX côtés sont exclus : deux instruments qui ne
+ * voient rien ne sont pas d'accord, ils sont muets, et un accord sur du vide
+ * serait de la complaisance.
+ */
+function casAccord(j, nom, lignes) {
+  /**
+   * ⚠️ VERSION 2, ÉCRITE APRÈS LA GARDE ADVERSE. La première filtrait
+   * `cols >= COLS_MIN && colsE >= COLS_MIN` — c'est-à-dire qu'elle JETAIT
+   * exactement le défaut qu'elle est écrite pour attraper : « un instrument
+   * aveugle pendant que l'autre voit » (§ 5b : l'extract dit 0 % là où la
+   * capture montre 29,6 %). Ce palier-là sortait de l'ensemble au lieu de le
+   * faire rougir, et `comparables.length > 0` suffisait ensuite à passer au vert
+   * sur le seul palier 0. Un instrument infidèle dès 10^3 aurait donc rendu
+   * « 1 palier d'accord, écart 0,0000 px ».
+   *
+   * Désormais un DÉSACCORD DE PRÉSENCE est un fautif, et la couverture est
+   * exigée : tous les paliers jusqu'à `K_ACCORD` doivent avoir été jugés.
+   */
+  const dansPortee = lignes.filter((l) => l.k <= K_ACCORD)
+  const presence = (l) => l.cols >= COLS_MIN
+  const presenceE = (l) => l.colsE >= COLS_MIN
+  // Les paliers où AUCUN des deux ne voit rien sont muets, pas d'accord ; ceux
+  // où la scène a bougé ENTRE les deux instruments ne sont pas comparables.
+  // Les deux sont comptés et imprimés, jamais silencieux.
+  const muets = dansPortee.filter((l) => !presence(l) && !presenceE(l))
+  const bougeants = dansPortee.filter((l) => !muets.includes(l) && l.bouge > ACCORD_TOL)
+  const comparables = dansPortee.filter((l) => !muets.includes(l) && !bougeants.includes(l))
+  const fautifs = comparables.filter(
+    (l) =>
+      presence(l) !== presenceE(l) ||
+      (presence(l) && presenceE(l) && !(Math.abs(l.yE - l.y) <= ACCORD_TOL)),
+  )
+  const juges = comparables.length
+  const ecarts = comparables
+    .filter((l) => presence(l) && presenceE(l))
+    .map((l) => Math.abs(l.yE - l.y))
+  return j.cas(
+    `instrument ${nom} · le STAGE et l’ÉCRAN voient le même bord sous 10^${K_ACCORD}`,
+    `même PRÉSENCE de bord et écart ≤ ${ACCORD_TOL} px à tout palier ≤ 10^${K_ACCORD}, sur ≥ ${MIN_JUGES} paliers jugés`,
+    fautifs.length === 0
+      ? `${juges} palier(s) jugé(s), ${muets.length} muet(s), ${bougeants.length} instable(s)${bougeants.length ? ' (' + bougeants.map((l) => `10^${l.k} bouge ${l.bouge.toFixed(2)} px`).join(', ') + ')' : ''} · écart max ${ecarts.length ? Math.max(...ecarts).toFixed(4) : '—'} px`
+      : `divergents : ${fautifs
+          .map((l) => `10^${l.k} stage ${l.cols}/200 à ${l.y.toFixed(2)} / écran ${l.colsE}/200 à ${Number.isFinite(l.yE) ? l.yE.toFixed(2) : '—'}`)
+          .join(' · ')}`,
+    juges >= MIN_JUGES && fautifs.length === 0,
+  )
 }
 
 /** La garde d'instrument, en un cas — un par régime, jamais mutualisée : c'est
@@ -991,11 +1259,16 @@ await jouer('ZOOM PROFOND T1 — l’ancre dans le tessellateur (plomberie, sans
     // le décalage NE mord plus dans `buildProfile`…
     .replace(ANCRE_LECTURE, '  const ax = 0\n  const ay = 0')
     .replace(ANCRE_TESS, 'let zpTard: [number, number] = [0, 0]\n' + ANCRE_TESS + '\n  zpTard = opts.originShift ?? [0, 0]')
-    // …il est appliqué aux HUIT écritures de sommets, c'est-à-dire au dernier
+    // …il est appliqué aux NEUF écritures de sommets, c'est-à-dire au dernier
     // moment, exactement comme le ferait une implémentation naïve.
+    // ⚠️ NEUF depuis T3 (le clip au visible) : la couronne CLIPPÉE d'un disque
+    // est un neuvième site d'écriture. Le compte est ASSERTÉ juste en dessous
+    // — un site d'émission ajouté sans que la contre-preuve le sabote la
+    // rendrait silencieusement partielle, et c'est exactement ce qu'un chiffre
+    // en dur attrape.
     .replace(/^(\s*)pos\[v \* 2\] = (.+)$/gm, (_, sp, e) => (sites++, `${sp}pos[v * 2] = (${e}) - zpTard[0]`))
     .replace(/^(\s*)pos\[v \* 2 \+ 1\] = (.+)$/gm, (_, sp, e) => (sites++, `${sp}pos[v * 2 + 1] = (${e}) - zpTard[1]`))
-  if (sites !== 16) throw new Error(`contre-preuve : ${sites} écritures de sommet patchées, 16 attendues`)
+  if (sites !== 18) throw new Error(`contre-preuve : ${sites} écritures de sommet patchées, 18 attendues (9 sommets × 2 axes ; T3 en a ajouté un)`)
   const TARD = await charger(tardSrc, 'tessTard.mjs')
   const gLoin = gains[0]
   const tardAvec = copie(TARD.tessellateStroke(trait(gLoin.loin, gLoin.loin), { ...BROSSE, originShift: [gLoin.loin, gLoin.loin] }))
@@ -1050,29 +1323,18 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     // Le stage dit-il la même chose que l'écran ? Deux chemins indépendants :
     // `extract` (ce que Pixi croit avoir dessiné) et la capture PNG (ce que
     // Chrome a réellement présenté).
+    // ⚠️ CETTE LECTURE D'ÉCRAN PASSE PAR `chasserBord`, comme toutes les autres.
+    // Elle avait sa PROPRE copie de la chasse, et pas la même règle : première
+    // transition rencontrée + moyenne arithmétique, là où l'instrument officiel
+    // prend le HAUT DE LA PLUS LONGUE PLAGE + médiane/MAD. Sur `?seed=1` les
+    // deux coïncident ; sur toute scène plus dense, non — et le cas d'accord
+    // qu'elle porte aurait comparé le stage à un troisième instrument que rien
+    // ne garde. Une copie de moins, et le commentaire de `chasserBord` redevient
+    // vrai (leçon n°66).
     const m0 = await mesurer(page, SEUIL)
-    const img = decoderPng(await page.screenshot())
-    const bordsEcran = []
-    {
-      const at = (x, y) => {
-        const o = (y * img.w + x) * img.bpp
-        return [img.px[o], img.px[o + 1], img.px[o + 2]]
-      }
-      const d = (p) => Math.max(...p.map((v, i) => Math.abs(v - et.papier[i])))
-      for (let x = FEN.x0; x < FEN.x0 + FEN.w; x++) {
-        for (let y = FEN.y0; y + 1 < FEN.y0 + FEN.h; y++) {
-          const d0 = d(at(x, y))
-          const d1 = d(at(x, y + 1))
-          if (d0 < SEUIL && d1 >= SEUIL) {
-            bordsEcran.push(y + (d1 === d0 ? 0.5 : (SEUIL - d0) / (d1 - d0)))
-            break
-          }
-        }
-      }
-    }
-    const yEcran = bordsEcran.length === 0
-      ? NaN
-      : bordsEcran.reduce((s, u) => s + u, 0) / bordsEcran.length
+    const e0 = await mesurerEcran(page, SEUIL, et.papier)
+    const yEcran = e0.y
+    const bordsEcran = { length: e0.cols }
     const ecartInstruments = Math.abs(yEcran - m0.y)
     j.cas(
       'instrument · l’extract du stage et la capture d’écran voient LE MÊME bord',
@@ -1083,9 +1345,10 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
 
     /* ══ 2. LA TABLE DU RÉGIME DIRECT, ET SES QUATRE ENVELOPPES ══ */
 
-    const direct = await tableRegime(page, SEUIL)
+    const direct = await tableRegime(page, SEUIL, { papier: et.papier })
     imprimer(j, 'DIRECT (1 calque)', direct)
     casPlage(j, 'direct', direct)
+    casAccord(j, 'direct', direct)
     const envDirect = {
       pan1: enveloppe(direct, tientPan1),
       pan40: enveloppe(direct, tientPan40),
@@ -1312,9 +1575,10 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       `composite ${mC0.composite} · calques ${mC0.calques} · blends ${JSON.stringify(pile.blends)}`,
       mC0.composite === true && mC0.calques === 2 && pile.blends.includes('multiply'),
     )
-    const compo = await tableRegime(page, etC.max / 2)
+    const compo = await tableRegime(page, etC.max / 2, { papier: etC.papier })
     imprimer(j, 'COMPOSITE (multiply)', compo)
     casPlage(j, 'composite', compo)
+    casAccord(j, 'composite', compo)
     const envCompo = {
       pan1: enveloppe(compo, tientPan1),
       pan40: enveloppe(compo, tientPan40),
@@ -1373,9 +1637,10 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
       `mounted ${mL0.mounted} · composite ${mL0.composite}`,
       mL0.mounted >= 1,
     )
-    const legacy = await tableRegime(page, etL.max / 2)
+    const legacy = await tableRegime(page, etL.max / 2, { papier: etL.papier })
     imprimer(j, 'LEGACY (?legacy=1)', legacy)
     casPlage(j, 'legacy', legacy)
+    casAccord(j, 'legacy', legacy)
     const envLegacy = {
       pan1: enveloppe(legacy, tientPan1),
       pan40: enveloppe(legacy, tientPan40),
@@ -1433,9 +1698,27 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     )
     await poserReference(page, cdp)
     const etF = await etalonner(page)
-    const farM = await tableRegime(page, etF.max / 2)
+    // LA SEULE table qui reçoit la garde de stabilisation, et c'est la seule qui
+    // en a besoin : les régimes direct, composite et legacy rendent le même
+    // palier 0 à trois passes d'intervalle, celui-ci non (cf. `stabiliser`).
+    const stab = await stabiliser(page, etF.max / 2, etF.papier)
+    j.cas(
+      'prémisse farMode · la planche dense a fini de CUIRE avant qu’on mesure',
+      `deux lectures consécutives à ≤ ${STAB_TOL} px et ≤ 0,5 pt d’encre, en ≤ ${STAB_ESSAIS} essais`,
+      stab.converge
+        ? `convergée en ${stab.essais} essai(s) · y ${stab.y.toFixed(3)} · encre ${stab.encre.toFixed(1)} %`
+        : `PAS convergée en ${stab.essais} essais · y ${Number.isFinite(stab.y) ? stab.y.toFixed(3) : '—'} · encre ${stab.encre.toFixed(1)} %`,
+      stab.converge,
+    )
+    // La prémisse GATE la table : sans ça, une planche non convergée produisait
+    // des rouges qu'on aurait imputés au moteur (défaut relevé par la garde).
+    if (!stab.converge) {
+      j.note('table FARMODE NON JOUÉE : la planche n’a pas convergé, ses chiffres ne parleraient pas du moteur')
+    }
+    const farM = stab.converge ? await tableRegime(page, etF.max / 2, { papier: etF.papier }) : []
     imprimer(j, 'FARMODE (?seed=8000, dézoom ×100 avant tracé)', farM)
     casPlage(j, 'farMode', farM)
+    casAccord(j, 'farMode', farM)
     const envFar = {
       pan1: enveloppe(farM, tientPan1),
       pan40: enveloppe(farM, tientPan40),
@@ -2554,4 +2837,853 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
   } finally {
     await fermer()
   }
+})
+
+/* ═════════════════════════════════════════════════════════════════════════════
+ * LE MUR AU-DELÀ DE LA BUTÉE — la LIGNE DE BASE de T3 (constat n°23)
+ * ═════════════════════════════════════════════════════════════════════════════
+ *
+ * ⚠️ CETTE SECTION EST ROUGE AUJOURD'HUI, ET C'EST SA RAISON D'ÊTRE. Elle mesure
+ * le défaut que Reda voit et que le reste du banc ne pouvait pas atteindre. NE PAS
+ * la « réparer » en desserrant ses seuils : c'est T3 (le clip au visible) qui la
+ * fera passer au vert, et l'écart entre le rouge d'ici et le vert d'après EST le
+ * gain de la tranche. Un desserrage rendrait la campagne invérifiable.
+ *
+ * POURQUOI LE RESTE DU BANC NE VOYAIT RIEN — deux angles morts, pas un :
+ *
+ *  1. **La butée.** `camera.plafondZoom = RATIO_MAX × maxDrawZoomDoc` : sur une
+ *     planche tracée à ×1, elle vaut 10^11. Les paliers 11-12 du balayage
+ *     principal mesurent donc la BORNE DU PRODUIT, pas le moteur — le mur mesuré
+ *     du constat n°23 est à 10^12,5, c'est-à-dire de l'autre côté. La butée n'est
+ *     pas une constante : elle SUIT le document. Le document de Reda contient de
+ *     l'encre tracée en profondeur, sa butée vaut 10^15, et c'est là qu'il vit.
+ *     Ici on la lève comme lui : UN trait tracé à ×10^4, loin de la scène.
+ *  2. **L'instrument.** Le stage ment au-delà (§ 5b du rapport). Ici, la vérité
+ *     est l'ÉCRAN — recentrage compris : recentrer sur un `y` de stage faux
+ *     déplacerait la vue en croyant la corriger, et le palier suivant mesurerait
+ *     une autre scène.
+ */
+
+/** Le socle profond : le zoom auquel on trace le trait qui LÈVE la butée. */
+const SOCLE_ZOOM = 1e4
+/** Où on va le tracer — assez loin pour ne rien poser dans la scène mesurée. */
+const SOCLE_LOIN = 400000
+/** Jusqu'où on plonge une fois la butée levée. */
+const KMUR = 15
+
+/** La table du mur : recentrage et verdict par l'ÉCRAN, le stage seulement noté. */
+async function tableMur(page, seuil, papier, kmax) {
+  const lignes = []
+  const lire = async () => {
+    const m = await mesurer(page, seuil)
+    const e = await mesurerEcran(page, seuil, papier)
+    const m2 = await mesurer(page, seuil)
+    const bouge =
+      Number.isFinite(m.y) && Number.isFinite(m2.y)
+        ? Math.abs(m2.y - m.y)
+        : Number.isFinite(m.y) !== Number.isFinite(m2.y)
+          ? Infinity
+          : 0
+    return { ...m, yE: e.y, colsE: e.cols, sigmaE: e.sigma, plageE: e.plage, encreE: e.encre, bouge }
+  }
+  let m = await lire()
+  if (Number.isFinite(m.yE)) {
+    await panY(page, m.yE - CY)
+    m = await lire()
+  }
+  lignes.push({ k: 0, derive: 0, ...m, d40: NaN, d1: NaN })
+  for (let k = 1; k <= kmax; k++) {
+    await plonger(page)
+    const brut = await mesurerEcran(page, seuil, papier)
+    const derive = brut.y - CY
+    if (Number.isFinite(brut.y)) await panY(page, derive)
+    lignes.push({ k, derive, ...(await lire()), d40: NaN, d1: NaN })
+  }
+  return lignes
+}
+
+if (!ANCRE_SEULE)
+await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3, constat n°23)', async (j) => {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: SEMIS, w: W, h: H })
+  try {
+    /* ── 1. LEVER LA BUTÉE, comme le document de Reda la lève ──
+     *
+     * ⚠️ LE SOCLE SE TRACE AVANT LE TRAIT DE RÉFÉRENCE, et l'ordre n'est pas de
+     * confort : `LIRE_PIXELS` lit le `drawZoom` du DERNIER trait vivant pour en
+     * déduire le `ratio` de la table. Socle tracé en dernier, toute la colonne
+     * `ratio` parlait de LUI (10^11 affiché au palier 10^15) — le banc aurait
+     * publié une grandeur juste sur le mauvais objet, ce qui est pire qu'une
+     * colonne absente. Mesuré et corrigé ici. */
+
+    const avant = await page.evaluate(() => {
+      const c = window.__encre.camera
+      return { x: c.x, y: c.y, zoom: c.zoom, butee: c.buteeEffective }
+    })
+    await choisirOutil(page, 'pinceau')
+    // NB : `avant` est relevé APRÈS le pan de `PAN_AVANT` et le tracé — c'est la
+    // pose de mesure, celle où le bord est dans la fenêtre.
+    await page.evaluate(([loin, z]) => {
+      const c = window.__encre.camera
+      c.x = c.tx = loin
+      c.y = c.ty = loin
+      c.zoom = c.tzoom = z
+      c.dirty = true
+    }, [SOCLE_LOIN, SOCLE_ZOOM])
+    await frame(page, 6)
+    await geste(cdp, [[500, 400, 0.8], [560, 420, 0.8], [620, 400, 0.8]], { type: 'pen' })
+    await frame(page, 6)
+    await page.evaluate((p) => {
+      const c = window.__encre.camera
+      c.x = c.tx = p.x
+      c.y = c.ty = p.y
+      c.zoom = c.tzoom = p.zoom
+      c.dirty = true
+    }, avant)
+    await frame(page, 8)
+    const apres = await page.evaluate(() => window.__encre.camera.buteeEffective)
+
+    // ⚠️ LE PAN AVANT TRACÉ EST OBLIGATOIRE ICI AUSSI (garde adverse). Sans lui
+    // le trait tombe à `local ≈ 0` — le CAS CHANCEUX, qui vaut UNE DÉCADE
+    // d'enveloppe en trop (cf. `PAN_AVANT`). La ligne de base que T3 doit
+    // franchir serait alors posée sur l'ancre la plus favorable, et T3 pourrait
+    // verdir ici en laissant la vraie scène rouge.
+    await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+    await frame(page, 3)
+    await poserReference(page, cdp)
+    const ancM = await ancrage(page)
+    j.cas(
+      'prémisse · le trait du MUR n’est PAS sur l’ancre de sa cellule',
+      `|localY| ≥ 100 unités locales (pan avant tracé de ${PAN_AVANT[1]} px)`,
+      ancM === null ? 'aucun trait' : `localY ${ancM.localY} · cellule ${ancM.cellule?.clef} · drawZoom ${ancM.drawZoom}`,
+      ancM !== null && ancM.localY !== null && Math.abs(ancM.localY) >= 100,
+    )
+    const et = await etalonner(page)
+    const SEUIL = et.max / 2
+    j.note(`étalon : papier ${JSON.stringify(et.papier)} · distance max ${et.max} · seuil ${SEUIL}`)
+    j.cas(
+      'prémisse · la butée du document est LEVÉE par un trait tracé en profondeur',
+      `butée ≥ 10^${KMUR} après un trait posé à ×${SOCLE_ZOOM.toExponential(0)} (elle valait ${avant.butee.toExponential(1)})`,
+      `butée ${apres.toExponential(2)} · plancher exigé ${Math.pow(10, KMUR).toExponential(2)}`,
+      apres >= Math.pow(10, KMUR),
+    )
+
+    /* ── 2. LA TABLE, jusqu'au fond ── */
+
+    const mur = await tableMur(page, SEUIL, et.papier, KMUR)
+    imprimer(j, `MUR (butée levée, vérité = ÉCRAN)`, mur)
+
+    // ⚠️ LE PALIER LE PLUS PROFOND EST-IL SEULEMENT ATTEIGNABLE ? (garde adverse)
+    // `buteeEffective = min(RATIO_MAX × maxDrawZoom, MAX_ZOOM)` avec MAX_ZOOM =
+    // 1e15 : un socle à ×10^4 pose la butée EXACTEMENT sur 10^15. Le jour où le
+    // semis, un thème ou `MAX_ZOOM` déplacent ça, les derniers paliers
+    // deviennent des doublons écrêtés SILENCIEUX — et les deux verdicts du MUR
+    // seraient définitivement inatteignables, donc impossibles à verdir par T3.
+    // Le `ratio` est lu dans le document, pas supposé.
+    const ratioFond = mur[mur.length - 1]?.ratio
+    j.cas(
+      'prémisse · le palier le plus profond est réellement ATTEINT, pas écrêté',
+      `ratio ≥ 0,9 × 10^${KMUR} au dernier palier (sinon la butée écrête et le verdict est inatteignable)`,
+      `ratio au fond ${Number.isFinite(ratioFond) ? ratioFond.toExponential(2) : '—'} · exigé ≥ ${(0.9 * Math.pow(10, KMUR)).toExponential(2)}`,
+      Number.isFinite(ratioFond) && ratioFond >= 0.9 * Math.pow(10, KMUR),
+    )
+
+    const aChevalDepart = mur[0]
+    j.cas(
+      'prémisse · au départ, la fenêtre est À CHEVAL sur le bord (à l’ÉCRAN)',
+      `taux d’encre d’écran dans [${ENCRE_A_CHEVAL[0]} ; ${ENCRE_A_CHEVAL[1]}] %, ≥ ${COLS_MIN}/200 colonnes, plage ≥ ${PLAGE_MIN} px`,
+      `encre ${aChevalDepart.encreE.toFixed(1)} % · ${aChevalDepart.colsE}/200 col · plage ${aChevalDepart.plageE} px`,
+      aChevalDepart.colsE >= COLS_MIN &&
+        aChevalDepart.plageE >= PLAGE_MIN &&
+        aChevalDepart.encreE >= ENCRE_A_CHEVAL[0] &&
+        aChevalDepart.encreE <= ENCRE_A_CHEVAL[1],
+    )
+
+    /* ── 3. LES DEUX VERDICTS — rouges aujourd'hui, c'est la ligne de base ── */
+
+    // ⚠️ `plageE` ENTRE DANS LES DEUX PRÉDICATS (garde adverse) : sans elle, une
+    // bande de 2 px qui traverse la fenêtre suffirait à déclarer la structure
+    // tenue jusqu'à 10^15. C'est la garde que `casPlage` applique déjà au stage,
+    // et elle manquait à l'écran — sur les deux seuls verdicts de la section.
+    const tientBordE = (l) =>
+      l.colsE >= COLS_MIN && l.plageE >= PLAGE_MIN && Math.abs(l.yE - CY) <= POS_TOL && l.sigmaE <= SIGMA_MAX
+    const tientStructureE = (l) => l.colsE >= COLS_MIN && l.plageE >= PLAGE_MIN
+    const envBordE = enveloppe(mur, tientBordE)
+    const envStructE = enveloppe(mur, tientStructureE)
+    j.note(
+      `enveloppes ÉCRAN, butée levée : bord 10^${envBordE} · structure 10^${envStructE}` +
+      ` — c'est LA LIGNE DE BASE que T3 doit repousser (constat n°23 : mur mesuré ~10^12,5 sur trait de 660 px)`,
+    )
+
+    j.cas(
+      'MUR · l’encre EXISTE encore à tout palier jusqu’à la butée du document',
+      `≥ ${COLS_MIN}/200 colonnes d’écran à chaque palier jusqu’à 10^${KMUR}`,
+      `structure perdue après 10^${envStructE} · paliers muets : ${mur.filter((l) => l.colsE < COLS_MIN).map((l) => `10^${l.k}`).join(', ') || 'aucun'}`,
+      envStructE >= KMUR,
+    )
+    j.cas(
+      'MUR · le bord revient à sa place à tout palier jusqu’à la butée du document',
+      `|y−CY| ≤ ${POS_TOL} px et σ ≤ ${SIGMA_MAX} px à l’ÉCRAN, jusqu’à 10^${KMUR}`,
+      `bord tenu jusqu’à 10^${envBordE}`,
+      envBordE >= KMUR,
+    )
+
+    /* ── 4. L'INSTRUMENT : la divergence, MESURÉE et non supposée ── */
+
+    /**
+     * ⚠️ LA DIVERGENCE NE SE MESURE PAS SUR LE BORD — première version écrite,
+     * mesurée, jetée. Elle exigeait `cols ≥ 198` d'un côté au moins pour
+     * comparer les `y` : au-delà du mur AUCUN des deux n'atteint 198, donc rien
+     * n'était comparable et le cas concluait « aucune divergence » en regardant
+     * une table qui en montre deux. Le bon signal est celui que la table donne
+     * en clair — la PRÉSENCE d'encre et son taux : à 10^11 le stage annonce
+     * 18,8 % là où l'écran est à 0,0 %, et au palier suivant ils ÉCHANGENT.
+     */
+    const desaccord = (l) =>
+      l.cols > 0 !== l.colsE > 0 ||
+      Math.abs((l.encre || 0) - (l.encreE || 0)) > 5 ||
+      (l.cols >= COLS_MIN && l.colsE >= COLS_MIN && !(Math.abs(l.yE - l.y) <= ACCORD_TOL))
+    const divergents = mur.filter((l) => l.k > K_ACCORD && desaccord(l))
+    j.cas(
+      "instrument · au-delà de la butée d'un document plat, le STAGE et l'ÉCRAN divergent (À RELIRE APRÈS T3 : s'il tombe, c'est que l'extract est redevenu fidèle — PAS une régression)",
+      'au moins un palier profond où les deux instruments ne disent pas la même chose (§ 5b du constat n°23)',
+      divergents.length === 0
+        ? 'aucune divergence — l’extract est redevenu fidèle, la doctrine du § 5b est à revoir'
+        : `${divergents.length} palier(s) : ` +
+          divergents
+            .map((l) => `10^${l.k} stage ${l.cols}/200 à ${l.encre.toFixed(1)} % vs écran ${l.colsE}/200 à ${l.encreE.toFixed(1)} %`)
+            .join(' · '),
+      divergents.length > 0,
+    )
+
+    /* ── 5. LA CONTRE-PREUVE — l'instrument d'ÉCRAN sait-il seulement échouer ? ──
+     *
+     * ⚠️ ELLE SE JOUE EN MONO-CALQUE, AVANT que le composite soit allumé, et
+     * elle est PRÉCÉDÉE d'une prémisse de vivacité. Les deux corrections
+     * viennent de la garde adverse, et elles tiennent au même piège : le verdict
+     * `cols ≥ 198 && |y−CY| ≤ 1` est FAUX quand l'instrument ne voit rien du
+     * tout — donc le harnais écrivait « TOMBE (bon) » pour un instrument MORT.
+     * Jouée après l'ajout des calques, elle tombait dans le régime dont le § 6
+     * dit qu'il perd toute l'encre : l'unique preuve de vivacité de la section
+     * était satisfaite par une image vide.
+     */
+
+    await page.evaluate((p) => {
+      const c = window.__encre.camera
+      c.x = c.tx = p.x
+      c.y = c.ty = p.y
+      c.zoom = c.tzoom = p.zoom
+      c.dirty = true
+    }, avant)
+    await frame(page, 8)
+    const recale = await mesurerEcran(page, SEUIL, et.papier)
+    if (Number.isFinite(recale.y)) await panY(page, recale.y - CY)
+    const vivant = await mesurerEcran(page, SEUIL, et.papier)
+    j.cas(
+      "prémisse · l'instrument d'ÉCRAN VOIT le bord avant qu'on le sabote",
+      `≥ ${COLS_MIN}/200 colonnes, plage ≥ ${PLAGE_MIN} px et bord à ${CY} ± ${POS_TOL} px`,
+      `y−CY ${Number.isFinite(vivant.y) ? (vivant.y - CY).toFixed(3) : '—'} px · ${vivant.cols}/200 col · plage ${vivant.plage} px`,
+      vivant.cols >= COLS_MIN && vivant.plage >= PLAGE_MIN && Math.abs(vivant.y - CY) <= POS_TOL,
+    )
+    await panY(page, 2)
+    const sabote = await mesurerEcran(page, SEUIL, et.papier)
+    j.cas(
+      "contre-preuve · un déplacement RÉEL de 2 px passerait pour « à sa place » à l'ÉCRAN",
+      `bord à ${CY} ± ${POS_TOL} px après un pan volontaire de 2 px`,
+      `y−CY ${Number.isFinite(sabote.y) ? (sabote.y - CY).toFixed(3) : '—'} px · ${sabote.cols}/200 col`,
+      sabote.cols >= COLS_MIN && Math.abs(sabote.y - CY) <= POS_TOL,
+      { contrePreuve: true },
+    )
+
+    /* ── 6. LE MÊME MUR, PAR LE CHEMIN COMPOSITE ──
+     *
+     * Constat n°23 § 6 : au fond du zoom, le composite ne fabrique pas les
+     * aplats du chemin direct — il PERD toute l'encre (100 % → 0 % mesurés sur
+     * la scène d'enquête). Les deux chemins sont faux, DIFFÉREMMENT, et un
+     * correctif validé sur le seul chemin direct laisserait l'autre en place :
+     * le document de Reda a des calques.
+     *
+     * On ne redessine rien — on ajoute deux calques VIDES à la même scène. C'est
+     * `scenes.length > 1` qui bascule `syncMode()` en composite, donc la seule
+     * variable qui change entre les deux tables est le CHEMIN DE RENDU. Un banc
+     * qui aurait retracé aurait changé deux choses à la fois.
+     */
+
+    await page.evaluate((p) => {
+      const c = window.__encre.camera
+      c.x = c.tx = p.x
+      c.y = c.ty = p.y
+      c.zoom = c.tzoom = p.zoom
+      c.dirty = true
+    }, avant)
+    await frame(page, 8)
+    await page.evaluate(() => {
+      window.__encre.layerHooks.onAdd()
+      window.__encre.layerHooks.onAdd()
+    })
+    await frame(page, 8)
+    const enCompo = await page.evaluate(() => {
+      const st = window.__encre.state()
+      return { composite: st.composite, calques: st.calques.length }
+    })
+    j.cas(
+      'prémisse · deux calques de plus font bien basculer le rendu en COMPOSITE',
+      'state().composite vrai et 3 calques — sans quoi la table qui suit mesurerait le chemin direct une seconde fois',
+      `composite ${enCompo.composite} · ${enCompo.calques} calque(s)`,
+      enCompo.composite === true && enCompo.calques === 3,
+    )
+
+    // ⚠️ RE-ÉTALONNAGE (garde adverse) : `compose()` écrit le papier en OPAQUE,
+    // le contraste n'est plus celui du mono-calque. Réutiliser le seuil du direct
+    // aurait fait dépendre les deux chiffres du cas d'un étalon mal calibré au
+    // lieu du chemin de rendu — la seule variable qu'on veut faire bouger.
+    const etM2 = await etalonner(page)
+    j.note(`étalon composite : papier ${JSON.stringify(etM2.papier)} · max ${etM2.max} · seuil ${etM2.max / 2}`)
+    const murC = await tableMur(page, etM2.max / 2, etM2.papier, KMUR)
+    imprimer(j, 'MUR COMPOSITE (butée levée, vérité = ÉCRAN)', murC)
+    j.cas(
+      'prémisse · au départ du MUR composite, la fenêtre est À CHEVAL sur le bord',
+      `taux d'encre d'écran dans [${ENCRE_A_CHEVAL[0]} ; ${ENCRE_A_CHEVAL[1]}] %, ≥ ${COLS_MIN}/200 colonnes, plage ≥ ${PLAGE_MIN} px`,
+      `encre ${murC[0].encreE.toFixed(1)} % · ${murC[0].colsE}/200 col · plage ${murC[0].plageE} px`,
+      murC[0].colsE >= COLS_MIN &&
+        murC[0].plageE >= PLAGE_MIN &&
+        murC[0].encreE >= ENCRE_A_CHEVAL[0] &&
+        murC[0].encreE <= ENCRE_A_CHEVAL[1],
+    )
+    casAccord(j, 'mur composite', murC)
+    const envBordC = enveloppe(murC, tientBordE)
+    const envStructC = enveloppe(murC, tientStructureE)
+    j.note(
+      `enveloppes ÉCRAN composite : bord 10^${envBordC} · structure 10^${envStructC}` +
+      ` (direct : bord 10^${envBordE} · structure 10^${envStructE})`,
+    )
+    j.cas(
+      'MUR · le chemin COMPOSITE tient l’encre aussi loin que le direct, jusqu’à la butée',
+      `structure et bord jusqu’à 10^${KMUR}, et jamais moins loin que le chemin direct`,
+      `composite : bord 10^${envBordC}, structure 10^${envStructC} — direct : bord 10^${envBordE}, structure 10^${envStructE}`,
+      envBordC >= KMUR && envStructC >= KMUR,
+    )
+
+    j.cas(
+      'aucune erreur de page pendant la section du mur',
+      '0 pageerror',
+      erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '),
+      erreurs.length === 0,
+    )
+  } finally {
+    await fermer()
+  }
+})
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * T3 — LE CLIP AU VISIBLE (constat n°23)
+ *
+ * Les sections qui suivent NE TOUCHENT PAS à celle du MUR ci-dessus, et c'est
+ * délibéré : elle porte la LIGNE DE BASE rouge, et un rouge qui doit devenir
+ * vert ne se juge que si son code n'a pas bougé entre les deux exécutions.
+ * Tout ce qui est propre à T3 est ici, en aval.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * LA SCÈNE DU MUR, montée à l'identique dans chaque régime (armé, désarmé,
+ * balayage de `M`) — copie DÉLIBÉRÉE du montage de la section du mur, pour la
+ * raison qu'on vient de dire : la section d'origine ne doit pas changer.
+ *
+ * Elle rend l'étalon avec la scène, parce que les deux ne se séparent pas : un
+ * seuil d'encre calculé sur une AUTRE pose ne mesure plus le même noir.
+ */
+async function monterSceneMur(page, cdp) {
+  const avant = await page.evaluate(() => {
+    const c = window.__encre.camera
+    return { x: c.x, y: c.y, zoom: c.zoom, butee: c.buteeEffective }
+  })
+  await choisirOutil(page, 'pinceau')
+  await page.evaluate(([loin, z]) => {
+    const c = window.__encre.camera
+    c.x = c.tx = loin
+    c.y = c.ty = loin
+    c.zoom = c.tzoom = z
+    c.dirty = true
+  }, [SOCLE_LOIN, SOCLE_ZOOM])
+  await frame(page, 6)
+  await geste(cdp, [[500, 400, 0.8], [560, 420, 0.8], [620, 400, 0.8]], { type: 'pen' })
+  await frame(page, 6)
+  await page.evaluate((p) => {
+    const c = window.__encre.camera
+    c.x = c.tx = p.x
+    c.y = c.ty = p.y
+    c.zoom = c.tzoom = p.zoom
+    c.dirty = true
+  }, avant)
+  await frame(page, 8)
+  const butee = await page.evaluate(() => window.__encre.camera.buteeEffective)
+  await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+  await frame(page, 3)
+  await poserReference(page, cdp)
+  const et = await etalonner(page)
+  return { avant, butee, et, seuil: et.max / 2 }
+}
+
+/** La sonde du ré-ancrage, à plat — un seul aller-retour par relevé. */
+const lireReancrage = (page) => page.evaluate(() => window.__encre.reancrage())
+
+/**
+ * CE QUE LE RÉGIME DÉSARMÉ A MESURÉ — écrit par la section « contre-preuve »,
+ * lu par la section « armé ». Deux sections plutôt qu'une parce que le régime se
+ * choisit à l'OUVERTURE de la page (`?fenetre=0`) et que la scène du mur se
+ * TRACE : la rejouer est le seul moyen honnête de changer une seule variable.
+ */
+/** Les paliers dont on garde une IMAGE et un quantum de pan — ceux du constat
+ * n°23 : le mur mesuré (10^11), le repère de Reda (10^14,6 ≈ 10^14), et les deux
+ * bornes qui l'encadrent. */
+const PALIERS_IMAGE = [11, 13, 14, 15]
+/** Tolérance sur le quantum de pan, en px : 1 px commandé doit déplacer le bord
+ * de 1 px. Large (0,6 px) parce que l'instrument sous-pixel a sa propre
+ * résolution et que le recentrage a un pas — ce qu'on attrape ici est un
+ * quantum qui EXPLOSE (11 px mesurés au constat n°23), pas un dixième. */
+const QUANTUM_TOL = 0.6
+/** Le dernier palier où le pan répond encore au pixel — MESURÉ (10^13 : 0,50 px
+ * pour 1 px commandé ; 10^14 : 5,83 px ; 10^15 : 0,00 px, l'encre est figée),
+ * pas décrété. Il borne ce que T3 achète et ouvre la réserve qui suit. */
+const QUANTUM_TENU = 13
+
+const sansClip = { envBord: null, envStruct: null, pireEtendue: null, source: null, triangles: null, paliers: null }
+
+if (!ANCRE_SEULE)
+await jouer('T3 · CONTRE-PREUVE — le clip DÉSARMÉ (`?fenetre=0`) doit RETOMBER au mur', async (j) => {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: `${SEMIS}&fenetre=0`, w: W, h: H })
+  try {
+    const { et, seuil, avant: avantMur } = await monterSceneMur(page, cdp)
+    const r0 = await lireReancrage(page)
+    j.cas(
+      'prémisse · le clip est bien DÉSARMÉ et la loupe, elle, reste ARMÉE',
+      'fenetreArmee faux, precision.armee vrai — sinon la contre-preuve mesurerait deux changements à la fois',
+      `fenetreArmee ${r0.fenetreArmee} · loupe armée ${r0.precision.armee} · M ${r0.fenetreM}`,
+      r0.fenetreArmee === false && r0.precision.armee === true,
+    )
+    const mur = await tableMur(page, seuil, et.papier, KMUR)
+    imprimer(j, 'MUR · CLIP DÉSARMÉ', mur)
+    const tientBordE = (l) =>
+      l.colsE >= COLS_MIN && l.plageE >= PLAGE_MIN && Math.abs(l.yE - CY) <= POS_TOL && l.sigmaE <= SIGMA_MAX
+    const tientStructureE = (l) => l.colsE >= COLS_MIN && l.plageE >= PLAGE_MIN
+    sansClip.envBord = enveloppe(mur, tientBordE)
+    sansClip.envStruct = enveloppe(mur, tientStructureE)
+    const p = (await lireReancrage(page)).precision
+    sansClip.pireEtendue = p.pireEtendue
+    sansClip.source = p.source
+    sansClip.triangles = (await lireReancrage(page)).triangles
+    j.note(
+      `sans clip : bord 10^${sansClip.envBord} · structure 10^${sansClip.envStruct} · ` +
+        `pireEtendue ${p.pireEtendue.toExponential(2)} px écran · source ${p.source} · ` +
+        `triangles tenus ${sansClip.triangles}`,
+    )
+    j.cas(
+      'contre-preuve · sans le clip, le ré-ancrage seul N’ACHÈTE PAS la profondeur',
+      `structure ou bord perdus AVANT 10^${KMUR} — c’est le mur du constat n°23, et il doit être là`,
+      `bord 10^${sansClip.envBord} · structure 10^${sansClip.envStruct}`,
+      sansClip.envStruct >= KMUR && sansClip.envBord >= KMUR,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve · sans le clip, la sonde accuse l’ÉTENDUE (et pas l’ancre)',
+      'pireEtendue ≥ 1e15 px écran et source « etendue » — la grandeur dont le constat n°23 a mesuré la loi',
+      `pireEtendue ${p.pireEtendue.toExponential(2)} px · pireA ${p.pireA.toExponential(2)} px · source ${p.source}`,
+      p.source === 'etendue' && p.pireEtendue >= 1e15,
+    )
+    sansClip.paliers = await capturerPaliers(page, cdp, seuil, et.papier, avantMur, 'c23-t3-SANS', PALIERS_IMAGE)
+    for (const r of sansClip.paliers) {
+      j.note(
+        `image SANS clip 10^${r.k} : ${r.cols}/200 col · plage ${r.plage} px · encre ${r.encre.toFixed(1)} % · ` +
+          `quantum de pan ${Number.isFinite(r.quantum) ? r.quantum.toFixed(2) : '—'} px pour 1 px commandé · ${r.chemin}`,
+      )
+    }
+    j.cas(
+      'aucune erreur de page (clip désarmé)',
+      '0 pageerror',
+      erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '),
+      erreurs.length === 0,
+    )
+  } finally {
+    await fermer()
+  }
+})
+
+if (!ANCRE_SEULE)
+await jouer('T3 · LE CLIP ARMÉ — l’encre au fond du zoom, l’étendue bornée, la fenêtre qui ne bat pas', async (j) => {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: SEMIS, w: W, h: H })
+  try {
+    const { et, seuil, avant: avantMur } = await monterSceneMur(page, cdp)
+    const r0 = await lireReancrage(page)
+    j.cas(
+      'prémisse · le clip est ARMÉ, à la fenêtre du dossier',
+      `fenetreArmee vrai et M = 16 écrans (${'`?fenetreM=`'} le remplace)`,
+      `fenetreArmee ${r0.fenetreArmee} · M ${r0.fenetreM}`,
+      r0.fenetreArmee === true && r0.fenetreM === 16,
+    )
+
+    const mur = await tableMur(page, seuil, et.papier, KMUR)
+    imprimer(j, 'MUR · CLIP ARMÉ', mur)
+    casAccord(j, 'mur clippé', mur)
+    const tientBordE = (l) =>
+      l.colsE >= COLS_MIN && l.plageE >= PLAGE_MIN && Math.abs(l.yE - CY) <= POS_TOL && l.sigmaE <= SIGMA_MAX
+    const tientStructureE = (l) => l.colsE >= COLS_MIN && l.plageE >= PLAGE_MIN
+    const envBord = enveloppe(mur, tientBordE)
+    const envStruct = enveloppe(mur, tientStructureE)
+    j.note(
+      `avec clip : bord 10^${envBord} · structure 10^${envStruct}` +
+        (sansClip.envBord === null
+          ? ' (régime désarmé non joué)'
+          : ` — sans clip : bord 10^${sansClip.envBord} · structure 10^${sansClip.envStruct}`),
+    )
+    j.cas(
+      'T3 · L’ENCRE EXISTE à tout palier jusqu’à la butée du document',
+      `≥ ${COLS_MIN}/200 colonnes d’écran et plage ≥ ${PLAGE_MIN} px à chaque palier jusqu’à 10^${KMUR}`,
+      `structure tenue jusqu’à 10^${envStruct} · paliers muets : ${mur.filter((l) => l.colsE < COLS_MIN).map((l) => `10^${l.k}`).join(', ') || 'aucun'}`,
+      envStruct >= KMUR,
+    )
+    j.cas(
+      'T3 · le bord revient à sa place à tout palier jusqu’à la butée du document',
+      `|y−CY| ≤ ${POS_TOL} px et σ ≤ ${SIGMA_MAX} px à l’ÉCRAN, jusqu’à 10^${KMUR}`,
+      `bord tenu jusqu’à 10^${envBord}`,
+      envBord >= KMUR,
+    )
+    j.cas(
+      'T3 · le GAIN est attribué au clip, pas au reste du moteur',
+      'l’enveloppe de structure du régime ARMÉ dépasse STRICTEMENT celle du régime désarmé (même arbre, même scène, une seule variable)',
+      sansClip.envStruct === null
+        ? 'régime désarmé non joué — attribution impossible'
+        : `armé 10^${envStruct} contre désarmé 10^${sansClip.envStruct}`,
+      sansClip.envStruct !== null && envStruct > sansClip.envStruct,
+    )
+
+    /* ── L'ÉTENDUE PUBLIÉE SUIT-ELLE LE CLIP ? — le falsifiable du § 6 ──
+     *
+     * Si le mur bougeait sans que l'étendue bouge, la loi du constat n°23 serait
+     * fausse et toute la conception avec elle. Les deux chiffres sont donc lus
+     * dans la MÊME pose, et le rapport est publié. */
+    const p = (await lireReancrage(page)).precision
+    const rap = sansClip.pireEtendue === null || p.pireEtendue <= 0 ? NaN : sansClip.pireEtendue / p.pireEtendue
+    j.cas(
+      'T3 · la sonde MESURE l’étendue clippée, et elle chute d’au moins trois ordres',
+      'pireEtendue ≤ 1e12 px écran (une fenêtre de 16 écrans en vaut ~1e4) et rapport désarmé/armé ≥ 1e3',
+      `armé ${p.pireEtendue.toExponential(2)} px · désarmé ${sansClip.pireEtendue === null ? '—' : sansClip.pireEtendue.toExponential(2)} px · ` +
+        `rapport ${Number.isFinite(rap) ? rap.toExponential(1) : '—'} · source ${p.source}`,
+      p.pireEtendue > 0 && p.pireEtendue <= 1e12 && Number.isFinite(rap) && rap >= 1e3,
+    )
+
+    /* ── LE PAN : combien de re-tessellations, et lesquelles ── */
+    const av = await lireReancrage(page)
+    const ECRANS = 20
+    const FRAMES_PAR_ECRAN = 3
+    await page.evaluate(() => window.__encre.perf())
+    for (let i = 0; i < ECRANS; i++) {
+      await page.evaluate((w) => window.__encre.camera.panDirect(w, 0), W)
+      await frame(page, FRAMES_PAR_ECRAN)
+    }
+    const perfPan = await page.evaluate(() => window.__encre.perf())
+    const ap = await lireReancrage(page)
+    const framesPan = ECRANS * FRAMES_PAR_ECRAN
+    const msPan = Object.values(perfPan).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0) / framesPan
+    j.note(`coût du pan au fond du zoom : ${JSON.stringify(perfPan)} → ${msPan.toFixed(4)} ms/frame sur ${framesPan} frames`)
+    j.cas(
+      'T3 · le pan qui re-tessèle tient DANS le budget de frame',
+      `boucle moteur ≤ ${COUT_PLAFOND_MS} ms/frame pendant un pan de ${ECRANS} écrans au fond du zoom (budget 120 Hz = 8,33 ms)`,
+      `${msPan.toFixed(4)} ms/frame · ${(ap.retess - av.retess)} re-tessellation(s) dans la fenêtre de mesure`,
+      msPan <= COUT_PLAFOND_MS,
+    )
+    const dAncre = ap.retess - av.retess
+    const dFen = ap.retessFenetre - av.retessFenetre
+    j.note(
+      `pan de ${ECRANS} écrans au fond du zoom : ${dAncre} re-tess d’ANCRE (${(dAncre / ECRANS).toFixed(2)}/écran), ` +
+        `${dFen} re-tess de FENÊTRE · loupes actives ${ap.actifs} · triangles ${ap.triangles}`,
+    )
+    j.cas(
+      'T3 · la FENÊTRE ne déclenche JAMAIS de re-tessellation — c’est l’ancre qui bouge la première',
+      'retessFenetre = 0 sur un pan de 20 écrans (la garde de couverture existe pour DÉNONCER le raisonnement, pas pour travailler)',
+      `retessFenetre +${dFen} · retessAncre +${dAncre} sur ${ECRANS} écrans`,
+      dFen === 0,
+    )
+    j.cas(
+      'T3 · le pan ne re-tessèle pas PAR FRAME',
+      'moins d’une re-tessellation par écran de pan et par loupe — le budget que le LOD paie déjà',
+      `${(dAncre / ECRANS).toFixed(2)} re-tess par écran, ${ap.actifs} loupe(s) active(s)`,
+      dAncre <= ECRANS * Math.max(1, ap.actifs),
+    )
+    /**
+     * ⚠️ LE RETOUR EST LA MOITIÉ QUI COMPTE. Un clip qui « tient » parce qu'il a
+     * cessé de suivre la caméra tiendrait aussi bien avec une géométrie figée :
+     * c'est en REVENANT au point de départ, après 20 écrans d'aller, qu'on
+     * demande à la fenêtre d'avoir bougé ET d'avoir raison. Sans ce retour, le
+     * cas du pan ne prouve que l'absence de battement, jamais la justesse.
+     */
+    for (let i = 0; i < ECRANS; i++) {
+      await page.evaluate((w) => window.__encre.camera.panDirect(-w, 0), W)
+      await frame(page, 3)
+    }
+    await frame(page, 6)
+    const retour = await mesurerEcran(page, seuil, et.papier)
+    j.cas(
+      'T3 · l’encre est toujours là APRÈS un aller-retour de 20 écrans',
+      `≥ ${COLS_MIN}/200 colonnes, plage ≥ ${PLAGE_MIN} px et bord à ${CY} ± ${POS_TOL} px, au fond du zoom`,
+      `${retour.cols}/200 col · plage ${retour.plage} px · y−CY ${Number.isFinite(retour.y) ? (retour.y - CY).toFixed(3) : '—'} px`,
+      retour.cols >= COLS_MIN && retour.plage >= PLAGE_MIN && Math.abs(retour.y - CY) <= POS_TOL,
+    )
+
+    /**
+     * ⚠️ ═══ CE QUI N'EST **PAS** ICI, ET POURQUOI — la garde de `videZoom` ═══
+     *
+     * Un cas de DÉZOOM a été écrit ici, puis RETIRÉ après mesure. Il mesurait la
+     * pente de `vides` à pose figée après chaque dézoom, et il était **vert par
+     * construction** : caméra immobile ⇒ rien n'est remis en file ⇒ pente nulle
+     * quel que soit l'état du code. La garde adverse l'a saboté (datation
+     * retirée, compteur gardé) et il est resté vert — il ne dénonçait rien.
+     *
+     * Le re-viser ne l'aurait pas sauvé : dans l'état qui atteint vraiment le
+     * chemin (un trait en V, `triangles 0 · vides 8`), les arbres AVEC et SANS
+     * la datation rendent des chiffres **identiques**. Il n'y a pas de défaut à
+     * discriminer, donc pas de cas capable de le faire.
+     *
+     * D'où l'absence, ASSUMÉE ET NOMMÉE plutôt que comblée par un cas qui
+     * passerait toujours : la ligne de `mountStroke` est un invariant explicite
+     * sans couverture de banc. Sonde, protocole et résultat négatif :
+     * `scratchpad/sonde-vides-garde.mjs` (elle porte le socle obligatoire et la
+     * prémisse `triangles === 0`, les deux parties réutilisables).
+     *
+     * Ce qui SUIT est en revanche une vraie garde, et de portée modeste : le
+     * compteur existe et est un nombre. S'il disparaît, ce cas rougit.
+     */
+    const sondeVides = await lireReancrage(page)
+    j.cas(
+      'sonde · le compteur `vides` du clip est publié',
+      'typeof reancrage().vides === "number" — le témoin par lequel le comportement des géométries vides se mesure',
+      `vides ${typeof sondeVides.vides === 'number' ? sondeVides.vides : `ABSENT (${typeof sondeVides.vides})`}`,
+      typeof sondeVides.vides === 'number',
+    )
+
+    const avecPaliers = await capturerPaliers(page, cdp, seuil, et.papier, avantMur, 'c23-t3-AVEC', PALIERS_IMAGE)
+    for (const r of avecPaliers) {
+      j.note(
+        `image AVEC clip 10^${r.k} : ${r.cols}/200 col · plage ${r.plage} px · encre ${r.encre.toFixed(1)} % · ` +
+          `quantum de pan ${Number.isFinite(r.quantum) ? r.quantum.toFixed(2) : '—'} px pour 1 px commandé · ${r.chemin}`,
+      )
+    }
+    /**
+     * ⚠️ LE QUANTUM DE PAN EST LA SEULE GRANDEUR DE CETTE SECTION QUE REDA SENT
+     * DANS SA MAIN (sonde B de `docs/zoom-profond.md`) : « 1 px commandé, combien
+     * de px bougés ». Une encre PRÉSENTE mais qui saute par bonds de dix pixels
+     * quand on pousse d'un, ce n'est pas un zoom profond utilisable. C'est aussi
+     * le seul chiffre qui rende compte du résidu du bord à 10^14 : s'il est là,
+     * il est là AUSSI dans le quantum, et le défaut a un nom au lieu d'un palier.
+     */
+    const bon = (r) => Number.isFinite(r.quantum) && Math.abs(r.quantum - 1) <= QUANTUM_TOL
+    const lignesQ =
+      avecPaliers.map((r) => `10^${r.k} → ${Number.isFinite(r.quantum) ? r.quantum.toFixed(2) : '—'} px`).join(' · ') +
+      (sansClip.paliers === null
+        ? ''
+        : ` ‖ sans clip : ${sansClip.paliers.map((r) => `10^${r.k} → ${Number.isFinite(r.quantum) ? r.quantum.toFixed(2) : '—'}`).join(' · ')}`)
+    j.cas(
+      'T3 · la MAIN reprend le pan là où il n’y avait plus d’encre du tout',
+      `1 px commandé déplace le bord de 1 px à ${QUANTUM_TOL} px près jusqu’à 10^${QUANTUM_TENU} — et SANS le clip, aucun quantum n’est même mesurable à ces paliers (il n’y a plus d’encre à déplacer)`,
+      lignesQ,
+      avecPaliers.filter((r) => r.k <= QUANTUM_TENU).every(bon) &&
+        (sansClip.paliers === null || sansClip.paliers.every((r) => !Number.isFinite(r.quantum))),
+    )
+    /**
+     * ⚠️ RÉSERVE NOMMÉE, ÉCRITE COMME UN CAS ET NON COMME UNE NOTE — et le sens
+     * de l'assertion est INVERSÉ EXPRÈS : elle affirme ce qui est VRAI
+     * AUJOURD'HUI, c'est-à-dire que le quantum décroche au-delà de 10^13. Le
+     * jour où quelqu'un le répare, ce cas TOMBE et le dit, au lieu qu'un progrès
+     * passe inaperçu. C'est l'idiome que ce banc emploie déjà pour la divergence
+     * des instruments (« À RELIRE APRÈS T3 »).
+     *
+     * ⚠️ ET CE N'EST PAS L'ÉTENDUE : la sonde mesure 9,6e3 px d'étendue clippée
+     * au même moment, dont le quantum f32 vaut 5,7e-4 px — quatre ordres trop
+     * petit pour expliquer 5,8 px. Le résidu est donc EN AMONT du clip, dans la
+     * chaîne qui produit les points (S1/S2 du plan, `docs/zoom-profond.md`
+     * §1.3), et il appartient à la phase 2. Le dire ici évite qu'on le
+     * re-cherche dans T3.
+     */
+    const decroche = avecPaliers.filter((r) => r.k > QUANTUM_TENU && !bon(r))
+    j.cas(
+      `RÉSERVE · au-delà de 10^${QUANTUM_TENU}, l’encre est LÀ mais la main ne la déplace plus au pixel (À RELIRE APRÈS LA PHASE 2 : si ce cas TOMBE, c’est réparé)`,
+      `le quantum de pan sort de 1 ± ${QUANTUM_TOL} px à au moins un palier au-delà de 10^${QUANTUM_TENU}, PENDANT que l’encre reste présente à 200/200 colonnes`,
+      `décrochages : ${decroche.map((r) => `10^${r.k} → ${r.quantum.toFixed(2)} px`).join(' · ') || 'aucun'} · ` +
+        `encre à ces paliers : ${avecPaliers.filter((r) => r.k > QUANTUM_TENU).map((r) => `10^${r.k} ${r.cols}/200`).join(' · ')}`,
+      decroche.length > 0 && avecPaliers.filter((r) => r.k > QUANTUM_TENU).every((r) => r.cols >= COLS_MIN),
+    )
+    j.cas(
+      'aucune erreur de page (clip armé)',
+      '0 pageerror',
+      erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '),
+      erreurs.length === 0,
+    )
+  } finally {
+    await fermer()
+  }
+})
+
+/**
+ * LES VALEURS DE `M` MISES EN CONCURRENCE — le balayage qui SOURCE le 16 du
+ * code (leçon n°99 : un chiffre se défend par sa mesure, pas par sa prose).
+ *
+ * Les deux colonnes qui décident sont les DEUX COÛTS que `M` arbitre :
+ *  - la GÉOMÉTRIE retenue (triangles tenus par les loupes) — croît avec `M` ;
+ *  - la FRÉQUENCE des re-tessellations de fenêtre — décroît avec `M`.
+ * La troisième colonne est la seule qui ne se négocie pas : l'encre est-elle
+ * là. Un `M` trop petit clipperait DANS l'écran.
+ */
+
+/**
+ * LES CAPTURES DES PALIERS PROFONDS, et le QUANTUM DE PAN qui va avec.
+ *
+ * Deux artefacts que la table ne remplace pas : une image (ce que Reda VOIT) et
+ * le quantum de pan (ce que sa MAIN sent — la sonde B de `docs/zoom-profond.md`,
+ * la seule grandeur qui dise si la caméra répond encore à ces zooms).
+ *
+ * La plongée est refaite depuis la pose de mesure, avec le MÊME recentrage que
+ * `tableMur` : sans lui, la vue glisse hors de l'encre et l'image ne montrerait
+ * qu'un défaut de cadrage.
+ */
+async function capturerPaliers(page, cdp, seuil, papier, avant, prefixe, ks) {
+  await page.evaluate((p) => {
+    const c = window.__encre.camera
+    c.x = c.tx = p.x
+    c.y = c.ty = p.y
+    c.zoom = c.tzoom = p.zoom
+    c.dirty = true
+  }, avant)
+  await frame(page, 8)
+  await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+  await frame(page, 6)
+  let m = await mesurerEcran(page, seuil, papier)
+  if (Number.isFinite(m.y)) await panY(page, m.y - CY)
+  const releves = []
+  const kmax = Math.max(...ks)
+  for (let k = 1; k <= kmax; k++) {
+    await plonger(page)
+    const b = await mesurerEcran(page, seuil, papier)
+    if (Number.isFinite(b.y)) await panY(page, b.y - CY)
+    if (!ks.includes(k)) continue
+    const vue = await mesurerEcran(page, seuil, papier)
+    // QUANTUM DE PAN : 1 px commandé, combien de px réalisés. Mesuré sur le
+    // BORD, puis rendu — la pose repart d'où elle était.
+    const avantQ = await mesurerEcran(page, seuil, papier)
+    await panY(page, 1)
+    const apresQ = await mesurerEcran(page, seuil, papier)
+    await panY(page, -1)
+    const q =
+      Number.isFinite(avantQ.y) && Number.isFinite(apresQ.y) ? Math.abs(apresQ.y - avantQ.y) : NaN
+    const chemin = await capture(page, `${prefixe}-10p${k}`)
+    releves.push({ k, cols: vue.cols, plage: vue.plage, encre: vue.encre, y: vue.y, quantum: q, chemin })
+  }
+  return releves
+}
+
+const M_CANDIDATS = [4, 8, 16, 32]
+const M_RETENU = 16
+
+if (!ANCRE_SEULE)
+await jouer('T3 · `M` SOURCÉE — le balayage des quatre fenêtres candidates', async (j) => {
+  const table = []
+  for (const M of M_CANDIDATS) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: `${SEMIS}&fenetreM=${M}`, w: W, h: H })
+    try {
+      const { et, seuil } = await monterSceneMur(page, cdp)
+      // Plongée jusqu'au palier où le clip travaille vraiment, en recentrant le
+      // bord à chaque cran comme le fait `tableMur` : sans recentrage on
+      // mesurerait la géométrie d'une vue qui a glissé hors de l'encre.
+      let m0 = await mesurerEcran(page, seuil, et.papier)
+      if (Number.isFinite(m0.y)) await panY(page, m0.y - CY)
+      for (let k = 1; k <= 13; k++) {
+        await plonger(page)
+        const b = await mesurerEcran(page, seuil, et.papier)
+        if (Number.isFinite(b.y)) await panY(page, b.y - CY)
+      }
+      const r1 = await lireReancrage(page)
+      const vue = await mesurerEcran(page, seuil, et.papier)
+      const ECRANS = 20
+      for (let i = 0; i < ECRANS; i++) {
+        await page.evaluate((w) => window.__encre.camera.panDirect(w, 0), W)
+        await frame(page, 3)
+      }
+      const r2 = await lireReancrage(page)
+      table.push({
+        M,
+        triangles: r1.triangles,
+        sommets: r1.sommets,
+        actifs: r1.actifs,
+        cols: vue.cols,
+        plage: vue.plage,
+        etendue: r1.precision.pireEtendue,
+        retessAncre: r2.retess - r1.retess,
+        retessFenetre: r2.retessFenetre - r1.retessFenetre,
+        erreurs: erreurs.length,
+      })
+    } finally {
+      await fermer()
+    }
+  }
+  for (const l of table) {
+    j.note(
+      `M=${String(l.M).padStart(2)} · ${String(l.triangles).padStart(5)} triangles · ${String(l.sommets).padStart(5)} sommets · ` +
+        `étendue ${l.etendue.toExponential(2)} px · encre ${l.cols}/200 col, plage ${l.plage} px · ` +
+        `pan 20 écrans : ${l.retessAncre} re-tess ancre, ${l.retessFenetre} fenêtre · ${l.actifs} loupe(s)`,
+    )
+  }
+  const toutesTiennent = table.every((l) => l.cols >= COLS_MIN && l.plage >= PLAGE_MIN)
+  j.cas(
+    '`M` · toutes les fenêtres candidates tiennent l’encre à 10^13',
+    `≥ ${COLS_MIN}/200 colonnes et plage ≥ ${PLAGE_MIN} px pour M ∈ {${M_CANDIDATS.join(', ')}} — si une seule ne tient pas, elle clippe DANS l’écran`,
+    table.map((l) => `M=${l.M} ${l.cols}/200`).join(' · '),
+    toutesTiennent,
+  )
+  const t16 = table.find((l) => l.M === M_RETENU)
+  const t4 = table.find((l) => l.M === 4)
+  const t32 = table.find((l) => l.M === 32)
+  /**
+   * ⚠️ CE CAS A ÉTÉ RÉÉCRIT PAR SA PROPRE MESURE, et c'est ce qui lui donne sa
+   * valeur. Il affirmait « aucune candidate ne fait travailler la garde » ; le
+   * balayage a répondu **M=4 → 3 déclenchements**, M≥8 → zéro. La borne n'est
+   * donc pas une opinion : elle est MESURÉE, et elle a une explication qui
+   * tombe juste — la caméra est à `g/2 < 1 écran` de l'ancre, la vue en occupe
+   * un demi de plus, et le cœur sûr retire 1 écran de chaque côté ; il faut
+   * donc `M/2 > 1 + 0,5 + 1`, soit **M > 5**. Le premier dyadique au-dessus est
+   * 8, et 16 est le suivant : un facteur DEUX de marge sur un plancher mesuré.
+   *
+   * Le cas assert les DEUX moitiés, et la première est la plus importante : la
+   * garde de couverture n'est pas du code mort. Elle parle quand la fenêtre est
+   * trop petite — sans quoi son zéro à M=16 ne prouverait rien (leçon n°95 :
+   * une garde qui ne peut pas crier ne garde rien).
+   */
+  const plancher = table.filter((l) => l.retessFenetre > 0).map((l) => l.M)
+  j.cas(
+    '`M` · le balayage TROUVE le plancher de la fenêtre, et le 16 du code en garde un facteur 2',
+    'la garde de couverture DOIT crier sous le plancher théorique (M > 5) et se taire à partir de M = 8 — les deux moitiés, sinon le zéro de M=16 ne prouve rien',
+    `déclenchements : ${table.map((l) => `M=${l.M} → ${l.retessFenetre}`).join(' · ')} · plancher mesuré ${plancher.length ? 'M ≤ ' + Math.max(...plancher) : 'aucun'}`,
+    table.find((l) => l.M === 4)?.retessFenetre > 0 &&
+      table.filter((l) => l.M >= 8).every((l) => l.retessFenetre === 0),
+  )
+  j.cas(
+    '`M` · le 16 du code est le plus GRAND dont la géométrie reste négligeable',
+    `M=${M_RETENU} tient ≤ 2× la géométrie de M=4 et ≤ celle de M=32 — la marge de sécurité est achetée pour rien, ce qui est le point`,
+    t16 === undefined || t4 === undefined || t32 === undefined
+      ? 'balayage incomplet'
+      : `M=4 ${t4.triangles} tri · M=16 ${t16.triangles} tri · M=32 ${t32.triangles} tri`,
+    t16 !== undefined &&
+      t4 !== undefined &&
+      t32 !== undefined &&
+      t16.triangles <= Math.max(2 * t4.triangles, t4.triangles + 8) &&
+      t16.triangles <= t32.triangles,
+  )
+  j.cas(
+    '`M` · l’étendue reste sous le mur du constat n°23 pour toutes les candidates',
+    'pireEtendue ≤ 1e12 px écran partout — la marge de sept ordres qui rend M libre côté PRÉCISION',
+    table.map((l) => `M=${l.M} ${l.etendue.toExponential(1)}`).join(' · '),
+    table.every((l) => l.etendue > 0 && l.etendue <= 1e12),
+  )
+  j.cas(
+    'aucune erreur de page pendant le balayage de M',
+    '0 pageerror sur les quatre ouvertures',
+    table.map((l) => `M=${l.M} ${l.erreurs}`).join(' · '),
+    table.every((l) => l.erreurs === 0),
+  )
 })
