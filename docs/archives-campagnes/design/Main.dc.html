@@ -1,0 +1,187 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    /* ÉTAT ACTUEL — valeurs relevées au source (index.html, branche vague10-theme).
+       Jetons copiés à l'identique de :root (mode sombre, défaut). */
+    body { margin: 0; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    a { color: #0a84ff; } a:hover { color: #0a6fd8; }
+    .root {
+      --charbon: rgba(28,28,31,0.94); --panneau: rgba(28,28,31,0.8); --charbon-plein: #1c1c1f;
+      --surface: rgba(255,255,255,0.1); --surface-haute: rgba(255,255,255,0.18);
+      --surface-survol: rgba(255,255,255,0.06); --texte: #ffffff; --texte-doux: rgba(255,255,255,0.6);
+      --icone: rgba(255,255,255,0.78); --accent: #0a84ff; --accent-appui: #0a6fd8; --sur-accent: #fff;
+      --bord: rgba(255,255,255,0.06); --separateur: rgba(0,0,0,0.15);
+      --piste: rgba(255,255,255,0.1); --curseur: #c8c8c8; --case-pleine: rgba(255,255,255,0.92);
+      --cerne-vif: rgba(255,255,255,0.85); --voile-14: rgba(255,255,255,0.12); --voile-25: rgba(255,255,255,0.22);
+      --ombre-35: rgba(0,0,0,0.35); --ombre-40: rgba(0,0,0,0.4); --ombre-50: rgba(0,0,0,0.5);
+      --papier: #f7f5f0; --rayon: 14px; --rayon-petit: 8px;
+      position: relative; width: 1280px; height: 800px; overflow: hidden;
+      background: var(--papier); color: var(--texte);
+    }
+    svg { display: block; }
+    button { font: inherit; border: none; background: none; color: inherit; cursor: pointer; padding: 0; }
+
+    /* ---- barre haute : 44px, charbon, padding 0 12px ---- */
+    .topbar { position: absolute; top: 0; left: 0; right: 0; height: 44px; padding: 0 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--charbon); z-index: 20; }
+    .zone { display: flex; align-items: center; }
+    .zone.gauche { gap: 14px; }
+    .zone.droite { gap: 28px; }
+    .tb { width: 40px; height: 34px; border-radius: var(--rayon-petit); color: var(--icone);
+      display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+    .tb:hover { background: var(--surface-survol); }
+    .tb.actif { color: var(--accent); }
+    .tb.ouvert { width: 34px; border-radius: 999px; background: var(--accent); color: var(--sur-accent); }
+    .tb:disabled, .tb.off { opacity: 0.32; }
+    .btn-galerie { width: auto; padding: 0 6px; margin-right: 6px; font-size: 13px; font-weight: 600; color: var(--texte); }
+    .voile-ui { position: absolute; left: 50%; transform: translateX(-50%); }
+    .pastille-couleur { width: 34px; height: 34px; border-radius: 999px; background: #1c1c1e;
+      box-shadow: inset 0 0 0 2px var(--cerne-vif); display: inline-block; }
+
+    /* ---- sidebar : 40px, centrée verticalement à gauche ---- */
+    .sidebar { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); width: 40px;
+      display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0;
+      background: var(--charbon); border: 1px solid var(--bord); border-radius: var(--rayon); z-index: 20; }
+    .etiquette { font-size: 9px; color: var(--texte-doux); letter-spacing: 0.04em; }
+    .rng { width: 30px; height: 120px; border-radius: var(--rayon-petit); background: var(--piste); position: relative; }
+    .rng i { position: absolute; left: 0; width: 30px; height: 12px; border-radius: 6px;
+      background: var(--curseur); box-shadow: 0 1px 3px var(--ombre-40); }
+    .sb { width: 34px; height: 34px; border-radius: 9px; color: var(--icone);
+      display: inline-flex; align-items: center; justify-content: center; }
+    .sb:hover { background: var(--surface-survol); }
+    .undo-redo { width: 24px; display: flex; flex-direction: column; gap: 2px;
+      border-top: 1px solid var(--separateur); padding-top: 8px; align-items: center; }
+
+    /* ---- popover Calques : 380px, right 12, top 56 ---- */
+    .calques { position: absolute; right: 12px; top: 56px; width: 380px; padding: 10px;
+      background: var(--panneau); border: 1px solid var(--bord); border-radius: var(--rayon);
+      box-shadow: 0 18px 50px var(--ombre-50), 0 2px 8px var(--ombre-35); z-index: 25; }
+    .calques::before { content: ""; position: absolute; top: -7px; left: 300px; width: 16px; height: 8px;
+      background: var(--panneau); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    .entete { display: flex; align-items: center; justify-content: space-between;
+      font-size: 22px; font-weight: 640; letter-spacing: -0.02em; margin-bottom: 10px; }
+    .entete .btns { display: flex; gap: 6px; }
+    .entete .btns button { width: 26px; height: 26px; border-radius: 6px; background: var(--surface);
+      color: var(--icone); font-size: 15px; }
+    .rangee { display: flex; align-items: center; gap: 8px; padding: 7px 6px;
+      border-radius: var(--rayon-petit); border: 1px solid transparent; position: relative; }
+    .rangee + .rangee { box-shadow: inset 0 1px 0 var(--separateur); }
+    .rangee:hover:not(.actif) { background: var(--surface-survol); }
+    .rangee.actif { background: var(--accent-appui); }
+    .rangee.actif .nom { color: var(--sur-accent); }
+    .rangee.fond { border-top: 1px solid var(--separateur); margin-top: 4px; padding-top: 8px;
+      border-radius: 0 0 10px 10px; box-shadow: none; }
+    .vignette { width: 44px; height: 30px; border-radius: 4px; overflow: hidden; flex: none;
+      background: repeating-conic-gradient(var(--voile-14) 0 25%, transparent 0 50%) 0 0 / 12px 12px, var(--papier); }
+    .vignette svg { width: 100%; height: 100%; }
+    .nom { flex: 1; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .blend { width: 22px; height: 24px; font-size: 13px; font-weight: 400; color: var(--icone);
+      display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .case { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--voile-25);
+      background: none; position: relative; flex: none; }
+    .case.on { border-color: transparent; background: var(--case-pleine); }
+    .case.on::after { content: ""; position: absolute; left: 6px; top: 3px; width: 5px; height: 10px;
+      border: solid var(--charbon-plein); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .rangee.actif .case.on { background: var(--sur-accent); }
+    .rangee.actif .case.on::after { border-color: var(--accent-appui); }
+    .pied { display: flex; align-items: center; gap: 8px; padding: 8px 6px 2px; color: var(--texte-doux); font-size: 11px; }
+    .pied .barre { flex: 1; height: 4px; border-radius: 2px; background: var(--piste); position: relative; }
+    .pied .barre i { position: absolute; top: -4px; left: 62%; width: 12px; height: 12px; border-radius: 3px;
+      background: var(--accent); border: 1px solid #fff; }
+
+    /* ---- encre posée sur le papier ---- */
+    .encre { position: absolute; inset: 0; }
+  </style>
+</helmet>
+<div class="root">
+  <svg class="encre" viewBox="0 0 1280 800" fill="none">
+    <path d="M 300 430 C 380 300 560 290 640 400 C 710 495 640 600 520 590 C 420 582 380 500 430 450"
+          stroke="#1c1c1e" stroke-width="7" stroke-linecap="round"/>
+    <path d="M 720 320 C 800 280 900 300 950 380 C 1000 460 960 560 860 570"
+          stroke="#2662d9" stroke-width="12" stroke-linecap="round" opacity="0.9"/>
+    <path d="M 480 660 L 900 640" stroke="#e04a3f" stroke-width="22" stroke-linecap="butt" opacity="0.45"/>
+  </svg>
+
+  <div class="topbar">
+    <div class="zone gauche">
+      <button class="tb btn-galerie">Galerie</button>
+      <button class="tb" title="Repères"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 3.2h8v13.6l-4-3.2-4 3.2z"/></svg></button>
+      <button class="tb" title="Guides"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3v2M10 7v2M10 11v2M10 15v2" stroke-dasharray="2 2"/><path d="M5 8l2 2-2 2M15 8l-2 2 2 2" fill="currentColor" stroke="none"/></svg></button>
+      <button class="tb" title="Texte"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 5h10M10 5v10M8 15h4"/></svg></button>
+      <button class="tb" title="Actions"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 6.5l-5.4 5.4a2.2 2.2 0 1 0 3.1 3.1l5.6-5.6a3.6 3.6 0 0 0-5.1-5.1L6.1 9.9"/></svg></button>
+      <button class="tb" title="Ajustements"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16L13 7M12 4.5l1 1M16 8.5l-1-1M14.5 3.5l.4 1.3 1.3.4-1.3.4-.4 1.3-.4-1.3-1.3-.4 1.3-.4z" /></svg></button>
+      <button class="tb" title="Sélection"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 4c3.9 0 6.5 1.6 6.5 3.9S13.9 12 10 12s-6.5-1.7-6.5-4S6.1 4 10 4z" stroke-dasharray="2.6 2.1"/><path d="M9 12.5c-.6 1.4-.4 2.7.5 3.7"/></svg></button>
+      <button class="tb" title="Transform"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3.5l9 7-4 .8 2.3 4.4-2.2 1.1-2.3-4.4-2.8 2.6z"/></svg></button>
+      <button class="tb" title="Ciseaux"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="5.5" cy="14.5" r="2"/><circle cx="14.5" cy="14.5" r="2"/><path d="M7 13L15 4M13 13L5 4"/></svg></button>
+      <button class="tb" title="Cutter"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 13L12 5l3.5 3.5-8 8H4z"/><path d="M11 6.5l2.5 2.5"/></svg></button>
+    </div>
+    <button class="tb voile-ui" title="Masquer l'interface"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
+    <div class="zone droite">
+      <button class="tb actif" title="Brosse"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13 3.5l3.5 3.5-7 7c-1 1-2.6 1.2-3.5.3-.9-.9-.7-2.5.3-3.5z"/><path d="M6 13.7c-1.6.3-2.3 1.6-2.5 3 1.5.1 2.9-.4 3.6-1.7" fill="currentColor" stroke="none"/></svg></button>
+      <button class="tb off" title="Doigt"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 11V5.5a1.4 1.4 0 0 1 2.8 0V10l3.4.9c.9.2 1.5 1 1.4 1.9l-.3 2.4a2.6 2.6 0 0 1-2.6 2.3H10c-.9 0-1.8-.4-2.3-1.2L5.2 13c-.5-.7-.2-1.7.6-2z"/></svg></button>
+      <button class="tb" title="Gomme"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11.5 4.5l4 4-6.5 6.5H6.2L4 12.2z"/><path d="M4 17h12"/></svg></button>
+      <button class="tb ouvert" title="Calques"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="4" y="7.5" width="10" height="8" rx="1.5"/><path d="M7 5h9v8"/></svg></button>
+      <button class="tb" title="Couleur"><span class="pastille-couleur"></span></button>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <span class="etiquette">T</span>
+    <div class="rng"><i style="top: 34px;"></i></div>
+    <button class="sb" title="Modify"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 4v12M14 4v12"/><rect x="4" y="7" width="4" height="3" rx="1.5" fill="currentColor" stroke="none"/><rect x="12" y="11" width="4" height="3" rx="1.5" fill="currentColor" stroke="none"/></svg></button>
+    <div class="rng"><i style="top: 20px;"></i></div>
+    <span class="etiquette">O</span>
+    <button class="sb" title="Verrou d'épaisseur"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="9" width="10" height="7" rx="1.5"/><path d="M7 9V7a3 3 0 0 1 6 0v2"/><path d="M10 11.5v2" stroke-width="2.4"/></svg></button>
+    <button class="sb" title="Accroche"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 4v6a4 4 0 0 0 8 0V4"/><path d="M6 4v3M14 4v3" stroke-width="1.5"/></svg></button>
+    <div class="undo-redo">
+      <button class="sb" style="width:24px;height:24px" title="Annuler"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L4.5 8.5 8 12"/><path d="M4.5 8.5H12a3.5 3.5 0 0 1 0 7h-1"/></svg></button>
+      <button class="sb" style="width:24px;height:24px;opacity:.32" title="Rétablir"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l3.5 3.5L12 12"/><path d="M15.5 8.5H8a3.5 3.5 0 0 0 0 7h1"/></svg></button>
+    </div>
+  </div>
+
+  <div class="calques">
+    <div class="entete">Calques
+      <div class="btns"><button title="Nouveau calque">＋</button></div>
+    </div>
+    <div class="rangee">
+      <span class="blend">▸</span>
+      <div class="vignette"></div>
+      <span class="nom">Croquis</span>
+      <span class="blend">N</span>
+      <span class="case on"></span>
+    </div>
+    <div class="rangee actif">
+      <div class="vignette"><svg viewBox="0 0 44 30"><path d="M6 22 C14 8 30 8 38 20" stroke="#1c1c1e" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></div>
+      <span class="nom">Encrage</span>
+      <span class="blend" style="color: rgba(255,255,255,0.75)">N</span>
+      <span class="case on"></span>
+    </div>
+    <div class="rangee">
+      <div class="vignette"><svg viewBox="0 0 44 30"><path d="M8 15 L36 13" stroke="#e04a3f" stroke-width="7" fill="none" opacity="0.5"/></svg></div>
+      <span class="nom">Couleurs</span>
+      <span class="blend">M</span>
+      <span class="case"></span>
+    </div>
+    <div class="rangee fond">
+      <div class="vignette" style="background: #f7f5f0"></div>
+      <span class="nom" style="color: var(--texte-doux)">Couleur du fond</span>
+      <span class="case on"></span>
+    </div>
+    <div class="pied">Opacité 62 %<div class="barre"><i></i></div></div>
+  </div>
+</div>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

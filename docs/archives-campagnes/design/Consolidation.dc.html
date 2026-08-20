@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    body { margin: 0; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    a { color: #0a84ff; } a:hover { color: #0a6fd8; }
+    .root { width: 560px; height: 640px; background: #101012; color: #fff; padding: 24px; box-sizing: border-box;
+      display: flex; flex-direction: column; gap: 16px; }
+    h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+    .motiv { margin: 0; color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.5; }
+    .trade { margin: 0; color: rgba(255,214,10,0.8); font-size: 11px; }
+    .regles { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: rgba(255,255,255,0.75);
+      background: rgba(255,255,255,0.05); border-radius: 8px; padding: 10px 12px; }
+    .regles b { color: #fff; }
+    .spec { flex: 1; border-radius: 12px; background: #f7f5f0; position: relative; overflow: hidden; }
+    /* — le MÊME chrome qu'aujourd'hui, valeurs rationalisées — */
+    .bar { position: absolute; top: 0; left: 0; right: 0; height: 44px; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(28,28,31,0.88); }
+    .g { display: flex; gap: 14px; } .d { display: flex; gap: 14px; }
+    .tb { width: 40px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center;
+      justify-content: center; color: rgba(255,255,255,0.78); background: none; border: none; font: inherit; }
+    .tb.actif { color: #0a84ff; }
+    .tb.ouvert { background: #0a84ff; color: #fff; border-radius: 999px; } /* même largeur : 40px — rien ne bouge */
+    .pan { position: absolute; right: 12px; top: 56px; width: 280px; padding: 12px;
+      background: rgba(28,28,31,0.88); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.5); }
+    .pan h2 { margin: 0 0 10px; font-size: 22px; font-weight: 640; letter-spacing: -0.02em; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; }
+    .b38 { height: 38px; flex: 1; border-radius: 8px; background: #0a6fd8; color: #fff; border: none; font: 600 14px/1 inherit; }
+    .b28 { height: 28px; flex: 1; border-radius: 8px; background: rgba(255,255,255,0.1); color: #fff; border: none; font: 12px/1 inherit; }
+    .b22 { height: 22px; padding: 0 8px; border-radius: 8px; background: rgba(255,255,255,0.1); color: #fff; border: none; font: 11px/1 inherit; }
+    .note { font-size: 10px; color: rgba(255,255,255,0.45); margin-top: 8px; }
+  </style>
+</helmet>
+<div class="root">
+  <h1>Option A — Consolidation</h1>
+  <p class="motiv">Le même visage, la dette payée : rien à réapprendre pour toi, mais chaque valeur
+  devient UNE règle au lieu d'une exception. C'est la passe qui ferme les 24 écarts relevés au source.</p>
+  <div class="regles">
+    <span><b>3 voiles</b> au lieu de 9 alias · <b>2 rayons</b> (8 px boutons, 14 px panneaux) au lieu de 12 valeurs</span>
+    <span><b>4 hauteurs de bouton</b> (38 / 34 / 28 / 22) au lieu de 9 · <b>1 matériau</b> de panneau (0,88) au lieu de 3</span>
+    <span><b>Un bouton ouvert ne change plus de largeur</b> (la barre ne bouge plus) · un seul accent-color de curseur</span>
+    <span><b>1 pas de barre</b> (14 px partout) · largeurs de panneau sur grille (280 / 380)</span>
+  </div>
+  <p class="trade">Le prix : aucun gain visible — c'est un ménage, pas une direction. À faire même si tu choisis B ou C.</p>
+  <div class="spec">
+    <div class="bar">
+      <div class="g"><button class="tb" style="width:auto;padding:0 6px;font-weight:600;color:#fff">Galerie</button><button class="tb">◫</button><button class="tb">T</button><button class="tb">✂</button></div>
+      <div class="d"><button class="tb actif">✒︎</button><button class="tb ouvert">▤</button><button class="tb"><span style="width:26px;height:26px;border-radius:999px;background:#1c1c1e;box-shadow:inset 0 0 0 2px rgba(255,255,255,0.85);display:inline-block"></span></button></div>
+    </div>
+    <div class="pan">
+      <h2>Calques</h2>
+      <div class="row"><button class="b38">Action principale</button></div>
+      <div class="row"><button class="b28">Segment</button><button class="b28" style="background:#0a6fd8">Actif</button><button class="b28">Segment</button></div>
+      <div class="row"><button class="b22">chip</button><button class="b22">chip</button></div>
+      <div class="note">38 / 28 / 22 — trois des quatre hauteurs, un seul rayon de bouton.</div>
+    </div>
+  </div>
+</div>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -446,11 +446,14 @@ gardé en bloquant. Reda a demandé la pause-audit. Coller ceci après /clear :
 
 > AUDIT DE LA CAMPAGNE ZOOM∞ — GO audit (décision Reda). Lis d'abord :
 > (1) la mémoire `encre-campagne-zoom-infini` (index auto-chargé),
-> (2) l'état qui fait foi et les rapports de la campagne dans l'ANCIEN
-> scratchpad : `/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-
-> Air-de-Reda-endless-paper/34b7f399-a45e-4df5-8c3a-def93526854a/scratchpad/`
-> → ETAT-PAUSE-AUDIT.md, rapport-t3clip.md, verdict-garde-t3clip.md,
-> JETON-MESURE.md (protocole de mesure), rapport-t2b2-table.md.
+> (2) l'état qui fait foi et TOUS les rapports/verdicts des deux campagnes,
+> archivés dans le dépôt : `docs/archives-campagnes/` (le scratchpad /tmp est
+> mort au redémarrage du Mac — décision Reda 2026-08-20) → ETAT-PAUSE-AUDIT.md,
+> rapport-t3clip.md, verdict-garde-t3clip.md, JETON-MESURE.md (protocole de
+> mesure À RECRÉER au nouveau scratchpad), rapport-t2b2-table.md ; le jalon
+> T2b-2 y est aussi (t2b2.patch + t2b2.patch.SHAS.txt), de même que les
+> sources des artifacts (atterrissage-zoom.html, gen-pupitre.mjs, design/).
+> Les worktrees /tmp ont été retirés proprement (campagne close, zéro stale).
 > (3) docs/lecons-erreurs.md. Puis lance le WORKFLOW ULTRACODE d'audit sur
 > les 4 dimensions validées (artifact « Atterrissage Zoom ∞ » a72ea325) :
 > coutures inter-tranches de main.ts · chemin chaud pointeur→pixel (passe

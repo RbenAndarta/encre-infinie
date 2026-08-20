@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    body { margin: 0; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    a { color: #0a84ff; } a:hover { color: #0a6fd8; }
+    .root { width: 560px; height: 640px; background: #101012; color: #fff; padding: 24px; box-sizing: border-box;
+      display: flex; flex-direction: column; gap: 16px; }
+    h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+    .motiv { margin: 0; color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.5; }
+    .trade { margin: 0; color: rgba(255,214,10,0.8); font-size: 11px; }
+    .regles { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: rgba(255,255,255,0.75);
+      background: rgba(255,255,255,0.05); border-radius: 8px; padding: 10px 12px; }
+    .regles b { color: #fff; }
+    .duo { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+    .spec { flex: 1; border-radius: 12px; position: relative; overflow: hidden; }
+    .spec .tag { position: absolute; right: 10px; bottom: 8px; font-size: 10px; color: rgba(255,255,255,0.5); }
+    .bar { position: absolute; top: 0; left: 0; right: 0; height: 40px; padding: 0 12px;
+      display: flex; align-items: center; gap: 14px; }
+    .tb { width: 36px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center;
+      justify-content: center; border: none; background: none; font: inherit; }
+    .chip { margin-left: auto; height: 24px; padding: 0 10px; border-radius: 999px;
+      font: 600 11px/24px inherit; }
+    /* — warm : le chrome prend la teinte du thème de canvas — */
+    .warm { background: #f7efe2; }
+    .warm .bar { background: rgba(46,38,30,0.92); }
+    .warm .tb { color: rgba(247,239,226,0.8); } .warm .tb.on { color: #d9884a; }
+    .warm .chip { background: #c1502e; color: #f7efe2; }
+    /* — blueprint — */
+    .bp { background: #10335c; }
+    .bp .bar { background: rgba(9,26,46,0.92); }
+    .bp .tb { color: rgba(223,233,245,0.8); } .bp .tb.on { color: #7fb3ff; }
+    .bp .chip { background: #ffd166; color: #10335c; }
+    .encre { position: absolute; inset: 0; }
+  </style>
+</helmet>
+<div class="root">
+  <h1>Option C — Papier-nuit</h1>
+  <p class="motiv">La signature : le chrome n'est plus un gris neutre posé sur tous les documents —
+  il PREND la teinte du thème de canvas choisi (tes 6 thèmes existants : warm, blueprint, chalkboard…).
+  L'app entière respire le document ouvert, et l'accent d'interface devient la couleur d'accent DU thème.</p>
+  <div class="regles">
+    <span><b>Le charbon se teinte</b> : 8 % de la teinte du fond de canvas mélangés au matériau des barres</span>
+    <span><b>L'accent suit le thème</b> (warm → terracotta, blueprint → or) — le bleu système reste le repli</span>
+    <span><b>Zéro nouvelle surface</b> : mêmes barres, mêmes panneaux, seule la MATIÈRE change</span>
+  </div>
+  <p class="trade">Le prix : le contraste se prouve PAR THÈME (6 × la vérification), et l'accent mobile peut te dérouter — c'est la direction la plus risquée et la plus mémorable.</p>
+  <div class="duo">
+    <div class="spec warm">
+      <svg class="encre" viewBox="0 0 512 120" fill="none"><path d="M60 90 C140 40 260 44 340 84 C390 108 450 96 480 70" stroke="#3a2f26" stroke-width="6" stroke-linecap="round"/></svg>
+      <div class="bar"><button class="tb on">✒︎</button><button class="tb">🖌</button><button class="tb">▤</button><span class="chip">warm</span></div>
+      <span class="tag">thème warm — chrome brun chaud, accent terracotta</span>
+    </div>
+    <div class="spec bp">
+      <svg class="encre" viewBox="0 0 512 120" fill="none"><path d="M50 80 L200 40 L330 92 L470 50" stroke="#dfe9f5" stroke-width="4" stroke-linecap="round"/></svg>
+      <div class="bar"><button class="tb on">✒︎</button><button class="tb">🖌</button><button class="tb">▤</button><span class="chip">blueprint</span></div>
+      <span class="tag">thème blueprint — chrome nuit d'encre, accent or</span>
+    </div>
+  </div>
+</div>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

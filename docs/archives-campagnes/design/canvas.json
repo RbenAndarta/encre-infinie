@@ -1,0 +1,101 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "État actuel — relevé au source"
+    },
+    {
+      "file": "Consolidation.dc.html",
+      "x": 0,
+      "y": 940,
+      "w": 560,
+      "h": 640
+    },
+    {
+      "file": "Atelier.dc.html",
+      "x": 620,
+      "y": 940,
+      "w": 560,
+      "h": 640
+    },
+    {
+      "file": "PapierNuit.dc.html",
+      "x": 1240,
+      "y": 940,
+      "w": 560,
+      "h": 640
+    }
+  ],
+  "annotations": [
+    {
+      "id": "lire",
+      "x": -300,
+      "y": 0,
+      "w": 270,
+      "text": "REVUE VISUELLE — comment lire ce canvas\n\nEn haut : ton interface ACTUELLE, reconstruite depuis le source (index.html, 51 jetons relevés) — pas de mémoire, pas de capture.\n\nLes notes jaunes autour = les écarts mesurés (24 au total, les 8 qui se voient sont ici).\n\nEn bas : trois directions, volontairement différentes. A est un ménage, B une densification, C une signature. Dis-moi laquelle te parle — ou mixe."
+    },
+    {
+      "id": "constat-materiaux",
+      "x": 1320,
+      "y": 40,
+      "w": 250,
+      "text": "3 MATÉRIAUX de panneau coexistent : barres à 0,94 · popovers à 0,80 · galerie opaque. Et la galerie paie un flou GPU qui ne se voit pas (fond opaque).\n\n→ un seul matériau (option A)"
+    },
+    {
+      "id": "constat-largeur",
+      "x": 1320,
+      "y": 220,
+      "w": 250,
+      "text": "OUVRIR UN PANNEAU DÉCALE LA BARRE : le bouton passe de 40 à 34 px en devenant pilule — ses voisins bougent de 6 px à chaque ouverture.\n\n→ pilule à largeur constante (option A)"
+    },
+    {
+      "id": "constat-hauteurs",
+      "x": 1320,
+      "y": 400,
+      "w": 250,
+      "text": "9 HAUTEURS de bouton (38, 34, 29, 26, 24, 22, 20, 18, 15) et 12 RAYONS pour une échelle théorique de 3. Le rayon dominant (6 px, ~40 sites) n'est même pas un jeton.\n\n→ 4 hauteurs, 2 rayons (option A)"
+    },
+    {
+      "id": "constat-curseurs",
+      "x": 1320,
+      "y": 600,
+      "w": 250,
+      "text": "LE CURSEUR SIGNATURE (piste 30 px, pouce pilule) n'existe QUE dans la sidebar. Tous les autres réglages sont des ranges natifs, avec DEUX accent-colors différents selon le panneau.\n\n→ un seul langage de curseur (option B le pousse au bout : rail rempli + valeur dans le pouce)"
+    },
+    {
+      "id": "constat-titres",
+      "x": -300,
+      "y": 320,
+      "w": 270,
+      "text": "3 TRAITEMENTS de titre de fenêtre : 22 px/640 (popovers), 13 px/600 (studio, galerie), 14 px/600 (aide). Et la graisse 640 ne rend que sur macOS (police variable) — ailleurs elle tombe à 700.\n\n→ un seul titre (A le garde à 22, B unifie à 17)"
+    },
+    {
+      "id": "constat-ancrage",
+      "x": -300,
+      "y": 540,
+      "w": 270,
+      "text": "SOUS LA MÊME BARRE DE 44 px : les popovers s'ancrent à 50 px, les calques à 56 px, le toast à 56 px — 6 px d'écart entre panneaux voisins. Et 9 largeurs de popover sans grille (200→380).\n\n→ un ancrage, une grille de largeurs (option A)"
+    },
+    {
+      "id": "verdict",
+      "x": 480,
+      "y": 850,
+      "w": 320,
+      "text": "OPTION A — LIVRÉE ✅ (commit 844c895)\n\nTu l'as validée, elle est codée et gardée : 17 des 24 écarts fermés, 2 partiels, 5 réserves nommées. En bonus : le panneau Actions défile enfin (son bas était injoignable) et la barre ne bouge plus quand un panneau s'ouvre.\n\nB (Atelier) et C (Papier-nuit) restent à ta main — combinables avec A déjà en place."
+    },
+    {
+      "id": "etat-perime",
+      "x": 300,
+      "y": -120,
+      "w": 300,
+      "text": "⚠️ La planche « État actuel » ci-dessous montre l'AVANT (relevé au source d'avant l'option A). Ton app réelle porte désormais la Consolidation — teste-la sur localhost:5173."
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

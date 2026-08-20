@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    body { margin: 0; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    a { color: #0a84ff; } a:hover { color: #0a6fd8; }
+    .root { width: 560px; height: 640px; background: #101012; color: #fff; padding: 24px; box-sizing: border-box;
+      display: flex; flex-direction: column; gap: 16px; }
+    h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+    .motiv { margin: 0; color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.5; }
+    .trade { margin: 0; color: rgba(255,214,10,0.8); font-size: 11px; }
+    .regles { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: rgba(255,255,255,0.75);
+      background: rgba(255,255,255,0.05); border-radius: 8px; padding: 10px 12px; }
+    .regles b { color: #fff; }
+    .spec { flex: 1; border-radius: 12px; background: #f7f5f0; position: relative; overflow: hidden; }
+    .side { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 48px;
+      display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px 0;
+      background: rgba(28,28,31,0.88); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,0.35); }
+    .rng { width: 32px; height: 130px; border-radius: 8px; background: rgba(255,255,255,0.1); position: relative; }
+    .rng i { position: absolute; left: -2px; width: 36px; height: 22px; border-radius: 8px; top: 38px;
+      background: #c8c8c8; box-shadow: 0 1px 3px rgba(0,0,0,0.4); color: #1c1c1f;
+      font: 600 10px/22px inherit; text-align: center; font-variant-numeric: tabular-nums; }
+    .pan { position: absolute; right: 12px; top: 16px; width: 300px; padding: 12px;
+      background: rgba(28,28,31,0.88); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.5); }
+    .pan h2 { margin: 0 0 10px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em;
+      display: flex; align-items: center; justify-content: space-between; }
+    .seg { display: flex; padding: 2px; background: rgba(255,255,255,0.08); border-radius: 8px; margin-bottom: 10px; }
+    .seg button { flex: 1; height: 29px; border-radius: 6px; border: none; background: none;
+      color: rgba(255,255,255,0.78); font: 12px/1 inherit; }
+    .seg button.on { background: #0a6fd8; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.35); }
+    .ligne { display: flex; align-items: center; gap: 10px; font-size: 12px; color: rgba(255,255,255,0.6); margin: 10px 0; }
+    .ligne .rail { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.1); position: relative; }
+    .ligne .rail b { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; border-radius: 2px; background: #0a84ff; }
+    .ligne .rail i { position: absolute; top: -5px; left: 58%; width: 14px; height: 14px; margin-left: -7px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+    .ligne output { width: 40px; text-align: right; font: 500 11px/1 ui-monospace, monospace; color: #fff; }
+    .outil { position: absolute; left: 84px; top: 20px; display: flex; gap: 6px; padding: 6px;
+      background: rgba(28,28,31,0.88); border-radius: 12px; }
+    .outil button { width: 38px; height: 38px; border-radius: 8px; border: none; background: none;
+      color: rgba(255,255,255,0.78); font-size: 16px; }
+    .outil button.on { background: #0a84ff; color: #fff; }
+  </style>
+</helmet>
+<div class="root">
+  <h1>Option B — Atelier</h1>
+  <p class="motiv">La densité d'un outil pro, avec une identité à nous : la valeur vit DANS le pouce du
+  curseur (plus de pastille flottante), les rails se remplissent, un seul langage d'état — l'outil choisi
+  est une pastille pleine, partout, au lieu de deux codes (teinte / pilule) qui cohabitent.</p>
+  <div class="regles">
+    <span><b>Sidebar 48 px</b> : le pouce AFFICHE la valeur (62) — l'œil ne quitte plus le trait</span>
+    <span><b>Rails remplis</b> jusqu'au pouce (taille, opacité, réglages de brosse) · lecture instantanée</span>
+    <span><b>Titres unifiés</b> 17 px/600 sur TOUTES les fenêtres (popover, studio, galerie, aide)</span>
+    <span><b>Un seul état « choisi »</b> : pastille pleine accent — fini le glyphe teinté ici, la pilule là</span>
+  </div>
+  <p class="trade">Le prix : un vrai ré-apprentissage léger (tes réflexes sur la pastille de valeur), et ~2 tranches de plus que A.</p>
+  <div class="spec">
+    <div class="side">
+      <div class="rng"><i>62</i></div>
+      <div class="rng" style="height: 90px"><i style="top: 12px">84</i></div>
+    </div>
+    <div class="outil"><button class="on">✒︎</button><button>🖌</button><button>⊙</button><button>▮</button></div>
+    <div class="pan">
+      <h2>Brosse — Plume <span style="font-size:11px;color:rgba(255,255,255,0.45)">✕</span></h2>
+      <div class="seg"><button>Trait</button><button class="on">Pointe</button><button>Dynamique</button></div>
+      <div class="ligne">Taille<div class="rail"><b></b><i></i></div><output>6.0</output></div>
+      <div class="ligne">StreamLine<div class="rail"><b style="width:32%"></b><i style="left:32%"></i></div><output>0.45</output></div>
+      <div class="ligne">Effilage<div class="rail"><b style="width:74%"></b><i style="left:74%"></i></div><output>1.6</output></div>
+    </div>
+  </div>
+</div>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

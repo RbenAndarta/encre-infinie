@@ -1,0 +1,140 @@
+<title>Atterrissage Zoom ∞</title>
+<style>
+  :root {
+    --fond: #faf9f6; --encre: #1c1a17; --sourdine: #6b675f; --trait: #e3e0d8;
+    --carte: #ffffff; --accent: #0f6b5c; --accent-doux: #e6f2ef;
+    --alerte: #9a4a12; --alerte-doux: #f9ede2;
+    --code-fond: #f1efe9; --vert: #2c7a4b; --rouge: #b3402a;
+  }
+  :root:not([data-theme="light"]) { }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fond: #171614; --encre: #ece9e2; --sourdine: #9b968c; --trait: #33312c;
+      --carte: #201f1c; --accent: #4fb39e; --accent-doux: #1d2f2b;
+      --alerte: #d98a4d; --alerte-doux: #2f251b;
+      --code-fond: #262521; --vert: #6cc08f; --rouge: #e07a5f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --fond: #171614; --encre: #ece9e2; --sourdine: #9b968c; --trait: #33312c;
+    --carte: #201f1c; --accent: #4fb39e; --accent-doux: #1d2f2b;
+    --alerte: #d98a4d; --alerte-doux: #2f251b;
+    --code-fond: #262521; --vert: #6cc08f; --rouge: #e07a5f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--fond); color: var(--encre);
+    font: 16px/1.6 -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+    margin: 0; padding: 2.5rem 1.25rem 5rem;
+  }
+  main { max-width: 46rem; margin: 0 auto; }
+  h1 { font-size: 1.9rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 .4rem; text-wrap: balance; }
+  h2 { font-size: 1.25rem; letter-spacing: -0.01em; margin: 2.8rem 0 .8rem; padding-top: 1.2rem; border-top: 1px solid var(--trait); }
+  h3 { font-size: 1rem; margin: 1.6rem 0 .5rem; }
+  p { margin: .6rem 0; }
+  .chapeau { color: var(--sourdine); font-size: 1.02rem; margin-bottom: 1.6rem; }
+  .etiquette { display: inline-block; font-size: .72rem; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--accent); background: var(--accent-doux); border-radius: 4px; padding: .15rem .5rem; margin-bottom: .8rem; }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .86em; background: var(--code-fond); border-radius: 4px; padding: .08em .35em; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  .defile { overflow-x: auto; margin: .8rem 0; }
+  th { text-align: left; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--sourdine); font-weight: 600; padding: .4rem .6rem; border-bottom: 1.5px solid var(--trait); white-space: nowrap; }
+  td { padding: .45rem .6rem; border-bottom: 1px solid var(--trait); vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+  .carte { background: var(--carte); border: 1px solid var(--trait); border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
+  .carte.reserve { border-left: 3px solid var(--alerte); }
+  .carte.ok { border-left: 3px solid var(--vert); }
+  .num { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sourdine { color: var(--sourdine); }
+  .mesure { display: flex; flex-wrap: wrap; gap: .7rem; margin: 1.2rem 0; }
+  .mesure > div { background: var(--carte); border: 1px solid var(--trait); border-radius: 10px; padding: .7rem 1rem; flex: 1 1 9rem; }
+  .mesure b { display: block; font-size: 1.3rem; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .mesure span { font-size: .8rem; color: var(--sourdine); }
+  ul { padding-left: 1.2rem; } li { margin: .35rem 0; }
+  .avant { color: var(--rouge); } .apres { color: var(--vert); font-weight: 600; }
+  .fleche { color: var(--sourdine); padding: 0 .15em; }
+  .option { border: 1.5px solid var(--trait); border-radius: 10px; padding: 1rem 1.2rem; margin: .8rem 0; background: var(--carte); }
+  .option h3 { margin: 0 0 .4rem; }
+  .option.reco { border-color: var(--accent); }
+  .option .badge { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+  .lecon { border-left: 3px solid var(--accent); padding: .2rem 0 .2rem 1rem; margin: 1rem 0; font-style: italic; color: var(--sourdine); }
+  .lecon b { color: var(--encre); font-style: normal; }
+</style>
+<main>
+  <span class="etiquette">Pause-audit · branche vague10-theme · main intact</span>
+  <h1>Atterrissage de la campagne Zoom ∞</h1>
+  <p class="chapeau">Tu as demandé la pause : « voir où on en est, auditer, reviewer le code pour le comprendre ». Voici l'état des lieux après l'atterrissage complet — <b>16 commits</b> (dont 13 de code), <b>+9 810 lignes / −557</b> sur 31 fichiers, tout gardé en bloquant, rien mergé sur <code>main</code>. En bas : le plan d'audit, qui attend ton GO.</p>
+
+  <div class="mesure">
+    <div><b>10<sup>10</sup> → 10<sup>15</sup></b><span>structure lisible au zoom (T3 clip)</span></div>
+    <div><b>16</b><span>brosses (4 avant), réglages persistants</span></div>
+    <div><b>0,0167 ms</b><span>coût de pan du clip, fenêtre calme</span></div>
+    <div><b>88 / 8</b><span>banc zoom profond, 8 KO classés</span></div>
+  </div>
+
+  <h2>Ce qui s'est passé, en trois fronts</h2>
+
+  <h3>1 · Le zoom sans plafond — le constat n°23 fermé, la phase 2 aux deux tiers</h3>
+  <p>Ton bug à 10^14,9 (« le fond orange disparaît ») est <b>résolu et committé</b>. L'enquête a montré que le rendu casse à ~10^15 px d'<b>étendue écran</b> du mesh — la loupe corrigeait la translation, pas l'étendue. La chaîne : enquête gravée (<code>de2d780</code>) → instruments qui voient l'étendue (<code>9a77d30</code>) → <b>T3, le clip au visible</b> (<code>e0fec4b</code>) : au fond du zoom, la géométrie émise est clippée en f64 aux demi-plans de la fenêtre. L'encre revient : <span class="avant">0 %</span><span class="fleche">→</span><span class="apres">~50 % couvrante</span> à 10^11/13/14/15, triangles du pire trait <span class="avant">5 682</span><span class="fleche">→</span><span class="apres">2</span>.</p>
+  <p>En parallèle, la <b>phase 2</b> (celle dont tu as demandé « pourquoi ça n'est pas codé ? ») : T1 caméra composée (l'état devient étage + pose locale), T2a plomberie par nœud, T2b-1 rendu par nœud — l'app sait <i>dessiner</i> un monde profond ; il reste T2b-2 (que des traits y <i>naissent</i>), gelée en jalon sûr à 6 sites sur 12.</p>
+
+  <h3>2 · Les brosses — parité Procreate engagée</h3>
+  <p>B1 garde de complétude typée (une brosse oubliée d'une liste <b>rougit</b>) → B2 <b>16 brosses par presets</b> → B3 réglages qui survivent au rechargement → B4 vignettes rendues avec le vrai trait de chaque brosse. Et ta question « pourquoi la boucle n'est pas ronde ? » : <b>corrigée</b> (<code>d3f1064</code>) — la plume rend sa largeur (2,48 → 5,71 px) et le O se referme, avec la porte <code>?pression=v1</code> si tu préfères l'ancien rendu.</p>
+
+  <h3>3 · Le design — option A « Consolidation », que tu as validée</h3>
+  <p>Livrée (<code>844c895</code>) : un seul matériau de panneau, pilule à largeur constante (la barre ne bouge plus), 4 hauteurs / 2 rayons au lieu de 9 / 12, un ancrage. 17 des 24 écarts fermés, 5 réserves nommées. Options B/C restent à ta main.</p>
+
+  <h2>L'incident de la nuit — et pourquoi il fonde le plan d'audit</h2>
+  <p>Le commit T2b-1 a <b>reverté en silence</b> la moitié des instruments du zoom : un agent construisait ses patchs par copie de blobs depuis un arbre en retard. Ça typecheckait, et la régression rendait le banc <i>plus vert</i> (elle taisait le rouge que T3 devait éteindre). Attrapé par un autre agent au comptage de symboles, réparé par <code>8a74b0a</code>, et deux règles sont gravées : check par symbole avant chaque gel, <code>git apply</code> jamais <code>cp</code>.</p>
+  <div class="lecon"><b>La leçon maîtresse de la nuit</b> : la garde a saboté un cas de banc vert (retiré la ligne qu'il prétendait garder) — il est <b>resté vert</b>. Un cas vert n'est une preuve que si l'on a vu son rouge. Ce sabotage a aussi réfuté le dernier bloquant : le livelock annoncé n'existait pas.</div>
+
+  <h2>Fichier par fichier — où sont les 9 810 lignes</h2>
+  <div class="defile"><table>
+    <tr><th>Fichier</th><th>Δ</th><th>Ce qui y vit maintenant</th></tr>
+    <tr><td><code>src/main.ts</code></td><td>+927</td><td><b>Le carrefour des 3 fronts</b> : sonde d'étendue + HUD, rendu par nœud (T2b-1), drain/montage du clip, datation des loupes vides. C'est LE fichier où les tranches se croisent.</td></tr>
+    <tr><td><code>src/tools.ts</code></td><td>+880</td><td>16 presets de brosses, garde de complétude typée, réglages par brosse.</td></tr>
+    <tr><td><code>src/camera.ts</code></td><td>+670</td><td>Caméra composée : étage + pose locale, <code>poserVue(nd)</code>, <code>vueZoom</code>, bascule parent/enfant.</td></tr>
+    <tr><td><code>src/tessellate.ts</code></td><td>+600</td><td>Ancre <code>originShift</code> (T1, bit-identique sans décalage) ; clip f64 des couronnes/quads (T3).</td></tr>
+    <tr><td><code>index.html</code></td><td>+502</td><td>Design Consolidation (option A) : jetons unifiés, pilules, ancrage unique.</td></tr>
+    <tr><td><code>src/etage.ts</code></td><td>+125 <span class="sourdine">(neuf)</span></td><td>Les étages de la hiérarchie spatiale (exposant entier, aucun 10^N en dur).</td></tr>
+    <tr><td><code>src/pressure.ts</code> · <code>stabilize.ts</code> · <code>dynamics.ts</code> · <code>tilt.ts</code> · <code>colordyn.ts</code></td><td>+393</td><td>Boucle ronde (PAS_REFERENCE sourcé, fondu 3 facteurs sur la profondeur), dynamiques par brosse.</td></tr>
+    <tr><td><code>src/layers.ts</code> · <code>chunkfield.ts</code> · <code>persist.ts</code> · <code>debug.ts</code> · autres</td><td>+362</td><td>Champ par nœud, persistance du nœud, HUD des sources.</td></tr>
+    <tr><td><code>bancs/</code> <span class="sourdine">(5 neufs + zoom-profond)</span></td><td>+5 570</td><td>brosses, vignettes, boucle-ronde, étage (+ ligne de base sur disque), zoom-profond porté à 88 cas + captures.</td></tr>
+  </table></div>
+
+  <h2>Réserves ouvertes — l'inventaire honnête</h2>
+  <div class="carte reserve">
+    <b>À rejouer avant toute suite du zoom</b> : le jalon T2b-2 (6 sites sur 12) est gelé sur l'arbre rebasé <b>sans qu'aucun banc ne l'ait mesuré</b> — la pause est tombée avant. C'est écrit dans le jalon lui-même.
+  </div>
+  <div class="carte reserve">
+    <b>Deux réserves visibles pour TON gate</b> : le mur composite (au fond du zoom en mode composite, rouge identique avant/après T3 — chantier nommé) et le quantum de pan au-delà de 10^13 (phase 2, tranches T4-T6, hors campagne par ta décision).
+  </div>
+  <div class="carte">
+    <b>Parqués chiffrés de la garde</b> : trait diagonal au fond (aucun banc ne le joue) · <code>netCut</code> sous loupe (écart sagitta ≈ 5,4e-4·r, non joué) · <code>optionsEcran</code> mute l'état par effet de bord (correct pour ses 3 appelants, piège pour un 4ᵉ) · 2 fragilités de banc ([P4]/[P5]) · coût O(points) à magnification élevée non chiffré · la ligne de <code>mountStroke</code> = invariant <b>sans couverture de banc</b> (dette écrite au code) · <code>farMode</code> qui bat (rouge aussi sur la ligne de base — 6 verts/2 rouges sur 8 runs, non maquillé).
+  </div>
+  <div class="carte">
+    <b>Hors campagne, par ta décision</b> : zoom T4 (arêtes exactes) / T5 (téléportation, repères profonds) / T6 (proxy) — l'infini vrai vient avec elles, T3 tient jusqu'à ~10^15 · horizons 2-3 des brosses (texture/grain au shader) · options design B/C.
+  </div>
+
+  <h2>Le plan d'audit — à ton GO</h2>
+  <p>Quatre dimensions, choisies parce que <b>chacune correspond à un type d'erreur que la campagne a réellement produit</b> :</p>
+  <ul>
+    <li><b>Interactions inter-tranches dans <code>main.ts</code></b> — trois fronts ont écrit dans le même fichier en séquence ; le revert silencieux est exactement ce genre d'accident. Relire les coutures.</li>
+    <li><b>Chemin chaud pointeur→pixel</b> — le clip et la caméra composée sont DANS ce chemin. Chaque tranche a eu sa garde, mais aucune passe <i>globale</i> depuis 16 commits.</li>
+    <li><b>Prose vs code</b> — la campagne a attrapé 3 écarts entre dossiers/commentaires et comportement réel (dont un commentaire réécrit au commit T3 pour ne pas mentir).</li>
+    <li><b>Honnêteté des bancs par sabotage</b> — casser ce que chaque cas de garde prétend garder et vérifier qu'il rougit. Méthode née cette nuit, appliquée à 1 banc sur 6.</li>
+  </ul>
+  <div class="option reco">
+    <span class="badge">Recommandé</span>
+    <h3>A — Workflow ultracode multi-agents</h3>
+    <p>Je lance un workflow : agents en parallèle sur les 4 dimensions, chaque constat <b>adversarialement vérifié</b> avant de te remonter (le patron de la nuit : trouver → tenter de réfuter). Tu reçois une liste courte de constats confirmés, pas 82 hypothèses. Dis <b>« GO audit »</b> et je le lance.</p>
+  </div>
+  <div class="option">
+    <h3>B — /code-review ultra, déclenché par toi</h3>
+    <p>Tu tapes <code>/code-review ultra</code> dans ta session : revue cloud multi-agents de la branche. C'est toi qui la déclenches (facturée), je ne peux pas le faire à ta place.</p>
+  </div>
+  <div class="option">
+    <h3>C — Audit séquentiel léger</h3>
+    <p>Je relis moi-même, dimension par dimension, sans fan-out. Plus lent, moins profond, moins de tokens.</p>
+  </div>
+  <p class="sourdine">Quel que soit ton choix : <b>aucune nouvelle tranche sans ton GO</b>, et le gate ressenti global (vagues 4→10 + cette campagne) reste entièrement à ta main — le pupitre à cases est prêt.</p>
+</main>

@@ -1,0 +1,9 @@
+Jalon T2b-2 (zoom-t0) — patch gelé, base 8a74b0a, sha256 du patch :
+2dfa0cff6cc64799f6eb8093bd4d1a5cfa8cc56d4c3d56727b93b5813bc11e18
+Blobs git attendus APRÈS git apply -3 sur 8a74b0a nu :
+  src/camera.ts  a24bf346
+  src/main.ts    37929b37
+Vérifiés au bit contre le worktree d'origine (wt-zoom-t0-t2b2r) le 2026-08-20
+avant sa destruction au redémarrage. apply --check re-joué OK le 2026-08-20.
+⚠️ L'arbre rebasé n'a été mesuré par AUCUN banc — rejouer les bancs AVANT
+toute suite de T2b-2 (l'honnêteté du jalon, écrite par son auteur).
