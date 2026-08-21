@@ -16,18 +16,56 @@
  *  7. le RÉGLAGE COURANT survit au rechargement, posé par les DEUX portes que
  *     Reda a sous la main : le curseur et les paliers clavier (B3).
  *
- * Le cas 6 exige DEUX serveurs (l'arbre et un témoin sur la base, `ENCRE_TEMOIN`) ;
- * témoin absent, il **ROUGIT** — une exécution qui ne peut pas produire une
- * preuve annoncée n'a pas le droit d'être verte.
+ * ═══ COMMENT LE LANCER — ET COMMENT MONTER LE TÉMOIN DU CAS 6 ═══
+ *
+ * `ENCRE_URL` est le serveur de L'ARBRE SOUS TEST, et c'est à l'appelant de le
+ * monter — depuis l'arbre courant, sur un port LIBRE :
+ *
+ *     (cd <l'arbre à mesurer> && npx vite --port 5313 --strictPort)
+ *     ENCRE_URL=http://localhost:5313 npm run banc:brosses          # 7 cas sur 8
+ *
+ * Le cas 6 (le NEUTRE) exige DEUX serveurs : l'arbre sous test et un TÉMOIN qui
+ * sert l'arbre d'AVANT la tranche des seize brosses. Sans lui il n'est pas joué,
+ * et le banc sort en **3** (rien de rouge, mais tout n'a pas été vérifié) :
+ *
+ *     git worktree add /tmp/wt-temoin-brosses 8c81f00   # be986ff^ = l'avant-B2
+ *     cp -Rc node_modules /tmp/wt-temoin-brosses/node_modules
+ *     (cd /tmp/wt-temoin-brosses && npx vite --port 5304 --strictPort)
+ *     ENCRE_URL=http://localhost:5313 ENCRE_TEMOIN=http://localhost:5304 \
+ *       npm run banc:brosses                                        # 8 cas sur 8
+ *
+ * ⚠️ LA BASE DU TÉMOIN EST `be986ff^`, ET ELLE EST ÉCRITE ICI PARCE QU'ELLE NE
+ * L'ÉTAIT NULLE PART. `be986ff` est la tranche B2 (« de 4 à SEIZE brosses ») :
+ * c'est elle que le neutre contrôle, en exigeant que les QUATRE brosses
+ * historiques rendent le même pixel des deux côtés. Le commit se déduisait du
+ * `git log` et de rien d'autre — un neutre dont personne ne sait contre quoi il
+ * compare est un neutre que personne ne rejoue.
+ *
+ * ⚠️ ET LES DEUX SERVEURS SONT DES WORKTREES SÉPARÉS, sur des ports qui ne sont
+ * PAS 5173 : le serveur de dev de Reda vit là, et un banc qui s'y branche
+ * mesure un arbre que quelqu'un est en train d'éditer (leçon n°101).
  */
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 
 /** Le TÉMOIN du cas neutre : un second serveur servant l'arbre d'AVANT la
- * tranche. Sans lui, le neutre ne peut pas être joué — et le cas le DIT en
- * rouge plutôt que de se taire (c'est ce qui manquait : le neutre vivait dans un
- * script de scratchpad, que l'en-tête de ce fichier annonçait pourtant comme une
- * de ses cinq preuves). */
+ * tranche (`be986ff^` — cf. le mode d'emploi en tête). Sans lui, le neutre ne
+ * peut pas être joué — et le cas le DIT, en NON JOUÉ plutôt qu'en rouge. */
 const TEMOIN = process.env.ENCRE_TEMOIN ?? ''
+/**
+ * TROISIÈME ÉTAT — « pas joué » n'est ni vert ni rouge, et le code de sortie
+ * le porte (0 tout vert et tout joué · 1 au moins un rouge · 3 rien de rouge
+ * mais au moins un cas non joué).
+ *
+ * ⚠️ POURQUOI CE N'EST PLUS UN ROUGE. L'invocation documentée
+ * (`npm run banc:brosses`) ne pose PAS `ENCRE_TEMOIN` : le cas 6 rougissait
+ * donc à CHAQUE exécution, pour une raison étrangère au produit. Mesuré à
+ * l'audit : ce rouge permanent s'était normalisé dans les rapports de campagne
+ * (« 7 OK · 1 KO — *le même* »), si bien qu'un sabotage réel de la table des
+ * brosses (`defTip` du surligneur, que SEUL ce cas voit) rendait exactement la
+ * même ligne de bilan et passait inaperçu. Un rouge qui ne varie jamais
+ * n'informe plus ; un NON JOUÉ, lui, dit ce qui manque et comment le monter.
+ */
+let nonJoues = 0
 /** L'arbre SOUS TEST, lu une fois : le cas neutre ouvre deux serveurs et doit
  * les nommer tous les deux explicitement (cf. le commentaire d'`empreinte`). */
 const ARBRE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -53,6 +91,55 @@ const BROSSES = [
   ['pinceauSouple', 'Pinceau souple'],
   ['pinceauSec', 'Pinceau sec'],
 ]
+
+/**
+ * LES RÉGLAGES D'USINE DES SEIZE, GELÉS — le témoin que le cas 3 n'avait pas.
+ *
+ * ⚠️ POURQUOI UNE TABLE RECOPIÉE, ALORS QUE LA MAISON DIT DE NE PAS RECOPIER.
+ * Le cas 3 s'intitulait « chaque brosse a SES valeurs d'usine » et n'assertait
+ * que la DISTINCTION mutuelle des seize empreintes. Test de la leçon n°109
+ * (« quel bug ferait tomber ce cas ? ») : seulement une COLLISION — jamais une
+ * valeur fausse. Mesuré à l'audit : `crayonGras def: 10 → 11` laissait le banc
+ * au caractère près sur sa ligne de bilan, et `traceur def: 2 → 0` (une brosse
+ * sans largeur) aussi. Les douze brosses nées en B2 n'avaient donc AUCUNE de
+ * leurs valeurs tenue nulle part : le neutre (cas 6) ne couvre que les quatre
+ * historiques, `estUsine()` compare la table à elle-même, et la prémisse P1 de
+ * `banc-boucle-ronde` s'arrête aux quatre aussi.
+ *
+ * Une référence doit donc être EXTÉRIEURE au produit, sinon elle est
+ * tautologique. Elle est gelée ici, avec sa source :
+ *
+ *     src/tools.ts `BRUSHES` + `defaultsFor`, commit 1f19740, blob 5caa9b9.
+ *
+ * ⚠️ ELLE SE RE-GÈLE VOLONTAIREMENT QUAND UNE USINE CHANGE — jamais pour
+ * verdir. Si ce cas rougit, la question est « ai-je voulu changer cette valeur
+ * d'usine ? » : oui ⇒ on met à jour la ligne ET le commit ci-dessus dans le
+ * même diff ; non ⇒ c'est le défaut que ce cas existe pour attraper.
+ *
+ * Les neuf champs sont ceux que `defaultsFor` écrit (`taperLie`, constant à
+ * `false` pour les seize, n'y est pas : il ne distingue rien et ne vient pas
+ * de la table).
+ */
+const USINES = {
+  pen:           { size: 6,    opacity: 1,    pressure: true,  streamline: 0.3,  taperStart: 0.6, taperEnd: 1.4, taperTip: 0,    tip: 'round', grain: 0 },
+  paint:         { size: 12,   opacity: 1,    pressure: true,  streamline: 0.4,  taperStart: 0.8, taperEnd: 2,   taperTip: 0,    tip: 'round', grain: 0 },
+  tech:          { size: 5,    opacity: 1,    pressure: false, streamline: 0.25, taperStart: 0,   taperEnd: 0,   taperTip: 0,    tip: 'round', grain: 0 },
+  highlight:     { size: 22,   opacity: 0.45, pressure: true,  streamline: 0.3,  taperStart: 0,   taperEnd: 0,   taperTip: 0,    tip: 'flat',  grain: 0 },
+  crayon:        { size: 4,    opacity: 1,    pressure: true,  streamline: 0.15, taperStart: 0.3, taperEnd: 0.6, taperTip: 0.25, tip: 'round', grain: 0.55 },
+  crayonGras:    { size: 10,   opacity: 1,    pressure: true,  streamline: 0.2,  taperStart: 0.4, taperEnd: 0.8, taperTip: 0.35, tip: 'round', grain: 0.8 },
+  fusain:        { size: 20,   opacity: 1,    pressure: true,  streamline: 0.1,  taperStart: 0.2, taperEnd: 0.5, taperTip: 0.4,  tip: 'flat',  grain: 1 },
+  bille:         { size: 2.5,  opacity: 1,    pressure: true,  streamline: 0.35, taperStart: 0.2, taperEnd: 0.4, taperTip: 0.15, tip: 'round', grain: 0.2 },
+  plume:         { size: 6,    opacity: 1,    pressure: true,  streamline: 0.45, taperStart: 0.5, taperEnd: 1.6, taperTip: 0,    tip: 'round', grain: 0 },
+  calligraphie:  { size: 12,   opacity: 1,    pressure: true,  streamline: 0.65, taperStart: 1.2, taperEnd: 2.4, taperTip: 0,    tip: 'flat',  grain: 0 },
+  monoligne:     { size: 3,    opacity: 1,    pressure: false, streamline: 0.55, taperStart: 0,   taperEnd: 0,   taperTip: 0,    tip: 'round', grain: 0 },
+  traceur:       { size: 2,    opacity: 1,    pressure: false, streamline: 0.75, taperStart: 0,   taperEnd: 0,   taperTip: 0,    tip: 'round', grain: 0 },
+  marqueur:      { size: 18,   opacity: 1,    pressure: false, streamline: 0.3,  taperStart: 0,   taperEnd: 0,   taperTip: 0,    tip: 'flat',  grain: 0.15 },
+  feutre:        { size: 9,    opacity: 1,    pressure: true,  streamline: 0.35, taperStart: 0.3, taperEnd: 1,   taperTip: 0.2,  tip: 'round', grain: 0.1 },
+  pinceauSouple: { size: 14,   opacity: 1,    pressure: true,  streamline: 0.4,  taperStart: 0.8, taperEnd: 2.2, taperTip: 0,    tip: 'round', grain: 0.1 },
+  pinceauSec:    { size: 16,   opacity: 1,    pressure: true,  streamline: 0.25, taperStart: 0.4, taperEnd: 1,   taperTip: 0.15, tip: 'flat',  grain: 0.85 },
+}
+/** Les neuf champs comparés, dans l'ordre où le cas les imprime. */
+const CHAMPS_USINE = ['size', 'opacity', 'pressure', 'streamline', 'taperStart', 'taperEnd', 'taperTip', 'tip', 'grain']
 
 /** Choisit une brosse PAR LE GESTE : la bibliothèque s'ouvre au tap sur le
  * bouton de brosse, on tape la brosse, on referme. Rend le `ToolKind` du modèle
@@ -152,24 +239,53 @@ await jouer('brosses', async (j) => {
       malChoisies.length === 0 && muettes.length === 0,
     )
 
-    /* ══ 3. LES DÉFAUTS SONT PROPRES À CHAQUE BROSSE ══ */
-    const defauts = await page.evaluate(() => {
+    /* ══ 3. LES DÉFAUTS SONT PROPRES À CHAQUE BROSSE — ET CE SONT LES BONS ══
+     *
+     * ⚠️ DEUX ASSERTIONS, ET LA SECONDE MANQUAIT. La distinction mutuelle (16
+     * empreintes sur 16) ne peut tomber que sur une COLLISION ; c'est la
+     * confrontation à la table gelée `USINES` qui attrape une valeur FAUSSE —
+     * le défaut réel, mesuré à l'audit sur `crayonGras` et sur `traceur`.
+     *
+     * ⚠️ PRÉMISSE : LA PAGE EST FRAÎCHE. Les réglages lus sont ceux du MODÈLE
+     * VIF ; ils ne valent l'usine que parce qu'aucun cas précédent n'a réglé
+     * quoi que ce soit (le cas 2 ne fait que choisir et tracer) et que le profil
+     * du navigateur est jetable, donc le stockage vierge. Les cas 4 et 7, qui
+     * posent des réglages, viennent APRÈS et rechargent d'un stockage nettoyé.
+     */
+    const defauts = await page.evaluate((champs) => {
       const s = window.__encre.tools.settings
       const out = {}
       for (const k of Object.keys(s)) {
-        out[k] = [s[k].size, s[k].streamline, s[k].taperStart, s[k].taperEnd, s[k].tip, s[k].grain, s[k].taperTip]
+        out[k] = {}
+        for (const c of champs) out[k][c] = s[k][c]
       }
       return out
-    })
+    }, CHAMPS_USINE)
     const empreintes = new Set(Object.values(defauts).map((v) => JSON.stringify(v)))
     const manquantes = BROSSES.filter(([k]) => defauts[k] === undefined).map(([k]) => k)
+    /** Écarts à la table gelée, champ par champ — tolérance sur les nombres,
+     * égalité stricte sur les chaînes et les booléens. */
+    const ecarts = []
+    for (const [k] of BROSSES) {
+      const attendu = USINES[k]
+      const lu = defauts[k]
+      if (attendu === undefined || lu === undefined) continue
+      for (const c of CHAMPS_USINE) {
+        const a = attendu[c]
+        const v = lu[c]
+        const bon = typeof a === 'number' ? typeof v === 'number' && Math.abs(v - a) < 1e-9 : v === a
+        if (!bon) ecarts.push(`${k}.${c} attendu ${a}, lu ${v}`)
+      }
+    }
     j.cas(
-      'chaque brosse a SES valeurs d’usine — 16 empreintes distinctes sur 16 brosses',
-      'les 16 brosses ont un réglage, et 16 empreintes distinctes (taille/lissage/effilage/embout/grain)',
+      'chaque brosse a SES valeurs d’usine — les 16 × 9 réglages sont ceux de la table gelée, et les 16 empreintes sont distinctes',
+      'les 16 brosses ont un réglage, chacun de leurs 9 champs vaut la référence gelée (src/tools.ts @1f19740), et les 16 empreintes diffèrent',
       manquantes.length > 0
         ? `brosses sans réglage : ${manquantes.join(', ')}`
-        : `${Object.keys(defauts).length} brosses · ${empreintes.size} empreintes distinctes`,
-      manquantes.length === 0 && Object.keys(defauts).length === 16 && empreintes.size === 16,
+        : `${Object.keys(defauts).length} brosses · ${empreintes.size} empreintes distinctes · ` +
+          `${16 * CHAMPS_USINE.length - ecarts.length}/${16 * CHAMPS_USINE.length} champs conformes` +
+          (ecarts.length > 0 ? ` — ÉCARTS : ${ecarts.join(' · ')}` : ''),
+      manquantes.length === 0 && Object.keys(defauts).length === 16 && empreintes.size === 16 && ecarts.length === 0,
     )
 
     /**
@@ -301,12 +417,16 @@ await jouer('brosses', async (j) => {
      * ailleurs, et le vert du banc laissait croire qu'il était couvert.
      */
     if (TEMOIN === '') {
-      j.note('NEUTRE NON JOUÉ : `ENCRE_TEMOIN` n’est pas défini — les 4 brosses historiques ne sont PAS couvertes par cette exécution.')
-      j.cas(
-        'neutre · le témoin d’avant-tranche est joignable',
-        'ENCRE_TEMOIN pointe un serveur servant l’arbre de base',
-        'ENCRE_TEMOIN absent',
-        false,
+      nonJoues++
+      j.note(
+        '⊘ NON JOUÉ · NEUTRE · les quatre brosses historiques au pixel — `ENCRE_TEMOIN` n’est pas ' +
+          'défini, donc ce banc n’a PAS vérifié que la table des brosses rend la même image qu’avant ' +
+          'la tranche (c’est le seul cas qui le voie). Pour le jouer : ' +
+          '`git worktree add /tmp/wt-temoin-brosses 8c81f00` (= be986ff^), ' +
+          '`cp -Rc node_modules /tmp/wt-temoin-brosses/node_modules`, ' +
+          '`(cd /tmp/wt-temoin-brosses && npx vite --port 5304 --strictPort)`, puis relancer avec ' +
+          'les DEUX serveurs nommés : `ENCRE_URL=<l’arbre sous test> ENCRE_TEMOIN=http://localhost:5304`. ' +
+          'Code de sortie 3 = « rien de rouge, mais pas tout joué ».',
       )
     } else {
       /**
@@ -513,3 +633,16 @@ await jouer('brosses', async (j) => {
     await fermer()
   }
 })
+
+/**
+ * LE CODE DE SORTIE PORTE LE TROISIÈME ÉTAT. `jouer()` vient de poser 0 ou 1 ;
+ * un banc sans rouge mais dont un cas n'a pas pu être joué sort en 3, pour que
+ * « le banc est vert » ne se lise pas sur une exécution qui n'a pas tout
+ * vérifié. Même convention que `banc-boucle-ronde.mjs`.
+ */
+if (nonJoues > 0) {
+  if (process.exitCode === 0) process.exitCode = 3
+  console.log(
+    `  ⚠️ ${nonJoues} cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code de sortie ${process.exitCode}).`,
+  )
+}

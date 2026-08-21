@@ -55,6 +55,20 @@
  * entrées. Aucun chiffre d'« avant » n'est recopié à la main : ils sont
  * RECALCULÉS à chaque exécution, ce qui est la seule façon qu'ils ne périment
  * pas (leçons n°104 et n°116).
+ *
+ * ═══ COMMENT LE LANCER, ET CE QUE SON CODE DE SORTIE VEUT DIRE ═══
+ *
+ *     npm run banc:boucle-ronde              # base « avant » = 2506a9a
+ *     BANC_BASE=<commit> npm run banc:boucle-ronde
+ *
+ * Aucun serveur, aucun navigateur : le banc appelle le module. Le seul cas
+ * sensible à la charge est le COÛT, qui se saute lui-même hors fenêtre calme.
+ *
+ *   code 0 — tout vert ET tout joué ;
+ *   code 1 — au moins un cas ROUGE ;
+ *   code 3 — zéro rouge mais au moins un cas NON JOUÉ (le banc n'a pas tout
+ *            vérifié : typiquement le coût, machine chargée) ;
+ *   code 2 — les deux versions n'ont pas pu être bâties (esbuild/git).
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
@@ -171,6 +185,63 @@ function virgule(nPts = 10) {
     pts.push([CX + 11 * Math.cos(th), CY + 11 * Math.sin(th), 0.5])
   }
   return pts
+}
+
+/**
+ * UN CROCHET QUI TOURNE BEAUCOUP SANS SE REFERMER — la forme qui exerce le
+ * facteur d'ANGLE **tout seul, et de près**.
+ *
+ * ⚠️ ELLE EXISTE PARCE QUE LA VIRGULE NE POUVAIT PAS LE FAIRE (audit du banc,
+ * leçon n°123). Sur la virgule, les trois facteurs sont hors de leur plage
+ * utile : l'angle à ~4× le plafond, la longueur à ~1,2× — la fenêtre est
+ * SATURÉE, donc aucune dégradation d'aucun des deux ne peut y rougir. Un arc
+ * SIMPLE ne peut pas s'en sortir : à tangentes de bout proches de 80°, sa
+ * longueur ne fait que ~1,08 fois sa corde, alors qu'il en faut 4 pour être à
+ * la fois DANS la fenêtre d'écart et hors de la plage saturée de la longueur.
+ * Il faut donc tourner BEAUCOUP (~280°) sur un petit rayon : la corde reste
+ * courte (le geste revient près de son départ), la longueur devient grande, et
+ * les tangentes de bout se retrouvent à ~80° l'une de l'autre — c'est-à-dire
+ * juste du bon côté de la rampe d'angle, à quelques degrés du basculement.
+ *
+ * `degres` est le paramètre BALAYÉ par le cas 6a bis : c'est lui qui donne la
+ * marge en degrés au lieu de la supposer.
+ */
+function crochet(degres, nPts = 90, R = 14) {
+  const pts = []
+  const D = (degres * Math.PI) / 180
+  for (let i = 0; i < nPts; i++) {
+    const th = D * (i / (nPts - 1)) - Math.PI * 0.1
+    pts.push([CX + R * Math.cos(th), CY + R * Math.sin(th), 0.5])
+  }
+  return pts
+}
+
+/**
+ * Cosinus entre les deux tangentes de BOUT, lues sur le geste brut à un
+ * échantillon de chaque côté — les mêmes deux vecteurs que `src/tessellate.ts`
+ * lit pour son facteur d'angle (`p1 − p0` et `pn − pn−1`). C'est de la
+ * géométrie du geste, pas une rampe du modèle : aucune constante n'est
+ * recopiée ici. Prémisse : au moins trois points, ce qu'ont toutes les formes
+ * de ce fichier.
+ */
+function cosBouts(p) {
+  if (p.length < 3) return NaN
+  const v0x = p[1][0] - p[0][0], v0y = p[1][1] - p[0][1]
+  const v1x = p[p.length - 1][0] - p[p.length - 2][0], v1y = p[p.length - 1][1] - p[p.length - 2][1]
+  return (v0x * v1x + v0y * v1y) / (Math.hypot(v0x, v0y) * Math.hypot(v1x, v1y))
+}
+
+/** Écart entre les deux bouts du geste brut — l'autre grandeur d'entrée. */
+function ecartBouts(p) {
+  return Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][1] - p[0][1])
+}
+
+/** Longueur de la ligne centrale LISSÉE, telle que le modèle la voit. */
+function longueurLissee(M, pts, opts) {
+  const c = M.centerlineFor(pts, opts)
+  let L = 0
+  for (let i = 1; i < c.x.length; i++) L += Math.hypot(c.x[i] - c.x[i - 1], c.y[i] - c.y[i - 1])
+  return L
 }
 
 /** Un petit « o » : court, mais bel et bien refermé. */
@@ -314,10 +385,33 @@ function bitIdentique(a, b) { return a.n === b.n && a.i === b.i && a.cle === b.c
 let echecs = 0
 let nonJoues = 0
 const CAS = []
+/**
+ * UN CAS, SA MESURE, ET SA LECTURE — trois choses, et la troisième ne survit
+ * PAS à un échec.
+ *
+ * `detail` est soit une chaîne (une mesure nue), soit `{ mesure, lecture }` :
+ * la MESURE est ce que l'instrument a lu (des chiffres, une signature brosse
+ * par brosse) et s'imprime dans les deux états ; la LECTURE est la phrase qui
+ * INTERPRÈTE le cas vert (« ce qui la protège est… », « la tranche ne touche
+ * pas… ») et ne s'imprime QUE si le cas est vert.
+ *
+ * ⚠️ POURQUOI CETTE SÉPARATION — sans elle, `detail` partait tel quel sous la
+ * croix, et le rapport d'un cas ROUGE affirmait à Reda le contraire de son
+ * propre verdict : « ✗ ÉCHEC 6d′ … à r = 3 le fuseau est INTACT (géométrie
+ * identique à l'avant, au bit) », alors que c'est exactement ce que l'échec
+ * venait de démentir. C'est le motif n°116 (une phrase survit au fait qu'elle
+ * décrivait) à l'échelle d'une exécution : au rouge, on rend les chiffres et on
+ * se tait sur ce qu'ils voulaient dire.
+ */
 function cas(nom, ok, detail) {
-  CAS.push({ nom, ok, detail })
+  const mesure = typeof detail === 'string' ? detail : detail.mesure
+  const lecture = typeof detail === 'string' ? '' : detail.lecture
+  CAS.push({ nom, ok, detail: mesure })
   if (!ok) echecs++
-  console.log(`${ok ? '  ✓' : '  ✗ ÉCHEC'}  ${nom}\n        ${detail}`)
+  const corps = ok
+    ? mesure + (lecture === '' ? '' : ' ' + lecture)
+    : mesure + (lecture === '' ? '' : '\n        (la lecture de ce cas décrit son état VERT : non imprimée sous un échec)')
+  console.log(`${ok ? '  ✓' : '  ✗ ÉCHEC'}  ${nom}\n        ${corps}`)
 }
 /**
  * TROISIÈME ÉTAT — « pas joué » n'est ni vert ni rouge.
@@ -363,15 +457,23 @@ const tessSrc = readFileSync(join(RACINE, 'src/tessellate.ts'), 'utf8')
       : `DÉRIVE sur : ${manquants.join(', ')} — la table du banc ne décrit plus le produit`)
 }
 
-cas('P2 — `simulatePressure` est bien branché sur le TYPE DE POINTEUR',
-  /simulatePressure:\s*dyn\s*\?\s*false\s*:\s*p\.pressureOn\s*\?\s*pointerType\s*!==\s*'pen'\s*:\s*false/.test(mainSrc),
-  'src/main.ts `makeBrush` : stylet ⇒ pression réelle, souris/doigt ⇒ simulée. '
-  + 'Si ça change, les cas 1/2/7 mesurent un chemin que personne n\'emprunte.')
+{
+  const branche = /simulatePressure:\s*dyn\s*\?\s*false\s*:\s*p\.pressureOn\s*\?\s*pointerType\s*!==\s*'pen'\s*:\s*false/.test(mainSrc)
+  cas('P2 — `simulatePressure` est bien branché sur le TYPE DE POINTEUR', branche, {
+    mesure: `motif \`simulatePressure: dyn ? false : p.pressureOn ? pointerType !== 'pen'\` ${branche ? 'PRÉSENT' : 'ABSENT'} dans src/main.ts`,
+    lecture: '`makeBrush` : stylet ⇒ pression réelle, souris/doigt ⇒ simulée. '
+      + 'Si ça change, les cas 1/2/7 mesurent un chemin que personne n\'emprunte.',
+  })
+}
 
-cas('P3 — l\'ingestion lit `getCoalescedEvents`',
-  /const coalesced = e\.getCoalescedEvents/.test(mainSrc),
-  'Le pas entre deux points de trait est donc celui du PÉRIPHÉRIQUE (~100-125 Hz '
-  + 'à la souris) et non celui de la frame — c\'est de là que sort le pas de référence.')
+{
+  const lu = /const coalesced = e\.getCoalescedEvents/.test(mainSrc)
+  cas('P3 — l\'ingestion lit `getCoalescedEvents`', lu, {
+    mesure: `motif \`const coalesced = e.getCoalescedEvents\` ${lu ? 'PRÉSENT' : 'ABSENT'} dans src/main.ts`,
+    lecture: 'Le pas entre deux points de trait est donc celui du PÉRIPHÉRIQUE (~100-125 Hz '
+      + 'à la souris) et non celui de la frame — c\'est de là que sort le pas de référence.',
+  })
+}
 
 const PAS_REF = Number((tessSrc.match(/const PAS_REFERENCE = (\d+(?:\.\d+)?)/) ?? [])[1])
 cas('P4 — le pas de référence est lisible et vaut ce que le banc annonce',
@@ -425,10 +527,10 @@ for (const [cle, b] of Object.entries(BROSSES)) {
     jette !== '' ? `JETTE — ${jette}` : `${g.vertexCount} sommets, ${g.indexCount} index (attendu 30/78)`)
 }
 
-cas('1 — la plume descend sous 12 % d\'ondulation',
-  ondulPlumeApres < 12,
-  `plume ${ondulPlumeApres.toFixed(1)} % (cible < 12 %) · pointe carrée ${ondulCarree.toFixed(1)} % — `
-  + 'le serpentin de main est le MÊME pour toutes les brosses, seule change la largeur qui l\'affiche')
+cas('1 — la plume descend sous 12 % d\'ondulation', ondulPlumeApres < 12, {
+  mesure: `plume ${ondulPlumeApres.toFixed(1)} % (cible < 12 %) · pointe carrée ${ondulCarree.toFixed(1)} %`,
+  lecture: '— le serpentin de main est le MÊME pour toutes les brosses, seule change la largeur qui l\'affiche',
+})
 
 // ═══════════════════════════ CAS 2 ═══════════════════════════
 
@@ -456,10 +558,11 @@ console.log('  brosse                     | r nominal | r avant | r après | apr
     pire = Math.max(pire, Math.abs(ratio - 1))
     console.log(`  ${b.nom.padEnd(27)}| ${rn.toFixed(2).padStart(9)} | ${mA.toFixed(2).padStart(7)} | ${mB.toFixed(2).padStart(7)} | ${(ratio * 100).toFixed(1).padStart(14)} %`)
   }
-  cas('2 — au pas de référence, chaque brosse rend sa taille nominale à ±5 %',
-    pire < 0.05,
-    `écart maximal ${(pire * 100).toFixed(1)} % — c'est l'invariant qui SOURCE la constante : `
-    + 'une même main donne la même expression sur toutes les brosses')
+  cas('2 — au pas de référence, chaque brosse rend sa taille nominale à ±5 %', pire < 0.05, {
+    mesure: `écart maximal ${(pire * 100).toFixed(1)} % (seuil 5 %)`,
+    lecture: '— c\'est l\'invariant qui SOURCE la constante : une même main donne la même '
+      + 'expression sur toutes les brosses',
+  })
 }
 
 // ═══════════════════════════ CAS 3 ═══════════════════════════
@@ -477,10 +580,10 @@ titre('CAS 3 — CONTRE-PREUVE : le STYLET et le trait OUVERT ne bougent pas d\'
     if (!id) tousIdentiques = false
     details.push(`${b.nom.split(' ')[0]}${id ? '=' : '≠'}`)
   }
-  cas('3 — au stylet, sur un arc ouvert, la géométrie est IDENTIQUE AU BIT',
-    tousIdentiques,
-    `${details.join(' ')} — sommets et index inchangés sur les 4 brosses. `
-    + 'La tranche ne touche ni la pression réelle ni les traits qui ne se referment pas.')
+  cas('3 — au stylet, sur un arc ouvert, la géométrie est IDENTIQUE AU BIT', tousIdentiques, {
+    mesure: `${details.join(' ')} — sommets et index comparés sur les 4 brosses`,
+    lecture: '(inchangés) : la tranche ne touche ni la pression réelle ni les traits qui ne se referment pas.',
+  })
 }
 
 // ═══════════════════════════ CAS 4 ═══════════════════════════
@@ -504,10 +607,11 @@ console.log('  brosse                     | pointeur | filet avant | filet aprè
       pireApres = Math.max(pireApres, ap.filet)
     }
   }
-  cas('4a — le filet des brosses à fuseau tombe sous 1 % du tour',
-    pireApres < 1,
-    `pire cas après = ${pireApres.toFixed(2)} % · les brosses SANS fuseau (technique, `
-    + 'surligneur) étaient déjà à 0 et le restent, elles ne figurent donc pas au tableau.')
+  cas('4a — le filet des brosses à fuseau tombe sous 1 % du tour', pireApres < 1, {
+    mesure: `pire cas après = ${pireApres.toFixed(2)} % (seuil 1 %)`,
+    lecture: '· les brosses SANS fuseau (technique, surligneur) étaient déjà à 0 et le restent, '
+      + 'elles ne figurent donc pas au tableau.',
+  })
 
   // Le résidu du VRAI stylet, qui n'est PAS un défaut : la main a levé la pointe.
   // Le « filet » (seuil à 40 %) est trop grossier pour le voir ; on lit donc
@@ -517,11 +621,12 @@ console.log('  brosse                     | pointeur | filet avant | filet aprè
     const c = APRES.centerlineFor(avecPressionStylet(boucle(42)), o)
     const med = [...c.r].sort((a, b) => a - b)[Math.floor(c.r.length / 2)]
     const bout = c.r[c.r.length - 1]
-    cas('4b — au stylet, le relâché de fin amincit toujours, et c\'est VOULU', bout < med,
-      `rayon du dernier point ${bout.toFixed(2)} px contre ${med.toFixed(2)} px de médiane `
-      + `(${((bout / med - 1) * 100).toFixed(0)} %). Ce n'est pas le fuseau, c'est la main qui `
-      + 'lève la pointe : la tranche ne touche pas à la pression réelle (cas 3), et ce '
-      + 'résidu-là doit rester.')
+    cas('4b — au stylet, le relâché de fin amincit toujours, et c\'est VOULU', bout < med, {
+      mesure: `rayon du dernier point ${bout.toFixed(2)} px contre ${med.toFixed(2)} px de médiane `
+        + `(${((bout / med - 1) * 100).toFixed(0)} %)`,
+      lecture: '— ce n\'est pas le fuseau, c\'est la main qui lève la pointe : la tranche ne touche '
+        + 'pas à la pression réelle (cas 3), et ce résidu-là doit rester.',
+    })
   }
 }
 
@@ -533,13 +638,21 @@ titre('CAS 5 — POLARITÉ (leçon n°117) : le correctif n°2 SEUL, isolé du n
   // sur la boucle et RIEN QUE sur elle.
   const oPlume = optsFor(BROSSES.pen, 'pen', { thinning: 0, simulatePressure: false })
   const ouvert = arcOuvert(60)
-  const idOuvert = bitIdentique(empreinte(AVANT, ouvert, oPlume), empreinte(APRES, ouvert, oPlume))
+  const eOuvA = empreinte(AVANT, ouvert, oPlume), eOuvB = empreinte(APRES, ouvert, oPlume)
+  const idOuvert = bitIdentique(eOuvA, eOuvB)
   const fermee = boucle(42)
-  const idFerme = bitIdentique(empreinte(AVANT, fermee, oPlume), empreinte(APRES, fermee, oPlume))
-  cas('5a — trait OUVERT : bit-identique (le fuseau est intact)', idOuvert,
-    'un arc de 0,9 π qui ne revient pas près de son départ garde ses deux fuseaux à l\'octet')
-  cas('5b — trait FERMÉ : la géométrie CHANGE (le correctif mord bien)', !idFerme,
-    'sans ce témoin, le cas 5a serait vert même si le bloc entier était mort')
+  const eFerA = empreinte(AVANT, fermee, oPlume), eFerB = empreinte(APRES, fermee, oPlume)
+  const idFerme = bitIdentique(eFerA, eFerB)
+  cas('5a — trait OUVERT : bit-identique (le fuseau est intact)', idOuvert, {
+    mesure: `arc ouvert : avant ${eOuvA.n} sommets/${eOuvA.i} index, après ${eOuvB.n}/${eOuvB.i} — `
+      + `géométrie ${idOuvert ? 'identique' : 'DIFFÉRENTE'} au bit`,
+    lecture: '; un arc de 0,9 π qui ne revient pas près de son départ garde ses deux fuseaux à l\'octet',
+  })
+  cas('5b — trait FERMÉ : la géométrie CHANGE (le correctif mord bien)', !idFerme, {
+    mesure: `boucle : avant ${eFerA.n} sommets/${eFerA.i} index, après ${eFerB.n}/${eFerB.i} — `
+      + `géométrie ${idFerme ? 'IDENTIQUE' : 'différente'} au bit`,
+    lecture: '; sans ce témoin, le cas 5a serait vert même si le bloc entier était mort',
+  })
 }
 
 // ═══════════════════════════ CAS 6 ═══════════════════════════
@@ -550,21 +663,71 @@ titre('CAS 6 — FAUX POSITIF : une virgule garde son fuseau, un petit « o » n
   const v = virgule()
   const idV = bitIdentique(empreinte(AVANT, v, o), empreinte(APRES, v, o))
   const seuilV = (BROSSES.pen.taperStart + BROSSES.pen.taperEnd) * BROSSES.pen.size
-  const ecartV = Math.hypot(v[v.length - 1][0] - v[0][0], v[v.length - 1][1] - v[0][1])
-  const cV = APRES.centerlineFor(v, o)
-  let longV = 0
-  for (let i = 1; i < cV.x.length; i++) longV += Math.hypot(cV.x[i] - cV.x[i - 1], cV.y[i] - cV.y[i - 1])
-  cas('6a — une virgule (brève, incurvée, NON refermée) est intacte au bit', idV,
-    `écart entre les bouts ${ecartV.toFixed(1)} px : elle ENTRE bien dans la fenêtre `
-    + `(${(2 * seuilV).toFixed(0)} px), donc le cas n'est pas vide. Ce qui la protège est le `
-    + `facteur de LONGUEUR : ${longV.toFixed(0)} px de tracé pour un seuil de ${seuilV} px. `
-    + 'Sans lui, tout geste bref qui s\'incurve perdrait son fuseau.')
+  const ecartV = ecartBouts(v)
+  const longV = longueurLissee(APRES, v, o)
+  const cosV = cosBouts(v)
+  /**
+   * ⚠️ CE CAS A ÉTÉ REPRIS APRÈS AUDIT, SUR LES DEUX MOITIÉS. Il affirmait :
+   * « ce qui la protège est le facteur de LONGUEUR : 36 px de tracé pour un
+   * seuil de 12 px ; sans lui, tout geste bref qui s'incurve perdrait son
+   * fuseau. » Les deux moitiés étaient fausses par arithmétique — la virgule
+   * revient sur elle-même (cos ≈ −1), c'est donc l'ANGLE qui la protège, et
+   * retirer la longueur du max la laisse intacte. Pire, les deux facteurs sont
+   * ÉCRÊTÉS au plafond sur cette forme : le cas ne peut détecter la dégradation
+   * ni de l'un ni de l'autre (fenêtre saturée, leçon n°123).
+   *
+   * Il ne dit donc plus POURQUOI : il imprime les trois grandeurs d'entrée
+   * mesurées (écart des bouts, longueur lissée, cosinus des tangentes brutes)
+   * et laisse la falsifiabilité au cas 6a bis, qui est bâti pour ça.
+   */
+  cas('6a — une virgule (brève, incurvée, NON refermée) est intacte au bit', idV, {
+    mesure: `écart des bouts ${ecartV.toFixed(1)} px (fenêtre ${(2 * seuilV).toFixed(0)} px, donc le cas `
+      + `n'est pas vide) · longueur lissée ${longV.toFixed(0)} px · cos des tangentes ${cosV.toFixed(4)}`,
+    lecture: '— la virgule REVIENT sur elle-même, elle est donc protégée par la tangente. '
+      + '⚠️ Ce cas ne peut PAS détecter une dégradation : sur cette forme, angle et longueur '
+      + 'sont tous deux au-delà de leur plafond (fenêtre saturée). C\'est 6a bis qui mord.',
+  })
+
+  /**
+   * 6a bis — LA MÊME PROMESSE, MAIS FALSIFIABLE : une forme protégée par le
+   * facteur d'ANGLE **seul**, et de peu. On balaie l'angle balayé du crochet et
+   * l'on mesure OÙ la géométrie bascule ; la forme du cas est prise quelques
+   * degrés avant ce basculement. La marge est donc MESURÉE en degrés à chaque
+   * exécution, pas supposée — et si le mécanisme d'angle est affaibli, la forme
+   * du cas passe de l'autre côté et ce cas ROUGIT.
+   */
+  const DEG_CAS = 282
+  const cr = crochet(DEG_CAS)
+  const idC = bitIdentique(empreinte(AVANT, cr, o), empreinte(APRES, cr, o))
+  let bascule = null
+  for (let d = DEG_CAS + 1; d <= 320; d++) {
+    if (!bitIdentique(empreinte(AVANT, crochet(d), o), empreinte(APRES, crochet(d), o))) { bascule = d; break }
+  }
+  const ecartC = ecartBouts(cr)
+  const longC = longueurLissee(APRES, cr, o)
+  cas('6a bis — un crochet protégé par la TANGENTE SEULE, fenêtre NON saturée, est intact au bit',
+    idC && bascule !== null && bascule - DEG_CAS <= 20, {
+      mesure: `crochet de ${DEG_CAS}° : écart des bouts ${ecartC.toFixed(1)} px (fenêtre ${(2 * seuilV).toFixed(0)} px) `
+        + `· longueur lissée ${longC.toFixed(0)} px (soit ${(longC / (4 * seuilV)).toFixed(2)} × la plage `
+        + `où la longueur protège) · cos des tangentes ${cosBouts(cr).toFixed(3)} · géométrie `
+        + `${idC ? 'identique' : 'DIFFÉRENTE'} au bit · bascule mesurée à `
+        + `${bascule === null ? 'JAMAIS ≤ 320°' : bascule + '° (marge ' + (bascule - DEG_CAS) + '°)'}`,
+      lecture: '— ni l\'écart ni la longueur ne peuvent le sauver ici (tous deux hors de leur '
+        + 'plage protectrice) : seule la tangente le tient, et à quelques degrés près. Un '
+        + 'facteur d\'angle affaibli fait donc tomber ce cas, ce que la virgule ne saurait voir.',
+    })
+
   const r = petitRond()
-  const idR = bitIdentique(empreinte(AVANT, r, o), empreinte(APRES, r, o))
-  cas('6b — un petit « o » de 14 px de rayon EST pris pour une boucle', !idR,
-    'et c\'est le comportement voulu : un rond reste un rond, sa fermeture se voit autant '
-    + 'qu\'un grand. La règle ne dit pas « est-ce un cercle » mais « les deux zones '
-    + 'amincies se touchent-elles » — ce qui est le défaut lui-même.')
+  const eRA = empreinte(AVANT, r, o), eRB = empreinte(APRES, r, o)
+  const idR = bitIdentique(eRA, eRB)
+  cas('6b — un petit « o » de 14 px de rayon EST pris pour une boucle', !idR, {
+    mesure: `petit rond : écart des bouts ${ecartBouts(r).toFixed(1)} px · cos des tangentes `
+      + `${cosBouts(r).toFixed(3)} · avant ${eRA.n} sommets/${eRA.i} index, après ${eRB.n}/${eRB.i} — `
+      + `géométrie ${idR ? 'IDENTIQUE' : 'différente'} au bit`,
+    lecture: '; c\'est le comportement voulu : un rond reste un rond, sa fermeture se voit autant '
+      + 'qu\'un grand. La règle ne dit pas « est-ce un cercle » mais « les deux zones '
+      + 'amincies se touchent-elles » — ce qui est le défaut lui-même.',
+  })
 }
 
 // ═══════════════════════════ CAS 6ter ═══════════════════════════
@@ -581,11 +744,9 @@ console.log('  c\'est là que le risque de portée est réel.')
   let porteuses = 0
   for (const [nom, f] of Object.entries(ECRITURES)) {
     const p = f()
-    const ec = Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][1] - p[0][1])
+    const ec = ecartBouts(p)
     const dedans = ec < 2 * seuilP
-    const v0x = p[1][0] - p[0][0], v0y = p[1][1] - p[0][1]
-    const v1x = p[p.length - 1][0] - p[p.length - 2][0], v1y = p[p.length - 1][1] - p[p.length - 2][1]
-    const cos = (v0x * v1x + v0y * v1y) / (Math.hypot(v0x, v0y) * Math.hypot(v1x, v1y))
+    const cos = cosBouts(p)
     const id = bitIdentique(empreinte(AVANT, p, o), empreinte(APRES, p, o))
     // Seules les formes qui ENTRENT dans la fenêtre exercent la tangente : une
     // forme dont les bouts sont trop éloignés sort avant, et serait verte quoi
@@ -594,10 +755,13 @@ console.log('  c\'est là que le risque de portée est réel.')
     console.log(`  ${nom.padEnd(23)}| ${ec.toFixed(0).padStart(11)} | ${(dedans ? 'OUI (porteuse)' : 'non (hors sujet)').padStart(17)} | ${cos.toFixed(3).padStart(13)} | ${id ? 'oui' : 'NON'}`)
   }
   cas('6c — les formes d\'écriture QUI ENTRENT dans la fenêtre restent intactes au bit',
-    tous && porteuses >= 2,
-    `${porteuses} forme(s) porteuse(s) — c'est la continuité de TANGENTE qui les sauve, `
-    + 'la distance seule les aurait prises. Le compte de porteuses est asséré : sans lui, '
-    + 'des formes toutes hors fenêtre rendraient ce cas vert sans rien exercer.')
+    tous && porteuses >= 2, {
+      mesure: `${porteuses} forme(s) porteuse(s) sur ${Object.keys(ECRITURES).length}, `
+        + `${tous ? 'toutes intactes' : 'AU MOINS UNE ENTAMÉE'} au bit (colonne « intact ? » ci-dessus)`,
+      lecture: '— c\'est la continuité de TANGENTE qui les sauve, la distance seule les aurait '
+        + 'prises. Le compte de porteuses est asséré : sans lui, des formes toutes hors fenêtre '
+        + 'rendraient ce cas vert sans rien exercer.',
+    })
 }
 
 // ═══════════════════════════ CAS 6d ═══════════════════════════
@@ -650,19 +814,22 @@ console.log('  taille du rond — invariante d\'échelle, donc un saut y est un 
   const intactEnPetit = bitIdentique(empreinte(AVANT, petit, o), empreinte(APRES, petit, o))
   const effaceEnGrand = bitIdentique(empreinte(APRES, grand, o), empreinte(AVANT, grand, sansFuseau))
   cas('6d\u2032 — le balayage TRAVERSE les deux régimes, prouvé au bit',
-    intactEnPetit && effaceEnGrand,
-    `à r = 3 le fuseau est INTACT (géométrie identique à l'avant, au bit) ; à r = 40 il est `
-    + 'EFFACÉ (identique à un tracé sans fuseau, au bit). Le balayage passe donc bien de l\'un '
-    + 'à l\'autre, et le cas 6d ne mesure pas la continuité d\'un bloc mort. Une simple borne '
-    + 'sur l\'écart des deux courbes aurait été un chiffre arbitraire ; ceci est une preuve.')
+    intactEnPetit && effaceEnGrand, {
+      mesure: `r = 3 : fuseau ${intactEnPetit ? 'INTACT' : 'DÉJÀ ENTAMÉ'} (comparé au bit à l'avant) · `
+        + `r = 40 : fuseau ${effaceEnGrand ? 'EFFACÉ' : 'ENCORE PRÉSENT'} (comparé au bit à un tracé sans fuseau)`,
+      lecture: '— le balayage passe donc bien de l\'un à l\'autre, et le cas 6d ne mesure pas la '
+        + 'continuité d\'un bloc mort. Une simple borne sur l\'écart des deux courbes aurait été '
+        + 'un chiffre arbitraire ; ceci est une preuve.',
+    })
 
-  cas('6d — aucune falaise sur 740 rayons : le pire saut reste sous 1 %',
-    bAp.pireRel < 1,
-    `pire saut ${bAp.pireRel.toFixed(3)} % pour un pas de rayon de 0,05 px, contre `
-    + `${bAv.pireRel.toFixed(3)} % avant. La version qu'a bloquée la garde adverse portait un `
-    + 'prédicat franc sur la longueur : deux ronds voisins (rayon 7,6 et 7,7) y rendaient l\'un '
-    + 'ses deux fuseaux, l\'autre aucun. Un balayage le trouve où un cas épinglé ne verrait que '
-    + 'le point qu\'on a choisi de regarder.')
+  cas('6d — aucune falaise sur 740 rayons : le pire saut reste sous 1 %', bAp.pireRel < 1, {
+    mesure: `pire saut ${bAp.pireRel.toFixed(3)} % (à r ≈ ${bAp.ouR.toFixed(2)}, seuil 1 %) pour un pas `
+      + `de rayon de 0,05 px, contre ${bAv.pireRel.toFixed(3)} % avant`,
+    lecture: '. La version qu\'a bloquée la garde adverse portait un prédicat franc sur la '
+      + 'longueur : deux ronds voisins (rayon 7,6 et 7,7) y rendaient l\'un ses deux fuseaux, '
+      + 'l\'autre aucun. Un balayage le trouve où un cas épinglé ne verrait que le point qu\'on '
+      + 'a choisi de regarder.',
+  })
 
   // ── BALAYAGE TEMPOREL : le rond tracé point par point, comme le trait vif ──
   console.log('  Et le même rond tracé POINT PAR POINT, comme le fait le trait en cours.')
@@ -697,12 +864,13 @@ console.log('  taille du rond — invariante d\'échelle, donc un saut y est un 
     console.log(`  rond r=${String(rad).padStart(2)} : pire saut du bout entre 2 frames — avant ${tAv.pire.toFixed(1)} pts · après ${tAp.pire.toFixed(1)} pts (au point ${tAp.ouK}/90)`)
   }
   cas('6e — au trait vif, le bout ne saute pas de plus de 25 points de pourcentage',
-    pireApres < 25,
-    `pire saut ${pireApres.toFixed(1)} points de % du rayon nominal (avant : ${pireAvant.toFixed(1)}). `
-    + '⚠️ CE QUI RESTE N\'EST PAS UN DÉFAUT MAIS UNE QUESTION DE GATE : le fuseau de queue '
+    pireApres < 25, {
+      mesure: `pire saut ${pireApres.toFixed(1)} points de % du rayon nominal, seuil 25 (avant : ${pireAvant.toFixed(1)})`,
+      lecture: '. ⚠️ CE QUI RESTE N\'EST PAS UN DÉFAUT MAIS UNE QUESTION DE GATE : le fuseau de queue '
     + 's\'aplatit quand la boucle se referme, sous la pointe, et à vitesse réelle la main '
     + 'traverse la fenêtre de fondu en un ou deux échantillons. Est-ce que ça se lit comme '
-    + '« la boucle se ferme » ou comme un clignotement ? Reda seul peut le dire.')
+    + '« la boucle se ferme » ou comme un clignotement ? Reda seul peut le dire.',
+    })
 }
 
 // ═══════════════════════════ CAS 7 ═══════════════════════════
@@ -733,11 +901,14 @@ console.log('  brosse                     | r avant | r après | variation')
     // Pas un littéral `true` (parqué de la garde) : la table est informative,
     // mais sa PRÉMISSE s'asserte — l'effet rétroactif existe et l'instrument
     // l'a vu. Un `pire` à 0 ou NaN dirait « la sonde n'a rien mesuré ».
-    Number.isFinite(pire) && pire > 0,
-    `les traits souris déjà posés s'épaississent de jusqu'à ${pire.toFixed(0)} % au prochain `
-    + 'recuisson. ⚠️ ARBITRAGE DE GATE : soit c\'est la réparation de l\'existant, soit il faut '
-    + 'baker le rayon au posé (main.ts, hors périmètre de cette tranche). Les morceaux DÉCOUPÉS, '
-    + 'eux, portent `bakedRadius` et ne bougent pas.')
+    Number.isFinite(pire) && pire > 0, {
+      mesure: `variation maximale mesurée ${Number.isFinite(pire) ? pire.toFixed(0) + ' %' : 'NON FINIE'} `
+        + '(la sonde exige une variation FINIE et NON NULLE)',
+      lecture: '— les traits souris déjà posés s\'épaississent d\'autant au prochain recuisson. '
+        + '⚠️ ARBITRAGE DE GATE : soit c\'est la réparation de l\'existant, soit il faut baker le '
+        + 'rayon au posé (main.ts, hors périmètre de cette tranche). Les morceaux DÉCOUPÉS, eux, '
+        + 'portent `bakedRadius` et ne bougent pas.',
+    })
 }
 
 // ═══════════════════════════ CAS 8 ═══════════════════════════
@@ -782,10 +953,14 @@ console.log('  écart voulu | écart brut | fuseau restant (mesuré) | filet du 
     // de Reda (aucune borne sur les valeurs intermédiaires), mais elle doit
     // PROUVER qu'elle traverse — un fuseau quasi effacé au plus serré, quasi
     // plein au plus large. Sinon elle imprimerait neuf fois le même monde.
-    Number.isFinite(restes8[0]) && restes8[0] < 25 && restes8[restes8.length - 1] > 75,
-    'aucune borne ici : c\'est la table qui permet à Reda de dire si la fenêtre est trop '
-    + 'étroite pour ses boucles. Elle se règle en UN endroit (`seuil` dans buildProfile), et '
-    + 'ce tableau la relit depuis la géométrie rendue.')
+    Number.isFinite(restes8[0]) && restes8[0] < 25 && restes8[restes8.length - 1] > 75, {
+      mesure: `fuseau restant : ${Number.isFinite(restes8[0]) ? restes8[0].toFixed(0) + ' %' : 'NON FINI'} `
+        + `à écart 0 px (attendu < 25 %) → ${restes8[restes8.length - 1].toFixed(0)} % à écart 40 px `
+        + '(attendu > 75 %)',
+      lecture: '. Aucune borne sur les valeurs intermédiaires : c\'est la table qui permet à Reda '
+        + 'de dire si la fenêtre est trop étroite pour ses boucles. Elle se règle en UN endroit '
+        + '(`seuil` dans buildProfile), et ce tableau la relit depuis la géométrie rendue.',
+    })
 }
 
 // ═══════════════════════════ CAS 9 ═══════════════════════════
@@ -797,10 +972,17 @@ titre('CAS 9 — INVARIANCE AU ZOOM : la pression simulée ne dépend pas de `de
   const r1 = Array.from(APRES.bakeRadius(p, { ...o, detail: 1 }))
   const r64 = Array.from(APRES.bakeRadius(p, { ...o, detail: 64 }))
   const id = r1.length === r64.length && r1.every((v, i) => v === r64[i])
-  cas('9 — le rayon baké est identique à detail 1 et à detail 64', id,
-    'la constante est en px ÉCRAN AU MOMENT DU TRACÉ ; le zoom de la caméra part par '
-    + '`detail`/`radiusScale` et ne touche pas la récurrence. Un vieux trait revu de loin '
-    + 'garde exactement le rayon qu\'il aurait de près.')
+  {
+    const diff = r1.length === r64.length ? r1.findIndex((v, i) => v !== r64[i]) : -1
+    cas('9 — le rayon baké est identique à detail 1 et à detail 64', id, {
+      mesure: `${r1.length} vs ${r64.length} valeurs bakées · `
+        + (id ? 'toutes égales' : diff >= 0 ? `PREMIER ÉCART à l'indice ${diff} : ${r1[diff]} ≠ ${r64[diff]}`
+          : 'LONGUEURS DIFFÉRENTES'),
+      lecture: '— la constante est en px ÉCRAN AU MOMENT DU TRACÉ ; le zoom de la caméra part par '
+        + '`detail`/`radiusScale` et ne touche pas la récurrence. Un vieux trait revu de loin '
+        + 'garde exactement le rayon qu\'il aurait de près.',
+    })
+  }
 }
 
 // ═══════════════════════════ COÛT ═══════════════════════════
@@ -824,13 +1006,15 @@ console.log('  COMPARER en direct sur ses propres dessins, d\'un rechargement.')
     if (!id) tousBit = false
     dits.push(`${b.nom.split(' ')[0]}${id ? '=' : '≠'}`)
   }
-  cas('10a — sous `?pression=v1`, un trait ouvert est IDENTIQUE AU BIT à l\'avant', tousBit,
-    `${dits.join(' ')} — sommets et index inchangés sur les trois brosses à pression `
-    + 'simulée. La porte rend exactement l\'ancien moteur de largeur.')
+  cas('10a — sous `?pression=v1`, un trait ouvert est IDENTIQUE AU BIT à l\'avant', tousBit, {
+    mesure: `${dits.join(' ')} — sommets et index comparés sur les trois brosses à pression simulée`,
+    lecture: '(inchangés) : la porte rend exactement l\'ancien moteur de largeur.',
+  })
 
   // 10b — la question de Reda, sur le cas 7 : ses traits DÉJÀ RANGÉS.
   console.log('  brosse                     | r avant | r v1    | r v2 (défaut) | v1 = avant ?')
   let toutesEgales = true
+  let pireEcart10b = 0
   for (const [, b] of Object.entries(BROSSES)) {
     if (!b.pression) continue
     const src = boucle(42)
@@ -844,19 +1028,27 @@ console.log('  COMPARER en direct sur ses propres dessins, d\'un rechargement.')
     const r2 = juger(APRES, range, o).rMoy
     const egal = Math.abs(r1 - rA) < 1e-9
     if (!egal) toutesEgales = false
+    pireEcart10b = Math.max(pireEcart10b, Math.abs(r1 - rA))
     console.log(`  ${b.nom.padEnd(27)}| ${rA.toFixed(3).padStart(7)} | ${r1.toFixed(3).padStart(7)} | ${r2.toFixed(3).padStart(13)} | ${egal ? 'oui' : 'NON'}`)
   }
-  cas('10b — sur un trait DÉJÀ RANGÉ, v1 rend la largeur d\'avant à 1e-9 près', toutesEgales,
-    'c\'est la garantie que Reda peut recharger avec `?pression=v1` et retrouver ses dessins '
-    + 'tels qu\'il les a faits, pour comparer au doigt plutôt que de mémoire.')
+  cas('10b — sur un trait DÉJÀ RANGÉ, v1 rend la largeur d\'avant à 1e-9 près', toutesEgales, {
+    mesure: `pire écart |r(v1) − r(avant)| = ${pireEcart10b.toExponential(2)} px sur les brosses à `
+      + 'pression simulée (tolérance 1e-9)',
+    lecture: '— c\'est la garantie que Reda peut recharger avec `?pression=v1` et retrouver ses '
+      + 'dessins tels qu\'il les a faits, pour comparer au doigt plutôt que de mémoire.',
+  })
 
   // 10c — GARDE DE COMPLICITÉ : sans elle, un module qui ignorerait la query
   // rendrait 10a et 10b verts en étant resté en v2… ou l'inverse.
   const o = optsFor(BROSSES.pen, 'mouse')
-  const differe = !bitIdentique(empreinte(APRES, ouvert, o), empreinte(APRES_V1, ouvert, o))
-  cas('10c — les deux instances du MÊME bundle diffèrent bien (la query est lue)', differe,
-    'le défaut est v2 et la porte est v1 : si la query n\'était pas lue, les deux instances '
-    + 'seraient identiques et les cas 10a/10b ne prouveraient rien.')
+  const eV2 = empreinte(APRES, ouvert, o), eV1 = empreinte(APRES_V1, ouvert, o)
+  const differe = !bitIdentique(eV2, eV1)
+  cas('10c — les deux instances du MÊME bundle diffèrent bien (la query est lue)', differe, {
+    mesure: `v2 ${eV2.n} sommets/${eV2.i} index · v1 ${eV1.n}/${eV1.i} — géométries `
+      + `${differe ? 'différentes' : 'IDENTIQUES'} au bit`,
+    lecture: '; le défaut est v2 et la porte est v1 : si la query n\'était pas lue, les deux '
+      + 'instances seraient identiques et les cas 10a/10b ne prouveraient rien.',
+  })
 
   /**
    * 10d — CE QUE LA PORTE NE FAIT PAS, et il faut que ce soit écrit noir sur
@@ -870,12 +1062,14 @@ console.log('  COMPARER en direct sur ses propres dessins, d\'un rechargement.')
   const idBoucle = bitIdentique(empreinte(AVANT, fermee, oB), empreinte(APRES_V1, fermee, oB))
   const filetAvant = juger(AVANT, fermee, oB).filet
   const filetV1 = juger(APRES_V1, fermee, oB).filet
-  cas('10d — la porte ne couvre QUE la pression, et le banc le dit', !idBoucle,
-    `sur une boucle, v1 diffère toujours de l'avant : le correctif n°2 y reste actif `
-    + `(filet du raccord ${filetAvant.toFixed(1)} % avant, ${filetV1.toFixed(1)} % sous v1). `
-    + '⚠️ À DIRE À REDA : `?pression=v1` n\'est pas « comme avant », c\'est « l\'ancienne '
-    + 'largeur avec le nouveau raccord ». C\'est voulu — les deux correctifs s\'arbitrent '
-    + 'séparément, et seul le premier est rétroactif sur ses dessins.')
+  cas('10d — la porte ne couvre QUE la pression, et le banc le dit', !idBoucle, {
+    mesure: `sur une boucle, v1 est ${idBoucle ? 'IDENTIQUE' : 'différent'} de l'avant au bit `
+      + `(filet du raccord ${filetAvant.toFixed(1)} % avant, ${filetV1.toFixed(1)} % sous v1)`,
+    lecture: '— le correctif n°2 y reste actif. ⚠️ À DIRE À REDA : `?pression=v1` n\'est pas '
+      + '« comme avant », c\'est « l\'ancienne largeur avec le nouveau raccord ». C\'est voulu — '
+      + 'les deux correctifs s\'arbitrent séparément, et seul le premier est rétroactif sur ses '
+      + 'dessins.',
+  })
 }
 
 titre('CAS 11 — LES SEIZE BROSSES (vague « brosses » B2) : fenêtre et fuseau résiduel')
@@ -902,15 +1096,21 @@ console.log('   • des fuseaux bien plus longs — donc des fenêtres de fermet
       taperTip: Number(lire('defTaperTip') ?? 0), tip: lire('defTip') ?? 'round',
     })
   }
-  cas('11a — la table des brosses est lue à la source, et elle en contient plus de quatre',
-    lues.length >= 4 && lues.every((b) => Number.isFinite(b.size) && Number.isFinite(b.taperEnd)),
-    `${lues.length} brosses lues dans src/tools.ts — le banc ne les code pas en dur, donc il `
-    + 'ne peut pas décrire une table périmée.')
+  {
+    const illisibles = lues.filter((b) => !Number.isFinite(b.size) || !Number.isFinite(b.taperEnd)).map((b) => b.cle)
+    cas('11a — la table des brosses est lue à la source, et elle en contient plus de quatre',
+      lues.length >= 4 && illisibles.length === 0, {
+        mesure: `${lues.length} brosses lues dans src/tools.ts (attendu ≥ 4)`
+          + (illisibles.length > 0 ? ` · CHAMPS ILLISIBLES sur : ${illisibles.join(', ')}` : ''),
+        lecture: '— le banc ne les code pas en dur, donc il ne peut pas décrire une table périmée.',
+      })
+  }
 
   console.log('  brosse                 | taille | fuseaux px  | tip résiduel | fenêtre px | P/D/hachure intacts ?')
   let tousIntacts = true
   let avecPointe = 0
   const aFuseau = []
+  const entamees = []
   for (const b of lues) {
     const o = {
       size: b.size, thinning: b.pression ? b.thinning : 0, streamline: b.streamline,
@@ -922,16 +1122,22 @@ console.log('   • des fuseaux bien plus longs — donc des fenêtres de fermet
     if (b.taperTip > 0) avecPointe++
     // Les formes d'écriture doivent rester intactes AU BIT sur TOUTES les brosses.
     let ok = true
-    for (const [, f] of Object.entries(ECRITURES)) {
-      if (!bitIdentique(empreinte(AVANT, f(), o), empreinte(APRES, f(), o))) ok = false
+    for (const [nomForme, f] of Object.entries(ECRITURES)) {
+      if (!bitIdentique(empreinte(AVANT, f(), o), empreinte(APRES, f(), o))) {
+        ok = false
+        entamees.push(`${b.cle}/${nomForme.split(' ')[0]}`)
+      }
     }
     if (!ok) tousIntacts = false
     console.log(`  ${b.titre.padEnd(23)}| ${String(b.size).padStart(6)} | ${(o.taperStart.toFixed(1) + '+' + o.taperEnd.toFixed(1)).padStart(11)} | ${(b.taperTip * 100).toFixed(0).padStart(11)} % | ${(2 * seuil).toFixed(0).padStart(10)} | ${ok ? 'oui' : 'NON'}`)
   }
-  cas('11b — sur les SEIZE brosses, l\'écriture cursive reste intacte au bit', tousIntacts,
-    `${aFuseau.length} brosses ont un fuseau, donc une fenêtre de fermeture ; aucune ne prend `
-    + 'un « P », un « D » ou un hachurage. La fenêtre la plus large du lot est celle de la '
-    + 'plume calligraphique, et c\'est elle qui rendait ce cas nécessaire.')
+  cas('11b — sur les SEIZE brosses, l\'écriture cursive reste intacte au bit', tousIntacts, {
+    mesure: `${lues.length} brosses × ${Object.keys(ECRITURES).length} formes comparées au bit · `
+      + `${aFuseau.length} brosses ont un fuseau, donc une fenêtre de fermeture · `
+      + (entamees.length === 0 ? 'aucun couple entamé' : `ENTAMÉS : ${entamees.join(', ')}`),
+    lecture: '— aucune ne prend un « P », un « D » ou un hachurage. La fenêtre la plus large du '
+      + 'lot est celle de la plume calligraphique, et c\'est elle qui rendait ce cas nécessaire.',
+  })
 
   /**
    * 11c — LA COMPOSITION AVEC `taperTip`, que B2 a rendue réelle : six brosses
@@ -953,13 +1159,28 @@ console.log('   • des fuseaux bien plus longs — donc des fenêtres de fermet
     for (let i = 0; i < 90; i++) { const t = (2 * Math.PI * i) / 89; grand.push([CX + 60 * Math.cos(t), CY + 60 * Math.sin(t), 0.5]) }
     const efface = bitIdentique(empreinte(APRES, grand, o), empreinte(AVANT, grand, { ...o, taperStart: 0, taperEnd: 0 }))
     cas(`11c — avec une pointe résiduelle (${avecTip.titre}, tip ${(avecTip.taperTip * 100).toFixed(0)} %), la composition tient`,
-      neutre && efface,
-      `trait ouvert : le réglage de l'utilisateur est rendu AU BIT (aucune composition parasite) ; `
-      + 'boucle fermée : le fuseau est effacé AU BIT, comme s\'il n\'avait jamais existé. '
-      + `${avecPointe} des ${lues.length} brosses ont une pointe résiduelle non nulle depuis B2.`)
+      neutre && efface, {
+        mesure: `trait ouvert : réglage rendu ${neutre ? 'AU BIT' : 'MODIFIÉ (composition parasite)'} · `
+          + `boucle fermée : fuseau ${efface ? 'effacé AU BIT' : 'PAS effacé au bit'} · `
+          + `${avecPointe} des ${lues.length} brosses ont une pointe résiduelle non nulle depuis B2`,
+        lecture: '— la composition `pointe ← pointe + (1 − pointe)·(1 − f)` rend donc l\'identité '
+          + 'quand rien ne se referme, et l\'effacement complet quand quelque chose se referme.',
+      })
   } else {
-    cas('11c — aucune brosse à pointe résiduelle dans la table', true,
-      'le cas ne s\'applique pas ; il se réveillera tout seul si une telle brosse apparaît.')
+    /**
+     * ⚠️ NON JOUÉ, PAS VERT — et c'est un correctif d'audit. Cette branche
+     * appelait `cas(…, true, …)` : un littéral vrai qui n'exerçait rien, exactement
+     * ce que les cas 7 et 8 de ce fichier ont retiré et ce pour quoi `casNonJoue`
+     * a été écrite plus haut (§ « LE RAPPORT ») — un repère par SYMBOLE et non
+     * par nombre de lignes, qui périmerait au premier hunk. Si demain un preset perd son
+     * `defTaperTip` — ou si le parsing de la table dérive —, le seul cas qui
+     * éprouve la composition avec le réglage de l'utilisateur se rendrait vert
+     * en ne prouvant rien.
+     */
+    casNonJoue('11c — la composition avec une pointe résiduelle',
+      'aucune brosse de la table n\'a `defTaperTip > 0` avec des fuseaux non nuls : le cas ne '
+      + 'peut rien exercer. Il se réveillera tout seul si une telle brosse apparaît — mais ce '
+      + 'banc n\'a alors PAS vérifié la composition.')
   }
 }
 
@@ -1067,4 +1288,19 @@ if (nonJoues > 0) {
   console.log('  ⚠️ Un cas NON JOUÉ n\'est pas un cas vert : ce banc n\'a PAS tout vérifié.')
 }
 rmSync(tmp, { recursive: true, force: true })
-process.exit(echecs === 0 ? 0 : 1)
+/**
+ * LE CODE DE SORTIE PORTE LE TROISIÈME ÉTAT — sans quoi il ne le portait nulle
+ * part. `process.exit(echecs === 0 ? 0 : 1)` rendait « succès » à une exécution
+ * qui n'avait rien mesuré : c'est le cas RÉEL du commit de la tranche
+ * (« 29 verts · 0 rouge · 1 NON JOUÉ »), sorti en 0 sans avoir chronométré le
+ * coût. Le fichier écrivait son propre grief huit cents lignes plus haut (« le
+ * rendre vert ferait croire à un coût validé ») puis le rendait vert au canal
+ * que lisent les scripts. Convention, commune aux bancs de la campagne :
+ *
+ *   0 — tout vert ET tout joué ;
+ *   1 — au moins un cas ROUGE ;
+ *   3 — zéro rouge mais au moins un cas NON JOUÉ (3 et non 2 : `process.exit(2)`
+ *       est déjà pris ici par l'échec de construction des deux bundles, et les
+ *       codes 1-2 de node ont leurs propres usages).
+ */
+process.exit(echecs > 0 ? 1 : nonJoues > 0 ? 3 : 0)

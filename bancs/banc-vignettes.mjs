@@ -26,7 +26,9 @@
  *  7. NEUTRE n°2 — le canvas de DESSIN est intact au pixel (le popover est du
  *     DOM ; il ne doit rien coûter au trait) ;
  *  8. une écriture de réglage ne notifie le moteur qu'UNE fois — le second temps
- *     de l'invariant « une porte » (défaut relevé par la garde sur B3) ;
+ *     de l'invariant « une porte » (défaut relevé par la garde sur B3), sur les
+ *     QUATRE portes atteignables sous la gomme ; les trois portes d'OPACITÉ
+ *     restent non gardées, et le cas le dit ;
  *  9. éditer la courbe de pression d'UNE brosse ne change QUE sa vignette — la
  *     preuve que la tuile lit la courbe de SA clef et non celle de l'outil actif.
  *
@@ -41,13 +43,57 @@
  * C'est la QUATRIÈME fois de la campagne des brosses que la même faute revient :
  * l'instrument, ou le code, ne joue pas le geste de Reda.
  *
- * Les deux neutres exigent un TÉMOIN (`ENCRE_TEMOIN`, un second serveur servant
- * l'arbre d'avant la tranche). Témoin absent, ils ROUGISSENT : une exécution qui
- * ne peut pas produire une preuve annoncée n'a pas le droit d'être verte.
+ * ═══ COMMENT LE LANCER — ET COMMENT MONTER LE TÉMOIN DES DEUX NEUTRES ═══
+ *
+ * `ENCRE_URL` est le serveur de L'ARBRE SOUS TEST, et c'est à l'appelant de le
+ * monter — depuis l'arbre courant, sur un port LIBRE qui n'est pas 5173 (le
+ * serveur de dev de Reda vit là, et un banc qui s'y branche mesure un arbre que
+ * quelqu'un est en train d'éditer, leçon n°101) :
+ *
+ *     (cd <l'arbre à mesurer> && npx vite --port 5313 --strictPort)
+ *     ENCRE_URL=http://localhost:5313 npm run banc:vignettes        # 11 cas sur 13
+ *
+ * ⚠️ CE SCRIPT NPM MANQUAIT, et c'est le complément silencieux de tout le
+ * reste : ce fichier a été le SEUL des trente bancs sans commande, donc rejoué
+ * par personne. Ce qu'il garde bien ne gardait rien.
+ *
+ * Les deux neutres (cas 6 et 7) exigent un TÉMOIN — un second serveur servant
+ * l'arbre d'AVANT la tranche des vignettes, `84011b1^` :
+ *
+ *     git worktree add /tmp/wt-temoin-vignettes 559904d   # 84011b1^ = l'avant-B4
+ *     cp -Rc node_modules /tmp/wt-temoin-vignettes/node_modules
+ *     (cd /tmp/wt-temoin-vignettes && npx vite --port 5306 --strictPort)
+ *     ENCRE_URL=http://localhost:5313 ENCRE_TEMOIN=http://localhost:5306 \
+ *       npm run banc:vignettes                                      # 13 cas sur 13
+ *
+ * (Les comptes annoncés sont ceux des cas NOMMÉS — verts plus non joués ; les
+ * trois contre-preuves se comptent à part, comme dans `banc-brosses`.)
+ *
+ * Témoin absent, les deux neutres ne sont pas ROUGES mais NON JOUÉS, et le banc
+ * sort en 3 (rien de rouge, mais tout n'a pas été vérifié). Un rouge permanent
+ * pour une raison étrangère au produit finit par se lire comme un décor : c'est
+ * mesuré, un sabotage réel de la table des brosses rendait la même ligne de
+ * bilan que l'arbre sain. Codes : 0 tout vert et tout joué · 1 au moins un
+ * rouge (ou une contre-preuve complaisante) · 3 non joué.
+ *
+ * ⚠️ CE QUE CE BANC NE GARDE PAS, et il faut le lire avant de s'y fier : le
+ * CHEVAUCHEMENT D'UN TRIANGLE entre deux lots de `peindreGeometrie`
+ * (src/brushstudio.ts, « sous peine de cheveu clair sur l'arête »). Mesuré à
+ * l'audit : supprimé — et même avec des lots de 8 triangles, donc des dizaines
+ * de coupures — le NEUTRE n°1 reste bit-identique et ce banc sort VERT. Sa
+ * sonde voit pourtant le demi-pixel (un `translate(0.5, 0)` le fait rougir) :
+ * ce n'est pas un instrument émoussé, c'est que rien ici n'exerce la géométrie
+ * où le cheveu apparaîtrait. La phrase du code porte donc son chiffre sans
+ * porter son cas (leçons n°116/118) — décision de couverture à prendre, pas un
+ * trou qu'on comble à la hâte avec une géométrie inventée.
  */
 import { frame, jouer, ouvrir } from './harnais.mjs'
 
 const TEMOIN = process.env.ENCRE_TEMOIN ?? ''
+/** Cas annoncés par l'en-tête mais que cette exécution n'a pas pu jouer — ni
+ * verts ni rouges (cf. le mode d'emploi ci-dessus, et `casNonJoue` du
+ * `banc-boucle-ronde`, même convention). */
+let nonJoues = 0
 const ARBRE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 const SEMIS = '?seed=1'
 
@@ -546,26 +592,69 @@ await jouer('vignettes de brosses', async (j) => {
      * tuiles et le cas aurait accusé le mécanisme d'une faute qui n'est pas la
      * sienne.
      */
+    /**
+     * ⚠️ LA SPÉCIFICITÉ SE MESURE AUSSI AU COÛT, ET C'EST UN CORRECTIF D'AUDIT.
+     * Ce cas ne lisait que des EMPREINTES DE PIXELS : quinze tuiles repeintes à
+     * l'identique rendent les mêmes pixels, donc `bouges` valait 1 même en
+     * supprimant le cache par signature — mesuré, la ligne de bilan du banc
+     * était identique au caractère près avec et sans « LA DÉCISION DE LA
+     * TRANCHE ». Le commentaire ci-dessus décrivait pourtant exactement ce
+     * défaut (« un mécanisme qui repeindrait les seize […] coûterait seize fois
+     * trop cher ») sans qu'aucune assertion ne le tienne.
+     *
+     * `coutVignettes().n` (déjà public, lu par le cas 1) rend le nombre de
+     * tuiles peintes par la DERNIÈRE passe. Deux précautions :
+     *  - il est RÉMANENT — `dessinerVignettes` sort avant de l'écrire quand
+     *    rien n'est sale — donc on le relève AVANT et APRÈS et l'on exige que
+     *    la valeur d'avant ne soit pas déjà 1 : sans cette garde de prémisse,
+     *    « n = 1 après » pourrait n'être qu'un chiffre resté là ;
+     *  - il ne prouve la spécificité qu'AVEC l'empreinte du Fusain qui change :
+     *    c'est la conjonction (une passe a bien eu lieu) ∧ (elle a peint une
+     *    seule tuile) qui fait la preuve.
+     */
     await page.click('#brosses .grille button[title="Fusain"]')
     await frame(page, 2)
     const avant = await page.evaluate(releveTuiles)
+    const coutAvant = await page.evaluate(() => window.__encre.tools.coutVignettes())
     const poseur = await poserTaille(page, 52)
     await frame(page, 2)
     const apres = await page.evaluate(releveTuiles)
+    const coutApres = await page.evaluate(() => window.__encre.tools.coutVignettes())
 
     const iFusain = BROSSES.findIndex(([k]) => k === 'fusain')
     const bouges = apres.map((t, i) => (t.sig !== avant[i].sig ? t.titre : null)).filter((x) => x !== null)
+    /**
+     * LES GRANDEURS DES DEUX CONTRE-PREUVES, CAPTURÉES ICI — au cas qu'elles
+     * visent, et pas relues du monde en fin de banc (leçon n°120 : une
+     * contre-preuve qui lit l'état du monde devient complaisante le jour où un
+     * cas AJOUTÉ plus tard change ce monde, sans qu'une ligne de production ait
+     * bougé). Les deux portent aussi leur ENCRE, qui est leur prémisse : une
+     * tuile vide rend une empreinte nulle, et deux zéros se ressemblent.
+     */
+    const iTraceur = BROSSES.findIndex(([k]) => k === 'traceur')
+    const iStylo = BROSSES.findIndex(([k]) => k === 'pen')
+    const cp1 = {
+      fusain: { sig: apres[iFusain].sig, encre: apres[iFusain].encre },
+      traceur: { sig: apres[iTraceur].sig, encre: apres[iTraceur].encre },
+    }
+    const cp2 = {
+      avant: { sig: avant[iStylo].sig, encre: avant[iStylo].encre },
+      apres: { sig: apres[iStylo].sig, encre: apres[iStylo].encre },
+    }
     j.cas(
       'régler la TAILLE au curseur de la bibliothèque repeint la vignette de CETTE brosse, et d’aucune autre',
-      'Fusain porté à 52 px au curseur : son empreinte change et son encre grossit, les 15 autres sont identiques au bit',
+      'Fusain porté à 52 px au curseur : son empreinte change, son encre grossit, les 15 autres sont identiques au bit, et la passe de peinture n’a touché QU’UNE tuile',
       poseur.ok === false
         ? `curseur injouable : ${poseur.cause}`
-        : `posé ${poseur.pose} px (modèle ${poseur.modele}) · tuiles changées : ${bouges.length === 0 ? 'aucune' : bouges.join(', ')} · fusain ${avant[iFusain].sig}→${apres[iFusain].sig} (encre ${avant[iFusain].encre}→${apres[iFusain].encre})`,
+        : `posé ${poseur.pose} px (modèle ${poseur.modele}) · tuiles changées : ${bouges.length === 0 ? 'aucune' : bouges.join(', ')} · fusain ${avant[iFusain].sig}→${apres[iFusain].sig} (encre ${avant[iFusain].encre}→${apres[iFusain].encre}) · tuiles PEINTES par la passe : ${coutAvant.n} → ${coutApres.n}` +
+          (coutAvant.n === 1 ? ' — PRÉMISSE ROMPUE : le compteur valait déjà 1 avant le geste, sa valeur d’après ne prouve rien' : ''),
       poseur.ok === true &&
         Math.abs(poseur.modele - 52) < 1e-6 &&
         bouges.length === 1 &&
         bouges[0] === 'Fusain' &&
-        apres[iFusain].encre > avant[iFusain].encre,
+        apres[iFusain].encre > avant[iFusain].encre &&
+        coutAvant.n !== 1 &&
+        coutApres.n === 1,
     )
 
     /* ══ 5. L'ENCRE LIT LE THÈME D'INTERFACE ══
@@ -764,6 +853,29 @@ await jouer('vignettes de brosses', async (j) => {
      * -100)` à chaque notification, ce qui EFFACE l'anneau que le dernier
      * mouvement de souris avait laissé sous le curseur. Il est dessiné sur la
      * scène Pixi, donc lu dans une CAPTURE — le rendu, pas un drapeau.
+     *
+     * ⚠️ QUATRE PORTES SUR SEPT, ET C'EST DIT DANS LE TITRE (correctif d'audit).
+     * Ce cas ne pilotait que `#curseur-taille` en annonçant un invariant sur les
+     * SEPT portes : une double notification réintroduite sur n'importe laquelle
+     * des six autres passait inaperçue (mesuré sur `sideOpacity`). Il les
+     * actionne maintenant toutes celles qui sont ATTEIGNABLES avec ce témoin —
+     * les quatre qui écrivent sous la gomme :
+     *
+     *     sidebar Taille (`#curseur-taille`) · popover Taille · popover Lissage
+     *     · palier clavier ⌘] (`sizeStep`)
+     *
+     * ⚠️ ET TROIS QUI NE LE SONT PAS, AVEC LEUR RAISON — `sideOpacity`,
+     * `opacitySlider` et `opacityStep` sortent tôt sous la gomme
+     * (`if (!this.isBrush()) return`) : il faut donc une BROSSE pour les
+     * exercer. Or les trois effets du rappel sont inobservables sous une
+     * brosse : `updateEraserCursor` n'y dessine rien, `clearSelection` n'y a
+     * jamais de sélection à vider (changer d'outil vers une brosse la vide déjà)
+     * et `syncSelectionBar` est mémoïsé. Et l'anneau ne peut pas voyager :
+     * `select()` appelle `onChange()` EN DIRECT — pas `this.changed()` — donc
+     * la bascule d'outil efface l'anneau quoi qu'on neutralise. Ces trois
+     * portes restent NON GARDÉES ; les couvrir demande un compteur côté `src/`
+     * dans la flèche `onChange` d'`install` (2 avant le correctif, 1 après),
+     * c'est-à-dire une décision de couverture, pas une ligne de banc.
      */
     await page.click('#btn-brosse') // referme la bibliothèque
     await page.waitForTimeout(150)
@@ -795,7 +907,6 @@ await jouer('vignettes de brosses', async (j) => {
         return n
       }, png.toString('base64'))
     }
-    const anneauAvant = await encrePres()
     // Neutralisation + compteur. `private` de TypeScript est effacé à
     // l'exécution : le champ est bien là.
     await page.evaluate(() => {
@@ -804,19 +915,85 @@ await jouer('vignettes de brosses', async (j) => {
       window.__b4n = 0
       t.changed = () => { window.__b4n++ }
     })
-    await page.evaluate(() => {
-      const c = document.getElementById('curseur-taille')
-      c.value = String(Math.min(60, Number(c.value) + 9))
-      c.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await frame(page, 3)
-    const anneauApres = await encrePres()
-    const notifs = await page.evaluate(() => window.__b4n)
+    /**
+     * ⚠️ AUCUN GESTE DE SOURIS ENTRE LA POSE DE L'ANNEAU ET LA MESURE, et c'est
+     * une contrainte de l'instrument : `page.click` DÉPLACE le pointeur, donc
+     * ferait redessiner l'anneau ailleurs (le mouvement de pointeur de
+     * `main.ts` appelle `updateEraserCursor` en direct, hors du rappel). Les
+     * quatre portes s'actionnent donc sans souris : trois `input` dispatchés sur
+     * leur propre élément et un palier au clavier.
+     *
+     * L'anneau est REPOSÉ avant chaque porte, et chaque porte lit SA valeur
+     * d'avant (leçon n°120) : la taille de gomme change d'une porte à l'autre,
+     * donc le rayon de l'anneau aussi — comparer à une référence prise trois
+     * portes plus tôt mesurerait ce rayon-là et pas l'effacement.
+     *
+     * Les tailles posées restent dans [12, 22] px : au-delà, l'anneau
+     * déborderait de la fenêtre de 80 × 80 px et « disparaîtrait » sans que
+     * personne l'ait effacé (leçon n°111 — une fenêtre se borne sur son sujet).
+     */
+    const reglageParLibelle = (libelle, valeur) =>
+      page.evaluate(({ lib, v }) => {
+        const r = [...document.querySelectorAll('#brosses .reglage')].find(
+          (x) => x.querySelector('label')?.textContent === lib,
+        )
+        if (r === undefined) return { ok: false, cause: `rangée « ${lib} » introuvable` }
+        const c = r.querySelector("input[type='range']")
+        if (c === null) return { ok: false, cause: `curseur « ${lib} » introuvable` }
+        c.value = String(v)
+        c.dispatchEvent(new Event('input', { bubbles: true }))
+        return { ok: true }
+      }, { lib: libelle, v: valeur })
+
+    const PORTES = [
+      {
+        nom: 'sidebar Taille (`#curseur-taille`)',
+        jouer: () =>
+          page.evaluate(() => {
+            const c = document.getElementById('curseur-taille')
+            if (c === null) return { ok: false, cause: '#curseur-taille absent' }
+            c.value = String(Number(c.value) >= 18 ? 12 : 22)
+            c.dispatchEvent(new Event('input', { bubbles: true }))
+            return { ok: true }
+          }),
+      },
+      { nom: 'popover Taille (`sizeSlider`)', jouer: () => reglageParLibelle('Taille', 18) },
+      { nom: 'popover Lissage (`streamlineSlider`)', jouer: () => reglageParLibelle('Lissage', 0.5) },
+      {
+        nom: 'palier clavier ⌘] (`sizeStep`)',
+        jouer: async () => {
+          await page.keyboard.press('Meta+BracketRight')
+          return { ok: true }
+        },
+      },
+    ]
+
+    const portesMesurees = []
+    for (const porte of PORTES) {
+      // Reposer l'anneau : un mouvement de souris, jamais un clic.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ANNEAU.x, y: ANNEAU.y, button: 'none' })
+      await frame(page, 3)
+      const avantP = await encrePres()
+      await page.evaluate(() => { window.__b4n = 0 })
+      const joue = await porte.jouer()
+      await frame(page, 3)
+      const apresP = await encrePres()
+      const n = await page.evaluate(() => window.__b4n)
+      portesMesurees.push({ nom: porte.nom, injouable: joue.ok === false ? joue.cause : null, avant: avantP, apres: apresP, n })
+    }
+    const injouables = portesMesurees.filter((m) => m.injouable !== null)
+    const sansTemoin = portesMesurees.filter((m) => m.injouable === null && m.avant <= 50)
+    const muettes = portesMesurees.filter((m) => m.injouable === null && m.n !== 1)
+    const effacees = portesMesurees.filter((m) => m.injouable === null && m.apres < m.avant * 0.9)
     j.cas(
-      'une écriture de réglage au curseur ne notifie le moteur qu\u2019UNE fois — la porte, et personne d\u2019autre',
-      'porte neutralisée : elle est appelée 1 fois, et l\u2019anneau de gomme SURVIT (aucun second notifiant ne l\u2019a effacé)',
-      `porte appelée ${notifs} fois · anneau ${anneauAvant} → ${anneauApres} px`,
-      anneauAvant > 50 && notifs === 1 && anneauApres >= anneauAvant * 0.9,
+      'les QUATRE portes de réglage atteignables sous la gomme ne notifient le moteur qu\u2019UNE fois — la porte, et personne d\u2019autre',
+      'pour chacune, porte neutralisée : elle est appelée 1 fois et l\u2019anneau de gomme SURVIT. Les trois portes d\u2019OPACITÉ exigent une brosse, où ce témoin n\u2019existe pas : elles restent NON GARDÉES',
+      injouables.length > 0
+        ? `PORTE INJOUABLE : ${injouables.map((m) => `${m.nom} — ${m.injouable}`).join(' · ')}`
+        : sansTemoin.length > 0
+          ? `PRÉMISSE ROMPUE : pas d\u2019anneau à effacer avant ${sansTemoin.map((m) => `${m.nom} (${m.avant} px)`).join(', ')} — le cas ne conclut rien pour ces portes`
+          : portesMesurees.map((m) => `${m.nom.split(' (')[0]} : porte ${m.n}× · anneau ${m.avant} → ${m.apres} px`).join(' | '),
+      injouables.length === 0 && sansTemoin.length === 0 && muettes.length === 0 && effacees.length === 0,
     )
 
     /* ══ CONTRE-PREUVES — sans elles, ce banc ne conclut rien (leçon n°95) ══ */
@@ -824,13 +1001,33 @@ await jouer('vignettes de brosses', async (j) => {
     /** n°1 — L'EMPREINTE DISCRIMINE-T-ELLE ? Le cas 3 compte seize empreintes
      * distinctes. Si deux tuiles aussi éloignées que le Fusain (20 px d'usine,
      * embout droit, gros fuseaux) et le Traceur technique (2 px, rond, sans
-     * fuseau) rendaient la MÊME empreinte, l'instrument ne mesurerait rien. */
-    const iTraceur = BROSSES.findIndex(([k]) => k === 'traceur')
+     * fuseau) rendaient la MÊME empreinte, l'instrument ne mesurerait rien.
+     *
+     * ⚠️ GARDE DE PRÉMISSE — la même règle que la n°3, qui l'avait reçue seule :
+     * il faut de l'encre à discriminer. Mesuré à l'audit : sous un sabotage qui
+     * VIDE les seize toiles, les deux empreintes valaient 0, `0 === 0` rendait
+     * vrai, et le harnais imprimait « PASSE — BANC COMPLAISANT » — c'est-à-dire
+     * qu'il accusait l'instrument dans la seule exécution où l'instrument allait
+     * bien et où le SUJET avait disparu.
+     *
+     * ⚠️ ET UNE PRÉMISSE ROMPUE COMPTE COMME NON JOUÉ, sur les TROIS
+     * contre-preuves de ce banc (même remède au même défaut, leçon n°105).
+     * Sans cette ligne, la garde de prémisse ne parlait qu'au LECTEUR : le
+     * verdict `false` fait imprimer « TOMBE (bon) » au harnais, `bilan()` reste
+     * vert et le code de sortie vaut 0 — le texte dit « PRÉMISSE ROMPUE »
+     * pendant que le canal des scripts dit « tout va bien ». La fenêtre de
+     * silence est réelle : si SEULE la tuile du Traceur (ou du Stylo) est vide
+     * des deux côtés, aucun autre cas ne rougit. Le troisième état est le seul
+     * verdict honnête pour une contre-preuve qui n'a rien pu exercer. */
+    const cp1Prem = cp1.fusain.encre > 0 && cp1.traceur.encre > 0
+    if (!cp1Prem) nonJoues++
     j.cas(
       'le Fusain et le Traceur technique dessineraient la même vignette',
-      'les deux empreintes de pixels sont égales',
-      `fusain ${apres[iFusain].sig} (encre ${apres[iFusain].encre}) · traceur ${apres[iTraceur].sig} (encre ${apres[iTraceur].encre})`,
-      apres[iFusain].sig === apres[iTraceur].sig,
+      'les deux tuiles portent de l’encre (prémisse), et leurs empreintes de pixels sont égales',
+      cp1Prem === false
+        ? `PRÉMISSE ROMPUE : pas d’encre à discriminer (fusain ${cp1.fusain.encre} px, traceur ${cp1.traceur.encre} px) — la contre-preuve ne conclut rien sur l’empreinte`
+        : `fusain ${cp1.fusain.sig} (encre ${cp1.fusain.encre}) · traceur ${cp1.traceur.sig} (encre ${cp1.traceur.encre})`,
+      cp1Prem && cp1.fusain.sig === cp1.traceur.sig,
       { contrePreuve: true },
     )
 
@@ -838,13 +1035,22 @@ await jouer('vignettes de brosses', async (j) => {
      * qu'UNE seule tuile change. S'il suffisait qu'une voisine bouge aussi pour
      * qu'il passe, il mesurerait le mouvement et non la spécificité. On lui pose
      * donc la question à l'envers : le Stylo a-t-il bougé pendant qu'on réglait
-     * le Fusain ? */
-    const iStylo = BROSSES.findIndex(([k]) => k === 'pen')
+     * le Fusain ?
+     *
+     * ⚠️ GARDE DE PRÉMISSE — deux relevés VIDES rendent `0 !== 0`, donc « TOMBE
+     * (bon) » : la contre-preuve aurait l'air correcte en n'ayant rien exercé.
+     * Elle exige donc que la tuile du Stylo porte de l'encre des deux côtés, et
+     * le dit quand ce n'est pas le cas — et le compte comme NON JOUÉ, cf. le
+     * ⚠️ de la contre-preuve n°1 pour la raison. */
+    const cp2Prem = cp2.avant.encre > 0 && cp2.apres.encre > 0
+    if (!cp2Prem) nonJoues++
     j.cas(
       'régler le Fusain aurait aussi repeint la vignette du Stylo',
-      'l’empreinte du Stylo change entre les deux relevés',
-      `stylo ${avant[iStylo].sig} → ${apres[iStylo].sig}`,
-      avant[iStylo].sig !== apres[iStylo].sig,
+      'la tuile du Stylo porte de l’encre dans les deux relevés (prémisse), et son empreinte change entre eux',
+      cp2Prem === false
+        ? `PRÉMISSE ROMPUE : la tuile du Stylo est vide (${cp2.avant.encre} → ${cp2.apres.encre} px d’encre) — la contre-preuve ne conclut rien`
+        : `stylo ${cp2.avant.sig} → ${cp2.apres.sig} (encre ${cp2.avant.encre} → ${cp2.apres.encre})`,
+      cp2Prem && cp2.avant.sig !== cp2.apres.sig,
       { contrePreuve: true },
     )
 
@@ -860,7 +1066,11 @@ await jouer('vignettes de brosses', async (j) => {
      * trouvait 0 et concluait « 0 est encore là » : elle PASSAIT, et le harnais
      * l'a signalée « BANC COMPLAISANT ». Une contre-preuve sans garde de prémisse
      * ment dans la seule exécution où elle compte. Elle redessine donc son
-     * témoin, VÉRIFIE qu'il est là, et le dit si ce n'est pas le cas. */
+     * témoin, VÉRIFIE qu'il est là, et le dit si ce n'est pas le cas.
+     *
+     * ⚠️ SA PRÉMISSE COMPTE AUSSI COMME NON JOUÉ (v2) : elle avait la garde mais
+     * pas le canal — son « PRÉMISSE ROMPUE » se lisait à l'écran pendant que le
+     * code de sortie disait 0. Même défaut, même remède que les deux voisines. */
     await page.evaluate(() => {
       window.__encre.tools.changed = window.__b4vrai
     })
@@ -874,24 +1084,30 @@ await jouer('vignettes de brosses', async (j) => {
     })
     await frame(page, 3)
     const anneauVraie = await encrePres()
+    const cp3Prem = anneauRepose > 50
+    if (!cp3Prem) nonJoues++
     j.cas(
       'l\u2019anneau de gomme survivrait même à une VRAIE notification',
       'anneau reposé sous le curseur (prémisse), puis encore là après un réglage porte rebranchée',
-      anneauRepose <= 50
+      cp3Prem === false
         ? `PRÉMISSE ROMPUE : aucun anneau à effacer (${anneauRepose} px) — la contre-preuve ne conclut rien`
         : `anneau ${anneauRepose} → ${anneauVraie} px après rebranchement`,
-      anneauRepose > 50 && anneauVraie >= anneauRepose * 0.9,
+      cp3Prem && anneauVraie >= anneauRepose * 0.9,
       { contrePreuve: true },
     )
 
     /* ══ 6 & 7. LES DEUX NEUTRES ══ */
     if (TEMOIN === '') {
-      j.note('NEUTRES NON JOUÉS : `ENCRE_TEMOIN` n’est pas défini — ni le pad du Studio ni le canvas de dessin ne sont couverts par cette exécution.')
-      j.cas(
-        'neutre · le témoin d’avant-tranche est joignable',
-        'ENCRE_TEMOIN pointe un serveur servant l’arbre de base',
-        'ENCRE_TEMOIN absent',
-        false,
+      nonJoues += 2
+      j.note(
+        '⊘ NON JOUÉS (2) · NEUTRE n°1 (pad du Studio) et NEUTRE n°2 (canvas de dessin) — ' +
+          '`ENCRE_TEMOIN` n’est pas défini, donc cette exécution n’a comparé AUCUN pixel à ' +
+          'l’arbre d’avant la tranche. Pour les jouer : ' +
+          '`git worktree add /tmp/wt-temoin-vignettes 559904d` (= 84011b1^), ' +
+          '`cp -Rc node_modules /tmp/wt-temoin-vignettes/node_modules`, ' +
+          '`(cd /tmp/wt-temoin-vignettes && npx vite --port 5306 --strictPort)`, puis relancer avec ' +
+          'les DEUX serveurs nommés : `ENCRE_URL=<l’arbre sous test> ENCRE_TEMOIN=http://localhost:5306`. ' +
+          'Code de sortie 3 = « rien de rouge, mais pas tout joué ».',
       )
     } else {
       /**
@@ -922,6 +1138,19 @@ await jouer('vignettes de brosses', async (j) => {
            * C'est le neutre de l'EXTRACTION : `dessinerPad` ne construit plus
            * son chemin lui-même, il appelle `peindreGeometrie`. Le pad doit
            * rendre exactement les mêmes pixels.
+           *
+           * ⚠️ CE QU'IL NE COUVRE PAS, ET IL FAUT LE LIRE AVANT DE S'Y FIER :
+           * le CHEVAUCHEMENT D'UN TRIANGLE entre deux lots de `peindreGeometrie`
+           * (src/brushstudio.ts, « sous peine de cheveu clair sur l'arête »).
+           * Mesuré à l'audit : chevauchement supprimé — et même avec des lots de
+           * 8 triangles au lieu de 500, donc des dizaines de coupures — ce
+           * neutre reste BIT-IDENTIQUE et le banc sort vert. Sa sonde n'est
+           * pourtant pas émoussée : un `translate(0.5, 0)` autour du remplissage
+           * la fait rougir. C'est la GÉOMÉTRIE d'essai du Studio qui n'expose
+           * pas d'arête partagée entre deux lots au bon endroit. La garantie
+           * portée par le commentaire de `src/` n'est donc gardée par AUCUN cas
+           * de ce dépôt (le banc qu'il cite, `banc-3d`, n'a jamais existé) — et
+           * ce n'est pas à une géométrie inventée à la hâte de la refermer.
            *
            * ⚠️ AU STYLO, et c'est une condition de REPRODUCTIBILITÉ, pas un
            * choix esthétique : le pad rejoue la chaîne d'entrée à chaque
@@ -1030,3 +1259,16 @@ await jouer('vignettes de brosses', async (j) => {
     await fermer()
   }
 })
+
+/**
+ * LE CODE DE SORTIE PORTE LE TROISIÈME ÉTAT — `jouer()` vient de poser 0 ou 1 ;
+ * un banc sans rouge dont un cas n'a pas pu être joué sort en 3. Même
+ * convention que `banc-brosses.mjs` et `banc-boucle-ronde.mjs`.
+ */
+if (nonJoues > 0) {
+  if (process.exitCode === 0) process.exitCode = 3
+  console.log(
+    `  ⚠️ ${nonJoues} cas ou contre-preuve(s) NON JOUÉ(S) — ce banc n’a PAS tout vérifié ` +
+      `(code de sortie ${process.exitCode}).`,
+  )
+}

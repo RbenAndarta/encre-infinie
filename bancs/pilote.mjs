@@ -53,11 +53,22 @@ export async function recharger(page, { query = '?seed=1' } = {}) {
 /* ───────────────────────── outils ───────────────────────── */
 
 /** Noms d'usage → ce qu'il faut cliquer, et le `ToolKind` attendu en retour. */
+/**
+ * ⚠️ LE TITRE EST EXACT, JAMAIS UN PRÉFIXE, et c'est un correctif : le
+ * sélecteur était `[title^="…"]`, or depuis B2 la bibliothèque porte seize
+ * brosses et TROIS titres commencent par « Stylo » (Stylo (p), Stylo technique
+ * (t), Stylo bille) comme trois par « Pinceau » (Pinceau (b), Pinceau souple,
+ * Pinceau sec). Seul l'ordre de `BRUSHES` — donc l'ordre du DOM, que rien
+ * n'asserte — faisait tomber `page.click` sur la bonne tuile ; réordonner la
+ * table aurait silencieusement changé l'outil de tous les bancs qui passent
+ * par ici. Les titres sont ceux de `BRUSHES` (src/tools.ts), parenthèse de
+ * raccourci comprise.
+ */
 const OUTILS = {
-  stylo: { via: 'brosse', kind: 'pen', titre: 'Stylo' },
-  pinceau: { via: 'brosse', kind: 'paint', titre: 'Pinceau' },
-  technique: { via: 'brosse', kind: 'tech', titre: 'Stylo technique' },
-  surligneur: { via: 'brosse', kind: 'highlight', titre: 'Surligneur' },
+  stylo: { via: 'brosse', kind: 'pen', titre: 'Stylo (p)' },
+  pinceau: { via: 'brosse', kind: 'paint', titre: 'Pinceau (b)' },
+  technique: { via: 'brosse', kind: 'tech', titre: 'Stylo technique (t)' },
+  surligneur: { via: 'brosse', kind: 'highlight', titre: 'Surligneur (h)' },
   gomme: { bouton: '#btn-gomme', kind: 'eraser' },
   selection: { bouton: '#btn-selection', kind: 'lasso' },
   lasso: { bouton: '#btn-selection', kind: 'lasso' },
@@ -94,7 +105,7 @@ export async function choisirOutil(page, nom) {
       await page.waitForTimeout(120)
     }
     if (!(await visible(page, '#brosses'))) throw new Error('la bibliothèque de brosses ne s’ouvre pas')
-    await page.click(`#brosses .grille button[title^="${o.titre}"]`)
+    await page.click(`#brosses .grille button[title="${o.titre}"]`)
     await page.waitForTimeout(80)
     // Refermer : sous une brosse ACTIVE, `#btn-brosse` bascule le popover.
     await page.click('#btn-brosse')
