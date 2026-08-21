@@ -43,6 +43,7 @@
 
 import { execSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { recharger, choisirOutil, reglerTaille, verrouEpaisseur, obstacle } from './pilote.mjs'
 
@@ -58,7 +59,12 @@ import { recharger, choisirOutil, reglerTaille, verrouEpaisseur, obstacle } from
  * genre « node vaut 0 aux zooms ordinaires » est une tautologie sur le
  * mécanisme d'étage — elle resterait verte sur une composition qui arrondit.
  */
-const FICHIER_BASE = new URL('./ligne-de-base-etage.json', import.meta.url).pathname
+// `fileURLToPath` et non `.pathname` : le dépôt vit dans un chemin à ESPACES,
+// que `.pathname` percent-encode (%20) — le témoin devenait introuvable et les
+// TREIZE cas de neutralité du § 2 étaient sautés EN SILENCE (« 30 OK · 1 KO »
+// d'apparence normale). Trouvé par le rejeu T2b-2, joué depuis le dépôt
+// principal ; invisible depuis les worktrees /tmp (sans espaces).
+const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-etage.json', import.meta.url))
 /** Le commit sur lequel la ligne de base DOIT avoir été relevée (la base de la
  * tranche). Annoncé ici, vérifié par une prémisse qui crie — une base relevée
  * sur l'arbre PATCHÉ comparerait le build à lui-même et serait verte à tort. */
