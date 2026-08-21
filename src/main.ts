@@ -1047,7 +1047,21 @@ const index = new SpatialIndex<StrokeRec>(strokes)
  */
 const indexParNoeud = new Map<number, SpatialIndex<StrokeRec>>()
 /** L'index du nœud `nd`, créé à la demande. `0` rend l'index de la racine —
- * même objet, aucune recherche de map : le chemin neutre reste ce qu'il était. */
+ * même objet, aucune recherche de map : le chemin neutre reste ce qu'il était.
+ *
+ * ⚠️ L'INVARIANT DONT VIVENT TOUTES LES PIOCHES : `indexFor(nd)` ne contient
+ * QUE des traits dont le `nd` vaut `nd`. C'est pour ça qu'une pioche peut
+ * traduire son point dans les unités de `nd` puis interroger cet index sans
+ * revérifier chaque candidat. Ce qui le tient, et c'est vérifiable au grep :
+ *  - `nd` est posé À LA NAISSANCE par le paramètre OBLIGATOIRE d'`addStroke`
+ *    (naissances vives par `ndNaissance()`, chargement par `ndRestaure()`) ;
+ *  - il n'est JAMAIS réaffecté ensuite — aucune écriture `.nd =` sur un
+ *    `StrokeRec` n'existe dans `src/` (la seule du dépôt porte sur un repère) ;
+ *  - les CINQ sites d'insertion écrivent tous `indexFor(s.nd ?? 0).insert(…)`
+ *    avec le MÊME `s` : la clef de rangement et la valeur rangée ne peuvent pas
+ *    diverger, il n'y a pas deux expressions à tenir d'accord.
+ * Le jour où l'une de ces trois phrases cesse d'être vraie, les pioches
+ * commencent à mesurer des unités qui ne sont pas les leurs, en silence. */
 function indexFor(nd: number): SpatialIndex<StrokeRec> {
   if (nd === 0) return index
   let ix = indexParNoeud.get(nd)
@@ -2950,6 +2964,50 @@ const mountQueue: StrokeRec[] = []
 let epoch = 0
 /** Vue trop dense pour des meshes individuels → tuiles raster. */
 /**
+ * LE NŒUD OÙ NAÎT L'ENCRE — **un seul endroit**, et c'est tout l'objet de cette
+ * fonction.
+ *
+ * Elle rend `0` aujourd'hui : la NAISSANCE PROFONDE n'est pas encore ouverte,
+ * parce qu'elle exige que la PIOCHE sache chercher dans le bon nœud (catégorie
+ * P du plan d'interaction). Un trait né profond que la visée ne retrouve pas
+ * serait de l'encre qu'on ne peut plus ni sélectionner, ni gommer, ni découper
+ * — pire qu'une encre absente.
+ *
+ * ⚠️ Mais la machinerie, elle, est CÂBLÉE : les trois sites de naissance
+ * demandent leur pose à `camera.ecranVersNoeud(px, py, ndNaissance())` et leur
+ * échelle à `camera.vueZoom`. Le jour où P sera converti, **lever l'épingle est
+ * cette ligne-ci, et elle seule** — au lieu de trois épingles à retrouver dans
+ * trois fonctions. C'est la différence entre une décision qui se prend et trois
+ * oublis possibles.
+ */
+function ndNaissance(): number {
+  return 0
+}
+
+/**
+ * LE NŒUD COMMUN D'UN ENSEMBLE DE TRAITS — ou `-1` s'ils n'en partagent pas.
+ *
+ * Une sélection à cheval sur deux nœuds **n'a pas de delta unique** : le même
+ * geste d'écran vaut deux déplacements de monde différents, et il n'existe
+ * aucun nombre qui satisfasse les deux. `-1` dit « la question n'a pas de
+ * réponse » — l'appelant doit refuser, jamais choisir un des deux (ce serait
+ * envoyer la moitié de la sélection 2³² fois trop loin, et l'undo ne la
+ * ramènerait pas plus près).
+ *
+ * Tant que tout le document est à la racine, cette fonction rend 0 sur toute
+ * sélection non vide, et le refus n'est jamais emprunté.
+ */
+function ndCommun(traits: Iterable<StrokeRec>): number {
+  let nd = -1
+  for (const s of traits) {
+    const v = s.nd ?? 0
+    if (nd === -1) nd = v
+    else if (nd !== v) return -1
+  }
+  return nd === -1 ? 0 : nd
+}
+
+/**
  * LES NŒUDS ACTIFS — la chaîne du nœud de la caméra jusqu'à la racine.
  *
  * Ce sont les seuls dont l'encre peut se voir : un nœud PLUS PROFOND que la
@@ -2988,6 +3046,10 @@ function ndRestaure(nd: unknown): number {
   return v
 }
 
+/** ⚠️ TAMPON PARTAGÉ, réutilisé à chaque appel de `noeudsActifs()` : il est
+ * itéré à QUATRE sites, et un appel imbriqué le réécrirait SOUS la boucle en
+ * cours. Ne jamais rappeler `noeudsActifs()` depuis un callback de `query` ni
+ * depuis un prédicat de portée. */
 const tamponNoeuds: number[] = []
 function noeudsActifs(): number[] {
   tamponNoeuds.length = 0
@@ -6176,17 +6238,46 @@ function projeterSurTrait(s: StrokeRec, wx: number, wy: number): number {
  */
 function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
   accrocheRequetes++
-  const [wx, wy] = camera.screenToWorld(sx, sy)
-  const r = ACCROCHE_TRAIT_PX / camera.zoom
+  /**
+   * ⚠️ L'ACCROCHE NE CHERCHE QUE DANS LE NŒUD OÙ L'ENCRE VA NAÎTRE — et c'est
+   * une restriction NOMMÉE, pas un oubli. Deux raisons, et la seconde est la
+   * bonne :
+   *
+   *  1. **technique** : ce site est le SEUL de toutes les pioches qui compare
+   *     ses candidats sur une DISTANCE (`projeterSurTrait` rend un carré en
+   *     unités du trait, et `d2 < best` les départage). Des distances de nœuds
+   *     différents ne se comparent pas (n°50) — c'est exactement le problème
+   *     que je croyais général et qui n'existe qu'ici, parce que partout
+   *     ailleurs le départage se fait sur `(rang, order, id)` ;
+   *  2. **de sens** : on s'accroche à ce parmi quoi l'on dessine. Un point
+   *     d'accroche pris dans un autre référentiel devrait être reconverti pour
+   *     servir d'origine à la géométrie en cours — et une accroche « au trait
+   *     d'un autre étage » n'est de toute façon pas une intention lisible.
+   *
+   * Tant que `ndNaissance()` rend 0 — c'est-à-dire aujourd'hui — c'est
+   * littéralement le comportement d'avant.
+   */
+  const ndAcc = ndNaissance()
+  if (!camera.ecranVersNoeud(sx, sy, ndAcc)) return null
+  const wx = camera.ptX
+  const wy = camera.ptY
+  const r = ACCROCHE_TRAIT_PX / camera.vueZoom
   let best = r * r
   let bx = 0
   let by = 0
   let trouve = false
-  index.query(wx - r, wy - r, wx + r, wy + r, 0, (id) => {
+  indexFor(ndAcc).query(wx - r, wy - r, wx + r, wy + r, 0, (id) => {
     const s = strokes[id]!
     // La gomme est exclue : sa bande est invisible par nature, s'y accrocher
     // serait viser un trait qu'on ne voit pas.
     if (s.deleted || s.erase || s.layerId !== stack.activeId) return
+    // CEINTURE REDONDANTE, et assumée comme telle : `indexFor(ndAcc)` ne rend
+    // déjà QUE des traits de `ndAcc` (invariant écrit à `indexFor`). Ce test ne
+    // filtre donc rien aujourd'hui — il est là parce que c'est le seul site qui
+    // compare des DISTANCES (voir plus haut), et qu'une distance venue d'un
+    // autre nœud serait fausse sans rien dire. Le prix est une comparaison
+    // d'entiers ; le risque couvert est silencieux.
+    if ((s.nd ?? 0) !== ndAcc) return
     const d2 = projeterSurTrait(s, wx, wy)
     if (d2 < best) {
       best = d2
@@ -6226,8 +6317,11 @@ function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
  * et la phrase est vraie telle quelle. Vérifié aux trois sites.
  */
 function eraseAt(px: number, py: number): void {
-  const [wx, wy] = camera.screenToWorld(px, py)
-  const rw = tools.eraserSize / camera.zoom
+  // LA GOMME PIOCHE SUR TOUS LES NŒUDS ACTIFS (T2b-2). Le point et le rayon se
+  // traduisent dans chaque nœud ; le « dessus » se départage ensuite sur
+  // `(rang, order, id)`, trois clefs du DOCUMENT — donc des candidats de nœuds
+  // différents se comparent sans qu'aucune distance ne traverse une frontière
+  // d'unité. C'est la même gratuité que pour `pileSousPointe`.
   // N'efface que le trait le PLUS RÉCENT sous la gomme (celui du dessus) —
   // on pèle la pile trait par trait au lieu de tout emporter d'un coup.
   let top = -1
@@ -6247,7 +6341,12 @@ function eraseAt(px: number, py: number): void {
      * découpé) la clef rend exactement la même chose.
      */
     let topOrder = -Infinity
-    index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+    for (const nd of noeudsActifs()) {
+      if (!camera.ecranVersNoeud(px, py, nd)) continue
+      const wx = camera.ptX
+      const wy = camera.ptY
+      const rw = tools.eraserSize / camera.vueZoom
+      indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
       if (s.erase || s.layerId !== stack.activeId) return
       // BRANCHE 1/2 — le verrou. Testé AVANT le hit-test, comme les deux autres
@@ -6261,7 +6360,8 @@ function eraseAt(px: number, py: number): void {
       if (!strokeHitAt(s, wx, wy, rw)) return
       topOrder = s.order
       top = id
-    })
+      })
+    }
   } else {
     /**
      * PORTÉE MULTI-CALQUES (T16a) — « le dessus » n'est plus le plus grand `id`
@@ -6286,7 +6386,15 @@ function eraseAt(px: number, py: number): void {
      */
     let topRang = -1
     let topOrder = -Infinity
-    index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+    // MÊME boucle de nœuds que la branche mono-calque : deux écritures, mais la
+    // même règle — la leçon n°105 se paie ici en trois lignes plutôt qu'en une
+    // session.
+    for (const nd of noeudsActifs()) {
+      if (!camera.ecranVersNoeud(px, py, nd)) continue
+      const wx = camera.ptX
+      const wy = camera.ptY
+      const rw = tools.eraserSize / camera.vueZoom
+      indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
       if (s.erase || !scope.includes(s.layerId)) return
       // BRANCHE 2/2 — le MÊME verrou. Deux boucles, deux écritures : c'est la
@@ -6302,7 +6410,8 @@ function eraseAt(px: number, py: number): void {
       topRang = rang
       topOrder = s.order
       top = id
-    })
+      })
+    }
   }
   if (top >= 0) {
     removeStroke(top)
@@ -8112,15 +8221,42 @@ function selectByLasso(poly: number[]): void {
  * chose que la portée refuse : sans lui, viser un trait bien visible ne ferait
  * RIEN, sans un mot — le silence qui a coûté deux sessions au cutter (n°64).
  */
+/**
+ * LA PILE SOUS UNE POINTE — **en px d'ÉCRAN, et sur TOUS les nœuds actifs**
+ * (zoom ∞, phase 2, T2b-2).
+ *
+ * ⚠️ ELLE PREND UN POINT D'ÉCRAN, plus un point de monde. Avec plusieurs
+ * référentiels, « le monde » ne désigne plus rien à lui seul : c'est l'écran
+ * que la main touche, et c'est donc l'écran qui est la question. Chaque nœud
+ * traduit ensuite CE point et CETTE tolérance dans ses propres unités.
+ *
+ * ⚠️ ET LE TRI FUSIONNE LES NŒUDS SANS RIEN COMPARER DE GÉOMÉTRIQUE. J'avais
+ * prévu une sous-tranche entière pour « faire comparer les pioches en px
+ * écran » — elle n'a pas lieu d'être, et c'est mesurable au code : `strokeHitAt`
+ * rend un BOOLÉEN calculé dans le repère du trait (donc une réponse qui ne
+ * dépend d'aucun référentiel commun), et le départage se fait sur
+ * `(rang de calque, order, id)`, trois clefs du DOCUMENT. Des candidats venus
+ * de nœuds différents se rangent donc correctement entre eux sans qu'aucune
+ * distance ne traverse une frontière d'unité. C'est `moteur-ordre` qui paie ici,
+ * des mois plus tard : avoir fait de `order` une clef globale du document a
+ * rendu la visée multi-référentiels gratuite.
+ */
 function pileSousPointe(
-  wx: number,
-  wy: number,
-  rw: number,
+  sx: number,
+  sy: number,
+  rPx: number,
   dansPortee: (s: StrokeRec) => boolean,
 ): { pile: StrokeRec[]; horsPortee: boolean } {
   let horsPortee = false
   const pile: StrokeRec[] = []
-  index.query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
+  for (const nd of noeudsActifs()) {
+    if (!camera.ecranVersNoeud(sx, sy, nd)) continue
+    const wx = camera.ptX
+    const wy = camera.ptY
+    // La tolérance est en px ÉCRAN : sa conversion dépend du zoom DU NŒUD, et
+    // une tolérance de racine appliquée à un nœud viserait 2³² fois trop large.
+    const rw = rPx / camera.vueZoom
+    indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
     const s = strokes[id]!
     if (s.deleted || s.erase) return
     // VERROUILLÉ (T15) : hors d'atteinte de toute désignation, la sienne comme
@@ -8135,7 +8271,8 @@ function pileSousPointe(
       return
     }
     pile.push(s)
-  })
+    })
+  }
   // Le DESSUS de la pile en tête. Tri sur une poignée de candidats (ce qui
   // passe sous une tolérance de 8 px écran), au relâché d'un geste : jamais par
   // frame, jamais pendant le tracé.
@@ -8171,7 +8308,7 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
     pileClic !== null && Math.abs(pileClic.wx - wx) <= rw && Math.abs(pileClic.wy - wy) <= rw
   const rangVoulu = behind && memePoint ? pileClic!.rang + 1 : 0
   clearSelection()
-  const { pile, horsPortee: horsGroupe } = pileSousPointe(wx, wy, rw, (s) =>
+  const { pile, horsPortee: horsGroupe } = pileSousPointe(px, py, CLICK_TOL_PX, (s) =>
     stack.inSelectionGroup(s.layerId),
   )
   if (pile.length === 0) {
@@ -8254,13 +8391,11 @@ function selectAt(px: number, py: number, behind: boolean): 'pris' | 'vide' | 'h
  * passent par `gardeTrace`, donc `__encre.decoupeGarde()` les voit toutes.
  */
 function couperAuxCiseaux(px: number, py: number): void {
-  const [wx, wy] = camera.screenToWorld(px, py)
-  const rw = CLICK_TOL_PX / camera.zoom
   // MÊME viseur que le clic de la T3 et que l'Automatic de la T6 : deux vérités
   // de visée finiraient par ne plus désigner le même trait au même pixel, et
   // rien à l'écran ne le dirait. Portée = le groupe de sélection (Primary +
   // Secondary), celle du clic — couper est une opération sur un OBJET.
-  const { pile, horsPortee } = pileSousPointe(wx, wy, rw, (s) =>
+  const { pile, horsPortee } = pileSousPointe(px, py, CLICK_TOL_PX, (s) =>
     stack.inSelectionGroup(s.layerId),
   )
   if (pile.length === 0) {
@@ -8285,8 +8420,14 @@ function couperAuxCiseaux(px: number, py: number): void {
   // Pointe dans le repère LOCAL du trait — mêmes deux lignes que `strokeHitAt`,
   // donc le même référentiel que `baked` (px de dessin relatifs au premier point
   // du parent) : arc, rayon et distance sont comparables sans conversion.
-  const lx = (wx - s.originX) * s.drawZoom
-  const ly = (wy - s.originY) * s.drawZoom
+  //
+  // Le point d'écran se traduit dans le nœud DU TRAIT CHOISI, et pas dans celui
+  // de la caméra : c'est sa géométrie qu'on va couper. Le trait vient d'être
+  // désigné par `pileSousPointe`, donc son nœud est forcément atteignable — un
+  // refus ici serait une incohérence interne, pas une entrée douteuse.
+  if (!camera.ecranVersNoeud(px, py, s.nd ?? 0)) return
+  const lx = (camera.ptX - s.originX) * s.drawZoom
+  const ly = (camera.ptY - s.originY) * s.drawZoom
   // Projection sur la polyligne bakée : segment le plus proche, et où dessus.
   let bestSeg = 0
   let bestT = 0
@@ -9127,12 +9268,10 @@ function dansPorteeVisible(s: StrokeRec): boolean {
  * Le rangement est un COMPTAGE PAR SEAUX, pas un tri : voir `autoSeaux`.
  */
 function autoPoser(px: number, py: number): void {
-  const [wx, wy] = camera.screenToWorld(px, py)
-  const rw = CLICK_TOL_PX / camera.zoom
   // La pile se lit AVANT `clearSelection` — même ordre que `selectAt` : la
   // désélection efface l'état d'Automatic (`finAutoGeste`), donc tout ce que ce
   // geste pose doit l'être APRÈS elle.
-  const { pile } = pileSousPointe(wx, wy, rw, () => true)
+  const { pile } = pileSousPointe(px, py, CLICK_TOL_PX, () => true)
   clearSelection()
   // Ancre de la bulle figée au posé : la caméra est GELÉE pendant un geste
   // (`camera.update` n'est appelé que hors `lassoActive`), donc ce point écran
@@ -11563,7 +11702,17 @@ function nudgeSelection(dxs: number, dys: number): void {
   // (`(e.clientX - moveLastX) / camera.zoom`) — leçon n°50. Sous canevas tourné
   // le vecteur traverse R⁻¹ d'abord (T22) : une flèche « droite » pousse
   // l'encre vers la droite DE L'ÉCRAN, qui est le seul repère que la main voit.
-  const [dx, dy] = camera.screenVecToWorld(dxs, dys)
+  // …et dans les unités du NŒUD des traits poussés. Une sélection à cheval sur
+  // deux nœuds n'a pas de delta unique : on ne pousse rien plutôt que d'en
+  // envoyer la moitié 2³² fois trop loin.
+  // ⚠️ DETTE-T4 — ce `.map` ALLOUE un tableau de la taille de la sélection à
+  // chaque poussée, pour n'en lire qu'un champ. C'est une frappe clavier, pas
+  // un `pointermove`, d'où le sursis ; en T4, faire boucler `ndCommun` sur
+  // `nudgeIds` directement plutôt que de matérialiser les traits.
+  const ndPousse = ndCommun(nudgeIds.map((id) => strokes[id]!))
+  if (ndPousse === -1 || !camera.vecteurVersNoeud(dxs, dys, ndPousse)) return
+  const dx = camera.ptX
+  const dy = camera.ptY
   nudgeTotalX += dx
   nudgeTotalY += dy
   moveStrokes(nudgeIds, dx, dy, false) // tuiles invalidées une fois, à la clôture
@@ -12377,7 +12526,18 @@ function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, 
   xHandle = h
   xStartBox = [b[0], b[1], b[2], b[3]]
   const [pvx, pvy] = pivotFor(h, b)
-  const [wx, wy] = camera.screenToWorld(cx, cy)
+  // L'ancre de transformation vit dans le nœud des traits transformés : la
+  // boîte, le pivot et le point saisi doivent être dans LE MÊME repère, sans
+  // quoi la matrice composée mélangerait deux unités (n°50).
+  const ndXf = ndCommun(selected)
+  // ⚠️ DETTE-T4 — mort aujourd'hui (`ndCommun` rend 0 sur toute sélection tant
+  // que le document est à la racine). Emprunté, il laisserait `xforming`,
+  // `xHandle` et `xStartBox` POSÉS (l:12517-12519) sans `xStartAngle` ni
+  // `xDownX/Y` : un geste à moitié armé. Le refus doit se prendre AVANT la
+  // première écriture d'état, pas au milieu.
+  if (ndXf === -1 || !camera.ecranVersNoeud(cx, cy, ndXf)) return
+  const wx = camera.ptX
+  const wy = camera.ptY
   xStartAngle = Math.atan2(wy - pvy, wx - pvx)
   xDownX = cx
   xDownY = cy
@@ -12488,7 +12648,12 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
   // la même règle : sous le seuil, il ne se passe RIEN.
   if (!xformStarted && Math.hypot(cx - xDownX, cy - xDownY) <= DRAG_EPS_PX) return
   const tf = activeXform
-  const [wx, wy] = camera.screenToWorld(cx, cy)
+  // Même repère qu'à l'ouverture du geste — `tf` porte déjà la boîte de départ
+  // dans ce nœud-là.
+  const ndXf = ndCommun(selected)
+  if (ndXf === -1 || !camera.ecranVersNoeud(cx, cy, ndXf)) return
+  const wx = camera.ptX
+  const wy = camera.ptY
   if (xHandle === 'boxrot') {
     /**
      * NŒUD JAUNE (T17) : le CADRE tourne, le CONTENU ne bouge pas. Rien n'est
@@ -12532,7 +12697,12 @@ function updateXform(cx: number, cy: number, shift: boolean): void {
       // Le delta est pris en MONDE depuis le posé : additionner un déplacement
       // plutôt que poser la pointe SUR le coin, sinon le coin saute sous le
       // curseur au premier pixel (la poignée a un rayon d'accroche de 12 px).
-      const [dwx, dwy] = camera.screenToWorld(xDownX, xDownY)
+      // Le point du POSÉ, dans le même nœud que le point courant ci-dessus :
+      // c'est leur DIFFÉRENCE qui est utilisée, et deux repères différents en
+      // feraient une différence qui ne veut rien dire.
+      if (!camera.ecranVersNoeud(xDownX, xDownY, ndXf)) return
+      const dwx = camera.ptX
+      const dwy = camera.ptY
       for (const i of coins) {
         dst[i] = [src[i]![0] + (wx - dwx), src[i]![1] + (wy - dwy)]
       }
@@ -13573,8 +13743,11 @@ function fillLayer(layerId: number): void {
     taperEnd: 0,
     tip: 'flat',
   }
-  // Racine : même refus que le trait vif — `p0x/p0y` viennent du monde de la racine.
-  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, 0, false, alock)
+  // Le remplissage naît où naît l'encre : `ndNaissance()`, comme le trait vif.
+  // (`p0x/p0y` et `scale` viennent encore du monde de la racine — ils sont
+  //  cohérents tant que `ndNaissance()` rend 0, et ils suivront la même porte
+  //  quand l'épingle se lèvera.)
+  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, ndNaissance(), false, alock)
   if (alock) stack.notifyLockedContent()
   fill.epoch = epoch
   mountStroke(fill)
@@ -14381,7 +14554,17 @@ surface.addEventListener('pointermove', (e) => {
       // celle des morceaux). Éteint, pas une ligne ne s'exécute.
       if (magnetisme) ouvrirSnapBoite()
     }
-    let [dx, dy] = camera.screenVecToWorld(e.clientX - moveLastX, e.clientY - moveLastY)
+    // Même règle que la poussée au clavier : le delta est dans les unités du
+    // nœud des traits déplacés, et une sélection à cheval ne bouge pas.
+    const ndGlisse = ndCommun(selected)
+    // ⚠️ DETTE-T4 — mort aujourd'hui (même raison qu'à `startXform`). Emprunté,
+    // il sortirait du handler sans mettre `moveLastX/moveLastY` à jour
+    // (l:14555-14556) : le delta du move SUIVANT serait compté depuis la
+    // position d'avant, donc cumulé. Un refus de bouger doit quand même
+    // consommer la position.
+    if (ndGlisse === -1 || !camera.vecteurVersNoeud(e.clientX - moveLastX, e.clientY - moveLastY, ndGlisse)) return
+    let dx = camera.ptX
+    let dy = camera.ptY
     moveLastX = e.clientX
     moveLastY = e.clientY
     // ACCROCHAGE (T19) — court-circuit : éteint, `dx`/`dy` sont EXACTEMENT les
@@ -14923,7 +15106,20 @@ function endStroke(): void {
         pts[i * 3 + 2] = p[2]!
       }
     }
-    const [wx, wy] = camera.screenToWorld(fx, fy)
+    // L'origine et l'échelle du trait viennent du MÊME nœud, forcément : les
+    // dissocier poserait une géométrie d'un repère à l'origine d'un autre.
+    const ndNe = ndNaissance()
+    // ⚠️ DETTE-T4 — CE `return` EST LE PLUS DANGEREUX DES TROIS, et il est mort
+    // aujourd'hui (`ndNaissance()` rend 0, que `poserVue` ne refuse jamais). Il
+    // sort d'`endStroke` APRÈS `drawing = false` (l:15024) mais AVANT le
+    // nettoyage de fin (`livePoints = []` et les deux `visible = false`,
+    // l:15223-15225) : emprunté, il laisserait le ruban vif AFFICHÉ à l'écran et
+    // `livePoints` non vidé — donc contaminant le trait suivant. À la levée de
+    // l'épingle, ce chemin doit SAUTER AU NETTOYAGE, pas sortir de la fonction.
+    if (!camera.ecranVersNoeud(fx, fy, ndNe)) return
+    const wx = camera.ptX
+    const wy = camera.ptY
+    const zoomNaissance = camera.vueZoom
     /**
      * LA GOMME DEVIENT DESTRUCTIVE (T7) — ICI, au relâché, et NULLE PART
      * AILLEURS.
@@ -14945,7 +15141,10 @@ function endStroke(): void {
      */
     if (liveIsErase) {
       const t0 = performance.now()
-      const plan = planifierGomme(pts, liveBrush, wx, wy, camera.zoom, eraseScope, stack.activeId)
+      // `ox/oy/dz` sont la MÊME triade que celle passée à `addStroke` vingt lignes
+      // plus bas : les trois sortent du nœud de naissance ensemble, ou la bande
+      // serait planifiée à l'échelle d'un autre repère que sa propre origine.
+      const plan = planifierGomme(pts, liveBrush, wx, wy, zoomNaissance, eraseScope, stack.activeId)
       if (plan.refus === null) {
         const n = appliquerGomme(plan)
         gommeBilan = {
@@ -14992,21 +15191,17 @@ function endStroke(): void {
       pts,
       wx,
       wy,
-      camera.zoom,
+      zoomNaissance,
       liveBrush,
       liveIsErase ? '#000000' : liveColor,
       // la gomme pixel n'est jamais verrouillée en épaisseur
       liveIsErase ? false : thicknessLock,
       liveAlpha,
       stack.activeId,
-      // ⚠️ RACINE, PAS `camera.node` — et c'est un refus, pas un oubli. Les
-      // coordonnées d'un trait vif viennent de `screenToWorld`, qui rend du
-      // MONDE DE LA RACINE. Naître à `camera.node` avec ces nombres-là, ce
-      // serait lire des coordonnées de racine comme des coordonnées de nœud :
-      // 2³² d'erreur, silencieuse. Faire naître profond exige d'abord de
-      // déplacer le PLAN D'INTERACTION sur le nœud de la caméra — c'est la
-      // tranche suivante, et jusqu'à elle tout naît à la racine.
-      0,
+      // Le nœud de naissance vient de `ndNaissance()`, comme la pose et
+      // l'échelle ci-dessus : un seul endroit décide, et les trois grandeurs en
+      // sortent ensemble.
+      ndNe,
       liveIsErase,
       liveLocked,
     )
@@ -18760,8 +18955,8 @@ installTexte(
           t.points, t.ox, t.oy, drawZoom, brosse, couleur,
           // Jamais verrouillé en épaisseur : un texte doit grossir avec le
           // dessin, comme l'encre à côté de lui.
-          // Racine : le texte est posé en coordonnées de racine (même refus).
-          false, alpha, stack.activeId, 0, false, false,
+          // Même porte que le trait vif et le remplissage.
+          false, alpha, stack.activeId, ndNaissance(), false, false,
         )
         rec.epoch = epoch
         mountStroke(rec)

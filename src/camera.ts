@@ -414,6 +414,59 @@ export class Camera {
   }
 
   /**
+   * UN POINT D'ÉCRAN DANS LES UNITÉS DE `nd` — l'inverse de `poserVue`, et le
+   * pendant exact de `screenToWorld` pour un nœud quelconque.
+   *
+   * `screenToWorld` rend du monde de la RACINE : c'est ce qu'il faut à tout ce
+   * qui parle du CADRE (export, guides, ancre de rotation), et c'est faux pour
+   * tout ce qui crée ou interroge de l'encre d'un autre nœud. La différence
+   * n'est pas visible tant qu'un seul repère existe — elle vaut 2³².
+   *
+   * Écrit dans `ptX/ptY` — et **surtout pas** dans `vueX/vueY`, qui portent la
+   * POSE de la caméra : deux sens dans les mêmes champs, c'est un piège à
+   * relecture, et le zoom du nœud (`vueZoom`) reste justement lisible après
+   * l'appel parce que l'appelant en a besoin pour son `drawZoom`.
+   *
+   * Sans allocation DANS LE CAS COURANT — `nd === camera.node`, où `poserVue`
+   * ne fait que trois recopies ; ce chemin est celui du trait vif. Tout autre
+   * nœud passe par `table.chaine()`, qui ALLOUE un tableau, et le cas est
+   * atteignable dès qu'on dessine profond (la naissance reste à la racine
+   * quand la caméra n'y est plus). Rend **false** sur un nœud inconnu, et
+   * l'appelant s'abstient.
+   */
+  ptX = 0
+  ptY = 0
+  ecranVersNoeud(px: number, py: number, nd: number): boolean {
+    if (!this.poserVue(nd)) return false
+    const ax = px - this.viewW / 2
+    const ay = py - this.viewH / 2
+    // La MÊME expression que `screenToWorld`, opérande pour opérande : au nœud
+    // de la caméra à la racine, les deux rendent le même bit.
+    this.ptX = this.vueX + (ax * this.cosA + ay * this.sinA) / this.vueZoom
+    this.ptY = this.vueY + (ay * this.cosA - ax * this.sinA) / this.vueZoom
+    return true
+  }
+
+  /**
+   * UN VECTEUR D'ÉCRAN DANS LES UNITÉS DE `nd` — le pendant de
+   * `screenVecToWorld`. Un vecteur n'a pas d'origine : seule l'échelle change,
+   * donc seul le zoom du nœud intervient.
+   *
+   * Écrit dans `ptX/ptY`, comme `ecranVersNoeud` — et il partage aussi sa
+   * réserve d'allocation : gratuit au nœud de la caméra, un tableau de chaîne
+   * ailleurs. Rend **false** sur un nœud inconnu, et l'appelant s'abstient —
+   * un déplacement appliqué avec la mauvaise échelle envoie l'encre 2³² fois
+   * trop loin, et l'undo ne la ramènerait pas plus près.
+   */
+  vecteurVersNoeud(dxPx: number, dyPx: number, nd: number): boolean {
+    if (!this.poserVue(nd)) return false
+    // La MÊME expression que `screenVecToWorld`, opérande pour opérande.
+    this.ptX = (dxPx * this.cosA + dyPx * this.sinA) / this.vueZoom
+    this.ptY = (dyPx * this.cosA - dxPx * this.sinA) / this.vueZoom
+    return true
+  }
+
+  /**
    * LE RECTANGLE MONDE DE LA VUE, DANS LES UNITÉS DE `nd` — l'équivalent de
    * `viewWorldBounds` pour un nœud. Écrit dans quatre scalaires, même raison :
    * `refreshVisible` l'appelle par nœud actif et par frame.
