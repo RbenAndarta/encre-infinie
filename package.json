@@ -41,7 +41,9 @@
     "banc:gomme-destructive": "node bancs/banc-gomme-destructive.mjs",
     "banc:etage": "node bancs/banc-etage.mjs",
     "banc:capture-etage": "node bancs/banc-etage.mjs --capture",
-    "banc:boucle-ronde": "node bancs/banc-boucle-ronde.mjs"
+    "banc:boucle-ronde": "node bancs/banc-boucle-ronde.mjs",
+    "banc:encre-noeuds": "node bancs/banc-encre-noeuds.mjs",
+    "banc:loupe-vide": "node bancs/banc-loupe-vide.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

@@ -19,6 +19,21 @@
   garde-t2b2-t2 en contre-vérifiant les verdicts « V ». À solder par une
   tranche courte dédiée (ajouter les trois au rite), AVANT T4 de préférence.
 
+- [ ] **A2 — `camera.table.vider()` laisse `camera.node` (et son mémo)
+  pointer dans le vide.** Les deux chargements de document (disque et `.encre`)
+  vident puis rechargent la table sans toucher `camera.node`. Caméra descendue,
+  elle resterait pointée sur un nœud disparu : `composer` sortirait sans rien
+  composer et rendrait la pose LOCALE en la présentant comme une pose de racine
+  — fausse d'un facteur 2^(32·profondeur), silencieusement. Élargissement
+  (garde T3) : le mémo de profondeur est clé sur `node` et suppose « la
+  profondeur d'un nœud ne change jamais » — faux dès que la table est
+  RECHARGÉE sous les mêmes ids. Sans conséquence aujourd'hui (tous les
+  chemins de chargement finissent par les setters → `racine()` → node = 0),
+  et T3 a ALLONGÉ la fenêtre côté `.encre` (vider() remonté avant la boucle
+  des traits — vérifié : rien n'y lit une pose composée). À solder : remise
+  explicite de `node` + mémo dans `vider()`, ou `camera.racine()` en tête des
+  deux chargements. (t2b2-t3, élargi par sa garde.)
+
 ## B. DETTES-T4 (inatteignables tant que la naissance est épinglée à zéro —
 ## à solder dans la tranche de levée, marquées ⚠️ DETTE-T4 au code)
 
@@ -46,6 +61,29 @@
   nœud** (main.ts:7396) : le jour où un trait d'un nœud hors chaîne y est
   monté, les quatre replis `null` deviennent atteignables ensemble, par ce
   chemin-là seulement. (T2, garde.)
+- [ ] **B8 — `cacherTout` re-parcourt un champ injoignable ENTIER à chaque
+  frame** (chunkfield.ts, appelé par le layout des nœuds injoignables) :
+  Pixi court-circuite `set visible` inchangé (pas de propagation), mais 10⁵
+  chunks abandonnés = 10⁵ comparaisons/frame pour rien. À la levée : sortie
+  anticipée sur compteur local — JAMAIS `layer.visible` (propriété de
+  `setFarHidden`). (T3, garde G2.)
+- [ ] **B9 — Le budget de maintain compte des parts que les injoignables ne
+  consomment pas** (layers.ts, `parts = 1 + chunksParNoeud.size` puis la
+  boucle saute les injoignables) : la recuisson LOD ralentit d'autant, le
+  transitoire de zone froide s'allonge. Compter les parts effectivement
+  servies. (T3, garde G3.)
+- [ ] **B10 — Deux replis différents pour le même refus de pose d'étage** :
+  `remplacerDocument` garde l'ANGLE du fichier avant le refus (setAngle avant
+  le if), le jumeau `appliquerBase` fait setAngle(0) — motif n°115.
+  Inatteignable aujourd'hui. Harmoniser sur le jumeau. (T3, garde G4.)
+- [ ] **B11 — `recentrer` réécrit un repère depuis une pose de RACINE sans
+  toucher `r.nd`** (reperes.ts:405) : un repère profond recentré deviendrait
+  une pose de racine étiquetée d'un étage — exactement ce que `poseDuRepere`
+  empêche. À solder avec « poser un repère DANS son étage » (delete r.nd, ou
+  r.nd = p.nd). (T3, garde G5 — dette D4bis.)
+- [ ] **B12 — Un champ dont le nœud devient injoignable PENDANT une recuisson
+  garde son job ouvert** (chunks fresh alloués) jusqu'au retour du nœud.
+  Borné, non fatal, inatteignable aujourd'hui. (T3, garde G9.)
 
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 
@@ -65,20 +103,20 @@
   est prouvé (a3a1ebd, réserve écrite au banc). Piste non vérifiée :
   extract.pixels force un rendu synchrone.
 
-## D. PIÈGES LATENTS DE LA PERSISTANCE (la tranche T3 du chantier les solde)
+## D. PIÈGES LATENTS DE LA PERSISTANCE — SOLDÉS par T2b-2/T3 (voir le commit ; D4 : le transport seulement, l'écriture reste B11)
 
-- [ ] **D1 — `.encre` écriture-seule pour les nœuds** : le lecteur ne relit ni
+- [x] **D1 — `.encre` écriture-seule pour les nœuds** : le lecteur ne relit ni
   `nd` par trait (encre.ts:493), ni `noeuds` au manifeste, ni `camera.nd`
   (l'écrivain ne l'écrit pas non plus). (Audit, constat A-1.)
-- [ ] **D2 — Ordre d'import inversé** (main.ts:17595) : la table des nœuds
+- [x] **D2 — Ordre d'import inversé** (main.ts:17595) : la table des nœuds
   chargée APRÈS les traits, et `ndInconnus = 0` écrasé par-dessus. Le jumeau
   IndexedDB fait le bon ordre. (Audit, constat A-4.)
-- [ ] **D3 — Le moteur chunké sert les champs de nœud avec la caméra RACINE**
+- [x] **D3 — Le moteur chunké sert les champs de nœud avec la caméra RACINE**
   (layers.ts:1402-1405). Piège armé pour toute encre profonde. (Audit, A-2.)
-- [ ] **D4 — « UNE écriture pour SIX surfaces » incomplet** : `Pose.nd` non
+- [x] **D4 — « UNE écriture pour SIX surfaces » incomplet** : `Pose.nd` non
   validé, `SavedCamera.nd` ni écrit ni lu, `meta.noeuds` sur un autre
   validateur. (Audit, A-5.)
-- [ ] **D5 — Jumeaux du verdict « clip vide »** : un seul des trois sites
+- [x] **D5 — Jumeaux du verdict « clip vide »** : un seul des trois sites
   remet `a.etendue` à 0 (main.ts:2699). (Audit, mineur.)
 
 ## E. RÈGLES DE MÉTHODE NÉES DU CHANTIER (à respecter, rien à coder)

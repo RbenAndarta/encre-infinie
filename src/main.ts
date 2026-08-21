@@ -1572,6 +1572,34 @@ const ancresLoupe = new Map<
     videZoom: number
   }
 >()
+
+/**
+ * LE VERDICT « CETTE LOUPE NE POSE PLUS RIEN » — **une seule écriture pour les
+ * quatre sites qui le rendent** (`poserLoupe`, `mountStroke`, `recalerLoupe`,
+ * `retessVisible`). Rend `false` quand le trait n'a pas d'ancre, ce qui laisse
+ * l'appelant décider — aucun des quatre ne compte alors son verdict.
+ *
+ * Il y a DEUX champs à écrire, et c'est ce que la dispersion avait perdu : un
+ * seul des quatre sites remettait `etendue` à 0, les trois autres laissaient
+ * celle de la dernière tessellation NON vide. `etendueEcran` la lisant de
+ * préférence à la bbox, `precisionEcran()` publiait alors l'étendue d'un mesh
+ * qui n'existe plus — l'indicateur menteur de la n°43, exactement le défaut que
+ * le commentaire d'`etendueEcran` dénonce (« annoncer 5e17 px sur un mesh qui
+ * n'en porte plus que 1e4 »), retourné vers le pessimisme.
+ *
+ * Deux écrivains pour une même règle, c'est la n°115 : la moitié oubliée n'est
+ * jamais celle qu'on regarde.
+ */
+function daterLoupeVide(s: StrokeRec): boolean {
+  const a = ancresLoupe.get(s)
+  if (a === undefined) return false
+  // La DATE du verdict (au dézoom la fenêtre grandit : le trait peut y rentrer).
+  a.videZoom = camera.zoom
+  // Et ce que ce trait pose à l'écran : rien.
+  a.etendue = 0
+  return true
+}
+
 /**
  * SEUILS D'ENTRÉE ET DE SORTIE, en px ÉCRAN — `A = max(|ancre − cam|) × zoom`,
  * la distance ancre→caméra ramenée à l'écran (§2.4). L'unité des deux membres
@@ -2583,13 +2611,7 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
      * distinguerait pas davantage puisque les deux arbres mesurent pareil. La
      * dette est nommée au dossier, pas maquillée en couverture.
      */
-    if (s.loupe) {
-      const a = ancresLoupe.get(s)
-      if (a !== undefined) {
-        a.videZoom = camera.zoom
-        loupeVides++
-      }
-    }
+    if (s.loupe && daterLoupeVide(s)) loupeVides++
     return
   }
   // Chemin chunké : insertion fusionnée, pas de mesh individuel, pas de
@@ -2717,7 +2739,7 @@ function recalerLoupe(s: StrokeRec, px: number, py: number, force = false): void
       if (mi >= 0) mounted.splice(mi, 1)
       stack.touch(s.layerId)
     }
-    a.videZoom = camera.zoom
+    daterLoupeVide(s)
     return
   }
   unmountStroke(s)
@@ -2739,8 +2761,10 @@ function poserLoupe(s: StrokeRec, px: number, py: number): void {
   unmountStroke(s)
   mountStroke(s, false)
   // Le clip peut n'avoir rien laissé (le trait ne traverse pas la fenêtre) :
-  // on le DATE, sinon la file de montage le reprend à chaque frame.
-  ancresLoupe.get(s)!.videZoom = s.mesh ? -1 : camera.zoom
+  // on le DATE, sinon la file de montage le reprend à chaque frame. Le verdict
+  // passe par LA porte, comme aux trois autres sites.
+  if (s.mesh) ancresLoupe.get(s)!.videZoom = -1
+  else daterLoupeVide(s)
   if (s.mesh && mounted.indexOf(s) < 0) mounted.push(s)
   stack.touch(s.layerId)
 }
@@ -15725,16 +15749,11 @@ function retessVisible(): void {
      * pieds) — sans mesh, la boucle le sautera, et `videZoom` empêche la file
      * de montage de le reprendre à chaque frame.
      */
-    if (geo.indexCount === 0 && s.loupe) {
-      const a = ancresLoupe.get(s)
-      if (a !== undefined) {
-        unmountStroke(s)
-        stack.touch(s.layerId)
-        a.videZoom = camera.zoom
-        a.etendue = 0
-        budget--
-        continue
-      }
+    if (geo.indexCount === 0 && s.loupe && daterLoupeVide(s)) {
+      unmountStroke(s)
+      stack.touch(s.layerId)
+      budget--
+      continue
     }
     if (geo.indexCount > 0) {
       if (s.loupe) {
@@ -16066,10 +16085,30 @@ function appliquerBase(
     )
     console.log('[encre] persistance compactée (ids renumérotés)')
   }
-  if (savedCam) {
+  /**
+   * LA POSE DU DISQUE N'EST POSÉE QUE SI ELLE PARLE DE LA RACINE (T3) — la MÊME
+   * règle que l'import `.encre`, au même validateur (`ndValide`, une écriture
+   * pour les six surfaces). `SavedCamera.nd` est aujourd'hui toujours absent, et
+   * son commentaire dit pourquoi : la pose enregistrée sort des accesseurs
+   * COMPOSÉS, donc elle est de racine. Le jour où elle ne le sera plus, la poser
+   * sans son nœud mettrait la caméra 2^32 fois trop loin par étage — un document
+   * entier qui paraît vide. La restauration d'une pose d'étage est un travail de
+   * la levée ; ici, on refuse de deviner, et le repli est celui d'un document
+   * neuf (l'origine), juste en dessous.
+   */
+  if (savedCam && ndValide(savedCam.nd) === 0) {
     camera.x = camera.tx = savedCam.x
     camera.y = camera.ty = savedCam.y
     camera.zoom = camera.tzoom = savedCam.zoom
+  } else if (savedCam) {
+    console.warn(
+      `[encre] caméra : la pose enregistrée vit dans l'étage ${String(savedCam.nd)}, que cette version ne sait pas rouvrir — ouverture à l'origine`,
+    )
+    camera.x = camera.tx = 0
+    camera.y = camera.ty = 0
+    camera.zoom = camera.tzoom = 1
+    camera.setAngle(0)
+    camera.stopGlide()
   } else if (remplaceUnDocument) {
     // Un document neuf s'ouvre à l'ORIGINE, jamais là où on avait laissé le
     // précédent : la caméra fait partie du document (elle est dans son meta),
@@ -17760,8 +17799,20 @@ function documentPourEncre(): EncreSource {
   vivants.sort((a, b) => a.order - b.order || a.id - b.id)
   return {
     build: __ENCRE_BUILD__,
-    // Les CIBLES, pas la pose rendue : c'est ce que la persistance enregistre
-    // déjà, et rouvrir au milieu d'un lissage n'aurait aucun sens.
+    /**
+     * Les CIBLES, pas la pose rendue : c'est ce que la persistance enregistre
+     * déjà, et rouvrir au milieu d'un lissage n'aurait aucun sens.
+     *
+     * ⚠️ PAS DE `nd` ICI, ET C'EST UN VERDICT, PAS UN OUBLI — le même que celui
+     * que `SavedCamera.nd` porte pour le disque. `tx/ty/tzoom` sont les
+     * accesseurs COMPOSÉS de la caméra : ils rendent une pose en unités de
+     * RACINE quel que soit l'étage regardé, donc le nœud de cette pose EST la
+     * racine, et le champ vaut son défaut. Y écrire `camera.node` annoncerait
+     * un référentiel que les trois nombres joints n'ont pas — la position
+     * juste-en-apparence que `Vue.exigeExact` existe pour rendre impossible.
+     * Le jour où l'export saura écrire la pose DANS son étage, ce sont les
+     * trois nombres qui changent d'abord, et `nd` les suit.
+     */
     camera: { x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle },
     // La table des nœuds : VIDE sur un document qui n'a jamais dessiné en
     // profondeur, et le manifeste n'écrit alors ni `noeuds` ni `origine.nd` —
@@ -17923,6 +17974,30 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   stack.setBackgroundVisible(bg.visible)
   app.renderer.background.color = stack.background.color
   tiles.setBackground(stack.background.color)
+  /**
+   * LA TABLE DES NŒUDS DU FICHIER — AVANT LES TRAITS, parce que ce sont EUX qui
+   * la lisent (`ndRestaure` demande à la table si le nœud existe). Elle vivait
+   * sous la boucle : chaque trait d'un fichier profond y aurait trouvé une table
+   * encore vide, aurait été compté « nœud inconnu » et rabattu sur la racine —
+   * l'encre présente, entière, et à 2^32 de sa place. C'est l'ordre exact que le
+   * jumeau IndexedDB tient déjà (`appliquerBase`), et sa raison y est écrite.
+   *
+   * `vider()` d'abord, INCONDITIONNELLEMENT : un import REMPLACE le document, et
+   * une table survivante rangerait l'encre du fichier dans le repère de l'ancien
+   * dessin (même raison que `index.clear`). Relecture défensive : une entrée
+   * illisible est comptée et dite, le reste du fichier se charge.
+   *
+   * Et `ndInconnus = 0` est ICI, avec elle : sous la boucle, il ÉCRASAIT le
+   * compte des traits qu'on venait de rabattre — un compteur remis à zéro juste
+   * après avoir été rempli ne dit plus rien à personne (la sonde `__encre` le
+   * publie, et c'est par lui qu'on saurait qu'un fichier a perdu son étage).
+   */
+  camera.table.vider()
+  ndInconnus = 0
+  const refusesFichier = camera.table.charger(doc.manifeste.noeuds ?? [])
+  if (refusesFichier > 0) {
+    console.warn(`[encre] nœuds du fichier : ${refusesFichier} entrée(s) illisible(s) ignorée(s)`)
+  }
   for (const t of doc.strokes) {
     const layerId = stack.has(t.layerId) ? t.layerId : stack.bottomId()
     // `slice()` : les points du fichier sont des VUES sur le tampon décompressé.
@@ -17942,18 +18017,12 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // Les `order` ne se recompactent PAS (le contrat du moteur-ordre) et le
   // compteur ne redescend jamais : `lireEncre` a déjà relevé le maximum lu.
   nextOrder = Math.max(nextOrder, doc.manifeste.nextOrder)
-  /**
-   * LA TABLE DES NŒUDS DU FICHIER — chargée AVANT les traits (ils la lisent),
-   * et la table courante VIDÉE d'abord : un import REMPLACE le document, et une
-   * table survivante rangerait l'encre du fichier dans le repère de l'ancien
-   * dessin. Relecture défensive : une entrée illisible est comptée et dite, le
-   * reste du fichier se charge.
-   */
-  camera.table.vider()
-  ndInconnus = 0
-  const refusesFichier = camera.table.charger(doc.manifeste.noeuds ?? [])
-  if (refusesFichier > 0) {
-    console.warn(`[encre] nœuds du fichier : ${refusesFichier} entrée(s) illisible(s) ignorée(s)`)
+  // Le compte des `nd` inconnus, DIT une fois — après la boucle, comme au
+  // jumeau IndexedDB : un avertissement par trait noierait la console. Ces
+  // traits sont revenus à la racine ; ils sont au mauvais étage, aucun n'est
+  // perdu.
+  if (ndInconnus > 0) {
+    console.warn(`[encre] nœuds : ${ndInconnus} trait(s) portaient un nœud inconnu — rabattus sur la racine, aucun n'a été jeté`)
   }
   // Repères du fichier (7.5) — champ optionnel : absent, la liste se vide, ce
   // qui est correct pour un REMPLACEMENT (on n'hérite pas des repères du
@@ -17984,9 +18053,35 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   persist.markGrain(grainEnregistrement())
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
-  camera.x = camera.tx = c.x
-  camera.y = camera.ty = c.y
-  camera.zoom = camera.tzoom = c.zoom
+  /**
+   * LA POSE DU FICHIER N'EST POSÉE QUE SI ELLE PARLE DE LA RACINE (T3).
+   *
+   * Les trois setters ramènent la caméra à la racine (`Camera.racine`), donc ils
+   * INTERPRÈTENT `x/y/zoom` en unités de racine. Un fichier dont la pose est
+   * écrite dans les unités d'un étage (`camera.nd > 0` — aucune version ne
+   * l'écrit encore, mais le champ est au format et un fichier ne se relit pas
+   * sur parole) les enverrait 2^32 fois trop loin PAR ÉTAGE : un document
+   * parfaitement chargé, et un canevas vide, sans un mot.
+   *
+   * On ne sait pas encore restaurer une pose d'étage — la caméra n'a pas
+   * d'écrivain qui pose `node` — donc on ne prétend pas : le document s'ouvre à
+   * l'ORIGINE, l'état qu'une bascule de document donne déjà (`appliquerBase`),
+   * et l'avertissement le DIT. Ne rien poser du tout aurait laissé la caméra là
+   * où le document PRÉCÉDENT l'avait laissée, ce qui est le défaut que ce même
+   * `appliquerBase` a déjà corrigé une fois.
+   */
+  if ((c.nd ?? 0) === 0) {
+    camera.x = camera.tx = c.x
+    camera.y = camera.ty = c.y
+    camera.zoom = camera.tzoom = c.zoom
+  } else {
+    camera.x = camera.tx = 0
+    camera.y = camera.ty = 0
+    camera.zoom = camera.tzoom = 1
+    doc.avertissements.push(
+      `la position enregistrée vit dans un étage de zoom (nœud ${c.nd}) que cette version ne sait pas rouvrir — le dessin s'ouvre à l'origine`,
+    )
+  }
   camera.stopGlide()
   camera.dirty = true
   // La BASE porte encore l'ancien document : `compact` réécrit les N nouveaux

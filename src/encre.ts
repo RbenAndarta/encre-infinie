@@ -2,6 +2,10 @@ import type { BrushOptions } from './tessellate'
 import { migrerFx } from './layers'
 import type { MasqueTrait } from './fx'
 import type { BlendKind, LayerGroup, LayerRec } from './layers'
+// LA RÈGLE DE RELECTURE D'UN `nd`, IMPORTÉE ET NON RECOPIÉE — une seule
+// écriture pour les six surfaces (`etage.ts`), comme le fait déjà `reperes.ts`.
+// Une septième copie aurait divergé au premier durcissement (n°66).
+import { ndValide } from './etage'
 
 /**
  * VAGUE 7, TRANCHE 2/3 — LE FORMAT NATIF `.encre` (docs/vague7-tranches.md,
@@ -353,13 +357,19 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
 function stripPoints(
   s: Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> & { points: Float32Array },
 ): Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> {
-  const { order, layerId, groupId, erase, alock, objLock, ox, oy, drawZoom, brush, color, alpha, locked } = s
+  const { order, layerId, groupId, nd, erase, alock, objLock, ox, oy, drawZoom, brush, color, alpha, locked } = s
   const m: Omit<EncreStrokeMeta, 'off' | 'n' | 'id'> = {
     order, layerId, erase, alock, ox, oy, drawZoom, brush, color, alpha, locked,
   }
   // Champs OPTIONNELS : absents du fichier tant qu'ils valent leur défaut, comme
   // sur le disque IndexedDB. Un document sans groupe ni verrou n'en paie rien.
   if (groupId !== undefined) m.groupId = groupId
+  // LE NŒUD (T3), au MÊME régime : absent ⇒ racine. Sans cette ligne, la clef
+  // que `documentPourEncre` fournit déjà tombait ICI, en silence — le fichier
+  // rangeait tous les traits à la racine et le manifeste annonçait des `noeuds`
+  // dont plus aucun trait ne se réclamait. Un document racine (le cas de tous
+  // les jours) sort à l'octet près comme avant.
+  if (nd !== undefined && nd > 0) m.nd = nd
   if (objLock === true) m.objLock = true
   return m
 }
@@ -431,7 +441,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const CONNUS = new Set([
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
-    'bookmarks', 'guides', 'texte',
+    'bookmarks', 'guides', 'texte', 'noeuds',
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -495,6 +505,15 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       order: nombre(r.order, strokes.length),
       layerId: entier(r.layerId, 0),
       ...(entier(r.groupId, -1) >= 0 ? { groupId: entier(r.groupId, 0) } : {}),
+      /**
+       * LE NŒUD (T3) — TRANSPORTÉ, pas jugé. `ndValide` écarte ici ce qui n'est
+       * pas un entier positif (une chaîne `"1"` survit à un champ déclaré
+       * `number` et irait dans un index fantôme) ; c'est `ndRestaure`, chez
+       * l'appelant, qui sait si le nœud EXISTE dans la table du document — lui
+       * seul la tient, et lui seul compte les rabattus. Valider deux fois
+       * l'existence ici ferait diverger deux verdicts au premier correctif.
+       */
+      ...(ndValide(r.nd) > 0 ? { nd: ndValide(r.nd) } : {}),
       erase: booleen(r.erase),
       alock: booleen(r.alock),
       ...(r.objLock === true ? { objLock: true as const } : {}),
@@ -659,7 +678,29 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       y: nombre(cam.y, 0),
       zoom: nombre(cam.zoom, 1) || 1,
       angle: nombre(cam.angle, 0),
+      /**
+       * LE NŒUD DE LA POSE (T3) — absent ⇒ racine, et c'est ce qu'écrit cette
+       * version (la pose exportée vient des accesseurs COMPOSÉS de la caméra,
+       * donc elle est en unités de racine quel que soit l'étage regardé).
+       *
+       * Il est RELU quand même : un fichier écrit par une version qui saura
+       * exporter la pose DANS son étage porterait des `x/y/zoom` en unités de
+       * `nd`, et les poser tels quels mettrait la caméra 2^32 fois trop loin —
+       * un document parfaitement chargé qui paraît vide. Le champ traverse donc
+       * jusqu'à `remplacerDocument`, qui décide.
+       */
+      ...(ndValide(cam.nd) > 0 ? { nd: ndValide(cam.nd) } : {}),
     },
+    /**
+     * LA TABLE DES NŒUDS (T3) — reportée TELLE QUELLE, comme les repères et les
+     * guides : sa validation entrée par entrée vit dans `TableNoeuds.charger`,
+     * avec le modèle qu'elle protège (et `noeudsSelfTest` la garde). Seule la
+     * forme est vérifiée ici, parce que `charger` attend un tableau.
+     *
+     * Absent → absent, jamais `[]` : « pas de clef » (fichier d'avant la
+     * phase 2) et « zéro nœud » sont deux faits différents.
+     */
+    ...(Array.isArray(m.noeuds) ? { noeuds: m.noeuds as EncreManifeste['noeuds'] } : {}),
     background: { color: hexa(bg.color, '#f7f5f0'), visible: bg.visible !== false },
     theme: typeof m.theme === 'string' ? m.theme : null,
     // Le compteur d'ordre du document ne se re-dérive JAMAIS à la baisse : un

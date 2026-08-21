@@ -375,9 +375,29 @@ export function ajouterRepere(nom?: string): Repere | null {
   return r
 }
 
+/**
+ * LA POSE D'UN REPÈRE — **une seule écriture** pour ses deux consommateurs (le
+ * clic sur une rangée et le lien `#r=`), parce que la moitié oubliée n'est
+ * jamais celle qu'on regarde (n°115).
+ *
+ * ⚠️ ELLE PORTE LE NŒUD, et c'est le correctif : `chargerReperes` valide `nd`
+ * depuis le disque (`ndValide`) et le range sur le rec — puis les deux
+ * consommateurs construisaient une pose SANS lui. Un repère profond serait donc
+ * parti à la racine **en silence**, et le garde de l'hôte, qui existe justement
+ * pour nommer ce cas (`allerA`, dans `main.ts`), n'aurait jamais été atteint :
+ * il n'y avait plus de `nd` à voir. Aucun repère n'en porte aujourd'hui
+ * (`poseCourante` enregistre une pose de racine), donc la pose produite est
+ * identique champ pour champ.
+ */
+function poseDuRepere(r: Repere): Pose {
+  const p: Pose = { x: r.x, y: r.y, zoom: r.zoom, angle: r.angle }
+  if (r.nd !== undefined) p.nd = r.nd
+  return p
+}
+
 function allerAuRepere(r: Repere): void {
   if (hote === null) return
-  hote.allerA({ x: r.x, y: r.y, zoom: r.zoom, angle: r.angle }, false)
+  hote.allerA(poseDuRepere(r), false)
 }
 
 /** RECENTRER (EP : « met à jour la position sans recréer ») — le repère prend
@@ -508,7 +528,7 @@ export function appliquerHash(): { applique: boolean; forme: string | null; rais
     const id = Number(mR[1])
     const r = reperes.find((x) => x.id === id)
     if (!r) return rate(`aucun repère n'a l'identifiant ${id} dans ce document`)
-    hote?.allerA({ x: r.x, y: r.y, zoom: r.zoom, angle: r.angle }, true)
+    hote?.allerA(poseDuRepere(r), true)
     hote?.poseDeLien()
     return { applique: true, forme: 'repère', raison: null }
   }

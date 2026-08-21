@@ -559,6 +559,30 @@ export class ChunkField {
   }
 
   /**
+   * TOUT CACHER — pour le champ d'un NŒUD que la caméra ne peut pas voir (zoom
+   * ∞, T3 : elle a basculé dans une autre branche du zoom, `poserVue` rend
+   * `false`). Ne pas le layouter est juste — projeter avec la pose d'un autre
+   * étage poserait l'encre à 2^32 de sa place —, mais ne rien faire du tout ne
+   * l'est pas : ses meshes GARDENT le transform de la dernière frame où le nœud
+   * était joignable, donc de l'encre figée resterait à l'écran ; et un champ que
+   * `layout` n'a JAMAIS servi (`camZoom === 0`) les afficherait au coin
+   * haut-gauche à l'échelle 1, qui est exactement la leçon n°34.
+   *
+   * Elle écrit le MÊME champ que `layout` (`mesh.visible`, par entrée et par
+   * frame), jamais `layer.visible` — celui-là appartient à `setFarHidden`, et
+   * deux écrivains d'un même drapeau sont la classe n°49. Il n'y a donc rien à
+   * remettre à vrai : le premier `layout` qui reprend la main réécrit `visible`
+   * pour chaque entrée.
+   *
+   * Inatteignable tant qu'aucune encre ne naît en profondeur : `chunksParNoeud`
+   * est vide, et un champ de nœud ne naît qu'au montage d'un trait, qui n'a lieu
+   * que pour un nœud ACTIF, c'est-à-dire joignable.
+   */
+  cacherTout(): void {
+    for (const [, list] of this.entries) for (const e of list) e.chunk.mesh.visible = false
+  }
+
+  /**
    * Entretien budgété PAR LE TEMPS (hors tracé) : la recuisson LOD /
    * compaction / remise en ordre avance en TRANCHES — l'ancien reste
    * affiché (leçon n°13), bascule atomique de la cellule à la fin.

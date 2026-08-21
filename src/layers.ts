@@ -9,7 +9,7 @@ import {
   TilingSprite,
   type Renderer,
 } from 'pixi.js'
-import { ChunkField } from './chunkfield'
+import { ChunkField, type VueCamera } from './chunkfield'
 import { ADVANCED_MODE, BlendPass, NATIVE_BLENDS, SHADER_MODE, type BlendKind } from './blendmodes'
 import { MasqueArdoise, PasseBruit, PasseChroma, PasseCombine, PasseFlou, PasseGlitch, PasseMasque, PassePerspective, PasseSeuil, PasseTrame, SHARPEN_RAYON_TEXELS, fxLibelle, fxNeutre, signatureMasque, type EtatFlou } from './fx'
 import type { MasqueTrait } from './fx'
@@ -351,6 +351,52 @@ interface LayerScene {
    * ce qui suit est rejeté là où elles passent. `null` tant qu'aucune gomme de
    * ce calque n'a été déplacée (alloué à la demande). */
   dragErase: Container | null
+}
+
+/**
+ * LA VUE D'UN NŒUD, SOUS LA FORME QU'UN CHAMP DE CHUNKS CONSOMME (zoom ∞, T3).
+ *
+ * `ChunkField` range de la géométrie dans les unités du nœud de ses traits, et
+ * projette avec la pose qu'on lui donne. Lui donner la pose COMPOSÉE de la
+ * racine — ce que faisaient `layout` et `maintain` pour TOUS les champs — était
+ * juste tant que tous les champs étaient à la racine, et faux d'un facteur
+ * 2^(32·profondeur) à la seconde où un champ de nœud porte de l'encre : le
+ * chunk serait posé à des milliards de pixels de sa place, et son LOD demandé à
+ * une échelle d'un autre étage (n°50 — deux référentiels dans un même produit).
+ *
+ * UN SEUL OBJET, réutilisé — mais l'objet n'est pas tout ce qui se paie :
+ * `poserVue` ALLOUE une chaîne (`table.chaine()`) dès que le nœud n'est pas
+ * celui de la caméra, donc deux fois par nœud et par frame (`layout` +
+ * `maintain`). C'est la dette **C1** du registre, étendue de la pioche au
+ * rendu : borné par le nombre de champs de nœud — pas par le nombre d'entrées —
+ * et nul aujourd'hui, la map étant vide.
+ *
+ * Sa durée de vie est celle d'UN appel : `ChunkField` recopie les huit scalaires
+ * en tête de `layout` et ne garde aucune référence (`maintain`/`pickRebake` ne
+ * lisent que `zoom`, dans l'appel même). Ce n'est donc pas un état au sens de la
+ * classe n°49 — écrit puis lu sans qu'aucun appel ne s'intercale, la discipline
+ * de `camera._cx/_cy`.
+ */
+class VueNoeud implements VueCamera {
+  x = 0
+  y = 0
+  zoom = 1
+  viewW = 0
+  viewH = 0
+  angle = 0
+  cosA = 1
+  sinA = 0
+  /** La MÊME expression que `Camera.worldToScreenX/Y` et que
+   * `Camera.noeudVersEcran`, opérande pour opérande — au nœud de la caméra les
+   * trois rendent le même bit. (Aucun appelant de `ChunkField` ne les emploie
+   * aujourd'hui ; l'interface les demande, et une projection qui mentirait
+   * serait pire qu'absente.) */
+  worldToScreenX(wx: number, wy: number): number {
+    return (wx - this.x) * this.zoom * this.cosA - (wy - this.y) * this.zoom * this.sinA + this.viewW / 2
+  }
+  worldToScreenY(wx: number, wy: number): number {
+    return (wx - this.x) * this.zoom * this.sinA + (wy - this.y) * this.zoom * this.cosA + this.viewH / 2
+  }
 }
 
 export class LayerStack {
@@ -1398,10 +1444,61 @@ export class LayerStack {
     for (const sc of this.scenes) for (const f of this.champs(sc)) f.shift(dx, dy)
   }
 
-  /** Un transform par chunk et par frame, tous calques. */
+  /**
+   * LA VUE DU NŒUD `nd`, prête pour un champ — ou `null` si le nœud n'est pas
+   * joignable depuis la caméra (inconnu, ou dans une autre branche du zoom).
+   *
+   * `null` veut dire « je ne sais pas où est cette encre », et l'appelant
+   * s'abstient de PROJETER : c'est la convention de `layoutStroke`, qui ne pose
+   * pas son mesh plutôt que de le poser à la racine — afficher de l'encre au
+   * mauvais endroit avec l'aplomb d'un calcul juste est pire que ne rien faire
+   * (n°64).
+   *
+   * ⚠️ Un CHAMP n'est pas un mesh de trait, et la suite diffère : un trait
+   * laissé en place reste au bon endroit à une frame près, alors qu'un champ
+   * porte des CENTAINES de chunks dont le transform devient périmé au moment
+   * même où le nœud cesse d'être joignable (une bascule d'étage). L'appelant le
+   * CACHE donc, cf. `ChunkField.cacherTout`.
+   */
+  private vuePourNoeud(camera: Camera, nd: number): VueNoeud | null {
+    if (!camera.poserVue(nd)) return null
+    const v = this.vueNoeud
+    v.x = camera.vueX
+    v.y = camera.vueY
+    v.zoom = camera.vueZoom
+    // Le CADRE, lui, ne dépend d'aucun nœud : la fenêtre et l'angle du canevas
+    // sont les mêmes pour tous les étages (des px écran, et un angle).
+    v.viewW = camera.viewW
+    v.viewH = camera.viewH
+    v.angle = camera.angle
+    v.cosA = camera.cosA
+    v.sinA = camera.sinA
+    return v
+  }
+  private readonly vueNoeud = new VueNoeud()
+
+  /**
+   * Un transform par chunk et par frame, tous calques.
+   *
+   * LE CHAMP DE LA RACINE REÇOIT `camera` LUI-MÊME — pas une copie, pas une
+   * recomposition : c'est ce qui rend la tranche neutre AU BIT tant que
+   * `chunksParNoeud` est vide, c'est-à-dire tant qu'aucune encre ne naît en
+   * profondeur. Les champs de NŒUD, eux, reçoivent la vue de LEUR nœud, parce
+   * que leurs coordonnées sont dans ses unités.
+   */
   layout(camera: Camera): number {
     let visible = 0
-    for (const sc of this.scenes) for (const f of this.champs(sc)) visible += f.layout(camera)
+    for (const sc of this.scenes) {
+      visible += sc.chunks.layout(camera)
+      for (const [nd, f] of sc.chunksParNoeud) {
+        const v = this.vuePourNoeud(camera, nd)
+        // Nœud injoignable : on ne PROJETTE pas (ce serait de l'encre à 2^32 de
+        // sa place), et on ne laisse pas non plus le transform de la dernière
+        // frame joignable s'afficher — `cacherTout` dit pourquoi.
+        if (v === null) f.cacherTout()
+        else visible += f.layout(v)
+      }
+    }
     return visible
   }
 
@@ -1418,11 +1515,32 @@ export class LayerStack {
       // Le budget se partage entre les champs de la scène, nœuds compris : un
       // champ de nœud qui recuirait hors budget mangerait la frame d'un geste.
       const sc = this.scenes[(this.maintainCursor + k) % n]!
-      const fs = this.champs(sc)
-      for (const f of fs) {
+      // Le nombre de PARTS, racine comprise — `champs(sc).length`, sans le
+      // tableau : le budget se partage exactement comme avant, et vaut la part
+      // entière tant que la map est vide.
+      //
+      // ⚠️ IL COMPTE DES PARTS QUE LES INJOIGNABLES NE CONSOMMENT PAS : la
+      // boucle du dessous saute les nœuds hors chaîne, si bien que la racine ne
+      // reçoit qu'une fraction du budget et que le reste n'est dépensé par
+      // personne — la recuisson LOD ralentit d'autant, et le transitoire de zone
+      // froide s'allonge. À resserrer à la levée (compter les parts
+      // effectivement servies) : registre des dettes, B9/G3.
+      const parts = 1 + sc.chunksParNoeud.size
+      {
         const part = deadline - performance.now()
         if (part <= 0.1) return
-        f.maintain(camera, true, part / fs.length)
+        sc.chunks.maintain(camera, true, part / parts)
+      }
+      // Les champs de NŒUD recuisent sous la vue de LEUR nœud : `pickRebake`
+      // choisit la cellule la plus dérivée par `camera.zoom / e.scale`, et le
+      // zoom de la racine y comparerait deux échelles d'étages différents
+      // (n°50) — la recuisson choisirait au hasard et re-tessellerait à un
+      // détail faux. Nœud injoignable : on ne recuit pas, comme on ne pose pas.
+      for (const [nd, f] of sc.chunksParNoeud) {
+        const part = deadline - performance.now()
+        if (part <= 0.1) return
+        const v = this.vuePourNoeud(camera, nd)
+        if (v !== null) f.maintain(v, true, part / parts)
       }
     }
   }
