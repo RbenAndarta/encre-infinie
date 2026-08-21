@@ -61,9 +61,13 @@ import { recharger, choisirOutil, reglerTaille, verrouEpaisseur, obstacle } from
  */
 // `fileURLToPath` et non `.pathname` : le dépôt vit dans un chemin à ESPACES,
 // que `.pathname` percent-encode (%20) — le témoin devenait introuvable et les
-// TREIZE cas de neutralité du § 2 étaient sautés EN SILENCE (« 30 OK · 1 KO »
-// d'apparence normale). Trouvé par le rejeu T2b-2, joué depuis le dépôt
-// principal ; invisible depuis les worktrees /tmp (sans espaces).
+// CINQ cas comparatifs au témoin (les quatre NEUTRE du § 2 et le rendu profond
+// du § 9) étaient sautés EN SILENCE, avec un bilan d'apparence normale.
+// Trouvé par le rejeu T2b-2 (joué depuis le dépôt principal ; invisible
+// depuis les worktrees /tmp, sans espaces), MESURÉ par A/B sur un worktree à
+// chemin à espaces : 38 OK · 1 KO avant ce correctif → 44 OK · 0 KO après
+// (le « 13 » du message de commit 9bd8b00 comparait deux versions du banc —
+// chiffre erroné, corrigé ici, motif n°116).
 const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-etage.json', import.meta.url))
 /** Le commit sur lequel la ligne de base DOIT avoir été relevée (la base de la
  * tranche). Annoncé ici, vérifié par une prémisse qui crie — une base relevée
