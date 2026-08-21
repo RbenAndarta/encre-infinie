@@ -830,6 +830,22 @@ Le gain est **ATTRIBUÉ** au clip, et pas seulement constaté : la contre-preuve
 le **quantum de pan, qui reste figé au-delà de 10^13** — réserve nommée au
 commit, du ressort de la phase 2, qui n'est pas finie.
 
+✅ **LE COMPOSITEUR EST BLANCHI (2026-08-21, commit `a3a1ebd`)** — le verdict de
+la campagne portait « `composite : bord 10^-1, structure 10^-1` contre `direct :
+bord 10^13, structure 10^15` » et le rangeait en « chantier nommé »
+(`docs/archives-campagnes/verdict-garde-t3clip.md`, réserve composite du § 6).
+C'était un défaut de l'INSTRUMENT, pas du moteur : la section MUR du banc
+restaurait une pose d'ouverture sans ré-appliquer son pan de (777, 333) px — la
+fenêtre mesurait à 333 px du trait (0/200 colonnes vivantes, l'instrument était
+mort). Fenêtre remise sur le trait : le composite mesure **bord 10^13 ·
+structure 10^15, identique au chemin direct**, accord stage/écran **0,0000 px
+sur les 12 paliers jugés**, 200/200 colonnes partout. Le cas de verdict reste
+KO, mais pour une raison qui n'incrimine PAS le compositeur : son prédicat exige
+un bord tenu à 10^15 alors qu'**aucun des deux chemins** ne le tient au-delà de
+10^13 (résidu +5,332 px écran à 10^14) — c'est le défaut de la phase 2 déjà
+compté ci-dessus, vu une seconde fois. Ne plus citer le § 6 du verdict archivé
+sans cet errata : `docs/archives-campagnes/ERRATA-t3clip-composite.md`.
+
 ⚠️ **Et la recommandation d'origine n'est suivie qu'à MOITIÉ** — « que le clamp
 n'inscrive aucune constante mais lise une fonction : la phase 1 la fait alors
 reculer toute seule » (`docs/zoom-profond.md:230-232`). Le terme de RATIO, oui :
