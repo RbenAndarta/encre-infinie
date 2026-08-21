@@ -1,0 +1,130 @@
+MANIFESTE T2b-2 / TRANCHE 1 — « le jalon monte sur HEAD »
+agent t2b2-t1 · 2026-08-21 · dépôt vague10-theme HEAD 930163b
+
+== 1. LE PATCH ==
+patch ARCHIVÉ (source, base 8a74b0a)           2dfa0cff6cc64799f6eb8093bd4d1a5cfa8cc56d4c3d56727b93b5813bc11e18
+patch GELÉ (effet sur HEAD 930163b)            b7afd421c257092b90aa00f10ac25ddf63dd26df634d97994455958da4541f90
+effet mesuré : 23 hunks · 239 ajouts · 42 retraits · 2 fichiers
+               lignes + et - IDENTIQUES une à une à celles du patch archivé (0 ligne de diff)
+               git apply --check SANS 3-way sur HEAD nu : exit 0
+
+== 2. BLOBS src (git hash-object) ==
+fichier                        AVANT (= HEAD 930163b)                     APRÈS
+src/camera.ts                  f443f1b4d5f7fbc0d8eb4ada24af4aa9e1d39e0f   b123e064ac5370e778621ca60dc9829383d5dcd4
+src/main.ts                    4c724d6c61d93e09ffc0c0f6ca54dd1818e9610c   850c430918bd974efc3fbc52d45333ab677fa35d
+
+== 3. SRC JOUÉ (sha256 des deux fichiers effectivement servis) ==
+arbre NU      /tmp/wt-t2b2-t1-nu :
+  3037a83860739c37e76e5d2df825c21056b476f7da86967c54a5a14c1958faed  /tmp/wt-t2b2-t1-nu/src/camera.ts
+  0aafa2a7ae81fe0e9d74891998fd1a38d2f50c3b73e9f218f0ffef2b025ecc08  /tmp/wt-t2b2-t1-nu/src/main.ts
+arbre PATCHÉ  /tmp/wt-t2b2-t1 :
+  b668b29fd71ab169441c7add13432a09d6b8cf276b368df72652047ece085c94  /tmp/wt-t2b2-t1/src/camera.ts
+  66d9222e8dae2dbfbafdf11ac4a04544734a7fc6acfea55ace9c0c5c843860e7  /tmp/wt-t2b2-t1/src/main.ts
+
+== 4. BANCS JOUÉS (sha256 de l'instrument — identique dans les deux arbres, HEAD 930163b) ==
+b199fa834bba8903f0352335f1b71a99be80796d329425546c1c68dee8b3a478  bancs/banc-etage.mjs
+823746918ea7f1f3135a98e5fa853b3b35f048233b70894be64823018e27df20  bancs/banc-zoom-profond.mjs
+c6e9a402aed6151a63d55f07ecb3a4028a95de4a8d2890301042e02888fe2075  bancs/banc-rotation-selection.mjs
+37a343136286622c57b3e0bd0e9da4b16adb03049a5ba92971605ea0ca7891dc  bancs/banc-gestes-interrompus.mjs
+d5b1e8a4cf76eefa999a44b8ccf09ef8ff867ba1fab8beb68ff7dfd162f2d24b  bancs/harnais.mjs
+1dd2cd6a16ed02ff7a406b64f4ed3a69886fae1061ec1d48404edc3c20ec6482  bancs/pilote.mjs
+8dbf02e11ce666e8863a963e7cc4ef0fead00aea9294b0062202cbf49de8ffcd  bancs/ligne-de-base-etage.json
+
+== 5. SORTIES (sha256) + idle CPU au lancement ==
+nu-rotation.txt      921c6ca5304a3df262f64cab7bde603653029f5b266372fb98533e7094ab004d
+patche-rotation.txt  921c6ca5304a3df262f64cab7bde603653029f5b266372fb98533e7094ab004d
+nu-gestes.txt        195092d873d3aeb114585275f7b0d1e94bd9c2253bd36681df894311bde61176
+patche-gestes.txt    195092d873d3aeb114585275f7b0d1e94bd9c2253bd36681df894311bde61176
+nu-etage.txt         72ad59a4c44220875462f1fb85ddf92b7c4dd462e1e0fb732dc71753e39be5b1
+patche-etage.txt     72ad59a4c44220875462f1fb85ddf92b7c4dd462e1e0fb732dc71753e39be5b1
+nu-zoom.txt          87a4bc878ec73f8bd66938206fa878d2d9a59ba759ac8e60a57d7ef5572b0f53
+nu-zoom-2.txt        309f681f743ff87f16aec97be6ef002972beff03115163cc6e0d2957811a74cc
+patche-zoom.txt      30402fc42223e2e129c14c6cfb5edfe1e069e98f81dc09ad5163fa7c42cf4fe2
+patche-zoom-2.txt    6ca213afcd4b166921b271ceaed4566ec78d55cc62348590adb20fc6e581d4d3
+
+idle relevé (top -l 2, 2e ligne) au lancement de chaque banc :
+  nu-rotation 82,6 %  · patche-rotation 84,96 % · nu-gestes 78,75 % · patche-gestes 84,70 %
+  patche-etage 83,48 % · nu-etage 82,69 %
+  patche-zoom 71,49 % · nu-zoom 83,35 % · nu-zoom-2 83,13 % · patche-zoom-2 84,41 %
+  (jeton pris à 14:54:11, idle 70,7 %, load 3,51 — libéré à 15:24:42)
+  seuil déterministe ≥ 35 % : TENU partout. seuil TEMPS ≥ 70 % : tenu partout aussi.
+
+== 6. VERDICTS ==
+  banc:etage       NU 44 OK · 0 KO · 2 CP   |  PATCHÉ 44 OK · 0 KO · 2 CP   |  diff sortie : 0 ligne
+                   neutralité vs témoin 78dfc74 : 99+99+99+30 = 327 comparaisons · 0 écart
+  banc:rotation    NU 13 OK · 0 KO · 2 CP   |  PATCHÉ 13 OK · 0 KO · 2 CP   |  diff sortie : 0 ligne
+  banc:gestes      NU 23 OK · 0 KO · 3 CP   |  PATCHÉ 23 OK · 0 KO · 3 CP   |  diff sortie : 0 ligne
+  banc:zoom-profond  4 runs (2 nus, 2 patchés) : 7 KO chacun, MÊMES titres (sha 3f97e6ba26c81c2e ×4)
+                   séquence des verdicts OK/KO ligne à ligne : IDENTIQUE nu/patché
+
+== 7. CHECK PAR SYMBOLE (commits sous la base 8a74b0a qui touchent src/) ==
+  e0fec4b (T3)        clipFenetreActif 4→4 · LOUPE_FENETRE_M 5→5 · fenetreArmee 1→1
+                      orphelinsLoupe 3→3 · forcesLoupe 3→3 · retessFenetre 4→4 · vides 7→7
+                      tessellate.ts NON TOUCHÉ par le patch (quadACheval/disqueACheval 6 occurrences intactes)
+  e72686d (chemin chaud)  commentaire d'ANCRAGE des 3 jumeaux présent (1) dans camera.ts
+                      chunkfield.ts (locales de ChunkField.layout) NON TOUCHÉ par le patch
+  fb9c1a4 (prose)     prose LOUPE_FENETRE_M « plancher THÉORIQUE » / « aucune mesure ne DÉPARTAGE » : 2/2
+  63449dd (brosses)   tools.ts NON TOUCHÉ (taperSale 8 · setGrain 4 intacts)
+  PREUVE EXHAUSTIVE (au-delà de l'échantillon de symboles) : git blame des 42 lignes SUPPRIMÉES
+  par le patch → aucune n'appartient à e0fec4b / e72686d / fb9c1a4 / 63449dd.
+  Auteurs : b6ec3fc 3 · bf6f2a5 2 · 600baea 4 · e6586b5 7 · c69a758 2 · 0d98254 5 · b895872 2
+            14297b1 2 · 26b4a0a 1 · dea0a6b 12 · 3b89488 1 · 795c22d 1
+
+== 8. CONSTRUCTION ==
+  npx tsc --noEmit  : exit 0
+  npm run build     : exit 0 (dist/assets/index-B5GvwBoY.js 922,13 kB, built in 5,39 s)
+
+== 9. ADDENDUM (15:37) — HEAD a bougé pendant la tranche ==
+  930163b → 33d31c4 → 22325b1 (« Errata du 9bd8b00 », « Archive du rapport de rejeu »).
+  AUCUN des deux ne touche src/ : blobs src identiques à 930163b
+    src/camera.ts f443f1b4d5f7fbc0d8eb4ada24af4aa9e1d39e0f
+    src/main.ts   4c724d6c61d93e09ffc0c0f6ca54dd1818e9610c
+  Le patch gelé s'applique sur 22325b1 SANS 3-way (git apply --check exit 0).
+  Toutes les mesures restent valides : elles ont joué exactement ces blobs src.
+
+════════════════════════════════════════════════════════════════════════
+== 10. VERSION 2 (16:0x) — après verdict BLOQUANT de la garde ==
+════════════════════════════════════════════════════════════════════════
+Base : HEAD 22325b1 (worktree /tmp/wt-t2b2-t1v2). Patch v1 réappliqué SANS 3-way,
+puis 5 modifications. sha256 des fichiers post-v1 dans ce worktree : IDENTIQUES
+à ceux mesurés en v1 (b668b29f… / 66d9222e…) — l'arbre mesuré est bien celui-ci.
+
+  patch v2 (À COMMITTER)  6d4406bcc49c19883021a5d1b28c844b1280a0ca4fc3110c47d54692d8f05df4
+                          → <scratchpad>/t2b2-t1-v2.patch
+  patch v1 (PÉRIMÉ)       b7afd421c257092b90aa00f10ac25ddf63dd26df634d97994455958da4541f90
+                          → <scratchpad>/t2b2-t1-v1-PERIME.patch  (renommé pour écarter
+                            toute confusion mécanique — NE PAS COMMITTER)
+
+  effet v2 : src/camera.ts +53/−0 · src/main.ts +239/−44
+  git apply --check sur HEAD vierge, SANS 3-way : exit 0 (reproductible)
+
+  blobs v2   src/camera.ts  652134ade823e635656400f31ca1b3e98628caa3
+             src/main.ts    295cd8fdb2cec140a6f204761e676e55289f2f28
+  sha256 v2  src/camera.ts  2561d43bd5dc76246a121ec66356b2d4ed1c609d103d2fa01f1ce1d5743075d9
+             src/main.ts    49b405626b55aef23a9bffe4f9cda751128dce65fc6627aed8f5c87c1c35b251
+
+  LE DELTA v1 → v2, MESURÉ (diff des deux patchs, lignes de code seulement) :
+    UNE SEULE ligne de code —
+      -  planifierGomme(pts, liveBrush, wx, wy, camera.zoom,     eraseScope, …)
+      +  planifierGomme(pts, liveBrush, wx, wy, zoomNaissance,   eraseScope, …)
+    + une fin de bloc de commentaire déplacée (« … était. */ »)
+    TOUT le reste des ajouts est du COMMENTAIRE.
+
+  CONSTRUCTION v2 : npx tsc --noEmit exit 0 · npm run build exit 0 (built in 2,06 s)
+  BANCS : AUCUN rejoué — dérogation argumentée par la garde (bit-identité de
+  camera.zoom et zoomNaissance démontrée aux deux régimes). Les mesures du § 5
+  restent celles de l'arbre v1, dont la v2 ne diffère que par cette ligne.
+
+  CHECK PAR SYMBOLE v2 : clipFenetreActif 4 · LOUPE_FENETRE_M 5 · fenetreArmee 1 ·
+  orphelinsLoupe 3 · forcesLoupe 3 · retessFenetre 4 · vides 7 — tous inchangés.
+  ancrage camera.ts (e72686d) 1 · prose fb9c1a4 2 · fichiers touchés : camera.ts, main.ts.
+  BLAME des 44 lignes supprimées : AUCUNE ne vient d'e0fec4b/e72686d/fb9c1a4/63449dd.
+    559904d 1 · b6ec3fc 3 · bf6f2a5 2 · 600baea 4 · e6586b5 7 · c69a758 2 · 0d98254 5
+    b895872 2 · 14297b1 2 · 26b4a0a 1 · dea0a6b 12 · 3b89488 1 · 8455a61 1 · 795c22d 1
+
+  UN FAIT DE LA GARDE CORRIGÉ AVANT ÉCRITURE : elle annonçait « 9 sites
+  d'insertion » et « aucune affectation de .nd dans src/ ». Vérifié : il y a
+  CINQ sites d'insertion (c'est le chiffre écrit dans le code), et il existe UNE
+  affectation `.nd =` dans src/ — `reperes.ts:222`, mais elle porte sur un
+  `Repere`, pas un `StrokeRec`, donc l'invariant tient. Écrire « 9 » aurait été
+  la leçon n°116 (un commentaire qui affirme autre chose que le code).

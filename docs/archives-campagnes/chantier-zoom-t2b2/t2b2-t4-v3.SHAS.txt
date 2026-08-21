@@ -1,0 +1,67 @@
+MANIFESTE T2b-2/T4 — VERSION 3 (après les deux gardes ×9 bloquants PUIS leurs deux deltas : C1 banc + prose)
+Agent t2b2-t4, 2026-08-21. Base 3c524cd (vague10-theme). AUCUN COMMIT.
+
+[1] PATCH GELÉ
+  t2b2-t4-v3.patch   sha256 cce51c6de92a60e8de6bc7ee274dcc7cacd647c38f0002692166e075af6878b5
+  git apply --check (SANS 3-way) sur un 3c524cd vierge : exit 0
+  5 fichiers : src/main.ts (+203/−54, INCHANGÉ depuis la v2) · bancs/banc-naissance-profonde.mjs (NEUF) ·
+               bancs/banc-etage.mjs (COMMENTAIRE PUR, vérifié par filtre) ·
+               docs/dettes-zoom-phase2.md · package.json
+  PÉRIMÉS : t2b2-t4-v1-PERIME.patch (relu par les deux gardes) · t2b2-t4-v2-PERIME.patch (relu par les deux deltas)
+
+[2] SRC JOUÉ
+  8cab177bf9f5bdac07d343d8ee2ab524fb1cd68dd6f80b420bbea970bf0b117a  src/main.ts
+  960762d4a5c90ce05b5ab146439ebeec80e287cb33fdb3b65f0b96bc714729f8  src/camera.ts
+  src/camera.ts est IDENTIQUE À HEAD (960762d4…) — voulu : le neutre de la tranche se lit « ce fichier n'a pas bougé »
+  SRC NU (3c524cd)   : 85ad16671144646d7bfcc08648eb060480efa40912c262c25d557fc6429e0646
+
+[3] UN SHA DE BANC PAR SORTIE — la règle née du bloquant B1 de la garde du banc
+  SORTIE (t2b2-t4/v3/)           BANC (16c)         SRC JOUÉ (16c)     BILAN
+  np-SAIN.txt                    064ff696c7a38d56   8cab177bf9f5bdac   31 OK · 0 KO · 1 CP · 32/32 cas
+  np-SAIN-apres-sabotages.txt    064ff696c7a38d56   8cab177bf9f5bdac   31 OK · 0 KO — sortie IDENTIQUE à np-SAIN.txt
+  np-sabS1.txt                   064ff696c7a38d56   7d145f6f97506c3e   18 OK · 13 KO  (ndNaissance -> 0)
+  np-sabS2.txt                   064ff696c7a38d56   f033354a1001edc6   28 OK ·  3 KO  (aChamp au repère de racine)
+  np-sabS3.txt                   064ff696c7a38d56   65636dcb0efbfac8   30 OK ·  1 KO  (dzRacine = drawZoom)
+  np-sabS5.txt                   064ff696c7a38d56   be1805765a93d4fb   21 OK · 10 KO  (la PIOCHE parle de la racine)
+  np-sabS6.txt                   064ff696c7a38d56   9e7624e21bc1e0fd   30 OK ·  1 KO  (l'ACCROCHE reprojette par la racine)
+  banc-etage-{patche,nu}.txt     a5bde612e9b81039   8cab177b / 85ad1667 44 OK · 0 KO — BIT-IDENTIQUE, sha 0299c360… (= T3)
+  banc-texte-{patche,nu}.txt     1076e81466b2de9e   8cab177b / 85ad1667 12 OK · 0 KO — BIT-IDENTIQUE
+  banc-visee-{patche,nu}.txt     c4cd9eba862b3198   8cab177b / 85ad1667 10 OK · 0 KO — BIT-IDENTIQUE
+
+  SORTIES PÉRIMÉES, conservées et DÉCLARÉES (versions antérieures de l'instrument, n°116) :
+    t2b2-t4/*.txt      banc 6c4e7bf1… (v1) — dont le np-sabS1 qui a produit le bloquant B1
+    t2b2-t4/v2/*.txt   banc f2351cbb… (v2, avant le cas d'accroche et les 3 correctifs src)
+
+[3bis] LES DEUX RE-RUNS DU DELTA C1 — le banc v3 (a21528df64c915a3), qui asserte enfin la MORSURE de l'accroche
+  SORTIE (t2b2-t4/v4/)           BANC (16c)         SRC JOUÉ (16c)     BILAN
+  np-SAIN.txt                    a21528df64c915a3   8cab177bf9f5bdac   31 OK · 0 KO · 1 CP · 32/32 — 4ter-bis : etendueEcran = 200,000 px
+  np-sabS6.txt                   a21528df64c915a3   9e7624e21bc1e0fd   30 OK · 1 KO — 4ter-bis SEUL rouge, 5,0e16 px
+  (les cinq sabotages de la série complète restent joués sur le banc 064ff696…, tableau [3] :
+   le seul cas qui change entre 064ff696 et a21528df est 4ter-bis, dont l'assertion est RESSERRÉE —
+   les autres verdicts sont inchangés, vérifié sur le run sain : 31 OK des deux côtés.)
+
+[4] SHA256 DES SORTIES v3
+  0299c3605db44e7caa5e386e443a2c00bafe3307babcd47fb38f4c944435cea8  banc-etage-nu.txt
+  0299c3605db44e7caa5e386e443a2c00bafe3307babcd47fb38f4c944435cea8  banc-etage-patche.txt
+  682c206e44a2eb9fd5fe4e6b0b8aa8ee77467b095d7cd5bb793ab6d5cb4250f9  banc-texte-nu.txt
+  682c206e44a2eb9fd5fe4e6b0b8aa8ee77467b095d7cd5bb793ab6d5cb4250f9  banc-texte-patche.txt
+  fc8bb44e2a84177d0aaed9a12a746191927f9eff010deb51870f31adc0d256f1  banc-visee-nu.txt
+  fc8bb44e2a84177d0aaed9a12a746191927f9eff010deb51870f31adc0d256f1  banc-visee-patche.txt
+  3bc17aa7fc4f19d1459184d21d64d322d1b9c59be66246acb80b0254d18a93aa  np-sabS1.txt
+  e5148c3a92888e728287c39026c4c9e76d95eec6140b19c67f9912820ab28365  np-sabS2.txt
+  227f121b9076a86cd87e795d85ad272ad2a8cb1a7935027fdfbd41b0258bf5e9  np-sabS3.txt
+  07568a9abe5c6b149f16d5b41f1887b4b63d818be34c9b6baabb2cfa7502c641  np-sabS5.txt
+  5f0831670eada7cb1ba43f84a01bddc98b34f255e3af5597921363593cb78108  np-sabS6.txt
+  ff028dc922bae7a7eeb9707841285a589b59759c4137d8c7f254fb4b3cc19858  np-SAIN-apres-sabotages.txt
+  ff028dc922bae7a7eeb9707841285a589b59759c4137d8c7f254fb4b3cc19858  np-SAIN.txt
+
+[5] IDLE CPU + CWD
+  idle relevé avant chaque bloc : 82,3 % à 85,2 % (seuil déterministe 35 %, seuil de TEMPS 70 % : tenus)
+  load 1 min à la prise du jeton : 3,18 (20:22)
+  CWD de TOUS les runs v3 : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper   (chemin à ESPACES — n°128 JOUÉE)
+  serveurs : 5328 (patché) / 5329 (nu). JAMAIS 5173.
+
+[6] SHA256 DES SORTIES v4 (t2b2-t4/v4/)
+  86fdef3ca56002617166a0e611ff9ba4e6205fe5a5f824aba7e31bf6400c7084  np-SAIN.txt
+  500f90c69482c5aa845466c68fafa49d8ccb0912b275199cf9e55ddb403d1af0  np-sabS6.txt
+  idle CPU du bloc v4 : 84,5 % ; load 1 min 2,30 (20:46) ; CWD = dépôt principal (ESPACES) ; serveur 5328.

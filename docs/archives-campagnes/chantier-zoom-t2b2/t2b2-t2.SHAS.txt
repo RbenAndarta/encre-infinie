@@ -1,0 +1,46 @@
+MANIFESTE À CINQ EMPREINTES — T2b-2 / TRANCHE 2 (leçon n°127)
+base f0db539 · branche vague10-theme · 2026-08-21
+
+PATCH À COMMITTER : t2b2-t2-v2.patch  sha256 e3b6448d09b694c38420e57bf7da547622eeecbf2452854c5071b0575d40b424
+  (v1 renommée t2b2-t2-v1-PERIME.patch, sha256 58de1616… — écartée pour qu'aucune
+   confusion mécanique ne soit possible, comme l'a fait le v2 de T1)
+
+DELTA v1 → v2 : 46 lignes, TOUTES des lignes de COMMENTAIRE (mesuré : le diff des
+deux blobs, filtré des lignes commençant par // ou *, est VIDE ; camera.ts est
+inchangé à zéro ligne près). ZÉRO ligne exécutable ne bouge, donc le lien entre
+les mesures ci-dessous et le patch à committer est PRÉSERVÉ — les sorties de banc
+décrivent bien le code qui sera committé. Dérogation accordée par le lead sur le
+modèle du v2 de T1 : tsc + build seuls, aucun banc rejoué.
+  src v2 : c56303b010e8c34dd8336c975153817281f0d7030e49be4fba445f6a72cfe244 main.ts
+         + 960762d4a5c90ce05b5ab146439ebeec80e287cb33fdb3b65f0b96bc714729f8 camera.ts (identique v1)
+  tsc --noEmit exit 0 · npm run build exit 0 · git apply --check SANS 3-way sur f0db539 vierge exit 0
+SRC JOUÉ (patché, port 5324) : b430010a836182b2f542bdd246238f748cab5e066dd87fcb01dad19dad8fda57 main.ts + 960762d4a5c90ce05b5ab146439ebeec80e287cb33fdb3b65f0b96bc714729f8 camera.ts
+SRC JOUÉ (nu f0db539, port 5325) : 49b405626b55aef23a9bffe4f9cda751128dce65fc6627aed8f5c87c1c35b251 main.ts + 2561d43bd5dc76246a121ec66356b2d4ed1c609d103d2fa01f1ce1d5743075d9 camera.ts
+CWD DE TOUS LES RUNS : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper   (chemin à ESPACES — n°128, le banc y est joué depuis l'environnement réel)
+
+sortie                 côté     sha256-sortie      sha256-banc        idle   
+etage                  patche   0299c3605db44e7c   a5bde612e9b81039   84.98  
+etage                  nu       0299c3605db44e7c   a5bde612e9b81039   84.48  
+rotation               patche   8f00c5e15f610e7a   c6e9a402aed6151a   84.84  
+rotation               nu       8f00c5e15f610e7a   c6e9a402aed6151a   85.23  
+gestes                 patche   3b246cf2d9ce7408   37a343136286622c   84.79  
+gestes                 nu       3b246cf2d9ce7408   37a343136286622c   82.4   
+cout-lasso             patche   5563680293ed1bfa   79ad3229a9f26518   84.69  
+cout-lasso             nu       58a5106f486ca4a4   79ad3229a9f26518   85.4   
+coupe-biais            patche   6c6708df5289da2b   3fc3d14f26107d4b   82.42  
+coupe-biais            nu       6c6708df5289da2b   3fc3d14f26107d4b   84.89  
+lame-droite            patche   45b0835680391dff   d49360ca5fb79ed1   80.85  
+lame-droite            nu       45b0835680391dff   d49360ca5fb79ed1   89.33  
+zoom-profond           patche   99e6ca54a02cffd1   823746918ea7f1f3   89.23  
+zoom-profond           nu       9ea572b937d98d81   823746918ea7f1f3   84.49  
+zoom-profond           nu2      e8d1809a3a3fe9e5   823746918ea7f1f3   84.7   
+transportTest          patche   b7c54488a768b5af   f9b066ba883bceb6   —      
+transportTest          nu       b7c54488a768b5af   f9b066ba883bceb6   —      
+
+NOTE : etage/patche est le REJEU (bloc 2, 16:31:55, idle 84,98 %). Le run 1
+(16:09:29) est mort sur « Execution context was destroyed » — un HMR que MON
+édition de commentaire a déclenchée dans le worktree servi par Vite. Sa sortie a
+été ÉCRASÉE par le rejeu (même nom de fichier) : elle n'existe plus, son contenu
+est cité au rapport § mesures. Le src a été RESTAURÉ au bit avant la suite du
+bloc 1, et le bloc 2 relève le sha du src AVANT et APRÈS ses runs — les deux
+sont égaux.

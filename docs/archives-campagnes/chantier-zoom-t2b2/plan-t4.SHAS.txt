@@ -1,0 +1,63 @@
+# MANIFESTE DE MESURE — plan-t4 (les arêtes exactes, la profondeur perd sa borne)
+
+CWD des bancs : /tmp/wt-plan-t4  (chemin SANS espaces — le dépôt principal, lui, en a ; n°128)
+Serveurs : 5330 = patché (/tmp/wt-plan-t4) · 5331 = nu (/tmp/wt-plan-t4-nu, 66a8039). JAMAIS 5173.
+Jeton pris à 21:29 (load 2,65 · idle 78,1 %). Idle relevé en fin de campagne : voir uptime au journal.
+Base : 66a8039 · git log 66a8039..HEAD -- src/ bancs/ docs/ = VIDE (personne n'a committé dessous).
+
+## PATCH GELÉ
+dbc204871848de59d059660b8191797d293193631ac22adb8bf795a4576a5358  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4.patch
+  git apply --check SANS 3-way sur un 66a8039 vierge : exit 0
+
+## SRC AU MOMENT DES MESURES (l'arbre SAIN, identique avant et après les sabotages)
+22f543a8e74eefcee3c12a2c82dab4ef0cefdf7624645c98659eb8c3244746c4  src/camera.ts
+3fd4e29285fe78deadc729c588e186bf340957be1b4bf2890d42e74310b6c4d5  src/etage.ts
+c77877f3f4dc414e851986e2ca6d3fd420a850c82ba0b8e562aedbcbd9d08e4a  src/exact.ts
+574079d51f1b9df0e75d295d2137088e021c5fdd8cc3dcdea40db4ed58240b04  src/exporter.ts
+4e1752199e0d39f399459c1a9d8b4ef8ba42c1eafc4d0c6a24a705df9727ce70  src/main.ts
+
+## BANCS (le fichier joué)
+13fcbe3580f887d8d08278e9d2051f9eebd0cf40e979025635e43ff5e80ace2b  bancs/banc-profondeur-sans-borne.mjs
+5d611c5e1a412c820a77e437d179d538b3e8b06b301b5ae1adbe49be5ef0be03  bancs/banc-etage.mjs
+6c5bbdb2ee1e5b2001ad2fd2f0cd55e3b31f33b1a88a5524740b65ab6eef1ba7  bancs/banc-naissance-profonde.mjs
+cf9f5d1dcf7cb202f9e8804b44a57296c6e3065567344755a3841a2ae3d4f5ec  bancs/banc-clamp-zoom.mjs
+
+## SORTIES — UN SHA PAR SORTIE
+0956e6154b8f97e6fc253c129f43270991e13e4bd51b5066ef0a865042139494  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-clamp-zoom-nu.txt
+cadbb403b37ddd2c72d1720c5f0e901b97015148b5142daa1af10847fe5423fe  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-clamp-zoom-patche.txt
+bca00c9a5a3cb013d9092b243aa4e6c43102c69a5d90b7605afb48fced8ea1cd  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-encre-noeuds-nu.txt
+bca00c9a5a3cb013d9092b243aa4e6c43102c69a5d90b7605afb48fced8ea1cd  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-encre-noeuds-patche.txt
+0299c3605db44e7caa5e386e443a2c00bafe3307babcd47fb38f4c944435cea8  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-etage-nu.txt
+ae2c588d42eeca11ebbabb711ed2c7c45fb6949534fe796a46e07e82a8ca4ea3  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-etage-patche.txt
+0299c3605db44e7caa5e386e443a2c00bafe3307babcd47fb38f4c944435cea8  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-etage-sabB14.txt
+ae2c588d42eeca11ebbabb711ed2c7c45fb6949534fe796a46e07e82a8ca4ea3  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-etage-sabMAX.txt
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-gestes-interrompus-nu.txt
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-gestes-interrompus-patche.txt
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-gestes-nu.txt
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-gestes-patche.txt
+7a5a052a1f0f4c02818769bc5e0448d0a223015021b0caa42c3c9915c53bb7c3  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-loupe-vide-nu.txt
+7a5a052a1f0f4c02818769bc5e0448d0a223015021b0caa42c3c9915c53bb7c3  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-loupe-vide-patche.txt
+04f4c59cfedb535338ac633b5e36fffe9a90f5e9bd85ded33ccb071ab5e25c52  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-naissance-profonde-nu.txt
+d6cc7e50312bc5664df32b47f152f66e40e52ae1b2466d01e8ac2a49fc77c9f7  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-naissance-profonde-patche.txt
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-rotation-nu.txt
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-rotation-patche.txt
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-rotation-selection-nu.txt
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-rotation-selection-patche.txt
+682c206e44a2eb9fd5fe4e6b0b8aa8ee77467b095d7cd5bb793ab6d5cb4250f9  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-texte-nu.txt
+682c206e44a2eb9fd5fe4e6b0b8aa8ee77467b095d7cd5bb793ab6d5cb4250f9  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-texte-patche.txt
+fc8bb44e2a84177d0aaed9a12a746191927f9eff010deb51870f31adc0d256f1  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-visee-nu.txt
+fc8bb44e2a84177d0aaed9a12a746191927f9eff010deb51870f31adc0d256f1  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-visee-patche.txt
+2c24968443069beb2ea92065f2b2ee500186043dbb3b0cd03f489b61b215ab1b  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-zoom-profond-nu.txt
+1a89af5153288bc28e7b7eb3ca0e98e84886292656f9a414973e3b97c3522776  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/nr-zoom-profond-patche.txt
+5072c414bc182149b377ae0d05dc06dbbbbed61f8bddd56613c8c2bb33772acf  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-diag.txt
+9e6f499cf98a108769869cd268f5ce130c15c01ce2b0222eb5dac676b26e832f  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-diag2.txt
+9e6f499cf98a108769869cd268f5ce130c15c01ce2b0222eb5dac676b26e832f  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-diag3.txt
+10a4f8719186cce84675fb9e6b191c20525b9204bf1c59ec65630e7fb6bd1e89  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-final.txt
+934b531ad586ae8eda8c91aeff36487cbad9c7b3a04c173f9d38659932f98e0a  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-S1-gardefou.txt
+ac10a74df4770c018ae6cd9b17e72c24bf850bd53d222a1f9d527406813fb0ab  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-S2-sansexact.txt
+4e7774b6b6f284b94f4e6e277b109fbbbb92850bc7fbf47daf1881d76c4f97c1  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-sain-1.txt
+9021063024c6f04fff7ba28d92b72459727d46b8c1d06f68342a81ecf91bf08a  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-sain-2.txt
+60d51464063d8ddb39ad62bf9365f53fd5ef1b2f2b2acf670470ecc4a611508a  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-sain-3.txt
+10a4f8719186cce84675fb9e6b191c20525b9204bf1c59ec65630e7fb6bd1e89  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-SAIN-final.txt
+85b249a5beb62425ff044a45446eb37850bc63844d3ac99dc61c24388cabae93  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-v2-1.txt
+792fa0b99af7a6b127c79cfe63ba6fb4417a2ad94e314c405d04f25f09e3f5f8  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/plan-t4/pb-v2-2.txt

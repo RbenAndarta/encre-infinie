@@ -1,0 +1,37 @@
+═══ MANIFESTE T2b-2/T3 v2 — 2026-08-21 18:29:26 ═══
+CWD des runs : /tmp/wt-t2b2-t3 (instrument unique servant les deux serveurs) ; contrôle depuis « /tmp/wt-t2b2-t3 espaces »
+-- src PATCHÉ v2 --
+85ad16671144646d7bfcc08648eb060480efa40912c262c25d557fc6429e0646  /tmp/wt-t2b2-t3/src/main.ts
+457807228bd8cb37c4f9489318f706e0e1be14ffacd26ce0c3d16a7aeebbe66c  /tmp/wt-t2b2-t3/src/layers.ts
+3ad49d2fe56487a645920d437d4494c0dbde4c24de6c10ffa8c82abafefcd827  /tmp/wt-t2b2-t3/src/encre.ts
+7634530222637ef54b30d3af32571c89b8dcbb7f4eec744a5866a81471ebdce6  /tmp/wt-t2b2-t3/src/reperes.ts
+fa495b84f4fd5ba5f876edba4890d22faa074df947081e2a688963f0ce32fbea  /tmp/wt-t2b2-t3/src/chunkfield.ts
+-- src NU (90da12c) --
+c56303b010e8c34dd8336c975153817281f0d7030e49be4fba445f6a72cfe244  /tmp/wt-t2b2-t3-nu/src/main.ts
+b747606220e956aa51af36ccb37228617d19bfd21cb112406d7758e770725088  /tmp/wt-t2b2-t3-nu/src/encre.ts
+-- BANCS versés (instrument) --
+b635c2febe36bccf0534bdc831599e5326cf9664f476bf567a7fd82de3392941  /tmp/wt-t2b2-t3/bancs/banc-encre-noeuds.mjs
+a82f12d35719551180e5c767f17583b9ec34127f70b71b11ee11eb3c422c93a4  /tmp/wt-t2b2-t3/bancs/banc-loupe-vide.mjs
+d5b1e8a4cf76eefa999a44b8ccf09ef8ff867ba1fab8beb68ff7dfd162f2d24b  /tmp/wt-t2b2-t3/bancs/harnais.mjs
+93e98a74116f1645bd7c1435f53983a1731ae0f165bbdd79fa1255ec2a902686  /tmp/wt-t2b2-t3/package.json
+v2-encre-patche exit=0 sha=b0ace62aac3beaa384c24f09160db4e7f30a1f3e356c3caded90459a3652ab40 idle=90.22%  srcEncre=3ad49d2fe56487a6
+v2-encre-nu exit=1 sha=8f972bb28a5c075825a2d46abeb598eedfa285ca3eee0501dad6311695a8dcfa idle=91.96%  srcEncre=3ad49d2fe56487a6
+v2-loupe-patche exit=0 sha=7a5a052a1f0f4c02818769bc5e0448d0a223015021b0caa42c3c9915c53bb7c3 idle=89.8%  srcEncre=3ad49d2fe56487a6
+v2-loupe-nu exit=1 sha=e07d52ea55b6a0a371fd069195ea2cfe0212a8780327bb1800ee315f6bddc3b8 idle=89.58%  srcEncre=3ad49d2fe56487a6
+src encre.ts SABOTÉ : f8c116f565d7e7fc53c4433fe3ea8197461a7e4d2c8cae333bd509f5f624fe31
+v2-encre-SABOTE exit=1 sha=80c1ea5e38f259c0f55bfadb3f69cd80faeb14e9a871b71d0cfe1ccb748bdc55 idle=90.14%  srcEncre=f8c116f565d7e7fc
+src encre.ts RESTAURÉ : 3ad49d2fe56487a645920d437d4494c0dbde4c24de6c10ffa8c82abafefcd827
+v2-encre-espaces exit=0 sha=bca00c9a5a3cb013d9092b243aa4e6c43102c69a5d90b7605afb48fced8ea1cd idle=90.58%  srcEncre=3ad49d2fe56487a6
+v2-loupe-espaces exit=0 sha=7a5a052a1f0f4c02818769bc5e0448d0a223015021b0caa42c3c9915c53bb7c3 idle=91.31%  srcEncre=3ad49d2fe56487a6
+-- src PATCHÉ v2, APRÈS la série (doit égaler l'AVANT) --
+85ad16671144646d7bfcc08648eb060480efa40912c262c25d557fc6429e0646  /tmp/wt-t2b2-t3/src/main.ts
+457807228bd8cb37c4f9489318f706e0e1be14ffacd26ce0c3d16a7aeebbe66c  /tmp/wt-t2b2-t3/src/layers.ts
+3ad49d2fe56487a645920d437d4494c0dbde4c24de6c10ffa8c82abafefcd827  /tmp/wt-t2b2-t3/src/encre.ts
+7634530222637ef54b30d3af32571c89b8dcbb7f4eec744a5866a81471ebdce6  /tmp/wt-t2b2-t3/src/reperes.ts
+fa495b84f4fd5ba5f876edba4890d22faa074df947081e2a688963f0ce32fbea  /tmp/wt-t2b2-t3/src/chunkfield.ts
+
+-- BLOBS v2 (layers.ts seul change ; les 4 autres src sont les *.patche, identiques au bit) --
+457807228bd8cb37c4f9489318f706e0e1be14ffacd26ce0c3d16a7aeebbe66c  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/t2b2-t3-blobs/layers.ts.v2
+b635c2febe36bccf0534bdc831599e5326cf9664f476bf567a7fd82de3392941  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/t2b2-t3-blobs/banc-encre-noeuds.mjs
+a82f12d35719551180e5c767f17583b9ec34127f70b71b11ee11eb3c422c93a4  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/t2b2-t3-blobs/banc-loupe-vide.mjs
+336373ea31f62169a49cf76242198563976330bb52425219ac4d3ac5c2436b47  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/t2b2-t3-v2.patch
