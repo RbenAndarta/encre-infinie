@@ -34,6 +34,25 @@
   explicite de `node` + mémo dans `vider()`, ou `camera.racine()` en tête des
   deux chargements. (t2b2-t3, élargi par sa garde.)
 
+- [ ] **A3 — Le rite de rebasage décale les ancres de loupe mais PAS leur
+  fenêtre de clip.** main.ts (rite, zone 17100) : `a.x`/`a.y` sont décalés,
+  les quatre champs `a.fx0/fy0/fx1/fy1` (la fenêtre rangée, EN MONDE — leur
+  doc-comment le dit) ne le sont pas. Après un rebasage, `fenetreCouvre`
+  compare une vue en nouvelles coordonnées à une fenêtre en anciennes : soit
+  re-tessellation pour rien, soit — l'autre sens — la garde AFFIRME couvrir
+  une vue que le mesh ne porte plus et IL MANQUE DE L'ENCRE jusqu'au prochain
+  ré-ancrage. PRÉEXISTANT (identique au bit dans 66a8039 et 90102b7, donc pas
+  T2b-2). C'est LA forme du symptôme de Reda (fond visible dans l'encre dense
+  au fond du zoom, où le rebasage est fréquent — à ×4,2e9 il suffit d'un
+  centre à 238 unités de l'origine). Motif n°115 : deux moitiés d'une même
+  donnée, une seule honorée par le rite. CONFIRMÉE PAR LA MESURE dans son sens
+  BÉNIN : au montage « loin de l'origine », retessFenetre saute 0→4 exactement
+  au palier du rebasage (camX 3,0e3→0) et reste à 4 — du travail forcé en
+  trop ; le sens dangereux (couverture affirmée à tort → encre manquante) non
+  observé en headless, non exclu. (enquete-parasites, A/B final : 5 montages
+  × 2 arbres, 10 tables à 100 % — le symptôme de Reda NON reproduit en
+  headless ; piste restante = rastériseur/GPU, famille n°23.)
+
 ## B. DETTES-T4 (inatteignables tant que la naissance est épinglée à zéro —
 ## à solder dans la tranche de levée, marquées ⚠️ DETTE-T4 au code)
 

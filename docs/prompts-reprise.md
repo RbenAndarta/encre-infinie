@@ -503,9 +503,21 @@ l'auteur). Coller ceci après /clear :
 > un REPÈRE téléporte AU-DELÀ de la butée (allerA → setters sans plafond) —
 > son ×7,1e12 sur un document borné à ~1e11 vient probablement de là ; le
 > 1er cran de molette après ramène brutalement à la butée (à vérifier).
-> Correctif attendu : loupes priorisées par distance au centre du regard
-> et/ou LOUPE_MAX adaptatif — tranche courte, gardée, avec le pâté dense
-> comme banc. Les 4 chemins où le n°22 pur revient (rapport volet 1) :
+> A/B FINAL (addendum au rapport archivé) : 5 montages × 2 arbres (près/
+> loin de l'origine avec rebasage réel/dense 60 traits plafond saturé/
+> multi-échelles drawZoom 1·71·1e4/téléportation sur SES repères frame par
+> frame) = 10 tables à 100 % d'encre — LE SYMPTÔME NE SE REPRODUIT PAS EN
+> HEADLESS. Cinq hypothèses écartées ; T2b-2 a AMÉLIORÉ la précision de
+> 8 ordres. PISTE RESTANTE : le RASTÉRISEUR/GPU de la machine de Reda
+> (famille du constat n°23 : l'écran montre ce que l'extract ne rend pas) ;
+> non couverts aussi : document chargé d'IndexedDB, calques opacité/fusion/
+> masque, gomme, ?legacy=1, épaisseur verrouillée. CE QUI TRANCHE (demande
+> À REDA, pas une mesure de plus) : depuis SON navigateur au repère
+> « bug 2 » — (a) une capture d'écran, (b) la ligne loupe du HUD (touche d),
+> (c) `__encre.reancrage().precision` en console ; ou son export .encre pour
+> rejouer son cas exact. Avec (a)+(b)+(c) : une minute pour dire si c'est le
+> plafond, la fenêtre de clip (dette A3, confirmée bénigne au registre) ou
+> le rastériseur. Les 4 chemins où le n°22 pur revient (rapport volet 1) :
 > thicknessLocked sans loupe, plafond 24, farMode, fenêtre 16 écrans.
 >
 > CHANTIER 2 — plan-t4 (T4 du plan : 2b exact + la borne tombe, 10^40 mesuré,

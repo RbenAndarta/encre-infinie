@@ -194,3 +194,65 @@ Au scratchpad : `sonde-parasites.mjs` (tables cœur/bord/neuf),
 avec le document vide), `sonde-parasites7.mjs` (plafond, 41 traits) ; blocs
 `bloc*-enquete-parasites.sh` (jeton, charge, serveur 5332, trap de libération) ;
 sorties `mesure-parasites*.txt` et captures `sorties-enquete/`.
+
+---
+
+# ADDENDUM — L'A/B DE LA FRONTIÈRE DE BASCULE (2^32), demandé après le constat neuf
+
+> Constat neuf de Reda : deux repères dans SON document, « encre noir normal » à
+> ×4,735e8 (sain) et « bug 2 » à ×4,2108e9 — juste sous 2³² = 4 294 967 296, la
+> frontière où la caméra descend d'un étage. Symptôme : en zoomant dans de
+> l'encre noire PLEINE, le fond du canevas apparaît.
+> Hypothèse à trancher : RÉGRESSION de la phase 2 (T2b-2) à cette frontière.
+
+## Verdict : PAS DE RÉGRESSION. Et le symptôme n'est pas reproduit.
+
+**Cinq montages × deux arbres (66a8039 et 90102b7) = dix tables. Toutes rendent
+100,00 % d'encre à tous les paliers.** Instrument : différence pixel avec le
+MÊME document vide sur la MÊME trajectoire (le classement absolu est inutilisable
+en thème sombre — le papier rendu a la couleur de l'encre). Zoom par
+`zoomAtDirect` (les setters appellent `racine()` et annuleraient la bascule).
+Les deux arbres joués l'un après l'autre sous le même jeton, même fenêtre de
+charge, un seul serveur et un seul Chrome à la fois.
+
+| montage | ce qu'il ajoute | résultat (les deux arbres) |
+|---|---|---|
+| A · près | pâté plein, caméra à l'origine | 100 % de 1e8 à 1e11 |
+| B · loin | pâté à 3 600 unités de l'origine ⇒ **rebasage réel** | 100 % |
+| C · dense | 60 traits croisés ⇒ **plafond de 24 saturé** | 100 % |
+| D · multi-échelles | drawZoom 1 · 71 · 1e4 superposés | 100 % |
+| E · téléportation | arrivée d'un coup sur ses 2 repères, mesure frame par frame | 100 % dès la 1ʳᵉ frame |
+
+Paliers joués : 1e8 · 4,735e8 · 1e9 · 2e9 · 3e9 · 4,20e9 · 4,25e9 · 4,29e9 ·
+**2³²** · 4,35e9 · 5e9 · 1e10 · 3e10 · 1e11. La bascule est bien OBSERVÉE :
+`nd` passe 0→1 à ×4,295e9 et le compteur monte 1…6 en montant à 1e11.
+
+## Ce que l'A/B a montré d'autre
+
+1. **T2b-2 a AMÉLIORÉ la précision publiée, de huit ordres.** À la bascule,
+   `precisionEcran().erreurPx` vaut 5,8·10⁻⁴ px sur HEAD contre 9,8·10⁴ px sur
+   90102b7 ; à 1e11, 1,9·10⁻³ px contre 2,3·10⁶ px (le témoin croît
+   proportionnellement au zoom — terme d'étendue non borné).
+2. **La dette A3 est CONFIRMÉE par la mesure** : au cas B, `retessFenetre` saute
+   de 0 à **4** exactement au palier où le rebasage se produit (camX 3,00e3 → 0,
+   produit 3,0e11 → 0), et reste à 4 ensuite ; il vaut 0 dans tous les autres
+   cas. La garde de couverture force donc bien des re-tessellations après un
+   rebasage, faute d'avoir vu sa fenêtre décalée. Dans ce sens-là c'est bénin
+   (du travail en trop) ; le sens dangereux (la garde affirme couvrir) n'a pas
+   été observé.
+3. **Le plafond de 24 mord dès qu'il y a du monde** : 25 traits vus suffisent
+   (cas E), et l'erreur publiée monte à 2,6·10⁸ px à 7,1e12 — sans que la
+   couverture bouge, parce que les 24 sous loupe couvrent le cœur.
+
+## Ce qui n'est PAS couvert, et qui est la suite
+
+- **Je mesure en Chrome HEADLESS ; Reda voit son symptôme sur son GPU.** Si la
+  cause est le rastériseur (triangles immenses, guard-band du pilote), le
+  headless peut y être insensible. C'est la limite la plus sérieuse de tout ce
+  rapport.
+- Son document est **chargé depuis IndexedDB** ; les miens sont tracés dans la
+  session. Le chargement recrée les chunks et recalcule la butée.
+- Non joués : calques à opacité/fusion/masque, traits de gomme, `?legacy=1`,
+  traits à épaisseur verrouillée.
+- Pour aller plus loin il faut **son document** (export `.encre`) ou une mesure
+  dans SON navigateur. Sans ça, je ne peux qu'écarter des hypothèses.
