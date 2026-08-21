@@ -1,0 +1,12 @@
+PATCH  fix-chemin-chaud.patch
+363572fdf738756d223c5058bdd9b385a366e20cf48082e825a6181c906239f3  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/fix-chemin-chaud.patch
+
+FICHIER PATCHÉ  src/chunkfield.ts (arbre)
+da5eddc9c6cad02b78b5fbb16da263afb3790d180e24ccbd77d017eab7519c60  /tmp/wt-fix-chemin-chaud/src/chunkfield.ts
+
+BASE  git 1f19740 · src/chunkfield.ts AVANT patch (blob)
+b4ed0d09c507aa415d3a6ec43c929878cc263d08
+
+BASE COMMIT  1f19740adba5f8d1bd130bd5ec363a179ee61fcd
+BRANCHE VISÉE  vague10-theme (HEAD = 1f19740 au moment du gel)
+npm run build  VERT (2026-08-21 11:30)

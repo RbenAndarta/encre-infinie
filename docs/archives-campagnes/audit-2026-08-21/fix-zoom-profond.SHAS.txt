@@ -1,0 +1,9 @@
+fichier : bancs/banc-zoom-profond.mjs — PATCH v2 (après garde adverse, B1 + N3/N4/N5/N8)
+base du worktree : fb9c1a4 (fb9c1a4)
+AVANT (fb9c1a4, tel que committé) : 9acb706142112f2c15b5c8ba1946d18c84d59853b96fc124179ab3f9a85e3791
+APRÈS v2 (arbre de travail)       : 823746918ea7f1f3135a98e5fa853b3b35f048233b70894be64823018e27df20
+APRÈS v1 (pour mémoire)           : dc2146d45051a94cb5dc9d481be8981dbe157f0964ddc372f0ac12eb46e97068
+patch v2 : bd4c7ae81fd98648c64280b5d41c30011d26180f5240e8f149f9c9c8f96d4a4a
+src/ touché : 0 ligne(s)
+sites 'somme ÷ frames' restants dans le fichier : 0
+0

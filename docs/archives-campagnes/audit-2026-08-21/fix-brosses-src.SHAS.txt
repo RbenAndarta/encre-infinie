@@ -1,0 +1,27 @@
+fix-brosses-src — sha256 des fichiers touchés (v2, base = fb9c1a4, branche vague10-theme)
+
+src/tools.ts AVANT : 7ced1ddf3ed1465539742f632070b4793616128409595f24c7d349cd6cb53f6a
+src/tools.ts APRÈS : 1e1eb8fbdb4989fa322fc174b5cccb82787e0a6ad0c5669203c26c6a095e35bc
+
+patch : 21ad90f56bf7057ab58ab14ac24a19aab80bda9238b3077016210eb9bf97127c  fix-brosses-src.patch
+aucun autre fichier touché (src/brushstudio.ts inchangé)
+
+v1 (base 1f19740) était : 732e87d540100da731cf32b243814a13d66704b78f1a2485fe6b7235980302bf
+delta v1→v2 : deux commentaires PURS (togglePressure : la rédaction exacte de la garde ;
+relirePreset : la borne du « zéro = l'usine »). Le patch v1 a été ÉCRASÉ par v2 au même chemin,
+donc la comparaison patch-à-patch n'est plus jouable ; ce qui EST vérifié sur v2, mécaniquement :
+il n'ajoute que DEUX lignes de code et n'en supprime AUCUNE —
+  + this.setGrain(p.base.grain)
+  + this.taperSale = true
+(filtre : lignes +/- du patch, commentaires et lignes vides retirés). Tout le reste est de la prose.
+
+── REJEU SUR LE BANC DURCI (e3c55d2), 2026-08-21 13:18-13:21, sous jeton, idle 92 %, load 1,6
+worktree jetable /tmp/wt-fix-brosses-src-v3 depuis e3c55d2, serveur 5314.
+  BASE  e3c55d2 nu      : 7 OK · 0 KO · 1 NON JOUÉ · 2 contre-preuves tombées · cas 3 = 144/144 champs conformes
+  PATCH v2 appliqué     : 7 OK · 0 KO · 1 NON JOUÉ · 2 contre-preuves tombées · cas 3 = 144/144 champs conformes
+  verdicts IDENTIQUES ligne à ligne (diff des colonnes de verdict) ; code de sortie MESURÉ = 3
+  (« rien de rouge, mais pas tout joué » : le NEUTRE au pixel exige ENCRE_TEMOIN, non fourni).
+Le cas 3 durci confronte les 16 × 9 réglages à la table gelée @1f19740 : le patch ne touche
+aucune valeur d'usine — il change QUI les écrit au reset —, et la table le confirme des deux côtés.
+Bruit d'exécution observé sur le seul Fusain : 1778 (base) / 1780 (patch) points d'encre, à
+comparer aux 1779 et 1781 déjà mesurés sur DEUX exécutions du même code plus tôt.

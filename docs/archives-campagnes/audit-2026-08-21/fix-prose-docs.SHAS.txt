@@ -1,0 +1,20 @@
+GEL DU PATCH — fix-prose-docs (v4 : v3 + les six changements du delta de garde)
+base       : e72686d (vague10-theme ; docs/ et src/main.ts identiques à 1f19740)
+date       : 2026-08-21 11:54:59 +0200
+versions   : v1 d2fcdfd8… · v2 45c8aa68… · v3 9c07d7b7… — toutes REMPLACÉES
+
+-- patch v4 --
+94f11c5b1278c0595b43732bb227678c39e8ed9f9d496d5920109d6cee63a515  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/fix-prose-docs.patch
+
+-- fichiers APRÈS application (worktree) --
+70d13155291cd6f76473f9d73aa9fa6c43f9cfa2c694d0a2a288e240e7b8460e  docs/dossier-de-gate-global.md
+43e4b4e2339f6648bd631ca8b1a824d8ab7825c9c34721b1ffe3679d5c8eea47  docs/tableau-de-bord.html
+0aafa2a7ae81fe0e9d74891998fd1a38d2f50c3b73e9f218f0ffef2b025ecc08  src/main.ts
+
+-- fichiers AVANT (blobs de e72686d) --
+d7d8ac9a2be7c745746db8cf876abaf748cf5f8a
+01a2ffca4e7f50fe0a959cc2aeccea17c015eb2f
+fcbb8b165c192852a24ffe002955c8348b59f419
+
+-- rapport v4 --
+550b8c98c6be1c0f710aa015cf0906b98c60f6532946a319034a93aecb90a6b4  /private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/41b09077-dfec-4853-a7e0-beedc67e81bc/scratchpad/rapport-fix-prose-docs.md

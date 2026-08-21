@@ -1,0 +1,58 @@
+CAMPAGNE v2 — 2026-08-21 13:59:47
+base git      : e3c55d2
+banc joué     : bancs/banc-etage.mjs  sha256 debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+serveur       : http://localhost:5312
+
+· sain
+    sortie   : run-sain.txt  sha256 72ad59a4c44220875462f1fb85ddf92b7c4dd462e1e0fb732dc71753e39be5b1
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : f3f9f3ae861542e327ec85996024ff6ee56fbea198d39411e7dc2b7c2901d803
+    bilan    :  ── 44 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 95.33% idle 
+
+· garde
+    sortie   : run-garde.txt  sha256 00b736c0b808f24e056f6221d46ab8232afeb01559e691a774274aabad3f7509
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : 8544abd8c197bd5a26820b4e7fb6eaccecc9fe3abb4d3b66e81280d50b05052d
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 95.71% idle 
+    ROUGE :   ✗ et hors racine le REBASAGE SE REFUSE — il rendrait un offset local pour des origines de racine | rebaseIfNeeded rend null tant que node ≠ 0, MÊM
+    ROUGE :   ✗ 1 cas en échec
+
+· produit
+    sortie   : run-produit.txt  sha256 ca40356d122c57b65a58c13333d74cf1d0451e259200b935ce369c50e5b3acc4
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : e11a17c960d8e3ab8b24e58e7381cfb6119f8293c8395b9c1f6b70f72e1e7ae1
+    bilan    :  ── 42 OK · 2 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 96.49% idle 
+    ROUGE :   ✗ le produit surveillé par le rebasage reste DANS son unité après la bascule | |centre| × zoom en px écran < seuil 1e+12 (la version fausse rendra
+    ROUGE :   ✗ pan LONG à l’étage : le rebasage se refuse ET n’avait rien à faire | rebaseIfNeeded rend null, et le produit surveillé est resté sous le seuil (
+    ROUGE :   ✗ 2 cas en échec
+
+· parent
+    sortie   : run-parent.txt  sha256 486a44108bca9cbfa4d075b58cb208aa14f86aab9b0af9a1238f033b4e185792
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : c9175c5f91e8c332eb372436af7ad371e4845a673b924e7ae92734d537b3b1d2
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 94.76% idle 
+    ROUGE :   ✗ …et il ne fait pas perdre les BONS — les entrées acceptées sont exactement les deux bonnes | ids, parents et origines EXACTS : 1←0@0.5,0.25 2←1@
+    ROUGE :   ✗ 1 cas en échec
+
+· ndappel
+    sortie   : run-ndappel.txt  sha256 76da349979240288819a000ee38d0fb14006fbf0dcdfd6de9f40d080cb6bf091
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : 9963c3c9ee3d23f6dbc6cf10d27ca05a64be5f9ed70d94b65f95abf6a40566fd
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 94.28% idle 
+    ROUGE :   ✗ la règle de relecture d’un `nd` est APPLIQUÉE au chargement — et rien n’est jeté | nd 1 conservé, « 1 » rabattu sur la racine SANS être compté, 
+    ROUGE :   ✗ 1 cas en échec
+
+· clip
+    sortie   : run-clip.txt  sha256 65bd1f9fefc9c6c3e5f0bcb1288c7a76e01bda71c36cb551ebb70684f47eaa2f
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : d1a96fe77d17b50789ba18f5d75e54b526b168d744198faac7e9ff925ff0ff69
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 48.76% idle 
+    ROUGE :   ✗ le BORD de l’encre reste franc et centré à travers les bascules — mesuré, pas saturé | à chaque palier au-delà de 5e+9 (donc après bascule), la 
+    ROUGE :   ✗ 1 cas en échec
+

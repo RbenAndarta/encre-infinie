@@ -50,6 +50,6 @@ compositeur.
   mesures concordent désormais.
 
 Sources : message de commit `a3a1ebd` ; rapport de tranche
-`rapport-fix-zoom-profond.md` § 0 (scratchpad de la session d'audit, table
+`audit-2026-08-21/rapport-fix-zoom-profond.md` § 0 (archivé au dépôt, table
 recoupée aux bruts par la garde delta) ; l'accusation d'origine :
 `verdict-garde-t3clip.md` § 6.

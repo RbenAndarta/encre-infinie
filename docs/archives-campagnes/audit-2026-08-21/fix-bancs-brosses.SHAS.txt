@@ -1,0 +1,22 @@
+PATCH fix-bancs-brosses — v2, gelé le 2026-08-21 13:12:34
+base du worktree      : 1f19740adba5f8d1bd130bd5ec363a179ee61fcd (1f19740)
+HEAD du dépôt au gel  : fb9c1a4d79bd16809e5366b1eb10df6f6de1fe26
+
+sha256 du patch v2    : 527eb2d1f7dcb8d50a7528518fdb79af853fb7267c9ab1c47b1b44195975bc3c
+sha256 du patch v1    : 20d93045faa8962269295daed0e23a80ee7b4e75279eaaec1894e417b4170cf6 (remplacé)
+
+blobs AVANT (à 1f19740) :
+  8e7146ee110f0b31dc9086e0d8a62edc3c6eaa48  bancs/banc-brosses.mjs
+  16eb977453c363ca354eb463f271b9f5ee31a632  bancs/banc-vignettes.mjs
+  ca86ec946e9284f36bc8456d06aa2e1b12ff8423  bancs/banc-boucle-ronde.mjs
+  8328a550d291a5b8da3ab8a06a3de7d8edbd66b4  bancs/pilote.mjs
+  2f991ff7ce377030ced8c5cf0fb3c626356ff778  package.json
+
+blobs APRÈS v2 (arbre de travail) :
+  8294515aab76b4fcecbcf6dd2db84ed285b598f9  bancs/banc-brosses.mjs
+  c80c5159e28a5364e3fe6d9d4c2dda54f0fb40b9  bancs/banc-vignettes.mjs
+  97dc7a72bbfce705c8a3b61692443be9324a4a59  bancs/banc-boucle-ronde.mjs
+  0f47ff55306a5f39ff191cdaaf238bc6edd0497b  bancs/pilote.mjs
+  552970d9bc721699a798c0a5a936e4539f4c0988  package.json
+
+src/ NON MODIFIÉ : 0 fichier(s)

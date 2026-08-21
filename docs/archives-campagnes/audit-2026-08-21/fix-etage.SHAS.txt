@@ -1,0 +1,63 @@
+GEL v2 — fix-etage — 2026-08-21 14:13:10
+
+BASE            : e3c55d2 (branche vague10-theme)
+                  `bancs/banc-etage.mjs` n'a PAS bougé depuis 1f19740 :
+                  git log 1f19740..e3c55d2 -- bancs/banc-etage.mjs → vide.
+
+FICHIER AVANT   : ca8316b6c78ad90c596cbe138b4d247ccbd30b69ea88183626d266420bc52d22  (bancs/banc-etage.mjs @ e3c55d2)
+FICHIER APRÈS   : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298  (arbre de travail, 1748 lignes)
+PATCH           : 0f38f480b24bf0f40402b070ddd6b488f98254fc8b53092fa13dc0b892f6fec6  (fix-etage.patch, +575/−26)
+
+RATTACHEMENT DES SORTIES (B1) — les SIX sorties de la campagne v2 ont été
+jouées sur le MÊME banc, celui gelé ci-dessus, dans un seul bloc de jeton
+(13:59:47 → 14:12). Le manifeste v2/manifeste.txt porte, pour chaque run, le
+sha256 de la sortie, celui du banc, celui du src joué (camera+etage+main
+concaténés, qui change avec le sabotage) et l'idle CPU.
+
+· sain
+    sortie   : run-sain.txt  sha256 72ad59a4c44220875462f1fb85ddf92b7c4dd462e1e0fb732dc71753e39be5b1
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : f3f9f3ae861542e327ec85996024ff6ee56fbea198d39411e7dc2b7c2901d803
+    bilan    :  ── 44 OK · 0 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 95.33% idle 
+· garde
+    sortie   : run-garde.txt  sha256 00b736c0b808f24e056f6221d46ab8232afeb01559e691a774274aabad3f7509
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : 8544abd8c197bd5a26820b4e7fb6eaccecc9fe3abb4d3b66e81280d50b05052d
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 95.71% idle 
+· produit
+    sortie   : run-produit.txt  sha256 ca40356d122c57b65a58c13333d74cf1d0451e259200b935ce369c50e5b3acc4
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : e11a17c960d8e3ab8b24e58e7381cfb6119f8293c8395b9c1f6b70f72e1e7ae1
+    bilan    :  ── 42 OK · 2 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 96.49% idle 
+· parent
+    sortie   : run-parent.txt  sha256 486a44108bca9cbfa4d075b58cb208aa14f86aab9b0af9a1238f033b4e185792
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : c9175c5f91e8c332eb372436af7ad371e4845a673b924e7ae92734d537b3b1d2
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 94.76% idle 
+· ndappel
+    sortie   : run-ndappel.txt  sha256 76da349979240288819a000ee38d0fb14006fbf0dcdfd6de9f40d080cb6bf091
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : 9963c3c9ee3d23f6dbc6cf10d27ca05a64be5f9ed70d94b65f95abf6a40566fd
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 94.28% idle 
+· clip
+    sortie   : run-clip.txt  sha256 65bd1f9fefc9c6c3e5f0bcb1288c7a76e01bda71c36cb551ebb70684f47eaa2f
+    banc     : debbb6ecd9c601a2ac5f56943fccd3dc446a6c883cabacc9e5a619adc2f1e298
+    src      : d1a96fe77d17b50789ba18f5d75e54b526b168d744198faac7e9ff925ff0ff69
+    bilan    :  ── 43 OK · 1 KO · 2 contre-preuve(s), 0 ratée(s)
+    idle     : 48.76% idle 
+
+⚠️ Les sorties de la v1 (scratchpad/run-*.txt, hors dossier v2/) ont été jouées
+sur un banc ANTÉRIEUR (BORD_TAUX 30-70 %, panBy, seuil de résidu 1e-6) : elles
+sont périmées et remplacées par v2/. C'est exactement le défaut B1 signalé.
+
+APPLICABILITÉ VÉRIFIÉE APRÈS COUP — le HEAD a encore avancé pendant la
+rédaction (63449dd, a3a1ebd, 90102b7). `bancs/banc-etage.mjs` n'y a toujours pas
+bougé (sha256 ca8316b6… inchangé depuis 1f19740), et `git apply --check
+fix-etage.patch` passe SANS CONFLIT sur ce HEAD. Les six sorties restent celles
+du banc gelé ci-dessus ; en revanche 63449dd/a3a1ebd touchent `src/`, donc la
+ligne de base sera à rejouer sur le HEAD du jour de l'intégration.
