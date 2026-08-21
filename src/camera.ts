@@ -617,6 +617,12 @@ export class Camera {
    * qu'un couple alloué : le layout des chunks les appelle par entrée et par
    * frame, et une allocation par appel serait de la pression GC dans le chemin
    * chaud. C'est l'inverse EXACT de `screenToWorld`.
+   *
+   * ANCRAGE — cette arithmétique est DUPLIQUÉE littéralement (mêmes opérandes,
+   * même ordre IEEE) à TROIS sites de `chunkfield.ts` qui ne peuvent pas payer
+   * l'appel par entrée : `makeEntry`, `openFresh`, et la boucle de `layout()`.
+   * Changer la convention ici (ordre des termes, signe de la rotation) impose
+   * de changer les trois copies — le typecheck ne le verra pas.
    */
   worldToScreenX(wx: number, wy: number): number {
     // FRONTIÈRE : `wx/wy` viennent du DOCUMENT (unités de racine) — la pose se
