@@ -270,9 +270,11 @@ interface BrushSettings {
   taperStart: number
   taperEnd: number
   /**
-   * GRAIN « Texturized » (8.9), 0 à 1 — 0 par défaut sur les quatre brosses,
-   * ce qui fait du neutre une propriété STRUCTURELLE et non un réglage : le
-   * shader court-circuite son prélèvement à zéro.
+   * GRAIN « Texturized » (8.9), 0 à 1 — zéro sur les quatre brosses
+   * historiques, ce qui garde leur neutre STRUCTUREL : le shader court-circuite
+   * son prélèvement à zéro. Ce n'est PLUS le défaut de toutes depuis B2, qui en
+   * fait une décision par brosse (huit des seize en portent un d'usine, cf.
+   * `defGrain` dans `BRUSHES`).
    */
   grain: number
   /** Épaisseur RÉSIDUELLE du bout, en fraction du rayon plein (le « Tip » de
@@ -341,6 +343,11 @@ const LS_TAPER = 'encre-effilage-v1'
  * d'après rechargement est celui que l'utilisateur a RÉGLÉ, plus celui de
  * l'usine. C'est le but, et c'est un changement de comportement observable —
  * un document rouvert dessine avec les réglages qu'on lui a laissés.
+ *
+ * ⚠️ **CE QUI N'Y EST PAS** : la brosse ACTIVE. On persiste les réglages de
+ * chaque brosse, jamais l'outil courant — la brosse active retombe sur le Stylo
+ * au rechargement. Non persisté, choix ouvert : c'est dit ici plutôt que
+ * découvert à l'usage.
  *
  * L'ANCIENNE CLEF EST LUE, JAMAIS ÉCRITE : un utilisateur qui a réglé son
  * effilage hier le retrouve (`loadReglages` retombe sur `loadTaper` quand la
@@ -1164,10 +1171,11 @@ export class Tools {
       // `round` (cf. `defaultsFor`).
       tip: s.tip,
       /**
-       * GRAIN (8.9) : 0 pour toutes les brosses d'usine, donc le champ part à
-       * zéro et le shader court-circuite. La gomme n'en reçoit PAS — sa
-       * géométrie ne sert qu'à sculpter la profondeur, un grain y ferait des
-       * trous dans le trou.
+       * GRAIN (8.9) : une décision PAR BROSSE depuis B2 — huit des seize en
+       * portent un d'usine (cf. `defGrain` dans `BRUSHES`), les huit autres
+       * partent à zéro et le shader y court-circuite son prélèvement. La gomme
+       * n'en reçoit PAS — sa géométrie ne sert qu'à sculpter la profondeur, un
+       * grain y ferait des trous dans le trou.
        *
        * ET IL EST RÉSERVÉ À L'ENCRE OPAQUE, ici et en un seul point. Le grain
        * ramène la couleur vers le PAPIER ; sur un surligneur, cela
@@ -2360,6 +2368,17 @@ export class Tools {
     if (p.base.taperLie) this.setTaper('lie', true)
     this.setTip(p.base.tip)
     /**
+     * GRAIN (8.9) : par le même couple que ses voisins. Il manquait à cette
+     * énumération alors que B2 en a fait une décision PAR BROSSE — « Réinitialiser
+     * la brosse » et le rappel d'un emplacement passent tous deux par ici, et
+     * laissaient donc le grain là où on l'avait mis pendant qu'`estUsine` et
+     * `memeQue`, eux, le comparaient (ils parcourent la structure entière).
+     *
+     * Sans effet sur la gomme, dont le setter le refuse — même contrat que
+     * l'opacité plus haut, et pour la même raison : elle n'a pas de grain.
+     */
+    this.setGrain(p.base.grain)
+    /**
      * La courbe passe par le chemin qui RECONSTRUIT les tables : poser les
      * nœuds sans lui laisserait le trait sur la LUT d'avant.
      *
@@ -2880,6 +2899,12 @@ export class Tools {
     // absence est LÉGITIME — on retombe sur zéro, qui est l'usine. Un `?? 0`
     // plutôt qu'un refus : un réglage neuf ne doit jamais faire jeter la
     // mémoire de brosse de quelqu'un (leçon n°80).
+    // ⚠️ « zéro, qui est l'usine » ne vaut que pour les emplacements SANS champ
+    // `grain`, qui datent d'avant 8.9 : les seuls outils d'alors — les quatre
+    // brosses historiques et la gomme — ont tous zéro en usine. B2 a fait
+    // ensuite du grain une décision PAR BROSSE ; le jour où l'un de ces
+    // enregistrements pourrait porter une brosse grainée, ce zéro devrait
+    // devenir `USINE[cle].grain`. Inatteignable aujourd'hui, dit plutôt que su.
     const grain = b.grain === undefined ? 0 : nb(b.grain, GRAIN_DEF.min, GRAIN_DEF.max, GRAIN_DEF.step)
     if (
       size === null ||
@@ -3033,8 +3058,10 @@ export class Tools {
      * Le complément, NOMMÉ : ce que le test n'a pas su faire bouger. C'est là
      * qu'atterrit un réglage qu'`appliquer` aurait oublié — un « rien de
      * perdu » sur une liste incomplète n'est pas une preuve. Attendu : vide sur
-     * une brosse, `['opacity']` sur la GOMME (elle n'a pas d'opacité réglable —
-     * contrat, pas échec).
+     * une brosse, `['opacity', 'grain']` sur la GOMME (elle n'a ni opacité
+     * réglable ni grain — contrat, pas échec). C'est cette liste qui a nommé le
+     * grain quand il manquait à `appliquer` : il y figurait pour TOUS les
+     * outils, brosses comprises.
      */
     nonExerces: string[]
     restaure: boolean
@@ -3138,6 +3165,17 @@ export class Tools {
     const s = this.tool === 'eraser' ? this.eraserSettings : this.isBrush() ? this.settings[this.tool as BrushKind] : null
     if (s === null) return
     s.pressure = !s.pressure
+    /**
+     * ⚠️ B3 : LA MARQUE D'ÉCRITURE, comme chez les quatre autres écrivains de
+     * `BrushSettings` (`setFacet`, `setTaper`, `setGrain`, `setTip`) — ce
+     * bouton était le seul de la famille à ne pas la lever. `saveReglages`
+     * sérialise pourtant `pression`, mais `flushTaper` sortait à sa première
+     * ligne — une bascule de pression ne partait donc JAMAIS SEULE sur le
+     * disque : elle n'y arrivait que portée par une autre écriture (taille,
+     * effilage, grain, embout), qui, elle, levait le drapeau — sinon elle était
+     * perdue au rechargement.
+     */
+    this.taperSale = true
     this.refreshControls()
     this.changed()
   }
