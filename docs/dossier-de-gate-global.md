@@ -768,14 +768,14 @@ mesurent pas la même chose.**
 
 - **LA BUTÉE — ×10^11 — est un FAIT**, et elle n'a pas bougé : c'est là que le
   zoom s'ARRÊTE, et c'est le chiffre que l'app t'annonce (§ D.6.1). ⚠️ **Le
-  ×10^11 est un RATIO, pas un zoom absolu**, et il se compose avec une borne
-  absolue : `butée = min(RATIO_MAX × maxDrawZoom, MAX_ZOOM)`, avec
-  `RATIO_MAX = 1e11` (`const RATIO_MAX` dans `src/main.ts`, appliqué par sa
-  fonction `majPlafondZoom()`) et `MAX_ZOOM = 1e15` (`const MAX_ZOOM`,
-  `src/camera.ts:66`, composé par le getter `buteeEffective` du même fichier).
-  De l'encre posée profond ouvre donc le ratio — et dès qu'elle dépasse ×10^4,
-  c'est la borne absolue qui domine, comme le dit le commentaire d'en-tête de
-  `RATIO_MAX` lui-même.
+  ×10^11 est un RATIO, pas un zoom absolu** : `butée = RATIO_MAX ×
+  maxDrawZoom`, avec `RATIO_MAX = 1e11` (`const RATIO_MAX` dans `src/main.ts`,
+  appliqué par sa fonction `majPlafondZoom()`). *(Mise à jour T4, 2026-08-21 :
+  la borne absolue `MAX_ZOOM = 1e15` qui se composait ici en `min(…)` a été
+  RETIRÉE — elle bornait la profondeur ; la butée SUIT désormais l'encre, sans
+  plafond arithmétique, écrêtée au seul domaine du f64.)* De l'encre posée
+  profond ouvre donc le ratio — sans plus aucune borne absolue pour le
+  dominer, comme le dit le commentaire d'en-tête de `RATIO_MAX` lui-même.
   La butée a été posée à la limite **structurelle** d'alors, celle au-delà de
   laquelle l'image se cassait en bandes — ton constat n°22 — et c'est cette
   limite-là, pas la butée, que T3 a repoussée, dans les termes de son banc
@@ -846,16 +846,19 @@ un bord tenu à 10^15 alors qu'**aucun des deux chemins** ne le tient au-delà d
 compté ci-dessus, vu une seconde fois. Ne plus citer le § 6 du verdict archivé
 sans cet errata : `docs/archives-campagnes/ERRATA-t3clip-composite.md`.
 
-⚠️ **Et la recommandation d'origine n'est suivie qu'à MOITIÉ** — « que le clamp
-n'inscrive aucune constante mais lise une fonction : la phase 1 la fait alors
-reculer toute seule » (`docs/zoom-profond.md:230-232`). Le terme de RATIO, oui :
-il se dérive de l'encre du document (`RATIO_MAX × maxDrawZoom`, où le
-`maxDrawZoom` est tenu à jour à chaque trait créé), donc la loupe le fait bien
-reculer sans qu'on réécrive rien. Mais la borne `MAX_ZOOM = 1e15`
-(`const MAX_ZOOM`, `src/camera.ts:66`) est, elle, **EN DUR** — et c'est elle qui
-domine dès que l'encre dépasse ×10^4. Le dossier a longtemps écrit l'inverse
-(« la butée n'inscrit aucune constante en dur ») : la phrase décrivait la
-RECOMMANDATION, pas le code livré. Corrigé le 2026-08-21.
+⚠️ **La recommandation d'origine est désormais suivie EN ENTIER (T4,
+2026-08-21)** — « que le clamp n'inscrive aucune constante mais lise une
+fonction : la phase 1 la fait alors reculer toute seule »
+(`docs/zoom-profond.md:230-232`). Le terme de RATIO se dérive de l'encre du
+document (`RATIO_MAX × maxDrawZoom`, où le `maxDrawZoom` est tenu à jour à
+chaque trait créé), donc la loupe le fait bien reculer sans qu'on réécrive
+rien. Et la borne `MAX_ZOOM = 1e15` qui restait **EN DUR** — celle qui dominait
+dès que l'encre dépassait ×10^4 — a été RETIRÉE par la tranche T4 : plus
+aucune constante de profondeur, le seul mur restant est le domaine du f64.
+*(Chronique gardée telle quelle : le dossier a longtemps écrit « la butée
+n'inscrit aucune constante en dur » alors que `MAX_ZOOM` vivait encore — la
+phrase décrivait la RECOMMANDATION, pas le code livré ; relevé le 2026-08-21,
+soldé par T4 le même jour.)*
 
 **Source du tableau des trois enveloppes ci-dessus** :
 `docs/zoom-profond.md:221-230`.

@@ -45,8 +45,9 @@
  *     qui se prouve en faisant réussir le geste SUIVANT.
  *  9. LA REMONTÉE : à la racine, l'encre profonde disparaît proprement ; en
  *     redescendant au même endroit, elle revient.
- * 10. LE GARDE-FOU `log₂ zoomₐ ≤ 48` : il borne la profondeur à Δ = 1, y
- *     compris quand on pousse le zoom à la butée.
+ * 10. LA STRUCTURE, PLUS UN GARDE-FOU (T4) : le garde-fou `log₂ zoomₐ ≤ 48`
+ *     est RETIRÉ — à 10¹⁵ on reste à Δ = 1 parce que 2⁵⁰ tient dans un étage
+ *     (le second exige 2⁶⁴), et `banc:profondeur` descend à 10^40.
  * 11. LA BUTÉE DU DOCUMENT : `plafondZoom` est une grandeur de RACINE, et le
  *     `drawZoom` LOCAL du trait profond doit y être converti (n°50).
  *
@@ -555,30 +556,40 @@ await jouer('BANC DE LA NAISSANCE PROFONDE (zoom ∞, T2b-2/T4)', async (j) => {
      * poser, avant que gomme et sélection ne remuent le document. */
     const butee = await etageCam(page)
     /**
-     * ⚠️ CE CAS SATURE SUR `MAX_ZOOM`, ET IL FAUT LE SAVOIR POUR LE LIRE :
-     * `RATIO_MAX × 5·10¹⁰ = 5·10²¹` est très au-dessus de la borne arithmétique
-     * de 10¹⁵, donc l'attendu vaut 10¹⁵ quel que soit le détail de la
-     * conversion. Ce qu'il discrimine, c'est l'ORDRE DE GRANDEUR : sans elle, le
-     * plafond tombe à `10¹¹ × 11,6 = 1,16·10¹²` — mille fois plus bas, et la
-     * saturation ne le rattrape pas (mesuré au sabotage S3). Un cas plus fin
-     * demanderait un zoom de plongée sous 10⁴, où la bascule n'a pas lieu.
+     * ⚠️ **CE CAS SATURAIT SUR `MAX_ZOOM`, ET IL NE SATURE PLUS (T4).** La borne
+     * arithmétique de 10¹⁵ a été retirée — elle bornait la PROFONDEUR, ce que le
+     * §6.0 interdit —, si bien que l'attendu est désormais le plafond de RATIO
+     * lui-même : `10¹¹ × 5·10¹⁰ = 5·10²¹`. Le cas y GAGNE en discrimination :
+     * il ne lit plus une saturation qui masquait le facteur, mais le produit
+     * complet. Sans la conversion en unités de racine, le plafond tomberait à
+     * `10¹¹ × 11,6 = 1,16·10¹²` — dix milliards de fois plus bas (mesuré au
+     * sabotage S3 de la tranche de la levée).
      */
-    const attenduPlafond = Math.min(RATIO_MAX * plonge.zoomTotal, 1e15)
+    const attenduPlafond = RATIO_MAX * plonge.zoomTotal
     cas(
       '11 · la butée du document suit l’encre PROFONDE (drawZoom converti en unités de racine)',
-      `plafond effectif ≈ min(${RATIO_MAX.toExponential(0)} × ${plonge.zoomTotal.toExponential(2)}, MAX_ZOOM 1e15) = ${attenduPlafond.toExponential(3)}`,
+      `plafond = ${RATIO_MAX.toExponential(0)} × ${plonge.zoomTotal.toExponential(2)} = ${attenduPlafond.toExponential(3)} (plus de borne arithmétique depuis T4)`,
       `${butee.plafond.toExponential(3)}`,
       Math.abs(butee.plafond / attenduPlafond - 1) < 1e-6,
     )
 
-    /* ══ 10. LE GARDE-FOU `log₂ zoomₐ ≤ 48` borne la profondeur à Δ = 1 ══ */
+    /* ══ 10. LA PROFONDEUR N'EST PLUS BORNÉE PAR UN GARDE-FOU (T4) ══
+     *
+     * ⚠️ **CE CAS DISAIT L'INVERSE, ET C'EST LA TRANCHE QUI L'A RETOURNÉ.** Il
+     * gravait « le garde-fou borne la profondeur à UN étage » — la propriété que
+     * T4 supprime. On garde le même geste (pousser le zoom à 10¹⁵) et on assert
+     * ce qui est vrai maintenant : à ce zoom-là on est encore à Δ = 1 parce que
+     * 10¹⁵ ne fait que 2⁵⁰, et un second étage exige 2⁶⁴ — c'est la STRUCTURE
+     * (E = 32) qui le dit, plus une constante de profondeur. La preuve que la
+     * borne est levée est ailleurs : `banc:profondeur` descend à 10^40.
+     */
     await poserZoom(page, 1e15)
     const fond = await etageCam(page)
     cas(
-      '10 · le garde-fou borne la profondeur à UN étage, zoom poussé à la butée',
-      'etage ≤ 1 (Δ = 2 imposerait log₂ zoomₐ ≥ 60 > 48)',
-      `etage ${fond.etage} · node ${fond.node} · log2 ${fond.log2?.toFixed(2)} · zoomTotal ${fond.zoomTotal.toExponential(3)} · plafond ${fond.plafond.toExponential(2)}`,
-      fond.etage <= 1,
+      '10 · à 10¹⁵ on est à UN étage — par la STRUCTURE (2⁶⁴ pour le second), plus par un garde-fou',
+      'etage 1, et le zoom local dans sa bande [2⁻⁴, 2³²)',
+      `etage ${fond.etage} · node ${fond.node} · log2 ${fond.log2?.toFixed(2)} · zoomTotal ${fond.zoomTotal.toExponential(3)} · zoomLocal ${fond.zoomLocal.toExponential(3)} · plafond ${fond.plafond.toExponential(2)}`,
+      fond.etage === 1 && fond.zoomLocal < 2 ** 32 && fond.zoomLocal >= 2 ** -4,
     )
     await poserZoom(page, Z_PROFOND)
 

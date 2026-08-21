@@ -139,7 +139,7 @@
   d'où une tranche courte dédiée (mémoriser le nœud de la sélection à sa
   formation) plutôt qu'une ligne. **Découvert en mesurant la levée ; hors de son
   périmètre, et pas corrigé par elle.**
-- [ ] **B14 — Un export SORT la caméra de son étage.** `exporter.ts` restaure sa
+- [x] ~~**B14 — Un export SORT la caméra de son étage.**~~ `exporter.ts` restaure sa
   pose par les six SETTERS, qui appellent `racine()` : la caméra remonte, puis la
   bascule d'après la fait redescendre — et la pose locale reconvertie a perdu de
   la précision (mesuré : ~3 px d'écart à 5·10¹⁰, l'ulp de l'origine du nœud
@@ -147,6 +147,17 @@
   s'en remet (`stack.layout` tourne à chaque frame, mesuré), l'encre ne bouge
   pas — mais la VUE saute d'un pixel ou trois après un export. À solder en
   sauvegardant/restaurant `node` + la pose LOCALE, pas la pose composée.
+  → **SOLDÉE par T4** (`Camera.poseLocale`/`restaurerPose`, consommées par
+  `exporter.ts`). Il a fallu la solder DANS cette tranche parce que son
+  instrument passe par l'export : à 10^40 le saut ne vaut plus trois pixels mais
+  `ulp(racine) × zoom` = ~10^30 px, et le banc déplaçait ce qu'il mesurait.
+  **Deux effets mesurés en A/B** : (a) `banc:naissance-profonde` passe de
+  30 OK · 1 KO à **31 OK · 0 KO** — le rouge « 6ter, l'encre réimportée ne se
+  voit pas » que la tranche de la levée déclarait NON EXPLIQUÉ (son § 8.9) avait
+  cette cause ; (b) `banc:etage` cesse d'être bit-identique au témoin, sur la
+  SEULE ligne du compteur cumulatif de bascules (4 → 2 : l'export ne provoque
+  plus deux bascules parasites). Attribution PROUVÉE : ce correctif seul reverté,
+  la sortie redevient `0299c360…` au bit.
 - [ ] **B15 — La loupe de la phase 1 vit en unités de RACINE.** `ancreGrille`,
   `optionsEcran` et l'ancre rangée dans `ancresLoupe` sont dérivées de
   `camera.x`/`camera.zoom`. C'est cohérent aujourd'hui parce qu'un trait
@@ -155,6 +166,14 @@
   repère. La combinaison mixte — un trait profond assez loin de la caméra dans
   SON nœud pour dépasser `A_HAUT` — deviendra atteignable dès que la profondeur
   dépassera Δ = 1 (T4 du plan). À solder avec 2b.
+  → **À MOITIÉ soldée par T4, et l'autre moitié est un CHOIX, pas un oubli.** Un
+  trait dont `log₂ zoomₐ` dépasse `SEUIL_EXACT` prend une ancre en unités du
+  NŒUD DE LA CAMÉRA (`ancreGrilleNoeud`), et c'est la seule qui ait un sens : son
+  repère à lui n'est plus atteignable. Un trait de RACINE regardé sous le seuil
+  garde une ancre de racine — cohérent, puisque `optionsEcran` convertit
+  l'ancre en px de DESSIN par `s.drawZoom`. Les deux repères coexistent, séparés
+  par le drapeau `arete` de l'entrée d'ancre, et ses quatre lecteurs portent
+  chacun leur branche (liste au code, `ancresLoupe`).
 - [ ] **B16 — L'APERÇU DE DÉCOUPE est posé par la RACINE : découper un trait
   profond le ferait DISPARAÎTRE.** `layoutPreviewOf` (main.ts) écrit
   `host.position.set(camera.worldToScreenX(s.originX, s.originY), …)` et
@@ -195,6 +214,18 @@
   corrigé dans T2b-2/T4** : `camera.ts` doit y rester identique à HEAD, pour que
   le neutre de la tranche se lise « ce fichier n'a pas bougé ». À prendre dans
   une passe de prose. (T2b-2/T4, garde src.)
+  COMPLÉMENT (v2, 2026-08-22, garde src) — quatre sites de prose n°116
+  RÉSIDUELS, tous PRÉEXISTANTS au patch v2, pour la même passe :
+  `camera.ts:139` (« zoomAt (`plafondZoom`, `MAX_ZOOM`) » — la constante
+  n'existe plus depuis T4) ; `camera.ts:941-943` (« un document sans encre ne
+  bute que sur `MAX_ZOOM` » — doublement périmée : la constante est retirée
+  ET le plafond vaut `RATIO_MAX × 1` dès l'évaluation du module) ; et les
+  deux frères de l'imprécision B24, à réécrire AVEC son remède :
+  `main.ts:1734` (le doc du drapeau `arete` : « vrai quand
+  `log₂ zoomₐ > SEUIL_EXACT` ») et `main.ts:21029` (la sonde `seuilExact` :
+  « le seuil de bascule loupe → 2b, en bits de `log₂ zoomₐ` »). NB : le
+  garde-fou que le corps ci-dessus dit « juste » est RETIRÉ depuis T4 —
+  l'entrée elle-même date d'avant la levée de la borne.
 
 - [ ] **B19 — Une dépendance à l'ORDRE des cas reste POSSIBLE dans
   banc-naissance-profonde.** Pendant la mise au point de la v2, le cas 6ter est
@@ -207,6 +238,108 @@
   JOUÉE : rejouer le banc livré sous S3 en sautant le seul bloc d'accroche —
   si 6ter retombe à 0, la dépendance est nommée ; sinon réfutée. (T2b-2/T4,
   garde banc, passe delta.)
+  AMENDEMENT (v2, 2026-08-22) : l'intermittence est confirmée AU SAIN — le
+  cas 6ter (encre réimportée à l'écran) a rendu 0 px | KO sur l'arbre nu de
+  la v1 et 4246 px | OK sur l'arbre nu de la v2, même src (3e51f7d ≡ 66a8039
+  sur src/), même banc : intermittent, indépendant de l'ordre des cas ET du
+  patch ; mécanisme le plus plausible (NON instrumenté) : course de repaint
+  après réimport. La ligne v1 « le patch répare le rouge non expliqué » est
+  retirée (rapport v2 § 6.b) — la rétractation tient sur l'intermittence
+  seule, pas sur le mécanisme. La sonde du § 8.9 reste non jouée ; s'y
+  ajoute : asserter/attendre le repaint après réimport avant de mesurer
+  (famille n°41/54 — jamais de mesure pendant une émergence).
+
+- [ ] **B20 — UN RECHARGEMENT EN PROFONDEUR RETROUVE L'ÉTAGE MAIS PAS LE LIEU.**
+  `SavedCamera` n'enregistre que la pose COMPOSÉE (son propre commentaire le
+  dit : « le champ `nd` existe pour le jour où l'on rouvrira un document DANS
+  son étage »). Au rechargement la caméra repart de la racine et redescend
+  depuis sa position FINALE : elle adopte une chaîne de nœuds différente de
+  celle où l'encre est née, et l'encre profonde devient INJOIGNABLE.
+  **Mesuré par `banc:profondeur` à 10^40** : après un rechargement, `étage 4` et
+  `40 décades` (juste), mais le dernier trait est au nœud 4 quand la caméra est
+  au nœud 6, `poserVue(4) === false`, et l'écran ne montre rien. Même chose après
+  un aller-retour `.encre`. Inatteignable tant que Δ ≤ 1 avec une seule descente
+  (le nœud unique est ré-adopté — c'est ce que `banc:naissance-profonde` § 5ter
+  vérifie et qui passe toujours) ; T4 le rend atteignable. À solder en
+  persistant la pose LOCALE + `nd` (le champ existe déjà), ce qui est un
+  changement de SENS des trois champs `x/y/zoom` du format : une tranche à part.
+  (T4, banc.)
+
+- [ ] **B21 — LE SAUT AU SEUIL : 2b et le tessellateur décrivent le même bord à
+  2,3·10⁻⁷ px de dessin près, et cet écart × le ratio fait 2,3·10⁹ px.**
+  Mesuré par `banc:profondeur` temps 1 : la caméra posée sur le bord TESSELLÉ,
+  au palier où 2b prend la main (10^16), la marge que 2b publie vaut
+  −2,289·10⁹ px d'écran, soit **2,289·10⁻⁷ unité de dessin**. Conséquence
+  VISIBLE : au franchissement du seuil, l'encre ancienne cesse de montrer son
+  bord et devient de l'UNI — ce que le §6.7 annonçait (« on voit de l'uni ou une
+  arête exacte »), mais on ne peut plus NAVIGUER jusqu'au bord en plongeant.
+  Ce n'est pas un défaut de 2b : hors navigateur, sur un ruban droit à pression
+  constante, `evaluerArete` retrouve le bord émis par `tessellateStroke` **au bit**
+  (sonde `sonde-modele.mjs`, écart 0,0e+0 pour trois tailles de brosse). L'écart
+  vient de ce que les deux modèles divergent sur un tracé RÉEL. Deux remèdes,
+  aucun gratuit : (a) descendre le seuil de bascule sur le RATIO (~2²²), là où
+  l'écart × ratio reste sous le pixel — mais 2b remplacerait alors la loupe dans
+  un régime validé par Reda ; (b) faire reproduire à 2b la géométrie ÉMISE, ce
+  qui suppose de modéliser aussi les calottes (voir B22). **Arbitrage à
+  remonter.** (T4, mesuré.)
+
+- [ ] **B22 — 2b modélise des CERCLES et des SEGMENTS là où le tessellateur émet
+  des 96-gones et une spline subdivisée.** Une calotte polygonale s'écarte du
+  cercle de `r × (1 − cos(π/96))` = `r × 5,4·10⁻⁴` unité de dessin — trois ordres
+  de grandeur AU-DESSUS de l'écart mesuré en B21. Plonger sur un BOUT de trait
+  (et non sur son flanc) exposerait donc un saut mille fois plus grand. De même,
+  la ligne centrale que 2b lit est celle de `bakeRadius` (les points du profil),
+  quand le tessellateur dessine la SPLINE qui les subdivise : sur un tracé
+  courbe, l'écart est celui de la corde à l'arc. Aucun des deux n'est mesuré à ce
+  jour. À traiter avec B21, et pas avant qu'il soit tranché. (T4.)
+
+- [ ] **B23 — LA CHAÎNE LOUPE N'A AUCUNE GARDE DE FIDÉLITÉ PAR TRAIT : au-delà,
+  les sommets s'écrasent à zéro et l'encre est remplacée par le FOND — c'est LE
+  bug de Reda.** Le clip fenêtre + la tessellation de la portion visible
+  calculent en f64 dans les unités du nœud du TRAIT ; quand
+  `zoomₐ = zoom/drawZoom` dépasse ~16·écran·2^52/(3·|coord|) — ≈ 6e17 pour des
+  coordonnées à ~50 unités (la fenêtre de clip tombe à ≲ 2-3 ulps des
+  coordonnées manipulées) —, les sommets du mesh se quantifient sur la grille
+  de l'ulp (2⁻⁴⁷ lu tel quel dans `aPosition` sur le doc réel) puis s'écrasent
+  TOUS à zéro : quad d'aire nulle, mesh MONTÉ-VISIBLE-VIDE, l'encre remplacée
+  par le fond — pendant que TOUTES les sondes restent vertes (voir **B25** :
+  elles mesurent l'ancre, jamais l'aire). C'EST le bug des 5
+  captures de Reda : casse à ×10^9,1 sur son trait id 158 (nd 0, drawZoom
+  1e-9, coordonnées ~50 unités), reproduit in-situ à ×10^9,13. PRÉEXISTANT à
+  la levée ; le patch T4 borne le dégât PAR LE HAUT (l'arête reprend à zoom
+  local > 2^16 et rend l'uni exact — mesuré : encre revenue à 10^14,95,
+  sommets ~0,06, scale = zoom local), soit une **fenêtre morte
+  ~10^9,1 → 10^14,5 mesurée in-situ** ; sur 66a8039 le fond est ÉTERNEL. Même
+  racine que B21 (a) / B24 : la bascule loupe→2b PAR TRAIT sur son zoomₐ —
+  tranche dédiée après l'arbitrage de Reda. Rapport :
+  scratchpad/rapport-debug-insitu.md ; banc headless en cours (agent
+  enq-repro). (Debug in-situ lead 2026-08-22, document réel de Reda.)
+
+- [ ] **B24 — LE PRÉ-FILTRE `vueExigeExact` DÉCIDE DU RÉGIME EXACT SUR LE ZOOM
+  DE LA VUE AU NŒUD, PAS SUR LE `zoomₐ` DU TRAIT : il RATE les traits à
+  `drawZoom ≪ 1`.** `camera.ts:542` :
+  `vueExigeExact = _z > 2^(SEUIL_EXACT − E·Δ)`, soit « le zoom de la vue
+  exprimé dans les unités du NŒUD du trait dépasse 2⁴⁸ » — c'est le `zoomₐ`
+  d'un trait dont `drawZoom = 1`, le facteur `drawZoom` est IGNORÉ. Un trait à
+  `drawZoom = 1e-9` (30 décades binaires) voit son `zoomₐ` réel franchir 2⁴⁸
+  bien avant que la vue ne paraisse profonde : la loupe garde la main au-delà
+  de sa fidélité, et B23 s'ouvre. Mesuré in-situ : la bascule arête↔loupe a
+  lieu à zoom local de vue 2¹⁶ pile (= 2^(48−32), Δ = 1), indépendamment du
+  `zoomₐ` du trait — à la casse du t158, `log₂ zoomₐ = 60 > 48` et la loupe
+  servait encore. La prose (rapport plan-t4 §1 site 13 « le régime se lit sur
+  `log₂ zoomₐ` » et le commentaire de `refreshVisible` main.ts ~3577) dit la
+  grandeur SOUHAITÉE, pas celle testée (motif n°116) — à réécrire AVEC le
+  remède, qui rejoint l'arbitrage B21 (le remède (a) « seuil sur le ratio » et
+  B23/B24 ont la même racine) : bascule loupe→2b PAR TRAIT sur `zoomₐ`,
+  tranche dédiée après arbitrage Reda. (Debug in-situ lead 2026-08-22, doc
+  réel de Reda.)
+
+- [ ] **B25 — Les sondes de la loupe (precision, pire écart, HUD) mesurent
+  l'ANCRE, jamais l'AIRE de la géométrie émise** : une aire nulle avec réponse
+  non-vide devrait crier (famille n°43/126). Découvert pendant B23 (les
+  sondes vertes sur mesh vide). À armer avec le banc du bas de la fenêtre
+  morte (enquête en cours). (Debug in-situ lead 2026-08-22 ; entrée v2 sur
+  demande de la garde src.)
 
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 

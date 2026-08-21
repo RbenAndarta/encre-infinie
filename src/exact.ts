@@ -253,6 +253,29 @@ export function additionner(a: Expansion, b: Expansion): Expansion {
   return out
 }
 
+/**
+ * LE PRODUIT DE DEUX DOUBLES, COMME EXPANSION — la porte par laquelle 2b entre
+ * dans ce module (§6.6, étape 2 : « la 2b finira par multiplier une différence
+ * par un facteur d'échelle qui n'est pas dyadique »).
+ *
+ * `twoProduct` rend déjà la paire exacte `(x, y)` ; ce qui manquait était de
+ * l'exprimer comme une expansion NORMALISÉE, exposants portés à part — sans
+ * quoi le produit `rayon × (1/drawZoom)` d'un trait ancien ne pourrait pas
+ * s'ajouter à une origine sans re-perdre ce que `twoProduct` vient de sauver.
+ * La paire est non chevauchante par construction (`|y| ≤ ulp(x)/2`), donc
+ * l'expansion est valide sans un tri ni une renormalisation.
+ */
+export function produitExact(a: number, b: number): Expansion {
+  const [x, y] = twoProduct(a, b)
+  const out: Expansion = []
+  // Du plus PETIT au plus grand : c'est l'ordre de l'invariant d'expansion.
+  const ty = terme(y)
+  if (ty.m !== 0) out.push(ty)
+  const tx = terme(x)
+  if (tx.m !== 0) out.push(tx)
+  return out
+}
+
 /** L'opposé — exact, un changement de signe de mantisse. */
 export const negation = (e: Expansion): Expansion => e.map((t) => ({ m: -t.m, k: t.k }))
 

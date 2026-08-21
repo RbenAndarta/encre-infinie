@@ -1,9 +1,12 @@
 import {
   additionner,
+  ajouterTerme,
   chaineNaive,
   chaineVersExpansion,
   expansionDe,
+  produitExact,
   soustraire,
+  terme,
   versDouble,
   type Expansion,
 } from './exact'
@@ -90,6 +93,18 @@ export const Q = 20
  * donne l'hystérésis : voir `HYSTERESIS_CRANS`. */
 export const ZOOM_BAS = 2 ** -4
 export const ZOOM_HAUT = 2 ** E
+
+/**
+ * LE PLUS GRAND ZOOM LOCAL QUI NE DÉCLENCHE PAS DE DESCENTE — le double juste
+ * SOUS `ZOOM_HAUT` (qui est exclu).
+ *
+ * Il n'a qu'un client : l'étage dont la caméra ne peut plus sortir, parce que
+ * la composition jusqu'à la racine y quitterait le domaine du f64 (T4,
+ * `Camera.basculer`). Y écrêter le zoom au lieu de le laisser courir est ce qui
+ * fait de ce mur une BUTÉE et non une panne. Écrire `ZOOM_HAUT` lui-même
+ * relancerait le refus à chaque frame — un compteur qui monte pour rien.
+ */
+export const ZOOM_PLAFOND_ETAGE = ZOOM_HAUT * (1 - Number.EPSILON)
 
 /**
  * SEUIL DE LA CHARNIÈRE (§6.2) : au-delà de `log₂ zoomₐ = 48`, l'adresse
@@ -579,6 +594,283 @@ export function centreExact(
   }
 }
 
+/* ═══════════════════ 2b — L'ARÊTE EXACTE (§6.6) ═══════════════════ */
+
+/**
+ * LE TRAIT ANCIEN, RÉDUIT À CE QUE 2b LIT — et pas une ligne de plus, pour que
+ * ce module reste sans dépendance au moteur (§6.6 : « sans aucune dépendance au
+ * reste »). C'est l'appelant qui bake les rayons ; ici on ne fait que de la
+ * géométrie.
+ */
+export interface TraitAncien {
+  /** Le nœud où vit le trait — un ANCÊTRE de celui de la caméra. */
+  readonly nd: number
+  /** Origine du trait, en unités de `nd`. */
+  readonly originX: number
+  readonly originY: number
+  /** px de DESSIN par unité de `nd`. */
+  readonly drawZoom: number
+  /** Triplets `(x, y, rayon)` en px de DESSIN — la sortie de `bakeRadius`. */
+  readonly bake: Float32Array
+  /** Le `radiusScale` des options de rendu (1 hors verrou d'épaisseur). */
+  readonly rayonEchelle: number
+  /** Le `minRadius` des options de rendu, en px de dessin. */
+  readonly rayonMin: number
+}
+
+/**
+ * LES TROIS RÉPONSES DE 2b, et pas une de plus (§6.6) — à cette profondeur la
+ * fenêtre est dans l'encre, hors de l'encre, ou coupée par UNE droite.
+ *
+ * `poly` est en unités du NŒUD DE LA CAMÉRA, **relatif à l'ancre passée**, et
+ * l'ordre des sommets est celui d'un éventail. `plein` porte le carré entier :
+ * l'appelant n'a alors qu'un chemin de rendu, pas deux.
+ *
+ * `marge` est la distance SIGNÉE de l'ancre au bord, en unités du nœud de la
+ * caméra — positive dehors, négative dedans. Elle n'est pas décorative : c'est
+ * la grandeur DONT les trois réponses se déduisent, et le seul moyen
+ * d'interroger le mécanisme au lieu de le déduire d'un pixel (`f9b7305`).
+ */
+export type Arete =
+  | { readonly etat: 'vide'; readonly marge: number; readonly nx: number; readonly ny: number }
+  | { readonly etat: 'plein'; readonly marge: number; readonly nx: number; readonly ny: number; readonly poly: Float32Array }
+  | { readonly etat: 'arete'; readonly marge: number; readonly nx: number; readonly ny: number; readonly poly: Float32Array }
+
+/**
+ * ═══ 2b — OÙ EST LE BORD D'UN TRAIT ANCIEN, VU DE `Δ` ÉTAGES PLUS BAS ═══
+ *
+ * `docs/zoom-profond.md` §6.6. Appelée une fois par RÉ-ANCRAGE, jamais par
+ * frame : elle alloue, elle bake, elle est O(points + Δ).
+ *
+ * ─────────────────── CE QUI EST EXACT, ET CE QUI NE L'EST PAS ───────────────────
+ *
+ * Trois grandeurs entrent dans la position du bord, et elles n'ont pas le même
+ * statut — le dire ici évite de croire l'ensemble exact ou l'ensemble faux :
+ *
+ * 1. **L'AXE du trait est exact.** `origine + point × (1/drawZoom)` est monté en
+ *    EXPANSION (`produitExact` puis `ajouterTerme`). C'est obligatoire : l'ulp
+ *    d'une origine de 10⁶ vaut 2,3·10⁻¹⁰ unité, quand la fenêtre en couvre
+ *    4,3·10⁻¹² au seuil — arrondir l'axe, c'est le constat n°22 rejoué, une
+ *    marche d'escalier de cinquante fenêtres.
+ * 2. **Le CENTRE de la fenêtre est exact** (`centreExact`) : c'est la raison
+ *    d'être du module, et son erreur naïve (4,55·10⁻¹³ unité d'ancêtre) est
+ *    justement ce qui rend le f64 nu muet au-delà du seuil.
+ * 3. **La DEMI-LARGEUR du ruban ne l'est pas, et n'a pas à l'être.** Le ruban
+ *    est ici DÉFINI par le f64 `fl(rayon × fl(1/drawZoom))`. L'écart à l'idéal
+ *    est RELATIF (2⁻⁵³ de la largeur) : c'est un décalage lisse et CONSTANT du
+ *    bord, jamais une quantification — donc pas de tremblement au pan, et une
+ *    discontinuité de 0,03 px au seuil où l'on passe du tessellateur à 2b. Un
+ *    arrondi de l'axe, lui, serait une marche visible ; les deux ne se
+ *    confondent pas.
+ *
+ * ─────────────────────── CE QU'ELLE NE SAIT PAS FAIRE ───────────────────────
+ *
+ * **Elle rend UNE arête.** Deux bords distincts dans la même fenêtre — un
+ * auto-croisement du trait vu à cette profondeur — rendent le plus proche, et le
+ * coin entre les deux est perdu. C'est la forme que la conception a choisie
+ * (§6.6 : « une arête »), pas un oubli ; la fenêtre couvre alors moins de
+ * 4,3·10⁻¹² unité de trait, et le cas demande que deux passes du même trait s'y
+ * croisent.
+ *
+ * @param ax  l'ancre du rendu, en unités du NŒUD DE LA CAMÉRA
+ * @param demi  demi-côté du carré de clip, mêmes unités
+ * @param naif  SABOTAGE (`?exact=0`) : la chaîne se compose en f64 nu. Le bord
+ *   part alors à des milliards d'unités et les trois réponses se réduisent à
+ *   deux — c'est la contre-preuve (a) du §6.9, et elle doit rougir.
+ */
+export function evaluerArete(
+  table: TableNoeuds,
+  pose: Pose,
+  trait: TraitAncien,
+  ax: number,
+  ay: number,
+  demi: number,
+  naif = false,
+): Arete | null {
+  const ch = table.chaine(pose.nd, trait.nd)
+  if (ch === null) return null
+  const delta = ch.length
+  const nb = (trait.bake.length / 3) | 0
+  if (nb === 0) return { etat: 'vide', marge: Infinity, nx: 0, ny: 0 }
+
+  // (1) L'ANCRE, composée NAÏVEMENT dans le repère du trait. Elle ne sert qu'à
+  //     DÉSIGNER l'élément le plus proche — les éléments d'un trait sont
+  //     distants d'unités entières quand cette composition se trompe de
+  //     4,55·10⁻¹³. Elle ne PLACE jamais rien.
+  let cx = ax
+  let cy = ay
+  for (const n of ch) {
+    cx = n.ox + cx * 2 ** -E
+    cy = n.oy + cy * 2 ** -E
+  }
+
+  const inv = 1 / trait.drawZoom
+  const bake = trait.bake
+  const ptX = (i: number): number => trait.originX + bake[i * 3]! * inv
+  const ptY = (i: number): number => trait.originY + bake[i * 3 + 1]! * inv
+  const ptR = (i: number): number => Math.max(bake[i * 3 + 2]! * trait.rayonEchelle, trait.rayonMin) * inv
+
+  /* (2) L'ÉLÉMENT LE PLUS PROCHE — deux passes, et il en faut DEUX.
+   *
+   * La silhouette d'un ruban est l'union de DISQUES (aux points) et de QUADS
+   * (entre deux points).
+   *
+   * ⚠️ **LE QUAD, ET SURTOUT PAS LA TANGENTE COMMUNE AUX DEUX DISQUES.** La
+   * tangente commune est le bord géométrique d'un ruban idéal ; le tessellateur,
+   * lui, pose un QUAD dont les quatre coins sont `P ± r·⊥`, décalage
+   * PERPENDICULAIRE au segment. Les deux droites diffèrent d'un décalage
+   * `r·(Δr/L)²/2` — invisible partout ailleurs, **et c'est ce que la première
+   * version de ce module a écrit**. Mesuré au banc : 2,289·10⁻⁷ unité monde sur
+   * un ruban à pression constante (le bruit f32 des rayons suffit à faire un
+   * `Δr/L` de 2,4·10⁻⁴), soit **2,3·10⁹ px d'écran au premier palier où 2b
+   * prend la main**. L'encre devenait « pleine » et le bord disparaissait.
+   *
+   * La règle qui en sort, et elle vaut pour toute la 2b : **2b ne modélise pas
+   * un ruban, il modélise CE QUE LE TESSELLATEUR ÉMET.** Toute divergence de
+   * modèle, si petite soit-elle, est multipliée par `zoomₐ`.
+   */
+  let marge = Infinity
+  let bi = 0
+  let br = 0
+  /** La direction du DÉCALAGE (perpendiculaire au segment, ou radiale pour une
+   * calotte) : c'est elle qui place le point exact `Q = P + r·offset`. */
+  let box = 1
+  let boy = 0
+  /** La normale de la DROITE du bord. Elle diffère de l'offset sur un quad à
+   * rayons inégaux — c'est exactement l'inclinaison que la version précédente
+   * avait mise du mauvais côté. */
+  let bnx = 1
+  let bny = 0
+  for (let i = 0; i < nb; i++) {
+    const ex = cx - ptX(i)
+    const ey = cy - ptY(i)
+    const r = ptR(i)
+    const d = Math.hypot(ex, ey)
+    const m = d - r
+    if (m < marge) {
+      marge = m
+      bi = i
+      br = r
+      // Calotte : l'offset EST la normale (le bord est le cercle, et sa
+      // tangente au point le plus proche lui est perpendiculaire).
+      if (d > 0) {
+        box = bnx = ex / d
+        boy = bny = ey / d
+      } else {
+        box = bnx = 1
+        boy = bny = 0
+      }
+    }
+  }
+  for (let i = 0; i + 1 < nb; i++) {
+    const x0 = ptX(i)
+    const y0 = ptY(i)
+    const r0 = ptR(i)
+    const r1 = ptR(i + 1)
+    const dx = ptX(i + 1) - x0
+    const dy = ptY(i + 1) - y0
+    const L = Math.hypot(dx, dy)
+    if (!(L > 0)) continue // deux points confondus : les calottes font foi
+    const ux = dx / L
+    const uy = dy / L
+    const ex = cx - x0
+    const ey = cy - y0
+    const a = ex * ux + ey * uy
+    // Le quad va d'un point à l'autre : au-delà, c'est la calotte qui est le
+    // bord, et elle est déjà mesurée.
+    if (a < 0 || a > L) continue
+    let ox = -uy
+    let oy = ux
+    if (ex * ox + ey * oy < 0) {
+      ox = -ox
+      oy = -oy
+    }
+    // Le bord du quad va de `P₀ + r₀·⊥` à `P₁ + r₁·⊥` : sa direction est
+    // `L·u + Δr·⊥`, donc sa normale est `(L·⊥ − Δr·u)/‖·‖`.
+    const dr = r1 - r0
+    const h = Math.hypot(L, dr)
+    const nx = (L * ox - dr * ux) / h
+    const ny = (L * oy - dr * uy) / h
+    const m = (ex - r0 * ox) * nx + (ey - r0 * oy) * ny
+    if (m < marge) {
+      marge = m
+      bi = i
+      br = r0
+      box = ox
+      boy = oy
+      bnx = nx
+      bny = ny
+    }
+  }
+
+  /* (3) LE POINT DU BORD, EXACTEMENT : `Q = P + r·⊥`, monté terme à terme. */
+  const qx = additionner(
+    ajouterTerme(produitExact(bake[bi * 3]!, inv), terme(trait.originX)),
+    produitExact(br, box),
+  )
+  const qy = additionner(
+    ajouterTerme(produitExact(bake[bi * 3 + 1]!, inv), terme(trait.originY)),
+    produitExact(br, boy),
+  )
+
+  /* (4) LA DIFFÉRENCE `ancre − Q`, LUE À L'ÉCHELLE DU NŒUD DE LA CAMÉRA. C'est
+   *     tout le mécanisme : minuscule dans les unités de l'ancêtre (donc zéro en
+   *     f64 nu), de l'ordre de la fenêtre dans celles d'ici. */
+  let dqx: number
+  let dqy: number
+  if (naif) {
+    // Le SABOTAGE : la même quantité par le chemin que tout le monde écrirait.
+    const f = 2 ** (E * delta)
+    dqx = (cx - versDouble(qx)) * f
+    dqy = (cy - versDouble(qy)) * f
+  } else {
+    const c = centreExact(table, { nd: pose.nd, x: ax, y: ay, zoom: pose.zoom }, trait.nd)
+    if (c === null) return null
+    dqx = versDouble(soustraire(c.x, qx), E * delta)
+    dqy = versDouble(soustraire(c.y, qy), E * delta)
+  }
+  const dist = dqx * bnx + dqy * bny
+
+  /* (5) LES TROIS RÉPONSES. Le rayon de décision est celui du CARRÉ DE CLIP,
+   *     pas de l'écran : « vide » doit vouloir dire « rien à poser dans ce que
+   *     ce mesh porte », pas seulement « rien à l'écran maintenant ». */
+  const rayonFen = demi * Math.SQRT2
+  const carre = (): Float32Array =>
+    Float32Array.from([-demi, -demi, demi, -demi, demi, demi, -demi, demi])
+  // Non fini = l'élément est à plus de 10^308 fenêtres : le signe f64 tranche,
+  // et il ne peut pas se tromper à cette distance.
+  if (!Number.isFinite(dist)) {
+    return marge < 0
+      ? { etat: 'plein', marge, nx: bnx, ny: bny, poly: carre() }
+      : { etat: 'vide', marge, nx: bnx, ny: bny }
+  }
+  if (dist >= rayonFen) return { etat: 'vide', marge: dist, nx: bnx, ny: bny }
+  if (dist <= -rayonFen) return { etat: 'plein', marge: dist, nx: bnx, ny: bny, poly: carre() }
+
+  /* (6) LE DEMI-PLAN, ÉCRÊTÉ AU CARRÉ — 3 à 5 sommets, prêts pour un éventail.
+   *     Le demi-plan d'encre est `p·n ≤ −dist` : `Q` est à `−dist·n` de l'ancre
+   *     et `n` pointe vers le DEHORS. */
+  const k = -dist
+  const sx = [-demi, demi, demi, -demi]
+  const sy = [-demi, -demi, demi, demi]
+  const out: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) & 3
+    const di = sx[i]! * bnx + sy[i]! * bny - k
+    const dj = sx[j]! * bnx + sy[j]! * bny - k
+    if (di <= 0) out.push(sx[i]!, sy[i]!)
+    if ((di < 0 && dj > 0) || (di > 0 && dj < 0)) {
+      const t = di / (di - dj)
+      out.push(sx[i]! + (sx[j]! - sx[i]!) * t, sy[i]! + (sy[j]! - sy[i]!) * t)
+    }
+  }
+  // Moins d'un triangle : la coupe n'a rien laissé. « Vide » et non un polygone
+  // dégénéré — un mesh de zéro triangle est un mesh que l'appelant doit savoir
+  // ne pas poser (leçon n°43 : deux zéros distincts ne s'écrivent pas pareil).
+  if (out.length < 6) return { etat: 'vide', marge: dist, nx: bnx, ny: bny }
+  return { etat: 'arete', marge: dist, nx: bnx, ny: bny, poly: Float32Array.from(out) }
+}
+
 /* ═══════════════════════ l'auto-test ═══════════════════════ */
 
 /** Les sabotages d'`etageSelfTest` — un par propriété, une ligne chacun. */
@@ -601,6 +893,10 @@ export type SabotageEtage =
   /** La bande stable est resserrée à `[2⁻¹, 2³²)` : l'hystérésis tombe sous le
    * bruit d'un geste et la bascule peut osciller. */
   | 'bande-etroite'
+  /** 2b compose la chaîne en f64 nu (`?exact=0`) : le bord d'un trait ancien
+   * part à des milliards d'unités, et surtout il ne BOUGE plus d'un pixel quand
+   * on commande un pixel. C'est la contre-preuve (a) du §6.9. */
+  | 'arete-naive'
 
 /** Largeur de fenêtre de référence des oracles, en px écran. Nommée parce
  * qu'un chiffre sans son pas n'est pas rejouable (leçon n°119). */
@@ -933,6 +1229,105 @@ export function etageSelfTest(tours = 5000, marches = 50, saboter: SabotageEtage
       `COMPOSITION · log₂ zoomₐ à Δ=40 (10^${Math.round(40 * E * Math.log10(2))}) : composé ${compose?.toFixed(3)} · ` +
         `calculé comme un NOMBRE : ${parLeNombre}`,
     )
+  }
+
+  /* ── §6.6 : 2b — LE BORD D'UN TRAIT ANCIEN, ET LE PIXEL QU'IL RÉSOUT ──
+   *
+   * L'ORACLE : commander un pixel doit déplacer le bord d'un pixel, à
+   * N'IMPORTE quelle profondeur. C'est le « quantum de pan » du §1.5, joué en
+   * arithmétique pure — donc sans navigateur, et donc rejouable ici.
+   *
+   * Le décor est construit pour que la vérité soit CONNUE et non mesurée : tous
+   * les nombres sont dyadiques (origine à −987654,5 · rayon 12 px de dessin ·
+   * `drawZoom` 8 ⇒ demi-largeur 1,5 unité EXACTE), et le bord supérieur du
+   * ruban tombe donc exactement sur la position racine de la caméra. La marge
+   * de départ vaut 0 au bit, et le balayage doit la faire varier d'un `pas`
+   * exactement, `pas` par `pas`.
+   *
+   * ⚠️ CE QUE LE SABOTAGE DOIT CASSER, ET C'EST LE CŒUR : en f64 nu, la
+   * composition de la chaîne a un ulp de ~10⁻¹⁰ unité de racine, quand un pixel
+   * en vaut `2^(−E·Δ)/zoom`. Bouger d'un pixel ne change alors RIEN — la marge
+   * est CONSTANTE sur tout le balayage. Le compteur de valeurs distinctes est
+   * donc le discriminant, et il ne peut pas passer par chance.
+   */
+  {
+    const balayer = (D: number): { distincts: number; pire: number; aretes: number; pas: number } => {
+      const table = new TableNoeuds()
+      // Une caméra LOIN de l'origine : près d'elle la racine est déjà exacte et
+      // le cas ne mesurerait rien (la précaution du banc de la levée).
+      const RX = 1234567.25
+      const RY = -987654.5
+      let p: Pose = { nd: 0, x: RX, y: RY, zoom: 1 }
+      for (let d = 0; d < D; d++) p = descendre(table, { ...p, zoom: p.zoom * 2 ** E })
+      p = { ...p, zoom: 2 ** 20 }
+      const drawZoom = 8
+      // Un segment HORIZONTAL à rayon constant : sa normale est (0, 1) EXACTE,
+      // donc la marge EST le déplacement vertical — lisible sans exposer la
+      // normale, et c'est ce qui rend l'assertion stricte.
+      const trait: TraitAncien = {
+        nd: 0,
+        originX: RX,
+        originY: RY - 12 / drawZoom,
+        drawZoom,
+        bake: Float32Array.from([-400, 0, 12, 400, 0, 12]),
+        rayonEchelle: 1,
+        rayonMin: 0,
+      }
+      const demi = (16 * 1200) / p.zoom / 2
+      const pas = 1 / p.zoom
+      const N = 200
+      const vues = new Set<number>()
+      let pire = 0
+      let aretes = 0
+      for (let i = 0; i < N; i++) {
+        const r = evaluerArete(table, p, trait, p.x, p.y + i * pas, demi, saboter === 'arete-naive')
+        if (r === null) continue
+        vues.add(r.marge)
+        if (r.etat === 'arete') aretes++
+        const ecart = Math.abs(r.marge - i * pas)
+        if (ecart > pire) pire = ecart
+      }
+      return { distincts: vues.size, pire, aretes, pas }
+    }
+    for (const D of [3, 10]) {
+      const b = balayer(D)
+      dire(
+        b.distincts === 200 && b.pire === 0 && b.aretes === 200,
+        `2b · Δ=${D} (10^${Math.round(D * E * Math.log10(2))}) · 200 pas d'UN pixel : ` +
+          `${b.distincts} marges distinctes · pire écart au pas commandé ${b.pire} · ${b.aretes}/200 réponses « arête »`,
+      )
+    }
+    // Les DEUX autres réponses existent, et elles se prennent aux extrémités du
+    // même balayage : un mécanisme qui ne rendrait jamais que « arête » n'aurait
+    // pas de bord, il aurait un dégradé.
+    {
+      const table = new TableNoeuds()
+      const RX = 1234567.25
+      const RY = -987654.5
+      let p: Pose = { nd: 0, x: RX, y: RY, zoom: 1 }
+      for (let d = 0; d < 3; d++) p = descendre(table, { ...p, zoom: p.zoom * 2 ** E })
+      p = { ...p, zoom: 2 ** 20 }
+      const trait: TraitAncien = {
+        nd: 0,
+        originX: RX,
+        originY: RY - 12 / 8,
+        drawZoom: 8,
+        bake: Float32Array.from([-400, 0, 12, 400, 0, 12]),
+        rayonEchelle: 1,
+        rayonMin: 0,
+      }
+      const demi = (16 * 1200) / p.zoom / 2
+      const loin = demi * 4
+      const dehors = evaluerArete(table, p, trait, p.x, p.y + loin, demi, saboter === 'arete-naive')
+      const dedans = evaluerArete(table, p, trait, p.x, p.y - loin, demi, saboter === 'arete-naive')
+      const bord = evaluerArete(table, p, trait, p.x, p.y, demi, saboter === 'arete-naive')
+      dire(
+        dehors?.etat === 'vide' && dedans?.etat === 'plein' && bord?.etat === 'arete' && bord.poly.length === 8,
+        `2b · les TROIS réponses : ${loin.toExponential(1)} au-dessus → « ${dehors?.etat} » · ` +
+          `autant au-dessous → « ${dedans?.etat} » · sur le bord → « ${bord?.etat} » ` +
+          `(${(bord?.etat === 'arete' ? bord.poly.length : 0) / 2} sommets)`,
+      )
+    }
   }
 
   return `${lignes.join('\n')}\n  ── etage.ts : ${ok} OK · ${ko} KO${saboter === 'aucun' ? '' : ` (sabotage « ${saboter} »)`}`

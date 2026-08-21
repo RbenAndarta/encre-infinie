@@ -403,7 +403,17 @@ import {
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
-import { E as ETAGE_E, ndValide, noeudsSelfTest, RACINE as RACINE_ETAGE } from './etage'
+import {
+  E as ETAGE_E,
+  etageSelfTest,
+  evaluerArete,
+  ndValide,
+  noeudsSelfTest,
+  RACINE as RACINE_ETAGE,
+  SEUIL_EXACT,
+  type SabotageEtage,
+} from './etage'
+import { exactSelfTest, type SabotageExact } from './exact'
 import { estOutilCoupe, estOutilSelection, type StrokeRec } from './types'
 import {
   orderSortSelfTest,
@@ -1338,11 +1348,23 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    * précédent éprouvé de « ce trait quitte le champ mais reste dans le jeu ».
    */
   const horsChamp = s.dragging || s.loupe
+  /**
+   * 2b (T4) — LE TRAIT N'EST PAS PASSÉ À `meshFromGeo` POUR UNE ARÊTE, ET C'EST
+   * SON CONTRAT QUI LE DIT : le paramètre existe pour porter le GRAIN et
+   * l'origine MONDE qui le place (`grainMeshRepereEchelle(sh, 1/drawZoom,
+   * ancre)`). Or les sommets d'une arête sont en unités de NŒUD, pas en px de
+   * dessin : le motif de papier partirait avec un facteur `drawZoom` étranger,
+   * et il glisserait sous l'encre à chaque frame. À cette profondeur la fenêtre
+   * couvre moins de 10⁻¹¹ px de dessin — le grain n'y a plus de motif à montrer,
+   * il n'a qu'à ne pas mentir. La PROFONDEUR, elle, reste posée : c'est un
+   * paramètre séparé, et le trou de la gomme doit survivre (mur n°4).
+   */
+  const arete = s.loupe && (ancresLoupe.get(s)?.arete ?? false)
   s.mesh = meshFromGeo(
     geo,
     s.selTint ?? s.color,
     s.order,
-    s,
+    arete ? null : s,
     horsChamp ? Chunk.depthFor(s.order) : null,
     masque,
   )
@@ -1468,6 +1490,133 @@ function optionsEcran(s: StrokeRec): BrushOptions {
   }
 }
 
+/**
+ * ═══════ LA GÉOMÉTRIE D'ÉCRAN D'UN TRAIT — **UNE seule porte, QUATRE
+ * appelants** (`mountStroke`, `poserLoupe` via lui, `recalerLoupe`,
+ * `retessVisible`) ═══════
+ *
+ * Elle existe parce que T4 ajoute un SECOND producteur de géométrie et que les
+ * quatre sites l'appelaient chacun de leur côté (`tessellateStroke(s.points,
+ * optionsEcran(s))`, quatre fois mot pour mot). Un cinquième producteur posé
+ * dans trois sites sur quatre est exactement la leçon n°66, et c'est déjà ce
+ * qui a coûté le verdict « clip vide » (n°115).
+ *
+ * ⚠️ HORS 2b, ELLE REND L'EXPRESSION D'AVANT, MOT POUR MOT : le test lit
+ * `s.loupe` — un booléen faux pour tous les traits du document — avant même de
+ * toucher à la Map. Sur le chemin du trait ordinaire, ce diff coûte une lecture
+ * de booléen.
+ */
+function geoEcran(s: StrokeRec): StrokeGeometry {
+  if (s.loupe) {
+    const a = ancresLoupe.get(s)
+    if (a !== undefined && a.arete) return geoArete(s, a)
+  }
+  return tessellateStroke(s.points, optionsEcran(s))
+}
+
+/** La géométrie VIDE — « rien à poser », et c'est un cas NOMINAL de 2b (la
+ * fenêtre est hors de l'encre). Les appelants la reconnaissent au
+ * `indexCount === 0` qu'ils traitent déjà depuis le clip au visible. */
+const GEO_VIDE: StrokeGeometry = {
+  positions: new Float32Array(0),
+  uvs: new Float32Array(0),
+  indices: new Uint32Array(0),
+  vertexCount: 0,
+  indexCount: 0,
+  etendue: 0,
+}
+
+/**
+ * ═══════ 2b — LA GÉOMÉTRIE D'UN TRAIT ANCIEN (T4, §6.6) ═══════
+ *
+ * Le trait est `Δ` étages au-dessus de la caméra et son ratio dépasse ce que le
+ * f64 sait adresser : sa silhouette dans la fenêtre est alors PLEINE, VIDE, ou
+ * coupée par une droite (la courbure d'un ruban y dévie de 6·10⁻¹¹ px —
+ * mesurable, pas supposée). `evaluerArete` répond, en arithmétique exacte ; ici
+ * on ne fait que traduire sa réponse en triangles.
+ *
+ * ⚠️ **LES SOMMETS SONT EN UNITÉS DU NŒUD DE LA CAMÉRA, RELATIFS À L'ANCRE** —
+ * et pas en px de dessin comme toute autre géométrie du moteur. C'est
+ * OBLIGATOIRE et pas un choix : les ramener dans le repère du trait demanderait
+ * de diviser par `zoomₐ`, c'est-à-dire de convertir VERS LE BAS, ce que le
+ * §6.2-3 a mesuré impossible (le facteur déborde). `layoutStroke` porte la
+ * branche jumelle qui pose ce mesh à l'échelle du nœud.
+ *
+ * Coût : un `bakeRadius` + un balayage O(points) + une poignée d'expansions,
+ * **une fois par ré-ancrage** — le même ordre que le `tessellateStroke` qu'il
+ * remplace, et sur un chemin qui n'est jamais celui du trait en cours.
+ */
+function geoArete(s: StrokeRec, a: { x: number; y: number; arete: boolean; etendue: number }): StrokeGeometry {
+  const o = tessOptionsFor(s)
+  // Le RAYON BAKÉ, et pas un rayon re-simulé : re-simuler la pression sur un
+  // morceau déforme le tracé (leçon n°56, qui a fait REVERTER la 3F.1). Ici le
+  // « morceau » est la fenêtre, et la règle est la même.
+  const bake = bakeRadius(s.points, o)
+  // `poserVue(camera.node)` est l'IDENTITÉ (trois recopies) : c'est la façon
+  // d'obtenir la pose LOCALE de la caméra sans passer par les accesseurs, qui
+  // composent jusqu'à la racine — la grandeur qui, elle, finirait par déborder.
+  camera.poserVue(camera.node)
+  const zl = camera.vueZoom
+  // Le MÊME carré de M écrans que la fenêtre de clip de la loupe, pour la même
+  // raison (rotation : le côté le plus long borne dans toutes les orientations).
+  const demi = (LOUPE_FENETRE_M * Math.max(camera.viewW, camera.viewH)) / zl / 2
+  const r = evaluerArete(
+    camera.table,
+    { nd: camera.node, x: camera.vueX, y: camera.vueY, zoom: zl },
+    {
+      nd: s.nd ?? 0,
+      originX: s.originX,
+      originY: s.originY,
+      drawZoom: s.drawZoom,
+      bake,
+      rayonEchelle: o.radiusScale ?? 1,
+      rayonMin: o.minRadius ?? 0,
+    },
+    a.x,
+    a.y,
+    demi,
+    !areteExacte,
+  )
+  areteEvals++
+  // `null` = chaîne introuvable : rien n'a été MESURÉ, la sonde ne bouge pas.
+  if (r === null) return GEO_VIDE
+  // ⚠️ LA SONDE S'ÉCRIT SUR LES TROIS RÉPONSES, « vide » comprise (n°51) : ne
+  // l'écrire que sur plein/arête ferait publier à `areteMarge` la marge d'une
+  // pose ANTÉRIEURE pendant que le compteur de « vide » monte — deux moitiés
+  // d'un même relevé qui parleraient de deux poses.
+  areteMarge = r.marge * zl
+  areteNx = r.nx
+  areteNy = r.ny
+  if (r.etat === 'vide') {
+    areteVides++
+    return GEO_VIDE
+  }
+  if (r.etat === 'plein') aretePleines++
+  else areteBords++
+  const n = r.poly.length / 2
+  const indices = new Uint32Array((n - 2) * 3)
+  for (let i = 0; i < n - 2; i++) {
+    indices[i * 3] = 0
+    indices[i * 3 + 1] = i + 1
+    indices[i * 3 + 2] = i + 2
+  }
+  let e = 0
+  for (let i = 0; i < r.poly.length; i++) {
+    const v = Math.abs(r.poly[i]!)
+    if (v > e) e = v
+  }
+  return {
+    positions: r.poly,
+    uvs: new Float32Array(n * 2),
+    indices,
+    vertexCount: n,
+    indexCount: indices.length,
+    // ⚠️ EN PX ÉCRAN, et c'est la convention que `arete` annonce sur l'entrée
+    // d'ancre : l'échelle de ce mesh est `zl`, pas `zoom / drawZoom`.
+    etendue: e * zl,
+  }
+}
+
 function layoutStroke(s: StrokeRec): void {
   if (!s.mesh) return
   // Pendant un geste de transformation, un trait sélectionné suit la MATRICE
@@ -1476,6 +1625,34 @@ function layoutStroke(s: StrokeRec): void {
   if (activeXform && selected.has(s)) {
     layoutStrokeXform(s, activeXform)
     return
+  }
+  /**
+   * 2b (T4) — LE MESH D'UNE ARÊTE EXACTE NE SE POSE PAS COMME LES AUTRES.
+   *
+   * Ses sommets sont en unités du NŒUD DE LA CAMÉRA (cf. `geoArete`), donc son
+   * échelle est le zoom LOCAL — et non `zoom / drawZoom`, qui parle du repère du
+   * trait, celui-là même qui n'est plus atteignable en f64. Son ancre vit dans
+   * le même repère : c'est la seule combinaison où les trois grandeurs (ancre,
+   * échelle, sommets) sont du même nœud (n°50).
+   *
+   * `s.loupe` est faux pour tous les traits d'un document ordinaire : cette
+   * branche coûte une lecture de booléen au chemin de tous les jours.
+   */
+  if (s.loupe) {
+    const a = ancresLoupe.get(s)
+    if (a !== undefined && a.arete) {
+      camera.poserVue(camera.node) // identité : la pose LOCALE, recopiée
+      const zv = camera.vueZoom
+      const dxv = a.x - camera.vueX
+      const dyv = a.y - camera.vueY
+      s.mesh.position.set(
+        dxv * zv * camera.cosA - dyv * zv * camera.sinA + camera.viewW / 2,
+        dxv * zv * camera.sinA + dyv * zv * camera.cosA + camera.viewH / 2,
+      )
+      s.mesh.scale.set(zv)
+      s.mesh.rotation = camera.angle
+      return
+    }
   }
   // LA VUE DU NŒUD DU TRAIT (phase 2, T2b) — et pas la caméra. Un trait est
   // rendu dans les unités de SON nœud ; `poserVue` recopie simplement la pose
@@ -1551,6 +1728,28 @@ const ancresLoupe = new Map<
     fx1: number
     fy1: number
     etendue: number
+    /**
+     * ═══ 2b — CE TRAIT EST RENDU PAR SON ARÊTE EXACTE (T4) ═══
+     *
+     * Vrai quand `log₂ zoomₐ > SEUIL_EXACT` : l'adresse du trait dans le repère
+     * de la caméra ne tient plus en f64, et c'est `evaluerArete` (`src/etage.ts`,
+     * §6.6) qui répond — plein, vide, ou UNE arête.
+     *
+     * ⚠️ **IL CHANGE L'UNITÉ DE DEUX CHAMPS DE CETTE ENTRÉE, ET C'EST ÉCRIT ICI
+     * PARCE QUE C'EST LA CLASSE n°50.**
+     *  - `x`/`y` (l'ancre) sont alors en unités du **NŒUD DE LA CAMÉRA**, et non
+     *    du nœud du trait : c'est justement le repère du trait qui n'est plus
+     *    atteignable, et le seul dans lequel un ancrage garde un sens est celui
+     *    d'où l'on regarde.
+     *  - `etendue` est alors en **px ÉCRAN** et non en px de dessin, parce que
+     *    les sommets du mesh sont en unités de nœud et que son échelle est le
+     *    zoom LOCAL, pas `zoom / drawZoom`.
+     * Les quatre lecteurs de ces champs (`layoutStroke`, `aRendu`,
+     * `etendueEcran`, `fenetreCouvre`) portent chacun leur branche — la liste
+     * est ici et pas dans un rapport, pour qu'un cinquième lecteur trouve la
+     * question posée avant de lire (n°66).
+     */
+    arete: boolean
     /**
      * LE ZOOM AUQUEL LE CLIP A RENDU UNE GÉOMÉTRIE VIDE — `-1` quand la loupe
      * porte du mesh (le cas de tous les jours).
@@ -1709,6 +1908,43 @@ const LOUPE_FENETRE_M = nombreDUrl('fenetreM', 16)
  */
 const clipFenetreActif = new URLSearchParams(location.search).get('fenetre') !== '0'
 /**
+ * ═══ 2b DÉSARMÉ — `?exact=0` (T4) ═══
+ *
+ * Les expansions de Shewchuk sont remplacées par la composition f64 que
+ * n'importe qui écrirait. C'est la contre-preuve (a) du §6.9, et elle a une
+ * signature nette et mesurable : le bord CESSE DE RÉPONDRE AU PIXEL. Commander
+ * un pan d'un pixel ne le déplace plus du tout, parce que la chaîne composée en
+ * f64 a un ulp de ~10⁻¹⁰ unité de racine quand un pixel en vaut `2^(−E·Δ)`.
+ *
+ * Même idiome que `?reancrage=0` et `?fenetre=0`, et pour la même raison : un
+ * correctif qu'on ne peut pas éteindre ne peut pas être attribué.
+ */
+const areteExacte = new URLSearchParams(location.search).get('exact') !== '0'
+/**
+ * LES COMPTEURS DE 2b — un par RÉPONSE, et c'est délibéré.
+ *
+ * Un compteur unique dirait « 12 évaluations » sans dire ce qu'elles ont
+ * répondu, et « tout est vide » se lirait comme « tout va bien » sur un écran
+ * blanc. Les trois réponses sont l'état du mécanisme : les agréger, c'est
+ * exactement l'indicateur menteur de la n°43.
+ *
+ * `areteMarge` est la dernière distance signée ancre→bord, en px ÉCRAN. Elle
+ * n'est pas une décision : c'est la grandeur DONT les trois réponses se
+ * déduisent, et le seul moyen pour un banc de demander « où est le bord ? »
+ * au lieu de le déduire d'un pixel.
+ */
+let areteEvals = 0
+let areteVides = 0
+let aretePleines = 0
+let areteBords = 0
+let areteMarge = 0
+/** La NORMALE du dernier bord rendu (unitaire, repère monde du nœud). Publiée
+ * avec la marge parce que les deux ne se lisent qu'ensemble : « à quelle
+ * distance » n'a de sens qu'avec « dans quelle direction », et c'est ce couple
+ * qui permet à un banc d'ALLER se poser sur le bord au lieu de le chercher. */
+let areteNx = 0
+let areteNy = 0
+/**
  * PLAFOND DUR du nombre de loupes simultanées (§2.3, même idiome que
  * `pendingSplits`). Au-delà, on n'en ré-ancre AUCUNE de plus : l'ancien rendu
  * reste, dégradé mais présent — jamais d'écran vide. Le dépassement se DIT
@@ -1830,6 +2066,11 @@ let loupeRendus = 0
 function ancreX(s: StrokeRec): number {
   const a = ancresLoupe.get(s)
   return a === undefined ? s.originX : a.x
+}
+/** Ce trait est-il rendu par son ARÊTE EXACTE (T4) ? — la question posée aux
+ * quatre lecteurs de l'entrée d'ancre, écrite UNE fois. */
+function ancreArete(s: StrokeRec): boolean {
+  return ancresLoupe.get(s)?.arete ?? false
 }
 function ancreY(s: StrokeRec): number {
   const a = ancresLoupe.get(s)
@@ -2573,9 +2814,16 @@ function mountStroke(s: StrokeRec, fade = false, coarse = false): void {
   if (!useChunks && s.erase) return
   // File en surcharge : montage GROSSIER (détail 1) — l'important est de
   // couvrir vite, la recuisson LOD raffinera (continuum net ← flou).
+  // ⚠️ LA PORTE, et le montage GROSSIER n'y entre pas : une arête exacte n'a pas
+  // de « détail » — c'est un demi-plan de quatre sommets, déjà au plus grossier
+  // qu'une géométrie puisse être. Le court-circuit `s.loupe` garde le chemin du
+  // trait ordinaire inchangé, `coarse` compris.
   const opts = optionsEcran(s)
   const detail = coarse ? 1 : opts.detail
-  const geo = tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
+  const geo =
+    s.loupe && (ancresLoupe.get(s)?.arete ?? false)
+      ? geoEcran(s)
+      : tessellateStroke(s.points, coarse ? { ...opts, detail: 1 } : opts)
   if (geo.indexCount === 0) {
     /**
      * ⚠️ **LE QUATRIÈME SITE QUI TESSÈLE UNE LOUPE — DATÉ PAR COHÉRENCE, ET NON
@@ -2705,16 +2953,55 @@ function ancreGrille(): { x: number; y: number } {
 }
 
 /**
+ * LA MÊME GRILLE, DANS LE REPÈRE DE LA CAMÉRA — l'ancre de 2b (T4).
+ *
+ * ⚠️ ELLE NE REMPLACE PAS `ancreGrille`, ET C'EST VOULU. Une loupe ORDINAIRE
+ * ancre un trait dont le repère est atteignable, et son décalage part dans le
+ * tessellateur en px de dessin (`optionsEcran` : `(a.x − s.originX) ×
+ * drawZoom`) : son ancre doit donc vivre dans le repère du TRAIT. Une arête,
+ * elle, n'a plus de repère de trait accessible — son ancre vit là où la caméra
+ * vit. Deux mécanismes, deux repères, et les fondre aurait mêlé les unités du
+ * nœud et de la racine dans une même soustraction (la dette B15, exactement).
+ *
+ * Quand la caméra est à la RACINE, les deux rendent le même couple, au bit :
+ * `poserVue(camera.node)` recopie alors la pose que `camera.x`/`camera.zoom`
+ * rendent déjà. Le cas ne se présente d'ailleurs pas — à la racine
+ * `log₂ zoomₐ ≤ 32 < SEUIL_EXACT`, donc aucune arête n'existe.
+ */
+/** Le couple rendu à la racine — FIGÉ et partagé : ses valeurs n'importent pas
+ * (voir la garde dans `ancreGrilleNoeud`), seule son identité d'objet sert.
+ * Déclaré AVANT sa lectrice, comme `GEO_VIDE` (leçon n°11 : jamais un état de
+ * module APRÈS le code hoisté qui le lit). */
+const ANCRE_NOEUD_RACINE = { x: 0, y: 0 }
+function ancreGrilleNoeud(): { x: number; y: number } {
+  // À la RACINE, personne ne lira ce couple (aucune arête n'y existe — le
+  // paragraphe ci-dessus) : ne pas payer un objet par frame de caméra sale
+  // pour un résultat mort. L'effet de bord de `poserVue` sauté ici n'est une
+  // dépendance de personne : tout lecteur en aval repose la sienne.
+  if (camera.node === 0) return ANCRE_NOEUD_RACINE
+  camera.poserVue(camera.node)
+  const fenetre = camera.viewW / camera.vueZoom
+  const g = 2 ** Math.ceil(Math.log2(fenetre))
+  return { x: Math.round(camera.vueX / g) * g, y: Math.round(camera.vueY / g) * g }
+}
+
+/**
  * L'ANCRE D'UNE LOUPE A BOUGÉ D'UN PAS DE GRILLE : on la repose et on
  * re-tessèle. UN pas de grille = UNE re-tessellation, jamais deux (le nouveau
  * `P` est point fixe de sa propre grille).
  */
-function recalerLoupe(s: StrokeRec, px: number, py: number, force = false): void {
+function recalerLoupe(s: StrokeRec, px: number, py: number, force = false, arete = false): void {
   const a = ancresLoupe.get(s)
-  if (a === undefined || (!force && a.x === px && a.y === py)) return
+  // ⚠️ `a.arete !== arete` FAIT PARTIE DE LA CONDITION, et ce n'est pas une
+  // précaution : un trait qui SORT du régime exact (on remonte d'un étage)
+  // reprend une ancre de racine, et le laisser marqué `arete` poserait son mesh
+  // à une échelle qui n'est plus la sienne. Le changement de RÉGIME est un
+  // changement d'ancre, au même titre qu'un pas de grille.
+  if (a === undefined || (!force && a.x === px && a.y === py && a.arete === arete)) return
   a.x = px
   a.y = py
-  const geo = tessellateStroke(s.points, optionsEcran(s))
+  a.arete = arete
+  const geo = geoEcran(s)
   loupeRetess++
   /**
    * ⚠️ **LA GÉOMÉTRIE VIDE EST UN CAS NOMINAL DEPUIS T3, ET LE GARDER EN PLACE
@@ -2748,7 +3035,7 @@ function recalerLoupe(s: StrokeRec, px: number, py: number, force = false): void
   if (mounted.indexOf(s) < 0) mounted.push(s)
 }
 
-function poserLoupe(s: StrokeRec, px: number, py: number): void {
+function poserLoupe(s: StrokeRec, px: number, py: number, arete = false): void {
   if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
   s.loupe = true
   loupePoses++
@@ -2757,7 +3044,7 @@ function poserLoupe(s: StrokeRec, px: number, py: number): void {
   // doit pas se lire comme « la vue est dedans ». La garde de couverture
   // rougirait donc plutôt que de se taire — mais `mountStroke` tessèle dans la
   // foulée, si bien que ce vide ne survit pas à la ligne d'après.
-  ancresLoupe.set(s, { x: px, y: py, fx0: 1, fy0: 1, fx1: -1, fy1: -1, etendue: -1, videZoom: -1 })
+  ancresLoupe.set(s, { x: px, y: py, fx0: 1, fy0: 1, fx1: -1, fy1: -1, etendue: -1, arete, videZoom: -1 })
   unmountStroke(s)
   mountStroke(s, false)
   // Le clip peut n'avoir rien laissé (le trait ne traverse pas la fenêtre) :
@@ -2886,6 +3173,12 @@ function fenetreCouvre(s: StrokeRec, vx0: number, vy0: number, vx1: number, vy1:
   if (!clipFenetreActif) return true
   const a = ancresLoupe.get(s)
   if (a === undefined) return true
+  // 2b : le polygone est déjà écrêté à un carré de `M` écrans centré sur
+  // l'ANCRE — la même garantie que la fenêtre d'une loupe, mais exprimée dans
+  // le repère de la CAMÉRA quand les bornes reçues ici sont celles de la
+  // racine. Les comparer serait le mélange d'unités de la n°50 ; la couverture,
+  // elle, est acquise par la grille d'ancre exactement comme pour la loupe.
+  if (a.arete) return true
   const marge = Math.max(camera.viewW, camera.viewH) / camera.zoom
   return vx0 >= a.fx0 + marge && vy0 >= a.fy0 + marge && vx1 <= a.fx1 - marge && vy1 <= a.fy1 - marge
 }
@@ -2903,7 +3196,12 @@ function aRendu(s: StrokeRec): number {
   // le trait profond ne prend plus de loupe (son `A` local est celui de
   // l'écran) ; le jour où la loupe devra vivre dans un nœud, c'est `ancreGrille`
   // et `optionsEcran` qui changeront, pas cette ligne.
-  if (!camera.poserVue(s.nd ?? 0)) return 0
+  // 2b (T4) : l'ancre d'une arête vit dans le repère de la CAMÉRA — c'est celui
+  // du TRAIT qui n'est plus atteignable. `A` s'y mesure donc, et il y est petit
+  // par construction : la grille dyadique le borne à un pas. La ligne d'à côté
+  // reste celle d'avant, mot pour mot, pour tout le reste.
+  const anc = ancresLoupe.get(s)
+  if (!camera.poserVue(anc !== undefined && anc.arete ? camera.node : s.nd ?? 0)) return 0
   return Math.max(Math.abs(ancreX(s) - camera.vueX), Math.abs(ancreY(s) - camera.vueY)) * camera.vueZoom
 }
 
@@ -2950,6 +3248,18 @@ function etendueEcran(s: StrokeRec, zoomNoeud: number): number {
    * la seule juste pour un trait resté au champ.
    */
   const a = ancresLoupe.get(s)
+  // 2b (T4) : `etendue` est DÉJÀ en px écran (les sommets sont en unités de
+  // nœud et l'échelle du mesh est le zoom local). La ramener par
+  // `zoomNoeud / drawZoom` parlerait d'un repère que ce mesh n'emploie pas, et
+  // publierait 10^17 px sur une géométrie qui en couvre 9 600 (n°50 + n°43).
+  // ⚠️ ET ELLE EST FIGÉE AU DERNIER RÉ-ANCRAGE, contrairement à la branche
+  // loupe dessous (px de DESSIN rangés, re-multipliés par le zoom COURANT) :
+  // entre deux recalages, le zoom peut dériver avant que le déclencheur de LOD
+  // (`retessVisible`, dérive 0,3 en log soit ×1,35) ne re-tessèle et ne
+  // réactualise — la sonde `loupePireEtendue` peut donc SOUS-lire une arête
+  // d'au plus ce facteur. Sonde seulement : aucune décision ne lit cette
+  // branche.
+  if (a !== undefined && a.arete) return a.etendue
   if (a !== undefined && a.etendue >= 0) return (a.etendue * zoomNoeud) / s.drawZoom
   const ax = ancreX(s)
   const ay = ancreY(s)
@@ -3169,7 +3479,14 @@ function refreshVisible(): void {
   /** Loupes SANS mesh sorties de l'écran (T3) — elles ne sont pas dans
    * `mounted`, donc la boucle de démontage ne les rendrait jamais. */
   const orphelinsLoupe: StrokeRec[] = []
+  /** 2b (T4) — les traits ANCIENS à prendre / à recaler. Listes à part de
+   * celles de la loupe parce que leur ancre est dans un AUTRE repère (celui de
+   * la caméra) : les mêler aurait fait passer un point de nœud pour un point de
+   * racine, ce qui est la classe n°50 sous sa forme la plus coûteuse. */
+  const candidatsArete: StrokeRec[] = []
+  const recalesArete: StrokeRec[] = []
   const pGrille = ancreGrille()
+  const pNoeud = ancreGrilleNoeud()
   /** Pire `A` du rendu, relevé PENDANT la requête (T4) — cf. `loupePireA`. Une
    * locale plutôt que l'écriture directe du module : la requête peut ne pas
    * tourner du tout (vue dense), et le module doit alors dire « rien de mesuré »
@@ -3279,9 +3596,40 @@ function refreshVisible(): void {
       if (eRen > pireEtendue) pireEtendue = eRen
       if (reancrageActif && !s.thicknessLocked && !s.dragging) {
         const a = aChamp(s)
-        if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
+        /**
+         * ═══ LE RÉGIME SE LIT SUR `log₂ zoomₐ`, PAS SUR `A` (T4, §6.2) ═══
+         *
+         * Le tableau des trois régimes de la conception ne parle que de cette
+         * grandeur-là, et il a raison pour une raison mécanique : au-delà du
+         * seuil, l'adresse f64 dont `A` est dérivé ne veut plus rien dire — elle
+         * peut même valoir `Infinity` (le zoom composé déborde), et
+         * `Infinity − Infinity` rendrait `NaN`, qu'aucune comparaison
+         * n'attraperait. Tester `A` d'abord, c'est décider du chemin de rendu
+         * avec le nombre que ce chemin existe pour remplacer.
+         *
+         * `vueExigeExact` a été posée par l'appel à `aChamp` juste au-dessus
+         * (qui pose la vue du nœud du trait) ; elle est FAUSSE par construction
+         * pour tout trait du nœud de la caméra, donc pour tout le document tant
+         * que rien n'est né en profondeur. Le coût de ce bloc sur le chemin de
+         * tous les jours est une lecture de booléen.
+         */
+        if (camera.vueExigeExact) {
+          if (!s.loupe) candidatsArete.push(s)
+          else {
+            const anc = ancresLoupe.get(s)
+            if (anc === undefined || !anc.arete || anc.x !== pNoeud.x || anc.y !== pNoeud.y) {
+              recalesArete.push(s)
+            }
+          }
+        } else if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
           if (!s.loupe) candidatsLoupe.push(s)
-          else if (ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y) recalesLoupe.push(s)
+          // ⚠️ `anc.arete` EN TÊTE : un trait qui SORT du régime exact (on
+          // remonte d'un étage) doit reprendre une ancre de racine et une
+          // géométrie de tessellateur. Sans ce test, il resterait marqué
+          // « arête » tant que son ancre de nœud tomberait par hasard sur le
+          // point de grille de la racine — un mesh posé à l'échelle d'un autre
+          // repère, sans une erreur.
+          else if (ancreArete(s) || ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y) recalesLoupe.push(s)
           else if (!fenetreCouvre(s, wx0, wy0, wx1, wy1)) {
             // LE SECOND PRÉDICAT (T3) — celui qui n'est jamais censé parler.
             // Il n'est pas ici « au cas où » : c'est le FALSIFIABLE de la
@@ -3374,6 +3722,18 @@ function refreshVisible(): void {
   for (const s of forcesLoupe) {
     loupeRetessFenetre++
     recalerLoupe(s, ancreX(s), ancreY(s), true)
+  }
+  // 2b (T4) — les arêtes AVANT les loupes ordinaires, et pour la même raison
+  // que le rendu précède la prise : un trait ancien qui change de régime libère
+  // sa place sous le plafond, et ce serait dommage qu'un candidat de loupe la
+  // prenne à la même frame.
+  for (const s of recalesArete) recalerLoupe(s, pNoeud.x, pNoeud.y, false, true)
+  for (const s of candidatsArete) {
+    if (ancresLoupe.size >= LOUPE_MAX) {
+      loupePlafond = true
+      break
+    }
+    poserLoupe(s, pNoeud.x, pNoeud.y, true)
   }
   for (const s of candidatsLoupe) {
     if (ancresLoupe.size >= LOUPE_MAX) {
@@ -4678,25 +5038,21 @@ const surface = app.canvas
  * se zoomer à 10^23 : son encre y est vue au ratio 10^11, exactement comme
  * l'encre d'un document ordinaire à 10^11.
  *
- * ⚠️ **CE QUE CETTE LAME NE FAIT PAS, ET IL FAUT LE LIRE AVANT LE RESTE.**
- * La phrase ci-dessus décrit la SÉMANTIQUE, pas ce que le moteur sait rendre
- * aujourd'hui. `MAX_ZOOM = 1e15` reste une borne ABSOLUE, et elle domine le
- * plafond de ratio dès que l'encre est plus profonde que ×10^4. La composition
- * réelle — celle que `banc:clamp-zoom` assert, après m'avoir pris en flagrant
- * délit d'avoir écrit l'autre (leçon n°116) — est
+ * ⚠️ **DEPUIS T4, C'EST LA SEULE BUTÉE.** La borne absolue qui la dominait
+ * (`MAX_ZOOM = 1e15`, `src/camera.ts`) est RETIRÉE : elle bornait la
+ * PROFONDEUR tout autant que le zoom (§6.0), et la bande stable d'un étage a
+ * pris le rôle qu'elle jouait (`ZOOM_PLAFOND_ETAGE`, `src/etage.ts`) —
+ * exactement ce que la version d'avant de ce commentaire annonçait pour « le
+ * jour où la phase 2 » le ferait. La butée est donc
  *
- *     butée = min(RATIO_MAX × maxDrawZoom, MAX_ZOOM)
+ *     butée = RATIO_MAX × maxDrawZoom     (écrêtée au domaine du f64 —
+ *                                          voir `majPlafondZoom`)
  *
- * Concrètement : sur un document ordinaire (encre autour de ×1) la butée passe
- * de 10^15 à **10^11**, et c'est tout l'objet de cette lame. Sur un document
- * déjà profond, c'est `MAX_ZOOM` qui borne, exactement comme avant — le 10^23
- * n'est pas atteignable.
- *
- * Ce n'est pas une limitation qu'on ajoute, c'est celle qui existait ; ce que la
- * lame change, c'est la GRANDEUR sur laquelle la butée est écrite. Le jour où la
- * phase 2 fera de `MAX_ZOOM` la bande stable d'un étage au lieu d'un plafond de
- * profondeur (`docs/zoom-profond.md` §6.0), la sémantique de ratio jouera d'elle
- * -même, sans qu'une ligne d'ici ne bouge.
+ * et c'est ce que `banc:clamp-zoom` assert depuis T4 (leçon n°116 : cette
+ * phrase a été réécrite AVEC ses cas, pas à côté d'eux). Concrètement : sur un
+ * document ordinaire (encre autour de ×1) la butée vaut **10^11** ; sur un
+ * document déjà profond elle SUIT l'encre — le 10^23 du paragraphe ci-dessus
+ * est atteignable, et `banc:profondeur` descend à 10^40 en dessinant.
  *
  * ═══ POURQUOI 10^11, ET PAS 10^7 NI 10^15 ═══
  *
@@ -4753,16 +5109,25 @@ let maxDrawZoomDoc = 1
  * silencieusement, et refermerait la profondeur qu'on vient d'ouvrir.
  *
  * Le facteur est `2^(E·étage)`, la même composition que `facteurRacine` de la
- * caméra. Il DÉBORDERAIT au-delà de l'étage 32 (§6.2-3) ; le garde-fou
- * `log₂ zoomₐ ≤ 48` borne aujourd'hui la profondeur à Δ = 1, et le jour où il
- * tombera (T4 du plan) cette ligne devra rendre son plafond autrement — un
- * `Infinity` ici DÉSARMERAIT la butée au lieu de la resserrer.
+ * caméra. Il DÉBORDE au-delà de l'étage 32 (§6.2-3, ORACLE 3).
+ *
+ * ⚠️ **ET C'EST DÉSORMAIS ATTEIGNABLE (T4)** : le garde-fou de profondeur est
+ * retiré, la caméra descend jusqu'à ce que le domaine du f64 la refuse. Un
+ * `Infinity` rendu ici passerait dans `maxDrawZoomDoc`, donc dans
+ * `plafondZoom` — et **DÉSARMERAIT la butée du constat n°22 pour la session**,
+ * au lieu de la resserrer. Non fini ⇒ on rend `0`, c'est-à-dire « ce trait
+ * n'ouvre rien » : la butée garde alors celle que l'encre atteignable avait
+ * ouverte. C'est le repli conservateur, et il est nommé comme tel — la vraie
+ * réponse est que `maxDrawZoomDoc` passe en forme log/étage, ce qui est la
+ * même tranche que les grandeurs de racine (T5-T6 du plan).
  *
  * Coût : un `etage()` par trait CRÉÉ, et seulement pour un trait profond (la
  * racine court-circuite) — jamais par frame ni par trait monté.
  */
 function drawZoomRacine(drawZoom: number, nd: number): number {
-  return nd === 0 ? drawZoom : drawZoom * 2 ** (ETAGE_E * camera.table.etage(nd))
+  if (nd === 0) return drawZoom
+  const dz = drawZoom * 2 ** (ETAGE_E * camera.table.etage(nd))
+  return Number.isFinite(dz) ? dz : 0
 }
 /** L'annonce ne se répète pas tant qu'on reste collé au plafond : un toast par
  * frame serait un indicateur qui hurle, c'est-à-dire un indicateur qu'on
@@ -4779,9 +5144,18 @@ function formatterEchelle(z: number): string {
 }
 
 /** Recale le plafond de la caméra sur le document. Appelé à chaque trait créé
- * (O(1)) et à chaque chargement/remplacement (O(n), hors chemin chaud). */
+ * (O(1)) et à chaque chargement/remplacement (O(n), hors chemin chaud).
+ *
+ * ⚠️ LE GARDE DE DOMAINE PORTE SUR LE PRODUIT, PAS SUR LE FACTEUR.
+ * `drawZoomRacine` garde chaque facteur fini, mais `RATIO_MAX ×` ce facteur
+ * déborde dès que `maxDrawZoomDoc > MAX_VALUE / RATIO_MAX` (étage ~30, rendu
+ * légal par T4) — et un `plafondZoom = Infinity` rendrait `borneLocale`
+ * transparente : LA BUTÉE DU CONSTAT N°22 SERAIT DÉSARMÉE EN SILENCE sur les
+ * décades restantes. Non fini ⇒ on écrête au bord du domaine, qui est de toute
+ * façon le mur que le f64 impose à un zoom composé jusqu'à la racine. */
 function majPlafondZoom(): void {
-  camera.plafondZoom = RATIO_MAX * maxDrawZoomDoc
+  const p = RATIO_MAX * maxDrawZoomDoc
+  camera.plafondZoom = Number.isFinite(p) ? p : Number.MAX_VALUE
 }
 
 /** Recalcule `maxDrawZoomDoc` DEPUIS LE DOCUMENT — un chargement, un import,
@@ -15870,7 +16244,7 @@ function retessVisible(): void {
     if (!s.mesh) continue
     const drift = Math.abs(Math.log(camera.zoom / s.tessAtZoom))
     if (drift < (s.thicknessLocked ? 0.08 : 0.3)) continue
-    const geo = tessellateStroke(s.points, optionsEcran(s))
+    const geo = geoEcran(s)
     /**
      * ⚠️ T3 — UNE LOUPE PEUT DEVENIR VIDE ICI AUSSI, et son ancien mesh est
      * clippé à l'ANCIENNE fenêtre : le garder montrerait de l'encre que le
@@ -17070,7 +17444,16 @@ app.ticker.add(() => {
   if (camera.buteeZoom) {
     if (!buteeAnnoncee) {
       buteeAnnoncee = true
-      toast(`Zoom maximal atteint pour ce dessin (×${formatterEchelle(camera.buteeEffective)})`)
+      // ⚠️ DEUX MURS, DEUX GRANDEURS (T4). `buteeEffective` est le plafond du
+      // DOCUMENT ; le refus de DOMAINE (`buteeDomaine`) bute sur le f64
+      // lui-même, et lui faire dire le plafond referait le toast menteur du
+      // 19/08 (« ×10^17 » affiché à une butée 10^15). On formate la grandeur
+      // réellement rencontrée : le zoom où la caméra s'est arrêtée.
+      toast(
+        camera.buteeDomaine
+          ? `Limite de précision du moteur atteinte (×${formatterEchelle(camera.tzoom)})`
+          : `Zoom maximal atteint pour ce dessin (×${formatterEchelle(camera.buteeEffective)})`,
+      )
     }
   } else if (buteeAnnoncee && camera.tzoom < camera.buteeEffective / 2) {
     buteeAnnoncee = false
@@ -20542,6 +20925,24 @@ window.addEventListener('keyup', (e) => {
    * façon pour le banc d'exercer une chaîne, que le typecheck rend
    * inexprimable au site d'appel. */
   ndValide,
+  /**
+   * LES AUTO-TESTS DE LA REPRÉSENTATION ET DE L'ARITHMÉTIQUE, REJOUÉS **EN
+   * PAGE** (§6.10, T0 : « auto-tests `__encre.etage(saboter)` avec les 4
+   * oracles du §6.2 rejoués en page »).
+   *
+   * ⚠️ ILS N'ÉTAIENT EXPOSÉS NULLE PART, et T4 en fait dépendre une preuve : les
+   * trois réponses de 2b et sa résolution au pixel se démontrent en
+   * arithmétique pure, sans GPU — mais une démonstration jouée dans un bundle À
+   * CÔTÉ ne dit rien du build que le banc pilote (n°116 : une sortie décrit une
+   * version). Jouées ici, elles décrivent CE build.
+   *
+   * Les défauts sont réduits par rapport au module (200 × 5 bascules au lieu de
+   * 5 000 × 50) : un banc les rejoue à chaque cas, et la propriété ne dépend pas
+   * du nombre de tirages — c'est le SABOTAGE qui la falsifie, pas le volume.
+   */
+  etage: (saboter: SabotageEtage = 'aucun', tours = 200, marches = 5) =>
+    etageSelfTest(tours, marches, saboter),
+  exact: (saboter: SabotageExact = 'aucun', cas = 5000) => exactSelfTest(cas, saboter),
   noeuds: () => ({
     taille: camera.table.taille,
     entrees: camera.table.entrees(),
@@ -20588,8 +20989,13 @@ window.addEventListener('keyup', (e) => {
      */
     let sommets = 0
     let triangles = 0
+    /** 2b (T4) — combien des ré-ancrages VIVANTS sont rendus par leur arête
+     * exacte. Compté sur les entrées, pas cumulé : « combien maintenant », que
+     * les compteurs cumulés ci-dessous ne disent pas. */
+    let aretesActives = 0
     for (const s of ancresLoupe.keys()) {
       pireA = Math.max(pireA, aRendu(s))
+      if (ancreArete(s)) aretesActives++
       const g = s.mesh?.geometry
       if (g === undefined) continue
       sommets += g.positions.length / 2
@@ -20597,6 +21003,35 @@ window.addEventListener('keyup', (e) => {
     }
     return {
       actifs: ancresLoupe.size,
+      /**
+       * ═══ 2b — L'ÉTAT DES ARÊTES EXACTES (T4) ═══
+       *
+       * Les trois réponses SÉPARÉES, et `marge` avec elles. Un compte agrégé
+       * dirait « 12 évaluations » sur un écran blanc sans qu'on sache si c'est
+       * « tout est vide » (juste, la fenêtre est hors de l'encre) ou « rien n'a
+       * été évalué » (le mécanisme est mort) — les deux zéros de la n°43.
+       *
+       * `marge` est la DERNIÈRE distance signée ancre→bord, en px ÉCRAN :
+       * négative dedans, positive dehors. C'est par elle que le banc demande
+       * « où est le bord ? » au lieu de le déduire d'un pixel, et c'est elle
+       * que le sabotage `?exact=0` fige.
+       */
+      aretes: aretesActives,
+      areteEvals,
+      areteVides,
+      aretePleines,
+      areteBords,
+      areteMarge,
+      areteNx,
+      areteNy,
+      /** `?exact=0` l'éteint — un banc qui juge un bord doit pouvoir dire dans
+       * quel régime il l'a jugé. */
+      areteArmee: areteExacte,
+      /** Le seuil de bascule loupe → 2b, en bits de `log₂ zoomₐ` (§6.2). */
+      seuilExact: SEUIL_EXACT,
+      /** Les descentes que le DOMAINE du f64 a refusées — le seul mur de
+       * profondeur qui reste, et il se dit (cf. `Camera.descentesRefusees`). */
+      descentesRefusees: camera.descentesRefusees,
       sommets,
       triangles,
       retess: loupeRetess,

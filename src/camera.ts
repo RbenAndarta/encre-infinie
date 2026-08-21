@@ -7,6 +7,7 @@ import {
   RACINE,
   SEUIL_EXACT,
   TableNoeuds,
+  ZOOM_PLAFOND_ETAGE,
   type Vue,
   vue as vueDepuis,
 } from './etage'
@@ -56,14 +57,23 @@ export interface ViewQuad {
 const SMOOTH_TAU_MS = 90
 const MIN_ZOOM = 1e-9
 /**
- * BORNE ABSOLUE du zoom — la limite de l'arithmétique, pas celle du rendu.
+ * ⚠️ `MAX_ZOOM = 1e15` A ÉTÉ RETIRÉE (T4, `docs/zoom-profond.md` §6.0 : « aucune
+ * constante de profondeur maximale, nulle part »). Ce commentaire reste à sa
+ * place parce qu'une constante qui disparaît sans dire pourquoi se réécrit.
  *
- * Elle reste ce qu'elle était : au-delà de 1e15 la chaîne f64 elle-même perd
- * son sens (l'erreur d'origine flottante ramenée à l'écran, `1e12 × 2⁻⁵³`,
- * cesse d'être négligeable). Ce n'est PAS la butée que l'utilisateur rencontre
- * — celle-là est `plafondZoom`, et elle se calcule sur le DOCUMENT.
+ * Ce qu'elle protégeait : « au-delà de 1e15 la chaîne f64 elle-même perd son
+ * sens » — l'erreur d'origine flottante ramenée à l'écran, `1e12 × 2⁻⁵³`. Cette
+ * phrase parle des coordonnées de RACINE. Depuis la phase 2, la caméra ne vit
+ * plus à la racine : elle vit dans un nœud où sa pose est petite et où son zoom
+ * LOCAL est borné par la bande stable `[2⁻⁴, 2³²)`. La protection est donc
+ * passée à la bascule elle-même, et le seul mur restant est celui du DOMAINE du
+ * double (`Camera.basculer`, `ZOOM_PLAFOND_ETAGE`), pas un chiffre choisi.
+ *
+ * Ce que ça change, et c'est le seul changement OBSERVABLE hors profondeur :
+ * sur un document dont l'encre a été tracée profond, la butée était
+ * `min(RATIO_MAX × maxDrawZoom, 1e15)` et devient `RATIO_MAX × maxDrawZoom`.
+ * Un document tracé à ×1 bute toujours à 10^11 : rien ne bouge (`banc:etage`).
  */
-const MAX_ZOOM = 1e15
 const REBASE_THRESHOLD = 1e12
 
 /**
@@ -169,6 +179,17 @@ export class Camera {
    */
   bascules = 0
 
+  /**
+   * COMBIEN DE DESCENTES LE DOMAINE DU f64 A REFUSÉES (T4) — le seul mur de
+   * profondeur qui reste, et il se DIT.
+   *
+   * Il ne vaut zéro que parce qu'on n'a pas atteint l'étage 32 ; ce n'est pas
+   * un drapeau d'erreur, c'est la frontière nommée de la tranche. Le banc le
+   * lit pour prouver que la butée qu'il rencontre est bien celle-là et pas une
+   * constante oubliée quelque part.
+   */
+  descentesRefusees = 0
+
   /* ── LES ACCESSEURS — la caméra vue depuis la RACINE ──
    *
    * `composer` remonte les origines des nœuds traversés. Quand `node === 0` la
@@ -252,6 +273,46 @@ export class Camera {
     return this._memoProf
   }
 
+  /**
+   * UNE BORNE DE ZOOM **TOTAL**, RAMENÉE DANS LES UNITÉS DU NŒUD COURANT (T4).
+   *
+   * ⚠️ C'est la forme que le §6.0 impose et la raison pour laquelle `MAX_ZOOM`
+   * a disparu : la comparaison d'avant montait le zoom LOCAL jusqu'à la racine
+   * (`nz × 2^(E·d)`), et ce produit déborde à l'étage 32 — le zoom devenait
+   * alors `Infinity`, la butée le trouvait dépassé, et `plafond / Infinity`
+   * rendait un zoom NUL. Une descente cassait la caméra au lieu de la borner.
+   * On descend donc la BORNE au lieu de monter le zoom, par une SOUSTRACTION
+   * D'EXPOSANTS, qui ne peut pas déborder.
+   *
+   * ⚠️ À LA RACINE, C'EST L'IDENTITÉ — la valeur est rendue TELLE QUELLE, sans
+   * une opération flottante. C'est ce qui garde le neutre bit-identique : sur
+   * tout document qui n'a jamais plongé, `zoomAt` compare exactement les mêmes
+   * nombres qu'avant la tranche.
+   *
+   * Les deux écrêtages ne sont pas des bornes de profondeur mais les bords du
+   * DOMAINE : rendre `0` ferait diviser par zéro plus bas, rendre `Infinity`
+   * annulerait la butée. Une borne locale qui s'effondre veut dire « cet étage
+   * est trop profond pour le document » — la bande stable fera remonter.
+   */
+  private borneLocale(total: number): number {
+    if (this.node === 0 || !Number.isFinite(total)) return total
+    /**
+     * ⚠️ LA DIVISION D'ABORD, ET C'EST `banc:etage` QUI L'A EXIGÉE. La première
+     * écriture passait toujours par `2^(log₂ borne − E·d)` — mathématiquement
+     * juste, et FAUX AU DERNIER BIT : `log₂` puis `2**` ne rendent pas
+     * `borne / 2^(E·d)`, et le banc a vu la butée s'écarter d'un ulp (deux
+     * bascules au lieu de quatre sur un balayage). Une division par une
+     * puissance de deux est EXACTE ; c'est aussi, mot pour mot, l'expression
+     * d'avant la tranche (`plafond / f0`). Le chemin par les exposants n'est
+     * donc que le repli des cas où le quotient sort du domaine.
+     */
+    const f = this.facteurRacine
+    const q = total / f
+    if (q > 0 && Number.isFinite(q)) return q
+    const l = Math.log2(total) - ETAGE_E * this.profondeurNoeud
+    return l > 1023 ? Number.MAX_VALUE : l < -1021 ? 2 ** -1021 : 2 ** l
+  }
+
   get x(): number {
     if (this.node === 0) return this._x
     this.composer(this._x, this._y)
@@ -309,6 +370,44 @@ export class Camera {
     this._ty = ty
     this._tz = this._tz * f
     this.node = 0
+  }
+
+  /**
+   * ═══ LA POSE LOCALE, TELLE QUELLE — pour qui doit la REPOSER À L'IDENTIQUE ═══
+   *
+   * ⚠️ **ELLE EXISTE POUR UNE SEULE RAISON, ET T4 L'A RENDUE OBLIGATOIRE**
+   * (dette B14). Les six setters écrivent une pose ABSOLUE, donc ils rejoignent
+   * la racine d'abord — c'est juste pour un repère ou un rejeu, qui portent des
+   * coordonnées de racine. Ce n'est PAS juste pour un appelant qui vient de LIRE
+   * la pose courante et veut la remettre : ce qu'il relit par les accesseurs est
+   * la pose composée, et la ré-écrire fait redescendre la caméra depuis la
+   * racine — c'est-à-dire convertir VERS LE BAS, l'opération dont le §6.2-3 a
+   * mesuré qu'elle ne survit pas (ORACLE 3).
+   *
+   * Le coût est proportionnel à la profondeur, et c'est ce qui rend la dette
+   * urgente maintenant : mesuré à ~3 px d'écart à 5·10¹⁰ (rapport T2b-2/T4), il
+   * vaut l'ulp de la position de racine multipliée par le zoom TOTAL — soit
+   * 10^30 px à 10^40. À cette profondeur, un export déplaçait la vue en un
+   * endroit qui n'a plus rien à voir avec ce qu'on regardait. **C'est le banc de
+   * cette tranche qui l'a trouvé, en mesurant : son instrument passe par
+   * l'export, et l'instrument déplaçait ce qu'il mesurait.**
+   *
+   * ⚠️ ELLE NE TOUCHE PAS `dirty` : c'est à l'appelant de restaurer le sien,
+   * comme il le fait déjà pour l'angle, le viewport et l'inertie. Sans cette
+   * réserve, la restauration ne serait plus bit-identique à la racine.
+   */
+  poseLocale(): { nd: number; x: number; y: number; z: number; tx: number; ty: number; tz: number } {
+    return { nd: this.node, x: this._x, y: this._y, z: this._z, tx: this._tx, ty: this._ty, tz: this._tz }
+  }
+
+  restaurerPose(p: { nd: number; x: number; y: number; z: number; tx: number; ty: number; tz: number }): void {
+    this.node = p.nd
+    this._x = p.x
+    this._y = p.y
+    this._z = p.z
+    this._tx = p.tx
+    this._ty = p.ty
+    this._tz = p.tz
   }
 
   set x(v: number) {
@@ -387,6 +486,26 @@ export class Camera {
   vueY = 0
   vueZoom = 1
   /**
+   * `log₂ zoomₐ > SEUIL_EXACT` POUR LA VUE QUI VIENT D'ÊTRE POSÉE (T4) — la
+   * question qui aiguille entre la loupe de la phase 1 et 2b (§6.2, le tableau
+   * des trois régimes).
+   *
+   * ⚠️ **ELLE NE PASSE PAS PAR UN LOGARITHME**, et c'est un point de coût, pas
+   * de style : `poserVue` tourne par trait visible et par frame. La comparaison
+   * `log₂ z + E·Δ > S` se réécrit `z > 2^(S − E·Δ)`, une exponentielle d'entier
+   * — et sur le chemin NEUTRE (`Δ = 0`) elle ne s'exécute même pas : le zoom
+   * local est borné par la bande stable (`< 2³²`) et le seuil vaut 2⁴⁸, donc la
+   * réponse est `false` par construction, écrite en clair.
+   *
+   * ⚠️ Elle est aussi remise à `false` sur le REFUS : un appelant qui lirait la
+   * valeur d'un nœud précédent après un `false` prendrait le mauvais chemin de
+   * rendu sur un trait qu'on ne sait même pas placer (n°51).
+   */
+  vueExigeExact = false
+  /** Δ — le nombre d'étages entre la caméra et le nœud demandé. `0` sur le
+   * chemin neutre. Lu par 2b, qui compose ses expansions à cette échelle. */
+  vueDelta = 0
+  /**
    * Pose `vueX/vueY/vueZoom` dans les unités de `nd`. Rend **false** si le nœud
    * est inconnu ou hors chaîne — et l'appelant DOIT alors s'abstenir plutôt que
    * de dessiner à la racine par défaut : afficher de l'encre au mauvais endroit
@@ -397,10 +516,16 @@ export class Camera {
       this.vueX = this._x
       this.vueY = this._y
       this.vueZoom = this._z
+      this.vueDelta = 0
+      this.vueExigeExact = false
       return true
     }
     const ch = this.table.chaine(this.node, nd)
-    if (ch === null) return false
+    if (ch === null) {
+      this.vueDelta = 0
+      this.vueExigeExact = false
+      return false
+    }
     let x = this._x
     let y = this._y
     for (const n of ch) {
@@ -409,7 +534,12 @@ export class Camera {
     }
     this.vueX = x
     this.vueY = y
+    // ⚠️ `vueZoom` peut valoir `Infinity` (il croît comme `2^(E·Δ)`) et c'est
+    // `vueExigeExact` qui dit de ne pas le lire, jamais la valeur elle-même —
+    // le contrat de `Vue.exigeExact`, tenu ici sans allouer.
     this.vueZoom = this._z * 2 ** (ETAGE_E * ch.length)
+    this.vueDelta = ch.length
+    this.vueExigeExact = this._z > 2 ** (SEUIL_EXACT - ETAGE_E * ch.length)
     return true
   }
 
@@ -581,12 +711,50 @@ export class Camera {
    * qu'aucun test de zoom ne rattraperait.
    */
   private basculer(): void {
-    // ⚠️ LE GARDE-FOU DE LA TRANCHE : `log₂ zoomₐ ≤ 48`. En T1 tous les traits
-    // sont à la racine, donc `zoomₐ` est le zoom TOTAL — et refuser de
-    // descendre au-delà borne mécaniquement Δ à 1 (Δ = 2 imposerait
-    // `log₂ zoomₐ ≥ 60`), ce qui est exactement ce qui rend T4 (les arêtes
-    // exactes) pas encore nécessaire.
-    if (doitDescendre(this._z) && this.profondeur().log2 <= SEUIL_EXACT) {
+    /**
+     * ⚠️ **LE GARDE-FOU DE PROFONDEUR EST RETIRÉ (T4).** Il disait
+     * `log₂ zoomₐ ≤ SEUIL_EXACT`, et il n'avait qu'une raison d'être : au-delà
+     * du seuil, l'adresse d'un trait ancien calculée en f64 ne veut plus rien
+     * dire. C'est exactement ce que 2b répond maintenant (`evaluerArete`,
+     * `src/etage.ts`), donc le garde-fou n'a plus de sujet. **Aucune constante
+     * ne borne plus la descente** (§6.0).
+     *
+     * ⚠️ CE QUI RESTE N'EST PAS UNE BORNE DE PROFONDEUR, C'EST LE DOMAINE DU
+     * f64 LUI-MÊME, et il se REFUSE au lieu de se subir. Les grandeurs
+     * COMPOSÉES JUSQU'À LA RACINE — `facteurRacine`, donc `get zoom`, donc la
+     * butée du document et la dérive de LOD — valent `2^(E·d)` et cessent
+     * d'être finies à l'étage 32 (§6.2-3, ORACLE 3 : c'est le 10^308 du double).
+     * Descendre encore ne rendrait pas l'app plus profonde : elle rendrait
+     * `Infinity` en silence, et `Infinity / Infinity = NaN` ferait re-tesseller
+     * chaque frame (`retessVisible` compare une dérive). On refuse donc la
+     * marche, et le refus SE COMPTE (`descentesRefusees`) — un mur muet est
+     * indiscernable d'un zoom cassé (n°64).
+     *
+     * Le test s'écrit sur le domaine, jamais sur un nombre d'étages : `2^k`
+     * fini ou non, c'est le f64 qui répond. Le jour où les grandeurs de racine
+     * passeront elles aussi en forme log/étage (T5-T6 du plan, avec la
+     * téléportation qui seule permet d'ALLER au-delà de 10^308), cette ligne
+     * tombe sans qu'aucune autre ne bouge.
+     */
+    if (doitDescendre(this._z) && !Number.isFinite(2 ** (ETAGE_E * (this.profondeurNoeud + 1)))) {
+      this.descentesRefusees++
+      // ⚠️ ET LE ZOOM LOCAL S'ARRÊTE AVEC ELLE. Refuser la marche sans borner
+      // le zoom laisserait `_z` grandir pour toujours dans un étage qui ne
+      // passe plus la main : `_tz` finirait à `Infinity` et les positions à
+      // `NaN` — un mur qui casse au lieu de buter. La bande stable de l'étage
+      // devient donc la butée, ce qui est EXACTEMENT le rôle que le §6.0 donne
+      // à `MAX_ZOOM` une fois qu'il cesse d'être une borne de profondeur.
+      if (this._z > ZOOM_PLAFOND_ETAGE) this._z = ZOOM_PLAFOND_ETAGE
+      if (this._tz > ZOOM_PLAFOND_ETAGE) this._tz = ZOOM_PLAFOND_ETAGE
+      this.buteeZoom = true
+      // ⚠️ LA CAUSE AVEC LE DRAPEAU : ce mur-ci est celui du DOMAINE, pas le
+      // plafond du document — l'annonce qui formaterait `buteeEffective` ici
+      // referait mot pour mot le défaut du 19/08 (un ×10^17 affiché à une
+      // butée 10^15) que le getter interdit deux lignes au-dessus de sa doc.
+      this.buteeDomaine = true
+      return
+    }
+    if (doitDescendre(this._z)) {
       const p = descendre(this.table, { nd: this.node, x: this._x, y: this._y, zoom: this._z })
       // La CIBLE traverse la MÊME transformation, avec la MÊME ancre : c'est
       // l'origine du nœud créé qui la porte, pas un second arrondi.
@@ -776,14 +944,19 @@ export class Camera {
    */
   plafondZoom = Infinity
 
-  /** La butée EFFECTIVE — celle que le zoom rencontre vraiment : le plafond de
-   * RATIO du document, borné par `MAX_ZOOM` (la borne absolue du socle 1, qui
-   * DOMINE dès que l'encre dépasse ×10^4). C'est ELLE que l'annonce doit
-   * afficher et que le latch doit comparer : formater `plafondZoom` seul a fait
-   * dire « ×10^17 » à un toast pendant que le zoom butait à 10^15 (garde des
-   * lames, 2026-08-19). */
+  /**
+   * La butée EFFECTIVE — celle que le zoom rencontre vraiment. C'est ELLE que
+   * l'annonce doit afficher et que le latch doit comparer : formater une autre
+   * grandeur a fait dire « ×10^17 » à un toast pendant que le zoom butait à
+   * 10^15 (garde des lames, 2026-08-19).
+   *
+   * ⚠️ **DEPUIS T4 IL N'Y A PLUS DE COMPOSITION** : la borne arithmétique
+   * absolue a cessé d'exister (cf. `MAX_ZOOM`), donc la butée effective EST le
+   * plafond du document. Le cas qui les distinguait — un document déjà profond,
+   * où `MAX_ZOOM` dominait — est précisément celui que cette tranche ouvre.
+   */
   get buteeEffective(): number {
-    return Math.min(this.plafondZoom, MAX_ZOOM)
+    return this.plafondZoom
   }
   /**
    * LA BUTÉE EST-ELLE ATTEINTE ? Vrai tant que la cible de zoom est écrêtée par
@@ -795,6 +968,16 @@ export class Camera {
    * redescend. L'anti-répétition de l'annonce appartient à l'appelant.
    */
   buteeZoom = false
+  /**
+   * LA CAUSE DE LA BUTÉE, quand c'est le DOMAINE du f64 qui refuse la marche
+   * (`basculer`) et non le plafond du document : les deux murs lèvent le même
+   * `buteeZoom`, mais ils ne se formatent pas pareil — `buteeEffective` est la
+   * grandeur du PREMIER seulement (cf. sa doc : formater autre chose a déjà
+   * fait mentir un toast, 2026-08-19). Même cycle de vie que `buteeZoom` :
+   * recalculé par `zoomAt` (à faux — si le mur répond encore, `basculer` le
+   * relève à la frame suivante), jamais un événement.
+   */
+  buteeDomaine = false
 
   /** Zoom ×f vers un point écran, appliqué à la cible (glisse via le lissage). */
   zoomAt(px: number, py: number, f: number): void {
@@ -808,10 +991,9 @@ export class Camera {
     const wx = this._tx + ax / this._tz
     const wy = this._ty + ay / this._tz
     let nz = this._tz * f
-    // Deux plafonds, et l'ordre compte : le plafond du DOCUMENT d'abord (c'est
-    // celui qui a un sens pour l'utilisateur et qui s'annonce), la borne
-    // ARITHMÉTIQUE ensuite (elle n'est jamais atteinte quand l'autre mord).
-    const plafond = Math.min(this.plafondZoom, MAX_ZOOM)
+    // UN seul plafond depuis T4 : celui du DOCUMENT. Voir `MAX_ZOOM`, qui a
+    // cessé d'être une borne de profondeur.
+    const plafond = this.plafondZoom
     /**
      * ⚠️ LA BUTÉE SE COMPARE SUR LE ZOOM **TOTAL**, PAS SUR LE LOCAL (phase 2).
      *
@@ -823,14 +1005,19 @@ export class Camera {
      * service par le premier plongeon**, silencieusement, alors qu'elle est
      * précisément ce qui protège du régime où l'image se casse (constat n°22).
      *
-     * `f0 === 1` à la racine, donc `nz * 1` et `plafond / 1` sont EXACTS : le
-     * neutre reste bit-identique.
+     * ⚠️ **ET LE PRODUIT NE PEUT PLUS S'ÉCRIRE (T4).** `nz × 2^(E·d)` déborde
+     * bien avant que la profondeur ne gêne — c'est l'interdit du §6.0, ici en
+     * clair. On ramène donc la BORNE dans les unités du nœud (`borneLocale`,
+     * une soustraction d'exposants) au lieu de monter le zoom jusqu'à la
+     * racine. À la racine, `borneLocale` rend son argument TEL QUEL : les trois
+     * lignes ci-dessous sont alors, au bit, celles d'avant la tranche.
      */
-    const f0 = this.facteurRacine
-    const total = nz * f0
-    this.buteeZoom = total > plafond
-    if (total < MIN_ZOOM) nz = MIN_ZOOM / f0
-    else if (total > plafond) nz = plafond / f0
+    const plafondLocal = this.borneLocale(plafond)
+    const miniLocal = this.borneLocale(MIN_ZOOM)
+    this.buteeZoom = nz > plafondLocal
+    this.buteeDomaine = false
+    if (nz < miniLocal) nz = miniLocal
+    else if (nz > plafondLocal) nz = plafondLocal
     this._tz = nz
     this._tx = wx - ax / nz
     this._ty = wy - ay / nz
@@ -948,7 +1135,8 @@ export class Camera {
     // Le plafond du DOCUMENT s'applique ici aussi : cadrer une sélection d'un
     // millième de pixel de large demanderait un zoom que le rendu ne sait pas
     // tenir, et « Ajuster » y arriverait par la porte de derrière.
-    const plafondFit = Math.min(this.plafondZoom, MAX_ZOOM)
+    // (T4 : plus de borne arithmétique à composer — cf. `MAX_ZOOM`.)
+    const plafondFit = this.plafondZoom
     // `racine()` a été appelée en tête : `facteurRacine` vaut 1 ici par
     // construction, et l'expression est celle d'avant la tranche, au bit.
     this._tz = z < MIN_ZOOM ? MIN_ZOOM : z > plafondFit ? plafondFit : z

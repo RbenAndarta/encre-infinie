@@ -470,9 +470,17 @@ export class Exporteur {
     // LES SIX CHAMPS DE LA CAMÉRA (plan §6.4) + l'angle, le viewport et
     // l'inertie. Ne restaurer que la pose rendue laisserait le lissage repartir
     // vers l'ancienne cible : la vue « glisserait » toute seule après l'export.
+    // ⚠️ LA POSE **LOCALE**, ET PAS LES SIX ACCESSEURS COMPOSÉS (dette B14,
+    // soldée ici). Relire `cam.x/zoom` rend la pose vue depuis la RACINE ; la
+    // ré-écrire par les setters y ramène la caméra, puis la bascule la fait
+    // redescendre — c'est-à-dire convertir vers le BAS, ce que le §6.2-3 a
+    // mesuré impossible. Le prix vaut l'ulp de la position de racine × le zoom
+    // total : trois pixels à 5·10¹⁰, 10^30 px à 10^40. Depuis que la descente
+    // n'a plus de borne (T4), un export en profondeur emportait la vue.
+    // À la racine, `poseLocale`/`restaurerPose` rendent et reposent EXACTEMENT
+    // les six mêmes nombres que les accesseurs : le neutre est intact au bit.
     const pose = {
-      x: cam.x, y: cam.y, zoom: cam.zoom,
-      tx: cam.tx, ty: cam.ty, tzoom: cam.tzoom,
+      locale: cam.poseLocale(),
       angle: cam.angle, viewW: cam.viewW, viewH: cam.viewH,
       gvx: cam.gvx, gvy: cam.gvy, dirty: cam.dirty,
     }
@@ -595,12 +603,7 @@ export class Exporteur {
       }
       r.resize(vue.w, vue.h, vue.res)
       densite.autoDensity = autoDensity
-      cam.x = pose.x
-      cam.y = pose.y
-      cam.zoom = pose.zoom
-      cam.tx = pose.tx
-      cam.ty = pose.ty
-      cam.tzoom = pose.tzoom
+      cam.restaurerPose(pose.locale)
       cam.gvx = pose.gvx
       cam.gvy = pose.gvy
       cam.dirty = pose.dirty

@@ -12,8 +12,10 @@
  * Elle borne le **RATIO** `camera.zoom / stroke.drawZoom`, pas le zoom absolu.
  * C'est la grandeur qui casse le rendu (`docs/zoom-profond.md` §1.3).
  *
- * ⚠️ La butée RÉELLE est `min(RATIO_MAX × maxDrawZoom, MAX_ZOOM)` : la borne
- * absolue de 1e15 n'a pas disparu et elle DOMINE dès que l'encre est plus
+ * ⚠️ DEPUIS T4 la butée RÉELLE est `RATIO_MAX × maxDrawZoom`, sans plus : la
+ * borne absolue de 1e15 a été RETIRÉE (§6.0 — elle bornait la profondeur). Ce
+ * qui suit décrit l'état d'avant, gardé parce qu'il explique les chiffres des
+ * versions antérieures de ce banc : elle DOMINAIT dès que l'encre était plus
  * profonde que ×10^4. Ce banc l'assert explicitement plutôt que de raconter un
  * « 10^23 » que le moteur ne sait pas rendre (leçon n°116 : une phrase décrit ce
  * qu'on a expédié, pas ce qu'on visait).
@@ -42,8 +44,11 @@ const SEMIS = '?seed=1'
 /** `RATIO_MAX` de `main.ts`. Gravé ici pour que le banc échoue si quelqu'un le
  * change sans le dire — et le cas qui le lit NOMME les deux valeurs. */
 const RATIO_MAX = 1e11
-/** `MAX_ZOOM` de `camera.ts` — la borne ARITHMÉTIQUE, qui n'a pas bougé. */
-const MAX_ZOOM = 1e15
+/** ⚠️ `MAX_ZOOM` a été RETIRÉE de `camera.ts` par T4 (§6.0 : aucune constante de
+ * profondeur). La valeur reste ici pour ce qu'elle EXPLIQUE — les chiffres des
+ * versions antérieures de ce banc, et le seuil au-dessus duquel les cas de
+ * profondeur ont changé d'attendu. Aucun cas ne l'assert plus. */
+const MAX_ZOOM_RETIREE = 1e15
 const W = 1280
 const H = 800
 const CX = W / 2
@@ -56,6 +61,11 @@ const etat = (page) =>
     const E = window.__encre
     return {
       tzoom: E.camera.tzoom,
+      // L'ÉTAGE et le zoom LOCAL (T4) : depuis que la borne arithmétique est
+      // retirée, ce qui borne le zoom n'est plus un plafond mais la bande
+      // stable d'un étage — on ne peut donc plus le juger sur le seul total.
+      zoomLocal: E.etageCam().zoomLocal,
+      etage: E.etageCam().etage,
       plafond: E.camera.plafondZoom,
       butee: E.camera.buteeZoom,
       drawZooms: E.strokes.filter((s) => !s.deleted).map((s) => s.drawZoom),
@@ -166,22 +176,32 @@ await jouer('BANC DE LA BUTÉE DE ZOOM — elle porte sur le RATIO, et elle s’
     )
     const tresProfond = await monter(page, 14)
     // ⚠️ CE CAS A ÉTÉ RÉÉCRIT PAR SA PROPRE MESURE. Il promettait 10^17 — le
-    // plafond de RATIO. Mesuré : 10^15, parce que `MAX_ZOOM` domine. La butée
+    // plafond de RATIO. Mesuré 10^15 tant que `MAX_ZOOM` dominait. La butée
     // effective est la composition des deux, et c'est elle qu'on assert :
     // écrire l'autre chiffre aurait fait dire au banc ce que le moteur ne fait
     // pas (leçon n°116, prise sur le fait).
-    const attendu = Math.min(RATIO_MAX * 1e6, MAX_ZOOM)
+    /**
+     * ⚠️ **CE CAS A CHANGÉ D'ATTENDU AVEC T4, ET C'EST LA SÉMANTIQUE ANNONCÉE.**
+     * Il lisait `min(ratio, MAX_ZOOM)` et mesurait 10^15 : la borne arithmétique
+     * dominait dès que l'encre dépassait ×10⁴, et le commentaire de tête de
+     * cette lame l'écrivait déjà — « le jour où la phase 2 fera de `MAX_ZOOM` la
+     * bande stable d'un étage au lieu d'un plafond de profondeur
+     * (`docs/zoom-profond.md` §6.0), la sémantique de ratio jouera d'elle-même,
+     * sans qu'une ligne d'ici ne bouge ». Ce jour est T4 : la butée EST le
+     * plafond de ratio, et la lame tient enfin ce qu'elle promettait.
+     */
+    const attendu = RATIO_MAX * 1e6
     j.cas(
-      'la butée EFFECTIVE est min(plafond de ratio, borne arithmétique)',
-      `tzoom = min(${(RATIO_MAX * 1e6).toExponential(0)}, ${MAX_ZOOM.toExponential(0)}) = ${attendu.toExponential(0)}`,
+      'la butée EFFECTIVE EST le plafond de RATIO — la borne arithmétique a été retirée (T4)',
+      `tzoom = ${RATIO_MAX.toExponential(0)} × 10^6 = ${attendu.toExponential(0)}`,
       `tzoom ${tresProfond.tzoom.toExponential(3)} · plafond de ratio ${tresProfond.plafond.toExponential(2)}`,
       tresProfond.tzoom === attendu,
     )
     j.cas(
-      'et sur ce document-là, c’est la borne ARITHMÉTIQUE qui mord, pas le ratio',
-      'plafond de ratio 10^17 > MAX_ZOOM 10^15 — la lame ne l’ouvre donc pas plus',
-      `ratio ${tresProfond.plafond.toExponential(2)} vs MAX_ZOOM ${MAX_ZOOM.toExponential(2)}`,
-      tresProfond.plafond > MAX_ZOOM,
+      'et c’est BIEN le ratio qui mord — la seule butée qui reste',
+      'la cible s’arrête EXACTEMENT au plafond du document, pas avant',
+      `tzoom ${tresProfond.tzoom.toExponential(3)} · plafond ${tresProfond.plafond.toExponential(2)}`,
+      tresProfond.tzoom === tresProfond.plafond,
     )
 
     /* ══ 5. LE PLAFOND NE SURVIT PAS AU DOCUMENT ══ */
@@ -208,18 +228,24 @@ await jouer('BANC DE LA BUTÉE DE ZOOM — elle porte sur le RATIO, et elle s’
     const sansButee = await monter(page, 16)
     j.cas(
       'contre-preuve n°1 · sans la butée, le zoom s’arrête quand même à RATIO_MAX',
-      `tzoom ≤ ${RATIO_MAX.toExponential(0)} avec le plafond retiré`,
+      `tzoom ≤ ${RATIO_MAX.toExponential(0)} avec le plafond retiré (référence : ${MAX_ZOOM_RETIREE.toExponential(0)})`,
       `tzoom ${sansButee.tzoom.toExponential(3)} · butée ${sansButee.butee}`,
       sansButee.tzoom <= RATIO_MAX,
       { contrePreuve: true },
     )
-    // Et la borne ARITHMÉTIQUE, elle, tient toujours : le clamp de document ne
-    // l'a pas remplacée. Polarité positive du même cas.
+    /**
+     * ⚠️ **ET CE QUI PREND LE RELAIS N'EST PLUS UN PLAFOND, C'EST LA BANDE
+     * STABLE D'UN ÉTAGE** (§6.0). Sans plafond de document, le zoom TOTAL n'est
+     * plus borné du tout — mais le zoom LOCAL, lui, reste dans `[2⁻⁴, 2³²)`,
+     * parce que la bascule passe la main à l'étage suivant au lieu de buter.
+     * C'est la polarité positive du cas ci-dessus, et c'est la seule affirmation
+     * qui reste vraie après T4.
+     */
     j.cas(
-      'la borne arithmétique MAX_ZOOM reste, sous le plafond de document',
-      'tzoom ≤ 1e15 même sans plafond de document',
-      `tzoom ${sansButee.tzoom.toExponential(3)}`,
-      sansButee.tzoom <= 1e15,
+      'sans plafond de document, c’est la BANDE STABLE de l’étage qui borne — plus une constante',
+      'zoom local dans [2⁻⁴, 2³²) alors que le zoom total a dépassé 10^15',
+      `tzoom ${sansButee.tzoom.toExponential(3)} · zoomLocal ${sansButee.zoomLocal.toExponential(3)} · etage ${sansButee.etage}`,
+      sansButee.tzoom > 1e15 && sansButee.zoomLocal < 2 ** 32 && sansButee.zoomLocal >= 2 ** -4,
     )
 
     // n°2 : l'annonce sait-elle se taire ? Sur un document neuf, sans avoir

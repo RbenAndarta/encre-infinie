@@ -143,10 +143,19 @@ export function segment(x0, y0, x1, y1, n = 24, pression = 0.5) {
  * `contrePreuve: true` marque un cas qui DOIT tomber. Il est compté à part, et
  * son échec est un SUCCÈS du banc — c'est lui qui prouve que l'instrument sait
  * encore dire non.
+ *
+ * `dette: 'Bxx'` marque un ROUGE CONNU : le cas asserte la RÉPARATION d'une
+ * dette du registre (`docs/dettes-zoom-phase2.md`), que personne n'a livrée.
+ * Compté à part, HORS `ko` — un banc n'est pas rouge d'un défaut déjà nommé,
+ * sans quoi il naît rouge-normalisé et ne peut jamais servir de garde
+ * (leçon n°104 : une règle non comptée par le harnais est une intention).
+ * Mais il CRIE le jour où le cas PASSE : une dette soldée encore marquée
+ * serait un vert qui ment (n°109) — sortie non-zéro tant que l'option n'est
+ * pas retirée (« reclasser »).
  */
 export function journal(titre) {
   const lignes = []
-  let ok = 0, ko = 0, cp = 0, cpRatee = 0
+  let ok = 0, ko = 0, cp = 0, cpRatee = 0, rougeConnu = 0, detteSoldee = 0
 
   const fmt = (v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))
 
@@ -156,7 +165,7 @@ export function journal(titre) {
      * @param {*} attendu      description courte de ce qui est attendu
      * @param {*} mesure       ce qui a été mesuré
      * @param {boolean} verdict `true` si le cas passe
-     * @param {object} [o]     `{ contrePreuve: true }`
+     * @param {object} [o]     `{ contrePreuve: true }` ou `{ dette: 'Bxx' }`
      */
     cas(nom, attendu, mesure, verdict, o = {}) {
       if (o.contrePreuve) {
@@ -166,6 +175,18 @@ export function journal(titre) {
         if (!bon) cpRatee++
         lignes.push(`  ⊘ ${nom} | doit tomber : ${fmt(attendu)} | ${fmt(mesure)} | ${bon ? 'TOMBE (bon)' : 'PASSE — BANC COMPLAISANT'}`)
         return bon
+      }
+      if (o.dette) {
+        // Le 4e état : ni OK ni KO — l'assertion dit la propriété DÉSIRÉE, le
+        // registre dit pourquoi elle ne tient pas encore.
+        if (verdict) {
+          detteSoldee++
+          lignes.push(`  ‼ ${nom} | ${fmt(attendu)} | ${fmt(mesure)} | DETTE SOLDÉE (${o.dette}) — reclasser ce cas`)
+        } else {
+          rougeConnu++
+          lignes.push(`  ⌛ ${nom} | ${fmt(attendu)} | ${fmt(mesure)} | ROUGE CONNU (${o.dette})`)
+        }
+        return verdict
       }
       verdict ? ok++ : ko++
       lignes.push(`  ${verdict ? '·' : '✗'} ${nom} | ${fmt(attendu)} | ${fmt(mesure)} | ${verdict ? 'OK' : 'KO'}`)
@@ -177,17 +198,21 @@ export function journal(titre) {
     /** Rend le rapport complet et le code de sortie. */
     bilan() {
       const sansCP = cp === 0
-      const vert = ko === 0 && cpRatee === 0 && !sansCP
+      const vert = ko === 0 && cpRatee === 0 && !sansCP && detteSoldee === 0
       const tete = `\n══ ${titre} ══`
       const pied = [
-        `  ── ${ok} OK · ${ko} KO · ${cp} contre-preuve(s), ${cpRatee} ratée(s)`,
+        `  ── ${ok} OK · ${ko} KO · ${cp} contre-preuve(s), ${cpRatee} ratée(s)` +
+          (rougeConnu + detteSoldee > 0 ? ` · ${rougeConnu} rouge(s) CONNU(S)` : ''),
+        ...(detteSoldee > 0
+          ? [`  ‼ ${detteSoldee} DETTE(S) SOLDÉE(S) — reclasser ces cas (retirer leur option \`dette\`)`]
+          : []),
         sansCP
           ? `  ⚠ AUCUNE CONTRE-PREUVE — ce banc ne prouve rien (leçon n°95)`
           : cpRatee > 0
             ? `  ⚠ BANC COMPLAISANT : ${cpRatee} sabotage(s) non détecté(s)`
             : ko > 0 ? `  ✗ ${ko} cas en échec` : `  ✓ vert, contre-preuves jouées`,
       ].join('\n')
-      return { texte: [tete, ...lignes, pied].join('\n'), vert, ok, ko, cp, cpRatee }
+      return { texte: [tete, ...lignes, pied].join('\n'), vert, ok, ko, cp, cpRatee, rougeConnu, detteSoldee }
     },
   }
 }
