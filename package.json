@@ -43,7 +43,8 @@
     "banc:capture-etage": "node bancs/banc-etage.mjs --capture",
     "banc:boucle-ronde": "node bancs/banc-boucle-ronde.mjs",
     "banc:encre-noeuds": "node bancs/banc-encre-noeuds.mjs",
-    "banc:loupe-vide": "node bancs/banc-loupe-vide.mjs"
+    "banc:loupe-vide": "node bancs/banc-loupe-vide.mjs",
+    "banc:naissance-profonde": "node bancs/banc-naissance-profonde.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

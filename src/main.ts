@@ -403,7 +403,7 @@ import {
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
 import { Persistence } from './persist'
-import { ndValide, noeudsSelfTest, RACINE as RACINE_ETAGE } from './etage'
+import { E as ETAGE_E, ndValide, noeudsSelfTest, RACINE as RACINE_ETAGE } from './etage'
 import { estOutilCoupe, estOutilSelection, type StrokeRec } from './types'
 import {
   orderSortSelfTest,
@@ -2818,8 +2818,30 @@ function retirerLoupes(): void {
  * SOUS-ESTIMATION : la loupe se pose un peu TARD, jamais trop tôt. T4, qui
  * possède les seuils, décidera s'il faut la vraie.
  */
+/**
+ * ⚠️ ET IL PARLE DU NŒUD DU TRAIT (phase 2, T2b-2/T4) — trouvé en MESURANT la
+ * levée, pas en relisant. `s.originX` est dans les unités du nœud du trait ;
+ * `camera.x`/`camera.zoom` sont ceux de la RACINE. Tant que tout naissait à la
+ * racine les deux coïncidaient. Dès la première encre profonde, `A` valait
+ * `|origine locale − caméra racine| × zoom racine` ≈ 10¹⁶ px : le déclencheur
+ * posait une LOUPE sur un trait qui n'en avait aucun besoin (son `A` local vaut
+ * quelques centaines de pixels), `poserLoupe` le sortait de son champ de
+ * chunks, et la fenêtre tessellée — calculée elle aussi en unités de racine —
+ * ne contenait rien. **Mesuré : le trait profond disparaissait de l'écran, pour
+ * de bon** (loupe posée, aucun mesh, champ vidé).
+ *
+ * NEUTRE POUR L'ENCRE DE RACINE, et par construction : `poserVue(0)` rend la
+ * pose composée, opérande pour opérande la même que les accesseurs `x`/`zoom`
+ * (démontré au jalon T1), et c'est une simple recopie quand la caméra est à la
+ * racine. L'expression retombe alors mot pour mot sur celle d'avant.
+ *
+ * Nœud injoignable ⇒ `0`, c'est-à-dire « aucune demande de ré-ancrage » :
+ * `layoutStroke` ne pose pas non plus ce trait, et réclamer une loupe pour un
+ * trait qu'on ne sait pas placer serait tessellériser une fenêtre inconnue.
+ */
 function aChamp(s: StrokeRec): number {
-  return Math.max(Math.abs(s.originX - camera.x), Math.abs(s.originY - camera.y)) * camera.zoom
+  if (!camera.poserVue(s.nd ?? 0)) return 0
+  return Math.max(Math.abs(s.originX - camera.vueX), Math.abs(s.originY - camera.vueY)) * camera.vueZoom
 }
 
 /**
@@ -2874,7 +2896,15 @@ function fenetreCouvre(s: StrokeRec, vx0: number, vy0: number, vx1: number, vy1:
  * publie, celle qui dit ce que la géométrie affichée vaut vraiment.
  */
 function aRendu(s: StrokeRec): number {
-  return Math.max(Math.abs(ancreX(s) - camera.x), Math.abs(ancreY(s) - camera.y)) * camera.zoom
+  // Le JUMEAU d'`aChamp` (n°115) : même grandeur, même repère, même repli. Ce
+  // qui change est l'ancre lue — celle du RENDU (la loupe quand il y en a une).
+  // ⚠️ L'ancre d'une loupe est posée en unités de RACINE (`ancreGrille`) : la
+  // seule combinaison encore mixte du moteur. Elle est inatteignable depuis que
+  // le trait profond ne prend plus de loupe (son `A` local est celui de
+  // l'écran) ; le jour où la loupe devra vivre dans un nœud, c'est `ancreGrille`
+  // et `optionsEcran` qui changeront, pas cette ligne.
+  if (!camera.poserVue(s.nd ?? 0)) return 0
+  return Math.max(Math.abs(ancreX(s) - camera.vueX), Math.abs(ancreY(s) - camera.vueY)) * camera.vueZoom
 }
 
 /**
@@ -2991,21 +3021,34 @@ let epoch = 0
  * LE NŒUD OÙ NAÎT L'ENCRE — **un seul endroit**, et c'est tout l'objet de cette
  * fonction.
  *
- * Elle rend `0` aujourd'hui : la NAISSANCE PROFONDE n'est pas encore ouverte,
- * parce qu'elle exige que la PIOCHE sache chercher dans le bon nœud (catégorie
- * P du plan d'interaction). Un trait né profond que la visée ne retrouve pas
- * serait de l'encre qu'on ne peut plus ni sélectionner, ni gommer, ni découper
- * — pire qu'une encre absente.
+ * ⚠️ L'ÉPINGLE EST LEVÉE (T2b-2/T4) : l'encre naît DANS LE NŒUD DU REGARD. Un
+ * trait tracé à 10^12 vit désormais dans le référentiel de cette profondeur,
+ * avec des coordonnées locales de l'ordre de l'unité — donc aussi net que le
+ * premier trait du document, au lieu d'être posé à la racine dans des nombres
+ * dont le f64 ne distingue plus les points (§6.7).
  *
- * ⚠️ Mais la machinerie, elle, est CÂBLÉE : les trois sites de naissance
- * demandent leur pose à `camera.ecranVersNoeud(px, py, ndNaissance())` et leur
- * échelle à `camera.vueZoom`. Le jour où P sera converti, **lever l'épingle est
- * cette ligne-ci, et elle seule** — au lieu de trois épingles à retrouver dans
- * trois fonctions. C'est la différence entre une décision qui se prend et trois
- * oublis possibles.
+ * Elle a rendu `0` pendant trois tranches, le temps que la PIOCHE sache
+ * chercher dans le bon nœud (catégorie P du plan d'interaction, T1 et T2) et
+ * que le DISQUE sache transporter un nœud (T3). L'ordre n'était pas un
+ * scrupule : un trait né profond que la visée ne retrouve pas est de l'encre
+ * qu'on ne peut plus ni sélectionner, ni gommer, ni découper — pire qu'une
+ * encre absente — et un trait profond que le disque rabat à la racine est de
+ * l'encre perdue au rechargement.
+ *
+ * `camera.node` et **rien d'autre** : les sites de naissance vive demandent
+ * leur pose à `camera.ecranVersNoeud(px, py, ndNaissance())` et leur échelle à
+ * `camera.vueZoom`, qui sortent du même nœud parce qu'ils sortent du même
+ * appel. Les traits DÉRIVÉS (morceau de découpe, réplique, bande sœur, fusion)
+ * ne passent pas par ici et ne doivent pas : ils héritent du nœud de leur
+ * parent, qui n'est pas forcément celui du regard.
+ *
+ * `poserVue(camera.node)` ne peut pas refuser (c'est son chemin de recopie),
+ * donc la naissance n'a pas de cas d'échec propre à elle — le refus câblé aux
+ * sites de naissance reste néanmoins traité, parce qu'un refus muet qui
+ * laisserait le ruban à l'écran serait pire que le refus lui-même.
  */
 function ndNaissance(): number {
-  return 0
+  return camera.node
 }
 
 /**
@@ -4697,6 +4740,30 @@ const RATIO_MAX = 1e11
  * n°11 : le bloc de démarrage s'exécute à l'évaluation du module).
  */
 let maxDrawZoomDoc = 1
+/**
+ * LE `drawZoom` D'UN TRAIT, DANS LES UNITÉS DE LA RACINE (n°50) — la conversion
+ * que la LEVÉE de la naissance profonde rend obligatoire.
+ *
+ * `s.drawZoom` est en px de dessin par unité du nœud du trait. `plafondZoom`,
+ * lui, est une grandeur de RACINE : `zoomAt` le compare au zoom TOTAL, et son
+ * doc-comment le dit. Tant que tout naissait à la racine les deux coïncidaient ;
+ * depuis la levée, un trait tracé à 10^12 porte un `drawZoom` LOCAL de l'ordre
+ * de 10², et le comparer tel quel au maximum d'un document tracé à ×1 mêlerait
+ * deux référentiels — la butée du document serait calculée 2³² fois trop bas,
+ * silencieusement, et refermerait la profondeur qu'on vient d'ouvrir.
+ *
+ * Le facteur est `2^(E·étage)`, la même composition que `facteurRacine` de la
+ * caméra. Il DÉBORDERAIT au-delà de l'étage 32 (§6.2-3) ; le garde-fou
+ * `log₂ zoomₐ ≤ 48` borne aujourd'hui la profondeur à Δ = 1, et le jour où il
+ * tombera (T4 du plan) cette ligne devra rendre son plafond autrement — un
+ * `Infinity` ici DÉSARMERAIT la butée au lieu de la resserrer.
+ *
+ * Coût : un `etage()` par trait CRÉÉ, et seulement pour un trait profond (la
+ * racine court-circuite) — jamais par frame ni par trait monté.
+ */
+function drawZoomRacine(drawZoom: number, nd: number): number {
+  return nd === 0 ? drawZoom : drawZoom * 2 ** (ETAGE_E * camera.table.etage(nd))
+}
 /** L'annonce ne se répète pas tant qu'on reste collé au plafond : un toast par
  * frame serait un indicateur qui hurle, c'est-à-dire un indicateur qu'on
  * n'écoute plus. Il se ré-arme quand la vue redescend franchement (facteur 2). */
@@ -4722,7 +4789,13 @@ function majPlafondZoom(): void {
  * ⌘Z, et une butée qui bougerait sous l'undo serait une butée qui ment. */
 function recalculerPlafondZoom(): void {
   let m = 1
-  for (const s of strokes) if (s.drawZoom > m) m = s.drawZoom
+  // Le JUMEAU de la comparaison d'`addStroke` (n°115) : même grandeur, même
+  // conversion — un document rechargé doit rendre le plafond que le document
+  // vivant avait, sans quoi le zoom se refermerait au rechargement.
+  for (const s of strokes) {
+    const dz = drawZoomRacine(s.drawZoom, s.nd ?? 0)
+    if (dz > m) m = dz
+  }
   maxDrawZoomDoc = m
   majPlafondZoom()
 }
@@ -6278,8 +6351,10 @@ function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
    *     servir d'origine à la géométrie en cours — et une accroche « au trait
    *     d'un autre étage » n'est de toute façon pas une intention lisible.
    *
-   * Tant que `ndNaissance()` rend 0 — c'est-à-dire aujourd'hui — c'est
-   * littéralement le comportement d'avant.
+   * Tant que le document tient dans un seul nœud — c'est-à-dire tout document
+   * écrit avant la phase 2 — c'est littéralement le comportement d'avant.
+   * Depuis la levée (T2b-2/T4), `ndNaissance()` rend le nœud du regard : on
+   * s'accroche donc à l'encre de l'étage où l'on dessine, et à elle seule.
    */
   const ndAcc = ndNaissance()
   if (!camera.ecranVersNoeud(sx, sy, ndAcc)) return null
@@ -6311,7 +6386,27 @@ function accrocherAuVoisin(sx: number, sy: number): [number, number] | null {
     }
   })
   if (!trouve) return null
-  return [camera.worldToScreenX(bx, by), camera.worldToScreenY(bx, by)]
+  /**
+   * ⚠️ LE RETOUR SE PROJETTE DEPUIS `ndAcc`, ET C'EST LA MOITIÉ QUI MANQUAIT
+   * (T2b-2/T4). Tout ce qui précède parle du nœud d'accroche — `indexFor(ndAcc)`
+   * ne rend que ses traits, `projeterSurTrait` compare des distances dans ses
+   * unités — et cette dernière ligne projetait le résultat par la RACINE.
+   *
+   * La valeur rendue n'est pas une lecture : `endStroke` l'écrit DANS
+   * `livePoints`, donc dans la géométrie ENREGISTRÉE du trait. Avec le Ruler
+   * Snap armé et un second trait tracé en profondeur, le point accroché partait
+   * à ~−5·10¹⁶ px d'écran, et le trait naissait avec — une corruption qui
+   * survit au disque, là où les autres défauts de repère ne font que mal
+   * afficher.
+   *
+   * `noeudVersEcran` est l'inverse exact d'`ecranVersNoeud`, qui a posé `wx/wy`
+   * en tête de cette fonction : la boucle se referme dans le même repère. Son
+   * refus emprunte le `null` qui existe déjà (« aucun voisin assez près ») —
+   * un nœud injoignable et un voisin absent appellent la même réponse : ne pas
+   * accrocher.
+   */
+  if (!camera.noeudVersEcran(bx, by, ndAcc)) return null
+  return [camera.ecrX, camera.ecrY]
 }
 
 /**
@@ -7485,8 +7580,9 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
    * plus rien d'un plafond. La troncature sert donc les nœuds dans l'ordre de
    * `noeudsActifs()`, c'est-à-dire du PLUS PROFOND vers la racine — l'étage
    * qu'on regarde d'abord, ce qui est le bon ordre pour un geste de visée.
-   * Aujourd'hui sans effet : la caméra à la racine ne rend qu'un nœud, et un
-   * nœud profond n'a pas d'encre tant que `ndNaissance()` rend 0.
+   * Sans effet tant que la caméra est à la racine (`noeudsActifs()` ne rend
+   * qu'un nœud) ; depuis la levée (T2b-2/T4), une caméra descendue sert bien
+   * son étage d'abord, puis la racine.
    */
   const out: StrokeRec[] = []
   for (const nd of noeudsActifs()) {
@@ -12655,22 +12751,25 @@ const COINS_POIGNEE: Partial<Record<XformHandle, number[]>> = {
 }
 
 function startXform(h: XformHandle, cx: number, cy: number, b: [number, number, number, number]): void {
-  xforming = true
-  xHandle = h
-  xStartBox = [b[0], b[1], b[2], b[3]]
   const [pvx, pvy] = pivotFor(h, b)
   // L'ancre de transformation vit dans le nœud des traits transformés : la
   // boîte, le pivot et le point saisi doivent être dans LE MÊME repère, sans
   // quoi la matrice composée mélangerait deux unités (n°50).
   const ndXf = ndCommun(selected)
-  // ⚠️ DETTE-T4 — mort aujourd'hui (`ndCommun` rend 0 sur toute sélection tant
-  // que le document est à la racine). Emprunté, il laisserait `xforming`,
-  // `xHandle` et `xStartBox` POSÉS (l:12517-12519) sans `xStartAngle` ni
-  // `xDownX/Y` : un geste à moitié armé. Le refus doit se prendre AVANT la
-  // première écriture d'état, pas au milieu.
+  // LE REFUS SE PREND AVANT LA PREMIÈRE ÉCRITURE D'ÉTAT (dette B2, soldée à la
+  // levée) — et il est ATTEIGNABLE depuis qu'un trait peut naître profond : un
+  // lasso à cheval sur deux nœuds n'a pas de delta unique, donc pas de matrice.
+  // `xforming`/`xHandle`/`xStartBox` étaient posés au-dessus de ce refus, ce qui
+  // laissait un geste ARMÉ sans `xStartAngle` ni `xDownX/Y` : `updateXform`
+  // sortait sur `!activeXform`, mais `pointermove`/`pointerup` se croyaient en
+  // transformation. Rien n'est armé tant que le repère n'est pas connu ; le
+  // geste ne fait alors RIEN, comme une poignée saisie sans bouger.
   if (ndXf === -1 || !camera.ecranVersNoeud(cx, cy, ndXf)) return
   const wx = camera.ptX
   const wy = camera.ptY
+  xforming = true
+  xHandle = h
+  xStartBox = [b[0], b[1], b[2], b[3]]
   xStartAngle = Math.atan2(wy - pvy, wx - pvx)
   xDownX = cx
   xDownY = cy
@@ -13876,11 +13975,25 @@ function fillLayer(layerId: number): void {
     taperEnd: 0,
     tip: 'flat',
   }
-  // Le remplissage naît où naît l'encre : `ndNaissance()`, comme le trait vif.
-  // (`p0x/p0y` et `scale` viennent encore du monde de la racine — ils sont
-  //  cohérents tant que `ndNaissance()` rend 0, et ils suivront la même porte
-  //  quand l'épingle se lèvera.)
-  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, ndNaissance(), false, alock)
+  /**
+   * ⚠️ `0`, ET SURTOUT PAS `ndNaissance()` — la triade avant la porte
+   * (T2b-2/T4). Ce remplissage EST un décor de RACINE : son emprise vient soit
+   * de `camera.viewWorldBounds()` (unités de racine par définition), soit des
+   * bbox monde des traits du calque, qui peuvent même appartenir à plusieurs
+   * nœuds. `p0x/p0y` et `scale` sont donc de racine, et les marier au nœud du
+   * REGARD ferait deux dégâts d'un coup : l'encre partirait à 2³² de sa place,
+   * et `drawZoomRacine(scale, nd)` multiplierait `maxDrawZoomDoc` par 4·10⁹ —
+   * c'est-à-dire **désarmerait la butée du constat n°22** pour tout le reste de
+   * la session, à cause d'un simple « remplir le calque ».
+   *
+   * Ce n'est pas un repli inventé pour l'occasion (n°58) : c'est exactement le
+   * chemin qui tournait avant la levée, et il reste juste. Un remplissage qui
+   * naîtrait DANS le nœud demande que son emprise y soit calculée
+   * (`camera.bornesVue(nd)` au lieu de `viewWorldBounds`, et une décision sur
+   * ce que « remplir » veut dire quand le calque a de l'encre à deux étages) :
+   * c'est une tranche, pas un argument.
+   */
+  const fill = addStroke(pts, p0x, p0y, scale, brush, currentColor, false, 1, layerId, 0, false, alock)
   if (alock) stack.notifyLockedContent()
   fill.epoch = epoch
   mountStroke(fill)
@@ -14718,12 +14831,17 @@ surface.addEventListener('pointermove', (e) => {
     // Même règle que la poussée au clavier : le delta est dans les unités du
     // nœud des traits déplacés, et une sélection à cheval ne bouge pas.
     const ndGlisse = ndCommun(selected)
-    // ⚠️ DETTE-T4 — mort aujourd'hui (même raison qu'à `startXform`). Emprunté,
-    // il sortirait du handler sans mettre `moveLastX/moveLastY` à jour
-    // (l:14555-14556) : le delta du move SUIVANT serait compté depuis la
-    // position d'avant, donc cumulé. Un refus de bouger doit quand même
-    // consommer la position.
-    if (ndGlisse === -1 || !camera.vecteurVersNoeud(e.clientX - moveLastX, e.clientY - moveLastY, ndGlisse)) return
+    // UN REFUS DE BOUGER CONSOMME QUAND MÊME LA POSITION (dette B3, soldée à la
+    // levée) : sans ces deux lignes, le delta du move SUIVANT se compterait
+    // depuis la position d'avant le refus, donc cumulé — la sélection sauterait
+    // d'un coup de tout le chemin parcouru pendant le refus, le jour où elle
+    // redeviendrait homogène en cours de geste. Le refus doit coûter zéro
+    // déplacement, pas un déplacement différé.
+    if (ndGlisse === -1 || !camera.vecteurVersNoeud(e.clientX - moveLastX, e.clientY - moveLastY, ndGlisse)) {
+      moveLastX = e.clientX
+      moveLastY = e.clientY
+      return
+    }
     let dx = camera.ptX
     let dy = camera.ptY
     moveLastX = e.clientX
@@ -14969,8 +15087,12 @@ function addStroke(
   // LA BUTÉE SUIT L'ENCRE, en une comparaison : un trait posé plus profond
   // ouvre le zoom d'autant (cf. `maxDrawZoomDoc`). C'est le seul endroit où le
   // document grandit en profondeur, donc le seul qui ait à le dire.
-  if (drawZoom > maxDrawZoomDoc) {
-    maxDrawZoomDoc = drawZoom
+  // …et la comparaison se fait dans les unités de la RACINE, parce que c'est
+  // celles de `plafondZoom` : `drawZoom` seul est LOCAL au nœud du trait depuis
+  // la levée (cf. `drawZoomRacine`).
+  const dzRacine = drawZoomRacine(drawZoom, nd)
+  if (dzRacine > maxDrawZoomDoc) {
+    maxDrawZoomDoc = dzRacine
     majPlafondZoom()
   }
   let minX = 0
@@ -15206,7 +15328,16 @@ function endStroke(): void {
   finPrediction()
   assistFin()
   assistArme = false
-  if (livePoints.length > 0) {
+  /**
+   * ⚠️ BLOC ÉTIQUETÉ, et c'est le refus de nœud qui l'exige (dette B1, soldée à
+   * la levée) : le seul `return` qui restait au milieu de la pose du trait
+   * sortait APRÈS `drawing = false` et AVANT le nettoyage de fin, donc il
+   * laissait le ruban vif AFFICHÉ et `livePoints` non vidé — contaminant le
+   * trait suivant. `break finTrait` saute à ce nettoyage, qui est le seul chemin
+   * de sortie de cette fonction. (Le `return` de la gomme, lui, refait le
+   * nettoyage en entier avant de sortir : il est complet, on ne le touche pas.)
+   */
+  finTrait: if (livePoints.length > 0) {
     /**
      * RULER SNAP (T19) — SECONDE et dernière requête d'index du tracé. Le trait
      * n'est pas encore dans l'index (`addStroke` vient après), il ne peut donc
@@ -15270,14 +15401,14 @@ function endStroke(): void {
     // L'origine et l'échelle du trait viennent du MÊME nœud, forcément : les
     // dissocier poserait une géométrie d'un repère à l'origine d'un autre.
     const ndNe = ndNaissance()
-    // ⚠️ DETTE-T4 — CE `return` EST LE PLUS DANGEREUX DES TROIS, et il est mort
-    // aujourd'hui (`ndNaissance()` rend 0, que `poserVue` ne refuse jamais). Il
-    // sort d'`endStroke` APRÈS `drawing = false` (l:15024) mais AVANT le
-    // nettoyage de fin (`livePoints = []` et les deux `visible = false`,
-    // l:15223-15225) : emprunté, il laisserait le ruban vif AFFICHÉ à l'écran et
-    // `livePoints` non vidé — donc contaminant le trait suivant. À la levée de
-    // l'épingle, ce chemin doit SAUTER AU NETTOYAGE, pas sortir de la fonction.
-    if (!camera.ecranVersNoeud(fx, fy, ndNe)) return
+    // LE REFUS SAUTE AU NETTOYAGE (dette B1) — jamais `return`. Il reste
+    // INATTEIGNABLE après la levée (`ndNaissance()` rend `camera.node`, que
+    // `poserVue` recopie sans jamais refuser), et c'est justement pourquoi il
+    // doit être écrit juste : un chemin qu'aucun banc ne peut rougir ne se
+    // corrige pas après coup. Le trait est alors PERDU — c'est le prix d'un
+    // repère qu'on ne sait pas nommer, et la seule alternative serait de poser
+    // l'encre dans un référentiel choisi au hasard (n°64).
+    if (!camera.ecranVersNoeud(fx, fy, ndNe)) break finTrait
     const wx = camera.ptX
     const wy = camera.ptY
     const zoomNaissance = camera.vueZoom
@@ -15873,6 +16004,11 @@ const persist = new Persistence((id) => {
     const t0 = performance.now()
     const brush: BrushOptions = { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false }
     for (const s of generateSeed(count)) {
+      // LE SEUL `0` LITTÉRAL qui reste passé à `addStroke` (les autres sites
+      // héritent, `s.nd ?? 0`) : le semis est un décor de RACINE (coordonnées
+      // de monde, `drawZoom` 1) posé avant que quiconque ait pu zoomer. Ce n'est
+      // pas une naissance vive — `ndNaissance()` y rendrait aujourd'hui la même
+      // chose, mais dirait « le nœud du regard », ce que ce semis n'est pas.
       addStroke(s.points, s.originX, s.originY, 1, brush, s.color, false, 1, stack.activeId, 0)
     }
     camera.dirty = true
@@ -19222,8 +19358,21 @@ installTexte(
           t.points, t.ox, t.oy, drawZoom, brosse, couleur,
           // Jamais verrouillé en épaisseur : un texte doit grossir avec le
           // dessin, comme l'encre à côté de lui.
-          // Même porte que le trait vif et le remplissage.
-          false, alpha, stack.activeId, ndNaissance(), false, false,
+          /**
+           * ⚠️ `0`, ET SURTOUT PAS `ndNaissance()` (T2b-2/T4) — même raison
+           * qu'au remplissage, et elle se lit dans `texte.ts` : la boîte de
+           * texte vit ENTIÈREMENT en repère de racine. Son ancre `bx/by` sort
+           * de `screenToWorld`, son `zoomBase` est `cam.zoom`, et ses treize
+           * projections passent par `cam.worldToScreenX/Y`. Les `t.ox/t.oy` et
+           * le `drawZoom` reçus ici sont donc de racine ; leur donner le nœud
+           * du REGARD poserait les glyphes à 2³² de leur place et gonflerait
+           * `maxDrawZoomDoc` de 4·10⁹ (la butée du constat n°22, désarmée par
+           * un bloc de texte).
+           *
+           * Un texte qui naîtrait dans un nœud demande que la boîte y vive :
+           * c'est `texte.ts` en entier, pas un argument d'appel.
+           */
+          false, alpha, stack.activeId, 0, false, false,
         )
         rec.epoch = epoch
         mountStroke(rec)

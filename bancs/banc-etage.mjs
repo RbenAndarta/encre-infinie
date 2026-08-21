@@ -1413,12 +1413,16 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
 
     /* ══ 11. LA PERSISTANCE DES NŒUDS — ce qui est exerçable, et rien de plus ══ */
     {
-      // ⚠️ CETTE TRANCHE NE FAIT NAÎTRE AUCUN TRAIT HORS RACINE : les naissances
-      // vives y sont épinglées à la racine, faute du plan d'interaction. Le test
-      // « dessiner profond, recharger, l'encre est là au bit » n'a donc PAS
-      // d'objet ici — il appartient à la tranche qui rendra la naissance
-      // profonde possible, et l'écrire maintenant serait un banc qui se
-      // félicite d'un état qu'il a lui-même rendu trivial.
+      // ⚠️ CE BANC-CI NE FAIT NAÎTRE AUCUN TRAIT HORS RACINE — et depuis la
+      // levée de l'épingle (T2b-2/T4) ce n'est plus une impossibilité du
+      // moteur, c'est un PARTAGE : « dessiner profond, recharger, l'encre est
+      // là » est devenu un banc à part entière, `banc:naissance-profonde`. Ce
+      // qu'il lui faut et que ce § ne peut pas offrir, c'est son DÉCOR : une
+      // caméra portée à 10⁶ unités de l'origine du monde, sans quoi la racine
+      // est elle-même assez exacte pour que le contraste ne mesure rien. (Et
+      // NON PAS la persistance : le § 11ter juste dessous recharge déjà sans
+      // `?seed=`, base vivante — l'écrire ici aurait été un commentaire qui
+      // affirme l'inverse du fichier qui le porte, n°116/118.)
       //
       // Ce qui EST exerçable, et qui protège le document de quelqu'un : la
       // relecture DÉFENSIVE. Un fichier trafiqué, tronqué, ou écrit par une

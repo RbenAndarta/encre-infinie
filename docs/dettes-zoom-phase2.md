@@ -37,15 +37,23 @@
 ## B. DETTES-T4 (inatteignables tant que la naissance est épinglée à zéro —
 ## à solder dans la tranche de levée, marquées ⚠️ DETTE-T4 au code)
 
-- [ ] **B1 — Le return de refus d'`endStroke`** (main.ts:15076) est APRÈS
+- [x] ~~**B1 — Le return de refus d'`endStroke`**~~ (main.ts:15076) est APRÈS
   `drawing = false` et AVANT tout le nettoyage de fin de geste : emprunté à la
   levée, le ruban vif resterait affiché et `livePoints` contaminerait le trait
   suivant. À la levée : sauter au nettoyage, jamais sortir. (T1, garde.)
-- [ ] **B2 — `startXform`** (main.ts:12507) : `xforming`/`xHandle`/`xStartBox`
+  → **SOLDÉE par T2b-2/T4** : bloc étiqueté `finTrait` + `break finTrait`. Le
+  refus reste INATTEIGNABLE (`ndNaissance()` rend `camera.node`, que `poserVue`
+  recopie sans jamais refuser) — écrit juste quand même, précisément parce
+  qu'aucun banc ne peut le rougir.
+- [x] ~~**B2 — `startXform`**~~ (main.ts:12507) : `xforming`/`xHandle`/`xStartBox`
   posés avant le refus — un geste armé sans matrice. (T1, garde.)
-- [ ] **B3 — pointermove du drag** (main.ts:14529) : `moveLast*` non mis à
+  → **SOLDÉE par T2b-2/T4** : le refus se prend AVANT la première écriture
+  d'état. Il est désormais ATTEIGNABLE (⌘A sur un document qui mêle racine et
+  profondeur) et joué par `banc:naissance-profonde` § 8.
+- [x] ~~**B3 — pointermove du drag**~~ (main.ts:14529) : `moveLast*` non mis à
   jour sur refus — si la sélection redevenait homogène en cours de geste, le
   delta accumulé s'appliquerait d'un coup. (T1, garde.)
+  → **SOLDÉE par T2b-2/T4** : le refus consomme la position avant de sortir.
 - [ ] **B4 — `selectionBBoxWorld` mélange DEUX sources** (main.ts:11769-11800)
   et `ndCommun` n'interroge que `selected` : (a) `selected` vide + pendings →
   nœud SUPPOSÉ 0 par la clause `nd === -1 ? 0` ; (b) `selected` et pendings de
@@ -57,6 +65,13 @@
   compté sans travail fausserait le chiffre qui justifie le garde. (T2.)
 - [ ] **B6 — `ndCommun` sur `.map` alloué au nudge** (main.ts:11686) : boucle
   sur `nudgeIds` en T4 (répétition clavier). (T1.)
+  → **PAS soldée par T4, et c'est un arbitrage assumé** : les deux remèdes
+  coûtent plus cher que la dette. Une seconde porte `ndCommunIds` ferait DEUX
+  écritures d'une même règle (n°66, et c'est la règle qui décide où part
+  l'encre) ; un tampon de module partagé ajouterait un état vivant entre deux
+  appels (n°49) — tout ça pour une allocation par FRAPPE CLAVIER, hors du
+  chemin pointeur→pixel, sur un chemin qui parcourt déjà la sélection entière
+  juste après. À reprendre le jour où `ndCommun` sera de toute façon réécrit.
 - [ ] **B7 — `?legacy=1` : `selectionCandidates` rend `mounted` SANS filtre de
   nœud** (main.ts:7396) : le jour où un trait d'un nœud hors chaîne y est
   monté, les quatre replis `null` deviennent atteignables ensemble, par ce
@@ -85,13 +100,112 @@
   garde son job ouvert** (chunks fresh alloués) jusqu'au retour du nœud.
   Borné, non fatal, inatteignable aujourd'hui. (T3, garde G9.)
 
+## B'. DETTES OUVERTES PAR LA LEVÉE (T2b-2/T4) — atteignables MAINTENANT
+
+- [ ] **B13 — LES INSTRUMENTS DE SÉLECTION PROJETTENT EN RACINE, et c'est
+  VISIBLE.** `drawSelectionBox` (main.ts:13611) et `handlePositions`
+  (main.ts:12544) prennent une boîte rendue par `selectionBBoxWorld` — donc en
+  unités du nœud des traits sélectionnés — et la projettent par
+  `camera.worldToScreenX/Y`, c'est-à-dire depuis la RACINE. Sélectionner un
+  trait profond montre donc sa TEINTE (qui, elle, est juste) mais son CADRE et
+  ses POIGNÉES partent à ~10¹⁴ px : pas de cadre visible, et le hit-test des
+  poignées ne mord jamais — donc **pas de rotation ni d'échelle sur une
+  sélection profonde**. Le déplacement, lui, fonctionne (`dansBoite` et le
+  glissement sont convertis, mesurés au § 7 et § 8quater du banc). Même famille :
+  `showXformAngle` (bulle d'angle), `recentrerSelection` (`fitTo` sur des
+  bornes locales enverrait la caméra à 2³² de sa place), `ouvrirSnapBoite` et
+  les guides d'accrochage. Correctif : la même triade que T1/T2
+  (`camera.noeudVersEcran(x, y, ndCommun(selected))` + refus propre), mais
+  `ndCommun(selected)` est en O(|sélection|) et ces sites tournent PAR FRAME —
+  d'où une tranche courte dédiée (mémoriser le nœud de la sélection à sa
+  formation) plutôt qu'une ligne. **Découvert en mesurant la levée ; hors de son
+  périmètre, et pas corrigé par elle.**
+- [ ] **B14 — Un export SORT la caméra de son étage.** `exporter.ts` restaure sa
+  pose par les six SETTERS, qui appellent `racine()` : la caméra remonte, puis la
+  bascule d'après la fait redescendre — et la pose locale reconvertie a perdu de
+  la précision (mesuré : ~3 px d'écart à 5·10¹⁰, l'ulp de l'origine du nœud
+  ramenée à l'écran, §6.2-3 « on ne convertit jamais vers le bas »). Le rendu
+  s'en remet (`stack.layout` tourne à chaque frame, mesuré), l'encre ne bouge
+  pas — mais la VUE saute d'un pixel ou trois après un export. À solder en
+  sauvegardant/restaurant `node` + la pose LOCALE, pas la pose composée.
+- [ ] **B15 — La loupe de la phase 1 vit en unités de RACINE.** `ancreGrille`,
+  `optionsEcran` et l'ancre rangée dans `ancresLoupe` sont dérivées de
+  `camera.x`/`camera.zoom`. C'est cohérent aujourd'hui parce qu'un trait
+  PROFOND ne prend plus de loupe (son `A` local est celui de l'écran, cf. le
+  correctif d'`aChamp`) et qu'un trait de RACINE en prend une dans son propre
+  repère. La combinaison mixte — un trait profond assez loin de la caméra dans
+  SON nœud pour dépasser `A_HAUT` — deviendra atteignable dès que la profondeur
+  dépassera Δ = 1 (T4 du plan). À solder avec 2b.
+- [ ] **B16 — L'APERÇU DE DÉCOUPE est posé par la RACINE : découper un trait
+  profond le ferait DISPARAÎTRE.** `layoutPreviewOf` (main.ts) écrit
+  `host.position.set(camera.worldToScreenX(s.originX, s.originY), …)` et
+  `host.scale.set(camera.zoom / s.drawZoom)` — deux grandeurs de RACINE sur une
+  origine et un `drawZoom` qui sont, pour un trait profond, ceux de son nœud. Or
+  le parent est retiré du champ (`previewSplit`) et REMPLACÉ par cet aperçu : un
+  lasso qui coupe un trait profond le remplacerait par des morceaux posés à
+  ~10¹⁴ px de l'écran, c'est-à-dire par RIEN. **Distinct de B13** — là c'est le
+  cadre de sélection qui est faux, ici c'est l'ENCRE elle-même.
+  ⚠️ Et l'équilibre actuel est un ACCIDENT, à écrire tel quel — CORRIGÉ par la
+  garde delta : **seul `layoutStroke` a été converti** (poserVue(s.nd ?? 0)) ;
+  `layoutStrokeXform` (le chemin de la POIGNÉE, pas du glissement — activeXform
+  n'est posé que par startXform) N'EST PAS converti et se range ICI, avec
+  `layoutPreviewOf` : il projette toujours par la racine (worldToScreenX +
+  camera.zoom / s.drawZoom). Ce qui le rend inoffensif n'est pas une
+  conversion, c'est B13 : le cadre partant à ~10¹⁴ px, la poignée ne mord
+  jamais sur une sélection profonde, donc startXform n'est jamais atteint —
+  un TROISIÈME équilibre par accident, daté : le jour où B13 sera soldée, la
+  poignée mordra et layoutStrokeXform s'exécutera faux pendant qu'un registre
+  non corrigé l'aurait dit couvert. Les trois se ressemblent assez pour qu'on
+  croie l'un couvert par l'autre. À solder avec B13 : mêmes sites, même triade.
+  (T2b-2/T4, garde src — reformulé par sa passe delta.)
+- [ ] **B17 — Un ⌘Z sur le premier trait d'un nœud laisse un nœud MATÉRIALISÉ
+  orphelin.** `addStroke` matérialise (le nœud quitte les « provisoires » et
+  entre dans `entrees()`), et l'annulation ne le dé-matérialise pas. Le fichier
+  porte alors un nœud sans encre : **quatre nombres, inertes** — `charger` les
+  relit sans broncher, aucun trait ne s'y rattache, aucun rendu ne le visite.
+  Fuite BORNÉE (un nœud par cellule de grille dyadique visitée) et sans
+  conséquence connue ; écrite parce qu'un « ça ne fait rien » non écrit se
+  redécouvre comme un bug. Dé-matérialiser exigerait de compter les traits
+  vivants par nœud, soit un état de plus (n°49) pour quatre nombres.
+  (T2b-2/T4, garde src.)
+- [ ] **B18 — PROSE À CORRIGER, pas de code** : `src/camera.ts` (`basculer`) dit
+  encore « En T1 tous les traits sont à la racine, donc `zoomₐ` est le zoom
+  TOTAL ». Ce n'est plus vrai depuis la levée. Le garde-fou, lui, reste JUSTE
+  (il borne le zoom de la CAMÉRA, donc Δ ≤ 1, donc le `zoomₐ` d'un trait profond
+  reste borné) — c'est sa justification qui est périmée. **Volontairement PAS
+  corrigé dans T2b-2/T4** : `camera.ts` doit y rester identique à HEAD, pour que
+  le neutre de la tranche se lise « ce fichier n'a pas bougé ». À prendre dans
+  une passe de prose. (T2b-2/T4, garde src.)
+
+- [ ] **B19 — Une dépendance à l'ORDRE des cas reste POSSIBLE dans
+  banc-naissance-profonde.** Pendant la mise au point de la v2, le cas 6ter est
+  tombé à 0 px sous le sabotage S3 UNIQUEMENT quand le bloc d'accroche le
+  précédait (un cas a changé de verdict parce qu'un autre s'est inséré avant
+  lui — motif n°102/120) ; sur le banc livré le rouge ne se reproduit plus, et
+  le run sain rejoué après les cinq sabotages est bit-identique (ff028dc9…),
+  mais l'absence de trace au sain ne prouve pas l'absence de dépendance. La
+  sonde qui trancherait est décrite au § 8.9 du rapport de tranche et NON
+  JOUÉE : rejouer le banc livré sous S3 en sautant le seul bloc d'accroche —
+  si 6ter retombe à 0, la dépendance est nommée ; sinon réfutée. (T2b-2/T4,
+  garde banc, passe delta.)
+
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 
-- [ ] **C1 — Coût de `poserVue` par candidat en régime descendu** : caméra
-  descendue + traits à la racine → une allocation de `chaine()` par candidat
-  (≤ 20 000 par relâché, profondeur bornée à 1 par SEUIL_EXACT). Du même ordre
-  que le `bakeRadius` déjà payé, et c'est un relâché, pas une frame — mais NON
-  MESURÉ. (T2.)
+- [ ] **C1 — Coût de `poserVue`, ET IL A CHANGÉ D'ÉCHELLE DE TEMPS AVEC LA
+  LEVÉE.** Écrit en T2 pour la PIOCHE (« une allocation de `chaine()` par
+  candidat, ≤ 20 000 par relâché ; c'est un relâché, pas une frame »), il est
+  passé **du relâché à LA FRAME** : `aChamp`/`aRendu` appellent désormais
+  `poserVue(s.nd ?? 0)` **par trait visité par `refreshVisible`**, soit jusqu'à
+  deux appels par trait et par frame. Le cas courant ne coûte rien (le trait est
+  au nœud de la caméra ⇒ trois recopies, aucune allocation) ; le pire cas est
+  une vue MIXTE — de l'encre de racine regardée depuis un nœud —, où chaque
+  trait de racine paie un `table.chaine()`. Borné par `MAX_MOUNTED` (3 500
+  traits) et par `SEUIL_EXACT` (profondeur ≤ 1, donc des chaînes à un élément) :
+  **≤ ~7 000 petits tableaux par frame au pire**, jamais fonction du document.
+  **NON MESURÉ.** Micro-gain noté par la garde et non pris (mono-sujet) : dans
+  `refreshVisible`, `aChamp(s)` est appelé DEUX FOIS pour le même trait et le
+  même nœud (le relevé de `pireA`, puis le déclencheur) — une locale les
+  fusionnerait. (T2, re-portée par T2b-2/T4.)
 - [ ] **C2 — Aucun banc ne glisse une GROSSE sélection** (le pire cas de
   `ndCommun` par move, ~8650 traits) ni ne pose le doigt dans une boîte sous
   canevas TOURNÉ. (T1/T2.)
