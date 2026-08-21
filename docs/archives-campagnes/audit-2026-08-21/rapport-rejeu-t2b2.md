@@ -46,9 +46,9 @@ chaque banc (critère « déterministe » ≥ 35 %).
 
 | banc | sha de l'instrument | verdict sur l'arbre du jalon | idle |
 |---|---|---|---|
-| `banc:etage` (1ʳᵉ passe, depuis le dépôt) | `dea0a6b` | 30 OK · **1 KO** · 2 CP | 49,7 % |
-| `banc:etage` (2ᵉ passe, § 2 débloqué) | `dea0a6b` | 43 OK · **1 KO** · 2 CP | 83,9 % |
-| `banc:etage` **sur l'arbre NU** (contrôle) | `dea0a6b` | 43 OK · **1 KO** · 2 CP | 83,5 % |
+| `banc:etage` (1ʳᵉ passe, depuis le dépôt) | `dea0a6b` (36 cas) | 30 OK · **1 KO** · 2 CP | 49,7 % |
+| `banc:etage` (2ᵉ passe, § 2 débloqué) | **`5d744cd`** (44 cas) | 43 OK · **1 KO** · 2 CP | 83,9 % |
+| `banc:etage` **sur l'arbre NU** (contrôle) | **`5d744cd`** (44 cas) | 43 OK · **1 KO** · 2 CP | 83,5 % |
 | `banc:zoom-profond` | `a3a1ebd` | 78 OK · **22 KO** · 8 CP | 66,9 % |
 | contrôle de dessin (écrit ici) | — | 4 OK · 0 KO · 1 CP · **vert** | 60,4 % |
 | `banc:visee` | HEAD | **10 OK · 0 KO** · 2 CP | 73,4 % |
@@ -56,6 +56,15 @@ chaque banc (critère « déterministe » ≥ 35 %).
 | `banc:lame-droite` | HEAD | **6 OK · 0 KO** · 2 CP | 81,6 % |
 | `banc:gomme-destructive` | HEAD | **33 OK · 0 KO** · 3 CP | 82,3 % |
 | `banc:t3` | HEAD | **11 OK · 0 KO** · 3 CP | 83,8 % |
+
+⚠️ **Le dépôt a bougé sous mes runs, et une seule fois** : `5d744cd` à 14:21:43
+(le banc d'étage porté de 36 à 44 cas), entre ma passe 1 (14:14) et ma passe 2
+(14:22) — d'où les deux sha différents dans la table, et l'erratum du § 2.1.
+Vérifié après coup : c'est le **seul** commit de ma fenêtre de mesure
+(14:10 → 14:40) et il ne touche que `banc-etage.mjs`. Tous les autres
+instruments joués (`zoom-profond` @ `a3a1ebd`, `visee` @ `2a51e99`,
+`visee-calques` @ `116c19e`, `lame-droite` @ `93418a7`, `gomme-destructive` @
+`8455a61`, `t3` @ `f9b7305`) sont **restés fixes** du début à la fin.
 
 Les cinq derniers **ne m'étaient pas demandés** : je les ai ajoutés parce que ni
 `etage` ni `zoom-profond` ne joue les sites **P (pioche)** et **T (transforme)**
@@ -89,11 +98,32 @@ dépôt vit dans un chemin à ESPACES ». Le banc d'étage a la maladie que le b
 du zoom profond s'est déjà fait soigner.
 
 **Sa conséquence est grave et silencieuse** : tout le § 2 est sous
-`if (base !== null)`. Prémisse rouge ⇒ **les treize cas de la neutralité ne sont
-pas joués du tout**, et le banc rend « 30 OK · 1 KO » — un rapport qui *a l'air*
-de couvrir la promesse alors qu'il l'a sautée. C'est la raison pour laquelle
-`zoom-t0` voyait sa neutralité (il jouait depuis un worktree `/tmp`, sans
-espaces) et pour laquelle je ne la voyais pas.
+`if (base !== null)`. Prémisse rouge ⇒ **cinq cas ne sont pas joués du tout** —
+les quatre `NEUTRE · régime {direct, composite, legacy, farMode}` et
+`et le RENDU en profondeur est INCHANGÉ` — et le banc rend « 30 OK · 1 KO », un
+rapport qui *a l'air* de couvrir la promesse alors qu'il l'a sautée. C'est la
+raison pour laquelle `zoom-t0` voyait sa neutralité (il jouait depuis un
+worktree `/tmp`, sans espaces) et pour laquelle je ne la voyais pas.
+
+> **ERRATUM — j'avais écrit « treize cas », c'est FAUX ; ce sont CINQ.**
+> `fix-etage` l'a mesuré proprement (même fichier des deux côtés, worktree monté
+> exprès dans un chemin à espaces `/tmp/wt fix-etage 4` : 38 OK · 1 KO contre
+> 44 cas) et m'a corrigé. J'ai vérifié sa correction plutôt que de la croire, et
+> **elle est juste** : mon 13 était l'écart entre ma passe 1 et ma passe 2, qui
+> **n'ont pas joué le même banc**. Le commit `5d744cd` (« 44 cas au lieu de
+> 36 ») est tombé à **14:21:43** ; ma passe 1 a joué à **14:14:23** (ancien banc,
+> 36 cas) et ma passe 2 à **14:22:37**, cinquante-quatre secondes après le
+> commit (nouveau banc, 44 cas). Je comparais 44 − 31. Sur chacune des deux
+> versions prise séparément, l'écart imputable au bug est de **5** (36 → 31 et
+> 44 → 39). Le signe qui aurait dû m'alerter est dans mes propres sorties : un
+> cas y **change de nom** entre les deux passes (« un lot de nœuds ILLISIBLES ne
+> lève pas, et ne fait pas perdre les bons » devient deux cas distincts) — un
+> nom de cas ne change pas sur un fichier qui n'a pas bougé.
+>
+> **Ce que ça ne change pas** : mes deux runs du § 2.3 (arbre patché à 14:22:37,
+> arbre nu à 14:24:48) sont **tous deux postérieurs** au commit, donc joués sur
+> le **même** instrument `5d744cd` — le diff à 0 ligne compare bien deux runs
+> comparables, et les 327 champs / 0 écart sont mesurés avec le banc **durci**.
 
 Je l'ai contournée **sans toucher à l'instrument** : `/tmp/lien-encre` →
 le dépôt, et `node --preserve-symlinks-main --preserve-symlinks`. Les octets du
@@ -285,30 +315,23 @@ les sept symboles que j'ai choisis.
 
 ## 5. Risques et questions ouvertes — sans lissage
 
-1. **Un défaut d'instrument reste ouvert dans `bancs/banc-etage.mjs`, et il a
-   survécu à la v2** : `FICHIER_BASE` avec `.pathname` fait sauter **toute** la
-   section de neutralité, en silence, dès qu'on le joue depuis le dépôt (dont le
-   chemin a des espaces). Le banc rend alors un « 30 OK · 1 KO » qui a l'air de
-   couvrir la promesse. **Je ne l'ai pas corrigé** — ce n'est pas ma mission.
-   `fix-etage` a committé sa v2 (`5d744cd`, « 44 cas au lieu de 36 »)
-   **pendant** mon rejeu, et **la ligne 61 porte toujours `.pathname`** :
-   vérifié à HEAD après son commit. Le correctif est d'une ligne :
-   `fileURLToPath(new URL(…))`, exactement ce que `banc-zoom-profond.mjs` fait
-   déjà et documente à sa ligne 381. **À signaler à `fix-etage`.**
+1. **Le défaut `.pathname` est SOLDÉ — plus une réserve, une dette payée.**
+   Signalé à `fix-etage`, qui l'a reproduit de bout en bout (worktree monté dans
+   un chemin à espaces, ce qui **prouve** le bug au lieu de l'éviter comme mon
+   lien symbolique), et le lead l'a committé : **`9bd8b00`**, `fileURLToPath` au
+   lieu de `.pathname`. Vérifié par `fix-etage` sur le fichier tel que committé,
+   depuis un chemin à espaces : **44 OK · 0 KO · 2 CP, vert**, les cinq cas
+   revenus, les quatre `NEUTRE` à 99/99/99/30 champs et 0 écart. Le banc se
+   rejoue désormais depuis le dépôt principal sans contournement.
 
-   ⚠️ **Conséquence sur la traçabilité de ce rapport** : mes mesures d'étage ont
-   été jouées sur `banc-etage.mjs` @ **`dea0a6b`** (la version de HEAD au moment
-   des runs, 14:14 → 14:27). La v2 `5d744cd` est arrivée **après**. Un rejeu
-   avec la v2 rendra d'autres comptes de cas — mais la grandeur qui porte la
-   promesse (327 comparaisons / 0 écart, et le diff nu/patché à 0 ligne) est
-   indépendante du nombre de cas.
-
-2. **Mon compte de cas au banc d'étage (43 OK) ne coïncide pas avec le 35/36
-   annoncé par `zoom-t0`** sur sa base pré-rebasage, alors que nous jouons le
-   même fichier `dea0a6b`. Je n'ai pas pu en attribuer la cause (le journal de
-   `zoom-t0` est mort avec le scratchpad au redémarrage). Ce qui coïncide
-   **exactement**, en revanche, c'est le chiffre qui porte la promesse : 327
-   comparaisons / 0 écart. Je le signale plutôt que de le taire.
+2. **Ma réserve « 43 OK ne coïncide pas avec le 35/36 de `zoom-t0` » est
+   RÉSOLUE, et sa cause est la même que celle de l'erratum ci-dessus** : je ne
+   jouais pas le fichier que je croyais. Ma passe 2 est tombée 54 secondes après
+   le commit `5d744cd` qui portait le banc de 36 à 44 cas. Il n'y a plus rien
+   d'inexpliqué ici — et la leçon, pour moi, est que **le sha de l'instrument se
+   relève à CHAQUE run, pas une fois par mission** : mon bloc 1 le loguait, mes
+   blocs 2 à 5 ne le loguaient plus, et c'est exactement là que je me suis
+   trompé. Le brief me le demandait ; je ne l'ai appliqué qu'au premier bloc.
 
 3. **La neutralité est prouvée là où ce jalon promet d'être neutre, pas
    partout.** Le banc d'étage mesure le zoom ordinaire et la bascule ; les cinq
