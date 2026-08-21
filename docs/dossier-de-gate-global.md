@@ -304,7 +304,7 @@ session, chiffres dans les messages de commit) :
 |---|---|---|
 | **Découpe T4** — le garde d'arc transverse | ⚠️ **la tranche s'est RÉFUTÉE elle-même**, voir ci-dessous — il reste son observabilité | `adbc927` |
 | **Découpe T5** — le plan de la lame droite | la lame ⌥ pose une face de coupe **alignée sur elle**, des deux côtés — ⚠️ **avec la même limite d'angle que le lasso, § 5.1** | `146b1a3` |
-| **Zoom phase 1, T2** — LA LOUPE | la re-tessellation locale ré-ancrée. ⚠️ **Corrigé après coup (constat n°23)** : elle ne répare que le terme de TRANSLATION — l'étendue du mesh reste entière, et l'encre DISPARAÎT au-delà de ~10^12 sur un trait long. Le vrai correctif est le clip au visible (T3), en chantier | `0fa5d4e` |
+| **Zoom phase 1, T2** — LA LOUPE | la re-tessellation locale ré-ancrée. ⚠️ **Corrigé après coup (constat n°23)** : elle ne répare que le terme de TRANSLATION — l'étendue du mesh reste entière, et l'encre DISPARAÎT au-delà de ~10^12 sur un trait long. Le vrai correctif est le clip au visible (T3), **committé depuis** (`e0fec4b`, 2026-08-20 — l'encre revient, § 5.2) | `0fa5d4e` |
 | **Zoom phase 1, T4** — seuils + HUD | les seuils de la loupe sourcés à la mesure (deux propositions de changement REFUSÉES par leurs propres chiffres), ligne HUD | `aca16cf` |
 | **Visée T6** | le rayon de prise du clic/gomme/lasso suit le trait RÉEL : resserré sur un morceau fin, élargi sur un trait épais | `2a51e99` |
 | **Découpe T7** — la gomme DESTRUCTIVE | « effacé donc effacé » : un coup de gomme DÉCOUPE les traits au lieu de poser une bande qui les masque. ⚠️ **Une question nommée t'attend, § 2.4** ; 7 refus nommés, dont symétrie et translucide | `8455a61` |
@@ -420,6 +420,66 @@ document.** C'est mesuré au banc, pas supposé.
   convertir les bandes d'un vieux document quand TU le décides ? Ou préfères-tu
   les laisser telles quelles ?
 
+## § 2.5 — ⚠️ UNE SECONDE QUESTION NEUVE — LA BOUCLE RONDE (`?pression=v1`)
+
+*(2026-08-19 — tranche committée `d3f1064` ; posée au dossier le 2026-08-21,
+elle y manquait alors que le commit l'y annonçait)*
+
+⚠️ **Elle ne vient d'aucune des deux campagnes que ce dossier couvre** :
+`d3f1064` appartient à la campagne **ZOOM∞**, postérieure à la campagne 20 H du
+§ 3.3 (`git merge-base --is-ancestor` : `8455a61`, son dernier commit, précède
+`d3f1064`) et non décrite au § 3.
+
+**Ce qui change** : à la souris et au trackpad, la largeur du trait vient de la
+VITESSE de la main, pas d'un stylet. Cette pression simulée était normalisée par
+la **taille de brosse** : dès que la main avançait de plus de `taille` px entre
+deux points, elle saturait et ne pouvait plus que faire chuter la largeur — la
+plume rendait **41 %** de sa largeur nominale et le pinceau **31 %**
+(`src/tessellate.ts:349-351`). ⚠️ Dans ces mesures, « la plume » désigne le
+**Stylo** (`pen`, taille 6), comme le nomme le banc qui les a produites —
+`bancs/banc-boucle-ronde.mjs:229` : `nom: 'Stylo ✒︎ (« la plume »)'`. Ce n'est
+donc pas la brosse « Plume d'encrage » du parc. C'est ce qui était sous ton
+constat « la boucle n'est pas vraiment ronde ».
+
+La normalisation est désormais une constante, `PAS_REFERENCE = 34` px écran
+(`src/tessellate.ts:386`), posée par invariant : *un geste à la vitesse de
+référence rend EXACTEMENT la taille qu'affiche le curseur, et sur toutes les
+brosses* (`src/tessellate.ts:355-358`).
+
+⚠️ **ET C'EST RÉTROACTIF SUR TES DESSINS DÉJÀ FAITS.** Un trait rangé garde ses
+points bruts, pas son rayon : la récurrence est **rejouée** à chaque
+re-tessellage (LOD, cuisson d'un chunk, rechargement). Tes anciens traits souris
+vont donc s'**épaissir** vers la largeur que leur curseur annonçait à l'époque —
+mesuré **+131 % à la plume, +212 % au pinceau, +26 % au surligneur**
+(`src/tessellate.ts:396-397` ; les deux premiers chiffres sont aussi au message
+de `d3f1064`). Seuls les morceaux DÉCOUPÉS y échappent : ils portent un rayon
+déjà baké (`bakedRadius`).
+
+**De quoi COMPARER, sur TES dessins** : la porte `?pression=v1` rétablit
+l'ancienne normalisation par `size`, d'un simple rechargement (le drapeau est lu
+UNE fois au chargement, `src/tessellate.ts:417-424`, et il ne change qu'un seul
+dénominateur, `src/tessellate.ts:428`). Ce n'est pas une option de produit :
+c'est un instrument de gate, à retirer une fois que tu auras tranché.
+
+- [ ] **LA QUESTION, et elle a trois issues** :
+  - **(a)** garder le rétroactif — c'est alors une **réparation** de l'existant,
+    tes vieux traits deviennent ce que leur curseur promettait ;
+  - **(b)** exiger d'abord la tranche **« baker le rayon AU POSÉ »** (dans
+    `main.ts`, hors périmètre de `d3f1064`) — les deux mondes séparés
+    proprement : l'ancienne encre gelée telle qu'elle est, la neuve corrigée ;
+  - **(c)** rester en **v1** pour toujours.
+
+**Réserve nommée par la tranche elle-même** : `PAS_REFERENCE` est **lié par son
+invariant, pas par sa valeur**. L'invariant impose seulement qu'il vaille DEUX
+fois le pas du geste de référence ; ce geste de référence est un choix de
+RESSENTI (« un O de ~220 px refermé en ~0,4 s », soit 14 à 17 px par point
+coalescé, d'où 2 × 17 ≈ 34 — `src/tessellate.ts:362-366`). À noter en le jugeant :
+la saturation qui motive le chiffre est illustrée sur les **quatre** brosses
+historiques (tailles 5, 6, 12 et 22 — `src/tessellate.ts:346-348`,
+`src/tools.ts:168-171`), alors que le parc en compte **seize**
+(`src/types.ts:17-33`) dont les tailles par défaut descendent à 2 px
+(le traceur technique, `src/tools.ts:179`).
+
 ## § 2.3 — CE QUE LES CAMPAGNES ONT TRANCHÉ (ne le rejuge que si tu veux)
 
 Six arbitrages ne t'attendent plus. Ils sont listés ici pour que tu ne les
@@ -482,7 +542,7 @@ en dernier, qui étaient les plus graves. 12 bancs au dépôt, 135 cas verts.
 | 7 | **La paume ne coûte plus aucun trait**, et une écriture refusée se reprend toute seule et le DIT | `d926bcf` | paume, tap 2 doigts, bandeau | **D.8**, **D.9** |
 | 8 | **Zoom phase 1, T1** — l'ancre du tessellateur en un seul site. Invisible : c'est de la plomberie, neutre au bit sur 20 régimes | `22b69d1` | (rien à voir — c'est le § A.1 qui le garde) | A.1 |
 | 9 | *Travaux de mesure sans effet visible* : l'oracle du zoom profond (`051cbb2`), les quatre paris (`5f1a6a6`), la représentation sans plafond (`79be8ec`) | — | — | — |
-| 10 | **LA LOUPE** — re-tessellation locale ancrée près de la caméra (plafond 24, hystérésis). ⚠️ le « mur reculé à 10^10 » annoncé était mesuré par un instrument aveugle à l'ÉTENDUE — voir § 5.2 et le constat n°23 : l'enveloppe réelle d'un trait long reste ~10^12 | `0fa5d4e` | plonger au cœur d'un trait | **D.6**, § 5.2 |
+| 10 | **LA LOUPE** — re-tessellation locale ancrée près de la caméra (plafond 24, hystérésis). ⚠️ le « mur reculé à 10^10 » annoncé était mesuré par un instrument aveugle à l'ÉTENDUE — voir § 5.2 et le constat n°23 : l'enveloppe réelle d'un trait long **était alors** ~10^12 — c'est T3, committée le lendemain de cette campagne (`e0fec4b`), qui l'a repoussée à 10^15 (§ 5.2) | `0fa5d4e` | plonger au cœur d'un trait | **D.6**, § 5.2 |
 | 11 | **Découpe T4 retirée par sa propre mesure** — il reste l'observabilité du garde | `adbc927` | (rien — voir § 1.4) | § 1.4 |
 | 12 | **La lame ⌥ coupe en biais comme le lasso** — même loi, même code partagé | `146b1a3` | lame en biais sur un trait épais | **D.2**, § 5.1 |
 | 13 | **Seuils de la loupe sourcés à la mesure** + ligne HUD (touche `d`) — deux changements de seuil proposés puis REFUSÉS par leurs propres chiffres | `aca16cf` | (HUD debug seulement) | § 5.2 |
@@ -670,7 +730,8 @@ faut-il payer l'élargissement du recouvrement ?
 
 ### Et la LAME ⌥ vient de rejoindre exactement le même arbitrage
 
-*(2026-08-19 — tranche committée `8455a61`, § 1.4)*
+*(2026-08-19 — tranche committée `146b1a3` (Découpe T5), § 1.4 — le SHA écrit
+ici jusqu'au 2026-08-21 était `8455a61`, qui est celui de la gomme destructive)*
 
 Ce qui précède parle du lasso. **La lame droite ⌥ tombe sous la même loi, pour
 la même raison, et elle sera fermée par le même chantier.**
@@ -705,10 +766,20 @@ question ci-dessus vaut pour le lasso ET pour la lame.
 Tu vas lire deux chiffres qui n'ont pas l'air d'accord. **Ils le sont : ils ne
 mesurent pas la même chose.**
 
-- **LA BUTÉE — ×10^11 — est un FAIT** : c'est là que le zoom s'ARRÊTE, et c'est
-  le chiffre que l'app t'annonce (§ D.6.1). Elle est posée à la limite
-  **structurelle**, celle au-delà de laquelle l'image se casse en bandes — ton
-  constat n°22.
+- **LA BUTÉE — ×10^11 — est un FAIT**, et elle n'a pas bougé : c'est là que le
+  zoom s'ARRÊTE, et c'est le chiffre que l'app t'annonce (§ D.6.1). ⚠️ **Le
+  ×10^11 est un RATIO, pas un zoom absolu**, et il se compose avec une borne
+  absolue : `butée = min(RATIO_MAX × maxDrawZoom, MAX_ZOOM)`, avec
+  `RATIO_MAX = 1e11` (`const RATIO_MAX` dans `src/main.ts`, appliqué par sa
+  fonction `majPlafondZoom()`) et `MAX_ZOOM = 1e15` (`const MAX_ZOOM`,
+  `src/camera.ts:66`, composé par le getter `buteeEffective` du même fichier).
+  De l'encre posée profond ouvre donc le ratio — et dès qu'elle dépasse ×10^4,
+  c'est la borne absolue qui domine, comme le dit le commentaire d'en-tête de
+  `RATIO_MAX` lui-même.
+  La butée a été posée à la limite **structurelle** d'alors, celle au-delà de
+  laquelle l'image se cassait en bandes — ton constat n°22 — et c'est cette
+  limite-là, pas la butée, que T3 a repoussée, dans les termes de son banc
+  (encadré sous le tableau).
 - **LA FIDÉLITÉ DE BORD — ~10^4 à 10^5 — est une QUALITÉ** : c'est là où l'encre
   ANCIENNE commence à dériver sous le pixel, et où la main cesse de commander
   franchement le pan.
@@ -735,13 +806,43 @@ recule d'autant), le rastériseur f32 du GPU cesse de couvrir l'écran :
 pendant que tu voyais le vrai : la sonde de la loupe (aveugle à l'étendue) et
 l'extract du banc (qui ne lit pas le même rendu que ton écran). **Le correctif
 est la tranche T3 « clip au visible »** (ne tesseller que la portion du trait
-dans la fenêtre, ré-ancrée) — en chantier dans la campagne en cours, avec la
-correction des deux instruments AVANT tout banc.
+dans la fenêtre, ré-ancrée) — **elle est COMMITTÉE depuis** (`e0fec4b`,
+2026-08-20), les deux instruments ayant bien été corrigés d'abord, dans un
+commit séparé et antérieur (`9a77d30`).
 
-La butée n'inscrit d'ailleurs **aucune constante en dur** : elle lit une
-fonction, précisément pour que la loupe la fasse reculer d'elle-même sans qu'on
-ait à la réécrire.
-Source : `docs/zoom-profond.md:221-230`.
+⚠️ **CE QUE T3 A DÉPLACÉ, ET CE QU'ELLE N'A PAS TOUCHÉ**
+
+*(2026-08-21 — les trois lignes du tableau ci-dessus sont d'AVANT T3. Chiffres et
+libellés repris du message de `e0fec4b`, mesurés par son banc zoom profond :
+88 OK · 8 KO classés.)*
+
+| ce qui est mesuré | avant T3 | après T3 |
+|---|---|---|
+| encre couvrante à 10^11, 10^13, 10^14 et 10^15 | **0 %** | **~50 %** (200/200 colonnes à chaque décade, captures regardées par la garde) |
+| pire étendue écran d'un trait | 4,32e17 px | **9,61e3 px** |
+| « structure » | 10^10 | **10^15** |
+| « bord » | 10^10 | **10^13** (réserve nommée au commit) |
+
+Le gain est **ATTRIBUÉ** au clip, et pas seulement constaté : la contre-preuve
+`?fenetre=0` — même loupe, même ancre, aucun clip — retombe à 10^10.
+
+**Ce que T3 ne touche pas** : la butée de ratio ci-dessus (elle est intacte), et
+le **quantum de pan, qui reste figé au-delà de 10^13** — réserve nommée au
+commit, du ressort de la phase 2, qui n'est pas finie.
+
+⚠️ **Et la recommandation d'origine n'est suivie qu'à MOITIÉ** — « que le clamp
+n'inscrive aucune constante mais lise une fonction : la phase 1 la fait alors
+reculer toute seule » (`docs/zoom-profond.md:230-232`). Le terme de RATIO, oui :
+il se dérive de l'encre du document (`RATIO_MAX × maxDrawZoom`, où le
+`maxDrawZoom` est tenu à jour à chaque trait créé), donc la loupe le fait bien
+reculer sans qu'on réécrive rien. Mais la borne `MAX_ZOOM = 1e15`
+(`const MAX_ZOOM`, `src/camera.ts:66`) est, elle, **EN DUR** — et c'est elle qui
+domine dès que l'encre dépasse ×10^4. Le dossier a longtemps écrit l'inverse
+(« la butée n'inscrit aucune constante en dur ») : la phrase décrivait la
+RECOMMANDATION, pas le code livré. Corrigé le 2026-08-21.
+
+**Source du tableau des trois enveloppes ci-dessus** :
+`docs/zoom-profond.md:221-230`.
 
 ## § 5.3 — Le texte est en CONTOUR, pas en PLEIN
 

@@ -1644,10 +1644,17 @@ const LOUPE_A_BAS = nombreDUrl('loupeBas', 1.0e5)
  * compte les fois où la garde ci-dessous a dû forcer la main, et le banc
  * l'assert à zéro sur un balayage de pan.
  *
- * Valeur : 16 écrans, SOURCÉE au banc de coût (`banc:zoom-profond`, section du
- * coût) parmi 4/8/16/32 — cf. le rapport de tranche. Remplaçable par
- * `?fenetreM=` (leçon n°107 : un seuil qu'on ne peut pas bouger ne peut pas
- * être encadré par son propre A/B).
+ * Valeur : 16 écrans. Ce qui la tient est un plancher THÉORIQUE, et sa
+ * dérivation tombe juste : la caméra est à `g/2 < 1 écran` de l'ancre, la vue en
+ * occupe un demi de plus, et le cœur sûr retire 1 écran de chaque côté, d'où
+ * `M/2 > 1 + 0,5 + 1`, soit **M > 5**. La marge se lit par rapport à SA
+ * référence, et il y en a deux (leçon n°119) : **×3,2 sur le plancher théorique
+ * 5**, **×2 sur le premier dyadique qui le franchit, 8**. Couverture en COÛT par
+ * le cas `M` de `bancs/banc-zoom-profond.mjs` — la marge est achetée pour rien,
+ * et c'est le point ; en revanche **aucune mesure ne DÉPARTAGE 8 de 16 à ce
+ * jour** : le balayage ne sépare que 4 de 8. Remplaçable par `?fenetreM=`
+ * (leçon n°107 : un seuil qu'on ne peut pas bouger ne peut pas être encadré par
+ * son propre A/B).
  */
 const LOUPE_FENETRE_M = nombreDUrl('fenetreM', 16)
 /**
