@@ -127,6 +127,62 @@ const ZOOMS_FAR = [0.02, 0.05]
  * bascule qu'elle disparaît. */
 const ZOOMS_PROFONDS = [1e9, 5e9, 5e10]
 
+/**
+ * LE SUIVI DE BORD (§ 9bis) — les grandeurs, annoncées avant la mesure.
+ *
+ * Les trois relevés de `ZOOMS_PROFONDS` ci-dessus sont SATURÉS (72541/72541, la
+ * fenêtre entière), et un relevé saturé ne discrimine que la disparition totale
+ * de l'encre. Le § 9bis mesure donc un BORD, en le SUIVANT palier par palier :
+ * il est relocalisé puis ramené au centre de la fenêtre avant chaque zoom.
+ *
+ * · `BORD_PALIER` — le facteur d'un palier. ×4 plutôt que ×10 : l'erreur de
+ *   recentrage (sous le pixel) est multipliée par ce facteur au palier suivant,
+ *   et doit rester très loin des 120 px de demi-fenêtre.
+ * · `BORD_ZOOM_MIN` — au-dessous, on ne fait que suivre ; on ne mesure pas.
+ * · `BORD_ZOOM_ASSERT` — le premier zoom au-delà de 2³², donc APRÈS bascule :
+ *   c'est là que le cas parle de la profondeur et pas du domaine ordinaire.
+ * · `BORD_ZOOM_CIBLE` — où l'on s'arrêterait si la BUTÉE du document ne le
+ *   faisait pas d'abord. Elle le fait : le plafond dérivé de l'encre vaut 10¹¹
+ *   sur cette planche (mesuré, `etageCam().plafond`), et le zoom total y est
+ *   clampé. Le cas DIT par quoi il s'est arrêté au lieu de prétendre aller plus
+ *   loin — et la cible reste au-dessus pour que ce soit la butée qui parle.
+ * · `BORD_TAUX` — la bande de remplissage attendue quand un bord franc traverse
+ *   le centre de la fenêtre. Elle est posée entre les DEUX colonnes de l'A/B que
+ *   ce banc joue (n°107), toutes deux mesurées ici :
+ *
+ *   | build | z1,0·10⁶ → z6,9·10¹⁰ | z1,0·10¹¹ (la butée) |
+ *   |---|---|---|
+ *   | livré | 36421/72541 = **0,502** partout | 0,502 |
+ *   | clip au visible DÉSARMÉ (`clipFenetreActif = false`) | 0,502 | **0,249** |
+ *
+ *   0,4-0,6 laisse donc 10 points de marge à une valeur qui ne bouge pas d'un
+ *   pixel sur dix paliers, et refuse largement le 0,249 du clip désarmé — comme
+ *   elle refuserait la SATURATION (1,0) et le VIDE (0,0), les deux états où une
+ *   fenêtre ne dit plus rien.
+ * · `BORD_PLACE` — la bande de la PRÉMISSE, volontairement plus large que celle
+ *   de l'oracle : elle n'établit que « la fenêtre a la place de bouger », et
+ *   elle doit rester debout quand l'oracle tombe (sinon un défaut du produit se
+ *   lirait « le banc n'a pas pu mesurer »). Le 0,249 du clip désarmé est DANS
+ *   cette bande-là, et c'est voulu.
+ * · `BORD_DERIVE` — et le taux ne doit pas DÉRIVER d'un palier à l'autre : un
+ *   bord qui se déformerait ou se rongerait en profondeur sans disparaître
+ *   pourrait rester dans la bande ci-dessus. Même A/B : **0,000** sur le build
+ *   livré (du premier palier au dernier, bascule comprise) contre **0,253** clip
+ *   désarmé. C'est cette grandeur-là qui porte le rouge, et la marge n'est pas
+ *   symétrique : ×5,1 au-dessus du seuil côté défaut (0,253 pour 0,05), et zéro
+ *   exactement côté livré.
+ */
+const BORD_PALIER = 4
+const BORD_ZOOM_MIN = 1e6
+const BORD_ZOOM_ASSERT = 5e9
+const BORD_ZOOM_CIBLE = 1e13
+const BORD_TAUX = [0.4, 0.6]
+const BORD_PLACE = [0.05, 0.95]
+const BORD_DERIVE = 0.05
+/** Combien de paliers mesurés au minimum — sinon le cas serait vert sur un
+ * suivi qui a lâché au deuxième pas (n°101 : un ratio sur ensemble vide). */
+const BORD_PALIERS_MIN = 6
+
 /** ⚠️ Et la borne HAUTE de cette liste est MESURÉE, pas choisie : à `z = 0,1`
  * la planche `?seed=8000` rend déjà `farMode: false` (relevé à la capture de
  * référence). Un balayage qui l'y aurait inclus aurait mesuré le chemin
@@ -429,10 +485,18 @@ async function releverLes4(page, cdp) {
   )
   // ⚠️ LA SONDE PROFONDE — ce que la vue rend À UN ZOOM QUI FAIT BASCULER.
   // Elle est dans le relevé PARTAGÉ, donc le témoin la porte aussi : c'est la
-  // seule façon de savoir si « rien ne s'affiche à 5·10⁹ » est un effet de la
-  // tranche ou l'état du moteur AVANT elle. Un seuil absolu (« ≥ 90 % d'encre »)
-  // aurait été un critère inventé — mesuré à 0/72541 des DEUX côtés, il aurait
-  // accusé la tranche d'un comportement qu'elle n'a pas changé.
+  // seule façon de savoir si ce qui s'affiche à 5·10⁹ est un effet de la
+  // tranche ou l'état du moteur AVANT elle.
+  //
+  // ⚠️ ET CE RELEVÉ-LÀ SATURE — il faut le DIRE plutôt que le laisser passer
+  // pour une mesure fine. Le témoin rend `72541 px` aux TROIS zooms, soit les
+  // 301 × 241 pixels de `FEN` : la fenêtre est ENTIÈREMENT dans l'encre (le
+  // trait de référence fait 24 px de large à zoom 1, donc 2,4·10¹⁰ px d'écran
+  // à 10⁹, et la caméra est ancrée en son milieu). Un tel relevé ne voit qu'UNE
+  // chose : la disparition totale de l'encre. C'est ce qu'il surveille, et rien
+  // d'autre — un seuil absolu (« ≥ 90 % d'encre ») y aurait été VERT sans rien
+  // prouver, pas accusateur. Ce que rend un BORD d'encre en profondeur se
+  // mesure au § 9bis, sur une fenêtre dont la non-saturation est assertée.
   await planter(page, cdp, SEMIS)
   const hex = await couleur(page)
   out.profond = {}
@@ -728,12 +792,76 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
         ref !== null && fin !== null && Math.abs(fin.sx - ref.sx) < 1 && Math.abs(fin.sy - ref.sy) < 1 && plonge.bascules >= 1,
       )
       await poserZoom(page, 6e9)
-      const horsRacine = await page.evaluate(() => window.__encre.camera.rebaseIfNeeded())
+      /**
+       * ⚠️ LE GARDE `node ≠ 0`, EXERCÉ SEUL — sinon ce cas ne mesure pas ce
+       * qu'il nomme. `rebaseIfNeeded` ouvre sur DEUX refus : hors racine
+       * (camera.ts, `if (this.node !== 0) return null`) puis « le produit est
+       * sous le seuil ». À l'étage, sans rien faire, le produit vaut ~0 : le
+       * SECOND rend `null` à lui tout seul, et un cas qui ne lit que ce `null`
+       * reste vert quand le PREMIER disparaît (mesuré : la suppression de la
+       * ligne laissait les 36 cas verts). On fabrique donc la seule condition
+       * qui isole le premier : `node ≠ 0` AVEC un produit AU-DESSUS du seuil.
+       *
+       * ⚠️ Par `panDirect`, et le choix de l'écrivain EST la mesure. `panBy`
+       * n'écrit que la CIBLE (`_tx/_ty`) : `_x` resterait à ~0, et comme
+       * `rebaseIfNeeded` rend `{dx: _x, dy: _y}`, un rebasage qui MORD y serait
+       * un `{dx:0, dy:0}` sans effet — le second membre de ce cas (« il n'écrit
+       * rien ») ne pourrait alors pas tomber, et prétendrait pourtant surveiller
+       * le saut. `panDirect` écrit la cible PUIS la valeur rendue
+       * (`_x = _tx`), donc l'offset qu'un rebasage retrancherait est réel et se
+       * voit. Ni l'un ni l'autre ne traverse `racine()` — ce sont des deltas —,
+       * donc `node` reste à l'étage et le cas peut rougir (motif n°109).
+       *
+       * Et tout — pan, mesure, appel, retour — tient dans UN evaluate : aucune
+       * frame ne voit cette pose, rien ne fuit vers les cas suivants (n°102), et
+       * le retour du pan est MESURÉ (`ecartPx`), pas supposé.
+       */
+      const PAN_SEUIL = 1e13
+      const horsRacine = await page.evaluate((D) => {
+        const E = window.__encre
+        const c = E.camera
+        const avant = { x: c.x, y: c.y, tx: c.tx, ty: c.ty }
+        c.panDirect(D, 0)
+        const pendant = E.etageCam()
+        const rebase = c.rebaseIfNeeded()
+        c.panDirect(-D, 0)
+        c.stopGlide()
+        return {
+          node: pendant.node,
+          produit: pendant.produitRebase,
+          seuil: pendant.seuilRebase,
+          rebase,
+          // Le refus doit être MUET : un rebasage qui mord met `_x` à ZÉRO et
+          // retranche le même offset de la cible — la pose ne reviendrait donc
+          // pas de son aller-retour. On lit l'écart en px ÉCRAN, la seule unité
+          // commune aux deux étages.
+          ecartPx:
+            Math.max(
+              Math.abs(c.x - avant.x),
+              Math.abs(c.y - avant.y),
+              Math.abs(c.tx - avant.tx),
+              Math.abs(c.ty - avant.ty),
+            ) * c.zoom,
+        }
+      }, PAN_SEUIL)
+      j.cas(
+        'prémisse · le refus est exercé DANS SA CONDITION PROPRE — hors racine ET au-dessus du seuil',
+        'node ≠ 0 et produit ≥ seuil (sinon c’est le SECOND garde qui rend null, et le premier peut disparaître sans un rouge)',
+        `node ${horsRacine.node} · produit ${horsRacine.produit.toExponential(2)} / seuil ${horsRacine.seuil.toExponential(0)}`,
+        horsRacine.node !== 0 && horsRacine.produit >= horsRacine.seuil,
+      )
       j.cas(
         'et hors racine le REBASAGE SE REFUSE — il rendrait un offset local pour des origines de racine',
-        'rebaseIfNeeded rend null tant que node ≠ 0',
-        `node ${(await etageCam(page)).node} · rebase ${JSON.stringify(horsRacine)}`,
-        horsRacine === null,
+        // La tolérance est posée entre les DEUX colonnes mesurées ici (n°107) :
+        //   · build livré                → `ecartPx` **0,0 px écran** (l'aller-
+        //     retour du pan est exact ; `rebase` rend `null`) ;
+        //   · garde `node !== 0` retiré  → `rebase` rend `{dx: 7,16·10¹², dy: 0}`
+        //     et la pose ne revient pas : **1,0·10¹³ px écran**.
+        // 0,05 px — un vingtième de pixel, invisible — est donc à quatorze
+        // ordres de grandeur du défaut et au-dessus du bruit d'un f64.
+        'rebaseIfNeeded rend null tant que node ≠ 0, MÊME le seuil franchi, et il n’écrit rien (< 0,05 px écran)',
+        `rebase ${JSON.stringify(horsRacine.rebase)} · pose rendue à ${horsRacine.ecartPx.toExponential(1)} px écran`,
+        horsRacine.rebase === null && horsRacine.ecartPx < 0.05,
       )
     }
 
@@ -768,18 +896,71 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
           return { sx: c.worldToScreenX(s.wx0, s.wy0), sy: c.worldToScreenY(s.wx0, s.wy0) }
         })
       const ref = await ou()
-      const avantP = await etageCam(page)
+      /**
+       * ⚠️ ON TRANSLATE LA CAMÉRA AVANT DE MESURER, DES DEUX CÔTÉS. `planter`
+       * recharge à l'origine et `poserZoom` ancre au CENTRE de la fenêtre :
+       * sans pan, `|centre|` vaut EXACTEMENT 0 et le produit vaut 0 sous la
+       * bonne formule COMME sous la fausse — l'assertion ne pouvait pas tomber
+       * (mesuré : « racine 0.00e+0 → étage 1 0.00e+0 » sous le sabotage qu'elle
+       * annonce voir). Le pan est le seul moyen de fabriquer un `|centre|`, et
+       * il est RENDU dans le même evaluate, avant toute frame (n°102).
+       */
+      const PANS_MESURE = 3
+      const panMesure = (n) =>
+        page.evaluate((k) => {
+          const E = window.__encre
+          const c = E.camera
+          for (let i = 0; i < k; i++) c.panDirect(-400, -250)
+          const m = E.etageCam()
+          for (let i = 0; i < k; i++) c.panDirect(400, 250)
+          // Le RÉSIDU du rangement, rendu avec la mesure : un cas qui range
+          // sans le dire demande qu'on le croie (n°102). C'est le produit
+          // surveillé lui-même, relu après l'aller-retour — donc en px écran,
+          // dans la même unité que la mesure qui précède.
+          return { ...m, residu: E.etageCam().produitRebase }
+        }, n)
+      const avantP = await panMesure(PANS_MESURE)
       await poserZoom(page, 6e9)
-      const apresP = await etageCam(page)
-      // ⚠️ LA MESURE QUI SÉPARE LES POLARITÉS. `produitRebase` est |centre| × zoom
-      // en px ÉCRAN : au sortir d'une descente il vaut quelques milliers (l'ancre
-      // dyadique est SOUS la caméra). La version FAUSSE — celle qui aurait
-      // multiplié la coordonnée locale par le zoom TOTAL, exactement le glissement
-      // d'unité de la butée — rendrait ≈ 1,2·10¹³, soit AU-DESSUS du seuil : ce
-      // cas la voit passer au rouge.
+      const apresP = await panMesure(PANS_MESURE)
+      /**
+       * ⚠️ LA MESURE QUI SÉPARE LES POLARITÉS — et elle ne sépare que si la
+       * version FAUSSE dépasse le seuil ici, à cette translation-là (n°114 :
+       * écrire la version fausse la plus plausible et vérifier que le banc la
+       * voit). Cette version-là multiplierait la coordonnée LOCALE par le zoom
+       * TOTAL, exactement le glissement d'unité de la butée ; ce qu'elle
+       * rendrait se DÉRIVE de la sonde — le produit livré est `|centre| × zoom
+       * LOCAL`, et `zoomTotal / zoomLocal` est le facteur de racine — sans
+       * recopier la formule de production (n°66).
+       */
+      const produitFaux = apresP.produitRebase * (apresP.zoomTotal / apresP.zoomLocal)
+      /**
+       * ⚠️ LE SEUIL DU RÉSIDU EST LÂCHE, ET C'EST VOULU. Il ne mesure qu'une
+       * chose : l'aller-retour du pan a-t-il RENDU la pose, ou le cas laisse-t-il
+       * 1 200 px écran derrière lui pour les cas suivants (n°102) ? Trois
+       * colonnes, toutes mesurées ici :
+       *   · build livré                     racine 0,0 · étage **1,6·10⁻¹³**
+       *   · formule du produit sabotée      étage **6,8·10⁻⁴** — c'est le MÊME
+       *     résidu physique, lu à travers une sonde fausse (×2³²), pas un
+       *     rangement raté ;
+       *   · rangement réellement raté       ≈ **1,2·10³** (le pan non annulé).
+       * 10⁻² px écran sépare donc le troisième cas des deux autres — et
+       * surtout, il empêche cette PRÉMISSE de tomber en même temps que son
+       * oracle : un banc dont la prémisse rougit dit « je n'ai pas pu mesurer »
+       * là où il devrait dire « le produit a changé ».
+       */
+      const RESIDU_MAX = 1e-2
+      j.cas(
+        'prémisse · la translation donne au cas la PLACE de rougir, et elle est RANGÉE',
+        `|centre| ≠ 0 à l’étage après ${PANS_MESURE} pans de 400×250 px, sous la version fausse le produit dépasserait le seuil, et l’aller-retour rend la pose (résidu < ${RESIDU_MAX} px écran des DEUX côtés)`,
+        `produit ${apresP.produitRebase.toExponential(2)} · version fausse ${produitFaux.toExponential(2)} / seuil ${apresP.seuilRebase.toExponential(0)} · résidus racine ${avantP.residu.toExponential(1)} / étage ${apresP.residu.toExponential(1)} px écran`,
+        apresP.produitRebase > 0 &&
+          produitFaux >= apresP.seuilRebase &&
+          avantP.residu < RESIDU_MAX &&
+          apresP.residu < RESIDU_MAX,
+      )
       j.cas(
         'le produit surveillé par le rebasage reste DANS son unité après la bascule',
-        `|centre| × zoom en px écran < seuil ${apresP.seuilRebase.toExponential(0)} (la version fausse rendrait ≈ 1,2·10¹³)`,
+        `|centre| × zoom en px écran < seuil ${apresP.seuilRebase.toExponential(0)} (la version fausse rendrait ${produitFaux.toExponential(2)} ici)`,
         `racine ${avantP.produitRebase.toExponential(2)} → étage ${apresP.node} ${apresP.produitRebase.toExponential(2)}`,
         apresP.node !== 0 && apresP.produitRebase < apresP.seuilRebase,
       )
@@ -991,11 +1172,15 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
         Math.abs(lu.largeurRendue - W) < 1 && lu.dedans === true,
       )
       // ⚠️ ET LE BOUT DE LA CHAÎNE : le rendu — mesuré CONTRE LE TÉMOIN, à
-      // trois zooms dont deux font basculer. Un seuil absolu aurait été un
-      // critère inventé : mesuré, ce moteur rend 0 px d'encre à 5·10⁹ **des
-      // deux côtés** (c'est l'état du zoom profond AVANT la tranche, pas un
-      // effet d'elle). Ce que la tranche doit prouver, c'est qu'elle ne CHANGE
-      // RIEN à ce rendu-là — ni en mieux ni en moins.
+      // trois zooms dont deux font basculer. Ce que la tranche doit prouver
+      // ici, c'est qu'elle ne CHANGE RIEN à ce rendu-là — ni en mieux ni en
+      // moins.
+      //
+      // ⚠️ ET CE QUE CE CAS NE PEUT PAS VOIR, dit une fois pour toutes (n°122) :
+      // mesuré des DEUX côtés, ce moteur rend la fenêtre PLEINE aux trois
+      // zooms — 72541/72541, c'est-à-dire saturée. La comparaison au témoin n'y
+      // discrimine donc que la DISPARITION de l'encre, jamais un changement de
+      // forme ou de position. Le bord, lui, se mesure au § 9bis.
       const baseP = existsSync(FICHIER_BASE) ? JSON.parse(readFileSync(FICHIER_BASE, 'utf8')) : null
       if (baseP !== null && baseP.regimes.profond !== undefined) {
         await planter(page, cdp, SEMIS)
@@ -1008,15 +1193,165 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
           const t = baseP.regimes.profond[`z${z}`]
           const et = await etageCam(page)
           if (m.n !== t.n || m.sig !== t.sig) identique = false
-          lignes.push(`z${z.toExponential(0)} node ${et.node} : témoin ${t.n} px → ${m.n} px`)
+          const px = (FEN[2] - FEN[0] + 1) * (FEN[3] - FEN[1] + 1)
+          lignes.push(
+            `z${z.toExponential(0)} node ${et.node} : témoin ${t.n} px → ${m.n} px (${((100 * m.n) / px).toFixed(0)} % de la fenêtre)`,
+          )
         }
         j.cas(
           'et le RENDU en profondeur est INCHANGÉ par la tranche — témoin à l’appui',
-          'mêmes px d’encre et même empreinte qu’avant la tranche, aux trois zooms, dont deux qui font basculer',
+          'mêmes px d’encre et même empreinte qu’avant la tranche, aux trois zooms, dont deux qui font basculer (fenêtre SATURÉE : ce cas ne voit que la disparition de l’encre — le bord est au § 9bis)',
           lignes.join(' · '),
           identique,
         )
       }
+    }
+
+    /* ══ 9bis. LE RENDU PROFOND VU SUR UN BORD — une fenêtre qui NE SATURE PAS ══ */
+    {
+      /**
+       * ⚠️ POURQUOI CE § EXISTE. Le relevé profond du § 9 mesure une fenêtre
+       * ENTIÈREMENT dans l'encre (72541/72541 des deux côtés) : il ne peut voir
+       * que la disparition TOTALE, et rien de ce qui déplace, déforme ou ronge.
+       * « Une fenêtre saturée ne peut plus rien dire » est la règle que le § des
+       * zooms ordinaires s'impose plus haut (l.92-105) ; elle vaut ici aussi, et
+       * un cas qui l'oublie est infalsifiable (n°123).
+       *
+       * Pour qu'une fenêtre discrimine, il lui faut un BORD — et en profondeur
+       * le bord ne s'atteint pas en visant : à 10⁹, la demi-épaisseur du trait
+       * (12 px monde) est à 1,2·10¹⁰ px de l'écran, et une erreur de 0,5 px
+       * monde sur sa position en met 5·10⁸ à côté. On le SUIT donc : à chaque
+       * palier de ×4, le bord est relocalisé DANS la fenêtre, ramené au centre
+       * par un pan, et le zoom est ancré au centre. L'erreur résiduelle est
+       * alors sous le pixel et le palier suivant ne peut que la quadrupler :
+       * elle reste dans la fenêtre, par construction.
+       *
+       * Ce que ce § mesure : le TAUX DE REMPLISSAGE de `FEN`. Un bord franc qui
+       * traverse son centre le met à ~0,5 ; il tombe à 0 si l'encre disparaît en
+       * profondeur, et monte à 1 si elle sature. La prémisse de non-saturation
+       * est ASSERTÉE à chaque palier retenu, avant l'oracle.
+       *
+       * ⚠️ ET CE QU'IL NE COUVRE PAS, dit ici plutôt que laissé à deviner. Le
+       * zoom s'arrête à la BUTÉE du document (`RATIO_MAX × maxDrawZoom`, soit
+       * 10¹¹ sur une planche tracée à zoom 1 — mesuré, pas supposé), et c'est
+       * précisément le seuil à partir duquel le clip au visible de T3 compte :
+       * désarmé, il ne change RIEN aux neuf premiers paliers et fait tomber le
+       * dernier de 0,502 à 0,249. La couverture de ce mécanisme-là par ce
+       * banc-ci vaut donc UN palier ; son garde reste `banc-zoom-profond.mjs`,
+       * livré avec T3, qui va au-delà de cette butée.
+       */
+      await planter(page, cdp, SEMIS)
+      const hexB = await couleur(page)
+      /** Un seul export par sondage : le remplissage de `FEN` ET la position du
+       * bord supérieur sur la colonne centrale, lus sur la même image. */
+      const sonderBord = () =>
+        page.evaluate(
+          async ([f, h, tol, cx]) => {
+            const E = window.__encre
+            const b = await E.exporter({ cadre: 'vue', telecharger: false })
+            if (!b.ok) return { erreur: `export refusé : ${b.refus}` }
+            const v = parseInt(h.replace('#', ''), 16)
+            const enc = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+            const plein = (p) =>
+              p !== null && Math.max(Math.abs(p[0] - enc[0]), Math.abs(p[1] - enc[1]), Math.abs(p[2] - enc[2])) <= tol
+            let n = 0
+            for (let y = f[1]; y <= f[3]; y++) for (let x = f[0]; x <= f[2]; x++) if (plein(E.exportPixel(x, y))) n++
+            let haut = null
+            for (let y = f[1]; y <= f[3]; y++) {
+              if (plein(E.exportPixel(cx, y))) {
+                haut = y
+                break
+              }
+            }
+            return { n, total: (f[2] - f[0] + 1) * (f[3] - f[1] + 1), haut, vide: haut === null, hautDansFenetre: haut !== null && haut > f[1] }
+          },
+          [FEN, hexB, TOL, CX],
+        )
+      const paliers = []
+      // Les DEUX raisons de s'arrêter, comptées séparément : un « rien » qui
+      // n'en nomme qu'une confirme l'hypothèse qu'on avait déjà (n°124).
+      let arret = 'cible atteinte'
+      for (let k = 0; k < 40; k++) {
+        const s = await sonderBord()
+        if (s.erreur !== undefined) {
+          arret = s.erreur
+          break
+        }
+        if (s.vide) {
+          arret = `plus d’encre dans la fenêtre au palier ${k}`
+          break
+        }
+        if (!s.hautDansFenetre) {
+          arret = `bord perdu (fenêtre pleine par le haut) au palier ${k}`
+          break
+        }
+        // ramener le bord au centre : le contenu descend de (CY − haut)
+        await page.evaluate((dy) => window.__encre.camera.panDirect(0, dy), s.haut - CY)
+        await dodo(page, 150)
+        const et = await etageCam(page)
+        if (et.zoomTotal >= BORD_ZOOM_MIN) {
+          const apres = await sonderBord()
+          paliers.push({
+            zoom: et.zoomTotal,
+            node: et.node,
+            n: apres.n,
+            total: apres.total,
+            taux: apres.n / apres.total,
+            butee: et.butee,
+          })
+        }
+        if (et.zoomTotal >= BORD_ZOOM_CIBLE) {
+          arret = 'cible atteinte'
+          break
+        }
+        // La BUTÉE, lue de deux façons : le drapeau de la sonde, et le fait que
+        // le zoom ne monte plus malgré un palier demandé. C'est le second qui
+        // arrête la boucle, parce qu'il ne dépend d'AUCUNE sonde — et le
+        // drapeau, lui, est imprimé palier par palier à côté du taux, pour que
+        // la sortie dise elle-même s'ils s'accordent.
+        const avantZoom = et.zoomTotal
+        await page.evaluate(([cx, cy, f]) => window.__encre.camera.zoomAtDirect(cx, cy, f), [CX, CY, BORD_PALIER])
+        await dodo(page, 250)
+        const apresZoom = (await etageCam(page)).zoomTotal
+        if (apresZoom <= avantZoom * 1.01) {
+          arret = `butée du document à ${apresZoom.toExponential(1)} (plafond ${et.plafond.toExponential(1)})`
+          break
+        }
+      }
+      // `butee` est IMPRIMÉ à côté du taux : c'est la mesure qui doit dire
+      // lequel des deux mécanismes a arrêté le suivi (le drapeau du document ou
+      // le zoom qui ne monte plus), pas une phrase de commentaire.
+      const dits = paliers
+        .map((p) => `z${p.zoom.toExponential(1)}/n${p.node} ${(100 * p.taux).toFixed(0)} %${p.butee ? ' [butée]' : ''}`)
+        .join(' · ')
+      j.cas(
+        'prémisse · le suivi de bord tient jusqu’en profondeur, et sa fenêtre NE SATURE PAS',
+        // ⚠️ LARGE ici, FINE à l'oracle. Cette prémisse doit établir une seule
+        // chose : la fenêtre a la PLACE de bouger (n°123), c'est-à-dire qu'elle
+        // n'est ni pleine ni vide. Lui donner la bande fine de l'oracle la
+        // ferait tomber en même temps que lui — et un défaut du produit se
+        // lirait alors « le banc n'a pas pu mesurer » au lieu de « le produit a
+        // changé ». La prémisse et l'oracle ne doivent pas tomber ensemble.
+        `au moins ${BORD_PALIERS_MIN} paliers au-delà de ${BORD_ZOOM_MIN.toExponential(0)}, chacun rempli entre ${100 * BORD_PLACE[0]} % et ${100 * BORD_PLACE[1]} % de ses ${(FEN[2] - FEN[0] + 1) * (FEN[3] - FEN[1] + 1)} px — ni saturée, ni vide`,
+        `${paliers.length} palier(s) · ${dits} · arrêt : ${arret}`,
+        paliers.length >= BORD_PALIERS_MIN &&
+          paliers.every((p) => p.taux > BORD_PLACE[0] && p.taux < BORD_PLACE[1]),
+      )
+      const profonds = paliers.filter((p) => p.zoom >= BORD_ZOOM_ASSERT)
+      // La dérive se mesure contre le PREMIER palier suivi (bien avant la
+      // bascule) : c'est le même bord, vu 10⁵ fois plus près.
+      const reference = paliers.length > 0 ? paliers[0].taux : 0
+      const derive = profonds.length === 0 ? 1 : Math.max(...profonds.map((p) => Math.abs(p.taux - reference)))
+      j.cas(
+        'le BORD de l’encre reste franc et centré à travers les bascules — mesuré, pas saturé',
+        `à chaque palier au-delà de ${BORD_ZOOM_ASSERT.toExponential(0)} (donc après bascule), la fenêtre est remplie à ${100 * BORD_TAUX[0]}-${100 * BORD_TAUX[1]} % et ne DÉRIVE pas de plus de ${100 * BORD_DERIVE} points par rapport au premier palier suivi : l’encre profonde ne disparaît pas, ne noie pas la fenêtre, et ne se déforme pas`,
+        profonds.length === 0
+          ? `AUCUN palier au-delà de ${BORD_ZOOM_ASSERT.toExponential(0)} — arrêt : ${arret}`
+          : `${profonds.map((p) => `z${p.zoom.toExponential(1)} node ${p.node} : ${p.n}/${p.total}`).join(' · ')} · dérive ${derive.toFixed(3)} (référence ${reference.toFixed(3)} à z${paliers[0].zoom.toExponential(1)})`,
+        profonds.length > 0 &&
+          profonds.every((p) => p.node !== 0 && p.taux > BORD_TAUX[0] && p.taux < BORD_TAUX[1]) &&
+          derive < BORD_DERIVE,
+      )
     }
 
     /* ══ 10. LA BASCULE EST INVISIBLE **AU BIT**, PAS SEULEMENT AU PIXEL ══ */
@@ -1089,10 +1424,71 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
         n.sondeAbsente !== true && n.taille === 1 && n.entrees?.length === 0 && n.ndInconnus === 0,
       )
       j.cas(
-        'un lot de nœuds ILLISIBLES ne lève pas, et ne fait pas perdre les bons',
-        '14 entrées dont 12 volontairement mauvaises (null, nombre, chaîne, NaN, Infinity, id qui ne suit pas, parent inconnu, id CHAÎNE, id non entier) : 12 refus, 2 acceptées, table de 3, aucune exception',
+        'un lot de nœuds ILLISIBLES ne LÈVE pas au milieu d’un chargement',
+        '14 entrées dont 12 volontairement mauvaises (null, nombre, chaîne, NaN, Infinity, id qui ne suit pas, parent inconnu, id CHAÎNE, id non entier) : aucune exception, et 12 refus pour 2 acceptées',
         JSON.stringify(n.defensif),
         n.defensif?.erreur === null && n.defensif?.refuses === 12 && n.defensif?.taille === 3,
+      )
+      /**
+       * ⚠️ ET « NE PAS PERDRE LES BONS » SE PROUVE PAR ENSEMBLES, PAS PAR
+       * COMPTEURS. `refuses === 12` et `taille === 3` sont la MÊME assertion
+       * écrite deux fois : `charger` accepte ou refuse UNE entrée à la fois sur
+       * une table neuve, donc `taille = 15 − refuses` par construction (n°109).
+       * Et aucun des deux ne regarde le CONTENU : en retirant le seul contrôle
+       * d'existence du parent, l'ORPHELIN `{id:1, parent:99}` entre à la place
+       * du bon nœud 1 — les deux compteurs ne bougent pas d'un cran, et la
+       * table porte alors un nœud dont `chaine()` rend `null`, c'est-à-dire un
+       * nœud dont l'encre ne se dessine plus. On asserte donc les ids, parents
+       * et ORIGINES exacts (n°103 : par ensembles, jamais par cardinaux).
+       *
+       * La liste est chargée dans une table NEUVE construite depuis la page —
+       * le constructeur du document lui-même, exercé avec les entrées du banc.
+       * Elle est écrite DANS l'evaluate : sérialisée depuis Node, `undefined`,
+       * `NaN` et `Infinity` ne traverseraient pas tels quels, et le banc ne
+       * jouerait plus les classes qu'il annonce.
+       */
+      const lot = await page.evaluate(() => {
+        const T = window.__encre.camera.table.constructor
+        const t = new T()
+        try {
+          const refuses = t.charger([
+            null,
+            undefined,
+            42,
+            'nœud',
+            {},
+            { id: 1, parent: 0, ox: 'x', oy: 0 },
+            { id: 1, parent: 0, ox: NaN, oy: 0 },
+            { id: 1, parent: 0, ox: Infinity, oy: 0 },
+            { id: 7, parent: 0, ox: 0.5, oy: 0.5 }, // id qui ne suit pas
+            { id: 1, parent: 99, ox: 0.5, oy: 0.5 }, // parent inconnu
+            { id: '1', parent: 0, ox: 0.5, oy: 0.5 }, // id CHAÎNE
+            { id: 1.5, parent: 0, ox: 0.5, oy: 0.5 }, // id NON ENTIER
+            { id: 1, parent: 0, ox: 0.5, oy: 0.25 }, // ✓ la SEULE bonne
+            { id: 2, parent: 1, ox: 0.125, oy: 0 }, // ✓ enfant de la précédente
+          ])
+          // La chaîne du plus profond jusqu'à la racine : `null` dirait que
+          // l'encre de ce nœud ne peut plus se composer (camera.ts s'abstient
+          // alors de dessiner plutôt que de dessiner à la racine).
+          return { refuses, taille: t.taille, entrees: t.entrees(), chaine: t.chaine(2, 0) !== null, erreur: null }
+        } catch (e) {
+          return { erreur: String(e) }
+        }
+      })
+      const clef = (o) => `${o.id}←${o.parent}@${o.ox},${o.oy}`
+      const ATTENDUES = [
+        { id: 1, parent: 0, ox: 0.5, oy: 0.25 },
+        { id: 2, parent: 1, ox: 0.125, oy: 0 },
+      ]
+        .map(clef)
+        .sort()
+        .join(' ')
+      const vues = (lot.entrees ?? []).map(clef).sort().join(' ')
+      j.cas(
+        '…et il ne fait pas perdre les BONS — les entrées acceptées sont exactement les deux bonnes',
+        `ids, parents et origines EXACTS : ${ATTENDUES}, et la chaîne du nœud 2 jusqu’à la racine se compose`,
+        `acceptées ${vues || '(aucune)'} · chaîne ${lot.chaine} · erreur ${lot.erreur}`,
+        lot.erreur === null && vues === ATTENDUES && lot.chaine === true,
       )
     }
 
@@ -1123,6 +1519,159 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
           v.nan === 0 &&
           v.rien === 0 &&
           v.ok === 3,
+      )
+    }
+
+    /* ══ 11ter. ET LA RÈGLE EST APPELÉE AU CHARGEMENT, PAS SEULEMENT DÉFINIE ══ */
+    {
+      /**
+       * ⚠️ LE CAS CI-DESSUS EXERCE LA FONCTION PURE — il resterait vert si plus
+       * personne ne l'APPELAIT. Mesuré : remplacer `ndRestaure(r.nd)` par
+       * `r.nd ?? 0` au site d'appel du chargement laisse tout le banc vert,
+       * parce qu'aucun cas n'ouvre de document portant un `nd` (la prémisse du
+       * § 11 asserte au contraire `ndInconnus === 0`, et `?seed=1` coupe la
+       * persistance). On traverse donc le seul chemin qui INSTALLE la règle :
+       * le chargement d'un document depuis IndexedDB.
+       *
+       * ⚠️ Par IndexedDB et pas par un `.encre` : le lecteur de fichier ne
+       * porte pas `nd` sur ses traits, cette voie-là ne prouverait rien.
+       *
+       * TROIS classes de `nd` sur le disque, parce qu'elles ont trois
+       * conséquences différentes et qu'une seule d'entre elles se COMPTE — un
+       * compteur unique ne dirait pas laquelle a joué (n°124) :
+       *   · `1`   entier valide, nœud présent    → conservé
+       *   · `"1"` chaîne (le champ est déclaré `number`, le disque n'en sait
+       *           rien) → rabattu sur la racine, SANS compter : ce n'est pas un
+       *           nœud inconnu, c'est une valeur qui n'est pas un `nd`
+       *   · `7`   entier absent de la table      → rabattu ET compté
+       */
+      await recharger(page, { query: '' }) // sans `?seed` : la persistance ÉCRIT
+      await choisirOutil(page, 'pinceau')
+      await reglerTaille(page, 24)
+      for (const dy of [-120, 0, 120]) {
+        const pts = segment(300, CY + dy, 900, CY + dy, 24, 0.9)
+        const g = await obstacle(page, pts)
+        if (g !== null) throw new Error(`le trait ne va pas au canvas : ${g}`)
+        await geste(cdp, pts, { type: 'pen' })
+        await dodo(page, 200)
+      }
+      await dodo(page, 2500) // l'autosave est débouncée à 800 ms, hors chemin chaud
+      /** La base n'est pas DEVINÉE : on prend celle qui porte réellement les
+       * traits (la galerie peut en nommer une autre), et le banc DIT laquelle. */
+      const ecrit = await page.evaluate(
+        (nds) =>
+          new Promise((resolve) => {
+            const fini = (v) => resolve(v)
+            indexedDB.databases().then((bases) => {
+              const noms = bases.map((b) => b.name).filter((n) => typeof n === 'string')
+              const essayer = (i) => {
+                if (i >= noms.length) return fini({ erreur: `aucune base porteuse de traits parmi ${noms.join(', ') || '(aucune)'}` })
+                const req = indexedDB.open(noms[i])
+                req.onerror = () => essayer(i + 1)
+                req.onsuccess = () => {
+                  const db = req.result
+                  if (!db.objectStoreNames.contains('strokes') || !db.objectStoreNames.contains('meta')) {
+                    db.close()
+                    return essayer(i + 1)
+                  }
+                  const tx = db.transaction(['strokes', 'meta'], 'readwrite')
+                  const st = tx.objectStore('strokes')
+                  const tout = st.getAll()
+                  tout.onsuccess = () => {
+                    const recs = tout.result.slice().sort((a, b) => a.id - b.id)
+                    if (recs.length < nds.length) {
+                      tx.abort()
+                      db.close()
+                      return essayer(i + 1)
+                    }
+                    for (let k = 0; k < nds.length; k++) {
+                      recs[k].nd = nds[k]
+                      st.put(recs[k])
+                    }
+                    // La table des nœuds va avec : sans elle, `1` serait
+                    // INCONNU lui aussi et les trois classes se confondraient.
+                    tx.objectStore('meta').put([{ id: 1, parent: 0, ox: 0.5, oy: 0.25 }], 'noeuds')
+                  }
+                  tx.oncomplete = () => {
+                    // ⚠️ ON RELIT LE STORE, on ne recopie pas ce qu'on vient
+                    // d'écrire. Rendre le tableau demandé ferait dire à la
+                    // prémisse « j'ai donné l'ordre », pas « la condition est
+                    // créée » (n°102) : une écriture avortée ou un `put`
+                    // silencieusement refusé passerait au vert.
+                    const tx2 = db.transaction('strokes', 'readonly')
+                    const relu = tx2.objectStore('strokes').getAll()
+                    relu.onsuccess = () => {
+                      const recs = relu.result.slice().sort((a, b) => a.id - b.id)
+                      db.close()
+                      // Les `nd` relus sont dits AVEC leur type : « 1 » et 1
+                      // s'écrivent pareil, et c'est justement ce que le cas sépare.
+                      fini({
+                        base: noms[i],
+                        traits: recs.length,
+                        surDisque: recs
+                          .slice(0, nds.length)
+                          .map((r) => (typeof r.nd === 'string' ? `"${r.nd}"` : String(r.nd))),
+                      })
+                    }
+                    relu.onerror = () => {
+                      db.close()
+                      fini({ erreur: `relecture impossible : ${String(relu.error)}` })
+                    }
+                  }
+                  tx.onerror = () => {
+                    db.close()
+                    fini({ erreur: String(tx.error) })
+                  }
+                }
+              }
+              essayer(0)
+            })
+          }),
+        [1, '1', 7],
+      )
+      j.cas(
+        'prémisse · un document PORTANT des `nd` est bien écrit sur le disque',
+        'les 3 traits sont dans la base, et la RELECTURE du store y retrouve les trois `nd` posés : 1, « 1 » (chaîne), 7',
+        JSON.stringify(ecrit),
+        ecrit.erreur === undefined &&
+          ecrit.traits === 3 &&
+          JSON.stringify(ecrit.surDisque) === JSON.stringify(['1', '"1"', '7']),
+      )
+      await recharger(page, { query: '' })
+      await dodo(page, 800)
+      const relu = await page.evaluate(() => {
+        const E = window.__encre
+        const v = E.strokes.filter((s) => !s.deleted).sort((a, b) => a.id - b.id)
+        const n = E.noeuds()
+        return {
+          // ⚠️ `nd` est ABSENT du record quand il vaut 0 — la racine ne s'écrit
+          // pas (leçon n°80 : un document d'avant la phase 2 se relit à
+          // l'identique). « Rabattu sur la racine » se lit donc « absent OU 0 »,
+          // et le TYPE se relève à part : c'est lui qui trahirait une chaîne
+          // qui aurait traversé.
+          nds: v.map((s) => s.nd ?? 0),
+          types: v.map((s) => (s.nd === undefined ? 'absent' : typeof s.nd)),
+          traits: v.length,
+          ndInconnus: n.ndInconnus,
+          taille: n.taille,
+        }
+      })
+      j.cas(
+        'prémisse · le document est bien RELU (les 3 traits et la table sont là)',
+        '3 traits rechargés, table de 2 (racine + le nœud 1) — sinon la mesure suivante porterait sur un document vide',
+        `traits ${relu.traits} · table ${relu.taille}`,
+        relu.traits === 3 && relu.taille === 2,
+      )
+      j.cas(
+        'la règle de relecture d’un `nd` est APPLIQUÉE au chargement — et rien n’est jeté',
+        'nd 1 conservé, « 1 » rabattu sur la racine SANS être compté, 7 rabattu ET compté (ndInconnus 1) ; les trois traits sont là, et aucun `nd` n’est autre chose qu’un nombre',
+        `nds ${JSON.stringify(relu.nds)} (${relu.types.join('/')}) · ndInconnus ${relu.ndInconnus}`,
+        relu.nds.length === 3 &&
+          relu.nds[0] === 1 &&
+          relu.nds[1] === 0 &&
+          relu.nds[2] === 0 &&
+          relu.types.every((t) => t === 'number' || t === 'absent') &&
+          relu.ndInconnus === 1,
       )
     }
 
