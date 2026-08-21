@@ -3047,7 +3047,7 @@ function ndRestaure(nd: unknown): number {
 }
 
 /** ⚠️ TAMPON PARTAGÉ, réutilisé à chaque appel de `noeudsActifs()` : il est
- * itéré à QUATRE sites, et un appel imbriqué le réécrirait SOUS la boucle en
+ * itéré à CINQ sites, et un appel imbriqué le réécrirait SOUS la boucle en
  * cours. Ne jamais rappeler `noeudsActifs()` depuis un callback de `query` ni
  * depuis un prédicat de portée. */
 const tamponNoeuds: number[] = []
@@ -6705,10 +6705,24 @@ function mondeVersStrokeLocal(s: StrokeRec, monde: number[]): number[] {
  * deux jumeaux ne partagent pas leur code ; ils partagent un TEST qui les
  * oblige à rester d'accord.
  */
-function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] {
-  const osx = camera.worldToScreenX(s.originX, s.originY)
-  const osy = camera.worldToScreenY(s.originX, s.originY)
-  const inv = s.drawZoom / camera.zoom
+/**
+ * ⚠️ LA TRIADE DU NŒUD DE `s`, ET RIEN D'AUTRE (plan d'interaction, catégorie
+ * P) : l'origine projetée, le zoom qui l'étale et l'angle se lisent du MÊME
+ * repère. Projeter l'origine depuis le nœud du trait puis diviser par le zoom
+ * de la RACINE rendrait un polygone local à 2³² de son échelle — un lasso qui
+ * ne mord jamais, ou qui prend tout.
+ *
+ * Rend **null** quand le nœud du trait n'est pas atteignable depuis la caméra.
+ * Les appelants refusent alors, et le typecheck les y oblige : un tableau vide
+ * aurait voulu dire « polygone qui ne contient rien », c'est-à-dire un refus
+ * DÉGUISÉ en réponse (n°64).
+ */
+function polyToStrokeLocal(s: StrokeRec, poly: number[]): number[] | null {
+  const nd = s.nd ?? 0
+  if (!camera.noeudVersEcran(s.originX, s.originY, nd)) return null
+  const osx = camera.ecrX
+  const osy = camera.ecrY
+  const inv = s.drawZoom / camera.vueZoom
   // Le repère du trait est aligné sur le MONDE, pas sur l'écran (T22) : sous
   // canevas tourné, la différence écran passe par R⁻¹ avant l'échelle. À angle
   // 0 les deux lignes rendent `(poly[i] − osx) * inv` au bit.
@@ -7435,19 +7449,47 @@ function selectionCandidates(poly: number[]): StrokeRec[] {
    * coins entre 17° et 46° — il est trop PETIT, donc il perd des traits sans
    * les inverser. Il faut l'enveloppe des QUATRE coins, ce que le chemin de
    * rendu fait déjà de son côté avec `camera.viewQuad`.
+   *
+   * ⚠️ ET LES QUATRE COINS SE RELISENT DANS CHAQUE NŒUD (plan d'interaction,
+   * catégorie P). Le rectangle est en px ÉCRAN — la seule grandeur que les
+   * nœuds partagent (n°50) — et chacun le traduit dans ses propres unités
+   * avant d'interroger SON index : un rectangle de racine appliqué à un nœud
+   * profond viserait 2³² fois trop large, et l'inverse ne verrait rien.
+   *
+   * LE PLAFOND DE 20 000 RESTE GLOBAL, jamais par nœud : c'est un garde de
+   * COÛT pour la boucle de `selectByLasso`, et vingt mille par étage n'aurait
+   * plus rien d'un plafond. La troncature sert donc les nœuds dans l'ordre de
+   * `noeudsActifs()`, c'est-à-dire du PLUS PROFOND vers la racine — l'étage
+   * qu'on regarde d'abord, ce qui est le bon ordre pour un geste de visée.
+   * Aujourd'hui sans effet : la caméra à la racine ne rend qu'un nœud, et un
+   * nœud profond n'a pas d'encre tant que `ndNaissance()` rend 0.
    */
-  const c0 = camera.screenToWorld(x0, y0)
-  const c1 = camera.screenToWorld(x1, y0)
-  const c2 = camera.screenToWorld(x1, y1)
-  const c3 = camera.screenToWorld(x0, y1)
-  const wx0 = Math.min(c0[0], c1[0], c2[0], c3[0])
-  const wx1 = Math.max(c0[0], c1[0], c2[0], c3[0])
-  const wy0 = Math.min(c0[1], c1[1], c2[1], c3[1])
-  const wy1 = Math.max(c0[1], c1[1], c2[1], c3[1])
   const out: StrokeRec[] = []
-  index.query(wx0, wy0, wx1, wy1, 0, (id) => {
-    if (out.length < 20000) out.push(strokes[id]!)
-  })
+  for (const nd of noeudsActifs()) {
+    // Chaque coin est COPIÉ avant l'appel suivant : `ptX/ptY` est un tampon
+    // dont la durée de vie s'arrête au prochain appel de la caméra. Un nœud
+    // hors chaîne fait sauter le nœud ENTIER, sans rien laisser derrière —
+    // aucun état n'est posé avant la requête.
+    if (!camera.ecranVersNoeud(x0, y0, nd)) continue
+    const ax = camera.ptX
+    const ay = camera.ptY
+    if (!camera.ecranVersNoeud(x1, y0, nd)) continue
+    const bx = camera.ptX
+    const by = camera.ptY
+    if (!camera.ecranVersNoeud(x1, y1, nd)) continue
+    const cx = camera.ptX
+    const cy = camera.ptY
+    if (!camera.ecranVersNoeud(x0, y1, nd)) continue
+    const dx = camera.ptX
+    const dy = camera.ptY
+    const wx0 = Math.min(ax, bx, cx, dx)
+    const wx1 = Math.max(ax, bx, cx, dx)
+    const wy0 = Math.min(ay, by, cy, dy)
+    const wy1 = Math.max(ay, by, cy, dy)
+    indexFor(nd).query(wx0, wy0, wx1, wy1, 0, (id) => {
+      if (out.length < 20000) out.push(strokes[id]!)
+    })
+  }
   return out
 }
 
@@ -7683,6 +7725,28 @@ function selectByLasso(poly: number[]): void {
   // une géométrie qui a changé — un mémo d'invariance qui fige un état faux,
   // exactement la leçon n°51. On COPIE, toujours, et chaque géométrie neuve
   // arrive avec une identité neuve.
+  //
+  // ⚠️ ET CETTE FRONTIÈRE-LÀ RESTE À LA RACINE, délibérément : elle décrit le
+  // CADRE et non le contenu — `drawSelectionLasso` la reprojette à chaque frame
+  // par `worldToScreenX/Y`, l'inverse exact de la conversion faite ici. C'est la
+  // paire cohérente de la catégorie V du plan d'interaction, et le site P de
+  // cette fonction est ailleurs : la projection des CANDIDATS, plus bas, qui
+  // parle du nœud de chaque trait testé. Même REPÈRE, vérifié composé : la
+  // conversion reste cohérente même caméra descendue. La réserve à porter au
+  // jour où l'on dessinera profond est de PRÉCISION — un aller-retour par la
+  // racine perd des chiffres significatifs quand le zoom composé est grand (le
+  // même point que `mondeParPixel` fait valoir pour le pinceau de masque).
+  //
+  // ⚠️ MAIS CE DÉTENTEUR DE MONDE EST ABSENT DU RITE DE REBASAGE
+  // (`camera.rebaseIfNeeded`, dans la boucle du ticker) : ce rite décale les
+  // traits, l'index, les chunks, les ancres de loupe, les repères, la région
+  // d'export, la référence, les guides et la boîte de texte — pas la frontière
+  // de sélection. Un rebasage pendant la vie de cette donnée la décale donc
+  // SOUS elle, et la frontière affichée part loin du dessin qu'elle entoure.
+  // **Bug PRÉEXISTANT, indépendant des nœuds** — trouvé en contre-vérifiant ce
+  // verdict-ci —, versé au registre `docs/dettes-zoom-phase2.md`. Ce que la
+  // racine garantissait n'était pas seulement un repère commun : c'était aussi
+  // une origine STABLE (leçon n°106).
   {
     const w = new Array<number>(poly.length)
     for (let i = 0; i < poly.length; i += 2) {
@@ -7781,9 +7845,17 @@ function selectByLasso(poly: number[]): void {
     //   candidats d'un lasso qui enferme sans chevaucher payaient
     //   `polyToStrokeLocal`, `bakeRadius` et `sectionsTransverses` pour
     //   ressortir sur le chemin neutre.
-    const sc = camera.zoom / s.drawZoom
-    const osx = camera.worldToScreenX(s.originX, s.originY)
-    const osy = camera.worldToScreenY(s.originX, s.originY)
+    // LA TRIADE DU NŒUD DU TRAIT — origine projetée, échelle, angle — lue d'un
+    // seul appel (plan d'interaction, catégorie P). `vueZoom` est le zoom DE CE
+    // NŒUD, posé par `noeudVersEcran` et lisible juste après : c'est ce qui
+    // interdit d'étaler avec l'échelle de la racine une géométrie posée à
+    // l'origine d'un autre étage. Le candidat vient de `indexFor(s.nd)`, donc le
+    // nœud est dans la chaîne et l'appel ne peut pas échouer ; s'il échouait, on
+    // ne saurait pas où est ce trait, et on ne le sélectionne pas.
+    if (!camera.noeudVersEcran(s.originX, s.originY, s.nd ?? 0)) continue
+    const sc = camera.vueZoom / s.drawZoom
+    const osx = camera.ecrX
+    const osy = camera.ecrY
     // Les points sont dans le repère MONDE du trait : leur projection à l'écran
     // porte l'angle du canevas (T22). `sc * (…)` au lieu de `… * sc` ne change
     // rien au bit — la multiplication est commutative — et évite d'écrire deux
@@ -7987,6 +8059,15 @@ function selectByLasso(poly: number[]): void {
     // document ne bouge qu'au premier geste qui l'exige.
     lassoCout.payants++
     const polyLocal = polyToStrokeLocal(s, poly)
+    // Nœud du trait injoignable : INATTEIGNABLE ici — `noeudVersEcran` vient de
+    // réussir sur le MÊME nœud, pour `osx/osy`. Le repli est conservateur plutôt
+    // que muet : un trait dont la médiane est dedans est PRIS ENTIER, jamais
+    // perdu. Si ce chemin devenait atteignable, il lui faudrait SON compteur et
+    // SA phrase, comme les trois autres rabats de cette boucle (n°117).
+    if (polyLocal === null) {
+      if (anyIn) tintSelected(s)
+      continue
+    }
     const baked = bakeRadius(s.points, s.brush)
     if (anyBord) {
       /**
@@ -8747,9 +8828,15 @@ function performCut(line: number[]): void {
     // Rejet par bbox ÉCRAN d'abord : hors de la bbox de la ligne ⇒ aucun
     // croisement possible. C'est une implication, pas une heuristique — même
     // précaution de coût que le lasso, ce balayage voit tous les candidats.
-    const sc = camera.zoom / s.drawZoom
-    const osx = camera.worldToScreenX(s.originX, s.originY)
-    const osy = camera.worldToScreenY(s.originX, s.originY)
+    //
+    // La triade du nœud du trait, exactement comme dans `selectByLasso` : la
+    // lame compare en px ÉCRAN, donc l'origine se projette et la géométrie
+    // s'étale depuis LE MÊME étage. Un trait qu'on ne sait pas situer n'est pas
+    // tranché — refuser de couper est réversible, couper au hasard ne l'est pas.
+    if (!camera.noeudVersEcran(s.originX, s.originY, s.nd ?? 0)) continue
+    const sc = camera.vueZoom / s.drawZoom
+    const osx = camera.ecrX
+    const osy = camera.ecrY
     const c = camera.cosA
     const sn = camera.sinA
     let bx0 = Infinity
@@ -8842,6 +8929,10 @@ function performCut(line: number[]): void {
     if (!bord.touche(bx0, by0, bx1, by1)) continue
     lameBilan.payants++
     const lineLocal = polyToStrokeLocal(s, line)
+    // Nœud injoignable : INATTEIGNABLE ici (le même nœud vient de servir à
+    // `osx/osy`), et le repli est celui de la lame qui ne tranche pas — un trait
+    // qu'on ne sait pas situer n'est pas coupé, jamais coupé au hasard.
+    if (lineLocal === null) continue
     const pieces = cutBakedByLine(bakeRadius(s.points, s.brush), lineLocal, s.brush)
     // Moins de 2 morceaux = la ligne n'a rien tranché (elle frôle, ou elle croise
     // hors de la matière). Remplacer le trait par une copie de lui-même coûterait
@@ -9000,6 +9091,10 @@ function performCut(line: number[]): void {
 function bakedCroiseLame(s: StrokeRec, line: number[]): boolean {
   const baked = bakeRadius(s.points, s.brush)
   const lineLocal = polyToStrokeLocal(s, line)
+  // Nœud injoignable : on ne sait pas où ce trait est, donc on n'AFFIRME pas
+  // qu'il a été traversé. Cette fonction ne sert qu'aux messages — le faux est
+  // ici le silence, jamais une accusation sans fondement (n°64).
+  if (lineLocal === null) return false
   const n = baked.length / 3
   for (let i = 1; i < n; i++) {
     if (
@@ -10900,6 +10995,20 @@ function finirTapDeSelection(): void {
     return
   }
   if (lassoMode === 'polygonal') {
+    // Un SOMMET DE CHEMIN, donc de la RACINE — comme `selLassoWorld`, et pour la
+    // même raison : le chemin décrit le cadre du geste, et `cheminVersEcran` le
+    // renvoie à l'écran par l'inverse exact de cette conversion. Ce qui interroge
+    // les traits, ici, c'est `selectByLasso` en aval, qui reçoit le polygone en
+    // px ÉCRAN et le relit dans le nœud de chaque candidat. Même repère, vérifié
+    // composé.
+    //
+    // ⚠️ MAIS `chemin` EST ABSENT DU RITE DE REBASAGE (`camera.rebaseIfNeeded`),
+    // et c'est ici que ça pique le plus : ce chemin vit en MONDE précisément
+    // pour survivre à un pan entre deux taps — or c'est pendant ce pan qu'un
+    // rebasage peut tomber, et il décalerait le chemin SOUS lui, sommets déjà
+    // posés compris. Bug PRÉEXISTANT, indépendant des nœuds, versé au registre
+    // `docs/dettes-zoom-phase2.md` : ce que la racine garantissait, c'était le
+    // repère ET une origine stable (leçon n°106).
     const [wx, wy] = camera.screenToWorld(lassoDownX, lassoDownY)
     appliquerChemin(ch === null ? [wx, wy] : [...ch, wx, wy], true)
     // Le premier sommet ouvre un ÉTAT : il se dit, avec ses deux sorties. Les
@@ -14215,8 +14324,36 @@ surface.addEventListener('pointerdown', (e) => {
         startXform(h, e.clientX, e.clientY, b)
         return
       }
-      const [wx, wy] = camera.screenToWorld(e.clientX, e.clientY)
-      const m = 8 / camera.zoom
+      /**
+       * LE POSÉ DANS LES UNITÉS DE LA BOÎTE (plan d'interaction, catégorie P).
+       *
+       * `selectionBBoxWorld` rend ses bornes dans les unités des traits
+       * SÉLECTIONNÉS — celles de LEUR nœud, pas de la racine — et la marge
+       * d'accroche est en px écran. Les deux membres de chaque comparaison
+       * vivent donc dans le repère de la sélection, et l'échelle qui convertit
+       * la marge est celle du même nœud que le point (`vueZoom`, posé par
+       * l'appel juste au-dessus) : une marge de racine sur une boîte profonde
+       * vaudrait 2³² px.
+       *
+       * SÉLECTION À CHEVAL sur deux nœuds (`ndCommun` rend `-1`), ou nœud
+       * injoignable : la question « le posé est-il dans la boîte ? » n'a pas de
+       * réponse, donc on ne répond pas — le geste tombe dans la branche du
+       * dessous, comme un clic à côté. AUCUN état n'est armé au passage :
+       * `movingSel` et les six mémos du glissement ne s'écrivent que dans la
+       * branche prise, jamais avant elle.
+       *
+       * Le parcours de `selected` que coûte `ndCommun` est du même ordre que
+       * celui de `selectionBBoxWorld`, fait douze lignes plus haut sur le MÊME
+       * ensemble — et c'est un `pointerdown`, pas un `pointermove`.
+       */
+      const ndBoite = ndCommun(selected)
+      let dansBoite = false
+      if (ndBoite !== -1 && camera.ecranVersNoeud(e.clientX, e.clientY, ndBoite)) {
+        const wx = camera.ptX
+        const wy = camera.ptY
+        const m = 8 / camera.vueZoom
+        dansBoite = wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m
+      }
       /**
        * L'INTÉRIEUR de la boîte ne DÉPLACE PAS quand le posé DÉSIGNE — mode
        * Automatic (T6), Ciseaux (T10) et lame (T20). Les poignées, elles,
@@ -14234,7 +14371,7 @@ surface.addEventListener('pointerdown', (e) => {
        */
       const poseDesigne =
         lassoMode === 'auto' || tools.tool === 'scissors' || tools.tool === 'cut'
-      if (!poseDesigne && wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m) {
+      if (!poseDesigne && dansBoite) {
         // Le geste est ARMÉ, pas commencé : un clic sans le moindre glissement
         // ne doit RIEN muter (ni découpe, ni sortie du champ, ni pas d'undo) —
         // c'est le premier `pointermove` au-delà de `DRAG_EPS_PX` qui l'ouvre
@@ -15404,6 +15541,18 @@ function handlePointerUp(e: PointerEvent): void {
        * RELÂCHÉ. La désélection a donc bien lieu, simplement différée d'un
        * événement par rapport au posé (cf. la garde du `pointerdown`).
        */
+      // Le chemin du segment à main levée : de la RACINE, comme les deux autres
+      // frontières (`selLassoWorld`, le sommet polygonal). Il décrit le cadre du
+      // geste et repart à l'écran par `cheminVersEcran` — c'est `selectByLasso`
+      // qui, en aval, dira de quel nœud parle chaque trait testé. Même repère,
+      // vérifié composé.
+      //
+      // ⚠️ MAIS ce chemin, comme les deux autres frontières, EST ABSENT DU RITE
+      // DE REBASAGE (`camera.rebaseIfNeeded`) : un rebasage pendant sa vie — et
+      // il vit jusqu'au tap suivant, qui peut arriver après un long pan — le
+      // décale SOUS lui. Bug PRÉEXISTANT, indépendant des nœuds, versé au
+      // registre `docs/dettes-zoom-phase2.md` (leçon n°106 : la racine
+      // garantissait le repère ET une origine stable).
       const w = new Array<number>(lassoPts.length)
       for (let i = 0; i < lassoPts.length; i += 2) {
         const [wx, wy] = camera.screenToWorld(lassoPts[i]!, lassoPts[i + 1]!)
@@ -18608,6 +18757,29 @@ installAjust({
    * réglage en place, et « Réinitialiser » (retour à zéro) veut dire « retire
    * l'effet ».
    */
+  /**
+   * ⚠️ LE NŒUD DE CES TROIS RAPPELS EST LA RACINE, et c'est écrit ici parce que
+   * l'appelant ne peut pas le deviner : `ecranDe`, `mondeDe` et `mondeParPixel`
+   * forment UNE triade — même repère, même échelle, même inverse — et les traits
+   * de masque qu'elles servent à poser vivent, eux aussi, à la racine (un masque
+   * appartient à un CALQUE et ne porte pas de `nd`, là où un `StrokeRec` en
+   * porte un obligatoire depuis T2b). Tant que c'est vrai, il n'y a rien à
+   * convertir : la triade est cohérente avec ce qu'elle écrit.
+   *
+   * Le jour où un masque devra vivre dans un nœud, les TROIS changent ensemble
+   * — jamais l'une sans les autres : un point posé à l'origine d'un étage et
+   * étalé à l'échelle d'un autre est exactement la demi-conversion que le plan
+   * d'interaction interdit.
+   *
+   * ⚠️ MAIS `fxMasque` — le détenteur de monde que ces trois rappels écrivent —
+   * N'EST DÉCALÉ PAR PERSONNE au rebasage d'origine flottante : `stack.shift`
+   * ne parcourt que les CHAMPS de chunks (`f.shift`), et les traits de masque
+   * vivent sur le calque, pas dans un champ. Un rebasage pendant la vie d'un
+   * masque le décale donc SOUS l'image qu'il découpe. Bug PRÉEXISTANT,
+   * indépendant des nœuds, trouvé en contre-vérifiant ce verdict-ci et versé au
+   * registre `docs/dettes-zoom-phase2.md` — la racine garantissait le repère ET
+   * une origine stable (leçon n°106).
+   */
   ecranDe: (wx, wy) => [camera.worldToScreenX(wx, wy), camera.worldToScreenY(wx, wy)],
   mondeDe: (sx, sy) => camera.screenToWorld(sx, sy),
   /**
@@ -20846,12 +21018,21 @@ window.addEventListener('keyup', (e) => {
     }
     // Route A : monde → local, directement.
     const A = mondeVersStrokeLocal(s, monde)
-    // Route B : monde → ÉCRAN, puis le transport du lasso.
+    // Route B : monde → ÉCRAN, puis le transport du lasso. La projection se fait
+    // depuis le nœud DU TRAIT, comme `polyToStrokeLocal` : `monde` est construit
+    // sur `s.originX/originY`, donc dans les unités de `s`, et les passer à
+    // `worldToScreenX` (racine) ferait crier la sonde sur un trait profond pour
+    // une raison qui n'est pas celle qu'elle teste (n°126 — un instrument qui ne
+    // regarde plus son sujet rend des accusations, pas « rien »).
     const ecran: number[] = []
     for (let i = 0; i < monde.length; i += 2) {
-      ecran.push(camera.worldToScreenX(monde[i]!, monde[i + 1]!), camera.worldToScreenY(monde[i]!, monde[i + 1]!))
+      if (!camera.noeudVersEcran(monde[i]!, monde[i + 1]!, s.nd ?? 0)) {
+        return { ok: false, raison: 'nœud du trait injoignable', pire: 0, points: 0 }
+      }
+      ecran.push(camera.ecrX, camera.ecrY)
     }
     const B = polyToStrokeLocal(s, ecran)
+    if (B === null) return { ok: false, raison: 'nœud du trait injoignable', pire: 0, points: 0 }
     let pire = 0
     for (let i = 0; i < A.length; i++) pire = Math.max(pire, Math.abs(A[i]! - B[i]!))
     return { ok: pire <= TOL, pire: +pire.toExponential(3), tol: TOL, points: A.length / 2, raison: null }

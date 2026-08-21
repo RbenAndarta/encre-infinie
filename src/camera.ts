@@ -467,6 +467,49 @@ export class Camera {
   }
 
   /**
+   * UN POINT DE `nd` À L'ÉCRAN — l'inverse d'`ecranVersNoeud`, et le pendant de
+   * `worldToScreenX/Y` pour un nœud quelconque.
+   *
+   * C'est ce dont vit toute pioche qui compare en px ÉCRAN : elle projette
+   * l'origine du trait qu'elle teste, puis étale la géométrie locale avec
+   * `vueZoom / drawZoom`. **Les deux se lisent du MÊME nœud, et c'est
+   * l'invariant de la fonction** : projeter l'origine depuis `nd` puis étaler
+   * avec le zoom de la RACINE poserait la géométrie d'un repère à l'origine
+   * d'un autre — un trait profond apparaîtrait sous la pointe à 2³² près.
+   * `vueZoom` reste donc lisible après l'appel, exactement comme après
+   * `ecranVersNoeud`, et c'est l'échelle qu'il faut.
+   *
+   * Écrit dans `ecrX/ecrY` — ni `ptX/ptY` (qui portent un point de MONDE) ni
+   * `vueX/vueY` (qui portent la pose) : trois sens dans les mêmes champs, c'est
+   * un piège à relecture. Un seul couple par sens.
+   *
+   * Même réserve d'allocation que ses deux jumelles : gratuit au nœud de la
+   * caméra, un tableau de chaîne ailleurs. Rend **false** sur un nœud inconnu,
+   * et l'appelant s'abstient — projeter à la racine par défaut afficherait le
+   * trait au mauvais endroit avec l'aplomb d'un calcul juste (n°64).
+   *
+   * ANCRAGE — cette arithmétique est DUPLIQUÉE littéralement (mêmes opérandes,
+   * même ordre IEEE) dans `layoutStroke` de `main.ts`, qui ne peut pas payer
+   * l'appel : il tourne par trait monté et par frame, et il a déjà posé la vue
+   * du nœud pour son échelle. Comme pour `worldToScreenX` et ses trois copies
+   * de `chunkfield.ts` : changer la convention ici impose de changer là-bas, et
+   * le typecheck ne le verra pas.
+   */
+  ecrX = 0
+  ecrY = 0
+  noeudVersEcran(wx: number, wy: number, nd: number): boolean {
+    if (!this.poserVue(nd)) return false
+    // La MÊME expression que `worldToScreenX/Y`, opérande pour opérande : au
+    // nœud de la caméra à la racine, les trois rendent le même bit.
+    const cx = this.vueX
+    const cy = this.vueY
+    const z = this.vueZoom
+    this.ecrX = (wx - cx) * z * this.cosA - (wy - cy) * z * this.sinA + this.viewW / 2
+    this.ecrY = (wx - cx) * z * this.sinA + (wy - cy) * z * this.cosA + this.viewH / 2
+    return true
+  }
+
+  /**
    * LE RECTANGLE MONDE DE LA VUE, DANS LES UNITÉS DE `nd` — l'équivalent de
    * `viewWorldBounds` pour un nœud. Écrit dans quatre scalaires, même raison :
    * `refreshVisible` l'appelle par nœud actif et par frame.
