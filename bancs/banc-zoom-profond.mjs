@@ -306,6 +306,57 @@ const COUT_FRAMES_PAR_CRAN = 3
 const COUT_PLAFOND_MS = 0.5
 
 /**
+ * LE PIRE FRAME, LU DE `__encre.perf()` — et pourquoi ce n'est PAS une moyenne.
+ *
+ * ⚠️ CE QUE `perf()` REND EST SIX MAXIMA, PAS SIX CUMULS. `src/main.ts` le dit
+ * à sa déclaration (« Instrumentation par phase (max glissant, remis à zéro à la
+ * lecture) ») et ses cinq sites d'écriture sont tous de la forme
+ * `if (t − t0 > perf.x) perf.x = t − t0`. Les sommer puis DIVISER par le nombre
+ * de frames — ce que ce fichier faisait à TROIS endroits (le pan du fond, le
+ * zoom ordinaire, et le plafond de loupes, ce dernier trouvé par la garde
+ * adverse après les deux autres) — ne rend donc pas des ms/frame : ça rend un
+ * nombre sans unité (leçon n°50) qui DÉCROÎT quand on allonge la pose, c'est-à-
+ * dire un cas d'autant plus facile qu'on l'éprouve plus longtemps (leçon n°123).
+ * Deux mesures d'aveuglement, sous sabotage « clip inerte » : le pan du fond
+ * rendait « 0,0217 ms/frame | OK » avec 5 682 triangles re-tessellés au lieu de
+ * 2, et le plafond de loupes « 0,0267 | OK » avec 35 232 triangles tenus au lieu
+ * de 192 — 183 fois la géométrie pour 15 % de grandeur.
+ *
+ * Les six phases sont des intervalles DISJOINTS et SUCCESSIFS de la MÊME frame
+ * (t1→t2 `refresh`, t2→t3 `chunks`, t3→t4 `mount`, t4→t5 `tiles`, t6→t7
+ * `compose`) : le coût d'UNE frame est leur somme SUR CETTE FRAME. Comme deux
+ * maxima peuvent venir de deux frames différentes, le pire frame de la fenêtre
+ * n'est pas lisible exactement — il est ENCADRÉ :
+ *
+ *     max(les six maxima)  ≤  pire frame réel  ≤  somme(les six maxima)
+ *
+ * On publie les DEUX bornes et on assert la HAUTE : quand la mesure ne sépare
+ * pas, le critère de départage est le coût du regret (leçon n°125), et un
+ * majorant qui rougit se discute, un minorant qui verdit ne se discute plus.
+ *
+ * ⚠️ RÉSERVE NOMMÉE : lire le pire frame EXACTEMENT demanderait un compteur de
+ * SOMME PAR FRAME dans `src/main.ts` (un `max` sur `t7 − t1`). C'est une
+ * modification de production, elle n'est pas faite ici, et tant qu'elle ne l'est
+ * pas l'écart entre les deux bornes reste la marge d'ignorance de ce banc.
+ */
+const pireFrame = (p) => {
+  const v = Object.values(p).filter((x) => typeof x === 'number')
+  return {
+    majorant: v.reduce((a, b) => a + b, 0),
+    plancher: v.length === 0 ? NaN : Math.max(...v),
+    /** ⚠️ LA GARDE DE PRÉMISSE — sans elle, un `perf()` MUET (sonde renommée,
+     * objet vide, seaux non numériques) rend `majorant = 0`, c'est-à-dire un cas
+     * VERT à « 0,000 ms » sur un instrument mort. C'est exactement la classe que
+     * les gardes d'étalon de la section MUR ferment (leçon n°101) ; elle valait
+     * aussi ici, et les trois cas de coût la traversent. */
+    garde:
+      v.length === 0
+        ? `PRÉMISSE FAUSSE — \`perf()\` n’a rendu AUCUN compteur numérique (${JSON.stringify(p)}) : « 0,000 ms » serait un vert sur un instrument muet`
+        : null,
+  }
+}
+
+/**
  * COÛT AU PLAFOND DE LOUPES (piège F) — le trou de la tranche T2 : le coût
  * ci-dessus est celui du zoom ORDINAIRE, où aucune loupe n'existe.
  *
@@ -843,7 +894,7 @@ async function quantumPan(page, seuil) {
  * est amené exactement au centre avant que le premier ×10 ne parte, sans quoi
  * son résidu serait multiplié par 10 et se lirait comme une dérive du moteur.
  */
-async function tableRegime(page, seuil, { kmax = KMAX, quantum = true, papier = null } = {}) {
+async function tableRegime(page, seuil, { kmax = KMAX, quantum = true, papier = null, bracketEcran = false } = {}) {
   const lignes = []
   /**
    * LA MESURE D'UN PALIER, PAR LES DEUX INSTRUMENTS (constat n°23 § 5b). Le stage
@@ -873,13 +924,73 @@ async function tableRegime(page, seuil, { kmax = KMAX, quantum = true, papier = 
      * paliers jugeables, au lieu de la faire passer sur un ensemble vide.
      */
     const m2 = await mesurer(page, seuil)
-    const bouge =
-      Number.isFinite(m.y) && Number.isFinite(m2.y)
-        ? Math.abs(m2.y - m.y)
-        : Number.isFinite(m.y) !== Number.isFinite(m2.y)
+    const ecartLu = (a, b) =>
+      Number.isFinite(a) && Number.isFinite(b)
+        ? Math.abs(b - a)
+        : Number.isFinite(a) !== Number.isFinite(b)
           ? Infinity
           : 0
-    return { ...m, yE: e.y, colsE: e.cols, sigmaE: e.sigma, plageE: e.plage, encreE: e.encre, bouge }
+    const bouge = ecartLu(m.y, m2.y)
+    /**
+     * ⚠️ LE BRACKET DE L'ÉCRAN — la moitié qui manquait à `bouge`.
+     *
+     * L'ordre des relevés est : stage₁ · écran₁ · stage₂ · écran₂. `bouge`
+     * encadre donc la PREMIÈRE CAPTURE par deux lectures de stage, et `bougeE`
+     * encadre la SECONDE LECTURE DE STAGE par deux captures — chacun couvre le
+     * relevé de l'autre, aucun ne couvre toute la fenêtre.
+     *
+     * `bouge` attrape « la scène a bougé », mais seulement si le mouvement se
+     * voit du côté stage. Le régime `farMode` a un second chemin — les TUILES
+     * raster du champ lointain,
+     * cuites sous budget par frame : quand l'une est reposée pendant la fenêtre
+     * de mesure, le bord change à l'ÉCRAN sans que les deux lectures de stage se
+     * contredisent, et le désaccord se lit comme un défaut du moteur. C'était un
+     * compteur pour DEUX causes (leçon n°124) : « la scène est immobile » et
+     * « les deux instruments regardent le même instant » n'étaient pas
+     * distingués.
+     *
+     * On paie donc une SECONDE capture, et seulement là où elle sert
+     * (`bracketEcran`) : `farMode` est le seul régime qui cuise pendant qu'on
+     * mesure, et une capture par palier n'est pas gratuite. Les deux écarts sont
+     * publiés SÉPARÉMENT — un palier exclu doit dire par quel bout il bougeait.
+     *
+     * ⚠️ LES `frame()` NE SONT PAS UN `sleep`, ELLES SONT LA MOITIÉ DE LA GARDE.
+     * Deux captures demandées dos à dos rendent la MÊME frame présentée : leur
+     * écart vaut 0 par construction, quel que soit l'état du moteur — un bracket
+     * qui ne peut pas bouger ne garde rien (leçon n°123, la fenêtre saturée ;
+     * n°95, la garde qui ne peut pas crier). Le bracket doit donc laisser passer
+     * des frames RÉELLES : ce qu'il mesure alors est « l'écran est-il AU REPOS »,
+     * qui est exactement la question.
+     *
+     * ⚠️ ═══ CE QUI EST PROUVÉ ICI, ET CE QUI NE L'EST PAS ═══
+     *
+     * Le mécanisme décrit ci-dessus (les tuiles cuisent pendant la mesure) est
+     * une HYPOTHÈSE, pas un fait établi. Ce qui est prouvé, et rien de plus :
+     *
+     *  - le bracket SAIT CRIER et nomme le bout qui bouge — sabotage « la scène
+     *    bouge de 0,4 px pendant la fenêtre » : « 0 palier jugé, 12 instable(s)
+     *    (10^0 stage ±0.00 · écran ±0.32 px, …) | KO » ;
+     *  - il NE PEUT PAS BLANCHIR : quand il exclut tout, le plancher
+     *    `MIN_JUGES` fait tomber le cas au lieu de le vider en silence ;
+     *  - le battement RAPPORTÉ (1 rouge sur 3, écarts 0,35-0,39 px pour un seuil
+     *    de 0,1 ; stage 399,65 / écran 400,00 à 10^6, 399,94 / 400,33 à 10^9)
+     *    n'a **jamais été reproduit ici** : six passes consécutives sur `fb9c1a4`
+     *    rendent « 12 jugés, 0 instable, écart max 0,0592 px », donc le bracket
+     *    n'a jamais eu à travailler et la stabilité observée NE LUI EST PAS DUE.
+     *    Si le rouge tombe bien 1 fois sur 3, six verts d'affilée arrivent avec
+     *    (2/3)⁶ = 8,8 % — ce n'est pas négligeable (leçon n°108).
+     *
+     * Ce que le bracket achète vraiment, donc : un rouge futur sera LISIBLE. Si
+     * les paliers fautifs impriment « écran ±0,3 », c'est un décalage de cadence
+     * et ils sont exclus ; s'ils impriment « stage ±0,00 · écran ±0,00 » avec un
+     * écart de 0,35 px, ce n'est PAS la cadence — c'est une différence
+     * structurelle entre `extract.pixels` (qui force un rendu synchrone du stage)
+     * et `page.screenshot()` (qui rend la dernière frame présentée), et c'est là
+     * qu'il faudra chercher. Cette piste-là n'est pas vérifiée non plus.
+     */
+    const e2 = bracketEcran ? await frame(page, 3).then(() => mesurerEcran(page, seuil, papier)) : null
+    const bougeE = e2 === null ? 0 : ecartLu(e.y, e2.y)
+    return { ...m, yE: e.y, colsE: e.cols, sigmaE: e.sigma, plageE: e.plage, encreE: e.encre, bouge, bougeE }
   }
   let m = await lesDeux()
   if (Number.isFinite(m.y)) {
@@ -984,7 +1095,18 @@ function casAccord(j, nom, lignes) {
   // où la scène a bougé ENTRE les deux instruments ne sont pas comparables.
   // Les deux sont comptés et imprimés, jamais silencieux.
   const muets = dansPortee.filter((l) => !presence(l) && !presenceE(l))
-  const bougeants = dansPortee.filter((l) => !muets.includes(l) && l.bouge > ACCORD_TOL)
+  /**
+   * ⚠️ L'INSTABILITÉ SE LIT DES DEUX CÔTÉS. `l.bouge` encadre la capture par
+   * deux lectures de stage ; `l.bougeE` encadre les lectures de stage par deux
+   * captures (cf. `tableRegime`, option `bracketEcran`). Un palier n'est
+   * comparable que si les DEUX bouts sont immobiles — sinon les deux
+   * instruments regardent deux instants et le décalage de cadence s'impute au
+   * moteur. `?? 0` : les tables qui ne paient pas la seconde capture (mur,
+   * régimes non denses) n'ont pas de `bougeE` et ne changent donc pas de
+   * verdict par ce diff.
+   */
+  const instable = (l) => Math.max(l.bouge, l.bougeE ?? 0)
+  const bougeants = dansPortee.filter((l) => !muets.includes(l) && instable(l) > ACCORD_TOL)
   const comparables = dansPortee.filter((l) => !muets.includes(l) && !bougeants.includes(l))
   const fautifs = comparables.filter(
     (l) =>
@@ -999,9 +1121,9 @@ function casAccord(j, nom, lignes) {
     `instrument ${nom} · le STAGE et l’ÉCRAN voient le même bord sous 10^${K_ACCORD}`,
     `même PRÉSENCE de bord et écart ≤ ${ACCORD_TOL} px à tout palier ≤ 10^${K_ACCORD}, sur ≥ ${MIN_JUGES} paliers jugés`,
     fautifs.length === 0
-      ? `${juges} palier(s) jugé(s), ${muets.length} muet(s), ${bougeants.length} instable(s)${bougeants.length ? ' (' + bougeants.map((l) => `10^${l.k} bouge ${l.bouge.toFixed(2)} px`).join(', ') + ')' : ''} · écart max ${ecarts.length ? Math.max(...ecarts).toFixed(4) : '—'} px`
+      ? `${juges} palier(s) jugé(s), ${muets.length} muet(s), ${bougeants.length} instable(s)${bougeants.length ? ' (' + bougeants.map((l) => `10^${l.k} stage ±${l.bouge.toFixed(2)} · écran ±${(l.bougeE ?? 0).toFixed(2)} px`).join(', ') + ')' : ''} · écart max ${ecarts.length ? Math.max(...ecarts).toFixed(4) : '—'} px`
       : `divergents : ${fautifs
-          .map((l) => `10^${l.k} stage ${l.cols}/200 à ${l.y.toFixed(2)} / écran ${l.colsE}/200 à ${Number.isFinite(l.yE) ? l.yE.toFixed(2) : '—'}`)
+          .map((l) => `10^${l.k} stage ${l.cols}/200 à ${l.y.toFixed(2)} / écran ${l.colsE}/200 à ${Number.isFinite(l.yE) ? l.yE.toFixed(2) : '—'} (bracket stage ±${l.bouge.toFixed(3)} · écran ±${(l.bougeE ?? 0).toFixed(3)} px)`)
           .join(' · ')}`,
     juges >= MIN_JUGES && fautifs.length === 0,
   )
@@ -1051,12 +1173,67 @@ async function poserOblique(page, cdp) {
  * l'annonce ? le décalage reste-t-il HORS du document ?
  *
  * L'INSTRUMENT : le code de PRODUCTION transpilé par esbuild à chaque exécution
- * (jamais recopié, leçon n°66), et pour le neutre le MÊME fichier tel qu'il est
- * dans `HEAD` — le témoin est l'état d'avant la tranche, lu de git, pas une
- * table de nombres recopiée.
+ * (jamais recopié, leçon n°66), et pour le neutre le même fichier tel qu'il est
+ * au commit FIGÉ `TEMOIN_NEUTRE` — le témoin est l'état d'avant la tranche, lu
+ * de git, pas une table de nombres recopiée, et surtout PAS `HEAD`.
  */
 
 const ANCRE_SEULE = process.argv.includes('--ancre')
+
+/**
+ * LE TÉMOIN DU NEUTRE — un SHA FIGÉ ET NOMMÉ, jamais `HEAD`.
+ *
+ * ⚠️ `git show HEAD:src/tessellate.ts` a été le témoin tant que la tranche
+ * n'était pas committée. Depuis `22b69d1` puis `e0fec4b`, HEAD CONTIENT la tranche : sur
+ * un arbre propre — l'état normal — le témoin et le sujet sont le MÊME source,
+ * le diff bit à bit vaut 0 PAR CONSTRUCTION, et les deux cas qui s'en servent
+ * (le neutre et `centerlineFor`) ne peuvent plus tomber. Ils n'attrapaient plus
+ * qu'une modification NON COMMITTÉE ; une régression du neutre qui serait
+ * committée passait au vert. Leçon n°109 : un cas qui ne peut pas échouer pour
+ * la raison qu'il annonce est PIRE qu'un cas absent. Même convention que
+ * `bancs/banc-etage.mjs`, qui épingle sa base et la fait crier.
+ *
+ * ═══ LA RÈGLE, EN UNE PHRASE ═══
+ *
+ * **Le témoin s'épingle au PARENT DE LA TRANCHE JUGÉE, et il ne se ré-épingle
+ * que pour suivre une évolution VOULUE du neutre — JAMAIS pour verdir un
+ * rouge.** Un rouge de ce cas dit soit « une tranche a bougé le neutre sans le
+ * vouloir » (c'est un défaut, on le corrige), soit « une tranche a bougé le
+ * neutre exprès » (c'est une décision, on avance le témoin ET on l'écrit ici,
+ * comme `d3f1064` l'a été). Avancer le témoin pour faire taire un rouge qu'on
+ * n'a pas expliqué, c'est reconstruire le défaut d'origine avec une décoration.
+ *
+ * ═══ CE QU'IL VAUT AUJOURD'HUI, ET LA PORTÉE QUE LE TITRE DOIT DIRE ═══
+ *
+ * `93418a7` = le PARENT de `22b69d1` (« l'ancre vit dans `buildProfile` ») :
+ * le dernier état de `src/tessellate.ts` AVANT qu'`originShift` y entre. Il
+ * couvre donc les DEUX tranches que ce banc juge — T1 (l'ancre) et T3 (le clip,
+ * `e0fec4b`) —, et c'est cette portée que le titre du cas annonce, pas une de
+ * plus. Le cran d'après (`8a74b0a`, parent de `e0fec4b`) ne garderait que T3 ;
+ * il a été mesuré vert lui aussi, et écarté pour cette seule raison.
+ *
+ * ⚠️ POURQUOI UN SHA AUSSI ANCIEN NE FABRIQUE PAS UN TÉMOIN HYBRIDE — vérifié,
+ * pas supposé : `src/tessellate.ts` n'importe RIEN de `src/` (son unique import
+ * est `perfect-freehand`, épinglé par le lock). Le témoin transpilé est donc le
+ * fichier d'époque ENTIER, pas un vieux corps recompilé contre des dépendances
+ * neuves.
+ *
+ * ⚠️ ET POURQUOI IL RESTE VERT MALGRÉ `d3f1064` — mesuré avant d'être écrit.
+ * « La boucle ronde » a déplacé la pression simulée EXPRÈS entre les deux
+ * tranches ; on pouvait craindre qu'un témoin pré-`22b69d1` rougisse pour un
+ * progrès voulu. Les sept régimes rendent 0 bit d'écart contre `93418a7` comme
+ * contre `8a74b0a` et `d3f1064` : le déplacement ne les traverse pas. Le jour
+ * où une tranche déplacera VOLONTAIREMENT le neutre, ce cas rougira et le
+ * témoin devra AVANCER — c'est une décision qui s'écrit ; il ne redevient
+ * jamais `HEAD`.
+ *
+ * ⚠️ CE QUE LES SEPT RÉGIMES NE COUVRENT PAS (leçon n°122 : nommer ce que
+ * l'instrument ne voit pas). SIX d'entre eux portent `bakedRadius: true` et
+ * court-circuitent donc le calcul de rayon ; seul « ordinaire » le traverse.
+ * Mesuré par sabotage : une mutation de `r *= scale` dans `buildProfile` fait
+ * bouger 130 bits sur « ordinaire » et ZÉRO sur les six autres.
+ */
+const TEMOIN_NEUTRE = '93418a7'
 
 await jouer('ZOOM PROFOND T1 — l’ancre dans le tessellateur (plomberie, sans navigateur)', async (j) => {
   const { execFileSync } = await import('node:child_process')
@@ -1079,8 +1256,22 @@ await jouer('ZOOM PROFOND T1 — l’ancre dans le tessellateur (plomberie, sans
   const { readFile } = await import('node:fs/promises')
   const SRC = await readFile(join(RACINE, 'src/tessellate.ts'), 'utf8')
   const T = await charger(SRC, 'tess.mjs')
-  /** Le MÊME fichier tel qu'il est dans `HEAD` : le témoin du neutre. */
-  const AVANT = await charger(execFileSync('git', ['show', 'HEAD:src/tessellate.ts'], { cwd: RACINE, encoding: 'utf8', maxBuffer: 64 << 20 }), 'tessAvant.mjs')
+  /** Le même fichier tel qu'il est au commit FIGÉ `TEMOIN_NEUTRE` : le témoin
+   * du neutre, et la raison pour laquelle ce n'est PAS `HEAD` y est écrite. */
+  const SRC_AVANT = execFileSync('git', ['show', `${TEMOIN_NEUTRE}:src/tessellate.ts`], { cwd: RACINE, encoding: 'utf8', maxBuffer: 64 << 20 })
+  const AVANT = await charger(SRC_AVANT, 'tessAvant.mjs')
+  /** ⚠️ LA GARDE QUI REND LES DEUX CAS SUIVANTS NON VIDES. Un témoin identique
+   * au fichier de travail transpile le MÊME source deux fois : `diff` vaut alors
+   * 0 par construction, quel que soit l'état du code. C'est exactement ce que le
+   * témoin `HEAD` faisait sur un arbre propre, et rien ne le disait. */
+  j.cas(
+    'prémisse · le témoin du neutre est un AUTRE source que le fichier de travail',
+    `\`git show ${TEMOIN_NEUTRE}:src/tessellate.ts\` diffère de \`src/tessellate.ts\` — sinon les deux cas qui suivent comparent le code à LUI-MÊME`,
+    SRC_AVANT === SRC
+      ? `IDENTIQUE au fichier de travail (${SRC.length} octets) — le témoin EST le sujet, les cas 2 et 3 sont vides`
+      : `témoin ${TEMOIN_NEUTRE} : ${SRC_AVANT.length} octets · travail : ${SRC.length} octets`,
+    SRC_AVANT !== SRC,
+  )
 
   /** La brosse du banc : opaque, rayon baké, caméra au repos — les longueurs du
    * tessellateur sont alors en px de dessin, comparables telles quelles. */
@@ -1141,7 +1332,7 @@ await jouer('ZOOM PROFOND T1 — l’ancre dans le tessellateur (plomberie, sans
     d1.bits === 0,
   )
 
-  /* ── 2. LE NEUTRE EST BIT-IDENTIQUE À L'ÉTAT D'AVANT ── */
+  /* ── 2. LE NEUTRE EST BIT-IDENTIQUE À L'ÉTAT D'AVANT (témoin `TEMOIN_NEUTRE`) ── */
   const regimes = [
     ['ordinaire (pression simulée, fuseaux)', [[100, 100, 0.5], [180, 130, 0.7], [260, 90, 0.4], [340, 160, 0.9], [420, 120, 0.5]], { size: 24, thinning: 0.6, streamline: 0.3, simulatePressure: true, taperStart: 0.6, taperEnd: 1.4, detail: 1 }],
     ['verrouillé (radiusScale ≠ 1)', trait(0, 0), { ...BROSSE, radiusScale: 7.5, detail: 1 }],
@@ -1158,8 +1349,8 @@ await jouer('ZOOM PROFOND T1 — l’ancre dans le tessellateur (plomberie, sans
   })
   const gN = neutres.some((r) => r.nv === 0) ? `PRÉMISSE FAUSSE — un régime rend 0 sommet : ${neutres.filter((r) => r.nv === 0).map((r) => r.nom).join(', ')}` : null
   j.cas(
-    'T1 · sans `originShift`, la géométrie est BIT-IDENTIQUE à HEAD',
-    '0 bit différent dans les 7 régimes (positions ET indices), témoin = `git show HEAD:src/tessellate.ts`',
+    `T1 · sans \`originShift\`, NI T1 NI T3 n’ont bougé le neutre (bit-identique à l’avant-tranche ${TEMOIN_NEUTRE})`,
+    `0 bit différent dans les 7 régimes (positions ET indices), témoin FIGÉ = \`git show ${TEMOIN_NEUTRE}:src/tessellate.ts\` — le parent de \`22b69d1\`, donc l’état d’avant les DEUX tranches`,
     gN ?? neutres.map((r) => `${r.nom} ${r.bits === 0 ? '=' : r.bits + ' bits'}`).join(' · '),
     gN === null && neutres.every((r) => r.bits === 0),
   )
@@ -1715,7 +1906,12 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     if (!stab.converge) {
       j.note('table FARMODE NON JOUÉE : la planche n’a pas convergé, ses chiffres ne parleraient pas du moteur')
     }
-    const farM = stab.converge ? await tableRegime(page, etF.max / 2, { papier: etF.papier }) : []
+    // ⚠️ `bracketEcran` N'EST ARMÉ QUE SUR CE RÉGIME — il paie une capture de
+    // plus par palier pour encadrer l'ÉCRAN comme `bouge` encadre le stage. Voir
+    // `tableRegime` : c'est le seul régime dont les tuiles cuisent PENDANT la
+    // mesure, donc le seul où « les deux instruments regardent deux instants »
+    // est une cause réelle de désaccord.
+    const farM = stab.converge ? await tableRegime(page, etF.max / 2, { papier: etF.papier, bracketEcran: true }) : []
     imprimer(j, 'FARMODE (?seed=8000, dézoom ×100 avant tracé)', farM)
     casPlage(j, 'farMode', farM)
     casAccord(j, 'farMode', farM)
@@ -2235,7 +2431,10 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
         }
         const p = E.perf()
         const apres = E.reancrage()
-        const total = Object.values(p).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0)
+        // ⚠️ AUCUNE ARITHMÉTIQUE DE COÛT ICI. Les six seaux repartent BRUTS et
+        // c'est `pireFrame` qui les lit, hors page — un `total / n` avait été
+        // écrit à cette place, et il rendait la même grandeur sans unité que les
+        // deux autres sites (cf. `pireFrame`). La page COLLECTE, elle ne juge pas.
         return {
           actifs: apres.actifs,
           plafond: apres.plafond,
@@ -2243,37 +2442,56 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
           triangles: apres.triangles,
           retess: apres.retess - avant.retess,
           traits: E.strokes.filter((z) => !z.deleted).length,
-          msParFrame: total / n,
           seaux: p,
         }
       }, COUT_LOUPES_FRAMES)
     }
     const cAvec = cout24.avec
     const cSans = cout24.sans
-    const rapport = cSans.msParFrame > 0 ? cAvec.msParFrame / cSans.msParFrame : -1
+    /**
+     * ⚠️ LE TROISIÈME SITE DU `somme ÷ frames`, ET LE PLUS AVEUGLE DES TROIS.
+     * Il a été trouvé par la garde adverse APRÈS que les deux autres eurent été
+     * réparés — et la preuve de son aveuglement était déjà dans les bruts du
+     * saboteur : sous le régime « clip inerte », ce cas restait VERT à
+     * « 0,0267 ms/frame » avec 35 232 triangles tenus, contre 192 sur l'arbre
+     * sain à « 0,0233 » — 183 fois la géométrie, et la grandeur ne bougeait pas
+     * de 15 %. Le diviseur avalait tout (cf. `pireFrame`).
+     */
+    const coutAvec = pireFrame(cAvec.seaux)
+    const coutSans = pireFrame(cSans.seaux)
+    /** L'A/B que CE bloc joue vraiment : le MÊME document, avec et sans loupes.
+     * Le rapport se prend donc entre deux majorants, jamais entre un majorant et
+     * un plancher — mélanger les deux bornes rendrait un rapport qui ne parle
+     * d'aucune des deux (leçon n°50). */
+    const rapport = coutSans.majorant > 0 ? coutAvec.majorant / coutSans.majorant : -1
     const parLoupe = cAvec.actifs > 0 ? Math.round(cAvec.triangles / cAvec.actifs) : 0
     j.note(
-      `coût à ${cAvec.actifs} loupes (${cAvec.traits} traits au document) : ` +
-        `${cAvec.msParFrame.toFixed(4)} ms/frame de CPU moteur contre ${cSans.msParFrame.toFixed(4)} sans ` +
-        `(×${rapport.toFixed(2)}) · ${cAvec.triangles} triangles tenus (${parLoupe} par loupe) · ` +
-        `${cAvec.retess} re-tessellations sur ${COUT_LOUPES_FRAMES} frames de pan`,
+      `coût à ${cAvec.actifs} loupes (${cAvec.traits} traits au document) : pire frame ENCADRÉ ` +
+        `[${coutAvec.plancher.toFixed(3)} ; ${coutAvec.majorant.toFixed(3)}] ms de CPU moteur contre ` +
+        `[${coutSans.plancher.toFixed(3)} ; ${coutSans.majorant.toFixed(3)}] sans (×${rapport.toFixed(2)} sur les majorants) · ` +
+        `${cAvec.triangles} triangles tenus (${parLoupe} par loupe) · ` +
+        `${cAvec.retess} re-tessellations sur ${COUT_LOUPES_FRAMES} frames de pan · ` +
+        `seaux avec ${JSON.stringify(cAvec.seaux)} · sans ${JSON.stringify(cSans.seaux)}`,
     )
     j.note(
       `  ⇒ décision T3 : le clip ramènerait ces ${cAvec.triangles} triangles à ceux de la fenêtre. ` +
         'Le GPU headless ne peut pas dire ce que ça vaut chez Reda — le COMPTE, si.',
     )
+    const gardeCout = coutAvec.garde ?? coutSans.garde
     j.cas(
       'coût · une frame au PLAFOND de loupes tient le budget, et ne re-tessèle pas en boucle',
-      `CPU moteur ≤ ${COUT_LOUPES_PLAFOND_MS} ms/frame, ≤ ×${COUT_LOUPES_RAPPORT_MAX} du même document sans loupe, ` +
+      `MAJORANT du pire frame ≤ ${COUT_LOUPES_PLAFOND_MS} ms, ≤ ×${COUT_LOUPES_RAPPORT_MAX} du même document sans loupe, ` +
         `et ≤ 1 re-tessellation par frame de pan (leçon n°33 : un livelock est MASQUÉ par le budget de temps)`,
-      `${cAvec.actifs}/${cAvec.plafond} loupes · ${cAvec.msParFrame.toFixed(4)} ms/frame ` +
-        `(sans : ${cSans.msParFrame.toFixed(4)}, ×${rapport.toFixed(2)}) · ${cAvec.retess} re-tess · ` +
-        `${cAvec.triangles} triangles, ${cAvec.sommets} sommets`,
-      cAvec.actifs > 0 &&
+      gardeCout ??
+        `${cAvec.actifs}/${cAvec.plafond} loupes · pire frame ≤ ${coutAvec.majorant.toFixed(3)} ms ` +
+          `(plancher atteint ${coutAvec.plancher.toFixed(3)} ; sans loupe ≤ ${coutSans.majorant.toFixed(3)}, ` +
+          `×${rapport.toFixed(2)}) · ${cAvec.retess} re-tess · ${cAvec.triangles} triangles, ${cAvec.sommets} sommets`,
+      gardeCout === null &&
+        cAvec.actifs > 0 &&
         cSans.actifs === 0 &&
         cAvec.triangles > 0 &&
         cSans.triangles === 0 &&
-        cAvec.msParFrame <= COUT_LOUPES_PLAFOND_MS &&
+        coutAvec.majorant <= COUT_LOUPES_PLAFOND_MS &&
         (rapport < 0 || rapport <= COUT_LOUPES_RAPPORT_MAX) &&
         cAvec.retess <= COUT_LOUPES_FRAMES,
     )
@@ -2678,13 +2896,16 @@ await jouer('BANC ZOOM PROFOND — l’oracle de la phase 1 (chasse au bord + qu
     }
     const p = await page.evaluate(() => window.__encre.perf())
     const frames = COUT_CRANS * COUT_FRAMES_PAR_CRAN
-    const total = Object.values(p).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0)
-    j.note(`coût de référence (${frames} frames, ?seed=8000) : ${JSON.stringify(p)} → ${(total / frames).toFixed(4)} ms/frame`)
+    const coutRef = pireFrame(p)
+    j.note(
+      `coût de référence (${frames} frames, ?seed=8000) : ${JSON.stringify(p)} → pire frame ENCADRÉ ` +
+        `[${coutRef.plancher.toFixed(3)} ; ${coutRef.majorant.toFixed(3)}] ms (cf. \`pireFrame\` — six MAXIMA, jamais des cumuls)`,
+    )
     j.cas(
       'coût · le zoom ORDINAIRE reste sous le plafond de référence',
-      `boucle mesurée ≤ ${COUT_PLAFOND_MS} ms/frame sur ${frames} frames`,
-      `${(total / frames).toFixed(4)} ms/frame`,
-      total / frames <= COUT_PLAFOND_MS,
+      `MAJORANT du pire frame ≤ ${COUT_PLAFOND_MS} ms sur ${frames} frames — la somme des six maxima de phase, PAS une moyenne (cf. \`pireFrame\`)`,
+      coutRef.garde ?? `pire frame ≤ ${coutRef.majorant.toFixed(3)} ms (plancher atteint ${coutRef.plancher.toFixed(3)} ms)`,
+      coutRef.garde === null && coutRef.majorant <= COUT_PLAFOND_MS,
     )
     /**
      * LA SONDE — elle était une NOTE (« ABSENTE — phase 1 non livrée »), elle
@@ -2920,8 +3141,20 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
       return { x: c.x, y: c.y, zoom: c.zoom, butee: c.buteeEffective }
     })
     await choisirOutil(page, 'pinceau')
-    // NB : `avant` est relevé APRÈS le pan de `PAN_AVANT` et le tracé — c'est la
-    // pose de mesure, celle où le bord est dans la fenêtre.
+    /**
+     * ⚠️ `avant` EST LA POSE D'OUVERTURE, PAS LA POSE DE MESURE — et le
+     * commentaire qui tenait cette place affirmait exactement le contraire
+     * (« relevé APRÈS le pan de `PAN_AVANT` et le tracé »). Il est relevé juste
+     * au-dessus, donc AVANT `panDirect(PAN_AVANT)` et avant `poserReference` :
+     * la pose où le bord est dans la fenêtre vaut `avant` PUIS `PAN_AVANT`.
+     *
+     * La fausseté MORDAIT deux fois plus bas : les blocs 5 (contre-preuve) et 6
+     * (composite) restauraient `avant` sans ré-appliquer le pan, et mesuraient
+     * donc à 777 px en x et 333 px en y du trait de référence — c'est-à-dire du
+     * papier. C'est `reposer()` ci-dessous, et lui seul, qui rend la pose de
+     * mesure (leçon n°116 : une phrase à chiffres se re-mesure sur le code qui
+     * part ; leçon n°115 : un seul écrivain plutôt que la règle recopiée).
+     */
     await page.evaluate(([loin, z]) => {
       const c = window.__encre.camera
       c.x = c.tx = loin
@@ -2950,6 +3183,23 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
     await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
     await frame(page, 3)
     await poserReference(page, cdp)
+
+    /** REVENIR À LA POSE DE MESURE — `avant`, PUIS le pan de `PAN_AVANT`. Le pan
+     * est exact à tout zoom (`panDirect` fait `_tx += dx/_tz` et on restaure le
+     * même `zoom`), et c'est le même idiome que `capturerPaliers`. */
+    const reposer = async () => {
+      await page.evaluate((p) => {
+        const c = window.__encre.camera
+        c.x = c.tx = p.x
+        c.y = c.ty = p.y
+        c.zoom = c.tzoom = p.zoom
+        c.dirty = true
+      }, avant)
+      await frame(page, 8)
+      await page.evaluate((p2) => window.__encre.camera.panDirect(p2[0], p2[1]), PAN_AVANT)
+      await frame(page, 6)
+    }
+
     const ancM = await ancrage(page)
     j.cas(
       'prémisse · le trait du MUR n’est PAS sur l’ancre de sa cellule',
@@ -2960,6 +3210,19 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
     const et = await etalonner(page)
     const SEUIL = et.max / 2
     j.note(`étalon : papier ${JSON.stringify(et.papier)} · distance max ${et.max} · seuil ${SEUIL}`)
+    /** ⚠️ LA GARDE QUI MANQUAIT — un étalon qui ne voit QUE du papier rend
+     * `max 0`, donc `SEUIL = 0`, et `dist >= 0` est vrai partout : tout pixel
+     * devient « encre », le taux monte à 100 % et plus aucun bord n'est
+     * détectable. Les deux instruments de la section en dépendent, et rien ne
+     * criait (leçon n°101 : un banc prouve que son échantillon EXISTE avant de
+     * le comparer à un seuil). C'est la garde qui aurait nommé le défaut de pose
+     * du bloc 6 au lieu de laisser publier « le composite a perdu l'encre ». */
+    j.cas(
+      'prémisse · l’ÉTALON trouve de l’encre dans la fenêtre',
+      'distance max au papier > 0 — un étalon mort poserait SEUIL = 0, donc « 100 % d’encre » et aucun bord mesurable pour toute la section',
+      `max ${et.max} · seuil ${SEUIL} · plateau ${et.plateau} %`,
+      et.max > 0,
+    )
     j.cas(
       'prémisse · la butée du document est LEVÉE par un trait tracé en profondeur',
       `butée ≥ 10^${KMUR} après un trait posé à ×${SOCLE_ZOOM.toExponential(0)} (elle valait ${avant.butee.toExponential(1)})`,
@@ -3067,14 +3330,7 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
      * était satisfaite par une image vide.
      */
 
-    await page.evaluate((p) => {
-      const c = window.__encre.camera
-      c.x = c.tx = p.x
-      c.y = c.ty = p.y
-      c.zoom = c.tzoom = p.zoom
-      c.dirty = true
-    }, avant)
-    await frame(page, 8)
+    await reposer()
     const recale = await mesurerEcran(page, SEUIL, et.papier)
     if (Number.isFinite(recale.y)) await panY(page, recale.y - CY)
     const vivant = await mesurerEcran(page, SEUIL, et.papier)
@@ -3096,11 +3352,41 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
 
     /* ── 6. LE MÊME MUR, PAR LE CHEMIN COMPOSITE ──
      *
-     * Constat n°23 § 6 : au fond du zoom, le composite ne fabrique pas les
-     * aplats du chemin direct — il PERD toute l'encre (100 % → 0 % mesurés sur
-     * la scène d'enquête). Les deux chemins sont faux, DIFFÉREMMENT, et un
-     * correctif validé sur le seul chemin direct laisserait l'autre en place :
-     * le document de Reda a des calques.
+     * ═══════════════════════════════════════════════════════════════════════
+     * ⚠️ L'ACCUSATION PORTÉE ICI CONTRE LE COMPOSITEUR ÉTAIT FAUSSE, ET C'EST
+     * CE BLOC QUI LA FABRIQUAIT. À lire avant de citer quoi que ce soit du § 6
+     * du constat n°23.
+     * ═══════════════════════════════════════════════════════════════════════
+     *
+     * Ce bloc restaurait `avant` SANS ré-appliquer `PAN_AVANT` (cf. `reposer()`
+     * et le commentaire de la pose, plus haut) : la fenêtre de mesure tombait à
+     * 777 px en x et 333 px en y du trait de référence, c'est-à-dire sur du
+     * PAPIER. L'étalon n'y trouvait donc aucune encre, rendait `max 0` donc
+     * `seuil 0`, et `dist >= 0` étant vrai partout, la table entière se lisait
+     * « 100 % d'encre, 0 colonne, aucun bord ». La section en concluait que le
+     * chemin composite avait perdu l'encre — et le dossier de campagne l'a
+     * publié.
+     *
+     * LES DEUX COLONNES, MESURÉES (le « avant » est reproductible : il suffit
+     * de retirer les deux lignes de pan de `reposer()`, ce qui rend au chiffre
+     * près la ligne de base publiée) :
+     *
+     *                                   AVANT (pose fausse) │ APRÈS (fb9c1a4)
+     *   étalon composite      max 0 · seuil 0 · plateau 100 % │ max 219 · seuil 109,5 · plateau 13 %
+     *   fenêtre à cheval      encre 100,0 % · 0/200 col       │ encre 13,3 % · 200/200 col · plage 53 px
+     *   colonnes 10^0→10^15   0/200 partout                   │ 200/200 partout
+     *   enveloppe composite   bord 10^-1 · structure 10^-1    │ bord 10^13 · structure 10^15
+     *   enveloppe directe     bord 10^13 · structure 10^15    │ bord 10^13 · structure 10^15
+     *   accord stage/écran    (non mesurable)                 │ 12 paliers jugés · écart max 0,0000 px
+     *
+     * CE QUE ÇA VEUT DIRE : le chemin composite est **exactement** le chemin
+     * direct, à toutes les décades et au centième de pixel. Il ne perd rien.
+     *
+     * Le cas de verdict reste KO, et il faut savoir pourquoi pour ne pas
+     * ré-accuser : son prédicat exige `bord ≥ 10^15`, or NI le composite NI le
+     * direct ne tiennent le bord au-delà de 10^13 (résidu +5,332 px à 10^14).
+     * C'est le rouge de « MUR · le bord revient à sa place », compté une
+     * seconde fois — un défaut du zoom profond, pas du compositeur.
      *
      * On ne redessine rien — on ajoute deux calques VIDES à la même scène. C'est
      * `scenes.length > 1` qui bascule `syncMode()` en composite, donc la seule
@@ -3108,14 +3394,7 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
      * qui aurait retracé aurait changé deux choses à la fois.
      */
 
-    await page.evaluate((p) => {
-      const c = window.__encre.camera
-      c.x = c.tx = p.x
-      c.y = c.ty = p.y
-      c.zoom = c.tzoom = p.zoom
-      c.dirty = true
-    }, avant)
-    await frame(page, 8)
+    await reposer()
     await page.evaluate(() => {
       window.__encre.layerHooks.onAdd()
       window.__encre.layerHooks.onAdd()
@@ -3138,6 +3417,15 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
     // lieu du chemin de rendu — la seule variable qu'on veut faire bouger.
     const etM2 = await etalonner(page)
     j.note(`étalon composite : papier ${JSON.stringify(etM2.papier)} · max ${etM2.max} · seuil ${etM2.max / 2}`)
+    /** Même garde qu'au direct, et pour la même raison : c'est ICI qu'un étalon
+     * mort a fait publier « le chemin composite a perdu toute l'encre » alors que
+     * la fenêtre regardait à 333 px du trait. */
+    j.cas(
+      'prémisse · l’ÉTALON COMPOSITE trouve de l’encre dans la fenêtre',
+      'distance max au papier > 0 après `compose()` — sinon SEUIL = 0 et la table composite qui suit ne mesure plus rien',
+      `max ${etM2.max} · seuil ${etM2.max / 2} · plateau ${etM2.plateau} %`,
+      etM2.max > 0,
+    )
     const murC = await tableMur(page, etM2.max / 2, etM2.papier, KMUR)
     imprimer(j, 'MUR COMPOSITE (butée levée, vérité = ÉCRAN)', murC)
     j.cas(
@@ -3156,11 +3444,22 @@ await jouer('ZOOM PROFOND — LE MUR AU-DELÀ DE LA BUTÉE (ligne de base de T3,
       `enveloppes ÉCRAN composite : bord 10^${envBordC} · structure 10^${envStructC}` +
       ` (direct : bord 10^${envBordE} · structure 10^${envStructE})`,
     )
+    /**
+     * ⚠️ TITRE RÉÉCRIT SUR SON PRÉDICAT, ET LA COMPARAISON AJOUTÉE POUR DE BON.
+     * Il promettait « aussi loin que le direct… jamais moins loin » alors que le
+     * prédicat n'exigeait que deux BORNES ABSOLUES et ne regardait jamais le
+     * direct : c'est ce titre-là qui a permis de lire « composite 10^-1 contre
+     * direct 10^13 » comme un effondrement du compositeur (leçon n°109 — un
+     * titre qui promet plus que son assertion est pire qu'un cas absent). Les
+     * deux conjonctions sont maintenant asserties, et celle qui manquait est
+     * précisément le FALSIFIABLE de l'accusation : si le composite tenait moins
+     * loin que le direct, ce cas le dirait au lieu de le laisser déduire.
+     */
     j.cas(
-      'MUR · le chemin COMPOSITE tient l’encre aussi loin que le direct, jusqu’à la butée',
-      `structure et bord jusqu’à 10^${KMUR}, et jamais moins loin que le chemin direct`,
+      'MUR · par le chemin COMPOSITE, structure et bord tiennent jusqu’à la butée — et jamais moins loin que le direct',
+      `structure ET bord jusqu’à 10^${KMUR} (bornes absolues), ET enveloppes composites ≥ enveloppes directes (la comparaison, assertée et non plus seulement imprimée)`,
       `composite : bord 10^${envBordC}, structure 10^${envStructC} — direct : bord 10^${envBordE}, structure 10^${envStructE}`,
-      envBordC >= KMUR && envStructC >= KMUR,
+      envBordC >= KMUR && envStructC >= KMUR && envBordC >= envBordE && envStructC >= envStructE,
     )
 
     j.cas(
@@ -3382,13 +3681,20 @@ await jouer('T3 · LE CLIP ARMÉ — l’encre au fond du zoom, l’étendue bor
     const perfPan = await page.evaluate(() => window.__encre.perf())
     const ap = await lireReancrage(page)
     const framesPan = ECRANS * FRAMES_PAR_ECRAN
-    const msPan = Object.values(perfPan).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0) / framesPan
-    j.note(`coût du pan au fond du zoom : ${JSON.stringify(perfPan)} → ${msPan.toFixed(4)} ms/frame sur ${framesPan} frames`)
+    const coutPan = pireFrame(perfPan)
+    j.note(
+      `coût du pan au fond du zoom : ${JSON.stringify(perfPan)} → pire frame ENCADRÉ ` +
+        `[${coutPan.plancher.toFixed(3)} ; ${coutPan.majorant.toFixed(3)}] ms sur ${framesPan} frames ` +
+        `(cf. \`pireFrame\` — la division par ${framesPan} qui tenait cette place rendait un nombre sans unité)`,
+    )
     j.cas(
       'T3 · le pan qui re-tessèle tient DANS le budget de frame',
-      `boucle moteur ≤ ${COUT_PLAFOND_MS} ms/frame pendant un pan de ${ECRANS} écrans au fond du zoom (budget 120 Hz = 8,33 ms)`,
-      `${msPan.toFixed(4)} ms/frame · ${(ap.retess - av.retess)} re-tessellation(s) dans la fenêtre de mesure`,
-      msPan <= COUT_PLAFOND_MS,
+      `MAJORANT du pire frame ≤ ${COUT_PLAFOND_MS} ms pendant un pan de ${ECRANS} écrans au fond du zoom ` +
+        `(budget 120 Hz = 8,33 ms ; ${COUT_PLAFOND_MS} ms est le plafond de RÉFÉRENCE du §4.5, pas le budget de frame)`,
+      coutPan.garde ??
+        `pire frame ≤ ${coutPan.majorant.toFixed(3)} ms (plancher atteint ${coutPan.plancher.toFixed(3)} ms) · ` +
+          `${(ap.retess - av.retess)} re-tessellation(s) dans la fenêtre de mesure`,
+      coutPan.garde === null && coutPan.majorant <= COUT_PLAFOND_MS,
     )
     const dAncre = ap.retess - av.retess
     const dFen = ap.retessFenetre - av.retessFenetre
@@ -3526,10 +3832,31 @@ await jouer('T3 · LE CLIP ARMÉ — l’encre au fond du zoom, l’étendue bor
  * code (leçon n°99 : un chiffre se défend par sa mesure, pas par sa prose).
  *
  * Les deux colonnes qui décident sont les DEUX COÛTS que `M` arbitre :
- *  - la GÉOMÉTRIE retenue (triangles tenus par les loupes) — croît avec `M` ;
- *  - la FRÉQUENCE des re-tessellations de fenêtre — décroît avec `M`.
+ *  - l'ÉTENDUE retenue (la taille, en px écran, de la géométrie que les loupes
+ *    tiennent) — elle suit `M` EXACTEMENT, ×2 par doublement : 2,4e3 · 4,8e3 ·
+ *    9,6e3 · 1,9e4 px pour M = 4 · 8 · 16 · 32. C'est la SEULE colonne qui
+ *    sépare les quatre candidates, donc la seule sur laquelle une prémisse peut
+ *    s'appuyer (leçon n°114) ;
+ *  - la FRÉQUENCE des re-tessellations de fenêtre — décroît avec `M` (mesuré :
+ *    M=4 → 3 déclenchements, M ≥ 8 → zéro).
  * La troisième colonne est la seule qui ne se négocie pas : l'encre est-elle
  * là. Un `M` trop petit clipperait DANS l'écran.
+ *
+ * ⚠️ CE QUE LA COLONNE `triangles` NE PEUT PAS DIRE — et la prose qui tenait
+ * cette place l'annonçait pourtant « croît avec `M` » (leçon n°116). Elle vaut
+ * **2 pour les quatre candidates**, et c'est structurel, pas accidentel : à
+ * 10^13, la demi-fenêtre mesure `M × 600 / 10^13` px de DESSIN, soit ~10⁻¹¹·M ;
+ * or deux sommets consécutifs du trait sont espacés d'au moins
+ * `segment brut / 20` (la subdivision de `smoothCenterline` est PLAFONNÉE à 20),
+ * c'est-à-dire une fraction de px de dessin. La fenêtre tombe donc À
+ * L'INTÉRIEUR d'une primitive unique quel que soit `M`, et la géométrie émise
+ * EST le rectangle de fenêtre découpé dedans — ce que la table dit colonne pour
+ * colonne (2 triangles, 4 sommets, étendue ∝ M). En atteindre une seconde
+ * demanderait M ≈ 10^10 écrans : aucune scène, courbe ou droite, ne fait mordre
+ * `M` sur la GÉOMÉTRIE à ce palier. Le cas qui suit assert donc la PLATITUDE,
+ * et il la garde par une prémisse sur l'étendue — sans quoi « 2 triangles
+ * partout » serait satisfait aussi bien par une scène VIDE (0 partout) que par
+ * un clip INERTE (5 682 partout), ce que le sabotage a mesuré trois fois.
  */
 
 /**
@@ -3662,13 +3989,69 @@ await jouer('T3 · `M` SOURCÉE — le balayage des quatre fenêtres candidates'
     table.find((l) => l.M === 4)?.retessFenetre > 0 &&
       table.filter((l) => l.M >= 8).every((l) => l.retessFenetre === 0),
   )
+  /**
+   * LA PRÉMISSE DU CAS QUI SUIT — la grandeur qui SÉPARE les quatre candidates.
+   *
+   * « M=16 ne coûte pas plus de triangles que M=4 » est vrai sur une scène VIDE
+   * (0 tri partout) comme sur un clip INERTE (5 682 tri partout) : la colonne
+   * `triangles` ne dépend PAS de `M` à ce palier, elle ne peut donc pas garder
+   * son propre cas (leçon n°101 pour le vide, n°114 pour la grandeur qui
+   * sépare). Ce qui dépend de `M`, et de lui seul, c'est l'ÉTENDUE tenue :
+   * la fenêtre est un carré de `M` écrans, donc `étendue / M` doit être la MÊME
+   * constante pour les quatre. Deux régimes de sabotage la font sauter :
+   * l'étendue d'un clip inerte est celle du TRAIT (indépendante de `M`, rapport
+   * 8 entre les candidates extrêmes), celle d'un clip destructeur est nulle.
+   *
+   * La tolérance de 5 % encadre bien l'A/B que CE fichier joue (leçon n°107) :
+   * la colonne saine rend le même quotient aux quatre candidates (600,0 px aux
+   * quatre, à la décimale), la colonne sabotée en rend quatre qui s'étalent sur
+   * un facteur 8.
+   *
+   * ═══ POURQUOI LA GÉOMÉTRIE NE PEUT PAS DISCRIMINER ICI ═══
+   *
+   * ⚠️ À CONSIGNER, sans quoi le prochain lecteur « réparera » ce cas dans
+   * l'autre sens en cherchant une scène où les triangles varient. Il n'y en a
+   * pas, et ce n'est pas une propriété de CETTE scène : c'est une propriété du
+   * palier.
+   *
+   *  - la demi-fenêtre vaut `M × 600 / 10^k` px de DESSIN ; à 10^13 c'est
+   *    ~10⁻¹¹·M, soit dix ordres sous le pixel ;
+   *  - deux sommets consécutifs sont espacés d'au moins `segment brut / 20` —
+   *    la subdivision de `smoothCenterline` est PLAFONNÉE à 20 — soit une
+   *    fraction de px de dessin, quelle que soit la COURBURE du trait ;
+   *  - la fenêtre tombe donc à l'intérieur d'UNE primitive, pour M=4 comme pour
+   *    M=32, et la géométrie émise EST le rectangle de fenêtre découpé dedans.
+   *    La table le dit colonne pour colonne : 2 triangles, 4 SOMMETS, étendue
+   *    exactement ∝ M. En atteindre une seconde demanderait M ≈ 10^10 écrans.
+   *
+   * Et la porte de sortie « mesurer plus haut, là où M mordrait » est fermée par
+   * l'autre bout : le rapport fenêtre/espacement vaut `M × 600 / (10^k × 13)`,
+   * donc `M` ne mord que si `10^k ≲ 46 × M` (k ≤ 2,9 à M=16) — alors que la
+   * loupe ne s'arme qu'au zoom profond (`a > LOUPE_A_HAUT`). **« Loupe armée »
+   * et « M mord sur la géométrie » sont mutuellement exclusifs sur ce type de
+   * scène.** D'où le partage des rôles de ce cas : l'ÉTENDUE porte la mesure
+   * (elle sépare), la GÉOMÉTRIE porte le verdict de platitude (elle est le coût
+   * qu'on refuse de payer), et la prémisse tient les deux ensemble.
+   */
+  const parM = table.map((l) => l.etendue / l.M)
+  const suitM =
+    parM.every((u) => Number.isFinite(u) && u > 0) && Math.max(...parM) <= 1.05 * Math.min(...parM)
+  const gardeM = table.some((l) => !(l.triangles > 0))
+    ? `PRÉMISSE FAUSSE — géométrie VIDE : ${table.map((l) => `M=${l.M} ${l.triangles} tri`).join(' · ')}`
+    : !suitM
+      ? `PRÉMISSE FAUSSE — l’étendue ne suit PAS M, le clip ne mord pas : ${table.map((l, i) => `M=${l.M} ${l.etendue.toExponential(2)} px (÷M ${parM[i].toExponential(2)})`).join(' · ')}`
+      : null
   j.cas(
-    '`M` · le 16 du code est le plus GRAND dont la géométrie reste négligeable',
-    `M=${M_RETENU} tient ≤ 2× la géométrie de M=4 et ≤ celle de M=32 — la marge de sécurité est achetée pour rien, ce qui est le point`,
-    t16 === undefined || t4 === undefined || t32 === undefined
-      ? 'balayage incomplet'
-      : `M=4 ${t4.triangles} tri · M=16 ${t16.triangles} tri · M=32 ${t32.triangles} tri`,
-    t16 !== undefined &&
+    '`M` · l’ÉTENDUE tenue suit la fenêtre, et le 16 n’achète AUCUNE géométrie de plus que le 4',
+    `PRÉMISSE — la géométrie EXISTE (triangles > 0 partout) et le clip MORD (étendue ∝ M à 5 % près, c’est la seule colonne qui sépare les candidates) ; ` +
+      `VERDICT — M=${M_RETENU} tient ≤ 2× la géométrie de M=4 et ≤ celle de M=32, la marge de sécurité est achetée pour rien`,
+    gardeM ??
+      (t16 === undefined || t4 === undefined || t32 === undefined
+        ? 'balayage incomplet'
+        : `M=4 ${t4.triangles} tri · M=16 ${t16.triangles} tri · M=32 ${t32.triangles} tri · ` +
+          `étendue ÷ M : ${parM.map((u) => u.toFixed(1)).join(' · ')} px`),
+    gardeM === null &&
+      t16 !== undefined &&
       t4 !== undefined &&
       t32 !== undefined &&
       t16.triangles <= Math.max(2 * t4.triangles, t4.triangles + 8) &&
