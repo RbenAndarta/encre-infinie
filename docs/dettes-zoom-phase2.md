@@ -1262,9 +1262,51 @@
   `exporter()` n'a pas de tampon de profondeur, ou ne l'utilise pas. **Ce
   n'est pas cosmétique** : c'est la fonctionnalité « Exporter » (vague 7), et
   toute image sortie d'une zone où un trait est passé sous loupe peut
-  différer de l'écran. Remède non choisi (attacher un depth au render target
-  de l'export ? forcer l'ordre d'insertion à suivre l'ordre de création dans
-  cette passe ?) — à concevoir, pas à improviser. (Temps 3 de B40.)
+  différer de l'écran. (Temps 3 de B40.)
+  ✅ **CAUSE RACINE, LUE AU CODE DE PIXI (et non mesurée — dit comme tel)** :
+  `RenderTarget` a un drapeau `depth` dont **le défaut est `false`**
+  (`RenderTarget.mjs:135`) ; l'adaptateur WebGL n'attache un renderbuffer de
+  profondeur **que si** `renderTarget.stencil || renderTarget.depth`
+  (`GlRenderTargetAdaptor.mjs:130` et `:220`) ; et `generateTexture`, dont
+  dépend tout `extract`, crée sa cible par `RenderTexture.create({width,
+  height, resolution, antialias})` — **sans jamais passer `depth: true`**.
+  **La cible d'extraction n'a donc AUCUN tampon de profondeur** : le
+  `depthTest: true` déclaré sur les meshes ne peut rien faire, faute de
+  buffer contre lequel tester. Cela explique EXACTEMENT le Δ 0 mesuré sur les
+  treize valeurs de profondeur balayées. **Confirmation directe qui reste à
+  faire** : lire `renderTarget.depth` sur la cible d'extraction pendant un
+  export.
+  **LES TROIS FAMILLES DE REMÈDES, CHIFFRÉES** :
+  **(A) attacher un tampon de profondeur à la cible d'export** — répare la
+  cause (l'export empile comme l'écran, PNG « vue » et « tout », vignettes si
+  elles partagent le chemin). **Coût mémoire, et c'est le point dur** : un
+  renderbuffer `depth24-stencil8` de la taille de l'image — ~4 Mo à
+  1280×800, mais **~67 Mo sur un « tout le dessin » en 4096×4096, ×4 à la
+  résolution ×2, sur le MacBook Air 8 Go qui est le PLANCHER de conception**.
+  Transitoire, mais il s'ajoute au pic déjà surveillé. **Risque** : c'est un
+  changement d'image pour TOUS les exports là où les deux ordres divergent —
+  les références de bancs qui valident des pixels d'export peuvent bouger
+  (`banc-export-teinte`, `banc-etage` et son neutre bit-identique dans quatre
+  modes, `banc-mur-f64` et son sha `8524e5d4`) : **à mesurer AVANT, pas à
+  découvrir après**. Second risque : le buffer doit être effacé entre passes.
+  Question à lever d'abord : l'écriture de profondeur du chunk
+  (`depthMask: true`) part-elle vers cette cible une fois le buffer présent ?
+  **(B) forcer l'ordre d'insertion dans cette passe — ÉCARTÉE PAR LA MESURE,
+  pas par une préférence** : le chunk et le mesh de loupe **ne sont pas
+  frères** (chacun à deux niveaux d'un ancêtre commun, le champ à l'index 1
+  et les meshes à l'index 2) — **aucun tri à l'intérieur d'un conteneur ne
+  les entrelacera**. Il faudrait aplatir les deux conteneurs : une refonte de
+  la hiérarchie de rendu, pas un tri. Et elle ne réparerait pas les cas où
+  l'ordre VOULU n'est pas l'ordre de création (la gomme, bande `ERASE_Z`
+  dessinée avant ; les translucides, bande `STREAM_Z` au-dessus de l'opaque).
+  **(C) composer une scène d'export où aucun mesh individuel n'existe** —
+  la voie que le PDF suggère (il est indemne PARCE QU'il part du document).
+  Coût : une passe de rendu dédiée, aucun tampon de profondeur. **Point à
+  vérifier AVANT de l'envisager, et c'est une mesure de dix minutes** : un
+  trait passé sous loupe est **RETIRÉ du champ** — masquer les meshes ne
+  suffirait donc pas, on perdrait le trait ANCIEN. L'A/B 1 a mesuré que
+  masquer la loupe fait apparaître le trait FRAIS ; **ce que devient l'ANCIEN
+  n'a pas été mesuré**, et c'est ce qui décide de la viabilité de (C).
   ⚠️ **CE N'EST PAS UN ARTEFACT DE BANC, C'EST LA PORTE DE L'UTILISATEUR** :
   `__encre.exporter()` — la fonction que l'oracle appelle — **est celle du
   bouton « Exporter »**, et elle se termine par `stack.compose(cam)` puis
