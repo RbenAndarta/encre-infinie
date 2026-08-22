@@ -187,7 +187,7 @@
   SEULE ligne du compteur cumulatif de bascules (4 → 2 : l'export ne provoque
   plus deux bascules parasites). Attribution PROUVÉE : ce correctif seul reverté,
   la sortie redevient `0299c360…` au bit.
-- [ ] **B15 — La loupe de la phase 1 vit en unités de RACINE.** `ancreGrille`,
+- [x] ~~**B15 — La loupe de la phase 1 vit en unités de RACINE.**~~ `ancreGrille`,
   `optionsEcran` et l'ancre rangée dans `ancresLoupe` sont dérivées de
   `camera.x`/`camera.zoom`. C'est cohérent aujourd'hui parce qu'un trait
   PROFOND ne prend plus de loupe (son `A` local est celui de l'écran, cf. le
@@ -203,6 +203,22 @@
   l'ancre en px de DESSIN par `s.drawZoom`. Les deux repères coexistent, séparés
   par le drapeau `arete` de l'entrée d'ancre, et ses quatre lecteurs portent
   chacun leur branche (liste au code, `ancresLoupe`).
+  AMENDEMENT (mesure B27, 2026-08-22) : **la moitié restante est MESURÉE
+  VIVANTE et DOMINANTE** — voir B27-2b (loupe d'un trait profond VIDE par
+  construction, px 15 242→0 au montage propre ; la prémisse « le A local
+  d'un profond reste petit » est fausse, 1,4e6 mesuré). Cœur de T-B27a.
+  → **SOLDÉE ENTIÈREMENT par T-B27a** (l'arête l'était par T4) : LA LOUPE
+  VIT DANS LE NŒUD DE SON TRAIT — `ancreGrilleTrait(s)` (nd 0 →
+  `ancreGrille()` au bit), `optionsEcran` au zoom de la vue AU NŒUD,
+  `fenetreCouvre` branche nœud (majorant demi-diagonale, repli si
+  injoignable), ancres profondes exclues du rite. Deux régimes, deux
+  repères : loupe = nœud du TRAIT (atteignable par définition sous
+  2^SEUIL_EXACT), arête = nœud de la CAMÉRA (le repère du trait n'y est
+  plus atteignable), séparés par le drapeau `arete`. Témoin
+  `banc:loupe-noeud` : le cran de mort de la campagne (zoomₐ 10^3,5,
+  px 15 242→0) devient px ~20 000 stables sur 7 DÉCADES ; la bande B27
+  sans protection SE FERME (butée 10^11 < relais d'arête — aucune fenêtre
+  sans régime sur le domaine navigable). (T-B27a.)
 - [ ] **B16 — L'APERÇU DE DÉCOUPE est posé par la RACINE : découper un trait
   profond le ferait DISPARAÎTRE.** `layoutPreviewOf` (main.ts) écrit
   `host.position.set(camera.worldToScreenX(s.originX, s.originY), …)` et
@@ -443,6 +459,17 @@
   COMPTE de sommets dégénérés (le banc lit déjà « 8 sommets » sain contre
   « 4 » cassé) — « réponse loupe non-vide avec quad dégénéré » est discret.
   Le banc `banc:mur-f64` documente le trou de l'extérieur en attendant.
+  DÉFINITION TROUVÉE (mesure B27, **CHIFFRE CORRIGÉ par la garde banc de
+  T-B27a**) : **« sommets distincts ≤ 2 »**, et surtout PAS « ≤ ~6 » comme
+  cette entrée l'a d'abord écrit. Les deux mesures qui tranchent, dans le
+  même commit : l'inventaire des 24 slots saturés lisait **2/4** sur tous
+  les dégénérés ; et `banc:loupe-noeud` mesure, sur l'arbre RÉPARÉ, quatorze
+  crans SAINS portant ~20 000 px d'encre à **4/4, 5/4 et 6/4**. Un seuil à 6
+  évincerait donc en priorité exactement les loupes profondes que T-B27a
+  vient de réparer. L'éviction T-B27b implémente le critère à ≤ 2 : la sonde
+  B25 naît là. (Mesure b27 ; correction : garde banc T-B27a, son unique
+  bloquant — motif n°109/116, le code recalibré et la prose restée en
+  arrière.)
 
 - [ ] **B26 — Coïncidence d'ancre à travers une bascule d'étage.** L'entrée
   d'ancre d'une ARÊTE est comparée en VALEURS sans le nd du repère
@@ -472,6 +499,36 @@
   2^48], ni loupe disponible ni arête : AUCUNE protection. Remède pressenti :
   slots priorisés par distance au regard + éviction des hors-vue — à MESURER
   avant de coder. Tranche courte dédiée, après ou avec T5. (Gate Reda.)
+  **AMENDEMENT (mesure B27, 2026-08-22) — CAUSE À DEUX ÉTAGES, prouvée par
+  A/B ; l'hypothèse ci-dessus renversée à moitié** : (2a) la saturation
+  premier-arrivé est RÉELLE (les 24 slots = les 24 PREMIERS traits, ids
+  1-24 étages 0-4, distances au regard 4,5e25→4,5e71 px, TOUS les meshes
+  dégénérés « distincts 2/4 » ; le demandeur refusé par le `break` du
+  plafond) MAIS (2b) **le défaut DOMINANT est ailleurs : la loupe d'un
+  trait PROFOND est FAUSSE PAR CONSTRUCTION** — ancre en unités de RACINE
+  (`ancreGrille`) sur géométrie LOCALE d'étage → la fenêtre de clip ne
+  contient jamais le trait → au montage propre (slot LIBRE), à l'instant
+  où le trait obtient sa loupe (zoomₐ 10^3,5), px passe de 15 242 à 0 :
+  LOUPE VIDE. C'est la moitié restante de B15, mesurée vivante (sa
+  prémisse « le A local d'un profond reste petit » est FAUSSE : A local
+  1,4e6 mesuré sans bascule). CONTRE-ÉPREUVE du mandat : libérer des
+  slots ne répare RIEN (28 loupes posées → px 0, toutes les profondes
+  vides) — et le plafond MASQUAIT le pire (sans loupe le trait reste au
+  champ : parasites VISIBLES ; avec loupe vide : DISPARITION) :
+  **l'éviction seule convertirait chaque parasite en écran vide**. ORDRE
+  CORRECTIF OBLIGATOIRE (mesuré) : **T-B27a** (la loupe vit dans le nœud
+  de SON trait — `ancreGrilleNoeud` étendu du régime arête au régime
+  loupe ; témoin : le montage propre, rouge au cran 10^3,5) PUIS
+  **T-B27b** (éviction au refus : dégénérées d'abord — le critère
+  « distincts ≤ 2 » donne à B25 sa définition, voir son entrée : le « ≤ ~6 »
+  d'abord écrit ici est FAUX et aurait évincé les loupes saines —, puis le
+  plus grand A (et AVANT tout cela, « nœud injoignable » — voir B41) ;
+  témoin : le montage-saturation ; + le protocole A/B de Reda en cas
+  permanent). BORNES : loupe réparée fidèle jusqu'à zoomₐ ~10^17-18 PAR
+  NŒUD (la loi 1,7e20/coord s'applique par nœud, coordonnées de geste
+  ~10^2-3) — la bande sans protection SE FERME entièrement ; coût
+  éviction ~1-2 retess/cran (< 15 % du régime de 15). Rapport de mesure
+  au scratchpad, à ARCHIVER au commit T-B27a. (Mesure b27, impl.)
 
 - [x] ~~**B28 — LA PERSISTANCE RABAT LES TRAITS PROFONDS À LA RACINE (données
   en danger).**~~ L'onglet d'instrument rechargé après la session de gate a lu
@@ -578,6 +635,83 @@
   legacy « position approximative » est asserté + falsifié par S-γ). À
   couvrir un jour au titre de la règle UX (un état annoncé se prouve).
   (T5c, garde banc, obs. d.)
+
+- [ ] **B43 — Le banc de la loupe n'a pas de témoin du RETOUR — la propriété
+  la plus visible pour Reda si elle régressait.** Le montage N-1 s'arrête à
+  « nœud injoignable, rien n'est posé » ; la moitié qui compte pour la main —
+  le trait REDEVIENT net quand la caméra revient dans sa branche — n'est
+  assertée nulle part. La garde banc l'a MESURÉE vraie hors banc (au retour :
+  `mesh true · sommets 4 · retess 0 → 1`, la re-tessellation venant de
+  `forcesLoupe` sur la fenêtre dégénérée) : la propriété tient, c'est la
+  COUVERTURE qui manque. Une régression du chemin de réparation
+  (`fenetreCouvre` cessant de rendre faux sur `fx0 > fx1`, ou `forcesLoupe`
+  cessant d'être atteint) laisserait le banc VERT sur un trait devenu
+  invisible pour de bon. LA MESURE QUI LA FERMERAIT : prolonger le montage
+  N-1 d'un troisième temps — re-zoomer vers la branche du trait, asserter
+  `joignable true`, `sommets > 0`, `retess` incrémenté d'exactement 1 ; son
+  rouge s'obtient en neutralisant le repli de fenêtre. (T-B27a, finition N-1,
+  garde banc.)
+
+- [ ] **B44 — Les sondes de banc appellent `camera.poserVue()`, qui ÉCRIT la
+  variable sous test.** `etatSuivi` et les sondes jetables du chantier
+  interrogent joignabilité et zoomₐ par `poserVue(s.nd)` — un appel qui écrit
+  `vueX/vueY/vueZoom`, c'est-à-dire exactement les scalaires dont le
+  correctif N-1 discute la fraîcheur. Inoffensif ICI (la sonde tourne hors
+  frame et `poserVue` recalcule toujours), mais c'est une sonde qui MODIFIE
+  son sujet : le jour où un chemin lira ces scalaires sans les reposer, elle
+  deviendra complice au lieu d'être témoin. LA MESURE QUI LA FERMERAIT : un
+  accesseur de lecture seule (`camera.vue(nd)` alloue mais convient à un
+  banc) + un cas prouvant qu'il rend la même chose que `poserVue` sur les
+  mêmes entrées. (T-B27a, finition N-1, garde banc.)
+
+- [ ] **B45 — L'oracle pixel du banc de la loupe est GLOBAL alors que le
+  montage porte DEUX traits au même endroit.** `pixels()` compte l'encre
+  d'une bande d'écran sans distinguer le trait suivi de son voisin, tous deux
+  tracés au même point à deux zooms différents : un cran « vivant » pourrait
+  l'être grâce au mauvais trait. La garde banc a MESURÉ l'attribution et elle
+  est SAINE (masquer le mesh du trait suivi fait chuter px de 20 386 à 0,
+  chute 100 %) — mais le banc ne l'asserte pas, donc rien ne le garderait si
+  le montage changeait. LA MESURE QUI LA FERMERAIT : un cas d'attribution
+  intégré (masquer le mesh du trait suivi à un cran loupé, asserter une chute
+  ≥ 95 %, démasquer) — la contre-preuve qui manque au montage principal.
+  (T-B27a, finition N-1, garde banc.)
+
+- [ ] **B42 — `retessVisible` calcule sa dérive sur `camera.zoom`, le zoom
+  COMPOSÉ de racine, qui peut valoir `Infinity` au fond du zoom.**
+  `Math.log(Infinity / x)` rendrait une dérive infinie, donc une
+  re-tessellation de TOUT `mounted` à CHAQUE frame — un effondrement de
+  fluidité silencieux, exactement dans le régime que le chantier ouvre.
+  PRÉEXISTANT (non introduit par T-B27a), **NON MESURÉ** — réserve levée par
+  la garde src de T-B27a, hors périmètre de son diff. À mesurer avec T6 (le
+  banc 10^400 y descendra de toute façon) ; remède pressenti : la dérive se
+  lit sur le zoom LOCAL au nœud, comme tout le reste depuis T-B27a.
+  (T-B27a, garde src, point 3.)
+
+- [ ] **B41 — Une loupe dont le nœud est INJOIGNABLE reste posée
+  indéfiniment et TIENT UN SLOT du plafond de 24.** Mesuré des deux côtés du
+  correctif N-1 (pose longue de 6,5 s après une bascule hors branche :
+  `actifs 1 · rendus 0`, stables). Mécanisme : en farMode, la branche tuiles
+  de `refreshVisible` épingle tout `mounted` (`for (const s of mounted)
+  s.epoch = epoch`, ~main.ts:3923) SANS garde de joignabilité — le trait
+  échappe donc à la purge, seul chemin par lequel `retirerLoupe` est appelé
+  pour une loupe hors champ. Conséquence : un slot est tenu par un trait
+  qu'AUCUN chemin de rendu ne peut afficher — **ça AGGRAVE B27-2a**. Sans
+  danger pour le rendu depuis N-1 (le repli empêche toute géométrie hors
+  repère). **DONNÉE D'ENTRÉE POUR T-B27b** : le critère d'éviction doit
+  considérer « nœud injoignable » AVANT « dégénérée » puis « plus grand A »,
+  puisqu'une telle loupe ne peut rien afficher par construction. LA MESURE
+  QUI LA FERMERAIT : le montage N-1 de `banc:loupe-noeud` prolongé, assertant
+  `actifs` retombé à 0 et `rendus` à 1 après N frames à nœud injoignable.
+  (T-B27a, finition N-1.)
+
+- [ ] **B40 — Un trait FRAIS posé quand l'écran est DANS l'uni d'un trait
+  ancien est INVISIBLE** (px 0 dès 10^6 de zoomₐ, sans plafond de loupes ni
+  loupe en cause — famille possible B21/l'uni de l'arête exacte qui
+  recouvre ?). Observation ANNEXE de la mesure B27, non creusée,
+  préexistant probable. À investiguer avant ou avec l'arbitrage B21 (si
+  l'uni recouvre l'encre fraîche, le cas C2 du gate s'aggrave : on ne peut
+  pas DESSINER dans l'uni — contraire à la philosophie « la richesse vient
+  de dessiner à chaque profondeur »). (Mesure b27, impl.)
 
 - [ ] **B38 — Le retour d'un voyage extrême laisse le rendu en ZONE FROIDE
   plusieurs secondes.** Mesuré au banc T5c : > 4,5 s à 0 px sur 704 traits

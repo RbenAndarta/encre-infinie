@@ -1,0 +1,62 @@
+# B27 — NU-v2 — http://localhost:5371
+posant 10^12.0 · loupes 4 · arêtes 0 · suivi(frais) distincts 0/0
+posant 10^24.0 · loupes 10 · arêtes 4 · suivi(frais) distincts 0/0
+posant 10^36.0 · loupes 16 · arêtes 10 · suivi(frais) distincts 0/0
+posant 10^48.0 · loupes 22 · arêtes 16 · suivi(frais) distincts 0/0
+posant 10^60.0 · loupes 24 PLAFOND · arêtes 22 · suivi(frais) distincts 0/0
+## fin de la descente POSANTE : 10^60.0 · étage 6 · loupes 24 PLAFOND · T*=id 30 (drawZoom 10^2.2) sain distincts 0/0
+## descente SANS poser (crans ×10^0.5) — la casse attendue ~10^7-8 de sur-zoom
+10^60.5 · zoomₐ(T*) 10^0.5 · A(T*) 1.2e+3 · loupes 24 PLAFOND · T* champ · px 0
+### SIGNAL : PIXELS À ZÉRO — zoomₐ 10^0.50 · plafond true · T* loupe false
+10^61.0 · zoomₐ(T*) 10^1.0 · A(T*) 4.3e+3 · loupes 24 PLAFOND · T* champ · px 0
+10^61.5 · zoomₐ(T*) 10^1.5 · A(T*) 1.4e+4 · loupes 24 PLAFOND · T* champ · px 0
+10^62.0 · zoomₐ(T*) 10^2.0 · A(T*) 4.5e+4 · loupes 24 PLAFOND · T* champ · px 0
+10^62.5 · zoomₐ(T*) 10^2.5 · A(T*) 1.4e+5 · loupes 24 PLAFOND · T* champ · px 0
+10^63.0 · zoomₐ(T*) 10^3.0 · A(T*) 4.5e+5 · loupes 24 PLAFOND · T* champ · px 0
+10^63.5 · zoomₐ(T*) 10^3.5 · A(T*) 1.4e+6 · loupes 24 PLAFOND · T* champ · px 0
+10^64.0 · zoomₐ(T*) 10^4.0 · A(T*) 4.5e+6 · loupes 24 PLAFOND · T* champ · px 0
+10^64.5 · zoomₐ(T*) 10^4.5 · A(T*) 1.4e+7 · loupes 24 PLAFOND · T* champ · px 0
+10^65.0 · zoomₐ(T*) 10^5.0 · A(T*) 4.5e+7 · loupes 24 PLAFOND · T* champ · px 0
+10^65.5 · zoomₐ(T*) 10^5.5 · A(T*) 1.4e+8 · loupes 24 PLAFOND · T* champ · px 0
+10^66.0 · zoomₐ(T*) 10^6.0 · A(T*) 4.5e+8 · loupes 24 PLAFOND · T* champ · px 0
+10^66.5 · zoomₐ(T*) 10^6.5 · A(T*) 1.4e+9 · loupes 24 PLAFOND · T* champ · px 0
+10^67.0 · zoomₐ(T*) 10^7.0 · A(T*) 4.5e+9 · loupes 24 PLAFOND · T* champ · px 0
+10^67.5 · zoomₐ(T*) 10^7.5 · A(T*) 1.4e+10 · loupes 24 PLAFOND · T* champ · px 0
+10^68.0 · zoomₐ(T*) 10^8.0 · A(T*) 4.5e+10 · loupes 24 PLAFOND · T* champ · px 0
+10^68.5 · zoomₐ(T*) 10^8.5 · A(T*) 1.4e+11 · loupes 24 PLAFOND · T* champ · px 0
+10^69.0 · zoomₐ(T*) 10^9.0 · A(T*) 4.5e+11 · loupes 24 PLAFOND · T* champ · px 0
+10^69.5 · zoomₐ(T*) 10^9.5 · A(T*) 1.4e+12 · loupes 24 PLAFOND · T* champ · px 0
+10^70.0 · zoomₐ(T*) 10^10.0 · A(T*) 4.5e+12 · loupes 24 PLAFOND · T* champ · px 0
+10^70.5 · zoomₐ(T*) 10^10.5 · A(T*) 1.4e+13 · loupes 24 PLAFOND · T* champ · px 0
+10^71.0 · zoomₐ(T*) 10^11.0 · A(T*) 4.5e+13 · loupes 24 PLAFOND · T* champ · px 0
+## INVENTAIRE des 24 loupes au moment critique :
+  slot id 1 · nd 0 (étage 0) · drawZoom 10^2.0 · mesh true · distincts 2/4 · A 4.5e+71 · bboxCroiseVue true
+  slot id 2 · nd 0 (étage 0) · drawZoom 10^4.0 · mesh true · distincts 2/4 · A 4.5e+69 · bboxCroiseVue true
+  slot id 3 · nd 0 (étage 0) · drawZoom 10^6.0 · mesh true · distincts 2/4 · A 4.5e+67 · bboxCroiseVue true
+  slot id 4 · nd 0 (étage 0) · drawZoom 10^8.0 · mesh true · distincts 2/4 · A 4.5e+65 · bboxCroiseVue true
+  slot id 5 · nd 1 (étage 1) · drawZoom 10^0.4 · mesh true · distincts 2/4 · A 4.5e+63 · bboxCroiseVue null
+  slot id 6 · nd 1 (étage 1) · drawZoom 10^2.4 · mesh true · distincts 2/4 · A 4.5e+61 · bboxCroiseVue null
+  slot id 7 · nd 1 (étage 1) · drawZoom 10^4.4 · mesh true · distincts 2/4 · A 4.5e+59 · bboxCroiseVue null
+  slot id 8 · nd 1 (étage 1) · drawZoom 10^6.4 · mesh true · distincts 2/4 · A 4.5e+57 · bboxCroiseVue null
+  slot id 9 · nd 1 (étage 1) · drawZoom 10^8.4 · mesh true · distincts 2/4 · A 4.5e+55 · bboxCroiseVue null
+  slot id 10 · nd 2 (étage 2) · drawZoom 10^0.7 · mesh true · distincts 2/4 · A 4.5e+53 · bboxCroiseVue null
+  slot id 11 · nd 2 (étage 2) · drawZoom 10^2.7 · mesh true · distincts 2/4 · A 4.5e+51 · bboxCroiseVue null
+  slot id 12 · nd 2 (étage 2) · drawZoom 10^4.7 · mesh true · distincts 2/4 · A 4.5e+49 · bboxCroiseVue null
+  slot id 13 · nd 2 (étage 2) · drawZoom 10^6.7 · mesh true · distincts 2/4 · A 4.5e+47 · bboxCroiseVue null
+  slot id 14 · nd 2 (étage 2) · drawZoom 10^8.7 · mesh true · distincts 2/4 · A 4.5e+45 · bboxCroiseVue null
+  slot id 15 · nd 3 (étage 3) · drawZoom 10^1.1 · mesh true · distincts 2/4 · A 4.5e+43 · bboxCroiseVue null
+  slot id 16 · nd 3 (étage 3) · drawZoom 10^3.1 · mesh true · distincts 2/4 · A 4.5e+41 · bboxCroiseVue null
+  slot id 17 · nd 3 (étage 3) · drawZoom 10^5.1 · mesh true · distincts 2/4 · A 4.5e+39 · bboxCroiseVue null
+  slot id 18 · nd 3 (étage 3) · drawZoom 10^7.1 · mesh true · distincts 2/4 · A 4.5e+37 · bboxCroiseVue null
+  slot id 19 · nd 3 (étage 3) · drawZoom 10^9.1 · mesh true · distincts 2/4 · A 4.5e+35 · bboxCroiseVue null
+  slot id 20 · nd 4 (étage 4) · drawZoom 10^1.5 · mesh true · distincts 2/4 · A 4.5e+33 · bboxCroiseVue null
+  slot id 21 · nd 4 (étage 4) · drawZoom 10^3.5 · mesh true · distincts 2/4 · A 4.5e+31 · bboxCroiseVue null
+  slot id 22 · nd 4 (étage 4) · drawZoom 10^5.5 · mesh true · distincts 2/4 · A 4.5e+29 · bboxCroiseVue null
+  slot id 23 · nd 4 (étage 4) · drawZoom 10^7.5 · mesh true · distincts 2/4 · A 4.5e+27 · bboxCroiseVue null
+  slot id 24 · nd 4 (étage 4) · drawZoom 10^9.5 · mesh true · distincts 2/4 · A 4.5e+25 · bboxCroiseVue null
+## T* au moment critique : loupe false · distincts 0/0
+## SIMULATION d'éviction : 0 loupes VIDES (0 sommet) · 24 vivantes
+   politique (a) distance-au-regard : évincerait d'abord id1(A 4.5e+71) id2(A 4.5e+69) id3(A 4.5e+67) id4(A 4.5e+65) id5(A 4.5e+63)
+   politique (b) vides-d'abord : libérerait immédiatement 0 slots (ids )
+   retess cumulés (coût du régime) : 797
+pageerrors: 0

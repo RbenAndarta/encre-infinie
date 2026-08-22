@@ -1,0 +1,39 @@
+# B27 — NU-v3 — http://localhost:5371
+posant 10^12.0 · loupes 0 · arêtes 0 · px 107
+posant 10^24.0 · loupes 0 · arêtes 0 · px 107
+posant 10^36.0 · loupes 0 · arêtes 0 · px 107
+posant 10^48.0 · loupes 0 · arêtes 0 · px 107
+posant 10^60.0 · loupes 0 · arêtes 0 · px 107
+## fin de la descente POSANTE : 10^60.0 · étage 6 · loupes 0 · T*=id 30 (drawZoom 10^2.2) sain distincts 0/0
+## descente SANS poser (crans ×10^0.5) — la casse attendue ~10^7-8 de sur-zoom
+10^60.5 · zoomₐ(T*) 10^0.5 · A(T*) 1.2e+3 · loupes 0 · T* champ · px 468
+10^61.0 · zoomₐ(T*) 10^1.0 · A(T*) 4.3e+3 · loupes 0 · T* champ · px 1080
+10^61.5 · zoomₐ(T*) 10^1.5 · A(T*) 1.4e+4 · loupes 0 · T* champ · px 2787
+10^62.0 · zoomₐ(T*) 10^2.0 · A(T*) 4.5e+4 · loupes 0 · T* champ · px 8610
+10^62.5 · zoomₐ(T*) 10^2.5 · A(T*) 1.4e+5 · loupes 0 · T* champ · px 15262
+10^63.0 · zoomₐ(T*) 10^3.0 · A(T*) 4.5e+5 · loupes 0 · T* champ · px 15242
+10^63.5 · zoomₐ(T*) 10^3.5 · A(T*) 1.4e+6 · loupes 1 · T* LOUPE · px 0
+### SIGNAL : PIXELS À ZÉRO — zoomₐ 10^3.50 · plafond false · T* loupe true
+10^64.0 · zoomₐ(T*) 10^4.0 · A(T*) 4.5e+6 · loupes 1 · T* LOUPE · px 0
+10^64.5 · zoomₐ(T*) 10^4.5 · A(T*) 1.4e+7 · loupes 1 · T* LOUPE · px 0
+10^65.0 · zoomₐ(T*) 10^5.0 · A(T*) 4.5e+7 · loupes 1 · T* LOUPE · px 0
+10^65.5 · zoomₐ(T*) 10^5.5 · A(T*) 1.4e+8 · loupes 1 · T* LOUPE · px 0
+10^66.0 · zoomₐ(T*) 10^6.0 · A(T*) 4.5e+8 · loupes 1 · T* LOUPE · px 0
+10^66.5 · zoomₐ(T*) 10^6.5 · A(T*) 1.4e+9 · loupes 1 · T* LOUPE · px 0
+10^67.0 · zoomₐ(T*) 10^7.0 · A(T*) 4.5e+9 · loupes 1 · T* LOUPE · px 0
+10^67.5 · zoomₐ(T*) 10^7.5 · A(T*) 1.4e+10 · loupes 1 · T* LOUPE · px 0
+10^68.0 · zoomₐ(T*) 10^8.0 · A(T*) 4.5e+10 · loupes 1 · T* LOUPE · px 0
+10^68.5 · zoomₐ(T*) 10^8.5 · A(T*) 1.4e+11 · loupes 1 · T* LOUPE · px 0
+10^69.0 · zoomₐ(T*) 10^9.0 · A(T*) 4.5e+11 · loupes 1 · T* LOUPE · px 0
+10^69.5 · zoomₐ(T*) 10^9.5 · A(T*) 1.4e+12 · loupes 1 · T* LOUPE · px 0
+10^70.0 · zoomₐ(T*) 10^10.0 · A(T*) 4.5e+12 · loupes 1 · T* LOUPE · px 0
+10^70.5 · zoomₐ(T*) 10^10.5 · A(T*) 1.4e+13 · loupes 1 · T* LOUPE · px 0
+10^71.0 · zoomₐ(T*) 10^11.0 · A(T*) 4.5e+13 · loupes 1 · T* LOUPE · px 0
+## INVENTAIRE des 1 loupes au moment critique :
+  slot id 30 · nd 6 (étage 6) · drawZoom 10^2.2 · mesh false · distincts 0/0 · A 4.5e+13 · bboxCroiseVue null
+## T* au moment critique : loupe true · distincts 0/0
+## SIMULATION d'éviction : 1 loupes VIDES (0 sommet) · 0 vivantes
+   politique (a) distance-au-regard : évincerait d'abord id30(A 4.5e+13)
+   politique (b) vides-d'abord : libérerait immédiatement 1 slots (ids 30)
+   retess cumulés (coût du régime) : 0
+pageerrors: 0

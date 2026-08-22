@@ -1459,6 +1459,25 @@ function optionsEcran(s: StrokeRec): BrushOptions {
   const dy = (a.y - s.originY) * s.drawZoom
   if (!clipFenetreActif) return { ...o, originShift: [dx, dy] }
   /**
+   * ⚠️ **UNE ARÊTE NE RANGE PAS DE FENÊTRE — question d'UNITÉS (n°50), pas de
+   * coût.** `mountStroke` appelle cette fonction SANS CONDITION, arête
+   * comprise, parce qu'il y lit `opts.detail` avant de router. Or l'ancre
+   * d'une arête vit dans les unités du nœud de la CAMÉRA (`ancreGrilleNoeud`)
+   * pendant que `zoomNoeud` ci-dessous parle du nœud du TRAIT : `a.x −
+   * demiMonde` mêlerait les deux repères et RANGERAIT le mélange dans
+   * l'entrée d'ancre. Personne ne le lit aujourd'hui — `fenetreCouvre`
+   * court-circuite sur `a.arete`, `geoEcran` route vers `geoArete`, et le
+   * chemin arête ne consomme que `detail` —, c'est-à-dire un équilibre par
+   * ACCIDENT : la famille B16 du registre, qu'on ne laisse pas s'installer.
+   * La fenêtre garde donc la dernière valeur de son régime loupe, et elle est
+   * REPOSÉE à la sortie du régime : `recalerLoupe` remet `a.arete` à faux
+   * AVANT d'appeler `geoEcran`, donc le passage suivant ici la réécrit. C'est
+   * aussi ce qui garde JUSTE la doc de `ancresLoupe` (« `fx0`…`fy1` en
+   * MONDE »), qui ne liste pas ces quatre champs parmi ceux dont `arete`
+   * change l'unité.
+   */
+  if (a.arete) return { ...o, originShift: [dx, dy] }
+  /**
    * ═══ T3 — LA FENÊTRE, POSÉE ICI ET NULLE PART AILLEURS ═══
    *
    * Un CARRÉ de `M` écrans de côté centré sur l'ANCRE — pas sur la caméra, et
@@ -1478,7 +1497,63 @@ function optionsEcran(s: StrokeRec): BrushOptions {
    * ligne au-dessus, et c'est ce qui garantit que la fenêtre et le décalage
    * parlent du même point (leçon n°50 ; les dissocier clipperait à côté).
    */
-  const demiMonde = (LOUPE_FENETRE_M * Math.max(camera.viewW, camera.viewH)) / camera.zoom / 2
+  /**
+   * T-B27a : le « monde » de cette fenêtre est LE NŒUD DU TRAIT (l'ancre y vit
+   * désormais, `ancreGrilleTrait`) — la largeur d'écran s'y convertit par le
+   * zoom de la vue AU NŒUD, pas par le zoom composé de racine : pour un trait
+   * profond, `camera.zoom` (composé, ~10^60) rendait un demi-monde de
+   * ~10^-57 unité locale — une fenêtre nulle autour d'une ancre déjà fausse.
+   * À la racine, `vueZoom ≡ camera.zoom` : le chemin d'avant au bit.
+   */
+  const nd = s.nd ?? 0
+  /**
+   * ⚠️ **LE REFUS DE `poserVue` SE TESTE ICI, ET C'EST UNE COURSE — pas une
+   * précaution** (famille n°51 : un état qui se lit des frames APRÈS avoir été
+   * demandé). Les appelants de la passe `refreshVisible` sont sûrs — la boucle
+   * est par nœud, gardée en amont par `bornesVue(nd)`, à caméra inchangée.
+   *
+   * LE SITE EXPOSÉ EST `retessVisible`, et c'est la MESURE qui l'a désigné :
+   * il tourne à CHAQUE frame, HORS du bloc `camera.dirty`, sans aucune garde
+   * de joignabilité, sur tout mesh de `mounted` dont le zoom a dérivé de
+   * ×1,35. Si la caméra a quitté la branche du trait entre-temps (un dézoom
+   * qui remonte d'un étage suffit : `chaine(node, nd)` ne descend pas),
+   * `poserVue` refuse — et son contrat laisse alors `vueZoom` au nœud
+   * PRÉCÉDEMMENT posé. Mesuré sur l'arbre d'avant ce repli : le mesh passe de
+   * 4 sommets à 200, tessellés au zoom résiduel de la RACINE.
+   *
+   * La FILE DE MONTAGE (`mountStroke` ← `processMountQueue`) mène au même
+   * calcul mais elle est DOUBLEMENT gardée, et c'est écrit ici pour qu'un
+   * relecteur ne conclue pas de sa fermeture que le repli est inutile :
+   * `s.epoch !== epoch` (l'epoch n'est écrit que par `refreshVisible`, qui ne
+   * visite que des nœuds joignables) et `if (s.mesh) continue`.
+   *
+   * LE SENS DANGEREUX est le zoom résiduel plus PETIT : la fenêtre sort plus
+   * GRANDE que la vraie, et une fenêtre trop grande est celle que
+   * `fenetreCouvre` déclare couvrante — la loupe reste alors TRONQUÉE, sans
+   * réparation, jusqu'au prochain pas de grille. L'autre sens (fenêtre trop
+   * petite) se répare tout seul par `forcesLoupe` : ce n'est pas ce qu'on
+   * garde ici.
+   *
+   * LE REPLI est la fenêtre « pas encore posée » de `poserLoupe`
+   * (`fx0 > fx1`), et pour la même raison qu'elle : une fenêtre qu'on ne sait
+   * pas calculer ne doit pas se lire comme « la vue est dedans ». Deux
+   * conséquences, toutes deux voulues : `fenetreCouvre` rend faux au retour
+   * (donc `forcesLoupe` re-tessèle sur la vraie vue), et rien n'est émis à cet
+   * appel-ci — les bornes infinies rejettent disques et quads sur leur
+   * PREMIÈRE comparaison (`disqueDehors`/`quadDehors`), sans traverser
+   * `clipDemiPlan` ni poser un sommet dégénéré. Le trait n'était de toute
+   * façon pas plaçable : `layoutStroke` refuse le même nœud à la même frame
+   * (n°64 — s'abstenir plutôt que dessiner à la racine par défaut).
+   */
+  if (nd !== 0 && !camera.poserVue(nd)) {
+    a.fx0 = 1
+    a.fy0 = 1
+    a.fx1 = -1
+    a.fy1 = -1
+    return { ...o, originShift: [dx, dy], fenetre: [Infinity, Infinity, -Infinity, -Infinity] }
+  }
+  const zoomNoeud = nd === 0 ? camera.zoom : camera.vueZoom
+  const demiMonde = (LOUPE_FENETRE_M * Math.max(camera.viewW, camera.viewH)) / zoomNoeud / 2
   a.fx0 = a.x - demiMonde
   a.fy0 = a.y - demiMonde
   a.fx1 = a.x + demiMonde
@@ -1666,10 +1741,12 @@ function layoutStroke(s: StrokeRec): void {
   if (!camera.poserVue(s.nd ?? 0)) return
   const sc = camera.vueZoom / s.drawZoom
   // L'ANCRE DU MESH — l'origine du trait, ou le point de ré-ancrage quand il
-  // porte une loupe. Les deux sont en MONDE et passent par la même conversion :
-  // c'est ce qui garantit que la géométrie décalée (`optionsEcran`) et la
-  // position qui la porte parlent du MÊME point. Les dissocier remettrait le
-  // trait à des millions de px de sa place, sans une erreur.
+  // porte une loupe. Les deux sont dans les unités du NŒUD DU TRAIT (T-B27a :
+  // `ancreGrilleTrait` — la racine n'en est que le cas `nd` absent) et passent
+  // par la même conversion `poserVue(s.nd)` : c'est ce qui garantit que la
+  // géométrie décalée (`optionsEcran`) et la position qui la porte parlent du
+  // MÊME point. Les dissocier remettrait le trait à des millions de px de sa
+  // place, sans une erreur.
   const ancX = ancreX(s)
   const ancY = ancreY(s)
   const dxv = ancX - camera.vueX
@@ -1708,9 +1785,24 @@ function layoutStroke(s: StrokeRec): void {
  * `StrokeRec` ne porte que le booléen, qui est déjà la forme de `dragging`.
  */
 /**
- * L'entrée porte l'ANCRE (`x`, `y`, en MONDE) et, depuis T3, la FENÊTRE DE CLIP
- * qui a réellement servi (`fx0`…`fy1`, en MONDE) plus l'ÉTENDUE que la
- * tessellation a émise (`etendue`, en px de DESSIN ; `-1` = non mesurée).
+ * L'entrée porte l'ANCRE (`x`, `y`) et, depuis T3, la FENÊTRE DE CLIP qui a
+ * réellement servi (`fx0`…`fy1`), plus l'ÉTENDUE que la tessellation a émise
+ * (`etendue`, en px de DESSIN ; `-1` = non mesurée).
+ *
+ * ⚠️ **CES SIX PREMIERS CHAMPS SONT DANS LES UNITÉS DU NŒUD DU TRAIT** (T-B27a
+ * — le monde de RACINE n'en est que le cas `nd` absent, où `ancreGrilleTrait`
+ * retombe sur `ancreGrille` au bit). La doc disait « en MONDE » tout court, ce
+ * qui était vrai tant que la loupe vivait en racine : un lecteur qui compare
+ * `a.fx0` à des bornes de racine referait exactement la n°50 que cette tranche
+ * a fermée (une fenêtre de clip qui ne contient jamais son trait).
+ *
+ * ⚠️ ET LE RÉGIME ARÊTE LES SÉPARE : `x`/`y` passent alors aux unités du nœud
+ * de la CAMÉRA (le repère du trait n'y est plus atteignable — voir `arete`
+ * ci-dessous), tandis que `fx0`…`fy1` ne sont PLUS ÉCRITS du tout
+ * (`optionsEcran` court-circuite sur `a.arete` pour ne pas ranger un mélange
+ * de deux repères) : ils gardent la fenêtre du dernier régime loupe, et
+ * personne ne les lit tant que `arete` tient, `fenetreCouvre` court-circuitant
+ * lui aussi.
  *
  * ⚠️ La fenêtre est RANGÉE, pas re-dérivée, et c'est la garde : re-calculer
  * « la fenêtre qu'on aurait posée » depuis la caméra COURANTE ne dirait rien de
@@ -1983,15 +2075,38 @@ let loupeRetessFenetre = 0
  * ⚠️ IL EXISTE PARCE QUE LE DÉFAUT QUE LA GARDE A TROUVÉ ÉTAIT INVISIBLE. Une
  * loupe vide remise en file à chaque frame ne fige rien (la file est budgétée),
  * ne rougit aucun cas, et `retessFenetre` — le compteur qu'on croyait suffisant
- * — reste à ZÉRO pendant que ça tourne : la boucle passe par `mountStroke`, pas
- * par la garde de couverture. Sans ce compteur-ci, le même défaut reviendrait
- * par la même porte sans qu'aucun instrument ne le dise (leçon n°33 : un
- * livelock est masqué par le budget de temps ; seul un compteur le dénonce).
+ * — reste à ZÉRO pendant que ça tourne : cette boucle-là passe par
+ * `mountStroke`, pas par la garde de couverture. Sans ce compteur-ci, le même
+ * défaut reviendrait par la même porte sans qu'aucun instrument ne le dise
+ * (leçon n°33 : un livelock est masqué par le budget de temps ; seul un
+ * compteur le dénonce).
  *
  * Ce n'est PAS une anomalie en soi : au fond du zoom, la requête répond sur des
  * BBOX, et la plupart des bbox qui croisent la vue appartiennent à des traits
- * qui ne la traversent pas. Un compte STABLE est sain ; un compte qui monte
- * frame après frame est la boucle.
+ * qui ne la traversent pas. Un compte STABLE est sain ; **un compte qui monte
+ * frame après frame dit qu'UNE boucle tourne, plus LAQUELLE** — voir les trois
+ * causes ci-dessous.
+ *
+ * ⚠️ **TROIS CAUSES POUR UN SEUL COMPTEUR** (n°105 — un compteur, plusieurs
+ * causes, un message qui n'en citait qu'une) :
+ *  1. `mountStroke` — la file, le défaut d'origine, le seul que le titre
+ *     ci-dessus décrive vraiment ;
+ *  2. `retessVisible` — la recuisson LOD (ajouté en finition de T-B27a : il
+ *     datait le verdict sans le compter, donc son zéro disait « rien ne s'est
+ *     passé » sur un chemin qui produit vraiment des vides, n°43/126) ;
+ *  3. **l'ARÊTE, et elle n'a rien à voir avec le CLIP** : le site (2) est en
+ *     aval de `geoEcran`, qui route les arêtes vers `geoArete` — laquelle rend
+ *     `GEO_VIDE` sur deux chemins (chaîne introuvable, ou réponse « vide »
+ *     d'`evaluerArete`). Sur le second, `areteVides` compte DÉJÀ : les deux
+ *     compteurs se recouvrent là, et `banc-profondeur-sans-borne` lit
+ *     `areteVides`. Le site (1) porte le même mélange depuis toujours ; c'est
+ *     nommé ici plutôt que gaté, parce qu'aucune DÉCISION ne lit ce compteur
+ *     (son unique lecteur est la sonde `reancrage()`) et qu'un garde y serait
+ *     un changement de comportement pour rien.
+ * Les deux autres sites qui DATENT le verdict — `poserLoupe`, `recalerLoupe` —
+ * ne comptent toujours pas. Conséquence pratique : **T-B27b, s'il veut compter
+ * les loupes vides, crée ses propres compteurs VENTILÉS** au lieu de lire
+ * celui-ci, qui agrège trois mécanismes sous un titre qui en décrit un.
  */
 let loupeVides = 0
 let loupePlafond = false
@@ -2988,6 +3103,64 @@ function ancreGrilleNoeud(): { x: number; y: number } {
 }
 
 /**
+ * LA GRILLE D'ANCRE DANS LE NŒUD **DU TRAIT** (T-B27a — la moitié restante de
+ * B15, mesurée vivante par la campagne B27).
+ *
+ * Une loupe ordinaire clippe et re-tesselle la géométrie du TRAIT : `points`,
+ * `originX/Y` et `drawZoom` vivent dans les unités de SON nœud, et les deux
+ * consommateurs de l'ancre y travaillent déjà — `optionsEcran` soustrait
+ * `a.x − s.originX`, `layoutStroke` projette par `poserVue(s.nd)`. L'ancre
+ * était pourtant fournie par `ancreGrille()`, c'est-à-dire la pose COMPOSÉE de
+ * racine : pour un trait profond, la soustraction mêlait deux unités (n°50) —
+ * fenêtre de clip qui ne contient jamais le trait, loupe VIDE, l'encre
+ * remplacée par le fond À L'INSTANT où la loupe se pose (mesuré : px
+ * 15 242 → 0 au cran zoomₐ 10^3,5, campagne B27 § 2b).
+ *
+ * LE RÉFÉRENTIEL EST TRANCHÉ AINSI : la LOUPE vit dans le nœud du TRAIT —
+ * atteignable par définition de son régime (`zoomₐ < 2^SEUIL_EXACT`, sinon
+ * c'est l'ARÊTE qui prend, et elle vit dans le nœud de la CAMÉRA parce que le
+ * repère du trait n'y est PLUS atteignable). Deux régimes, deux repères,
+ * séparés par le drapeau `arete` — la symétrie exacte d'`ancreGrilleNoeud`
+ * ci-dessus.
+ *
+ * À la racine (`nd` absent) : `ancreGrille()`, le couple d'avant AU BIT — le
+ * neutre du document ordinaire.
+ *
+ * COÛT — RECOMPTÉ DEUX FOIS SUR LE CODE QUI PART (n°116, puis n°118 sur la
+ * phrase qui corrigeait la n°116 : le premier recompte annonçait QUATRE et
+ * oubliait le `poserVue` que le repli d'`optionsEcran` ajoute lui-même, et la
+ * rédaction d'avant prétendait carrément que l'appel était RÉUTILISÉ).
+ * Par trait-sous-loupe PROFOND et par frame caméra-sale, `poserVue(s.nd)` est
+ * appelé :
+ *  - DEUX fois avant cette tranche — `aRendu` au relevé de `pireA`, `aChamp`
+ *    au déclencheur ;
+ *  - QUATRE sur une frame SANS re-tessellation — plus `ancreGrilleTrait` à la
+ *    comparaison d'ancre, plus la branche nœud de `fenetreCouvre` ;
+ *  - CINQ sur la frame d'un RECALAGE (ou d'une recuisson LOD) : `fenetreCouvre`
+ *    n'y est pas atteint, mais `ancreGrilleTrait` est appelé une SECONDE fois
+ *    à l'application, et `optionsEcran` pose la vue une troisième par
+ *    `recalerLoupe → geoEcran` (même chemin depuis `retessVisible`).
+ * Un trait de RACINE n'en paie aucun : le court-circuit `nd === 0` précède
+ * l'appel, et ses porteurs sont SIX — ici même, aux TROIS sites appelants (qui
+ * évitent en plus l'allocation en réutilisant `pGrille`), et dans les DEUX
+ * autres porteurs de `poserVue` que la tranche ajoute, `optionsEcran` et la
+ * branche nœud de `fenetreCouvre`.
+ * BORNE : le plafond de loupes (`LOUPE_MAX`, 24) × 3 appels ajoutés, chacun au
+ * pire un `table.chaine()` sur une chaîne courte (`SEUIL_EXACT` borne la
+ * profondeur relative) — **compté, PAS chronométré** : le temps de `poserVue`
+ * est précisément ce que C1 porte comme dette de mesure, et cette tranche ne le
+ * mesure pas davantage.
+ */
+function ancreGrilleTrait(s: StrokeRec): { x: number; y: number } {
+  const nd = s.nd ?? 0
+  if (nd === 0) return ancreGrille()
+  camera.poserVue(nd)
+  const fenetre = camera.viewW / camera.vueZoom
+  const g = 2 ** Math.ceil(Math.log2(fenetre))
+  return { x: Math.round(camera.vueX / g) * g, y: Math.round(camera.vueY / g) * g }
+}
+
+/**
  * L'ANCRE D'UNE LOUPE A BOUGÉ D'UN PAS DE GRILLE : on la repose et on
  * re-tessèle. UN pas de grille = UNE re-tessellation, jamais deux (le nouveau
  * `P` est point fixe de sa propre grille).
@@ -3181,6 +3354,26 @@ function fenetreCouvre(s: StrokeRec, vx0: number, vy0: number, vx1: number, vy1:
   // racine. Les comparer serait le mélange d'unités de la n°50 ; la couverture,
   // elle, est acquise par la grille d'ancre exactement comme pour la loupe.
   if (a.arete) return true
+  /**
+   * T-B27a : la fenêtre d'une loupe PROFONDE est rangée en unités de SON
+   * nœud — les bornes reçues (`vx0..vy1`), elles, sont la vue RACINE : les
+   * comparer serait la n°50. La vue au nœud se reconstruit par `poserVue`,
+   * majorée par la DEMI-DIAGONALE d'écran (le seul majorant vrai sous toute
+   * rotation — l'AABB penché déborde `max(w,h)/2` de ×1,41 au pire) ; la
+   * marge d'hystérésis d'un écran est la même qu'en racine, dans l'unité du
+   * nœud. Un nœud injoignable ne FORCE pas (le layout ne posera rien non
+   * plus — même repli que `layoutStroke`, n°64).
+   */
+  const nd = s.nd ?? 0
+  if (nd !== 0) {
+    if (!camera.poserVue(nd)) return true
+    const demi = Math.hypot(camera.viewW, camera.viewH) / 2 / camera.vueZoom
+    const marge = Math.max(camera.viewW, camera.viewH) / camera.vueZoom
+    return (
+      camera.vueX - demi >= a.fx0 + marge && camera.vueY - demi >= a.fy0 + marge &&
+      camera.vueX + demi <= a.fx1 - marge && camera.vueY + demi <= a.fy1 - marge
+    )
+  }
   const marge = Math.max(camera.viewW, camera.viewH) / camera.zoom
   return vx0 >= a.fx0 + marge && vy0 >= a.fy0 + marge && vx1 <= a.fx1 - marge && vy1 <= a.fy1 - marge
 }
@@ -3193,11 +3386,13 @@ function fenetreCouvre(s: StrokeRec, vx0: number, vy0: number, vx1: number, vy1:
 function aRendu(s: StrokeRec): number {
   // Le JUMEAU d'`aChamp` (n°115) : même grandeur, même repère, même repli. Ce
   // qui change est l'ancre lue — celle du RENDU (la loupe quand il y en a une).
-  // ⚠️ L'ancre d'une loupe est posée en unités de RACINE (`ancreGrille`) : la
-  // seule combinaison encore mixte du moteur. Elle est inatteignable depuis que
-  // le trait profond ne prend plus de loupe (son `A` local est celui de
-  // l'écran) ; le jour où la loupe devra vivre dans un nœud, c'est `ancreGrille`
-  // et `optionsEcran` qui changeront, pas cette ligne.
+  // T-B27a : l'ancre d'une loupe vit dans le nœud DU TRAIT
+  // (`ancreGrilleTrait` — le « jour » annoncé par l'ancien avertissement de ce
+  // commentaire est arrivé, et sa prémisse « le trait profond ne prend plus de
+  // loupe » était FAUSSE : un zoomₐ élevé dans le nœud, sans bascule, fait
+  // exploser le A local — mesuré 1,4e6 à zoomₐ 10^3,5, campagne B27). La
+  // mesure ci-dessous est donc homogène par construction : `poserVue(s.nd)`
+  // pose la vue du même nœud que l'ancre.
   // 2b (T4) : l'ancre d'une arête vit dans le repère de la CAMÉRA — c'est celui
   // du TRAIT qui n'est plus atteignable. `A` s'y mesure donc, et il y est petit
   // par construction : la grille dyadique le borne à un pas. La ligne d'à côté
@@ -3741,12 +3936,19 @@ function refreshVisible(): void {
         } else if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
           if (!s.loupe) candidatsLoupe.push(s)
           // ⚠️ `anc.arete` EN TÊTE : un trait qui SORT du régime exact (on
-          // remonte d'un étage) doit reprendre une ancre de racine et une
+          // remonte d'un étage) doit reprendre une ancre de SON repère et une
           // géométrie de tessellateur. Sans ce test, il resterait marqué
           // « arête » tant que son ancre de nœud tomberait par hasard sur le
-          // point de grille de la racine — un mesh posé à l'échelle d'un autre
-          // repère, sans une erreur.
-          else if (ancreArete(s) || ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y) recalesLoupe.push(s)
+          // point de grille de l'autre repère — un mesh posé à l'échelle d'un
+          // autre référentiel, sans une erreur.
+          // T-B27a : l'ancre comparée est celle du NŒUD DU TRAIT
+          // (`ancreGrilleTrait`) — `pGrille` reste le raccourci du trait de
+          // racine (même couple au bit, sans re-payer l'allocation).
+          else if (ancreArete(s) || (((s.nd ?? 0) === 0)
+            ? ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y
+            : (() => { const pT = ancreGrilleTrait(s); return ancreX(s) !== pT.x || ancreY(s) !== pT.y })())) {
+            recalesLoupe.push(s)
+          }
           else if (!fenetreCouvre(s, wx0, wy0, wx1, wy1)) {
             // LE SECOND PRÉDICAT (T3) — celui qui n'est jamais censé parler.
             // Il n'est pas ici « au cas où » : c'est le FALSIFIABLE de la
@@ -3835,7 +4037,12 @@ function refreshVisible(): void {
   // Ils referont leur entrée par le chemin normal, en fondu, quand ils
   // reviendront — là ils APPARAISSENT vraiment, donc le fondu est juste.
   for (const s of orphelinsLoupe) retirerLoupe(s, false)
-  for (const s of recalesLoupe) recalerLoupe(s, pGrille.x, pGrille.y)
+  // T-B27a : l'ancre du NŒUD DU TRAIT — même valeur que celle comparée par le
+  // déclencheur à cette frame (rien n'a bougé entre les deux).
+  for (const s of recalesLoupe) {
+    const pT = (s.nd ?? 0) === 0 ? pGrille : ancreGrilleTrait(s)
+    recalerLoupe(s, pT.x, pT.y)
+  }
   for (const s of forcesLoupe) {
     loupeRetessFenetre++
     recalerLoupe(s, ancreX(s), ancreY(s), true)
@@ -3860,7 +4067,8 @@ function refreshVisible(): void {
       loupePlafond = true
       break
     }
-    poserLoupe(s, pGrille.x, pGrille.y)
+    const pT = (s.nd ?? 0) === 0 ? pGrille : ancreGrilleTrait(s)
+    poserLoupe(s, pT.x, pT.y)
   }
   if (ancresLoupe.size < LOUPE_MAX) loupePlafond = false
 
@@ -16409,6 +16617,13 @@ function retessVisible(): void {
      * de montage de le reprendre à chaque frame.
      */
     if (geo.indexCount === 0 && s.loupe && daterLoupeVide(s)) {
+      // LE SECOND SITE QUI COMPTE UN VIDE — il ne comptait rien, et un
+      // compteur muet là où le chemin produit vraiment des vides est un zéro
+      // qui dit « rien ne s'est passé » (famille n°43/126). Les quatre sites
+      // datent le verdict ; deux le comptent désormais, et la doc du compteur
+      // les nomme tous les deux (le message d'un compteur ne doit pas citer
+      // une seule de ses causes, n°105).
+      loupeVides++
       unmountStroke(s)
       stack.touch(s.layerId)
       budget--
@@ -17704,13 +17919,22 @@ app.ticker.add(() => {
   const shift = camera.rebaseIfNeeded()
   if (shift) {
     /**
-     * LES ANCRES DE LOUPE SONT EN MONDE, elles aussi — et l'origine flottante
-     * vient de bouger sous elles. Ne pas les décaler ici les laisserait
-     * désigner un point qui n'existe plus : le trait ré-ancré sauterait de la
-     * distance du rebasage (jusqu'à 1e12 unités monde), et son grain avec.
-     * Même geste, même boucle, même raison que les six lignes ci-dessous.
+     * LES ANCRES DE LOUPE DE **RACINE** SONT EN MONDE, elles aussi — et
+     * l'origine flottante vient de bouger sous elles. Ne pas les décaler ici
+     * les laisserait désigner un point qui n'existe plus : le trait ré-ancré
+     * sauterait de la distance du rebasage (jusqu'à 1e12 unités monde), et
+     * son grain avec. Même geste, même boucle, même raison que les six lignes
+     * ci-dessous.
+     *
+     * T-B27a : l'ancre d'un trait PROFOND vit dans les unités de SON nœud
+     * (`ancreGrilleTrait`) — le monde profond est INVARIANT par ce rite
+     * (l'invariant de T5c, le même filtre que la boucle des traits). NB : les
+     * fenêtres `fx0..fy1` des ancres de RACINE ne sont toujours pas décalées
+     * — la dette A3, ni aggravée ni soldée ici (celles des nœuds n'ont rien à
+     * décaler, par le même invariant).
      */
-    for (const a of ancresLoupe.values()) {
+    for (const [sL, a] of ancresLoupe.entries()) {
+      if ((sL.nd ?? 0) !== 0) continue
       a.x -= shift.dx
       a.y -= shift.dy
     }
@@ -21396,7 +21620,9 @@ window.addEventListener('keyup', (e) => {
        * `retessFenetre` = la fenêtre de clip ne couvrait plus la vue. */
       retessFenetre: loupeRetessFenetre,
       /** Géométries VIDES rendues par le clip (cf. `loupeVides`) — un compte qui
-       * monte PAR FRAME est la boucle de montage que la garde a trouvée. */
+       * monte PAR FRAME est une boucle. ⚠️ Depuis la finition de T-B27a il
+       * agrège DEUX sites (la file et la recuisson LOD) : il dit « ça tourne »,
+       * plus « lequel tourne » — la ventilation demanderait deux compteurs. */
       vides: loupeVides,
       /** La largeur de la fenêtre de clip en écrans, et si le clip est armé —
        * un banc qui juge un rendu doit pouvoir dire dans quel régime il l'a
