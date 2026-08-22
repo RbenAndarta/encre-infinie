@@ -254,6 +254,9 @@
   v1/v2 du plan-t4. L'intermittence frappe donc les deux côtés d'un A/B à
   src constant ; l'attribution d'un écart de ce banc passe par un rejeu,
   jamais par le seul run 1. (tranche A, rapport § 7.6.)
+  4ᵉ OCCURRENCE (T5a, 2026-08-22) : même signature (0 px | KO au run 1 de
+  la non-régression sur l'arbre final, REJEU → 31 OK, sortie `d6cc7e50…` au
+  bit) — attribution par rejeu, conforme à la doctrine de l'entrée. (T5a.)
 
 - [ ] **B20 — UN RECHARGEMENT EN PROFONDEUR RETROUVE L'ÉTAGE MAIS PAS LE LIEU.**
   `SavedCamera` n'enregistre que la pose COMPOSÉE (son propre commentaire le
@@ -396,8 +399,8 @@
   slots priorisés par distance au regard + éviction des hors-vue — à MESURER
   avant de coder. Tranche courte dédiée, après ou avec T5. (Gate Reda.)
 
-- [ ] **B28 — LA PERSISTANCE RABAT LES TRAITS PROFONDS À LA RACINE (données
-  en danger).** L'onglet d'instrument rechargé après la session de gate a lu
+- [x] ~~**B28 — LA PERSISTANCE RABAT LES TRAITS PROFONDS À LA RACINE (données
+  en danger).**~~ L'onglet d'instrument rechargé après la session de gate a lu
   **704 traits TOUS à nd 0** (drawZoom 1e-9→1e15) alors que Reda venait de
   dessiner aux étages 6-7 : les traits aux nœuds inconnus sont RABATTUS par
   le lecteur (le compteur `rabattus` existe), leurs coordonnées locales
@@ -406,13 +409,97 @@
   de DEUX onglets entrelacés (la table de nœuds d'un onglet périmé écrite
   par-dessus celle qui portait les nœuds 1-7 → traits orphelins au
   chargement). La caméra rechargée était aussi illégale (étage 0, zoom
-  total 10^68). À TRAITER EN T5 avec B20 : persistance de `nd` par trait
-  VÉRIFIÉE de bout en bout (écrivain ET lecteur IndexedDB, pas seulement
-  `.encre`), table des nœuds transactionnelle avec les traits, garde
-  anti-rabattement (un trait rabattu se REFUSE ou se répare, jamais en
-  silence), et mode LECTURE SEULE (?ro=1) pour l'onglet d'instrument.
-  RÈGLE IMMÉDIATE (mémoire) : un seul onglet sur le document. (Inventaire
-  d'instrument post-gate, lead.)
+  total 10^68). RÈGLE IMMÉDIATE (mémoire) : un seul onglet sur le document.
+  (Inventaire d'instrument post-gate, lead.)
+  → **FERMÉE par T5a** : (a) la table des nœuds s'écrit en FUSION par id
+  (jamais de recul — nœuds immuables), relue puis écrite dans la MÊME
+  transaction que les traits ; (b) un nd valide-inconnu de la BASE n'est
+  plus rabattu : PRÉSERVÉ sur disque hors rendu, écriture ENTIÈREMENT
+  suspendue et annoncée (bandeau ; sortie = réimport d'un `.encre` sain —
+  `remplacerDocument` est le SEUL chemin qui rallume, et il lève la
+  préservation EN TÊTE pour que les quatre surfaces meta du fichier ne
+  soient pas avalées — bloquant B1 de la garde) ; (c) verrou d'écriture
+  mono-onglet (Web Locks, meurt avec l'onglet ; 2ᵉ onglet = lecture seule
+  annoncée, dessin refusé, sortie = Recharger ; jamais de promotion
+  lecteur→écrivain en session) ; (d) `?ro=1` = lecture seule volontaire pour
+  l'onglet d'instrument (ne prend PAS le verrou). Le rabattement RESTE le
+  contrat de l'import `.encre` (le fichier subsiste chez l'utilisateur —
+  montrer au mauvais étage > cacher ; `banc-encre-noeuds` l'asserte).
+  `charger` tolère désormais les TROUS d'ids (refus conservés : parent
+  inconnu, id occupé) — l'ancien refus par densité jetait des entrées
+  complètes sur toute table à trou. Banc `banc:persistance-profonde`
+  (67 OK final, 3 runs au bit dont chemin à espaces ; 17 rouges-témoins sur
+  le nu ; 6 sabotages) ; neutre `?seed=100000` au bit. (T5a.)
+
+- [ ] **B29 — Préservation sous un bandeau déjà fatal : l'annonce est avalée.**
+  `suspendreSauvegarde` est idempotente entre fatals (le premier motif gagne) :
+  un onglet `?ro=1` (ou IndexedDB morte) qui charge une base à préservés garde
+  le bandeau ro — le compte des préservés ne s'affiche qu'à la sonde
+  `ecriture()`. Bénin (le ro est un instrument). À solder si l'annonce doit un
+  jour composer deux causes. (T5a, impl.)
+
+- [ ] **B30 — La Galerie ne s'installe qu'au boot si `enabled`** : après une
+  levée de préservation par réimport, pas de Galerie jusqu'au prochain
+  rechargement (l'écriture, elle, repart entièrement). À solder si gênant :
+  installation paresseuse à la levée. (T5a, impl.)
+
+- [ ] **B31 — `TableNoeuds.taille` est devenue une BORNE (trous comptés)** :
+  les sondes qui la publient annoncent un chiffre ≥ au compte réel sur table
+  lacunaire (compte exact = `entrees().length + 1`). Prose/sonde seulement.
+  (T5a, impl.)
+
+- [ ] **B32 — Le § 11ter de `banc-etage` laisse la base du contexte en état
+  préservé** après son cas ; les cas suivants passent par `?seed=` (aucun n'en
+  dépend — vérifié vert), mais un futur cas SANS seed ajouté APRÈS hériterait
+  d'une base cassée (famille n°102/120). Fermeture propre = nettoyage de base
+  en fin de §. (T5a, impl.)
+
+- [ ] **B33 — Le guard files-vides de `flush()` ne liste pas `noeudsDirty` :
+  la table SEULE ne part jamais.** Préexistant (T3). Aujourd'hui inoffensif :
+  en session vive `markNoeuds` accompagne toujours un trait sale, et les deux
+  chemins « noeudsDirty seul » (les chargements) sont désarmés par T5a. MAIS
+  c'est l'accident qui a MASQUÉ le défaut B2 de la garde (la file restée armée
+  = bombe différée qui serait partie collée à la prochaine écriture légitime) —
+  un guard « corrigé » sans les désarmements aurait ouvert la fuite. À solder
+  en ajoutant `noeudsDirty` au guard AVEC son témoin (markNoeuds isolé → la
+  table doit partir). (T5a v2, constat d'écart de l'impl.)
+
+- [ ] **B34 — Le scénario complet « lecteur qui re-bascule » n'a pas de
+  témoin.** Un onglet devenu lecteur (bascule vers base verrouillée) qui
+  re-bascule vers une base au verrou LIBRE ne doit ni prendre le verrou ni
+  redevenir écrivain (corrigé au code : `!lectureSeule &&` aux deux prises de
+  `changerBaseDocument` — sans quoi il DÉTENAIT un verrou qu'il n'utiliserait
+  jamais, déni d'écriture pour les autres onglets). La mesure qui le
+  fermerait : deux documents en Galerie au banc — l'onglet 2 tient le verrou
+  de B ; l'onglet 1 bascule A→B (devient lecteur) puis B→A ; asserter
+  `ecriture().verrou === false` et `enabled === false`. La sonde existe et
+  attend ce banc. (T5a v2, garde src N1.)
+
+- [ ] **B35 — La fenêtre « markNoeuds pendant l'await d'init de bascule » n'a
+  pas de témoin** (correction structurelle 1 ligne : `noeudsDirty` ajouté au
+  bloc de vidage d'`init`, même classe que B28 — sans elle, un lot armé
+  pendant l'await fusionnait la table de l'ANCIEN document dans le NOUVEAU).
+  L'exercer exige d'instrumenter l'await (injection entre `close()` et la
+  résolution d'`init`) ; le témoin viendrait avec le banc de bascule de
+  Galerie de B34. (T5a v2, garde src N2.)
+
+- [ ] **B36 — Le bouton « Exporter » du bandeau de préservation exporte la
+  SESSION, donc SANS les préservés** (ils n'ont pas d'enregistrement en
+  mémoire) : un utilisateur qui réimporte CET export les détruit en croyant
+  suivre le bandeau (le message dit bien « un fichier `.encre` sain » =
+  antérieur, mais le piège de manipulation existe). À montrer au gate
+  ressenti ; remèdes candidats : masquer/renommer Exporter pendant la
+  préservation, ou lui faire embarquer les enregistrements bruts préservés.
+  (T5a, garde src O1.)
+
+- [ ] **B37 — Le titre du témoin B1 de `banc-persistance-profonde` promet
+  « les QUATRE metas suivent le FICHIER », l'assertion n'en mesure que DEUX**
+  (guides, repères — texte et grain non assertés ; motif n°109/116 léger).
+  Atténuant : le correctif est un interrupteur unique dont deux surfaces
+  prouvent le déplacement. Retouche du titre (ou couverture des quatre)
+  DIFFÉRÉE volontairement pour ne pas casser la chaîne de shas de la série
+  v2/v3 — à prendre avec T5b, qui étendra ce banc de toute façon.
+  (T5a, garde banc, obs. a.)
 
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 

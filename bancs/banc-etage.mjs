@@ -1439,16 +1439,19 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
       )
       j.cas(
         'un lot de nœuds ILLISIBLES ne LÈVE pas au milieu d’un chargement',
-        '14 entrées dont 12 volontairement mauvaises (null, nombre, chaîne, NaN, Infinity, id qui ne suit pas, parent inconnu, id CHAÎNE, id non entier) : aucune exception, et 12 refus pour 2 acceptées',
+        // T5a (B28) : le contrat de `charger` a changé — un TROU d’id est
+        // TOLÉRÉ (l’entrée est rangée à sa place), un id déjà occupé et la
+        // racine sont refusés (immuabilité). 17 entrées dont 13 mauvaises,
+        // 4 acceptées (ids 1, 2, 7, 8), taille 9 (une BORNE, trous compris).
+        '17 entrées dont 13 volontairement mauvaises : aucune exception, 13 refus pour 4 acceptées, taille 9',
         JSON.stringify(n.defensif),
-        n.defensif?.erreur === null && n.defensif?.refuses === 12 && n.defensif?.taille === 3,
+        n.defensif?.erreur === null && n.defensif?.refuses === 13 && n.defensif?.taille === 9,
       )
       /**
        * ⚠️ ET « NE PAS PERDRE LES BONS » SE PROUVE PAR ENSEMBLES, PAS PAR
-       * COMPTEURS. `refuses === 12` et `taille === 3` sont la MÊME assertion
-       * écrite deux fois : `charger` accepte ou refuse UNE entrée à la fois sur
-       * une table neuve, donc `taille = 15 − refuses` par construction (n°109).
-       * Et aucun des deux ne regarde le CONTENU : en retirant le seul contrôle
+       * COMPTEURS. `refuses` et `taille` ne regardent pas le CONTENU (et
+       * depuis T5a `taille` est une BORNE, trous compris — elle ne compte
+       * même plus les acceptées) : en retirant le seul contrôle
        * d'existence du parent, l'ORPHELIN `{id:1, parent:99}` entre à la place
        * du bon nœud 1 — les deux compteurs ne bougent pas d'un cran, et la
        * table porte alors un nœud dont `chaine()` rend `null`, c'est-à-dire un
@@ -1474,17 +1477,29 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
             { id: 1, parent: 0, ox: 'x', oy: 0 },
             { id: 1, parent: 0, ox: NaN, oy: 0 },
             { id: 1, parent: 0, ox: Infinity, oy: 0 },
-            { id: 7, parent: 0, ox: 0.5, oy: 0.5 }, // id qui ne suit pas
+            { id: 7, parent: 0, ox: 0.5, oy: 0.5 }, // ✓ TROU TOLÉRÉ (T5a, B28)
             { id: 1, parent: 99, ox: 0.5, oy: 0.5 }, // parent inconnu
             { id: '1', parent: 0, ox: 0.5, oy: 0.5 }, // id CHAÎNE
             { id: 1.5, parent: 0, ox: 0.5, oy: 0.5 }, // id NON ENTIER
-            { id: 1, parent: 0, ox: 0.5, oy: 0.25 }, // ✓ la SEULE bonne
+            { id: 0, parent: 0, ox: 0, oy: 0 }, // la RACINE : occupée
+            { id: 1, parent: 0, ox: 0.5, oy: 0.25 }, // ✓ bonne
             { id: 2, parent: 1, ox: 0.125, oy: 0 }, // ✓ enfant de la précédente
+            { id: 2, parent: 0, ox: 9, oy: 9 }, // id DÉJÀ OCCUPÉ : immuable
+            { id: 8, parent: 7, ox: 0.25, oy: 0 }, // ✓ enfant PAR-DELÀ le trou
           ])
           // La chaîne du plus profond jusqu'à la racine : `null` dirait que
           // l'encre de ce nœud ne peut plus se composer (camera.ts s'abstient
-          // alors de dessiner plutôt que de dessiner à la racine).
-          return { refuses, taille: t.taille, entrees: t.entrees(), chaine: t.chaine(2, 0) !== null, erreur: null }
+          // alors de dessiner plutôt que de dessiner à la racine). Celle du
+          // nœud 8 traverse un TROU (3..6 absents) : c'est elle qui prouve
+          // qu'une table lacunaire reste composable (T5a).
+          return {
+            refuses,
+            taille: t.taille,
+            entrees: t.entrees(),
+            chaine: t.chaine(2, 0) !== null,
+            chaineTrou: t.chaine(8, 0) !== null,
+            erreur: null,
+          }
         } catch (e) {
           return { erreur: String(e) }
         }
@@ -1493,16 +1508,18 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
       const ATTENDUES = [
         { id: 1, parent: 0, ox: 0.5, oy: 0.25 },
         { id: 2, parent: 1, ox: 0.125, oy: 0 },
+        { id: 7, parent: 0, ox: 0.5, oy: 0.5 },
+        { id: 8, parent: 7, ox: 0.25, oy: 0 },
       ]
         .map(clef)
         .sort()
         .join(' ')
       const vues = (lot.entrees ?? []).map(clef).sort().join(' ')
       j.cas(
-        '…et il ne fait pas perdre les BONS — les entrées acceptées sont exactement les deux bonnes',
-        `ids, parents et origines EXACTS : ${ATTENDUES}, et la chaîne du nœud 2 jusqu’à la racine se compose`,
-        `acceptées ${vues || '(aucune)'} · chaîne ${lot.chaine} · erreur ${lot.erreur}`,
-        lot.erreur === null && vues === ATTENDUES && lot.chaine === true,
+        '…et il ne fait pas perdre les BONS — les entrées acceptées sont exactement les quatre bonnes',
+        `ids, parents et origines EXACTS : ${ATTENDUES}, et les chaînes des nœuds 2 et 8 (à travers le TROU) se composent`,
+        `acceptées ${vues || '(aucune)'} · chaîne ${lot.chaine} · chaîne-trou ${lot.chaineTrou} · erreur ${lot.erreur}`,
+        lot.erreur === null && vues === ATTENDUES && lot.chaine === true && lot.chaineTrou === true,
       )
     }
 
@@ -1551,13 +1568,17 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
        * porte pas `nd` sur ses traits, cette voie-là ne prouverait rien.
        *
        * TROIS classes de `nd` sur le disque, parce qu'elles ont trois
-       * conséquences différentes et qu'une seule d'entre elles se COMPTE — un
-       * compteur unique ne dirait pas laquelle a joué (n°124) :
+       * conséquences différentes et que chacune a son compteur — un compteur
+       * unique ne dirait pas laquelle a joué (n°124) :
        *   · `1`   entier valide, nœud présent    → conservé
        *   · `"1"` chaîne (le champ est déclaré `number`, le disque n'en sait
        *           rien) → rabattu sur la racine, SANS compter : ce n'est pas un
        *           nœud inconnu, c'est une valeur qui n'est pas un `nd`
-       *   · `7`   entier absent de la table      → rabattu ET compté
+       *   · `7`   entier absent de la table      → PRÉSERVÉ hors session et
+       *           compté (`ndPreserves`) — T5a (B28) : sur la BASE, le
+       *           rabattement réécrivait la perte au premier autosave ; le
+       *           trait reste sur le disque, l'état est annoncé, la sortie
+       *           est le réimport d'un fichier sain
        */
       await recharger(page, { query: '' }) // sans `?seed` : la persistance ÉCRIT
       await choisirOutil(page, 'pinceau')
@@ -1667,25 +1688,28 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
           types: v.map((s) => (s.nd === undefined ? 'absent' : typeof s.nd)),
           traits: v.length,
           ndInconnus: n.ndInconnus,
+          ndPreserves: n.ndPreserves,
           taille: n.taille,
         }
       })
       j.cas(
-        'prémisse · le document est bien RELU (les 3 traits et la table sont là)',
-        '3 traits rechargés, table de 2 (racine + le nœud 1) — sinon la mesure suivante porterait sur un document vide',
-        `traits ${relu.traits} · table ${relu.taille}`,
-        relu.traits === 3 && relu.taille === 2,
+        'prémisse · le document est bien RELU (2 traits en session, 1 préservé, la table est là)',
+        // T5a : le trait à nd 7 n'entre plus en session — il est PRÉSERVÉ sur
+        // le disque (le rabattement d'avant réécrivait la perte en 800 ms).
+        '2 traits rechargés + 1 préservé, table de 2 (racine + le nœud 1)',
+        `traits ${relu.traits} · préservés ${String(relu.ndPreserves)} · table ${relu.taille}`,
+        relu.traits === 2 && relu.ndPreserves === 1 && relu.taille === 2,
       )
       j.cas(
-        'la règle de relecture d’un `nd` est APPLIQUÉE au chargement — et rien n’est jeté',
-        'nd 1 conservé, « 1 » rabattu sur la racine SANS être compté, 7 rabattu ET compté (ndInconnus 1) ; les trois traits sont là, et aucun `nd` n’est autre chose qu’un nombre',
-        `nds ${JSON.stringify(relu.nds)} (${relu.types.join('/')}) · ndInconnus ${relu.ndInconnus}`,
-        relu.nds.length === 3 &&
+        'la règle de relecture d’un `nd` est APPLIQUÉE au chargement — et rien n’est jeté ni réécrit',
+        'nd 1 conservé, « 1 » rabattu sur la racine SANS être compté (ndInconnus 0), 7 PRÉSERVÉ hors session (ndPreserves 1) ; aucun `nd` de session n’est autre chose qu’un nombre',
+        `nds ${JSON.stringify(relu.nds)} (${relu.types.join('/')}) · ndInconnus ${relu.ndInconnus} · ndPreserves ${String(relu.ndPreserves)}`,
+        relu.nds.length === 2 &&
           relu.nds[0] === 1 &&
           relu.nds[1] === 0 &&
-          relu.nds[2] === 0 &&
           relu.types.every((t) => t === 'number' || t === 'absent') &&
-          relu.ndInconnus === 1,
+          relu.ndInconnus === 0 &&
+          relu.ndPreserves === 1,
       )
     }
 

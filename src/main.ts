@@ -402,7 +402,7 @@ import {
   type QuickAction,
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
-import { Persistence } from './persist'
+import { Persistence, detientVerrouEcriture, prendreVerrouEcriture } from './persist'
 import {
   E as ETAGE_E,
   etageSelfTest,
@@ -3404,12 +3404,43 @@ function ndCommun(traits: Iterable<StrokeRec>): number {
  * LE `nd` D'UN ENREGISTREMENT, VALIDÉ — et **jamais fatal**.
  *
  * Un `nd` absent vaut la racine (c'est tout document écrit avant la phase 2).
- * Un `nd` que la table ne connaît pas est COMPTÉ puis rabattu sur la racine :
- * le trait revient au mauvais étage, mais **il revient**. Le jeter serait la
- * pire des réponses — perdre de l'encre parce qu'on ne sait plus où elle vit.
+ * Un `nd` que la table ne connaît pas a DEUX sorts, selon la source (T5a) :
+ * à l'IMPORT `.encre` (`ndRestaure`), il est COMPTÉ puis rabattu sur la
+ * racine — le fichier subsiste chez l'utilisateur, montrer l'encre au
+ * mauvais étage vaut mieux que la cacher ; depuis la BASE (`appliquerBase`),
+ * il est PRÉSERVÉ hors session — la base est l'unique exemplaire, et le
+ * rabattement y réécrivait la perte au premier autosave (B28).
  */
 let ndInconnus = 0
-function ndRestaure(nd: unknown): number {
+/**
+ * T5a (B28) — les enregistrements de la BASE qu'on ne sait pas interpréter
+ * (`nd` valide mais inconnu de la table) : PRÉSERVÉS sur le disque, hors
+ * rendu, comptés ici pour l'annonce et la sonde. Distinct de `ndInconnus`,
+ * qui reste le compteur du RABATTEMENT — réservé à l'import `.encre`, où le
+ * fichier source subsiste chez l'utilisateur : y montrer l'encre au mauvais
+ * étage vaut mieux que la cacher. Sur la BASE, c'est l'inverse : le
+ * rabattement RÉÉCRIVAIT l'enregistrement avec nd 0 au premier autosave, et
+ * la perte devenait définitive en 800 ms.
+ */
+let ndPreserves = 0
+/** L'état « des traits sont préservés » a UNE sortie : le réimport d'un
+ * fichier sain (`remplacerDocument`), qui réécrit toute la base. */
+let preservationActive = false
+/**
+ * T5a — LECTURE SEULE de la session : `?ro=1` (volontaire, onglet
+ * d'instrument) ou verrou d'écriture perdu (un autre onglet a la main).
+ * Posée au BOOT et à la bascule de document, JAMAIS par frame : le
+ * `pointerdown` ne fait que la lire.
+ */
+let lectureSeule = false
+/**
+ * LA RÈGLE UNIQUE de relecture d'un `nd` de la persistance : le nœud
+ * validé-connu, `0` pour la racine (nd absent ou malformé — le contrat
+ * défensif historique de `ndValide`), ou `-1` = « valide mais inconnu de la
+ * table ». Les DEUX politiques d'appelant (préserver côté base, rabattre côté
+ * import) partagent cette écriture — deux copies auraient divergé (n°66).
+ */
+function ndConnuOuPreserve(nd: unknown): number {
   // `ndValide` D'ABORD — et le paramètre est `unknown`, pas `number | undefined`.
   // Un champ déclaré `number` ne l'est pas au chargement : une chaîne `"1"` y
   // survit, et elle traversait tout, jusqu'à un index fantôme que personne
@@ -3417,7 +3448,11 @@ function ndRestaure(nd: unknown): number {
   // surfaces, une seule écriture.
   const v = ndValide(nd)
   if (v === 0) return 0
-  if (camera.table.get(v) === undefined) {
+  return camera.table.get(v) === undefined ? -1 : v
+}
+function ndRestaure(nd: unknown): number {
+  const v = ndConnuOuPreserve(nd)
+  if (v === -1) {
     ndInconnus++
     return 0
   }
@@ -5330,6 +5365,39 @@ function avertirEcritureRefusee(raison: string): void {
   montrerBandeau(
     `Une écriture a échoué (${raison}) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le.`,
   )
+}
+
+/**
+ * T5a — LE PASSAGE EN LECTURE SEULE, une seule écriture pour ses trois
+ * causes (`?ro=1`, verrou d'écriture perdu au boot, verrou perdu à la
+ * bascule) : le drapeau que le `pointerdown` lit, la coupure de TOUTES les
+ * files d'écriture, et l'annonce — le bandeau fatal existant, dont le bouton
+ * « Recharger » est précisément la sortie (le boot re-tentera le verrou).
+ * Pas de retour à l'écriture en session : un lecteur n'a pas de Galerie
+ * (installée seulement si `enabled`), et son état mémoire peut avoir divergé
+ * de la base — l'écrire serait exactement le mécanisme du B28.
+ */
+function passerEnLectureSeule(motif: string): void {
+  lectureSeule = true
+  persist.enabled = false
+  suspendreSauvegarde(motif)
+}
+
+/**
+ * T5a — LA SORTIE DU FATAL DE PRÉSERVATION, la seule qui existe. Le bandeau
+ * fatal n'a pas de sortie par contrat (une panne ne se masque pas) ; la
+ * préservation est l'exception DÉFINIE : son état cesse d'être vrai à
+ * l'instant où un réimport réécrit toute la base, et un bandeau qui
+ * resterait mentirait (règle UX de Reda — un état qui s'affiche doit savoir
+ * se retirer quand il cesse d'être vrai).
+ */
+function leverSuspensionPreservation(): void {
+  sauvegardeSuspendue = null
+  const b = bandeauSauvegarde()
+  if (b === null) return
+  b.el.hidden = true
+  b.txt.textContent = ''
+  document.body.classList.remove('sans-sauvegarde')
 }
 
 /**
@@ -14635,6 +14703,18 @@ surface.addEventListener('pointerdown', (e) => {
     return
   }
 
+  // T5a — LECTURE SEULE (?ro=1, ou un autre onglet a la main) : un posé
+  // d'outil MODIFIE (trait, texte, guide, transform…), on le refuse en le
+  // disant — au posé, jamais par frame. La navigation ne passe pas ici
+  // (`nav.capturesPointer`, tout en haut) et la pipette — une lecture — est
+  // déjà sortie plus haut : elles restent libres, c'est le but d'un onglet
+  // d'instrument.
+  if (lectureSeule) {
+    e.preventDefault()
+    toast('Lecture seule — rien ne sera modifié ni enregistré (voir le bandeau)')
+    return
+  }
+
   /**
    * LE MODE D'AJUSTEMENT (9.1) prend la main en PREMIER, avant le texte et les
    * nœuds du guide : tant qu'un ajustement est ouvert, **le posé règle, il ne
@@ -16380,7 +16460,8 @@ const persist = new Persistence((id) => {
 (raison) => avertirEcritureRefusee(raison),
 (() => ecritureReprise()))
 {
-  const param = new URLSearchParams(location.search).get('seed')
+  const params = new URLSearchParams(location.search)
+  const param = params.get('seed')
   const count = param ? Math.min(1_000_000, Math.max(0, Number(param) || 0)) : 0
   if (count > 0) {
     persist.enabled = false
@@ -16406,6 +16487,24 @@ const persist = new Persistence((id) => {
     const ouverture = await ouvrirGalerieAuDemarrage()
     if (ouverture.degrade !== null) {
       console.warn(`[encre] galerie dégradée : ${ouverture.degrade}`)
+    }
+    /**
+     * T5a (B28) — LA LECTURE SEULE SE DÉCIDE AVANT D'OUVRIR LA BASE : la
+     * purge du chargement est une écriture, et elle est gardée par `enabled`.
+     * `?ro=1` : volontaire (onglet d'instrument) — on ne PREND même pas le
+     * verrou, un instrument ne doit pas voler la main de l'onglet de travail.
+     * ⚠️ La garantie « rien ne s'écrit » porte sur la base DOCUMENT (celle
+     * que `persist` ouvre) ; l'index de la GALERIE est une base SÉPARÉE, hors
+     * périmètre — `ouvrirGalerieAuDemarrage` peut y écrire (adoption,
+     * `courant`), en ro comme ailleurs.
+     * Sinon : le PREMIER onglet sur une base en devient l'écrivain (Web
+     * Locks — le verrou meurt avec l'onglet) ; tout onglet suivant s'ouvre
+     * LECTEUR, annoncé, avec une sortie : « Recharger » re-tente le verrou.
+     */
+    if (params.has('ro')) {
+      passerEnLectureSeule('lecture seule volontaire (?ro=1) — rien ne sera écrit ; retire ?ro=1 de l’adresse pour reprendre l’écriture')
+    } else if (!(await prendreVerrouEcriture(ouverture.base))) {
+      passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
     }
     try {
       appliquerBase(await persist.init(ouverture.base))
@@ -16485,9 +16584,11 @@ function appliquerBase(
    */
   camera.table.vider()
   ndInconnus = 0
+  ndPreserves = 0
+  preservationActive = false
   const noeudsRefuses = camera.table.charger(Array.isArray(savedNoeuds) ? savedNoeuds : [])
   if (noeudsRefuses > 0) {
-    console.warn(`[encre] nœuds : ${noeudsRefuses} entrée(s) illisible(s) ignorée(s) — leurs traits reviendront à la racine`)
+    console.warn(`[encre] nœuds : ${noeudsRefuses} entrée(s) illisible(s) ignorée(s) — leurs traits seront préservés hors rendu`)
   }
   /**
    * REPÈRES (7.5) — chargés INCONDITIONNELLEMENT, y compris quand la clef est
@@ -16539,9 +16640,23 @@ function appliquerBase(
     app.renderer.background.color = stack.background.color
     tiles.setBackground(stack.background.color)
   }
-  // (le compte des `nd` inconnus est dit APRÈS la boucle — un avertissement par
-  //  trait noierait la console d'un document ancien)
+  // (le compte des `nd` préservés est dit APRÈS la boucle — un avertissement
+  //  par trait noierait la console d'un document ancien)
   for (const r of saved) {
+    /**
+     * T5a (B28) — LA GARDE ANTI-RABATTEMENT. Un enregistrement de la BASE
+     * dont le `nd` est valide mais inconnu de la table n'est PLUS rabattu à
+     * la racine : il est PRÉSERVÉ — pas de rec en session, donc pas de rendu,
+     * pas de réécriture, pas de compaction (coupées plus bas), et son
+     * enregistrement reste sur le disque à l'octet près. Le rabattement
+     * réinterprétait ses coordonnées locales en RACINE (le dessin profond
+     * écrasé dans un carré microscopique), puis le RÉÉCRIVAIT tel quel au
+     * premier autosave : la perte devenait définitive en 800 ms.
+     */
+    if (ndConnuOuPreserve(r.nd) === -1) {
+      ndPreserves++
+      continue
+    }
     // v:1 (avant les calques) ou calque disparu → calque du bas
     const layerId = r.layerId !== undefined && stack.has(r.layerId) ? r.layerId : stack.bottomId()
     // `order` restitué TEL QUEL ; absent (v:1/v:2) → l'id ENREGISTRÉ, qui
@@ -16569,10 +16684,30 @@ function appliquerBase(
     if (r.alock) stack.notifyLockedContent()
     if (r.erase) stack.notifyEraseContent()
   }
-  // Le compte des `nd` inconnus, DIT une fois. Ces traits sont revenus à la
-  // racine : ils sont visibles au mauvais étage, mais aucun n'a été perdu.
-  if (ndInconnus > 0) {
-    console.warn(`[encre] nœuds : ${ndInconnus} trait(s) portaient un nœud inconnu — rabattus sur la racine, aucun n'a été jeté`)
+  /**
+   * LE COMPTE DES PRÉSERVÉS, DIT UNE FOIS — et l'écriture est COUPÉE (T5a).
+   * Tant que la base porte des enregistrements qu'on ne sait pas interpréter,
+   * TOUTE écriture de session risque de les écraser : les ids de session sont
+   * compactés SANS eux, donc un trait neuf ou une compaction finirait par
+   * prendre leurs clefs. La sortie — et le seul chemin qui rallume
+   * l'écriture — est le réimport d'un fichier `.encre` sain
+   * (`remplacerDocument`), qui réécrit toute la base ; le bandeau la nomme.
+   * (`ndInconnus`, lui, ne peut plus bouger sur ce chemin : les inconnus
+   * partent en préservation avant `ndRestaure`.)
+   */
+  if (ndPreserves > 0) {
+    preservationActive = true
+    persist.enabled = false
+    // …ET LA FILE DES NŒUDS EST DÉSARMÉE (garde, correctif B2) : sur une base
+    // MIXTE (des nd encore connus À CÔTÉ des préservés), la boucle ci-dessus a
+    // appelé `markNoeuds` pendant que `enabled` était encore vrai —
+    // `noeudsDirty` resterait armé sous la suspension, prêt à partir COLLÉ à
+    // la prochaine écriture légitime (le guard de `flush` ne le liste pas :
+    // seul, il dort ; accompagné, il part). Une bombe différée n'est pas une
+    // suspension totale.
+    persist.noeudsDirty = null
+    console.warn(`[encre] nœuds : ${ndPreserves} trait(s) d'étages inconnus — PRÉSERVÉS sur le disque, hors rendu ; réimporte un fichier .encre sain pour les retrouver`)
+    suspendreSauvegarde(`${ndPreserves} trait(s) d'étages inconnus sont préservés sur le disque — réimporte un fichier .encre sain pour les retrouver`)
   }
   /**
    * COMPRESS ZINDEXES (T12) — ICI, et pas ailleurs : les traits sont posés,
@@ -16597,11 +16732,12 @@ function appliquerBase(
   }
   // Ids renumérotés (trous compactés) → ré-aligner la base TOUT DE
   // SUITE, sinon le prochain trait écrase une ancienne clef (leçon n°36).
-  if (saved.some((r, i) => r.id !== i)) {
-    persist.compact(
-      strokes.length,
-      saved.map((r) => r.id),
-    )
+  // JAMAIS quand des traits sont préservés (T5a) : la compaction réécrirait
+  // les clefs basses (put) et raserait les hautes (plage) — c'est-à-dire
+  // exactement les leurs. `enabled` est déjà coupé ; la condition redit
+  // l'intention AU SITE plutôt que par effet de bord distant.
+  if (ndPreserves === 0 && saved.some((r, i) => r.id !== i)) {
+    persist.compact(strokes.length)
     console.log('[encre] persistance compactée (ids renumérotés)')
   }
   /**
@@ -18492,7 +18628,11 @@ function viderDocument(): number[] {
 }
 
 function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
-  const anciensIds = viderDocument()
+  // Le retour (les anciens ids) ne sert plus : `compact` supprime par PLAGE
+  // toute clef hors session (T5a), il n'a plus besoin de les connaître.
+  // (La sortie de préservation, elle, est APRÈS la boucle des traits — les
+  //  deux raisons de sa position sont à son bloc, correctifs B1 et B3.)
+  viderDocument()
   // Calques AVANT les traits : `restoreAll` détruit les champs de chunks, les
   // recrée, et recompte l'encre depuis `strokes[]` — qu'on vient de vider.
   stack.restoreAll(doc.manifeste.layers)
@@ -18551,6 +18691,41 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   // perdu.
   if (ndInconnus > 0) {
     console.warn(`[encre] nœuds : ${ndInconnus} trait(s) portaient un nœud inconnu — rabattus sur la racine, aucun n'a été jeté`)
+  }
+  /**
+   * SORTIE DE LA PRÉSERVATION (T5a, B28) : remplacer le document, c'est
+   * réécrire TOUTE la base — préservés compris, et c'est voulu : le fichier
+   * importé fait foi. C'est LA sortie documentée de l'état « traits d'étages
+   * inconnus préservés », et le seul chemin qui rallume l'écriture. Jamais en
+   * lecture seule : un lecteur qui importe ne touche pas au disque de
+   * l'écrivain — son import ne vit qu'en mémoire.
+   *
+   * ICI, entre la boucle des traits et les marks de meta — les deux bords
+   * sont des correctifs de garde (B1 puis B3) :
+   * · AU-DESSUS (B3) : tout ce qui peut JETER pendant la reconstruction —
+   *   l'allocation des points de la boucle en tête de liste (machine plancher
+   *   8 Go) — doit échouer dans le monde CONSERVATEUR : préservation intacte,
+   *   écriture coupée, base intacte, un reload rend le document dégradé
+   *   annoncé. Levée EN TÊTE, la même exception laissait `enabled` vrai, le
+   *   bandeau retiré et `noeudsDirty` armé de la table du FICHIER : au
+   *   premier geste, la fusion écrivait une table HYBRIDE (préservée ∪
+   *   fichier) — des préservés devenaient « connus » sous la géométrie d'un
+   *   autre document, B28 en pire.
+   * · EN DESSOUS (B1) : les quatre marks de meta (repères, guides, texte,
+   *   grain) doivent partir l'écriture RALLUMÉE — avalés, le réimport
+   *   livrait une base hybride (traits du fichier, metas de l'ancien
+   *   document dégradé ; le guide effacé qui revient). Les `markNoeuds` de
+   *   la boucle AU-DESSUS, eux, peuvent être avalés sans dommage : `compact`
+   *   écrit la table ENTIÈRE du fichier dans la même transaction que ses
+   *   traits — les avaler épargne même une fusion inutile.
+   * Fenêtre résiduelle assumée : les chargeurs de meta et les setters de
+   * caméra sous cette ligne sont défensifs et sans allocation massive.
+   */
+  if (preservationActive && !lectureSeule) {
+    preservationActive = false
+    ndPreserves = 0
+    persist.enabled = true
+    leverSuspensionPreservation()
   }
   // Repères du fichier (7.5) — champ optionnel : absent, la liste se vide, ce
   // qui est correct pour un REMPLACEMENT (on n'hérite pas des repères du
@@ -18613,9 +18788,15 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   camera.stopGlide()
   camera.dirty = true
   // La BASE porte encore l'ancien document : `compact` réécrit les N nouveaux
-  // sous 0..N−1 et supprime les clefs au-delà — le seul chemin qui garantit
-  // qu'aucune ancienne clef ne survit sous un id désormais occupé (leçon n°36).
-  persist.compact(strokes.length, anciensIds)
+  // sous 0..N−1 et supprime TOUTE clef au-delà — le seul chemin qui garantit
+  // qu'aucune ancienne clef ne survit sous un id désormais occupé (leçon
+  // n°36). La TABLE du fichier part dans la MÊME transaction (T5a) : sans
+  // elle, la base restait 800 ms avec les traits NEUFS sous la table de
+  // l'ANCIEN document — une fermeture dans la fenêtre rangeait l'encre
+  // importée sous des nœuds étrangers. (La levée de préservation, elle, est
+  // APRÈS la boucle des traits, avant les marks de meta — ses deux raisons
+  // sont à son bloc, correctifs B1 et B3.)
+  persist.compact(strokes.length, camera.table.entrees())
   persist.markLayers(stack.layers())
   persist.markGroups(stack.groupsList())
   persist.markBackground({ ...stack.background })
@@ -18844,6 +19025,21 @@ async function changerBaseDocument(base: string): Promise<{
   persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
   await persist.flushNow()
   persist.close()
+  /**
+   * T5a — LE VERROU SUIT LA BASE : on rend celui du document qu'on quitte
+   * (`prendreVerrouEcriture` commence par là), on tente celui du document qui
+   * arrive. Un refus n'empêche pas d'ouvrir — il ouvre en LECTURE SEULE
+   * annoncée. On arrive ici écrivain (un lecteur du BOOT n'a pas de Galerie) ;
+   * un onglet DEVENU lecteur en session, lui, garde sa Galerie — d'où la
+   * garde `!lectureSeule` (correctif N1) : un lecteur ne TENTE plus le
+   * verrou, sinon il finirait DÉTENTEUR d'un verrou qu'il n'utilisera jamais
+   * (`lectureSeule` ne redescend pas en session), en déni d'écriture pour
+   * les autres onglets et sous un bandeau devenu faux. Il n'y a pas de
+   * retour : la sortie est « Recharger », comme au boot.
+   */
+  if (!lectureSeule && !(await prendreVerrouEcriture(base))) {
+    passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
+  }
   let data: Awaited<ReturnType<Persistence['init']>>
   try {
     data = await persist.init(base)
@@ -18853,6 +19049,14 @@ async function changerBaseDocument(base: string): Promise<{
     // faut le dire fort — dessiner sans enregistrer, en silence, serait pire que
     // tout ce que cette tranche essaie d'éviter.
     try {
+      // T5a — reprendre AUSSI le verrou de la précédente : on l'a rendu plus
+      // haut, et un autre onglet a pu le saisir entre-temps (course rare).
+      // `!lectureSeule` (N1) : si CETTE bascule vient de nous faire lecteur,
+      // on rouvre la précédente en lecteur aussi — la détenir sans l'écrire
+      // serait un déni d'écriture (même règle qu'au chemin nominal).
+      if (!lectureSeule && !(await prendreVerrouEcriture(precedente))) {
+        passerEnLectureSeule('un autre onglet a pris la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
+      }
       await persist.init(precedente)
     } catch (err2) {
       persist.enabled = false
@@ -20956,6 +21160,8 @@ window.addEventListener('keyup', (e) => {
     taille: camera.table.taille,
     entrees: camera.table.entrees(),
     ndInconnus,
+    // T5a — les enregistrements de la base PRÉSERVÉS hors session (B28).
+    ndPreserves,
     defensif: noeudsSelfTest(),
   }),
   etageCam: () => ({
@@ -22078,6 +22284,29 @@ window.addEventListener('keyup', (e) => {
    */
   galerie: () => galerieEtat(),
   galerieOps: galerieBanc,
+  /**
+   * T5a — L'ÉTAT D'ÉCRITURE de la session (le banc de persistance en vit) :
+   * qui écrit, pourquoi pas, et le compte des préservés — la vérité que le
+   * bandeau affiche, lisible sans lire de DOM.
+   */
+  ecriture: () => ({
+    enabled: persist.enabled,
+    lectureSeule,
+    preservation: preservationActive,
+    ndPreserves,
+    base: persist.base,
+    // Les trois témoins ajoutés avec les correctifs de la garde (B2/N1) :
+    // la dernière écriture RÉELLE (0 = jamais depuis l'ouverture), la file
+    // des nœuds encore ARMÉE (une suspension totale n'en laisse aucune), et
+    // la détention du verrou (un lecteur ne doit jamais être détenteur).
+    lastWriteAt: persist.lastWriteAt,
+    noeudsEnAttente: persist.noeudsDirty !== null,
+    verrou: detientVerrouEcriture(),
+  }),
+  /** T5a — vide la file débouncée TOUT DE SUITE : sans lui, chaque cas de
+   * banc de persistance paierait 800 ms d'incertitude avant de relire le
+   * disque. Passe par `flushNow`, le MÊME chemin que la bascule de document. */
+  flushEcritures: () => persist.flushNow(),
   galerieDoc: () => {
     const vivants = strokes.filter((s) => !s.deleted)
     vivants.sort((a, b) => a.order - b.order || a.id - b.id)

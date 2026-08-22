@@ -1,5 +1,6 @@
 import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
+import { ndValide } from './etage'
 
 /**
  * Persistance locale SIMPLE (IndexedDB), entièrement hors du chemin chaud :
@@ -149,6 +150,46 @@ export interface SavedCamera {
 export interface SavedBackground {
   color: string
   visible: boolean
+}
+
+/**
+ * L'UNION par id de la table des nœuds EN BASE et de celle EN MÉMOIRE (T5a,
+ * B28). Les nœuds sont IMMUABLES une fois créés : un autosave ne peut donc
+ * qu'AJOUTER des entrées — jamais en retirer ni en modifier. Le `put` direct
+ * d'avant était le mécanisme de la perte : une table mémoire plus PAUVRE que
+ * la base (onglet ouvert avant que d'autres nœuds naissent, état dégradé)
+ * écrasait les entrées que des traits DÉJÀ PERSISTÉS référencent — au
+ * rechargement, leur encre ne trouvait plus son étage. Ici, la base ne recule
+ * jamais : ses entrées passent d'abord, la mémoire n'apporte que ses ids
+ * NOUVEAUX. En cas de conflit d'id (impossible sous le verrou d'écriture
+ * mono-onglet, l'autre moitié de la garantie), la BASE gagne, pour la même
+ * raison. Trié par id : `charger` lit les parents avant les enfants.
+ */
+const cleId = (e: unknown): number => {
+  const id = (e as { id?: unknown } | null)?.id
+  return typeof id === 'number' && Number.isFinite(id) ? id : Number.MAX_SAFE_INTEGER
+}
+function fusionnerNoeuds(enBase: unknown, enMemoire: unknown): unknown {
+  if (!Array.isArray(enBase) || enBase.length === 0) return enMemoire
+  const mem = Array.isArray(enMemoire) ? enMemoire : []
+  const ids = new Set<unknown>()
+  const out: unknown[] = []
+  for (const e of enBase) {
+    const id = (e as { id?: unknown } | null)?.id
+    if (id !== undefined) {
+      if (ids.has(id)) continue
+      ids.add(id)
+    }
+    out.push(e)
+  }
+  for (const e of mem) {
+    const id = (e as { id?: unknown } | null)?.id
+    if (id === undefined || ids.has(id)) continue
+    ids.add(id)
+    out.push(e)
+  }
+  out.sort((a, b) => cleId(a) - cleId(b))
+  return out
 }
 
 function openDb(name: string): Promise<IDBDatabase> {
@@ -406,6 +447,10 @@ export class Persistence {
     this.groupsDirty = null
     this.backgroundDirty = null
     this.bookmarksDirty = null
+    // La table des nœuds AUSSI (garde, correctif N2 — même classe que B28) :
+    // elle manquait seule à ce bloc. Un lot armé pendant l'`await` de bascule
+    // aurait fusionné la table de l'ANCIEN document dans le NOUVEAU.
+    this.noeudsDirty = null
     this.guidesDirty = null
     this.guidesSale = false
     this.texteDirty = null
@@ -422,8 +467,15 @@ export class Persistence {
         const cur = (ev.target as IDBRequest<IDBCursorWithValue>).result
         if (cur) {
           const rec = cur.value as SavedStroke
-          if (rec.deleted) purge.push(rec.id)
-          else out.push(rec)
+          // T5a (B28) : on ne purge que ce qu'on sait INTERPRÉTER. Un effacé
+          // qui désigne un ÉTAGE (nd > 0) reste sur le disque : si sa table
+          // est perdue, le purger détruirait un enregistrement qu'on ne sait
+          // plus lire ; s'il est légitime, `compact` ou une écriture de
+          // session recouvrira sa clef de toute façon (les effacés ne
+          // survivent jamais longtemps, ils ne font que mourir moins tôt).
+          if (rec.deleted) {
+            if (ndValide(rec.nd) === 0) purge.push(rec.id)
+          } else out.push(rec)
           cur.continue()
         }
       }
@@ -438,7 +490,9 @@ export class Persistence {
       const ndReq = tx.objectStore('meta').get('noeuds')
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
-        if (purge.length > 0) {
+        // `enabled` la garde (T5a) : en lecture seule (?ro=1, verrou perdu),
+        // OUVRIR un document ne doit rien écrire — la purge est une écriture.
+        if (this.enabled && purge.length > 0) {
           const tx2 = db.transaction('strokes', 'readwrite')
           for (const id of purge) tx2.objectStore('strokes').delete(id)
         }
@@ -497,6 +551,9 @@ export class Persistence {
    */
   noeudsDirty: unknown = null
   markNoeuds(entrees: unknown): void {
+    // `enabled` comme les onze autres files (T5a) : la garde manquait, et en
+    // lecture seule c'était la SEULE marque qui écrivait encore.
+    if (!this.enabled) return
     this.noeudsDirty = entrees
     this.schedule()
   }
@@ -592,19 +649,34 @@ export class Persistence {
    * le prochain trait dessiné prend l'id N et son écriture ÉCRASE
    * silencieusement l'ancien enregistrement qui occupait cette clef —
    * perte de données réelle (leçon n°36). Une seule transaction : tout est
-   * réécrit sous les nouveaux ids, puis les anciennes clefs ≥ N supprimées.
+   * réécrit sous les nouveaux ids, puis TOUTE clef ≥ N supprimée.
+   *
+   * T5a — la suppression se fait PAR PLAGE et non plus en itérant les anciens
+   * ids de session : après un REMPLACEMENT de document, la base peut porter
+   * des clefs qu'aucune session n'a jamais eues en mémoire (traits préservés
+   * d'un état dégradé, effacés d'étage laissés par la purge restreinte). La
+   * règle de la n°36 est « les clefs de la base ÉGALENT les ids de session » ;
+   * la plage l'applique en entier. ⚠️ Ne tourne JAMAIS tant que des traits
+   * sont préservés (l'appelant coupe `enabled` et saute l'appel) : ici, toute
+   * clef hors session est réputée remplaçable.
+   *
+   * `noeuds` — la table du document de REMPLACEMENT, écrite dans la MÊME
+   * transaction que ses traits : sans elle, un réimport laissait pendant les
+   * 800 ms du débounce une base aux traits NEUFS sous la table de l'ANCIEN
+   * document (une fermeture dans la fenêtre rangeait l'encre importée sous
+   * des nœuds étrangers). C'est un remplacement ASSUMÉ, pas une fusion :
+   * remplacer un document remplace sa table, comme la plage ses traits.
    */
-  compact(count: number, oldIds: number[]): void {
+  compact(count: number, noeuds?: unknown): void {
     if (!this.db || !this.enabled) return
-    const tx = this.db.transaction('strokes', 'readwrite')
+    const tx = this.db.transaction(noeuds === undefined ? ['strokes'] : ['strokes', 'meta'], 'readwrite')
     const store = tx.objectStore('strokes')
     for (let i = 0; i < count; i++) {
       const snap = this.snapshot(i)
       if (snap) store.put(snap)
     }
-    for (const id of oldIds) {
-      if (id >= count) store.delete(id)
-    }
+    store.delete(IDBKeyRange.lowerBound(count))
+    if (noeuds !== undefined) tx.objectStore('meta').put(noeuds, 'noeuds')
   }
 
   private schedule(): void {
@@ -747,9 +819,20 @@ export class Persistence {
     // traits. C'est cette SECONDE moitié qui fait la garantie : sans elle, les
     // traits repartaient au flush suivant et la table jamais, ce qui ramenait
     // l'encre à la racine sans un mot au rechargement.
+    //
+    // FUSION, JAMAIS REMPLACEMENT (T5a, B28) : la table en base est relue DANS
+    // cette même transaction (l'atomicité tient — les requêtes enchaînées dans
+    // un `onsuccess` restent dans la transaction), et c'est l'UNION qui part.
+    // Un `put` direct de la mémoire pouvait faire RECULER la base — cf.
+    // `fusionnerNoeuds`, qui porte la règle et sa raison.
     if (this.noeudsDirty) {
-      tx.objectStore('meta').put(this.noeudsDirty, 'noeuds')
+      const memoire = this.noeudsDirty
       this.noeudsDirty = null
+      const meta = tx.objectStore('meta')
+      const lu = meta.get('noeuds')
+      lu.onsuccess = () => {
+        meta.put(fusionnerNoeuds(lu.result, memoire), 'noeuds')
+      }
     }
     if (this.layersDirty) {
       tx.objectStore('meta').put(this.layersDirty, 'layers')
@@ -787,4 +870,59 @@ export class Persistence {
     }
     return tx
   }
+}
+
+/* ═══════════ LE VERROU D'ÉCRITURE MONO-ONGLET (T5a, B28) ═══════════ */
+
+let relacherVerrou: (() => void) | null = null
+
+/**
+ * UN SEUL ONGLET ÉCRIT UNE BASE À LA FOIS. Le mécanisme du B28 était deux
+ * autosaves entrelacés : la table de nœuds d'un onglet périmé écrite
+ * par-dessus celle qui portait les nœuds des traits de l'autre. La fusion
+ * (`fusionnerNoeuds`) empêche le recul de la table ; le verrou empêche la
+ * FOURCHE elle-même — deux mémoires divergentes qui se prennent chacune pour
+ * le document.
+ *
+ * Web Locks, et pour deux propriétés qu'aucun drapeau maison n'offre : le
+ * verrou MEURT avec l'onglet (crash compris — aucun nettoyage à garantir), et
+ * `ifAvailable` répond tout de suite (jamais d'attente au boot). Il est tenu
+ * tant que la promesse rendue au callback ne résout pas : à vie de l'onglet,
+ * ou jusqu'au prochain appel (bascule de document — le verrou suit la base).
+ *
+ * Sans Web Locks (navigateur ancien) ou sur un refus de l'API : on rend
+ * `true`, c'est-à-dire exactement le monde d'avant la tranche — un repli
+ * PERMISSIF documenté, pas une garantie. La donnée reste alors protégée par
+ * la fusion seule.
+ */
+export function prendreVerrouEcriture(base: string): Promise<boolean> {
+  if (relacherVerrou !== null) {
+    relacherVerrou()
+    relacherVerrou = null
+  }
+  if (typeof navigator === 'undefined' || !('locks' in navigator)) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    navigator.locks
+      .request(`encre-ecrivain:${base}`, { ifAvailable: true }, (verrou) => {
+        if (verrou === null) {
+          resolve(false)
+          return
+        }
+        resolve(true)
+        return new Promise<void>((rendu) => {
+          relacherVerrou = rendu
+        })
+      })
+      // Un échec de l'API ne doit pas empêcher un document de s'ouvrir : repli
+      // permissif (le `resolve` d'en haut, s'il est déjà passé, gagne).
+      .catch(() => resolve(true))
+  })
+}
+
+/** L'onglet DÉTIENT-il un verrou d'écriture ? Une LECTURE pour la sonde de
+ * banc (`__encre.ecriture()`) — c'est elle qui rend N1 falsifiable (« un
+ * lecteur ne doit jamais être détenteur »). Repli sans Web Locks : `false`,
+ * fidèle (rien n'est tenu). */
+export function detientVerrouEcriture(): boolean {
+  return relacherVerrou !== null
 }

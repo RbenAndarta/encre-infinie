@@ -178,7 +178,10 @@ export const RACINE = -1
  * fait que porter le drapeau ; c'est T2/T3 qui l'exploiteront.
  */
 export class TableNoeuds {
-  private readonly noeuds: Noeud[] = [{ id: 0, parent: RACINE, ox: 0, oy: 0 }]
+  /** Rangés À LEUR ID — des TROUS sont possibles depuis T5a (`charger` accepte
+   * une table lacunaire, cf. son contrat) : tout parcours du tableau doit
+   * tolérer `undefined`. `get` le rend déjà tel quel. */
+  private readonly noeuds: (Noeud | undefined)[] = [{ id: 0, parent: RACINE, ox: 0, oy: 0 }]
   /** Les nœuds encore PROVISOIRES (aucun trait n'y est né). */
   private readonly provisoires = new Set<number>()
 
@@ -188,6 +191,9 @@ export class TableNoeuds {
     return this.noeuds[id]
   }
 
+  /** ⚠️ Une BORNE (plus grand id + 1), pas un compte : une table lacunaire
+   * (T5a) a des trous que `length` inclut. Les sondes la publient telle
+   * quelle ; un compte exact serait `entrees().length + 1`. */
   get taille(): number {
     return this.noeuds.length
   }
@@ -197,6 +203,7 @@ export class TableNoeuds {
    * fabriquer un nœud à chaque passage. */
   adopter(parent: number, ox: number, oy: number): Noeud {
     for (const n of this.noeuds) {
+      if (n === undefined) continue // trou d'une table lacunaire (T5a)
       if (n.parent === parent && n.ox === ox && n.oy === oy) return n
     }
     const n: Noeud = { id: this.noeuds.length, parent, ox, oy }
@@ -205,9 +212,21 @@ export class TableNoeuds {
     return n
   }
 
-  /** Un trait est né dans ce nœud : il cesse d'être provisoire. */
+  /**
+   * Un trait est né dans ce nœud : il cesse d'être provisoire — ET SA CHAÎNE
+   * D'ANCÊTRES AVEC LUI (T5a, B28). `entrees()` n'écrit pas les provisoires,
+   * et `charger` refuse toute entrée dont le parent manque : un nœud écrit
+   * sans ses ancêtres serait REFUSÉ au rechargement, et ses traits perdraient
+   * leur étage. Un ancêtre d'un nœud habité est structurellement nécessaire
+   * au fichier : il y entre avec lui. O(profondeur) au lâcher du trait, sans
+   * allocation — `parent < id` par construction, la remontée termine.
+   */
   materialiser(id: number): void {
-    this.provisoires.delete(id)
+    let cur = this.get(id)
+    while (cur !== undefined && cur.parent !== RACINE) {
+      this.provisoires.delete(cur.id)
+      cur = this.get(cur.parent)
+    }
   }
 
   estProvisoire(id: number): boolean {
@@ -234,20 +253,28 @@ export class TableNoeuds {
    * zoom.
    */
   entrees(): Noeud[] {
-    return this.noeuds.filter((n) => n.parent !== RACINE && !this.provisoires.has(n.id))
+    return this.noeuds.filter(
+      (n): n is Noeud => n !== undefined && n.parent !== RACINE && !this.provisoires.has(n.id),
+    )
   }
 
   /**
    * RESTAURATION — DÉFENSIVE, entrée par entrée (leçon n°80).
    *
-   * Une entrée illisible (champ manquant, non fini, parent inconnu, id qui ne
-   * suit pas) est IGNORÉE et comptée, jamais fatale : le reste du document se
+   * Une entrée illisible (champ manquant, non fini, parent inconnu, id déjà
+   * occupé) est IGNORÉE et comptée, jamais fatale : le reste du document se
    * charge. Rend le nombre d'entrées refusées, pour que l'appelant puisse le
    * DIRE — un refus silencieux ferait disparaître de l'encre sans un mot.
    *
-   * ⚠️ Les ids doivent rester DENSES et croissants (`noeuds[i].id === i`) :
-   * `get` indexe le tableau. Une entrée dont l'id ne suit pas est donc refusée
-   * plutôt que rangée à côté de sa place.
+   * ⚠️ Chaque entrée est rangée À SON ID (`noeuds[id]`), et les TROUS sont
+   * TOLÉRÉS (T5a, B28) : une table dont un id manque (un provisoire jamais
+   * habité, intercalé entre deux nœuds écrits) reste interprétable pour tout
+   * ce qu'elle PORTE — l'ancien refus « l'id ne suit pas » jetait des entrées
+   * complètes, et leurs traits avec. Ce qui reste exigé, parce que c'est
+   * structurel : le parent doit être DÉJÀ connu (le tableau s'écrit parents
+   * avant enfants, `parent < id` par construction), et un id occupé ne se
+   * réécrit JAMAIS (les nœuds sont immuables — une entrée qui prétend
+   * remplacer un nœud existant est refusée, pas fusionnée).
    */
   charger(entrees: readonly unknown[]): number {
     let refuses = 0
@@ -272,13 +299,14 @@ export class TableNoeuds {
         typeof n.oy !== 'number' ||
         !Number.isFinite(n.ox) ||
         !Number.isFinite(n.oy) ||
-        n.id !== this.noeuds.length ||
+        n.id < 1 || // 0 est la racine (occupée), un id négatif n'adresse rien
+        this.noeuds[n.id] !== undefined || // immuable : jamais réécrit
         this.get(n.parent) === undefined
       ) {
         refuses++
         continue
       }
-      this.noeuds.push({ id: n.id, parent: n.parent, ox: n.ox, oy: n.oy })
+      this.noeuds[n.id] = { id: n.id, parent: n.parent, ox: n.ox, oy: n.oy }
     }
     return refuses
   }
@@ -958,14 +986,18 @@ export function noeudsSelfTest(): { refuses: number; taille: number; erreur: str
       { id: 1, parent: 0, ox: 'x', oy: 0 },
       { id: 1, parent: 0, ox: NaN, oy: 0 },
       { id: 1, parent: 0, ox: Infinity, oy: 0 },
-      { id: 7, parent: 0, ox: 0.5, oy: 0.5 }, // id qui ne suit pas → refusé
+      { id: 7, parent: 0, ox: 0.5, oy: 0.5 }, // ✓ TROU TOLÉRÉ (T5a) : rangé à SA place
       { id: 1, parent: 99, ox: 0.5, oy: 0.5 }, // parent inconnu → refusé
       { id: '1', parent: 0, ox: 0.5, oy: 0.5 }, // id CHAÎNE → refusé (la clef d'objet coercerait)
       { id: 1.5, parent: 0, ox: 0.5, oy: 0.5 }, // id NON ENTIER → refusé
-      { id: 1, parent: 0, ox: 0.5, oy: 0.25 }, // ✓ la SEULE bonne
+      { id: 0, parent: 0, ox: 0, oy: 0 }, // la RACINE : occupée → refusé
+      { id: 1, parent: 0, ox: 0.5, oy: 0.25 }, // ✓ bonne
       { id: 2, parent: 1, ox: 0.125, oy: 0 }, // ✓ enfant de la précédente
+      { id: 2, parent: 0, ox: 9, oy: 9 }, // id DÉJÀ OCCUPÉ : immuable → refusé
+      { id: 8, parent: 7, ox: 0.25, oy: 0 }, // ✓ enfant PAR-DELÀ le trou
     ])
-    // 12 refus attendus, 2 acceptées → taille 3 (racine + 2).
+    // 13 refus attendus, 4 acceptées (ids 1, 2, 7, 8) → taille 9 (une BORNE :
+    // racine + trous 3..6 + id 8, cf. le doc de `taille`).
     return { refuses, taille: t.taille, erreur: null }
   } catch (e) {
     // Une exception ICI est le pire cas : elle voudrait dire qu'un fichier
