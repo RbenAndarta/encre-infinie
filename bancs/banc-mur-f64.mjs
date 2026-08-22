@@ -75,6 +75,27 @@ const MESURE = async (page, id) => {
   })
   const sonde = await page.evaluate(() => {
     const r = window.__encre.reancrage()
+    /**
+     * ⚠️ **CETTE CLEF S'APPELLE `loupes` ET NE COMPTE PAS QUE DES LOUPES** — le
+     * nom est CONSERVÉ délibérément, la réserve est ici (T-B27b).
+     *
+     * `reancrage().actifs` vaut `ancresLoupe.size`, qui compte les loupes ET
+     * les arêtes exactes. Aux deux paliers de ce banc (zoomₐ 4,8e16 et 5e18,
+     * soit 171× et 17 764× au-dessus du seuil d'arête), le trait est ancré
+     * **EN ARÊTE** : la ligne de mesure annonce donc « 1 loupe(s) » pour ZÉRO
+     * loupe. C'est le défaut d'homogénéité que T-B27b a corrigé au HUD (n°50
+     * sur un NOM), présent ici aussi.
+     *
+     * POURQUOI NE PAS LE RENOMMER : ce banc est le **rouge de référence
+     * PERMANENT** du mur f64, et son sha de sortie (`8524e5d4`) sert de témoin
+     * de non-régression bit-identique à toutes les tranches du chantier.
+     * Renommer déplacerait cette référence pour une raison d'étiquette, et
+     * obligerait chaque comparaison future avec les archives à porter
+     * l'exception. Un commentaire, lui, ne change pas la sortie : le prochain
+     * lecteur n'est pas trompé et l'archive reste comparable.
+     * ⚠️ Ne PAS lire ce champ comme un compte de loupes. Depuis T-B27b, le
+     * partage se lit sur `reancrage().aretes`, ou sur les deux ratios du HUD.
+     */
     return { erreurPx: r.precision.erreurPx, loupes: r.actifs, vus: r.precision.vus }
   })
   return { geo, px, sonde }

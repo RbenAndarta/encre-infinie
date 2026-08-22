@@ -41,7 +41,7 @@ function formatGesture(mask: number, porteur: number, refus: number): string {
  * exponentielle sous le millième : « 0,000 px » ne dit pas si l'on est à 10⁻⁴
  * ou à 10⁻¹⁵, alors que c'est exactement l'écart que la phase 1 achète.
  */
-function formatLoupe(n: number, plafond: number, erreurPx: number, source: number, vus: number): string {
+function formatLoupe(n: number, plafond: number, aretes: number, aretePlafond: number, erreurPx: number, source: number, vus: number): string {
   // « — » et NON « 0 px » quand la dernière requête n'a vu aucun trait : zéro
   // voudrait dire « rien n'est mal placé », alors que la vérité est « rien n'a
   // été regardé ». C'est la même honnêteté que les lignes d'inclinaison et de
@@ -50,7 +50,16 @@ function formatLoupe(n: number, plafond: number, erreurPx: number, source: numbe
   const err = vus === 0 ? '—' : erreurPx === 0 ? '0' : erreurPx < 1e-3 ? erreurPx.toExponential(1) : erreurPx.toFixed(3)
   // DÉSARMÉE : on dit que le mécanisme est éteint, ET on continue d'afficher la
   // précision — c'est justement là qu'elle est intéressante (elle montre le mur).
-  const etat = n < 0 ? 'DÉSARMÉE (?reancrage=0)' : `${n}/${plafond} active${n > 1 ? 's' : ''}`
+  // ⚠️ DEUX RATIOS COURTS, ET PAS UN COMPOSITE (T-B27b) : les loupes et les
+  // arêtes ont depuis cette tranche des budgets SÉPARÉS, dimensionnés sur deux
+  // coûts différents. Un seul ratio mêlant les deux populations affichait
+  // « 28/24 » sur l'arbre de cette tranche et « 24/24 » sur celui d'avant (où
+  // le plafond unique bride le total) — deux chiffres MESURÉS, là où rien ne
+  // saturait, et c'est l'œil qui plonge, au moment où il cherche pourquoi son
+  // trait bave, qui les aurait lus comme un débordement.
+  const etat = n < 0
+    ? 'DÉSARMÉE (?reancrage=0)'
+    : `${n}/${plafond} loupe${n > 1 ? 's' : ''} · ${aretes}/${aretePlafond} arête${aretes > 1 ? 's' : ''}`
   // Limite connue : `pireSource` n'est promu « loupe » que sous `aRen > pireA` —
   // quand une loupe est active et que `pireA` reste exactement 0 (caméra posée
   // sur son point de grille), la ligne dit « champ » alors qu'une loupe rend.
@@ -164,6 +173,12 @@ export interface DebugFrameInfo {
   /** Plafond de loupes simultanées — affiché AVEC le compte, sans quoi « 24 »
    * ne se lit pas comme « saturé ». */
   loupePlafond: number
+  /** ARÊTES EXACTES actives et leur budget — SÉPARÉS des loupes depuis T-B27b :
+   * les deux populations ne bornent pas la même chose (tessellation contre
+   * meshes individuels), et les afficher dans un ratio commun faisait lire un
+   * débordement là où rien ne saturait. */
+  aretesActives: number
+  aretePlafondMax: number
   /** PRÉCISION D'ÉCRAN de la pose : de combien de px l'encre la plus mal placée
    * peut être déplacée par la quantification f32 (`pireA × 2⁻²⁴`). En px ÉCRAN
    * — l'unité s'écrit à l'affichage, faute de quoi elle se relira un jour en px
@@ -265,7 +280,7 @@ export class DebugOverlay {
       // elle vient. « désarmée » quand le mécanisme est éteint : un état éteint
       // qui s'afficherait « 0 loupe · 0,000 px » se lirait comme un état sain
       // (leçon n°43, l'indicateur qui affirme ce qu'il ne sait pas).
-      `loupe      ${formatLoupe(info.loupes, info.loupePlafond, info.loupeErreurPx, info.loupeSource, info.loupeVus)}\n` +
+      `loupe      ${formatLoupe(info.loupes, info.loupePlafond, info.aretesActives, info.aretePlafondMax, info.loupeErreurPx, info.loupeSource, info.loupeVus)}\n` +
       `traits     ${info.visibleStrokes}/${info.strokes} visibles`
   }
 }

@@ -2041,16 +2041,99 @@ let areteNx = 0
 let areteNy = 0
 /**
  * PLAFOND DUR du nombre de loupes simultanées (§2.3, même idiome que
- * `pendingSplits`). Au-delà, on n'en ré-ancre AUCUNE de plus : l'ancien rendu
+ * `pendingSplits`). Au-delà, aucune loupe de plus n'est POSÉE : l'ancien rendu
  * reste, dégradé mais présent — jamais d'écran vide. Le dépassement se DIT
  * (`__encre.reancrage().plafondAtteint`), il ne se subit pas en silence.
+ *
+ * ⚠️ **CE PLAFOND GARDE LA POSE, PAS LA BASCULE — et la phrase d'au-dessus a
+ * longtemps promis les deux.** Une entrée qui CHANGE de population
+ * (`recalesLoupe` → `recalerLoupe(…, arete = false)`, et symétriquement
+ * `recalesArete` contre `ARETE_MAX`) traverse sans aucun test : une vague de
+ * bascules peut donc faire dépasser l'un des deux budgets sans que rien ne le
+ * refuse ni ne le dise. Ce n'est pas corrigé ici — un test de plafond à la
+ * bascule change un COMPORTEMENT et demande sa propre mesure, ce serait le
+ * « tant qu'on y est » que le protocole §1 interdit. **Dette B49**, qui porte
+ * le scénario complet et la mesure qui trancherait.
  *
  * 24 : à ratio ≥ 10^5 la fenêtre couvre moins de 10⁻² px de dessin, et les
  * traits qui la recouvrent physiquement se comptent sur une main (mesuré au
  * dossier : 30 traits dans la vue à 10^0 sur `?seed=8000`, 0 dès 10^1 hors zone
  * d'encre). Le plafond n'est donc pas un budget, c'est un garde-fou.
+ *
+ * ⚠️ **IL NE COMPTE PLUS QUE LES LOUPES (T-B27b), et c'est ce raisonnement-ci
+ * qui l'impose** : chacune de ses deux justifications parle d'une FENÊTRE de
+ * clip — « la fenêtre couvre moins de 10⁻² px », « les traits qui la recouvrent
+ * physiquement ». Une arête exacte n'a ni fenêtre, ni re-tessellation, ni
+ * détail : le chiffre 24 n'a jamais été dimensionné pour elle. Les arêtes
+ * étaient tombées sous ce plafond par HÉRITAGE DE PLOMBERIE — la tranche qui
+ * les a créées les a rangées dans `ancresLoupe` —, pas par une décision, et le
+ * prix en a été mesuré : 24 arêtes SAINES gelaient le garde-fou d'un mécanisme
+ * qui n'est pas le leur, et le trait sous le curseur restait sans loupe.
+ * L'hypothèse « peu de traits recouvrent la fenêtre » est d'ailleurs violée par
+ * construction dans le geste de Reda : dessiner à toutes les profondeurs le
+ * long d'un même axe visuel empile exactement ces traits-là.
  */
 const LOUPE_MAX = 24
+/**
+ * PLAFOND DUR DES ARÊTES EXACTES SIMULTANÉES (T-B27b) — le pendant du
+ * précédent, et **séparé de lui parce qu'il ne borne pas la même chose** :
+ * l'un protège d'un coût de TESSELLATION (fenêtre, clip, LOD), l'autre d'un
+ * coût de MESHES INDIVIDUELS (draw calls, mémoire). Une arête ne se re-tessèle
+ * jamais et tient en quelques sommets — quatre dans le cas COURANT, mais
+ * `geoArete` émet `(n − 2)` triangles pour le polygone de `n` sommets que rend
+ * `evaluerArete`, ce qui explique le « 55 arêtes = 120 triangles » mesuré là où
+ * le minimum théorique serait 110.
+ *
+ * ⚠️ **CE CHIFFRE EST MESURÉ, PAS RECOPIÉ DE `LOUPE_MAX`** (n°107 : un seuil
+ * s'encadre par l'A/B qu'il gouverne, jamais par une valeur importée d'ailleurs)
+ * — **ET LA MESURE A DIT AUTRE CHOSE QUE CE QU'ON LUI DEMANDAIT.** Trois
+ * montages, budget desserré à 96 pour ne pas mesurer sa propre bride :
+ *   30 paliers ×10^2 (le montage-saturation de la campagne) → **25 arêtes**
+ *   60 paliers, le même poussé au double                   → **55 arêtes**
+ *   `?seed=8000` DENSE au fond du zoom                     → **25 arêtes**
+ * La crête suit donc le NOMBRE DE TRAITS POSÉS EN PROFONDEUR, linéairement, et
+ * **pas le nombre d'étages navigables** : doubler les paliers double la crête.
+ * Il n'existe pas de crête naturelle à border, parce que le zoom n'a plus de
+ * plafond — un document peut porter autant de traits profonds qu'on en pose.
+ *
+ * Ce plafond n'est donc PAS « la crête plus une marge » : c'est **une borne de
+ * COÛT**, et elle se dimensionne sur ce qu'une arête coûte vraiment — 4
+ * sommets, 2 triangles, un mesh individuel (mesuré : 55 arêtes = 120
+ * triangles). 256 est choisi ainsi : ×4,6 la plus haute crête mesurée, et un
+ * facteur **13,7** sous `MAX_MOUNTED` (3 500), qui reste le garde-fou dur des
+ * meshes et n'a pas bougé — un peu plus d'UN ordre de grandeur, et non deux
+ * comme cette phrase l'a d'abord écrit (n°118 : le chiffre faux était dans le
+ * paragraphe même qui invoque la n°107).
+ *
+ * LE COÛT DU REGRET, et c'est lui qui a tranché (n°125) : trop BAS, ce plafond
+ * rend au champ des traits qui exigent l'exact — c'est-à-dire qu'il RECRÉE les
+ * parasites f32 que ce chantier répare, pour les documents profonds denses ;
+ * trop HAUT, il coûte des draw calls déjà bornés par `MAX_MOUNTED`. Les deux
+ * regrets ne pèsent pas le même poids, et le chiffre penche du côté du rendu.
+ * ⚠️ Le coût GPU RÉEL n'est pas mesuré, et ne peut pas l'être ici : un GPU
+ * headless ne dit rien de celui de Reda (n°23). Ce qui est mesuré est un COMPTE
+ * de géométrie — la seule grandeur qu'un banc sans écran rende honnêtement,
+ * comme le dit déjà le doc de `reancrage()`.
+ * LA MESURE QUI ROUVRIRAIT LA QUESTION : un document où `aretePlafond` se lève
+ * (plus de 256 traits profonds simultanément visibles), ou un relevé de frame
+ * sur la machine de Reda montrant que 256 meshes de 4 sommets pèsent. Le
+ * dépassement se DIT (`reancrage().aretePlafondAtteint`) et ne se subit pas en
+ * silence.
+ * ⚠️ **MAIS CE QU'UNE SATURATION COÛTE ICI N'EST PAS CE QU'ELLE COÛTE AUX
+ * LOUPES, et la formule de leur garde-fou ne se recopie pas.** Une loupe
+ * refusée laisse son trait au CHAMP, où il reste correct à son `zoomₐ` modéré
+ * — d'où « l'ancien rendu reste, jamais d'écran vide ». Une ARÊTE refusée, au
+ * contraire, renvoie son trait dans le régime exact que `exigeExact` existe
+ * pour lui faire QUITTER : la chaîne loupe y quantifie ses sommets sur l'ulp et
+ * finit par les écraser à zéro (B23/B24 — l'encre remplacée par le fond). C'est
+ * la même chose que dit le paragraphe du regret ci-dessus (« trop BAS, ce
+ * plafond RECRÉE les parasites f32 ») : les deux phrases ne pouvaient pas être
+ * vraies ensemble, et c'est celle-ci qui l'est.
+ * ⚠️ Pas d'ÉVICTION d'arêtes : elles ne se disputent plus rien avec les loupes,
+ * et rien ne la calibrerait aujourd'hui. Si ce plafond se met à parler, c'est
+ * la mesure ci-dessus qu'il faut refaire, pas une politique qu'il faut inventer.
+ */
+const ARETE_MAX = 256
 /** Compteurs de la sonde `__encre.reancrage()` — un livelock est MASQUÉ par le
  * budget de temps (leçon n°33) : seul un compteur le dénonce. */
 let loupeRetess = 0
@@ -2118,6 +2201,12 @@ let loupeRetessFenetre = 0
  */
 let loupeVides = 0
 let loupePlafond = false
+/** LE PENDANT de `loupePlafond` pour le budget des ARÊTES (T-B27b) : deux
+ * budgets, deux drapeaux — un signal unique dirait « ça sature » sans dire
+ * LEQUEL, et l'un des deux se règle par une mesure que l'autre ne partage pas
+ * (n°105). Sa valeur attendue est FAUX : la crête mesurée est très en dessous
+ * du plafond, et ce drapeau est ce qui le dira si elle bouge. */
+let aretePlafond = false
 /**
  * LE PIRE `A` DU RENDU COURANT, en px écran, et D'OÙ IL VIENT (T4) — la matière
  * de `precisionEcran()` et de la ligne de HUD.
@@ -2166,6 +2255,50 @@ let loupePireEtendue = 0
  * la même façon qu'une pose parfaite).
  */
 let loupeVus = 0
+/**
+ * ═══ LE PARTAGE DES DEUX POPULATIONS, PUBLIÉ POUR LE HUD (T-B27b) ═══
+ *
+ * ⚠️ **IL EXISTE PARCE QUE LE HUD ALLAIT MENTIR À REDA.** L'overlay affichait
+ * `ancresLoupe.size` en face de `LOUPE_MAX` : depuis que les arêtes ont leur
+ * propre budget, ces deux nombres ne portent plus sur la même population
+ * (n°50 appliquée à un INDICATEUR). Mesuré : 25 à 55 arêtes simultanées au
+ * montage de la campagne — Reda aurait plongé, appuyé sur `d`, et lu
+ * « **28/24 actives** » (MESURÉ sur cet arbre : 28 ancres pour 5-6 loupes
+ * seulement ; sur l'arbre d'AVANT la tranche, où le plafond unique bride le
+ * total, la même ligne dit « 24/24 » — saturation permanente affichée), c'est-
+ * à-dire « le garde-fou est débordé », alors que ni
+ * `loupePlafond` ni `aretePlafond` n'est levé et que rien ne sature. Un
+ * instrument qui rend des ACCUSATIONS (n°126), au gate qui vient.
+ *
+ * ⚠️ **PUBLIÉS, PAS RECOMPTÉS** : `debug.frame(…)` est appelé à CHAQUE frame,
+ * et un parcours de `ancresLoupe` (borné par `LOUPE_MAX + ARETE_MAX` = 280) y
+ * serait un coût neuf dans le ticker. Ces deux nombres sont donc écrits par la
+ * passe qui les calcule déjà, exactement comme `loupeVus`/`loupePireA` juste
+ * au-dessus.
+ *
+ * ⚠️ **LA CONTREPARTIE, ÉCRITE ICI PARCE QU'ELLE SE LIT À L'ÉCRAN : ILS
+ * VIEILLISSENT À CAMÉRA IMMOBILE.** `refreshVisible` ne tourne que sous
+ * `camera.dirty` — un chiffre figé après un ⌘Z, un changement d'outil ou une
+ * pose longue est donc le CONTRAT de cette famille de sondes, pas un bug, et
+ * c'est ce qu'il faut savoir avant d'ouvrir une enquête sur un HUD qui « ne
+ * bouge plus ». Deux garde-fous existent : la prochaine passe caméra-sale les
+ * rafraîchit, et `retirerLoupes()` les remet à ZÉRO avec les deux drapeaux —
+ * sans quoi la sonde annoncerait « 22 arêtes » sur une Map vidée, c'est-à-dire
+ * exactement l'accusation que ce bloc existe pour empêcher.
+ *
+ * ⚠️ **ET LE VIEILLISSEMENT N'EST PAS QUE TEMPOREL : il y a un BIAIS
+ * SYSTÉMATIQUE D'UNE FRAME, dans le sens qui GONFLE** (dette **B50**). La
+ * publication a lieu AVANT la purge de `mounted`, qui retire des entrées des
+ * deux populations : les deux comptes affichés sont donc, à chaque passe, ceux
+ * d'avant la purge — jamais sous-estimés, parfois surestimés d'un cran. Second
+ * angle mort de la même dette : le court-circuit
+ * `if (ancresLoupe.size === 0) return` de `retirerLoupes()` saute la remise à
+ * zéro PRÉCISÉMENT quand la Map est déjà vide, c'est-à-dire quand les compteurs
+ * sont le plus périmés. Aucun des deux n'est corrigé ici : ce sont des
+ * changements de comportement, avec leur propre mesure à faire.
+ */
+let loupeNbLoupes = 0
+let loupeNbAretes = 0
 /**
  * PRISES ET RENDUS CUMULÉS (T4) — **et ils ne font pas double emploi avec
  * `loupeRetess`** : celui-ci ne compte que les RÉ-ANCRAGES d'une loupe déjà
@@ -3153,11 +3286,13 @@ function ancreGrilleNoeud(): { x: number; y: number } {
  * évitent en plus l'allocation en réutilisant `pGrille`), et dans les DEUX
  * autres porteurs de `poserVue` que la tranche ajoute, `optionsEcran` et la
  * branche nœud de `fenetreCouvre`.
- * BORNE : le plafond de loupes (`LOUPE_MAX`, 24) × 3 appels ajoutés, chacun au
- * pire un `table.chaine()` sur une chaîne courte (`SEUIL_EXACT` borne la
- * profondeur relative) — **compté, PAS chronométré** : le temps de `poserVue`
- * est précisément ce que C1 porte comme dette de mesure, et cette tranche ne le
- * mesure pas davantage.
+ * BORNE, ET SA CONDITION : `LOUPE_MAX` (24) × 3 appels ajoutés **en régime
+ * nominal** ; jusqu'à `(LOUPE_MAX + ARETE_MAX) × 3` si une vague de bascules
+ * de régime fait franchir un plafond, celui-ci ne gardant que la POSE (dette
+ * **B49**). Chaque appel est au pire un `table.chaine()` sur une chaîne courte
+ * (`SEUIL_EXACT` borne la profondeur relative) — **compté, PAS chronométré** :
+ * le temps de `poserVue` est précisément ce que C1 porte comme dette de mesure,
+ * et cette tranche ne le mesure pas davantage.
  */
 function ancreGrilleTrait(s: StrokeRec): { x: number; y: number } {
   const nd = s.nd ?? 0
@@ -3262,7 +3397,15 @@ function retirerLoupe(s: StrokeRec, remonter: boolean): void {
 function retirerLoupes(): void {
   if (ancresLoupe.size === 0) return // court-circuit : le cas de tous les jours
   for (const s of [...ancresLoupe.keys()]) retirerLoupe(s, false)
+  // ⚠️ LES DEUX DRAPEAUX ET LES DEUX COMPTES, sur CE chemin de sortie aussi
+  // (n°49 : « qui les remet à faux sur CHAQUE sortie ? »). `aretePlafond` était
+  // oublié ici : après un ⌘Z, un changement de calque ou une bascule Galerie,
+  // il serait resté levé jusqu'à la prochaine passe caméra-sale — donc, caméra
+  // immobile, la sonde aurait publié « ça sature » avec ZÉRO arête, sans fin.
   loupePlafond = false
+  aretePlafond = false
+  loupeNbLoupes = 0
+  loupeNbAretes = 0
 }
 
 /**
@@ -4060,15 +4203,37 @@ function refreshVisible(): void {
   // sa place sous le plafond, et ce serait dommage qu'un candidat de loupe la
   // prenne à la même frame.
   for (const s of recalesArete) recalerLoupe(s, pNoeud.x, pNoeud.y, false, true)
+  /**
+   * ═══ T-B27b — DEUX BUDGETS, COMPTÉS SÉPARÉMENT ═══
+   *
+   * Le compte se fait ICI et pas plus haut : les boucles de recalage qui
+   * précèdent peuvent faire CHANGER DE RÉGIME une entrée existante (une loupe
+   * qui bascule en arête, ou l'inverse — c'est tout le rôle de `recalerLoupe`
+   * avec son paramètre `arete`). Compter avant elles donnerait le partage de la
+   * frame PRÉCÉDENTE.
+   *
+   * ⚠️ **DEUX LOCALES, PAS DEUX CHAMPS DE MODULE**, et c'est un choix contre la
+   * classe n°49 : un compteur persistant devrait être honoré par les quatre
+   * chemins qui écrivent `arete` (`poserLoupe`, `recalerLoupe`, `retirerLoupe`,
+   * `retirerLoupes`), et le jour où l'un d'eux serait oublié le budget dériverait
+   * en silence. Un parcours par passe, lui, ne peut pas être périmé : c'est la
+   * raison qui a déjà fait écarter le cache de vues dans `poserVue`. Sa borne
+   * est `LOUPE_MAX + ARETE_MAX` = 280 entrées, et non plus « quelques
+   * dizaines » — ce diff a lui-même déplacé cette borne (n°118).
+   */
+  let nAretes = 0
+  for (const a of ancresLoupe.values()) if (a.arete) nAretes++
+  let nLoupes = ancresLoupe.size - nAretes
   for (const s of candidatsArete) {
-    if (ancresLoupe.size >= LOUPE_MAX) {
-      loupePlafond = true
+    if (nAretes >= ARETE_MAX) {
+      aretePlafond = true
       break
     }
     poserLoupe(s, pNoeud.x, pNoeud.y, true)
+    nAretes++
   }
   for (const s of candidatsLoupe) {
-    if (ancresLoupe.size >= LOUPE_MAX) {
+    if (nLoupes >= LOUPE_MAX) {
       // PLAFOND ATTEINT : on n'en ré-ancre aucune de plus. L'ancien rendu reste
       // — dégradé mais PRÉSENT, jamais un écran vide — et le dépassement se DIT
       // par la sonde au lieu de se subir en silence.
@@ -4077,8 +4242,13 @@ function refreshVisible(): void {
     }
     const pT = (s.nd ?? 0) === 0 ? pGrille : ancreGrilleTrait(s)
     poserLoupe(s, pT.x, pT.y)
+    nLoupes++
   }
-  if (ancresLoupe.size < LOUPE_MAX) loupePlafond = false
+  // Les deux drapeaux retombent sur LEUR propre compte (les locales tenues à
+  // jour par les deux boucles ci-dessus), jamais sur `ancresLoupe.size` qui
+  // mélange désormais deux populations aux budgets distincts.
+  if (nLoupes < LOUPE_MAX) loupePlafond = false
+  if (nAretes < ARETE_MAX) aretePlafond = false
 
   // Démonte ce qui est sorti du champ (ou passé sous le seuil). Un trait en
   // cours de DÉPLACEMENT est épinglé : il n'est plus dans le champ de chunks
@@ -4097,6 +4267,38 @@ function refreshVisible(): void {
     else unmountStroke(s)
   }
   mounted = still
+  /**
+   * ═══ LE PARTAGE PUBLIÉ POUR LE HUD — APRÈS LA PURGE, ET RECOMPTÉ ═══
+   *
+   * ⚠️ **IL ÉTAIT PUBLIÉ AVANT LA PURGE, ET C'ÉTAIT UN BIAIS D'UNE FRAME DANS
+   * LE SENS QUI GONFLE** (dette B50, que cette ligne ferme). La boucle
+   * ci-dessus appelle `retirerLoupe(s, false)` → `ancresLoupe.delete` : sur
+   * toute frame où elle libère une ancre, la somme publiée dépassait
+   * `ancresLoupe.size` jusqu'à la passe suivante. Deux conséquences, et la
+   * seconde est la pire : le HUD surcomptait — donc il mentait à Reda de la
+   * façon même que ce correctif vise, en plus petit —, et le cas de banc qui
+   * assère `loupes + arêtes === actifs` pouvait ROUGIR PAR INTERMITTENCE, en
+   * lisant ses deux membres à quelques millisecondes d'écart. Un rouge
+   * intermittent sur un cas dont le rouge signifie « le HUD ment » coûte plus
+   * cher que pas de cas du tout (famille B19).
+   *
+   * ⚠️ **RECOMPTÉ, PAS DÉPLACÉ** : `nLoupes`/`nAretes` sont les comptes
+   * d'AVANT la purge — les déplacer ici sans les refaire aurait publié les
+   * mêmes valeurs périmées à un autre endroit. Le second parcours coûte au
+   * pire `LOUPE_MAX + ARETE_MAX` = 280 lectures de booléen, une fois par passe
+   * caméra-sale, dans une fonction qui vient de parcourir la quadtree.
+   *
+   * ⚠️ CE QUI RESTE, ET QUI EST LE CONTRAT : ces comptes VIEILLISSENT toujours
+   * à caméra immobile (`refreshVisible` ne tourne que sous `camera.dirty`).
+   * C'est le vieillissement TEMPOREL, assumé et documenté au bloc de
+   * `loupeNbLoupes` ; ce qui disparaît ici est le biais SYSTÉMATIQUE.
+   */
+  loupeNbLoupes = 0
+  loupeNbAretes = 0
+  for (const a of ancresLoupe.values()) {
+    if (a.arete) loupeNbAretes++
+    else loupeNbLoupes++
+  }
 }
 
 /**
@@ -18349,8 +18551,21 @@ app.ticker.add(() => {
     // trait ré-ancré est identique à l'œil (c'est tout son objet). Quatre
     // NOMBRES, zéro allocation : `-1` porte « désarmée » et le formatage vit
     // dans l'overlay, qui ne s'exécute que s'il est ouvert.
-    loupes: reancrageActif ? ancresLoupe.size : -1,
+    // ⚠️ LES LOUPES SEULES, en face du plafond des LOUPES (T-B27b). `ancresLoupe
+    // .size` mêle les deux populations depuis que les arêtes ont leur budget :
+    // l'afficher ici aurait rendu « 28/24 actives » (mesuré) sans que rien ne sature
+    // (cf. `loupeNbLoupes`). Les arêtes ont leur propre paire, juste dessous.
+    loupes: reancrageActif ? loupeNbLoupes : -1,
     loupePlafond: LOUPE_MAX,
+    /**
+     * ⚠️ **HOMONYME DE SENS DIFFÉRENT** (n°66/115) : `reancrage()` publie un
+     * `aretes` RECOMPTÉ à chaque appel, qui dit « MAINTENANT » ; ce champ-ci
+     * vient du compteur publié par `refreshVisible`, donc il dit « à la
+     * DERNIÈRE PASSE caméra-sale ». Les deux peuvent diverger sous des noms
+     * voisins — un banc qui les croise doit savoir lequel il lit.
+     */
+    aretesActives: reancrageActif ? loupeNbAretes : -1,
+    aretePlafondMax: ARETE_MAX,
     loupeErreurPx: Math.max(loupePireA, loupePireEtendue) * 2 ** -24,
     // `2` = le pire vient de l'ÉTENDUE du mesh et non de son ancre : c'est le
     // cas que le HUD de Reda ne savait pas dire (constat n°23 § 5a).
@@ -21643,6 +21858,12 @@ window.addEventListener('keyup', (e) => {
       rendus: loupeRendus,
       plafond: LOUPE_MAX,
       plafondAtteint: loupePlafond,
+      /** T-B27b — LE BUDGET DES ARÊTES, publié À PART : il ne borne pas la même
+       * chose que `plafond` (tessellation contre meshes individuels), il n'a
+       * pas la même mesure, et un banc doit pouvoir dire LEQUEL des deux a
+       * parlé. */
+      aretePlafondMax: ARETE_MAX,
+      aretePlafondAtteint: aretePlafond,
       seuilHaut: LOUPE_A_HAUT,
       seuilBas: LOUPE_A_BAS,
       /** L'HYSTÉRÉSIS, publiée plutôt que déduite par l'appelant : c'est elle

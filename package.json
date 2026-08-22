@@ -48,7 +48,8 @@
     "banc:profondeur": "node bancs/banc-profondeur-sans-borne.mjs",
     "banc:mur-f64": "node bancs/banc-mur-f64.mjs",
     "banc:persistance-profonde": "node bancs/banc-persistance-profonde.mjs",
-    "banc:loupe-noeud": "node bancs/banc-loupe-noeud.mjs"
+    "banc:loupe-noeud": "node bancs/banc-loupe-noeud.mjs",
+    "banc:budget-aretes": "node bancs/banc-budget-aretes.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

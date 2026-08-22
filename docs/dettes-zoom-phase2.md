@@ -459,6 +459,19 @@
   COMPTE de sommets dégénérés (le banc lit déjà « 8 sommets » sain contre
   « 4 » cassé) — « réponse loupe non-vide avec quad dégénéré » est discret.
   Le banc `banc:mur-f64` documente le trou de l'extérieur en attendant.
+  ⚠️ **DÉFINITION CORRIGÉE DEUX FOIS — LA LEÇON EST DANS LA RÉCIDIVE : un
+  seuil qui qualifie une FORME doit NOMMER la forme qu'il qualifie.**
+  Le critère ne vaut QUE pour un **QUAD DE LOUPE** : « sommets distincts
+  ≤ 2 ». Il est FAUX pour une ARÊTE EXACTE, dont la forme SAINE est
+  précisément 4 sommets / **2 distincts** (« un demi-plan », dit le code) —
+  l'appliquer aux arêtes classerait 24 arêtes parfaitement vivantes comme
+  mortes (mesuré en T-B27b). Historique des deux erreurs, daté : (1) le
+  « ≤ ~6 » d'abord versé ici aurait évincé les loupes saines que T-B27a
+  venait de réparer (corrigé par la garde banc de T-B27a) ; (2) le « ≤ 2 »
+  qui l'a remplacé est juste pour un quad et faux pour une arête (trouvé
+  par la MESURE de T-B27b, avant tout dégât). Tout critère de
+  dégénérescence doit donc porter sa garde de forme (`!ancreArete(s)` ou
+  équivalent).
   DÉFINITION TROUVÉE (mesure B27, **CHIFFRE CORRIGÉ par la garde banc de
   T-B27a**) : **« sommets distincts ≤ 2 »**, et surtout PAS « ≤ ~6 » comme
   cette entrée l'a d'abord écrit. Les deux mesures qui tranchent, dans le
@@ -636,6 +649,114 @@
   couvrir un jour au titre de la règle UX (un état annoncé se prouve).
   (T5c, garde banc, obs. d.)
 
+- [ ] **B49 — LE BUDGET DES LOUPES N'EST PAS ÉTANCHE : une arête devient
+  loupe par BASCULE, sans passer par la garde de plafond.** Les deux gardes
+  (`nLoupes >= LOUPE_MAX`, `nAretes >= ARETE_MAX`) ne protègent que la POSE ;
+  le chemin de bascule ne teste RIEN — un trait déjà sous ancre qui sort du
+  régime exact part en `recalesLoupe` → `recalerLoupe(…, arete = false)` et
+  change de population sans contrôle (symétriquement `recalesArete` alimente
+  les arêtes sans test contre `ARETE_MAX`). Scénario mesurable : document
+  profond dense (25 à 55 arêtes simultanées mesurées), un dézoom sort ces
+  traits du régime exact pendant que leur `A` reste au-dessus de
+  `LOUPE_A_BAS` — le cas NORMAL au fond du zoom — et les 55 entrées basculent
+  d'un coup : `nLoupes` = 55 contre un plafond de 24, et **le HUD réaffiche
+  « 55/24 loupes »**, c'est-à-dire le message exact que T-B27b répare.
+  PRÉEXISTANT mais BORNÉ AVANT la tranche (la Map entière tenait sous 24,
+  donc au plus 24 bascules) ; la séparation des budgets porte ce maximum à
+  280. Non-bloquant : le rendu ne se dégrade jamais (plus de loupes = plus de
+  précision), l'état est transitoire et auto-résorbant (au dézoom, `A` passe
+  sous `LOUPE_A_BAS` et les entrées partent en `rendusLoupe`). **Mais il
+  PÉRIME DEUX AFFIRMATIONS CHIFFRÉES** que les gardes ont fait écrire : le doc
+  de `LOUPE_MAX` promet « PLAFOND DUR … au-delà, on n'en ré-ancre AUCUNE de
+  plus » (vrai pour la pose, faux pour la bascule) et la borne de coût
+  d'`ancreGrilleTrait` « `LOUPE_MAX` (24) × 3 appels » (jusqu'à ~280 × 3 par
+  le même mécanisme) — les deux proses sont corrigées avec T-B27b, le CODE
+  reste à traiter. LA MESURE QUI TRANCHERAIT : partir du montage-saturation à
+  55 arêtes, dézoomer d'un cran au-delà du seuil de sortie, relever
+  `reancrage().actifs − aretes` et la ligne du HUD à cette frame. Remède
+  candidat : un test de plafond dans la boucle `recalesLoupe`. (T-B27b, garde
+  src, delta.)
+
+- [ ] **B50 — Les compteurs publiés du HUD SURÉVALUENT systématiquement d'une
+  frame.** `loupeNbLoupes`/`loupeNbAretes` sont publiés en fin de
+  `refreshVisible`, mais la purge de `mounted` — qui appelle
+  `retirerLoupe(s, false)` et retire donc des entrées des deux populations —
+  tourne APRÈS, dans la même passe. Toute passe où des loupes sortent de
+  l'écran publie donc un compte trop grand, et il reste affiché jusqu'à la
+  passe suivante — indéfiniment si la caméra s'immobilise juste après (le cas
+  courant : on relâche la molette au moment où l'encre sort du champ). La
+  prose de péremption présente le vieillissement comme TEMPOREL ; s'y ajoute
+  ce biais systématique, dans le sens qui GONFLE. Corollaire : le
+  court-circuit `if (ancresLoupe.size === 0) return` de `retirerLoupes()`
+  saute la remise à zéro précisément quand les compteurs sont le plus
+  périmés (Map déjà vidée par la purge, compteurs encore à 6/22). Correction
+  sans coût : publier APRÈS la purge, ou décrémenter dans la branche de
+  purge. (T-B27b, garde src, delta.)
+
+- [ ] **B48 — QUATRE BANCS ÉTIQUETTENT « loupes » un compte qui inclut les
+  ARÊTES.** `reancrage().actifs` (= `ancresLoupe.size`) a TOUJOURS compté les
+  deux populations ; l'étiquette est donc imprécise partout, mais elle n'est
+  TROMPEUSE que là où des arêtes coexistent — mesuré pour `banc-mur-f64`
+  seul (ses paliers sont 171× et 17 764× au-dessus du seuil d'arête : ce
+  qu'il appelait « 1 loupe(s) » est une ARÊTE). Corrigé LÀ (voir ci-dessous),
+  laissé ailleurs : `banc-loupe-vide` (2 lignes « loupe(s) »),
+  `banc-zoom-profond` (~12 lignes) ; `banc-loupe-noeud` est déjà neutre (il
+  dit « actifs ») ; `banc-naissance-profonde` et `banc-profondeur-sans-borne`
+  lisent `reancrage()` sans toucher `actifs`. Les corriger en bloc
+  déplacerait plusieurs références de bancs pour une raison cosmétique, hors
+  sujet de T-B27b (protocole §1) : tranche courte à part, coût = re-référencer
+  2 bancs. Listés ici pour qu'on ne redécouvre pas le troisième dans six mois.
+  (T-B27b, garde src + grep exhaustif de l'impl.)
+  ✅ **`banc:mur-f64` GARDE SA RÉFÉRENCE `8524e5d4` — état FINAL, vérifié sur
+  le disque** (fichier `55989804ffb871fb` : la clef garde son nom `loupes`, la
+  ligne dit « 1 loupe(s) », la réserve vit en COMMENTAIRE). C'est le remède
+  générique de cette famille : **on explique, on ne renomme pas** un
+  banc-témoin dont le sha sert de référence à toutes les tranches.
+  **MESURÉ DES DEUX CÔTÉS d'un aller-retour d'arbitrage** (trois décisions
+  contraires du lead, assumées) : avec renommage `loupes`→`ancres` la sortie
+  devient `e19561a244c13184` ; avec la réserve en commentaire SEULE elle reste
+  `8524e5d422c6f2e7` — 8 OK · 0 KO dans les deux cas. **Un commentaire ne
+  déplace donc PAS la référence d'un banc-témoin**, et c'est ce qui permet de
+  corriger la compréhension sans casser la comparabilité des archives.
+  À APPLIQUER AUX QUATRE AUTRES le jour où on les prendra.
+
+- [ ] **B46 — L'ÉVICTION DE LOUPES EST CONÇUE, MESURÉE INUTILE AUJOURD'HUI,
+  ET RETIRÉE plutôt que livrée sans rouge.** T-B27b l'avait écrite avant que
+  la mesure ne montre que les slots étaient tenus par des ARÊTES saines ; le
+  remède retenu (budgets séparés) supprime le conflit, et **aucun montage
+  connu ne sature 24 LOUPES ordinaires** — c'était donc du code sans rouge
+  (doctrine de B26). LE MÉCANISME, à re-poser tel quel le jour où un rouge
+  existe : une fonction UNIQUE (n°66/115) qui, au refus du plafond, choisit
+  une cible parmi les titulaires **en excluant les arêtes** (budget propre),
+  selon QUATRE RANGS dans cet ordre — (1) **nœud injoignable** : elle ne peut
+  rien afficher, et c'est le SEUL rang qui puisse l'attraper puisque `aRendu`
+  rend **0** sur refus de `poserVue`, si bien qu'au rang distance une loupe
+  injoignable se présente comme parfaitement placée (le zéro ambigu de la
+  n°43 retourné en argument d'ordre) ; (2) **`A` NON FINI** : toutes les
+  comparaisons avec `NaN` étant fausses, un tel titulaire disparaît des DEUX
+  côtés du tri en silence (mesuré : la première version refusait 68 fois de
+  suite) ; (3) **ÉCRASÉE**, critère `distincts ≤ 2` **avec sa garde de forme**
+  (`ancreArete(s) → false`) sans laquelle il élirait les arêtes saines EN
+  PREMIER, leur forme normale étant 4 sommets / 2 distincts ; (4) **la plus
+  loin du regard** (`aRendu` maximal). Plus un GARDE ANTI-BATTEMENT sur les
+  rangs 3 et 4 (n'évincer que si `aRendu(titulaire) > A du demandeur`, les
+  deux en px écran) sans lequel des titulaires équivalents s'évincent EN
+  ROND, une par frame, masqués par le budget de temps (n°33) ; le rang 1 n'en
+  a pas besoin (un nœud injoignable n'est pas visité par `refreshVisible`).
+  Plus un budget d'essais par passe. Choisir AVANT de retirer (ne pas muter
+  `ancresLoupe` pendant son propre parcours). CONDITION DE RÉOUVERTURE : un
+  montage à **≥ 24 traits simultanément visibles, chacun à `A > seuilHaut` et
+  `zoomₐ < 2^48`** — non construit à ce jour. (T-B27b, retiré sur décision du
+  lead.)
+
+- [ ] **B47 — La politique d'éviction (B46) compare des `A` ABSOLUS ; la
+  grandeur juste est le GAIN.** Si un conflit loupe-contre-loupe apparaît,
+  `aRendu` seul ne suffit pas : c'est `aChamp − aRendu` par titulaire — ce que
+  chacun PERD à céder — qui tranche. Mesuré à l'appui : au montage-saturation,
+  une arête privée de son slot retombe à `A` 4,5e65 (dislocation totale) quand
+  le demandeur qui la remplacerait était à 4,5e7 ; comparer les `A` absolus
+  aurait donc sacrifié le rendu le plus précieux. **Non calibrée.** (T-B27b.)
+
 - [ ] **B43 — Le banc de la loupe n'a pas de témoin du RETOUR — la propriété
   la plus visible pour Reda si elle régressait.** Le montage N-1 s'arrête à
   « nœud injoignable, rien n'est posé » ; la moitié qui compte pour la main —
@@ -712,6 +833,32 @@
   l'uni recouvre l'encre fraîche, le cas C2 du gate s'aggrave : on ne peut
   pas DESSINER dans l'uni — contraire à la philosophie « la richesse vient
   de dessiner à chaque profondeur »). (Mesure b27, impl.)
+  ⚠️ **ERRATUM DATÉ (T-B27b, 2026-08-22) — LE CHIFFRE DE CETTE ENTRÉE EST UN
+  ARTEFACT D'INSTRUMENT, MESURÉ ; LA SUBSTANCE RESTE OUVERTE ET NON MESURÉE.**
+  (On ne réécrit pas une entrée, on lui adjoint ce qui corrige sa lecture,
+  n°126.) A/B des deux références sur le MÊME écran, dans l'uni à 10^6 :
+  référence **PAPIER → 5 000 px** (l'écran est PLEIN d'encre) · référence
+  **COIN D'ÉCRAN → 0**. Le « px 0 dès 10^6 » ne prouve donc RIEN : au fond du
+  zoom l'écran EST l'encre, et un comparateur qui prend son fond à l'écran
+  compare l'encre à l'encre. Même mécanisme que la fausse alerte « px 0 à
+  10^60 » de T-B27b, élucidée le même jour.
+  **CE QUI RESTE À TRANCHER** — le trait frais est-il RENDU ? Trois oracles
+  construits, TROIS MORTS, aucune conclusion : (1) `px` à référence d'écran =
+  le mirage ci-dessus ; (2) DELTA de pixels avant/après le tracé **ne SÉPARE
+  PAS** « non rendu » de « rendu de la même couleur » — l'encre est OPAQUE
+  (`alpha 1`, `#1c1c1e`) et quatre traits superposés rendent `28,28,30`
+  CONSTANT à zoom 1, là où tout est manifestement affiché : cet oracle
+  rendrait « invisible » sur un moteur parfait ; (3) RECOLORATION par
+  `field.recolor` + `touch` = **AVEUGLE**, sa garde de non-vacuité mesurant
+  0 pixel changé à zoom 1 (c'est elle, et elle seule, qui a évité une
+  troisième conclusion fausse). INDICE non surinterprété : le trait frais est
+  `dansChamp true` (cuit dans le champ de chunks de son nœud) — compatible
+  avec « rendu et indiscernable », incompatible avec « perdu ».
+  **LA MESURE QUI LA FERMERAIT** : tracer le trait frais dans une COULEUR
+  DIFFÉRENTE de l'uni — le seul oracle que ni l'opacité ni la référence de
+  fond ne peuvent tromper. Elle exige d'atteindre `paletteApi.setColor`, non
+  exposé dans `__encre` : clic réel sur `#pastille-couleur` par CDP, ou
+  paramètre d'URL de test. Petit chantier d'INSTRUMENT, à ouvrir à part.
 
 - [ ] **B38 — Le retour d'un voyage extrême laisse le rendu en ZONE FROIDE
   plusieurs secondes.** Mesuré au banc T5c : > 4,5 s à 0 px sur 704 traits
