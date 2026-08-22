@@ -929,6 +929,95 @@
   le `zIndex` du mesh de loupe contre la profondeur par sommet du chunk, et
   le culling. Banc : `banc:uni-sous-loupe` (M1 rouge connu, **M2 = LA
   FRONTIÈRE** avec égalité des `zoomₐ` assertée, M3 le geste de Reda).
+  ✅ **CAUSE TROUVÉE, NOMMÉE ET CHIFFRÉE (2026-08-22, même jour) — ET CE
+  N'EST AUCUNE DES DEUX PISTES PRESSENTIES.** Le trait frais **EST dessiné,
+  au bon endroit** : il est cuit dans le chunk **à une échelle 60× trop
+  petite**, donc il mesure **0,1 px** de large à l'écran au lieu de 6 px.
+  Sous-pixel ⇒ invisible, pour une raison sans rapport avec l'uni, la
+  profondeur ou le culling. Mesuré en lisant le buffer du chunk (M1) :
+  sommets `x ≈ 1576,14 · y ∈ [−0,05243 ; +0,05243]`, repère du chunk
+  `position (−1103,125 ; 300,000) · scale 0,95367431640625` → épaisseur DANS
+  LE CHUNK 0,104858 unité → à l'écran **0,1000 px** contre **6,0 px**
+  réels, **facteur 60,0×** ; position écran x ≈ 400, y ≈ 300, donc bien
+  dans la vue. L'échelle de cellule qu'il faudrait est `2^-20 ≈ 9,54e-7` ;
+  celle qui a servi vaut **≈ 5,72e-5**. **Le chunk qui l'accueille porte le
+  repère calibré pour le trait ANCIEN** ; le trait frais, né à
+  `drawZoom 1e6`, y entre sans que le repère soit renégocié.
+  **ÉCARTÉ EN CHEMIN, chaque maillon MESURÉ** : (a) l'ordre de dessin — le
+  conteneur a `sortableChildren = false`, le chunk est à l'index 1 et le
+  mesh de loupe à l'index 2, donc la loupe est dessinée APRÈS et son
+  `zIndex` n'est jamais consulté → défaut réel mais **pas la cause** (voir
+  B51) ; (b) la profondeur — le chunk écrit `aDepth = depthFor(2)` avec
+  `depthMask true`, la loupe teste sans écrire et pose `depthFor(1)`, donc
+  PLUS LOIN : le depth trancherait en faveur du trait frais même dessiné
+  avant ; (c) le culling — trait dans le chunk, chunk `visible`, bonne
+  position écran.
+  **POURQUOI M2/M3 SONT VERTS ET POURQUOI REDA N'EN SOUFFRE PAS** : en M1
+  l'ancien a quitté le champ pour une loupe, **son chunk reste avec son
+  repère**, et le frais y est routé ; en M2/M3 l'ancien est resté au champ
+  (3 chunks) et le frais atterrit dans un repère à son échelle. Chez Reda,
+  chaque trait naît à la profondeur où il regarde, donc le repère du chunk
+  lui convient toujours.
+  ⚠️⚠️ **RÉSERVE MAJEURE, POSÉE PAR L'AUTEUR DE LA CAUSE LUI-MÊME LE JOUR
+  MÊME — LA MOITIÉ « ÉCHELLE DU CHUNK » DE CE DIAGNOSTIC EST RÉFUTÉE PAR
+  L'ALGÈBRE.** Le repère du chunk intervient DEUX FOIS, en sens inverse : à
+  l'écriture `ChunkField.convert` range les sommets avec
+  `k = entry.scale / s.drawZoom` (chunkfield.ts:199) ; au rendu le mesh est
+  posé à `mesh.scale = camZoom / entry.scale` (aux TROIS sites qui le
+  posent : 264, 552, 894), et `layer` est ajouté à la racine sans échelle
+  propre. Donc
+  `épaisseur_écran = épaisseur_draw × (entry.scale / drawZoom) ×
+  (camZoom / entry.scale) = épaisseur_draw × camZoom / drawZoom` :
+  **`entry.scale` S'ANNULE**. L'échelle du chunk d'accueil ne peut PAS
+  produire un facteur sur l'épaisseur rendue — elle n'agit que sur la
+  PRÉCISION f32 des coordonnées locales. Et la mesure le confirme dans
+  l'autre sens : le `mesh.scale` relevé, `0,95367431640625`, vaut
+  EXACTEMENT `1e6 / 2^20` — un chunk de niveau 20 sous une caméra à 10^6 :
+  **le niveau est JUSTE, pas faux** ; l'« échelle observée ≈ 5,72e−5 » ne
+  tient pas devant ce chiffre.
+  **CE QUI RESTE VRAI ET NON CONTESTÉ** : les sommets du trait frais sont
+  encodés sur une étendue transverse de 0,1048 unité locale → **0,1000 px
+  écran contre 6,0 px attendus, facteur 60** ; et c'est bien le trait FRAIS
+  qui a été mesuré (sommet à x ≈ 400,05 = −1103,125 + 1576,14 × 0,953674 ;
+  l'ancien, zoomé ×10^6 vers le pivot 850, n'a plus aucun sommet près de
+  x = 400).
+  **LES DEUX CANDIDATS QUI RESTENT, à départager par ventilation** :
+  (1) **la géométrie source est déjà trop fine** — le trait aurait été
+  tessellé à 0,1 draw-px au lieu de 6, donc le défaut serait EN AMONT de
+  `add` ; (2) **`drawZoom` et `camZoom` ne sont pas dans le même
+  référentiel** — le champ d'un nœud reçoit une vue en zoom LOCAL, et si le
+  `drawZoom` cuit dans le trait est en zoom COMPOSÉ (ou l'inverse), le
+  ratio est faux exactement du facteur du nœud : **la classe n°50 à la
+  lettre**. Dans les DEUX cas, **le remède n'est PAS le routage de
+  `ChunkField.add`**, et ouvrir un chunk par échelle ne corrigerait rien —
+  ça ne ferait que changer un terme qui s'annule.
+  ➡️ L'oracle du Temps 1 (`banc:echelle-du-chunk`) **ventile le facteur en
+  ses composantes** (épaisseur locale, `entry.scale`, `s.drawZoom`, `camZoom`
+  du champ, `camera.zoom`, `vueZoom`, `nd`) au lieu de rendre un seul
+  nombre — n°105 : un compteur qui peut avoir deux causes les sépare
+  lui-même. **Le fichier que la tranche corrective devra ouvrir n'est pas
+  décidé** : si c'est le candidat (2), la zone minée n'est pas
+  `chunkfield.ts` mais le couloir des étages.
+  **CE QUE CET ÉPISODE ENSEIGNE, et il est le troisième du même jour** :
+  une cause n'est une cause que lorsqu'elle est ISOLÉE — ici l'auteur a
+  démoli sa propre conclusion par l'algèbre avant qu'elle ne coûte une
+  tranche dans la zone la plus minée du dépôt.
+
+- [ ] **B51 — LE `zIndex` D'UN MESH INDIVIDUEL EST IGNORÉ FACE AUX CHUNKS :
+  le conteneur qui les porte n'est pas trié.** Mesuré pendant la recherche
+  de la cause de B40 : `sortableChildren = false` sur le conteneur, et dans
+  son tableau le CHUNK est à l'index 1 quand le MESH DE LOUPE est à
+  l'index 2 — la loupe est donc dessinée APRÈS alors que son `zIndex` (1)
+  est PLUS PETIT que celui du chunk (2). L'ordre d'insertion l'emporte sur
+  l'ordre déclaré. **Ne cause PAS B40** (le depth tranche correctement dans
+  ce cas précis), mais c'est exactement le piège que le code s'annonce à
+  lui-même : « l'`order` est cuit dans TROIS structures — le `zIndex` d'un
+  mesh individuel, la profondeur par sommet d'un slot de chunk, l'ordre
+  d'empilement d'une tuile — en oublier une laisserait un mode empiler
+  autrement que les deux autres, la leçon n°27 dans sa forme la plus
+  coûteuse ». Famille n°12/n°27/n°40. Deux sujets, deux tranches : à ne PAS
+  mélanger avec le remède de B40. (Recherche de cause B40.)
+
   ⚠️ **CE QUI A ARRÊTÉ LE FAUX ROUGE : LE JUGE DE PAIX, PAS UN INSTRUMENT.**
   Un rouge permanent annonçant « on ne peut pas dessiner dans l'uni » aurait
   fait chercher une cause inexistante ET usé la confiance dans les rouges
@@ -1022,6 +1111,17 @@
   (sha avant/après égaux), le bloc 1 NE L'EST PAS (aucun sha de src au
   journal ; six des sept bancs patchés y ont été joués ; risque résiduel
   faible — cinq rendent du bit-identique au nu — mais non nul).
+- **E5 — `git stash` EST PARTAGÉ PAR TOUT LE DÉPÔT, worktrees compris — ne
+  jamais s'en servir pour permuter deux versions d'un fichier.** Constaté le
+  2026-08-22 par l'agent du drag : ayant empilé un stash dans SON worktree
+  jetable, il a vu passer dans la pile ceux d'AUTRES agents (`dea0a6b` T2b-1
+  et `d3f1064` la boucle ronde, tous deux intacts après vérification). **Un
+  `git stash pop` mal placé dépilerait le travail de quelqu'un d'autre**, et
+  rien ne le signalerait. Permuter deux versions se fait par COPIE DE FICHIER,
+  jamais par la pile de stash. À ranger à côté de « jamais `git worktree
+  prune` » : deux commandes dont la portée dépasse le worktree où on les tape.
+  (Agent drag, 2026-08-22.)
+
 - **E4 — Une « bit-identité inter-runs » qui contient une grandeur DATÉE est
   un TIRAGE, pas une propriété.** L'export `.encre` du banc porte une date ;
   gzip rend ±4 caractères de base64 selon la seconde — quatre runs v2/v3 de

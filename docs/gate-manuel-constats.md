@@ -2098,3 +2098,129 @@ raccourci, glisser sur l'entête).
 l'implémenteur, qui a préféré le remonter plutôt que d'élargir son diff — et
 qui a qualifié son propre cas de banc de « VRAI mais FAIBLE » sur ce point,
 faute de pouvoir monter la scène). Tranche à part, après arbitrage.
+
+### CONSTAT N°26 — DIAGNOSTIC ÉTABLI PAR LA MESURE (2026-08-22)
+
+**PROUVÉ : un dossier de repères ne peut que se VIDER, jamais se remplir.**
+Le premier membre est inatteignable, le deuxième aussi, et une fois vidé le
+dossier disparaît.
+
+**L'inventaire du code borne l'espace de recherche** : `src/reperes.ts`
+n'installe que onze écouteurs (renommage, boutons de rangée, double-clic,
+`pointerdown` de rangée, pli, trois boutons de barre, bouton de barre haute).
+**Aucun `contextmenu`, aucun `drop`/`dragover` HTML5, aucun raccourci**, et
+l'entête de dossier n'appelle jamais `drag.begin`. La SEULE écriture possible
+d'un `dossierId` est `deplacer()`, appelée par un glisser de rangée.
+
+**LE BALAYAGE EXHAUSTIF (et non un échantillon de trois endroits)** : un repère
+glissé sur **41 ordonnées successives** (pas de 6 px), de 10 px au-dessus de la
+première rangée à 10 px sous l'entête, entête comprise → **0 entrée dans le
+dossier**. Une cible qui existerait aurait été traversée. Glisser l'entête
+elle-même : 0 fantôme (non saisissable). Clic droit : aucun menu (38 nœuds de
+`body` avant, 38 après). Double-clic : renomme, ne range pas.
+NON testé, et dit comme tel : le multi-touch à deux doigts et un éventuel geste
+de trackpad — **Reda est le seul à pouvoir dire s'il fait autrement**.
+
+**L'ESCALIER, chaque marche mesurée** : 0 → 1 membre **IMPOSSIBLE** ;
+**1 → 2 membre AUSSI IMPOSSIBLE** (testé au-dessus, au milieu et en dessous du
+membre unique — un dossier à un seul membre est déjà condamné) ; 2 → 3 **MARCHE**
+(glissé entre deux membres) ; **sortir marche** ; **sortir le DERNIER membre
+SUPPRIME le dossier du document** — la porte se referme définitivement.
+Mécanisme : `dossierALaPosition(index)` exige que le repère AVANT **et** celui
+APRÈS portent le même `dossierId` défini ; l'entête n'ayant pas de `data-stack`,
+`dropTargetIndex` l'ignore et vise toujours un repère voisin.
+
+**LE MODÈLE SAIT FAIRE — c'est le chemin d'ENTRÉE qui manque** : import `.encre`
+vérifié pour de vrai (manifeste patché hors app, gzip, `ENCREDOC`, JSON paddé aux
+espaces — le padding aux zéros a été REFUSÉ par l'import en nommant la cause, bon
+point pour ses gardes) → dossier à deux membres présent, entête rendue avec ses
+membres en retrait.
+
+**DEUX DÉFAUTS VOISINS, mesurés en route** :
+1. **Un dossier vide qui n'est plus le dernier créé devient INVISIBLE tout en
+   restant dans le modèle ET dans le fichier** : après deux créations, le
+   document porte `[{id:7},{id:9}]` mais `rendre()` n'affiche que l'entête du
+   second (la boucle ne rend une entête que pour un run de MEMBRES, et le
+   repêchage final ne concerne que `dossierNeuf`). Effet de bord mesuré : un `✕`
+   sur la seule entête visible en supprime **DEUX** (celui qu'on vise, plus
+   l'invisible que `normaliser()` balaie).
+2. **Un dossier vide ne survit pas au rechargement** : `[{id:2}]` avant, `[]`
+   après. Le travail de qui crée ses dossiers « pour plus tard » est perdu.
+
+**LA FORME DU REMÈDE PROPOSÉE (non écrite — Reda arbitre)**, en trois pièces
+parce que le blocage est en escalier : (1) l'entête devient une cible de dépôt
+(elle porte un `data-stack`, un dépôt dessus signifie « dans ce dossier ») — et
+il faut alors RENDRE l'entête de TOUT dossier vide ; (2) la règle « strictement
+entre deux membres » s'assouplit AU BORD (juste sous le dernier membre, juste
+au-dessus du premier) — `normaliser()` rétablit déjà l'invariant « membres
+consécutifs » après chaque mutation ; (3) un dossier vide doit survivre à la
+normalisation et au rechargement, sinon (1) ne sert que le temps d'une session.
+**LA QUESTION DE FOND, POUR REDA** : un dossier se remplit-il **en y déposant**
+(Finder, Procreate) ou **englobe-t-il une plage** de la liste ? Les deux modèles
+existent et le second changerait la forme du remède.
+
+## CONSTAT N°27 (2026-08-22, trouvé en diagnostiquant le n°26) — APRÈS UN IMPORT `.encre`, LE PANNEAU DES REPÈRES OUVERT MONTRE ENCORE LA LISTE DU DOCUMENT ABANDONNÉ
+
+**Mesuré**, en renommant les repères dans le fichier importé : le document
+contient `["IA","IB@900",…]` pendant que l'écran affiche encore
+`["Repère 5","Repère 4",…]` et **zéro entête de dossier**. Les rangées sont
+alors **inertes** (leurs closures tiennent les anciens objets, `deplacer` sort
+sur `indexOf === -1`), et **un clic emmènerait la caméra vers la pose d'un
+repère qui n'existe plus**.
+
+**MÉCANISME** : `remplacerDocument` (`src/main.ts` ~19282) appelle
+`chargerReperes` puis `persist.markBookmarks`, mais **PAS
+`rafraichirReperes()`** — alors que son voisin, trente lignes plus loin, appelle
+`panel.refresh()` pour les calques en expliquant qu'« un panneau qui montre la
+pile du document précédent serait un indicateur qui ment ». Même phrase, même
+besoin, un cran plus loin (famille n°115 : le jumeau connu corrigé, l'autre
+oublié).
+
+⚠️ **PRIORITÉ : ce défaut est SUR LE CHEMIN DE LA RESTAURATION DE REDA.** Le
+réimport de sa sauvegarde `.encre` est précisément l'opération concernée ; s'il
+le fait avec son panneau de repères ouvert, il verra ses anciens repères, et un
+clic l'emmènerait vers une pose qui n'existe plus. **À corriger AVANT de lui
+proposer la restauration.**
+
+### CONSTAT N°27 — CORRIGÉ, ET L'INVENTAIRE DES JUMEAUX (2026-08-22)
+
+**Correctif** : `rafraichirReperes()` en DERNIÈRE instruction de
+`remplacerDocument`. La place est décidée par le RISQUE, pas par la fonction :
+les commentaires B1/B3 qui encadrent ce bloc protègent une file d'écritures
+contre une exception (levée entre deux marks → base hybride ; levée entre
+`markGrain` et `compact` → clefs de l'ancien document survivant sous des ids
+occupés, leçon n°36), donc le seul appel d'INTERFACE n'a rien à faire dans cette
+fenêtre. Sabotage qui le prouve : le même appel placé AVANT `chargerReperes`
+fait retomber les 4 cas — **la position compte, pas seulement la présence**.
+Banc `banc:import-panneaux` : NU 6 OK · 4 KO → PATCHÉ 10 OK · 0 KO, CP tombée.
+L'oracle exige des noms DISCERNABLES (le fichier renomme ses repères `IA`…`IE`) :
+avec les noms d'origine, les deux listes se ressembleraient et le cas passerait
+par coïncidence. Et il assère l'INERTIE, pas seulement l'affichage : sur le nu un
+glisser laisse le document `inchangé`, sur le patché il agit — le
+rafraîchissement rend des rangées VIVANTES.
+
+**LA RAISON COMMUNE, et c'est elle qui empêchera le troisième oubli : tous ces
+panneaux se resynchronisent à l'OUVERTURE, jamais sur un CHANGEMENT DE DOCUMENT.**
+Le défaut n'existe donc que pour un panneau **déjà ouvert** pendant l'import —
+exactement le cas de Reda restaurant sa sauvegarde avec ses repères sous les yeux.
+
+**INVENTAIRE de ce que `remplacerDocument` recharge** :
+| rechargé | surface | rafraîchie ? |
+|---|---|---|
+| calques | panneau Calques | oui (`onChange`) |
+| groupes | entêtes de groupe | oui, **PAR ACCIDENT** (`setBackground` renotifie sans garde d'égalité) — mesuré vert, rien ne le documente |
+| fond | rangée « Fond de canvas » | oui |
+| **repères** | panneau Repères | **NON → corrigé ici** |
+| **session 🏠** | prédéfini du panneau Repères | **NON re-notée** (mesuré : reste `{0,0,1}` quand la caméra du fichier est à 12345) — invisible tant qu'on ne clique pas 🏠, qui ramène alors à la vue d'un AUTRE dessin. **ROUGE CONNU au banc** (`dette: 'n°27-session'`), une ligne pour le fermer |
+| guides / texte / grain | leurs panneaux | **NON si déjà ouverts** (`majPanneau`/`refresh` ne jouent qu'au changement d'ouverture) — hors de `remplacerDocument` par nature, à découper |
+| thème | — | **pas chargé du tout** alors que le manifeste le porte |
+
+⚠️ **UNE CONCLUSION RÉFUTÉE PAR SON AUTEUR AVANT PUBLICATION** : il allait
+livrer « les groupes de calques sont périmés aussi » (`restoreAll` notifie,
+`loadGroups` non — le commentaire du jumeau IndexedDB le dit mot pour mot). FAUX
+de deux lignes : `setBackground` renotifie juste après, **sans garde d'égalité**.
+Vérifié puis MESURÉ (import d'un fichier à un calque renommé, panneau ouvert : il
+suit, et **vert sur l'arbre nu aussi**). Le cas reste au banc comme SENTINELLE :
+la protection est ACCIDENTELLE, et le jour où `setBackground` gagnera la garde
+d'égalité que `setBackgroundVisible` porte déjà, ce cas tombera et dira pourquoi.
+Famille B16 (l'équilibre par accident, daté).

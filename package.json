@@ -51,7 +51,8 @@
     "banc:loupe-noeud": "node bancs/banc-loupe-noeud.mjs",
     "banc:budget-aretes": "node bancs/banc-budget-aretes.mjs",
     "banc:uni-sous-loupe": "node bancs/banc-uni-sous-loupe.mjs",
-    "banc:drag-rangees": "node bancs/banc-drag-rangees.mjs"
+    "banc:drag-rangees": "node bancs/banc-drag-rangees.mjs",
+    "banc:import-panneaux": "node bancs/banc-import-panneaux.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

@@ -19353,6 +19353,50 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   persist.markBackground({ ...stack.background })
   persist.markCamera(poseCameraEnregistrable())
   stack.touchAll()
+  /**
+   * LE PANNEAU DES REPÈRES, s'il est OUVERT (7.5) — même besoin que le
+   * `panel.refresh()` du jumeau IndexedDB, et il manquait ici. `chargerReperes`
+   * RECONSTRUIT la liste du module, mais les rangées déjà à l'écran tiennent les
+   * objets de l'ancien document. Mesuré avant correctif, panneau laissé ouvert
+   * pendant un import : la liste montrait encore les repères du dessin
+   * ABANDONNÉ (noms compris), sans aucune entête des dossiers du fichier, et ces
+   * rangées étaient INERTES — `deplacer` sort sur `indexOf === -1`, tandis qu'un
+   * clic emmenait la caméra à la pose d'un repère qui n'existe plus. C'est
+   * l'indicateur qui ment, ce que la règle UX de Reda interdit, et c'est sur le
+   * chemin d'une restauration de sauvegarde.
+   *
+   * ET LE PANNEAU DES CALQUES AVEC LUI, pour la raison que la Galerie écrit
+   * déjà à côté du sien : « un rafraîchissement explicite vaut mieux qu'une
+   * dépendance à l'ordre des notifications ». Ses groupes ne sont pas périmés
+   * aujourd'hui — `loadGroups` ne prévient personne, mais `setBackground`
+   * renotifie deux lignes plus bas — sauf que cette couverture est un ACCIDENT :
+   * `setBackground` notifie inconditionnellement là où son voisin
+   * `setBackgroundVisible` sort tôt sur l'égalité. Harmoniser les deux est le
+   * réflexe le plus naturel du monde, et il rendrait le panneau muet pour tout
+   * import dont le fond ÉGALE le fond courant — c'est-à-dire le cas le plus
+   * fréquent, celui du fond par défaut.
+   *
+   * EN DERNIER, et c'est la raison de leur place : seuls appels d'INTERFACE de
+   * cette fonction, ils ne doivent pas s'intercaler dans la file d'écritures que
+   * les correctifs B1 et B3 protègent — une exception de rendu avalerait les
+   * marks de meta, ou le `compact` qui les suit, et livrerait la base hybride
+   * que tout ce bloc existe pour empêcher. Ni rendre l'un ni rendre l'autre ne
+   * lit quoi que ce soit de ce que ces écritures produisent.
+   *
+   * ET SOUS FILET, parce que le regret n'est pas symétrique : ici le document et
+   * la base sont déjà COMPLETS. Une exception de DOM empêcherait seulement le
+   * `return`, et l'appelant annoncerait « Lecture du fichier impossible » sur un
+   * import qui a parfaitement réussi — sur le chemin d'une restauration de
+   * sauvegarde, c'est le mensonge à ne pas faire. Le pire cas devient donc un
+   * panneau non rafraîchi (que sa prochaine ouverture répare), jamais un
+   * document déclaré perdu. Aucun des deux ne rend rien si son panneau est fermé.
+   */
+  try {
+    rafraichirReperes()
+    panel.refresh()
+  } catch (e) {
+    console.warn('[encre] import : rafraîchissement des panneaux ignoré', e)
+  }
   return { traits: strokes.length, calques: stack.count() }
 }
 
