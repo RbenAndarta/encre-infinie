@@ -2107,6 +2107,14 @@ let loupeRetessFenetre = 0
  * ne comptent toujours pas. Conséquence pratique : **T-B27b, s'il veut compter
  * les loupes vides, crée ses propres compteurs VENTILÉS** au lieu de lire
  * celui-ci, qui agrège trois mécanismes sous un titre qui en décrit un.
+ *
+ * ⚠️ ET UNE QUATRIÈME EXPLICATION, QUI N'EST PAS UNE CAUSE MAIS UN AMPLIFICATEUR
+ * — **dette B42** : `retessVisible` dérive son déclencheur de `camera.zoom`
+ * COMPOSÉ, qui peut valoir `Infinity` au fond du zoom ; la dérive vaut alors
+ * l'infini pour TOUT `mounted`, à chaque frame. Ce compteur monterait en flèche
+ * sans qu'aucune des trois causes ci-dessus soit en jeu au sens où elles sont
+ * décrites. Préexistant, non mesuré, à traiter avec T6 : nommé ici pour que le
+ * prochain lecteur d'un compte qui s'emballe regarde AUSSI de ce côté.
  */
 let loupeVides = 0
 let loupePlafond = false

@@ -103,6 +103,22 @@ NEUTRES : `?seed=100000` et `?seed=100000&legacy=1` REPRODUITS au sha du
   les DEUX arbres, à +6,5 s, `actifs 1 · rendus 0` — une loupe dont le nœud
   est injoignable reste posée INDÉFINIMENT et tient un slot du plafond de 24.
 
+# ═════ PASSE v6 — une ligne de PROSE (renvoi à la dette B42) ═════
+# src/main.ts **2191552252cb5580** (v5 : 483bfdd7c8d81e4f) · typecheck vert ·
+# AUCUN banc rejoué, et prouvé comme en v4 : commentaires retirés, 10 348
+# lignes de code de part et d'autre, IDENTIQUES AU CARACTÈRE.
+# La doc de `loupeVides` nomme désormais une QUATRIÈME explication d'un compte
+# qui s'emballe — non pas une cause mais un AMPLIFICATEUR : la dette **B42**
+# (`retessVisible` dérive son déclencheur de `camera.zoom` COMPOSÉ, qui peut
+# valoir `Infinity` au fond du zoom → dérive infinie pour TOUT `mounted`, à
+# chaque frame ; préexistant, non mesuré, à traiter avec T6). Sans ce renvoi,
+# le prochain lecteur d'un compteur qui monte chercherait dans les trois causes
+# décrites, dont aucune ne serait en jeu.
+# NUMÉROTATION DES DETTES DE CETTE TRANCHE (versées par le lead) : B43 témoin du
+# RETOUR · B44 sondes qui écrivent leur sujet · B45 oracle pixel global. B42 est
+# la réserve de la garde src ci-dessus. Aucun fichier du dépôt écrit par cette
+# tranche ne portait d'ancien numéro : rien à renuméroter.
+
 # ═════ PASSE v5 — les 4 filets de la garde banc ═════
 # BANC **822ef719a33cc54e** · src/main.ts 483bfdd7c8d81e4f (INCHANGÉ depuis v4 :
 # aucune ligne de src touchée, donc mur-f64/persistance rejoués par surcroît et
