@@ -408,6 +408,7 @@ import {
   etageSelfTest,
   evaluerArete,
   ndValide,
+  poseComposeeApproximative,
   noeudsSelfTest,
   RACINE as RACINE_ETAGE,
   SEUIL_EXACT,
@@ -3470,6 +3471,46 @@ function poseCameraEnregistrable(): { x: number; y: number; zoom: number; nd?: n
   if (p.nd === 0) return { x: p.tx, y: p.ty, zoom: p.tz }
   if (camera.table.estProvisoire(p.nd)) return { x: camera.tx, y: camera.ty, zoom: camera.tzoom }
   return { x: p.tx, y: p.ty, zoom: p.tz, nd: p.nd }
+}
+
+/**
+ * MATÉRIALISER UN NŒUD (T5b/T5c) — un trait y naît, ou un repère s'y ancre :
+ * il entre au fichier. UNE fonction pour ses deux clients (`addStroke`, le
+ * hook `poseAncrable` des repères) — la règle a trois morceaux et une copie
+ * en aurait perdu un (n°115) :
+ *  1. `materialiser` remonte la CHAÎNE (T5a) — un nœud écrit sans ses
+ *     ancêtres serait refusé au rechargement ;
+ *  2. la table part au disque dans la MÊME transaction que ce qui l'ancre
+ *     (`Lot.noeuds` la reprend sur échec) : un enregistrement persisté sans
+ *     son nœud reviendrait à la racine, en silence ;
+ *  3. la POSE CAMÉRA est re-marquée quand ce nœud est le sien et qu'il vient
+ *     de devenir persistable (T5b, seconde moitié de B-a — attrapée par le
+ *     banc) : la dernière pose écrite datait de la DESCENTE, provisoire, donc
+ *     c'était la COMPOSÉE du repli ; sans re-marque, « plonger, dessiner,
+ *     FERMER sans rebouger la caméra » rouvrait par la redescente (B20 de
+ *     retour). `nd === camera.node` exclut les CHARGEMENTS (la caméra y est à
+ *     la racine, `viderTable` l'y a mise). O(profondeur) au lâcher/au posé,
+ *     hors du chemin pointeur→pixel.
+ */
+function materialiserNoeud(nd: number): void {
+  if (nd === 0) return
+  const etaitProvisoire = camera.table.estProvisoire(nd)
+  camera.table.materialiser(nd)
+  persist.markNoeuds(camera.table.entrees())
+  if (etaitProvisoire && nd === camera.node) persist.markCamera(poseCameraEnregistrable())
+}
+
+/**
+ * LA VUE COURANTE, pour ce qui la MÉMORISE (T5c) : la pose locale + `nd` de
+ * `poseCameraEnregistrable` (LA règle — repli composé sur nœud provisoire
+ * compris), plus l'angle. Trois clients : le hook `poseCourante` des repères,
+ * et les deux `noterSession` (boot, bascule de document).
+ */
+function poseVueCourante(): { x: number; y: number; zoom: number; angle: number; nd?: number } {
+  const p = poseCameraEnregistrable()
+  return p.nd === undefined
+    ? { x: p.x, y: p.y, zoom: p.zoom, angle: camera.angle }
+    : { x: p.x, y: p.y, zoom: p.zoom, angle: camera.angle, nd: p.nd }
 }
 
 function ndConnuOuPreserve(nd: unknown): number {
@@ -15659,29 +15700,7 @@ function addStroke(
   strokes.push(rec)
   // UN TRAIT EST NÉ ICI : le nœud cesse d'être provisoire et entrera au fichier.
   // Sans ça, un aller-retour de zoom laisserait une traînée de nœuds vides.
-  if (nd !== 0) {
-    const etaitProvisoire = camera.table.estProvisoire(nd)
-    camera.table.materialiser(nd)
-    // …et la table part au disque DANS LA MÊME transaction que le trait, ET
-    // elle est reprise avec lui si la transaction avorte (`Lot.noeuds`) : un
-    // trait persisté sans son nœud reviendrait à la racine au rechargement, en
-    // silence. La garantie n'a de valeur QUE si les deux moitiés survivent au
-    // même échec — sinon la prose promet ce que le code ne tient pas.
-    persist.markNoeuds(camera.table.entrees())
-    /**
-     * T5b (B-a, SECONDE MOITIÉ — attrapée par le banc) : le nœud de la
-     * caméra vient de devenir PERSISTABLE. La dernière pose écrite datait de
-     * la DESCENTE, quand il était provisoire — donc c'était la COMPOSÉE du
-     * repli. Sans re-marque ici, « plonger, dessiner, FERMER sans rebouger la
-     * caméra » rouvrait par la redescente depuis la racine : B20 de retour
-     * sur le flux le plus ordinaire (mesuré : le témoin §6 du banc rougissait
-     * « pose DIFFÈRE » sous le repli seul). `nd === camera.node` exclut les
-     * CHARGEMENTS (la caméra y est à la racine pendant la boucle, `viderTable`
-     * l'y a mise) : aucune pose intermédiaire fausse n'est écrite. Au lâcher
-     * du trait, O(1), hors du chemin pointeur→pixel.
-     */
-    if (etaitProvisoire && nd === camera.node) persist.markCamera(poseCameraEnregistrable())
-  }
+  materialiserNoeud(nd)
   indexFor(rec.nd ?? 0).insert(rec.id)
   if (!erase) stack.noteInk(layerId, 1)
   if (locked) lockedStrokes.push(rec)
@@ -17696,6 +17715,21 @@ app.ticker.add(() => {
       a.y -= shift.dy
     }
     for (const s of strokes) {
+      /**
+       * LA RACINE SEULEMENT (garde T5c, correctif B-1) — le rite translate le
+       * monde de la RACINE ; les coordonnées d'un trait PROFOND sont en
+       * unités de SON nœud : le monde profond est INVARIANT par ce rite. Lui
+       * appliquer `(dx, dy)` le déplaçait de 2^(32·étage) fois le bon
+       * vecteur DANS son nœud — jusqu'à ~10^12 unités locales — puis le
+       * PERSISTAIT (`markDirty` ci-dessous) : une corruption du dessin
+       * profond au premier rebasage, le bug n°1 du gate ressuscité par le
+       * moteur lui-même. Devenue atteignable quand T5b/T5c ont rendu le
+       * profond persistant et navigable. Le résidu assumé (registre A4) :
+       * les `ox/oy` de la table ne suivent pas la translation racine — le
+       * profond « vu depuis la racine » ne suit pas, sub-pixel dans les vues
+       * mixtes, couvert par la tranche « rebasage PAR NŒUD ».
+       */
+      if ((s.nd ?? 0) !== 0) continue
       s.originX -= shift.dx
       s.originY -= shift.dy
       s.wx0 -= shift.dx
@@ -19153,7 +19187,7 @@ async function changerBaseDocument(base: string): Promise<{
   // 🏠 Session appartient au DOCUMENT, pas à l'onglet : changer de document
   // rouvre une session. Sans cette ligne, le repère prédéfini ramènerait à la
   // vue d'un dessin qu'on a quitté (7.5).
-  noterSession({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle })
+  noterSession(poseVueCourante())
   rafraichirReperes()
   // Le panneau des calques est déjà installé, lui : `restoreAll` le prévient
   // (`stack.onChange`), mais `loadGroups` ne prévient personne et les traits
@@ -20376,25 +20410,58 @@ installReperes({
   // de RACINE, et `nd` est omis (absent ⇒ 0). Poser un repère DANS son étage —
   // ce qui le rendrait représentable au-delà de 10^308 — demande que la pose
   // vienne des champs locaux, et c'est la tranche du plan d'interaction.
-  poseCourante: () => ({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle }),
+  poseCourante: () => poseVueCourante(),
+  /** T5c : poser/recentrer ANCRE — le nœud provisoire de la caméra est
+   * MATÉRIALISÉ d'abord (un repère est une raison légitime de faire entrer un
+   * étage vierge au fichier — B17 tolère les nœuds sans encre), puis la pose
+   * locale + nd sort par LA règle (`poseVueCourante`). */
+  poseAncrable: () => {
+    materialiserNoeud(camera.node)
+    return poseVueCourante()
+  },
+  /** T5c : le lien `#v=` reste en pose COMPOSÉE (le domaine lisible d'une
+   * URL). `approx` : au-delà de ce qu'un f64 composé adresse au pixel —
+   * `ulp(x)·zoom ≥ 1 px ⟺ |x|·zoom ≥ 2^52`, la borne de la MANTISSE (pas un
+   * seuil arbitraire) ; les repères, eux, portent `nd` et restent exacts. */
+  poseLien: () => ({
+    pose: { x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle },
+    approx: poseComposeeApproximative(camera.tx, camera.ty, camera.tzoom),
+  }),
+  etageDuNoeud: (nd: number) => (camera.table.get(nd) === undefined ? null : camera.table.etage(nd)),
   allerA: (p: Pose, instantane: boolean) => {
     camera.stopGlide() // la main reprend la main (doctrine 4.11)
     /**
-     * LE NŒUD D'ABORD, LA POSE ENSUITE — l'ordre n'est pas indifférent.
-     *
-     * Les six setters de pose appellent `racine()` en tête : écrire `node`
-     * après eux le remettrait à 0 aussitôt, et la caméra atterrirait à la
-     * racine avec des coordonnées de nœud (2³² d'erreur). Écrire `node` avant
-     * ne sert à rien non plus pour la même raison — c'est pourquoi on ne
-     * l'écrit PAS ici, et qu'un repère est aujourd'hui toujours une adresse de
-     * racine (`poseCourante` ci-dessus l'enregistre comme telle).
-     *
-     * Un `nd` non nul en entrée vient donc forcément d'un fichier écrit par une
-     * version future : on le NOMME et on va quand même à la pose, à la racine.
-     * Le repère est faux, mais la commande répond — un bouton muet serait pire.
+     * T5c — LE VOYAGE À TROIS BRANCHES (le bug n°1 du gate : « je clique un
+     * repère, la couleur change, je perds le dessin »), miroir des lecteurs
+     * de persistance de T5b :
+     *  · `nd` CONNU de la table → `allerEtage` : DANS l'étage, par la table —
+     *    jamais les setters (ils composent depuis la racine, et la redescente
+     *    adoptait une chaîne SŒURE de celle où l'encre est née). Même étage
+     *    sans instantané : GLISSEMENT (cibles locales, interpolation
+     *    existante) ; autre étage : SAUT NET (l'arbitrage du gate « le repère
+     *    penché redresse net » couvre ce style — il n'existe pas
+     *    d'interpolation entre deux référentiels séparés de 2^32) ;
+     *  · `nd` valide mais INCONNU → on ne bouge PAS, et on le DIT (règle UX) ;
+     *  · `nd` absent (racine, y compris les repères d'avant T5c) → le chemin
+     *    d'avant à l'octet, plus l'ANNONCE quand la pose composée dépasse ce
+     *    qu'un f64 adresse au pixel (`|x|·zoom ≥ 2^52`, la borne de la
+     *    mantisse) : on y va quand même — la redescente y est approximative
+     *    mais SANS CASSE (les nœuds sœurs restent provisoires, jamais
+     *    persistés : T5a/T5b le garantissent), et `F` reste la sortie.
      */
-    if (p.nd !== undefined && p.nd !== 0) {
-      console.warn(`[encre] repère : nœud ${p.nd} non encore pris en charge — vue posée à la racine`)
+    const nd = ndValide(p.nd)
+    if (nd !== 0) {
+      if (!camera.allerEtage(nd, p.x, p.y, p.zoom, instantane)) {
+        toast('Ce repère référence un étage inconnu de ce document')
+        return
+      }
+      camera.setAngle(p.angle)
+      camera.dirty = true
+      fitMemo = null
+      return
+    }
+    if (poseComposeeApproximative(p.x, p.y, p.zoom)) {
+      toast('Repère d’une version antérieure — position approximative à cette profondeur')
     }
     camera.setAngle(p.angle)
     camera.tx = p.x
@@ -20432,7 +20499,9 @@ installReperes({
     poseDeLienEnAttente = true
   },
 })
-noterSession({ x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle })
+// T5c : la pose de session suit LA règle (locale + nd) — une caméra restaurée
+// dans son étage doit pouvoir y REVENIR par 🏠, pas être ramenée à la racine.
+noterSession(poseVueCourante())
 // Le lien APRÈS la session : 🏠 Session doit désigner la vue du DOCUMENT, pas
 // celle où un lien vient de nous emmener — sinon « revenir au début » ramènerait
 // là où le lien pointe, et le repère deviendrait un doublon du lien.
@@ -22377,6 +22446,36 @@ window.addEventListener('keyup', (e) => {
    * banc de persistance paierait 800 ms d'incertitude avant de relire le
    * disque. Passe par `flushNow`, le MÊME chemin que la bascule de document. */
   flushEcritures: () => persist.flushNow(),
+  /**
+   * T5c — TÉLÉPORTATION directe dans un étage : le prérequis du banc
+   * > 10^308 de T6 (aucun geste ne sait y naviguer en temps de banc).
+   * DÉFENSIVE : un nd invalide ou inconnu est un refus NOMMÉ, la caméra n'a
+   * pas bougé. Saut NET (`allerEtage` instantané), comme un repère
+   * inter-étage — le MÊME chemin que le clic, pas un deuxième écrivain.
+   */
+  teleporter: (nd: number, x: number, y: number, zoom: number) => {
+    // Les REFUS d'abord, sans le moindre effet de bord (garde T5c, N-2) :
+    // un refus qui aurait déjà stoppé l'inertie ne serait plus « la caméra
+    // n'a pas bougé ». NB (N-3) : un zoom local posé HORS de la bande stable
+    // de l'étage n'est pas gardé ici — il est auto-corrigé par la première
+    // bascule du prochain `zoomAt` (le mécanisme d'hystérésis existant).
+    if (!Number.isInteger(nd) || nd < 0 || ![x, y, zoom].every(Number.isFinite) || zoom <= 0) {
+      return { ok: false, raison: `arguments invalides (nd ${String(nd)}, zoom ${String(zoom)})` }
+    }
+    if (nd !== 0 && camera.table.get(nd) === undefined) {
+      return { ok: false, raison: `nœud ${nd} inconnu de la table` }
+    }
+    camera.stopGlide()
+    if (nd === 0) {
+      camera.x = camera.tx = x
+      camera.y = camera.ty = y
+      camera.zoom = camera.tzoom = zoom
+    } else {
+      camera.allerEtage(nd, x, y, zoom, true)
+    }
+    camera.dirty = true
+    return { ok: true, node: camera.node, raison: null }
+  },
   galerieDoc: () => {
     const vivants = strokes.filter((s) => !s.deleted)
     vivants.sort((a, b) => a.order - b.order || a.id - b.id)

@@ -1441,7 +1441,12 @@ export class LayerStack {
 
   /** Origine flottante déplacée : décale tous les champs de chunks. */
   shift(dx: number, dy: number): void {
-    for (const sc of this.scenes) for (const f of this.champs(sc)) f.shift(dx, dy)
+    // LA RACINE SEULEMENT (garde T5c, correctif B-1) : le rite d'origine
+    // flottante translate le monde de la RACINE — les champs PAR NŒUD sont en
+    // unités de leur nœud, INVARIANTS par ce rite. Les décaler les déplaçait
+    // de 2^(32·étage) fois le bon vecteur, en divergence des recs (que la
+    // boucle du rite filtre désormais pareil, main.ts).
+    for (const sc of this.scenes) sc.chunks.shift(dx, dy)
   }
 
   /**

@@ -293,13 +293,13 @@ async function descendre(page, j, versEtage, zoomTotal) {
 
 await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
   /* ══ §1 — LE TÉMOIN DU BUG : la table appauvrie sous les traits profonds ══ */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       await tracer(page, cdp, j, 'trait de RACINE', segment(300, 300, 900, 300), 0)
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 300, 900, 300), 1)
-      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) return
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) break section
       await tracer(page, cdp, j, 'trait à l’étage 2', segment(300, 300, 900, 300), 2)
       await flush(page)
       const base = await nomBase(page)
@@ -313,7 +313,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         `nd>0 : ${profondsAvant.map((t) => `${t.id}→nd${t.nd}`).join(' ')} · table ${JSON.stringify(avant.noeudsIds)}`,
         profondsAvant.length === 2 && avant.noeudsIds.length === 2,
       )
-      if (!premisse) return
+      if (!premisse) break section
       // LA MAIN DE L'ONGLET PÉRIMÉ : la table écrasée par une table VIDE.
       await ecrireTableEnBase(page, base, [])
       await page.reload({ waitUntil: 'load' })
@@ -355,10 +355,10 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
   }
 
   /* ══ §1bis — LA TABLE NE RECULE JAMAIS : l'autosave écrit l'UNION ══ */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1 (table mémoire = {1})', segment(300, 300, 900, 300), 1)
       await flush(page)
       const base = await nomBase(page)
@@ -391,13 +391,13 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
    * différée SEULE ne part pas (le guard de `flush` ne liste pas
    * `noeudsDirty` — un accident qui protège), d'où le témoin discriminant :
    * l'état ARMÉ de la file, pas une écriture à 800 ms. */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       await tracer(page, cdp, j, 'trait de RACINE', segment(300, 300, 900, 300), 0)
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 300, 900, 300), 1)
-      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) return
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) break section
       await tracer(page, cdp, j, 'trait à l’étage 2', segment(300, 300, 900, 300), 2)
       await flush(page)
       const base = await nomBase(page)
@@ -408,7 +408,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         `nd>0 ${avant.traits.filter((t) => t.nd > 0).length} · table ${JSON.stringify(avant.noeudsIds)}`,
         avant.traits.filter((t) => t.nd > 0).length === 2 && avant.noeudsIds.length === 2,
       )
-      if (!premisse) return
+      if (!premisse) break section
       // LA TABLE TRONQUÉE : le nœud 1 survit, le 2 disparaît — la base MIXTE.
       await ecrireTableEnBase(page, base, [avant.noeuds[0]])
       await page.reload({ waitUntil: 'load' })
@@ -449,20 +449,20 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
   }
 
   /* ══ §2 — L'ALLER-RETOUR SAIN à deux étages, au pixel ══ */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       await tracer(page, cdp, j, 'trait de RACINE', segment(300, 260, 900, 260), 0)
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 300, 900, 300), 1)
-      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) return
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) break section
       await tracer(page, cdp, j, 'trait à l’étage 2', segment(300, 300, 900, 300), 2)
       // REMONTÉE à l'étage 1, PUIS le trait-pixel : entre son tracé et le
       // flush, la caméra ne bouge plus — la pose sauvée est celle du tracé,
       // le rechargement doit remontrer la même encre au même endroit.
       await poserZoom(page, 2 ** 33)
       const cam = await page.evaluate(() => window.__encre.etageCam())
-      if (!j.cas('prémisse · la remontée rend le nœud 1', 'node 1', `node ${cam.node}`, cam.node === 1)) return
+      if (!j.cas('prémisse · la remontée rend le nœud 1', 'node 1', `node ${cam.node}`, cam.node === 1)) break section
       await tracer(page, cdp, j, 'trait-PIXEL à l’étage 1 (bande y∈[460,540])', segment(300, 500, 900, 500), 1)
       await flush(page)
       const pxAvant = await pixelsEncre(page, 460, 540)
@@ -506,13 +506,13 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
   }
 
   /* ══ §3 — RÉIMPORT `.encre` PROFOND → BASE, et LA SORTIE de la préservation ══ */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       await tracer(page, cdp, j, 'trait de RACINE', segment(300, 300, 900, 300), 0)
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 300, 900, 300), 1)
-      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) return
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) break section
       await tracer(page, cdp, j, 'trait à l’étage 2', segment(300, 300, 900, 300), 2)
       await flush(page)
       // LE FICHIER SAIN — l'archive de secours, prise AVANT le sinistre.
@@ -520,7 +520,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         const r = await window.__encre.encreExporter(false)
         return r.ok ? window.__encre.encreOctets() : null
       })
-      if (!j.cas('prémisse · l’export `.encre` profond sort', 'base64 non nul', b64 === null ? 'REFUS' : `${b64.length} car.`, b64 !== null)) return
+      if (!j.cas('prémisse · l’export `.encre` profond sort', 'base64 non nul', b64 === null ? 'REFUS' : `${b64.length} car.`, b64 !== null)) break section
       const base = await nomBase(page)
       /**
        * TÉMOIN B1 (garde) : le document DIVERGE du fichier APRÈS l'export —
@@ -542,7 +542,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         `guides ${avantSinistre.metaClefs.includes('guides') ? 'présent' : 'ABSENT'} · repères ${avantSinistre.bookmarks?.reperes?.length ?? 0}`,
         avantSinistre.metaClefs.includes('guides') && (avantSinistre.bookmarks?.reperes?.length ?? 0) === 1,
       )
-      if (!premisseB1) return
+      if (!premisseB1) break section
       // LE SINISTRE (rejoué du §1) : table écrasée, rechargement, préservation.
       await ecrireTableEnBase(page, base, [])
       await page.reload({ waitUntil: 'load' })
@@ -612,11 +612,11 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
   }
 
   /* ══ §4 — `?ro=1` : l'onglet d'instrument n'écrit RIEN ══ */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       await tracer(page, cdp, j, 'trait de RACINE', segment(300, 300, 900, 300), 0)
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 500, 900, 500), 1)
       await flush(page)
       const base = await nomBase(page)
@@ -741,7 +741,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
   }
 
   /* ══ §5 — LE VERROU : deux onglets, un seul écrivain ══ */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       const ecrA = await ecriture(page)
@@ -843,13 +843,13 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
    * JAMAIS une pose locale en racine), le `.encre` profond, et le mémo de
    * profondeur d'A2 (même id de nœud, autre profondeur → l'étage se
    * RECALCULE). */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     try {
       await tracer(page, cdp, j, 'trait de RACINE', segment(300, 260, 900, 260), 0)
-      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
       await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 300, 900, 300), 1)
-      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) return
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) break section
       await tracer(page, cdp, j, 'trait à l’étage 2', segment(300, 300, 900, 300), 2)
       await tracer(page, cdp, j, 'trait-PIXEL au fond (bande y∈[460,540])', segment(300, 500, 900, 500), 2)
       await flush(page)
@@ -865,7 +865,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         `node ${poseAvant.nd} · ${pxAvant.n} px`,
         poseAvant.nd === 2 && pxAvant.n >= 200,
       )
-      if (!premisse) return
+      if (!premisse) break section
 
       /* — b. LE TÉMOIN B20 à deux étages : reload → dans l'étage, au bit — */
       await page.reload({ waitUntil: 'load' })
@@ -942,7 +942,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         manif === null ? 'EXPORT REFUSÉ' : `nd ${manif.camera.nd} · zoom ${manif.camera.zoom}`,
         manif !== null && manif.camera.nd === 2 && manif.camera.zoom < 1e6,
       )
-      if (!premisseE) return
+      if (!premisseE) break section
       await poserZoom(page, 1) // remonter à la racine : l'import doit REDESCENDRE seul
       const haut = await page.evaluate(() => window.__encre.camera.node)
       j.cas('prémisse · la remontée rend la racine avant l’import', 'node 0', `node ${haut}`, haut === 0)
@@ -996,7 +996,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
    * l'arbre T5b-avant-correctif, vert sur le nu (anti-régression) ET le
    * final. L'assertion porte la POSE ÉCRAN retrouvée, pas seulement
    * l'absence d'annonce (n°124 — deux compteurs, deux causes). */
-  {
+  section: {
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
     const warnsEtage = []
     page.on('console', (m) => {
@@ -1015,7 +1015,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         `node ${prov.node} · entrees ${prov.entrees}`,
         prov.node === 1 && prov.entrees === 0,
       )
-      if (!premisse) return
+      if (!premisse) break section
       const composee = await page.evaluate(() => ({
         x: window.__encre.camera.tx, y: window.__encre.camera.ty, zoom: window.__encre.camera.tzoom,
       }))
@@ -1054,6 +1054,365 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
           avertEtage.length === 0,
       )
       j.cas('§6bis · aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ §7 — LES REPÈRES PROFONDS (T5c : le bug n°1 du gate + B11) ══
+   * §7a joue LE GESTE EXACT de Reda sur SA sauvegarde (l'archive COMMITTÉE du
+   * dépôt, lue en lecture seule et épinglée au sha en prémisse) : cliquer
+   * « bug 3 » (repère composé ×8,4e46, sans nd). §7b/c/d : le repère NEUF
+   * profond (ancre + matérialisation + voyage exact), la sonde de
+   * téléportation, et B11 (recentrer suit l'étage). */
+  section: {
+    const { readFileSync } = await import('node:fs')
+    const { createHash } = await import('node:crypto')
+    const { fileURLToPath } = await import('node:url')
+    /**
+     * L'ORIGINAL du dépôt, par `fileURLToPath` (chemin à ESPACES — jamais
+     * `.pathname`, n°128) : un scratchpad de session meurt au /clear, un banc
+     * de garde ne peut pas en dépendre (bloquant de la garde banc T5c). Une
+     * LECTURE ne touche pas à l'intégrité de l'archive — et le sha L'ÉPINGLE
+     * en prémisse : les chiffres du § décrivent CE contenu, pas un homonyme.
+     */
+    const FIXTURE = fileURLToPath(
+      new URL('../docs/archives-campagnes/chantier-mur-f64/sauvegarde-reda-2026-08-22-0437.encre', import.meta.url),
+    )
+    const fixtureOctets = readFileSync(FIXTURE)
+    const fixtureSha = createHash('sha256').update(fixtureOctets).digest('hex')
+    const fixtureB64 = fixtureOctets.toString('base64')
+    // Le COMPTE de nœuds du fichier, lu EN NODE (le « 14 » du registre est un
+    // compte d'entrées — la sonde `taille`, elle, publie une BORNE, ids épars
+    // compris : 36 sur cette fixture, cf. la note B31 de T5a).
+    // ⚠️ LA CICATRICE DU B28 ORIGINEL, mesurée sur la fixture : l'entrée
+    // {id:12, parent:11} est ORPHELINE (le parent 11 manque — une chaîne
+    // amputée par l'écrasement de table du 2026-08-22, la classe que
+    // `materialiser`-remonte-la-chaîne de T5a a fermée pour l'avenir).
+    // `charger` la REFUSE, aucun trait vivant ne la référence (315/315
+    // chargent, 0 préservé) : la session porte donc UNE entrée de moins que
+    // le fichier, et c'est le comportement défensif juste. La caméra du
+    // fichier est le « zoom composé 1,9e68 » du registre, textuel.
+    const nbNoeudsFixture = (ouvrirEncre(fixtureB64).manifeste.noeuds ?? []).length
+    const nbChargeables = nbNoeudsFixture - 1
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+    try {
+      /* — §7a. LA FIXTURE : le clic « bug 3 » — */
+      const imp = await page.evaluate(async (b) => await window.__encre.encreImporter(b), fixtureB64)
+      await dodo(page, 900)
+      const doc0 = await etatDoc(page)
+      const profonds0 = Object.entries(doc0.compte).filter(([k]) => k !== '0').reduce((a, [, v]) => a + v, 0)
+      const reps = await page.evaluate(() => window.__encre.reperes())
+      const bug3 = (reps.reperes ?? []).find((r) => /bug ?3/i.test(r.nom))
+      const premisseF = j.cas(
+        'prémisse · la fixture de Reda est chargée ET ÉPINGLÉE au sha (704 traits, 315 profonds, la table du fichier, « bug 3 » composé sans nd)',
+        `sha 4406bd8c… · import ok · ${nbNoeudsFixture} entrées de table chargées`,
+        `sha ${fixtureSha.slice(0, 16)} · ok ${imp.ok} · traits ${doc0.total} · profonds ${profonds0} · entrées ${doc0.entrees.length}/${nbChargeables} chargeables (fichier ${nbNoeudsFixture}, l'orpheline 12→11 refusée) · bug3 ${bug3 ? `×${bug3.zoom.toExponential(1)} nd ${String(bug3.nd)}` : 'ABSENT'}`,
+        fixtureSha.startsWith('4406bd8ce896154a') &&
+          imp.ok === true && doc0.total === 704 && profonds0 === 315 && doc0.entrees.length === nbChargeables &&
+          bug3 !== undefined && bug3.nd === undefined && bug3.zoom > 2 ** 52,
+      )
+      if (!premisseF) break section
+      const base = await nomBase(page)
+      await flush(page)
+      // LA RÉFÉRENCE PIXEL se prend depuis la VUE GLOBALE (la caméra
+      // d'ouverture de la fixture est quelque part en profondeur — mesurer
+      // depuis là comparerait du vide à du vide, n°101) ; et la prémisse
+      // crie si la bande est morte.
+      await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await dodo(page, 1200)
+      const pxRacineAvant = await pixelsEncre(page, 200, 600)
+      const premissePx = j.cas(
+        'prémisse · la vue globale montre l’encre de la fixture',
+        '≥ 200 px dans la bande',
+        `${pxRacineAvant.n} px`,
+        pxRacineAvant.n >= 200,
+      )
+      if (!premissePx) break section
+      // LE CLIC (le geste du gate), et l'annonce attendue.
+      await page.evaluate((id) => window.__encre.reperesOps.aller(id), bug3.id)
+      const toastTexte = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+      await dodo(page, 1200)
+      await dodo(page, 1200)
+      const apresClic = await page.evaluate(() => ({
+        node: window.__encre.camera.node,
+        etage: window.__encre.etageCam().etage,
+      }))
+      j.cas(
+        'gate · le clic « bug 3 » est ANNONCÉ comme approximatif (⌛ ROUGE ATTENDU sur l’arbre nu — aucune annonce avant T5c)',
+        'toast « version antérieure — position approximative »',
+        `« ${toastTexte.slice(0, 70)} » · après : node ${apresClic.node} · étage ${apresClic.etage}`,
+        /version antérieure/.test(toastTexte) && /approximative/.test(toastTexte),
+      )
+      // AUCUNE écriture parasite : les nœuds sœurs de la redescente restent
+      // PROVISOIRES, la caméra ne persiste jamais un nd provisoire.
+      await flush(page)
+      await dodo(page, 1100)
+      const brut1 = await baseBrute(page, base)
+      const camEnBase = brut1.traits.length >= 0 ? await page.evaluate(async (b) => {
+        const db = await new Promise((res, rej) => { const rq = indexedDB.open(b); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error) })
+        const cam = await new Promise((res, rej) => { const tx = db.transaction('meta', 'readonly'); const q = tx.objectStore('meta').get('camera'); tx.oncomplete = () => res(q.result); tx.onerror = () => rej(tx.error) })
+        db.close()
+        return cam ?? null
+      }, base) : null
+      j.cas(
+        'gate · le voyage raté n’écrit RIEN de cassé : table intacte, caméra jamais persistée sur un nœud sœur provisoire',
+        `${nbChargeables} ids de nœuds en base (les chargeables du fichier), meta.camera.nd absent OU parmi eux (jamais un sœur neuf)`,
+        `table ${brut1.noeudsIds.length} · camera.nd ${String(camEnBase?.nd)}`,
+        brut1.noeudsIds.length === nbChargeables &&
+          (camEnBase?.nd === undefined || brut1.noeudsIds.includes(camEnBase.nd)),
+      )
+      /**
+       * LA SORTIE : la vue globale (le même appel que F) ramène à la racine.
+       * L'oracle est le DOCUMENT (n°48) : `node 0` + les 704 traits intacts.
+       * Le PIXEL immédiat n'est PAS asserté ici, et c'est mesuré : après un
+       * aller-retour à ~10^46 le voyage a déclenché un REBASAGE (cadre
+       * recalculé, légitime) et le champ est en zone froide au-delà de la
+       * patience d'un banc (autopsié : node 0, cadre valide, 0 px à 4,5 s —
+       * un transitoire de RENDU préexistant, pas une perte). Le pixel se
+       * prouve deux cas plus bas, sur le rendu FRAIS d'après reload.
+       */
+      await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await dodo(page, 1200)
+      await dodo(page, 1200)
+      const retour = await page.evaluate(() => ({
+        node: window.__encre.camera.node,
+        traits: window.__encre.strokes.filter((s) => !s.deleted).length,
+      }))
+      const pxRacineApres = await pixelsEncre(page, 200, 600)
+      j.note(`sortie F post-voyage : pixels immédiats ${pxRacineApres.n} (informatif — zone froide, cf. le cas)`)
+      j.cas(
+        'gate · la SORTIE (vue globale = touche F) ramène à la RACINE, le document INTACT (la vérité du document, n°48)',
+        'node 0 · 704 traits vivants',
+        `node ${retour.node} · ${retour.traits} traits`,
+        retour.node === 0 && retour.traits === 704,
+      )
+      // Les 315 profonds SURVIVENT au voyage + flush + reload — et le rendu
+      // FRAIS remontre l'encre racine au pixel.
+      await flush(page)
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 900)
+      const doc1 = await etatDoc(page)
+      const profonds1 = Object.entries(doc1.compte).filter(([k]) => k !== '0').reduce((a, [, v]) => a + v, 0)
+      j.cas(
+        'gate · les 315 nd profonds sont TOUS là après le voyage + flush + reload',
+        '704 traits · 315 profonds · 0 préservé',
+        `traits ${doc1.total} · profonds ${profonds1} · préservés ${String(doc1.ndPreserves)}`,
+        doc1.total === 704 && profonds1 === 315 && (doc1.ndPreserves === 0 || doc1.ndPreserves === null),
+      )
+      await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await dodo(page, 1500)
+      const pxFrais = await pixelsEncre(page, 200, 600)
+      j.cas(
+        'gate · l’encre racine se REVOIT au pixel sur le rendu frais (vue globale après reload)',
+        `bande vivante, à ±25 % de ${pxRacineAvant.n} px`,
+        `${pxFrais.n} px`,
+        pxFrais.n > 0 && Math.abs(pxFrais.n - pxRacineAvant.n) / Math.max(pxRacineAvant.n, 1) < 0.25,
+      )
+      j.cas('§7a · aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ §7b/c/d — REPÈRE NEUF PROFOND · TÉLÉPORTATION · B11 ══ */
+  section: {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+    try {
+      await tracer(page, cdp, j, 'trait de RACINE (le décor)', segment(300, 260, 900, 260), 0)
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
+      // Un trait à l'étage 1 AVANT la seconde descente : c'est lui qui élargit
+      // la BUTÉE de zoom (le plafond suit l'encre la plus fine — sur un
+      // document au seul trait racine, la cible 2^65 serait clampée et la
+      // caméra resterait au nœud 1, mesuré au run 3). L'étage du REPÈRE (le
+      // 2), lui, reste VIERGE : c'est le témoin.
+      await tracer(page, cdp, j, 'trait à l’étage 1 (élargit la butée)', segment(300, 300, 900, 300), 1)
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) break section
+      const avantPose = await page.evaluate(() => window.__encre.noeuds().entrees.length)
+      // §7b — POSER SUR DU VIDE : la matérialisation est LA raison d'être.
+      const pose = await page.evaluate(() => {
+        const r = window.__encre.reperesOps.ajouter('profond-T5c')
+        return r === null ? null : { id: r.id, nd: r.nd, x: r.x, y: r.y, zoom: r.zoom }
+      })
+      const apresPose = await page.evaluate(() => ({
+        entrees: window.__encre.noeuds().entrees.length,
+        node: window.__encre.camera.node,
+      }))
+      const premisseP = j.cas(
+        'T5c · poser un repère sur un étage VIERGE le MATÉRIALISE et l’adresse porte nd (⌛ ROUGE ATTENDU sur l’arbre nu)',
+        'avant : 1 entrée (le nœud 1, habité) ; après : 2 (le nœud 2 du repère, né VIERGE), repère nd 2',
+        `avant ${avantPose} · après ${apresPose.entrees} · repère ${pose ? `nd ${String(pose.nd)}` : 'REFUSÉ'}`,
+        avantPose === 1 && apresPose.entrees === 2 && pose !== null && pose.nd === 2,
+      )
+      if (!premisseP) break section
+      // Le trait-pixel du fond (le témoin visuel de l'arrivée), PUIS flush.
+      await tracer(page, cdp, j, 'trait-PIXEL au fond (bande y∈[460,540])', segment(300, 500, 900, 500), 2)
+      await flush(page)
+      const base = await nomBase(page)
+      const camBase = await page.evaluate(async (b) => {
+        const db = await new Promise((res, rej) => { const rq = indexedDB.open(b); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error) })
+        const cam = await new Promise((res, rej) => { const tx = db.transaction('meta', 'readonly'); const q = tx.objectStore('meta').get('camera'); tx.oncomplete = () => res(q.result); tx.onerror = () => rej(tx.error) })
+        db.close()
+        return cam ?? null
+      }, base)
+      j.cas(
+        'T5c · la POSE CAMÉRA a suivi la matérialisation du repère (la re-marque de T5b joue ici aussi)',
+        'meta.camera.nd = 2 en base',
+        `camera.nd ${String(camBase?.nd)}`,
+        camBase?.nd === 2,
+      )
+      // §7b — fermer/rouvrir, partir AILLEURS, puis LE CLIC : arrivée exacte.
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 1100)
+      await page.evaluate(() => window.__encre.reperesOps.allerPredefini('globale'))
+      await dodo(page, 1200)
+      const loin = await page.evaluate(() => window.__encre.camera.node)
+      j.cas('prémisse · la vue globale a quitté l’étage', 'node 0', `node ${loin}`, loin === 0)
+      await page.evaluate((id) => window.__encre.reperesOps.aller(id), pose.id)
+      const sitot = await page.evaluate(() => window.__encre.camera.poseLocale())
+      await dodo(page, 900)
+      const pxFond = await pixelsEncre(page, 460, 540)
+      j.cas(
+        'T5c · le clic INTER-étage est un SAUT NET vers la pose EXACTE — l’encre du fond au pixel (⌛ ROUGE ATTENDU sur l’arbre nu)',
+        'node 2 et pose au bit SITÔT le clic (sans attendre un lissage), bande vivante',
+        `node ${sitot.nd} · pose ${sitot.x === pose.x && sitot.z === pose.zoom ? 'au bit' : 'DIFFÈRE'} · ${pxFond.n} px`,
+        sitot.nd === 2 && sitot.x === pose.x && sitot.y === pose.y && sitot.z === pose.zoom && pxFond.n > 0,
+      )
+      // §7b — INTRA-étage : le glissement (cibles posées, le lissage voyage).
+      await page.evaluate(() => window.__encre.camera.panDirect(120, 60))
+      await dodo(page, 400)
+      await page.evaluate((id) => window.__encre.reperesOps.aller(id), pose.id)
+      const glisse = await page.evaluate(() => window.__encre.camera.poseLocale())
+      j.cas(
+        'T5c · le clic INTRA-étage GLISSE : cibles posées au bit, la pose courante suit par le lissage existant',
+        'node 2, tx/ty/tz = la cible, x encore en route (≠ cible) sitôt le clic',
+        `node ${glisse.nd} · cibles ${glisse.tx === pose.x && glisse.tz === pose.zoom ? 'au bit' : 'DIFFÈRENT'} · en-route ${glisse.x !== pose.x}`,
+        glisse.nd === 2 && glisse.tx === pose.x && glisse.ty === pose.y && glisse.tz === pose.zoom && glisse.x !== pose.x,
+      )
+      await dodo(page, 800)
+      // §7c — LA TÉLÉPORTATION (le prérequis du banc T6).
+      const tp = await page.evaluate(() => {
+        const E = window.__encre
+        if (typeof E.teleporter !== 'function') return { sondeAbsente: true }
+        const refus = E.teleporter(9, 0, 0, 1)
+        const avant = E.camera.node
+        const aller = E.teleporter(0, 10, 20, 4)
+        const nodeRacine = E.camera.node
+        const retour = E.teleporter(2, 5, 6, 2)
+        const p = E.camera.poseLocale()
+        return { refus, avant, aller, nodeRacine, retour, pose: { nd: p.nd, x: p.x, y: p.y, z: p.z } }
+      })
+      j.cas(
+        'T5c · `teleporter` : aller-retour EXACT, et le nd inconnu est un refus NOMMÉ qui ne bouge pas la caméra (⌛ ROUGE ATTENDU sur l’arbre nu — sonde absente)',
+        'refus(9) nommé sans bouger · racine exacte · retour étage 2 au bit',
+        tp.sondeAbsente ? 'SONDE ABSENTE' : `refus ${tp.refus.ok === false && /inconnu/.test(tp.refus.raison ?? '')} (resté ${tp.avant}) · racine ${tp.nodeRacine} · retour ${JSON.stringify(tp.pose)}`,
+        tp.sondeAbsente !== true && tp.refus.ok === false && /inconnu/.test(tp.refus.raison ?? '') && tp.avant === 2 &&
+          tp.aller.ok === true && tp.nodeRacine === 0 &&
+          tp.retour.ok === true && tp.pose.nd === 2 && tp.pose.x === 5 && tp.pose.y === 6 && tp.pose.z === 2,
+      )
+      // §7d — B11 : RECENTRER suit l'étage, dans les deux sens.
+      const b11 = await page.evaluate((id) => {
+        const E = window.__encre
+        // Au fond (node 2) : un repère RACINE recentré depuis l'étage → nd 2.
+        const neuf = E.reperesOps.ajouter('temoin-b11')
+        E.teleporter(0, 0, 0, 1)
+        E.reperesOps.recentrer(neuf.id)
+        const apresRacine = E.reperes().reperes.find((r) => r.id === neuf.id)
+        E.teleporter(2, 5, 6, 2)
+        E.reperesOps.recentrer(id)
+        const apresEtage = E.reperes().reperes.find((r) => r.id === id)
+        return {
+          racine: { nd: apresRacine?.nd, zoom: apresRacine?.zoom },
+          etage: { nd: apresEtage?.nd, zoom: apresEtage?.zoom },
+        }
+      }, pose.id)
+      j.cas(
+        'B11 · RECENTRER suit l’étage dans les deux sens — jamais une pose d’un référentiel étiquetée de l’autre (⌛ ROUGE ATTENDU sur l’arbre nu)',
+        'recentré à la racine : nd absent · recentré à l’étage 2 : nd 2',
+        `racine ${JSON.stringify(b11.racine)} · étage ${JSON.stringify(b11.etage)}`,
+        b11.racine.nd === undefined && b11.etage.nd === 2,
+      )
+      j.cas('§7bcd · aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ §7e — LE REBASAGE N'ATTEINT PAS LE MONDE PROFOND (garde T5c, B-1) ══
+   * Le rite d'origine flottante translate le monde de la RACINE ; le monde
+   * profond, exprimé dans ses nœuds, doit être INVARIANT. Avant le correctif,
+   * la boucle des traits décalait TOUT : les recs profonds recevaient le
+   * vecteur racine (~1,5e12) en unités LOCALES puis étaient PERSISTÉS — le
+   * repère profond (filtré, immobile) cliquait ensuite dans le vide : le bug
+   * n°1 ressuscité par le moteur. Le témoin prouve LES DEUX moitiés : le rite
+   * continue de décaler la racine (au dx exact), et le profond ne bouge pas
+   * d'un bit. */
+  section: {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+    try {
+      await tracer(page, cdp, j, 'trait de RACINE', segment(300, 260, 900, 260), 0)
+      if (!(await descendre(page, j, 1, 2 ** 33))) break section
+      await tracer(page, cdp, j, 'encre PROFONDE (nd 1)', segment(300, 300, 900, 300), 1)
+      await tracer(page, cdp, j, 'trait-PIXEL au fond (bande y∈[460,540])', segment(300, 500, 900, 500), 1)
+      const rep = await page.evaluate(() => {
+        const r = window.__encre.reperesOps.ajouter('profond-B1')
+        return r === null ? null : { id: r.id, nd: r.nd, x: r.x, zoom: r.zoom }
+      })
+      const avantRecs = await page.evaluate(() =>
+        window.__encre.strokes.filter((s) => !s.deleted).map((s) => ({ id: s.id, nd: s.nd ?? 0, ox: s.originX, wx0: s.wx0 })),
+      )
+      const premisseR = j.cas(
+        'prémisse · encre racine + encre profonde + repère profond (nd 1) en place',
+        '3 traits (1 racine, 2 profonds), repère nd 1',
+        `traits ${avantRecs.length} · profonds ${avantRecs.filter((s) => s.nd !== 0).length} · repère ${rep ? `nd ${String(rep.nd)}` : 'REFUSÉ'}`,
+        avantRecs.length === 3 && avantRecs.filter((s) => s.nd !== 0).length === 2 && rep !== null && rep.nd === 1,
+      )
+      if (!premisseR) break section
+      // Remonter à la racine (saut net), puis LE REBASAGE forcé par la sonde
+      // (|centre|×zoom ≥ 1e12 par la POSITION, à zoom 1 — l'instrument de la
+      // preuve du rite, réutilisé tel quel).
+      await page.evaluate(() => window.__encre.teleporter(0, 0, 0, 1))
+      await dodo(page, 300)
+      const rb = await page.evaluate(() => window.__encre.rebaser(1.5))
+      const apresRecs = await page.evaluate(() =>
+        window.__encre.strokes.filter((s) => !s.deleted).map((s) => ({ id: s.id, nd: s.nd ?? 0, ox: s.originX, wx0: s.wx0 })),
+      )
+      const dx = rb.demande.x - rb.apres.x
+      const racineAvant = avantRecs.find((s) => s.nd === 0)
+      const racineApres = apresRecs.find((s) => s.id === racineAvant.id)
+      const premisseRb = j.cas(
+        'prémisse · le rebasage a EU LIEU et le rite fait toujours son travail RACINE (le rec racine décalé du dx exact)',
+        'rebase vrai, dx ~1,5e12, originX racine décalé de dx au bit',
+        `rebase ${rb.rebase} · dx ${dx.toExponential(2)} · racine ${racineApres.ox === racineAvant.ox - dx ? 'décalée au bit' : 'PAS décalée du dx'}`,
+        rb.rebase === true && Math.abs(dx) >= 1e12 && racineApres.ox === racineAvant.ox - dx,
+      )
+      if (!premisseRb) break section
+      const profondsIntacts = avantRecs
+        .filter((s) => s.nd !== 0)
+        .every((av) => {
+          const ap = apresRecs.find((s) => s.id === av.id)
+          return ap !== undefined && ap.ox === av.ox && ap.wx0 === av.wx0
+        })
+      j.cas(
+        'B-1 · le monde PROFOND est INVARIANT par le rite — recs au BIT dans leur nœud (⌛ ROUGE ATTENDU sur l’arbre T5c-avant-B-1)',
+        'originX et wx0 des 2 traits profonds identiques avant/après le rebasage',
+        profondsIntacts ? 'au bit' : `DÉCALÉS (ex : ${JSON.stringify(apresRecs.find((s) => s.nd !== 0))})`,
+        profondsIntacts,
+      )
+      // Le re-clic du repère profond APRÈS le rebasage : l'encre au pixel.
+      await page.evaluate((id) => window.__encre.reperesOps.aller(id), rep.id)
+      await dodo(page, 900)
+      const arrive = await page.evaluate(() => window.__encre.camera.poseLocale())
+      const pxApresRebase = await pixelsEncre(page, 460, 540)
+      j.cas(
+        'B-1 · le repère profond retrouve son encre APRÈS le rebasage (⌛ ROUGE ATTENDU sur l’arbre T5c-avant-B-1)',
+        'node 1, pose au bit, bande vivante',
+        `node ${arrive.nd} · pose ${arrive.x === rep.x && arrive.z === rep.zoom ? 'au bit' : 'DIFFÈRE'} · ${pxApresRebase.n} px`,
+        arrive.nd === 1 && arrive.x === rep.x && arrive.z === rep.zoom && pxApresRebase.n > 0,
+      )
+      j.cas('§7e · aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
     } finally {
       await fermer()
     }

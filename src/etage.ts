@@ -974,6 +974,17 @@ export function ndValide(nd: unknown): number {
   return typeof nd === 'number' && Number.isInteger(nd) && nd > 0 ? nd : 0
 }
 
+/**
+ * UNE POSE COMPOSÉE (racine) EST-ELLE AU-DELÀ DE CE QU'UN f64 ADRESSE AU
+ * PIXEL ? (T5c) — `ulp(x)·zoom ≥ 1 px ⟺ |x|·zoom ≥ 2^52`, la borne de la
+ * MANTISSE du f64, pas un seuil arbitraire. C'est LA règle des annonces
+ * « position approximative » (le voyage d'un repère legacy, le lien `#v=`,
+ * le badge « ≈ » de la liste) — trois consommateurs, UNE écriture (n°66).
+ */
+export function poseComposeeApproximative(x: number, y: number, zoom: number): boolean {
+  return zoom * Math.max(Math.abs(x), Math.abs(y), 1) >= 2 ** 52
+}
+
 export function noeudsSelfTest(): { refuses: number; taille: number; erreur: string | null } {
   try {
     const t = new TableNoeuds()

@@ -1,4 +1,4 @@
-import { ndValide } from './etage'
+import { ndValide, poseComposeeApproximative } from './etage'
 import { installRowDrag } from './rowdrag'
 import { onPopoverChange, togglePopover } from './tools'
 
@@ -104,6 +104,22 @@ export interface Pose {
 
 export interface RepereHote {
   poseCourante(): Pose
+  /**
+   * La pose courante, ANCRABLE (T5c) : si la caméra est sur un nœud
+   * PROVISOIRE, l'hôte le MATÉRIALISE d'abord (un repère est une raison
+   * légitime de faire entrer un étage vierge au fichier — sans ça, l'adresse
+   * pointerait un nœud que la persistance n'écrit jamais et le repère se
+   * perdrait au rechargement). Pour ce qui PERSISTE une adresse (poser,
+   * recentrer) ; `poseCourante` reste la lecture pure (session, lien).
+   */
+  poseAncrable(): Pose
+  /** La pose pour un LIEN d'URL : COMPOSÉE (le domaine lisible du hash `#v=`),
+   * avec `approx` vrai quand la profondeur dépasse ce qu'un f64 composé sait
+   * adresser au pixel — l'appelant l'ANNONCE au moment de copier. */
+  poseLien(): { pose: Pose; approx: boolean }
+  /** L'étage d'un nœud (profondeur sous la racine), ou `null` s'il est inconnu
+   * du document — pour le badge de la liste, jamais pour décider d'un voyage. */
+  etageDuNoeud(nd: number): number | null
   /** Va à la pose par le chemin de caméra EXISTANT (cibles + interpolation). */
   allerA(p: Pose, instantane: boolean): void
   /** Cadre toute l'encre — le MÊME appel que la touche `F`. Faux = rien à
@@ -273,10 +289,16 @@ let dossierNeuf = -1
  */
 export function shiftReperes(dx: number, dy: number): void {
   for (const r of reperes) {
+    // T5c : le rite de rebasage translate le monde de la RACINE — le monde
+    // PROFOND, exprimé dans ses nœuds, est INVARIANT par ce rite. Un repère
+    // profond décalé du vecteur racine partirait de 2^(32·étage) fois le bon
+    // vecteur DANS son nœud. Même invariant que la boucle des traits et
+    // `stack.shift` (correctif B-1 : les trois sites filtrent désormais).
+    if (r.nd !== undefined && r.nd !== 0) continue
     r.x -= dx
     r.y -= dy
   }
-  if (poseSession !== null) {
+  if (poseSession !== null && (poseSession.nd === undefined || poseSession.nd === 0)) {
     poseSession.x -= dx
     poseSession.y -= dy
   }
@@ -354,7 +376,10 @@ function refuse(quoi: string): boolean {
 
 export function ajouterRepere(nom?: string): Repere | null {
   if (hote === null || refuse('poser un repère')) return null
-  const p = hote.poseCourante()
+  // `poseAncrable` et non `poseCourante` (T5c) : poser un repère sur un étage
+  // VIERGE doit le matérialiser — l'adresse d'un nœud provisoire ne survivrait
+  // pas au rechargement (la persistance ne l'écrit jamais).
+  const p = hote.poseAncrable()
   const r: Repere = {
     id: nextId++,
     nom: texte(nom, `Repère ${reperes.length + 1}`),
@@ -363,6 +388,9 @@ export function ajouterRepere(nom?: string): Repere | null {
     zoom: p.zoom,
     angle: p.angle,
     cree: Date.now(),
+    // Le NŒUD de l'adresse (T5c) — omis à la racine : un repère de surface
+    // garde l'enregistrement d'avant, au bit.
+    ...(p.nd !== undefined && p.nd !== 0 ? { nd: p.nd } : {}),
   }
   // En TÊTE : le dernier posé est celui qu'on cherche (EP trie par date par
   // défaut). Un repère neuf n'entre dans aucun dossier — l'utilisateur l'y
@@ -401,14 +429,20 @@ function allerAuRepere(r: Repere): void {
 }
 
 /** RECENTRER (EP : « met à jour la position sans recréer ») — le repère prend
- * la vue courante et garde son nom, sa place et son dossier. */
+ * la vue courante et garde son nom, sa place et son dossier.
+ * T5c (dette B11 soldée) : le NŒUD suit la pose — l'ancien code réécrivait
+ * `x/y/zoom` depuis la vue sans toucher `r.nd`, et un repère profond recentré
+ * devenait une pose de racine ÉTIQUETÉE d'un étage (ou l'inverse) : exactement
+ * ce que `poseDuRepere` existe pour empêcher. Même ancrage qu'au posé. */
 function recentrer(r: Repere): void {
   if (hote === null || refuse('recentrer un repère')) return
-  const p = hote.poseCourante()
+  const p = hote.poseAncrable()
   r.x = p.x
   r.y = p.y
   r.zoom = p.zoom
   r.angle = p.angle
+  if (p.nd !== undefined && p.nd !== 0) r.nd = p.nd
+  else delete r.nd
   hote.enregistrer()
   hote.toast(`« ${r.nom} » recentré sur la vue courante`)
   rendre()
@@ -633,6 +667,31 @@ function rangeeRepere(r: Repere, index: number): HTMLElement {
   // Le zoom est la moitié de l'information d'un repère : sans lui, deux
   // rangées au même nom sur des échelles différentes sont indiscernables.
   meta.textContent = `×${r.zoom >= 100 ? Math.round(r.zoom) : r.zoom >= 1 ? r.zoom.toFixed(1) : r.zoom.toPrecision(2)}`
+  /**
+   * LA PROFONDEUR (T5c) — le zoom d'un repère PROFOND est LOCAL à son étage :
+   * « ×2.0 » à 10^40 serait un indicateur qui ment sans le badge d'étage
+   * (règle UX). Trois états : « é⟨n⟩ » (repère profond, étage connu),
+   * « é? » (nd inconnu de CE document — le clic refusera, la liste le dit
+   * d'avance), « ≈ » (legacy composé au-delà de ce qu'un f64 adresse au
+   * pixel : ulp(x)·zoom ≥ 1 px ⟺ |x|·zoom ≥ 2^52 — la borne de la mantisse,
+   * pas un seuil arbitraire).
+   */
+  if (r.nd !== undefined && r.nd !== 0) {
+    const et = hote?.etageDuNoeud(r.nd) ?? null
+    const badge = document.createElement('span')
+    badge.className = 'rep-etage'
+    badge.textContent = et === null ? ' é?' : ` é${et}`
+    badge.title = et === null
+      ? 'Étage inconnu de ce document — ce repère ne peut pas être suivi ici'
+      : `Repère profond — étage ${et} (le zoom affiché est local à cet étage)`
+    meta.appendChild(badge)
+  } else if (poseComposeeApproximative(r.x, r.y, r.zoom)) {
+    const badge = document.createElement('span')
+    badge.className = 'rep-etage'
+    badge.textContent = ' ≈'
+    badge.title = 'Repère d’une version antérieure — position approximative à cette profondeur'
+    meta.appendChild(badge)
+  }
   row.appendChild(meta)
 
   const actions = document.createElement('span')
@@ -805,7 +864,15 @@ export function installReperes(h: RepereHote): void {
   btnDossier?.addEventListener('click', () => ajouterDossier())
   btnLien?.addEventListener('click', () => {
     if (hote === null) return
-    copier(lienDeLaVue(hote.poseCourante()), 'Lien de la vue')
+    // T5c : le lien `#v=` reste en pose COMPOSÉE (le domaine lisible d'une
+    // URL) — `poseLien` la rend, avec le drapeau qui dit quand la profondeur
+    // dépasse ce qu'un f64 composé adresse au pixel : on copie quand même, en
+    // le DISANT (un lien approximatif annoncé vaut mieux qu'un bouton muet).
+    {
+      const l = hote.poseLien()
+      if (l.approx) hote.toast('Lien copié — position approximative à cette profondeur (préfère un repère)')
+      copier(lienDeLaVue(l.pose), 'Lien de la vue')
+    }
   })
   // Même câblage que les autres boutons de la barre haute : `stopPropagation`
   // parce qu'un tap d'interface ne doit jamais atteindre les filets
@@ -897,5 +964,5 @@ export const reperesBanc = {
     const r = reperes.find((x) => x.id === id)
     return r ? lienDuRepere(r) : null
   },
-  lienVue: (): string | null => (hote === null ? null : lienDeLaVue(hote.poseCourante())),
+  lienVue: (): string | null => (hote === null ? null : lienDeLaVue(hote.poseLien().pose)),
 }

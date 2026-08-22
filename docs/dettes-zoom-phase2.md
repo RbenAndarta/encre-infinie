@@ -57,6 +57,21 @@
   × 2 arbres, 10 tables à 100 % — le symptôme de Reda NON reproduit en
   headless ; piste restante = rastériseur/GPU, famille n°23.)
 
+- [ ] **A4 — Le rite de rebasage ne translate pas les ORIGINES des nœuds
+  (`ox/oy` de la table) : le monde profond, invariant dans ses nœuds, ne
+  SUIT pas la translation racine.** Découvert par la garde T5c en démolissant
+  le commentaire du filtre `shiftReperes` (son B-1 : la boucle des traits du
+  rite décalait TOUT — les recs profonds recevaient un vecteur RACINE en
+  unités LOCALES, jusqu'à ~10^12 unités, PERSISTÉ ; les champs par nœud
+  pareil ; l'index par nœud divergeait. **Corrigé par T5c** : le rite est
+  désormais « racine seulement » PARTOUT — recs, chunks par nœud, index,
+  repères, session profonds immobiles dans leurs nœuds). Le RÉSIDU, assumé :
+  après un rebasage, le profond vu DEPUIS LA RACINE est décalé de dx (les
+  `ox/oy` n'ont pas suivi) — sub-pixel dans les vues mixtes réelles,
+  invisible depuis l'étage (le rendu local ne dépend pas d'`ox/oy`). À
+  couvrir par la tranche « rebasage PAR NŒUD » (`node.ox += d`, mur n°4 du
+  plan §6.10 de docs/zoom-profond.md). (T5c, garde src B-1.)
+
 ## B. DETTES-T4 (inatteignables tant que la naissance est épinglée à zéro —
 ## à solder dans la tranche de levée, marquées ⚠️ DETTE-T4 au code)
 
@@ -119,11 +134,16 @@
   mixtes façon B28). L'asymétrie est en partie structurelle (l'angle n'est
   persisté qu'au `.encre` ; `SavedCamera` n'en a pas), sans danger mesuré —
   l'harmonisation reste due.
-- [ ] **B11 — `recentrer` réécrit un repère depuis une pose de RACINE sans
-  toucher `r.nd`** (reperes.ts:405) : un repère profond recentré deviendrait
+- [x] ~~**B11 — `recentrer` réécrit un repère depuis une pose de RACINE sans
+  toucher `r.nd`**~~ (reperes.ts:405) : un repère profond recentré deviendrait
   une pose de racine étiquetée d'un étage — exactement ce que `poseDuRepere`
-  empêche. À solder avec « poser un repère DANS son étage » (delete r.nd, ou
-  r.nd = p.nd). (T3, garde G5 — dette D4bis.)
+  empêche. (T3, garde G5 — dette D4bis.)
+  → **SOLDÉE par T5c** : `ajouterRepere`/`recentrer` passent par
+  `poseAncrable()` (pose locale + nd ; matérialisation du nœud vierge — un
+  repère est une raison légitime de faire entrer un étage au fichier) et
+  `recentrer` suit l'étage dans les DEUX sens (racine→profond,
+  profond→racine). Sabotage S-δ (recentrer sans nd = l'ancien monde) :
+  1 KO exact. (T5c.)
 - [ ] **B12 — Un champ dont le nœud devient injoignable PENDANT une recuisson
   garde son job ouvert** (chunks fresh alloués) jusqu'au retour du nœud.
   Borné, non fatal, inatteignable aujourd'hui. (T3, garde G9.)
@@ -267,7 +287,7 @@
   la non-régression sur l'arbre final, REJEU → 31 OK, sortie `d6cc7e50…` au
   bit) — attribution par rejeu, conforme à la doctrine de l'entrée. (T5a.)
 
-- [ ] **B20 — UN RECHARGEMENT EN PROFONDEUR RETROUVE L'ÉTAGE MAIS PAS LE LIEU.**
+- [x] ~~**B20 — UN RECHARGEMENT EN PROFONDEUR RETROUVE L'ÉTAGE MAIS PAS LE LIEU.**~~
   `SavedCamera` n'enregistre que la pose COMPOSÉE (son propre commentaire le
   dit : « le champ `nd` existe pour le jour où l'on rouvrira un document DANS
   son étage »). Au rechargement la caméra repart de la racine et redescend
@@ -308,9 +328,32 @@
   `markNoeuds` ni `compact` n'écrivent ne part jamais en `SavedCamera` ;
   (2) le trait qui MATÉRIALISE le nœud de la caméra re-marque la pose
   (locale + nd, désormais persistable) — garde `nd === camera.node` qui
-  exclut les chargements ; sabotage S-d. **L'AMENDEMENT (clic de repère en
-  session) reste OUVERT — cœur de T5c**, la case ne se coche qu'avec lui.
-  (T5b.)
+  exclut les chargements ; sabotage S-d. (T5b.)
+  → **FERMÉE ENTIÈREMENT par T5c (l'amendement clic-de-repère)** : `allerA`
+  à trois branches — nd CONNU → `Camera.allerEtage` (GLISSEMENT intra-étage
+  par l'interpolation existante, SAUT NET inter-étage : arbitrage de style
+  « le repère penché redresse net », à montrer au dossier de gate) ; nd
+  valide-INCONNU → ne bouge pas + toast « étage inconnu de ce document » ;
+  ABSENT (legacy) → le chemin d'avant à l'octet, ANNONCÉ « position
+  approximative » au-delà de la mantisse (borne dérivée `|x|·zoom ≥ 2^52`,
+  aucun 10^N ; même formule aux trois sites : allerA, poseLien, badge).
+  Les repères NEUFS posent locale+nd et MATÉRIALISENT leur étage
+  (`poseAncrable`) ; `noterSession` passe à locale+nd ; le RITE DE REBASAGE
+  devient « racine seulement » PARTOUT (bloquant B-1 de la garde src : la
+  boucle des traits décalait AUSSI le profond d'un vecteur racine en unités
+  locales ET LE PERSISTAIT — corruption mesurée au témoin §7e « DÉCALÉS
+  ox −1,5e12 · 0 px » sur l'arbre d'avant ; recs, chunks par nœud, index,
+  repères et session profonds désormais tous INVARIANTS dans leurs nœuds ;
+  résidu ox/oy → A4) ; badges de liste é⟨n⟩ / é? / ≈ (la liste prévient
+  AVANT le clic) ; `__encre.teleporter(nd,x,y,zoom)` défensive (prérequis
+  du banc T6 >10^308) ; borne de la mantisse à SOURCE UNIQUE
+  (`poseComposeeApproximative`, etage.ts). PROUVÉ SUR LA FIXTURE RÉELLE (sauvegarde de Reda) :
+  le clic « bug 3 » ×8,4e46 est annoncé, n'écrit RIEN (les provisoires du
+  voyage jamais persistés — relecture brute à travers le débounce), la
+  sortie F ramène node 0 document intact, les 704 traits / 315 nd
+  survivent au voyage+flush+reload, l'encre racine au pixel sur rendu
+  frais. Le lien `#v=` reste composé avec annonce (les repères, eux, sont
+  exacts). (T5c.)
 
 - [ ] **B21 — LE SAUT AU SEUIL : 2b et le tessellateur décrivent le même bord à
   2,3·10⁻⁷ px de dessin près, et cet écart × le ratio fait 2,3·10⁹ px.**
@@ -461,6 +504,12 @@
   complètes sur toute table à trou. Banc `banc:persistance-profonde`
   (67 OK final, 3 runs au bit dont chemin à espaces ; 17 rouges-témoins sur
   le nu ; 6 sabotages) ; neutre `?seed=100000` au bit. (T5a.)
+  AUTOPSIE DE LA FIXTURE (T5c) : la sauvegarde archivée de Reda porte la
+  CICATRICE du B28 originel — une entrée de table ORPHELINE
+  `{id:12, parent:11}` (chaîne amputée par l'écrasement de table), refusée
+  proprement par `charger` et référencée par AUCUN trait vivant (315/315
+  chargent, 0 préservé) ; et la caméra du fichier est bien le zoom composé
+  illégal ~1,9e68 du constat (textuel). Les deux mesurées au banc §7a.
 
 - [ ] **B29 — Préservation sous un bandeau déjà fatal : l'annonce est avalée.**
   `suspendreSauvegarde` est idempotente entre fatals (le premier motif gagne) :
@@ -522,6 +571,24 @@
   ressenti ; remèdes candidats : masquer/renommer Exporter pendant la
   préservation, ou lui faire embarquer les enregistrements bruts préservés.
   (T5a, garde src O1.)
+
+- [ ] **B39 — Le badge « é? » et le toast « étage inconnu de ce document »
+  n'ont aucun témoin de banc** (affichage pur ; la MÉCANIQUE — refus +
+  caméra immobile — est couverte par la sonde `teleporter`, et le toast
+  legacy « position approximative » est asserté + falsifié par S-γ). À
+  couvrir un jour au titre de la règle UX (un état annoncé se prouve).
+  (T5c, garde banc, obs. d.)
+
+- [ ] **B38 — Le retour d'un voyage extrême laisse le rendu en ZONE FROIDE
+  plusieurs secondes.** Mesuré au banc T5c : > 4,5 s à 0 px sur 704 traits
+  après la sortie F d'un voyage à ×8,4e46 (un rebasage déclenché pendant le
+  voyage recalcule le cadre — légitime) ; le DOCUMENT est intact (node 0,
+  704 traits assertés) et le pixel revient au rendu frais post-reload.
+  Transitoire de rendu PRÉEXISTANT (la « zone froide » connue du moteur,
+  tranche D/continuum de LOD), PAS une perte — consigné pour qu'un « écran
+  vide au retour » ne soit jamais re-diagnostiqué comme perte de données.
+  À couvrir par le continuum de LOD/la tranche des transitoires, pas par
+  T5. (T5c, impl — mise au point (c) de l'oracle de sortie.)
 
 - [x] ~~**B37 — Le titre du témoin B1 de `banc-persistance-profonde` promet
   « les QUATRE metas suivent le FICHIER », l'assertion n'en mesure que DEUX**~~

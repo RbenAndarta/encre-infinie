@@ -444,6 +444,39 @@ export class Camera {
     this._tz = p.tz
   }
 
+  /**
+   * ═══ ALLER À UNE POSE D'ÉTAGE (T5c — le clic d'un repère profond) ═══
+   *
+   * La cousine NAVIGABLE de `restaurerPose` : même contrat de référentiel
+   * (`x/y/zoom` en unités de `nd`, jamais les setters — ils composent depuis
+   * la racine, et la redescente adoptait une chaîne SŒURE de celle où l'encre
+   * est née : le bug n°1 du gate, « je clique un repère, je perds le dessin »).
+   *
+   * DEUX allures, décidées ici pour que les deux appelants (repère, sonde de
+   * téléportation) ne divergent pas :
+   *  · MÊME étage, pas d'instantané : GLISSEMENT — seules les CIBLES bougent,
+   *    l'interpolation existante du ticker fait le voyage en unités locales ;
+   *  · AUTRE étage (ou instantané demandé) : SAUT NET — il n'existe pas
+   *    d'interpolation entre deux référentiels séparés de 2^(E·Δ), et
+   *    l'arbitrage du gate (« le repère penché redresse net ») couvre déjà ce
+   *    style de bascule franche.
+   *
+   * Rend `false` si `nd` est inconnu de la table — l'appelant NOMME le refus
+   * (règle UX), la caméra n'a pas bougé. Ne touche ni l'angle ni `dirty` :
+   * l'appelant les gère, comme pour `restaurerPose`.
+   */
+  allerEtage(nd: number, x: number, y: number, zoom: number, instantane: boolean): boolean {
+    if (this.table.get(nd) === undefined) return false
+    if (nd === this.node && !instantane) {
+      this._tx = x
+      this._ty = y
+      this._tz = zoom
+    } else {
+      this.restaurerPose({ nd, x, y, z: zoom, tx: x, ty: y, tz: zoom })
+    }
+    return true
+  }
+
   set x(v: number) {
     this.racine()
     this._x = v
