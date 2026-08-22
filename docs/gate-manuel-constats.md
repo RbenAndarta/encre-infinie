@@ -2070,3 +2070,31 @@ permanent qui rougit sur l'arbre nu et verdit sans réécriture, et la vérifica
 de la règle UX de Reda sur les sorties de geste (Échap, pointercancel, relâché
 hors zone, souris hors fenêtre : ni fantôme ni placeholder orphelin — leçon
 n°49).
+
+## CONSTAT N°26 (2026-08-22, trouvé en mesurant le n°25) — UN DOSSIER DE REPÈRES NEUF PARAÎT IMPOSSIBLE À PEUPLER DEPUIS L'INTERFACE
+
+**Trouvé par l'implémenteur du drag en cherchant à exercer la réaffectation de
+dossier** (son oracle compare `nom@dossierId` par repère, donc il aurait vu une
+réaffectation — mais il n'a pas pu MONTER la scène par un chemin utilisateur).
+**Corroboré par la capture de Reda du constat n°25** : son panneau y affiche
+« **Dossier 2 · 0** » — un dossier qu'il a créé et qui contient zéro repère.
+
+**LE MÉCANISME, LU AU CODE (non mesuré, à confirmer)** : `dossierALaPosition`
+exige que le repère AVANT et le repère APRÈS la position d'arrivée portent le
+MÊME `dossierId` **défini** ; et l'entête de dossier ne porte pas de
+`data-stack`, donc on ne peut pas viser « dedans » au glisser. Depuis un
+document où aucun repère n'a encore de dossier, **aucune position ne satisfait
+cette condition** : le bouton « Dossier » créerait un rangement qu'on ne peut
+pas remplir. Les dossiers venus d'un `.encre` IMPORTÉ fonctionnent, eux
+(`chargerReperes` accepte `dossierId`, et un glisser entre deux membres marche).
+
+**PORTÉE** : si le mécanisme est confirmé, la fonctionnalité « ranger ses
+repères en dossiers » est inutilisable pour un document créé dans l'app — ce
+qui est le cas de tous les documents de Reda. À VÉRIFIER AVEC LUI d'abord
+(peut-être a-t-il un chemin que nous n'avons pas vu : menu contextuel,
+raccourci, glisser sur l'entête).
+
+**HORS PÉRIMÈTRE des deux diffs du drag** (déclaré comme tel par
+l'implémenteur, qui a préféré le remonter plutôt que d'élargir son diff — et
+qui a qualifié son propre cas de banc de « VRAI mais FAIBLE » sur ce point,
+faute de pouvoir monter la scène). Tranche à part, après arbitrage.

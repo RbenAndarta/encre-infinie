@@ -41,6 +41,21 @@
  * LA CONTRE-PREUVE D'INSTRUMENT. Le fantôme est déplacé de force de 30 px en
  * fin de geste : l'oracle DOIT tomber. Sans elle, « écart ≤ tolérance » pourrait
  * être vrai parce que la mesure ne regarde rien (leçon n°132).
+ *
+ * ─────────────── LA SECONDE PROPRIÉTÉ : LE DÉSARMEMENT (§ 9 à 13) ────────────
+ *
+ * Un glisser interrompu ne doit RIEN décider — et l'enjeu n'est pas cosmétique :
+ * sur un panneau refermé, toutes les boîtes mesurent 0×0, `dropTargetIndex`
+ * compare des distances toutes égales et garde la PREMIÈRE rangée du DOM, ce qui
+ * expédie le repère à l'index 0 et le calque tout en HAUT de la pile. L'effet
+ * est ÉCRIT (splice, dossier réaffecté, `enregistrer`), donc l'oracle se lit sur
+ * le DOCUMENT — `__encre.reperes()` et `__encre.layers.layers()` — jamais sur le
+ * DOM. Quatre interruptions sont exercées : Échap, fermeture du panneau sous le
+ * geste, mouvement bouton relevé (le retour d'un relâché ailleurs), et le même
+ * Échap sur le SECOND porteur du module, les calques. Un cinquième cas garde
+ * l'oracle de la vacuité : un glisser mené à terme doit, lui, CHANGER le
+ * document — sans quoi trois « document identique » décriraient aussi bien un
+ * panneau où plus rien ne fonctionne.
  */
 
 import { frame, jouer, ouvrir } from './harnais.mjs'
@@ -433,6 +448,274 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
           `écart ≈ −${arrondi(dS)} px (limite écrite dans rowdrag.ts)`,
           ecartSans === null ? 'aucun fantôme' : `écart ${arrondi(ecartSans)} px`,
           ecartSans !== null && Math.abs(ecartSans + dS) <= TOL,
+        )
+      }
+    }
+
+    /* ═══════════ § 9 à 12 — LE DÉSARMEMENT DU GESTE ═══════════
+     * Un glisser interrompu ne doit RIEN décider. Sans filet, le lâché qui suit
+     * l'interruption dépose quand même : le panneau caché rend des rectangles
+     * tous nuls, `dropTargetIndex` compare des distances toutes égales et sa
+     * comparaison stricte garde la PREMIÈRE rangée du DOM — index 0 pour les
+     * repères, HAUT de la pile pour les calques, dont le DOM descend. Et
+     * l'effet est ÉCRIT (splice, dossier réaffecté, `enregistrer`), pas
+     * seulement affiché : l'oracle se lit donc sur le DOCUMENT.
+     *
+     * DEUX PRÉMISSES portent toute la section, et chacune a déjà rendu un cas
+     * vacant pendant l'écriture de ce banc : (1) la rangée saisie ne doit pas
+     * être DÉJÀ à la destination dégradée — une rangée d'index 0 partirait à
+     * l'index 0 et le document ne bougerait pas, sur un moteur cassé comme sur
+     * un moteur sain ; (2) il faut assez de rangées pour que « bouger » se
+     * distingue de « ne pas bouger » (un seul calque : aucun ordre à changer).
+     */
+    const docR = () => page.evaluate(() =>
+      window.__encre.reperes().reperes.map((r) => `${r.nom}${r.dossierId === undefined ? '' : '@' + r.dossierId}`))
+
+    /** Saisit une rangée de repère d'index ≥ 3 et l'amène en glissement. */
+    const armerR = async () => {
+      const r = await page.evaluate(() => {
+        const p = document.getElementById('reperes')
+        const pr = p.getBoundingClientRect()
+        for (const el of p.querySelectorAll('#rep-liste .rep-rangee[data-stack]')) {
+          const b = el.getBoundingClientRect()
+          if (Number(el.dataset.stack) < 3) continue
+          if (b.top <= pr.top + 40 || b.bottom >= pr.top + pr.height - 120) continue
+          const n = el.querySelector('.rep-nom').getBoundingClientRect()
+          return { x: n.left + 20, y: b.top + b.height / 2, nom: el.querySelector('.rep-nom').textContent, stack: Number(el.dataset.stack) }
+        }
+        return null
+      })
+      if (r === null) return null
+      await presser(cdp, r.x, r.y)
+      await bouger(cdp, r.x, r.y - 40)
+      await frame(page, 1)
+      return r
+    }
+
+    const ouvrirReperes = async () => {
+      const e = await panneau(page)
+      if (e.ouvert) return
+      const b = await page.evaluate(() => {
+        const x = document.getElementById('btn-reperes').getBoundingClientRect()
+        return { x: x.left + x.width / 2, y: x.top + x.height / 2 }
+      })
+      await presser(cdp, b.x, b.y)
+      await relacher(cdp, b.x, b.y)
+      await frame(page, 2)
+    }
+
+    /* ── § 9 — ÉCHAP pendant le glisser (repères) ── */
+    await ouvrirReperes()
+    const doc9 = await docR()
+    const a9 = await armerR()
+    const pend9 = await panneau(page)
+    if (a9 === null || pend9.nbGhost !== 1) {
+      j.cas('PRÉMISSE — un glisser ARMÉ sur une rangée d’index ≥ 3', '1 fantôme', a9 === null ? 'aucune rangée éligible' : `${pend9.nbGhost} fantôme`, false)
+    } else {
+      await page.keyboard.press('Escape')
+      await frame(page, 2)
+      const e9 = await panneau(page)
+      j.cas(
+        'Échap — le geste est désarmé TOUT DE SUITE (rien à l’écran)',
+        '0 fantôme · 0 espace · 0 dimmée',
+        `${e9.nbGhost} · ${e9.nbGap} · ${e9.glisse}`,
+        e9.nbGhost === 0 && e9.nbGap === 0 && e9.glisse === 0,
+      )
+      await relacher(cdp, a9.x, a9.y - 40)
+      await frame(page, 2)
+      const apres9 = await docR()
+      j.cas(
+        'Échap — le DOCUMENT n’a pas bougé (ni ordre, ni dossier)',
+        `« ${a9.nom} » reste à l’index ${a9.stack}`,
+        apres9.join(',') === doc9.join(',') ? 'document identique' : `→ ${apres9.slice(0, 4).join(', ')}…`,
+        apres9.join(',') === doc9.join(','),
+      )
+    }
+
+    /* ── § 10 — LE PANNEAU SE FERME sous le geste (repères) ── */
+    await ouvrirReperes()
+    const doc10 = await docR()
+    const a10 = await armerR()
+    const pend10 = await panneau(page)
+    if (a10 === null || pend10.nbGhost !== 1) {
+      j.cas('PRÉMISSE — un glisser armé avant la fermeture du panneau', '1 fantôme', a10 === null ? 'aucune rangée éligible' : `${pend10.nbGhost} fantôme`, false)
+    } else {
+      const b10 = await page.evaluate(() => {
+        const x = document.getElementById('btn-reperes').getBoundingClientRect()
+        return { x: x.left + x.width / 2, y: x.top + x.height / 2 }
+      })
+      await presser(cdp, b10.x, b10.y) // ferme le panneau (togglePopover sur pointerdown)
+      await relacher(cdp, b10.x, b10.y) // …et termine le glisser, panneau déjà caché
+      await frame(page, 2)
+      const e10 = await panneau(page)
+      const apres10 = await docR()
+      j.cas(
+        'panneau refermé sous le geste — rien n’est déposé sur une surface disparue',
+        'document identique',
+        apres10.join(',') === doc10.join(',') ? 'document identique' : `→ ${apres10.slice(0, 4).join(', ')}…`,
+        apres10.join(',') === doc10.join(','),
+      )
+      j.cas(
+        'panneau refermé sous le geste — la liste revient propre',
+        '0 fantôme · 0 espace · 0 dimmée',
+        `${e10.nbGhost} · ${e10.nbGap} · ${e10.glisse}`,
+        e10.nbGhost === 0 && e10.nbGap === 0 && e10.glisse === 0,
+      )
+    }
+
+    /* ── § 11 — LE BOUTON A ÉTÉ RELÂCHÉ AILLEURS (onglet, autre app) ──
+     * Ni `blur`, ni `visibilitychange`, ni `pointercancel` ne sont émis dans ce
+     * cas (mesuré : compteurs à 0 après une bascule d'onglet en pilotage). Ce
+     * qui le dit, c'est l'état du bouton porté par le mouvement lui-même. */
+    await ouvrirReperes()
+    const doc11 = await docR()
+    const a11 = await armerR()
+    const pend11 = await panneau(page)
+    if (a11 === null || pend11.nbGhost !== 1) {
+      j.cas('PRÉMISSE — un glisser armé avant le mouvement sans bouton', '1 fantôme', a11 === null ? 'aucune rangée éligible' : `${pend11.nbGhost} fantôme`, false)
+    } else {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a11.x, y: a11.y - 80, buttons: 0, pointerType: 'mouse' })
+      await frame(page, 1)
+      const e11 = await panneau(page)
+      j.cas(
+        'mouvement bouton RELEVÉ — le geste ne suit plus le curseur',
+        '0 fantôme · 0 espace · 0 dimmée',
+        `${e11.nbGhost} · ${e11.nbGap} · ${e11.glisse}`,
+        e11.nbGhost === 0 && e11.nbGap === 0 && e11.glisse === 0,
+      )
+      await relacher(cdp, a11.x, a11.y - 80)
+      await frame(page, 2)
+      const apres11 = await docR()
+      j.cas(
+        'mouvement bouton RELEVÉ — le document n’a pas bougé',
+        'document identique',
+        apres11.join(',') === doc11.join(',') ? 'document identique' : `→ ${apres11.slice(0, 4).join(', ')}…`,
+        apres11.join(',') === doc11.join(','),
+      )
+    }
+
+    /* ── § 12 — L'ORACLE N'EST PAS AVEUGLE : un glisser MENÉ À TERME déplace ──
+     * Sans ce cas, « document identique » trois fois de suite pourrait aussi
+     * bien décrire un panneau où plus rien ne marche (n°132). */
+    await ouvrirReperes()
+    const doc12 = await docR()
+    const a12 = await armerR()
+    if (a12 !== null) {
+      await bouger(cdp, a12.x, a12.y - 200)
+      await frame(page, 1)
+      await relacher(cdp, a12.x, a12.y - 200)
+      await frame(page, 2)
+      const apres12 = await docR()
+      j.cas(
+        'garde de non-vacuité — un glisser MENÉ À TERME, lui, déplace bien la rangée',
+        'document CHANGÉ',
+        apres12.join(',') !== doc12.join(',') ? `→ ${apres12.slice(0, 4).join(', ')}…` : 'document identique — l’oracle ne voit rien',
+        apres12.join(',') !== doc12.join(','),
+      )
+    }
+
+    /* ── § 13 — LE SECOND PORTEUR : les CALQUES, où le dépôt dégradé est pire ── */
+    const ouvrirCalques = async () => {
+      const b = await page.evaluate(() => {
+        const x = document.getElementById('btn-calques').getBoundingClientRect()
+        return { x: x.left + x.width / 2, y: x.top + x.height / 2 }
+      })
+      await presser(cdp, b.x, b.y)
+      await relacher(cdp, b.x, b.y)
+      await frame(page, 2)
+      return page.evaluate(() => document.getElementById('calques').classList.contains('ouvert'))
+    }
+    const ordreC = () => page.evaluate(() => window.__encre.layers.layers().map((l) => l.id))
+    await ouvrirReperes() // referme les repères (exclusion mutuelle des popovers)
+    const calquesOuverts = await ouvrirCalques()
+    if (!calquesOuverts) {
+      j.cas('PRÉMISSE — le panneau des calques s’ouvre', 'ouvert', 'fermé', false)
+    } else {
+      for (let i = 0; i < 4; i++) {
+        const plus = await page.evaluate(() => {
+          const b = [...document.querySelectorAll('#calques .entete button')].find((x) => x.textContent === '＋')
+          if (b === undefined || b.disabled) return null
+          const r = b.getBoundingClientRect()
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        })
+        if (plus === null) break
+        await presser(cdp, plus.x, plus.y)
+        await relacher(cdp, plus.x, plus.y)
+        await frame(page, 2)
+      }
+      const av13 = await ordreC()
+      const bas = await page.evaluate(() => {
+        for (const el of document.querySelectorAll('#calques .rangée[data-stack]')) {
+          if (Number(el.dataset.stack) !== 0) continue
+          const b = el.getBoundingClientRect()
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
+        }
+        return null
+      })
+      if (av13.length < 3 || bas === null) {
+        j.cas('PRÉMISSE — au moins 3 calques et la rangée du BAS visible', '≥ 3 calques', `${av13.length} calque(s) · rangée ${bas === null ? 'absente' : 'trouvée'}`, false)
+      } else {
+        await presser(cdp, bas.x, bas.y)
+        await bouger(cdp, bas.x, bas.y - 30)
+        await frame(page, 1)
+        const armeC = await page.evaluate(() => document.querySelectorAll('#calques .drag-ghost').length)
+        await page.keyboard.press('Escape')
+        await frame(page, 2)
+        const netC = await page.evaluate(() => {
+          const p = document.getElementById('calques')
+          return { ghost: p.querySelectorAll('.drag-ghost').length, gap: p.querySelectorAll('.drop-gap').length, glisse: p.querySelectorAll('.glisse').length }
+        })
+        await relacher(cdp, bas.x, bas.y - 30)
+        await frame(page, 2)
+        const ap13 = await ordreC()
+        j.cas('PRÉMISSE — le glisser de calque était bien armé', '1 fantôme', `${armeC}`, armeC === 1)
+        j.cas(
+          'calques · Échap — le geste est désarmé, rien ne reste à l’écran',
+          '0 fantôme · 0 espace · 0 dimmée',
+          `${netC.ghost} · ${netC.gap} · ${netC.glisse}`,
+          netC.ghost === 0 && netC.gap === 0 && netC.glisse === 0,
+        )
+        j.cas(
+          'calques · Échap — le calque du BAS ne part pas tout en HAUT de la pile',
+          `ordre ${JSON.stringify(av13)}`,
+          `ordre ${JSON.stringify(ap13)}`,
+          ap13.join(',') === av13.join(','),
+        )
+      }
+    }
+
+    /* ── § 14 — NON-RÉGRESSION DU CLIC SIMPLE ──
+     * Le filet de `up` court AVANT `onClick` : s'il refusait à tort, le clic
+     * sur une rangée deviendrait muet — un panneau entier rendu inerte pour
+     * fermer un dépôt fantôme. Le clic s'observe sur le DOCUMENT : le calque
+     * cliqué devient l'ACTIF (`stack.activeId`), pas sur une classe CSS
+     * (leçon n°83 : l'état appliqué et l'état visible sont deux faits). */
+    if (await ouvrirCalques()) {
+      const avantActif = await page.evaluate(() => window.__encre.layers.activeId)
+      const cible14 = await page.evaluate((actif) => {
+        for (const el of document.querySelectorAll('#calques .rangée[data-stack]')) {
+          const b = el.getBoundingClientRect()
+          if (b.width === 0) continue
+          const t = el.querySelector('.nom')?.textContent ?? el.textContent
+          if (String(t).length === 0) continue
+          const st = Number(el.dataset.stack)
+          const ids = window.__encre.layers.layers().map((l) => l.id)
+          if (ids[st] !== undefined && ids[st] !== actif) return { x: b.left + b.width / 2, y: b.top + b.height / 2, attendu: ids[st] }
+        }
+        return null
+      }, avantActif)
+      if (cible14 === null) {
+        j.cas('PRÉMISSE — une rangée de calque NON active à cliquer', 'une rangée', 'aucune', false)
+      } else {
+        await presser(cdp, cible14.x, cible14.y)
+        await relacher(cdp, cible14.x, cible14.y) // clic net : aucun mouvement
+        await frame(page, 2)
+        const apresActif = await page.evaluate(() => window.__encre.layers.activeId)
+        j.cas(
+          'non-régression — un CLIC simple sur une rangée agit encore (calque activé)',
+          `actif ${avantActif} → ${cible14.attendu}`,
+          `actif ${apresActif}`,
+          apresActif === cible14.attendu,
         )
       }
     }

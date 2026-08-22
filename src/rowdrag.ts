@@ -20,6 +20,14 @@
  *  • la feuille de style de l'appelant porte les trois classes `glisse`,
  *    `drag-ghost` et `drop-gap` — elles sont posées ici, jamais en ligne (un
  *    style en ligne neutraliserait silencieusement la feuille, leçon n°83).
+ *
+ * Le glisser écoute aussi `keydown` le temps du geste : Échap l'ANNULE, sans
+ * `preventDefault` — l'appelant garde sa propre réaction à la touche (les
+ * popovers se referment comme avant, le geste ne dépose simplement plus rien).
+ *
+ * ⚠️ Pour qui PILOTE ce module (bancs) : un `pointermove` fabriqué doit porter
+ * `buttons: 1`. La valeur par défaut est 0, et `move` la lit comme un bouton
+ * relâché ailleurs — le geste se désarmerait au premier mouvement.
  */
 
 export interface RowDragApi {
@@ -155,6 +163,7 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', echap)
       row.classList.remove('glisse')
       if (ghost && ghost.parentNode) ghost.remove()
       if (gap && gap.parentNode) gap.remove()
@@ -162,8 +171,54 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       gap = null
     }
 
+    /**
+     * LE GESTE A-T-IL ENCORE SA SURFACE ? Un panneau refermé sous le glisser est
+     * en `display: none` : toutes ses boîtes mesurent 0×0, donc `dropTargetIndex`
+     * compare des distances TOUTES ÉGALES et sa comparaison stricte garde la
+     * PREMIÈRE rangée du DOM. Le dépôt n'est alors pas approximatif, il est
+     * arbitraire — index 0 pour les repères, et le HAUT de la pile pour les
+     * calques, dont le DOM descend (`total − 1 − displayIndex`). Il est de plus
+     * PERSISTÉ : `deplacer` splice, réaffecte le dossier d'après la position
+     * d'arrivée, puis appelle `enregistrer`. Mesuré avant correctif, panneau
+     * fermé par Échap puis lâché : repères `[15,14,13,12] → [12,15,14,13]`,
+     * calques `[0,1,2,3,4] → [1,2,3,4,0]` (le calque du bas passe tout en haut).
+     *
+     * LA GÉOMÉTRIE, ET NON LA CLASSE `ouvert` : le panneau des palettes vit
+     * tantôt dans le dock, tantôt dans une fenêtre flottante (T7). Détaché,
+     * `#palette` est masqué pendant que `#selecteur-couleur` — le `host` de ce
+     * glisser-là — reste bien visible ailleurs : un test de classe le déclarerait
+     * mort à tort, une boîte mesurée le voit vivant.
+     *
+     * Ce que ce test NE couvre pas : `visibility: hidden` et `opacity: 0`, qui
+     * laissent une boîte non nulle. Les trois panneaux ferment par `display`
+     * (`.popover` sans `.ouvert`, bascule sèche, aucune transition) — la règle
+     * serait à revoir si l'un d'eux changeait de mode de fermeture.
+     */
+    const hoteVivant = (): boolean => {
+      const r = host.getBoundingClientRect()
+      return r.width > 0 && r.height > 0
+    }
+
     const move = (ev: PointerEvent): void => {
       if (ev.pointerId !== pid) return
+      // Le bouton a été relâché AILLEURS (autre onglet, autre application) : le
+      // `pointerup` n'est jamais arrivé, et sans ce test la rangée continuerait
+      // de suivre le curseur sans que rien ne la tienne — mesuré sur l'arbre
+      // d'avant : après une bascule d'onglet, fantôme et espace toujours là, et
+      // le fantôme repart au premier mouvement, bouton relevé.
+      // `blur`, `visibilitychange` et `pointercancel` n'ont PAS été observés par
+      // le harnais headless (compteurs en capture : 0, 0, 0) — ce qui décrit le
+      // harnais, pas le navigateur : `main.ts` s'appuie au contraire sur un
+      // `window.blur` réel pour ses gestes de dessin. Ce filet ne repose donc sur
+      // aucun des trois, mais sur l'état du bouton porté par l'événement
+      // lui-même, vrai dans les deux environnements — et plus général que
+      // `blur`, puisqu'il couvre aussi le relâché hors fenêtre sans perte de
+      // focus. (Un banc qui fabrique ses `pointermove` doit poser `buttons: 1` :
+      // à défaut la valeur vaut 0 et son geste se désarmera ici.)
+      if (ev.buttons === 0) {
+        cleanup()
+        return
+      }
       if (!dragging && Math.abs(ev.clientY - startY) > 6) startDrag()
       if (dragging) update(ev.clientY)
     }
@@ -171,10 +226,35 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       if (ev.pointerId !== pid) return
       cleanup() // pointercancel : nettoyage SANS drop
     }
+    /** Échap ANNULE le geste, et tout de suite — la règle UX de Reda veut une
+     * sortie qui réponde au moment où on la demande, pas au relâché suivant.
+     * Avant le seuil de glissement il annule aussi le clic : un geste abandonné
+     * ne doit pas se retrouver à naviguer vers le repère qu'on tenait.
+     *
+     * UN SEUL CHEMIN LE REND MUET, et il est inoffensif : pendant une
+     * composition de texte, `texte.ts` écoute le clavier en CAPTURE et consomme
+     * Échap par `stopImmediatePropagation` (il VALIDE le bloc). Ce handler-ci,
+     * en bulle, n'est alors jamais appelé — mais le grand `keydown` de `main.ts`
+     * non plus : le panneau ne se ferme pas, `hoteVivant` reste vrai, et le lâché
+     * dépose à la place visée. C'est la SORTIE qui manque là, pas la correction. */
+    const echap = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Escape') return
+      cleanup()
+    }
     const up = (ev: PointerEvent): void => {
       if (ev.pointerId !== pid) return
       const wasDragging = dragging
+      const vivant = hoteVivant()
       cleanup() // retire l'espace AVANT de mesurer (layout naturel)
+      // Le panneau a disparu sous le geste : on nettoie et on ne décide RIEN —
+      // ni dépôt (il serait arbitraire, cf. `hoteVivant`), ni clic (il
+      // naviguerait depuis une surface que l'utilisateur vient de fermer).
+      // Le test est ICI et pas dans `move` : entre la fermeture et le relâché,
+      // `update` continue de tourner (espace retiré et réinséré, fantôme
+      // repositionné) dans un sous-arbre invisible. Ça n'écrit rien au document
+      // et `cleanup` emporte tout — le geste n'est donc pas gelé à la fermeture,
+      // il est seulement rendu SANS EFFET, ce qui suffit.
+      if (!vivant) return
       if (!wasDragging) {
         onClick()
         return
@@ -185,6 +265,7 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', echap)
   }
 
   return { dropTargetIndex, begin }
