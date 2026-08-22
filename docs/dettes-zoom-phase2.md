@@ -1043,8 +1043,54 @@
   démoli sa propre conclusion par l'algèbre avant qu'elle ne coûte une
   tranche dans la zone la plus minée du dépôt.
 
-- [ ] **B51 — LE `zIndex` D'UN MESH INDIVIDUEL EST IGNORÉ FACE AUX CHUNKS :
-  le conteneur qui les porte n'est pas trié.** Mesuré pendant la recherche
+- [ ] **B51 — ⚠️ RECTIFIÉE : LE DÉFAUT N'EST PAS UN `zIndex` IGNORÉ, C'EST
+  QU'AUCUNE COMPARAISON N'A LIEU — et l'architecture repose sur une
+  hypothèse implicite JAMAIS MESURÉE.** ⇒ **C'EST LA CAUSE DE B40**, mesurée
+  au Temps 2 (2026-08-22).
+  **LE MÉCANISME, en une phrase** : le mesh de loupe est dessiné APRÈS le
+  champ, il est OPAQUE, il couvre tout l'écran — et le tampon de profondeur
+  ne les départage pas. **Le trait frais est simplement RECOUVERT.**
+  **CINQ MANCHES, chacune sur son montage, chacune avec sa garde « la manip
+  a-t-elle mordu ? » ET une restauration VÉRIFIÉE par re-mesure du témoin** :
+  témoin `0 → 0` ; masquer le MESH de loupe `0 → 104` (c'est la loupe qui
+  cache) ; passer le CONTENEUR DU CHAMP en dernier `0 → 103` (**l'ordre de
+  dessin décide**) ; masquer le conteneur des meshes `0 → 104` (rien d'autre
+  ne cache) ; **forcer la profondeur du trait frais à 0,0001 — tout
+  devant — `0 → 0` : LA PROFONDEUR NE JOUE AUCUN RÔLE**. Balayage complet
+  de la profondeur écrite par le chunk (13 valeurs, de 0,0001 à 0,999999,
+  chaque écriture relue pour confirmer qu'elle a tenu) : **0 px partout**.
+  **CE QUE J'AVAIS ÉCRIT EST FAUX** : le chunk et le mesh de loupe **ne sont
+  pas frères** — chacun est à deux niveaux d'un ancêtre commun à quatre
+  enfants, via son propre conteneur. Leurs `zIndex` (2 et 1) n'ont jamais eu
+  à être comparés : **ils ne le sont pas parce qu'ils ne peuvent pas
+  l'être**. L'A/B qui devait forcer leur ordre a REFUSÉ DE MORDRE, et son
+  refus fut l'information la plus utile de la passe. Structure mesurée de
+  l'ancêtre (`sortableChildren` faux) : `[0] gomme en déplacement (inactive)
+  · [1] LE CHAMP · [2] LES MESHES · [3] liveMesh (inactif)` — exactement ce
+  que `src/layers.ts:326` documente. **CET ORDRE EST VOULU**, et il est SAIN
+  dans le cas ordinaire (un mesh monté ne peint que son trait, le champ
+  reste visible autour). Il ne devient destructeur que lorsqu'un mesh
+  **couvre tout l'écran d'encre opaque** — ce que fait précisément une loupe
+  au fond du zoom.
+  ➡️ **L'HYPOTHÈSE IMPLICITE DE L'ARCHITECTURE — « la profondeur départage
+  le champ et les meshes » — EST FAUSSE, ET PERSONNE NE L'AVAIT MESURÉE.**
+  C'est la n°12 dans sa version INTER-STRUCTURES : l'ordre de création doit
+  valoir dans tout chemin de rendu, et ici deux structures empilent selon
+  leur position dans un tableau. `depthTest: true` est DÉCLARÉ sur les deux
+  (chunk `mask: true`, loupe `mask: false`) et l'effet mesuré est NUL : le
+  déclaré et l'effectif divergent.
+  ⚠️ **CE QUI N'EST PAS SU, et qu'il faut établir AVANT tout remède** :
+  POURQUOI la profondeur ne mord-elle pas entre ces deux structures ?
+  (attachement séparé ? passe distincte ? pipe Pixi qui ignore l'état ?)
+  **Les deux familles de correctifs sont INCOMPATIBLES** : soit on RÉPARE la
+  profondeur (et l'ordre des conteneurs peut rester), soit on FAIT ENTRER la
+  loupe dans l'ordre du champ (et la profondeur reste sans rôle). Le choix
+  dépend de la réponse. (Temps 2 de B40.)
+
+- [ ] ~~**B51 (formulation d'origine, FAUSSE) — le `zIndex` d'un mesh
+  individuel serait ignoré face aux chunks parce que leur conteneur n'est
+  pas trié.**~~ Conservée barrée (n°126) : elle supposait deux FRÈRES, ce
+  qu'ils ne sont pas. Voir la rectification ci-dessus. Mesuré pendant la recherche
   de la cause de B40 : `sortableChildren = false` sur le conteneur, et dans
   son tableau le CHUNK est à l'index 1 quand le MESH DE LOUPE est à
   l'index 2 — la loupe est donc dessinée APRÈS alors que son `zIndex` (1)
