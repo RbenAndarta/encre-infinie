@@ -1348,6 +1348,15 @@
   forcé, pour séparer AVANT le commit « l'image devient JUSTE » de « on a
   cassé quelque chose » (`banc-export-teinte`, `banc-etage` et son neutre
   bit-identique dans quatre modes, `banc-mur-f64` et son sha `8524e5d4`).
+  ⚠️ **NOTE PRATIQUE POUR CE PREMIER PAS, qui épargnera une heure** : poser
+  `depth: true` **n'est pas possible par l'API publique** (voir ci-dessus).
+  Pour la MESURE — et pour elle seule — le plus court est de muter
+  `renderTarget.depth` avant le premier bind, dans un banc JETABLE. C'est
+  acceptable pour mesurer, **jamais pour du code livré** : le correctif devra
+  choisir entre la dépendance à l'interne et la reprise du chemin
+  d'extraction. Sonde déjà écrite et réutilisable : celle qui intercepte
+  `drawElements` et sait dire si un draw a un attachement de profondeur
+  (scratchpad `b56/`).
   ⚠️ **CE N'EST PAS UN ARTEFACT DE BANC, C'EST LA PORTE DE L'UTILISATEUR** :
   `__encre.exporter()` — la fonction que l'oracle appelle — **est celle du
   bouton « Exporter »**, et elle se termine par `stack.compose(cam)` puis
