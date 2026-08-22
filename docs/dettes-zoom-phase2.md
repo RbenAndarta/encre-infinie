@@ -1221,6 +1221,60 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
+- [ ] **B53 — UNE PRÉMISSE FAUSSE DOIT DIRE CE QU'ELLE EMPORTE.** Un banc
+  peut sauter des cas sans que rien ne le dise : `banc-etage` a rendu **39
+  cas dans un run et 44 dans l'autre LE MÊME JOUR**
+  (`run-espaces-AVANT.txt` : 38 OK · 1 KO ; `run-espaces-APRES.txt` :
+  44 OK · 0 KO), cinq cas comparatifs au témoin sautés EN SILENCE par un
+  chemin à espaces (n°128). Sa prémisse rougissait bien, mais **ce rouge
+  s'est normalisé en « 38 OK · 1 KO » pendant des semaines** : personne ne
+  savait qu'il coûtait cinq cas. **Aucun compteur de non-joués n'attrape
+  ça** — pas même l'API `nonJoue` livrée avec B54, qui est DÉCLARATIVE : le
+  banc ne savait pas qu'il sautait quelque chose. Ce qui manque n'est pas
+  « combien de non-joués » mais « **cette prémisse fausse a coûté 5 cas** »,
+  c'est-à-dire un TOTAL ATTENDU connu AVANT le run. C'est un changement de
+  contrat pour les auteurs de bancs (déclarer son catalogue), pas une ligne
+  de harnais : **à prendre comme sujet principal, jamais en queue d'une
+  autre passe**. C'est elle, et non le compteur, qui fermerait la n°124.
+  (Mesure des non-joués, 2026-08-22.)
+
+- [ ] **B52 — AUCUN BANC DU DÉPÔT N'EXERCE LE ROUTAGE DE `ChunkField.add`
+  COMME SUJET.** Constat fait en cherchant le filet contre lequel mesurer une
+  tranche de routage (B40, Temps 1) : sur les 39 bancs, le mot « chunk »
+  n'apparaît hors de `banc-uni-sous-loupe` que sous forme de RÉCUSATION —
+  « aucun compte de meshes, aucun chunk (leçon n°48) » dans
+  `banc-gomme-ordre`, `banc-visee-calques`, `banc-gestes-interrompus`. **La
+  doctrine est juste** : un banc doit prouver le DOCUMENT, pas une structure
+  de rendu. Elle laisse cependant sans filet précisément la structure qu'une
+  tranche de routage couperait.
+  ⚠️ **PIÈGE DE NOM À NE PAS REFAIRE** : `banc:t3` n'est PAS un banc de
+  chunks malgré son nom — c'est la coupe transverse du lasso (tranche T3 du
+  chantier découpe). Il reste vert quoi qu'on fasse au routage : le citer
+  comme garde-fou donnerait un vert qui ne prouve rien.
+  COUVERTURE INDIRECTE EXISTANTE, par sensibilité décroissante :
+  `banc:zoom-profond` (seul à lire l'ancrage réel dans le champ de chunks) ;
+  `banc:etage` (neutre bit-identique dans les quatre modes — un chunk de plus
+  déplace l'image) ; `banc:naissance-profonde`, `banc:profondeur`,
+  `banc:persistance-profonde` (toute l'encre hors racine passe par `add`) ;
+  `banc:loupe-noeud`, `banc:budget-aretes`, `banc:mur-f64` (leurs compteurs
+  dépendent de ce qui est entré au champ) ; `banc:lame-morceaux` (attend la
+  traîne de cuisson). Ils tomberaient peut-être — **sans dire pourquoi**.
+  CE QU'IL FAUDRAIT MESURER, le jour où on le fera : (a) les plages d'ids par
+  chunk restent CONTIGUËS et ordonnées (invariant n°40, celui qu'un remède de
+  routage menace le plus directement) ; (b) le COMPTE de chunks du montage,
+  relevé comme grandeur de référence AVANT (si un remède ouvre un chunk par
+  échelle, c'est ce chiffre qui dira le coût) ; (c) la stabilité après
+  convergence + un trait de plus (invariant n°33, le livelock masqué par le
+  budget de temps).
+  ⚠️ **NON FAIT VOLONTAIREMENT, ET LA RAISON COMPTE** : ces trois grandeurs
+  ont été demandées puis RETIRÉES du Temps 1 de B40 parce que la tranche
+  qu'elles devaient protéger a été ANNULÉE (la cause n'était pas le routage).
+  Écrire un filet pour un remède qui n'aura pas lieu, c'est le « tant qu'on y
+  est » du protocole §1. **DÉCLENCHEUR : la première tranche qui touche à
+  `add` ou au choix du chunk d'accueil.** (B40 Temps 1, lecture des 39
+  en-têtes. Rangée ici, au § hors chantier, parce qu'elle porte sur le corpus
+  de bancs et non sur le zoom profond.)
+
 - [ ] **F1 — Compteur `onChange`** pour rendre observables les 3 portes
   d'opacité (rapport fix-bancs-brosses § 6.1).
 - [ ] **F2 — brushstudio.ts:543 cite un banc `banc-3d` qui n'a jamais

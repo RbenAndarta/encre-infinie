@@ -152,10 +152,31 @@ export function segment(x0, y0, x1, y1, n = 24, pression = 0.5) {
  * Mais il CRIE le jour où le cas PASSE : une dette soldée encore marquée
  * serait un vert qui ment (n°109) — sortie non-zéro tant que l'option n'est
  * pas retirée (« reclasser »).
+ *
+ * `nonJoue(nom, raison)` déclare un cas QU'ON N'A PAS PU JOUER — témoin absent,
+ * machine trop chargée pour un chronomètre, montage indisponible. Ni vert ni
+ * rouge : compté à part, et le processus sort en **3** (zéro rouge, mais le banc
+ * n'a pas tout vérifié). Trois choses à savoir, toutes payées d'expérience :
+ *
+ *  • POURQUOI PAS ROUGE. Le cas neutre de `banc-brosses` rougissait à chaque
+ *    exécution faute de témoin ; ce rouge permanent s'est NORMALISÉ dans les
+ *    rapports (« 7 OK · 1 KO — le même ») au point qu'un sabotage réel de la
+ *    table des brosses, que SEUL ce cas voit, rendait la même ligne de bilan et
+ *    passait inaperçu. Un rouge qui ne varie jamais n'informe plus.
+ *  • POURQUOI C'EST DÉCLARATIF, et pas un comptage automatique. Le journal ne
+ *    voit que les cas qu'on lui ENVOIE : un cas sauté par un `return` ou par une
+ *    branche non prise ne l'atteint jamais. Compter des absents demanderait un
+ *    TOTAL ATTENDU, que seul le banc connaît. D'où cette API, qui remplace six
+ *    compteurs locaux divergents — et NON une détection, qui serait impossible.
+ *  • CE QU'ELLE NE FERME PAS. Un cas sauté SANS être déclaré reste invisible :
+ *    `banc-etage` a rendu 39 cas dans un run et 44 dans l'autre (n°128) sans que
+ *    rien ne le dise. Ce qui manque là n'est pas « combien de non joués » mais
+ *    « cette prémisse fausse a coûté 5 cas » — c'est une autre tranche, écrite
+ *    en dette.
  */
 export function journal(titre) {
   const lignes = []
-  let ok = 0, ko = 0, cp = 0, cpRatee = 0, rougeConnu = 0, detteSoldee = 0
+  let ok = 0, ko = 0, cp = 0, cpRatee = 0, rougeConnu = 0, detteSoldee = 0, nonJoues = 0
 
   const fmt = (v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))
 
@@ -193,6 +214,18 @@ export function journal(titre) {
       return verdict
     },
 
+    /**
+     * Un cas QU'ON N'A PAS PU JOUER. `raison` doit dire ce qui manque ET
+     * comment le monter : c'est ce qui distingue un non-joué utile d'un trou.
+     * @param {string} nom
+     * @param {string} raison
+     */
+    nonJoue(nom, raison) {
+      nonJoues++
+      lignes.push(`  ⊘ ${nom} | NON JOUÉ | ${raison}`)
+      return false
+    },
+
     note(txt) { lignes.push(`  … ${txt}`) },
 
     /**
@@ -217,6 +250,19 @@ export function journal(titre) {
     bilan() {
       const sansCP = cp === 0
       const vert = ko === 0 && cpRatee === 0 && !sansCP && detteSoldee === 0
+      /**
+       * LE CODE DE SORTIE, ET C'EST DE LUI QUE LE PIED SE DÉRIVE.
+       *   0 — tout vert ET tout joué · 1 — au moins un rouge ·
+       *   3 — zéro rouge mais au moins un cas NON JOUÉ (le banc n'a pas tout
+       *       vérifié). Codes repris de `banc-brosses` et `banc-boucle-ronde`,
+       *       qui les portaient déjà chacun de leur côté.
+       * `vert` reste ce qu'il était (aucun des bancs qui l'utilisent pour leur
+       * `process.exitCode` ne change de comportement tant qu'il ne déclare pas
+       * de non-joué), mais il ne suffit plus à écrire la dernière ligne : un
+       * banc VERT avec des non-joués sort en 3, et annoncer « ✓ vert » y serait
+       * le mensonge que ce pied vient justement de cesser de dire.
+       */
+      const code = !vert ? 1 : nonJoues > 0 ? 3 : 0
       const raison = sansCP
         ? `  ⚠ AUCUNE CONTRE-PREUVE — ce banc ne prouve rien (leçon n°95)`
         : cpRatee > 0
@@ -229,13 +275,18 @@ export function journal(titre) {
       const tete = `\n══ ${titre} ══`
       const pied = [
         `  ── ${ok} OK · ${ko} KO · ${cp} contre-preuve(s), ${cpRatee} ratée(s)` +
-          (rougeConnu + detteSoldee > 0 ? ` · ${rougeConnu} rouge(s) CONNU(S)` : ''),
+          (rougeConnu + detteSoldee > 0 ? ` · ${rougeConnu} rouge(s) CONNU(S)` : '') +
+          (nonJoues > 0 ? ` · ${nonJoues} NON JOUÉ(S)` : ''),
         ...(detteSoldee > 0
           ? [`  ‼ ${detteSoldee} DETTE(S) SOLDÉE(S) — reclasser ces cas (retirer leur option \`dette\`)`]
           : []),
-        vert ? `  ✓ vert, contre-preuves jouées` : raison,
+        code === 0
+          ? `  ✓ vert, contre-preuves jouées`
+          : code === 3
+            ? `  ⊘ ${nonJoues} cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)`
+            : raison,
       ].join('\n')
-      return { texte: [tete, ...lignes, pied].join('\n'), vert, ok, ko, cp, cpRatee, rougeConnu, detteSoldee }
+      return { texte: [tete, ...lignes, pied].join('\n'), vert, code, ok, ko, cp, cpRatee, rougeConnu, detteSoldee, nonJoues }
     },
   }
 }
@@ -253,6 +304,9 @@ export async function jouer(titre, fn) {
   const b = j.bilan()
   console.log(b.texte)
   if (boom) console.error(boom)
-  process.exitCode = b.vert ? 0 : 1
+  // `b.code` et non `b.vert ? 0 : 1` : identique pour tout banc qui ne déclare
+  // aucun non-joué (0 vert / 1 rouge), et 3 pour celui qui en déclare — sans
+  // quoi un banc incomplet sortirait en 0 après l'avoir écrit à l'écran.
+  process.exitCode = b.code
   return b
 }
