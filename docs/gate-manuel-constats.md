@@ -2017,3 +2017,20 @@ BORNER en plus de décaler, `tessellateStroke` accepte une fenêtre, `recalerLou
 se rebranche sur la fenêtre (plus seulement l'ancre) ; les capuchons des bouts
 coupés ne doivent pas apparaître au bord de l'écran. Sans elle, la loupe n'achète
 rien au-delà de ~10^12. En chantier (campagne ZOOM∞), instruments d'abord.
+
+## CONSTAT N°24 (2026-08-22, gate mur-f64) — le popover Partager DÉBORDE de l'écran sans affordance : le bouton « Exporter le document (.encre) » était introuvable
+
+Reda, cherchant l'export `.encre` (section « Document », tout en bas du
+popover Partager) : « je pense que c'est ici mais c'est tronqué… si je
+dézoome avec les paramètres Google je le vois […] il y a effectivement un
+scroll qui peut se faire mais c'est vraiment pas intuitif ». Le popover est
+plus haut que la fenêtre (à 1470×738 logiques il dépasse), le scroll interne
+existe mais RIEN ne le signale (pas d'ombre de débordement, pas de
+scrollbar visible, pas de coupure franche d'un élément qui suggère la
+suite) — il a fallu réduire le zoom du NAVIGATEUR à 75 % pour voir le
+bouton. Violation directe de la règle UX de Reda (« jamais d'état sans
+indicateur ni sortie ») appliquée au layout. À FAIRE (audit demandé par
+Reda) : passe layout/UX sur TOUS les popovers — max-height ≤ vh avec marge,
+scroll visible (scrollbar stable ou ombres haut/bas), et l'action la plus
+critique jamais reléguée sous le pli sans indice. À câbler dans la passe
+design/thème (vague 10) ou en tranche courte dédiée si elle mord avant.

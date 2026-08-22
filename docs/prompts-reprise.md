@@ -497,13 +497,21 @@ Coller ceci après /clear :
 > racine, le dessin profond écrasé dans un carré microscopique). L'état
 > IndexedDB est suspect (hypothèse : autosaves de DEUX onglets entrelacés —
 > la table de nœuds d'un onglet périmé + les traits de l'autre → nœuds
-> inconnus → rabattement par le lecteur). VÉRIFIER EN PREMIER si Reda a pu
-> exporter son .encre depuis SA session d'avant-rechargement (le format
-> écrit les nœuds depuis T3) ; sinon évaluer ce qui est récupérable
-> (les 704 traits/points/couleurs existent — seuls nd/table sont perdus ;
-> re-dérivation possible ?). RÈGLE IMMÉDIATE gravée en mémoire : UN SEUL
-> onglet sur le document — l'instrument ne s'ouvre JAMAIS pendant que Reda
-> dessine, et il faudra un mode lecture-seule (?ro=1) en T5.
+> inconnus → rabattement par le lecteur).
+> ✅ LA SAUVEGARDE EST FAITE ET VÉRIFIÉE : Reda a exporté SA session AVANT
+> tout rechargement → `docs/archives-campagnes/chantier-mur-f64/
+> sauvegarde-reda-2026-08-22-0437.encre` (sha 4406bd8ce896154a…, 184 Ko ;
+> copies : ~/Downloads/encre-2026-08-22-0437.encre et Bureau/
+> encre-sauvegarde-2026-08-02/encre-exports/). INSPECTÉE au manifeste :
+> 704 traits dont **315 avec leurs nd PROFONDS INTACTS** (nds 5·6·7·16·17·
+> 18·20·21·24·25·26·27·29), table de 14 nœuds présente — T5 restaure les
+> étages par RÉIMPORT de ce fichier (l'import relit nd + table depuis T3).
+> Seule la caméra du fichier est composée sans nd (B20, sans danger).
+> RÈGLE IMMÉDIATE gravée en mémoire : UN SEUL onglet sur le document —
+> l'instrument ne s'ouvre JAMAIS pendant que Reda dessine, et il faudra un
+> mode lecture-seule (?ro=1) en T5. + CONSTAT N°24 au registre des constats
+> (popover Partager tronqué sans affordance de scroll — audit layout/UX des
+> popovers demandé par Reda, à câbler vague 10 ou tranche courte).
 >
 > LES DEUX BUGS DU GATE (repères « bug 3 » ×8,4e46 et « Bug 4 » ×8,56e34
 > posés par Reda dans SON document, tous deux à x≈−8,52 y≈−27,32 EN RACINE —
