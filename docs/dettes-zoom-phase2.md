@@ -929,8 +929,39 @@
   le `zIndex` du mesh de loupe contre la profondeur par sommet du chunk, et
   le culling. Banc : `banc:uni-sous-loupe` (M1 rouge connu, **M2 = LA
   FRONTIÈRE** avec égalité des `zoomₐ` assertée, M3 le geste de Reda).
-  🔴🔴 **RECTIFICATIF — TOUT LE BLOC QUI SUIT EST FAUX, ET IL EST CONSERVÉ
-  BARRÉ PLUTÔT QU'EFFACÉ (n°126).** Mesuré le même jour par l'oracle du
+  🔴🔴🔴 **RECTIFICATIF FINAL (2026-08-22, fin de journée) — B40 N'EXISTE
+  PAS COMME DÉFAUT DE DESSIN. LE TRAIT FRAIS EST AFFICHÉ À L'ÉCRAN. C'EST
+  L'ORACLE QUI NE LE VOYAIT PAS.** Le même montage M1, compté deux fois :
+  par `E.exporter()` (l'oracle de tout le chantier, un rendu vers TEXTURE)
+  et par une **capture d'écran réelle**, au même critère de teinte :
+  garde à zoom 1 → `export 104 px · écran 109 px` (les deux comptent) ;
+  **M1 → `export 0 px · ÉCRAN 109 px`**. Mécanisme isolé par l'A/B de deux
+  traits superposés, celui du dessous forcé au plus proche : `export
+  104 → 104` (Δ 0, **l'export IGNORE la profondeur**) contre `écran
+  109 → 0` (Δ −109, **l'écran l'APPLIQUE**). **Le rendu vers texture de
+  `exporter()` n'a pas de tampon de profondeur** (ou ne l'utilise pas) : il
+  dessine dans l'ordre d'insertion. Deux runs bit-identiques.
+  ➡️ **CONSÉQUENCE, à dire dans cet ordre : IL N'Y A AUCUN BUG DE DESSIN, ET
+  REDA AVAIT RAISON SUR TOUTE LA LIGNE** — pas « à moitié », pas « dans son
+  régime à lui ». On peut dessiner dans l'uni au fond du zoom, y compris
+  quand un trait ancien est passé sous loupe. La philosophie du projet n'a
+  jamais été entamée.
+  ➡️ **LE VRAI DÉFAUT EST AILLEURS ET NON TRIVIAL : L'EXPORT PNG PERD LES
+  TRAITS DU CHAMP QUAND UN MESH INDIVIDUEL LES RECOUVRE** — c'est la
+  fonctionnalité « Exporter » de Reda (vague 7) : **ce qu'il exporte peut ne
+  pas être ce qu'il voit**. Voir B54.
+  ➡️ **MA QUESTION 1 AVAIT UNE RÉPONSE, ET ELLE NE PORTAIT PAS SUR LE
+  MOTEUR** : les deux structures partagent bien leur passe (même
+  `renderGroup`, aucun filtre, aucun cache) et **le depth les départage
+  correctement à l'écran**. Le raisonnement `depthFor(1)` contre
+  `depthFor(2)` était juste — il était cherché dans la mauvaise cible.
+  ⚠️ **DEUX COMMITS REPOSENT SUR LA MESURE FAUSSE** (`2d69ab5` Temps 1 et
+  `12d560c` Temps 2) : corrigés par commit RECTIFICATIF, jamais par revert.
+  Ce qui reste vrai de `12d560c` — « le trait est RECOUVERT et la profondeur
+  ne le protège pas » — ne vaut **que dans l'export**.
+
+  🔴🔴 **RECTIFICATIF INTERMÉDIAIRE (celui de l'après-midi) — LE BLOC QUI
+  SUIT EST FAUX, CONSERVÉ BARRÉ PLUTÔT QU'EFFACÉ (n°126).** Mesuré le même jour par l'oracle du
   Temps 1, qui vise le trait frais **par son `id`** dans `byStroke` :
   **facteur 1,000, PAS 60**. Sous la loupe, dans l'exact montage M1 où le
   pixel compte 0 : `ép. locale 6.291 × échelle monde 0.9537 = 6.0000 px
@@ -1220,6 +1251,66 @@
   (T5a v3b, erratum de l'impl.)
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
+
+- [ ] **B54 — L'EXPORT PNG N'APPLIQUE PAS LA PROFONDEUR : il perd les traits
+  du CHAMP quand un mesh individuel les recouvre. CE QUE REDA EXPORTE PEUT NE
+  PAS ÊTRE CE QU'IL VOIT.** Mesuré (2026-08-22, fin du chantier B40) : même
+  montage, `export 0 px · ÉCRAN 109 px` ; et l'A/B de deux traits superposés,
+  celui du dessous forcé au plus proche, donne `export 104 → 104` (Δ 0,
+  **la profondeur est IGNORÉE** : dessin dans l'ordre d'insertion) contre
+  `écran 109 → 0` (Δ −109, **appliquée**). Le rendu vers texture de
+  `exporter()` n'a pas de tampon de profondeur, ou ne l'utilise pas. **Ce
+  n'est pas cosmétique** : c'est la fonctionnalité « Exporter » (vague 7), et
+  toute image sortie d'une zone où un trait est passé sous loupe peut
+  différer de l'écran. Remède non choisi (attacher un depth au render target
+  de l'export ? forcer l'ordre d'insertion à suivre l'ordre de création dans
+  cette passe ?) — à concevoir, pas à improviser. (Temps 3 de B40.)
+  ⚠️ **CE N'EST PAS UN ARTEFACT DE BANC, C'EST LA PORTE DE L'UTILISATEUR** :
+  `__encre.exporter()` — la fonction que l'oracle appelle — **est celle du
+  bouton « Exporter »**, et elle se termine par `stack.compose(cam)` puis
+  `r.extract.canvas({ target: stage, … })` (`src/exporter.ts:586`). Nuance de
+  méthode maintenue par l'auteur, et elle compte vu la journée : *le fait que
+  ce soit la même fonction est LU au code, pas mesuré ; ce qui est MESURÉ,
+  c'est que cette fonction rend une image où la profondeur n'agit pas, sur un
+  montage où l'écran l'applique*. La formulation juste n'est donc pas « mon
+  oracle était mauvais » mais **« l'oracle mesurait l'export, l'export a un
+  vrai défaut, et je l'ai attribué au dessin »**.
+  TROIS VÉRIFICATIONS NON FAITES, à mener avant tout correctif : le défaut
+  se voit-il sur un export **« tout le dessin »** (seul `cadre: 'vue'` a été
+  testé) ? touche-t-il le **PDF vectoriel** ? et les **vignettes de
+  galerie**, qui passent peut-être par le même extracteur ?
+
+- [ ] **B55 — ⚠️ L'AMPLEUR EST À MESURER : LA DOCTRINE DE VALIDATION DU
+  PROJET REPOSE SUR L'EXPORT (n°121), QUI N'APPLIQUE PAS LA PROFONDEUR.**
+  La leçon n°121 impose *« toute mesure de pixels du DOCUMENT passe par
+  l'export, jamais par l'écran »* — parce que l'écran superpose curseurs, HUD
+  et sélections. Cette règle a fondé des dizaines de mesures. **Si l'export
+  n'applique pas la profondeur (B54), alors tout banc qui a validé un ORDRE
+  ou un RECOUVREMENT par `exporter()` a mesuré une cible qui empile autrement
+  que l'écran de Reda.** Candidats nommés par le dépôt lui-même : la trilogie
+  des bugs translucides (leçons 40, 41, 42), le protocole undo→blanc→redo,
+  les croisements de traits, `banc-gomme-ordre`, `banc-visee-calques`, et
+  tout ce qui a validé un ordre de dessin. **À MESURER AVANT TOUT REMÈDE de
+  B54** : combien de bancs mesurent un ordre/recouvrement par export, et
+  l'écart écran/export existe-t-il pour eux ?
+  ✅ **PREMIÈRE MESURE FAITE, ET ELLE BORNE LARGEMENT LE PROBLÈME** : SEIZE
+  bancs appellent `exportPixel`/`exporter` comme oracle (`zoom-profond` 4,
+  `loupe-noeud` 4, `profondeur-sans-borne` 4, `coupe-biais` 5,
+  `export-teinte` 3, `etage` 3, `brosses`, `persistance-profonde`,
+  `naissance-profonde`, `rotation-selection`, `vignettes` 2 chacun,
+  `budget-aretes`, `mur-f64`, `plan-lame`, `gomme-destructive`,
+  `uni-sous-loupe` 1 chacun) — **MAIS « seize bancs sont faux » serait FAUX,
+  et ce chiffre ne doit pas circuler seul**. L'artefact ne peut mordre que là
+  où la profondeur devait départager **deux structures qui se recouvrent** :
+  un mesh individuel (loupe, arête, trait monté à la demande) par-dessus du
+  contenu de chunk. Dans le cas ORDINAIRE, tout le visible est dans le champ,
+  où **l'ordre d'insertion EST l'ordre de création (invariant n°40)** — un
+  rendu sans profondeur y donne exactement le même résultat. **C'est
+  précisément pour cela que l'artefact a survécu si longtemps sans être
+  vu.** Les bancs exposés sont donc ceux qui MÊLENT les deux régimes (la
+  famille zoom profond au premier chef) ; les bancs à zoom ordinaire ne
+  peuvent pas le rencontrer. **La doctrine de validation du projet n'est donc
+  pas ruinée — elle a un angle mort nommé.** (Temps 3 de B40.)
 
 - [ ] **B53 — UNE PRÉMISSE FAUSSE DOIT DIRE CE QU'ELLE EMPORTE.** Un banc
   peut sauter des cas sans que rien ne le dise : `banc-etage` a rendu **39
