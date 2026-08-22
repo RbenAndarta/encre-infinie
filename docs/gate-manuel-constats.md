@@ -2034,3 +2034,39 @@ Reda) : passe layout/UX sur TOUS les popovers — max-height ≤ vh avec marge,
 scroll visible (scrollbar stable ou ombres haut/bas), et l'action la plus
 critique jamais reléguée sous le pli sans indice. À câbler dans la passe
 design/thème (vague 10) ou en tranche courte dédiée si elle mord avant.
+
+## CONSTAT N°25 DE REDA (2026-08-22) — LE DÉPLACEMENT DANS LE PANNEAU DES REPÈRES EST CASSÉ : deux lignes se superposent, le placeholder ne dit pas où ça atterrit
+
+**Signalé en direct, capture à l'appui** (« note qu'il y a un bug de déplacement…
+et répare cela quand tu peux »), panneau des repères ouvert sur SON document
+(~15 repères, dont plusieurs profonds à `×8,4e46`, `×8,56e34`, `×4,2e9`), pendant
+le glisser d'une ligne nommée « 10^9.1 ».
+
+**LES DEUX SYMPTÔMES, tels que sa capture les montre** (il a fléché les deux) :
+1. **EN HAUT DE LISTE, DEUX LIGNES SE CHEVAUCHENT** — « bug 2 dans encoi…
+   ×4210837576 » et « 10^9.1 ×0.26 é1 » sont dessinées l'une par-dessus l'autre,
+   à cheval sur environ une demi-hauteur de ligne, texte illisible.
+2. **L'EMPLACEMENT DE DÉPÔT NE CORRESPOND À RIEN DE VISIBLE** — un cadre en
+   pointillés bleus, vide, à un endroit ; et la ligne « 10^9.1 » apparaît AUSSI
+   plus bas, en grisé, sous « ADAM ».
+Autrement dit, pendant le geste, la ligne déplacée semble affichée à DEUX
+endroits (collée en haut de liste ET à sa place d'origine en fantôme) pendant
+que le placeholder est à un TROISIÈME.
+
+**PISTES À CONFIRMER OU RÉFUTER PAR LA MESURE** (aucune n'est retenue avant
+reproduction — motif n°101) : l'élément traîné sorti du flux sans réservation de
+sa place, ou laissé dans le flux et translaté ; un index de dépôt calculé sur une
+liste DÉJÀ mutée ; une hauteur de ligne supposée CONSTANTE alors que la capture
+montre des lignes de hauteurs différentes (noms tronqués, dossier repliable
+« Dossier 2 · 0 ») ; un `scrollTop` oublié — la liste dépasse la fenêtre et le
+panneau est coupé en bas sur sa capture.
+
+**TRAITÉ EN PARALLÈLE du chantier zoom** (agent `impl-dragreperes`, périmètre
+strict : `src/rowdrag.ts`, `src/reperes.ts`, le DOM/CSS du panneau — interdiction
+de toucher aux fichiers et aux bancs du chantier zoom sans arbitrage). Exigences
+posées : reproduire AVANT de corriger (le défaut est visuel et transitoire →
+planche-contact, leçon n°32), diagnostiquer au MÉCANISME, un cas de banc DOM
+permanent qui rougit sur l'arbre nu et verdit sans réécriture, et la vérification
+de la règle UX de Reda sur les sorties de geste (Échap, pointercancel, relâché
+hors zone, souris hors fenêtre : ni fantôme ni placeholder orphelin — leçon
+n°49).

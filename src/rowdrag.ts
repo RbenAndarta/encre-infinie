@@ -11,7 +11,9 @@
  *
  * Contrat attendu de l'appelant, identique aux deux panneaux :
  *  • `host` est POSITIONNÉ (les panneaux sont `position: fixed`) — le fantôme y
- *    est ajouté en `absolute` et se place en coordonnées relatives à sa boîte ;
+ *    est ajouté en `absolute` et se place depuis la PADDING box de son contenu,
+ *    `scrollTop` compris quand c'est `host` lui-même qui défile (le liseré du
+ *    panneau, lui, n'est pas repris : voir `update`) ;
  *  • `rows` contient les rangées, et chaque rangée déposable porte son index de
  *    destination dans `dataset.stack` (les autres enfants sont ignorés : entête
  *    de groupe replié, rangée « Fond de canvas », espaces de dépôt) ;
@@ -88,7 +90,19 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       ghost.classList.remove('glisse')
       ghost.classList.add('drag-ghost')
       ghost.style.width = `${srcRect.width}px`
-      ghost.style.left = `${srcRect.left - panelRect.left}px`
+      // Même conversion que le `top` d'`update`, sur l'autre axe : `scrollLeft`
+      // ramène du viewport vers le contenu. Il vaut 0 sur les trois panneaux
+      // d'aujourd'hui — non par vertu du `overflow`, qui laisse la boîte
+      // défilable des DEUX côtés dès qu'un axe défile (mesuré : `overflow-y:
+      // auto` calcule `x: auto`, et même `hidden` reste défilable par script),
+      // mais parce que chaque enfant large sait se rétrécir (`.rep-nom` tronque,
+      // le champ de renommage porte `min-width: 0`). C'est un invariant tenu par
+      // les ENFANTS, donc perdu au premier badge à largeur fixe : le terme est
+      // écrit ici pour que l'axe X ne dépende plus d'eux. Figé au démarrage du
+      // glisser, à la différence du `top` : un défilement horizontal survenu en
+      // cours de geste ne se rattraperait pas — cas sans occurrence tant que
+      // rien ne déborde, et qui se verrait à l'œil s'il en avait une.
+      ghost.style.left = `${srcRect.left - panelRect.left + host.scrollLeft}px`
       host.appendChild(ghost)
       gap = document.createElement('div')
       gap.className = 'drop-gap'
@@ -96,7 +110,28 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
     }
 
     const update = (clientY: number): void => {
-      if (ghost) ghost.style.top = `${clientY - grabDY - panelRect.top}px`
+      // Le fantôme est un enfant ABSOLU de `host` : son `top` se compte depuis
+      // le haut du CONTENU, jamais depuis le haut de la partie visible. Quand
+      // `host` est lui-même la boîte qui défile — `#reperes` porte `max-height`
+      // + `overflow: auto`, là où les Calques délèguent leur ascenseur à la
+      // liste et gardent donc un `scrollTop` de panneau nul — il faut ajouter
+      // `scrollTop`, sinon le fantôme est dessiné d'autant TROP HAUT et vient
+      // chevaucher les premières rangées pendant que l'espace de dépôt, mesuré
+      // en coordonnées de viewport, reste juste : la rangée traînée semble être
+      // à deux endroits et sa destination à un troisième. Reste l'épaisseur du
+      // LISERÉ de `host` — `panelRect` est sa border box quand le `top` part de
+      // sa padding box : 1 px, constant à tout `scrollTop`, hérité du glisser
+      // des calques et sans rapport avec ce que corrige la ligne.
+      // RELU À CHAQUE MOUVEMENT, jamais mémorisé avec `panelRect` : c'est ce
+      // qui immunise le fantôme contre un défilement survenu PENDANT le geste
+      // (le contenu recule de S à l'écran, le fantôme avance de S dedans — il
+      // ne bouge pas sous le curseur), y compris celui que le navigateur impose
+      // en rabotant `scrollTop` quand le retrait de l'espace raccourcit la
+      // liste en bout de course. Seul cas non couvert : un défilement SANS
+      // mouvement de pointeur, `update` ne courant que sur `pointermove` — le
+      // fantôme dérive alors jusqu'au geste suivant, qui le remet en place, et
+      // rien de l'état du glisser n'est faussé entre-temps.
+      if (ghost) ghost.style.top = `${clientY - grabDY - panelRect.top + host.scrollTop}px`
       // mesurer SANS aucun espace (les retirer d'abord) → dropTargetIndex
       // intact, puis placer le nôtre du côté de la rangée cible selon son
       // milieu (cohérent avec le drop)
