@@ -470,100 +470,83 @@ gardé en bloquant. Reda a demandé la pause-audit. Coller ceci après /clear :
 
 ---
 
-## § CHANTIER ZOOM SANS PLAFOND — reprise post-/clear (2026-08-21 soir, PASSAGE À FABLE 5 MAX)
+## § CHANTIER ZOOM SANS PLAFOND — reprise post-/clear (2026-08-22 matin, après le gate mur-f64)
 
-Décision Reda : tout le reste du chantier en FABLE 5 MAX, agents Fable compris
-(implémenteurs ET gardes — sur un bug de précision, la garde est du niveau de
-l'auteur). Coller ceci après /clear :
+Décision Reda inchangée : tout en FABLE 5 MAX (implémenteurs ET gardes).
+Coller ceci après /clear :
 
 > CHANTIER ZOOM SANS PLAFOND, reprise (GO Reda, tout en Fable max). Lis
 > d'abord : (1) la mémoire auto-chargée (`encre-campagne-zoom-infini` +
-> `encre-zoom-profond`), (2) docs/dettes-zoom-phase2.md (LE registre — A/B/C,
-> B13-B22), (3) docs/archives-campagnes/chantier-zoom-t2b2/ : les rapports
-> T1→T4, plan-t4 (+ son patch NON COMMITTÉ), rejeu, enquête parasites, et LES
-> TROIS VERDICTS (verdict-garde-plan-t4-src.md / verdict-garde-plan-t4-banc.md /
-> rapport-enquete-parasites.md), (4) docs/lecons-erreurs.md (126-128) et
-> docs/protocole-modif.md. ÉTAT : LA LEVÉE EST COMMITTÉE (66a8039, T2b-2
-> COMPLET — l'encre naît dans le nœud du regard) ; `main` INTACT ; tout sur
-> vague10-theme.
+> `encre-arbitrage-bascule-par-trait` + `reda-canevas-instrument-debug`),
+> (2) docs/dettes-zoom-phase2.md (B20 AMENDÉE, B27, B28 = les entrées du
+> gate), (3) docs/archives-campagnes/chantier-mur-f64/ (11 pièces : debug
+> in-situ, enquête-repro + loi, rapports plan-t4-v2 et tranche-a, les 4
+> verdicts de garde, script console), (4) docs/lecons-erreurs.md (129-130)
+> et docs/protocole-modif.md. ÉTAT : vague10-theme = 3e51f7d → **485e31c**
+> (plan-t4 v2, LA BORNE TOMBE — 2b exact, MAX_ZOOM retirée, garde de domaine
+> sur le produit) → **453ae6f** (tranche A, LA FENÊTRE MORTE SE FERME —
+> bascule loupe→arête PAR TRAIT sur zoomₐ, hystérésis ×4, banc:mur-f64 au
+> dépôt). `main` INTACT. GATE REDA : la fenêtre morte est **VERTE À SON
+> RESSENTI** (« test vert et concluant, c'est parfait ») ; en explorant
+> 10^35→10^71 il a découvert DEUX bugs nouveaux, et l'inventaire d'instrument
+> en a révélé un TROISIÈME (le plus grave).
 >
-> CHANTIER 1 — LE BUG DE REDA (priorité, ressenti souverain) : zoomer dans de
-> l'encre noire PLEINE fait apparaître le FOND dès ×4,2e9. Ses repères dans
-> SON document (IndexedDB, port 5173) : « encre noir normal ca » ×4,7e8 sain ·
-> « bug 2 dans encoire » ×4,2e9 le fond apparaît · « bug » ×7,1e12. L'ENQUÊTE
-> A TRANCHÉ (rapport archivé) : PAS de régression — le constat n°22 est réparé
-> (100 % de structure à tous les paliers 10^3→10^15, bord d'un trait isolé
-> parfait à 10^15). LA PISTE SÉRIEUSE = LE PLAFOND LOUPE_MAX = 24 : sur un
-> faisceau dense (41 traits au même point — un pâté noir EST ce cas),
-> plafondAtteint dès ×10^6, 17 traits jamais ré-ancrés, erreurPx 2,5e8 px à
-> 7,1e12 (contre 5,7e-4 quand 6 traits suffisent) ; l'ordre des candidats est
-> celui de la quadtree, sans préférence pour le centre du regard. NON PROUVÉ
-> visuellement (la mesure suivante est courte : prouver que les 17 non-loupés
-> produisent SES bandes, sur un pâté dense, par export). Découverte annexe :
-> un REPÈRE téléporte AU-DELÀ de la butée (allerA → setters sans plafond) —
-> son ×7,1e12 sur un document borné à ~1e11 vient probablement de là ; le
-> 1er cran de molette après ramène brutalement à la butée (à vérifier).
-> A/B FINAL (addendum au rapport archivé) : 5 montages × 2 arbres (près/
-> loin de l'origine avec rebasage réel/dense 60 traits plafond saturé/
-> multi-échelles drawZoom 1·71·1e4/téléportation sur SES repères frame par
-> frame) = 10 tables à 100 % d'encre — LE SYMPTÔME NE SE REPRODUIT PAS EN
-> HEADLESS. Cinq hypothèses écartées ; T2b-2 a AMÉLIORÉ la précision de
-> 8 ordres. PISTE RESTANTE : le RASTÉRISEUR/GPU de la machine de Reda
-> (famille du constat n°23 : l'écran montre ce que l'extract ne rend pas) ;
-> non couverts aussi : document chargé d'IndexedDB, calques opacité/fusion/
-> masque, gomme, ?legacy=1, épaisseur verrouillée. CE QUI TRANCHE (demande
-> À REDA, pas une mesure de plus) : depuis SON navigateur au repère
-> « bug 2 » — (a) une capture d'écran, (b) la ligne loupe du HUD (touche d),
-> (c) `__encre.reancrage().precision` en console ; ou son export .encre pour
-> rejouer son cas exact. Avec (a)+(b)+(c) : une minute pour dire si c'est le
-> plafond, la fenêtre de clip (dette A3, confirmée bénigne au registre) ou
-> le rastériseur. Les 4 chemins où le n°22 pur revient (rapport volet 1) :
-> thicknessLocked sans loupe, plafond 24, farMode, fenêtre 16 écrans.
+> ⚠️ AVANT TOUT — LA DONNÉE EN DANGER (B28) : l'onglet d'instrument rechargé
+> a lu **704 traits TOUS à nd 0** (les traits dessinés aux étages 6-7 RABATTUS
+> à la racine au chargement — leurs coordonnées locales réinterprétées en
+> racine, le dessin profond écrasé dans un carré microscopique). L'état
+> IndexedDB est suspect (hypothèse : autosaves de DEUX onglets entrelacés —
+> la table de nœuds d'un onglet périmé + les traits de l'autre → nœuds
+> inconnus → rabattement par le lecteur). VÉRIFIER EN PREMIER si Reda a pu
+> exporter son .encre depuis SA session d'avant-rechargement (le format
+> écrit les nœuds depuis T3) ; sinon évaluer ce qui est récupérable
+> (les 704 traits/points/couleurs existent — seuls nd/table sont perdus ;
+> re-dérivation possible ?). RÈGLE IMMÉDIATE gravée en mémoire : UN SEUL
+> onglet sur le document — l'instrument ne s'ouvre JAMAIS pendant que Reda
+> dessine, et il faudra un mode lecture-seule (?ro=1) en T5.
 >
-> CHANTIER 2 — plan-t4 (T4 du plan : 2b exact + la borne tombe, 10^40 mesuré,
-> 2 constantes retirées dont MAX_ZOOM) : GELÉ NON COMMITTÉ — patch =
-> chantier-zoom-t2b2/plan-t4-NON-COMMITTE.patch (sha dbc20487…, base 66a8039,
-> apply --check vert), rapport + SHAS à côté. LES DEUX GARDES ONT RENDU :
-> v2 À FAIRE (agent Fable) avec, DANS L'ORDRE DES VERDICTS ARCHIVÉS —
-> src (3) : prose RATIO_MAX/dossier de gate qui décrit MAX_ZOOM disparue ·
-> LE GARDE DE DOMAINE SUR LE PRODUIT dans majPlafondZoom (RATIO_MAX ×
-> maxDrawZoomDoc déborde à l'étage ~30 → plafondZoom Infinity → butée n°22
-> désarmée en silence, UNE ligne) · le toast du mur de domaine qui formate
-> buteeEffective (récidive du 19/08) ; banc (2 BLOQUANTS) : l'état « ⌛ ROUGE
-> CONNU (B20) » dans le harnais (4e état, compté à part, qui CRIE quand il
-> passe — sans lui banc:profondeur naît rouge-normalisé) · le verdict qui
-> BASCULE sur banc:zoom-profond (KO→OK instrument farMode = 3e confirmation
-> du correctif d'export, à déclarer/attribuer, pas « aucun changement ») ;
-> + C1 (2 runs : MAX_ZOOM restaurée sur banc:profondeur, clamp-zoom modifié
-> sur l'arbre NU), C3/C6 avant archives (sonde hors navigateur sans empreinte
-> ni « décale de 7 px » ; l'oracle n°10 de l'en-tête du banc), C2/C4/C5/C7/C8/
-> C9 et les 4 mineurs src au fil de la v2. PUIS commit.
+> LES DEUX BUGS DU GATE (repères « bug 3 » ×8,4e46 et « Bug 4 » ×8,56e34
+> posés par Reda dans SON document, tous deux à x≈−8,52 y≈−27,32 EN RACINE —
+> des poses composées sans nd, déjà illisibles au-delà du f64) :
+> 1. **REPÈRES (bug n°1)** : poser puis cliquer un repère à ~10^35 → « la
+>    couleur change, je perds le dessin » ; dézoom → parasites vers 10^27
+>    puis PLUS AUCUN trait jusqu'à ~10^17,6. Mécanisme suspecté : allerA →
+>    setters → racine() → redescente en chaîne SŒURS (B20 EN SESSION — les
+>    nœuds d'encre deviennent injoignables, l'écran ne montre plus que
+>    l'encre du parent) + poses de repère sans Pose.nd (précision f64 morte
+>    au-delà de ~10^15). **C'EST LE CŒUR DE T5** (téléportation & repères
+>    profonds : Pose.nd, allerA par la chaîne, retour racine, profondeur
+>    affichée) — le plan §6.10 de docs/zoom-profond.md fait foi, et les
+>    repères bug3/bug4 de son document sont le CAS RÉEL du banc de T5.
+> 2. **PARASITES ZOOM-PUR (bug n°2, B27)** : protocole A/B de Reda (propre :
+>    même montage, deux branches) — zoomer EN POSANT des traits à chaque
+>    profondeur = sain jusqu'à 10^71,6 ; zoomer SANS poser dans un trait
+>    (rouge, posé ~10^60) = parasites intermittents à 10^67,4, francs à
+>    10^68,3 (bords nets = f32, famille n°22). SES HUD : **loupe 24/24
+>    actives EN PERMANENCE** au-delà de ~10^58, pire écart publié 10^46-10^55
+>    px sans symptôme. Mécanisme suspecté : le plafond de 24 loupes saturé
+>    par des loupes d'étages hauts jamais évincées (l'ordre = la quadtree,
+>    sans priorité au regard — la VIEILLE piste de l'enquête qui trouve son
+>    vrai cas) → le trait sous le curseur ne peut plus se ré-ancrer → f32 nu
+>    dans la bande zoomₐ ∈ [~10^5, 2^48] où ni loupe ni arête ne protège.
+>    Remède pressenti : slots priorisés par distance au regard + éviction
+>    hors-vue. À MESURER avant de coder (tranche courte dédiée).
 >
-> L'ARBITRAGE B21 — À PRÉSENTER À REDA AVANT LE COMMIT de plan-t4 (décision
-> de ressenti) : à la bascule, l'encre ANCIENNE devient de l'UNI exact au
-> lieu d'un bord navigable. CHIFFRE RAFFINÉ PAR LA GARDE SRC (change
-> l'arbitrage) : flanc = r×2,88e-8 mais CALOTTE = r×5,35e-4 — 4,3 ordres
-> d'écart ; le remède (a) du rapport (seuil 2^22) ne règle QUE le flanc, le
-> saut resterait visible en plongeant sur un BOUT de trait (~2 200 px par
-> unité de rayon) ; un seuil tenant les calottes ≈ 200 pour r=9 px (autre
-> régime). (a) et (b) ne sont PAS indépendants. Partir de ces chiffres.
->
-> PUIS : T5 du plan (téléportation & repères profonds — Pose.nd, allerA,
-> profondeur affichée, retour racine ; la seule voie vers >10^308 ; NOTE :
-> la découverte « les repères franchissent la butée » ci-dessus appartient à
-> ce chantier) et T6 (proxy de nœud + 4 modes + garde + banc 10^400/10^1000).
-> docs/zoom-profond.md § 6.10 fait foi. Dettes à solder en route : A1 (rite
-> de rebasage — 3 détenteurs manquants), A2 (vider() laisse node orphelin),
-> B13 (cadre de sélection profond) + B16 (aperçu de découpe +
-> layoutStrokeXform — 3 équilibres par accident), B20 (rechargement à 10^40 :
-> caméra recrée sa propre chaîne — changer le SENS de 3 champs du format).
+> ORDRE PROPOSÉ (à confirmer avec Reda) : T5 d'ABORD (il contient le bug
+> n°1 ET la persistance profonde — B20 caméra + B28 traits/table + Pose.nd
+> + mode lecture-seule + allerA), puis la tranche B27 (loupes), puis T6
+> (proxy + banc 10^400/10^1000). Dettes en route : A1-A3, B13+B16, B25, B26.
+> Arbitrages Reda en attente : B21/B22 au gate global (l'uni au bord — cas
+> C2 à l'image), ?pression=v1, gate global des vagues 4→N.
 >
 > RÈGLES INCHANGÉES : port 5173 = REDA (ne jamais y toucher ; y relancer
-> `npm run dev` s'il est mort) ; JAMAIS de merge main ; git apply -3 jamais
-> cp ; un commit par tranche gardé en BLOQUANT (2 gardes pour les tranches
-> moteur : hot-path + adverse de banc) ; JETON-MESURE.md à RECRÉER au nouveau
-> scratchpad (copie : docs/archives-campagnes/JETON-MESURE.md) ; manifeste
-> 5 empreintes (sortie, banc, src joué, idle, CWD) + un-sha-par-sortie ;
-> bancs joués AUSSI depuis le chemin à espaces (n°128) ; monde ordinaire
-> bit-identique à chaque tranche ; aucun 10^N en dur ; les rouges connus
-> se MARQUENT (« ⌛ ROUGE CONNU (Bxx) »), jamais ne se normalisent.
+> `npm run dev` s'il est mort) ; UN SEUL onglet sur son document (voir B28) ;
+> JAMAIS de merge main ; git apply -3 jamais cp ; un commit par tranche gardé
+> en BLOQUANT (2 gardes : hot-path + adverse de banc, en Fable) ;
+> JETON-MESURE.md à RECRÉER au nouveau scratchpad (copie :
+> docs/archives-campagnes/JETON-MESURE.md) ; manifeste 5 empreintes + un-sha-
+> par-sortie ; bancs joués AUSSI depuis le chemin à espaces (n°128) ; monde
+> ordinaire bit-identique à chaque tranche ; aucun 10^N en dur ; les rouges
+> connus se MARQUENT (« ⌛ ROUGE CONNU (Bxx) »), jamais ne se normalisent ;
+> banc:mur-f64 = rouge de référence permanent du mur f64 (vert depuis
+> 453ae6f — s'il re-rougit, une régression est née).

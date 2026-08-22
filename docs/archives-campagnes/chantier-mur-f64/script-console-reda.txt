@@ -1,0 +1,52 @@
+MODE D'EMPLOI (3 lignes)
+1. Au moment où l'écran montre le FOND dans l'encre noire, ouvrir la console (⌥⌘J), coller le bloc, Entrée.
+2. Le JSON est copié dans le presse-papier — le coller tel quel dans la conversation.
+3. Ce qu'il prouve : si le mesh de loupe a `nonZero: 0` (ou `aireBbox: 0`) avec un drawZoom ≪ 1, c'est LE mur f64 (sommets écrasés sur la grille ~2^-47 = 7,1e-15) — le mécanisme confirmé ; `sommets8` montre la grille elle-même.
+
+(() => {
+  const E = window.__encre
+  const o = { quand: new Date().toISOString() }
+  const prendre = (nom, fn) => { try { o[nom] = fn() } catch (e) { o[nom] = 'ERREUR ' + (e && e.message ? e.message : e) } }
+
+  prendre('camera', () => {
+    const e = E.etageCam()
+    return { zoomTotal: e.zoomTotal, log10: +(Math.log10(e.zoomTotal)).toFixed(2),
+      etage: e.etage, local: e.zoomLocal, bascules: e.bascules, node: e.node }
+  })
+
+  // LES MESHES MONTÉS (loupes comprises) : drawZoom, buffer aPosition — le discriminant.
+  prendre('meshes', () => {
+    const ids = E.reancrage().ids || []
+    return ids.map((id) => {
+      const s = E.strokes[id]
+      if (!s) return { id, absent: true }
+      const rec = { id, drawZoom: s.drawZoom, nd: s.nd ?? 0,
+        zoomA: E.etageCam().zoomTotal / s.drawZoom }
+      try {
+        const m = s.mesh
+        if (!m) { rec.mesh = null; return rec }
+        const pos = m.geometry && m.geometry.positions
+        let nz = 0, x0 = 1/0, y0 = 1/0, x1 = -1/0, y1 = -1/0
+        if (pos) for (let i = 0; i < pos.length; i += 2) {
+          if (pos[i] !== 0 || pos[i+1] !== 0) nz++
+          if (pos[i] < x0) x0 = pos[i]; if (pos[i] > x1) x1 = pos[i]
+          if (pos[i+1] < y0) y0 = pos[i+1]; if (pos[i+1] > y1) y1 = pos[i+1]
+        }
+        rec.sommets = pos ? pos.length / 2 : 0
+        rec.nonZero = nz
+        rec.aireBbox = pos && pos.length >= 4 ? (x1 - x0) * (y1 - y0) : 0
+        rec.sommets8 = pos ? Array.from(pos.slice(0, 8)) : []
+        rec.scale = m.scale.x
+      } catch (e) { rec.meshErreur = String(e && e.message ? e.message : e) }
+      return rec
+    })
+  })
+
+  const txt = JSON.stringify(o, null, 1)
+  console.log(txt)
+  try { copy(txt); console.log('→ JSON copié dans le presse-papier') } catch {}
+  const cassés = (o.meshes || []).filter?.((m) => m.mesh !== null && m.nonZero === 0) ?? []
+  console.log(cassés.length > 0
+    ? `VERDICT : ${cassés.length} mesh(es) à géométrie NULLE (drawZoom ${cassés.map((m) => m.drawZoom).join(' ')}) — LE MUR f64 CONFIRMÉ`
+    : 'VERDICT : aucun mesh nul parmi les loupes — envoyer le JSON quand même')
+})()

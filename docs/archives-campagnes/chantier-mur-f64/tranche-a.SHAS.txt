@@ -1,0 +1,75 @@
+# TRANCHE A — MANIFESTE D'EMPREINTES (leçons 127/128 : sortie · banc · src joué · idle · CWD)
+# Base : 485e31c (vague10-theme, dépôt principal, arbre propre à l'entrée).
+# CWD de TOUS les runs de banc : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper
+#   (le chemin À ESPACES — n°128 exercée à chaque run ; les serveurs vivaient
+#    dans les worktrees /private/tmp/wt-a-nu (5371) et /private/tmp/wt-a-patche (5372)).
+# check non-régression par symbole : git log 485e31c..HEAD -- src/ bancs/ = 0 commit.
+
+## LES SRC JOUÉS (sha256 des fichiers, par arbre)
+nu      (wt-a-nu, 485e31c propre)  : camera.ts 1e33c2accfa65ab6e88ec242ff7a818891cba144ac4a1517879fbf81c974c7cf
+                                     main.ts   1fb54b0b9dac667326d918b4193cc4d85e62d944581e7eacc14ce853b6c7f40f
+patché  (wt-a-patche = 485e31c + tranche-a-src.patch ; = dépôt principal au bit)
+                                   : camera.ts f92ffa79882ad2153bf6f82f4ba71f7e095a354769ea9bfb870663b00ebca541
+                                     main.ts   0c4200c435e66e67beff7ed1f02561018e0ff0d6ebdc29265d6fe02b9aaac167
+saboté  (drawZoom retiré d'exigeExact — mutation reproductible par
+         perl -0pi 's/> this\.vueSeuilExact \* drawZoom/> this.vueSeuilExact/')
+                                   : camera.ts 587a82549455ba337d868d4974619e1fb01dafb5aa9a6106d0e3480d71a7efff
+                                     main.ts   0c4200c435e66e67beff7ed1f02561018e0ff0d6ebdc29265d6fe02b9aaac167
+
+## LES BANCS
+banc-mur-f64.mjs v1 (versé d'enq2, import ./harnais.mjs seul changé)
+                                   : a28b3ae2514a66aa1f80fdfa729a915020e13783c52a8c08ce753bee4dc54c60
+banc-mur-f64.mjs v2 = LIVRÉ (v1 + posDe re-dérivé du monde + 2 prémisses vus≥1 — erratum d'instrument, n°46/126)
+                                   : df55815d1c74ec5f9f095a8a2fe81a8327a0e797c20515cf43a3b6c6486d5607
+bancs nr-* : ceux de 485e31c (aucun modifié — git status ne montre que
+             camera.ts, main.ts, package.json, banc-mur-f64.mjs).
+
+## LES SORTIES mur-f64 (idle relevé au bloc : 82,8-96 % selon le run, seuil déterministe 35 % tenu partout)
+AVANT-nu.txt            0981c748319bc99f7a23eb60714046376b4dee3546ead38bcf0003e8685cd68d  banc v1 · src nu     · 4 OK 2 KO rc 1  (ARCHIVE — instrument v1 : le palier cassé regardait un désert, vus=0)
+APRES-patche.txt        bf9ceb7177379f2ba3522ba2c5d38a1d633417fadf915f3736ca5a475e4dbb2f  banc v1 · src patché · 4 OK 2 KO rc 1  (ARCHIVE — même erratum)
+AVANT-nu.v2.txt         2c36d88f22dc3b255a45b098777aee25b2aba550bfb79aef2947ac2d09730d0b  banc v2 · src nu     · 6 OK 2 KO rc 1  = LE ROUGE DE RÉFÉRENCE (aire 0,0 · 4 sommets · papier · sonde verte 5,7e-4 · 1 loupe — la signature in-situ)
+APRES-patche.v2.txt     8524e5d422c6f2e73eca11905bf3f4f8c70aef59400f9cbc430427b73c64bed9  banc v2 · src patché · 8 OK 0 KO rc 0  = LE VERT (arête pleine, aire 2,7e8, encre)
+SABOTAGE-sans-drawzoom  2c36d88f22dc3b255a45b098777aee25b2aba550bfb79aef2947ac2d09730d0b  banc v2 · src saboté · 6 OK 2 KO rc 1  ⚠ BIT-IDENTIQUE AU NU : le sabotage EST l'ancien pré-filtre
+APRES-restaure.txt      8524e5d422c6f2e73eca11905bf3f4f8c70aef59400f9cbc430427b73c64bed9  banc v2 · src re-patché · rc 0        ⚠ BIT-IDENTIQUE au vert : restauration prouvée
+
+## LA SÉRIE nr-* (A/B nu 5371 / patché 5372 — sha+exit+idle PAR RUN : serie-nr.journal.txt)
+BIT-IDENTIQUES (6/9) : loupe-vide 7a5a052a… · rotation 8f00c5e1… · gestes 3b246cf2… ·
+                       etage ae2c588d… · clamp-zoom cadbb403… · profondeur f554b691…
+ÉCARTS, TOUS ATTRIBUÉS PAR LA MESURE (jamais « probablement ») :
+· encre-noeuds  : 1 ligne (taille export .encre 48280→48276 car.) — la date ISO du
+                  manifeste traverse le gzip (encre.ts:302, vite.config.ts:16).
+                  PREUVE : nu run2 = bca00c9a… = LE SHA DU PATCHÉ, au bit.
+· zoom-profond  : exit 1 des DEUX côtés (rouges de coût C3 du registre) ;
+                  110/110 lignes de verdict IDENTIQUES (noms+OK/KO), seuls les
+                  chronos/notes varient (banc non bit-reproductible par construction).
+· naissance-profonde : cas 6ter 0 px|KO au run 1 patché = l'INTERMITTENCE B19 du
+                  registre (« course de repaint après réimport », déjà vue au sain).
+                  PREUVE : patché run2 = d6cc7e50… = LE SHA DU NU, au bit (et c'est
+                  la sortie de référence v1/v2 du plan-t4).
+
+## LE GEL (chaîne : gel 1 → REGEL FINAL après le lot de clôture)
+gel 1 (avant gardes) : tranche-a.patch (4 fichiers : camera + main + package.json + banc)
+                : 9e979a3c46b8b4f41c79e51713ba8b59f99c3ebb008df9552ce1af075815526a
+REGEL FINAL (lot de clôture : + registre B23[x]/B24[x]/B19/B25/B26 + retouche
+de prose du témoin au banc — 5 fichiers : camera + main + package.json +
+docs/dettes-zoom-phase2.md + banc ; docs/lecons-erreurs.md EXCLU, édité par le
+lead en parallèle) :
+tranche-a.patch : 16a9cda14ade132a2a0519a6e9e02f56e76a2ca97ec68e820a700b5235e59aa6
+                  (vérifié : appliqué sur 485e31c vierge == working tree AU BIT,
+                   5/5 fichiers ; tsc rc=0 rejoué)
+camera.ts.final f92ffa79… · main.ts.final 0c4200c4… (INCHANGÉS depuis le gel 1)
+camera.ts.sain 1e33c2ac… · main.ts.sain 1fb54b0b…
+banc v2 df55815d… → banc v3 (LIVRÉ) be2451942e926de0b8ac7a6a187814f5be7fe12ead90234a813dfce179b7de44
+  (retouche du COMMENTAIRE du témoin drawZoom 1 seul — marge 2,3-3,3 décades,
+   mineur 1 garde src ; AUCUNE assertion ; le titre imprimé garde l'ancien
+   chiffre pour la comparabilité au bit, raison écrite au commentaire)
+mur-f64.APRES-patche.v3.txt : 8524e5d4… = BIT-IDENTIQUE au vert v2 — la
+  retouche est prouvée inerte (verdicts ET sortie identiques ; seul le sha du
+  banc change, l'attendu du lead au mot près)
+sonde-palier-casse.patche.txt (R2 — mon archivage) :
+  68ce1a0b48437ecbcf9595db8be479bbabe7f149ff756a967ec000494ea4e53e
+  (palier sain : vus=1·actifs=1·aretes=1·pleines=1 ; palier décalé : vus=0·
+   actifs=0 avec poses=1·evals=1·pleines=1·rendus=1 — les compteurs du § 5.2 ;
+   jumeaux de la garde : garde-a/rejeu-sonde-desert-nu.txt cf7b2355…,
+   garde-a/rejeu-sonde-desert-patche.txt fa07500c…)
+npm run build (tsc + vite) : VERT sur le dépôt principal patché (les deux gels).

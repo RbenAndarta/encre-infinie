@@ -1,0 +1,158 @@
+# MANIFESTE DE MESURE — plan-t4 v2 (2026-08-22, 00:00 → 00:55)
+# Cinq empreintes par sortie (n°127/E2) : sha de la SORTIE (un par fichier,
+# jamais de série), sha du BANC joué, sha du SRC joué (mutation par mutation
+# pour les sabotages — reproductible en appliquant la mutation annoncée sur
+# l'arbre vierge), IDLE CPU, CWD du run (n°128).
+
+Base : 3e51f7d (HEAD du dépôt principal, vérifié inchangé au gel —
+  `git log 3e51f7d..HEAD -- src/ bancs/` VIDE ; `git diff 66a8039..3e51f7d
+  -- src/ bancs/` VIDE : la base de mesure est équivalente à celle de la v1).
+Jeton : pris 00:00 (load 2,57 · idle 54,17 %) · rendu 00:55 après vérification
+  du propriétaire. IDLE DE CLÔTURE : 82,42 % (load 2,91) — celui que la v1
+  n'avait pas consigné (C8).
+Serveurs : 5330 = patché-v2 (/private/tmp/wt-v2-patche) · 5331 = nu
+  (/private/tmp/wt-v2-nu) · 5332 = dépôt principal (série chemin réel),
+  OUVERT PUIS FERMÉ. 5173 (Reda) JAMAIS touché, vivant à l'entrée et à la
+  sortie. Ports 5330/5331/5332 vérifiés LIBRES à la clôture.
+Worktrees : wt-v2-patche / wt-v2-nu (basés 3e51f7d, node_modules `cp -Rc`),
+  RETIRÉS à la clôture. /private/tmp/wt-plan-t4 (hérité v1) : jamais touché.
+CWD : série nr + pb + c1b + b2 = les worktrees /tmp (sans espaces, appariés
+  des deux côtés de chaque A/B) ; série cr-* = le dépôt principal
+  « /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper »
+  (chemin À ESPACES, n°128 règle 1) ; sonde = le scratchpad de session.
+
+## PATCH GELÉ (le diff v2 complet contre 3e51f7d, 12 fichiers)
+e761107de0efae469a18952d263fa10f188c3d8bcbf7e0c82172184a30726382  plan-t4-v2.patch
+  `git apply --check` sur un 3e51f7d vierge : exit 0.
+  Le working tree du dépôt principal régénère CE sha au gel (vérifié),
+  tsc exit 0 re-vérifié après chaque regel.
+  ⚠️ LA CHAÎNE DES GELS (chaque regel sur demande du lead, gardes vertes) :
+    · ac8454ff80887c4cb4784e1a2766df197c2aba730646e01276f5997bcd439b97
+      = LE BLOC DE MESURES (archivé : patch-v2-provisoire.patch) — toutes
+      les sorties nr/pb/c1b/b2/cr/sonde ci-dessous l'ont joué ;
+    · e1d4a918dbcc88b7b01204ed8ac02a255429d9598bb5c6a3d9cfa22bd1d9e92a
+      (regel 1, 01:20 : + B23/B24 au registre — REMPLACÉ) ;
+    · 50e4985126d8684cca8418bb68a462d604ce3374bfb6fdcf66531b00f04321dd
+      (regel 2, 01:35 : + B23 raffiné + amendement B19 — REMPLACÉ) ;
+    · e761107de0ef… (regel 3, 01:45, FINAL : grappe post-gardes — R2 adouci,
+      B25 + renvoi B23, complément B18 [4 sites], « ×1,35 (0,3 en log) » au
+      commentaire d'etendueEcran, et le cas C5 du banc DURCI : compte réel
+      `bandeReleves` exigé === 30 au verdict).
+  Delta mesures→regel 2 : docs/dettes-zoom-phase2.md SEUL. Delta regel 2→3 :
+  docs/dettes-zoom-phase2.md + UN commentaire src/main.ts (etendueEcran) +
+  le cas C5 de bancs/banc-profondeur-sans-borne.mjs — d'où le REJEU du sain
+  ci-dessous (bit-identique).
+
+## REJEU POST-REGEL 3 (le banc durci re-validé — 01:38, jeton pris 01:36:40
+## à idle 89,2 %, rendu à 01:45 [idle clôture 90,8 %] ; serveur 5332 sur le
+## dépôt principal, ouvert puis fermé ; CWD = chemin réel à espaces)
+f554b691784b9c708c7c91fe0a6945ccd3178717f02e1dd5a7f7ad66ef0ef7a0  pb-sain-3-regel3.txt (exit RÉEL 0 — BIT-IDENTIQUE à pb-sain-1/2 et cr-profondeur : le durcissement du verdict C5 ne change pas un caractère du sain)
+  banc joué : c9b1e873157d8c51b00117d8a81e7e1c49b3984a2d06eeffec9575f88d028265  (banc-profondeur DURCI — les 6 sorties pb/cr antérieures portent l'ancien 0a0aa16b…)
+  src joué : main.ts 1fb54b0b9dac667326d918b4193cc4d85e62d944581e7eacc14ce853b6c7f40f  (commentaire etendueEcran ×1,35 — les sorties antérieures portent 96ad295b… ; camera/etage/exact/exporter INCHANGÉS au bit)
+
+## SRC SAIN AU MOMENT DES MESURES (identique au bit : dépôt principal,
+## wt-v2-patche avant/entre/après sabotages — restaurations vérifiées)
+96ad295bd109330b89728c294b1b24db8662b1050dedb2fd34dda571f8dc1d2b  src/main.ts
+1e33c2accfa65ab6e88ec242ff7a818891cba144ac4a1517879fbf81c974c7cf  src/camera.ts
+3fd4e29285fe78deadc729c588e186bf340957be1b4bf2890d42e74310b6c4d5  src/etage.ts   (= v1, non touché par le delta v2)
+c77877f3f4dc414e851986e2ca6d3fd420a850c82ba0b8e562aedbcbd9d08e4a  src/exact.ts   (= v1)
+574079d51f1b9df0e75d295d2137088e021c5fdd8cc3dcdea40db4ed58240b04  src/exporter.ts (= v1)
+3f7de2891522d5fa5f5e4b92e78c5ff231edbe41fc9565de78f84d26aa2a99c6  src/tessellate.ts (= 3e51f7d, non patché)
+
+## BANCS JOUÉS
+b0be456917e57d4c139ab2f15f682f55e60552c8529204c184045e5388e7e3cc  bancs/harnais.mjs          (v2 : 4e état `dette`)
+0a0aa16b4fee6e01ef6a03ebb725750f0da3a6d80e8c5d187bc647a4a98b0636  bancs/banc-profondeur-sans-borne.mjs (v2 : 26 cas)
+cf9f5d1dcf7cb202f9e8804b44a57296c6e3065567344755a3841a2ae3d4f5ec  bancs/banc-clamp-zoom.mjs  (= v1)
+e30ad67f4ddab3b29c22258ff4b04276fb6106dab51e67e9b3614b586e6bfbcc  bancs/banc-naissance-profonde.mjs (v2 : en-tête n°10)
+5d611c5e1a412c820a77e437d179d538b3e8b06b301b5ae1adbe49be5ef0be03  bancs/banc-etage.mjs       (= v1)
+823746918ea7f1f3135a98e5fa853b3b35f048233b70894be64823018e27df20  bancs/banc-zoom-profond.mjs
+a82f12d35719551180e5c767f17583b9ec34127f70b71b11ee11eb3c422c93a4  bancs/banc-loupe-vide.mjs
+b635c2febe36bccf0534bdc831599e5326cf9664f476bf567a7fd82de3392941  bancs/banc-encre-noeuds.mjs
+c6e9a402aed6151a63d55f07ecb3a4028a95de4a8d2890301042e02888fe2075  bancs/banc-rotation-selection.mjs
+37a343136286622c57b3e0bd0e9da4b16adb03049a5ba92971605ea0ca7891dc  bancs/banc-gestes-interrompus.mjs
+1076e81466b2de9efdf687199a0f56f9d74f166ef92efc5c557b7ef3b8a628d6  bancs/banc-texte.mjs
+c4cd9eba862b3198eaac9715afd6e5f9c906d42301d01a369aa90742e7aac30f  bancs/banc-visee.mjs
+1dd2cd6a16ed02ff7a406b64f4ed3a69886fae1061ec1d48404edc3c20ec6482  bancs/pilote.mjs
+
+## SÉRIE nr — A/B monde ordinaire (patché-v2 depuis wt-v2-patche/5330, nu
+## depuis wt-v2-nu/5331 — CWD appariés /tmp ; src = SAIN ci-dessus des deux
+## côtés de leur arbre ; idle 54,2 % au départ du bloc)
+## nr-rotation-selection-* = copie de nr-rotation-* (même banc, deux noms,
+## comme la v1) ; idem nr-gestes-interrompus-* = nr-gestes-*.
+7a5a052a1f0f4c02818769bc5e0448d0a223015021b0caa42c3c9915c53bb7c3  nr-loupe-vide-patche.txt   (exit 0)
+7a5a052a1f0f4c02818769bc5e0448d0a223015021b0caa42c3c9915c53bb7c3  nr-loupe-vide-nu.txt       (exit 0)
+b0ace62aac3beaa384c24f09160db4e7f30a1f3e356c3caded90459a3652ab40  nr-encre-noeuds-patche.txt (exit 0)
+bca00c9a5a3cb013d9092b243aa4e6c43102c69a5d90b7605afb48fced8ea1cd  nr-encre-noeuds-nu.txt     (exit 0)
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  nr-rotation-patche.txt     (exit 0)
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  nr-rotation-nu.txt         (exit 0)
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  nr-rotation-selection-patche.txt
+8f00c5e15f610e7a2fe51c3fb2826a96b76ea84196823d171df5508cfce63183  nr-rotation-selection-nu.txt
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  nr-gestes-patche.txt       (exit 0)
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  nr-gestes-nu.txt           (exit 0)
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  nr-gestes-interrompus-patche.txt
+3b246cf2d9ce74084a29d91c3d7c0f7206adb02c74cecf7a87b8d2c38efcf624  nr-gestes-interrompus-nu.txt
+4b6419e1b3a933e8601f9d1ef62b1a7c232bf6ea4f821ea7a2a9a58fdab0dad1  nr-zoom-profond-patche.txt (exit 1 — dernier des 6 bilans sans CP + 2 rouges de coût C3, comme le nu)
+10b21568f2f892ff25d4c3f24e7939f2b817461175dbcf713d3c1f78f8610aad  nr-zoom-profond-nu.txt     (exit 1 — idem)
+ae2c588d42eeca11ebbabb711ed2c7c45fb6949534fe796a46e07e82a8ca4ea3  nr-etage-patche.txt        (exit 0 ; = sha v1 patché AU BIT)
+0299c3605db44e7caa5e386e443a2c00bafe3307babcd47fb38f4c944435cea8  nr-etage-nu.txt            (exit 0 ; = sha v1 nu AU BIT)
+d6cc7e50312bc5664df32b47f152f66e40e52ae1b2466d01e8ac2a49fc77c9f7  nr-naissance-profonde-patche.txt (exit 0 ; 31 OK · 0 KO ; = sha v1 patché AU BIT)
+86fdef3ca56002617166a0e611ff9ba4e6205fe5a5f824aba7e31bf6400c7084  nr-naissance-profonde-nu.txt     (exit 0 ; 31 OK · 0 KO — ÉCART DÉCLARÉ vs v1 30/1 : 6ter intermittent, cf. rapport § 6.a)
+cadbb403b37ddd2c72d1720c5f0e901b97015148b5142daa1af10847fe5423fe  nr-clamp-zoom-patche.txt   (exit 0 ; = sha v1 patché AU BIT)
+0956e6154b8f97e6fc253c129f43270991e13e4bd51b5066ef0a865042139494  nr-clamp-zoom-nu.txt       (exit 0 ; = sha v1 nu AU BIT)
+682c206e44a2eb9fd5fe4e6b0b8aa8ee77467b095d7cd5bb793ab6d5cb4250f9  nr-texte-patche.txt        (exit 0)
+682c206e44a2eb9fd5fe4e6b0b8aa8ee77467b095d7cd5bb793ab6d5cb4250f9  nr-texte-nu.txt            (exit 0)
+fc8bb44e2a84177d0aaed9a12a746191927f9eff010deb51870f31adc0d256f1  nr-visee-patche.txt        (exit 0)
+fc8bb44e2a84177d0aaed9a12a746191927f9eff010deb51870f31adc0d256f1  nr-visee-nu.txt            (exit 0)
+
+## SÉRIE pb — banc:profondeur v2 (CWD wt-v2-patche, serveur 5330).
+## DEUX PASSES COMPLÈTES (la passe 1 archivée dans pb-passe1/ : son journal
+## consignait `exit=$?` APRÈS un `$(date)` qui l'écrasait — codes faux,
+## sorties valides) ; les 6 sorties sont IDENTIQUES AU SHA entre les deux
+## passes. Codes ci-dessous = passe 2, capture corrigée.
+## src joué par run (mutations reproductibles, témoin grep vérifié,
+## restauration AU BIT après chaque sabotage) :
+##   sain      : camera 1e33c2ac… · main 96ad295b… (le SRC SAIN ci-dessus)
+##   S1        : camera 641a497c208ebd07d12ec8349877e54b0f65e830aeeb18154d6a3ddfe221c132
+##               (mutation : `if (doitDescendre(this._z)) {` →
+##                `if (doitDescendre(this._z) && this.profondeur().log2 <= SEUIL_EXACT) {`)
+##   S2        : camera a115a3c133a6e065c0b6b4a7dc8b66798ba1ec5417c5c0684fb07295bb529480
+##               (mutation : `this.vueExigeExact = this._z > 2 ** (SEUIL_EXACT - ETAGE_E * ch.length)` → `= false`)
+##   S-MAX     : camera 5c29b106a57433f6c90e10a3686f8ed96a3affcc18dfd3807d02ac850c969149
+##               (mutation : `const plafond = this.plafondZoom` → `= Math.min(this.plafondZoom, 1e15)` dans zoomAt)
+##   S-produit : main 78366831fa984900fbd7c61ea53d4f8b7a94f05aa1e6d89e0726797f2cfd3e48
+##               (mutation : le garde v2 de majPlafondZoom → `camera.plafondZoom = RATIO_MAX * maxDrawZoomDoc`)
+f554b691784b9c708c7c91fe0a6945ccd3178717f02e1dd5a7f7ad66ef0ef7a0  pb-sain-1.txt      (exit 0 — 23 OK · 0 KO · 1 CP · 2 ROUGES CONNUS B20)
+14543093b4e9ecd47f8e7e00838d4b67634f13bb6c9c8edad3976349bd8d363b  pb-S1-gardefou.txt (exit 1 — 5 KO : descente figée étage 1, 14/20 frais, disque étage 0, remontée morte, prémisse C5 rouge)
+a5dc3efdfc0adb69e951211e16826bfdb95c046e22c2c17f4a99c03575929108  pb-S2-sansexact.txt (exit 1 — 5 KO : 0 arête au seuil, accord 0, cas B21 rouge [la loupe re-sert le bord], « vide » muet)
+d505cbfc6bc397050aa2bf8df58732b9a7823be406b096319ebd8bef93adc0b3  pb-SMAX.txt        (exit 1 — 3 KO : descente arrêtée à 15 décades ; + 2 DETTES SOLDÉES B20 qui CRIENT — à Δ=1 le rechargement retombe juste)
+4499f253431a3fcbd40b0132a36121d8b87ba70b8426797bcb2dad7e879ac1fa  pb-Sproduit.txt    (exit 1 — 1 KO CHIRURGICAL : plafond Infinity sous le garde-facteur)
+f554b691784b9c708c7c91fe0a6945ccd3178717f02e1dd5a7f7ad66ef0ef7a0  pb-sain-2.txt      (exit 0 — BIT-IDENTIQUE à pb-sain-1)
+
+## C1b — banc-clamp-zoom PATCHÉ (cf9f5d1d…) contre l'ARBRE NU (5331),
+## CWD wt-v2-patche
+326407d693fa106882002f01aaea0c284d0e00accda06123808d6d4dd8f1f538  c1b-clamp-patche-vs-nu.txt      (3 KO — tzoom bute à 1e15 là où le ratio dit 1e17)
+326407d693fa106882002f01aaea0c284d0e00accda06123808d6d4dd8f1f538  c1b-clamp-patche-vs-nu-run2.txt (exit RÉEL capturé : 1 ; bit-identique au run 1)
+
+## B2 — attribution par revert-une-chose (CWD wt-v2-patche, serveur 5330)
+## src joué : exporter.ts@3e51f7d = 9ad3ecff72ddcc19676812ba445bce6ff1552b89808ee4d1db9b0d585b83f5c0
+## (git checkout 3e51f7d -- src/exporter.ts ; poseLocale/restaurerPose n'ont
+## AUCUN autre appelant — vérifié au grep) ; restauré AU BIT ensuite.
+8a57ad047884dcc71c8fa0a75dca28fd3cbd86b900e37effbb631f1c6ddc40b7  b2-zoom-profond-sansB14.txt     (principal 55 OK · 2 KO — farMode stage/écran OK SANS B14)
+86133e52ceba36c9593588597f7c9d07073e9b1123aba9769abc2384852c3dab  b2bis-zoom-profond-patche-run2.txt (principal 55 OK · 2 KO — farMode OK sur le MÊME arbre qui rendait KO au run 1)
+
+## C8 — série CHEMIN RÉEL (CWD = le dépôt principal, chemin à espaces ;
+## serveur 5332 sur le dépôt, ouvert puis fermé ; src = SAIN ci-dessus)
+ae2c588d42eeca11ebbabb711ed2c7c45fb6949534fe796a46e07e82a8ca4ea3  cr-banc-etage.txt               (BIT-IDENTIQUE au run worktree)
+f554b691784b9c708c7c91fe0a6945ccd3178717f02e1dd5a7f7ad66ef0ef7a0  cr-banc-profondeur-sans-borne.txt (BIT-IDENTIQUE aux pb-sain — et c'est aussi le run sain POST-tous-sabotages, B2 compris)
+cadbb403b37ddd2c72d1720c5f0e901b97015148b5142daa1af10847fe5423fe  cr-banc-clamp-zoom.txt          (BIT-IDENTIQUE au run worktree)
+
+## C3 — sonde hors navigateur (CWD scratchpad ; AUCUN navigateur ; exit 0)
+3fc3fe016a0cb369e07ba1308a8ddda427120eb5f52331ffda846888b917881f  sonde-sortie.txt
+17a3ec9a4626a5c9b9a4d89e08251631c8bfc090f71e1d14f21638ddbd2e6415  sonde-modele.mjs (v2 : garde 7 px + conversion corrigée)
+321fcbe8b1802d039ab394931e1985024f0ee99fdd98b2b04811d27a2148412b  tess-bundle.mjs  (esbuild ← wt-v2-patche/src/tessellate.ts 3f7de289…)
+f1cf0be060e80a76dd09582f6d526b0ada109ea44e3ff96f98034ae5618d680b  etage-bundle.mjs (esbuild ← wt-v2-patche/src/etage.ts 3fd4e292…)
+5b201f4643538ee00cf89c1b3a5e65c44b10abd1b481ea64f3bb5f879e48ad04  entree-tess.ts
+6cb3ee9bd6f0da4ef64ec3bbe61ca7bfbf8b6e91ec8286b0b579c504f2dbcbcd  entree-etage.ts
+
+## COMPTE DES SORTIES : 38 fichiers de sortie de banc/sonde (la passe pb-1
+## archivée en plus dans pb-passe1/, shas identiques à la passe 2).

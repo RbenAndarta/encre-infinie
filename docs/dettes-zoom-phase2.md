@@ -270,6 +270,13 @@
   persistant la pose LOCALE + `nd` (le champ existe déjà), ce qui est un
   changement de SENS des trois champs `x/y/zoom` du format : une tranche à part.
   (T4, banc.)
+  **AMENDEMENT (gate mur-f64, 2026-08-22) : le même mécanisme se déclenche EN
+  SESSION par le CLIC D'UN REPÈRE** — `allerA` passe par les setters →
+  `racine()` → redescente en chaîne SŒURS : constaté par Reda au gate (~10^35,
+  « la couleur change, je perds le dessin », traits invisibles de ~10^17,6 à
+  ~10^53+, repères « bug 3 » ×8,4e46 et « Bug 4 » ×8,56e34 posés dans son
+  document — tous deux à x≈−8,52/y≈−27,32 EN RACINE : les poses composées
+  sans `Pose.nd` sont de toute façon illisibles au-delà du f64). Cœur de T5.
 
 - [ ] **B21 — LE SAUT AU SEUIL : 2b et le tessellateur décrivent le même bord à
   2,3·10⁻⁷ px de dessin près, et cet écart × le ratio fait 2,3·10⁹ px.**
@@ -371,6 +378,41 @@
   (~1 cran de zoom). Remède connu (mémoriser le nd de l'ancre et recaler sur
   changement) NON MESURABLE aujourd'hui — du code sans rouge : attendre le
   banc qui sait construire la coïncidence. (Tranche A, garde src.)
+
+- [ ] **B27 — LE PLAFOND DE 24 LOUPES N'A NI PRIORITÉ AU REGARD NI ÉVICTION :
+  saturé en profondeur multi-étages, le trait SOUS le curseur ne peut plus se
+  ré-ancrer.** Constaté au gate mur-f64 (2026-08-22) par le protocole A/B de
+  Reda — même montage, deux branches : zoomer EN POSANT un trait à chaque
+  profondeur = sain jusqu'à 10^71,6 (chaque trait frais est tessellé à son
+  échelle) ; zoomer SANS poser dans un trait existant (posé ~10^60) =
+  parasites f32 à bords nets (famille n°22) intermittents à 10^67,4, francs à
+  10^68,3 — soit ~10^7-8 de sur-zoom, le mur SANS re-ancrage. Ses HUD :
+  **24/24 loupes actives EN PERMANENCE** au-delà de ~10^58, pire écart publié
+  10^46-10^55 px sans symptôme visible (la métrique n'est pas le déclencheur ;
+  loupes d'étages hauts jamais évincées — l'ordre des candidats est celui de
+  la quadtree, sans préférence pour le centre du regard : la piste de
+  l'enquête du 21/08 trouve son vrai cas). Dans la bande zoomₐ ∈ [~10^5,
+  2^48], ni loupe disponible ni arête : AUCUNE protection. Remède pressenti :
+  slots priorisés par distance au regard + éviction des hors-vue — à MESURER
+  avant de coder. Tranche courte dédiée, après ou avec T5. (Gate Reda.)
+
+- [ ] **B28 — LA PERSISTANCE RABAT LES TRAITS PROFONDS À LA RACINE (données
+  en danger).** L'onglet d'instrument rechargé après la session de gate a lu
+  **704 traits TOUS à nd 0** (drawZoom 1e-9→1e15) alors que Reda venait de
+  dessiner aux étages 6-7 : les traits aux nœuds inconnus sont RABATTUS par
+  le lecteur (le compteur `rabattus` existe), leurs coordonnées locales
+  réinterprétées en racine — le dessin profond écrasé dans un carré
+  microscopique. HYPOTHÈSE (non prouvée — motif n°101 respecté) : autosaves
+  de DEUX onglets entrelacés (la table de nœuds d'un onglet périmé écrite
+  par-dessus celle qui portait les nœuds 1-7 → traits orphelins au
+  chargement). La caméra rechargée était aussi illégale (étage 0, zoom
+  total 10^68). À TRAITER EN T5 avec B20 : persistance de `nd` par trait
+  VÉRIFIÉE de bout en bout (écrivain ET lecteur IndexedDB, pas seulement
+  `.encre`), table des nœuds transactionnelle avec les traits, garde
+  anti-rabattement (un trait rabattu se REFUSE ou se répare, jamais en
+  silence), et mode LECTURE SEULE (?ro=1) pour l'onglet d'instrument.
+  RÈGLE IMMÉDIATE (mémoire) : un seul onglet sur le document. (Inventaire
+  d'instrument post-gate, lead.)
 
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 
