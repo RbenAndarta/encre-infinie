@@ -1307,6 +1307,47 @@
   suffirait donc pas, on perdrait le trait ANCIEN. L'A/B 1 a mesuré que
   masquer la loupe fait apparaître le trait FRAIS ; **ce que devient l'ANCIEN
   n'a pas été mesuré**, et c'est ce qui décide de la viabilité de (C).
+  ═══ **LES DEUX RELEVÉS QUI CLÔTURENT L'ENQUÊTE (2026-08-22, fin)** ═══
+  **1. CAUSE RACINE CONFIRMÉE AU NIVEAU GL — mesurée, plus lue.**
+  `drawElements` intercepté sur le contexte WebGL2, cible + attachement +
+  état effectif relevés à chaque draw :
+  `FRAME D'ÉCRAN, 4 draws → CANEVAS · canevas par défaut · test=true` ;
+  **`EXPORT, 4 draws → FBO · AUCUN attachement · test=true`** (×2) puis
+  CANEVAS (×2). **Le FBO d'export n'a AUCUN attachement de profondeur, et le
+  test y est pourtant ACTIVÉ : il n'a rien contre quoi tester.** Mesure
+  indépendante de Pixi et de la lecture de son code. **Bonne nouvelle pour
+  (A) : le reste de l'état GPU est déjà correct** (`depthTest` et `depthMask`
+  bien posés sur les draws d'export) — il ne manque QUE le tampon.
+  **2. (C) EST MORTE, par la mesure.** `DOCUMENT : sous loupe true · DANS LE
+  CHAMP false · a un mesh true` ; conteneur des meshes masqué → **l'encre de
+  l'ANCIEN passe de 15 884 px à 0** (Δ −15 884) pendant que le trait frais
+  reste à 109 ; restauration revenue à 15 884. **Un trait passé sous loupe
+  n'existe QUE dans son mesh individuel.** Une scène d'export sans meshes ne
+  perdrait pas un détail : **elle perdrait la totalité de l'encre visible**.
+  ⚠️ **(A) EST PLUS COÛTEUSE QU'ANNONCÉE — le drapeau n'est PAS atteignable
+  par l'API publique** : `RenderTargetSystem` construit sa cible par
+  `new RenderTarget({ colorTextures: [renderSurface] })` **sans jamais
+  propager d'option `depth`**, quelles que soient les options passées à la
+  `RenderTexture`. Deux voies réelles : (a) **muter l'interne** (poser
+  `renderTarget.depth = true` avant le premier bind — l'adaptateur teste ce
+  drapeau au bind) : marcherait probablement, au prix d'une **dépendance à un
+  interne de Pixi, fragile à chaque mise à jour** ; (b) **reprendre le chemin
+  d'extraction** dans `src/exporter.ts` (allouer la cible nous-mêmes, rendre
+  dedans, extraire ensuite) : plus de code, pas d'interne.
+  ➡️ **ÉTAT DE L'ARBITRAGE : (B) écartée par mesure, (C) morte par mesure,
+  (A) seule à traiter la cause.** Son point dur n'est plus seulement la
+  mémoire (~67 Mo sur un « tout le dessin » 4096², sur le plancher 8 Go) :
+  c'est qu'elle passe par un interne de Pixi ou par une reprise du chemin
+  d'extraction.
+  🛑 **TRANCHE CORRECTIVE NON OUVERTE, ET C'EST UNE DÉCISION** : Reda dispose
+  du **contournement PDF mesuré**, la cause est close et l'arbitrage mûr —
+  ouvrir une passe de RENDU en fin de journée, sans gate ressenti, dans un
+  chemin que personne n'a touché de la journée, serait exactement le « tant
+  qu'on y est » que le protocole §1 interdit. **PREMIER PAS DE LA SESSION
+  DÉDIÉE** : la troisième mesure, jouer les bancs d'export avec `depth: true`
+  forcé, pour séparer AVANT le commit « l'image devient JUSTE » de « on a
+  cassé quelque chose » (`banc-export-teinte`, `banc-etage` et son neutre
+  bit-identique dans quatre modes, `banc-mur-f64` et son sha `8524e5d4`).
   ⚠️ **CE N'EST PAS UN ARTEFACT DE BANC, C'EST LA PORTE DE L'UTILISATEUR** :
   `__encre.exporter()` — la fonction que l'oracle appelle — **est celle du
   bouton « Exporter »**, et elle se termine par `stack.compose(cam)` puis
