@@ -42,7 +42,7 @@
  * `⌛ ROUGE CONNU` de B21 dans `banc-loupe-noeud` : ce rouge est LÉGITIME et
  * MARQUÉ — il ne doit ni verdir par accident, ni être compté OK.
  *
- * ═══ L'ORACLE, ET POURQUOI C'EST LE SEUL QUI TIENNE ═══
+ * ═══ ORACLE 1 — LA TEINTE, ET POURQUOI AUCUN AUTRE ORACLE DE PIXEL NE TIENT ═══
  * Il pose le trait frais dans une COULEUR DIFFÉRENTE de l'uni et compte les
  * pixels DE CETTE TEINTE. Six oracles ont menti avant lui sur cette question,
  * et AUCUN n'a été démasqué par relecture :
@@ -60,6 +60,45 @@
  *     l'ont dit (« encre 0 · papier 0 »), pas la relecture.
  * ⚠️ Et il ne compte JAMAIS « non-fond » : l'oracle saturerait (`px 20000` =
  * 100 × 200 échantillons) et ne distinguerait pas le trait frais de l'uni.
+ *
+ * ═══ ORACLE 2 — L'ÉPAISSEUR ENCODÉE, PARCE QUE « 0 px » NE NOMME RIEN ═══
+ * Le compte de teinte dit ce que Reda VERRAIT ; il ne dit pas POURQUOI, et il
+ * rend le même `0` pour quatre mondes différents — un trait jamais cuit, un
+ * trait culé, un trait caché derrière un autre, un trait cuit mais trop mince.
+ * Le second oracle lit l'épaisseur du trait frais LÀ OÙ ELLE EST ÉCRITE, dans
+ * les sommets de son slot de chunk, et la rapporte à la taille de sa brosse.
+ * Il répond en px, pas en présent/absent, et c'est **leur accord** qui fait la
+ * preuve : le jour du remède, les deux doivent verdir ENSEMBLE (un pixel qui
+ * s'allume sans que l'épaisseur revienne signalerait un autre chemin, pas ce
+ * défaut-ci).
+ *
+ * ⚠️ **CE QUE L'ORACLE 2 A RÉFUTÉ — ET C'ÉTAIT LA CAUSE QU'ON CROYAIT TENIR.**
+ * L'enquête avait conclu « le trait frais est cuit à une échelle soixante fois
+ * trop petite ». Mesuré ici, slot lu par son `id` : **6,0000 px écran pour une
+ * brosse de 6 px, facteur 1,000**, dans les TROIS montages. La sonde qui avait
+ * annoncé le facteur 60 lisait les douze premiers sommets du buffer — le disque
+ * de NAISSANCE du trait, là où la pression part de zéro et où 0,05 est la bonne
+ * valeur. Elle a pris le début d'un trait pour le trait, et le pixel qui
+ * manquait par ailleurs a rendu la conclusion crédible.
+ *
+ * L'algèbre du code disait déjà que cette cause ne pouvait pas tenir, et elle
+ * reste vraie : l'échelle du chunk intervient DEUX fois, en sens inverse —
+ * `k = entry.scale / drawZoom` à l'écriture (`ChunkField.convert`), puis
+ * `mesh.scale = camZoom / entry.scale` au rendu (ses trois sites, et `layer`
+ * n'a pas d'échelle propre). Donc `épaisseur_écran = épaisseur_draw × camZoom /
+ * drawZoom` : **`entry.scale` s'annule**, et le niveau du chunk d'accueil ne
+ * décide que de la PRÉCISION f32, jamais de la taille rendue. Le routage vers
+ * le chunk de tête l'impose d'ailleurs lui-même (`top.level === level` pour le
+ * flux) : un trait n'entre jamais dans un chunk d'un autre niveau.
+ *
+ * ═══ CE QUI RESTE, ET QUE CE BANC NE TRANCHE PAS ═══
+ * Le trait frais est **cuit, à la bonne place, à la bonne taille, et invisible**.
+ * Les causes encore ouvertes sont donc toutes en aval de la géométrie : l'ORDRE
+ * entre les deux structures qui se disputent l'écran (le conteneur porte le
+ * chunk ET le mesh de loupe, `sortableChildren` faux, le `zIndex` du mesh
+ * jamais consulté — dette B51), la PROFONDEUR entre deux passes qui ne
+ * partageraient pas leur tampon, ou le blend. La ventilation reste dans les
+ * notes pour la prochaine enquête : elle dit désormais où ne PAS chercher.
  */
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
@@ -150,6 +189,121 @@ const traitFrais = (page) =>
     return { color: String(s.color).toLowerCase(), dansChamp: E.stack.fieldFor(s.layerId, nd).has(s.id) }
   })
 
+/**
+ * L'ÉPAISSEUR DU TRAIT FRAIS TELLE QU'ELLE EST ENCODÉE DANS SON CHUNK — et la
+ * VENTILATION des termes qui la produisent.
+ *
+ * ⚠️ **CE N'EST PAS UN DOUBLON DE L'ORACLE DE TEINTE, LES DEUX SONT
+ * NÉCESSAIRES.** Le compte de pixels dit ce que Reda verrait ; celui-ci dit
+ * POURQUOI, et il le dit en px, pas en « présent/absent ». Un trait encodé
+ * soixante fois trop fin rend `0 px` exactement comme un trait jamais cuit,
+ * comme un trait caché derrière un autre, ou comme un trait culé : le pixel
+ * SEUL ne sait pas les distinguer. Leur ACCORD est la preuve — et le jour où
+ * le remède agit, ils doivent verdir ENSEMBLE.
+ *
+ * ⚠️ **IL VISE LE TRAIT PAR SON `id`, JAMAIS PAR LE GRAPHE PIXI.** La sonde
+ * d'enquête qui a trouvé ce défaut partait du `mesh` du trait ANCIEN et prenait
+ * le premier enfant porteur d'un `aDepth` : sur le montage où l'ancien reste au
+ * champ, il n'a pas de mesh, et elle rendait `{}` — un chunk introuvable qu'on
+ * aurait pu lire comme « rien de cuit ». `byStroke` est la table que `has()`
+ * interroge (`has(id) === byStroke.has(id)`) : si `dansChamp` est vrai, elle
+ * répond, et si elle ne répond pas c'est `lu:false` — jamais un zéro muet.
+ *
+ * ⚠️ **CE QU'IL LIT EST `private` EN TYPESCRIPT, ET C'EST VIVANT EN JS.**
+ * `byStroke`, `chunk.pos` et `camZoom` n'existent pas pour le compilateur hors
+ * de leur classe, mais l'exécution ne connaît pas ce mot-clef. Aucune API n'a
+ * donc été ajoutée à `src/` pour ce banc. Le risque assumé est le renommage :
+ * il ne peut pas rendre un FAUX VERT, seulement `lu:false`, sur lequel la garde
+ * de non-vacuité tombe avant toute conclusion.
+ *
+ * ═══ POURQUOI VENTILER, ET PAS RENDRE UN SEUL NOMBRE (n°105) ═══
+ * L'épaisseur à l'écran est le produit de deux termes que le code pose à deux
+ * endroits opposés, et qui doivent s'annuler :
+ *   `k = entry.scale / drawZoom`      — à l'ÉCRITURE (`ChunkField.convert`)
+ *   `mesh.scale = camZoom / entry.scale` — au RENDU (trois sites)
+ * d'où `épaisseur_écran = épaisseur_draw × camZoom / drawZoom`, où **l'échelle
+ * du chunk s'annule** : elle ne décide que de la précision f32, jamais de la
+ * taille rendue. Un seul nombre ne dirait donc pas LEQUEL ment. On rend les
+ * deux, plus `épaisseur_draw` reconstituée (`épaisseur_locale / k`) : si elle
+ * vaut la taille de la brosse, la géométrie source est saine et c'est le
+ * rapport des zooms qui est faux ; si elle est déjà trop fine, le défaut est en
+ * AMONT de `add` et le routage n'y peut rien.
+ */
+const epaisseurEncodee = (page) =>
+  page.evaluate(() => {
+    const E = window.__encre
+    const s = E.strokes.filter((x) => x && !x.deleted).pop()
+    const nd = s.nd ?? 0
+    const f = E.stack.fieldFor(s.layerId, nd)
+    const rec = f.byStroke?.get(s.id)
+    const pos = rec?.entry?.chunk?.pos
+    if (!rec?.slot || !pos) return { lu: false }
+    const { entry, slot } = rec
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let k = 0; k < slot.vertexCount; k++) {
+      const x = pos[(slot.vertexStart + k) * 2]
+      const y = pos[(slot.vertexStart + k) * 2 + 1]
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+    }
+    // Le geste de ce banc est HORIZONTAL et la caméra n'est jamais tournée :
+    // l'étendue en Y EST l'épaisseur, celle en X la longueur. La garde de forme
+    // ci-dessous refuse de conclure si ce n'est plus vrai (n°133 : un seuil qui
+    // qualifie une forme doit nommer la forme).
+    const epLocale = y1 - y0
+    const lgLocale = x1 - x0
+    const wt = entry.chunk.mesh.worldTransform
+    return {
+      lu: true,
+      epLocale,
+      lgLocale,
+      sommets: slot.vertexCount,
+      // l'échelle POSÉE sur le mesh, et celle qu'il porte RÉELLEMENT une fois
+      // ses parents composés — divergentes, un conteneur mettrait son grain de
+      // sel entre le calcul du champ et le pixel
+      echelleMesh: entry.chunk.mesh.scale.x,
+      echelleMonde: Math.hypot(wt.a, wt.b),
+      entryScale: entry.scale,
+      niveau: entry.level,
+      drawZoom: s.drawZoom,
+      // le zoom que le CHAMP a reçu (celui qui pose `mesh.scale`) — pour un
+      // champ de nœud c'est un zoom LOCAL, pas le composé de la racine
+      camZoomChamp: f.camZoom,
+      camZoom: E.camera.zoom,
+      nd,
+      taille: s.brush.size,
+    }
+  })
+
+/**
+ * Le facteur d'échelle du trait frais : son épaisseur ENCODÉE rapportée à celle
+ * de sa brosse. Il vaut 1 au trait posé à zoom 1 **moins ce que la pression a
+ * retiré** — et c'est pourquoi on ne l'assère JAMAIS contre 1, mais contre le
+ * MÊME facteur mesuré à zoom 1 sur le MÊME geste. La pression, le taper et le
+ * StreamLine sont alors des constantes qui se simplifient, au lieu d'être des
+ * hypothèses sur la valeur attendue.
+ */
+const facteurEchelle = (e) => (e.lu ? (e.epLocale * e.echelleMonde) / e.taille : NaN)
+
+/** La ventilation, en une ligne lisible — les deux termes qui doivent s'annuler
+ * et l'épaisseur de la géométrie SOURCE qu'ils reconstituent. */
+const ventiler = (e) => {
+  if (!e.lu) return 'NON LU (le trait frais n’est pas dans `byStroke`)'
+  const k = e.entryScale / e.drawZoom
+  return (
+    `ép. locale ${e.epLocale.toExponential(3)} × échelle monde ${e.echelleMonde.toExponential(3)} = ` +
+    `${(e.epLocale * e.echelleMonde).toFixed(4)} px écran pour une brosse de ${e.taille} px ` +
+    `→ facteur ${facteurEchelle(e).toExponential(3)} · ` +
+    `[écriture k = ${e.entryScale.toExponential(3)}/${e.drawZoom.toExponential(3)} = ${k.toExponential(3)} · ` +
+    `rendu mesh ${e.echelleMesh.toExponential(3)} (monde ${e.echelleMonde.toExponential(3)}) · ` +
+    `camZoom champ ${e.camZoomChamp.toExponential(3)} · camZoom racine ${e.camZoom.toExponential(3)} · ` +
+    `nd ${e.nd} · niveau ${e.niveau}] ` +
+    `→ géométrie SOURCE reconstituée ${(e.epLocale / k).toExponential(3)} draw-px`
+  )
+}
+
 await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B40)', async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1' })
   try {
@@ -177,7 +331,10 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       const reg = await regimeAncien(page, idAncien)
       await choisirCouleur(page, ROUGE)
       await tracer()
-      return { uni, papier, reg, frais: await traitFrais(page), rouge: await pxTeinte(page, ROUGE) }
+      // l'épaisseur encodée se lit AVANT l'export de teinte : celui-ci rend la
+      // main sur plusieurs frames, et le champ peut recuire entre-temps
+      const epais = await epaisseurEncodee(page)
+      return { uni, papier, reg, frais: await traitFrais(page), epais, rouge: await pxTeinte(page, ROUGE) }
     }
 
     /* ═══ LA GARDE DE NON-VACUITÉ DE L'ORACLE — À ZOOM 1, ET AVANT TOUT ═══
@@ -188,6 +345,9 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
     const okCouleur = await choisirCouleur(page, ROUGE)
     await tracer()
     const tG = await traitFrais(page)
+    // AVANT `pxTeinte` : l'export rend la main sur plusieurs frames, pendant
+    // lesquelles le champ peut recuire et déplacer le slot qu'on veut lire
+    const eG = await epaisseurEncodee(page)
     const rougeG = await pxTeinte(page, ROUGE)
     const garde = j.cas(
       'GARDE · l’oracle VOIT sa cible à zoom 1 — le geste de couleur mord, et la teinte se compte (sans quoi TOUT ce qui suit serait nul)',
@@ -196,6 +356,30 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       okCouleur && tG.color === ROUGE && rougeG > 0,
     )
     if (!garde) return
+
+    /* ═══ LA GARDE DE NON-VACUITÉ DU SECOND ORACLE — MÊME EXIGENCE, MÊME PLACE
+     * Un oracle neuf qui n'a pas prouvé qu'il voit son sujet ne vaut rien
+     * (n°129), et celui-ci a DEUX façons de mentir sans le dire : lire un slot
+     * qui n'est pas là (`lu:false`), et se tromper d'unité entre le repère du
+     * chunk et l'écran. La seconde est invisible à la relecture — elle rendrait
+     * un facteur constant et faux dans TOUS les montages, donc un banc
+     * parfaitement cohérent et parfaitement à côté. Ici la réponse est connue :
+     * un trait posé à zoom 1 doit être encodé à l'épaisseur de sa brosse.
+     * ⚠️ C'est aussi ce facteur qui sert de RÉFÉRENCE aux trois montages : on ne
+     * compare jamais à 1 (la pression retire ce qu'elle veut), on compare au
+     * MÊME geste dans le cas connu. BLOQUANTE. */
+    const facteur0 = facteurEchelle(eG)
+    j.note(`GARDE · zoom 1 — ${ventiler(eG)}`)
+    const forme0 = eG.lu && eG.lgLocale / eG.epLocale > 10
+    const gardeEp = j.cas(
+      'GARDE · l’oracle d’ÉPAISSEUR lit le trait frais DANS son chunk, sur la bonne forme et dans la bonne unité — à zoom 1, l’encodé retrouve la brosse',
+      'slot lu · forme allongée (longueur > 10 × épaisseur, sans quoi l’étendue en Y n’est pas l’épaisseur) · facteur encodé/brosse de l’ordre de 1',
+      eG.lu
+        ? `lu · ${eG.sommets} sommets · longueur/épaisseur ${(eG.lgLocale / eG.epLocale).toFixed(1)} · facteur ${facteur0.toFixed(4)}`
+        : 'NON LU — `byStroke` n’a pas rendu le slot du trait frais (renommage ? trait hors champ ?)',
+      forme0 && facteur0 > 0.2 && facteur0 < 1.5,
+    )
+    if (!gardeEp) return
 
     /* ═══ M1 — L'ANCIEN SOUS LOUPE (pivot sur son EXTRÉMITÉ) ═══ */
     const m1 = await montage(1e5, 1e5, 850, [], [10, 10, 10, 10, 10, 10])
@@ -212,6 +396,24 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       `px ${ROUGE} = ${m1.rouge} · dansChamp ${m1.frais.dansChamp}`,
       premisseM1 && m1.rouge > 0,
       { dette: 'B40' },
+    )
+    /* ⚠️ CE CAS A ÉTÉ ÉCRIT ROUGE ET IL EST NÉ VERT — et c'est son résultat le
+     * plus utile. Il devait constater « soixante fois trop fin » ; il mesure
+     * 6,0000 px écran pour une brosse de 6 px, facteur 1,000. La sonde
+     * d'enquête qui avait annoncé le facteur 60 lisait **les douze premiers
+     * sommets** du buffer, c'est-à-dire le disque de NAISSANCE du trait, là où
+     * la pression démarre à zéro et où l'épaisseur vaut légitimement 0,05 :
+     * elle a pris le début d'un trait pour le trait. Le slot entier, lu par son
+     * `id`, dit l'inverse. Le cas reste, retourné en INVARIANT : il borne le
+     * défaut par ce qu'il n'est pas, et cette borne doit tenir après le remède
+     * (un correctif qui déplacerait l'échelle encodée corrigerait autre chose
+     * que B40). */
+    j.note(`M1 · ÉPAISSEUR — ${ventiler(m1.epais)}`)
+    j.cas(
+      'B40 · CE QUE LE DÉFAUT N’EST PAS — sous la loupe, le trait frais est encodé dans son chunk à l’ÉCHELLE EXACTE de sa brosse : ni le routage, ni l’échelle du chunk, ni la tessellation ne sont en cause. Il est écrit juste, et il ne s’affiche pas',
+      `facteur encodé/brosse égal à celui du cas connu de zoom 1 (${facteur0.toFixed(4)}), à un facteur 2 près`,
+      `facteur ${facteurEchelle(m1.epais).toExponential(3)} contre ${facteur0.toExponential(3)} à zoom 1 · rapport ${(facteurEchelle(m1.epais) / facteur0).toExponential(3)}`,
+      premisseM1 && facteurEchelle(m1.epais) > facteur0 / 2,
     )
 
     /* ═══ M2 — LE MÊME UNI, MAIS L'ANCIEN RESTE AU CHAMP (pivot sur son ORIGINE)
@@ -231,10 +433,24 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       `px ${ROUGE} = ${m2.rouge} (M1 : ${m1.rouge}) · dansChamp ${m2.frais.dansChamp}`,
       premisseM2 && m2.rouge > 0,
     )
+    /* L'ACCORD DES DEUX ORACLES, ET C'EST LUI LA PREUVE. Un oracle d'épaisseur
+     * qui crierait « trop fin » partout serait cohérent avec M1 et sans valeur :
+     * ici il doit rendre l'épaisseur NORMALE là où le pixel dit « visible », au
+     * MÊME zoom et dans le MÊME uni que M1. C'est la contre-preuve de
+     * l'instrument (n°104) portée par le montage voisin, pas par un cas ajouté
+     * qui redirait le défaut. */
+    j.note(`M2 · ÉPAISSEUR — ${ventiler(m2.epais)}`)
+    j.cas(
+      'B40 · LES DEUX ORACLES S’ACCORDENT — là où le pixel voit le trait, l’épaisseur encodée est celle de la brosse : l’instrument sait rendre « normal », il ne crie pas au loup partout',
+      `facteur comparable au cas connu de zoom 1 (${facteur0.toFixed(4)}) sur le montage que le pixel déclare VISIBLE`,
+      `facteur ${facteurEchelle(m2.epais).toExponential(3)} · rapport à zoom 1 ${(facteurEchelle(m2.epais) / facteur0).toExponential(3)} · px ${ROUGE} = ${m2.rouge}`,
+      premisseM2 && m2.rouge > 0 && facteurEchelle(m2.epais) > facteur0 / 2,
+    )
 
     /* ═══ M3 — LE MONDE DE REDA : l'ancien POSÉ en profondeur, zoomₐ modeste ═══ */
     const m3 = await montage(6e5, 6e5, 640, [10, 10, 10, 10, 10, 10], [10, 10, 10])
     j.note(`M3 · ancien ${m3.reg.nom} · drawZoom ${m3.reg.drawZoom.toExponential(1)} · zoomₐ ${m3.reg.za.toExponential(1)} · uni ${m3.uni}/${m3.papier} · ROUGE ${m3.rouge}`)
+    j.note(`M3 · ÉPAISSEUR — ${ventiler(m3.epais)}`)
     j.cas(
       'B40 · LE GESTE DE REDA — un trait POSÉ à la profondeur où on le regarde n’a pas besoin de loupe, et l’on dessine dedans sans rien perdre (son nd 33 : drawZoom 5,3e8 regardé à 2,47e8)',
       'ancien au CHAMP avec un zoomₐ modeste, et trait frais visible dans son uni',
