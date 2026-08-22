@@ -1311,6 +1311,40 @@
   famille zoom profond au premier chef) ; les bancs à zoom ordinaire ne
   peuvent pas le rencontrer. **La doctrine de validation du projet n'est donc
   pas ruinée — elle a un angle mort nommé.** (Temps 3 de B40.)
+  ✅ **MESURE D'AMPLEUR FAITE (deux rejeux bit-identiques) — DEUX RÉPONSES,
+  ET ELLES NE VONT PAS DANS LE MÊME SENS.**
+  ⚠️ **D'ABORD, LE DÉPÔT CROYAIT AVOIR DEUX PORTES : C'EST LA MÊME.**
+  `banc-export-teinte` l'écrit noir sur blanc — « l'IMAGE, par `exportPixel` ;
+  l'ÉCRAN, par `pick` » — or `exporter` fait
+  `r.extract.canvas({ target: hote.stage })` et `pick` fait
+  `app.renderer.extract.pixels({ target: app.stage })` : **aucune des deux
+  n'est l'écran**. **Le dépôt n'avait AUCUN oracle d'écran** avant celui écrit
+  pour ce chantier.
+  Les trois instruments côte à côte :
+  | montage | export | pick | ÉCRAN |
+  |---|---|---|---|
+  | contrôle — deux traits opaques superposés, tout au champ | 104 | 109 | 109 |
+  | profondeur contrariée — le dessous forcé au plus proche | 104 | 109 | **0** |
+  | Δ | **0** | **0** | **−109** |
+  | champ + mesh de loupe (le montage B54) | 0 | 0 | **109** |
+  **BONNE NOUVELLE — LE PÉRIMÈTRE EST ÉTROIT** : sur un empilement ordinaire,
+  les trois portes COÏNCIDENT. La n°121 tient partout où l'ordre d'insertion
+  suit l'ordre de création, c'est-à-dire partout où l'invariant n°40 est
+  respecté — ce que la recuisson garantit. **La trilogie 40/41/42 n'est PAS
+  invalidée dans ses résultats : ce qu'elle a mesuré était juste.**
+  **MAUVAISE NOUVELLE — LE FILET N'EXISTE PAS** : `pick` ne bouge pas plus
+  que l'export quand la profondeur devrait décider (Δ 0 des deux côtés). Donc
+  **aucun banc du dépôt ne peut détecter une violation de l'ordre que la
+  profondeur RATTRAPE** — or c'est exactement la fenêtre que la n°40 décrit
+  (plages d'ids entrelacées entre chunks, AVANT recuisson, où le depth est le
+  seul filet). Pendant cette fenêtre, l'export montre autre chose que l'écran
+  et rien ne le verrait.
+  ➡️ **Formulé net : les validations passées restent VALIDES ; c'est la
+  capacité à détecter une RÉGRESSION FUTURE qui manque.** L'oracle d'écran
+  écrit pour ce chantier (`banc-uni-sous-loupe`, avec sa garde de
+  non-vacuité posée là où les deux cibles DOIVENT coïncider — zoom 1, rien
+  qui recouvre : export 104 · écran 109 · rapport 1,05) est le premier du
+  dépôt : **à réutiliser partout où un banc valide un ORDRE.**
 
 - [ ] **B53 — UNE PRÉMISSE FAUSSE DOIT DIRE CE QU'ELLE EMPORTE.** Un banc
   peut sauter des cas sans que rien ne le dise : `banc-etage` a rendu **39

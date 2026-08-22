@@ -1,6 +1,36 @@
 /**
- * BANC — UN TRAIT DU CHAMP SOUS UNE LOUPE QUI COUVRE L'ÉCRAN (dette B40,
- * ROUGE CONNU tant qu'elle est ouverte).
+ * BANC — UN TRAIT DU CHAMP SOUS UNE LOUPE QUI COUVRE L'ÉCRAN : **L'ÉCRAN LE
+ * MONTRE, L'EXPORT LE PERD** (dette B54, ROUGE CONNU tant qu'elle est ouverte).
+ *
+ * ═══════════════ CE BANC A ACCUSÉ LE MOTEUR PENDANT UNE JOURNÉE ═══════════════
+ * Il s'est appelé « dessiner dans l'uni », puis « un trait du champ sous une
+ * loupe », et il a porté un rouge nommé B40 qui disait : *le trait frais n'est
+ * pas rendu*. **C'était faux.** Le trait frais est rendu, il l'a toujours été,
+ * et **Reda avait raison depuis le premier jour** — on peut dessiner dans l'uni
+ * au fond du zoom, y compris sous une loupe qui couvre tout l'écran.
+ *
+ * Ce que le banc mesurait n'était pas l'écran : c'était l'EXPORT. Sur le même
+ * montage, au même instant, avec le même critère de teinte :
+ *
+ *     export   0 px          ÉCRAN   109 px
+ *
+ * Et le mécanisme, isolé en forçant la profondeur du trait du dessous au plus
+ * proche sur deux traits superposés :
+ *
+ *     export 104 → 104  (Δ 0)        l'export IGNORE la profondeur
+ *     ÉCRAN  109 → 0    (Δ −109)     l'écran l'APPLIQUE
+ *
+ * `exporter()` finit sur `r.extract.canvas()` — un rendu vers TEXTURE, dont la
+ * cible n'a pas de tampon de profondeur. L'ordre de dessin y décide seul, donc
+ * le mesh de loupe, dessiné après le champ (conteneurs à l'index 1 et 2 d'un
+ * parent à `sortableChildren` faux, ordre voulu et documenté dans `layers.ts`),
+ * recouvre le trait frais. **À l'écran, la profondeur départage correctement**
+ * — les deux structures partagent bien leur passe (même `renderGroup`, aucun
+ * filtre, aucun cache : mesuré).
+ *
+ * ⚠️ **LE DÉFAUT EST DONC RÉEL, MAIS AILLEURS, ET IL TOUCHE REDA** : c'est le
+ * bouton « Exporter » qui passe par ce chemin. **Ce qu'il exporte peut ne pas
+ * être ce qu'il voit** (dette B54). Ce banc en est le témoin.
  *
  * ⚠️ **CE BANC A ÉTÉ RENOMMÉ ET RECADRÉ APRÈS QUE REDA A CONTREDIT SA PREMIÈRE
  * VERSION**, et c'est lui qui avait raison. Elle s'appelait « dessiner dans
@@ -9,32 +39,29 @@
  * trait ancien**. Trois montages, tous « écran entièrement dans l'uni »
  * (prémisse vérifiée : encre 20 000 · papier 0), rejoués au bit :
  *
- *   ancien SOUS LOUPE (A 4,5e8 ≫ seuil 8,4e5) → trait frais **0 px, INVISIBLE**
- *   ancien AU CHAMP   (A 2,4e2 ≪ seuil)       → trait frais **103 px, VISIBLE**
+ *   ancien SOUS LOUPE (A 4,5e8 ≫ seuil 8,4e5) → **0 px à l'export, 109 à l'écran**
+ *   ancien AU CHAMP   (A 2,4e2 ≪ seuil)       → 103 px, aux DEUX cibles
  *   ancien AU CHAMP, posé en profondeur (« à la Reda », zoomₐ 10^3)
- *                                             → trait frais **103 px, VISIBLE**
+ *                                             → 103 px, aux DEUX cibles
  *
- * Les deux premiers ont le MÊME uni, le MÊME zoomₐ (10^6), le MÊME `drawZoom`,
- * la MÊME épaisseur écran (6e6 px) : **la seule variable est le point de pivot
- * du zoom**, qui décide de `A = |origine − caméra| × zoom`, donc du régime.
- * Viser l'EXTRÉMITÉ du trait éloigne la caméra de son ancre et déclenche la
- * loupe ; viser son ORIGINE la garde au champ.
+ * Les trois ont le MÊME uni ; les deux premiers ont en plus le MÊME zoomₐ
+ * (10^6), le MÊME `drawZoom`, la MÊME épaisseur écran : **la seule variable est
+ * le point de pivot du zoom**, qui décide de `A = |origine − caméra| × zoom`,
+ * donc du régime. Viser l'EXTRÉMITÉ du trait éloigne la caméra de son ancre et
+ * déclenche la loupe ; viser son ORIGINE la garde au champ.
  *
- * LE DÉFAUT RÉEL, tel que ce banc le mesure : **un trait cuit dans le CHAMP est
- * invisible quand un trait ancien passé sur MESH DE LOUPE couvre l'écran.** Il
- * est cuit (`dansChamp true`) : ce n'est ni la persistance ni le document.
- * C'est la famille n°27 — une règle doit valoir dans TOUS les modes de rendu —
- * et le code nomme lui-même le piège : « l'`order` est cuit dans TROIS
- * structures (le `zIndex` d'un mesh individuel, la profondeur par sommet d'un
- * slot de chunk, l'ordre d'une tuile) ; en oublier une laisserait un mode
- * empiler autrement que les deux autres ».
+ * Ce découpage garde toute sa valeur, mais il ne dit plus ce qu'on croyait :
+ * **le régime décide de la présence d'un MESH INDIVIDUEL à l'écran**, et c'est
+ * cette présence — pas l'uni, pas le zoom — qui déclenche l'écart entre les
+ * deux cibles de rendu. Là où tout est au champ, l'ordre d'insertion EST l'ordre
+ * de création (invariant n°40) et l'absence de profondeur ne se voit pas : c'est
+ * exactement pourquoi le défaut d'export a pu vivre si longtemps sans témoin.
  *
- * ⚠️ **CE QUE CE BANC N'ACCUSE PLUS, ET POURQUOI ÇA COMPTE** : dessiner dans
- * l'uni MARCHE dès que le trait ancien est au champ — c'est-à-dire dans le
- * geste réel de Reda, qui pose ses traits à la profondeur où il les regarde
- * (son nd 33 : `drawZoom` médian 5,3e8 regardé à 2,47e8, soit zoomₐ ≈ 0,47,
- * aucun besoin de loupe). La philosophie du projet n'est pas cassée. Un rouge
- * qui aurait promis le contraire aurait fait chercher une cause inexistante.
+ * ⚠️ **CE QUE CE BANC N'A JAMAIS EU LE DROIT D'ACCUSER** : le dessin. Dessiner
+ * dans l'uni marche dans TOUS les régimes, y compris sous loupe. Le geste réel
+ * de Reda (son nd 33 : `drawZoom` médian 5,3e8 regardé à 2,47e8, soit zoomₐ
+ * ≈ 0,47) n'a même pas besoin de loupe. La philosophie du projet n'a jamais été
+ * en cause.
  *
  * ⚠️ **CE BANC EST ÉCRIT AVANT LE REMÈDE, ET C'EST VOULU** : un rouge connu
  * posé avant devient vert SANS RÉÉCRITURE le jour où l'on corrige, ce qui est
@@ -91,14 +118,27 @@
  * le chunk de tête l'impose d'ailleurs lui-même (`top.level === level` pour le
  * flux) : un trait n'entre jamais dans un chunk d'un autre niveau.
  *
- * ═══ CE QUI RESTE, ET QUE CE BANC NE TRANCHE PAS ═══
- * Le trait frais est **cuit, à la bonne place, à la bonne taille, et invisible**.
- * Les causes encore ouvertes sont donc toutes en aval de la géométrie : l'ORDRE
- * entre les deux structures qui se disputent l'écran (le conteneur porte le
- * chunk ET le mesh de loupe, `sortableChildren` faux, le `zIndex` du mesh
- * jamais consulté — dette B51), la PROFONDEUR entre deux passes qui ne
- * partageraient pas leur tampon, ou le blend. La ventilation reste dans les
- * notes pour la prochaine enquête : elle dit désormais où ne PAS chercher.
+ * L'oracle 2 garde toute sa valeur maintenant que la cause est connue : il
+ * établit **positivement** que la géométrie est juste, et c'est lui qui
+ * interdira, le jour du remède de B54, de « corriger » l'export en déplaçant
+ * quelque chose dans les chunks.
+ *
+ * ═══ ORACLE 3 — L'ÉCRAN, PARCE QUE L'EXPORT N'EST PAS L'ÉCRAN ═══
+ * Le troisième compte la même teinte sur une CAPTURE D'ÉCRAN réelle. Il n'est
+ * pas là pour prouver le document — la leçon n°121 a raison d'imposer l'export
+ * pour cela, l'écran portant curseurs, HUD et sélections. Il est là pour
+ * mesurer **l'écart entre les deux cibles**, qui est le sujet du rouge B54.
+ * Sa garde de non-vacuité est posée là où les deux cibles DOIVENT coïncider :
+ * à zoom 1, tout au champ, rien qui recouvre — si elles divergent là, ce ne
+ * sont pas deux cibles qu'on compare mais deux instruments qui ne parlent pas
+ * de la même chose.
+ *
+ * ⚠️ **LA LEÇON DE MÉTHODE QUE CE BANC A COÛTÉE** : une garde de non-vacuité
+ * prouve qu'un oracle voit son SUJET. Elle ne prouve pas qu'il regarde la BONNE
+ * CIBLE. Et elle ne peut pas le prouver, puisqu'elle s'exerce là où la réponse
+ * est connue — c'est-à-dire, ici, très exactement là où les deux cibles
+ * coïncident. **Un oracle doit prouver qu'il mesure la même cible de rendu que
+ * celle dont on parle**, et c'est une seconde garde, pas la même.
  */
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
@@ -152,6 +192,50 @@ const pxTeinte = (page, hex) =>
     }
     return n
   }, hex)
+
+/**
+ * LES PIXELS DE LA TEINTE **À L'ÉCRAN** — l'instrument neuf, et celui qui a
+ * renversé tout le chantier.
+ *
+ * ⚠️ **POURQUOI IL EXISTE, ALORS QUE LA LEÇON n°121 IMPOSE L'EXPORT.** Cette
+ * règle (« toute mesure de pixels du DOCUMENT passe par l'export, jamais par
+ * l'écran ») est juste et reste la règle : l'écran superpose curseurs, HUD et
+ * sélections, qu'un compteur de teinte prendrait pour du document. Mais elle
+ * suppose que les deux cibles rendent LA MÊME IMAGE — et c'est faux dès qu'une
+ * profondeur doit départager : l'export passe par `r.extract.canvas()`, un
+ * rendu vers TEXTURE, dont la cible n'a pas de tampon de profondeur. Ce banc
+ * est donc l'un des rares où l'écran est un oracle LÉGITIME : il ne mesure pas
+ * le document, il mesure **l'écart entre les deux cibles**, et cet écart est
+ * son sujet.
+ *
+ * Il est compté avec le MÊME critère de teinte et la MÊME densité
+ * d'échantillons que l'oracle d'export, pour que les deux chiffres soient
+ * comparables. Sa zone est relative à la taille de l'image, jamais des
+ * coordonnées devinées.
+ */
+const pxEcran = async (page, hex) => {
+  const buf = await page.screenshot({ type: 'png' })
+  return page.evaluate(async ([b64, h]) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + b64
+    await img.decode()
+    const cv = document.createElement('canvas')
+    cv.width = img.width
+    cv.height = img.height
+    const ctx = cv.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(img, 0, 0)
+    const d = ctx.getImageData(0, 0, cv.width, cv.height).data
+    const c = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
+    let n = 0
+    const x0 = Math.floor(cv.width * 0.25), x1 = Math.floor(cv.width * 0.75)
+    const y0 = Math.floor(cv.height * 0.25), y1 = Math.floor(cv.height * 0.75)
+    for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1; x += 4) {
+      const k = (y * cv.width + x) * 4
+      if (Math.max(Math.abs(d[k] - c[0]), Math.abs(d[k + 1] - c[1]), Math.abs(d[k + 2] - c[2])) <= 40) n++
+    }
+    return n
+  }, [buf.toString('base64'), hex])
+}
 
 /**
  * LE RÉGIME DU TRAIT ANCIEN, NOMMÉ ET NON SUPPOSÉ — c'est la grandeur qui
@@ -304,7 +388,7 @@ const ventiler = (e) => {
   )
 }
 
-await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B40)', async (j) => {
+await jouer('BANC — un trait du CHAMP sous une LOUPE : l’ÉCRAN le montre, l’EXPORT le perd (B54)', async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1' })
   try {
     const tracer = async () => {
@@ -334,7 +418,13 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       // l'épaisseur encodée se lit AVANT l'export de teinte : celui-ci rend la
       // main sur plusieurs frames, et le champ peut recuire entre-temps
       const epais = await epaisseurEncodee(page)
-      return { uni, papier, reg, frais: await traitFrais(page), epais, rouge: await pxTeinte(page, ROUGE) }
+      return {
+        uni, papier, reg, epais,
+        frais: await traitFrais(page),
+        rouge: await pxTeinte(page, ROUGE),
+        // LA MÊME TEINTE, SUR L'AUTRE CIBLE — c'est leur écart qui est le sujet
+        rougeEcran: await pxEcran(page, ROUGE),
+      }
     }
 
     /* ═══ LA GARDE DE NON-VACUITÉ DE L'ORACLE — À ZOOM 1, ET AVANT TOUT ═══
@@ -349,6 +439,7 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
     // lesquelles le champ peut recuire et déplacer le slot qu'on veut lire
     const eG = await epaisseurEncodee(page)
     const rougeG = await pxTeinte(page, ROUGE)
+    const rougeEcranG = await pxEcran(page, ROUGE)
     const garde = j.cas(
       'GARDE · l’oracle VOIT sa cible à zoom 1 — le geste de couleur mord, et la teinte se compte (sans quoi TOUT ce qui suit serait nul)',
       `le trait posé porte ${ROUGE} ET l’oracle compte des pixels de cette teinte`,
@@ -356,6 +447,21 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       okCouleur && tG.color === ROUGE && rougeG > 0,
     )
     if (!garde) return
+
+    /* ═══ LA GARDE DU COMPARATEUR D'ÉCRAN — ET LÀ OÙ LES DEUX CIBLES DOIVENT
+     * COÏNCIDER. À zoom 1, tout est au champ, aucun mesh individuel ne recouvre
+     * rien : l'export et l'écran rendent la même image, et **les deux comptes
+     * doivent être du même ordre**. C'est la seule façon de savoir que l'écart
+     * mesuré plus bas est un écart RÉEL et non deux instruments qui ne parlent
+     * pas de la même chose. Un comparateur d'écran muet rendrait « 0 » partout
+     * et confirmerait l'export par accident. BLOQUANTE. */
+    const gardeEcran = j.cas(
+      'GARDE · le comparateur d’ÉCRAN voit le même trait que l’export, là où les deux cibles COÏNCIDENT (zoom 1, rien qui recouvre)',
+      'les deux comptes non nuls et du même ordre (rapport dans [0,5 ; 2])',
+      `export ${rougeG} px · écran ${rougeEcranG} px · rapport ${(rougeEcranG / Math.max(1, rougeG)).toFixed(2)}`,
+      rougeEcranG > 0 && rougeEcranG / Math.max(1, rougeG) > 0.5 && rougeEcranG / Math.max(1, rougeG) < 2,
+    )
+    if (!gardeEcran) return
 
     /* ═══ LA GARDE DE NON-VACUITÉ DU SECOND ORACLE — MÊME EXIGENCE, MÊME PLACE
      * Un oracle neuf qui n'a pas prouvé qu'il voit son sujet ne vaut rien
@@ -390,12 +496,28 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
       `uni ${m1.uni} · papier ${m1.papier} · régime ${m1.reg.nom} · A ${m1.reg.A.toExponential(1)} > ${m1.reg.seuil.toExponential(1)}`,
       m1.uni > 19000 && m1.papier === 0 && m1.reg.nom === 'LOUPE',
     )
+    /* ⚠️ CE CAS ÉTAIT LE ROUGE « B40 », ET IL EST VERT DEPUIS QU'ON REGARDE LA
+     * BONNE CIBLE. Il a accusé le moteur une journée entière parce qu'il
+     * comptait ses pixels dans l'EXPORT. À l'écran — celui de Reda — le trait
+     * frais est là, et il l'a toujours été. C'est la réponse à la question qui
+     * a ouvert ce chantier (« peut-on dessiner dans l'uni au fond du zoom ? ») :
+     * OUI, y compris sous une loupe qui couvre tout. */
     j.cas(
-      'B40 · sous une LOUPE qui couvre l’écran, le trait frais du CHAMP est RENDU (aujourd’hui : 0 px de sa teinte, alors qu’il est cuit au champ)',
-      `au moins un pixel de ${ROUGE}`,
-      `px ${ROUGE} = ${m1.rouge} · dansChamp ${m1.frais.dansChamp}`,
+      'LE DESSIN VA BIEN — sous une LOUPE qui couvre l’écran, le trait frais du CHAMP est RENDU **À L’ÉCRAN**. Il n’y a jamais eu de bug de dessin, et c’est ce que Reda affirmait',
+      `au moins un pixel de ${ROUGE} à l’écran, là où l’export n’en voit aucun`,
+      `écran ${m1.rougeEcran} px (export ${m1.rouge}) · dansChamp ${m1.frais.dansChamp}`,
+      premisseM1 && m1.rougeEcran > 0,
+    )
+    /* LE DÉFAUT RÉEL, ET IL N'EST PAS OÙ ON LE CHERCHAIT. Même montage, même
+     * teinte, deux cibles : `r.extract.canvas()` (l'export, celui du bouton de
+     * Reda) rend une image où la profondeur n'agit pas, donc le mesh de loupe
+     * dessiné après recouvre le champ. L'écart est l'assertion. */
+    j.cas(
+      'B54 · L’EXPORT REND CE QUE L’ÉCRAN REND — aujourd’hui NON : l’image exportée perd le trait du champ que l’écran affiche (le rendu vers texture n’a pas de tampon de profondeur)',
+      'les deux cibles comptent des pixels de la même teinte sur le même montage',
+      `export ${m1.rouge} px · ÉCRAN ${m1.rougeEcran} px — écart ${m1.rougeEcran - m1.rouge}`,
       premisseM1 && m1.rouge > 0,
-      { dette: 'B40' },
+      { dette: 'B54' },
     )
     /* ⚠️ CE CAS A ÉTÉ ÉCRIT ROUGE ET IL EST NÉ VERT — et c'est son résultat le
      * plus utile. Il devait constater « soixante fois trop fin » ; il mesure
@@ -410,7 +532,7 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
      * que B40). */
     j.note(`M1 · ÉPAISSEUR — ${ventiler(m1.epais)}`)
     j.cas(
-      'B40 · CE QUE LE DÉFAUT N’EST PAS — sous la loupe, le trait frais est encodé dans son chunk à l’ÉCHELLE EXACTE de sa brosse : ni le routage, ni l’échelle du chunk, ni la tessellation ne sont en cause. Il est écrit juste, et il ne s’affiche pas',
+      'CE QUE LE DÉFAUT N’EST PAS — sous la loupe, le trait frais est encodé dans son chunk à l’ÉCHELLE EXACTE de sa brosse : ni le routage, ni l’échelle du chunk, ni la tessellation ne sont en cause. Il est écrit juste, et il ne s’affiche pas',
       `facteur encodé/brosse égal à celui du cas connu de zoom 1 (${facteur0.toFixed(4)}), à un facteur 2 près`,
       `facteur ${facteurEchelle(m1.epais).toExponential(3)} contre ${facteur0.toExponential(3)} à zoom 1 · rapport ${(facteurEchelle(m1.epais) / facteur0).toExponential(3)}`,
       premisseM1 && facteurEchelle(m1.epais) > facteur0 / 2,
@@ -428,7 +550,7 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
         Math.abs(Math.log10(m2.reg.za) - Math.log10(m1.reg.za)) < 0.5,
     )
     j.cas(
-      'B40 · LA FRONTIÈRE — dans le MÊME uni, si l’ancien est au CHAMP, le trait frais est VISIBLE : le défaut suit le RÉGIME, pas l’uni (c’est ce que Reda affirmait, et il avait raison)',
+      'LA FRONTIÈRE — dans le MÊME uni, si l’ancien est au CHAMP, le trait frais est VISIBLE : le défaut suit le RÉGIME, pas l’uni (c’est ce que Reda affirmait, et il avait raison)',
       `des pixels de ${ROUGE}, dans un uni identique à celui de M1`,
       `px ${ROUGE} = ${m2.rouge} (M1 : ${m1.rouge}) · dansChamp ${m2.frais.dansChamp}`,
       premisseM2 && m2.rouge > 0,
@@ -441,7 +563,7 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
      * qui redirait le défaut. */
     j.note(`M2 · ÉPAISSEUR — ${ventiler(m2.epais)}`)
     j.cas(
-      'B40 · LES DEUX ORACLES S’ACCORDENT — là où le pixel voit le trait, l’épaisseur encodée est celle de la brosse : l’instrument sait rendre « normal », il ne crie pas au loup partout',
+      'LES DEUX ORACLES S’ACCORDENT — là où le pixel voit le trait, l’épaisseur encodée est celle de la brosse : l’instrument sait rendre « normal », il ne crie pas au loup partout',
       `facteur comparable au cas connu de zoom 1 (${facteur0.toFixed(4)}) sur le montage que le pixel déclare VISIBLE`,
       `facteur ${facteurEchelle(m2.epais).toExponential(3)} · rapport à zoom 1 ${(facteurEchelle(m2.epais) / facteur0).toExponential(3)} · px ${ROUGE} = ${m2.rouge}`,
       premisseM2 && m2.rouge > 0 && facteurEchelle(m2.epais) > facteur0 / 2,
@@ -452,7 +574,7 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
     j.note(`M3 · ancien ${m3.reg.nom} · drawZoom ${m3.reg.drawZoom.toExponential(1)} · zoomₐ ${m3.reg.za.toExponential(1)} · uni ${m3.uni}/${m3.papier} · ROUGE ${m3.rouge}`)
     j.note(`M3 · ÉPAISSEUR — ${ventiler(m3.epais)}`)
     j.cas(
-      'B40 · LE GESTE DE REDA — un trait POSÉ à la profondeur où on le regarde n’a pas besoin de loupe, et l’on dessine dedans sans rien perdre (son nd 33 : drawZoom 5,3e8 regardé à 2,47e8)',
+      'LE GESTE DE REDA — un trait POSÉ à la profondeur où on le regarde n’a pas besoin de loupe, et l’on dessine dedans sans rien perdre (son nd 33 : drawZoom 5,3e8 regardé à 2,47e8)',
       'ancien au CHAMP avec un zoomₐ modeste, et trait frais visible dans son uni',
       `régime ${m3.reg.nom} · zoomₐ ${m3.reg.za.toExponential(1)} · uni ${m3.uni} · px ${ROUGE} = ${m3.rouge}`,
       m3.uni > 19000 && m3.reg.nom === 'CHAMP' && m3.rouge > 0,
@@ -460,7 +582,7 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B4
 
     /* ═══ L'INVARIANT QUI DIT CE QUE LE DÉFAUT N'EST PAS ═══ */
     j.cas(
-      'B40 · le trait n’est JAMAIS perdu — il est cuit au champ dans les TROIS montages (ce n’est ni la persistance ni le document : c’est le RENDU)',
+      'le trait n’est JAMAIS perdu — il est cuit au champ dans les TROIS montages (ce n’est ni la persistance ni le document : c’est le RENDU)',
       '`dansChamp` vrai partout, y compris là où rien ne s’affiche',
       `M1 ${m1.frais.dansChamp} · M2 ${m2.frais.dansChamp} · M3 ${m3.frais.dansChamp}`,
       m1.frais.dansChamp && m2.frais.dansChamp && m3.frais.dansChamp,
