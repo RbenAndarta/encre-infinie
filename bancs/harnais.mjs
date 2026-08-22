@@ -195,10 +195,37 @@ export function journal(titre) {
 
     note(txt) { lignes.push(`  … ${txt}`) },
 
-    /** Rend le rapport complet et le code de sortie. */
+    /**
+     * Rend le rapport complet et le code de sortie.
+     *
+     * ⚠️ LA DERNIÈRE LIGNE SE DÉRIVE DE `vert`, elle ne le re-calcule PAS — et
+     * c'est un correctif. Elle énumérait ses raisons de rougir (`sansCP`,
+     * `cpRatee`, `ko`) et retombait sur « ✓ vert » pour tout le reste : quand le
+     * 4e état est arrivé, une DETTE SOLDÉE laissait donc le processus sortir en
+     * code 1 pendant que le texte annonçait « vert » à l'humain qui le lit.
+     * Un mensonge d'instrument DANS l'instrument qui sert à détecter les
+     * mensonges (famille n°126), déjà relevé en réserve le 2026-08-21 —
+     * « le harnais ne connaît que deux états » — et vrai depuis.
+     *
+     * La forme compte autant que le correctif : le « ✓ vert » est maintenant
+     * GARDÉ par la même valeur que celle qu'on rend, et le repli final nomme un
+     * rouge sans raison connue plutôt que d'inventer un vert. Le jour où
+     * quelqu'un ajoutera une cinquième condition à `vert` sans toucher au pied,
+     * la sortie dira « rouge (raison non nommée) » — peu informatif, mais VRAI,
+     * là où l'ancienne forme aurait dit « vert » sur un banc qui bloque.
+     */
     bilan() {
       const sansCP = cp === 0
       const vert = ko === 0 && cpRatee === 0 && !sansCP && detteSoldee === 0
+      const raison = sansCP
+        ? `  ⚠ AUCUNE CONTRE-PREUVE — ce banc ne prouve rien (leçon n°95)`
+        : cpRatee > 0
+          ? `  ⚠ BANC COMPLAISANT : ${cpRatee} sabotage(s) non détecté(s)`
+          : ko > 0
+            ? `  ✗ ${ko} cas en échec`
+            : detteSoldee > 0
+              ? `  ✗ ROUGE — ${detteSoldee} dette(s) soldée(s) à reclasser`
+              : `  ✗ ROUGE — raison non nommée par ce pied (voir le verdict rendu)`
       const tete = `\n══ ${titre} ══`
       const pied = [
         `  ── ${ok} OK · ${ko} KO · ${cp} contre-preuve(s), ${cpRatee} ratée(s)` +
@@ -206,11 +233,7 @@ export function journal(titre) {
         ...(detteSoldee > 0
           ? [`  ‼ ${detteSoldee} DETTE(S) SOLDÉE(S) — reclasser ces cas (retirer leur option \`dette\`)`]
           : []),
-        sansCP
-          ? `  ⚠ AUCUNE CONTRE-PREUVE — ce banc ne prouve rien (leçon n°95)`
-          : cpRatee > 0
-            ? `  ⚠ BANC COMPLAISANT : ${cpRatee} sabotage(s) non détecté(s)`
-            : ko > 0 ? `  ✗ ${ko} cas en échec` : `  ✓ vert, contre-preuves jouées`,
+        vert ? `  ✓ vert, contre-preuves jouées` : raison,
       ].join('\n')
       return { texte: [tete, ...lignes, pied].join('\n'), vert, ok, ko, cp, cpRatee, rougeConnu, detteSoldee }
     },
