@@ -1729,11 +1729,13 @@ const ancresLoupe = new Map<
     fy1: number
     etendue: number
     /**
-     * ═══ 2b — CE TRAIT EST RENDU PAR SON ARÊTE EXACTE (T4) ═══
+     * ═══ 2b — CE TRAIT EST RENDU PAR SON ARÊTE EXACTE (T4 ; par trait, B23/B24) ═══
      *
-     * Vrai quand `log₂ zoomₐ > SEUIL_EXACT` : l'adresse du trait dans le repère
-     * de la caméra ne tient plus en f64, et c'est `evaluerArete` (`src/etage.ts`,
-     * §6.6) qui répond — plein, vide, ou UNE arête.
+     * Levé quand le `zoomₐ` DU TRAIT (zoom composé vers son nœud / son
+     * `drawZoom`) dépasse `2^SEUIL_EXACT` — et rendu à ×4 sous ce seuil
+     * seulement (l'hystérésis de `Camera.exigeExact`) : à ces ratios la
+     * géométrie f64 de la loupe ne tient plus, et c'est `evaluerArete`
+     * (`src/etage.ts`, §6.6) qui répond — plein, vide, ou UNE arête.
      *
      * ⚠️ **IL CHANGE L'UNITÉ DE DEUX CHAMPS DE CETTE ENTRÉE, ET C'EST ÉCRIT ICI
      * PARCE QUE C'EST LA CLASSE n°50.**
@@ -2965,20 +2967,19 @@ function ancreGrille(): { x: number; y: number } {
  *
  * Quand la caméra est à la RACINE, les deux rendent le même couple, au bit :
  * `poserVue(camera.node)` recopie alors la pose que `camera.x`/`camera.zoom`
- * rendent déjà. Le cas ne se présente d'ailleurs pas — à la racine
- * `log₂ zoomₐ ≤ 32 < SEUIL_EXACT`, donc aucune arête n'existe.
+ * rendent déjà. Et le cas SE PRÉSENTE depuis la bascule PAR TRAIT (B23/B24) :
+ * un trait de racine à `drawZoom ≪ 1` passe en arête sans que la caméra ait
+ * quitté la racine — le couple doit être réel. L'objet figé `{0, 0}` qui
+ * tenait ce chemin quand aucune arête ne pouvait y vivre aurait posé l'ancre
+ * à l'origine ABSOLUE, à des écrans de la vue : fenêtre de clip hors de
+ * l'encre, mesh vide — le bug qu'on corrige, recréé par son correctif.
  */
-/** Le couple rendu à la racine — FIGÉ et partagé : ses valeurs n'importent pas
- * (voir la garde dans `ancreGrilleNoeud`), seule son identité d'objet sert.
- * Déclaré AVANT sa lectrice, comme `GEO_VIDE` (leçon n°11 : jamais un état de
- * module APRÈS le code hoisté qui le lit). */
-const ANCRE_NOEUD_RACINE = { x: 0, y: 0 }
 function ancreGrilleNoeud(): { x: number; y: number } {
-  // À la RACINE, personne ne lira ce couple (aucune arête n'y existe — le
-  // paragraphe ci-dessus) : ne pas payer un objet par frame de caméra sale
-  // pour un résultat mort. L'effet de bord de `poserVue` sauté ici n'est une
-  // dépendance de personne : tout lecteur en aval repose la sienne.
-  if (camera.node === 0) return ANCRE_NOEUD_RACINE
+  // À la RACINE, la grille du nœud EST la grille de racine (le paragraphe
+  // ci-dessus) : même couple au bit, sans payer `poserVue`. Une allocation par
+  // PASSE de `refreshVisible` — le prix de `pGrille`, une ligne au-dessus de
+  // son unique appelant, jamais un coût par trait.
+  if (camera.node === 0) return ancreGrille()
   camera.poserVue(camera.node)
   const fenetre = camera.viewW / camera.vueZoom
   const g = 2 ** Math.ceil(Math.log2(fenetre))
@@ -3597,23 +3598,31 @@ function refreshVisible(): void {
       if (reancrageActif && !s.thicknessLocked && !s.dragging) {
         const a = aChamp(s)
         /**
-         * ═══ LE RÉGIME SE LIT SUR `log₂ zoomₐ`, PAS SUR `A` (T4, §6.2) ═══
+         * ═══ LE RÉGIME SE LIT SUR LE `zoomₐ` DU TRAIT, PAS SUR `A` (B23/B24) ═══
          *
-         * Le tableau des trois régimes de la conception ne parle que de cette
-         * grandeur-là, et il a raison pour une raison mécanique : au-delà du
-         * seuil, l'adresse f64 dont `A` est dérivé ne veut plus rien dire — elle
-         * peut même valoir `Infinity` (le zoom composé déborde), et
+         * Le tableau des trois régimes de la conception parle de `log₂ zoomₐ`,
+         * et il a raison pour une raison mécanique : au-delà du seuil, la
+         * géométrie f64 dont `A` est dérivé ne veut plus rien dire — elle peut
+         * même valoir `Infinity` (le zoom composé déborde), et
          * `Infinity − Infinity` rendrait `NaN`, qu'aucune comparaison
          * n'attraperait. Tester `A` d'abord, c'est décider du chemin de rendu
          * avec le nombre que ce chemin existe pour remplacer.
          *
-         * `vueExigeExact` a été posée par l'appel à `aChamp` juste au-dessus
-         * (qui pose la vue du nœud du trait) ; elle est FAUSSE par construction
-         * pour tout trait du nœud de la caméra, donc pour tout le document tant
-         * que rien n'est né en profondeur. Le coût de ce bloc sur le chemin de
-         * tous les jours est une lecture de booléen.
+         * ⚠️ ET C'EST LE `zoomₐ` DU TRAIT — zoom composé vers SON nœud / SON
+         * `drawZoom` — jamais celui de la vue seule : le pré-filtre qui
+         * ignorait le `drawZoom` laissait la loupe servir au-delà de sa
+         * fidélité pour l'encre tracée en plein dézoom (`drawZoom ≪ 1`),
+         * sommets quantifiés puis écrasés à zéro, le fond à la place de
+         * l'encre (B23/B24 — les cinq captures). `camera.exigeExact` porte le
+         * seuil, posé par l'appel à `aChamp` juste au-dessus (qui pose la vue
+         * du nœud du trait) ; l'hystérésis de sortie (×4, leçon n°33) lit
+         * l'état COURANT du rendu, et le court-circuit `s.loupe` épargne la
+         * Map aux traits du champ. Pour tout `drawZoom ≥ 2⁻¹⁶` au nœud de la
+         * caméra, la réponse est fausse par construction (bande stable
+         * `< 2³² ≪ 2⁴⁸`) : le chemin de tous les jours paie une
+         * multiplication et une comparaison.
          */
-        if (camera.vueExigeExact) {
+        if (camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) {
           if (!s.loupe) candidatsArete.push(s)
           else {
             const anc = ancresLoupe.get(s)
@@ -21027,7 +21036,9 @@ window.addEventListener('keyup', (e) => {
       /** `?exact=0` l'éteint — un banc qui juge un bord doit pouvoir dire dans
        * quel régime il l'a jugé. */
       areteArmee: areteExacte,
-      /** Le seuil de bascule loupe → 2b, en bits de `log₂ zoomₐ` (§6.2). */
+      /** Le seuil de bascule loupe → 2b, en bits du `log₂ zoomₐ` DU TRAIT
+       * (§6.2, par-trait B23/B24) — c'est l'ENTRÉE ; la sortie est ×4 dessous
+       * (`Camera.exigeExact`). */
       seuilExact: SEUIL_EXACT,
       /** Les descentes que le DOMAINE du f64 a refusées — le seul mur de
        * profondeur qui reste, et il se dit (cf. `Camera.descentesRefusees`). */

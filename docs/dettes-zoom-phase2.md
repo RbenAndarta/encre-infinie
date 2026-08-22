@@ -248,6 +248,12 @@
   seule, pas sur le mécanisme. La sonde du § 8.9 reste non jouée ; s'y
   ajoute : asserter/attendre le repaint après réimport avant de mesurer
   (famille n°41/54 — jamais de mesure pendant une émergence).
+  3ᵉ OCCURRENCE (tranche A, 2026-08-22) : 6ter rend 0 px | KO au run 1 de
+  l'arbre PATCHÉ de la série A/B, puis le run 2 du même arbre rend
+  `d6cc7e50…` AU BIT — le sha de l'arbre nu ET de la sortie de référence
+  v1/v2 du plan-t4. L'intermittence frappe donc les deux côtés d'un A/B à
+  src constant ; l'attribution d'un écart de ce banc passe par un rejeu,
+  jamais par le seul run 1. (tranche A, rapport § 7.6.)
 
 - [ ] **B20 — UN RECHARGEMENT EN PROFONDEUR RETROUVE L'ÉTAGE MAIS PAS LE LIEU.**
   `SavedCamera` n'enregistre que la pose COMPOSÉE (son propre commentaire le
@@ -293,31 +299,35 @@
   courbe, l'écart est celui de la corde à l'arc. Aucun des deux n'est mesuré à ce
   jour. À traiter avec B21, et pas avant qu'il soit tranché. (T4.)
 
-- [ ] **B23 — LA CHAÎNE LOUPE N'A AUCUNE GARDE DE FIDÉLITÉ PAR TRAIT : au-delà,
+- [x] ~~**B23 — LA CHAÎNE LOUPE N'A AUCUNE GARDE DE FIDÉLITÉ PAR TRAIT : au-delà,
   les sommets s'écrasent à zéro et l'encre est remplacée par le FOND — c'est LE
-  bug de Reda.** Le clip fenêtre + la tessellation de la portion visible
+  bug de Reda.**~~ Le clip fenêtre + la tessellation de la portion visible
   calculent en f64 dans les unités du nœud du TRAIT ; quand
-  `zoomₐ = zoom/drawZoom` dépasse ~16·écran·2^52/(3·|coord|) — ≈ 6e17 pour des
-  coordonnées à ~50 unités (la fenêtre de clip tombe à ≲ 2-3 ulps des
-  coordonnées manipulées) —, les sommets du mesh se quantifient sur la grille
-  de l'ulp (2⁻⁴⁷ lu tel quel dans `aPosition` sur le doc réel) puis s'écrasent
-  TOUS à zéro : quad d'aire nulle, mesh MONTÉ-VISIBLE-VIDE, l'encre remplacée
-  par le fond — pendant que TOUTES les sondes restent vertes (voir **B25** :
-  elles mesurent l'ancre, jamais l'aire). C'EST le bug des 5
-  captures de Reda : casse à ×10^9,1 sur son trait id 158 (nd 0, drawZoom
-  1e-9, coordonnées ~50 unités), reproduit in-situ à ×10^9,13. PRÉEXISTANT à
-  la levée ; le patch T4 borne le dégât PAR LE HAUT (l'arête reprend à zoom
-  local > 2^16 et rend l'uni exact — mesuré : encre revenue à 10^14,95,
-  sommets ~0,06, scale = zoom local), soit une **fenêtre morte
-  ~10^9,1 → 10^14,5 mesurée in-situ** ; sur 66a8039 le fond est ÉTERNEL. Même
-  racine que B21 (a) / B24 : la bascule loupe→2b PAR TRAIT sur son zoomₐ —
-  tranche dédiée après l'arbitrage de Reda. Rapport :
-  scratchpad/rapport-debug-insitu.md ; banc headless en cours (agent
-  enq-repro). (Debug in-situ lead 2026-08-22, document réel de Reda.)
+  `zoomₐ = zoom/drawZoom` dépasse le mur f64, les sommets du mesh se
+  quantifient sur la grille de l'ulp (2⁻⁴⁷ lu tel quel dans `aPosition` sur le
+  doc réel) puis s'écrasent TOUS à zéro : quad d'aire nulle, mesh
+  MONTÉ-VISIBLE-VIDE, l'encre remplacée par le fond — pendant que TOUTES les
+  sondes restent vertes (voir **B25** : elles mesurent l'ancre, jamais
+  l'aire). C'EST le bug des 5 captures de Reda : casse à ×10^9,1 sur son
+  trait id 158 (nd 0, drawZoom 1e-9, coordonnées ~50 unités), reproduit
+  in-situ à ×10^9,13. PRÉEXISTANT à la levée ; le patch T4 bornait le dégât
+  PAR LE HAUT (fenêtre morte ~10^9,1 → 10^14,5 mesurée in-situ) ; sur 66a8039
+  le fond est ÉTERNEL. Même racine que B21 (a) / B24.
+  **LOI (9 cellules, enq-repro + garde) : `zoomₐ_casse ≈ 1,7e20/coord ± 25 %`**
+  (`coord` = px de dessin des points au voisinage regardé ; 3,4e18 à coord 50 —
+  la formule provisoire ci-dessus, ≈ 6e17, sous-estimait d'un facteur ~5,7,
+  le k ∈ [0,5 ; 3] de l'enquête § 7.4).
+  → **FERMÉE par la tranche A** : bascule loupe→arête PAR TRAIT sur SON
+  `zoomₐ` au seuil `2^48` (`Camera.exigeExact`, hystérésis de sortie ×4) —
+  marge ×12 000 à coord 50, ≥ 3 décades pour coord ≤ ~500, ~2,5 décades à
+  coord 2 000 (le geste écran + pan), effondrement déclaré vers 6e5 px de
+  dessin (hors domaine d'un geste). Banc-témoin `bancs/banc-mur-f64.mjs`
+  (rouge 6 OK · 2 KO sur l'arbre nu → vert 8 OK · 0 KO, sabotage bit-identique
+  au nu) ; monde ordinaire bit-identique (écarts attribués au bit). (tranche A)
 
-- [ ] **B24 — LE PRÉ-FILTRE `vueExigeExact` DÉCIDE DU RÉGIME EXACT SUR LE ZOOM
+- [x] ~~**B24 — LE PRÉ-FILTRE `vueExigeExact` DÉCIDE DU RÉGIME EXACT SUR LE ZOOM
   DE LA VUE AU NŒUD, PAS SUR LE `zoomₐ` DU TRAIT : il RATE les traits à
-  `drawZoom ≪ 1`.** `camera.ts:542` :
+  `drawZoom ≪ 1`.**~~ `camera.ts:542` (d'alors) :
   `vueExigeExact = _z > 2^(SEUIL_EXACT − E·Δ)`, soit « le zoom de la vue
   exprimé dans les unités du NŒUD du trait dépasse 2⁴⁸ » — c'est le `zoomₐ`
   d'un trait dont `drawZoom = 1`, le facteur `drawZoom` est IGNORÉ. Un trait à
@@ -326,13 +336,16 @@
   de sa fidélité, et B23 s'ouvre. Mesuré in-situ : la bascule arête↔loupe a
   lieu à zoom local de vue 2¹⁶ pile (= 2^(48−32), Δ = 1), indépendamment du
   `zoomₐ` du trait — à la casse du t158, `log₂ zoomₐ = 60 > 48` et la loupe
-  servait encore. La prose (rapport plan-t4 §1 site 13 « le régime se lit sur
-  `log₂ zoomₐ` » et le commentaire de `refreshVisible` main.ts ~3577) dit la
-  grandeur SOUHAITÉE, pas celle testée (motif n°116) — à réécrire AVEC le
-  remède, qui rejoint l'arbitrage B21 (le remède (a) « seuil sur le ratio » et
-  B23/B24 ont la même racine) : bascule loupe→2b PAR TRAIT sur `zoomₐ`,
-  tranche dédiée après arbitrage Reda. (Debug in-situ lead 2026-08-22, doc
-  réel de Reda.)
+  servait encore. La prose (rapport plan-t4 §1 site 13 et le commentaire de
+  `refreshVisible`) disait la grandeur SOUHAITÉE, pas celle testée (n°116).
+  → **FERMÉE par la tranche A** (avec B23, même racine) : `vueExigeExact`
+  devient le seuil scalaire `vueSeuilExact` et la décision `Camera.exigeExact
+  (drawZoom, enArete)` teste `_z > 2^(S−E·Δ) × drawZoom` — le `zoomₐ` DU
+  TRAIT, hystérésis de sortie ×4 ; la prose des trois sites est réécrite AVEC
+  le remède (doc du drapeau `arete`, bloc de `refreshVisible`, sonde
+  `seuilExact`). Le remède (a) de l'arbitrage B21 est DE FAIT réalisé pour
+  l'encre à `drawZoom ≪ 1` (l'uni exact remplace le FOND) ; B21/B22 — l'uni
+  au bord au franchissement — restent à l'arbitrage de Reda. (tranche A)
 
 - [ ] **B25 — Les sondes de la loupe (precision, pire écart, HUD) mesurent
   l'ANCRE, jamais l'AIRE de la géométrie émise** : une aire nulle avec réponse
@@ -340,6 +353,24 @@
   sondes vertes sur mesh vide). À armer avec le banc du bas de la fenêtre
   morte (enquête en cours). (Debug in-situ lead 2026-08-22 ; entrée v2 sur
   demande de la garde src.)
+  PRÉCISION (tranche A, garde banc) : un SEUIL d'aire ne peut pas armer cette
+  sonde — l'aire d'une loupe SAINE au palier sain vaut 1,6e-25 (minuscule et
+  vivante), un seuil serait un refus déguisé (n°48). Piste sans seuil : le
+  COMPTE de sommets dégénérés (le banc lit déjà « 8 sommets » sain contre
+  « 4 » cassé) — « réponse loupe non-vide avec quad dégénéré » est discret.
+  Le banc `banc:mur-f64` documente le trou de l'extérieur en attendant.
+
+- [ ] **B26 — Coïncidence d'ancre à travers une bascule d'étage.** L'entrée
+  d'ancre d'une ARÊTE est comparée en VALEURS sans le nd du repère
+  (main.ts:3630, la condition de recalage) : deux grilles rendant la même
+  valeur (surtout 0,0) laisseraient une arête d'un repère layoutée dans
+  l'autre — un mesh faux d'un facteur 2^32 jusqu'au prochain pas de grille.
+  PRÉEXISTANT (la tranche A étend le domaine — les arêtes de racine —, elle
+  ne crée pas le mécanisme) ; fenêtre = égalité exacte de deux f64 de repères
+  différents (quasi nulle hors 0,0) ; auto-guérison au premier pas de grille
+  (~1 cran de zoom). Remède connu (mémoriser le nd de l'ancre et recaler sur
+  changement) NON MESURABLE aujourd'hui — du code sans rouge : attendre le
+  banc qui sait construire la coïncidence. (Tranche A, garde src.)
 
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 

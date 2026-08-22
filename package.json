@@ -45,7 +45,8 @@
     "banc:encre-noeuds": "node bancs/banc-encre-noeuds.mjs",
     "banc:loupe-vide": "node bancs/banc-loupe-vide.mjs",
     "banc:naissance-profonde": "node bancs/banc-naissance-profonde.mjs",
-    "banc:profondeur": "node bancs/banc-profondeur-sans-borne.mjs"
+    "banc:profondeur": "node bancs/banc-profondeur-sans-borne.mjs",
+    "banc:mur-f64": "node bancs/banc-mur-f64.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

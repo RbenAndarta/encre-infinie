@@ -94,6 +94,13 @@ const GLIDE_STOP_PX_MS = 0.03
  * coalescé énorme en 1 ms. 6 px/ms = 1 920 px de glisse, déjà au-delà de
  * l'écran ; au-delà c'est du bruit de mesure, pas un geste. */
 const GLIDE_MAX_PX_MS = 6
+/** `2^SEUIL_EXACT`, pré-élevé UNE fois : le seuil du chemin neutre de
+ * `poserVue` (Δ = 0), écrit par trait visible et par frame — pas
+ * d'exponentielle sur ce chemin-là. */
+const SEUIL_EXACT_LIN = 2 ** SEUIL_EXACT
+/** La bande d'hystérésis de la bascule par trait (cf. `Camera.exigeExact`) :
+ * un trait en ARÊTE ne la rend qu'à `zoomₐ` ×4 sous le seuil d'entrée. */
+const EXACT_SORTIE = 4
 
 export class Camera {
   /* ─────────── LA POSE LOCALE — l'état AUTORITAIRE (phase 2, T1) ───────────
@@ -486,22 +493,26 @@ export class Camera {
   vueY = 0
   vueZoom = 1
   /**
-   * `log₂ zoomₐ > SEUIL_EXACT` POUR LA VUE QUI VIENT D'ÊTRE POSÉE (T4) — la
-   * question qui aiguille entre la loupe de la phase 1 et 2b (§6.2, le tableau
-   * des trois régimes).
+   * `2^(SEUIL_EXACT − E·Δ)` POUR LA VUE QUI VIENT D'ÊTRE POSÉE — le seuil de
+   * `_z` au-delà duquel un trait de `drawZoom = 1` du nœud posé exige 2b. La
+   * DÉCISION, elle, est PAR TRAIT (`exigeExact`) : c'est le `zoomₐ` du trait
+   * (`zoom composé vers son nœud / son drawZoom`) qui dit ce que la loupe f64
+   * vaut encore, et le facteur `drawZoom` manquait ici — un trait tracé en
+   * plein dézoom (`drawZoom ≪ 1`) voyait sa loupe servir au-delà de sa
+   * fidélité, sommets écrasés à zéro, l'encre remplacée par le fond (le bug
+   * des cinq captures, dettes B23/B24 du registre `docs/dettes-zoom-phase2.md`).
    *
-   * ⚠️ **ELLE NE PASSE PAS PAR UN LOGARITHME**, et c'est un point de coût, pas
-   * de style : `poserVue` tourne par trait visible et par frame. La comparaison
-   * `log₂ z + E·Δ > S` se réécrit `z > 2^(S − E·Δ)`, une exponentielle d'entier
-   * — et sur le chemin NEUTRE (`Δ = 0`) elle ne s'exécute même pas : le zoom
-   * local est borné par la bande stable (`< 2³²`) et le seuil vaut 2⁴⁸, donc la
-   * réponse est `false` par construction, écrite en clair.
+   * ⚠️ **RIEN NE PASSE PAR UN LOGARITHME**, et c'est un point de coût, pas de
+   * style : `poserVue` tourne par trait visible et par frame. La comparaison
+   * `log₂ z + E·Δ > S + log₂ drawZoom` se réécrit `z > 2^(S − E·Δ) × drawZoom`
+   * — une exponentielle d'entier rangée ici, une multiplication par trait. Sur
+   * le chemin NEUTRE (`Δ = 0`) le seuil est une constante pré-élevée.
    *
-   * ⚠️ Elle est aussi remise à `false` sur le REFUS : un appelant qui lirait la
-   * valeur d'un nœud précédent après un `false` prendrait le mauvais chemin de
-   * rendu sur un trait qu'on ne sait même pas placer (n°51).
+   * ⚠️ Il est remis à `Infinity` sur le REFUS : aucun trait d'un nœud qu'on ne
+   * sait pas placer n'exige l'exact — un appelant qui lirait la valeur d'un
+   * nœud précédent après un refus prendrait le mauvais chemin de rendu (n°51).
    */
-  vueExigeExact = false
+  vueSeuilExact = Infinity
   /** Δ — le nombre d'étages entre la caméra et le nœud demandé. `0` sur le
    * chemin neutre. Lu par 2b, qui compose ses expansions à cette échelle. */
   vueDelta = 0
@@ -517,13 +528,13 @@ export class Camera {
       this.vueY = this._y
       this.vueZoom = this._z
       this.vueDelta = 0
-      this.vueExigeExact = false
+      this.vueSeuilExact = SEUIL_EXACT_LIN
       return true
     }
     const ch = this.table.chaine(this.node, nd)
     if (ch === null) {
       this.vueDelta = 0
-      this.vueExigeExact = false
+      this.vueSeuilExact = Infinity
       return false
     }
     let x = this._x
@@ -535,12 +546,50 @@ export class Camera {
     this.vueX = x
     this.vueY = y
     // ⚠️ `vueZoom` peut valoir `Infinity` (il croît comme `2^(E·Δ)`) et c'est
-    // `vueExigeExact` qui dit de ne pas le lire, jamais la valeur elle-même —
-    // le contrat de `Vue.exigeExact`, tenu ici sans allouer.
+    // `exigeExact` — qui compare `_z` au seuil sans jamais le lire — qui dit
+    // de ne pas s'en servir : le contrat de `Vue.exigeExact`, tenu sans allouer.
     this.vueZoom = this._z * 2 ** (ETAGE_E * ch.length)
     this.vueDelta = ch.length
-    this.vueExigeExact = this._z > 2 ** (SEUIL_EXACT - ETAGE_E * ch.length)
+    this.vueSeuilExact = 2 ** (SEUIL_EXACT - ETAGE_E * ch.length)
     return true
+  }
+
+  /**
+   * ═══ LA BASCULE LOUPE → ARÊTE, PAR TRAIT (B23/B24) ═══
+   *
+   * « Le `zoomₐ` de CE trait (`zoom composé vers son nœud / son drawZoom`)
+   * dépasse-t-il `2^SEUIL_EXACT` ? » — posée à la vue qui vient d'être posée
+   * (`poserVue(s.nd)`), avec le `drawZoom` du trait. C'est le garde-fou de
+   * fidélité de la phase 1, revécu par trait comme seuil de bascule : au-delà,
+   * la chaîne loupe (clip + tessellation f64 en px de dessin) quantifie ses
+   * sommets sur l'ulp des coordonnées et finit par les écraser à zéro.
+   *
+   * LA MARGE DU SEUIL, et sa source : la loi mesurée de l'enquête du
+   * 2026-08-22 (9 cellules drawZoom × coord, `bancs/banc-mur-f64.mjs`,
+   * registre B23) donne la casse de la loupe à `zoomₐ ≈ 1,7e20 / coord`
+   * (± 25 %, `coord` = px de dessin des points au voisinage regardé). Au
+   * seuil `2⁴⁸ ≈ 2,8e14` : marge ×12 000 pour `coord = 50`, ×300 pour
+   * `coord = 2 000` (le geste borné à l'écran plus un pan) ; elle s'effondre
+   * vers `coord ≈ 6e5` px de dessin — hors du domaine d'un geste, déclaré au
+   * rapport de tranche plutôt que complexifié ici.
+   *
+   * L'HYSTÉRÉSIS (`enArete`, leçon n°33) : un trait DÉJÀ rendu par son arête
+   * ne la rend qu'à `zoomₐ < 2^SEUIL_EXACT / 4`. La bande de ×4 (deux
+   * exposants) est intraversable par le bruit d'un geste — le facteur de zoom
+   * par frame ne dépasse pas ~1,5 et un cran de molette vaut ×1,3 (mesures du
+   * couple `A_HAUT/A_BAS`) — et rester en arête sous le seuil ne coûte aucune
+   * fidélité : l'arête est exacte partout, et à ces ratios la géométrie vraie
+   * dévie d'un demi-plan de ~6e-11 px (cf. `geoArete`). L'ENTRÉE, elle, reste
+   * au seuil plein : c'est une borne de fidélité, elle ne se retarde pas —
+   * même partage que `A_HAUT` (tolérance) / `A_BAS` (battement).
+   *
+   * Pour `drawZoom = 1`, l'entrée rend au bit la comparaison d'avant
+   * (`_z > 2^(S − E·Δ)`) ; à `Δ = 0` la bande stable (`_z < 2³² ≪ 2⁴⁸`)
+   * garde la réponse fausse pour tout `drawZoom ≥ 2⁻¹⁶` — le monde ordinaire
+   * ne voit pas cette ligne.
+   */
+  exigeExact(drawZoom: number, enArete: boolean): boolean {
+    return (enArete ? this._z * EXACT_SORTIE : this._z) > this.vueSeuilExact * drawZoom
   }
 
   /**
