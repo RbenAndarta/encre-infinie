@@ -1,0 +1,16 @@
+10^1 · ROUGE   103 · encre   916 · nd 0 · champ true · mesh false · drawZoom 1.0e+1 · épaisseur écran 6.0e+0 px
+10^2 · ROUGE  1023 · encre  7450 · nd 0 · champ true · mesh false · drawZoom 1.0e+2 · épaisseur écran 6.0e+0 px
+10^3 · ROUGE  8529 · encre 11398 · nd 0 · champ true · mesh false · drawZoom 1.0e+3 · épaisseur écran 6.0e+0 px
+10^4 · ROUGE     0 · encre 20000 · nd 0 · champ true · mesh false · drawZoom 1.0e+4 · épaisseur écran 6.0e+0 px
+10^5 · ROUGE 20000 · encre     0 · nd 0 · champ true · mesh false · drawZoom 1.0e+5 · épaisseur écran 6.0e+0 px
+10^6 · ROUGE 20000 · encre     0 · nd 0 · champ true · mesh false · drawZoom 1.0e+6 · épaisseur écran 6.0e+0 px
+10^7 · ROUGE 20000 · encre     0 · nd 0 · champ true · mesh false · drawZoom 1.0e+7 · épaisseur écran 6.0e+0 px
+— dézoom : le rouge revient-il ? —
+  10^6 · ROUGE 20000
+  10^5 · ROUGE 20000
+  10^4 · ROUGE 20000
+  10^3 · ROUGE 0
+  10^2 · ROUGE 1023
+  10^1 · ROUGE 103
+  10^0 · ROUGE 0
+ERREURS 0

@@ -1,0 +1,16 @@
+
+══ BANC — un trait du CHAMP sous une LOUPE qui couvre l’écran (B40) ══
+  · GARDE · l’oracle VOIT sa cible à zoom 1 — le geste de couleur mord, et la teinte se compte (sans quoi TOUT ce qui suit serait nul) | le trait posé porte #e04a3f ET l’oracle compte des pixels de cette teinte | couleur #e04a3f · px #e04a3f = 104 | OK
+  … M1 · ancien LOUPE · A 4.5e+8 (seuil 8.4e+5) · zoomₐ 1.0e+6 · loupes 1 · uni 20000/0 · ROUGE 0
+  · prémisse M1 · l’écran est DANS L’UNI **et** le trait ancien est passé SOUS LOUPE — les deux moitiés du monde que ce cas décrit | uni plein (aucun papier) ET régime LOUPE (A > seuil d’entrée) | uni 20000 · papier 0 · régime LOUPE · A 4.5e+8 > 8.4e+5 | OK
+  ⌛ B40 · sous une LOUPE qui couvre l’écran, le trait frais du CHAMP est RENDU (aujourd’hui : 0 px de sa teinte, alors qu’il est cuit au champ) | au moins un pixel de #e04a3f | px #e04a3f = 0 · dansChamp true | ROUGE CONNU (B40)
+  … M2 · ancien CHAMP · A 2.4e+2 · zoomₐ 1.0e+6 · loupes 0 · uni 20000/0 · ROUGE 103
+  · prémisse M2 · MÊME uni, MÊME zoomₐ, MÊME épaisseur — mais l’ancien est resté AU CHAMP (seule la cible du zoom a changé) | uni plein, régime CHAMP, et un zoomₐ égal à celui de M1 | uni 20000 · papier 0 · régime CHAMP · A 2.4e+2 · zoomₐ 1.0e+6 (M1 : 1.0e+6) | OK
+  · B40 · LA FRONTIÈRE — dans le MÊME uni, si l’ancien est au CHAMP, le trait frais est VISIBLE : le défaut suit le RÉGIME, pas l’uni (c’est ce que Reda affirmait, et il avait raison) | des pixels de #e04a3f, dans un uni identique à celui de M1 | px #e04a3f = 103 (M1 : 0) · dansChamp true | OK
+  … M3 · ancien CHAMP · drawZoom 1.0e+6 · zoomₐ 1.0e+3 · uni 20000/0 · ROUGE 103
+  · B40 · LE GESTE DE REDA — un trait POSÉ à la profondeur où on le regarde n’a pas besoin de loupe, et l’on dessine dedans sans rien perdre (son nd 33 : drawZoom 5,3e8 regardé à 2,47e8) | ancien au CHAMP avec un zoomₐ modeste, et trait frais visible dans son uni | régime CHAMP · zoomₐ 1.0e+3 · uni 20000 · px #e04a3f = 103 | OK
+  · B40 · le trait n’est JAMAIS perdu — il est cuit au champ dans les TROIS montages (ce n’est ni la persistance ni le document : c’est le RENDU) | `dansChamp` vrai partout, y compris là où rien ne s’affiche | M1 true · M2 true · M3 true | OK
+  ⊘ CP · loin de toute encre, l’oracle de TEINTE rend zéro | doit tomber : px #e04a3f > 0 sur du papier vierge (un compteur qui accepte le fond dirait oui) | px #e04a3f = 0 | TOMBE (bon)
+  · aucune erreur de page | 0 pageerror | 0 | OK
+  ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s) · 1 rouge(s) CONNU(S)
+  ✓ vert, contre-preuves jouées

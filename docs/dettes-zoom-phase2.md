@@ -677,8 +677,16 @@
   candidat : un test de plafond dans la boucle `recalesLoupe`. (T-B27b, garde
   src, delta.)
 
-- [ ] **B50 — Les compteurs publiés du HUD SURÉVALUENT systématiquement d'une
-  frame.** `loupeNbLoupes`/`loupeNbAretes` sont publiés en fin de
+- [x] ~~**B50 — Les compteurs publiés du HUD SURÉVALUENT systématiquement d'une
+  frame.**~~ → **FERMÉE par T-B27b** (`6bd1aa3`) : les comptes sont
+  **RECOMPTÉS après la purge** (`mounted = still` à `:4269`, recompte à
+  `:4296-4299`) et non simplement déplacés — déplacer les affectations aurait
+  republié les mêmes valeurs d'avant-purge, périmées. Le run a révélé la vraie
+  nature du défaut : **le correctif ne déplace AUCUN sha de sortie**, donc sur
+  ce montage la purge ne libérait pas d'ancre au moment de la lecture — le cas
+  HUD était **vert par chance, pas par construction**. C'est le type de rouge
+  intermittent (famille B19) qu'on ne peut tuer qu'avant de l'avoir vu. Reste
+  écrit comme contrat : le vieillissement TEMPOREL à caméra immobile. `loupeNbLoupes`/`loupeNbAretes` sont publiés en fin de
   `refreshVisible`, mais la purge de `mounted` — qui appelle
   `retirerLoupe(s, false)` et retire donc des entrées des deux populations —
   tourne APRÈS, dans la même passe. Toute passe où des loupes sortent de
@@ -859,6 +867,83 @@
   fond ne peuvent tromper. Elle exige d'atteindre `paletteApi.setColor`, non
   exposé dans `__encre` : clic réel sur `#pastille-couleur` par CDP, ou
   paramètre d'URL de test. Petit chantier d'INSTRUMENT, à ouvrir à part.
+  ✅ **ENQUÊTE COULEUR FAITE (2026-08-22) — LA SUBSTANCE EST CONFIRMÉE :
+  B40 EST RÉELLE.** L'A/B qui tranche, rejoué à l'identique — même zoom
+  (10^6), même geste, même couleur, même épaisseur écran (6,0 px), la SEULE
+  variable étant « la caméra est-elle dans l'uni » :
+  **A · DANS L'UNI** (prémisse vérifiée : encre 20 000 · papier 0) → **0 px**
+  de la teinte posée ; **B · SUR LE PAPIER** (prémisse vérifiée : encre 0 ·
+  papier 20 000) → **104 px** — exactement le compte d'un trait de 6 px sur
+  cette grille, le même qu'à zoom 1 (103). **Sur le papier le trait est rendu
+  normalement ; dans l'uni il ne l'est pas.** Le trait n'est PAS perdu du
+  document : `dansChamp true` dans les deux cas — il est CUIT, il n'est pas
+  AFFICHÉ. Ce n'est donc ni le zoom, ni une perte de document, ni la taille,
+  ni l'opacité de la teinte. Oracle : clic de confiance CDP sur `#btn-couleur`
+  → onglet « Palettes » → swatch, comptage des pixels DE LA TEINTE (jamais
+  « non-fond ») ; **aucune API exposée pour le banc**. Garde de non-vacuité
+  passée EN PREMIER à zoom 1 (104 px vus là où la réponse est connue) — et
+  elle a servi aussitôt : « 0 swatch vue » au premier essai, le panneau
+  s'ouvrant sur l'onglet « Disque ».
+  **MÉCANISME NON IDENTIFIÉ, et non spéculé.** Pistes non mesurées, dans
+  l'ordre à creuser : le trait ancien prend une LOUPE à ce zoom (son `A` est
+  énorme) et quitte le champ — le rendu du champ pourrait s'en trouver
+  affecté ; le depth buffer (le noir est opaque et couvre tout l'écran) ; le
+  culling du chunk du trait frais (famille n°45, « culler par l'emprise, pas
+  par le rangement »).
+  ⚠️ **PORTÉE PRODUIT** : le commentaire de `COULEURS[5]` dit « blanc papier
+  (**utile pour dessiner dans l'encre**) » — la fonctionnalité est
+  explicitement PRÉVUE, et elle est cassée. Formulation pour le dossier de
+  gate : *dessiner par-dessus un trait quand on est zoomé DANS ce trait ne
+  marche pas encore — le trait est enregistré, il ne s'affiche pas.*
+  🔄 **VERDICT RENVERSÉ LE MÊME JOUR — ET C'EST REDA QUI AVAIT RAISON.**
+  Mis devant la conclusion « on ne peut pas dessiner dans l'uni », il a
+  répondu « **j'arrive à dessiner dans l'encre** — regarde mon canvas ».
+  Vérification en lecture seule sur SON document (mode `?ro=1`, premier usage
+  réel) : **734 traits dont 50 EN PROFONDEUR** sur une chaîne de quatre nœuds
+  (nd 31 · 32 · 33 · 40 → 5 · 5 · 16 · 24 traits), cinq couleurs, jusqu'à
+  10^45 — et **ses repères portent son propre verdict** : « 10^28.6 **ok** »,
+  « 10^37.3 **ok** ».
+  **LE TEST DISCRIMINANT (3 montages, tous « écran entièrement dans l'uni »,
+  prémisse vérifiée à chaque fois, régime de l'ancien NOMMÉ)** :
+  | montage | pivot du zoom | régime de l'ancien | trait frais |
+  |---|---|---|---|
+  | M1 | l'EXTRÉMITÉ du trait | **LOUPE** (A 4,5e8 ≫ seuil 8,4e5) | **0 px — INVISIBLE** |
+  | M2 | l'ORIGINE du trait | CHAMP (A 2,4e2 ≪ seuil) | **103 px — VISIBLE** |
+  | M3 | « à la Reda » | CHAMP (A 2,4e5 < seuil) | **103 px — VISIBLE** |
+  M1 et M2 ont le MÊME uni, le MÊME `zoomₐ` (10^6), le MÊME `drawZoom`, la
+  MÊME épaisseur écran : **la seule variable est le POINT DE PIVOT du zoom**,
+  qui décide de `A = |origine − caméra| × zoom`, donc du régime. Viser
+  l'extrémité éloigne la caméra de l'ancre et déclenche la loupe ; viser
+  l'origine garde le trait au champ. Rejeu bit-identique.
+  ➡️ **TITRE CORRIGÉ DE CETTE DETTE : « Un trait du CHAMP est INVISIBLE quand
+  un trait ancien passé sur MESH DE LOUPE couvre l'écran. »** Le défaut ne
+  suit PAS l'uni, il suit le **RÉGIME DE RENDU** — famille n°27, et le code
+  nomme lui-même le piège (« l'`order` est cuit dans TROIS structures : le
+  `zIndex` d'un mesh individuel, la profondeur par sommet d'un slot de chunk,
+  l'ordre d'empilement d'une tuile — en oublier une laisserait un mode
+  empiler autrement que les deux autres »). **Reda ne le rencontre jamais**
+  parce qu'il pose ses traits à la profondeur où il les regarde (son nd 33 :
+  `drawZoom` 5,3e8 regardé à 2,47e8, `zoomₐ ≈ 0,47` — aucun besoin de loupe) :
+  c'est la branche (a) de son propre protocole du gate. **La philosophie du
+  projet n'est pas cassée.** Cause NON identifiée ; pistes réduites à deux :
+  le `zIndex` du mesh de loupe contre la profondeur par sommet du chunk, et
+  le culling. Banc : `banc:uni-sous-loupe` (M1 rouge connu, **M2 = LA
+  FRONTIÈRE** avec égalité des `zoomₐ` assertée, M3 le geste de Reda).
+  ⚠️ **CE QUI A ARRÊTÉ LE FAUX ROUGE : LE JUGE DE PAIX, PAS UN INSTRUMENT.**
+  Un rouge permanent annonçant « on ne peut pas dessiner dans l'uni » aurait
+  fait chercher une cause inexistante ET usé la confiance dans les rouges
+  marqués — celle qui fait tenir `banc:mur-f64` et B21. Le montage de la
+  première version de ce banc est le **sixième** oracle menteur de la
+  journée ; il avait été conçu pour reproduire la dette TELLE QU'ÉCRITE, pas
+  pour reproduire le geste réel de Reda.
+  **DEUX FAUSSES PISTES ARRÊTÉES PENDANT L'ENQUÊTE, à ne pas refaire** :
+  (1) « le trait apparaît-il au DÉZOOM ? » est un test INVALIDE — né à
+  `drawZoom 10^6`, son épaisseur écran tombe à 6·10⁻⁴ px : sous-pixel, donc
+  invisible pour une raison légitime (arrêté en CALCULANT l'épaisseur, pas en
+  regardant le chiffre) ; (2) un cas B qui écrivait `camera.y` à la main ne
+  déplaçait pas la caméra — sa propre garde de prémisse affichée l'a dit
+  (`papier 0`), refait avec `teleporter`. **Bilan d'instrument de cette
+  question : CINQ oracles sur six ont menti, aucun démasqué par relecture.**
 
 - [ ] **B38 — Le retour d'un voyage extrême laisse le rendu en ZONE FROIDE
   plusieurs secondes.** Mesuré au banc T5c : > 4,5 s à 0 px sur 704 traits

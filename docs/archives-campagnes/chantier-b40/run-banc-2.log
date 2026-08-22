@@ -1,0 +1,15 @@
+
+══ BANC — dessiner DANS L’UNI (B40) ══
+  · GARDE · l’oracle VOIT sa cible à zoom 1 — le geste de couleur mord, et la teinte se compte (sans quoi TOUT ce qui suit serait nul) | le trait posé porte #e04a3f ET l’oracle compte des pixels de cette teinte | couleur #e04a3f · px #e04a3f = 104 | OK
+  · prémisse A · L’ÉCRAN EST ENTIÈREMENT DANS L’UNI — sinon le cas ne porte pas sur ce qu’il annonce | tous les échantillons à la teinte d’encre, aucun papier | encre 20000 · papier 0 | OK
+  … A · dans l’uni à 10^6 · trait #e04a3f · dansChamp true · épaisseur 6.0 px · px ROUGE 0
+  ⌛ B40 · A — LE TRAIT FRAIS POSÉ DANS L’UNI EST RENDU (aujourd’hui : 0 px de sa teinte, alors qu’il fait 6 px d’épaisseur et qu’il est cuit au champ) | au moins un pixel de #e04a3f | px #e04a3f = 0 · épaisseur 6.0 px · dansChamp true | ROUGE CONNU (B40)
+  · prémisse B · L’ÉCRAN EST SUR LE PAPIER, au MÊME zoom — la seule variable qui change entre A et B | tous les échantillons à la teinte du papier, aucune encre | papier 20000 · encre 0 | OK
+  … B · sur le papier à 10^6 · trait #e04a3f · dansChamp true · épaisseur 6.0 px · px ROUGE 104
+  · B40 · B — le MÊME geste au MÊME zoom sur du PAPIER est rendu NORMALEMENT : c’est donc l’UNI qui casse, pas le zoom | des pixels de #e04a3f, avec la même épaisseur écran qu’en A | px #e04a3f = 104 · épaisseur 6.0 px | OK
+  · B40 · le trait N’EST PAS PERDU — il est cuit au champ des DEUX côtés (ce n’est donc ni la persistance ni le document : c’est le RENDU) | `dansChamp` vrai dans l’uni comme sur le papier | A true · B true | OK
+  · B40 · NON-SYMPTÔME — l’invisibilité du trait AU DÉZOOM est LÉGITIME (sous-pixel), et ne doit pas être comptée comme un second défaut | épaisseur écran ≪ 1 px après quatre décades de dézoom | 6.0 px à son zoom de naissance → 6.0e-4 px quatre décades plus bas | OK
+  ⊘ CP · loin de toute encre, l’oracle de TEINTE rend zéro | doit tomber : px #e04a3f > 0 sur du papier vierge (un compteur qui accepte le fond dirait oui) | px #e04a3f = 0 | TOMBE (bon)
+  · aucune erreur de page | 0 pageerror | 0 | OK
+  ── 7 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s) · 1 rouge(s) CONNU(S)
+  ✓ vert, contre-preuves jouées

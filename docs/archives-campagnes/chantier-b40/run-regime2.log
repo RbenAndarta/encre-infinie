@@ -1,0 +1,10 @@
+M1 extrémité  · ancien LOUPE (A 4.5e+8 vs seuil 8.4e+5 · zoomₐ 1.0e+6 · drawZoom 1.0e+0 · ép 6.0e+6 px)
+     prémisse uni : encre 20000 · papier 0 ✓ · loupes 1 dont 0 arêtes
+     >>> TRAIT FRAIS ROUGE : 0 px  ← INVISIBLE  (zoom 10^6.0)
+M2 origine    · ancien CHAMP (A 2.4e+2 vs seuil 8.4e+5 · zoomₐ 1.0e+6 · drawZoom 1.0e+0 · ép 6.0e+6 px)
+     prémisse uni : encre 20000 · papier 0 ✓ · loupes 0 dont 0 arêtes
+     >>> TRAIT FRAIS ROUGE : 103 px  ← VISIBLE  (zoom 10^6.0)
+M3 à la Reda  · ancien CHAMP (A 2.4e+5 vs seuil 8.4e+5 · zoomₐ 1.0e+3 · drawZoom 1.0e+6 · ép 6.0e+3 px)
+     prémisse uni : encre 20000 · papier 0 ✓ · loupes 0 dont 0 arêtes
+     >>> TRAIT FRAIS ROUGE : 103 px  ← VISIBLE  (zoom 10^9.0)
+ERREURS 0 

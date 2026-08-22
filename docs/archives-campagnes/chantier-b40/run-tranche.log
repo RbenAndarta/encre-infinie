@@ -1,0 +1,13 @@
+avant le trait frais · 10^6 · encre 20000 · rouge 0
+trait frais · id 2 · #e04a3f · nd 0 · champ true · épaisseur écran 6.0 px · drawZoom 1.0e+6
+juste après le tracé · rouge 0 · encre 20000
+— DÉZOOM pas à pas : le rouge apparaît-il ? —
+  10^5.5 · rouge 0 · encre 20000
+  10^5.0 · rouge 0 · encre 20000
+  10^4.5 · rouge 0 · encre 20000
+  10^4.0 · rouge 0 · encre 20000
+  10^3.5 · rouge 0 · encre 20000
+  10^3.0 · rouge 0 · encre 20000
+  10^2.5 · rouge 0 · encre 18487
+  10^2.0 · rouge 0 · encre 8481
+ERREURS 0
