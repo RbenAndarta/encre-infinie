@@ -1289,12 +1289,53 @@
      vectoriels dans l'ordre de création. ➡️ **CONTOURNEMENT UTILISABLE DÈS
      AUJOURD'HUI : si la zone contient une loupe (zoom profond), exporter en
      PDF plutôt qu'en PNG.**
-  3. **VIGNETTES DE GALERIE : NON MESURÉ**, et non contourné : `__encre`
-     n'expose aucune API de vignette (la fonction vit dans les hooks passés
-     à la galerie, `main.ts:19732`). Exposer une API pour un banc est une
-     décision produit ; le chemin sans API existe — ouvrir le panneau
-     Galerie et lire le `data:image` du DOM, c'est-à-dire **le chemin de
-     l'utilisateur**. C'est celui retenu.
+     ✅ **LE POURQUOI, MESURÉ ET NON DÉDUIT** — le même `cadre:'tout'`
+     produit dans DEUX régimes de rendu opposés sur le même document :
+     `ÉTAT 1 loupe active (1 trait sous loupe, PNG vue 0 px — le défaut est
+     là) → PDF 3640 octets · rouge ×1` ; `ÉTAT 2 aucune loupe (0 trait sous
+     loupe) → PDF 3640 octets · rouge ×1` ; garde de prémisse : **les deux
+     régimes diffèrent vraiment (1 contre 0)** ; **contenu décompressé
+     IDENTIQUE**. **Le PDF ne change pas d'un octet quand le régime de rendu
+     bascule : il ne regarde pas la SCÈNE, il part du DOCUMENT.**
+     ⇒ **DEUX CONSÉQUENCES POUR LE REMÈDE** : tout correctif de B54 qui
+     toucherait le chemin VECTORIEL serait au mauvais endroit ; et ce chemin
+     est **la preuve qu'une sortie fidèle est possible SANS tampon de
+     profondeur du tout**.
+     ⚠️ Réserve d'honnêteté déclarée : le PNG de l'état 2 rend `0 px` lui
+     aussi mais **pour une autre raison** (après six dézooms le trait est
+     sous-pixel) ; la sonde ne sépare pas ces deux causes — **seule
+     l'égalité des contenus PDF porte la conclusion**.
+  3. **VIGNETTES DE GALERIE : MESURÉ PAR LE DOM (le chemin de
+     l'utilisateur, sans API ajoutée) — ET LA MESURE EST INCONCLUANTE, ce
+     qui est dit comme tel.** Faisabilité, qui est déjà un résultat :
+     `?seed=` INTERDIT la mesure et le produit le dit lui-même (bouton
+     `disabled`, « Galerie indisponible — mode banc (?seed=) », `docs 0`) ;
+     sans seed, `docs 1` et une image `data:` dans le panneau. Garde de
+     non-vacuité passée sur un document PETIT (vignette 396 px de rouge,
+     256×6). Montage B54 : `PNG 0 px · ÉCRAN 109 px · VIGNETTE 0 px`.
+     **Ce zéro ne prouve RIEN** : deux explications concurrentes rendent le
+     même résultat et le montage ne les sépare pas — (a) un recouvrement
+     parfaitement LÉGITIME (le trait d'encre du montage occupe la même
+     place du monde que le rouge de la garde, et il est plus récent : zéro
+     rouge est alors la bonne réponse) ; (b) un effet d'ÉCHELLE structurel
+     (la vignette cadre TOUT le document dans 256 px, et le trait frais,
+     tracé à un zoom 10^6 fois plus fin, y est sous-pixel **quoi qu'il
+     arrive**, même avec une profondeur parfaite — le piège exact qui avait
+     produit un faux zéro sur le cadre « tout le dessin » une heure plus
+     tôt ; la garde, posée sur un document PETIT, ne pouvait pas l'attraper
+     sur un document PROFOND).
+     ➡️ **CONSÉQUENCE DE FOND, qui vaut mieux que la mesure elle-même : une
+     VIGNETTE NE PEUT PAS RENDRE COMPTE D'UN DESSIN PROFOND**, parce que
+     l'échelle du cadrage domine tout le reste. La question « la vignette
+     perd-elle le trait à cause de l'angle mort ? » n'est probablement pas
+     DÉCIDABLE au zoom profond.
+     **LE MONTAGE QUI TRANCHERAIT** (non fait, et c'est un arbitrage) : deux
+     traits au MÊME zoom, superposés, profondeur du dessous forcée, vignette
+     régénérée. Point dur : la régénération se déclenche au repos caméra ou
+     à l'autosave, qu'une écriture directe dans le buffer ne provoque pas —
+     il faudrait un moyen de la forcer, **donc une API produit ajoutée pour
+     un banc. REFUSÉ** : le gain est incertain (voir la conséquence de fond)
+     et Reda dispose déjà du contournement PDF. **Reste en dette.**
   ⚠️ **CINQ DÉFAUTS D'INSTRUMENT SUR CES TROIS MESURES, tous corrigés avant
   livraison, aucun visible dans la sortie, QUATRE auraient produit un FAUX
   DÉFAUT** : (a) `pdfOctets` rend `{octets, b64}` et non un `Uint8Array` —
