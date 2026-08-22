@@ -19392,6 +19392,20 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
    * document déclaré perdu. Aucun des deux ne rend rien si son panneau est fermé.
    */
   try {
+    // 🏠 SESSION APPARTIENT AU DOCUMENT, pas à l'onglet — la phrase est du
+    // jumeau Galerie, et elle vaut ici mot pour mot : sans cette ligne, le
+    // prédéfini ramenait à la vue d'un dessin qu'on venait de quitter (mesuré :
+    // session restée `{0,0,1}` quand le fichier ouvre à x = 12345).
+    // « Pose du fichier » ou « pose courante » ? La question ne se pose pas À
+    // CET ENDROIT : la caméra du fichier a été restaurée quarante lignes plus
+    // haut, donc les deux désignent la même vue — c'est exactement pourquoi
+    // l'appel est ICI et pas près de `chargerReperes`, où il aurait noté la vue
+    // du document ABANDONNÉ. Le jumeau Galerie tient le même ordre, pour la
+    // même raison (`appliquerBase` puis `noterSession`).
+    // EN TÊTE des trois : l'état d'abord, l'affichage ensuite. Le prédéfini
+    // n'affiche pas sa pose aujourd'hui, donc l'ordre ne se voit pas — raison
+    // de plus pour le prendre juste tout de suite.
+    noterSession(poseVueCourante())
     rafraichirReperes()
     panel.refresh()
   } catch (e) {

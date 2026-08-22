@@ -929,8 +929,48 @@
   le `zIndex` du mesh de loupe contre la profondeur par sommet du chunk, et
   le culling. Banc : `banc:uni-sous-loupe` (M1 rouge connu, **M2 = LA
   FRONTIÈRE** avec égalité des `zoomₐ` assertée, M3 le geste de Reda).
-  ✅ **CAUSE TROUVÉE, NOMMÉE ET CHIFFRÉE (2026-08-22, même jour) — ET CE
-  N'EST AUCUNE DES DEUX PISTES PRESSENTIES.** Le trait frais **EST dessiné,
+  🔴🔴 **RECTIFICATIF — TOUT LE BLOC QUI SUIT EST FAUX, ET IL EST CONSERVÉ
+  BARRÉ PLUTÔT QU'EFFACÉ (n°126).** Mesuré le même jour par l'oracle du
+  Temps 1, qui vise le trait frais **par son `id`** dans `byStroke` :
+  **facteur 1,000, PAS 60**. Sous la loupe, dans l'exact montage M1 où le
+  pixel compte 0 : `ép. locale 6.291 × échelle monde 0.9537 = 6.0000 px
+  écran` pour une brosse de 6 px, `géométrie SOURCE reconstituée
+  6.000 draw-px`, identique à M2, M3 et au cas connu de zoom 1. Garde de
+  non-vacuité passée AVANT (200 sommets lus, facteur 1,0000 à zoom 1).
+  **D'OÙ VENAIT LE 60** : la sonde d'enquête listait **les douze premiers
+  sommets non nuls du buffer** — c'est-à-dire **le DISQUE DE NAISSANCE du
+  trait**, là où la pression part de zéro et où une épaisseur de 0,05 est la
+  BONNE valeur. L'auteur a pris le début d'un trait pour le trait. Le détail
+  qui semblait confirmer la visée (x écran ≈ 400,05) était juste : c'était
+  bien le bon TRAIT, c'était le mauvais ENDROIT du trait.
+  **CE QUE LE TEMPS 1 ÉTABLIT POSITIVEMENT** : le trait frais est cuit au
+  champ, dans un chunk de **niveau 20 correct**, **à la bonne place**, **à la
+  bonne taille — et invisible**. Trois familles de causes ÉLIMINÉES par la
+  mesure : (a) le ROUTAGE — et le code l'interdisait déjà, `add` n'accepte le
+  chunk de tête que si `top.level === level`, un trait n'entre jamais dans un
+  chunk d'un autre niveau ; (b) l'ÉCHELLE du chunk — `entry.scale` s'annule
+  (voir l'algèbre ci-dessous) ; (c) la TESSELLATION — la géométrie source
+  vaut exactement 6,000 draw-px.
+  ➡️ **CE QUI RESTE EST EN AVAL**, et **B51 remonte en tête : ce n'est
+  probablement pas un défaut À CÔTÉ de B40, c'est B40** (le conteneur porte
+  le CHUNK à l'index 1 et le MESH DE LOUPE à l'index 2 avec
+  `sortableChildren = false`, donc le `zIndex` du mesh n'est jamais consulté
+  et la loupe, opaque et couvrant tout l'écran, est dessinée APRÈS).
+  ⚠️ **RÉSERVE, et elle interdit de conclure** : la profondeur DEVRAIT
+  trancher en faveur du trait frais (le chunk écrit `depthFor(2)` = plus
+  proche, la loupe teste `depthFor(1)` = plus loin, `depthTest` actif). Si
+  l'ordre de dessin suffisait, la profondeur aurait dû sauver le trait.
+  **Il manque donc un maillon** — peut-être deux passes qui ne partagent pas
+  leur tampon de profondeur. NON AFFIRMÉ : l'affirmer serait refaire
+  exactement l'erreur du jour.
+  **LE BANC N'EST PAS RENOMMÉ** : `banc:echelle-du-chunk` nommerait un
+  mécanisme qui n'existe pas — la n°109 en pire, un nom de fichier qui
+  promet une cause fausse. Il garde `banc:uni-sous-loupe`, qui désigne le
+  DÉCLENCHEUR : c'est exactement l'état de nos connaissances.
+
+  ~~❌ CAUSE (FAUSSE — voir le rectificatif ci-dessus), conservée pour
+  l'historique :~~ **CAUSE TROUVÉE, NOMMÉE ET CHIFFRÉE (2026-08-22, même
+  jour) — ET CE N'EST AUCUNE DES DEUX PISTES PRESSENTIES.** Le trait frais **EST dessiné,
   au bon endroit** : il est cuit dans le chunk **à une échelle 60× trop
   petite**, donc il mesure **0,1 px** de large à l'écran au lieu de 6 px.
   Sous-pixel ⇒ invisible, pour une raison sans rapport avec l'uni, la

@@ -205,12 +205,21 @@ await jouer('IMPORT — aucun panneau ne montre le document abandonné', async (
     // restaurée, donc « la session n'a pas bougé » voudra dire quelque chose.
     j.cas('PRÉMISSE — la caméra du fichier est restaurée (elle diffère de celle d’avant)',
       'x = 12345 · ×2', `x = ${camera.x} · ×${camera.zoom}`, Math.round(camera.x) === 12345 && camera.zoom === 2)
+    /* 🏠 SESSION — le cas est né en ROUGE CONNU (`dette: 'n°27-session'`) et il
+     * a été RECLASSÉ le jour où la ligne `noterSession` est entrée dans
+     * `remplacerDocument` : il avait alors passé sans qu'on y touche, ce qui est
+     * la seule preuve qui vaille. Sa forme a changé APRÈS ce passage, pour
+     * asserter la VALEUR et non plus seulement le changement — « elle a bougé »
+     * serait vrai d'une session mise à n'importe quoi. */
+    const ses = camera.session === null ? null : JSON.parse(camera.session)
+    const sessionJuste = ses !== null && Math.round(ses.x) === 12345 && ses.zoom === 2
     j.cas(
-      'jumeau · 🏠 Session appartient au DOCUMENT — re-notée à l’import ?',
-      'la pose de session suit le document importé',
-      camera.session === sessionAvant ? `INCHANGÉE : ${sessionAvant} (pose du document abandonné)` : `→ ${camera.session}`,
-      camera.session !== sessionAvant,
-      { dette: 'n°27-session' },
+      '🏠 Session — après l’import, elle vaut la pose DU DOCUMENT IMPORTÉ',
+      'x = 12345 · ×2 (la caméra du fichier)',
+      camera.session === sessionAvant
+        ? `INCHANGÉE : ${sessionAvant} — pose du document abandonné`
+        : `${camera.session}`,
+      sessionJuste,
     )
 
     /* ── § 5 — LE PANNEAU DES CALQUES, ouvert pendant un import ──

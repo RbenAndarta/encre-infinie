@@ -2213,7 +2213,7 @@ exactement le cas de Reda restaurant sa sauvegarde avec ses repères sous les ye
 | **repères** | panneau Repères | **NON → corrigé ici** |
 | **session 🏠** | prédéfini du panneau Repères | **NON re-notée** (mesuré : reste `{0,0,1}` quand la caméra du fichier est à 12345) — invisible tant qu'on ne clique pas 🏠, qui ramène alors à la vue d'un AUTRE dessin. **ROUGE CONNU au banc** (`dette: 'n°27-session'`), une ligne pour le fermer |
 | guides / texte / grain | leurs panneaux | **NON si déjà ouverts** (`majPanneau`/`refresh` ne jouent qu'au changement d'ouverture) — hors de `remplacerDocument` par nature, à découper |
-| thème | — | **pas chargé du tout** alors que le manifeste le porte |
+| thème | — | **DÉCISION DOCUMENTÉE, PAS UN OUBLI** (rectifié le jour même par l'auteur de l'inventaire) : `main.ts:18983-18994` explique que le thème est une préférence d'APPLICATION, pas une propriété du document — « hériter du thème d'autrui changerait la couleur sous la main de celui qui importe » ; il est écrit au manifeste **pour information** (un lecteur futur pourra proposer de l'adopter), et le FOND du canvas, lui, appartient au document et EST restauré. Ni correctif ni doc à ajouter |
 
 ⚠️ **UNE CONCLUSION RÉFUTÉE PAR SON AUTEUR AVANT PUBLICATION** : il allait
 livrer « les groupes de calques sont périmés aussi » (`restoreAll` notifie,
