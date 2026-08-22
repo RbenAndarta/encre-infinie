@@ -3440,6 +3440,38 @@ let lectureSeule = false
  * table ». Les DEUX politiques d'appelant (préserver côté base, rabattre côté
  * import) partagent cette écriture — deux copies auraient divergé (n°66).
  */
+/**
+ * T5b (B20) — L'ENREGISTREMENT DE LA POSE CAMÉRA : la pose LOCALE et son
+ * nœud, plus jamais la pose composée seule. C'est LE correctif de B20 : la
+ * pose composée obligeait le rechargement à REDESCENDRE depuis la racine, et
+ * la redescente adoptait une chaîne de nœuds SŒURE de celle où l'encre est
+ * née — encre injoignable, écran vide (mesuré par `banc:profondeur`).
+ *
+ * Les CIBLES (`tx/ty/tz`) et non la pose lissée : c'est ce que les trois
+ * sites écrivaient déjà — rouvrir au milieu d'un lissage n'a pas de sens.
+ * `nd` OMIS à la racine : un document plat produit l'enregistrement d'avant,
+ * au bit (et `_tx ≡ tx` composé quand `node === 0`). UNE fonction pour les
+ * trois écrivains (ticker, réimport, bascule) — trois copies de la règle qui
+ * décide OÙ rouvre un document auraient divergé (n°66/115).
+ *
+ * ⚠️ L'ÉTAGE SANS ENCRE (garde, correctif B-a) : un nœud PROVISOIRE — la
+ * caméra a plongé dans le VIDE, aucun trait n'y est né — n'est jamais écrit
+ * par `entrees()` : persister son `nd` fabriquerait une pose que le lecteur
+ * ne peut que refuser (« étage inconnu » → origine + warn), et le geste
+ * d'exploration le plus ordinaire (zoomer profond sans dessiner, fermer,
+ * rouvrir) PERDRAIT la vue que le monde d'avant retrouvait. Pour ce cas-là,
+ * on rend la pose COMPOSÉE d'avant — finie par construction (la descente
+ * refuse le hors-domaine f64) — et le lecteur la redescendra comme
+ * autrefois. Le test sur le SEUL nd suffit : depuis T5a, `materialiser`
+ * remonte la chaîne — un nd matérialisé n'a jamais d'ancêtre provisoire.
+ */
+function poseCameraEnregistrable(): { x: number; y: number; zoom: number; nd?: number } {
+  const p = camera.poseLocale()
+  if (p.nd === 0) return { x: p.tx, y: p.ty, zoom: p.tz }
+  if (camera.table.estProvisoire(p.nd)) return { x: camera.tx, y: camera.ty, zoom: camera.tzoom }
+  return { x: p.tx, y: p.ty, zoom: p.tz, nd: p.nd }
+}
+
 function ndConnuOuPreserve(nd: unknown): number {
   // `ndValide` D'ABORD — et le paramètre est `unknown`, pas `number | undefined`.
   // Un champ déclaré `number` ne l'est pas au chargement : une chaîne `"1"` y
@@ -15628,6 +15660,7 @@ function addStroke(
   // UN TRAIT EST NÉ ICI : le nœud cesse d'être provisoire et entrera au fichier.
   // Sans ça, un aller-retour de zoom laisserait une traînée de nœuds vides.
   if (nd !== 0) {
+    const etaitProvisoire = camera.table.estProvisoire(nd)
     camera.table.materialiser(nd)
     // …et la table part au disque DANS LA MÊME transaction que le trait, ET
     // elle est reprise avec lui si la transaction avorte (`Lot.noeuds`) : un
@@ -15635,6 +15668,19 @@ function addStroke(
     // silence. La garantie n'a de valeur QUE si les deux moitiés survivent au
     // même échec — sinon la prose promet ce que le code ne tient pas.
     persist.markNoeuds(camera.table.entrees())
+    /**
+     * T5b (B-a, SECONDE MOITIÉ — attrapée par le banc) : le nœud de la
+     * caméra vient de devenir PERSISTABLE. La dernière pose écrite datait de
+     * la DESCENTE, quand il était provisoire — donc c'était la COMPOSÉE du
+     * repli. Sans re-marque ici, « plonger, dessiner, FERMER sans rebouger la
+     * caméra » rouvrait par la redescente depuis la racine : B20 de retour
+     * sur le flux le plus ordinaire (mesuré : le témoin §6 du banc rougissait
+     * « pose DIFFÈRE » sous le repli seul). `nd === camera.node` exclut les
+     * CHARGEMENTS (la caméra y est à la racine pendant la boucle, `viderTable`
+     * l'y a mise) : aucune pose intermédiaire fausse n'est écrite. Au lâcher
+     * du trait, O(1), hors du chemin pointeur→pixel.
+     */
+    if (etaitProvisoire && nd === camera.node) persist.markCamera(poseCameraEnregistrable())
   }
   indexFor(rec.nd ?? 0).insert(rec.id)
   if (!erase) stack.noteInk(layerId, 1)
@@ -16582,7 +16628,11 @@ function appliquerBase(
    * repart donc d'une table réduite à sa racine, ce qui est exactement l'état
    * d'avant la phase 2.
    */
-  camera.table.vider()
+  // `viderTable` et non `table.vider()` (T5b, A2) : la caméra compose sa pose
+  // vers la racine PENDANT que la table est encore vraie, et invalide son mémo
+  // de profondeur — sans quoi un `node` réadopté sous une autre table
+  // garderait la profondeur de l'ancien document (2^32 d'erreur par étage).
+  camera.viderTable()
   ndInconnus = 0
   ndPreserves = 0
   preservationActive = false
@@ -16741,23 +16791,39 @@ function appliquerBase(
     console.log('[encre] persistance compactée (ids renumérotés)')
   }
   /**
-   * LA POSE DU DISQUE N'EST POSÉE QUE SI ELLE PARLE DE LA RACINE (T3) — la MÊME
-   * règle que l'import `.encre`, au même validateur (`ndValide`, une écriture
-   * pour les six surfaces). `SavedCamera.nd` est aujourd'hui toujours absent, et
-   * son commentaire dit pourquoi : la pose enregistrée sort des accesseurs
-   * COMPOSÉS, donc elle est de racine. Le jour où elle ne le sera plus, la poser
-   * sans son nœud mettrait la caméra 2^32 fois trop loin par étage — un document
-   * entier qui paraît vide. La restauration d'une pose d'étage est un travail de
-   * la levée ; ici, on refuse de deviner, et le repli est celui d'un document
-   * neuf (l'origine), juste en dessous.
+   * LA POSE DU DISQUE, DANS SON ÉTAGE (T5b, B20) — la MÊME règle que l'import
+   * `.encre`, au même validateur (`ndValide`, une écriture pour les six
+   * surfaces), et TROIS branches :
+   *  · `nd` absent (racine) : les setters, comme depuis l'étape 5 — un
+   *    document plat se rouvre au bit comme avant ;
+   *  · `nd` valide et CONNU de la table (chargée PLUS HAUT — l'ordre est la
+   *    prémisse) : `restaurerPose` DANS l'étage, jamais les setters — ils
+   *    composent depuis la racine et la redescente adoptait une chaîne SŒURE
+   *    de celle où l'encre est née : encre injoignable, écran vide (B20,
+   *    mesuré par `banc:profondeur`). La pose enregistrée est LOCALE
+   *    (`poseCameraEnregistrable`), on la repose telle quelle ;
+   *  · `nd` valide mais INCONNU (base appauvrie ou mixte, famille B28) :
+   *    repli à l'ORIGINE, annoncé — JAMAIS la pose locale posée en racine
+   *    (2^(32·étage) d'erreur, le piège que l'entrée A2 nomme).
    */
-  if (savedCam && ndValide(savedCam.nd) === 0) {
+  const camNd = savedCam ? ndValide(savedCam.nd) : 0
+  if (savedCam && camNd === 0) {
     camera.x = camera.tx = savedCam.x
     camera.y = camera.ty = savedCam.y
     camera.zoom = camera.tzoom = savedCam.zoom
+  } else if (savedCam && camera.table.get(camNd) !== undefined) {
+    camera.restaurerPose({
+      nd: camNd,
+      x: savedCam.x, y: savedCam.y, z: savedCam.zoom,
+      tx: savedCam.x, ty: savedCam.y, tz: savedCam.zoom,
+    })
+    // `restaurerPose` ne touche ni le glide ni `dirty` (contrat B14) : le
+    // glide d'une session précédente n'a rien à faire ici, et `dirty` est
+    // posé pour tout le monde juste en dessous.
+    camera.stopGlide()
   } else if (savedCam) {
     console.warn(
-      `[encre] caméra : la pose enregistrée vit dans l'étage ${String(savedCam.nd)}, que cette version ne sait pas rouvrir — ouverture à l'origine`,
+      `[encre] caméra : la pose enregistrée vit dans l'étage ${String(savedCam.nd)}, inconnu de la table — ouverture à l'origine`,
     )
     camera.x = camera.tx = 0
     camera.y = camera.ty = 0
@@ -17721,7 +17787,7 @@ app.ticker.add(() => {
      * s'exécute déjà que lorsque la caméra a bougé.
      */
     if (poseDeLienEnAttente) poseDeLienEnAttente = false
-    else persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
+    else persist.markCamera(poseCameraEnregistrable())
   }
   const t2 = performance.now()
   if (t2 - t1 > perf.refresh) perf.refresh = t2 - t1
@@ -18467,17 +18533,16 @@ function documentPourEncre(): EncreSource {
      * Les CIBLES, pas la pose rendue : c'est ce que la persistance enregistre
      * déjà, et rouvrir au milieu d'un lissage n'aurait aucun sens.
      *
-     * ⚠️ PAS DE `nd` ICI, ET C'EST UN VERDICT, PAS UN OUBLI — le même que celui
-     * que `SavedCamera.nd` porte pour le disque. `tx/ty/tzoom` sont les
-     * accesseurs COMPOSÉS de la caméra : ils rendent une pose en unités de
-     * RACINE quel que soit l'étage regardé, donc le nœud de cette pose EST la
-     * racine, et le champ vaut son défaut. Y écrire `camera.node` annoncerait
-     * un référentiel que les trois nombres joints n'ont pas — la position
-     * juste-en-apparence que `Vue.exigeExact` existe pour rendre impossible.
-     * Le jour où l'export saura écrire la pose DANS son étage, ce sont les
-     * trois nombres qui changent d'abord, et `nd` les suit.
+     * T5b (B20) — LA POSE LOCALE ET SON NŒUD, comme le disque
+     * (`poseCameraEnregistrable`, qui porte la règle : `nd` omis à la racine,
+     * fichier plat identique au bit). Les trois nombres et le nœud partent
+     * ENSEMBLE — le jour annoncé par l'ancien verdict de ce commentaire (« ce
+     * sont les trois nombres qui changent d'abord, et `nd` les suit ») est
+     * arrivé. Un lecteur d'AVANT T5b qui rencontre un fichier profond lit
+     * `nd` inconnu de sa règle et ouvre à l'origine, annoncé — dégradation
+     * propre, pas de pose locale interprétée en racine.
      */
-    camera: { x: camera.tx, y: camera.ty, zoom: camera.tzoom, angle: camera.angle },
+    camera: { ...poseCameraEnregistrable(), angle: camera.angle },
     // La table des nœuds : VIDE sur un document qui n'a jamais dessiné en
     // profondeur, et le manifeste n'écrit alors ni `noeuds` ni `origine.nd` —
     // le fichier reste identique à ce qu'il était avant la phase 2.
@@ -18660,7 +18725,10 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
    * après avoir été rempli ne dit plus rien à personne (la sonde `__encre` le
    * publie, et c'est par lui qu'on saurait qu'un fichier a perdu son étage).
    */
-  camera.table.vider()
+  // `viderTable` et non `table.vider()` (T5b, A2) — même règle qu'au jumeau
+  // IndexedDB : composer vers la racine pendant que la table est vraie, et
+  // invalider le mémo de profondeur.
+  camera.viderTable()
   ndInconnus = 0
   const refusesFichier = camera.table.charger(doc.manifeste.noeuds ?? [])
   if (refusesFichier > 0) {
@@ -18757,32 +18825,34 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   /**
-   * LA POSE DU FICHIER N'EST POSÉE QUE SI ELLE PARLE DE LA RACINE (T3).
+   * LA POSE DU FICHIER SE RESTAURE DANS SON RÉFÉRENTIEL, JAMAIS DANS UN AUTRE.
    *
-   * Les trois setters ramènent la caméra à la racine (`Camera.racine`), donc ils
-   * INTERPRÈTENT `x/y/zoom` en unités de racine. Un fichier dont la pose est
-   * écrite dans les unités d'un étage (`camera.nd > 0` — aucune version ne
-   * l'écrit encore, mais le champ est au format et un fichier ne se relit pas
-   * sur parole) les enverrait 2^32 fois trop loin PAR ÉTAGE : un document
-   * parfaitement chargé, et un canevas vide, sans un mot.
-   *
-   * On ne sait pas encore restaurer une pose d'étage — la caméra n'a pas
-   * d'écrivain qui pose `node` — donc on ne prétend pas : le document s'ouvre à
-   * l'ORIGINE, l'état qu'une bascule de document donne déjà (`appliquerBase`),
-   * et l'avertissement le DIT. Ne rien poser du tout aurait laissé la caméra là
-   * où le document PRÉCÉDENT l'avait laissée, ce qui est le défaut que ce même
-   * `appliquerBase` a déjà corrigé une fois.
+   * T5b (B20) — la MÊME règle à trois branches que le jumeau IndexedDB
+   * (`appliquerBase`), au même validateur : `nd` absent → les setters (un
+   * fichier plat se rouvre au bit comme avant) ; `nd` valide et CONNU de la
+   * table du fichier (chargée plus haut) → `restaurerPose` DANS l'étage —
+   * les setters composent depuis la racine et la redescente adoptait une
+   * chaîne SŒURE, l'encre importée devenait injoignable ; `nd` valide mais
+   * INCONNU (fichier trafiqué ou tronqué) → l'ORIGINE, annoncée — jamais une
+   * pose locale posée en racine (2^(32·étage) d'erreur, le piège d'A2).
    */
-  if ((c.nd ?? 0) === 0) {
+  const camNdFichier = ndValide(c.nd)
+  if (camNdFichier === 0) {
     camera.x = camera.tx = c.x
     camera.y = camera.ty = c.y
     camera.zoom = camera.tzoom = c.zoom
+  } else if (camera.table.get(camNdFichier) !== undefined) {
+    camera.restaurerPose({
+      nd: camNdFichier,
+      x: c.x, y: c.y, z: c.zoom,
+      tx: c.x, ty: c.y, tz: c.zoom,
+    })
   } else {
     camera.x = camera.tx = 0
     camera.y = camera.ty = 0
     camera.zoom = camera.tzoom = 1
     doc.avertissements.push(
-      `la position enregistrée vit dans un étage de zoom (nœud ${c.nd}) que cette version ne sait pas rouvrir — le dessin s'ouvre à l'origine`,
+      `la position enregistrée vit dans un étage de zoom (nœud ${c.nd}) inconnu de la table du fichier — le dessin s'ouvre à l'origine`,
     )
   }
   camera.stopGlide()
@@ -18800,7 +18870,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   persist.markLayers(stack.layers())
   persist.markGroups(stack.groupsList())
   persist.markBackground({ ...stack.background })
-  persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
+  persist.markCamera(poseCameraEnregistrable())
   stack.touchAll()
   return { traits: strokes.length, calques: stack.count() }
 }
@@ -19022,7 +19092,7 @@ async function changerBaseDocument(base: string): Promise<{
   if (base === precedente) return { ok: true, erreur: null, traits: strokes.length, calques: stack.count() }
   // La caméra fait partie du document : sans cette marque, la pose courante ne
   // serait enregistrée que si elle avait bougé depuis moins de 800 ms.
-  persist.markCamera({ x: camera.tx, y: camera.ty, zoom: camera.tzoom })
+  persist.markCamera(poseCameraEnregistrable())
   await persist.flushNow()
   persist.close()
   /**

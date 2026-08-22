@@ -44,7 +44,31 @@
  * réelle du débounce (800 ms + marge).
  */
 
+import { gunzipSync, gzipSync } from 'node:zlib'
+
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+
+/* Démonter/remonter un `.encre` SANS le module qui l'écrit — copiés de
+ * banc-encre-noeuds (l'import inter-bancs est proscrit : chacun joue son banc
+ * au chargement du module). Le §6 s'en sert pour fabriquer le fichier « B »
+ * du cas A2 (même id de nœud, AUTRE profondeur). */
+const ENTETE = 12
+function ouvrirEncre(b64) {
+  const buf = gunzipSync(Buffer.from(b64, 'base64'))
+  const lenJson = buf.readUInt32LE(8)
+  return { manifeste: JSON.parse(buf.subarray(ENTETE, ENTETE + lenJson).toString('utf8')), points: buf.subarray(ENTETE + lenJson) }
+}
+function fermerEncre(manifeste, points) {
+  let json = Buffer.from(JSON.stringify(manifeste), 'utf8')
+  const bourre = (4 - ((ENTETE + json.length) % 4)) % 4
+  if (bourre > 0) json = Buffer.concat([json, Buffer.alloc(bourre, 0x20)])
+  const buf = Buffer.alloc(ENTETE + json.length + points.length)
+  buf.write('ENCREDOC', 0, 'latin1')
+  buf.writeUInt32LE(json.length, 8)
+  json.copy(buf, ENTETE)
+  points.copy(buf, ENTETE + json.length)
+  return gzipSync(buf).toString('base64')
+}
 
 /* ───────────────────────────── helpers ───────────────────────────── */
 
@@ -194,6 +218,24 @@ const ecrireTableEnBase = (page, nom, table) =>
     })
     db.close()
   }, [nom, table])
+
+/** Écrit meta['camera'] DIRECTEMENT — le simulateur des bases ANCIENNES
+ * (§6 : pose composée sans nd) et MIXTES (nd inconnu de la table). */
+const ecrireCameraEnBase = (page, nom, cam) =>
+  page.evaluate(async ([base, c]) => {
+    const db = await new Promise((res, rej) => {
+      const rq = indexedDB.open(base)
+      rq.onsuccess = () => res(rq.result)
+      rq.onerror = () => rej(rq.error)
+    })
+    await new Promise((res, rej) => {
+      const tx = db.transaction('meta', 'readwrite')
+      tx.objectStore('meta').put(c, 'camera')
+      tx.oncomplete = () => res()
+      tx.onerror = () => rej(tx.error)
+    })
+    db.close()
+  }, [nom, cam])
 
 /** Le nom de la base ouverte — dispo sur les deux arbres via galerieDoc. */
 const nomBase = (page) => page.evaluate(() => window.__encre.galerieDoc().base)
@@ -787,6 +829,231 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         erreurs.length + erreursB.length === 0 ? '0' : [...erreurs, ...erreursB].slice(0, 3).join(' | '),
         erreurs.length === 0 && erreursB.length === 0,
       )
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ §6 — LA CAMÉRA RETROUVE SON LIEU (T5b : B20 + A2) ══
+   * Le rouge CANONIQUE de B20 est `banc:profondeur` (10^40, étage 4+, écran
+   * vide mesuré — ses deux cas ⌛ sont reclassés par T5b). Ce § vérifie les
+   * propriétés FINES à deux étages : node et pose locale AU BIT après
+   * rechargement, l'encre du fond revisible, la rétro-compat (pose composée
+   * sans nd = le monde d'avant), le refus du mixte (nd inconnu → origine,
+   * JAMAIS une pose locale en racine), le `.encre` profond, et le mémo de
+   * profondeur d'A2 (même id de nœud, autre profondeur → l'étage se
+   * RECALCULE). */
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+    try {
+      await tracer(page, cdp, j, 'trait de RACINE', segment(300, 260, 900, 260), 0)
+      if (!(await descendre(page, j, 1, 2 ** 33))) return
+      await tracer(page, cdp, j, 'trait à l’étage 1', segment(300, 300, 900, 300), 1)
+      if (!(await descendre(page, j, 2, 2 ** 33 * 2 ** 32))) return
+      await tracer(page, cdp, j, 'trait à l’étage 2', segment(300, 300, 900, 300), 2)
+      await tracer(page, cdp, j, 'trait-PIXEL au fond (bande y∈[460,540])', segment(300, 500, 900, 500), 2)
+      await flush(page)
+      const base = await nomBase(page)
+      const poseAvant = await page.evaluate(() => window.__encre.camera.poseLocale())
+      const composee = await page.evaluate(() => ({
+        x: window.__encre.camera.tx, y: window.__encre.camera.ty, zoom: window.__encre.camera.tzoom,
+      }))
+      const pxAvant = await pixelsEncre(page, 460, 540)
+      const premisse = j.cas(
+        'prémisse · au fond (node 2), le trait-pixel se voit, la pose est stable',
+        'node 2, ≥ 200 px dans la bande',
+        `node ${poseAvant.nd} · ${pxAvant.n} px`,
+        poseAvant.nd === 2 && pxAvant.n >= 200,
+      )
+      if (!premisse) return
+
+      /* — b. LE TÉMOIN B20 à deux étages : reload → dans l'étage, au bit — */
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 1100)
+      const poseApres = await page.evaluate(() => window.__encre.camera.poseLocale())
+      const cause = await page.evaluate(() => {
+        const E = window.__encre
+        const s = E.strokes.filter((x) => !x.deleted).pop()
+        const nd = s?.nd ?? 0
+        return { nd, joignable: E.camera.poserVue(nd), taille: E.noeuds().taille }
+      })
+      j.cas(
+        'B20 · la caméra ROUVRE DANS SON ÉTAGE — node et pose locale AU BIT, aucune chaîne sœur créée',
+        'node 2, pose = les cibles sauvées au bit, dernier trait joignable, table restée à 3',
+        `node ${poseApres.nd} · pose ${poseApres.x === poseAvant.tx && poseApres.y === poseAvant.ty && poseApres.z === poseAvant.tz ? 'au bit' : 'DIFFÈRE'} · joignable ${cause.joignable} · table ${cause.taille}`,
+        poseApres.nd === 2 &&
+          poseApres.x === poseAvant.tx && poseApres.y === poseAvant.ty && poseApres.z === poseAvant.tz &&
+          cause.joignable === true && cause.taille === 3,
+      )
+      const pxApres = await pixelsEncre(page, 460, 540)
+      j.cas(
+        'B20 · l’encre du FOND se revoit au pixel après rechargement',
+        `bande vivante, à ±25 % de ${pxAvant.n} px`,
+        `${pxApres.n} px`,
+        pxApres.n > 0 && Math.abs(pxApres.n - pxAvant.n) / pxAvant.n < 0.25,
+      )
+
+      /* — c. RÉTRO-COMPAT : une base d'AVANT (pose composée, sans nd) — */
+      await ecrireCameraEnBase(page, base, composee)
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 1200)
+      await dodo(page, 1200)
+      const retro = await page.evaluate(() => ({
+        etage: window.__encre.etageCam().etage,
+        traits: window.__encre.strokes.filter((s) => !s.deleted).length,
+      }))
+      j.cas(
+        'rétro-compat · une pose COMPOSÉE sans nd (base d’avant T5b) rouvre comme avant — la redescente rend la profondeur, rien ne jette',
+        'étage ≥ 1, 4 traits, aucune exception',
+        `étage ${retro.etage} · ${retro.traits} traits`,
+        retro.etage >= 1 && retro.traits === 4,
+      )
+
+      /* — d. MIXTE : nd caméra INCONNU de la table — */
+      await ecrireCameraEnBase(page, base, { x: poseAvant.tx, y: poseAvant.ty, zoom: poseAvant.tz, nd: 9 })
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 700)
+      const mixte = await page.evaluate(() => ({
+        x: window.__encre.camera.tx, zoom: window.__encre.camera.tzoom, node: window.__encre.camera.node,
+      }))
+      j.cas(
+        'mixte · un nd caméra INCONNU de la table ouvre à l’ORIGINE — JAMAIS la pose locale posée en racine',
+        'x=0, zoom=1, node 0 (le zoom local sauvé, lui, vaut ~2 : le lire ici serait le 2^32 d’A2)',
+        `x ${mixte.x} · zoom ${mixte.zoom} · node ${mixte.node}`,
+        mixte.x === 0 && mixte.zoom === 1 && mixte.node === 0,
+      )
+
+      /* — e. LE `.encre` PROFOND : la pose du fichier se restaure dans l'étage — */
+      await ecrireCameraEnBase(page, base, { x: poseAvant.tx, y: poseAvant.ty, zoom: poseAvant.tz, nd: 2 })
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 900)
+      const b64 = await page.evaluate(async () => {
+        const r = await window.__encre.encreExporter(false)
+        return r.ok ? window.__encre.encreOctets() : null
+      })
+      const manif = b64 === null ? null : ouvrirEncre(b64).manifeste
+      const premisseE = j.cas(
+        'prémisse · le fichier exporté du fond porte la pose LOCALE et son nd',
+        'camera.nd 2, zoom local ~2 (pas le composé ~10^19)',
+        manif === null ? 'EXPORT REFUSÉ' : `nd ${manif.camera.nd} · zoom ${manif.camera.zoom}`,
+        manif !== null && manif.camera.nd === 2 && manif.camera.zoom < 1e6,
+      )
+      if (!premisseE) return
+      await poserZoom(page, 1) // remonter à la racine : l'import doit REDESCENDRE seul
+      const haut = await page.evaluate(() => window.__encre.camera.node)
+      j.cas('prémisse · la remontée rend la racine avant l’import', 'node 0', `node ${haut}`, haut === 0)
+      await page.evaluate(async (b) => await window.__encre.encreImporter(b), b64)
+      await dodo(page, 900)
+      const apresImp = await page.evaluate(() => window.__encre.camera.poseLocale())
+      const pxImp = await pixelsEncre(page, 460, 540)
+      j.cas(
+        'B20 · le RÉIMPORT `.encre` restaure la caméra DANS son étage, l’encre du fond revient',
+        'node 2, pose du fichier au bit, bande vivante',
+        `node ${apresImp.nd} · pose ${apresImp.x === poseAvant.tx && apresImp.z === poseAvant.tz ? 'au bit' : 'DIFFÈRE'} · ${pxImp.n} px`,
+        apresImp.nd === 2 && apresImp.x === poseAvant.tx && apresImp.z === poseAvant.tz && pxImp.n > 0,
+      )
+
+      /* — f. A2 · LE MÉMO DE PROFONDEUR : même id de nœud, AUTRE profondeur — */
+      const A = ouvrirEncre(b64)
+      const mB = JSON.parse(JSON.stringify(A.manifeste))
+      // Le nd 2 devient enfant DIRECT de la racine (profondeur 1 au lieu de 2).
+      mB.noeuds = mB.noeuds.map((n) => (n.id === 2 ? { ...n, parent: 0, ox: 0.25, oy: 0.25 } : n))
+      const b64B = fermerEncre(mB, A.points)
+      // La caméra est AU FOND (node 2, profondeur 2) : l'import de B recharge
+      // la table sous le MÊME id — sans l'invalidation du mémo (A2), l'étage
+      // resterait 2 et le zoom total serait faux d'un facteur 2^32.
+      await page.evaluate(async (b) => await window.__encre.encreImporter(b), b64B)
+      await dodo(page, 700)
+      const a2 = await page.evaluate(() => ({
+        node: window.__encre.camera.node,
+        etage: window.__encre.etageCam().etage,
+      }))
+      j.cas(
+        // Sur l'arbre NU ce cas n'est pas JOUÉ (la prémisse d'export tombe
+        // avant — l'écrivain d'avant n'écrit pas de nd) : son rouge se
+        // fabrique par le sabotage S-c (viderTable sans racine ni mémo).
+        'A2 · la PROFONDEUR du nœud caméra se recalcule à travers un rechargement de table',
+        'node 2 mais étage 1 — le nd 2 du fichier B est enfant direct de la racine',
+        `node ${a2.node} · étage ${a2.etage}`,
+        a2.node === 2 && a2.etage === 1,
+      )
+      j.cas('§6 · aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ §6bis — LA CAMÉRA SUR UN NŒUD PROVISOIRE (garde T5b, correctif B-a) ══
+   * Le geste d'exploration ordinaire : zoomer PROFOND dans le vide (aucun
+   * trait au nœud — il reste provisoire, `entrees()` ne l'écrit jamais),
+   * fermer, rouvrir. L'écrivain doit retomber sur la pose COMPOSÉE du monde
+   * d'avant — persister le nd provisoire fabriquait une pose que le lecteur
+   * refusait : origine + warn « étage inconnu », la vue PERDUE. Rouge sur
+   * l'arbre T5b-avant-correctif, vert sur le nu (anti-régression) ET le
+   * final. L'assertion porte la POSE ÉCRAN retrouvée, pas seulement
+   * l'absence d'annonce (n°124 — deux compteurs, deux causes). */
+  {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+    const warnsEtage = []
+    page.on('console', (m) => {
+      if (m.type() === 'warning' && /inconnu de la table|ne sait pas rouvrir/.test(m.text())) warnsEtage.push(m.text())
+    })
+    try {
+      await tracer(page, cdp, j, 'trait de RACINE (le décor de la vue)', segment(300, 300, 900, 300), 0)
+      await poserZoom(page, 2 ** 33)
+      const prov = await page.evaluate(() => ({
+        node: window.__encre.camera.node,
+        entrees: window.__encre.noeuds().entrees.length,
+      }))
+      const premisse = j.cas(
+        'prémisse · la caméra est sur un nœud PROVISOIRE (descente dans le vide, rien de persistable)',
+        'node 1, 0 entrée persistable',
+        `node ${prov.node} · entrees ${prov.entrees}`,
+        prov.node === 1 && prov.entrees === 0,
+      )
+      if (!premisse) return
+      const composee = await page.evaluate(() => ({
+        x: window.__encre.camera.tx, y: window.__encre.camera.ty, zoom: window.__encre.camera.tzoom,
+      }))
+      await flush(page)
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, { timeout: 20000 })
+      await dodo(page, 1200)
+      const relue = await page.evaluate(() => ({
+        x: window.__encre.camera.tx, y: window.__encre.camera.ty, zoom: window.__encre.camera.tzoom,
+      }))
+      j.cas(
+        'B-a · la VUE d’un étage sans encre est RETROUVÉE au rechargement (⌛ ROUGE ATTENDU sur l’arbre T5b-avant-correctif)',
+        'pose écran composée identique au bit, aucun warn « étage inconnu »',
+        `pose ${relue.x === composee.x && relue.y === composee.y && relue.zoom === composee.zoom ? 'au bit' : `DIFFÈRE (zoom ${relue.zoom} vs ${composee.zoom})`} · warns ${warnsEtage.length}`,
+        relue.x === composee.x && relue.y === composee.y && relue.zoom === composee.zoom && warnsEtage.length === 0,
+      )
+      // L'aller-retour `.encre` du même état : le fichier ne doit PAS porter
+      // de nd provisoire, et le réimport retrouve la vue sans avertissement.
+      const b64 = await page.evaluate(async () => {
+        const r = await window.__encre.encreExporter(false)
+        return r.ok ? window.__encre.encreOctets() : null
+      })
+      const manifP = b64 === null ? null : ouvrirEncre(b64).manifeste
+      const imp = b64 === null ? null : await page.evaluate(async (b) => await window.__encre.encreImporter(b), b64)
+      await dodo(page, 900)
+      const apresImp = await page.evaluate(() => ({
+        x: window.__encre.camera.tx, y: window.__encre.camera.ty, zoom: window.__encre.camera.tzoom,
+      }))
+      const avertEtage = (imp?.avertissements ?? []).filter((a) => /étage|nœud/.test(a))
+      j.cas(
+        'B-a · l’aller-retour `.encre` du même état retrouve la vue, sans avertissement (⌛ ROUGE ATTENDU sur l’arbre T5b-avant-correctif)',
+        'manifeste SANS camera.nd, pose écran au bit après réimport, 0 avertissement d’étage',
+        `nd ${String(manifP?.camera?.nd)} · pose ${apresImp.x === composee.x && apresImp.zoom === composee.zoom ? 'au bit' : 'DIFFÈRE'} · avertissements ${avertEtage.length}`,
+        manifP !== null && manifP.camera.nd === undefined &&
+          apresImp.x === composee.x && apresImp.y === composee.y && apresImp.zoom === composee.zoom &&
+          avertEtage.length === 0,
+      )
+      j.cas('§6bis · aucune erreur de page', '0 pageerror', erreurs.length === 0 ? '0' : erreurs.slice(0, 3).join(' | '), erreurs.length === 0)
     } finally {
       await fermer()
     }

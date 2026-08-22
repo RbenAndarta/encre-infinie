@@ -407,6 +407,33 @@ export class Camera {
     return { nd: this.node, x: this._x, y: this._y, z: this._z, tx: this._tx, ty: this._ty, tz: this._tz }
   }
 
+  /**
+   * ═══ VIDER LA TABLE SANS LAISSER LA CAMÉRA POINTER DANS LE VIDE (T5b, A2) ═══
+   *
+   * Les DEUX chargements de document (disque et `.encre`) remplacent la table.
+   * Avant T5b, ils appelaient `table.vider()` directement et le registre notait
+   * la fenêtre « sans conséquence aujourd'hui : tous les chemins finissent par
+   * les setters → `racine()` ». T5b ferme cette sortie de secours — le lecteur
+   * d'étage pose `node` par `restaurerPose`, plus par les setters — donc la
+   * fenêtre devient réelle, et elle a DEUX dents :
+   *  1. `node` pointerait un nœud disparu : `composer` sortirait sans rien
+   *     composer et la pose LOCALE passerait pour une pose de racine — fausse
+   *     d'un facteur 2^(E·profondeur), en silence.
+   *  2. le MÉMO de profondeur est clé sur `node` et suppose la table immuable :
+   *     rechargée sous les MÊMES ids avec d'autres parents, un `node` réadopté
+   *     garderait la profondeur de l'ANCIEN document (zoom total, butée et HUD
+   *     faux d'un facteur 2^32 par étage d'écart).
+   * D'où : `racine()` D'ABORD (composer pendant que la table est encore vraie —
+   * après, il serait trop tard), puis le vidage, puis l'invalidation du mémo.
+   * Une méthode et non deux appels chez l'appelant : la règle a déjà deux
+   * clients, une troisième copie aurait fini par en oublier une moitié (n°115).
+   */
+  viderTable(): void {
+    this.racine()
+    this.table.vider()
+    this._memoNode = -1
+  }
+
   restaurerPose(p: { nd: number; x: number; y: number; z: number; tx: number; ty: number; tz: number }): void {
     this.node = p.nd
     this._x = p.x

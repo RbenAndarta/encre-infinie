@@ -555,17 +555,11 @@ await jouer('BANC DE LA PROFONDEUR SANS BORNE (zoom ∞, T4)', async (j) => {
     )
     const fraisReload = await pixelsZone(page, FRAIS)
     /**
-     * ⚠️ **ROUGE CONNU (dette B20)** — l'assertion dit la propriété DÉSIRÉE
-     * (l'encre se revoit), le harnais compte l'état à part et CRIERA le jour
-     * où elle passera (« DETTE SOLDÉE — reclasser »). Le défaut : la
-     * profondeur revient — le cas précédent le prouve — mais pas le LIEU.
-     * `SavedCamera` n'enregistre que la pose COMPOSÉE (son propre commentaire
-     * le dit : « le champ `nd` existe pour le jour où l'on rouvrira un document
-     * DANS son étage »). Au rechargement la caméra repart de la racine et
-     * redescend depuis sa position FINALE, ce qui adopte une autre chaîne de
-     * nœuds que celle où l'encre est née — et l'encre profonde devient
-     * injoignable. Invisible tant que Δ ≤ 1 avec une seule descente ; T4 le
-     * rend atteignable. On mesure la CAUSE à côté du symptôme.
+     * SOLDÉ PAR T5b (dette B20, reclassé) — `SavedCamera` porte désormais la
+     * pose LOCALE + `nd`, et le lecteur la restaure DANS son étage
+     * (`restaurerPose`) au lieu de redescendre depuis la racine en adoptant
+     * une chaîne SŒURE. La sonde causale reste : c'est elle qui dira POURQUOI
+     * si ce cas retombe (nd du trait vs nœud caméra vs joignable).
      */
     const cause = await page.evaluate(() => {
       const E = window.__encre
@@ -579,7 +573,6 @@ await jouer('BANC DE LA PROFONDEUR SANS BORNE (zoom ∞, T4)', async (j) => {
       `≥ ${FRAIS_MIN} px après rechargement`,
       `${fraisReload} px · nœud du dernier trait ${cause.nd} · nœud caméra ${cause.camNode} · joignable ${cause.joignable} · table ${cause.table}`,
       fraisReload >= FRAIS_MIN,
-      { dette: 'B20' },
     )
     const aller = await page.evaluate(async () => {
       const E = window.__encre
@@ -600,14 +593,14 @@ await jouer('BANC DE LA PROFONDEUR SANS BORNE (zoom ∞, T4)', async (j) => {
       aller.ok === true && aller.ap === aller.av && aller.noeuds > 1 && aller.rabattus === 0,
     )
     const fraisImport = await pixelsZone(page, FRAIS)
-    // Même dette, même mécanisme : l'import redescend depuis la pose composée
-    // et recrée sa propre chaîne — l'état ⌛ vaut ici pour la même raison.
+    // Soldé par T5b avec le cas du disque, même mécanisme : le manifeste
+    // `.encre` porte la pose locale + `nd`, et `remplacerDocument` la
+    // restaure dans son étage (reclassé).
     cas(
       'B20 · …et l’encre réimportée (`.encre`) se revoit elle aussi',
       `≥ ${FRAIS_MIN} px après l’aller-retour \`.encre\``,
       `${fraisImport} px`,
       fraisImport >= FRAIS_MIN,
-      { dette: 'B20' },
     )
 
     /* ══════ LA REMONTÉE ══════ */

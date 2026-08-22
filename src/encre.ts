@@ -308,10 +308,14 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
       note:
         "Toutes les coordonnées monde de ce fichier (ox/oy des traits, caméra, repères spatiaux) vivent dans UN référentiel commun, celui de la session qui a exporté. Il n'a pas d'ancrage absolu : l'application le déplace quand |centre| x zoom dépasse 1e12. Ne jamais mélanger ces coordonnées avec celles d'un autre document sans re-normaliser — c'est pourquoi l'import v1 remplace au lieu de fusionner.",
       bbox: src.bbox,
-      // DE QUEL NŒUD parle la convention ci-dessus. Écrit seulement quand le
-      // document est multi-référentiel : un fichier ordinaire reste identique
-      // à ce qu'il était avant la phase 2.
-      ...(src.noeuds !== undefined && src.noeuds.length > 0 ? { nd: src.camera.nd ?? 0 } : {}),
+      // DE QUEL NŒUD parle la convention ci-dessus — TOUJOURS la racine :
+      // l'origine flottante (le rebasage) opère en unités de racine, quel que
+      // soit l'étage où la caméra se trouve. Découplé de `camera.nd` (garde
+      // T5b, N-a) : depuis que la caméra persiste SA pose locale, son nd
+      // décrit SON référentiel, pas celui de la convention d'origine. Écrit
+      // seulement quand le document est multi-référentiel : un fichier
+      // ordinaire reste identique à ce qu'il était avant la phase 2.
+      ...(src.noeuds !== undefined && src.noeuds.length > 0 ? { nd: 0 } : {}),
     },
     camera: src.camera,
     ...(src.noeuds !== undefined && src.noeuds.length > 0 ? { noeuds: src.noeuds } : {}),
@@ -679,15 +683,15 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
       zoom: nombre(cam.zoom, 1) || 1,
       angle: nombre(cam.angle, 0),
       /**
-       * LE NŒUD DE LA POSE (T3) — absent ⇒ racine, et c'est ce qu'écrit cette
-       * version (la pose exportée vient des accesseurs COMPOSÉS de la caméra,
-       * donc elle est en unités de racine quel que soit l'étage regardé).
+       * LE NŒUD DE LA POSE — absent ⇒ racine. Depuis T5b, l'écrivain
+       * (`documentPourEncre`) exporte la pose LOCALE et son `nd` (omis quand
+       * la caméra est à la racine ou sur un nœud provisoire) : les `x/y/zoom`
+       * de ce manifeste sont en unités de `nd` quand il est présent.
        *
-       * Il est RELU quand même : un fichier écrit par une version qui saura
-       * exporter la pose DANS son étage porterait des `x/y/zoom` en unités de
-       * `nd`, et les poser tels quels mettrait la caméra 2^32 fois trop loin —
-       * un document parfaitement chargé qui paraît vide. Le champ traverse donc
-       * jusqu'à `remplacerDocument`, qui décide.
+       * Il traverse jusqu'à `remplacerDocument`, qui DÉCIDE : nd connu de la
+       * table du fichier → restauration dans l'étage ; inconnu → l'origine,
+       * annoncée — jamais une pose locale posée en racine (2^32 fois trop
+       * loin par étage, un document parfaitement chargé qui paraît vide).
        */
       ...(ndValide(cam.nd) > 0 ? { nd: ndValide(cam.nd) } : {}),
     },

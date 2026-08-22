@@ -19,20 +19,24 @@
   garde-t2b2-t2 en contre-vérifiant les verdicts « V ». À solder par une
   tranche courte dédiée (ajouter les trois au rite), AVANT T4 de préférence.
 
-- [ ] **A2 — `camera.table.vider()` laisse `camera.node` (et son mémo)
-  pointer dans le vide.** Les deux chargements de document (disque et `.encre`)
+- [x] ~~**A2 — `camera.table.vider()` laisse `camera.node` (et son mémo)
+  pointer dans le vide.**~~ Les deux chargements de document (disque et `.encre`)
   vident puis rechargent la table sans toucher `camera.node`. Caméra descendue,
   elle resterait pointée sur un nœud disparu : `composer` sortirait sans rien
   composer et rendrait la pose LOCALE en la présentant comme une pose de racine
   — fausse d'un facteur 2^(32·profondeur), silencieusement. Élargissement
   (garde T3) : le mémo de profondeur est clé sur `node` et suppose « la
   profondeur d'un nœud ne change jamais » — faux dès que la table est
-  RECHARGÉE sous les mêmes ids. Sans conséquence aujourd'hui (tous les
-  chemins de chargement finissent par les setters → `racine()` → node = 0),
-  et T3 a ALLONGÉ la fenêtre côté `.encre` (vider() remonté avant la boucle
-  des traits — vérifié : rien n'y lit une pose composée). À solder : remise
-  explicite de `node` + mémo dans `vider()`, ou `camera.racine()` en tête des
-  deux chargements. (t2b2-t3, élargi par sa garde.)
+  RECHARGÉE sous les mêmes ids. (t2b2-t3, élargi par sa garde.)
+  → **SOLDÉE par T5b** (devenue urgente : `node ≠ 0` persistant rend la
+  fenêtre réelle) : `Camera.viderTable()` — `racine()` PENDANT que la table
+  est encore vraie, vidage, puis invalidation du mémo (`_memoNode = -1`, la
+  moitié ÉLARGIE : le mémo supposait la table immuable). Méthode unique pour
+  les deux chargements (n°115 — une 3ᵉ copie aurait perdu une moitié).
+  Sabotages S-b (pose locale sur nœud fantôme : le 2^32 rendu VISIBLE,
+  1 KO exact) et S-c (mémo périmé « node 2 · étage 2 », 1 KO exact) ; cas
+  A2-mémo du banc : même id de nœud, autre profondeur → l'étage se
+  RECALCULE. (T5b.)
 
 - [ ] **A3 — Le rite de rebasage décale les ancres de loupe mais PAS leur
   fenêtre de clip.** main.ts (rite, zone 17100) : `a.x`/`a.y` sont décalés,
@@ -109,7 +113,12 @@
 - [ ] **B10 — Deux replis différents pour le même refus de pose d'étage** :
   `remplacerDocument` garde l'ANGLE du fichier avant le refus (setAngle avant
   le if), le jumeau `appliquerBase` fait setAngle(0) — motif n°115.
-  Inatteignable aujourd'hui. Harmoniser sur le jumeau. (T3, garde G4.)
+  ~~Inatteignable aujourd'hui.~~ Harmoniser sur le jumeau. (T3, garde G4.)
+  AMENDEMENT (T5b, garde src) : **ATTEIGNABLE depuis T5b** — la branche
+  « nd valide-inconnu » des deux lecteurs rend le refus réel (base/fichier
+  mixtes façon B28). L'asymétrie est en partie structurelle (l'angle n'est
+  persisté qu'au `.encre` ; `SavedCamera` n'en a pas), sans danger mesuré —
+  l'harmonisation reste due.
 - [ ] **B11 — `recentrer` réécrit un repère depuis une pose de RACINE sans
   toucher `r.nd`** (reperes.ts:405) : un repère profond recentré deviendrait
   une pose de racine étiquetée d'un étage — exactement ce que `poseDuRepere`
@@ -280,6 +289,28 @@
   ~10^53+, repères « bug 3 » ×8,4e46 et « Bug 4 » ×8,56e34 posés dans son
   document — tous deux à x≈−8,52/y≈−27,32 EN RACINE : les poses composées
   sans `Pose.nd` sont de toute façon illisibles au-delà du f64). Cœur de T5.
+  → **SOLDÉE CÔTÉ RECHARGEMENT par T5b** : `SavedCamera` porte la pose
+  LOCALE + `nd` (omis à la racine — documents plats au bit) via
+  `poseCameraEnregistrable()`, fonction UNIQUE des trois écrivains ; les
+  DEUX lecteurs (IndexedDB, `.encre`) restaurent par `restaurerPose` DANS
+  l'étage quand `nd` est connu de la table, gardent le monde d'avant quand
+  il est absent, replient à l'ORIGINE annoncée quand il est valide-inconnu
+  (jamais une pose locale en racine — le 2^32 d'A2). Les 2 rouges canoniques
+  de `banc-profondeur-sans-borne` (10^40 : « 0 px · trait nd 4 · caméra
+  nd 6 · joignable false · table 7 ») passés VERTS SANS réécriture
+  (« 1051 px · caméra 4 = trait 4 · table 5 ») puis reclassés. Bases
+  profondes d'AVANT T5b : comportement d'avant au premier rechargement puis
+  auto-guérison au premier autosave. CAS DU NŒUD PROVISOIRE (bloquant B-a de
+  la garde, fermé en DEUX moitiés — la première seule, prescrite par la
+  garde, ROUVRAIT B20 sur « plonger-dessiner-fermer » et c'est le témoin §6
+  du banc qui l'a attrapée) : (1) une caméra sur un nœud PROVISOIRE (étage
+  sans encre) enregistre la pose COMPOSÉE du monde d'avant — un nd que ni
+  `markNoeuds` ni `compact` n'écrivent ne part jamais en `SavedCamera` ;
+  (2) le trait qui MATÉRIALISE le nœud de la caméra re-marque la pose
+  (locale + nd, désormais persistable) — garde `nd === camera.node` qui
+  exclut les chargements ; sabotage S-d. **L'AMENDEMENT (clic de repère en
+  session) reste OUVERT — cœur de T5c**, la case ne se coche qu'avec lui.
+  (T5b.)
 
 - [ ] **B21 — LE SAUT AU SEUIL : 2b et le tessellateur décrivent le même bord à
   2,3·10⁻⁷ px de dessin près, et cet écart × le ratio fait 2,3·10⁹ px.**
@@ -492,14 +523,16 @@
   préservation, ou lui faire embarquer les enregistrements bruts préservés.
   (T5a, garde src O1.)
 
-- [ ] **B37 — Le titre du témoin B1 de `banc-persistance-profonde` promet
-  « les QUATRE metas suivent le FICHIER », l'assertion n'en mesure que DEUX**
+- [x] ~~**B37 — Le titre du témoin B1 de `banc-persistance-profonde` promet
+  « les QUATRE metas suivent le FICHIER », l'assertion n'en mesure que DEUX**~~
   (guides, repères — texte et grain non assertés ; motif n°109/116 léger).
-  Atténuant : le correctif est un interrupteur unique dont deux surfaces
-  prouvent le déplacement. Retouche du titre (ou couverture des quatre)
-  DIFFÉRÉE volontairement pour ne pas casser la chaîne de shas de la série
-  v2/v3 — à prendre avec T5b, qui étendra ce banc de toute façon.
-  (T5a, garde banc, obs. a.)
+  → **SOLDÉE DANS LE COMMIT MÊME QUI L'A CRÉÉE (995ad6c)** : la retouche v3b
+  (choix (a), reformulation — « guides et repères, témoins des quatre marks
+  du même interrupteur », commentaire au cas expliquant pourquoi deux
+  surfaces suffisent) est arrivée pendant la passe delta finale et le commit
+  l'a ramassée ; runs rejoués (banc de8ef351, 67 OK ×3 dont chemin à
+  espaces, mêmes 17 ⌛ sur nu). L'entrée reste pour l'historique du
+  croisement. (T5a v3b.)
 
 ## C. DETTES DE MESURE (rien à coder — à jouer quand le régime existe)
 
@@ -556,6 +589,16 @@
   (sha avant/après égaux), le bloc 1 NE L'EST PAS (aucun sha de src au
   journal ; six des sept bancs patchés y ont été joués ; risque résiduel
   faible — cinq rendent du bit-identique au nu — mais non nul).
+- **E4 — Une « bit-identité inter-runs » qui contient une grandeur DATÉE est
+  un TIRAGE, pas une propriété.** L'export `.encre` du banc porte une date ;
+  gzip rend ±4 caractères de base64 selon la seconde — quatre runs v2/v3 de
+  T5a étaient tombés PAR CHANCE sur la même longueur, et la ligne « runs
+  bit-identiques » du manifeste vantait ce tirage (aucune assertion ne
+  portait le chiffre ; erratum adjoint au manifeste sitôt vu, n°126). La
+  propriété robuste à exiger et à annoncer : VERDICTS identiques + diff
+  limité aux grandeurs datées — ou dater l'instrument de façon déterministe.
+  Cousine des n°119 (un chiffre sans son pas) et n°127 (les 5 empreintes).
+  (T5a v3b, erratum de l'impl.)
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
