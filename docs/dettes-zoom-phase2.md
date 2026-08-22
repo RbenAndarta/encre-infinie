@@ -1275,10 +1275,45 @@
   montage où l'écran l'applique*. La formulation juste n'est donc pas « mon
   oracle était mauvais » mais **« l'oracle mesurait l'export, l'export a un
   vrai défaut, et je l'ai attribué au dessin »**.
-  TROIS VÉRIFICATIONS NON FAITES, à mener avant tout correctif : le défaut
-  se voit-il sur un export **« tout le dessin »** (seul `cadre: 'vue'` a été
-  testé) ? touche-t-il le **PDF vectoriel** ? et les **vignettes de
-  galerie**, qui passent peut-être par le même extracteur ?
+  ✅ **LES TROIS VÉRIFICATIONS SONT FAITES** (chacune avec son témoin de
+  divergence — deux traits superposés dont la profondeur décide, les deux
+  comptes publiés côte à côte) :
+  1. **EXPORT « TOUT LE DESSIN » : MÊME ANGLE MORT, portée produit
+     MAXIMALE.** `export tout 242 → 242` (Δ 0, ignore la profondeur) contre
+     `écran 109 → 0` (Δ −109). Le cadrage que Reda utilise pour sortir une
+     image de son travail a exactement le même défaut que `cadre: 'vue'`.
+  2. **PDF VECTORIEL : INDEMNE — MESURÉ, pas déduit.** Sur le montage de
+     B54, document à UN seul trait rouge : `PNG export vue 0 px` · `ÉCRAN
+     109 px` · **`PDF : 1 occurrence de rouge`**. **Le trait que le PNG perd
+     est dans le PDF** : il ne connaît ni loupe ni mesh, il écrit des traits
+     vectoriels dans l'ordre de création. ➡️ **CONTOURNEMENT UTILISABLE DÈS
+     AUJOURD'HUI : si la zone contient une loupe (zoom profond), exporter en
+     PDF plutôt qu'en PNG.**
+  3. **VIGNETTES DE GALERIE : NON MESURÉ**, et non contourné : `__encre`
+     n'expose aucune API de vignette (la fonction vit dans les hooks passés
+     à la galerie, `main.ts:19732`). Exposer une API pour un banc est une
+     décision produit ; le chemin sans API existe — ouvrir le panneau
+     Galerie et lire le `data:image` du DOM, c'est-à-dire **le chemin de
+     l'utilisateur**. C'est celui retenu.
+  ⚠️ **CINQ DÉFAUTS D'INSTRUMENT SUR CES TROIS MESURES, tous corrigés avant
+  livraison, aucun visible dans la sortie, QUATRE auraient produit un FAUX
+  DÉFAUT** : (a) `pdfOctets` rend `{octets, b64}` et non un `Uint8Array` —
+  enveloppé dans `new Uint8Array(o)` il donnait un tableau vide, et la sonde
+  annonçait « pdfOctets indisponible » : **un refus d'instrument qui se
+  lisait comme une fonctionnalité absente** ; (b) échantillonnage à 1 pixel
+  sur 5 sur le cadre « tout » — un trait de 6 px écran n'y fait qu'un ou
+  deux pixels, le balayage le manquait ; (c) montage à 2e5 de l'encre
+  existante : le cadre « tout » cadrait 200 000 unités dans 1024 px, les
+  traits devenaient sous-pixels et passaient sous le seuil de teinte (c'est
+  **la garde de non-vacuité** qui l'a dit) ; (d) **la garde elle-même était
+  mal conçue** — elle comptait l'encre du trait du DESSOUS pour prouver que
+  l'image contenait le montage, or il est *caché* par celui du dessus : `0`
+  y est la BONNE valeur, la garde juste est « le ROUGE est là » ; (e) la
+  première mesure PDF rendait la POSITION de la première occurrence de rouge
+  sur un document qui en contenait deux — corrigée en COMPTANT les
+  occurrences et en les rapportant au nombre de traits rouges du document.
+  **(e) est la leçon 135 rejouée sur un autre matériau : une position n'est
+  pas une identité.**
 
 - [ ] **B55 — ⚠️ L'AMPLEUR EST À MESURER : LA DOCTRINE DE VALIDATION DU
   PROJET REPOSE SUR L'EXPORT (n°121), QUI N'APPLIQUE PAS LA PROFONDEUR.**
