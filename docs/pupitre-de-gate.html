@@ -1,0 +1,1115 @@
+<title>Pupitre de gate</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --fond:#EAE7E0; --carte:#FBFAF7; --carte-2:#F2EFE8;
+  --encre:#17191C; --encre-2:#565A61; --encre-3:#868A91;
+  --trait:#D5D0C5; --trait-fort:#B7B1A4;
+  --accent:#0F5F66; --accent-doux:#DCE9E9; --accent-vif:#0C7A83;
+  --souci:#A93529; --souci-doux:#F6E3E0;
+  --alerte:#8A5B0A; --alerte-doux:#F5EBD8;
+  --mono-fond:#EDE9E1;
+  --ombre:0 1px 0 rgba(23,25,28,.045), 0 2px 10px -6px rgba(23,25,28,.18);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --fond:#131519; --carte:#1C1F24; --carte-2:#23272D;
+    --encre:#E7E4DD; --encre-2:#A6AAB1; --encre-3:#7A7E85;
+    --trait:#2E3238; --trait-fort:#464B53;
+    --accent:#6BC3C9; --accent-doux:#16302F; --accent-vif:#8AD6DB;
+    --souci:#E99189; --souci-doux:#37211F;
+    --alerte:#D9AB5F; --alerte-doux:#33280F;
+    --mono-fond:#22262B;
+    --ombre:0 1px 0 rgba(0,0,0,.35), 0 2px 12px -8px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --fond:#131519; --carte:#1C1F24; --carte-2:#23272D;
+  --encre:#E7E4DD; --encre-2:#A6AAB1; --encre-3:#7A7E85;
+  --trait:#2E3238; --trait-fort:#464B53;
+  --accent:#6BC3C9; --accent-doux:#16302F; --accent-vif:#8AD6DB;
+  --souci:#E99189; --souci-doux:#37211F;
+  --alerte:#D9AB5F; --alerte-doux:#33280F;
+  --mono-fond:#22262B;
+  --ombre:0 1px 0 rgba(0,0,0,.35), 0 2px 12px -8px rgba(0,0,0,.7);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--fond); color:var(--encre);
+  font-family:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
+  font-size:15.5px; line-height:1.6;
+}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:.84em}
+code{background:var(--mono-fond);border-radius:3px;padding:.1em .35em}
+a{color:var(--accent);text-underline-offset:2px}
+:focus-visible{outline:2px solid var(--accent-vif);outline-offset:2px;border-radius:4px}
+
+/* ---------- entête ---------- */
+.chapeau-page{
+  position:sticky; top:0; z-index:30; background:var(--fond);
+  border-bottom:1px solid var(--trait);
+}
+.chapeau-in{max-width:60rem;margin:0 auto;padding:.7rem 1rem .55rem;
+  display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}
+.marque{display:flex;align-items:baseline;gap:.55rem;margin-right:auto;min-width:0}
+.marque h1{
+  font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+  font-size:1.55rem; line-height:1; margin:0; letter-spacing:.005em;
+}
+.marque .date{font-size:.72rem;color:var(--encre-3);
+  font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+.compteur{display:flex;align-items:center;gap:.5rem;font-size:.78rem;color:var(--encre-2)}
+.compteur b{font-variant-numeric:tabular-nums;color:var(--encre);font-weight:600}
+.jauge{width:104px;height:5px;border-radius:99px;background:var(--trait);overflow:hidden;flex:none}
+.jauge i{display:block;height:100%;background:var(--accent);width:0;transition:width .25s ease}
+.outils{display:flex;gap:.4rem;flex-wrap:wrap}
+.bt{
+  font:inherit;font-size:.76rem;font-weight:500;color:var(--encre-2);
+  background:var(--carte);border:1px solid var(--trait);border-radius:6px;
+  padding:.3rem .6rem;cursor:pointer;white-space:nowrap;
+}
+.bt:hover{border-color:var(--trait-fort);color:var(--encre)}
+.bt[aria-pressed="true"]{background:var(--accent-doux);border-color:var(--accent);color:var(--accent)}
+
+/* ---------- rail d'onglets ---------- */
+.rail-hote{position:sticky;top:var(--h-chapeau,3.1rem);z-index:29;background:var(--fond);
+  border-bottom:1px solid var(--trait)}
+.rail{max-width:60rem;margin:0 auto;padding:.45rem 1rem;display:flex;gap:.35rem;
+  overflow-x:auto;scrollbar-width:thin}
+.rail::-webkit-scrollbar{height:4px}
+.rail::-webkit-scrollbar-thumb{background:var(--trait-fort);border-radius:9px}
+.tab{
+  font:inherit;font-size:.8rem;font-weight:500;white-space:nowrap;cursor:pointer;
+  background:transparent;border:1px solid transparent;border-radius:7px;
+  padding:.32rem .62rem;color:var(--encre-2);display:flex;align-items:center;gap:.42rem;
+}
+.tab:hover{background:var(--carte-2);color:var(--encre)}
+.tab[aria-selected="true"]{background:var(--carte);border-color:var(--trait-fort);
+  color:var(--encre);box-shadow:var(--ombre)}
+.tab .n{font-family:"IBM Plex Mono",monospace;font-size:.7rem;font-variant-numeric:tabular-nums;
+  color:var(--encre-3)}
+.tab[aria-selected="true"] .n{color:var(--accent)}
+.tab .pastille{width:6px;height:6px;border-radius:99px;background:var(--souci);flex:none}
+
+/* ---------- corps ---------- */
+main{max-width:60rem;margin:0 auto;padding:1.4rem 1rem 5rem}
+.intro{max-width:56ch;color:var(--encre-2);font-size:.93rem;margin:0 0 1.4rem}
+.intro strong{color:var(--encre)}
+h2.titre-onglet{
+  font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:1.8rem;
+  margin:0 0 .15rem;line-height:1.1;text-wrap:balance;
+}
+.sous{font-size:.78rem;color:var(--encre-3);margin:0 0 1.15rem;
+  font-family:"IBM Plex Mono",monospace;letter-spacing:.02em}
+
+.encart{
+  border:1px solid var(--trait);border-left:3px solid var(--alerte);
+  background:var(--alerte-doux);border-radius:7px;padding:.75rem .9rem;
+  margin:0 0 1.2rem;font-size:.88rem;color:var(--encre-2);max-width:60ch;
+}
+.encart.info{border-left-color:var(--accent);background:var(--accent-doux)}
+.encart p{margin:.35rem 0}
+.encart p:first-child{margin-top:0}
+.encart p:last-child{margin-bottom:0}
+.encart strong{color:var(--encre)}
+
+/* ---------- fiche ---------- */
+.liste{display:flex;flex-direction:column;gap:.7rem}
+.fiche{
+  background:var(--carte);border:1px solid var(--trait);border-radius:9px;
+  box-shadow:var(--ombre);padding:.85rem .95rem .8rem;
+  border-left:3px solid var(--trait);
+}
+.fiche[data-etat="ok"]{border-left-color:var(--accent);background:var(--carte-2)}
+.fiche[data-etat="ok"] .corps{opacity:.5}
+.fiche[data-etat="ko"]{border-left-color:var(--souci)}
+.fiche.cachee{display:none}
+.tete{display:flex;align-items:flex-start;gap:.6rem;flex-wrap:wrap}
+.ref{
+  font-family:"IBM Plex Mono",monospace;font-size:.7rem;font-weight:500;
+  color:var(--encre-3);background:var(--mono-fond);border-radius:4px;
+  padding:.16rem .4rem;flex:none;margin-top:.14rem;
+}
+.nom{font-weight:600;font-size:.98rem;flex:1 1 14rem;min-width:0;line-height:1.35}
+.puces{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.15rem}
+.puce{font-size:.63rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;
+  border-radius:99px;padding:.12em .5em;white-space:nowrap}
+.puce.bloq{color:var(--souci);background:var(--souci-doux)}
+.puce.neuf{color:var(--alerte);background:var(--alerte-doux)}
+.puce.tab{color:var(--accent);background:var(--accent-doux)}
+.puce.doc{color:var(--encre-2);background:var(--mono-fond)}
+
+.corps{margin-top:.55rem;font-size:.89rem;color:var(--encre-2);max-width:64ch;
+  transition:opacity .18s}
+.bloc{margin:.5rem 0}
+.bloc:first-child{margin-top:0}
+.lab{font-size:.65rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--encre-3);display:block;margin-bottom:.1rem}
+.bloc.regarder .lab{color:var(--accent)}
+.corps strong{color:var(--encre);font-weight:600}
+.corps ul{margin:.25rem 0;padding-left:1.1rem}
+.corps li{margin:.22rem 0}
+.src{font-size:.74rem;color:var(--encre-3);margin-top:.55rem;
+  font-family:"IBM Plex Mono",monospace}
+
+/* ---------- commande à 3 états ---------- */
+.commande{display:flex;gap:.35rem;margin-top:.7rem;flex-wrap:wrap;align-items:center}
+.et{
+  font:inherit;font-size:.75rem;font-weight:500;cursor:pointer;
+  background:var(--carte);border:1px solid var(--trait);border-radius:6px;
+  padding:.26rem .58rem;color:var(--encre-2);display:flex;align-items:center;gap:.32rem;
+}
+.et:hover{border-color:var(--trait-fort);color:var(--encre)}
+.et[aria-pressed="true"][data-v="ok"]{background:var(--accent);border-color:var(--accent);color:var(--fond)}
+.et[aria-pressed="true"][data-v="ko"]{background:var(--souci);border-color:var(--souci);color:var(--fond)}
+.et[aria-pressed="true"][data-v="todo"]{background:var(--mono-fond);border-color:var(--trait-fort);color:var(--encre)}
+.note{
+  flex:1 1 12rem;min-width:9rem;font:inherit;font-size:.8rem;color:var(--encre);
+  background:transparent;border:1px solid transparent;border-bottom:1px dashed var(--trait-fort);
+  border-radius:4px;padding:.26rem .4rem;resize:vertical;min-height:2rem;
+  font-family:inherit;
+}
+.note::placeholder{color:var(--encre-3)}
+.note:focus{background:var(--carte-2);border:1px solid var(--trait-fort);min-height:4.5rem}
+.fiche[data-etat="ko"] .note{border-bottom-color:var(--souci)}
+
+/* ---------- question / arbitrage ---------- */
+.fiche.question{border-left-color:var(--alerte)}
+.fiche.question[data-etat="ok"]{border-left-color:var(--accent)}
+.choix{display:flex;flex-direction:column;gap:.3rem;margin:.55rem 0 0}
+.ch{
+  display:flex;gap:.5rem;align-items:flex-start;font-size:.85rem;color:var(--encre-2);
+  border:1px solid var(--trait);border-radius:7px;padding:.4rem .55rem;cursor:pointer;
+  background:var(--carte);
+}
+.ch:hover{border-color:var(--trait-fort)}
+.ch input{margin:.32rem 0 0;accent-color:var(--accent);flex:none}
+.ch[data-pris="1"]{border-color:var(--accent);background:var(--accent-doux);color:var(--encre)}
+.ch b{color:var(--encre);font-weight:600}
+
+/* ---------- tableau ---------- */
+.tabl{overflow-x:auto;margin:.8rem 0 1.2rem;border:1px solid var(--trait);
+  border-radius:8px;background:var(--carte)}
+table{border-collapse:collapse;width:100%;font-size:.83rem;min-width:30rem}
+th,td{text-align:left;padding:.45rem .7rem;border-bottom:1px solid var(--trait);vertical-align:top}
+tr:last-child td{border-bottom:none}
+th{font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;color:var(--encre-3);
+  font-weight:600;background:var(--carte-2)}
+td.num{font-variant-numeric:tabular-nums;font-family:"IBM Plex Mono",monospace}
+
+/* ---------- compte-rendu ---------- */
+.rapport{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);
+  display:flex;align-items:center;justify-content:center;padding:1rem}
+.rapport[hidden]{display:none}
+.rapport-boite{background:var(--carte);border:1px solid var(--trait-fort);border-radius:10px;
+  max-width:44rem;width:100%;max-height:86vh;display:flex;flex-direction:column;
+  box-shadow:0 18px 50px -20px rgba(0,0,0,.6)}
+.rapport-tete{display:flex;align-items:center;gap:.7rem;padding:.8rem 1rem;
+  border-bottom:1px solid var(--trait)}
+.rapport-tete h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;
+  font-size:1.25rem;margin:0;margin-right:auto}
+.rapport textarea{flex:1;min-height:16rem;width:100%;border:none;resize:none;
+  font-family:"IBM Plex Mono",monospace;font-size:.78rem;line-height:1.55;
+  padding:.9rem 1rem;background:transparent;color:var(--encre)}
+.rapport-pied{padding:.6rem 1rem .8rem;border-top:1px solid var(--trait);
+  font-size:.76rem;color:var(--encre-3)}
+.pied-page{margin-top:2.6rem;font-size:.76rem;color:var(--encre-3);max-width:60ch;
+  font-family:"IBM Plex Mono",monospace;line-height:1.7}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:560px){
+  .marque h1{font-size:1.3rem}
+  .compteur{order:3;width:100%}
+  main{padding-top:1rem}
+}
+</style>
+
+<header class="chapeau-page" id="chapeau">
+  <div class="chapeau-in">
+    <div class="marque">
+      <h1>Pupitre de gate</h1>
+      <span class="date">état du 23 août 2026</span>
+    </div>
+    <div class="compteur">
+      <span class="jauge"><i id="jauge"></i></span>
+      <span id="score"><b>0</b> / 0 répondus</span>
+    </div>
+    <div class="outils">
+      <button class="bt" id="btFiltre" aria-pressed="false">Ne montrer que ce qui reste</button>
+      <button class="bt" id="btRapport">Copier mon compte-rendu</button>
+    </div>
+  </div>
+</header>
+
+<div class="rail-hote"><div class="rail" id="rail" role="tablist" aria-label="Blocs de test"></div></div>
+
+<main>
+  <p class="intro" id="intro"></p>
+  <div id="panneau"></div>
+  <p class="pied-page">
+    Source unique : <code>docs/dossier-de-gate-global.md</code> (939 lignes) +
+    <code>docs/tests-2026-08-22.md</code>. Ce pupitre les <em>ordonne</em>, il ne les
+    remplace pas — le détail chiffré d'une vague reste dans son dossier.<br>
+    Tes réponses restent dans ce navigateur, sur cette page seulement. Rien n'est envoyé.<br>
+    <code>main</code> est intact. Rien ne part sur <code>main</code> sans ton « c'est bon ».
+  </p>
+</main>
+
+<div class="rapport" id="rapport" hidden>
+  <div class="rapport-boite">
+    <div class="rapport-tete">
+      <h3>Ton compte-rendu</h3>
+      <button class="bt" id="btCopier">Copier</button>
+      <button class="bt" id="btFermer">Fermer</button>
+    </div>
+    <textarea id="txtRapport" readonly spellcheck="false"></textarea>
+    <div class="rapport-pied" id="piedRapport">Colle-le-moi dans le chat — je repars de là.</div>
+  </div>
+</div>
+
+<script>
+/* ============================ LA MATIÈRE ============================ */
+
+const ONGLETS = [
+{
+id:'depart', nom:'Départ', duree:'~10 min',
+titre:'Le neutre, et la seule chose bloquante',
+sous:'§ 1.0 · bloc A du dossier de gate',
+chapeau:`<p><strong>Commence ici, toujours.</strong> Si A.1 te chiffonne, tout s'arrête là :
+sept vagues promettent le bit-identique tant que leurs fonctions ne sont pas ouvertes.
+A.2 est le seul point <strong>bloquant</strong> de tout le corpus — et aucun banc ne peut le prouver
+à ma place.</p>`,
+encart:`<p><strong>Deux choses à savoir avant le premier geste.</strong></p>
+<p><strong>1 · Lis « Revenir à un canvas nu »</strong> — <code>docs/parcours-gate.md</code>, § ligne 352.
+C'est la section la plus utile de tout le corpus : les tests des 1ᵉʳ et 2 août se sont
+<em>contaminés</em> faute de savoir revenir à un canvas vierge, et on a perdu du temps à débattre de
+symptômes qui venaient du test précédent.</p>
+<p><strong>2 · <code>?seed=N</code> (N ≥ 1) coupe la persistance.</strong> Tout ce qui est marqué
+« banc » s'y joue sans risque pour ton document. Ce qui se juge au <em>ressenti</em> se joue SANS
+<code>?seed=</code>, sur ton vrai canvas — et il faut alors annuler tes traits d'essai en sortant.
+<strong>Un seul onglet à la fois sur ton document réel</strong>, sauf pour J5/J6, dont c'est
+justement l'objet.</p>`,
+tests:[
+ {id:'A1', ref:'A.1', nom:'Le neutre — deux minutes de dessin',
+  geste:`Sans rien ouvrir, sans rien régler : <strong>dessine deux minutes</strong>. Trait, pression,
+  départ lent, zoom, pan, undo, calques.`,
+  regarder:`Rien ne doit avoir bougé depuis ton dernier test. <strong>Si quelque chose te chiffonne
+  ici, tout s'arrête</strong> — et c'est le verdict le plus utile que tu puisses rendre.`,
+  src:'dossier-de-gate-global.md § 1.0'},
+ {id:'A2', ref:'A.2', nom:'La prémisse matérielle Wacom — 30 secondes', prio:'bloq',
+  geste:`Touche <code>d</code> (overlay d'entrée), pointe de la <strong>Wacom posée et immobile</strong>
+  sur la tablette.`,
+  regarder:`<strong><code>events/s</code> doit rester &gt; 10.</strong> Tout le correctif du constat n°19
+  (le trait qui sort du cadre) repose sur cette prémisse, et <strong>aucun banc ne peut la prouver</strong> :
+  le harnais fabrique lui-même le tremblement qu'il prétend mesurer.`,
+  src:'gate-manuel-constats.md:837 § À VÉRIFIER PAR REDA AU GATE'}
+]},
+
+{
+id:'jour', nom:'Livré hier', duree:'~35 min',
+titre:'Les six tranches du 22 août',
+sous:'docs/tests-2026-08-22.md · 23 commits sur vague10-theme',
+chapeau:`<p><strong>C'est le plus frais, et personne ne l'a encore touché à la main.</strong>
+Les tranches 1 à 4 et 6 se jouent sur <code>?seed=1</code> (la persistance y est coupée : rien n'est
+écrit sur le disque). La tranche 5 est la seule à se jouer sur ton vrai document — c'est justement
+son objet, et elle est sans danger.</p>
+<p>Deux bugs du gate se ferment ici : les <strong>repères en profondeur</strong> (n°1) et les
+<strong>parasites au zoom profond</strong> (n°2).</p>`,
+encart:`<p><strong>À savoir avant de toucher au panneau des Repères, pour ne pas chercher un geste
+qui n'existe pas.</strong> Le bouton « Dossier » crée bien un dossier, mais <strong>aucun geste ne
+permet aujourd'hui d'y mettre un repère</strong> : ni le déposer sur l'entête, ni juste dessous, ni
+ailleurs. C'est mesuré — 41 positions de dépôt essayées, aucune n'y fait entrer une ligne. Un dossier
+resté vide disparaît aussi au rechargement. Si ça ne marche pas, ce n'est pas toi : c'est la question
+Q1 de l'onglet <em>Arbitrages</em>.</p>`,
+tests:[
+ {id:'J1', ref:'1', nom:'Le glisser d’une ligne dans un panneau qui défile', puce:'edaad8f',
+  geste:`Sur <code>?seed=1</code>, ouvre le panneau <strong>Repères</strong>. Clique « ＋ Poser un
+  repère » une quinzaine de fois, jusqu'à voir un ascenseur. Fais défiler d'un ou deux crans de
+  molette. Prends une ligne du milieu <strong>par son nom</strong> (pas par les trois boutons de
+  droite) et traîne-la vers le haut, lentement, sur une centaine de pixels. Relâche.`,
+  regarder:`La ligne soulevée reste <strong>sous le curseur</strong> pendant tout le trajet, à un pixel
+  près (mesuré à 45 px et 171 px de défilement, huit étapes). Le cadre pointillé s'ouvre où elle
+  atterrira, et le relâché la dépose là. Avant : elle était dessinée d'autant de pixels trop haut que
+  le panneau était défilé.`,
+  hors:`Le glisser au <strong>stylet Wacom</strong> (aucune tablette essayée — s'il lâchait, ce serait
+  sans dommage) · le glisser à deux doigts · le même geste dans <strong>Calques</strong> et
+  <strong>Palettes</strong> (mécanisme partagé, mais seul celui des Repères a été mesuré défilé).`,
+  src:'constat n°25'},
+ {id:'J2', ref:'2', nom:'Le geste interrompu — Échap, fermeture, relâché dehors', puce:'eaa47f4',
+  geste:`Panneau Repères garni comme au 1, quatre gestes :<ul>
+  <li><strong>Échap</strong> — commence à traîner une ligne, et sans relâcher, appuie sur Échap.</li>
+  <li><strong>Fermeture</strong> — commence à traîner, referme le panneau par son bouton, relâche ensuite.</li>
+  <li><strong>Relâché ailleurs</strong> — commence à traîner, sors de la fenêtre, relâche dehors,
+  reviens et bouge la souris.</li>
+  <li><strong>Sur les Calques</strong> — ajoute 3-4 calques par le « ＋ », traîne la rangée du BAS vers
+  le haut, Échap, puis relâche.</li></ul>`,
+  regarder:`Dans les quatre cas : plus de ligne fantôme, plus de pointillé, et <strong>rien n'est
+  déplacé ni enregistré</strong>. Avant, chacun de ces chemins déposait quand même — au hasard, le
+  repère en tête de liste et le calque en haut de la pile, sans rien annoncer, et c'était écrit sur
+  le disque.`,
+  hors:`Le stylet et le multi-touch · « je bascule sur une autre application avec le bouton enfoncé »
+  (non reproductible en pilotage) · pendant la saisie d'un <strong>bloc de texte</strong>, Échap est
+  capté par l'éditeur et ne parvient pas au glisser — aucun dépôt de travers n'en résulte, c'est la
+  sortie qui manque là, pas la justesse.`,
+  src:'question Q2 en découle'},
+ {id:'J3', ref:'3', nom:'Le panneau des repères après un import', puce:'b241175',
+  geste:`Sur <code>?seed=1</code> : pose trois ou quatre repères, <strong>laisse le panneau Repères
+  OUVERT</strong>, ouvre <strong>Actions</strong> → « Importer un .encre… » (section <em>Document</em>).
+  Choisis un <code>.encre</code> qui porte des repères. Reviens au panneau Repères sans l'avoir
+  refermé.`,
+  regarder:`La liste montre les repères <strong>du fichier importé</strong>, entêtes de dossiers
+  compris, et ces lignes sont vivantes (cliquables, déplaçables). Avant, le panneau resté ouvert
+  affichait les repères du <strong>document abandonné</strong> — et un clic emmenait la caméra vers
+  un repère qui n'existait plus. C'est le défaut qui se serait présenté au moment de restaurer une
+  sauvegarde.`,
+  hors:`Les panneaux <strong>Guides</strong>, <strong>Texte</strong> et le réglage de <strong>grain</strong>
+  du Studio ne se remettent à jour qu'à leur prochaine ouverture. Le dessin est juste ; c'est
+  l'affichage qui retarde. Referme et rouvre.`,
+  src:'constat n°27'},
+ {id:'J4', ref:'4', nom:'La vue « 🏠 Session » après un import', puce:'47276b1',
+  geste:`Après l'import du 3 : ouvre le panneau Repères, déplace la caméra n'importe où, clique la
+  ligne <strong>🏠 Session</strong>.`,
+  regarder:`Elle ramène à la vue par laquelle <strong>le document importé</strong> s'est ouvert. Avant,
+  elle ramenait à la vue du document précédent — un endroit d'un autre dessin. Les deux autres lignes
+  se calculent à chaque appel : <strong>🐣 Origine</strong> va au premier trait,
+  <strong>🌍 Vue globale</strong> cadre tout (comme la touche <code>f</code>).`,
+  hors:`Le comportement de 🏠 après un changement de document par la <strong>Galerie</strong> était
+  déjà correct et n'a pas été retouché.`},
+ {id:'J5', ref:'5', nom:'Le second onglet prend la lecture seule', puce:'995ad6c', prio:'reel',
+  geste:`⚠️ <strong>Sur ton document réel, sans <code>?seed=</code></strong> (avec <code>?seed=</code>
+  le verrou n'est jamais pris, le test ne mesurerait rien). Ton document est ouvert dans un onglet :
+  ouvre un <strong>deuxième onglet</strong> sur la même adresse. Regarde le bandeau. Essaie de
+  dessiner. Puis ferme-le et retourne au premier.`,
+  regarder:`Le premier onglet garde la main sur l'écriture. Tout onglet suivant s'ouvre
+  <strong>lecteur</strong>, l'annonce par un bandeau, et <strong>n'écrit rien</strong> ; une tentative
+  de dessin est refusée en le disant (« Lecture seule — rien ne sera modifié ni enregistré »).`,
+  hors:`<strong>L'index de la Galerie est une base séparée</strong> : la garantie « rien ne s'écrit »
+  porte sur le document, pas sur cet index. · Le <strong>bandeau de préservation</strong> n'est pas
+  exerçable à la demande. · Le bouton <strong>Exporter</strong> du bandeau est la dette B36, hors fiche.`},
+ {id:'J6', ref:'5b', nom:'L’onglet d’instrument ?ro=1', puce:'995ad6c', prio:'reel',
+  geste:`Ouvre un onglet sur <code>http://localhost:5173/?ro=1</code>. Regarde le bandeau. Essaie de
+  dessiner. Puis navigue : pan, zoom, ouvre des panneaux, prends une couleur à la pipette.`,
+  regarder:`Il ne prend <strong>même pas le verrou d'écriture</strong> — il ne vole jamais la main à
+  l'onglet de travail. Le dessin est refusé ; la navigation, le zoom et la pipette restent libres.
+  C'est tout l'intérêt d'un onglet d'instrument.`},
+ {id:'J7', ref:'5c', nom:'La reprise par le bouton « Recharger »', puce:'995ad6c', prio:'reel',
+  geste:`Ferme le second onglet, puis dans celui resté en lecture seule, clique
+  <strong>« Recharger »</strong> (le bandeau en porte deux : « Exporter maintenant » et « Recharger »).`,
+  regarder:`Il n'y a <strong>pas de passage de lecteur à écrivain en cours de session</strong> : la
+  sortie est « Recharger », qui retente le verrou. Il doit reprendre la main.`},
+ {id:'J8', ref:'6', nom:'Les repères en profondeur — le badge « é1 »', puce:'d03a91b',
+  geste:`Sur <code>?seed=1</code> : appuie sur <code>d</code> pour l'overlay de mesure — il porte une
+  ligne d'étage (« étage · zoom local · total 2^n · bascules »). Dessine un petit trait, zoome dessus
+  longuement jusqu'à ce que la ligne d'étage passe de <strong>0 (racine)</strong> à <strong>1</strong>.
+  Pose un repère et regarde sa ligne. Appuie sur <code>f</code> pour revenir sur tout le dessin.
+  Reclique le repère.`,
+  regarder:`Le repère porte un badge <strong>« é1 »</strong> (le chiffre est l'étage) et le zoom
+  affiché à côté est local à cet étage. Le clic y ramène par un <strong>saut net</strong> entre
+  étages, et par l'interpolation habituelle à l'intérieur d'un même étage. Un étage inconnu affiche
+  « é? » et le clic refuse en le disant ; un repère trop profond pour être adressé au pixel porte « ≈ ».
+  Le voyage <strong>n'écrit rien</strong> tant que tu ne dessines pas.`,
+  hors:`<strong>Le style du retour</strong> — le saut net entre étages est un arbitrage, pas une
+  mesure : c'est exactement le genre de point où ton avis tranche. · Les profondeurs au-delà de
+  10^15 demandent un montage à 10^60, monté autrement. · Les <strong>dossiers</strong> de repères :
+  rien n'a été touché, ils ne se remplissent pas (Q1).`,
+  src:'bug n°1 du gate — CLOS'},
+ {id:'J9', ref:'⚠', nom:'L’export PNG au zoom profond — à connaître avant d’exporter',
+  prio:'neuf',
+  geste:`Rien à provoquer. Si tu exportes une image d'une zone <strong>très zoomée</strong>,
+  compare-la à ton écran avant de la garder.`,
+  regarder:`L'export PNG <strong>n'applique pas la règle du « qui est devant qui »</strong> : dans une
+  zone où un trait ancien est passé en « mode loupe » (ce qui arrive au zoom profond), l'image
+  exportée peut différer de ce que tu vois. Mesuré : 0 pixel à l'export contre 109 à l'écran, même
+  montage. <strong>Ce n'est pas un défaut de dessin</strong> — à l'écran tout est correct, et tu avais
+  raison de me contredire là-dessus.<br>
+  ✅ <strong>Le PDF vectoriel est INDEMNE</strong> (il part du document, pas de la scène : contenu
+  identique à l'octet dans deux régimes de rendu opposés). C'est la sortie sûre en attendant.`,
+  src:'dette B54 — tranche corrective non ouverte, session dédiée'}
+]},
+
+{
+id:'outils', nom:'Gestes par outil', duree:'~50 min',
+titre:'Les 26 gestes que les bancs ne peuvent pas jouer',
+sous:'§ 1.3 · bloc D · campagne 20 H, 17 commits du 19 août',
+chapeau:`<p>Extraits verbatim des rapports d'implémentation et rangés <strong>par outil</strong>, pas
+par tranche, pour que tu ne changes d'outil qu'une fois. Serveur : <code>npm run dev</code>, ton URL
+habituelle, <strong>sans <code>?seed=</code></strong> — c'est ton canvas que tu juges, alors annule
+tes traits d'essai en sortant.</p>`,
+encart:`<p><strong>Lis ceci avant de juger le lasso (D.1.1).</strong> Ton geste exact de la capture
+n°21 — trait épais au pinceau, lasso peu incliné — ressort <strong>PERPENDICULAIRE, comme avant</strong>.
+Ce n'est pas un oubli : la coupe oblique n'est gratuite que si la largeur du trait tient dans le
+recouvrement des deux morceaux, et sur ce geste-là <strong>il manque un facteur 2,2</strong> — au-delà,
+la coupe commence à détruire de l'encre ailleurs. Refais le même geste avec une brosse plus fine, ou
+un lasso plus franchement en travers : les bouts suivent le lasso. C'est l'arbitrage <strong>Q4</strong>
+de l'onglet Arbitrages, et il vaut aussi pour la lame ⌥.</p>`,
+tests:[
+ {id:'D11', ref:'D.1.1', nom:'Le geste de ton constat n°21', puce:'lasso', prio:'neuf',
+  geste:`Prépare un <strong>pinceau taille ~32, opacité 1</strong>. Trait diagonal ÉPAIS en appuyant
+  progressivement (fuseau), bas-gauche → haut-droite. Sélection → Lasso. Entourer une portion avec un
+  lasso <strong>PEU INCLINÉ</strong> par rapport au trait (quadrilatère franc, en biais, pas
+  perpendiculaire). Relâcher, glisser le morceau de 300 px.`,
+  regarder:`Les deux <strong>BOUTS</strong> du morceau déplacé, au pixel. ⚠️ Lis l'encadré ci-dessus
+  avant de juger : ils sortent perpendiculaires <em>par décision mesurée</em>.`},
+ {id:'D12', ref:'D.1.2', nom:'Les deux moitiés se recollent', puce:'lasso',
+  geste:`Même geste, <strong>ne pas déplacer</strong> : Échap. Puis zoomer à fond sur chaque coupure.`,
+  regarder:`Aucune ligne de papier entre le morceau et le reste ; les deux bords doivent être la
+  <strong>MÊME droite</strong>.`},
+ {id:'D13', ref:'D.1.3', nom:'Le lasso qui longe (non-régression)', puce:'lasso',
+  geste:`Trait épais horizontal ; lasso qui longe le trait pour n'en prendre qu'une demi-largeur
+  <strong>dans le sens de la longueur</strong> ; déplacer.`,
+  regarder:`Les bouts du demi-ruban restent <strong>DROITS et perpendiculaires</strong>, pas rasés en
+  biais sur toute leur longueur.`},
+ {id:'D14', ref:'D.1.4', nom:'Le coin dans la largeur', puce:'lasso',
+  geste:`Trait TRÈS épais (taille max) ; lasso en pointe (V franc) dont la POINTE tombe au milieu de
+  la largeur ; relâcher, déplacer.`,
+  regarder:`Le reste ne doit pas être <strong>MORDU</strong> — juste s'amincir autour de l'encoche.`},
+ {id:'D15', ref:'D.1.5', nom:'Le lasso perpendiculaire (neutralité)', puce:'lasso',
+  geste:`Même trait, lasso franchement perpendiculaire.`,
+  regarder:`<strong>Rien ne doit avoir changé</strong> : coupe droite, nette, aucun arrondi.`},
+ {id:'D16', ref:'D.1.6', nom:'Après coup — zoom, undo, export/import', puce:'lasso',
+  geste:`Zoom profond ×50 sur une coupure après le relâché (recuisson LOD), puis ⌘Z / ⌘⇧Z, puis
+  export/import <code>.encre</code> si tu veux.`,
+  regarder:`La coupe doit rester <strong>identique</strong>. (Vert au banc — ton œil tranche.)`},
+ {id:'D17', ref:'D.1.7', nom:'Dense + legacy', puce:'lasso',
+  geste:`<code>?seed=8000</code> dézoomé : lasso, relâcher. Puis <code>?legacy=1</code> : refaire une
+  coupe transverse.`,
+  regarder:`Le lasso reste <strong>instantané au relâché</strong> (mesuré 76-91 ms sur machine
+  chargée), et <code>?legacy=1</code> ne doit rien casser.`},
+ {id:'D18', ref:'D.1.8', nom:'Le trait à peine courbe — les 28° d’écart', puce:'lasso',
+  geste:`Un long trait presque droit (légère courbe du poignet, pas un arc franc), épais ; lasso
+  oblique qui le traverse ; relâcher SANS déplacer, zoomer à fond sur les DEUX coupures.`,
+  regarder:`<strong>Aucun jour de papier.</strong> C'est le régime où la revue avait trouvé
+  <strong>28° d'écart</strong> entre les deux plans d'une même coupure — invisible à ×1, visible au
+  zoom profond.`},
+ {id:'D19', ref:'D.1.9', nom:'Le lasso à main levée — les dents de scie', puce:'lasso',
+  geste:`Vrai geste rond et un peu tremblé autour d'une portion de trait ÉPAIS ; relâcher, déplacer,
+  zoomer à fond sur les deux coupures.`,
+  regarder:`Pas de petites <strong>ENCOCHES en dents de scie</strong> aux coupures. Le défaut est
+  <strong>réduit, pas annulé</strong> — le résidu est imprimé à chaque exécution du banc.`},
+ {id:'D110', ref:'D.1.10', nom:'Le coin du lasso sur le trait', puce:'lasso',
+  geste:`Faire passer un SOMMET franc du lasso juste à côté du trait, de sorte que la coupure tombe
+  près de l'angle.`,
+  regarder:`Le bout coupé suit <strong>UN des deux bords</strong> du lasso — jamais une direction
+  intermédiaire qui n'est celle d'aucun des deux.`},
+ {id:'D111', ref:'D.1.11', nom:'Le grand aplat (ce geste a changé de statut)', puce:'lasso',
+  geste:`Poser un REMPLISSAGE large et le couper en deux au lasso à main levée, bien tremblé.`,
+  regarder:`Le bord de la coupe doit être <strong>franc, pas dentelé</strong>. Il était le pire cas de
+  la tranche ; la condition de faisabilité finale l'a fermé en refusant la coupe oblique quand elle
+  détruirait de l'encre.`},
+ {id:'D21', ref:'D.2.1', nom:'La lame oblique ⌥ en vue dense', puce:'lame',
+  geste:`⚠️ <strong><code>⌥ + posé</code> est la PIPETTE.</strong> Une lame droite se fait en tenant
+  <strong>⌥ pendant le GLISSEMENT</strong>. <code>?seed=8000</code>, dézoomer, puis une lame droite
+  <strong>en DIAGONALE</strong> à travers beaucoup de traits.`,
+  regarder:`Que ce soit <strong>instantané au relâché</strong>. Le correctif fait tomber les candidats
+  testés de <strong>64/64 (100 %) à 8/64 (12,5 %)</strong> — c'est du temps, pas de la correction, donc
+  c'est ton doigt qui le voit ou non. Une lame HORIZONTALE ne montre rien (sa bbox est plate).`},
+ {id:'D31', ref:'D.3.1', nom:'Les ciseaux — le tap qui coupe', puce:'ciseaux',
+  geste:`Ciseaux, un tap franc au milieu d'un trait épais, puis glisser un des deux morceaux.`,
+  regarder:`Le bout neuf est <strong>ROND, pas plat</strong> — un tap n'a pas de direction, il n'y a
+  aucun plan à poser. C'est voulu et mesuré.`},
+ {id:'D41', ref:'D.4.1', nom:'Le verrou tient contre la gomme au trait', puce:'gomme',
+  geste:`Verrouiller un trait (cadenas du trait), passer la <strong>gomme au trait</strong> dessus
+  franchement. Puis <strong>déverrouiller et repasser la MÊME gomme</strong>.`,
+  regarder:`Il survit au premier passage, il meurt au second. Le second geste est la preuve que la
+  survie est le <em>verrou</em> et pas une visée ratée. (Ta décision : verrou COMPLET.)`},
+ {id:'D42', ref:'D.4.2', nom:'Le trou nommé — la gomme PIXEL passe quand même', puce:'gomme',
+  geste:`Même trait verrouillé, mais avec la <strong>gomme PIXEL</strong> cette fois.`,
+  regarder:`<strong>Elle passe quand même.</strong> C'est écrit dans le code et c'est un chantier à
+  part (réserve R1) : la gomme pixel pose un trait <code>erase</code> qui écrit une profondeur, et
+  rien dans ce mécanisme ne sait lire un verrou d'objet. Le verrou de <em>calque</em>, lui, la couvre.`},
+ {id:'D51', ref:'D.5.1', nom:'QuickShape — la seconde entière', puce:'quickshape',
+  geste:`Tracer un cercle approximatif et <strong>maintenir</strong>.`,
+  regarder:`La forme se cristallise à <strong>1 000 ms</strong>, pas avant (ta décision du 19 août,
+  contre 550 ms non sourcées). Est-ce que ça se sent comme Procreate, ou est-ce trop long ?`},
+ {id:'D52', ref:'D.5.2', nom:'QuickShape — la dérive lente', puce:'quickshape',
+  geste:`Tracer, puis faire dériver la pointe très lentement sans la lever.`,
+  regarder:`Au-dessus de <strong>3 px/s</strong> la forme ne cristallise plus (c'était 5,45 px/s
+  avant). En dessous de 3 px/s, elle cristallise <strong>encore</strong> : le seuil a reculé, il n'a
+  pas disparu.`},
+ {id:'D61', ref:'D.6.1', nom:'La butée de zoom s’annonce, et les parasites sont morts', puce:'zoom',
+  prio:'neuf',
+  geste:`Zoomer à fond dans un trait ordinaire. Redescendre d'un facteur 2 puis remonter.`,
+  regarder:`Au mur, un toast <strong>« Zoom maximal atteint pour ce dessin (×10^11) »</strong>, une
+  fois ; il se ré-arme au retour. Et surtout : <strong>plus aucun parasite de couleur</strong> — les
+  bandes et rectangles à bords nets de ton constat n°22. ⚠️ Ce chiffre dit où le zoom <em>s'arrête</em> ;
+  il en existe un second, qui dit où l'encre ancienne cesse d'être fidèle — voir les limites, onglet
+  Réserves.`,
+  src:'bug n°2 du gate — CLOS le 22/08 (arêtes à budget propre)'},
+ {id:'D62', ref:'D.6.2', nom:'« Ajuster » est muet au mur', puce:'zoom',
+  geste:`Sur un dessin minuscule, faire « Ajuster ».`,
+  regarder:`Si le zoom tape le plafond, <strong>rien n'est annoncé</strong> — alors que la molette,
+  elle, l'annonce. C'est parqué (réserve R3), pas oublié.`},
+ {id:'D71', ref:'D.7.1', nom:'⌘Z referme le lasso ouvert', puce:'⌘Z',
+  geste:`Sélection → Lasso polygonal, poser quelques sommets <strong>sans fermer</strong>, puis ⌘Z.`,
+  regarder:`Le chemin ouvert est <strong>abandonné</strong> (plus de sommets fantômes), et
+  <strong>aucun toast « Sélection fermée »</strong> — on abandonne, on ne ferme pas.`},
+ {id:'D72', ref:'D.7.2', nom:'⌘Z sur une pile vide ne détruit rien', puce:'⌘Z',
+  geste:`Recharger, tracer un lasso ouvert <strong>sans rien avoir à annuler</strong>, puis ⌘Z.`,
+  regarder:`Le chemin <strong>survit</strong>. Un dépilage qui ne dépile rien ne doit rien détruire.
+  (C'était le défaut trouvé par la garde, corrigé dans le même commit.)`},
+ {id:'D81', ref:'D.8.1', nom:'La paume brève ne coûte plus le trait précédent', puce:'tablette',
+  prio:'bloq',
+  geste:`⚠️ <strong>Exige la tablette : rien ne le remplace.</strong> Dessiner un trait, le finir.
+  Puis en commencer un second et <strong>poser la paume brièvement (&lt; 350 ms) et immobile</strong>
+  sur la vitre pendant le tracé.`,
+  regarder:`Le trait EN COURS meurt (c'est normal), mais <strong>le trait PRÉCÉDENT doit
+  survivre</strong>. Avant le correctif, une paume brève coûtait <strong>DEUX</strong> traits.`},
+ {id:'D82', ref:'D.8.2', nom:'La seconde paume consécutive', puce:'tablette',
+  geste:`Recommencer immédiatement : poser la paume une deuxième fois, stylet toujours sur la vitre.`,
+  regarder:`Même chose. C'était la <strong>8ᵉ variante</strong>, trouvée par la garde — le drapeau se
+  ré-armait entre deux paumes.`},
+ {id:'D83', ref:'D.8.3', nom:'Le tap à deux doigts reste vivant', puce:'tablette',
+  geste:`Sans stylet sur la vitre, taper à deux doigts.`,
+  regarder:`Ça <strong>annule</strong> (undo). Le correctif de paume ne doit pas avoir tué ce geste.`},
+ {id:'D91', ref:'D.9.1', nom:'Au repos, aucun bandeau', puce:'sauvegarde',
+  geste:`Dessiner normalement pendant une minute.`,
+  regarder:`<strong>Aucun bandeau.</strong> Un bandeau qui crie au loup à chaque écriture serait pire
+  que pas de bandeau.`},
+ {id:'D92', ref:'D.9.2', nom:'Le bandeau a deux niveaux (à connaître)', puce:'sauvegarde',
+  geste:`Difficile à provoquer à la main — à connaître plutôt qu'à tester.`,
+  regarder:`« Une écriture a échoué, elle a été reprise, ton travail est là » (transitoire, s'efface
+  tout seul) <strong>contre</strong> « ton travail n'est plus sauvegardé » (fatal, sans sortie). Le
+  fatal écrase le transitoire, <strong>jamais l'inverse</strong>.`}
+]},
+
+{
+id:'durcissement', nom:'Durcissement', duree:'~20 min',
+titre:'Les quatre points encore ouverts',
+sous:'§ 1.2 · bloc C · 18 commits du 18 août, 12 bancs, 135 cas verts',
+chapeau:`<p>Le point 1 a été remonté en <strong>A.2</strong> (le seul bloquant). Les points 3, 5 et 7
+ont été <strong>tranchés par toi depuis</strong> — ils sont rappelés sous la liste pour que tu ne les
+cherches pas. Restent quatre questions de ressenti.</p>`,
+tests:[
+ {id:'C2', ref:'C.2', nom:'L’alpha à 35 % du repère de colonne, sur fond sombre',
+  geste:`Outil Texte, taper une ligne sur un fond sombre.`,
+  regarder:`Le repère fin qui montre où finit la colonne : <strong>assez visible ? trop ?</strong>
+  C'est la réponse à ton constat n°20 (« la zone est trop large ») — le cadre montrait la COLONNE de
+  retour à la ligne (460 px figés), pas l'encre.`},
+ {id:'C4', ref:'C.4', nom:'Le repère de colonne absent pendant la frappe, en mono-ligne',
+  geste:`Outil Texte, taper <strong>une seule ligne</strong> et observer pendant la frappe. Puis
+  passer à deux lignes.`,
+  regarder:`En <strong>mono-ligne seulement</strong> il est absent pendant la frappe ; dès 2 lignes il
+  est visible. <strong>Gênant ?</strong>`},
+ {id:'C6', ref:'C.6', nom:'Le texte DÉJÀ POSÉ reste arrondi',
+  geste:`Ouvrir un document qui contient un bloc de texte posé avant le 18 août, regarder ses angles
+  (E, L, V). Puis en poser un neuf, pour comparer.`,
+  regarder:`Le neuf a des angles <strong>francs</strong> (écart 9,000 px → 0 EXACTEMENT) ; l'ancien
+  reste arrondi. <strong>Pas de rétro-application</strong> : ce serait réécrire tes documents
+  existants. Acceptable ?`},
+ {id:'C8', ref:'C.8', nom:'Un booléen armé pendant un tracé de lasso est perdu',
+  geste:`Armer un booléen (Ajouter / Retirer / Intersecter), commencer un tracé de lasso, et
+  <strong>paner à deux doigts au milieu</strong>.`,
+  regarder:`Le booléen est <strong>perdu</strong>. C'est la nuance du correctif <code>c044a14</code>
+  (celui qui a fermé les deux bugs les plus graves : la lame qui coupait et la gomme qui effaçait
+  pendant le pan). <strong>Acceptable ?</strong>`}
+],
+apres:`<div class="tabl"><table>
+<tr><th>déjà tranché par toi</th><th>ta décision</th><th>commit</th></tr>
+<tr><td>C.3 — les 550 ms de QuickShape, non sourcées</td><td><strong>1 000 ms</strong> (ressenti Procreate ~1 s)</td><td class="num">14c7041</td></tr>
+<tr><td>C.5 — la gomme cristallisable</td><td><strong>gardée</strong> — Procreate le fait aussi</td><td class="num">cddc4cc</td></tr>
+<tr><td>C.7 — la portée du verrou par trait</td><td><strong>VERROU COMPLET</strong> — la gomme au trait le respecte</td><td class="num">08e59c2</td></tr>
+</table></div>`},
+
+{
+id:'vagues', nom:'Les sept vagues', duree:'~7 h',
+titre:'Le corpus complet, vague par vague',
+sous:'§ 1.1 · bloc B · dossiers écrits du 29 juillet au 1ᵉʳ août',
+chapeau:`<p><strong>C'est le gros morceau, et il n'est pas fait pour être avalé d'un coup.</strong>
+Chaque dossier a déjà son propre ordre de passage interne : suis celui-là à l'intérieur d'un bloc.
+Coche une vague quand tu l'as parcourue — la note te sert à dire par où tu t'es arrêté.</p>
+<p>Deux campagnes autonomes sont passées <em>après</em> l'écriture de ces dossiers : la colonne
+« ce qui a bougé depuis » est là pour que tu ne juges pas une prose périmée. <strong>Les vagues 5, 9
+et 10 n'ont été touchées par aucune des deux</strong> — ce que leurs dossiers décrivent est intact.</p>`,
+encart:`<p><strong>Si tu manques de temps.</strong> Les dossiers 7, 8, 9 et 10 ont chacun une section
+« Les trois choses à regarder même si tu manques de temps » ; les dossiers 4, 5 et 6 n'en ont pas —
+pour eux, prends leur point 0, LE NEUTRE. Condensé : <strong>v7</strong> → le point 4 de la Galerie
+(un trait posé moins d'une seconde avant de changer de document) · <strong>v8</strong> → le neutre
+guides éteints (seule vague à avoir touché le shader) · <strong>v9</strong> → le flou au dézoom (9.5,
+geste 7) et peindre le masque (9.9) · <strong>v10</strong> → la fluidité du rejeu en vue dense (T8).</p>`,
+tests:[
+ {id:'V4', ref:'B1', nom:'Vague 4 — sensation & entrée pro', puce:'~1 h – 1 h 30',
+  geste:`<code>docs/tests-vague4.md:14</code> § DOSSIER DE GATE, puis les tranches 1→16 dans l'ordre
+  du fichier. 21 arbitrages à <code>tests-vague4.md:32</code>.`,
+  regarder:`<strong>Ce qui a bougé depuis :</strong> QuickShape 550 → 1 000 ms (<code>14c7041</code>) ·
+  le trait qui sort du cadre corrigé (<code>ccbd299</code>) · ⌘Z abandonne un lasso ouvert
+  (<code>802e1e9</code>) · la paume ne coûte plus de trait (<code>d926bcf</code>).`},
+ {id:'V5', ref:'B2', nom:'Vague 5 — couleurs avancées', puce:'~1 h',
+  geste:`<code>docs/tests-vague5.md:20</code> § Ordre de passage conseillé. 29 arbitrages à
+  <code>tests-vague5.md:824</code> — <strong>cette liste avait été perdue et a été reconstituée</strong>
+  le 19 août : le gabarit du cadrage n'avait jamais été remplacé, alors que les dix tranches avaient
+  bien pris leurs décisions, chacune en encadré dans SA section.`,
+  regarder:`<strong>Rien de la campagne ne l'a touchée.</strong> ⚠️ Une des 29 passe avant les
+  autres, et c'est <strong>Q7</strong> de l'onglet Arbitrages : <em>veux-tu pouvoir REMPLIR la zone
+  délimitée par tes traits ?</em> Elle commande cinq entrées de parité d'un coup.`},
+ {id:'V6', ref:'B3', nom:'Vague 6 — sélections & transform pro', puce:'~1 h 30 · la plus longue',
+  geste:`<code>docs/tests-vague6.md</code>, tranches 1→24. 25 arbitrages à
+  <code>tests-vague6.md:2387</code>.`,
+  regarder:`<strong>C'est la vague la plus retouchée</strong> : lasso en biais, plans de coupe, garde
+  de découpe, Ciseaux, verrou par trait, clic sur le trait du dessus. L'essentiel de ce qui a bougé
+  est déjà dans l'onglet <em>Gestes par outil</em> — ne le refais pas deux fois.`},
+ {id:'V7', ref:'B4', nom:'Vague 7 — galerie, format natif & exports', puce:'~1 h 30',
+  geste:`<code>docs/tests-vague7.md:31</code> — tableau à 9 blocs, du PNG au Référence. 44 arbitrages
+  à <code>tests-vague7.md:90</code>. <strong>Si tu manques de temps : le point 4 de la Galerie.</strong>`,
+  regarder:`<strong>Ce qui a bougé :</strong> l'export pris pendant un aperçu de découpe ne sort plus
+  en BLEU (<code>21d2f72</code>) · une écriture IndexedDB refusée se reprend et s'annonce
+  (<code>d926bcf</code>). ⚠️ Et l'export PNG au zoom profond : voir <strong>J9</strong>, onglet
+  <em>Livré hier</em>.`},
+ {id:'V8', ref:'B5', nom:'Vague 8 — texte & guides', puce:'~1 h à la louche',
+  geste:`<code>docs/tests-vague8.md:1672</code> § Ordre de passage (du passif au prescriptif).
+  53 arbitrages : 5 de cadrage cités par LETTRE A-E <strong>+</strong> 48 de tranche numérotés 1→48 —
+  ⚠️ les deux séries se recouvrent sur 1-5, la convention est écrite à <code>tests-vague8.md:1716</code>.
+  <strong>Si tu manques de temps : le neutre guides éteints.</strong>`,
+  regarder:`<strong>Ce qui a bougé :</strong> le texte posé suit son contour au bit
+  (<code>197e6fb</code>) · le repère de colonne (<code>a8dc459</code>) · QuickShape à 1 000 ms touche
+  aussi la 8.6. ⚠️ Le texte est en <strong>CONTOUR, pas en PLEIN</strong> — voir les limites, onglet
+  Réserves.`},
+ {id:'V9', ref:'B6', nom:'Vague 9 — adjustments', puce:'~1 h à la louche',
+  geste:`<code>docs/tests-vague9.md:2118</code> § Ordre de passage (du réversible au définitif).
+  16 arbitrages A→P à <code>tests-vague9.md:2218</code> — <strong>les deux premiers (A, B) engagent une
+  direction</strong>, pas un réglage. <strong>Si tu manques de temps : le flou au dézoom (9.5, geste 7)
+  et peindre le masque (9.9).</strong>`,
+  regarder:`<strong>Rien de la campagne ne l'a touchée.</strong>`},
+ {id:'V10', ref:'B7', nom:'Vague 10 — polish, préférences & thème', puce:'~1 h à la louche',
+  geste:`<code>docs/tests-vague10.md:285</code> § Ordre de passage (de l'invisible au visible).
+  17 arbitrages : 9 de cadrage à <code>tests-vague10.md:101</code> + les questions rassemblées à
+  <code>tests-vague10.md:402</code> — <strong>les cinq premières engagent une direction</strong>.
+  <strong>Si tu manques de temps : la fluidité du rejeu en vue dense (T8).</strong>`,
+  regarder:`<strong>Rien de la campagne ne l'a touchée.</strong> La passe design T9 est celle de ton
+  livrable claude.ai, revue et gelée par toi.`}
+],
+apres:`<div class="encart info"><p><strong>205 arbitrages au total, et ce pupitre n'en recopie
+aucun</strong> — il te donne leur adresse ci-dessus et le compte. Les sept à traiter en priorité si tu
+manques de temps : les deux premiers de la v9 (A, B) et les cinq premiers de la v10 (1-5), qui
+engagent une <em>direction</em> et pas un réglage. Ceux qui ont un siège hors dossier de vague sont
+dans l'onglet <em>Arbitrages</em>.</p></div>`},
+
+{
+id:'reserves', nom:'Réserves & limites', duree:'~25 min',
+titre:'Ce que tu peux rencontrer, et ce qui attend ta machine',
+sous:'§ 4 et § 5 · rien ici ne détruit d’encre',
+chapeau:`<p>Ici, « <strong>Conforme</strong> » veut dire « <em>je l'accepte tel quel</em> » et
+« <strong>Problème</strong> » veut dire « <em>ça me gêne, il faut y revenir</em> ». Ce qui détruisait
+de l'encre a été corrigé et mesuré ; ce qui reste est nommé, chiffré, et attend ton avis.</p>
+<p>Les trois derniers points sont d'une autre nature : <strong>ils n'ont jamais pu être mesurés</strong>
+— tout a été chronométré sous rasterisation logicielle. C'est ton GPU qui tranche, et je ne peux pas
+le faire à ta place.</p>`,
+tests:[
+ {id:'R1', ref:'4.1-1', nom:'La gomme PIXEL ignore le verrou par trait',
+  geste:`Geste : <strong>D.4.2</strong> (onglet Gestes par outil).`,
+  regarder:`Ta décision « verrou complet » couvre la gomme AU TRAIT ; la gomme pixel ne passe pas par
+  la même porte — elle pose un trait <code>erase</code> qui écrit une profondeur, et rien dans ce
+  mécanisme ne sait lire un verrou d'objet (leçon n°52). Le verrou de <strong>calque</strong>, lui, la
+  couvre. <strong>Chantier séparé, pas un oubli.</strong>`},
+ {id:'R2', ref:'4.1-2', nom:'« Vider le calque » emporte un trait VERROUILLÉ',
+  geste:`Verrouiller un trait, puis « Vider le calque » — par le panneau de calques ET par le scrub à
+  trois doigts.`,
+  regarder:`Mesuré : <code>vivants [0,1] · verrouillés [1]</code> → <code>vivants []</code>.
+  <strong>Antérieur</strong> à la décision du verrou, et <strong>annulable par ⌘Z</strong>.`},
+ {id:'R3', ref:'4.1-3', nom:'« Ajuster » tape le mur de zoom en silence',
+  geste:`Geste : <strong>D.6.2</strong>.`,
+  regarder:`<code>fitTo</code> applique le plafond mais ne lève pas l'annonce, alors que la molette
+  l'annonce.`},
+ {id:'R4', ref:'4.1-4', nom:'Le spectre du surligneur',
+  geste:`Gomme pixel sur de l'encre <strong>translucide</strong>, puis armer un aperçu de découpe.`,
+  regarder:`L'aperçu de découpe ne récupère PAS le trou de la gomme pixel sur une encre translucide.
+  Mécanisme exact : un filtre d'alpha rend le conteneur dans une RenderTexture, et
+  <code>RenderTarget.defaultOptions</code> vaut <code>{ depth: false }</code> — sans tampon de
+  profondeur, le test de profondeur <strong>réussit toujours</strong> (GL ES 3.0 §4.1.5).
+  <strong>Ce n'est pas une régression</strong> : le spectre existait déjà. Trois sorties, toutes
+  coûteuses, aucune promise.`},
+ {id:'R5', ref:'4.1-5', nom:'La gomme MASQUE au lieu d’effacer — la racine commune', prio:'neuf',
+  geste:`Gommer une zone, puis y déplacer une sélection.`,
+  regarder:`La gomme pixel pose une bande invisible : l'encre reste dessous (c'est ce qui la rend nette
+  à tout zoom), donc la gomme est un <strong>OBJET du document</strong> et participe aux sélections.
+  <strong>Les deux comportements possibles sont mauvais</strong> : si la gomme suit la sélection, le
+  morceau déplacé arrive <em>dentelé</em> ; si elle ne suit pas, il arrive <em>rebouché</em> — et c'est
+  le bug que tu avais signalé (leçon n°53). Mesuré : le déplacement est <strong>identique</strong> avec
+  et sans le correctif du spectre (3 522 px, 415 colonnes, 28 créneaux). La seule sortie est un
+  <strong>booléen sur contours</strong>, et c'est <strong>la même brique</strong> que « le lasso doit
+  être respecté ». <strong>Tes deux plus gros constats convergent sur UN chantier.</strong>`},
+ {id:'R6', ref:'4.1-6', nom:'Un booléen armé pendant un lasso est perdu au pan',
+  geste:`Même chose que <strong>C.8</strong> — coche là-bas si tu l'as déjà jugé.`,
+  regarder:`Nuance du correctif <code>c044a14</code>.`},
+ {id:'R7', ref:'4.1-7', nom:'Les booléens reprennent le PARENT ENTIER sur une découpe en biais',
+  geste:`Ajouter / Retirer / Intersecter sur un morceau coupé en biais.`,
+  regarder:`Ça reprend le <strong>trait complet</strong> plutôt qu'un morceau. C'est le choix
+  <strong>SÛR</strong> — jamais une coupe fausse écrite dans le document. Le point de matérialisation
+  juste serait le POSÉ du geste, où l'opération n'est pas encore connue : c'est une tranche à part.`},
+ {id:'R8', ref:'4.2-1', nom:'Débord du morceau pris au lasso — 4,50 % contre une cible de 1 %',
+  geste:`Visible sur les gestes D.1.x.`,
+  regarder:`Le morceau n'est pas exactement le complément de son trou. Cible <strong>1 %</strong>,
+  mesuré <strong>4,50 %</strong> — il valait 15,13 % avant les deux campagnes, puis 10,71 %.
+  <strong>Rouge assumé au banc, 3,4× mieux qu'au départ.</strong>`},
+ {id:'R9', ref:'4.2-2', nom:'Encoches en dents de scie sur un lasso bien tremblé',
+  geste:`Geste : <strong>D.1.9</strong>.`,
+  regarder:`<strong>Réduit, pas annulé</strong> — le résidu est imprimé à chaque exécution du banc.`},
+ {id:'R10', ref:'4.2-3', nom:'Débord du geste « bout rond » — 16,1 %, mais le MANQUE est identique',
+  geste:`Un morceau plus court que la laisse.`,
+  regarder:`Le plancher plafonne la fenêtre : 10,52 % → <strong>16,1 %</strong>, mais le
+  <strong>MANQUE est identique</strong> (18 px, 1,05 %) sous les trois fenêtres —
+  <strong>aucune encre détruite</strong>. Le cas nominal, lui, gagne 4,4 points.
+  <strong>Arbitrage parqué.</strong>`},
+ {id:'R11', ref:'4.2-4', nom:'La rotation d’un morceau coupé — REDEVENU VERT',
+  geste:`Couper un morceau au lasso, le faire tourner.`,
+  regarder:`Écart de <strong>1,34 point</strong> au témoin, contre une borne de <strong>2</strong>
+  (<code>ROT_MAX</code>). Il était monté à 2,30, que tu avais expédié rouge le 19 août :
+  <strong>la question est caduque</strong>.`},
+ {id:'R12', ref:'4.2-5', nom:'La fenêtre du garde de découpe est étroite à zoom 1',
+  geste:`Fentes de découpe fines à zoom 1.`,
+  regarder:`Sous ~11 px de fente c'est un <em>autre</em> garde qui refuse d'abord, parce que les
+  sections transverses sont calculées PAR POINT de la médiane. Seuil décisif mesuré entre
+  <strong>12 px</strong> (refusé, marge 0,60) et <strong>14 px</strong> (passe, marge 1,48).
+  <strong>Signalé, pas un défaut du garde.</strong>`},
+ {id:'M1', ref:'5.6-1', nom:'Les fps réels — tout a été mesuré sous SwiftShader', prio:'neuf',
+  geste:`Dessine normalement, HUD ouvert (touche <code>d</code>), sur une planche ordinaire puis sur
+  <code>?seed=8000</code> dézoomé.`,
+  regarder:`<strong>Tous les fps du corpus ont été mesurés sous rasterisation logicielle.</strong> Le
+  60 / 120 réel, c'est ta machine qui le dit — pas moi. Note le chiffre que tu vois.`},
+ {id:'M2', ref:'5.6-2', nom:'La fluidité du rejeu vidéo en vue dense (v10, T8)', prio:'neuf',
+  geste:`Rejeu vidéo sur une vue dense (<code>?seed=8000</code>).`,
+  regarder:`Chez moi : <strong>19 images pour 5 s</strong> à 8 000 traits, jusqu'à <strong>798 ms</strong>
+  entre deux images — dont <strong>786 sont le rendu de la scène</strong>, pas la reconstruction (le
+  palier de reconstruction est borné à 12 ms, mesuré). Sur ton GPU ce devrait être tout autre chose,
+  <strong>mais je ne peux pas le mesurer et je ne l'affirme pas</strong>. C'est l'un des deux risques
+  « machine de Reda » en tête du dossier de la vague 10.`},
+ {id:'M3', ref:'5.6-3', nom:'Le coût du compositeur de la passe design', prio:'neuf',
+  geste:`Dessine avec le panneau design ouvert, puis fermé, et compare au doigt.`,
+  regarder:`Flou d'arrière-plan doublé, douze surfaces : <strong>0,1 ms médian par trame de tracé chez
+  moi</strong>, panneau ouvert comme fermé — mais <strong>c'est le compositeur qui le paie, pas le
+  ticker</strong>, et c'est exactement ce qu'un banc ne sait pas voir. Le second risque « machine de
+  Reda ».`}
+],
+apres:`<div class="encart"><p><strong>LES LIMITES CONNUES, DITES D'AVANCE</strong> — pour que tu ne
+les découvres pas. Chacune est mesurée, chacune a une raison, aucune n'est un oubli.</p>
+<p><strong>Le zoom : deux grandeurs, et il faut les deux.</strong> Tu vas lire deux chiffres qui n'ont
+pas l'air d'accord. Ils le sont — ils ne mesurent pas la même chose. <strong>La butée ×10^11 est un
+FAIT</strong> : c'est là que le zoom s'arrête, et c'est ce que l'app t'annonce. C'est un
+<em>RATIO</em>, pas un zoom absolu : de l'encre posée profond l'ouvre. <strong>La fidélité de bord
+~10^13 est une QUALITÉ</strong> : c'est là où l'encre ancienne commence à dériver sous le pixel.</p>
+<p>Après la tranche T3 « clip au visible » : encre couvrante à 10^11/10^13/10^14/10^15 passée de
+<strong>0 % à ~50 %</strong> · pire étendue écran d'un trait <strong>4,32e17 px → 9,61e3 px</strong> ·
+« structure » 10^10 → <strong>10^15</strong> · « bord » 10^10 → <strong>10^13</strong>. Le gain est
+<em>attribué</em> au clip, pas seulement constaté (la contre-preuve <code>?fenetre=0</code> retombe à
+10^10). <strong>Ce que T3 ne touche pas</strong> : le <strong>quantum de pan, figé au-delà de
+10^13</strong> — c'est la phase 2, qui n'est pas finie.</p>
+<p><strong>Le texte est en CONTOUR, pas en PLEIN.</strong> Les lettres sont creuses, contre-poinçons
+compris — c'est l'attribut <em>Outline</em> de Procreate, une vraie fonction, mais l'inverse du défaut
+attendu. La tranche des glyphes pleins (8.8) a été reportée avec son chiffre.
+<strong>Contrainte de plateforme</strong> : aucun navigateur ne donne les contours d'une police système
+(protection anti-fingerprinting). La liste des polices vectorielles sera donc courte, et ce n'est pas
+un oubli.</p>
+<p><strong>La réjection de paume est PARTIELLE.</strong> Ce qui existe est un filet : le geste en cours
+est abandonné, mais <strong>il n'y a aucune réjection à l'ingestion</strong> — le contact tactile n'est
+jamais ignoré <em>a priori</em> sur sa taille ou sa forme. Une vraie réjection demanderait la surface
+de contact, que le navigateur ne donne pas de façon fiable.</p>
+<p><strong>La vue LOINTAINE ne porte aucun effet d'ajustement</strong> (flou, bruit, lueur, trame) : en
+vue dense ce sont les <em>tuiles</em> qui affichent, et elles sont cuites sans les passes. L'export
+d'une vue dense <strong>REFUSE</strong> plutôt que de sortir une image que le document dément. Et un
+flou ne se re-tessellise pas — aucun logiciel ne sait faire ça.</p></div>`},
+
+{
+id:'arbitrages', nom:'Arbitrages', duree:'ta décision',
+titre:'Les sept questions qui ne peuvent venir que de toi',
+sous:'§ 2, § 5.1 et les questions ouvertes du 22 août',
+chapeau:`<p><strong>Aucune ne bloque quoi que ce soit.</strong> « Oui », « non » ou « plus tard »
+suffit pour chacune. Elles sont ici parce qu'elles n'ont pas de siège dans un dossier de vague, ou
+parce qu'elles commandent un chantier entier.</p>`,
+tests:[
+ {id:'Q1', type:'question', ref:'Q1', nom:'Les dossiers de repères — comment devraient-ils se remplir ?',
+  prio:'neuf',
+  geste:`Aujourd'hui, <strong>aucun geste ne le permet</strong> : 41 positions de dépôt essayées,
+  aucune n'y fait entrer une ligne. Un dossier resté vide disparaît au rechargement. Le remède n'est
+  pas le même selon ta réponse, et c'est ta fonctionnalité — tu en as créé au moins deux.`,
+  options:[
+   ['depot','<b>On y DÉPOSE.</b> Comme le Finder ou Procreate : on traîne un repère sur le dossier et il y entre.'],
+   ['plage','<b>Le dossier ENGLOBE une plage.</b> On l’ouvre autour de ce qu’il contient, et tout ce qui est dedans lui appartient.'],
+   ['plus-tard','<b>Plus tard.</b> Retire le bouton « Dossier » en attendant, plutôt que de laisser un geste qui ne marche pas.']],
+  src:'constat n°26 — remède en 3 pièces, suspendu à ta réponse'},
+ {id:'Q2', type:'question', ref:'Q2', nom:'Échap pendant un glisser — doit-il aussi fermer le panneau ?',
+  geste:`Aujourd'hui il fait les deux : il annule le glisser <strong>et</strong> il referme le panneau.
+  C'est le comportement d'avant, conservé tel quel. On peut le faire n'annuler que le glisser.`,
+  options:[
+   ['deux','<b>Garder les deux.</b> Échap = « je sors de tout », c’est cohérent avec le reste.'],
+   ['glisser','<b>N’annuler que le glisser.</b> Le panneau reste ouvert ; un second Échap le ferme.']]},
+ {id:'Q3', type:'question', ref:'Q3', nom:'La restauration de ta sauvegarde archivée', prio:'bloq',
+  geste:`⚠️ <strong>Elle REMPLACERAIT ton document actuel.</strong> D'après le décompte : tu as
+  <strong>734 traits aujourd'hui</strong> contre <strong>704 dans l'archive</strong> — le travail du
+  jour serait perdu. L'archive est vérifiée intacte (<code>nd</code> préservés, sha 4406bd8c) et je ne
+  la toucherai pas.`,
+  options:[
+   ['non','<b>Non, garde-la en archive.</b> Mon document actuel est le bon.'],
+   ['oui','<b>Oui, restaure — mais exporte d’abord ce que j’ai maintenant.</b>'],
+   ['plus-tard','<b>Plus tard.</b> Pas maintenant, on en reparle.']]},
+ {id:'Q4', type:'question', ref:'Q4', nom:'La coupe oblique — faut-il payer l’élargissement du recouvrement ?',
+  prio:'neuf',
+  geste:`<strong>C'est UNE seule question pour DEUX outils.</strong> Sur ton geste de la capture n°21
+  (trait épais, lasso peu incliné), il manque un <strong>facteur 2,2</strong> pour que la coupe suive
+  le lasso sans détruire de l'encre ailleurs. La lame ⌥ est tombée sous exactement la même loi le
+  19 août : sur un trait épais, la face de coupe ne suit la lame que jusqu'à <strong>~15° de la
+  perpendiculaire</strong> ; sur un trait fin, jusqu'à 45° et au-delà.<br>
+  La bande intermédiaire a été <strong>balayée : elle est vide</strong> — il faudrait accorder ~2,2 pas
+  à la coupure franche d'un trait épais <em>sans</em> en accorder autant au régime du remplissage, ce
+  qu'un facteur global ne peut pas faire. Le gain existe ailleurs et il est mesuré : débord des lassos
+  à main levée <strong>−8 %</strong> à petit rayon, cas nominal 10,71 % → 4,50 %.`,
+  options:[
+   ['accepter','<b>J’accepte.</b> La coupe oblique ne s’applique qu’aux traits fins ou aux lassos franchement en travers.'],
+   ['payer','<b>Il faut payer l’élargissement du recouvrement</b> — la tranche « recouvrement exact ». Les deux outils se ferment ensemble.']],
+  src:'§ 5.1 — ta réponse vaut pour le lasso ET pour la lame'},
+ {id:'Q5', type:'question', ref:'Q5', nom:'Assainir les gommes anciennes ?',
+  geste:`Jusqu'ici, gommer posait une <strong>bande invisible</strong> qui MASQUE l'encre sans la
+  retirer — c'est ce qui rendait une zone gommée <em>piégée</em> (ton constat du 2 août : « le
+  déplacement d'une sélection se place toujours sous la gomme »). Depuis le 19 août, un coup de gomme
+  <strong>DÉCOUPE</strong> : la zone devient vide. Mesuré, sur le même geste — déposer un trait sur une
+  zone gommée : <strong>avant +0 px</strong> (la bande mord exactement l'encre qui arrive) contre
+  <strong>après +2 448 px</strong> (la zone se remplit).<br>
+  ⚠️ Mais <strong>ça ne vaut que pour les gestes faits à partir de maintenant</strong>. Tes documents
+  existants portent des bandes déjà enregistrées, et elles ne sont pas converties : convertir un
+  document <em>à son ouverture</em> le modifierait sans geste de ta part, donc sans pas d'undo naturel,
+  avec l'autosave derrière. <strong>Les deux mondes coexistent, et la frontière est le moment du GESTE,
+  pas celui du document.</strong>`,
+  options:[
+   ['bouton','<b>Oui, un bouton explicite</b> « assainir les gommes anciennes », avec son pas d’undo et son budget, que je déclenche quand je veux.'],
+   ['laisser','<b>Non, laisse-les telles quelles.</b> Je vis avec la frontière.']],
+  src:'§ 2.4'},
+ {id:'Q6', type:'question', ref:'Q6', nom:'La boucle ronde — le rétroactif sur tes anciens traits souris',
+  prio:'neuf',
+  geste:`À la souris et au trackpad, la largeur du trait vient de la <strong>vitesse de la main</strong>.
+  Cette pression simulée était normalisée par la <em>taille de brosse</em> : dès que la main avançait
+  de plus de <code>taille</code> px entre deux points, elle saturait — le Stylo rendait
+  <strong>41 %</strong> de sa largeur nominale et le pinceau <strong>31 %</strong>. C'est ce qui était
+  sous ton constat « la boucle n'est pas vraiment ronde ». La normalisation est désormais une
+  constante, <code>PAS_REFERENCE = 34</code> px écran.<br>
+  ⚠️ <strong>ET C'EST RÉTROACTIF SUR TES DESSINS DÉJÀ FAITS</strong> : un trait rangé garde ses points
+  bruts, pas son rayon, donc la récurrence est rejouée à chaque re-tessellage. Tes anciens traits
+  souris vont s'épaissir vers la largeur que leur curseur annonçait à l'époque — mesuré
+  <strong>+131 % à la plume, +212 % au pinceau, +26 % au surligneur</strong>. Seuls les morceaux
+  DÉCOUPÉS y échappent (ils portent un rayon déjà baké).<br>
+  <strong>Pour comparer sur TES dessins</strong> : la porte <code>?pression=v1</code> rétablit
+  l'ancienne normalisation, d'un simple rechargement. Ce n'est pas une option de produit — c'est un
+  instrument de gate, à retirer une fois que tu auras tranché.`,
+  options:[
+   ['garder','<b>(a) Garder le rétroactif.</b> C’est une RÉPARATION : mes vieux traits deviennent ce que leur curseur promettait.'],
+   ['baker','<b>(b) D’abord « baker le rayon AU POSÉ ».</b> Les deux mondes séparés proprement : l’ancienne encre gelée telle qu’elle est, la neuve corrigée.'],
+   ['v1','<b>(c) Rester en v1 pour toujours.</b> On annule le changement.']],
+  src:'§ 2.5 — commit d3f1064'},
+ {id:'Q7', type:'question', ref:'Q7', nom:'Veux-tu pouvoir REMPLIR la zone délimitée par tes traits ?',
+  prio:'neuf',
+  geste:`Posé au cadrage de la vague 5 et <strong>jamais tranché</strong>. C'est le seul arbitrage de
+  toute la vague dont la réponse ouvre ou ferme un chantier entier : il commande <strong>ColorDrop,
+  SwatchDrop, la Reference layer, Live Paint et Shape Builder</strong> — cinq entrées de parité
+  Procreate d'un coup.`,
+  options:[
+   ['oui','<b>Oui, c’est une fonction que je veux.</b> Ouvre le chantier.'],
+   ['non','<b>Non.</b> Je dessine, je ne remplis pas — ferme les cinq entrées.'],
+   ['plus-tard','<b>Plus tard.</b> Pas une priorité maintenant.']],
+  src:'comparatif-procreate.md §3, arbitrage B'}
+]}
+];
+
+/* ============================ L'INSTRUMENT ============================ */
+
+const CLE='encre-pupitre-v1';
+let etat={};
+try{ etat=JSON.parse(localStorage.getItem(CLE)||'{}')||{} }catch(e){ etat={} }
+function sauver(){ try{ localStorage.setItem(CLE,JSON.stringify(etat)) }catch(e){} }
+function fiche(id){ if(!etat[id]) etat[id]={v:'todo',note:'',opt:''}; return etat[id] }
+
+const TOUS=ONGLETS.flatMap(o=>o.tests.map(t=>({...t,onglet:o.id})));
+let actif=ONGLETS[0].id, filtre=false;
+
+const $rail=document.getElementById('rail');
+const $pan=document.getElementById('panneau');
+const $intro=document.getElementById('intro');
+
+const PUCES={bloq:'bloquant',neuf:'neuf',reel:'sur ton document'};
+
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+function compte(oid){
+  const l=TOUS.filter(t=>t.onglet===oid);
+  const rep=l.filter(t=>fiche(t.id).v!=='todo').length;
+  const ko=l.filter(t=>fiche(t.id).v==='ko').length;
+  return {total:l.length,rep,ko};
+}
+
+function dessineRail(){
+  $rail.innerHTML='';
+  ONGLETS.forEach(o=>{
+    const c=compte(o.id);
+    const b=document.createElement('button');
+    b.className='tab'; b.type='button'; b.setAttribute('role','tab');
+    b.setAttribute('aria-selected',String(o.id===actif));
+    b.innerHTML=esc(o.nom)+' <span class="n">'+c.rep+'/'+c.total+'</span>'+
+      (c.ko?'<span class="pastille" title="'+c.ko+' problème(s)"></span>':'');
+    b.onclick=()=>{ actif=o.id; dessineRail(); dessinePanneau(); window.scrollTo({top:0,behavior:'instant'}) };
+    $rail.appendChild(b);
+  });
+  majScore();
+}
+
+function majScore(){
+  const rep=TOUS.filter(t=>fiche(t.id).v!=='todo').length;
+  const ko=TOUS.filter(t=>fiche(t.id).v==='ko').length;
+  document.getElementById('jauge').style.width=(rep/TOUS.length*100)+'%';
+  document.getElementById('score').innerHTML='<b>'+rep+'</b> / '+TOUS.length+' répondus'+
+    (ko?' · <b>'+ko+'</b> à revoir':'');
+}
+
+function dessinePanneau(){
+  const o=ONGLETS.find(x=>x.id===actif);
+  $intro.innerHTML='<strong>'+esc(o.duree)+'</strong> — ce pupitre <em>ordonne</em> le corpus, il ne le '+
+    'remplace pas. Trois états par ligne, une note libre par ligne, et le bouton « Copier mon '+
+    'compte-rendu » me renvoie tout ce que tu auras marqué.';
+  let h='<h2 class="titre-onglet">'+esc(o.titre)+'</h2><p class="sous">'+esc(o.sous)+' · '+esc(o.duree)+'</p>';
+  h+='<div class="intro">'+o.chapeau+'</div>';
+  if(o.encart) h+='<div class="encart">'+o.encart+'</div>';
+  h+='<div class="liste">';
+  o.tests.forEach(t=>{ h+=carte(t) });
+  h+='</div>';
+  if(o.apres) h+=o.apres;
+  $pan.innerHTML=h;
+  o.tests.forEach(t=>branche(t));
+  appliqueFiltre();
+}
+
+function carte(t){
+  const f=fiche(t.id);
+  let h='<article class="fiche'+(t.type==='question'?' question':'')+'" data-etat="'+f.v+'" id="f-'+t.id+'">';
+  h+='<div class="tete"><span class="ref">'+esc(t.ref)+'</span><span class="nom">'+esc(t.nom)+'</span>';
+  h+='<span class="puces">';
+  if(t.prio) h+='<span class="puce '+(t.prio==='bloq'?'bloq':t.prio==='reel'?'tab':'neuf')+'">'+PUCES[t.prio]+'</span>';
+  if(t.puce) h+='<span class="puce doc">'+esc(t.puce)+'</span>';
+  h+='</span></div>';
+  h+='<div class="corps">';
+  if(t.geste) h+='<div class="bloc"><span class="lab">'+(t.type==='question'?'Ce qui est en jeu':'Le geste')+'</span>'+t.geste+'</div>';
+  if(t.regarder) h+='<div class="bloc regarder"><span class="lab">À regarder</span>'+t.regarder+'</div>';
+  if(t.hors) h+='<div class="bloc"><span class="lab">Ce qui n’est pas couvert</span>'+t.hors+'</div>';
+  if(t.options){
+    h+='<div class="choix">';
+    t.options.forEach(([v,lib])=>{
+      h+='<label class="ch" data-pris="'+(f.opt===v?'1':'0')+'"><input type="radio" name="q-'+t.id+'" value="'+v+'"'+
+        (f.opt===v?' checked':'')+'><span>'+lib+'</span></label>';
+    });
+    h+='</div>';
+  }
+  if(t.src) h+='<p class="src">↳ '+esc(t.src)+'</p>';
+  h+='</div>';
+  h+='<div class="commande">';
+  const ets=t.type==='question'
+    ? [['todo','À décider'],['ok','C’est ma réponse'],['ko','J’en veux parler']]
+    : [['todo','À faire'],['ok','Conforme'],['ko','Problème']];
+  ets.forEach(([v,lib])=>{
+    h+='<button type="button" class="et" data-v="'+v+'" data-id="'+t.id+'" aria-pressed="'+(f.v===v)+'">'+esc(lib)+'</button>';
+  });
+  h+='<textarea class="note" data-id="'+t.id+'" rows="1" placeholder="'+
+     (t.type==='question'?'ta réponse, tes nuances…':'note libre — ce que tu as vu, ce qui te gêne…')+
+     '">'+esc(f.note)+'</textarea>';
+  h+='</div></article>';
+  return h;
+}
+
+function branche(t){
+  const el=document.getElementById('f-'+t.id);
+  el.querySelectorAll('.et').forEach(b=>{
+    b.onclick=()=>{
+      const f=fiche(t.id); f.v=b.dataset.v; sauver();
+      el.dataset.etat=f.v;
+      el.querySelectorAll('.et').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.v===f.v)));
+      dessineRail(); appliqueFiltre();
+    };
+  });
+  const n=el.querySelector('.note');
+  n.oninput=()=>{ fiche(t.id).note=n.value; sauver() };
+  el.querySelectorAll('.ch input').forEach(r=>{
+    r.onchange=()=>{
+      const f=fiche(t.id); f.opt=r.value;
+      if(f.v==='todo'){ f.v='ok'; el.dataset.etat='ok';
+        el.querySelectorAll('.et').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.v==='ok')));
+        dessineRail(); }
+      sauver();
+      el.querySelectorAll('.ch').forEach(c=>c.dataset.pris=(c.querySelector('input').checked?'1':'0'));
+      appliqueFiltre();
+    };
+  });
+}
+
+function appliqueFiltre(){
+  document.querySelectorAll('.fiche').forEach(el=>{
+    const id=el.id.slice(2);
+    el.classList.toggle('cachee', filtre && fiche(id).v==='ok');
+  });
+}
+
+/* ---------- compte-rendu ---------- */
+function rapport(){
+  const d=new Date().toISOString().slice(0,10);
+  let L=['# Gate — compte-rendu de Reda ('+d+')',''];
+  const rep=TOUS.filter(t=>fiche(t.id).v!=='todo').length;
+  const ko=TOUS.filter(t=>fiche(t.id).v==='ko');
+  L.push(rep+' / '+TOUS.length+' lignes répondues · '+ko.length+' à revoir.','');
+
+  if(ko.length){
+    L.push('## ⚠️ CE QUI NE VA PAS','');
+    ko.forEach(t=>{
+      const f=fiche(t.id);
+      L.push('- **['+t.ref+'] '+t.nom+'**'+(f.opt?' — choix : `'+f.opt+'`':''));
+      if(f.note.trim()) L.push('  > '+f.note.trim().replace(/\n/g,'\n  > '));
+    });
+    L.push('');
+  }
+  const rq=TOUS.filter(t=>t.type==='question'&&fiche(t.id).v==='ok');
+  if(rq.length){
+    L.push('## MES RÉPONSES AUX ARBITRAGES','');
+    rq.forEach(t=>{
+      const f=fiche(t.id);
+      const lib=(t.options||[]).find(o=>o[0]===f.opt);
+      L.push('- **'+t.ref+' — '+t.nom+'**');
+      L.push('  → '+(lib?lib[1].replace(/<\/?b>/g,'**'):'(pas d’option cochée)'));
+      if(f.note.trim()) L.push('  > '+f.note.trim().replace(/\n/g,'\n  > '));
+    });
+    L.push('');
+  }
+  const notes=TOUS.filter(t=>t.type!=='question'&&fiche(t.id).v==='ok'&&fiche(t.id).note.trim());
+  if(notes.length){
+    L.push('## REMARQUES SUR CE QUI EST CONFORME','');
+    notes.forEach(t=>{ L.push('- **['+t.ref+'] '+t.nom+'** — '+fiche(t.id).note.trim().replace(/\n/g,' ')) });
+    L.push('');
+  }
+  L.push('## PAR BLOC','');
+  ONGLETS.forEach(o=>{
+    const c=compte(o.id);
+    const reste=TOUS.filter(t=>t.onglet===o.id&&fiche(t.id).v==='todo').map(t=>t.ref);
+    L.push('- **'+o.nom+'** — '+c.rep+'/'+c.total+' répondus'+(c.ko?', '+c.ko+' à revoir':'')+
+      (reste.length?' · reste : '+reste.join(', '):' · **complet**'));
+  });
+  return L.join('\n');
+}
+
+const $rap=document.getElementById('rapport'), $txt=document.getElementById('txtRapport');
+document.getElementById('btRapport').onclick=()=>{
+  $txt.value=rapport(); $rap.hidden=false;
+  document.getElementById('piedRapport').textContent='Colle-le-moi dans le chat — je repars de là.';
+  $txt.focus(); $txt.select();
+};
+document.getElementById('btFermer').onclick=()=>{ $rap.hidden=true };
+$rap.onclick=e=>{ if(e.target===$rap) $rap.hidden=true };
+document.getElementById('btCopier').onclick=async()=>{
+  const p=document.getElementById('piedRapport');
+  try{ await navigator.clipboard.writeText($txt.value); p.textContent='✔ Copié. Colle-le-moi dans le chat.' }
+  catch(e){ $txt.focus(); $txt.select(); p.textContent='La copie automatique est bloquée ici — le texte est sélectionné, fais ⌘C.' }
+};
+document.getElementById('btFiltre').onclick=e=>{
+  filtre=!filtre; e.currentTarget.setAttribute('aria-pressed',String(filtre));
+  e.currentTarget.textContent=filtre?'Tout remontrer':'Ne montrer que ce qui reste';
+  appliqueFiltre();
+};
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$rap.hidden) $rap.hidden=true });
+
+function majHauteur(){
+  const h=document.getElementById('chapeau').offsetHeight;
+  document.documentElement.style.setProperty('--h-chapeau',h+'px');
+}
+addEventListener('resize',majHauteur);
+
+dessineRail(); dessinePanneau(); majHauteur();
+</script>

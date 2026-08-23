@@ -7,9 +7,20 @@
 > Chaque section porte la date et le commit de son état ; si une section n'a
 > pas de date, elle n'a pas été revue depuis l'entête.
 >
-> Une **version à cases cochables** de ce dossier existe en artifact
-> (« Pupitre de gate ») — elle est GÉNÉRÉE depuis ce fichier, qui reste la
-> seule source de vérité.
+> **⚠️ CE FICHIER N'EST PLUS LE SEUL À LIRE POUR LE GATE (2026-08-23).** Le
+> **Pupitre de gate** (`docs/pupitre-de-gate.html`, publié en artifact) est
+> désormais un **SUR-ENSEMBLE** : il reprend les §§ 1, 2, 4 et 5 d'ici, y ajoute
+> les six tranches du 2026-08-22 (`docs/tests-2026-08-22.md`), les trois
+> constats n°25/26/27, et les trois mesures qui n'attendent que la machine de
+> Reda — **63 tests et 7 arbitrages, en 7 onglets à cases cochables**, avec un
+> compte-rendu copiable.
+>
+> Répartition des rôles : **ce fichier reste la source pour la PROSE** (les
+> chiffres, les sources, les autopsies) ; le pupitre est **l'instrument de
+> passage**. Le pupitre n'est PLUS généré mécaniquement d'ici — il est écrit à
+> la main. **Toute correction de fond doit donc être portée aux DEUX.**
+> *(L'ancien « Pupitre de gate » du 2026-08-19 était un rendu automatique de ce
+> seul fichier ; il a été remplacé en place, à la même URL.)*
 
 ## À quoi sert ce document
 
