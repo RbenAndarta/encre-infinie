@@ -692,7 +692,10 @@ chapeau:`<p>Ici, « <strong>Conforme</strong> » veut dire « <em>je l'accepte t
 de l'encre a été corrigé et mesuré ; ce qui reste est nommé, chiffré, et attend ton avis.</p>
 <p>Les trois derniers points sont d'une autre nature : <strong>ils n'ont jamais pu être mesurés</strong>
 — tout a été chronométré sous rasterisation logicielle. C'est ton GPU qui tranche, et je ne peux pas
-le faire à ta place.</p>`,
+le faire à ta place.</p>
+<p><em>Le § 5.6 en compte deux autres, qui vivent ailleurs dans ce pupitre : le tactile hors banc est
+tout l'onglet <strong>Tablette</strong>, et la prémisse Wacom est le <strong>A.2</strong> de
+l'onglet Départ.</em></p>`,
 tests:[
  {id:'R1', ref:'4.1-1', nom:'La gomme PIXEL ignore le verrou par trait',
   geste:`Geste : <strong>D.4.2</strong> (onglet Gestes par outil).`,
@@ -806,6 +809,150 @@ de contact, que le navigateur ne donne pas de façon fiable.</p>
 vue dense ce sont les <em>tuiles</em> qui affichent, et elles sont cuites sans les passes. L'export
 d'une vue dense <strong>REFUSE</strong> plutôt que de sortir une image que le document dément. Et un
 flou ne se re-tessellise pas — aucun logiciel ne sait faire ça.</p></div>`},
+
+{
+id:'tablette', nom:'Tablette', duree:'~40 min',
+titre:'La session tactile, accumulée depuis le 27 juillet',
+sous:'docs/tests-tablette.md · 7 sections · rien ici n’a jamais été jugé par une main',
+chapeau:`<p><strong>C'est ta propre décision du 27 juillet</strong> : tout ce qui exige un écran
+tactile a été ACCUMULÉ au lieu de bloquer chaque tranche. « Rien de ce qui est listé ici n'empêche de
+gater une tranche sur Mac — <strong>mais rien ici n'est prouvé tant qu'on n'y est pas passé</strong>. »
+La session de fin, c'est maintenant.</p>
+<p>Deux gestes de cette liste sont <strong>câblés et mesurés au banc, mais injouables sur le
+MacBook</strong> : un trackpad n'envoie pas d'événements tactiles au canvas. Le <strong>scrub à trois
+doigts</strong> et le <strong>pinch-twist</strong> n'ont donc <em>aucune ligne</em> jugée par une main
+— c'est le seul point de la vague 4 dans ce cas, et il faut le savoir.</p>`,
+encart:`<p><strong>Le montage, et il ne demande rien à installer.</strong>
+<code>npm run dev -- --host</code>, puis ouvre <code>http://192.168.x.x:5173</code> depuis la tablette,
+sur le même Wi-Fi. Aucun environnement à créer, <strong>même code, même build</strong>.</p>`,
+tests:[
+ {id:'T1', ref:'1', nom:'Tap 2 et 3 doigts — ignorés pendant un geste en cours', puce:'verrou de geste',
+  geste:`<strong>Tap 2 doigts = Annuler</strong>, <strong>tap 3 doigts = Rétablir</strong>. Les faire
+  d'abord au repos, puis <strong>pendant un geste en cours</strong>.`,
+  regarder:`Au repos ils agissent ; <strong>pendant un geste ils doivent être IGNORÉS</strong>
+  (verrou de geste).`},
+ {id:'T2', type:'question', ref:'1b', nom:'Le pincement PENDANT un geste de sélection — jamais tranché',
+  prio:'neuf',
+  geste:`Commencer à déplacer une sélection d'un doigt, puis pincer pour zoomer. Aujourd'hui,
+  l'arbitrage <strong>pinch-zoom contre déplacement de sélection</strong> est un backlog de la 3E,
+  assumé et <strong>jamais tranché</strong> — parce qu'il ne se juge qu'au doigt.`,
+  options:[
+   ['zoom','<b>Le pincement gagne.</b> Je veux pouvoir zoomer sans lâcher ma sélection.'],
+   ['selection','<b>La sélection gagne.</b> Une fois le geste commencé, il va au bout ; le pincement est ignoré.'],
+   ['essaye','<b>Je te dirai après l’avoir essayé</b> — note ce que ça fait aujourd’hui.']]},
+ {id:'T3', ref:'2', nom:'Multi-pointeur — les quatre cas, « les plus importants de la liste »',
+  prio:'bloq', puce:'corrigés au banc, jamais sous deux vrais doigts',
+  geste:`<ul>
+  <li><strong>Glisser la sélection d'un doigt, taper « Annuler » de l'autre.</strong></li>
+  <li><strong>Idem avec les boutons de la barre de sélection</strong> : copier, couper, retourner H/V,
+  réinitialiser, supprimer.</li>
+  <li><strong>Poser un second doigt</strong> pendant qu'un premier glisse la sélection.</li>
+  <li><strong>Tracer un lasso d'un doigt et poser l'autre.</strong></li></ul>`,
+  regarder:`Cas 1 et 2 : le geste <strong>survit</strong>, le bouton est <strong>ignoré</strong>. Sans
+  le correctif, l'historique était dépilé en plein geste et le déplacement perdu. Cas 3 : le second
+  doigt ne doit <strong>ni piloter, ni terminer le geste, ni décaler la sélection après ⌘Z</strong>.
+  Cas 4 : le second ne doit <strong>ni allonger le tracé ni le terminer</strong>.`,
+  src:'tranche découpe différée, 2026-07-26 — mesurés au banc synthétique uniquement'},
+ {id:'T4', ref:'3', nom:'Un geste seulement ARMÉ verrouille des contrôles',
+  geste:`Poser un doigt <strong>dans la boîte de sélection, sans bouger</strong>, et essayer les
+  6 boutons de la barre de sélection, Annuler / Rétablir, et le démarrage d'un nouveau lasso.`,
+  regarder:`Tout est <strong>désactivé — alors que rien n'a muté</strong>. C'est
+  <strong>invisible à la Wacom</strong> (un stylet posé sans pression n'émet pas d'événement) et
+  potentiellement gênant au doigt. <strong>À juger sur place</strong> : est-ce que ça te bloque, ou
+  est-ce que ça te protège ?`},
+ {id:'T5', ref:'4', nom:'Stylet — la pression au premier trait',
+  geste:`Si la tablette a un stylet : tracer un <strong>premier</strong> trait après chargement, puis
+  un second, et comparer leur attaque.`,
+  regarder:`Bug signalé sur <strong>Wacom (leçon n°18)</strong>, <strong>jamais reproduit
+  proprement</strong>. Voir s'il existe aussi ici — ce serait la première reproduction franche.
+  <em>(Tilt / azimut : vague 4.7, pas encore implémenté — rien à tester.)</em>`},
+ {id:'T6', type:'question', ref:'5', nom:'QuickMenu — faut-il le tap à QUATRE doigts ?',
+  geste:`Le menu radial s'ouvre par la touche <code>q</code>. <strong>Sur une machine sans clavier, il
+  lui faut un geste</strong>, et le candidat est le <strong>tap à quatre doigts</strong> :
+  <code>nav.ts</code> compte déjà les doigts et 4 est libre (aujourd'hui il retombe sur « rétablir »,
+  qui appartient au tap à trois).<br>
+  <strong>Ce n'est PAS implémenté, et volontairement</strong> : un tap à quatre doigts n'existe pas sur
+  la machine qui sert de juge. Le livrer aurait été livrer une fonctionnalité que personne ne pouvait
+  juger. Maintenant qu'une tablette est de la partie, la question s'ouvre — et trois sous-questions
+  viennent avec : le menu s'ouvre <strong>au CENTRE de l'écran</strong> (au doigt, faut-il qu'il vienne
+  <em>sous la main</em> comme chez Procreate ?) ; « maintenir + glisser + relâcher » allume-t-il le
+  secteur sous le doigt ? ; l'appui long de réassignation se confond-il avec le maintien d'ouverture ?`,
+  options:[
+   ['oui','<b>Oui, implémente le tap à 4 doigts</b> — et amène le menu sous la main, pas au centre.'],
+   ['oui-centre','<b>Oui, mais garde-le au centre</b> de l’écran.'],
+   ['non','<b>Non.</b> La touche <code>q</code> me suffit, je dessine avec un clavier à portée.']]},
+ {id:'T7', ref:'6a', nom:'SCRUB — LA MESURE sur ta main, dix secondes', prio:'neuf',
+  geste:`<strong>1 · Recharge d'abord la page</strong> — la sonde retient un MAXIMUM de session, et un
+  geste circulaire fait plus tôt, même par curiosité, fausserait ta lecture.<br>
+  <strong>2 · Frotte naturellement cinq fois</strong> à trois doigts, comme si tu effaçais un tableau,
+  <em>sans chercher à faire droit</em>.<br>
+  <strong>3 · Dans la console : <code>__encre.scrub()</code></strong>.`,
+  regarder:`Il rend un objet lisible :
+  <code>{ deriveVue: 0.18, deriveSeuil: 0.35, demiToursVus: 14, refusesParDerive: 0, passePx: 40,
+  demiToursExiges: 3, fenetreMs: 1000 }</code><br>
+  <code>deriveVue</code> est la plus grande <strong>dérive latérale relative</strong> de tes
+  demi-tours : à quel point ta main s'écarte de l'axe au lieu de revenir sur ses pas. C'est ce chiffre
+  qui sépare un frottement d'un cercle (<strong>un cercle vaut 1,0</strong>).<br>
+  ⚠️ <strong>Si <code>deriveVue</code> dépasse 0,35</strong> (ou si <code>refusesParDerive</code> n'est
+  pas à zéro alors que tu frottais franchement) : <strong>c'est le seuil qu'il faut monter, pas ta main
+  qu'il faut redresser.</strong> Colle-moi le nombre, je remonte <code>SCRUB_DERIVE_RATIO</code> juste
+  au-dessus. Le seuil actuel vient de <em>mon idée</em> d'un frottement, mesurée sur des gestes
+  synthétiques parfaitement rectilignes — <strong>ta main est le seul étalon qui compte</strong>.<br>
+  Inversement, si <code>demiToursVus</code> reste à 0 pendant que tu frottes, ce n'est pas la dérive :
+  c'est l'amplitude (<code>passePx</code>) ou la cadence (<code>fenetreMs</code>).`,
+  src:'colle-moi la sortie brute dans ta note — c’est le chiffre que j’attends'},
+ {id:'T8', ref:'6b', nom:'SCRUB — les seuils sont-ils au bon endroit ?',
+  geste:`Frotter à trois doigts pour vider le calque, plusieurs fois, à des vitesses et amplitudes
+  différentes.`,
+  regarder:`Il faut aujourd'hui <strong>trois demi-tours d'au moins 40 px chacun, tous dans la même
+  seconde</strong>, à trois doigts. <strong>Trop dur</strong> (on frotte et rien ne vient) ?
+  <strong>Trop facile</strong> (ça part tout seul) ? C'est à une ligne près dans <code>nav.ts</code>.<br>
+  <em>Inutile de re-vérifier ce que le banc prouve déjà</em> : le geste vide le calque actif en UN pas
+  d'undo, un ⌘Z rend tout, et sept gestes voisins ne le déclenchent pas.`},
+ {id:'T9', ref:'6c', nom:'SCRUB — le faux positif en conditions réelles', prio:'bloq',
+  geste:`Dessine <strong>normalement</strong> pendant un moment : pose la paume, repose les doigts,
+  hésite en plein pincement. Ne cherche pas à déclencher le geste — cherche à ne PAS le déclencher.`,
+  regarder:`Le banc joue des gestes propres ; <strong>une vraie main est plus sale</strong>.
+  <strong>Si le calque se vide une seule fois sans que tu l'aies demandé, dis-le : c'est le seul
+  verdict qui compte pour ce geste.</strong>`},
+ {id:'T10', ref:'6d', nom:'SCRUB — la transition 3 → 2 doigts, et le message',
+  geste:`Lever un doigt en plein frottement. Puis déclencher le geste franchement, et regarder le
+  toast — sur un calque plein, puis sur un calque déjà vide.`,
+  regarder:`<strong>La transition</strong> doit rendre le pincement/pan <strong>sans saut</strong>
+  (mesuré au banc : 4 px de pan pour 4 px de doigt, contre <strong>204 px de saut</strong> avant cette
+  tranche — c'est un défaut de pan antérieur que la tranche ferme au passage).<br>
+  <strong>Le message</strong> : « Calque vidé — ⌘Z pour annuler », 2,4 s ; sur un calque déjà vide,
+  « Calque déjà vide » (sans lui, un geste reconnu sur un calque vide serait indiscernable d'un geste
+  non reconnu — leçon n°64). <strong>Faut-il quelque chose de plus visible pour une action aussi
+  destructrice ?</strong>`,
+  hors:`Le <strong>Drawing Pad du Brush Studio</strong> s'efface aussi au scrub chez Procreate. Pas
+  fait : c'est un autre canvas, avec sa propre saisie — à dire si ça te manque.`},
+ {id:'T11', ref:'7a', nom:'PINCH-TWIST — les 8° de zone morte, et le pan qui doit rester droit',
+  prio:'neuf', puce:'câblé, JAMAIS mesuré',
+  geste:`Deux doigts posés, <strong>tordre</strong> le segment qui les relie. Puis, séparément, faire
+  un <strong>pan à deux doigts franc</strong> sans chercher à tourner.`,
+  regarder:`<strong>Rien ne bouge tant que la torsion n'a pas dépassé 8°</strong>
+  (<code>TWIST_ZONE_MORTE</code>) ; au franchissement le seuil est <em>retranché</em>, donc la rotation
+  démarre à zéro et <strong>pas par un saut de 8°</strong>.<br>
+  <strong>Les deux questions :</strong> les 8° sont-ils au bon endroit — trop bas, un pincement pur
+  ferait tourner le canevas sans qu'on l'ait demandé ; trop haut, la torsion paraît coincée. Et
+  surtout : <strong>un pan à deux doigts laisse-t-il le canevas droit ?</strong> C'est la question qui
+  décide — si l'angle dérive en panoramiquant, la zone morte est trop basse (ou il faut exiger que la
+  torsion DOMINE la translation avant de mordre). <em>Deux doigts humains ne restent jamais
+  parallèles.</em>`},
+ {id:'T12', ref:'7b', nom:'PINCH-TWIST — le centroïde, la sortie, et le snap 90°',
+  geste:`Tordre autour d'un détail précis du dessin. Puis regarder en bas à droite. Puis approcher
+  d'un quart de tour.`,
+  regarder:`<strong>Le centroïde tient</strong> : le détail sous tes doigts doit rester sous tes doigts
+  pendant toute la torsion, comme à la souris (mesuré 0 px d'écart en <code>R</code> + glisser).<br>
+  <strong>La sortie existe</strong> : la pastille en bas à droite apparaît dès que ça penche et remet
+  droit d'un tap. <strong>C'est le seul moyen de sortir d'un canevas tourné par accident</strong> — et
+  c'est ta règle : jamais d'état sans indicateur ni sortie.<br>
+  <strong>Le snap 90°</strong> (entrée ±3°, sortie ±5°) s'applique aussi à la torsion : est-ce qu'il
+  aide, ou est-ce qu'il colle trop au doigt ?<br>
+  <em>Pan, pincement et torsion cohabitent dans le même geste — les trois s'appliquent au même
+  mouvement.</em>`}
+]},
 
 {
 id:'arbitrages', nom:'Arbitrages', duree:'ta décision',
