@@ -558,3 +558,99 @@ Coller ceci après /clear :
 > connus se MARQUENT (« ⌛ ROUGE CONNU (Bxx) »), jamais ne se normalisent ;
 > banc:mur-f64 = rouge de référence permanent du mur f64 (vert depuis
 > 453ae6f — s'il re-rougit, une régression est née).
+
+---
+
+## § REPRISE — TOUT ATTEND LE GATE DE REDA (2026-08-31, rien n'a bougé depuis le 23/08)
+
+**L'état est STABLE et le travail est À L'ARRÊT VOLONTAIRE.** Aucun code n'a
+été écrit depuis le 2026-08-23 : le prochain pas n'est pas un chantier, c'est
+**le gate manuel de Reda**. Ne pas ouvrir de tranche avant son retour.
+
+Coller ceci après /clear :
+
+> REPRISE ENCRE INFINIE — le gate attend. Lis d'abord : (1) la mémoire
+> auto-chargée (`encre-campagne-zoom-infini`, `encre-garde-adverse-relance`,
+> `reda-canevas-instrument-debug`, `reda-regle-ux-simple`), (2)
+> `docs/pupitre-de-gate.html` = L'INSTRUMENT DE PASSAGE, (3)
+> `docs/dossier-de-gate-global.md` = la PROSE (chiffres, sources, autopsies),
+> (4) `docs/dettes-zoom-phase2.md` pour la suite technique.
+>
+> ÉTAT DU DÉPÔT : branche `vague10-theme` = **6931a34**. `main` **INTACT** à
+> **799d752** — rien n'y est jamais parti sans son « c'est bon ». Arbre propre.
+>
+> CE QUI A ÉTÉ LIVRÉ LE 22/08 (23 commits, 65de36e → 07e01fa) : T5a `995ad6c`
+> (la donnée ne se perd plus — fusion de table, préservation, verrou d'écriture
+> mono-onglet, `?ro=1`) · T5b `81ccd4f` (la caméra retrouve son lieu ; solde A2)
+> · T5c `d03a91b` (**bug n°1 du gate CLOS** — les repères traversent les
+> étages ; + rite de rebasage rendu racine-seulement, il CORROMPAIT le profond)
+> · T-B27a `57dabcb` (la loupe vit dans le nœud de son trait : 7 décades) ·
+> T-B27b `6bd1aa3` (**bug n°2 CLOS** — les arêtes ont leur propre budget) ·
+> 3 défauts d'interface de Reda (`edaad8f`, `eaa47f4`, `b241175`, `47276b1`).
+>
+> B40 → **B54**, renversé QUATRE fois : il n'y a **AUCUN bug de dessin** — Reda
+> avait raison et m'a contredit à juste titre. Le vrai défaut est que **le FBO
+> d'export n'a aucun attachement de profondeur** (confirmé au niveau GL en
+> interceptant `drawElements`). L'export PNG perd donc les traits du champ
+> qu'un mesh individuel recouvre. ✅ **Le PDF est INDEMNE et mesuré** — c'est le
+> contournement sûr. Remèdes (B) et (C) MORTES par la mesure ; (A) seule, mais
+> le drapeau `depth` n'est pas atteignable par l'API publique de Pixi.
+> **Tranche NON ouverte volontairement**, session dédiée ; premier pas noté au
+> commit `5cfcbfd`.
+>
+> LIVRÉ LE 23/08 (2 commits, docs/ seulement) : **LE PUPITRE DE GATE**
+> `docs/pupitre-de-gate.html` (`7dec711` + `6931a34`), publié en artifact
+> b04e3d0a (l'ancien pupitre du 19/08 remplacé EN PLACE, même URL).
+> **73 tests + 9 arbitrages, 8 onglets**, trois états par ligne, note libre,
+> filtre « ce qui reste », et un bouton qui génère un compte-rendu Markdown
+> qu'il colle dans le chat. Sur-ensemble de `dossier-de-gate-global.md`
+> (939 lignes, **JAMAIS jouées**) + `tests-2026-08-22.md` +
+> **`tests-tablette.md`** (7 sections accumulées depuis le 27/07 par SA
+> décision). Artifact « Audit ZOOM∞ » (290be1f3) mis à jour le même jour.
+> ⚠️ Les veilles live des DEUX artifacts sont TOMBÉES (connexion perdue) :
+> aucune notification n'arrivera si une autre session les republie.
+>
+> **CE QU'ON ATTEND DE LUI, ET RIEN D'AUTRE** :
+> 1. **Le gate**, par le pupitre. Le seul point BLOQUANT de tout le corpus est
+>    **A.2** : Wacom posée et immobile, touche `d`, `events/s` doit rester > 10
+>    — aucun banc ne peut le prouver, le harnais fabrique lui-même le
+>    tremblement qu'il prétend mesurer.
+> 2. **Trois questions qui bloquent du code** : les **dossiers de repères**
+>    (on y dépose façon Finder, ou ils englobent une plage ? — aucun geste ne
+>    les remplit aujourd'hui, 41 positions essayées, et le remède diffère selon
+>    la réponse) · **Échap** pendant un glisser doit-il aussi fermer le panneau ?
+>    · la **restauration de sa sauvegarde** ⚠️ elle REMPLACERAIT son document
+>    (734 traits aujourd'hui contre 704 dans l'archive `sha 4406bd8c`, qui reste
+>    en LECTURE SEULE).
+> 3. **Deux arbitrages de fond** : `?pression=v1` (rétroactif +131 %/+212 % sur
+>    ses anciens traits souris) et **la coupe oblique** (le facteur 2,2 qui
+>    manque au lasso ET à la lame — UN seul chantier « recouvrement exact »
+>    ferme les deux).
+>
+> **QUAND IL AURA RENDU SON COMPTE-RENDU** : le traiter constat par constat
+> AVANT d'ouvrir quoi que ce soit de neuf. Puis, dans cet ordre : **B54**
+> (export sans depth — session dédiée, premier pas = rejouer les bancs d'export
+> avec `depth: true` forcé) → **T6** (proxy + banc > 10^400, exposant ENTIER,
+> aucun 10^N en dur). Dettes ouvertes : B55 (le filet de détection manque),
+> B53, B52, B48, B46/B47, B49, B41-B45, B38-B39, A1/A3/A4, constat n°26.
+>
+> **RÈGLES INCHANGÉES** : port 5173 = REDA, jamais piloté ni mesuré ; UN SEUL
+> onglet sur son document ; **JAMAIS de merge main sans son « c'est bon »** ;
+> 2 gardes bloquantes par tranche ; JETON-MESURE ; manifeste 5 empreintes ;
+> E4 (une bit-identité datée est un tirage) ; **E5 : `git stash` est PARTAGÉ
+> par tout le dépôt — permuter par COPIE**, et `git worktree prune` interdit ;
+> bancs joués AUSSI depuis le chemin à espaces ; neutre `?seed=100000`
+> bit-identique ; aucun 10^N en dur ; rouges connus MARQUÉS, jamais normalisés.
+
+### Les deux règles de méthode nées de la session du 23/08
+
+- **Le pupitre n'est PLUS généré depuis le dossier de gate** — il est écrit à
+  la main et le déborde. Le dossier reste la source de la PROSE, le pupitre est
+  l'instrument de passage : **toute correction de fond va aux DEUX** (note
+  gravée en tête de `dossier-de-gate-global.md`).
+- **Sur un livrable de COUVERTURE, l'oracle est mécanique : énumérer la source,
+  pas la relire.** Un `grep` des cases `- [ ]` a donné le verdict en un appel
+  (100 % couvert) et a fait remonter le seul vrai manque — un renvoi rendu *en
+  prose* vers un document de tests entier. Corollaire : **une relance, pas
+  deux** — un agent qui renvoie une seconde notification vide est un canal mort,
+  faire la vérification soi-même et ne JAMAIS bloquer un livrable dessus.
