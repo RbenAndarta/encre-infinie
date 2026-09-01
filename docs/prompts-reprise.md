@@ -718,101 +718,130 @@ Coller ceci après /clear :
   deux** — un agent qui renvoie une seconde notification vide est un canal mort,
   faire la vérification soi-même et ne JAMAIS bloquer un livrable dessus.
 
-## § CAMPAGNE FINALISATION (rédigé le 2026-09-01 soir, sur la demande de Reda : « finaliser cette application et coder s'il le faut pendant une journée non stop »)
+## § CAMPAGNE FINALISATION — version DÉFINITIVE (2026-09-01 soir, après trois précisions de Reda)
 
-### Le principe : je teste COMME UN HUMAIN en scriptant l'humain, pas en le mimant à la souris
+**La mission, dans ses mots** : « comporte-toi comme un humain », « je veux que tu
+me soulages de ce pupitre de gate et de corriger tous les bugs existants, tous
+ceux qui arriveront », « de A à Z pour enfin commencer à faire tester cette
+application ». Les tests tablette (iPad, Wacom réelle) se font AVEC lui dans une
+session dédiée. Réserve de tokens abondante (« une semaine en 26 heures »).
 
-Reda veut des tests « comme un humain », et il a raison de trouver Claude in
-Chrome trop lent (un aller-retour capture par geste, plusieurs dizaines de
-secondes par pas). La bonne voie est DANS le dépôt depuis le 19/08 :
-`bancs/harnais.mjs` (vrai Chrome, gestes DE CONFIANCE par CDP, `pointerType`
-et pression portés jusqu'au code de dessin) + `bancs/pilote.mjs` (« se servir
-de l'app comme un humain » : vrais boutons, vrais curseurs, vrais modes, jamais
-un réglage par l'état interne). Il manque UNE couche : les **PARCOURS** — des
-scénarios qui enchaînent les gestes de Reda comme il les fait (dessiner un tag,
-zoomer, dupliquer un calque, Alpha Lock, recolorer, sélectionner, tourner,
-Entrée, exporter) avec **une capture PNG à chaque pas que je REGARDE** (Read),
-en plus des sondes de pixels. Cent fois plus rapide que Claude in Chrome,
-rejouable, et chaque parcours devient un test de non-régression.
+### 1. L'instrument : `docs/pupitre-de-gate.html`, joué par moi de bout en bout
 
-**Ça ne remplace PAS Claude in Chrome en totalité, et Reda a raison de le
-dire.** Le corpus des bancs (`docs/corpus-bancs.md`, § « Trous assumés » et
-« Limite structurelle du harnais ») nomme ce que le scripté ne peut pas
-trancher. D'où TROIS ÉTAGES, chacun avec son périmètre :
+Le pupitre (artifact b04e3d0a) = **8 onglets, 73 tests + 9 arbitrages**, un
+objet par test (`id`, `ref`, `nom`, `geste`, `regarder`, drapeaux `bloquant` /
+`ressenti` / `tablette`). C'est LUI que Reda voulait dire par « 180 tests ».
+Ce que « le soulager » veut dire, précisément :
 
-1. **Scripté, Chrome headless** (harnais + pilote + parcours) — la couverture
-   de MASSE : tout geste + résultat visible ou mesurable. Minutes, rejouable,
-   des centaines de cas. C'est l'étage qui fait le gros du gate à la place de
-   Reda.
-2. **Chrome RÉEL piloté** (`chrome-devtools-mcp`, fenêtre visible, GPU réel ;
-   Claude in Chrome pour le smoke final) — ce que le headless FAUSSE par
-   construction : traces de perf (tâches longues, GC, frames), rendu GPU réel
-   et fenêtre occluse, `getCoalescedEvents`/prédiction, bandeau
-   d'automatisation. Une à deux dizaines de cas, pas plus.
-3. **La main de Reda** — la SENSATION (« colle sous la pointe », « le zoom
-   glisse », cadence de l'undo, inertie du pan) et le MATÉRIEL (Wacom :
-   pression réelle, tilt, proximité, échantillonnage — cas A07, A19, O17, O18,
-   P11, P15 « matériel réel obligatoire » + A.2 du pupitre), plus les cas où le
-   banc rend DEUX chiffres sans tiers et où la lecture lui appartient. Une
-   vingtaine de lignes, une demi-heure.
+- **Chaque ligne reçoit un champ `joue`** : `{par:'Claude', date, verdict:
+  OK | KO | MAIN, preuve, note}`. `preuve` = le chemin d'une capture regardée
+  (`docs/captures-claude/<date>/<id>.png`) ou d'une sortie de banc/parcours.
+  Un verdict sans preuve n'existe pas.
+- **Le filtre « ce qui reste » devient « ce qui reste À TA MAIN »**, actif par
+  défaut : les lignes `tablette`, les lignes `ressenti`, A.2 (le seul bloquant)
+  et les cas où un banc rend deux chiffres sans tiers. Tout le reste est joué.
+- **Un KO ouvre un constat** (n°33 et suivants dans
+  `docs/gate-manuel-constats.md`, capture à l'appui), se corrige dans la
+  journée, et la ligne est REJOUÉE avant de passer OK. Priorité absolue à ce
+  qui perd des données.
+- L'artifact est republié EN PLACE (même URL) à chaque compte-rendu, pour qu'il
+  suive depuis son téléphone.
 
-**Les sources de tests, TOUTES, et le tri est mécanique** (leçon du 23/08 :
-énumérer la source, pas la relire) : `docs/parcours-gate.md` (**138 entrées**,
-jugement humain, où c'est / activer / DÉSACTIVER / quoi juger),
-`docs/pupitre-de-gate.html` (**73 tests + 9 arbitrages**, sur-ensemble du
-dossier de gate global et de ses 41 cases), `docs/corpus-bancs.md` (**568 cas
-machine**, dont 198 gestes maladroits, 419 à oracle fort — l'inventaire, pas le
-code), `docs/tests-tablette.md`. Bloc 0 produit UNE table : chaque ligne
-étiquetée SCRIPTÉ / CHROME-RÉEL / MAIN-DE-REDA, avec son parcours ou son banc
-en face, et le pupitre remis à jour pour que Reda n'y voie que ce qui reste à
-sa main. Port 5173 = Reda, toujours ; les parcours tournent sur leur propre
-serveur (`npx vite --port 5174`, `?seed=1`).
+### 2. Comment je joue « comme un humain » — trois étages, pas un
 
-### L'ordre de la journée (régime des marathons : garde bloquante + banc joué + un commit par tranche, JAMAIS de merge sur main)
+1. **Scripté, Chrome headless** — `bancs/harnais.mjs` (gestes de confiance par
+   CDP, pression portée) + `bancs/pilote.mjs` (vrais boutons, vrais curseurs,
+   vrais modes) + **`bancs/parcours.mjs` à écrire** : un parcours par ligne du
+   pupitre, enchaînant les gestes comme Reda les fait, **une capture PNG à
+   chaque pas que je REGARDE** (Read) en plus des sondes. La masse : des
+   dizaines de lignes, des centaines de cas du corpus, en minutes.
+2. **Chrome RÉEL piloté** — `chrome-devtools-mcp` (fenêtre visible, GPU réel,
+   traces de perf) pour ce que le headless fausse par construction
+   (`docs/corpus-bancs.md` § Trous assumés 3) : perf, GPU, fenêtre occluse,
+   coalescence. Claude in Chrome seulement pour le smoke final. Dix à vingt cas.
+3. **Sa main, en session commune** — sensation + matériel (§ 4).
 
-| Bloc | Contenu | Livrable | Ordre de grandeur |
-|---|---|---|---|
-| **0** | `bancs/parcours.mjs` : les parcours humains, captures à chaque pas ; d'abord la REPRODUCTION des constats n°28 et n°29 (captures pendant le glisser) ; puis le tri du pupitre en SCRIPTABLE / MAIN-DE-REDA | parcours + captures + liste des ≈ 13 tests qui restent à Reda | 2 h |
-| **1** | **Bug de l'encre fine** (perte irréversible) : rebasage borné par la finesse du CONTENU (`drawZoomMax` du document, O(1) hors chemin chaud), garde qui REFUSE et LE DIT, banc « N origines restent distinctes » (rouge aujourd'hui → vert) | tranche + banc + leçon | 3 h |
-| **2** | Constats du 26/08 : n°30 (Entrée valide + désélectionne + retour à la pointe ; Échap annule), n°32 (popovers fermés au premier geste, sans trait), n°29 (aperçu de déplacement qui SUIT et qui COMPOSE comme le calque), n°28 (rotation, une fois reproduit) | tranches + parcours qui les prouvent | 3 à 4 h |
-| **3** | n°31 : refonte du modal de sélection en DEUX barres façon Procreate — **maquette d'abord** (frontend-design + handbook), captures soumises à Reda, code ensuite | maquette, puis tranche | 3 h |
-| **4** | Si le temps reste : A3 (fenêtre de clip non rebasée = la forme du symptôme « fond visible dans l'encre dense »), 11A-1 (pannes de persistance muettes), B54 (export sans depth ; PDF = contournement sûr) | tranches | le reste |
+Élargir les tests (sa demande) = au-delà des 73 lignes, jouer le corpus
+`docs/corpus-bancs.md` famille par famille (568 cas, 419 à oracle fort, 198
+gestes maladroits), en commençant par E (sélections), G (calques), O (entrée)
+et Q (maladresse transverse), là où vivent ses cinq constats du 26/08.
 
-Hors journée, documenté et rangé : T6 (> 10^400), trio cutter/lasso/sélection
-(coupe oblique, facteur 2,2), passe des 44 icônes (`supericons` en candidat),
-dettes B41-B55.
+### 3. L'ordre de la journée
 
-### Les règles qui ne bougent pas
-Port 5173 jamais piloté ; un seul onglet sur son document ; `?seed=N≥1` pour
-tout dessin de banc ; deux gardes bloquantes par tranche ; bancs joués depuis
-le chemin à espaces ; rouges connus MARQUÉS, jamais normalisés ; aucun 10^N en
-dur ; `git stash` interdit (permuter par COPIE) ; leçon à chaud dans
-`docs/lecons-erreurs.md`.
+| Bloc | Contenu | Livrable |
+|---|---|---|
+| **0** | Parcours des 73 lignes (8 agents = 8 onglets, en parallèle), captures, premier remplissage de `joue` ; reproduction des constats n°28 et n°29 avec capture PENDANT le glisser | pupitre rempli, liste KO, table SCRIPTÉ / CHROME-RÉEL / MAIN |
+| **1** | **Bug de l'encre fine** (perte irréversible) : rebasage borné par `drawZoomMax` du document, garde qui REFUSE et LE DIT, banc « N origines restent distinctes » | tranche + banc + leçon |
+| **2** | Tous les KO du bloc 0 + constats n°30 (Entrée valide, désélectionne, retour à la pointe ; Échap annule), n°32 (popover fermé au premier geste, sans trait), n°29 (aperçu qui SUIT et COMPOSE comme le calque), n°28 | tranches + parcours qui les rejouent |
+| **3** | n°31 : modal de sélection en DEUX barres façon Procreate — maquette d'abord (captures soumises à Reda dans le compte-rendu), code ensuite | maquette, puis tranche |
+| **4** | Corpus élargi (E, G, O, Q, puis le reste) ; A3, 11A-1, B54 | KO → constats → correctifs |
+| **5** | **Sortie « testeurs »** : `npm run build` vert, tag `v0.9-testeurs` sur la branche, URL de test (le plugin Vercel est installé ; GitHub Pages sinon), un chemin « Signaler » (export `.encre` + capture + console) — à ARBITRER par Reda avant de déployer | proposition chiffrée dans le compte-rendu |
 
-**Réserve de tokens (Reda, 01/09 soir) : « très bonne, une semaine de tokens à
-utiliser en 26 heures ».** Donc PAS d'économie cette fois : Fable à fond, les
-tranches INDÉPENDANTES en parallèle par agents (parcours ∥ bug de l'encre fine ∥
-maquette du modal ∥ inventaire des popovers), `ultracode`/workflows autorisés sur
-les blocs parallélisables, `implementeur-canvas` et `hot-path-guard` peuvent
-passer sur `fable` pour la journée. Ce qui reste SÉQUENTIEL par nature : une
-garde par tranche, un commit par tranche, et la file du chemin chaud (deux
-tranches ne touchent pas `main.ts` en même temps sans permutation par copie).
+Hors journée, rangé : T6, trio cutter (coupe oblique), passe des 44 icônes,
+B41-B55. **Aucun merge sur `main` sans son « c'est bon »** — la version
+testeurs part de la branche.
 
-### PROMPT À COLLER (après relance de la session, pour que typescript-lsp, context7 et chrome-devtools soient chargés)
+### 4. La session commune iPad + Wacom (à planifier avec lui)
 
-> CAMPAGNE FINALISATION — GO de Reda. Lis d'abord : la mémoire auto-chargée,
-> le § CAMPAGNE FINALISATION de `docs/prompts-reprise.md`, les constats n°28-32
-> de `docs/gate-manuel-constats.md` (captures dans `docs/captures-reda/`), et
-> `docs/bug-effondrement-encre-fine.md`. Vérifie que `mcp__context7__*` et
-> `mcp__chrome-devtools__*` sont listés et superpowers en 6.3.0. Branche
-> `vague10-theme`, `main` INTACT. Enchaîne les blocs 0 → 4 en loop, sans arrêt
-> pour test manuel : garde bloquante + banc/parcours joué + un commit par
-> tranche, JAMAIS de merge sur main. Quand un bloc a besoin d'un arbitrage de
-> Reda (maquette du n°31, Échap, restauration), pose la question dans le
-> compte-rendu et passe au bloc suivant. Réserve de tokens ABONDANTE (une
-> semaine en 26 h) : parallélise les tranches indépendantes par agents, pas
-> d'économie. En fin de journée : un compte-rendu constat par constat, la
-> table SCRIPTÉ / CHROME-RÉEL / MAIN-DE-REDA de toutes les sources de tests
-> (parcours 138, pupitre 73+9, corpus 568), et le pupitre à jour où Reda ne
-> voit que ce qui reste à sa main.
+Ce qui l'attend : l'onglet **Tablette** (7 sections de `tests-tablette.md`),
+les lignes `ressenti`, **A.2** (Wacom posée, `events/s` > 10), les six cas
+« matériel réel obligatoire » du corpus (A07, A19, O17, O18, P11, P15), et les
+deux chiffres sans tiers. Durée visée : une heure. À PRÉPARER avant, par moi :
+- servir sur le réseau local (`npx vite --host`, adresse + port donnés) ;
+- iPad = première rencontre de l'app avec Safari iPadOS : `touch-action`,
+  conflits pincer/tourner, rejet de paume, pression/inclinaison/survol de
+  l'Apple Pencil, double-tap — **inventaire des risques et parcours de
+  contrôle écrits avant la session** ;
+- la touche `d` (overlay d'entrée) n'existe pas sur iPad : une bascule
+  tactile, petite tranche ;
+- `__encre.entree()` lisible pendant qu'il dessine (télémétrie, corpus
+  § Limite structurelle) ; `?ro=1` prêt pour les mesures sans écriture.
 
+### 5. Effort, modèle, ultracode — la recommandation
+
+- **Effort `high` en session** (beaucoup de tranches courtes, cadence), monté à
+  **`max` / `ultrathink` sur les trois blocs durs** : l'encre fine, l'aperçu du
+  n°29, B54. `max` partout sur-réfléchit et ralentit la journée sans gain.
+- **Modèle : Fable partout** (réserve abondante) — l'orchestrateur, et les
+  agents `implementeur-canvas` / `hot-path-guard` appelés avec `model: fable`
+  sur les tranches dures, `opus` sur le mécanique pour le débit.
+- **`ultracode` : OUI** sur le bloc 0 (8 onglets en parallèle), sur le tri des
+  sources et sur la reproduction des constats ; OUI sur les correctifs de
+  fichiers DISJOINTS en worktrees (ports distincts, comme B40 et mur-f64) ;
+  **NON** sur `main.ts` : un seul écrivain à la fois (18 000 lignes, E5 :
+  permuter par COPIE, jamais `git stash`).
+- **Cadence** : `/loop` auto-rythmé, un commit par tranche, un compte-rendu
+  toutes les deux heures dans `docs/archives-campagnes/campagne-finalisation/`
+  + pupitre republié, pour qu'il suive sans intervenir.
+
+### 6. Les règles qui ne bougent pas
+Port 5173 = Reda, jamais piloté ; un seul onglet sur son document ; `?seed=N≥1`
+pour tout dessin de banc ; deux gardes bloquantes par tranche ; bancs joués
+depuis le chemin à espaces ; rouges connus MARQUÉS, jamais normalisés ; aucun
+10^N en dur ; leçon à chaud dans `docs/lecons-erreurs.md` ; un verdict sans
+preuve n'existe pas ; un pilote complice ne prouve rien (corpus § Limite).
+
+### PROMPT À COLLER (après relance de la session)
+
+> CAMPAGNE FINALISATION — GO de Reda, de A à Z. Lis d'abord : la mémoire
+> auto-chargée, le § CAMPAGNE FINALISATION (version définitive) de
+> `docs/prompts-reprise.md`, `docs/pupitre-de-gate.html` (l'instrument : 73
+> tests + 9 arbitrages), les constats n°28-32 de `docs/gate-manuel-constats.md`
+> (captures dans `docs/captures-reda/`), `docs/bug-effondrement-encre-fine.md`,
+> et `docs/corpus-bancs.md` § Trous assumés. Vérifie `mcp__context7__*`,
+> `mcp__chrome-devtools__*`, superpowers 6.3.0. `/effort high`. Branche
+> `vague10-theme`, `main` INTACT.
+>
+> Mission : jouer TOUT le pupitre à ma place comme un humain (parcours scriptés
+> + captures regardées ; Chrome réel pour ce que le headless fausse), écrire le
+> champ `joue` de chaque ligne avec sa preuve, ne me laisser que l'onglet
+> Tablette, le ressenti et A.2 pour notre session iPad + Wacom ; corriger tous
+> les KO et les constats n°28-32, l'encre fine d'abord ; élargir au corpus des
+> bancs ; puis me proposer la sortie testeurs. Blocs 0 → 5 en loop, sans arrêt
+> pour test manuel : ultracode sur le bloc 0 et sur tout ce qui est disjoint,
+> un seul écrivain dans main.ts, garde bloquante + banc/parcours joué + un
+> commit par tranche, JAMAIS de merge sur main. Quand un point exige mon
+> arbitrage (maquette du n°31, Échap, déploiement), pose-le dans le
+> compte-rendu et continue. Compte-rendu toutes les deux heures + pupitre
+> republié en place ; en fin de journée, la liste exacte de ce qui reste à ma
+> main et la préparation de la session iPad + Wacom.
