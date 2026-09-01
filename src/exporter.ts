@@ -1,4 +1,4 @@
-import { Rectangle, type Container, type Renderer } from 'pixi.js'
+import { Matrix, RenderTexture, State, type Container, type Renderer } from 'pixi.js'
 import type { Camera } from './camera'
 import type { LayerStack } from './layers'
 import { onPopoverChange, togglePopover } from './tools'
@@ -176,14 +176,27 @@ const PLAFOND_COTE = 8192
  *   backbuffer MSAA×4 ................ 16 o     accumulateur A ......... 4 o
  *   RT de composition, couleur ×4 .... 16 o     accumulateur B ......... 4 o
  *   RT de composition, depth+stencil . 16 o     masque d'écrêtage ...... 4 o
- *   RT d'extraction (MSAA×4) ......... 16 o     lecture + canvas 2D .... 8 o
- *                                                                 total ≈ 84 o
+ *   RT d'extraction (MSAA×4 + résolue) 20 o     lecture + canvas 2D .... 8 o
+ *   RT d'extraction, depth+stencil ... 16 o
+ *   (+4 o : le RT de composition a aussi sa texture résolue à côté du MSAA)
+ *                                                                 total ≈ 108 o
  *
- * 12 Mpx ≈ **1,0 Go transitoire** au pire, ≈ 0,6 Go dans le cas courant (un
+ * La dernière ligne est celle de la dette B54 (`capturerCanvas`) : un
+ * `depth24-stencil8` multi-échantillonné ×4 comme sa couleur, sans lequel
+ * l'export empile dans l'ordre d'insertion là où l'écran empile par profondeur.
+ *
+ * 12 Mpx ≈ **1,3 Go transitoire** au pire, ≈ 0,8 Go dans le cas courant (un
  * calque, blend normal, pas d'écrêtage) — sur la machine PLANCHER de 8 Go. C'est
  * délibérément conservateur : au-delà, ce n'est plus une lenteur mais un onglet
  * qui meurt, et la règle est qu'un refus s'annonce. 12 Mpx laisse passer le 4K
- * UHD (3 840 × 2 160 = 8,3 Mpx) et un 4 000 × 3 000.
+ * UHD (3 840 × 2 160 = 8,3 Mpx), un 4 000 × 3 000 et le preset 4096 en 3:2.
+ *
+ * ⚠️ DÉCISION DU 2026-09-02 (B54, campagne de finalisation) : le tampon de
+ * profondeur de l'extraction a fait passer le coût de 84 à ~108 o/px. Baisser
+ * à 10 Mpx aurait REFUSÉ le preset 4096 px en 3:2 (11,2 Mpx) et en 16:10
+ * (10,5 Mpx) — une régression produit pour tenir un chiffre ; on garde 12 Mpx
+ * et la promesse devient 1,3 Go transitoires, le temps d'un export voulu.
+ * RÉVERSIBLE en une constante ; à rejuger avec Reda au gate sur SA machine.
  *
  * ⚠️ Ce chiffre est une ESTIMATION d'allocation, pas une mesure de pic réel
  * (je ne peux pas instrumenter la RAM du navigateur) : il est à rejuger avec
@@ -198,6 +211,17 @@ const PLAFOND_PIXELS = 12_000_000
  * document d'un million de traits.
  */
 const DRAIN_MS = 4000
+
+/** Transparent, et c'est `noColor` de `generateTexture` à l'identique : le fond
+ * opaque, s'il est demandé, se pose plus tard en `destination-over`. */
+const VIDE: [number, number, number, number] = [0, 0, 0, 0]
+/** Le cadre d'extraction est ancré en (0, 0) et `stage` n'a pas de transform :
+ * la matrice de passe est l'identité, comme le `translate(-region.x, -region.y)`
+ * de `generateTexture`. Constante, jamais mutée. */
+const SANS_DECALAGE = new Matrix()
+/** L'état GL posé avant la capture : `depthMask` vrai (défaut de `State`), le
+ * reste neutre — voir `capturerCanvas`. */
+const ETAT_CAPTURE = new State()
 
 /** Ce que l'exporteur demande à `main.ts` — le moteur reste chez lui. */
 export interface ExportHote {
@@ -583,11 +607,7 @@ export class Exporteur {
       // laquelle l'image sort, sinon un « tout le dessin » exporterait le flou
       // du zoom où l'on se trouvait.
       stack.compose(cam)
-      canvas = r.extract.canvas({
-        target: this.hote.stage,
-        frame: new Rectangle(0, 0, plan.cadreW, plan.cadreH),
-        resolution: plan.resolution,
-      }) as HTMLCanvasElement
+      canvas = this.capturerCanvas(plan)
     } catch (err) {
       // Une allocation refusée par le GPU ou par le navigateur — le mur n°2
       // franchi MALGRÉ le budget, parce que le budget est une estimation et pas
@@ -660,6 +680,73 @@ export class Exporteur {
     const fichier = `encre-${jour}.${d.format === 'png' ? 'png' : 'jpg'}`
     if (d.telecharger !== false) this.telecharger(canvas, fichier, d)
     return bilan(null, plan, { reste: 0, tuiles: drain.tuiles, drainMs, fichier })
+  }
+
+  /**
+   * LA CAPTURE, AVEC SON TAMPON DE PROFONDEUR (dette B54) — et c'est la SEULE
+   * raison pour laquelle cette méthode existe au lieu d'un `extract.canvas()`.
+   *
+   * DÉFAUT DE PIXI, lu au code : `RenderTarget.depth` vaut `false` par défaut et
+   * l'adaptateur WebGL n'attache un renderbuffer QUE si `stencil || depth` ; or
+   * `generateTexture`, dont dépend tout `extract`, crée sa cible sans jamais
+   * passer `depth`, et `RenderTargetSystem` ne propage aucune option jusque-là.
+   * La cible d'extraction n'avait donc AUCUN tampon de profondeur : le
+   * `depthTest` des chunks et des meshes ne pouvait rien départager et l'export
+   * empilait dans l'ordre d'INSERTION, là où le canevas (qui a sa profondeur,
+   * lui) empile par depth — un trait du champ recouvert par un mesh de loupe
+   * sortait ABSENT de l'image. Même piège, même remède que le RT de composition
+   * de `LayerStack` (`depth: true, stencil: true`).
+   *
+   * Les drapeaux (`depth` ET `stencil`, comme le RT de composition — l'adaptateur
+   * GL alloue de toute façon un depth24-stencil8 combiné, mais l'écrêtage par
+   * stencil à l'export doit tenir par un invariant DÉCLARÉ, pas par un détail
+   * d'implémentation) se posent sur le RenderTarget AVANT son premier bind —
+   * c'est là que l'adaptateur les lit pour allouer, et pour redimensionner.
+   *
+   * DÉPENDANCE NOMMÉE : le renderbuffer est neuf (initialisé à 0 = au plus
+   * proche) ; tout repose sur le premier `gl.clear(DEPTH_BUFFER_BIT)` de Pixi
+   * (`CLEAR.ALL` hors cible d'écran) — et un clear de profondeur ne porte que si
+   * `depthMask` est vrai, que Pixi ne pose que par draw. Si une frame se
+   * terminait sur un draw à `depthMask = false` (chunkfield), l'export sortirait
+   * VIDE, pas mal ordonné ; c'est le cas B54 de `banc-uni-sous-loupe` (encre
+   * présente, rapport écran/export ∈ [0,5 ; 2]) qui le tient, pas le `canvas
+   * !== null` du site d'appel.
+   */
+  private capturerCanvas(plan: ExportPlan): HTMLCanvasElement {
+    const r = this.hote.renderer
+    // `depthMask` VRAI AVANT LA CAPTURE, tenu et non hérité (seconde garde) :
+    // le clear de profondeur du bind ne porte que si le masque est vrai, or il
+    // reste tel que le DERNIER draw de `compose()` l'a laissé — vrai aujourd'hui
+    // parce que la passe finit sur un quad, ce que rien n'assure. Une frame
+    // finie sur un draw à `depthMask = false` (chunkfield) rendrait l'export
+    // VIDE, pas mal ordonné.
+    // (`Renderer` est une union WebGL/WebGPU/Canvas côté types ; `state` n'existe
+    // que sur les deux premiers — l'app force WebGL.)
+    ;(r as Renderer & { state?: { set(s: State): void } }).state?.set(ETAT_CAPTURE)
+    // Mêmes paramètres que ceux que `generateTexture` aurait déduits : cadre du
+    // plan, densité du plan, antialiasing de la vue. Seul `depth` s'ajoute.
+    const cible = RenderTexture.create({
+      width: plan.cadreW,
+      height: plan.cadreH,
+      resolution: plan.resolution,
+      antialias: r.view.antialias,
+    })
+    try {
+      const rt = r.renderTarget.getRenderTarget(cible)
+      rt.depth = true
+      rt.stencil = true
+      r.render({
+        container: this.hote.stage,
+        target: cible,
+        transform: SANS_DECALAGE,
+        clearColor: VIDE,
+      })
+      return r.texture.generateCanvas(cible) as HTMLCanvasElement
+    } finally {
+      // `destroy(true)` détruit la source ET, par son événement, le RenderTarget
+      // et son GPU target — donc le renderbuffer de profondeur avec.
+      cible.destroy(true)
+    }
   }
 
   /** Encodage + téléchargement — après la restauration, donc plus rien du moteur

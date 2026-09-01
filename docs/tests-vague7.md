@@ -315,6 +315,7 @@ section « Tranche 7.9 » plus bas) :
 
 **Tranche 7.1 (PNG / JPEG)** :
 
+- *(2026-09-02, B54 : le tampon de profondeur de l'export porte le coût à ~108 o/px, soit ≈ 1,3 Go transitoires à 12 Mpx — plafond gardé, à rejuger sur ta machine.)*
 - **Le plafond de 12 Mpx est une ESTIMATION d'allocation, pas une mesure de pic
   réel.** Le détail du comptage (≈ 84 octets par pixel d'image au pire, ≈ 1,0 Go
   transitoire à 12 Mpx) est écrit dans `src/exporter.ts`. Je n'ai aucun moyen

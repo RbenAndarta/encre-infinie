@@ -1,6 +1,13 @@
 /**
- * BANC — UN TRAIT DU CHAMP SOUS UNE LOUPE QUI COUVRE L'ÉCRAN : **L'ÉCRAN LE
- * MONTRE, L'EXPORT LE PERD** (dette B54, ROUGE CONNU tant qu'elle est ouverte).
+ * BANC — UN TRAIT DU CHAMP SOUS UNE LOUPE QUI COUVRE L'ÉCRAN : L'ÉCRAN LE
+ * MONTRE, ET **L'EXPORT AUSSI** (dette B54 — SOLDÉE, ce banc en est la preuve).
+ *
+ * ✅ **REMÈDE LIVRÉ** : `Exporteur.capturerCanvas` (src/exporter.ts) alloue
+ * lui-même la cible d'extraction et lui pose son tampon de profondeur, que
+ * `extract` ne demande jamais. Le cas B54 ci-dessous est passé de `export 0 px ·
+ * ÉCRAN 109 px` à `export 103 px · ÉCRAN 109 px` SANS être réécrit — c'est très
+ * exactement ce que le motif « rouge connu écrit avant le remède » achetait.
+ * Tout ce qui suit décrit le monde D'AVANT, et reste vrai comme histoire.
  *
  * ═══════════════ CE BANC A ACCUSÉ LE MOTEUR PENDANT UNE JOURNÉE ═══════════════
  * Il s'est appelé « dessiner dans l'uni », puis « un trait du champ sous une
@@ -28,9 +35,10 @@
  * — les deux structures partagent bien leur passe (même `renderGroup`, aucun
  * filtre, aucun cache : mesuré).
  *
- * ⚠️ **LE DÉFAUT EST DONC RÉEL, MAIS AILLEURS, ET IL TOUCHE REDA** : c'est le
- * bouton « Exporter » qui passe par ce chemin. **Ce qu'il exporte peut ne pas
- * être ce qu'il voit** (dette B54). Ce banc en est le témoin.
+ * ⚠️ **LE DÉFAUT ÉTAIT DONC RÉEL, MAIS AILLEURS, ET IL TOUCHAIT REDA** : c'est
+ * le bouton « Exporter » qui passe par ce chemin. **Ce qu'il exportait pouvait
+ * ne pas être ce qu'il voyait** (dette B54). Ce banc en a été le témoin, puis
+ * la preuve du remède.
  *
  * ⚠️ **CE BANC A ÉTÉ RENOMMÉ ET RECADRÉ APRÈS QUE REDA A CONTREDIT SA PREMIÈRE
  * VERSION**, et c'est lui qui avait raison. Elle s'appelait « dessiner dans
@@ -63,11 +71,12 @@
  * ≈ 0,47) n'a même pas besoin de loupe. La philosophie du projet n'a jamais été
  * en cause.
  *
- * ⚠️ **CE BANC EST ÉCRIT AVANT LE REMÈDE, ET C'EST VOULU** : un rouge connu
+ * ⚠️ **CE BANC A ÉTÉ ÉCRIT AVANT LE REMÈDE, ET C'ÉTAIT VOULU** : un rouge connu
  * posé avant devient vert SANS RÉÉCRITURE le jour où l'on corrige, ce qui est
  * la seule façon d'être sûr que le remède a agi sur le défaut décrit. Motif
- * `⌛ ROUGE CONNU` de B21 dans `banc-loupe-noeud` : ce rouge est LÉGITIME et
- * MARQUÉ — il ne doit ni verdir par accident, ni être compté OK.
+ * `⌛ ROUGE CONNU` de B21 dans `banc-loupe-noeud`. **Il a rempli son office** :
+ * le harnais a crié `DETTE SOLDÉE` au premier passage du correctif, et le cas
+ * a été reclassé en INVARIANT — c'est lui qui interdit désormais la rechute.
  *
  * ═══ ORACLE 1 — LA TEINTE, ET POURQUOI AUCUN AUTRE ORACLE DE PIXEL NE TIENT ═══
  * Il pose le trait frais dans une COULEUR DIFFÉRENTE de l'uni et compte les
@@ -508,16 +517,22 @@ await jouer('BANC — un trait du CHAMP sous une LOUPE : l’ÉCRAN le montre, l
       `écran ${m1.rougeEcran} px (export ${m1.rouge}) · dansChamp ${m1.frais.dansChamp}`,
       premisseM1 && m1.rougeEcran > 0,
     )
-    /* LE DÉFAUT RÉEL, ET IL N'EST PAS OÙ ON LE CHERCHAIT. Même montage, même
-     * teinte, deux cibles : `r.extract.canvas()` (l'export, celui du bouton de
-     * Reda) rend une image où la profondeur n'agit pas, donc le mesh de loupe
-     * dessiné après recouvre le champ. L'écart est l'assertion. */
+    /* LE DÉFAUT RÉEL, ET IL N'EST PAS OÙ ON LE CHERCHAIT — **SOLDÉ**. Même
+     * montage, même teinte, deux cibles : `extract.canvas()` rendait une image
+     * où la profondeur n'agissait pas (sa cible n'avait pas de tampon), donc le
+     * mesh de loupe dessiné après recouvrait le champ — `export 0 · ÉCRAN 109`.
+     * `Exporteur.capturerCanvas` alloue désormais la cible avec son tampon de
+     * profondeur : l'écart mesuré est retombé de 109 à 6 px (bordure MSAA).
+     * L'assertion est l'ACCORD des deux cibles, dans la même bande de tolérance
+     * que la garde de zoom 1 — un « > 0 » aurait accepté un accord de façade. */
     j.cas(
-      'B54 · L’EXPORT REND CE QUE L’ÉCRAN REND — aujourd’hui NON : l’image exportée perd le trait du champ que l’écran affiche (le rendu vers texture n’a pas de tampon de profondeur)',
-      'les deux cibles comptent des pixels de la même teinte sur le même montage',
-      `export ${m1.rouge} px · ÉCRAN ${m1.rougeEcran} px — écart ${m1.rougeEcran - m1.rouge}`,
-      premisseM1 && m1.rouge > 0,
-      { dette: 'B54' },
+      'B54 · L’EXPORT REND CE QUE L’ÉCRAN REND — la cible d’extraction porte son tampon de profondeur, et le trait du champ recouvert par un mesh de loupe sort dans l’image',
+      'les deux cibles comptent des pixels de la même teinte sur le même montage (non nuls, rapport dans [0,5 ; 2])',
+      `export ${m1.rouge} px · ÉCRAN ${m1.rougeEcran} px — écart ${m1.rougeEcran - m1.rouge} · rapport ${(m1.rougeEcran / Math.max(1, m1.rouge)).toFixed(2)}`,
+      premisseM1 &&
+        m1.rouge > 0 &&
+        m1.rougeEcran / Math.max(1, m1.rouge) > 0.5 &&
+        m1.rougeEcran / Math.max(1, m1.rouge) < 2,
     )
     /* ⚠️ CE CAS A ÉTÉ ÉCRIT ROUGE ET IL EST NÉ VERT — et c'est son résultat le
      * plus utile. Il devait constater « soixante fois trop fin » ; il mesure

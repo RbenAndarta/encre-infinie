@@ -1252,7 +1252,22 @@
 
 ## F. DIVERS HORS CHANTIER (hérités de la session d'audit)
 
-- [ ] **B54 — L'EXPORT PNG N'APPLIQUE PAS LA PROFONDEUR : il perd les traits
+- [x] **B54 — SOLDÉE (2026-09-02, campagne de finalisation bloc 2).** Remède (A) par
+  reprise du chemin d'extraction : `Exporteur.capturerCanvas` (src/exporter.ts) alloue la
+  RenderTexture de sortie et pose `depth = true` sur son RenderTarget avant le premier bind —
+  API publique (`renderer.renderTarget.getRenderTarget()` + `RenderTarget.depth`), ni interne
+  muté ni fork. Mesuré : cas B54 de `banc-uni-sous-loupe` passé de `export 0 px · ÉCRAN 109 px`
+  à `export 103 px · ÉCRAN 109 px` (rapport 1,06) SANS réécrire le cas (le harnais a crié
+  DETTE SOLDÉE, cas reclassé en invariant, rapport ∈ [0,5 ; 2]) ; J9 du pupitre = OK ;
+  banc-export-teinte 7/7, banc-etage 44/44 (neutre bit-identique), banc-mur-f64 8/8,
+  banc-vignettes 11/11 ; empreintes SHA-256 d'export identiques au bit avant/après sur
+  ?seed=200 (vue z1, tout 1024) et ?seed=8000 (vue z1). PRIX : +16 o/px transitoires
+  (depth24-stencil8 MSAA×4) → comptabilité 84 → ~108 o/px, ~1,3 Go au plafond de 12 Mpx ;
+  `PLAFOND_PIXELS` GARDÉ à 12 Mpx (décision : 10 Mpx aurait refusé le preset 4096 en 3:2),
+  à rejuger avec Reda sur sa machine. RESTE OUVERT, hors périmètre :
+  src/layers.ts:1917 et :2054 (vignettes de calque) extraient sans profondeur — même classe.
+  Texte d'origine conservé ci-dessous pour l'histoire.
+- [x] ~~**B54 — L'EXPORT PNG N'APPLIQUE PAS LA PROFONDEUR~~ : il perd les traits
   du CHAMP quand un mesh individuel les recouvre. CE QUE REDA EXPORTE PEUT NE
   PAS ÊTRE CE QU'IL VOIT.** Mesuré (2026-08-22, fin du chantier B40) : même
   montage, `export 0 px · ÉCRAN 109 px` ; et l'A/B de deux traits superposés,
