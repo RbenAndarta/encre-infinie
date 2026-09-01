@@ -1,0 +1,21 @@
+{
+ "id": "J7",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "lecteur (bandeau, 2 boutons) → A fermé → clic Recharger → enabled, verrou détenu, bandeau caché, 1 trait chargé, puis un trait écrit (2 en base) ; captures avant/après : bandeau présent puis absent",
+ "note": "IndexedDB éphémère du contexte Playwright ; rejeu sur le vrai document = Reda (prio réel).",
+ "date": "2026-09-01 23:06",
+ "par": "agent-jour",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J7-avant-recharger.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/J7-apres-recharger.jpg"
+ ],
+ "lignes": [
+  "· PRÉMISSE — l’onglet du banc est lecteur (A a la main) | lectureSeule · bandeau | lectureSeule true · bandeau true | OK",
+  "· le bandeau porte ses deux boutons | Exporter maintenant · Recharger | Exporter maintenant · Recharger | OK",
+  "· « Recharger » — l’onglet reprend la main | enabled · !lectureSeule · verrou · bandeau caché · 1 trait | enabled true · lectureSeule false · verrou true · bandeau false · 1 trait | OK",
+  "· le nouvel écrivain ÉCRIT | 2 vivants en base | 2 | OK"
+ ],
+ "erreursPage": []
+}

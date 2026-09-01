@@ -1,0 +1,15 @@
+{
+ "id": "T8",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Jugement de seuil au doigt (3 demi-tours ≥ 40 px dans la même seconde) : la cadence et l'amplitude d'une vraie main ne se fabriquent pas.",
+ "note": "Ouvre ?seed=1, pose 4-5 traits, frotte à trois doigts pour vider : lentement, vite, court (petits gestes de 2 cm), ample (10 cm). Note à chaque essai s'il part. Bon = il part sur un frottement franc et naturel, jamais sur un simple posé-glissé à trois doigts. Dis « trop dur » (tu frottes et rien) ou « trop facile » (ça part tout seul) — c'est une ligne de nav.ts (SCRUB_PASSE_PX / SCRUB_FENETRE_MS). Déjà vérifié en headless : un frottement +60/−60/+60/−30 px vide le calque actif en un seul pas (8 traits → 0), ⌘Z rend les 8.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Jugement de seuil au doigt (3 demi-tours ≥ 40 px dans la même seconde) : la cadence et l'amplitude d'une vraie main ne se fabriquent pas.",
+ "consigne": "Ouvre ?seed=1, pose 4-5 traits, frotte à trois doigts pour vider : lentement, vite, court (petits gestes de 2 cm), ample (10 cm). Note à chaque essai s'il part. Bon = il part sur un frottement franc et naturel, jamais sur un simple posé-glissé à trois doigts. Dis « trop dur » (tu frottes et rien) ou « trop facile » (ça part tout seul) — c'est une ligne de nav.ts (SCRUB_PASSE_PX / SCRUB_FENETRE_MS). Déjà vérifié en headless : un frottement +60/−60/+60/−30 px vide le calque actif en un seul pas (8 traits → 0), ⌘Z rend les 8."
+}

@@ -1,0 +1,24 @@
+{
+ "id": "C8",
+ "onglet": "durcissement",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "référence : Ajouter + lasso → sélection 1→2 (compo OK) · interrompu : arme add → null au 2ᵉ doigt, bouton éteint, vue déplacée de 1087 px, sélection reste 1, rien composé · « acceptable ? » = Reda",
+ "note": "capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/C8-apres-pan.jpg",
+ "date": "2026-09-01 23:03",
+ "par": "agent-durcissement",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/C8-apres-pan.jpg"
+ ],
+ "lignes": [
+  "· référence · « Ajouter » armé par son bouton | arme = add, bouton actif | {\"arme\":\"add\",\"memo\":null,\"selection\":1,\"enAttente\":0,\"boutonActif\":true,\"chemin\":null,\"seed\":1} | OK",
+  "· référence · lasso complet non interrompu : la compo OPÈRE (A+B), l’armement survit à la reprise | selection ≥ 2, memo vivant | {\"arme\":\"add\",\"memo\":{\"entiers\":1,\"partiels\":0},\"selection\":2,\"enAttente\":0,\"boutonActif\":true,\"chemin\":{\"sommets\":49,\"mode\":\"lasso\"}} | OK",
+  "· interruption · « Ajouter » armé | arme = add | add | OK",
+  "· prémisse · lasso EN COURS au doigt, booléen encore armé | chemin ouvert ou lasso actif, arme = add | {\"arme\":\"add\",\"memo\":{\"entiers\":1,\"partiels\":0},\"selection\":1,\"enAttente\":0,\"boutonActif\":true,\"chemin\":null} | OK",
+  "· second doigt posé : le booléen est PERDU (abandonGeste), bouton désarmé | arme = null, bouton inactif | {\"arme\":null,\"memo\":null,\"selection\":1,\"enAttente\":0,\"boutonActif\":false,\"chemin\":null} | OK",
+  "· les deux doigts ont pris la navigation : la vue a bougé | déplacement > 30 px | {\"avant\":[640,400],\"apres\":[1456.9339667149275,1116.5148409797307],\"bouge\":1087} | OK",
+  "· après relâché : rien n’est composé, la sélection d’avant reste (1), aucune découpe | arme = null, selection = 1, enAttente = 0, traits = 3 | {\"arme\":null,\"memo\":null,\"selection\":1,\"enAttente\":0,\"boutonActif\":false,\"chemin\":null,\"traits\":3} | OK",
+  "⊘ contre-preuve : « le booléen survit au second doigt » ne décrit pas le comportement | doit tomber : doit tomber | null | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

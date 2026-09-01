@@ -1,0 +1,22 @@
+{
+ "id": "R2",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "limite telle qu'annoncée : vivants [0,1,2] · verrouillés [1] → [] par le menu du panneau, ⌘Z rend [0,1,2] ; scrub 3 doigts = onglet Tablette",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R2-vide.jpg",
+ "date": "2026-09-01 23:01",
+ "par": "agent-reserves",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/R2-vide.jpg"
+ ],
+ "lignes": [
+  "· prémisse · vivants [a,b], verrouillés [a] | un verrouillé, un libre | vivants [0,1,2] · verrouillés [1] | OK",
+  "· prémisse · panneau Calques ouvert | classe ouvert | true | OK",
+  "· prémisse · menu contextuel du calque affiché | display block | true | OK",
+  "· « Vider le calque » emporte AUSSI le trait verrouillé (limite annoncée) | vivants [] | vivants [] | OK",
+  "· ⌘Z rend les deux traits, verrou compris | vivants [a,b], verrouillés [a] | vivants [0,1,2] · verrouillés [1] | OK",
+  "⊘ contre-preuve · le verrouillé survit au vidage | doit tomber : doit tomber | vivant false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

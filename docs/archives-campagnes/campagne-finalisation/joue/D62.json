@@ -1,0 +1,20 @@
+{
+ "id": "D62",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "f : cadré tzoom 1.8e+2, butée false, aucun toast ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D62-ajuster.jpg",
+ "note": "",
+ "date": "2026-09-01 23:25",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D62-ajuster.jpg"
+ ],
+ "lignes": [
+  "· prémisse · document vidé (⌘A, ⌫) | 0 trait vivant | 0 vivant(s) | OK",
+  "· prémisse · aucun toast avant f, et f a bien cadré | toast masqué avant, tzoom a changé | avant {\"visible\":false,\"texte\":\"Tout sélectionner — 1 trait sur le calque actif\"} · tzoom 1.00e+0 → 1.80e+2 | OK",
+  "· « Ajuster » est MUET : aucun toast, plafond atteint ou non | toast masqué après f | toast {\"visible\":false,\"texte\":\"Tout sélectionner — 1 trait sur le calque actif\"} · butée false · tzoom/plafond 1.80e-9 | OK",
+  "… le cadrage n’atteint pas le plafond (ratio 1.8e-9) : R3 reste une lecture de code, fitToInk n’a aucun toast de butée"
+ ],
+ "erreursPage": []
+}

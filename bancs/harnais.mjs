@@ -47,7 +47,14 @@ const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
  * comparaison à deux serveurs passe désormais l'URL, jamais l'environnement.
  */
 export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}) {
-  const navigateur = await chromium.launch({ executablePath: CHROME, headless: true })
+  /**
+   * CHROME RÉEL (campagne de finalisation, 2026-09-01) : `ENCRE_HEADED=1` ouvre
+   * une vraie fenêtre — GPU, compositeur, rAF à la cadence de l'écran — là où
+   * le headless rend en logiciel et plafonne rAF à 30 Hz. Même code, même
+   * harnais : c'est ce qui rend une ligne CHROME-RÉEL rejouable sans la main.
+   * La fenêtre doit rester au premier plan (rAF gelé en onglet occlus).
+   */
+  const navigateur = await chromium.launch({ executablePath: CHROME, headless: process.env.ENCRE_HEADED !== '1' })
   const contexte = await navigateur.newContext({ viewport: { width: w, height: h } })
   const page = await contexte.newPage()
 

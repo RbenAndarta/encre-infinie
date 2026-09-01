@@ -1,0 +1,15 @@
+{
+ "id": "Q2",
+ "onglet": "arbitrages",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Option « glisser » — parce que l'app a déjà posé la règle « Échap quitte le mode le plus intérieur d'abord » pour l'ajustement 9.9 (src/main.ts L21568-21590 : en Peindre/Gomme, Échap rend « Régler » et le mode reste ouvert) ; un glisser est le mode le plus intérieur du panneau, et Procreate ne ferme jamais un panneau sur l'annulation d'un geste (on lâche hors cible, la liste se remet, le panneau reste : layers.md § réordonner, gallery.md § Stacks « Retirer »).",
+ "note": "Source : docs/procreate-handbook/interface-gestures.md § Gestes (aucun geste d'annulation ne referme un panneau : le glisser lâché hors cible revient en place) + précédent interne src/main.ts L21568 (« on quitte le plus intérieur d'abord »). À regarder pour confirmer : ouvrir Repères ou Calques, commencer à traîner une ligne, appuyer Échap : la ligne revient à sa place ET le panneau reste ouvert, avec le fantôme du glisser disparu (indicateur) ; un second Échap ferme le panneau (sortie). Pour renverser : préférence « Échap ferme aussi le panneau pendant un glisser » dans Préférences (index.html L4292), défaut = non ; si Reda préfère « deux », il coche et retrouve l'ancien comportement à l'identique.",
+ "date": "2026-09-01 23:05",
+ "par": "agent-arbitrages",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Option « glisser » — parce que l'app a déjà posé la règle « Échap quitte le mode le plus intérieur d'abord » pour l'ajustement 9.9 (src/main.ts L21568-21590 : en Peindre/Gomme, Échap rend « Régler » et le mode reste ouvert) ; un glisser est le mode le plus intérieur du panneau, et Procreate ne ferme jamais un panneau sur l'annulation d'un geste (on lâche hors cible, la liste se remet, le panneau reste : layers.md § réordonner, gallery.md § Stacks « Retirer »).",
+ "consigne": "Source : docs/procreate-handbook/interface-gestures.md § Gestes (aucun geste d'annulation ne referme un panneau : le glisser lâché hors cible revient en place) + précédent interne src/main.ts L21568 (« on quitte le plus intérieur d'abord »). À regarder pour confirmer : ouvrir Repères ou Calques, commencer à traîner une ligne, appuyer Échap : la ligne revient à sa place ET le panneau reste ouvert, avec le fantôme du glisser disparu (indicateur) ; un second Échap ferme le panneau (sortie). Pour renverser : préférence « Échap ferme aussi le panneau pendant un glisser » dans Préférences (index.html L4292), défaut = non ; si Reda préfère « deux », il coche et retrouve l'ancien comportement à l'identique."
+}

@@ -1,0 +1,25 @@
+{
+ "id": "R12",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "ni pire qu'annoncé : 14 px passe (obl/perp) ; frontière mesurée à zoom 1 — oblique rien refusé dès 6 px / 6 px passe, perpendiculaire rien refusé dès 6 px / 6 px passe (annoncé 12 refusé / 14 passe)",
+ "note": "",
+ "date": "2026-09-01 23:12",
+ "par": "agent-reserves",
+ "captures": [],
+ "lignes": [
+  "… obl 6 px → PASSE ({\"transverse\":true,\"troncons\":2,\"largeurs\":[32.89],\"pris\":null})",
+  "… obl 10 px → PASSE ({\"transverse\":true,\"troncons\":3,\"largeurs\":[32.89],\"pris\":null})",
+  "… obl 12 px → PASSE ({\"transverse\":true,\"troncons\":3,\"largeurs\":[32.89],\"pris\":null})",
+  "… obl 14 px → PASSE ({\"transverse\":true,\"troncons\":3,\"largeurs\":[40],\"pris\":null})",
+  "… perp 6 px → PASSE ({\"transverse\":false,\"troncons\":3,\"largeurs\":null,\"pris\":[44.25,45.46]})",
+  "… perp 10 px → PASSE ({\"transverse\":false,\"troncons\":3,\"largeurs\":null,\"pris\":[44.25,46.26]})",
+  "… perp 12 px → PASSE ({\"transverse\":false,\"troncons\":3,\"largeurs\":null,\"pris\":[44.25,46.67]})",
+  "… perp 14 px → PASSE ({\"transverse\":false,\"troncons\":3,\"largeurs\":null,\"pris\":[44.25,47.07]})",
+  "· 14 px passe dans les deux orientations (annoncé : passe, marge 1,48) | enAttente 1 / 1 | oblique 1 · perpendiculaire 1 | OK",
+  "· la frontière 12 px annoncée (refus) — mesurée | information : refus ou passe | oblique 12 px → passe · perpendiculaire 12 px → passe · frontières : oblique rien refusé dès 6 px / 6 px passe ; perpendiculaire rien refusé dès 6 px / 6 px passe | OK",
+  "⊘ contre-preuve · une bande de 14 px est refusée | doit tomber : doit tomber | 1/1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

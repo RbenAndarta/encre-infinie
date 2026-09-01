@@ -1,0 +1,19 @@
+{
+ "id": "D15",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "longitudinal, 3 morceaux sans plan, encre 0 % ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D15-coupe-droite.jpg",
+ "note": "",
+ "date": "2026-09-01 23:07",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D15-coupe-droite.jpg"
+ ],
+ "lignes": [
+  "· le lasso perpendiculaire passe par le chemin LONGITUDINAL | transverse: false | [{\"transverse\":false,\"pris\":[36.98,47.07]}] | OK",
+  "· rien n’a changé : 3 morceaux SANS plan de coupe (bouts droits) | dS et dE null sur tous les morceaux | [[null,null],[null,null],[null,null]] | OK",
+  "· l’encre est conservée | ±2 % | 23608 → 23608 (0 %) | OK"
+ ],
+ "erreursPage": []
+}

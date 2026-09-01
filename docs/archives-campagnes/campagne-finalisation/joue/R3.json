@@ -1,0 +1,19 @@
+{
+ "id": "R3",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "limite telle qu'annoncée : fitTo écrête à 1e+11 sans toast (buteeZoom false) ; un cran de molette au même mur → « Zoom maximal atteint pour ce dessin (×10^11) »",
+ "note": "",
+ "date": "2026-09-01 23:03",
+ "par": "agent-reserves",
+ "captures": [],
+ "lignes": [
+  "· F cadre le dessin (le raccourci vit) | tzoom change, pas de toast de butée | tzoom 1 → 0.222 · toast «  » | OK",
+  "· fitTo APPLIQUE le plafond | tzoom = plafond | tzoom 1.00e+11 · plafond 1.00e+11 | OK",
+  "· …mais ne lève PAS l’annonce (limite annoncée) | buteeZoom faux, aucun toast « Zoom maximal » | butée false · toast visible false «  » | OK",
+  "· contre-poids · la MOLETTE au même mur l’annonce | toast « Zoom maximal atteint » | butée true · toast true « Zoom maximal atteint pour ce dessin (×10^11) » | OK",
+  "⊘ contre-preuve · fitTo aurait annoncé | doit tomber : doit tomber | toast après fitTo : «  » | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,15 @@
+{
+ "id": "A2",
+ "onglet": "depart",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Prémisse MATÉRIELLE : une pointe Wacom posée et immobile doit continuer d'émettre des pointermove (> 10 events/s). Le harnais CDP FABRIQUE le tremblement qu'il prétend mesurer : aucun banc ne peut la prouver (gate-manuel-constats.md:837).",
+ "note": "Sur ton canvas, touche `d` (overlay d'entrée), pose la pointe de la Wacom sur la tablette et tiens-la immobile ~2 s. Regarde `events/s` : il doit rester > 10, et la ligne `quickshape` passer à VERROUILLÉ après ~550 ms. Si events/s tombe à 0 : bloquant (le correctif n°19 tuerait QuickShape au stylet).",
+ "date": "2026-09-01 22:55",
+ "par": "agent-depart",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Prémisse MATÉRIELLE : une pointe Wacom posée et immobile doit continuer d'émettre des pointermove (> 10 events/s). Le harnais CDP FABRIQUE le tremblement qu'il prétend mesurer : aucun banc ne peut la prouver (gate-manuel-constats.md:837).",
+ "consigne": "Sur ton canvas, touche `d` (overlay d'entrée), pose la pointe de la Wacom sur la tablette et tiens-la immobile ~2 s. Regarde `events/s` : il doit rester > 10, et la ligne `quickshape` passer à VERROUILLÉ après ~550 ms. Si events/s tombe à 0 : bloquant (le correctif n°19 tuerait QuickShape au stylet)."
+}

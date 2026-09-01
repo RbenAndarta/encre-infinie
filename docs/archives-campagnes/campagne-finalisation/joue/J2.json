@@ -1,0 +1,28 @@
+{
+ "id": "J2",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 interruptions, document inchangé et 0 fantôme/pointillé à chaque fois (Échap ok · fermeture ok · dehors ok · calques ok) ; un glisser mené à terme déplace bien (garde) ; capture après Échap : liste nette",
+ "note": "Échap referme aussi le panneau (Q2, comportement conservé). Non couvert : stylet, multi-touch, bascule d’application.",
+ "date": "2026-09-01 23:06",
+ "par": "agent-jour",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J2-apres-echap.jpg"
+ ],
+ "lignes": [
+  "… semis : 12 repères",
+  "· Échap — plus rien à l’écran | 0 · 0 · 0 | 0 · 0 · 0 | OK",
+  "· Échap — document inchangé | identique | identique | OK",
+  "… Échap referme aussi le panneau : oui (Q2)",
+  "· fermeture — rien n’est déposé | identique | identique | OK",
+  "· fermeture — liste propre | 0 · 0 · 0 | 0 · 0 · 0 | OK",
+  "· relâché ailleurs — le geste ne suit plus (mouvement bouton relevé) | 0 · 0 · 0 | 0 · 0 · 0 | OK",
+  "· relâché ailleurs — document inchangé | identique | identique | OK",
+  "· garde — un glisser mené à terme déplace bien | document changé | changé | OK",
+  "· PRÉMISSE calques — glisser armé | 1 fantôme | 1 | OK",
+  "· calques · Échap — rien à l’écran | 0 · 0 · 0 | 0 · 0 · 0 | OK",
+  "· calques · Échap — le calque du bas ne part pas en haut de la pile | [0,1,2,3,4] | [0,1,2,3,4] | OK"
+ ],
+ "erreursPage": []
+}

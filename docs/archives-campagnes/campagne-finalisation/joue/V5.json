@@ -1,0 +1,23 @@
+{
+ "id": "V5",
+ "onglet": "vagues",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "sélecteur ouvert/fermé ; hexa #e63946 → trait #e63946 ; pipette 2 lecture → #1c1c1e ; auto-tests 0 échec ; 3 traits posés",
+ "note": "Ressenti à Reda : Pression → secondaire (Wacom), loupe de pipette au vrai GPU, arbitrage Q7 (remplissage).",
+ "date": "2026-09-01 23:09",
+ "par": "agent-vagues",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/V5-selecteur.jpg"
+ ],
+ "lignes": [
+  "· neutre · couleur du trait = couleur courante | {} | #1c1c1e | OK",
+  "· sélecteur ouvert par #btn-couleur | true | true | OK",
+  "· sélecteur refermé par le même bouton | true | true | OK",
+  "· hexa saisi → couleur du trait | #e63946 | #e63946 | OK",
+  "· pipette alt+clic relit la couleur du trait visé | #1c1c1e | {\"lectures\":2,\"hex\":\"#1c1c1e\",\"traitSuivant\":\"#1c1c1e\"} | OK",
+  "· auto-tests couleur (aller-retour, dynamique, palettes, thèmes) | 0 échec chacun | {\"roundTrip\":{\"total\":1022,\"echecs\":0,\"premiers\":[]},\"dyn\":0,\"palettes\":0,\"themes\":0} | OK",
+  "⊘ CP · thèmes sabotés | doit tomber : 0 échec (doit tomber) | 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

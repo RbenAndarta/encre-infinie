@@ -1,0 +1,21 @@
+{
+ "id": "R5",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "réserve à RÉDUIRE : opaque = la gomme découpe (T7, 0 bande) ; translucide = bande erase 5 qui suit le glissement (limite annoncée, morceau dentelé) — capture deplace",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R5-deplace.jpg",
+ "date": "2026-09-01 23:07",
+ "par": "agent-reserves",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/R5-deplace.jpg"
+ ],
+ "lignes": [
+  "· OPAQUE · la gomme pixel DÉCOUPE (T7) — plus de bande à masquer | matérialisée, ≥ 1 coupe, 0 erase | matérialisée true · coupes 1 · erase 0 | OK",
+  "· TRANSLUCIDE · une bande erase est posée (refus « translucide ») | 1 erase | refus translucide · erase [5] | OK",
+  "· prémisse · le lasso à cheval prend la bande et arme une découpe | sélection ≥ 1, ≥ 1 en attente | sélection 1 · enAttente 1 | OK",
+  "· TRANSLUCIDE · la bande SUIT la sélection (objet du document, morceau dentelé) — limite annoncée | origine/points de la bande déplacés | [-90,-60,0,0] → [-90,80,0,0] | OK",
+  "⊘ contre-preuve · la bande est restée sur place | doit tomber : doit tomber | bougé true | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

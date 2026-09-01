@@ -1,0 +1,24 @@
+{
+ "id": "C6",
+ "onglet": "durcissement",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "neuf : écart 0 exact (L/E/V, 7/13/8 pts) · ancien sans drapeau : 7.29/7.29/4.666 px arrondis · .encre garde le drapeau · captures C6-ancien-arrondi / C6-neuf-franc · « acceptable ? » = Reda",
+ "note": "captures : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/C6-ancien-arrondi.jpg ; /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/C6-neuf-franc.jpg",
+ "date": "2026-09-01 23:02",
+ "par": "agent-durcissement",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/C6-ancien-arrondi.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/C6-neuf-franc.jpg"
+ ],
+ "lignes": [
+  "· prémisse : LEV posé = 3 contours (L 7, E 13, V 8 sommets) | 3 traits | [7,13,8] | OK",
+  "· chaque glyphe posé porte exactCenterline + bakedRadius | true × 3 | [[true,true],[true,true],[true,true]] | OK",
+  "· NEUF : ligne centrale = sommets, écart 0 EXACTEMENT et aucun sub-point | brut = 0, points = n | [{\"id\":1,\"brut\":0,\"points\":7,\"n\":7},{\"id\":2,\"brut\":0,\"points\":13,\"n\":13},{\"id\":3,\"brut\":0,\"points\":8,\"n\":8}] | OK",
+  "· ANCIEN (sans drapeau) : les angles sont arrondis — écart ≥ 2 px, sub-points > sommets | max ≥ 2 sur chaque lettre | [{\"id\":1,\"max\":7.29,\"points\":44,\"n\":7},{\"id\":2,\"max\":7.29,\"points\":96,\"n\":13},{\"id\":3,\"max\":4.666,\"points\":55,\"n\":8}] | OK",
+  "⊘ contre-preuve : l’ancien n’est pas exact | doit tomber : doit tomber | [7.2900390625,7.2900390625,4.665626525878906] | TOMBE (bon)",
+  "· drapeau remis sur les 3 glyphes | true × 3 | [true,true,true] | OK",
+  "· export/import .encre : le drapeau exactCenterline est conservé sur les 3 glyphes | ok, 3 glyphes, true × 3 | {\"ok\":true,\"traits\":4,\"glyphes\":3,\"exact\":[true,true,true],\"autres\":1} | OK"
+ ],
+ "erreursPage": []
+}

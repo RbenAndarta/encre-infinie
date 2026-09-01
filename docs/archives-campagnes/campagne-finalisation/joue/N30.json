@@ -1,0 +1,20 @@
+{
+ "id": "N30",
+ "onglet": "constats",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "⏎ : sélection 1, outil lasso (bouton selection) — demande NON codée ; le déplacement reste appliqué",
+ "note": "Constat n°30 = demande. KO ici signifie « à coder » (Entrée = appliquer + vider + outil précédent), pas une régression.",
+ "date": "2026-09-01 23:51",
+ "par": "agent-constats",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/N30-apres-entree.jpg"
+ ],
+ "lignes": [
+  "· sélection 1 sous Transformation | 1 | 1 | OK",
+  "· ⏎ après déplacement : le déplacement reste appliqué | même géométrie qu’avant ⏎ | {\"oyAvant\":-110,\"oyApres\":-110} | OK",
+  "⌛ ⏎ désélectionne (demande n°30) | sélection 0 | 1 | ROUGE CONNU (N30)",
+  "⌛ ⏎ revient à la pointe (demande n°30) | outil ≠ lasso | lasso | ROUGE CONNU (N30)"
+ ],
+ "erreursPage": []
+}

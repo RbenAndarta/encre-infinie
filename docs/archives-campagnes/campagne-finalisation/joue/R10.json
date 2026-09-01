@@ -1,0 +1,21 @@
+{
+ "id": "R10",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "arbitrage parqué, ni pire : débord 16.05 % (annoncé 16,1 %), manque 1.05 % (annoncé 1,05 %) sur 1720 px",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R10-bout.jpg",
+ "date": "2026-09-01 23:09",
+ "par": "agent-reserves",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/R10-bout.jpg"
+ ],
+ "lignes": [
+  "· prémisse · passe [757.3333333333334,300]… : surligneur 40/1, lasso, image ×1, découpe armée puis matérialisée | taille 40, opacité 1, alpha 1, mode lasso, k=1, ≥ 1000 px enfermés, 1 découpe en attente, traits en hausse | taille 40 · opacité 1 · alpha 1 · mode lasso · k 1 · pris 1720 · attente 1 (transverse true) · traits 3 | OK",
+  "· le MANQUE reste faible : aucune encre détruite | manque < 4 % (annoncé 1,05 %) | manque 18 px = 1.05 % | OK",
+  "· prémisse · le geste du bout est bien TRANSVERSE (le plancher de fenêtre est le sujet) | transverse true | true | OK",
+  "· le débord du bout rond — annoncé 16,1 % (arbitrage parqué) | ≤ 20 % (annoncé + tolérance) | débord 276 px = 16.05 % · transverse true | OK",
+  "⊘ contre-preuve · le bout rond tient la cible de 1 % | doit tomber : doit tomber | 16.05 % | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

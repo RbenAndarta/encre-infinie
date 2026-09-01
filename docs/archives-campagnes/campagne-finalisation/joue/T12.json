@@ -1,0 +1,15 @@
+{
+ "id": "T12",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Centroïde sous de vrais doigts et jugement du snap au doigt ; déjà vérifié : la pastille en bas à droite apparaît et remet 0 d'un tap, MAIS le snap 90° n'est PAS appliqué à la torsion (brut 88° → 88°, 92° → 92°) contrairement à ce que dit la ligne.",
+ "note": "Ouvre ?seed=1, 3 traits, zoome sur un détail. (1) Deux doigts autour du détail, tords : le détail reste sous tes doigts pendant toute la torsion. (2) Regarde en bas à droite : la pastille est là ; tap → canevas droit, pastille disparue. (3) Approche d'un quart de tour : ATTENTION, le code n'accroche PAS à 90° au doigt (le snap ±3°/±5° n'existe que pour `R` + souris, nav.ts ~652 vs ~836) — le pupitre se trompe ici. Bon = centroïde tenu, sortie visible et efficace. À trancher : veux-tu le snap 90° aussi sur la torsion (une ligne : passer par angleVoulu) ? Dis « oui snap » / « non ».",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Centroïde sous de vrais doigts et jugement du snap au doigt ; déjà vérifié : la pastille en bas à droite apparaît et remet 0 d'un tap, MAIS le snap 90° n'est PAS appliqué à la torsion (brut 88° → 88°, 92° → 92°) contrairement à ce que dit la ligne.",
+ "consigne": "Ouvre ?seed=1, 3 traits, zoome sur un détail. (1) Deux doigts autour du détail, tords : le détail reste sous tes doigts pendant toute la torsion. (2) Regarde en bas à droite : la pastille est là ; tap → canevas droit, pastille disparue. (3) Approche d'un quart de tour : ATTENTION, le code n'accroche PAS à 90° au doigt (le snap ±3°/±5° n'existe que pour `R` + souris, nav.ts ~652 vs ~836) — le pupitre se trompe ici. Bon = centroïde tenu, sortie visible et efficace. À trancher : veux-tu le snap 90° aussi sur la torsion (une ligne : passer par angleVoulu) ? Dis « oui snap » / « non »."
+}

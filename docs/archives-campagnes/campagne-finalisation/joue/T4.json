@@ -1,0 +1,15 @@
+{
+ "id": "T4",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Jugement de ressenti (« ça me bloque ou ça me protège ? ») ; en plus, un doigt posé immobile est un vrai contact tactile que le headless ne fait pas « attendre ».",
+ "note": "Montage : `npm run dev -- --host`, puis http://192.168.x.x:5173 sur la tablette (même Wi-Fi). Ouvre ?seed=1, 2 traits, lasso autour d'un trait. Pose UN doigt dans la boîte de sélection SANS bouger, et de l'autre main essaie les 6 boutons de la barre, Annuler, Rétablir, puis tente un nouveau lasso ailleurs. Attendu (comportement actuel) : tout est ignoré tant que le doigt est posé, alors que rien n'a muté ; dès le lever, tout répond à nouveau. Bon = c'est ce qui se passe ET tu le trouves acceptable ; sinon dis « bloquant » (on distinguera armé/en mouvement) ou « protège ». Invisible à la Wacom (pointe posée sans pression = aucun événement).",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Jugement de ressenti (« ça me bloque ou ça me protège ? ») ; en plus, un doigt posé immobile est un vrai contact tactile que le headless ne fait pas « attendre ».",
+ "consigne": "Montage : `npm run dev -- --host`, puis http://192.168.x.x:5173 sur la tablette (même Wi-Fi). Ouvre ?seed=1, 2 traits, lasso autour d'un trait. Pose UN doigt dans la boîte de sélection SANS bouger, et de l'autre main essaie les 6 boutons de la barre, Annuler, Rétablir, puis tente un nouveau lasso ailleurs. Attendu (comportement actuel) : tout est ignoré tant que le doigt est posé, alors que rien n'a muté ; dès le lever, tout répond à nouveau. Bon = c'est ce qui se passe ET tu le trouves acceptable ; sinon dis « bloquant » (on distinguera armé/en mouvement) ou « protège ». Invisible à la Wacom (pointe posée sans pression = aucun événement)."
+}

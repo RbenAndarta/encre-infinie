@@ -1,0 +1,23 @@
+{
+ "id": "M1",
+ "onglet": "reserves",
+ "mode": "CHROME-RÉEL (fenêtre réelle, GPU)",
+ "verdict": "OK",
+ "preuve": "fenêtre réelle (GPU de la machine) : rAF 16.7 ms repos / 16.6 ms dézoomé, HUD fps 60→60, tick 0.79 ms, coût ticker 0.04 ms/frame dézoomé sur 8000 (budget 8,33, marge ×2) ; rAF plafonné 30 Hz par le headless (16.6 ms) — les fps réels sont à Reda",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/M1-hud-loin.jpg",
+ "date": "2026-09-01 23:59",
+ "par": "chrome-reel",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/M1-hud-loin.jpg"
+ ],
+ "lignes": [
+  "· prémisse · semis 8000 chargé, HUD ouvert | 8000 traits | 8000 traits | OK",
+  "· fenêtre réelle · cadence rAF au repos sur 8000 (fps ≥ 55 ⇒ médiane ≤ 18 ms) | ≤ 18 ms | 16.7 ms | OK",
+  "· fenêtre réelle · cadence rAF DÉZOOMÉE sur 8000 (fps ≥ 55 ⇒ médiane ≤ 18 ms) | ≤ 18 ms | 16.6 ms · pire 18.9 ms | OK",
+  "… cadence rAF headless : 16.7 ms repos · 16.6 ms dézoomé (plafond 30 Hz du headless, pas une mesure de la machine) · HUD fps 60 → 60",
+  "· coût du tick dézoomé sur 8000 traits (perf() par frame, budget 8,33 ms, marge ×2) | ≤ 16,7 ms | 0.04 ms/frame · détail {\"refresh\":1.4000000357627869,\"chunks\":0.19999998807907104,\"mount\":0.09999996423721313,\"tiles\":0.699999988079071,\"compose\":0.09999996423721313,\"autres\":0} | OK",
+  "· tick du HUD après un trait en vue dézoomée (marge ×2) | ≤ 16,7 ms | tick 0.79 ms · fps 60 | OK",
+  "⊘ contre-preuve · le HUD est vide | doit tomber : doit tomber | tick 0.79 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

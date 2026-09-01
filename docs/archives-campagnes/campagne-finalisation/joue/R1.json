@@ -1,0 +1,22 @@
+{
+ "id": "R1",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "réserve OBSOLÈTE (mieux qu'annoncé) : la gomme pixel respecte le verrou par trait sur l'opaque (0 coupe, toast) ET sur le translucide (0 bande, toast) ; déverrouillé, la bande se pose — capture deux-encres",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R1-deux-encres.jpg",
+ "date": "2026-09-01 23:07",
+ "par": "agent-reserves",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/R1-deux-encres.jpg"
+ ],
+ "lignes": [
+  "· prémisse · gomme PIXEL, trait opaque verrouillé | pixel, verrouillés [id] | mode pixel · verrouillés [1] | OK",
+  "· OPAQUE · la gomme pixel (destructive T7) RESPECTE le verrou — mieux que la réserve | trait vivant, 0 coupe, 0 erase, toast nommant le verrou | vivant true · coupes 0 · candidats 0 · erase 0 · toast « 1 trait verrouillés — « Tout déverrouiller » les libère » | OK",
+  "· prémisse · trait translucide verrouillé | alpha < 1, verrouillés [op, tr] | verrouillés [1,2] | OK",
+  "· TRANSLUCIDE · le verrou est respecté AUSSI (aucune bande erase posée, toast nommant le verrou) | 0 candidat, 0 erase, trait vivant | candidats 0 · refus null · erase [] · vivant true · toast « 1 trait verrouillés — « Tout déverrouiller » les libère » | OK",
+  "· contre-poids · DÉVERROUILLÉ, le translucide reçoit la bande erase (la gomme visait juste) | refus translucide, 1 erase | refus translucide · erase [3] · verrouillés [] | OK",
+  "⊘ contre-preuve · un trait verrouillé a disparu | doit tomber : doit tomber | vivants [0,1,2] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

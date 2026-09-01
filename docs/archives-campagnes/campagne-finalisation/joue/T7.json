@@ -1,0 +1,15 @@
+{
+ "id": "T7",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — La dérive latérale d'une vraie main est LA mesure attendue ; un geste synthétique rectiligne rend deriveVue = 0 par construction (mesuré).",
+ "note": "RECHARGE ?seed=1 (la sonde retient un maximum de session). Frotte cinq fois à trois doigts, naturellement, sans chercher à faire droit. Console (Safari iPad : Réglages › Safari › Avancé › Inspecteur web ; ou brancher au Mac) : `__encre.scrub()`. Colle la sortie brute dans ta note. Bon = deriveVue ≤ 0,35 et refusesParDerive = 0 ; si deriveVue > 0,35 c'est SCRUB_DERIVE_RATIO qu'on monte, pas ta main ; si demiToursVus reste 0, c'est l'amplitude (40 px) ou la cadence (1 s). Déjà vérifié en headless : l'objet rend bien { deriveVue, deriveSeuil 0.35, demiToursVus, refusesParDerive, passePx 40, demiToursExiges 3, fenetreMs 1000 } et compte 3 demi-tours sur un frottement synthétique.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "La dérive latérale d'une vraie main est LA mesure attendue ; un geste synthétique rectiligne rend deriveVue = 0 par construction (mesuré).",
+ "consigne": "RECHARGE ?seed=1 (la sonde retient un maximum de session). Frotte cinq fois à trois doigts, naturellement, sans chercher à faire droit. Console (Safari iPad : Réglages › Safari › Avancé › Inspecteur web ; ou brancher au Mac) : `__encre.scrub()`. Colle la sortie brute dans ta note. Bon = deriveVue ≤ 0,35 et refusesParDerive = 0 ; si deriveVue > 0,35 c'est SCRUB_DERIVE_RATIO qu'on monte, pas ta main ; si demiToursVus reste 0, c'est l'amplitude (40 px) ou la cadence (1 s). Déjà vérifié en headless : l'objet rend bien { deriveVue, deriveSeuil 0.35, demiToursVus, refusesParDerive, passePx 40, demiToursExiges 3, fenetreMs 1000 } et compte 3 demi-tours sur un frottement synthétique."
+}

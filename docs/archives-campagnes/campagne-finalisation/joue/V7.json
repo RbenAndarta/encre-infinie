@@ -1,0 +1,25 @@
+{
+ "id": "V7",
+ "onglet": "vagues",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "PNG vue 1280×800 encre/papier 29/244 ; tout 323×1024 ; .encre 1220 o aller-retour bit-identique ; galerie refusée en seed avec raison",
+ "note": "À Reda : le point 4 de la Galerie (trait posé < 1 s avant de changer de document) touche IndexedDB de SON document — injouable en ?seed=, à faire sur son canvas. SVG/PDF non ouverts dans Illustrator ici.",
+ "date": "2026-09-01 23:09",
+ "par": "agent-vagues",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/V7-apres-import.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/V7-apres-import-1500ms.jpg"
+ ],
+ "lignes": [
+  "· export PNG · vue | ok, w×h = écran, pixel d’encre plus sombre que le papier | {\"ok\":true,\"refus\":null,\"w\":1280,\"h\":800,\"ecran\":[1280,800,1],\"encre\":[28,28,30,255],\"papier\":[247,245,240,255],\"ms\":11} | OK",
+  "· export PNG · tout le dessin | ok, côté max ≤ 8192, > 0 | {\"ok\":true,\"w\":323,\"h\":1024,\"refus\":null} | OK",
+  "· export JPEG · vue | ok | {\"ok\":true,\"refus\":null} | OK",
+  "· .encre exporté | ok, traits = vivants, octets > 0 | {\"ok\":true,\"traits\":2,\"octets\":1220,\"refus\":null} | OK",
+  "· .encre importé → document bit-identique | ok, empreinte = avant, ≠ milieu | {\"ok\":true,\"refus\":null,\"traits\":2,\"avant\":{\"base\":\"encre-infinie\",\"traits\":2,\"calques\":1,\"nextOrder\":2,\"fond\":{\"color\":\"#f7f5f0\",\"visible\":true},\"empreinte\":\"893d076f\",\"camera\":{\"x\":0,\"y\":0,\"zoom\":1}},\"milieu\":{\"base\":\"encre-infinie\",\"traits\":3,\"calques\":1,\"nextOrder\":3,\"fond\":{\"color\":\"#f7f5f0\",\"visible\":true},\"empreinte\":\"ceb2ac0a\",\"camera\":{\"x\":0,\"y\":0,\"zoom\":1}},\"apres\":{\"base\":\"encre-infinie\",\"traits\":2,\"calques\":1,\"nextOrder\":2,\"fond\":{\"color\":\"#f7f5f0\",\"visible\":true},\"empreinte\":\"893d076f\",\"camera\":{\"x\":0,\"y\":0,\"zoom\":1}}} | OK",
+  "· trait importé rendu plein après 1,5 s | pixel d’encre sombre (< papier − 60) | {\"encre\":[28,28,30,255],\"papier\":[247,245,240,255]} | OK",
+  "· galerie en ?seed= — refus annoncé | bouton désactivé, titre « indisponible », persistance off | {\"disabled\":true,\"title\":\"Galerie indisponible — mode banc (?seed=), la persistance est coupée\",\"indexVivant\":false,\"ecriture\":false} | OK",
+  "⊘ CP · export à 100 000 px de côté | doit tomber : ok (doit tomber) | {\"ok\":false,\"refus\":\"31 583 × 100 000 px demandés — le maximum est 8 192 px de côté (lu sur ce GPU). Au maximum 6 164 px de plus grand côté.\"} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

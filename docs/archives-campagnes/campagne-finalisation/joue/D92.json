@@ -1,0 +1,21 @@
+{
+ "id": "D92",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "transitoire vu puis effacé ; fatal écrase (« Enregistrement suspendu — ton travail n'est plus sauvegardé  ») ; reste fatal après ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D92-fatal.jpg",
+ "note": "",
+ "date": "2026-09-01 23:24",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D92-fatal.jpg"
+ ],
+ "lignes": [
+  "· (1) un refus REPRIS : le transitoire s’affiche, dit « reprise / ton travail est là »… | bandeau vu, texte transitoire, un ABORT au journal | repos false · vu {\"present\":true,\"visible\":true,\"couloir\":true,\"texte\":\"Une écriture a échoué (une écriture a été refusée par la base (error)) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le. Exporter maintenan\"} · ABORT true | OK",
+  "· (1bis) … puis il S’EFFACE tout seul | final masqué | {\"present\":true,\"visible\":false,\"couloir\":false,\"texte\":\"Exporter maintenant Recharger\"} | OK",
+  "· (2) prémisse · un transitoire était affiché avant la panne | visible, « repris » | {\"present\":true,\"visible\":true,\"couloir\":true,\"texte\":\"Une écriture a échoué (une écriture a été refusée par la base (error)) — elle a été reprise, ton travail est là. Si ça se répète, exporte-le. Exporter maintenan\"} | OK",
+  "· (2) la panne FATALE écrase le transitoire | « n’est plus sauvegardé », persistance éteinte | bascule ok · {\"present\":true,\"visible\":true,\"couloir\":true,\"texte\":\"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base du document ne s’ouvre plus). Exporte-le, puis recharge. Exporter maintenant Recharger\"} · enabled false | OK",
+  "· (3) jamais l’inverse : après le fatal, le bandeau reste FATAL | texte toujours « n’est plus sauvegardé » | {\"present\":true,\"visible\":true,\"couloir\":true,\"texte\":\"Enregistrement suspendu — ton travail n'est plus sauvegardé (la base du document ne s’ouvre plus). Exporte-le, puis recharge. Exporter maintenant Recharger\"} | OK"
+ ],
+ "erreursPage": []
+}

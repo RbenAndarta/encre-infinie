@@ -1,0 +1,19 @@
+{
+ "id": "D13",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "transverse, demi-ruban glissé, bouts droits (plans [[1,0],[1,0]]) ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D13-demi-ruban.jpg",
+ "note": "",
+ "date": "2026-09-01 23:07",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D13-demi-ruban.jpg"
+ ],
+ "lignes": [
+  "· le lasso qui longe arme une découpe transverse (demi-largeur) | 1 découpe transverse | [{\"transverse\":true,\"largeurs\":[{\"inside\":true,\"largeur\":21.12},{\"inside\":false,\"largeur\":42.24}]}] | OK",
+  "· le demi-ruban est né et a glissé de 150 px vers le bas | un morceau centré vers y ≈ 558 | nés 2 · bornes [[387.8,528.6,712.2,592.6],[268,357.4,926.8,432]] | OK",
+  "· les bouts du demi-ruban sont DROITS : aucun plan, ou un plan à < 10° de l’axe | plans null (perpendiculaire) ou écart < 10° | plans [[1,0],[1,0]] · écarts [0,0] | OK"
+ ],
+ "erreursPage": []
+}

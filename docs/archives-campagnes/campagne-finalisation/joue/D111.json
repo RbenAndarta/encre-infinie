@@ -1,0 +1,26 @@
+{
+ "id": "D111",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "6 découpes, 24 morceaux, encre 2.35 %, 6 résidu(s) de pointe (2 pts, x ≈ 833) + 4 copeaux légitimes ; oracle : effilé 1 ruban dehors parasite, témoin 0 ; bord regardé sur /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D111-bord-x6.jpg et /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D111-aplat.jpg, pointes sur /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D111-bouts-effiles-x6.jpg",
+ "note": "REPRO nue : window.__encre.transverseOracle([0,0,10, 10,0,10, …, 80,0,5, 90,0,2, 100,0,0], [40,-50, 200,-50, 200,50, 40,50]) rend un 3ᵉ ruban inside:false à x = 100 (r = 0) ; sans fuseau, 2 rubans. Cause : src/transverse.ts rubansDepuisSections — la section [0,0] est écartée de `dedans`, son complément [-1,1] devient `dehors`.",
+ "date": "2026-09-01 23:33",
+ "par": "rejeu-D111",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D111-bouts-effiles-x6.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D111-bord-x6.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D111-aplat.jpg"
+ ],
+ "lignes": [
+  "✗ oracle T1→T2 : la pointe effilée ENFERMÉE par le polygone n’engendre aucun ruban DEHORS | 0 ruban dehors à x ≥ 40 (effilé comme témoin) | effilé [{\"inside\":false,\"n\":5,\"x\":[0,40],\"rmax\":10},{\"inside\":true,\"n\":8,\"x\":[39.7,100],\"rmax\":10},{\"inside\":false,\"n\":2,\"x\":[99.7,100],\"rmax\":0.06}] · témoin [{\"inside\":false,\"n\":5,\"x\":[0,40],\"rmax\":10},{\"inside\":true,\"n\":8,\"x\":[39.7,100],\"rmax\":10}] | KO",
+  "· l’aplat est coupé en deux : une découpe par trait traversé | 6 découpes en attente | 6 · transverses 6 · tronçons [4,4,3,4,5,4] · largeurs[0] [{\"inside\":true,\"largeur\":44.8},{\"inside\":false,\"largeur\":44.8},{\"inside\":true,\"largeur\":44.8},{\"inside\":false,\"largeur\":0.48}] | OK",
+  "✗ sonde decoupeEnAttente : aucun trait ne finit par un ruban DEHORS de largeur < 1 px (sa pointe est DANS le lasso) | 0 / 6 | 6 / 6 · derniers rubans [{\"inside\":false,\"largeur\":0.48},{\"inside\":false,\"largeur\":0.48},{\"inside\":false,\"largeur\":0.48},{\"inside\":false,\"largeur\":0.48},{\"inside\":false,\"largeur\":0.48},{\"inside\":false,\"largeur\":0.48}] | KO",
+  "· aucune encre détruite par la coupe tremblée | ±3 % | nés 24 · 69568 → 71204 (2.35 %) | OK",
+  "… morceaux : [[4,[560,68,650,152]],[21,[328,307,639,382]],[21,[569,46,866,132]],[2,[801,318,866,382]],[20,[328,318,631,404]],[3,[550,340,629,426]],[22,[560,88,866,154]],[2,[801,340,866,404]],[20,[328,362,637,442]],[22,[561,90,866,176]],[2,[801,362,866,426]],[20,[328,378,637,448]],[3,[550,384,636,470]],[22,[560,134,866,212]],[2,[801,384,866,448]],[20,[328,384,636,470]],[3,[563,156,650,233]],[4,[550,406,639,478]],[22,[560,146,866,220]],[2,[801,406,866,470]],[3,[563,168,650,244]],[21,[328,408,639,492]],[21,[571,156,866,242]],[2,[801,428,866,492]]]",
+  "… copeaux du bord tremblé (légitimes, hors verdict) : 4 : [[3,[550,340,629,426]],[3,[550,384,636,470]],[3,[563,156,650,233]],[3,[563,168,650,244]]]",
+  "✗ aucun résidu laissé à la POINTE effilée (x ≈ 833) après le glissement | 0 morceau ≤ 3 points de centre x > 780 | 6 pointe(s) : [[2,[801,318,866,382]],[2,[801,340,866,404]],[2,[801,362,866,426]],[2,[801,384,866,448]],[2,[801,406,866,470]],[2,[801,428,866,492]]] | KO",
+  "… points isolés aux bouts effilés : capture /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D111-bouts-effiles-x6.jpg"
+ ],
+ "erreursPage": []
+}

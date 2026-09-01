@@ -1,0 +1,19 @@
+{
+ "id": "D42",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "la gomme pixel ne passe PLUS (R1 fermée par la gomme destructive) : 0 trait erase, encre 12135 → 12135, gomme() {\"candidats\":0,\"refus\":null} ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D42-verrou-tient.jpg",
+ "note": "pupitre D.4.2 à mettre à jour : la réserve R1 est fermée (verrou complet)",
+ "date": "2026-09-01 23:22",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D42-verrou-tient.jpg"
+ ],
+ "lignes": [
+  "· prémisse · trait verrouillé, gomme PIXEL | locked true, eraserMode « pixel » | locked true · mode pixel | OK",
+  "· R1 FERMÉE : la gomme pixel ne passe PAS sur un trait verrouillé (verrou complet) | aucun trait erase né, verrouillé vivant, encre inchangée | nés [] · verrouillé vivant true · encre 12135 → 12135 · gomme() {\"materialisee\":true,\"refus\":null,\"traits\":0,\"coupes\":0,\"avales\":0,\"candidats\":0,\"mordus\":0,\"ms\":1.7} · toast {\"visible\":false,\"texte\":\"1 trait verrouillés — « Tout déverrouiller » les libère\"} | OK",
+  "⊘ contre-épreuve : le pupitre attendait « elle passe quand même » (R1) — c’est FAUX sur ce build | doit tomber : un trait erase né | nés 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

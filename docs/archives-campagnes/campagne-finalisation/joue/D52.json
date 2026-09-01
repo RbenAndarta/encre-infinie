@@ -1,0 +1,18 @@
+{
+ "id": "D52",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "6 px/s : pas de forme ; 1 px/s : forme \"line\" ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D52-derive.jpg",
+ "note": "",
+ "date": "2026-09-01 23:20",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D52-derive.jpg"
+ ],
+ "lignes": [
+  "· dérive à 5.9 px/s pendant 2017 ms : PAS de cristallisation | verrou false au-dessus de 3 px/s (joué à 6 = ×2) | verrou false · 60 événements | OK",
+  "· dérive à 0.99 px/s pendant 2634 ms : cristallise ENCORE | verrou true sous 3 px/s (joué à 1 = seuil/3) | verrou true · forme \"line\" · 79 événements | OK"
+ ],
+ "erreursPage": []
+}

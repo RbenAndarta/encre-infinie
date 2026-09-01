@@ -1,0 +1,22 @@
+{
+ "id": "C2",
+ "onglet": "durcissement",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "Carbon (#16161a) · repère tracé à x=500 px, couverture 0.349 (≈ 1 px × 0,35, cadre 1.349) teinte accent · capture C2-sombre : « assez visible ? trop ? » = Reda",
+ "note": "capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/C2-sombre.jpg",
+ "date": "2026-09-01 23:02",
+ "par": "agent-durcissement",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/C2-sombre.jpg"
+ ],
+ "lignes": [
+  "· thème Carbon appliqué par le sélecteur | fond #16161a | #16161a | OK",
+  "· bloc de 2 lignes ouvert, repère tracé | lignes = 2, repere ≠ null | {\"actif\":true,\"lignes\":2,\"lignesEncre\":2,\"colonne\":460,\"maxFin\":229.531,\"repere\":229.53125,\"caret\":11,\"longueur\":11} | OK",
+  "· couverture du repère ≈ 0,35 (1 px × alpha 0,35), teinte = accent | 0,27..0,43, teinte ≈ (10,132,255) | {\"couverture\":0.349,\"teinte\":[9,132,255]} | OK",
+  "· le cadre, lui, couvre ~1,35 (1,5 px × 0,9) : la hiérarchie se lit | cadre ≥ 3 × repère | {\"cadre\":1.349,\"repere\":0.349} | OK",
+  "· à 30 px à droite : rien (le repère est bien un trait de 1 px) | couverture = 0 | 0 | OK",
+  "⊘ contre-preuve : « le repère est aussi couvrant que le cadre » ne décrit pas ce rendu | doit tomber : doit tomber | {\"cadre\":1.349,\"repere\":0.349} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

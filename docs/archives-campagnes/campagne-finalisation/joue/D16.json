@@ -1,0 +1,20 @@
+{
+ "id": "D16",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "empreinte identique après ×50, ⌘Z/⇧⌘Z et .encre (2220 o) ; encre 2879→2879 ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D16-coupure-x50.jpg",
+ "note": "",
+ "date": "2026-09-01 23:18",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D16-coupure-x50.jpg"
+ ],
+ "lignes": [
+  "· zoom ×50 sur la coupure puis retour (recuisson LOD) : géométrie identique | empreinte inchangée | identique | OK",
+  "… historique : avant {\"undo\":true,\"redo\":false} · après ⌘Z {\"undo\":true,\"redo\":true} (toast {\"visible\":false,\"texte\":\"\"}, vivants [[0,[1343,3575,1400,3630]],[1,[268,368,932,432]]]) · après ⇧⌘Z {\"undo\":true,\"redo\":false}",
+  "· ⌘Z ramène le morceau, ⇧⌘Z le remet : géométrie identique | après undo : plus rien à l’arrivée, parent entier ; après redo : empreinte inchangée | undo : à l’arrivée false · parent vivant true · redo identique | OK",
+  "· aller-retour .encre : géométrie et encre identiques | empreinte inchangée (ids exclus), encre à l’arrivée ±1 % | 2220 octets · identique · encre 2879 → 2879 | OK"
+ ],
+ "erreursPage": []
+}

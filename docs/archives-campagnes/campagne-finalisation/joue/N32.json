@@ -1,0 +1,21 @@
+{
+ "id": "N32",
+ "onglet": "constats",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "brosses : trait +1, popover RESTE ouvert · couleur : trait +1, popover RESTE ouvert",
+ "note": "Constat n°32 = demande (fermer au premier geste, sans dessiner). KO = comportement actuel reproduit, à arbitrer/coder après l’inventaire des popovers.",
+ "date": "2026-09-01 23:51",
+ "par": "agent-constats",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/N32-brosses.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/N32-couleur.jpg"
+ ],
+ "lignes": [
+  "· popover brosses ouvert | true | true | OK",
+  "⌛ brosses : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate) | trait +0, popover fermé | {\"traitPose\":1,\"popoverEncoreOuvert\":true} | ROUGE CONNU (N32)",
+  "· popover couleur ouvert | true | true | OK",
+  "⌛ couleur : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate) | trait +0, popover fermé | {\"traitPose\":1,\"popoverEncoreOuvert\":true} | ROUGE CONNU (N32)"
+ ],
+ "erreursPage": []
+}

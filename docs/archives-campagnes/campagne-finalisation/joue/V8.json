@@ -1,0 +1,26 @@
+{
+ "id": "V8",
+ "onglet": "vagues",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "neutre ok ; symétrie V : +2 traits, écart à l’axe 0.00 u ; assist : ±40 px → résidu 0 px sur la grille ; Aucun éteint ; « ENCRE » = 6 contours posés",
+ "note": "Ressenti à Reda : verrou d’assist (aide ou prison ?), grain qui grossit au zoom (arb. 45), pop d’alpha des grilles. Le bloc texte est piloté par texteOps (le clavier CDP ne tape pas dans un canvas), le panneau par son vrai bouton.",
+ "date": "2026-09-01 23:10",
+ "par": "agent-vagues",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/V8-symetrie.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/V8-texte.jpg"
+ ],
+ "lignes": [
+  "· neutre · guides éteints, un trait = un trait | actif faux, +1 | {\"actif\":false,\"mode\":\"aucun\",\"traits\":2} | OK",
+  "· panneau guides ouvert | true | true | OK",
+  "· symétrie V allumée | mode symetrie, sym v, copies 2 | {\"mode\":\"symetrie\",\"sym\":\"v\",\"copies\":2,\"actif\":true} | OK",
+  "· un trait → deux traits miroirs | +2, même nombre de points, centre des origines sur l’axe (< 3 u) | {\"traits\":2,\"nA\":25,\"nB\":25,\"oxA\":\"-220.0\",\"oxB\":\"220.0\",\"axeX\":\"0.0\",\"ecartAxe\":0} | OK",
+  "· Grille → Drawing Assist coché par son label | bloc visible, contraint vrai, case cochée | {\"blocVisible\":true,\"contraint\":true,\"verrouille\":false,\"arme\":false,\"directions\":[],\"dernierMode\":\"symetrie\",\"mode\":\"grille\",\"coche\":true} | OK",
+  "· assist · l’ondulation de ±40 px est écrasée sur une famille de la grille | résidu ⊥ < 0,5 px après le verrou, corde à 0° ou 90° (±0,5°) ; dessiné : ±40 px | {\"residuPx\":0,\"ecartFamilleDeg\":0,\"pointsMesures\":27,\"traits\":1} | OK",
+  "· « Aucun » éteint | actif faux, mode aucun | {\"actif\":false,\"mode\":\"aucun\"} | OK",
+  "⊘ CP · guide éteint, un trait en fait deux | doit tomber : +2 (doit tomber) | {\"poses\":1} | TOMBE (bon)",
+  "· texte posé en contours | panneau visible, 5 glyphes, traits posés = contours annoncés, composition close | {\"panneauTexte\":true,\"police\":\"DejaVuSans#0\",\"glyphes\":5,\"contours\":6,\"apres\":true,\"poses\":6} | OK"
+ ],
+ "erreursPage": []
+}

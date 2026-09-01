@@ -1,0 +1,19 @@
+{
+ "id": "D21",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "lame droite 2 sommets, 18 tranchés, garde 4.8 % (≤ 25), scan 6 ms, tâche max 0 ms ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D21-lame-dense.jpg",
+ "note": "",
+ "date": "2026-09-01 23:17",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D21-lame-dense.jpg"
+ ],
+ "lignes": [
+  "· prémisse · vue dense dézoomée | zoom ≤ 0,12 | 0.100 | OK",
+  "· la lame est DROITE (2 sommets) et elle a mordu | sommets 2, traits ≥ 1, morceaux nés | sommets 2 · traits 18 · morceaux 36 · vivants 8000 → 8018 | OK",
+  "· le garde discrimine (marge ×2 sur les 12,5 % du pupitre) | payants/candidats ≤ 25 % | 53/1115 = 4.8 % · scanMs 5.8 · relâché→frame 72 ms · plus longue tâche 0 ms · erreurs 0 | OK"
+ ],
+ "erreursPage": []
+}

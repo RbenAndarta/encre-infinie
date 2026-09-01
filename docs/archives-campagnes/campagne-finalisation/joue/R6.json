@@ -1,0 +1,18 @@
+{
+ "id": "R6",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "limite telle qu'annoncée : « Ajouter » armé (arme=add), lasso au doigt interrompu par un pan à 2 doigts (|Δcam| 419) → arme=null",
+ "note": "",
+ "date": "2026-09-01 23:04",
+ "par": "agent-reserves",
+ "captures": [],
+ "lignes": [
+  "· prémisse · « Ajouter » ARMÉ | arme = add | arme add · toast « Ajouter armé — le prochain geste de sélection comp » | OK",
+  "· prémisse · le pan à deux doigts a eu lieu | caméra déplacée | |Δ| 418.6 unités | OK",
+  "· le booléen est PERDU au pan (limite annoncée) | arme = null après le pan | pendant add → après null · sélection 0 | OK",
+  "⊘ contre-preuve · le booléen survit au pan | doit tomber : doit tomber | arme null | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

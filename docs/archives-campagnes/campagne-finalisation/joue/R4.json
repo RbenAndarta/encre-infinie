@@ -1,0 +1,23 @@
+{
+ "id": "R4",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "état : erase posé, aperçu armé (1 en attente), Échap intact — le spectre se JUGE sur les captures trou/apercu/retour",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R4-trou.jpg /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R4-apercu.jpg /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R4-retour.jpg",
+ "date": "2026-09-01 23:03",
+ "par": "agent-reserves",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/R4-trou.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/R4-apercu.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/R4-retour.jpg"
+ ],
+ "lignes": [
+  "· prémisse · encre TRANSLUCIDE | alpha < 1 | alpha 0.5 | OK",
+  "· prémisse · gomme pixel posée (trait erase) | mode pixel, 1 erase | mode pixel · gommes [2] | OK",
+  "· prémisse · aperçu de découpe ARMÉ sur le translucide | 1 découpe en attente | enAttente 1 · alpha 0.5 | OK",
+  "· Échap rend le document intact (rien matérialisé) | traits inchangés, 0 en attente | traits 3 → 3 · enAttente 0 | OK",
+  "⊘ contre-preuve · l’aperçu ne s’est pas armé | doit tomber : doit tomber | enAttente 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

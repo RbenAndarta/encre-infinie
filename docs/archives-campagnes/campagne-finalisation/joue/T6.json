@@ -1,0 +1,15 @@
+{
+ "id": "T6",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Question d'arbitrage — proposition : « oui » (tap 4 doigts → QuickMenu, sous la main) ; déjà vérifié : 4 doigts = Rétablir aujourd'hui (gestesTable [0,0,1,2,2,…]), `#pref-tap4` n'offre pas QuickMenu, `q` ouvre le menu au centre exact (640,400).",
+ "note": "Sur la tablette (sans clavier), ouvre ?seed=1 et tape 4 doigts : aujourd'hui ça RÉTABLIT (même action que 3 doigts, préférence « Tap 4 doigts » réglable dans Préférences › gestes, mais sans option QuickMenu). Ma proposition = « oui » : sans clavier le menu radial n'a AUCUN déclencheur, ce qui viole ta règle « jamais d'état sans entrée ni sortie » ; 4 doigts est libre (doublon de 3) et c'est la convention Procreate. Sous la main plutôt qu'au centre : le menu se pilote par « maintenir + glisser + relâcher », un centre à 30 cm du doigt tue ce geste sur 13 pouces. Le câblage passe par l'action de geste existante (ajouter « QuickMenu » à ACTIONS de gestes.ts), pas par un chemin nouveau. Réponds oui / oui-centre / non, et dis si l'appui long de réassignation te paraît confusable avec le maintien d'ouverture.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Question d'arbitrage — proposition : « oui » (tap 4 doigts → QuickMenu, sous la main) ; déjà vérifié : 4 doigts = Rétablir aujourd'hui (gestesTable [0,0,1,2,2,…]), `#pref-tap4` n'offre pas QuickMenu, `q` ouvre le menu au centre exact (640,400).",
+ "consigne": "Sur la tablette (sans clavier), ouvre ?seed=1 et tape 4 doigts : aujourd'hui ça RÉTABLIT (même action que 3 doigts, préférence « Tap 4 doigts » réglable dans Préférences › gestes, mais sans option QuickMenu). Ma proposition = « oui » : sans clavier le menu radial n'a AUCUN déclencheur, ce qui viole ta règle « jamais d'état sans entrée ni sortie » ; 4 doigts est libre (doublon de 3) et c'est la convention Procreate. Sous la main plutôt qu'au centre : le menu se pilote par « maintenir + glisser + relâcher », un centre à 30 cm du doigt tue ce geste sur 13 pouces. Le câblage passe par l'action de geste existante (ajouter « QuickMenu » à ACTIONS de gestes.ts), pas par un chemin nouveau. Réponds oui / oui-centre / non, et dis si l'appui long de réassignation te paraît confusable avec le maintien d'ouverture."
+}

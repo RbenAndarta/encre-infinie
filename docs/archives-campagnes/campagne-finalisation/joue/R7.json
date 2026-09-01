@@ -1,0 +1,21 @@
+{
+ "id": "R7",
+ "onglet": "reserves",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "limite telle qu'annoncée : découpe transverse en attente → « Ajouter » → parent 1 repris ENTIER (traits 3=3, 0 en attente, sélection 2)",
+ "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R7-compose.jpg",
+ "date": "2026-09-01 23:08",
+ "par": "agent-reserves",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/R7-compose.jpg"
+ ],
+ "lignes": [
+  "· prémisse · le lasso oblique arme une découpe TRANSVERSE | attente 1, transverse true | attente 1 · transverse true | OK",
+  "· prémisse · « Ajouter » armé avec un mémo partiel | arme add, memo.partiels 1 | arme add · memo {\"entiers\":0,\"partiels\":0} | OK",
+  "· le booléen reprend le PARENT ENTIER (limite annoncée) : rien n’est matérialisé | 0 en attente, traits inchangés, parent vivant | enAttente 0 · traits 3 → 3 · parent vivant true | OK",
+  "· la sélection composée contient le parent + le second trait | sélection = 2 | sélection 2 · toast « Ajouter — 2 traits — 1 trait à coupe en biais repris entiers » | OK",
+  "⊘ contre-preuve · un morceau a été écrit dans le document | doit tomber : doit tomber | traits 3 vs 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

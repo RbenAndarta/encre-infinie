@@ -1,0 +1,15 @@
+{
+ "id": "T1",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Tap multi-doigts RÉEL (simultanéité, surface de contact, main qui tremble) : le headless pose des contacts parfaits au même instant.",
+ "note": "Montage : `npm run dev -- --host`, puis http://192.168.x.x:5173 sur la tablette (même Wi-Fi). Ouvre ?seed=1, pose 3 traits. Au repos : tap bref 2 doigts → le dernier disparaît ; tap 3 doigts → il revient. Puis commence un trait au stylet/doigt, et SANS le lâcher tape 2 doigts de l'autre main, puis 3 doigts. Bon = rien ne se dépile (les traits déjà posés restent tous là) ; le trait EN COURS, lui, est abandonné dès le second contact — c'est voulu (banc-paume, « abandon voulu »), dis si ça te gêne. Déjà vérifié en headless tactile : tap 2 = annuler, tap 3 = rétablir, tap 2 pendant un trait stylet = aucun undo, trait en cours abandonné.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Tap multi-doigts RÉEL (simultanéité, surface de contact, main qui tremble) : le headless pose des contacts parfaits au même instant.",
+ "consigne": "Montage : `npm run dev -- --host`, puis http://192.168.x.x:5173 sur la tablette (même Wi-Fi). Ouvre ?seed=1, pose 3 traits. Au repos : tap bref 2 doigts → le dernier disparaît ; tap 3 doigts → il revient. Puis commence un trait au stylet/doigt, et SANS le lâcher tape 2 doigts de l'autre main, puis 3 doigts. Bon = rien ne se dépile (les traits déjà posés restent tous là) ; le trait EN COURS, lui, est abandonné dès le second contact — c'est voulu (banc-paume, « abandon voulu »), dis si ça te gêne. Déjà vérifié en headless tactile : tap 2 = annuler, tap 3 = rétablir, tap 2 pendant un trait stylet = aucun undo, trait en cours abandonné."
+}

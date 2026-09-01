@@ -1,0 +1,15 @@
+{
+ "id": "T2",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Question d'arbitrage au doigt (pinch multi-doigts réel) — proposition : « selection » ; aujourd'hui le code fait « zoom » (le second doigt abandonne le geste et lance pan/pinch, nav.ts ~736-742).",
+ "note": "Ouvre ?seed=1, trace 2 traits, sélection (lasso) autour d'un trait, puis glisse la sélection d'un doigt et, en route, pose un second doigt et pince. Regarde : le déplacement est-il perdu (sélection revenue à sa place) et le zoom part-il ? C'est le comportement actuel : « le pincement gagne, le geste est abandonné » (ce que fait la paume, banc-paume). Ma proposition argumentée = option « selection » : un déplacement de sélection est un geste d'ÉDITION (il mute le document), et Procreate le mène au bout ; l'abandon silencieux d'un déplacement déjà commencé est un état sans indicateur (ta règle UX). Garder « zoom » exigerait au minimum un retour visuel (la sélection revient à sa place = surprise). Réponds zoom / selection / essaye.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Question d'arbitrage au doigt (pinch multi-doigts réel) — proposition : « selection » ; aujourd'hui le code fait « zoom » (le second doigt abandonne le geste et lance pan/pinch, nav.ts ~736-742).",
+ "consigne": "Ouvre ?seed=1, trace 2 traits, sélection (lasso) autour d'un trait, puis glisse la sélection d'un doigt et, en route, pose un second doigt et pince. Regarde : le déplacement est-il perdu (sélection revenue à sa place) et le zoom part-il ? C'est le comportement actuel : « le pincement gagne, le geste est abandonné » (ce que fait la paume, banc-paume). Ma proposition argumentée = option « selection » : un déplacement de sélection est un geste d'ÉDITION (il mute le document), et Procreate le mène au bout ; l'abandon silencieux d'un déplacement déjà commencé est un état sans indicateur (ta règle UX). Garder « zoom » exigerait au minimum un retour visuel (la sélection revient à sa place = surprise). Réponds zoom / selection / essaye."
+}

@@ -1,0 +1,822 @@
+[
+ {
+  "onglet": "depart",
+  "id": "A1",
+  "ref": "A.1",
+  "nom": "Le neutre — deux minutes de dessin",
+  "prio": "",
+  "type": "test",
+  "src": "dossier-de-gate-global.md § 1.0",
+  "geste": "Sans rien ouvrir, sans rien régler : dessine deux minutes. Trait, pression, départ lent, zoom, pan, undo, calques."
+ },
+ {
+  "onglet": "depart",
+  "id": "A2",
+  "ref": "A.2",
+  "nom": "La prémisse matérielle Wacom — 30 secondes",
+  "prio": "bloq",
+  "type": "test",
+  "src": "gate-manuel-constats.md:837 § À VÉRIFIER PAR REDA AU GATE",
+  "geste": "Touche d (overlay d'entrée), pointe de la Wacom posée et immobile sur la tablette."
+ },
+ {
+  "onglet": "jour",
+  "id": "J1",
+  "ref": "1",
+  "nom": "Le glisser d’une ligne dans un panneau qui défile",
+  "prio": "",
+  "type": "test",
+  "src": "constat n°25",
+  "geste": "Sur ?seed=1, ouvre le panneau Repères. Clique « ＋ Poser un repère » une quinzaine de fois, jusqu'à voir un ascenseur. Fais défiler d'un ou deux crans de molette"
+ },
+ {
+  "onglet": "jour",
+  "id": "J2",
+  "ref": "2",
+  "nom": "Le geste interrompu — Échap, fermeture, relâché dehors",
+  "prio": "",
+  "type": "test",
+  "src": "question Q2 en découle",
+  "geste": "Panneau Repères garni comme au 1, quatre gestes : Échap — commence à traîner une ligne, et sans relâcher, appuie sur Échap. Fermeture — commence à traîner, refe"
+ },
+ {
+  "onglet": "jour",
+  "id": "J3",
+  "ref": "3",
+  "nom": "Le panneau des repères après un import",
+  "prio": "",
+  "type": "test",
+  "src": "constat n°27",
+  "geste": "Sur ?seed=1 : pose trois ou quatre repères, laisse le panneau Repères OUVERT, ouvre Actions → « Importer un .encre… » (section Document). Choisis un .encre qui "
+ },
+ {
+  "onglet": "jour",
+  "id": "J4",
+  "ref": "4",
+  "nom": "La vue « 🏠 Session » après un import",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Après l'import du 3 : ouvre le panneau Repères, déplace la caméra n'importe où, clique la ligne 🏠 Session."
+ },
+ {
+  "onglet": "jour",
+  "id": "J5",
+  "ref": "5",
+  "nom": "Le second onglet prend la lecture seule",
+  "prio": "reel",
+  "type": "test",
+  "src": "",
+  "geste": "⚠️ Sur ton document réel, sans ?seed= (avec ?seed= le verrou n'est jamais pris, le test ne mesurerait rien). Ton document est ouvert dans un onglet : ouvre un d"
+ },
+ {
+  "onglet": "jour",
+  "id": "J6",
+  "ref": "5b",
+  "nom": "L’onglet d’instrument ?ro=1",
+  "prio": "reel",
+  "type": "test",
+  "src": "",
+  "geste": "Ouvre un onglet sur http://localhost:5173/?ro=1. Regarde le bandeau. Essaie de dessiner. Puis navigue : pan, zoom, ouvre des panneaux, prends une couleur à la p"
+ },
+ {
+  "onglet": "jour",
+  "id": "J7",
+  "ref": "5c",
+  "nom": "La reprise par le bouton « Recharger »",
+  "prio": "reel",
+  "type": "test",
+  "src": "",
+  "geste": "Ferme le second onglet, puis dans celui resté en lecture seule, clique « Recharger » (le bandeau en porte deux : « Exporter maintenant » et « Recharger »)."
+ },
+ {
+  "onglet": "jour",
+  "id": "J8",
+  "ref": "6",
+  "nom": "Les repères en profondeur — le badge « é1 »",
+  "prio": "",
+  "type": "test",
+  "src": "bug n°1 du gate — CLOS",
+  "geste": "Sur ?seed=1 : appuie sur d pour l'overlay de mesure — il porte une ligne d'étage (« étage · zoom local · total 2^n · bascules »). Dessine un petit trait, zoome "
+ },
+ {
+  "onglet": "jour",
+  "id": "J9",
+  "ref": "⚠",
+  "nom": "L’export PNG au zoom profond — à connaître avant d’exporter",
+  "prio": "neuf",
+  "type": "test",
+  "src": "dette B54 — tranche corrective non ouverte, session dédiée",
+  "geste": "Rien à provoquer. Si tu exportes une image d'une zone très zoomée, compare-la à ton écran avant de la garder."
+ },
+ {
+  "onglet": "outils",
+  "id": "D11",
+  "ref": "D.1.1",
+  "nom": "Le geste de ton constat n°21",
+  "prio": "neuf",
+  "type": "test",
+  "src": "",
+  "geste": "Prépare un pinceau taille ~32, opacité 1. Trait diagonal ÉPAIS en appuyant progressivement (fuseau), bas-gauche → haut-droite. Sélection → Lasso. Entourer une p"
+ },
+ {
+  "onglet": "outils",
+  "id": "D12",
+  "ref": "D.1.2",
+  "nom": "Les deux moitiés se recollent",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Même geste, ne pas déplacer : Échap. Puis zoomer à fond sur chaque coupure."
+ },
+ {
+  "onglet": "outils",
+  "id": "D13",
+  "ref": "D.1.3",
+  "nom": "Le lasso qui longe (non-régression)",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Trait épais horizontal ; lasso qui longe le trait pour n'en prendre qu'une demi-largeur dans le sens de la longueur ; déplacer."
+ },
+ {
+  "onglet": "outils",
+  "id": "D14",
+  "ref": "D.1.4",
+  "nom": "Le coin dans la largeur",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Trait TRÈS épais (taille max) ; lasso en pointe (V franc) dont la POINTE tombe au milieu de la largeur ; relâcher, déplacer."
+ },
+ {
+  "onglet": "outils",
+  "id": "D15",
+  "ref": "D.1.5",
+  "nom": "Le lasso perpendiculaire (neutralité)",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Même trait, lasso franchement perpendiculaire."
+ },
+ {
+  "onglet": "outils",
+  "id": "D16",
+  "ref": "D.1.6",
+  "nom": "Après coup — zoom, undo, export/import",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Zoom profond ×50 sur une coupure après le relâché (recuisson LOD), puis ⌘Z / ⌘⇧Z, puis export/import .encre si tu veux."
+ },
+ {
+  "onglet": "outils",
+  "id": "D17",
+  "ref": "D.1.7",
+  "nom": "Dense + legacy",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "?seed=8000 dézoomé : lasso, relâcher. Puis ?legacy=1 : refaire une coupe transverse."
+ },
+ {
+  "onglet": "outils",
+  "id": "D18",
+  "ref": "D.1.8",
+  "nom": "Le trait à peine courbe — les 28° d’écart",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Un long trait presque droit (légère courbe du poignet, pas un arc franc), épais ; lasso oblique qui le traverse ; relâcher SANS déplacer, zoomer à fond sur les "
+ },
+ {
+  "onglet": "outils",
+  "id": "D19",
+  "ref": "D.1.9",
+  "nom": "Le lasso à main levée — les dents de scie",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Vrai geste rond et un peu tremblé autour d'une portion de trait ÉPAIS ; relâcher, déplacer, zoomer à fond sur les deux coupures."
+ },
+ {
+  "onglet": "outils",
+  "id": "D110",
+  "ref": "D.1.10",
+  "nom": "Le coin du lasso sur le trait",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Faire passer un SOMMET franc du lasso juste à côté du trait, de sorte que la coupure tombe près de l'angle."
+ },
+ {
+  "onglet": "outils",
+  "id": "D111",
+  "ref": "D.1.11",
+  "nom": "Le grand aplat (ce geste a changé de statut)",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Poser un REMPLISSAGE large et le couper en deux au lasso à main levée, bien tremblé."
+ },
+ {
+  "onglet": "outils",
+  "id": "D21",
+  "ref": "D.2.1",
+  "nom": "La lame oblique ⌥ en vue dense",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "⚠️ ⌥ + posé est la PIPETTE. Une lame droite se fait en tenant ⌥ pendant le GLISSEMENT. ?seed=8000, dézoomer, puis une lame droite en DIAGONALE à travers beaucou"
+ },
+ {
+  "onglet": "outils",
+  "id": "D31",
+  "ref": "D.3.1",
+  "nom": "Les ciseaux — le tap qui coupe",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Ciseaux, un tap franc au milieu d'un trait épais, puis glisser un des deux morceaux."
+ },
+ {
+  "onglet": "outils",
+  "id": "D41",
+  "ref": "D.4.1",
+  "nom": "Le verrou tient contre la gomme au trait",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Verrouiller un trait (cadenas du trait), passer la gomme au trait dessus franchement. Puis déverrouiller et repasser la MÊME gomme."
+ },
+ {
+  "onglet": "outils",
+  "id": "D42",
+  "ref": "D.4.2",
+  "nom": "Le trou nommé — la gomme PIXEL passe quand même",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Même trait verrouillé, mais avec la gomme PIXEL cette fois."
+ },
+ {
+  "onglet": "outils",
+  "id": "D51",
+  "ref": "D.5.1",
+  "nom": "QuickShape — la seconde entière",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Tracer un cercle approximatif et maintenir."
+ },
+ {
+  "onglet": "outils",
+  "id": "D52",
+  "ref": "D.5.2",
+  "nom": "QuickShape — la dérive lente",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Tracer, puis faire dériver la pointe très lentement sans la lever."
+ },
+ {
+  "onglet": "outils",
+  "id": "D61",
+  "ref": "D.6.1",
+  "nom": "La butée de zoom s’annonce, et les parasites sont morts",
+  "prio": "neuf",
+  "type": "test",
+  "src": "bug n°2 du gate — CLOS le 22/08 (arêtes à budget propre)",
+  "geste": "Zoomer à fond dans un trait ordinaire. Redescendre d'un facteur 2 puis remonter."
+ },
+ {
+  "onglet": "outils",
+  "id": "D62",
+  "ref": "D.6.2",
+  "nom": "« Ajuster » est muet au mur",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Sur un dessin minuscule, faire « Ajuster »."
+ },
+ {
+  "onglet": "outils",
+  "id": "D71",
+  "ref": "D.7.1",
+  "nom": "⌘Z referme le lasso ouvert",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Sélection → Lasso polygonal, poser quelques sommets sans fermer, puis ⌘Z."
+ },
+ {
+  "onglet": "outils",
+  "id": "D72",
+  "ref": "D.7.2",
+  "nom": "⌘Z sur une pile vide ne détruit rien",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Recharger, tracer un lasso ouvert sans rien avoir à annuler, puis ⌘Z."
+ },
+ {
+  "onglet": "outils",
+  "id": "D81",
+  "ref": "D.8.1",
+  "nom": "La paume brève ne coûte plus le trait précédent",
+  "prio": "bloq",
+  "type": "test",
+  "src": "",
+  "geste": "⚠️ Exige la tablette : rien ne le remplace. Dessiner un trait, le finir. Puis en commencer un second et poser la paume brièvement (&lt; 350 ms) et immobile sur "
+ },
+ {
+  "onglet": "outils",
+  "id": "D82",
+  "ref": "D.8.2",
+  "nom": "La seconde paume consécutive",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Recommencer immédiatement : poser la paume une deuxième fois, stylet toujours sur la vitre."
+ },
+ {
+  "onglet": "outils",
+  "id": "D83",
+  "ref": "D.8.3",
+  "nom": "Le tap à deux doigts reste vivant",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Sans stylet sur la vitre, taper à deux doigts."
+ },
+ {
+  "onglet": "outils",
+  "id": "D91",
+  "ref": "D.9.1",
+  "nom": "Au repos, aucun bandeau",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Dessiner normalement pendant une minute."
+ },
+ {
+  "onglet": "outils",
+  "id": "D92",
+  "ref": "D.9.2",
+  "nom": "Le bandeau a deux niveaux (à connaître)",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Difficile à provoquer à la main — à connaître plutôt qu'à tester."
+ },
+ {
+  "onglet": "durcissement",
+  "id": "C2",
+  "ref": "C.2",
+  "nom": "L’alpha à 35 % du repère de colonne, sur fond sombre",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Outil Texte, taper une ligne sur un fond sombre."
+ },
+ {
+  "onglet": "durcissement",
+  "id": "C4",
+  "ref": "C.4",
+  "nom": "Le repère de colonne absent pendant la frappe, en mono-ligne",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Outil Texte, taper une seule ligne et observer pendant la frappe. Puis passer à deux lignes."
+ },
+ {
+  "onglet": "durcissement",
+  "id": "C6",
+  "ref": "C.6",
+  "nom": "Le texte DÉJÀ POSÉ reste arrondi",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Ouvrir un document qui contient un bloc de texte posé avant le 18 août, regarder ses angles (E, L, V). Puis en poser un neuf, pour comparer."
+ },
+ {
+  "onglet": "durcissement",
+  "id": "C8",
+  "ref": "C.8",
+  "nom": "Un booléen armé pendant un tracé de lasso est perdu",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Armer un booléen (Ajouter / Retirer / Intersecter), commencer un tracé de lasso, et paner à deux doigts au milieu."
+ },
+ {
+  "onglet": "vagues",
+  "id": "V4",
+  "ref": "B1",
+  "nom": "Vague 4 — sensation & entrée pro",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague4.md:14 § DOSSIER DE GATE, puis les tranches 1→16 dans l'ordre du fichier. 21 arbitrages à tests-vague4.md:32."
+ },
+ {
+  "onglet": "vagues",
+  "id": "V5",
+  "ref": "B2",
+  "nom": "Vague 5 — couleurs avancées",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague5.md:20 § Ordre de passage conseillé. 29 arbitrages à tests-vague5.md:824 — cette liste avait été perdue et a été reconstituée le 19 août : le g"
+ },
+ {
+  "onglet": "vagues",
+  "id": "V6",
+  "ref": "B3",
+  "nom": "Vague 6 — sélections & transform pro",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague6.md, tranches 1→24. 25 arbitrages à tests-vague6.md:2387."
+ },
+ {
+  "onglet": "vagues",
+  "id": "V7",
+  "ref": "B4",
+  "nom": "Vague 7 — galerie, format natif & exports",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague7.md:31 — tableau à 9 blocs, du PNG au Référence. 44 arbitrages à tests-vague7.md:90. Si tu manques de temps : le point 4 de la Galerie."
+ },
+ {
+  "onglet": "vagues",
+  "id": "V8",
+  "ref": "B5",
+  "nom": "Vague 8 — texte & guides",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague8.md:1672 § Ordre de passage (du passif au prescriptif). 53 arbitrages : 5 de cadrage cités par LETTRE A-E + 48 de tranche numérotés 1→48 — ⚠️ l"
+ },
+ {
+  "onglet": "vagues",
+  "id": "V9",
+  "ref": "B6",
+  "nom": "Vague 9 — adjustments",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague9.md:2118 § Ordre de passage (du réversible au définitif). 16 arbitrages A→P à tests-vague9.md:2218 — les deux premiers (A, B) engagent une dire"
+ },
+ {
+  "onglet": "vagues",
+  "id": "V10",
+  "ref": "B7",
+  "nom": "Vague 10 — polish, préférences & thème",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "docs/tests-vague10.md:285 § Ordre de passage (de l'invisible au visible). 17 arbitrages : 9 de cadrage à tests-vague10.md:101 + les questions rassemblées à test"
+ },
+ {
+  "onglet": "reserves",
+  "id": "R1",
+  "ref": "4.1-1",
+  "nom": "La gomme PIXEL ignore le verrou par trait",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Geste : D.4.2 (onglet Gestes par outil)."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R2",
+  "ref": "4.1-2",
+  "nom": "« Vider le calque » emporte un trait VERROUILLÉ",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Verrouiller un trait, puis « Vider le calque » — par le panneau de calques ET par le scrub à trois doigts."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R3",
+  "ref": "4.1-3",
+  "nom": "« Ajuster » tape le mur de zoom en silence",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Geste : D.6.2."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R4",
+  "ref": "4.1-4",
+  "nom": "Le spectre du surligneur",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Gomme pixel sur de l'encre translucide, puis armer un aperçu de découpe."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R5",
+  "ref": "4.1-5",
+  "nom": "La gomme MASQUE au lieu d’effacer — la racine commune",
+  "prio": "neuf",
+  "type": "test",
+  "src": "",
+  "geste": "Gommer une zone, puis y déplacer une sélection."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R6",
+  "ref": "4.1-6",
+  "nom": "Un booléen armé pendant un lasso est perdu au pan",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Même chose que C.8 — coche là-bas si tu l'as déjà jugé."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R7",
+  "ref": "4.1-7",
+  "nom": "Les booléens reprennent le PARENT ENTIER sur une découpe en biais",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Ajouter / Retirer / Intersecter sur un morceau coupé en biais."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R8",
+  "ref": "4.2-1",
+  "nom": "Débord du morceau pris au lasso — 4,50 % contre une cible de 1 %",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Visible sur les gestes D.1.x."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R9",
+  "ref": "4.2-2",
+  "nom": "Encoches en dents de scie sur un lasso bien tremblé",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Geste : D.1.9."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R10",
+  "ref": "4.2-3",
+  "nom": "Débord du geste « bout rond » — 16,1 %, mais le MANQUE est identique",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Un morceau plus court que la laisse."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R11",
+  "ref": "4.2-4",
+  "nom": "La rotation d’un morceau coupé — REDEVENU VERT",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Couper un morceau au lasso, le faire tourner."
+ },
+ {
+  "onglet": "reserves",
+  "id": "R12",
+  "ref": "4.2-5",
+  "nom": "La fenêtre du garde de découpe est étroite à zoom 1",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Fentes de découpe fines à zoom 1."
+ },
+ {
+  "onglet": "reserves",
+  "id": "M1",
+  "ref": "5.6-1",
+  "nom": "Les fps réels — tout a été mesuré sous SwiftShader",
+  "prio": "neuf",
+  "type": "test",
+  "src": "",
+  "geste": "Dessine normalement, HUD ouvert (touche d), sur une planche ordinaire puis sur ?seed=8000 dézoomé."
+ },
+ {
+  "onglet": "reserves",
+  "id": "M2",
+  "ref": "5.6-2",
+  "nom": "La fluidité du rejeu vidéo en vue dense (v10, T8)",
+  "prio": "neuf",
+  "type": "test",
+  "src": "",
+  "geste": "Rejeu vidéo sur une vue dense (?seed=8000)."
+ },
+ {
+  "onglet": "reserves",
+  "id": "M3",
+  "ref": "5.6-3",
+  "nom": "Le coût du compositeur de la passe design",
+  "prio": "neuf",
+  "type": "test",
+  "src": "",
+  "geste": "Dessine avec le panneau design ouvert, puis fermé, et compare au doigt."
+ },
+ {
+  "onglet": "tablette",
+  "id": "T1",
+  "ref": "1",
+  "nom": "Tap 2 et 3 doigts — ignorés pendant un geste en cours",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Tap 2 doigts = Annuler, tap 3 doigts = Rétablir. Les faire d'abord au repos, puis pendant un geste en cours."
+ },
+ {
+  "onglet": "tablette",
+  "id": "T2",
+  "ref": "1b",
+  "nom": "Le pincement PENDANT un geste de sélection — jamais tranché",
+  "prio": "neuf",
+  "type": "question",
+  "src": "",
+  "geste": "Commencer à déplacer une sélection d'un doigt, puis pincer pour zoomer. Aujourd'hui, l'arbitrage pinch-zoom contre déplacement de sélection est un backlog de la"
+ },
+ {
+  "onglet": "tablette",
+  "id": "T3",
+  "ref": "2",
+  "nom": "Multi-pointeur — les quatre cas, « les plus importants de la liste »",
+  "prio": "bloq",
+  "type": "test",
+  "src": "tranche découpe différée, 2026-07-26 — mesurés au banc synthétique uniquement",
+  "geste": "Glisser la sélection d'un doigt, taper « Annuler » de l'autre. Idem avec les boutons de la barre de sélection : copier, couper, retourner H/V, réinitialiser, su"
+ },
+ {
+  "onglet": "tablette",
+  "id": "T4",
+  "ref": "3",
+  "nom": "Un geste seulement ARMÉ verrouille des contrôles",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Poser un doigt dans la boîte de sélection, sans bouger, et essayer les 6 boutons de la barre de sélection, Annuler / Rétablir, et le démarrage d'un nouveau lass"
+ },
+ {
+  "onglet": "tablette",
+  "id": "T5",
+  "ref": "4",
+  "nom": "Stylet — la pression au premier trait",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Si la tablette a un stylet : tracer un premier trait après chargement, puis un second, et comparer leur attaque."
+ },
+ {
+  "onglet": "tablette",
+  "id": "T6",
+  "ref": "5",
+  "nom": "QuickMenu — faut-il le tap à QUATRE doigts ?",
+  "prio": "",
+  "type": "question",
+  "src": "",
+  "geste": "Le menu radial s'ouvre par la touche q. Sur une machine sans clavier, il lui faut un geste, et le candidat est le tap à quatre doigts : nav.ts compte déjà les d"
+ },
+ {
+  "onglet": "tablette",
+  "id": "T7",
+  "ref": "6a",
+  "nom": "SCRUB — LA MESURE sur ta main, dix secondes",
+  "prio": "neuf",
+  "type": "test",
+  "src": "colle-moi la sortie brute dans ta note — c’est le chiffre que j’attends",
+  "geste": "1 · Recharge d'abord la page — la sonde retient un MAXIMUM de session, et un geste circulaire fait plus tôt, même par curiosité, fausserait ta lecture. 2 · Frot"
+ },
+ {
+  "onglet": "tablette",
+  "id": "T8",
+  "ref": "6b",
+  "nom": "SCRUB — les seuils sont-ils au bon endroit ?",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Frotter à trois doigts pour vider le calque, plusieurs fois, à des vitesses et amplitudes différentes."
+ },
+ {
+  "onglet": "tablette",
+  "id": "T9",
+  "ref": "6c",
+  "nom": "SCRUB — le faux positif en conditions réelles",
+  "prio": "bloq",
+  "type": "test",
+  "src": "",
+  "geste": "Dessine normalement pendant un moment : pose la paume, repose les doigts, hésite en plein pincement. Ne cherche pas à déclencher le geste — cherche à ne PAS le "
+ },
+ {
+  "onglet": "tablette",
+  "id": "T10",
+  "ref": "6d",
+  "nom": "SCRUB — la transition 3 → 2 doigts, et le message",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Lever un doigt en plein frottement. Puis déclencher le geste franchement, et regarder le toast — sur un calque plein, puis sur un calque déjà vide."
+ },
+ {
+  "onglet": "tablette",
+  "id": "T11",
+  "ref": "7a",
+  "nom": "PINCH-TWIST — les 8° de zone morte, et le pan qui doit rester droit",
+  "prio": "neuf",
+  "type": "test",
+  "src": "",
+  "geste": "Deux doigts posés, tordre le segment qui les relie. Puis, séparément, faire un pan à deux doigts franc sans chercher à tourner."
+ },
+ {
+  "onglet": "tablette",
+  "id": "T12",
+  "ref": "7b",
+  "nom": "PINCH-TWIST — le centroïde, la sortie, et le snap 90°",
+  "prio": "",
+  "type": "test",
+  "src": "",
+  "geste": "Tordre autour d'un détail précis du dessin. Puis regarder en bas à droite. Puis approcher d'un quart de tour."
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q1",
+  "ref": "Q1",
+  "nom": "Les dossiers de repères — comment devraient-ils se remplir ?",
+  "prio": "neuf",
+  "type": "question",
+  "src": "constat n°26 — remède en 3 pièces, suspendu à ta réponse",
+  "geste": "Aujourd'hui, aucun geste ne le permet : 41 positions de dépôt essayées, aucune n'y fait entrer une ligne. Un dossier resté vide disparaît au rechargement. Le re"
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q2",
+  "ref": "Q2",
+  "nom": "Échap pendant un glisser — doit-il aussi fermer le panneau ?",
+  "prio": "",
+  "type": "question",
+  "src": "",
+  "geste": "Aujourd'hui il fait les deux : il annule le glisser et il referme le panneau. C'est le comportement d'avant, conservé tel quel. On peut le faire n'annuler que l"
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q3",
+  "ref": "Q3",
+  "nom": "La restauration de ta sauvegarde archivée",
+  "prio": "bloq",
+  "type": "question",
+  "src": "",
+  "geste": "⚠️ Elle REMPLACERAIT ton document actuel. D'après le décompte : tu as 734 traits aujourd'hui contre 704 dans l'archive — le travail du jour serait perdu. L'arch"
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q4",
+  "ref": "Q4",
+  "nom": "La coupe oblique — faut-il payer l’élargissement du recouvrement ?",
+  "prio": "neuf",
+  "type": "question",
+  "src": "§ 5.1 — ta réponse vaut pour le lasso ET pour la lame",
+  "geste": "C'est UNE seule question pour DEUX outils. Sur ton geste de la capture n°21 (trait épais, lasso peu incliné), il manque un facteur 2,2 pour que la coupe suive l"
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q5",
+  "ref": "Q5",
+  "nom": "Assainir les gommes anciennes ?",
+  "prio": "",
+  "type": "question",
+  "src": "§ 2.4",
+  "geste": "Jusqu'ici, gommer posait une bande invisible qui MASQUE l'encre sans la retirer — c'est ce qui rendait une zone gommée piégée (ton constat du 2 août : « le dépl"
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q6",
+  "ref": "Q6",
+  "nom": "La boucle ronde — le rétroactif sur tes anciens traits souris",
+  "prio": "neuf",
+  "type": "question",
+  "src": "§ 2.5 — commit d3f1064",
+  "geste": "À la souris et au trackpad, la largeur du trait vient de la vitesse de la main. Cette pression simulée était normalisée par la taille de brosse : dès que la mai"
+ },
+ {
+  "onglet": "arbitrages",
+  "id": "Q7",
+  "ref": "Q7",
+  "nom": "Veux-tu pouvoir REMPLIR la zone délimitée par tes traits ?",
+  "prio": "neuf",
+  "type": "question",
+  "src": "comparatif-procreate.md §3, arbitrage B",
+  "geste": "Posé au cadrage de la vague 5 et jamais tranché. C'est le seul arbitrage de toute la vague dont la réponse ouvre ou ferme un chantier entier : il commande Color"
+ }
+]

@@ -1,0 +1,15 @@
+{
+ "id": "Q7",
+ "onglet": "arbitrages",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Option « plus-tard » — parce que ColorDrop est une fonction de premier rang chez Procreate (colors.md L40 : glisser la couleur sur le canvas = remplir jusqu'à une frontière, Threshold, Continue Filling) et que le cap V1 « parité Procreate » interdit de rayer les cinq entrées ; mais le chantier est entier (détection de régions fermées + invalidation quand un trait bouge, seul vrai besoin de Clipper2 : comparatif-procreate.md § 3 arbitrage B) et ne peut pas précéder la version testeurs sans la retarder.",
+ "note": "Source : docs/procreate-handbook/colors.md § ColorDrop L40 et § adaptation L57 (« repenser en remplissage de région vectorielle plutôt qu'en flood pixel ») ; docs/procreate-handbook/layers.md L146 (Reference layer) ; docs/comparatif-procreate.md § 3 arbitrage B L377-385 et lignes 188/207/256/306/307 (les cinq entrées restent ⬜, pas rayées). À regarder pour confirmer : au prochain dessin, se demander s'il a voulu « colorier entre ses traits » sans fermer la forme à la main — si oui, répondre « oui » ouvre le chantier (régions + Clipper2, après testeurs) ; si en trois sessions il ne l'a pas cherché, répondre « non » raye les cinq entrées du comparatif. Réversible sans coût : rien n'est codé ni retiré tant que la réponse reste « plus-tard ».",
+ "date": "2026-09-01 23:05",
+ "par": "agent-arbitrages",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Option « plus-tard » — parce que ColorDrop est une fonction de premier rang chez Procreate (colors.md L40 : glisser la couleur sur le canvas = remplir jusqu'à une frontière, Threshold, Continue Filling) et que le cap V1 « parité Procreate » interdit de rayer les cinq entrées ; mais le chantier est entier (détection de régions fermées + invalidation quand un trait bouge, seul vrai besoin de Clipper2 : comparatif-procreate.md § 3 arbitrage B) et ne peut pas précéder la version testeurs sans la retarder.",
+ "consigne": "Source : docs/procreate-handbook/colors.md § ColorDrop L40 et § adaptation L57 (« repenser en remplissage de région vectorielle plutôt qu'en flood pixel ») ; docs/procreate-handbook/layers.md L146 (Reference layer) ; docs/comparatif-procreate.md § 3 arbitrage B L377-385 et lignes 188/207/256/306/307 (les cinq entrées restent ⬜, pas rayées). À regarder pour confirmer : au prochain dessin, se demander s'il a voulu « colorier entre ses traits » sans fermer la forme à la main — si oui, répondre « oui » ouvre le chantier (régions + Clipper2, après testeurs) ; si en trois sessions il ne l'a pas cherché, répondre « non » raye les cinq entrées du comparatif. Réversible sans coût : rien n'est codé ni retiré tant que la réponse reste « plus-tard »."
+}

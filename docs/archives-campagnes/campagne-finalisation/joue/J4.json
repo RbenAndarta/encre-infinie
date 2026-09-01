@@ -1,0 +1,22 @@
+{
+ "id": "J4",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "import (caméra fichier 12345/6789/×2) → caméra déplacée (12852.8, 7095.6) → 🏠 Session ramène à (12345, 6789) ×2 ; 🐣 = premier trait ; 🌍 = touche f au bit ; capture : vue après 🏠",
+ "note": "",
+ "date": "2026-09-01 23:06",
+ "par": "agent-jour",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J4-session.jpg"
+ ],
+ "lignes": [
+  "· PRÉMISSE — la caméra du fichier est restaurée | x 12345 · y 6789 · ×2 | x 12345 · y 6789 · ×2 | OK",
+  "· 🏠 Session vaut la pose du document IMPORTÉ (pas celle d’avant) | x 12345 · ×2 | x 12345 · ×2 (avant : {\"x\":0,\"y\":0,\"zoom\":1,\"angle\":0}) | OK",
+  "· PRÉMISSE — la caméra a été déplacée | différente de 12345/6789/×2 | x 12852.8 · y 7095.6 · ×3.9 | OK",
+  "· 🏠 Session — la caméra revient à la vue d’ouverture du document importé | x 12345 · y 6789 · ×2 | x 12345 · y 6789 · ×2 (rendu ×2) | OK",
+  "· 🐣 Origine — va au premier trait, zoom 1 | (753.5, 3223.6) ×1 | (753.5, 3223.6) ×1 | OK",
+  "· 🌍 Vue globale — même cadre que la touche f | (731.1, 3202.4) ×14.9 | (731.1, 3202.4) ×14.9 | OK"
+ ],
+ "erreursPage": []
+}

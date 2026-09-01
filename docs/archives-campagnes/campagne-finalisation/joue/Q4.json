@@ -1,0 +1,15 @@
+{
+ "id": "Q4",
+ "onglet": "arbitrages",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Option « accepter » — parce que la règle de Procreate qui compte ici est « une sélection ne touche JAMAIS aux pixels hors de son masque » (selections.md § Overview : ajuster « n'importe quelle partie » sans effet ailleurs), et que la loi 2·r·sin θ ≤ pas·cos θ est exactement ce qui garantit ≤ 10 px détruits hors coupe ; payer le facteur 2,2 avant les testeurs ouvrirait un chantier moteur (recouvrement exact des morceaux) pour un seul geste — trait épais + lasso peu incliné — alors que le gain mesuré (−8 % de débord, 10,71 % → 4,50 %) est déjà acquis.",
+ "note": "Source : docs/procreate-handbook/selections.md § 1 Overview et § 4 Freehand (la sélection est un masque : ce qui est dehors n'est jamais modifié) ; dossier docs/dossier-de-gate-global.md § 5.1 L719-774. À regarder pour confirmer : refaire le geste de la capture n°21 (pinceau épais, lasso peu incliné) — la coupe ressort perpendiculaire, AUCUNE encre ne manque ailleurs ; refaire avec le Stylo fin ou un lasso franchement en travers — les bouts suivent le lasso. Même chose à la lame ⌥ : trait épais = face droite au-delà de ~15°, trait fin = elle suit jusqu'à 45°. Pour renverser : répondre « payer » ouvre la tranche « recouvrement exact » (un seul chantier ferme lasso ET lame) ; il n'y a pas de préférence possible, c'est une propriété du moteur de découpe, donc à rouvrir seulement si le geste de la capture n°21 lui manque au ressenti.",
+ "date": "2026-09-01 23:05",
+ "par": "agent-arbitrages",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Option « accepter » — parce que la règle de Procreate qui compte ici est « une sélection ne touche JAMAIS aux pixels hors de son masque » (selections.md § Overview : ajuster « n'importe quelle partie » sans effet ailleurs), et que la loi 2·r·sin θ ≤ pas·cos θ est exactement ce qui garantit ≤ 10 px détruits hors coupe ; payer le facteur 2,2 avant les testeurs ouvrirait un chantier moteur (recouvrement exact des morceaux) pour un seul geste — trait épais + lasso peu incliné — alors que le gain mesuré (−8 % de débord, 10,71 % → 4,50 %) est déjà acquis.",
+ "consigne": "Source : docs/procreate-handbook/selections.md § 1 Overview et § 4 Freehand (la sélection est un masque : ce qui est dehors n'est jamais modifié) ; dossier docs/dossier-de-gate-global.md § 5.1 L719-774. À regarder pour confirmer : refaire le geste de la capture n°21 (pinceau épais, lasso peu incliné) — la coupe ressort perpendiculaire, AUCUNE encre ne manque ailleurs ; refaire avec le Stylo fin ou un lasso franchement en travers — les bouts suivent le lasso. Même chose à la lame ⌥ : trait épais = face droite au-delà de ~15°, trait fin = elle suit jusqu'à 45°. Pour renverser : répondre « payer » ouvre la tranche « recouvrement exact » (un seul chantier ferme lasso ET lame) ; il n'y a pas de préférence possible, c'est une propriété du moteur de découpe, donc à rouvrir seulement si le geste de la capture n°21 lui manque au ressenti."
+}

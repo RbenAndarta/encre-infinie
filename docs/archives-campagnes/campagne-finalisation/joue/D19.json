@@ -1,0 +1,21 @@
+{
+ "id": "D19",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 morceaux, encre +2.48 % (résidu de débord, pas de destruction) ; faces de coupe ×50 regardées (2 captures) + /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D19-vue.jpg",
+ "note": "",
+ "date": "2026-09-01 23:14",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D19-face-1-x50.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D19-face-2-x50.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D19-vue.jpg"
+ ],
+ "lignes": [
+  "· le rond tremblé arme une découpe | 1 découpe en attente | [{\"transverse\":true,\"troncons\":4}] | OK",
+  "· morceaux nés, aucune encre détruite (résidu de débord rapporté) | ≥ 2 nés, écart dans [−1 % ; +6 %] | nés 4 · 23608 → 24193 (2.48 %) | OK",
+  "… résidu (dents de scie) à juger sur les captures /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D19-face-1-x50.jpg, /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D19-face-2-x50.jpg"
+ ],
+ "erreursPage": []
+}

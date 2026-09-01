@@ -1,0 +1,27 @@
+{
+ "id": "V10",
+ "onglet": "vagues",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "auto-tests 0 échec (sabotages tombent) ; hub rouvre sur Partager ; clair clair ; gaucher x 8→1230→8 ; texte ×1.60 ; rejeu 5 traits 77 img 3201.1 ms",
+ "note": "Ressenti à Reda : fluidité du rejeu en vue DENSE (?seed=8000, GPU réel — risque n°1), zéro flash au rechargement en clair, regard design T9, Rapid Undo aux trois régimes (temps, main).",
+ "date": "2026-09-01 23:09",
+ "par": "agent-vagues",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/V10-clair.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/V10-gaucher.jpg"
+ ],
+ "lignes": [
+  "· auto-tests prefs/gestes/apparence/thèmes | 0 échec | {\"prefs\":0,\"gestes\":0,\"apparence\":0,\"themes\":0} | OK",
+  "⊘ CP · prefs sabotées | doit tomber : 0 échec (doit tomber) | 10 | TOMBE (bon)",
+  "⊘ CP · gestes sabotés | doit tomber : 0 échec (doit tomber) | 2 | TOMBE (bon)",
+  "⊘ CP · apparence sabotée | doit tomber : 0 échec (doit tomber) | 2 | TOMBE (bon)",
+  "· hub : Partager → Préférences → fermer → rouvrir = Partager | h1 partager, h2 prefs, h3 fermé, h4 partager | {\"h1\":{\"ouvert\":true,\"partager\":true,\"prefs\":false},\"h2\":{\"ouvert\":true,\"partager\":false,\"prefs\":true},\"h3\":{\"ouvert\":false,\"partager\":true,\"prefs\":false},\"h4\":{\"ouvert\":true,\"partager\":true,\"prefs\":false}} | OK",
+  "· apparence Clair | attribut clair | {\"portee\":\"clair\",\"attribut\":\"clair\",\"fondBarre\":\"rgba(246, 246, 248, 0.8)\"} | OK",
+  "· retour Sombre | attribut sombre | {\"portee\":\"sombre\",\"generation\":3,\"attribut\":\"sombre\"} | OK",
+  "· gaucher : sidebar à droite, puis retour | droite → gauche (x > moitié) → droite | {\"c0\":{\"main\":\"droite\",\"x\":8,\"droite\":false},\"c1\":{\"main\":\"gauche\",\"x\":1230,\"droite\":true},\"c2\":{\"main\":\"droite\",\"x\":8,\"droite\":false}} | OK",
+  "· taille du texte 160 % → racine ×1,6, puis retour | ×1,6 ± 5 % | {\"fs0\":16,\"fs1\":25.6,\"fs2\":16} | OK",
+  "· rejeu vidéo 2 s (marge ×2 : ≤ 20 s d’attente) | ok, traits = vivants, images > 0, octets > 0, vue restaurée | {\"demarre\":true,\"refus\":null,\"fini\":true,\"ok\":true,\"traits\":5,\"images\":77,\"ms\":3201.1,\"octets\":9871,\"type\":\"video/webm;codecs=vp9\",\"poseOk\":true} | OK"
+ ],
+ "erreursPage": []
+}

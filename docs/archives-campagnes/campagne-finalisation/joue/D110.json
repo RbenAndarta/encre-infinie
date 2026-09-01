@@ -1,0 +1,20 @@
+{
+ "id": "D110",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "pinceau 8, bords à 114/27° : suit le bord gauche ; repli perpendiculaire (Q4) (écarts [[0,87.7],[24.2,63.4]]) ; captures regardées : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D110-coin-x6.jpg, /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D110-coin.jpg",
+ "note": "",
+ "date": "2026-09-01 23:26",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D110-coin-x6.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D110-coin.jpg"
+ ],
+ "lignes": [
+  "· le coin arme une découpe transverse | transverse: true | [{\"transverse\":true,\"largeurs\":[{\"inside\":false,\"largeur\":10.56},{\"inside\":true,\"largeur\":10.56},{\"inside\":false,\"largeur\":10.56}]}] | OK",
+  "· chaque bout suit UN des deux bords, ou le repli perpendiculaire de Q4 — jamais une direction intermédiaire | plan ∥ à un bord (< 8°) ou ⟂ au trait (< 2°) | bords [114.2,26.6]° · [{\"plan\":[0.912,0.41],\"angleBord\":114.2,\"ecarts\":[0,87.7],\"verdict\":\"suit le bord gauche\"},{\"plan\":[1,0],\"angleBord\":90,\"ecarts\":[24.2,63.4],\"verdict\":\"repli perpendiculaire (Q4)\"}] · nés [[27,null,[0.912,0.41],[292,387,567,408]],[6,[0.912,0.41],[1,0],[545,542,597,563]],[34,[1,0],null,[559,387,903,408]]] | OK",
+  "· les deux côtés de chaque coupure portent la MÊME droite | dE(gauche) = dS(pris) et dE(pris) = dS(droit) à < 1° | gauche.dE [0.9119214114448565,0.41036488561817874] · pris.dS [0.9119214114448565,0.41036488561817874] · pris.dE [1,0] · droit.dS [1,0] | OK"
+ ],
+ "erreursPage": []
+}

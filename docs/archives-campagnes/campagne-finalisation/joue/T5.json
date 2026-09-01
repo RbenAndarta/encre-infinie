@@ -1,0 +1,15 @@
+{
+ "id": "T5",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Pression RÉELLE du stylet au tout premier événement du pilote (Wacom, leçon n°18) : le harnais fabrique `force`, il ne peut pas reproduire un premier échantillon manquant.",
+ "note": "Recharge ?seed=1 (page neuve), touche `d` (overlay d'entrée). Trace un PREMIER trait en attaquant franchement (appui net dès le contact), puis un second identique juste à côté. Compare les attaques : le premier trait doit avoir la même épaisseur d'entrée que le second. Regarde aussi `pression` dans l'overlay au premier contact (doit être > 0, pas 0 ni 0,5 figé). Bon = attaques identiques. Si le premier démarre fin/constant puis « prend » la pression : c'est la première reproduction franche — note l'appareil (iPad + Pencil ou Wacom) et le navigateur. Tilt/azimut : rien à tester (4.7 non implémentée).",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Pression RÉELLE du stylet au tout premier événement du pilote (Wacom, leçon n°18) : le harnais fabrique `force`, il ne peut pas reproduire un premier échantillon manquant.",
+ "consigne": "Recharge ?seed=1 (page neuve), touche `d` (overlay d'entrée). Trace un PREMIER trait en attaquant franchement (appui net dès le contact), puis un second identique juste à côté. Compare les attaques : le premier trait doit avoir la même épaisseur d'entrée que le second. Regarde aussi `pression` dans l'overlay au premier contact (doit être > 0, pas 0 ni 0,5 figé). Bon = attaques identiques. Si le premier démarre fin/constant puis « prend » la pression : c'est la première reproduction franche — note l'appareil (iPad + Pencil ou Wacom) et le navigateur. Tilt/azimut : rien à tester (4.7 non implémentée)."
+}

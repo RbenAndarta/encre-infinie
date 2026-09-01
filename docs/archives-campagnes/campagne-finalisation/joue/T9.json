@@ -1,0 +1,15 @@
+{
+ "id": "T9",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Faux positif d'une VRAIE main (paume, doigts reposés, hésitation en plein pincement) : le headless ne produit que des gestes propres.",
+ "note": "Ouvre ?seed=1 et dessine normalement 5 minutes : pose la paume, repose les doigts, pince et hésite, pan à deux doigts nerveux, zoom avant/arrière rapide. Ne cherche PAS à déclencher le scrub. Bon = le calque ne se vide JAMAIS sans que tu l'aies demandé (aucun toast « Calque vidé »). Si ça arrive une seule fois : bloquant — note ce que faisait ta main juste avant (nombre de doigts, paume posée ?) et fais `__encre.scrub()` tout de suite (demiToursVus / refusesParDerive).",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Faux positif d'une VRAIE main (paume, doigts reposés, hésitation en plein pincement) : le headless ne produit que des gestes propres.",
+ "consigne": "Ouvre ?seed=1 et dessine normalement 5 minutes : pose la paume, repose les doigts, pince et hésite, pan à deux doigts nerveux, zoom avant/arrière rapide. Ne cherche PAS à déclencher le scrub. Bon = le calque ne se vide JAMAIS sans que tu l'aies demandé (aucun toast « Calque vidé »). Si ça arrive une seule fois : bloquant — note ce que faisait ta main juste avant (nombre de doigts, paume posée ?) et fais `__encre.scrub()` tout de suite (demiToursVus / refusesParDerive)."
+}

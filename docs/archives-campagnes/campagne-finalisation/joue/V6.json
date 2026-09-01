@@ -1,0 +1,27 @@
+{
+ "id": "V6",
+ "onglet": "vagues",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "lasso → sél 1 ; glisser dy -150 ; Échap 0 ; à cheval : 1 en attente sans mutation → 1 morceau(x) ; ⌘Z ×1 → 2 ; transport ok",
+ "note": "Ressenti à Reda : teinte discret/franc (arbitrage 2 de la v6), rotation au pincement (tactile), sensation du glissement. Capture « selection » : encre teintée bleue à regarder.",
+ "date": "2026-09-01 23:09",
+ "par": "agent-vagues",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/V6-selection.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/V6-decoupe.jpg"
+ ],
+ "lignes": [
+  "· taille de pinceau | 30 | 30 | OK",
+  "· lasso autour du trait | sélection 1, 0 découpe en attente | {\"selection\":1,\"enAttente\":0} | OK",
+  "· glisser la sélection | originY monte (|dy| > 50 unités) | {\"dy\":-150,\"traits\":2} | OK",
+  "· Échap | sélection 0 | 0 | OK",
+  "· lasso à cheval → découpe EN ATTENTE, rien muté | enAttente ≥ 1, strokes.length inchangé | {\"enAttente\":1,\"selection\":0,\"total1\":2,\"total2\":2} | OK",
+  "· glisser matérialise la découpe | enAttente 0, traits > avant | {\"enAttente\":0,\"traits\":3,\"avant\":2} | OK",
+  "· ⌘Z ramène le compte d’avant la découpe | 2 | {\"traits\":2,\"pas\":1} | OK",
+  "· transport monde↔écran (polyToStrokeLocal) | ok, pire ≤ 1e-6 | {\"ok\":true,\"pire\":5.684e-14,\"tol\":0.000001,\"points\":16,\"raison\":null} | OK",
+  "· teinte de sélection · auto-test | 0 échec | {\"cas\":1808,\"pire\":{\"discret\":{\"encre\":\"#6666cc\",\"fond\":\"sombre\",\"alpha\":0.35,\"dMax\":14.4,\"dLum\":10.7},\"franc\":{\"encre\":\"#006699\",\"fond\":\"clair\",\"alpha\":0.35,\"dMax\":23.1,\"dLum\":23}},\"echecs\":0} | OK",
+  "⊘ CP · teinte de sélection sabotée | doit tomber : 0 échec (doit tomber) | 12 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,20 @@
+{
+ "id": "D11",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "transverse armée, 3 morceaux, pris glissé de 300 px ; plans {\"dS\":[0.8320508314765227,-0.5546993905163653],\"dE\":[0.832050684986434,-0.5546996102518966],\"capS\":false,\"capE\":false} ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D11-morceau-glisse.jpg",
+ "note": "",
+ "date": "2026-09-01 23:10",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D11-morceau-glisse.jpg"
+ ],
+ "lignes": [
+  "· prémisse · pinceau 32 / opacité 1, trait diagonal en fuseau | taille 32, opacité 1, 1 trait | taille 32 · opacité 1 · alpha 1 · n 61 | OK",
+  "· le lasso peu incliné arme une découpe TRANSVERSE | 1 découpe en attente, transverse | [{\"id\":1,\"transverse\":true,\"troncons\":3}] | OK",
+  "· 3 morceaux nés, le morceau pris a glissé de 300 px | parent remplacé par 3 morceaux, l’un centré vers (434, 190) | nés 3 · centres [[397,584],[449,187],[790,301]] · parent vivant false | OK",
+  "… plans du morceau pris : {\"dS\":[0.8320508314765227,-0.5546993905163653],\"dE\":[0.832050684986434,-0.5546996102518966],\"capS\":false,\"capE\":false} — null = coupe PERPENDICULAIRE par défaut (arbitrage Q4)"
+ ],
+ "erreursPage": []
+}

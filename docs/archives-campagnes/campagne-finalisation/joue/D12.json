@@ -1,0 +1,21 @@
+{
+ "id": "D12",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Échap = parent entier ; coupe réelle ×50 : coupure 1 papier 0/autre 0, coupure 2 papier 0/autre 0 ; captures regardées",
+ "note": "",
+ "date": "2026-09-01 23:11",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D12-coupure-1-x50.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D12-coupure-2-x50.jpg"
+ ],
+ "lignes": [
+  "· (a) Échap sans déplacer : le parent revient ENTIER | même liste de traits, 0 découpe en attente | armé 1 → après Échap enAttente 0 · traits 0,1 → 0,1 | OK",
+  "· (b) matérialisée sans bouger : 3 morceaux en place, parent parti | 3 nés, parent absent, sélection vide | nés 3 · parent vivant false · sélection 0 | OK",
+  "· coupure 1 au ×50 : aucun jour de papier dans ±120 px | 0 pixel papier, ≤ 30 pixels non pleins sur 58 081 | encre 58081 · papier 0 · autre 0 / 58081 | OK",
+  "· coupure 2 au ×50 : aucun jour de papier dans ±120 px | 0 pixel papier, ≤ 30 pixels non pleins sur 58 081 | encre 58081 · papier 0 · autre 0 / 58081 | OK"
+ ],
+ "erreursPage": []
+}

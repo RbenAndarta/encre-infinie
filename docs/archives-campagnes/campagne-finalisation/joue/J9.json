@@ -1,0 +1,22 @@
+{
+ "id": "J9",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "montage B54 (ancien sous loupe, zoom ×1.0e+6, papier #f7f5f0) : trait frais rouge (order 3 > 2) → ÉCRAN 109 px, EXPORT PNG 0 px (export = encre sur 20000/20000) ; capture : fond uni sombre = l’encre ancienne, trait rouge net dessus",
+ "note": "Dette B54 CONNUE (registre docs/dettes-zoom-phase2.md), reproduite au rejeu (rejeu-J9, 3 gardes anti-artefact vertes) : ce n’est pas un défaut de dessin ni un recouvrement légitime — l’export recouvre le trait frais par le mesh de loupe (cible d’extraction sans depth buffer, src/exporter.ts → r.extract.canvas). PDF non mesuré par ce parcours.",
+ "date": "2026-09-01 23:10",
+ "par": "rejeu-J9",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J9-ecran-zoom-profond.jpg"
+ ],
+ "lignes": [
+  "· GARDE zoom 1 — export et écran voient tous deux le trait rouge | export > 0 · écran > 0 · rapport ∈ [0,5 ; 2] | couleur #e04a3f · export 104 · écran 109 | OK",
+  "· PRÉMISSE — l’écran est dans l’uni et le trait ancien est SOUS LOUPE | uni > 15000 px · loupe | uni 20000 · loupe true · zoom ×1.0e+6 | OK",
+  "· ANTI-ARTEFACT — l’uni compté est de l’ENCRE, pas le papier | papier à > 40/canal de l’encre | papier #f7f5f0 · encre #1c1c1e · écart 219 | OK",
+  "· ANTI-ARTEFACT — le trait frais rouge est DEVANT l’ancien (order plus grand) | frais.order > ancien.order · couleur rouge | frais #3 order 3 (#e04a3f, loupe false) · ancien order 2 | OK",
+  "· le DESSIN va bien — le trait frais est rendu à l’ÉCRAN sous la loupe | écran > 0 | écran 109 px | OK",
+  "✗ B54 — l’export PNG rend ce que l’écran rend | export ≈ écran (rouge > 0 des deux côtés) | export 0 px · écran 109 px · à la place du rouge : encre 20000/20000 échantillons | KO"
+ ],
+ "erreursPage": []
+}

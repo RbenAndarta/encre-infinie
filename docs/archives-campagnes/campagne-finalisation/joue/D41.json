@@ -1,0 +1,22 @@
+{
+ "id": "D41",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "verrouillé : ids inchangés ; déverrouillé : 1 disparu ; captures : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D41-verrouille-survit.jpg, /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D41-deverrouille-meurt.jpg",
+ "note": "",
+ "date": "2026-09-01 23:19",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D41-verrouille-survit.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D41-deverrouille-meurt.jpg"
+ ],
+ "lignes": [
+  "· prémisse · le trait est VERROUILLÉ par le cadenas de sélection | locked true | [[0,false],[1,true]] | OK",
+  "· prémisse · gomme au TRAIT | eraserMode « stroke » | stroke | OK",
+  "· verrouillé : il SURVIT au passage de la gomme au trait | même ensemble d’ids | 0,1 → 0,1 | OK",
+  "· déverrouillé par le bouton | locked false | [[0,false],[1,false]] | OK",
+  "· déverrouillé : la MÊME gomme le tue | l’id du trait a disparu | 0,1 → 0 | OK"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,24 @@
+{
+ "id": "D31",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "tap → 2 morceaux sans plan fourni (cap false), coupe en place invisible (189/189 px d’encre en colonne de coupure) ; bout TRANCHÉ NET : étalement 0 px au ×8 sur 61 lignes ; captures regardées : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D31-bout-x8.jpg (face verticale nette à x=600), /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D31-ciseaux.jpg",
+ "note": "pupitre D.3.1 + rapport-t5 § Ciseaux à corriger : le bout neuf est TRANCHÉ NET (plat), pas rond — netCut (T20) tranche tout bout cap=false sur l’encre opaque avec un plan deviné dans l’axe, ce que couperAuxCiseaux annonce (« la devinette du tessellateur y est exacte »). KO du 01/09 = pupitre périmé, pas un défaut.",
+ "date": "2026-09-01 23:31",
+ "par": "rejeu-D31",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D31-bout-x8.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D31-ciseaux.jpg"
+ ],
+ "lignes": [
+  "· un tap = une coupure : deux morceaux, parent parti | 2 nés, parent absent | nés 2 · parent vivant false | OK",
+  "· aucun plan FOURNI sur le bout neuf (un tap n’a pas de direction), bouts marqués COUPÉS | dS/dE null ; capE false sur le 1er, capS false sur le 2nd | [[null,null,true,false],[null,null,false,true]] | OK",
+  "· la coupe EN PLACE ne laisse aucune couture (colonne x=600 pleine) | ≥ 98 % d’encre sur 21×9 px | encre 189/189 · papier 0 | OK",
+  "· un clic prend le morceau visé | sélection 1 | sélection 1 | OK",
+  "· le morceau a glissé | un morceau vers y ≈ 550 | [[1342.8,3575.2,1399.5,3629.6],[268,368,632,432],[568,518,926.8,582]] | OK",
+  "· le bout neuf est TRANCHÉ NET (T20 netCut, plan deviné dans l’axe — couperAuxCiseaux) | étalement du bord gauche ≤ 8 px au ×8, bord ≥ 590 (face à x = 600) | étalement 0 px sur 61 lignes · bord min 600 · max 600 · répartition [[600,61]] | OK",
+  "⊘ contre-épreuve : le pupitre D.3.1 attend un bout ROND (étalement > 60 px) — c’est FAUX sur ce build, par conception (T20) | doit tomber : étalement > 60 | étalement 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,25 @@
+{
+ "id": "J5",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "A écrivain (verrou) ; 2e onglet : lectureSeule, bandeau « Enregistrement suspendu — ton travail n'… », geste refusé (toast Lecture seule), base au bit ; après fermeture A écrit (2 traits) ; captures : bandeau + toast vus",
+ "note": "Joué dans une IndexedDB éphémère (contexte Playwright), pas sur le document de Reda — même mécanisme (Web Locks). Le rejeu sur son vrai document reste à lui (prio réel).",
+ "date": "2026-09-01 23:06",
+ "par": "agent-jour",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J5-second-onglet-bandeau.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/J5-second-onglet-refus.jpg"
+ ],
+ "lignes": [
+  "· premier onglet (A) — écrivain, verrou détenu, pas de bandeau | enabled · !lectureSeule · verrou · bandeau caché | enabled true · lectureSeule false · verrou true · bandeau false | OK",
+  "· A — son trait est en base | 1 vivant | 1 | OK",
+  "· second onglet — LECTEUR annoncé par le bandeau, sans verrou | lectureSeule · !enabled · !verrou · bandeau visible « autre onglet » | lectureSeule true · enabled false · verrou false · bandeau true « Enregistrement suspendu — ton travail n'est plus sauvegardé  » | OK",
+  "· second onglet — le posé est REFUSÉ en le disant | 1 trait(s), toast « Lecture seule — rien ne sera modifié ni enregistré » | 1 trait(s) · toast « Lecture seule — rien ne sera modifié ni enregistré (voir le bandeau) » | OK",
+  "· second onglet — la base est identique AU BIT après le geste | empreinte inchangée | identique | OK",
+  "· retour au premier — A a gardé la main et écrit | verrou · 2 vivants en base | verrou true · 2 vivants | OK",
+  "⊘ CONTRE-PREUVE — le comparateur de base voit une écriture réelle | doit tomber : empreintes égales malgré un trait de plus | différentes | TOMBE (bon)",
+  "· aucune erreur de page (A) | 0 | 0 | OK"
+ ],
+ "erreursPage": []
+}

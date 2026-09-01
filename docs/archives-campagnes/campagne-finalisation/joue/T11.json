@@ -1,0 +1,15 @@
+{
+ "id": "T11",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Deux doigts humains ne restent jamais parallèles : la dérive d'angle d'un VRAI pan à deux doigts, et le jugement des 8°, ne se fabriquent pas.",
+ "note": "Ouvre ?seed=1, 3 traits. (1) Deux doigts posés, tords lentement : rien ne tourne jusqu'à ~8°, puis la rotation démarre à ZÉRO (pas de saut de 8°). (2) Fais 10 pans à deux doigts francs, dans tous les sens, sans chercher à tourner. Bon = après les 10 pans le canevas est encore droit (aucune pastille en bas à droite n'est apparue). Si la pastille apparaît en panoramiquant : la zone morte est trop basse (ou exiger que la torsion domine la translation). Dis aussi si 8° paraît coincé. Déjà vérifié en headless tactile : torsion 5° → angle 0 ; 12° → 4° ; 40° → 32° (seuil retranché, aucun saut) ; pan à deux doigts avec 1 px de bruit → angle 0.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Deux doigts humains ne restent jamais parallèles : la dérive d'angle d'un VRAI pan à deux doigts, et le jugement des 8°, ne se fabriquent pas.",
+ "consigne": "Ouvre ?seed=1, 3 traits. (1) Deux doigts posés, tords lentement : rien ne tourne jusqu'à ~8°, puis la rotation démarre à ZÉRO (pas de saut de 8°). (2) Fais 10 pans à deux doigts francs, dans tous les sens, sans chercher à tourner. Bon = après les 10 pans le canevas est encore droit (aucune pastille en bas à droite n'est apparue). Si la pastille apparaît en panoramiquant : la zone morte est trop basse (ou exiger que la torsion domine la translation). Dis aussi si 8° paraît coincé. Déjà vérifié en headless tactile : torsion 5° → angle 0 ; 12° → 4° ; 40° → 32° (seuil retranché, aucun saut) ; pan à deux doigts avec 1 px de bruit → angle 0."
+}

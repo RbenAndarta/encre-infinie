@@ -1,0 +1,18 @@
+{
+ "id": "D72",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "canUndo faux, 3 sommets → ⌘Z → 3 sommets ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D72-chemin-survit.jpg",
+ "note": "",
+ "date": "2026-09-01 23:23",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D72-chemin-survit.jpg"
+ ],
+ "lignes": [
+  "· prémisse · pile d’annulation VIDE, chemin ouvert à 3 sommets | canUndo faux, 3 sommets | canUndo false / false · mode polygonal · chemin 3 | OK",
+  "· ⌘Z sur pile vide : le chemin SURVIT | chemin toujours à 3 sommets | chemin 3 | OK"
+ ],
+ "erreursPage": []
+}

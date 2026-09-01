@@ -1,0 +1,22 @@
+{
+ "id": "D61",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "mur 10^11 annoncé, ré-armé après ÷3.2 ; au mur : 1024000 encre / 0 papier / 0 autre ; captures regardées : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D61-mur-x1e11.jpg, /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D61-mur-rearme.jpg",
+ "note": "",
+ "date": "2026-09-01 23:23",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D61-mur-x1e11.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D61-mur-rearme.jpg"
+ ],
+ "lignes": [
+  "· au mur : le zoom bute à RATIO_MAX × drawZoom | butée vraie, tzoom = plafond = 10^11 | zoom 1.00e+11 · tzoom 1.00e+11 · plafond 1.00e+11 · butée true | OK",
+  "· la butée est ANNONCÉE, et l’annonce dit ×10^11 | toast visible « Zoom maximal … 10^11 » | {\"visible\":true,\"texte\":\"Zoom maximal atteint pour ce dessin (×10^11)\"} | OK",
+  "· au mur, plus aucun parasite : la vue est de l’encre pleine | 0 pixel papier, 0 pixel d’autre couleur | encre 1024000 · papier 0 · autre 0 / 1024000 | OK",
+  "· redescendu d’un facteur > 2 : plus de butée, le toast s’est éteint | butée fausse, toast masqué | zoom 3.16e+10 (÷3.16) · butée false · toast {\"visible\":false,\"texte\":\"Zoom maximal atteint pour ce dessin (×10^11)\"} | OK",
+  "· remonté : le toast se RÉ-ARME | butée vraie, toast de nouveau visible | butée true · toast {\"visible\":true,\"texte\":\"Zoom maximal atteint pour ce dessin (×10^11)\"} | OK"
+ ],
+ "erreursPage": []
+}

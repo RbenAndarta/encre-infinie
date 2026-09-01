@@ -1,0 +1,21 @@
+{
+ "id": "D18",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "arc flèche 28 px, lasso oblique : ×50 papier 0/0, non pleins 0/0 ; captures regardées",
+ "note": "",
+ "date": "2026-09-01 23:11",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D18-coupure-1-x50.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/D18-coupure-2-x50.jpg"
+ ],
+ "lignes": [
+  "· le lasso oblique arme une découpe transverse sur l’arc | transverse: true | [true] | OK",
+  "· 3 morceaux en place, parent parti | 3 nés | nés 3 · plans [[null,[0.9998514321776425,-0.01723698269179832]],[[0.9998514321776425,-0.01723698269179832],[0.9998536048808974,0.017110488206778723]],[[0.9998536048808974,0.017110488206778723],null]] | OK",
+  "· coupure 1 au ×50 : aucun jour de papier | 0 papier, ≤ 30 non pleins / 58 081 | encre 58081 · papier 0 · autre 0 | OK",
+  "· coupure 2 au ×50 : aucun jour de papier | 0 papier, ≤ 30 non pleins / 58 081 | encre 58081 · papier 0 · autre 0 | OK"
+ ],
+ "erreursPage": []
+}

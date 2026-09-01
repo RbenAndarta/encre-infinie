@@ -1,0 +1,23 @@
+{
+ "id": "C4",
+ "onglet": "durcissement",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "mono : PRÉSENT en mono-ligne pendant la frappe (la prémisse « absent » est périmée : le pied a remplacé l’exclusion du caret) · Home → présent · 2 lignes : présent à chaque lettre · captures C4-mono-frappe / C4-deux-lignes",
+ "note": "captures : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/C4-mono-frappe.jpg ; /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/C4-deux-lignes.jpg",
+ "date": "2026-09-01 23:02",
+ "par": "agent-durcissement",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/C4-mono-frappe.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/C4-deux-lignes.jpg"
+ ],
+ "lignes": [
+  "· bloc vide : aucun repère (rien à borner) | repere = null | null | OK",
+  "· mono-ligne pendant la frappe : lecture du repère à chaque lettre | uniforme (tout absent OU tout présent) | [\"présent@50.4\",\"présent@98.3\",\"présent@138.7\",\"présent@174.3\",\"présent@224.7\",\"présent@268.5\",\"présent@308.9\"] | OK",
+  "· mono-ligne : le caret est en fin d’encre (prémisse de la coïncidence) | caret = longueur | {\"caret\":7,\"longueur\":7,\"maxFin\":308.938} | OK",
+  "· mono-ligne, caret au début : repère présent (l’encre est bornée) | repere ≠ null | 308.9375 | OK",
+  "· deux lignes pendant la frappe : repère présent à chaque lettre | tout présent | [\"présent@308.9\",\"présent@308.9\",\"présent@308.9\"] | OK",
+  "⊘ contre-preuve : « 3 lignes » ne décrit pas ce bloc | doit tomber : doit tomber | 2 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

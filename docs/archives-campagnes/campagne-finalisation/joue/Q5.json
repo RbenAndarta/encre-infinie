@@ -1,0 +1,15 @@
+{
+ "id": "Q5",
+ "onglet": "arbitrages",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Option « bouton » — parce que chez Procreate la gomme est DESTRUCTIVE au geste (même moteur que la peinture, composition destination-out : recherche-procreate.md L162) et qu'une zone gommée n'y est jamais « piégée » ; la frontière des deux mondes doit donc pouvoir se fermer, mais uniquement par un GESTE de Reda avec son pas d'undo — convertir à l'ouverture serait un état modifié sans indicateur ni sortie, ce que sa règle UX interdit.",
+ "note": "Source : docs/recherche-procreate.md § Gomme = même moteur de brosse (L162-167, priorité #8 L218) ; dossier docs/dossier-de-gate-global.md § 2.4 L398-433. Forme proposée : une action « Assainir les gommes anciennes » dans le menu Document (à côté d'Exporter), qui annonce AVANT (« N bandes de gomme à convertir dans ce document ») et se fait en un seul pas d'undo, toast à la fin (« N bandes converties — ⌘Z pour revenir »). À regarder pour confirmer : ouvrir un dessin ancien, déposer un trait sur une zone gommée avant le bouton (+0 px : la zone mord) puis après (la zone se remplit), puis ⌘Z remet la bande. Pour renverser : « laisser » = ne jamais appuyer, rien ne change ; le bouton ne fait rien à l'ouverture et ne touche pas l'autosave tant qu'on ne l'a pas déclenché.",
+ "date": "2026-09-01 23:05",
+ "par": "agent-arbitrages",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Option « bouton » — parce que chez Procreate la gomme est DESTRUCTIVE au geste (même moteur que la peinture, composition destination-out : recherche-procreate.md L162) et qu'une zone gommée n'y est jamais « piégée » ; la frontière des deux mondes doit donc pouvoir se fermer, mais uniquement par un GESTE de Reda avec son pas d'undo — convertir à l'ouverture serait un état modifié sans indicateur ni sortie, ce que sa règle UX interdit.",
+ "consigne": "Source : docs/recherche-procreate.md § Gomme = même moteur de brosse (L162-167, priorité #8 L218) ; dossier docs/dossier-de-gate-global.md § 2.4 L398-433. Forme proposée : une action « Assainir les gommes anciennes » dans le menu Document (à côté d'Exporter), qui annonce AVANT (« N bandes de gomme à convertir dans ce document ») et se fait en un seul pas d'undo, toast à la fin (« N bandes converties — ⌘Z pour revenir »). À regarder pour confirmer : ouvrir un dessin ancien, déposer un trait sur une zone gommée avant le bouton (+0 px : la zone mord) puis après (la zone se remplit), puis ⌘Z remet la bande. Pour renverser : « laisser » = ne jamais appuyer, rien ne change ; le bouton ne fait rien à l'ouverture et ne touche pas l'autosave tant qu'on ne l'a pas déclenché."
+}

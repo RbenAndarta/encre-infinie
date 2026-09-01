@@ -1,0 +1,19 @@
+{
+ "id": "D14",
+ "onglet": "outils",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "encre 23608 → 23692 (0.36 %), 2 morceaux ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D14-encoche.jpg",
+ "note": "",
+ "date": "2026-09-01 23:10",
+ "par": "agent-outils",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/D14-encoche.jpg"
+ ],
+ "lignes": [
+  "· prémisse · taille MAX du pinceau | 32 (BRUSHES.paint.max) | 32 | OK",
+  "· la pointe du V arme une découpe transverse | 1 découpe transverse | [{\"transverse\":true,\"troncons\":2}] | OK",
+  "· rien n’est MORDU : l’encre totale est conservée après le glissement | écart d’encre pleine dans ±2 % | avant 23608 · après 23692 · 0.36 % · nés 2 | OK"
+ ],
+ "erreursPage": []
+}

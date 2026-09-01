@@ -1,0 +1,15 @@
+{
+ "id": "T3",
+ "onglet": "tablette",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Deux vrais doigts simultanés (l'un sur le canvas, l'autre sur un bouton DOM de la barre de sélection) : le headless ne route pas un touch DOM et un pointer capturé en même temps comme un écran tactile.",
+ "note": "Montage : `npm run dev -- --host`, puis http://192.168.x.x:5173 sur la tablette (même Wi-Fi). Ouvre ?seed=1, 3 traits, lasso autour d'un trait. (1) Glisse la sélection d'un doigt, tape Annuler de l'autre → le glissé continue, rien ne se dépile. (2) Même chose avec copier / couper / retourner H / V / réinitialiser / supprimer → tous ignorés pendant le glissé. (3) Glisse la sélection d'un doigt, pose un second doigt : ATTENTION, aujourd'hui le second doigt (touch) ABANDONNE le geste et passe en pan/pinch (nav.ts ~736-742, décision paume) — la sélection revient à sa place ; note si c'est acceptable, puis ⌘Z : la sélection ne doit pas se décaler. (4) Trace un lasso d'un doigt, pose l'autre : le lasso meurt, rien n'est sélectionné au relâché (banc-gestes-interrompus cas 8). Bon = aucune op poussée par surprise, aucun décalage après ⌘Z.",
+ "date": "2026-09-01 23:02",
+ "par": "agent-tablette",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Deux vrais doigts simultanés (l'un sur le canvas, l'autre sur un bouton DOM de la barre de sélection) : le headless ne route pas un touch DOM et un pointer capturé en même temps comme un écran tactile.",
+ "consigne": "Montage : `npm run dev -- --host`, puis http://192.168.x.x:5173 sur la tablette (même Wi-Fi). Ouvre ?seed=1, 3 traits, lasso autour d'un trait. (1) Glisse la sélection d'un doigt, tape Annuler de l'autre → le glissé continue, rien ne se dépile. (2) Même chose avec copier / couper / retourner H / V / réinitialiser / supprimer → tous ignorés pendant le glissé. (3) Glisse la sélection d'un doigt, pose un second doigt : ATTENTION, aujourd'hui le second doigt (touch) ABANDONNE le geste et passe en pan/pinch (nav.ts ~736-742, décision paume) — la sélection revient à sa place ; note si c'est acceptable, puis ⌘Z : la sélection ne doit pas se décaler. (4) Trace un lasso d'un doigt, pose l'autre : le lasso meurt, rien n'est sélectionné au relâché (banc-gestes-interrompus cas 8). Bon = aucune op poussée par surprise, aucun décalage après ⌘Z."
+}

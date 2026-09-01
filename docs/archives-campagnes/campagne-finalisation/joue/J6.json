@@ -1,0 +1,27 @@
+{
+ "id": "J6",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "ro : lectureSeule, verrou non pris (un onglet ouvert après devient écrivain), dessin refusé (toast Lecture seule), pan Δx 480, zoom ×1→×2, panneau ouvert, pipette hex #1c1c1e ; capture : bandeau ro=1 vu",
+ "note": "IndexedDB éphémère du contexte Playwright ; rejeu sur le vrai document = Reda (prio réel).",
+ "date": "2026-09-01 23:06",
+ "par": "agent-jour",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J6-ro-bandeau.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/J6-ro-apres-navigation.jpg"
+ ],
+ "lignes": [
+  "· ?ro=1 — lecteur annoncé, AUCUN verrou pris | lectureSeule · !enabled · !verrou · bandeau « ro=1 » | lectureSeule true · enabled false · verrou false · « Enregistrement suspendu — ton travail n'est plus sauvegardé  » | OK",
+  "· un onglet normal ouvert ensuite est ÉCRIVAIN (ro ne vole jamais la main) | enabled · verrou | enabled true · lectureSeule false · verrou true | OK",
+  "· PRÉMISSE — ro lit l’encre écrite par l’onglet de travail | 1 trait | 1 | OK",
+  "· ro — le dessin est refusé en le disant | 1 trait(s) · toast Lecture seule | 1 · « Lecture seule — rien ne sera modifié ni enregistré (voir le  » | OK",
+  "· ro — le pan reste libre | tx change | Δx 480 | OK",
+  "· ro — le zoom reste libre | tzoom monte | ×1 → ×2 | OK",
+  "· ro — un panneau s’ouvre | Repères ouvert | true | OK",
+  "· ro — la pipette (alt+clic) lit une couleur | lectures +1, hex lu | hex #1c1c1e (encre #1c1c1e) | OK",
+  "· ro — toujours sans verrou à la fin, A toujours écrivain | ro !verrou · A verrou | ro false · A true | OK",
+  "· aucune erreur de page (A) | 0 | 0 | OK"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,28 @@
+{
+ "id": "J3",
+ "onglet": "jour",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 repères puis import (.encre patché) par #exp-fichier : liste = document [KA,KB,KC,KD], 1 entête de dossier, 0 rangée périmée, rangées vivantes (glisser + clic caméra) ; capture : liste importée avec son dossier",
+ "note": "Ouvrir Actions referme le panneau Repères (exclusion des popovers) : le geste « reviens sans l’avoir refermé » est impossible tel quel ; l’import panneau ouvert a été rejoué par le champ de fichier directement.",
+ "date": "2026-09-01 23:06",
+ "par": "agent-jour",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/J3-panneau-apres-import.jpg"
+ ],
+ "lignes": [
+  "· PRÉMISSE — panneau ouvert, 4 repères, liste = document | 4 = 4 | ouvert true · DOM 4 · doc 4 | OK",
+  "… après l’ouverture d’Actions, le panneau Repères est REFERMÉ (exclusion des popovers)",
+  "· Actions — le bouton « Importer un .encre… » est visible | visible | visible | OK",
+  "· l’import est accepté (le document porte IA…ID) | IA,IB,IC,ID | IA,IB,IC,ID | OK",
+  "· second import, panneau OUVERT pendant l’import | KA,KB,KC,KD | KA,KB,KC,KD | OK",
+  "· le panneau est ouvert après l’import | ouvert | true | OK",
+  "· le panneau affiche les repères DU DOCUMENT importé | [KA, KB, KC, KD] | [KA, KB, KC, KD] | OK",
+  "· les dossiers du fichier ont leur entête | 1 : Dossier K | 1 : Dossier K · 2 | OK",
+  "· aucune rangée du document abandonné | 0 | 0 | OK",
+  "⊘ CONTRE-PREUVE — une liste délibérément fausse est vue fausse | doit tomber : DOM = doc | RANGÉE FANTÔME injectée | TOMBE (bon)",
+  "· les rangées rafraîchies sont VIVANTES (un glisser change l’ordre) | ordre changé | → KD,KA,KB@900,KC@900 | OK",
+  "· un clic sur une rangée emmène la caméra vers CE repère (pas un repère disparu) | (5000, -4000) ×1.5 | (5000, -4000) ×1.5 | OK"
+ ],
+ "erreursPage": []
+}
