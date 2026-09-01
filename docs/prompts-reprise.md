@@ -831,10 +831,11 @@ deux chiffres sans tiers. Durée visée : une heure. À PRÉPARER avant, par moi
   démarre dès que le précédent finit, et un petit modèle SÉPARÉ juge la
   condition à chaque tour ; `/loop` redéclenche sur un intervalle de temps et
   s'arrête quand le modèle « décide » que c'est fini — c'est le mauvais
-  critère pour une mission à état final vérifiable). **Un `/goal` PAR BLOC**,
-  avec une condition mesurable que le transcript peut prouver (l'évaluateur ne
-  lit ni fichier ni commande : il juge ce que la session a affiché), et une
-  borne (`ou arrêt après N tours`).
+  critère pour une mission à état final vérifiable). **UN SEUL `/goal` pour
+  les six blocs** (Reda n'intervient pas), condition ordonnée, mesurable dans
+  le transcript (l'évaluateur ne lit ni fichier ni commande : il juge ce que
+  la session a affiché — d'où le bloc ÉTAT en fin de chaque tour), bornée
+  (`24 heures ou 300 tours`).
 - **Le contexte est la vraie ressource rare, pas les tokens.** Session
   `fable[1m]` (1 M) + compaction automatique, mais la discipline vient
   d'ailleurs, et elle est déjà celle du projet : **l'état vit dans les
@@ -843,10 +844,10 @@ deux chiffres sans tiers. Durée visée : une heure. À PRÉPARER avant, par moi
   `docs/archives-campagnes/campagne-finalisation/`) ; **les agents lisent et
   regardent, l'orchestrateur ne reçoit qu'une ligne par cas** (règle du
   harnais : `nom | attendu | mesuré | OK/KO`, aucune capture ne remonte tant
-  qu'un cas ne tombe pas) ; **`/clear` + prompt de reprise du bloc suivant à
-  chaque frontière de bloc** (le `/goal` s'efface avec, c'est voulu : un goal
-  par bloc). Pas d'`ultracode` global : les agents parallèles suffisent, et un
-  workflow ne se lance que sur le bloc 0 si on le veut.
+  qu'un cas ne tombe pas) ; **PAS de `/clear`** (décision de Reda : il
+  n'intervient pas) — compaction automatique encadrée par la consigne
+  « Compaction » du `CLAUDE.md` et par l'ÉTAT imprimé à chaque tour ; un seul
+  `/goal` pour toute la journée. Workflows uniquement sur les blocs 0 et 4.
 
 ### 6. Les règles qui ne bougent pas
 Port 5173 = Reda, jamais piloté ; un seul onglet sur son document ; `?seed=N≥1`
@@ -855,83 +856,105 @@ depuis le chemin à espaces ; rouges connus MARQUÉS, jamais normalisés ; aucun
 10^N en dur ; leçon à chaud dans `docs/lecons-erreurs.md` ; un verdict sans
 preuve n'existe pas ; un pilote complice ne prouve rien (corpus § Limite).
 
-### DÉMARRAGE (après relance de la session) — trois lignes, dans cet ordre
+### DÉMARRAGE (après relance de la session) — DEUX collages, puis plus rien de Reda
+
+Décision de Reda (01/09, fin de soirée) : « je ne veux pas intervenir ni
+`/clear` entre les blocs, je veux que tu enchaînes tout de A à Z ». Donc :
 
 ```
-/effort high
-<coller le prompt de contexte ci-dessous>
-/goal <coller la condition du bloc 0 ci-dessous>
+<coller le prompt de contexte>        → je réponds : vérifications + plan en dix lignes
+/goal <coller LA condition unique>    → tout s'enchaîne, blocs 0 → 5, sans lui
 ```
 
-À chaque frontière de bloc : `/clear`, recoller le prompt de contexte, poser
-le `/goal` du bloc suivant (conditions § ci-après). Le compte-rendu du bloc
-précédent est dans `docs/archives-campagnes/campagne-finalisation/`, donc
-rien ne se perd au `/clear`.
+Pas de `/clear` : la compaction automatique fait le travail, encadrée par la
+consigne « Compaction » du `CLAUDE.md` du projet (ce qu'elle doit conserver)
+et par l'**ÉTAT imprimé en fin de chaque tour** (bloc en cours, lignes
+jouées, KO ouverts/fermés, derniers commits) — c'est ce que l'évaluateur du
+goal lit, et ce qui survit à la compaction. Le contexte tient parce que le
+lourd est DÉLÉGUÉ : lecture initiale par un agent qui rend une fiche, workflows
+en arrière-plan sur les blocs 0 et 4, une ligne par cas en retour d'agent,
+lecture des docs par sections (grep + offset), jamais un dossier entier dans
+la session principale.
 
-### PROMPT DE CONTEXTE (à coller à chaque bloc — UN seul texte, l'opt-in du workflow est dedans)
+### PROMPT DE CONTEXTE (premier collage)
 
-> CAMPAGNE FINALISATION — GO de Reda, de A à Z. Lis d'abord : la mémoire
-> auto-chargée, le § CAMPAGNE FINALISATION (version définitive) de
-> `docs/prompts-reprise.md`, `docs/pupitre-de-gate.html` (l'instrument : 73
-> tests + 9 arbitrages), les constats n°28-32 de `docs/gate-manuel-constats.md`
-> (captures dans `docs/captures-reda/`), `docs/bug-effondrement-encre-fine.md`,
-> et `docs/corpus-bancs.md` § Trous assumés. Vérifie `mcp__context7__*`,
-> `mcp__chrome-devtools__*`, superpowers 6.3.0. Branche `vague10-theme`,
-> `main` INTACT.
+> CAMPAGNE FINALISATION — GO de Reda, de A à Z, SANS intervention de ma part :
+> je colle ce prompt puis UN SEUL /goal, et je ne reviens qu'en fin de journée.
+> Jamais de /clear, jamais d'attente d'une réponse de moi. Contexte : fais
+> d'abord lire par un agent Explore, qui te rend une fiche de 40 lignes, le
+> § CAMPAGNE FINALISATION (version définitive) de `docs/prompts-reprise.md`,
+> `docs/pupitre-de-gate.html` (l'instrument : 73 tests + 9 arbitrages, un objet
+> par test), les constats n°28-32 de `docs/gate-manuel-constats.md` (captures
+> dans `docs/captures-reda/`), `docs/bug-effondrement-encre-fine.md`, et
+> `docs/corpus-bancs.md` § Trous assumés ; toi, tu ne lis que les sections que
+> tu vas toucher. Vérifie `mcp__context7__*`, `mcp__chrome-devtools__*`,
+> superpowers 6.3.0. Branche `vague10-theme`, `main` INTACT.
 >
 > Mission : jouer TOUT le pupitre à ma place comme un humain (parcours scriptés
-> + captures regardées ; Chrome réel pour ce que le headless fausse), écrire le
-> champ `joue` de chaque ligne avec sa preuve, ne me laisser que l'onglet
-> Tablette, le ressenti et A.2 pour notre session iPad + Wacom ; corriger tous
-> les KO et les constats n°28-32, l'encre fine d'abord ; élargir au corpus des
-> bancs ; puis me proposer la sortie testeurs. Blocs 0 → 5, un `/goal` par
-> bloc que je pose moi-même, sans arrêt pour test manuel. Sur les blocs 0 et
-> 4, utilise un workflow : 8 agents pour les 8 onglets du pupitre (bloc 0), un
+> + captures regardées par l'agent qui joue ; Chrome réel pour ce que le
+> headless fausse), écrire le champ `joue` de chaque ligne avec sa preuve, ne
+> me laisser que l'onglet Tablette, le ressenti et A.2 pour notre session iPad
+> + Wacom ; corriger tous les KO et les constats n°28-32, l'encre fine
+> d'abord ; élargir au corpus des bancs ; puis me proposer la sortie testeurs.
+> Enchaîne les blocs 0 → 5 du § CAMPAGNE dans l'ordre. Sur les blocs 0 et 4,
+> utilise un workflow : 8 agents pour les 8 onglets du pupitre (bloc 0), un
 > agent par famille E, G, O, Q du corpus (bloc 4), avec un étage qui REJOUE
 > chaque KO avant de le retenir. Sur les autres blocs, jamais de workflow :
 > agents en parallèle sur ce qui est disjoint, un seul écrivain dans main.ts,
 > garde bloquante + banc/parcours joué + un commit par tranche, JAMAIS de merge
-> sur main. Quand un point exige mon arbitrage (maquette du n°31, Échap,
-> déploiement), pose-le dans le compte-rendu et continue. Compte-rendu toutes
-> les deux heures dans `docs/archives-campagnes/campagne-finalisation/` +
-> pupitre republié en place ; en fin de journée, la liste exacte de ce qui
+> sur main, rien de déployé. Les arbitrages que j'aurais dû rendre (maquette du
+> n°31, Échap, restauration) : tranche-les toi-même au plus près de Procreate
+> et de ma règle UX (jamais d'état sans indicateur ni sortie), rends-les
+> RÉVERSIBLES (le n°31 : nouvelles barres par défaut, ancien modal accessible
+> par une préférence), et note la question dans le compte-rendu. Avant la
+> première republication du pupitre, lis l'artifact
+> https://claude.ai/code/artifact/b04e3d0a-d458-4862-86e4-0cb8296040fd puis
+> republie EN PLACE à chaque compte-rendu. Compte-rendu toutes les deux heures
+> dans `docs/archives-campagnes/campagne-finalisation/` (bloc0.md, bloc1.md…,
+> et etat.md tenu à jour) ; en fin de journée, la liste exacte de ce qui
 > reste à ma main et la préparation de la session iPad + Wacom. Discipline de
 > contexte : l'état dans les fichiers, une ligne par cas en retour d'agent,
-> aucune capture dans la conversation sauf un KO, `/clear` entre les blocs.
-> Réponds d'abord par l'état des vérifications et un plan du bloc en dix
-> lignes, puis attends mon `/goal`.
+> aucune capture dans la conversation sauf un KO, docs lus par sections.
+> **Termine CHAQUE tour par un bloc ÉTAT de cinq lignes** : bloc en cours ·
+> lignes jouées x/73 · KO ouverts/fermés · derniers commits · prochain pas.
+> Réponds d'abord par l'état des vérifications et un plan du bloc 0 en dix
+> lignes, puis attends mon /goal — c'est mon dernier message.
 
-### LES CONDITIONS `/goal`, une par bloc (mesurables dans le transcript, bornées)
+### LA CONDITION `/goal` UNIQUE (second collage — tout, dans l'ordre, prouvé dans le transcript, bornée)
 
-- **Bloc 0** : `/goal les 73 lignes de docs/pupitre-de-gate.html portent un
-  champ joue avec verdict OK, KO ou MAIN et un chemin de preuve existant
-  (vérifié par un script qui compte : 73/73, 0 sans preuve) ; les constats
-  n°28 et n°29 sont reproduits avec capture pendant le glisser ou déclarés
-  non reproductibles avec le parcours joué ; la table SCRIPTÉ / CHROME-RÉEL /
-  MAIN est écrite dans docs/archives-campagnes/campagne-finalisation/bloc0.md ;
-  un commit par livrable, git status propre ; ou arrêt après 40 tours`
-- **Bloc 1** : `/goal le banc « N origines restent distinctes » de
-  docs/bug-effondrement-encre-fine.md § 5 existe, était ROUGE sur l'arbre nu
-  et est VERT sur le patché (les deux sorties affichées), la garde refuse et
-  affiche son message, npm run build sort 0, hot-path-guard a rendu RAS ou ses
-  violations sont corrigées, la leçon est écrite, un commit par tranche ; ou
-  arrêt après 30 tours`
-- **Bloc 2** : `/goal chaque KO du bloc 0 et chaque constat n°28 à n°30 et
-  n°32 a soit un correctif committé avec sa ligne de pupitre REJOUÉE et passée
-  OK (parcours + capture), soit une entrée « parqué » motivée dans
-  docs/gate-manuel-constats.md ; npm run build sort 0 ; ou arrêt après 60
-  tours`
-- **Bloc 3** : `/goal une maquette des deux barres Sélection / Transformation
-  (captures) est écrite dans docs/archives-campagnes/campagne-finalisation/
-  maquette-n31.md avec les questions d'arbitrage pour Reda ; si Reda a répondu
-  dans la session, le code est livré, gardé, rejoué ; sinon arrêt après 15
-  tours`
-- **Bloc 4** : `/goal les familles E, G, O, Q de docs/corpus-bancs.md sont
-  jouées (une ligne par cas affichée), chaque KO a un constat numéroté et un
-  correctif ou un parqué motivé, A3 et 11A-1 sont soldés ou parqués avec
-  chiffre ; ou arrêt après 60 tours`
-- **Bloc 5** : `/goal docs/archives-campagnes/campagne-finalisation/sortie-
-  testeurs.md propose la version testeurs (build vert affiché, tag proposé,
-  URL et chemin « Signaler » chiffrés) et la préparation de la session iPad +
-  Wacom (adresse réseau, inventaire des risques, parcours de contrôle) ; rien
-  n'est déployé ni mergé ; ou arrêt après 10 tours`
+> /goal TOUT est vrai, dans l'ordre, et prouvé dans le transcript : (0) les 73
+> lignes de docs/pupitre-de-gate.html portent un champ joue {verdict OK, KO ou
+> MAIN, preuve existante} — un script affiche « 73/73, 0 sans preuve » — et
+> docs/archives-campagnes/campagne-finalisation/bloc0.md contient la table
+> SCRIPTÉ / CHROME-RÉEL / MAIN ; (1) le banc « N origines restent distinctes »
+> de docs/bug-effondrement-encre-fine.md § 5 est affiché ROUGE sur l'arbre nu
+> et VERT sur le patché, la garde refuse et affiche son message, la leçon est
+> écrite ; (2) chaque KO du pupitre et chaque constat n°28, 29, 30, 32 a un
+> correctif committé avec sa ligne REJOUÉE OK, ou une entrée « parqué »
+> motivée dans docs/gate-manuel-constats.md ; (3) le modal de sélection est
+> livré en deux barres façon Procreate, l'ancien reste accessible par une
+> préférence, maquette et questions dans
+> docs/archives-campagnes/campagne-finalisation/maquette-n31.md ; (4) les
+> familles E, G, O, Q de docs/corpus-bancs.md sont jouées, une ligne par cas
+> affichée, chaque KO corrigé ou parqué, A3 et 11A-1 soldés ou parqués avec
+> chiffre ; (5) docs/archives-campagnes/campagne-finalisation/sortie-testeurs.md
+> propose la version testeurs et la préparation de la session iPad + Wacom,
+> rien n'est déployé ni mergé ; à chaque étape npm run build sort 0,
+> hot-path-guard a rendu RAS ou ses violations sont corrigées, git status est
+> propre, main est intact, et chaque tour se termine par le bloc ÉTAT ; ou
+> arrêt après 24 heures de goal actif ou 300 tours
+
+### LES JALONS (ce que la condition unique enchaîne — mémo, plus de /goal par bloc)
+
+- **Bloc 0** : pupitre 73/73 avec preuve ; constats n°28 et n°29 reproduits
+  (capture PENDANT le glisser) ou déclarés non reproductibles ; table
+  SCRIPTÉ / CHROME-RÉEL / MAIN dans bloc0.md.
+- **Bloc 1** : encre fine — banc rouge→vert affiché, garde qui refuse et le
+  dit, leçon, commits.
+- **Bloc 2** : chaque KO et les constats n°28, 29, 30, 32 corrigés + rejoués,
+  ou parqués avec motif.
+- **Bloc 3** : deux barres Sélection / Transformation par défaut, ancien modal
+  par préférence, maquette + questions dans maquette-n31.md.
+- **Bloc 4** : familles E, G, O, Q du corpus ; A3 et 11A-1.
+- **Bloc 5** : sortie-testeurs.md + préparation iPad + Wacom ; rien de déployé
+  ni mergé.

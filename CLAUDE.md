@@ -109,6 +109,15 @@ puis banc de mesure du §5). Avant tout chantier moteur/rendu, relire
   events/s, points/s, fps).
 - Tranches courtes committées ; messages de commit en français.
 
+## Compaction (sessions longues sans /clear)
+
+Lors d'une compaction automatique, conserver INTÉGRALEMENT : le bloc en cours
+et la condition `/goal` active ; la liste des KO ouverts avec leur numéro de
+constat ; les fichiers modifiés non committés ; les commandes de banc en cours
+et leur dernier résultat ; le chemin du dernier compte-rendu dans
+`docs/archives-campagnes/campagne-finalisation/`. Après compaction : relire ce
+compte-rendu avant tout geste.
+
 ## Commandes
 
 - `npm run dev` — serveur local (http://localhost:5173)
