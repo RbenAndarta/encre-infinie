@@ -868,7 +868,7 @@ le `/goal` du bloc suivant (conditions § ci-après). Le compte-rendu du bloc
 précédent est dans `docs/archives-campagnes/campagne-finalisation/`, donc
 rien ne se perd au `/clear`.
 
-### PROMPT DE CONTEXTE (à coller à chaque bloc)
+### PROMPT DE CONTEXTE (à coller à chaque bloc — UN seul texte, l'opt-in du workflow est dedans)
 
 > CAMPAGNE FINALISATION — GO de Reda, de A à Z. Lis d'abord : la mémoire
 > auto-chargée, le § CAMPAGNE FINALISATION (version définitive) de
@@ -876,8 +876,8 @@ rien ne se perd au `/clear`.
 > tests + 9 arbitrages), les constats n°28-32 de `docs/gate-manuel-constats.md`
 > (captures dans `docs/captures-reda/`), `docs/bug-effondrement-encre-fine.md`,
 > et `docs/corpus-bancs.md` § Trous assumés. Vérifie `mcp__context7__*`,
-> `mcp__chrome-devtools__*`, superpowers 6.3.0. `/effort high`. Branche
-> `vague10-theme`, `main` INTACT.
+> `mcp__chrome-devtools__*`, superpowers 6.3.0. Branche `vague10-theme`,
+> `main` INTACT.
 >
 > Mission : jouer TOUT le pupitre à ma place comme un humain (parcours scriptés
 > + captures regardées ; Chrome réel pour ce que le headless fausse), écrire le
@@ -885,23 +885,25 @@ rien ne se perd au `/clear`.
 > Tablette, le ressenti et A.2 pour notre session iPad + Wacom ; corriger tous
 > les KO et les constats n°28-32, l'encre fine d'abord ; élargir au corpus des
 > bancs ; puis me proposer la sortie testeurs. Blocs 0 → 5, un `/goal` par
-> bloc que je pose moi-même, sans arrêt pour test manuel : un workflow sur les
-> blocs de TEST (0 et 4) quand je te le dis, des agents en parallèle sur tout
-> ce qui est disjoint, jamais de workflow global, un seul écrivain dans
-> main.ts, garde bloquante + banc/parcours joué + un commit par tranche,
-> JAMAIS de merge sur main. Quand un point exige mon
-> arbitrage (maquette du n°31, Échap, déploiement), pose-le dans le
-> compte-rendu et continue. Compte-rendu toutes les deux heures + pupitre
-> republié en place ; en fin de journée, la liste exacte de ce qui reste à ma
-> main et la préparation de la session iPad + Wacom. Discipline de contexte :
-> l'état dans les fichiers, une ligne par cas en retour d'agent, aucune
-> capture dans la conversation sauf un KO, `/clear` entre les blocs.
+> bloc que je pose moi-même, sans arrêt pour test manuel. Sur les blocs 0 et
+> 4, utilise un workflow : 8 agents pour les 8 onglets du pupitre (bloc 0), un
+> agent par famille E, G, O, Q du corpus (bloc 4), avec un étage qui REJOUE
+> chaque KO avant de le retenir. Sur les autres blocs, jamais de workflow :
+> agents en parallèle sur ce qui est disjoint, un seul écrivain dans main.ts,
+> garde bloquante + banc/parcours joué + un commit par tranche, JAMAIS de merge
+> sur main. Quand un point exige mon arbitrage (maquette du n°31, Échap,
+> déploiement), pose-le dans le compte-rendu et continue. Compte-rendu toutes
+> les deux heures dans `docs/archives-campagnes/campagne-finalisation/` +
+> pupitre republié en place ; en fin de journée, la liste exacte de ce qui
+> reste à ma main et la préparation de la session iPad + Wacom. Discipline de
+> contexte : l'état dans les fichiers, une ligne par cas en retour d'agent,
+> aucune capture dans la conversation sauf un KO, `/clear` entre les blocs.
+> Réponds d'abord par l'état des vérifications et un plan du bloc en dix
+> lignes, puis attends mon `/goal`.
 
 ### LES CONDITIONS `/goal`, une par bloc (mesurables dans le transcript, bornées)
 
-- **Bloc 0** (prompt de contexte + la phrase « utilise un workflow pour
-  jouer les 8 onglets en parallèle, avec un étage qui rejoue chaque KO ») :
-  `/goal les 73 lignes de docs/pupitre-de-gate.html portent un
+- **Bloc 0** : `/goal les 73 lignes de docs/pupitre-de-gate.html portent un
   champ joue avec verdict OK, KO ou MAIN et un chemin de preuve existant
   (vérifié par un script qui compte : 73/73, 0 sans preuve) ; les constats
   n°28 et n°29 sont reproduits avec capture pendant le glisser ou déclarés
@@ -924,8 +926,7 @@ rien ne se perd au `/clear`.
   maquette-n31.md avec les questions d'arbitrage pour Reda ; si Reda a répondu
   dans la session, le code est livré, gardé, rejoué ; sinon arrêt après 15
   tours`
-- **Bloc 4** (prompt de contexte + « utilise un workflow, un agent par
-  famille, un étage qui rejoue chaque KO ») : `/goal les familles E, G, O, Q de docs/corpus-bancs.md sont
+- **Bloc 4** : `/goal les familles E, G, O, Q de docs/corpus-bancs.md sont
   jouées (une ligne par cas affichée), chaque KO a un constat numéroté et un
   correctif ou un parqué motivé, A3 et 11A-1 sont soldés ou parqués avec
   chiffre ; ou arrêt après 60 tours`
