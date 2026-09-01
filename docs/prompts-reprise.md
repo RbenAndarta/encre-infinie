@@ -56,6 +56,11 @@
 > touché — `docs/bug-effondrement-encre-fine.md` (nouveau), `docs/lecons-erreurs.md`
 > (§ 6 précision numérique), et ce fichier (bannière rouge + ce bloc). À
 > committer sur `vague10-theme` (docs seulement). `main` toujours à 799d752.
+>
+> **→ PLAN DE LA JOURNÉE « FINALISATION » + prompt à coller : § CAMPAGNE
+> FINALISATION, en FIN de ce fichier.** Cinq constats de Reda du 26/08
+> (captures dans `docs/captures-reda/2026-08-26/`) consignés en n°28-32 de
+> `docs/gate-manuel-constats.md`.
 
 
 > **ÉTAT au 2026-08-01 (marathon relancé par Reda le 30 juillet : « on
@@ -712,3 +717,67 @@ Coller ceci après /clear :
   prose* vers un document de tests entier. Corollaire : **une relance, pas
   deux** — un agent qui renvoie une seconde notification vide est un canal mort,
   faire la vérification soi-même et ne JAMAIS bloquer un livrable dessus.
+
+## § CAMPAGNE FINALISATION (rédigé le 2026-09-01 soir, sur la demande de Reda : « finaliser cette application et coder s'il le faut pendant une journée non stop »)
+
+### Le principe : je teste COMME UN HUMAIN en scriptant l'humain, pas en le mimant à la souris
+
+Reda veut des tests « comme un humain », et il a raison de trouver Claude in
+Chrome trop lent (un aller-retour capture par geste, plusieurs dizaines de
+secondes par pas). La bonne voie est DANS le dépôt depuis le 19/08 :
+`bancs/harnais.mjs` (vrai Chrome, gestes DE CONFIANCE par CDP, `pointerType`
+et pression portés jusqu'au code de dessin) + `bancs/pilote.mjs` (« se servir
+de l'app comme un humain » : vrais boutons, vrais curseurs, vrais modes, jamais
+un réglage par l'état interne). Il manque UNE couche : les **PARCOURS** — des
+scénarios qui enchaînent les gestes de Reda comme il les fait (dessiner un tag,
+zoomer, dupliquer un calque, Alpha Lock, recolorer, sélectionner, tourner,
+Entrée, exporter) avec **une capture PNG à chaque pas que je REGARDE** (Read),
+en plus des sondes de pixels. Cent fois plus rapide que Claude in Chrome,
+rejouable, et chaque parcours devient un test de non-régression.
+
+Ce que ça ne remplace PAS : la main de Reda pour le RESSENTI (latence sous la
+pointe, Wacom A.2, inclinaison, paume). Sur les 73 tests du pupitre, tout ce qui
+est un GESTE + un RÉSULTAT VISIBLE se scripte (≈ 60) ; il reste à Reda les
+lignes de ressenti (≈ 13), soit vingt minutes au lieu de plusieurs heures.
+Claude in Chrome ne sert plus qu'au smoke final (cinq minutes), jamais aux
+parcours. Port 5173 = Reda, toujours ; les parcours tournent sur leur propre
+serveur (`npx vite --port 5174`, `?seed=1`).
+
+### L'ordre de la journée (régime des marathons : garde bloquante + banc joué + un commit par tranche, JAMAIS de merge sur main)
+
+| Bloc | Contenu | Livrable | Ordre de grandeur |
+|---|---|---|---|
+| **0** | `bancs/parcours.mjs` : les parcours humains, captures à chaque pas ; d'abord la REPRODUCTION des constats n°28 et n°29 (captures pendant le glisser) ; puis le tri du pupitre en SCRIPTABLE / MAIN-DE-REDA | parcours + captures + liste des ≈ 13 tests qui restent à Reda | 2 h |
+| **1** | **Bug de l'encre fine** (perte irréversible) : rebasage borné par la finesse du CONTENU (`drawZoomMax` du document, O(1) hors chemin chaud), garde qui REFUSE et LE DIT, banc « N origines restent distinctes » (rouge aujourd'hui → vert) | tranche + banc + leçon | 3 h |
+| **2** | Constats du 26/08 : n°30 (Entrée valide + désélectionne + retour à la pointe ; Échap annule), n°32 (popovers fermés au premier geste, sans trait), n°29 (aperçu de déplacement qui SUIT et qui COMPOSE comme le calque), n°28 (rotation, une fois reproduit) | tranches + parcours qui les prouvent | 3 à 4 h |
+| **3** | n°31 : refonte du modal de sélection en DEUX barres façon Procreate — **maquette d'abord** (frontend-design + handbook), captures soumises à Reda, code ensuite | maquette, puis tranche | 3 h |
+| **4** | Si le temps reste : A3 (fenêtre de clip non rebasée = la forme du symptôme « fond visible dans l'encre dense »), 11A-1 (pannes de persistance muettes), B54 (export sans depth ; PDF = contournement sûr) | tranches | le reste |
+
+Hors journée, documenté et rangé : T6 (> 10^400), trio cutter/lasso/sélection
+(coupe oblique, facteur 2,2), passe des 44 icônes (`supericons` en candidat),
+dettes B41-B55.
+
+### Les règles qui ne bougent pas
+Port 5173 jamais piloté ; un seul onglet sur son document ; `?seed=N≥1` pour
+tout dessin de banc ; deux gardes bloquantes par tranche ; bancs joués depuis
+le chemin à espaces ; rouges connus MARQUÉS, jamais normalisés ; aucun 10^N en
+dur ; `git stash` interdit (permuter par COPIE) ; leçon à chaud dans
+`docs/lecons-erreurs.md` ; **Fable tranche, Opus code** — les agents
+`implementeur-canvas` et `hot-path-guard` sont réglés sur `opus`, la boucle
+orchestre à effort `high` (pas `max`, qui sur-réfléchit et brûle la réserve).
+
+### PROMPT À COLLER (après relance de la session, pour que typescript-lsp, context7 et chrome-devtools soient chargés)
+
+> CAMPAGNE FINALISATION — GO de Reda. Lis d'abord : la mémoire auto-chargée,
+> le § CAMPAGNE FINALISATION de `docs/prompts-reprise.md`, les constats n°28-32
+> de `docs/gate-manuel-constats.md` (captures dans `docs/captures-reda/`), et
+> `docs/bug-effondrement-encre-fine.md`. Vérifie que `mcp__context7__*` et
+> `mcp__chrome-devtools__*` sont listés et superpowers en 6.3.0. Branche
+> `vague10-theme`, `main` INTACT. Enchaîne les blocs 0 → 4 en loop, sans arrêt
+> pour test manuel : garde bloquante + banc/parcours joué + un commit par
+> tranche, JAMAIS de merge sur main. Quand un bloc a besoin d'un arbitrage de
+> Reda (maquette du n°31, Échap, restauration), pose la question dans le
+> compte-rendu et passe au bloc suivant. En fin de journée : un compte-rendu
+> constat par constat, la liste des ≈ 13 tests qui restent à sa main, et le
+> pupitre à jour.
+

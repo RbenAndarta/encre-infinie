@@ -2224,3 +2224,87 @@ suit, et **vert sur l'arbre nu aussi**). Le cas reste au banc comme SENTINELLE :
 la protection est ACCIDENTELLE, et le jour où `setBackground` gagnera la garde
 d'égalité que `setBackgroundVisible` porte déjà, ce cas tombera et dira pourquoi.
 Famille B16 (l'équilibre par accident, daté).
+
+## CONSTAT N°28 DE REDA (2026-08-26 00:20, notes + capture, consigné le 2026-09-01) — « BUG ROTATION D'UNE SÉLECTION »
+
+Capture : `docs/captures-reda/2026-08-26/01-rotation-selection.png`. Document à
+trois rangées (« Calque 4 » sélectionné = un trait fin gris isolé, « Calque 1 »
+= le tag noir, Fond de canvas). Sous l'outil Transformation, ce trait est
+sélectionné, boîte TOURNÉE (champ d'angle à **−25°**, mode Uniforme), poignée
+verte de rotation et point jaune visibles. Deux flèches rouges de Reda : sur la
+vignette de « Calque 4 » et sur la boîte. Son seul énoncé est le titre : « Bug
+rotation d'une sélection ». Le défaut exact n'est PAS lisible sur la capture
+seule (le trait paraît décalé de sa boîte ; la vignette ne montre pas la
+rotation ?). → **À REPRODUIRE en parcours humain (bloc 0 de la campagne) AVANT
+toute hypothèse** : dupliquer un calque, sélectionner un trait, tourner de −25°
+à la poignée puis au champ ; comparer boîte / encre / vignette / undo, capture à
+chaque pas. **Statut : OUVERT, non reproduit.**
+
+## CONSTAT N°29 DE REDA (2026-08-26) — CALQUE DUPLIQUÉ + ALPHA LOCK + RECOLORÉ, PUIS DÉPLACÉ : « tout le bruit des traits » apparaît, et « le déplacement se fait en aveugle »
+
+Ses mots : « j'ai dupliqué un calque puis activé l'option alpha, j'ai mis une
+couleur sur les tracés de ce calque, lorsque j'ai voulu le déplacer j'ai tout le
+bruit des traits appliqué sur ce trait et même ceux qu'on n'est pas censé voir
+apparaître lors du déplacement, plus le déplacement se fait en aveugle l'aperçu
+ne suit pas le déplacement en direct… »
+
+Capture `02-alpha-lock-deplacement.png` : deux rangées « Calque 1 » (l'original
+et sa copie ; la copie, sélectionnée, porte le badge **a** = Alpha Lock), la
+copie recolorée gris-bleu ; boîte de transformation autour de tout le tag ;
+flèche rouge sur une frange ROUGEÂTRE le long du bord gauche du bloc — l'encre
+« qu'on n'est pas censé voir ».
+
+Deux défauts DISTINCTS : **(a)** pendant le déplacement d'une sélection sur un
+calque recoloré sous Alpha Lock, l'aperçu montre des traits sous-jacents ou
+masqués (bruit, frange d'une autre couleur) ; **(b)** l'aperçu ne suit pas le
+pointeur, le résultat n'apparaît qu'au relâché. À vérifier au code avant tout :
+l'aperçu de déplacement passe-t-il par le COMPOSITEUR des calques (Alpha Lock,
+opacité, visibilité) ou par les meshes bruts ? est-il rendu à chaque frame
+pendant le glisser (cf. « six drapeaux au lieu d'une machine à états », 11B) ?
+**Statut : OUVERT, à reproduire en parcours (dupliquer → Alpha Lock →
+recolorer → tout sélectionner → glisser) avec capture PENDANT le glisser.**
+
+## CONSTAT N°30 DE REDA (2026-08-26) — ENTRÉE DOIT VALIDER, DÉSÉLECTIONNER ET REVENIR À LA POINTE
+
+« J'aimerais que lorsque j'utilise la sélection et que je fais des
+modifications avec ce que j'ai sélectionné, la touche Entrée valide les
+changements faits puis désélectionne automatiquement la sélection pour revenir
+à la pointe. »
+
+Cible : **Entrée** = appliquer la transformation en cours, vider la sélection,
+réactiver l'outil de dessin précédent ; **Échap** = annuler la transformation
+(et, arbitrage encore ouvert du 31/08, fermer ou non le panneau). Règle UX de
+Reda : jamais d'état sans sortie évidente. **Statut : DEMANDE, non codée.**
+
+## CONSTAT N°31 DE REDA (2026-08-26) — LE MODAL DE SÉLECTION EST « TRÈS MAL PRÉSENTÉ », « BEAUCOUP TROP D'OPTIONS SUR UN SEUL MODAL », « TOUT EST POSÉ EN VRAC »
+
+« Je n'y comprends rien en tant qu'utilisateur… il faut revoir cela. »
+Capture `03-modal-selection.png` (cadre rouge de Reda sur le modal) : quatre
+rangées, une trentaine de boutons — modes (Lasso, Polygonal, Rectangle,
+Ellipse, Automatic), booléens (Ajouter, Retirer, Intersecter, ⚙), Copier→calque,
+Couper→calque, Uniforme, Libre, Distort, Magnétisme, angle, ↻45°, Retourner H/V,
+Réinitialiser, Supprimer, ⤒↑↓⤓, Grouper, Verrouiller, Recentrer, Simplifier…,
+Même couleur, Même brosse, Même calque, Inverser.
+
+Cible (cap V1 = parité Procreate, `docs/procreate-handbook/` § Selections et
+§ Transform) : **DEUX barres**, selon l'outil actif — **Sélection** (Automatique
+· Main levée · Rectangle · Ellipse | Ajouter · Retirer · Inverser · Copier/Coller
+· Adoucir · Enregistrer/charger · Remplir · Effacer) et **Transformation**
+(Libre · Uniforme · Distorsion · Déformation | Magnétisme · Retourner H ·
+Retourner V · Rotation 45° · Ajuster à l'écran · Réinitialiser). Le reste (ordre
+⤒↑↓⤓, Grouper, Verrouiller, Même couleur/brosse/calque, Simplifier) quitte le
+modal pour un menu secondaire ou le menu contextuel. **Statut : REFONTE À
+CONCEVOIR (skill frontend-design + handbook, maquette validée par Reda) puis à
+coder — rejoint la dette « trio » de la vague 6.**
+
+## CONSTAT N°32 DE REDA (2026-08-26) — ON PEUT DESSINER AVEC UN MODAL OUVERT (brosses, couleur…)
+
+« La navigation entre outils de manière générale : on peut dessiner avec le
+modal des brush ouvert, idem pour la couleur, etc. »
+
+Cible Procreate : un popover (bibliothèque de brosses, couleur, calques,
+réglages) se ferme au premier geste sur le canvas, et le geste qui ferme NE
+DESSINE PAS (vague 4 : la paume ou le tap qui ferme ne coûte pas de trait).
+Inventorier d'abord tous les popovers et leur sortie (règle UX : indicateur +
+sortie). **Statut : DEMANDE, non codée ; l'inventaire des popovers d'abord.**
+
