@@ -1,5 +1,63 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🔴 2026-09-01 — LIRE CECI D'ABORD, AVANT TOUT LE RESTE
+>
+> **Un BUG MAJEUR a été diagnostiqué le 1er septembre 2026 : le rebasage
+> d'origine flottante DÉTRUIT l'encre fine quand la caméra s'éloigne.**
+> Ce n'est pas un défaut d'affichage : Reda a perdu pour de bon un tag qu'il
+> avait dessiné (97 traits effondrés sur UNE seule origine, écrits écrasés
+> sur disque, aucun export postérieur pour restaurer).
+>
+> **Dossier complet, preuve chiffrée, cause racine, correctif proposé,
+> fausses pistes déjà écartées et méthode de mesure rejouable :
+> `docs/bug-effondrement-encre-fine.md`.**
+>
+> Statut : **DIAGNOSTIQUÉ, NON CORRIGÉ, attend le feu vert de Reda pour
+> coder.** Il prime sur la file ci-dessous, gate compris — c'est le premier
+> bug du projet qui détruit son travail de façon irréversible.
+>
+> Détecteur en une ligne (console, onglet `?ro=1`) : compter les origines
+> DISTINCTES par calque dans IndexedDB ; `uniq < n` = de l'encre est déjà
+> écrasée.
+
+> ### 🧰 2026-09-01 (soir) — OUTILLAGE CLAUDE CODE INSTALLÉ (sur GO de Reda)
+>
+> Après lecture du dossier `CLAUDE CODE MAX` du Bureau (écosystème v4 du 29/08 :
+> 181 dépôts >10k★, 8 marketplaces Anthropic, 291 plugins officiels), trois
+> plugins de la **marketplace officielle Anthropic** ont été activés **en portée
+> locale projet** (`.claude/settings.local.json`, non versionné — le `/plugins`
+> de Reda n'y touche pas). Ils prennent effet au redémarrage de la session, que
+> Reda fait juste après cette note. **Au premier tour : vérifier que les outils
+> `mcp__context7__*` et `mcp__chrome-devtools__*` sont listés et que superpowers
+> est en 6.3.0.**
+>
+> - `typescript-lsp` — diagnostics de type en direct (55 fichiers strict,
+>   `main.ts` ≈ 18k lignes) ; binaire `typescript-language-server` 5.3.0
+>   installé en global (nvm). Ne dispense PAS du `npm run build` avant commit.
+> - `context7` — doc à jour de Pixi 8.19 / perfect-freehand par MCP distant
+>   (zéro RAM) ; premier usage prévu : B54, l'attachement depth du FBO d'export.
+> - `chrome-devtools-mcp` 1.7.0 — traces de perf réelles (tâches longues, GC,
+>   frames) pour les accrocs ressentis ; lancé par `npx` au premier appel.
+>   ⚠️ **JAMAIS sur le port 5173 de Reda** (règle inchangée) : un second serveur
+>   (`npx vite --port 5174`) ou les bancs. À couper (`false` dans
+>   `settings.local.json`) si les 8 Go souffrent.
+>
+> Aussi faits : superpowers 6.0.3 → 6.3.0 ; 40 marketplaces à jour ; marketplace
+> `claude-community` (2 282 plugins scannés par Anthropic) ajoutée SANS rien
+> installer — candidat pour la passe des 44 icônes : `supericons` (20k SVG par
+> MCP). Écartés, motifs en mémoire `encre-outillage-claude-code` : playwright /
+> browser-use (redondants avec claude-in-chrome + le playwright-core des bancs),
+> feature-dev / pr-review-toolkit / code-simplifier / ralph-loop (le projet a
+> sa méthode), packs généralistes (ECC, gstack, mattpocock…).
+> **Compresseurs de tokens (caveman, pith, token-saver, rtk) : JAMAIS sur les
+> bancs** — une sortie compressée fausse les mesures et la bit-identité.
+>
+> État de l'arbre au 01/09 soir : **trois docs NON COMMITTÉS**, aucun code
+> touché — `docs/bug-effondrement-encre-fine.md` (nouveau), `docs/lecons-erreurs.md`
+> (§ 6 précision numérique), et ce fichier (bannière rouge + ce bloc). À
+> committer sur `vague10-theme` (docs seulement). `main` toujours à 799d752.
+
+
 > **ÉTAT au 2026-08-01 (marathon relancé par Reda le 30 juillet : « on
 > continue toutes les vagues en loop ») :**
 > - **VAGUES 5, 6, 7 ET 8 COMPLÈTES.** v5 : 10/10 sur `vague5-couleurs`

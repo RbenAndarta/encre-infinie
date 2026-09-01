@@ -193,6 +193,26 @@
 | 136 | **CHANGER DE COIN DE MONDE N'ISOLE PAS UNE MANIPULATION QUI PORTE SUR LE GRAPHE DE SCÈNE — et deux manches contaminées ont rendu la conclusion EXACTEMENT INVERSE de la vérité** (2026-08-22, A/B du Temps 2 de B40, seconde erreur d'instrument du même agent dans la même journée) | Quatre manches d'un A/B étaient jouées sur quatre coins de monde différents, en croyant que la distance suffisait à les isoler. Or deux des manipulations portaient sur des objets GLOBAUX — l'ordre des enfants de la racine de scène, la visibilité du conteneur des meshes : elles ont **survécu d'une manche à l'autre**. Les manches 3 et 4 se sont donc jouées dans un monde déjà modifié, et l'agent a lu « 104 px : la profondeur forcée sauve le trait » — **conclusion inverse du vrai**, puisqu'un balayage ultérieur de treize valeurs de profondeur, joué seul sur un montage neuf, rend 0 px partout | **Un A/B n'est isolé que s'il RESTAURE ce qu'il a touché, et si la restauration est VÉRIFIÉE par une re-mesure du témoin** (`isolé true` = le témoin est revenu à sa valeur d'origine avant la manche suivante). La séparation spatiale, temporelle ou « de montage » ne protège de rien dès que la manipulation porte sur un état PARTAGÉ : graphe de scène, conteneurs, drapeaux de module, état GPU. Corollaire : quand deux manches successives d'un A/B rendent le même résultat « favorable », se demander d'abord si la seconde n'a pas hérité de la première — c'est moins coûteux que de publier, et c'est ce qui a sauvé la conclusion ici |
 | 137 | **UN ORACLE DOIT PROUVER QU'IL MESURE LA MÊME *CIBLE DE RENDU* QUE CELLE DONT ON PARLE — l'export et l'écran n'empilent pas pareil, et un chantier entier a accusé le moteur pour ça** (2026-08-22, B40 : quatre renversements d'instrument en une journée, celui-ci invalide deux commits) | Tout le chantier B40 mesurait par `E.exporter()` — un rendu vers TEXTURE — en croyant mesurer ce que voit Reda. Verdicts successifs : « on ne peut pas dessiner dans l'uni », puis « le trait est cuit 60× trop fin », puis « le trait est recouvert et la profondeur ne le protège pas ». **Le trait était affiché à l'écran depuis le début** : même montage, `export 0 px · ÉCRAN 109 px`. Mécanisme isolé par A/B (deux traits superposés, celui du dessous forcé au plus proche) : `export 104 → 104` (Δ 0, la profondeur IGNORÉE) contre `écran 109 → 0` (Δ −109, appliquée) — **le render target de l'export n'a pas de tampon de profondeur** et dessine dans l'ordre d'insertion. La garde de non-vacuité ne pouvait pas l'attraper : elle vérifie que l'oracle voit son SUJET, pas qu'il regarde la BONNE CIBLE — et **à zoom 1 les deux cibles coïncident**, c'est-à-dire précisément là où la garde s'exerçait | Avant de conclure d'une mesure de pixels, **prouver que la cible mesurée empile comme celle dont on parle** : un cas témoin où les deux cibles doivent DIVERGER (ici : deux traits superposés dont la profondeur décide), joué dans les deux, avant tout verdict. ⚠️ **Cette leçon AMENDE la n°121** (« toute mesure de pixels du document passe par l'export, jamais par l'écran ») : la n°121 reste vraie pour ce qu'elle visait — l'écran ment par ce qu'il AJOUTE (curseurs, HUD, sélections) — mais **l'export ment par ce qu'il n'APPLIQUE PAS**. Les deux oracles ont des angles morts opposés : l'export pour tout ce qui touche à l'ORDRE et au RECOUVREMENT, l'écran pour tout ce qui touche à la COMPOSITION de l'interface. Choisir selon la question, et le DIRE dans le banc |
 
+## 6. Précision numérique du monde (2026-09-01)
+
+- **Un seuil qui protège le PIXEL ne protège pas le DESSIN.** Le rebasage se
+  déclenche sur `|centre| × zoom > 1e12` : ça borne l'erreur écran pour la
+  caméra, et ça ignore complètement la finesse de l'encre déjà posée. À un
+  zoom de 2,5e-7, il autorise `|centre|` jusqu'à 4e18 — bien au-delà de la
+  distance où l'ulp d'un f64 dépasse la taille d'un trait fin, qui s'effondre
+  alors sur l'origine de son voisin. **L'origine flottante doit rester près
+  de l'encre la plus FINE, pas près de l'œil.** Dossier :
+  `docs/bug-effondrement-encre-fine.md`.
+- **Ne jamais comparer deux lectures d'une base VIVANTE prises à des instants
+  différents.** Un rebasage survenu entre deux requêtes IndexedDB pendant que
+  Reda testait a fabriqué un décalage repères↔traits qui n'existait pas, et
+  m'a fait accuser `shiftReperes` à tort. Une seule transaction par mesure,
+  ou rien.
+- **Une dégradation ORDONNÉE est une signature.** 60/60, 40/40, 89/95, 1/97
+  d'origines distinctes en fonction croissante du zoom de dessin : ce
+  gradient dit « perte de précision » et exclut « effacement » sans autre
+  instrumentation. Chercher le gradient avant de chercher le coupable.
+
 ## Réflexes avant chaque chantier
 
 1. Relire ce document + `CLAUDE.md` (anti-patterns du chemin chaud).
