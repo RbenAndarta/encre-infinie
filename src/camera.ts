@@ -18,9 +18,12 @@ import {
  * sur la boucle rAF — le zoom « glisse » comme dans le viewer EP.
  *
  * Précision : toutes les positions monde sont relatives à une origine
- * flottante. Quand |centre| × zoom devient grand, `rebaseIfNeeded` décale
- * l'origine du monde (les origines des traits doivent être décalées du même
- * offset par l'appelant).
+ * flottante. Quand |centre| × zoom devient grand, `rebasePropose` DEMANDE un
+ * décalage de l'origine du monde ; c'est l'appelant (main.ts) qui l'accepte ou
+ * le REFUSE — au nom de l'encre déjà posée, dont la finesse borne la distance
+ * qu'une origine peut prendre sans l'écraser (bug de l'encre fine,
+ * docs/bug-effondrement-encre-fine.md) — puis `rebaseAppliquer` l'exécute et
+ * l'appelant décale les origines des traits du même offset.
  */
 
 /**
@@ -75,6 +78,24 @@ const MIN_ZOOM = 1e-9
  * Un document tracé à ×1 bute toujours à 10^11 : rien ne bouge (`banc:etage`).
  */
 const REBASE_THRESHOLD = 1e12
+/**
+ * LE PRODUIT MAXIMAL SANS REBASAGE — la seconde butée de zoom, celle de la
+ * PRÉCISION (2026-09-01, bug de l'encre fine).
+ *
+ * Quand main.ts REFUSE le rebasage (l'encre fine du document ne survivrait pas
+ * à la translation), la caméra continue de vivre loin de l'origine, et son
+ * erreur écran croît comme `|centre| × zoom × 2⁻⁵²`. À 10¹² c'est 2·10⁻⁴ px ;
+ * à 10¹⁴, 2·10⁻² px — encore invisible ; à 10¹⁶ ce serait 2 px, un tremblement.
+ * On s'arrête donc à 10¹⁴ : `zoomAt` écrête le zoom à `10¹⁴ / |centre|` tant
+ * que le refus tient, et le dit (`buteePrecision`, annoncé par main.ts).
+ * Par la main, un pan ne fait croître le produit que d'UN par pixel parcouru :
+ * c'est le ZOOM, loin de l'origine, qui le fait bondir — d'où le site.
+ */
+const PRODUIT_MAX_SANS_REBASE = 1e14
+/** La soupape du rite EN VOL : facteur sur `REBASE_THRESHOLD` au-delà duquel
+ * une caméra non posée demande quand même (voir `rebaseDemande`). 100 ⇒ le
+ * produit rendu ne dépasse jamais 10¹⁴ = `PRODUIT_MAX_SANS_REBASE`. */
+const SOUPAPE_EN_VOL = 100
 
 /**
  * INERTIE DU PAN (tranche 4.11). Le viewer EP décrit un « momentum décrémenté
@@ -143,7 +164,7 @@ export class Camera {
    *    peuvent pas l'écrire dans un champ de nœud.
    *
    *  • **COMPARAISONS À UNE BORNE DE RACINE → grandeur TOTALE.** La butée de
-   *    `zoomAt` (`plafondZoom`, `MAX_ZOOM`) ; le seuil de `rebaseIfNeeded`,
+   *    `zoomAt` (`plafondZoom`, `MAX_ZOOM`) ; le seuil de `rebaseDemande`,
    *    qui s'y soustrait en REFUSANT hors racine.
    *
    * ⚠️ Et la précision, elle, ne vient PAS d'ici en T1 : composer jusqu'à la
@@ -909,7 +930,7 @@ export class Camera {
    *  1. **Le rebasage d'origine flottante ne le voit pas.** Il translate le
    *     monde et la caméra du MÊME `d`, et
    *     `C + R·z·((w − d) − (c − d)) = C + R·z·(w − c)` : une rotation commute
-   *     avec une translation commune. `rebaseIfNeeded` reste donc mot pour mot
+   *     avec une translation commune. `rebaseDemande` reste donc mot pour mot
    *     celui d'avant la tranche, et l'origine flottante ne tourne pas.
    *  2. **Les grandeurs MONDE ne bougent pas d'un bit** — bboxes de traits,
    *     index spatial, bornes de chunk, cellules : elles vivent dans le
@@ -1087,6 +1108,24 @@ export class Camera {
    * relève à la frame suivante), jamais un événement.
    */
   buteeDomaine = false
+  /**
+   * LE REFUS DE REBASAGE, écrit par main.ts (règle UX de Reda : jamais d'état
+   * sans indicateur). Vrai tant que le rite est demandé (`rebasePropose` ≠
+   * null) et refusé au nom de l'encre fine ; remis à faux dès que la caméra
+   * revient sous le seuil. `zoomAt` le lit pour écrêter à
+   * `PRODUIT_MAX_SANS_REBASE`.
+   *
+   * RÉSIDU NOMMÉ (garde du 2026-09-01, point 6) : la butée de précision est un
+   * filtre de GESTE (`zoomAt`), pas un invariant de pose. `set tzoom`
+   * (repère téléporteur), `restaurerPose` (session rouverte), `allerEtage` et
+   * `fitTo` écrivent le zoom sans y passer : une caméra ainsi posée au-delà de
+   * `PRODUIT_MAX_SANS_REBASE` en état de refus tremble (erreur écran > 2·10⁻²
+   * px) sans rien détruire — le rite y est refusé aussi. Un `clampPrecision()`
+   * après les poses absolues est la tranche suivante, si ce tremblement se voit.
+   */
+  rebaseRefuse = false
+  /** Le zoom a buté sur la précision (et non sur le plafond du document). */
+  buteePrecision = false
 
   /** Zoom ×f vers un point écran, appliqué à la cible (glisse via le lissage). */
   zoomAt(px: number, py: number, f: number): void {
@@ -1125,6 +1164,25 @@ export class Camera {
     const miniLocal = this.borneLocale(MIN_ZOOM)
     this.buteeZoom = nz > plafondLocal
     this.buteeDomaine = false
+    // LA BUTÉE DE PRÉCISION : rebasage refusé, donc |centre| ne redescendra pas —
+    // c'est le zoom qui doit céder. À la RACINE seulement (`tx` y est en
+    // monde ; hors racine le rite se refuse déjà de lui-même et la pose est
+    // bornée par construction).
+    this.buteePrecision = false
+    if (this.rebaseRefuse && this.node === 0) {
+      const m = Math.max(Math.abs(this._tx), Math.abs(this._ty))
+      if (m > 0) {
+        const plafondPrecision = PRODUIT_MAX_SANS_REBASE / m
+        if (nz > plafondPrecision) {
+          this.buteePrecision = true
+          // Ne jamais RECULER au-delà de ce que le geste demande (quatrième
+          // passe) : une pose absolue laissée au-dessus du plafond ne doit pas
+          // faire plonger le zoom de ×100 au premier cran — on interdit
+          // d'augmenter, on ne rapatrie pas.
+          nz = Math.max(plafondPrecision, Math.min(nz, this._tz))
+        }
+      }
+    }
     if (nz < miniLocal) nz = miniLocal
     else if (nz > plafondLocal) nz = plafondLocal
     this._tz = nz
@@ -1416,7 +1474,7 @@ export class Camera {
    * ÉCRAN cumulés depuis l'origine du NŒUD courant (leçon n°50 : ce n'est ni
    * du monde ni du dessin).
    *
-   * Elle est publique pour une raison de banc, pas de confort : `rebaseIfNeeded`
+   * Elle est publique pour une raison de banc, pas de confort : `rebaseDemande`
    * rend `null` de DEUX façons — « refusé hors racine » et « rien à faire » — et
    * un cas qui ne lit que le `null` ne distingue pas les deux. Il passerait au
    * vert sur un seuil jamais atteint en croyant prouver le refus (n°117, les
@@ -1435,7 +1493,15 @@ export class Camera {
     return REBASE_THRESHOLD
   }
 
-  rebaseIfNeeded(): { dx: number; dy: number } | null {
+  /** Le plafond de produit sans rebasage — pour dériver la butée de précision
+   * d'un ÉTAT (`rebaseRefuse && produitRebase > plafond`) et non du seul
+   * filtre de geste `zoomAt`, que les poses absolues contournent. */
+  get plafondProduitSansRebase(): number {
+    return PRODUIT_MAX_SANS_REBASE
+  }
+
+  /** @deprecated banc seulement — voir le corps. */
+  rebaseAveugle(): { dx: number; dy: number } | null {
     /**
      * ⚠️ LE REBASAGE EST UNE OPÉRATION DE RACINE, ET IL SE REFUSE HORS D'ELLE.
      *
@@ -1459,15 +1525,100 @@ export class Camera {
      * (T2, `s.nd`), le rebasage devra se faire PAR NŒUD : c'est une tranche,
      * pas une ligne, et ce refus la nomme au lieu de la laisser se découvrir.
      */
-    if (this.node !== 0) return null
-    if (this.produitRebase < REBASE_THRESHOLD) return null
-    const dx = this._x
-    const dy = this._y
-    this._x = 0
-    this._y = 0
+    /**
+     * ⚠️ AVEUGLE, ET NOMMÉ COMME TEL. Ce chemin applique le rite SANS consulter
+     * l'encre : il est réservé aux BANCS qui mesurent la caméra seule
+     * (`banc-etage`). Le ticker passe par `rebaseDemande` + le jugement de
+     * main.ts (`rebaseAcceptable`) ; un appelant de production qui prendrait
+     * cette porte restaurerait le sinistre de l'encre fine en une ligne
+     * (garde du 2026-09-01, seconde passe, point 2 — jumeau mort, leçon n°66).
+     */
+    if (!this.rebaseDemande()) return null
+    this.rebaseAppliquer(this.rebaseDx, this.rebaseDy)
+    return { dx: this.rebaseDx, dy: this.rebaseDy }
+  }
+
+  /** La demande, écrite ici par `rebaseDemande` — des champs et non un objet
+   * neuf : le refus est un état DURABLE, et une allocation par frame tant qu'il
+   * tient serait un déchet permanent dans le ticker (garde du 2026-09-01). */
+  rebaseDx = 0
+  rebaseDy = 0
+
+  /**
+   * Y a-t-il un rebasage à demander ? Vrai ⇒ `rebaseDx/rebaseDy` portent
+   * l'offset. Deux polarités de « non » : hors racine (le rite s'y refuse),
+   * ou produit sous le seuil.
+   *
+   * ⚠️ LA DEMANDE VIENT DE LA POSE RENDUE (`_x`), le seuil regarde AUSSI la
+   * cible : pendant un voyage (repère, `f`), la cible franchit le seuil des
+   * frames avant la pose rendue. Proposer alors `dx ≈ 0` ferait exécuter tout
+   * le rite — `markDirty` sur chaque trait, `tiles.clear()` — pour un offset
+   * nul, à chaque frame du voyage (garde du 2026-09-01, point 7 ; le gâchis
+   * préexistait à la tranche). Et même avec un offset non nul, un voyage
+   * accepterait le rite à CHAQUE frame de son interpolation (≈ 12 frames par
+   * décade au-dessus du seuil, seconde passe, point 1) — un balayage et un
+   * décalage complets du document par frame. On ne demande donc, en règle
+   * générale, que CAMÉRA POSÉE (pose rendue = cible, ce que `update` finit
+   * toujours par faire) : un voyage paie UN rite à l'arrivée, pas vingt-cinq.
+   *
+   * ⚠️ MAIS UNE RAFALE DE MOLETTE NE SE POSE JAMAIS (troisième passe, point 1) :
+   * à 60 Hz avec τ = 90 ms, l'écart de log-zoom en régime établi vaut ≈ 0,19,
+   * quatre ordres de grandeur au-dessus du critère de snap, et il faut ≈ 0,9 s
+   * après le dernier cran pour se poser. Sans soupape, le produit RENDU n'aurait
+   * plus aucune borne pendant un pincement de deux secondes (≈ 2·10²⁰ mesuré
+   * sur le document de Reda, soit 4·10⁴ px d'erreur écran) — là où l'ancien
+   * rite, appelé sans condition, le tenait à 10¹². D'où la SOUPAPE EN VOL :
+   * dès que le produit rendu dépasse 100 × le seuil, la demande part quand
+   * même — et EN VOL, LA DEMANDE PORTE SUR LA CIBLE (`dx = _tx`, quatrième
+   * passe) : `rebaseAppliquer` décale `_x` ET `_tx` du même vecteur, le delta
+   * d'interpolation `_tx − _x` est translaté-invariant (bit-identique), et la fin
+   * du voyage se déroule autour de la nouvelle origine — UN rite par voyage,
+   * quel que soit son produit, au lieu d'un par frame au-dessus de 6·10¹⁴.
+   * Une fois la cible à 0, `|_tx| × z < 1` refuse toute nouvelle demande
+   * ('infime'), sinon la soupape rejouerait un rite vide à chaque frame.
+   * Pendant le reste du vol, la pose rendue vaut le trajet restant (jusqu'à
+   * ~2 px d'erreur écran à 10¹⁶, décroissante) : invisible sur une scène qui
+   * file, jamais d'écriture. Le banc `banc:origines` (rafale) mesure 1 rite.
+   */
+  /** Pourquoi la dernière demande n'est PAS partie — quatre polarités que le
+   * seul booléen confondait (troisième passe, point 3 ; leçon n°117). */
+  rebaseNon: 'racine' | 'envol' | 'seuil' | 'infime' | null = null
+
+  rebaseDemande(): boolean {
+    if (this.node !== 0) {
+      this.rebaseNon = 'racine'
+      return false
+    }
+    const m = Math.max(Math.abs(this._x), Math.abs(this._y))
+    const produitRendu = m * this._z
+    const posee = this._x === this._tx && this._y === this._ty && this._z === this._tz
+    if (!posee && produitRendu < REBASE_THRESHOLD * SOUPAPE_EN_VOL) {
+      this.rebaseNon = 'envol'
+      return false
+    }
+    if (this.produitRebase < REBASE_THRESHOLD) {
+      this.rebaseNon = 'seuil'
+      return false
+    }
+    // Posée : la demande est la pose ; en vol : la CIBLE (voir plus haut).
+    const dx = posee ? this._x : this._tx
+    const dy = posee ? this._y : this._ty
+    if (Math.max(Math.abs(dx), Math.abs(dy)) * this._z < 1) {
+      this.rebaseNon = 'infime'
+      return false
+    }
+    this.rebaseNon = null
+    this.rebaseDx = dx
+    this.rebaseDy = dy
+    return true
+  }
+
+  /** Exécute un rebasage accepté : cible ET pose rendue, du même offset. */
+  rebaseAppliquer(dx: number, dy: number): void {
+    this._x -= dx
+    this._y -= dy
     this._tx -= dx
     this._ty -= dy
     this.dirty = true
-    return { dx, dy }
   }
 }

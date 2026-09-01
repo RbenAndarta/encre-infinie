@@ -1,6 +1,8 @@
 # BUG MAJEUR — L'ENCRE FINE S'EFFONDRE QUAND LA CAMÉRA S'ÉLOIGNE
 
-**Statut : DIAGNOSTIQUÉ, NON CORRIGÉ. Attend le feu vert de Reda.**
+**Statut : CORRIGÉ le 2026-09-01 (campagne de finalisation, bloc 1) — voir § 10.**
+Le feu vert de Reda a été donné par le GO de la campagne (« l'encre fine
+d'abord »).
 Session du 2026-09-01 (Opus 5), à partir d'une perte vécue par Reda pendant
 une démo. Document concerné : base `encre-doc-dmt95f6bneyjtb`.
 
@@ -163,3 +165,69 @@ for (const L of [...new Set(all.map(s => s.layerId))]) {
 ```
 
 `uniq < n` = de l'encre a déjà été écrasée. **C'est le détecteur.**
+
+---
+
+## 10. LE CORRECTIF LIVRÉ (2026-09-01, bloc 1 de la campagne de finalisation)
+
+Les trois points du § 5, dans l'ordre, avec ce qui a été mesuré.
+
+1. **La demande séparée de l'exécution.** `camera.rebasePropose()` rend le
+   décalage que la caméra voudrait (`{dx, dy}`, ou `null` hors racine / sous
+   le seuil) sans rien écrire ; `camera.rebaseAppliquer(dx, dy)` l'exécute.
+   `rebaseIfNeeded()` reste comme composition des deux (bancs, sonde
+   `__encre.rebaser`). Sans cette séparation, refuser était impossible : la
+   caméra avait déjà bougé quand `main.ts` apprenait le décalage.
+2. **La garde, au nom de l'encre.** `main.ts` — `rebaseAcceptable(dx, dy)` :
+   pour tout trait de racine (effacés compris : ⌘Z les ferait revivre écrasés),
+   `max(|ox − dx|, |oy − dy|) × drawZoom ≤ SEUIL_PRECISION_ENCRE = 10¹³`,
+   soit 2·10⁻³ px de l'encre à SON zoom de dessin. Balayage O(N) mémorisé une
+   seconde (à 1 % près sur la demande, même compte de traits) : jamais un
+   balayage par frame. Le seuil est 10× celui de la caméra (10¹²), sans quoi un
+   document tracé là où l'on est se verrait refuser tout rebasage à l'instant
+   où il le demande (drawZoom = zoom).
+3. **Le refus se voit et a une sortie** (règle UX de Reda) : `camera.rebaseRefuse`
+   (sonde `__encre.etageCam().rebaseRefuse`), toast une fois « Précision : ton
+   encre fine (×10^8) est loin d'ici — le zoom est limité pour la protéger.
+   Reviens vers elle : touche f », puis butée de précision dans `zoomAt` :
+   `zoom ≤ PRODUIT_MAX_SANS_REBASE / |centre|` avec `10¹⁴` (erreur écran
+   2·10⁻² px, invisible), annoncée à son tour (`buteePrecision`). Rien n'est
+   écrit : `persist.markDirty` n'est atteint que dans la branche acceptée.
+
+**Banc** : `npm run banc:origines` (`bancs/banc-origines-distinctes.mjs`) —
+8 traits à ×10⁸ (1 px d'écart), dézoom à ×10⁴, pose à |centre| = 10⁹
+(produit 10¹³ > 10¹²), retour. Arbre nu : **ROUGE**, 8 origines → 2, ox
+−6·10⁻⁷ → −10⁹ + 6·10⁻⁷ (la perte de Reda, reproduite). Arbre patché :
+**VERT**, origines bit-identiques au retour, refus levé et toast vu.
+Contre-preuve permanente : la porte `?rebase=brut` (rite aveugle d'avant)
+doit faire s'effondrer les origines — elle le fait (2/8).
+
+**Ce que la garde `hot-path-guard` a corrigé avant le commit** (8 points,
+première passe) : seul le REFUS est mémorisé (une acceptation périmée
+exécuterait le rite : transformation de sélection, ⌘Z ou import à effectif
+constant échappaient à la clef) ; un balayage par seconde au plus, jamais
+pendant un geste (le bloc du rite est sous la même condition que
+`camera.update`) ; demande sans allocation (`rebaseDemande` → champs) et
+refusée quand l'offset rendu est sous le pixel écran (la cible franchit le
+seuil avant la pose rendue pendant un voyage : le rite s'exécutait pour un
+offset nul, `markDirty` sur chaque trait à chaque frame — gâchis antérieur à
+la tranche) ; latches par épisode et hystérésis /2 sur `produitRebase`
+(un toast par épisode, pas par front). Résidu nommé dans `camera.ts` : les
+poses ABSOLUES (`set tzoom`, `restaurerPose`, `allerEtage`, `fitTo`) ne
+passent pas par la butée de précision — une caméra ainsi posée au-delà de
+10¹⁴ tremble sans rien détruire.
+
+**Arbitrage laissé à Reda** (garde, note finale) : le veto est GLOBAL — un
+seul trait fin lointain plafonne le zoom de tout le document à
+`10¹⁴ / |centre|` ; la sortie `f` (cadrer l'encre) rend le rite acceptable
+dès que la caméra est revenue sur l'encre, mais rien ne le répare si l'encre
+est en deux amas très éloignés tracés très fin. La vraie réponse est la
+tranche « rebasage PAR NŒUD » (l'encre fine dans son étage), nommée par
+`camera.ts`.
+
+**Ce que ça ne fait pas** : ça ne rend pas l'encre déjà écrasée ; ça ne
+déplace pas l'encre fine dans un étage propre (le « rebasage PAR NŒUD »
+reste la tranche nommée par `camera.ts`) ; et un téléport (repère, import)
+posé au-delà de 10¹⁴ de produit donne une caméra qui tremble sans rien
+détruire — le rite y est refusé aussi, seule la butée de `zoomAt` ne s'y
+applique pas.

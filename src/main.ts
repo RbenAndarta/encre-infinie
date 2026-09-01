@@ -5632,6 +5632,99 @@ const RATIO_MAX = 1e11
  */
 let maxDrawZoomDoc = 1
 /**
+ * LA PRÉCISION DE L'ENCRE POSÉE — la borne que le rebasage d'origine flottante
+ * n'a jamais connue (bug de l'encre fine, docs/bug-effondrement-encre-fine.md).
+ *
+ * Après un rebasage de `(dx, dy)`, chaque origine de racine devient
+ * `ox − dx`, et son ulp vaut `|ox − dx| × 2⁻⁵²` en unités MONDE — soit
+ * `|ox − dx| × drawZoom × 2⁻⁵²` en pixels du trait, À SON zoom de dessin. Le
+ * seuil borne cette erreur-là : à 10¹³ elle vaut 2·10⁻³ px de l'encre, sous ce
+ * qu'un œil voit à n'importe quel zoom. Au-delà, on REFUSE le rebasage : la
+ * caméra vit alors loin de l'origine (son erreur écran reste bornée par
+ * `PRODUIT_MAX_SANS_REBASE`, dans camera.ts), et rien n'est écrit.
+ *
+ * Pourquoi 10¹³ et pas le 10¹² du seuil de la caméra : un document tracé là où
+ * l'on est (drawZoom = zoom) DEMANDE le rebasage à `|centre| × zoom = 10¹²` —
+ * un seuil d'encre égal ou inférieur refuserait donc TOUT rebasage à l'instant
+ * où il est demandé. Un facteur 10 laisse le rite vivre pour l'encre ordinaire
+ * et ne mord que l'encre plus fine que l'œil qui s'éloigne — exactement le cas
+ * de Reda (tag à ×3·10⁷, caméra partie à 10⁹).
+ *
+ * Porte d'instrument `?rebase=brut` : le rite aveugle d'avant, pour que le
+ * banc `banc:origines` garde une contre-preuve qui s'effondre (leçon n°95).
+ */
+const SEUIL_PRECISION_ENCRE = 1e13
+const REBASE_BRUT = new URLSearchParams(location.search).get('rebase') === 'brut'
+/** L'instant du dernier REFUS balayé — la seule polarité qu'on mémorise — et
+ * la demande qu'il jugeait : un refus ne vaut que pour une demande voisine.
+ * Sans ça, le retour vers l'encre (`f`, puis un pan qui refranchit le seuil
+ * sous la seconde) héritait d'un refus fantôme, toast et écrêtage compris —
+ * le geste de récupération que le toast conseille était puni (seconde passe
+ * de garde, point 4). */
+let rebaseRefusT = -Infinity
+let rebaseRefusDx = 0
+let rebaseRefusDy = 0
+/** Pourquoi le dernier tour de ticker n'a PAS rebasé — pour l'instrument
+ * `__encre.rebaser`, qui rendait un booléen à trois causes indiscernables. */
+let rebaseRaison: 'racine' | 'envol' | 'seuil' | 'infime' | 'geste' | 'encre' | null = null
+/** Un refus pour une demande IDENTIQUE (même dx, dy, même compte de traits)
+ * vaut 5 s : caméra posée loin de l'encre, rien ne bouge — re-balayer chaque
+ * seconde serait un saut de frame par seconde sur un document à millions de
+ * traits (troisième passe, point 2). Dette nommée pour la vague « millions » :
+ * agrégats maintenus (max |origin|·drawZoom) pour un pré-test O(1). */
+const REFUS_IDENTIQUE_MS = 5000
+let rebaseRefusN = -1
+/**
+ * Le rebasage `(dx, dy)` laisse-t-il TOUTE l'encre de racine sous le seuil de
+ * précision ? Balayage O(N), mais JAMAIS par frame : un REFUS vaut une seconde
+ * (le refus est un état durable ; le re-balayer chaque frame serait la boucle
+ * O(N) par frame qu'on interdit), et il se re-évalue ensuite quelle que soit
+ * la demande — un retour vers l'encre est donc accepté avec au plus une
+ * seconde de retard, jamais refusé à tort plus longtemps.
+ *
+ * ⚠️ SEUL LE REFUS SE MÉMORISE (garde du 2026-09-01, point 1). Une acceptation
+ * périmée EXÉCUTERAIT le rite, et l'écrasement est irréversible — c'est le
+ * sinistre que cette tranche répare. Or une clef sur le compte de traits ne
+ * voit ni une transformation de sélection (origines et `drawZoom` réécrits à
+ * effectif constant), ni un ⌘Z qui ressuscite un trait, ni un import à
+ * effectif égal. On re-balaie donc TOUJOURS avant d'accepter ; le coût est nul
+ * en pratique, la boucle de décalage qui suit balaie déjà tout le document.
+ * Les traits effacés comptent : ⌘Z les ferait revivre écrasés.
+ */
+function rebaseAcceptable(dx: number, dy: number): boolean {
+  if (REBASE_BRUT) return true
+  const now = performance.now()
+  const identique = dx === rebaseRefusDx && dy === rebaseRefusDy && rebaseRefusN === strokes.length
+  if (
+    now - rebaseRefusT < (identique ? REFUS_IDENTIQUE_MS : 1000) &&
+    Math.max(Math.abs(dx - rebaseRefusDx), Math.abs(dy - rebaseRefusDy)) <=
+      Math.max(Math.abs(rebaseRefusDx), Math.abs(rebaseRefusDy)) / 2
+  ) {
+    return false
+  }
+  for (const s of strokes) {
+    if ((s.nd ?? 0) !== 0) continue
+    const e = Math.max(Math.abs(s.originX - dx), Math.abs(s.originY - dy)) * s.drawZoom
+    if (e > SEUIL_PRECISION_ENCRE) {
+      rebaseRefusT = now
+      rebaseRefusDx = dx
+      rebaseRefusDy = dy
+      rebaseRefusN = strokes.length
+      return false
+    }
+  }
+  return true
+}
+let refusAnnonce = false
+let refusAnnonceT = -Infinity
+/** Un toast au plus toutes les 5 s : l'hystérésis /2 ne vaut que deux crans de
+ * molette, et une oscillation autour du seuil relançait l'annonce toutes les
+ * 0,4 s (seconde passe de garde, point 3). */
+const REFUS_ANNONCE_MS = 5000
+let precisionAnnoncee = false
+/** L'offset d'un rite accepté — un singleton réutilisé, pas un objet par rite. */
+const shiftRite = { dx: 0, dy: 0 }
+/**
  * LE `drawZoom` D'UN TRAIT, DANS LES UNITÉS DE LA RACINE (n°50) — la conversion
  * que la LEVÉE de la naissance profonde rend obligatoire.
  *
@@ -8800,7 +8893,7 @@ function selectByLasso(poly: number[]): void {
   // même point que `mondeParPixel` fait valoir pour le pinceau de masque).
   //
   // ⚠️ MAIS CE DÉTENTEUR DE MONDE EST ABSENT DU RITE DE REBASAGE
-  // (`camera.rebaseIfNeeded`, dans la boucle du ticker) : ce rite décale les
+  // (`camera.rebaseDemande`, dans la boucle du ticker) : ce rite décale les
   // traits, l'index, les chunks, les ancres de loupe, les repères, la région
   // d'export, la référence, les guides et la boîte de texte — pas la frontière
   // de sélection. Un rebasage pendant la vie de cette donnée la décale donc
@@ -12064,7 +12157,7 @@ function finirTapDeSelection(): void {
     // px ÉCRAN et le relit dans le nœud de chaque candidat. Même repère, vérifié
     // composé.
     //
-    // ⚠️ MAIS `chemin` EST ABSENT DU RITE DE REBASAGE (`camera.rebaseIfNeeded`),
+    // ⚠️ MAIS `chemin` EST ABSENT DU RITE DE REBASAGE (`camera.rebaseDemande`),
     // et c'est ici que ça pique le plus : ce chemin vit en MONDE précisément
     // pour survivre à un pan entre deux taps — or c'est pendant ce pan qu'un
     // rebasage peut tomber, et il décalerait le chemin SOUS lui, sommets déjà
@@ -16649,7 +16742,7 @@ function handlePointerUp(e: PointerEvent): void {
       // vérifié composé.
       //
       // ⚠️ MAIS ce chemin, comme les deux autres frontières, EST ABSENT DU RITE
-      // DE REBASAGE (`camera.rebaseIfNeeded`) : un rebasage pendant sa vie — et
+      // DE REBASAGE (`camera.rebaseDemande`) : un rebasage pendant sa vie — et
       // il vit jusqu'au tap suivant, qui peut arriver après un long pan — le
       // décale SOUS lui. Bug PRÉEXISTANT, indépendant des nœuds, versé au
       // registre `docs/dettes-zoom-phase2.md` (leçon n°106 : la racine
@@ -18067,7 +18160,7 @@ app.ticker.add(() => {
    *     champ NEUF d'un seul coup — `field.has()` y est faux pour tous les
    *     traits, donc la première requête de visibilité les mettrait tous en
    *     file. Il n'y aurait plus de reconstruction à filmer.
-   *  2. **Le rebasage d'origine flottante** (`rebaseIfNeeded` → `stack.shift`)
+   *  2. **Le rebasage d'origine flottante** (`rebaseDemande` → `stack.shift`)
    *     ne décalerait que les champs EN PLACE, c'est-à-dire ceux du rejeu : les
    *     champs de travail mis de côté reviendraient décalés de `dx, dy`, soit
    *     très loin. Le rejeu épingle la caméra sur l'encre, donc le cas ne peut
@@ -18126,7 +18219,70 @@ app.ticker.add(() => {
   // chemin qui n'a existé à AUCUNE frame. C'est exactement pour ça que
   // `lassoActive` y figure : même donnée, conséquence moins grave.
   if (!drawing && !movingSel && !lassoActive && !cutActive) camera.update(app.ticker.deltaMS)
-  const shift = camera.rebaseIfNeeded()
+  /**
+   * LE RITE DE REBASAGE, DEMANDÉ PUIS JUGÉ (bug de l'encre fine, 2026-09-01).
+   * La caméra propose ; l'encre dispose (`rebaseAcceptable`) ; un refus est un
+   * ÉTAT INDIQUÉ (`camera.rebaseRefuse`, toast une fois, butée de précision
+   * dans `zoomAt`) et il ne s'écrit nulle part — la perte de Reda venait de
+   * `persist.markDirty` quinze lignes plus bas, atteint sans condition.
+   */
+  // HORS GESTE, comme `camera.update` : la pose est gelée pendant un trait, le
+  // rite n'y a rien à faire — et le balayage de `rebaseAcceptable` (O(N) à
+  // l'expiration d'un refus) n'a rien à faire dans une frame de tracé.
+  let shift: { dx: number; dy: number } | null = null
+  if (!drawing && !movingSel && !lassoActive && !cutActive) {
+    // UNE lecture par frame : `rebaseDemande` écrit `rebaseDx/Dy`, la relire
+    // dans la branche d'hystérésis rendrait `__encre.rebaser` incohérent avec
+    // le `shift` de la frame (troisième passe, point 4).
+    const demande = camera.rebaseDemande()
+    if (demande) {
+      const dx = camera.rebaseDx
+      const dy = camera.rebaseDy
+      if (rebaseAcceptable(dx, dy)) {
+        camera.rebaseAppliquer(dx, dy)
+        camera.rebaseRefuse = false
+        rebaseRaison = null
+        shiftRite.dx = dx
+        shiftRite.dy = dy
+        shift = shiftRite
+      } else {
+        camera.rebaseRefuse = true
+        rebaseRaison = 'encre'
+      }
+    } else {
+      rebaseRaison = camera.rebaseNon
+    }
+    if (camera.rebaseRefuse && !demande && camera.produitRebase < camera.seuilRebase / 2) {
+      // HYSTÉRÉSIS (facteur 2, comme la butée de zoom) : le lissage, la glisse
+      // ou un pan qui longe la frontière traversent le seuil plusieurs fois ;
+      // sans elle, chaque front montant relancerait le toast.
+      camera.rebaseRefuse = false
+    }
+  }
+  if (camera.rebaseRefuse) {
+    if (!refusAnnonce && performance.now() - refusAnnonceT > REFUS_ANNONCE_MS) {
+      refusAnnonce = true
+      refusAnnonceT = performance.now()
+      toast(
+        `Précision : ton encre fine (×${formatterEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Reviens vers elle : touche f`,
+      )
+    }
+    // La butée de précision (`zoomAt`) n'existe qu'en état de refus ; son latch
+    // vit le même épisode que celui du refus (garde du 2026-09-01, point 4 : un
+    // latch remis à zéro sur le drapeau d'ÉVÉNEMENT ne se ré-armait jamais).
+    // Butée de précision = un ÉTAT (produit au-dessus du plafond en refus), pas
+    // seulement l'écrêtage de `zoomAt` : une pose absolue (repère, session
+    // rouverte) au-dessus du plafond s'annonce aussi (quatrième passe).
+    const butee = camera.buteePrecision || camera.produitRebase > camera.plafondProduitSansRebase
+    if (butee && !precisionAnnoncee) {
+      precisionAnnoncee = true
+      toast(`Zoom limité ici : la précision de ton encre fine (×${formatterEchelle(maxDrawZoomDoc)}) ne va pas plus loin — reviens vers elle : touche f`)
+    }
+  } else {
+    refusAnnonce = false
+    precisionAnnoncee = false
+  }
+  if (drawing || movingSel || lassoActive || cutActive) rebaseRaison = 'geste'
   if (shift) {
     /**
      * LES ANCRES DE LOUPE DE **RACINE** SONT EN MONDE, elles aussi — et
@@ -18188,7 +18344,7 @@ app.ticker.add(() => {
     // nœud ne sont pas dans cette unité, et leur appliquer `(dx, dy)` les
     // déplacerait de 2³² fois le bon vecteur. Ce qui doit bouger pour un nœud,
     // c'est l'origine `(ox, oy)` de son entrée dans la table — c'est le
-    // « rebasage PAR NŒUD » que `camera.rebaseIfNeeded` nomme en se refusant
+    // « rebasage PAR NŒUD » que `camera.rebaseDemande` nomme en se refusant
     // hors racine, et c'est une tranche, pas une ligne. Boucler ici sur tous
     // les index aurait l'air juste et serait faux.
     index.shift(shift.dx, shift.dy)
@@ -19086,7 +19242,7 @@ function documentPourEncre(): EncreSource {
  * réelles de l'utilisateur.
  *
  * RIEN À RE-NORMALISER ICI, et c'est une propriété, pas un oubli : si les
- * coordonnées du fichier sont trop grandes, `camera.rebaseIfNeeded` s'en occupe
+ * coordonnées du fichier sont trop grandes, `camera.rebaseDemande` s'en occupe
  * à la frame suivante — il décale traits, index, chunks et tuiles du même
  * offset, ce qu'aucun code d'import ne saurait mieux faire. L'invariant du
  * moteur couvre déjà le cas ; le dupliquer serait une seconde vérité.
@@ -20316,7 +20472,7 @@ installAjust({
    * vient de l'aperçu : ce sont d'autres mécanismes qui écrivent pendant qu'on
    * règle, chacun pour sa propre raison légitime.
    *
-   * 1. **Le DISQUE.** `camera.rebaseIfNeeded` marque TOUS les traits sales
+   * 1. **Le DISQUE.** `camera.rebaseDemande` marque TOUS les traits sales
    *    quand l'origine flottante bouge (leur repère persisté change) ; et une
    *    file débouncée déjà pleine à l'ouverture se vide 800 ms plus tard. Le
    *    disque reçoit alors des couleurs d'APERÇU que l'annulation ne réécrirait
@@ -21818,10 +21974,15 @@ window.addEventListener('keyup', (e) => {
     butee: camera.buteeZoom,
     plafond: camera.buteeEffective,
     // Le produit surveillé par le rebasage d'origine flottante ET son seuil :
-    // sans eux, un banc qui lit le `null` de `rebaseIfNeeded` ne sait pas s'il
+    // sans eux, un banc qui lit le `null` de `rebaseDemande` ne sait pas s'il
     // observe le REFUS hors racine ou un seuil simplement pas atteint.
     produitRebase: camera.produitRebase,
     seuilRebase: camera.seuilRebase,
+    rebaseRefuse: camera.rebaseRefuse,
+    buteePrecision: camera.buteePrecision || (camera.rebaseRefuse && camera.produitRebase > camera.plafondProduitSansRebase),
+    plafondProduitSansRebase: camera.plafondProduitSansRebase,
+    seuilPrecisionEncre: SEUIL_PRECISION_ENCRE,
+    rebaseBrut: REBASE_BRUT,
   }),
   strokes,
   /**
@@ -23139,6 +23300,11 @@ window.addEventListener('keyup', (e) => {
       demande: avant,
       apres: { x: camera.x, y: camera.y, tx: camera.tx, ty: camera.ty },
       rebase: camera.x !== avant.x || camera.y !== avant.y,
+      // Le « pourquoi non », qu'un booléen à trois causes ne disait plus
+      // (seconde passe de garde, point 6).
+      raison: rebaseRaison,
+      produit: camera.produitRebase,
+      seuil: camera.seuilRebase,
       reperes: reperesEtat().reperes.map((r) => ({ id: r.id, x: r.x, y: r.y })),
     }
   },

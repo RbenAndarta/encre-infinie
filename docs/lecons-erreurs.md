@@ -212,6 +212,24 @@
   d'origines distinctes en fonction croissante du zoom de dessin : ce
   gradient dit « perte de précision » et exclut « effacement » sans autre
   instrumentation. Chercher le gradient avant de chercher le coupable.
+- **Séparer la DEMANDE d'un rite de son EXÉCUTION, sinon on ne peut pas
+  refuser** (correctif de l'encre fine, 2026-09-01). `rebaseIfNeeded` avait
+  déjà déplacé la caméra quand `main.ts` apprenait le décalage : impossible
+  de dire non. `rebasePropose` / `rebaseAppliquer` rendent le refus possible,
+  et `rebaseAcceptable` le prononce au nom de l'encre : `|ox − dx| × drawZoom
+  ≤ 10¹³` (2·10⁻³ px de l'encre À SON zoom). Le seuil d'encre doit être
+  STRICTEMENT plus lâche que celui de la caméra (10¹²) — égal, il refuserait
+  tout rebasage à l'instant où il est demandé pour un document tracé là où
+  l'on est. Un refus est un ÉTAT : indicateur (`rebaseRefuse`), toast une
+  fois, butée de zoom de précision (`PRODUIT_MAX_SANS_REBASE` = 10¹⁴, erreur
+  écran 2·10⁻² px), sortie nommée (touche `f`). Banc `banc:origines` : rouge
+  sur l'arbre nu (8 origines → 2, exactement la perte de Reda), vert patché,
+  contre-preuve permanente par la porte `?rebase=brut`.
+- **Un banc de non-régression se joue d'abord ROUGE sur l'arbre nu.** Écrit
+  avant le correctif, dans un worktree séparé pour ne pas recharger l'app sous
+  d'autres agents, il a reproduit la perte au premier essai (`ox −6e−7 →
+  −1e9 + 6e−7`). Un banc écrit après coup ne prouve que ce que le correctif
+  lui a appris.
 
 ## Réflexes avant chaque chantier
 

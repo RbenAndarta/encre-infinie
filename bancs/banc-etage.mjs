@@ -804,7 +804,7 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
       await poserZoom(page, 6e9)
       /**
        * ⚠️ LE GARDE `node ≠ 0`, EXERCÉ SEUL — sinon ce cas ne mesure pas ce
-       * qu'il nomme. `rebaseIfNeeded` ouvre sur DEUX refus : hors racine
+       * qu'il nomme. `rebaseAveugle` ouvre sur DEUX refus : hors racine
        * (camera.ts, `if (this.node !== 0) return null`) puis « le produit est
        * sous le seuil ». À l'étage, sans rien faire, le produit vaut ~0 : le
        * SECOND rend `null` à lui tout seul, et un cas qui ne lit que ce `null`
@@ -814,7 +814,7 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
        *
        * ⚠️ Par `panDirect`, et le choix de l'écrivain EST la mesure. `panBy`
        * n'écrit que la CIBLE (`_tx/_ty`) : `_x` resterait à ~0, et comme
-       * `rebaseIfNeeded` rend `{dx: _x, dy: _y}`, un rebasage qui MORD y serait
+       * `rebaseAveugle` rend `{dx: _x, dy: _y}`, un rebasage qui MORD y serait
        * un `{dx:0, dy:0}` sans effet — le second membre de ce cas (« il n'écrit
        * rien ») ne pourrait alors pas tomber, et prétendrait pourtant surveiller
        * le saut. `panDirect` écrit la cible PUIS la valeur rendue
@@ -833,7 +833,7 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
         const avant = { x: c.x, y: c.y, tx: c.tx, ty: c.ty }
         c.panDirect(D, 0)
         const pendant = E.etageCam()
-        const rebase = c.rebaseIfNeeded()
+        const rebase = c.rebaseAveugle()
         c.panDirect(-D, 0)
         c.stopGlide()
         return {
@@ -869,7 +869,7 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
         //     et la pose ne revient pas : **1,0·10¹³ px écran**.
         // 0,05 px — un vingtième de pixel, invisible — est donc à quatorze
         // ordres de grandeur du défaut et au-dessus du bruit d'un f64.
-        'rebaseIfNeeded rend null tant que node ≠ 0, MÊME le seuil franchi, et il n’écrit rien (< 0,05 px écran)',
+        'rebaseAveugle rend null tant que node ≠ 0, MÊME le seuil franchi, et il n’écrit rien (< 0,05 px écran)',
         `rebase ${JSON.stringify(horsRacine.rebase)} · pose rendue à ${horsRacine.ecartPx.toExponential(1)} px écran`,
         horsRacine.rebase === null && horsRacine.ecartPx < 0.05,
       )
@@ -981,10 +981,10 @@ await jouer('BANC DE L’ÉTAGE DE CAMÉRA (phase 2, T1) — la bascule est invi
       for (let i = 0; i < PAS; i++) await page.evaluate(() => window.__encre.camera.panDirect(-400, -250))
       await dodo(page, 300)
       const pendant = await etageCam(page)
-      const refus = await page.evaluate(() => window.__encre.camera.rebaseIfNeeded())
+      const refus = await page.evaluate(() => window.__encre.camera.rebaseAveugle())
       j.cas(
         'pan LONG à l’étage : le rebasage se refuse ET n’avait rien à faire',
-        'rebaseIfNeeded rend null, et le produit surveillé est resté sous le seuil (le refus ne masque pas un besoin réel)',
+        'rebaseAveugle rend null, et le produit surveillé est resté sous le seuil (le refus ne masque pas un besoin réel)',
         `node ${pendant.node} · produit ${pendant.produitRebase.toExponential(2)} / seuil ${pendant.seuilRebase.toExponential(0)} · rebase ${JSON.stringify(refus)}`,
         refus === null && pendant.node !== 0 && pendant.produitRebase < pendant.seuilRebase,
       )
