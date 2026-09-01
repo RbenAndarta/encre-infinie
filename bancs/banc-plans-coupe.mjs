@@ -1911,6 +1911,86 @@ j.cas(
   gLonge === null && longeLargeur.every((x) => x.mA <= x.mB + MARGE_LONGE),
 )
 
+/**
+ * ── 19. LA POINTE EFFILÉE, ET LES TROIS POLARITÉS DU RAYON NUL (D111) ──
+ *
+ * `bakeRadius` ne pose AUCUN plancher : tout trait à fuseau (`taperEnd`) finit
+ * par un point de rayon EXACTEMENT nul. Sa section transverse n'est plus un
+ * segment mais un POINT — il est dedans ou dehors, sans largeur. C'est le cas
+ * NOMINAL d'un pinceau effilé, pas une limite : le constat D111 l'a trouvé six
+ * fois sur six traits, un résidu de 2 points laissé à chaque pointe POURTANT
+ * enfermée par le lasso, qui ne suit pas la sélection quand elle glisse.
+ *
+ * Les trois polarités sont assertées ensemble parce qu'une règle sur le rayon
+ * nul qui n'en traiterait qu'une déplacerait le défaut au lieu de le fermer :
+ * la pointe DEDANS ne doit engendrer aucun ruban DEHORS (19), la pointe DEHORS
+ * ne doit engendrer aucun ruban DEDANS (20), et une frontière qui tombe DANS le
+ * fuseau doit rendre les deux morceaux (21). Le témoin de 19 est le même tracé
+ * SANS fuseau : il isole le rayon nul de tout le reste de la géométrie.
+ */
+/** Tracé horizontal de 11 points (x = 0 → 100, pas de 10), rayon 10, dont les
+ * trois derniers s'effilent 5 · 2 · 0 quand `effile`. Rayons en px de dessin,
+ * comme partout dans ce banc — `bakeRadius` les stocke à l'échelle 1. */
+function traceFuseau(effile) {
+  const b = new Float32Array(11 * 3)
+  for (let i = 0; i <= 10; i++) {
+    b[i * 3] = i * 10
+    b[i * 3 + 1] = 0
+    b[i * 3 + 2] = effile && i >= 8 ? [5, 2, 0][i - 8] : 10
+  }
+  return b
+}
+/** Les rubans, résumés à ce qui se juge : leur côté, leur étendue en x et leur
+ * largeur MAXIMALE (2 × le rayon le plus large de leurs points). */
+function rubansFuseau(bake, poly) {
+  return V.rubansDepuisSections(bake, V.sectionsTransverses(bake, poly), true, true, undefined, undefined, poly).map((r) => ({
+    inside: r.inside,
+    n: r.points.length / 3,
+    x: [+r.points[0].toFixed(1), +r.points[r.points.length - 3].toFixed(1)],
+    largeur: +(2 * Math.max(...[...r.points].filter((_, k) => k % 3 === 2))).toFixed(2),
+  }))
+}
+/** Un ruban est PARASITE quand il est du côté `cote` alors qu'il naît au-delà de
+ * la frontière `xf` — c'est-à-dire dans la partie que le lasso a tranchée. */
+const parasitesFuseau = (rs, cote, xf) => rs.filter((r) => r.inside === cote && Math.min(r.x[0], r.x[1]) >= xf)
+
+// 19 · pointe DEDANS : rectangle x ∈ [40, 200], la pointe (x = 100) est enfermée.
+const POLY_DEDANS = [40, -50, 200, -50, 200, 50, 40, 50]
+const fuseauDedans = rubansFuseau(traceFuseau(true), POLY_DEDANS)
+const fuseauTemoin = rubansFuseau(traceFuseau(false), POLY_DEDANS)
+j.cas(
+  '19 · une POINTE EFFILÉE (r = 0) ENFERMÉE par le lasso n’engendre aucun ruban DEHORS',
+  '2 rubans (dehors 0→40, dedans 40→100), comme le témoin sans fuseau',
+  `effilé ${JSON.stringify(fuseauDedans)} · témoin ${JSON.stringify(fuseauTemoin)}`,
+  fuseauDedans.length === 2 && parasitesFuseau(fuseauDedans, false, 40).length === 0 && fuseauTemoin.length === 2,
+)
+
+// 20 · pointe DEHORS : rectangle x ≤ 60, la pointe est hors du lasso.
+const POLY_DEHORS = [-200, -50, 60, -50, 60, 50, -200, 50]
+const fuseauDehors = rubansFuseau(traceFuseau(true), POLY_DEHORS)
+j.cas(
+  '20 · la polarité inverse — une pointe effilée HORS du lasso n’engendre aucun ruban DEDANS',
+  '2 rubans (dedans 0→60, dehors 60→100)',
+  JSON.stringify(fuseauDehors),
+  fuseauDehors.length === 2 && parasitesFuseau(fuseauDehors, true, 60).length === 0,
+)
+
+// ⚠️ LECTURE (garde 2026-09-02) : cette géométrie n'atteint JAMAIS T2 en
+// production — `mordLaLargeur` (main.ts) exige qu'une section morde la largeur
+// (`pris · rÉcran > 1`), et une section réduite à la pointe donne pris = 0. Le
+// cas attaque T2 directement (assertion unitaire légitime) ; un morceau de deux
+// points ne sort au relâché que si un AUTRE point du trait mord la largeur.
+// 21 · frontière DANS le fuseau : rectangle x ∈ [95, 200], le bord tombe entre
+// le point de rayon 2 (x = 90) et la pointe (x = 100, r = 0).
+const POLY_CHEVAL = [95, -50, 200, -50, 200, 50, 95, 50]
+const fuseauCheval = rubansFuseau(traceFuseau(true), POLY_CHEVAL)
+j.cas(
+  '21 · un fuseau À CHEVAL sur le bord rend ses DEUX morceaux',
+  'un ruban dehors ET un ruban dedans (la pointe est prise, elle ne reste pas au reste)',
+  JSON.stringify(fuseauCheval),
+  fuseauCheval.some((r) => r.inside) && fuseauCheval.some((r) => !r.inside),
+)
+
 /* ═══════════════════════ LES CONTRE-PREUVES ═══════════════════════ */
 
 /**
@@ -1947,6 +2027,24 @@ j.cas(
   'doit tomber : ≥ 100 px² retirés sans plan fourni',
   effetDeviné === null ? 'PRÉMISSE FAUSSE' : `RETIRÉ ${effetDeviné.retire} px²`,
   effetDeviné !== null && effetDeviné.retire >= 100,
+  { contrePreuve: true },
+)
+
+/**
+ * ── CP3. LA SONDE DES CAS 19-21 SAIT-ELLE ENCORE VOIR UN RUBAN DU MAUVAIS CÔTÉ ? ──
+ * `parasitesFuseau` est un filtre : s'il ne trouvait jamais rien, les trois cas
+ * ci-dessus passeraient au vert sur n'importe quel produit. On le braque donc
+ * sur une géométrie où le ruban qu'il cherche EXISTE ET EST LÉGITIME — la pointe
+ * HORS du lasso, dont le ruban DEHORS (né en x = 59,7, le débord d'un pas de la
+ * frontière) EST le reste du trait. Le cas asserte « aucun ruban dehors au-delà
+ * de x = 55 », et il DOIT tomber.
+ */
+const cp3 = parasitesFuseau(fuseauDehors, false, 55)
+j.cas(
+  'CP3 · la sonde des pointes effilées voit bien un ruban au-delà de la frontière',
+  'doit tomber : 0 ruban DEHORS au-delà de x = 55 sur la pointe HORS lasso',
+  `${cp3.length} ruban(s) : ${JSON.stringify(cp3)}`,
+  cp3.length === 0,
   { contrePreuve: true },
 )
 

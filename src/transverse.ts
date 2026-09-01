@@ -844,6 +844,12 @@ function bissectionFrontiere(
   // frontière, parce que la boucle peut avoir terminé sur un `mid` inexistant.
   const tExiste = sens === 'apparition' ? hi : lo
   if (!vu || tExiste !== (sens === 'apparition' ? 1 : 0)) evalue(tExiste)
+  // Si AUCUNE évaluation n'a existé (plateau de rayon nul de part et d'autre de
+  // la frontière — inatteignable aujourd'hui, `bakeRadius` ne pose un 0 exact
+  // qu'au dernier point d'un fuseau), `t` vaut le RÉSIDU arithmétique des
+  // itérations (31/32 après cinq), pas une position choisie : déterministe, et
+  // le morceau qui en sort (largeur hors embouts 0) est refusé par
+  // `decoupeTransverseUtile` — rien d'invisible n'est écrit (garde 2026-09-02).
   bissRes.t = sens === 'apparition' ? lo : hi
 }
 
@@ -1348,13 +1354,28 @@ export function rubansDepuisSections(
     const sny = stx
     const dirSeg: [number, number] | undefined = slen > 1e-9 ? [stx, sty] : undefined
     const sec = sections[i] ?? []
-    // Paires INTÉRIEURES de largeur non nulle. Les `[0,0]` (pointe effilée
-    // prise sur largeur nulle) sont écartés ICI et pas dans T1 : ils portent
-    // l'information « le tracé passe par là », mais aucune matière — et
-    // surtout ils ne doivent PAS trancher le complément en deux.
+    // Paires INTÉRIEURES de largeur non nulle : une paire de largeur nulle ne
+    // porte aucune matière (lasso TANGENT à la section) et ne doit surtout pas
+    // trancher le complément en deux.
     const dedans: number[] = []
     for (let k = 0; k + 1 < sec.length; k += 2)
       if (sec[k + 1]! - sec[k]! > 1e-9) dedans.push(sec[k]!, sec[k + 1]!)
+    // POINTE EFFILÉE PRISE (rayon NUL, T1 rend `[0, 0]`) — la CONTINUITÉ que T1
+    // demande. La filtrer comme une paire tangente puis lui prendre son
+    // complément faisait naître un ruban DEHORS de deux points à la pointe d'un
+    // trait pourtant tout entier dans le lasso, résidu resté sur place au
+    // glissement (constat D111, six pointes sur six). À rayon nul la section
+    // EST un point : `u = −1`, `0` et `+1` y désignent le même endroit, donc la
+    // prendre ENTIÈRE ne déplace rien (`mid · r` = `half · r` = 0) mais elle
+    // recouvre en `u` le ruban dedans ouvert — qui se poursuit — et laisse le
+    // complément vide. Le cas nominal, pas une limite : `bakeRadius` stocke le
+    // rayon sans plancher, tout fuseau finit à 0.
+    // INVARIANT (garde du 2026-09-02) : à rayon nul, T1 n'émet que `[0,0]` ou
+    // `[]` — `dedans` est donc vide ici, et `complementIv` (débuts croissants)
+    // ne peut pas être pris en défaut. `dedans.length === 0` le DIT au lieu de
+    // le supposer : un appelant qui fabriquerait ses sections ailleurs
+    // (`rubansDepuisSections` est exportée) ne rendrait pas un dehors faux en silence.
+    if (!(r > 0) && sec.length > 0 && dedans.length === 0) dedans.push(-1, 1)
     // Le COMPLÉMENT = le dehors. C'est lui qui fait que le reste du trait
     // survit à la découpe : les sections ne décrivent que le pris. PAR
     // `complementIv`, obligatoirement : l'appariement compare `o.a`/`o.b`
