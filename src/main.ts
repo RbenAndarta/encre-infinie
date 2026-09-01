@@ -1362,6 +1362,33 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
    * paramètre séparé, et le trou de la gomme doit survivre (mur n°4).
    */
   const arete = s.loupe && (ancresLoupe.get(s)?.arete ?? false)
+  /**
+   * ALPHA LOCK — LE MÊME ÉTAT GPU QUE LE CHUNK ET QUE LE RUBAN VIF.
+   *
+   * Un trait verrouillé alpha se peint avec le blend custom `alpha-lock`
+   * (DST_ALPHA, enregistré au boot) : il ne dépose son encre que là où le calque
+   * en a DÉJÀ. Deux sites le posaient — le chunk (`chunkfield.applyLockedState`)
+   * et le ruban en cours de tracé —, et pas le mesh individuel, qui est pourtant
+   * le troisième rendu du MÊME trait. Un trait verrouillé qui prend ce mesh
+   * (glissement de sélection, loupe, verrou d'épaisseur, `?legacy=1`) repassait
+   * donc en blend NORMAL : le rectangle d'un « Remplir l'encre (Alpha Lock) »
+   * couvrait la fenêtre en pavé plein le temps du geste, l'encre qu'il teintait
+   * disparaissant dessous (constat n°29 (a), mesuré ×3,4 de couverture).
+   *
+   * Le blend LIT LA DESTINATION, donc il ne vaut que si la destination porte
+   * l'alpha du calque — c'est la leçon n°52 (la gomme pixel et son depth
+   * buffer), et elle est déjà honorée : tout document qui contient de l'encre
+   * verrouillée passe par `notifyLockedContent`/`setAlphaLock`, qui forcent le
+   * COMPOSITE, donc un render target par calque. Rien à exiger de plus ici.
+   *
+   * ⚠️ ET IL NE PASSE PAS PAR L'AlphaFilter, pour la raison EXACTE qui en sort
+   * déjà le glissement quelques lignes plus bas : un filtre rend son sujet dans
+   * une RenderTexture VIDE, dont l'alpha vaut 0 — `DST_ALPHA = 0` y annule tout,
+   * et le trait ne serait pas « mal blendé » mais INVISIBLE. Un trait verrouillé
+   * translucide porte donc son opacité en direct, comme un trait qui glisse — à
+   * `alpha = 1`, le cas de tous les jours, aucune des deux branches ne change rien.
+   */
+  const verrouille = s.alphaLocked && !s.erase
   s.mesh = meshFromGeo(
     geo,
     s.selTint ?? s.color,
@@ -1370,8 +1397,19 @@ function poserMeshDeTrait(s: StrokeRec, geo: StrokeGeometry): void {
     horsChamp ? Chunk.depthFor(s.order) : null,
     masque,
   )
+  // `blendMode` n'est pas dans le type de `Mesh` (nom custom) : même cast
+  // explicite qu'aux deux autres sites, `chunkfield.ts` et le ruban vif.
+  // ⚠️ ARBITRAGE NOMMÉ (garde du 2026-09-02, point 4) : sans partage de
+  // profondeur (`depthMask` faux sous verrou, comme le chunk), l'opacité
+  // DIRECTE perle un translucide à chaque jointure du ruban, pas seulement
+  // aux auto-croisements (leçons n°41/61, pas n°60) — et pour un trait
+  // `thicknessLocked` ou en `?legacy=1`, qui ne retourne jamais au champ,
+  // c'est permanent, pas « le temps du geste ». Net : avant, ce trait
+  // IGNORAIT l'Alpha Lock ; « verrou d'épaisseur + Alpha Lock + 50 % » reste
+  // à juger au ressenti par Reda (banc:alpha-lock ne l'exerce pas).
+  if (verrouille) (s.mesh as unknown as { blendMode: string }).blendMode = 'alpha-lock'
   if (masque) s.mesh.alpha = 1
-  else if (horsChamp) s.mesh.alpha = s.alpha
+  else if (horsChamp || verrouille) s.mesh.alpha = s.alpha
   else if (s.alpha < 1) s.mesh.filters = [alphaFilterFor(s.alpha)]
   s.tessAtZoom = camera.zoom
   /**
@@ -4869,6 +4907,10 @@ function synchroniserReplique(rep: Mesh, src: MeshSimple): void {
   rep.texture = src.texture
   const f = src.filters?.[0] ?? null
   if ((rep.filters?.[0] ?? null) !== f) rep.filters = f === null ? [] : [f]
+  // L'OPACITÉ AUSSI (N29b, seconde garde) : sous Alpha Lock elle est portée par
+  // `alpha` et non par le filtre — sans cette ligne, source à 0,5 et répliques
+  // à 1 pendant tout le geste. Une comparaison par réplique par frame.
+  if (rep.alpha !== src.alpha) rep.alpha = src.alpha
   const bm = (src as unknown as { blendMode: string }).blendMode
   if ((rep as unknown as { blendMode: string }).blendMode !== bm) {
     ;(rep as unknown as { blendMode: string }).blendMode = bm
@@ -15692,7 +15734,26 @@ surface.addEventListener('pointerdown', (e) => {
     // matière du trait précédent.
     liveColor = currentColor
     appliquerEncreVive(liveColor)
-    liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
+    /**
+     * SOUS ALPHA LOCK, L'OPACITÉ EN DIRECT (constat n°33, campagne 2026-09-02).
+     * Le blend `alpha-lock` lit l'alpha de la DESTINATION ; un AlphaFilter
+     * rend son sujet dans une RenderTexture vide (`FilterSystem` bind avec
+     * clear), donc DST_ALPHA = 0 et RIEN n'est écrit : le ruban était
+     * INVISIBLE pendant tout le tracé à opacité < 1, puis l'encre apparaissait
+     * d'un coup au lâcher (mesuré : 0 px pendant, 6 140 après). Même cause que
+     * le n°29 sur le mesh individuel (`poserMeshDeTrait`), troisième objet.
+     * `liveMesh` est un objet de SESSION réutilisé (leçon n°49) : les DEUX
+     * branches écrivent `alpha`, sinon un trait suivant hériterait de 0,5.
+     * Prix (leçon n°41/61) : le ruban translucide s'auto-assombrit à ses
+     * jointures pendant le geste, dédupliqué au lâcher — Reda juge.
+     */
+    if (liveLocked) {
+      liveMesh.filters = []
+      liveMesh.alpha = liveAlpha
+    } else {
+      liveMesh.alpha = 1
+      liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
+    }
   }
   /**
    * DYNAMIQUE DE COULEUR (T9) — le TIRAGE a lieu ici, une fois par trait.

@@ -2308,3 +2308,24 @@ DESSINE PAS (vague 4 : la paume ou le tap qui ferme ne coûte pas de trait).
 Inventorier d'abord tous les popovers et leur sortie (règle UX : indicateur +
 sortie). **Statut : DEMANDE, non codée ; l'inventaire des popovers d'abord.**
 
+
+## CONSTAT N°33 — TROUVÉ PAR LA CAMPAGNE (2026-09-02, bloc 2, tranche N29a) — UN TRAIT TRACÉ SOUS ALPHA LOCK À OPACITÉ < 1 EST INVISIBLE PENDANT LE TRACÉ
+
+Mesuré au banc `banc:alpha-lock` (cas 4) : calque avec encre + Alpha Lock, brosse à opacité 0,5
+réglée par le vrai curseur, geste posé sans relâcher sur l'encre → **0 px** de la teinte du ruban
+pendant le tracé, **6 140 px** après le lâcher (×0,00). Le même geste à opacité 1 rend ×1,00
+(cas 5, isolement) : seule la combinaison verrou + opacité < 1 est en cause.
+
+Mécanisme (`src/main.ts` ~15705 et ~15725, même `pointerdown`) : le ruban vif porte le blend
+`alpha-lock` (DST_ALPHA, lit l'alpha de la DESTINATION) ET un AlphaFilter dès que l'opacité est
+< 1 — or un filtre rend son sujet dans une RenderTexture vide, où DST_ALPHA = 0 : rien n'est écrit.
+Troisième objet frappé par la même cause que le n°29 (mesh individuel du glissement) — leçons
+n°52/63 transposées du depth buffer à l'alpha de destination.
+
+Arbitrage rendu à la place de Reda (règle : la sensation d'abord ; « invisible puis qui apparaît
+d'un coup » est pire que « visible, légèrement plus dense aux auto-croisements », leçon n°60) :
+sous verrou, le ruban vif porte son opacité EN DIRECT (`liveMesh.alpha`), sans filtre — avec
+la branche `else` qui remet l'alpha à 1 (objet de session réutilisé, leçon n°49). Réversible ;
+la voie de fond (rendre le ruban vif dans le compositeur du calque) reste une tranche à part.
+**Statut : corrigé dans la foulée (N29b), à juger au ressenti par Reda (auto-assombrissement
+pendant le geste, dédupliqué au lâcher).**

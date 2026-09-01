@@ -25,6 +25,7 @@
     "banc:export-teinte": "node bancs/banc-export-teinte.mjs",
     "banc:gomme-ordre": "node bancs/banc-gomme-ordre.mjs",
     "banc:visee-calques": "node bancs/banc-visee-calques.mjs",
+    "banc:alpha-lock": "node bancs/banc-alpha-lock-glisse.mjs",
     "banc:gestes": "node bancs/banc-gestes-interrompus.mjs",
     "banc:coupe-biais": "node bancs/banc-coupe-biais.mjs",
     "banc:plans-coupe": "node bancs/banc-plans-coupe.mjs",
@@ -54,7 +55,8 @@
     "banc:drag-rangees": "node bancs/banc-drag-rangees.mjs",
     "banc:import-panneaux": "node bancs/banc-import-panneaux.mjs",
     "banc:origines": "node bancs/banc-origines-distinctes.mjs",
-    "banc:echap": "node bancs/banc-echap-champs.mjs"
+    "banc:echap": "node bancs/banc-echap-champs.mjs",
+    "banc:alpha-lock": "node bancs/banc-alpha-lock-glisse.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

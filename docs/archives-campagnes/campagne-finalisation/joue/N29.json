@@ -2,11 +2,11 @@
  "id": "N29",
  "onglet": "constats",
  "mode": "SCRIPTÉ",
- "verdict": "KO",
- "preuve": "repos : couleur 30.3 % de la fenêtre · PENDANT : 65.7 % (PAVÉ / BRUIT), centre dx 153 px (suit) · après : 23.4 %",
- "note": "Constat n°29 reproduit : (a) pendant le glisser, le trait-rectangle du remplissage Alpha Lock perd son blend « alpha-lock » (mesh individuel du glissement, main.ts poserMeshDeTrait/meshFromGeo sans blendMode) et couvre la fenêtre en pavé plein ; voir captures pendant/apres.",
- "date": "2026-09-01 23:51",
- "par": "agent-constats",
+ "verdict": "OK",
+ "preuve": "repos : couleur 30.3 % de la fenêtre · PENDANT : 23.4 % (confinée), centre dx 148 px (suit) · après : 23.4 %",
+ "note": "Aucun des deux défauts ne se reproduit en headless sur ce montage (5 traits + remplissage) ; si Reda le revoit, préciser le nombre de traits et la brosse.",
+ "date": "2026-09-02 01:33",
+ "par": "n29b",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N29-repos.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/N29-pendant.jpg",
@@ -24,15 +24,14 @@
   "· boîte de sélection autour du tag | centre dans la fenêtre | {\"centre\":[500,370],\"largeur\":780,\"hauteur\":640} | OK",
   "· sélectionné, au repos : la teinte couvre la même part que la couleur | ≈ 30.3 % | {\"teinteFill\":\"#5c5142\",\"teinteNoir\":\"#4a8eb0\",\"part\":0.303,\"fill\":52504,\"noir\":0} | OK",
   "… scan y=370 REPOS (sélectionné) : papier 250-352 · fill 353-642 · papier 643-884 · autre 885-894 · papier 895-909",
-  "· PENDANT (b) : l’aperçu suit la pointe | centre de masse de la couleur décalé de ≈ +150 px | {\"dx\":153,\"centreRepos\":[496,364],\"centrePendant\":[649,369],\"bboxRepos\":[300,241,690,493],\"bboxPendant\":[300,210,879,529],\"boite\":[650,370]} | OK",
-  "… scan y=370 PENDANT : papier 250-254 · autre 255-264 · papier 265-352 · fill 353-353 · noirA 354-419 · fill 420-879 · papier 880-909",
-  "… scan y=300 PENDANT : papier 250-258 · autre 259-260 · papier 261-325 · noirA 327-419 · fill 420-879 · papier 880-909",
-  "✗ PENDANT (a) : pas de bruit — la couleur reste confinée à l’encre | part ≤ 0.454 (repos ×1,5) | {\"partRepos\":0.303,\"partPendant\":0.657,\"fillPendant\":147324,\"noirPendant\":0,\"autrePendant\":14136,\"airePaveMonde\":499200} | KO",
+  "· PENDANT (b) : l’aperçu suit la pointe | centre de masse de la couleur décalé de ≈ +150 px | {\"dx\":148,\"centreRepos\":[496,364],\"centrePendant\":[644,364],\"bboxRepos\":[300,241,690,493],\"bboxPendant\":[300,241,839,493],\"boite\":[650,370]} | OK",
+  "… scan y=370 PENDANT : papier 250-254 · autre 255-264 · papier 265-352 · fill 353-353 · noirA 354-502 · fill 503-791 · papier 793-909",
+  "… scan y=300 PENDANT : papier 250-258 · autre 259-260 · papier 261-325 · noirA 327-426 · autre 427-428 · noirA 429-475 · fill 477-576 · autre 577-578 · fill 579-677 · papier 679-728 · fill 730-814 · papier 816-909",
+  "· PENDANT (a) : pas de bruit — la couleur reste confinée à l’encre | part ≤ 0.454 (repos ×1,5) | {\"partRepos\":0.303,\"partPendant\":0.234,\"fillPendant\":52477,\"noirPendant\":0,\"autrePendant\":33380,\"airePaveMonde\":499200} | OK",
   "· APRÈS : l’encre de A′ a bougé dans le document | originX +≈150/zoom | {\"dxDocMonde\":150,\"zoom\":1} | OK",
   "· APRÈS : la couleur est revenue confinée à l’encre | part ≈ repos | {\"partApres\":0.234,\"partRepos\":0.303,\"bbox\":[300,241,839,493],\"centre\":[644,364]} | OK",
   "… scan y=370 APRÈS : papier 250-254 · autre 255-264 · papier 265-352 · fill 353-353 · noirA 354-502 · fill 503-791 · papier 793-909",
-  "⊘ CP · à l’ancienne place ne reste que l’original noir (A dessous) | doit tomber : fill ≈ 0 là où seule la copie a bougé | {\"fill\":67,\"noir\":5591} | TOMBE (bon)",
-  "✗ 1 cas en échec"
+  "⊘ CP · à l’ancienne place ne reste que l’original noir (A dessous) | doit tomber : fill ≈ 0 là où seule la copie a bougé | {\"fill\":67,\"noir\":5591} | TOMBE (bon)"
  ],
  "erreursPage": []
 }
