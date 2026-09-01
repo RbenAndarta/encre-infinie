@@ -1,3 +1,4 @@
+import { dansUnChamp } from './champs'
 import { setCanvasClair } from './theme'
 import { annonceCouleurActive } from './prefs'
 /**
@@ -2951,10 +2952,9 @@ export function installPalette(
     // Jamais pendant une SAISIE : ce raccourci était le dernier des quatre
     // gestionnaires de touches du projet à ne pas porter ce filtre — taper « 1 »
     // dans un renommage de calque ou dans le champ hexadécimal juste au-dessus
-    // changeait la couleur courante. Même formulation qu'ailleurs (main.ts,
-    // tools.ts) : c'est le tag de la cible qui décide, pas un état global.
-    const t = e.target as HTMLElement | null
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
+    // changeait la couleur courante. Prédicat PARTAGÉ (src/champs.ts, V9) :
+    // c'est la cible qui décide, un curseur `range` n'est pas une saisie.
+    if (dansUnChamp(e)) return
     // `X` permute primaire et secondaire. Il vit dans CE gestionnaire, et c'est
     // ce qui le rend sûr : le filtre de modificateurs ci-dessus a déjà écarté
     // ⌘/Ctrl/⌥, donc le ⌘X qui coupe une sélection (main.ts) n'arrive jamais

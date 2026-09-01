@@ -1,4 +1,5 @@
 import { Graphics } from 'pixi.js'
+import { dansUnChamp as dansUnChampPartage } from './champs'
 import type { Camera } from './camera'
 import { onPopoverChange, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
@@ -1370,13 +1371,17 @@ export function finGesteTexte(): void {
 
 // ──────────────────────────────── le clavier ─────────────────────────────────
 
-/** Le focus est-il dans un champ du DOM ? Copie locale du prédicat de main.ts :
- * un curseur posé dans le champ « Taille » doit recevoir ses chiffres, pas le
- * bloc de texte. */
+/** Le focus est-il dans un champ du DOM ? Prédicat PROPRE à l'éditeur de texte
+ * — plus large que `dansUnChamp` de src/champs.ts (tout INPUT compte, curseurs
+ * compris) et c'est voulu : la question ici n'est pas « quelle touche d'état
+ * passe » mais « où vont les caractères tapés », et un contrôle focalisé du
+ * panneau Texte ne doit jamais voir ses frappes détournées vers le bloc. */
 function dansUnChamp(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   return t !== null && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
 }
+/** Le prédicat ÉTROIT partagé (src/champs.ts), pour les touches d'ÉTAT. */
+const dansUnChampEtroit = dansUnChampPartage
 
 /** Le curseur redevient visible et le compte à rebours repart : un curseur
  * éteint pile au moment où l'on tape donnerait l'impression que la touche n'est
@@ -1502,7 +1507,14 @@ function bordDeLigne(fin: boolean): void {
  * comparaison que partout ailleurs dans ce module.
  */
 function surTouche(e: KeyboardEvent): void {
-  if (composition === null || dansUnChamp(e)) return
+  if (composition === null) return
+  // ÉCHAP EST UNE TOUCHE D'ÉTAT (V9, seconde garde) : elle passe par le prédicat
+  // ÉTROIT partagé — un curseur `#tx-taille` ou une case `#tx-souligne` du
+  // panneau focalisés ne doivent pas laisser Échap filer à main.ts, qui
+  // fermerait le panneau PENDANT que la composition survit (bloc et caret sur
+  // le canvas, Terminé/Annuler disparus). Les caractères, eux, gardent le
+  // prédicat large : un contrôle focalisé du panneau reçoit ses frappes.
+  if (e.key === 'Escape' ? dansUnChampEtroit(e) : dansUnChamp(e)) return
   const cmd = e.metaKey || e.ctrlKey
   const consommer = (): void => {
     e.preventDefault()

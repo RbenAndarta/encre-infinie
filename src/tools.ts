@@ -1,4 +1,5 @@
 import { peindreGeometrie, toggleStudio } from './brushstudio'
+import { dansUnChamp } from './champs'
 // `prefs.ts` n'importe RIEN de `src/` : aucun cycle possible en venant y lire.
 import { delaiAmorcageMs, RAFALE_PERIODE_MS } from './prefs'
 import {
@@ -1803,8 +1804,9 @@ export class Tools {
     // ——— raccourcis clavier outils ———
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
+      // Le prédicat PARTAGÉ (src/champs.ts, V9) : un curseur de la sidebar
+      // focalisé ne confisque plus `b`/`e`/`p`… — seul un champ de saisie le fait.
+      if (dansUnChamp(e)) return
       const kind = KEYS[e.key]
       if (!kind) return
       // Verrou de geste (4.2) : ces touches étaient le dernier point d'entrée à

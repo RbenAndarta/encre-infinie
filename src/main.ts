@@ -11,6 +11,7 @@ import {
   UPDATE_PRIORITY,
   type Shader,
 } from 'pixi.js'
+import { dansUnChamp, capteLesFleches } from './champs'
 import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
 import { DebugOverlay } from './debug'
 import {
@@ -21414,16 +21415,8 @@ installQuickMenu(
 document.addEventListener('gesturestart', (e) => e.preventDefault())
 surface.addEventListener('contextmenu', (e) => e.preventDefault())
 
-/**
- * Un raccourci ne tire JAMAIS pendant une saisie (renommage de calque, champ
- * hexadécimal du sélecteur) : ces éléments ont la main sur le clavier. Même
- * filtre que celui qui garde les touches simples plus bas — les blocs de la
- * 4.2 s'exécutent AVANT lui (ils doivent voir ⌘ et ⇧), ils le portent donc.
- */
-function dansUnChamp(e: KeyboardEvent): boolean {
-  const t = e.target as HTMLElement | null
-  return t !== null && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
-}
+// `dansUnChamp` / `capteLesFleches` : src/champs.ts (KO V9) — le prédicat est
+// PARTAGÉ avec tools.ts et palette.ts, jamais recopié (garde du 2026-09-02).
 
 /**
  * Sens d'un crochet de palier : `-1` pour `[`, `+1` pour `]`, `0` sinon.
@@ -21525,7 +21518,7 @@ window.addEventListener('keydown', (e) => {
     !e.metaKey &&
     !e.ctrlKey &&
     !e.altKey &&
-    !dansUnChamp(e) &&
+    !capteLesFleches(e) &&
     (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
   ) {
     // Jamais de défilement ni de déplacement de focus, sélection ou pas : le
@@ -21542,7 +21535,8 @@ window.addEventListener('keydown', (e) => {
   // poussé, mais ses traits doivent rentrer au champ avant qu'un ⌘Z, un Suppr
   // ou un ⌘X ne les reprenne. No-op hors salve.
   endNudge()
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+  // Dans un champ de saisie (renommage, hex), ⌘Z est CELUI du champ (V9).
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !dansUnChamp(e)) {
     e.preventDefault()
     // Pendant un geste, la pile ne se dépile PAS (comportement Procreate) : le
     // geste a pu muter le document à son pointerdown et ne pousse son op qu'au
@@ -21560,7 +21554,7 @@ window.addEventListener('keydown', (e) => {
   }
   // ⌘C / ⌘X sur une sélection au lasso : copier/couper vers un nouveau
   // calque (sans sélection, on laisse le navigateur faire son copier)
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && hasSelection()) {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && hasSelection() && !dansUnChamp(e)) {
     const k = e.key.toLowerCase()
     if (k === 'c' || k === 'x') {
       e.preventDefault()
@@ -21637,8 +21631,10 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return
-  const t = e.target as HTMLElement | null
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
+  // MÊME prédicat que les blocs à modificateurs ci-dessus, et plus la copie
+  // élargie qui vivait ici : un curseur de la sidebar laisse passer Échap,
+  // Suppr, ⏎ et les lettres (cf. `dansUnChamp`).
+  if (dansUnChamp(e)) return
   if (e.key === 'd') debug.toggle()
   // raccourcis façon Procreate : L = calques, C = couleurs (verrou → k)
   if (e.key === 'l' || e.key === 'L') togglePopover('calques')
@@ -21709,7 +21705,14 @@ window.addEventListener('keydown', (e) => {
   // fusion AVANT sa sortie « rien à découper » : la découpe reste son pas
   // d'undo, la suppression est le suivant, et le lâcher ne pousse plus de
   // `move` (le geste est mort avec la sélection).
-  if ((e.key === 'Backspace' || e.key === 'Delete') && hasSelection()) {
+  // …et gardée par `ajustGele` comme ⌘Z et ⌘C/⌘X : depuis que le focus sur un
+  // curseur ne sort plus du gestionnaire (V9), Suppr atteindrait la sélection
+  // pendant un ajustement dont l'aperçu tient des couleurs qu'aucune op ne porte.
+  // (`!dansUnChamp` ici est une CEINTURE : la garde générale plus haut a déjà
+  // rendu la main dans un champ de saisie — si ce bloc est un jour déplacé
+  // avant elle, la ceinture tient seule.)
+  if ((e.key === 'Backspace' || e.key === 'Delete') && hasSelection() && !dansUnChamp(e)) {
+    if (ajustGele()) return
     e.preventDefault()
     deleteSelection()
   }
@@ -21893,11 +21896,13 @@ window.addEventListener('keydown', (e) => {
  * deçà, c'était un tap et le menu reste ouvert jusqu'au choix.
  *
  * Aucun filtre de champ de saisie ICI, et la raison n'est pas locale : c'est le
- * `keydown` plus haut qui est déjà écarté par la garde INPUT/SELECT/TEXTAREA,
- * si bien qu'un `q` tapé dans un renommage de calque n'ouvre rien — `ouvert`
- * reste faux et `ouvertA` nul, et `relacherQuick` sort sur ces deux-là. La
- * propriété tient donc par le gestionnaire d'à côté ; si sa garde bougeait, ce
- * relâché-ci n'aurait plus rien pour le protéger.
+ * `keydown` plus haut qui est déjà écarté par `dansUnChamp`, si bien qu'un `q`
+ * tapé dans un renommage de calque n'ouvre rien — `ouvert` reste faux et
+ * `ouvertA` nul, et `relacherQuick` sort sur ces deux-là. La propriété tient
+ * donc par le gestionnaire d'à côté ; si sa garde bougeait, ce relâché-ci
+ * n'aurait plus rien pour le protéger. (Depuis le KO V9, un `q` tapé avec le
+ * focus resté sur un curseur de la sidebar ouvre bien le menu : le keydown
+ * l'ouvre, ce relâché le termine — les deux voient la même cible.)
  */
 window.addEventListener('keyup', (e) => {
   if (e.key === 'q' || e.key === 'Q') relacherQuick()

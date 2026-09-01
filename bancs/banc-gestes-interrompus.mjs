@@ -394,6 +394,7 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
   let pendantTrace = null
   let apresTraceNormale = null
   let overlayFerme = null
+  let curseurSansEchap = null
 
   try {
     /* ── 0. NEUTRE : un geste NORMAL ne laisse aucun drapeau ── */
@@ -479,6 +480,50 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
           { echap: resume(d), relache: resume(apres) }, ok)
         if (!ok) j.note(await tombe('gi-3-echap-trace'))
       }
+    }
+
+    /* ── 3bis. Échap en plein tracé, FOCUS RESTÉ SUR UN CURSEUR DE LA SIDEBAR ──
+     *
+     * Le geste humain (KO V9) : régler sa taille au curseur de la sidebar, à la
+     * souris, puis tracer sans jamais recliquer ailleurs. Le `pointerdown` du
+     * canvas est `preventDefault` : la compatibilité `mousedown` ne part pas, et
+     * le focus clavier RESTE sur `#curseur-taille`. Échap doit rester la sortie
+     * du tracé — un curseur de taille n'est pas un champ de saisie, il n'a rien
+     * à faire d'Échap. Même assertion que le cas 3, à la seule différence du
+     * focus : c'est ce qui en fait un A/B et non un second cas 3.
+     */
+    {
+      await planter(page, doigts, 'stylo')
+      await page.evaluate(() => document.getElementById('curseur-taille').focus())
+      const pts = segment(400, 300, 700, 300, 20, 0.5)
+      await geste(cdp, pts, { sansRelache: true })
+      const focus = await page.evaluate(() => document.activeElement?.id ?? '')
+      const avant = await drapeaux(page)
+      // GARDE DE PRÉMISSE : le tracé est en cours ET le focus est bien resté sur
+      // le curseur. Sans les deux, on mesurerait le cas 3 sous un autre nom.
+      if (avant.leves.join() !== 'tracé' || focus !== 'curseur-taille') {
+        j.cas('3bis · Échap en plein tracé, focus sur le curseur de taille',
+          'aucun drapeau, document inchangé',
+          `PRÉMISSE FAUSSE — focus = ${JSON.stringify(focus)}, ${JSON.stringify(avant.brut)}`, false)
+      } else {
+        await page.keyboard.press('Escape')
+        const d = await drapeaux(page)
+        await relacher(cdp, 700, 300)
+        const apres = await drapeaux(page)
+        const ok = survivants(d).length === 0 && d.ptsVifs === 0 && d.traits === 1
+          && survivants(apres).length === 0 && apres.traits === 1
+        j.cas('3bis · Échap en plein tracé, focus resté sur #curseur-taille : le trait n’est PAS posé',
+          'survivants = [], traits = 1 avant ET après le relâché',
+          { focus, echap: resume(d), relache: resume(apres) }, ok)
+        if (!ok) j.note(await tombe('gi-3bis-echap-curseur'))
+      }
+      // Matière de la contre-preuve n°4 : le MÊME décor, le même focus, sans
+      // Échap. Le trait doit être posé — sinon le cas ci-dessus mesurerait le
+      // focus (ou le rechargement) et non la touche.
+      await planter(page, doigts, 'stylo')
+      await page.evaluate(() => document.getElementById('curseur-taille').focus())
+      await geste(cdp, segment(400, 300, 700, 300, 20, 0.5))
+      curseurSansEchap = await drapeaux(page)
     }
 
     /* ── 4. Un pointeur ÉTRANGER ne vole pas le geste (tranche 1ter) ── */
@@ -1038,6 +1083,20 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
         overlayFerme.includes('tracé'),
         { contrePreuve: true })
     }
+
+    /* ── CONTRE-PREUVE n°4 : le cas 3bis mesure-t-il la TOUCHE ou le focus ? ── */
+    /**
+     * Elle affirme, sur le décor EXACT du cas 3bis moins la touche, ce que le
+     * cas 3bis affirme avec elle : « traits = 1 ». Si ce cas passait, c'est que
+     * le trait ne se posait pas de toute façon — focus sur le curseur, tracé
+     * avalé, rechargement mal fait — et le 3bis serait vert sans rien prouver
+     * d'Échap (leçon n°104 : une contre-preuve se bâtit sur le décor du cas).
+     */
+    j.cas('CP4 · « focus sur le curseur, tracé complet SANS Échap : le trait n’est pas posé »',
+      'traits = 1 après un tracé qu’aucune touche n’a interrompu',
+      curseurSansEchap === null ? 'non mesuré' : { traits: curseurSansEchap.traits, survivants: survivants(curseurSansEchap) },
+      curseurSansEchap !== null && curseurSansEchap.traits === 1,
+      { contrePreuve: true })
 
     /* ── CONTRE-PREUVE n°3 : l'oracle DOCUMENT compte-t-il vraiment ? ── */
     j.cas('CP3 · « après un tracé normal complet, le document n’a pas bougé »',

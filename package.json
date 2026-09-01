@@ -53,7 +53,8 @@
     "banc:uni-sous-loupe": "node bancs/banc-uni-sous-loupe.mjs",
     "banc:drag-rangees": "node bancs/banc-drag-rangees.mjs",
     "banc:import-panneaux": "node bancs/banc-import-panneaux.mjs",
-    "banc:origines": "node bancs/banc-origines-distinctes.mjs"
+    "banc:origines": "node bancs/banc-origines-distinctes.mjs",
+    "banc:echap": "node bancs/banc-echap-champs.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
