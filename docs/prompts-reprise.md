@@ -810,9 +810,26 @@ deux chiffres sans tiers. Durée visée : une heure. À PRÉPARER avant, par moi
   fichiers DISJOINTS en worktrees (ports distincts, comme B40 et mur-f64) ;
   **NON** sur `main.ts` : un seul écrivain à la fois (18 000 lignes, E5 :
   permuter par COPIE, jamais `git stash`).
-- **Cadence** : `/loop` auto-rythmé, un commit par tranche, un compte-rendu
-  toutes les deux heures dans `docs/archives-campagnes/campagne-finalisation/`
-  + pupitre republié, pour qu'il suive sans intervenir.
+- **Moteur : `/goal`, pas `/loop`** (doc officielle `goal.md` : le tour suivant
+  démarre dès que le précédent finit, et un petit modèle SÉPARÉ juge la
+  condition à chaque tour ; `/loop` redéclenche sur un intervalle de temps et
+  s'arrête quand le modèle « décide » que c'est fini — c'est le mauvais
+  critère pour une mission à état final vérifiable). **Un `/goal` PAR BLOC**,
+  avec une condition mesurable que le transcript peut prouver (l'évaluateur ne
+  lit ni fichier ni commande : il juge ce que la session a affiché), et une
+  borne (`ou arrêt après N tours`).
+- **Le contexte est la vraie ressource rare, pas les tokens.** Session
+  `fable[1m]` (1 M) + compaction automatique, mais la discipline vient
+  d'ailleurs, et elle est déjà celle du projet : **l'état vit dans les
+  fichiers, jamais dans la conversation** (pupitre `joue`, constats, commits,
+  compte-rendu toutes les deux heures dans
+  `docs/archives-campagnes/campagne-finalisation/`) ; **les agents lisent et
+  regardent, l'orchestrateur ne reçoit qu'une ligne par cas** (règle du
+  harnais : `nom | attendu | mesuré | OK/KO`, aucune capture ne remonte tant
+  qu'un cas ne tombe pas) ; **`/clear` + prompt de reprise du bloc suivant à
+  chaque frontière de bloc** (le `/goal` s'efface avec, c'est voulu : un goal
+  par bloc). Pas d'`ultracode` global : les agents parallèles suffisent, et un
+  workflow ne se lance que sur le bloc 0 si on le veut.
 
 ### 6. Les règles qui ne bougent pas
 Port 5173 = Reda, jamais piloté ; un seul onglet sur son document ; `?seed=N≥1`
@@ -821,7 +838,20 @@ depuis le chemin à espaces ; rouges connus MARQUÉS, jamais normalisés ; aucun
 10^N en dur ; leçon à chaud dans `docs/lecons-erreurs.md` ; un verdict sans
 preuve n'existe pas ; un pilote complice ne prouve rien (corpus § Limite).
 
-### PROMPT À COLLER (après relance de la session)
+### DÉMARRAGE (après relance de la session) — trois lignes, dans cet ordre
+
+```
+/effort high
+<coller le prompt de contexte ci-dessous>
+/goal <coller la condition du bloc 0 ci-dessous>
+```
+
+À chaque frontière de bloc : `/clear`, recoller le prompt de contexte, poser
+le `/goal` du bloc suivant (conditions § ci-après). Le compte-rendu du bloc
+précédent est dans `docs/archives-campagnes/campagne-finalisation/`, donc
+rien ne se perd au `/clear`.
+
+### PROMPT DE CONTEXTE (à coller à chaque bloc)
 
 > CAMPAGNE FINALISATION — GO de Reda, de A à Z. Lis d'abord : la mémoire
 > auto-chargée, le § CAMPAGNE FINALISATION (version définitive) de
@@ -844,4 +874,41 @@ preuve n'existe pas ; un pilote complice ne prouve rien (corpus § Limite).
 > arbitrage (maquette du n°31, Échap, déploiement), pose-le dans le
 > compte-rendu et continue. Compte-rendu toutes les deux heures + pupitre
 > republié en place ; en fin de journée, la liste exacte de ce qui reste à ma
-> main et la préparation de la session iPad + Wacom.
+> main et la préparation de la session iPad + Wacom. Discipline de contexte :
+> l'état dans les fichiers, une ligne par cas en retour d'agent, aucune
+> capture dans la conversation sauf un KO, `/clear` entre les blocs.
+
+### LES CONDITIONS `/goal`, une par bloc (mesurables dans le transcript, bornées)
+
+- **Bloc 0** : `/goal les 73 lignes de docs/pupitre-de-gate.html portent un
+  champ joue avec verdict OK, KO ou MAIN et un chemin de preuve existant
+  (vérifié par un script qui compte : 73/73, 0 sans preuve) ; les constats
+  n°28 et n°29 sont reproduits avec capture pendant le glisser ou déclarés
+  non reproductibles avec le parcours joué ; la table SCRIPTÉ / CHROME-RÉEL /
+  MAIN est écrite dans docs/archives-campagnes/campagne-finalisation/bloc0.md ;
+  un commit par livrable, git status propre ; ou arrêt après 40 tours`
+- **Bloc 1** : `/goal le banc « N origines restent distinctes » de
+  docs/bug-effondrement-encre-fine.md § 5 existe, était ROUGE sur l'arbre nu
+  et est VERT sur le patché (les deux sorties affichées), la garde refuse et
+  affiche son message, npm run build sort 0, hot-path-guard a rendu RAS ou ses
+  violations sont corrigées, la leçon est écrite, un commit par tranche ; ou
+  arrêt après 30 tours`
+- **Bloc 2** : `/goal chaque KO du bloc 0 et chaque constat n°28 à n°30 et
+  n°32 a soit un correctif committé avec sa ligne de pupitre REJOUÉE et passée
+  OK (parcours + capture), soit une entrée « parqué » motivée dans
+  docs/gate-manuel-constats.md ; npm run build sort 0 ; ou arrêt après 60
+  tours`
+- **Bloc 3** : `/goal une maquette des deux barres Sélection / Transformation
+  (captures) est écrite dans docs/archives-campagnes/campagne-finalisation/
+  maquette-n31.md avec les questions d'arbitrage pour Reda ; si Reda a répondu
+  dans la session, le code est livré, gardé, rejoué ; sinon arrêt après 15
+  tours`
+- **Bloc 4** : `/goal les familles E, G, O, Q de docs/corpus-bancs.md sont
+  jouées (une ligne par cas affichée), chaque KO a un constat numéroté et un
+  correctif ou un parqué motivé, A3 et 11A-1 sont soldés ou parqués avec
+  chiffre ; ou arrêt après 60 tours`
+- **Bloc 5** : `/goal docs/archives-campagnes/campagne-finalisation/sortie-
+  testeurs.md propose la version testeurs (build vert affiché, tag proposé,
+  URL et chemin « Signaler » chiffrés) et la préparation de la session iPad +
+  Wacom (adresse réseau, inventaire des risques, parcours de contrôle) ; rien
+  n'est déployé ni mergé ; ou arrêt après 10 tours`
