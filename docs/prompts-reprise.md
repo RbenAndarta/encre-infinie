@@ -805,11 +805,28 @@ deux chiffres sans tiers. Durée visée : une heure. À PRÉPARER avant, par moi
 - **Modèle : Fable partout** (réserve abondante) — l'orchestrateur, et les
   agents `implementeur-canvas` / `hot-path-guard` appelés avec `model: fable`
   sur les tranches dures, `opus` sur le mécanique pour le débit.
-- **`ultracode` : OUI** sur le bloc 0 (8 onglets en parallèle), sur le tri des
-  sources et sur la reproduction des constats ; OUI sur les correctifs de
-  fichiers DISJOINTS en worktrees (ports distincts, comme B40 et mur-f64) ;
-  **NON** sur `main.ts` : un seul écrivain à la fois (18 000 lignes, E5 :
-  permuter par COPIE, jamais `git stash`).
+- **Workflow (ultracode) : OUI sur les blocs 0 et 4, NON en global.** Question
+  de Reda le 01/09 (« pourquoi pas un workflow global ? »), réponse pesée :
+  un workflow est un SCRIPT déterministe qui orchestre des agents en arrière-
+  plan, renvoie des résultats STRUCTURÉS et ne rend la main qu'à la fin. C'est
+  exactement la forme des blocs de TEST — bloc 0 : 8 agents = 8 onglets, un
+  objet `{id, verdict, preuve, note}` par ligne, puis un étage « vérifier »
+  qui REJOUE chaque KO avant de le croire (motif review → verify) ; bloc 4 :
+  un agent par famille du corpus, même schéma. Et c'est aussi ce qui coûte le
+  MOINS de contexte : le script tourne hors de la conversation, seule la
+  synthèse revient. Pour ces deux blocs, dire **« utilise un workflow »** dans
+  le prompt (opt-in explicite, sans monter l'effort).
+  Ce qui le disqualifie pour les blocs 1, 2, 3 et 5 : (a) **un seul écrivain
+  dans `main.ts`** (18 000 lignes, E5 : permuter par COPIE, jamais `git
+  stash`) — les correctifs sont SÉQUENTIELS par nature, un script n'y gagne
+  rien ; (b) **le jugement en cours de route** — B40 a été renversé QUATRE fois
+  par des erreurs d'instrument, la garde adverse ne rend son verdict que sur
+  relance, une leçon s'écrit à chaud : ça demande l'orchestrateur attentif à
+  chaque tranche, pas un script qui revient trois heures plus tard ; (c) les
+  **arbitrages de Reda** (maquette, Échap, déploiement) tombent au milieu ;
+  (d) un workflow qui échoue à mi-course se reprend (`resumeFromRunId`), mais
+  ne se CORRIGE pas en vol. Correctifs de fichiers DISJOINTS : agents en
+  worktrees (ports distincts, comme B40 et mur-f64), pas un workflow.
 - **Moteur : `/goal`, pas `/loop`** (doc officielle `goal.md` : le tour suivant
   démarre dès que le précédent finit, et un petit modèle SÉPARÉ juge la
   condition à chaque tour ; `/loop` redéclenche sur un intervalle de temps et
@@ -868,10 +885,11 @@ rien ne se perd au `/clear`.
 > Tablette, le ressenti et A.2 pour notre session iPad + Wacom ; corriger tous
 > les KO et les constats n°28-32, l'encre fine d'abord ; élargir au corpus des
 > bancs ; puis me proposer la sortie testeurs. Blocs 0 → 5, un `/goal` par
-> bloc que je pose moi-même, sans arrêt pour test manuel : agents en parallèle
-> (Agent tool) sur le bloc 0 et sur tout ce qui est disjoint, pas de workflow
-> global, un seul écrivain dans main.ts, garde bloquante + banc/parcours joué
-> + un commit par tranche, JAMAIS de merge sur main. Quand un point exige mon
+> bloc que je pose moi-même, sans arrêt pour test manuel : un workflow sur les
+> blocs de TEST (0 et 4) quand je te le dis, des agents en parallèle sur tout
+> ce qui est disjoint, jamais de workflow global, un seul écrivain dans
+> main.ts, garde bloquante + banc/parcours joué + un commit par tranche,
+> JAMAIS de merge sur main. Quand un point exige mon
 > arbitrage (maquette du n°31, Échap, déploiement), pose-le dans le
 > compte-rendu et continue. Compte-rendu toutes les deux heures + pupitre
 > republié en place ; en fin de journée, la liste exacte de ce qui reste à ma
@@ -881,7 +899,9 @@ rien ne se perd au `/clear`.
 
 ### LES CONDITIONS `/goal`, une par bloc (mesurables dans le transcript, bornées)
 
-- **Bloc 0** : `/goal les 73 lignes de docs/pupitre-de-gate.html portent un
+- **Bloc 0** (prompt de contexte + la phrase « utilise un workflow pour
+  jouer les 8 onglets en parallèle, avec un étage qui rejoue chaque KO ») :
+  `/goal les 73 lignes de docs/pupitre-de-gate.html portent un
   champ joue avec verdict OK, KO ou MAIN et un chemin de preuve existant
   (vérifié par un script qui compte : 73/73, 0 sans preuve) ; les constats
   n°28 et n°29 sont reproduits avec capture pendant le glisser ou déclarés
@@ -904,7 +924,8 @@ rien ne se perd au `/clear`.
   maquette-n31.md avec les questions d'arbitrage pour Reda ; si Reda a répondu
   dans la session, le code est livré, gardé, rejoué ; sinon arrêt après 15
   tours`
-- **Bloc 4** : `/goal les familles E, G, O, Q de docs/corpus-bancs.md sont
+- **Bloc 4** (prompt de contexte + « utilise un workflow, un agent par
+  famille, un étage qui rejoue chaque KO ») : `/goal les familles E, G, O, Q de docs/corpus-bancs.md sont
   jouées (une ligne par cas affichée), chaque KO a un constat numéroté et un
   correctif ou un parqué motivé, A3 et 11A-1 sont soldés ou parqués avec
   chiffre ; ou arrêt après 60 tours`
