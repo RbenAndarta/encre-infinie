@@ -867,10 +867,11 @@ rien ne se perd au `/clear`.
 > champ `joue` de chaque ligne avec sa preuve, ne me laisser que l'onglet
 > Tablette, le ressenti et A.2 pour notre session iPad + Wacom ; corriger tous
 > les KO et les constats n°28-32, l'encre fine d'abord ; élargir au corpus des
-> bancs ; puis me proposer la sortie testeurs. Blocs 0 → 5 en loop, sans arrêt
-> pour test manuel : ultracode sur le bloc 0 et sur tout ce qui est disjoint,
-> un seul écrivain dans main.ts, garde bloquante + banc/parcours joué + un
-> commit par tranche, JAMAIS de merge sur main. Quand un point exige mon
+> bancs ; puis me proposer la sortie testeurs. Blocs 0 → 5, un `/goal` par
+> bloc que je pose moi-même, sans arrêt pour test manuel : agents en parallèle
+> (Agent tool) sur le bloc 0 et sur tout ce qui est disjoint, pas de workflow
+> global, un seul écrivain dans main.ts, garde bloquante + banc/parcours joué
+> + un commit par tranche, JAMAIS de merge sur main. Quand un point exige mon
 > arbitrage (maquette du n°31, Échap, déploiement), pose-le dans le
 > compte-rendu et continue. Compte-rendu toutes les deux heures + pupitre
 > republié en place ; en fin de journée, la liste exacte de ce qui reste à ma
