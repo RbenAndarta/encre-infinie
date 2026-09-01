@@ -230,6 +230,23 @@
   d'autres agents, il a reproduit la perte au premier essai (`ox −6e−7 →
   −1e9 + 6e−7`). Un banc écrit après coup ne prouve que ce que le correctif
   lui a appris.
+- **Un contrôle qui se règle n'est pas un champ qui se saisit** (V9, 2026-09-02). Une
+  garde « INPUT/SELECT/TEXTAREA → ignorer la touche » recopiée en ligne traitait un
+  curseur `range` comme un champ de texte : après avoir touché un curseur de la
+  sidebar, Échap, f, ⌘Z étaient confisqués en silence — l'ajustement HSB annonçait
+  « Échap = annuler » et Échap ne faisait rien. Deux prédicats nommés (`dansUnChamp`,
+  `capteLesFleches`) ; les trois jumeaux de la garde (tools.ts, palette.ts, texte.ts)
+  sont une tranche à part — une garde recopiée quatre fois se corrige une fois sur quatre.
+- **Une cible de rendu hors écran n'hérite d'aucune ressource du canevas** (B54,
+  2026-09-02). `extract.canvas()` rend dans une RenderTexture SANS tampon de profondeur :
+  le `depthTest` des meshes n'a rien contre quoi tester et l'image sort empilée dans
+  l'ordre d'insertion, sans une erreur. Tout chemin de capture doit redemander
+  explicitement le depth/stencil dont dépendent les fonctions qu'il photographie —
+  et le payer (ici +16 o/px MSAA). Les vignettes de calque (layers.ts) ont la même dette.
+- **Une section de largeur nulle n'est pas « rien »** (D111, 2026-09-02). La filtrer
+  comme négligeable puis prendre son COMPLÉMENT transforme un point PRIS en zone LIBRE :
+  au rayon nul, u = −1, 0 et +1 désignent le même endroit, et un tri par largeur y ment
+  sur l'appartenance — six pointes effilées restaient hors du lasso qui les enfermait.
 
 ## Réflexes avant chaque chantier
 
