@@ -735,12 +735,37 @@ Entrée, exporter) avec **une capture PNG à chaque pas que je REGARDE** (Read),
 en plus des sondes de pixels. Cent fois plus rapide que Claude in Chrome,
 rejouable, et chaque parcours devient un test de non-régression.
 
-Ce que ça ne remplace PAS : la main de Reda pour le RESSENTI (latence sous la
-pointe, Wacom A.2, inclinaison, paume). Sur les 73 tests du pupitre, tout ce qui
-est un GESTE + un RÉSULTAT VISIBLE se scripte (≈ 60) ; il reste à Reda les
-lignes de ressenti (≈ 13), soit vingt minutes au lieu de plusieurs heures.
-Claude in Chrome ne sert plus qu'au smoke final (cinq minutes), jamais aux
-parcours. Port 5173 = Reda, toujours ; les parcours tournent sur leur propre
+**Ça ne remplace PAS Claude in Chrome en totalité, et Reda a raison de le
+dire.** Le corpus des bancs (`docs/corpus-bancs.md`, § « Trous assumés » et
+« Limite structurelle du harnais ») nomme ce que le scripté ne peut pas
+trancher. D'où TROIS ÉTAGES, chacun avec son périmètre :
+
+1. **Scripté, Chrome headless** (harnais + pilote + parcours) — la couverture
+   de MASSE : tout geste + résultat visible ou mesurable. Minutes, rejouable,
+   des centaines de cas. C'est l'étage qui fait le gros du gate à la place de
+   Reda.
+2. **Chrome RÉEL piloté** (`chrome-devtools-mcp`, fenêtre visible, GPU réel ;
+   Claude in Chrome pour le smoke final) — ce que le headless FAUSSE par
+   construction : traces de perf (tâches longues, GC, frames), rendu GPU réel
+   et fenêtre occluse, `getCoalescedEvents`/prédiction, bandeau
+   d'automatisation. Une à deux dizaines de cas, pas plus.
+3. **La main de Reda** — la SENSATION (« colle sous la pointe », « le zoom
+   glisse », cadence de l'undo, inertie du pan) et le MATÉRIEL (Wacom :
+   pression réelle, tilt, proximité, échantillonnage — cas A07, A19, O17, O18,
+   P11, P15 « matériel réel obligatoire » + A.2 du pupitre), plus les cas où le
+   banc rend DEUX chiffres sans tiers et où la lecture lui appartient. Une
+   vingtaine de lignes, une demi-heure.
+
+**Les sources de tests, TOUTES, et le tri est mécanique** (leçon du 23/08 :
+énumérer la source, pas la relire) : `docs/parcours-gate.md` (**138 entrées**,
+jugement humain, où c'est / activer / DÉSACTIVER / quoi juger),
+`docs/pupitre-de-gate.html` (**73 tests + 9 arbitrages**, sur-ensemble du
+dossier de gate global et de ses 41 cases), `docs/corpus-bancs.md` (**568 cas
+machine**, dont 198 gestes maladroits, 419 à oracle fort — l'inventaire, pas le
+code), `docs/tests-tablette.md`. Bloc 0 produit UNE table : chaque ligne
+étiquetée SCRIPTÉ / CHROME-RÉEL / MAIN-DE-REDA, avec son parcours ou son banc
+en face, et le pupitre remis à jour pour que Reda n'y voie que ce qui reste à
+sa main. Port 5173 = Reda, toujours ; les parcours tournent sur leur propre
 serveur (`npx vite --port 5174`, `?seed=1`).
 
 ### L'ordre de la journée (régime des marathons : garde bloquante + banc joué + un commit par tranche, JAMAIS de merge sur main)
@@ -762,9 +787,16 @@ Port 5173 jamais piloté ; un seul onglet sur son document ; `?seed=N≥1` pour
 tout dessin de banc ; deux gardes bloquantes par tranche ; bancs joués depuis
 le chemin à espaces ; rouges connus MARQUÉS, jamais normalisés ; aucun 10^N en
 dur ; `git stash` interdit (permuter par COPIE) ; leçon à chaud dans
-`docs/lecons-erreurs.md` ; **Fable tranche, Opus code** — les agents
-`implementeur-canvas` et `hot-path-guard` sont réglés sur `opus`, la boucle
-orchestre à effort `high` (pas `max`, qui sur-réfléchit et brûle la réserve).
+`docs/lecons-erreurs.md`.
+
+**Réserve de tokens (Reda, 01/09 soir) : « très bonne, une semaine de tokens à
+utiliser en 26 heures ».** Donc PAS d'économie cette fois : Fable à fond, les
+tranches INDÉPENDANTES en parallèle par agents (parcours ∥ bug de l'encre fine ∥
+maquette du modal ∥ inventaire des popovers), `ultracode`/workflows autorisés sur
+les blocs parallélisables, `implementeur-canvas` et `hot-path-guard` peuvent
+passer sur `fable` pour la journée. Ce qui reste SÉQUENTIEL par nature : une
+garde par tranche, un commit par tranche, et la file du chemin chaud (deux
+tranches ne touchent pas `main.ts` en même temps sans permutation par copie).
 
 ### PROMPT À COLLER (après relance de la session, pour que typescript-lsp, context7 et chrome-devtools soient chargés)
 
@@ -777,7 +809,10 @@ orchestre à effort `high` (pas `max`, qui sur-réfléchit et brûle la réserve
 > pour test manuel : garde bloquante + banc/parcours joué + un commit par
 > tranche, JAMAIS de merge sur main. Quand un bloc a besoin d'un arbitrage de
 > Reda (maquette du n°31, Échap, restauration), pose la question dans le
-> compte-rendu et passe au bloc suivant. En fin de journée : un compte-rendu
-> constat par constat, la liste des ≈ 13 tests qui restent à sa main, et le
-> pupitre à jour.
+> compte-rendu et passe au bloc suivant. Réserve de tokens ABONDANTE (une
+> semaine en 26 h) : parallélise les tranches indépendantes par agents, pas
+> d'économie. En fin de journée : un compte-rendu constat par constat, la
+> table SCRIPTÉ / CHROME-RÉEL / MAIN-DE-REDA de toutes les sources de tests
+> (parcours 138, pupitre 73+9, corpus 568), et le pupitre à jour où Reda ne
+> voit que ce qui reste à sa main.
 
