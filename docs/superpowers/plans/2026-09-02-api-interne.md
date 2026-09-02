@@ -61,8 +61,10 @@ Ces contraintes valent pour **chaque** tâche du plan. Elles ne sont pas répét
 | `src/api/commandes/fichiers.ts` | `fichiers.exporter`, `.importer`. |
 | `src/api/commandes/perf.ts` | `perf.mesurer`. |
 | `src/primitives.ts` | **Le générateur COMMUN de formes du projet**, sans unité et sans état : segment, ellipse, arc, polyligne, rectangle (droit ou arrondi), polygone régulier, étoile, Bézier, plus la boîte de geste et le rotateur. Variantes `…Plat` sans allocation pour le chemin chaud de la marquee. Posé et branché par les Tasks 1 à 3 et 6, consommé par tout le reste. |
-| `bancs/banc-primitives.mjs` | Le banc de la géométrie : empreintes bit-identiques de l'extraction, aire et périmètre exacts des formes neuves, flèche mesurée de l'aplatissement. |
-| `bancs/banc-selection-marquee.mjs` | Le banc de la sélection par rectangle et par ellipse : 24 combinaisons (3 documents × 2 modes × 4 régimes) doivent attraper les mêmes ids qu'avant le branchement. |
+| `bancs/banc-primitives.mjs` | Le banc de la géométrie : empreintes bit-identiques de l'extraction, aire et périmètre exacts des formes neuves, flèche mesurée de l'aplatissement. Mode `--capture` sur le motif de `banc-etage.mjs`. |
+| `bancs/ligne-de-base-primitives.json` | Le TÉMOIN de l'extraction, relevé sur le commit parent avec `src` propre, committé avec la tranche. Un témoin qui vit dans le scratchpad meurt au premier `/clear`, et le banc redevient un banc qui se compare à lui-même. |
+| `bancs/banc-selection-marquee.mjs` | Le banc de la sélection par rectangle et par ellipse : 24 combinaisons (3 documents × 2 modes × 4 régimes) doivent attraper les mêmes ids qu'avant le branchement. Mode `--capture`, même motif que `banc-primitives`. |
+| `bancs/ligne-de-base-marquee.json` | Le TÉMOIN de la marquee, relevé sur le commit parent avec `src` propre, committé avec la tranche. |
 | `bancs/banc-api.mjs` | Le banc du sous-projet. Il GRANDIT tranche après tranche ; son squelette et ses contre-preuves sont posés en Task 4. |
 | `docs/api.md` | La documentation de la façade : les commandes, le cadre « mille », les erreurs, les exemples. Écrite en Task 10. |
 
@@ -77,7 +79,7 @@ Ces contraintes valent pour **chaque** tâche du plan. Elles ne sont pas répét
 | `src/quickshape.ts` | **Perd ses quatre générateurs** (Task 1) et redevient un pur classifieur ; gagne `regulariser` et quatre valeurs de plus à `ShapeResult.poly.forme` (Task 6) ; `simplifier` exporté pour `document.trait` (Task 9). |
 | `src/texte.ts` | `poserTexteApi(...)` : ouvre une composition, y écrit un texte, la pose par `poserLeBloc()`, restaure les réglages. Aucun second chemin de glyphes. |
 | `index.html` | Le DOM et le CSS du badge « Pilotage », sur le modèle exact de `#sans-sauvegarde` (~lignes 1828 et 5004). |
-| `package.json` | Trois scripts : `banc:primitives`, `banc:selection-marquee`, `banc:api`. |
+| `package.json` | Cinq scripts : `banc:primitives`, `banc:capture-primitives`, `banc:selection-marquee`, `banc:capture-marquee`, `banc:api`. |
 
 ---
 
@@ -89,8 +91,8 @@ Ces contraintes valent pour **chaque** tâche du plan. Elles ne sont pas répét
 - Create: `src/primitives.ts`
 - Modify: `src/quickshape.ts` (suppression des quatre fonctions déplacées, import depuis `./primitives`)
 - Modify: `src/main.ts:15` (l'import de `linePoints` et `ellipsePoints` vient désormais de `./primitives`)
-- Create: `bancs/banc-primitives.mjs`
-- Modify: `package.json` (script `banc:primitives`)
+- Create: `bancs/banc-primitives.mjs`, `bancs/ligne-de-base-primitives.json` (le témoin, **committé avec la tranche**)
+- Modify: `package.json` (scripts `banc:primitives` et `banc:capture-primitives`)
 
 **Interfaces:**
 - Consumes: rien. C'est la tâche racine.
@@ -120,9 +122,9 @@ npm run build 2>&1 | grep -E "dist/assets/.*\.js"
 
 Attendu : une ou plusieurs lignes de la forme `dist/assets/index-XXXX.js   1,234.56 kB │ gzip: 345.67 kB`. **Noter le chiffre `gzip` du plus gros chunk** dans le message de commit de cette tâche, sous la forme `bundle : 345,67 ko gzip (référence du chantier)`. C'est ce chiffre que la Task 10 comparera.
 
-- [ ] **Step 2 : écrire le banc, sans l'empreinte de référence**
+- [ ] **Step 2 : écrire le banc et son mode CAPTURE**
 
-Créer `bancs/banc-primitives.mjs`. Le cas 1 est un **témoin d'extraction** : il calcule une empreinte du document et la compare à une constante. Tant que la constante vaut `null`, le cas se déclare **non joué** au lieu de rendre un vert qui ne prouverait rien.
+Créer `bancs/banc-primitives.mjs`. Le cas 1 est un **témoin d'extraction**, et il suit **exactement** le motif que `bancs/banc-etage.mjs` a établi dans ce dépôt : un mode `--capture` qui écrit un fichier de ligne de base sur le build NU, puis un mode ordinaire qui le relit et le diffe. Le fichier porte le commit et la propreté de `src` au moment du relevé, et une prémisse **refuse** une base relevée sur un arbre modifié — sans quoi le banc comparerait le build patché à lui-même et serait vert à tort.
 
 ```js
 /**
@@ -132,23 +134,53 @@ Créer `bancs/banc-primitives.mjs`. Le cas 1 est un **témoin d'extraction** : i
  * P2 les trois formes neuves (aire, périmètre, comptes exacts), P3
  * l'aplatissement de Bézier (flèche mesurée).
  *
- * ⚠️ LE CAS 1 EST UN TÉMOIN, ET IL A UN MODE D'EMPLOI. On le lance D'ABORD sur
- * l'arbre NON MODIFIÉ : il imprime l'empreinte et se déclare non joué. On colle
- * l'empreinte dans `EMPREINTE_AVANT`, on fait l'extraction, on relance : le cas
- * doit passer au vert. Une empreinte relevée APRÈS l'extraction ne prouverait
- * rien du tout — elle dirait seulement que le code est égal à lui-même.
+ * ⚠️ LE NEUTRE SE MESURE CONTRE UN TÉMOIN, PAS CONTRE UNE ATTENTE (doctrine de
+ * `banc-etage.mjs`). Un banc qui n'affirmerait « rien n'a bougé » que sur le
+ * build modifié ne saurait pas distinguer « identique » de « cassé des deux
+ * côtés ».
+ *
+ * COMMENT ON LE JOUE, dans l'ordre :
+ *
+ *   1. sur le build NU (le commit parent de P1, `src` PROPRE) :
+ *        npm run banc:capture-primitives  → écrit bancs/ligne-de-base-primitives.json
+ *   2. après l'extraction :
+ *        npm run banc:primitives          → relit ce fichier et le diffe
+ *
+ * Le MÊME code (`relever`) produit les deux côtés : une empreinte relevée par
+ * un second chemin ne prouverait que l'accord de ce chemin avec lui-même.
  */
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
-/** Relevée sur l'arbre d'AVANT l'extraction (Step 3). `null` = pas encore. */
-const EMPREINTE_AVANT = null
+const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-primitives.json', import.meta.url))
+
+/**
+ * Le commit sur lequel la ligne de base DOIT avoir été relevée : le PARENT de
+ * la tranche P1. À renseigner au moment du relevé (`git rev-parse --short
+ * HEAD` sur l'arbre nu), et annoncé ici pour qu'une prémisse le vérifie.
+ */
+const BASE_ATTENDUE = '________'
+
+/** L'identité du build qui relève — commit ET propreté de `src`. La propreté
+ * n'est pas cosmétique : une base relevée sur l'arbre PATCHÉ comparerait le
+ * build à lui-même. `-- src` et non l'arbre entier — étendre la propreté à
+ * `bancs` rendrait la prémisse impossible à satisfaire, puisqu'on vient d'y
+ * écrire ce fichier. */
+const identite = () => ({
+  build: execSync('git rev-parse --short HEAD').toString().trim(),
+  propre: execSync('git status --porcelain -- src').toString().trim() === '',
+  quand: new Date().toISOString(),
+})
 
 /**
  * FNV-1a sur les octets de CHAQUE trait vivant : les points bruts, plus la
  * triade `originX/originY/drawZoom`. Les octets et non les valeurs — c'est le
  * seul niveau où « bit-identique » veut dire quelque chose, et le seul qui
- * attrape un signe de zéro retourné (le piège nommé à `endStroke`).
+ * attrape un signe de zéro retourné (le piège nommé au commentaire
+ * d'`endStroke`, main.ts:17178).
  */
 const empreinte = (page) => page.evaluate(() => {
   const E = window.__encre
@@ -168,112 +200,138 @@ const empreinte = (page) => page.evaluate(() => {
   return { h: h.toString(16).padStart(8, '0'), traits: vivants.length }
 })
 
-await jouer('BANC — primitives partagées', async (j) => {
-  /* ── CAS 1 : le semis, témoin LARGE de non-régression ── */
-  {
-    const { page, erreurs, fermer } = await ouvrir({ query: '?seed=200' })
-    try {
-      await frame(page, 3)
-      const e = await empreinte(page)
-      if (EMPREINTE_AVANT === null) {
-        j.note(`empreinte du semis ?seed=200 : ${e.h} (${e.traits} traits) — à coller dans EMPREINTE_AVANT.semis`)
-        j.nonJoue('semis ?seed=200 · empreinte bit-identique après extraction',
-          'EMPREINTE_AVANT vaut null — relever l’empreinte sur l’arbre AVANT l’extraction, la coller, puis relancer')
-      } else {
-        j.cas('semis ?seed=200 · empreinte bit-identique après extraction',
-          EMPREINTE_AVANT.semis, `${e.h} (${e.traits} traits)`, e.h === EMPREINTE_AVANT.semis)
-      }
-      /**
-       * ⚠️ CE QUE CE CAS NE VOIT PAS, et il faut le dire (leçon n°122) : le
-       * semis n'appelle AUCUN générateur de formes. Il est un témoin large
-       * — « le déplacement de module n'a rien perturbé ailleurs » — jamais la
-       * preuve que `linePoints` rend les mêmes octets. Cette preuve-là, c'est
-       * le cas 1bis, qui trace pour de vrai.
-       */
-      j.cas('page saine (semis)', '0 erreur JS', String(erreurs.length), erreurs.length === 0)
-    } finally { await fermer() }
+/** Le tracé TÉMOIN : une ligne tremblée puis un cercle tremblé, chacun
+ * MAINTENU jusqu'à la cristallisation. C'est lui, et lui seul, qui exerce
+ * `linePoints` et `ellipsePoints` — le semis, lui, n'appelle aucun générateur. */
+async function tracerTemoin(page, cdp) {
+  await choisirOutil(page, 'pinceau')
+  const droite = []
+  for (let i = 0; i <= 40; i++) droite.push([220 + i * 16, 260 + ((i * 7) % 3) - 1, 0.7])
+  const rond = []
+  for (let i = 0; i <= 72; i++) {
+    const t = (i / 72) * Math.PI * 2
+    rond.push([760 + Math.cos(t) * 150 + ((i * 5) % 3) - 1, 460 + Math.sin(t) * 150 + ((i * 3) % 3) - 1, 0.7])
   }
+  for (const pts of [droite, rond]) {
+    await geste(cdp, pts, { type: 'pen', sansRelache: true })
+    await page.waitForTimeout(950)
+    await frame(page, 3)
+    const d = pts[pts.length - 1]
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: d[0], y: d[1], button: 'left', buttons: 0,
+      clickCount: 1, pointerType: 'pen', force: 0,
+    })
+    await frame(page, 3)
+  }
+}
 
-  /* ── CAS 1bis : LES GÉNÉRATEURS, exercés par un vrai geste QuickShape ── */
+/** LE RELEVÉ, une seule fonction pour les deux côtés. */
+async function relever() {
+  const out = { ...identite(), semis: null, temoin: null }
   {
-    const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1' })
+    const { page, fermer } = await ouvrir({ query: '?seed=200' })
     try {
-      await choisirOutil(page, 'pinceau')
-      // Une LIGNE tremblée, maintenue → `linePoints` cristallise.
-      const droite = []
-      for (let i = 0; i <= 40; i++) {
-        droite.push([220 + i * 16, 260 + ((i * 7) % 3) - 1, 0.7])
-      }
-      await geste(cdp, droite, { type: 'pen', sansRelache: true })
-      await page.waitForTimeout(950)
       await frame(page, 3)
-      await cdp.send('Input.dispatchMouseEvent', {
-        type: 'mouseReleased', x: droite[droite.length - 1][0], y: droite[droite.length - 1][1],
-        button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen', force: 0,
-      })
-      await frame(page, 3)
-      // Un CERCLE tremblé, maintenu → `ellipsePoints` cristallise.
-      const rond = []
-      for (let i = 0; i <= 72; i++) {
-        const t = (i / 72) * Math.PI * 2
-        rond.push([760 + Math.cos(t) * 150 + ((i * 5) % 3) - 1, 460 + Math.sin(t) * 150 + ((i * 3) % 3) - 1, 0.7])
-      }
-      await geste(cdp, rond, { type: 'pen', sansRelache: true })
-      await page.waitForTimeout(950)
-      await frame(page, 3)
-      await cdp.send('Input.dispatchMouseEvent', {
-        type: 'mouseReleased', x: rond[rond.length - 1][0], y: rond[rond.length - 1][1],
-        button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen', force: 0,
-      })
-      await frame(page, 4)
-      const e = await empreinte(page)
-      if (EMPREINTE_AVANT === null) {
-        j.note(`empreinte du tracé témoin (ligne + cercle cristallisés) : ${e.h} (${e.traits} traits) — à coller dans EMPREINTE_AVANT.temoin`)
-        j.nonJoue('tracé témoin · `linePoints` et `ellipsePoints` rendent les mêmes octets après extraction',
-          'EMPREINTE_AVANT vaut null — relever l’empreinte sur l’arbre AVANT l’extraction, la coller, puis relancer')
-      } else {
-        j.cas('tracé témoin · `linePoints` et `ellipsePoints` rendent les mêmes octets après extraction',
-          EMPREINTE_AVANT.temoin, `${e.h} (${e.traits} traits)`, e.h === EMPREINTE_AVANT.temoin)
-      }
-      j.cas('prémisse · les deux formes ont bien CRISTALLISÉ (sinon l’empreinte ne mesure aucun générateur)',
-        '2 traits posés', `${e.traits} trait(s)`, e.traits === 2)
-      /**
-       * CONTRE-PREUVE — elle sabote l'INSTRUMENT, pas le sujet (leçon n°104) :
-       * on perturbe UN octet de l'empreinte attendue et l'oracle doit le voir.
-       * Elle survit à tous les correctifs, parce qu'elle interroge la capacité
-       * de l'instrument à VOIR un écart, jamais l'état du code.
-       */
-      const fausse = e.h.slice(0, -1) + (e.h.slice(-1) === '0' ? '1' : '0')
-      j.cas('contre-preuve · une empreinte perturbée d’un seul caractère DOIT faire tomber le cas',
-        'l’oracle accepte une empreinte fausse', `${fausse} vs ${e.h}`, fausse === e.h, { contrePreuve: true })
-      j.cas('page saine (tracé témoin)', '0 erreur JS', String(erreurs.length), erreurs.length === 0)
+      out.semis = await empreinte(page)
     } finally { await fermer() }
   }
+  {
+    const { page, cdp, fermer } = await ouvrir({ query: '?seed=1' })
+    try {
+      await tracerTemoin(page, cdp)
+      await frame(page, 3)
+      out.temoin = await empreinte(page)
+    } finally { await fermer() }
+  }
+  return out
+}
+
+/* ═══════════ MODE CAPTURE — `npm run banc:capture-primitives` ═══════════ */
+if (process.argv.includes('--capture')) {
+  const out = await relever()
+  writeFileSync(FICHIER_BASE, JSON.stringify(out, null, 1))
+  console.log(`\n══ ligne de base ÉCRITE — ${FICHIER_BASE}`)
+  console.log(`  build ${out.build} · arbre ${out.propre ? 'PROPRE' : '⚠️ MODIFIÉ'} · ${out.quand}`)
+  console.log(`  semis  ${out.semis.h} (${out.semis.traits} traits)`)
+  console.log(`  témoin ${out.temoin.h} (${out.temoin.traits} traits)`)
+  console.log(`\n  → renseigne BASE_ATTENDUE = '${out.build}' dans bancs/banc-primitives.mjs`)
+  process.exit(out.propre ? 0 : 1)
+}
+
+/* ═══════════════════════ MODE ORDINAIRE ═══════════════════════ */
+const base = existsSync(FICHIER_BASE) ? JSON.parse(readFileSync(FICHIER_BASE, 'utf8')) : null
+
+await jouer('BANC — primitives partagées', async (j) => {
+  /* ── PRÉMISSE : le témoin existe, il vient du bon build, arbre propre ── */
+  j.cas('prémisse · ligne de base présente, relevée sur le bon commit et sur un `src` PROPRE',
+    `fichier présent · build ${BASE_ATTENDUE} · src propre au relevé`,
+    base === null
+      ? `ABSENT — joue « npm run banc:capture-primitives » sur ${BASE_ATTENDUE} nu`
+      : `build ${base.build} · arbre ${base.propre ? 'propre' : '⚠️ MODIFIÉ'} · ${base.quand}`,
+    base !== null && base.build === BASE_ATTENDUE && base.propre === true)
+
+  const mesure = await relever()
+
+  /* ── CAS 1 : le semis, témoin LARGE de non-régression ── */
+  j.cas('semis ?seed=200 · empreinte bit-identique après extraction',
+    base === null ? '(pas de témoin)' : `${base.semis.h} (${base.semis.traits} traits)`,
+    `${mesure.semis.h} (${mesure.semis.traits} traits)`,
+    base !== null && mesure.semis.h === base.semis.h)
+  /**
+   * ⚠️ CE QUE CE CAS NE VOIT PAS, et il faut le dire (leçon n°122) : le semis
+   * n'appelle AUCUN générateur de formes. Il est un témoin large — « le
+   * déplacement de module n'a rien perturbé ailleurs » — jamais la preuve que
+   * `linePoints` rend les mêmes octets. Cette preuve-là, c'est le cas 1bis.
+   */
+
+  /* ── CAS 1bis : LES GÉNÉRATEURS, exercés par un vrai geste ── */
+  j.cas('tracé témoin · `linePoints` et `ellipsePoints` rendent les mêmes octets après extraction',
+    base === null ? '(pas de témoin)' : `${base.temoin.h} (${base.temoin.traits} traits)`,
+    `${mesure.temoin.h} (${mesure.temoin.traits} traits)`,
+    base !== null && mesure.temoin.h === base.temoin.h)
+  j.cas('prémisse · les deux formes ont bien CRISTALLISÉ (sinon l’empreinte ne mesure aucun générateur)',
+    '2 traits posés', `${mesure.temoin.traits} trait(s)`, mesure.temoin.traits === 2)
+
+  /**
+   * CONTRE-PREUVE — elle sabote l'INSTRUMENT, pas le sujet (leçon n°104) : on
+   * perturbe UN caractère de l'empreinte attendue et l'oracle doit le voir.
+   * Elle survit à tous les correctifs, parce qu'elle interroge la capacité de
+   * l'instrument à VOIR un écart, jamais l'état du code.
+   */
+  const fausse = mesure.temoin.h.slice(0, -1) + (mesure.temoin.h.slice(-1) === '0' ? '1' : '0')
+  j.cas('contre-preuve · une empreinte perturbée d’un seul caractère DOIT faire tomber la comparaison',
+    'l’oracle accepte une empreinte fausse', `${fausse} vs ${mesure.temoin.h}`,
+    fausse === mesure.temoin.h, { contrePreuve: true })
 })
 ```
 
 Ajouter dans `package.json`, à la suite de `"banc:loupes-orphelines"` :
 
 ```json
-    "banc:primitives": "node bancs/banc-primitives.mjs"
+    "banc:primitives": "node bancs/banc-primitives.mjs",
+    "banc:capture-primitives": "node bancs/banc-primitives.mjs --capture"
 ```
 
-- [ ] **Step 3 : relever les DEUX empreintes sur l'arbre NON MODIFIÉ**
+- [ ] **Step 3 : relever la ligne de base sur l'arbre NU**
 
-C'est l'étape qui donne au banc sa valeur, et elle se joue **avant** de déplacer une ligne.
+C'est l'étape qui donne au banc sa valeur, et elle se joue **avant** de déplacer une ligne. `src` doit être **propre** — sinon le mode capture sort en 1 et le dit.
 
 ```bash
-npm run dev &   # laisser tourner
+git status --porcelain -- src   # doit être VIDE
+git rev-parse --short HEAD      # le commit à reporter dans BASE_ATTENDUE
+npm run dev &                   # laisser tourner
+npm run banc:capture-primitives
+```
+
+Attendu : `ligne de base ÉCRITE — …/bancs/ligne-de-base-primitives.json`, deux empreintes hexadécimales, `arbre PROPRE`, et la ligne `→ renseigne BASE_ATTENDUE = 'abc1234'`. Reporter ce commit dans `BASE_ATTENDUE`, puis lancer le banc ordinaire :
+
+```bash
 npm run banc:primitives
 ```
 
-Attendu : deux lignes `… NON JOUÉ …` et deux lignes `… empreinte … : XXXXXXXX (N traits) — à coller dans EMPREINTE_AVANT.…`, plus un code de sortie **3**. Relever les deux valeurs hexadécimales et remplacer dans le banc :
+Attendu : **vert** — le code n'a pas encore bougé, il se compare à lui-même, ce qui est normal et n'est acceptable qu'à cet instant précis. La contre-preuve doit TOMBER.
 
-```js
-const EMPREINTE_AVANT = { semis: '________', temoin: '________' }
-```
-
-Relancer : les deux cas doivent maintenant être **verts** (le code n'a pas encore bougé, ils comparent l'arbre à lui-même — c'est normal et c'est le seul moment où c'est acceptable). La contre-preuve doit TOMBER. Code de sortie **0**.
+⚠️ `bancs/ligne-de-base-primitives.json` est **committé avec la tranche**, comme `ligne-de-base-etage.json` l'est déjà : un témoin qui vit dans le scratchpad meurt au premier `/clear`, et le banc redevient un banc qui se compare à lui-même.
 
 - [ ] **Step 4 : créer `src/primitives.ts` — DÉPLACEMENT, pas réécriture**
 
@@ -403,7 +461,7 @@ import { ellipsePoints, linePoints } from './primitives'
 npm run banc:primitives
 ```
 
-Attendu : **les deux empreintes identiques à celles relevées au Step 3**, donc `── 4 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)` et `✓ vert, contre-preuves jouées`. Toute différence d'empreinte signale que le déplacement n'était pas pur : **relire le diff, ne jamais rerelever l'empreinte**.
+Attendu : **les deux empreintes identiques à celles de `bancs/ligne-de-base-primitives.json`**, donc `── 4 OK · 0 KO · 1 contre-preuve(s), 0 ratée(s)` et `✓ vert, contre-preuves jouées`. Toute différence d'empreinte signale que le déplacement n'était pas pur : **relire le diff, et surtout ne jamais rejouer `banc:capture-primitives`** — ce serait effacer le témoin avec le défaut qu'il vient d'attraper.
 
 - [ ] **Step 8 : les bancs voisins qui exercent ces générateurs**
 
@@ -438,7 +496,7 @@ Attendu : zéro `error`, et un `gzip` égal à la référence du Step 1 à quelq
 - [ ] **Step 12 : commit**
 
 ```bash
-git add src/primitives.ts src/quickshape.ts src/main.ts bancs/banc-primitives.mjs package.json
+git add src/primitives.ts src/quickshape.ts src/main.ts bancs/banc-primitives.mjs bancs/ligne-de-base-primitives.json package.json
 git commit -m "$(cat <<'EOM'
 Primitives P1 — extraction PURE de src/primitives.ts : les quatre générateurs de formes quittent quickshape.ts sans qu'une opération flottante change
 
@@ -459,7 +517,10 @@ travail de fond touché · aucun fondu touché · empreinte prise sur
 
 Banc : `npm run banc:primitives` — 4 OK · 0 KO · 1 contre-preuve jouée, les
 DEUX empreintes (semis ?seed=200 et tracé témoin ligne+cercle cristallisés)
-relevées AVANT l'extraction et inchangées après. `banc:quickshape` et
+relevées AVANT l'extraction dans `bancs/ligne-de-base-primitives.json` par
+`banc:capture-primitives`, sur un `src` PROPRE, et inchangées après. Le motif
+est celui de `banc-etage.mjs` : le témoin porte son commit et sa propreté, et
+une prémisse refuse une base relevée sur l'arbre patché. `banc:quickshape` et
 `banc:t3` inchangés et verts.
 Bundle : XXX,XX ko gzip (référence du chantier).
 Garde `hot-path-guard` : RAS.
@@ -3638,8 +3699,8 @@ EOM
 - Modify: `src/quickshape.ts` (union `ShapeResult.poly.forme` élargie, fonction `regulariser`, branchement dans `quickShape()` ligne ~269)
 - Modify: `src/api/schema.ts` (`SCHEMA_PRIMITIVE`, `FORMES`, `REQUIS_PAR_FORME`)
 - Modify: `src/api/commandes/dessin.ts` (`dessin.primitive`)
-- Create: `bancs/banc-selection-marquee.mjs`
-- Modify: `package.json` (script `banc:selection-marquee`)
+- Create: `bancs/banc-selection-marquee.mjs`, `bancs/ligne-de-base-marquee.json` (le témoin, **committé avec la tranche**)
+- Modify: `package.json` (scripts `banc:selection-marquee` et `banc:capture-marquee`)
 - Modify: `bancs/banc-api.mjs` (cas T6)
 - Vérifier : `npm run banc:quickshape` et `npm run banc:primitives` doivent rester **verts**
 
@@ -3662,28 +3723,49 @@ EOM
 
 ---
 
-- [ ] **Step 1 : écrire `bancs/banc-selection-marquee.mjs`, qui échoue**
+- [ ] **Step 1 : écrire `bancs/banc-selection-marquee.mjs` et son mode CAPTURE**
 
-P4 touche la sélection, c'est-à-dire un geste que Reda utilise tous les jours. Son oracle est **les ids sélectionnés**, sur quatre modes et trois documents : si un seul id change, la géométrie du polygone a bougé.
+`ls bancs` ne contient **aucun** banc de marquee : `banc-cout-lasso.mjs` mesure un coût, `banc-rotation-selection.mjs` une transformation. Il en faut donc un neuf, et il suit le **même motif de témoin** que `banc-primitives` — c'est-à-dire celui de `banc-etage.mjs` : un mode `--capture` sur le build nu, un fichier de ligne de base committé, et une prémisse qui refuse une base relevée sur l'arbre patché.
+
+P4 touche la sélection, c'est-à-dire un geste que Reda utilise tous les jours. Son oracle est **les ids sélectionnés**, sur quatre régimes, deux modes et trois documents : si un seul id change, la géométrie du polygone a bougé.
 
 ```js
 /**
  * BANC — LA MARQUEE DE SÉLECTION, avant / après P4.
  *
- * `marqueePoly` avait sa PROPRE ellipse et sa propre boîte de geste. P4 les
- * remplace par `src/primitives.ts`. L'oracle n'est pas la forme du polygone
- * (invisible) mais ce que la sélection ATTRAPE : les ids, sur les 4 modes et
- * 3 documents. Un id de différence = une géométrie qui a bougé.
+ * `marqueePoly` (main.ts:8054) avait sa PROPRE ellipse et sa propre boîte de
+ * geste — le troisième producteur de formes du dépôt. P4 les remplace par
+ * `src/primitives.ts`.
  *
- * ⚠️ MÊME MODE D'EMPLOI QUE `banc-primitives` : on relève les ids sur l'arbre
- * NON MODIFIÉ, on les colle dans `IDS_AVANT`, on fait la tranche, on relance.
- * Des ids relevés après ne diraient que « le code est égal à lui-même ».
+ * L'ORACLE N'EST PAS LA FORME DU POLYGONE, qui n'est visible nulle part, mais
+ * ce que la sélection ATTRAPE : les ids. Un id de différence = une géométrie
+ * qui a bougé. C'est une mesure indirecte, et il faut le dire (leçon n°122) :
+ * elle ne verrait pas un déplacement de polygone trop petit pour changer le
+ * jeu de traits mordus. Le cas « polygone octet à octet » qui le verrait est
+ * déclaré NON JOUÉ plus bas, avec ce qui manque pour le monter.
+ *
+ * COMMENT ON LE JOUE, dans l'ordre :
+ *
+ *   1. sur le build NU (le commit parent de P4, `src` PROPRE) :
+ *        npm run banc:capture-marquee   → écrit bancs/ligne-de-base-marquee.json
+ *   2. après la tranche :
+ *        npm run banc:selection-marquee → relit ce fichier et le diffe
  */
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil } from './pilote.mjs'
 
-/** Relevés sur l'arbre d'AVANT P4 (Step 2). `null` = pas encore. */
-const IDS_AVANT = null
+const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-marquee.json', import.meta.url))
+/** Le commit du relevé : le PARENT de la tranche P4. À renseigner au relevé. */
+const BASE_ATTENDUE = '________'
+
+const identite = () => ({
+  build: execSync('git rev-parse --short HEAD').toString().trim(),
+  propre: execSync('git status --porcelain -- src').toString().trim() === '',
+  quand: new Date().toISOString(),
+})
 
 /** Les trois documents : clairsemé, dense, et un mélange d'échelles. */
 const DOCUMENTS = ['?seed=40', '?seed=900', '?seed=3000']
@@ -3695,11 +3777,12 @@ const REGIMES = [
   { nom: 'carré + centré', shift: true, alt: true },
 ]
 
-await jouer('BANC — marquee de sélection : rectangle et ellipse sur primitives.ts', async (j) => {
-  const releve = {}
+/** LE RELEVÉ, une seule fonction pour les deux côtés — 24 combinaisons. */
+async function relever() {
+  const out = { ...identite(), ids: {} }
   for (const doc of DOCUMENTS) {
     for (const mode of ['rect', 'ellipse']) {
-      const { page, cdp, erreurs, fermer } = await ouvrir({ query: doc })
+      const { page, cdp, fermer } = await ouvrir({ query: doc })
       try {
         await choisirOutil(page, 'selection')
         await page.click(`#btn-sel-mode-${mode}`)
@@ -3707,66 +3790,103 @@ await jouer('BANC — marquee de sélection : rectangle et ellipse sur primitive
         for (const r of REGIMES) {
           // Un vrai glisser, échantillonné : pas deux points téléportés.
           const pts = []
-          for (let i = 0; i <= 20; i++) {
-            pts.push([360 + (i * 300) / 20, 300 + (i * 190) / 20, 0.5])
-          }
+          for (let i = 0; i <= 20; i++) pts.push([360 + (i * 300) / 20, 300 + (i * 190) / 20, 0.5])
           await geste(cdp, pts, { type: 'mouse', modif: { shift: r.shift, alt: r.alt } })
           await frame(page, 3)
           const ids = await page.evaluate(() =>
             [...window.__encre.selection()].map((s) => s.id ?? s).sort((a, b) => a - b))
-          const cle = `${doc}|${mode}|${r.nom}`
-          releve[cle] = ids.join(',')
-          if (IDS_AVANT === null) {
-            j.note(`${cle} → ${ids.length} id(s)`)
-          } else {
-            j.cas(`marquee · ${cle} attrape EXACTEMENT les mêmes traits qu’avant P4`,
-              `${(IDS_AVANT[cle] ?? '').split(',').filter(Boolean).length} id(s)`,
-              `${ids.length} id(s)`,
-              releve[cle] === IDS_AVANT[cle])
-          }
+          out.ids[`${doc}|${mode}|${r.nom}`] = ids.join(',')
+          // UN CAS RANGE CE QU'IL A SORTI (leçon n°102) : une sélection laissée
+          // en place fixerait silencieusement la prémisse de la suivante.
           await page.keyboard.press('Escape')
           await frame(page, 2)
         }
-        j.cas(`page saine · ${doc} · ${mode}`, '0 erreur JS', String(erreurs.length), erreurs.length === 0)
       } finally { await fermer() }
     }
   }
-  if (IDS_AVANT === null) {
-    j.note('IDS_AVANT = ' + JSON.stringify(releve))
-    j.nonJoue('les 24 combinaisons (3 documents × 2 modes × 4 régimes) attrapent les mêmes ids',
-      'IDS_AVANT vaut null — relever le JSON ci-dessus sur l’arbre AVANT P4, le coller, puis relancer')
-  } else {
-    /**
-     * CONTRE-PREUVE — elle sabote l'INSTRUMENT (leçon n°104) : on retire un id
-     * d'une des listes attendues, et l'oracle doit le voir. Elle interroge la
-     * capacité du banc à VOIR un écart, pas l'état de la sélection, donc elle
-     * survit à tous les correctifs.
-     */
-    const uneCle = Object.keys(IDS_AVANT)[0]
-    const ampute = (IDS_AVANT[uneCle] ?? '').split(',').slice(1).join(',')
-    j.cas('contre-preuve · une liste d’ids amputée d’un élément DOIT faire tomber la comparaison',
-      'l’oracle accepte une liste amputée', `${ampute.length} vs ${(IDS_AVANT[uneCle] ?? '').length} caractères`,
-      ampute === IDS_AVANT[uneCle], { contrePreuve: true })
+  return out
+}
+
+/* ═══════════ MODE CAPTURE — `npm run banc:capture-marquee` ═══════════ */
+if (process.argv.includes('--capture')) {
+  const out = await relever()
+  writeFileSync(FICHIER_BASE, JSON.stringify(out, null, 1))
+  const n = Object.keys(out.ids).length
+  console.log(`\n══ ligne de base ÉCRITE — ${FICHIER_BASE}`)
+  console.log(`  build ${out.build} · arbre ${out.propre ? 'PROPRE' : '⚠️ MODIFIÉ'} · ${n} combinaisons`)
+  console.log(`\n  → renseigne BASE_ATTENDUE = '${out.build}' dans bancs/banc-selection-marquee.mjs`)
+  process.exit(out.propre ? 0 : 1)
+}
+
+/* ═══════════════════════ MODE ORDINAIRE ═══════════════════════ */
+const base = existsSync(FICHIER_BASE) ? JSON.parse(readFileSync(FICHIER_BASE, 'utf8')) : null
+
+await jouer('BANC — marquee de sélection : rectangle et ellipse sur primitives.ts', async (j) => {
+  j.cas('prémisse · ligne de base présente, relevée sur le bon commit et sur un `src` PROPRE',
+    `fichier présent · build ${BASE_ATTENDUE} · src propre au relevé`,
+    base === null
+      ? `ABSENT — joue « npm run banc:capture-marquee » sur ${BASE_ATTENDUE} nu`
+      : `build ${base.build} · arbre ${base.propre ? 'propre' : '⚠️ MODIFIÉ'} · ${base.quand}`,
+    base !== null && base.build === BASE_ATTENDUE && base.propre === true)
+
+  const mesure = await relever()
+  const cles = base === null ? Object.keys(mesure.ids) : Object.keys(base.ids)
+  j.cas('prémisse · les 24 combinaisons ont été jouées des deux côtés',
+    '24 combinaisons', `${cles.length} attendues · ${Object.keys(mesure.ids).length} mesurées`,
+    cles.length === 24 && Object.keys(mesure.ids).length === 24)
+
+  for (const cle of cles) {
+    const attendu = base === null ? null : base.ids[cle]
+    const obtenu = mesure.ids[cle] ?? ''
+    j.cas(`marquee · ${cle} attrape EXACTEMENT les mêmes traits qu’avant P4`,
+      attendu === null ? '(pas de témoin)' : `${attendu.split(',').filter(Boolean).length} id(s)`,
+      `${obtenu.split(',').filter(Boolean).length} id(s)`,
+      attendu !== null && obtenu === attendu)
   }
+
+  /**
+   * CONTRE-PREUVE — elle sabote l'INSTRUMENT (leçon n°104) : on ampute une des
+   * listes attendues d'un élément, et l'oracle doit le voir. Elle interroge la
+   * capacité du banc à VOIR un écart, jamais l'état de la sélection, donc elle
+   * survit à tous les correctifs.
+   */
+  const uneCle = cles[0]
+  const reference = base === null ? '' : (base.ids[uneCle] ?? '')
+  const ampute = reference.split(',').slice(1).join(',')
+  j.cas('contre-preuve · une liste d’ids amputée d’un élément DOIT faire tomber la comparaison',
+    'l’oracle accepte une liste amputée', `${ampute.length} vs ${reference.length} caractères`,
+    ampute === reference, { contrePreuve: true })
+
+  /**
+   * CE QUE CE BANC NE VOIT PAS, déclaré plutôt que tu (leçon n°122) : un
+   * polygone déplacé de moins que l'écart au trait le plus proche attrape les
+   * mêmes ids. La preuve directe serait la comparaison de `marqueeBuf` octet à
+   * octet, et elle demande une sonde que `__encre` n'expose pas aujourd'hui.
+   */
+  j.nonJoue('le POLYGONE lui-même est identique octet à octet',
+    '`__encre` n’expose pas `marqueeBuf` — pour monter ce cas, publier une sonde de lecture seule à côté de `__encre.selection()`, puis comparer les tableaux plats des deux côtés')
 })
 ```
 
 Ajouter dans `package.json` :
 
 ```json
-    "banc:selection-marquee": "node bancs/banc-selection-marquee.mjs"
+    "banc:selection-marquee": "node bancs/banc-selection-marquee.mjs",
+    "banc:capture-marquee": "node bancs/banc-selection-marquee.mjs --capture"
 ```
 
-⚠️ Deux points à **vérifier au code avant de lancer** : le sélecteur des onglets de mode (`#btn-sel-mode-rect` / `#btn-sel-mode-ellipse`) se relève dans `src/tools.ts` (`SEL_MODES`, ~ligne 903) — `bancs/pilote.mjs` documente le motif ; et la sonde de sélection, par `grep -n "selection" src/main.ts | grep "__encre"` — si `__encre` n'expose pas la sélection sous ce nom, employer celui qu'il expose, **jamais** en ajouter un second.
+⚠️ Deux points à **vérifier au code avant de lancer** : le sélecteur des onglets de mode (`#btn-sel-mode-rect` / `#btn-sel-mode-ellipse`) se relève dans `src/tools.ts` (`SEL_MODES`, ~ligne 903) — `bancs/pilote.mjs` documente le motif ; et la sonde de sélection, par `grep -n "selection" src/main.ts | grep "__encre"` — si `__encre` l'expose sous un autre nom, employer celui-là, **jamais** en ajouter un second.
 
-- [ ] **Step 2 : relever les ids sur l'arbre NON MODIFIÉ**
+- [ ] **Step 2 : relever la ligne de base sur l'arbre NU**
 
 ```bash
+git status --porcelain -- src   # doit être VIDE
+git rev-parse --short HEAD      # le commit à reporter dans BASE_ATTENDUE
 npm run dev &
-npm run banc:selection-marquee
+npm run banc:capture-marquee
 ```
 
-Attendu : un cas `NON JOUÉ`, une note `IDS_AVANT = {...}` avec 24 entrées, code de sortie **3**. Coller le JSON dans `IDS_AVANT`, relancer : 24 cas verts et la contre-preuve qui tombe (l'arbre est comparé à lui-même — le seul moment où c'est acceptable).
+Attendu : `ligne de base ÉCRITE`, `arbre PROPRE`, 24 combinaisons, et la ligne `→ renseigne BASE_ATTENDUE = '…'`. Reporter le commit, puis lancer le banc ordinaire : **26 cas verts**, la contre-preuve qui tombe, un cas non joué déclaré, code de sortie **3**.
 
 - [ ] **Step 3 : P4 — `marqueePoly` consomme `src/primitives.ts`**
 
@@ -3834,7 +3954,7 @@ import { boiteDuGeste, ellipsePlat, ellipsePoints, ellipseSegments, linePoints, 
 npm run banc:selection-marquee
 ```
 
-Attendu : **les 24 mêmes listes d'ids**, donc 24 cas verts, la contre-preuve qui tombe, code **0**. Toute différence signale que la boîte de geste ou le nombre de segments a changé : **relire le diff, jamais rerelever les ids**.
+Attendu : **les 24 mêmes listes d'ids** que dans `bancs/ligne-de-base-marquee.json`, donc 26 cas verts, la contre-preuve qui tombe, et le code **3** du cas non joué. Toute différence d'ids signale que la boîte de geste ou le nombre de segments a changé : **relire le diff, et surtout ne jamais rejouer `banc:capture-marquee`** — ce serait effacer le témoin avec le défaut qu'il vient d'attraper.
 
 - [ ] **Step 5 : écrire les cas de banc de P5 et de `dessin.primitive`, qui échouent**
 
@@ -4364,7 +4484,7 @@ npm run build 2>&1 | grep -E "error|dist/assets/.*\.js"
 - [ ] **Step 13 : commit**
 
 ```bash
-git add src/primitives.ts src/quickshape.ts src/main.ts src/api bancs/banc-selection-marquee.mjs bancs/banc-api.mjs package.json
+git add src/primitives.ts src/quickshape.ts src/main.ts src/api bancs/banc-selection-marquee.mjs bancs/ligne-de-base-marquee.json bancs/banc-api.mjs package.json
 git commit -m "$(cat <<'EOM'
 Primitives P4+P5 et dessin.primitive — la marquee, QuickShape et l'API consomment tous src/primitives.ts : le dépôt n'a plus qu'UN producteur de formes
 
@@ -4392,7 +4512,10 @@ RAS · aucun travail de fond · chemins de geste inchangés · oracles sur les
 ids et sur `strokes[]`, aucun pixel.
 
 Bancs : `banc:selection-marquee` — 24 combinaisons (3 documents × 2 modes ×
-4 régimes) attrapent les mêmes ids qu'avant, ids relevés AVANT la tranche ;
+4 régimes) attrapent les mêmes ids qu'avant, relevés AVANT la tranche dans
+`bancs/ligne-de-base-marquee.json` sur un `src` PROPRE (motif de
+`banc-etage.mjs`), plus un cas NON JOUÉ déclaré : le polygone octet à octet
+demanderait une sonde que `__encre` n'expose pas ;
 `banc:quickshape` inchangé et vert au bit ; `banc:primitives` vert ;
 `banc:api` vert, 16 cas de plus, dont le carré de l'API à 65 points — le
 compte de `rectPoints`, que deux producteurs ne partageraient pas.
@@ -6948,8 +7071,11 @@ Dans `src/api/commandes/dessin.ts`, ajouter la commande :
          * 2³² de leur place. La dette est écrite dans docs/api.md.
          */
         if (r.nd !== 0) {
-          throw erreur('verrou',
-            `dessin.texte : le module de texte vit en repère de racine, et ce cadre est dans le nœud ${r.nd}. Utilise dessin.chemins, ou un cadre de racine.`)
+          // `budget` et non `verrou` : rien n'est verrouillé, c'est une portée
+          // que le module de texte n'a pas encore. Le message dit la RÈGLE et
+          // la sortie, pas seulement le refus (leçon n°64).
+          throw erreur('budget',
+            `dessin.texte : texte en racine seulement — le module de texte vit en repère de racine, et ce cadre est dans le nœud ${r.nd}. Utilise dessin.chemins, ou un cadre de racine.`)
         }
         const layerId = calqueVise(e.calqueId)
         const avant = hote.calqueCourant()
@@ -7740,7 +7866,7 @@ Le document couvre, dans cet ordre, et **sans aucun renvoi à un fichier de code
 5. **La file et le budget** — rien ne s'exécute à l'appel, le drainage a lieu après le rendu sous 3 ms, un geste réel suspend tout, `perf.mesurer` observe pendant ce temps.
 6. **Le rythme vivant** — ce qu'il fait, ses deux conditions, et ce qu'il rend quand il retombe sur `instant`.
 7. **Le brouillon** — ouvrir, dessiner, capturer, corriger, valider ou rejeter ; un seul pas d'annulation.
-8. **Ce que l'API ne fait pas encore, et pourquoi** — la liste exacte des écarts nommés par ce plan : `objets.modifier` sans `opacite` ni `calqueId` (aucune op d'historique) ; `dessin.texte` refusé dans un cadre profond (le module de texte vit en repère de racine) ; `fichiers.exporter` sans SVG ni PDF (leurs planificateurs prennent un cadre nommé, pas un rectangle) ; pas de gomme programmatique ni de sélection libre (hors périmètre, spec §11).
+8. **Ce que l'API ne fait pas encore, et pourquoi** — la liste exacte des écarts nommés par ce plan : `objets.modifier` sans `opacite` ni `calqueId` (aucune op d'historique) ; `dessin.texte` refusé dans un cadre profond par un code `budget` (« texte en racine seulement » — le module de texte vit en repère de racine) ; `fichiers.exporter` sans SVG ni PDF (leurs planificateurs prennent un cadre nommé, pas un rectangle) ; pas de gomme programmatique ni de sélection libre (hors périmètre, spec §11).
 
 - [ ] **Step 10 : auto-checklist des 6 classes**
 
