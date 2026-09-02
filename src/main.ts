@@ -12,7 +12,8 @@ import {
   type Shader,
 } from 'pixi.js'
 import { dansUnChamp, capteLesFleches } from './champs'
-import { quickShape, linePoints, ellipsePoints, type ShapeResult } from './quickshape'
+import { quickShape, type ShapeResult } from './quickshape'
+import { ellipsePoints, linePoints } from './primitives'
 import { DebugOverlay } from './debug'
 import {
   COULEURS,

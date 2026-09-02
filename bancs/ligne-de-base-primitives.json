@@ -1,0 +1,17 @@
+{
+ "build": "0da15cc",
+ "propre": true,
+ "quand": "2026-09-02T20:01:07.389Z",
+ "semis": {
+  "h": "5d63f123",
+  "traits": 200
+ },
+ "temoin": {
+  "h": "e75c99c5",
+  "traits": 3,
+  "formes": [
+   "line",
+   "ellipse"
+  ]
+ }
+}

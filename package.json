@@ -60,7 +60,9 @@
     "banc:popover": "node bancs/banc-popover-geste.mjs",
     "banc:a3": "node bancs/banc-a3-fenetre-loupe.mjs",
     "banc:barres": "node bancs/banc-deux-barres.mjs",
-    "banc:loupes-orphelines": "node bancs/banc-loupes-orphelines.mjs"
+    "banc:loupes-orphelines": "node bancs/banc-loupes-orphelines.mjs",
+    "banc:primitives": "node bancs/banc-primitives.mjs",
+    "banc:capture-primitives": "node bancs/banc-primitives.mjs --capture"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
