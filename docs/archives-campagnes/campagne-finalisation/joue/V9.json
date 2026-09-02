@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "HSB : aperçu vivant, ⌘Z refusé (« Ajustement en cours — Appliquer, Annuler »), Échap ok / au bit focus document ; Appliquer/⌘Z/⇧⌘Z 1881579136→1686010057→1881579136→1686010057 ; flou sur calque puis retiré ; masque 1 trait(s)",
  "note": "Ressenti à Reda : le flou au dézoom (9.5 g7, tuiles sans effets), le grain à fort zoom, la trame qui grossit (9.8). Arbitrages A/B (masque par calque, voie V sans masque) = direction. Réglages via ajustRegler (les curseurs sont générés dans #ajust-canaux).",
- "date": "2026-09-02 00:55",
- "par": "garde-3",
+ "date": "2026-09-02 04:22",
+ "par": "rejeu-bloc2",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/V9-hsb-apercu.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/V9-flou.jpg"

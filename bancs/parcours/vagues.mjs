@@ -108,6 +108,14 @@ const nbTraits = async (ctx) => (await ctx.pilote.etat(ctx.page)).traits
 
 /* ───────────────────────────── les parcours ───────────────────────────── */
 
+/** Depuis N32, le premier posé sur le canvas REFERME un panneau ouvert (et est
+ * consommé) : on ferme le panneau Guides AVANT chaque trait et on le rouvre AVANT
+ * chaque bouton `#gd-*` — dette d'instrument, pas un défaut de l'app. */
+async function guidesPanneau(page, ouvert) {
+  const est = await page.evaluate(() => document.getElementById('guides')?.classList.contains('ouvert') === true)
+  if (est !== ouvert) { await page.click('#btn-guides'); await page.waitForTimeout(150) }
+}
+
 export const PARCOURS = {
   /**
    * V4 — sensation & entrée pro. Prouve : le neutre (trait à pression variable,
@@ -459,18 +467,22 @@ export const PARCOURS = {
       await pilote.choisirOutil(page, 'stylo')
       const g0 = await page.evaluate(() => window.__encre.guides())
       const t0 = await nbTraits(ctx)
+      await guidesPanneau(page, false)
       await tracer(ctx, onde(300, 560, 200, 30, 24))
       j.cas('neutre · guides éteints, un trait = un trait', 'actif faux, +1', { actif: g0.actif, mode: g0.etat.mode, traits: await nbTraits(ctx) }, g0.actif === false && (await nbTraits(ctx)) === t0 + 1)
 
       // 1. Symétrie V par les boutons du panneau.
       await page.click('#btn-guides'); await page.waitForTimeout(150)
       j.cas('panneau guides ouvert', true, await visible(page, '#guides'), await visible(page, '#guides'))
+      await guidesPanneau(page, true)
       await page.click('#gd-symetrie'); await page.waitForTimeout(80)
+      await guidesPanneau(page, true)
       await page.click('#gd-sym-v'); await page.waitForTimeout(80)
       const g1 = await page.evaluate(() => window.__encre.guides())
       j.cas('symétrie V allumée', 'mode symetrie, sym v, copies 2', { mode: g1.etat.mode, sym: g1.etat.sym, copies: g1.copies, actif: g1.actif }, g1.etat.mode === 'symetrie' && g1.etat.sym === 'v' && g1.copies === 2)
       const t1 = await nbTraits(ctx)
       // Trait à DROITE de l'axe (centre de la vue) : le panneau guides couvre le bas-gauche.
+      await guidesPanneau(page, false)
       await tracer(ctx, onde(860, 1080, 560, 30, 24))
       const v1 = await vivants(page)
       const neufs = v1.slice(-2)
@@ -484,8 +496,12 @@ export const PARCOURS = {
 
       // 2. Drawing Assist : il n'existe que sous un guide qui CONTRAINT (grille, perspective) —
       // on passe en Grille par son bouton, la case apparaît, on la coche par son label.
-      await page.click('#gd-grille'); await page.waitForTimeout(100)
+      await guidesPanneau(page, true)
+      await page.click('#gd-grille'); await page.waitForTimeout(150)
+      const etatGd = await page.evaluate(() => ({ ouvert: document.getElementById('guides')?.classList.contains('ouvert'), mode: window.__encre.guides().etat.mode, bloc: getComputedStyle(document.getElementById('gd-assist-bloc')).display, panneau: getComputedStyle(document.getElementById('guides')).display, popover: document.querySelector('.popover.ouvert')?.id }))
+      j.cas('prémisse · panneau Guides rouvert, mode grille, bloc Assist affiché', 'ouvert, grille, block', JSON.stringify(etatGd), etatGd.ouvert === true && etatGd.mode === 'grille' && etatGd.bloc !== 'none')
       const blocVisible = await visible(page, '#gd-assist-bloc')
+      await guidesPanneau(page, true)
       await page.click('#gd-assist-bloc label'); await page.waitForTimeout(80)
       const g2 = await page.evaluate(() => ({ ...window.__encre.guides().assist, mode: window.__encre.guides().etat.mode, coche: document.getElementById('gd-assist').checked }))
       j.cas('Grille → Drawing Assist coché par son label', 'bloc visible, contraint vrai, case cochée', { blocVisible, ...g2 }, blocVisible && g2.contraint === true && g2.coche === true)
@@ -493,6 +509,7 @@ export const PARCOURS = {
       // Trajectoire QUI ONDULE en x (±40 px) le long d'une verticale : l'assist doit l'écraser.
       const zig = []
       for (let i = 0; i <= 30; i++) zig.push([1000 + 40 * Math.sin(i / 3), 300 + i * 8, 0.5])
+      await guidesPanneau(page, false)
       await tracer(ctx, zig)
       const v2 = await vivants(page)
       const d = await dernier(page)
@@ -507,14 +524,17 @@ export const PARCOURS = {
       j.cas('assist · l’ondulation de ±40 px est écrasée sur une famille de la grille', 'résidu ⊥ < 0,5 px après le verrou, corde à 0° ou 90° (±0,5°) ; dessiné : ±40 px',
         { residuPx: ga.ecartCorde, ecartFamilleDeg: +surFamille.toFixed(2), pointsMesures: n, traits: v2.length - t2 }, ga.ecartCorde < 0.5 && surFamille < 0.5 && v2.length - t2 >= 1)
       const largeurPx = ga.ecartCorde
+      await guidesPanneau(page, true)
       await page.click('#gd-assist-bloc label'); await page.waitForTimeout(60)
 
       // 3. « Aucun » éteint le guide.
+      await guidesPanneau(page, true)
       await page.click('#gd-aucun'); await page.waitForTimeout(80)
       const g3 = await page.evaluate(() => window.__encre.guides())
       j.cas('« Aucun » éteint', 'actif faux, mode aucun', { actif: g3.actif, mode: g3.etat.mode }, g3.actif === false && g3.etat.mode === 'aucun')
       // CONTRE-PREUVE : « sans guide, un trait fait encore deux traits » DOIT tomber.
       const t3b = await nbTraits(ctx)
+      await guidesPanneau(page, false)
       await tracer(ctx, onde(860, 1080, 640, 20, 20))
       j.cas('CP · guide éteint, un trait en fait deux', '+2 (doit tomber)', { poses: (await nbTraits(ctx)) - t3b }, (await nbTraits(ctx)) - t3b === 2, { contrePreuve: true })
       await page.click('#btn-guides'); await page.waitForTimeout(120)

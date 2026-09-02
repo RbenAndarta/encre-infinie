@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "brosses : trait +0, popover fermé · couleur : trait +0, popover fermé · contre-preuve sans popover : trait +1",
  "note": "Constat n°32 CODÉ (impl-n32) : le posé du canvas ferme les popovers NON flottants et est consommé (aucun trait, aucun drapeau). Le compagnon couleur DÉTACHÉ garde son contrat — cas 6 de `npm run banc:popover`.",
- "date": "2026-09-02 03:04",
- "par": "garde",
+ "date": "2026-09-02 04:16",
+ "par": "rejeu-bloc2",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N32-brosses.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/N32-couleur.jpg"

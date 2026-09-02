@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "import (caméra fichier 12345/6789/×2) → caméra déplacée (12852.8, 7095.6) → 🏠 Session ramène à (12345, 6789) ×2 ; 🐣 = premier trait ; 🌍 = touche f au bit ; capture : vue après 🏠",
  "note": "",
- "date": "2026-09-01 23:06",
- "par": "agent-jour",
+ "date": "2026-09-02 04:16",
+ "par": "rejeu-bloc2",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/J4-session.jpg"
  ],

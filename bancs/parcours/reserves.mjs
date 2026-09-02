@@ -819,13 +819,19 @@ export const PARCOURS = {
     consigne: 'Ouvre le panneau Calques (L) et la bibliothèque de brosses, dessine 10 traits rapides ; ferme tout, redessine. Le trait suit-il la pointe pareil dans les deux cas ? Toute traîne panneau ouvert = à signaler.',
     async jouer(ctx) {
       const { page, j, harnais } = ctx
-      const calquesOuvert = () => page.evaluate(() => document.getElementById('calques')?.classList.contains('ouvert') === true)
-      // le pinceau AVANT d'ouvrir le panneau : `choisirOutil` bascule les popovers et replierait Calques (mesuré)
+      // Depuis N32, un panneau ancré se REFERME au premier geste sur le canvas : la
+      // seule surface floutée qui survit à un trait est le compagnon Couleur DÉTACHÉ
+      // (⇱, flottant). C'est lui qu'on ouvre pour mesurer le compositeur.
+      const calquesOuvert = () => page.evaluate(() => document.getElementById('palette')?.classList.contains('ouvert') === true)
       await ctx.pilote.choisirOutil(page, 'pinceau')
       await ctx.pilote.reglerTaille(page, 10)
-      await page.click('#btn-calques')
+      await page.click('#btn-couleur')
       await page.waitForTimeout(200)
-      j.cas('prémisse · panneau Calques ouvert (surfaces floutées)', 'ouvert', String(await calquesOuvert()), await calquesOuvert())
+      const etatPal = await page.evaluate(() => ({ ouvert: document.getElementById('palette')?.classList.contains('ouvert'), popover: document.querySelector('.popover.ouvert')?.id, detacher: document.querySelectorAll('#selecteur-couleur .cc-detacher').length, visible: (document.querySelector('#selecteur-couleur .cc-detacher')?.getBoundingClientRect().width ?? 0) > 0 }))
+      j.cas('prémisse · palette ouverte et bouton ⇱ visible', 'ouvert, 1 bouton visible', JSON.stringify(etatPal), etatPal.ouvert === true && etatPal.visible)
+      await page.click('#selecteur-couleur .cc-detacher')
+      await page.waitForTimeout(200)
+      j.cas('prémisse · compagnon Couleur détaché ouvert (surface floutée qui survit au geste)', 'ouvert', String(await calquesOuvert()), await calquesOuvert())
       const mesure = async (attenduOuvert) => {
         await page.evaluate(() => window.__encre.perf())
         const out = []
@@ -847,11 +853,12 @@ export const PARCOURS = {
       const avec = await mesure(true)
       const cap = await ctx.capture('panneau-ouvert')
       j.cas('prémisse · le panneau est resté ouvert pendant les trois traits', 'ouvert à chaque trait', String(avec.resteOuvert), avec.resteOuvert)
-      // fermeture par la touche L (le bouton re-tapé sous panneau ouvert ne replie pas ici)
+      // fermeture : ré-ancrer (⇱) puis le bouton Couleur
       await page.evaluate(() => document.activeElement?.blur?.())
-      await page.keyboard.press('l')
-      await page.waitForTimeout(200)
-      if (await calquesOuvert()) { await page.click('#btn-calques'); await page.waitForTimeout(200) }
+      // ré-ancrer (le ⇱ vit dans la fenêtre détachée), puis refermer par le bouton Couleur
+      await page.evaluate(() => { const b = document.querySelector('.cc-detacher'); if (b) b.click() })
+      await page.waitForTimeout(150)
+      if (await calquesOuvert()) { await page.click('#btn-couleur'); await page.waitForTimeout(200) }
       const ferme = !(await calquesOuvert())
       j.cas('prémisse · panneau refermé', 'fermé', String(ferme), ferme)
       const sans = await mesure(false)

@@ -2238,7 +2238,7 @@ seule (le trait paraît décalé de sa boîte ; la vignette ne montre pas la
 rotation ?). → **À REPRODUIRE en parcours humain (bloc 0 de la campagne) AVANT
 toute hypothèse** : dupliquer un calque, sélectionner un trait, tourner de −25°
 à la poignée puis au champ ; comparer boîte / encre / vignette / undo, capture à
-chaque pas. **Statut : OUVERT, non reproduit.**
+chaque pas. **Statut : REPRODUIT (nœud jaune) et CORRIGÉ le 2026-09-02, commit 6da69d9 — campagne de finalisation, bloc 2.**
 
 ## CONSTAT N°29 DE REDA (2026-08-26) — CALQUE DUPLIQUÉ + ALPHA LOCK + RECOLORÉ, PUIS DÉPLACÉ : « tout le bruit des traits » apparaît, et « le déplacement se fait en aveugle »
 
@@ -2261,8 +2261,7 @@ pointeur, le résultat n'apparaît qu'au relâché. À vérifier au code avant t
 l'aperçu de déplacement passe-t-il par le COMPOSITEUR des calques (Alpha Lock,
 opacité, visibilité) ou par les meshes bruts ? est-il rendu à chaque frame
 pendant le glisser (cf. « six drapeaux au lieu d'une machine à états », 11B) ?
-**Statut : OUVERT, à reproduire en parcours (dupliquer → Alpha Lock →
-recolorer → tout sélectionner → glisser) avec capture PENDANT le glisser.**
+**Statut : (a) REPRODUIT et CORRIGÉ le 2026-09-02, commit f191b52 ; (b) NON reproduit (l'aperçu suit) — à revoir avec Reda sur son document.**
 
 ## CONSTAT N°30 DE REDA (2026-08-26) — ENTRÉE DOIT VALIDER, DÉSÉLECTIONNER ET REVENIR À LA POINTE
 
@@ -2274,7 +2273,7 @@ changements faits puis désélectionne automatiquement la sélection pour reveni
 Cible : **Entrée** = appliquer la transformation en cours, vider la sélection,
 réactiver l'outil de dessin précédent ; **Échap** = annuler la transformation
 (et, arbitrage encore ouvert du 31/08, fermer ou non le panneau). Règle UX de
-Reda : jamais d'état sans sortie évidente. **Statut : DEMANDE, non codée.**
+Reda : jamais d'état sans sortie évidente. **Statut : CODÉ le 2026-09-02, commit eb3507f (⏎ valide dès qu'un geste a modifié, Échap en vol annule et garde la sélection).**
 
 ## CONSTAT N°31 DE REDA (2026-08-26) — LE MODAL DE SÉLECTION EST « TRÈS MAL PRÉSENTÉ », « BEAUCOUP TROP D'OPTIONS SUR UN SEUL MODAL », « TOUT EST POSÉ EN VRAC »
 
@@ -2293,9 +2292,7 @@ Cible (cap V1 = parité Procreate, `docs/procreate-handbook/` § Selections et
 (Libre · Uniforme · Distorsion · Déformation | Magnétisme · Retourner H ·
 Retourner V · Rotation 45° · Ajuster à l'écran · Réinitialiser). Le reste (ordre
 ⤒↑↓⤓, Grouper, Verrouiller, Même couleur/brosse/calque, Simplifier) quitte le
-modal pour un menu secondaire ou le menu contextuel. **Statut : REFONTE À
-CONCEVOIR (skill frontend-design + handbook, maquette validée par Reda) puis à
-coder — rejoint la dette « trio » de la vague 6.**
+modal pour un menu secondaire ou le menu contextuel. **Statut : maquette écrite (campagne, maquette-n31.md), codage en cours (bloc 3).**
 
 ## CONSTAT N°32 DE REDA (2026-08-26) — ON PEUT DESSINER AVEC UN MODAL OUVERT (brosses, couleur…)
 
@@ -2306,7 +2303,7 @@ Cible Procreate : un popover (bibliothèque de brosses, couleur, calques,
 réglages) se ferme au premier geste sur le canvas, et le geste qui ferme NE
 DESSINE PAS (vague 4 : la paume ou le tap qui ferme ne coûte pas de trait).
 Inventorier d'abord tous les popovers et leur sortie (règle UX : indicateur +
-sortie). **Statut : DEMANDE, non codée ; l'inventaire des popovers d'abord.**
+sortie). **Statut : CODÉ le 2026-09-02, commit d664bf5 (inventaire des 10 popovers, fermeture au premier posé, geste consommé).**
 
 
 ## CONSTAT N°33 — TROUVÉ PAR LA CAMPAGNE (2026-09-02, bloc 2, tranche N29a) — UN TRAIT TRACÉ SOUS ALPHA LOCK À OPACITÉ < 1 EST INVISIBLE PENDANT LE TRACÉ

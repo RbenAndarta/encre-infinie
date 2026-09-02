@@ -3,17 +3,17 @@
  "onglet": "reserves",
  "mode": "SCRIPTÉ",
  "verdict": "OK",
- "preuve": "découpe tremblée OK (manque 3.11 %, débord 1.81 %) — les dents se JUGENT sur la capture coupure-zoom (×5)",
+ "preuve": "découpe tremblée OK (manque 1.17 %, débord 3.11 %) — les dents se JUGENT sur la capture coupure-zoom (×5)",
  "note": "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R9-loin.jpg /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/R9-coupure-zoom.jpg",
- "date": "2026-09-01 23:08",
- "par": "agent-reserves",
+ "date": "2026-09-02 04:22",
+ "par": "rejeu-bloc2",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/R9-loin.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/R9-coupure-zoom.jpg"
  ],
  "lignes": [
   "· prémisse · le lasso tremblé arme puis matérialise une découpe | 1 en attente, puis traits en hausse | enAttente 1 · traits 2 → 5 | OK",
-  "· le morceau ne perd pas d’encre | manque < 4 % | manque 3.11 % · débord 1.81 % · pris 5473 | OK",
+  "· le morceau ne perd pas d’encre | manque < 4 % | manque 1.17 % · débord 3.11 % · pris 5473 | OK",
   "· prémisse · zoomé sur la coupure | zoom > 4 | tzoom 4.8 | OK",
   "⊘ contre-preuve · rien n’a été découpé | doit tomber : doit tomber | traits 5 vs 2 | TOMBE (bon)"
  ],

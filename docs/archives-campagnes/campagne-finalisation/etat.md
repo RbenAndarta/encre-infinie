@@ -4,19 +4,19 @@ Démarrage : 2026-09-01 (soir), branche `vague10-theme` à bf99a30, `main` intac
 Goal actif : blocs 0 → 5 (voir docs/prompts-reprise.md § CAMPAGNE FINALISATION), borne 24 h / 300 tours.
 
 ## Bloc en cours
-Bloc 2 — 5/7 KO committés (D111, V9, B54, N29a+n°33, N30 eb3507f) ; N32 en cours (Opus) ; reste N28. Progression ≈ 55 %.
+Bloc 2 — 6/7 committés ; N28 livré + mémo (2e garde en cours) ; rejeu complet du pupitre en cours sur l'arbre corrigé. Progression ≈ 62 %.
 
 ## Lignes jouées
 73/73, 0 sans preuve (52 OK · 3 KO · 18 MAIN)
 
 ## KO ouverts / fermés
-Ouverts : N32 (en cours), N28. Fermés : D111, V9, J9/B54, N29a, n°33, N30, encre fine, D31, M1-M3.
+Ouvert : N28 (garde 2). Fermés : D111, V9, J9/B54, N29a, n°33, N30, N32, encre fine, D31, M1-M3.
 
 ## Derniers commits
-eb3507f (N30), f191b52 (N29+n°33), 908ab98, 1e59910 (B54), 0d558ba (V9), 2ffbcab (D111), cb929ec, 077cb97. main intact 799d752.
+d664bf5 (N32), eb3507f (N30), f191b52 (N29+n°33), 908ab98, 1e59910 (B54), 0d558ba (V9), 2ffbcab (D111), cb929ec, 077cb97. main intact.
 
 ## Prochain pas
-N32 → garde → commit ; N28 (nœud jaune) + micro-tranche « Échap pointe posée sans mouvement = désarmer sans désélectionner » (question de la 2e garde N30) ; puis bloc 3.
+Commit N28 → reverser les JSON du rejeu → republier le pupitre → bloc2.md → bloc 3 (deux barres, main.ts + index.html + prefs.ts).
 
 ## Journal
 - 2026-09-01 22:50 — vérifications faites (context7, chrome-devtools, superpowers 6.3.0), dossier créé.
@@ -26,3 +26,4 @@ N32 → garde → commit ; N28 (nœud jaune) + micro-tranche « Échap pointe po
 - 2026-09-02 00:11 — blocs 0 et 1 COMMITTÉS (077cb97, cb929ec) ; pupitre republié en place (artifact b04e3d0a) ; worktree bloc 1 retiré ; bloc 2 lancé (3 implémenteurs Opus en parallèle sur fichiers disjoints).
 - 2026-09-02 01:00 — bloc 2 : D111, V9, B54 committés après deux gardes chacun (réserves appliquées : prédicat partagé src/champs.ts, Échap du panneau Texte, depthMask forcé, plafond gardé à 12 Mpx = question pour Reda). banc:echap neuf. N29a lancé.
 - 2026-09-02 02:45 — N30 committé (eb3507f) après deux gardes ; N32 lancé. Question ouverte (2e garde N30) : pointe posée dans la boîte sans mouvement, ⏎ est refusé avec toast mais Échap désélectionne en silence — à rendre cohérent (désarmer, garder la sélection) dans la tranche N28.
+- 2026-09-02 04:16 — N32 committé (d664bf5) ; N28 livré (jaune sous la boîte, cadre orienté englobant, marqueur « Cadre », Échap posé désarme) + mémo de coût après garde ; parcours N29 réparé (dette d'instrument créée par N32) ; brouillon sortie-testeurs.md écrit.

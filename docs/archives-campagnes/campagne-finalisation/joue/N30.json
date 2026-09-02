@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "⏎ : sélection 0, outil paint (bouton brosse), déplacement conservé — demande CODÉE",
  "note": "Constat n°30 codé le 2026-09-02 : ⏎ valide (rien n’est défait), vide la sélection et rend la dernière brosse ; Échap en pleine transformation annule le geste et GARDE la sélection (banc-gestes-interrompus, cas 22 et 23).",
- "date": "2026-09-02 02:40",
- "par": "garde",
+ "date": "2026-09-02 04:16",
+ "par": "rejeu-bloc2",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N30-apres-entree.jpg"
  ],

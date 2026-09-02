@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "ni pire qu'annoncé : 14 px passe (obl/perp) ; frontière mesurée à zoom 1 — oblique rien refusé dès 6 px / 6 px passe, perpendiculaire rien refusé dès 6 px / 6 px passe (annoncé 12 refusé / 14 passe)",
  "note": "",
- "date": "2026-09-01 23:12",
- "par": "agent-reserves",
+ "date": "2026-09-02 04:23",
+ "par": "rejeu-bloc2",
  "captures": [],
  "lignes": [
   "… obl 6 px → PASSE ({\"transverse\":true,\"troncons\":2,\"largeurs\":[32.89],\"pris\":null})",

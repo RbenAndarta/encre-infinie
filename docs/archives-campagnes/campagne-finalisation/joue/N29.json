@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "repos : couleur 30.3 % de la fenêtre · PENDANT : 23.4 % (confinée), centre dx 148 px (suit) · après : 23.4 %",
  "note": "Aucun des deux défauts ne se reproduit en headless sur ce montage (5 traits + remplissage) ; si Reda le revoit, préciser le nombre de traits et la brosse.",
- "date": "2026-09-02 01:33",
- "par": "n29b",
+ "date": "2026-09-02 04:15",
+ "par": "rejeu-bloc2",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N29-repos.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/N29-pendant.jpg",
@@ -19,6 +19,7 @@
   "· Alpha Lock sur A′ | alphaLock true, badge α | {\"alphaLock\":true,\"badge\":true} | OK",
   "· Remplir sous Alpha Lock → un trait-rectangle verrouillé alpha | item « Remplir l’encre (Alpha Lock) », 6 traits sur A′ dont 1 alock de la couleur | {\"itemFill\":\"Remplir l’encre (Alpha Lock)\",\"n\":6,\"fill\":{\"id\":11,\"bbox\":[-530,-450,250,190]},\"toast\":\"Encre du calque recolorée (Alpha Lock)\"} | OK",
   "· repos : l’encre du tag est recolorée, le papier reste papier | fill > 3 % de la fenêtre, noir ≈ 0 (recouvert), papier majoritaire | {\"fill\":52504,\"noir\":0,\"papier\":119939,\"autre\":957,\"total\":173400,\"part\":0.303} | OK",
+  "· panneau Calques refermé avant le glisser | fermé (le 1er posé sur le canvas est consommé sinon, n°32) | false | OK",
   "· ⌘A → toute l’encre de A′ | sélection 6 | {\"selection\":6,\"toast\":\"Tout sélectionner — 6 traits sur le calque actif\"} | OK",
   "· outil Transformation garde la sélection | sélection 6 | 6 | OK",
   "· boîte de sélection autour du tag | centre dans la fenêtre | {\"centre\":[500,370],\"largeur\":780,\"hauteur\":640} | OK",
