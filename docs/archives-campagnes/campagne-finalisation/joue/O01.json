@@ -1,0 +1,20 @@
+{
+ "id": "O01",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "table [0,0,1,2,2,2,2,2,2,2,2] ; gestes(1) fait rougir exactement les 2 cas de queue (6 et 10 doigts)",
+ "note": "",
+ "date": "2026-09-02 07:43",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· auto-test sain | 0 échec | 0 | OK",
+  "· table d’usine | [0,0,1,2,2,2,2,2,2,2,2] | [0,0,1,2,2,2,2,2,2,2,2] | OK",
+  "· queue non nulle (6→10 doigts) | toutes = 2 (Rétablir) | [2,2,2,2,2] | OK",
+  "⊘ sabotage `gestes(1)` : la queue se perd | doit tomber : aucun échec | 2 échec(s) : [\"6 doigts → Rétablir (la queue du `else` d’avant)\",\"10 doigts → Rétablir\"] | TOMBE (bon)",
+  "· le sabotage touche EXACTEMENT les deux cas de queue | 2 échecs (6 et 10 doigts) | 2 | OK",
+  "· la table est RENDUE après sabotage | inchangée | [0,0,1,2,2,2,2,2,2,2,2] | OK"
+ ],
+ "erreursPage": []
+}

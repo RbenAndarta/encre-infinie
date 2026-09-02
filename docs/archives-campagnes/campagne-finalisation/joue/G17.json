@@ -1,0 +1,18 @@
+{
+ "id": "G17",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "2 calques composite=true → 1 calque composite=false → +Alpha Lock composite=true",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — 2 calques, le composite est ARMÉ | composite = true | true (2 calques) | OK",
+  "· fusion jusqu’à UN calque — bascule composite → DIRECT détectée | composite = false, 1 calque | false (1 calque) | OK",
+  "· une fonction qui exige le render target (Alpha Lock) force le composite même à 1 calque (L52, L63) | composite = true | true (1 calque, alphaLock true) | OK",
+  "⊘ contre-preuve — `composite` serait figé et ne dirait rien | doit tomber : la même valeur dans les trois états | true / false / true | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

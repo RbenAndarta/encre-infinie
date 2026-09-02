@@ -1,0 +1,18 @@
+{
+ "id": "G29",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "20 calques : frame 16.6→16.6 ms (p90 18), composite true, compose 6.5",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· 20 calques créés, un trait sur chacun | 20 calques · ≥ 19 traits | 20 calques · 20 traits | OK",
+  "· le composite est armé et ne s’effondre pas | composite = true | true | OK",
+  "· temps de frame STABLE (marge ×2 : ≤ 33,3 ms de médiane, machine partagée) | ≤ 33,3 ms | à vide 16.6 ms → 20 calques 16.6 ms (p90 18 ms) | OK",
+  "⊘ contre-preuve — la charge n’aurait rien changé au document | doit tomber : 1 calques | 20 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -601,9 +601,10 @@ await jouer('GLISSER DE RANGÉES — le fantôme sous la pointe (panneau défila
     const doc12 = await docR()
     const a12 = await armerR()
     if (a12 !== null) {
-      await bouger(cdp, a12.x, a12.y - 200)
+      // −120 et non −200 (G20, 2026-09-02) : hors du panneau, un lâcher ANNULE désormais.
+      await bouger(cdp, a12.x, a12.y - 120)
       await frame(page, 1)
-      await relacher(cdp, a12.x, a12.y - 200)
+      await relacher(cdp, a12.x, a12.y - 120)
       await frame(page, 2)
       const apres12 = await docR()
       j.cas(

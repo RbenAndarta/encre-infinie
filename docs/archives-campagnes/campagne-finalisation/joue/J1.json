@@ -3,10 +3,10 @@
  "onglet": "jour",
  "mode": "SCRIPTÉ",
  "verdict": "OK",
- "preuve": "panneau défilé de 171 px, 7 étapes : écart max 1 px ; « Repère 14 » déposée à l’index 0 annoncé par le pointillé ; capture glisser : fantôme sous le curseur, pointillé ouvert",
+ "preuve": "panneau défilé de 171 px, 7 étapes : écart max 1 px ; « Repère 10 » déposée à l’index 2 annoncé par le pointillé ; capture glisser : fantôme sous le curseur, pointillé ouvert",
  "note": "Non couvert : stylet Wacom, deux doigts, Calques/Palettes défilés.",
- "date": "2026-09-02 04:16",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:05",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/J1-glisser.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/J1-apres-depot.jpg"
@@ -23,7 +23,7 @@
   "· dy=-80 — le fantôme est sous la pointe | écart ≤ 1.5 px | écart 1 px (scrollTop 171) | OK",
   "· dy=-100 — le fantôme est sous la pointe | écart ≤ 1.5 px | écart 1 px (scrollTop 171) | OK",
   "⊘ CONTRE-PREUVE — fantôme poussé de 30 px | doit tomber : écart ≤ 1.5 | écart 31 | TOMBE (bon)",
-  "· dépôt — la rangée atterrit dans le DOCUMENT là où le pointillé l’annonçait | index 0 | index 0 | OK",
+  "· dépôt — la rangée atterrit dans le DOCUMENT là où le pointillé l’annonçait | index 2 | index 2 | OK",
   "· dépôt — liste rendue = document | identiques | identiques | OK",
   "· sortie propre après le lâché | 0 fantôme · 0 espace · 0 dimmée | 0 · 0 · 0 | OK"
  ],

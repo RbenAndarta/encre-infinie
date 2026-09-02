@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "4 repères puis import (.encre patché) par #exp-fichier : liste = document [KA,KB,KC,KD], 1 entête de dossier, 0 rangée périmée, rangées vivantes (glisser + clic caméra) ; capture : liste importée avec son dossier",
  "note": "Ouvrir Actions referme le panneau Repères (exclusion des popovers) : le geste « reviens sans l’avoir refermé » est impossible tel quel ; l’import panneau ouvert a été rejoué par le champ de fichier directement.",
- "date": "2026-09-02 04:16",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:06",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/J3-panneau-apres-import.jpg"
  ],

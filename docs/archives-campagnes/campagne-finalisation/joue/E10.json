@@ -1,0 +1,22 @@
+{
+ "id": "E10",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "drag 400×250 en Ellipse : 8/8 témoins à 0,94 r pris, 0/8 à 1,06 r pris — frontière conforme à l’équation à ±6 %",
+ "note": "La tolérance « ≤ 1 px monde » du corpus demanderait les coordonnées du chemin ; `cheminOuvert` ne rend qu’un compte.",
+ "date": "2026-09-02 07:55",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/ellipse, zoom 1 | lasso/ellipse, zoom 1, traits 17, sel 0 | OK",
+  "· après drag ellipse : sonde selTint ≡ state().selection | 8 | selTint=8 | OK",
+  "· les 8 témoins à 0,94 r sont pris | 8 | 8 | OK",
+  "· les 8 témoins à 1,06 r ne le sont pas | 0 | 0 | OK",
+  "⊘ écart ≤ 1 px monde à l’ellipse | NON JOUÉ | même cause qu’en E09 : le chemin de sélection n’est pas lisible en coordonnées. La borne atteinte ici est de ±6 % du demi-axe (≈ 12 px en x, 7 px en y).",
+  "· écart max à l’ellipse recalculée | ≤ 6 % du demi-axe (≈ 12 px en x, 7 px en y) | dedans 8/8, dehors pris 0/8 | OK",
+  "⊘ contre-preuve : un rectangle prendrait les 8 témoins EXTÉRIEURS | doit tomber : 8 | 0 | TOMBE (bon)",
+  "⊘ 1 cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)"
+ ],
+ "erreursPage": []
+}

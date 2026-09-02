@@ -1,0 +1,20 @@
+{
+ "id": "Q18",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "piège L57a TENDU puis RETIRÉ : après un pan non épinglé la dérive rendu/cible vaut 967.0 px et la zone d’encre lit 0 d’alpha au lieu de 255 ; épinglage ⇒ dérive 0. « De l’encre disparue » était de l’encre hors écran.",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : de l’encre est bien là, caméra au repos | alpha moyen > 60 | 255 | OK",
+  "· SANS épingler : le rendu est en RETARD sur la cible (la vue glisse encore) | |x−tx|+|y−ty| > 1 | 967.0 | OK",
+  "· SANS épingler : la sonde lit du VIDE là où il y avait de l’encre | alpha moyen < 20 | 255 → 0 | OK",
+  "· APRÈS épinglage : rendu = cible, au bit | |x−tx|+|y−ty| = 0 | 0 | OK",
+  "… l'encre n'a pas disparu : elle est HORS ÉCRAN. C'est le contenu exact du contresens que la ligne nomme.",
+  "⊘ sans épinglage, la sonde lit encore l’encre | doit tomber : alpha moyen > 60 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

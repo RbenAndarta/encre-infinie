@@ -123,7 +123,9 @@ async function semer(ctx, min = 15, max = 40, deborder = true) {
 
 /** Une rangée entièrement visible, à distance des bords, d'index ≥ `minStack`. */
 const rangeeSaisissable = (e, minStack = 0) =>
-  e.rangees.find((r) => r.stack >= minStack && r.top > e.rect.y + 40 && r.bottom < e.rect.y + e.rect.h - 120) ?? null
+  // `+ 140` (G20, 2026-09-02) : depuis que lâcher HORS du panneau ANNULE, le geste de −100 px
+  // doit rester dans la liste — on prend une rangée plus basse, les 7 étapes sont conservées.
+  e.rangees.find((r) => r.stack >= minStack && r.top > e.rect.y + 140 && r.bottom < e.rect.y + e.rect.h - 120) ?? null
 
 const docReperes = (page) =>
   page.evaluate(() =>

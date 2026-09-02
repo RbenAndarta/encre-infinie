@@ -1,0 +1,22 @@
+{
+ "id": "E08",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "?seed=100000, 300 sommets : 36 pris, 34 dedans, 23 à cheval, fuite 0 %, 5154 ms",
+ "note": "",
+ "date": "2026-09-02 07:55",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : document DENSE chargé | 100000 traits | 100000 | OK",
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 100000, sel 0 | OK",
+  "· après lasso 300 sommets : sonde selTint ≡ state().selection | 36 | selTint=36 | OK",
+  "· taux de FUITE (pris alors qu’entièrement dehors) | 0 % | 0 % (0/36) | OK",
+  "· aucun trait entièrement dedans oublié | 0 | 0 | OK",
+  "· les traits à cheval arment une découpe, pas une sélection | 23 à cheval | 21 découpe(s) en attente | OK",
+  "· coût du geste (marge ×2 sur 8 Go partagé) | < 12 000 ms | 5154 ms | OK",
+  "⊘ contre-preuve : la fuite serait non nulle | doit tomber : > 0 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

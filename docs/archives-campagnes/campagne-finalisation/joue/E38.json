@@ -1,0 +1,21 @@
+{
+ "id": "E38",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "salve de 6 → clic ailleurs : nudge false, done 2→3→3→4 ; ancien trait immobile (0.00 px)",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 3, sel 0 | OK",
+  "· sélection avant nudge : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· salve en cours, un pas d’undo AMENDABLE ouvert | nudge true, done +1 | nudge true, done 2→3 | OK",
+  "· le clic CLÔT la salve | nudge false | false | OK",
+  "· le pas clos n’est PAS amendé après coup (le trait d’avant ne rebouge pas) | déplacement nul sur l’ancien trait | 0.00 px | OK",
+  "· l’historique a bien avancé d’un pas séparé | > 3 | done 3 → 4 | OK",
+  "⊘ contre-preuve : le pas clos aurait été amendé | doit tomber : ≥ 5 px | 0.00 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

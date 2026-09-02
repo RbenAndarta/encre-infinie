@@ -1,0 +1,21 @@
+{
+ "id": "Q12",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "A→Z avec 5 traits sélectionnés : 0 lettre mordante, empreinte intacte ; ⌫ retire bien la sélection (6→1) — le seul destructif, et la contre-preuve le confirme",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : une sélection vivante d’au moins 5 traits | ≥ 5 | 5 sélectionné(s) sur 6 | OK",
+  "· A→Z sur sélection vivante : AUCUNE lettre ne mord le document | 0 lettre mordante | aucune | OK",
+  "· empreinte d’empilement intacte | 0,1,2,3,4,5 | 0,1,2,3,4,5 | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 | OK",
+  "· ⌫ avec sélection : il MORD (et il est le seul) | moins de traits qu’avant (6) | 1 après suppression de 5 sélectionné(s) | OK",
+  "· document cohérent après la suppression | fallbacks 0, attente 0 | {\"f\":0,\"a\":0} | OK",
+  "⊘ l’empreinte est inchangée après ⌫ | doit tomber : 0,1,2,3,4,5 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

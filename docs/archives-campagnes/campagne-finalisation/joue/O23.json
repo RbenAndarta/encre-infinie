@@ -1,0 +1,21 @@
+{
+ "id": "O23",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Espace + pan à 2 doigts, 4 essais : Δx [-80,-80,-80,-80] (stable), Δzoom [0,0,0,0], aucun trait parasite, pas de latch d’Espace",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· Espace tenu + 2 doigts : un seul mode gagne, et il est STABLE | 4 essais au même déplacement | [-80,-80,-80,-80] | OK",
+  "· … et ce déplacement vaut EXACTEMENT la course des doigts (80 px) | aucun mode ne s’ajoute à l’autre | [-80,-80,-80,-80] | OK",
+  "· aucun trait parasite | 2 | [2,2,2,2] | OK",
+  "· le zoom ne part pas tout seul | |Δzoom| ≈ 0 sur un pan parallèle | [0,0,0,0] | OK",
+  "· Espace n’a pas latché : le stylet redessine après | 3 | 3 | OK",
+  "⊘ contre-preuve : les 4 essais divergeaient | doit tomber : déplacements différents | [-80,-80,-80,-80] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

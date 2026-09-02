@@ -1,0 +1,26 @@
+{
+ "id": "O28",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "dépôt sur le canvas intercepté (.png et .exe), document intact",
+ "note": "Ce qui est PROUVÉ ici : le canvas décline le dépôt et rien n’est annoncé — l’oracle du corpus (« image de référence ou refus annoncé ») est manqué. Ce qui ne PEUT pas l’être dans ce harnais : la navigation qui s’ensuit. `Input.dispatchDragEvent` s’arrête au moteur de rendu ; l’ouverture du fichier lâché est décidée par le processus navigateur à partir d’un vrai glisser SYSTÈME (Finder), que ni le headless ni le Chrome réel piloté ne rejouent (vérifié dans les deux : aucune navigation, aucun téléchargement). Le retour au document tiendrait quand même à l’autosave IndexedDB, mais aucun garde `beforeunload` n’existe (grep src/ : aucun).",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· une cible du chemin du dépôt porte `dragover`/`drop` | au moins une | {\"window\":[\"dragover\",\"drop\"],\"document\":[],\"body\":[],\"app\":[],\"canvas\":[]} | OK",
+  "· le glisser DE CONFIANCE atteint bien la page | dragenter + dragover reçus, isTrusted | [{\"t\":\"dragenter\",\"cible\":\"CANVAS\",\"sur\":true,\"dp\":false},{\"t\":\"dragover\",\"cible\":\"CANVAS\",\"sur\":true,\"dp\":true},{\"t\":\"d | OK",
+  "· … et le `dragover` de confiance est ANNULÉ (canvas = cible de dépôt valide) | defaultPrevented | true,true | OK",
+  "· … donc le `drop` est LIVRÉ à la page (et non rendu au navigateur) | drop reçu | reçu | OK",
+  "· le `drop` d’un .png sur le canvas est intercepté | defaultPrevented | true | OK",
+  "· le `drop` d’un .exe est intercepté (et refusé) | defaultPrevented | true | OK",
+  "⊘ … avec une conséquence ANNONCÉE (image de référence ou refus) | NON JOUÉ | dépend du câblage de `hooks.importerFichier` dans main.ts (hors périmètre nav.ts) — mesuré ici : ref={\"chargee\":false,\"nom\":\"\",\"monde\":null,\" toast=(aucun)",
+  "· la page n’a pas navigué (mesurable seulement ici : CDP ne rejoue pas le dépôt SYSTÈME) | ?seed=1 | ?seed=1 | OK",
+  "· le document est intact | 3 | 3 | OK",
+  "· témoin : le panneau Partager, lui, intercepte son dépôt | defaultPrevented | true | OK",
+  "⊘ contre-preuve : un dépôt qui n’atteint pas `window` est quand même intercepté | doit tomber : defaultPrevented | false | TOMBE (bon)",
+  "⊘ 1 cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)"
+ ],
+ "erreursPage": []
+}

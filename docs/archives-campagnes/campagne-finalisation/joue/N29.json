@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "repos : couleur 30.3 % de la fenêtre · PENDANT : 23.4 % (confinée), centre dx 148 px (suit) · après : 23.4 %",
  "note": "Aucun des deux défauts ne se reproduit en headless sur ce montage (5 traits + remplissage) ; si Reda le revoit, préciser le nombre de traits et la brosse.",
- "date": "2026-09-02 04:15",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:00",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N29-repos.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/N29-pendant.jpg",

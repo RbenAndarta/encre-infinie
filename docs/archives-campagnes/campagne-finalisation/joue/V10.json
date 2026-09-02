@@ -3,10 +3,10 @@
  "onglet": "vagues",
  "mode": "SCRIPTÉ",
  "verdict": "OK",
- "preuve": "auto-tests 0 échec (sabotages tombent) ; hub rouvre sur Partager ; clair clair ; gaucher x 8→1230→8 ; texte ×1.60 ; rejeu 5 traits 91 img 3219.2 ms",
+ "preuve": "auto-tests 0 échec (sabotages tombent) ; hub rouvre sur Partager ; clair clair ; gaucher x 8→1230→8 ; texte ×1.60 ; rejeu 5 traits 93 img 3204.6 ms",
  "note": "Ressenti à Reda : fluidité du rejeu en vue DENSE (?seed=8000, GPU réel — risque n°1), zéro flash au rechargement en clair, regard design T9, Rapid Undo aux trois régimes (temps, main).",
- "date": "2026-09-02 04:22",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:02",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/V10-clair.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/V10-gaucher.jpg"
@@ -21,7 +21,7 @@
   "· retour Sombre | attribut sombre | {\"portee\":\"sombre\",\"generation\":3,\"attribut\":\"sombre\"} | OK",
   "· gaucher : sidebar à droite, puis retour | droite → gauche (x > moitié) → droite | {\"c0\":{\"main\":\"droite\",\"x\":8,\"droite\":false},\"c1\":{\"main\":\"gauche\",\"x\":1230,\"droite\":true},\"c2\":{\"main\":\"droite\",\"x\":8,\"droite\":false}} | OK",
   "· taille du texte 160 % → racine ×1,6, puis retour | ×1,6 ± 5 % | {\"fs0\":16,\"fs1\":25.6,\"fs2\":16} | OK",
-  "· rejeu vidéo 2 s (marge ×2 : ≤ 20 s d’attente) | ok, traits = vivants, images > 0, octets > 0, vue restaurée | {\"demarre\":true,\"refus\":null,\"fini\":true,\"ok\":true,\"traits\":5,\"images\":91,\"ms\":3219.2,\"octets\":8830,\"type\":\"video/webm;codecs=vp9\",\"poseOk\":true} | OK"
+  "· rejeu vidéo 2 s (marge ×2 : ≤ 20 s d’attente) | ok, traits = vivants, images > 0, octets > 0, vue restaurée | {\"demarre\":true,\"refus\":null,\"fini\":true,\"ok\":true,\"traits\":5,\"images\":93,\"ms\":3204.6,\"octets\":9038,\"type\":\"video/webm;codecs=vp9\",\"poseOk\":true} | OK"
  ],
  "erreursPage": []
 }

@@ -1,0 +1,24 @@
+{
+ "id": "Q15",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "?seed=100000 (et non 500000 : quatre agents en parallèle sur le 8 Go plancher — l’échelle est dite) : 100000 traits chargés, farMode s’enclenche au dézoom, file bornée à 0, allocation de 2 Go rejetée sans tuer l’app, 0 erreur",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/Q15-dense-dezoome.jpg"
+ ],
+ "lignes": [
+  "· la planche dense s’ouvre | ≥ 90 000 traits chargés | 100000 traits en 2 ms | OK",
+  "· aucun onglet tué en silence : la page répond encore | __encre vivant | true | OK",
+  "· dégradation ANNONCÉE : le mode lointain s’enclenche au dézoom | farMode vrai | farMode=true, mounted=0, queue=0 | OK",
+  "· la file de montage reste BORNÉE (rien n’explose) | queue < 20 000 | 0 | OK",
+  "· aucun repli du tri d’empilement sous la charge | orderFallbacks 0 | 0 | OK",
+  "· une allocation qui JETTE ne tue pas l’app (L75) | ≥ 1 calque encore lisible après | alloc {\"jete\":true,\"err\":\"RangeError: Array buffer allocation failed\"} → calques 1 | OK",
+  "· aucune erreur de page sous la charge | 0 nouvelle | 0 (—) | OK",
+  "⊘ farMode reste vrai au zoom de travail | doit tomber : vrai | false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

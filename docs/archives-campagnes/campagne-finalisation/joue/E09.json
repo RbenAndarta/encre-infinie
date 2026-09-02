@@ -1,0 +1,23 @@
+{
+ "id": "E09",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "drag 400×250 : témoins ±10 px des 4 bords → dedans [1,3,5,7], fuite [] ; poignées undefined",
+ "note": "`state().cheminOuvert` ne rend qu’un COMPTE de sommets : la tolérance 0,5 px du corpus n’est pas atteignable par sonde ; ici l’écart est borné à ±10 px par témoins. Un oracle des coordonnées du chemin manque.",
+ "date": "2026-09-02 07:55",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/rect, zoom 1 | lasso/rect, zoom 1, traits 9, sel 0 | OK",
+  "· après drag rectangle : sonde selTint ≡ state().selection | 4 | selTint=4 | OK",
+  "· les 4 témoins à 10 px DEDANS sont pris | [1,3,5,7] | [1,3,5,7] | OK",
+  "· les 4 témoins à 10 px DEHORS ne le sont pas | [] | [] | OK",
+  "· cadre monde de la sélection (axé, zoom 1) | rectangle | {\"x0\":-335,\"y0\":-142,\"x1\":55,\"y1\":92} | OK",
+  "· aucun chemin laissé ouvert après le drag | null | null | OK",
+  "⊘ côtés axés à 0,5 px près | NON JOUÉ | `state().cheminOuvert` ne rend qu’un COMPTE de sommets ; il faudrait exposer les coordonnées du chemin (ou un `cadreChemin()`) pour comparer les 4 côtés à l’axe à 0,5 px. Ici la borne est de ±10 px, par témoins.",
+  "⊘ contre-preuve : un bord penché prendrait un témoin DEHORS | doit tomber : ≥ 1 fuite | 0 | TOMBE (bon)",
+  "⊘ 1 cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)"
+ ],
+ "erreursPage": []
+}

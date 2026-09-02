@@ -2326,3 +2326,20 @@ la branche `else` qui remet l'alpha à 1 (objet de session réutilisé, leçon n
 la voie de fond (rendre le ruban vif dans le compositeur du calque) reste une tranche à part.
 **Statut : corrigé dans la foulée (N29b), à juger au ressenti par Reda (auto-assombrissement
 pendant le geste, dédupliqué au lâcher).**
+
+
+## PARQUÉS DU CORPUS DES BANCS (campagne de finalisation, bloc 4, 2026-09-02)
+
+Trois KO du corpus (docs/corpus-bancs.md, familles O et Q) sont laissés KO à dessein ; le détail
+et la table complète sont dans docs/archives-campagnes/campagne-finalisation/bloc4.md.
+
+- **O09 — deux doigts posés pendant un trait stylet.** Le corpus attend « le trait continue » ;
+  le pupitre D81 (décision de Reda du 19/08, vague 4) dit « paume brève = le trait EN COURS meurt,
+  le précédent survit ». Les deux lignes se contredisent : c'est à Reda de trancher, pas au banc.
+  Mesuré : témoin apparié 4 → 5 traits, avec deux doigts 5 → 5, aucun undo, rien de muet.
+- **Q06 — Échap pendant un glisser avec un popover ouvert.** Un Échap ne fait qu'UNE chose (N30 :
+  en vol, il annule le geste) ; depuis N32 un popover ancré ne survit pas au posé qui démarre le
+  glisser, le cas ne concerne plus que le compagnon Couleur détaché. Sortie : un second Échap.
+- **Q17 — le harnais ne détecte pas un cas transitoire joué sans `ticker.stop()`.** C'est une
+  discipline PAR BANC (docs/corpus-bancs.md § Doctrine), pas un garde générique possible sans
+  connaître le cas ; 0 des 66 fichiers de banc n'en porte, le risque est nommé.

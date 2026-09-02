@@ -66,6 +66,18 @@ export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}
   // du document prouverait seulement que Vite a servi le HTML.
   await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null,
     null, { timeout: 20000 })
+  /**
+   * GARDE D'OCCLUSION (corpus Q16, 2026-09-02) : en fenêtre RÉELLE, une page
+   * cachée a son rAF gelé et ses mesures GPU ne valent rien (leçon n°21). Le
+   * harnais REFUSE d'ouvrir plutôt que de laisser un banc conclure sur une
+   * fenêtre occluse — le commentaire ne suffisait pas, il fallait un garde.
+   * En headless la page est toujours « visible » : le garde y est inerte.
+   */
+  const visibilite = await page.evaluate(() => document.visibilityState)
+  if (visibilite !== 'visible') {
+    await navigateur.close()
+    throw new Error(`fenêtre occluse (visibilityState = ${visibilite}) : les mesures seraient fausses — ramène la fenêtre au premier plan`)
+  }
   // Une frame rendue, sinon les premières mesures portent sur une scène vide.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 

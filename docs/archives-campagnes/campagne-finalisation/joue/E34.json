@@ -1,0 +1,23 @@
+{
+ "id": "E34",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "?seed=100000 : 2 traits pris, déplacés de 300…300 px, encre rendue à l’arrivée",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E34-dense-deplace.jpg"
+ ],
+ "lignes": [
+  "· prémisse : vue DENSE | 100000 traits | 100000 | OK",
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 100000, sel 0 | OK",
+  "· sélection en vue dense : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· les traits pris ont bougé de +300 px, tous | 300 ± 6 | min 300.0 / max 300.0 | OK",
+  "· aucun repli du tri d’empilement pendant le geste | 0 | 0 → 0 | OK",
+  "· l’encre est RENDUE à sa nouvelle place (pas de tuile périmée, L49a) | la zone d’arrivée porte de l’encre | arrivée {\"r\":34.8,\"g\":42.53,\"b\":33.05,\"a\":86.68,\"n\":231} / papier {\"r\":60.65,\"g\":43.65,\"b\":41.72,\"a\":92.48,\"n\":231} | OK",
+  "⊘ contre-preuve : rien n’aurait bougé | doit tomber : dx = 0 | 300.0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

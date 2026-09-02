@@ -1,0 +1,23 @@
+{
+ "id": "E03",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "lasso en 8 (2 lobes opposés) : [1,2] — identique aux 3 rejeux ; règle déclarée « OK — 40 cas : simple ≡ pair-impair, inclusion re »",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· règle DÉCLARÉE par l’auto-test | non nulle ≡ pair-impair sur simples | OK — 40 cas : simple ≡ pair-impair, inclusion respectée, 866 points RENDUS au lasso par la | OK",
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 4, sel 0 | OK",
+  "· essai 1 : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· les deux règles recalculées | pair-impair [1,2] / non nulle [1,2] | [1,2] | OK",
+  "· le croisement est TRANCHÉ (conforme à l’une des deux) | pair-impair OU non nulle | [1,2] | OK",
+  "· essai 2 : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· essai 3 : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· déterminisme sur 3 rejeux (pas de flottant au hasard, L62) | 3 fois le même ensemble | [1,2] / [1,2] / [1,2] | OK",
+  "⊘ contre-preuve : ensemble vide attendu | doit tomber : [] | [1,2] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

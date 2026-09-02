@@ -1,0 +1,19 @@
+{
+ "id": "G08",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "A visFrac 0.587 → 1232 px ; B visFrac 0.626 → 1170 px ; C (hors vue) visFrac 0/screenFrac 0 → vignette gardée",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· trait PLUS LARGE que l’écran — le seuil est ATTEIGNABLE, la vignette se remplit | visFrac ≥ 0,35 OU screenFrac ≥ 0,25, et vignette encrée | visFrac 0.587 · screenFrac 0.126 · 1232 px | OK",
+  "· contenu SORTANT PAR LA DROITE — accepté lui aussi | vignette encrée | visFrac 0.626 · screenFrac 0.041 · 1170 px | OK",
+  "· le seuil de 65 % qui rendait la vignette éternellement vierge est LEVÉ | les deux ratios sont < 0,65 et pourtant acceptés | 0.587 et 0.626 | OK",
+  "· et le REFUS de la leçon n°43 tient : contenu essentiellement hors vue → dernière bonne vignette gardée | visFrac < 0,35 ET screenFrac < 0,25 · vignette inchangée (990 px) | visFrac 0 · screenFrac 0 · 990 px, hash identique | OK",
+  "⊘ contre-preuve — le seuil accepterait TOUT, même le contenu hors vue | doit tomber : la vignette C change | hash 743670118 → 743670118 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

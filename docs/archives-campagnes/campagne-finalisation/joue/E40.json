@@ -1,0 +1,23 @@
+{
+ "id": "E40",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "verrou : 0 pris et 0 px de déplacement ; après « Tout déverrouiller » → [1] (leurre 2 ignoré)",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· avant verrou : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : 1 trait pris | 1 | 1 | OK",
+  "· le trait porte son verrou et la sélection est VIDÉE | locked, 0 pris | locked true, 0 pris | OK",
+  "· le verrou REFUSE la désignation | 0 pris | 0 | OK",
+  "· le refus est ANNONCÉ à l’écran | toast visible parlant du verrou | {\"visible\":true,\"texte\":\"1 trait verrouillés — « Tout déverrouiller » les libère\"} | OK",
+  "· le trait verrouillé ne se déplace pas | 0 px | 0.00 | OK",
+  "· « Tout déverrouiller » rend l’état initial (les deux sens, L92) | [1] | [1] | OK",
+  "⊘ contre-preuve : le trait verrouillé aurait été pris | doit tomber : 1 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

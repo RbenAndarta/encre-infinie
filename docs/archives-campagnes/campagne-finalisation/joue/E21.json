@@ -1,0 +1,31 @@
+{
+ "id": "E21",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "3 pris + ⇧-lasso sur 2 → [1,2,3,4,5] = union exacte",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 6, sel 0 | OK",
+  "· sélection initiale : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· prémisse : 3 traits pris | [1,2,3] | [1,2,3] | OK",
+  "· le lasso à main levée laisse son chemin OUVERT (contrat E07/E12) | un chemin ouvert | {\"sommets\":13,\"mode\":\"lasso\"} | OK",
+  "· prémisse : au repos le mémo est celui d’AVANT le lasso A (vide) | entiers 0 | {\"entiers\":0,\"partiels\":0} | OK",
+  "· après ⇧-lasso : sonde selTint ≡ state().selection | 5 | selTint=5 | OK",
+  "· UNION exacte (le geste qui portait C3bis, L94) | [1,2,3,4,5] | [1,2,3,4,5] | OK",
+  "· le mémo du geste composé est bien la sélection VIVANTE d’avant lui (A) | entiers 3 | {\"entiers\":3,\"partiels\":0} | OK",
+  "· aucune découpe armée (aucun trait à cheval) | 0 | 0 | OK",
+  "· discriminant : B pris par un polygone fermé (mémo relâché) | [4,5] | [4,5] | OK",
+  "· discriminant : le lasso à main levée prend bien A | [1,2,3] | [1,2,3] | OK",
+  "· discriminant : au repos le mémo est celui d’AVANT le lasso (B) | entiers 2 | {\"entiers\":2,\"partiels\":0} | OK",
+  "· discriminant : le ⇧ compose depuis la sélection VIVANTE (A), pas depuis le mémo au repos (B) | [1,2,3,4,5] (mémo au repos ou ⇧ perdu : [4,5]) | [1,2,3,4,5] | OK",
+  "· témoin : sélection polygonale fermée par ⏎ | [1,2,3] | [1,2,3] | OK",
+  "· témoin : ⏎ remet cheminOuvert à null | null | null | OK",
+  "· témoin : ⇧-lasso APRÈS un ⏎ compose l’union | [1,2,3,4,5] | [1,2,3,4,5] | OK",
+  "⊘ contre-preuve : ⇧-lasso REMPLACERAIT au lieu d’ajouter | doit tomber : [4,5] | [1,2,3,4,5] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,19 @@
+{
+ "id": "G13",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Cb #1c1c1e Cs #2e9245 — 100 % 46/146/69 · 50 % 37/87/49 (oracle 37/87/50) · retour identique true",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· 100 % — la couleur du calque du dessus | rgb(46,146,69) ± 10 | rgb(46,146,69) | OK",
+  "· 50 % — mélange LINÉAIRE recalculé en JS | rgb(37,87,50) ± 12 | rgb(37,87,49) | OK",
+  "· 5 % (le minimum du curseur) — quasiment la couleur du dessous | rgb(29,34,32) ± 12 | rgb(29,34,32) | OK",
+  "· aller-retour 100 → 5 → 100 BIT-IDENTIQUE | rgb(46,146,69) | rgb(46,146,69) | OK",
+  "⊘ contre-preuve — l’opacité ne changerait rien | doit tomber : 100 % et 5 % rendent la même couleur | 46,146,69 vs 29,34,32 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,19 @@
+{
+ "id": "G06",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "plein : 528/5280 px encrés ; calque vide né : 0 px",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/G06-vignette.jpg"
+ ],
+ "lignes": [
+  "· oracle DOCUMENT — le calque actif porte de l’encre | ≥ 1 trait vivant sur le calque | 2 trait(s) | OK",
+  "· la vignette d’un calque plein N’EST PAS blanche | > 5 % de pixels encrés | 528/5280 pixels (10.0 %) | OK",
+  "⊘ contre-preuve — un calque VIDE rendrait la même vignette encrée | doit tomber : ≈ 528 pixels encrés | 0 pixels | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

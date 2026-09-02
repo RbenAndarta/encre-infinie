@@ -1,0 +1,20 @@
+{
+ "id": "Q28",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "fuzz graine 777 × 120 opérations rejoué deux fois : empreinte identique (10 traits, 2 calques), somme des coordonnées identique au centième (8040.52) ; graine 90210 rend 3957.65 (contre-preuve) — déterministe, aucune course visible",
+ "note": "",
+ "date": "2026-09-02 07:52",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· même graine : MÊME empreinte d’empilement | identiques | 0,1,2,12,13,15,16,17,18,21… vs 0,1,2,12,13,15,16,17,18,21… | OK",
+  "· même graine : MÊME géométrie (somme des coordonnées, au centième) | 8040.52 | 8040.52 | OK",
+  "· même graine : même nombre de traits et de calques | 10 traits, 2 calques | 10 traits, 2 calques | OK",
+  "· même graine : même suite d’opérations | zoom×14 trait×38 panneau×11 lasso×5 undo×10 suppr×5 outil×20 pan×9 redo×5 calque+×2 calque-×1 | zoom×14 trait×38 panneau×11 lasso×5 undo×10 suppr×5 outil×20 pan×9 redo×5 calque+×2 calque-×1 | OK",
+  "… si ces quatre grandeurs divergeaient, une COURSE existerait — le rejeu ne serait plus une preuve.",
+  "⊘ une AUTRE graine rend la même géométrie | doit tomber : 8040.52 | 3957.65 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

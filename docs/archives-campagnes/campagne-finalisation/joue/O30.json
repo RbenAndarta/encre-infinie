@@ -1,0 +1,25 @@
+{
+ "id": "O30",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "⌘V et ⌃V sans ⌘C : 3 traits inchangés, pile d’undo intacte, 0 erreur, keydown ⌘V non empêché (defaultPrevented false) ; témoin ⌘Z dépile bien (2) ; témoin sonde : ⌘G affiche « Sélectionne des traits à group ». ANNONCE de ⌘V : toast « Rien à coller — copie d’abord une sélect » (captures /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/O30-apres-cmdV.jpg, /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/O30-temoin-toast-cmdG.jpg)",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/O30-apres-cmdV.jpg",
+  "docs/archives-campagnes/campagne-finalisation/captures/O30-temoin-toast-cmdG.jpg"
+ ],
+ "lignes": [
+  "· inerte : aucun trait ajouté ni retiré | 3 | 3 | OK",
+  "· aucun pas d’undo | undo true / redo false | undo true / redo false | OK",
+  "· aucune erreur de page | 0 | 0 | OK",
+  "· l’inertie est-elle ANNONCÉE ? | un toast dit pourquoi rien ne se passe | Rien à coller — copie d’abord une sélection (⌘C) | OK",
+  "· ⌘V n’est pas intercepté par l’app | defaultPrevented false | false | OK",
+  "· témoin : ⌘Z agit bien (le clavier EST écouté) | 2 | 2 | OK",
+  "· témoin : la sonde `toast` VOIT un toast (⌘G sans sélection) | toast visible | Sélectionne des traits à grouper | OK",
+  "⊘ contre-preuve : ⌘V dépilait comme ⌘Z | doit tomber : 2 | 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

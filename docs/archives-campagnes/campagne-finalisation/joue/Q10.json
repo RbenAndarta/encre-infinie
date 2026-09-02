@@ -1,0 +1,21 @@
+{
+ "id": "Q10",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "100 alternances rapides sur 5 traits : empreinte finale identique à l’initiale (0,1,2,3,4,5), 0 divergence sur 5 relevés intermédiaires, 0 erreur ; un ⌘Z isolé fait bien diverger (contre-preuve)",
+ "note": "",
+ "date": "2026-09-02 07:50",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : 5 traits posés en plus du fond, et un historique annulable | 1 + 5 traits, canUndo | 6, true | OK",
+  "· 100 alternances ⌘Z / ⇧⌘Z : état final = état initial AU BIT | 0,1,2,3,4,5 | 0,1,2,3,4,5 | OK",
+  "· aucune divergence de la pile en cours de route (5 relevés) | 0 relevé divergent | 0 | OK",
+  "· le compte de traits est revenu | 6 | 6 | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 (—) | OK",
+  "· document cohérent | fallbacks 0, attente 0 | {\"f\":0,\"a\":0} | OK",
+  "⊘ un ⌘Z isolé laisse l’empreinte identique | doit tomber : 0,1,2,3,4,5 | 0,1,2,3,4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

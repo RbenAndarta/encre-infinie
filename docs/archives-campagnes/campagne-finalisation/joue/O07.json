@@ -1,0 +1,23 @@
+{
+ "id": "O07",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "le contrôle borne à [120; 800] ms — 0 est inatteignable et l’étiquette annonce « 120 ms » ; à 120 ms un tap bref passe, 320 ms non",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· panneau Gestes visible | oui | true | OK",
+  "· 0 ms est HORS de la plage du contrôle | min ≥ 100 ms | 120 | OK",
+  "· le curseur bute sur son minimum | 120 ms | 120 | OK",
+  "· la valeur est ANNONCÉE à l’écran | 120 ms | 120 ms | OK",
+  "· aucun réglage à 0 n’atteint le moteur | 120 | 120 | OK",
+  "· au seuil minimal, un tap très bref passe encore | 3 | 3 | OK",
+  "· et un maintien au-delà du seuil ne passe pas | 3 inchangé | 3 | OK",
+  "⊘ contre-preuve : le maintien long annule quand même | doit tomber : 2 | 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

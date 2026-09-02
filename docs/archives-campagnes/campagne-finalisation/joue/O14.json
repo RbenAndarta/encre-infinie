@@ -1,0 +1,20 @@
+{
+ "id": "O14",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "pointerout sans up : rien de perdu (3) ; filet blur referme ; trait suivant né (5) et tap 2 doigts vivant (4)",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· `pointerout` seul ne pose ni ne perd de trait | 3 | 3 | OK",
+  "· le geste laissé ouvert se referme au filet (blur) | aucun latch | 4 vivants | OK",
+  "· pas de latch : le trait suivant naît | 5 | 5 | OK",
+  "· et les taps ne sont pas morts | 4 | 4 | OK",
+  "⊘ contre-preuve : un trait naît sans qu’on relâche | doit tomber : 6 | 4 | TOMBE (bon)",
+  "… aucun écouteur `pointerout`/`pointerleave` dans src/ (grep) : la clôture repose sur `pointerup`/`pointercancel` et sur le filet `blur` (main.ts ~L17354). Sélection au moment du out : 0"
+ ],
+ "erreursPage": []
+}

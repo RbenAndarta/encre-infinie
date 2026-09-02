@@ -1,0 +1,19 @@
+{
+ "id": "Q16",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "le harnais porte un garde d’occlusion",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· GARDE : le harnais refuse de conclure fenêtre occluse | un garde exécutable dans harnais/pilote/parcours | garde trouvé | OK",
+  "… perf 400 ms fenêtre VISIBLE : {\"refresh\":0.09999996423721313,\"chunks\":0.10000002384185791,\"mount\":0.09999996423721313,\"tiles\":0,\"compose\":0,\"autres\":0} · onglet marqué HIDDEN : {\"refresh\":0.10000002384185791,\"chunks\":0.10000002384185791,\"mount\":0.10000002384185791,\"tiles\":0,\"compose\":0,\"autres\":0}",
+  "· le risque est réel : la mesure GPU dépend de l’état d’affichage | deux relevés comparables produits | visible {\"refresh\":0.09999996423721313,\"chunks\":0.10000002384185791,\"mount\":0. / caché {\"refresh\":0.10000002384185791,\"chunks\":0.10000002384185791,\"mount\":0. | OK",
+  "· le harnais SAIT dire non ailleurs (témoin) : il refuse le port 5173 | refus présent dans parcours.mjs | true | OK",
+  "⊘ un garde d’occlusion existe (assertion témoin) | doit tomber : présent | true | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,19 @@
+{
+ "id": "G11",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "visible : 18231 → 0 → 18231 px ; blendMode multiply : 18231 px (inchangé)",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· extraction de la racine — encre présente | > 200 px | 18231 px | OK",
+  "· l'extraction RESPECTE `root.visible` | 0 px | 0 px | OK",
+  "· retour à visible — le compte revient au bit | 18231 px | 18231 px | OK",
+  "· l'extraction IGNORE le `blendMode` de la racine (L51b, L38) | 18231 px, inchangé | blend « multiply » → 18231 px | OK",
+  "⊘ contre-preuve — les deux propriétés auraient le même sort | doit tomber : visible et blendMode changent tous deux le compte | visible : 18231→0 ; blend : 18231→18231 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

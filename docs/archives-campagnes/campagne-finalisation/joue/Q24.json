@@ -1,0 +1,21 @@
+{
+ "id": "Q24",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "L22 corrigée VÉRIFIÉE aux DEUX instruments : 400,37 / 401,5 / 402,99 envoyés par CDP arrivent à [[400.3699951171875,300.6199951171875],[401.5,300.5],[402.989990234375,301.010009765625]] (souris) et [[400.3699951171875,300.6199951171875],[401.5,300.5],[402.989990234375,301.010009765625]] (stylet pressé de geste(), l’instrument réel des bancs) — quantifiés en float32, PAS arrondis à l’entier. Ce qui reste vrai : le fractionnaire n’arrive jamais intact (Δ ≈ 5e-6 px) et la discipline tient (screenToWorld distingue 400,37 de 400,38, Δ monde 0.009999999999990905). L22 et la colonne « oracle » de Q24 ont été corrigées le 02/09 (« quantifie en float32 » et non « arrondit à l’entier »).",
+ "note": "",
+ "date": "2026-09-02 07:55",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· PRÉMISSE L22 corrigée, instrument RÉEL des bancs (stylet pressé de `geste()`) : Chrome n’ARRONDIT PAS à l’entier | clientX/Y NON entiers en réception | envoyés [[400.37,300.62],[401.5,300.5],[402.99,301.01]] → reçus [[400.3699951171875,300.6199951171875],[401.5,300.5],[402.989990234375,301.010009765625]] | OK",
+  "· PRÉMISSE L22 corrigée (souris) : Chrome n’ARRONDIT PAS les coordonnées des événements synthétiques | clientX/Y NON entiers en réception | envoyés [[400.37,300.62],[401.5,300.5],[402.99,301.01]] → reçus [[400.3699951171875,300.6199951171875],[401.5,300.5],[402.989990234375,301.010009765625]] | OK",
+  "· ce qui est mesuré à la place : une QUANTIFICATION float32, pas un arrondi | reçu ≠ envoyé mais non entier | Δ -4.88e-6 / 0.00e+0 / -9.77e-6 | OK",
+  "· en CALCUL DIRECT, le fractionnaire est bien porté (screenToWorld) | deux abscisses distinctes à 0,01 px près | Δmonde 0.009999999999990905 pour Δécran 0,01 | OK",
+  "… même invariant, deux instruments : au geste, 400,37 devient 400.3699951171875 (souris) et 400.3699951171875 (stylet) ; en calcul, 400,37 ≠ 400,38.",
+  "· ce qui RESTE VRAI de L22 : un clientX fractionnaire n’arrive JAMAIS intact au geste | reçu ≠ envoyé | Δ stylet -4.88e-6 / 0.00e+0 / -9.77e-6 | OK",
+  "⊘ screenToWorld rend la MÊME abscisse pour 400,37 et 400,38 | doit tomber : égales | false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

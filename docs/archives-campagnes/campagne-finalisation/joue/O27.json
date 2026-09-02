@@ -1,0 +1,19 @@
+{
+ "id": "O27",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "contextmenu sur le canvas : defaultPrevented=true (menu natif supprimé, comportement UNIQUE) ; hors canvas il passe ; aucun trait ni menu maison",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· le menu natif est SUPPRIMÉ sur le canvas | defaultPrevented | true | OK",
+  "· hors canvas, le menu natif n’est PAS confisqué | non empêché | false | OK",
+  "⊘ contre-preuve : le canvas laisserait passer le menu | doit tomber : non empêché sur le canvas | true | TOMBE (bon)",
+  "· aucun effet de bord (ni trait, ni undo) | 2 | 2 | OK",
+  "· aucun menu maison ne s’ouvre à sa place | fermé ou absent | fermé | OK"
+ ],
+ "erreursPage": []
+}

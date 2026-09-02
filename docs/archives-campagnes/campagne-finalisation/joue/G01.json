@@ -1,0 +1,18 @@
+{
+ "id": "G01",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "fermé « none » → ouvert « flex » → refermé « none »",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· au chargement, le panneau Calques est FERMÉ | display calculé « none », classe .ouvert absente | display « none » · classe false | OK",
+  "· et la MÊME sonde le voit ouvert quand il l’est | display « flex » | display « flex » · classe true | OK",
+  "⊘ contre-preuve — une sonde aveugle rendrait « none » sur le panneau OUVERT | doit tomber : none | flex | TOMBE (bon)",
+  "· le sens de l’EXTINCTION (L83) — il se referme | display « none » | display « none » | OK"
+ ],
+ "erreursPage": []
+}

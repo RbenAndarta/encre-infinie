@@ -1,0 +1,15 @@
+{
+ "id": "O17",
+ "onglet": "corpus-O",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — TROU ASSUMÉ du corpus (§3 « Ce que Chrome fausse par construction ») : `getCoalescedEvents` dépend du PILOTE et de la fenêtre. Le harnais dispatche ses moves un par un par CDP — il fabrique donc exactement 1 échantillon coalescé par événement, mesuré sur place (voir la consigne) : un vert y prouverait le harnais, pas l’application.",
+ "note": "Sur ta machine, ouvre http://localhost:5173/?seed=1, tape `d` (overlay debug). Trace vite un long trait AU MILIEU de la fenêtre au stylet Wacom : lis les lignes `events/s` et `points/s`. Bon = `points/s` NETTEMENT supérieur à `events/s` (le pilote livre plusieurs échantillons par événement). Déjà mesuré en headless (Chrome 1280×800, moves CDP) : `getCoalescedEvents().length` vaut 1 sur 100 % des `pointermove` — le harnais ne peut pas produire de coalescence, c’est une limite de l’instrument, pas un verdict sur l’app. Le CÂBLAGE, lui, est vérifié au code : main.ts ~L16552 boucle sur CHAQUE échantillon coalescé (`for (const ev of coalesced) …`) avant de retomber sur l’événement seul.",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "TROU ASSUMÉ du corpus (§3 « Ce que Chrome fausse par construction ») : `getCoalescedEvents` dépend du PILOTE et de la fenêtre. Le harnais dispatche ses moves un par un par CDP — il fabrique donc exactement 1 échantillon coalescé par événement, mesuré sur place (voir la consigne) : un vert y prouverait le harnais, pas l’application.",
+ "consigne": "Sur ta machine, ouvre http://localhost:5173/?seed=1, tape `d` (overlay debug). Trace vite un long trait AU MILIEU de la fenêtre au stylet Wacom : lis les lignes `events/s` et `points/s`. Bon = `points/s` NETTEMENT supérieur à `events/s` (le pilote livre plusieurs échantillons par événement). Déjà mesuré en headless (Chrome 1280×800, moves CDP) : `getCoalescedEvents().length` vaut 1 sur 100 % des `pointermove` — le harnais ne peut pas produire de coalescence, c’est une limite de l’instrument, pas un verdict sur l’app. Le CÂBLAGE, lui, est vérifié au code : main.ts ~L16552 boucle sur CHAQUE échantillon coalescé (`for (const ev of coalesced) …`) avant de retomber sur l’événement seul."
+}

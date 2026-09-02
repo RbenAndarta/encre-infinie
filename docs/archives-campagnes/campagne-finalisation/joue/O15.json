@@ -1,0 +1,21 @@
+{
+ "id": "O15",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "le geste garde son type d’origine : posé pen → 1 point à p=0.9, les 14 moves `touch` (p=0,2) sont ignorés et ne créent aucun trait ; témoin tout-pen = 15 points",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· un seul trait naît du geste mixte (aucun parasite) | 3 | 3 | OK",
+  "· AUCUN échantillon `touch` n’est agrégé au trait `pen` | 1 point (le posé) | 1 | OK",
+  "· la pression garde celle du POSÉ, pas celle des moves | 0,9 (pas 0,2) | [0.9] | OK",
+  "· aucune bascule de pression au milieu | aucun 0,2 dans le profil | [0.9] | OK",
+  "· témoin tout-`pen` : les 14 moves sont bien agrégés | > 6 points | 15 | OK",
+  "⊘ contre-preuve : le geste mixte agrégeait autant que le pur | doit tomber : même nombre de points | 1 vs 15 | TOMBE (bon)",
+  "… mixte : 1 pt, pression [0.9] · pur : 15 pts"
+ ],
+ "erreursPage": []
+}

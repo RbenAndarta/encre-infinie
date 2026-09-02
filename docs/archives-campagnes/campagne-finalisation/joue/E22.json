@@ -1,0 +1,33 @@
+{
+ "id": "E22",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "5 pris − ⌥-lasso sur 2 → [1,2,3] (mémo frais) et [1,2,3] (après lasso à main levée) ; tessGeo identique au bit ; ⌥ dès le POSÉ = pipette (0→13), divergence documentée",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 6, sel 0 | OK",
+  "· A : sélection de 5 (polygone ⏎) : sonde selTint ≡ state().selection | 5 | selTint=5 | OK",
+  "· A : prémisse — 5 traits pris, chemin refermé | 5 · chemin null | 5 · chemin null | OK",
+  "· A : après ⌥-lasso : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· A : ⌥ pressé APRÈS le posé RETIRE — différence exacte | [1,2,3] | [1,2,3] | OK",
+  "· A : les bouts d’un trait retiré ne sont PAS réinventés (L94) | géométrie identique au bit | 132 → 132 sommets, identique true | OK",
+  "· A : aucun trait détruit par le retrait | 6 vivants (5 posés + la graine) | 6 | OK",
+  "· A : aucune découpe armée par le retrait | 0 | 0 | OK",
+  "⊘ A : contre-preuve — ⌥-lasso REMPLACERAIT au lieu de retirer | doit tomber : 2 traits | 3 | TOMBE (bon)",
+  "· B : sélection de 5 (lasso à main levée) : sonde selTint ≡ state().selection | 5 | selTint=5 | OK",
+  "· B : prémisse — 5 pris, et le lasso a laissé son chemin OUVERT | 5 · un chemin ouvert | 5 · chemin {\"sommets\":13,\"mode\":\"lasso\"} | OK",
+  "· B : prémisse — au repos le mémo est celui d’AVANT le lasso (vide), la sélection vaut 5 | mémo entiers 0 pour une sélection de 5 | mémo {\"entiers\":0,\"partiels\":0} pour une sélection de 5 | OK",
+  "· B : après ⌥-lasso : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· B : ⌥-lasso après un lasso à main levée retire les 2 et garde 3 | [1,2,3] | [1,2,3] | OK",
+  "· C : témoin — 5 pris par un polygone fermé | 5 | 5 | OK",
+  "· C : témoin — le BOUTON Retirer, mémo frais → différence exacte | [1,2,3] | [1,2,3] | OK",
+  "· D : témoin — 5 pris par un polygone fermé | 5 | 5 | OK",
+  "· D : ⌥ dès le POSÉ part à la PIPETTE (divergence documentée) | lectures pipette en hausse, aucun chemin de lasso ouvert, sélection intacte | lectures 0→13, chemin null, sélection 5 | OK",
+  "⊘ D : contre-preuve — ⌥ dès le posé tracerait quand même un lasso | doit tomber : un chemin ouvert | null | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,20 @@
+{
+ "id": "G16",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "2→1 calques ; encre A 8840→8840, B 8012→8012 ; trou 35→35 px ; ordre relatif préservé",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — deux calques encrés, un TROU creusé par la gomme (destructive : 2 morceaux) | 2 calques, +1 morceau, trou ≪ plein | 2 calques · 0 trait(s) erase · 1 morceau(x) de plus · trou 35/288 px vs plein 288/288 | OK",
+  "· un calque de moins | 1 | 1 | OK",
+  "· encre CONSERVÉE au pixel (moyenne de zone, les deux traits) | A 8840 px, B 8012 px | A 8840 px, B 8012 px | OK",
+  "· le TROU de la gomme est CONSERVÉ par la fusion, et le plein aussi (D18) | trou 35 px · plein 288 px, inchangés | trou 35 px · plein 288 px | OK",
+  "· ordre RELATIF des traits survivants préservé | 0,1 | 0,1 | OK",
+  "⊘ contre-preuve — la fusion aurait perdu de l’encre | doit tomber : zone A vidée | 8840 px | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

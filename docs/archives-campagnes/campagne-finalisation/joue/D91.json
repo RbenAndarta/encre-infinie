@@ -3,17 +3,17 @@
  "onglet": "outils",
  "mode": "SCRIPTÉ",
  "verdict": "OK",
- "preuve": "persistance vivante, 4 transactions complètes, bandeau jamais visible sur 111 lectures (~12 s, 24 traits) ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D91-repos.jpg",
+ "preuve": "persistance vivante, 4 transactions complètes, bandeau jamais visible sur 114 lectures (~12 s, 24 traits) ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D91-repos.jpg",
  "note": "",
- "date": "2026-09-02 05:17",
- "par": "impl-11a1",
+ "date": "2026-09-02 08:05",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/D91-repos.jpg"
  ],
  "lignes": [
   "· prémisse · la persistance est VIVANTE (pas de ?seed=) | enabled true, base nommée | {\"enabled\":true,\"base\":\"encre-infinie\",\"lectureSeule\":false} | OK",
-  "· les écritures ont RÉELLEMENT eu lieu | lastWriteAt > 0, ≥ 1 transaction complete avec des put | lastWriteAt 1788319089370 · transactions [7,6,6,6] · traits 24 | OK",
-  "· au repos, AUCUN bandeau — avant, pendant, après | jamais visible sur 111 lectures | avant false · aperçu jamais · final {\"present\":true,\"visible\":false,\"couloir\":false,\"texte\":\"Exporter maintenant Recharger\"} | OK"
+  "· les écritures ont RÉELLEMENT eu lieu | lastWriteAt > 0, ≥ 1 transaction complete avec des put | lastWriteAt 1788329140483 · transactions [7,6,6,6] · traits 24 | OK",
+  "· au repos, AUCUN bandeau — avant, pendant, après | jamais visible sur 114 lectures | avant false · aperçu jamais · final {\"present\":true,\"visible\":false,\"couloir\":false,\"texte\":\"Exporter maintenant Recharger\"} | OK"
  ],
  "erreursPage": []
 }

@@ -1,0 +1,21 @@
+{
+ "id": "Q26",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "trois gardes vérifiés : seed<1 refusé (« _Q26-sonde : seed doit être ≥ 1 (jamais le documen »), port 5173 refusé en exit(2), persistance éteinte sous ?seed= (disque 0, lastWriteAt 0 après 5 traits + flush) ; sans seed, enabled=true (contre-preuve)",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· GARDE : `jouerUn` refuse un seed < 1 (jamais le document de Reda) | une exception nommée | _Q26-sonde : seed doit être ≥ 1 (jamais le document de Reda) | OK",
+  "· …et rien n’a été écrit sous ce seed | aucun JSON produit | aucun | OK",
+  "· GARDE : le runner refuse le port 5173 (celui de Reda) | refus + exit(2) | true | OK",
+  "· sous ?seed=, la persistance est ÉTEINTE | enabled faux | false | OK",
+  "· …et le disque reste MUET après 5 traits + flush | traitsEcrits 0, lastWriteAt 0 | disque 0, lastWriteAt 0 | OK",
+  "· les 5 traits sont pourtant bien là (le banc a bien muté le DOCUMENT) | 1 + 5 | 6 | OK",
+  "⊘ sans ?seed=, la persistance est éteinte elle aussi | doit tomber : enabled faux | true | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

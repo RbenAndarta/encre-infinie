@@ -1,0 +1,22 @@
+{
+ "id": "O08",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "3 taps réassignés → table [0,0,2,1,0,2,2,2,2,2,2] ; Réinitialiser rend [0,0,1,2,2,2,2,2,2,2,2] et les 4 <select> le montrent",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· panneau Gestes visible | oui | true | OK",
+  "· les 3 réassignations atteignent la table chaude | table ≠ usine | [0,0,2,1,0,2,2,2,2,2,2] | OK",
+  "· tap 2 → Rétablir | 2 | 2 | OK",
+  "· tap 3 → Annuler | 1 | 1 | OK",
+  "· tap 4 → aucune | 0 | 0 | OK",
+  "· « Réinitialiser les gestes » rend la table d’usine | [0,0,1,2,2,2,2,2,2,2,2] | [0,0,1,2,2,2,2,2,2,2,2] | OK",
+  "· les contrôles AFFICHENT le retour (les deux sens) | [annuler,retablir,retablir,retablir] | [\"annuler\",\"retablir\",\"retablir\",\"retablir\"] | OK",
+  "⊘ contre-preuve : la table modifiée valait déjà l’usine | doit tomber : usine | [0,0,2,1,0,2,2,2,2,2,2] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

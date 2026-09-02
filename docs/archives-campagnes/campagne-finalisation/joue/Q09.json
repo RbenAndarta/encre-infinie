@@ -1,0 +1,21 @@
+{
+ "id": "Q09",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "20 Échap à vide sur 4 traits : empreinte d’empilement identique (0,1,2,3,4), 5 traits, caméra au bit, historique intact, 0 erreur",
+ "note": "",
+ "date": "2026-09-02 07:50",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· 20 × Échap à vide : le document est INERTE | empreinte identique | 0,1,2,3,4 → 0,1,2,3,4 | OK",
+  "· aucune fermeture de document | 5 traits, 1 calque(s) | 5 traits, 1 calque(s) | OK",
+  "· aucun état perdu : l’historique reste annulable | canUndo vrai | true | OK",
+  "· la caméra n’a pas bougé | x/y/zoom au bit | 0/1 → 0/1 | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 | OK",
+  "· document cohérent | fallbacks 0, attente 0 | {\"f\":0,\"a\":0} | OK",
+  "⊘ empreinte inchangée après un trait de plus | doit tomber : 0,1,2,3,4 | 0,1,2,3,4,5 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

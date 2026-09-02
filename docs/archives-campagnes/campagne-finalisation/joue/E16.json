@@ -1,0 +1,17 @@
+{
+ "id": "E16",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "sain : 3000 cas, 0 échec ; saboté(1) : {\"e\":1511,\"i\":0,\"nb\":100} — chiffré rouge",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· distCouleur() sain : 0 échec de seau, identité 0, noir↔blanc 100 | {echecsSeaux:0, identite:0, noirBlanc:100, horsDomaine:0} | {\"e\":0,\"i\":0,\"nb\":100,\"hd\":0} | OK",
+  "⊘ contre-preuve : distCouleur(1) — le sabotage DOIT être vu | doit tomber : auto-test sain | {\"e\":1511,\"i\":0,\"nb\":100,\"hd\":0,\"ex\":\"d=39.0027 seau=39 seuil=39\"} | TOMBE (bon)",
+  "⊘ contre-preuve : distCouleur(2) | doit tomber : auto-test sain | {\"e\":0,\"i\":0,\"nb\":100} | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

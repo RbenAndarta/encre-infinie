@@ -1,0 +1,18 @@
+{
+ "id": "G31",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "absente → présente (« ≈ », fxDoc [{\"layerId\":0,\"passes\":[{\"passe\":\"flou\",\"r\":{\"rayon\":18}}]}]) → absente (fxDoc [])",
+ "note": "",
+ "date": "2026-09-02 07:48",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· avant tout effet — la pastille « ≈ » est ABSENTE | absente | absente | OK",
+  "· flou posé — la pastille « ≈ » est PRÉSENTE et rendue | présente, display ≠ none | block · « ≈ » | OK",
+  "· le sens de l’EXTINCTION — la pastille disparaît avec l’effet (L83) | absente, et fxDoc() vide | absente · fxDoc [] | OK",
+  "⊘ contre-preuve — la pastille serait toujours là (état sans sortie) | doit tomber : présente au repos | absente | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

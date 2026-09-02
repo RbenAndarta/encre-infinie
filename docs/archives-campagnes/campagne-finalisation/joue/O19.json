@@ -1,0 +1,22 @@
+{
+ "id": "O19",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "frottement franc (+60/−60/+60/−30 px, 3 doigts) : 4 → 0 traits, toast « Calque vidé — ⌘Z pour annuler », 3 demi-tours / 0 refus ; ⌘Z rend les 4",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· les 7 champs du diagnostic sont là | deriveSeuil, passePx, demiToursExiges, fenetreMs… | {\"deriveVue\":0,\"deriveSeuil\":0.35,\"demiToursVus\":0,\"refusesParDerive\":0,\"passePx\":40,\"demiToursExiges\":3,\"fenetreMs\":1000} | OK",
+  "· scrub actif par défaut | préférence « actif » | actif | OK",
+  "· le calque se vide | 0 trait vivant | 0 | OK",
+  "· … et le geste s’annonce | toast « Calque vidé » | Calque vidé — ⌘Z pour annuler | OK",
+  "· `scrub()` explique la décision | 3 demi-tours retenus, 0 refus | vus 3, refus 0 | OK",
+  "· un seul pas d’undo rend le calque | 4 | 4 | OK",
+  "⊘ contre-preuve : le vidage aurait lieu sans va-et-vient | doit tomber : 0 trait | 4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

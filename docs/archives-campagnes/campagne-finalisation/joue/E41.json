@@ -1,0 +1,24 @@
+{
+ "id": "E41",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "⌘G → groupe 0, clic → 4 pris, dx 200/200/200/200 ; ⇧⌘G → null, empreinte d’ordre identique",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 5, sel 0 | OK",
+  "· les 4 pris : sonde selTint ≡ state().selection | 4 | selTint=4 | OK",
+  "· prémisse : 4 traits pris | 4 | 4 | OK",
+  "· ⌘G : les 4 partagent UN groupId | 4 fois le même, non null | [0,0,0,0] | OK",
+  "· clic sur un membre : sonde selTint ≡ state().selection | 4 | selTint=4 | OK",
+  "· viser un membre prend tout le groupe | 4 | 4 | OK",
+  "· le groupe bouge D’UN BLOC | les 4 dx identiques à 0,5 près | 200.0/200.0/200.0/200.0 | OK",
+  "· ⇧⌘G : plus aucun groupId | 4 fois null | [null,null,null,null] | OK",
+  "· après dégroupage, l’empreinte d’ORDRE est intacte | [0,1,2,3,4] | [0,1,2,3,4] | OK",
+  "⊘ contre-preuve : l’ordre aurait changé | doit tomber : empreintes différentes | 5/5 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,18 @@
+{
+ "id": "G19",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "2 glissers (souris + tactile) : gaps 1→0 · résidus 0/0/0 · ordre [1,0,2]",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· DEUX glissers armés — jamais plus d’UN espace de dépôt à l’écran (clearGaps, L55) | ≤ 1 .drop-gap et ≤ 1 .drag-ghost | avant le 2e : 1/1 · pendant les deux : 1/0 | OK",
+  "· après les deux lâchers — aucun résidu, aucune rangée fantôme | 0 fantôme · 0 espace · 0 dimmée · 3 rangées | 0 · 0 · 0 · 3 | OK",
+  "· la pile reste une permutation des mêmes calques (aucun perdu, aucun dupliqué) | {0,1,2} | {1,0,2} | OK",
+  "⊘ contre-preuve — deux glissers laisseraient DEUX espaces (le drop serait mal ciblé) | doit tomber : ≥ 2 .drop-gap | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

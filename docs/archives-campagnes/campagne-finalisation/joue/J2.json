@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "4 interruptions, document inchangé et 0 fantôme/pointillé à chaque fois (Échap ok · fermeture ok · dehors ok · calques ok) ; un glisser mené à terme déplace bien (garde) ; capture après Échap : liste nette",
  "note": "Échap referme aussi le panneau (Q2, comportement conservé). Non couvert : stylet, multi-touch, bascule d’application.",
- "date": "2026-09-02 04:16",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:05",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/J2-apres-echap.jpg"
  ],

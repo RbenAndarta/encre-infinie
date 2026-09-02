@@ -1,0 +1,22 @@
+{
+ "id": "E39",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "distance centre→sélection 463 → 0 unités après Recentrer ; encre rendue au centre (pin() non appelé avant mesure)",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E39-recentrer.jpg"
+ ],
+ "lignes": [
+  "· sélection en coin : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : 1 trait pris, en bas à droite | [1] | [1] | OK",
+  "· pose de départ DISCERNABLE (centre ≠ sélection) | > 200 unités | 463.3 | OK",
+  "· la caméra est venue sur la sélection | < 116 unités | 0.0 | OK",
+  "· la sélection est RENDUE au centre de la vue | encre au centre | centre {\"r\":74,\"g\":142,\"b\":176,\"a\":255,\"n\":567} / coin {\"r\":0,\"g\":0,\"b\":0,\"a\":0,\"n\":408} | OK",
+  "⊘ contre-preuve : la caméra n’aurait pas bougé | doit tomber : 463 | 0.0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

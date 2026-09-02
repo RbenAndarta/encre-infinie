@@ -1,0 +1,18 @@
+{
+ "id": "Q20",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "commande « ajuster à l’encre » (F) mesurée deux fois : avec pin() posé juste après, la caméra ne bouge que de 0.0 ; sans pin, de 3748.1. L’aide de L57 détruit la grandeur d’une mesure d’EFFET (L86a).",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· SANS pin : la commande `F` a bien déplacé la caméra | déplacement franc | Δ 3748.1 | OK",
+  "· AVEC pin juste après : la grandeur que la commande venait d’écrire est DÉTRUITE (L86a) | déplacement bien plus faible qu’en l’absence de pin | avec pin Δ 0.0 vs sans pin Δ 3748.1 | OK",
+  "… le pin est l’aide de L57 pour une mesure d’ÉTAT ; posé dans une mesure d’EFFET, il efface l’effet. Les deux leçons se contredisent : c’est le cas.",
+  "⊘ épingler ne change rien à une mesure d’effet | doit tomber : Δ avec pin ≈ Δ sans pin | 0.0 vs 3748.1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

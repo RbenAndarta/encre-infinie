@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "lecteur (bandeau, 2 boutons) → A fermé → clic Recharger → enabled, verrou détenu, bandeau caché, 1 trait chargé, puis un trait écrit (2 en base) ; captures avant/après : bandeau présent puis absent",
  "note": "IndexedDB éphémère du contexte Playwright ; rejeu sur le vrai document = Reda (prio réel).",
- "date": "2026-09-02 04:16",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:06",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/J7-avant-recharger.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/J7-apres-recharger.jpg"

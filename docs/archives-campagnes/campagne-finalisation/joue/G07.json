@@ -1,0 +1,17 @@
+{
+ "id": "G07",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "vignette 528px/hash 945124173 → 528px/hash 945124173 ; vue vidée (0/420000)",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — la vignette est encrée AVANT le départ | > 0 px | 528 px | OK",
+  "· contenu HORS VUE — la dernière BONNE vignette est CONSERVÉE | hash 945124173 · 528 px | hash 945124173 · 528 px | OK",
+  "⊘ contre-preuve — une capture CADRÉE SUR LA VUE rendrait du papier (L43) | doit tomber : la vue contient autant d’encre que la vignette | vue : 0 px non transparents sur 420000 ; vignette : 528 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

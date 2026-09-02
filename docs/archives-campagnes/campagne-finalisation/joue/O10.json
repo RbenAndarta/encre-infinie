@@ -1,0 +1,20 @@
+{
+ "id": "O10",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "10/10 essais identiques : le stylet trace (1 trait) ET le pinch continue de zoomer sous lui (ratio 1.48) ; la molette, elle, est bloquée pendant le tracé (zoom 8338.820975 → 8338.820975)",
+ "note": "Asymétrie mesurée : `isDrawing()` bloque la MOLETTE pendant un tracé mais pas le pinch à deux doigts — sur tablette, une main posée déforme le trait en cours. Comportement stable, mais NON ANNONCÉ (aucun toast) : à arbitrer par Reda.",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· 10 essais, même issue à chaque fois | toutes identiques | [1,1,1,1,1,1,1,1,1,1] | OK",
+  "· le stylet TRACE pendant le pinch | +1 trait par essai | [1,1,1,1,1,1,1,1,1,1] | OK",
+  "· et le pincement CONTINUE de zoomer sous le trait | ratio ≠ 1 aux 10 essais | [1.48,1.48,1.48,1.48,1.48,1.48,1.48,1.48,1.48,1.48] | OK",
+  "· témoin molette : la molette est REFUSÉE pendant un tracé | 8338.820975 inchangé | 8338.820975 | OK",
+  "⊘ contre-preuve : le pinch serait refusé comme la molette | doit tomber : ratio = 1 | 1.48 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

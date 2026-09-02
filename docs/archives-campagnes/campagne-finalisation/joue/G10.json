@@ -1,0 +1,20 @@
+{
+ "id": "G10",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "masqué (⌘Z sous le masque) : hash inchangé 847314132 ; ré-affiché : 838→810 px, hash 978689086 ; solo : gardée",
+ "note": "la vignette est cadrée CONTENU, donc invariante par pan/zoom : la preuve passe par un changement de DOCUMENT sous le masque (⌘Z), pas par un déplacement de caméra. Dessiner sur un calque masqué est refusé par l’app (toast).",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — vignette encrée (2 traits), caméra garée | > 0 px | 838 px | OK",
+  "· calque MASQUÉ — la dernière bonne vignette est gardée, jamais vidée ni mise à jour (L43) | hash 847314132 · 838 px | visible=false · hash 847314132 · 838 px | OK",
+  "· ré-affichage — la vignette est RECAPTURÉE : elle montre le document ANNULÉ (L51a) | hash ≠ 847314132, moins d’encre que 838 px | hash 978689086 · 810 px | OK",
+  "· SOLO sur un AUTRE calque — celui-ci devient invisible et garde sa vignette | soloId 1 · hash 978689086 | soloId 1 · hash 978689086 · 810 px | OK",
+  "· sortie du Solo — la vignette est toujours là et cohérente | 810 px | 810 px | OK",
+  "⊘ contre-preuve — un calque masqué rendrait une vignette VIDE | doit tomber : 0 px | 838 px | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,17 @@
+{
+ "id": "G26",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "hachures 4→4 · DEUX 4→4 · TAP 4→4 · PINCEMENT 4→4 · FAIBLE 4→4 · LENT 4→4 ; franc 4→0",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· les SIX régimes sont INERTES — aucun ne vide le calque (L84) | 6 × 4 traits conservés | hachures (perpendiculaires à l’axe) 4→4 · DEUX doigts seulement 4→4 · TAP à 3 doigts (aucun mouvement) 4→4 · PINCEMENT à 3 doigts (le centroïde ne bouge pas) 4→4 · FAIBLE amplitude (< 40 px par passe) 4→4 · LENT (chaque demi-tour au-delà de la fenêtre de 1000 ms) 4→4 | OK",
+  "· garde de non-vacuité — un scrub FRANC, lui, vide (sinon les six inerties ne prouvent rien) | 0 trait | 4 → 0 | OK",
+  "⊘ contre-preuve — un détecteur trop large aurait vidé sur l’un des six | doit tomber : au moins un régime destructeur | 4→4,4→4,4→4,4→4,4→4,4→4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

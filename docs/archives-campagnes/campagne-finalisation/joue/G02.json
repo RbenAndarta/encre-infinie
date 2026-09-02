@@ -1,0 +1,18 @@
+{
+ "id": "G02",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "bouton OK · touche L OK · QuickMenu flex puis none",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· porte 1 — le bouton #btn-calques ouvre ET ferme | flex puis none | flex puis none | OK",
+  "· porte 2 — la touche « l » ouvre, « L » ferme | flex puis none | flex puis none | OK",
+  "· porte 3 — le secteur QuickMenu « ≡ Calques » ouvre ET ferme | flex puis none | flex puis none | OK",
+  "⊘ contre-preuve — la sonde ne lit PAS le `display` de l’id nu (L89) | doit tomber : un id nu sans classe rendrait « flex » en permanence | #calques sans .ouvert → none | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

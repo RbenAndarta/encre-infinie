@@ -1,0 +1,23 @@
+{
+ "id": "Q17",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "MÉTA-CAS KO (garde absent, risque MESURÉ) : ni harnais.mjs, ni pilote.mjs, ni parcours.mjs ne portent de garde de ticker, et 0 des 66 fichiers de banc n’appelle ticker.stop(). Le piège est réel : sans AUCUNE frame() le lissage caméra court seul — zoom 1.0000 → 0.0506 (94.9 %) en 500 ms. Le remède est à portée : ticker.stop() fige le même transitoire au bit, ticker.update() rend un tour piloté. Fichier fautif : bancs/harnais.mjs, fonction frame() (L127), PAS src/.",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "✗ GARDE : `frame()` détecte et REFUSE un cas transitoire joué ticker en marche (L44a) | un garde exécutable dans harnais/pilote/parcours | AUCUN : `frame()` (harnais.mjs L127) enchaîne des rAF sans jamais interroger ni arrêter le ticker | KO",
+  "✗ … et aucun banc ne supplée le garde à la main | au moins 1 banc appelant ticker.stop() | 0 sur 66 fichiers (aucun) | KO",
+  "· le risque est réel : le lissage caméra avance SANS aucune frame pilotée (L44a) | dérive relative du zoom > 1 % | zoom 1 → 0.05058242920911923 (94.9 %) en 500 ms, 0 frame() appelée | OK",
+  "· `__encre.app.ticker.stop()` est accessible et prend | started true → false | {\"av\":true,\"ap\":false} | OK",
+  "· ticker ARRÊTÉ : le même transitoire ne bouge plus d’un bit sur 500 ms | zoom identique au bit | 0.05058242920911923 → 0.05058242920911923 | OK",
+  "· … et `ticker.update()` rend un tour PILOTÉ (horloge factice, L44a) | un seul tour fait avancer le zoom | {\"av\":0.05058242920911923,\"ap\":0.0067804674934177625,\"dt\":100} | OK",
+  "⊘ un garde de ticker existe dans le harnais (témoin) | doit tomber : présent | false | TOMBE (bon)",
+  "⊘ ticker EN MARCHE, un transitoire reste figé (témoin) | doit tomber : dérive nulle | 94.9 % | TOMBE (bon)",
+  "✗ 2 cas en échec"
+ ],
+ "erreursPage": []
+}

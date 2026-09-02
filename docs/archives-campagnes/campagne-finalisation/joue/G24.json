@@ -1,0 +1,18 @@
+{
+ "id": "G24",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 traits → 0 après scrub (4 demi-tours) → 4 après ⌘Z",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — des traits vivants sur le calque actif (3 posés + le semis) | ≥ 3 | 4 | OK",
+  "· le scrub franc à 3 doigts VIDE le calque actif | 0 trait vivant | 0 (demi-tours vus 4, dérive 0/0.35) | OK",
+  "· un pas d’undo existe : ⌘Z rend TOUT | 4 traits | 4 | OK",
+  "⊘ contre-preuve — le geste n’aurait rien fait (aucun demi-tour vu) | doit tomber : demiToursVus inchangé | 0 → 4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

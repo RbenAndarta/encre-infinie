@@ -1,0 +1,24 @@
+{
+ "id": "E35",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "8 étapes de 55 px, boîte saisie en son centre : ΔRVB 76.68/77.77/76.68/76.68/76.68/76.68/76.68/76.68 — 8/8 visibles, alpha min 111",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E35-deplacement-8-etapes.jpg"
+ ],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 4, sel 0 | OK",
+  "· sélection avant déplacement : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· prémisse : 3 traits pris | 3 | 3 | OK",
+  "· la saisie tombe DANS la boîte | boîte > 100 px de haut | [400,400,104] | OK",
+  "· le déplacement a bien eu lieu | 4 traits vivants | étapes 455,510,565,620,675,730,785,840 | OK",
+  "· l’encre est VISIBLE aux 8 étapes (pas de fondu qui redémarre, L47) | 8/8 étapes avec ΔRVB > 3 | 8/8 — 76.68, 77.77, 76.68, 76.68, 76.68, 76.68, 76.68, 76.68 | OK",
+  "· alpha jamais retombé près de 0 | > 20 | 111.0 | OK",
+  "⊘ contre-preuve : une étape invisible | doit tomber : ≤ 7 visibles | 8 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

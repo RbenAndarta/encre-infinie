@@ -1,0 +1,26 @@
+{
+ "id": "E18",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "couleur: pris 4 / prévu 4 · brosse: pris 6 / prévu 6 · calque: pris 6 / prévu 6",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : 12 traits sur 2 calques | 12 posés | 12 posés, 13 vivants | OK",
+  "· prémisse : outil, mode, pose | lasso/inchangé, zoom 1 | lasso/lasso, zoom 1, traits 13, sel 0 | OK",
+  "· couleur : amorce : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· après « même couleur » : sonde selTint ≡ state().selection | 4 | selTint=4 | OK",
+  "· « même couleur » ≡ ensemble recalculé depuis strokes | [2,5,8,11] | [2,5,8,11] | OK",
+  "· brosse : amorce : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· après « même brosse » : sonde selTint ≡ state().selection | 6 | selTint=6 | OK",
+  "· « même brosse » ≡ les 6 traits Pinceau recalculés | [4,5,6,10,11,12] | [4,5,6,10,11,12] | OK",
+  "· calque : amorce : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· après « même calque » : sonde selTint ≡ state().selection | 6 | selTint=6 | OK",
+  "· « même calque » ≡ ensemble recalculé depuis strokes | [7,8,9,10,11,12] | [7,8,9,10,11,12] | OK",
+  "⊘ contre-preuve : les trois attributs rendraient le MÊME ensemble | doit tomber : trois ensembles identiques | 4/6/6 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

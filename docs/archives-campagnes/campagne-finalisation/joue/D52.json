@@ -5,14 +5,14 @@
  "verdict": "OK",
  "preuve": "6 px/s : pas de forme ; 1 px/s : forme \"line\" ; capture : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D52-derive.jpg",
  "note": "",
- "date": "2026-09-02 04:19",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:04",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/D52-derive.jpg"
  ],
  "lignes": [
-  "· dérive à 5.9 px/s pendant 2016 ms : PAS de cristallisation | verrou false au-dessus de 3 px/s (joué à 6 = ×2) | verrou false · 61 événements | OK",
-  "· dérive à 0.99 px/s pendant 2615 ms : cristallise ENCORE | verrou true sous 3 px/s (joué à 1 = seuil/3) | verrou true · forme \"line\" · 80 événements | OK"
+  "· dérive à 5.9 px/s pendant 2018 ms : PAS de cristallisation | verrou false au-dessus de 3 px/s (joué à 6 = ×2) | verrou false · 61 événements | OK",
+  "· dérive à 0.99 px/s pendant 2630 ms : cristallise ENCORE | verrou true sous 3 px/s (joué à 1 = seuil/3) | verrou true · forme \"line\" · 79 événements | OK"
  ],
  "erreursPage": []
 }

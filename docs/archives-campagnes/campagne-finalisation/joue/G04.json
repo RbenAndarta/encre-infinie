@@ -1,0 +1,17 @@
+{
+ "id": "G04",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "dernier calque : menu ouvert, « Supprimer » DÉSACTIVÉ ; onDelete inerte (1→1) ; à 2 calques 2→1",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· sur le DERNIER calque, « Supprimer » est refusé VISIBLEMENT (item désactivé) | item présent et désactivé | menu ouvert, « Supprimer » DÉSACTIVÉ | OK",
+  "· et la commande elle-même ne supprime rien (comportement UNIQUE) | 1 calque | 1 calque(s) | OK",
+  "⊘ contre-preuve — à 2 calques, « Supprimer » ne fait RIEN non plus | doit tomber : 2 calques conservés | 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

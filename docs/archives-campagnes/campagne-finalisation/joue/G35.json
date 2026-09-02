@@ -1,0 +1,18 @@
+{
+ "id": "G35",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "repos {\"simule\":false,\"avant\":2,\"apres\":2,\"gagne\":0,\"traits\":2,\"ms\":0.2} · pendant le geste {\"refus\":\"geste ou sélection en cours — recompacter reconstruirait le champ sous eux\"} · sur sélection {\"refus\":\"geste ou sélection en cours — recompacter reconstruirait le champ sous eux\"}",
+ "note": "",
+ "date": "2026-09-02 07:48",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· au repos, la recompaction est ACCEPTÉE (garde de non-vacuité) | aucun refus | {\"simule\":false,\"avant\":2,\"apres\":2,\"gagne\":0,\"traits\":2,\"ms\":0.2} | OK",
+  "· PENDANT un glissement, la recompaction est REFUSÉE et le dit | un champ `refus` explicite | {\"refus\":\"geste ou sélection en cours — recompacter reconstruirait le champ sous eux\"} | OK",
+  "· et sur une SÉLECTION vivante aussi | un champ `refus` | sélection 1 → {\"refus\":\"geste ou sélection en cours — recompacter reconstruirait le champ sous eux\"} | OK",
+  "⊘ contre-preuve — la recompaction passerait pendant le geste | doit tomber : aucun refus pendant le glissement | {\"refus\":\"geste ou sélection en cours — recompacter reconstruirait le champ sous eux\"} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

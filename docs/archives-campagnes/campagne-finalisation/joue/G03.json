@@ -1,0 +1,20 @@
+{
+ "id": "G03",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "1→2 calques, actif=1 (né 1), rang 1",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· +1 calque au document | 2 | 2 | OK",
+  "· +1 rangée dans le panneau | 2 | 2 | OK",
+  "· le calque ACTIF est le nouveau | 1 | 1 | OK",
+  "· orderIndex cohérent — il naît JUSTE AU-DESSUS de l’ancien actif | rang 1 | rang 1 | OK",
+  "· les rangs restent une permutation SANS trou | 0…1 | [0,1] | OK",
+  "⊘ contre-preuve — le calque né n’est PAS l’ancien actif | doit tomber : actif 0 | né 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

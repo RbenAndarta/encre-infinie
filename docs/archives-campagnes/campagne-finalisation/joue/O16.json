@@ -1,0 +1,20 @@
+{
+ "id": "O16",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "1 doigt → +1 trait, caméra fixe ; 2 doigts → 0 trait, caméra {\"x\":0,\"y\":0,\"z\":1,\"a\":0} → {\"x\":-130.9,\"y\":0,\"z\":1,\"a\":0}",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· un doigt seul dessine | 3 | 3 | OK",
+  "· et il ne déplace pas la caméra | {\"x\":0,\"y\":0,\"z\":1,\"a\":0} | {\"x\":0,\"y\":0,\"z\":1,\"a\":0} | OK",
+  "· bascule nette : aucun trait parasite au 2e contact | 3 | 3 | OK",
+  "· la caméra, elle, a bougé | pose ≠ | {\"x\":0,\"y\":0,\"z\":1,\"a\":0} → {\"x\":-130.9,\"y\":0,\"z\":1,\"a\":0} | OK",
+  "⊘ contre-preuve : le 2e contact pose un trait | doit tomber : 4 | 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

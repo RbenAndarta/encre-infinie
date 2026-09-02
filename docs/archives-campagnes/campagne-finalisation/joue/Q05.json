@@ -1,0 +1,23 @@
+{
+ "id": "Q05",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "drag de sélection + ouverture de Couleur par 'C' : 7 OK, 0 KO — popover ouvert sous le drag, mounted 0→0 (aucun mesh orphelin), 5 traits intacts",
+ "note": "",
+ "date": "2026-09-02 07:50",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : une sélection VIVANTE | ≥ 3 traits | 4 | OK",
+  "· le popover Couleur s’ouvre bien sous le drag | palette visible | true | OK",
+  "… sous le popover : sélection 4, mounted 4",
+  "· le drag SURVIT ou se CLÔT — jamais un entre-deux | sélection 0 après désélection | 0 | OK",
+  "· aucun mesh de drag ORPHELIN (L49b) | mounted retombé au niveau de repos (0) | 0 → 0 | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 | OK",
+  "· document cohérent | fallbacks 0, attente 0, drop-gap 0 | {\"f\":0,\"a\":0,\"g\":0} | OK",
+  "· aucun trait PERDU (un trait à cheval peut se matérialiser en morceaux : le compte monte, jamais il ne descend) | ≥ 5 | 5 | OK",
+  "⊘ mounted au repos vaut zéro | doit tomber : 0 | 0 | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

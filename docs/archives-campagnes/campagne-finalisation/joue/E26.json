@@ -1,0 +1,20 @@
+{
+ "id": "E26",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "pile [1,2,3,4] : clic → [4] (dessus) ; ⌘clic ×4 → [3,2,1,4]",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 5, sel 0 | OK",
+  "· clic simple : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· le clic prend le trait du DESSUS (order max) | [4] | [4] | OK",
+  "· ⌘clic descend d’un cran à chaque fois (cyclage annoncé) | 4 réponses, [4,3,2,1] attendu | [3,2,1,4] | OK",
+  "· le cycle est BORNÉ (il revient, il ne se vide pas) | aucune réponse vide | [3,2,1,4] | OK",
+  "⊘ contre-preuve : ⌘clic ne bougerait pas | doit tomber : 4 fois le même | [3,2,1,4] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

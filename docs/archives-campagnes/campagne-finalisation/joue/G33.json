@@ -1,0 +1,20 @@
+{
+ "id": "G33",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "simulation : {\"simule\":true,\"avant\":5,\"apres\":5,\"gagne\":0,\"traits\":5} — strokes 5→5, nextOrder 5→5, empreinte identique",
+ "note": "",
+ "date": "2026-09-02 07:48",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· la simulation ANNONCE un gain | simule = true, champs avant/apres/gagne | {\"simule\":true,\"avant\":5,\"apres\":5,\"gagne\":0,\"traits\":5} | OK",
+  "· `strokes.length` inchangé | 5 | 5 | OK",
+  "· `ordreEmpreinte()` inchangée | [0,1,2,3,4] | [0,1,2,3,4] | OK",
+  "· les `order` eux-mêmes ne bougent pas non plus | 0:0,1:1,2:2,3:3,4:4 | 0:0,1:1,2:2,3:3,4:4 | OK",
+  "· `nextOrder` inchangé | 5 | 5 | OK",
+  "⊘ contre-preuve — la simulation muterait le document | doit tomber : les order changent | identiques | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

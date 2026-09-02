@@ -1,0 +1,20 @@
+{
+ "id": "G36",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "nextOrder 5→5, strokes 5→6, plancherOrdre 0→0 (absolu)",
+ "note": "pousser réellement `nextOrder` à 1,2 M exigerait ~1,2 million de traits : le cas prouve la GRANDEUR (absolue, insensible à la découpe), pas la saturation.",
+ "date": "2026-09-02 07:48",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· `plancherOrdre` est bien `nextOrder / 1,2 M` — une grandeur ABSOLUE | 0 | 0 (nextOrder 5) | OK",
+  "· après une DÉCOUPE : `strokes.length` avance… | > 5 | 6 | OK",
+  "· …et `nextOrder` NE bouge PAS (les morceaux prennent un order fractionnaire) | 5 | 5 | OK",
+  "· donc `plancherOrdre` suit `nextOrder`, pas `strokes.length` — mesuré en ABSOLU | 0 (inchangé) | 0 · strokes/1,2M vaudrait 0.00001 | OK",
+  "· et le plancher est très loin d’être atteint sur ce document | < 0,01 | 0 | OK",
+  "⊘ contre-preuve — un plancher dérivé de `strokes.length` donnerait le même chiffre | doit tomber : 0.00001 = 0 | 0.00001 vs 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

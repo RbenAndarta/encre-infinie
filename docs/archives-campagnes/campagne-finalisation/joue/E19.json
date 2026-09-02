@@ -1,0 +1,22 @@
+{
+ "id": "E19",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "⌘A → 5 pris (prévu 5, calque actif), barre ouverte ; ⇧⌘A → 0, barre fermée",
+ "note": "⌘A est borné au CALQUE ACTIF (choix Procreate assumé dans main.ts), pas à « tous les traits visibles » comme l’écrit L336.",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/inchangé, zoom 1 | lasso/lasso, zoom 1, traits 5, sel 0 | OK",
+  "· après ⌘A : sonde selTint ≡ state().selection | 5 | selTint=5 | OK",
+  "· ⌘A prend tous les traits vivants du calque actif | [0,1,2,3,4] | [0,1,2,3,4] | OK",
+  "· la barre de sélection s’ouvre | visible | {\"present\":true,\"visible\":true} | OK",
+  "· après ⇧⌘A : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· ⇧⌘A vide la sélection (le sens FERMÉ, L92) | 0 | 0 | OK",
+  "· la barre se referme | non visible | {\"present\":true,\"visible\":false} | OK",
+  "⊘ contre-preuve : ⇧⌘A laisserait la sélection | doit tomber : ≥ 1 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

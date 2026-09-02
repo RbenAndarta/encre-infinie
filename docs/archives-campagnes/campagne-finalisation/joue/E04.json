@@ -1,0 +1,20 @@
+{
+ "id": "E04",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "49 points, 8 recroisements du départ : pris [1,2] / dedans [1,2] — 0 fuite, 0 oubli",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 5, sel 0 | OK",
+  "· après lasso recroisé : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· aucun trait ENTIÈREMENT DEHORS n’est pris (sur-sélection L96b) | [] | [] | OK",
+  "· aucun trait entièrement DEDANS n’est oublié | [] | [] | OK",
+  "· aucune erreur de page (pas d’explosion de croisements) | 0 | 0 | OK",
+  "⊘ contre-preuve : la fuite serait non vide | doit tomber : au moins 1 fuite | [] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

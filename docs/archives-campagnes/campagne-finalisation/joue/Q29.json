@@ -1,0 +1,19 @@
+{
+ "id": "Q29",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "NON JOUÉ À L’ÉCHELLE : « 30 min de fuzz continu » n’est pas jouable avec quatre agents en parallèle sur le MacBook Air 8 Go (on mesurerait leur contention). Proxy de 6 salves ≈ 3 min : mémoire 31→30→29→29→30→29 Mo, frame 16.34→16.53→16.48→16.43→16.48→16.49 ms, aucune croissance monotone — indication, pas preuve.",
+ "note": "À rejouer seul sur la machine de Reda : 30 min de fuzz continu, relevés perf() toutes les 2 min.",
+ "date": "2026-09-02 07:53",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· proxy 6 salves : la mémoire ne croît pas de façon MONOTONE | au moins une baisse | 31 → 30 → 29 → 29 → 30 → 29 Mo | OK",
+  "· proxy 6 salves : le temps de frame ne croît pas de façon MONOTONE | au moins une baisse | 16.34 → 16.53 → 16.48 → 16.43 → 16.48 → 16.49 ms | OK",
+  "· proxy 6 salves : le temps de frame reste sous le budget (8,33 ms, marge ×2 = 16,7) | ≤ 16,7 ms | max 16.53 ms | OK",
+  "… relevés : #0 31 Mo / 16.34 ms / 3 traits · #1 30 Mo / 16.53 ms / 10 traits · #2 29 Mo / 16.48 ms / 6 traits · #3 29 Mo / 16.43 ms / 5 traits · #4 30 Mo / 16.48 ms / 9 traits · #5 29 Mo / 16.49 ms / 4 traits",
+  "⊘ le proxy de 3 min vaut la session de 30 min | doit tomber : équivalence | un proxy 10× plus court ne peut pas trancher une dérive lente | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

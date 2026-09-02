@@ -1,0 +1,21 @@
+{
+ "id": "Q19",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "PROUVÉ : sonder à la 1ʳᵉ frame après ⇧⌘Z lit 255 là où une sonde tardive lit 255 (le piège « mesure trop tôt » est réel, et attendre de vraies millisecondes le corrige). NON JOUÉ : l’oracle nommé — « le fondu court sur performance.now, les ticks factices ne l’avancent pas ». Sur ce build le transitoire dure 1 à 2 frames de MONTAGE, refermées par 40 rendus forcés en 0.9 ms (255) : il n’y a pas d’horloge à opposer aux ticks, et le harnais n’expose aucune horloge factice.",
+ "note": "À rejouer sur un chemin qui porte un vrai fondu temporel (naissance profonde en zone froide) avec une horloge factice ajoutée au harnais.",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : le trait est plein, caméra épinglée | alpha moyen > 200 | 255 | OK",
+  "· prémisse : après ⌘Z, la zone est vide | alpha moyen < 10 | 0 | OK",
+  "· après ≥ 300 ms RÉELLES, l’encre est revenue pleine | alpha moyen > 200 | 255 | OK",
+  "· 40 rendus forcés coûtent moins que 300 ms de temps réel | < 300 ms | 0.9 ms | OK",
+  "✗ MÉTA : sonder à la 1ʳᵉ frame après un rétablir NE rend PAS ce que rend une sonde tardive | un écart mesurable | tôt 255 vs tard 255 (écart 0.0) | KO",
+  "⊘ le transitoire court sur `performance.now` et les ticks factices ne l’avancent pas (L46) | NON JOUÉ | oracle inapplicable sur ce build : le transitoire du chemin ⌘Z/⇧⌘Z dure 1 à 2 frames de MONTAGE (40 rendus forcés en 0.9 ms le referment : 255 → 255), pas 300 ms d’horloge. Pour le jouer il faudrait (a) un chemin qui porte réellement un fondu temporel — celui de la naissance profonde en zone froide — et (b) une horloge factice exposée par le harnais, qui n’existe pas.",
+  "⊘ sonder tôt et sonder tard rendent la même chose | doit tomber : 255 | 255 | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

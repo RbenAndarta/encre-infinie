@@ -1,0 +1,18 @@
+{
+ "id": "G05",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "vide → « Calque 1 » (initial « Calque 1 ») ; 36 car. → 24 car.",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· renommer en «» — le nom précédent est RESTAURÉ, jamais vide | « Calque 1 » | document « Calque 1 » · rangée « Calque 1 » | OK",
+  "· renommer en 36 caractères — TRONQUÉ à la borne du champ (maxLength 24) | ≤ 24 caractères | champ 24 · document 24 (« ABCDEFGHIJKLMNOPQRSTUVWX ») | OK",
+  "· aucune rangée sans étiquette après les deux gestes | toutes les rangées portent un nom non vide | [\"ABCDEFGHIJKLMNOPQRSTUVWX\"] | OK",
+  "⊘ contre-preuve — la chaîne vide passerait telle quelle | doit tomber : nom = «» | nom = « Calque 1 » | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

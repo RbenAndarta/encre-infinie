@@ -1,0 +1,22 @@
+{
+ "id": "Q04",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "drag de rangée de calque + second appui au canvas sans lâcher : 6 OK, 0 KO — .drop-gap nettoyé (0), pile de calques permutation valide, 0 erreur de page",
+ "note": "",
+ "date": "2026-09-02 07:50",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : le panneau Calques montre ses rangées | ≥ 3 rangées | 3 | OK",
+  "· prémisse : le drag de rangée EST en cours (drop-gap posé) | ≥ 1 .drop-gap | 1 | OK",
+  "· aucune erreur de page pendant les deux gestes concurrents | 0 nouvelle | 0 (—) | OK",
+  "· les artefacts PARTAGÉS sont nettoyés avant toute mesure (L55) | 0 .drop-gap restant | 0 | OK",
+  "· la pile de calques reste une permutation valide | mêmes ids, même cardinal | 0,1,2 → 0,1,2 | OK",
+  "· chacun son porteur : le document reste cohérent | fallbacks 0, attente 0 | {\"f\":0,\"a\":0} | OK",
+  "… traits vivants après le double geste : 4 (3 posés au départ)",
+  "⊘ aucun .drop-gap PENDANT le drag de rangée | doit tomber : 0 | 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

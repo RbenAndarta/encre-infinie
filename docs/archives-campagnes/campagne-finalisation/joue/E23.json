@@ -1,0 +1,28 @@
+{
+ "id": "E23",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "A(4) ∩ B(4) → [3,4]",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 7, sel 0 | OK",
+  "· lasso A : sonde selTint ≡ state().selection | 4 | selTint=4 | OK",
+  "· prémisse : A = 4 traits | 4 | 4 | OK",
+  "· le lasso à main levée laisse son chemin OUVERT (contrat E07/E12) | un chemin ouvert | {\"sommets\":13,\"mode\":\"lasso\"} | OK",
+  "· Intersecter ARMÉ (indicateur d’état) | arme = inter | \"inter\" | OK",
+  "· prémisse : armer ne capture pas — au repos le mémo est celui d’AVANT A (vide) | entiers 0 | {\"entiers\":0,\"partiels\":0} | OK",
+  "· après lasso B : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· INTERSECTION recalculée en JS | [3,4] | [3,4] | OK",
+  "· B a ouvert son PROPRE chemin (pas une reprise de A) | 13 sommets | {\"sommets\":13,\"mode\":\"lasso\"} | OK",
+  "· après composition, l’armement et le mémo survivent au chemin resté ouvert (reprise possible) | {arme:\"inter\", mémo non nul} | {\"arme\":\"inter\",\"memo\":{\"entiers\":4,\"partiels\":0},\"selection\":2,\"enAttente\":0} | OK",
+  "· Échap est la SORTIE de l’armement (pas d’état armé sans sortie) | {arme:null, memo:null} | {\"arme\":null,\"memo\":null,\"selection\":0,\"enAttente\":0} | OK",
+  "· témoin : A pris par un polygone fermé | 4 | 4 | OK",
+  "· témoin : Intersecter sur mémo frais | [3,4] | [3,4] | OK",
+  "⊘ contre-preuve : l’union | doit tomber : 6 | 2 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

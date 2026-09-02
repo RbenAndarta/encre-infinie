@@ -1,0 +1,27 @@
+{
+ "id": "O09",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "témoin apparié (même chemin, 0 doigt) = 4→5 ; avec 2 doigts le trait EN COURS est ABANDONNÉ (5 → 5, attendu 6), aucun undo",
+ "note": "Abandon délibéré (nav.ts ~L736 `hooks.abandonGeste()` au 2e contact) — arbitrage déjà consigné (banc-paume « abandon voulu », pupitre T1). Le corpus O09 attend l’inverse.",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/O09-apres-deux-doigts.jpg"
+ ],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· prémisse : 4 traits vivants | 4 | 4 | OK",
+  "· témoin apparié : sansRelache + relacher, SANS doigts → +1 | 5 | 5 | OK",
+  "· prémisse : la zone du tap est du canvas nu | aucun obstacle | aucun obstacle | OK",
+  "· pendant le tracé, rien n’est encore posé | 5 | 5 | OK",
+  "· AUCUN tap déclenché sous un stylet posé (L70, L71) | 5 vivants, aucun undo | 5 | OK",
+  "· les traits DÉJÀ posés sont tous là | [0,1,2,3,4] | [0,1,2,3,4] | OK",
+  "✗ le trait EN COURS survit aux deux doigts | 6 vivants | 5 | KO",
+  "⊘ contre-preuve : le témoin apparié n’avait rien posé non plus | doit tomber : 4 | 5 | TOMBE (bon)",
+  "· témoin : un geste ORDINAIRE pose encore un trait | 6 | 6 | OK",
+  "✗ 1 cas en échec"
+ ],
+ "erreursPage": []
+}

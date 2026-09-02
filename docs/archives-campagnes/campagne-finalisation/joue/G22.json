@@ -1,0 +1,20 @@
+{
+ "id": "G22",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "5 sélectionnés → calque masqué → sélection 5 (stable 5/5/5)",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — 5 traits POSÉS (le semis de ?seed=1 en compte un de plus, hors zone) | 1 + 5 | 6 | OK",
+  "· prémisse — 5 traits sélectionnés | 5 | 5 | OK",
+  "· la sélection est COHÉRENTE : soit vidée, soit survivante — jamais autre chose | 0 ou 5 | 5 | OK",
+  "· et elle est STABLE sur les frames suivantes | 5 × 3 | 5,5,5 | OK",
+  "· le calque est bien masqué | visible = false | false | OK",
+  "⊘ contre-preuve — la sélection prendrait une valeur intermédiaire | doit tomber : ni 0 ni 5 | 5 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

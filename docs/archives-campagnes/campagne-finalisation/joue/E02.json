@@ -1,0 +1,20 @@
+{
+ "id": "E02",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "2 sabotages de l’oracle TOMBENT (inversion → [0,4,5,6], ×0,5 → []) contre pris [1,2,3]",
+ "note": "`polyRule(1)` n’est PAS un sabotage : la signature est `polyRule(cases?)`. Le corpus L321 le suppose ; la contre-preuve est jouée sur l’oracle.",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· polyRule(1) : un compte de cas, pas un sabotage | chaîne « OK — 1 cas… » | OK — 10 cas : simple ≡ pair-impair, inclusion respectée, 242 | OK",
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 7, sel 0 | OK",
+  "· après lasso : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· témoin : oracle intact | [1,2,3] | [1,2,3] | OK",
+  "⊘ contre-preuve A : règle d’appartenance INVERSÉE | doit tomber : [0,4,5,6] | [1,2,3] | TOMBE (bon)",
+  "⊘ contre-preuve B : polygone réduit ×0,5 | doit tomber : [] | [1,2,3] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

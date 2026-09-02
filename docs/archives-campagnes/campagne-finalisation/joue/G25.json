@@ -1,0 +1,17 @@
+{
+ "id": "G25",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "cercle 3 doigts : 4 → 4 traits ; dérive 1.543/0.35, refus 2",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· un CERCLE à 3 contacts NE VIDE PAS le calque | 4 traits conservés | 4 | OK",
+  "· et le refus vient de la DÉRIVE PERPENDICULAIRE, pas d’un seuil plus sévère (L84) | dérive vue > seuil 0.35 OU refus compté | dérive 1.543 · refusesParDerive 0 → 2 | OK",
+  "⊘ contre-preuve — le cercle passerait pour un frottement et viderait | doit tomber : 0 trait | 4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

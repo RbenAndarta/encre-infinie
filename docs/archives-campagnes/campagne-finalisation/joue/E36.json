@@ -1,0 +1,27 @@
+{
+ "id": "E36",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "trait pression 25 pts, déplacé → re-sélectionné → redéplacé : 387→387 sommets, écart de forme max 0.00000",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· première prise : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : le trait à pression est pris | [1] | [1] | OK",
+  "· prise 1 : saisie DANS la boîte | boîte > 40 px de haut | [540,420,64] | OK",
+  "· prise 1 : aucune découpe armée (le trait est ENTIER dans le lasso) | 0 | 0 | OK",
+  "· seconde prise : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· re-sélection du même trait | [1] | [1] | OK",
+  "· prise 2 : saisie DANS la boîte | boîte > 40 px de haut | [640,500,64] | OK",
+  "· prise 2 : aucune découpe armée | 0 | 0 | OK",
+  "· même nombre de sommets qu’au premier jet | 387 | 387 | OK",
+  "· les extrémités ne se déforment PAS (non-régression ae2d476) | écart de forme ≤ 0,01 unité monde | 0.00000 | OK",
+  "· bake() : le rayon bakté reste neutre sur la géométrie | bilan sans écart | [{\"id\":0,\"sommets\":183,\"ecartSommets\":0,\"ecartPosition\":0,\"ecartRayon\":0,\"aireOriginale\":203.90649272387267,\"ratioNaif\": | OK",
+  "⊘ contre-preuve : une déformation ≥ 1 unité | doit tomber : ≥ 1 | 0.00000 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

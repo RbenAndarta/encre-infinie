@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "tap → 2 morceaux sans plan fourni (cap false), coupe en place invisible (189/189 px d’encre en colonne de coupure) ; bout TRANCHÉ NET : étalement 0 px au ×8 sur 61 lignes ; captures regardées : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D31-bout-x8.jpg (face verticale nette à x=600), /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D31-ciseaux.jpg",
  "note": "pupitre D.3.1 + rapport-t5 § Ciseaux à corriger : le bout neuf est TRANCHÉ NET (plat), pas rond — netCut (T20) tranche tout bout cap=false sur l’encre opaque avec un plan deviné dans l’axe, ce que couperAuxCiseaux annonce (« la devinette du tessellateur y est exacte »). KO du 01/09 = pupitre périmé, pas un défaut.",
- "date": "2026-09-02 04:18",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:04",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/D31-bout-x8.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/D31-ciseaux.jpg"

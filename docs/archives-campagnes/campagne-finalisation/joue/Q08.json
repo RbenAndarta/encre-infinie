@@ -1,0 +1,39 @@
+{
+ "id": "Q08",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "18 boutons actifs de la barre, 2 clics à 60 ms chacun : aucun écart classe/modèle, interface masquée puis revenue par Échap, 0 erreur(s) de page",
+ "note": "",
+ "date": "2026-09-02 07:50",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/Q08-barre-apres-double-clics.jpg"
+ ],
+ "lignes": [
+  "· prémisse : la barre expose ses boutons actifs | ≥ 13 boutons | 18 : btn-reperes btn-guides btn-texte btn-actions btn-ajust btn-selection btn-transform btn-ciseaux btn-cutter btn-masquer btn-brosse btn-gomme btn-calques btn-couleur btn-modify btn-epaisseur btn-accroche btn-undo | OK",
+  "· double-clic 60 ms sur #btn-reperes : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"paint\",\"pop\":\"\"} · dom=brosse | OK",
+  "· double-clic 60 ms sur #btn-guides : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"paint\",\"pop\":\"\"} · dom=brosse | OK",
+  "· double-clic 60 ms sur #btn-texte : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":true,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"paint\",\"pop\":\"texte\"} · dom=brosse | OK",
+  "· double-clic 60 ms sur #btn-actions : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"paint\",\"pop\":\"\"} · dom=brosse | OK",
+  "· double-clic 60 ms sur #btn-ajust : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"paint\",\"pop\":\"\"} · dom=brosse | OK",
+  "· double-clic 60 ms sur #btn-selection : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":true,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"lasso\",\"pop\":\"\"} · dom=selection | OK",
+  "· double-clic 60 ms sur #btn-transform : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"lasso\",\"pop\":\"\"} · dom=selection | OK",
+  "· double-clic 60 ms sur #btn-ciseaux : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":true,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"scissors\",\"pop\":\"\"} · dom=ciseaux | OK",
+  "· double-clic 60 ms sur #btn-cutter : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":true,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"cut\",\"pop\":\"\"} · dom=cutter | OK",
+  "· double-clic 60 ms sur #btn-brosse : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":true,\"ouvert\":true,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"paint\",\"pop\":\"brosses\"} · dom=brosse | OK",
+  "· double-clic 60 ms sur #btn-gomme : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":true,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"brosses\"} · dom=gomme | OK",
+  "· double-clic 60 ms sur #btn-calques : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"\"} · dom=gomme | OK",
+  "· double-clic 60 ms sur #btn-couleur : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"\"} · dom=gomme | OK",
+  "· double-clic 60 ms sur #btn-modify : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"\"} · dom=gomme | OK",
+  "· double-clic 60 ms sur #btn-epaisseur : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":\"false\",\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"\"} · dom=gomme | OK",
+  "· double-clic 60 ms sur #btn-accroche : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":\"false\",\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"\"} · dom=gomme | OK",
+  "· double-clic 60 ms sur #btn-undo : classe, pastille et modèle d’accord | aucun écart DOM/modèle | {\"actif\":false,\"ouvert\":false,\"pressed\":null,\"fond\":\"rgba(255, 255, 255, 0.06)\",\"outil\":\"eraser\",\"pop\":\"\"} · dom=gomme | OK",
+  "· #btn-masquer : l’interface se retire… | barre cachée | false | OK",
+  "· …et REVIENT par Échap (jamais d’état sans sortie) | barre revenue | true | OK",
+  "· aucune erreur de page sur toute la volée | 0 nouvelle | 0 (—) | OK",
+  "· document cohérent après la volée | fallbacks 0, attente 0, drop-gap 0 | {\"f\":0,\"a\":0,\"g\":0} | OK",
+  "⊘ classe posée à la main sur #btn-gomme : DOM et modèle restent d’accord | doit tomber : dom ≠ 'gomme' | dom=gomme modèle=eraser | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

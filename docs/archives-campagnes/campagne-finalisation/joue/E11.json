@@ -1,0 +1,19 @@
+{
+ "id": "E11",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "down/up au même pixel en mode Rectangle, sur du papier : 0 pris (2 traits vivants)",
+ "note": "",
+ "date": "2026-09-02 07:55",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/rect, zoom 1 | lasso/rect, zoom 1, traits 3, sel 0 | OK",
+  "· après drag nul : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· un rectangle 0×0 ne sélectionne PAS tout | 0 | 0 → [] | OK",
+  "⊘ contre-preuve : il prendrait tout le document | doit tomber : [1,2] | [] | TOMBE (bon)",
+  "· aucun chemin résiduel | null | null | OK"
+ ],
+ "erreursPage": []
+}

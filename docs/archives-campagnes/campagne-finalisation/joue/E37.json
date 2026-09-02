@@ -1,0 +1,22 @@
+{
+ "id": "E37",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "20 × → = 20.00 u, ⇧→ = 10.00 u ; nudge retombé à faux avant mesure",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· sélection avant nudge : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : 1 trait pris | 1 | 1 | OK",
+  "· la salve est EN COURS pendant les flèches | true | true | OK",
+  "· la salve retombe à faux ≤ 500 ms (marge ×2 mesurée à 1 000 ms) | false | false | OK",
+  "· 20 × → = 20 unités monde (zoom 1) | 20 ± 0,5 | 20.000 | OK",
+  "· 1 × ⇧→ = 10 unités monde | 10 ± 0,5 | 10.000 | OK",
+  "⊘ contre-preuve : le pas Maj serait le même que le pas simple | doit tomber : 1 | 10.000 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

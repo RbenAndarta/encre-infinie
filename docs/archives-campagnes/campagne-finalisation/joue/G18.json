@@ -1,0 +1,20 @@
+{
+ "id": "G18",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "[0,1,2] → [2,0,1] (attendu [2,0,1]), résidus 0/0/0",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — 3 calques | 3 | 3 | OK",
+  "· un seul fantôme, un seul espace pendant le glisser | 1 fantôme · ≤ 1 espace | 1 · 1 | OK",
+  "· la rangée du haut arrive en position 1 (rang 0) — le fantôme n’a pas décalé la cible | [2,0,1] | [2,0,1] | OK",
+  "· rien ne reste à l’écran après le lâcher | 0 · 0 · 0 | 0 · 0 · 0 | OK",
+  "· l’empilement RENDU suit (ordreEmpreinte suit le rang, pas l’id) | empreinte cohérente avec les nouveaux rangs | [0] | OK",
+  "⊘ contre-preuve — le glisser n’aurait rien réordonné | doit tomber : [0,1,2] | [2,0,1] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

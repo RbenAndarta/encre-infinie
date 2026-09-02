@@ -1,0 +1,19 @@
+{
+ "id": "Q30",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "boot + tour d’app écoutés dès le premier message : 0 erreur(s), 0 warn(s) ; agrégation des 30 JSON de la famille Q : 0 erreur de page. Portée = famille Q seule (les autres familles agrègent la leur).",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· boot + tour d’app : ZÉRO erreur console | 0 | 0 | OK",
+  "· chaque `warn` est INTENTIONNEL et NOMMÉ (L80) | chaque warn nomme sa cause | 0 warn(s) | OK",
+  "· agrégation famille Q : aucune erreur de page dans les JSON déjà écrits | 0 | 0 sur 30 cas relus | OK",
+  "… portée : 30 cas de la famille Q. Les autres familles agrègent leur propre part — « tout le corpus » n’est atteignable qu’à la fin de la campagne.",
+  "⊘ une erreur console délibérée passe INAPERÇUE de l’écoute | doit tomber : 0 capturée | 1 : sonde de contre-preuve Q30 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

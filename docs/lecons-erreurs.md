@@ -84,7 +84,7 @@
 | # | Erreur | Cause racine | Règle |
 |---|---|---|---|
 | 21 | Heures perdues sur des « bugs » fantômes | Onglet Chrome caché → **rAF suspendu** (zoom figé, écrans noirs) | Tests navigateur : piloter `ticker.update()` manuellement, ne jamais dépendre du rAF |
-| 22 | Ancrage zoom « cassé » dans les tests | Chrome **arrondit clientX/Y à l'entier** sur les événements synthétiques | Les invariants se testent en calcul direct, pas via événements synthétiques fractionnaires |
+| 22 | Ancrage zoom « cassé » dans les tests | Chrome **quantifie clientX/Y en float32** sur les événements synthétiques (mesuré le 2026-09-02, corpus Q24 : 400,37 arrive à 400,3699951 — PAS arrondi à l'entier comme dit avant ; le fractionnaire n'arrive jamais intact, Δ ≈ 5e-6 px) | Les invariants se testent en calcul direct, pas via événements synthétiques fractionnaires |
 | 23 | QuickShape « en échec » au test | Mon geste de test partait du CENTRE du cercle (irréaliste) | Tester avec des **gestes réalistes** ; si la détection échoue, vérifier d'abord les données de test |
 | 24 | Tests sur le canvas persistant de Reda | La persistance rend chaque trait de test permanent | Toujours **annuler (undo) ses traits de test** après un passage sur le canvas réel |
 | 25 | Optimisations prématurées → bugs (pool, disques conditionnels) | Optimiser avant de mesurer | **Simple et correct d'abord** ; optimiser sur mesure, avec bancs (`?seed=`) |

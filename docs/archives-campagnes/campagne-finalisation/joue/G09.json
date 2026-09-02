@@ -1,0 +1,19 @@
+{
+ "id": "G09",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "collage ×3 : immédiat 0/0/0 px (3 ms) → après repos 572/572/572 px",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — le calque source a une vignette encrée | > 0 px | 572 px | OK",
+  "· prémisse — 3 calques collés | 3 | 3 | OK",
+  "· capture REFUSÉE tant que le champ bouge (< 300 ms depuis lastAddAt) | aucune des 3 vignettes n’est encore capturée | 0, 0, 0 px (lues en 3 ms) | OK",
+  "· le calque est resté SALE et la vignette arrive (jamais figée « planche vide », L54) | les 3 vignettes encrées | 572, 572, 572 px | OK",
+  "⊘ contre-preuve — sans la garde, l’immédiat serait DÉJÀ encré (et figé) | doit tomber : les 3 immédiats > 0 | 0, 0, 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

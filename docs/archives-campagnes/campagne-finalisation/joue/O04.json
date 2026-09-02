@@ -1,0 +1,21 @@
+{
+ "id": "O04",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 doigts 2→3, 5 doigts 3→4 (Rétablir) ; table[2]=1 ≠ table[4]=table[5]=2",
+ "note": "",
+ "date": "2026-09-02 07:43",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· prémisse : deux pas annulés | 2 | 2 | OK",
+  "· tap 4 doigts = Rétablir (défaut d’usine) | 3 | 3 | OK",
+  "· tap 5 doigts = Rétablir | 4 | 4 | OK",
+  "· la table chaude décrit les deux échelons | table[4]=2 et table[5]=2 | 2/2 | OK",
+  "· 4 et 5 ≠ 2 doigts | table[2]=1 (Annuler) | 1 | OK",
+  "⊘ contre-preuve : 4 doigts annulerait comme 2 | doit tomber : 1 | 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

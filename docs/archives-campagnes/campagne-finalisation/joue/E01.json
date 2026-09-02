@@ -1,0 +1,21 @@
+{
+ "id": "E01",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "haricot concave 20 sommets / 6 traits : prévu [1,2,3] — pris [1,2,3] ; 0 découpe armée",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 7, sel 0 | OK",
+  "· montage : tous les traits sont à la racine (nd = 0) | [] | [] | OK",
+  "· montage : aucun trait à cheval | [] | [] | OK",
+  "· après lasso : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· sélection ≡ pointInPoly(centroïde) recalculé | [1,2,3] | [1,2,3] | OK",
+  "· aucune découpe armée (rien à cheval) | 0 | 0 | OK",
+  "⊘ contre-preuve : oracle décalé de +420 px | doit tomber : [] | [1,2,3] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

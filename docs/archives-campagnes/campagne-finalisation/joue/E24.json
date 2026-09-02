@@ -1,0 +1,22 @@
+{
+ "id": "E24",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "3/11 → Inverser 8 → re-Inverser [1,2,3] (identique au départ)",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 11, sel 0 | OK",
+  "· sélection de 3 : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· prémisse : 3 pris sur 10 | 3 | 3 | OK",
+  "· après Inverser : sonde selTint ≡ state().selection | 8 | selTint=8 | OK",
+  "· Inverser rend le complément EXACT | 8 traits | 8 : [0,4,5,6,7,8,9,10] | OK",
+  "· après re-Inverser : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· aller-retour : re-Inverser rend les 3 de départ | [1,2,3] | [1,2,3] | OK",
+  "⊘ contre-preuve : Inverser garderait la même sélection | doit tomber : [1,2,3] | [0,4,5,6,7,8,9,10] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

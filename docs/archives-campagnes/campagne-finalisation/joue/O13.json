@@ -1,0 +1,23 @@
+{
+ "id": "O13",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "blur avec 2 contacts : pose gelée, doigt suivant dessine",
+ "note": "Fuite CONNUE et consignée (commentaire nav.ts ~L1016-1026, backlog tactile docs/vague4-tranches.md) — le corpus O13 la demande fermée.",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· prémisse : deux contacts actifs | 2 posés | 2 | OK",
+  "· témoin : sans le moindre touchMove, la pose ne bouge pas (ni inertie ni glisse) | {\"x\":-20,\"y\":0,\"z\":1,\"a\":0} | {\"x\":-20,\"y\":0,\"z\":1,\"a\":0} | OK",
+  "· après blur, les contacts survivants ne pilotent plus la caméra | {\"x\":-20,\"y\":0,\"z\":1,\"a\":0} | {\"x\":-20,\"y\":0,\"z\":1,\"a\":0} | OK",
+  "· … et la dérive vaut EXACTEMENT le trajet des doigts (attribution) | 0 px (aucune dérive) | 0 px pour 120 px de doigts | OK",
+  "· aucun trait perdu ni ajouté | 3 | 3 | OK",
+  "· après le lever des deux doigts, un doigt seul redessine | 4 | 4 | OK",
+  "· et le tap 2 doigts remarche | 3 | 3 | OK",
+  "⊘ contre-preuve : la pose n’a pas bougé de tout le cas (sonde aveugle) | doit tomber : pose identique au départ | {\"x\":0,\"y\":0,\"z\":1,\"a\":0} → {\"x\":-20,\"y\":0,\"z\":1,\"a\":0} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

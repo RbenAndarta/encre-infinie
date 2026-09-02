@@ -1,0 +1,20 @@
+{
+ "id": "G21",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "fermé none → ouvert block (11 items) → Échap none → clic dehors none",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· au départ, #calque-menu est FERMÉ (le fermé d’abord, L83) | display none |  / none | OK",
+  "· clic droit — il s’ouvre | display block | block · 11 items | OK",
+  "· Échap le referme | display none | none | OK",
+  "… Échap referme aussi le PANNEAU (display « none ») — il faut le rouvrir pour la suite",
+  "· un clic DEHORS le referme aussi | display none | none | OK",
+  "⊘ contre-preuve — le menu serait affiché en permanence | doit tomber : display block au repos | none | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

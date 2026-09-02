@@ -1,0 +1,19 @@
+{
+ "id": "Q21",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "un run qui échoue sort en 2 SANS toucher au JSON précédent (mtime identique, « exécution PRÉCÉDENTE » relu tel quel) : le code de sortie est la seule chose qui distingue les deux. Le runner porte bien 0/1/3 + exit(2).",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· une exécution qui échoue rend un CODE DE SORTIE non nul | ≠ 0 | 2 · « pas de parcours pour l'onglet _onglet-qui-nexiste-pas (/Users/redabenlaid/Bureau » | OK",
+  "· …et le JSON de la fois d’avant est TOUJOURS LÀ, inchangé | même mtime, même contenu | mtime identique, preuve « exécution PRÉCÉDENTE » | OK",
+  "· ⇒ relire le JSON sans lire le code de sortie relirait la fois d’AVANT (L86b) | le piège est reproduit | code 2 ignoré ⇒ on lirait « OK / exécution PRÉCÉDENTE » | OK",
+  "· GARDE : le runner distingue les codes 0 / 1 / 3 et refuse en 2 | les quatre codes présents dans parcours.mjs | 1|3|0 : true · exit(2) : true | OK",
+  "⊘ le fichier témoin a été RÉÉCRIT par l’exécution qui a échoué | doit tomber : mtime changé | identique | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,20 @@
+{
+ "id": "G23",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "verrou posé pendant le glisser : 2 → 3 traits, mounted 0, refus ensuite OK, 0 erreur(s)",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· le geste se termine proprement — le document reste cohérent | 2 ou 3 trait(s) vivants | 3 | OK",
+  "· le calque est verrouillé | locked = true | true | OK",
+  "· aucun mesh orphelin — `mounted` ne dépasse pas le nombre de traits vivants | ≤ 3 | 0 | OK",
+  "· et le verrou tient ensuite : plus rien ne se dessine dessus | 3 traits, inchangé | 3 | OK",
+  "· aucune erreur de page | 0 | 0 | OK",
+  "⊘ contre-preuve — le verrou n’empêcherait rien | doit tomber : un trait de plus après verrouillage | 3 vs 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

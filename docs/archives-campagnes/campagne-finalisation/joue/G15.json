@@ -1,0 +1,19 @@
+{
+ "id": "G15",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "solo 1 : bas 3120→0→3120 px, chip « block », 1 pastille S",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — les DEUX traits sont à l’écran, sur deux calques | deux zones encrées | bas 3120/3120 · haut 3120/3120 | OK",
+  "· Solo actif — il y a un INDICATEUR et une SORTIE (règle UX de Reda) | pastille « S » sur la rangée + « Solo — sortir » dans l’entête | soloId 1 · chip block · 1 pastille(s) S | OK",
+  "· AU RENDU — l’autre calque disparaît, celui en Solo reste | zone du bas vidée, zone du haut intacte | bas 3120→0 · haut 3120→3120 | OK",
+  "· la SORTIE marche, et dans les deux sens au rendu (L83) | soloId null et la zone du bas revient | soloId null · bas 3120 | OK",
+  "⊘ contre-preuve — le Solo n’éteindrait rien | doit tomber : la zone du bas reste encrée sous Solo | 0 px | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

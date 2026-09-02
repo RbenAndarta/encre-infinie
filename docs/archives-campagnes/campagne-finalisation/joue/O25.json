@@ -1,0 +1,19 @@
+{
+ "id": "O25",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "wheel sans ctrl (Δ 12,5/7,5 ×8) : PAN 0,0 → 100,60, zoom 1 intact ; avec ctrl : zoom 1 → 1.12306",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· la vue se DÉPLACE | x et y changent | 0,0 → 100,60 | OK",
+  "· … et le zoom NE change pas | 1 | 1 | OK",
+  "· le sens suit le geste (deltaX > 0 ⇒ la vue va vers la droite du monde) | Δx de même signe pour les deux axes | 100.0 / 60.0 | OK",
+  "· témoin : le même `wheel` AVEC ctrl zoome (pincement trackpad) | zoom modifié | 1 → 1.12306 | OK",
+  "⊘ contre-preuve : le défilement sans ctrl zoomait | doit tomber : zoom modifié | 1 → 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

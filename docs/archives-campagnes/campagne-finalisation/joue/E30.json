@@ -1,0 +1,27 @@
+{
+ "id": "E30",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "fourmis armées : ΔRVB cœur 146.00 (liseré exclu, marge 30 px) ; mémo de frontière : 0 reconstruction en 400 ms fourmis ÉTEINTES (26 frames), 12 pour 26 frames fourmis allumées — la cadence de l'animation, pas une fuite — pire reconstruction 0.2 ms",
+ "note": "Le compte de reconstructions fourmis ALLUMÉES (12 en 400 ms) n'est pas un défaut : la phase des tirets entre volontairement dans la clef du mémo (src/main.ts, setSelAnts + drawSelectionLasso), un motif qui défile ne s'obtient pas sans retracer, et les fourmis sont opt-in (selAnts = false par défaut). L'invariant « le mémo ne retrace rien » est vérifié dans son régime — fourmis éteintes : 0.",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E30-fourmis.jpg"
+ ],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· les fourmis sont ARMÉES | ants:true | {\"ants\":true,\"fill\":true,\"feather\":0} | OK",
+  "· trait pris, fourmis armées : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : le trait est pris | [1] | [1] | OK",
+  "· la zone de mesure EXCLUT le liseré (30 px de marge) | cœur ≠ bord | cœur {\"r\":74,\"g\":142,\"b\":176,\"a\":255,\"n\":205} / bord de boîte {\"r\":253.48,\"g\":254.23,\"b\":255,\"a\":255,\"n\":81} | OK",
+  "· sens FERMÉ (L92) : fourmis ÉTEINTES, caméra immobile — le mémo ne retrace RIEN | 0 reconstruction en 400 ms | 0 reconstruction(s) sur 26 frames rendues | OK",
+  "⊘ contre-preuve : fourmis éteintes, le mémo retracerait quand même | doit tomber : > 0 | 0 | TOMBE (bon)",
+  "· fourmis ALLUMÉES : jamais plus d’une reconstruction par frame (le mémo tient encore) | ≤ 26 (frames rendues) | 12 reconstruction(s) / 26 frames, 26 sommets | OK",
+  "· le prix de l’animation reste dans le budget (0,4 ms mesuré à 300 sommets, marge ×2) | pire reconstruction ≤ 1 ms | 0.2 ms (pire), 2.40 ms cumulés sur 400 ms | OK",
+  "· la teinte reste mesurable au cœur, fourmis allumées | ≥ 4 | 146.00 | OK",
+  "⊘ contre-preuve : mesurer SUR le liseré | doit tomber : écart cœur = écart bord | 146.00 vs 226.23 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

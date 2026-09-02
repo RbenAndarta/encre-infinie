@@ -1,0 +1,19 @@
+{
+ "id": "O02",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 → 3 traits sur un tap 2 doigts (60 ms) ; tap 1 doigt inerte (4)",
+ "note": "",
+ "date": "2026-09-02 07:43",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· prémisse : 3 traits posés | 4 vivants (1 semé + 3) | 4 | OK",
+  "· tap 2 doigts = UN pas d’undo | 3 vivants | 3 | OK",
+  "· un seul, pas deux | redo possible | true | OK",
+  "⊘ contre-preuve : tap à 1 doigt annule aussi | doit tomber : 2 | 4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

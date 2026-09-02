@@ -1,0 +1,22 @@
+{
+ "id": "E13",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "5 taps + Échap : cheminOuvert null, 0 sélection, undo 1→1, tap suivant = 1 sommet",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/polygonal, zoom 1 | lasso/polygonal, zoom 1, traits 2, sel 0 | OK",
+  "· prémisse : 5 sommets posés | 5 | {\"sommets\":5,\"mode\":\"polygonal\"} | OK",
+  "· après Échap : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· cheminOuvert === null | null | null | OK",
+  "· aucun état résiduel : sélection vide | 0 | 0 | OK",
+  "· aucun pas d’undo poussé | done 1 | done 1 | OK",
+  "· le tap suivant repart à 1 sommet (chemin vidé, pas caché) | 1 | {\"sommets\":1,\"mode\":\"polygonal\"} | OK",
+  "⊘ contre-preuve : Échap aurait gardé les 5 sommets | doit tomber : 6 | {\"sommets\":1,\"mode\":\"polygonal\"} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

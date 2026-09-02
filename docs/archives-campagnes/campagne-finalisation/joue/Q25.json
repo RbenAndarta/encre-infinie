@@ -1,0 +1,18 @@
+{
+ "id": "Q25",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "QuickShape : contour du cercle ⇒ {\"forme\":\"ellipse\",\"verrou\":true} ; départ au CENTRE ⇒ {\"forme\":null,\"verrou\":true}. La donnée de test change le verdict — vérifier le geste avant d’accuser le détecteur (L23).",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· geste RÉALISTE (le contour du cercle) : QuickShape voit une forme | forme non nulle | {\"forme\":\"ellipse\",\"verrou\":true} | OK",
+  "· geste IRRÉALISTE (départ au CENTRE) : la détection ne rend PAS la même chose | forme différente du geste réaliste | centre {\"forme\":null,\"verrou\":true} vs contour {\"forme\":\"ellipse\",\"verrou\":true} | OK",
+  "… MÉTA : si la détection avait échoué, le premier suspect était la donnée de test — un trait qui part du centre porte un RAYON en plus du cercle, il n'est plus un cercle.",
+  "⊘ les deux gestes rendent la même forme | doit tomber : \"ellipse\" | null | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

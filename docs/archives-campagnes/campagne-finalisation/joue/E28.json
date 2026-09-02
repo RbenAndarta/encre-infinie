@@ -1,0 +1,23 @@
+{
+ "id": "E28",
+ "onglet": "corpus-selections",
+ "mode": "CHROME-RÉEL (fenêtre réelle, GPU)",
+ "verdict": "OK",
+ "preuve": "zone 60×12 px au cœur d’un trait opaque : ΔRVB 142.62 pour un seuil dMax 24 ; teinteSel() sans échec (pireOpaque dMax 66)",
+ "note": "",
+ "date": "2026-09-02 07:59",
+ "par": "final-chrome",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E28-teinte-opaque.jpg"
+ ],
+ "lignes": [
+  "· teinteSel() sain : aucun échec sur le cube RVB | [] | [] | OK",
+  "· mélange de teinte en vigueur | melange connu | {\"mode\":\"franc\",\"melange\":0.65,\"teintes\":{\"discret\":0.4,\"franc\":0.65}} | OK",
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· trait opaque pris : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : le trait opaque est pris | [1] | [1] | OK",
+  "· la teinte se voit sur encre OPAQUE : écart RVB de ZONE ≥ seuil dMax | ≥ 24 | 142.62 (avant {\"r\":27,\"g\":27,\"b\":29,\"a\":245.86,\"n\":217} → après {\"r\":74.26,\"g\":139.21,\"b\":171.62,\"a\":247.04,\"n\":217}) | OK",
+  "⊘ contre-preuve : aucune teinte (écart nul) | doit tomber : < 1 | 142.62 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

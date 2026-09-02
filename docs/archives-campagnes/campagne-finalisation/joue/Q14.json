@@ -1,0 +1,25 @@
+{
+ "id": "Q14",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 entrées corrompues (.encre tronqué, .ttf invalide, image 3 o, JSON hors schéma) : 4/4 refus annoncés, document intact les 4 fois (5 traits, empreinte inchangée) ; un .encre entier passe (contre-preuve)",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· .encre TRONQUÉ : refus ANNONCÉ | le chemin dit non ET un toast le nomme | rendu {\"ok\":false,\"refus\":\"Import refusé — Ce fichier n'est pas un .encre valide : la décompression a échoué.\",\"cause\":\"gzip\",\"traits\":0,\"calques\":0,\"avertissements\": · toast « Import refusé — Ce fichier n'est pas un .encre valide : la d » | OK",
+  "· .encre TRONQUÉ : document INTACT | 5 traits, empreinte 0,1,2,3,4 | 5 traits, 0,1,2,3,4 | OK",
+  "· .ttf INVALIDE : refus ANNONCÉ | le chemin dit non ET un toast le nomme | rendu 0 · toast « « faux.ttf » — fichier trop court pour être une fonte » | OK",
+  "· .ttf INVALIDE : document INTACT | 5 traits | 5 traits | OK",
+  "· IMAGE de 3 octets : refus ANNONCÉ | le chemin dit non ET un toast le nomme | rendu {\"ok\":false,\"refus\":\"Image illisible — The source image could not be decoded.\"} · toast « Image illisible — The source image could not be decoded. » | OK",
+  "· IMAGE de 3 octets : document INTACT | 5 traits | 5 traits | OK",
+  "· JSON de MAUVAIS SCHÉMA : refus ANNONCÉ | le chemin dit non ET un toast le nomme | rendu {\"ok\":false,\"refus\":\"Import refusé — Ce fichier n'est pas un .encre valide : la décompression a échoué.\",\"cause\":\"gzip\",\"traits\":0,\"calques\":0,\"avertissements\": · toast « Import refusé — Ce fichier n'est pas un .encre valide : la d » | OK",
+  "· JSON de MAUVAIS SCHÉMA : document INTACT | 5 traits | 5 traits | OK",
+  "· les QUATRE sont refusés | 4 refus | 4 : .encre, .ttf, image, JSON | OK",
+  "· aucune erreur de page NON CAPTURÉE | 0 nouvelle | 0 (—) | OK",
+  "⊘ un .encre ENTIER est refusé lui aussi | doit tomber : refus | {\"ok\":true,\"refus\":null,\"cause\":null,\"traits\":5,\"calques\":1,\"avertissements\":[],\"copie\":\"encre-sauvegarde-2026-09-02-075 · traits 5 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

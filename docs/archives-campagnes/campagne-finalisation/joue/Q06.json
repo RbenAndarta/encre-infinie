@@ -1,0 +1,26 @@
+{
+ "id": "Q06",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "KO",
+ "preuve": "Échap sous drag+popover fait L’INVERSE de N25 : le popover reste OUVERT (true→true) et c’est le DRAG qui est annulé (positions REVENUES au départ, toast « Transformation annulée — la sélection reste »). Hors geste, le même Échap ferme bien le popover (true→false).",
+ "note": "",
+ "date": "2026-09-02 07:50",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : sélection vivante | ≥ 3 | 4 | OK",
+  "· prémisse : le drag a bien DÉPLACÉ la sélection | positions monde changées | 0:702.79,3175.16 1:-246.00,-166.00 2:-246.00,-126.00 3:-246.… → 0:702.79,3175.16 1:-146.00,-86.00 2:-146.00,-46.00 3:-146.00… | OK",
+  "· prémisse : le popover et le drag COEXISTENT | palette visible ET drag en cours | palette true, positions déplacées true | OK",
+  "… toast après Échap n°1 : « Transformation annulée — la sélection reste »",
+  "✗ Échap n°1 ferme le POPOVER (N25 : il enlève UN étage, et c’est celui-là) | palette invisible | true | KO",
+  "✗ Échap n°1 n’annule PAS le drag (N25) | positions monde inchangées depuis le drag | le drag a été ANNULÉ (retour aux positions de départ) | KO",
+  "… sélection 4 → 4 · positions REVENUES au départ",
+  "· Échap n°2 : l’étage suivant part à son tour | popover fermé ET sélection vidée | palette false, sélection 0 | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 | OK",
+  "· document cohérent | fallbacks 0, attente 0, drop-gap 0 | {\"f\":0,\"a\":0,\"g\":0} | OK",
+  "⊘ hors geste, Échap laisse le popover OUVERT | doit tomber : ouvert true → ouvert | false | TOMBE (bon)",
+  "✗ 2 cas en échec"
+ ],
+ "erreursPage": []
+}

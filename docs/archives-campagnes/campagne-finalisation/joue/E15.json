@@ -1,0 +1,25 @@
+{
+ "id": "E15",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "réf #1c1c1e : seuil 20 → 1 traits, seuil 60 → 6 ; ensembles ≡ distanceRgb recalculée",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : 6 encres distinctes posées | 6 hex distincts | [\"#1c1c1e\",\"#e04a3f\",\"#2662d9\",\"#2e9245\",\"#f2a33c\",\"#f7f5f0\"] | OK",
+  "· prémisse : outil, mode, pose | lasso/auto, zoom 1 | lasso/auto, zoom 1, traits 7, sel 0 | OK",
+  "· le posé désigne bien la RÉFÉRENCE | id 1 | {\"id\":1,\"couleur\":\"#1c1c1e\"} | OK",
+  "· Automatic seuil 20 : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· seuil atteint ≈ 20 | 20 ± 2 | 20 | OK",
+  "· Automatic seuil 60 : sonde selTint ≡ state().selection | 6 | selTint=6 | OK",
+  "· seuil atteint ≈ 60 | 60 ± 2 | 60 | OK",
+  "· seuil 20 : ensemble ≡ distanceRgb recalculée | [1] | [1] | OK",
+  "· seuil 60 : ensemble ≡ distanceRgb recalculée | [0,1,2,3,4,5] | [0,1,2,3,4,5] | OK",
+  "· croissance MONOTONE du nombre pris avec le seuil | 1 ≤ 6 | 1 → 6 | OK",
+  "⊘ contre-preuve : décroissance | doit tomber : n(60) < n(20) | 6 vs 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,20 @@
+{
+ "id": "E25",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "⇧-lasso sur sélection vide → [1,2] (= lasso simple), 0 erreur",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 4, sel 0 | OK",
+  "· prémisse : aucune sélection, aucun mémo | {selection:0, memo:null} | {\"arme\":null,\"memo\":null,\"selection\":0,\"enAttente\":0} | OK",
+  "· après ⇧-lasso à vide : sonde selTint ≡ state().selection | 2 | selTint=2 | OK",
+  "· ⇧-lasso sans sélection ≡ lasso simple | [1,2] | [1,2] | OK",
+  "· aucun crash | 0 erreur de page | 0 | OK",
+  "⊘ contre-preuve : rien ne serait pris | doit tomber : 0 | 2 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

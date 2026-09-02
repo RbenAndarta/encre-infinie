@@ -1,0 +1,26 @@
+{
+ "id": "Q13",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "1 champ(s) numérique(s) recensé(s) (exp-dpi) × 6 valeurs hostiles : aucune valeur hors bornes acceptée ; aucun NaN dans tessGeo / bake / plan d’export",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· recensement des champs numériques | ≥ 1 champ | 1 : exp-dpi | OK",
+  "· exp-dpi ← « -1 » : clamp ou refus | dans [36;1200] ou invalide | lu « -1 », valide=false | OK",
+  "· exp-dpi ← « 0 » : clamp ou refus | dans [36;1200] ou invalide | lu « 0 », valide=false | OK",
+  "· exp-dpi ← « 1e12 » : clamp ou refus | dans [36;1200] ou invalide | lu « 1e12 », valide=false | OK",
+  "· exp-dpi ← « NaN » : clamp ou refus | dans [36;1200] ou invalide | lu «  », valide=true | OK",
+  "· exp-dpi ← « abc » : clamp ou refus | dans [36;1200] ou invalide | lu «  », valide=true | OK",
+  "· exp-dpi ← «  » : clamp ou refus | dans [36;1200] ou invalide | lu «  », valide=true | OK",
+  "· aucun NaN dans la géométrie tessellée (tessGeo) | tout fini | true | OK",
+  "· aucun NaN dans la cuisson (bake) | tout fini | true | OK",
+  "· aucun NaN dans le plan d’export | tout fini | true · {\"w\":1280,\"h\":800,\"cadreW\":1280,\"cadreH\":800,\"resolution\":1,\"monde\":null,\"octets\":4096000,\"refus\":null,\"lecture\":\"1 280  | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 (—) | OK",
+  "⊘ le détecteur voit fini un objet qui contient NaN | doit tomber : true | false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

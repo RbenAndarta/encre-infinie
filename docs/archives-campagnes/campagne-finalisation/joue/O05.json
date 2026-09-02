@@ -1,0 +1,19 @@
+{
+ "id": "O05",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "6 contacts brefs : 3 → 4 (Rétablir) ; gestes(1) fait rougir le cas 6 doigts",
+ "note": "",
+ "date": "2026-09-02 07:43",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· prémisse : un pas annulé | 3 | 3 | OK",
+  "· tap 6 doigts = Rétablir (queue de la table) | 4 | 4 | OK",
+  "· pas de perte silencieuse | le geste a un effet | 3 → 4 | OK",
+  "⊘ contre-preuve `gestes(1)` : 6 doigts resterait actif | doit tomber : aucun échec | 2 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

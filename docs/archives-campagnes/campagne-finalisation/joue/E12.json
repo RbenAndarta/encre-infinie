@@ -1,0 +1,21 @@
+{
+ "id": "E12",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "5 taps → 5 sommets, pause 700 ms → 5, +3 taps → 8, ⏎ → null et 1 trait(s) pris",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/polygonal, zoom 1 | lasso/polygonal, zoom 1, traits 2, sel 0 | OK",
+  "· après 5 taps : chemin ouvert à 5 sommets | {sommets:5, mode:polygonal} | {\"sommets\":5,\"mode\":\"polygonal\"} | OK",
+  "· le chemin SURVIT à la levée (700 ms) | 5 sommets | {\"sommets\":5,\"mode\":\"polygonal\"} | OK",
+  "· 3 taps de plus : UN seul polygone de 8 sommets | {sommets:8} | {\"sommets\":8,\"mode\":\"polygonal\"} | OK",
+  "· après ⏎ : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· ⏎ ferme : cheminOuvert null, sélection non vide | null / ≥1 | null / 1 | OK",
+  "⊘ contre-preuve : deux polygones séparés (5 puis 3) | doit tomber : sommets = 3 | {\"sommets\":8,\"mode\":\"polygonal\"} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

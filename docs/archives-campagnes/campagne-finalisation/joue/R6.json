@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "limite telle qu'annoncée : « Ajouter » armé (arme=add), lasso au doigt interrompu par un pan à 2 doigts (|Δcam| 419) → arme=null",
  "note": "",
- "date": "2026-09-02 04:22",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:00",
+ "par": "final",
  "captures": [],
  "lignes": [
   "· prémisse · « Ajouter » ARMÉ | arme = add | arme add · toast « Ajouter armé — le prochain geste de sélection comp » | OK",

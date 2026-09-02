@@ -1,0 +1,19 @@
+{
+ "id": "G32",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 traits de 2 calques → « Copier » : [5,6,7,8] dans 2 calque(s) neuf(s) (sources [1,2,3,4])",
+ "note": "",
+ "date": "2026-09-02 07:55",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — 4 traits sélectionnés sur DEUX calques | 4 | 4 | OK",
+  "· 4 traits copiés, dans 2 calques neufs (un par calque source) | 4 traits · 2 calques | 4 traits · 2 calques (De la sélection — Calque 1 | De la sélection — Calque 2) | OK",
+  "· l’ordre de CRÉATION fait foi : les copies s’empilent dans le même ordre relatif que les sources (L12, L56b) | 4 sources dans cet ordre : [1,2,3,4] | copies [5,6,7,8] | OK",
+  "· ordreEmpreinte reste PRÉDICTIBLE — calque puis order, sans repli | orderFallbacks = 0 | 0 | OK",
+  "⊘ contre-preuve — les copies arriveraient dans le désordre | doit tomber : ordre relatif inversé | [5,6,7,8] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

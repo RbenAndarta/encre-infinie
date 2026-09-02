@@ -1,0 +1,21 @@
+{
+ "id": "E27",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "1 pris → clic dans le vide → 0 pris, barre fermée",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· sélection vivante : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : 1 pris, barre ouverte | 1 / visible | 1 / true | OK",
+  "· après clic sur du papier : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· la sélection se vide | 0 | 0 | OK",
+  "· la barre disparaît (le sens FERMÉ, L92) | non visible | {\"present\":true,\"visible\":false} | OK",
+  "⊘ contre-preuve : la barre resterait | doit tomber : visible | false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

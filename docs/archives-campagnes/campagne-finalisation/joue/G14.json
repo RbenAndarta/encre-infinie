@@ -1,0 +1,21 @@
+{
+ "id": "G14",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "sur encre Δ=175 · à côté Δ=0",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/G14-alpha-lock.jpg"
+ ],
+ "lignes": [
+  "· prémisse — un point PROUVÉ encré et un point PROUVÉ vierge (jamais le milieu géométrique, L44b) | zone encrée ≠ zone vierge | encre rgb(28,28,30) · papier rgb(247,245,240) | OK",
+  "· Alpha Lock armé sur le calque (et sa pastille α existe) | alphaLock = true | true | OK",
+  "· l’encre se dépose SUR l’encre sous-jacente | la zone encrée change de couleur (> 40) | Δ = 175.0 | OK",
+  "· et RIEN ne se dépose à côté | la zone vierge ne bouge pas (Δ ≤ 6) | Δ = 0.0 | OK",
+  "⊘ contre-preuve — sans Alpha Lock, la zone à côté aurait changé elle aussi | doit tomber : Δ à côté > 40 | 0.0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

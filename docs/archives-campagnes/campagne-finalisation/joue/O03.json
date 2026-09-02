@@ -1,0 +1,19 @@
+{
+ "id": "O03",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "4 → 3 → 4 (undo par 2 doigts, redo par 3), ids identiques",
+ "note": "",
+ "date": "2026-09-02 07:43",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· prémisse : un pas annulé | 3 | 3 | OK",
+  "· tap 3 doigts = UN pas de redo | 4 | 4 | OK",
+  "· les ids reviennent à l’identique | [0,1,2,3] | [0,1,2,3] | OK",
+  "⊘ contre-preuve : un 2e tap 3 doigts rétablit encore | doit tomber : > 4 | false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

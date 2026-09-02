@@ -1,0 +1,21 @@
+{
+ "id": "O06",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "800 ms inerte au seuil 350 ; seuil réglé à 800 → 500 ms devient un tap (4→3) ; 1100 ms reste inerte",
+ "note": "",
+ "date": "2026-09-02 07:43",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· 2 doigts maintenus 800 ms ≠ tap | 4 inchangé | 4 | OK",
+  "· panneau Gestes visible | oui | true | OK",
+  "· « Durée max d’un tap » réglée | 800 ms | 800 | OK",
+  "· la préférence porte la valeur | 800 | 800 | OK",
+  "· à 800 ms de seuil, un maintien de 500 ms EST un tap | 3 | 3 | OK",
+  "⊘ contre-preuve : 1100 ms passe encore | doit tomber : 2 | 3 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

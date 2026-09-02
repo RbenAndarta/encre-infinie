@@ -3,17 +3,17 @@
  "onglet": "outils",
  "mode": "SCRIPTÉ",
  "verdict": "OK",
- "preuve": "dense (2561 traits) : lasso 13 ms (seuil 200 = 2×91) ; legacy : 3 morceaux, 0 erreur ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D17-legacy-coupe.jpg",
+ "preuve": "dense (2561 traits) : lasso 14 ms (seuil 200 = 2×91) ; legacy : 3 morceaux, 0 erreur ; capture regardée : /Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/docs/archives-campagnes/campagne-finalisation/captures/D17-legacy-coupe.jpg",
  "note": "",
- "date": "2026-09-02 04:18",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:03",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/D17-dense.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/D17-legacy-coupe.jpg"
  ],
  "lignes": [
   "· prémisse · vue dense | zoom ≤ 0,12, ≥ 1 000 traits en vue | zoom 0.100 · en vue 2561 | OK",
-  "· le lasso reste instantané au relâché (marge ×2 : 200 ms) | coutLasso.ms ≤ 200 et sélection non vide | ms 13.4 · candidats 228 · sélection 164 · enAttente 13 · plus longue tâche 0 ms | OK",
+  "· le lasso reste instantané au relâché (marge ×2 : 200 ms) | coutLasso.ms ≤ 200 et sélection non vide | ms 14.1 · candidats 228 · sélection 164 · enAttente 13 · plus longue tâche 0 ms | OK",
   "· ?legacy=1 : la coupe transverse donne ses morceaux, sans erreur de page | legacy actif, découpe transverse, ≥ 3 morceaux, parent parti, 0 pageerror | legacy true · transverses 2/2 · nés 6 · parent vivant false · erreurs 0 | OK"
  ],
  "erreursPage": []

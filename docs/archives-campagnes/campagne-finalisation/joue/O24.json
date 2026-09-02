@@ -1,0 +1,21 @@
+{
+ "id": "O24",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "5 crans de molette en plein trait : zoom 1 intact, trait de 19 points sans recul (saut max 20 px monde) ; hors tracé la même molette zoome 1 → 0.237305",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· la molette est REFUSÉE pendant le tracé | zoom 1 inchangé | 1 | OK",
+  "· un seul trait, entier | 3 | 3 | OK",
+  "· trait CONTINU en monde : aucun point ne recule | 0 recul | 0 | OK",
+  "· aucun saut d’échelle en plein trait | pas plus de 2× le pas nominal (20 px écran) | 20 | OK",
+  "· sonde `bake` : le profil du trait est sain | écart de position borné | 0 | OK",
+  "· témoin : hors tracé, la même molette zoome | zoom modifié | 1 → 0.237305 | OK",
+  "⊘ contre-preuve : la molette passait aussi pendant le tracé | doit tomber : zoom modifié pendant | 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

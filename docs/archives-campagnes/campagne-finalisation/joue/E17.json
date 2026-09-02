@@ -1,0 +1,26 @@
+{
+ "id": "E17",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Automatic armé (onglet .actif) : le seuil 15 % est porté par le libellé de l’onglet avant le geste (1 élément(s)) et après extinction du toast (1) — la bulle PENDANT le geste reste vue par le même balayage (2). Réglé à 65 % au glissement, l’onglet suit (« Automatic 65 % »). Trait de référence 1. Capture E17-auto-sans-reglage.jpg",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E17-auto-sans-reglage.jpg"
+ ],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/auto, zoom 1 | lasso/auto, zoom 1, traits 2, sel 0 | OK",
+  "· prémisse : l’onglet Automatic est ARMÉ et visible | actif + visible | actif=true, visible=true, libellé « Automatic 15 % » | OK",
+  "· ATTESTATION : le seuil actif est-il MONTRÉ avant le geste ? | un élément visible (texte ou contrôle) portant le seuil | seuil 15 — textes [\"BUTTON#btn-sel-mode-auto:Automatic 15 %\"], contrôles [] | OK",
+  "· la valeur est LISIBLE sans survol (libellé), et le title ne la double pas | libellé avec le nombre, title sans | « Automatic 15 % » / title=\"Automatic — pose la pointe sur un trait …\" contient « 15 » : false | OK",
+  "· témoin positif : le MÊME balayage voit la bulle PENDANT le geste | ≥ 1 élément portant le seuil | 2 — [\"DIV#xform-angle:Seuil 15 % — 1 trait\",\"BUTTON#btn-sel-mode-auto:Automatic 15 %\"] | OK",
+  "· le réglage SURVIT au geste (c’est bien un réglage, pas un état de geste) | seuil 15 conservé, ref relâchée | seuil 15, sélection 1 | OK",
+  "· ATTESTATION : le seuil est encore MONTRÉ une fois le toast éteint | ≥ 1 élément visible portant le seuil | 1 — [\"BUTTON#btn-sel-mode-auto:Automatic 15 %\"] | OK",
+  "· prémisse : le glissement a bien CHANGÉ le seuil | ≠ 15 | 15 → 65 | OK",
+  "· l’onglet AFFICHE le nouveau seuil (l’indicateur suit le réglage) | libellé portant 65 | « Automatic 65 % » | OK",
+  "⊘ contre-preuve : l’onglet afficherait encore l’ANCIEN seuil | doit tomber : libellé portant 15 | « Automatic 65 % » | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

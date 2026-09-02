@@ -1,0 +1,17 @@
+{
+ "id": "G27",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "2 passes franches + 1 demi-tour à 45° : 4 → 4 traits, demi-tours 0→2",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· un demi-tour fautif à 45° DÉSARME le geste — il n’est pas exécuté | 4 traits conservés | 4 (dérive 0.111/0.35, refus 0→0) | OK",
+  "· et le geste avait bien été VU (le frottement est armé, la dérive est mesurée) | demiToursVus ou deriveVue a bougé | demi-tours 0 → 2 · dérive 0 → 0.111 | OK",
+  "⊘ contre-preuve — le demi-tour fautif serait accepté et viderait | doit tomber : 0 trait | 4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

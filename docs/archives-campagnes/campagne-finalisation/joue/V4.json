@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "trait 33 pts pression 0.6 ; ⌘Z/⇧⌘Z 1→1→2 ; zoom ×3.8 ; QuickShape écart 0 px ; ⌘Z abandonne le chemin (D.7.1) et l’épargne sur pile vide (D.7.2)",
  "note": "Ressenti à Reda : latence sous la pointe, inertie τ=320 ms, pression Wacom, scrub 3 doigts. Paume (d926bcf) non rejouée ici (banc-paume la garde).",
- "date": "2026-09-02 04:21",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:02",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/V4-quickshape.jpg"
  ],
@@ -14,7 +14,7 @@
   "· outil | pen | pen | OK",
   "· neutre · trait posé | 2 traits, pression étendue > 0,2, ondulation > 20 px | {\"traits\":2,\"n\":33,\"pression\":0.6,\"ecartCorde\":40} | OK",
   "· ⌘Z puis ⇧⌘Z | 1 puis 2 | {\"apresUndo\":1,\"apresRedo\":2} | OK",
-  "· zoom molette vers le curseur | zoom ×>1,5, point sous le curseur fixe (< 2 unités monde) | {\"zoomAvant\":1,\"zoomApres\":3.8085182037789913,\"deriveMonde\":0.056566400493863966} | OK",
+  "· zoom molette vers le curseur | zoom ×>1,5, point sous le curseur fixe (< 2 unités monde) | {\"zoomAvant\":1,\"zoomApres\":3.8085113399118335,\"deriveMonde\":0.05662918719588106} | OK",
   "· QuickShape 1 000 ms · ondulation tenue → ligne | verrou vrai, forme line, écart à la corde < 2 px | {\"verrou\":true,\"forme\":\"line\",\"traits\":3,\"n\":17,\"pression\":0,\"ecartCorde\":0} | OK",
   "⊘ CP · sans maintien, le tremblé reste tremblé | doit tomber : écart à la corde < 2 px (doit tomber) | {\"n\":31,\"pression\":0.571,\"ecartCorde\":5.71} | TOMBE (bon)",
   "· D.7.1 · ⌘Z abandonne le chemin polygonal ouvert et dépile UN pas | chemin 2 → null, traits −1, sélection 0, pas de « Sélection fermée » | {\"mode\":\"polygonal\",\"ouvert\":2,\"apres\":null,\"traits\":3,\"avant\":4,\"selection\":0,\"toast\":\"Chemin ouvert : tape pour poser des sommets, le premier nœud\"} | OK",

@@ -1,0 +1,15 @@
+{
+ "id": "O18",
+ "onglet": "corpus-O",
+ "mode": "MAIN",
+ "verdict": "MAIN",
+ "preuve": "MAIN — Même trou (§3) : la chute de fréquence d’échantillonnage quand le curseur SORT de la fenêtre est une propriété du système de fenêtrage et du pilote. Les événements CDP sont dispatchés à la cadence du script, la même dedans et dehors — le harnais mesurerait sa propre boucle.",
+ "note": "http://localhost:5173/?seed=1, `d` pour l’overlay. Fais UN geste continu qui part du centre, SORT par le bord droit de la fenêtre, revient. Note `events/s` et `points/s` pendant la portion intérieure, puis pendant la portion extérieure. Ce qu’on cherche à chiffrer : de combien la fréquence tombe hors cadre (constat C19). Deux chiffres suffisent — c’est toi qui les lis, le banc ne peut pas.",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [],
+ "erreursPage": [],
+ "raison": "Même trou (§3) : la chute de fréquence d’échantillonnage quand le curseur SORT de la fenêtre est une propriété du système de fenêtrage et du pilote. Les événements CDP sont dispatchés à la cadence du script, la même dedans et dehors — le harnais mesurerait sa propre boucle.",
+ "consigne": "http://localhost:5173/?seed=1, `d` pour l’overlay. Fais UN geste continu qui part du centre, SORT par le bord droit de la fenêtre, revient. Note `events/s` et `points/s` pendant la portion intérieure, puis pendant la portion extérieure. Ce qu’on cherche à chiffrer : de combien la fréquence tombe hors cadre (constat C19). Deux chiffres suffisent — c’est toi qui les lis, le banc ne peut pas."
+}

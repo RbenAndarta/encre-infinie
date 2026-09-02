@@ -1,0 +1,21 @@
+{
+ "id": "Q23",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "hauteur de fenêtre 800→744 (les ~56 px du bandeau) : la sonde figée en px écran passe de 255 à 102 d’alpha au même (640,500) ; re-dérivée du monde elle lit 255 à (640,472). Se re-dériver du MONDE à chaque évaluation.",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· fenêtre de départ | viewport 800 demandé | innerHeight 800, viewH 800 | OK",
+  "· prémisse : la sonde en px écran voit l’encre | alpha > 60 | 255 | OK",
+  "· innerHeight a bien changé (l’effet du bandeau, reproduit) | 800 → 744 | 800 → 744 | OK",
+  "· la sonde FIGÉE en px écran tire à côté du trait | alpha effondré | 255 → 102 au même (640, 500) | OK",
+  "· la sonde RE-DÉRIVÉE DU MONDE retrouve le trait (L46) | alpha > 60 | (640.0, 472.0) ⇒ 255 | OK",
+  "… décalage vertical du même point monde : -28.0 px",
+  "⊘ la sonde figée en px écran survit au changement de hauteur | doit tomber : alpha > 60 | 102 | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

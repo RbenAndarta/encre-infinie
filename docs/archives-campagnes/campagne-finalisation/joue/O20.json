@@ -1,0 +1,24 @@
+{
+ "id": "O20",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "7 contre-preuves INERTES (hachures courtes (±18 px):4 · va-et-vient à DEUX doigts:4 · tap 3 doigts (sans mouvement):4 · pincement à 3 doigts:4 · cercle à 3 doigts:4 · faible amplitude (±35 px):4 · va-et-vient LENT (1,4 s par passe):4) et le témoin positif vide bien (4 → 0)",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· INERTE — hachures courtes (±18 px) | 4 traits inchangés | 4 | OK",
+  "· INERTE — va-et-vient à DEUX doigts | 4 traits inchangés | 4 | OK",
+  "· INERTE — tap 3 doigts (sans mouvement) | 4 traits inchangés | 4 | OK",
+  "· INERTE — pincement à 3 doigts | 4 traits inchangés | 4 | OK",
+  "· INERTE — cercle à 3 doigts | 4 traits inchangés | 4 | OK",
+  "· INERTE — faible amplitude (±35 px) | 4 traits inchangés | 4 | OK",
+  "· INERTE — va-et-vient LENT (1,4 s par passe) | 4 traits inchangés | 4 | OK",
+  "· témoin positif : le VRAI frottement, lui, vide | 0 trait | 0 | OK",
+  "⊘ contre-preuve : le témoin serait inerte comme les sept | doit tomber : 4 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

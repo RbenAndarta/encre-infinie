@@ -1,0 +1,19 @@
+{
+ "id": "G28",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "fond Δ=379 · encre Δ=0 · calques 1→1, traits 2→2",
+ "note": "",
+ "date": "2026-09-02 07:47",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· la rangée « Fond de canvas » existe et se désigne | rangée .fond présente | « Fond de canvas » | OK",
+  "· le clic sur la rangée OUVRE le sélecteur ciblé sur le fond | panneau Couleur ouvert | true · «  » | OK",
+  "· le FOND change de couleur | Δ > 20 sur la zone vierge | 379.0 | OK",
+  "· et aucun CALQUE n’est touché (ni traits, ni structure) | 1 calques, 2 traits | 1 calques, 2 traits | OK",
+  "⊘ contre-preuve — le changement aurait repeint l’ENCRE aussi | doit tomber : Δ > 20 sur la zone encrée | 0.0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

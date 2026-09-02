@@ -1,0 +1,17 @@
+{
+ "id": "E29",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "sain 1808 cas / 0 échec ; saboté(1) 12 échec(s) ; saboté(2) 0",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· teinteSel() sain : 0 échec | [] | 1808 cas, 0 échec(s) | OK",
+  "⊘ contre-preuve : teinteSel(1) — le sabotage DOIT être chiffré rouge | doit tomber : 0 échec | 12 échec(s), pire {\"encre\":\"#f7f5f0\",\"fond\":\"clair\",\"alpha\":1,\"dMax\":0,\"dLum\":0} | TOMBE (bon)",
+  "⊘ contre-preuve : teinteSel(2) | doit tomber : 0 échec | 0 échec(s) | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,26 @@
+{
+ "id": "E42",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "simplify() : −10.3 % prévu, déviation 0.2407 px ; appliqué 39→35 pts (−10.3 %) ; popover après Appliquer : {\"classe\":false,\"visible\":false,\"style\":\"none\"}",
+ "note": "",
+ "date": "2026-09-02 07:58",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E42-simplifier-apres-appliquer.jpg"
+ ],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· tracé pris : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : le tracé est pris | [1] | [1] | OK",
+  "· le bilan simplify() CHIFFRE −n % et la déviation max | retirePct > 0 et deviation finie | {\"tol\":0.25,\"max\":1,\"traits\":1,\"ptsAvant\":39,\"ptsApres\":35,\"retirePct\":10.3,\"deviation\":0.2407} | OK",
+  "· le popover Simplifier s’ouvre | ouvert (atteint par « plus ») | true | OK",
+  "· la lecture annonce le bilan avant le clic | −n % … déviation | −10,3 % de points · déviation max 0,24 px | OK",
+  "· Appliquer a bien réécrit le tracé | 39 → moins de points | 39 → 35 (−10.3 %) | OK",
+  "· ATTESTATION (C8) : le modal se referme-t-il après Appliquer ? | popover fermé | {\"classe\":false,\"visible\":false,\"style\":\"none\"} | OK",
+  "· un refus (tolérance 0) laisse le réglage OUVERT | popover ouvert, tolérance 0 | {\"tol\":0,\"ouvert\":true} | OK",
+  "⊘ contre-preuve : Appliquer refermerait AUSSI quand il refuse | doit tomber : popover fermé après un refus | true | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

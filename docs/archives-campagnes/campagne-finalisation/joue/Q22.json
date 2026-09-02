@@ -1,0 +1,19 @@
+{
+ "id": "Q22",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "grep « endless paper » sur src/ + index.html : 16 occurrence(s), toutes ouvertes au site — 16 en commentaire, 0 en code/UI. Un grep qui matche NE conclut pas ; il ouvre.",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· le grep de contrôle MATCHE | ≥ 1 occurrence | 16 occurrence(s) | OK",
+  "· chaque occurrence est OUVERTE au site avant conclusion (L88) | 16 sites lus | 16 en prose (commentaire) · 0 en code | OK",
+  "· aucune occurrence n’est du CODE ou de l’UI — la règle tient | 0 en code | 0 | OK",
+  "… sites en prose : main.ts:946 * `Compress ZIndexes` / `Fix Broken ZIndexes` d'Endless Pape | main.ts:2648 * - `accrocheTraits` — le RULER SNAP d'Endless Paper : le pr | nav.ts:9 * Calibrage zoom (analyse-zoom-endlesspaper.md) : normalisat | camera.ts:102 * image par image » sans le chiffrer (analyse-zoom-endlesspa … (+12)",
+  "⊘ un grep qui matche suffit à conclure « règle violée » | doit tomber : 16 matches ⇒ violation | 16 matches, dont 0 en code | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

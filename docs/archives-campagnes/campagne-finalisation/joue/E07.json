@@ -1,0 +1,23 @@
+{
+ "id": "E07",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "2 sommets dans le vide : 0 pris, 0 erreur ; le chemin reste ouvert (régime « reposer pour continuer »), un lasso ailleurs ne s’y raccroche pas, Échap le referme",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· après lasso de 2 sommets : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· aucune sélection fantôme | 0 | 0 | OK",
+  "· aucun crash | 0 erreur de page | 0 | OK",
+  "· le chemin reste OUVERT (régime « reposer pour continuer ») | 2 sommets, mode lasso | {\"sommets\":2,\"mode\":\"lasso\"} | OK",
+  "· un lasso LOIN du résidu le REMPLACE (aucune accumulation de sommets) | 13 sommets (ceux du nouveau geste), 1 trait pris | chemin {\"sommets\":13,\"mode\":\"lasso\"}, pris [1] | OK",
+  "· Échap est la SORTIE du chemin ouvert (pas d’état sans sortie) | null | null | OK",
+  "· la règle tient encore après le geste dégénéré | OK… | OK — 40 cas : simple ≡ pair-impair, incl | OK",
+  "⊘ contre-preuve : une sélection fantôme | doit tomber : ≥ 1 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

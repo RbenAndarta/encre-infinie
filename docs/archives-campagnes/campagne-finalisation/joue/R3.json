@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "limite telle qu'annoncée : fitTo écrête à 1e+11 sans toast (buteeZoom false) ; un cran de molette au même mur → « Zoom maximal atteint pour ce dessin (×10^11) »",
  "note": "",
- "date": "2026-09-02 04:22",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:00",
+ "par": "final",
  "captures": [],
  "lignes": [
   "· F cadre le dessin (le raccourci vit) | tzoom change, pas de toast de butée | tzoom 1 → 0.222 · toast «  » | OK",

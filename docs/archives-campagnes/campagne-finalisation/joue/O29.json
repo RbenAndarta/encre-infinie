@@ -1,0 +1,20 @@
+{
+ "id": "O29",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "paste système (texte) : aucune erreur page, 3 traits inchangés, pile d’undo inchangée, aucun écouteur `paste` dans src/ (grep) — inerte et sans effet de bord",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· aucun crash : la page ne lève rien | 0 erreur nouvelle | 0 | OK",
+  "· le document ne bouge pas | 3 | 3 | OK",
+  "· aucun pas d’undo n’est poussé | undo true, redo false | undo true, redo false | OK",
+  "· le collage n’est pas intercepté (comportement natif assumé) | non empêché | body false / canvas false | OK",
+  "· … et rien n’est annoncé (aucun toast trompeur) | aucun toast |  | OK",
+  "⊘ contre-preuve : un écouteur `paste` existe et agit | doit tomber : defaultPrevented | false | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "vert : encre -7°→-32° (attendu -32°), boîte 0°, champ 0, vignette changée · jaune SOUS la boîte : boîte -25°, champ -25 marqué « Cadre », encre -7° (immobile), bouts DANS cadre — capture de Reda non atteinte",
  "note": "Le nœud vert tourne encre + boîte + vignette de façon cohérente. L’état de la capture (boîte à −25°, trait droit, vignette droite) est celui du nœud JAUNE (rotation du cadre seul, T17) : c’est ce que Reda a saisi, le jaune étant alors AU-DESSUS du vert (52 px contre 28), donc le premier attrapé en venant du haut. Cible du correctif : jaune SOUS la boîte, cadre RE-CADRÉ sur le contenu (l’encre ne sort plus), champ MARQUÉ « Cadre », sortie par « Réinitialiser ».",
- "date": "2026-09-02 04:15",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 07:59",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N28-avant.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/N28-vert-pendant.jpg",

@@ -1,0 +1,23 @@
+{
+ "id": "Q27",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "fuzz graine 4242, 200 opérations (undo×21 trait×76 pan×10 outil×28 lasso×10 zoom×18 redo×10 panneau×13 calque+×4 suppr×7 calque-×3) : 0 exception, orderFallbacks 0, document cohérent (16 traits, 3 calques) et rechargeable par .encre (4216 o, 16→16 traits)",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/Q27-apres-fuzz.jpg"
+ ],
+ "lignes": [
+  "· 200 opérations aléatoires : aucune exception non capturée | 0 erreur de page | 0 (—) | OK",
+  "· aucune exception levée par une opération du fuzz | 0 | 0 (—) | OK",
+  "· orderFallbacks reste à 0 sous le fuzz | 0 | 0 | OK",
+  "· document cohérent en sortie | attente 0, drop-gap 0, ≥1 calque | {\"a\":0,\"g\":0,\"c\":3} | OK",
+  "· document RECHARGEABLE : export .encre puis réimport | import accepté, même nombre de traits | {\"ok\":true,\"avant\":16,\"apres\":16,\"imp\":\"{\\\"ok\\\":true,\\\"refus\\\":null,\\\"cause\\\":null,\\\"traits\\\":16,\\\"calques\\\":3,\\\"avertissements\\\":[],\\\"copie\\\":\\\"encre-sauv\",\"octets\":4216} | OK",
+  "… opérations jouées : undo×21 trait×76 pan×10 outil×28 lasso×10 zoom×18 redo×10 panneau×13 calque+×4 suppr×7 calque-×3",
+  "⊘ un nd invalide passe sans un mot | doit tomber : aucun refus ni exception | aucun refus | PASSE — BANC COMPLAISANT"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,22 @@
+{
+ "id": "O21",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "cercle 3 doigts : deriveVue 1.631 (seuil 0.35), 5 refus, 0 trait perdu ; le rectiligne, lui, passe sans refus et vide",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· le cercle ne vide RIEN | 4 | 4 | OK",
+  "· la dérive perpendiculaire vue approche 1,0 (cercle) | ≥ 0,80 | 1.631 | OK",
+  "· … et c’est ELLE qui refuse, pas un seuil sur la grandeur projetée | ≥ 1 refus par dérive | 5 | OK",
+  "· le seuil est bien la dérive relative | 0,35 | 0.35 | OK",
+  "· un va-et-vient rectiligne ne se fait PAS refuser | 5 refus, inchangé | 5 | OK",
+  "· … et il vide, lui | 0 trait | 0 | OK",
+  "⊘ contre-preuve : le cercle vidait le calque | doit tomber : 0 trait | 4 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

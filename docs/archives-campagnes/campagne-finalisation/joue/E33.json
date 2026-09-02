@@ -1,0 +1,25 @@
+{
+ "id": "E33",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Échap en plein drag (parti de 286 px) : mounted 0→3→0→0 ; centroïdes revenus à 0.0/0.0/0.0/0.0 px",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E33-echap-mid-drag.jpg"
+ ],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 4, sel 0 | OK",
+  "· sélection de 3 : sonde selTint ≡ state().selection | 3 | selTint=3 | OK",
+  "· prémisse : 3 pris | 3 | 3 | OK",
+  "· la saisie tombe DANS la boîte | boîte > 40 px de haut | [520,405,66] | OK",
+  "· le drag a réellement emmené la sélection avant Échap | > 100 px | 286.4 | OK",
+  "· tous les meshes de drag sont démontés APRÈS Échap | retour à 0 | Échap 0 → relâché 0 | OK",
+  "· l’Échap ANNULE le déplacement (chemin de sortie complet, L49/L95) | chaque centroïde revenu | 0.0/0.0/0.0/0.0 | OK",
+  "· aucune erreur de page | 0 | 0 | OK",
+  "⊘ contre-preuve : un mesh survivrait | doit tomber : > 0 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

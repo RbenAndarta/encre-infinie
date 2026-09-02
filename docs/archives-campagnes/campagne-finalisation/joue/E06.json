@@ -1,0 +1,19 @@
+{
+ "id": "E06",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "down/up sans move sur le trait 1 : sélection [1], cheminOuvert null",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 3, sel 0 | OK",
+  "· après tap : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· le tap PREND le trait visé (clic, pas polygone dégénéré) | [1] | [1] | OK",
+  "· aucun chemin ouvert résiduel | null | null | OK",
+  "⊘ contre-preuve : le tap prendrait l’autre trait | doit tomber : [2] | [1] | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,20 @@
+{
+ "id": "E20",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "calque actif masqué, ⌘A × 10 → [0,0,0,0,0,0,0,0,0,0] : comportement unique, 0 trait(s) pris",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : 2 calques, le second ACTIF | 2 calques, actif = le 2e | 2 calques, actif 1 | OK",
+  "· le calque actif est MASQUÉ | visible:false | {\"id\":1,\"name\":\"Calque 2\",\"visible\":false,\"opacity\":1,\"blend\":\"normal\"} | OK",
+  "· prémisse : outil, mode, pose | lasso/inchangé, zoom 1 | lasso/lasso, zoom 1, traits 3, sel 0 | OK",
+  "· comportement UNIQUE et stable sur 10 essais | un seul chiffre | [0,0,0,0,0,0,0,0,0,0] | OK",
+  "· ANNONCE : les traits d’un calque MASQUÉ ne sont pas pris (dansCalqueActif exige alpha > 0) | 0 pris | 0 pris | OK",
+  "⊘ contre-preuve : ils seraient pris | doit tomber : ≥ 1 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

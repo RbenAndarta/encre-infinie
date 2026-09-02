@@ -1,0 +1,20 @@
+{
+ "id": "O12",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "sortie de secours filtrée par porteur : pointerup étranger → trait entier (412 px monde, 21 pts) ; pointerup du porteur 2 → trait tronqué (172 px, 9 pts)",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· porteur du stylet relevé | un pointerId réel | 2 | OK",
+  "· un `pointerup` étranger n’interrompt rien : trait entier | 4 traits | 4 | OK",
+  "· aucun trait EN TROP n’est né de la suite du geste | 5 traits | 5 | OK",
+  "· le trait du porteur est TRONQUÉ à mi-course | largeur < 412 | 172 vs 412 | OK",
+  "· … et l’étranger, lui, va jusqu’au bout | ≥ 380 px monde | 412 | OK",
+  "⊘ contre-preuve : les deux chemins rendent la même largeur | doit tomber : égales | 172 vs 412 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

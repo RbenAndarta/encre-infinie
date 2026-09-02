@@ -1,0 +1,21 @@
+{
+ "id": "G34",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "MAIN",
+ "preuve": "INERTIE prouvée ({\"simule\":false,\"avant\":7,\"apres\":7,\"gagne\":0,\"traits\":7,\"ms\":0.2}, empreinte identique, rendu 48128→48128 px) — mais un document ?seed= ne peut pas porter de trou d’ordre : la recompaction n’a rien à gagner (gagne 0, aucun order changé), donc la propriété forte n’est pas jouée.",
+ "note": "à rejouer sur un document CHARGÉ (base dédiée ou import .encre) porteur d’un trou d’ordre.",
+ "date": "2026-09-02 07:48",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· la recompaction s’applique et rend son bilan | simule = false, `gagne` numérique | {\"simule\":false,\"avant\":7,\"apres\":7,\"gagne\":0,\"traits\":7,\"ms\":0.2} | OK",
+  "· l’empreinte d’EMPILEMENT est STRICTEMENT identique | [0,1,2,3,4,5,6] | [0,1,2,3,4,5,6] | OK",
+  "· aucun trait perdu | 7 | 7 | OK",
+  "· le RENDU ne bouge pas (moyenne de zone) | 48128 px encrés, rgb(170,169,166) | 48128 px, rgb(170,169,166) | OK",
+  "⊘ recompaction avec GAIN RÉEL (tous les `order` renumérotés) | NON JOUÉ | sous ?seed=, les order distincts sont déjà 0…n−1 (7 distincts pour nextOrder 7) : compacterOrdres court-circuite sur l’identité, gagne = 0. Pour la jouer il faut CHARGER un document porteur d’un trou d’ordre (base IndexedDB dédiée ou import .encre), ce que la campagne s’interdit sur le document de Reda.",
+  "⊘ contre-preuve d’instrument — `ordreEmpreinte()` serait une constante aveugle | doit tomber : elle ne change pas même après un vrai réordre de calque | [0,1,2,3,4,5,6] → [4,5,6,0,1,2,3] | TOMBE (bon)",
+  "⊘ 1 cas NON JOUÉ(S) — ce banc n’a PAS tout vérifié (code 3)"
+ ],
+ "erreursPage": []
+}

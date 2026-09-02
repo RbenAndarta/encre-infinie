@@ -1,0 +1,19 @@
+{
+ "id": "O11",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "doigt levé à x=1400 : pose {\"x\":-325.61,\"y\":0,\"z\":7.25,\"a\":0} inchangée après 2 moves innocents ; tap 2 doigts remarche (4→3)",
+ "note": "",
+ "date": "2026-09-02 07:44",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· la caméra est au repos avant la mesure | inertie retombée | true | OK",
+  "· pas de latch : la caméra ne suit pas un move innocent | {\"x\":-325.61,\"y\":0,\"z\":7.25,\"a\":0} | {\"x\":-325.61,\"y\":0,\"z\":7.25,\"a\":0} | OK",
+  "· les gestes fonctionnent encore après la sortie hors cadre | 3 | 3 | OK",
+  "⊘ contre-preuve : la caméra bougerait sur un move innocent | doit tomber : pose différente | {\"x\":-325.61,\"y\":0,\"z\":7.25,\"a\":0} | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,23 @@
+{
+ "id": "G30",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "flou sur 0 → copie 1 : 2/2 traits suivis, effets [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}] (source [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}]) ; réglages {\"id\":1,\"nom\":\"Calque 1\",\"visible\":true,\"opacity\":0.4,\"blend\":\"multiply\",\"alphaLock\":true,\"locked\":false,\"rang\":1} ; ⌘Z/⌘⇧Z OK",
+ "note": "",
+ "date": "2026-09-02 07:48",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — un flou est posé sur le calque actif | 1 calque porteur d’effet | [{\"layerId\":0,\"passes\":[{\"passe\":\"flou\",\"r\":{\"rayon\":18}}]}] | OK",
+  "· prémisse — la source est Multiply à 40 % sous Alpha Lock | {opacity:0.4, blend:multiply, alphaLock:true} | {\"id\":0,\"nom\":\"Calque 1\",\"visible\":true,\"opacity\":0.4,\"blend\":\"multiply\",\"alphaLock\":true,\"locked\":false,\"rang\":0} | OK",
+  "· prémisse — la duplication a bien eu lieu (l’encre a suivi) | 2 trait(s) sur la copie | calque 1 : 2 trait(s) | OK",
+  "· les effets SUIVENT la copie | le calque copié porte le même effet | [{\"layerId\":0,\"passes\":[{\"passe\":\"flou\",\"r\":{\"rayon\":18}}]},{\"layerId\":1,\"passes\":[{\"passe\":\"flou\",\"r\":{\"rayon\":18}}]}] | OK",
+  "· `fxDoc()` identique passe pour passe (jamais `fx()`, qui porte un chronomètre) | [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}] | [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}] | OK",
+  "⊘ contre-preuve — la copie serait NUE (effet perdu) | doit tomber : aucun effet sur la copie | [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}] | TOMBE (bon)",
+  "· G30bis — opacité, mode de fusion et Alpha Lock SUIVENT la copie | {\"id\":0,\"nom\":\"Calque 1\",\"visible\":true,\"opacity\":0.4,\"blend\":\"multiply\",\"alphaLock\":true,\"locked\":false,\"rang\":0} | {\"id\":1,\"nom\":\"Calque 1\",\"visible\":true,\"opacity\":0.4,\"blend\":\"multiply\",\"alphaLock\":true,\"locked\":false,\"rang\":1} | OK",
+  "· ⌘Z retire la copie (effets et réglages avec elle) | la copie n’existe plus | [0] | OK",
+  "· ⌘⇧Z remet la copie avec ses réglages ET ses effets | {opacity:0.4, multiply, alphaLock} + [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}] | {\"id\":1,\"nom\":\"Calque 1\",\"visible\":true,\"opacity\":0.4,\"blend\":\"multiply\",\"alphaLock\":true,\"locked\":false,\"rang\":1} + [{\"passe\":\"flou\",\"r\":{\"rayon\":18}}] | OK"
+ ],
+ "erreursPage": []
+}

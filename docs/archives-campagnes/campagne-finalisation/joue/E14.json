@@ -1,0 +1,21 @@
+{
+ "id": "E14",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "5 taps puis touche B : outil brosse, cheminOuvert null, 0 sélection",
+ "note": "",
+ "date": "2026-09-02 07:56",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/polygonal, zoom 1 | lasso/polygonal, zoom 1, traits 2, sel 0 | OK",
+  "· prémisse : 5 sommets posés | 5 | {\"sommets\":5,\"mode\":\"polygonal\"} | OK",
+  "· après changement d’outil : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· l’outil a bien changé (DOM et modèle) | brosse/paint | brosse/paint | OK",
+  "· le chemin est abandonné (pas d’état sans sortie) | null | null | OK",
+  "· aucune sélection née de l’abandon | 0 | 0 | OK",
+  "⊘ contre-preuve : le chemin survivrait au changement d’outil | doit tomber : 5 sommets | null | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

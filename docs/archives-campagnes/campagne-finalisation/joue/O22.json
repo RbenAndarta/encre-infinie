@@ -1,0 +1,21 @@
+{
+ "id": "O22",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "pinch sur 2 rangées du panneau Calques : 2 → 2 calques (pinch-to-merge n’existe pas), caméra 0.00|1.00000 inchangée",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : émulation tactile | maxTouchPoints ≥ 5 | 10 | OK",
+  "· le bouton « ＋ » du panneau est là | trouvé | {\"x\":1243,\"y\":77} | OK",
+  "· un deuxième calque est né | 2 | 2 | OK",
+  "· le panneau Calques est OUVERT et montre ses rangées | ≥ 2 rangées | 2 | OK",
+  "· aucune fusion accidentelle | 2 calques | 2 | OK",
+  "· et le pincement ne zoome pas la toile sous le panneau | 0.00|1.00000 | 0.00|1.00000 | OK",
+  "⊘ contre-preuve : un calque a disparu | doit tomber : 1 | 2 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

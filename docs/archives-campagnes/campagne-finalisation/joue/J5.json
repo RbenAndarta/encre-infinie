@@ -5,8 +5,8 @@
  "verdict": "OK",
  "preuve": "A écrivain (verrou) ; 2e onglet : lectureSeule, bandeau « Enregistrement suspendu — ton travail n'… », geste refusé (toast Lecture seule), base au bit ; après fermeture A écrit (2 traits) ; captures : bandeau + toast vus",
  "note": "Joué dans une IndexedDB éphémère (contexte Playwright), pas sur le document de Reda — même mécanisme (Web Locks). Le rejeu sur son vrai document reste à lui (prio réel).",
- "date": "2026-09-02 04:16",
- "par": "rejeu-bloc2",
+ "date": "2026-09-02 08:06",
+ "par": "final",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/J5-second-onglet-bandeau.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/J5-second-onglet-refus.jpg"

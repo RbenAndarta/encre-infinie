@@ -1,0 +1,21 @@
+{
+ "id": "Q11",
+ "onglet": "corpus-maladresse",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "A→Z sur canvas nu : 0 action destructive, document intact (0 trait, 1 calque), 0 erreur, interface revenue. Inventaire dans les lignes du journal.",
+ "note": "",
+ "date": "2026-09-02 07:51",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· 26 touches à vide : aucune ACTION DESTRUCTIVE non annoncée | 0 touche destructive | 0 | OK",
+  "· prémisse : le canvas de départ est bien nu (?seed=1) | ≤ 1 trait | 1 | OK",
+  "· le document est resté INTACT (même nombre de traits, même nombre de calques) | 1 trait(s), 1 calque(s) | 1 trait(s), 1 calque(s) | OK",
+  "· aucune erreur de page | 0 nouvelle | 0 (—) | OK",
+  "· l'interface est REVENUE (aucune touche ne laisse l'app sans sortie) | barre visible | true | OK",
+  "… INVENTAIRE DES EFFETS : a· | b=outil:pen→paint | c=pop:→palette | d· | e=outil:paint→eraser | f=zoom:1→5.650284 | g=zoom:6.52648→10.001315 | h=outil:eraser→highlight zoom:10.909059→12.420636 | i=zoom:12.554355→12.961498 | j=zoom:13.045758→13.160319 | k=verrou:false→true zoom:13.183658→13.215191 | l=pop:→calques zoom:13.221618→13.231214 | m=zoom:13.232677→13.234643 | n=zoom:13.234861→13.235508 | o=zoom:13.23564→13.235817 | p=outil:highlight→pen zoom:13.235853→13.235901 | q=zoom:13.235911→13.235925 | r· | s=outil:pen→lasso | t=outil:lasso→tech | u· | v=outil:tech→lasso | w· | x· | y· | z·",
+  "⊘ le nombre de calques ne bouge jamais | doit tomber : 1 | 2 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

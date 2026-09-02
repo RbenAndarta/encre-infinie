@@ -1,0 +1,24 @@
+{
+ "id": "E32",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Suppr pendant le drag : deleted=true, mounted 0→0, ΔRVB(couloir, papier) 0.00",
+ "note": "",
+ "date": "2026-09-02 07:57",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/E32-suppr-mid-drag.jpg"
+ ],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 3, sel 0 | OK",
+  "· sélection avant drag : sonde selTint ≡ state().selection | 1 | selTint=1 | OK",
+  "· prémisse : 1 trait pris | [1] | [1] | OK",
+  "· la saisie tombe DANS la boîte | boîte > 40 px de haut | [500,400,110] | OK",
+  "· le trait est bien supprimé | deleted | true | OK",
+  "· aucun mesh orphelin | retour à 0 | 0 | OK",
+  "· aucune géométrie réinsérée dans le chunk (fantôme cuit, L49c) | la zone du drag ≡ le papier | drag {\"r\":0,\"g\":0,\"b\":0,\"a\":0,\"n\":576} / papier {\"r\":0,\"g\":0,\"b\":0,\"a\":0,\"n\":416} | OK",
+  "⊘ contre-preuve : un fantôme resterait cuit | doit tomber : > 3 | 0.00 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

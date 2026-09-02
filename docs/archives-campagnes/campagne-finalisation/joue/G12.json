@@ -1,0 +1,24 @@
+{
+ "id": "G12",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "Cb #1c1c1e · Cs #2e9245 — écarts à l’oracle : normal 0, multiply 0, screen 0, add 0, overlay 0",
+ "note": "",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [
+  "docs/archives-campagnes/campagne-finalisation/captures/G12-overlay.jpg"
+ ],
+ "lignes": [
+  "· prémisse — deux aplats de couleur DISTINCTE, sur deux calques | deux couleurs différentes | bas #1c1c1e · haut #2e9245 | OK",
+  "· mode Normal — oracle RECALCULÉ en JS depuis les deux aplats | rgb(46,146,69) ± 14 | rgb(46,146,69) · écart max 0.0 | OK",
+  "· mode Multiplier — oracle RECALCULÉ en JS depuis les deux aplats | rgb(5,16,8) ± 14 | rgb(5,16,8) · écart max 0.0 | OK",
+  "· mode Filtrer — oracle RECALCULÉ en JS depuis les deux aplats | rgb(69,158,91) ± 14 | rgb(69,158,91) · écart max 0.0 | OK",
+  "· mode Ajouter — oracle RECALCULÉ en JS depuis les deux aplats | rgb(74,174,99) ± 14 | rgb(74,174,99) · écart max 0.0 | OK",
+  "· mode Incrustation — oracle RECALCULÉ en JS depuis les deux aplats | rgb(10,32,16) ± 14 | rgb(10,32,16) · écart max 0.0 | OK",
+  "· les cinq modes FONT quelque chose de DIFFÉRENT | 5 résultats distincts | 5 distinct(s) : normal=46/146/69 · multiply=5/16/8 · screen=69/158/91 · add=74/174/99 · overlay=10/32/16 | OK",
+  "⊘ contre-preuve — un mode qui ne changerait rien rendrait la couleur de Normal | doit tomber : multiply = normal | 5,16,8 vs 46,146,69 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

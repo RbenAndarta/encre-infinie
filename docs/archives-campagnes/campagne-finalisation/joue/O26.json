@@ -1,0 +1,21 @@
+{
+ "id": "O26",
+ "onglet": "corpus-O",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "souris à crans : ×1.25/événement (formule EP 1 − 0,0025 × −100 = 1,25) ; trackpad ctrl : ×1.01953/événement — rapport 1.23",
+ "note": "",
+ "date": "2026-09-02 07:45",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "… souris à crans (deltaY = −120, entier) : 1.00000 → 3.05176 en 5 événements — facteur/événement 1.25000",
+  "… trackpad, pincement (ctrl + deltaY = −12,5) : 3.05176 → 3.36165 en 5 événements — facteur/événement 1.01953",
+  "· les deux profils zooment | facteur > 1 dans les deux cas | 1.25 / 1.01953 | OK",
+  "· le cran de souris est CHIFFRÉ à 1,25 par événement (1 − 0,0025 × −100) | 1,25 ± 0,01 | 1.25 | OK",
+  "· le trackpad est BEAUCOUP plus fin | facteur ≤ 1,05 par événement | 1.01953 | OK",
+  "· … et les deux ne se confondent pas | écart > 10 % | 1.226 | OK",
+  "⊘ contre-preuve : les deux profils rendent le même facteur | doit tomber : égaux | 1.25 vs 1.01953 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

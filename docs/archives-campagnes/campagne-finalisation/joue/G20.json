@@ -1,0 +1,29 @@
+{
+ "id": "G20",
+ "onglet": "corpus-calques",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "latéral (x 120, y 216) [0,1,2]→[0,1,2] · sous le panneau (y 601) [0,1,2]→[0,1,2] · à l’aplomb (y 601) [0,1,2]→[0,1,2] · sorti puis rentré [0,1,2]→[2,0,1] · résidus 0",
+ "note": "un lâcher hors du rectangle de la liste (± 6 px) annule : rien n’est déposé, le pointillé s’efface en sortant et revient en rentrant. Non couvert : stylet et multi-touch, et le lâcher hors de la LISTE mais dans le panneau (entête, boutons), qui annule lui aussi.",
+ "date": "2026-09-02 07:46",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse — le glisser est ARMÉ dans le panneau, et l’est encore dehors | 1 fantôme dedans · 1 fantôme dehors | 1 · 1 | OK",
+  "· prémisse — le lâcher a bien lieu HORS du panneau, latéralement | l’élément sous le pointeur n’est pas dans #calques | « CANVAS » (panneau x 888…1268, y 52…301 · lâcher x 120 y 216) | OK",
+  "· sortie LATÉRALE (à la hauteur du bas de pile) — aucun réordre | [0,1,2] | [0,1,2] | OK",
+  "· et rien ne reste à l’écran | 0 fantôme · 0 espace · 0 dimmée · 3 rangées | 0 · 0 · 0 · 3 | OK",
+  "· prémisse — le second lâcher est lui aussi hors du panneau, et SOUS lui | y > 301 · fantôme armé | y 601 · fantôme 1 · sous le pointeur « CANVAS » | OK",
+  "· sortie SOUS le panneau — aucun réordre non plus | [0,1,2] | [0,1,2] | OK",
+  "· et rien ne reste à l’écran | 0 fantôme · 0 espace · 0 dimmée · 3 rangées | 0 · 0 · 0 · 3 | OK",
+  "· le pointillé de cible s’efface dès qu’on sort (les deux sorties) | 0 espace dehors · 1 dedans | dehors 0 et 0 · dedans 1 et 1 | OK",
+  "· prémisse — le troisième lâcher est SOUS le panneau, à l’aplomb de la liste | x dans [888…1268] · y > 301 · hors #calques | x 1078 · y 601 · sous le pointeur « CANVAS » | OK",
+  "· sortie SOUS le panneau À L’APLOMB de la liste — aucun réordre | [0,1,2] | [0,1,2] | OK",
+  "· le pointillé REVIENT quand on rentre dans la liste | 0 espace dehors → 1 espace rentré | 0 → 1 | OK",
+  "· garde de non-vacuité — sorti puis RENTRÉ, le lâcher dépose bien | ordre différent de [0,1,2] | [2,0,1] | OK",
+  "· et rien ne reste à l’écran après ce dépôt | 0 fantôme · 0 espace · 0 dimmée · 3 rangées | 0 · 0 · 0 · 3 | OK",
+  "· aucun calque perdu | 3 | 3 | OK",
+  "⊘ contre-preuve — le glisser n’était pas armé (rien à déposer, verdict sans objet) | doit tomber : 0 fantôme au moment du lâcher | 1 puis 1 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}

@@ -1,0 +1,21 @@
+{
+ "id": "E05",
+ "onglet": "corpus-selections",
+ "mode": "SCRIPTÉ",
+ "verdict": "OK",
+ "preuve": "lasso 200×150 px dans le vide : 0 pris, barre fermée, undo 1→1",
+ "note": "",
+ "date": "2026-09-02 07:54",
+ "par": "final",
+ "captures": [],
+ "lignes": [
+  "· prémisse : outil, mode, pose | lasso/lasso, zoom 1 | lasso/lasso, zoom 1, traits 2, sel 0 | OK",
+  "· prémisse : barre de sélection fermée au départ | non visible | {\"present\":true,\"visible\":false} | OK",
+  "· après lasso à vide : sonde selTint ≡ state().selection | 0 | selTint=0 | OK",
+  "· 0 trait sélectionné | 0 | 0 | OK",
+  "· la barre de sélection n’apparaît PAS | non visible | {\"present\":true,\"visible\":false} | OK",
+  "· aucun pas d’undo | done 1 | done 1 | OK",
+  "⊘ contre-preuve : un lasso VIDE devrait pourtant prendre | doit tomber : ≥ 1 | 0 | TOMBE (bon)"
+ ],
+ "erreursPage": []
+}
