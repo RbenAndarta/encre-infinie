@@ -23,7 +23,7 @@
  */
 
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-import { choisirOutil, obstacle, recharger, reglerTaille } from './pilote.mjs'
+import { choisirOutil, cliquerBarreSelection, obstacle, recharger, reglerTaille } from './pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -96,7 +96,9 @@ async function verrouiller(page, cdp, y) {
   if (gene !== null) throw new Error(`le lasso de verrouillage est bloqué : ${gene}`)
   await geste(cdp, pts, { type: 'pen' })
   await frame(page, 6)
-  await page.click('#btn-sel-verrouiller')
+  // Constat n°31 : « Verrouiller » vit dans le menu « Plus ⋯ » — le pilote
+  // l'ouvre avant de cliquer, et refuse si le bouton reste invisible.
+  await cliquerBarreSelection(page, 'btn-sel-verrouiller')
   await frame(page, 6)
 }
 
@@ -319,7 +321,7 @@ await jouer('BANC DU VERROU FACE À LA GOMME — le verrouillé survit, le libre
     // « Tout déverrouiller » vit dans la barre de SÉLECTION : il faut donc être
     // sous l'outil de sélection pour qu'il soit dans le DOM et cliquable.
     await choisirOutil(page, 'selection')
-    await page.click('#btn-sel-deverrouiller')
+    await cliquerBarreSelection(page, 'btn-sel-deverrouiller')
     await frame(page, 6)
     const deverrouille = (await doc(page)).verrouilles.length === 0
     await gommer(page, cdp, Y_VERROUILLE)

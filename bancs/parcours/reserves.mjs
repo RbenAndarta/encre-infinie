@@ -78,7 +78,9 @@ async function outilSelectionLasso(ctx) {
 async function verrouiller(ctx, y, x0 = 350, x1 = 950) {
   await outilSelectionLasso(ctx)
   await lasso(ctx, [[x0 - 40, y - 40], [x1 + 40, y - 40], [x1 + 40, y + 40], [x0 - 40, y + 40]], 14)
-  await ctx.page.click('#btn-sel-verrouiller')
+  // Constat n°31 : « Verrouiller » vit dans le menu « Plus ⋯ » — le pilote
+  // l'ouvre avant de cliquer, et refuse si le bouton reste invisible.
+  await ctx.pilote.cliquerBarreSelection(ctx.page, 'btn-sel-verrouiller')
   await ctx.harnais.frame(ctx.page, 6)
 }
 

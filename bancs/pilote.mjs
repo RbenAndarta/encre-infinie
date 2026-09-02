@@ -16,6 +16,9 @@
  *    `#btn-transform`, `#btn-ciseaux`, `#btn-cutter` (tools.ts ~876-897) ;
  *  - bibliothèque de brosses : `#brosses .grille button`, une par `BrushKind`,
  *    reconnaissable à son `title` (`BRUSHES[kind].title`, tools.ts ~1139-1152) ;
+ *  - barre de sélection : DEUX conteneurs `[data-barre]` depuis le constat n°31
+ *    (`sel-selection` sous S, `sel-transform` sous V) plus le menu `#sel-plus` ;
+ *    `cliquerBarreSelection` ouvre le bon avant de cliquer, jamais à l'aveugle ;
  *  - onglets de mode : `#btn-sel-mode-<id>` dérivés de `SEL_MODES`
  *    (tools.ts ~903-910), visibles seulement sous l'outil de sélection
  *    (`syncSelectionBar`, main.ts ~3005) ;
@@ -138,6 +141,59 @@ export async function choisirModeSelection(page, mode) {
   return page.evaluate(() => window.__encre.tools.selMode)
 }
 
+/* ───────────────────── barre de sélection ───────────────────── */
+
+/**
+ * ATTEINT UN BOUTON DE LA BARRE DE SÉLECTION, OÙ QU'IL VIVE (constat n°31).
+ *
+ * Depuis les deux barres, un bouton n'est plus forcément sous les yeux : les
+ * onglets et les commandes de la BOÎTE vivent sous l'outil Transformation (V),
+ * et l'ordre / les groupes / le verrou / Simplifier / « Même… » vivent dans le
+ * menu « Plus ⋯ ». Un `page.click` direct échouerait — et il aurait raison : le
+ * bouton n'est pas là.
+ *
+ * La fonction fait donc ce qu'une main fait : elle regarde si le bouton est
+ * visible, sinon elle DEMANDE au DOM dans quel conteneur il vit
+ * (`[data-barre]`) et ouvre ce conteneur par son vrai contrôle — `#btn-transform`
+ * pour la barre de transformation, `#btn-sel-plus` pour le menu. Elle ne devine
+ * rien : si le bouton reste invisible, elle REFUSE plutôt que de cliquer dans le
+ * vide (leçon n°48 — un état affirmé sans preuve).
+ *
+ * En mode « classique » (préférence `barreSelection`), tout est déjà à plat :
+ * la première branche suffit et rien n'est ouvert.
+ *
+ * Rend « direct », « transform » ou « plus » — par où il a fallu passer.
+ */
+export async function cliquerBarreSelection(page, id) {
+  const vis = () =>
+    page.evaluate((k) => {
+      const el = document.getElementById(k)
+      if (el === null) return false
+      const r = el.getBoundingClientRect()
+      return r.width > 0 && r.height > 0
+    }, id)
+  if (await vis()) {
+    await page.click(`#${id}`)
+    await frame(page, 2)
+    return 'direct'
+  }
+  const barre = await page.evaluate((k) => {
+    const el = document.getElementById(k)
+    const c = el === null ? null : el.closest('[data-barre]')
+    return c === null ? null : c.dataset.barre
+  }, id)
+  if (barre === 'transform') await page.click('#btn-transform')
+  else if (barre === 'plus') await page.click('#btn-sel-plus')
+  else throw new Error(`#${id} est invisible et hors des deux barres (conteneur « ${barre} »)`)
+  await page.waitForTimeout(140)
+  if (!(await vis())) {
+    throw new Error(`#${id} reste invisible après ouverture du conteneur « ${barre} »`)
+  }
+  await page.click(`#${id}`)
+  await frame(page, 2)
+  return barre
+}
+
 /* ───────────────────────── curseurs ───────────────────────── */
 
 /**
@@ -230,7 +286,11 @@ export async function etat(page) {
     }
     let outil = null
     if (cls('btn-gomme', 'actif')) outil = 'gomme'
-    else if (cls('btn-selection', 'ouvert')) outil = 'selection'
+    // Les DEUX boutons décrivent le même outil et deux barres (constat n°31) :
+    // la pastille dit désormais LAQUELLE est ouverte, jamais « le lasso est
+    // actif » sur les deux. `outil` reste donc « selection » dans les deux cas —
+    // c'est l'outil, pas la barre, que ce champ nomme.
+    else if (cls('btn-selection', 'ouvert') || cls('btn-transform', 'ouvert')) outil = 'selection'
     else if (cls('btn-ciseaux', 'actif')) outil = 'ciseaux'
     else if (cls('btn-cutter', 'actif')) outil = 'cutter'
     else if (cls('btn-brosse', 'actif')) outil = 'brosse'
@@ -243,6 +303,15 @@ export async function etat(page) {
     return {
       outil,
       outilModele: window.__encre.tools.tool,
+      // LA BARRE, lue sur le DOM (le bouton allumé) ET sur le modèle, comme
+      // l'outil et le mode juste à côté : un écart entre ce que l'interface
+      // montre et ce que le modèle croit doit se VOIR (constat n°31).
+      barre: document.getElementById('btn-transform').classList.contains('ouvert')
+        ? 'transform'
+        : document.getElementById('btn-selection').classList.contains('ouvert')
+          ? 'selection'
+          : null,
+      barreModele: window.__encre.tools.selBarre,
       mode: modeDom,
       modeModele: window.__encre.tools.selMode,
       taille: +document.getElementById('curseur-taille').value,

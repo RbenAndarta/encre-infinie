@@ -97,6 +97,20 @@ export interface Prefs {
    * ne l'a ouvert.
    */
   annonceCouleur: 'actif' | 'inactif'
+  /**
+   * PRÉSENTATION DE LA BARRE DE SÉLECTION (constat n°31 : « le modal de
+   * sélection est très mal présenté, trop d'options, tout en vrac »).
+   *
+   * `'deux'` = une barre par OUTIL, façon Procreate — « Sélection » sous S,
+   * « Transformation » sous V, le reste dans le menu « Plus ⋯ ».
+   * `'classique'` = l'ancien modal unique, tous les boutons à plat.
+   *
+   * SEULE PRÉFÉRENCE DE CE MODULE DONT L'USINE N'EST PAS LE COMPORTEMENT
+   * D'AVANT LA TRANCHE, et c'est délibéré : la tranche existe parce que le
+   * comportement d'avant a été jugé, avec des mots, mauvais. `'classique'` est
+   * la marche arrière, pas le défaut.
+   */
+  barreSelection: 'deux' | 'classique'
 }
 
 /**
@@ -134,6 +148,7 @@ const USINE: Required<Prefs> = {
   gesteSeuilMs: GESTES_USINE.seuilMs,
   echelleTexte: 1,
   annonceCouleur: 'inactif',
+  barreSelection: 'deux',
 }
 
 /**
@@ -165,6 +180,7 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   // la barre d'onglets du selecteur debordait deja a l'echelle 1).
   echelleTexte: { type: 'nombre', min: 0.8, max: 1.6, pas: 0.1 },
   annonceCouleur: { type: 'choix', valeurs: ['actif', 'inactif'] },
+  barreSelection: { type: 'choix', valeurs: ['deux', 'classique'] },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -376,6 +392,31 @@ export function reglerPref<K extends keyof Prefs>(clef: K, v: Prefs[K]): void {
 export function rafaleDelaiMs(): number {
   assurerCharge()
   return valeurs.rafaleDelaiMs
+}
+
+/**
+ * LA PRÉSENTATION DE LA BARRE DE SÉLECTION (constat n°31) — lue par
+ * `syncSelectionBar`, c'est-à-dire à chaque changement de sélection ou d'outil.
+ * Jamais par frame, jamais pendant un trait : c'est une lecture de champ
+ * derrière un booléen déjà vrai, exactement comme `rafaleDelaiMs`.
+ *
+ * Lue à CHAQUE synchronisation et non capturée une fois : c'est ce qui fait que
+ * le réglage s'applique à chaud, sans rechargement.
+ */
+export function barreSelection(): 'deux' | 'classique' {
+  assurerCharge()
+  return valeurs.barreSelection
+}
+
+/**
+ * L'APPLICATION À CHAUD, côté main.ts. Un abonné, pas un import : `prefs.ts`
+ * n'a qu'une dépendance et elle est une FEUILLE (`theme.ts`) — appeler
+ * `syncSelectionBar` d'ici ferait un cycle `prefs → main → prefs`. C'est le
+ * même motif que `onPopoverChange` dans `tools.ts`.
+ */
+const abonnesBarre: Array<() => void> = []
+export function onBarreSelection(fn: () => void): void {
+  abonnesBarre.push(fn)
 }
 
 /**
@@ -710,6 +751,33 @@ export function installPrefs(infosDoc?: InfosDoc): void {
       ev.preventDefault()
       reglerPref('main', b.dataset.mainChoix as 'droite' | 'gauche')
       majMain()
+      enregistrerPrefs()
+    })
+  }
+
+  /**
+   * BARRE DE SÉLECTION (constat n°31). Même forme que l'apparence et la main
+   * juste au-dessus — un `radiogroup`, un reflet, une écriture — à une
+   * différence près : la CONSÉQUENCE ne vit pas ici. Le panneau ne sait pas
+   * regrouper des boutons ; il prévient `main.ts`, qui possède
+   * `syncSelectionBar` et en est le seul écrivain. Deux chemins d'application
+   * auraient fini par diverger, et celui-là se voit à l'œil.
+   */
+  const majBarre = (): void => {
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-barre-choix]')) {
+      const actif = b.dataset.barreChoix === valeurs.barreSelection
+      b.classList.toggle('actif', actif)
+      b.setAttribute('aria-checked', actif ? 'true' : 'false')
+    }
+    for (const f of abonnesBarre) f()
+  }
+  majBarre()
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-barre-choix]')) {
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      reglerPref('barreSelection', b.dataset.barreChoix as 'deux' | 'classique')
+      majBarre()
       enregistrerPrefs()
     })
   }

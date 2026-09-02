@@ -2444,14 +2444,100 @@
       #sel-modes button {
         padding: 6px 10px;
       }
+      /* Le COMMUN est un instrument compact — un champ et son cran — et il prend
+         donc le retrait serré des onglets de mode plutôt que celui des actions.
+         Ce n'est pas que du goût : à l'échelle 1 sur 1280 px, la rangée
+         d'actions mesure 487 px sur 626 utiles, et ↻ 45° à 58 px la faisait
+         déborder de deux pixels — donc repli sur une TROISIÈME rangée. À 54 px
+         elle rentre. Le repli reste le comportement normal au-delà (échelle de
+         texte plus grande, fenêtre plus étroite) : c'est une mise en page qui
+         cède proprement, pas une largeur promise. */
+      #sel-commun button {
+        padding: 6px 10px;
+      }
+      /* LES TROIS CONTENEURS (constat n°31) : « Sélection », « Transformation »
+         et le menu « Plus ⋯ ». Même langage que les deux groupes ci-dessus —
+         c'est une mise en page, pas une palette : ni fond ni bordure propres,
+         la barre reste la seule surface. Leur affichage est piloté en JS
+         (`syncSelectionBar`), sauf celui du menu, qui suit sa classe `ouvert`
+         comme tous les popovers. */
+      #selection-bar .sel-barre {
+        /* `contents` ET PAS `flex`, et c'est une MESURE : un conteneur `flex`
+           est un ITEM de la barre, donc il prend sa ou ses lignes à lui — le
+           conteneur COMMUN tombait alors sur une TROISIÈME rangée (mesuré :
+           3 rangées sous S) alors que ses 128 px tenaient dans la rangée
+           d'actions (487 px sur 640 utiles). `contents` efface la boîte du
+           conteneur : ses enfants deviennent des items de la barre et se rangent
+           en FIN de la rangée précédente, ce que la maquette demande.
+           C'est la FEUILLE qui déclare la mise en page ; `syncSelectionBar` ne
+           fait que la masquer (`display: none`) ou la rendre (`contents`).
+           `#sel-plus` y échappe : ses deux règles `[data-barres]` plus bas sont
+           plus spécifiques, et il lui FAUT une boîte (c'est un popover). */
+        display: contents;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+      }
       /* L'état ACTIF du mode passe par la classe et par cette règle — jamais
          par du style écrit à la main sur l'élément (leçon n°83 : un `cssText`
          posé à la construction bat toute la feuille, et l'indicateur reste
-         invisible en silence). */
-      #sel-modes button.actif,
-      #sel-actions button.actif {
+         invisible en silence). Écrite sur la BARRE et non sur ses deux groupes
+         historiques : les onglets de transformation ont changé de conteneur au
+         constat n°31, et une liste de parents tenue à la main est un oubli en
+         attente (leçon n°79). */
+      #selection-bar button.actif {
         background: var(--accent-appui);
         color: var(--sur-accent);
+      }
+      /* LE MENU OUVERT SE VOIT SUR SON BOUTON (constat n°31, règle UX de Reda).
+         La pastille `.ouvert` de la barre haute est scopée à `#topbar` : sans
+         cette règle, `togglePopover` poserait la classe et l'écran ne rendrait
+         RIEN — l'indicateur présent dans le DOM et invisible de la leçon n°83.
+         Même livrée que `.actif` : dans cette barre, « ce bouton commande l'état
+         courant » n'a qu'une seule apparence, et une seconde couleur pour une
+         nuance que personne ne demande serait du bruit. */
+      #selection-bar button.ouvert {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
+      /* LE MENU « Plus ⋯ » EN MODE « deux barres » : un popover ancré
+         AU-DESSUS de la barre qui l'ouvre — même bord et même distance que
+         `#sel-reglages` et `#sel-simplify`, qu'on ouvre du même endroit. Le
+         `position: fixed` de la barre en fait le référentiel de cet `absolute`.
+         380 px = l'une des deux largeurs de panneau du projet. */
+      #selection-bar[data-barres='deux'] #sel-plus {
+        display: none;
+        position: absolute;
+        bottom: calc(100% + 8px);
+        left: 50%;
+        transform: translateX(-50%);
+        width: 380px;
+        max-width: calc(100vw - 24px);
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        padding: 8px;
+        box-shadow: 0 18px 50px var(--ombre-50), 0 2px 8px var(--ombre-35);
+        z-index: 25;
+      }
+      #selection-bar[data-barres='deux'] #sel-plus.ouvert {
+        display: flex;
+      }
+      /* MODE « classique » : le menu redevient un groupe À PLAT de la barre —
+         l'ancien modal, au bouton près. Il suit alors la SÉLECTION VIVANTE,
+         comme le faisaient ses boutons quand ils vivaient dans `#sel-actions`
+         (`.a-selection` est écrite par `syncSelectionBar`). Et le bouton qui
+         l'ouvrait n'a plus rien à ouvrir : il disparaît plutôt que de mentir. */
+      #selection-bar[data-barres='classique'] #sel-plus {
+        display: none;
+      }
+      #selection-bar[data-barres='classique'].a-selection #sel-plus {
+        display: flex;
+      }
+      #selection-bar[data-barres='classique'] #btn-sel-plus {
+        display: none;
       }
       /* Champ d'angle (T17) : la lecture de la 3E devenue saisissable. Largeur
          fixe et chiffres tabulaires — un champ qui s'élargit à « 180 » ferait
@@ -3963,7 +4049,7 @@
         <button id="btn-selection" title="Sélection — lasso (S)">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.8 4.5c-1-1.2-3.4-1.4-4.9-.4C7.2 5.2 7 7 8.5 8c1.7 1.2 4 1 5 2.6 1 1.7-.3 3.6-2.3 4.1-1.7.4-3.7-.2-4.6-1.4" stroke-dasharray="2.6 2.1"/></svg>
         </button>
-        <button id="btn-transform" title="Déplacer la sélection au lasso (V)">
+        <button id="btn-transform" title="Transformation — déplacer, tourner, mettre à l'échelle la sélection (V)">
           <svg viewBox="0 0 20 20"><path d="M6 3.5v11l2.9-2.6 1.8 4.1 1.9-.8-1.8-4.1 3.9-.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         </button>
         <!-- CISEAUX (vague 6, T10) : un clic sur un trait le coupe en deux. Ici,
@@ -4341,6 +4427,28 @@
           pour qu'elle ne les couvre pas en dessinant. Le <b>dessin ne bouge
           pas</b> : ni le canvas, ni tes traits, ni les gestes — seuls les
           panneaux changent de côté.
+        </p>
+        <hr class="exp-sep" />
+        <!-- BARRE DE SÉLECTION (constat n°31). Deux états, et le second existe
+             uniquement pour être RÉVERSIBLE : « classique » rend l'ancien modal
+             unique, à plat, tel qu'il était avant la tranche. Le défaut est
+             « deux », parce que c'est la présentation de Procreate — un outil,
+             une barre — et parce que le modal unique est ce que Reda a jugé
+             « tout en vrac ». Aucun bouton n'existe dans l'un et pas dans
+             l'autre : c'est le même jeu, réparti autrement. -->
+        <div class="pop-titre">Barre de sélection</div>
+        <div class="hub-onglets" id="pref-barre-selection" role="radiogroup" aria-label="Présentation de la barre de sélection">
+          <button data-barre-choix="deux" role="radio" aria-checked="true" title="Une barre par outil, façon Procreate : « Sélection » sous S, « Transformation » sous V, et le reste dans le menu « Plus ⋯ »">Deux barres</button>
+          <button data-barre-choix="classique" role="radio" aria-checked="false" title="L'ancien modal : tous les boutons à plat sur une seule barre">Modal unique</button>
+        </div>
+        <p class="sel-rgl-note">
+          <b>Deux barres façon Procreate</b> : l'outil <b>Sélection</b> (S) montre
+          les modes, les booléens et ce qu'on fait d'une sélection ;
+          l'outil <b>Transformation</b> (V) montre la boîte, ses onglets et ses
+          deux sorties (<b>Valider ⏎</b>, <b>Annuler Échap</b>). Le reste vit
+          dans <b>Plus ⋯</b>. <b>Modal unique (classique)</b> remet tout à plat
+          sur une seule barre. Le changement est <b>immédiat</b> — rien à
+          recharger, et aucun bouton n'est perdu d'un mode à l'autre.
         </p>
         <hr class="exp-sep" />
         <!-- GESTES (T5). Présentés PAR DÉCLENCHEUR (« un tap à N doigts fait
@@ -4916,87 +5024,120 @@
          clic redresse. `title` et `aria-label` disent le raccourci, pour que la
          sortie soit connaissable sans avoir à cliquer. -->
     <button id="pastille-rot" title="Canevas tourné — cliquer pour redresser (⇧R)" aria-label="Redresser le canevas"></button>
-    <!-- Barre de sélection (3C) : visible quand un lasso est validé — le
-         « Copy & Paste » de la barre de sélection Procreate. -->
+    <!-- DEUX BARRES, UNE PAR OUTIL (constat n°31 : « le modal de sélection est
+         très mal présenté, trop d'options, tout en vrac »). Procreate n'a pas un
+         modal : il a deux OUTILS dans la barre haute — S (Sélection) et V
+         (Transformation) — et chacun ouvre SA barre. Les boutons ci-dessous
+         n'ont pas bougé d'id (les bancs et le pilote les connaissent) : ils sont
+         seulement regroupés dans trois conteneurs, et c'est la VISIBILITÉ des
+         conteneurs que `syncSelectionBar` pilote. La préférence
+         « Barre de sélection » rend l'ancien modal à plat (`classique`). -->
     <div id="selection-bar">
-      <!-- MODES (vague 6, T4) : les onglets de Procreate. Visibles dès que
-           l'outil de sélection est actif — on choisit son mode AVANT de
-           sélectionner, pas après. « Automatic » (T6) a rejoint la liste au
-           prix annoncé : un bouton ici, une ligne dans SEL_MODES. -->
-      <div id="sel-modes">
-        <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)">
-          Lasso
-        </button>
-        <button id="btn-sel-mode-polygonal" title="Polygonal — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler">
-          Polygonal
-        </button>
-        <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
-          Rectangle
-        </button>
-        <button id="btn-sel-mode-ellipse" title="Ellipse — ⇧ cercle, ⌥ depuis le centre">
-          Ellipse
-        </button>
-        <button
-          id="btn-sel-mode-auto"
-          title="Automatic — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions."
-        >
-          Automatic
-        </button>
-        <!-- BOOLÉENS (vague 6, T7) : ils vivent avec les MODES et non avec les
-             actions, parce qu'ils s'arment AVANT le geste — comme le mode. Un
-             modificateur seul serait un état sans indicateur (règle UX) : le
-             bouton est la vérité, le raccourci n'est qu'un raccourci. -->
-        <span class="sel-sep"></span>
-        <button
-          id="btn-sel-bool-add"
-          title="Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer"
-        >
-          Ajouter
-        </button>
-        <button
-          id="btn-sel-bool-remove"
-          title="Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval"
-        >
-          Retirer
-        </button>
-        <button
-          id="btn-sel-bool-inter"
-          title="Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste"
-        >
-          Intersecter
-        </button>
-        <!-- Réglages de SIGNALÉTIQUE (T8) : comment la sélection se montre,
-             jamais ce qu'elle contient. Avec les modes, parce qu'ils valent
-             pour tous les gestes et n'exigent pas de sélection vivante. -->
-        <!-- LA SORTIE du verrou d'objet (T15). Ici, avec les MODES, et pas avec
-             les actions : un trait verrouillé ne se sélectionne pas, donc aucune
-             sélection ne pourrait faire apparaître son déverrouillage. Le
-             COMPTE est dans le libellé — sans lui, le bouton ne dirait ni s'il
-             a quelque chose à faire, ni ce qu'il vient de faire. -->
-        <button id="btn-sel-deverrouiller" title="Rendre sélectionnables tous les traits verrouillés du document">
-          Tout déverrouiller
-        </button>
-        <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, Feather">
-          ⚙
-        </button>
+      <!-- BARRE « SÉLECTION » — ce qui produit une sélection, et ce qu'on en
+           fait tout de suite. Elle est là sous l'outil S, et sous V tant qu'il
+           n'y a rien à transformer (une barre de transformation sans sélection
+           serait une rangée de boutons qui mentent). -->
+      <div class="sel-barre" id="sel-selection" data-barre="selection">
+        <!-- MODES (vague 6, T4) : les onglets de Procreate. Visibles dès que
+             l'outil de sélection est actif — on choisit son mode AVANT de
+             sélectionner, pas après. « Automatic » (T6) a rejoint la liste au
+             prix annoncé : un bouton ici, une ligne dans SEL_MODES. -->
+        <div id="sel-modes">
+          <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)">
+            Lasso
+          </button>
+          <button id="btn-sel-mode-polygonal" title="Polygonal — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler">
+            Polygonal
+          </button>
+          <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
+            Rectangle
+          </button>
+          <button id="btn-sel-mode-ellipse" title="Ellipse — ⇧ cercle, ⌥ depuis le centre">
+            Ellipse
+          </button>
+          <button
+            id="btn-sel-mode-auto"
+            title="Automatic — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions."
+          >
+            Automatic
+          </button>
+          <!-- BOOLÉENS (vague 6, T7) : ils vivent avec les MODES et non avec les
+               actions, parce qu'ils s'arment AVANT le geste — comme le mode. Un
+               modificateur seul serait un état sans indicateur (règle UX) : le
+               bouton est la vérité, le raccourci n'est qu'un raccourci. -->
+          <span class="sel-sep"></span>
+          <button
+            id="btn-sel-bool-add"
+            title="Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer"
+          >
+            Ajouter
+          </button>
+          <button
+            id="btn-sel-bool-remove"
+            title="Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval"
+          >
+            Retirer
+          </button>
+          <button
+            id="btn-sel-bool-inter"
+            title="Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste"
+          >
+            Intersecter
+          </button>
+          <!-- Réglages de SIGNALÉTIQUE (T8) : comment la sélection se montre,
+               jamais ce qu'elle contient. Avec les modes, parce qu'ils valent
+               pour tous les gestes et n'exigent pas de sélection vivante. -->
+          <!-- LA SORTIE du verrou d'objet (T15). Ici, avec les MODES, et pas dans
+               le menu « Plus ⋯ » où la maquette la posait : le menu ne s'ouvre
+               qu'avec une sélection vivante, or un trait verrouillé ne se
+               sélectionne pas — sa sortie y serait injoignable, c'est-à-dire un
+               état sans sortie. Le COMPTE est dans le libellé — sans lui, le
+               bouton ne dirait ni s'il a quelque chose à faire, ni ce qu'il
+               vient de faire. -->
+          <button id="btn-sel-deverrouiller" title="Rendre sélectionnables tous les traits verrouillés du document">
+            Tout déverrouiller
+          </button>
+          <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, Feather">
+            ⚙
+          </button>
+        </div>
+        <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un
+             bouton qui n'a rien sur quoi agir est un bouton qui ment. -->
+        <div id="sel-actions">
+          <span class="sel-sep"></span>
+          <button id="btn-sel-copier" title="Copier la sélection vers un nouveau calque (⌘C)">
+            Copier → calque
+          </button>
+          <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
+            Couper → calque
+          </button>
+          <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
+          <button
+            id="btn-sel-inverser"
+            title="Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire)"
+          >
+            Inverser
+          </button>
+          <!-- LE MENU « Plus ⋯ » (constat n°31) : tout ce qui se règle une fois
+               puis s'oublie — l'ordre dans le calque, les groupes, le recollage,
+               le verrou, Simplifier, « Même… ». Il n'est PAS un bouton de plus
+               sur la barre : c'est la porte qui vide la barre de vingt boutons.
+               Sa sortie est celle de tous les popovers (Échap, un clic sur le
+               canvas, l'ouverture d'un autre panneau) et son bouton PORTE l'état
+               ouvert, comme les autres (règle UX de Reda). -->
+          <button id="btn-sel-plus" title="Plus — ordre, groupes, recollage, verrou, Simplifier, sélectionner « Même… »">
+            Plus ⋯
+          </button>
+        </div>
       </div>
-      <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un
-           bouton qui n'a rien sur quoi agir est un bouton qui ment. -->
-      <div id="sel-actions">
-        <span class="sel-sep"></span>
-        <button id="btn-sel-copier" title="Copier la sélection vers un nouveau calque (⌘C)">
-          Copier → calque
-        </button>
-        <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
-          Couper → calque
-        </button>
+      <!-- BARRE « TRANSFORMATION » — les onglets et les commandes de la BOÎTE.
+           Sous l'outil V, et seulement avec une sélection vivante : la boîte
+           n'existe pas sans elle. -->
+      <div class="sel-barre" id="sel-transform" data-barre="transform">
         <!-- MODES DE TRANSFORMATION (vague 6, T17) : Procreate les pose en
              onglets sous la boîte. « Uniforme » est le comportement de la 3E que
              Reda a validé — c'est le défaut, et ⇧ bascule TEMPORAIREMENT vers
-             l'autre mode dans les deux sens. « Distort » arrive en T18 : le
-             sélecteur est prêt (une donnée), l'onglet est volontairement absent
-             plutôt que grisé — un onglet qui ne fait rien est un mensonge. -->
-        <span class="sel-sep"></span>
+             l'autre mode dans les deux sens. -->
         <button id="btn-xform-uniform" title="Uniforme — les coins gardent les proportions ; ⇧ pendant le glissement libère les deux axes">
           Uniforme
         </button>
@@ -5021,9 +5162,39 @@
              modes de transformation, parce qu'il gouverne exactement les gestes
              de la boîte — et la boîte n'existe qu'avec une sélection vivante.
              ÉTEINT par défaut : le geste de la 3E est le neutre. -->
+        <span class="sel-sep"></span>
         <button id="btn-sel-magnet" title="Magnétisme — la boîte s'aligne aux traits voisins (guides bleus) et aux axes du canvas (guides jaunes) ; la rotation colle aux multiples de 15°. ⌥ maintenu pendant le glissement le suspend." aria-pressed="false">
           Magnétisme
         </button>
+        <span class="sel-sep"></span>
+        <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
+        <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
+        <button id="btn-sel-recentrer" title="Recentrer la vue sur la sélection">
+          Recentrer
+        </button>
+      </div>
+      <!-- CONTENEUR COMMUN (arbitrage du constat n°31, après la remarque sur le
+           n°28) — ce qui appartient à la BOÎTE et pas à un outil : la lecture
+           d'angle, ↻ 45°, Réinitialiser, et les DEUX SORTIES écrites.
+           POURQUOI L'ANGLE : le nœud jaune reste saisissable sous S comme sous
+           V ; ranger sa lecture dans la seule barre de Transformation aurait
+           fait pencher le cadre sous S SANS que rien ne l'affiche — l'état sans
+           indicateur que la règle UX interdit, et le marqueur « Cadre » livré au
+           constat n°28 défait en silence.
+           POURQUOI LES SORTIES : la boîte se manipule aussi sous S (glisser,
+           poignées, nœud jaune). « Valider » et « Annuler » enfermés dans la
+           barre de Transformation laissaient une tablette SANS CLAVIER sans
+           aucune sortie écrite sous S — la même règle, prise du côté des
+           sorties. « Réinitialiser » les suit : c'est la sortie du cadre tourné,
+           celle que l'infobulle du marqueur NOMME.
+           APRÈS `#sel-transform` dans le DOM, et c'est le seul ordre qui marche
+           des deux côtés : sous S la barre de Transformation est masquée, donc
+           le commun tombe en FIN de la rangée d'actions ; sous V il tombe en fin
+           de barre, et les deux sorties FINISSENT la barre — ce qu'on attend
+           d'une sortie.
+           UN SEUL NŒUD DOM, jamais dupliqué : les ids sont uniques et les bancs
+           les connaissent. -->
+      <div class="sel-barre" id="sel-commun" data-barre="commun">
         <!-- ANGLE (T17) : la lecture temps réel de la 3E, rendue SAISISSABLE.
              Au repos elle montre l'angle de la BOÎTE (nœud jaune) ; pendant une
              rotation, l'angle du geste. Taper un nombre + ⏎ tourne la sélection
@@ -5039,23 +5210,36 @@
         <button id="btn-sel-rot45" title="Tourner la sélection de 45° (huit fois = un tour complet)">
           ↻ 45°
         </button>
-        <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
-        <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
         <button id="btn-sel-reset" title="Réinitialiser la sélection (annuler les transformations)">
           Réinitialiser
         </button>
-        <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
-        <!-- RECOLLER (vague 6, T11) : contrairement aux autres actions, il
-             n'apparaît pas avec la sélection mais avec sa JOIGNABILITÉ — c'est
-             lui qui DIT que ces deux morceaux-là se recollent, plutôt que de
-             laisser découvrir un refus après le clic. -->
-        <button id="btn-sel-join" title="Recoller les deux morceaux sélectionnés (⌘J) — même coupure, bouts adjacents">
-          Recoller
+        <!-- LES DEUX SORTIES, ÉCRITES (constat n°31, règle UX de Reda : jamais
+             d'état sans indicateur ni sortie). Elles n'ont aucune logique
+             propre : elles REJOUENT la touche que le gestionnaire déjà en place
+             écoute (constat n°30), au lieu de recopier ses deux chaînes — et le
+             DESTINATAIRE du rejeu suit le FOCUS : champ d'angle focalisé, la
+             touche va au champ (⏎ applique la saisie, Échap l'abandonne) ;
+             sinon elle va à `window` (⏎ valide et rend la pointe, Échap annule
+             la transformation en vol). Sans ce routage, une saisie « 45 » était
+             perdue par le bouton censé la valider. -->
+        <span class="sel-sep"></span>
+        <button id="btn-sel-valider" title="Valider les modifications, désélectionner et revenir à la pointe (⏎). Une saisie d'angle en cours est appliquée d'abord.">
+          Valider ⏎
         </button>
+        <button id="btn-sel-annuler" title="Annuler la transformation en cours — la sélection reste (Échap). Une saisie d'angle en cours est abandonnée d'abord.">
+          Annuler Échap
+        </button>
+      </div>
+      <!-- LE MENU « Plus ⋯ » — un popover ancré AU-DESSUS de la barre (même
+           ancrage que `#sel-reglages` et `#sel-simplify`, qu'on ouvre du même
+           bord). Il est dans `POPOVERS` (tools.ts) : l'exclusion mutuelle, la
+           fermeture par Échap et la fermeture au premier geste sur le canvas
+           (constat n°32) sont héritées sans une ligne. En mode « classique » il
+           redevient un groupe à plat de la barre — rien n'est perdu. -->
+      <div class="sel-barre" id="sel-plus" data-barre="plus">
         <!-- ARRANGE (vague 6, T13) : l'empilement DANS le calque actif. Les
              quatre commandes sont visibles ensemble — « Avancer » seul serait
              un cran dont on ne verrait pas les bornes. -->
-        <span class="sel-sep"></span>
         <button id="btn-sel-arr-avant" title="Premier plan — au-dessus de tout le calque actif (⇧⌘])">
           ⤒
         </button>
@@ -5077,22 +5261,28 @@
         <button id="btn-sel-degrouper" title="Dégrouper (⇧⌘G) — les traits redeviennent indépendants">
           Dégrouper
         </button>
-        <!-- VERROU D'OBJET et RECENTRAGE (vague 6, T15) — la rangée d'Endless
-             Paper. « Verrouiller » vide la sélection : garder sélectionné ce
-             qu'on vient de rendre insélectionnable serait un état qui se
-             contredit. Sa SORTIE est le bouton compté du groupe des modes,
-             parce qu'elle doit exister SANS sélection. -->
+        <!-- RECOLLER (vague 6, T11) : contrairement aux autres actions, il
+             n'apparaît pas avec la sélection mais avec sa JOIGNABILITÉ — c'est
+             lui qui DIT que ces deux morceaux-là se recollent, plutôt que de
+             laisser découvrir un refus après le clic. -->
+        <span class="sel-sep"></span>
+        <button id="btn-sel-join" title="Recoller les deux morceaux sélectionnés (⌘J) — même coupure, bouts adjacents">
+          Recoller
+        </button>
+        <!-- VERROU D'OBJET (vague 6, T15) — la rangée d'Endless Paper.
+             « Verrouiller » vide la sélection : garder sélectionné ce qu'on
+             vient de rendre insélectionnable serait un état qui se contredit.
+             Sa SORTIE (« Tout déverrouiller ») est restée sur la barre, parce
+             qu'elle doit exister SANS sélection — donc hors de ce menu. -->
         <span class="sel-sep"></span>
         <button id="btn-sel-verrouiller" title="Verrouiller la sélection — ces traits ne se sélectionnent plus (ils restent visibles ; « Tout déverrouiller » les libère)">
           Verrouiller
-        </button>
-        <button id="btn-sel-recentrer" title="Recentrer la vue sur la sélection">
-          Recentrer
         </button>
         <!-- SIMPLIFIER (vague 6, T16b) : avec les ACTIONS et non avec les modes
              — il faut une sélection vivante pour avoir quelque chose à
              simplifier. Il ouvre un popover parce qu'il porte un réglage
              continu et sa lecture, pas une commande sèche. -->
+        <span class="sel-sep"></span>
         <button id="btn-sel-simplifier" title="Simplifier : réduire le nombre de points des tracés sélectionnés">
           Simplifier…
         </button>
@@ -5119,12 +5309,6 @@
           title="Même calque — tout le contenu des calques de la sélection, gommes comprises"
         >
           Même calque
-        </button>
-        <button
-          id="btn-sel-inverser"
-          title="Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire)"
-        >
-          Inverser
         </button>
       </div>
     </div>

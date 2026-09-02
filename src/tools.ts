@@ -95,6 +95,18 @@ export type { ToolKind } from './types'
  * le prix de l'ajout est exactement ce que la T4 avait promis : cette ligne, un
  * bouton dans le DOM, et rien d'autre côté persistance ni côté onglets.
  */
+/**
+ * LAQUELLE DES DEUX BARRES (constat n°31 : « le modal de sélection est très mal
+ * présenté, trop d'options, tout en vrac »).
+ *
+ * Procreate n'a pas un modal de sélection : il a DEUX outils dans la barre
+ * haute — S (Sélection) et V (Transformation) — et chacun ouvre SA barre. Nos
+ * deux boutons `#btn-selection` et `#btn-transform` existaient déjà et menaient
+ * tous deux au MÊME outil (`lasso`), sans que rien ne les distingue : c'est
+ * cette distinction-là, et rien d'autre, que ce type porte.
+ */
+export type SelBarre = 'selection' | 'transform'
+
 export type SelMode = 'lasso' | 'polygonal' | 'rect' | 'ellipse' | 'auto'
 export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
   { id: 'lasso', libelle: 'Lasso' },
@@ -775,7 +787,11 @@ export interface ShellHooks {
 // propre sortie, captée plus haut dans `main.ts` — refermer un menu et annuler
 // un ajustement sur 100 000 traits ne sont pas le même geste.
 const POPOVERS = [
-  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'actions', 'reperes', 'guides', 'texte', 'ajust',
+  // `sel-plus` = le menu « Plus ⋯ » de la barre de sélection (constat n°31). Il
+  // est ici et pas ailleurs pour hériter des trois sorties de la famille sans
+  // une ligne : l'exclusion mutuelle, Échap, et le premier geste sur le canvas
+  // (constat n°32). Son bouton porte l'état ouvert par `BOUTON_DE_POPOVER`.
+  'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'reperes', 'guides', 'texte', 'ajust',
 ] as const
 
 /**
@@ -896,6 +912,7 @@ const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
   brosses: 'btn-brosse',
   palette: 'btn-couleur',
   calques: 'btn-calques',
+  'sel-plus': 'btn-sel-plus',
   actions: 'btn-actions',
   reperes: 'btn-reperes',
   guides: 'btn-guides',
@@ -1020,6 +1037,18 @@ export class Tools {
   /** Mode de l'outil de sélection (T4) — lu par `main.ts` au POSÉ du geste, qui
    * le latche pour toute sa durée. Persisté (cf. `LS_SELMODE`). */
   selMode: SelMode = 'lasso'
+  /**
+   * La barre montrée sous l'outil de sélection (constat n°31) — lue par
+   * `syncSelectionBar` dans `main.ts`, jamais par frame.
+   *
+   * DEUX ÉCRIVAINS ET PAS UN DE PLUS : `choisirBarre` (les deux boutons de la
+   * barre haute et les touches `s`/`v`) et `select`, qui la REMET à
+   * « selection » dès qu'on quitte le lasso — sans quoi un retour au lasso
+   * rouvrirait la barre de TRANSFORMATION que personne n'a redemandée, c'est-
+   * à-dire un état qui survit à son outil. Non persistée : elle décrit un
+   * geste en cours, pas une préférence.
+   */
+  selBarre: SelBarre = 'selection'
 
   private lastBrush: BrushKind = 'pen'
   private brushButtons = new Map<BrushKind, HTMLButtonElement>()
@@ -1275,8 +1304,11 @@ export class Tools {
       if (this.tool === 'eraser') togglePopover('brosses')
       else this.select('eraser', onChange)
     })
-    press(this.topSelect, () => this.select('lasso', onChange))
-    press(this.topTransform, () => this.select('lasso', onChange))
+    // MÊME OUTIL, DEUX BARRES (constat n°31) : les deux boutons menaient déjà
+    // au lasso, et menaient donc au même écran. C'est la barre qu'ils choisissent
+    // désormais — le geste de Procreate, où S et V sont deux outils voisins.
+    press(this.topSelect, () => this.choisirBarre('selection', onChange))
+    press(this.topTransform, () => this.choisirBarre('transform', onChange))
     press(this.topScissors, () => this.select('scissors', onChange))
     press(this.topCutter, () => this.select('cut', onChange))
 
@@ -1847,7 +1879,11 @@ export class Tools {
       // muter l'outil — donc la sélection, via `clearSelection` — sans le
       // porter. Même refus que ⌘Z et la barre de sélection.
       if (!shell.canSwitchTool()) return
-      this.select(kind, onChange)
+      // `s` et `v` mènent au MÊME outil et à DEUX barres (constat n°31) : la
+      // lettre choisit la barre, exactement comme les deux boutons de la barre
+      // haute — un seul écrivain pour les quatre points d'entrée.
+      if (kind === 'lasso') this.choisirBarre(e.key === 'v' ? 'transform' : 'selection', onChange)
+      else this.select(kind, onChange)
     })
 
     this.select('pen', onChange)
@@ -3324,8 +3360,24 @@ export class Tools {
     return this.tool !== 'eraser' && !estOutilSelection(this.tool)
   }
 
+  /**
+   * SEUL ÉCRIVAIN de `selBarre` côté choix (constat n°31) : les deux boutons de
+   * la barre haute et les touches `s`/`v` passent tous par ici. Il pose la
+   * barre PUIS `select`, dans cet ordre — `select` rappelle `onChange`, donc
+   * `syncSelectionBar`, qui doit voir la barre déjà choisie.
+   */
+  private choisirBarre(b: SelBarre, onChange: () => void): void {
+    this.selBarre = b
+    this.select('lasso', onChange)
+  }
+
   private select(kind: ToolKind, onChange: () => void): void {
     this.tool = kind
+    // La barre choisie MEURT avec l'outil (constat n°31) : les Ciseaux et la
+    // Lame ne sont ni S ni V, et une brosse encore moins. Sans cette remise,
+    // un retour au lasso rouvrirait la barre de transformation d'un geste
+    // terminé — un état qui survit à son geste (leçon n°49).
+    if (kind !== 'lasso') this.selBarre = 'selection'
     // Courbe de pression (4.4) : elle est PAR OUTIL, et c'est ici — le seul
     // endroit qui écrit `this.tool` — que sa table active se re-pointe. Un
     // pointeur de tableau, aucun recalcul : les tables ne se reconstruisent
@@ -3344,8 +3396,20 @@ export class Tools {
     // panneaux. C'est la répartition que le document mesure sur les captures.
     this.topBrush.classList.toggle('actif', this.isBrush())
     this.topEraser.classList.toggle('actif', kind === 'eraser')
-    this.topSelect.classList.toggle('ouvert', kind === 'lasso')
-    this.topTransform.classList.toggle('ouvert', kind === 'lasso')
+    /**
+     * LA PASTILLE S/V N'EST PLUS ÉCRITE ICI (constat n°31, garde d'après-diff).
+     *
+     * Elle dit LAQUELLE des deux barres est ouverte — or cette question ne
+     * dépend pas que de l'outil : la barre de Transformation retombe aussi
+     * quand la SÉLECTION meurt sans qu'on change d'outil (⌫, ⌘Z, un clic dans
+     * le vide). Écrite ici, elle laissait `#btn-transform` allumé au-dessus
+     * d'une barre « Sélection » — l'indicateur qui ment, à un endroit où
+     * `select` ne repasse jamais.
+     *
+     * `syncSelectionBar` (main.ts) en est donc le SEUL écrivain : c'est la seule
+     * fonction qui connaisse `vueXform`, et elle est rappelée par `onChange`
+     * juste en dessous, donc aucun chemin ne perd son reflet.
+     */
     this.topScissors.classList.toggle('actif', kind === 'scissors')
     this.topCutter.classList.toggle('actif', kind === 'cut')
     this.refreshControls()

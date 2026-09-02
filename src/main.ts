@@ -284,7 +284,9 @@ import {
 } from './predict'
 import { installAide, toggleAide } from './aide'
 import {
+  barreSelection,
   installPrefs,
+  onBarreSelection,
   pleinEcranActif,
   prefsCourantes,
   prefsSelfTest,
@@ -5113,6 +5115,60 @@ const selActions = document.getElementById('sel-actions') as HTMLDivElement
  * en pilotant un outil absent — un contrôle qui ne commande rien est un mensonge
  * d'interface (leçon n°83, prise du côté de la visibilité). */
 const selModes = document.getElementById('sel-modes') as HTMLDivElement
+/**
+ * LES DEUX BARRES (constat n°31 : « le modal de sélection est très mal
+ * présenté, trop d'options, tout en vrac ») — un conteneur par OUTIL.
+ * « Sélection » tient les modes, les booléens et ce qu'on fait d'une sélection ;
+ * « Transformation » tient la boîte, ses onglets et ses deux sorties. AUCUN
+ * bouton n'a changé d'id : c'est la visibilité de ces conteneurs, et elle
+ * seule, que `syncSelectionBar` pilote.
+ *
+ * DÉCLARÉS ICI, au-dessus de `tools.install` : `syncSelectionBar` s'exécute dès
+ * l'installation par le couloir `install → clearSelection` (leçon n°11, trois
+ * récidives — et deux évitées plus haut dans ce même bloc).
+ */
+const selBarreSel = document.getElementById('sel-selection') as HTMLDivElement
+const selBarreXform = document.getElementById('sel-transform') as HTMLDivElement
+/**
+ * LE CONTENEUR COMMUN — ce qui appartient à la BOÎTE et non à un outil : la
+ * lecture d'angle, son marqueur « Cadre » (constat n°28) et ↻ 45°.
+ *
+ * Il existe parce que le nœud JAUNE reste saisissable sous S comme sous V
+ * (`drawSelectionBox` dessine la boîte dès qu'une sélection vit, quel que soit
+ * l'outil) : ranger la lecture d'angle dans la seule barre de Transformation
+ * aurait laissé le cadre pencher sous S sans que rien ne l'affiche — l'état
+ * sans indicateur que la règle UX interdit, et le marqueur du n°28 défait en
+ * silence le lendemain de sa livraison.
+ *
+ * Sa condition est donc celle de la BOÎTE, pas celle d'un outil : une
+ * sélection vivante.
+ */
+const selBarreCommun = document.getElementById('sel-commun') as HTMLDivElement
+/**
+ * LES DEUX BOUTONS S/V DE LA BARRE HAUTE — leur pastille `.ouvert` dit LAQUELLE
+ * des deux barres est ouverte, et `syncSelectionBar` en est le SEUL écrivain
+ * (garde d'après-diff du constat n°31).
+ *
+ * Elle vivait dans `tools.select`, qui ne repasse pas quand la SÉLECTION meurt
+ * sans changement d'outil (⌫, ⌘Z, un clic dans le vide) : `#btn-transform`
+ * restait allumé au-dessus d'une barre « Sélection ». La question « quelle barre
+ * est ouverte » n'a qu'un lecteur qui la connaisse — celui qui calcule
+ * `vueXform` —, donc elle n'a qu'un écrivain.
+ *
+ * DÉCLARÉS ICI, au-dessus de `tools.install` : `syncSelectionBar` s'exécute dès
+ * l'installation (leçon n°11).
+ */
+const btnBarreSel = document.getElementById('btn-selection') as HTMLButtonElement
+const btnBarreXform = document.getElementById('btn-transform') as HTMLButtonElement
+/**
+ * Le menu « Plus ⋯ » : un popover de `POPOVERS` en mode « deux barres », un
+ * groupe à plat de la barre en mode « classique ». On ne touche JAMAIS son
+ * `display` en ligne — sa visibilité est une règle de feuille, dérivée de
+ * `data-barres`, de `.a-selection` et de sa classe `ouvert` (leçon n°83 : un
+ * style posé sur l'élément bat toute la feuille, et l'indicateur meurt en
+ * silence). Ce qu'on lit ici, c'est sa classe ; ce qu'on écrit, jamais.
+ */
+const selPlus = document.getElementById('sel-plus') as HTMLDivElement
 /** Recoller (T11) : la seule action de la barre qui ne s'affiche pas avec la
  * sélection mais avec sa JOIGNABILITÉ. Déclaré ici, au-dessus de
  * `tools.install` : `syncSelectionBar` passe par `clearSelection` dès
@@ -5268,6 +5324,17 @@ let selActionsShown = true
 let selModesShown = true
 let selJoinShown = true
 let selDegrouperShown = true
+/** Mémos des trois écritures du constat n°31 — même règle que leurs voisines :
+ * le DOM n'est touché que sur CHANGEMENT. `''` = « on n'a encore rien écrit ». */
+let selBarresVu = ''
+let selSelShown = true
+let selXformShown = true
+let selCommunShown = true
+/** Mémos de la pastille S/V : le DOM n'est touché que sur CHANGEMENT, comme
+ * partout ailleurs dans cette fonction. */
+let pastilleSelVue = false
+let pastilleXformVue = false
+let selASelection = false
 /** Y a-t-il une sélection VIVANTE ? Depuis la découpe différée, un trait à
  * cheval est représenté par sa découpe EN ATTENTE et non par une entrée de
  * `selected` (le parent entier n'est pas sélectionné, seuls ses tronçons
@@ -5294,6 +5361,104 @@ function syncSelectionBar(): void {
   // tard pour choisir le mode qui la produit.
   const modes = tools.tool === 'lasso'
   const want = sel || modes
+  /**
+   * LES DEUX BARRES (constat n°31). C'est la visibilité des CONTENEURS qui suit
+   * l'outil actif, jamais les boutons un par un — aucun id n'a bougé, et les
+   * conditions propres à chaque groupe (`#sel-modes` sous l'outil, `#sel-actions`
+   * avec une sélection vivante) restent celles d'avant, en dessous.
+   *
+   * `deux` (l'usine) = la présentation de Procreate, un outil une barre. La
+   * barre « Transformation » exige une sélection VIVANTE : la boîte n'existe
+   * pas sans elle, donc sous V et sans sélection c'est « Sélection » qui reste
+   * — une barre de transformation vide serait une rangée de boutons qui mentent,
+   * et l'utilisateur y trouve précisément de quoi se faire une sélection.
+   *
+   * `classique` = l'ancien modal, à plat : les trois conteneurs visibles, chacun
+   * gardant EXACTEMENT la condition qu'avaient ses boutons avant la tranche.
+   */
+  const deux = barreSelection() === 'deux'
+  const vueXform = deux && tools.selBarre === 'transform' && sel
+  const voirSel = deux ? !vueXform : true
+  const voirXform = deux ? vueXform : sel
+  const barres = deux ? 'deux' : 'classique'
+  if (barres !== selBarresVu) {
+    selBarresVu = barres
+    selBar.dataset.barres = barres
+  }
+  /**
+   * `contents` ET PAS `flex`, et c'est une mesure et non un goût : un conteneur
+   * `flex` est un ITEM de la barre, donc il prend sa ou ses lignes À LUI, et le
+   * conteneur COMMUN tombait sur une TROISIÈME rangée (mesuré : 3 rangées sous
+   * S comme sous V) alors que ses 150 px tenaient dans les 640 px utiles de la
+   * rangée d'actions. `display: contents` efface la boîte du conteneur : ses
+   * enfants deviennent des items de la barre et se rangent en FIN de la rangée
+   * précédente. La visibilité, elle, se pilote toujours d'ici — et `none` hérite
+   * du même sens.
+   *
+   * 640 px utiles et non 1256 : la barre est `position: fixed; left: 50%`, donc
+   * son bloc conteneur ne lui laisse que la moitié droite de la fenêtre avant le
+   * `translateX(-50%)` qui la recentre. Contrainte PRÉEXISTANTE, notée ici parce
+   * qu'elle est la vraie borne du repli de lignes.
+   */
+  if (voirSel !== selSelShown) {
+    selSelShown = voirSel
+    selBarreSel.style.display = voirSel ? 'contents' : 'none'
+  }
+  if (voirXform !== selXformShown) {
+    selXformShown = voirXform
+    selBarreXform.style.display = voirXform ? 'contents' : 'none'
+  }
+  // LE COMMUN suit la BOÎTE et non l'outil : il est là dès qu'une sélection vit,
+  // sous S comme sous V, et dans les deux présentations. C'est exactement la
+  // condition qu'avaient ces contrôles avant la tranche (ils vivaient dans
+  // `#sel-actions`) — donc rien ne change pour eux en mode « classique ».
+  if (sel !== selCommunShown) {
+    selCommunShown = sel
+    selBarreCommun.style.display = sel ? 'contents' : 'none'
+  }
+  /**
+   * LA PASTILLE S/V — un seul allumé, et c'est celui de la barre RÉELLEMENT
+   * affichée. En « classique » les deux barres n'en font qu'une, donc la
+   * pastille suit le CHOIX (`tools.selBarre`) plutôt qu'un affichage qui ne
+   * distingue plus rien : dans les deux modes, exactement un bouton allumé sous
+   * l'outil de sélection, aucun sous les autres.
+   */
+  const surV = deux ? vueXform : tools.selBarre === 'transform'
+  const pastilleSel = modes && !surV
+  const pastilleXform = modes && surV
+  if (pastilleSel !== pastilleSelVue) {
+    pastilleSelVue = pastilleSel
+    btnBarreSel.classList.toggle('ouvert', pastilleSel)
+  }
+  if (pastilleXform !== pastilleXformVue) {
+    pastilleXformVue = pastilleXform
+    btnBarreXform.classList.toggle('ouvert', pastilleXform)
+  }
+  // Le jeton que la feuille lit pour le menu « Plus ⋯ » en mode classique : là,
+  // il redevient un groupe de la barre, et ses boutons exigent une sélection
+  // vivante comme quand ils vivaient dans `#sel-actions`.
+  if (sel !== selASelection) {
+    selASelection = sel
+    selBar.classList.toggle('a-selection', sel)
+  }
+  /**
+   * LE MENU NE SURVIT PAS À SON BOUTON, ET IL A TROIS FAÇONS DE LE PERDRE.
+   * « Verrouiller » et « Supprimer » vident la sélection, donc font disparaître
+   * « Plus ⋯ » (il vit dans `#sel-actions`) ; le passage en « classique » rend
+   * le menu plat, et le bouton n'existe plus ; et — le cas que la garde a
+   * trouvé — BASCULER SOUS V (`v`, `#btn-transform`) masque `#sel-selection`
+   * tout entier, bouton compris, pendant que le popover restait `.ouvert`,
+   * orphelin au-dessus d'une barre qui ne le porte plus. Un popover ouvert dont
+   * le bouton n'est plus là est un état sans sortie nommée (règle UX de Reda) :
+   * les TROIS chemins passent donc par la même fermeture.
+   *
+   * `togglePopover(null)` et pas une écriture de classe : c'est LE seul écrivain
+   * de `ouvert` sur les membres de `POPOVERS`, et lui seul tient le miroir et le
+   * reflet des boutons d'accord. Il ne ferme rien d'autre au passage — la classe
+   * `ouvert` sur `sel-plus` implique qu'il est le dernier basculé, les popovers
+   * s'excluant mutuellement.
+   */
+  if ((!sel || !deux || vueXform) && selPlus.classList.contains('ouvert')) togglePopover(null)
   if (want !== selBarShown) {
     selBarShown = want
     selBar.style.display = want ? 'flex' : 'none'
@@ -5330,6 +5495,14 @@ function syncSelectionBar(): void {
     selDeverrouiller.textContent = `Tout déverrouiller (${nv})`
   }
 }
+
+/**
+ * LA PRÉFÉRENCE S'APPLIQUE À CHAUD (constat n°31) : le panneau écrit le modèle
+ * et prévient, c'est ici — et seulement ici — que la barre se re-synchronise.
+ * `syncSelectionBar` est une déclaration de fonction, donc hissée : cet
+ * abonnement peut vivre au-dessus d'elle sans réveiller la leçon n°11.
+ */
+onBarreSelection(() => syncSelectionBar())
 
 /**
  * VERROU D'ÉPAISSEUR — déclaré ICI, au-dessus de `tools.install`, et pas avec
@@ -18481,6 +18654,12 @@ for (const [bid, fn] of [
   // `togglePopover`, donc l'exclusion mutuelle et la fermeture par Échap sont
   // héritées sans une ligne.
   ['btn-sel-reglages', () => togglePopover('sel-reglages')],
+  // LE MENU « Plus ⋯ » (constat n°31) : un popover de plus dans la liste de
+  // `togglePopover`, donc l'exclusion mutuelle, la fermeture par Échap et la
+  // fermeture au premier geste sur le canvas (constat n°32) sont héritées sans
+  // une ligne. Son bouton porte l'état ouvert par `BOUTON_DE_POPOVER` — un menu
+  // ouvert se voit sur ce qui l'a ouvert (règle UX de Reda).
+  ['btn-sel-plus', () => togglePopover('sel-plus')],
   // MAGNÉTISME (T19) : il vit avec les modes de transformation parce qu'il
   // gouverne les gestes de la BOÎTE. Le verrou de geste du bas s'applique — on
   // ne change pas les règles d'un glissement en cours ; ⌥ est là pour ça.
@@ -18503,6 +18682,52 @@ for (const [bid, fn] of [
     // `window`, qui précède celui-ci. Le bouton agit donc sur une sélection
     // rentrée au champ, jamais sur des traits encore posés sur leur mesh.)
     fn()
+  })
+}
+
+/**
+ * LES DEUX SORTIES ÉCRITES DE LA BARRE — « Valider ⏎ » et « Annuler Échap »
+ * (constat n°31, règle UX de Reda : jamais d'état sans indicateur ni sortie ;
+ * sur une tablette sans clavier, elles sont la SEULE sortie).
+ *
+ * ELLES NE FONT RIEN ELLES-MÊMES : elles REJOUENT la touche. Le gestionnaire de
+ * `window` porte déjà les deux chaînes tranchées au constat n°30 — « ⏎ ferme le
+ * chemin tant que rien n'a bougé, puis valide, désélectionne et rend la
+ * pointe », « Échap remonte d'un cran dans huit modes empilés avant d'annuler la
+ * transformation en gardant la sélection ». Les recopier ici aurait fait deux
+ * vérités à tenir d'accord (leçon n°79), et c'est exactement la classe de bug
+ * qui a produit les leçons n°94 et n°96.
+ *
+ * HORS de la table ci-dessus, et c'est délibéré : son verrou `gestureActive()`
+ * refuse EN SILENCE, alors que ces deux touches ont déjà leur propre réponse à
+ * un geste en cours (⏎ toaste « Terminez le geste pour valider », Échap annule
+ * le geste — c'est tout son rôle). Passer par la table leur retirerait la moitié
+ * de ce que le bouton annonce.
+ *
+ * LE DESTINATAIRE SUIT LE FOCUS (garde d'après-diff), et ce n'est pas un détail
+ * : `preventDefault` sur le posé garde le focus là où il est, donc une saisie
+ * « 45 » en cours dans le champ d'angle restait dans le champ pendant que la
+ * touche partait à `window`. Résultat mesurable : « Valider » ne tournait rien
+ * ET perdait la saisie, « Annuler » avortait la transformation au lieu
+ * d'abandonner le nombre tapé — les deux boutons faisaient le contraire de ce
+ * que leur infobulle annonce, dans le seul état où l'utilisateur les regarde.
+ *
+ * Champ focalisé, la touche va AU CHAMP : son propre gestionnaire applique la
+ * saisie (⏎ → `rotationExacte` puis `blur`) ou l'abandonne (Échap → `blur` +
+ * `syncAngleBox`), et son `stopPropagation` empêche le gestionnaire de `window`
+ * de faire double emploi. Le champ se retirant le focus dans les deux cas, un
+ * SECOND appui sur le même bouton fait, lui, ce que le bouton dit : valider et
+ * rendre la pointe, ou annuler la transformation.
+ */
+for (const [bid, key] of [
+  ['btn-sel-valider', 'Enter'],
+  ['btn-sel-annuler', 'Escape'],
+] as Array<[string, string]>) {
+  document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    const cible: EventTarget = document.activeElement === selAngleInput ? selAngleInput : window
+    cible.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
   })
 }
 // Les trois toggles de composition (T7) se recensent ici, et un bouton MANQUANT

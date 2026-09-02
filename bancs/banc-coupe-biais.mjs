@@ -68,7 +68,7 @@
  */
 
 import { frame, geste, journal, ouvrir, segment } from './harnais.mjs'
-import { choisirModeSelection, choisirOutil, etat, obstacle, reglerOpacite, reglerTaille } from './pilote.mjs'
+import { choisirModeSelection, choisirOutil, cliquerBarreSelection, etat, obstacle, reglerOpacite, reglerTaille } from './pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -414,7 +414,11 @@ async function allerRetourEncre(page) {
  * l'utilisateur n'a pas.
  */
 async function tourner90(page) {
-  await page.click('#sel-angle')
+  // Constat n°31 : le champ d'angle vit sur la barre de TRANSFORMATION — le
+  // pilote l'ouvre par `#btn-transform` avant de le viser, comme une main. Le
+  // détour ne coûte pas la sélection : `lasso` reste un outil de sélection,
+  // donc `tools.install` ne rappelle pas `clearSelection`.
+  await cliquerBarreSelection(page, 'sel-angle')
   await page.evaluate(() => {
     document.getElementById('sel-angle').value = ''
   })
@@ -644,7 +648,9 @@ async function etatDoc(page) {
 }
 const az = (d) => (d === null ? null : Math.round((Math.atan2(d[1], d[0]) * 180) / Math.PI))
 async function distordre(page, cdp) {
-  await page.click('#btn-xform-distort')
+  // Constat n°31 : l'onglet Distort vit sur la barre de TRANSFORMATION — le
+  // pilote l'ouvre par `#btn-transform` avant de cliquer, comme une main.
+  await cliquerBarreSelection(page, 'btn-xform-distort')
   await frame(page, 3)
   // La poignée LÀ OÙ LE MOTEUR LA MET (`__encre.poignees()` rend
   // `handlePositions`), et non une boîte recalculée par le banc : une seconde

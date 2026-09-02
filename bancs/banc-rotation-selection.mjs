@@ -50,7 +50,7 @@
  */
 
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
-import { choisirModeSelection, choisirOutil, contour, etat, obstacle, recharger } from './pilote.mjs'
+import { choisirModeSelection, choisirOutil, cliquerBarreSelection, contour, etat, obstacle, recharger } from './pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
@@ -999,7 +999,9 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
       )
 
       // ── SORTIE : « Réinitialiser » redresse le cadre et éteint le marqueur.
-      await page.click('#btn-sel-reset')
+      // Constat n°31 : « Réinitialiser » et « Recentrer » vivent sur la barre
+      // de TRANSFORMATION — le pilote l'ouvre par `#btn-transform`.
+      await cliquerBarreSelection(page, 'btn-sel-reset')
       await page.waitForTimeout(120)
       await frame(page, 3)
       const p2 = await poignees(page)
@@ -1146,7 +1148,7 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
       // épingle elle continuerait de converger SOUS les sondes. On la pose
       // ensuite à `ZOOM_COUT` de la pose ajustée pour que le nœud jaune, qui
       // pend 28 px sous le bord bas, tombe loin de la barre d'actions.
-      await page.click('#btn-sel-recentrer')
+      await cliquerBarreSelection(page, 'btn-sel-recentrer')
       await page.waitForTimeout(200)
       await page.evaluate((k) => {
         const c = window.__encre.camera

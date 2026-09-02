@@ -15,7 +15,7 @@
  */
 
 import { frame, geste, relacher, segment } from '../harnais.mjs'
-import { choisirModeSelection, choisirOutil, contour, etat, obstacle, recharger, reglerOpacite, reglerTaille } from '../pilote.mjs'
+import { choisirModeSelection, choisirOutil, cliquerBarreSelection, contour, etat, obstacle, recharger, reglerOpacite, reglerTaille } from '../pilote.mjs'
 
 export const ONGLET = 'outils'
 
@@ -178,13 +178,17 @@ async function glisser(page, cdp, saisie, delta) {
  * Déverrouiller, puis Échap.
  */
 async function materialiserSansBouger(page) {
-  const vis = await page.evaluate(() => {
-    const b = document.getElementById('btn-sel-verrouiller')
-    const r = b === null ? null : b.getBoundingClientRect()
-    return r !== null && r.width > 0 && r.height > 0
-  })
-  if (!vis) throw new Error('le bouton Verrouiller n’est pas visible (aucune sélection ?)')
-  await page.click('#btn-sel-verrouiller')
+  // Constat n°31 : « Verrouiller » a rejoint le menu « Plus ⋯ », dont le
+  // bouton n'apparaît qu'avec une sélection vivante — la prémisse est donc
+  // « l'un des deux est joignable », et le pilote ouvre le menu s'il le faut.
+  const vis = await page.evaluate(() =>
+    ['btn-sel-verrouiller', 'btn-sel-plus'].some((k) => {
+      const b = document.getElementById(k)
+      const r = b === null ? null : b.getBoundingClientRect()
+      return r !== null && r.width > 0 && r.height > 0
+    }))
+  if (!vis) throw new Error('ni « Verrouiller » ni « Plus ⋯ » ne sont visibles (aucune sélection ?)')
+  await cliquerBarreSelection(page, 'btn-sel-verrouiller')
   await frame(page, 4)
   await page.evaluate(() => {
     document
@@ -424,7 +428,7 @@ async function verrouiller(page, cdp, x0, x1, y) {
     [x1 + 40, y + 40],
     [x0 - 40, y + 40],
   ], 14)
-  await page.click('#btn-sel-verrouiller')
+  await cliquerBarreSelection(page, 'btn-sel-verrouiller')
   await frame(page, 6)
   await page.keyboard.press('Escape')
   await frame(page, 4)

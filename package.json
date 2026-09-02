@@ -58,7 +58,8 @@
     "banc:origines": "node bancs/banc-origines-distinctes.mjs",
     "banc:echap": "node bancs/banc-echap-champs.mjs",
     "banc:popover": "node bancs/banc-popover-geste.mjs",
-    "banc:a3": "node bancs/banc-a3-fenetre-loupe.mjs"
+    "banc:a3": "node bancs/banc-a3-fenetre-loupe.mjs",
+    "banc:barres": "node bancs/banc-deux-barres.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",
