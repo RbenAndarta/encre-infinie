@@ -199,14 +199,39 @@ async function relever() {
 
 /* ═══════════ MODE CAPTURE — `npm run banc:capture-primitives` ═══════════ */
 if (process.argv.includes('--capture')) {
+  /**
+   * LE REFUS PRÉCÈDE L'ÉCRITURE, et l'ordre est tout ce qui compte ici.
+   *
+   * Ce mode écrivait le témoin PUIS sortait en 1 sur un `src` sale : une
+   * capture jouée par réflexe après l'extraction — le geste exact que le Step 7
+   * interdit, « surtout ne jamais rejouer `banc:capture-primitives` » — avait
+   * donc déjà DÉTRUIT le témoin valide au moment où elle annonçait l'erreur, et
+   * avec lui le défaut qu'il venait d'attraper. Un garde qui prévient après
+   * coup ne garde rien.
+   *
+   * Vérifié DEUX fois : avant de dépenser deux minutes de relevé, et à nouveau
+   * juste avant d'écrire, sur la propreté relevée par `relever()` lui-même —
+   * l'arbre a pu changer entre les deux.
+   */
+  const depart = identite()
+  if (!depart.propre) {
+    console.error(`\n✗ REFUS — \`src\` est MODIFIÉ (${depart.build}) : rien n’a été écrit.`)
+    console.error(`  Un témoin relevé sur l’arbre patché comparerait le build à LUI-MÊME.`)
+    console.error(`  Reviens à un \`src\` propre, ou garde le témoin existant tel quel.`)
+    process.exit(1)
+  }
   const out = await relever()
+  if (!out.propre) {
+    console.error(`\n✗ REFUS — \`src\` a été MODIFIÉ pendant le relevé : rien n’a été écrit.`)
+    process.exit(1)
+  }
   writeFileSync(FICHIER_BASE, JSON.stringify(out, null, 1))
   console.log(`\n══ ligne de base ÉCRITE — ${FICHIER_BASE}`)
   console.log(`  build ${out.build} · arbre ${out.propre ? 'PROPRE' : '⚠️ MODIFIÉ'} · ${out.quand}`)
   console.log(`  semis  ${out.semis.h} (${out.semis.traits} traits)`)
   console.log(`  témoin ${out.temoin.h} (${out.temoin.traits} traits · ${out.temoin.formes.join('+')})`)
   console.log(`\n  → renseigne BASE_ATTENDUE = '${out.build}' dans bancs/banc-primitives.mjs`)
-  process.exit(out.propre ? 0 : 1)
+  process.exit(0)
 }
 
 /* ═══════════════════════ MODE ORDINAIRE ═══════════════════════ */
@@ -257,13 +282,71 @@ await jouer('BANC — primitives partagées', async (j) => {
       mesure.temoin.formes[1] === 'ellipse')
 
   /**
-   * CONTRE-PREUVE — elle sabote l'INSTRUMENT, pas le sujet (leçon n°104) : on
-   * perturbe UN caractère de l'empreinte attendue et l'oracle doit le voir.
-   * Elle survit à tous les correctifs, parce qu'elle interroge la capacité de
-   * l'instrument à VOIR un écart, jamais l'état du code.
+   * ─────────────────── LA CONTRE-PREUVE ───────────────────
+   *
+   * Elle sabote l'ÉTAT RÉEL et le mesure à travers tout le pipeline, sur le
+   * modèle de `banc-etage.mjs` (contre-preuve n°2) : on mute UN point d'un
+   * trait vivant DANS LA PAGE, on rappelle `empreinte()`, on restaure la
+   * valeur, on rappelle `empreinte()`.
+   *
+   * ⚠️ POURQUOI PAS L'ANCIENNE FORME, qui perturbait un caractère de
+   * l'empreinte ATTENDUE puis affirmait `fausse === h`. Elle était une
+   * TAUTOLOGIE : `fausse` étant construite pour différer, l'assertion ne
+   * pouvait que tomber, et elle tombait aussi bien sur un `empreinte()`
+   * constant, sur un document vide, sur un `strokes[]` jamais lu. Elle testait
+   * l'opérateur `!==` et satisfaisait mécaniquement le garde-fou de `bilan()`
+   * — un « vert, contre-preuves jouées » acheté sans rien donner en échange,
+   * c'est-à-dire exactement le défaut que la leçon n°95 décrit.
+   *
+   * La forme ci-dessous, elle, exerce la lecture de `strokes[]`, le tri des
+   * vivants, la boucle FNV et la quantification `Float32Array`. Elle tomberait
+   * le jour où l'un de ces maillons cesserait de rapporter ce qu'il voit.
    */
-  const fausse = mesure.temoin.h.slice(0, -1) + (mesure.temoin.h.slice(-1) === '0' ? '1' : '0')
-  j.cas('contre-preuve · une empreinte perturbée d’un seul caractère DOIT faire tomber la comparaison',
-    'l’oracle accepte une empreinte fausse', `${fausse} vs ${mesure.temoin.h}`,
-    fausse === mesure.temoin.h, { contrePreuve: true })
+  const sab = await (async () => {
+    const { page, fermer } = await ouvrir({ query: '?seed=200' })
+    try {
+      await frame(page, 3)
+      const sain = await empreinte(page)
+      // Le sabotage, et la LECTURE RELUE de ce qu'il a écrit : `points` est un
+      // Float32Array, et une contre-preuve dont la mutation serait absorbée par
+      // la quantification ne prouverait rien. On rapporte donc la valeur telle
+      // que le tableau la rend, pas telle qu'on la lui a donnée.
+      const cible = await page.evaluate(() => {
+        const E = window.__encre
+        const s = E.strokes.find((t) => !t.deleted && t.points.length > 0)
+        if (s === undefined) return null
+        const avant = s.points[0]
+        s.points[0] = avant + 1
+        return { id: s.id, avant, apres: s.points[0] }
+      })
+      const perturbee = await empreinte(page)
+      const rendu = cible === null ? null : await page.evaluate((c) => {
+        const s = window.__encre.strokes.find((t) => t.id === c.id)
+        s.points[0] = c.avant
+        return s.points[0]
+      }, cible)
+      const restauree = await empreinte(page)
+      return { sain, cible, perturbee, rendu, restauree }
+    } finally { await fermer() }
+  })()
+
+  /* PRÉMISSE du sabotage : sans morsure, les deux contre-preuves ne portent sur
+   * rien — elles tomberaient en accusant l'instrument d'une cécité qui ne serait
+   * que l'inertie du sabotage. */
+  j.cas('prémisse · le sabotage a MORDU dans `strokes[]` et la restauration a rendu le point intact',
+    'un point vivant muté puis rendu à sa valeur exacte',
+    sab.cible === null
+      ? 'AUCUN trait vivant à muter'
+      : `${sab.cible.avant} → ${sab.cible.apres} → ${sab.rendu}`,
+    sab.cible !== null && sab.cible.apres !== sab.cible.avant && sab.rendu === sab.cible.avant)
+
+  j.cas('contre-preuve · un point muté en page ne dérange PAS l’empreinte',
+    'muter un seul point d’un trait vivant doit changer l’empreinte',
+    `sain ${sab.sain.h} · perturbée ${sab.perturbee.h}`,
+    sab.perturbee.h === sab.sain.h, { contrePreuve: true })
+
+  j.cas('contre-preuve · la restauration du point ne rétablit PAS l’empreinte',
+    'le point rendu à sa valeur, l’empreinte doit revenir au sain',
+    `sain ${sab.sain.h} · restaurée ${sab.restauree.h}`,
+    sab.restauree.h !== sab.sain.h, { contrePreuve: true })
 })
