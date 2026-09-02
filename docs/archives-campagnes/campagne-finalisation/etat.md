@@ -4,19 +4,19 @@ Démarrage : 2026-09-01 (soir), branche `vague10-theme` à bf99a30, `main` intac
 Goal actif : blocs 0 → 5 (voir docs/prompts-reprise.md § CAMPAGNE FINALISATION), borne 24 h / 300 tours.
 
 ## Bloc en cours
-Bloc 4 en CLÔTURE (rejeu complet du pupitre sur l'arbre final en cours, 8 onglets) ; bloc 5 rédigé (sortie-testeurs.md § 0-3 finaux). Ensuite : verser, republier, commit bloc 4 + bloc 5.
+CAMPAGNE CLOSE (2026-09-02 ~08:25) : blocs 0 → 5 livrés et committés. Le prochain pas est celui de Reda (gate manuel : filtre « Ce qui reste à ta main » du pupitre, sortie-testeurs.md § 3-4).
 
 ## Lignes jouées
-Pupitre 73/73, 0 sans preuve (0 KO, 14 MAIN) — rejeu final en cours. Corpus 138/138 : 130 OK · 3 KO parqués (O09, Q06, Q17) · 5 MAIN (O17, O18, G34, Q19, Q29).
+Pupitre 73/73, 0 sans preuve (OK 55 · KO 0 · MAIN 18), rejoué en entier sur l'arbre final, M1-M3 et E28 en Chrome réel. Corpus 138/138 : 130 OK · 3 parqués · 5 MAIN.
 
 ## KO ouverts / fermés
 Aucun KO ouvert. Corpus : 12 KO corrigés (E17, E21-23, E42, O13, O28, O30, G20, G30 + G30bis, Q16, Q24), 1 réfuté (E30), 3 parqués motivés (docs/gate-manuel-constats.md). Arbitrages A1-A6 dans bloc4.md.
 
 ## Derniers commits
-vague10-theme : 652b142 (G30bis), bf805f0 (G20), a5ad386 (O13/O28), 0737cc0 (E21-23/E17/E42/O30/G30), d91f755 (bloc 3), cfc0493 (A3), 7fb975b (11A-1), 3c71461 (bloc 2 clos) … 077cb97. main intact 799d752. Worktrees retirés.
+vague10-theme : 686eb59 (bloc 5), 42a8b48 (bloc 4 clos), 652b142, bf805f0, a5ad386, 0737cc0, d91f755, cfc0493, 7fb975b, 3c71461 … 077cb97 (20 commits de campagne). main intact 799d752. git status propre, aucun worktree.
 
 ## Prochain pas
-Fin du rejeu pupitre → `node bancs/pupitre-joue.mjs` (73/73, 0 sans preuve) → republier l'artifact b04e3d0a → commit bloc 4 (parcours corpus, joue, captures, docs, harnais, leçons) → commit bloc 5 → mémoire → bloc ÉTAT final.
+À Reda : jouer les 14 MAIN du pupitre + le ressenti des correctifs (scripts « pour Reda » de chaque bloc), trancher les arbitrages listés dans sortie-testeurs.md § 3 d, puis décider tag / merge / déploiement. Rien n'est fait sans son feu vert.
 
 ## Journal
 - 2026-09-01 22:50 — vérifications faites (context7, chrome-devtools, superpowers 6.3.0), dossier créé.
@@ -30,3 +30,4 @@ Fin du rejeu pupitre → `node bancs/pupitre-joue.mjs` (73/73, 0 sans preuve) �
 - 2026-09-02 04:35 — bloc 2 CLOS (3c71461) : rejeu complet 73/73, 0 KO, pupitre republié ; bloc 3 lancé en worktree ; 11A-1 lancé.
 - 2026-09-02 05:56 — 11A-1 (7fb975b) et A3 (cfc0493) soldées avec chiffres ; bloc 3 committé en worktree (bb29cde) après deux gardes ; workflow corpus lancé (wf_e8bfedbc-909).
 - 2026-09-02 08:10 — bloc 4 : correcteur main.ts (5 KO) committé 0737cc0 après deux gardes (5 réserves appliquées) ; cherry-picks nav a5ad386 et rowdrag bf805f0 ; G30bis trouvé par la garde et committé 652b142 ; rejeu final E/G/O/Q = 130 OK · 3 parqués · 5 MAIN (E28 en Chrome réel OK, G32 et Q24 = dettes d'instrument reroutées) ; bloc 5 rédigé.
+- 2026-09-02 08:25 — bloc 4 clos (42a8b48) et bloc 5 livré (686eb59) ; pupitre 73/73 rejoué sur l'arbre final et republié ; campagne CLOSE, main intact.
