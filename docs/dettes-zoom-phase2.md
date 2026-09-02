@@ -38,7 +38,15 @@
   A2-mémo du banc : même id de nœud, autre profondeur → l'étage se
   RECALCULE. (T5b.)
 
-- [ ] **A3 — Le rite de rebasage décale les ancres de loupe mais PAS leur
+- [x] **A3 — SOLDÉE (2026-09-02, campagne de finalisation, bloc 4).** Le rite décale désormais
+  `a.fx0/fy0/fx1/fy1` du même vecteur que `a.x/a.y` (racine seulement, sentinelle « pas posée »
+  préservée). Banc neuf `npm run banc:a3` (encre posée à 10⁶ du monde, loupe montée, un cran de
+  zoom qui fait franchir 10¹² : le rite se joue SANS quitter la loupe) : après le rite, chaque
+  fenêtre de racine contient encore son ancre (1/1), `retessFenetre` 0 → 0, ancres bougées de
+  −10⁶ (contre-preuve). Chiffre du montage de l'enquête (0 → 4) non rejoué : sur ce montage-ci la
+  fenêtre était re-posée par la re-tessellation de LOD du cran de zoom, qui masquait le sens
+  bénin ; le sens dangereux reste non observé, comme avant. Texte d'origine ci-dessous.
+- [x] ~~**A3 — Le rite de rebasage décale les ancres de loupe mais PAS leur
   fenêtre de clip.** main.ts (rite, zone 17100) : `a.x`/`a.y` sont décalés,
   les quatre champs `a.fx0/fy0/fx1/fy1` (la fenêtre rangée, EN MONDE — leur
   doc-comment le dit) ne le sont pas. Après un rebasage, `fenetreCouvre`

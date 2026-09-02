@@ -1837,11 +1837,13 @@ function layoutStroke(s: StrokeRec): void {
  *
  * ⚠️ ET LE RÉGIME ARÊTE LES SÉPARE : `x`/`y` passent alors aux unités du nœud
  * de la CAMÉRA (le repère du trait n'y est plus atteignable — voir `arete`
- * ci-dessous), tandis que `fx0`…`fy1` ne sont PLUS ÉCRITS du tout
- * (`optionsEcran` court-circuite sur `a.arete` pour ne pas ranger un mélange
- * de deux repères) : ils gardent la fenêtre du dernier régime loupe, et
- * personne ne les lit tant que `arete` tient, `fenetreCouvre` court-circuitant
- * lui aussi.
+ * ci-dessous), tandis que `fx0`…`fy1` ne sont plus écrits par `optionsEcran`
+ * (qui court-circuite sur `a.arete` pour ne pas ranger un mélange de deux
+ * repères) : ils gardent la fenêtre du dernier régime loupe, et personne ne
+ * les lit tant que `arete` tient, `fenetreCouvre` court-circuitant lui aussi.
+ * Le seul autre écrivain est le RITE DE REBASAGE (A3) : il les translate du
+ * vecteur de racine, sans changer d'unité — le rite ne tourne qu'à la racine,
+ * où `x/y` d'une arête et la fenêtre gardée sont dans le même repère.
  *
  * ⚠️ La fenêtre est RANGÉE, pas re-dérivée, et c'est la garde : re-calculer
  * « la fenêtre qu'on aurait posée » depuis la caméra COURANTE ne dirait rien de
@@ -18803,15 +18805,25 @@ app.ticker.add(() => {
      *
      * T-B27a : l'ancre d'un trait PROFOND vit dans les unités de SON nœud
      * (`ancreGrilleTrait`) — le monde profond est INVARIANT par ce rite
-     * (l'invariant de T5c, le même filtre que la boucle des traits). NB : les
-     * fenêtres `fx0..fy1` des ancres de RACINE ne sont toujours pas décalées
-     * — la dette A3, ni aggravée ni soldée ici (celles des nœuds n'ont rien à
-     * décaler, par le même invariant).
+     * (l'invariant de T5c, le même filtre que la boucle des traits). Les
+     * fenêtres `fx0..fy1` des ancres de RACINE sont décalées AUSSI (dette A3
+     * soldée le 2026-09-02) ; celles des nœuds n'ont rien à décaler, par le
+     * même invariant.
      */
     for (const [sL, a] of ancresLoupe.entries()) {
       if ((sL.nd ?? 0) !== 0) continue
       a.x -= shift.dx
       a.y -= shift.dy
+      // A3 (dette soldée 2026-09-02) : la FENÊTRE RANGÉE est dans les unités du
+      // nœud du trait — la racine ici — donc elle suit le même vecteur. Sans
+      // ça, `fenetreCouvre` comparait une vue en nouvelles coordonnées à une
+      // fenêtre en anciennes : deux moitiés d'une même donnée, une seule
+      // honorée par le rite (motif n°115). La sentinelle « pas encore posée »
+      // (`fx0 > fx1`) reste une sentinelle après translation.
+      a.fx0 -= shift.dx
+      a.fx1 -= shift.dx
+      a.fy0 -= shift.dy
+      a.fy1 -= shift.dy
     }
     for (const s of strokes) {
       /**
@@ -22741,6 +22753,12 @@ window.addEventListener('keyup', (e) => {
       pireA,
       erreurPx: pireA * 2 ** -24,
       ids: [...ancresLoupe.keys()].map((s) => s.id),
+      // A3 : ancre ET fenêtre rangée, pour asserter qu'elles vivent dans le
+      // même repère après le rite (une fenêtre qui ne contient plus son ancre
+      // affirme couvrir une vue que le mesh ne porte pas).
+      fenetres: [...ancresLoupe.entries()].map(([s, a]) => ({
+        id: s.id, nd: s.nd ?? 0, x: a.x, y: a.y, fx0: a.fx0, fy0: a.fy0, fx1: a.fx1, fy1: a.fy1, arete: a.arete === true,
+      })),
     }
   },
   app,
