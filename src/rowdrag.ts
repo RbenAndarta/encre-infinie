@@ -48,6 +48,31 @@ export interface RowDragApi {
 }
 
 export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi {
+  /** Tolérance de survol, en px CSS de viewport — l'unité de `clientX/Y` comme
+   * des rects : un lâcher pile sur le liseré de la liste reste un dépôt. */
+  const MARGE_SURVOL = 6
+
+  /** LE POINTEUR EST-IL ENCORE SUR LA LISTE ? `dropTargetIndex` ne lit que le
+   * Y : sans cette garde, un lâcher 700 px À CÔTÉ du panneau ou 300 px DESSOUS
+   * déposait quand même, sur la rangée la plus proche verticalement (corpus
+   * G20). Hors de la liste = ANNULATION, comme Procreate et le Finder — le
+   * pointillé de cible s'efface dès qu'on sort, revient dès qu'on rentre, et
+   * le lâché ne décide plus rien. Le rect des RANGÉES est CROISÉ avec celui de
+   * `host` : la liste des repères n'est pas sa propre boîte défilante et son
+   * rect déborde sous la partie visible du panneau — le panneau borne donc là
+   * où la liste ne borne pas. Panneau refermé (`display: none`) : rects tous
+   * nuls, donc rien ne survole — même verdict que `hoteVivant`. */
+  function surLaListe(clientX: number, clientY: number): boolean {
+    const l = rows.getBoundingClientRect()
+    const h = host.getBoundingClientRect()
+    return (
+      clientX >= Math.max(l.left, h.left) - MARGE_SURVOL &&
+      clientX <= Math.min(l.right, h.right) + MARGE_SURVOL &&
+      clientY >= Math.max(l.top, h.top) - MARGE_SURVOL &&
+      clientY <= Math.min(l.bottom, h.bottom) + MARGE_SURVOL
+    )
+  }
+
   function dropTargetIndex(clientY: number): number {
     let best = -1
     let bestD = Infinity
@@ -117,7 +142,7 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       gap.style.height = `${row.offsetHeight}px`
     }
 
-    const update = (clientY: number): void => {
+    const update = (clientX: number, clientY: number): void => {
       // Le fantôme est un enfant ABSOLU de `host` : son `top` se compte depuis
       // le haut du CONTENU, jamais depuis le haut de la partie visible. Quand
       // `host` est lui-même la boîte qui défile — `#reperes` porte `max-height`
@@ -144,6 +169,9 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
       // intact, puis placer le nôtre du côté de la rangée cible selon son
       // milieu (cohérent avec le drop)
       clearGaps()
+      // Sorti de la liste : plus aucune cible n'est annoncée — l'espace reste
+      // retiré (le lâché annulera), le fantôme, lui, continue de suivre la main.
+      if (!surLaListe(clientX, clientY)) return
       const target = dropTargetIndex(clientY)
       let ref: HTMLElement | null = null
       for (const el of rows.children) {
@@ -220,7 +248,7 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
         return
       }
       if (!dragging && Math.abs(ev.clientY - startY) > 6) startDrag()
-      if (dragging) update(ev.clientY)
+      if (dragging) update(ev.clientX, ev.clientY)
     }
     const cancel = (ev: PointerEvent): void => {
       if (ev.pointerId !== pid) return
@@ -260,6 +288,12 @@ export function installRowDrag(host: HTMLElement, rows: HTMLElement): RowDragApi
         return
       }
       clearGaps() // parité dropTargetIndex même si un autre drag laisse un gap
+      // Lâché HORS de la liste : ANNULATION — la rangée revient à sa place,
+      // rien n'est écrit, aucun pas d'undo. Mesuré ICI, après `clearGaps`,
+      // dans le layout naturel qui sert aussi à `dropTargetIndex` : le geste
+      // dépose exactement là où le pointillé l'annonçait encore, et nulle part
+      // s'il avait disparu.
+      if (!surLaListe(ev.clientX, ev.clientY)) return
       onDrop(dropTargetIndex(ev.clientY))
     }
     window.addEventListener('pointermove', move)
