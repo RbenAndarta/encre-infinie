@@ -2464,6 +2464,19 @@
         color: var(--texte-doux);
         padding: 0 4px;
       }
+      /* MARQUEUR « Cadre » (constat n°28) : le champ NOMME la grandeur qu'il
+         affiche quand ce n'est pas celle de l'encre. Vide → replié, donc la
+         rangée ne bouge pas dans le cas courant. Le jaune est celui du nœud de
+         boîte (XBOX_YELLOW dans main.ts) : le marqueur et le nœud qui le lève
+         sont la même signalétique. */
+      #sel-angle-marque {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: #ffcc00;
+      }
+      #sel-angle-marque:empty {
+        display: none;
+      }
       #sel-angle {
         width: 44px;
         padding: 5px 4px;
@@ -5016,6 +5029,10 @@
              rotation, l'angle du geste. Taper un nombre + ⏎ tourne la sélection
              de cet angle exactement. -->
         <label id="sel-angle-lab" title="Angle : lecture pendant un geste, saisie au repos (⏎ pour tourner la sélection de cet angle)">
+          <!-- MARQUEUR (constat n°28) : « Cadre » quand le chiffre affiché est
+               l'angle du CADRE SEUL (nœud jaune) et non celui de l'encre. Vide
+               le reste du temps ; `marquerAngleCadre` en est le seul écrivain. -->
+          <span id="sel-angle-marque"></span>
           <input id="sel-angle" type="text" inputmode="numeric" value="0" />
           <span>°</span>
         </label>

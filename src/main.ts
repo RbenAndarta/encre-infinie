@@ -5187,6 +5187,79 @@ let selBoxAngle = 0
 /** Champ de saisie d'angle de la barre (T17). Même raison d'être ici que
  * `selJoin` : `syncAngleBox`, appelée depuis `clearSelection`, l'écrit. */
 const selAngleInput = document.getElementById('sel-angle') as HTMLInputElement
+/** Le MARQUEUR du champ d'angle et son étiquette (constat n°28) : ils nomment
+ * la grandeur affichée quand ce n'est pas celle de l'encre. Même raison d'être
+ * ici que `selAngleInput` — `marquerAngleCadre` est appelée depuis
+ * `syncAngleBox`, donc depuis `clearSelection`, donc dès `tools.install`
+ * (leçon n°11, trois récidives). */
+const selAngleMarque = document.getElementById('sel-angle-marque') as HTMLElement
+const selAngleLab = document.getElementById('sel-angle-lab') as HTMLElement
+/**
+ * ACCUMULATEUR DE LA BOÎTE ORIENTÉE (constat n°28) — bornes de la sélection
+ * PROJETÉES sur les axes du cadre, et le point de référence qui les
+ * conditionne. En tête de module pour deux raisons : ces variables sont lues
+ * dans un chemin appelé à CHAQUE frame et l'accumulation ne doit rien y
+ * allouer (le seul objet qui sort est le mémo ci-dessous, réutilisé), et tout
+ * ce que la boîte de sélection touche traverse le couloir `tools.install →
+ * clearSelection` (leçon n°11).
+ */
+let obCs = 1
+let obSn = 0
+let obOx = 0
+let obOy = 0
+let obU0 = 0
+let obV0 = 0
+let obU1 = 0
+let obV1 = 0
+/**
+ * L'ÉPOQUE DE LA BOÎTE (garde N28) — un compteur, et une seule signification :
+ * « quelque chose qui DÉTERMINE la boîte de sélection a changé ». Trois familles
+ * de déterminants, et elles n'en font qu'une pour le lecteur qu'est le mémo :
+ * la GÉOMÉTRIE des traits sélectionnés (`recomputeBounds`, seul écrivain de
+ * `wx0…wy1` ; `moveStrokes` et la boucle de rebasage, qui les écrivent à la
+ * main), l'APPARTENANCE (`tintSelected`/`untintSelected`/`removeStroke`/
+ * `clearSelection` pour `selected`, les trois sites de `pendingInsideBox`), et
+ * l'ANGLE du cadre (`setSelBoxAngle`).
+ *
+ * POURQUOI : `drawSelectionBox` est appelée par le TICKER, hors du bloc
+ * `camera.dirty` — donc à chaque frame tant qu'une sélection vit, même au
+ * repos. Sans mémo, la boîte orientée reprojetait les quatre coins de chaque
+ * trait sélectionné 120 fois par seconde pour un résultat identique (mesuré par
+ * la garde : 4,48 ms/frame à 100 000 traits sélectionnés, cadre penché — 54 %
+ * du budget 120 Hz ; 0,98 ms/frame que la bbox droite payait DÉJÀ avant ce
+ * chantier, et que le mémo rend elle aussi).
+ *
+ * UN SEUL COMPTEUR pour les deux mémos, et pas deux : ils lisent les MÊMES
+ * sources (la bbox droite est le premier calcul de la boîte orientée). Deux
+ * compteurs auraient été deux listes d'écrivains à tenir d'accord — la n°66
+ * prise à l'envers.
+ */
+let selGeomEpoch = 0
+/**
+ * LES DEUX MÉMOS. Tableaux de module RÉUTILISÉS : rien n'est alloué par frame
+ * (c'est ce que la doctrine du chemin chaud exige, et le tableau neuf par frame
+ * était le vrai coût résiduel une fois le calcul supprimé).
+ *
+ * ⚠️ CONTRAT : le tableau rendu est en LECTURE SEULE et ne vaut que jusqu'à la
+ * prochaine mutation de la sélection ou de sa géométrie. Tout appelant qui
+ * garde ses bornes AU-DELÀ d'une mutation doit les recopier dans des scalaires
+ * — c'est ce que fait `copySelectionToNewLayer`, le seul de la douzaine
+ * d'appelants qui traverse `clearSelection` avant de relire ses bornes.
+ * `bboxMemo` et `cadreMemo` sont DEUX tableaux distincts parce que `boiteCadre`
+ * tient le premier pendant qu'elle remplit le second.
+ */
+const bboxMemo: [number, number, number, number] = [0, 0, 0, 0]
+let bboxMemoEpoch = -1
+let bboxMemoVide = true
+const cadreMemo: [number, number, number, number] = [0, 0, 0, 0]
+let cadreMemoEpoch = -1
+/** Dernière valeur ÉCRITE dans le champ d'angle, et dernier état du marqueur —
+ * pour n'écrire dans le DOM que sur CHANGEMENT (garde N28 : six écritures par
+ * pointermove pendant une rotation de cadre, dont un `title` de 180 caractères
+ * et un `textContent` sous sélecteur `:empty`, donc un recalcul de style).
+ * `null` = « on ne sait plus ce qu'affiche le champ » (il a eu le focus). */
+let angleChampVu: string | null = null
+let marqueCadreVu: boolean | null = null
 let selVerrouilles = -1
 let selBarShown = false
 let selActionsShown = true
@@ -6604,6 +6677,7 @@ function removeStroke(id: number): void {
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
   selected.delete(s)
+  selGeomEpoch++ // sortie de `selected` : la boîte change (garde N28)
   // Seconde sortie de `selected`, donc second point où la teinte doit tomber
   // (leçon n°49 : un état de geste se remet à faux au point de SORTIE du trait,
   // pas seulement à la fin du geste). Sans ça, un ⌘Z qui ressuscite un trait
@@ -6666,6 +6740,10 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     persist.markDirtyQuiet(id) // une seule programmation, après la boucle
     stack.touch(s.layerId)
   }
+  // UNE fois pour toute la salve, comme `schedulePending` juste en dessous : le
+  // mémo de la boîte ne lit l'époque qu'une fois par frame, l'incrémenter par
+  // trait ne changerait rien qu'un compteur qui court plus vite (garde N28).
+  selGeomEpoch++
   persist.schedulePending()
   camera.dirty = true
 }
@@ -12224,6 +12302,7 @@ function finirTapDeSelection(): void {
  * par nature, mais elle fait bien partie de la sélection — leçon n°53). */
 function tintSelected(s: StrokeRec): void {
   selected.add(s)
+  selGeomEpoch++ // entrée dans `selected` : la boîte change (garde N28)
   if (s.erase) return
   // COLOR FILL éteint (T8) : la sélection se montre par sa seule frontière, le
   // trait garde sa couleur. Sortie AVANT `selectionTint`, donc rien n'est
@@ -12253,6 +12332,7 @@ function tintSelected(s: StrokeRec): void {
  */
 function untintSelected(s: StrokeRec): void {
   if (!selected.delete(s)) return
+  selGeomEpoch++ // sortie de `selected` : la boîte change (garde N28)
   if (s.erase) return
   // La teinte tombe AVANT la repeinte : `repaintStroke` lit `selTint`, et une
   // recuisson de LOD qui passerait entre les deux relirait la teinte.
@@ -12318,6 +12398,7 @@ function beginPreviewSplit(s: StrokeRec, runs: ClipRun[]): boolean {
   const m = s.brush.size
   pendingSplits.set(s.id, runs)
   pendingInsideBox.set(s.id, [lx0 - m, ly0 - m, lx1 + m, ly1 + m])
+  selGeomEpoch++ // un tronçon en attente entre dans la boîte (garde N28)
   // GOMME PIXEL : aucun aperçu. Son effet passe par le depth buffer du CHAMP —
   // l'en sortir ferait REVENIR l'encre qu'elle efface, et l'écran ne serait
   // plus celui d'avant (leçon n°53 : invisible ≠ hors-jeu, mais on ne la
@@ -12331,6 +12412,7 @@ function beginPreviewSplit(s: StrokeRec, runs: ClipRun[]): boolean {
     // rien de tessellable : on ne touche à RIEN (le trait reste tel quel)
     pendingSplits.delete(s.id)
     pendingInsideBox.delete(s.id)
+    selGeomEpoch++
     return false
   }
   // Le parent ne quitte le champ qu'UNE FOIS ses tronçons en place (même
@@ -12420,6 +12502,7 @@ function buildPreviewHost(s: StrokeRec, runs: ClipRun[]): Container | null {
 function endPreviewSplit(s: StrokeRec): void {
   pendingSplits.delete(s.id)
   pendingInsideBox.delete(s.id)
+  selGeomEpoch++ // un tronçon en attente quitte la boîte (garde N28)
   s.previewSplit = false
   const v = previewSplits.get(s.id)
   if (!v) return
@@ -12611,6 +12694,7 @@ function clearSelection(): void {
   // Copie : `untintSelected` retire de `selected` pendant qu'on l'itère.
   for (const s of [...selected]) untintSelected(s)
   selected.clear()
+  selGeomEpoch++ // la sélection se vide : la boîte n'existe plus (garde N28)
   selOriginal.clear()
   // Le cycle « Select Behind » meurt avec la sélection : Échap, changement
   // d'outil, ⌘Z, clic dans le vide repartent tous du DESSUS de la pile. Sans
@@ -12629,6 +12713,10 @@ function clearSelection(): void {
   // sélection suivante avec un cadre incliné que personne n'a demandé — un état
   // sans cause, dont l'utilisateur ne saurait ni d'où il vient ni comment sortir.
   selBoxAngle = 0
+  // Second déterminant remis à zéro À LA MAIN (l'écrivain unique `setSelBoxAngle`
+  // ne passe pas par ici) : une incrémentation de plus plutôt qu'un raisonnement
+  // sur « personne ne lit la boîte entre ces deux lignes » (garde N28).
+  selGeomEpoch++
   syncAngleBox()
   selGfx.clear()
   selLassoWorld = null
@@ -13073,7 +13161,14 @@ function endNudge(): void {
   nudgeTotalY = 0
 }
 
+/**
+ * LA BBOX MONDE de la sélection — mémorisée sur `selGeomEpoch` (garde N28).
+ *
+ * Le tableau rendu est celui du module : LECTURE SEULE, valide jusqu'à la
+ * prochaine mutation. Voir le contrat écrit sur `bboxMemo`.
+ */
 function selectionBBoxWorld(): [number, number, number, number] | null {
+  if (bboxMemoEpoch === selGeomEpoch) return bboxMemoVide ? null : bboxMemo
   let x0 = Infinity
   let y0 = Infinity
   let x1 = -Infinity
@@ -13102,18 +13197,32 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
     if (wx1 > x1) x1 = wx1
     if (wy1 > y1) y1 = wy1
   }
-  if (x0 > x1) return null
-  return [x0, y0, x1, y1]
+  bboxMemoEpoch = selGeomEpoch
+  bboxMemoVide = x0 > x1
+  if (bboxMemoVide) return null
+  bboxMemo[0] = x0
+  bboxMemo[1] = y0
+  bboxMemo[2] = x1
+  bboxMemo[3] = y1
+  return bboxMemo
 }
 
 // ————————————————————— transformation de sélection (3E) —————————————————————
 
 const HANDLE_HIT = 12 // rayon d'accroche écran d'une poignée
 const ROT_OFFSET = 28 // poignée de rotation, px écran au-dessus du haut
-/** Nœud de boîte (T17), AU-DESSUS du nœud vert — l'ordre de Procreate. Deux
- * rayons d'accroche (12 px) séparent les deux centres : ils ne peuvent pas se
- * disputer un même pixel, et le hit-test prend le jaune d'abord. */
-const BOXROT_OFFSET = 52
+/**
+ * Nœud de boîte (T17), SOUS le bas de la boîte et à la même distance de son
+ * bord que le vert du sien — « Bounding Box Adjust Node : poignée JAUNE en
+ * dessous » du handbook Procreate (transform § 2).
+ *
+ * Il était à 52 px AU-DESSUS, donc DEVANT le vert pour une main qui descend du
+ * haut : on attrapait le CADRE en croyant tourner l'ENCRE (constat n°28). Sur
+ * des côtés opposés, les deux nœuds ne peuvent plus se disputer un pixel quelle
+ * que soit la hauteur de la boîte — 56 px les séparent au minimum, pour deux
+ * rayons d'accroche de 12 px.
+ */
+const BOXROT_OFFSET = 28
 const XROT_GREEN = 0x34c759 // nœud de rotation (vert, signalétique Procreate)
 /** Nœud de rotation de BOÎTE (T17) — le JAUNE de Procreate. Il s'AJOUTE à la
  * signalétique décidée par Reda en 3E (bleu = échelle, vert = rotation), il ne
@@ -13271,8 +13380,61 @@ function setSelBoxAngle(rad: number): void {
   else if (a <= -Math.PI) a += Math.PI * 2
   if (a === selBoxAngle) return
   selBoxAngle = a
-  syncAngleBox()
+  // L'angle est le troisième déterminant de la boîte : la boîte ORIENTÉE est
+  // recalculée dans SES axes, donc elle change avec lui (garde N28).
+  selGeomEpoch++
+  /**
+   * PENDANT UN GESTE, LE CHAMP N'EST PAS À NOUS. `showXformAngle` y écrit
+   * l'angle du geste au même `pointermove`, et `hideLecture` le rend à l'angle
+   * de BOÎTE au relâché — les deux sorties de geste passent par elle, `cancelXform`
+   * comprise. Un `syncAngleBox` ici était donc une écriture DOM par événement,
+   * écrasée dans la foulée par celle de la bulle.
+   */
+  if (!xforming) syncAngleBox()
   camera.dirty = true
+}
+
+/**
+ * LE CHAMP NOMME LA GRANDEUR QU'IL AFFICHE (constat n°28) — SEUL écrivain du
+ * marqueur.
+ *
+ * Reda a lu « bug rotation » sur un champ qui disait −25° pendant que l'encre
+ * était droite : le chiffre était juste, mais rien ne disait de QUOI il parlait.
+ * « Cadre » se lève exactement quand le nombre affiché est l'angle du CADRE
+ * SEUL, et l'infobulle de l'étiquette dit alors la sortie (Réinitialiser).
+ *
+ * Un indicateur DÉRIVÉ, jamais un drapeau : l'appelant passe ce qu'il vient
+ * d'écrire dans le champ. Rien à éteindre sur une sortie de geste — il n'y a
+ * pas d'état à faire retomber (leçon n°49 prise par le seul bout qui la ferme).
+ */
+function marquerAngleCadre(cadre: boolean): void {
+  // UNE écriture par CHANGEMENT, jamais par pointermove (garde N28) : ces deux
+  // lignes coûtent un `title` de 180 caractères et un `textContent` sous un
+  // sélecteur `:empty`, donc un recalcul de style — et une rotation de cadre les
+  // demandait à chaque événement pour une valeur qui ne bougeait pas. Le mémo
+  // est un booléen : rien d'autre n'écrit ces deux nœuds.
+  if (cadre === marqueCadreVu) return
+  marqueCadreVu = cadre
+  selAngleMarque.textContent = cadre ? 'Cadre' : ''
+  selAngleLab.title = cadre
+    ? 'Angle du CADRE SEUL : le nœud jaune a tourné la boîte, pas l’encre. « Réinitialiser » (ou Échap, qui désélectionne) redresse le cadre. Taper un nombre + ⏎ tourne, lui, la SÉLECTION.'
+    : 'Angle : lecture pendant un geste, saisie au repos (⏎ pour tourner la sélection de cet angle)'
+}
+
+/**
+ * SEUL écrivain de la VALEUR du champ d'angle, et il n'écrit que sur CHANGEMENT.
+ *
+ * Réécrire `.value` à l'identique n'est pas gratuit pour le navigateur, et les
+ * deux écrivains d'en face (l'angle de boîte et la bulle du geste) tapaient la
+ * même chaîne au même `pointermove`. `angleChampVu` retombe à `null` dès que le
+ * champ prend le FOCUS : ce qu'il affiche appartient alors au doigt, et la
+ * première remise à la vérité après une saisie ne doit surtout pas être sautée
+ * au motif qu'elle vaut la même chose que la dernière valeur qu'on avait écrite.
+ */
+function ecrireChampAngle(v: string): void {
+  if (v === angleChampVu) return
+  angleChampVu = v
+  selAngleInput.value = v
 }
 
 /** Reflet du champ d'angle de la barre. Il montre l'angle de BOÎTE au repos ;
@@ -13281,9 +13443,13 @@ function setSelBoxAngle(rad: number): void {
  * la bulle unique de `showLecture`). */
 function syncAngleBox(): void {
   // Jamais pendant que le champ a le focus : réécrire sous les doigts effacerait
-  // ce que l'utilisateur est en train de taper.
+  // ce que l'utilisateur est en train de taper. Le marqueur non plus : il nomme
+  // le chiffre AFFICHÉ, et pendant une saisie ce chiffre est celui du doigt.
   if (document.activeElement === selAngleInput) return
-  selAngleInput.value = String(Math.round((selBoxAngle * 180) / Math.PI))
+  ecrireChampAngle(String(Math.round((selBoxAngle * 180) / Math.PI)))
+  // Au repos, le champ montre l'angle de BOÎTE : il est marqué dès qu'il n'est
+  // pas nul, c'est-à-dire exactement quand le cadre penche sur une encre droite.
+  marquerAngleCadre(selBoxAngle !== 0)
 }
 
 /**
@@ -13342,6 +13508,11 @@ function rotationExacte(deg: number): void {
 /** Recalcule bbox locale + monde (mêmes formules qu'addStroke) après un
  * changement de points/origine/drawZoom. */
 function recomputeBounds(s: StrokeRec): void {
+  // SEUL écrivain de `wx0…wy1` : c'est ici que la boîte d'un trait sélectionné
+  // change de forme (transformation, découpe, simplification). Le compteur est
+  // incrémenté même pour un trait NON sélectionné — un test d'appartenance par
+  // appel coûterait plus cher que le mémo raté qu'il éviterait (garde N28).
+  selGeomEpoch++
   let minX = 0
   let minY = 0
   let maxX = 0
@@ -13415,6 +13586,129 @@ function pointBoite(x: number, y: number, b: [number, number, number, number]): 
   const dx = x - cx
   const dy = y - cy
   return [cx + dx * cs - dy * sn, cy + dx * sn + dy * cs]
+}
+
+/**
+ * L'INVERSE de `pointBoite` : un point MONDE ramené dans les axes de la boîte,
+ * pour savoir s'il est DANS un cadre incliné. Rend ses arguments à angle nul,
+ * comme son jumeau — le posé de la 3E ne traverse aucune trigonométrie.
+ */
+function pointBoiteLocal(x: number, y: number, b: [number, number, number, number]): [number, number] {
+  if (selBoxAngle === 0) return [x, y]
+  const cx = (b[0] + b[2]) / 2
+  const cy = (b[1] + b[3]) / 2
+  const cs = Math.cos(selBoxAngle)
+  const sn = Math.sin(selBoxAngle)
+  const dx = x - cx
+  const dy = y - cy
+  return [cx + dx * cs + dy * sn, cy - dx * sn + dy * cs]
+}
+
+/** Ouvre l'accumulation de la boîte orientée. La RÉFÉRENCE est le centre de la
+ * bbox droite : on projette des écarts et non des coordonnées monde, qui valent
+ * couramment 10^9 loin de l'origine flottante — même unité, tout autre ordre de
+ * grandeur (leçon n°50). */
+function obDebut(b: [number, number, number, number]): void {
+  obCs = Math.cos(selBoxAngle)
+  obSn = Math.sin(selBoxAngle)
+  obOx = (b[0] + b[2]) / 2
+  obOy = (b[1] + b[3]) / 2
+  obU0 = Infinity
+  obV0 = Infinity
+  obU1 = -Infinity
+  obV1 = -Infinity
+}
+
+/** Étend l'accumulation avec les QUATRE coins d'un rectangle monde, projetés
+ * sur les axes du cadre (rotation de −`selBoxAngle` autour de la référence). */
+function obPrendre(ax0: number, ay0: number, ax1: number, ay1: number): void {
+  for (let i = 0; i < 4; i++) {
+    const dx = (i === 0 || i === 3 ? ax0 : ax1) - obOx
+    const dy = (i < 2 ? ay0 : ay1) - obOy
+    const u = dx * obCs + dy * obSn
+    const v = -dx * obSn + dy * obCs
+    if (u < obU0) obU0 = u
+    if (u > obU1) obU1 = u
+    if (v < obV0) obV0 = v
+    if (v > obV1) obV1 = v
+  }
+}
+
+/**
+ * Le rectangle DROIT qui, tourné de `selBoxAngle` autour de SON centre par
+ * `pointBoite`, rend exactement l'englobante orientée des rectangles accumulés.
+ *
+ * Le centre monde vaut référence + R(μ) — et c'est le seul choix qui fasse de
+ * la rotation autour du centre du rectangle l'inverse exact de la projection :
+ * avec n'importe quel autre, la boîte est juste À UNE TRANSLATION PRÈS, ce qui
+ * est précisément le défaut qu'on corrige.
+ */
+function obBoite(): [number, number, number, number] {
+  const mu = (obU0 + obU1) / 2
+  const mv = (obV0 + obV1) / 2
+  const hw = (obU1 - obU0) / 2
+  const hh = (obV1 - obV0) / 2
+  const cx = obOx + mu * obCs - mv * obSn
+  const cy = obOy + mu * obSn + mv * obCs
+  // Dans le mémo, jamais un tableau neuf : ce chemin est traversé par frame.
+  cadreMemo[0] = cx - hw
+  cadreMemo[1] = cy - hh
+  cadreMemo[2] = cx + hw
+  cadreMemo[3] = cy + hh
+  return cadreMemo
+}
+
+/**
+ * LA BOÎTE DU CADRE — celle que dessinent le rectangle en tirets, les poignées,
+ * les pivots et la bulle d'angle. À angle nul, c'est EXACTEMENT le tableau que
+ * rend `selectionBBoxWorld` : la 3E et la T17 droite passent au bit.
+ *
+ * INCLINÉE (constat n°28), c'est la boîte ORIENTÉE : la bbox droite TOURNÉE
+ * autour de son centre par `pointBoite` ne contenait plus l'encre — le trait
+ * sortait du cadre et Reda lisait « bug rotation ». Ici les bornes sont
+ * projetées sur les axes du cadre, donc le cadre RECADRE le contenu dans sa
+ * nouvelle orientation.
+ *
+ * SÉPARÉE de `selectionBBoxWorld` et non à sa place : celle-ci rend une bbox
+ * MONDE, lue comme telle par l'invalidation de tuiles, le recentrage caméra,
+ * les candidats d'accrochage et les pivots des ops immédiates. Changer son
+ * contrat sous eux aurait mis deux référentiels dans un même nombre chez six
+ * lecteurs qui n'ont rien à voir avec le cadre (leçon n°50).
+ *
+ * CE QU'ELLE ENGLOBE : les bbox des traits, pas leurs points — mêmes sources
+ * que la boîte droite (une divergence entre les deux serait deux cadres pour un
+ * même contenu, leçon n°66), et un coût O(sélection) par frame au lieu de
+ * O(points). La boîte est donc un peu LÂCHE sur un trait fin en diagonale
+ * (englobante d'une bbox tournée), jamais COURTE : l'encre est dedans, ce qui
+ * est l'exigence du constat.
+ */
+function boiteCadre(): [number, number, number, number] | null {
+  if (cadreMemoEpoch === selGeomEpoch) return cadreMemo
+  const b = selectionBBoxWorld()
+  // CADRE DROIT (ou sélection vide) : on rend la bbox ELLE-MÊME — le même
+  // tableau qu'avant le mémo, donc la 3E au bit. Rien n'est mémorisé sur ce
+  // chemin : la bbox porte DÉJÀ son mémo, et deux mémos pour une seule vérité
+  // seraient deux invalidations à tenir d'accord (leçon n°51). Ce chemin ne
+  // coûte plus qu'une comparaison d'entiers et un appel.
+  if (b === null || selBoxAngle === 0) return b
+  obDebut(b)
+  for (const s of selected) obPrendre(s.wx0, s.wy0, s.wx1, s.wy1)
+  // Découpes EN ATTENTE : mêmes bornes et même conversion que dans
+  // `selectionBBoxWorld` (son jumeau, à tenir d'accord avec lui) — la boîte
+  // cadre les tronçons INTÉRIEURS, jamais les traits parents entiers.
+  for (const [id, box] of pendingInsideBox) {
+    const s = strokes[id]!
+    if (s.deleted) continue
+    obPrendre(
+      s.originX + box[0] / s.drawZoom,
+      s.originY + box[1] / s.drawZoom,
+      s.originX + box[2] / s.drawZoom,
+      s.originY + box[3] / s.drawZoom,
+    )
+  }
+  // Mémo ARMÉ seulement ici : c'est le seul chemin qui remplit `cadreMemo`.
+  cadreMemoEpoch = selGeomEpoch
+  return obBoite()
 }
 
 /** Place le mesh d'un trait sélectionné selon la matrice (pas de
@@ -13730,8 +14024,9 @@ function handlePositions(b: [number, number, number, number]): Record<XformHandl
   const [wx, wy] = ecran(b[0], mwy)
   const [nex, ney] = ecran(b[2], b[1])
   const [swx, swy] = ecran(b[0], b[3])
-  // Les deux nœuds de rotation sont posés le long de la NORMALE du bord haut de
-  // la boîte, et non « vers le haut de l'écran » : sur une boîte inclinée, un
+  // Les deux nœuds de rotation sont posés le long de la NORMALE de LEUR bord —
+  // le vert sortant du bord haut, le jaune du bord BAS depuis le constat n°28 —
+  // et non « vers le haut / le bas de l'écran » : sur une boîte inclinée, un
   // décalage vertical les ferait glisser sur le cadre.
   //
   // L'angle du CANEVAS s'y ajoute depuis la T24, et c'est la même raison prise
@@ -13746,12 +14041,16 @@ function handlePositions(b: [number, number, number, number]): Record<XformHandl
     nw: [x0, y0], n: [nx, ny], ne: [nex, ney], e: [ex, ey],
     se: [x1, y1], s: [sx, sy], sw: [swx, swy], w: [wx, wy],
     rotate: [nx + sn * ROT_OFFSET, ny - cs * ROT_OFFSET],
-    boxrot: [nx + sn * BOXROT_OFFSET, ny - cs * BOXROT_OFFSET],
+    // La normale du bord BAS est l'opposée de celle du bord haut : le jaune
+    // s'éloigne du cadre par en dessous, le vert par au-dessus.
+    boxrot: [sx - sn * BOXROT_OFFSET, sy + cs * BOXROT_OFFSET],
   }
 }
 
 /** Poignée sous le curseur (null si aucune) : nœud de boîte et rotation
- * d'abord (ils sont hors du cadre), puis coins, puis arêtes. */
+ * d'abord (ils sont hors du cadre, désormais de part et d'autre — ils ne se
+ * disputent plus aucun pixel, l'ordre ne les départage plus), puis coins, puis
+ * arêtes. */
 function hitTestHandle(cx: number, cy: number, b: [number, number, number, number]): XformHandle | null {
   const p = handlePositions(b)
   const order: XformHandle[] = ['boxrot', 'rotate', 'nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']
@@ -13916,7 +14215,7 @@ function hideLecture(): void {
 
 /** Bulle de lecture d'angle près du haut de la boîte (transformée). */
 function showXformAngle(theta: number): void {
-  const b = selectionBBoxWorld()
+  const b = boiteCadre() // le haut de la boîte DESSINÉE, pas celui de la bbox droite
   if (!b || !activeXform) return
   const [hwx, hwy] = pointBoite((b[0] + b[2]) / 2, b[1], b)
   const [twx, twy] = xformPoint(hwx, hwy, activeXform)
@@ -13935,7 +14234,13 @@ function showXformAngle(theta: number): void {
   // lectures d'angle qui divergeraient seraient un chiffre invérifiable
   // (leçon n°78). Il redit l'angle de BOÎTE dès que le geste se referme, par
   // `hideLecture` — les deux sorties de geste passent par elle.
-  if (document.activeElement !== selAngleInput) selAngleInput.value = String(deg)
+  if (document.activeElement !== selAngleInput) {
+    ecrireChampAngle(String(deg))
+    // Le nœud jaune écrit un angle de CADRE, tous les autres gestes un angle de
+    // CONTENU : le marqueur suit le geste en cours, et `hideLecture` rendra la
+    // main à `syncAngleBox` au relâché.
+    marquerAngleCadre(xHandle === 'boxrot')
+  }
 }
 
 function updateXform(cx: number, cy: number, shift: boolean): void {
@@ -14387,6 +14692,12 @@ function selectionModifiee(): boolean {
 
 /** Réinitialise la sélection à sa géométrie d'origine (au moment du lasso). */
 function resetSelection(): void {
+  // LE CADRE SE REDRESSE AUSSI, et AVANT les deux sorties anticipées d'en
+  // dessous (constat n°28) : « Réinitialiser » est la sortie NOMMÉE de la
+  // rotation de cadre seul — un cadre penché sur une géométrie intacte doit
+  // pouvoir être défait sans désélectionner. Placé plus bas, il n'aurait jamais
+  // tourné dans le cas le plus courant : cadre incliné, points inchangés.
+  setSelBoxAngle(0)
   const ids = [...selected].filter((s) => !s.deleted && selOriginal.has(s.id)).map((s) => s.id)
   if (ids.length === 0) return
   const before = ids.map((id) => snapshotGeom(strokes[id]!))
@@ -14814,7 +15125,9 @@ function dessinerChemin(w: number[]): void {
 
 function drawSelectionBox(): void {
   selGfx.clear()
-  const b = selectionBBoxWorld()
+  // La boîte du CADRE (constat n°28) : identique à la bbox droite tant que le
+  // nœud jaune n'a rien fait, recadrée sur le contenu dès que le cadre penche.
+  const b = boiteCadre()
   if (!b) return
   const toScreen = (wx: number, wy: number): [number, number] => {
     let x = wx
@@ -14877,13 +15190,18 @@ function drawSelectionBox(): void {
       .stroke({ color: snapGuideYj ? XBOX_YELLOW : ACCENT_GPU, width: 1 })
   }
   // poignées : seulement au repos (pendant un geste le pointeur est capturé).
-  // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT = rotation, et
-  // depuis la T17 le nœud JAUNE au-dessus du vert = rotation de la BOÎTE. La
-  // décision de Reda en 3E (« Procreate fidèle ») n'est pas touchée : le jaune
-  // s'AJOUTE, il ne remplace rien.
+  // Signalétique Procreate : nœuds BLEUS = échelle, nœud VERT au-dessus =
+  // rotation du contenu, nœud JAUNE EN DESSOUS = rotation de la BOÎTE (constat
+  // n°28 : c'est le côté du handbook, et deux gestes opposés ne se saisissent
+  // plus du même côté). La décision de Reda en 3E (« Procreate fidèle ») n'est
+  // pas touchée : le jaune s'AJOUTE, il ne remplace rien.
   if (xforming) return
   const p = handlePositions(b)
-  selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.boxrot[0], p.boxrot[1]).stroke({ color: XROT_GREEN, width: 1.5 })
+  // Une tige par nœud, de SA couleur : le vert monte du bord haut, le jaune
+  // descend du bord bas. La tige verte unique qui traversait les deux laissait
+  // croire que le jaune était l'extrémité du geste vert.
+  selGfx.moveTo(p.n[0], p.n[1]).lineTo(p.rotate[0], p.rotate[1]).stroke({ color: XROT_GREEN, width: 1.5 })
+  selGfx.moveTo(p.s[0], p.s[1]).lineTo(p.boxrot[0], p.boxrot[1]).stroke({ color: XBOX_YELLOW, width: 1.5 })
   for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as XformHandle[]) {
     const pos = p[h]
     selGfx.circle(pos[0], pos[1], 5.5).fill({ color: ACCENT_GPU }).stroke({ color: 0xffffff, width: 1.5 })
@@ -14923,7 +15241,19 @@ function copySelectionToNewLayer(cut: boolean): void {
     return
   }
   const src = [...selected].sort((a, b) => a.order - b.order)
-  const box = selectionBBoxWorld()!
+  /**
+   * BORNES RECOPIÉES EN SCALAIRES, et c'est OBLIGATOIRE ici : `selectionBBoxWorld`
+   * rend le tableau du module (mémo, garde N28) et cette fonction garde ses
+   * bornes par-dessus `clearSelection` et `removeStroke` — donc par-dessus deux
+   * mutations de la sélection — avant de les rendre à `tiles.invalidate` tout
+   * en bas. C'est le SEUL appelant dans ce cas ; les onze autres lisent leurs
+   * bornes dans la foulée.
+   */
+  const bx = selectionBBoxWorld()!
+  const boxX0 = bx[0]
+  const boxY0 = bx[1]
+  const boxX1 = bx[2]
+  const boxY1 = bx[3]
   // UN calque copié PAR calque source. Tout aplatir dans un seul calque
   // perdait l'opacité et le mode de fusion de chacun — la même rupture du
   // contrat « visuel préservé » que la fusion (demande Reda).
@@ -14993,7 +15323,7 @@ function copySelectionToNewLayer(cut: boolean): void {
     ops.push({ type: 'group-create', gid: g.id, name: g.name, memberIds })
     persist.markGroups(stack.groupsList())
   }
-  tiles.invalidate(box[0], box[1], box[2], box[3])
+  tiles.invalidate(boxX0, boxY0, boxX1, boxY1)
   camera.dirty = true
   // découpe + collage = UN pas d'undo (`pushGestureOp` fusionne en batch)
   pushGestureOp(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
@@ -15591,7 +15921,7 @@ surface.addEventListener('pointerdown', (e) => {
      * arbitrer ce routage : divergence écrite dans docs/tests-vague6.md, et
      * c'est une raison de plus pour que les boutons soient la vérité.
      */
-    const b = lassoBehind || lassoReprise || selBool !== null ? null : selectionBBoxWorld()
+    const b = lassoBehind || lassoReprise || selBool !== null ? null : boiteCadre()
     if (b) {
       // Poignée de transformation (échelle/rotation) AVANT le test « intérieur
       // = déplacement » (leçon : ordre du hit-test, plan §6).
@@ -15603,13 +15933,19 @@ surface.addEventListener('pointerdown', (e) => {
       /**
        * LE POSÉ DANS LES UNITÉS DE LA BOÎTE (plan d'interaction, catégorie P).
        *
-       * `selectionBBoxWorld` rend ses bornes dans les unités des traits
+       * `boiteCadre` rend ses bornes dans les unités des traits
        * SÉLECTIONNÉS — celles de LEUR nœud, pas de la racine — et la marge
        * d'accroche est en px écran. Les deux membres de chaque comparaison
        * vivent donc dans le repère de la sélection, et l'échelle qui convertit
        * la marge est celle du même nœud que le point (`vueZoom`, posé par
        * l'appel juste au-dessus) : une marge de racine sur une boîte profonde
        * vaudrait 2³² px.
+       *
+       * ET DANS LES AXES DE LA BOÎTE (constat n°28) : le point passe d'abord
+       * par `pointBoiteLocal`, qui le ramène dans le repère du cadre. Sans lui,
+       * la zone qui déplace serait un rectangle DROIT posé sur un cadre penché
+       * — on saisirait à côté de ce qu'on voit. À angle nul, `pointBoiteLocal`
+       * rend ses arguments et la comparaison est celle de la 3E, au bit.
        *
        * SÉLECTION À CHEVAL sur deux nœuds (`ndCommun` rend `-1`), ou nœud
        * injoignable : la question « le posé est-il dans la boîte ? » n'a pas de
@@ -15625,9 +15961,8 @@ surface.addEventListener('pointerdown', (e) => {
       const ndBoite = ndCommun(selected)
       let dansBoite = false
       if (ndBoite !== -1 && camera.ecranVersNoeud(e.clientX, e.clientY, ndBoite)) {
-        const wx = camera.ptX
-        const wy = camera.ptY
         const m = 8 / camera.vueZoom
+        const [wx, wy] = pointBoiteLocal(camera.ptX, camera.ptY, b)
         dansBoite = wx >= b[0] - m && wx <= b[2] + m && wy >= b[1] - m && wy <= b[3] + m
       }
       /**
@@ -18227,6 +18562,14 @@ syncAngleBox()
   })
   // Quitter le champ sans valider ne change RIEN : il redit l'angle de boîte.
   selAngleInput.addEventListener('blur', () => syncAngleBox())
+  // Le champ FOCUSÉ n'est plus écrit par nous : on ne sait plus ce qu'il montre,
+  // donc le mémo d'écriture repart de zéro (cf. `ecrireChampAngle`). Une SEULE
+  // porte pour tous les chemins de saisie — clic, tabulation, focus programmé —
+  // au lieu d'une remise à zéro par gestionnaire, qu'on aurait fini par oublier
+  // sur l'un d'eux.
+  selAngleInput.addEventListener('focus', () => {
+    angleChampVu = null
+  })
 }
 
 // Boucle : caméra lissée (gelée pendant un geste), origine flottante,
@@ -18450,6 +18793,10 @@ app.ticker.add(() => {
       }
       persist.markDirty(s.id) // l'origine flottante change le repère persisté
     }
+    // Le rite vient de réécrire `wx0…wy1` de toute la racine : UNE incrémentation
+    // pour la boucle entière, à côté des autres détenteurs de coordonnées qu'on
+    // recale juste en dessous (garde N28).
+    selGeomEpoch++
     // ⚠️ LA RACINE SEULEMENT, et ce n'est pas un oubli. Le rebasage d'origine
     // flottante translate le monde de la RACINE ; les coordonnées d'un autre
     // nœud ne sont pas dans cette unité, et leur appliquer `(dx, dy)` les
@@ -22030,6 +22377,34 @@ window.addEventListener('keydown', (e) => {
       return
     }
     /**
+     * POINTE POSÉE DANS LA BOÎTE, RIEN N'A BOUGÉ : Échap DÉSARME le geste et
+     * GARDE la sélection — SANS TOAST (2e garde du constat n°30).
+     *
+     * Le déséquilibre relevé : ⏎ refusait ce cas avec un toast pendant qu'Échap
+     * tombait dans le `clearSelection` du bas et DÉSÉLECTIONNAIT en silence.
+     * Deux touches, deux verdicts opposés, sur un geste qui n'a rien fait.
+     *
+     * Rien à défaire : `moveTotalX/Y` sont nuls et `beginSelectionDrag` n'est
+     * appelé qu'au franchissement de `DRAG_EPS_PX` (donc sous `moveStarted`),
+     * si bien qu'aucun trait n'est sorti du champ de chunks — pas
+     * d'`endSelectionDrag` à faire, pas de découpe matérialisée à sceller.
+     * `cancelSelectionMove` ne fait ici que désarmer et éteindre les guides.
+     *
+     * Muet volontairement : annoncer « annulée » nommerait une transformation
+     * qui n'a pas eu lieu. Et le `return` ne vole rien à personne — un popover
+     * ouvert a déjà été fermé PAR ce posé (constat n°32, le premier geste sur
+     * le canvas est consommé), donc `movingSel` armé et un popover ouvert ne
+     * coexistent pas.
+     *
+     * Le relâché qui suivra est INERTE : `movingSel` retombé, `handlePointerUp`
+     * ne trouve plus aucune branche levée et finit sur `endStroke`.
+     */
+    if (movingSel && !moveStarted) {
+      cancelSelectionMove()
+      gesturePointer = -1 // le porteur meurt avec le geste (leçon n°71)
+      return
+    }
+    /**
      * LE TRACÉ DE LASSO S'ANNULE ICI (T5) — c'était le seul geste de SÉLECTION
      * dont Échap ne faisait rien : la touche vidait la sélection, le tracé
      * continuait sous la pointe, et le relâché sélectionnait quand même. Mesuré
@@ -22328,8 +22703,39 @@ window.addEventListener('keyup', (e) => {
    * `null` = aucune sélection, ce qui est une réponse et pas une erreur.
    */
   poignees: () => {
-    const b = selectionBBoxWorld()
+    const b = boiteCadre()
     return b === null ? null : handlePositions(b)
+  },
+  /**
+   * COÛT DE LA BOÎTE DU CADRE (garde N28) — sonde de banc, lecture seule.
+   *
+   * `n` appels de `boiteCadre()`, exactement ce que le ticker en fait au repos :
+   * un par frame, tant qu'une sélection vit. Le premier appel est joué HORS
+   * mesure — c'est celui qui paie, et c'est ce que le mémo promet.
+   *
+   * `sansMemo` incrémente l'époque entre deux appels : le mémo est alors
+   * TOUJOURS périmé, donc on mesure le coût d'AVANT. C'est la contre-preuve du
+   * cas — un mémo qui ne mémoriserait rien rendrait les deux mêmes chiffres, et
+   * le vert ne prouverait que la vitesse de la machine. Incrémenter l'époque ne
+   * salit rien : c'est un compteur monotone, dont le seul effet est de forcer un
+   * recalcul identique.
+   */
+  coutCadre: (n = 60, sansMemo = false) => {
+    boiteCadre()
+    const t0 = performance.now()
+    for (let i = 0; i < n; i++) {
+      if (sansMemo) selGeomEpoch++
+      boiteCadre()
+    }
+    const ms = performance.now() - t0
+    return {
+      n,
+      sansMemo,
+      selection: selected.size,
+      angleCadre: +((selBoxAngle * 180) / Math.PI).toFixed(2),
+      msTotal: +ms.toFixed(3),
+      msParAppel: +(ms / n).toFixed(5),
+    }
   },
   state: () => ({
     farMode,

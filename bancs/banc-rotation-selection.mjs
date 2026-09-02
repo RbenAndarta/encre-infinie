@@ -49,7 +49,7 @@
  * seulement par une sonde.
  */
 
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, contour, etat, obstacle, recharger } from './pilote.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
@@ -122,6 +122,35 @@ const TRAIT_COIN = [CX + 120, CY - 115, CX + 180, CY - 85]
  * lasso.
  */
 const ANGLES_DEUX = [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, Math.PI / 2, Math.PI, 3 * (Math.PI / 2)]
+
+/**
+ * LE CAS DE COÛT (garde N28). `?seed=5000` : assez de traits pour que le calcul
+ * de la boîte orientée se voie à l'horloge, assez peu pour qu'un ⌘A + Recentrer
+ * tienne dans la fenêtre du banc. `ZOOM_COUT` recule d'un cran après le cadrage
+ * ajusté, pour que le nœud jaune — qui pend sous le bord BAS depuis le constat
+ * n°28 — tombe loin de la barre d'actions de sélection.
+ */
+const SEMIS_DENSE = '?seed=5000'
+const ZOOM_COUT = 0.3 // 0,55 mettait le nœud jaune SOUS la barre d'actions (mesuré : y 626)
+/** Sous ce compte, la mesure ne porterait sur rien : le cas se REFUSE. */
+const COUT_SELECTION_MIN = 500
+/** Budget par frame. 0,2 ms = 2,4 % d'une frame à 120 Hz — la boîte de
+ * sélection n'a aucune raison d'en coûter davantage quand rien ne bouge. */
+const COUT_MS_MAX = 0.2
+/** Plancher de comparaison de la contre-preuve : `performance.now()` est
+ * bridée en headless, et 60 lectures de mémo peuvent rendre 0 ms. Sans ce
+ * plancher on diviserait par zéro et la contre-preuve tomberait pour une raison
+ * d'instrument, pas de code. */
+const COUT_PLANCHER_MS = 0.05
+/**
+ * Écritures DOM tolérées dans le bloc d'angle pour TOUT le geste du nœud jaune.
+ * 2 = le `title` et le `textContent` du marqueur, une fois, au passage de « »
+ * à « Cadre ». Avant la garde c'était 2 PAR pointermove (62 sur cet arc), plus
+ * deux `.value` par événement qu'aucun observateur ne peut compter. La marge à
+ * 4 laisse passer une remise à la vérité au relâché sans autoriser une écriture
+ * par événement — le seuil sépare bien les deux régimes.
+ */
+const MUT_DOM_MAX = 4
 
 /** Décalage du lasso À CÔTÉ (contre-preuve), en px écran. Choisi pour tenir
  * dans la fenêtre sûre AUX DEUX ANGLES de la contre-preuve : à 90° la bbox du
@@ -404,6 +433,9 @@ function garde(m, { angle, angleAtteint, encre, dedans, semisDehors, traitsAtten
 }
 
 const deg = (r) => +((r * 180) / Math.PI).toFixed(2)
+/** Un écart d'angle ramené dans (−180, 180] : sans lui, −25° et 335°
+ * seraient deux angles différents pour le même cadre. */
+const normDeg = (d) => ((((d + 180) % 360) + 360) % 360) - 180
 const resume = (m) =>
   `sélection ${m.selection} · candidats ${m.candidats} · index brut ${m.sonde.brut}` +
   ` / normalisé ${m.sonde.normalise} / 4 coins ${m.sonde.quatreCoins}` +
@@ -422,6 +454,154 @@ async function planter(page, cdp, query = SEMIS, trait = TRAIT) {
   await choisirOutil(page, 'selection')
   const mode = await choisirModeSelection(page, 'lasso')
   return { ...(await etat(page)), modeChoisi: mode }
+}
+
+/* ───────── nœud JAUNE : le cadre seul (constat n°28) ───────── */
+
+/**
+ * LES POIGNÉES TELLES QUE LE MOTEUR LES REND (`__encre.poignees()`), plus le
+ * centre et l'angle du cadre. On ne recalcule RIEN depuis les bornes des traits :
+ * un banc qui redériverait la boîte saisirait à côté dès qu'elle tourne, et son
+ * échec se lirait « le geste n'a rien fait » au lieu de « la sonde vise mal »
+ * (leçon n°66). C'est la même sonde que le parcours N28.
+ */
+async function poignees(page) {
+  const p = await page.evaluate(() => window.__encre.poignees())
+  if (p === null) return null
+  return {
+    ...p,
+    centre: [(p.nw[0] + p.se[0]) / 2, (p.nw[1] + p.se[1]) / 2],
+    angle: +deg(Math.atan2(p.ne[1] - p.nw[1], p.ne[0] - p.nw[0])).toFixed(1),
+  }
+}
+
+/** Un point écran est-il DANS le cadre (tourné) ? Projection sur les axes
+ * nw→ne et nw→sw — la même que `dansBoite` du parcours des constats. */
+function dansCadre(p, pt, marge = 2) {
+  const ux = p.ne[0] - p.nw[0]
+  const uy = p.ne[1] - p.nw[1]
+  const vx = p.sw[0] - p.nw[0]
+  const vy = p.sw[1] - p.nw[1]
+  const L = Math.hypot(ux, uy)
+  const H = Math.hypot(vx, vy)
+  const dx = pt[0] - p.nw[0]
+  const dy = pt[1] - p.nw[1]
+  const a = (dx * ux + dy * uy) / L
+  const b = (dx * vx + dy * vy) / H
+  return a >= -marge && a <= L + marge && b >= -marge && b <= H + marge
+}
+
+/**
+ * L'ENCRE DU TRAIT EN PX ÉCRAN — sa médiane ET les quatre coins de sa bbox
+ * d'encre (`wx0…wy1`, rayon compris). Les deux, parce qu'elles ne prouvent pas
+ * la même chose : la médiane est ce que l'œil suit, la bbox est ce que le cadre
+ * PROMET d'englober. Un cadre qui contiendrait la ligne centrale mais pas les
+ * bords laisserait encore de l'encre dehors.
+ */
+async function encreEcran(page) {
+  return page.evaluate(() => {
+    const E = window.__encre
+    const cam = E.camera
+    const vivants = E.strokes.filter((s) => !s.deleted)
+    const s = vivants[vivants.length - 1]
+    if (s === undefined) return null
+    const c = cam.cosA
+    const sn = cam.sinA
+    const sc = cam.zoom / s.drawZoom
+    const osx = cam.worldToScreenX(s.originX, s.originY)
+    const osy = cam.worldToScreenY(s.originX, s.originY)
+    const med = []
+    const n = s.points.length / 3
+    for (let i = 0; i < n; i++) {
+      const lx = s.points[i * 3]
+      const ly = s.points[i * 3 + 1]
+      med.push([osx + sc * (lx * c - ly * sn), osy + sc * (lx * sn + ly * c)])
+    }
+    const coins = [[s.wx0, s.wy0], [s.wx1, s.wy0], [s.wx1, s.wy1], [s.wx0, s.wy1]]
+      .map(([wx, wy]) => [cam.worldToScreenX(wx, wy), cam.worldToScreenY(wx, wy)])
+    return { id: s.id, med, coins, ox: s.originX, oy: s.originY, bbox: [s.wx0, s.wy0, s.wx1, s.wy1] }
+  })
+}
+
+/**
+ * Le champ d'angle, son MARQUEUR et l'infobulle de son étiquette.
+ *
+ * `marque: null` = le nœud n'existe PAS dans le DOM — c'est ce que rend l'arbre
+ * d'avant ce correctif, et c'est une MESURE, pas une exception : une sonde qui
+ * lève emporte avec elle les cas suivants, et le rouge ne nomme plus rien
+ * (leçon n°124 : un cas sauté ne dit rien).
+ */
+const champAngle = (page) =>
+  page.evaluate(() => {
+    const m = document.getElementById('sel-angle-marque')
+    const l = document.getElementById('sel-angle-lab')
+    return {
+      valeur: document.getElementById('sel-angle').value,
+      marque: m === null ? null : m.textContent,
+      titre: l === null ? null : l.getAttribute('title'),
+    }
+  })
+
+/** Le toast visible, ou `null`. */
+const toastVisible = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('toast')
+    return el !== null && el.classList.contains('visible') ? el.textContent : null
+  })
+
+/**
+ * COMPTEUR DE MUTATIONS DOM du bloc d'angle (garde N28, point 3).
+ *
+ * Ce qu'il voit : le `title` de `#sel-angle-lab` (180 caractères) et le
+ * `textContent` du marqueur (sous un sélecteur `:empty`, donc un recalcul de
+ * style à chaque écriture) — les deux écritures que la garde a chiffrées.
+ * Ce qu'il NE voit PAS, et il faut le dire : `input.value` n'est pas une
+ * mutation du DOM, aucun observateur ne peut la compter. Le cas mesure donc la
+ * moitié CHÈRE des six écritures par pointermove, pas les six.
+ */
+async function ouvrirCompteurDom(page) {
+  await page.evaluate(() => {
+    const lab = document.getElementById('sel-angle-lab')
+    const etat = { n: 0, obs: null }
+    etat.obs = new MutationObserver((l) => { etat.n += l.length })
+    etat.obs.observe(lab, { attributes: true, attributeFilter: ['title'], childList: true, characterData: true, subtree: true })
+    window.__compteurAngle = etat
+  })
+}
+const fermerCompteurDom = (page) =>
+  page.evaluate(() => {
+    const e = window.__compteurAngle
+    if (e === undefined) return null
+    e.obs.disconnect()
+    delete window.__compteurAngle
+    return e.n
+  })
+
+/** Un arc de cercle échantillonné autour de `c`, de `a0` à `a1` (radians). */
+function arc(c, r, a0, a1, n = 30) {
+  const out = []
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n
+    out.push([c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r, 0.5])
+  }
+  return out
+}
+
+/** Décor du nœud jaune : trait témoin, lasso autour, outil Transformation.
+ * Rend l'état et la boîte au repos — ou lève, plutôt que de mesurer à vide. */
+async function planterCadre(page, cdp, navs) {
+  await planter(page, cdp)
+  const b = await bboxTraits(page)
+  const r = rectAutour(b.trait, MARGE)
+  if (!dansLaFenetreSure(r)) throw new Error('lasso du décor hors fenêtre sûre')
+  const m = await lasso(page, cdp, navs, r)
+  if (m.selection !== 1) throw new Error(`décor : ${m.selection} trait(s) sélectionné(s) au lieu de 1`)
+  await page.click('#btn-transform')
+  await page.waitForTimeout(120)
+  await frame(page, 2)
+  const st = await etat(page)
+  if (st.selection !== 1) throw new Error('l’outil Transformation a perdu la sélection')
+  return st
 }
 
 /* ─────────────────────────────── le banc ─────────────────────────────── */
@@ -725,6 +905,311 @@ await jouer('BANC ROTATION × SÉLECTION — le lasso suit-il le trait sur un ca
         'sélection ≥ 1 après une rotation faite au VRAI geste (nav.ts), pas par la fenêtre de banc',
         raisonR ?? `${rot.deg}° (pastille « ${rot.pastilleTexte} ») · ${resume(mR)}`,
         raisonR === null && mR.selection >= 1,
+      )
+    }
+
+    /* ── NŒUD JAUNE (constat n°28) : le cadre seul, ENGLOBANT, NOMMÉ, avec sortie ── */
+    /**
+     * CE QUE REDA A VU : un champ d'angle à −25°, une encre restée droite, et un
+     * cadre penché d'où l'encre SORT — sans un mot pour dire que seul le cadre
+     * a tourné. Trois exigences, trois cas, et deux contre-preuves pour que le
+     * vert ne puisse pas être une tautologie.
+     *
+     * Le nœud jaune est saisi PAR SA POSITION RENDUE (`__encre.poignees()`) et
+     * tourné par un vrai glissement en arc : si le nœud n'est pas là où la sonde
+     * croit, le geste rate et la prémisse le dit — on ne mesure pas à vide.
+     */
+    {
+      const dep = await planterCadre(page, cdp, navs)
+      const p0 = await poignees(page)
+      const ch0 = await champAngle(page)
+
+      // ── PLACEMENT : jaune SOUS la boîte, vert AU-DESSUS (Procreate, § 2 du
+      // handbook). Mesuré dans les axes de la boîte (droite ici) : le jaune est
+      // au-delà du bord bas, le vert au-delà du bord haut.
+      const souslaBoite = p0 !== null && p0.boxrot[1] > p0.se[1] && p0.boxrot[1] > p0.sw[1]
+      const surLaBoite = p0 !== null && p0.rotate[1] < p0.nw[1] && p0.rotate[1] < p0.ne[1]
+      const ecart = p0 === null ? 0 : Math.hypot(p0.boxrot[0] - p0.rotate[0], p0.boxrot[1] - p0.rotate[1])
+      j.cas(
+        '6 · le nœud JAUNE est SOUS la boîte, le VERT au-dessus',
+        'jaune sous le bord bas, vert au-dessus du bord haut, et > 24 px entre les deux centres (deux rayons d’accroche)',
+        { jaune: p0?.boxrot.map(Math.round), vert: p0?.rotate.map(Math.round), n: p0?.n.map(Math.round), s: p0?.s.map(Math.round), ecart: +ecart.toFixed(1) },
+        souslaBoite && surLaBoite && ecart > 24,
+      )
+      j.cas(
+        '6bis · au repos, le champ d’angle n’est PAS marqué',
+        'marqueur vide tant que le cadre est droit (sinon l’indicateur serait toujours allumé, donc muet)',
+        { ...ch0, angleBoite: p0?.angle },
+        ch0.marque === '' && Math.abs(Number(ch0.valeur)) < 0.5,
+      )
+
+      // ── LE GESTE : le nœud jaune tourné de −25°, comme la capture de Reda.
+      const rY = Math.hypot(p0.boxrot[0] - p0.centre[0], p0.boxrot[1] - p0.centre[1])
+      const aY = Math.atan2(p0.boxrot[1] - p0.centre[1], p0.boxrot[0] - p0.centre[0])
+      const chemin = arc(p0.centre, rY, aY, aY - (25 * Math.PI) / 180, 30)
+      const geneY = await obstacle(page, chemin)
+      if (geneY !== null) throw new Error(`arc du nœud jaune masqué : ${geneY}`)
+      await ouvrirCompteurDom(page)
+      await geste(cdp, chemin, { type: 'pen', sansRelache: true })
+      await frame(page, 3)
+      const chPendant = await champAngle(page)
+      const finY = chemin[chemin.length - 1]
+      await relacher(cdp, finY[0], finY[1])
+      await frame(page, 4)
+      const mutations = await fermerCompteurDom(page)
+
+      const p1 = await poignees(page)
+      const e1 = await encreEcran(page)
+      const ch1 = await champAngle(page)
+      const st1 = await etat(page)
+      const tourne = p1 !== null && Math.abs(normDeg(p1.angle + 25)) < 3
+
+      // ── ENGLOBANT : chaque point de la médiane ET les 4 coins de la bbox
+      // d’encre doivent être DANS le cadre tourné.
+      const dehorsMed = e1 === null ? -1 : e1.med.filter((pt) => !dansCadre(p1, pt)).length
+      const dehorsCoins = e1 === null ? -1 : e1.coins.filter((pt) => !dansCadre(p1, pt)).length
+      j.cas(
+        '7 · le cadre tourné par le nœud jaune ENGLOBE encore l’encre',
+        '0 point de la médiane et 0 coin de la bbox d’encre hors du cadre (boîte ORIENTÉE, pas la bbox droite tournée)',
+        {
+          angleCadre: p1?.angle, medHors: dehorsMed, coinsHors: dehorsCoins, medTotal: e1?.med.length,
+          nw: p1?.nw.map(Math.round), ne: p1?.ne.map(Math.round), se: p1?.se.map(Math.round), sw: p1?.sw.map(Math.round),
+        },
+        tourne && dehorsMed === 0 && dehorsCoins === 0,
+      )
+
+      // ── NOMMÉ : le champ dit −25° ET dit de QUOI il parle.
+      j.cas(
+        '8 · le champ d’angle est MARQUÉ « Cadre » tant que seul le cadre penche',
+        'marqueur « Cadre » pendant le geste ET après, valeur ≈ −25, infobulle qui nomme la sortie',
+        { pendant: chPendant, apres: ch1 },
+        chPendant.marque === 'Cadre' && ch1.marque === 'Cadre' &&
+          Math.abs(Number(ch1.valeur) + 25) <= 2 && (ch1.titre ?? '').includes('CADRE SEUL'),
+      )
+
+      // ── CONTRE-PREUVE : l’instrument d’inclusion sait dire NON.
+      const loin = e1 === null ? [] : e1.med.map((pt) => [pt[0] + 220, pt[1] - 160])
+      const loinDedans = loin.filter((pt) => dansCadre(p1, pt)).length
+      j.cas(
+        'CP · « tout point est dans le cadre » (l’inclusion serait une tautologie)',
+        'des points décalés de (220, −160) px sont comptés DANS le cadre',
+        { decales: loin.length, dedans: loinDedans },
+        loinDedans > 0,
+        { contrePreuve: true },
+      )
+
+      // ── SORTIE : « Réinitialiser » redresse le cadre et éteint le marqueur.
+      await page.click('#btn-sel-reset')
+      await page.waitForTimeout(120)
+      await frame(page, 3)
+      const p2 = await poignees(page)
+      const ch2 = await champAngle(page)
+      const st2 = await etat(page)
+      j.cas(
+        '9 · « Réinitialiser » est la SORTIE du cadre tourné',
+        'cadre à 0°, marqueur vide, sélection conservée',
+        { angle: p2?.angle, champ: ch2, selection: st2.selection, avant: st1.selection },
+        p2 !== null && Math.abs(p2.angle) < 0.5 && ch2.marque === '' && st2.selection === 1,
+      )
+      // ── COÛT DOM : le marqueur s'écrit à son CHANGEMENT, pas par événement.
+      j.cas(
+        `12 · l’indicateur coûte ${MUT_DOM_MAX} écritures DOM pour tout le geste, pas ${chemin.length - 1} × 2`,
+        `≤ ${MUT_DOM_MAX} mutations de #sel-angle-lab sur ${chemin.length - 1} pointermove (title + textContent, une seule fois)`,
+        { mutations, pointermove: chemin.length - 1 },
+        mutations !== null && mutations <= MUT_DOM_MAX,
+      )
+      j.cas(
+        'CP · « le compteur de mutations ne voit rien » (il ne prouverait alors rien)',
+        'aucune mutation comptée alors que le marqueur passe bien de « » à « Cadre »',
+        { mutations },
+        mutations === 0,
+        { contrePreuve: true },
+      )
+      j.note(`décor du nœud jaune : ${dep.traits} traits, sélection ${dep.selection}`)
+    }
+
+    /* ── ÉCHAP, POINTE POSÉE SANS MOUVEMENT (2e garde du constat n°30) ── */
+    /**
+     * Le geste est ARMÉ (`movingSel`) dès le posé dans la boîte, mais rien n'a
+     * bougé : Échap doit DÉSARMER et GARDER la sélection, sans toast — là où il
+     * désélectionnait en silence pendant que ⏎ refusait avec un message.
+     *
+     * « DÉSARMÉ » SE PROUVE PAR LE DOCUMENT, pas par un drapeau (leçon n°48) :
+     * on joue DEUX fois le même geste — posé, glissement, relâché — et la seule
+     * différence est l'Échap glissé entre le posé et le glissement. Sans lui
+     * l'encre DOIT bouger (c'est la prémisse : le posé arme bien un
+     * déplacement) ; avec lui elle doit rester exactement où elle est.
+     */
+    {
+      const DELTA = [90, 60]
+      const bouger = async (c) => {
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed', x: c[0], y: c[1],
+          button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.5,
+        })
+        await frame(page, 2)
+      }
+      const glisser = async (c) => {
+        for (let i = 1; i <= 8; i++) {
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved', x: c[0] + (DELTA[0] * i) / 8, y: c[1] + (DELTA[1] * i) / 8,
+            button: 'left', buttons: 1, pointerType: 'pen', force: 0.5,
+          })
+        }
+        await frame(page, 3)
+      }
+
+      // ── 10a · PRÉMISSE : ce posé-là ARME bien un déplacement (sinon le cas
+      // du dessous mesurerait l'immobilité d'un geste qui n'existe pas).
+      await planterCadre(page, cdp, navs)
+      const pA = await poignees(page)
+      const eA0 = await encreEcran(page)
+      await bouger(pA.centre)
+      await glisser(pA.centre)
+      await relacher(cdp, pA.centre[0] + DELTA[0], pA.centre[1] + DELTA[1])
+      await frame(page, 4)
+      const eA1 = await encreEcran(page)
+      const aBouge = eA0 !== null && eA1 !== null && (eA0.ox !== eA1.ox || eA0.oy !== eA1.oy)
+      j.cas(
+        '10a · prémisse — le posé DANS la boîte arme bien un déplacement',
+        'l’encre a changé d’origine après posé + glissement + relâché',
+        { avant: [eA0?.ox, eA0?.oy], apres: [eA1?.ox, eA1?.oy] },
+        aBouge,
+      )
+
+      // ── 10b · LE CAS : le MÊME geste, Échap glissé entre le posé et le
+      // glissement.
+      await planterCadre(page, cdp, navs)
+      const pB = await poignees(page)
+      const eB0 = await encreEcran(page)
+      await bouger(pB.centre)
+      const tstAvant = await toastVisible(page)
+      await page.keyboard.press('Escape')
+      await frame(page, 3)
+      const stEch = await etat(page)
+      const tstApres = await toastVisible(page)
+      await glisser(pB.centre)
+      await relacher(cdp, pB.centre[0] + DELTA[0], pB.centre[1] + DELTA[1])
+      await frame(page, 4)
+      const stUp = await etat(page)
+      const eB1 = await encreEcran(page)
+      const immobile = eB0 !== null && eB1 !== null && eB0.ox === eB1.ox && eB0.oy === eB1.oy
+      const muet = tstApres === null || tstApres === tstAvant
+      j.cas(
+        '10b · Échap la pointe posée SANS mouvement : la sélection RESTE, le geste est désarmé',
+        'sélection 1 après Échap ET après le relâché, encre IMMOBILE malgré le glissement, aucun toast neuf',
+        {
+          selectionApresEchap: stEch.selection, selectionApresRelache: stUp.selection,
+          traits: stUp.traits, immobile, origine: [eB1?.ox, eB1?.oy],
+          toastAvant: tstAvant, toastApres: tstApres,
+        },
+        stEch.selection === 1 && stUp.selection === 1 && stUp.traits === TRAITS && immobile && muet,
+      )
+
+      // ── CONTRE-PREUVE : Échap AU REPOS désélectionne toujours — la touche
+      // n'est pas devenue inerte pour tout le monde.
+      await page.keyboard.press('Escape')
+      await frame(page, 3)
+      const stVide = await etat(page)
+      j.cas(
+        'CP · « Échap au repos garde la sélection lui aussi »',
+        'sélection ≥ 1 après un Échap sans pointe posée',
+        { selection: stVide.selection },
+        stVide.selection >= 1,
+        { contrePreuve: true },
+      )
+    }
+
+    /* ── COÛT DU CADRE PENCHÉ AU REPOS (garde N28) ── */
+    /**
+     * `drawSelectionBox` est appelée par le TICKER, HORS du bloc `camera.dirty` :
+     * elle tourne à chaque frame tant qu'une sélection vit, même quand personne
+     * ne touche à rien. La boîte ORIENTÉE reprojetait donc les quatre coins de
+     * chaque trait sélectionné 120 fois par seconde pour un résultat identique
+     * — 4,48 ms/frame à 100 000 traits, mesuré par la garde.
+     *
+     * Ce cas mesure la seule grandeur qui a bougé : le coût d'UN appel de
+     * `boiteCadre()`, cadre penché, grosse sélection, au REPOS. Et il porte sa
+     * contre-preuve : la même mesure avec le mémo forcé périmé à chaque appel
+     * doit être franchement plus lente — sinon le vert ne prouverait que la
+     * vitesse de la machine (leçon n°132 : un oracle qui ne peut pas voir la
+     * différence rend le même chiffre des deux côtés).
+     */
+    {
+      await recharger(page, { query: SEMIS_DENSE })
+      await encrePret(page)
+      await choisirOutil(page, 'selection')
+      await page.keyboard.press('Meta+a')
+      await frame(page, 3)
+      const stTout = await etat(page)
+      // RECENTRER puis ÉPINGLER : la caméra est LISSÉE (leçon n°57), et sans
+      // épingle elle continuerait de converger SOUS les sondes. On la pose
+      // ensuite à `ZOOM_COUT` de la pose ajustée pour que le nœud jaune, qui
+      // pend 28 px sous le bord bas, tombe loin de la barre d'actions.
+      await page.click('#btn-sel-recentrer')
+      await page.waitForTimeout(200)
+      await page.evaluate((k) => {
+        const c = window.__encre.camera
+        const p = c.poseLocale()
+        c.restaurerPose({ nd: p.nd, x: p.tx, y: p.ty, z: p.tz * k, tx: p.tx, ty: p.ty, tz: p.tz * k })
+      }, ZOOM_COUT)
+      await frame(page, 4)
+      await page.click('#btn-transform')
+      await page.waitForTimeout(120)
+      await frame(page, 2)
+
+      const pc0 = await poignees(page)
+      const arcC = pc0 === null ? null : (() => {
+        const r = Math.hypot(pc0.boxrot[0] - pc0.centre[0], pc0.boxrot[1] - pc0.centre[1])
+        const a = Math.atan2(pc0.boxrot[1] - pc0.centre[1], pc0.boxrot[0] - pc0.centre[0])
+        return arc(pc0.centre, r, a, a - (25 * Math.PI) / 180, 24)
+      })()
+      const geneC = arcC === null ? 'aucune boîte' : await obstacle(page, arcC)
+      if (geneC === null) {
+        await geste(cdp, arcC, { type: 'pen', sansRelache: true })
+        const f = arcC[arcC.length - 1]
+        await relacher(cdp, f[0], f[1])
+        await frame(page, 4)
+      }
+      const pc1 = await poignees(page)
+      const penche = pc1 !== null && Math.abs(normDeg(pc1.angle + 25)) < 3
+
+      /**
+       * 60 frames RÉELLES au repos. ⚠️ CE CHIFFRE NE MESURE PAS DU TRAVAIL :
+       * en headless, rAF est plafonné à 60 Hz, donc il rend ~1000 ms quoi qu'il
+       * arrive tant que la boucle tient la cadence. Il n'est là que pour dire
+       * « la boucle N'A PAS décroché », et il est nommé pour qu'on ne le lise
+       * pas comme un coût (leçon n°126 : un instrument qui ne voit pas son sujet
+       * rend quand même un nombre).
+       */
+      const murMs = await page.evaluate(() => new Promise((res) => {
+        const t0 = performance.now()
+        let i = 0
+        const t = () => (++i >= 60 ? res(+(performance.now() - t0).toFixed(1)) : requestAnimationFrame(t))
+        requestAnimationFrame(t)
+      }))
+      const avec = await page.evaluate(() => window.__encre.coutCadre(60, false))
+      const sans = await page.evaluate(() => window.__encre.coutCadre(60, true))
+
+      const premisse = stTout.selection < COUT_SELECTION_MIN
+        ? `PRÉMISSE FAUSSE — ⌘A n’a sélectionné que ${stTout.selection} traits (< ${COUT_SELECTION_MIN}) : la mesure porterait sur un cas où le coût n’existe pas`
+        : geneC !== null
+          ? `PRÉMISSE FAUSSE — le nœud jaune n’est pas saisissable : ${geneC}`
+          : !penche
+            ? `PRÉMISSE FAUSSE — le cadre est à ${pc1?.angle}° et non −25° : le chemin de la boîte orientée n’est pas pris`
+            : null
+      j.cas(
+        `11 · cadre penché sur ${stTout.selection} traits : ≤ ${COUT_MS_MAX} ms par frame AU REPOS`,
+        `msParAppel ≤ ${COUT_MS_MAX} (le mémo rend la boîte sans la recalculer tant que rien n’a changé)`,
+        premisse ?? { avec, cadence60framesMs: murMs, angleCadre: pc1.angle },
+        premisse === null && avec.msParAppel <= COUT_MS_MAX,
+      )
+      j.cas(
+        'CP · « le mémo ne sert à rien — sans lui c’est aussi rapide »',
+        `msTotal sans mémo ≤ 3 × avec (plancher ${COUT_PLANCHER_MS} ms pour la résolution d’horloge)`,
+        premisse ?? { avec: avec.msTotal, sans: sans.msTotal, rapport: avec.msTotal > 0 ? +(sans.msTotal / avec.msTotal).toFixed(1) : '∞' },
+        premisse === null && sans.msTotal <= Math.max(avec.msTotal, COUT_PLANCHER_MS) * 3,
+        { contrePreuve: true },
       )
     }
 

@@ -364,12 +364,22 @@ function arc(c, r, a0, a1, n = 30) {
   return out
 }
 
-/** Le champ d'angle de la barre et la bulle de lecture. */
+/**
+ * Le champ d'angle de la barre, son MARQUEUR et la bulle de lecture.
+ *
+ * `marque: null` = le nœud n'existe pas dans le DOM (arbre d'avant le correctif
+ * du n°28) : c'est une MESURE, pas une exception — une sonde qui lève emporte
+ * les cas suivants et le rouge ne nomme plus rien.
+ */
 const lectureAngle = (page) =>
-  page.evaluate(() => ({
-    champ: document.getElementById('sel-angle').value,
-    bulle: (() => { const e = document.getElementById('xform-angle'); return e && e.style.display !== 'none' ? e.textContent : null })(),
-  }))
+  page.evaluate(() => {
+    const m = document.getElementById('sel-angle-marque')
+    return {
+      champ: document.getElementById('sel-angle').value,
+      marque: m === null ? null : m.textContent,
+      bulle: (() => { const e = document.getElementById('xform-angle'); return e && e.style.display !== 'none' ? e.textContent : null })(),
+    }
+  })
 
 /** Le toast visible. */
 const toast = (page) => page.evaluate(() => { const el = document.getElementById('toast'); return el && el.classList.contains('visible') ? el.textContent : null })
@@ -437,6 +447,18 @@ export const PARCOURS = {
       j.cas('vignette du calque du trait (repos)', 'encrée', { n: v0?.n, hash: v0?.hash, angle: v0?.angle }, !!v0 && v0.n > 10)
       j.note(`vignette AVANT : ${v0?.ascii}`)
 
+      /**
+       * LE PANNEAU SE REFERME AVANT TOUT GESTE AU CANVAS.
+       *
+       * `vignette()` passe par `rangee()`, qui OUVRE le panneau Calques ; et
+       * depuis le constat n°32, le premier posé sur le canvas est CONSOMMÉ pour
+       * refermer un popover ouvert. Sans cette ligne, le lasso ne traçait rien
+       * et le parcours mesurait « sélection 0 » — un défaut de l'INSTRUMENT
+       * lisible comme un défaut du moteur (leçon n°126).
+       */
+      await ouvrirCalques(page, false)
+      j.cas('panneau Calques refermé avant le lasso', 'fermé (le 1er posé sur le canvas est consommé sinon, n°32)', await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert')), (await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert'))) === false)
+
       // ─ Lasso autour du trait fin, puis outil Transformation.
       await choisirOutil(page, 'selection')
       await choisirModeSelection(page, 'lasso')
@@ -485,6 +507,7 @@ export const PARCOURS = {
       const v1 = await vignette(page, fin)
       j.cas('nœud vert APRÈS : la vignette a changé', 'empreinte ≠ avant', { avant: v0?.hash, apres: v1?.hash, n: v1?.n }, !!v1 && v1.hash !== v0.hash)
       j.note(`vignette APRÈS nœud vert : ${v1?.ascii}`)
+      await ouvrirCalques(page, false) // même raison qu'avant le premier lasso (n°32)
       const vert = { angle1, boite: b1, vignetteChangee: !!v1 && v1.hash !== v0.hash, champ: lec1.champ }
 
       // ─ ⌘Z : retour à l'angle initial (pour rejouer proprement le nœud jaune).
@@ -502,6 +525,16 @@ export const PARCOURS = {
 
       // ─ NŒUD JAUNE : le cadre seul, −25° — c'est l'état de la capture de Reda.
       const bY0 = await boite(page)
+      // PLACEMENT (cible du n°28) : le jaune est SOUS la boîte, le vert
+      // AU-DESSUS — donc plus d'attrape « en premier en venant du haut ».
+      const jauneSous = bY0.boxrot[1] > bY0.se[1] && bY0.boxrot[1] > bY0.sw[1]
+      const vertSur = bY0.rotate[1] < bY0.nw[1] && bY0.rotate[1] < bY0.ne[1]
+      j.cas(
+        'nœud jaune SOUS la boîte, vert au-dessus (Procreate, handbook § 2)',
+        'jaune au-delà du bord bas, vert au-delà du bord haut',
+        { jaune: bY0.boxrot.map(Math.round), vert: bY0.rotate.map(Math.round), n: bY0.n.map(Math.round), s: bY0.s.map(Math.round) },
+        jauneSous && vertSur,
+      )
       const rY = Math.hypot(bY0.boxrot[0] - bY0.centre[0], bY0.boxrot[1] - bY0.centre[1])
       const aY = Math.atan2(bY0.boxrot[1] - bY0.centre[1], bY0.boxrot[0] - bY0.centre[0])
       const cheminY = arc(bY0.centre, rY, aY, aY - (25 * Math.PI) / 180, 30)
@@ -525,22 +558,39 @@ export const PARCOURS = {
       await ctx.capture('jaune-apres')
       const boutsY = await page.evaluate(([a, b]) => { const c = window.__encre.camera; return [[c.worldToScreenX(a[0], a[1]), c.worldToScreenY(a[0], a[1])], [c.worldToScreenX(b[0], b[1]), c.worldToScreenY(b[0], b[1])]] }, [tY[0].a, tY[0].b])
       const boutsDansJaune = !!bY1 && dansBoite(bY1, boutsY[0], 4) && dansBoite(bY1, boutsY[1], 4)
-      j.cas('nœud jaune : le cadre tourné cadre-t-il encore le trait ?', 'les deux bouts dans la boîte tournée', { bouts: boutsY.map((p) => p.map(Math.round)), nw: bY1?.nw.map(Math.round), ne: bY1?.ne.map(Math.round), se: bY1?.se.map(Math.round), sw: bY1?.sw.map(Math.round) }, boutsDansJaune)
+      // CIBLE 1 — LE CADRE RESTE ENGLOBANT : c'est le pixel que Reda a entouré
+      // d'une flèche rouge. Le cadre est RE-CADRÉ sur le contenu dans sa
+      // nouvelle orientation (boîte orientée), au lieu d'être la bbox droite
+      // tournée autour de son centre, d'où l'encre sortait.
+      j.cas('nœud jaune : le cadre tourné ENGLOBE encore le trait', 'les deux bouts dans la boîte tournée', { bouts: boutsY.map((p) => p.map(Math.round)), nw: bY1?.nw.map(Math.round), ne: bY1?.ne.map(Math.round), se: bY1?.se.map(Math.round), sw: bY1?.sw.map(Math.round) }, boutsDansJaune)
+      // CONTRE-PREUVE de l'inclusion : décalés de (200, −150) px, les mêmes
+      // bouts doivent être HORS du cadre — sans elle, « dedans » pourrait être
+      // vrai de n'importe quel point et le cas ne prouverait rien.
+      const boutsLoin = boutsY.map((p) => [p[0] + 200, p[1] - 150])
+      j.cas('« tout point est dans le cadre »', 'des bouts décalés de (200, −150) px comptés DANS le cadre', { decales: boutsLoin.map((p) => p.map(Math.round)), dedans: boutsLoin.filter((p) => dansBoite(bY1, p, 4)).length }, !!bY1 && boutsLoin.every((p) => dansBoite(bY1, p, 4)), { contrePreuve: true })
       j.cas('nœud jaune : le CADRE tourne', 'boîte ≈ −25° pendant et après', { pendant: bY?.angle, apres: bY1?.angle, champ: lecY1.champ, bulle: lecY.bulle }, !!bY1 && Math.abs(normDeg(bY1.angle + 25)) < 3)
       const encreImmobile = Math.abs(normDeg(angleY - angleZ)) < 0.5 && Math.abs(normDeg(encY.angle - angleZ)) < 4
       j.cas('nœud jaune : l’ENCRE ne bouge pas (par conception T17)', 'angle du trait inchangé', { doc: +angleY.toFixed(1), ecranPendant: encY.angle, vignetteChangee: vY?.hash !== v0?.hash }, encreImmobile)
-      // Le défaut de Reda : un champ qui affiche −25° et un cadre penché sur une encre à 0°.
-      const constatJaune = !!bY1 && Math.abs(normDeg(bY1.angle + 25)) < 3 && encreImmobile && Math.abs(Number(lecY1.champ) + 25) <= 2
+      // CIBLE 2 — L'INDICATEUR : le champ dit −25° ET dit de QUOI il parle.
+      const marque = lecY.marque === 'Cadre' && lecY1.marque === 'Cadre'
+      j.cas('nœud jaune : le champ d’angle est MARQUÉ « Cadre »', 'marqueur « Cadre » pendant le geste ET après', { pendant: lecY.marque, apres: lecY1.marque, champ: lecY1.champ }, marque)
+
+      // Le défaut de Reda, dans les termes où il l'a vu : un champ à −25°, une
+      // encre droite, un cadre penché — ET l'encre DEHORS, ET rien qui le dise.
+      const constatJaune = !!bY1 && Math.abs(normDeg(bY1.angle + 25)) < 3 && encreImmobile &&
+        Math.abs(Number(lecY1.champ) + 25) <= 2 && (!boutsDansJaune || !marque)
       j.note(`vignette APRÈS nœud jaune : ${vY?.ascii}`)
 
-      // ─ Verdict : KO = le défaut se reproduit (nœud vert incohérent OU l'état de la capture de Reda est atteint par le seul nœud jaune, sans rotation de l'encre).
+      // ─ Verdict : KO = le défaut se reproduit (nœud vert incohérent, jaune mal
+      // placé, OU l'état de la capture de Reda atteint SANS cadre englobant ni
+      // indicateur).
       const vertCoherent = Math.abs(normDeg(vert.angle1 - (angle0 - 25))) <= 2.5 && boutsDedans && vert.vignetteChangee
-      const reproduit = !vertCoherent || constatJaune
+      const reproduit = !vertCoherent || !(jauneSous && vertSur) || constatJaune
       return {
         verdict: reproduit ? 'KO' : 'OK',
-        preuve: `vert : encre ${angle0.toFixed(0)}°→${vert.angle1.toFixed(0)}° (attendu ${(angle0 - 25).toFixed(0)}°), boîte ${vert.boite?.angle}°, champ ${vert.champ}, vignette ${vert.vignetteChangee ? 'changée' : 'FIGÉE'} · jaune : boîte ${bY1?.angle}°, champ ${lecY1.champ}, encre ${angleY.toFixed(0)}° (immobile), bouts ${boutsDansJaune ? 'dans' : 'HORS'} cadre — capture de Reda ${constatJaune ? 'REPRODUITE' : 'non atteinte'}`,
+        preuve: `vert : encre ${angle0.toFixed(0)}°→${vert.angle1.toFixed(0)}° (attendu ${(angle0 - 25).toFixed(0)}°), boîte ${vert.boite?.angle}°, champ ${vert.champ}, vignette ${vert.vignetteChangee ? 'changée' : 'FIGÉE'} · jaune ${jauneSous ? 'SOUS' : 'AU-DESSUS DE'} la boîte : boîte ${bY1?.angle}°, champ ${lecY1.champ} marqué « ${lecY1.marque} », encre ${angleY.toFixed(0)}° (immobile), bouts ${boutsDansJaune ? 'DANS' : 'HORS'} cadre — capture de Reda ${constatJaune ? 'REPRODUITE' : 'non atteinte'}`,
         note: vertCoherent
-          ? 'Le nœud vert tourne encre + boîte + vignette de façon cohérente. L’état exact de la capture (boîte à −25°, champ −25°, trait droit, vignette droite) est celui du nœud JAUNE (rotation du cadre seul, T17) : c’est très probablement ce que Reda a saisi — le jaune est AU-DESSUS du vert (52 px vs 28 px), donc le premier attrapé en venant du haut. Défaut UX : un champ d’angle qui dit −25° pour une encre à 0°, sans indicateur « cadre seul ».'
+          ? 'Le nœud vert tourne encre + boîte + vignette de façon cohérente. L’état de la capture (boîte à −25°, trait droit, vignette droite) est celui du nœud JAUNE (rotation du cadre seul, T17) : c’est ce que Reda a saisi, le jaune étant alors AU-DESSUS du vert (52 px contre 28), donc le premier attrapé en venant du haut. Cible du correctif : jaune SOUS la boîte, cadre RE-CADRÉ sur le contenu (l’encre ne sort plus), champ MARQUÉ « Cadre », sortie par « Réinitialiser ».'
           : 'Le nœud vert est incohérent : voir les lignes KO du journal.',
       }
     },
@@ -598,6 +648,31 @@ export const PARCOURS = {
       const part0 = p0.fill / p0.total
       j.cas('repos : l’encre du tag est recolorée, le papier reste papier', 'fill > 3 % de la fenêtre, noir ≈ 0 (recouvert), papier majoritaire', { fill: p0.fill, noir: p0.noir, papier: p0.papier, autre: p0.autre, total: p0.total, part: +part0.toFixed(3) }, p0.fill > p0.total * 0.03 && p0.papier > p0.total * 0.4)
       await ctx.capture('repos')
+
+      /**
+       * LE PANNEAU SE REFERME AVANT TOUT GESTE AU CANVAS — la MÊME dette que
+       * N28, et c'est elle qui rendait ce parcours KO (« PENDANT : centre dx
+       * 0 px (FIGÉ) »).
+       *
+       * `menuCalque`/`rangee` passent par `ouvrirCalques`, donc le panneau
+       * Calques est encore ouvert au moment du glisser ; et depuis le constat
+       * n°32 le premier posé sur le canvas est CONSOMMÉ pour refermer un
+       * popover. Le glissement n'avait donc jamais lieu, et le parcours
+       * mesurait « l'aperçu ne suit pas » — un défaut de l'INSTRUMENT lisible
+       * comme le défaut du moteur qu'il cherchait (leçon n°126).
+       *
+       * Refermé ICI, avant ⌘A, et pas juste avant le glisser : c'est le dernier
+       * point du parcours où le panneau sert encore à quelque chose. Ne change
+       * aucune mesure de pixels — `pixels()` lit la scène Pixi, où aucun
+       * panneau DOM n'entre.
+       */
+      await ouvrirCalques(page, false)
+      j.cas(
+        'panneau Calques refermé avant le glisser',
+        'fermé (le 1er posé sur le canvas est consommé sinon, n°32)',
+        await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert')),
+        (await page.evaluate(() => document.getElementById('calques').classList.contains('ouvert'))) === false,
+      )
 
       // ─ Tout sélectionner (⌘A) sur A′, outil Transformation.
       await page.keyboard.press('Meta+a')

@@ -264,6 +264,18 @@
   pas voulu. Le premier posé sur le canvas ferme le popover ET est consommé avant
   `setPointerCapture` (aucun drapeau à éteindre ensuite) ; la garde relit la classe
   `ouvert` du DOM, pas un miroir qui peut mentir. Seul le compagnon détaché (⇱) reste.
+- **Deux nœuds de rotation, deux sens, un seul indicateur** (N28, 2026-09-02). Le nœud
+  jaune (cadre seul) était AU-DESSUS du vert (contenu) : attrapé en premier en venant du
+  haut, il tournait le cadre, le champ affichait −25°, l'encre restait droite et SORTAIT du
+  cadre — « bug rotation » pour Reda. Placement Procreate (jaune dessous), cadre orienté
+  englobant, marqueur « Cadre » dérivé de l'état (pas un drapeau), Réinitialiser/Échap
+  comme sorties. Et un cadre orienté recalculé PAR FRAME sur une sélection de 100 k traits
+  coûte 4,5 ms : mémo invalidé par une époque incrémentée chez tous les écrivains de
+  géométrie et d'appartenance — un compteur, une signification.
+- **Un correctif d'UI qui ferme un panneau au geste casse les instruments qui laissaient
+  ce panneau ouvert** (N32 → parcours N28/N29). Après un changement de contrat d'entrée,
+  rejouer TOUT le pupitre : le parcours accusait le moteur d'un défaut de l'instrument
+  (leçon n°126).
 
 ## Réflexes avant chaque chantier
 
