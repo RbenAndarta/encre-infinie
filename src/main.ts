@@ -230,7 +230,7 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
-import { FOND_USINE, LayerStack, MAX_LAYERS } from './layers'
+import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
@@ -5115,6 +5115,30 @@ const selActions = document.getElementById('sel-actions') as HTMLDivElement
  * en pilotant un outil absent — un contrôle qui ne commande rien est un mensonge
  * d'interface (leçon n°83, prise du côté de la visibilité). */
 const selModes = document.getElementById('sel-modes') as HTMLDivElement
+/**
+ * L'ONGLET « AUTOMATIC » PORTE SON SEUIL (E17) — un réglage qui SURVIT au geste
+ * et que rien ne montre entre deux gestes est un état sans indicateur (règle UX
+ * de Reda) : la bulle de `autoLecture` ne vit que pendant le glissement, et
+ * après elle le 15 % en vigueur n'existait nulle part à l'écran.
+ *
+ * Le LIBELLÉ et pas l'infobulle : un réglage se lit sans survoler. `tools.ts` ne
+ * touche que la classe `.actif` de ce bouton — ce module reste donc son seul
+ * écrivain de texte, et les deux ne peuvent pas diverger.
+ *
+ * DÉCLARÉ ICI, au-dessus de `tools.install`, avec le reste des contrôles de la
+ * barre (leçon n°11) : `clearSelection` (appelée dès `install`) passe par
+ * `finAutoGeste`, qui appelle `syncAutoSeuil` — la const est donc initialisée
+ * avant son premier lecteur. UNE écriture par fin de geste, jamais par
+ * `pointermove` (garde du 02/09) : pendant le glissement c'est la bulle de
+ * `autoLecture` (overlay absolu, sans remise en page) qui porte la valeur ;
+ * le libellé, lui, recentre la rangée des onglets à chaque changement.
+ */
+const btnModeAuto = document.getElementById('btn-sel-mode-auto') as HTMLButtonElement | null
+function syncAutoSeuil(): void {
+  if (btnModeAuto === null) return
+  btnModeAuto.textContent = `Automatic ${autoSeuil} %`
+}
+syncAutoSeuil()
 /**
  * LES DEUX BARRES (constat n°31 : « le modal de sélection est très mal
  * présenté, trop d'options, tout en vrac ») — un conteneur par OUTIL.
@@ -10918,6 +10942,9 @@ function autoRegler(px: number): void {
   autoSeuil = n
   autoAppliquer()
   autoLecture()
+  // L'onglet ne suit PAS ici (ce serait une écriture DOM reflowante par frame
+  // de glissement) : il est mis à jour une fois, à la fin du geste, par
+  // `finAutoGeste` — la bulle porte la lecture en direct.
 }
 
 /**
@@ -10995,6 +11022,10 @@ function finAutoGeste(): void {
   autoSeaux = []
   autoPris = 0
   hideLecture()
+  // L'onglet « Automatic N % » reprend le réglage (E17) — ici et pas dans
+  // `autoRegler` : une écriture par geste, quelle que soit sa sortie (relâché,
+  // Échap, changement d'outil), et le réglage survit à toutes.
+  syncAutoSeuil()
 }
 
 // ————————— BOOLÉENS DE SÉLECTION : composer des CLIPS, pas des ensembles (T7)
@@ -12028,6 +12059,12 @@ function opBooleenne(e: PointerEvent): 'add' | 'remove' | 'inter' | null {
  * chaque tap y recompose depuis le mémo du DÉBUT du chemin, donc l'armement et
  * le mémo doivent lui survivre. Sans cette condition, « ajouter un polygone »
  * n'aurait ajouté que son premier sommet.
+ *
+ * Un chemin de lasso à MAIN LEVÉE reste ouvert lui aussi (affordance « lever
+ * puis reposer »), et le mémo lui survit donc également — sans conséquence
+ * depuis E21/E22/E23 : le posé suivant le REPREND dès qu'il n'est pas une
+ * reprise (`if (!lassoReprise …)`, `handlePointerDown`). Ce qui survit ici est
+ * ce dont une reprise a besoin, jamais ce qui sert de base à un geste neuf.
  */
 function finirGesteSelection(e: PointerEvent): void {
   const op = opBooleenne(e)
@@ -15152,6 +15189,18 @@ function simplifierSelection(): void {
     `${ids.length} trait(s) simplifié(s) : −${String(pct).replace('.', ',')} % de points, ` +
       `déviation max ${deviation.toFixed(2).replace('.', ',')} px`,
   )
+  /**
+   * APPLIQUER REFERME LE RÉGLAGE (E42) — un panneau qui reste ouvert sur un
+   * geste consommé laisse croire qu'il reste quelque chose à faire, et sa
+   * lecture repassait aussitôt à « −0 % » (les points sont déjà retirés) : le
+   * panneau affirmait alors le contraire de ce que le toast venait de dire.
+   * C'est le toast qui porte le chiffre APPLIQUÉ, il vient d'être posé.
+   *
+   * SUR CE SEUL CHEMIN, celui du succès : les trois refus ci-dessus (geste en
+   * cours, tolérance 0, rien à retirer) laissent le panneau OUVERT, parce que
+   * la réponse à chacun est un réglage à corriger sous les yeux.
+   */
+  togglePopover(null)
   syncSimplify()
 }
 
@@ -16098,20 +16147,6 @@ surface.addEventListener('pointerdown', (e) => {
     // latch lu avant d'être écrit rendrait le mode du geste PRÉCÉDENT.
     lassoMode = tools.selMode
     /**
-     * MÉMO DES BOOLÉENS (T7) — la sélection d'AVANT ce geste, prise ICI parce
-     * que c'est le dernier instant où elle existe encore : `selectByLasso`,
-     * `selectAt` et `autoPoser` commencent tous par `clearSelection`.
-     *
-     * Pris à CHAQUE posé, y compris quand aucun booléen n'est armé : les
-     * modificateurs se lisent au RELÂCHÉ (cf. `opBooleenne`), donc au posé on
-     * ne SAIT PAS encore s'il y aura composition. Le coût est celui d'une copie
-     * de références — jamais un `bakeRadius`, jamais une allocation par point.
-     *
-     * Un chemin polygonal OUVERT garde le sien : il est un seul geste, et
-     * chaque tap doit recomposer depuis le même point de départ.
-     */
-    if (chemin === null || selMemo === null) selMemo = captureSelection()
-    /**
      * REPRISE D'UN CHEMIN OUVERT (T5) — le geste PROLONGE le chemin au lieu
      * d'en ouvrir un neuf. Deux régimes, et ils disent la même chose de deux
      * façons :
@@ -16124,12 +16159,42 @@ surface.addEventListener('pointerdown', (e) => {
      *   Étroite EXPRÈS : tout le reste de la surface continue d'aller à la
      *   boîte, sans quoi le geste de la 3E (lasso puis glissement depuis
      *   l'intérieur du cadre) partirait en tracé au lieu de déplacer.
+     *
+     * CALCULÉE AVANT LE MÉMO ci-dessous, et c'est elle qui l'arbitre : les deux
+     * répondent à la même question (« ce posé ouvre-t-il un geste NEUF ? »), et
+     * les faire répondre par deux tests différents était le bug E21/E22/E23.
      */
     lassoReprise =
       chemin !== null &&
       (lassoMode === 'polygonal' ||
         (lassoMode === 'lasso' &&
           distanceAuNoeud(chemin, chemin.length - 2, e.clientX, e.clientY) <= NODE_TOL_PX))
+    /**
+     * MÉMO DES BOOLÉENS (T7) — la sélection d'AVANT ce geste, prise ICI parce
+     * que c'est le dernier instant où elle existe encore : `selectByLasso`,
+     * `selectAt` et `autoPoser` commencent tous par `clearSelection`.
+     *
+     * Pris à CHAQUE posé, y compris quand aucun booléen n'est armé : les
+     * modificateurs se lisent au RELÂCHÉ (cf. `opBooleenne`), donc au posé on
+     * ne SAIT PAS encore s'il y aura composition. Le coût est celui d'une copie
+     * de références — jamais un `bakeRadius`, jamais une allocation par point.
+     *
+     * Un geste qui REPREND un chemin ouvert garde le sien : la suite de taps
+     * est UN seul geste, et chaque tap doit recomposer depuis le même point de
+     * départ (sans quoi « ajouter un polygone » n'ajouterait que son premier
+     * sommet — et un Intersecter repris s'intersecterait avec lui-même).
+     *
+     * ⚠️ LE TEST EST `lassoReprise`, PAS « un chemin est ouvert » (E21/E22/E23,
+     * une seule cause). Un lasso à MAIN LEVÉE laisse lui aussi son chemin
+     * ouvert — c'est l'affordance « lever puis reposer » de `handlePointerUp` —,
+     * si bien que le posé suivant, POURTANT à l'autre bout de l'écran, ne
+     * reprenait plus le mémo : ⇧-lasso remplaçait au lieu d'ajouter, Intersecter
+     * rendait le vide, ⌥-lasso ne retirait rien. Un geste qui ne prolonge rien
+     * est un geste NEUF, et il compose depuis la sélection VIVANTE — la même
+     * règle que celle qu'E07 vérifie sur le tracé (« un lasso LOIN du résidu le
+     * REMPLACE »).
+     */
+    if (!lassoReprise || selMemo === null) selMemo = captureSelection()
     /**
      * UN BOOLÉEN ARMÉ DÉSARME LA BOÎTE (T7), au même titre que ⌘clic et que la
      * reprise de chemin.
@@ -18215,6 +18280,31 @@ const layerOps: LayerPanelHooks = {
     // dupliquer un membre : la copie naît dans le même groupe (elle est
     // posée juste au-dessus de l'original, donc dans le bloc)
     if (srcRec.groupId !== undefined) stack.setLayerGroup(rec.id, srcRec.groupId)
+    /**
+     * LES EFFETS RASTER SUIVENT LA COPIE (G30) — `addLayer(undefined)` fabrique
+     * un calque VIERGE, et la copie d'un calque flouté sortait donc nette : le
+     * panneau montrait deux rangées identiques dont une seule portait la
+     * pastille « ≈ ». Les EFFETS suivent désormais la copie ; les attributs de
+     * composition (opacité, mode de fusion, visibilité, Alpha Lock, écrêtage),
+     * eux, ne sont PAS encore repris par ce geste — suivi G30bis, bloc4.md.
+     *
+     * Par les MÊMES portes que l'interface (`setFx`, `setMasque`), jamais par
+     * une recopie de champ : elles recopient les réglages (`{ ...r }`, un
+     * `Record<string, number>` — donc une copie profonde) et les traits de
+     * masque, écartent les valeurs neutres, et tiennent le mode de composition
+     * à jour. Dérivé de `ORDRE_FX` et non d'une liste tenue à la main : une
+     * passe ajoutée demain suit sans qu'on touche ici (leçon n°79).
+     *
+     * L'ENGAGÉ, jamais l'aperçu (`fxEngage` et non `fxActifs`) : on duplique le
+     * DOCUMENT, pas le curseur qu'un panneau tient peut-être en main. Et AVANT
+     * le `history.push` ci-dessous, dont le `{ ...rec }` sert de patron au redo.
+     */
+    for (const passe of ORDRE_FX) {
+      const r = stack.fxEngage(id, passe)
+      if (r !== null) stack.setFx(rec.id, passe, r)
+    }
+    const masqueSrc = stack.masqueDe(id)
+    if (masqueSrc.length > 0) stack.setMasque(rec.id, masqueSrc, srcRec.fxMasqueInverse === true)
     const newIds: number[] = []
     for (const s of src) {
       // les points (Float32Array) sont immuables : partagés, pas copiés
@@ -22361,6 +22451,29 @@ window.addEventListener('keydown', (e) => {
     return
   }
   /**
+   * ⌘V — LE COLLAGE DIT POURQUOI IL NE FAIT RIEN (O30).
+   *
+   * Il n'y a pas de presse-papier dans cette application, et c'est un choix
+   * assumé : ⌘C/⌘X copient/coupent la sélection vers un NOUVEAU CALQUE tout de
+   * suite (`copySelectionToNewLayer`). ⌘V n'a donc jamais rien à coller — mais
+   * un raccourci que tout le monde a dans les doigts et qui reste MUET est
+   * indiscernable d'un raccourci CASSÉ (leçon n°64) : on le dit, une fois, avec
+   * le geste qui remplace.
+   *
+   * NI `preventDefault` NI PAS D'UNDO : l'app ne se saisit pas de la touche, le
+   * collage reste au navigateur (qui n'a rien à coller sur un canvas), et le
+   * document ne bouge pas d'un point. Ce toast est une ANNONCE, pas une
+   * commande.
+   *
+   * Sans filtre sur ⇧ ni ⌥ : ⇧⌘V (« coller sans mise en forme ») et ⌥⌘V n'ont
+   * pas davantage de presse-papier à offrir, et trois branches muettes pour une
+   * seule qui parle seraient la même surprise à trois portes.
+   */
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && !dansUnChamp(e)) {
+    toast('Rien à coller — copie d’abord une sélection (⌘C)')
+    return
+  }
+  /**
    * ⌘A / ⇧⌘A (T7) — tout sélectionner / désélectionner.
    *
    * Hors du bloc ⌘C/⌘X juste au-dessus, qui exige `hasSelection()` : ⌘A n'a
@@ -22484,11 +22597,14 @@ window.addEventListener('keydown', (e) => {
    * c'est exactement le « ⏎ ne fait rien » que Reda a signalé.
    *
    * L'ORDRE INVERSE ÉTAIT AUSSI EXCLU (mesuré : `banc:t3` cas 6 rougit). Fermer
-   * le chemin sans perdre la sélection est une sortie NÉCESSAIRE : tant qu'il
-   * reste ouvert, le mémo des booléens n'est pas repris au posé suivant
-   * (`if (chemin === null || selMemo === null)`), donc un ⇧-lasso composerait
-   * depuis une sélection périmée. On garde donc les deux sens de ⏎, départagés
-   * par la question que Reda pose lui-même — « ai-je fait des modifications ? ».
+   * le chemin sans perdre la sélection est une sortie NÉCESSAIRE : un chemin
+   * ouvert reste REPRENABLE (lever puis reposer sur le dernier nœud prolonge
+   * le tracé), et les deux autres façons de le clore sont le tap sur le nœud
+   * de départ, qui demande de viser 7 px, et Échap, qui vide la sélection. (Le mémo des booléens, lui, est repris au posé suivant dès que
+   * ce posé ne prolonge rien — `if (!lassoReprise || selMemo === null)`,
+   * correctif E21-E23 — il n'est plus l'argument.) On garde donc les deux sens
+   * de ⏎, départagés par la question que Reda pose lui-même — « ai-je fait des
+   * modifications ? ».
    *
    * Une sélection intacte garde donc ses deux ⏎ : le premier ferme le chemin,
    * le second valide et rend la pointe (`chemin` est alors nul).

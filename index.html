@@ -2441,6 +2441,11 @@
         flex-wrap: wrap;
         justify-content: center;
       }
+      /* le libellé « Automatic N % » change à chaque fin de geste : chiffres à
+         chasse fixe (aucune gigue entre deux valeurs de même nombre de chiffres)
+         et largeur calibrée sur « Automatic 100 % » pour que la rangée ne se
+         recentre pas quand on passe de 9 à 10 ou de 99 à 100 (E17) */
+      #btn-sel-mode-auto { font-variant-numeric: tabular-nums; min-width: 8.6em; }
       #sel-modes button {
         padding: 6px 10px;
       }
