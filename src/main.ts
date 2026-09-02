@@ -3431,7 +3431,18 @@ function retirerLoupe(s: StrokeRec, remonter: boolean): void {
   unmountStroke(s)
   const mi = mounted.indexOf(s)
   if (mi >= 0) mounted.splice(mi, 1)
-  if (remonter && !s.deleted) mountStroke(s, false)
+  if (remonter && !s.deleted) {
+    mountStroke(s, false)
+    // RÉINSCRIT si le remontage a posé un mesh INDIVIDUEL (`?legacy=1`
+    // uniquement : un trait verrouillé n'entre jamais dans une loupe, la
+    // requête l'écarte en tête) : `mountStroke` ne touche pas `mounted`, ce sont ses appelants
+    // qui inscrivent — et celui-ci venait de retirer le trait à la ligne
+    // d'au-dessus. Sans ça : mesh posé, hors de `mounted`, jamais replacé ni
+    // remis en file — l'orphelin de la leçon n°138 par un second chemin
+    // (réserve de la garde du 02/09). En moteur chunké le trait rentre au
+    // champ et `s.mesh` reste nul : aucune inscription.
+    if (s.mesh !== null && mounted.indexOf(s) < 0) mounted.push(s)
+  }
   stack.touch(s.layerId)
 }
 
@@ -23052,6 +23063,17 @@ window.addEventListener('keyup', (e) => {
      * Reda du 02/09 : « la couleur de fond a changé »). Toujours 0 : c'est
      * l'invariant que le banc `banc:loupes-orphelines` tient. */
     let orphelins = 0
+    /** MESH INDIVIDUEL ORPHELIN, toutes causes : un trait qui porte un mesh
+     * posé sans être dans `mounted` — loupe ou non (une loupe RENDUE puis
+     * remontée en `?legacy=1` n'est plus dans `ancresLoupe`, la sonde
+     * ci-dessus ne la verrait pas). Compté sur `strokes` via un Set de
+     * `mounted` : O(N + mounted), chemin de SONDE uniquement (aucun appelant
+     * dans src/ — mais dix bancs, dont certains l'appellent en boucle). */
+    let orphelinsMesh = 0
+    const montes = new Set(mounted)
+    for (const s of strokes) {
+      if (s.mesh !== null && !s.deleted && !montes.has(s)) orphelinsMesh++
+    }
     for (const s of ancresLoupe.keys()) {
       pireA = Math.max(pireA, aRendu(s))
       if (ancreArete(s)) aretesActives++
@@ -23064,6 +23086,7 @@ window.addEventListener('keyup', (e) => {
     return {
       actifs: ancresLoupe.size,
       orphelins,
+      orphelinsMesh,
       /**
        * ═══ 2b — L'ÉTAT DES ARÊTES EXACTES (T4) ═══
        *

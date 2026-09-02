@@ -26,7 +26,13 @@ function segment(x0, y0, x1, y1, n = 24) {
 }
 
 await jouer('BANC — aucune loupe orpheline après un saut hors d’une pose profonde', async (j) => {
-  const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=0' })
+  // LES DEUX MOTEURS : chunké (défaut) et `?legacy=1` — en legacy, le remontage
+  // d'une loupe rendue pose un mesh individuel, et c'est un second chemin vers
+  // l'orphelin (réserve de la garde du 02/09, `retirerLoupe(s, true)`).
+  for (const moteur of ['chunké', 'legacy']) {
+  const cas = j.cas.bind(j)
+  j.cas = (nom, ...reste) => cas(`[${moteur}] ${nom}`, ...reste)
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: moteur === 'legacy' ? '?seed=0&legacy=1' : '?seed=0' })
   try {
     await choisirOutil(page, 'pinceau')
     // trois traits qui passent tous par le centre (640, 400)
@@ -46,6 +52,9 @@ await jouer('BANC — aucune loupe orpheline après un saut hors d’une pose pr
       gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
       return {
         zoom: E.camera.zoom, actifs: a.actifs, orphelins: a.orphelins,
+        // sonde absente (arbre d'avant) : borne inférieure honnête — plus de
+        // meshes posés que d'entrées dans `mounted`, c'est au moins un orphelin
+        orphelinsMesh: a.orphelinsMesh ?? Math.max(0, E.strokes.filter((s) => s.mesh !== null && !s.deleted).length - E.state().mounted),
         mounted: E.state().mounted,
         loupesAvecMesh: E.strokes.filter((s) => s.loupe && s.mesh !== null).length,
         centre: [px[0], px[1], px[2]],
@@ -70,6 +79,34 @@ await jouer('BANC — aucune loupe orpheline après un saut hors d’une pose pr
     j.cas('contre-preuve · au fond, l’invariant tient déjà (0 orphelin) — « il y aurait un orphelin » doit tomber',
       'orphelins > 0', `orphelins ${fond.orphelins}`, fond.orphelins > 0, { contrePreuve: true })
 
+    /* ── dézoom PROGRESSIF, traits à l'écran : les loupes sont RENDUES puis
+       REMONTÉES (`retirerLoupe(s, true)`) — en legacy, le remontage pose un
+       mesh individuel qui doit être réinscrit dans `mounted` ── */
+    await page.evaluate(async () => {
+      const E = window.__encre
+      for (let k = 0; k < 12; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 0.1)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      }
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    await frame(page, 6)
+    const remonte = await lire()
+    j.cas('après un dézoom progressif (traits toujours à l’écran), les loupes sont rendues ET aucun mesh individuel orphelin',
+      'actifs 0 · orphelins 0 · orphelinsMesh 0 · centre encré',
+      `actifs ${remonte.actifs} · orphelins ${remonte.orphelins} · orphelinsMesh ${remonte.orphelinsMesh} · mounted ${remonte.mounted} · rgb(${remonte.centre.join(',')})`,
+      remonte.actifs === 0 && remonte.orphelins === 0 && remonte.orphelinsMesh === 0 && Math.max(...remonte.centre.map((v, i) => Math.abs(v - [247, 245, 240][i]))) > 40)
+    // on replonge pour que la sortie en une frame trouve des loupes à rendre
+    await page.evaluate(async () => {
+      const E = window.__encre
+      for (let k = 0; k < 12; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      }
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    await frame(page, 3)
+
     /* ── sortie en UNE frame : zoom rendu, puis pan loin des traits ── */
     await page.evaluate(async () => {
       const E = window.__encre
@@ -83,6 +120,8 @@ await jouer('BANC — aucune loupe orpheline après un saut hors d’une pose pr
       'orphelins 0 · loupes avec mesh 0',
       `orphelins ${loin.orphelins} · loupes avec mesh ${loin.loupesAvecMesh} · actifs ${loin.actifs} · mounted ${loin.mounted}`,
       loin.orphelins === 0 && loin.loupesAvecMesh === 0)
+    j.cas('aucun MESH INDIVIDUEL orphelin non plus (toutes causes, loupe rendue puis remontée comprise)',
+      'orphelinsMesh 0', `orphelinsMesh ${loin.orphelinsMesh}`, loin.orphelinsMesh === 0)
     j.cas('toutes les loupes sont RENDUES (les traits sont hors écran)',
       'actifs 0', `actifs ${loin.actifs}`, loin.actifs === 0)
     // LE RENDU PRIME SUR LE TEXTE : loin des traits, le centre de l'écran est
@@ -105,10 +144,12 @@ await jouer('BANC — aucune loupe orpheline après un saut hors d’une pose pr
     j.cas('au retour, les traits sont là (centre encré) et toujours 0 orphelin',
       'centre ≠ papier · orphelins 0',
       `rgb(${retour.centre.join(',')}) · orphelins ${retour.orphelins}`,
-      Math.max(...retour.centre.map((v, i) => Math.abs(v - papier[i]))) > 40 && retour.orphelins === 0)
+      Math.max(...retour.centre.map((v, i) => Math.abs(v - papier[i]))) > 40 && retour.orphelins === 0 && retour.orphelinsMesh === 0)
 
     j.cas('page saine', '0 erreur JS remontée', String(erreurs.length), erreurs.length === 0)
   } finally {
     await fermer()
+    j.cas = cas
+  }
   }
 })
