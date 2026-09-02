@@ -1,7 +1,18 @@
 # Bloc 5 — Proposition de sortie « testeurs » et préparation de la session iPad + Wacom
 
-*Brouillon ouvert au bloc 2 (2026-09-02, ~03:30) ; les chiffres finaux (commits, KO, corpus) sont
-complétés à la fin du bloc 4. RIEN N'EST DÉPLOYÉ NI MERGÉ : ce document PROPOSE.*
+*Ouvert au bloc 2 (2026-09-02, ~03:30), clos à la fin du bloc 4 (2026-09-02, ~08:15). RIEN N'EST
+DÉPLOYÉ NI MERGÉ : ce document PROPOSE.*
+
+## 0. Les chiffres de la campagne (ce que la version testeurs contient)
+
+| | |
+|---|---|
+| Branche / commit de fin | `vague10-theme` — voir « Derniers commits » de etat.md (18 commits de campagne depuis 077cb97, `main` intact à 799d752) |
+| Pupitre de gate | 73/73 lignes avec preuve, 0 KO, 14 MAIN (Tablette ×10, D81-D83, A2), rejoué en entier sur l'arbre final |
+| Constats du gate manuel | n°28, 29, 30, 31, 32 corrigés ; n°33 trouvé et corrigé ; dettes D111, V9, B54, 11A-1, A3 soldées |
+| Corpus des bancs | 138/138 cas joués : 130 OK · 3 KO parqués (O09, Q06, Q17) · 5 MAIN (O17, O18, G34, Q19, Q29) ; 12 KO corrigés |
+| Bancs neufs | origines, echap, alpha-lock, popover, pannes (41/41), a3, barres (20/20), + 4 familles de parcours corpus |
+| Gardes | deux passes hot-path-guard (Opus) par tranche, 0 bloquant laissé ; build 0 à chaque tranche |
 
 ## 1. Ce que serait la version testeurs
 
@@ -37,8 +48,34 @@ Aujourd'hui l'app n'a aucun bouton « Signaler ». Proposition chiffrée, RÉVER
 
 ## 3. La liste exacte de ce qui reste à la main de Reda
 
-*(complétée à la fin : tout l'onglet Tablette, A.2, le ressenti des correctifs des blocs 1-2 listés
-dans leurs scripts de banc « pour Reda », les arbitrages Q1-Q7/T2/T6 avec la proposition de la campagne.)*
+**a) Le matériel (14 lignes du pupitre, filtre « Ce qui reste à ta main » de l'artifact)** : A2
+(prémisse Wacom), D81 / D82 / D83 (paume, iPad), T1 / T3 / T4 / T5 / T7 / T8 / T9 / T10 / T11 / T12
+(onglet Tablette). Chacune porte une consigne prête à jouer ; le script du § 4 les enchaîne.
+
+**b) Les trous assumés du corpus (5 cas MAIN)** : O17 (`getCoalescedEvents` selon le pilote),
+O18 (chute d'échantillonnage à la sortie de la fenêtre), G34 (inertie du panneau calques au vrai
+doigt), Q19 (sonde « trop tôt » après ⇧⌘Z — prouvée, à sentir), Q29 (30 min de fuzz continu :
+aucun banc ne le joue à cette échelle ; à lancer une nuit sur le Mac, `?seed=8000` + `perf()` en console).
+
+**c) Le ressenti des correctifs** (chaque tranche a laissé un script « pour Reda » dans son
+compte-rendu) : encre fine (bloc1 — rafale de molette, butée de précision, toast de refus) ;
+Alpha Lock pendant le glisser et sous opacité < 1 (n°29/n°33 : auto-assombrissement pendant le
+geste, dédupliqué au lâcher) ; Entrée / Échap (n°30) ; fermeture des popovers au premier geste
+(n°32) ; nœud jaune sous la boîte et cadre orienté (n°28) ; les deux barres de sélection (bloc 3,
+préférence « Barre de sélection » pour revenir au modal) ; booléens après lasso à main levée,
+onglet « Automatic N % », Simplifier qui se referme, ⌘V à vide, dupliquer un calque avec ses
+effets et ses réglages (bloc 4, script § 4 de bloc4.md/agent).
+
+**d) Les arbitrages à confirmer ou renverser (tous réversibles, tous notés)** : pupitre Q1-Q7,
+T2, T6 (§ 4 ci-dessous, avec la proposition de la campagne) ; bloc 2 : 5 arbitrages dans bloc2.md
+(plafond export 12 Mpx gardé, trait translucide sous verrou visible mais plus dense, ⏎ ferme puis
+valide…) ; bloc 3 : questions de maquette-n31.md § « Questions laissées à Reda » et § « Ce que
+l'implémentation a tranché en plus » ; bloc 4 : A1-A6 de bloc4.md (armement des booléens qui
+survit au chemin ouvert, asymétrie ⌘V / Coller système, copie verrouillée d'un calque verrouillé,
+collage-en-calque partiel) et les trois parqués O09 / Q06 / Q17 (docs/gate-manuel-constats.md).
+
+**e) Les gestes publics** : poser le tag `v0.9-testeurs`, choisir Vercel ou Pages, merger sur
+`main` — aucun n'a été fait.
 
 ## 4. Préparation de la session iPad + Wacom — script ligne par ligne
 

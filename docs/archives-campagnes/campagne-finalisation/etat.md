@@ -4,19 +4,19 @@ Démarrage : 2026-09-01 (soir), branche `vague10-theme` à bf99a30, `main` intac
 Goal actif : blocs 0 → 5 (voir docs/prompts-reprise.md § CAMPAGNE FINALISATION), borne 24 h / 300 tours.
 
 ## Bloc en cours
-Bloc 3 — deux barres de sélection (implémenteur Opus, worktree scratchpad/wt-bloc3, serveur 5176) ; en parallèle dette 11A-1 (persist.ts). Progression ≈ 68 %.
+Bloc 4 en CLÔTURE (rejeu complet du pupitre sur l'arbre final en cours, 8 onglets) ; bloc 5 rédigé (sortie-testeurs.md § 0-3 finaux). Ensuite : verser, republier, commit bloc 4 + bloc 5.
 
 ## Lignes jouées
-73/73, 0 sans preuve (52 OK · 3 KO · 18 MAIN)
+Pupitre 73/73, 0 sans preuve (0 KO, 14 MAIN) — rejeu final en cours. Corpus 138/138 : 130 OK · 3 KO parqués (O09, Q06, Q17) · 5 MAIN (O17, O18, G34, Q19, Q29).
 
 ## KO ouverts / fermés
-Aucun KO ouvert du pupitre (73/73, 0 KO au rejeu complet). Constats 28-32 + n°33 corrigés.
+Aucun KO ouvert. Corpus : 12 KO corrigés (E17, E21-23, E42, O13, O28, O30, G20, G30 + G30bis, Q16, Q24), 1 réfuté (E30), 3 parqués motivés (docs/gate-manuel-constats.md). Arbitrages A1-A6 dans bloc4.md.
 
 ## Derniers commits
-3c71461 (bloc 2 clos), 6da69d9 (N28), d664bf5 (N32), eb3507f (N30), f191b52 (N29+33), 1e59910 (B54), 0d558ba (V9), 2ffbcab (D111), cb929ec (bloc 1), 077cb97 (bloc 0). main intact 799d752.
+vague10-theme : 652b142 (G30bis), bf805f0 (G20), a5ad386 (O13/O28), 0737cc0 (E21-23/E17/E42/O30/G30), d91f755 (bloc 3), cfc0493 (A3), 7fb975b (11A-1), 3c71461 (bloc 2 clos) … 077cb97. main intact 799d752. Worktrees retirés.
 
 ## Prochain pas
-Bloc 3 : garde ×2 → cherry-pick → commit ; 11A-1 : garde → commit ; puis A3 ; puis workflow corpus E/G/O/Q (bloc 4) sur l'arbre final ; bloc 5.
+Fin du rejeu pupitre → `node bancs/pupitre-joue.mjs` (73/73, 0 sans preuve) → republier l'artifact b04e3d0a → commit bloc 4 (parcours corpus, joue, captures, docs, harnais, leçons) → commit bloc 5 → mémoire → bloc ÉTAT final.
 
 ## Journal
 - 2026-09-01 22:50 — vérifications faites (context7, chrome-devtools, superpowers 6.3.0), dossier créé.
@@ -28,3 +28,5 @@ Bloc 3 : garde ×2 → cherry-pick → commit ; 11A-1 : garde → commit ; puis 
 - 2026-09-02 02:45 — N30 committé (eb3507f) après deux gardes ; N32 lancé. Question ouverte (2e garde N30) : pointe posée dans la boîte sans mouvement, ⏎ est refusé avec toast mais Échap désélectionne en silence — à rendre cohérent (désarmer, garder la sélection) dans la tranche N28.
 - 2026-09-02 04:16 — N32 committé (d664bf5) ; N28 livré (jaune sous la boîte, cadre orienté englobant, marqueur « Cadre », Échap posé désarme) + mémo de coût après garde ; parcours N29 réparé (dette d'instrument créée par N32) ; brouillon sortie-testeurs.md écrit.
 - 2026-09-02 04:35 — bloc 2 CLOS (3c71461) : rejeu complet 73/73, 0 KO, pupitre republié ; bloc 3 lancé en worktree ; 11A-1 lancé.
+- 2026-09-02 05:56 — 11A-1 (7fb975b) et A3 (cfc0493) soldées avec chiffres ; bloc 3 committé en worktree (bb29cde) après deux gardes ; workflow corpus lancé (wf_e8bfedbc-909).
+- 2026-09-02 08:10 — bloc 4 : correcteur main.ts (5 KO) committé 0737cc0 après deux gardes (5 réserves appliquées) ; cherry-picks nav a5ad386 et rowdrag bf805f0 ; G30bis trouvé par la garde et committé 652b142 ; rejeu final E/G/O/Q = 130 OK · 3 parqués · 5 MAIN (E28 en Chrome réel OK, G32 et Q24 = dettes d'instrument reroutées) ; bloc 5 rédigé.
