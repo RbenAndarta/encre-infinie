@@ -209,9 +209,19 @@ if (process.argv.includes('--capture')) {
    * avec lui le défaut qu'il venait d'attraper. Un garde qui prévient après
    * coup ne garde rien.
    *
-   * Vérifié DEUX fois : avant de dépenser deux minutes de relevé, et à nouveau
-   * juste avant d'écrire, sur la propreté relevée par `relever()` lui-même —
-   * l'arbre a pu changer entre les deux.
+   * DEUX RELEVÉS D'IDENTITÉ QUI ENCADRENT VRAIMENT LE TRAVAIL, et le second
+   * n'est pas celui du témoin. `relever()` prend son `identite()` à sa PREMIÈRE
+   * ligne, avant d'ouvrir deux navigateurs et de tenir la pointe 1,4 s par
+   * forme : `out.propre` date donc du même instant que `depart`, et un garde
+   * bâti dessus laisserait passer toute modification de `src` survenue PENDANT
+   * le relevé — c'est-à-dire pendant la quasi-totalité de la fenêtre à couvrir.
+   *
+   * L'identité de fin est donc relue ICI, après le relevé et avant l'écriture.
+   * Ce qui est ÉCRIT dans le témoin reste celui du DÉBUT (`out.build`,
+   * `out.propre`) : c'est l'état sous lequel les empreintes ont commencé à être
+   * prises, et c'est lui qui doit être annoncé. On exige simplement que les
+   * deux bouts COÏNCIDENT — même commit, propre des deux côtés — faute de quoi
+   * le témoin porterait une identité qu'il n'a pas eue tout du long.
    */
   const depart = identite()
   if (!depart.propre) {
@@ -221,8 +231,13 @@ if (process.argv.includes('--capture')) {
     process.exit(1)
   }
   const out = await relever()
-  if (!out.propre) {
-    console.error(`\n✗ REFUS — \`src\` a été MODIFIÉ pendant le relevé : rien n’a été écrit.`)
+  const arrivee = identite()
+  if (!arrivee.propre || arrivee.build !== depart.build) {
+    console.error(`\n✗ REFUS — l’arbre a BOUGÉ pendant le relevé : rien n’a été écrit.`)
+    console.error(`  départ  : ${depart.build} · src propre`)
+    console.error(`  arrivée : ${arrivee.build} · src ${arrivee.propre ? 'propre' : 'MODIFIÉ'}`)
+    console.error(`  Les empreintes ne portent donc pas toutes sur le même code. Recommence`)
+    console.error(`  sur un arbre stable — le témoin existant n’a pas été touché.`)
     process.exit(1)
   }
   writeFileSync(FICHIER_BASE, JSON.stringify(out, null, 1))
