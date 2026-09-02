@@ -192,16 +192,60 @@ function fusionnerNoeuds(enBase: unknown, enMemoire: unknown): unknown {
   return out
 }
 
+/**
+ * L'OUVERTURE BLOQUÉE (11A-1, panne c) — une AUTRE fenêtre tient encore la
+ * base et empêche la nôtre de s'ouvrir. Une classe à part, et pas un message
+ * parmi d'autres : c'est la seule cause d'échec d'ouverture qui ait une SORTIE
+ * (fermer les autres onglets), et l'appelant doit pouvoir la nommer à
+ * l'utilisateur au lieu de dire « IndexedDB indisponible ».
+ */
+export class OuvertureBloquee extends Error {}
+
+/**
+ * ⚠️ `onblocked` EST OBLIGATOIRE (11A-1, panne c). Sans lui, une ouverture
+ * bloquée ne rend NI `success` NI `error` : la promesse ne se règle **jamais**.
+ * Au démarrage c'est un `await` de top-level — l'évaluation du module se
+ * suspend pour toujours, donc pas de `catch`, pas de bandeau, et rien de ce qui
+ * suit ne s'exécute ; à la bascule de Galerie, c'est `occupe = true` à vie
+ * (panneau ouvert et non refermable). Une promesse qui ne se règle pas n'est
+ * pas une attente, c'est une panne muette : on REFUSE, et on dit pourquoi.
+ *
+ * `regle` garde les trois sorties parce qu'elles ne s'excluent pas : `blocked`
+ * peut être suivi, quand l'autre onglet se ferme, d'un `success` en retard.
+ * Une connexion arrivée après le refus est FERMÉE — la garder ouverte
+ * bloquerait à son tour la fenêtre qu'on vient d'inviter à recharger.
+ */
 function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, DB_VERSION)
+    let regle = false
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains('strokes')) db.createObjectStore('strokes', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta')
     }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error as Error)
+    req.onsuccess = () => {
+      if (regle) {
+        req.result.close()
+        return
+      }
+      regle = true
+      resolve(req.result)
+    }
+    req.onerror = () => {
+      if (regle) return
+      regle = true
+      reject(req.error as Error)
+    }
+    req.onblocked = () => {
+      if (regle) return
+      regle = true
+      reject(
+        new OuvertureBloquee(
+          'une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger »',
+        ),
+      )
+    }
   })
 }
 
@@ -271,6 +315,23 @@ export class Persistence {
    * appellerait le rappel « le calme est revenu », y compris quand rien n'a
    * jamais échoué. */
   private echecSignale = false
+  /**
+   * UNE SEULE RÉOUVERTURE AUTOMATIQUE PAR DOCUMENT (11A-1, panne b). Bornée, et
+   * c'est le point : une réouverture qui se relance à chaque perte ferait une
+   * BOUCLE DE FOND de période 800 ms sur une base définitivement morte —
+   * invisible aux bancs, qui ne comptent pas les timers. Une tentative rattrape
+   * la fermeture accidentelle (éviction de stockage) ; la seconde perte est une
+   * panne, et une panne se DIT au lieu de se rejouer.
+   */
+  private reouvertureTentee = false
+  /**
+   * LE JETON DE LA CONNEXION COURANTE — incrémenté à chaque `init` et à chaque
+   * `close`. Une réouverture est asynchrone : entre sa demande et son arrivée,
+   * `close()` (bascule de Galerie) ou `init(autre)` ont pu passer. Sans ce
+   * jeton, la connexion en retard s'installerait par-dessus, et les 800 ms
+   * suivantes écriraient l'encre du document PRÉCÉDENT dans la base du nouveau.
+   */
+  private generation = 0
 
   constructor(
     private snapshot: (id: number) => SavedStroke | null,
@@ -279,6 +340,17 @@ export class Persistence {
      * calme. Il existe parce qu'un message d'alarme qui ne sait pas se retirer
      * devient du bruit, et qu'on n'y croit plus la fois d'après. */
     private onReprise?: () => void,
+    /**
+     * APPELÉ quand l'écriture cesse POUR DE BON (11A-1, panne b : connexion
+     * perdue et non rouverte, ou base reprise par une autre fenêtre).
+     *
+     * ⚠️ Ce n'est PAS `onEchec` : celui-là dit « ton travail est là, il repart »,
+     * ce qui serait FAUX ici — plus rien ne repartira de la session. Une phrase
+     * fausse à l'instant où elle s'affiche est pire qu'un silence (banc de
+     * l'écriture refusée, bloquant n°1 de la garde). Absent, on retombe sur la
+     * console : muet dans l'interface, mais jamais menteur.
+     */
+    private onPanne?: (raison: string) => void,
   ) {}
 
   /**
@@ -382,6 +454,118 @@ export class Persistence {
   }
 
   /**
+   * ═══ LA CONNEXION SE SURVEILLE (11A-1, panne b) ═══
+   *
+   * Une base ouverte peut se fermer SANS que personne ici ne l'ait demandé :
+   * une autre fenêtre lance une migration (`versionchange`), ou le navigateur
+   * force la fermeture (éviction de stockage, base abîmée — `close`). Ces deux
+   * événements n'étaient écoutés par personne : le premier signe de la panne
+   * était `db.transaction()` qui jette 800 ms plus tard, depuis un `setTimeout`
+   * où plus aucun appelant ne peut la rattraper.
+   *
+   * Les deux causes ne se traitent PAS pareil :
+   *  • `versionchange` — une autre fenêtre attend qu'on lâche la base. On la
+   *    lâche (sans quoi on la bloque, panne c vue de l'autre côté) et on NE
+   *    ROUVRE PAS : rouvrir aussitôt rendrait sa migration impossible. Panne
+   *    définitive de notre côté, sortie = recharger.
+   *  • `close` — fermeture subie. Une réouverture (une seule) a de bonnes
+   *    chances d'aboutir, et le travail est toujours en file.
+   */
+  private surveillerConnexion(db: IDBDatabase): void {
+    db.onversionchange = () => {
+      if (this.db !== db) return
+      this.perteConnexion('une autre fenêtre met la base à jour', true)
+    }
+    db.onclose = () => {
+      if (this.db !== db) return
+      this.perteConnexion('la base s’est fermée toute seule', false)
+    }
+  }
+
+  /**
+   * LA CONNEXION EST TOMBÉE — le point de passage UNIQUE des trois façons de
+   * l'apprendre (`versionchange`, `close`, et `transaction()` qui jette).
+   *
+   * Ce qu'il fait, et rien de plus : il OUBLIE la connexion morte (donc plus
+   * une seule tentative d'écriture dessus — `flush` sort sur son garde `!db`),
+   * il GARDE le travail en file (`dirty` et les onze marques ne sont pas
+   * touchées : la perte est constatée AVANT que `flush` ne vide quoi que ce
+   * soit), il PARLE, et il tente UNE réouverture quand elle a un sens.
+   */
+  private perteConnexion(quoi: string, fatale: boolean): void {
+    const db = this.db
+    if (db === null) return // déjà constatée par l'un des trois chemins
+    this.db = null
+    try {
+      db.close()
+    } catch {
+      /* déjà fermée : c'est justement le cas qu'on traite */
+    }
+    // LA LECTURE SEULE N'A RIEN À DIRE NI RIEN À ROUVRIR (réserve 3 de la
+    // garde). `?ro=1` ou verrou perdu : cet onglet ne doit RIEN écrire, et son
+    // état est déjà annoncé par le bandeau de lecture seule. Rouvrir lui
+    // donnerait une connexion qu'il n'utilisera jamais — et cette connexion
+    // bloquerait la migration de l'onglet de travail, c'est-à-dire la panne (c)
+    // provoquée par le correctif de la panne (b).
+    if (!this.enabled) return
+    this.echecSignale = true
+    if (fatale || this.reouvertureTentee) {
+      this.annoncerPanne(`la base n’est plus accessible (${quoi}) — plus rien ne sera enregistré`)
+      return
+    }
+    this.reouvertureTentee = true
+    console.warn(`[encre] connexion à la base perdue (${quoi}) — réouverture`)
+    // Message TRANSITOIRE, et il dit vrai : rien n'a été vidé, la file part au
+    // prochain flush. C'est `onReprise` (sur le `complete` de ce flush-là) qui
+    // l'effacera.
+    this.onEchec?.(`la connexion à la base s’est fermée (${quoi}) — elle se rouvre, ton travail est en file`)
+    const gen = this.generation
+    const base = this.base
+    openDb(base)
+      .then((neuve) => {
+        // Le jeton, pas le nom de base : `close()` puis `init(même base)` rend
+        // le nom identique alors que la connexion attendue n'est plus celle-ci.
+        if (this.generation !== gen || this.db !== null) {
+          neuve.close()
+          return
+        }
+        this.db = neuve
+        this.surveillerConnexion(neuve)
+        // Ré-armer le minuteur, comme `reprendre` : sans lui la file dormirait
+        // jusqu'à la prochaine action de l'utilisateur — et s'il pose son stylet
+        // et ferme l'onglet, la réouverture n'aurait servi à rien.
+        this.schedule()
+      })
+      .catch((err) => {
+        if (this.generation !== gen) return
+        console.warn('[encre] réouverture de la base impossible', err)
+        this.annoncerPanne(
+          `la base ne se rouvre plus (${err instanceof Error ? err.message : String(err)}) — plus rien ne sera enregistré`,
+        )
+      })
+  }
+
+  /** LE NIVEAU FATAL, vu d'ici. La console reçoit TOUJOURS la trace : un
+   * appelant qui ne branche pas `onPanne` (bancs, tests) ne doit pas rendre la
+   * panne invisible pour autant. */
+  private annoncerPanne(raison: string): void {
+    console.error(`[encre] ENREGISTREMENT SUSPENDU — ${raison}`)
+    this.panneAnnoncee = true
+    this.onPanne?.(raison)
+  }
+
+  /**
+   * UNE PANNE A-T-ELLE ÉTÉ ANNONCÉE ET PAS ENCORE DÉMENTIE ? (réserve 4 de la
+   * garde.) Le bandeau fatal n'a pas de sortie par contrat — sauf quand son
+   * état cesse d'être VRAI, et c'est exactement ce qui arrive quand une base
+   * se rouvre : `init` a réussi, l'écriture repart, et un bandeau qui dirait
+   * encore « ton travail n'est plus sauvegardé » mentirait (règle UX de Reda,
+   * même raisonnement que `leverSuspensionPreservation`). C'est `init` qui le
+   * consomme et le rend à l'appelant : ici on ne connaît pas le DOM.
+   */
+  private panneAnnoncee = false
+
+  /**
    * Ouvre `base` et rend tout ce qu'elle contient. Le nom par défaut est celui
    * du document historique : un appelant qui l'ignore obtient exactement le
    * comportement d'avant la 7.4, à l'octet près.
@@ -415,9 +599,47 @@ export class Persistence {
     texte: unknown
     /** GRAIN (8.9) — taille du motif, réglage de document. Clef additive. */
     grain: unknown
+    /**
+     * L'ÉCRITURE REPART APRÈS UNE PANNE ANNONCÉE (réserve 4 de la garde) — la
+     * SEULE sortie du bandeau fatal de connexion, et elle est rendue à
+     * l'appelant plutôt que criée par un rappel de plus : `persist` ne connaît
+     * pas le DOM, et c'est `main.ts` qui sait quel bandeau occupe la voie.
+     *
+     * Vrai UNIQUEMENT quand une panne avait été annoncée AVANT cette ouverture.
+     * Une ouverture ordinaire rend `false` : sans cette garde, chaque bascule
+     * effacerait un bandeau qu'elle n'a pas le droit de toucher (lecture seule,
+     * préservation).
+     */
+    repriseApresPanne: boolean
   }> {
-    this.db = await openDb(base)
+    // LE JETON AVANT L'ATTENTE (11A-1, panne b) : une réouverture partie juste
+    // avant peut aboutir PENDANT cet `await`. Invalidée d'emblée, elle se
+    // referme d'elle-même au lieu de s'installer — sinon elle deviendrait une
+    // connexion ouverte que plus personne ne tient, et qui bloquerait la
+    // prochaine migration.
+    const gen = ++this.generation
+    const neuve = await openDb(base)
+    // ET RELU AU RETOUR (réserve 5 de la garde) : l'ouverture, elle aussi, dure.
+    // Un `close()` ou un `init(autre)` passé pendant cette attente rend CETTE
+    // ouverture périmée — l'installer rouvrirait une base que quelqu'un vient
+    // de fermer, et rendrait un document qui n'est plus celui qu'on demande.
+    // Même règle que la réouverture, au même endroit du raisonnement.
+    if (this.generation !== gen) {
+      neuve.close()
+      throw new Error('ouverture périmée — un autre document a été demandé pendant l’ouverture')
+    }
+    this.db = neuve
     this.base = base
+    // Le crédit de réouverture repart à chaque OUVERTURE RÉUSSIE (`init`), et
+    // non à chaque connexion : une réouverture automatique ne le rend PAS, sinon
+    // deux pertes successives rejoueraient la boucle qu'il sert à borner.
+    this.reouvertureTentee = false
+    this.surveillerConnexion(this.db)
+    // La mémoire de la panne se CONSOMME ici : l'état « plus rien ne sera
+    // enregistré » vient de cesser d'être vrai, et il ne doit pas re-signaler
+    // une reprise à la bascule suivante.
+    const apresPanne = this.panneAnnoncee
+    this.panneAnnoncee = false
     // La date d'écriture appartient à la BASE, pas à la session : la garder en
     // changeant de document ferait dater le nouveau des travaux de l'ancien.
     this.lastWriteAt = 0
@@ -515,6 +737,7 @@ export class Persistence {
           texte: txReq.result ?? null,
           grain: grReq.result ?? null,
           noeuds: ndReq.result ?? null,
+          repriseApresPanne: apresPanne,
         })
       }
       tx.onerror = () => reject(tx.error as Error)
@@ -669,7 +892,26 @@ export class Persistence {
    */
   compact(count: number, noeuds?: unknown): void {
     if (!this.db || !this.enabled) return
-    const tx = this.db.transaction(noeuds === undefined ? ['strokes'] : ['strokes', 'meta'], 'readwrite')
+    // Le MÊME garde que `flush` (11A-1, panne b) : ce site-ci est appelé depuis
+    // le chargement, où une exception synchrone abandonnerait la compaction au
+    // milieu — et la leçon n°105 dit qu'un motif corrigé à un seul de ses deux
+    // sites n'est pas corrigé.
+    //
+    // ⚠️ MAIS FATALE ICI, ET C'EST LA DIFFÉRENCE (réserve 1 de la garde) : une
+    // compaction perdue n'a AUCUNE file de reprise — elle ne se rejoue jamais.
+    // Les clefs ≥ `count` survivent alors sur le disque, et le prochain trait
+    // dessiné prend une clef déjà occupée : c'est la leçon n°36 mot pour mot,
+    // l'écrasement silencieux qui a déjà coûté un trait à Reda. La rejouer en
+    // TRANSITOIRE afficherait « ton travail est en file » alors que rien n'est
+    // en file : un message faux au moment où il s'affiche.
+    let tx: IDBTransaction
+    try {
+      tx = this.db.transaction(noeuds === undefined ? ['strokes'] : ['strokes', 'meta'], 'readwrite')
+    } catch (err) {
+      console.warn('[encre] compaction impossible', err)
+      this.perteConnexion('la base a refusé la compaction du chargement', true)
+      return
+    }
     const store = tx.objectStore('strokes')
     for (let i = 0; i < count; i++) {
       const snap = this.snapshot(i)
@@ -708,6 +950,18 @@ export class Persistence {
       clearTimeout(this.timer)
       this.timer = null
     }
+    /**
+     * ⚠️ LA PERTE SILENCIEUSE DE LA BASCULE (réserve 2 de la garde). Sous
+     * connexion perdue, `flush` rend `null` exactement comme s'il n'y avait rien
+     * à écrire — et l'appelant enchaîne `close()` puis `init(autre)`, qui VIDE
+     * `dirty` et les onze marques. Jusqu'à 800 ms d'encre et la pose de la
+     * caméra disparaissent alors sans un mot, juste après un bandeau qui venait
+     * de promettre « ton travail est en file ». On ne peut plus les écrire ;
+     * on peut au moins ne pas mentir sur leur sort.
+     */
+    if (this.db === null && !this.rienAEcrire()) {
+      this.annoncerPanne('des écritures en attente n’ont pas pu être enregistrées avant la bascule')
+    }
     const tx = this.flush()
     if (tx === null) return Promise.resolve()
     return new Promise((resolve) => {
@@ -734,33 +988,63 @@ export class Persistence {
       clearTimeout(this.timer)
       this.timer = null
     }
+    // Le jeton AVANT la fermeture : une réouverture demandée juste avant ce
+    // `close` ne doit pas s'installer après lui (11A-1, panne b).
+    this.generation++
     this.db?.close()
     this.db = null
+  }
+
+  /**
+   * LES DOUZE FILES SONT-ELLES VIDES ? L'early-out de `flush`, EXTRAIT (réserve
+   * 2 de la garde) — parce que `flushNow` a besoin de poser la même question
+   * SANS lancer d'écriture : `flush` rend `null` aussi bien pour « rien à
+   * écrire » que pour « plus de base », et ces deux `null`-là ne veulent pas
+   * dire la même chose à l'instant d'une bascule de document.
+   */
+  private rienAEcrire(): boolean {
+    return (
+      !this.dirty.size &&
+      !this.cameraDirty &&
+      !this.layersDirty &&
+      !this.groupsDirty &&
+      !this.backgroundDirty &&
+      !this.bookmarksDirty &&
+      // `guidesSale` / `texteSale` et non la valeur : elle peut légitimement
+      // être `null` (« efface la clef »), et un garde qui teste la valeur
+      // laisserait cette écriture-là dormir. Trouvé au banc — les réglages
+      // n'atteignaient le disque QUE lorsqu'autre chose était sale par
+      // hasard, ce qui est le pire des symptômes : intermittent.
+      !this.guidesSale &&
+      !this.texteSale &&
+      !this.grainSale
+    )
   }
 
   /** Rend la transaction lancée (ou `null` : rien à écrire), pour que
    * `flushNow` puisse en attendre la fin. Le chemin débouncé l'ignore. */
   private flush(): IDBTransaction | null {
-    if (
-      !this.db ||
-      (!this.dirty.size &&
-        !this.cameraDirty &&
-        !this.layersDirty &&
-        !this.groupsDirty &&
-        !this.backgroundDirty &&
-        !this.bookmarksDirty &&
-        // `guidesSale` / `texteSale` et non la valeur : elle peut légitimement
-        // être `null` (« efface la clef »), et un garde qui teste la valeur
-        // laisserait cette écriture-là dormir. Trouvé au banc — les réglages
-        // n'atteignaient le disque QUE lorsqu'autre chose était sale par
-        // hasard, ce qui est le pire des symptômes : intermittent.
-        !this.guidesSale &&
-        !this.texteSale &&
-        !this.grainSale)
-    )
+    if (!this.db || this.rienAEcrire()) return null
+    /**
+     * ⚠️ `db.transaction()` JETTE EN SYNCHRONE (`InvalidStateError`) quand la
+     * connexion a été fermée sans nous — et on est ici dans un `setTimeout`,
+     * c'est-à-dire sans aucun appelant pour rattraper. Avant ce garde :
+     * exception non rattrapée, puis le trait suivant reprogramme et rejette de
+     * nouveau, indéfiniment, sans qu'un mot n'atteigne l'utilisateur (11A-1,
+     * panne b). RIEN n'a encore été vidé à cet instant : la file entière est
+     * intacte, et c'est ce qui rend la reprise gratuite.
+     */
+    let tx: IDBTransaction
+    try {
+      tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
+    } catch (err) {
+      console.warn('[encre] transaction impossible', err)
+      this.perteConnexion('la base a refusé d’ouvrir une transaction', false)
       return null
+    }
+    // APRÈS la transaction, jamais avant : dater une écriture qui n'a même pas
+    // pu commencer ferait mentir la Galerie sur l'âge du document.
     this.lastWriteAt = Date.now()
-    const tx = this.db.transaction(['strokes', 'meta'], 'readwrite')
     const store = tx.objectStore('strokes')
     // LE LOT est constitué AVANT que les champs ne soient vidés — c'est la
     // seule fenêtre où l'on sait encore ce que cette transaction emporte.

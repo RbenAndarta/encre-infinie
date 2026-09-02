@@ -403,7 +403,7 @@ import {
   type QuickAction,
 } from './quickmenu'
 import { History, type HistoryOp, type StrokeGeom } from './history'
-import { Persistence, detientVerrouEcriture, prendreVerrouEcriture } from './persist'
+import { Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee } from './persist'
 import {
   E as ETAGE_E,
   etageSelfTest,
@@ -6098,6 +6098,56 @@ function leverSuspensionPreservation(): void {
   b.el.hidden = true
   b.txt.textContent = ''
   document.body.classList.remove('sans-sauvegarde')
+}
+
+/**
+ * 11A-1 — LA SORTIE DU FATAL DE CONNEXION, la seconde et dernière exception au
+ * contrat « une panne ne se masque pas ».
+ *
+ * Le fatal de connexion (base fermée, non rouverte) laisse `persist.enabled` à
+ * vrai : il dit que la BASE est morte, pas que l'application refuse d'écrire.
+ * Une bascule de document rouvre une base et l'écriture repart pour de bon — à
+ * cet instant, « ton travail n'est plus sauvegardé » devient FAUX, et un bandeau
+ * qui resterait mentirait (règle UX de Reda, exactement le raisonnement de
+ * `leverSuspensionPreservation`).
+ *
+ * ⚠️ CE QUI SE LÈVE EST UN ÉTAT, PAS UN INCIDENT. Le bandeau porte un ÉTAT
+ * (« ça n'enregistre plus »), qui cesse d'être vrai ; ce qui s'est PASSÉ (des
+ * écritures perdues juste avant la bascule) a été annoncé À SON INSTANT, par le
+ * bandeau fatal, et sa trace durable est la console. Il n'y a volontairement PAS
+ * de toast ici : `basculer` en émet un sur le succès de la bascule, dans le même
+ * tour, et il l'écraserait — un indicateur invisible là où il compte est le
+ * défaut n°93, pas un filet. Porter l'incident jusqu'au message de la bascule
+ * demande de le faire remonter par le bilan de `changerBaseDocument` : c'est une
+ * tranche à part, laissée en arbitrage plutôt que faite à moitié.
+ *
+ * DEUX FATALS NE SE LÈVENT PAS ICI, et c'est délibéré : la LECTURE SEULE (son
+ * état reste vrai — rouvrir un document n'a pas rendu le verrou d'écriture) et
+ * la PRÉSERVATION (elle a sa propre sortie, un réimport sain).
+ */
+function leverSuspensionPanne(): void {
+  // `!persist.enabled` (seconde garde 11A-1) : un fatal d'une AUTRE cause (base
+  // précédente irrécupérable) a coupé l'écriture sans consommer `panneAnnoncee` ;
+  // lever le bandeau là serait « dessiner sans enregistrer, en silence ».
+  if (sauvegardeSuspendue === null || lectureSeule || preservationActive || !persist.enabled) return
+  const motif = sauvegardeSuspendue
+  sauvegardeSuspendue = null
+  ecritureRefuseeMotif = null
+  const b = bandeauSauvegarde()
+  if (b !== null) {
+    b.el.hidden = true
+    b.txt.textContent = ''
+    document.body.classList.remove('sans-sauvegarde')
+  }
+  console.log(`[encre] enregistrement REPRIS (incident précédent : ${motif})`)
+  // La perte de la BASCULE (seconde garde 11A-1) : c'est la même opération qui
+  // l'annonce et la lève — un fatal effacé en quelques dizaines de ms n'est pas
+  // lu. On le REMPLACE par le transitoire, qui reste jusqu'au retour du calme.
+  if (/avant la bascule/.test(motif)) {
+    montrerBandeau(
+      'Des écritures en attente ont été perdues à la bascule — les dernières secondes du document précédent ne sont pas sur le disque. Ouvre-le et vérifie.',
+    )
+  }
 }
 
 /**
@@ -17487,7 +17537,10 @@ const persist = new Persistence((id) => {
  * compromis complet est écrit au doc-comment du bandeau, là où on atterrit.
  */
 (raison) => avertirEcritureRefusee(raison),
-(() => ecritureReprise()))
+(() => ecritureReprise()),
+// 11A-1 (b) : le niveau FATAL — connexion perdue et non rouverte. Là, la phrase
+// fatale est vraie à l'instant où elle s'affiche.
+((raison) => suspendreSauvegarde(raison)))
 {
   const params = new URLSearchParams(location.search)
   const param = params.get('seed')
@@ -17540,7 +17593,9 @@ const persist = new Persistence((id) => {
     } catch (err) {
       console.warn('[encre] persistance indisponible', err)
       persist.enabled = false
-      suspendreSauvegarde('IndexedDB indisponible au démarrage')
+      // 11A-1 (c) : une ouverture BLOQUÉE se nomme (un autre onglet tient une
+      // version antérieure), au lieu d'un « indisponible » qui ne dit pas quoi faire.
+      suspendreSauvegarde(err instanceof OuvertureBloquee ? err.message : 'IndexedDB indisponible au démarrage')
     }
   }
 }
@@ -20266,6 +20321,9 @@ async function changerBaseDocument(base: string): Promise<{
   let data: Awaited<ReturnType<Persistence['init']>>
   try {
     data = await persist.init(base)
+    // 11A-1 (réserve 4) : l'ouverture a réussi APRÈS une panne annoncée —
+    // l'écriture repart, donc le bandeau fatal cesse d'être vrai.
+    if (data.repriseApresPanne) leverSuspensionPanne()
   } catch (err) {
     // La nouvelle base n'a pas voulu : on rouvre l'ancienne et on n'a rien
     // démonté. Si MÊME ça échoue, la persistance est morte pour la session et il
@@ -20280,7 +20338,9 @@ async function changerBaseDocument(base: string): Promise<{
       if (!lectureSeule && !(await prendreVerrouEcriture(precedente))) {
         passerEnLectureSeule('un autre onglet a pris la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
       }
-      await persist.init(precedente)
+      // Même règle qu'au chemin nominal : si la précédente se rouvre après une
+      // panne, l'écriture repart sur ELLE, et le bandeau doit tomber.
+      if ((await persist.init(precedente)).repriseApresPanne) leverSuspensionPanne()
     } catch (err2) {
       persist.enabled = false
       console.warn('[encre] base précédente irrécupérable', err2)

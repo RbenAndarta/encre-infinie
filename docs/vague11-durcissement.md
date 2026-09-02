@@ -51,7 +51,25 @@ DOM, donc gagnante) — c'est-à-dire précisément à l'endroit où sa seconde 
 se déclenche. Corrigé : liste blanche, z-72, un occupant par voie. **Leçon
 n°93.**
 
-### 11A-1 — Les trois pannes de persistance encore MUETTES ⚠️ OUVERT
+### 11A-1 — Les trois pannes de persistance encore MUETTES ✅ SOLDÉE (2026-09-02, campagne de finalisation)
+
+**Bilan chiffré** (banc `npm run banc:pannes`, 26/26, joué ROUGE sur l'arbre nu : 8 OK · 17 KO) :
+- **(a)** était DÉJÀ fermée avant cette tranche par 11A-0/11A-2 (`Lot`, `abort`/`error` écoutés,
+  `reprendre()` réinjecte dans `dirty`) — la ligne ci-dessous est périmée ; rejouée par
+  `banc:ecriture-refusee` 19/19 (65/65 traits sur le disque, bandeau vu puis retiré).
+- **(b)** `transaction()` qui jette : avant 1 `pageerror` non rattrapé, bandeau jamais vu, aucune
+  reprise ; après 0 `pageerror`, bandeau vu puis effacé, 1 réouverture, 30/30 sur le disque.
+  Connexion morte pour de bon : avant 2 `pageerror` par cycle et `lastWriteAt` qui avançait de
+  4 431 ms sur des écritures inexistantes ; après 0 `pageerror`, bandeau FATAL « Enregistrement
+  suspendu — … Exporte-le, puis recharge », `lastWriteAt` figé au bit, réouverture bornée à UNE.
+- **(c)** ouverture bloquée : avant promesse pendue (> 8 s) et `galerie().occupe = true` à vie, ou
+  application qui ne démarre pas ; après promesse réglée (`OuvertureBloquee`), `occupe` retombe,
+  bandeau fatal nommé, l'app démarre et dessine sans persistance.
+Reste nommé : `flushNow()` sous connexion perdue résout en silence puis `init(autre)` vide `dirty`
+(≤ 800 ms de traits perdus si une bascule de document tombe sur une connexion morte) ; 11A-2 :
+`lastWriteAt` non restauré par `reprendre()` sur abort.
+
+*(texte d'origine conservé ci-dessous)*
 
 Le bandeau ne couvre que les deux sites qui posent `persist.enabled = false`.
 La garde en a trouvé **trois autres par lesquelles l'écriture cesse sans que

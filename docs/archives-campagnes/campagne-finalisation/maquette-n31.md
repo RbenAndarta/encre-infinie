@@ -120,3 +120,23 @@ modal.
 4. **Le menu « Plus ⋯ »** te convient-il pour Ordre / Grouper / Verrouiller /
    Simplifier / Même… — ou préfères-tu un clic droit (menu contextuel) sur la
    sélection ? Défaut : le menu, le clic droit pourra s'y ajouter.
+
+## Ce que l'implémentation a tranché en plus (bloc 3, 2026-09-02 — tout réversible)
+
+1. **« Tout déverrouiller » reste sur la barre Sélection** (pas dans « Plus ⋯ ») : le menu ne
+   s'ouvre qu'avec une sélection vivante, or un trait verrouillé ne se sélectionne pas — sa sortie
+   y serait injoignable. « Verrouiller » seul est dans le menu.
+2. **« Inverser » reste une action** (exige une sélection) : sans sélection il vaudrait « tout
+   sélectionner », un autre comportement.
+3. **Sous V sans sélection, c'est la barre Sélection qui s'affiche** — une barre de transformation
+   vide serait une rangée de boutons qui mentent.
+4. **Ciseaux et Lame ne sont ni S ni V** : les commandes de boîte y coûtent un tap sur V (qui garde
+   la sélection).
+5. **La pastille de la barre haute est exclusive** (S ou V allumé).
+6. **Le compte réel est 35 boutons, pas 31** (la maquette comptait sur la capture) : 35 avant,
+   38 après (Valider, Annuler, Plus ⋯), aucun perdu — le banc nomme les 35 ids un par un.
+7. **La lecture d'angle (champ + marqueur « Cadre » + ↻45°) est commune aux deux barres** : le nœud
+   jaune reste saisissable sous S, son indicateur doit l'être aussi (n°28). Retirer les poignées
+   sous S (pur Procreate) = tranche à part, question pour Reda.
+8. **Échap avec le menu « Plus ⋯ » ouvert ferme le menu ET vide la sélection** (comportement
+   préexistant des popovers de sélection) — à trancher si ça gêne.
