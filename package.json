@@ -56,7 +56,7 @@
     "banc:import-panneaux": "node bancs/banc-import-panneaux.mjs",
     "banc:origines": "node bancs/banc-origines-distinctes.mjs",
     "banc:echap": "node bancs/banc-echap-champs.mjs",
-    "banc:alpha-lock": "node bancs/banc-alpha-lock-glisse.mjs"
+    "banc:popover": "node bancs/banc-popover-geste.mjs"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

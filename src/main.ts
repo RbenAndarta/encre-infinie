@@ -243,7 +243,7 @@ import type {
   TraitVectoriel,
 } from './vectoriel'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource } from './encre'
-import { Tools, togglePopover, type ShellHooks, type SelMode } from './tools'
+import { Tools, fermerPopoversAuGeste, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest } from './pressure'
 import {
   debutTrace,
@@ -15365,6 +15365,9 @@ surface.addEventListener('pointerdown', (e) => {
   // d'instrument.
   if (lectureSeule) {
     e.preventDefault()
+    // Fermer un panneau ne modifie rien (garde N32) : le geste qui referme reste
+    // libre en lecture seule, sans toast qui mentirait sur son intention.
+    if (fermerPopoversAuGeste()) return
     toast('Lecture seule — rien ne sera modifié ni enregistré (voir le bandeau)')
     return
   }
@@ -15408,6 +15411,25 @@ surface.addEventListener('pointerdown', (e) => {
    * vole aucun posé.
    */
   if (guidesSaisir(e, camera)) {
+    e.preventDefault()
+    return
+  }
+  /**
+   * UN PANNEAU OUVERT SE REFERME AU PREMIER GESTE, ET CE GESTE NE DESSINE PAS
+   * (constat n°32 — « on peut dessiner avec le modal des brush ouvert, idem
+   * pour la couleur »). Règle Procreate, et même contrat que la paume de la
+   * vague 4 : le contact qui ferme ne coûte pas un trait.
+   *
+   * ICI, et pas plus haut : la pipette, l'ajustement, le texte et les nœuds du
+   * guide sont des machines qui ATTENDENT ce posé (prélever, régler, poser le
+   * bloc) — le leur voler refermerait un panneau au lieu de finir leur geste.
+   * Et sous `nav.capturesPointer`, en tête : la navigation ne referme rien.
+   *
+   * AVANT `setPointerCapture` et avant tout latch : rien n'est armé, donc le
+   * relâché qui suit est inerte sans qu'aucune sortie ait à le savoir (leçon
+   * n°49 — un drapeau qu'on ne lève pas n'a pas de chemin de sortie à tenir).
+   */
+  if (fermerPopoversAuGeste()) {
     e.preventDefault()
     return
   }

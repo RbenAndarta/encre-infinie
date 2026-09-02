@@ -723,6 +723,13 @@ export const PARCOURS = {
    * pour chacun : un geste sur le canvas hors du popover pose-t-il un trait ?
    * le popover reste-t-il ouvert ? Cible Procreate : le geste ferme et ne
    * dessine pas. KO = constat reproduit (trait posé et/ou popover toujours ouvert).
+   *
+   * CODÉ (impl-n32) : la cible est désormais la propriété ATTENDUE et non plus
+   * une dette — `fermerPopoversAuGeste` (tools.ts) est appelé au posé du canvas.
+   * La CONTRE-PREUVE ci-dessous est ce qui empêche ce parcours de virer au vert
+   * facile : sur le décor EXACT, popover fermé, le même geste DOIT poser son
+   * trait — sans elle, un geste avalé (zone masquée, outil inerte) rendrait
+   * « trait +0 » pour de mauvaises raisons (leçon n°104).
    */
   N32: {
     seed: 1,
@@ -731,30 +738,40 @@ export const PARCOURS = {
       await choisirOutil(page, 'pinceau')
       await reglerTaille(page, 20)
       const ouvert = (id) => page.evaluate((k) => document.getElementById(k).classList.contains('ouvert'), id)
+      // Un geste loin du popover — la garde d'obstacle choisit la zone.
+      const zone = async () => {
+        let pts = segment(420, 620, 760, 640, 24, 0.7)
+        if ((await obstacle(page, pts)) !== null) pts = segment(700, 560, 1000, 600, 24, 0.7)
+        const gene = await obstacle(page, pts)
+        if (gene !== null) throw new Error(`aucune zone libre sur le canvas : ${gene}`)
+        return pts
+      }
       const res = {}
       for (const [nom, id, bouton] of [['brosses', 'brosses', '#btn-brosse'], ['couleur', 'palette', '#btn-couleur']]) {
         for (let i = 0; i < 3 && !(await ouvert(id)); i++) { await page.click(bouton); await sleep(page, 150) }
         j.cas(`popover ${nom} ouvert`, true, await ouvert(id), await ouvert(id))
         const t0 = (await etat(page)).traits
-        // Un geste loin du popover — la garde d'obstacle choisit la zone.
-        let pts = segment(420, 620, 760, 640, 24, 0.7)
-        if ((await obstacle(page, pts)) !== null) pts = segment(700, 560, 1000, 600, 24, 0.7)
-        const gene = await obstacle(page, pts)
-        if (gene !== null) throw new Error(`aucune zone libre sous le popover ${nom} : ${gene}`)
-        await geste(ctx.cdp, pts, { type: 'pen' })
+        await geste(ctx.cdp, await zone(), { type: 'pen' })
         await frame(page, 4)
         const t1 = (await etat(page)).traits
         const encore = await ouvert(id)
         await ctx.capture(nom)
         res[nom] = { traitPose: t1 - t0, popoverEncoreOuvert: encore }
-        j.cas(`${nom} : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate)`, 'trait +0, popover fermé', res[nom], t1 - t0 === 0 && !encore, { dette: 'N32' })
+        j.cas(`${nom} : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate)`, 'trait +0, popover fermé', res[nom], t1 - t0 === 0 && !encore)
         for (let i = 0; i < 3 && (await ouvert(id)); i++) { await page.click(bouton); await sleep(page, 150) }
       }
+      // Le décor des deux cas MOINS le popover : le geste suivant doit dessiner.
+      const t0 = (await etat(page)).traits
+      await geste(ctx.cdp, await zone(), { type: 'pen' })
+      await frame(page, 4)
+      const nu = { traitPose: (await etat(page)).traits - t0 }
+      j.cas('CP · « aucun popover ouvert, et ce même geste ne pose toujours aucun trait »',
+        'trait +0 sans popover', nu, nu.traitPose === 0, { contrePreuve: true })
       const reproduit = Object.values(res).some((r) => r.traitPose > 0 || r.popoverEncoreOuvert)
       return {
-        verdict: reproduit ? 'KO' : 'OK',
-        preuve: `brosses : trait +${res.brosses.traitPose}, popover ${res.brosses.popoverEncoreOuvert ? 'RESTE ouvert' : 'fermé'} · couleur : trait +${res.couleur.traitPose}, popover ${res.couleur.popoverEncoreOuvert ? 'RESTE ouvert' : 'fermé'}`,
-        note: 'Constat n°32 = demande (fermer au premier geste, sans dessiner). KO = comportement actuel reproduit, à arbitrer/coder après l’inventaire des popovers.',
+        verdict: reproduit || nu.traitPose !== 1 ? 'KO' : 'OK',
+        preuve: `brosses : trait +${res.brosses.traitPose}, popover ${res.brosses.popoverEncoreOuvert ? 'RESTE ouvert' : 'fermé'} · couleur : trait +${res.couleur.traitPose}, popover ${res.couleur.popoverEncoreOuvert ? 'RESTE ouvert' : 'fermé'} · contre-preuve sans popover : trait +${nu.traitPose}`,
+        note: 'Constat n°32 CODÉ (impl-n32) : le posé du canvas ferme les popovers NON flottants et est consommé (aucun trait, aucun drapeau). Le compagnon couleur DÉTACHÉ garde son contrat — cas 6 de `npm run banc:popover`.',
       }
     },
   },

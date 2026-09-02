@@ -2,20 +2,21 @@
  "id": "N32",
  "onglet": "constats",
  "mode": "SCRIPTÉ",
- "verdict": "KO",
- "preuve": "brosses : trait +1, popover RESTE ouvert · couleur : trait +1, popover RESTE ouvert",
- "note": "Constat n°32 = demande (fermer au premier geste, sans dessiner). KO = comportement actuel reproduit, à arbitrer/coder après l’inventaire des popovers.",
- "date": "2026-09-01 23:51",
- "par": "agent-constats",
+ "verdict": "OK",
+ "preuve": "brosses : trait +0, popover fermé · couleur : trait +0, popover fermé · contre-preuve sans popover : trait +1",
+ "note": "Constat n°32 CODÉ (impl-n32) : le posé du canvas ferme les popovers NON flottants et est consommé (aucun trait, aucun drapeau). Le compagnon couleur DÉTACHÉ garde son contrat — cas 6 de `npm run banc:popover`.",
+ "date": "2026-09-02 03:04",
+ "par": "garde",
  "captures": [
   "docs/archives-campagnes/campagne-finalisation/captures/N32-brosses.jpg",
   "docs/archives-campagnes/campagne-finalisation/captures/N32-couleur.jpg"
  ],
  "lignes": [
   "· popover brosses ouvert | true | true | OK",
-  "⌛ brosses : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate) | trait +0, popover fermé | {\"traitPose\":1,\"popoverEncoreOuvert\":true} | ROUGE CONNU (N32)",
+  "· brosses : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate) | trait +0, popover fermé | {\"traitPose\":0,\"popoverEncoreOuvert\":false} | OK",
   "· popover couleur ouvert | true | true | OK",
-  "⌛ couleur : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate) | trait +0, popover fermé | {\"traitPose\":1,\"popoverEncoreOuvert\":true} | ROUGE CONNU (N32)"
+  "· couleur : le geste sur le canvas ne dessine pas et ferme le popover (cible Procreate) | trait +0, popover fermé | {\"traitPose\":0,\"popoverEncoreOuvert\":false} | OK",
+  "⊘ CP · « aucun popover ouvert, et ce même geste ne pose toujours aucun trait » | doit tomber : trait +0 sans popover | {\"traitPose\":1} | TOMBE (bon)"
  ],
  "erreursPage": []
 }

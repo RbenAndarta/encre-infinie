@@ -843,6 +843,40 @@ export function togglePopover(
 }
 
 /**
+ * LE PREMIER GESTE SUR LE CANVAS FERME LE PANNEAU, ET IL NE DESSINE PAS
+ * (constat n°32 de Reda : « on peut dessiner avec le modal des brush ouvert,
+ * idem pour la couleur »). C'est la règle Procreate, et c'est le même contrat
+ * que la paume de la vague 4 : le contact qui ferme ne coûte pas un trait. La
+ * fermeture EST l'indicateur — rien à annoncer en plus.
+ *
+ * Les popovers FLOTTANTS en sont exemptés, et c'est leur définition même
+ * (`popoverFlottant` ci-dessus) : un compagnon détaché reste sous la main
+ * PENDANT qu'on dessine, sinon le détachement n'aurait plus d'objet.
+ *
+ * Rend `true` quand le geste est CONSOMMÉ — l'appelant sort alors sans rien
+ * armer. Sur le chemin pointeur→pixel : une comparaison de miroir hors panneau
+ * ouvert (le cas de tout tracé), une lecture du DOM seulement quand un panneau
+ * est nominalement ouvert, jamais par frame.
+ */
+/** Interrupteur de la règle — une constante, pas (encore) une préférence : la
+ * câbler au panneau Préférences est une tranche à part (question pour Reda). */
+const POPOVER_FERME_AU_GESTE = true
+
+export function fermerPopoversAuGeste(): boolean {
+  if (!POPOVER_FERME_AU_GESTE || popoverOuvert === null) return false
+  if (popoverFlottant.has(popoverOuvert)) return false
+  // Le miroir dit « le dernier basculé » : on VÉRIFIE la classe avant d'avaler
+  // le geste. Un miroir périmé volerait un trait pour rien — et un trait volé
+  // est exactement ce que cette règle promet de ne faire qu'une fois.
+  if (!document.getElementById(popoverOuvert)!.classList.contains('ouvert')) {
+    popoverOuvert = null // la ceinture RÉPARE le miroir, sinon la garde mourrait pour la session
+    return false
+  }
+  togglePopover(null)
+  return true
+}
+
+/**
  * LE SECOND SIGNE (vague 10, T9) — un PANNEAU OUVERT se voit sur le bouton qui
  * l'a ouvert, par une pastille circulaire pleine (`.ouvert`), là où un OUTIL
  * sélectionné se contente de teinter son glyphe (`.actif`). Notre code n'avait

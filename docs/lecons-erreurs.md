@@ -258,6 +258,12 @@
 - **Un agent ne fait pas `git stash` dans l'arbre partagé** (rappel de la discipline
   de campagne) : l'A/B « avant » se joue sur une COPIE ou un worktree, jamais en
   vidant l'arbre sous les autres écrivains et le serveur de bancs.
+- **Un panneau qui laisse passer le geste en dessous n'est pas un panneau** (N32,
+  2026-09-02). Tant qu'un état modal (brosses, couleur, calques…) n'a pas de sortie
+  par le geste qui le contredit, l'utilisateur paie sa fermeture d'un trait qu'il n'a
+  pas voulu. Le premier posé sur le canvas ferme le popover ET est consommé avant
+  `setPointerCapture` (aucun drapeau à éteindre ensuite) ; la garde relit la classe
+  `ouvert` du DOM, pas un miroir qui peut mentir. Seul le compagnon détaché (⇱) reste.
 
 ## Réflexes avant chaque chantier
 
