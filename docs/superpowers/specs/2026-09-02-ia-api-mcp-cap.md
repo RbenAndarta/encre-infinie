@@ -54,14 +54,28 @@ l'agent intégré et au serveur MCP. Aucune traduction.
 
 | # | Sous-projet | Livrable | Spec |
 |---|---|---|---|
-| 1 | API interne | `src/api/`, `window.encre`, badge « pilotage », bancs | `2026-09-02-api-interne-design.md` |
-| 2 | Agent intégré + relais | `serveur/` (relais), panneau « Dessiner avec l'IA », prompt système par canevas, lot d'annulation | à écrire après le gate du 1 |
-| 3 | MCP | mode `mcp` du serveur, pont WebSocket, `.mcp.json` | à écrire après le gate du 2 |
-| 4 | Hors onglet + doc | lecture/écriture `.encre` sans navigateur, documentation publique | à écrire |
+| 1 | API interne | `src/api/`, `window.encre`, badge « pilotage », bancs | `2026-09-02-api-interne-design.md` (v2) |
+| 2 | Agent intégré + relais | `serveur/` (relais), panneau « Dessiner avec l'IA », prompt système par canevas, brouillon → critique → validation | `2026-09-02-agent-integre-design.md` |
+| 3 | MCP | mode `mcp` du serveur, pont WebSocket, outils + ressources + invites, `.mcp.json` | `2026-09-02-mcp-design.md` |
+| 4 | Hors onglet + doc | lecture/écriture `.encre` sans navigateur, documentation publique | préparé dans la spec MCP § 4 |
+| 0 | Améliorations fonctionnelles | tas 1 géométrie partagée (dans la T3 de l'API), tas 2 UX outils (avant l'agent) | `2026-09-02-ameliorations-fonctionnalites.md` |
 
 Chaque sous-projet suit le régime du projet : `docs/protocole-modif.md`,
 garde `hot-path-guard` bloquante, banc chiffré, un commit par tranche, gate
 ressenti de Reda avant le suivant, jamais de merge sur `main` sans son feu vert.
+
+## Ce qui rend ce chantier plus qu'« une API » (v2, soir du 02/09)
+
+Le modèle **parle SVG** (un trait = un chemin `d`, 5-10× moins de tokens,
+courbes natives) ; **ce qu'il voit = ce qu'il dessine** (cadre « mille » :
+1000 unités = 1000 px de capture) ; **captures annotées** (grille,
+graduations, noms d'objets) ; **objets nommés** retouchables sans redessiner ;
+**kit de style par canevas** (presets nommés persistés) ; **encre vivante**
+(flux d'arguments d'outil + rythme humain : on regarde l'IA dessiner) ;
+**brouillon → critique → validation** avec un seul undo ; **`perf.mesurer`**
+pour que Claude Code prouve la tenue par des chiffres. Le MCP expose en plus
+des **ressources** (document, calques, captures) et des **invites** (dessiner,
+critiquer, tester). Détail dans chaque spec.
 
 ## Décisions de conception transverses (validées)
 

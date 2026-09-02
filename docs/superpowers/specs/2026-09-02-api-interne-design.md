@@ -1,213 +1,299 @@
-# Sous-projet 1 — API interne d'Encre Infinie (`src/api/`)
+# Sous-projet 1 — API interne d'Encre Infinie (`src/api/`) — v2
 
-Date : 2026-09-02. Cap d'ensemble : `2026-09-02-ia-api-mcp-cap.md`.
+Date : 2026-09-02 (v1 le matin, v2 le soir après « je veux quelque chose
+d'incroyable, pas seulement une API »). Cap d'ensemble :
+`2026-09-02-ia-api-mcp-cap.md`.
+
+## 0. Ce qui change en v2, et pourquoi
+
+Une API « une commande = un trait en JSON » marche, mais elle est médiocre
+pour un modèle de langage : elle coûte cher en tokens, elle force le modèle à
+raisonner en flottants dans un repère qu'il ne voit pas, et elle ne lui donne
+aucun moyen de **retoucher** ce qu'il a dessiné. La v2 est conçue pour la
+façon dont un modèle dessine bien :
+
+| Principe | Ce que ça donne |
+|---|---|
+| **Le modèle parle SVG** | Un trait = un chemin `d` (`M L C Q A Z`), pas une liste de points. Claude est extrêmement fluide en SVG ; 5 à 10× moins de tokens ; courbes natives. |
+| **Ce qu'il voit = ce qu'il dessine** | Le cadre de travail est une image de 1000 unités de large ; les captures sont rendues dans ce même cadre. Pixel de l'image = unité de dessin. Zéro conversion mentale. |
+| **Captures annotées** | Grille et graduations optionnelles sur la capture (jamais sur le document) : la précision spatiale d'un modèle de vision grimpe nettement avec des repères visibles. |
+| **Objets nommés** | Un groupe de traits porte un nom (`maison/toit`). Le modèle retouche (« agrandis le toit ») sans redessiner. |
+| **Kit de style par canevas** | Des presets nommés (`trait-fin` = plume 2 px noir 100 %) rangés avec le document. Un chemin dit `style: "trait-fin"` au lieu de quatre paramètres. Cohérence et économie. |
+| **Encre vivante** | Les traits apparaissent au fil de la génération (flux d'arguments d'outil) et peuvent être posés à un rythme humain : on **regarde** l'IA dessiner. |
+| **Brouillon → critique → validation** | Le dessin IA naît sur un calque brouillon, le modèle se relit sur capture, corrige, puis l'utilisateur garde ou refait. Un seul lot d'annulation. |
+| **Instrument de mesure** | `perf.mesurer` rend fps, frame max, frames sautées pendant une action : Claude Code peut affirmer « ça tient » avec des chiffres. |
+
+Tout le reste de la v1 (file drainée entre frames, hôte, référentiel, badge,
+erreurs typées, bancs) est conservé.
 
 ## 1. But
 
 Une façade **typée, versionnée, sans UI ni souris** sur le document vivant.
 Chaque commande : entrée JSON validée → exécution hors chemin chaud → sortie
-JSON ou erreur typée. Les schémas des commandes sont écrits une fois et
-servent tels quels de définitions d'outils pour Claude (sous-projet 2) et
-pour le serveur MCP (sous-projet 3).
+JSON ou erreur typée. Les schémas sont écrits une fois et servent tels quels
+de définitions d'outils pour Claude (sous-projet 2) et pour le MCP (3).
 
-Critère de succès du gate : depuis la console de l'onglet ou un banc
-Playwright, on dessine, cadre, capture, gère les calques et annule, **sans
-qu'un trait tracé à la main pendant ce temps perde une frame**.
+Critère de succès du gate : depuis la console ou un banc, on dessine un
+petit dessin complet en chemins SVG dans un cadre, on le capture annoté, on
+le nomme, on le retouche, on l'annule d'un coup, **sans qu'un trait tracé à
+la main pendant ce temps perde une frame**.
 
-## 2. Ce qui existe déjà et que la façade réutilise
+## 2. Briques existantes réutilisées
 
-| Besoin | Brique existante | Où |
+| Besoin | Brique | Où |
 |---|---|---|
 | Poser un trait sans souris | `addStroke(points, ox, oy, drawZoom, brush, color, locked, alpha, layerId, nd)` | `src/main.ts:16861` |
-| Générer ligne / ellipse / arc | `linePoints`, `ellipsePoints`, `arcPoints` | `src/quickshape.ts` |
-| Calques | `LayerStack` (`addLayer`, `setOpacity`, `setBlend`, `setVisible`, `reorder`…) | `src/layers.ts` |
-| Historique, lot | `History.push`, `HistoryOp` dont `batch` | `src/history.ts` |
-| Repères, poses | `Repere`, `Pose`, `ajouterRepere`, `etatReperes` | `src/reperes.ts` |
-| Capturer une zone en image | `Exporteur.capturer({cadre:'region'|'vue'|'tout'|'selection', …, telecharger:false})` | `src/exporter.ts:454` |
-| Exports vectoriels | `ecrireSvg`, PDF | `src/svg.ts`, `src/pdf.ts` |
-| Format natif | `ecrireEncre`, `lireEncre` | `src/encre.ts` |
-| Brosses | `BrushKind` (16 brosses), `BrushOptions` | `src/types.ts`, `src/tessellate.ts` |
-| Texte | module texte | `src/texte.ts` |
+| Ligne / ellipse / arc | `linePoints`, `ellipsePoints`, `arcPoints` | `src/quickshape.ts` |
+| Calques | `LayerStack` | `src/layers.ts` |
+| Historique, lot | `History`, `HistoryOp` dont `batch`, `group`, `recolor`, `move`, `transform` | `src/history.ts` |
+| Groupes de traits | `StrokeRec.groupId` (vague 6 T14) | `src/types.ts:271` |
+| Repères | `Repere`, `Pose`, `ajouterRepere` | `src/reperes.ts` |
+| Capture d'une zone | `Exporteur.capturer({cadre:'region', telecharger:false, silencieux:true})` | `src/exporter.ts:454` |
+| Exports | SVG, PDF, `.encre` | `src/svg.ts`, `src/pdf.ts`, `src/encre.ts` |
+| Brosses | `BrushKind` ×16, `BrushOptions`, `BRUSHES` | `src/types.ts`, `src/tessellate.ts`, `src/tools.ts:180` |
+| Texte | module texte, polices embarquées | `src/texte.ts` |
+| Ruban provisoire à faible latence | chemin du trait en cours | `src/main.ts` |
 
-Ce qui manque et que ce sous-projet crée : la façade, la validation des
-entrées, la conversion de référentiel, la file drainée entre frames, le
-badge, l'exposition `window.encre`, les bancs.
+Nouveau : la façade, la validation, le **parseur de chemins SVG et son
+échantillonneur**, le cadre « mille », la file, le badge, les objets, le kit
+de style, l'annotation des captures, `perf.mesurer`, `window.encre`, bancs.
 
 ## 3. Architecture
 
 ```
 src/api/
-  schema.ts      — les schémas JSON de chaque commande (source unique, exportés
-                   tels quels pour Claude et MCP) + types TS dérivés
-  valider.ts     — validation d'une entrée contre son schéma (maison, sans
-                   dépendance : les schémas sont simples et fermés)
-  repere.ts      — conversion local-repère ⇄ monde (+ nœud `nd`)
-  file.ts        — la file de commandes drainée entre deux frames
-  commandes/     — une famille par fichier : document, calques, dessin,
-                   camera, vision, historique, fichiers
-  hote.ts        — l'interface `ApiHote` que main.ts implémente (les
-                   fonctions du monolithe dont la façade a besoin)
-  index.ts       — `creerApi(hote): EncreApi`, exposé sur window.encre
+  schema.ts       — schémas JSON de chaque commande (source unique) + types TS
+  valider.ts      — validation maison (schémas fermés, pas de dépendance)
+  cadre.ts        — le cadre « mille » : repère/boîte monde ⇄ unités 0..1000, nd
+  chemin.ts       — parseur SVG path (M L H V C S Q T A Z) + échantillonnage
+                    adaptatif en points (x, y, p) + profil de pression
+  file.ts         — file de commandes drainée entre deux frames, rythme
+  objets.ts       — objets nommés (groupId + nom + tags), rangés avec le doc
+  style.ts        — kit de style par canevas (presets nommés), rangé avec le doc
+  annoter.ts      — grille/graduations dessinées sur un PNG de capture
+  perf.ts         — mesure fps / frame max / frames sautées sur une fenêtre
+  commandes/      — une famille par fichier
+  hote.ts         — interface `ApiHote` implémentée par main.ts
+  index.ts        — `creerApi(hote): EncreApi`, exposé sur window.encre
 ```
 
 ### 3.1 L'hôte (`ApiHote`)
 
-`main.ts` ne s'importe pas. La façade reçoit un objet `ApiHote` construit
-dans `main.ts` au démarrage, qui expose **uniquement** ce qu'il faut :
-`addStroke`, `strokes`, `stack` (LayerStack), `history`, `camera`,
-`exporteur`, les fonctions de repères, le module texte, l'import `.encre`, et
-un `gesteEnCours(): boolean`. Même motif que `RepereHote`, `ExportHote`,
-`RejeuHote` déjà en place.
+Même motif que `RepereHote` / `ExportHote` / `RejeuHote` : `main.ts` construit
+un objet qui expose uniquement `addStroke`, `strokes`, `stack`, `history`,
+`camera`, `exporteur`, repères, texte, import `.encre`, **le ruban provisoire**
+(pour l'encre vivante), `gesteEnCours()`, et la lecture/écriture des méta du
+document (objets, kit de style, prompt du canevas).
 
 ### 3.2 La file (`file.ts`)
 
-- `soumettre(cmd) → Promise<résultat>`. Rien ne s'exécute au moment de
-  l'appel.
-- Drainage dans le rAF, **après** le rendu de la frame, sous budget
-  (`BUDGET_MS = 3` par frame, ajustable). Une commande qui dépasse est
-  reprise à la frame suivante si elle est découpable (trait long découpé en
-  tranches de 256 points), sinon exécutée en une fois et comptée.
-- **Si `hote.gesteEnCours()`**, la file ne draine pas : un geste réel a la
-  priorité absolue. Elle reprend au relâché.
-- `annulerTout()` vide la file (bouton du badge).
-- Compteurs exposés pour les bancs : commandes en attente, drainées, temps
-  max d'une exécution, frames sautées pour geste.
+- `soumettre(cmd) → Promise`. Rien ne s'exécute à l'appel.
+- Drainage dans le rAF **après** le rendu, sous budget `BUDGET_MS = 3`.
+  Commande découpable (chemins longs, lots de chemins) reprise à la frame
+  suivante ; sinon exécutée d'un bloc et comptée.
+- **Geste réel en cours ⇒ la file ne draine pas.** Reprise au relâché.
+- **Rythme** : `instant` (défaut) pose chaque chemin d'un bloc ;
+  `vivant` alimente le ruban provisoire point par point sur plusieurs frames
+  à une vitesse humaine (≈ 1 500 unités/s, réglable), puis termine le trait
+  par le chemin normal. C'est le même pipeline que la main : ruban → trait.
+- `annulerTout()` vide la file, ferme un lot ouvert. Compteurs pour les
+  bancs : en attente, drainées, exécution max, frames sautées.
 
-### 3.3 Référentiel (`repere.ts`)
+### 3.3 Le cadre « mille » (`cadre.ts`)
 
-Toute commande géométrique porte `ref` :
-- `{ type: 'monde' }` — coordonnées monde de la session courante, `nd` de
-  la racine ;
-- `{ type: 'repere', id }` — origine = centre du repère, unité = 1 px à son
-  zoom, angle du repère appliqué, `nd` du repère.
+Toute commande géométrique porte `cadre` :
+- `{ type: 'repere', id }` — origine = coin haut-gauche de la vue au
+  repère, **1000 unités = la largeur de la vue** à son zoom, hauteur selon
+  l'aspect de la fenêtre courante, angle du repère appliqué, `nd` du repère ;
+- `{ type: 'boite', x, y, w, h, nd? }` — boîte monde explicite, 1000 unités
+  = `w` ;
+- `{ type: 'vue' }` — la vue courante.
 
-La conversion produit `originX/originY/drawZoom/nd` tels que `addStroke` les
-attend. Un repère profond (nd ≠ 0) est accepté sans traitement spécial : c'est
-tout l'intérêt de dessiner en local.
+`vision.capturer` rend TOUJOURS l'image dans le cadre demandé, à
+`largeurPx` = 1000 par défaut : **une unité = un pixel de la capture**. La
+conversion produit `originX/originY/drawZoom/nd` pour `addStroke`. Un cadre
+profond (nd ≠ 0) ne demande rien de spécial.
 
-## 4. Les commandes (v1)
+### 3.4 Chemins (`chemin.ts`)
 
-Convention : `nom` → entrée → sortie. Tous les identifiants sont numériques.
-Toute commande mutante rend `{ ok: true, opId }` en plus de sa sortie propre,
-`opId` = identifiant de l'entrée d'historique créée.
+- Grammaire SVG path complète, absolue et relative. `A` converti en arcs
+  de Bézier. Erreur `entree-invalide` avec position sur un `d` mal formé.
+- Échantillonnage adaptatif : pas d'échantillon proportionnel à la taille de
+  brosse et à la courbure, borné (min 2 pts, max 4 096 pts par chemin ;
+  au-delà → `budget`).
+- **Profil de pression** : `pression` = nombre (constant), ou tableau de
+  paires `[t, p]` avec `t` ∈ 0..1 le long du chemin (interpolé), ou un
+  raccourci nommé `"fin>plein>fin"` = `[[0,0.3],[0.5,1],[1,0.3]]`. Les
+  brosses sans pression l'ignorent.
+- Un `Z` ferme le chemin sur son premier point.
+
+## 4. Les commandes (v2)
+
+Identifiants numériques. Toute commande mutante rend `{ ok, opId }` en plus
+de sa sortie. `cadre` omis ⇒ le cadre courant de la session (voir
+`session.cadre`).
+
+### session
+- `session.cadre` → `{ cadre }` → fixe le cadre par défaut ; rend son
+  mapping (boîte monde, unités, nd).
+- `session.rythme` → `{ rythme: 'instant' | 'vivant', vitesse? }`.
+- `session.etat` → file, badge, lot ouvert, cadre, rythme, clients connectés.
 
 ### document
-- `document.infos` → `{ nom, version, calques: [...], reperes: [...], bornes: {x0,y0,x1,y1} | null, nbTraits }`
-- `document.traits` → `{ ref, boite: {x,y,w,h}, calqueId?, max? }` → liste de résumés `{ id, calqueId, couleur, brosse, boite, nbPoints }` (jamais les points : trop lourd ; `document.trait` les rend pour UN id)
-- `document.trait` → `{ id }` → `{ …résumé, points: [[x,y,p],…] en ref demandée }`
-- `document.selection` → `{ ids }`
+- `document.infos` → nom, version, calques, repères, objets, kit de style,
+  prompt du canevas, bornes, nbTraits.
+- `document.traits` → `{ cadre?, boite?, calqueId?, objet?, max? }` →
+  résumés `{ id, calqueId, objet?, couleur, brosse, boite (unités), nbPoints }`.
+- `document.trait` → `{ id }` → résumé + `d` (le trait **re-exprimé en chemin
+  SVG** dans le cadre) + profil de pression approché. Symétrie lecture/
+  écriture : le modèle relit dans le langage où il écrit.
+- `document.selection` → `{ ids }`.
 
 ### calques
-- `calques.lister` → `[{ id, nom, visible, opacite, fusion, verrou, actif }]`
-- `calques.creer` → `{ nom?, index? }` → `{ id }`
-- `calques.modifier` → `{ id, nom?, visible?, opacite?, fusion?, actif? }`
-- `calques.supprimer` → `{ id }`
-- `calques.reordonner` → `{ ordre: ids }`
+- `calques.lister` / `calques.creer` / `calques.modifier` / `calques.supprimer`
+  / `calques.reordonner` — comme en v1.
 
 ### dessin
-- `dessin.trait` → `{ ref, points: [[x,y,p?],…], brosse: BrushKind, taille, couleur, opacite?, calqueId? }` → `{ id }`
-  Passe par `addStroke` avec les `BrushOptions` de la brosse nommée (mêmes
-  réglages que l'outil, `tools.ts`). `p` absent ⇒ 1.
-- `dessin.primitive` → `{ ref, forme: ligne | polyligne | ellipse | rectangle | arc | bezier, …paramètres, brosse, taille, couleur, calqueId?, pression? }` → `{ id }`
-  Convertie en points par les générateurs de QuickShape ; `bezier` et
-  `rectangle` sont échantillonnés par la façade (nouveau, petit).
-- `dessin.texte` → `{ ref, x, y, texte, police?, taille, couleur, calqueId? }` → `{ ids }`
+- `dessin.chemins` → `{ cadre?, calqueId?, objet?, chemins: [ { d, style? |
+  (brosse, taille, couleur, opacite?), pression? } ] }` → `{ ids, boite }`.
+  **La commande principale.** Plusieurs chemins par appel ; `objet` nomme
+  d'un coup tout ce qui est posé. Découpable par la file.
+- `dessin.trait` → `{ cadre?, points: [[x,y,p?]…], style?|…, calqueId? }` →
+  `{ id }` — le niveau brut (rejeu de gestes, bancs bit-identiques au semis).
+- `dessin.primitive` → `{ cadre?, forme: ligne | polyligne | polygone |
+  rectangle | carre | ellipse | cercle | arc | etoile, …, style?|…, coins? }` →
+  `{ ids }`. **Mêmes générateurs que QuickShape** (leçon n°66) : ce qui est
+  ajouté ici (rectangle, carré, polygone régulier, étoile) est branché sur la
+  reconnaissance de geste dans le même commit.
+- `dessin.texte` → `{ cadre?, x, y, texte, police?, taille, style?|couleur,
+  alignement?, calqueId?, objet? }` → `{ ids }`.
 
-### camera
-- `camera.pose` → `{ x, y, zoom, angle, nd }`
-- `camera.allerRepere` → `{ id }`
-- `camera.cadrer` → `{ ref, boite, marge? }` (zoom pour contenir la boîte)
-- `camera.zoomer` → `{ facteur, versX?, versY? }`
+### objets
+- `objets.lister` → `[{ nom, ids, boite, calqueId, tags }]`.
+- `objets.nommer` → `{ ids, nom, tags? }` (groupe + nom ; `nom` avec `/`
+  pour une hiérarchie plate `maison/toit`).
+- `objets.modifier` → `{ nom, couleur?, opacite?, deplacer?: {dx,dy},
+  echelle?: {k, cx?, cy?}, rotation?: deg, calqueId? }` → via `recolor`,
+  `move`, `transform` de l'historique.
+- `objets.supprimer` → `{ nom }` (gomme logique : `erase`, annulable).
 
-### reperes
-- `reperes.lister` → `[{ id, nom, x, y, zoom, angle, nd, dossierId? }]`
-- `reperes.creer` → `{ nom? }` (pose courante) → `{ id }`
+### style
+- `style.kit` → le kit du canevas `{ presets: { nom: { brosse, taille,
+  couleur, opacite } }, palette: [...] }`.
+- `style.definir` → `{ nom, brosse, taille, couleur, opacite? }` ;
+  `style.oublier` → `{ nom }`. Persisté avec le document.
+- `style.prompt` → lire ; `style.promptDefinir` → `{ texte }` : le prompt
+  système du canevas, persisté avec le document.
+
+### camera / reperes
+- `camera.pose`, `camera.allerRepere`, `camera.cadrer { cadre, marge? }`,
+  `camera.zoomer` ; `reperes.lister`, `reperes.creer`.
 
 ### vision
-- `vision.capturer` → `{ ref, boite, largeurPx (≤ 2048), fond? }` → `{ png: base64, largeur, hauteur, boite }`
-  Via `Exporteur.capturer({cadre:'region', telecharger:false, silencieux:true})`.
-- `vision.vue` → `{ largeurPx? }` → même sortie, pour la vue courante.
+- `vision.capturer` → `{ cadre?, largeurPx? (≤ 2048, défaut 1000),
+  fond?, annoter?: { grille?: 100, graduations?: true, objets?: true },
+  format?: 'png' | 'jpeg' }` → `{ image: base64, largeur, hauteur, cadre }`.
+  `objets: true` dessine le nom et la boîte de chaque objet sur l'image.
+- `vision.vue` → la vue courante, mêmes options.
 
 ### historique
-- `historique.annuler` / `historique.retablir` → `{ ok, restant }`
-- `historique.lot.ouvrir` → `{ nom }` → `{ lotId }` ; `historique.lot.fermer` → `{ lotId }`
-  Entre les deux, toutes les entrées poussées sont fusionnées dans une seule
-  opération `batch`. Un lot laissé ouvert est fermé par `annulerTout()`.
+- `historique.annuler` / `.retablir` ; `historique.lot.ouvrir { nom }` /
+  `.fermer` — fusion en une opération `batch`.
+
+### brouillon
+- `brouillon.ouvrir { calqueCible, nom? }` → crée un calque « Brouillon IA »
+  au-dessus de la cible, fixe le calque courant de la session, ouvre un lot.
+- `brouillon.valider` → fusionne dans la cible (`layer-merge`), ferme le lot
+  (**un seul undo pour tout**), supprime le brouillon.
+- `brouillon.rejeter` → annule le lot, supprime le brouillon.
 
 ### fichiers
-- `fichiers.exporter` → `{ format: png | svg | pdf | encre, cadre, taille?, fond? }` → `{ octets: base64, nom }`
-- `fichiers.importer` → `{ encre: base64 }` → `{ nbTraits }` (remplace, comme l'import v1)
+- `fichiers.exporter { format, cadre, taille?, fond? }` → `{ octets, nom }` ;
+  `fichiers.importer { encre }`.
+
+### perf
+- `perf.mesurer { dureeMs }` → `{ frames, fps, frameMaxMs, framesSautees,
+  commandesDrainees }` sur la fenêtre. Un banc en une commande.
 
 ### api
-- `api.version` → `{ version: 1, commandes: [...] }`
-- `api.schemas` → les schémas JSON de toutes les commandes (c'est ce que Claude et MCP consomment)
+- `api.version`, `api.schemas` (ce que Claude et MCP consomment),
+  `api.aide { commande }` (doc courte d'une commande, la même que le
+  `description` de l'outil).
 
 ## 5. Erreurs
 
-Classe `ApiErreur { code, message, detail? }`. Codes v1 : `entree-invalide`,
-`inconnu` (id de calque/repère/trait), `verrou` (calque verrouillé, document en
-lecture seule), `budget` (capture trop grande, trait trop long), `annule`
-(file vidée par l'utilisateur), `interne`. Jamais d'exception brute qui
-traverse la façade : elle deviendrait un `is_error` illisible pour Claude.
+`ApiErreur { code, message, detail? }`. Codes : `entree-invalide` (avec
+position pour un chemin), `inconnu`, `verrou`, `budget`, `annule`,
+`interne`. Jamais d'exception brute à travers la façade.
 
-## 6. Le badge « pilotage »
+## 6. Badge « pilotage »
 
-Petit badge fixe (coin haut-droit, hors des panneaux existants) qui apparaît
-dès que la file n'est pas vide ou qu'un client (agent, pont) est déclaré
-connecté, et disparaît sinon. Texte : « Pilotage · N commandes » + bouton
-« Couper » = `annulerTout()` + déconnexion des clients. Thème clair/sombre
-comme le reste. C'est la seule pièce d'UI de ce sous-projet.
+Apparaît dès que la file n'est pas vide, qu'un lot/brouillon est ouvert ou
+qu'un client est connecté. « Pilotage · N » + « Couper » (= `annulerTout()`
++ rejet du brouillon ouvert + déconnexion). Thème clair/sombre. Seule UI de
+ce sous-projet.
 
 ## 7. Exposition
 
-`window.encre = { version, appeler(nom, entree), schemas(), etat() }` +
-un raccourci par famille (`window.encre.dessin.trait(...)`). `__encre` reste
-inchangée.
+`window.encre = { version, appeler(nom, entree), schemas(), aide(nom),
+etat() }` + raccourcis par famille. `__encre` (sonde) inchangée.
 
 ## 8. Chemin chaud — ce que la garde vérifiera
 
 - Aucun appel de la façade dans les handlers pointeur ni dans `endStroke`.
-- Le drainage se fait après le rendu, sous budget, et **saute la frame** si
-  un geste est en cours.
-- Aucune canonicalisation, aucun clone du document, aucune reconstruction
-  de scène : `dessin.trait` fait exactement ce que fait le semis `?seed=`.
-- `vision.capturer` passe par l'exporteur (drain + restauration au bit
-  déjà prouvés) et n'est jamais appelée pendant un geste.
-- Le module `src/api/` n'est importé par `main.ts` qu'à travers `creerApi` ;
-  le bundle du dessin ne grossit que de la façade (mesuré au build).
+- Drainage après rendu, sous budget, **frame sautée** si geste en cours.
+- Le rythme `vivant` alimente le ruban provisoire exactement comme la main
+  (mêmes fonctions), jamais un second chemin de rendu.
+- Pas de canonicalisation, pas de clone du document, pas de reconstruction
+  de scène. `dessin.trait` = le semis `?seed=`.
+- Captures via l'exporteur (drain + restauration au bit prouvés), jamais
+  pendant un geste ; l'annotation se fait sur le canvas 2D de sortie, pas
+  dans la scène.
+- `src/api/` importé par `main.ts` seulement via `creerApi` ; bundle
+  principal mesuré au build (+30 ko gzip max).
 
-## 9. Bancs (Playwright, harnais existant)
+## 9. Bancs (`bancs/banc-api.mjs`, harnais existant, contre-preuves obligatoires)
 
-`bancs/banc-api.mjs`, une ligne par cas, contre-preuves obligatoires :
-1. `dessin.trait` de 2 000 points pendant un geste CDP réel de 3 s : aucune
-   frame > 16,7 ms attribuable à la file (compteur « frames sautées » > 0).
-2. Le même trait via l'API et via le semis donne des `StrokeRec`
-   bit-identiques (points, origine, order relatif).
-3. Primitive `ellipse` en ref repère profond (nd ≠ 0) : rendue au bon
-   endroit à la capture (comparaison de pixels sur `vision.capturer`).
-4. Lot : 20 traits dans un lot → un seul `annuler` les retire tous ;
-   contre-preuve : hors lot, un `annuler` n'en retire qu'un.
-5. `calques.*` : créer, modifier, réordonner, supprimer ; l'état lu par
-   `calques.lister` = l'état du panneau.
-6. Erreurs : entrée invalide, id inconnu, calque verrouillé → `ApiErreur`
-   avec le bon code, jamais d'exception brute.
-7. Badge : apparaît pendant le drainage, disparaît après, « Couper » vide la
-   file (contre-preuve : commandes restantes = 0).
-8. Taille du bundle principal avant/après (seuil : +30 ko max gzip).
+1. `dessin.chemins` de 40 chemins (≈ 6 000 points) pendant un geste CDP réel
+   de 3 s : aucune frame > 16,7 ms attribuable à la file ; frames sautées > 0.
+2. Même trait via `dessin.trait` et via le semis ⇒ `StrokeRec` bit-identiques.
+3. Un chemin `M 100 100 L 900 100` dans un cadre repère profond (nd ≠ 0) :
+   capture annotée, le trait est sur la ligne 100 ± 1 px.
+4. Parseur : les 10 commandes SVG, relatif/absolu, `Z`, `A` ; contre-preuve
+   `d` malformé ⇒ `entree-invalide` avec position.
+5. `document.trait` rend un `d` qui, rejoué par `dessin.chemins`, redonne
+   un trait à ≤ 0,5 unité près (aller-retour).
+6. Lot / brouillon : 20 chemins puis `brouillon.valider` ⇒ **un** `annuler`
+   retire tout ; `rejeter` ne laisse ni trait ni calque ; contre-preuve hors
+   lot.
+7. Objets : nommer, `modifier` couleur/déplacer/échelle, `supprimer`,
+   annuler chacun ; capture `objets: true` montre le nom au bon endroit.
+8. Style : preset défini, utilisé, persisté (recharger la page), oublié.
+9. Rythme `vivant` : 1 chemin de 2 000 unités posé en ≈ 1,3 s ± 20 %, le
+   ruban provisoire est bien passé par là (compteur).
+10. Calques, erreurs typées, badge (apparition/disparition, « Couper »),
+    `perf.mesurer` cohérent avec le HUD, taille du bundle.
 
-## 10. Découpage en tranches (une = un commit)
+## 10. Tranches (une = un commit, garde bloquante + banc)
 
-1. **T1 squelette** : `schema.ts`, `valider.ts`, `file.ts`, `hote.ts`, `index.ts`, `api.version`, `window.encre`, badge. Rien ne dessine encore.
-2. **T2 dessin** : `repere.ts`, `dessin.trait`, `dessin.primitive` ; banc cas 1-3.
-3. **T3 lot + calques + historique** ; banc cas 4-6.
-4. **T4 vision + caméra + repères** ; complète le cas 3.
-5. **T5 fichiers + texte + document.traits** ; cas 7-8 ; passe de doc.
+1. **T1 squelette** : `schema.ts`, `valider.ts`, `file.ts`, `hote.ts`,
+   `index.ts`, `session.*`, `api.*`, `window.encre`, badge.
+2. **T2 cadre + chemins** : `cadre.ts`, `chemin.ts`, `dessin.chemins`,
+   `dessin.trait` ; bancs 1-5 (sans le 3 profond).
+3. **T3 primitives partagées** : générateurs rectangle/carré/polygone/étoile
+   + branchement QuickShape (les items « tas 1 » de
+   `2026-09-02-ameliorations-fonctionnalites.md`) ; `dessin.primitive`.
+4. **T4 vision** : `vision.*`, `annoter.ts`, `camera.*`, `reperes.*` ;
+   banc 3.
+5. **T5 lot, brouillon, objets** : `historique.*`, `brouillon.*`,
+   `objets.*` ; bancs 6-7.
+6. **T6 style + texte + document.trait** : `style.*`, `dessin.texte`,
+   `document.*` ; banc 8, 5.
+7. **T7 rythme vivant + perf** : `session.rythme`, `perf.mesurer`, fichiers ;
+   bancs 9-10 ; passe de doc (`docs/api.md`).
 
-Gate ressenti de Reda après T5 (ou après T2 si il veut sentir tôt).
+## 11. Hors périmètre du sous-projet
 
-## 11. Ce que ce sous-projet ne fait pas
-
-Pas de réseau, pas de serveur, pas d'appel à Claude, pas de MCP. Pas de
-refonte de `main.ts` au-delà de l'extraction de `ApiHote`. Pas de gomme
-programmatique ni de sélection/transformation par l'API (v2 : l'API de
-sélection attend le chantier sélection/cutter parqué).
+Réseau, serveur, appel à Claude, MCP. Gomme au passage programmatique et
+sélection/transformation libre par l'API (les objets couvrent le besoin
+de retouche ; la sélection attend le chantier cutter parqué).
