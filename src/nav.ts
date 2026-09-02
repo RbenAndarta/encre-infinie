@@ -68,6 +68,14 @@ export interface NavHooks {
    * poser la lecture (le curseur), sans objet à la fin du geste.
    */
   onCanvasRotate(enCours: boolean, sx: number, sy: number): void
+  /**
+   * Un fichier `.encre` a été LÂCHÉ sur la page (O28). OPTIONNEL, et c'est
+   * délibéré : ce module sait empêcher le navigateur de quitter le document,
+   * il ne sait ni lire un fichier, ni afficher un toast, ni demander « veux-tu
+   * remplacer ton document ? ». Non câblé, le dépôt est simplement neutralisé
+   * (rien ne navigue) et la console dit ce qui a été ignoré.
+   */
+  importerFichier?(f: File): void
 }
 
 export interface Navigation {
@@ -288,12 +296,11 @@ export function installNavigation(
    *
    * ═══ POURQUOI « POSSIBLE » ET NON « A AVORTÉ » ═══
    *
-   * La polarité met le défaut de sûreté du bon côté : la `Map` des contacts
-   * n'est pas purgée au `blur` (fuite connue, consignée), donc une séquence peut
-   * démarrer à `touches.size === 2` sans passer par l'armement. Avec « a
-   * avorté », ce chemin garderait la valeur de la main précédente ; avec
-   * « possible », il ne tape pas. Ne rien faire est récupérable ; annuler ne
-   * l'est pas.
+   * La polarité met le défaut de sûreté du bon côté : si une séquence démarrait
+   * à `touches.size === 2` sans passer par l'armement — ce que faisait un doigt
+   * fantôme avant que le `blur` ne purge la `Map` (O13) —, « a avorté »
+   * garderait la valeur de la main précédente ; « possible », lui, ne tape pas.
+   * Ne rien faire est récupérable ; annuler ne l'est pas.
    *
    * ═══ SES QUATRE SORTIES (leçon n°49) ═══
    *
@@ -302,7 +309,8 @@ export function installNavigation(
    *  - **désarmement** : `touches.size === 2` au posé, si un stylet est posé OU
    *    si le geste abandonné est étranger à la main ;
    *  - **fin de séquence** : dernier doigt levé (`release`), INCONDITIONNELLE ;
-   *  - **`blur`** : l'onglet part, les contacts restent dans la `Map` — pas elle.
+   *  - **`blur`** : l'onglet part ; elle tombe, et la `Map` des contacts est
+   *    purgée avec elle depuis O13.
    *
    * Elle couvre les QUATRE actions de tap d'un coup (annuler, rétablir, vider,
    * plein écran) parce qu'elle garde le DISPATCH et non l'une d'elles : le tap à
@@ -1012,19 +1020,66 @@ export function installNavigation(
     rotHeld = false
     finRotation()
     twistOublier()
-    // Le tap se démonte ici aussi, et c'est la sortie qui compte le plus : la
-    // `Map` des contacts, elle, N'EST PAS purgée (fuite connue, deux lignes plus
-    // bas). Sans ceci, un doigt fantôme laissé par l'onglet quitté ferait
-    // repartir la séquence suivante à `touches.size === 2` — sans passer par
-    // l'armement — avec un `tapPossible` hérité d'une main qui n'existe plus.
+    // LA TABLE DES CONTACTS, enfin (corpus O13, fuite consignée depuis la 4.15).
+    // Un onglet quitté ne rendra jamais les `pointerup` des doigts posés : sans
+    // cette purge, les deux contacts restés SUR LA VITRE continuaient de
+    // panoramiquer après le blur — mesuré 120 px de caméra pour 120 px de doigts,
+    // donc pilotés, pas un reliquat d'inertie. Après elle, plus rien ne les suit
+    // (`pointermove` et `release` sont tous gardés par `touches.has`) et le
+    // prochain `touchstart` repart de l'armement, à `touches.size === 1`.
+    touches.clear()
+    // Le compteur de doigts de la séquence part avec eux : il n'est lu que dans
+    // la branche « dernier doigt levé », qu'aucun fantôme n'atteindra plus.
+    tapMax = 0
+    // Le tap se démonte ici aussi : sans lui, un `tapPossible` hérité d'une main
+    // qui n'existe plus survivrait à la séquence. Il reste vrai qu'il ne dépend
+    // pas de la `Map` pour sa sortie — les deux se démontent côte à côte.
     tapPossible = false
     // Le frottement se démonte ici aussi (4.15). Il ne peut pas se déclencher
     // tout seul — il faut trois contacts ET un va-et-vient — mais un compteur de
     // demi-tours laissé à 2 par un onglet quitté ferait déclencher le PROCHAIN
-    // frottement un demi-tour trop tôt. La `Map` des contacts, elle, n'est pas
-    // purgée ici : c'est une fuite CONNUE et consignée au backlog tactile de
-    // `docs/vague4-tranches.md`, antérieure à cette tranche.
+    // frottement un demi-tour trop tôt. Appelé APRÈS la purge : son `scrubArmer`
+    // relit `touches`, et il doit repartir d'une main vide, pas des fantômes.
     scrubOublier()
+  })
+
+  /**
+   * DÉPÔT DE FICHIER — LA PAGE NE DOIT JAMAIS PARTIR (corpus O28).
+   *
+   * Aucune cible du chemin du dépôt ne portait `dragover`/`drop` : un fichier
+   * lâché sur le canvas rendait la main au NAVIGATEUR, qui l'ouvre à la place du
+   * document. Perdre le canevas parce qu'on a raté la zone du panneau Partager
+   * est le pire coût possible pour un geste manqué — d'où un filet sur `window`,
+   * pour TOUS les types (une image, un `.exe`, un dossier : rien ne navigue).
+   *
+   * `dragover` DOIT être annulé, sinon Chrome ne livre même pas le `drop`. Et
+   * ces deux écouteurs ne vivent que pendant un glisser système : aucun d'eux
+   * n'est sur le chemin pointeur→pixel.
+   */
+  window.addEventListener('dragover', (e) => {
+    e.preventDefault()
+  })
+  window.addEventListener('drop', (e) => {
+    // LU AVANT notre propre `preventDefault` : le panneau Partager et le panneau
+    // de texte ont leurs propres zones de dépôt, servies AVANT nous (cible puis
+    // bulle). Si l'une a déjà pris le fichier, ce filet ne fait que le reste —
+    // le router une seconde fois l'importerait deux fois.
+    const servie = e.defaultPrevented
+    e.preventDefault()
+    if (servie) return
+    const f = e.dataTransfer?.files?.[0]
+    if (f === undefined) return
+    if (!f.name.toLowerCase().endsWith('.encre')) {
+      // Silence à l'écran : ce module n'a pas de toast, et en inventer un ici
+      // serait du DOM dans un fichier qui n'en fait pas.
+      console.info(`[encre] nav : dépôt ignoré, ce n'est pas un .encre (${f.name})`)
+      return
+    }
+    if (hooks.importerFichier === undefined) {
+      console.info(`[encre] nav : .encre déposé sans hook d'import câblé (${f.name})`)
+      return
+    }
+    hooks.importerFichier(f)
   })
 
   return {
