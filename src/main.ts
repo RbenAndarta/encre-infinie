@@ -4300,7 +4300,22 @@ function refreshVisible(): void {
   // invisible jusqu'au lâcher — le bug d'origine par un autre chemin.
   // `removeStroke` remet `dragging` à faux : aucun supprimé ne survit ici.
   const still: StrokeRec[] = []
-  for (const s of mounted) {
+  /**
+   * ⚠️ LA LISTE NEUVE EST PUBLIÉE AVANT LE PARCOURS, ET C'EST LE CORRECTIF
+   * (bug de Reda du 02/09, « la couleur de fond a changé sur DALIA ONE ») :
+   * `retirerLoupe` fait un `splice` sur `mounted` — parcourir `mounted` pendant
+   * qu'on le rétrécit SAUTE l'élément qui suit chaque loupe rendue. Le trait
+   * sauté gardait sa loupe et son mesh sans plus jamais être ni placé par
+   * `layoutStroke` ni rendu par cette purge : de l'encre figée plein écran à
+   * l'échelle de l'étage qu'on venait de quitter, rouge, blanche ou noire
+   * selon le trait. Reproduit au banc `banc:loupes-orphelines` (une loupe sur
+   * deux survivait). Ici `retirerLoupe` et `unmountStroke` ne trouvent plus rien
+   * à retirer de la liste publiée (`indexOf` < 0) : le parcours se fait sur
+   * l'ancienne, intacte, du premier au dernier. Leçon n°138.
+   */
+  const anciens = mounted
+  mounted = still
+  for (const s of anciens) {
     if (s.dragging || (s.epoch === epoch && !s.deleted)) still.push(s)
     // LOUPE HORS ÉCRAN : elle est rendue au lieu d'être seulement démontée —
     // sans ça le trait resterait hors du champ ET sans mesh, invisible au
@@ -4309,7 +4324,6 @@ function refreshVisible(): void {
     else if (s.loupe) retirerLoupe(s, false)
     else unmountStroke(s)
   }
-  mounted = still
   /**
    * ═══ LE PARTAGE PUBLIÉ POUR LE HUD — APRÈS LA PURGE, ET RECOMPTÉ ═══
    *
@@ -23032,9 +23046,16 @@ window.addEventListener('keyup', (e) => {
      * exacte. Compté sur les entrées, pas cumulé : « combien maintenant », que
      * les compteurs cumulés ci-dessous ne disent pas. */
     let aretesActives = 0
+    /** LOUPE ORPHELINE : elle porte un mesh POSÉ mais n'est plus dans `mounted`
+     * — donc plus jamais placée par `layoutStroke` ni rendue par la purge : de
+     * l'encre figée à l'écran à l'échelle d'une pose qu'on a quittée (bug de
+     * Reda du 02/09 : « la couleur de fond a changé »). Toujours 0 : c'est
+     * l'invariant que le banc `banc:loupes-orphelines` tient. */
+    let orphelins = 0
     for (const s of ancresLoupe.keys()) {
       pireA = Math.max(pireA, aRendu(s))
       if (ancreArete(s)) aretesActives++
+      if (s.mesh !== null && mounted.indexOf(s) < 0) orphelins++
       const g = s.mesh?.geometry
       if (g === undefined) continue
       sommets += g.positions.length / 2
@@ -23042,6 +23063,7 @@ window.addEventListener('keyup', (e) => {
     }
     return {
       actifs: ancresLoupe.size,
+      orphelins,
       /**
        * ═══ 2b — L'ÉTAT DES ARÊTES EXACTES (T4) ═══
        *
