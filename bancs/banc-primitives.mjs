@@ -19,6 +19,18 @@
  *
  * Le MÊME code (`relever`) produit les deux côtés : une empreinte relevée par
  * un second chemin ne prouverait que l'accord de ce chemin avec lui-même.
+ *
+ * ⚠️ LE MODE CAPTURE REFUSE TROIS FOIS, et chaque refus laisse le témoin
+ * existant intact :
+ *
+ *   • si une ligne de base EXISTE déjà — l'écraser détruirait le témoin AVEC le
+ *     défaut qu'il vient peut-être d'attraper. Réécrire est un acte délibéré,
+ *     et il se nomme :  `npm run banc:capture-primitives -- --ecraser`
+ *     (le `--` est celui de npm, qui passe le drapeau au script) ;
+ *   • si `src` est MODIFIÉ au départ — un témoin relevé sur l'arbre patché
+ *     comparerait le build à lui-même ;
+ *   • si l'arbre a BOUGÉ pendant le relevé — les empreintes ne porteraient
+ *     alors pas toutes sur le même code.
  */
 import { execSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -223,6 +235,41 @@ if (process.argv.includes('--capture')) {
    * deux bouts COÏNCIDENT — même commit, propre des deux côtés — faute de quoi
    * le témoin porterait une identité qu'il n'a pas eue tout du long.
    */
+  /**
+   * ET IL REFUSE D'ÉCRASER UN TÉMOIN QUI EXISTE, sauf `--ecraser`.
+   *
+   * Ce garde vient d'un incident RÉEL de la tranche : une capture jouée pour
+   * tester le garde de propreté a fini son relevé avant que l'arbre ne soit
+   * sali, a donc réussi, et a remplacé la ligne de base de la tranche
+   * (`0da15cc`) par celle du commit courant — sans un mot. Le témoin n'a été
+   * récupéré que parce qu'il était committé.
+   *
+   * C'est le geste que le Step 7 interdit en prose — « surtout ne jamais
+   * rejouer `banc:capture-primitives` », sous peine d'effacer le témoin AVEC le
+   * défaut qu'il vient d'attraper — et une interdiction qui ne vit que dans un
+   * commentaire finit toujours par être franchie. Elle est maintenant tenue par
+   * le code : réécrire une base est un acte délibéré, qui se nomme.
+   *
+   * Placé AVANT le relevé, pas juste avant l'écriture : refuser après deux
+   * minutes de navigateurs serait exact mais désagréable, et rien dans ce
+   * refus-là n'a besoin des empreintes pour être décidé.
+   */
+  if (existsSync(FICHIER_BASE) && !process.argv.includes('--ecraser')) {
+    let ancien = '(illisible)'
+    try {
+      const j = JSON.parse(readFileSync(FICHIER_BASE, 'utf8'))
+      ancien = `${j.build} · ${j.quand}`
+    } catch { /* un témoin corrompu se remplace aussi, mais il se nomme d'abord */ }
+    const courant = execSync('git rev-parse --short HEAD').toString().trim()
+    console.error(`\n✗ REFUS — une ligne de base EXISTE déjà : rien n’a été écrit.`)
+    console.error(`  témoin en place : ${ancien}`)
+    console.error(`  commit courant  : ${courant}`)
+    console.error(`  L’écraser détruirait le témoin AVEC le défaut qu’il vient peut-être`)
+    console.error(`  d’attraper. Si c’est bien ce que tu veux, dis-le :`)
+    console.error(`\n      npm run banc:capture-primitives -- --ecraser\n`)
+    process.exit(1)
+  }
+
   const depart = identite()
   if (!depart.propre) {
     console.error(`\n✗ REFUS — \`src\` est MODIFIÉ (${depart.build}) : rien n’a été écrit.`)
