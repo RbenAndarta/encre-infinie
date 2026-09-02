@@ -1,5 +1,51 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-02 (soir) — CHANTIER « DESSINER AVEC L'IA » : RUN AUTONOME PRÉPARÉ, DÉMARRE SUR LE « GO » DE REDA
+>
+> **Décision de Reda (02/09 soir)** : « je suis tes recommandations […]
+> commence à préparer le terrain pour tout coder d'un trait sans mon
+> intervention ». Le chantier remplace le cap précédent (bandeau vert
+> ci-dessous, toujours vrai pour l'état du dépôt) ; le **gate manuel de la
+> campagne reste dû**, Reda le joue EN PARALLÈLE sur le build actuel.
+>
+> **Ce qui est écrit (tout committé sur `vague10-theme`)** :
+> - Cap : `docs/superpowers/specs/2026-09-02-ia-api-mcp-cap.md`.
+> - Spec 1 (API interne, v2) : `…/2026-09-02-api-interne-design.md` — 7 tranches T1→T7.
+> - Spec 2 (agent intégré + relais) : `…/2026-09-02-agent-integre-design.md` — 6 tranches.
+> - Spec 3 (MCP) : `…/2026-09-02-mcp-design.md` — 3 tranches.
+> - Améliorations fonctionnelles (analyse) : `…/2026-09-02-ameliorations-fonctionnalites.md`
+>   — tas 1 (géométrie partagée) entre dans la T3 de l'API ; tas 2 (UX outils)
+>   = tranches AVANT le sous-projet 2 ; tas 3 attend l'agent.
+> - Plan d'exécution du sous-projet 1 : `docs/superpowers/plans/2026-09-02-api-interne.md`
+>   (format writing-plans : une tâche par tranche, étapes cochables, code réel).
+>
+> **Ordre du run** : sous-projet 1 (T1→T7, tas 1 inclus en T3) → tranches du
+> tas 2 → **écrire le plan** du sous-projet 2 (skill writing-plans, agent
+> Opus, depuis sa spec et les interfaces RÉELLES du 1) → sous-projet 2 →
+> plan puis sous-projet 3 → dossier de gate global.
+>
+> **Régime (inchangé, non négociable)** : `docs/protocole-modif.md` à chaque
+> tranche (auto-checklist 6 classes → garde `hot-path-guard` en **Opus**,
+> BLOQUANTE, relancée par message si elle se tait → banc chiffré avec
+> contre-preuve → UN commit, message en français) ; implémentation par
+> `implementeur-canvas` en **Opus**, mécanique en **Sonnet**, Fable
+> orchestre et arbitre seulement ; progression en % dans chaque bloc ÉTAT ;
+> `docs/lecons-erreurs.md` mis à jour à chaque bug ; jamais « Endless
+> Paper » dans le code/UI ; **jamais de merge sur main, rien de déployé** ;
+> les bancs sur le port **5174** (un onglet neuf sur 5173 prend la main sur le
+> document de Reda : le refermer aussitôt) ; les gates ressentis sont
+> **DIFFÉRÉS** : un gate global à la fin (dossier `docs/dossier-de-gate-ia.md`
+> à écrire, sur le modèle de `docs/dossier-de-gate-global.md`), sauf si Reda
+> intervient. Le test réel de l'agent avec une clé Anthropic se fait AU GATE
+> avec Reda ; le run n'utilise que le relais factice (cassettes).
+>
+> **Reprise après /clear pendant le run** : (1) lire ce bandeau ; (2) lire
+> `docs/superpowers/plans/<plan en cours>.md` et cocher où on en est
+> (`git log --oneline -20` + cases cochées) ; (3) reprendre à la première
+> étape non cochée ; (4) si un diff non committé traîne dans l'arbre :
+> `git status`, le relire, le finir ou le remiser (`git stash`) avec une note
+> dans le plan — jamais l'écraser.
+
 > # 🟢 2026-09-02 (~11:45) — LIRE CECI D'ABORD : LA CAMPAGNE DE FINALISATION EST CLOSE, LE PROCHAIN PAS EST LE GATE MANUEL DE REDA
 >
 > **État.** Branche `vague10-theme` = **dd04a01** (23 commits depuis 1942df1),
