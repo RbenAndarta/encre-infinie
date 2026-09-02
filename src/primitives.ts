@@ -15,18 +15,25 @@
  * faire — un générateur qui lirait le zoom ne saurait plus servir un repère
  * profond, qui est tout l'intérêt du référentiel local.
  *
- * ⚠️ CE MODULE N'ALLOUE QUE CE QU'IL REND. Les quatre fonctions ci-dessous
- * rendent un `number[][]` neuf, et c'est tout ce qu'elles allouent. La marquee
- * de sélection, elle, est appelée jusqu'à 120 fois par seconde pendant un
- * glisser et ne peut pas s'offrir une allocation par frame : elle recevra des
- * variantes `…Plat`, qui écrivent dans un tableau fourni par l'appelant et
- * n'allouent rien. Elles n'existent pas encore — ce paragraphe dit où elles
- * iront, il ne décrit pas du code d'aujourd'hui.
+ * ⚠️ CE MODULE N'ALLOUE QUE CE QU'IL REND, ET LES VARIANTES `…Plat` N'ALLOUENT
+ * RIEN DU TOUT. Les générateurs en `…Points` rendent un `number[][]` neuf, et
+ * c'est tout ce qu'ils allouent. La marquee de sélection, elle, est appelée
+ * jusqu'à 120 fois par seconde pendant un glisser et ne peut pas s'offrir une
+ * allocation par frame : `rectPlat` et `ellipsePlat` vident puis remplissent un
+ * tableau plat FOURNI par l'appelant, et rendent ce tableau-là — le tampon vit
+ * chez lui, ce module ne retient rien.
  *
- * ⚠️ LES QUATRE CORPS SONT DÉPLACÉS DEPUIS `quickshape.ts`, PAS RÉÉCRITS
- * (leçon n°96) : pas une opération flottante, pas un parenthésage, pas une
- * constante n'a bougé. Le banc `bancs/banc-primitives.mjs` le prouve contre un
- * témoin d'empreinte relevé AVANT le déplacement, sur un `src` propre.
+ * ⚠️ LES QUATRE PREMIERS CORPS SONT DÉPLACÉS DEPUIS `quickshape.ts`, PAS
+ * RÉÉCRITS (leçon n°96) : pas une opération flottante, pas un parenthésage, pas
+ * une constante n'a bougé. Le banc `bancs/banc-primitives.mjs` le prouve contre
+ * un témoin d'empreinte relevé AVANT le déplacement, sur un `src` propre.
+ *
+ * ⚠️ CE QUE CE TÉMOIN NE COUVRE PAS. Les fonctions ajoutées ensuite (P2 :
+ * rectangle, rectangle arrondi, polygone régulier, étoile, les deux variantes
+ * plates, la boîte de geste et la rotation) n'existaient pas au relevé : aucune
+ * empreinte ne peut donc dire d'elles « rien n'a bougé ». Elles sont tenues par
+ * le cas 2 du même banc, qui mesure EXACTEMENT leur aire, leur périmètre et
+ * leur compte de points — un oracle de géométrie, pas un oracle d'historique.
  */
 
 export function linePoints(x0: number, y0: number, x1: number, y1: number, press: number): number[][] {
@@ -92,4 +99,335 @@ export function polyPoints(sommets: number[][], ferme: boolean, press: number): 
   const dernier = ferme ? sommets[0]! : sommets[n - 1]!
   out.push([dernier[0]!, dernier[1]!, press])
   return out
+}
+
+/**
+ * LA BOÎTE D'UN GESTE À DEUX POINTS, EN PLAT — quatre nombres `[x0, y0, x1, y1]`
+ * écrits dans `out`, sans rien allouer.
+ *
+ * C'est ICI que le calcul vit, et la variante allouante ci-dessous l'appelle :
+ * deux corps qui calculeraient la même boîte seraient deux endroits où corriger
+ * un signe, c'est-à-dire la leçon n°66 réinstallée dans le module écrit pour la
+ * tuer.
+ *
+ * Reprise CARACTÈRE POUR CARACTÈRE de `marqueePoly` (main.ts:8062-8073), dont
+ * elle était la première moitié. « Reprise » et non « déplacée » : tant que la
+ * tranche P4 n'a pas rebranché `marqueePoly` sur elle, les deux copies
+ * coexistent — une dette NOMMÉE, pas un oubli.
+ *
+ * `carre` force le côté long sur les deux axes — carré parfait, cercle
+ * parfait — **en gardant le SIGNE de chaque direction** : on tire vers le haut
+ * à gauche comme vers le bas à droite. `centre` fait de l'ancre le CENTRE au
+ * lieu du coin. Les deux se composent, dans cet ordre : on carre d'abord le
+ * vecteur, on l'étale ensuite de part et d'autre.
+ *
+ * ⚠️ Elle rend la boîte TELLE QUELLE, sans normaliser `x0 < x1` : c'est ce que
+ * `marqueePoly` faisait, et normaliser changerait l'ordre des sommets du
+ * polygone de sélection — donc son sens de parcours, donc le signe des
+ * croisements de la règle non nulle. Une « propreté » qui casserait la
+ * sélection.
+ */
+export function boiteDuGestePlat(
+  out: number[], x0: number, y0: number, x1: number, y1: number, carre: boolean, centre: boolean,
+): number[] {
+  let dx = x1 - x0
+  let dy = y1 - y0
+  if (carre) {
+    const m = Math.max(Math.abs(dx), Math.abs(dy))
+    dx = dx < 0 ? -m : m
+    dy = dy < 0 ? -m : m
+  }
+  out.length = 0
+  out.push(centre ? x0 - dx : x0, centre ? y0 - dy : y0, x0 + dx, y0 + dy)
+  return out
+}
+
+/**
+ * LA MÊME BOÎTE, EN OBJET NOMMÉ — la variante de l'API, qui alloue.
+ *
+ * Elle alloue deux fois (le tampon plat, puis l'objet), et c'est assumé : elle
+ * sert un appel d'API, jamais un `pointermove`. Le chemin chaud prend
+ * `boiteDuGestePlat`.
+ */
+export function boiteDuGeste(
+  x0: number, y0: number, x1: number, y1: number, carre: boolean, centre: boolean,
+): { x0: number; y0: number; x1: number; y1: number } {
+  const b: number[] = []
+  boiteDuGestePlat(b, x0, y0, x1, y1, carre, centre)
+  return { x0: b[0]!, y0: b[1]!, x1: b[2]!, y1: b[3]! }
+}
+
+/**
+ * LE RECTANGLE, EN PLAT — quatre sommets, dans l'ordre de parcours du geste.
+ * Écrit dans `out` et le rend ; n'alloue rien.
+ */
+export function rectPlat(out: number[], x0: number, y0: number, x1: number, y1: number): number[] {
+  out.length = 0
+  out.push(x0, y0, x1, y0, x1, y1, x0, y1)
+  return out
+}
+
+/**
+ * L'ELLIPSE, EN PLAT. `n` segments, `ferme` ajoute le point de fermeture.
+ *
+ * ⚠️ `rot === 0` EST UN COURT-CIRCUIT, pas une machinerie réglée à zéro
+ * (leçon n°76). À `rot = 0` la version tournée calculerait `px * 1 - py * 0`,
+ * qui vaut `px` pour toute valeur finie — SAUF qu'elle peut retourner le SIGNE
+ * d'un zéro, et ces octets-là finissent dans un `Float32Array` que les
+ * empreintes de banc lisent byte à byte. Le neutre se prouve, il ne
+ * s'argumente pas.
+ */
+export function ellipsePlat(
+  out: number[], cx: number, cy: number, rx: number, ry: number, n: number,
+  a0 = 0, dir = 1, rot = 0, ferme = false,
+): number[] {
+  out.length = 0
+  const fin = ferme ? n : n - 1
+  if (rot === 0) {
+    for (let i = 0; i <= fin; i++) {
+      const a = a0 + dir * (i / n) * Math.PI * 2
+      out.push(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry)
+    }
+    return out
+  }
+  const cr = Math.cos(rot)
+  const sr = Math.sin(rot)
+  for (let i = 0; i <= fin; i++) {
+    const a = a0 + dir * (i / n) * Math.PI * 2
+    const px = Math.cos(a) * rx
+    const py = Math.sin(a) * ry
+    out.push(cx + px * cr - py * sr, cy + px * sr + py * cr)
+  }
+  return out
+}
+
+/**
+ * NOMBRE DE SEGMENTS d'une ellipse pour une erreur de flèche donnée.
+ *
+ * Reprise de `main.ts:8029` (`ellipseSegments`) — même dette de double copie que
+ * `boiteDuGeste`, levée à la P4. Deux choses y deviennent des PARAMÈTRES, parce
+ * que c'étaient les deux seules unités que la reprise risquait d'emporter dans
+ * un module qui n'en a aucune (leçon n°50) :
+ *
+ *   • `errPx`, l'erreur de flèche tolérée, hier la constante `MARQUEE_ERR_PX` ;
+ *   • `rayonMin`, le plancher de rayon, hier le littéral `1` — c'est-à-dire
+ *     UN PIXEL ÉCRAN, une unité que ce module n'a pas le droit de connaître.
+ *     L'appelant dit son plancher dans SON unité ; la marquee passera `1`, ce
+ *     qui reste bit-identique à aujourd'hui.
+ *
+ * `nMax` PLAFONNE LE COÛT, et il MORD — contrairement à ce que la version
+ * d'origine laissait croire. Il entre en jeu dès que
+ * `rayon > 2 · nMax² · errPx / π²`, soit, à `nMax = 128` : 1 660 pour
+ * `errPx = 0,5` ; 166 pour `errPx = 0,05` ; 33 pour `errPx = 0,01`. Autrement
+ * dit, l'affirmation « le plafond ne mord jamais dans le domaine réel des
+ * gestes » n'est vraie qu'à l'erreur grossière de la marquee : demander une
+ * erreur fine sur une grande courbe fait rendre à cette fonction MOINS de
+ * segments que l'erreur demandée n'en exige. `nMax` est donc là pour que
+ * l'appelant qui veut une erreur fine assume explicitement le coût — en le
+ * relevant — plutôt que de recevoir en silence une qualité qu'il n'a pas
+ * demandée (leçon n°48 : un seuil qui n'est pas atteignable dans le domaine
+ * réel des entrées est un refus déguisé).
+ */
+export function ellipseSegments(
+  rayon: number, errPx: number, rayonMin: number, nMax = 128,
+): number {
+  const n = Math.ceil(Math.PI * Math.sqrt(Math.max(rayon, rayonMin) / (2 * errPx)))
+  return Math.min(nMax, Math.max(24, n))
+}
+
+/**
+ * LE RECTANGLE, par ses deux coins. Densité alignée sur `linePoints` :
+ * 16 échantillons par côté, plus le point de fermeture — 65 points pour
+ * quatre côtés, et les sommets tombent exactement aux indices 0, 16, 32, 48.
+ * C'est ce qui permet à un consommateur de retrouver les coins sans les
+ * recalculer.
+ */
+export function rectPoints(x0: number, y0: number, x1: number, y1: number, press: number): number[][] {
+  return polyPoints(
+    [[x0, y0, press], [x1, y0, press], [x1, y1, press], [x0, y1, press]],
+    true,
+    press,
+  )
+}
+
+/**
+ * AJOUTE UN POINT, SAUF S'IL TOMBE SUR LE PRÉCÉDENT.
+ *
+ * Deux points confondus donnent au tessellateur un segment de direction
+ * INDÉFINIE — sa normale est un `0/0` — et font piétiner la progression le long
+ * du trait, donc la rampe de pression et le taper. Ils n'ont aucun droit de
+ * sortir d'un générateur.
+ *
+ * ⚠️ `eps` EST RELATIF, ET FOURNI PAR L'APPELANT. Un module sans unité ne peut
+ * pas décider qu'un micron est petit : « petit » n'a de sens que rapporté à la
+ * taille de la forme qu'on construit. Les appelants passent une fraction du
+ * rayon. Le seuil ne peut pas être l'égalité stricte non plus : les jonctions
+ * arc/côté se ratent d'un `cos(π/2)` — 6·10⁻¹⁷, jamais zéro — et deux points
+ * séparés de 10⁻¹⁵ px sont exactement aussi indéfinis que deux points égaux.
+ */
+function pousserDistinct(out: number[][], p: number[], eps: number): void {
+  const d = out[out.length - 1]
+  if (d !== undefined && Math.abs(d[0]! - p[0]!) <= eps && Math.abs(d[1]! - p[1]!) <= eps) return
+  out.push(p)
+}
+
+/**
+ * LE RECTANGLE À COINS ARRONDIS.
+ *
+ * `r` est écrêté à la moitié du plus petit côté : au-delà, il ne resterait
+ * aucun côté droit à raccorder et la forme se croiserait elle-même. `r === 0`
+ * retombe sur `rectPoints`, au bit — c'est le court-circuit du neutre, pas un
+ * cas particulier bricolé.
+ *
+ * ⚠️ ELLE SUIT LE SENS DU GESTE, comme `rectPoints` et pour la même raison que
+ * `boiteDuGeste` refuse de normaliser sa boîte : le sens de parcours d'un
+ * polygone est le SIGNE de ses croisements pour la règle non nulle, et un
+ * générateur qui rendrait tantôt un sens tantôt l'autre selon le rayon ferait
+ * basculer une sélection au franchissement de `r = 0`. Les congés sont donc
+ * construits sur les coins signés `(x0 ± rr, y0 ± rr)` et parcourus dans le
+ * sens `sx · sy`, jamais sur un `min`/`max` qui remettrait tout à l'endroit.
+ *
+ * ⚠️ AUCUN POINT CONFONDU N'EN SORT, et c'est une propriété qu'il a fallu
+ * construire, pas constater. Trois pièges s'y cachent : le dernier congé
+ * REFERME la forme (il n'y a pas de quatrième côté à échantillonner, seulement
+ * un point de fermeture) ; chaque côté partage ses DEUX extrémités avec les
+ * congés voisins (on n'en émet que l'intérieur, et les congés fournissent les
+ * extrémités exactes) ; et au rayon maximal, deux côtés opposés ont une
+ * longueur NULLE — le congé suivant démarre alors là où le précédent finit.
+ */
+export function rectArrondiPoints(
+  x0: number, y0: number, x1: number, y1: number, r: number, press: number,
+): number[][] {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  const rr = Math.max(0, Math.min(r, Math.min(Math.abs(dx), Math.abs(dy)) / 2))
+  if (rr === 0) return rectPoints(x0, y0, x1, y1, press)
+  const sx = dx < 0 ? -1 : 1
+  const sy = dy < 0 ? -1 : 1
+  const rx = sx * rr
+  const ry = sy * rr
+  const eps = rr * 1e-9
+  const out: number[][] = []
+  // Le départ : la SORTIE du congé du coin d'ancrage, sur le premier côté.
+  out.push([x0 + rx, y0, press])
+  // Les quatre congés, dans l'ordre du parcours, avec l'angle de leur ENTRÉE.
+  // Les angles suivent les signes du geste : à `sy < 0` le premier congé est
+  // abordé par le haut et non par le bas.
+  const conges: Array<[number, number, number]> = [
+    [x1 - rx, y0 + ry, sy > 0 ? -Math.PI / 2 : Math.PI / 2],
+    [x1 - rx, y1 - ry, sx > 0 ? 0 : Math.PI],
+    [x0 + rx, y1 - ry, sy > 0 ? Math.PI / 2 : -Math.PI / 2],
+    [x0 + rx, y0 + ry, sx > 0 ? Math.PI : 0],
+  ]
+  const sens = sx * sy
+  for (let k = 0; k < 4; k++) {
+    const [cx, cy, a0] = conges[k]!
+    const ex = cx + Math.cos(a0) * rr
+    const ey = cy + Math.sin(a0) * rr
+    const c = out[out.length - 1]!
+    // Le côté droit qui MÈNE à ce congé : seulement ses points INTÉRIEURS. Son
+    // départ est le point courant, son arrivée est le premier point de l'arc —
+    // que l'arc donne exactement, là où `linePoints` ne le rendrait qu'à un ulp
+    // près (`a + (b - a)` ne vaut pas `b` en flottant).
+    if (Math.abs(c[0]! - ex) > eps || Math.abs(c[1]! - ey) > eps) {
+      const cote = linePoints(c[0]!, c[1]!, ex, ey, press)
+      for (let i = 1; i < 16; i++) pousserDistinct(out, cote[i]!, eps)
+    }
+    // `arcPoints` reste le SEUL producteur d'arc du module.
+    const arc = arcPoints(cx, cy, rr, a0, a0 + sens * (Math.PI / 2), press)
+    // Le dernier congé se referme sur le point de DÉPART : son dernier point ne
+    // vaut celui-là qu'à ~10⁻¹⁶·rr près, et le point de fermeture exact le
+    // remplace juste après la boucle.
+    const fin = k === 3 ? arc.length - 1 : arc.length
+    for (let i = 0; i < fin; i++) pousserDistinct(out, arc[i]!, eps)
+  }
+  // Le point de FERMETURE, copie EXACTE du premier — la convention de
+  // `polyPoints`, donc celle de `rectPoints`, `polygonePoints` et `etoilePoints`.
+  const depart = out[0]!
+  out.push([depart[0]!, depart[1]!, press])
+  return out
+}
+
+/**
+ * REFUSE UN NOMBRE DE CÔTÉS QUI N'EN EST PAS UN.
+ *
+ * En dessous de 3, il n'y a pas de polygone : c'est une erreur d'APPEL, et la
+ * laisser passer produirait un tracé dégénéré (deux sommets, une aire nulle)
+ * que rien en aval ne saurait attribuer à sa cause. `NaN` est le cas qui a
+ * motivé la garde : `Math.round(NaN) < 3` est FAUX, donc un écrêtage par
+ * `Math.max(3, …)` le laisse filer jusqu'à `polyPoints`, qui rend alors des
+ * points `NaN` sans un mot.
+ *
+ * Le PLAFOND, lui, ne lève pas : au-dessus de la borne il y a bien un polygone,
+ * seulement plus cher. Un plafond borne un coût, un plancher garde une
+ * définition — les deux ne se traitent pas pareil.
+ */
+function exigeCotes(quoi: string, n: number, plafond: number): number {
+  if (!Number.isFinite(n) || n < 3) {
+    throw new RangeError(`${quoi} : n doit être un entier ≥ 3, reçu ${n}`)
+  }
+  return Math.min(plafond, Math.round(n))
+}
+
+/**
+ * LE POLYGONE RÉGULIER à `n` côtés, premier sommet à l'angle `rot`. Rayon
+ * CIRCONSCRIT (le sommet est à `r` du centre), la convention qu'un modèle
+ * emploie quand il dit « un hexagone de rayon 200 ».
+ */
+export function polygonePoints(
+  cx: number, cy: number, r: number, n: number, rot: number, press: number,
+): number[][] {
+  const c = exigeCotes('polygone', n, 64)
+  const sommets: number[][] = []
+  for (let i = 0; i < c; i++) {
+    const a = rot + (i / c) * Math.PI * 2
+    sommets.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, press])
+  }
+  return polyPoints(sommets, true, press)
+}
+
+/** L'ÉTOILE : `n` pointes, rayons extérieur et intérieur ALTERNÉS, donc `2n`
+ * sommets. Première pointe à l'angle `rot`. */
+export function etoilePoints(
+  cx: number, cy: number, rExt: number, rInt: number, n: number, rot: number, press: number,
+): number[][] {
+  const b = exigeCotes('étoile', n, 32)
+  const sommets: number[][] = []
+  for (let i = 0; i < b * 2; i++) {
+    const a = rot + (i / (b * 2)) * Math.PI * 2
+    const r = i % 2 === 0 ? rExt : rInt
+    sommets.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, press])
+  }
+  return polyPoints(sommets, true, press)
+}
+
+/**
+ * ROTATION d'un nuage de points autour d'un centre. Elle vit ici et pas chez
+ * l'appelant parce que c'est de la géométrie, et que trois appelants qui
+ * écriraient chacun leur matrice de rotation seraient trois occasions
+ * d'inverser un signe.
+ *
+ * ⚠️ ELLE REND TOUJOURS UN TABLEAU NEUF, sous-tableaux compris, y compris à
+ * `theta === 0`. Rendre parfois le tableau REÇU serait un alias : l'appelant
+ * qui écrirait dans le résultat modifierait sa source un jour sur deux, selon
+ * un angle — le pire des contrats, puisqu'il est juste la plupart du temps.
+ *
+ * Le court-circuit à `theta === 0` demeure, mais il ne porte plus que sur le
+ * CALCUL : il recopie au lieu de multiplier par `cos 0` et `sin 0`, ce qui
+ * garde les octets intacts (à `theta = 0`, `cx + dx*1 - dy*0` retourne le signe
+ * d'un zéro dès que `dy` est négatif — leçon n°76).
+ *
+ * Ce n'est PAS la variante en place : le jour où un appelant tournera un nuage
+ * à chaque frame, il lui faudra une `tournerPlat` qui écrit dans un tampon
+ * fourni. Aucun appelant de ce sous-projet n'en est là.
+ */
+export function tournerPoints(pts: number[][], cx: number, cy: number, theta: number): number[][] {
+  if (theta === 0) return pts.map((p) => [p[0]!, p[1]!, p[2] ?? 0.5])
+  const co = Math.cos(theta)
+  const si = Math.sin(theta)
+  return pts.map((p) => {
+    const dx = p[0]! - cx
+    const dy = p[1]! - cy
+    return [cx + dx * co - dy * si, cy + dx * si + dy * co, p[2] ?? 0.5]
+  })
 }

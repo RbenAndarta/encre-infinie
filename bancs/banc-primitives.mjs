@@ -411,4 +411,404 @@ await jouer('BANC — primitives partagées', async (j) => {
     'le point rendu à sa valeur, l’empreinte doit revenir au sain',
     `sain ${sab.sain.h} · restaurée ${sab.restauree.h}`,
     sab.restauree.h !== sab.sain.h, { contrePreuve: true })
+
+  /* ── CAS 2 : les formes neuves, mesurées EXACTEMENT ── */
+  {
+    const { page, erreurs, fermer } = await ouvrir({ query: '?seed=1' })
+    try {
+      /**
+       * L'AIRE ET LE PÉRIMÈTRE d'une polyligne fermée, calculés dans la page.
+       * Aire par la formule du lacet, périmètre par somme des côtés. Ce sont
+       * des mesures DIRECTES : elles ne passent par aucun rendu, aucun pixel,
+       * aucun proxy (leçon n°96 — la mesure directe bat tout proxy).
+       *
+       * ⚠️ Le dernier point d'une forme fermée DOUBLE le premier : on l'exclut
+       * du lacet, sinon il ajoute une arête de longueur nulle au périmètre et
+       * fausse le compte des sommets.
+       *
+       * ⚠️ ELLE REND L'AIRE DEUX FOIS, absolue et SIGNÉE, et ce n'est pas un
+       * confort. Le signe du lacet est le SENS DE PARCOURS du polygone, donc le
+       * signe de ses croisements pour la règle non nulle du lasso : une forme
+       * renversée a exactement la même aire absolue que la bonne, et un
+       * générateur qui renverserait son parcours passerait sous tous les cas
+       * d'aire de ce banc sans en faire rougir un seul.
+       */
+      await page.evaluate(() => {
+        window.__mesure = (pts, ferme) => {
+          const p = ferme ? pts.slice(0, -1) : pts
+          let aire = 0
+          let perim = 0
+          for (let i = 0; i < p.length; i++) {
+            const a = p[i]
+            const b = p[(i + 1) % p.length]
+            if (!ferme && i === p.length - 1) break
+            aire += a[0] * b[1] - b[0] * a[1]
+            perim += Math.hypot(b[0] - a[0], b[1] - a[1])
+          }
+          return { aire: Math.abs(aire) / 2, aireSignee: aire / 2, perim, n: pts.length }
+        }
+      })
+      const P = (expr) => page.evaluate(`(() => { const P = window.__primitives; return ${expr} })()`)
+
+      const carre = await P('window.__mesure(P.rectPoints(0, 0, 100, 100, 0.5), true)')
+      j.cas('P2 · un carré de côté 100 : aire 10 000, périmètre 400, 65 points',
+        'aire 10000 ± 1e-9 · périmètre 400 ± 1e-9 · 65 points',
+        `aire ${carre.aire} · périmètre ${carre.perim} · ${carre.n} points`,
+        Math.abs(carre.aire - 10000) < 1e-9 && Math.abs(carre.perim - 400) < 1e-9 && carre.n === 65)
+
+      const sommetsCarre = await P(
+        'P.rectPoints(0, 0, 100, 100, 0.5).filter((_, i) => i % 16 === 0).slice(0, 4)')
+      j.cas('P2 · le carré rend ses QUATRE sommets exacts, aux indices multiples de 16',
+        '(0,0) (100,0) (100,100) (0,100)',
+        JSON.stringify(sommetsCarre.map((p) => [p[0], p[1]])),
+        JSON.stringify(sommetsCarre.map((p) => [p[0], p[1]])) === '[[0,0],[100,0],[100,100],[0,100]]')
+
+      const rect = await P('window.__mesure(P.rectPoints(-30, 10, 70, 60, 0.5), true)')
+      j.cas('P2 · un rectangle 100 × 50 posé par ses coins : aire 5 000, périmètre 300',
+        'aire 5000 ± 1e-9 · périmètre 300 ± 1e-9',
+        `aire ${rect.aire} · périmètre ${rect.perim}`,
+        Math.abs(rect.aire - 5000) < 1e-9 && Math.abs(rect.perim - 300) < 1e-9)
+
+      // Polygone régulier à n côtés, rayon r : aire = n·r²·sin(2π/n)/2.
+      for (const n of [3, 5, 6, 12]) {
+        const attendueAire = (n * 200 * 200 * Math.sin((2 * Math.PI) / n)) / 2
+        const attenduPerim = 2 * n * 200 * Math.sin(Math.PI / n)
+        const poly = await P(`window.__mesure(P.polygonePoints(0, 0, 200, ${n}, 0, 0.5), true)`)
+        j.cas(`P2 · polygone régulier à ${n} côtés : aire et périmètre exacts`,
+          `aire ${attendueAire.toFixed(6)} · périmètre ${attenduPerim.toFixed(6)} · ${n * 16 + 1} points`,
+          `aire ${poly.aire.toFixed(6)} · périmètre ${poly.perim.toFixed(6)} · ${poly.n} points`,
+          Math.abs(poly.aire - attendueAire) < 1e-9 * attendueAire &&
+            Math.abs(poly.perim - attenduPerim) < 1e-9 * attenduPerim && poly.n === n * 16 + 1)
+      }
+
+      // Étoile à n branches : 2n sommets alternés, aire = n·rExt·rInt·sin(π/n).
+      const attendueEtoile = 5 * 250 * 110 * Math.sin(Math.PI / 5)
+      const etoile = await P('window.__mesure(P.etoilePoints(0, 0, 250, 110, 5, 0, 0.5), true)')
+      j.cas('P2 · étoile à 5 branches : aire exacte et 10 sommets alternés',
+        `aire ${attendueEtoile.toFixed(6)} · 161 points`,
+        `aire ${etoile.aire.toFixed(6)} · ${etoile.n} points`,
+        Math.abs(etoile.aire - attendueEtoile) < 1e-9 * attendueEtoile && etoile.n === 161)
+
+      // La boîte du geste, avec ses deux modificateurs — le motif de la marquee.
+      const boites = await P(`JSON.stringify([
+        P.boiteDuGeste(100, 100, 300, 250, false, false),
+        P.boiteDuGeste(100, 100, 300, 250, true, false),
+        P.boiteDuGeste(100, 100, 300, 250, false, true),
+        P.boiteDuGeste(100, 100, 60, 40, true, false),
+      ])`)
+      j.cas('P2 · `boiteDuGeste` : libre, carré, centré, et carré vers le HAUT-GAUCHE (le signe est gardé)',
+        '[{100,100,300,250},{100,100,300,300},{-100,-50,300,250},{100,100,40,40}]',
+        boites,
+        boites === JSON.stringify([
+          { x0: 100, y0: 100, x1: 300, y1: 250 },
+          { x0: 100, y0: 100, x1: 300, y1: 300 },
+          { x0: -100, y0: -50, x1: 300, y1: 250 },
+          { x0: 100, y0: 100, x1: 40, y1: 40 },
+        ]))
+
+      // Les variantes PLATES n'allouent pas : le même tableau ressort.
+      const memeTableau = await P(`(() => {
+        const buf = []
+        const a = P.rectPlat(buf, 0, 0, 10, 10)
+        const b = P.ellipsePlat(buf, 0, 0, 10, 10, 24)
+        return a === buf && b === buf && buf.length === 48
+      })()`)
+      j.cas('P2 · les variantes plates écrivent DANS le tableau reçu, sans en allouer un second',
+        'même référence · 24 points = 48 nombres', String(memeTableau), memeTableau === true)
+
+      /**
+       * LE RECTANGLE ARRONDI — les trois propriétés que sa prose PROMET.
+       *
+       * Le neutre se compare avec `Object.is` et non par `JSON.stringify` :
+       * `JSON.stringify(-0)` rend `"0"`, donc une comparaison de chaînes
+       * appellerait « au bit » deux tableaux qui diffèrent d'un signe de zéro —
+       * exactement l'octet que la leçon n°76 traque.
+       */
+      const neutreArrondi = await P(`(() => {
+        const a = P.rectArrondiPoints(0, 0, 100, 100, 0, 0.5)
+        const b = P.rectPoints(0, 0, 100, 100, 0.5)
+        if (a.length !== b.length) return { egal: false, n: a.length, m: b.length, ou: 'longueur' }
+        for (let i = 0; i < a.length; i++) {
+          for (let k = 0; k < 3; k++) {
+            if (!Object.is(a[i][k], b[i][k])) return { egal: false, n: a.length, m: b.length, ou: i + '/' + k }
+          }
+        }
+        return { egal: true, n: a.length, m: b.length, ou: 'aucun' }
+      })()`)
+      j.cas('P2 · `rectArrondiPoints` à rayon NUL retombe sur `rectPoints`, au bit (`Object.is`)',
+        '65 points identiques un à un, signe du zéro compris',
+        `${neutreArrondi.n} vs ${neutreArrondi.m} points · premier écart : ${neutreArrondi.ou}`,
+        neutreArrondi.egal === true && neutreArrondi.n === 65)
+
+      /**
+       * L'ÉCRÊTAGE : un rayon absurde (999) sur un rectangle 100 × 50 doit
+       * retomber sur 25 — la moitié du plus petit côté — et rendre un STADE,
+       * pas une forme qui se croise. L'aire est le juge : une forme
+       * auto-sécante voit ses deux boucles se compenser dans le lacet et rend
+       * une aire qui ne peut pas coller à celle du stade.
+       *
+       * La tolérance est relative à 1e-3 et non à 1e-9 parce que les arcs sont
+       * des polylignes INSCRITES (48 segments par quart) : elles rognent
+       * 0,35 px² sur les 4 463,50 px² du stade exact, soit 8·10⁻⁵ en relatif.
+       *
+       * Le COMPTE de points est plus petit que celui d'un rayon ordinaire (225
+       * contre 257) et c'est le signe attendu de l'écrêtage : au rayon maximal,
+       * les deux côtés courts ont une longueur NULLE, ils n'émettent aucun
+       * point intérieur, et le congé suivant démarre là où le précédent finit.
+       */
+      const stadeExact = 100 * 50 - (4 - Math.PI) * 25 * 25
+      const stade = await P('window.__mesure(P.rectArrondiPoints(0, 0, 100, 50, 999, 0.5), true)')
+      j.cas('P2 · rayon 999 sur un 100 × 50 : ÉCRÊTÉ à 25, et la forme est un stade — pas une boucle croisée',
+        `aire ${stadeExact.toFixed(3)} ± 0,1 % · 225 points`,
+        `aire ${stade.aire.toFixed(3)} · ${stade.n} points`,
+        Math.abs(stade.aire - stadeExact) < 1e-3 * stadeExact && stade.n === 225)
+
+      /**
+       * ─────────── AUCUN POINT CONFONDU NE SORT D'UN GÉNÉRATEUR ───────────
+       *
+       * Deux points coïncidents donnent au tessellateur une normale indéfinie
+       * (un `0/0`) et font piétiner la progression le long du trait, donc la
+       * rampe de pression et le taper. Le compte de points ne dit RIEN de ça :
+       * une forme peut avoir exactement le bon nombre de points et en empiler
+       * vingt au même endroit — c'est précisément ce que faisait la première
+       * version de `rectArrondiPoints`.
+       *
+       * On mesure donc le plus petit écart entre deux points CONSÉCUTIFS, le
+       * bouclage du dernier au premier compris, et on le rapporte à la taille
+       * de la forme : « petit » n'a de sens que relativement.
+       */
+      await page.evaluate(() => {
+        window.__ecartMin = (pts, ferme) => {
+          const p = ferme ? pts.slice(0, -1) : pts
+          let m = Infinity
+          let ou = -1
+          for (let i = 0; i < p.length; i++) {
+            if (!ferme && i === p.length - 1) break
+            const b = p[(i + 1) % p.length]
+            const d = Math.hypot(b[0] - p[i][0], b[1] - p[i][1])
+            if (d < m) { m = d; ou = i }
+          }
+          return { m, ou, n: p.length }
+        }
+      })
+      const serres = await P(`(() => {
+        const formes = [
+          ['rectPoints', P.rectPoints(0, 0, 100, 100, 0.5), 100],
+          ['rectArrondi r=25', P.rectArrondiPoints(0, 0, 100, 100, 25, 0.5), 100],
+          ['rectArrondi écrêté', P.rectArrondiPoints(0, 0, 100, 50, 999, 0.5), 100],
+          ['rectArrondi haut-droite', P.rectArrondiPoints(0, 100, 100, 0, 25, 0.5), 100],
+          ['polygone 6', P.polygonePoints(0, 0, 200, 6, 0, 0.5), 400],
+          ['étoile 5', P.etoilePoints(0, 0, 250, 110, 5, 0, 0.5), 500],
+        ]
+        let pire = Infinity
+        let qui = ''
+        for (const [nom, pts, taille] of formes) {
+          const e = window.__ecartMin(pts, true)
+          const relatif = e.m / taille
+          if (relatif < pire) { pire = relatif; qui = nom + ' (indice ' + e.ou + ', ' + e.m.toFixed(4) + ' px)' }
+        }
+        return { pire, qui }
+      })()`)
+      j.cas('P2 · AUCUN point confondu : les six formes gardent leurs points consécutifs séparés',
+        'le plus petit écart de toutes les formes > 1e-6 de leur taille',
+        `pire = ${serres.pire.toExponential(3)} · ${serres.qui}`,
+        serres.pire > 1e-6)
+
+      /**
+       * Le sabotage de cette sonde-là : on empile deux points au milieu d'une
+       * forme saine. Sans lui, un `__ecartMin` qui rendrait `Infinity`, ou qui
+       * s'arrêterait au premier point, laisserait le cas ci-dessus vert sur
+       * n'importe quoi.
+       */
+      const doublon = await P(`(() => {
+        const pts = P.rectArrondiPoints(0, 0, 100, 100, 25, 0.5)
+        const sain = window.__ecartMin(pts, true).m
+        pts.splice(40, 0, [pts[40][0], pts[40][1], pts[40][2]])
+        const mordu = window.__ecartMin(pts, true)
+        return { sain, mordu: mordu.m, ou: mordu.ou }
+      })()`)
+      j.cas('contre-preuve · un point DUPLIQUÉ au milieu de la forme échappe à la sonde d’écart',
+        'empiler deux points identiques doit ramener l’écart minimal à 0',
+        `sain ${doublon.sain.toFixed(4)} · avec doublon ${doublon.mordu} (indice ${doublon.ou})`,
+        doublon.mordu > 1e-6 * 100, { contrePreuve: true })
+
+      /**
+       * ─────────── LE SENS DU GESTE, QUI EST UN SIGNE ───────────
+       *
+       * Le sens de parcours d'un polygone est le SIGNE de ses croisements pour
+       * la règle non nulle du lasso. Un générateur qui rendrait tantôt un sens
+       * tantôt l'autre selon le rayon ferait basculer une sélection au
+       * franchissement de `r = 0` — et ce basculement-là est INVISIBLE à toute
+       * mesure d'aire absolue, ce que les cas ci-dessus emploient partout
+       * ailleurs. On mesure donc ici l'aire SIGNÉE, aux quatre directions.
+       */
+      const sensGeste = await P(`(() => {
+        const dirs = {
+          'bas-droite': [0, 0, 100, 100],
+          'haut-droite': [0, 100, 100, 0],
+          'haut-gauche': [100, 100, 0, 0],
+          'bas-gauche': [100, 0, 0, 100],
+        }
+        const out = []
+        let accord = true
+        for (const k of Object.keys(dirs)) {
+          const a = dirs[k]
+          const plat = window.__mesure(P.rectPoints(a[0], a[1], a[2], a[3], 0.5), true).aireSignee
+          const rond = window.__mesure(P.rectArrondiPoints(a[0], a[1], a[2], a[3], 25, 0.5), true).aireSignee
+          if (Math.sign(plat) !== Math.sign(rond) || Math.abs(Math.abs(plat) - 10000) > 1e-9) accord = false
+          out.push(k + ' ' + (plat > 0 ? '+' : '−') + Math.abs(plat).toFixed(0) + '/' + (rond > 0 ? '+' : '−') + Math.abs(rond).toFixed(0))
+        }
+        return { accord, texte: out.join(' · ') }
+      })()`)
+      j.cas('P2 · le rayon ne RENVERSE pas le sens du geste : aire signée de même signe à `r = 0` et `r = 25`',
+        'bas-droite + · haut-droite − · haut-gauche + · bas-gauche −, plat et arrondi d’accord',
+        sensGeste.texte, sensGeste.accord === true)
+
+      /* ─────────── `ellipseSegments`, ses deux unités devenues paramètres ─────────── */
+      const seg = await P(`(() => {
+        // L'oracle : la formule de main.ts:8030, recopiée avec sa constante
+        // MARQUEE_ERR_PX = 0,5 et son plancher d'UN PIXEL ÉCRAN.
+        const main = (r) => Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(r, 1) / (2 * 0.5)))))
+        let ident = true
+        let ou = -1
+        for (let r = 0; r <= 4000; r += 7) {
+          if (P.ellipseSegments(r, 0.5, 1) !== main(r)) { ident = false; if (ou < 0) ou = r }
+        }
+        return {
+          ident, ou,
+          plafonne: P.ellipseSegments(1e6, 0.5, 1),
+          releve: P.ellipseSegments(1e6, 0.5, 1, 4096),
+          brut: Math.ceil(Math.PI * Math.sqrt(1e6 / 1)),
+        }
+      })()`)
+      j.cas('P2 · `ellipseSegments(r, 0,5, 1)` rend exactement ce que rendait `main.ts` — 572 rayons balayés',
+        'identique sur 0 → 4 000 par pas de 7',
+        seg.ident ? 'identique partout' : `premier écart au rayon ${seg.ou}`,
+        seg.ident === true)
+      j.cas('P2 · le plafond `nMax` MORD, et l’appelant peut le relever pour assumer le coût',
+        'à r = 10⁶ et err = 0,5 : 3 142 segments demandés, 128 rendus · nMax = 4 096 → 3 142',
+        `demandés ${seg.brut} · rendus ${seg.plafonne} · avec nMax 4096 : ${seg.releve}`,
+        seg.brut === 3142 && seg.plafonne === 128 && seg.releve === 3142)
+
+      /* ─────────── la boîte du geste, plate et allouante, doivent s'accorder ─────────── */
+      const deuxBoites = await P(`(() => {
+        const buf = []
+        const dirs = [[100,100,300,250], [100,100,300,-50], [100,100,-100,250], [100,100,-100,-50]]
+        let accord = true
+        let memeRef = true
+        let ecart = 'aucun'
+        let combinaisons = 0
+        for (const d of dirs) {
+          for (const carre of [false, true]) {
+            for (const centre of [false, true]) {
+              combinaisons++
+              const o = P.boiteDuGeste(d[0], d[1], d[2], d[3], carre, centre)
+              const r = P.boiteDuGestePlat(buf, d[0], d[1], d[2], d[3], carre, centre)
+              if (r !== buf || buf.length !== 4) memeRef = false
+              const champs = [o.x0, o.y0, o.x1, o.y1]
+              for (let i = 0; i < 4; i++) {
+                if (!Object.is(champs[i], buf[i])) {
+                  accord = false
+                  if (ecart === 'aucun') ecart = d.join(',') + ' carre=' + carre + ' centre=' + centre + ' champ ' + i
+                }
+              }
+            }
+          }
+        }
+        return { accord, memeRef, ecart, combinaisons }
+      })()`)
+      j.cas('P2 · `boiteDuGestePlat` et `boiteDuGeste` rendent les MÊMES quatre nombres, dans le même ordre',
+        '16 combinaisons (4 directions × carré × centré) · même tableau rendu · aucun écart `Object.is`',
+        `${deuxBoites.combinaisons} combinaisons · tableau reçu rendu : ${deuxBoites.memeRef} · premier écart : ${deuxBoites.ecart}`,
+        deuxBoites.accord === true && deuxBoites.memeRef === true && deuxBoites.combinaisons === 16)
+
+      /* ─────────── un `n` qui n'est pas un nombre de côtés est REFUSÉ ─────────── */
+      const refus = await P(`(() => {
+        const essai = (f) => { try { f(); return 'PAS LEVÉ' } catch (e) { return e.constructor.name + ' : ' + e.message } }
+        return {
+          poly2: essai(() => P.polygonePoints(0, 0, 200, 2, 0, 0.5)),
+          polyNaN: essai(() => P.polygonePoints(0, 0, 200, NaN, 0, 0.5)),
+          etoile2: essai(() => P.etoilePoints(0, 0, 250, 110, 2, 0, 0.5)),
+          etoileInf: essai(() => P.etoilePoints(0, 0, 250, 110, Infinity, 0, 0.5)),
+          polyOk: essai(() => P.polygonePoints(0, 0, 200, 3, 0, 0.5)),
+          etoileOk: essai(() => P.etoilePoints(0, 0, 250, 110, 3, 0, 0.5)),
+        }
+      })()`)
+      j.cas('P2 · `polygonePoints` REFUSE un `n` qui n’est pas un nombre de côtés (2, `NaN`)',
+        'RangeError · polygone : n doit être un entier ≥ 3, reçu …',
+        `${refus.poly2} | ${refus.polyNaN}`,
+        refus.poly2 === 'RangeError : polygone : n doit être un entier ≥ 3, reçu 2' &&
+          refus.polyNaN === 'RangeError : polygone : n doit être un entier ≥ 3, reçu NaN')
+      j.cas('P2 · `etoilePoints` REFUSE de même (2, `Infinity`)',
+        'RangeError · étoile : n doit être un entier ≥ 3, reçu …',
+        `${refus.etoile2} | ${refus.etoileInf}`,
+        refus.etoile2 === 'RangeError : étoile : n doit être un entier ≥ 3, reçu 2' &&
+          refus.etoileInf === 'RangeError : étoile : n doit être un entier ≥ 3, reçu Infinity')
+      /**
+       * ⚠️ SANS CE CAS-LÀ, LES DEUX PRÉCÉDENTS SERAIENT VERTS POUR RIEN. Un
+       * `throw` posé en première ligne — sans condition — les satisferait tous
+       * les deux : ils ne demandent qu'à voir une erreur. Celui-ci exige qu'un
+       * `n` VALIDE, lui, passe.
+       */
+      j.cas('contre-preuve · un `n` parfaitement valide (3) lève AUSSI, donc le refus n’est pas conditionnel',
+        'les deux générateurs doivent accepter n = 3 sans broncher',
+        `polygone : ${refus.polyOk} | étoile : ${refus.etoileOk}`,
+        refus.polyOk !== 'PAS LEVÉ' || refus.etoileOk !== 'PAS LEVÉ', { contrePreuve: true })
+
+      /**
+       * ─────────── LE SABOTAGE DU CAS 2, ET POURQUOI IL EST NÉCESSAIRE ───────────
+       *
+       * Les onze cas ci-dessus reposent TOUS sur `window.__mesure`. Un
+       * instrument qui ne lirait que les quatre coins d'un carré — ou pire, qui
+       * rendrait une constante — les laisserait tous verts pendant qu'un
+       * générateur cassé au MILIEU d'un côté passerait sans un mot. C'est la
+       * cécité que ce sabotage attrape, et il l'attrape par le seul geste qui
+       * la distingue : on déforme le nuage LÀ OÙ l'instrument est soupçonné de
+       * ne pas regarder, à l'index 8 — le milieu du premier côté, entre deux
+       * sommets — puis on le rend à sa place.
+       *
+       * ⚠️ Ce n'est PAS une attente perturbée à la main (« et si l'aire valait
+       * 9 999 ? ») : une contre-preuve construite pour différer tomberait aussi
+       * bien sur un instrument mort. Celle-ci sabote le SUJET et le mesure à
+       * travers l'instrument réel, sur le modèle du sabotage du cas 1.
+       */
+      const bosse = await P(`(() => {
+        const pts = P.rectPoints(0, 0, 100, 100, 0.5)
+        const sain = window.__mesure(pts, true)
+        const avantX = pts[8][0]
+        const avantY = pts[8][1]
+        pts[8] = [avantX, avantY - 20, pts[8][2]]
+        const mordu = window.__mesure(pts, true)
+        pts[8] = [avantX, avantY, pts[8][2]]
+        const rendu = window.__mesure(pts, true)
+        return {
+          avant: [avantX, avantY], apres: [pts[8][0], pts[8][1] - 20],
+          sain: sain.aire, mordu: mordu.aire, rendu: rendu.aire,
+          perimSain: sain.perim, perimMordu: mordu.perim,
+        }
+      })()`)
+
+      /* PRÉMISSE du sabotage : sans morsure, les deux contre-preuves ne portent
+       * sur rien — elles tomberaient en accusant l'instrument d'une cécité qui
+       * ne serait que l'inertie du sabotage. */
+      j.cas('prémisse (formes) · le point milieu du premier côté a bien BOUGÉ de 20 px, puis a été rendu',
+        '(50,0) → (50,−20) → (50,0)',
+        `(${bosse.avant[0]},${bosse.avant[1]}) → (${bosse.apres[0]},${bosse.apres[1]}) → (${bosse.avant[0]},${bosse.avant[1]})`,
+        bosse.avant[0] === 50 && bosse.avant[1] === 0 && bosse.apres[1] === -20)
+
+      j.cas('contre-preuve · une bosse de 20 px au MILIEU d’un côté ne dérange PAS l’aire mesurée',
+        'déformer le nuage entre deux sommets doit changer aire ET périmètre',
+        `aire ${bosse.sain} → ${bosse.mordu} · périmètre ${bosse.perimSain.toFixed(6)} → ${bosse.perimMordu.toFixed(6)}`,
+        bosse.mordu === bosse.sain && bosse.perimMordu === bosse.perimSain, { contrePreuve: true })
+
+      j.cas('contre-preuve · le point rendu à sa place ne rétablit PAS l’aire',
+        'le nuage restauré, l’aire doit revenir à 10 000',
+        `sain ${bosse.sain} · restaurée ${bosse.rendu}`,
+        bosse.rendu !== bosse.sain, { contrePreuve: true })
+
+      j.cas('contre-preuve · un rectangle de côté 100 dont on attendrait une aire de 9 999 DOIT tomber',
+        'aire = 9999', `aire ${carre.aire}`, Math.abs(carre.aire - 9999) < 1e-9, { contrePreuve: true })
+      j.cas('page saine (formes)', '0 erreur JS', String(erreurs.length), erreurs.length === 0)
+    } finally { await fermer() }
+  }
 })

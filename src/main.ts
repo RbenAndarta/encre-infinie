@@ -14,6 +14,7 @@ import {
 import { dansUnChamp, capteLesFleches } from './champs'
 import { quickShape, type ShapeResult } from './quickshape'
 import { ellipsePoints, linePoints } from './primitives'
+import * as primitives from './primitives'
 import { DebugOverlay } from './debug'
 import {
   COULEURS,
@@ -22953,6 +22954,10 @@ window.addEventListener('keyup', (e) => {
   // `loupeArmee` la garde vivante, et sa sortie reste Échap ou le clic.
   if (e.key === 'Alt' && !pipetteArmed) finLoupe()
 })
+
+// Les primitives, exposées pour le banc de géométrie : elles n'ont ni état ni
+// unité, donc les exposer ne donne accès à rien du document.
+;(window as unknown as Record<string, unknown>).__primitives = primitives
 
 // Hook de dev (tests automatisés, inspection console).
 ;(window as unknown as Record<string, unknown>).__encre = {
