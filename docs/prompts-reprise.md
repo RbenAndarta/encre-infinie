@@ -1,5 +1,40 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟢 2026-09-02 (~11:45) — LIRE CECI D'ABORD : LA CAMPAGNE DE FINALISATION EST CLOSE, LE PROCHAIN PAS EST LE GATE MANUEL DE REDA
+>
+> **État.** Branche `vague10-theme` = **dd04a01** (23 commits depuis 1942df1),
+> `main` INTACT à 799d752, git propre, aucun worktree, rien de mergé ni déployé.
+> Le bug de l'encre fine (bandeau rouge ci-dessous) est **CORRIGÉ** (cb929ec,
+> bloc 1). Les blocs 0 → 5 sont livrés : pupitre 73/73 avec preuve, 0 KO,
+> 18 MAIN (artifact b04e3d0a republié) ; constats 28-33 corrigés ; deux barres
+> de sélection (n°31) ; corpus 138/138 (130 OK · 3 parqués · 5 MAIN) ; dettes
+> D111/V9/B54/11A-1/A3 soldées ; sortie testeurs proposée.
+> **Comptes-rendus** : `docs/archives-campagnes/campagne-finalisation/`
+> (`etat.md` = état vivant, `bloc0.md`, `bloc2.md`, `bloc4.md`,
+> `maquette-n31.md`, `sortie-testeurs.md` = bloc 5 avec la liste EXACTE de
+> ce qui reste à la main de Reda, § 3).
+>
+> **Après la campagne (02/09 matin)** : bug signalé par Reda « quand je me
+> déplace entre repères, des fois ça ne fonctionne pas, et la couleur de fond
+> a changé sur DALIA ONE » = **loupes orphelines** (la purge de
+> `refreshVisible` rétrécissait la liste qu'elle parcourait), corrigé en
+> **49e0670 + dd04a01**, banc `banc:loupes-orphelines`, leçon n°138. Reste
+> connu, non touché : son document porte un point noir accidentel (trait 325,
+> « Calque 18 », tracé au zoom 1e-9, 1,2e10 unités) invisible à DALIA ONE parce
+> que le clip T3 vide la géométrie quand la fenêtre est ENTIÈREMENT dans
+> l'encre — incohérence latente du clip, à traiter un jour ; la suppression du
+> trait est SA décision.
+>
+> **Reprise après /clear** : (1) lire `etat.md` puis `sortie-testeurs.md`
+> § 3 ; (2) ne rien coder tant que Reda n'a pas joué son gate (filtre « Ce qui
+> reste à ta main » du pupitre, script iPad + Wacom § 4) ou demandé un
+> correctif précis ; (3) tout correctif = docs/protocole-modif.md (garde
+> hot-path-guard en Opus, banc rouge nu / vert patché, un commit) ; agents en
+> Opus/Sonnet, jamais Fable ; (4) le canvas de Reda = port 5173, un onglet neuf
+> y PREND LA MAIN sur son document (bandeau « lecture seule » dans SON onglet
+> jusqu'à « Recharger ») : le refermer aussitôt ; les bancs tournent sur 5174 ;
+> (5) jamais de merge sur main, rien de déployé, pas de tag sans son feu vert.
+
 > # 🔴 2026-09-01 — LIRE CECI D'ABORD, AVANT TOUT LE RESTE
 >
 > **Un BUG MAJEUR a été diagnostiqué le 1er septembre 2026 : le rebasage
@@ -12,8 +47,8 @@
 > fausses pistes déjà écartées et méthode de mesure rejouable :
 > `docs/bug-effondrement-encre-fine.md`.**
 >
-> Statut : **DIAGNOSTIQUÉ, NON CORRIGÉ, attend le feu vert de Reda pour
-> coder.** Il prime sur la file ci-dessous, gate compris — c'est le premier
+> Statut : ~~DIAGNOSTIQUÉ, NON CORRIGÉ~~ → **CORRIGÉ le 2026-09-02 (cb929ec,
+> campagne bloc 1, banc `banc:origines`)** — bandeau gardé pour l'histoire. Il prime sur la file ci-dessous, gate compris — c'est le premier
 > bug du projet qui détruit son travail de façon irréversible.
 >
 > Détecteur en une ligne (console, onglet `?ro=1`) : compter les origines

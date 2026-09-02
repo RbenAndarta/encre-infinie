@@ -13,6 +13,7 @@ Pupitre 73/73, 0 sans preuve (OK 55 · KO 0 · MAIN 18), rejoué en entier sur l
 Aucun KO ouvert. Corpus : 12 KO corrigés (E17, E21-23, E42, O13, O28, O30, G20, G30 + G30bis, Q16, Q24), 1 réfuté (E30), 3 parqués motivés (docs/gate-manuel-constats.md). Arbitrages A1-A6 dans bloc4.md.
 
 ## Derniers commits
+(post-campagne) dd04a01 + 49e0670 : loupes orphelines au saut de repère (bug DALIA ONE), leçon n°138.
 vague10-theme : 686eb59 (bloc 5), 42a8b48 (bloc 4 clos), 652b142, bf805f0, a5ad386, 0737cc0, d91f755, cfc0493, 7fb975b, 3c71461 … 077cb97 (20 commits de campagne). main intact 799d752. git status propre, aucun worktree.
 
 ## Prochain pas
@@ -31,3 +32,4 @@ vague10-theme : 686eb59 (bloc 5), 42a8b48 (bloc 4 clos), 652b142, bf805f0, a5ad3
 - 2026-09-02 05:56 — 11A-1 (7fb975b) et A3 (cfc0493) soldées avec chiffres ; bloc 3 committé en worktree (bb29cde) après deux gardes ; workflow corpus lancé (wf_e8bfedbc-909).
 - 2026-09-02 08:10 — bloc 4 : correcteur main.ts (5 KO) committé 0737cc0 après deux gardes (5 réserves appliquées) ; cherry-picks nav a5ad386 et rowdrag bf805f0 ; G30bis trouvé par la garde et committé 652b142 ; rejeu final E/G/O/Q = 130 OK · 3 parqués · 5 MAIN (E28 en Chrome réel OK, G32 et Q24 = dettes d'instrument reroutées) ; bloc 5 rédigé.
 - 2026-09-02 08:25 — bloc 4 clos (42a8b48) et bloc 5 livré (686eb59) ; pupitre 73/73 rejoué sur l'arbre final et republié ; campagne CLOSE, main intact.
+- 2026-09-02 11:45 — post-campagne : bug « repères / fond DALIA ONE » corrigé (49e0670, dd04a01), docs de reprise mises à jour avant le /clear de Reda.

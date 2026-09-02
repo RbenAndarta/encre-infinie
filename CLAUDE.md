@@ -155,7 +155,18 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (Reda 2026-07-29) — MARATHON VAGUES 5→10 EN LOOP, jusqu'à 23:59.**
+**CAP ACTUEL (2026-09-02) — CAMPAGNE DE FINALISATION CLOSE, LE PROCHAIN PAS EST
+LE GATE MANUEL DE REDA.** `vague10-theme` = dd04a01, `main` intact 799d752.
+Pupitre 73/73 0 KO (artifact b04e3d0a), corpus 138/138, constats 28-33 et
+bug de l'encre fine corrigés, deux barres de sélection livrées, sortie
+testeurs proposée. État vivant : `docs/archives-campagnes/campagne-finalisation/etat.md` ;
+ce qui reste à Reda : `sortie-testeurs.md` § 3 ; reprise : bandeau vert en
+tête de `docs/prompts-reprise.md`. Règles inchangées : garde bloquante +
+banc + un commit par tranche, agents en Opus/Sonnet, JAMAIS de merge sur
+main sans son feu vert, rien de déployé. Un onglet neuf sur 5173 prend la
+main sur son document : le refermer aussitôt.
+
+**CAP PRÉCÉDENT (Reda 2026-07-29) — MARATHON VAGUES 5→10 EN LOOP, jusqu'à 23:59** (historique).
 La **VAGUE 4 est COMPLÈTE** (16/16 tranches, ~160 commits sur
 `vague4-sensation`, vérif finale gate-etape 4/4 verte, dossier + 21
 arbitrages dans docs/tests-vague4.md § DOSSIER DE GATE). Son gate ressenti
