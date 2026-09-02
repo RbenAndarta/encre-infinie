@@ -18281,12 +18281,32 @@ const layerOps: LayerPanelHooks = {
     // posée juste au-dessus de l'original, donc dans le bloc)
     if (srcRec.groupId !== undefined) stack.setLayerGroup(rec.id, srcRec.groupId)
     /**
+     * LES ATTRIBUTS DE COMPOSITION SUIVENT AUSSI (G30bis, garde du 02/09) —
+     * dupliquer un calque Multiply à 40 %, écrêté, sous Alpha Lock rendait un
+     * Normal à 100 %, libre : `addLayer(undefined)` pose les valeurs d'usine
+     * et rien ne les reprenait. Procreate duplique le calque ENTIER, réglages
+     * compris. Par les mêmes portes que le panneau (`setOpacity`, `setBlend`…),
+     * qui tiennent le mode de composition à jour ; les drapeaux optionnels ne
+     * sont posés que s'ils sont vrais (un document d'avant les relit sans eux).
+     * Le verrou suit lui aussi — la copie d'un calque verrouillé est
+     * verrouillée, comme dans Procreate (arbitrage A5, bloc4.md) — et la
+     * visibilité : dupliquer un calque masqué donne une copie masquée.
+     */
+    stack.setOpacity(rec.id, srcRec.opacity)
+    stack.setBlend(rec.id, srcRec.blend)
+    if (!srcRec.visible) stack.setVisible(rec.id, false)
+    if (srcRec.alphaLock === true) stack.setAlphaLock(rec.id, true)
+    // `isClipped` et non le drapeau brut : un `clip` DORMANT sur la rangée du bas
+    // (posé puis redescendu) rendrait une copie réellement écrêtée sur sa source,
+    // plus pâle qu'elle — même garde que le collage-en-calque.
+    if (stack.isClipped(id)) stack.setClip(rec.id, true)
+    if (srcRec.assisted === true) stack.setAssisted(rec.id, true)
+    if (srcRec.locked === true) stack.setLocked(rec.id, true)
+    /**
      * LES EFFETS RASTER SUIVENT LA COPIE (G30) — `addLayer(undefined)` fabrique
      * un calque VIERGE, et la copie d'un calque flouté sortait donc nette : le
      * panneau montrait deux rangées identiques dont une seule portait la
-     * pastille « ≈ ». Les EFFETS suivent désormais la copie ; les attributs de
-     * composition (opacité, mode de fusion, visibilité, Alpha Lock, écrêtage),
-     * eux, ne sont PAS encore repris par ce geste — suivi G30bis, bloc4.md.
+     * pastille « ≈ », pour un geste qui promet « la même chose, en double ».
      *
      * Par les MÊMES portes que l'interface (`setFx`, `setMasque`), jamais par
      * une recopie de champ : elles recopient les réglages (`{ ...r }`, un
