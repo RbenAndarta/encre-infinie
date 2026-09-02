@@ -276,21 +276,44 @@ etat() }` + raccourcis par famille. `__encre` (sonde) inchangée.
 
 ## 10. Tranches (une = un commit, garde bloquante + banc)
 
+Ordre RÉVISÉ le soir du 02/09 après l'analyse
+`2026-09-02-ameliorations-fonctionnalites.md` (tas 1) : le dépôt a déjà trois
+producteurs des mêmes formes, et le parseur de chemins a besoin d'un
+aplatissement de Bézier qui doit être LE générateur commun (leçon n°66). Le
+module `src/primitives.ts` (sans unité, px de dessin, jamais la caméra) précède
+donc le squelette de l'API.
+
+0. **P1 primitives, extraction pure** : `linePoints`, `ellipsePoints`,
+   `arcPoints`, `polyPoints` sortent de `quickshape.ts` vers `primitives.ts`
+   sans changer une opération flottante ; banc `banc:primitives` cas 1
+   (empreinte bit-identique du semis et d'un tracé témoin).
+0. **P2 primitives neuves** : `rectPoints`, `polygonePoints`, `etoilePoints`
+   (densité alignée sur `linePoints`) ; cas 2.
+0. **P3 Bézier** : `bezierPoints` quadratique/cubique, aplatissement à
+   tolérance (`TOL_DESSIN`) ; cas 3.
 1. **T1 squelette** : `schema.ts`, `valider.ts`, `file.ts`, `hote.ts`,
    `index.ts`, `session.*`, `api.*`, `window.encre`, badge.
-2. **T2 cadre + chemins** : `cadre.ts`, `chemin.ts`, `dessin.chemins`,
-   `dessin.trait` ; bancs 1-5 (sans le 3 profond).
-3. **T3 primitives partagées** : générateurs rectangle/carré/polygone/étoile
-   + branchement QuickShape (les items « tas 1 » de
-   `2026-09-02-ameliorations-fonctionnalites.md`) ; `dessin.primitive`.
-4. **T4 vision** : `vision.*`, `annoter.ts`, `camera.*`, `reperes.*` ;
-   banc 3.
+2. **T2 cadre + chemins** : `cadre.ts`, `chemin.ts` (consomme
+   `bezierPoints`, `A` → cubiques), `dessin.chemins`, `dessin.trait` ; bancs
+   1-5 (sans le 3 profond).
+3. **T3 primitives partagées** : P4 `marqueePoly` consomme `primitives.ts`
+   (banc marquee : mêmes ids qu'avant), P5 `quickShape` consomme
+   `primitives.ts` (banc quickshape : empreinte inchangée), puis
+   `dessin.primitive` (ligne | polyligne | polygone | rectangle | carre |
+   ellipse | cercle | arc | etoile | bezier).
+4. **T4 vision** : `vision.*`, `annoter.ts`, `camera.*`, `reperes.*` ; banc 3.
 5. **T5 lot, brouillon, objets** : `historique.*`, `brouillon.*`,
    `objets.*` ; bancs 6-7.
 6. **T6 style + texte + document.trait** : `style.*`, `dessin.texte`,
-   `document.*` ; banc 8, 5.
+   `document.*` ; bancs 8, 5.
 7. **T7 rythme vivant + perf** : `session.rythme`, `perf.mesurer`, fichiers ;
    bancs 9-10 ; passe de doc (`docs/api.md`).
+
+Puis, AVANT le sous-projet 2 : les tranches P6 → P15 du tas 2 (crans 15°,
+contrainte carré/cercle, indicateur QuickShape, seuils en préférences,
+annonce du refus texte, dossiers de repères, écriture vérifiée, Select Layer
+Contents, sélections nommées, gomme par niveau de zoom), telles que
+découpées au § F de l'analyse.
 
 ## 11. Hors périmètre du sous-projet
 

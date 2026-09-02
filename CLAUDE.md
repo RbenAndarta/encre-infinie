@@ -155,7 +155,18 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP ACTUEL (2026-09-02) — CAMPAGNE DE FINALISATION CLOSE, LE PROCHAIN PAS EST
+**CAP ACTUEL (2026-09-02 soir) — CHANTIER « DESSINER AVEC L'IA », RUN AUTONOME
+PRÉPARÉ, DÉMARRE SUR LE « GO » DE REDA.** Cap : `docs/superpowers/specs/
+2026-09-02-ia-api-mcp-cap.md` ; specs des 3 sous-projets (API interne v2 →
+agent intégré + relais → MCP) + analyse des améliorations fonctionnelles
+(tas 1 géométrie partagée `src/primitives.ts` AVANT T2, tas 2 UX outils avant
+l'agent) ; plan d'exécution `docs/superpowers/plans/2026-09-02-api-interne.md`
+(10 tâches P1-P3, T1-T7). Régime : bandeau violet en tête de
+`docs/prompts-reprise.md` (garde bloquante en Opus, banc, un commit par
+tranche, gates DIFFÉRÉS → gate global, jamais de merge sur main). Le gate
+manuel de la campagne ci-dessous reste dû, Reda le joue en parallèle.
+
+**CAP PRÉCÉDENT (2026-09-02 matin) — CAMPAGNE DE FINALISATION CLOSE, LE PROCHAIN PAS EST
 LE GATE MANUEL DE REDA.** `vague10-theme` = dd04a01, `main` intact 799d752.
 Pupitre 73/73 0 KO (artifact b04e3d0a), corpus 138/138, constats 28-33 et
 bug de l'encre fine corrigés, deux barres de sélection livrées, sortie
