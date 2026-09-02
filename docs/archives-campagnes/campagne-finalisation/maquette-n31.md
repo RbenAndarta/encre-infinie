@@ -77,6 +77,13 @@ Ce qui change pour la main de Reda :
   (l'encre revient où elle était), la sélection reste.
 - **Échap, au repos avec une sélection** = désélectionner (la sortie de l'état
   « sélectionné »). L'outil reste celui qu'on a choisi.
+- **Précision d'implémentation (N30, commit du 2026-09-02)** : un lasso à main levée
+  laisse toujours son chemin ouvert au relâché, donc « ⏎ ferme le chemin ouvert » et
+  « ⏎ valide » se chevauchaient. Règle livrée : ⏎ ferme le chemin TANT QUE RIEN N'A
+  BOUGÉ ; dès qu'un déplacement/rotation/échelle a eu lieu, ⏎ valide, vide la
+  sélection et rend la dernière brosse. ⏎ PENDANT un geste est refusé avec un toast
+  (« Terminez le geste pour valider ») — question pour Reda : veux-tu qu'il commette
+  le geste en vol ?
 - **Échap n'a plus à fermer la barre** : la barre n'est pas un panneau, elle
   suit l'outil ; elle disparaît quand on change d'outil. (La question Q2 du
   pupitre — Échap pendant un GLISSER de ligne dans un panneau — est une autre

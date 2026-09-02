@@ -667,10 +667,14 @@ export const PARCOURS = {
   },
 
   /**
-   * N30 — Entrée doit valider, désélectionner et revenir à la pointe (DEMANDE).
-   * Observe : après un déplacement de sélection, ⏎ vide-t-elle la sélection et
-   * rend-elle l'outil de dessin précédent ? KO = la demande n'est pas codée
-   * (constat reproduit), OK = elle l'est.
+   * N30 — Entrée valide, désélectionne et revient à la pointe. La DEMANDE de
+   * Reda est désormais CODÉE : ce parcours asserte donc le comportement CIBLE
+   * (déplacement conservé, sélection 0, outil = la brosse PRÉCÉDENTE, ici le
+   * pinceau), et non plus le défaut.
+   *
+   * La contre-preuve est lue sur le décor EXACT moins la touche, juste avant de
+   * la presser : si le relâché du glissement vidait déjà la sélection, les trois
+   * assertions seraient vertes sans rien prouver d'⏎ (leçon n°104).
    */
   N30: {
     seed: 1,
@@ -686,20 +690,30 @@ export const PARCOURS = {
       j.cas('sélection 1 sous Transformation', 1, e.selection, e.selection === 1)
       await tracer(ctx, segment(600, 410, 600, 300, 20, 0.6))
       const av = (await vivants(page)).at(-1)
+      const sans = await etat(page)
+      j.cas('CP · « sans ⏎, le glissement a déjà vidé la sélection et rendu la brosse »',
+        'sélection 0 et outil ≠ lasso AVANT toute touche',
+        { selection: sans.selection, outilModele: sans.outilModele },
+        sans.selection === 0 && sans.outilModele !== 'lasso',
+        { contrePreuve: true })
       await page.keyboard.press('Enter')
       await frame(page, 4)
       e = await etat(page)
       const ap = (await vivants(page)).at(-1)
       await ctx.capture('apres-entree')
+      const garde = Math.abs(ap.ox - av.ox) < 1e-6 && Math.abs(ap.oy - av.oy) < 1e-6
       const deselect = e.selection === 0
-      const pointe = e.outilModele !== 'lasso'
-      j.cas('⏎ après déplacement : le déplacement reste appliqué', 'même géométrie qu’avant ⏎', { oyAvant: +av.oy.toFixed(1), oyApres: +ap.oy.toFixed(1) }, Math.abs(ap.oy - av.oy) < 1e-6)
-      j.cas('⏎ désélectionne (demande n°30)', 'sélection 0', e.selection, deselect, { dette: 'N30' })
-      j.cas('⏎ revient à la pointe (demande n°30)', 'outil ≠ lasso', e.outilModele, pointe, { dette: 'N30' })
+      // « la brosse PRÉCÉDENTE », pas « une brosse » : le pinceau choisi en tête
+      // de parcours. `!== 'lasso'` aurait aussi été vrai d'une gomme.
+      const pointe = e.outilModele === 'paint'
+      j.cas('⏎ après déplacement : le déplacement reste appliqué', 'même géométrie qu’avant ⏎', { ox: [+av.ox.toFixed(1), +ap.ox.toFixed(1)], oy: [+av.oy.toFixed(1), +ap.oy.toFixed(1)] }, garde)
+      j.cas('⏎ désélectionne (demande n°30)', 'sélection 0', e.selection, deselect)
+      j.cas('⏎ revient à la pointe (demande n°30)', 'outil = paint (le pinceau d’avant)', e.outilModele, pointe)
+      const ok = garde && deselect && pointe
       return {
-        verdict: deselect && pointe ? 'OK' : 'KO',
-        preuve: `⏎ : sélection ${e.selection}, outil ${e.outilModele} (bouton ${e.outil}) — demande ${deselect && pointe ? 'CODÉE' : 'NON codée'} ; le déplacement reste appliqué`,
-        note: 'Constat n°30 = demande. KO ici signifie « à coder » (Entrée = appliquer + vider + outil précédent), pas une régression.',
+        verdict: ok ? 'OK' : 'KO',
+        preuve: `⏎ : sélection ${e.selection}, outil ${e.outilModele} (bouton ${e.outil}), déplacement ${garde ? 'conservé' : 'PERDU'} — demande ${ok ? 'CODÉE' : 'NON codée'}`,
+        note: 'Constat n°30 codé le 2026-09-02 : ⏎ valide (rien n’est défait), vide la sélection et rend la dernière brosse ; Échap en pleine transformation annule le geste et GARDE la sélection (banc-gestes-interrompus, cas 22 et 23).',
       }
     },
   },

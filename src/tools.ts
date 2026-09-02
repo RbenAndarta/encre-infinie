@@ -3269,6 +3269,23 @@ export class Tools {
   }
   private reflets: Array<() => void> = []
 
+  /**
+   * REVIENT À LA DERNIÈRE BROSSE — la sortie que `#btn-brosse` emprunte déjà
+   * (`this.select(this.lastBrush, …)`), ouverte au clavier pour ⏎ (constat
+   * n°30 : « valide les changements faits puis désélectionne automatiquement
+   * la sélection pour revenir à la pointe »). Chez Procreate, taper un autre
+   * outil — ou re-taper Transform — valide la transformation et en sort ; c'est
+   * le même geste, rendu à la touche.
+   *
+   * Elle passe par `select` et pas à côté : c'est le SEUL endroit qui écrit
+   * `this.tool`, re-pointe les tables par outil (pression, dynamique, stab,
+   * inclinaison) et rappelle `onChange` — lequel vide la sélection dans
+   * main.ts. Un second écrivain aurait laissé la moitié de cette liste derrière.
+   */
+  revenirALaBrosse(): void {
+    this.select(this.lastBrush, this.changed)
+  }
+
   private isBrush(): boolean {
     return this.tool !== 'eraser' && !estOutilSelection(this.tool)
   }

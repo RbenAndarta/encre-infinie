@@ -215,6 +215,26 @@ async function drapeaux(page) {
   }
 }
 
+/**
+ * OÙ L'ENCRE EST, DANS LE DOCUMENT (leçon n°48) — origine monde et bbox de
+ * chaque trait vivant, telles que `strokes[]` les porte, au bit. Jamais un
+ * mesh, un chunk ni un pixel : c'est la seule lecture qui sache dire « l'encre
+ * est REVENUE là où elle était » sans qu'un fondu ou une cuisson s'en mêle.
+ */
+const geometrie = (page) =>
+  page.evaluate(() =>
+    window.__encre.strokes
+      .filter((s) => !s.deleted)
+      .map((s) => [s.id, s.originX, s.originY, s.wx0, s.wy0, s.wx1, s.wy1]),
+  )
+
+/** Deux géométries identiques AU BIT (pas de tolérance : Échap remet des
+ * nombres, il n'en recalcule pas). */
+const memeGeo = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+/** L'outil que le MODÈLE porte (`tools.tool`), pas la classe d'un bouton. */
+const outilCourant = (page) => page.evaluate(() => window.__encre.tools.tool)
+
 /** TOUT ce qui compte comme « drapeau de geste encore levé ». */
 const survivants = (d) => [
   ...d.leves,
@@ -319,6 +339,16 @@ async function tracer(page, cdp, [x0, y0, x1, y1]) {
   await frame(page, 3)
 }
 
+/** LE TRAIT TÉMOIN, SÉLECTIONNÉ par un vrai lasso (le même contour que le cas
+ * 20) : les cas 22 et 23 partent tous les deux de là. */
+async function selectionnerTemoin(page, cdp) {
+  const pts = contour([[350, 420], [1050, 420], [1050, 500], [350, 500], [350, 420]])
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`lasso masqué : ${gene}`)
+  await geste(cdp, pts)
+  await frame(page, 3)
+}
+
 /** La nappe de cinq traits parallèles. */
 async function tracerNappe(page, cdp) {
   await choisirOutil(page, 'stylo')
@@ -395,6 +425,8 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
   let apresTraceNormale = null
   let overlayFerme = null
   let curseurSansEchap = null
+  let sansEntree = null
+  let rotationRelachee = null
 
   try {
     /* ── 0. NEUTRE : un geste NORMAL ne laisse aucun drapeau ── */
@@ -1044,6 +1076,178 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       }
     }
 
+    /* ── 22. ⏎ APRÈS UN DÉPLACEMENT DE SÉLECTION (constat n°30) ── */
+    {
+      /**
+       * « La touche Entrée valide les changements faits puis désélectionne
+       * automatiquement la sélection pour revenir à la pointe » (constat n°30
+       * de Reda, mot pour mot). TROIS propriétés, et aucune ne remplace les
+       * autres : le déplacement RESTE (⏎ valide — c'est ce qui la sépare
+       * d'Échap), la sélection est VIDE, l'outil est redevenu la brosse.
+       *
+       * La prémisse est MESURÉE, jamais supposée : la sélection vaut 1 avant et
+       * après le glissement, et l'encre a réellement bougé (sinon « le
+       * déplacement reste appliqué » serait vrai d'un geste qui n'a rien fait).
+       */
+      await planter(page, doigts)
+      await tracer(page, cdp, TRAIT)
+      await choisirOutil(page, 'selection')
+      await selectionnerTemoin(page, cdp)
+      const pris = await drapeaux(page)
+      const geoPrise = await geometrie(page)
+      const glisse = segment(700, 460, 700, 380, 16, 0.5)
+      const gene = await obstacle(page, glisse)
+      if (gene !== null) throw new Error(`glissement masqué : ${gene}`)
+      await geste(cdp, glisse)
+      await frame(page, 3)
+      const pose = await drapeaux(page)
+      const geoPosee = await geometrie(page)
+      const outilPose = await outilCourant(page)
+      if (pris.selection !== 1 || pose.selection !== 1 || outilPose !== 'lasso' || memeGeo(geoPrise, geoPosee)) {
+        j.cas('22 · ⏎ après un déplacement de sélection', 'déplacement gardé, sélection 0, outil = brosse',
+          `PRÉMISSE FAUSSE — selection ${pris.selection}→${pose.selection}, outil ${outilPose}, encre ${memeGeo(geoPrise, geoPosee) ? 'IMMOBILE' : 'déplacée'}`, false)
+      } else {
+        await page.keyboard.press('Enter')
+        await frame(page, 4)
+        const d = await drapeaux(page)
+        const geoApres = await geometrie(page)
+        const outil = await outilCourant(page)
+        const ok = d.selection === 0 && outil === 'pen' && memeGeo(geoPosee, geoApres)
+          && survivants(d).length === 0 && d.traits === pose.traits && d.enAttente === 0
+        j.cas('22 · ⏎ après un déplacement : le déplacement RESTE, la sélection se vide, l’outil revient à la brosse',
+          'selection = 0, outil = pen, géométrie identique AU BIT à celle d’après le glissement',
+          { selection: d.selection, outil, deplacementGarde: memeGeo(geoPosee, geoApres), ...resume(d) }, ok)
+        if (!ok) j.note(await tombe('gi-22-entree'))
+      }
+    }
+
+    /* ── 22bis. SÉLECTION INTACTE : ⏎ ferme le chemin, PUIS valide ── */
+    {
+      /**
+       * L'autre moitié du constat n°30, et la condition pour n'avoir rien cassé :
+       * tant que RIEN n'a bougé, ⏎ garde son sens T5 — il referme le chemin
+       * ouvert SANS toucher à la sélection, ce dont dépend le mémo des booléens
+       * (`banc:t3` cas 6 : sans cette fermeture, un ⇧-lasso compose depuis une
+       * sélection périmée). Et la sortie existe quand même : le SECOND ⏎, le
+       * chemin refermé, valide et rend la brosse.
+       */
+      await planter(page, doigts)
+      await tracer(page, cdp, TRAIT)
+      await choisirOutil(page, 'selection')
+      await selectionnerTemoin(page, cdp)
+      const pris = await drapeaux(page)
+      if (pris.selection !== 1 || pris.chemin === null) {
+        j.cas('22bis · ⏎ sur une sélection intacte', 'le 1er ferme le chemin, le 2d valide',
+          `PRÉMISSE FAUSSE — selection = ${pris.selection}, chemin = ${pris.chemin}`, false)
+      } else {
+        await page.keyboard.press('Enter')
+        await frame(page, 4)
+        const un = await drapeaux(page)
+        const outilUn = await outilCourant(page)
+        await page.keyboard.press('Enter')
+        await frame(page, 4)
+        const deux = await drapeaux(page)
+        const outilDeux = await outilCourant(page)
+        const ok = un.selection === 1 && un.chemin === null && outilUn === 'lasso'
+          && deux.selection === 0 && outilDeux === 'pen'
+        j.cas('22bis · sélection intacte : le 1er ⏎ ferme le chemin sans désélectionner, le 2d valide et rend la brosse',
+          '1er : selection = 1, chemin = null, outil = lasso — 2d : selection = 0, outil = pen',
+          { premier: { selection: un.selection, chemin: un.chemin, outil: outilUn },
+            second: { selection: deux.selection, chemin: deux.chemin, outil: outilDeux } }, ok)
+        if (!ok) j.note(await tombe('gi-22bis-entree-intacte'))
+      }
+    }
+
+    /* ── 22ter. LE MÊME DÉCOR QUE 22, SANS ⏎ (matière de la contre-preuve n°5) ── */
+    {
+      await planter(page, doigts)
+      await tracer(page, cdp, TRAIT)
+      await choisirOutil(page, 'selection')
+      await selectionnerTemoin(page, cdp)
+      const glisse = segment(700, 460, 700, 380, 16, 0.5)
+      const gene = await obstacle(page, glisse)
+      if (gene !== null) throw new Error(`glissement masqué : ${gene}`)
+      await geste(cdp, glisse)
+      await frame(page, 4)
+      const d = await drapeaux(page)
+      sansEntree = { selection: d.selection, outil: await outilCourant(page) }
+    }
+
+    /* ── 23. ROTATION EN VOL + ÉCHAP (constat n°30, l’autre moitié) ── */
+    {
+      /**
+       * Échap PENDANT une transformation annule CETTE transformation — l'encre
+       * revient où elle était — et la sélection RESTE : on n'a pas renoncé au
+       * choix des traits, seulement au geste. Même contrat qu'`abortGestures`
+       * pour le second doigt (cas 20), par une autre porte.
+       *
+       * ⚠️ LA MESURE SUR `strokes[]` NE PROUVE RIEN TOUTE SEULE : pendant une
+       * rotation, les points ne sont PAS réécrits (seule la matrice d'affichage
+       * tourne — cf. `cancelXform`), donc « géométrie inchangée » serait vrai
+       * même d'un moteur qui ne sait pas tourner. C'est la PASSE DE RÉFÉRENCE
+       * ci-dessous — la même rotation, relâchée — qui donne son sens au cas :
+       * elle mesure que le geste change bel et bien la géométrie (contre-preuve
+       * n°6), et l'annulation se lit alors comme un vrai retour en arrière.
+       */
+      const rotation = async () => {
+        const p = await page.evaluate(() => window.__encre.poignees())
+        if (p === null) throw new Error('aucune poignée : la sélection n’a pas pris')
+        const cx = (p.nw[0] + p.se[0]) / 2
+        const cy = (p.nw[1] + p.se[1]) / 2
+        const a = Math.PI / 6
+        const dx = p.rotate[0] - cx
+        const dy = p.rotate[1] - cy
+        const bx = cx + dx * Math.cos(a) - dy * Math.sin(a)
+        const by = cy + dx * Math.sin(a) + dy * Math.cos(a)
+        const pts = segment(p.rotate[0], p.rotate[1], bx, by, 16, 0.5)
+        const gene = await obstacle(page, pts)
+        if (gene !== null) throw new Error(`rotation masquée : ${gene}`)
+        return pts
+      }
+
+      /* passe de RÉFÉRENCE : la même rotation, relâchée */
+      await planter(page, doigts)
+      await tracer(page, cdp, TRAIT)
+      await choisirOutil(page, 'selection')
+      await selectionnerTemoin(page, cdp)
+      const geoRef = await geometrie(page)
+      await geste(cdp, await rotation())
+      await frame(page, 4)
+      rotationRelachee = { identique: memeGeo(geoRef, await geometrie(page)) }
+
+      /* la passe du cas : la même rotation, EN VOL, coupée par Échap */
+      await planter(page, doigts)
+      await tracer(page, cdp, TRAIT)
+      await choisirOutil(page, 'selection')
+      await selectionnerTemoin(page, cdp)
+      const geoAvant = await geometrie(page)
+      const pts = await rotation()
+      await geste(cdp, pts, { sansRelache: true })
+      const avant = await drapeaux(page)
+      if (avant.selection !== 1 || avant.leves.join() !== 'transformation' || avant.porteur === -1) {
+        await relacher(cdp, pts[pts.length - 1][0], pts[pts.length - 1][1])
+        j.cas('23 · Échap en pleine rotation', 'encre revenue au bit, sélection conservée',
+          `PRÉMISSE FAUSSE — selection = ${avant.selection}, ${JSON.stringify(avant.brut)}`, false)
+      } else {
+        await page.keyboard.press('Escape')
+        const d = await drapeaux(page)
+        const geoEchap = await geometrie(page)
+        await relacher(cdp, pts[pts.length - 1][0], pts[pts.length - 1][1])
+        const apres = await drapeaux(page)
+        const geoApres = await geometrie(page)
+        const ok = memeGeo(geoAvant, geoEchap) && memeGeo(geoAvant, geoApres)
+          && d.selection === 1 && apres.selection === 1
+          && survivants(d).length === 0 && survivants(apres).length === 0
+        j.cas('23 · Échap en pleine rotation : l’encre revient AU BIT, la sélection RESTE, et le relâché ne commet rien',
+          'géométrie identique au bit avant/après, selection = 1, survivants = []',
+          {
+            echap: { ...resume(d), selection: d.selection, geoIdentique: memeGeo(geoAvant, geoEchap) },
+            relache: { ...resume(apres), selection: apres.selection, geoIdentique: memeGeo(geoAvant, geoApres) },
+          }, ok)
+        if (!ok) j.note(await tombe('gi-23-rotation-echap'))
+      }
+    }
+
     /* ── CONTRE-PREUVE n°1 : la lecture des drapeaux sait-elle dire OUI ? ── */
     /**
      * Elle SABOTE L'INSTRUMENT, pas le sujet (leçon n°104) : on réaffirme
@@ -1105,8 +1309,32 @@ await jouer('BANC GESTES INTERROMPUS — aucun drapeau ne survit à son geste', 
       apresTraceNormale !== null && apresTraceNormale.traits === 1,
       { contrePreuve: true })
 
+    /* ── CONTRE-PREUVE n°5 : le cas 22 mesure-t-il la TOUCHE ou le glissement ? ── */
+    /**
+     * Le décor EXACT du cas 22, moins la touche. Si ce cas passait, c'est que le
+     * relâché du glissement vide déjà la sélection et rend la brosse — et le 22
+     * serait vert sans rien prouver d'⏎ (leçon n°104).
+     */
+    j.cas('CP5 · « sans ⏎, le même glissement vide la sélection et rend la brosse »',
+      'selection = 0 et outil = pen après un glissement qu’aucune touche n’a suivi',
+      sansEntree === null ? 'non mesuré' : sansEntree,
+      sansEntree !== null && sansEntree.selection === 0 && sansEntree.outil === 'pen',
+      { contrePreuve: true })
+
+    /* ── CONTRE-PREUVE n°6 : la rotation du cas 23 fait-elle QUELQUE CHOSE ? ── */
+    /**
+     * La même rotation, RELÂCHÉE, doit changer la géométrie. Si ce cas passait
+     * (« identique »), le geste ne tournerait rien du tout et le « l'encre
+     * revient au bit » du cas 23 serait vrai d'un moteur immobile.
+     */
+    j.cas('CP6 · « la rotation RELÂCHÉE laisse la géométrie identique au bit »',
+      'géométrie inchangée après une rotation menée à son terme',
+      rotationRelachee === null ? 'non mesuré' : rotationRelachee,
+      rotationRelachee !== null && rotationRelachee.identique,
+      { contrePreuve: true })
+
     /* ── Aucune exception de page sur toute la campagne ── */
-    j.cas('22 · aucune exception de page sur les vingt et un gestes interrompus',
+    j.cas('24 · aucune exception de page sur les vingt-cinq gestes interrompus',
       '0 exception', { exceptions: erreurs.length, detail: erreurs.slice(0, 3) },
       erreurs.length === 0)
   } finally {

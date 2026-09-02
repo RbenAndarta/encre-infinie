@@ -247,6 +247,17 @@
   comme négligeable puis prendre son COMPLÉMENT transforme un point PRIS en zone LIBRE :
   au rayon nul, u = −1, 0 et +1 désignent le même endroit, et un tri par largeur y ment
   sur l'appartenance — six pointes effilées restaient hors du lasso qui les enfermait.
+- **Deux sorties qui partagent une touche ne « se chevauchent pas » que si on l'a
+  mesuré** (N30, 2026-09-02). L'arbitrage disait « ⏎ ferme le chemin ouvert, sinon
+  valide » ; or un lasso à main levée laisse TOUJOURS son chemin ouvert au relâché
+  (affordance invisible « lever puis reposer »), donc le premier ⏎ ne faisait que
+  fermer — exactement le symptôme de Reda. Règle retenue : ⏎ ferme le chemin tant
+  que rien n'a bougé, valide dès qu'une modification a eu lieu (`selectionModifiee`,
+  vérité dérivée du document, pas un drapeau). L'ordre inverse cassait la composition
+  booléenne (banc t3 cas 6) : c'est le banc qui a départagé, pas l'intuition.
+- **Un agent ne fait pas `git stash` dans l'arbre partagé** (rappel de la discipline
+  de campagne) : l'A/B « avant » se joue sur une COPIE ou un worktree, jamais en
+  vidant l'arbre sous les autres écrivains et le serveur de bancs.
 
 ## Réflexes avant chaque chantier
 

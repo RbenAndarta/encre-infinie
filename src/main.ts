@@ -14358,6 +14358,33 @@ function flipSelection(horizontal: boolean): void {
   })
 }
 
+/**
+ * LA SÉLECTION A-T-ELLE BOUGÉ DEPUIS QU'ON L'A PRISE ? — vérité DÉRIVÉE, aucun
+ * drapeau (leçon n°49 : un état de geste de plus, c'est une liste de sorties de
+ * plus à tenir). `selOriginal` porte déjà la géométrie de la prise, pour le
+ * bouton Réinitialiser juste en dessous ; on la compare, et c'est tout.
+ *
+ * Trois grandeurs, parce qu'il y a trois façons de bouger : le TABLEAU de
+ * points (une transformation le remplace — cf. `setStrokeGeometry`) et
+ * l'ORIGINE en x/y (un déplacement l'incrémente — cf. `moveStrokes`, qui ne
+ * touche jamais aux points). Comparaison par identité et par nombre, jamais
+ * point par point : O(sélection) — qui vaut O(encre) après ⌘A ou une
+ * sélection par attribut (tout le calque dans `selected`), soit 100 k `Map.get`
+ * à 100 k traits. Une FRAPPE, jamais une frame : ne pas la déplacer dans une
+ * boucle par frame (garde du 2026-09-02).
+ *
+ * Un trait sans snapshot est ignoré plutôt que déclaré modifié : on ne sait pas,
+ * et affirmer sur une absence est exactement ce que la leçon n°48 interdit.
+ */
+function selectionModifiee(): boolean {
+  for (const s of selected) {
+    const g = selOriginal.get(s.id)
+    if (g === undefined) continue
+    if (s.points !== g.points || s.originX !== g.originX || s.originY !== g.originY) return true
+  }
+  return false
+}
+
 /** Réinitialise la sélection à sa géométrie d'origine (au moment du lasso). */
 function resetSelection(): void {
   const ids = [...selected].filter((s) => !s.deleted && selOriginal.has(s.id)).map((s) => s.id)
@@ -21777,12 +21804,68 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     deleteSelection()
   }
-  // ⏎ ferme le chemin de sélection ouvert (T5) — la seconde sortie « valider »,
-  // celle qui ne demande pas de viser un nœud de 7 px. Gardée par `dansUnChamp`
-  // comme les flèches : renommer un calque se termine aussi par Entrée.
-  if (e.key === 'Enter' && chemin !== null && !dansUnChamp(e)) {
+  /**
+   * ⏎ ferme le chemin de sélection ouvert (T5) — la seconde sortie « valider »,
+   * celle qui ne demande pas de viser un nœud de 7 px. Gardée par `dansUnChamp`
+   * comme les flèches : renommer un calque se termine aussi par Entrée.
+   *
+   * …MAIS SEULEMENT TANT QUE RIEN N'A ÉTÉ MODIFIÉ, et cette restriction EST le
+   * constat n°30. Elle est mesurée : un lasso à MAIN LEVÉE laisse lui aussi son
+   * chemin OUVERT au relâché — l'affordance « lever puis reposer » de
+   * `handlePointerUp` —, 49 sommets qui survivent à la sélection (banc des
+   * gestes interrompus, cas 20). Sans elle, le premier ⏎ après un déplacement
+   * tombait ici, toastait « Sélection fermée » et ne faisait rien de visible :
+   * c'est exactement le « ⏎ ne fait rien » que Reda a signalé.
+   *
+   * L'ORDRE INVERSE ÉTAIT AUSSI EXCLU (mesuré : `banc:t3` cas 6 rougit). Fermer
+   * le chemin sans perdre la sélection est une sortie NÉCESSAIRE : tant qu'il
+   * reste ouvert, le mémo des booléens n'est pas repris au posé suivant
+   * (`if (chemin === null || selMemo === null)`), donc un ⇧-lasso composerait
+   * depuis une sélection périmée. On garde donc les deux sens de ⏎, départagés
+   * par la question que Reda pose lui-même — « ai-je fait des modifications ? ».
+   *
+   * Une sélection intacte garde donc ses deux ⏎ : le premier ferme le chemin,
+   * le second valide et rend la pointe (`chemin` est alors nul).
+   */
+  if (e.key === 'Enter' && chemin !== null && !selectionModifiee() && !dansUnChamp(e)) {
     e.preventDefault()
     fermerChemin()
+    return
+  }
+  /**
+   * ⏎ VALIDE, DÉSÉLECTIONNE ET REND LA POINTE (constat n°30 de Reda, mot pour
+   * mot : « la touche Entrée valide les changements faits puis désélectionne
+   * automatiquement la sélection pour revenir à la pointe »). C'est le geste de
+   * Procreate — taper un autre outil, ou re-taper Transform, valide la
+   * transformation et en sort — rendu au clavier.
+   *
+   * Rien n'est COMMIS ici, et ce n'est pas un oubli : un déplacement, une
+   * rotation, une salve de flèches ont poussé leur op À LEUR RELÂCHÉ (cf.
+   * `handlePointerUp` / `commitXform`). ⏎ ne défait donc rien — c'est
+   * exactement ce qui la sépare d'Échap — et `revenirALaBrosse` rappelle
+   * `clearSelection` par le callback d'`install` : un seul écrivain.
+   *
+   * MÊME VERROU DE GESTE que ⌘Z, la barre et le changement d'outil au clavier
+   * (`gestureActive`) : `select` appelle `clearSelection`, qui annulerait sous
+   * la main le glissement en cours. Le refus est ANNONCÉ (règle UX de Reda).
+   *
+   * APRÈS le bloc du chemin ouvert, qui ne prend la touche que sur une
+   * sélection INTACTE : dès qu'on a déplacé, tourné ou mis à l'échelle, c'est
+   * ici que ⏎ tombe — et sur une sélection intacte, c'est ici qu'elle tombe au
+   * second coup, le premier ayant refermé le chemin. Il y a donc toujours une
+   * sortie au clavier, ce que la règle UX exige.
+   */
+  if (e.key === 'Enter' && hasSelection() && !dansUnChamp(e)) {
+    if (ajustGele()) return
+    e.preventDefault()
+    // Le VERROU DE GESTE entier (`canSwitchTool` = pas de geste ET pas de
+    // poignée de courbe tenue), pas sa moitié recopiée (garde du 2026-09-02).
+    if (!shellHooks.canSwitchTool()) {
+      toast('Terminez le geste pour valider')
+      return
+    }
+    tools.revenirALaBrosse()
+    toast('Modifications validées')
     return
   }
   if (e.key === 'Escape') {
@@ -21882,6 +21965,46 @@ window.addEventListener('keydown', (e) => {
     if (erasing) {
       finGomme()
       gesturePointer = -1 // le porteur meurt avec le geste (leçon n°71)
+      return
+    }
+    /**
+     * LA TRANSFORMATION EN VOL S'ANNULE, ET LA SÉLECTION RESTE (constat n°30).
+     *
+     * Échap tombait jusqu'ici dans le `clearSelection` du bas : le geste était
+     * bien annulé (l'encre revenait à sa place), mais le CHOIX DES TRAITS
+     * partait avec lui — une touche qui fait deux choses, et un glissement raté
+     * obligeait à re-lasso. Procreate annule le geste, pas la sélection ; c'est
+     * déjà ce que fait `abortGestures` quand le second doigt interrompt la même
+     * manipulation, par l'autre porte.
+     *
+     * MÊME ORDRE QU'`abortGestures`, et pour ses raisons : `cancelXform` laisse
+     * les points inchangés et c'est `endSelectionDrag` qui remet les traits au
+     * champ de chunks tels quels ; `cancelSelectionMove` rend d'abord le
+     * déplacement partiel. Le geste n'ayant rien poussé, une découpe déjà
+     * matérialisée reste un pas d'annulation à elle seule.
+     *
+     * Le relâché qui suivra traverse `handlePointerUp` sans rien commettre :
+     * plus aucun drapeau levé, donc plus aucune branche — comme après l'Échap
+     * du trait de brosse juste au-dessus.
+     */
+    // Seulement si quelque chose a BOUGÉ (`xformStarted`/`moveStarted`) :
+    // `movingSel` est armé dès le posé dans la boîte, sans mouvement — annoncer
+    // « annulée » là serait un indicateur qui ment, et avalerait l'Échap qui
+    // ferme un popover ou désarme la pipette (garde du 2026-09-02).
+    if ((xforming && xformStarted) || (movingSel && moveStarted)) {
+      endNudge() // en tête, comme `abortGestures` : une salve de flèches ne survit pas au geste
+      if (xforming) {
+        cancelXform()
+        endSelectionDrag()
+      }
+      if (movingSel) {
+        cancelSelectionMove()
+        endSelectionDrag()
+      }
+      sealPendingSplitOp()
+      gesturePointer = -1 // le porteur meurt avec le geste (leçon n°71)
+      camera.dirty = true
+      toast('Transformation annulée — la sélection reste')
       return
     }
     /**
