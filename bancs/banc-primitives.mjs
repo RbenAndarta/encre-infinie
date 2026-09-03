@@ -1369,10 +1369,16 @@ await jouer('BANC — primitives partagées', async (j) => {
         const defaut = compte()
         // ⚠️ LA CONTRE-PREUVE SE JOUE AVEC UN PLAFOND DE SÉCURITÉ. Le même
         // aplatisseur SANS la garde de tolérance, à `tol = 0`, rend 16 513 048
-        // points et 1,5 Go de tas : le mesurer pour de vrai ferait tomber
+        // points en 1 924 ms et 1 512 Mo de tas — mesuré hors banc, sur un
+        // prototype Node, et jamais ici : le jouer pour de vrai ferait tomber
         // l'onglet, et un banc qui tue sa page ne rapporte rien. On compte donc
         // les points qu'il AURAIT poussés, en s'arrêtant à 50 000 — largement
         // au-delà de tout ce que la garde autorise, largement en deçà du mur.
+        //
+        // Ces trois chiffres restent DANS CE COMMENTAIRE et ne remontent pas au
+        // libellé du cas : une ligne de banc ne doit afficher que ce que CE run
+        // a mesuré, sans quoi un chiffre venu d'ailleurs se lit comme une
+        // mesure du jour et personne ne sait plus ce que le banc a vu.
         const PLAFOND_SONDE = 50000
         const sansGarde = (tol) => {
           let n = 1
@@ -1438,12 +1444,12 @@ await jouer('BANC — primitives partagées', async (j) => {
 
       j.cas('contre-preuve · SANS la garde de tolérance, `tol = 0` rendrait un compte raisonnable',
         `≤ 10 × le défaut (${gardes.defaut * 10})`,
-        `sonde arrêtée à ${gardes.sansGardeZero} points (plafond de sonde ${gardes.plafondSonde}) — la vraie mesure hors banc : 16 513 048 points, 1 924 ms, 1 512 Mo`,
+        `sonde arrêtée à son plafond de ${gardes.plafondSonde} points, là où la garde en rend ${gardes.tolZero}`,
         gardes.sansGardeZero <= gardes.defaut * 10, { contrePreuve: true })
 
       j.cas('contre-preuve · SANS la garde, un `tol` POSITIF de 1e−200 se comporterait comme un seuil',
         `≤ 10 × le défaut (${gardes.defaut * 10})`,
-        `sonde arrêtée à ${gardes.sansGardeSousDebord} points — le carré sous-déborde à 0, le seuil n’existe plus`,
+        `sonde arrêtée à son plafond de ${gardes.plafondSonde} points, là où la garde en rend ${gardes.tolSousDebord}`,
         gardes.sansGardeSousDebord <= gardes.defaut * 10, { contrePreuve: true })
 
       j.cas('page saine (bézier)', '0 erreur JS', String(erreurs.length), erreurs.length === 0)

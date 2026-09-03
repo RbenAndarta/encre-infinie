@@ -16,9 +16,11 @@ import { quickShape, type ShapeResult } from './quickshape'
 // UN SEUL import de `./primitives`, et il est NOMMÉ : `linePoints` et
 // `ellipsePoints` sont appelées à chaque `pointermove` d'un QuickShape, où un
 // binding direct vaut mieux qu'un accès de propriété sur un objet de namespace.
-// Les douze autres ne servent qu'à la sonde de banc posée en fin de fichier ;
-// la liste est donc manuelle, et une fonction ajoutée au module devra y être
-// ajoutée aussi — le banc le dit bruyamment (`P.machin is not a function`).
+// Tous les autres exports ne servent qu'à la sonde de banc posée en fin de
+// fichier. Pas de compte ici : un chiffre écrit dans un commentaire se périme
+// à la première tranche qui ajoute une primitive, et ment ensuite en silence.
+// La liste est manuelle, et un export ajouté au module devra y être ajouté
+// aussi — le banc le dit bruyamment (`P.machin is not a function`).
 //
 // `ellipseSegments` est ALIASÉE parce que main.ts en a encore sa propre copie
 // locale : cette collision de noms EST la dette que la tranche P4 lèvera en

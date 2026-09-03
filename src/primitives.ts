@@ -517,12 +517,17 @@ export const TOL_PRIMITIVE = 0.02
  *
  * OÙ ELLE MORD, mesuré et non supposé (arc en cloche d'étendue L, tolérance
  * 0,02) : profondeur 8 à L = 1 000 px, 13 à 10⁶, 18 à 10⁹, 23 à 10¹². La borne
- * commence à couper à L ≈ 10¹³ px de dessin, et à 10¹⁴ elle coupe partout — en
- * rendant alors ses 2²⁴ + 1 = 16 777 217 points, c'est-à-dire une sortie que
- * personne ne peut consommer de toute façon. Autrement dit : dans le domaine
- * réel d'un chemin dessiné ou importé, elle ne mord pas ; hors de ce domaine,
- * elle rend une polyligne DÉGRADÉE et silencieuse, et c'est le prix assumé pour
- * qu'aucune entrée ne fasse tomber la page.
+ * commence à couper à L ≈ 10¹³ px de dessin, et à 10¹⁴ elle coupe partout. Dans
+ * le domaine réel d'un chemin dessiné ou importé, elle ne mord pas ; hors de ce
+ * domaine, elle rend une polyligne DÉGRADÉE et silencieuse, et c'est le prix
+ * assumé pour qu'aucune entrée ne fasse tomber la page.
+ *
+ * ⚠️ ELLE NE BORNE QUE LA PILE — c'est `POINTS_MAX_BEZIER` qui borne la SORTIE,
+ * et les deux ne font pas double emploi. À profondeur 24, la récursion peut
+ * VOULOIR émettre ses 2²⁴ = 16 777 216 feuilles ; elle cesse d'émettre à 4 096,
+ * et la sortie ne dépasse jamais 4 097 points. Autrement dit, la mémoire et le
+ * temps de la frame sont tenus par le plafond de points, pas par celle-ci, qui
+ * ne garde que la profondeur d'appels.
  */
 const PROFONDEUR_MAX = 24
 
@@ -549,10 +554,26 @@ const PROFONDEUR_MAX = 24
  * exactement `POINTS_MAX_BEZIER + 1` points**, jamais moins par ce chemin-là.
  * La récursion cesse d'émettre dès que `out` atteint le plafond, puis
  * `bezierPoints` ajoute le point d'ARRIVÉE — qui reste donc présent et exact,
- * même tronqué. Un compte `≥ POINTS_MAX_BEZIER` est le signal ; aucun tracé
- * non plafonné ne peut l'atteindre, puisque la récursion s'arrête d'émettre
- * pile à ce compte-là. Pas de drapeau ni de second retour : la signature est
- * un contrat déjà signé par la tranche suivante.
+ * même tronqué. **Le seul test valable est `sortie.length === POINTS_MAX_BEZIER
+ * + 1`**, et surtout pas `≥ POINTS_MAX_BEZIER`, qui se tromperait : une
+ * récursion qui se termine d'elle-même en émettant sa 4 096ᵉ feuille rend
+ * 4 096 points sans qu'on ait rien tronqué, et le `≥` la déclarerait plafonnée.
+ *
+ * AUCUN FAUX POSITIF avec le `+ 1` : la récursion cesse d'émettre à 4 096, donc
+ * la sortie ne peut valoir 4 097 qu'après l'ajout de l'arrivée — et cet ajout
+ * n'a lieu que si le dernier point émis n'est PAS déjà l'arrivée, ce qui
+ * n'arrive jamais sur un tracé complet, dont la dernière feuille est l'arrivée.
+ *
+ * UN FAUX NÉGATIF EST POSSIBLE, et il est inoffensif : si la feuille émise en
+ * 4 096ᵉ position tombe exactement sur le point d'arrivée — une courbe qui
+ * repasse par sa fin — l'ajout n'a pas lieu et la sortie compte 4 096 alors que
+ * le plafond a bel et bien mordu. Elle se termine tout de même à l'arrivée
+ * exacte, donc le contrat des extrémités tient ; ce qui manque est la géométrie
+ * que la troncature a coupée. L'appelant qui veut la certitude relève sa
+ * tolérance plutôt que d'interroger le compte.
+ *
+ * Pas de drapeau ni de second retour : la signature est un contrat déjà signé
+ * par la tranche suivante.
  *
  * ⚠️ CE QU'IL COÛTE quand il mord : la fin de la courbe est rendue par UN
  * segment droit, du dernier point échantillonné à l'arrivée. La flèche n'est
