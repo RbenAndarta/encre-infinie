@@ -1,6 +1,9 @@
 import { SCHEMAS, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
 import { resoudreCadre, versMonde } from '../cadre'
-import { LIGNES_MAX, PAS_MIN_PX, annoter, type Annotations, type Etiquette } from '../annoter'
+import {
+  ETIQUETTES_MAX, LIGNES_MAX, PAS_GRADUATION, PAS_MIN_PX, annoter,
+  type Annotations, type Etiquette,
+} from '../annoter'
 import type { ApiHote } from '../hote'
 import type { Session } from './session'
 
@@ -104,6 +107,11 @@ export function commandesVision(
     centreX: number
     centreY: number
     zoom: number
+    /**
+     * Les étiquettes d'objets, calculées au PAS 1 — donc COMPTÉES avant que
+     * quoi que ce soit ait été touché, comme les lignes de grille.
+     */
+    etiquettes: readonly Etiquette[]
   }
 
   /** PAS 1 — préparer et refuser. Ne touche ni la caméra ni le GPU. */
@@ -137,7 +145,8 @@ export function commandesVision(
         `dépasse ce que la capture sait produire (${p.cote} px de côté, ${p.pixels} pixels au total). ` +
         'Réduis `largeurPx`, ou choisis un cadre moins allongé.')
     }
-    verifierAnnotations(opts, r, largeurPx, k)
+    const eti = opts.objets === true && etiquettes !== null ? etiquettes(r) : []
+    verifierAnnotations(opts, r, largeurPx, k, eti.length)
 
     // Le CENTRE du cadre passe par `versMonde` et non par `xm + wm / 2` : sous
     // rotation, le milieu du cadre n'est pas le milieu de ses côtés monde.
@@ -154,7 +163,7 @@ export function commandesVision(
     }
     return {
       r, largeurPx, hauteurPx, format: e.format ?? 'png', fond: e.fond ?? true,
-      opts, centreX: c.x, centreY: c.y, zoom,
+      opts, centreX: c.x, centreY: c.y, zoom, etiquettes: eti,
     }
   }
 
@@ -181,10 +190,7 @@ export function commandesVision(
       }
       throw erreur('interne', 'la capture n’a rien produit, et sans refus')
     }
-    return annoter(
-      vu.canvas, plan.r, plan.largeurPx, plan.opts,
-      etiquettes === null ? [] : etiquettes(plan.r),
-    )
+    return annoter(vu.canvas, plan.r, plan.largeurPx, plan.opts, plan.etiquettes)
   }
 
   /**
@@ -306,7 +312,7 @@ export function commandesVision(
       description: SCHEMAS['vision.vue']!.description,
       demarrer: (e: EntreeCapture) => travail(e, { type: 'vue' }),
     },
-  ] as unknown as Commande<never, unknown>[]
+  ] as Commande<never, unknown>[]
 }
 
 /**
@@ -325,7 +331,22 @@ export function commandesVision(
  * Les deux refusent en CHIFFRANT ce qui a été demandé : un mur nommé, jamais
  * une annotation silencieusement tronquée.
  */
-function verifierAnnotations(o: Annotations, r: CadreResolu, largeurPx: number, k: number): void {
+function verifierAnnotations(
+  o: Annotations, r: CadreResolu, largeurPx: number, k: number, nEtiquettes: number,
+): void {
+  /**
+   * ⚠️ AUCUN CAS DE BANC POUR CE REFUS-CI, ET C'EST DIT PLUTÔT QUE TU. La
+   * fabrique d'étiquettes est `null` jusqu'à la Task 8 : `nEtiquettes` vaut
+   * toujours zéro aujourd'hui, donc la branche ne peut pas tomber, et un cas
+   * qui ne peut pas échouer ne prouve rien. Le plafond est posé MAINTENANT
+   * parce que c'est maintenant que la boucle d'`annoter` existe — le brancher
+   * en même temps que les objets aurait été le brancher après le défaut.
+   */
+  if (o.objets === true && nEtiquettes > ETIQUETTES_MAX) {
+    throw erreur('entree-invalide',
+      `annoter.objets : ce cadre contient ${nEtiquettes} objets nommés, au-delà du plafond de ${ETIQUETTES_MAX} ` +
+      'étiquettes — l’image serait illisible et leur tracé mangerait la frame. Choisis un cadre plus petit.')
+  }
   const grille = o.grille ?? 0
   if (grille > 0 && grille * k < PAS_MIN_PX) {
     throw erreur('entree-invalide',
@@ -334,9 +355,10 @@ function verifierAnnotations(o: Annotations, r: CadreResolu, largeurPx: number, 
       'ou une image plus large.')
   }
   if (grille <= 0 && o.graduations !== true) return
-  // Le pas des graduations est celui de la grille, ou 100 quand il n'y en a pas
-  // — la MÊME règle que celle qu'`annoter` applique, lue au même endroit.
-  const pas = grille > 0 ? grille : 100
+  // Le pas des graduations est celui de la grille, ou `PAS_GRADUATION` quand
+  // il n'y en a pas — la MÊME constante qu'`annoter` applique, IMPORTÉE d'elle
+  // et non recopiée : deux chiffres pour une règle divergent en silence.
+  const pas = grille > 0 ? grille : PAS_GRADUATION
   const enX = Math.floor(1000 / pas) + 1
   const enY = Math.floor(r.hUnites / pas) + 1
   if (enX > LIGNES_MAX || enY > LIGNES_MAX) {

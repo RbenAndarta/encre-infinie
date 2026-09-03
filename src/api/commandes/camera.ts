@@ -147,5 +147,5 @@ export function commandesCamera(hote: ApiHote, session: Session): Commande<never
         return r
       },
     },
-  ] as unknown as Commande<never, unknown>[]
+  ] as Commande<never, unknown>[]
 }

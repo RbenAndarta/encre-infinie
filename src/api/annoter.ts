@@ -38,8 +38,15 @@ export interface Etiquette {
  * LE PAS DE GRADUATION PAR DÉFAUT, quand `graduations` est demandé sans
  * grille. Cent unités = un dixième de la largeur du cadre, donc onze
  * chiffres sur le bord haut quelle que soit la taille de l'image.
+ *
+ * ⚠️ EXPORTÉ, ET C'EST UN CORRECTIF DE REVUE. `vision.capturer` COMPTE les
+ * graduations avant de les laisser dessiner : il lui faut le même pas, et il
+ * le recopiait en littéral sous un commentaire qui prétendait le lire ici.
+ * Deux chiffres pour une même règle divergent au premier changement (n°66), et
+ * la divergence aurait été MUETTE — des graduations comptées à un pas et
+ * dessinées à un autre, donc refusées ou tracées sans que rien ne le dise.
  */
-const PAS_GRADUATION = 100
+export const PAS_GRADUATION = 100
 
 /**
  * LE PAS LISIBLE MINIMAL, en pixels d'image. Sous deux pixels, deux lignes de
@@ -67,6 +74,18 @@ export const PAS_MIN_PX = 2
  * plus lue, elle est regardée.
  */
 export const LIGNES_MAX = 256
+
+/**
+ * LE NOMBRE MAXIMAL D'ÉTIQUETTES D'OBJETS dessinées sur une image.
+ *
+ * ⚠️ MÊME FAMILLE QUE `LIGNES_MAX`, MÊME RAISON : la boucle des objets tourne
+ * dans le ticker de drainage, et rien dans le cadre ne borne le nombre
+ * d'objets nommés d'un document. Deux mille étiquettes, c'est deux mille
+ * `strokeRect` plus deux mille `fillText` — et une image illisible par-dessus
+ * le marché. `vision.capturer` REFUSE au-delà en chiffrant ; ce plafond-ci est
+ * la borne dure du module.
+ */
+export const ETIQUETTES_MAX = 256
 
 export function annoter(
   source: HTMLCanvasElement,
@@ -123,7 +142,7 @@ export function annoter(
     }
   }
 
-  if (objets) {
+  if (objets && etiquettes.length <= ETIQUETTES_MAX) {
     ctx.strokeStyle = 'rgba(255, 45, 85, 0.9)'
     ctx.fillStyle = 'rgba(255, 45, 85, 0.95)'
     for (const e of etiquettes) {

@@ -2135,27 +2135,54 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `code ${grilleTropDense.erreur?.code} · ${(grilleTropDense.erreur?.message ?? 'aucune erreur').slice(0, 120)}`,
       grilleTropDense.ok === false && grilleTropDense.erreur.code === 'entree-invalide' &&
         grilleTropDense.erreur.message.includes('801'))
+    /**
+     * GARDE DE PRÉMISSE — le MÊME pas sur un cadre CARRÉ ne demande que 201
+     * lignes par axe et doit PASSER.
+     *
+     * ⚠️ PAR LA REPRISE, ET LA COLONNE OBSERVÉE EST LUE, PAS ÉCRITE. Cette
+     * capture-là dessine vraiment : un refus `budget` transitoire (document en
+     * cours de cuisson) l'aurait fait rougir pour une raison qui n'a rien à
+     * voir avec le plafond de lignes, et une colonne observée constante
+     * n'aurait rien montré du pourquoi.
+     */
+    const carreDense = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      largeurPx: 1000, annoter: { grille: 5 },
+    })
     j.cas('contre-preuve · « un pas de 5 est refusé sur un cadre CARRÉ aussi » doit TOMBER (garde de prémisse)',
       'refus sur 1000 × 1000, où le même pas ne demande que 201 lignes par axe',
-      'même pas, cadre carré',
-      (await appeler(page, 'vision.capturer', {
-        cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
-        largeurPx: 1000, annoter: { grille: 5 },
-      })).ok === false, { contrePreuve: true })
+      `ok ${carreDense.ok} · ${carreDense.essais} essai(s)` +
+        (carreDense.ok ? '' : ` · code ${carreDense.erreur?.code} · ${carreDense.erreur?.message}`),
+      carreDense.ok === false, { contrePreuve: true })
 
     /**
      * UN CADRE TROP ALLONGÉ dépasse le plafond de pixels de l'exporteur AVANT
      * d'atteindre celui de `largeurPx` : le refus arrive AVANT tout
      * redimensionnement, et il chiffre les deux plafonds.
      */
-    const tropHaut = await appeler(page, 'vision.capturer', {
-      cadre: { type: 'boite', x: 0, y: 0, w: 1, h: 1e6 },
-      largeurPx: 2048,
+    const tropHaut = await page.evaluate(async () => {
+      const t = () => ({ w: window.__encre.app.renderer.screen.width, h: window.__encre.app.renderer.screen.height })
+      const avant = t()
+      const r = await window.encre.appeler('vision.capturer', {
+        cadre: { type: 'boite', x: 0, y: 0, w: 1, h: 1e6 },
+        largeurPx: 2048,
+      })
+      return { r, avant, apres: t() }
     })
-    j.cas('T7 · un cadre trop allongé est refusé AVANT le redimensionnement, chiffré',
-      'code "budget" · message donnant la taille demandée',
-      `code ${tropHaut.erreur?.code} · ${(tropHaut.erreur?.message ?? '').slice(0, 90)}`,
-      tropHaut.ok === false && tropHaut.erreur.code === 'budget')
+    /**
+     * ⚠️ « AVANT LE REDIMENSIONNEMENT » ET « CHIFFRÉ » SONT DEUX AFFIRMATIONS,
+     * et le titre les faisait toutes les deux sans qu'aucune assertion ne les
+     * porte. L'ANTÉRIORITÉ se lit sur la taille du renderer, inchangée : si le
+     * refus était venu après, l'écran serait passé par 2048 × 2 048 000 000. Le
+     * CHIFFRE se lit dans le message, qui doit contenir la taille demandée.
+     */
+    j.cas('T7 · un cadre trop allongé est refusé AVANT le redimensionnement, et le refus CHIFFRE la demande',
+      'code "budget" · message contenant « 2048 × 2048000000 » · taille du renderer inchangée',
+      `code ${tropHaut.r.erreur?.code} · ${(tropHaut.r.erreur?.message ?? '').slice(0, 80)}` +
+        ` · renderer ${tropHaut.avant.w}×${tropHaut.avant.h} → ${tropHaut.apres.w}×${tropHaut.apres.h}`,
+      tropHaut.r.ok === false && tropHaut.r.erreur.code === 'budget' &&
+        tropHaut.r.erreur.message.includes('2048 × 2048000000') &&
+        tropHaut.avant.w === tropHaut.apres.w && tropHaut.avant.h === tropHaut.apres.h)
 
     /**
      * `vision.vue` EST LA VUE : il n'accepte pas de `cadre` qu'il remplacerait
@@ -2371,15 +2398,25 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * ne sait dire lequel des trois on a. Seul le compteur le dit (n°104).
      */
     const repeintAvant = await page.evaluate(() => window.__encre.repeinturesCapture())
-    await capturerAvecReprise(page, 'vision.vue', { largeurPx: 256 })
+    const captRepeint = await capturerAvecReprise(page, 'vision.vue', { largeurPx: 256 })
     const repeintApres = await page.evaluate(() => window.__encre.repeinturesCapture())
     const deltaRepeint = repeintApres - repeintAvant
-    j.cas('T7 · une capture d’API repeint l’écran EXACTEMENT une fois',
-      'compteur +1 — ni 2 (repeinture perdue à la taille de capture) ni 0 (frame composite un backbuffer vide)',
-      `repeintures ${repeintAvant} → ${repeintApres} (delta ${deltaRepeint})`,
-      deltaRepeint === 1)
-    j.cas('contre-preuve · « la capture repeint DEUX fois » doit TOMBER (le constat d’origine)',
-      'delta ≥ 2', `delta ${deltaRepeint}`, deltaRepeint >= 2, { contrePreuve: true })
+    /**
+     * ⚠️ UNE REPEINTURE **PAR ESSAI**, ET NON « UNE » TOUT COURT. Un refus de
+     * cuisson est prononcé par l'exporteur au PAS 2, donc APRÈS que
+     * `capturerCadre` a épinglé, redimensionné et tout rendu dans son
+     * `finally` : un essai refusé repeint lui aussi, et il le DOIT — c'est le
+     * même `finally` qui répare l'écran. Écrire `delta === 1` supposait en
+     * silence que la capture passe du premier coup ; sur un document en cours
+     * de cuisson, le cas aurait rougi en accusant la mauvaise cause.
+     */
+    j.cas('T7 · une capture d’API repeint l’écran EXACTEMENT une fois PAR ESSAI',
+      'delta = nombre d’essais — ni 2 par essai (repeinture perdue à la taille de capture) ni 0 (frame composite un backbuffer vide)',
+      `repeintures ${repeintAvant} → ${repeintApres} (delta ${deltaRepeint}) · ${captRepeint.essais} essai(s) · ok ${captRepeint.ok}`,
+      captRepeint.ok === true && deltaRepeint === captRepeint.essais)
+    j.cas('contre-preuve · « la capture repeint DEUX fois par essai » doit TOMBER (le constat d’origine)',
+      'delta ≥ 2 × essais', `delta ${deltaRepeint} pour ${captRepeint.essais} essai(s)`,
+      deltaRepeint >= 2 * captRepeint.essais, { contrePreuve: true })
     j.cas('contre-preuve · « la capture ne repeint PAS » doit TOMBER (le clignotement)',
       'delta 0', `delta ${deltaRepeint}`, deltaRepeint === 0, { contrePreuve: true })
 
