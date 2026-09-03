@@ -263,7 +263,7 @@ import { installNavigation } from './nav'
 import { SpatialIndex } from './spatial'
 import { generateSeed } from './seed'
 import { TileField } from './tiles'
-import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX } from './layers'
+import { FOND_USINE, LayerStack, MAX_LAYERS, ORDRE_FX, type BlendKind } from './layers'
 import { installLayerPanel, type LayerPanelHooks } from './layerpanel'
 import { installExport, type ExportCadre, type ExportDemande } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
@@ -440,8 +440,11 @@ import {
   toggleQuick,
   type QuickAction,
 } from './quickmenu'
-import { History, type HistoryOp, type StrokeGeom } from './history'
-import { Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee } from './persist'
+import { History, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
+import {
+  CLES_META_API, Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee,
+  type CleMetaApi,
+} from './persist'
 import {
   E as ETAGE_E,
   etageSelfTest,
@@ -3892,6 +3895,28 @@ let ndPreserves = 0
  * fichier sain (`remplacerDocument`), qui réécrit toute la base. */
 let preservationActive = false
 /**
+ * LES MÉTAS DE LA FAÇADE (API interne, T8), telles que le document ouvert les
+ * porte — le registre des objets nommés aujourd'hui, le kit de style et le
+ * prompt de canevas en T9. Opaques ici : leur forme et leur validation vivent
+ * dans `src/api/`, avec le modèle qu'elles protègent, exactement comme les
+ * repères vivent dans `reperes.ts`.
+ */
+const metasApi: Partial<Record<CleMetaApi, unknown>> = {}
+/**
+ * LE JETON DE DOCUMENT — incrémenté à chaque `appliquerBase`, c'est-à-dire à
+ * chaque fois que le moteur change de document (boot, bascule de Galerie,
+ * réimport d'un `.encre`).
+ *
+ * ⚠️ UN COMPTEUR, ET NON UN RAPPEL À CÂBLER. La façade doit savoir que ses
+ * métas ne sont plus celles du document ouvert ; le lui dire par un
+ * `onDocumentChange` aurait demandé de penser à l'appeler aux trois endroits
+ * ci-dessus, dont l'oubli serait SILENCIEUX — un registre d'objets décrivant
+ * le document précédent, sur des groupes de traits qui désignent une autre
+ * encre (leçon n°11). Un nombre qui change ne s'oublie pas : c'est le lecteur
+ * qui compare.
+ */
+let jetonDocument = 0
+/**
  * T5a — LECTURE SEULE de la session : `?ro=1` (volontaire, onglet
  * d'instrument) ou verrou d'écriture perdu (un autre onglet a la main).
  * Posée au BOOT et à la bascule de document, JAMAIS par frame : le
@@ -7099,7 +7124,14 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
 // Le panneau est installé plus bas (après la persistance) : référence tardive.
 let panelRef: { refresh(): void } | null = null
 
-const history = new History({
+/**
+ * LES RAPPELS DE L'HISTORIQUE, NOMMÉS — et ce nom sert : la façade de l'API
+ * (T8) recolore par `historyHooks.applyColors`, c'est-à-dire par le MÊME
+ * écrivain que l'annulation d'un ajustement. Une seconde façon de peindre la
+ * couleur d'un trait déjà cuit aurait fini par ne pas démonter les mêmes
+ * structures de rendu (chunks, meshes, tuiles, disque).
+ */
+const historyHooks: HistoryHooks = {
   removeStroke,
   restoreStroke,
   moveStrokes,
@@ -7226,7 +7258,8 @@ const history = new History({
     persist.markGroups(stack.groupsList())
     panelRef?.refresh()
   },
-})
+}
+const history = new History(historyHooks)
 
 // Les boutons Annuler/Rétablir de la sidebar se grisent dès que leur pile est
 // vide — c'est aussi ce qui arrête la rafale du maintien à l'épuisement de
@@ -18016,7 +18049,20 @@ function appliquerBase(
     texte: savedTexte,
     grain: savedGrain,
     noeuds: savedNoeuds,
+    metaApi: savedMetaApi,
   } = data
+  /**
+   * LE JETON D'ABORD, ET LES MÉTAS DE LA FAÇADE AVEC LUI. En PREMIÈRE ligne du
+   * corps : tout ce qui suit peut échouer, et la façade doit de toute façon
+   * savoir qu'elle ne regarde plus le même document — un registre d'objets
+   * hérité serait pire qu'un registre vide.
+   *
+   * Copié CLEF PAR CLEF depuis la table (`CLES_META_API`) plutôt qu'affecté en
+   * bloc : `metasApi` est la référence que l'hôte a donnée à la façade, la
+   * remplacer laisserait celle-ci lire l'ancien objet.
+   */
+  jetonDocument++
+  for (const cle of CLES_META_API) metasApi[cle] = savedMetaApi[cle] ?? null
   /**
    * LA TABLE DES NŒUDS, AVANT LES TRAITS — sans quoi un trait restauré avec un
    * `nd` ne trouverait pas son nœud et serait rabattu sur la racine à tort.
@@ -20318,6 +20364,27 @@ function viderDocument(): number[] {
   // per-document comme ceux du guide. Même siège, il couvre la bascule ET
   // l'import `.encre`.
   oublierTexte()
+  /**
+   * LES MÉTAS DE LA FAÇADE AUSSI (API interne, T8) — et c'est le SIÈGE COMMUN
+   * qui les rend justes sur les deux chemins de remplacement, exactement comme
+   * pour la région d'export, l'image de référence, les guides et le texte
+   * quatre blocs plus haut.
+   *
+   * ⚠️ LE JETON SEUL NE SUFFISAIT PAS, ET IL ÉTAIT AU MAUVAIS ENDROIT. Il ne
+   * s'incrémentait que dans `appliquerBase`, que la bascule de Galerie
+   * emprunte — mais que l'import d'un `.encre` (`remplacerDocument`) n'emprunte
+   * PAS. Le registre d'objets de A survivait donc à l'import de B, et ses
+   * `groupId` (de petits entiers, réattribués à chaque document) désignaient
+   * l'encre de B : « agrandis maison/toit » agrandissait un autre dessin, avec
+   * `ok: true`. C'est la panne que le commentaire du jeton annonce fermée, et
+   * `CLES_META_API` n'y pouvait rien — elle ferme les sept endroits de
+   * `persist.ts`, pas les deux chemins de remplacement d'ici.
+   *
+   * Le double incrément sur le chemin Galerie (ici puis dans `appliquerBase`)
+   * est sans effet : le lecteur COMPARE le jeton au sien, il ne le compte pas.
+   */
+  jetonDocument++
+  for (const cle of CLES_META_API) metasApi[cle] = null
   return anciensIds
 }
 
@@ -20451,6 +20518,19 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
    */
   for (const a of chargerGrainTaille(null)) doc.avertissements.push(a)
   persist.markGrain(grainEnregistrement())
+  /**
+   * MÉTAS DE LA FAÇADE (T8) — même contrat, CINQUIÈME application, et la seule
+   * dont la valeur juste est l'ABSENCE. Le format `.encre` ne porte aucune de
+   * ces clefs : un remplacement doit donc les EFFACER du disque, et pas
+   * seulement de la mémoire (`viderDocument` s'en charge, lui). Sans ces
+   * lignes, le registre d'objets de A restait dans la base après l'import de B
+   * et revenait au rechargement suivant — une contamination qui se répare
+   * toute seule à chaque ouverture.
+   *
+   * `undefined` = « efface la clef », la convention de `markMetaApi`, la même
+   * que celle des guides et du texte.
+   */
+  for (const cle of CLES_META_API) persist.markMetaApi(cle, undefined)
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   /**
@@ -23429,6 +23509,247 @@ const api = creerApi({
     const r = ajouterRepere(nom)
     return r === null ? null : repereApi(r)
   },
+
+  /* ───── LES PORTES DE T8 : GROUPES, RETOUCHE, CALQUES, MÉTAS ─────────── */
+
+  nouveauGroupe: () => nextGroupId++,
+  grouperTraits: (ids, gid) => {
+    const avant = ids.map((id) => strokes[id]?.groupId)
+    const apres = ids.map((): number | undefined => gid)
+    // `appliquerGroupes` est le chemin UNIQUE des deux commandes du panneau ET
+    // de leur undo : l'op ci-dessous rejoue exactement ce qui vient d'être
+    // écrit, en re-swap, comme le fait « Dégrouper ».
+    appliquerGroupes(ids, apres)
+    return history.push({ type: 'group', ids, before: avant, after: apres })
+  },
+  idsParGroupe: (gids) => {
+    const voulus = new Set(gids)
+    const out = new Map<number, number[]>()
+    for (const g of gids) out.set(g, [])
+    // UN SEUL parcours de `strokes[]`, quel que soit le nombre de groupes : la
+    // vérité est lue sur le document (leçon n°48), mais une fois.
+    for (const s of strokes) {
+      if (s.deleted || s.groupId === undefined) continue
+      if (voulus.has(s.groupId)) out.get(s.groupId)!.push(s.id)
+    }
+    return out
+  },
+  deplacerTraits: (ids, dx, dy) => {
+    // `moveStrokes` marque déjà le disque et redemande la frame : rien à
+    // ajouter ici, et surtout pas une seconde programmation d'écriture.
+    moveStrokes(ids, dx, dy)
+    return history.push({ type: 'move', ids, dx, dy })
+  },
+  recolorerTraits: (ids, hex) => {
+    /**
+     * COULEURS PACKÉES, comme l'op `recolor` l'exige — et pour la raison
+     * écrite dans `history.ts` : mémoriser des chaînes coûterait des mégaoctets
+     * par pas sur un gros document, et l'annulation est illimitée.
+     */
+    const packee = Number.parseInt(hex.slice(1), 16)
+    const idsU = new Uint32Array(ids)
+    const avant = new Uint32Array(ids.length)
+    const apres = new Uint32Array(ids.length)
+    let change = false
+    for (let i = 0; i < ids.length; i++) {
+      avant[i] = Number.parseInt(strokes[ids[i]!]!.color.slice(1), 16)
+      apres[i] = packee
+      if (avant[i] !== packee) change = true
+    }
+    /**
+     * ⚠️ UNE COULEUR QUI NE CHANGE RIEN NE COÛTE PAS UN PAS D'ANNULATION —
+     * la même règle que le panneau d'ajustement, qui refuse d'engager des
+     * « réglages neutres ». Sans cette garde, redemander la couleur qu'un objet
+     * porte déjà poussait un `recolor` identique de part et d'autre : un ⌘Z qui
+     * ne défait rien de visible, et une invalidation de tuiles pour rien.
+     * `null` le DIT à l'appelant plutôt que de lui rendre l'identifiant d'un pas
+     * qui ne fait rien.
+     */
+    if (!change) return null
+    // LE MÊME ÉCRIVAIN QUE L'ANNULATION D'UN AJUSTEMENT (`historyHooks`), donc
+    // une seule façon de rendre une couleur juste dans les chunks, les meshes,
+    // les tuiles et sur le disque.
+    historyHooks.applyColors(idsU, apres)
+    return history.push({ type: 'recolor', ids: idsU, before: avant, after: apres })
+  },
+  transformerObjet: (ids, centre, k, theta) => {
+    /**
+     * ⚠️ LE MÊME CHEMIN QUE LA TRANSFORMATION D'UNE SÉLECTION, à la ligne près :
+     * `snapshotGeom` → `applyXformToStroke` → `setStrokeGeometry` → op
+     * `transform`. Écrire la rotation et l'échelle à la main ici aurait été un
+     * second producteur de `StrokeGeom`, et l'histoire de ce fichier dit
+     * exactement ce qu'il en coûte : le jumeau oublie les PLANS DE COUPE, qui
+     * vivent dans le repère local que la transformation réécrit — un morceau
+     * tranché se remettrait à trancher selon l'azimut d'avant, mesuré à −14,5 %
+     * d'aire, persisté, sans pas d'historique qui le décrive (leçon n°105).
+     * `applyXformToStroke` les transporte ; on l'appelle.
+     *
+     * L'ÉCHELLE PASSE PAR `drawZoom` (une division, dans `applyXformToStroke`) :
+     * la largeur du trait suit sa taille, ce que « agrandis le toit » veut dire,
+     * et rien n'est re-simulé — donc pas de pression recalculée (leçon n°56).
+     */
+    const tf: XformState = {
+      pivotX: centre.x, pivotY: centre.y, theta, sx: k, sy: k, tx: 0, ty: 0, phi: 0,
+    }
+    const vivants = ids.filter((id) => {
+      const s = strokes[id]
+      return s !== undefined && !s.deleted
+    })
+    if (vivants.length === 0) return null
+    const before = vivants.map((id) => snapshotGeom(strokes[id]!))
+    for (const id of vivants) setStrokeGeometry(strokes[id]!, applyXformToStroke(strokes[id]!, tf))
+    // `after` relu SUR LE DOCUMENT après écriture, jamais sur les objets
+    // calculés : c'est ce que le rétablissement doit reposer, et c'est aussi
+    // ce qui fait passer la brosse (plans de coupe) dans le snapshot.
+    const after = vivants.map((id) => snapshotGeom(strokes[id]!))
+    // Pas de `persist.schedulePending()` : `setStrokeGeometry` appelle
+    // `markDirty` pour chaque trait, et `markDirty` programme déjà l'écriture.
+    // En ajouter une seconde ne ferait qu'un clearTimeout+setTimeout de plus.
+    return history.push({ type: 'transform', ids: vivants, before, after })
+  },
+  effacerTraits: (ids) => {
+    // GOMME LOGIQUE : `removeStroke` bascule `deleted`, il ne détruit rien —
+    // c'est ce qui rend l'annulation bit-exacte.
+    for (const id of ids) removeStroke(id)
+    return history.push({ type: 'erase', ids })
+  },
+  noeudDuTrait: (id) => {
+    const s = strokes[id]
+    return s === undefined ? null : s.nd ?? 0
+  },
+  enGlissement: (ids) => {
+    for (const id of ids) {
+      if (strokes[id]?.dragging === true) return id
+    }
+    return null
+  },
+
+  calques: () =>
+    stack.layers().map((l) => ({
+      id: l.id, nom: l.name, visible: l.visible, opacite: l.opacity,
+      fusion: l.blend, verrouille: stack.isLocked(l.id),
+    })),
+  creerCalque: (nom, auDessusDe) => {
+    /**
+     * L'INDEX, ET NON UNE BASCULE DU CALQUE ACTIF. `addLayer()` sans index
+     * insère au-dessus de l'ACTIF ; y arriver en déplaçant l'actif puis en le
+     * remettant aurait fait voyager le ruban vif et la bande de gomme d'un
+     * calque à l'autre (`setActive` les reparente) pour une création. Le même
+     * chemin que `onDuplicate`, qui, lui, passe déjà l'index.
+     */
+    const index = stack.orderIndex(auDessusDe)
+    if (index < 0) return null
+    const rec = stack.addLayer(undefined, index + 1)
+    if (rec === null) return null
+    if (nom !== undefined) stack.rename(rec.id, nom)
+    /**
+     * NÉ AU MILIEU D'UN GROUPE DE CALQUES = IL Y ENTRE — les deux mêmes lignes
+     * que le bouton « + » du panneau (`layerOps.onAdd`), et au même endroit :
+     * AVANT le `history.push`, dont le `{ ...rec }` sert de patron au redo.
+     * Sans elles, un brouillon ouvert au milieu d'un groupe naissait dehors,
+     * l'œil du groupe ne le couvrait pas, et le calque créé par l'API se
+     * comportait autrement que celui créé à la main.
+     */
+    const groupe = groupAtPosition(rec.id)
+    if (groupe !== undefined) stack.setLayerGroup(rec.id, groupe)
+    // `addLayer` a déjà rendu le calque ACTIF : le dessin qui suit naît là,
+    // ce que « ouvre un brouillon » veut dire.
+    const opId = history.push({ type: 'layer-add', rec: { ...rec }, index: stack.orderIndex(rec.id) })
+    persist.markLayers(stack.layers())
+    // PAS de `panelRef?.refresh()` : `addLayer` et `rename` émettent tous deux
+    // `onChange`, que le panneau écoute. L'ajouter reconstruirait ses rangées
+    // une seconde fois par appel — du DOM en O(calques) pour rien (mineur 2 de
+    // T7, et la même règle que `layerFx` un peu plus haut).
+    return { id: rec.id, nom: rec.name, opId }
+  },
+  modifierCalque: (o) => {
+    const rec = stack.layers().find((l) => l.id === o.id)
+    if (rec === undefined) return null
+    /**
+     * DEUX FAMILLES, ET LA MÊME FRONTIÈRE QU'AU PANNEAU. `opacity` et `blend`
+     * sont des états de DOCUMENT : ils poussent leur op. `visible` et le choix
+     * du calque actif sont des états d'ÉDITION, que le panneau n'historise pas
+     * — un ⌘Z qui rallumerait un œil surprendrait qui connaît l'application.
+     */
+    const ops: HistoryOp[] = []
+    let opaciteChangee = false
+    if (o.opacite !== undefined && o.opacite !== rec.opacity) {
+      ops.push({ type: 'layer-opacity', layerId: o.id, from: rec.opacity, to: o.opacite })
+      stack.setOpacity(o.id, o.opacite)
+      tiles.clear()
+      opaciteChangee = true
+    }
+    if (o.fusion !== undefined && o.fusion !== rec.blend) {
+      ops.push({ type: 'layer-blend', layerId: o.id, from: rec.blend, to: o.fusion as BlendKind })
+      stack.setBlend(o.id, o.fusion as BlendKind)
+    }
+    if (o.visible !== undefined && o.visible !== rec.visible) {
+      stack.setVisible(o.id, o.visible)
+      tiles.clear()
+    }
+    if (o.actif === true && o.id !== stack.activeId) {
+      // Comme `onActivate` : la sélection ne survit pas à un changement de
+      // calque courant, sinon elle désignerait de l'encre qu'on ne vise plus.
+      clearSelection()
+      stack.setActive(o.id)
+    }
+    const opId = ops.length === 0
+      ? null
+      : history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+    persist.markLayers(stack.layers())
+    /**
+     * LE PANNEAU N'EST RAFRAÎCHI QUE POUR L'OPACITÉ, et c'est la règle déjà
+     * écrite dans `historyHooks` : `setBlend`, `setVisible` et `setActive`
+     * émettent `onChange`, que le panneau écoute ; `setOpacity`, seul, ne
+     * l'émet pas. Rafraîchir dans tous les cas reconstruirait les rangées deux
+     * fois par appel.
+     */
+    if (opaciteChangee) panelRef?.refresh()
+    return { id: o.id, opId }
+  },
+  supprimerCalque: (id) => {
+    // LES DEUX REFUS DU PANNEAU, dans le même ordre : un calque verrouillé, et
+    // le dernier de la pile (un document sans calque n'existe pas).
+    if (stack.isLocked(id) || stack.count() <= 1) return null
+    clearSelection()
+    const ids = strokes.filter((s) => s.layerId === id && !s.deleted).map((s) => s.id)
+    for (const sid of ids) removeStroke(sid)
+    const res = stack.deleteLayer(id)
+    if (res === null) return null
+    const opId = history.push({ type: 'layer-delete', rec: { ...res.rec }, index: res.index, strokeIds: ids })
+    persist.markLayers(stack.layers())
+    return { traits: ids.length, opId }
+  },
+  reordonnerCalques: (ordre) => {
+    const avant = stack.layers().map((l) => l.id)
+    if (!stack.reorder(ordre)) return null
+    const opId = history.push({ type: 'layer-reorder', before: avant, after: [...ordre] })
+    // Comme `onMoveTo` : l'empilement change, donc le champ lointain déjà cuit
+    // ne décrit plus la scène.
+    tiles.clear()
+    camera.dirty = true
+    persist.markLayers(stack.layers())
+    return opId
+  },
+  fusionnerVersLeBas: (layerId) => {
+    /**
+     * LE CHEMIN DU BOUTON, ET SA RÉPONSE LUE SUR LE DOCUMENT. `onMergeDown`
+     * refuse en TOASTANT puis rend la main : son verdict n'est écrit nulle
+     * part. On le lit donc là où il est vrai — le calque source a-t-il disparu
+     * de la pile ? (leçon n°48 : la vérité est dans le document, pas dans ce
+     * qu'on croit avoir demandé.)
+     */
+    layerOps.onMergeDown(layerId)
+    return !stack.has(layerId)
+  },
+  calqueExiste: (id) => stack.has(id),
+
+  lireMeta: (cle) => metasApi[cle] ?? null,
+  ecrireMeta: (cle, v) => {
+    metasApi[cle] = v
+    persist.markMetaApi(cle, v)
+  },
+  jetonDocument: () => jetonDocument,
 })
 ;(window as unknown as Record<string, unknown>).encre = api
 /**

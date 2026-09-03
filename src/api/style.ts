@@ -19,6 +19,30 @@ export function kitVide(): Kit {
 }
 
 /**
+ * REMET LE KIT DANS L'ÉTAT DU DOCUMENT OUVERT — appelée par la façade à chaque
+ * bascule de document, repérée par le jeton (`ApiHote.jetonDocument`).
+ *
+ * ⚠️ EN T8 ELLE NE FAIT QUE VIDER, ET C'EST DÉJÀ LE COMPORTEMENT JUSTE. Les
+ * presets et la palette ne sont pas encore persistés (T9 les range dans les
+ * métas `style` et `promptCanevas`) : ce qu'un document neuf doit hériter du
+ * précédent est donc RIEN, exactement comme les repères, les guides et le texte
+ * que `appliquerBase` recharge inconditionnellement. Elle est écrite ici, au
+ * jour où la persistance n'existe pas, précisément pour que T9 n'ait qu'à
+ * remplir ce corps — et non à trouver l'endroit où brancher l'oubli.
+ *
+ * Elle MUTE le kit au lieu d'en rendre un neuf : la façade en a distribué la
+ * référence aux commandes de dessin, et remplacer l'objet laisserait celles-ci
+ * lire l'ancien.
+ */
+export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): void {
+  void brutStyle
+  void brutPrompt
+  kit.presets = {}
+  kit.palette = []
+  kit.prompt = ''
+}
+
+/**
  * DE CE QUE LE MODÈLE ÉCRIT À CE QUE LE MOTEUR MANGE.
  *
  * Deux façons de dire le même profil : un nom de preset (`style: "trait-fin"`)

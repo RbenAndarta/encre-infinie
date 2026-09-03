@@ -1,4 +1,5 @@
 import { POINTS_MAX_BEZIER } from '../primitives'
+import { SHADER_MODE } from '../blendmodes'
 
 /**
  * LES SCHÉMAS DE LA FAÇADE — source UNIQUE.
@@ -116,8 +117,22 @@ export interface CadreResolu {
 /** Une commande de la façade. `E` = entrée validée, `S` = sortie JSON. */
 export interface Commande<E, S> {
   nom: string
-  /** Mutante = elle change le document, donc elle rend un `opId` et alimente
-   * le lot ouvert. Les lectures ne passent PAS par l'historique. */
+  /**
+   * Mutante = elle change le document, donc elle rend un `opId` et alimente le
+   * lot ouvert. Les lectures ne passent PAS par l'historique.
+   *
+   * ⚠️ `opId` A **UNE** SÉMANTIQUE, ET LA VOICI : c'est l'identifiant du PAS
+   * D'ANNULATION que la commande a poussé — ce qu'`historique.annuler` défera.
+   * `null` quand la commande n'a rien poussé (une modification qui ne modifie
+   * rien). Et **si un lot est ouvert, c'est l'identifiant du LOT** : les
+   * quarante commandes d'une session de dessin rendent alors le même nombre,
+   * parce qu'elles partiront ensemble.
+   *
+   * Il valait `ids.length` sur `dessin.chemins` et l'id du trait sur
+   * `dessin.trait` : un compte d'un côté, un identifiant de l'autre, sous le
+   * même nom. Un modèle qui apprenait l'un se trompait sur l'autre, et rien ne
+   * l'en avertissait.
+   */
   mutante: boolean
   entree: Schema
   description: string
@@ -509,6 +524,95 @@ export const SCHEMA_CAPTURE_VUE: Schema = {
   requis: [],
 }
 
+/* ═══════════════════ T8 — lot, brouillon, objets, calques ═══════════════ */
+
+/**
+ * LE NOM D'UN OBJET, en schéma — écrit UNE fois pour ses trois commandes.
+ * 120 caractères : `RegistreObjets` coupe au même chiffre à la RELECTURE d'une
+ * méta (qui, elle, ne passe par aucun schéma), et les deux bornes disent la
+ * même chose du même champ.
+ */
+const S_NOM_OBJET: Schema = { t: 'texte', max: 120 }
+
+/**
+ * LE PLAFOND DE MEMBRES D'UN OBJET, et il est DÉRIVÉ, pas choisi : c'est
+ * exactement ce que `dessin.chemins` peut poser en un appel — 64 chemins de 64
+ * sous-chemins au plus (bornes de `SCHEMA_CHEMINS` et du parseur). Nommer d'un
+ * coup ce qu'on vient de poser ne peut donc jamais buter dessus, et une entrée
+ * qui le dépasse demande à grouper plus que la façade n'a jamais posé.
+ *
+ * Il borne aussi le COÛT : `objets.nommer` est atomique (`executer`), et ce qui
+ * la garde sous le budget de 3 ms est la taille bornée de ce qu'elle touche —
+ * une écriture de champ et une marque de disque par trait (contrat de
+ * `file.ts`).
+ */
+export const OBJET_MEMBRES_MAX = 64 * 64
+
+export const SCHEMA_OBJET_NOMMER: Schema = {
+  t: 'objet',
+  champs: {
+    ids: { t: 'liste', min: 1, max: OBJET_MEMBRES_MAX, de: { t: 'nombre', entier: true, min: 0 } },
+    nom: S_NOM_OBJET,
+    tags: { t: 'liste', max: 32, de: { t: 'texte', max: 40 } },
+  },
+  requis: ['ids', 'nom'],
+}
+
+/**
+ * ⚠️ CE SCHÉMA NE PORTE NI `opacite` NI `calqueId`, ET C'EST UN REFUS ASSUMÉ.
+ * La spec §4 les liste ; aucun des deux n'a de chemin d'annulation dans le
+ * moteur d'aujourd'hui — l'op `recolor` ne porte que la couleur, et déplacer
+ * un trait d'un calque à l'autre n'existe que par `layer-paste` / `layer-merge`,
+ * qui **créent** de nouveaux traits. Les livrer sans op mettrait le document et
+ * sa pile en désaccord (leçon n°36). Absents du schéma, ils reçoivent le refus
+ * fermé standard, qui les NOMME — jamais un succès amputé.
+ */
+/**
+ * LE DOMAINE D'UNE LONGUEUR DE CADRE, en unités de cadre — et c'est le mur
+ * d'ENTRÉE, celui qui refuse avant tout calcul.
+ *
+ * ⚠️ IL EXISTE PARCE QU'UN NOMBRE « FINI » NE SUFFIT PAS. `dx: 1e308` passe la
+ * validation (il est fini), puis la conversion vers le monde le multiplie par
+ * `u` et rend `Infinity` : la commande refusait alors APRÈS avoir recoloré. Le
+ * corps garde son test de finitude — lui borne ce que le CADRE fait du nombre,
+ * celui-ci borne ce que le MODÈLE écrit —, mais l'entrée absurde n'a plus
+ * besoin d'aller jusque-là.
+ *
+ * 10^12 unités de cadre, c'est un milliard de fois la largeur du cadre : rien
+ * de ce qu'un dessin demande, et très loin sous le domaine du f64 après
+ * multiplication par `u`.
+ */
+const S_LONGUEUR_CADRE: Schema = { t: 'nombre', min: -1e12, max: 1e12 }
+
+export const SCHEMA_OBJET_MODIFIER: Schema = {
+  t: 'objet',
+  champs: {
+    nom: S_NOM_OBJET,
+    couleur: { t: 'texte', max: 9, motif: '^#[0-9a-fA-F]{6}$' },
+    deplacer: {
+      t: 'objet',
+      champs: { dx: S_LONGUEUR_CADRE, dy: S_LONGUEUR_CADRE },
+      requis: ['dx', 'dy'],
+    },
+    echelle: {
+      t: 'objet',
+      champs: { k: { t: 'nombre', min: 1e-6, max: 1e6 }, cx: S_LONGUEUR_CADRE, cy: S_LONGUEUR_CADRE },
+      requis: ['k'],
+    },
+    rotation: { t: 'nombre', min: -3600, max: 3600 },
+  },
+  requis: ['nom'],
+}
+
+/**
+ * LES MODES DE FUSION, DÉRIVÉS DE `SHADER_MODE` et jamais réénumérés — c'est la
+ * seule table du moteur qui porte les vingt-six `BlendKind` à l'EXÉCUTION (un
+ * type TypeScript s'évapore au build). Une recopie ici aurait offert huit modes
+ * sur vingt-six, et le modèle aurait appris que les dix-huit autres n'existent
+ * pas (leçon n°79).
+ */
+const S_FUSION: Schema = { t: 'enum', valeurs: Object.keys(SHADER_MODE) }
+
 /**
  * LA TABLE. Une entrée par commande ; elle est remplie tranche par tranche.
  * `mutante` y figure parce que c'est ce que le sous-projet 2 lira pour décider
@@ -623,6 +727,122 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
   'reperes.creer': {
     entree: { t: 'objet', champs: { nom: { t: 'texte', max: 40 } }, requis: [] },
     description: 'Pose un repère sur la vue courante. Son nœud est matérialisé s’il était provisoire.',
+    mutante: true,
+  },
+  /* ───────────── T8 — annuler, brouillon, objets, calques ──────────────── */
+  'historique.annuler': {
+    entree: VIDE,
+    description:
+      'Annule le dernier pas — celui dont les commandes mutantes ont rendu l’`opId`. Un lot ouvert est refermé d’abord, donc tout ce qu’il porte part d’un coup.',
+    mutante: true,
+  },
+  'historique.retablir': {
+    entree: VIDE,
+    description: 'Rétablit le dernier pas annulé.',
+    mutante: true,
+  },
+  'historique.lot.ouvrir': {
+    entree: { t: 'objet', champs: { nom: { t: 'texte', max: 60 } }, requis: ['nom'] },
+    description:
+      'Ouvre un lot : tout ce qui suit ne coûtera qu’UN pas d’annulation, et rendra le même `opId`. Les lots ne s’imbriquent pas — si un lot est déjà ouvert, la commande REFUSE en le nommant, elle ne le referme pas à ta place.',
+    mutante: false,
+  },
+  'historique.lot.fermer': {
+    entree: VIDE,
+    description: 'Ferme le lot ouvert et le pousse comme un seul pas d’annulation.',
+    mutante: true,
+  },
+  'brouillon.ouvrir': {
+    entree: {
+      t: 'objet',
+      champs: { calqueCible: { t: 'nombre', entier: true, min: 0 }, nom: { t: 'texte', max: 60 } },
+      requis: [],
+    },
+    description:
+      'Crée un calque « Brouillon IA » au-dessus de la cible (le calque courant par défaut), en fait le calque actif, et ouvre un lot. Le dessin naît là, et se valide ou se rejette d’un seul geste.',
+    mutante: true,
+  },
+  'brouillon.valider': {
+    entree: VIDE,
+    description:
+      'Fusionne le brouillon dans sa cible et ferme le lot : tout le dessin ne coûte qu’UN annuler.',
+    mutante: true,
+  },
+  'brouillon.rejeter': {
+    entree: VIDE,
+    description:
+      'Annule tout le lot du brouillon : il ne reste ni trait ni calque. Deux réserves : un « Rétablir » juste après le remet, calque compris, mais sans son lot — le brouillon n’est alors plus ouvert et son calque se referme à la main ; et un rechargement de la page pendant qu’un brouillon est ouvert laisse son calque dans le document, le lot ne vivant qu’en mémoire.',
+    mutante: true,
+  },
+  'objets.lister': {
+    entree: { t: 'objet', champs: { cadre: S_CADRE }, requis: [] },
+    description:
+      'Tous les objets nommés : leurs ids, leur boîte en unités de cadre, leur calque et leurs tags.',
+    mutante: false,
+  },
+  'objets.nommer': {
+    entree: SCHEMA_OBJET_NOMMER,
+    description:
+      'Groupe des traits et leur donne un nom. Le « / » y fait une hiérarchie PLATE (maison/toit) : une convention de lecture, pas un arbre. Un nom déjà pris est remplacé.',
+    mutante: true,
+  },
+  'objets.modifier': {
+    entree: SCHEMA_OBJET_MODIFIER,
+    description:
+      'Retouche un objet sans le redessiner : couleur, déplacement, échelle, rotation. Les longueurs sont en unités de cadre, les angles en degrés. Pour changer son opacité ou son calque, redessine-le.',
+    mutante: true,
+  },
+  'objets.supprimer': {
+    entree: { t: 'objet', champs: { nom: S_NOM_OBJET }, requis: ['nom'] },
+    description: 'Efface l’encre d’un objet (gomme LOGIQUE, annulable) et oublie son nom.',
+    mutante: true,
+  },
+  'calques.lister': {
+    entree: VIDE,
+    description:
+      'La pile, du bas vers le haut : id, nom, visibilité, opacité, mode de fusion, verrou — plus l’id du calque actif.',
+    mutante: false,
+  },
+  'calques.creer': {
+    entree: {
+      t: 'objet',
+      champs: { nom: { t: 'texte', max: 60 }, auDessusDe: { t: 'nombre', entier: true, min: 0 } },
+      requis: [],
+    },
+    description:
+      'Ajoute un calque au-dessus de celui indiqué (le calque actif par défaut) et le rend actif. Plafond : 64 calques.',
+    mutante: true,
+  },
+  'calques.modifier': {
+    entree: {
+      t: 'objet',
+      champs: {
+        id: { t: 'nombre', entier: true, min: 0 },
+        visible: { t: 'booleen' },
+        opacite: { t: 'nombre', min: 0, max: 1 },
+        fusion: S_FUSION,
+        actif: { t: 'booleen' },
+      },
+      requis: ['id'],
+    },
+    description:
+      'Change visibilité, opacité, mode de fusion, ou rend le calque actif. Opacité et fusion sont annulables ; la visibilité et le choix du calque actif sont des états d’édition, comme au panneau.',
+    mutante: true,
+  },
+  'calques.supprimer': {
+    entree: { t: 'objet', champs: { id: { t: 'nombre', entier: true, min: 0 } }, requis: ['id'] },
+    description:
+      'Supprime un calque et son encre, en un pas d’annulation. Refuse un calque verrouillé, ou le dernier de la pile.',
+    mutante: true,
+  },
+  'calques.reordonner': {
+    entree: {
+      t: 'objet',
+      champs: { ordre: { t: 'liste', min: 1, max: 64, de: { t: 'nombre', entier: true, min: 0 } } },
+      requis: ['ordre'],
+    },
+    description:
+      'Réordonne la pile, du bas vers le haut. La liste doit contenir tous les ids de la pile, une fois chacun.',
     mutante: true,
   },
 }

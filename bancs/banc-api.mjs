@@ -2645,6 +2645,741 @@ await jouer('BANC — API interne window.encre', async (j) => {
       'execMaxMs ≤ 1 ms', `execMaxMs ${execApresT7} ms`,
       execApresT7 <= 1, { contrePreuve: true })
 
+
+    /* ══════════ T8 — LOT, BROUILLON, OBJETS NOMMÉS, CALQUES ═══════════════
+     *
+     * ⚠️ LE CADRE EST FIXÉ ICI, ET C'EST UNE PRÉMISSE, PAS UN CONFORT. Les cas
+     * de T7 laissent la caméra au fond d'un zoom, dans un nœud qui n'est pas
+     * forcément la racine : le cadre `vue` par défaut y aurait des unités sans
+     * rapport avec celles où l'encre de ces cas-ci est posée, et « déplacer de
+     * 120 unités » n'aurait plus de sens mesurable. Une boîte de racine, une
+     * fois, et tout ce qui suit se lit dans le même repère.
+     */
+    const CADRE_T8 = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000, nd: 0 }
+    await appeler(page, 'session.cadre', { cadre: CADRE_T8 })
+    const vivants = () => page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    const nbCalques = () => page.evaluate(() => window.__encre.stack.layers().length)
+
+    /**
+     * ═══ LA MÊME CAPTURE NUE, AVANT ET APRÈS T8 — pour savoir à QUI attribuer
+     * la hausse du pire pas de la session.
+     *
+     * `execMaxMs` est un MAXIMUM de session : il ne monte que quand une commande
+     * dépasse tout ce qui a précédé. Deux captures IDENTIQUES (même cadre, même
+     * largeur, sans annotation), l'une ici et l'autre après tout le travail de
+     * T8, disent donc laquelle des deux est la plus chère — et si c'est la
+     * seconde, la question est de savoir si c'est le DIFF ou la CUISSON À FROID
+     * qui la suit (les cas de calques appellent `tiles.clear()`, qui jette tout
+     * le champ lointain). D'où la troisième mesure, prise après avoir laissé
+     * cuire : si elle retombe au niveau de la première, la cause est la
+     * recuisson, pas le diff.
+     */
+    const mesurerCaptureNue = async () => {
+      const avant = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+      const t0 = Date.now()
+      const r = await capturerAvecReprise(page, 'vision.capturer', {
+        cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png',
+      })
+      const ms = Date.now() - t0
+      const apres = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+      return { ok: r.ok, essais: r.essais, avant, apres, delta: +(apres - avant).toFixed(1), ms }
+    }
+    const captureAvantT8 = await mesurerCaptureNue()
+    /**
+     * ⚠️ LE POINT DE DÉPART DU CAS DE BUDGET SE PREND **ICI**, après la capture
+     * de référence — sinon ce cas-là compterait cette capture au débit des
+     * commandes de T8, alors qu'elle est jouée AVANT la première d'entre elles.
+     * C'est exactement le mélange qu'il existe pour éviter.
+     */
+    const execAvantCommandesT8 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+
+    /** CONTRE-PREUVE HORS LOT : 3 chemins hors lot = 3 pas d'annulation. */
+    const avantHorsLot = await vivants()
+    const horsLot = await appeler(page, 'dessin.chemins', {
+      chemins: [0, 1, 2].map((k) => ({
+        d: `M 100 ${200 + k * 30} L 900 ${200 + k * 30}`, brosse: 'tech', taille: 3, couleur: '#334455',
+      })),
+    })
+    await appeler(page, 'historique.annuler')
+    const apresUnUndo = await vivants()
+    j.cas('T8 · contre-preuve · « HORS lot, un seul annuler retire les 3 traits » doit TOMBER',
+      'les 3 traits retirés d’un coup',
+      `${apresUnUndo - avantHorsLot} trait(s) restant(s) sur 3 après un annuler`,
+      apresUnUndo === avantHorsLot, { contrePreuve: true })
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'historique.annuler')
+    j.cas('T8 · prémisse · trois annulations rendent le document à son état d’avant',
+      `${avantHorsLot} traits vivants`, `${await vivants()} traits vivants`,
+      (await vivants()) === avantHorsLot)
+
+    /** LE LOT NU — les mêmes 3 chemins, un seul pas d'annulation. */
+    const avantLot = await vivants()
+    const ouvLot = await appeler(page, 'historique.lot.ouvrir', { nom: 'trois traits' })
+    const dansLot = await appeler(page, 'dessin.chemins', {
+      chemins: [0, 1, 2].map((k) => ({
+        d: `M 100 ${600 + k * 30} L 900 ${600 + k * 30}`, brosse: 'tech', taille: 3, couleur: '#446688',
+      })),
+    })
+    const etatPendant = await page.evaluate(() => window.encre.etat().lotOuvert)
+    const fermeture = await appeler(page, 'historique.lot.fermer')
+    await appeler(page, 'historique.annuler')
+    const apresLotUndo = await vivants()
+    j.cas('T8 · un lot ouvert fait de 3 chemins UN seul pas d’annulation',
+      `3 posés · lot « trois traits » signalé · 1 opération fermée · retour à ${avantLot} traits`,
+      `posés ${dansLot.sortie?.ids?.length} · lotOuvert ${etatPendant} · operations ${fermeture.sortie?.operations}` +
+        ` · après un annuler ${apresLotUndo}`,
+      dansLot.ok === true && dansLot.sortie.ids.length === 3 && etatPendant === 'trois traits' &&
+        fermeture.ok === true && fermeture.sortie.operations === 3 && apresLotUndo === avantLot)
+
+    /**
+     * L'`opId` A UNE SEULE SÉMANTIQUE, ET C'EST CE CAS QUI LE DIT. Il valait
+     * `ids.length` sur `dessin.chemins` et l'id du trait sur `dessin.trait` :
+     * un compte d'un côté, un identifiant de l'autre, sous le même nom. Il
+     * désigne désormais le PAS D'ANNULATION — donc, sous un lot, le même pour
+     * toutes les commandes qui y tombent.
+     */
+    j.cas('T8 · `opId` désigne le PAS d’annulation, et non le nombre de traits posés',
+      'hors lot : différent du nombre de chemins · dans un lot : celui du lot',
+      `hors lot opId ${horsLot.sortie?.opId} (3 chemins) · lot ${ouvLot.sortie?.opId} → chemins ${dansLot.sortie?.opId}` +
+        ` → fermeture ${fermeture.sortie?.opId}`,
+      typeof horsLot.sortie?.opId === 'number' && horsLot.sortie.opId !== 3 &&
+        dansLot.sortie.opId === ouvLot.sortie.opId && fermeture.sortie.opId === ouvLot.sortie.opId)
+    j.cas('T8 · contre-preuve · « l’opId d’un lot change à chaque commande » doit TOMBER',
+      'opId du lot ≠ opId des chemins', `${ouvLot.sortie?.opId} vs ${dansLot.sortie?.opId}`,
+      ouvLot.sortie?.opId !== dansLot.sortie?.opId, { contrePreuve: true })
+
+    /** BANC 6 — LE BROUILLON : 20 chemins, valider, UN annuler retire tout. */
+    const cibleT8 = await page.evaluate(() => window.__encre.stack.activeId)
+    const avantBrouillon = { traits: await vivants(), calques: await nbCalques() }
+    const ouv = await appeler(page, 'brouillon.ouvrir', { calqueCible: cibleT8, nom: 'essai' })
+    const calquesApresOuv = await nbCalques()
+    const lotApresOuv = await page.evaluate(() => window.encre.etat().lotOuvert)
+    j.cas('T8 · brouillon.ouvrir crée un calque au-dessus de la cible, le rend actif, et ouvre un lot',
+      `${avantBrouillon.calques + 1} calques · lot « essai » · calque actif = le brouillon`,
+      `ok ${ouv.ok} · calques ${calquesApresOuv} · lot ${lotApresOuv} · actif ${await page.evaluate(() => window.__encre.stack.activeId)} (brouillon ${ouv.sortie?.calqueId})`,
+      ouv.ok === true && calquesApresOuv === avantBrouillon.calques + 1 && lotApresOuv === 'essai' &&
+        (await page.evaluate(() => window.__encre.stack.activeId)) === ouv.sortie.calqueId)
+
+    /**
+     * LE BROUILLON A DEUX SORTIES, ET `historique.lot.fermer` N'EN EST PAS UNE.
+     * Fermer son lot par là laisserait un calque « Brouillon IA » que plus rien
+     * ne valide ni ne rejette — l'état sans sortie que la règle UX interdit.
+     */
+    const fermetureInterdite = await appeler(page, 'historique.lot.fermer')
+    j.cas('T8 · historique.lot.fermer REFUSE pendant un brouillon, et nomme ses deux sorties',
+      'code "verrou" · message citant brouillon.valider et brouillon.rejeter',
+      `ok ${fermetureInterdite.ok} · code ${fermetureInterdite.erreur?.code} · ${fermetureInterdite.erreur?.message}`,
+      fermetureInterdite.ok === false && fermetureInterdite.erreur.code === 'verrou' &&
+        fermetureInterdite.erreur.message.includes('brouillon.valider') &&
+        fermetureInterdite.erreur.message.includes('brouillon.rejeter'))
+
+    await appeler(page, 'dessin.chemins', {
+      chemins: Array.from({ length: 20 }, (_, k) => ({
+        d: `M 80 ${60 + k * 20} Q 500 ${20 + k * 20} 920 ${60 + k * 20}`,
+        brosse: 'pen', taille: 4, couleur: '#2a4d8f',
+      })),
+    })
+    const val = await appeler(page, 'brouillon.valider')
+    const apresValider = { traits: await vivants(), calques: await nbCalques() }
+    j.cas('T8 · brouillon.valider fusionne dans la cible et referme le calque de brouillon',
+      `${avantBrouillon.traits + 20} traits · ${avantBrouillon.calques} calques`,
+      `${apresValider.traits} traits · ${apresValider.calques} calques · ok ${val.ok} · ${val.sortie?.operations} opérations`,
+      val.ok === true && apresValider.traits === avantBrouillon.traits + 20 &&
+        apresValider.calques === avantBrouillon.calques)
+    await appeler(page, 'historique.annuler')
+    const apresUndoLot = { traits: await vivants(), calques: await nbCalques() }
+    j.cas('T8 · BANC 6 · UN SEUL annuler retire les 20 chemins ET le calque de brouillon',
+      `${avantBrouillon.traits} traits · ${avantBrouillon.calques} calques`,
+      `${apresUndoLot.traits} traits · ${apresUndoLot.calques} calques`,
+      apresUndoLot.traits === avantBrouillon.traits && apresUndoLot.calques === avantBrouillon.calques)
+    j.cas('T8 · contre-preuve · « il faut plus d’un annuler pour défaire le brouillon » doit TOMBER',
+      'des traits ou un calque survivent au premier annuler',
+      `${apresUndoLot.traits} traits (attendu ${avantBrouillon.traits}) · ${apresUndoLot.calques} calques`,
+      apresUndoLot.traits !== avantBrouillon.traits || apresUndoLot.calques !== avantBrouillon.calques,
+      { contrePreuve: true })
+    const retabli = await appeler(page, 'historique.retablir')
+    const apresRedo = { traits: await vivants(), calques: await nbCalques() }
+    j.cas('T8 · et UN SEUL rétablir les remet, fusion comprise',
+      `${apresValider.traits} traits · ${apresValider.calques} calques`,
+      `${apresRedo.traits} traits · ${apresRedo.calques} calques · ok ${retabli.ok}`,
+      retabli.ok === true && apresRedo.traits === apresValider.traits &&
+        apresRedo.calques === apresValider.calques)
+
+    /** BANC 6 (suite) — REJETER ne laisse NI trait NI calque. */
+    const avantRejet = { traits: await vivants(), calques: await nbCalques() }
+    await appeler(page, 'brouillon.ouvrir', { calqueCible: cibleT8 })
+    await appeler(page, 'dessin.chemins', {
+      chemins: [{ d: 'M 200 200 L 800 800', brosse: 'pen', taille: 6, couleur: '#c02040' }],
+    })
+    const rej = await appeler(page, 'brouillon.rejeter')
+    const apresRejet = {
+      traits: await vivants(),
+      calques: await nbCalques(),
+      lot: await page.evaluate(() => window.encre.etat().lotOuvert),
+    }
+    j.cas('T8 · BANC 6 · brouillon.rejeter ne laisse ni trait ni calque, et referme le lot',
+      `${avantRejet.traits} traits · ${avantRejet.calques} calques · lot null`,
+      `${apresRejet.traits} traits · ${apresRejet.calques} calques · lot ${apresRejet.lot} · ok ${rej.ok}`,
+      rej.ok === true && apresRejet.traits === avantRejet.traits &&
+        apresRejet.calques === avantRejet.calques && apresRejet.lot === null)
+    const rejetVide = await appeler(page, 'brouillon.rejeter')
+    j.cas('T8 · rejeter sans brouillon ouvert refuse en le DISANT, au lieu de mentir un succès',
+      'code "inconnu"', `ok ${rejetVide.ok} · code ${rejetVide.erreur?.code} · ${rejetVide.erreur?.message}`,
+      rejetVide.ok === false && rejetVide.erreur.code === 'inconnu')
+
+    /* ─────────────────────── BANC 7 — LES OBJETS ─────────────────────────── */
+
+    const maison = await appeler(page, 'dessin.chemins', {
+      objet: 'maison/toit',
+      chemins: [{ d: 'M 300 500 L 500 340 L 700 500 Z', brosse: 'tech', taille: 6, couleur: '#204080' }],
+    })
+    const listeT8 = await appeler(page, 'objets.lister')
+    const toit = listeT8.sortie?.objets?.find((o) => o.nom === 'maison/toit')
+    j.cas('T8 · BANC 7 · un objet nommé à la pose apparaît dans objets.lister avec sa boîte',
+      '« maison/toit » · 1 trait · boîte non nulle',
+      `ok ${listeT8.ok} · ${JSON.stringify(listeT8.sortie?.objets?.map((o) => [o.nom, o.ids.length]))} · boîte ${JSON.stringify(toit?.boite)}`,
+      listeT8.ok === true && toit !== undefined && toit.ids.length === 1 && toit.boite !== null)
+
+    const inconnuNomme = await appeler(page, 'objets.modifier', { nom: 'maison/cheminée', couleur: '#000000' })
+    j.cas('T8 · un objet inconnu rend « inconnu » et NOMME ceux qui existent',
+      'code "inconnu" · message citant maison/toit',
+      `code ${inconnuNomme.erreur?.code} · ${inconnuNomme.erreur?.message}`,
+      inconnuNomme.ok === false && inconnuNomme.erreur.code === 'inconnu' &&
+        inconnuNomme.erreur.message.includes('maison/toit'))
+
+    const couleurAvant = await page.evaluate((id) => window.__encre.strokes[id].color, maison.sortie.ids[0])
+    await appeler(page, 'objets.modifier', { nom: 'maison/toit', couleur: '#d02020' })
+    const couleurApres = await page.evaluate((id) => window.__encre.strokes[id].color, maison.sortie.ids[0])
+    await appeler(page, 'historique.annuler')
+    const couleurUndo = await page.evaluate((id) => window.__encre.strokes[id].color, maison.sortie.ids[0])
+    j.cas('T8 · objets.modifier · couleur, et son annulation rend la couleur d’origine',
+      `${couleurAvant} → #d02020 → ${couleurAvant}`,
+      `${couleurAvant} → ${couleurApres} → ${couleurUndo}`,
+      couleurApres.toLowerCase() === '#d02020' && couleurUndo === couleurAvant)
+
+    const boiteDe = async () =>
+      (await appeler(page, 'objets.lister')).sortie.objets.find((o) => o.nom === 'maison/toit').boite
+    const boiteAvant = await boiteDe()
+    await appeler(page, 'objets.modifier', { nom: 'maison/toit', deplacer: { dx: 120, dy: -40 } })
+    const boiteApres = await boiteDe()
+    j.cas('T8 · objets.modifier · déplacer bouge la boîte de l’objet, en unités de CADRE',
+      'dx +120 · dy −40 (± 0,5)',
+      `dx ${(boiteApres.x - boiteAvant.x).toFixed(2)} · dy ${(boiteApres.y - boiteAvant.y).toFixed(2)}`,
+      Math.abs(boiteApres.x - boiteAvant.x - 120) < 0.5 && Math.abs(boiteApres.y - boiteAvant.y + 40) < 0.5)
+    await appeler(page, 'historique.annuler')
+    const boiteRendue = await boiteDe()
+    j.cas('T8 · et l’annulation du déplacement rend la boîte au même endroit',
+      `x ${boiteAvant.x} · y ${boiteAvant.y}`, `x ${boiteRendue.x} · y ${boiteRendue.y}`,
+      Math.abs(boiteRendue.x - boiteAvant.x) < 1e-3 && Math.abs(boiteRendue.y - boiteAvant.y) < 1e-3)
+
+    const larg = (await boiteDe()).w
+    const dzAvant = await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])
+    await appeler(page, 'objets.modifier', { nom: 'maison/toit', echelle: { k: 2 } })
+    const larg2 = (await boiteDe()).w
+    const dzApres = await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])
+    j.cas('T8 · objets.modifier · échelle ×2 double la largeur de la boîte ET la largeur du trait',
+      `${(larg * 2).toFixed(1)} ± 1 · drawZoom divisé par 2`,
+      `${larg2.toFixed(1)} (avant ${larg.toFixed(1)}) · drawZoom ${dzAvant} → ${dzApres}`,
+      Math.abs(larg2 - larg * 2) < 1 && Math.abs(dzApres - dzAvant / 2) < 1e-9)
+    await appeler(page, 'historique.annuler')
+    const largRendue = (await boiteDe()).w
+    j.cas('T8 · l’annulation d’une échelle est un RE-SWAP, donc exacte au bit',
+      `${larg} · drawZoom ${dzAvant}`,
+      `${largRendue} · drawZoom ${await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])}`,
+      largRendue === larg &&
+        (await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])) === dzAvant)
+
+    const supp = await appeler(page, 'objets.supprimer', { nom: 'maison/toit' })
+    const visibleApresSuppr = await page.evaluate((id) => !window.__encre.strokes[id].deleted, maison.sortie.ids[0])
+    await appeler(page, 'historique.annuler')
+    const visibleApresUndo = await page.evaluate((id) => !window.__encre.strokes[id].deleted, maison.sortie.ids[0])
+    j.cas('T8 · objets.supprimer efface (logiquement) et l’annulation rend l’encre',
+      'effacé puis rendu', `ok ${supp.ok} · après suppr ${visibleApresSuppr} · après undo ${visibleApresUndo}`,
+      supp.ok === true && visibleApresSuppr === false && visibleApresUndo === true)
+
+    /**
+     * ⚠️ LA DIVERGENCE ÉCRITE : L'ENCRE REVIENT, LE NOM NON. Le registre est
+     * rangé avec le document (méta `objets`), pas dans l'historique : ⌘Z rend
+     * les traits, il ne repose pas le nom. C'est borné et réparable —
+     * `objets.nommer` le repose sur les mêmes ids —, et c'est MESURÉ ici plutôt
+     * que découvert par un modèle devant une liste vide.
+     */
+    const listeApresUndo = await appeler(page, 'objets.lister')
+    j.cas('T8 · divergence écrite · annuler une suppression rend l’encre, PAS le nom',
+      '« maison/toit » absent de objets.lister après l’annulation',
+      `objets ${JSON.stringify(listeApresUndo.sortie?.objets?.map((o) => o.nom))}`,
+      listeApresUndo.ok === true &&
+        !listeApresUndo.sortie.objets.some((o) => o.nom === 'maison/toit'))
+    const renomme = await appeler(page, 'objets.nommer', { ids: maison.sortie.ids, nom: 'maison/toit' })
+    const listeRenommee = await appeler(page, 'objets.lister')
+    j.cas('T8 · … et objets.nommer le repose sur la même encre : la réparation existe',
+      '« maison/toit » de retour, avec son trait',
+      `ok ${renomme.ok} · ${JSON.stringify(listeRenommee.sortie?.objets?.map((o) => [o.nom, o.ids.length]))}`,
+      renomme.ok === true &&
+        listeRenommee.sortie.objets.some((o) => o.nom === 'maison/toit' && o.ids.length === 1))
+
+    /**
+     * ═══ MINEUR 2 · `mergeTop` PENDANT UN LOT CHERCHE ENCORE DANS `done` ═══
+     *
+     * Un geste qui a dû MUTER le document avant de s'exécuter (une découpe
+     * matérialisée au `pointerdown`) pousse son op TOUT DE SUITE, puis l'amende
+     * au relâché par `mergeTop`. Si le geste commence AVANT qu'un lot d'API soit
+     * ouvert et se termine PENDANT, l'op attendue est dans `done`, pas dans le
+     * lot : ne chercher que dans le lot faisait tomber la fusion, l'op du geste
+     * partait DANS le lot, et annuler le lot laissait la découpe appliquée toute
+     * seule — une moitié de geste survivant à l'annulation de l'autre.
+     *
+     * Exercé sur `__encre.history` avec des ops `erase` VIDES : elles ne
+     * touchent aucun trait (la boucle d'application ne fait rien), donc le cas
+     * mesure la structure de la pile et rien d'autre. Le compte d'ops du lot
+     * fermé est le témoin : 1 si la fusion a eu lieu dans `done`, 2 sinon.
+     */
+    const fusionHorsLot = await page.evaluate(() => {
+      const H = window.__encre.history
+      // `undone` doit être vide et le sommet stable : on pousse une op à nous.
+      const ancre = { type: 'erase', ids: [] }
+      H.push(ancre)
+      const vuAvantLot = H.top() === ancre
+      H.ouvrirLot('merge')
+      H.push({ type: 'erase', ids: [] })
+      H.mergeTop(ancre, { type: 'erase', ids: [] })
+      const r = H.fermerLot()
+      // On rend la pile comme on l'a trouvée : le lot, puis l'ancre fusionnée.
+      H.undo()
+      H.undo()
+      return { vuAvantLot, operations: r.n }
+    })
+    j.cas('T8 · prémisse · l’op à amender est bien le sommet de la pile avant l’ouverture du lot',
+      'top() === l’op poussée', `${fusionHorsLot.vuAvantLot}`, fusionHorsLot.vuAvantLot === true)
+    j.cas('T8 · un geste commencé AVANT le lot s’amende dans la pile, pas dans le lot',
+      'le lot ne porte qu’UNE op (celle qui lui appartient)',
+      `${fusionHorsLot.operations} op(s) dans le lot fermé`,
+      fusionHorsLot.operations === 1)
+    j.cas('T8 · contre-preuve · « l’op du geste part dans le lot » doit TOMBER',
+      'le lot en porte 2', `${fusionHorsLot.operations}`,
+      fusionHorsLot.operations === 2, { contrePreuve: true })
+
+    /**
+     * ═══ MINEUR 8 · LES LOTS NE S'IMBRIQUENT PAS, ET LE SECOND REFUSE ═══
+     *
+     * La refermeture implicite poussait un `batch` en silence depuis une
+     * commande déclarée NON mutante. Le refus NOMME le lot ouvert, et surtout :
+     * le premier lot est TOUJOURS celui qui est ouvert après le refus.
+     */
+    await appeler(page, 'historique.lot.ouvrir', { nom: 'premier' })
+    const secondLot = await appeler(page, 'historique.lot.ouvrir', { nom: 'second' })
+    const lotApresRefus = await page.evaluate(() => window.encre.etat().lotOuvert)
+    j.cas('T8 · ouvrir un lot sur un lot ouvert REFUSE en le nommant, et ne referme rien',
+      'code "verrou" · message citant « premier » · lot encore « premier »',
+      `ok ${secondLot.ok} · code ${secondLot.erreur?.code} · ${secondLot.erreur?.message} · lot ${lotApresRefus}`,
+      secondLot.ok === false && secondLot.erreur.code === 'verrou' &&
+        secondLot.erreur.message.includes('premier') && lotApresRefus === 'premier')
+    j.cas('T8 · contre-preuve · « le second appel referme le premier lot » doit TOMBER',
+      'lot ouvert ≠ « premier » après le refus', `lot ${lotApresRefus}`,
+      lotApresRefus !== 'premier', { contrePreuve: true })
+    await appeler(page, 'historique.lot.fermer')
+
+    /**
+     * ═══ MINEUR 3 · HORS LOT, NOMMER COÛTE SON PROPRE PAS ═══
+     *
+     * `dessin.chemins { objet }` pousse les `add` des traits PUIS l'op `group`
+     * du nommage : c'est donc le GROUPE que le premier `historique.annuler`
+     * défait, et l'`opId` rendu doit le désigner. Le témoin est direct : après
+     * un annuler, les traits sont TOUJOURS là et l'objet a perdu ses membres.
+     */
+    /**
+     * DEUX POSES D'UN SEUL CHEMIN, l'une SANS objet, l'autre AVEC : la seconde
+     * pousse un `add` PUIS un `group`, donc son `opId` doit valoir celui de la
+     * première PLUS DEUX. L'ancienne version rendait l'opId du dernier trait,
+     * c'est-à-dire PLUS UN — un pas qu'il faut annuler deux fois pour atteindre.
+     * L'écart de deux est ce qui rend ce cas falsifiable ; le comportement de
+     * l'annulation, lui, était déjà le même avant.
+     */
+    const sansObjet = await appeler(page, 'dessin.chemins', {
+      chemins: [{ d: 'M 120 100 L 320 100', brosse: 'tech', taille: 3, couleur: '#775533' }],
+    })
+    const nomme = await appeler(page, 'dessin.chemins', {
+      objet: 'jeton/opid',
+      chemins: [{ d: 'M 120 120 L 320 120', brosse: 'tech', taille: 3, couleur: '#775533' }],
+    })
+    j.cas('T8 · hors lot, l’opId rendu est celui du NOMMAGE, deux pas après le précédent',
+      'opId(avec objet) = opId(sans objet) + 2 (un add, puis le group)',
+      `sans objet ${sansObjet.sortie?.opId} · avec objet ${nomme.sortie?.opId}` +
+        ` (écart ${nomme.sortie?.opId - sansObjet.sortie?.opId})`,
+      nomme.sortie.opId - sansObjet.sortie.opId === 2)
+    j.cas('T8 · contre-preuve · « l’opId rendu est celui du dernier trait posé » doit TOMBER',
+      'écart de 1 au lieu de 2', `${nomme.sortie?.opId - sansObjet.sortie?.opId}`,
+      nomme.sortie.opId - sansObjet.sortie.opId === 1, { contrePreuve: true })
+    const vivantsApresPose = await vivants()
+    await appeler(page, 'historique.annuler')
+    const apresUnAnnuler = {
+      traits: await vivants(),
+      membres: (await appeler(page, 'objets.lister')).sortie.objets
+        .find((o) => o.nom === 'jeton/opid')?.ids.length ?? null,
+    }
+    j.cas('T8 · hors lot, un premier annuler défait le NOMMAGE et laisse l’encre',
+      `${vivantsApresPose} traits · objet vidé de ses membres`,
+      `opId ${nomme.sortie?.opId} · ${apresUnAnnuler.traits} traits · membres ${apresUnAnnuler.membres}`,
+      apresUnAnnuler.traits === vivantsApresPose && apresUnAnnuler.membres === 0)
+    j.cas('T8 · contre-preuve · « le premier annuler retire le trait » doit TOMBER',
+      `moins de ${vivantsApresPose} traits`, `${apresUnAnnuler.traits}`,
+      apresUnAnnuler.traits < vivantsApresPose, { contrePreuve: true })
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'objets.supprimer', { nom: 'jeton/opid' })
+
+    /**
+     * ═══ MINEUR 4 · UNE COULEUR QUI NE CHANGE RIEN NE COÛTE PAS UN PAS ═══
+     *
+     * La même règle que le panneau d'ajustement, qui refuse d'engager des
+     * « réglages neutres ». Sans elle, redemander la couleur qu'un objet porte
+     * déjà poussait un `recolor` identique de part et d'autre : un ⌘Z qui ne
+     * défait rien de visible, et une invalidation de tuiles pour rien.
+     */
+    const couleurActuelle = await page.evaluate(
+      (id) => window.__encre.strokes[id].color, maison.sortie.ids[0])
+    const neutre = await appeler(page, 'objets.modifier', { nom: 'maison/toit', couleur: couleurActuelle })
+    const vraiChangement = await appeler(page, 'objets.modifier', { nom: 'maison/toit', couleur: '#0a0b0c' })
+    await appeler(page, 'historique.annuler')
+    j.cas('T8 · une couleur identique ne pousse AUCUN pas d’annulation, et le dit',
+      'ok true · operations 0 · opId null',
+      `ok ${neutre.ok} · operations ${neutre.sortie?.operations} · opId ${JSON.stringify(neutre.sortie?.opId)}`,
+      neutre.ok === true && neutre.sortie.operations === 0 && neutre.sortie.opId === null)
+    j.cas('T8 · prémisse · une couleur DIFFÉRENTE, elle, en pousse un (sinon la règle ne dit rien)',
+      'operations 1 · opId numérique',
+      `operations ${vraiChangement.sortie?.operations} · opId ${vraiChangement.sortie?.opId}`,
+      vraiChangement.ok === true && vraiChangement.sortie.operations === 1 &&
+        typeof vraiChangement.sortie.opId === 'number')
+    j.cas('T8 · contre-preuve · « une couleur neutre pousse un pas quand même » doit TOMBER',
+      'operations ≥ 1 sur la couleur identique', `operations ${neutre.sortie?.operations}`,
+      (neutre.sortie?.operations ?? 0) >= 1, { contrePreuve: true })
+
+    /**
+     * ═══ UN REFUS TARDIF NE DOIT RIEN AVOIR ÉCRIT NON PLUS ═══
+     *
+     * `objets.modifier` combine plusieurs retouches. Trois de ses refus vivaient
+     * DERRIÈRE la première mutation : la finitude du déplacement converti, la
+     * boîte introuvable, la finitude du centre. `{ couleur, deplacer: { dx: 1e12 } }`
+     * dans un cadre assez large pour faire déborder la conversion recolorait,
+     * poussait son pas, PUIS refusait — le défaut qu'on venait de fermer sur la
+     * garde de nœud, une branche plus loin. Les trois calculs sont PURS : ils
+     * se font maintenant avant la moindre écriture.
+     *
+     * Le cadre est ici volontairement dégénéré (`w` énorme, donc `u` énorme) :
+     * c'est ce qui fait déborder `dx × u` alors que `dx` reste dans les bornes
+     * du schéma. On rend la session à son cadre normal juste après.
+     */
+    await appeler(page, 'session.cadre', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1e300, h: 1e300, nd: 0 },
+    })
+    const couleurAvantRefusTardif = await page.evaluate(
+      (id) => window.__encre.strokes[id].color, maison.sortie.ids[0])
+    const refusTardif = await appeler(page, 'objets.modifier', {
+      nom: 'maison/toit', couleur: '#123456', deplacer: { dx: 1e12, dy: 1e12 },
+    })
+    const couleurApresRefusTardif = await page.evaluate(
+      (id) => window.__encre.strokes[id].color, maison.sortie.ids[0])
+    await appeler(page, 'session.cadre', { cadre: CADRE_T8 })
+    j.cas('T8 · un déplacement qui déborde le cadre est REFUSÉ, en chiffrant ce qu’il devient',
+      'code "entree-invalide" · message nommant « deplacer »',
+      `ok ${refusTardif.ok} · code ${refusTardif.erreur?.code} · ${refusTardif.erreur?.message}`,
+      refusTardif.ok === false && refusTardif.erreur.code === 'entree-invalide' &&
+        refusTardif.erreur.message.includes('deplacer'))
+    j.cas('T8 · … et la COULEUR demandée dans le même appel n’a pas été écrite',
+      `${couleurAvantRefusTardif} inchangée`,
+      `${couleurAvantRefusTardif} → ${couleurApresRefusTardif}`,
+      couleurApresRefusTardif === couleurAvantRefusTardif)
+    j.cas('T8 · contre-preuve · « la couleur a changé malgré le refus » doit TOMBER',
+      `la couleur vaut #123456 malgré ok:false`, `${couleurApresRefusTardif}`,
+      couleurApresRefusTardif.toLowerCase() === '#123456', { contrePreuve: true })
+    const horsBornes = await appeler(page, 'objets.modifier', {
+      nom: 'maison/toit', deplacer: { dx: 1e308, dy: 0 },
+    })
+    j.cas('T8 · une longueur hors du domaine du cadre est refusée par le SCHÉMA, avant tout calcul',
+      'code "entree-invalide" · message nommant « dx »',
+      `ok ${horsBornes.ok} · code ${horsBornes.erreur?.code} · ${horsBornes.erreur?.message}`,
+      horsBornes.ok === false && horsBornes.erreur.code === 'entree-invalide' &&
+        horsBornes.erreur.message.includes('dx'))
+
+    /* ─────────────────────────── LES CALQUES ─────────────────────────────── */
+
+    const pileAvant = await appeler(page, 'calques.lister')
+    const cree = await appeler(page, 'calques.creer', { nom: 'Essai T8' })
+    const pileApres = await appeler(page, 'calques.lister')
+    j.cas('T8 · calques.creer ajoute un calque nommé, le rend actif, et rend son opId',
+      `${pileAvant.sortie?.calques?.length + 1} calques · actif = le neuf`,
+      `ok ${cree.ok} · ${pileApres.sortie?.calques?.length} calques · actif ${pileApres.sortie?.actif} (créé ${cree.sortie?.id})` +
+        ` · nom « ${pileApres.sortie?.calques?.find((c) => c.id === cree.sortie?.id)?.nom} » · opId ${cree.sortie?.opId}`,
+      cree.ok === true && pileApres.sortie.calques.length === pileAvant.sortie.calques.length + 1 &&
+        pileApres.sortie.actif === cree.sortie.id &&
+        pileApres.sortie.calques.find((c) => c.id === cree.sortie.id)?.nom === 'Essai T8' &&
+        typeof cree.sortie.opId === 'number')
+
+    const modOpacite = await appeler(page, 'calques.modifier', { id: cree.sortie.id, opacite: 0.4, fusion: 'multiply' })
+    const apresMod = await appeler(page, 'calques.lister')
+    const vuMod = apresMod.sortie?.calques?.find((c) => c.id === cree.sortie.id)
+    await appeler(page, 'historique.annuler')
+    const apresUndoMod = (await appeler(page, 'calques.lister')).sortie.calques.find((c) => c.id === cree.sortie.id)
+    j.cas('T8 · calques.modifier · opacité et fusion en UN pas d’annulation',
+      '0,4 · multiply → annulé → 1 · normal',
+      `${vuMod?.opacite} · ${vuMod?.fusion} → ${apresUndoMod?.opacite} · ${apresUndoMod?.fusion} · opId ${modOpacite.sortie?.opId}`,
+      modOpacite.ok === true && vuMod.opacite === 0.4 && vuMod.fusion === 'multiply' &&
+        apresUndoMod.opacite === 1 && apresUndoMod.fusion === 'normal')
+
+    const modVide = await appeler(page, 'calques.modifier', { id: cree.sortie.id, visible: true })
+    j.cas('T8 · un changement qui ne change RIEN d’annulable rend `opId: null` au lieu d’un pas d’avant',
+      'ok true · opId null', `ok ${modVide.ok} · opId ${JSON.stringify(modVide.sortie?.opId)}`,
+      modVide.ok === true && modVide.sortie.opId === null)
+
+    const ordreAvant = (await appeler(page, 'calques.lister')).sortie.calques.map((c) => c.id)
+    const reordreFaux = await appeler(page, 'calques.reordonner', { ordre: [ordreAvant[0]] })
+    j.cas('T8 · calques.reordonner refuse une liste incomplète et DIT quelle est la pile',
+      'code "entree-invalide" · message citant tous les ids',
+      `code ${reordreFaux.erreur?.code} · ${reordreFaux.erreur?.message}`,
+      reordreFaux.ok === false && reordreFaux.erreur.code === 'entree-invalide' &&
+        reordreFaux.erreur.message.includes(ordreAvant.join(', ')))
+    const reordre = await appeler(page, 'calques.reordonner', { ordre: [...ordreAvant].reverse() })
+    const ordreApres = (await appeler(page, 'calques.lister')).sortie.calques.map((c) => c.id)
+    await appeler(page, 'historique.annuler')
+    const ordreRendu = (await appeler(page, 'calques.lister')).sortie.calques.map((c) => c.id)
+    j.cas('T8 · calques.reordonner retourne la pile, et l’annulation la remet',
+      `[${[...ordreAvant].reverse().join(', ')}] puis [${ordreAvant.join(', ')}]`,
+      `[${ordreApres.join(', ')}] puis [${ordreRendu.join(', ')}] · ok ${reordre.ok}`,
+      reordre.ok === true && ordreApres.join() === [...ordreAvant].reverse().join() &&
+        ordreRendu.join() === ordreAvant.join())
+
+    const traitsAvantSuppr = await vivants()
+    const supprCalque = await appeler(page, 'calques.supprimer', { id: cree.sortie.id })
+    const calquesApresSuppr = await nbCalques()
+    await appeler(page, 'historique.annuler')
+    j.cas('T8 · calques.supprimer retire le calque, et l’annulation le rend avec son encre',
+      `${pileApres.sortie?.calques?.length - 1} calques puis ${pileApres.sortie?.calques?.length}`,
+      `ok ${supprCalque.ok} · ${calquesApresSuppr} puis ${await nbCalques()} calques · traits ${traitsAvantSuppr} → ${await vivants()}`,
+      supprCalque.ok === true && calquesApresSuppr === pileApres.sortie.calques.length - 1 &&
+        (await nbCalques()) === pileApres.sortie.calques.length && (await vivants()) === traitsAvantSuppr)
+    await appeler(page, 'calques.supprimer', { id: cree.sortie.id })
+
+    /**
+     * ═══ LE BUDGET DE FRAME DES COMMANDES DE T8 ═══
+     *
+     * ⚠️ MESURÉ **AVANT** LES DEUX CAPTURES QUI SUIVENT, et l'ordre est ce qui
+     * rend ce cas honnête. `execMaxMs` est un MAXIMUM de session : mélanger les
+     * captures ici ferait dire à ce cas « la retouche d'un objet coûte 150 ms »
+     * alors que ce chiffre serait celui d'une commande de T7, dont le pas le
+     * plus cher a déjà son propre cas quelques lignes plus haut — et dont le
+     * coût suit la charge du document, pas cette tranche-ci.
+     *
+     * Ce que ce cas prouve, lui : le lot, le brouillon, la retouche d'objet et
+     * les calques sont ATOMIQUES — ce qui les garde bornés est le plafond de
+     * retouche (`OBJET_RETOUCHE_MAX`) et non une découpe — et aucun d'eux ne
+     * porte de terme comparable à une capture.
+     */
+    const execApresT8 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    j.cas('T8 · lot, brouillon, retouche d’objet et calques ne portent aucun terme lourd',
+      'le pire pas de la session ne bouge pas de plus de 10 ms sur tout T8 (captures exclues)',
+      `execMaxMs ${execAvantCommandesT8} → ${execApresT8} ms (delta ${(execApresT8 - execAvantCommandesT8).toFixed(1)})`,
+      execApresT8 - execAvantCommandesT8 <= 10)
+    j.cas('T8 · contre-preuve · « aucun pas de la session ne dépasse 1 ms » doit TOMBER (garde de prémisse)',
+      'execMaxMs ≤ 1 ms', `execMaxMs ${execApresT8} ms`,
+      execApresT8 <= 1, { contrePreuve: true })
+
+    /**
+     * L'ANNOTATION DES OBJETS — le seul cas qui prouve que la fabrique
+     * d'étiquettes est BRANCHÉE (elle valait `null` jusqu'ici, et une image nue
+     * aurait été un succès muet). EN DERNIER, parce qu'une capture est le pas le
+     * plus cher de la façade et qu'elle brouillerait le cas ci-dessus.
+     */
+    const captObj = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png', annoter: { objets: true },
+    })
+    const captNue = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png',
+    })
+    j.cas('T8 · la capture « objets: true » ajoute l’étiquette de l’objet À L’IMAGE',
+      'image annotée ≠ image nue',
+      `ok ${captObj.ok}/${captNue.ok} · identiques ${captObj.sortie?.image === captNue.sortie?.image}`,
+      captObj.ok === true && captNue.ok === true && captObj.sortie.image !== captNue.sortie.image)
+
+    /**
+     * ═══ LA SECONDE CAPTURE NUE, APRÈS TOUT T8 ET APRÈS AVOIR LAISSÉ CUIRE ═══
+     *
+     * Les cas de calques ci-dessus appellent `tiles.clear()` (opacité, ordre) :
+     * le champ lointain est jeté, et la capture qui suit paie sa cuisson. Trente
+     * frames suffisent à la rendre. Si le chiffre retombe au niveau de la
+     * première capture, la hausse observée n'était pas dans le diff.
+     */
+    await frame(page, 30)
+    const captureApresT8 = await mesurerCaptureNue()
+    j.cas('T8 · la hausse du pire pas est PAYÉE PAR LA PREMIÈRE CAPTURE, avant toute commande de T8',
+      'la capture de référence, jouée AVANT le bloc, relève déjà le pire pas ; celle d’après ne le relève plus',
+      `avant T8 : execMaxMs ${captureAvantT8.avant} → ${captureAvantT8.apres} (delta ${captureAvantT8.delta}), ` +
+        `${captureAvantT8.ms} ms au mur, ${captureAvantT8.essais} essai(s)` +
+        ` · après T8 : ${captureApresT8.avant} → ${captureApresT8.apres} (delta ${captureApresT8.delta}), ` +
+        `${captureApresT8.ms} ms au mur, ${captureApresT8.essais} essai(s)`,
+      captureAvantT8.ok === true && captureApresT8.ok === true &&
+        captureAvantT8.delta > 0 && captureApresT8.delta === 0)
+
+    /**
+     * ═══ MINEUR 9 · LE PLAFOND D'ÉTIQUETTES, ENFIN ATTEIGNABLE ═══
+     *
+     * Il a été posé à la T7, quand la boucle d'`annoter` est née mais qu'aucun
+     * objet n'existait : `nEtiquettes` valait toujours zéro et la branche ne
+     * pouvait pas tomber. La T8 a branché la fabrique sur le registre — le refus
+     * est joignable, donc il se prouve.
+     *
+     * 257 objets d'un trait chacun, posés en cinq appels puis nommés en RAFALE
+     * (une seule tâche, `Promise.all`) : les nommer un par un depuis Node
+     * coûterait 257 allers-retours pour la même chose.
+     */
+    const foule = await page.evaluate(async () => {
+      const cadre = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000, nd: 0 }
+      const ids = []
+      for (let lot = 0; lot < 5; lot++) {
+        const n = lot === 4 ? 1 : 64
+        const r = await window.encre.appeler('dessin.chemins', {
+          cadre,
+          chemins: Array.from({ length: n }, (_, k) => {
+            const i = lot * 64 + k
+            const y = 20 + (i % 250) * 3
+            return { d: `M ${10 + (i % 7) * 3} ${y} L ${60 + (i % 7) * 3} ${y}`, brosse: 'tech', taille: 1, couleur: '#909090' }
+          }),
+        })
+        if (r.ok !== true) return { etape: `pose ${lot}`, refus: r.erreur }
+        ids.push(...r.sortie.ids)
+      }
+      const noms = await Promise.all(
+        ids.map((id, i) => window.encre.appeler('objets.nommer', { ids: [id], nom: `foule/${i}` })))
+      return { poses: ids.length, nommes: noms.filter((r) => r.ok).length }
+    })
+    const totalObjets = (await appeler(page, 'objets.lister')).sortie.objets.length
+    j.cas('T8 · prémisse · le document porte bien PLUS de 256 objets nommés',
+      '> 256 objets dans objets.lister',
+      `${foule.poses} traits posés · ${foule.nommes} nommés · ${totalObjets} objets au total`,
+      totalObjets > 256)
+    const tropDEtiquettes = await appeler(page, 'vision.capturer', {
+      cadre: CADRE_T8, largeurPx: 800, fond: true, format: 'png', annoter: { objets: true },
+    })
+    /**
+     * LE COMPTE ANNONCÉ EST CELUI DES ÉTIQUETTES, PAS CELUI DU REGISTRE, et
+     * l'écart est légitime : un objet dont les traits ne sont plus vivants (ou
+     * ne tombent pas dans ce cadre) n'a pas de boîte, donc pas d'étiquette. Le
+     * cas EXTRAIT le nombre du message plutôt que de supposer lequel des deux
+     * il porte — supposer aurait fait échouer le cas pour une raison qui n'a
+     * rien à voir avec le plafond qu'il vient prouver.
+     */
+    const compteAnnonce = Number(/contient (\d+) objets/.exec(tropDEtiquettes.erreur?.message ?? '')?.[1] ?? NaN)
+    j.cas('T8 · au-delà de 256 objets, l’annotation est REFUSÉE en chiffrant la demande',
+      'code "entree-invalide" · message donnant un compte > 256 et le plafond 256',
+      `ok ${tropDEtiquettes.ok} · code ${tropDEtiquettes.erreur?.code} · compte annoncé ${compteAnnonce}` +
+        ` (registre ${totalObjets}) · ${tropDEtiquettes.erreur?.message}`,
+      tropDEtiquettes.ok === false && tropDEtiquettes.erreur.code === 'entree-invalide' &&
+        tropDEtiquettes.erreur.message.includes('256') && compteAnnonce > 256)
+    j.cas('T8 · contre-preuve · « le plafond d’étiquettes ne se déclenche jamais » doit TOMBER',
+      'la capture annotée passe malgré 257 objets', `ok ${tropDEtiquettes.ok}`,
+      tropDEtiquettes.ok === true, { contrePreuve: true })
+    const memeCaptureSansObjets = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: CADRE_T8, largeurPx: 800, fond: true, format: 'png',
+    })
+    j.cas('T8 · garde de prémisse · c’est bien `annoter.objets` qui refuse, pas le cadre',
+      'la MÊME capture SANS annotation passe',
+      `ok ${memeCaptureSansObjets.ok} · ${memeCaptureSansObjets.essais} essai(s)`,
+      memeCaptureSansObjets.ok === true)
+
+    /**
+     * ═══ UN REFUS LAISSE LE DOCUMENT INCHANGÉ, MÊME EN MILIEU DE COMMANDE ═══
+     *
+     * `objets.modifier` accepte plusieurs retouches en un appel. Sa garde de
+     * NŒUD était posée entre la recoloration et le déplacement : sur un objet à
+     * cheval sur deux nœuds demandant `couleur` ET `deplacer`, la couleur était
+     * écrite et son op poussée, PUIS la commande refusait. L'appelant lisait
+     * `ok: false` sur un document que la commande venait de modifier.
+     *
+     * L'objet à cheval se fabrique par les portes ordinaires : un trait dans le
+     * cadre de racine, un autre dans le cadre du repère PROFOND de T7, et les
+     * deux sous le même nom.
+     */
+    const traitRacineT8 = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_T8,
+      chemins: [{ d: 'M 100 900 L 300 900', brosse: 'tech', taille: 4, couleur: '#118844' }],
+    })
+    const traitProfondT8 = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'repere', id: rep.sortie.id },
+      chemins: [{ d: 'M 400 400 L 600 400', brosse: 'tech', taille: 4, couleur: '#118844' }],
+    })
+    const aCheval = await appeler(page, 'objets.nommer', {
+      ids: [...traitRacineT8.sortie.ids, ...traitProfondT8.sortie.ids], nom: 'a-cheval',
+    })
+    const ndDesDeux = await page.evaluate(
+      (ids) => ids.map((i) => window.__encre.strokes[i].nd ?? 0), aCheval.sortie.ids)
+    j.cas('T8 · prémisse · l’objet « a-cheval » a bien un trait dans CHAQUE nœud',
+      'deux nœuds distincts', `nd ${JSON.stringify(ndDesDeux)}`,
+      new Set(ndDesDeux).size === 2)
+    const couleurAvantRefus = await page.evaluate(
+      (id) => window.__encre.strokes[id].color, traitRacineT8.sortie.ids[0])
+    const refusCheval = await appeler(page, 'objets.modifier', {
+      nom: 'a-cheval', couleur: '#ff00ff', deplacer: { dx: 10, dy: 10 },
+    })
+    const couleurApresRefus = await page.evaluate(
+      (id) => window.__encre.strokes[id].color, traitRacineT8.sortie.ids[0])
+    j.cas('T8 · un objet à cheval sur deux nœuds est REFUSÉ, et le refus NOMME les deux nœuds',
+      'code "entree-invalide" · message citant les deux nœuds',
+      `ok ${refusCheval.ok} · code ${refusCheval.erreur?.code} · ${refusCheval.erreur?.message}`,
+      refusCheval.ok === false && refusCheval.erreur.code === 'entree-invalide' &&
+        refusCheval.erreur.message.includes('nœud'))
+    j.cas('T8 · … et ce refus n’a RIEN écrit : la couleur du premier trait n’a pas bougé',
+      `${couleurAvantRefus} inchangée`, `${couleurAvantRefus} → ${couleurApresRefus}`,
+      couleurApresRefus === couleurAvantRefus)
+    j.cas('T8 · contre-preuve · « la couleur est écrite AVANT le refus » doit TOMBER',
+      'la couleur du trait vaut #ff00ff malgré ok:false',
+      `${couleurApresRefus}`,
+      couleurApresRefus.toLowerCase() === '#ff00ff', { contrePreuve: true })
+
+    /**
+     * ═══ LE REGISTRE D'OBJETS NE SURVIT PAS À UN REMPLACEMENT DE DOCUMENT ═══
+     *
+     * ⚠️ EN DERNIER, PARCE QU'IL DÉTRUIT LE DOCUMENT. Un aller-retour `.encre`
+     * par les MÊMES portes que les deux boutons (`encreExporter` /
+     * `encreImporter`, donc `remplacerDocument`) — le seul des deux chemins de
+     * remplacement qui ne passe PAS par `appliquerBase`, et donc celui où le
+     * registre survivait.
+     *
+     * CE QUE CE CAS EMPÊCHE DE REVENIR : les `groupId` sont de petits entiers,
+     * réattribués document par document. Un registre hérité de A désigne donc de
+     * l'encre de B, et « agrandis maison/toit » agrandit un autre dessin en
+     * répondant `ok: true`. Le fichier réimporté est ici le document LUI-MÊME,
+     * ce qui rend le cas plus dur, pas plus facile : le contenu est identique,
+     * seule la remise à zéro du registre peut faire la différence.
+     */
+    const nomsAvantImport = (await appeler(page, 'objets.lister')).sortie.objets.map((o) => o.nom)
+    const allerRetour = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      if (exp.ok !== true) return { etape: 'export', ok: false }
+      const b64 = E.encreOctets()
+      if (b64 === null) return { etape: 'octets', ok: false }
+      const imp = await E.encreImporter(b64)
+      return { etape: 'import', ok: imp.ok === true, refus: imp.refus, traits: imp.traits }
+    })
+    const nomsApresImport = (await appeler(page, 'objets.lister')).sortie.objets.map((o) => o.nom)
+    j.cas('T8 · prémisse · un objet est bien nommé AVANT le remplacement (sinon le cas ne teste rien)',
+      'au moins « maison/toit »',
+      `${nomsAvantImport.length} objet(s), dont maison/toit ${nomsAvantImport.includes('maison/toit')}`,
+      nomsAvantImport.includes('maison/toit'))
+    j.cas('T8 · un import `.encre` remplace le document ET vide le registre d’objets',
+      'import ok · objets.lister vide',
+      `étape ${allerRetour.etape} · ok ${allerRetour.ok} · refus ${allerRetour.refus ?? '—'}` +
+        ` · ${nomsAvantImport.length} objet(s) avant → ${nomsApresImport.length} après`,
+      allerRetour.ok === true && nomsApresImport.length === 0)
+    j.cas('T8 · contre-preuve · « le nom SURVIT au remplacement de document » doit TOMBER',
+      'un objet du document précédent encore listé après l’import',
+      `${nomsApresImport.length} objet(s) après import`,
+      nomsApresImport.includes('maison/toit'), { contrePreuve: true })
+    const retoucheApresImport = await appeler(page, 'objets.modifier', { nom: 'maison/toit', echelle: { k: 2 } })
+    j.cas('T8 · … et retoucher un nom du document précédent REFUSE, au lieu d’agrandir un autre dessin',
+      'code "inconnu"',
+      `ok ${retoucheApresImport.ok} · code ${retoucheApresImport.erreur?.code} · ${retoucheApresImport.erreur?.message}`,
+      retoucheApresImport.ok === false && retoucheApresImport.erreur.code === 'inconnu')
+
     // On ne laisse pas la page au fond du zoom : le cas « page saine » qui suit
     // se lit mieux depuis la surface, et la caméra est un état partagé.
     await appeler(page, 'camera.zoomer', { facteur: 1e-9 })

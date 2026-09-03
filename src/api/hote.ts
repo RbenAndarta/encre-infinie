@@ -2,6 +2,7 @@ import type { BrushOptions } from '../tessellate'
 import type { Camera } from '../camera'
 import type { LayerStack } from '../layers'
 import type { History, HistoryOp } from '../history'
+import type { CleMetaApi } from '../persist'
 import type { StrokeRec } from '../types'
 
 /**
@@ -188,6 +189,120 @@ export interface ApiHote {
   reperes(): RepereApi[]
   /** Pose un repère sur la vue courante, ou `null` s'il a été refusé. */
   creerRepere(nom?: string): RepereApi | null
+
+  /* ─────────── T8 : lot, brouillon, objets nommés, calques ─────────── */
+
+  /**
+   * TOUTES CES PORTES POUSSENT LEUR PROPRE OP D'HISTORIQUE ET RENDENT SON
+   * `opId` — contrairement à `poserTrait`, qui n'historise rien.
+   *
+   * L'asymétrie est voulue et tient en une phrase : un trait posé peut faire
+   * partie d'un lot de traits que la façade assemble (elle seule sait
+   * lesquels), tandis qu'un groupe, un déplacement ou une suppression sont des
+   * pas ENTIERS dont l'hôte connaît seul la forme exacte (les tableaux
+   * avant/après, les ids, l'index d'un calque). Écrire l'op ici, au site de la
+   * mutation, est ce qui empêche le document et sa pile de diverger (leçon
+   * n°36) ; et comme le lot vit dans `History`, ces ops y tombent toutes seules
+   * quand un lot est ouvert.
+   */
+
+  /** Un identifiant de groupe de traits jamais utilisé. */
+  nouveauGroupe(): number
+  /** Range ces traits dans ce groupe, en un pas d'annulation. */
+  grouperTraits(ids: number[], groupId: number): number
+  /**
+   * LES TRAITS VIVANTS DE PLUSIEURS GROUPES, EN UN SEUL BALAYAGE — et c'est la
+   * raison de la forme plurielle. Une porte par groupe obligeait `objets.lister`
+   * et la fabrique d'étiquettes à parcourir `strokes[]` une fois PAR OBJET :
+   * O(objets × traits), donc des dizaines de millisecondes sur un document
+   * dense pour une simple LECTURE, dans le ticker de drainage. La table rendue
+   * porte une entrée par groupe demandé, vide comprise.
+   */
+  idsParGroupe(groupIds: readonly number[]): Map<number, number[]>
+  /** Translate des traits. `dx`/`dy` en unités MONDE du nœud où ils sont nés. */
+  deplacerTraits(ids: number[], dx: number, dy: number): number
+  /**
+   * Réécrit la couleur de traits déjà cuits — le chemin des ajustements.
+   * `null` quand AUCUN trait ne change de couleur : un pas d'annulation qui ne
+   * défait rien de visible n'entre pas dans la pile, la règle que le panneau
+   * d'ajustement applique déjà en refusant des « réglages neutres ».
+   */
+  recolorerTraits(ids: number[], hex: string): number | null
+  /**
+   * ÉCHELLE ET ROTATION D'UN OBJET, par le MÊME chemin que la transformation
+   * d'une sélection (`applyXformToStroke` + `setStrokeGeometry`), donc par
+   * RE-SWAP de géométrie : on rend ce qu'on a pris, on ne rejoue jamais
+   * l'opération inverse (doctrine de la 3E). Exact par construction, et sans
+   * re-simulation de la pression (leçon n°56).
+   *
+   * `centre` est en unités MONDE du nœud des traits ; `theta` en RADIANS ;
+   * `k` est un facteur d'échelle uniforme. Rend l'`opId`, ou `null` si aucun
+   * trait vivant n'a été touché.
+   */
+  transformerObjet(
+    ids: number[], centre: { x: number; y: number }, k: number, theta: number,
+  ): number | null
+  /** Gomme LOGIQUE (le trait n'est jamais détruit), en un pas d'annulation. */
+  effacerTraits(ids: number[]): number
+  /** Le nœud dans lequel un trait est né — pour refuser d'additionner les
+   * unités de deux référentiels différents (leçon n°50). */
+  noeudDuTrait(id: number): number | null
+  /**
+   * L'ID DU PREMIER TRAIT EN GLISSEMENT parmi ceux-ci, ou `null`.
+   *
+   * ⚠️ ELLE EXISTE POUR REFUSER, ET NON POUR CONTOURNER. Un trait `dragging`
+   * est SORTI de son champ de chunks et vit dans le conteneur de meshes le
+   * temps du geste ; le remettre par `setStrokeGeometry` le rendrait au champ
+   * au milieu du glissement, là où le moteur, lui, écrit la géométrie à la main
+   * puis referme le geste d'un bloc (`applyTransformOp` + `endSelectionDrag`).
+   * Reprendre cette branche-là demanderait de la dupliquer pour un objet
+   * arbitraire — elle referme la SÉLECTION entière, pas un objet. On refuse
+   * donc, en le nommant : le seul état qui y mène est une salve de flèches en
+   * cours, et un refus de plus y coûte moins qu'un trait rendu au champ à
+   * l'instant où la main le déplace.
+   */
+  enGlissement(ids: readonly number[]): number | null
+
+  calques(): Array<{
+    id: number; nom: string; visible: boolean; opacite: number; fusion: string; verrouille: boolean
+  }>
+  /** `null` = plafond de calques atteint, ou `auDessusDe` inconnu. */
+  creerCalque(nom: string | undefined, auDessusDe: number): { id: number; nom: string; opId: number } | null
+  /** `opId` à `null` = rien d'annulable n'a changé (visibilité, calque actif). */
+  modifierCalque(o: {
+    id: number; visible?: boolean; opacite?: number; fusion?: string; actif?: boolean
+  }): { id: number; opId: number | null } | null
+  /** `null` = calque inconnu, verrouillé, ou dernier de la pile. */
+  supprimerCalque(id: number): { traits: number; opId: number } | null
+  /** `null` = la liste ne décrit pas exactement la pile. */
+  reordonnerCalques(ordre: number[]): number | null
+  /**
+   * FUSION VERS LE BAS, par le chemin du bouton du panneau — donc avec ses
+   * trois refus (écrêtage, flou, masque), que l'utilisateur connaît déjà.
+   *
+   * ⚠️ CE CHEMIN-LÀ REFUSE EN SILENCE (un toast, et il rend la main). La
+   * réponse dit donc si le calque a VRAIMENT disparu : sans ça,
+   * `brouillon.valider` aurait annoncé une fusion qui n'a pas eu lieu et
+   * refermé le lot sur un calque de brouillon resté là — un état sans sortie.
+   */
+  fusionnerVersLeBas(layerId: number): boolean
+  /** Ce calque existe-t-il encore dans la pile ? */
+  calqueExiste(id: number): boolean
+
+  /**
+   * LES MÉTAS DE LA FAÇADE, rangées avec le document. `objets` en T8 ; `style`
+   * et `promptCanevas` en T9 — la table des clés vit dans `persist.ts`
+   * (`CLES_META_API`), pas ici.
+   */
+  lireMeta(cle: CleMetaApi): unknown
+  ecrireMeta(cle: CleMetaApi, v: unknown): void
+  /**
+   * LE JETON DE DOCUMENT — incrémenté à chaque bascule de document. La façade
+   * s'en sert pour savoir que ses métas ne sont plus celles du document ouvert :
+   * un compteur, jamais un rappel à câbler dans un ordre d'initialisation
+   * (leçon n°11).
+   */
+  jetonDocument(): number
 }
 
 /**

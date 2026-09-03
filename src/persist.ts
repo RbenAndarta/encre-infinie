@@ -53,6 +53,9 @@ interface Lot {
   readonly texteSale: boolean
   readonly grain: unknown
   readonly grainSale: boolean
+  /** Les métas de la façade emportées par cette transaction (`CLES_META_API`).
+   * Capturées comme les douze autres surfaces, et reprises comme elles. */
+  readonly metaApi: ReadonlyMap<CleMetaApi, unknown>
   /**
    * LA TABLE DES NŒUDS (zoom ∞, T3) — capturée comme les onze autres surfaces,
    * et pour une raison plus dure qu'elles : si une transaction avorte, les
@@ -145,6 +148,30 @@ export interface SavedCamera {
    */
   nd?: number
 }
+
+/**
+ * LES MÉTAS DE LA FAÇADE (API interne, sous-projet 1) — UNE TABLE, et tout ce
+ * qui les lit, les écrit, les vide et les reprend en DÉRIVE.
+ *
+ * ⚠️ ELLE EXISTE POUR NE PAS FAIRE LA TREIZIÈME COPIE D'UN MOTIF. Chacune des
+ * douze surfaces au-dessus (`camera`, `layers`, `groups`, `background`,
+ * `bookmarks`, `guides`, `texte`, `grain`, `noeuds`…) a payé son champ privé,
+ * son `mark*`, sa lecture dans `init`, son entrée dans `Lot`, sa reprise, son
+ * garde dans `rienAEcrire` et son écriture dans `flush` — sept endroits à tenir
+ * d'accord, et l'histoire de ce fichier est celle des fois où l'un des sept a
+ * été oublié (les guides et le texte y ont laissé leur drapeau `*Sale`, la
+ * table des nœuds sa reprise). La façade en ajoute trois : les faire passer par
+ * une table les fait passer par les sept endroits À LA FOIS, ou par aucun.
+ *
+ * T8 n'en pose qu'une, `objets` ; T9 y ajoutera `style` et `promptCanevas` en
+ * changeant CETTE ligne, et rien d'autre.
+ *
+ * ⚠️ `undefined` VEUT DIRE « EFFACE LA CLEF », comme pour les guides et le
+ * texte — un registre vidé ne doit pas laisser sa méta derrière lui. C'est la
+ * PRÉSENCE dans la `Map` qui dit « à écrire », jamais la valeur.
+ */
+export const CLES_META_API = ['objets'] as const
+export type CleMetaApi = (typeof CLES_META_API)[number]
 
 /** Fond de canvas (3B.2) — meta 'background'. */
 export interface SavedBackground {
@@ -287,6 +314,13 @@ export class Persistence {
    * et pour la même raison : `undefined` = « efface la clef ». */
   private texteDirty: unknown = null
   private texteSale = false
+  /**
+   * LES MÉTAS DE LA FAÇADE EN ATTENTE (`CLES_META_API`). Une `Map` et non un
+   * champ par clef : c'est elle qui fait que T9 n'ajoutera pas de septième
+   * endroit à tenir d'accord. La PRÉSENCE d'une clef dit « à écrire » ; sa
+   * valeur `undefined` dit « efface-la » (même règle que les guides).
+   */
+  private metaApiDirty = new Map<CleMetaApi, unknown>()
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
@@ -430,6 +464,13 @@ export class Persistence {
     // n'a pas été ré-écrit depuis. `null` est sa valeur « rien à écrire », donc
     // le test est le même que pour la caméra.
     if (this.noeudsDirty === null) this.noeudsDirty = lot.noeuds
+    // Piège 3 pour les métas de la façade : on ne restaure QUE ce que personne
+    // n'a réécrit depuis. `has` et non la valeur — `undefined` y est une valeur
+    // légitime (« efface la clef »), et un test sur la valeur ferait repartir
+    // une méta déjà remplacée par une plus fraîche.
+    for (const [cle, v] of lot.metaApi) {
+      if (!this.metaApiDirty.has(cle)) this.metaApiDirty.set(cle, v)
+    }
     if (!this.guidesSale && lot.guidesSale) {
       this.guidesDirty = lot.guides
       this.guidesSale = true
@@ -600,6 +641,13 @@ export class Persistence {
     /** GRAIN (8.9) — taille du motif, réglage de document. Clef additive. */
     grain: unknown
     /**
+     * LES MÉTAS DE LA FAÇADE (`CLES_META_API`) — rendues BRUTES, comme les
+     * repères, les guides et le texte : leur validation vit avec le modèle
+     * qu'elle protège (`src/api/objets.ts`). Clefs purement additives : un
+     * document écrit avant la T8 n'en a aucune et se relit sans elles.
+     */
+    metaApi: Record<CleMetaApi, unknown>
+    /**
      * L'ÉCRITURE REPART APRÈS UNE PANNE ANNONCÉE (réserve 4 de la garde) — la
      * SEULE sortie du bandeau fatal de connexion, et elle est rendue à
      * l'appelant plutôt que criée par un rappel de plus : `persist` ne connaît
@@ -679,6 +727,10 @@ export class Persistence {
     this.texteSale = false
     this.grainDirty = null
     this.grainSale = false
+    // Les métas de la façade AUSSI (même correctif que la table des nœuds
+    // au-dessus) : un registre d'objets armé pendant l'`await` de bascule
+    // s'écrirait dans le document SUIVANT, qui n'a pas ces groupes de traits.
+    this.metaApiDirty.clear()
     const db = this.db
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['strokes', 'meta'], 'readwrite')
@@ -710,6 +762,9 @@ export class Persistence {
       const txReq = tx.objectStore('meta').get('texte')
       const grReq = tx.objectStore('meta').get('grain')
       const ndReq = tx.objectStore('meta').get('noeuds')
+      // LES MÉTAS DE LA FAÇADE, lues par la TABLE : une clef ajoutée en T9 se
+      // lit sans qu'on y pense, et sans qu'on puisse l'oublier ici.
+      const apiReqs = CLES_META_API.map((cle) => [cle, tx.objectStore('meta').get(cle)] as const)
       tx.oncomplete = () => {
         // Purge des traits effacés (l'undo ne survit pas à la session).
         // `enabled` la garde (T5a) : en lecture seule (?ro=1, verrou perdu),
@@ -737,6 +792,9 @@ export class Persistence {
           texte: txReq.result ?? null,
           grain: grReq.result ?? null,
           noeuds: ndReq.result ?? null,
+          metaApi: Object.fromEntries(
+            apiReqs.map(([cle, req]) => [cle, req.result ?? null]),
+          ) as Record<CleMetaApi, unknown>,
           repriseApresPanne: apresPanne,
         })
       }
@@ -778,6 +836,17 @@ export class Persistence {
     // lecture seule c'était la SEULE marque qui écrivait encore.
     if (!this.enabled) return
     this.noeudsDirty = entrees
+    this.schedule()
+  }
+
+  /**
+   * UNE MÉTA DE LA FAÇADE A CHANGÉ (`CLES_META_API`). `undefined` efface la
+   * clef. `enabled` comme les douze autres marques : en lecture seule ou en
+   * mode semis, rien ne part.
+   */
+  markMetaApi(cle: CleMetaApi, v: unknown): void {
+    if (!this.enabled) return
+    this.metaApiDirty.set(cle, v)
     this.schedule()
   }
 
@@ -1017,7 +1086,8 @@ export class Persistence {
       // hasard, ce qui est le pire des symptômes : intermittent.
       !this.guidesSale &&
       !this.texteSale &&
-      !this.grainSale
+      !this.grainSale &&
+      this.metaApiDirty.size === 0
     )
   }
 
@@ -1057,6 +1127,7 @@ export class Persistence {
       groups: this.groupsDirty,
       background: this.backgroundDirty,
       bookmarks: this.bookmarksDirty,
+      metaApi: new Map(this.metaApiDirty),
       guides: this.guidesDirty,
       guidesSale: this.guidesSale,
       texte: this.texteDirty,
@@ -1151,6 +1222,14 @@ export class Persistence {
       else tx.objectStore('meta').put(this.grainDirty, 'grain')
       this.grainDirty = null
       this.grainSale = false
+    }
+    if (this.metaApiDirty.size > 0) {
+      const meta = tx.objectStore('meta')
+      for (const [cle, v] of this.metaApiDirty) {
+        if (v === undefined) meta.delete(cle)
+        else meta.put(v, cle)
+      }
+      this.metaApiDirty.clear()
     }
     return tx
   }

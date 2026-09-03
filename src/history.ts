@@ -179,6 +179,38 @@ export class History {
   private done: HistoryOp[] = []
   private undone: HistoryOp[] = []
   /**
+   * LE LOT D'ANNULATION OUVERT (API interne, sous-projet 1) — `null` la plupart
+   * du temps.
+   *
+   * IL VIT ICI, ET NON DANS LA FAÇADE, pour une raison précise : une session de
+   * dessin par l'IA pousse des ops depuis PLUSIEURS endroits de `main.ts` qui
+   * ne savent rien de la façade — la fusion d'un calque de brouillon
+   * (`layerOps.onMergeDown`) et la pose d'un bloc de texte poussent la leur
+   * directement. Un lot tenu par la façade les manquerait, et « ⌘Z retire toute
+   * la maison d'un coup » deviendrait « ⌘Z retire la maison SAUF la fusion ».
+   * Ici, tout ce qui passe par `push` est capturé, par construction.
+   *
+   * ⚠️ CE QUE LA MAIN DESSINE PENDANT UN LOT Y ENTRE AUSSI. C'est la
+   * conséquence directe du choix ci-dessus, et elle est voulue : le lot ne peut
+   * pas distinguer l'op d'un chemin d'API de celle d'un trait humain, et
+   * essayer de le faire (par un drapeau posé au moment du geste) rendrait la
+   * capture partielle, donc le pas d'annulation menteur. Un lot est censé être
+   * court — le temps d'un dessin demandé.
+   */
+  private lot: { nom: string; ops: HistoryOp[]; id: number } | null = null
+  /**
+   * LE COMPTEUR D'IDENTIFIANTS DE PAS. Il ne sert QU'À NOMMER : ce que rend
+   * `push`, c'est l'identifiant du pas d'annulation auquel l'op appartient —
+   * celui d'un lot ouvert quand il y en a un, un identifiant neuf sinon. La
+   * façade le rend au modèle sous le nom `opId` (`schema.ts`), pour qu'il
+   * puisse dire de quoi `historique.annuler` va le débarrasser.
+   *
+   * Jamais un INDEX dans `done` : une pile qui se dépile et se rempile ferait
+   * d'un index une valeur qui change de sens sans que personne l'écrive.
+   * Monotone, donc jamais réutilisé, y compris après un `clear`.
+   */
+  private seq = 0
+  /**
    * Notifié quand l'une des deux piles change de contenu — la sidebar y grise
    * ses boutons Annuler/Rétablir (vague 4.1). ÉVÉNEMENTIEL : rien ne sonde
    * l'historique par frame. `mergeTop` n'appelle rien dans sa branche de
@@ -192,16 +224,95 @@ export class History {
 
   /** Y a-t-il quelque chose à annuler / rétablir ? (Illimité : aucun plafond.) */
   canUndo(): boolean {
-    return this.done.length > 0
+    // UN LOT NON VIDE EST ANNULABLE, et le bouton doit le dire : `undo` le
+    // ferme puis le retire (voir plus bas), donc répondre `false` pendant qu'un
+    // lot porte vingt chemins griserait un bouton qui marche — un indicateur
+    // qui ment (règle UX de Reda).
+    return this.done.length > 0 || (this.lot !== null && this.lot.ops.length > 0)
   }
   canRedo(): boolean {
     return this.undone.length > 0
   }
 
-  push(op: HistoryOp): void {
+  /**
+   * Empile une op, et rend l'IDENTIFIANT DU PAS D'ANNULATION auquel elle
+   * appartient — le sien, ou celui du lot ouvert. C'est l'`opId` que la façade
+   * rend au modèle, et par construction toutes les ops d'un même lot rendent le
+   * même : elles partiront ensemble.
+   *
+   * ⚠️ LE RETOUR EST NEUF, LE COMPORTEMENT NE L'EST PAS. Hors lot, cette
+   * méthode fait exactement ce qu'elle faisait — empiler, tuer le redo,
+   * notifier — et les vingt-et-un appelants de `main.ts` qui ignorent le retour
+   * ne voient aucune différence.
+   */
+  push(op: HistoryOp): number {
+    if (this.lot !== null) {
+      this.lot.ops.push(op)
+      // Le rétablissement meurt quand même : une mutation neuve invalide la
+      // pile de redo, lot ouvert ou pas.
+      this.undone.length = 0
+      this.onChange?.()
+      return this.lot.id
+    }
+    return this.empiler(op, ++this.seq)
+  }
+
+  /** L'empilement NU, sous un identifiant DONNÉ — le seul chemin qui écrit
+   * dans `done` hors `redo`. Il existe pour que `fermerLot` puisse pousser son
+   * `batch` sous l'identifiant que le lot a réservé À SON OUVERTURE : sans lui,
+   * la fermeture inventerait un second identifiant et les `opId` déjà rendus
+   * aux commandes du lot désigneraient un pas qui n'existe pas. */
+  private empiler(op: HistoryOp, id: number): number {
     this.done.push(op)
     this.undone.length = 0
     this.onChange?.()
+    return id
+  }
+
+  /**
+   * OUVRE UN LOT : tout ce qui sera poussé jusqu'à `fermerLot` ne coûtera qu'UN
+   * pas d'annulation. Rend l'identifiant de ce pas, ou **`null` si un lot est
+   * déjà ouvert** — auquel cas RIEN n'a été touché.
+   *
+   * ⚠️ LES LOTS NE S'IMBRIQUENT PAS, ET UN LOT OUVERT NE SE FERME PAS TOUT
+   * SEUL. La refermeture implicite paraissait pratique et poussait un `batch`
+   * en silence : `historique.lot.ouvrir`, déclarée NON mutante, changeait donc
+   * la pile d'annulation, et l'appelant qui croyait ouvrir un lot en fermait un
+   * autre — un pas d'annulation apparu sans que personne l'ait demandé.
+   *
+   * Un arbre de lots ne serait pas mieux : il demanderait de savoir où l'on est,
+   * ce que rien ne réclame et que l'utilisateur ne verrait pas.
+   *
+   * Le `null` est la garde STRUCTURELLE, celle qui vaut même pour un appelant
+   * qui ne passerait pas par la façade ; la façade, elle, en fait un refus
+   * NOMMÉ (`commandes/historique.ts`). Les deux disent la même règle, l'une par
+   * construction, l'autre avec un message.
+   */
+  ouvrirLot(nom: string): number | null {
+    if (this.lot !== null) return null
+    this.lot = { nom, ops: [], id: ++this.seq }
+    this.onChange?.()
+    return this.lot.id
+  }
+
+  /**
+   * Ferme le lot et pousse UNE seule opération. Zéro op poussée ⇒ rien n'entre
+   * dans la pile, et `opId` vaut `null` : un pas d'annulation qui ne défait
+   * rien serait un succès indiscernable d'un échec (leçon n°64), à l'envers.
+   */
+  fermerLot(): { nom: string; n: number; opId: number | null } | null {
+    const l = this.lot
+    if (l === null) return null
+    this.lot = null
+    if (l.ops.length === 1) this.empiler(l.ops[0]!, l.id)
+    else if (l.ops.length > 1) this.empiler({ type: 'batch', ops: l.ops }, l.id)
+    else this.onChange?.()
+    return { nom: l.nom, n: l.ops.length, opId: l.ops.length > 0 ? l.id : null }
+  }
+
+  /** Le nom du lot ouvert, ou `null`. */
+  lotOuvert(): string | null {
+    return this.lot === null ? null : this.lot.nom
   }
 
   /**
@@ -219,6 +330,11 @@ export class History {
   clear(): void {
     this.done.length = 0
     this.undone.length = 0
+    // LE LOT MEURT AVEC SES OPS, et il faut le dire ici : ses ops désignent des
+    // traits du document qu'on remplace, exactement comme celles des deux
+    // piles. Le fermer aurait été pire que l'oublier — il aurait POUSSÉ dans la
+    // pile qu'on vient de vider un pas hérité de l'ancien document.
+    this.lot = null
     this.onChange?.()
   }
 
@@ -234,6 +350,12 @@ export class History {
    * lui-même (le nudge), pas par ce qui sort d'ici.
    */
   top(): Readonly<HistoryOp> | null {
+    // PENDANT UN LOT, LE SOMMET EST CELUI DU LOT. Le seul appelant compare une
+    // identité pour amender le pas qu'il vient de pousser (le nudge au clavier)
+    // : lui rendre le sommet de `done` pendant qu'un lot avale ses ops lui
+    // ferait comparer son op à celle d'AVANT le lot, donc renoncer à la fusion
+    // — deux pas d'undo là où il en promet un. Le lot le rend au bon endroit.
+    if (this.lot !== null) return this.lot.ops[this.lot.ops.length - 1] ?? null
     return this.done[this.done.length - 1] ?? null
   }
 
@@ -251,6 +373,61 @@ export class History {
    * se produire : les gestes verrouillent undo/redo (main.ts `gestureActive`).
    */
   mergeTop(expected: HistoryOp, op: HistoryOp): void {
+    /**
+     * PENDANT UN LOT, LA FUSION A LIEU DANS LE LOT. La garde y est la même —
+     * le sommet doit toujours être `expected` —, mais elle porte sur les ops du
+     * lot, où l'op attendue a été rangée par `push`. Sans cette branche, la
+     * comparaison échouait toujours (le sommet de `done` est l'op d'avant le
+     * lot) et l'op du geste partait dans un second pas : deux ops au lieu d'une
+     * dans un lot qui, de toute façon, n'en fera qu'un — inoffensif, mais faux.
+     * `undone` n'entre pas dans le test : `push` le vide à chaque op du lot.
+     */
+    if (this.lot !== null) {
+      const n = this.lot.ops.length
+      if (n > 0 && this.lot.ops[n - 1] === expected) {
+        this.lot.ops[n - 1] = { type: 'batch', ops: [expected, op] }
+        return
+      }
+      /**
+       * ⚠️ ET SINON, ON CHERCHE ENCORE DANS `done` — l'op attendue peut avoir
+       * été poussée AVANT l'ouverture du lot. C'est le cas réel d'une découpe
+       * matérialisée au `pointerdown` (elle entre dans la pile tout de suite,
+       * pour que l'historique et le disque ne divergent jamais du document)
+       * dont le geste se termine pendant qu'un lot d'API est ouvert : ne
+       * chercher que dans le lot faisait tomber la fusion, l'op du geste partait
+       * DANS le lot, et annuler le lot laissait la découpe appliquée toute
+       * seule — une moitié de geste survivant à l'annulation de l'autre.
+       *
+       * Fusionner ici la remet où elle est : hors du lot, en UN pas, avec la
+       * mutation qu'elle amende. Ce qui a été poussé avant le lot ne lui
+       * appartient pas.
+       *
+       * ⚠️ **ET CELA CRÉE UNE INVERSION D'ORDRE, QUI EST ÉCRITE ICI PLUTÔT QUE
+       * CORRIGÉE.** Soit une découpe `S` déjà dans `done`, un lot ouvert, une op
+       * `A` poussée dans le lot, puis le geste humain qui se termine et amende
+       * `S` par `M`. La pile porte alors `[…, batch[S, M]]` et le lot `[A]`,
+       * alors que `M` s'est produite APRÈS `A` : au ⌘Z, `A` est annulée avant
+       * `M`, et sur des ops à re-swap portant sur les mêmes traits, l'état
+       * restauré est celui d'après `A`.
+       *
+       * L'alternative est PIRE, et c'est ce qui tranche : laisser `M` tomber
+       * dans le lot fait survivre la découpe à l'annulation du lot — une moitié
+       * de geste appliquée que plus aucun ⌘Z ne décrit. Une inversion d'ordre
+       * sur des ops qui se recouvrent est un état exact mais surprenant ; une
+       * découpe orpheline est un état faux. On garde donc le comportement, et
+       * on le dit — même doctrine que l'asymétrie « l'encre revient, le nom
+       * non » d'`objets.supprimer`.
+       *
+       * L'état demande de dessiner À LA MAIN pendant qu'un lot d'API est ouvert,
+       * ET que le geste ait matérialisé une découpe avant l'ouverture du lot.
+       */
+      if (this.undone.length === 0 && this.done[this.done.length - 1] === expected) {
+        this.done[this.done.length - 1] = { type: 'batch', ops: [expected, op] }
+        return
+      }
+      this.push(op)
+      return
+    }
     if (this.undone.length === 0 && this.done[this.done.length - 1] === expected) {
       this.done[this.done.length - 1] = { type: 'batch', ops: [expected, op] }
       return
@@ -259,6 +436,13 @@ export class History {
   }
 
   undo(): void {
+    /**
+     * ⌘Z PENDANT UN LOT LE FERME D'ABORD, et c'est exactement l'UX voulue :
+     * « ⌘Z retire toute la maison d'un coup ». Le refuser laisserait
+     * l'utilisateur devant une commande qui ne répond pas — un état sans sortie
+     * (règle UX de Reda). Le lot devient donc le pas que ce `pop` retire.
+     */
+    if (this.lot !== null) this.fermerLot()
     const op = this.done.pop()
     if (!op) return
     this.apply(op, true)
@@ -267,6 +451,11 @@ export class History {
   }
 
   redo(): void {
+    // Même règle que `undo` : un lot ouvert se ferme AVANT qu'on touche aux
+    // piles. Il ne peut de toute façon rien y avoir à rétablir (chaque `push`
+    // du lot a vidé `undone`), mais laisser un lot ouvert traverser un
+    // rétablissement le ferait avaler des ops d'un pas qu'on vient de reprendre.
+    if (this.lot !== null) this.fermerLot()
     const op = this.undone.pop()
     if (!op) return
     this.apply(op, false)

@@ -98,6 +98,43 @@ function fabriquer(nd: number, xm: number, ym: number, wm: number, hm: number, a
   return { nd, xm, ym, u, a, wm, hm, hUnites: (1000 * hm) / wm, drawZoom }
 }
 
+/**
+ * LA BOÎTE D'UN LOT DE TRAITS, EN UNITÉS DE CADRE — et elle se lit sur
+ * `strokes[]`, la vérité du DOCUMENT, jamais sur un chunk, un mesh ou une tuile
+ * (leçon n°48).
+ *
+ * ⚠️ ELLE VIT ICI, ET PLUS DANS `commandes/dessin.ts`, parce qu'elle a
+ * maintenant DEUX lecteurs : la boîte que `dessin.chemins` rend au modèle et
+ * celle de chaque objet nommé (`objets.lister`, la boîte des étiquettes de
+ * `vision.capturer`, le centre d'une échelle). Deux copies de cette conversion
+ * auraient divergé au premier correctif (leçon n°66) — et c'est ce module-ci
+ * qui possède la conversion monde → cadre.
+ *
+ * ⚠️ UN TRAIT D'UN AUTRE NŒUD NE COMPTE PAS. `wx0..wy1` sont des unités MONDE
+ * du nœud où le trait est né ; les additionner aux unités d'un autre nœud est
+ * le piège d'unité n°50 dans sa forme la plus coûteuse — la boîte rendue
+ * paraîtrait juste et désignerait un endroit qui n'existe pas. Sur les traits
+ * de `dessin.chemins`, tous nés dans `r.nd`, ce filtre ne retire rien : le
+ * chemin d'avant est inchangé au bit.
+ */
+export function boiteDesTraits(
+  hote: ApiHote, ids: readonly number[], r: CadreResolu,
+): { x: number; y: number; w: number; h: number } | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const id of ids) {
+    const s = hote.strokes[id]
+    if (s === undefined || s.deleted || (s.nd ?? 0) !== r.nd) continue
+    for (const [wx, wy] of [[s.wx0, s.wy0], [s.wx1, s.wy0], [s.wx1, s.wy1], [s.wx0, s.wy1]] as const) {
+      const c = versCadre(r, wx, wy)
+      if (c.x < x0) x0 = c.x
+      if (c.x > x1) x1 = c.x
+      if (c.y < y0) y0 = c.y
+      if (c.y > y1) y1 = c.y
+    }
+  }
+  return x1 > x0 ? { x: +x0.toFixed(3), y: +y0.toFixed(3), w: +(x1 - x0).toFixed(3), h: +(y1 - y0).toFixed(3) } : null
+}
+
 export function versMonde(r: CadreResolu, fx: number, fy: number): { x: number; y: number } {
   const co = Math.cos(r.a)
   const si = Math.sin(r.a)

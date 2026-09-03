@@ -12,7 +12,7 @@ import {
   linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints, tournerPoints,
 } from '../../primitives'
 import { estApiErreur } from '../file'
-import { resoudreCadre, triadePourAddStroke, versCadre } from '../cadre'
+import { boiteDesTraits, resoudreCadre, triadePourAddStroke } from '../cadre'
 import { echantillonnerChemin, type ProfilPression } from '../chemin'
 import { profilDuStyle, type Kit } from '../style'
 import type { ApiHote, BrushOptions } from '../hote'
@@ -118,29 +118,6 @@ type ChampNombre = {
 }[keyof EntreePrimitive]
 
 /**
- * LA BOÎTE D'UN LOT DE TRAITS, EN UNITÉS DE CADRE — et elle se lit sur
- * `strokes[]`, la vérité du DOCUMENT, jamais sur un chunk, un mesh ou une tuile
- * (leçon n°48).
- */
-function boiteDesTraits(hote: ApiHote, ids: number[], r: CadreResolu): {
-  x: number; y: number; w: number; h: number
-} | null {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-  for (const id of ids) {
-    const s = hote.strokes[id]
-    if (s === undefined || s.deleted) continue
-    for (const [wx, wy] of [[s.wx0, s.wy0], [s.wx1, s.wy0], [s.wx1, s.wy1], [s.wx0, s.wy1]] as const) {
-      const c = versCadre(r, wx, wy)
-      if (c.x < x0) x0 = c.x
-      if (c.x > x1) x1 = c.x
-      if (c.y < y0) y0 = c.y
-      if (c.y > y1) y1 = c.y
-    }
-  }
-  return x1 > x0 ? { x: +x0.toFixed(3), y: +y0.toFixed(3), w: +(x1 - x0).toFixed(3), h: +(y1 - y0).toFixed(3) } : null
-}
-
-/**
  * L'UNION DES EMPRISES D'UN PAS, en unités MONDE du nœud de naissance — ce que
  * l'hôte invalidera EN UN APPEL à la fin du pas.
  *
@@ -186,10 +163,23 @@ export function commandesDessin(
   hote: ApiHote,
   session: Session,
   kit: () => Kit,
-  /** Pousse l'op d'un trait posé (dans le lot ouvert s'il y en a un). */
-  noterAjout: (id: number) => void,
-  /** Nomme d'un coup ce qui vient d'être posé (branché en T8, `null` avant). */
-  nommer: ((ids: number[], nom: string) => void) | null,
+  /**
+   * Pousse l'op d'un trait posé (dans le lot ouvert s'il y en a un) et rend
+   * l'`opId` du pas d'annulation auquel elle appartient — voir `Commande` dans
+   * `schema.ts` pour ce que ce nombre promet.
+   */
+  noterAjout: (id: number) => number,
+  /**
+   * Nomme d'un coup ce qui vient d'être posé, et rend l'`opId` du pas de
+   * GROUPEMENT qu'elle pousse — `null` tant que la porte n'est pas branchée.
+   *
+   * ⚠️ CE RETOUR N'EST PAS DÉCORATIF. Hors lot, nommer pousse une op APRÈS les
+   * `add` des traits : c'est donc ELLE que le premier `historique.annuler`
+   * défait, et rendre l'`opId` du dernier trait posé aurait désigné un pas qu'il
+   * faut annuler DEUX fois pour atteindre. Sous un lot, les deux valent
+   * l'identifiant du lot et le choix ne change rien.
+   */
+  nommer: ((ids: number[], nom: string) => number) | null,
   /**
    * Les deux compteurs du rythme vivant (branchés plus tard). Ils vivent sur la
    * file, parce que c'est elle que le banc interroge — et une règle non comptée
@@ -265,6 +255,21 @@ export function commandesDessin(
          */
         const layerId = calqueVise(e.calqueId)
         const ids: number[] = []
+        /**
+         * L'`opId` DU PAS, ET NON LE NOMBRE DE TRAITS. Il valait `ids.length`
+         * ici et `id` sur les deux autres commandes : le même nom portait un
+         * compte d'un côté et un identifiant de l'autre, donc un modèle qui
+         * apprenait l'un se trompait sur l'autre. C'est maintenant, aux trois
+         * sites, l'identifiant du pas d'annulation que `historique.annuler`
+         * défera — et sous un lot ouvert, c'est celui du LOT, le même pour les
+         * soixante-quatre chemins, parce qu'ils partiront ensemble.
+         *
+         * Tenu à travers la reprise : un lot découpé sur seize frames pousse
+         * autant d'ops, toutes du même pas hors lot ? Non — hors lot, chaque
+         * trait est son propre pas, et c'est le DERNIER qui est rendu, celui
+         * qu'un ⌘Z retire en premier. `null` tant que rien n'est posé.
+         */
+        let opId: number | null = null
         let i = 0
         return {
           pas(finMs: number): boolean {
@@ -305,7 +310,7 @@ export function commandesDessin(
                   })
                   ids.push(id)
                   etendreEmprise(emprise, hote, id)
-                  noterAjout(id)
+                  opId = noterAjout(id)
                   compteurs.trait()
                 }
                 i++
@@ -352,8 +357,11 @@ export function commandesDessin(
             }
           },
           sortie() {
-            if (e.objet !== undefined && nommer !== null) nommer(ids, e.objet)
-            return { ids, boite: boiteDesTraits(hote, ids, r), opId: ids.length }
+            // L'opId DU NOMMAGE GAGNE quand il existe : son op est poussée
+            // APRÈS celles des traits, donc c'est elle que `historique.annuler`
+            // retire en premier.
+            const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
+            return { ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? opId }
           },
           /** Ce que la file met dans le refus quand « Couper » vide la file. */
           annule() {
@@ -598,10 +606,12 @@ export function commandesDessin(
           brosse: profil.brosse, couleur: profil.couleur, alpha: profil.alpha, layerId, nd: t.nd,
         })
         try {
-          noterAjout(id)
+          const opId = noterAjout(id)
           compteurs.trait()
-          if (e.objet !== undefined && nommer !== null) nommer([id], e.objet)
-          return { ids: [id], boite: boiteDesTraits(hote, [id], r), opId: id }
+          // Même règle qu'à `dessin.chemins` : l'op du nommage est poussée
+          // après celle du trait, donc c'est elle que l'annulation retire.
+          const opNom = e.objet !== undefined && nommer !== null ? nommer([id], e.objet) : null
+          return { ids: [id], boite: boiteDesTraits(hote, [id], r), opId: opNom ?? opId }
         } finally {
           /**
            * L'ENTRETIEN NE PARLE PAS PLUS FORT QUE LE TRAVAIL — même doctrine
@@ -670,14 +680,14 @@ export function commandesDessin(
           points: t.points, ox: t.ox, oy: t.oy, drawZoom: t.drawZoom,
           brosse: p.brosse, couleur: p.couleur, alpha: p.alpha, layerId, nd: t.nd,
         })
-        noterAjout(id)
+        const opId = noterAjout(id)
         compteurs.trait()
         const s = hote.strokes[id]
         if (s !== undefined) {
           hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, layerId })
         }
         hote.repeindre()
-        return { id, opId: id }
+        return { id, opId }
       },
     },
   ] as Commande<never, unknown>[]

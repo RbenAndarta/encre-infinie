@@ -93,7 +93,11 @@ const ENCODAGE_MAX_MS = 5000
 export function commandesVision(
   hote: ApiHote,
   session: Session,
-  /** Les boîtes des objets nommés, en unités de cadre (branché en Task 8). */
+  /**
+   * Les boîtes des objets nommés, en unités de cadre. `null` = la façade n'a pas
+   * de registre à interroger, et `annoter: { objets: true }` ne dessine alors
+   * aucune étiquette — ce qui est VRAI, il n'y a rien à encadrer.
+   */
   etiquettes: ((r: CadreResolu) => Etiquette[]) | null,
 ): Commande<never, unknown>[] {
   /** Ce que le pas 1 calcule et que les suivants consomment. */
@@ -347,12 +351,13 @@ function verifierAnnotations(
   o: Annotations, r: CadreResolu, largeurPx: number, k: number, nEtiquettes: number,
 ): void {
   /**
-   * ⚠️ AUCUN CAS DE BANC POUR CE REFUS-CI, ET C'EST DIT PLUTÔT QUE TU. La
-   * fabrique d'étiquettes est `null` jusqu'à la Task 8 : `nEtiquettes` vaut
-   * toujours zéro aujourd'hui, donc la branche ne peut pas tomber, et un cas
-   * qui ne peut pas échouer ne prouve rien. Le plafond est posé MAINTENANT
-   * parce que c'est maintenant que la boucle d'`annoter` existe — le brancher
-   * en même temps que les objets aurait été le brancher après le défaut.
+   * LE PLAFOND D'ÉTIQUETTES, désormais ATTEIGNABLE et EXERCÉ. Il a été posé à la
+   * T7, quand la boucle d'`annoter` est née mais qu'aucun objet n'existait
+   * encore : `nEtiquettes` valait alors toujours zéro, la branche ne pouvait pas
+   * tomber, et le commentaire d'origine le disait — un plafond posé avant le
+   * défaut plutôt qu'après. La T8 a branché la fabrique d'étiquettes sur le
+   * registre d'objets, donc ce refus est maintenant joignable, et le banc de la
+   * façade le fait tomber avec 257 objets nommés dans un même cadre.
    */
   if (o.objets === true && nEtiquettes > ETIQUETTES_MAX) {
     throw erreur('entree-invalide',

@@ -7,8 +7,12 @@ import { SESSION_DEFAUT, commandesSession, type Session } from './commandes/sess
 import { commandesDessin } from './commandes/dessin'
 import { commandesVision } from './commandes/vision'
 import { commandesCamera } from './commandes/camera'
-import { resoudreCadre } from './cadre'
-import { kitVide } from './style'
+import { commandesHistorique, type Brouillon } from './commandes/historique'
+import { commandesObjets } from './commandes/objets'
+import { commandesCalques } from './commandes/calques'
+import { boiteDesTraits, resoudreCadre } from './cadre'
+import { RegistreObjets } from './objets'
+import { chargerKit, kitVide, type Kit } from './style'
 import type { ApiHote } from './hote'
 
 export interface EtatApi {
@@ -82,7 +86,7 @@ export function creerApi(hote: ApiHote): EncreApi {
     version: VERSION_API,
     file: file.etat(),
     badge: badge.visible(),
-    lotOuvert: null, // renseigné en T5
+    lotOuvert: hote.history.lotOuvert(),
     cadre: session.cadre,
     rythme: session.rythme,
     vitesse: session.vitesse,
@@ -99,30 +103,46 @@ export function creerApi(hote: ApiHote): EncreApi {
      * pousse), le brouillon ensuite (il annule ce qui a été poussé).
      */
     const n = file.annulerTout()
-    const b = rejeterBrouillonOuvert()
+    const annule = rejeterBrouillonOuvert()
+    // Un lot NU n'est pas un brouillon : le dire « brouillon rejeté » nommait
+    // un calque qui n'a jamais existé. Un mot par état, et le troisième est
+    // l'absence des deux.
+    const suite = annule === 'brouillon' ? ', brouillon rejeté'
+      : annule === 'lot' ? ', lot annulé'
+        : ''
     hote.toast(
-      n > 0 || b
-        ? `Pilotage coupé — ${n} commande(s) annulée(s)${b ? ', brouillon rejeté' : ''}`
-        : 'Pilotage coupé',
+      n > 0 || annule !== null ? `Pilotage coupé — ${n} commande(s) annulée(s)${suite}` : 'Pilotage coupé',
     )
     /**
-     * REDONDANT AUJOURD'HUI, PAS DEMAIN : `annulerTout()` a déjà notifié
-     * `onChange`. Mais `rejeterBrouillonOuvert()` (T8) changera `lotOuvert`
-     * SANS passer par la file, et le badge doit le refléter. Un appel de
-     * clic ne coûte rien ; l'oublier coûterait un badge qui survit à sa
-     * propre sortie.
+     * ET IL LE FAUT : `annulerTout()` a bien notifié `onChange`, mais
+     * `rejeterBrouillonOuvert()` change `lotOuvert` SANS passer par la file. Un
+     * appel de clic ne coûte rien ; l'oublier coûterait un badge qui survit à
+     * sa propre sortie.
      */
     rafraichirBadge()
   })
   /**
-   * Rejette le brouillon ouvert s'il y en a un, et rend `true` dans ce cas.
-   * En T1 il n'existe pas encore : la fonction rend `false`, et la Task 8 la
-   * remplace par la vraie. Déclaration de fonction, donc hissée au-dessus de
-   * `installBadge` qui la capture (leçon n°11 : le typecheck ne voit pas cette
-   * classe de piège).
+   * Annule le brouillon ou le lot ouvert, et NOMME lequel — c'est la moitié
+   * « travail en cours » de la sortie que le bouton « Couper » promet : vider
+   * la file ne suffit pas si un calque de brouillon reste.
+   *
+   * ⚠️ UN DISCRIMINANT, PAS UN BOOLÉEN, parce que les deux états ne se disent
+   * pas pareil à l'utilisateur : un lot NU n'a pas de calque, et lui annoncer
+   * « brouillon rejeté » nommerait quelque chose qu'il n'a jamais vu.
+   *
+   * Déclaration de fonction, donc hissée au-dessus de `installBadge` qui la
+   * capture (leçon n°11 : le typecheck ne voit pas cette classe de piège).
    */
-  function rejeterBrouillonOuvert(): boolean {
-    return false
+  function rejeterBrouillonOuvert(): 'brouillon' | 'lot' | null {
+    const avaitBrouillon = brouillon.courant !== null
+    if (!avaitBrouillon && hote.history.lotOuvert() === null) return null
+    const r = hote.history.fermerLot()
+    brouillon.courant = null
+    // UN SEUL `undo`, parce que le lot est UNE op — la même garantie que celle
+    // qu'on vend à l'utilisateur, exercée ici sur nous-mêmes.
+    if (r !== null && r.n > 0) hote.history.undo()
+    hote.repeindre()
+    return avaitBrouillon ? 'brouillon' : 'lot'
   }
 
   /**
@@ -136,41 +156,115 @@ export function creerApi(hote: ApiHote): EncreApi {
    * entier.
    */
   function rafraichirBadge(): void {
-    badge.maj(file.nbEnAttente(), false /* lot : T5 */, session.clients)
+    /**
+     * ⚠️ LE LOT SEUL, ET NON « lot OU brouillon ». Un brouillon ouvert implique
+     * TOUJOURS un lot ouvert — c'est l'invariant dont `commandes/historique.ts`
+     * déduit sa validité. Lire aussi `brouillon.courant` aurait fait mentir le
+     * badge dans le seul cas où les deux divergent : celui où le lot vient
+     * d'être fermé par un ⌘Z au clavier, et où le pense-bête n'a pas encore été
+     * relu. Un indicateur ne doit pas survivre à l'état qu'il décrit.
+     */
+    badge.maj(file.nbEnAttente(), hote.history.lotOuvert() !== null, session.clients)
   }
   file.onChange = rafraichirBadge
 
   /**
    * LE KIT DE STYLE — en mémoire seulement en T2. Sa persistance et les
-   * commandes `style.*` arrivent en T6 ; jusque-là il est vide, et un
+   * commandes `style.*` arrivent en T9 ; jusque-là il est vide, et un
    * `style: "…"` rend `inconnu` en NOMMANT les presets connus (aucun).
    */
   const kit = kitVide()
+  /** LE REGISTRE DES OBJETS NOMMÉS — rangé avec le document, dans la méta
+   * `objets` (`CLES_META_API`). Chargé paresseusement par `metas()`. */
+  const registre = new RegistreObjets()
+  /** Le brouillon ouvert. Un pense-bête : sa VALIDITÉ se déduit du document
+   * (`commandes/historique.ts`), et ce fichier-ci ne le lit que pour le badge
+   * et pour « Couper », deux endroits où un faux positif ne coûte qu'un mot. */
+  const brouillon: { courant: Brouillon | null } = { courant: null }
+  /**
+   * LE CHARGEMENT PARESSEUX DES MÉTAS, GOUVERNÉ PAR LE JETON DU DOCUMENT.
+   *
+   * ⚠️ UN COMPTEUR, JAMAIS UN RAPPEL À CÂBLER. Brancher un `onDocumentChange`
+   * aurait exigé que `main.ts` pense à l'appeler — au boot, à la bascule de
+   * Galerie, au réimport d'un `.encre` —, c'est-à-dire trois endroits où
+   * l'oubli est silencieux et rend un registre qui décrit le document
+   * PRÉCÉDENT (leçon n°11 : le typecheck ne voit pas cette classe de piège).
+   * Ici, la première commande qui lit les métas après une bascule les recharge,
+   * et il n'y a rien à ne pas oublier.
+   */
+  /** Le dernier état de lot que le badge a vu — voir `drainer`. */
+  let dernierLotVu: string | null = null
+  let jetonCharge = -1
+  const metas = (): { registre: RegistreObjets; kit: Kit } => {
+    const j = hote.jetonDocument()
+    if (j !== jetonCharge) {
+      jetonCharge = j
+      registre.charger(hote.lireMeta('objets'))
+      // `null, null` et non `lireMeta('style')` : ces deux métas n'existent
+      // qu'en T9, et `CleMetaApi` refuse de faire semblant du contraire.
+      chargerKit(kit, null, null)
+    }
+    return { registre, kit }
+  }
+  const enregistrerObjets = (): void => hote.ecrireMeta('objets', registre.serialiser())
   /**
    * UN TRAIT POSÉ = UNE OP D'HISTORIQUE + UNE ÉCRITURE DISQUE, et c'est la
    * façade qui les décide, jamais l'hôte : lui seul sait si le trait fait
-   * partie d'un lot. Le lot (un pas d'undo pour tout un dessin) arrive en T8 ;
-   * en T2, chaque trait est son propre pas, donc ⌘Z les défait un par un.
+   * partie d'un lot. Rend l'`opId` du pas auquel l'op appartient — le sien hors
+   * lot (⌘Z défait les traits un par un), celui du LOT sinon (⌘Z les défait
+   * tous d'un coup).
    */
-  const noterAjout = (id: number): void => {
-    hote.history.push({ type: 'add', id })
+  const noterAjout = (id: number): number => {
+    const opId = hote.history.push({ type: 'add', id })
     hote.marquerSale(id)
+    return opId
+  }
+  /**
+   * NOMMER D'UN COUP CE QUI VIENT D'ÊTRE POSÉ (`dessin.chemins { objet }`).
+   *
+   * ⚠️ MÊME RÈGLE QUE `objets.nommer`, ET PAR LE MÊME CHEMIN : un nom déjà pris
+   * garde son groupe, donc deux appels sous le même nom font UN objet et non
+   * deux. Le plafond de membres, lui, ne peut pas être atteint d'ici — 64
+   * chemins de 64 sous-chemins font exactement `OBJET_MEMBRES_MAX`.
+   */
+  const nommer = (ids: number[], nom: string): number => {
+    const reg = metas().registre
+    const existant = reg.parNom(nom)
+    const gid = existant?.groupId ?? hote.nouveauGroupe()
+    const opId = hote.grouperTraits(ids, gid)
+    reg.nommer(nom, gid, existant?.tags ?? [])
+    enregistrerObjets()
+    return opId
   }
 
   inscrire(commandesMeta(hote.build, schemasDeLaTable, fiche))
   inscrire(commandesSession(session, etat, (c) => resoudreCadre(c, hote)))
-  inscrire(commandesDessin(hote, session, () => kit, noterAjout, null, {
+  inscrire(commandesDessin(hote, session, () => metas().kit, noterAjout, nommer, {
     point: () => {},
     trait: () => {},
   }))
+  inscrire(commandesHistorique(hote, brouillon))
+  inscrire(commandesObjets(hote, session, () => metas().registre, enregistrerObjets))
+  inscrire(commandesCalques(hote))
   /**
-   * LA FABRIQUE D'ÉTIQUETTES RESTE `null` JUSQU'À LA TASK 8, où les objets
-   * nommés existent : d'ici là, `annoter: { objets: true }` ne dessine aucune
-   * étiquette, et c'est VRAI — il n'y a aucun objet à encadrer. Une fabrique
-   * qui rendrait une liste vide dirait la même chose en plus long ; celle-ci
-   * dit en plus que la porte n'est pas encore branchée.
+   * LA FABRIQUE D'ÉTIQUETTES, BRANCHÉE — un objet nommé devient un rectangle et
+   * un nom SUR L'IMAGE que le modèle regarde, jamais dans le document.
+   *
+   * Les objets sans boîte mesurable dans ce cadre sont ÉCARTÉS (`flatMap` sur
+   * une liste vide) plutôt qu'annotés à zéro : une étiquette posée au coin
+   * haut-gauche pour un objet qui n'est pas là serait un chiffre faux dessiné
+   * sur l'image, c'est-à-dire la pire forme du n°78.
    */
-  inscrire(commandesVision(hote, session, null))
+  inscrire(commandesVision(hote, session, (r) => {
+    const objets = metas().registre.lister()
+    // UN SEUL balayage du document pour tous les objets — la fabrique tourne
+    // au pas 1 de la capture, sous le budget de frame.
+    const parGroupe = hote.idsParGroupe(objets.map((o) => o.groupId))
+    return objets.flatMap((o) => {
+      const b = boiteDesTraits(hote, parGroupe.get(o.groupId) ?? [], r)
+      return b === null ? [] : [{ nom: o.nom, ...b }]
+    })
+  }))
   inscrire(commandesCamera(hote, session))
 
   const api: EncreApi = {
@@ -221,12 +315,40 @@ export function creerApi(hote: ApiHote): EncreApi {
      *
      * `file.onChange` couvre déjà les trois transitions du compte — une
      * soumission, une commande drainée, `annulerTout()` — et il ne se déclenche
-     * que quand le compte a bougé. Ce qui viendra plus tard (`lotOuvert` en T5,
-     * `clients` en T3) aura ses propres notifications, jamais un sondage.
-     * Le ticker est ainsi gratuit au repos ET pendant le geste PAR
-     * CONSTRUCTION, et non parce qu'une sortie sèche l'aurait rattrapé.
+     * que quand le compte a bougé.
+     *
+     * ⚠️ T8 A AJOUTÉ UN RELEVÉ PAR FRAME, ET IL N'EST PAS UN SONDAGE AU SENS
+     * QUE CE TEXTE INTERDIT. Ce qui est fait ici par frame est une lecture de
+     * champ et une comparaison de références ; le DOM n'est atteint que sur
+     * CHANGEMENT du lot. La raison est qu'un lot peut se fermer AILLEURS que
+     * dans la façade — ⌘Z au clavier, bascule de document —, donc sans qu'aucun
+     * `onChange` de file ne le dise. Le ticker reste gratuit au repos ET
+     * pendant le geste, par construction et non par une sortie sèche.
      */
-    drainer: (nowMs: number) => file.drainer(nowMs),
+    drainer: (nowMs: number) => {
+      file.drainer(nowMs)
+      /**
+       * LA SEULE TRANSITION QUE `file.onChange` NE VOIT PAS : le lot fermé
+       * AILLEURS QUE PAR LA FAÇADE — un ⌘Z au clavier (`History.undo` ferme le
+       * lot d'abord), une bascule de document (`History.clear`). Sans ce
+       * relevé, le badge annonçait « lot ouvert » sur un lot qui n'existe plus,
+       * jusqu'à la commande suivante, c'est-à-dire peut-être jamais : un état
+       * sans sortie, alors que ce badge existe pour en être une.
+       *
+       * ⚠️ ET IL NE RÉINTRODUIT PAS L'ÉCRITURE DOM PAR FRAME que la garde de
+       * T7 a retirée : ce qui est fait ici par frame est une lecture de champ
+       * et une comparaison de références. `rafraichirBadge` — donc le DOM —
+       * n'est atteint que sur CHANGEMENT du lot, ce qui arrive une poignée de
+       * fois par session. Gratuit au repos et pendant le geste, par
+       * construction.
+       */
+      const lot = hote.history.lotOuvert()
+      if (lot !== dernierLotVu) {
+        dernierLotVu = lot
+        if (lot === null) brouillon.courant = null
+        rafraichirBadge()
+      }
+    },
   }
 
   /**
