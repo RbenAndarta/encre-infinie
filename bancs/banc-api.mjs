@@ -518,13 +518,16 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `ok ${tronque.ok} · code ${tronque.erreur?.code} · ${tronque.erreur?.message ?? ''}`,
       tronque.ok === false && tronque.erreur.code === 'budget' &&
         tronque.erreur.message.includes('découpe'))
-    /** GARDE DE PRÉMISSE : la MÊME courbe, mille fois plus petite, PASSE. */
+    /**
+     * GARDE DE PRÉMISSE : la MÊME courbe, 250 000 fois plus petite, PASSE —
+     * l'étendue tombe de 2·10⁸ à 800 unités de cadre.
+     */
     const memeCourbePetite = await appeler(page, 'dessin.chemins', {
       cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
       chemins: [{ d: 'M 0 0 C 0 -400 800 -400 800 0', brosse: 'tech', taille: 4, couleur: '#101010' }],
     })
     j.cas('contre-preuve · « toute cubique est refusée pour budget » doit TOMBER (garde de prémisse)',
-      'la même courbe à l’échelle du cadre est refusée',
+      'la même courbe à l’échelle du cadre (800 unités au lieu de 2·10⁸) est refusée',
       `ok ${memeCourbePetite.ok} · ${memeCourbePetite.erreur?.code ?? ''}`,
       memeCourbePetite.ok === false, { contrePreuve: true })
 
@@ -788,6 +791,245 @@ await jouer('BANC — API interne window.encre', async (j) => {
     j.cas('contre-preuve · « dessin.trait refuse tout `profil` » doit TOMBER (garde de prémisse)',
       'un profil brut SEUL est refusé', `ok ${profilSeul.ok} · ${profilSeul.erreur?.code ?? ''}`,
       profilSeul.ok === false, { contrePreuve: true })
+
+    /**
+     * UN `M` EN MILIEU DE `d` COUPE LE TRAIT — sinon la liaison entre la fin
+     * d'un morceau et le début du suivant est DESSINÉE, alors qu'elle n'est
+     * écrite nulle part. C'est l'écriture la plus naturelle d'une figure en
+     * morceaux : un i pointé, un signe égal, une lettre en deux traits.
+     *
+     * L'oracle n'est pas le nombre d'ids : c'est l'ENCRE. On mesure la distance
+     * du point le plus proche du MILIEU de la diagonale fantôme, en unités de
+     * cadre — elle relierait (100, 0) à (0, 100), donc son milieu est (50, 50).
+     */
+    const distanceAu = `(ids, cx, cy) => {
+      let d = Infinity
+      for (const id of ids) {
+        const s = window.__encre.strokes[id]
+        for (let i = 0; i < s.points.length / 3; i++) {
+          const x = s.originX + s.points[i * 3] / s.drawZoom
+          const y = s.originY + s.points[i * 3 + 1] / s.drawZoom
+          const e = Math.hypot(x - cx, y - cy)
+          if (e < d) d = e
+        }
+      }
+      return d
+    }`
+    const coupe = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 0 L 100 0 M 0 100 L 100 100', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const distCoupe = await page.evaluate(
+      ([ids, f]) => eval(`(${f})`)(ids, 50, 50), [coupe.sortie?.ids ?? [], distanceAu])
+    j.cas('un `M` en milieu de `d` rend DEUX traits, et aucune encre sur la liaison',
+      '2 ids · aucun point à moins de 40 unités du milieu de la diagonale fantôme',
+      `ok ${coupe.ok} · ${coupe.sortie?.ids.length} id(s) · point le plus proche de (50, 50) à ${distCoupe.toFixed(1)} unités`,
+      coupe.ok === true && coupe.sortie.ids.length === 2 && distCoupe > 40)
+    /**
+     * CONTRE-PREUVE : la MÊME figure écrite en UN sous-chemin — c'est-à-dire la
+     * liaison écrite explicitement — DOIT poser de l'encre sur la diagonale.
+     * Sans elle, « aucun point près de (50, 50) » serait vrai d'un instrument
+     * qui ne sait pas voir de point du tout.
+     */
+    const liaison = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 0 L 100 0 L 0 100 L 100 100', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const distLiaison = await page.evaluate(
+      ([ids, f]) => eval(`(${f})`)(ids, 50, 50), [liaison.sortie?.ids ?? [], distanceAu])
+    j.cas('contre-preuve · « la sonde ne voit jamais de point sur la diagonale » doit TOMBER',
+      'la même figure en UN sous-chemin ne pose rien près de (50, 50)',
+      `${liaison.sortie?.ids.length} id(s) · point le plus proche à ${distLiaison.toFixed(1)} unités`,
+      distLiaison > 40, { contrePreuve: true })
+
+    /**
+     * UN ARC DONT LE DÉPART EST L'ARRIVÉE EST OMIS (SVG 1.1, F.6.2) — et il
+     * l'est maintenant par une garde écrite, non par une propagation de `NaN`
+     * qui traversait cinq calculs avant d'éteindre la boucle par accident.
+     */
+    const arcNul = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 100 300 L 300 300 A 80 40 0 1 1 300 300 L 500 300',
+        brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const droit = await page.evaluate((id) => {
+      const s = window.__encre.strokes[id]
+      const n = s.points.length / 3
+      let horsAxe = 0
+      for (let i = 0; i < n; i++) if (Math.abs(s.points[i * 3 + 1]) > 0.001) horsAxe++
+      return { n, horsAxe, finX: s.originX + s.points[(n - 1) * 3] / s.drawZoom }
+    }, arcNul.sortie?.ids?.[0] ?? 0)
+    j.cas('un arc dont le départ EST l’arrivée est omis, et le tracé reste droit',
+      '1 trait · aucun point hors de l’axe y = 300 · le tracé finit à x = 500',
+      `ok ${arcNul.ok} · ${arcNul.sortie?.ids.length} id(s) · ${droit.n} points, ${droit.horsAxe} hors axe · fin x ${droit.finX}`,
+      arcNul.ok === true && arcNul.sortie.ids.length === 1 && droit.horsAxe === 0 &&
+        Math.abs(droit.finX - 500) < 0.5)
+    /**
+     * GARDE DE PRÉMISSE : la sonde « hors axe » sait-elle compter ? Le MÊME
+     * chemin avec un arc qui va VRAIMENT quelque part doit en trouver.
+     */
+    const arcVrai = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 100 300 L 300 300 A 80 40 0 1 1 400 300 L 500 300',
+        brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const horsAxeVrai = await page.evaluate((id) => {
+      const s = window.__encre.strokes[id]
+      const n = s.points.length / 3
+      let k = 0
+      for (let i = 0; i < n; i++) if (Math.abs(s.points[i * 3 + 1]) > 0.001) k++
+      return k
+    }, arcVrai.sortie?.ids?.[0] ?? 0)
+    j.cas('contre-preuve · « la sonde ne trouve jamais de point hors axe » doit TOMBER',
+      'un arc qui va vraiment ailleurs ne sort pas de l’axe non plus',
+      `${horsAxeVrai} point(s) hors axe`, horsAxeVrai === 0, { contrePreuve: true })
+
+    /** Un sous-chemin VIDE est ignoré, pas refusé — un `M` seul n'est pas une faute. */
+    const sousVides = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 10 10 M 20 20 M 30 30 L 130 30 M 40 40 Z', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('les sous-chemins VIDES sont ignorés, jamais refusés',
+      '1 seul trait (le seul sous-chemin qui trace)',
+      `ok ${sousVides.ok} · ${sousVides.sortie?.ids.length ?? sousVides.erreur.message} id(s)`,
+      sousVides.ok === true && sousVides.sortie.ids.length === 1)
+    /**
+     * COMBIEN DE TRAITS UN SEUL PAS PEUT POSER. Depuis qu'un sous-chemin est un
+     * trait, un `d` ne produit plus un `addStroke` mais autant qu'il a de
+     * morceaux, TOUS dans le même pas — le grain de reprise est le chemin de
+     * l'entrée, il ne se coupe pas plus fin. Sans borne, le seul plafond
+     * restant serait celui des points : environ 1 365 traits, chacun avec sa
+     * tessellation, dans un pas indivisible. C'est la commande que `file.ts`
+     * interdit : coûteuse ET non découpable.
+     */
+    const morceaux = (n) => {
+      let d = ''
+      for (let k = 0; k < n; k++) d += `${k === 0 ? '' : ' '}M ${k * 4} 900 L ${k * 4 + 2} 900`
+      return d
+    }
+    const soixanteCinq = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: morceaux(65), brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('un `d` de 65 sous-chemins est refusé « budget » et dit la borne',
+      'code "budget" · message nommant 65 et 64',
+      `ok ${soixanteCinq.ok} · ${soixanteCinq.erreur?.message ?? ''}`,
+      soixanteCinq.ok === false && soixanteCinq.erreur.code === 'budget' &&
+        soixanteCinq.erreur.message.includes('65') && soixanteCinq.erreur.message.includes('64'))
+    const soixanteQuatre = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: morceaux(64), brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('contre-preuve · « 64 sous-chemins sont refusés eux aussi » doit TOMBER',
+      'un `d` de 64 morceaux passe et pose 64 traits',
+      `ok ${soixanteQuatre.ok} · ${soixanteQuatre.sortie?.ids.length ?? soixanteQuatre.erreur.code} id(s)`,
+      soixanteQuatre.ok === false || soixanteQuatre.sortie.ids.length !== 64, { contrePreuve: true })
+
+    const aucunTrait = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 10 10 M 20 20', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('un `d` qui ne trace RIEN est refusé et le dit',
+      'code "entree-invalide" · message parlant de sous-chemin',
+      `ok ${aucunTrait.ok} · ${aucunTrait.erreur?.message ?? ''}`,
+      aucunTrait.ok === false && aucunTrait.erreur.code === 'entree-invalide' &&
+        aucunTrait.erreur.message.includes('sous-chemin'))
+
+    /**
+     * `S` ET `T` NE RÉFLÉCHISSENT QUE DERRIÈRE LEUR PROPRE TYPE (SVG 1.1).
+     * Derrière un `Q`, le premier contrôle d'un `S` est le point COURANT — pas
+     * le contrôle de la quadratique. L'oracle est l'ÉGALITÉ avec la même courbe
+     * écrite en `C` explicite : si la réflexion était fautive, les deux
+     * tracés divergeraient.
+     */
+    const miroirs = [
+      ['S derrière un Q', 'M 0 500 Q 200 300 400 500 S 700 700 900 500',
+        'M 0 500 Q 200 300 400 500 C 400 500 700 700 900 500'],
+      ['T derrière un C', 'M 0 500 C 100 300 300 300 400 500 T 900 500',
+        'M 0 500 C 100 300 300 300 400 500 Q 400 500 900 500'],
+      ['S derrière un L', 'M 0 500 L 400 500 S 700 700 900 500',
+        'M 0 500 L 400 500 C 400 500 700 700 900 500'],
+    ]
+    for (const [nom, dImplicite, dExplicite] of miroirs) {
+      const cmp = await page.evaluate(async ([a, b]) => {
+        const pose = async (d) => {
+          const r = await window.encre.appeler('dessin.chemins', {
+            cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+            chemins: [{ d, brosse: 'tech', taille: 4, couleur: '#101010' }],
+          })
+          const s = window.__encre.strokes[r.sortie.ids[0]]
+          return { pts: Array.from(s.points), ox: s.originX, oy: s.originY }
+        }
+        const u = await pose(a)
+        const v = await pose(b)
+        return {
+          n: u.pts.length / 3,
+          memes: u.pts.length === v.pts.length && u.ox === v.ox && u.oy === v.oy &&
+            u.pts.every((x, i) => Object.is(x, v.pts[i])),
+        }
+      }, [dImplicite, dExplicite])
+      j.cas(`réflexion · ${nom} : le contrôle est le point COURANT, pas celui d’avant`,
+        'octets identiques à la même courbe écrite explicitement',
+        `${cmp.n} points · ${cmp.memes ? 'identiques' : 'DIVERGENTS'}`,
+        cmp.memes === true)
+    }
+    /**
+     * GARDE DE PRÉMISSE : le comparateur sait-il dire non ? Une VRAIE réflexion
+     * — `C` puis `S` — ne doit PAS égaler la même courbe dont le premier
+     * contrôle serait le point courant.
+     */
+    const vraiMiroir = await page.evaluate(async () => {
+      const pose = async (d) => {
+        const r = await window.encre.appeler('dessin.chemins', {
+          cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+          chemins: [{ d, brosse: 'tech', taille: 4, couleur: '#101010' }],
+        })
+        return Array.from(window.__encre.strokes[r.sortie.ids[0]].points)
+      }
+      const u = await pose('M 0 500 C 100 300 300 300 400 500 S 700 700 900 500')
+      const v = await pose('M 0 500 C 100 300 300 300 400 500 C 400 500 700 700 900 500')
+      return u.length === v.length && u.every((x, i) => Object.is(x, v[i]))
+    })
+    j.cas('contre-preuve · « la réflexion derrière un C ne change rien » doit TOMBER',
+      'C puis S rend les mêmes octets que « premier contrôle = point courant »',
+      `identiques ${vraiMiroir}`, vraiMiroir === true, { contrePreuve: true })
+
+    /**
+     * UNE TABLE DE PRESSION QUI NE COUVRE PAS [0, 1] N'EXTRAPOLE PAS. Le schéma
+     * n'exige qu'une croissance stricte de `t` : sur `[[0.5, 0], [1, 1]]`, la
+     * formule linéaire rendait **p = −1** au premier point, une pression
+     * négative descendue dans le canal de largeur du trait.
+     */
+    const horsTable = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 700 L 1000 700', brosse: 'pen', taille: 8, couleur: '#101010',
+        pression: [[0.5, 0], [1, 1]] }],
+    })
+    const bornes = await page.evaluate((id) => {
+      const p = window.__encre.strokes[id].points
+      const n = p.length / 3
+      let min = Infinity, max = -Infinity
+      for (let i = 0; i < n; i++) {
+        const v = p[i * 3 + 2]
+        if (v < min) min = v
+        if (v > max) max = v
+      }
+      return { min, max, premier: p[2], quart: p[Math.floor(n / 4) * 3 + 2] }
+    }, horsTable.sortie.ids[0])
+    j.cas('pression · une table qui commence à t = 0,5 tient sa valeur avant, sans extrapoler',
+      'min 0 · max 1 · premier point et premier quart à 0 (jamais négatif)',
+      JSON.stringify(bornes),
+      bornes.min === 0 && bornes.max === 1 && bornes.premier === 0 && bornes.quart === 0)
+    const tablePleine = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 750 L 1000 750', brosse: 'pen', taille: 8, couleur: '#101010',
+        pression: [[0, 0.2], [1, 0.8]] }],
+    })
+    const premierPlein = await page.evaluate(
+      (id) => window.__encre.strokes[id].points[2], tablePleine.sortie.ids[0])
+    j.cas('contre-preuve · « le clamp écrase tout à 0 » doit TOMBER',
+      'une table qui couvre [0, 1] démarre elle aussi à 0',
+      `premier point ${premierPlein}`, premierPlein === 0, { contrePreuve: true })
 
     /**
      * LA PRESSION D'UN POINT BRUT EST BORNÉE COMME CELLE D'UN CHEMIN. Les deux

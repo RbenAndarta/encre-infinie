@@ -197,20 +197,33 @@ export function commandesDessin(
               while (i < e.chemins.length) {
                 const c = e.chemins[i]!
                 const profil = profilDuStyle(kit(), c, hote)
-                const ech = echantillonnerChemin(c.d, {
+                /**
+                 * UN `d` REND AUTANT DE TRAITS QUE DE SOUS-CHEMINS. Un `M` en
+                 * milieu de chaîne COUPE — sinon la liaison entre la fin d'un
+                 * morceau et le début du suivant serait dessinée, et ce
+                 * segment n'est écrit nulle part dans le `d`.
+                 *
+                 * Ils comptent tous dans les `ids` rendus et dans l'emprise du
+                 * pas ; le grain de reprise, lui, reste le chemin de l'entrée —
+                 * découper à l'intérieur d'un `d` couperait une figure au
+                 * milieu, et l'appelant ne l'a pas demandée en morceaux.
+                 */
+                const sousChemins = echantillonnerChemin(c.d, {
                   taille: profil.brosse.size,
                   pression: c.pression ?? 0.5,
                 })
-                const t = triadePourAddStroke(r, ech.points)
-                const id = hote.poserTrait({
-                  points: t.points, ox: t.ox, oy: t.oy, drawZoom: t.drawZoom,
-                  brosse: profil.brosse, couleur: profil.couleur, alpha: profil.alpha,
-                  layerId, nd: t.nd,
-                })
-                ids.push(id)
-                etendreEmprise(emprise, hote, id)
-                noterAjout(id)
-                compteurs.trait()
+                for (const sc of sousChemins) {
+                  const t = triadePourAddStroke(r, sc.points)
+                  const id = hote.poserTrait({
+                    points: t.points, ox: t.ox, oy: t.oy, drawZoom: t.drawZoom,
+                    brosse: profil.brosse, couleur: profil.couleur, alpha: profil.alpha,
+                    layerId, nd: t.nd,
+                  })
+                  ids.push(id)
+                  etendreEmprise(emprise, hote, id)
+                  noterAjout(id)
+                  compteurs.trait()
+                }
                 i++
                 if (performance.now() >= finMs) return i >= e.chemins.length
               }

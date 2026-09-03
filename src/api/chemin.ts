@@ -54,6 +54,24 @@ export interface CheminEchantillonne {
  */
 const MIN_POINTS = 2
 
+/**
+ * COMBIEN DE SOUS-CHEMINS UN SEUL `d` PEUT PORTER — et c'est le contrat de la
+ * file qui le fixe, pas l'esthétique.
+ *
+ * Depuis qu'un sous-chemin est un TRAIT, un `d` ne produit plus un `addStroke`
+ * mais autant qu'il a de morceaux, et tous dans le MÊME pas : le grain de
+ * reprise est le chemin de l'entrée, il ne se coupe pas plus fin. Sans borne,
+ * le seul plafond restant est celui des points — trois points par sous-chemin,
+ * donc environ 1 365 traits, chacun avec sa tessellation, dans un pas
+ * indivisible. C'est exactement la commande « qui peut coûter plus que le
+ * budget sans pouvoir être découpée » que `file.ts` interdit.
+ *
+ * Soixante-quatre est la même borne que celle des `chemins` d'un appel : un pas
+ * pose donc au plus soixante-quatre traits, quel que soit le chemin par lequel
+ * on le demande.
+ */
+export const SOUS_CHEMINS_MAX = 64
+
 /* ───────────────────────────── lecture ───────────────────────────── */
 
 class Scanner {
@@ -136,7 +154,29 @@ class Scanner {
 /* ───────────────────────── accumulation ───────────────────────── */
 
 interface Etat {
+  /** Points du sous-chemin EN COURS. */
   pts: number[][]
+  /**
+   * LES SOUS-CHEMINS DÉJÀ CLOS. Un `d` en contient autant que de `M`, et
+   * chacun devient un TRAIT séparé — voir `echantillonnerChemin`.
+   */
+  sous: CheminEchantillonne[]
+  /**
+   * POINTS ÉMIS PAR TOUT LE `d`, sous-chemins clos compris. C'est LUI que le
+   * plafond borne, et non le sous-chemin courant : le coût d'une commande est
+   * celui de la chaîne entière, sans quoi `M … M … M …` répété ferait repartir
+   * la garde à zéro à chaque fois et rendrait le plafond inopérant.
+   */
+  total: number
+  /** Le sous-chemin en cours a-t-il été fermé par un `Z` ? */
+  ferme: boolean
+  /**
+   * UN `Z` VIENT D'ÊTRE LU. La règle SVG 1.1 : « si un closepath est suivi
+   * immédiatement d'une autre commande, le sous-chemin suivant démarre au
+   * point initial du sous-chemin courant ». Le drapeau porte cette attente
+   * jusqu'à la commande qui la consomme, et il retombe avec elle.
+   */
+  apresZ: boolean
   x: number
   y: number
   /** Départ du sous-chemin courant — la cible de `Z`. */
@@ -145,6 +185,16 @@ interface Etat {
   /** Dernier point de contrôle réfléchi (`S` et `T`), ou `null`. */
   cx: number | null
   cy: number | null
+  /**
+   * LE TYPE DU CONTRÔLE MÉMORISÉ, et il ne se déduit pas de sa présence.
+   *
+   * SVG 1.1 : le point réfléchi d'un `S` n'existe QUE si la commande précédente
+   * était un `C` ou un `S` ; celui d'un `T`, que si c'était un `Q` ou un `T`.
+   * Sinon le premier contrôle est le point COURANT. Garder le contrôle sans son
+   * type faisait qu'un `Q … S` réfléchissait le contrôle de la quadratique dans
+   * une cubique : une courbe qui part ailleurs, silencieusement.
+   */
+  ctrlType: 'C' | 'Q' | null
   /** Tolérance d'aplatissement passée à `bezierPoints`, en unités de CADRE. */
   tol: number
   /**
@@ -186,7 +236,7 @@ interface Etat {
  * `n` nul ferait diviser par zéro dans `linePoints` et rendrait des `NaN`.
  */
 function intervallesDuSegment(e: Etat, x0: number, y0: number, x1: number, y1: number): number {
-  const reste = POINTS_MAX_BEZIER - e.pts.length + 1
+  const reste = POINTS_MAX_BEZIER - e.total + 1
   return Math.max(1, Math.min(reste, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / e.pas)))
 }
 
@@ -201,11 +251,65 @@ function pousser(e: Etat, x: number, y: number): void {
   if (n > 0) {
     const p = e.pts[n - 1]!
     // Deux points confondus n'apportent rien à la tessellation et faussent la
-    // longueur parcourue : on ne les garde pas.
+    // longueur parcourue : on ne les garde pas. La comparaison porte sur le
+    // sous-chemin COURANT : deux sous-chemins peuvent partir du même point, et
+    // ce sont deux traits.
     if (Math.abs(p[0]! - x) < 1e-9 && Math.abs(p[1]! - y) < 1e-9) return
   }
-  if (e.pts.length >= POINTS_MAX_BEZIER) tropDePoints()
+  if (e.total >= POINTS_MAX_BEZIER) tropDePoints()
   e.pts.push([x, y, 0.5])
+  e.total++
+}
+
+/**
+ * CLORE LE SOUS-CHEMIN EN COURS, et n'en garder que ce qui fait un trait.
+ *
+ * Un sous-chemin d'un seul point — `M` immédiatement suivi d'un autre `M`, ou
+ * d'un `Z` — n'est PAS une erreur : c'est une écriture courante, et un `d`
+ * n'est pas invalide parce qu'il contient un déplacement sans tracé. Il est
+ * simplement ignoré. Le refus, lui, porte sur le `d` entier qui ne produirait
+ * aucun trait, et il est levé par `echantillonnerChemin`.
+ */
+function clore(e: Etat, pression: ProfilPression): void {
+  if (e.pts.length >= MIN_POINTS) {
+    if (e.sous.length >= SOUS_CHEMINS_MAX) {
+      throw erreur('budget',
+        `d : ce chemin compte au moins ${e.sous.length + 1} sous-chemins, ${SOUS_CHEMINS_MAX} au plus — découpe-le en plusieurs chemins`)
+    }
+    // LA PRESSION EST APPLIQUÉE PAR SOUS-CHEMIN, sur SA propre abscisse
+    // curviligne : `fin>plein>fin` doit s'appuyer au milieu de CHAQUE morceau,
+    // pas au milieu d'une longueur cumulée que personne ne trace d'un geste.
+    const longueur = appliquerPression(e.pts, pression)
+    e.sous.push({ points: e.pts, longueur, ferme: e.ferme })
+  } else {
+    /**
+     * LE SOUS-CHEMIN JETÉ REND SA PLACE AU PLAFOND, et c'est un choix.
+     *
+     * Le plafond borne le COÛT, et un point isolé n'en a presque aucun : une
+     * poussée, jamais de tessellation. Le garder compté ferait qu'un `d` plein
+     * de déplacements — une figure en beaucoup de morceaux, ce que le
+     * multi-sous-chemins existe justement pour servir — verrait son budget
+     * d'encre grignoté par des points que personne ne dessine. La borne reste
+     * un plafond dur sur ce qui est ÉMIS, et `d` est lui-même borné à 20 000
+     * caractères, donc le nombre de déplacements l'est aussi.
+     */
+    e.total -= e.pts.length
+  }
+  e.pts = []
+  e.ferme = false
+}
+
+/**
+ * OUVRIR UN SOUS-CHEMIN à `(x, y)`. Le précédent est clos d'abord — c'est le
+ * geste qui fait qu'un `M` en milieu de `d` COUPE le trait au lieu de le
+ * prolonger par une liaison que personne n'a écrite.
+ */
+function ouvrir(e: Etat, pression: ProfilPression, x: number, y: number): void {
+  clore(e, pression)
+  e.x = x; e.y = y; e.sx = x; e.sy = y
+  e.cx = null; e.cy = null; e.ctrlType = null
+  e.apresZ = false
+  pousser(e, x, y)
 }
 
 /**
@@ -251,6 +355,18 @@ function arc(
   rxIn: number, ryIn: number, rotDeg: number, grand: 0 | 1, balayage: 0 | 1,
   x1: number, y1: number,
 ): void {
+  /**
+   * DEUX DÉGÉNÉRESCENCES, DANS L'ORDRE DE LA SPEC (SVG 1.1, annexe F.6.2).
+   *
+   * 1. Extrémités CONFONDUES ⇒ le segment d'arc est omis en entier. La règle
+   *    était déjà tenue, mais par PROPAGATION DE `NaN` : `den` valait 0, le
+   *    facteur devenait `NaN`, `morceaux` aussi, et la boucle ne tournait pas.
+   *    Une propriété qui ne tient que parce qu'une division par zéro se
+   *    propage jusqu'au bon endroit n'est pas une propriété — c'est un
+   *    accident qu'un refactor défait sans bruit. Elle est écrite.
+   * 2. Rayon nul ⇒ segment droit.
+   */
+  if (x0 === x1 && y0 === y1) return
   if (rxIn === 0 || ryIn === 0) {
     verser(e, linePoints(x0, y0, x1, y1, 0.5, intervallesDuSegment(e, x0, y0, x1, y1)))
     return
@@ -318,10 +434,26 @@ function arc(
 
 /* ───────────────────────────── la porte ──────────────────────────── */
 
+/**
+ * UN `d` REND AUTANT DE TRAITS QUE DE SOUS-CHEMINS, et c'est un correctif de
+ * revue, pas un confort.
+ *
+ * Tout empiler dans un seul tableau faisait qu'un `M` en milieu de chaîne ne
+ * COUPAIT rien : `M 0 0 L 100 0 M 0 100 L 100 100` posait un unique trait, donc
+ * une DIAGONALE de liaison entre (100, 0) et (0, 100) — de l'encre qui n'est
+ * dans aucun sous-chemin, fausse et muette. Or c'est l'écriture la plus
+ * naturelle d'une figure en morceaux : un i pointé, un signe égal, une lettre
+ * en deux traits.
+ *
+ * Chaque sous-chemin porte donc son `ferme`, sa longueur, et sa pression
+ * appliquée sur SA propre abscisse curviligne — `fin>plein>fin` s'appuie au
+ * milieu de chaque morceau, pas au milieu d'une longueur cumulée que personne
+ * ne trace d'un geste. Le PLAFOND de points, lui, reste celui du `d` entier.
+ */
 export function echantillonnerChemin(
   d: string,
   o: { taille: number; pression: ProfilPression },
-): CheminEchantillonne {
+): CheminEchantillonne[] {
   const s = new Scanner(d)
   /**
    * LA TOLÉRANCE EST PROPORTIONNELLE À LA TAILLE DE BROSSE, et le plancher est
@@ -332,14 +464,14 @@ export function echantillonnerChemin(
    * de `taille` (une unité de cadre = un px de dessin).
    */
   const e: Etat = {
-    pts: [], x: 0, y: 0, sx: 0, sy: 0, cx: null, cy: null,
+    pts: [], sous: [], total: 0, ferme: false, apresZ: false,
+    x: 0, y: 0, sx: 0, sy: 0, cx: null, cy: null, ctrlType: null,
     tol: Math.max(TOL_PRIMITIVE, o.taille * 0.01),
     // Un point tous les demi-diamètres de brosse, jamais plus fin qu'une unité
     // de cadre : sous cette taille, la tessellation ne voit plus la différence.
     pas: Math.max(1, o.taille / 2),
   }
   let commande: string | null = null
-  let ferme = false
   let premiere = true
 
   while (!s.finiG()) {
@@ -372,6 +504,18 @@ export function echantillonnerChemin(
      * lecture.
      */
     const cmd: string = commande
+    /**
+     * LA RÈGLE DU `Z` SUIVI D'AUTRE CHOSE (SVG 1.1) : le sous-chemin suivant
+     * repart du point INITIAL de celui qui vient d'être fermé. `M` a sa propre
+     * ouverture ; toute autre commande passe par ici. Sans ce bloc, un
+     * `M … Z L …` prolongeait le sous-chemin FERMÉ avec un segment de plus —
+     * la même encre fantôme que le `M` en milieu de chaîne.
+     */
+    if (e.apresZ && cmd.toUpperCase() !== 'M') {
+      const rx = e.sx
+      const ry = e.sy
+      ouvrir(e, o.pression, rx, ry)
+    }
     const rel: boolean = cmd === cmd.toLowerCase()
     const bx = rel ? e.x : 0
     const by = rel ? e.y : 0
@@ -379,8 +523,8 @@ export function echantillonnerChemin(
       case 'M': {
         const x = s.nombre('M.x') + bx
         const y = s.nombre('M.y') + by
-        e.x = x; e.y = y; e.sx = x; e.sy = y; e.cx = null; e.cy = null
-        pousser(e, x, y)
+        // UN `M` COUPE : le sous-chemin en cours est clos, un nouveau s'ouvre.
+        ouvrir(e, o.pression, x, y)
         // Répétition implicite d'un `M` : les paires suivantes sont des `L`.
         commande = rel ? 'l' : 'L'
         break
@@ -389,19 +533,19 @@ export function echantillonnerChemin(
         const x = s.nombre('L.x') + bx
         const y = s.nombre('L.y') + by
         verser(e, linePoints(e.x, e.y, x, y, 0.5, intervallesDuSegment(e, e.x, e.y, x, y)))
-        e.x = x; e.y = y; e.cx = null; e.cy = null
+        e.x = x; e.y = y; e.cx = null; e.cy = null; e.ctrlType = null
         break
       }
       case 'H': {
         const x = s.nombre('H.x') + bx
         verser(e, linePoints(e.x, e.y, x, e.y, 0.5, intervallesDuSegment(e, e.x, e.y, x, e.y)))
-        e.x = x; e.cx = null; e.cy = null
+        e.x = x; e.cx = null; e.cy = null; e.ctrlType = null
         break
       }
       case 'V': {
         const y = s.nombre('V.y') + by
         verser(e, linePoints(e.x, e.y, e.x, y, 0.5, intervallesDuSegment(e, e.x, e.y, e.x, y)))
-        e.y = y; e.cx = null; e.cy = null
+        e.y = y; e.cx = null; e.cy = null; e.ctrlType = null
         break
       }
       case 'C': {
@@ -409,33 +553,41 @@ export function echantillonnerChemin(
         const c2x = s.nombre('C.x2') + bx, c2y = s.nombre('C.y2') + by
         const x = s.nombre('C.x') + bx, y = s.nombre('C.y') + by
         verserCourbe(e, bezierPoints(e.x, e.y, c1x, c1y, c2x, c2y, x, y, 0.5, e.tol))
-        e.cx = c2x; e.cy = c2y; e.x = x; e.y = y
+        e.cx = c2x; e.cy = c2y; e.ctrlType = 'C'; e.x = x; e.y = y
         break
       }
       case 'S': {
         const c2x = s.nombre('S.x2') + bx, c2y = s.nombre('S.y2') + by
         const x = s.nombre('S.x') + bx, y = s.nombre('S.y') + by
-        // Le premier contrôle est le RÉFLÉCHI du dernier — ou le point courant
-        // si la commande précédente n'était pas une cubique (règle SVG 1.1).
-        const c1x = e.cx === null ? e.x : 2 * e.x - e.cx
-        const c1y = e.cy === null ? e.y : 2 * e.y - e.cy
+        /**
+         * LE RÉFLÉCHI N'EXISTE QUE DERRIÈRE UNE CUBIQUE (SVG 1.1) — `C` ou `S`,
+         * et rien d'autre. Derrière un `Q`, un `A`, un `L` ou un `M`, le premier
+         * contrôle est le point COURANT. Tester la seule PRÉSENCE du contrôle
+         * faisait qu'un `Q … S` réfléchissait le contrôle d'une quadratique dans
+         * une cubique : la courbe partait ailleurs, sans rien dire.
+         */
+        const miroir = e.ctrlType === 'C' && e.cx !== null && e.cy !== null
+        const c1x = miroir ? 2 * e.x - e.cx! : e.x
+        const c1y = miroir ? 2 * e.y - e.cy! : e.y
         verserCourbe(e, bezierPoints(e.x, e.y, c1x, c1y, c2x, c2y, x, y, 0.5, e.tol))
-        e.cx = c2x; e.cy = c2y; e.x = x; e.y = y
+        e.cx = c2x; e.cy = c2y; e.ctrlType = 'C'; e.x = x; e.y = y
         break
       }
       case 'Q': {
         const qx = s.nombre('Q.x1') + bx, qy = s.nombre('Q.y1') + by
         const x = s.nombre('Q.x') + bx, y = s.nombre('Q.y') + by
         verserCourbe(e, bezierQuadPoints(e.x, e.y, qx, qy, x, y, 0.5, e.tol))
-        e.cx = qx; e.cy = qy; e.x = x; e.y = y
+        e.cx = qx; e.cy = qy; e.ctrlType = 'Q'; e.x = x; e.y = y
         break
       }
       case 'T': {
         const x = s.nombre('T.x') + bx, y = s.nombre('T.y') + by
-        const qx = e.cx === null ? e.x : 2 * e.x - e.cx
-        const qy = e.cy === null ? e.y : 2 * e.y - e.cy
+        // Le pendant du `S` : le réfléchi n'existe que derrière `Q` ou `T`.
+        const miroir = e.ctrlType === 'Q' && e.cx !== null && e.cy !== null
+        const qx = miroir ? 2 * e.x - e.cx! : e.x
+        const qy = miroir ? 2 * e.y - e.cy! : e.y
         verserCourbe(e, bezierQuadPoints(e.x, e.y, qx, qy, x, y, 0.5, e.tol))
-        e.cx = qx; e.cy = qy; e.x = x; e.y = y
+        e.cx = qx; e.cy = qy; e.ctrlType = 'Q'; e.x = x; e.y = y
         break
       }
       case 'A': {
@@ -444,13 +596,17 @@ export function echantillonnerChemin(
         const grand = s.drapeau('A.grand-arc'), balayage = s.drapeau('A.balayage')
         const x = s.nombre('A.x') + bx, y = s.nombre('A.y') + by
         arc(e, e.x, e.y, rx, ry, rot, grand, balayage, x, y)
-        e.cx = null; e.cy = null; e.x = x; e.y = y
+        e.cx = null; e.cy = null; e.ctrlType = null; e.x = x; e.y = y
         break
       }
       case 'Z': {
         verser(e, linePoints(e.x, e.y, e.sx, e.sy, 0.5, intervallesDuSegment(e, e.x, e.y, e.sx, e.sy)))
-        e.x = e.sx; e.y = e.sy; e.cx = null; e.cy = null
-        ferme = true
+        e.x = e.sx; e.y = e.sy; e.cx = null; e.cy = null; e.ctrlType = null
+        e.ferme = true
+        // SVG 1.1 : ce qui suit un closepath ouvre un sous-chemin NEUF, au
+        // point initial de celui qu'on vient de fermer. Le drapeau porte cette
+        // attente jusqu'à la commande qui la consomme.
+        e.apresZ = true
         break
       }
     }
@@ -459,11 +615,12 @@ export function echantillonnerChemin(
     }
   }
 
-  if (e.pts.length < MIN_POINTS) {
-    throw erreur('entree-invalide', `d : ce chemin ne produit que ${e.pts.length} point(s) — il en faut au moins ${MIN_POINTS}`)
+  clore(e, o.pression)
+  if (e.sous.length === 0) {
+    throw erreur('entree-invalide',
+      `d : ce chemin ne produit aucun trait — il faut au moins ${MIN_POINTS} points distincts dans un sous-chemin`)
   }
-  const longueur = appliquerPression(e.pts, o.pression)
-  return { points: e.pts, longueur, ferme }
+  return e.sous
 }
 
 /**
@@ -486,14 +643,32 @@ function appliquerPression(pts: number[][], profil: ProfilPression): number {
     for (const p of pts) p[2] = table[0]![1]
     return 0
   }
+  /**
+   * ⚠️ ON INTERPOLE, ON N'EXTRAPOLE PAS — et la différence se voyait à l'encre.
+   *
+   * Le schéma `pression` n'exige de la table qu'une croissance STRICTE de `t` :
+   * rien ne l'oblige à commencer à 0 ni à finir à 1. Sur `[[0.5, 0], [1, 1]]`,
+   * la formule rendait `p = −1` au premier point — une pression négative, qui
+   * descend dans le canal de largeur du trait. Hors des bornes de la table, on
+   * tient donc la valeur du bout le plus proche, et le résultat est clampé dans
+   * [0, 1] quoi qu'il arrive : la pression est une fraction, jamais autre chose.
+   */
+  const premier = table[0]!
+  const dernier = table[table.length - 1]!
   for (let i = 0; i < n; i++) {
     const t = cumul[i]! / total
-    let k = 0
-    while (k < table.length - 1 && table[k + 1]![0] < t) k++
-    const a = table[k]!
-    const b = table[Math.min(k + 1, table.length - 1)]!
-    const dt = b[0] - a[0]
-    pts[i]![2] = dt <= 0 ? a[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / dt
+    let p: number
+    if (t <= premier[0]) p = premier[1]
+    else if (t >= dernier[0]) p = dernier[1]
+    else {
+      let k = 0
+      while (k < table.length - 1 && table[k + 1]![0] < t) k++
+      const a = table[k]!
+      const b = table[Math.min(k + 1, table.length - 1)]!
+      const dt = b[0] - a[0]
+      p = dt <= 0 ? a[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / dt
+    }
+    pts[i]![2] = p < 0 ? 0 : p > 1 ? 1 : p
   }
   return total
 }
