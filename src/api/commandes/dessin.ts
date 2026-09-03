@@ -1,6 +1,6 @@
 import {
-  DESCRIPTION_PRIMITIVE, REQUIS_PAR_FORME, SCHEMA_CHEMINS, SCHEMA_PRIMITIVE, SCHEMA_TRAIT,
-  erreur, type Cadre, type CadreResolu, type Commande, type Forme,
+  CHAMPS_PAR_FORME, DESCRIPTION_PRIMITIVE, REQUIS_PAR_FORME, SCHEMA_CHEMINS, SCHEMA_PRIMITIVE,
+  SCHEMA_TRAIT, erreur, geometrieDe, type Cadre, type CadreResolu, type Commande, type Forme,
 } from '../schema'
 /**
  * ⚠️ TOUTE LA GÉOMÉTRIE DE `dessin.primitive` VIENT D'ICI. Cette liste
@@ -64,10 +64,58 @@ interface EntreePrimitive {
   couleur?: string
   opacite?: number
   pression?: number
+  /**
+   * ⚠️ LES CHAMPS GÉOMÉTRIQUES SONT DÉCLARÉS ICI, TOUS, ET C'EST UNE GARDE DE
+   * COMPILATION, pas de la décoration. Ils étaient lus à travers un
+   * `Record<string, unknown>` indexé par des chaînes libres : une faute de
+   * frappe — `n('cx1')` au lieu de `n('cx')` — rendait `undefined as number`,
+   * donc `NaN` dans TOUS les points de la forme, posés sans un mot (classe
+   * d'échec documentée à `main.ts:1484`). Déclarés, `tsc` refuse la frappe
+   * fautive, et `ChampNombre` en dérive la liste au lieu de la réénumérer
+   * (leçon n°79).
+   *
+   * Optionnels, et ce n'est pas un relâchement : c'est `REQUIS_PAR_FORME` qui
+   * dit lesquels sont obligatoires, forme par forme, et le type ne sait pas
+   * exprimer cette dépendance. Les déclarer requis obligerait à en fournir dix
+   * pour poser une ligne.
+   */
+  x1?: number
+  y1?: number
+  x2?: number
+  y2?: number
+  cx1?: number
+  cy1?: number
+  cx2?: number
+  cy2?: number
+  cx?: number
+  cy?: number
+  r?: number
+  rx?: number
+  ry?: number
+  cote?: number
   coins?: number
+  cotes?: number
+  branches?: number
+  rExt?: number
+  rInt?: number
+  a0?: number
+  a1?: number
   rotation?: number
   sommets?: number[][]
 }
+
+/**
+ * LES CHAMPS NUMÉRIQUES DE L'ENTRÉE, DÉRIVÉS DU TYPE et jamais réénumérés
+ * (leçon n°79). Tout `K` dont la valeur accepte un `number` en fait partie ;
+ * `sommets`, `forme`, `objet` et `cadre` en sont exclus par construction.
+ *
+ * C'est ce qui donne au lecteur de champ ci-dessous sa garde : `n('cx1')` sur
+ * une forme qui n'a pas de `cx1` reste une faute de FRAPPE possible, mais
+ * `n('cxx1')` ne compile plus.
+ */
+type ChampNombre = {
+  [K in keyof EntreePrimitive]-?: number extends EntreePrimitive[K] ? K : never
+}[keyof EntreePrimitive]
 
 /**
  * LA BOÎTE D'UN LOT DE TRAITS, EN UNITÉS DE CADRE — et elle se lit sur
@@ -343,6 +391,35 @@ export function commandesDessin(
               `${champ} : obligatoire pour la forme « ${e.forme} » — elle exige ${requis.join(', ')}`)
           }
         }
+        /**
+         * UN CHAMP QUE LA FORME IGNORERAIT EST REFUSÉ, JAMAIS JETÉ EN SILENCE.
+         *
+         * Le schéma est plat — il doit décrire dix formes — donc il dit oui à
+         * `{ forme: 'cercle', cx, cy, r, coins: 40 }` et la commande jetait
+         * `coins`. Pour un modèle c'est le pire mode d'échec : il croit avoir
+         * arrondi son cercle, la sortie dit « ok », rien ne le détrompe.
+         * `CHAMPS_PAR_FORME` dit ce que CETTE forme lit, et le refus le NOMME.
+         *
+         * ⚠️ `Object.keys` ET NON `for…in` : `for…in` remonte la chaîne de
+         * prototypes, et la validation a déjà refusé les clés héritées (T1) —
+         * les relire ici ferait refuser deux fois la même chose, avec deux
+         * messages différents.
+         *
+         * ⚠️ ET UNE CLÉ À `undefined` EST UNE CLÉ ABSENTE, exactement comme
+         * au-dessus. Un appelant programmatique construit son entrée en une
+         * fois — `{ forme, cx, cy, r, coins: options.coins }` — et les options
+         * qu'il n'a pas renseignées valent `undefined` : `Object.keys` les VOIT
+         * quand même. Les refuser ferait tomber un appel qui ne demande rien de
+         * plus que ce que la forme lit, et les deux boucles diraient deux
+         * choses différentes du même mot « absent ».
+         */
+        const acceptes = CHAMPS_PAR_FORME[e.forme]
+        for (const champ of Object.keys(brut)) {
+          if (brut[champ] !== undefined && !acceptes.has(champ)) {
+            throw erreur('entree-invalide',
+              `${champ} : n’a pas de sens pour la forme « ${e.forme} » — elle lit ${geometrieDe(e.forme)}, plus les champs de cadrage et de style`)
+          }
+        }
         const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         // L'API NE PEUT PAS FAIRE CE QUE LA MAIN NE PEUT PAS : même butée de
         // zoom que `dessin.chemins` et `dessin.trait`.
@@ -355,7 +432,15 @@ export function commandesDessin(
         const p = e.pression ?? 0.5
         const deg = (v: number): number => (v * Math.PI) / 180
         const rot = e.rotation === undefined ? 0 : deg(e.rotation)
-        const n = (c: string): number => brut[c] as number
+        /**
+         * LE LECTEUR DE CHAMP, TYPÉ. `ChampNombre` vient du `keyof` de
+         * `EntreePrimitive` : une clé qui n'existe pas ne compile pas. La
+         * valeur, elle, est garantie présente par la boucle `REQUIS_PAR_FORME`
+         * juste au-dessus pour les champs obligatoires de la forme — et la
+         * garde de finitude plus bas rattrape tout ce que ces deux-là auraient
+         * laissé passer.
+         */
+        const n = (c: ChampNombre): number => e[c] as number
         const arrondi = e.coins ?? 0
         /**
          * ⚠️ TOUT SORT DE `src/primitives.ts`, SANS EXCEPTION. Cette commande
@@ -472,6 +557,40 @@ export function commandesDessin(
         if (e.forme === 'bezier' && pts.length === POINTS_MAX_BEZIER + 1) {
           throw erreur('budget',
             `bezier : cette courbe dépasse ${POINTS_MAX_BEZIER} points d’échantillonnage — rapproche ses points de contrôle ou découpe-la`)
+        }
+        /**
+         * AUCUN POINT NON FINI NE DESCEND DANS LE DOCUMENT.
+         *
+         * ⚠️ C'EST LA DERNIÈRE BARRIÈRE, ET ELLE GARDE UN ÉCHEC QUI NE SE VOIT
+         * PAS. Un `NaN` dans les points ne lève rien : il traverse
+         * `triadePourAddStroke`, entre dans le `Float32Array` du trait, et le
+         * trait est POSÉ — invisible, non sélectionnable, avec une bbox `NaN`
+         * qui empoisonne l'index spatial et la boîte de sélection. La commande
+         * répond « ok ». C'est la classe d'échec documentée à `main.ts:1484`, et
+         * la seule façon de la voir est de la chercher ici.
+         *
+         * Deux origines possibles, et la garde les attrape toutes les deux :
+         *   • UN DÉFAUT DE LA FAÇADE — une clé mal orthographiée rendrait
+         *     `undefined`, donc `NaN` dans TOUS les points. `ChampNombre` rend
+         *     cette faute impossible à compiler ; cette garde est la ceinture
+         *     qui va avec la bretelle.
+         *   • UN DÉBORDEMENT ARITHMÉTIQUE depuis des entrées pourtant valides :
+         *     le schéma exige des nombres FINIS (`valider.ts`) mais ne borne pas
+         *     les coordonnées, et `1e308 + 1e308` vaut `Infinity`.
+         *
+         * Le code est `interne` dans les DEUX cas, et c'est une simplification
+         * assumée : pour la seconde origine c'est bien l'entrée qui est en
+         * cause, pas la façade. Le message porte donc la forme ET l'indice du
+         * premier point fautif, ce qui rend les deux diagnosticables — un code
+         * qui trierait ces deux origines demanderait de rejouer le calcul pour
+         * savoir d'où vient l'infini, et ne dirait rien de plus à qui lit.
+         */
+        for (let i = 0; i < pts.length; i++) {
+          const q = pts[i]!
+          if (!Number.isFinite(q[0]) || !Number.isFinite(q[1]) || !Number.isFinite(q[2])) {
+            throw erreur('interne',
+              `${e.forme} : le point ${i} n’est pas fini (${q[0]}, ${q[1]}, ${q[2]}) — rien n’a été posé`)
+          }
         }
         const t = triadePourAddStroke(r, pts)
         const id = hote.poserTrait({

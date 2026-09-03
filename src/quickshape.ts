@@ -195,8 +195,11 @@ const DISPERSION_ETOILE = 1.15
  * loin de la corde, et c'est même la raison pour laquelle la simplification
  * s'est arrêtée là. On mesure donc la FLÈCHE des côtés (`flecheDesCotes`) et on
  * la compare à celle qu'une courbe lisse passant par les mêmes sommets aurait
- * (`flecheLisse`). Un tiers : les côtés doivent être trois fois plus droits
- * qu'un arc, ce qui laisse largement la place au tremblement d'une main.
+ * (`flecheLisse`). 0,35 : les côtés doivent être 2,9 fois plus droits qu'un
+ * arc, ce qui laisse largement la place au tremblement d'une main. Le chiffre
+ * est écrit tel qu'il est employé — « un tiers » se serait lu 3,0 et n'aurait
+ * pas décrit le seuil, or c'est exactement le genre d'écart entre la prose et
+ * la valeur qui fait re-régler un seuil dans le mauvais sens.
  *
  * ⚠️ IL N'EST APPLIQUÉ QU'À PARTIR DE CINQ SOMMETS, et c'est un refus délibéré
  * d'écrire un seuil qui ne pourrait pas mordre (leçon n°48). À quatre sommets,

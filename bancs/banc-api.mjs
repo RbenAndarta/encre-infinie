@@ -1466,6 +1466,14 @@ await jouer('BANC — API interne window.encre', async (j) => {
      */
     const CADRE_T6 = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }
     const TAILLE_T6 = 4
+    /**
+     * LES FORMES QUE CE BANC A RÉELLEMENT POSÉES. Elles s'accumulent au fil des
+     * cas, et le dernier cas de la section les confronte à la liste que la
+     * FAÇADE annonce (`api.schemas`) : une forme ajoutée à `FORMES` sans cas de
+     * banc fait rougir, au lieu d'entrer sans preuve (leçon n°79 — dériver de la
+     * structure, jamais réénumérer).
+     */
+    const formesJouees = new Set()
 
     /** La géométrie d'un trait posé, LUE DANS `strokes[]` — vérité document
      * (leçon n°48), jamais un pixel ni un mesh. Les points sont locaux au
@@ -1539,6 +1547,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
       const g = await geometrie(r)
       const bonN = c.n === null ? g.n > 0 : g.n === c.n
       const bonW = Math.abs(g.w - c.w) < EPS_T6 && Math.abs(g.h - c.h) < EPS_T6
+      if (r.ok === true) formesJouees.add(c.e.forme)
       j.cas(`primitive · ${c.nom} — 1 trait, ${c.n === null ? 'points libres' : `${c.n} points`}, étendue ${c.w.toFixed(2)} × ${c.h.toFixed(2)}`,
         '1 id · compte et étendue exacts',
         r.ok ? `${r.sortie.ids.length} id · ${g.n} pts · ${g.w.toFixed(3)} × ${g.h.toFixed(3)}` : `${r.erreur.code} · ${r.erreur.message}`,
@@ -1557,6 +1566,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
       brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
     })
     const gBez = await geometrie(bez)
+    if (bez.ok === true) formesJouees.add('bezier')
     j.cas('primitive · bézier cubique — l’arrivée tombe exactement sur le point demandé',
       'dernier point local = (800, 0) · largeur 800 · au moins 3 points',
       bez.ok ? `fin (${gBez.fin[0].toFixed(3)}, ${gBez.fin[1].toFixed(3)}) · ${gBez.n} pts` : bez.erreur.message,
@@ -1716,6 +1726,117 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `${bezGeante.ok ? 'ok true' : `${bezGeante.erreur.code} · ${bezGeante.erreur.message}`}`,
       bezGeante.ok === false && bezGeante.erreur.code === 'budget')
 
+    /* ───── R1 — AUCUN POINT NON FINI NE DESCEND DANS LE DOCUMENT ───── */
+
+    /**
+     * Le schéma exige des nombres FINIS, mais il ne borne pas les coordonnées :
+     * un cercle de rayon 10³⁰⁸ centré à 10³⁰⁸ déborde en `Infinity` dès le
+     * premier point. Sans garde, ce trait était POSÉ — invisible, non
+     * sélectionnable, avec une bbox `NaN` qui empoisonne l'index spatial et la
+     * boîte de sélection — et la commande répondait « ok ». C'est la classe
+     * d'échec de `main.ts:1484`, et la seule façon de la voir est de la
+     * chercher : l'oracle est donc DOUBLE, le refus ET l'état du document.
+     */
+    const traitsAvantNaN = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => !s.deleted).length)
+    const deborde = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'cercle', cx: 1e308, cy: 1e308, r: 1e308,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const apresNaN = await page.evaluate(() => ({
+      traits: window.__encre.strokes.filter((s) => !s.deleted).length,
+      // La bbox NON FINIE est le symptôme que la garde existe pour empêcher.
+      // On la cherche sur TOUT le document, pas seulement sur le dernier trait :
+      // un trait `NaN` posé plus tôt aurait la même signature.
+      bboxNonFinies: window.__encre.strokes.filter(
+        (s) => !s.deleted && !(Number.isFinite(s.wx0) && Number.isFinite(s.wy0) &&
+          Number.isFinite(s.wx1) && Number.isFinite(s.wy1))).length,
+    }))
+    j.cas('R1 · un point non fini est REFUSÉ et rien n’est posé — ni trait, ni bbox `NaN`',
+      'code "interne" nommant la forme et l’indice du point · 0 trait de plus · 0 bbox non finie',
+      `${deborde.ok ? 'ok true' : `${deborde.erreur.code} · ${deborde.erreur.message}`} · ` +
+        `traits ${traitsAvantNaN} → ${apresNaN.traits} · ${apresNaN.bboxNonFinies} bbox non finie(s)`,
+      deborde.ok === false && deborde.erreur.code === 'interne' &&
+        deborde.erreur.message.includes('cercle') && deborde.erreur.message.includes('point') &&
+        apresNaN.traits === traitsAvantNaN && apresNaN.bboxNonFinies === 0)
+    /**
+     * GARDE DE PRÉMISSE — le refus vient-il du DÉBORDEMENT, ou d'un rejet des
+     * cercles en général ? Le même cercle à des coordonnées raisonnables doit
+     * passer, donc « lui aussi est refusé » DOIT tomber. Sans ce cas, une
+     * commande qui refuserait tous les cercles rendrait le précédent vert.
+     */
+    const cercleSain = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'cercle', cx: 500, cy: 500, r: 90,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('contre-preuve · « un cercle ordinaire est refusé lui aussi » doit TOMBER (garde de prémisse)',
+      'ok false sur un cercle de rayon 90 au centre du cadre',
+      `ok ${cercleSain.ok}`, cercleSain.ok === false, { contrePreuve: true })
+
+    /* ───── R2 — UN CHAMP QUE LA FORME IGNORERAIT EST REFUSÉ, PAS JETÉ ───── */
+
+    /**
+     * Le schéma est PLAT : il décrit dix formes, donc il connaît `coins`,
+     * `rotation` et `cotes` quelle que soit la forme demandée. Il disait donc
+     * oui à `{ forme: 'cercle', …, coins: 40 }` et la commande jetait `coins`
+     * sans un mot. Pour un modèle c'est le pire mode d'échec : il croit avoir
+     * arrondi son cercle, la sortie dit « ok », rien ne le détrompe.
+     *
+     * `rotation` sur un cercle est le cas le plus subtil des trois : elle est
+     * ignorée EXPRÈS (un cercle est invariant par rotation autour de son centre,
+     * et le faire tourner changerait ses octets sans changer sa géométrie —
+     * leçon n°76). Une liste « commune » l'aurait laissée passer.
+     */
+    const ignores = [
+      ['coins sur un cercle', { forme: 'cercle', cx: 500, cy: 500, r: 100, coins: 40 }, 'coins'],
+      ['rotation sur un cercle', { forme: 'cercle', cx: 500, cy: 500, r: 100, rotation: 30 }, 'rotation'],
+      ['cotes sur une ellipse', { forme: 'ellipse', cx: 500, cy: 500, rx: 100, ry: 50, cotes: 6 }, 'cotes'],
+      ['rExt sur un rectangle', { forme: 'rectangle', x1: 10, y1: 10, x2: 200, y2: 100, rExt: 50 }, 'rExt'],
+    ]
+    for (const [nom, entree, champ] of ignores) {
+      const r = await appeler(page, 'dessin.primitive', {
+        cadre: CADRE_T6, ...entree, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+      })
+      j.cas(`R2 · ${nom} est REFUSÉ et nommé, jamais jeté en silence`,
+        `code "entree-invalide" · message nommant \`${champ}\` et la forme`,
+        r.ok ? 'ok true — le champ a été JETÉ' : `${r.erreur.code} · ${r.erreur.message}`,
+        r.ok === false && r.erreur.code === 'entree-invalide' &&
+          r.erreur.message.includes(champ) && r.erreur.message.includes(entree.forme))
+    }
+    /**
+     * GARDE DE PRÉMISSE — le refus porte-t-il sur le COUPLE champ/forme, ou sur
+     * le champ tout court ? `coins` sur un RECTANGLE est lu et honoré : « lui
+     * aussi est refusé » DOIT tomber. Sans ce cas, une commande qui refuserait
+     * `coins` partout rendrait les quatre cas ci-dessus verts.
+     */
+    const coinsRect = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'rectangle', x1: 10, y1: 10, x2: 210, y2: 110, coins: 20,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('contre-preuve · « `coins` sur un rectangle est refusé lui aussi » doit TOMBER (garde de prémisse)',
+      'ok false sur un rectangle à coins arrondis',
+      `ok ${coinsRect.ok}`, coinsRect.ok === false, { contrePreuve: true })
+
+    /**
+     * UNE CLÉ À `undefined` EST UNE CLÉ ABSENTE — pour les deux boucles.
+     *
+     * ⚠️ C'EST LE CAS DE L'APPELANT PROGRAMMATIQUE, et il n'a rien
+     * d'exotique : un modèle ou un script construit son entrée en une fois —
+     * `{ forme, cx, cy, r, coins: options.coins }` — et les options qu'il n'a
+     * pas renseignées valent `undefined`. `Object.keys` les voit quand même.
+     * Les refuser ferait tomber un appel qui ne demande RIEN de plus que ce que
+     * la forme lit, et les deux boucles diraient deux choses différentes du même
+     * mot « absent ».
+     */
+    const coinsIndefini = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'cercle', cx: 500, cy: 500, r: 80, coins: undefined,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('R2 · un `coins: undefined` sur un cercle PASSE — une clé sans valeur est une clé absente',
+      'ok true (alors que `coins: 40` est refusé juste au-dessus)',
+      coinsIndefini.ok ? 'ok true' : `${coinsIndefini.erreur.code} · ${coinsIndefini.erreur.message}`,
+      coinsIndefini.ok === true)
+
     /* ─────────── P5 — la MAIN et l'API sur les mêmes générateurs ─────────── */
 
     /**
@@ -1840,6 +1961,94 @@ await jouer('BANC — API interne window.encre', async (j) => {
     j.cas('contre-preuve · « un cercle tracé à la main est reconnu comme polygone » doit TOMBER',
       'forme "poly:polygone" sur un cercle', String(qsCercle.vu),
       qsCercle.vu === 'poly:polygone', { contrePreuve: true })
+
+    /**
+     * LE RECTANGLE NON CARRÉ — une sortie de `regulariser` qu'aucun autre cas
+     * n'atteint. 400 × 200 : le rapport des côtés est 2, très au-delà des 12 %
+     * d'`ECART_CARRE`, donc la forme sort `rectangle` et non `carre`. Sans lui,
+     * la moitié de la branche à quatre coins n'était mesurée nulle part.
+     */
+    const qsRect = await mainLevee(contourMain([[400, 330], [800, 332], [803, 532], [402, 530]], 14))
+    j.cas('P5 · un rectangle NON carré tracé à la main sort de `rectPoints` — 4 × 16 + 1 = 65 points',
+      'forme "poly:rectangle" · 65 points', `${qsRect.vu} · ${qsRect.n} pts`,
+      qsRect.vu === 'poly:rectangle' && qsRect.n === 65)
+
+    /**
+     * LE PENTAGONE — le cas IMPAIR, et c'est la raison d'être de
+     * `sansSommetsPlats`. Sur un tracé fermé, Douglas-Peucker retient d'abord le
+     * point le plus ÉLOIGNÉ du départ ; sur un polygone à nombre impair de
+     * côtés, ce point est un MILIEU DE CÔTÉ et non un coin. MESURÉ avant le
+     * correctif : six sommets pour cinq coins, rapport de rayons 1,50 au lieu de
+     * 1,00, et le pentagone repartait vers l'ellipse. L'HEXAGONE, lui, est pair
+     * et ne prouve rien de ce retrait — il passait déjà.
+     */
+    const qsPenta = await mainLevee(contourMain(sommetsReguliers(600, 430, 190, 5), 12))
+    j.cas('P5 · un pentagone tracé à la main sort de `polygonePoints` — 5 × 16 + 1 = 81 points',
+      'forme "poly:polygone" · 81 points', `${qsPenta.vu} · ${qsPenta.n} pts`,
+      qsPenta.vu === 'poly:polygone' && qsPenta.n === 81)
+
+    const qsTri = await mainLevee(contourMain([[600, 280], [780, 590], [420, 590]], 18))
+    j.cas('P5 · un triangle tracé à la main garde son chemin — 3 × 16 + 1 = 49 points',
+      'forme "poly:triangle" · 49 points', `${qsTri.vu} · ${qsTri.n} pts`,
+      qsTri.vu === 'poly:triangle' && qsTri.n === 49)
+
+    /**
+     * LA COUVERTURE, DÉRIVÉE DE LA FAÇADE ET NON RÉÉNUMÉRÉE (leçon n°79).
+     *
+     * ⚠️ CE CAS EXISTE PARCE QU'UNE LISTE DE CAS ÉCRITE À LA MAIN OUBLIE. Deux
+     * des formes que P5 ajoute étaient arrivées sans cas committé, et rien ne
+     * l'avait dit — un banc ne signale pas ce qu'il ne joue pas. On lit donc les
+     * formes que la façade ANNONCE (`api.schemas` → l'énumération du champ
+     * `forme`) et on exige que chacune ait été réellement POSÉE plus haut. Une
+     * forme ajoutée à `FORMES` sans cas de banc fait désormais rougir celui-ci.
+     */
+    /**
+     * LA COMMANDE EST-ELLE ANNONCÉE ? Une commande qui répond mais que
+     * `api.schemas` et `api.aide` ignorent est INVISIBLE pour un modèle : il ne
+     * peut pas la découvrir, donc elle n'existe pas pour lui. Les deux portes
+     * sont interrogées, parce qu'elles se remplissent depuis deux endroits — la
+     * table `SCHEMAS` pour l'une, la liste des commandes pour l'autre — et
+     * qu'une tranche peut n'en tenir qu'une à jour.
+     */
+    const vitrine = await page.evaluate(async () => {
+      const s = await window.encre.appeler('api.schemas')
+      const a = await window.encre.appeler('api.aide', { commande: 'dessin.primitive' })
+      const p = s.sortie?.schemas?.['dessin.primitive']
+      return {
+        dansSchemas: p !== undefined && p.mutante === true && typeof p.description === 'string',
+        description: p?.description?.slice(0, 40) ?? null,
+        aide: a.ok === true && a.sortie.commande === 'dessin.primitive',
+        memeDescription: a.ok === true && a.sortie.description === p?.description,
+      }
+    })
+    j.cas('T6 · `dessin.primitive` est ANNONCÉE par `api.schemas` ET par `api.aide`, d’une seule description',
+      'présente aux deux portes · mutante · même texte des deux côtés',
+      JSON.stringify(vitrine),
+      vitrine.dansSchemas === true && vitrine.aide === true && vitrine.memeDescription === true)
+
+    const annoncees = await page.evaluate(async () => {
+      const r = await window.encre.appeler('api.schemas')
+      return r.sortie.schemas['dessin.primitive'].entree.champs.forme.valeurs
+    })
+    const oubliees = annoncees.filter((f) => !formesJouees.has(f))
+    j.cas('T6 · TOUTE forme annoncée par la façade a été posée par ce banc',
+      `${annoncees.length} formes annoncées, 0 sans cas`,
+      `${annoncees.length} annoncées · ${formesJouees.size} jouées` +
+        (oubliees.length > 0 ? ` · SANS CAS : ${oubliees.join(', ')}` : ''),
+      annoncees.length > 0 && oubliees.length === 0)
+    /**
+     * GARDE DE PRÉMISSE SUR CETTE COUVERTURE : sait-elle voir un trou ? On lui
+     * soumet la même liste plus une forme qui n'existe pas, et « rien ne
+     * manque » DOIT tomber. Sans elle, un `annoncees` vide — une lecture de
+     * schéma qui aurait changé de forme — rendrait le cas vert en ne comparant
+     * rien.
+     */
+    const avecTrou = [...annoncees, 'trapeze'].filter((f) => !formesJouees.has(f))
+    j.cas('contre-preuve · une forme annoncée SANS cas de banc passerait inaperçue',
+      'aucun trou détecté alors qu’une forme jamais posée est dans la liste',
+      `trous vus : ${avecTrou.join(', ') || 'aucun'}`,
+      avecTrou.length === 0, { contrePreuve: true })
+
 
     j.cas('page saine', '0 erreur JS remontée',
       erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)

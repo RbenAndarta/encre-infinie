@@ -300,6 +300,83 @@ export const REQUIS_PAR_FORME: Readonly<Record<Forme, readonly string[]>> = {
 }
 
 /**
+ * LES CHAMPS COMMUNS À TOUTES LES FORMES — cadrage, calque, nom, style. Ils ne
+ * décrivent aucune géométrie, donc aucune forme ne les ignore.
+ */
+const CHAMPS_COMMUNS: readonly string[] = [
+  'cadre', 'calqueId', 'objet', 'forme',
+  'style', 'brosse', 'taille', 'couleur', 'opacite', 'pression',
+]
+
+/**
+ * LES CHAMPS GÉOMÉTRIQUES FACULTATIFS QUE CHAQUE FORME SAIT LIRE — ce que
+ * `REQUIS_PAR_FORME` n'exige pas mais que la forme HONORE.
+ *
+ * ⚠️ `rotation` N'EST PAS COMMUNE, ET C'EST TOUT L'INTÉRÊT DE CETTE TABLE.
+ * `cercle` l'ignore délibérément (il est invariant par rotation autour de son
+ * centre, et le faire tourner quand même changerait ses octets sans changer sa
+ * géométrie — leçon n°76). L'écrire dans une liste commune la ferait accepter
+ * puis jeter en silence sur `cercle`, ce qui est précisément le mode d'échec
+ * que cette tranche ferme.
+ *
+ * `coins` n'est lu que par les deux formes rectangulaires.
+ */
+const OPTIONNELS_PAR_FORME: Readonly<Record<Forme, readonly string[]>> = {
+  ligne: ['rotation'],
+  polyligne: ['rotation'],
+  polygone: ['rotation'],
+  rectangle: ['coins', 'rotation'],
+  carre: ['coins', 'rotation'],
+  ellipse: ['rotation'],
+  cercle: [],
+  arc: ['rotation'],
+  etoile: ['rotation'],
+  bezier: ['rotation'],
+}
+
+/**
+ * CE QU'UNE FORME LIT DE GÉOMÉTRIE, EN CLAIR — la phrase que le refus cite.
+ *
+ * Les champs de cadrage et de style en sont ABSENTS à dessein : toute forme les
+ * accepte, les répéter dans chaque message noierait le champ fautif sous neuf
+ * noms qui ne sont pas en cause. Le message dit donc la géométrie, puis renvoie
+ * le reste à une catégorie.
+ */
+export function geometrieDe(f: Forme): string {
+  return [...REQUIS_PAR_FORME[f], ...OPTIONNELS_PAR_FORME[f]].join(', ')
+}
+
+/**
+ * TOUT CE QU'UNE FORME ACCEPTE — communs + requis + facultatifs, DÉRIVÉ des
+ * trois tables au lieu d'être une quatrième énumération (leçon n°79).
+ *
+ * ⚠️ ELLE EXISTE PARCE QU'UN SCHÉMA PLAT DIT OUI À CE QU'IL VA JETER. Le
+ * schéma déclare tous les champs géométriques du monde, puisqu'il doit servir
+ * dix formes ; il acceptait donc `{ forme: 'cercle', cx, cy, r, coins: 40 }` et
+ * la commande jetait `coins` sans un mot. Pour un modèle, c'est le pire mode
+ * d'échec qui soit : il croit avoir arrondi son cercle, la sortie dit « ok », et
+ * rien nulle part ne le détrompe. Un champ de trop est maintenant REFUSÉ, et le
+ * refus le NOMME avec ce que la forme accepte à la place.
+ *
+ * Le refus est `entree-invalide` et non un avertissement : c'est une demande
+ * qui ne peut pas être honorée telle qu'elle est écrite, et la corriger est du
+ * ressort de l'appelant.
+ */
+export const CHAMPS_PAR_FORME: Readonly<Record<Forme, ReadonlySet<string>>> = (() => {
+  // La boucle porte sur `FORMES`, donc la table est TOTALE par construction :
+  // une forme ajoutée à la liste reçoit son entrée ici sans qu'on y pense, et
+  // ne compile pas tant qu'elle manque à `REQUIS_PAR_FORME` ou à
+  // `OPTIONNELS_PAR_FORME`, qui sont tous deux des `Record<Forme, …>`.
+  const table = {} as Record<Forme, ReadonlySet<string>>
+  for (const f of FORMES) {
+    table[f] = new Set<string>([
+      ...CHAMPS_COMMUNS, ...REQUIS_PAR_FORME[f], ...OPTIONNELS_PAR_FORME[f],
+    ])
+  }
+  return table
+})()
+
+/**
  * ⚠️ LES BORNES DE CE SCHÉMA SONT CE QUI REND LA COMMANDE ATOMIQUE. `executer`
  * est réservé à ce qui est borné par construction (contrat de `file.ts`) : ici,
  * `cotes` ≤ 64, `branches` ≤ 32 et `sommets` ≤ 256 plafonnent le nombre de
