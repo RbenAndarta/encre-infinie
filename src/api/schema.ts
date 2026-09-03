@@ -1,3 +1,5 @@
+import { POINTS_MAX_BEZIER } from '../primitives'
+
 /**
  * LES SCHÉMAS DE LA FAÇADE — source UNIQUE.
  *
@@ -65,6 +67,20 @@ export type Schema =
   /** Nombre OU liste de paires `[t, p]` OU raccourci nommé — le profil de
    * pression, seule forme qui ne se dit pas dans les briques ci-dessus. */
   | { t: 'pression' }
+  /**
+   * UN POINT DE TRACÉ : `[x, y]` ou `[x, y, p]`, où `p` est une pression entre
+   * 0 et 1.
+   *
+   * ⚠️ IL EXISTE PARCE QU'UNE `liste` NE SAIT PAS DIRE « le troisième est
+   * différent des deux premiers ». `points` était déclaré
+   * `liste de liste de nombre`, donc `x` et `y` étaient bornés par rien (ce qui
+   * est juste : ce sont des coordonnées) et `p` non plus (ce qui ne l'est pas).
+   * Une pression de 7 traversait la validation et descendait dans le troisième
+   * canal du trait, où elle multiplie la largeur — pendant que `dessin.chemins`,
+   * lui, borne la sienne à [0, 1] par `pression`. Deux portes vers le même
+   * canal, deux règles : la façade doit dire la même chose des deux côtés.
+   */
+  | { t: 'point' }
 
 /** LE CADRE — toute commande géométrique en porte un. */
 export type Cadre =
@@ -116,7 +132,23 @@ export interface Commande<E, S> {
    * par le parseur. Une reprise à l'intérieur d'un trait laisserait un
    * enregistrement à moitié écrit dans le document.
    */
-  demarrer?(e: E): { pas(finMs: number): boolean; sortie(): S }
+  demarrer?(e: E): {
+    pas(finMs: number): boolean
+    sortie(): S
+    /**
+     * CE QUE LA COMMANDE A DÉJÀ FAIT quand la file la coupe en pleine reprise
+     * (« Couper » du badge). Optionnel : une commande découpable qui n'écrit
+     * rien avant sa `sortie()` n'a rien à dire.
+     *
+     * ⚠️ IL EXISTE PARCE QU'UNE REPRISE COUPÉE LAISSE DES TRACES. `dessin.chemins`
+     * pose ses traits un par un, chacun avec son op d'historique : les vingt-neuf
+     * chemins entrés avant la coupure RESTENT au document. Un refus `annule` nu
+     * laisserait l'appelant devant un dessin à moitié posé sans savoir lequel —
+     * un état sans sortie, exactement ce que la règle UX interdit. Le fruit part
+     * dans le `detail` de l'erreur `annule`.
+     */
+    annule?(): unknown
+  }
 }
 
 const VIDE: Schema = { t: 'objet', champs: {}, requis: [] }
@@ -138,6 +170,89 @@ export const S_CADRE: Schema = {
     },
     { t: 'objet', champs: { type: { t: 'enum', valeurs: ['vue'] } }, requis: ['type'] },
   ],
+}
+
+/**
+ * LE PROFIL DE STYLE — les cinq champs que toute commande de dessin accepte,
+ * écrits UNE fois et étalés là où ils servent.
+ *
+ * ⚠️ LA LISTE DES BROSSES EST CELLE DE `BrushKind` (`src/types.ts`), recopiée
+ * ici parce qu'un type TypeScript s'évapore au build et qu'un `enum` de schéma
+ * doit vivre à l'exécution. C'est la seule duplication assumée du fichier : une
+ * brosse ajoutée au moteur et oubliée ici sera REFUSÉE par la façade, bruyamment
+ * — jamais acceptée puis silencieusement remplacée.
+ */
+const S_PROFIL_STYLE: Readonly<Record<string, Schema>> = {
+  style: { t: 'texte', max: 64 },
+  brosse: {
+    t: 'enum',
+    valeurs: [
+      'pen', 'paint', 'tech', 'highlight', 'crayon', 'crayonGras', 'fusain', 'bille',
+      'plume', 'calligraphie', 'monoligne', 'traceur', 'marqueur', 'feutre',
+      'pinceauSouple', 'pinceauSec',
+    ],
+  },
+  taille: { t: 'nombre', min: 0.1, max: 4000 },
+  couleur: { t: 'texte', max: 9, motif: '^#[0-9a-fA-F]{6}$' },
+  opacite: { t: 'nombre', min: 0.01, max: 1 },
+}
+
+/** `BrushOptions` en schéma — l'échappatoire brute de `dessin.trait`. */
+export const S_PROFIL_BRUT: Schema = {
+  t: 'objet',
+  champs: {
+    size: { t: 'nombre', min: 0.01, max: 4000 },
+    thinning: { t: 'nombre', min: -1, max: 1 },
+    streamline: { t: 'nombre', min: 0, max: 1 },
+    simulatePressure: { t: 'booleen' },
+    minRadius: { t: 'nombre', min: 0, max: 1000 },
+    taperStart: { t: 'nombre', min: 0, max: 4000 },
+    taperEnd: { t: 'nombre', min: 0, max: 4000 },
+    taperTip: { t: 'nombre', min: 0, max: 1 },
+    tip: { t: 'enum', valeurs: ['round', 'flat'] },
+  },
+  requis: ['size', 'thinning', 'streamline', 'simulatePressure'],
+}
+
+/**
+ * ⚠️ LES TROIS BORNES DE CE SCHÉMA SONT LE CONTRAT DE `file.ts`, pas un
+ * confort. La validation ne se découpe pas : ce qui la garde sous le budget de
+ * 3 ms est la taille BORNÉE de ce qu'elle descend. `d` ≤ 20 000 caractères,
+ * 64 chemins par appel, et pour `dessin.trait` `POINTS_MAX_BEZIER` points —
+ * la MÊME constante que celle qui borne la sortie du générateur de courbes,
+ * lue et non réécrite (leçon n°66).
+ */
+export const SCHEMA_CHEMINS: Schema = {
+  t: 'objet',
+  champs: {
+    cadre: S_CADRE,
+    calqueId: { t: 'nombre', entier: true, min: 0 },
+    objet: { t: 'texte', max: 120 },
+    chemins: {
+      t: 'liste', min: 1, max: 64,
+      de: {
+        t: 'objet',
+        champs: { d: { t: 'texte', max: 20000 }, ...S_PROFIL_STYLE, pression: { t: 'pression' } },
+        requis: ['d'],
+      },
+    },
+  },
+  requis: ['chemins'],
+}
+
+export const SCHEMA_TRAIT: Schema = {
+  t: 'objet',
+  champs: {
+    cadre: S_CADRE,
+    calqueId: { t: 'nombre', entier: true, min: 0 },
+    profil: S_PROFIL_BRUT,
+    ...S_PROFIL_STYLE,
+    points: {
+      t: 'liste', min: 1, max: POINTS_MAX_BEZIER,
+      de: { t: 'point' },
+    },
+  },
+  requis: ['points'],
 }
 
 /**
@@ -184,5 +299,17 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
     entree: VIDE,
     description: 'File, badge, lot ouvert, cadre courant, rythme, clients connectés.',
     mutante: false,
+  },
+  'dessin.chemins': {
+    entree: SCHEMA_CHEMINS,
+    description:
+      'Pose un ou plusieurs traits décrits en chemins SVG (M L H V C S Q T A Z) dans le cadre. Un trait = un `d`. `objet` nomme d’un coup tout ce qui est posé.',
+    mutante: true,
+  },
+  'dessin.trait': {
+    entree: SCHEMA_TRAIT,
+    description:
+      'Pose UN trait à partir de points bruts [[x, y, p?], …]. Le niveau brut : rejeu de gestes et bancs bit-identiques.',
+    mutante: true,
   },
 }

@@ -207,8 +207,19 @@ export class TileField {
     return Math.max(-48, Math.min(48, Math.ceil(Math.log2(zoom * TILE_OVERSAMPLE))))
   }
 
+  /**
+   * COMPTEUR D'INVALIDATIONS — la sonde qui compte, elle, à tous les coups.
+   *
+   * `jobsAbandonnes` ne monte que si une cuisson était EN VOL au moment de
+   * l'appel : à vue claire il reste à zéro, et un instrument qui répond zéro
+   * quel que soit le défaut ne mesure rien. Celui-ci compte les APPELS, c'est-
+   * à-dire exactement la grandeur en cause — un par trait ou un par pas.
+   */
+  invalidations = 0
+
   /** Invalide les tuiles touchées par une bbox monde (nouveau trait). */
   invalidate(wx0: number, wy0: number, wx1: number, wy1: number): void {
+    this.invalidations++
     for (const [key, t] of this.tiles) {
       const s = 2 ** t.level
       const w = TILE_PX / s
@@ -225,9 +236,21 @@ export class TileField {
     this.abandonJob()
   }
 
+  /**
+   * COMPTEUR DE CUISSONS TUÉES — une sonde, lue par le banc de la façade.
+   *
+   * Il existe parce que le défaut qu'il mesure est INVISIBLE autrement :
+   * `invalidate` abandonne le job en cours, donc un appel par trait sur un lot
+   * découpé relance puis retue la cuisson à chaque frame et aucune tuile ne
+   * finit — sans erreur, sans frame perdue, juste une zone qui reste vide.
+   * Une règle non comptée n'est qu'une intention (leçon n°104).
+   */
+  jobsAbandonnes = 0
+
   /** Abandonne le job de cuisson en libérant sa texture éventuelle. */
   private abandonJob(): void {
     if (!this.job) return
+    this.jobsAbandonnes++
     this.job.texture?.destroy(true)
     this.job = null
   }

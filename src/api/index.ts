@@ -4,6 +4,9 @@ import { Chrono } from './perf'
 import { erreur, type ApiErreur, type Commande, type Reponse, type Schema } from './schema'
 import { commandesMeta, VERSION_API, type FicheCommande } from './commandes/meta'
 import { SESSION_DEFAUT, commandesSession, type Session } from './commandes/session'
+import { commandesDessin } from './commandes/dessin'
+import { resoudreCadre } from './cadre'
+import { kitVide } from './style'
 import type { ApiHote } from './hote'
 
 export interface EtatApi {
@@ -135,8 +138,29 @@ export function creerApi(hote: ApiHote): EncreApi {
   }
   file.onChange = rafraichirBadge
 
+  /**
+   * LE KIT DE STYLE — en mémoire seulement en T2. Sa persistance et les
+   * commandes `style.*` arrivent en T6 ; jusque-là il est vide, et un
+   * `style: "…"` rend `inconnu` en NOMMANT les presets connus (aucun).
+   */
+  const kit = kitVide()
+  /**
+   * UN TRAIT POSÉ = UNE OP D'HISTORIQUE + UNE ÉCRITURE DISQUE, et c'est la
+   * façade qui les décide, jamais l'hôte : lui seul sait si le trait fait
+   * partie d'un lot. Le lot (un pas d'undo pour tout un dessin) arrive en T8 ;
+   * en T2, chaque trait est son propre pas, donc ⌘Z les défait un par un.
+   */
+  const noterAjout = (id: number): void => {
+    hote.history.push({ type: 'add', id })
+    hote.marquerSale(id)
+  }
+
   inscrire(commandesMeta(hote.build, schemasDeLaTable, fiche))
-  inscrire(commandesSession(session, etat, null))
+  inscrire(commandesSession(session, etat, (c) => resoudreCadre(c, hote)))
+  inscrire(commandesDessin(hote, session, () => kit, noterAjout, null, {
+    point: () => {},
+    trait: () => {},
+  }))
 
   const api: EncreApi = {
     version: VERSION_API,

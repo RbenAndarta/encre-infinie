@@ -36,10 +36,36 @@
  * leur compte de points — un oracle de géométrie, pas un oracle d'historique.
  */
 
-export function linePoints(x0: number, y0: number, x1: number, y1: number, press: number): number[][] {
+/**
+ * UN SEGMENT DROIT, ÉCHANTILLONNÉ EN `n` INTERVALLES (donc `n + 1` points).
+ *
+ * ⚠️ `n = 16` EST LE DÉFAUT, ET IL EST BIT-IDENTIQUE À CE QUE CETTE FONCTION
+ * RENDAIT AVANT LE PARAMÈTRE. Les appelants historiques — QuickShape, la
+ * marquee, les formes de P2 qui bâtissent leurs côtés avec — n'écrivent pas
+ * `n` et retrouvent leurs octets exacts, y compris l'arithmétique : la boucle
+ * divise par `n`, et `n` y vaut littéralement 16.
+ *
+ * ⚠️ POURQUOI IL EST DEVENU UN PARAMÈTRE. Seize intervalles quelle que soit la
+ * longueur, c'est la densité que QuickShape veut : une ligne parfaite tirée à
+ * la main est courte à l'écran et doit rester lisse. Mais le parseur de chemins
+ * SVG bâtit des POLYLIGNES, et une polyligne de trois cents sommets — ce qu'un
+ * modèle de langage écrit naturellement — y consommait 4 800 points pour trois
+ * cents petits segments, c'est-à-dire le plafond du chemin entier
+ * (`POINTS_MAX_BEZIER`) pour une figure que dix-huit cents points décrivent
+ * amplement. Le mur n'était pas géométrique, il était arithmétique : un mur
+ * d'usage, exactement ce qu'une borne ne doit jamais être (leçon n°48).
+ *
+ * Le paramètre déplace la décision chez l'appelant, qui SEUL connaît l'unité
+ * dans laquelle il travaille et la taille de brosse qui rend un écart visible.
+ * Il ne change RIEN à ce que cette fonction fait : elle interpole, elle ne
+ * choisit pas.
+ */
+export function linePoints(
+  x0: number, y0: number, x1: number, y1: number, press: number, n = 16,
+): number[][] {
   const out: number[][] = []
-  for (let i = 0; i <= 16; i++) {
-    out.push([x0 + ((x1 - x0) * i) / 16, y0 + ((y1 - y0) * i) / 16, press])
+  for (let i = 0; i <= n; i++) {
+    out.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, press])
   }
   return out
 }

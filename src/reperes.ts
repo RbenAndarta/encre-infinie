@@ -159,6 +159,22 @@ let supprTimer: ReturnType<typeof setTimeout> | null = null
 
 // ------------------------------------------------------------------- le modèle
 
+/**
+ * UN REPÈRE PAR SON ID, SANS COPIE — et rendu en LECTURE SEULE.
+ *
+ * `etatReperes()` clone la liste entière et chaque repère : c'est ce qu'il faut
+ * pour un état qui part à la persistance ou dans un `.encre`, et c'est de trop
+ * pour lire un champ. La façade de pilotage résout un cadre de repère à chaque
+ * commande géométrique ; lui faire copier tout le carnet à chaque appel serait
+ * O(repères) là où c'est O(1).
+ *
+ * `Readonly` plutôt qu'une copie : l'appelant qui voudrait modifier un repère
+ * passe par les fonctions de ce module, qui seules savent quoi persister.
+ */
+export function repereParId(id: number): Readonly<Repere> | null {
+  return reperes.find((r) => r.id === id) ?? null
+}
+
 export function etatReperes(): EtatReperes {
   return {
     reperes: reperes.map((r) => ({ ...r })),

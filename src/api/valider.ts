@@ -146,5 +146,22 @@ export function valider(s: Schema, v: unknown, chemin = ''): Verdict {
       }
       return v.length >= 1 ? { ok: true, valeur: v } : refus(chemin, 'au moins une paire [t, p]')
     }
+    case 'point': {
+      if (!Array.isArray(v)) return refus(chemin, 'un point [x, y] ou [x, y, p] est attendu')
+      if (v.length < 2 || v.length > 3) {
+        return refus(chemin, `un point a 2 ou 3 nombres (reçu ${v.length})`)
+      }
+      const x: unknown = v[0]
+      const y: unknown = v[1]
+      if (typeof x !== 'number' || !Number.isFinite(x)) return refus(`${chemin}[0]`, 'un nombre fini est attendu')
+      if (typeof y !== 'number' || !Number.isFinite(y)) return refus(`${chemin}[1]`, 'un nombre fini est attendu')
+      if (v.length === 2) return { ok: true, valeur: [x, y] }
+      const p: unknown = v[2]
+      if (typeof p !== 'number' || !Number.isFinite(p)) return refus(`${chemin}[2]`, 'un nombre fini est attendu')
+      // LA MÊME BORNE QUE `pression`, et c'est tout l'objet de ce cas : les deux
+      // portes de la façade écrivent dans le même canal de largeur.
+      if (p < 0 || p > 1) return refus(`${chemin}[2]`, `une pression est entre 0 et 1 (reçu ${p})`)
+      return { ok: true, valeur: [x, y, p] }
+    }
   }
 }

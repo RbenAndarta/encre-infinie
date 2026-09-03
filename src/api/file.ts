@@ -69,7 +69,7 @@ interface Entree {
   rejeter(e: ApiErreur): void
   commande: Commande<never, unknown>
   /** Créé au premier pas d'une commande découpable, `null` pour une atomique. */
-  travail: { pas(finMs: number): boolean; sortie(): unknown } | null
+  travail: { pas(finMs: number): boolean; sortie(): unknown; annule?(): unknown } | null
 }
 
 export class FileCommandes {
@@ -180,10 +180,34 @@ export class FileCommandes {
     }
   }
 
-  /** Vide la file. Chaque commande en attente est REJETÉE et le dit. */
+  /**
+   * Vide la file. Chaque commande en attente est REJETÉE et le dit.
+   *
+   * ⚠️ UNE COMMANDE COUPÉE EN PLEINE REPRISE DIT CE QU'ELLE A DÉJÀ FAIT.
+   * `dessin.chemins` pose ses chemins un par un : coupée au trentième, elle en
+   * a laissé vingt-neuf au document, chacun annulable par ⌘Z. Un refus nu
+   * laisserait l'appelant devant un dessin à moitié posé sans savoir lequel.
+   * `travail.annule()` rend ce bilan, et il part dans le `detail` — la
+   * commande décide de ce qu'elle a à dire, la file ne le devine pas.
+   */
   annulerTout(): number {
     const n = this.attente.length
-    for (const e of this.attente) e.rejeter(erreur('annule', 'file coupée par « Couper » du badge de pilotage'))
+    for (const e of this.attente) {
+      /**
+       * ⚠️ LE BILAN NE PEUT PAS EMPÊCHER LA COUPURE. « Couper » est la SORTIE
+       * du badge (règle UX de Reda) : si le bilan d'une commande jetait, la
+       * boucle s'arrêterait au milieu, les commandes suivantes resteraient en
+       * file et le bouton de sortie serait cassé par ce qu'il devait couper.
+       * Un bilan indisponible se dit ; il ne bloque rien.
+       */
+      let fait: unknown
+      try {
+        fait = e.travail?.annule?.()
+      } catch {
+        fait = { bilanIndisponible: true }
+      }
+      e.rejeter(erreur('annule', 'file coupée par « Couper » du badge de pilotage', fait))
+    }
     this.attente.length = 0
     this.vif = false
     this.onChange?.()

@@ -27,9 +27,18 @@ export function commandesSession(
       nom: 'session.cadre', mutante: false,
       entree: SCHEMAS['session.cadre']!.entree,
       description: SCHEMAS['session.cadre']!.description,
+      /**
+       * ⚠️ ON RÉSOUT AVANT D'ENREGISTRER, et l'ordre est le correctif : en T1,
+       * `session.cadre` posait le cadre PUIS le résolvait. Un repère qui
+       * n'existe pas fait maintenant échouer la résolution — et si
+       * l'affectation avait déjà eu lieu, la session garderait un cadre par
+       * défaut invalide que chaque commande de dessin suivante rejetterait, sans
+       * que rien ne dise pourquoi. Un refus doit laisser l'état INCHANGÉ.
+       */
       executer: (e: { cadre: Cadre }) => {
+        const mapping = resoudre === null ? null : resoudre(e.cadre)
         session.cadre = e.cadre
-        return { cadre: e.cadre, mapping: resoudre === null ? null : resoudre(e.cadre) }
+        return { cadre: e.cadre, mapping }
       },
     },
     {

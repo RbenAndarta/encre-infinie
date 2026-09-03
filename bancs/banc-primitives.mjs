@@ -450,6 +450,51 @@ await jouer('BANC — primitives partagées', async (j) => {
       })
       const P = (expr) => page.evaluate(`(() => { const P = window.__primitives; return ${expr} })()`)
 
+      /**
+       * `linePoints` A GAGNÉ UN `n` OPTIONNEL, et le défaut doit être MUET.
+       *
+       * Le parseur de chemins SVG en avait besoin : seize intervalles par
+       * segment quelle que soit sa longueur faisait qu'une polyligne de trois
+       * cents sommets épuisait le plafond de points du chemin — un mur d'usage
+       * (leçon n°48). Mais QuickShape, la marquee et les six formes de P2
+       * appellent sans `n` et doivent retrouver leurs octets exacts,
+       * arithmétique comprise : la boucle divise par `n`, et `n` doit y valoir
+       * littéralement 16.
+       *
+       * L'oracle est `Object.is` nombre par nombre — pas une tolérance, pas une
+       * longueur. Le témoin LARGE, lui, est le cas 1bis : une empreinte de
+       * document gelée sur le commit de référence, qui rougirait si le défaut
+       * avait bougé d'un ulp.
+       */
+      const defautMuet = await P(`(() => {
+        const sans = P.linePoints(-7.5, 3.25, 100.125, -50.5, 0.5)
+        const avec = P.linePoints(-7.5, 3.25, 100.125, -50.5, 0.5, 16)
+        const memes = sans.length === avec.length && sans.every(
+          (p, i) => p.every((v, k) => Object.is(v, avec[i][k])))
+        return { memes, n: sans.length }
+      })()`)
+      j.cas('P2 · `linePoints` SANS `n` est bit-identique à `linePoints(…, 16)`',
+        '17 points, égaux par `Object.is` composante par composante',
+        `${defautMuet.n} points · ${defautMuet.memes ? 'identiques' : 'DIVERGENTS'}`,
+        defautMuet.memes === true && defautMuet.n === 17)
+      const densites = await P(`(() => {
+        const out = {}
+        for (const n of [1, 2, 4, 37]) {
+          const p = P.linePoints(10, 20, 110, 20, 0.5, n)
+          out[n] = { n: p.length, d: p[0][0], f: p[p.length - 1][0] }
+        }
+        return out
+      })()`)
+      j.cas('P2 · `n` décide du nombre d’intervalles, et les DEUX extrémités restent exactes',
+        'n+1 points pour n ∈ {1, 2, 4, 37} · départ 10 et arrivée 110 au bit',
+        JSON.stringify(densites),
+        [1, 2, 4, 37].every((n) => densites[n].n === n + 1 &&
+          densites[n].d === 10 && densites[n].f === 110))
+      j.cas('contre-preuve · « `n` ne change rien au compte de points » doit TOMBER',
+        'n = 4 rend 17 points comme le défaut',
+        `${densites[4].n} points à n = 4`,
+        densites[4].n === 17, { contrePreuve: true })
+
       const carre = await P('window.__mesure(P.rectPoints(0, 0, 100, 100, 0.5), true)')
       j.cas('P2 · un carré de côté 100 : aire 10 000, périmètre 400, 65 points',
         'aire 10000 ± 1e-9 · périmètre 400 ± 1e-9 · 65 points',

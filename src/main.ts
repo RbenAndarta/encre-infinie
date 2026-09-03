@@ -379,6 +379,7 @@ import {
   appliquerHash,
   chargerReperes,
   etatReperes,
+  repereParId,
   installReperes,
   noterSession,
   rafraichirReperes,
@@ -451,7 +452,7 @@ import {
   type SabotageEtage,
 } from './etage'
 import { exactSelfTest, type SabotageExact } from './exact'
-import { estOutilCoupe, estOutilSelection, type StrokeRec } from './types'
+import { estOutilCoupe, estOutilSelection, type StrokeRec, type ToolKind } from './types'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -3761,6 +3762,34 @@ function precisionEcran(): {
 let mounted: StrokeRec[] = []
 const mountQueue: StrokeRec[] = []
 let epoch = 0
+
+/**
+ * L'ENRÔLEMENT D'UN TRAIT NEUF DANS LES STRUCTURES DE RENDU — les quatre gestes
+ * qui suivent `addStroke`, écrits UNE fois pour les trois sites qui en créent
+ * (le relâché du pinceau, la pose d'un bloc de texte, la façade de pilotage).
+ *
+ * Ils étaient recopiés deux fois, et le troisième site n'en avait recopié
+ * AUCUN : c'est exactement la classe de défaut que la leçon n°66 décrit — deux
+ * écritures d'une même règle, donc un jour une divergence. Le geste le plus
+ * facile à oublier est `recentStrokes`, et c'est aussi le plus coûteux : sans
+ * lui, un trait posé en vue DENSE est démonté par la purge avant que la tuile
+ * qui le porte soit recuite, donc il disparaît (leçon n°49).
+ *
+ * ⚠️ CE QUI N'EST **PAS** ICI, et volontairement : `tiles.invalidate` et
+ * `persist.markDirty`. Les trois sites n'ont pas la même politique — le
+ * pinceau et le texte invalident par trait (ils en posent un ou quelques-uns
+ * dans la MÊME frame), la façade accumule l'union d'un pas et invalide une
+ * fois, parce qu'`invalidate` abandonne le job de cuisson en cours et qu'un
+ * appel par trait sur seize frames ne laisserait jamais une tuile finir.
+ * Les mettre ici aurait imposé la politique du pinceau à un lot de soixante.
+ */
+function enrolerTrait(rec: StrokeRec): void {
+  rec.epoch = epoch
+  mountStroke(rec)
+  if (rec.mesh) mounted.push(rec)
+  recentStrokes.push(rec)
+  if (recentStrokes.length > 64) recentStrokes.shift()
+}
 /** Vue trop dense pour des meshes individuels → tuiles raster. */
 /**
  * LE NŒUD OÙ NAÎT L'ENCRE — **un seul endroit**, et c'est tout l'objet de cette
@@ -17333,11 +17362,7 @@ function endStroke(): void {
     if (liveLocked) stack.notifyLockedContent()
     // la gomme pixel exige le depth buffer, donc un render target par calque
     if (liveIsErase) stack.notifyEraseContent()
-    rec.epoch = epoch
-    mountStroke(rec)
-    if (rec.mesh) mounted.push(rec)
-    recentStrokes.push(rec)
-    if (recentStrokes.length > 64) recentStrokes.shift()
+    enrolerTrait(rec)
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     // GOMME MULTI-CALQUES (T16a) : les bandes SŒURS, une par autre calque de la
     // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
@@ -21658,14 +21683,10 @@ installTexte(
            */
           false, alpha, stack.activeId, 0, false, false,
         )
-        rec.epoch = epoch
-        mountStroke(rec)
-        if (rec.mesh) mounted.push(rec)
-        // Même entretien que tout trait neuf, branche par branche : sans
+        // Même entretien que tout trait neuf, par la porte commune : sans
         // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
         // purge avant que la tuile qui le porte soit recuite (leçon n°49).
-        recentStrokes.push(rec)
-        if (recentStrokes.length > 64) recentStrokes.shift()
+        enrolerTrait(rec)
         tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
         persist.markDirty(rec.id)
         ops.push({ type: 'add', id: rec.id })
@@ -23030,6 +23051,78 @@ const api = creerApi({
     camera.dirty = true
   },
   toast,
+  /**
+   * LES PORTES DE T2 — la façade dessine, et elle ne connaît du moteur que ces
+   * signatures. `poserTrait` fait EXACTEMENT ce que fait le relâché du pinceau :
+   * `addStroke`, puis `enrolerTrait`, la porte commune aux trois créateurs de
+   * traits du moteur. Le semis `?seed=` n'enrôle rien parce qu'il tourne avant
+   * que la file de montage et les tuiles existent ; un trait posé en cours de
+   * session, lui, doit s'y inscrire ou il sera démonté par la purge avant sa
+   * recuisson (leçon n°49).
+   *
+   * ⚠️ NI `tiles.invalidate` NI `stack.touch` ICI, et c'est un correctif de
+   * garde : `TileField.invalidate` abandonne le job de cuisson en cours, donc
+   * un appel PAR TRAIT sur un lot découpé en seize frames relance puis retue
+   * la cuisson à chaque frame et aucune tuile ne finit jamais. La façade
+   * accumule l'union des emprises d'un pas et appelle `rafraichirEmprise` UNE
+   * fois — voir `dessin.ts`.
+   */
+  poserTrait: (o) => {
+    const rec = addStroke(
+      o.points, o.ox, o.oy, o.drawZoom, o.brosse, o.couleur,
+      // Jamais verrouillé en épaisseur : un trait posé par la façade doit
+      // grossir avec le dessin, comme l'encre tracée à côté de lui.
+      false,
+      o.alpha, o.layerId, o.nd,
+    )
+    enrolerTrait(rec)
+    return rec.id
+  },
+  /**
+   * L'EMPRISE D'UN PAS, invalidée d'un coup — l'union des bbox monde des traits
+   * que ce pas a posés, dans les unités du nœud où ils sont nés, plus la
+   * vignette du calque qui les porte.
+   */
+  rafraichirEmprise: (e) => {
+    tiles.invalidate(e.wx0, e.wy0, e.wx1, e.wy1)
+    stack.touch(e.layerId)
+  },
+  /**
+   * LA BUTÉE DE ZOOM DU DOCUMENT, et le zoom demandé RAMENÉ AUX MÊMES UNITÉS —
+   * les deux ensemble, parce que les comparer est un piège d'unité (n°50) :
+   * `drawZoom` est LOCAL au nœud `nd` depuis la levée de la borne absolue,
+   * `plafondZoom` est une grandeur de la RACINE. La conversion est celle
+   * d'`addStroke`, `drawZoomRacine`, et elle reste ici — la façade ne connaît
+   * pas la table des nœuds.
+   *
+   * L'API NE PEUT PAS FAIRE CE QUE LA MAIN NE PEUT PAS : la main ne dessine
+   * jamais plus profond que `buteeEffective`, puisque c'est elle qui borne son
+   * zoom. Un cadre minuscule (`w: 1e-300` → `drawZoom` 10^303) contournerait ce
+   * mur et empoisonnerait `maxDrawZoomDoc`, donc la butée de tout le document.
+   */
+  buteeDeZoom: (drawZoom, nd) => ({
+    demande: drawZoomRacine(drawZoom, nd),
+    butee: camera.buteeEffective,
+  }),
+  profilBrosse: (kind) => {
+    // Le nom est déjà contraint à `BrushKind` par l'`enum` du schéma : la
+    // validation a eu lieu dans le pas drainé, avant d'arriver ici.
+    const p = tools.brushParams(kind as ToolKind)
+    return { geo: p.geo, size: p.size, alpha: p.alpha }
+  },
+  repereParId: (id) => repereParId(id),
+  calqueCourant: () => stack.activeId,
+  refusDeCalque: (layerId) => {
+    // LES MÊMES DEUX REFUS que le posé de pinceau et que le texte, par la même
+    // porte : une exception ici serait une exception à retenir, et un refus
+    // muet serait indiscernable d'un bug.
+    const rec = stack.layers().find((l) => l.id === layerId)
+    if (rec === undefined) return `Calque ${layerId} inconnu`
+    if (stack.isLocked(layerId)) return `Calque ${layerId} verrouillé — déverrouille-le pour y poser de l’encre`
+    if (!stack.effVisible(rec)) return `Calque ${layerId} masqué — rends-le visible pour y poser de l’encre`
+    return null
+  },
+  marquerSale: (id) => persist.markDirty(id),
 })
 ;(window as unknown as Record<string, unknown>).encre = api
 /**
@@ -23123,6 +23216,27 @@ app.ticker.add(
     rebaseBrut: REBASE_BRUT,
   }),
   strokes,
+  mounted: () => mounted.length,
+  /**
+   * SONDE DES TUILES — le nombre de cuissons ABANDONNÉES et le nombre de traits
+   * récents épinglés contre la purge. Les deux servent au banc de la façade :
+   * un lot de chemins qui invaliderait par TRAIT tuerait la cuisson à chaque
+   * frame (`jobsAbandonnes` monte comme le nombre de traits au lieu du nombre
+   * de pas), et un trait non enrôlé dans `recents` serait démonté en vue dense
+   * avant d'être recuit (leçon n°49).
+   */
+  tuiles: () => ({
+    invalidations: tiles.invalidations,
+    jobsAbandonnes: tiles.jobsAbandonnes,
+    recents: recentStrokes.length,
+  }),
+  /** Ce trait est-il enrôlé dans les structures de rendu ? (leçon n°49) */
+  enrole: (id: number) => {
+    const s = strokes[id]
+    return s === undefined
+      ? null
+      : { monte: mounted.includes(s), recent: recentStrokes.includes(s), epoch: s.epoch }
+  },
   /**
    * SONDE DU RÉ-ANCRAGE (zoom profond, phase 1, T2) — `docs/zoom-profond.md`
    * §2.4 l'exige NOMMÉMENT, et pour une raison précise : « un livelock est

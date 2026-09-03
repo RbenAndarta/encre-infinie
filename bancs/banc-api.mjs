@@ -424,18 +424,793 @@ await jouer('BANC — API interne window.encre', async (j) => {
      */
     const couperSabote = await page.evaluate(async () => {
       const btn = document.getElementById('pilotage-couper')
-      btn.replaceWith(btn.cloneNode(true))
+      const clone = btn.cloneNode(true)
+      btn.replaceWith(clone)
       const mort = document.getElementById('pilotage-couper')
       const p1 = window.encre.appeler('session.etat')
       const p2 = window.encre.appeler('api.version')
       mort.click()
       const apres = window.encre.etat().file.enAttente
       await Promise.all([p1, p2])
+      /**
+       * ⚠️ LE SABOTAGE NE SURVIT PAS À SON CAS, et c'est un correctif : sans
+       * cette remise en place, le bouton restait MORT pour tout le reste du
+       * banc. Le cas T2 « Couper en pleine reprise » cliquait alors sur un
+       * bouton sans écouteur et mesurait un lot qui va jusqu'au bout — un banc
+       * vert pour une raison qui n'a rien à voir avec ce qu'il affirme.
+       */
+      clone.replaceWith(btn)
       return apres
     })
     j.cas('contre-preuve · « la file se vide même quand le bouton n’a plus de handler » doit TOMBER',
       'enAttente 0 après un clic sur un bouton mort', `enAttente ${couperSabote}`,
       couperSabote === 0, { contrePreuve: true })
+
+    /* ─────────────────── T2 — le cadre « mille » et les chemins ─────────── */
+
+    /** BANC 4 — LE PARSEUR : les dix commandes, absolu et relatif, Z et A. */
+    const parseur = [
+      ['M puis L absolus', 'M 100 100 L 900 100', 2],
+      ['l relatif', 'M 100 100 l 800 0', 2],
+      ['H et V', 'M 100 100 H 900 V 500', 3],
+      ['h et v relatifs', 'M 100 100 h 800 v 400', 3],
+      ['C cubique', 'M 100 500 C 100 100 900 100 900 500', 2],
+      ['S enchaînée', 'M 100 500 C 100 300 300 100 500 100 S 900 300 900 500', 2],
+      ['Q quadratique', 'M 100 500 Q 500 100 900 500', 2],
+      ['T enchaînée', 'M 100 500 Q 300 300 500 500 T 900 500', 2],
+      ['A arc', 'M 300 500 A 200 200 0 1 1 700 500', 2],
+      ['Z ferme sur le premier point', 'M 200 200 L 800 200 L 800 800 Z', 3],
+    ]
+    for (const [nom, d, minPts] of parseur) {
+      const r = await appeler(page, 'dessin.chemins', {
+        cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+        chemins: [{ d, brosse: 'tech', taille: 4, couleur: '#101010' }],
+      })
+      const n = r.ok
+        ? await page.evaluate((id) => window.__encre.strokes[id].points.length / 3, r.sortie.ids[0])
+        : 0
+      j.cas(`parseur · ${nom}`, `1 trait, ≥ ${minPts} points`,
+        `ok ${r.ok} · ${r.ok ? `${r.sortie.ids.length} trait(s), ${n} points` : r.erreur.message}`,
+        r.ok === true && r.sortie.ids.length === 1 && n >= minPts)
+    }
+
+    const malFormé = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 100 100 L 900 Q', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('parseur · un `d` malformé rend « entree-invalide » AVEC sa position',
+      'code "entree-invalide" · message contenant "position"',
+      `code ${malFormé.erreur?.code} · ${malFormé.erreur?.message}`,
+      malFormé.ok === false && malFormé.erreur.code === 'entree-invalide' &&
+        /position \d+/.test(malFormé.erreur.message))
+    j.cas('contre-preuve · « le parseur accepte tout » doit TOMBER',
+      'un d malformé passe', `ok ${malFormé.ok}`, malFormé.ok === true, { contrePreuve: true })
+
+    /**
+     * `Z` NE PREND AUCUN ARGUMENT — et sans ce refus, un nombre derrière lui
+     * entrait en répétition implicite, ne consommait rien, et la page se
+     * figeait sur une chaîne de vingt caractères. Un refus nommé, jamais un
+     * navigateur bloqué.
+     */
+    const zArgs = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 100 100 L 900 100 Z 5 5', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('parseur · un argument derrière `Z` est REFUSÉ (et ne fige pas la page)',
+      'code "entree-invalide" · message nommant Z et sa position',
+      `ok ${zArgs.ok} · ${zArgs.erreur?.message ?? ''}`,
+      zArgs.ok === false && zArgs.erreur.code === 'entree-invalide' &&
+        zArgs.erreur.message.includes('Z') && /position \d+/.test(zArgs.erreur.message))
+
+    /**
+     * LE PLAFOND DE POINTS D'UN CHEMIN. `bezierPoints` cesse d'émettre à
+     * `POINTS_MAX_BEZIER` et remplace la fin du parcours par UN segment droit :
+     * une géométrie fausse, muette. La façade lit le signal (`plafond + 1`) et
+     * REFUSE, en disant quoi faire.
+     */
+    const enorme = 'M 0 0 C 0 -100000000 200000000 -100000000 200000000 0'
+    const tronque = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: enorme, brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('un chemin qui dépasse le plafond d’échantillonnage rend « budget », jamais une courbe tronquée',
+      'code "budget" · message disant de découper',
+      `ok ${tronque.ok} · code ${tronque.erreur?.code} · ${tronque.erreur?.message ?? ''}`,
+      tronque.ok === false && tronque.erreur.code === 'budget' &&
+        tronque.erreur.message.includes('découpe'))
+    /** GARDE DE PRÉMISSE : la MÊME courbe, mille fois plus petite, PASSE. */
+    const memeCourbePetite = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 0 C 0 -400 800 -400 800 0', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('contre-preuve · « toute cubique est refusée pour budget » doit TOMBER (garde de prémisse)',
+      'la même courbe à l’échelle du cadre est refusée',
+      `ok ${memeCourbePetite.ok} · ${memeCourbePetite.erreur?.code ?? ''}`,
+      memeCourbePetite.ok === false, { contrePreuve: true })
+
+    /** LE CADRE : 1000 unités = la largeur du cadre, une unité = un px de dessin. */
+    const traceCadre = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 5000, y: 7000, w: 2000, h: 2000 },
+      chemins: [{ d: 'M 0 0 L 1000 0', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const geoCadre = await page.evaluate((id) => {
+      const s = window.__encre.strokes[id]
+      return {
+        ox: s.originX, oy: s.originY, dz: s.drawZoom, nd: s.nd ?? 0,
+        dernierX: s.points[(s.points.length / 3 - 1) * 3],
+        dernierY: s.points[(s.points.length / 3 - 1) * 3 + 1],
+      }
+    }, traceCadre.sortie.ids[0])
+    j.cas('cadre boîte · l’origine du trait est le coin du cadre, drawZoom = 1000/w',
+      'ox 5000 · oy 7000 · drawZoom 0,5 · nd 0',
+      `ox ${geoCadre.ox} · oy ${geoCadre.oy} · dz ${geoCadre.dz} · nd ${geoCadre.nd}`,
+      geoCadre.ox === 5000 && geoCadre.oy === 7000 && geoCadre.dz === 0.5 && geoCadre.nd === 0)
+    j.cas('cadre boîte · 1000 unités de cadre = 1000 px de dessin (donc 2000 unités monde)',
+      'dernier point x ≈ 1000 · y ≈ 0',
+      `x ${geoCadre.dernierX.toFixed(3)} · y ${geoCadre.dernierY.toFixed(3)}`,
+      Math.abs(geoCadre.dernierX - 1000) < 0.5 && Math.abs(geoCadre.dernierY) < 0.5)
+
+    /**
+     * L'ENCRE EXISTE À L'ÉCRAN, et pas seulement dans `strokes[]` — le rendu
+     * prime sur le texte. C'est la PREMIÈRE tranche qui dessine : un
+     * enregistrement juste dans un document invisible serait un succès
+     * indiscernable d'un échec (n°64). On pose une barre magenta en travers de
+     * la vue et on lit le pixel du canvas composé.
+     */
+    const avantPix = await page.evaluate(() => window.__encre.pick(640, 128))
+    const barre = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 100 100 L 900 100', brosse: 'tech', taille: 24, couleur: '#ff00ff' }],
+    })
+    await frame(page, 6)
+    const apresPix = await page.evaluate(() => window.__encre.pick(640, 128))
+    const magenta = (p) => p[0] > 180 && p[2] > 180 && p[1] < 110
+    j.cas('cadre vue · l’encre posée par la façade est VISIBLE au pixel',
+      'le pixel du milieu de la barre est magenta',
+      `ok ${barre.ok} · avant [${avantPix}] → après [${apresPix}]`,
+      barre.ok === true && magenta(apresPix))
+    j.cas('contre-preuve · « ce pixel était DÉJÀ magenta avant la commande » doit TOMBER',
+      'magenta avant de poser quoi que ce soit', `avant [${avantPix}]`,
+      magenta(avantPix), { contrePreuve: true })
+
+    /**
+     * UN TRAIT DE LA FAÇADE EST ENRÔLÉ COMME UN TRAIT DE LA MAIN. `addStroke`
+     * seul ne suffit pas : sans `mountStroke` il n'a pas de mesh, et sans
+     * `recentStrokes` la purge le démonte en vue DENSE avant que la tuile qui
+     * le porte soit recuite — il disparaît, sans erreur (leçon n°49). Les
+     * trois créateurs de traits du moteur passent par la même porte.
+     */
+    /**
+     * ⚠️ L'ORACLE EST UN TRAIT DE LA MAIN, pas une valeur écrite d'avance.
+     * « Monté » ne veut pas dire « a un mesh » : sous le moteur chunké — le
+     * défaut — `mountStroke` route le trait dans le champ fusionné et ne crée
+     * AUCUN mesh individuel, donc `mounted` reste vide pour tout le monde,
+     * pinceau compris. Affirmer `monte === true` aurait mesuré le moteur
+     * legacy. On trace donc un vrai trait à la pointe et on compare.
+     */
+    await geste(cdp, segment(700, 600, 860, 640, 10), { type: 'pen' })
+    await frame(page, 4)
+    const etalon = await page.evaluate(() => window.__encre.enrole(window.__encre.strokes.length - 1))
+    const enrole = await page.evaluate((id) => window.__encre.enrole(id), barre.sortie.ids[0])
+    j.cas('un trait posé par la façade est enrôlé EXACTEMENT comme un trait de la main',
+      'même montage, même épinglage dans les récents, epoch écrit',
+      `façade ${JSON.stringify(enrole)} · main ${JSON.stringify(etalon)}`,
+      enrole !== null && enrole.recent === true && enrole.epoch > 0 &&
+        enrole.recent === etalon.recent && enrole.monte === etalon.monte)
+    /**
+     * GARDE DE PRÉMISSE SUR L'INSTRUMENT : `recent` n'est pas vrai pour tout le
+     * monde. Le trait 0 du SEMIS n'est enrôlé nulle part — il est posé avant que
+     * la file de montage existe. Ce cas doit donc tomber.
+     */
+    const enroleSemis = await page.evaluate(() => window.__encre.enrole(0))
+    j.cas('contre-preuve · « tout trait du document est dans les récents » doit TOMBER',
+      'le trait 0 du semis est épinglé lui aussi', JSON.stringify(enroleSemis),
+      enroleSemis.recent === true, { contrePreuve: true })
+
+    /**
+     * UN REPÈRE QUI N'EXISTE PAS SE DIT « inconnu », et l'état de session
+     * reste INCHANGÉ — c'est la dette de T1, où `session.cadre` enregistrait
+     * le cadre avant de le résoudre.
+     */
+    const repereFantome = await appeler(page, 'session.cadre', { cadre: { type: 'repere', id: 987654 } })
+    const cadreApresRefus = await page.evaluate(() => window.encre.etat().cadre)
+    j.cas('cadre · un repère inexistant rend « inconnu » et NOMME l’identifiant',
+      'code "inconnu" · message contenant 987654',
+      `ok ${repereFantome.ok} · code ${repereFantome.erreur?.code} · ${repereFantome.erreur?.message ?? ''}`,
+      repereFantome.ok === false && repereFantome.erreur.code === 'inconnu' &&
+        repereFantome.erreur.message.includes('987654'))
+    j.cas('cadre · le refus laisse le cadre de session INTACT (jamais un état que rien n’a demandé)',
+      'cadre de session toujours { type: "vue" }',
+      JSON.stringify(cadreApresRefus), cadreApresRefus.type === 'vue')
+
+    /**
+     * UN CADRE DONT L'ÉCHELLE N'EXISTE PAS. `w` fini et positif ne suffit pas :
+     * un `w` DÉNORMAL passe le test d'entrée et rend `drawZoom = Infinity`.
+     * Descendu dans `addStroke`, ce zoom-là écrirait `maxDrawZoomDoc = Infinity`
+     * et empoisonnerait la butée de zoom du DOCUMENT ENTIER, jusqu'au
+     * rechargement — un cadre d'une commande refermerait le zoom de la main.
+     */
+    const buteeAvant = await page.evaluate(() => window.__encre.camera.plafondZoom)
+    const denormal = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1e-320, h: 1e-320 },
+      chemins: [{ d: 'M 0 0 L 100 0', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('cadre · une largeur DÉNORMALE est refusée avant d’atteindre le moteur',
+      'code "entree-invalide" · message nommant le cadre et son drawZoom',
+      `ok ${denormal.ok} · ${denormal.erreur?.message ?? ''}`,
+      denormal.ok === false && denormal.erreur.code === 'entree-invalide' &&
+        denormal.erreur.message.includes('cadre'))
+
+    /**
+     * L'API NE PEUT PAS FAIRE CE QUE LA MAIN NE PEUT PAS. Un cadre de 10⁻³⁰⁰
+     * donne un `drawZoom` de 10³⁰³ — profondeur que la main ne peut pas
+     * atteindre, puisque son zoom bute à `plafondZoom`. Le refus est `budget` :
+     * ce n'est pas une entrée mal formée, c'est une demande que ce document ne
+     * peut pas honorer, et le message donne les deux grandeurs.
+     */
+    const horsButee = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1e-300, h: 1e-300 },
+      chemins: [{ d: 'M 0 0 L 100 0', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const buteeApres = await page.evaluate(() => window.__encre.camera.plafondZoom)
+    j.cas('cadre · un zoom au-delà de la butée du document est refusé « budget »',
+      'code "budget" · message nommant la butée',
+      `ok ${horsButee.ok} · code ${horsButee.erreur?.code} · ${horsButee.erreur?.message ?? ''}`,
+      horsButee.ok === false && horsButee.erreur.code === 'budget' &&
+        horsButee.erreur.message.includes('butée'))
+    j.cas('cadre · les deux refus laissent la butée de zoom du document INTACTE',
+      'plafondZoom inchangé', `${buteeAvant} → ${buteeApres}`,
+      buteeAvant === buteeApres && Number.isFinite(buteeApres))
+    const petitCadre = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 0.01, h: 0.01 },
+      chemins: [{ d: 'M 0 0 L 100 0', brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('contre-preuve · « tout petit cadre est refusé » doit TOMBER (garde de prémisse)',
+      'un cadre de 0,01 unité monde (drawZoom 10⁵, sous la butée 10¹¹) est refusé lui aussi',
+      `ok ${petitCadre.ok} · ${petitCadre.erreur?.code ?? ''}`,
+      petitCadre.ok === false, { contrePreuve: true })
+
+    /**
+     * LE PROFIL DE PRESSION, EN ABSCISSE CURVILIGNE. `fin>plein>fin` doit
+     * rendre un trait plus appuyé AU MILIEU qu'à ses deux bouts — et le
+     * troisième canal des points est le seul endroit où cela se lit, puisque
+     * `simulatePressure` est faux par construction.
+     */
+    const avecPression = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 500 L 1000 500', brosse: 'pen', taille: 8, couleur: '#101010', pression: 'fin>plein>fin' }],
+    })
+    const profil = await page.evaluate((id) => {
+      const p = window.__encre.strokes[id].points
+      const n = p.length / 3
+      const pr = []
+      for (let i = 0; i < n; i++) pr.push(p[i * 3 + 2])
+      return { debut: pr[0], milieu: pr[Math.floor(n / 2)], fin: pr[n - 1], n }
+    }, avecPression.sortie.ids[0])
+    j.cas('pression · « fin>plein>fin » appuie au MILIEU et s’allège aux deux bouts',
+      'p(milieu) > p(début) et > p(fin)',
+      `début ${profil.debut} · milieu ${profil.milieu} · fin ${profil.fin} (${profil.n} points)`,
+      profil.milieu > profil.debut + 0.2 && profil.milieu > profil.fin + 0.2)
+    const sansProfil = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 600 L 1000 600', brosse: 'pen', taille: 8, couleur: '#101010' }],
+    })
+    const plat = await page.evaluate((id) => {
+      const p = window.__encre.strokes[id].points
+      const n = p.length / 3
+      return { debut: p[2], milieu: p[Math.floor(n / 2) * 3 + 2] }
+    }, sansProfil.sortie.ids[0])
+    j.cas('contre-preuve · « la pression varie même SANS profil demandé » doit TOMBER',
+      'p(milieu) ≠ p(début) sur un chemin sans profil',
+      `début ${plat.debut} · milieu ${plat.milieu}`,
+      Math.abs(plat.milieu - plat.debut) > 0.2, { contrePreuve: true })
+
+    /** BANC 2 — `dessin.trait` REND LE MÊME ENREGISTREMENT QUE LE SEMIS. */
+    const bit = await page.evaluate(async () => {
+      const E = window.__encre
+      // Le trait 0 du semis `?seed=1` : sa géométrie et son profil exacts.
+      const s = E.strokes[0]
+      const pts = []
+      for (let i = 0; i < s.points.length / 3; i++) {
+        pts.push([s.points[i * 3], s.points[i * 3 + 1], s.points[i * 3 + 2]])
+      }
+      const r = await window.encre.appeler('dessin.trait', {
+        // u = 1 et a = 0 : une unité de cadre EST un px de dessin, et l'origine
+        // du cadre est celle du trait — la triade sort donc identique.
+        cadre: { type: 'boite', x: s.originX, y: s.originY, w: 1000, h: 1000, nd: 0 },
+        points: pts,
+        profil: { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false },
+        couleur: s.color,
+        opacite: 1,
+      })
+      if (!r.ok) return { erreur: r.erreur.message }
+      const t = E.strokes[r.sortie.id]
+      const memesOctets =
+        s.points.length === t.points.length &&
+        new Uint8Array(s.points.buffer, s.points.byteOffset, s.points.byteLength).every(
+          (o, i) => o === new Uint8Array(t.points.buffer, t.points.byteOffset, t.points.byteLength)[i])
+      return {
+        memesOctets,
+        ox: s.originX === t.originX, oy: s.originY === t.originY,
+        dz: s.drawZoom === t.drawZoom, nd: (s.nd ?? 0) === (t.nd ?? 0),
+        couleur: s.color === t.color, alpha: s.alpha === t.alpha,
+        brosse: JSON.stringify(s.brush) === JSON.stringify(t.brush),
+      }
+    })
+    j.cas('dessin.trait · l’enregistrement est BIT-IDENTIQUE à celui du semis',
+      'points identiques octet à octet · triade, couleur, alpha et brosse identiques',
+      JSON.stringify(bit),
+      bit.memesOctets === true && bit.ox && bit.oy && bit.dz && bit.nd &&
+        bit.couleur && bit.alpha && bit.brosse)
+    const bitSabote = await page.evaluate(async () => {
+      const E = window.__encre
+      const s = E.strokes[0]
+      const pts = []
+      for (let i = 0; i < s.points.length / 3; i++) {
+        // UN point déplacé de 7 unités : l'instrument doit le VOIR (leçon n°104
+        // — une contre-preuve sabote l'instrument, elle ne redit pas le défaut).
+        pts.push([s.points[i * 3] + (i === 1 ? 7 : 0), s.points[i * 3 + 1], s.points[i * 3 + 2]])
+      }
+      const r = await window.encre.appeler('dessin.trait', {
+        cadre: { type: 'boite', x: s.originX, y: s.originY, w: 1000, h: 1000, nd: 0 },
+        points: pts,
+        profil: { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false },
+        couleur: s.color, opacite: 1,
+      })
+      const t = E.strokes[r.sortie.id]
+      return s.points.every((v, i) => v === t.points[i])
+    })
+    j.cas('contre-preuve · un point décalé de 7 unités DOIT casser l’identité bit à bit',
+      'octets identiques', `identiques ${bitSabote}`, bitSabote === true, { contrePreuve: true })
+
+    /**
+     * `profil` ET `brosse` ENSEMBLE : deux façons de dire la même chose, dont
+     * une seule serait lue. Le refus NOMME l'alternative plutôt que de laisser
+     * la brosse demandée disparaître en silence.
+     */
+    const deuxProfils = await appeler(page, 'dessin.trait', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      points: [[0, 0, 0.5], [100, 100, 0.5]],
+      profil: { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false },
+      brosse: 'pen', taille: 12, couleur: '#101010',
+    })
+    j.cas('dessin.trait · `profil` et `brosse` ensemble sont REFUSÉS (jamais un réglage muet)',
+      'code "entree-invalide" · message nommant profil et brosse',
+      `ok ${deuxProfils.ok} · ${deuxProfils.erreur?.message ?? ''}`,
+      deuxProfils.ok === false && deuxProfils.erreur.code === 'entree-invalide' &&
+        deuxProfils.erreur.message.includes('profil') && deuxProfils.erreur.message.includes('brosse'))
+    const profilSeul = await appeler(page, 'dessin.trait', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      points: [[0, 0, 0.5], [100, 100, 0.5]],
+      profil: { size: 6, thinning: 0.55, streamline: 0.35, simulatePressure: false },
+      couleur: '#101010',
+    })
+    j.cas('contre-preuve · « dessin.trait refuse tout `profil` » doit TOMBER (garde de prémisse)',
+      'un profil brut SEUL est refusé', `ok ${profilSeul.ok} · ${profilSeul.erreur?.code ?? ''}`,
+      profilSeul.ok === false, { contrePreuve: true })
+
+    /**
+     * LA PRESSION D'UN POINT BRUT EST BORNÉE COMME CELLE D'UN CHEMIN. Les deux
+     * portes de la façade écrivent dans le MÊME troisième canal, celui qui
+     * multiplie la largeur : `dessin.chemins` bornait la sienne à [0, 1] par le
+     * schéma `pression`, `dessin.trait` ne bornait rien du tout.
+     */
+    const pressionFolle = await appeler(page, 'dessin.trait', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      points: [[0, 0, 0.5], [100, 100, 7]],
+      brosse: 'pen', taille: 6, couleur: '#101010',
+    })
+    j.cas('dessin.trait · une pression hors [0, 1] est refusée et le point fautif est NOMMÉ',
+      'code "entree-invalide" · message nommant points[1][2]',
+      `ok ${pressionFolle.ok} · ${pressionFolle.erreur?.message ?? ''}`,
+      pressionFolle.ok === false && pressionFolle.erreur.code === 'entree-invalide' &&
+        pressionFolle.erreur.message.includes('points[1][2]'))
+    const pointCourt = await appeler(page, 'dessin.trait', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      points: [[0, 0, 0.5], [100, 100, 0.5], [1, 2, 3, 4]],
+      brosse: 'pen', taille: 6, couleur: '#101010',
+    })
+    j.cas('dessin.trait · un point de quatre nombres est refusé',
+      'code "entree-invalide" · message nommant points[2]',
+      `ok ${pointCourt.ok} · ${pointCourt.erreur?.message ?? ''}`,
+      pointCourt.ok === false && pointCourt.erreur.message.includes('points[2]'))
+    const pressionSaine = await appeler(page, 'dessin.trait', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      points: [[0, 0, 0.5], [100, 100, 1], [200, 100]],
+      brosse: 'pen', taille: 6, couleur: '#101010',
+    })
+    j.cas('contre-preuve · « dessin.trait refuse toute pression » doit TOMBER (garde de prémisse)',
+      'p = 1 et un point sans pression sont refusés eux aussi',
+      `ok ${pressionSaine.ok} · ${pressionSaine.erreur?.message ?? ''}`,
+      pressionSaine.ok === false, { contrePreuve: true })
+
+    /** BANC 1 — 40 CHEMINS PENDANT UN GESTE RÉEL DE 3 s. */
+    const quaranteChemins = []
+    for (let k = 0; k < 40; k++) {
+      const y = 20 + k * 24
+      quaranteChemins.push({
+        d: `M 20 ${y} C 260 ${y - 40} 740 ${y + 40} 980 ${y}`,
+        brosse: 'pen', taille: 5, couleur: '#203040', pression: 'fin>plein>fin',
+      })
+    }
+    await page.evaluate(() => { window.__bancAvant = window.encre.etat().file })
+    // Le geste RÉEL commence et NE SE RELÂCHE PAS.
+    await geste(cdp, segment(200, 700, 210, 700, 2), { type: 'pen', sansRelache: true })
+    await page.evaluate((chemins) => {
+      window.__bancGros = window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+        chemins,
+      })
+      return true
+    }, quaranteChemins)
+    // 3 s de geste, échantillonnées comme une vraie main.
+    const t0 = Date.now()
+    let k = 0
+    while (Date.now() - t0 < 3000) {
+      k++
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: 210 + (k % 400), y: 700 + ((k * 7) % 60),
+        button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.6,
+      })
+      await frame(page, 1)
+    }
+    const pendant = await page.evaluate(() => window.encre.etat().file)
+    const avantDrainees = await page.evaluate(() => window.__bancAvant.drainees)
+    const avantFramesDrainees = await page.evaluate(() => window.__bancAvant.framesDrainees)
+    j.cas('40 chemins soumis pendant un geste de 3 s : la file n’a RIEN drainé',
+      'drainees inchangé · framesSautees ≥ 30',
+      `drainees ${pendant.drainees} (avant ${avantDrainees}) · framesSautees ${pendant.framesSautees}`,
+      pendant.drainees === avantDrainees && pendant.framesSautees >= 30)
+    const traitsPendant = await page.evaluate(() => window.__encre.strokes.length)
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: 300, y: 720, button: 'left', buttons: 0,
+      clickCount: 1, pointerType: 'pen', force: 0,
+    })
+    await frame(page, 40)
+    const gros = await page.evaluate(async () => ({
+      r: await window.__bancGros, file: window.encre.etat().file,
+      traits: window.__encre.strokes.length,
+    }))
+    j.cas('au relâché, les 40 chemins sont posés — et pas une seule frame avant',
+      '40 ids · aucun trait de chemin au document pendant le geste',
+      `ok ${gros.r.ok} · ${gros.r.ok ? gros.r.sortie.ids.length : gros.r.erreur.message} ids · traits ${traitsPendant} → ${gros.traits}`,
+      gros.r.ok === true && gros.r.sortie.ids.length === 40 &&
+        gros.traits - traitsPendant === 41 /* les 40 chemins + le trait de la main */)
+    /**
+     * ⚠️ CE QUE CE LOT-CI NE PROUVE PAS. Quarante chemins d'environ 170 points
+     * coûtent 2 à 5 ms MESURÉES : ils sont posés en une ou deux frames, et la
+     * REPRISE n'est donc pas vraiment exercée — le nombre de frames dépend de
+     * la charge de la machine, pas d'une règle. On dit ce qui est vrai et ce
+     * qui est stable : le lot part d'un souffle et aucune frame de file ne
+     * s'allonge. La découpe se prouve plus bas, sur un lot qui déborde
+     * vraiment (leçon n°104 : une règle non exercée par l'instrument n'est
+     * qu'une intention).
+     */
+    /**
+     * LA GARDE DE GESTE, NEUTRALISÉE SUR LE SUJET LUI-MÊME. Le relâché ci-dessus
+     * EST la neutralisation : c'est la seule chose qui a changé entre « rien
+     * n'a drainé » et « les 40 chemins sont posés ». Affirmer le contraire doit
+     * donc tomber — sinon le cas précédent aurait pu mesurer une file morte
+     * plutôt qu'une file gardée.
+     */
+    j.cas('contre-preuve · « la file reste bloquée même APRÈS le relâché » doit TOMBER',
+      'drainees inchangé une fois la garde de geste levée',
+      `drainees ${avantDrainees} → ${gros.file.drainees}`,
+      gros.file.drainees === avantDrainees, { contrePreuve: true })
+    /**
+     * ⚠️ LE SEUIL EST CELUI DE LA SPEC (§ 9, cas 1) — UNE FRAME —, PAS UN
+     * SERRAGE DE MON CRU, et l'écart entre les deux se mesure.
+     *
+     * J'avais posé « ≤ 8 ms, deux budgets ». Sur dix passages de ce banc, le
+     * même lot a rendu 3,5 · 3,8 · 5,1 · 7,8 · 9,1 ms selon la charge de la
+     * machine (deux serveurs de dev et un Chrome tournent à côté) : le seuil
+     * tombait du bon ou du mauvais côté au hasard, et un banc qui rougit par
+     * tirage au sort n'apprend plus rien.
+     *
+     * Ce que la file peut PROMETTRE, elle, est écrit dans son propre contrat :
+     * le budget est testé AVANT un pas, jamais pendant, donc un pas peut le
+     * dépasser et rien ne l'en empêche. La grandeur qui a un sens pour la
+     * sensation est celle que la spec demande : aucune frame de file au-delà
+     * de 16,7 ms.
+     *
+     * ⚠️ LE COMPTE DE FRAMES FLOTTE POUR LA MÊME RAISON — mesuré +1, +2, +3 et
+     * +4 sur le même lot. La borne n'est donc pas un chiffre relevé, c'est un
+     * raisonnement : environ 6 ms de travail sous un budget de 3 ms font deux à
+     * cinq frames, et DIX laisse la marge de la charge machine tout en
+     * attrapant encore le vrai défaut — une file qui ne poserait qu'un chemin
+     * par frame en mettrait quarante.
+     */
+    j.cas('les 40 chemins sont drainés d’un souffle au relâché, sans frame longue',
+      'framesDrainees +10 au plus (un chemin par frame en ferait 40) · execMaxMs ≤ 16,7 ms (spec § 9)',
+      `framesDrainees ${avantFramesDrainees} → ${gros.file.framesDrainees} · execMaxMs ${gros.file.execMaxMs} ms`,
+      gros.file.framesDrainees - avantFramesDrainees <= 10 && gros.file.execMaxMs <= 16.7)
+
+    /**
+     * LA DÉCOUPE, EXERCÉE POUR DE VRAI. 64 chemins de ~2 700 points : le lot
+     * dépasse largement les 3 ms, donc `pas()` DOIT rendre la main et reprendre
+     * à la frame suivante. Sans geste : ce qui est mesuré ici est la reprise,
+     * pas la garde de geste.
+     */
+    let dDense = 'M 20 500'
+    for (let seg = 0; seg < 8; seg++) dDense += ' C 20 100 980 100 980 500 C 980 900 20 900 20 500'
+    const lourd = []
+    for (let n = 0; n < 64; n++) lourd.push({ d: dDense, brosse: 'pen', taille: 5, couleur: '#405060' })
+    const avantLourd = await page.evaluate(() => window.encre.etat().file)
+    const tuilesAvant = await page.evaluate(() => window.__encre.tuiles())
+    const apresLourd = await page.evaluate(async (chemins) => {
+      const r = await window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'boite', x: 40000, y: 40000, w: 1000, h: 1000 },
+        chemins,
+      })
+      return { r, file: window.encre.etat().file, tuiles: window.__encre.tuiles() }
+    }, lourd)
+    const dFrames = apresLourd.file.framesDrainees - avantLourd.framesDrainees
+    const dInval = apresLourd.tuiles.invalidations - tuilesAvant.invalidations
+    j.cas('un lot qui DÉBORDE le budget est découpé : il reprend frame après frame',
+      '64 ids · framesDrainees +3 au moins',
+      `ok ${apresLourd.r.ok} · ${apresLourd.r.ok ? apresLourd.r.sortie.ids.length : apresLourd.r.erreur.message} ids · framesDrainees +${dFrames}`,
+      apresLourd.r.ok === true && apresLourd.r.sortie.ids.length === 64 && dFrames >= 3)
+    j.cas('le coût de la file DANS une frame ne perd jamais une frame',
+      'execMaxMs ≤ 16,7 ms (budget 3 ms + le chemin qui déborde, borné par le plafond de points)',
+      `execMaxMs ${apresLourd.file.execMaxMs} ms`, apresLourd.file.execMaxMs <= 16.7)
+
+    /**
+     * UNE INVALIDATION PAR PAS, JAMAIS PAR TRAIT.
+     *
+     * `TileField.invalidate` abandonne le job de cuisson en cours. Appelée une
+     * fois par trait sur un lot découpé, elle relance puis retue la cuisson à
+     * chaque frame : aucune tuile ne finit, la zone reste vide, et RIEN ne le
+     * dit — pas d'erreur, pas de frame perdue. La façade accumule donc l'union
+     * des emprises d'un pas et n'appelle qu'une fois.
+     *
+     * ⚠️ L'ORACLE EST LE COMPTEUR D'APPELS, pas celui de cuissons abandonnées :
+     * `jobsAbandonnes` ne monte que si une cuisson était en vol, donc il répond
+     * zéro à vue claire quel que soit le défaut — un instrument qui ne peut pas
+     * dire non. Les deux sont rendus, un seul est asserté.
+     */
+    j.cas('un lot découpé invalide les tuiles UNE fois par pas, pas une fois par trait',
+      `≤ ${dFrames} invalidations (le nombre de pas), pour 64 traits`,
+      `invalidations +${dInval} · pas ${dFrames} · traits 64 · jobs abandonnés +${apresLourd.tuiles.jobsAbandonnes - tuilesAvant.jobsAbandonnes}`,
+      dInval <= dFrames && dInval < 64)
+    /**
+     * GARDE DE PRÉMISSE : le compteur sait-il monter jusqu'à 64 ? On repose les
+     * mêmes formes par 64 appels ATOMIQUES (`dessin.trait`), qui invalident
+     * chacun le leur — c'est exactement le régime que le lot découpé évite.
+     * Ce cas doit donc tomber.
+     */
+    const invalAtomiques = await page.evaluate(async () => {
+      const avant = window.__encre.tuiles().invalidations
+      const pts = [[0, 0, 0.5], [200, 200, 0.5]]
+      for (let n = 0; n < 64; n++) {
+        await window.encre.appeler('dessin.trait', {
+          cadre: { type: 'boite', x: 60000, y: 60000 + n, w: 1000, h: 1000 },
+          points: pts, brosse: 'pen', taille: 4, couleur: '#607080',
+        })
+      }
+      return window.__encre.tuiles().invalidations - avant
+    })
+    j.cas('contre-preuve · « 64 traits n’invalident jamais 64 fois » doit TOMBER',
+      '64 appels atomiques invalident moins de 64 fois',
+      `invalidations +${invalAtomiques} pour 64 appels`,
+      invalAtomiques < 64, { contrePreuve: true })
+
+    /**
+     * « COUPER » EN PLEINE REPRISE — le lot est coupé après quelques pas. Les
+     * chemins déjà posés RESTENT (ils sont dans l'historique, ⌘Z les défait),
+     * et le refus les NOMME : un dessin à moitié posé dont personne ne connaît
+     * la frontière serait un état sans sortie (règle UX de Reda).
+     */
+    const coupeEnVol = await page.evaluate(async (chemins) => {
+      const avant = window.__encre.strokes.length
+      const p = window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'boite', x: 80000, y: 80000, w: 1000, h: 1000 },
+        chemins,
+      })
+      await new Promise((r) => {
+        let k = 0
+        const t = () => (++k >= 4 ? r() : requestAnimationFrame(t))
+        requestAnimationFrame(t)
+      })
+      document.getElementById('pilotage-couper').click()
+      const r = await p
+      const ids = r.erreur?.detail?.ids ?? []
+      return {
+        code: r.erreur?.code ?? null,
+        poses: ids.length,
+        demandes: r.erreur?.detail?.demandes ?? null,
+        // Les traits nommés existent-ils VRAIMENT au document ?
+        reels: ids.filter((id) => window.__encre.strokes[id] !== undefined && !window.__encre.strokes[id].deleted).length,
+        gagnes: window.__encre.strokes.length - avant,
+      }
+    }, lourd)
+    j.cas('« Couper » en pleine reprise : le refus NOMME les traits déjà posés',
+      'code "annule" · 1 ≤ posés < 64 · tous réels au document',
+      JSON.stringify(coupeEnVol),
+      coupeEnVol.code === 'annule' && coupeEnVol.poses >= 1 && coupeEnVol.poses < 64 &&
+        coupeEnVol.reels === coupeEnVol.poses && coupeEnVol.gagnes === coupeEnVol.poses &&
+        coupeEnVol.demandes === 64)
+    j.cas('contre-preuve · « une coupure rend le document à son état d’avant » doit TOMBER',
+      'aucun trait gagné après la coupure', `gagnés ${coupeEnVol.gagnes}`,
+      coupeEnVol.gagnes === 0, { contrePreuve: true })
+
+    /**
+     * LE CALQUE VERROUILLÉ ENTRE DEUX PAS. Un lot s'étale sur seize frames ;
+     * entre deux, la main peut verrouiller le calque visé. La garde se REPREND
+     * à chaque pas, sinon la façade écrirait dans un calque que la main venait
+     * de fermer.
+     */
+    const verrouEnVol = await page.evaluate(async (chemins) => {
+      const avant = window.__encre.strokes.length
+      const actif = window.__encre.stack.activeId
+      const p = window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'boite', x: 90000, y: 90000, w: 1000, h: 1000 },
+        chemins,
+      })
+      await new Promise((r) => {
+        let k = 0
+        const t = () => (++k >= 4 ? r() : requestAnimationFrame(t))
+        requestAnimationFrame(t)
+      })
+      window.__encre.stack.setLocked(actif, true)
+      const r = await p
+      window.__encre.stack.setLocked(actif, false)
+      return {
+        code: r.erreur?.code ?? null,
+        message: r.erreur?.message ?? '',
+        poses: (r.erreur?.detail?.ids ?? []).length,
+        gagnes: window.__encre.strokes.length - avant,
+      }
+    }, lourd)
+    j.cas('un calque verrouillé EN COURS de lot arrête la reprise et nomme ce qui est passé',
+      'code "verrou" · message « verrouillé » · 1 ≤ posés < 64 · document cohérent',
+      JSON.stringify(verrouEnVol),
+      verrouEnVol.code === 'verrou' && verrouEnVol.message.includes('verrouillé') &&
+        verrouEnVol.poses >= 1 && verrouEnVol.poses < 64 &&
+        verrouEnVol.gagnes === verrouEnVol.poses)
+    const apresDeverrou = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 95000, y: 95000, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 0 0 L 500 0', brosse: 'pen', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('contre-preuve · « le calque reste verrouillé après le lot » doit TOMBER',
+      'un chemin posé après le déverrouillage est refusé',
+      `ok ${apresDeverrou.ok} · ${apresDeverrou.erreur?.code ?? ''}`,
+      apresDeverrou.ok === false, { contrePreuve: true })
+    /**
+     * GARDE DE PRÉMISSE SUR L'INSTRUMENT : `framesDrainees` compte-t-il des
+     * DRAINAGES, ou des frames ? À file vide, il ne doit pas bouger — sinon le
+     * cas ci-dessus mesurerait le passage du temps et non la reprise.
+     */
+    const aVide = await page.evaluate(() => window.encre.etat().file.framesDrainees)
+    await frame(page, 20)
+    const aVideApres = await page.evaluate(() => window.encre.etat().file.framesDrainees)
+    j.cas('contre-preuve · « framesDrainees monte à file VIDE » doit TOMBER (garde de prémisse)',
+      'framesDrainees +3 au moins sur 20 frames sans rien à drainer',
+      `framesDrainees ${aVide} → ${aVideApres}`,
+      aVideApres - aVide >= 3, { contrePreuve: true })
+
+    /**
+     * ⚠️ CE BLOC EST EN FIN DE BANC, ET C'EST L'INSTRUMENT QUI L'EXIGE.
+     * `execMaxMs` est un maximum CUMULÉ depuis l'ouverture de la page : un
+     * chemin coûteux joué plus haut le fait monter, et tous les cas de temps
+     * qui suivent héritent de sa valeur sans plus rien mesurer de ce qu'ils
+     * nomment. Ce qui coûte cher se joue donc APRÈS ce qui se chronomètre.
+     */
+    const execAvantPoly = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+
+    /**
+     * LE SEGMENT GÉANT — UN REFUS DOIT COÛTER MOINS CHER QUE CE QU'IL REFUSE.
+     *
+     * La densité adaptative lit une LONGUEUR, et aucun schéma ne borne les
+     * coordonnées d'un `d` — c'est juste, ce sont des coordonnées.
+     * `M 0 0 L 1000000000 0`, vingt caractères, demandait donc 333 millions de
+     * points, et `linePoints` les ALLOUE avant que la garde de points puisse
+     * refuser quoi que ce soit. Mesuré sur l'arbre d'avant le correctif, dans le
+     * pas drainé : `L 10^6` → execMaxMs 15,8 ms (une frame perdue), `L 10^7` →
+     * **286 ms**, `L 10^9` → tas saturé, onglet mort. Le nombre d'intervalles
+     * est maintenant plafonné au reste de capacité du chemin.
+     *
+     * Les CINQ commandes qui produisent un segment droit passent par la même
+     * porte, et le banc les prend toutes — `L`, `H`, `V`, le `Z` de fermeture
+     * et l'arc dégénéré (rayon nul), qui retombe sur une droite.
+     */
+    const execAvantGeant = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    const geants = [
+      ['L', 'M 0 0 L 1000000000 0'],
+      ['H', 'M 0 0 H 1000000000'],
+      ['V', 'M 0 0 V 1000000000'],
+      /**
+       * ⚠️ LE POINT LOINTAIN EST ATTEINT PAR UNE CUBIQUE PLATE, et non par un
+       * `L` : le `L` refuserait le premier et le `Z` ne serait jamais lu — le
+       * cas aurait été vert sans jamais exercer la fermeture. Une cubique dont
+       * les deux contrôles sont sur la corde est plate à la première mesure,
+       * donc elle coûte deux points et pose la position courante à 10⁹.
+       */
+      ['Z de fermeture', 'M 0 0 C 0 0 1000000000 0 1000000000 0 Z'],
+      ['arc de rayon nul', 'M 0 0 A 0 0 0 0 0 1000000000 0'],
+    ]
+    for (const [nom, d] of geants) {
+      const g = await page.evaluate(async (d) => {
+        const t0 = performance.now()
+        const r = await window.encre.appeler('dessin.chemins', {
+          cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+          chemins: [{ d, brosse: 'tech', taille: 4, couleur: '#101010' }],
+        })
+        return {
+          ms: Math.round(performance.now() - t0),
+          code: r.erreur?.code ?? 'ok',
+          exec: window.encre.etat().file.execMaxMs,
+        }
+      }, d)
+      j.cas(`segment géant · ${nom} de 10⁹ unités est refusé SANS allouer ses 333 millions de points`,
+        'code "budget" · execMaxMs sous une frame (16,7 ms) · aller-retour sous 100 ms',
+        `code ${g.code} · execMaxMs ${g.exec} ms · aller-retour ${g.ms} ms`,
+        g.code === 'budget' && g.exec <= 16.7 && g.ms < 100)
+    }
+    const execApresGeant = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    j.cas('les cinq refus de segment géant n’ont RIEN coûté au pire temps de file de la session',
+      'execMaxMs inchangé (il aurait bondi à 286 ms sur l’arbre d’avant)',
+      `execMaxMs ${execAvantGeant} → ${execApresGeant} ms`,
+      execApresGeant === execAvantGeant)
+
+    /**
+     * UNE POLYLIGNE DE 300 SOMMETS — ce qu'un modèle écrit naturellement, et ce
+     * qui butait sur un mur ARITHMÉTIQUE et non géométrique : `linePoints`
+     * rendait seize intervalles par segment quelle que soit sa longueur, donc
+     * 4 800 points pour trois cents petits traits, donc `budget` sur une entrée
+     * parfaitement raisonnable. La densité suit maintenant la taille de brosse.
+     */
+    let poly = 'M 20 20'
+    for (let n = 1; n <= 300; n++) poly += ` L ${20 + n * 3} ${20 + (n % 2) * 6}`
+    const polyligne = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: poly, brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    const nPoly = polyligne.ok
+      ? await page.evaluate((id) => window.__encre.strokes[id].points.length / 3, polyligne.sortie.ids[0])
+      : 0
+    j.cas('une polyligne de 300 sommets courts PASSE (le plafond ne borne plus l’usage)',
+      '1 trait, bien sous les 4 096 points',
+      `ok ${polyligne.ok} · ${polyligne.ok ? `${nPoly} points` : polyligne.erreur.message}`,
+      polyligne.ok === true && nPoly >= 300 && nPoly < 4096)
+    /**
+     * GARDE DE PRÉMISSE, ET C'EST LA DENSITÉ QU'ELLE ISOLE : les MÊMES 300
+     * sommets, avec des segments seize fois plus longs, redemandent seize
+     * intervalles chacun — l'ancien régime — et retombent en `budget`. Le
+     * plafond n'a pas disparu ; c'est le mur d'usage qui a disparu.
+     */
+    let polyLongue = 'M 20 20'
+    for (let n = 1; n <= 300; n++) polyLongue += ` L ${20 + n * 48} ${20 + (n % 2) * 96}`
+    const polyDense = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: polyLongue, brosse: 'tech', taille: 4, couleur: '#101010' }],
+    })
+    j.cas('contre-preuve · « le plafond de points ne mord plus jamais » doit TOMBER',
+      '300 segments de 48 unités (16 intervalles chacun) passent eux aussi',
+      `ok ${polyDense.ok} · ${polyDense.erreur?.code ?? ''}`,
+      polyDense.ok === true, { contrePreuve: true })
+
+    /**
+     * LE COÛT D'UN CHEMIN SEUL, DIT PLUTÔT QUE TU. Le grain de reprise est le
+     * CHEMIN — un `addStroke` ne se coupe pas en deux — donc un chemin unique
+     * assez lourd DÉBORDE le budget de 3 ms, et rien ne peut l'en empêcher. Ce
+     * qui le borne est le plafond de points : au pire une frame, jamais deux.
+     * On le chiffre au lieu de le taire.
+     */
+    const execApresPoly = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    j.cas('le pire chemin LÉGAL coûte au plus une frame, pas deux',
+      'execMaxMs ≤ 16,7 ms (le grain de reprise est le chemin, il ne se coupe pas)',
+      `execMaxMs ${execAvantPoly} → ${execApresPoly} ms sur une polyligne de 300 segments longs`,
+      execApresPoly <= 16.7)
+    /**
+     * GARDE DE PRÉMISSE SUR L'INSTRUMENT. `execMaxMs` sait-il monter ? Si le
+     * compteur était mort — figé à zéro, jamais écrit — les six cas de temps
+     * ci-dessus seraient verts sans rien mesurer. Il vaut plusieurs
+     * millisecondes à ce point du banc ; « il ne dépasse jamais 1 ms » doit
+     * donc tomber.
+     */
+    j.cas('contre-preuve · « execMaxMs ne dépasse jamais 1 ms » doit TOMBER (garde de prémisse)',
+      'le pire temps de file de la session tient sous 1 ms',
+      `execMaxMs ${execApresPoly} ms`, execApresPoly <= 1, { contrePreuve: true })
 
     j.cas('page saine', '0 erreur JS remontée',
       erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
