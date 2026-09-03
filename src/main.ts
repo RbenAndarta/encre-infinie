@@ -45,6 +45,7 @@ import {
   rectPoints,
   tournerPoints,
 } from './primitives'
+import { creerApi } from './api/index'
 import { DebugOverlay } from './debug'
 import {
   COULEURS,
@@ -23007,6 +23008,44 @@ window.addEventListener('keyup', (e) => {
   rectPoints,
   tournerPoints,
 }
+
+/**
+ * LA FAÇADE (sous-projet 1). Un SEUL point de contact avec `src/api/` — c'est
+ * ce qui rend la contrainte de bundle (+30 ko gzip) vérifiable et la règle
+ * « aucun appel de la façade dans le chemin chaud » structurelle : la flèche
+ * va de la façade vers l'hôte, jamais l'inverse.
+ *
+ * ⚠️ `window.encre` et `window.__encre` COEXISTENT et ne se confondent pas :
+ * `__encre` est une sonde de banc (aucune promesse de stabilité),
+ * `encre` est l'API publique, curée, versionnée, documentée.
+ */
+const api = creerApi({
+  build: __ENCRE_BUILD__,
+  gesteEnCours: gestureActive,
+  camera,
+  stack,
+  history,
+  strokes,
+  repeindre: () => {
+    camera.dirty = true
+  },
+  toast,
+})
+;(window as unknown as Record<string, unknown>).encre = api
+/**
+ * LE DRAINAGE A LIEU APRÈS LE RENDU, et `UPDATE_PRIORITY.UTILITY` est ce qui
+ * le garantit : `Application` de Pixi ajoute sa passe de rendu à
+ * `UPDATE_PRIORITY.LOW`, qui s'exécute avant `UTILITY`. C'est le même ressort
+ * que le ticker de capture du rejeu vidéo, et pour la même raison —
+ * travailler sur une frame déjà peinte.
+ */
+app.ticker.add(
+  () => {
+    api.drainer(performance.now())
+  },
+  undefined,
+  UPDATE_PRIORITY.UTILITY,
+)
 
 // Hook de dev (tests automatisés, inspection console).
 ;(window as unknown as Record<string, unknown>).__encre = {

@@ -1887,6 +1887,45 @@
       body.sans-sauvegarde #toast {
         top: 100px;
       }
+      /* BADGE DE PILOTAGE (API interne, sous-projet 1). Même matériau et même
+         couloir que `#sans-sauvegarde`, mais à DROITE : les deux peuvent être
+         là en même temps, et deux messages centrés au même `top` sont un seul
+         message lisible. `--accent` et pas `--alerte` : rien n'est en panne,
+         quelque chose pilote. */
+      #pilotage {
+        position: fixed;
+        top: 52px;
+        right: 16px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: var(--charbon);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-left: 3px solid var(--accent);
+        border-radius: var(--rayon-petit);
+        padding: 7px 12px;
+        font: 0.75rem -apple-system, sans-serif;
+        backdrop-filter: var(--flou);
+        z-index: 71;
+      }
+      #pilotage[hidden] {
+        display: none;
+      }
+      #pilotage button {
+        flex: none;
+        padding: 4px 9px;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-petit);
+        font: inherit;
+        font-size: 0.6875rem;
+        cursor: pointer;
+      }
+      #pilotage button:hover {
+        background: var(--surface-survol);
+      }
       /* Loupe de pipette (vague 5, T10) — cercle scindé : moitié HAUTE = la
          couleur visée, moitié BASSE = la couleur courante. Le scindé est ce qui
          rend la pipette lisible : sans lui, on ne saurait pas si la couleur
@@ -3912,7 +3951,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -5005,6 +5044,15 @@
       <span id="sans-sauvegarde-texte"></span>
       <button id="sans-sauvegarde-export" type="button">Exporter maintenant</button>
       <button id="sans-sauvegarde-recharger" type="button">Recharger</button>
+    </div>
+    <!-- BADGE DE PILOTAGE (API interne, sous-projet 1) : l'indicateur ET la
+         sortie de tout ce qui pilote le canvas sans la main de l'utilisateur.
+         Écrit en dur ici comme le reste du chrome — zéro construction, rien à
+         payer tant que personne ne pilote. `polite` et non `assertive` : rien
+         ne tombe, quelque chose travaille. -->
+    <div id="pilotage" role="status" aria-live="polite" hidden>
+      <span id="pilotage-texte"></span>
+      <button id="pilotage-couper" type="button">Couper</button>
     </div>
     <!-- REJEU VIDÉO (vague 10, T8) : le mode MODAL. Le voile GÈLE l'entrée (il
          intercepte les gestes sans rien cacher) et le bandeau porte les deux
