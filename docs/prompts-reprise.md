@@ -19,10 +19,12 @@
 > - Plan d'exécution du sous-projet 1 : `docs/superpowers/plans/2026-09-02-api-interne.md`
 >   (format writing-plans : une tâche par tranche, étapes cochables, code réel).
 >
-> **Ordre du run** : sous-projet 1 (T1→T7, tas 1 inclus en T3) → tranches du
-> tas 2 → **écrire le plan** du sous-projet 2 (skill writing-plans, agent
-> Opus, depuis sa spec et les interfaces RÉELLES du 1) → sous-projet 2 →
-> plan puis sous-projet 3 → dossier de gate global.
+> **Ordre du run (RÉVISÉ 03/09 02:20 par Reda : agent intégré PARQUÉ en fin
+> de projet — pas d'IA par clé API, seulement par l'abonnement de
+> l'utilisateur = MCP)** : sous-projet 1 (P1-P3, T1→T7) → tranches du tas 2
+> → **écrire le plan** du sous-projet 3 MCP (skill writing-plans, agent
+> Opus, depuis sa spec et les interfaces RÉELLES du 1) → sous-projet 3 →
+> dossier de gate global. Le sous-projet 2 ne se fait PAS maintenant.
 >
 > **Régime (inchangé, non négociable)** : `docs/protocole-modif.md` à chaque
 > tranche (auto-checklist 6 classes → garde `hot-path-guard` en **Opus**,

@@ -1,5 +1,19 @@
 # Chantier « Dessiner avec l'IA » — cap d'ensemble
 
+> **RÉVISION DU 2026-09-03 (Reda, 02:20)** : « je ne veux pas de cette
+> fonctionnalité maintenant sauf si l'utilisateur peut l'utiliser avec un
+> abonnement Claude, pas avec une API Claude ». Il n'existe aucun moyen
+> officiel pour qu'une app tierce consomme l'abonnement Claude d'un
+> utilisateur : seule une clé API le permet. **Le sous-projet 2 (agent
+> intégré + serveur relais) est donc PARQUÉ en fin de projet** — structure
+> et idée conservées, spec gardée telle quelle. **Le chemin « abonnement »
+> est le MCP (sous-projet 3)** : l'utilisateur branche Encre Infinie dans
+> SON Claude Desktop / Claude Code, et c'est son abonnement qui travaille.
+> Ordre révisé : **API interne (en cours) → tas 2 UX des outils → MCP →
+> hors onglet + doc**. L'API interne reste le socle des deux et des tests de
+> Reda en dev. Tout ce qui suit et qui mentionne l'agent intégré comme
+> prochaine étape est à lire avec cette révision.
+
 Date : 2026-09-02. Décisions prises avec Reda en brainstorming, dans l'ordre :
 
 1. Usage : **les deux, vivant d'abord** (piloter le canvas ouvert, puis les

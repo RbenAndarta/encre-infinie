@@ -161,7 +161,10 @@ PRÉPARÉ, DÉMARRE SUR LE « GO » DE REDA.** Cap : `docs/superpowers/specs/
 agent intégré + relais → MCP) + analyse des améliorations fonctionnelles
 (tas 1 géométrie partagée `src/primitives.ts` AVANT T2, tas 2 UX outils avant
 l'agent) ; plan d'exécution `docs/superpowers/plans/2026-09-02-api-interne.md`
-(10 tâches P1-P3, T1-T7). Régime : bandeau violet en tête de
+(10 tâches P1-P3, T1-T7). **Révision Reda 03/09 : l'agent intégré (IA par
+clé API + relais) est PARQUÉ en fin de projet ; la seule porte IA est le MCP
+(abonnement Claude de l'utilisateur) ; ordre = API → UX outils → MCP.**
+Régime : bandeau violet en tête de
 `docs/prompts-reprise.md` (garde bloquante en Opus, banc, un commit par
 tranche, gates DIFFÉRÉS → gate global, jamais de merge sur main). Le gate
 manuel de la campagne ci-dessous reste dû, Reda le joue en parallèle.
