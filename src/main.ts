@@ -13,8 +13,32 @@ import {
 } from 'pixi.js'
 import { dansUnChamp, capteLesFleches } from './champs'
 import { quickShape, type ShapeResult } from './quickshape'
-import { ellipsePoints, linePoints } from './primitives'
-import * as primitives from './primitives'
+// UN SEUL import de `./primitives`, et il est NOMMÉ : `linePoints` et
+// `ellipsePoints` sont appelées à chaque `pointermove` d'un QuickShape, où un
+// binding direct vaut mieux qu'un accès de propriété sur un objet de namespace.
+// Les douze autres ne servent qu'à la sonde de banc posée en fin de fichier ;
+// la liste est donc manuelle, et une fonction ajoutée au module devra y être
+// ajoutée aussi — le banc le dit bruyamment (`P.machin is not a function`).
+//
+// `ellipseSegments` est ALIASÉE parce que main.ts en a encore sa propre copie
+// locale : cette collision de noms EST la dette que la tranche P4 lèvera en
+// rebranchant `marqueePoly` sur le module.
+import {
+  arcPoints,
+  boiteDuGeste,
+  boiteDuGestePlat,
+  ellipsePlat,
+  ellipsePoints,
+  ellipseSegments as ellipseSegmentsPartagee,
+  etoilePoints,
+  linePoints,
+  polyPoints,
+  polygonePoints,
+  rectArrondiPoints,
+  rectPlat,
+  rectPoints,
+  tournerPoints,
+} from './primitives'
 import { DebugOverlay } from './debug'
 import {
   COULEURS,
@@ -22957,7 +22981,22 @@ window.addEventListener('keyup', (e) => {
 
 // Les primitives, exposées pour le banc de géométrie : elles n'ont ni état ni
 // unité, donc les exposer ne donne accès à rien du document.
-;(window as unknown as Record<string, unknown>).__primitives = primitives
+;(window as unknown as Record<string, unknown>).__primitives = {
+  arcPoints,
+  boiteDuGeste,
+  boiteDuGestePlat,
+  ellipsePlat,
+  ellipsePoints,
+  ellipseSegments: ellipseSegmentsPartagee,
+  etoilePoints,
+  linePoints,
+  polyPoints,
+  polygonePoints,
+  rectArrondiPoints,
+  rectPlat,
+  rectPoints,
+  tournerPoints,
+}
 
 // Hook de dev (tests automatisés, inspection console).
 ;(window as unknown as Record<string, unknown>).__encre = {

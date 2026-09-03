@@ -50,7 +50,7 @@ const BASE_ATTENDUE = '0da15cc'
 /**
  * LE MAINTIEN, ET POURQUOI UN `waitForTimeout` NE SUFFIT PAS.
  *
- * `quickShapeArme()` (main.ts:15875) demande DEUX choses à la fois : la pointe
+ * `quickShapeArme()` (main.ts:15901) demande DEUX choses à la fois : la pointe
  * IMMOBILE depuis plus de `QS_MAINTIEN_MS` = 1 000 ms, **et** PRÉSENTE — un
  * `pointermove` reçu il y a moins de `QS_PRESENCE_MS` = 100 ms. C'est le
  * correctif du constat n°19 : un stylet sorti de proximité ne produit ni
@@ -112,7 +112,7 @@ const identite = () => ({
  * triade `originX/originY/drawZoom`. Les octets et non les valeurs — c'est le
  * seul niveau où « bit-identique » veut dire quelque chose, et le seul qui
  * attrape un signe de zéro retourné (le piège nommé au commentaire
- * d'`endStroke`, main.ts:17178).
+ * d'`endStroke`, main.ts:17203).
  *
  * ⚠️ CE QU'IL NE VOIT PAS, ET IL FAUT LE DIRE (leçon n°122). `s.points` est un
  * **Float32Array** : ces octets sont ceux du DOCUMENT, pas ceux du calcul. Les
@@ -655,18 +655,25 @@ await jouer('BANC — primitives partagées', async (j) => {
           const a = dirs[k]
           const plat = window.__mesure(P.rectPoints(a[0], a[1], a[2], a[3], 0.5), true).aireSignee
           const rond = window.__mesure(P.rectArrondiPoints(a[0], a[1], a[2], a[3], 25, 0.5), true).aireSignee
-          if (Math.sign(plat) !== Math.sign(rond) || Math.abs(Math.abs(plat) - 10000) > 1e-9) accord = false
+          // Le signe n'est pas seulement « le même des deux côtés » : pour ce
+          // parcours, la formule du lacet vaut exactement dx · dy. On exige
+          // donc la VALEUR du signe, sans quoi deux générateurs renversés
+          // ensemble passeraient d'accord.
+          const attendu = Math.sign((a[2] - a[0]) * (a[3] - a[1]))
+          if (Math.sign(plat) !== attendu || Math.sign(rond) !== attendu ||
+              Math.abs(Math.abs(plat) - 10000) > 1e-9) accord = false
           out.push(k + ' ' + (plat > 0 ? '+' : '−') + Math.abs(plat).toFixed(0) + '/' + (rond > 0 ? '+' : '−') + Math.abs(rond).toFixed(0))
         }
         return { accord, texte: out.join(' · ') }
       })()`)
-      j.cas('P2 · le rayon ne RENVERSE pas le sens du geste : aire signée de même signe à `r = 0` et `r = 25`',
-        'bas-droite + · haut-droite − · haut-gauche + · bas-gauche −, plat et arrondi d’accord',
+      j.cas('P2 · le rayon ne RENVERSE pas le sens du geste : aire signée du signe de `dx · dy`, à `r = 0` comme à `r = 25`',
+        'bas-droite + · haut-droite − · haut-gauche + · bas-gauche − — la valeur du signe, pas seulement l’accord des deux',
         sensGeste.texte, sensGeste.accord === true)
 
       /* ─────────── `ellipseSegments`, ses deux unités devenues paramètres ─────────── */
       const seg = await P(`(() => {
-        // L'oracle : la formule de main.ts:8030, recopiée avec sa constante
+        // L'oracle : la formule d'ellipseSegments (main.ts:8053-8056),
+        // recopiée avec sa constante
         // MARQUEE_ERR_PX = 0,5 et son plancher d'UN PIXEL ÉCRAN.
         const main = (r) => Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(r, 1) / (2 * 0.5)))))
         let ident = true
@@ -754,6 +761,254 @@ await jouer('BANC — primitives partagées', async (j) => {
         'les deux générateurs doivent accepter n = 3 sans broncher',
         `polygone : ${refus.polyOk} | étoile : ${refus.etoileOk}`,
         refus.polyOk !== 'PAS LEVÉ' || refus.etoileOk !== 'PAS LEVÉ', { contrePreuve: true })
+
+      /* ─────────── `tournerPoints` et `ellipsePlat`, mesurées ─────────── */
+      await page.evaluate(() => {
+        // Le tableau PLAT d'`ellipsePlat` remis en points, pour que `__mesure`
+        // et `__ecartMin` le lisent comme n'importe quelle autre forme.
+        window.__enPaires = (plat) => {
+          const o = []
+          for (let i = 0; i < plat.length; i += 2) o.push([plat[i], plat[i + 1], 0.5])
+          return o
+        }
+      })
+
+      /**
+       * LA ROTATION D'UN QUART DE TOUR, ET POURQUOI PAS `Object.is` ICI.
+       *
+       * `Math.cos(Math.PI / 2)` vaut 6,123·10⁻¹⁷ et non zéro : aucune rotation
+       * d'un quart de tour n'est exacte en flottant, et exiger l'égalité au bit
+       * sur ses quatre sommets serait exiger que la bibliothèque
+       * mathématique mente. Deux des quatre sommets tombent juste, deux portent
+       * un résidu de 3,06·10⁻¹⁵ — on mesure donc à 10⁻¹², treize ordres de
+       * grandeur sous le côté du carré.
+       *
+       * S'y ajoute la propriété qu'une rotation DOIT tenir exactement : elle ne
+       * change ni l'aire ni le SENS de parcours. Une matrice dont un signe
+       * serait inversé rendrait des sommets tout aussi plausibles, mais une aire
+       * signée renversée.
+       */
+      const rota = await P(`(() => {
+        const carre = P.rectPoints(0, 0, 100, 100, 0.5)
+        const tourne = P.tournerPoints(carre, 50, 50, Math.PI / 2)
+        const attendus = [[100, 0], [100, 100], [0, 100], [0, 0]]
+        let pire = 0
+        for (let s = 0; s < 4; s++) {
+          const p = tourne[s * 16]
+          pire = Math.max(pire, Math.abs(p[0] - attendus[s][0]), Math.abs(p[1] - attendus[s][1]))
+        }
+        return {
+          pire,
+          aireAvant: window.__mesure(carre, true).aireSignee,
+          aireApres: window.__mesure(tourne, true).aireSignee,
+          neuf: tourne !== carre && tourne[0] !== carre[0],
+        }
+      })()`)
+      j.cas('P2 · `tournerPoints` d’un quart de tour : les quatre sommets tournent, l’aire SIGNÉE ne bouge pas',
+        'sommets à 1e-12 près · aire signée +10 000 avant comme après · tableau neuf',
+        `écart max ${rota.pire.toExponential(3)} · aire ${rota.aireAvant} → ${rota.aireApres} · neuf ${rota.neuf}`,
+        rota.pire < 1e-12 && rota.aireAvant === 10000 && rota.aireApres === 10000 && rota.neuf === true)
+
+      /**
+       * LE NEUTRE, LUI, SE MESURE AU BIT — c'est là qu'`Object.is` a un sens, et
+       * c'est là qu'il attrape ce qu'aucune tolérance ne verrait : le signe d'un
+       * zéro. À `theta = 0`, la voie générale calculerait `cx + dx*1 - dy*0`,
+       * qui rend `+0` là où l'entrée portait `-0`.
+       */
+      const neutreRot = await P(`(() => {
+        const src = [[1, -0, 0.3], [-0, 2, 0.7], [-5.5, -0, 0.1]]
+        const t = P.tournerPoints(src, 0, 0, 0)
+        let auBit = t.length === src.length
+        for (let i = 0; auBit && i < src.length; i++) {
+          for (let k = 0; k < 3; k++) if (!Object.is(src[i][k], t[i][k])) auBit = false
+        }
+        const neufs = t !== src && src.every((p, i) => p !== t[i])
+        return { auBit, neufs, zero: Object.is(t[0][1], -0) }
+      })()`)
+      j.cas('P2 · `tournerPoints` à `theta = 0` : mêmes octets (signe du zéro compris) mais tableaux NEUFS',
+        '`Object.is` sur tous les points · tableau et sous-tableaux neufs · le −0 survit',
+        `au bit ${neutreRot.auBit} · neufs ${neutreRot.neufs} · −0 gardé ${neutreRot.zero}`,
+        neutreRot.auBit === true && neutreRot.neufs === true && neutreRot.zero === true)
+
+      /**
+       * L'ELLIPSE TOURNÉE : une rotation ne change pas l'aire. C'est la seule
+       * mesure qui distingue une vraie matrice de rotation d'un cisaillement ou
+       * d'une mise à l'échelle — lesquels rendraient, eux aussi, une ellipse
+       * d'allure parfaitement plausible.
+       */
+      const ellRot = await P(`(() => {
+        const nu = window.__enPaires(P.ellipsePlat([], 0, 0, 200, 80, 64, 0, 1, 0, false))
+        const rot = window.__enPaires(P.ellipsePlat([], 0, 0, 200, 80, 64, 0, 1, Math.PI / 4, false))
+        const an = window.__mesure(nu, false).aire
+        const ar = window.__mesure(rot, false).aire
+        return { an, ar, relatif: Math.abs(ar - an) / an, n: nu.length, m: rot.length }
+      })()`)
+      j.cas('P2 · `ellipsePlat` à `rot = π/4` garde EXACTEMENT l’aire de la même ellipse droite',
+        `aire ${ellRot.an.toFixed(6)} des deux côtés à 1e-9 près · 64 points chacune`,
+        `droite ${ellRot.an.toFixed(6)} · tournée ${ellRot.ar.toFixed(6)} · écart relatif ${ellRot.relatif.toExponential(3)}`,
+        ellRot.relatif < 1e-9 && ellRot.n === 64 && ellRot.m === 64)
+
+      /**
+       * `a0` ET `dir` NE SONT PAS DÉCORATIFS : le premier dit où l'on commence,
+       * le second dans quel sens on tourne — donc, encore une fois, le signe des
+       * croisements de la règle non nulle. On vérifie les deux par leur effet :
+       * le point de départ EST en haut, le suivant a bien avancé de 15° dans le
+       * sens demandé, et l'aire signée change de signe avec `dir`.
+       */
+      const ellDir = await P(`(() => {
+        const h = P.ellipsePlat([], 0, 0, 100, 100, 24, Math.PI / 2, -1, 0, false)
+        const p = P.ellipsePlat([], 0, 0, 100, 100, 24, Math.PI / 2, 1, 0, false)
+        const attX = 100 * Math.cos(5 * Math.PI / 12)
+        const attY = 100 * Math.sin(5 * Math.PI / 12)
+        return {
+          depart: [h[0], h[1]],
+          suivant: [h[2], h[3]],
+          ecart: Math.max(Math.abs(h[2] - attX), Math.abs(h[3] - attY)),
+          horaire: window.__mesure(window.__enPaires(h), false).aireSignee,
+          antihoraire: window.__mesure(window.__enPaires(p), false).aireSignee,
+        }
+      })()`)
+      j.cas('P2 · `a0 = π/2` part EN HAUT et `dir = -1` tourne dans l’autre sens (15° par pas, aire signée renversée)',
+        'départ (0, 100) · suivant à 75° = (25,8819, 96,5926) · aire signée − à dir = −1, + à dir = +1',
+        `départ (${ellDir.depart[0].toExponential(2)}, ${ellDir.depart[1]}) · suivant (${ellDir.suivant[0].toFixed(4)}, ${ellDir.suivant[1].toFixed(4)}) · aires ${ellDir.horaire.toFixed(2)} / ${ellDir.antihoraire.toFixed(2)}`,
+        Math.abs(ellDir.depart[0]) < 1e-12 && ellDir.depart[1] === 100 && ellDir.ecart < 1e-9 &&
+          ellDir.horaire < 0 && ellDir.antihoraire > 0 &&
+          Math.abs(ellDir.horaire + ellDir.antihoraire) < 1e-9)
+
+      /**
+       * ─────────── `ellipsePlat` CONTRE LA BOUCLE QU'ELLE REMPLACERA ───────────
+       *
+       * L'oracle est la boucle d'ellipse de `marqueePoly` (src/main.ts:8110-8114),
+       * RECOPIÉE ICI à la main — pas importée, pas dérivée. C'est ce qui en fait
+       * un oracle : deux écritures indépendantes du même calcul, comparées au
+       * bit. Le premier rapport ne pouvait qu'ARGUMENTER cette équivalence
+       * (« l'addition de zéro et la multiplication par un sont neutres, et la
+       * multiplication est commutative en IEEE 754 ») ; elle est maintenant
+       * mesurée, sur trois jeux dont deux à rayons distincts et centre non nul.
+       */
+      const contreMarquee = await P(`(() => {
+        const oracle = (cx, cy, rx, ry, n) => {
+          const p = []
+          for (let i = 0; i < n; i++) {
+            const t = (i / n) * Math.PI * 2
+            p.push(cx + rx * Math.cos(t), cy + ry * Math.sin(t))
+          }
+          return p
+        }
+        const jeux = [[0, 0, 10, 10, 24], [137.5, -42.25, 210, 60, 24], [-3.75, 987.125, 60, 210, 37]]
+        let accord = true
+        let ecart = 'aucun'
+        let nombres = 0
+        for (const g of jeux) {
+          const a = P.ellipsePlat([], g[0], g[1], g[2], g[3], g[4])
+          const b = oracle(g[0], g[1], g[2], g[3], g[4])
+          nombres += a.length
+          if (a.length !== b.length) { accord = false; ecart = g.join(',') + ' longueur'; continue }
+          for (let i = 0; i < a.length; i++) {
+            if (!Object.is(a[i], b[i])) { accord = false; if (ecart === 'aucun') ecart = g.join(',') + ' nombre ' + i }
+          }
+        }
+        // Le sabotage : le même oracle, avec un rayon vertical décalé de 1 %.
+        const g = jeux[1]
+        const triche = P.ellipsePlat([], g[0], g[1], g[2], g[3], g[4])
+        const decale = oracle(g[0], g[1], g[2], g[3] * 1.01, g[4])
+        const sourd = triche.every((v, i) => Object.is(v, decale[i]))
+        return { accord, ecart, nombres, sourd }
+      })()`)
+      j.cas('P2 · `ellipsePlat` rend au BIT ce que rend la boucle de `marqueePoly` — oracle recopié à la main',
+        '3 jeux · 170 nombres · aucun écart `Object.is`',
+        `${contreMarquee.nombres} nombres comparés · premier écart : ${contreMarquee.ecart}`,
+        contreMarquee.accord === true && contreMarquee.nombres === 170)
+      j.cas('contre-preuve · l’oracle dont le rayon vertical est décalé de 1 % passe QUAND MÊME',
+        'la comparaison au bit doit distinguer deux ellipses de rayons différents',
+        `égalité avec l’ellipse décalée : ${contreMarquee.sourd}`,
+        contreMarquee.sourd === true, { contrePreuve: true })
+
+      /* ─────────── le plafond de côtés MORD, et se relève ─────────── */
+      const plafondCotes = await P(`(() => ({
+        polyDefaut: P.polygonePoints(0, 0, 200, 1000, 0, 0.5).length,
+        polyRelevé: P.polygonePoints(0, 0, 200, 1000, 0, 0.5, 1000).length,
+        etoileDefaut: P.etoilePoints(0, 0, 250, 110, 1000, 0, 0.5).length,
+        etoileRelevé: P.etoilePoints(0, 0, 250, 110, 1000, 0, 0.5, 1000).length,
+      }))()`)
+      j.cas('P2 · demander 1 000 côtés en rend 64 (32 pointes) — et `nMax` permet de les demander vraiment',
+        'polygone 1 025 → 16 001 points · étoile 1 025 → 32 001 points',
+        `polygone ${plafondCotes.polyDefaut} → ${plafondCotes.polyRelevé} · étoile ${plafondCotes.etoileDefaut} → ${plafondCotes.etoileRelevé}`,
+        plafondCotes.polyDefaut === 1025 && plafondCotes.polyRelevé === 16001 &&
+          plafondCotes.etoileDefaut === 1025 && plafondCotes.etoileRelevé === 32001)
+
+      /**
+       * ─────────── LE PLAFOND PASSE LA MÊME GARDE QUE LE PLANCHER ───────────
+       *
+       * `Math.min(nMax, …)` COURT-CIRCUITE l'exigence des trois côtés : avant
+       * cette garde, `nMax = 2` rendait un « polygone » à deux sommets sans que
+       * rien ne lève — le plancher gardé d'un côté, franchi de l'autre. Et un
+       * `nMax` non fini vidait la boucle de sommets, faisant remonter un
+       * `TypeError` anglais depuis `polyPoints`, à trois fonctions de la vraie
+       * cause. On vérifie donc que la borne fautive est NOMMÉE, et que c'est `n`
+       * qui est nommée quand les deux sont invalides.
+       */
+      const refusMax = await P(`(() => {
+        const essai = (f) => { try { f(); return 'PAS LEVÉ' } catch (e) { return e.constructor.name + ' : ' + e.message } }
+        return {
+          poly2: essai(() => P.polygonePoints(0, 0, 200, 6, 0, 0.5, 2)),
+          polyNaN: essai(() => P.polygonePoints(0, 0, 200, 6, 0, 0.5, NaN)),
+          polyNeg: essai(() => P.polygonePoints(0, 0, 200, 6, 0, 0.5, -5)),
+          etoile2: essai(() => P.etoilePoints(0, 0, 250, 110, 6, 0, 0.5, 2)),
+          lesDeux: essai(() => P.polygonePoints(0, 0, 200, 2, 0, 0.5, 2)),
+          valide: essai(() => P.polygonePoints(0, 0, 200, 6, 0, 0.5, 3)),
+        }
+      })()`)
+      j.cas('P2 · un `nMax` sous le plancher (2), non fini ou négatif est REFUSÉ, et le message le NOMME',
+        'RangeError · <forme> : nMax doit être un entier ≥ 3, reçu … — pour 2, NaN, −5, et sur les deux générateurs',
+        `${refusMax.poly2} | ${refusMax.polyNaN} | ${refusMax.polyNeg} | ${refusMax.etoile2}`,
+        refusMax.poly2 === 'RangeError : polygone : nMax doit être un entier ≥ 3, reçu 2' &&
+          refusMax.polyNaN === 'RangeError : polygone : nMax doit être un entier ≥ 3, reçu NaN' &&
+          refusMax.polyNeg === 'RangeError : polygone : nMax doit être un entier ≥ 3, reçu -5' &&
+          refusMax.etoile2 === 'RangeError : étoile : nMax doit être un entier ≥ 3, reçu 2')
+      j.cas('P2 · quand `n` ET `nMax` sont invalides, c’est `n` qui est nommée — la valeur que l’appelant croit fournir',
+        'RangeError · polygone : n doit être un entier ≥ 3, reçu 2',
+        refusMax.lesDeux,
+        refusMax.lesDeux === 'RangeError : polygone : n doit être un entier ≥ 3, reçu 2')
+      /**
+       * ⚠️ SANS CELLE-CI, LES DEUX CAS CI-DESSUS SERAIENT VERTS POUR RIEN : un
+       * `throw` inconditionnel les satisferait tous les deux. Un `nMax` valide
+       * doit passer — et écrêter pour de bon, ce que le compte de points dit.
+       */
+      j.cas('contre-preuve · un `nMax` parfaitement valide (3) lève AUSSI, donc le refus n’est pas inconditionnel',
+        'nMax = 3 sur un hexagone doit passer et rendre un triangle (49 points)',
+        `nMax = 3 → ${refusMax.valide}`,
+        refusMax.valide !== 'PAS LEVÉ', { contrePreuve: true })
+
+      /**
+       * ─────────── LE GESTE DÉGÉNÉRÉ, ÉNONCÉ PLUTÔT QUE PROMIS ───────────
+       *
+       * `pousserDistinct` promet en majuscules qu'aucun point confondu ne sort
+       * d'un congé. Un geste de mesure nulle (`x0 === x1`) en produit pourtant
+       * 32 paires — et c'est normal : le rectangle demandé EST un segment. Rien
+       * ne le refuse (refuser casserait la marquee à la première frame d'un
+       * glisser, qui commence toujours par un déplacement nul) et rien ne le
+       * corrige. Ce cas est donc là pour que la borne de la promesse soit
+       * MESURÉE, et pas seulement écrite dans un commentaire : le jour où un
+       * appelant s'y heurtera, la ligne existera déjà.
+       */
+      const degenere = await P(`(() => {
+        const plat = P.rectPoints(50, 0, 50, 100, 0.5)
+        const rond = P.rectArrondiPoints(50, 0, 50, 100, 25, 0.5)
+        let confondus = 0
+        for (let i = 0; i + 1 < plat.length; i++) {
+          if (plat[i][0] === plat[i + 1][0] && plat[i][1] === plat[i + 1][1]) confondus++
+        }
+        let identiques = plat.length === rond.length
+        for (let i = 0; identiques && i < plat.length; i++) {
+          for (let k = 0; k < 3; k++) if (!Object.is(plat[i][k], rond[i][k])) identiques = false
+        }
+        return { n: plat.length, confondus, identiques }
+      })()`)
+      j.cas('P2 · geste de mesure NULLE : la promesse « aucun point confondu » s’arrête là, et on le dit',
+        '65 points dont 32 paires confondues · le rayon est écrêté à 0, donc `rectArrondiPoints` rend le même tracé au bit',
+        `${degenere.n} points · ${degenere.confondus} paires confondues · identique à rectPoints : ${degenere.identiques}`,
+        degenere.n === 65 && degenere.confondus === 32 && degenere.identiques === true)
 
       /**
        * ─────────── LE SABOTAGE DU CAS 2, ET POURQUOI IL EST NÉCESSAIRE ───────────

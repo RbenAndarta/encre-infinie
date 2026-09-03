@@ -110,7 +110,8 @@ export function polyPoints(sommets: number[][], ferme: boolean, press: number): 
  * un signe, c'est-à-dire la leçon n°66 réinstallée dans le module écrit pour la
  * tuer.
  *
- * Reprise CARACTÈRE POUR CARACTÈRE de `marqueePoly` (main.ts:8062-8073), dont
+ * Reprise CARACTÈRE POUR CARACTÈRE du calcul de boîte de `marqueePoly`
+ * (main.ts:8089-8099), dont
  * elle était la première moitié. « Reprise » et non « déplacée » : tant que la
  * tranche P4 n'a pas rebranché `marqueePoly` sur elle, les deux copies
  * coexistent — une dette NOMMÉE, pas un oubli.
@@ -204,7 +205,7 @@ export function ellipsePlat(
 /**
  * NOMBRE DE SEGMENTS d'une ellipse pour une erreur de flèche donnée.
  *
- * Reprise de `main.ts:8029` (`ellipseSegments`) — même dette de double copie que
+ * Reprise d'`ellipseSegments` (main.ts:8053) — même dette de double copie que
  * `boiteDuGeste`, levée à la P4. Deux choses y deviennent des PARAMÈTRES, parce
  * que c'étaient les deux seules unités que la reprise risquait d'emporter dans
  * un module qui n'en a aucune (leçon n°50) :
@@ -264,6 +265,16 @@ export function rectPoints(x0: number, y0: number, x1: number, y1: number, press
  * rayon. Le seuil ne peut pas être l'égalité stricte non plus : les jonctions
  * arc/côté se ratent d'un `cos(π/2)` — 6·10⁻¹⁷, jamais zéro — et deux points
  * séparés de 10⁻¹⁵ px sont exactement aussi indéfinis que deux points égaux.
+ *
+ * ⚠️ CE QU'ELLE NE PROMET PAS. Elle sépare les points que la CONSTRUCTION d'une
+ * forme fait se rejoindre — raccords de congés, côtés de longueur nulle au
+ * rayon maximal. Elle ne rend pas non dégénérée une forme que l'APPELANT a
+ * demandée dégénérée : un geste de mesure nulle (`x0 === x1`, ou les deux)
+ * décrit un segment ou un point, et le rectangle qu'on en tire est fait de
+ * points confondus par définition, pas par accident de calcul. Aucun
+ * générateur d'ici ne le refuse — refuser casserait la marquee à la première
+ * frame d'un glisser, qui commence toujours par un déplacement nul — et aucun
+ * ne le corrige : c'est à l'appelant de décider ce qu'un geste nul doit donner.
  */
 function pousserDistinct(out: number[][], p: number[], eps: number): void {
   const d = out[out.length - 1]
@@ -287,13 +298,21 @@ function pousserDistinct(out: number[][], p: number[], eps: number): void {
  * construits sur les coins signés `(x0 ± rr, y0 ± rr)` et parcourus dans le
  * sens `sx · sy`, jamais sur un `min`/`max` qui remettrait tout à l'endroit.
  *
- * ⚠️ AUCUN POINT CONFONDU N'EN SORT, et c'est une propriété qu'il a fallu
- * construire, pas constater. Trois pièges s'y cachent : le dernier congé
- * REFERME la forme (il n'y a pas de quatrième côté à échantillonner, seulement
- * un point de fermeture) ; chaque côté partage ses DEUX extrémités avec les
- * congés voisins (on n'en émet que l'intérieur, et les congés fournissent les
- * extrémités exactes) ; et au rayon maximal, deux côtés opposés ont une
- * longueur NULLE — le congé suivant démarre alors là où le précédent finit.
+ * ⚠️ AUCUN POINT CONFONDU N'EN SORT **TANT QUE LE GESTE A UNE ÉTENDUE**, et
+ * c'est une propriété qu'il a fallu construire, pas constater. Trois pièges s'y
+ * cachent : le dernier congé REFERME la forme (il n'y a pas de quatrième côté à
+ * échantillonner, seulement un point de fermeture) ; chaque côté partage ses
+ * DEUX extrémités avec les congés voisins (on n'en émet que l'intérieur, et les
+ * congés fournissent les extrémités exactes) ; et au rayon maximal, deux côtés
+ * opposés ont une longueur NULLE — le congé suivant démarre alors là où le
+ * précédent finit.
+ *
+ * La promesse s'arrête là où le geste s'arrête. À `x0 === x1` (ou `y0 === y1`),
+ * le rayon écrêté vaut 0, on retombe sur `rectPoints`, et celui-ci rend
+ * 65 points dont deux paires de sommets confondus — c'est la forme demandée,
+ * pas un défaut de construction. L'appelant qui trace un geste de mesure nulle
+ * reçoit des points confondus, et c'est à lui de décider s'il veut un trait, un
+ * point, ou rien.
  */
 export function rectArrondiPoints(
   x0: number, y0: number, x1: number, y1: number, r: number, press: number,
@@ -361,23 +380,50 @@ export function rectArrondiPoints(
  * Le PLAFOND, lui, ne lève pas : au-dessus de la borne il y a bien un polygone,
  * seulement plus cher. Un plafond borne un coût, un plancher garde une
  * définition — les deux ne se traitent pas pareil.
+ *
+ * ⚠️ MAIS IL MORD, et il faut le dire aussi clairement que pour
+ * `ellipseSegments` : demander 1 000 côtés en rend 64, et le tracé qui revient
+ * n'est pas « le même en moins cher », c'est un AUTRE polygone. C'est pourquoi
+ * le plafond est un paramètre de l'appelant (`nMax`) et non une constante
+ * cachée ici : celui qui veut ses 1 000 côtés les demande, et assume du même
+ * geste les 16 001 points que ça produit.
+ *
+ * ⚠️ ET PARCE QU'IL EST DEVENU UN PARAMÈTRE, IL PASSE LA MÊME GARDE QUE `n`.
+ * Un plafond n'est pas au-dessus du plancher : `Math.min(nMax, …)` COURT-CIRCUITE
+ * l'exigence des trois côtés, si bien qu'un `nMax` de 2 rendait un « polygone »
+ * à deux sommets sans que rien ne lève — le plancher gardé d'un côté, franchi
+ * de l'autre. Pire, un `nMax` non fini ou négatif vidait la boucle de sommets et
+ * faisait remonter un `TypeError` anglais depuis `polyPoints`, à trois fonctions
+ * de la vraie cause. Les deux bornes se gardent donc ensemble, et le message
+ * NOMME celle qui a fauté.
+ *
+ * `n` est vérifié EN PREMIER : c'est la valeur que l'appelant croit fournir, et
+ * quand les deux sont invalides c'est d'elle qu'il veut entendre parler.
  */
 function exigeCotes(quoi: string, n: number, plafond: number): number {
   if (!Number.isFinite(n) || n < 3) {
     throw new RangeError(`${quoi} : n doit être un entier ≥ 3, reçu ${n}`)
   }
-  return Math.min(plafond, Math.round(n))
+  if (!Number.isFinite(plafond) || plafond < 3) {
+    throw new RangeError(`${quoi} : nMax doit être un entier ≥ 3, reçu ${plafond}`)
+  }
+  return Math.min(Math.round(plafond), Math.round(n))
 }
 
 /**
  * LE POLYGONE RÉGULIER à `n` côtés, premier sommet à l'angle `rot`. Rayon
  * CIRCONSCRIT (le sommet est à `r` du centre), la convention qu'un modèle
  * emploie quand il dit « un hexagone de rayon 200 ».
+ *
+ * `nMax` PLAFONNE LE COÛT et vaut 64 par défaut — 1 025 points, déjà plus qu'il
+ * n'en faut pour qu'un polygone se confonde avec son cercle à l'écran. Il MORD
+ * en silence au-delà : l'appelant qui veut davantage le relève, et assume les
+ * `16·nMax + 1` points que ça produit.
  */
 export function polygonePoints(
-  cx: number, cy: number, r: number, n: number, rot: number, press: number,
+  cx: number, cy: number, r: number, n: number, rot: number, press: number, nMax = 64,
 ): number[][] {
-  const c = exigeCotes('polygone', n, 64)
+  const c = exigeCotes('polygone', n, nMax)
   const sommets: number[][] = []
   for (let i = 0; i < c; i++) {
     const a = rot + (i / c) * Math.PI * 2
@@ -386,12 +432,19 @@ export function polygonePoints(
   return polyPoints(sommets, true, press)
 }
 
-/** L'ÉTOILE : `n` pointes, rayons extérieur et intérieur ALTERNÉS, donc `2n`
- * sommets. Première pointe à l'angle `rot`. */
+/**
+ * L'ÉTOILE : `n` pointes, rayons extérieur et intérieur ALTERNÉS, donc `2n`
+ * sommets. Première pointe à l'angle `rot`.
+ *
+ * `nMax` vaut 32 et non 64 : une étoile pose DEUX sommets par pointe, donc
+ * 32 pointes coûtent déjà les 64 sommets d'un polygone plafonné. Même contrat
+ * que `polygonePoints` — il mord, et l'appelant le relève s'il en veut plus.
+ */
 export function etoilePoints(
   cx: number, cy: number, rExt: number, rInt: number, n: number, rot: number, press: number,
+  nMax = 32,
 ): number[][] {
-  const b = exigeCotes('étoile', n, 32)
+  const b = exigeCotes('étoile', n, nMax)
   const sommets: number[][] = []
   for (let i = 0; i < b * 2; i++) {
     const a = rot + (i / (b * 2)) * Math.PI * 2
