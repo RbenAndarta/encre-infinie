@@ -41,12 +41,25 @@
 > intervient. Le test réel de l'agent avec une clé Anthropic se fait AU GATE
 > avec Reda ; le run n'utilise que le relais factice (cassettes).
 >
-> **Reprise après /clear pendant le run** : (1) lire ce bandeau ; (2) lire
-> `docs/superpowers/plans/<plan en cours>.md` et cocher où on en est
-> (`git log --oneline -20` + cases cochées) ; (3) reprendre à la première
-> étape non cochée ; (4) si un diff non committé traîne dans l'arbre :
-> `git status`, le relire, le finir ou le remiser (`git stash`) avec une note
-> dans le plan — jamais l'écraser.
+> **Reprise après /clear pendant le run** : (1) lire ce bandeau ; (2) invoquer
+> le skill `superpowers:subagent-driven-development` (il exige la lecture du
+> REGISTRE du plan : `.superpowers/sdd/2026-09-02-api-interne/progress.md` —
+> git-ignoré, sur disque ; sa première ligne nomme le plan ; les tâches avec
+> une ligne `Task N: complete` sont FAITES, ne pas les redispatcher ; reprendre
+> à la première tâche sans cette ligne ; une tâche dont la dernière ligne est
+> un fix round est au milieu de sa boucle) ; (3) `git log --oneline -20` pour
+> confirmer les commits nommés par le registre ; (4) si un diff non committé
+> traîne : `git status`, relire le rapport `task-N-report.md` du même dossier,
+> finir la garde/le commit ou remiser (`git stash`) avec une note au registre
+> — jamais l'écraser ; (5) les briefs `task-N-brief.md` sont déjà extraits
+> dans le même dossier ; les rulings, minors différés et signaux pour le gate
+> sont TOUS dans le registre (lignes `Ruling:` / `minor (deferred)` / `SIGNAL`).
+> Régime des modèles : implémenteurs, gardes et relecteurs en Opus, re-revues
+> scopées en Sonnet, Fable orchestre seulement (règle de Reda du 01/09).
+> Prompt de reprise en une ligne : « Reprends le run autonome du chantier IA
+> (bandeau violet de docs/prompts-reprise.md, registre
+> .superpowers/sdd/2026-09-02-api-interne/progress.md) à la première tâche
+> non complète, en loop, sans t'arrêter. »
 
 > # 🟢 2026-09-02 (~11:45) — LIRE CECI D'ABORD : LA CAMPAGNE DE FINALISATION EST CLOSE, LE PROCHAIN PAS EST LE GATE MANUEL DE REDA
 >
