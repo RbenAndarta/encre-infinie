@@ -484,3 +484,291 @@ export function tournerPoints(pts: number[][], cx: number, cy: number, theta: nu
     return [cx + dx * co - dy * si, cy + dx * si + dy * co, p[2] ?? 0.5]
   })
 }
+
+/**
+ * TOLÉRANCE D'APLATISSEMENT PAR DÉFAUT, en px de DESSIN.
+ *
+ * Même doctrine que `TOL_DESSIN` de `src/texte.ts` (0,004 px de dessin, la
+ * finesse à laquelle les contours de fonte sont aplatis) : une tolérance se dit
+ * en unités de LONGUEUR, jamais en profondeur de subdivision. Une profondeur
+ * est un réglage sans signification — on ne sait pas ce qu'elle garantit ; une
+ * longueur se mesure au banc, et c'est exactement ce que fait le cas 3 de
+ * `bancs/banc-primitives.mjs`.
+ *
+ * 0,02 et non 0,004 : un contour de glyphe est agrandi jusqu'à des corps de
+ * 800 px, une courbe de dessin vit à sa taille. Le facteur cinq se paie en
+ * points, et le banc mesure les deux — flèche ET compte.
+ *
+ * ⚠️ CETTE CONSTANTE N'A DE SENS QUE DANS L'UNITÉ DE L'APPELANT, comme tout ce
+ * module. Elle dit « deux centièmes de l'unité dans laquelle tu m'as passé tes
+ * points », et un appelant qui travaille en coordonnées locales d'un repère
+ * profond doit passer SA tolérance plutôt que d'hériter de celle-ci.
+ */
+export const TOL_PRIMITIVE = 0.02
+
+/**
+ * PROFONDEUR DE GARDE DE LA SUBDIVISION — et elle MORD, à une échelle qu'on
+ * peut nommer.
+ *
+ * Elle n'est PAS là pour arbitrer une qualité : le critère de platitude s'en
+ * charge, et une borne qui trancherait la qualité serait un refus déguisé
+ * (leçon n°48). Elle est là pour que la pile ne déborde jamais, quelle que soit
+ * l'entrée.
+ *
+ * OÙ ELLE MORD, mesuré et non supposé (arc en cloche d'étendue L, tolérance
+ * 0,02) : profondeur 8 à L = 1 000 px, 13 à 10⁶, 18 à 10⁹, 23 à 10¹². La borne
+ * commence à couper à L ≈ 10¹³ px de dessin, et à 10¹⁴ elle coupe partout — en
+ * rendant alors ses 2²⁴ + 1 = 16 777 217 points, c'est-à-dire une sortie que
+ * personne ne peut consommer de toute façon. Autrement dit : dans le domaine
+ * réel d'un chemin dessiné ou importé, elle ne mord pas ; hors de ce domaine,
+ * elle rend une polyligne DÉGRADÉE et silencieuse, et c'est le prix assumé pour
+ * qu'aucune entrée ne fasse tomber la page.
+ */
+const PROFONDEUR_MAX = 24
+
+/**
+ * PLAFOND DE POINTS RENDUS — et celui-là mord DANS LE DOMAINE RÉEL, pas au
+ * bout du monde flottant.
+ *
+ * `PROFONDEUR_MAX` borne la PILE, pas la SORTIE : à profondeur 24 la récursion
+ * peut rendre 16 777 217 points, et une tolérance fine y arrive sans aller nulle
+ * part d'exotique — `tol = 10⁻⁶` sur une courbe ordinaire rendait 26 985 points
+ * avant ce plafond. Or `bezierPoints` n'est pas préemptible : un appel qui part
+ * ne rend la main qu'une fois fini, et l'appelant qui l'aurait mise en file
+ * n'aurait rien à préempter. Une borne de pile ne protège donc de rien du côté
+ * qui compte — celui de la mémoire et du temps de la frame.
+ *
+ * 4 096 EST LA BORNE DE L'API, pas un chiffre choisi ici : la spec de l'API
+ * interne (§ 3.4) borne un chemin à 4 096 points d'échantillonnage, et le
+ * parseur de la tranche suivante l'applique. La poser ICI plutôt que là-bas
+ * évite que les deux divergent le jour où l'une bouge — c'est le motif même de
+ * la leçon n°66, et la raison d'être de ce module.
+ *
+ * ⚠️ COMMENT L'APPELANT VOIT QU'IL A MORDU, car un plafond muet serait une
+ * qualité perdue en silence (leçon n°48) : **la sortie compte alors
+ * exactement `POINTS_MAX_BEZIER + 1` points**, jamais moins par ce chemin-là.
+ * La récursion cesse d'émettre dès que `out` atteint le plafond, puis
+ * `bezierPoints` ajoute le point d'ARRIVÉE — qui reste donc présent et exact,
+ * même tronqué. Un compte `≥ POINTS_MAX_BEZIER` est le signal ; aucun tracé
+ * non plafonné ne peut l'atteindre, puisque la récursion s'arrête d'émettre
+ * pile à ce compte-là. Pas de drapeau ni de second retour : la signature est
+ * un contrat déjà signé par la tranche suivante.
+ *
+ * ⚠️ CE QU'IL COÛTE quand il mord : la fin de la courbe est rendue par UN
+ * segment droit, du dernier point échantillonné à l'arrivée. La flèche n'est
+ * plus tenue là — c'est le prix, et il est préféré à un appel qui alloue
+ * 1,5 Go. L'appelant qui veut mieux relève sa tolérance, ce qui répartit ses
+ * points au lieu de les épuiser au début.
+ *
+ * ⚠️ ELLE EST EXPORTÉE, et pas par confort : le parseur de chemins de la
+ * tranche suivante porte aujourd'hui son propre `MAX_POINTS = 4096`. Deux
+ * écritures du même plafond, c'est deux endroits où le relever — donc un jour
+ * un seul des deux relevé. Qu'il lise celle-ci.
+ */
+export const POINTS_MAX_BEZIER = 4096
+
+/**
+ * VRAI SI LE POINT `(px, py)` S'ÉCARTE DE PLUS DE `tol` DU SEGMENT `[a, a + v]`.
+ *
+ * ⚠️ DU SEGMENT, ET NON DE LA DROITE QUI LE PORTE — c'est toute la question, et
+ * c'est le point sur lequel ce module s'écarte du critère de platitude
+ * classique (celui d'AGG, repris partout : somme des distances des deux
+ * contrôles à la droite (A, D), par produits croisés). Ce critère-là a deux
+ * trous, tous deux mesurés au banc, tous deux courants dans un chemin SVG :
+ *
+ *   • LA CORDE NULLE. Un segment cubique qui revient à son point de départ —
+ *     une boucle, un pétale, une goutte — a `A = D`. Les deux produits croisés
+ *     valent alors zéro parce que le vecteur corde est nul, pas parce que la
+ *     courbe est droite : le critère déclare « plat » et rend DEUX points pour
+ *     une boucle de 500 px. Mesuré : flèche de 375 px pour une tolérance de
+ *     0,02, soit dix-huit mille fois la promesse.
+ *   • LE COLINÉAIRE DÉBORDANT. Quatre points alignés, mais les contrôles au
+ *     loin de part et d'autre : toutes les distances à la DROITE sont nulles,
+ *     et la courbe part pourtant à 288 px au-delà de son arrivée avant de
+ *     revenir. Colinéaire ne veut pas dire court.
+ *
+ * La distance au SEGMENT ferme les deux, et elle donne en prime une garantie
+ * qu'on peut écrire au lieu de l'espérer : la cubique vit dans l'ENVELOPPE
+ * CONVEXE de ses quatre points ; la distance à un convexe est une fonction
+ * convexe, donc son maximum sur cette enveloppe est atteint sur un sommet ; A
+ * et D sont sur le segment (distance nulle) et B, C y sont à `tol` au plus —
+ * donc TOUTE la courbe est à `tol` au plus de son segment. La flèche est bornée
+ * par construction, pas par constatation. Le banc le vérifie tout de même, sur
+ * 200 courbes tirées au hasard : 1,50·10⁻² mesuré pour 2·10⁻² promis.
+ *
+ * ⚠️ AUCUNE DIVISION, et ce n'est pas de l'optimisation. La distance d'un point
+ * au segment passe d'ordinaire par la projection `t / |v|²` ; sur une corde
+ * nulle, ce quotient est un `0/0`, donc `NaN`, donc une comparaison toujours
+ * fausse, donc une subdivision qui ne s'arrête jamais. Les trois branches
+ * ci-dessous comparent des CARRÉS multipliés — `|w|²·|v|² − t² > tol²·|v|²`
+ * plutôt que `|w|² − t²/|v|² > tol²` — et la branche `t ≤ 0` avale la corde
+ * nulle sans jamais toucher au quotient.
+ *
+ * `l2` et `v` sont passés par l'appelant : ils ne dépendent que du segment, et
+ * les recalculer pour chacun des deux contrôles doublerait le travail du test
+ * le plus chaud de la récursion.
+ */
+function loinDuSegment(
+  px: number, py: number, ax: number, ay: number,
+  vx: number, vy: number, l2: number, t2: number,
+): boolean {
+  const wx = px - ax
+  const wy = py - ay
+  const t = wx * vx + wy * vy
+  // Avant le départ du segment — y compris quand le segment est un POINT
+  // (`v = 0`, donc `t = 0`) : la distance est celle au départ.
+  if (t <= 0) return wx * wx + wy * wy > t2
+  // Après l'arrivée : la distance est celle à l'arrivée.
+  if (t >= l2) {
+    const ex = px - (ax + vx)
+    const ey = py - (ay + vy)
+    return ex * ex + ey * ey > t2
+  }
+  // Entre les deux : la distance perpendiculaire, en carrés multipliés.
+  return (wx * wx + wy * wy) * l2 - t * t > t2 * l2
+}
+
+/**
+ * APLATISSEMENT D'UNE CUBIQUE PAR SUBDIVISION ADAPTATIVE À LA PLATITUDE.
+ *
+ * Tant que l'un des deux points de contrôle s'écarte de plus de `tol` du
+ * segment qui joint les extrémités, on coupe en deux par de Casteljau — des
+ * moyennes, donc exactes en binaire à l'arrondi près — et on recommence. Là où
+ * la courbe est droite, un seul segment ; là où elle tourne, autant qu'il faut.
+ * C'est ce que « adaptatif à la courbure » veut dire, et c'est ce qui rend le
+ * nombre de points proportionnel à ce qu'on VOIT plutôt qu'à la longueur
+ * parcourue.
+ *
+ * LE PREMIER POINT EST INCLUS. Un appelant qui enchaîne des segments jette le
+ * premier point de chaque suivant (`.slice(1)`) — c'est explicite chez lui, là
+ * où une omission ici serait un piège silencieux pour le premier segment d'un
+ * chemin.
+ *
+ * LE PREMIER ET LE DERNIER POINT SONT LES ARGUMENTS EUX-MÊMES, aux octets près
+ * (`Object.is`, donc `-0` compris — leçon n°76) : le départ est copié sans
+ * calcul, et l'arrivée est propagée telle quelle de récursion en récursion
+ * jusqu'à la dernière feuille. Deux segments consécutifs d'un chemin se
+ * raccordent donc exactement, sans le demi-ulp qui obligerait l'appelant à
+ * recoller ses bouts.
+ *
+ * ⚠️ SAUF SUR UNE COURBE DE MESURE NULLE, et l'exception est réelle, pas
+ * théorique. Quand les quatre points sont confondus, la sortie se réduit au
+ * DÉPART : le refus de pousser un point confondu (juste en dessous) mange
+ * l'arrivée, et c'est bien ce qu'on veut — un segment de direction indéfinie
+ * n'a rien à faire dans un tracé. Conséquence à connaître : une arrivée à `-0`
+ * face à un départ à `+0` DISPARAÎT, puisque `-0 !== 0` est faux. Le `-0` est
+ * donc garanti sur le DÉPART, qui est copié ; sur l'arrivée, il l'est tant que
+ * la courbe a une étendue. La promesse s'arrête où la courbe s'arrête — comme
+ * celle de `rectArrondiPoints` sur un geste de mesure nulle.
+ *
+ * ⚠️ AUCUN POINT CONFONDU AVEC SON PRÉCÉDENT N'EN SORT. Deux points égaux
+ * donnent au tessellateur un segment de direction indéfinie — sa normale est un
+ * `0/0` — et font piétiner la progression le long du trait, donc la rampe de
+ * pression et le taper : la même raison qui a fait naître `pousserDistinct`
+ * plus haut. Le refus est ici une ÉGALITÉ STRICTE, et pas l'`eps` relatif de
+ * `pousserDistinct`, parce que le critère de platitude interdit déjà de
+ * subdiviser une région dont l'étendue est sous la tolérance : deux points
+ * voisins sont donc soit exactement égaux (dégénérescence exacte : quatre
+ * points confondus, une moyenne de points identiques), soit franchement
+ * séparés. Mesuré sur les ~35 000 points des 200 courbes du banc : le plus
+ * petit écart vaut 4,4·10⁻³ px de dessin, cinq ordres de grandeur au-dessus du
+ * seuil que le banc exige.
+ *
+ * ⚠️ CE QU'ELLE NE FILTRE PAS : un `NaN` ou un `Infinity` en entrée. Les
+ * comparaisons deviennent fausses, la subdivision s'arrête aussitôt, et la
+ * sortie contient ce que l'appelant a fourni — elle TERMINE, elle ne corrige
+ * pas. Le nettoyage des entrées appartient au parseur, qui seul sait quoi
+ * répondre à un chemin invalide.
+ */
+export function bezierPoints(
+  x0: number, y0: number, c1x: number, c1y: number, c2x: number, c2y: number,
+  x1: number, y1: number, press: number, tol = TOL_PRIMITIVE,
+): number[][] {
+  const out: number[][] = [[x0, y0, press]]
+  /**
+   * LA TOLÉRANCE SE GARDE AVANT LA RÉCURSION, PAS DEDANS.
+   *
+   * Un `tol` nul, négatif ou `NaN` rend le test de platitude toujours faux, et
+   * la récursion descend alors systématiquement à `PROFONDEUR_MAX` : mesuré sur
+   * une cubique en S de 500 px à `tol = 0` — 16 513 048 points, 1 924 ms,
+   * 1 512 Mo de tas. Et un `tol` positif ne suffit pas : sous 1,6·10⁻¹⁶², son
+   * CARRÉ sous-déborde à zéro et produit exactement le même effondrement. Ce
+   * dépôt calcule des tolérances depuis un zoom qui dépasse 10³⁰⁸ ; un `tol`
+   * issu d'une division est un scénario réel, pas une entrée adverse.
+   *
+   * ⚠️ UN REPLI, PAS UNE LEVÉE — contrairement à `exigeCotes` plus haut, et la
+   * différence est de nature. Un nombre de côtés invalide n'a AUCUN sens
+   * géométrique : il n'y a rien à rendre, donc on lève. Une tolérance invalide
+   * en a un, « aussi fin que possible », seulement il est ruineux : la bonne
+   * réponse est une géométrie utilisable, pas un chemin entier perdu pour un
+   * réglage. Le repli est silencieux, et c'est assumé.
+   */
+  const carre = tol > 0 ? tol * tol : 0
+  const t2 = carre > 0 ? carre : TOL_PRIMITIVE * TOL_PRIMITIVE
+  const sub = (
+    ax: number, ay: number, bx: number, by: number,
+    cx: number, cy: number, dx: number, dy: number, prof: number,
+  ): void => {
+    // LE PLAFOND. On cesse d'ÉMETTRE, on ne se contente pas de cesser de
+    // subdiviser : les feuilles encore en attente sur la pile pousseraient
+    // chacune un point de plus, et le compte final ne serait plus le signal
+    // exact que le doc-comment de `POINTS_MAX_BEZIER` promet.
+    if (out.length >= POINTS_MAX_BEZIER) return
+    const vx = dx - ax
+    const vy = dy - ay
+    const l2 = vx * vx + vy * vy
+    const plat =
+      !loinDuSegment(bx, by, ax, ay, vx, vy, l2, t2) &&
+      !loinDuSegment(cx, cy, ax, ay, vx, vy, l2, t2)
+    if (plat || prof >= PROFONDEUR_MAX) {
+      const d = out[out.length - 1]!
+      if (d[0] !== dx || d[1] !== dy) out.push([dx, dy, press])
+      return
+    }
+    const abx = (ax + bx) / 2, aby = (ay + by) / 2
+    const bcx = (bx + cx) / 2, bcy = (by + cy) / 2
+    const cdx = (cx + dx) / 2, cdy = (cy + dy) / 2
+    const mx = (abx + bcx) / 2, my = (aby + bcy) / 2
+    const nx = (bcx + cdx) / 2, ny = (bcy + cdy) / 2
+    const ox = (mx + nx) / 2, oy = (my + ny) / 2
+    sub(ax, ay, abx, aby, mx, my, ox, oy, prof + 1)
+    sub(ox, oy, nx, ny, cdx, cdy, dx, dy, prof + 1)
+  }
+  sub(x0, y0, c1x, c1y, c2x, c2y, x1, y1, 0)
+  // L'ARRIVÉE, GARANTIE PRÉSENTE. Sans plafond, elle est déjà le dernier point
+  // (la récursion la propage telle quelle) et ce test ne fait rien ; sous
+  // plafond, elle est ce qui manque. Le même test préserve le cas de mesure
+  // nulle, où l'arrivée EST le départ et ne doit pas être redoublée.
+  const fin = out[out.length - 1]!
+  if (fin[0] !== x1 || fin[1] !== y1) out.push([x1, y1, press])
+  return out
+}
+
+/**
+ * APLATISSEMENT D'UNE QUADRATIQUE — par ÉLÉVATION DE DEGRÉ, jamais par un
+ * second aplatisseur.
+ *
+ * Une quadratique EST une cubique, exactement et sans approximation :
+ * `c1 = (p0 + 2q)/3`, `c2 = (p1 + 2q)/3`. Lui écrire son propre critère de
+ * platitude aurait été un second producteur de la même chose — le défaut que ce
+ * module entier existe pour fermer (leçon n°66). Le banc le prouve : les deux
+ * chemins rendent les MÊMES octets.
+ *
+ * ⚠️ `(p0 + 2q)/3` ET NON `p0 + ⅔·(q − p0)`, qui est pourtant la forme qu'on
+ * lit partout. Les deux sont la même algèbre et n'ont pas la même arithmétique :
+ * la seconde arrondit `2/3` d'abord, puis multiplie, puis ajoute — trois
+ * arrondis — et rend 199,999 999 999 999 97 là où la première rend 200 tout
+ * rond, d'une seule division correctement arrondie. La différence est d'un ulp,
+ * et un ulp suffit à faire diverger deux tracés qu'on annonce identiques.
+ */
+export function bezierQuadPoints(
+  x0: number, y0: number, qx: number, qy: number, x1: number, y1: number,
+  press: number, tol = TOL_PRIMITIVE,
+): number[][] {
+  return bezierPoints(
+    x0, y0,
+    (x0 + 2 * qx) / 3, (y0 + 2 * qy) / 3,
+    (x1 + 2 * qx) / 3, (y1 + 2 * qy) / 3,
+    x1, y1, press, tol,
+  )
+}

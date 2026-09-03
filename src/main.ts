@@ -24,7 +24,11 @@ import { quickShape, type ShapeResult } from './quickshape'
 // locale : cette collision de noms EST la dette que la tranche P4 lèvera en
 // rebranchant `marqueePoly` sur le module.
 import {
+  POINTS_MAX_BEZIER,
+  TOL_PRIMITIVE,
   arcPoints,
+  bezierPoints,
+  bezierQuadPoints,
   boiteDuGeste,
   boiteDuGestePlat,
   ellipsePlat,
@@ -22982,7 +22986,11 @@ window.addEventListener('keyup', (e) => {
 // Les primitives, exposées pour le banc de géométrie : elles n'ont ni état ni
 // unité, donc les exposer ne donne accès à rien du document.
 ;(window as unknown as Record<string, unknown>).__primitives = {
+  POINTS_MAX_BEZIER,
+  TOL_PRIMITIVE,
   arcPoints,
+  bezierPoints,
+  bezierQuadPoints,
   boiteDuGeste,
   boiteDuGestePlat,
   ellipsePlat,

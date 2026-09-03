@@ -1066,4 +1066,387 @@ await jouer('BANC — primitives partagées', async (j) => {
       j.cas('page saine (formes)', '0 erreur JS', String(erreurs.length), erreurs.length === 0)
     } finally { await fermer() }
   }
+
+  /* ── CAS 3 : l'aplatissement de Bézier, mesuré à la FLÈCHE ── */
+  {
+    const { page, erreurs, fermer } = await ouvrir({ query: '?seed=1' })
+    try {
+      /**
+       * L'ORACLE DE CE CAS EST LA FLÈCHE : la plus grande distance entre la
+       * courbe VRAIE, évaluée analytiquement, et la polyligne qui la remplace.
+       * Pas un rendu, pas un compte de points, pas une profondeur de récursion —
+       * la seule grandeur dont l'appelant se sert, et la seule que la tolérance
+       * promette (leçon n°48 : un seuil doit se mesurer dans l'unité qu'il
+       * annonce).
+       *
+       * ⚠️ LA DISTANCE SE PREND AU SEGMENT LE PLUS PROCHE, jamais au point de
+       * même paramètre. Comparer `courbe(t)` à `polyligne(t)` comparerait deux
+       * PARAMÉTRAGES : la polyligne d'une subdivision adaptative n'avance pas au
+       * même rythme que la courbe, et l'écart mesuré serait celui des vitesses,
+       * pas celui des formes (leçon n°85).
+       */
+      await page.evaluate(() => {
+        // mulberry32, le générateur de `src/seed.ts` — même graine, même
+        // tirage, donc un échec se rejoue à l'identique au lieu de disparaître
+        // au run suivant.
+        window.__rnd = (a) => () => {
+          a |= 0
+          a = (a + 0x6d2b79f5) | 0
+          let t = Math.imul(a ^ (a >>> 15), 1 | a)
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+        window.__surCourbe = (p, t) => {
+          const u = 1 - t
+          return [
+            u * u * u * p[0] + 3 * u * u * t * p[2] + 3 * u * t * t * p[4] + t * t * t * p[6],
+            u * u * u * p[1] + 3 * u * u * t * p[3] + 3 * u * t * t * p[5] + t * t * t * p[7],
+          ]
+        }
+        /** La flèche d'une polyligne contre sa courbe, sur `n + 1` échantillons.
+         * Une polyligne d'UN SEUL point n'a aucun segment : elle rend `null`,
+         * et c'est au cas de dire ce qu'il en fait — plutôt qu'un `Infinity`
+         * silencieux qui ferait passer n'importe quelle borne « ≤ tol » pour un
+         * échec, ou un 0 qui la ferait passer pour un succès. */
+        window.__fleche = (p, plat, n) => {
+          if (plat.length < 2) return null
+          let pire = 0
+          for (let s = 0; s <= n; s++) {
+            const q = window.__surCourbe(p, s / n)
+            let d = Infinity
+            for (let i = 0; i < plat.length - 1; i++) {
+              const ax = plat[i][0]
+              const ay = plat[i][1]
+              const dx = plat[i + 1][0] - ax
+              const dy = plat[i + 1][1] - ay
+              const l2 = dx * dx + dy * dy
+              const u = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((q[0] - ax) * dx + (q[1] - ay) * dy) / l2))
+              const e = Math.hypot(q[0] - (ax + dx * u), q[1] - (ay + dy * u))
+              if (e < d) d = e
+            }
+            if (d > pire) pire = d
+          }
+          return pire
+        }
+      })
+
+      const mesure = await page.evaluate(() => {
+        const P = window.__primitives
+        const rnd = window.__rnd(20260902)
+        const tol = P.TOL_PRIMITIVE
+        let pireFleche = 0
+        let pirePoints = 0
+        let totalPoints = 0
+        let ecartMin = Infinity
+        let arriveesExactes = 0
+        let departsExacts = 0
+        let pressPartout = true
+        let pireCourbe = null
+        for (let k = 0; k < 200; k++) {
+          const p = []
+          for (let i = 0; i < 8; i++) p.push((rnd() - 0.5) * 1200)
+          const plat = P.bezierPoints(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 0.5)
+          totalPoints += plat.length
+          if (plat.length > pirePoints) pirePoints = plat.length
+          // Le PREMIER point est le départ, le DERNIER est l'arrivée, tous deux
+          // aux octets près : un aplatisseur qui recalculerait ses extrémités
+          // ferait dériver le raccord de deux segments d'un chemin.
+          if (Object.is(plat[0][0], p[0]) && Object.is(plat[0][1], p[1])) departsExacts++
+          const fin = plat[plat.length - 1]
+          if (Object.is(fin[0], p[6]) && Object.is(fin[1], p[7])) arriveesExactes++
+          for (let i = 0; i < plat.length; i++) {
+            if (plat[i].length !== 3 || plat[i][2] !== 0.5) pressPartout = false
+            if (i > 0) {
+              const e = Math.hypot(plat[i][0] - plat[i - 1][0], plat[i][1] - plat[i - 1][1])
+              if (e < ecartMin) ecartMin = e
+            }
+          }
+          const f = window.__fleche(p, plat, 2000)
+          if (f !== null && f > pireFleche) { pireFleche = f; pireCourbe = k }
+        }
+        return {
+          pireFleche, pirePoints, moyPoints: totalPoints / 200, tol, ecartMin,
+          departsExacts, arriveesExactes, pressPartout, pireCourbe,
+        }
+      })
+
+      j.cas('P3 · la flèche maximale reste sous la tolérance, sur 200 courbes tirées au hasard',
+        `< ${mesure.tol} px de dessin`,
+        `flèche max ${mesure.pireFleche.toExponential(3)} (courbe ${mesure.pireCourbe}) · tolérance ${mesure.tol}`,
+        mesure.pireFleche < mesure.tol)
+
+      j.cas('P3 · l’aplatissement reste BORNÉ (il ne subdivise pas indéfiniment)',
+        'pire cas ≤ 2 048 points · moyenne ≤ 400',
+        `pire ${mesure.pirePoints} · moyenne ${mesure.moyPoints.toFixed(1)}`,
+        mesure.pirePoints <= 2048 && mesure.moyPoints <= 400)
+
+      j.cas('P3 · départ et arrivée rendus AU BIT, et `press` porté par chaque point',
+        '200/200 départs et 200/200 arrivées `Object.is` · tout point est [x, y, 0.5]',
+        `départs ${mesure.departsExacts}/200 · arrivées ${mesure.arriveesExactes}/200 · press ${mesure.pressPartout}`,
+        mesure.departsExacts === 200 && mesure.arriveesExactes === 200 && mesure.pressPartout === true)
+
+      j.cas('P3 · AUCUN point confondu consécutif — et l’écart minimal réel est TRÈS au-dessus du bruit flottant',
+        'écart minimal > 1e-6 px de dessin sur les ~35 000 points des 200 courbes',
+        `écart minimal ${mesure.ecartMin.toExponential(3)}`,
+        mesure.ecartMin > 1e-6)
+
+      /* ── Les formes que le critère de platitude doit tenir, et les
+       *    dégénérescences qu'il doit rendre telles quelles. ── */
+      const formes = await page.evaluate(() => {
+        const P = window.__primitives
+        const tol = P.TOL_PRIMITIVE
+        const juge = (p, tolArg) => {
+          const plat = tolArg === undefined
+            ? P.bezierPoints(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 0.5)
+            : P.bezierPoints(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 0.5, tolArg)
+          return { n: plat.length, fleche: window.__fleche(p, plat, 4000), plat }
+        }
+        // La BOUCLE : départ ET arrivée au même point, contrôles au loin. La
+        // corde est de longueur NULLE — le cas qu'un critère de platitude écrit
+        // en distance à la DROITE (A, D) déclare plat d'emblée, parce que ses
+        // deux produits croisés valent zéro pour la mauvaise raison.
+        const boucle = juge([0, 0, 400, -500, -400, -500, 0, 0])
+        // Le COLINÉAIRE DÉBORDANT : les quatre points sont alignés, donc toutes
+        // les distances à la DROITE sont nulles — mais la courbe part à 288 px
+        // au-delà de son arrivée avant de revenir. Colinéaire ne veut pas dire
+        // court.
+        const colineaire = juge([0, 0, 1000, 0, -1000, 0, 1, 0])
+        // Les contrôles SUR la corde, entre le départ et l'arrivée : là, c'est
+        // vraiment une ligne, et un segment doit suffire.
+        const ligne = juge([0, 0, 100, 0, 200, 0, 300, 0])
+        // QUATRE POINTS CONFONDUS : il n'y a pas de courbe, et il ne doit pas
+        // en sortir un segment de direction indéfinie (le `0/0` de normale qui
+        // fait piétiner le tessellateur).
+        const nul = P.bezierPoints(7, 7, 7, 7, 7, 7, 7, 7, 0.5)
+        // Une tolérance GROSSIÈRE doit coûter moins cher, et le rapport des
+        // deux comptes est PRÉDIT, pas constaté : le pas d'une subdivision
+        // adaptative va comme la racine de la tolérance, donc passer de 0,02 à
+        // 50 doit diviser le nombre de points par ~√(50 / 0,02) = 50.
+        const grossiere = juge([0, 0, 200, -300, 400, 300, 600, 0], 50)
+        const fine = juge([0, 0, 200, -300, 400, 300, 600, 0])
+        // La QUADRATIQUE est une cubique élevée en degré : `c1 = (p0 + 2q)/3`,
+        // `c2 = (p1 + 2q)/3`. Les deux chemins doivent rendre les MÊMES octets.
+        const q = P.bezierQuadPoints(0, 0, 300, -400, 600, 0, 0.5)
+        const c = P.bezierPoints(0, 0, 200, -800 / 3, 400, -800 / 3, 600, 0, 0.5)
+        const memes = q.length === c.length && q.every((pt, i) =>
+          Object.is(pt[0], c[i][0]) && Object.is(pt[1], c[i][1]) && Object.is(pt[2], c[i][2]))
+        // Le −0 du départ survit à la copie (leçon n°76).
+        const zeroNegatif = P.bezierPoints(-0, -0, 10, 10, 20, 10, 30, 0, 0.5)[0]
+        return {
+          tol,
+          boucleN: boucle.n, boucleF: boucle.fleche,
+          colN: colineaire.n, colF: colineaire.fleche,
+          ligneN: ligne.n, ligneF: ligne.fleche,
+          nulN: nul.length, nulPt: nul[0],
+          grossN: grossiere.n, grossF: grossiere.fleche, fineN: fine.n,
+          memes, qN: q.length,
+          zeroNegatif: Object.is(zeroNegatif[0], -0) && Object.is(zeroNegatif[1], -0),
+        }
+      })
+
+      j.cas('P3 · une BOUCLE (départ = arrivée, corde de longueur NULLE) reste sous la tolérance',
+        `flèche < ${formes.tol} — la corde nulle ne vaut pas platitude`,
+        `${formes.boucleN} points · flèche ${formes.boucleF.toExponential(3)}`,
+        formes.boucleF < formes.tol && formes.boucleN > 2)
+
+      j.cas('P3 · quatre points COLINÉAIRES mais débordants : la courbe sort du segment, l’aplatissement la suit',
+        `flèche < ${formes.tol} — colinéaire ne veut pas dire court`,
+        `${formes.colN} points · flèche ${formes.colF.toExponential(3)}`,
+        formes.colF < formes.tol && formes.colN > 2)
+
+      j.cas('P3 · les contrôles SUR la corde, eux, donnent UNE ligne — deux points, pas trois',
+        '2 points · flèche sous le bruit flottant',
+        `${formes.ligneN} points · flèche ${formes.ligneF.toExponential(3)}`,
+        formes.ligneN === 2 && formes.ligneF < 1e-9)
+
+      j.cas('P3 · quatre points CONFONDUS rendent UN point, jamais un segment de direction indéfinie',
+        '1 point, égal au départ',
+        `${formes.nulN} point(s) · ${JSON.stringify(formes.nulPt)}`,
+        formes.nulN === 1 && formes.nulPt[0] === 7 && formes.nulPt[1] === 7)
+
+      // ⚠️ LES DEUX BORNES SONT RAISONNÉES, PAS RELEVÉES. `≤ 8 points` : une
+      // courbe dont l'amplitude vaut 300 px est tenue à 50 px près en trois
+      // subdivisions au plus, soit 2³ segments. `fine ≥ 20 × grossière` : la
+      // théorie prédit un facteur ~50 (le pas va comme √tol), et on demande
+      // moins que ce que la théorie promet pour que le cas juge le
+      // COMPORTEMENT et non le chiffre du jour. Et la tolérance grossière doit
+      // être TENUE, pas seulement bon marché — sinon « moins de points » ne
+      // voudrait dire que « moins bien ».
+      j.cas('P3 · une tolérance GROSSIÈRE coûte moins cher, et elle est TENUE elle aussi',
+        'tol = 50 → ≤ 8 points, flèche ≤ 50 · tol = 0,02 → au moins 20 fois plus de points',
+        `grossière ${formes.grossN} points, flèche ${formes.grossF.toExponential(3)} · fine ${formes.fineN} points (× ${(formes.fineN / formes.grossN).toFixed(1)})`,
+        formes.grossN <= 8 && formes.grossF <= 50 && formes.fineN >= 20 * formes.grossN)
+
+      j.cas('P3 · une quadratique est une CUBIQUE élevée en degré — un seul aplatisseur, octets identiques',
+        'les deux chemins rendent les mêmes points, `Object.is` compris',
+        `${formes.qN} points · identiques ${formes.memes}`,
+        formes.memes === true)
+
+      j.cas('P3 · le −0 du point de départ SURVIT (il est copié, pas recalculé)',
+        '`Object.is(x, -0)` et `Object.is(y, -0)` sur le premier point',
+        String(formes.zeroNegatif), formes.zeroNegatif === true)
+
+      /**
+       * ─────────── LE SABOTAGE DU CAS 3 ───────────
+       *
+       * Deux sabotages, et ils ne visent pas la même chose.
+       *
+       *  • L'INSTRUMENT : on DÉCIME la polyligne (un point gardé sur quatre) et
+       *    on remesure. Si la flèche ne monte pas, la sonde ne mesure pas la
+       *    distance qu'elle annonce, et les cas d'au-dessus ne prouvent rien.
+       *  • LE SUJET : on rejoue la BOUCLE avec le critère de platitude ÉCARTÉ —
+       *    celui qui mesure la distance des contrôles à la DROITE (A, D) par
+       *    produit croisé. Il est écrit ICI, dans le banc, pour que le cas
+       *    « la boucle reste sous la tolérance » ne soit pas tautologique : sans
+       *    lui, rien ne dirait que ce cas distingue deux critères possibles
+       *    plutôt que de constater un fait vrai des deux.
+       */
+      const sab = await page.evaluate(() => {
+        const P = window.__primitives
+        const p = [0, 0, 400, -500, -400, -500, 0, 0]
+        const bon = P.bezierPoints(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 0.5)
+        const decimee = bon.filter((_, i) => i % 4 === 0)
+        if (decimee[decimee.length - 1] !== bon[bon.length - 1]) decimee.push(bon[bon.length - 1])
+        // Le critère ÉCARTÉ, recopié : distance des contrôles à la DROITE (A, D),
+        // par produit croisé, comparée sans division à `tol² · |corde|²`.
+        const parLaDroite = (x0, y0, c1x, c1y, c2x, c2y, x1, y1, tol) => {
+          const out = [[x0, y0, 0.5]]
+          const t2 = tol * tol
+          const sub = (ax, ay, bx, by, cx, cy, dx, dy, prof) => {
+            const ux = dx - ax
+            const uy = dy - ay
+            const d1 = Math.abs((bx - dx) * uy - (by - dy) * ux)
+            const d2 = Math.abs((cx - dx) * uy - (cy - dy) * ux)
+            const s = d1 + d2
+            if (s * s <= t2 * (ux * ux + uy * uy) || prof >= 24) { out.push([dx, dy, 0.5]); return }
+            const abx = (ax + bx) / 2, aby = (ay + by) / 2
+            const bcx = (bx + cx) / 2, bcy = (by + cy) / 2
+            const cdx = (cx + dx) / 2, cdy = (cy + dy) / 2
+            const mx = (abx + bcx) / 2, my = (aby + bcy) / 2
+            const nx = (bcx + cdx) / 2, ny = (bcy + cdy) / 2
+            const ox = (mx + nx) / 2, oy = (my + ny) / 2
+            sub(ax, ay, abx, aby, mx, my, ox, oy, prof + 1)
+            sub(ox, oy, nx, ny, cdx, cdy, dx, dy, prof + 1)
+          }
+          sub(x0, y0, c1x, c1y, c2x, c2y, x1, y1, 0)
+          return out
+        }
+        const droite = parLaDroite(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], P.TOL_PRIMITIVE)
+        return {
+          tol: P.TOL_PRIMITIVE,
+          bonN: bon.length, bonF: window.__fleche(p, bon, 4000),
+          decN: decimee.length, decF: window.__fleche(p, decimee, 4000),
+          droiteN: droite.length, droiteF: window.__fleche(p, droite, 4000),
+        }
+      })
+
+      j.cas('prémisse (bézier) · le sabotage a MORDU : la polyligne décimée a bien perdu les trois quarts de ses points',
+        'points décimés ≈ un quart des points sains, extrémités gardées',
+        `sain ${sab.bonN} → décimé ${sab.decN}`,
+        sab.decN < sab.bonN / 3 && sab.decN >= 2)
+
+      j.cas('contre-preuve · la polyligne DÉCIMÉE resterait sous la tolérance',
+        `≤ ${sab.tol}`, `flèche décimée ${sab.decF.toExponential(3)} (saine ${sab.bonF.toExponential(3)})`,
+        sab.decF <= sab.tol, { contrePreuve: true })
+
+      j.cas('contre-preuve · le critère ÉCARTÉ (distance à la DROITE) tiendrait la boucle, lui aussi',
+        `≤ ${sab.tol}`,
+        `par la droite : ${sab.droiteN} points · flèche ${sab.droiteF.toExponential(3)} — soit ${Math.round(sab.droiteF / sab.tol)}× la tolérance`,
+        sab.droiteF <= sab.tol, { contrePreuve: true })
+
+      j.cas('contre-preuve · « la flèche serait sous le millième de la tolérance » doit TOMBER',
+        `≤ ${mesure.tol / 1000}`, `flèche max ${mesure.pireFleche.toExponential(3)}`,
+        mesure.pireFleche <= mesure.tol / 1000, { contrePreuve: true })
+
+
+      /* ── LES TROIS GARDES, ajoutées après le passage de la garde adverse ── */
+      const gardes = await page.evaluate(() => {
+        const P = window.__primitives
+        const S = [0, 0, 200, -400, 400, 400, 500, 0] // une cubique en S
+        const compte = (tol) => (tol === undefined
+          ? P.bezierPoints(S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], 0.5)
+          : P.bezierPoints(S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], 0.5, tol)).length
+        const defaut = compte()
+        // ⚠️ LA CONTRE-PREUVE SE JOUE AVEC UN PLAFOND DE SÉCURITÉ. Le même
+        // aplatisseur SANS la garde de tolérance, à `tol = 0`, rend 16 513 048
+        // points et 1,5 Go de tas : le mesurer pour de vrai ferait tomber
+        // l'onglet, et un banc qui tue sa page ne rapporte rien. On compte donc
+        // les points qu'il AURAIT poussés, en s'arrêtant à 50 000 — largement
+        // au-delà de tout ce que la garde autorise, largement en deçà du mur.
+        const PLAFOND_SONDE = 50000
+        const sansGarde = (tol) => {
+          let n = 1
+          const t2 = tol * tol // ← LA GARDE RETIRÉE, et rien d'autre
+          const sub = (ax, ay, bx, by, cx, cy, dx, dy, prof) => {
+            if (n >= PLAFOND_SONDE) return
+            const vx = dx - ax, vy = dy - ay, l2 = vx * vx + vy * vy
+            const loin = (px, py) => {
+              const wx = px - ax, wy = py - ay, t = wx * vx + wy * vy
+              if (t <= 0) return wx * wx + wy * wy > t2
+              if (t >= l2) { const ex = px - (ax + vx), ey = py - (ay + vy); return ex * ex + ey * ey > t2 }
+              return (wx * wx + wy * wy) * l2 - t * t > t2 * l2
+            }
+            if ((!loin(bx, by) && !loin(cx, cy)) || prof >= 24) { n++; return }
+            const abx = (ax + bx) / 2, aby = (ay + by) / 2
+            const bcx = (bx + cx) / 2, bcy = (by + cy) / 2
+            const cdx = (cx + dx) / 2, cdy = (cy + dy) / 2
+            const mx = (abx + bcx) / 2, my = (aby + bcy) / 2
+            const nx = (bcx + cdx) / 2, ny = (bcy + cdy) / 2
+            const ox = (mx + nx) / 2, oy = (my + ny) / 2
+            sub(ax, ay, abx, aby, mx, my, ox, oy, prof + 1)
+            sub(ox, oy, nx, ny, cdx, cdy, dx, dy, prof + 1)
+          }
+          sub(S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], 0)
+          return n
+        }
+        // Le PLAFOND de points, sur une tolérance fine mais parfaitement légitime.
+        const fin = P.bezierPoints(S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], 0.5, 1e-6)
+        const finFin = fin[fin.length - 1]
+        // Le cas DÉGÉNÉRÉ, et l'exception que la doc nomme désormais : une
+        // arrivée à −0 devant un départ à +0 disparaît avec le point confondu.
+        const degenere = P.bezierPoints(0, 0, 0, 0, 0, 0, -0, -0, 0.5)
+        return {
+          defaut,
+          tolZero: compte(0), tolNegatif: compte(-1), tolSousDebord: compte(1e-200),
+          tolNaN: compte(NaN),
+          sansGardeZero: sansGarde(0), sansGardeSousDebord: sansGarde(1e-200),
+          plafondSonde: PLAFOND_SONDE,
+          plafond: P.POINTS_MAX_BEZIER,
+          finN: fin.length,
+          finArrivee: Object.is(finFin[0], S[6]) && Object.is(finFin[1], S[7]),
+          degN: degenere.length,
+          degEstLeDepart: Object.is(degenere[0][0], 0) && Object.is(degenere[0][1], 0),
+          degPasMoinsZero: !Object.is(degenere[0][0], -0),
+        }
+      })
+
+      j.cas('P3 · une tolérance NULLE, NÉGATIVE, `NaN` ou dont le carré SOUS-DÉBORDE retombe sur la tolérance par défaut',
+        `les quatre rendent le même compte que le défaut (${gardes.defaut} points)`,
+        `défaut ${gardes.defaut} · tol 0 → ${gardes.tolZero} · tol −1 → ${gardes.tolNegatif} · tol 1e−200 → ${gardes.tolSousDebord} · tol NaN → ${gardes.tolNaN}`,
+        gardes.tolZero === gardes.defaut && gardes.tolNegatif === gardes.defaut &&
+        gardes.tolSousDebord === gardes.defaut && gardes.tolNaN === gardes.defaut)
+
+      j.cas('P3 · le PLAFOND de points mord sur une tolérance fine, et l’arrivée reste exacte malgré la troncature',
+        `tol = 1e−6 → exactement ${gardes.plafond} + 1 points · dernier point = arrivée, au bit`,
+        `${gardes.finN} points · arrivée exacte ${gardes.finArrivee}`,
+        gardes.finN === gardes.plafond + 1 && gardes.finArrivee === true)
+
+      j.cas('P3 · le cas DÉGÉNÉRÉ rend UN point, égal au DÉPART — et l’arrivée à −0 disparaît, comme la doc le dit',
+        '1 point · `Object.is(x, 0)` et pas `-0` : l’arrivée `-0` a bien été mangée par le refus du point confondu',
+        `${gardes.degN} point(s) · est le départ ${gardes.degEstLeDepart} · n’est pas −0 ${gardes.degPasMoinsZero}`,
+        gardes.degN === 1 && gardes.degEstLeDepart === true && gardes.degPasMoinsZero === true)
+
+      j.cas('contre-preuve · SANS la garde de tolérance, `tol = 0` rendrait un compte raisonnable',
+        `≤ 10 × le défaut (${gardes.defaut * 10})`,
+        `sonde arrêtée à ${gardes.sansGardeZero} points (plafond de sonde ${gardes.plafondSonde}) — la vraie mesure hors banc : 16 513 048 points, 1 924 ms, 1 512 Mo`,
+        gardes.sansGardeZero <= gardes.defaut * 10, { contrePreuve: true })
+
+      j.cas('contre-preuve · SANS la garde, un `tol` POSITIF de 1e−200 se comporterait comme un seuil',
+        `≤ 10 × le défaut (${gardes.defaut * 10})`,
+        `sonde arrêtée à ${gardes.sansGardeSousDebord} points — le carré sous-déborde à 0, le seuil n’existe plus`,
+        gardes.sansGardeSousDebord <= gardes.defaut * 10, { contrePreuve: true })
+
+      j.cas('page saine (bézier)', '0 erreur JS', String(erreurs.length), erreurs.length === 0)
+    } finally { await fermer() }
+  }
 })
