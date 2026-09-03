@@ -221,12 +221,25 @@ export class TableNoeuds {
    * au fichier : il y entre avec lui. O(profondeur) au lâcher du trait, sans
    * allocation — `parent < id` par construction, la remontée termine.
    */
-  materialiser(id: number): void {
+  /**
+   * Matérialise `id` et toute sa chaîne. Rend **true** si quelque chose a
+   * réellement quitté `provisoires`.
+   *
+   * ⚠️ LE BOOLÉEN N'EST PAS UN CONFORT : son appelant écrit la table ENTIÈRE au
+   * disque derrière lui (`persist.markNoeuds(table.entrees())`). Sans lui, une
+   * rafale de repères posés sur un nœud DÉJÀ matérialisé resérialisait tout le
+   * document à chaque pose — O(nœuds) par pose. Et il se MESURE ici plutôt que
+   * de se déduire d'`estProvisoire(id)` chez l'appelant : un nœud non
+   * provisoire n'implique pas, dans le type, que ses ancêtres le soient tous.
+   */
+  materialiser(id: number): boolean {
     let cur = this.get(id)
+    let change = false
     while (cur !== undefined && cur.parent !== RACINE) {
-      this.provisoires.delete(cur.id)
+      if (this.provisoires.delete(cur.id)) change = true
       cur = this.get(cur.parent)
     }
+    return change
   }
 
   estProvisoire(id: number): boolean {

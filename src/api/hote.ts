@@ -91,6 +91,141 @@ export interface ApiHote {
    * partir d'un `drawZoom` local serait le piège d'unité n°50.
    */
   buteeDeZoom(drawZoom: number, nd: number): { demande: number; butee: number }
+
+  /* ─────────── T7 : voir et cadrer ─────────── */
+
+  /**
+   * CAPTURE UN CADRE, ET REND SON IMAGE.
+   *
+   * ⚠️ LA POSE DE CAPTURE EST DONNÉE **DANS LES UNITÉS DU NŒUD `nd`**, et
+   * c'est la seule forme qui marche en profondeur : au-delà du premier étage,
+   * une pose de RACINE ne sait plus désigner ce cadre-là (`Camera.poserVue`
+   * refuse un nœud qui n'est pas un ancêtre du nœud courant — la chaîne ne
+   * descend pas). Le cadre est donc décrit par son CENTRE, son ANGLE et le
+   * ZOOM LOCAL qui l'inscrit exactement dans l'image ; l'hôte épingle cette
+   * pose, capture, et remet la sienne dans la MÊME tâche JS.
+   *
+   * `refus` porte le message CHIFFRÉ de l'exporteur quand il refuse (drain
+   * incomplet, tuiles sans effets, allocation impossible) — la façade le rend
+   * tel quel plutôt que d'inventer le sien : un refus déjà écrit et déjà
+   * chiffré ne se réécrit pas plus mal (leçon n°78).
+   */
+  capturerCadre(o: {
+    nd: number
+    /** Centre du cadre, en unités MONDE de `nd`. */
+    centreX: number
+    centreY: number
+    /** Angle du cadre, en RADIANS (au sens de `Camera.angle`). */
+    angle: number
+    /** Zoom LOCAL (px d'image par unité monde de `nd`) qui inscrit le cadre. */
+    zoom: number
+    largeurPx: number
+    hauteurPx: number
+    fond: boolean
+    format: 'png' | 'jpeg'
+    /**
+     * Budget de CUISSON avant la capture, en ms — et il borne à lui seul les
+     * trois termes de `drainerPourCapture` (file de montage, tuiles, LOD), qui
+     * prennent leurs propres plafonds en `Math.min` avec lui. La façade en
+     * choisit un petit : une capture d'API tourne dans le ticker de drainage,
+     * pas au bout d'un clic.
+     */
+    drainMs: number
+  }): {
+    canvas: HTMLCanvasElement | null
+    refus: string | null
+    /** Traits encore à cuire au moment du refus — 0 quand ce n'est pas la cause. */
+    reste: number
+  }
+  /**
+   * LES DEUX PLAFONDS D'IMAGE DE L'EXPORTEUR — côté maximal (texture GPU, lu
+   * au runtime) et nombre de pixels. Publiés parce que la façade doit refuser
+   * un cadre trop allongé AVANT que quoi que ce soit soit redimensionné : le
+   * refus de l'exporteur, lui, arrive après. Les recopier ici en aurait fait
+   * deux vérités (leçon n°79).
+   */
+  plafondsImage(): { cote: number; pixels: number }
+  /** La pose courante, dans les unités de son nœud. `angle` en DEGRÉS. */
+  poseCourante(): PoseApi
+  /**
+   * LA POSE **VISÉE** — les cibles `tx/ty/tzoom`, dans les unités du même nœud.
+   *
+   * ⚠️ ELLE EXISTE PARCE QU'UN VOYAGE QUI GLISSE N'EST PAS ARRIVÉ. `allerA`
+   * sans `instantane` n'écrit QUE les cibles : l'interpolation du ticker fait
+   * le trajet sur plusieurs frames. Rendre `poseCourante()` juste après, c'est
+   * rendre la pose d'AVANT le voyage en la présentant comme son résultat — un
+   * chiffre faux est pire qu'un chiffre absent (leçon n°78). Le modèle reçoit
+   * donc la pose où la caméra VA, et le drapeau qui dit qu'elle y va encore.
+   */
+  poseVisee(): PoseApi
+  /**
+   * VA À UNE POSE — le chemin de voyage des repères, tel quel (`allerAPose`).
+   * `angle` en RADIANS ici : c'est la porte du moteur, pas celle du modèle.
+   *
+   * Rend **false** quand le voyage n'a PAS eu lieu : `nd` valide mais absent de
+   * la table du document (un `.encre` importé sans son étage). La caméra n'a
+   * alors pas bougé, et l'appelant NOMME le refus — rendre une pose visée pour
+   * un voyage qui n'a pas eu lieu serait un chiffre faux présenté comme un
+   * résultat (leçon n°78).
+   */
+  allerA(p: { x: number; y: number; zoom: number; angle: number; nd?: number }, instantane: boolean): boolean
+  /**
+   * Amène la vue sur un rectangle du nœud `nd`, par le MÊME voyage.
+   *
+   * ⚠️ **UN DISCRIMINANT, PAS UN BOOLÉEN**, parce que ce refus a DEUX causes
+   * qui ne se corrigent pas pareil : un rectangle dénormal ne donne pas de
+   * zoom utilisable (`viewW / w = Infinity`, et l'écrire dans la pose sortirait
+   * des `NaN` sur toute la frame suivante — n°64), tandis qu'un nœud absent de
+   * la table est un lieu qui n'existe pas dans ce document. Un `false` unique
+   * les avait fondues sous un seul message (« élargis le cadre »), qui est faux
+   * pour la seconde. Dans les deux cas la caméra n'a PAS bougé.
+   */
+  cadrerRectangle(
+    rect: { x0: number; y0: number; x1: number; y1: number }, nd: number, angle: number,
+  ): 'ok' | 'zoom-inutilisable' | 'noeud-inconnu'
+  /** Multiplie le zoom autour du centre de la fenêtre. */
+  zoomer(facteur: number): void
+  reperes(): RepereApi[]
+  /** Pose un repère sur la vue courante, ou `null` s'il a été refusé. */
+  creerRepere(nom?: string): RepereApi | null
+}
+
+/**
+ * UNE POSE DE CAMÉRA TELLE QUE LA FAÇADE LA REND. `x/y/zoom` dans les unités
+ * de `nd` ; `angle` en DEGRÉS ; `etage` le nombre d'étages sous la racine et
+ * `log2` le logarithme du zoom TOTAL — la seule grandeur d'échelle qui reste
+ * lisible quand le zoom composé sort du domaine du f64.
+ */
+export interface PoseApi {
+  x: number
+  y: number
+  zoom: number
+  angle: number
+  nd: number
+  etage: number
+  log2: number
+}
+
+/**
+ * UN REPÈRE TEL QUE LA FAÇADE LE REND — la MÊME forme pour la liste et pour
+ * celui qu'on vient de poser. Deux formes auraient divergé au premier champ
+ * ajouté, et c'est celle de la liste que le modèle aurait apprise (n°79).
+ *
+ * `x/y/zoom` sont dans les unités de `nd` ; `angle` en DEGRÉS, comme celui de
+ * `camera.pose` — l'API ne doit avoir qu'UNE unité d'angle du côté du modèle
+ * (n°50), et les radians restent du côté du moteur, où `camera.allerRepere`
+ * les lit sur le carnet lui-même sans passer par cette forme-ci.
+ */
+export interface RepereApi {
+  id: number
+  nom: string
+  x: number
+  y: number
+  zoom: number
+  angle: number
+  nd?: number
+  /** L'étage du nœud du repère, ou `null` si ce nœud est inconnu du document. */
+  etage: number | null
 }
 
 /** Un profil de dessin complet, prêt pour `addStroke`. */

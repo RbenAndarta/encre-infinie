@@ -460,6 +460,56 @@ export const DESCRIPTION_PRIMITIVE =
   'bézier cubique. Angles en degrés. Les mêmes générateurs que ceux de la main.'
 
 /**
+ * L'ENTRÉE DES DEUX COMMANDES DE VISION (T7), écrite UNE fois : `vision.vue`
+ * n'est que `vision.capturer` dont le cadre est forcé à la vue.
+ *
+ * ⚠️ `largeurPx` EST LA LARGEUR DE L'IMAGE, en pixels, et la hauteur s'en
+ * DÉDUIT par la forme du cadre (`hUnites`) — elle n'est pas un second réglage.
+ * C'est la conséquence directe de la convention du cadre « mille » : 1000
+ * unités de cadre = la largeur du cadre, donc `largeurPx / 1000` est le seul
+ * facteur de conversion de toute la chaîne de capture (leçon n°50 — un nombre
+ * sans son référentiel ne veut rien dire, celui-ci a le sien dans son nom).
+ *
+ * Le plafond de 2048 n'est pas le plafond de l'exporteur (12 Mpx, lu au
+ * runtime) : c'est celui d'une image qu'un modèle de vision lit encore. Un
+ * cadre très allongé peut faire dépasser le second sans toucher au premier —
+ * `vision.capturer` le refuse alors AVANT de redimensionner quoi que ce soit.
+ */
+const CHAMPS_CAPTURE_VUE: Readonly<Record<string, Schema>> = {
+  largeurPx: { t: 'nombre', entier: true, min: 32, max: 2048 },
+  fond: { t: 'booleen' },
+  format: { t: 'enum', valeurs: ['png', 'jpeg'] },
+  annoter: {
+    t: 'objet',
+    champs: {
+      grille: { t: 'nombre', min: 1, max: 1000 },
+      graduations: { t: 'booleen' },
+      objets: { t: 'booleen' },
+    },
+    requis: [],
+  },
+}
+
+export const SCHEMA_CAPTURE: Schema = {
+  t: 'objet',
+  champs: { cadre: S_CADRE, ...CHAMPS_CAPTURE_VUE },
+  requis: [],
+}
+
+/**
+ * `vision.vue` EST `vision.capturer` MOINS LE CADRE, et le schéma le dit —
+ * il est DÉRIVÉ du même littéral, jamais réécrit à côté. Laisser `vision.vue`
+ * accepter un `cadre` qu'il remplace ensuite par la vue serait la faute que la
+ * façade refuse partout ailleurs : deux façons de dire la même chose dont une
+ * seule gagne, en silence. Ici la clé est refusée en NOMMANT `vision.capturer`.
+ */
+export const SCHEMA_CAPTURE_VUE: Schema = {
+  t: 'objet',
+  champs: CHAMPS_CAPTURE_VUE,
+  requis: [],
+}
+
+/**
  * LA TABLE. Une entrée par commande ; elle est remplie tranche par tranche.
  * `mutante` y figure parce que c'est ce que le sous-projet 2 lira pour décider
  * s'il faut demander une confirmation avant d'appeler.
@@ -519,6 +569,60 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
     entree: SCHEMA_TRAIT,
     description:
       'Pose UN trait à partir de points bruts [[x, y, p?], …]. Le niveau brut : rejeu de gestes et bancs bit-identiques.',
+    mutante: true,
+  },
+  /* ─────────────────────── T7 — voir et cadrer ─────────────────────────── */
+  'vision.capturer': {
+    entree: SCHEMA_CAPTURE,
+    description:
+      'Rend une image du cadre, en base64. Une unité de cadre = un pixel de l’image (largeurPx = 1000 par défaut). `annoter` ajoute grille, graduations et noms d’objets SUR L’IMAGE, jamais dans le document.',
+    mutante: false,
+  },
+  'vision.vue': {
+    entree: SCHEMA_CAPTURE_VUE,
+    description:
+      'La vue courante, avec les mêmes options que vision.capturer — sauf `cadre`, qui est la vue par définition. Pour capturer autre chose, appelle vision.capturer.',
+    mutante: false,
+  },
+  'camera.pose': {
+    entree: VIDE,
+    description:
+      'La pose courante : x, y, zoom dans les unités du nœud, angle en degrés, nœud, étage et log₂ du zoom total.',
+    mutante: false,
+  },
+  'camera.allerRepere': {
+    entree: {
+      t: 'objet',
+      champs: { id: { t: 'nombre', entier: true, min: 0 }, instantane: { t: 'booleen' } },
+      requis: ['id'],
+    },
+    description:
+      'Va à un repère. `instantane` (défaut) saute ; sinon la vue GLISSE sur quelques frames — la pose rendue est alors celle VISÉE, et `enCoursDAtteinte` vaut vrai jusqu’à ce qu’elle soit atteinte. Rappelle camera.pose pour lire la pose réellement atteinte.',
+    mutante: false,
+  },
+  'camera.cadrer': {
+    entree: {
+      t: 'objet',
+      champs: { cadre: S_CADRE, marge: { t: 'nombre', min: 0, max: 0.9 } },
+      requis: [],
+    },
+    description:
+      'Amène la vue sur un cadre, avec une marge en fraction de sa largeur (0,05 par défaut).',
+    mutante: false,
+  },
+  'camera.zoomer': {
+    entree: { t: 'objet', champs: { facteur: { t: 'nombre', min: 1e-9, max: 1e9 } }, requis: ['facteur'] },
+    description: 'Multiplie le zoom autour du centre de la vue.',
+    mutante: false,
+  },
+  'reperes.lister': {
+    entree: VIDE,
+    description: 'Tous les repères du document, avec leur nœud et leur étage.',
+    mutante: false,
+  },
+  'reperes.creer': {
+    entree: { t: 'objet', champs: { nom: { t: 'texte', max: 40 } }, requis: [] },
+    description: 'Pose un repère sur la vue courante. Son nœud est matérialisé s’il était provisoire.',
     mutante: true,
   },
 }

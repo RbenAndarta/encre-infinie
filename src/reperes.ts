@@ -415,7 +415,10 @@ export function ajouterRepere(nom?: string): Repere | null {
   normaliser()
   hote.enregistrer()
   hote.toast(`Repère « ${r.nom} » posé`)
-  rendre()
+  // COALESCÉ : la rangée apparaît à la frame suivante au plus tard, et une
+  // rafale de poses ne reconstruit le panneau qu'UNE fois. Le geste du bouton
+  // est inchangé à l'œil — voir `rendreBientot`.
+  rendreBientot()
   return r
 }
 
@@ -796,8 +799,66 @@ function enteteDossier(d: DossierRepere, membres: number): HTMLElement {
   return row
 }
 
+/**
+ * COMBIEN DE FOIS LE PANNEAU A ÉTÉ RECONSTRUIT — sonde de banc, un entier.
+ *
+ * ⚠️ ELLE EXISTE PARCE QUE LE COÛT EST INVISIBLE. Reconstruire la liste est
+ * juste : l'écran est correct après, quel que soit le nombre de fois. Un banc
+ * ne peut donc pas distinguer « une fois » de « soixante-quatre fois » en
+ * regardant le DOM — seul un compteur le dit (leçon n°104 : une règle non
+ * comptée n'est qu'une intention).
+ */
+export let rendus = 0
+
+/** Le rappel de reconstruction programmé, ou `0`. */
+let rendreHandle = 0
+
+/**
+ * RECONSTRUIRE LE PANNEAU **AU PLUS TARD À LA FRAME SUIVANTE**, et une seule
+ * fois quoi qu'il arrive.
+ *
+ * ⚠️ POUR LE POSÉ, ET POUR LUI SEUL. `rendre()` vide `listeEl` et recrée
+ * chaque rangée : c'est du DOM en O(repères), et `ajouterRepere` l'appelait
+ * une fois par repère. Au doigt, c'est une fois par seconde et personne ne le
+ * voit ; par `reperes.creer`, un modèle peut en poser soixante-quatre dans un
+ * pas de file, et le panneau était alors reconstruit soixante-quatre fois —
+ * quadratique, dans le ticker de drainage.
+ *
+ * Les autres appelants gardent `rendre()` SYNCHRONE, délibérément :
+ * l'ouverture du panneau en dépend (elle rend juste avant de se montrer), et
+ * la différer y ferait apparaître une liste vide le temps d'une frame.
+ */
+function rendreBientot(): void {
+  if (rendreHandle !== 0) return
+  rendreHandle = requestAnimationFrame(() => {
+    rendreHandle = 0
+    rendre()
+  })
+}
+
 function rendre(): void {
   if (listeEl === null || noteEl === null) return
+  /**
+   * ⚠️ APRÈS LA GARDE : le compteur dit ce qui a été RECONSTRUIT, pas ce qui a
+   * été demandé. Avant l'installation du panneau, `rendre()` sort sans rien
+   * faire — l'incrémenter là aurait fait mentir la sonde sur son propre nom.
+   */
+  rendus++
+  /**
+   * UNE RECONSTRUCTION SYNCHRONE REND CADUQUE CELLE QUI ÉTAIT PROGRAMMÉE.
+   *
+   * ⚠️ ET IL FAUT ANNULER LE RAPPEL, pas seulement baisser un drapeau. Remettre
+   * un booléen à faux ici ne décommande RIEN — le rappel déjà programmé
+   * tournerait quand même, et un `rendreBientot()` survenu entre-temps en
+   * programmerait un SECOND : deux reconstructions au lieu d'une, soit
+   * l'inverse de l'effet cherché. `cancelAnimationFrame` est la seule forme qui
+   * tienne. (Pas d'auto-annulation possible : le rappel remet `rendreHandle` à
+   * zéro AVANT d'appeler `rendre`.)
+   */
+  if (rendreHandle !== 0) {
+    cancelAnimationFrame(rendreHandle)
+    rendreHandle = 0
+  }
   listeEl.textContent = ''
 
   const bloc = document.createElement('div')
@@ -981,4 +1042,21 @@ export const reperesBanc = {
     return r ? lienDuRepere(r) : null
   },
   lienVue: (): string | null => (hote === null ? null : lienDeLaVue(hote.poseLien().pose)),
+  /** Combien de fois le panneau a été RECONSTRUIT depuis le chargement. */
+  rendus: (): number => rendus,
+  /**
+   * FORCE LE NŒUD D'UN REPÈRE — sonde de banc, et elle a UN cas d'usage :
+   * fabriquer un repère qui désigne un étage ABSENT du document, l'état qu'un
+   * `.encre` importé sans son étage produit pour de vrai. Aucun chemin
+   * d'utilisateur ne peut le créer dans la session, et sans lui le refus de
+   * `camera.allerRepere` ne serait vérifiable que par un import complet.
+   * N'enregistre rien : un état de banc n'a pas à survivre au rechargement.
+   */
+  forcerNd: (id: number, nd: number | undefined): boolean => {
+    const r = reperes.find((x) => x.id === id)
+    if (!r) return false
+    if (nd === undefined) delete r.nd
+    else r.nd = nd
+    return true
+  },
 }

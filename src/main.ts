@@ -45,6 +45,7 @@ import {
   tournerPoints,
 } from './primitives'
 import { creerApi } from './api/index'
+import type { RepereApi } from './api/hote'
 import { DebugOverlay } from './debug'
 import {
   COULEURS,
@@ -375,6 +376,7 @@ import {
   shiftReference,
 } from './reference'
 import {
+  ajouterRepere,
   appliquerHash,
   chargerReperes,
   etatReperes,
@@ -386,6 +388,7 @@ import {
   reperesEtat,
   shiftReperes,
   type Pose,
+  type Repere,
 } from './reperes'
 import {
   assistContraint,
@@ -3956,7 +3959,17 @@ function poseCameraEnregistrable(): { x: number; y: number; zoom: number; nd?: n
 function materialiserNoeud(nd: number): void {
   if (nd === 0) return
   const etaitProvisoire = camera.table.estProvisoire(nd)
-  camera.table.materialiser(nd)
+  /**
+   * ⚠️ RIEN N'A CHANGÉ ⇒ RIEN À ÉCRIRE, et c'est un correctif de garde.
+   * `markNoeuds` reçoit `table.entrees()`, c'est-à-dire la table ENTIÈRE
+   * reconstruite ; l'appeler quand la matérialisation n'a rien retiré de
+   * `provisoires` réalloue tout pour un état identique. Sur une rafale de
+   * `reperes.creer` — que l'API rend possible à cadence machine — c'était
+   * O(nœuds) par repère posé, donc quadratique, dans le ticker de drainage.
+   * Le test porte sur ce que `materialiser` a FAIT, pas sur une invariante
+   * supposée de la chaîne des ancêtres.
+   */
+  if (!camera.table.materialiser(nd)) return
   persist.markNoeuds(camera.table.entrees())
   if (etaitProvisoire && nd === camera.node) persist.markCamera(poseCameraEnregistrable())
 }
@@ -19897,7 +19910,18 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
  * que la restauration a remis — au pire le ticker refait un `refreshVisible`,
  * ce qui ne coûte qu'une requête d'index.
  */
+/**
+ * COMBIEN DE REPEINTURES D'ENTRETIEN APRÈS CAPTURE — sonde de banc, un entier.
+ *
+ * ⚠️ ELLE EXISTE PARCE QUE LE GASPILLAGE EST INVISIBLE. Repeindre deux fois
+ * donne le même écran que repeindre une fois : aucun pixel ne dit qu'une frame
+ * complète et un `viderFileMontage` de 100 ms ont été payés pour un état que
+ * personne ne regardera. Seul un compteur le dit (n°104).
+ */
+let repeinturesCapture = 0
+
 function repeindreApresCapture(): void {
+  repeinturesCapture++
   setChunkClock(performance.now() / 1000)
   refreshVisible()
   // Le moteur LEGACY rend par meshes individuels, et un export « tout le
@@ -22021,6 +22045,78 @@ function exporterSvg(cadre: ExportCadre, fond: boolean): {
 // ——————————— REPÈRES SPATIAUX (vague 7, T5) ———————————
 
 /**
+ * LE VOYAGE DE CAMÉRA, EXTRAIT TEL QUEL du callback `allerA` de l’hôte des
+ * repères — pour que la façade de pilotage (sous-projet 1) emprunte le MÊME
+ * chemin. Deux pilotages de caméra pour une même règle divergeraient
+ * (leçon n°66), et celui-ci porte le voyage à trois branches qui a soldé le
+ * bug n°1 du gate : un repère profond va DANS son étage, un `nd` inconnu ne
+ * bouge rien et le DIT, un `nd` absent garde le chemin d’avant à l’octet.
+ *
+ * Le corps est celui du callback, à une chose près : il **REND UN BOOLÉEN**.
+ * Le voyage a trois branches et l'une d'elles ne bouge PAS (un `nd` valide mais
+ * absent de la table : on le dit par un toast et on sort). Pour le panneau des
+ * repères, un toast suffit — l'utilisateur le lit. Pour la façade, non : elle
+ * rendait la pose VISÉE d'un voyage qui n'avait pas eu lieu, c'est-à-dire un
+ * chiffre faux présenté comme un résultat (leçon n°78). Le booléen est la même
+ * réponse que celle de `Camera.allerEtage` et de `cadrerRectangle` — l'hôte
+ * s'abstient, l'appelant NOMME le refus dans ses termes.
+ *
+ * `RepereHote.allerA` attend un `void` : une fonction qui rend un booléen y est
+ * assignable, et le panneau ignore la valeur comme avant.
+ *
+ * Déclaration de fonction, donc hissée au-dessus de `installReperes` qui la
+ * référence (leçon n°11).
+ */
+function allerAPose(p: Pose, instantane: boolean): boolean {
+  camera.stopGlide() // la main reprend la main (doctrine 4.11)
+  /**
+   * T5c — LE VOYAGE À TROIS BRANCHES (le bug n°1 du gate : « je clique un
+   * repère, la couleur change, je perds le dessin »), miroir des lecteurs
+   * de persistance de T5b :
+   *  · `nd` CONNU de la table → `allerEtage` : DANS l'étage, par la table —
+   *    jamais les setters (ils composent depuis la racine, et la redescente
+   *    adoptait une chaîne SŒURE de celle où l'encre est née). Même étage
+   *    sans instantané : GLISSEMENT (cibles locales, interpolation
+   *    existante) ; autre étage : SAUT NET (l'arbitrage du gate « le repère
+   *    penché redresse net » couvre ce style — il n'existe pas
+   *    d'interpolation entre deux référentiels séparés de 2^32) ;
+   *  · `nd` valide mais INCONNU → on ne bouge PAS, et on le DIT (règle UX) ;
+   *  · `nd` absent (racine, y compris les repères d'avant T5c) → le chemin
+   *    d'avant à l'octet, plus l'ANNONCE quand la pose composée dépasse ce
+   *    qu'un f64 adresse au pixel (`|x|·zoom ≥ 2^52`, la borne de la
+   *    mantisse) : on y va quand même — la redescente y est approximative
+   *    mais SANS CASSE (les nœuds sœurs restent provisoires, jamais
+   *    persistés : T5a/T5b le garantissent), et `F` reste la sortie.
+   */
+  const nd = ndValide(p.nd)
+  if (nd !== 0) {
+    if (!camera.allerEtage(nd, p.x, p.y, p.zoom, instantane)) {
+      toast('Ce repère référence un étage inconnu de ce document')
+      return false
+    }
+    camera.setAngle(p.angle)
+    camera.dirty = true
+    fitMemo = null
+    return true
+  }
+  if (poseComposeeApproximative(p.x, p.y, p.zoom)) {
+    toast('Repère d’une version antérieure — position approximative à cette profondeur')
+  }
+  camera.setAngle(p.angle)
+  camera.tx = p.x
+  camera.ty = p.y
+  camera.tzoom = p.zoom
+  if (instantane) {
+    camera.x = p.x
+    camera.y = p.y
+    camera.zoom = p.zoom
+  }
+  camera.dirty = true
+  fitMemo = null // une commande de caméra de plus : le mémo de `F` est périmé
+  return true
+}
+
+/**
  * Le panneau des repères ne reçoit AUCUN état : il tient sa liste, et demande
  * au moteur les trois choses qu'il ne peut pas savoir — où est la caméra, où
  * commence le dessin, et comment y aller.
@@ -22058,53 +22154,7 @@ installReperes({
     approx: poseComposeeApproximative(camera.tx, camera.ty, camera.tzoom),
   }),
   etageDuNoeud: (nd: number) => (camera.table.get(nd) === undefined ? null : camera.table.etage(nd)),
-  allerA: (p: Pose, instantane: boolean) => {
-    camera.stopGlide() // la main reprend la main (doctrine 4.11)
-    /**
-     * T5c — LE VOYAGE À TROIS BRANCHES (le bug n°1 du gate : « je clique un
-     * repère, la couleur change, je perds le dessin »), miroir des lecteurs
-     * de persistance de T5b :
-     *  · `nd` CONNU de la table → `allerEtage` : DANS l'étage, par la table —
-     *    jamais les setters (ils composent depuis la racine, et la redescente
-     *    adoptait une chaîne SŒURE de celle où l'encre est née). Même étage
-     *    sans instantané : GLISSEMENT (cibles locales, interpolation
-     *    existante) ; autre étage : SAUT NET (l'arbitrage du gate « le repère
-     *    penché redresse net » couvre ce style — il n'existe pas
-     *    d'interpolation entre deux référentiels séparés de 2^32) ;
-     *  · `nd` valide mais INCONNU → on ne bouge PAS, et on le DIT (règle UX) ;
-     *  · `nd` absent (racine, y compris les repères d'avant T5c) → le chemin
-     *    d'avant à l'octet, plus l'ANNONCE quand la pose composée dépasse ce
-     *    qu'un f64 adresse au pixel (`|x|·zoom ≥ 2^52`, la borne de la
-     *    mantisse) : on y va quand même — la redescente y est approximative
-     *    mais SANS CASSE (les nœuds sœurs restent provisoires, jamais
-     *    persistés : T5a/T5b le garantissent), et `F` reste la sortie.
-     */
-    const nd = ndValide(p.nd)
-    if (nd !== 0) {
-      if (!camera.allerEtage(nd, p.x, p.y, p.zoom, instantane)) {
-        toast('Ce repère référence un étage inconnu de ce document')
-        return
-      }
-      camera.setAngle(p.angle)
-      camera.dirty = true
-      fitMemo = null
-      return
-    }
-    if (poseComposeeApproximative(p.x, p.y, p.zoom)) {
-      toast('Repère d’une version antérieure — position approximative à cette profondeur')
-    }
-    camera.setAngle(p.angle)
-    camera.tx = p.x
-    camera.ty = p.y
-    camera.tzoom = p.zoom
-    if (instantane) {
-      camera.x = p.x
-      camera.y = p.y
-      camera.zoom = p.zoom
-    }
-    camera.dirty = true
-    fitMemo = null // une commande de caméra de plus : le mémo de `F` est périmé
-  },
+  allerA: allerAPose,
   cadrerTout: () => fitToInk(false),
   /**
    * L'ORIGINE DU DOCUMENT = le premier trait de la PILE (le plus bas `order`),
@@ -23065,6 +23115,25 @@ window.addEventListener('keyup', (e) => {
  * `__encre` est une sonde de banc (aucune promesse de stabilité),
  * `encre` est l'API publique, curée, versionnée, documentée.
  */
+/**
+ * UN REPÈRE, EN FORME D'API — **une seule écriture** pour ses deux
+ * consommateurs, `reperes.lister` et `reperes.creer` (leçon n°115 : la moitié
+ * oubliée n'est jamais celle qu'on regarde).
+ *
+ * L'angle passe en DEGRÉS ici, une fois : c'est l'unité de tout ce que la
+ * façade rend au modèle, et les radians restent du côté du moteur.
+ * `etage: null` = le nœud du repère est INCONNU de ce document (un `.encre`
+ * importé sans son étage) — un étage inventé serait pire qu'un trou.
+ */
+function repereApi(r: Readonly<Repere>): RepereApi {
+  return {
+    id: r.id, nom: r.nom, x: r.x, y: r.y, zoom: r.zoom,
+    angle: (r.angle * 180) / Math.PI,
+    ...(r.nd === undefined ? {} : { nd: r.nd }),
+    etage: r.nd === undefined ? 0 : camera.table.get(r.nd) === undefined ? null : camera.table.etage(r.nd),
+  }
+}
+
 const api = creerApi({
   build: __ENCRE_BUILD__,
   gesteEnCours: gestureActive,
@@ -23148,6 +23217,218 @@ const api = creerApi({
     return null
   },
   marquerSale: (id) => persist.markDirty(id),
+
+  /* ─────────────────────── LES PORTES DE T7 : VOIR ET CADRER ─────────────── */
+
+  /**
+   * ⚠️ TOUT SE JOUE DANS UNE SEULE TÂCHE JS. Le navigateur ne peint pas au
+   * milieu d'une tâche : la pose de capture n'est donc JAMAIS affichée, même
+   * quand elle exige de descendre dans un autre nœud. C'est la propriété que
+   * l'exporteur a payée à la 7.1 et que l'on hérite ici sans la repayer — il
+   * n'y a AUCUN `await` entre l'épinglage et la restauration.
+   *
+   * ⚠️ **LA POSE EST ÉPINGLÉE DANS LE NŒUD DU CADRE, ET C'EST LA SEULE CHOSE
+   * QUI MARCHE EN PROFONDEUR.** On aurait aimé donner à l'exporteur un
+   * rectangle MONDE de plus (le cadre « api » du plan de tranche) et le
+   * laisser cadrer : impossible, et deux mécanismes le disent. `Camera.fitTo`
+   * appelle `racine()` — comme les six setters —, donc tout cadrage par
+   * rectangle ramène la caméra à la racine ; et depuis la racine,
+   * `Camera.poserVue` REFUSE tout nœud plus profond (`table.chaine` remonte,
+   * elle ne descend pas), si bien que l'encre née en profondeur n'est pas
+   * rendue du tout. Un cadre de repère profond serait sorti VIDE, sans un mot.
+   * On épingle donc la pose LOCALE (`restaurerPose`, la primitive que
+   * l'exporteur emploie déjà pour sa propre restauration) et on demande une
+   * capture de la VUE — le seul cadre de l'exporteur qui ne touche pas à la
+   * caméra.
+   *
+   * ⚠️ TROIS RESTAURATIONS IMBRIQUÉES, et l'ordre compte : l'exporteur remet
+   * la pose qu'il TROUVE (donc celle de la capture) et la taille qu'il trouve
+   * (donc la nôtre) ; c'est à nous de rendre ensuite le viewport, l'angle et
+   * la pose d'AVANT. Le `finally` garantit les trois, exception comprise.
+   */
+  capturerCadre: (o) => {
+    const poseAvant = camera.poseLocale()
+    const angleAvant = camera.angle
+    const vueAvant = { w: camera.viewW, h: camera.viewH }
+    const ecranAvant = {
+      w: app.renderer.screen.width,
+      h: app.renderer.screen.height,
+      res: app.renderer.resolution,
+    }
+    // `autoDensity` recopie la taille logique dans le STYLE du canvas : le
+    // laisser actif ferait passer l'élément à la taille de l'image et
+    // déclencherait un reflow de la page pour rien (même raison, et même
+    // remède, que dans `Exporteur.capturer`).
+    const densite = app.renderer.view as unknown as { autoDensity: boolean }
+    const autoDensityAvant = densite.autoDensity
+    try {
+      densite.autoDensity = false
+      camera.setViewport(o.largeurPx, o.hauteurPx)
+      app.renderer.resize(o.largeurPx, o.hauteurPx, 1)
+      camera.setAngle(o.angle)
+      // Pose ÉPINGLÉE (leçon n°57) : rendue ET cible à la même valeur, sans
+      // quoi le lissage exponentiel repartirait vers l'ancienne cible.
+      camera.restaurerPose({
+        nd: o.nd, x: o.centreX, y: o.centreY, z: o.zoom,
+        tx: o.centreX, ty: o.centreY, tz: o.zoom,
+      })
+      camera.dirty = true
+      const bilan = exporteur.capturer({
+        cadre: 'vue',
+        format: o.format,
+        // `taille` du cadre « vue » est un MULTIPLICATEUR DE DENSITÉ, pas un
+        // nombre de pixels (leçon n°50 : ce champ porte deux unités selon le
+        // cadre). La taille de l'image est déjà celle du renderer ci-dessus,
+        // donc la densité vaut 1 — un pixel d'image par pixel logique.
+        taille: 1,
+        fond: o.fond,
+        qualite: 0.9,
+        telecharger: false,
+        /**
+         * ⚠️ MUET, ET C'EST VOULU. Un refus d'export part d'un clic et se doit
+         * à celui qui a cliqué (règle UX de Reda) ; une capture d'API ne part
+         * d'aucun clic, et un modèle qui capture après chaque pas noierait
+         * l'écran de bandeaux que personne n'a demandés. L'indicateur du
+         * travail de l'API est le badge « Pilotage · N », et le refus, lui,
+         * revient au modèle par sa promesse, chiffré.
+         */
+        silencieux: true,
+        // La cuisson est BORNÉE par l'appelant, jamais par le défaut de
+        // l'exporteur (4 000 ms, taillé pour un clic).
+        drainMs: o.drainMs,
+        /**
+         * ⚠️ ET C'EST NOUS QUI REMETTONS L'ÉCRAN. La repeinture de l'exporteur
+         * aurait lieu à NOTRE pose de capture — un état que personne ne
+         * regardera, une frame complète plus `viderFileMontage(now + 100)` —
+         * puis notre `finally` restaurerait tout et il faudrait repeindre une
+         * seconde fois. Mesuré : ~150 ms par capture, le terme le plus cher de
+         * la commande, et le seul qui restait hors budget après la découpe.
+         * Le `finally` ci-dessous rend la pose, l'angle, le viewport et la
+         * taille, puis marque la caméra sale ; l'horloge des chunks se remet
+         * seule au ticker suivant.
+         */
+        repeindre: false,
+      })
+      // Le refus de l'exporteur est déjà CHIFFRÉ (drain incomplet, tuiles sans
+      // effets, allocation refusée) : on le remonte tel quel plutôt que d'en
+      // écrire un plus pauvre (leçon n°78).
+      if (!bilan.ok) return { canvas: null, refus: bilan.refus, reste: bilan.reste }
+      return { canvas: exporteur.reprendreDernier(), refus: null, reste: 0 }
+    } finally {
+      camera.setViewport(vueAvant.w, vueAvant.h)
+      app.renderer.resize(ecranAvant.w, ecranAvant.h, ecranAvant.res)
+      densite.autoDensity = autoDensityAvant
+      camera.setAngle(angleAvant)
+      camera.restaurerPose(poseAvant)
+      camera.dirty = true
+      /**
+       * ⚠️ **UNE REPEINTURE, ICI, ET PAS ZÉRO — `camera.dirty` NE PEINT RIEN.**
+       *
+       * C'est le correctif d'une correction allée trop loin. Retirer la
+       * repeinture de l'exporteur (`repeindre: false`) était juste : la sienne
+       * a lieu à NOTRE taille de capture, sur un état que personne ne
+       * regardera. Retirer AUSSI la nôtre ne l'était pas, et le raisonnement
+       * qui l'avait autorisée était faux : « aucune peinture n'a lieu avant le
+       * prochain rAF ».
+       *
+       * L'ORDRE RÉEL DE LA FRAME le dit. Notre drainage tourne à
+       * `UPDATE_PRIORITY.UTILITY`, c'est-à-dire APRÈS la passe de rendu de
+       * Pixi (`LOW`) : il est le DERNIER de la frame. La frame se termine donc
+       * sur `renderer.resize`, qui remet le backbuffer à zéro — et c'est ce
+       * backbuffer-là que le navigateur composite, tout de suite, sans
+       * attendre le rAF suivant. `camera.dirty` ne prend effet qu'à la frame
+       * d'APRÈS. Résultat : un clignotement plein écran par capture, sur le
+       * chemin de succès comme sur celui du refus (même `finally`). C'est
+       * exactement ce que la docstring de `repeindreApresCapture` annonce.
+       *
+       * Une repeinture au lieu de deux : le constat d'origine est soldé, sans
+       * en créer un pire.
+       *
+       * SOUS `try` : l'entretien ne parle pas plus fort que le travail (même
+       * doctrine que `dessin.chemins`). Une exception ici, dans un `finally`,
+       * masquerait celle d'origine — et la caméra est déjà restaurée.
+       */
+      try {
+        repeindreApresCapture()
+      } catch (entretien) {
+        console.warn('[encre] vision.capturer : repeinture après capture refusée', entretien)
+      }
+    }
+  },
+  plafondsImage: () => exporteur.plafonds(),
+  /**
+   * LA POSE COURANTE, PAR `poseLocale` — jamais par `camera.vueX/vueY/vueZoom`.
+   *
+   * ⚠️ CES TROIS CHAMPS-LÀ SONT UN BLOC-NOTES, pas un état : `poserVue` les
+   * réécrit par trait visible et par frame, et ils portent donc le nœud du
+   * DERNIER trait rendu, pas celui de la caméra. Les lire ici aurait rendu une
+   * pose juste-en-apparence, changeant d'une frame à l'autre selon ce qui est
+   * à l'écran. `poseLocale()` rend les champs de la caméra elle-même, sans
+   * effet de bord et sans allocation de chaîne.
+   *
+   * `angle` en DEGRÉS : l'unité qu'un modèle écrit et lit (les radians restent
+   * du côté du moteur).
+   */
+  poseCourante: () => {
+    const p = camera.poseLocale()
+    const d = camera.profondeur()
+    return {
+      x: p.x, y: p.y, zoom: p.z,
+      angle: (camera.angle * 180) / Math.PI,
+      nd: p.nd, etage: d.etage, log2: d.log2,
+    }
+  },
+  poseVisee: () => {
+    const p = camera.poseLocale()
+    const d = camera.profondeur()
+    /**
+     * `log2` DE LA CIBLE, dérivé de celui de la pose rendue plutôt que
+     * recalculé : `profondeur()` rend `log₂(_z) + E · étage`, donc le terme
+     * d'étage est `d.log2 − log₂(_z)` et il vaut pour les deux poses (elles
+     * vivent dans le MÊME nœud). C'est une addition d'exposants, la seule
+     * forme qui survive là où le zoom composé sature (leçon n°50 : la
+     * grandeur qu'on peut encore écrire).
+     */
+    return {
+      x: p.tx, y: p.ty, zoom: p.tz,
+      angle: (camera.angle * 180) / Math.PI,
+      nd: p.nd, etage: d.etage,
+      log2: Math.log2(p.tz) + (d.log2 - Math.log2(p.z)),
+    }
+  },
+  allerA: (p, instantane) => allerAPose(
+    { x: p.x, y: p.y, zoom: p.zoom, angle: p.angle, ...(p.nd === undefined ? {} : { nd: p.nd }) },
+    instantane,
+  ),
+  cadrerRectangle: (rect, nd, angle) => {
+    // LE MÊME VOYAGE QUE « ALLER À UN REPÈRE » : le centre du rectangle et le
+    // zoom qui l'inscrit dans la fenêtre. Surtout pas `camera.fitTo`, qui vise
+    // une pose de RACINE (il appelle `racine()`) et perdrait le nœud.
+    const w = rect.x1 - rect.x0
+    const h = rect.y1 - rect.y0
+    const zoom = Math.min(camera.viewW / w, camera.viewH / h)
+    // ⚠️ ON S'ABSTIENT PLUTÔT QUE D'ÉCRIRE `Infinity` DANS LA POSE (n°64). Un
+    // cadre dénormal (`w: 1e-300`, que `resoudreCadre` accepte parce que son
+    // `drawZoom` reste fini) rend ici un zoom infini ; posé par `allerAPose`,
+    // il ferait sortir des `NaN` sur toute la frame et la caméra ne
+    // reviendrait qu'au rechargement. `camera.cadrer` NOMME le refus.
+    if (!Number.isFinite(zoom) || !(zoom > 0)) return 'zoom-inutilisable'
+    // Le voyage lui-même peut refuser (nœud absent de la table), et ce n'est
+    // PAS le même refus : on le distingue au lieu de les fondre en un `false`.
+    return allerAPose({ x: (rect.x0 + rect.x1) / 2, y: (rect.y0 + rect.y1) / 2, zoom, angle, nd }, true)
+      ? 'ok'
+      : 'noeud-inconnu'
+  },
+  zoomer: (facteur) => {
+    // `zoomAtDirect` pose la valeur RENDUE en plus de la cible (n°100) : la
+    // façade répond une pose déjà atteinte, pas une pose visée.
+    camera.zoomAtDirect(camera.viewW / 2, camera.viewH / 2, facteur)
+  },
+  reperes: () => etatReperes().reperes.map(repereApi),
+  creerRepere: (nom) => {
+    const r = ajouterRepere(nom)
+    return r === null ? null : repereApi(r)
+  },
 })
 ;(window as unknown as Record<string, unknown>).encre = api
 /**
@@ -23168,6 +23449,18 @@ app.ticker.add(
 // Hook de dev (tests automatisés, inspection console).
 ;(window as unknown as Record<string, unknown>).__encre = {
   camera,
+  /**
+   * L'APPLICATION ET SON CONTEXTE GL — pour les sondes de banc qui doivent
+   * s'insérer DANS la frame plutôt qu'après elle.
+   *
+   * ⚠️ LA SONDE DU CLIGNOTEMENT (T7) EN DÉPEND, et rien d'autre ne pouvait la
+   * porter : un défaut qui dure UNE frame et laisse l'écran juste avant comme
+   * après ne se lit pas par une capture d'écran prise ensuite. Il faut un
+   * rappel de ticker à une priorité inférieure à celle du drainage — donc le
+   * dernier de la frame — et une lecture du tampon de dessin tel qu'il sera
+   * composité. `app` est déjà publié plus bas ; seul le contexte manquait.
+   */
+  gl: (app.renderer as unknown as { gl?: WebGL2RenderingContext }).gl ?? null,
   /**
    * LA PROFONDEUR COMPOSÉE (phase 2, T1) — l'étage, le zoom LOCAL, et le
    * `log₂` du zoom TOTAL.
@@ -24533,6 +24826,8 @@ app.ticker.add(
    */
   reperes: () => reperesEtat(),
   reperesOps: reperesBanc,
+  /** Repeintures d'entretien après capture, depuis le chargement (T7). */
+  repeinturesCapture: () => repeinturesCapture,
   /**
    * GUIDES (vague 8, T1). `guides()` est une LECTURE d'état — le mode, l'axe en
    * MONDE, les réflexions qu'il produit, le compteur de reconstructions de

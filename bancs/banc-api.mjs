@@ -32,6 +32,31 @@ const appeler = (page, nom, entree) =>
     [nom, entree ?? {}],
   )
 
+/**
+ * UNE CAPTURE, AVEC SA REPRISE — et c'est le CONTRAT de la commande, pas un
+ * pansement de banc.
+ *
+ * `vision.capturer` ne cuit que quelques millisecondes avant de rendre la main
+ * (`DRAIN_CAPTURE_MS`, T7) : elle tourne dans le ticker de drainage, entre deux
+ * frames de dessin, et attendre la cuisson d'un gros document y serait un gel.
+ * Ce qui n'est pas cuit fait donc REFUSER en `budget`, avec le message chiffré
+ * de l'exporteur — et le bon geste, celui qu'un modèle doit apprendre du
+ * message, est de rappeler une frame plus tard, sur un document que le ticker
+ * ordinaire a cuit entre-temps.
+ *
+ * Rend la réponse ET le nombre d'essais : un banc qui masquerait la reprise
+ * cacherait justement ce qu'il faut regarder.
+ */
+const capturerAvecReprise = async (page, nom, entree, essais = 10) => {
+  let r = null
+  for (let i = 1; i <= essais; i++) {
+    r = await appeler(page, nom, entree)
+    if (r.ok === true || r.erreur?.code !== 'budget') return { ...r, essais: i }
+    await frame(page, 4)
+  }
+  return { ...r, essais }
+}
+
 await jouer('BANC — API interne window.encre', async (j) => {
   const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1' })
   try {
@@ -2049,6 +2074,532 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `trous vus : ${avecTrou.join(', ') || 'aucun'}`,
       avecTrou.length === 0, { contrePreuve: true })
 
+
+    /* ═══════════════════ T7 — vision, caméra et repères ═══════════════════ */
+
+    /**
+     * LA CAPTURE RASTER. `largeurPx` est la LARGEUR de l'image et la hauteur
+     * s'en déduit par la forme du cadre : sur un cadre carré, 400 × 400.
+     */
+    const execAvantT7 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    const capt = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      largeurPx: 400, fond: true, format: 'png',
+    })
+    j.cas('T7 · vision.capturer rend une image PNG en base64 à la largeur demandée',
+      'largeur 400 · hauteur 400 · image data:image/png',
+      `ok ${capt.ok} · ${capt.essais} essai(s) · ${capt.ok ? `${capt.sortie.largeur}×${capt.sortie.hauteur} · ${capt.sortie.image.slice(0, 22)}` : capt.erreur.message}`,
+      capt.ok === true && capt.sortie.largeur === 400 && capt.sortie.hauteur === 400 &&
+        capt.sortie.image.startsWith('data:image/png;base64,'))
+
+    const traitsAvantAnnot = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    const captAnnotee = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      largeurPx: 400, fond: true, format: 'png',
+      annoter: { grille: 100, graduations: true },
+    })
+    const traitsApresAnnot = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('T7 · l’annotation change l’IMAGE, et JAMAIS le document',
+      'image différente · nbTraits inchangé',
+      `image ≠ ${captAnnotee.ok === true && captAnnotee.sortie.image !== capt.sortie.image} · traits ${traitsAvantAnnot} → ${traitsApresAnnot}`,
+      captAnnotee.ok === true && captAnnotee.sortie.image !== capt.sortie.image &&
+        traitsApresAnnot === traitsAvantAnnot)
+
+    /**
+     * UNE GRILLE PLUS FINE QUE L'IMAGE EST UN APLAT, pas une aide : la façade
+     * REFUSE en chiffrant le pas obtenu, au lieu de rendre une image bleue.
+     */
+    const grilleFine = await appeler(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+      largeurPx: 64, annoter: { grille: 1 },
+    })
+    j.cas('T7 · une grille plus fine que l’image est REFUSÉE, avec le pas en pixels',
+      'code "entree-invalide" · message nommant « annoter.grille »',
+      `code ${grilleFine.erreur?.code} · ${grilleFine.erreur?.message ?? 'aucune erreur'}`,
+      grilleFine.ok === false && grilleFine.erreur.code === 'entree-invalide' &&
+        grilleFine.erreur.message.includes('annoter.grille'))
+
+    /**
+     * LE PLAFOND DE LIGNES — la seconde borne de l'annotation, et celle que le
+     * pas en pixels ne donnait PAS. Sur un cadre quatre fois plus haut que
+     * large, un pas de 5 unités tient largement les 2 px d'image (10 px ici) et
+     * demande pourtant 801 lignes en hauteur, tracées dans le ticker de
+     * drainage. Le refus les COMPTE.
+     */
+    const grilleTropDense = await appeler(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 4000 },
+      largeurPx: 1000, annoter: { grille: 5 },
+    })
+    j.cas('T7 · une grille de trop de lignes est REFUSÉE, avec le compte par axe',
+      'code "entree-invalide" · message donnant le nombre de lignes',
+      `code ${grilleTropDense.erreur?.code} · ${(grilleTropDense.erreur?.message ?? 'aucune erreur').slice(0, 120)}`,
+      grilleTropDense.ok === false && grilleTropDense.erreur.code === 'entree-invalide' &&
+        grilleTropDense.erreur.message.includes('801'))
+    j.cas('contre-preuve · « un pas de 5 est refusé sur un cadre CARRÉ aussi » doit TOMBER (garde de prémisse)',
+      'refus sur 1000 × 1000, où le même pas ne demande que 201 lignes par axe',
+      'même pas, cadre carré',
+      (await appeler(page, 'vision.capturer', {
+        cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+        largeurPx: 1000, annoter: { grille: 5 },
+      })).ok === false, { contrePreuve: true })
+
+    /**
+     * UN CADRE TROP ALLONGÉ dépasse le plafond de pixels de l'exporteur AVANT
+     * d'atteindre celui de `largeurPx` : le refus arrive AVANT tout
+     * redimensionnement, et il chiffre les deux plafonds.
+     */
+    const tropHaut = await appeler(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1, h: 1e6 },
+      largeurPx: 2048,
+    })
+    j.cas('T7 · un cadre trop allongé est refusé AVANT le redimensionnement, chiffré',
+      'code "budget" · message donnant la taille demandée',
+      `code ${tropHaut.erreur?.code} · ${(tropHaut.erreur?.message ?? '').slice(0, 90)}`,
+      tropHaut.ok === false && tropHaut.erreur.code === 'budget')
+
+    /**
+     * `vision.vue` EST LA VUE : il n'accepte pas de `cadre` qu'il remplacerait
+     * ensuite en silence. Le schéma est fermé, donc la clé est NOMMÉE.
+     */
+    const vueAvecCadre = await appeler(page, 'vision.vue', { cadre: { type: 'vue' }, largeurPx: 64 })
+    j.cas('T7 · vision.vue REFUSE un `cadre` au lieu de l’ignorer',
+      'code "entree-invalide" · message nommant « cadre »',
+      `code ${vueAvecCadre.erreur?.code} · ${vueAvecCadre.erreur?.message ?? 'aucune erreur'}`,
+      vueAvecCadre.ok === false && vueAvecCadre.erreur.code === 'entree-invalide' &&
+        vueAvecCadre.erreur.message.includes('cadre'))
+
+    /**
+     * LA CAPTURE EMPRUNTE LA CAMÉRA, ELLE NE LA DÉPLACE PAS. On capture une
+     * région ARBITRAIRE (loin de la vue) et la pose doit revenir au bit.
+     */
+    const pose0 = await appeler(page, 'camera.pose')
+    const captLoin = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: { type: 'boite', x: 12345, y: 6789, w: 500, h: 500 },
+      largeurPx: 256, fond: true, format: 'png',
+    })
+    const pose1 = await appeler(page, 'camera.pose')
+    j.cas('T7 · une capture d’une région ARBITRAIRE ne déplace pas la caméra',
+      'pose identique au bit',
+      `capture ok ${captLoin.ok} · ${JSON.stringify(pose0.sortie)} vs ${JSON.stringify(pose1.sortie)}`,
+      captLoin.ok === true && JSON.stringify(pose0.sortie) === JSON.stringify(pose1.sortie))
+    j.cas('contre-preuve · « la caméra a bougé pendant la capture » doit TOMBER',
+      'pose différente', 'comparaison des deux poses',
+      JSON.stringify(pose0.sortie) !== JSON.stringify(pose1.sortie), { contrePreuve: true })
+
+    /* ── la caméra se pilote, et elle répond sa pose ── */
+    const zoomAvant = pose1.sortie.zoom
+    const apresZoom = await appeler(page, 'camera.zoomer', { facteur: 4 })
+    j.cas('T7 · camera.zoomer multiplie le zoom et REND la pose atteinte',
+      `zoom ${zoomAvant} × 4`,
+      `zoom ${apresZoom.sortie?.zoom} (attendu ${zoomAvant * 4})`,
+      apresZoom.ok === true && Math.abs(apresZoom.sortie.zoom / (zoomAvant * 4) - 1) < 1e-9)
+    await appeler(page, 'camera.zoomer', { facteur: 0.25 })
+
+    const repereInconnu = await appeler(page, 'camera.allerRepere', { id: 999999 })
+    j.cas('T7 · un repère qui n’existe pas rend « inconnu », jamais « entree-invalide »',
+      'code "inconnu"',
+      `code ${repereInconnu.erreur?.code} · ${repereInconnu.erreur?.message}`,
+      repereInconnu.ok === false && repereInconnu.erreur.code === 'inconnu')
+
+    /**
+     * ═══════════════ BANC 3 (spec §9) — UN CADRE DE REPÈRE PROFOND ═══════════
+     *
+     * On plonge, on pose un repère (donc son nœud est matérialisé), on remonte,
+     * puis on dessine `M 100 100 L 900 100` DANS ce cadre et on le capture. Le
+     * trait doit se lire sur la ligne y = 100 de l'image, à ±1 px près.
+     *
+     * ⚠️ LA MESURE EST UN CENTROÏDE, PAS UN MAXIMUM. Un trait de 12 unités
+     * couvre une douzaine de lignes SATURÉES : « la ligne la plus rouge » y
+     * désigne la PREMIÈRE des douze, c'est-à-dire le bord haut du trait, et un
+     * banc qui mesure un bord en croyant mesurer un axe se trompe de cinq
+     * pixels sans jamais rougir. Le barycentre pondéré par la marque rouge
+     * désigne l'axe, et il est de surcroît insensible à la ligne de grille
+     * bleue que l'annotation pose EXACTEMENT sur y = 100 (leçon n°85 : un
+     * instrument qui ne sait pas séparer deux causes n'en mesure aucune).
+     *
+     * ⚠️ La référence de couleur est le PAPIER DU DOCUMENT, jamais un
+     * échantillon d'écran (leçon n°131 : au fond du zoom, ce qui « devrait
+     * être du fond » peut être du sujet) : on cherche un EXCÈS DE ROUGE sur
+     * les deux autres canaux, une grandeur que le papier ne peut pas produire.
+     */
+    await page.evaluate(async () => {
+      const E = window.__encre
+      for (let k = 0; k < 10; k++) {
+        E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 10)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      }
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    await frame(page, 3)
+    const rep = await appeler(page, 'reperes.creer', { nom: 'banc-profond' })
+    const prof = await page.evaluate(() => window.__encre.camera.profondeur())
+    j.cas('prémisse · le repère créé est PROFOND (sinon le cas ne teste rien)',
+      'étage ≥ 1', `étage ${prof.etage} · zoomLog2 ${prof.log2.toFixed(1)} · repère ${JSON.stringify(rep.sortie)}`,
+      rep.ok === true && prof.etage >= 1 && rep.sortie.etage >= 1)
+
+    const liste = await appeler(page, 'reperes.lister')
+    j.cas('T7 · reperes.lister rend le repère qu’on vient de poser, avec son étage',
+      'le repère « banc-profond » présent, étage ≥ 1',
+      `${liste.sortie?.reperes?.length} repère(s) · ${JSON.stringify(liste.sortie?.reperes?.find((r) => r.id === rep.sortie?.id))}`,
+      liste.ok === true &&
+        liste.sortie.reperes.some((r) => r.id === rep.sortie.id && r.nom === 'banc-profond' && r.etage >= 1))
+
+    // On remonte : la commande doit atteindre le cadre profond SANS y naviguer.
+    await page.evaluate(async () => {
+      const E = window.__encre
+      E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 1 / E.camera.zoom)
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    })
+    await frame(page, 3)
+    const enSurface = await page.evaluate(() => window.__encre.camera.profondeur().etage)
+    j.cas('prémisse · on est REMONTÉ en surface avant de viser le cadre profond',
+      'étage 0', `étage ${enSurface}`, enSurface === 0)
+
+    const traitProfond = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'repere', id: rep.sortie.id },
+      chemins: [{ d: 'M 100 100 L 900 100', brosse: 'tech', taille: 12, couleur: '#e01020' }],
+    })
+    const poseAvantVue = await appeler(page, 'camera.pose')
+    const vue = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: { type: 'repere', id: rep.sortie.id },
+      largeurPx: 1000, fond: true, format: 'png',
+      annoter: { grille: 100, graduations: true },
+    })
+    const poseApresVue = await appeler(page, 'camera.pose')
+    const colonne = await page.evaluate(async (dataUrl) => {
+      const img = new Image()
+      await new Promise((r) => { img.onload = r; img.src = dataUrl })
+      const c = document.createElement('canvas')
+      c.width = img.width
+      c.height = img.height
+      const ctx = c.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      /**
+       * LA COLONNE 543, ET SURTOUT PAS 500 : le pas de grille demandé est de
+       * 100 unités, donc x = 500 est une LIGNE DE GRILLE — la sonde y lisait
+       * du rouge lavé de bleu (pic 39 au lieu de 192) et concluait « pas de
+       * trait ». Une sonde posée sur son propre instrument ne mesure que lui.
+       */
+      const d = ctx.getImageData(543, 0, 1, img.height).data
+      // L'EXCÈS DE ROUGE sur les deux autres canaux, ligne par ligne, puis le
+      // BARYCENTRE des lignes marquées : l'axe du trait, pas son bord.
+      // `y + 0,5` = le CENTRE du pixel : une ligne de pixels couvre [y, y+1[,
+      // et c'est la seule convention où l'axe d'un trait de largeur paire
+      // tombe sur un entier.
+      let somme = 0
+      let poids = 0
+      let pic = 0
+      let lignes = 0
+      for (let y = 0; y < img.height; y++) {
+        const s = d[y * 4] - Math.max(d[y * 4 + 1], d[y * 4 + 2])
+        if (s > pic) pic = s
+        if (s > 60) { somme += (y + 0.5) * s; poids += s; lignes++ }
+      }
+      return { y: poids > 0 ? somme / poids : -1, pic, lignes, hauteur: img.height, largeur: img.width }
+    }, vue.sortie?.image ?? '')
+    j.cas('BANC 3 · un chemin posé dans un cadre de repère PROFOND tombe sur la ligne 100 de la capture',
+      'y = 100 ± 1 px sur une image de 1000 px de large',
+      `trait ${traitProfond.ok} · capture ${vue.ok}${vue.ok ? '' : ` (${vue.erreur?.code} ${vue.erreur?.message})`}` +
+        ` · y ${colonne.y.toFixed(2)} · pic de rouge ${colonne.pic} · ${colonne.lignes} lignes marquées` +
+        ` · image ${colonne.largeur}×${colonne.hauteur}`,
+      traitProfond.ok === true && vue.ok === true && colonne.lignes > 0 &&
+        Math.abs(colonne.y - 100) <= 1 && colonne.pic > 60)
+    j.cas('contre-preuve · « le trait est n’importe où dans l’image » doit TOMBER',
+      'y hors de [99, 101]', `y ${colonne.y.toFixed(2)}`,
+      colonne.lignes > 0 && Math.abs(colonne.y - 100) > 1, { contrePreuve: true })
+    j.cas('BANC 3 · la capture d’un cadre PROFOND laisse la caméra en surface, au bit',
+      'pose identique avant/après',
+      `${JSON.stringify(poseAvantVue.sortie)} vs ${JSON.stringify(poseApresVue.sortie)}`,
+      JSON.stringify(poseAvantVue.sortie) === JSON.stringify(poseApresVue.sortie))
+
+    /**
+     * ET LA MÊME GÉOMÉTRIE PAR L'AUTRE PORTE : `camera.cadrer` sur ce cadre
+     * DESCEND dans le nœud du repère. C'est ce qui distingue « la capture a
+     * marché » de « la capture a marché par accident » — les deux chemins
+     * (épingler pour capturer, voyager pour regarder) doivent désigner le même
+     * lieu, et le second se lit sur la pose.
+     */
+    const cadre = await appeler(page, 'camera.cadrer', { cadre: { type: 'repere', id: rep.sortie.id } })
+    j.cas('T7 · camera.cadrer sur un cadre profond DESCEND dans son nœud',
+      `nd = ${rep.sortie?.nd} · étage ≥ 1`,
+      `nd ${cadre.sortie?.nd} · étage ${cadre.sortie?.etage} · zoom ${cadre.sortie?.zoom}`,
+      cadre.ok === true && cadre.sortie.nd === rep.sortie.nd && cadre.sortie.etage >= 1)
+    j.cas('contre-preuve · « cadrer un repère profond reste à la racine » doit TOMBER',
+      'nd 0 après cadrage', `nd ${cadre.sortie?.nd}`,
+      cadre.ok === true && cadre.sortie.nd === 0, { contrePreuve: true })
+
+    /**
+     * LA VITRINE, POUR LES HUIT COMMANDES DE T7 : une commande qui répond mais
+     * que `api.schemas` ignore est INVISIBLE pour un modèle, donc inexistante.
+     */
+    const vitrineT7 = await page.evaluate(async () => {
+      const s = await window.encre.appeler('api.schemas')
+      const noms = ['vision.capturer', 'vision.vue', 'camera.pose', 'camera.allerRepere',
+        'camera.cadrer', 'camera.zoomer', 'reperes.lister', 'reperes.creer']
+      const manquantes = []
+      for (const n of noms) {
+        const f = s.sortie?.schemas?.[n]
+        const a = await window.encre.appeler('api.aide', { commande: n })
+        if (f === undefined || a.ok !== true || a.sortie.description !== f.description) manquantes.push(n)
+      }
+      return { total: noms.length, manquantes }
+    })
+    j.cas('T7 · les huit commandes sont ANNONCÉES par api.schemas ET par api.aide, d’une seule description',
+      '8 commandes présentes aux deux portes',
+      `${vitrineT7.total - vitrineT7.manquantes.length}/${vitrineT7.total}` +
+        (vitrineT7.manquantes.length > 0 ? ` · MANQUANTES : ${vitrineT7.manquantes.join(', ')}` : ''),
+      vitrineT7.manquantes.length === 0)
+
+    /**
+     * ═══ MINEUR 1 — EXACTEMENT UNE REPEINTURE PAR CAPTURE ═══
+     *
+     * ⚠️ **NI DEUX, NI ZÉRO, ET LES DEUX BORNES SONT DES DÉFAUTS RÉELS.** Deux
+     * était le constat d'origine : l'exporteur repeint dans son `finally` pour
+     * réparer l'écran après SES changements, donc — appelé par la façade — à
+     * la taille TRANSITOIRE de l'image, sur un état que personne ne regardera,
+     * avant que notre `finally` restaure la vraie taille. Une frame complète et
+     * un `viderFileMontage` de 100 ms pour rien.
+     *
+     * Zéro était le défaut de la correction, et il était PIRE : le drainage
+     * tourne à `UPDATE_PRIORITY.UTILITY`, donc APRÈS la passe de rendu de Pixi.
+     * Il est le dernier de la frame, et la frame se terminait sur
+     * `renderer.resize` — backbuffer remis à zéro, composité tel quel. Un
+     * clignotement plein écran par capture, que `camera.dirty` ne rattrapait
+     * qu'à la frame SUIVANTE.
+     *
+     * L'écran final est juste dans les trois cas : aucun pixel, lu après coup,
+     * ne sait dire lequel des trois on a. Seul le compteur le dit (n°104).
+     */
+    const repeintAvant = await page.evaluate(() => window.__encre.repeinturesCapture())
+    await capturerAvecReprise(page, 'vision.vue', { largeurPx: 256 })
+    const repeintApres = await page.evaluate(() => window.__encre.repeinturesCapture())
+    const deltaRepeint = repeintApres - repeintAvant
+    j.cas('T7 · une capture d’API repeint l’écran EXACTEMENT une fois',
+      'compteur +1 — ni 2 (repeinture perdue à la taille de capture) ni 0 (frame composite un backbuffer vide)',
+      `repeintures ${repeintAvant} → ${repeintApres} (delta ${deltaRepeint})`,
+      deltaRepeint === 1)
+    j.cas('contre-preuve · « la capture repeint DEUX fois » doit TOMBER (le constat d’origine)',
+      'delta ≥ 2', `delta ${deltaRepeint}`, deltaRepeint >= 2, { contrePreuve: true })
+    j.cas('contre-preuve · « la capture ne repeint PAS » doit TOMBER (le clignotement)',
+      'delta 0', `delta ${deltaRepeint}`, deltaRepeint === 0, { contrePreuve: true })
+
+    /**
+     * ═══ ET LA PREUVE AU PIXEL — AUCUNE FRAME NE FINIT VIDE ═══
+     *
+     * ⚠️ ELLE SE PREND **DANS** LA FRAME, PAS APRÈS. Une capture d'écran prise
+     * une fois la commande finie ne dit rien : le clignotement dure une frame
+     * et l'écran est juste avant comme après. On pose donc une sonde sur le
+     * ticker, à une priorité INFÉRIEURE à celle du drainage — donc la toute
+     * dernière de la frame, après le `resize` — et on lit le tampon de dessin
+     * tel qu'il sera composité.
+     *
+     * La sonde est en LECTURE PURE : elle ne lit que si le tampon par défaut
+     * est DÉJÀ lié (`FRAMEBUFFER_BINDING === null`), sans jamais rebrancher
+     * quoi que ce soit derrière Pixi. Si elle ne peut pas lire, le cas se
+     * déclare NON JOUÉ plutôt que de rendre un vert qui ne prouve rien.
+     */
+    const frameVide = await page.evaluate(async () => {
+      const app = window.__encre.app ?? null
+      const gl = window.__encre.gl ?? null
+      if (app === null || gl === null) return { possible: false, raison: '`__encre` n’expose ni `app` ni `gl`' }
+      let frames = 0
+      let vides = 0
+      let lues = 0
+      const sonde = () => {
+        frames++
+        if (gl.getParameter(gl.FRAMEBUFFER_BINDING) !== null) return
+        const px = new Uint8Array(4 * 64)
+        // Une bande horizontale au milieu de l'écran, 64 échantillons.
+        const y = Math.floor(gl.drawingBufferHeight / 2)
+        gl.readPixels(0, y, 64, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+        lues++
+        let noir = 0
+        for (let i = 0; i < 64; i++) if (px[i * 4] === 0 && px[i * 4 + 1] === 0 && px[i * 4 + 2] === 0) noir++
+        // Le papier du document n'est jamais noir pur : 64 pixels noirs sur 64,
+        // c'est un backbuffer effacé, pas un dessin.
+        if (noir === 64) vides++
+      }
+      // −100 : sous `UPDATE_PRIORITY.UTILITY` (−50), donc APRÈS le drainage.
+      app.ticker.add(sonde, undefined, -100)
+      try {
+        await window.encre.appeler('vision.vue', { largeurPx: 256 })
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      } finally {
+        app.ticker.remove(sonde)
+      }
+      return { possible: true, frames, lues, vides }
+    })
+    if (frameVide.possible !== true || frameVide.lues === 0) {
+      j.nonJoue('T7 · aucune frame de capture ne se termine sur un écran vide',
+        `sonde de tampon impossible : ${frameVide.raison ?? 'aucune frame lue en fin de frame'}`)
+    } else {
+      j.cas('T7 · aucune frame de capture ne se termine sur un écran vide',
+        '0 frame entièrement noire, lue en FIN de frame (après le drainage)',
+        `${frameVide.frames} frames · ${frameVide.lues} lues · ${frameVide.vides} vide(s)`,
+        frameVide.vides === 0)
+    }
+
+    /**
+     * ═══ MINEUR 2 — UNE RAFALE DE REPÈRES, UN SEUL PANNEAU RECONSTRUIT ═══
+     *
+     * `rendre()` vide la liste et recrée chaque rangée : du DOM en O(repères).
+     * Au doigt, c'est une fois par seconde. Par l'API, un modèle en pose
+     * soixante-quatre dans un pas de file, et le panneau était reconstruit
+     * soixante-quatre fois — quadratique, dans le ticker de drainage.
+     */
+    const rafale = await page.evaluate(async () => {
+      const avant = window.__encre.reperesOps.rendus()
+      const noeudsAvant = window.__encre.noeuds().taille
+      const promesses = []
+      for (let i = 0; i < 64; i++) promesses.push(window.encre.appeler('reperes.creer', { nom: `rafale-${i}` }))
+      const r = await Promise.all(promesses)
+      const apresPoses = window.__encre.reperesOps.rendus()
+      // La reconstruction est COALESCÉE : on laisse passer la frame qui la porte.
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))
+      return {
+        poses: r.filter((x) => x.ok).length,
+        rendusPendant: apresPoses - avant,
+        rendusApres: window.__encre.reperesOps.rendus() - avant,
+        noeudsAvant,
+        noeudsApres: window.__encre.noeuds().taille,
+        rangees: document.querySelectorAll('#rep-liste .rep-rangee:not(.predefini)').length,
+      }
+    })
+    j.cas('T7 · 64 `reperes.creer` ne reconstruisent le panneau qu’UNE fois, et la liste est complète après',
+      '64 posés · 1 reconstruction au plus · aucune rangée perdue',
+      `posés ${rafale.poses} · rendus pendant ${rafale.rendusPendant}, après la frame ${rafale.rendusApres}` +
+        ` · rangées ${rafale.rangees} · nœuds ${rafale.noeudsAvant} → ${rafale.noeudsApres}`,
+      rafale.poses === 64 && rafale.rendusApres <= 1 && rafale.rangees >= 64)
+    j.cas('contre-preuve · « le panneau se reconstruit une fois PAR repère » doit TOMBER',
+      'au moins 64 reconstructions pour 64 poses', `${rafale.rendusApres} reconstruction(s)`,
+      rafale.rendusApres >= 64, { contrePreuve: true })
+    j.cas('T7 · une rafale de repères sur un nœud DÉJÀ matérialisé n’ajoute aucun nœud',
+      'table des nœuds inchangée', `${rafale.noeudsAvant} → ${rafale.noeudsApres}`,
+      rafale.noeudsApres === rafale.noeudsAvant)
+
+    /**
+     * ═══ MINEUR 3 — UN VOYAGE QUI GLISSE REND LA POSE VISÉE ═══
+     *
+     * ⚠️ LE DÉFAUT ÉTAIT SILENCIEUX ET PLAUSIBLE : `allerA` sans `instantane`
+     * n'écrit que les cibles, donc `poseCourante()` juste après rendait la pose
+     * de DÉPART — présentée comme le résultat de la commande. Un chiffre faux
+     * est pire qu'absent (n°78).
+     */
+    const glisse = await page.evaluate(async (id) => {
+      const E = window.__encre
+      // On s'éloigne franchement du repère pour que départ et cible diffèrent.
+      E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 40)
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const depart = await window.encre.appeler('camera.pose')
+      const r = await window.encre.appeler('camera.allerRepere', { id, instantane: false })
+      return { depart: depart.sortie, rendu: r.sortie, ok: r.ok }
+    }, rep.sortie.id)
+    const cible = await appeler(page, 'reperes.lister')
+    const vise = cible.sortie?.reperes?.find((r) => r.id === rep.sortie.id)
+    j.cas('T7 · un voyage qui GLISSE rend la pose VISÉE, et le dit',
+      'zoom = celui du repère · enCoursDAtteinte true · différent du départ',
+      `départ zoom ${glisse.depart?.zoom} → rendu ${glisse.rendu?.zoom} (repère ${vise?.zoom})` +
+        ` · enCoursDAtteinte ${glisse.rendu?.enCoursDAtteinte} · nd ${glisse.rendu?.nd}`,
+      glisse.ok === true && glisse.rendu.enCoursDAtteinte === true &&
+        glisse.rendu.zoom === vise.zoom && glisse.rendu.zoom !== glisse.depart.zoom)
+    j.cas('contre-preuve · « la pose rendue est celle d’AVANT le voyage » doit TOMBER',
+      'zoom rendu = zoom de départ', `${glisse.rendu?.zoom} vs ${glisse.depart?.zoom}`,
+      glisse.rendu?.zoom === glisse.depart?.zoom, { contrePreuve: true })
+    /**
+     * ═══ UN VOYAGE QUI N'A PAS EU LIEU NE S'ANNONCE PAS COMME UN SUCCÈS ═══
+     *
+     * ⚠️ L'ÉTAT EST RÉEL, MÊME S'IL EST RARE : un `.encre` importé sans son
+     * étage laisse des repères qui désignent un nœud absent de la table (c'est
+     * ce que `RepereApi.etage: null` signale). `allerAPose` s'abstient alors et
+     * le DIT par un toast — mais la commande, elle, rendait la pose VISÉE et
+     * `enCoursDAtteinte: true` pour une caméra qui n'avait pas bougé d'un bit.
+     *
+     * Aucun geste de l'utilisateur ne fabrique cet état dans la session : on le
+     * pose par la sonde `forcerNd`, puis on le défait.
+     */
+    const voyageMort = await page.evaluate(async (id) => {
+      const E = window.__encre
+      /**
+       * ⚠️ ON IMMOBILISE LA CAMÉRA D'ABORD. Le cas précédent l'a laissée en
+       * GLISSE : l'interpolation avance à chaque frame, et deux lectures de
+       * pose encadrant n'importe quoi diffèrent alors pour une raison qui n'a
+       * rien à voir avec la commande mesurée. Un saut, puis deux frames, et
+       * rendu = cible : la caméra est au repos, donc immobile pour de bon.
+       */
+      await window.encre.appeler('camera.allerRepere', { id, instantane: true })
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const avant = await window.encre.appeler('camera.pose')
+      E.reperesOps.forcerNd(id, 4242)
+      const liste = await window.encre.appeler('reperes.lister')
+      const vu = liste.sortie.reperes.find((r) => r.id === id)
+      const r = await window.encre.appeler('camera.allerRepere', { id, instantane: false })
+      const apres = await window.encre.appeler('camera.pose')
+      E.reperesOps.forcerNd(id, 1)
+      // `=== undefined` et NON `??` : l'étage ATTENDU ici est `null`, et `??`
+      // l'aurait remplacé par la sentinelle — la sonde aurait rendu « absent »
+      // pour le cas même qu'elle vient prouver (leçon n°126).
+      return { etageVu: vu === undefined ? 'REPÈRE INTROUVABLE' : vu.etage, r, avant: avant.sortie, apres: apres.sortie }
+    }, rep.sortie.id)
+    j.cas('prémisse · le repère forgé désigne bien un nœud ABSENT du document',
+      'etage null dans reperes.lister', `etage ${voyageMort.etageVu}`,
+      voyageMort.etageVu === null)
+    j.cas('T7 · un repère dont le NŒUD manque au document rend « inconnu », et la caméra n’a pas bougé',
+      'code "inconnu" nommant le nœud · pose identique au bit',
+      `code ${voyageMort.r.erreur?.code} · ${voyageMort.r.erreur?.message ?? JSON.stringify(voyageMort.r.sortie)}` +
+        ` · pose ${JSON.stringify(voyageMort.avant) === JSON.stringify(voyageMort.apres) ? 'inchangée' : 'DÉPLACÉE'}`,
+      voyageMort.r.ok === false && voyageMort.r.erreur.code === 'inconnu' &&
+        voyageMort.r.erreur.message.includes('4242') &&
+        JSON.stringify(voyageMort.avant) === JSON.stringify(voyageMort.apres))
+    j.cas('contre-preuve · « la commande annonce un voyage qui n’a pas eu lieu » doit TOMBER',
+      'ok true avec enCoursDAtteinte', `ok ${voyageMort.r.ok}`,
+      voyageMort.r.ok === true, { contrePreuve: true })
+
+    const instantanee = await appeler(page, 'camera.allerRepere', { id: rep.sortie.id })
+    j.cas('T7 · un voyage INSTANTANÉ rend la pose atteinte, et le dit aussi',
+      'enCoursDAtteinte false · pose = celle du repère',
+      `zoom ${instantanee.sortie?.zoom} (repère ${vise?.zoom}) · enCoursDAtteinte ${instantanee.sortie?.enCoursDAtteinte}`,
+      instantanee.ok === true && instantanee.sortie.enCoursDAtteinte === false &&
+        instantanee.sortie.zoom === vise.zoom)
+
+    /**
+     * ═══ LE BUDGET DE FRAME, MESURÉ ═══
+     *
+     * ⚠️ C'EST LE CAS QUI TIENT LA DÉCOUPE. `file.ts` teste `BUDGET_MS` AVANT
+     * d'appeler une commande, jamais pendant : une capture ATOMIQUE aurait payé
+     * son drain, son rendu plein format et son encodage PNG dans une seule
+     * frame de drainage, et rien n'aurait rougi — l'image serait sortie juste.
+     * `execMaxMs` est le pire temps d'un pas de commande de la session : on
+     * mesure de combien les captures de T7 l'ont poussé.
+     *
+     * ⚠️ LE SEUIL EST CELUI DU PAS LE PLUS CHER ACCEPTÉ, PAS CELUI D'UNE FRAME
+     * DE DESSIN — et il faut le dire, parce que 100 ms ne se lit pas comme une
+     * victoire. Ce que ce cas prouve est un ORDRE DE GRANDEUR ÔTÉ, mesuré sur
+     * cette machine, sur ce document, à ces tailles d'image :
+     *   · avant la découpe : **161,5 ms** en un seul pas atomique ;
+     *   · après : **62 à 84 ms selon la charge machine** (deux relevés), dont
+     *     ~30 de rendu + extraction et 16 de cuisson bornée. Le seuil est à
+     *     120 ms pour tenir cette dispersion sans devenir complaisant : la
+     *     valeur d'avant, elle, ne passerait pas.
+     * Les deux termes retirés sont ceux qui n'avaient PAS de borne d'entrée :
+     * la repeinture de l'exporteur (`viderFileMontage(now + 100)` + une frame
+     * complète à la pose de capture, ~100 ms) et l'encodage `toDataURL`
+     * synchrone, parti dans une tâche du navigateur.
+     * Reste un à-coup d'une poignée de frames par capture : BORNÉ, mesuré, et
+     * porté au dossier de gate — ce n'est pas ce cas qui l'absout.
+     */
+    const execApresT7 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    j.cas('T7 · découpée, la capture ne porte plus de terme SANS BORNE (161,5 ms avant, 62-84 après)',
+      'le pire pas de la session reste sous 120 ms après les captures',
+      `execMaxMs ${execAvantT7} → ${execApresT7} ms (delta ${(execApresT7 - execAvantT7).toFixed(1)})`,
+      execApresT7 <= 120)
+    j.cas('contre-preuve · « aucun pas de la session ne dépasse 1 ms » doit TOMBER (garde de prémisse)',
+      'execMaxMs ≤ 1 ms', `execMaxMs ${execApresT7} ms`,
+      execApresT7 <= 1, { contrePreuve: true })
+
+    // On ne laisse pas la page au fond du zoom : le cas « page saine » qui suit
+    // se lit mieux depuis la surface, et la caméra est un état partagé.
+    await appeler(page, 'camera.zoomer', { facteur: 1e-9 })
+    await frame(page, 3)
 
     j.cas('page saine', '0 erreur JS remontée',
       erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)

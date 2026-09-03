@@ -117,6 +117,24 @@ export interface ExportDemande {
    * refus s'annoncent, à celui qui a demandé quelque chose).
    */
   silencieux?: boolean
+  /**
+   * L'ÉCRAN EST REMIS EN ÉTAT PAR L'APPELANT (défaut : par l'exporteur).
+   *
+   * ⚠️ CE N'EST PAS UNE OPTIMISATION, C'EST UNE QUESTION DE QUI SAIT. La
+   * repeinture du `finally` répare l'écran après les changements de caméra et
+   * de viewport que l'exporteur a faits LUI-MÊME ; elle a donc lieu à la pose
+   * qu'il vient de restaurer. Un appelant qui a posé sa PROPRE pose et sa
+   * propre taille avant d'appeler (la façade de pilotage, T7) verrait
+   * l'exporteur repeindre une frame complète d'un état que personne ne
+   * regardera, puis devrait tout restaurer et repeindre une seconde fois :
+   * mesuré à ~150 ms par capture, le terme le plus cher de la commande.
+   *
+   * Ce qu'il doit alors garantir, et que la façade garantit : remettre la
+   * caméra, l'angle, le viewport et la taille du renderer, puis marquer la
+   * caméra sale. L'horloge des chunks, elle, se remet seule — le ticker
+   * principal la réécrit à chaque frame.
+   */
+  repeindre?: boolean
 }
 
 export interface ExportPlan {
@@ -630,7 +648,7 @@ export class Exporteur {
       this.hote.teinteSelection(true)
       this.hote.surcouches(true)
       stack.capture = null
-      this.hote.repeindre()
+      if (d.repeindre !== false) this.hote.repeindre()
     }
 
     if (echec !== null || canvas === null) {
@@ -828,6 +846,35 @@ export class Exporteur {
   /** Dimensions de la dernière image capturée (banc). */
   dernieres(): { w: number; h: number } | null {
     return this.dernier ? { w: this.dernier.width, h: this.dernier.height } : null
+  }
+
+  /**
+   * L'IMAGE DE LA DERNIÈRE CAPTURE, et l'exporteur la RELÂCHE.
+   *
+   * Pour la façade de pilotage (sous-projet 1), qui l'annote puis l'encode
+   * elle-même. Elle la relâche pour la même raison que `vignette` : retenir un
+   * canvas plein format par capture ferait vivre autant d'images que d'appels
+   * de l'API dans la session, sur la machine plancher.
+   */
+  reprendreDernier(): HTMLCanvasElement | null {
+    const c = this.dernier
+    this.dernier = null
+    return c
+  }
+
+  /**
+   * LES DEUX PLAFONDS D'IMAGE, publiés.
+   *
+   * ⚠️ ILS EXISTENT POUR ÊTRE LUS AVANT LA DEMANDE, pas après. `capturer`
+   * refuse déjà tout ce qui les dépasse, chiffré — mais un appelant qui
+   * REDIMENSIONNE avant d'appeler (la façade de pilotage : l'image a la taille
+   * du cadre demandé) doit pouvoir refuser d'abord, sinon l'allocation absurde
+   * a lieu avant que le refus soit prononcé. Les recopier chez lui en aurait
+   * fait deux vérités, dont une fausse au premier GPU différent (`coteMax` est
+   * LU au runtime).
+   */
+  plafonds(): { cote: number; pixels: number } {
+    return { cote: this.lireCoteMax(), pixels: PLAFOND_PIXELS }
   }
 }
 

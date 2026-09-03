@@ -5,6 +5,8 @@ import { erreur, type ApiErreur, type Commande, type Reponse, type Schema } from
 import { commandesMeta, VERSION_API, type FicheCommande } from './commandes/meta'
 import { SESSION_DEFAUT, commandesSession, type Session } from './commandes/session'
 import { commandesDessin } from './commandes/dessin'
+import { commandesVision } from './commandes/vision'
+import { commandesCamera } from './commandes/camera'
 import { resoudreCadre } from './cadre'
 import { kitVide } from './style'
 import type { ApiHote } from './hote'
@@ -161,6 +163,15 @@ export function creerApi(hote: ApiHote): EncreApi {
     point: () => {},
     trait: () => {},
   }))
+  /**
+   * LA FABRIQUE D'ÉTIQUETTES RESTE `null` JUSQU'À LA TASK 8, où les objets
+   * nommés existent : d'ici là, `annoter: { objets: true }` ne dessine aucune
+   * étiquette, et c'est VRAI — il n'y a aucun objet à encadrer. Une fabrique
+   * qui rendrait une liste vide dirait la même chose en plus long ; celle-ci
+   * dit en plus que la porte n'est pas encore branchée.
+   */
+  inscrire(commandesVision(hote, session, null))
+  inscrire(commandesCamera(hote, session))
 
   const api: EncreApi = {
     version: VERSION_API,
