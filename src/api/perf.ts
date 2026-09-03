@@ -47,6 +47,6 @@ export class Chrono {
       const dt = b - a
       if (dt > pire) pire = dt
     }
-    return { frames, frameMaxMs: +pire.toFixed(2) }
+    return { frames, frameMaxMs: Math.round(pire * 100) / 100 }
   }
 }

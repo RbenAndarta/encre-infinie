@@ -1,13 +1,20 @@
-import { erreur, type ApiErreur, type Commande } from './schema'
+import { erreur, estCodeErreur, type ApiErreur, type Commande } from './schema'
+import { valider } from './valider'
 
 /**
  * LA FILE — le seul endroit du sous-projet qui touche à la cadence.
  *
  * TROIS RÈGLES, et chacune est une contrainte du chemin chaud, pas un confort :
  *
- *  1. **Rien ne s'exécute à l'appel.** `soumettre` rend une promesse et pose la
- *     commande en file. Un modèle qui envoie quarante chemins ne peut donc pas
- *     décider du moment où le moteur les paie.
+ *  1. **Rien ne s'exécute à l'appel — LA VALIDATION COMPRISE.** `soumettre`
+ *     rend une promesse et pose la commande en file avec son entrée BRUTE ;
+ *     c'est le pas drainé qui la valide, sous la garde de geste et sous le
+ *     budget. Valider dans la tâche de l'appelant paraissait gratuit — c'est
+ *     une descente d'arbre — mais un modèle qui envoie quarante chemins de
+ *     4 096 points y ferait descendre quarante arbres de 4 096 feuilles
+ *     PENDANT que la main dessine, à un moment que la façade ne choisit pas.
+ *     Le refus d'entrée revient donc par la promesse une frame plus tard,
+ *     exactement comme une erreur de corps.
  *  2. **Le drainage a lieu APRÈS le rendu**, dans un ticker de priorité
  *     `UPDATE_PRIORITY.UTILITY`, sous `BUDGET_MS`. Une commande découpable
  *     reprend à la frame suivante, au grain du CHEMIN.
@@ -26,6 +33,21 @@ import { erreur, type ApiErreur, type Commande } from './schema'
  * DOIT être découpable et passer par `demarrer`**, qui reçoit la borne `finMs`
  * et rend la main. `executer` est réservé à ce qui est borné par construction
  * — lire un état, poser un réglage, rendre un schéma.
+ *
+ * ⚠️ **ET LA VALIDATION NE SE DÉCOUPE PAS.** Elle est le premier pas d'une
+ * entrée, mais elle est ATOMIQUE : `valider` descend l'arbre d'un trait et
+ * rend un verdict, sans borne de temps ni reprise. Ce qui la garde sous le
+ * budget n'est donc pas le découpage, c'est **la taille bornée des schémas** —
+ * chaque `texte` porte son `max` et chaque `liste` le sien, si bien que le
+ * coût d'une validation a un plafond connu à l'écriture du schéma (en T1, le
+ * plus long est `api.aide.commande`, 64 caractères ; les tranches de dessin
+ * borneront la chaîne d'un chemin et le nombre de points).
+ *
+ * D'où la seconde règle, qui vaut pour `schema.ts` et non pour `file.ts` :
+ * **un `texte` ou une `liste` sans `max` est une violation de ce contrat**. Il
+ * ouvrirait une entrée dont la validation seule peut manger la frame, et
+ * aucune découpe ne la rattraperait — le grain de reprise s'arrête au pas,
+ * jamais à l'intérieur d'un `valider`.
  */
 export const BUDGET_MS = 3
 
@@ -39,7 +61,10 @@ export interface EtatFile {
 
 interface Entree {
   nom: string
-  entreeValidee: unknown
+  /** Ce que l'appelant a passé, TEL QUEL. La validation est un pas drainé. */
+  entreeBrute: unknown
+  /** Le fruit de la validation, `null` tant qu'elle n'a pas eu lieu. */
+  valide: { valeur: unknown } | null
   resoudre(v: unknown): void
   rejeter(e: ApiErreur): void
   commande: Commande<never, unknown>
@@ -68,10 +93,10 @@ export class FileCommandes {
     private mesurer: (nowMs: number) => void,
   ) {}
 
-  soumettre(commande: Commande<never, unknown>, entreeValidee: unknown): Promise<unknown> {
+  soumettre(commande: Commande<never, unknown>, entreeBrute: unknown): Promise<unknown> {
     return new Promise((resoudre, rejeter) => {
       this.attente.push({
-        nom: commande.nom, entreeValidee, commande, travail: null,
+        nom: commande.nom, entreeBrute, valide: null, commande, travail: null,
         resoudre, rejeter: (e) => rejeter(e),
       })
       this.onChange?.()
@@ -116,8 +141,19 @@ export class FileCommandes {
       const e = this.attente[0]!
       const t0 = performance.now()
       try {
+        /**
+         * LA VALIDATION EST LE PREMIER PAS, et elle est DANS le try : un refus
+         * d'entrée sort par le même chemin qu'une erreur de corps, donc par la
+         * promesse, avec son `entree-invalide`. Elle est comptée dans `dt`,
+         * donc elle mange le budget comme le reste — c'est le but.
+         */
+        if (e.valide === null) {
+          const v = valider(e.commande.entree, e.entreeBrute)
+          if (!v.ok) throw v.erreur
+          e.valide = { valeur: v.valeur }
+        }
         if (e.commande.demarrer !== undefined) {
-          if (e.travail === null) e.travail = e.commande.demarrer(e.entreeValidee as never)
+          if (e.travail === null) e.travail = e.commande.demarrer(e.valide.valeur as never)
           const finiPas = e.travail.pas(fin)
           if (!finiPas) {
             const dt = performance.now() - t0
@@ -129,7 +165,7 @@ export class FileCommandes {
           this.drainees++
           e.resoudre(sortie)
         } else {
-          const sortie = e.commande.executer!(e.entreeValidee as never)
+          const sortie = e.commande.executer!(e.valide.valeur as never)
           this.attente.shift()
           this.drainees++
           e.resoudre(sortie)
@@ -165,6 +201,23 @@ export class FileCommandes {
   }
 }
 
+/**
+ * EST-CE UNE ERREUR DE LA FAÇADE — c'est-à-dire une erreur que la façade a
+ * elle-même fabriquée, et donc qu'elle peut laisser sortir telle quelle ?
+ *
+ * ⚠️ LE DUCK-TYPING NE SUFFIT PAS, et c'est un correctif de revue. Tester
+ * `'code' in e && 'message' in e` laissait passer une `DOMException` : elle
+ * porte les deux, par son prototype, et traversait la façade avec un `code`
+ * NUMÉRIQUE (11 pour `InvalidStateError`) et sa pile — exactement le « rien de
+ * brut ne traverse » que la spec § 5 interdit. Un consommateur qui aiguille sur
+ * `erreur.code` recevait un nombre là où son type promet une chaîne fermée.
+ *
+ * Le filtre est donc l'APPARTENANCE à la liste des codes, testée à l'exécution.
+ * Tout le reste — `DOMException`, `TypeError`, un objet d'une bibliothèque —
+ * devient `interne`, avec son message seul et jamais sa pile.
+ */
 export function estApiErreur(e: unknown): e is ApiErreur {
-  return typeof e === 'object' && e !== null && 'code' in e && 'message' in e
+  if (typeof e !== 'object' || e === null) return false
+  const o = e as { code?: unknown; message?: unknown }
+  return estCodeErreur(o.code) && typeof o.message === 'string'
 }

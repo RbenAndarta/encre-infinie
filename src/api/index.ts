@@ -2,8 +2,7 @@ import { installBadge } from './badge'
 import { FileCommandes, estApiErreur, type EtatFile } from './file'
 import { Chrono } from './perf'
 import { erreur, type ApiErreur, type Commande, type Reponse, type Schema } from './schema'
-import { valider } from './valider'
-import { commandesMeta, VERSION_API } from './commandes/meta'
+import { commandesMeta, VERSION_API, type FicheCommande } from './commandes/meta'
 import { SESSION_DEFAUT, commandesSession, type Session } from './commandes/session'
 import type { ApiHote } from './hote'
 
@@ -50,6 +49,28 @@ export function creerApi(hote: ApiHote): EncreApi {
   const table = new Map<string, Commande<never, unknown>>()
   const inscrire = (cs: Commande<never, unknown>[]): void => {
     for (const c of cs) table.set(c.nom, c)
+  }
+
+  /**
+   * LA SEULE SOURCE de ce que la façade dit d'elle-même : la table des
+   * commandes INSCRITES, chacune portant son schéma. La commande `api.schemas`
+   * et la méthode `encre.schemas()` appellent cette fonction-ci ; la commande
+   * `api.aide` et la méthode `encre.aide()` appellent `fiche`. Deux façons
+   * d'écrire la même question ne peuvent donc plus recevoir deux réponses.
+   *
+   * La seule différence subsistante est celle du CONTRAT, et elle est voulue :
+   * sur un nom inconnu, la commande jette `inconnu` (une erreur typée, ce que
+   * le modèle doit lire) et la méthode rend `null` (ce qu'une lecture de
+   * console attend). Même table, deux formes de « rien ».
+   */
+  const schemasDeLaTable = (): Record<string, FicheCommande> => {
+    const out: Record<string, FicheCommande> = {}
+    for (const [nom, c] of table) out[nom] = { entree: c.entree, description: c.description, mutante: c.mutante }
+    return out
+  }
+  const fiche = (nom: string): FicheCommande | undefined => {
+    const c = table.get(nom)
+    return c === undefined ? undefined : { entree: c.entree, description: c.description, mutante: c.mutante }
   }
 
   const etat = (): EtatApi => ({
@@ -114,7 +135,7 @@ export function creerApi(hote: ApiHote): EncreApi {
   }
   file.onChange = rafraichirBadge
 
-  inscrire(commandesMeta(hote.build))
+  inscrire(commandesMeta(hote.build, schemasDeLaTable, fiche))
   inscrire(commandesSession(session, etat, null))
 
   const api: EncreApi = {
@@ -122,12 +143,21 @@ export function creerApi(hote: ApiHote): EncreApi {
     async appeler(nom: string, entreeBrute?: unknown): Promise<Reponse> {
       const c = table.get(nom)
       if (c === undefined) {
+        /**
+         * LE SEUL REFUS IMMÉDIAT, et il l'est par nécessité : sans commande,
+         * il n'y a rien à mettre en file. Aucun travail n'est fait pour le
+         * produire — une lecture de `Map` et la liste des clés.
+         */
         return { ok: false, erreur: erreur('inconnu', `commande inconnue : ${nom}`, { connues: [...table.keys()] }) }
       }
-      const v = valider(c.entree, entreeBrute ?? {})
-      if (!v.ok) return { ok: false, erreur: v.erreur }
       try {
-        const sortie = await file.soumettre(c, v.valeur)
+        /**
+         * L'ENTRÉE PART BRUTE. La validation est un pas DRAINÉ (`file.ts`,
+         * règle 1) : elle a lieu sous la garde de geste et sous le budget, pas
+         * dans la tâche de l'appelant. Un modèle ne peut donc pas choisir le
+         * moment où le moteur paie la descente de son arbre d'entrée.
+         */
+        const sortie = await file.soumettre(c, entreeBrute ?? {})
         return { ok: true, sortie }
       } catch (err) {
         // RIEN DE BRUT NE TRAVERSE LA FAÇADE (spec §5) : une exception non
@@ -138,12 +168,8 @@ export function creerApi(hote: ApiHote): EncreApi {
         return { ok: false, erreur: e }
       }
     },
-    schemas: () => {
-      const out: Record<string, { entree: Schema; description: string; mutante: boolean }> = {}
-      for (const [nom, c] of table) out[nom] = { entree: c.entree, description: c.description, mutante: c.mutante }
-      return out
-    },
-    aide: (nom: string) => table.get(nom)?.description ?? null,
+    schemas: schemasDeLaTable,
+    aide: (nom: string) => fiche(nom)?.description ?? null,
     etat,
     /**
      * ⚠️ **AUCUN RAFRAÎCHISSEMENT DE BADGE ICI**, et c'est un correctif de

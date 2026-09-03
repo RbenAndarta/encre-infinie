@@ -12,13 +12,32 @@
  * doit l'apprendre du message, pas d'un silence.
  */
 
-export type CodeErreur =
-  | 'entree-invalide'
-  | 'inconnu'
-  | 'verrou'
-  | 'budget'
-  | 'annule'
-  | 'interne'
+/**
+ * LES CODES D'ERREUR, ÉNUMÉRÉS UNE FOIS.
+ *
+ * La LISTE est la source, le TYPE en est dérivé — et non l'inverse. C'est ce
+ * qui permet à `estApiErreur` de tester l'appartenance à l'exécution : un type
+ * TypeScript s'évapore au build, une liste survit. Ajouter un code ici l'ajoute
+ * au type ET au filtre, sans qu'on puisse en oublier un (leçon n°79 — dériver
+ * de la structure, jamais réénumérer).
+ */
+export const CODES_ERREUR = [
+  'entree-invalide',
+  'inconnu',
+  'verrou',
+  'budget',
+  'annule',
+  'interne',
+] as const
+
+export type CodeErreur = (typeof CODES_ERREUR)[number]
+
+const CODES = new Set<string>(CODES_ERREUR)
+
+/** `x` est-il l'un des codes de la façade ? Testé à l'EXÉCUTION. */
+export function estCodeErreur(x: unknown): x is CodeErreur {
+  return typeof x === 'string' && CODES.has(x)
+}
 
 export interface ApiErreur {
   code: CodeErreur

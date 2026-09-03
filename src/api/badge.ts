@@ -27,11 +27,13 @@ export function installBadge(couper: () => void): Badge {
       const actif = compte > 0 || lotOuvert || clients > 0
       if (!actif) {
         /**
-         * SORTIE SÈCHE QUAND RIEN NE CHANGE. `maj` est appelée à CHAQUE frame
-         * par le ticker de drainage, et la très grande majorité de ces appels
-         * trouvent un badge déjà masqué. Réécrire `hidden` à l'identique 120
-         * fois par seconde touche un attribut réfléchi pour rien ; le test est
-         * une lecture de booléen, et il rend ce ticker gratuit au repos.
+         * SORTIE SÈCHE QUAND RIEN NE CHANGE. `maj` n'est plus appelée par le
+         * ticker — seulement sur transition (`file.onChange`, le clic de
+         * « Couper »). Ce test ne rattrape donc plus rien aujourd'hui ; il est
+         * gardé parce qu'une rafale de notifications reste possible (quarante
+         * commandes drainées d'affilée notifient quarante fois) et que
+         * réécrire un attribut réfléchi à l'identique n'apprend rien au DOM.
+         * Une lecture de booléen contre une écriture évitée.
          */
         if (el.hidden) return
         el.hidden = true

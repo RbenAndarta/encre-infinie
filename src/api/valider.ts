@@ -19,6 +19,24 @@ export const PROFILS_NOMMES: Readonly<Record<string, ReadonlyArray<readonly [num
   'fin>plein': [[0, 0.3], [1, 1]],
 }
 
+/**
+ * UNE CLÉ **PROPRE**, jamais héritée — et c'est un correctif de revue, pas une
+ * précaution de style.
+ *
+ * `'constructor' in objet` vaut `true` sur n'importe quel objet, par
+ * `Object.prototype`. La fermeture des schémas reposait sur `in` : une entrée
+ * `{ rythme: 'instant', constructor: 5 }` franchissait donc la porte « clé
+ * inconnue », n'était validée par rien (la boucle de validation n'itère que les
+ * clés PROPRES du schéma), et disparaissait en silence de la sortie. Un modèle
+ * qui se trompe doit lire le refus ; il lisait un succès amputé.
+ *
+ * Le même trou existait sur les profils de pression, où `'toString'` serait
+ * devenu un profil nommé valide qui rend une fonction.
+ */
+function aClePropre(o: object, cle: string): boolean {
+  return Object.prototype.hasOwnProperty.call(o, cle)
+}
+
 export type Verdict = { ok: true; valeur: unknown } | { ok: false; erreur: ApiErreur }
 
 function refus(chemin: string, quoi: string): Verdict {
@@ -63,7 +81,7 @@ export function valider(s: Schema, v: unknown, chemin = ''): Verdict {
       const src = v as Record<string, unknown>
       // FERMÉ : la clé inconnue est nommée, et les clés connues sont listées.
       for (const cle of Object.keys(src)) {
-        if (!(cle in s.champs)) {
+        if (!aClePropre(s.champs, cle)) {
           const connues = Object.keys(s.champs).join(', ')
           return refus(chemin ? `${chemin}.${cle}` : cle,
             `clé inconnue — les clés acceptées ici sont : ${connues || '(aucune)'}`)
@@ -71,10 +89,14 @@ export function valider(s: Schema, v: unknown, chemin = ''): Verdict {
       }
       const out: Record<string, unknown> = {}
       for (const cle of s.requis) {
-        if (src[cle] === undefined) return refus(chemin ? `${chemin}.${cle}` : cle, 'champ obligatoire absent')
+        // `aClePropre` AVANT la lecture : sans lui, un champ requis nommé
+        // `toString` serait « présent » sur n'importe quelle entrée.
+        if (!aClePropre(src, cle) || src[cle] === undefined) {
+          return refus(chemin ? `${chemin}.${cle}` : cle, 'champ obligatoire absent')
+        }
       }
       for (const [cle, sousSchema] of Object.entries(s.champs)) {
-        if (src[cle] === undefined) continue
+        if (!aClePropre(src, cle) || src[cle] === undefined) continue
         const r = valider(sousSchema, src[cle], chemin ? `${chemin}.${cle}` : cle)
         if (!r.ok) return r
         out[cle] = r.valeur
@@ -82,18 +104,29 @@ export function valider(s: Schema, v: unknown, chemin = ''): Verdict {
       return { ok: true, valeur: out }
     }
     case 'union': {
+      /**
+       * LE REFUS D'UNE UNION DOIT DIRE POURQUOI CHAQUE FORME A ÉCHOUÉ.
+       * « aucune des formes acceptées ne correspond » nommait l'union et
+       * perdait le champ fautif : un cadre `{ type: 'boite', w: 0 }` ne
+       * s'entendait pas dire que `cadre.w` doit être positif, alors que la
+       * descente l'avait su. On garde les raisons des membres, dans l'ordre
+       * des formes — c'est le seul message qui permette de corriger l'entrée
+       * sans deviner.
+       */
+      const raisons: string[] = []
       for (const membre of s.de) {
         const r = valider(membre, v, chemin)
         if (r.ok) return r
+        raisons.push(r.erreur.message)
       }
-      return refus(chemin, 'aucune des formes acceptées ne correspond')
+      return refus(chemin, `aucune des formes acceptées ne correspond — ${raisons.join(' ; ')}`)
     }
     case 'pression': {
       if (typeof v === 'number') {
         return v >= 0 && v <= 1 ? { ok: true, valeur: v } : refus(chemin, 'une pression est entre 0 et 1')
       }
       if (typeof v === 'string') {
-        return v in PROFILS_NOMMES
+        return aClePropre(PROFILS_NOMMES, v)
           ? { ok: true, valeur: v }
           : refus(chemin, `profil nommé inconnu — connus : ${Object.keys(PROFILS_NOMMES).join(', ')}`)
       }
