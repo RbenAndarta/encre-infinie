@@ -562,6 +562,75 @@ await jouer('BANC — primitives partagées', async (j) => {
         'même référence · 24 points = 48 nombres', String(memeTableau), memeTableau === true)
 
       /**
+       * ─────── LES DEUX TAMPONS DE TAILLE FIXE, APRÈS LEUR PASSAGE EN ÉCRITURES
+       * INDEXÉES (garde `hot-path-guard`, constat 6) ───────
+       *
+       * `rectPlat` et `boiteDuGestePlat` écrivaient `out.length = 0` puis
+       * poussaient huit (resp. quatre) nombres, à chaque `pointermove` d'un
+       * glisser de marquee. Elles écrivent maintenant par INDEX et fixent la
+       * longueur une seule fois. Deux propriétés à tenir, et une seule des deux
+       * est évidente :
+       *
+       *   • les MÊMES OCTETS qu'avant — vérifiés par `Object.is` contre les
+       *     coordonnées écrites À LA MAIN ici, pas contre une seconde exécution
+       *     du module (qui ne prouverait que son accord avec lui-même) ;
+       *   • AUCUNE QUEUE PÉRIMÉE. C'est la propriété que la longueur fixée
+       *     protège, et c'est le vrai risque du changement : le tampon de la
+       *     marquee sort d'une ellipse à 256 nombres quand l'utilisateur bascule
+       *     de mode, et un `out[0..7] = …` sans `out.length = 8` laisserait 248
+       *     coordonnées d'ellipse derrière le rectangle. Ses lecteurs
+       *     (`selectByLasso`, `pointInPoly`) les prendraient pour de la
+       *     géométrie.
+       */
+      const platsFixes = await P(`(() => {
+        // Un tampon SALE, de la taille d'une ellipse de marquee, pour que la
+        // queue périmée ait de quoi survivre si la longueur n'était pas fixée.
+        const buf = []
+        for (let i = 0; i < 256; i++) buf.push(-777 - i)
+        const r = P.rectPlat(buf, 100, -0, 300, 250)
+        const attenduR = [100, -0, 300, -0, 300, 250, 100, 250]
+        // ⚠️ LA LONGUEUR SE LIT TOUT DE SUITE : \`r\` et \`b\` sont LE MÊME
+        // tableau — c'est tout l'intérêt des variantes plates — et l'appel
+        // suivant le ramène à quatre. Lire \`r.length\` après \`b\` mesurait donc
+        // la longueur de la boîte en croyant mesurer celle du rectangle, et
+        // faisait tomber le cas sur un défaut du banc.
+        const nR = r.length
+        const bitR = nR === attenduR.length && attenduR.every((v, i) => Object.is(v, r[i]))
+        const b = P.boiteDuGestePlat(buf, 100, 100, 40, 250, true, false)
+        // ⇧ : le côté LONG (150) sur les deux axes, SIGNE gardé — dx = 40−100
+        // est négatif, donc −150 ; dy = +150.
+        const attenduB = [100, 100, 100 - 150, 100 + 150]
+        const bitB = b.length === attenduB.length &&
+          attenduB.every((v, i) => Object.is(v, b[i]))
+        return {
+          bitR, bitB, nR, nB: b.length,
+          memeRef: r === buf && b === buf,
+          // Ce que le tampon vaudrait s'il avait gardé sa queue.
+          queue: buf.length > 4 ? buf.slice(4, 7) : [],
+        }
+      })()`)
+      j.cas('P2 · `rectPlat` et `boiteDuGestePlat` écrivent les MÊMES octets par index, et NE LAISSENT AUCUNE QUEUE',
+        '8 puis 4 nombres exacts (`Object.is`, −0 compris) · longueurs 8 et 4 · même tableau',
+        JSON.stringify(platsFixes),
+        platsFixes.bitR === true && platsFixes.bitB === true &&
+          platsFixes.nR === 8 && platsFixes.nB === 4 && platsFixes.memeRef === true)
+      /**
+       * CONTRE-PREUVE — elle sabote le SUJET, pas l'instrument : le même tampon
+       * sale, mais on n'appelle personne. « Il ne reste rien derrière les quatre
+       * premiers nombres » doit alors TOMBER. Sans elle, le cas ci-dessus serait
+       * vert sur un tampon qui n'a jamais eu de queue à perdre, et ne dirait
+       * rien de la longueur.
+       */
+      const sansAppel = await P(`(() => {
+        const buf = []
+        for (let i = 0; i < 256; i++) buf.push(-777 - i)
+        return { n: buf.length, queue: buf.slice(4, 7) }
+      })()`)
+      j.cas('contre-preuve · un tampon sale de 256 nombres se réduirait tout seul à 4',
+        'longueur 4 sans que personne n’ait écrit dedans',
+        JSON.stringify(sansAppel), sansAppel.n === 4, { contrePreuve: true })
+
+      /**
        * LE RECTANGLE ARRONDI — les trois propriétés que sa prose PROMET.
        *
        * Le neutre se compare avec `Object.is` et non par `JSON.stringify` :

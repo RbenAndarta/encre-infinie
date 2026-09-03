@@ -22,9 +22,8 @@ import { quickShape, type ShapeResult } from './quickshape'
 // La liste est manuelle, et un export ajouté au module devra y être ajouté
 // aussi — le banc le dit bruyamment (`P.machin is not a function`).
 //
-// `ellipseSegments` est ALIASÉE parce que main.ts en a encore sa propre copie
-// locale : cette collision de noms EST la dette que la tranche P4 lèvera en
-// rebranchant `marqueePoly` sur le module.
+// P4 a levé la dette qui obligeait à ALIASER `ellipseSegments` : `main.ts` n'en
+// a plus de copie locale, la marquee appelle celle du module.
 import {
   POINTS_MAX_BEZIER,
   TOL_PRIMITIVE,
@@ -35,7 +34,7 @@ import {
   boiteDuGestePlat,
   ellipsePlat,
   ellipsePoints,
-  ellipseSegments as ellipseSegmentsPartagee,
+  ellipseSegments,
   etoilePoints,
   linePoints,
   polyPoints,
@@ -8075,27 +8074,39 @@ let lassoBaseLen = 0
  */
 const MARQUEE_ERR_PX = 0.5
 /**
- * Nombre de côtés du polygone qui APPROXIME l'ellipse. Une ellipse n'existe pas
- * dans ce moteur : une sélection EST un polygone (règle non nulle, `pointInPoly`),
- * donc la question n'est pas l'esthétique du tracé mais l'erreur de la corde,
- * e ≈ R·π²/(2n²) — d'où n ≥ π·√(R / 2e), borné à [24, 128].
+ * PLANCHER DE RAYON et PLAFOND DE SEGMENTS de l'ellipse de marquee, en px
+ * ÉCRAN pour le premier, en côtés pour le second.
  *
- * Le plafond de 128 tient l'erreur sous 0,5 px jusqu'à R = 1 660 px écran, soit
- * davantage que la diagonale d'une fenêtre : il ne mord donc JAMAIS dans le
- * domaine réel des gestes (un marquee est borné par la fenêtre). Il n'est là
- * que pour borner le coût si un jour la vue s'agrandit — pas pour arbitrer une
- * qualité, ce qui serait un refus déguisé (leçon n°48).
+ * Une ellipse n'existe pas dans ce moteur : une sélection EST un polygone
+ * (règle non nulle, `pointInPoly`), donc la question n'est pas l'esthétique du
+ * tracé mais l'erreur de la corde, e ≈ R·π²/(2n²) — d'où n ≥ π·√(R / 2e). Le
+ * calcul vit maintenant dans `ellipseSegments` (`src/primitives.ts`) ; ces deux
+ * constantes sont ce que l'APPELANT en sait, et c'est tout ce qu'il a le droit
+ * d'y mettre : un module de géométrie n'a pas d'unité (leçon n°50), donc ni le
+ * demi-pixel ci-dessus ni le pixel de plancher ci-dessous ne peuvent y vivre.
+ *
+ * `MARQUEE_RAYON_MIN_PX` = 1 px : un geste naissant a un rayon nul, et sans
+ * plancher la racine rendrait 0 segment. Le plafond de 128 tient l'erreur sous
+ * 0,5 px jusqu'à R = 1 660 px écran, soit davantage que la diagonale d'une
+ * fenêtre : il ne mord donc JAMAIS dans le domaine réel des gestes (un marquee
+ * est borné par la fenêtre). Il n'est là que pour borner le coût si un jour la
+ * vue s'agrandit — pas pour arbitrer une qualité, ce qui serait un refus
+ * déguisé (leçon n°48).
  */
-function ellipseSegments(rayonEcran: number): number {
-  const n = Math.ceil(Math.PI * Math.sqrt(Math.max(rayonEcran, 1) / (2 * MARQUEE_ERR_PX)))
-  return Math.min(128, Math.max(24, n))
-}
+const MARQUEE_RAYON_MIN_PX = 1
+const MARQUEE_SEGMENTS_MAX = 128
 
 /** Tampon du polygone de marquee : réécrit EN PLACE à chaque mouvement (jusqu'à
  * 120/s), jamais recréé — `lassoPts` le RÉFÉRENCE le temps du geste, et tous
  * ses lecteurs (`selectByLasso`, `selectionCandidates`, `polyToStrokeLocal`) en
  * font leur propre copie ou le lisent sur place, sans jamais le retenir. */
 const marqueeBuf: number[] = []
+/** Tampon de la BOÎTE du geste — quatre nombres, réécrits en place par
+ * `boiteDuGestePlat`. Il existe pour la même raison que `marqueeBuf` : la
+ * variante allouante (`boiteDuGeste`) rend un objet nommé, donc une allocation
+ * par `pointermove`, donc jusqu'à 120 par seconde pendant un glisser. Il ne
+ * sort jamais de `marqueePoly`. */
+const marqueeBoite: number[] = []
 
 /**
  * RECTANGLE et ELLIPSE → un POLYGONE en px écran (T4).
@@ -8111,7 +8122,31 @@ const marqueeBuf: number[] = []
  * parfait — en gardant le SIGNE de chaque direction (on tire vers le haut à
  * gauche comme vers le bas à droite). `centre` (⌥) fait de l'ancre le CENTRE au
  * lieu du coin. Les deux se composent, dans cet ordre : on carre d'abord le
- * vecteur, on l'étale ensuite de part et d'autre.
+ * vecteur, on l'étale ensuite de part et d'autre. Les deux modificateurs ne se
+ * lisent QU'ICI, c'est-à-dire sur le `pointermove` : le posé les ignore (⌥ y
+ * est la pipette) et le relâché ne les relit pas.
+ *
+ * ─────────────────────────── P4 ───────────────────────────
+ *
+ * LA GÉOMÉTRIE VIENT DE `src/primitives.ts`. Cette fonction avait sa PROPRE
+ * ellipse, sa propre boîte de geste et sa propre `ellipseSegments` ; c'était le
+ * troisième producteur des mêmes formes du dépôt (leçon n°66). Il n'en reste
+ * que le PILOTAGE : décider quelle forme, avec quelle finesse, dans quel
+ * tampon.
+ *
+ * ⚠️ LES VARIANTES PLATES, ET C'EST UNE CONTRAINTE DE CHEMIN CHAUD, pas un
+ * goût. Cette fonction est appelée à chaque `pointermove` d'un glisser de
+ * marquee — jusqu'à 120 fois par seconde. `rectPoints` et `ellipsePoints`
+ * rendent un `number[][]`, donc une allocation par point et par frame ;
+ * `boiteDuGestePlat`, `rectPlat` et `ellipsePlat` écrivent dans des tampons
+ * FOURNIS, réécrits en place et jamais recréés. Les tampons restent la
+ * propriété de `main.ts` : les primitives ne retiennent rien.
+ *
+ * ⚠️ LES TROIS GRANDEURS D'UNITÉ SONT PASSÉES EN PARAMÈTRE, jamais lues par le
+ * module. `MARQUEE_ERR_PX` et `MARQUEE_RAYON_MIN_PX` sont en pixels ÉCRAN, et
+ * `primitives.ts` n'a pas d'unité (leçon n°50) ; `MARQUEE_SEGMENTS_MAX` est le
+ * coût que CET appelant accepte de payer. C'est l'appelant qui sait dans quel
+ * repère il travaille et ce qu'il peut dépenser.
  */
 function marqueePoly(
   mode: SelMode,
@@ -8122,33 +8157,23 @@ function marqueePoly(
   carre: boolean,
   centre: boolean,
 ): number[] {
-  let dx = x1 - x0
-  let dy = y1 - y0
-  if (carre) {
-    const m = Math.max(Math.abs(dx), Math.abs(dy))
-    dx = dx < 0 ? -m : m
-    dy = dy < 0 ? -m : m
-  }
-  const ax = centre ? x0 - dx : x0
-  const ay = centre ? y0 - dy : y0
-  const bx = x0 + dx
-  const by = y0 + dy
-  const p = marqueeBuf
-  p.length = 0
-  if (mode !== 'ellipse') {
-    p.push(ax, ay, bx, ay, bx, by, ax, by)
-    return p
-  }
+  const b = boiteDuGestePlat(marqueeBoite, x0, y0, x1, y1, carre, centre)
+  const ax = b[0]!
+  const ay = b[1]!
+  const bx = b[2]!
+  const by = b[3]!
+  if (mode !== 'ellipse') return rectPlat(marqueeBuf, ax, ay, bx, by)
   const cx = (ax + bx) / 2
   const cy = (ay + by) / 2
   const rx = Math.abs(bx - ax) / 2
   const ry = Math.abs(by - ay) / 2
-  const n = ellipseSegments(Math.max(rx, ry))
-  for (let i = 0; i < n; i++) {
-    const t = (i / n) * Math.PI * 2
-    p.push(cx + rx * Math.cos(t), cy + ry * Math.sin(t))
-  }
-  return p
+  // `ferme` reste FAUX : le polygone de sélection ne double pas son premier
+  // point, et le doubler ajouterait une arête de longueur nulle au comptage des
+  // croisements de la règle non nulle.
+  return ellipsePlat(
+    marqueeBuf, cx, cy, rx, ry,
+    ellipseSegments(Math.max(rx, ry), MARQUEE_ERR_PX, MARQUEE_RAYON_MIN_PX, MARQUEE_SEGMENTS_MAX),
+  )
 }
 // L'état du déplacement (movingSel, moveIds, moveLastX/Y, moveTotalX/Y) est
 // déclaré d'un bloc en tête de module — TDZ, leçon n°11.
@@ -23019,7 +23044,7 @@ window.addEventListener('keyup', (e) => {
   boiteDuGestePlat,
   ellipsePlat,
   ellipsePoints,
-  ellipseSegments: ellipseSegmentsPartagee,
+  ellipseSegments,
   etoilePoints,
   linePoints,
   polyPoints,

@@ -63,7 +63,9 @@
     "banc:loupes-orphelines": "node bancs/banc-loupes-orphelines.mjs",
     "banc:api": "node bancs/banc-api.mjs",
     "banc:primitives": "node bancs/banc-primitives.mjs",
-    "banc:capture-primitives": "node bancs/banc-primitives.mjs --capture"
+    "banc:capture-primitives": "node bancs/banc-primitives.mjs --capture",
+    "banc:selection-marquee": "node bancs/banc-selection-marquee.mjs",
+    "banc:capture-marquee": "node bancs/banc-selection-marquee.mjs --capture"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

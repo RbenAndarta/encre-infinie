@@ -23,6 +23,7 @@
  *    distingue « la garde tient » de « rien ne draine jamais ».
  */
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
+import { choisirOutil, obstacle } from './pilote.mjs'
 
 /** Un appel de la façade, depuis la page, rendu tel quel au banc. */
 const appeler = (page, nom, entree) =>
@@ -1453,6 +1454,392 @@ await jouer('BANC — API interne window.encre', async (j) => {
     j.cas('contre-preuve · « execMaxMs ne dépasse jamais 1 ms » doit TOMBER (garde de prémisse)',
       'le pire temps de file de la session tient sous 1 ms',
       `execMaxMs ${execApresPoly} ms`, execApresPoly <= 1, { contrePreuve: true })
+
+    /* ═════════════════ T6 — les primitives de l'API et de la main ═════════════════
+     *
+     * DEUX PRODUCTEURS AVAIENT ÉTÉ SUPPRIMÉS (P1-P3, la marquee en P4) ; ces cas
+     * vérifient que le TROISIÈME et le QUATRIÈME — QuickShape et `dessin.primitive`
+     * — tirent bien du MÊME `src/primitives.ts`. L'oracle de cette identité n'est
+     * pas une lecture de code mais un CHIFFRE que deux producteurs ne
+     * partageraient pas par hasard : le compte de points, imposé par la densité
+     * de `polyPoints` (16 échantillons par côté, plus la fermeture).
+     */
+    const CADRE_T6 = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }
+    const TAILLE_T6 = 4
+
+    /** La géométrie d'un trait posé, LUE DANS `strokes[]` — vérité document
+     * (leçon n°48), jamais un pixel ni un mesh. Les points sont locaux au
+     * premier, et une unité de cadre = un pixel de dessin (contrat de
+     * `CadreResolu`) : les étendues se comparent donc directement aux entrées.
+     *
+     * ⚠️ ELLE TOLÈRE UN APPEL EN ÉCHEC, et ce n'est pas de la politesse : jouée
+     * sur un build où `dessin.primitive` n'existe pas, une lecture de
+     * `r.sortie.ids[0]` lève, `jouer()` attrape, et TOUS les cas suivants — les
+     * cinq de P5 compris — cessent d'être joués. Un banc qui s'arrête au premier
+     * défaut cache les autres. Elle rend `null`, qui est une MESURE : le cas
+     * tombe, en le disant. */
+    const RIEN = { n: -1, w: NaN, h: NaN, fin: [NaN, NaN] }
+    const geometrie = async (r) => {
+      if (r?.ok !== true) return RIEN
+      const id = r.sortie.ids[0]
+      return page.evaluate((id) => {
+        const p = window.__encre.strokes[id].points
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (let i = 0; i < p.length; i += 3) {
+          if (p[i] < x0) x0 = p[i]
+          if (p[i] > x1) x1 = p[i]
+          if (p[i + 1] < y0) y0 = p[i + 1]
+          if (p[i + 1] > y1) y1 = p[i + 1]
+        }
+        return {
+          n: p.length / 3,
+          w: x1 - x0,
+          h: y1 - y0,
+          // Départ et arrivée, EN LOCAL : le premier point vaut (0,0) par
+          // construction de `triadePourAddStroke`, le dernier dit si la forme
+          // se referme et où.
+          fin: [p[p.length - 3], p[p.length - 2]],
+        }
+      }, id)
+    }
+
+    /**
+     * LES DOUZE FORMES, avec leurs comptes de points DÉRIVÉS DU CONTRAT des
+     * générateurs et non relevés sur la sortie : `linePoints` rend 17 points,
+     * `polyPoints` en rend 16 par côté plus la fermeture (65 pour un
+     * quadrilatère, 97 pour un hexagone, 161 pour une étoile à cinq branches —
+     * dix sommets), `ellipsePoints` 65 et `arcPoints` 49. Un chiffre relevé
+     * après coup ne prouverait que l'accord du banc avec lui-même.
+     *
+     * Les étendues `w`/`h` sont, elles, de la trigonométrie écrite à la main :
+     * `2r·sin(60°)` pour la hauteur d'un hexagone posé pointe en haut,
+     * `L·cos30 + l·sin30` pour un rectangle tourné de 30°, `r(1 − cos144°)` pour
+     * la largeur d'une étoile à cinq branches.
+     */
+    const PRIMITIVES = [
+      { nom: 'ligne', e: { forme: 'ligne', x1: 100, y1: 100, x2: 900, y2: 300 }, n: 17, w: 800, h: 200 },
+      { nom: 'polyligne à 4 sommets', e: { forme: 'polyligne', sommets: [[100, 400], [300, 500], [500, 400], [700, 520]] }, n: 49, w: 600, h: 120 },
+      { nom: 'polygone régulier à 6 côtés', e: { forme: 'polygone', cx: 500, cy: 500, r: 200, cotes: 6 }, n: 97, w: 400, h: 2 * 200 * Math.sin(Math.PI / 3) },
+      { nom: 'rectangle', e: { forme: 'rectangle', x1: 300, y1: 400, x2: 700, y2: 600 }, n: 65, w: 400, h: 200 },
+      { nom: 'rectangle à coins arrondis', e: { forme: 'rectangle', x1: 300, y1: 400, x2: 700, y2: 600, coins: 40 }, n: null, w: 400, h: 200 },
+      { nom: 'rectangle tourné de 30°', e: { forme: 'rectangle', x1: 300, y1: 400, x2: 700, y2: 600, rotation: 30 }, n: 65, w: 400 * Math.cos(Math.PI / 6) + 200 * Math.sin(Math.PI / 6), h: 400 * Math.sin(Math.PI / 6) + 200 * Math.cos(Math.PI / 6) },
+      { nom: 'carré', e: { forme: 'carre', cx: 500, cy: 500, cote: 300 }, n: 65, w: 300, h: 300 },
+      { nom: 'ellipse', e: { forme: 'ellipse', cx: 500, cy: 500, rx: 300, ry: 150 }, n: 65, w: 600, h: 300 },
+      { nom: 'cercle', e: { forme: 'cercle', cx: 500, cy: 500, r: 220 }, n: 65, w: 440, h: 440 },
+      { nom: 'arc de 120°', e: { forme: 'arc', cx: 500, cy: 500, r: 250, a0: 0, a1: 120 }, n: 49, w: 250 * (1 + 0.5), h: 250 },
+      { nom: 'étoile à 5 branches', e: { forme: 'etoile', cx: 500, cy: 500, rExt: 250, rInt: 110, branches: 5 }, n: 161, w: 250 * (1 - Math.cos((144 * Math.PI) / 180)), h: 2 * 250 * Math.sin((72 * Math.PI) / 180) },
+    ]
+    /** Tolérance des étendues, en unités de cadre : les points sont rangés en
+     * `Float32Array`, dont l'ulp vaut ~6·10⁻⁵ px à 800 px du centre. */
+    const EPS_T6 = 0.01
+    for (const c of PRIMITIVES) {
+      const r = await appeler(page, 'dessin.primitive', {
+        cadre: CADRE_T6, ...c.e, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+      })
+      const g = await geometrie(r)
+      const bonN = c.n === null ? g.n > 0 : g.n === c.n
+      const bonW = Math.abs(g.w - c.w) < EPS_T6 && Math.abs(g.h - c.h) < EPS_T6
+      j.cas(`primitive · ${c.nom} — 1 trait, ${c.n === null ? 'points libres' : `${c.n} points`}, étendue ${c.w.toFixed(2)} × ${c.h.toFixed(2)}`,
+        '1 id · compte et étendue exacts',
+        r.ok ? `${r.sortie.ids.length} id · ${g.n} pts · ${g.w.toFixed(3)} × ${g.h.toFixed(3)}` : `${r.erreur.code} · ${r.erreur.message}`,
+        r.ok === true && r.sortie.ids.length === 1 && bonN && bonW)
+    }
+
+    /**
+     * LA BÉZIER À PART, parce que son compte de points n'est pas un contrat : il
+     * dépend de la tolérance d'aplatissement. Ce qui EST un contrat, et que le
+     * banc des primitives mesure déjà côté module, ce sont ses deux
+     * extrémités — rendues au bit. Ici on le vérifie APRÈS le passage par le
+     * cadre : la courbe part bien du point demandé et arrive au point demandé.
+     */
+    const bez = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'bezier', x1: 100, y1: 800, cx1: 300, cy1: 600, cx2: 700, cy2: 950, x2: 900, y2: 800,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const gBez = await geometrie(bez)
+    j.cas('primitive · bézier cubique — l’arrivée tombe exactement sur le point demandé',
+      'dernier point local = (800, 0) · largeur 800 · au moins 3 points',
+      bez.ok ? `fin (${gBez.fin[0].toFixed(3)}, ${gBez.fin[1].toFixed(3)}) · ${gBez.n} pts` : bez.erreur.message,
+      bez.ok === true && gBez.n >= 3 && Math.abs(gBez.fin[0] - 800) < EPS_T6 &&
+        Math.abs(gBez.fin[1]) < EPS_T6 && Math.abs(gBez.w - 800) < EPS_T6)
+
+    /**
+     * L'ISOTROPIE AU BIT — `carre` et `cercle` ne sont pas « à peu près »
+     * réguliers. Ce sont les DEUX formes dont l'API dit une seule dimension, et
+     * un générateur qui en dériverait deux valeurs par des chemins différents
+     * (une division ici, une multiplication là) rendrait deux nombres voisins
+     * mais distincts. L'égalité STRICTE est donc la bonne assertion, et elle
+     * n'est pas gratuite : elle tomberait sur `cote/2` calculé deux fois.
+     */
+    const carreIso = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'carre', cx: 500, cy: 500, cote: 300, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const gCarre = await geometrie(carreIso)
+    j.cas('primitive · le carré est isotrope AU BIT (largeur === hauteur, pas « à 10⁻⁶ près »)',
+      'w === h, égalité stricte', `${gCarre.w} vs ${gCarre.h}`, gCarre.w === gCarre.h)
+    const cercleIso = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'cercle', cx: 500, cy: 500, r: 220, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const gCercle = await geometrie(cercleIso)
+    j.cas('primitive · le cercle est isotrope AU BIT — c’est une ellipse dont le rayon est dit une fois',
+      'w === h, égalité stricte', `${gCercle.w} vs ${gCercle.h}`, gCercle.w === gCercle.h)
+    /**
+     * GARDE DE PRÉMISSE SUR L'ORACLE D'ISOTROPIE. Les deux cas ci-dessus
+     * seraient verts si `geometrie` rendait deux fois la même grandeur. On lui
+     * donne donc une forme franchement ANISOTROPE — l'ellipse 300 × 150 — et
+     * l'affirmation « elle aussi est isotrope » doit tomber.
+     */
+    const ellipseAniso = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'ellipse', cx: 500, cy: 500, rx: 300, ry: 150, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const gAniso = await geometrie(ellipseAniso)
+    j.cas('contre-preuve · « une ellipse 300 × 150 est isotrope elle aussi » doit TOMBER (garde de prémisse)',
+      'w === h sur une ellipse deux fois plus large que haute',
+      `${gAniso.w} vs ${gAniso.h}`, gAniso.w === gAniso.h, { contrePreuve: true })
+
+    /**
+     * LE RAYON DE COINS ÉCRÊTÉ. `rectArrondiPoints` borne `r` à la moitié du
+     * plus petit côté : au-delà, il ne resterait aucun côté droit à raccorder et
+     * la forme se croiserait elle-même. Un rayon de 5 000 sur un rectangle de
+     * 400 × 200 doit donc rendre une forme qui tient EXACTEMENT dans la même
+     * boîte — pas une forme plus grande, pas un refus.
+     */
+    const coinsEnormes = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'rectangle', x1: 300, y1: 400, x2: 700, y2: 600, coins: 5000,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const gCoins = await geometrie(coinsEnormes)
+    j.cas('primitive · un rayon de coins de 5 000 sur un rectangle 400 × 200 est ÉCRÊTÉ, pas refusé',
+      'ok true · la forme tient dans la même boîte 400 × 200',
+      coinsEnormes.ok ? `${gCoins.w.toFixed(3)} × ${gCoins.h.toFixed(3)} · ${gCoins.n} pts` : coinsEnormes.erreur.message,
+      coinsEnormes.ok === true && Math.abs(gCoins.w - 400) < EPS_T6 && Math.abs(gCoins.h - 200) < EPS_T6)
+
+    /**
+     * LES REFUS. Trois portes, trois messages qui NOMMENT : le schéma pour une
+     * borne (`cotes` ≥ 3), la table `REQUIS_PAR_FORME` pour un champ absent, la
+     * fermeture du schéma pour une clé inventée.
+     */
+    const deuxCotes = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'polygone', cx: 500, cy: 500, r: 200, cotes: 2,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('primitive · un polygone à 2 côtés est refusé PAR LE SCHÉMA, avant tout générateur',
+      'code "entree-invalide" · message nommant `cotes`',
+      `${deuxCotes.erreur?.code} · ${deuxCotes.erreur?.message}`,
+      deuxCotes.ok === false && deuxCotes.erreur.code === 'entree-invalide' &&
+        deuxCotes.erreur.message.includes('cotes'))
+
+    const champManquant = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'cercle', cx: 500, cy: 500, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('primitive · un champ obligatoire absent est NOMMÉ avec sa forme ET la liste qu’elle exige',
+      'code "entree-invalide" · message contenant "cercle", "r" et la liste complète',
+      `${champManquant.erreur?.code} · ${champManquant.erreur?.message}`,
+      champManquant.ok === false && champManquant.erreur.code === 'entree-invalide' &&
+        champManquant.erreur.message.includes('cercle') &&
+        champManquant.erreur.message.includes('cx, cy, r'))
+    j.cas('contre-preuve · « une primitive incomplète passe » doit TOMBER',
+      'ok true', `ok ${champManquant.ok}`, champManquant.ok === true, { contrePreuve: true })
+
+    const cleInventee = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'cercle', cx: 500, cy: 500, r: 100, rayon: 100,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('primitive · le schéma est FERMÉ : `rayon` inventé est refusé et nommé',
+      'code "entree-invalide" · message contenant "rayon"',
+      `${cleInventee.erreur?.code} · ${cleInventee.erreur?.message}`,
+      cleInventee.ok === false && cleInventee.erreur.message.includes('rayon'))
+
+    /**
+     * L'API NE PEUT PAS FAIRE CE QUE LA MAIN NE PEUT PAS — la butée de zoom,
+     * comme pour `dessin.chemins` et `dessin.trait`. Un cadre de 10⁻³⁰⁰ unités
+     * donnerait un `drawZoom` de 10³⁰³ et relèverait la butée de TOUT le
+     * document ; le refus est `budget`, pas `entree-invalide`.
+     */
+    const cadreMinuscule = await appeler(page, 'dessin.primitive', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1e-300, h: 1e-300 },
+      forme: 'carre', cx: 500, cy: 500, cote: 300, brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('primitive · un cadre trop petit est refusé par la BUTÉE DE ZOOM du document',
+      'code "budget" · message nommant la butée',
+      `${cadreMinuscule.erreur?.code} · ${cadreMinuscule.erreur?.message}`,
+      cadreMinuscule.ok === false && cadreMinuscule.erreur.code === 'budget')
+
+    /**
+     * LE DOMAINE ANNONCÉ EST CELUI QUI EST SERVI — les deux bouts de la borne
+     * de `sommets`, mesurés. 256 sommets font 255 × 16 + 1 = 4 081 points, donc
+     * ils PASSENT ; 257 sont refusés PAR LE SCHÉMA, avant tout générateur, et
+     * non par un `budget` après coup. Sans le second cas, la borne pourrait
+     * être n'importe où.
+     */
+    const polyLimite = (nb) => {
+      const som = []
+      for (let i = 0; i < nb; i++) som.push([10 + (i % 40) * 24, 20 + Math.floor(i / 40) * 18])
+      return som
+    }
+    const poly256 = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'polyligne', sommets: polyLimite(256),
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const gPoly256 = await geometrie(poly256)
+    j.cas('primitive · une polyligne de 256 sommets PASSE — 255 × 16 + 1 = 4 081 points, sous le plafond',
+      'ok true · 4 081 points',
+      poly256.ok ? `${gPoly256.n} pts` : `${poly256.erreur.code} · ${poly256.erreur.message}`,
+      poly256.ok === true && gPoly256.n === 4081)
+    const poly257 = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'polyligne', sommets: polyLimite(257),
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('primitive · 257 sommets sont refusés PAR LE SCHÉMA — pas par un budget après coup',
+      'code "entree-invalide" · message nommant `sommets`',
+      `${poly257.erreur?.code} · ${poly257.erreur?.message}`,
+      poly257.ok === false && poly257.erreur.code === 'entree-invalide' &&
+        poly257.erreur.message.includes('sommets'))
+    j.cas('contre-preuve · « la borne de `sommets` ne mord jamais » doit TOMBER',
+      '257 sommets passent eux aussi', `ok ${poly257.ok}`,
+      poly257.ok === true, { contrePreuve: true })
+
+    /**
+     * LA COURBE SORTIE TRONQUÉE EST REFUSÉE, et le test est celui de
+     * `verserCourbe` : une bézier tronquée compte EXACTEMENT
+     * `POINTS_MAX_BEZIER + 1` points et remplace la fin de son parcours par un
+     * segment droit. La poser en annonçant un succès serait une géométrie
+     * fausse posée avec l'aplomb d'un calcul juste.
+     */
+    const bezGeante = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'bezier',
+      x1: 0, y1: 0, cx1: 1e7, cy1: 1e7, cx2: -1e7, cy2: 1e7, x2: 1000, y2: 0,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('primitive · une bézier dont l’aplatissement SATURE est refusée, jamais posée tronquée',
+      'code "budget" · message nommant la bézier',
+      `${bezGeante.ok ? 'ok true' : `${bezGeante.erreur.code} · ${bezGeante.erreur.message}`}`,
+      bezGeante.ok === false && bezGeante.erreur.code === 'budget')
+
+    /* ─────────── P5 — la MAIN et l'API sur les mêmes générateurs ─────────── */
+
+    /**
+     * LA PREUVE DU GÉNÉRATEUR PARTAGÉ : un carré tracé À LA MAIN, maintenu
+     * jusqu'à la cristallisation, doit sortir avec les 65 points de
+     * `rectPoints` — le compte exact que `dessin.primitive` vient de rendre
+     * pour son propre carré. Deux producteurs ne tomberaient pas sur ce chiffre
+     * par hasard.
+     */
+    await choisirOutil(page, 'pinceau')
+    const mainLevee = async (pts) => {
+      const gene = await obstacle(page, pts)
+      if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+      const avant = await page.evaluate(() => window.__encre.strokes.length)
+      await geste(cdp, pts, { type: 'pen', sansRelache: true })
+      const d = [Math.round(pts[pts.length - 1][0]), Math.round(pts[pts.length - 1][1])]
+      // Le maintien de `banc-primitives` : la pointe VIVANTE (des `pointermove`
+      // sous `QS_PRESENCE_MS`) et IMMOBILE (au même pixel, donc sous
+      // `QS_IMMOBILE_PX`), 23 × 60 ms = 1 380 ms pour un seuil de 1 000.
+      for (let i = 0; i < 23; i++) {
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', x: d[0], y: d[1], button: 'left', buttons: 1,
+          clickCount: 1, pointerType: 'pen', force: 0.7,
+        })
+        await page.waitForTimeout(60)
+      }
+      await frame(page, 3)
+      const vu = await page.evaluate(() => window.__encre.quickShapeVu())
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', x: d[0], y: d[1], button: 'left', buttons: 0,
+        clickCount: 1, pointerType: 'pen', force: 0,
+      })
+      await frame(page, 3)
+      const apres = await page.evaluate(() => window.__encre.strokes.length)
+      const n = apres > avant
+        ? await page.evaluate((id) => window.__encre.strokes[id].points.length / 3, avant)
+        : -1
+      return { vu, pose: apres - avant, n }
+    }
+    /** Un contour fermé TREMBLÉ de ±1 px — ce qu'une main pose vraiment. */
+    const contourMain = (sommets, parCote) => {
+      const out = []
+      for (let s = 0; s < sommets.length; s++) {
+        const a = sommets[s]
+        const b = sommets[(s + 1) % sommets.length]
+        for (let i = 0; i < parCote; i++) {
+          const t = i / parCote
+          out.push([
+            a[0] + (b[0] - a[0]) * t + ((i * 7) % 3) - 1,
+            a[1] + (b[1] - a[1]) * t + ((i * 5) % 3) - 1,
+            0.7,
+          ])
+        }
+      }
+      out.push([sommets[0][0], sommets[0][1], 0.7])
+      return out
+    }
+    const sommetsReguliers = (cx, cy, r, n) => {
+      const s = []
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (i / n) * Math.PI * 2
+        s.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r])
+      }
+      return s
+    }
+
+    const qsCarre = await mainLevee(contourMain([[420, 300], [700, 302], [703, 582], [421, 580]], 14))
+    j.cas('P5 · un carré tracé à la main est RECONNU puis REDESSINÉ par `rectPoints` — 65 points, comme l’API',
+      'forme "poly:carre" · 1 trait posé · 65 points',
+      `${qsCarre.vu} · ${qsCarre.pose} trait · ${qsCarre.n} pts`,
+      qsCarre.vu === 'poly:carre' && qsCarre.pose === 1 && qsCarre.n === 65)
+
+    const qsHexa = await mainLevee(contourMain(sommetsReguliers(600, 430, 190, 6), 12))
+    j.cas('P5 · un hexagone tracé à la main sort de `polygonePoints` — 6 × 16 + 1 = 97 points',
+      'forme "poly:polygone" · 97 points', `${qsHexa.vu} · ${qsHexa.n} pts`,
+      qsHexa.vu === 'poly:polygone' && qsHexa.n === 97)
+
+    const qsEtoile = await mainLevee(contourMain(
+      (() => {
+        const s = []
+        for (let i = 0; i < 10; i++) {
+          const a = -Math.PI / 2 + (i / 10) * Math.PI * 2
+          const r = i % 2 === 0 ? 200 : 88
+          s.push([600 + Math.cos(a) * r, 430 + Math.sin(a) * r])
+        }
+        return s
+      })(), 9))
+    j.cas('P5 · une étoile à 5 branches tracée à la main sort d’`etoilePoints` — 10 × 16 + 1 = 161 points',
+      'forme "poly:etoile" · 161 points', `${qsEtoile.vu} · ${qsEtoile.n} pts`,
+      qsEtoile.vu === 'poly:etoile' && qsEtoile.n === 161)
+
+    /**
+     * LE CHEMIN D'AVANT, INTACT — un vrai losange (diagonales 400 × 200, donc
+     * des angles à 53° et 127°) reste le `quad` qu'il a toujours été : quatre
+     * coins tels que la main les a posés, densifiés par `polyPoints`. C'est la
+     * moitié « additive » de la promesse de la tranche, et sans ce cas elle ne
+     * serait qu'une intention.
+     */
+    const qsLosange = await mainLevee(contourMain([[600, 330], [800, 430], [600, 530], [400, 430]], 14))
+    j.cas('P5 · un vrai losange reste un `quad` — la régularisation ne vole pas le chemin d’avant',
+      'forme "poly:quad" · 65 points (4 côtés densifiés par `polyPoints`)',
+      `${qsLosange.vu} · ${qsLosange.n} pts`,
+      qsLosange.vu === 'poly:quad' && qsLosange.n === 65)
+
+    /**
+     * LA NON-RÉGRESSION QUI COÛTAIT LE PLUS CHER : un cercle tracé à la main
+     * rend, après simplification, huit sommets tous au même rayon du centroïde
+     * — un « octogone régulier » parfait pour les tests de rayon. Seul le
+     * discriminant de DROITURE DES CÔTÉS (`PART_FLECHE_DROITE`) l'empêche de
+     * devenir un polygone, et le bloc du polygone fermé passe AVANT le test
+     * d'ellipse. Sans ce cas, la tranche aurait emporté l'ellipse.
+     */
+    const cercleMain = []
+    for (let i = 0; i <= 64; i++) {
+      const a = (i / 64) * Math.PI * 2
+      cercleMain.push([640 + Math.cos(a) * 170 + ((i * 5) % 3) - 1, 430 + Math.sin(a) * 170 + ((i * 3) % 3) - 1, 0.7])
+    }
+    const qsCercle = await mainLevee(cercleMain)
+    j.cas('P5 · un cercle tracé à la main reste une ELLIPSE — la régularisation ne vole pas la forme d’avant',
+      'forme "ellipse" · 65 points (`ellipsePoints`)', `${qsCercle.vu} · ${qsCercle.n} pts`,
+      qsCercle.vu === 'ellipse' && qsCercle.n === 65)
+    j.cas('contre-preuve · « un cercle tracé à la main est reconnu comme polygone » doit TOMBER',
+      'forme "poly:polygone" sur un cercle', String(qsCercle.vu),
+      qsCercle.vu === 'poly:polygone', { contrePreuve: true })
 
     j.cas('page saine', '0 erreur JS remontée',
       erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)

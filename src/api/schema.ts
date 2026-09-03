@@ -256,6 +256,133 @@ export const SCHEMA_TRAIT: Schema = {
 }
 
 /**
+ * LES FORMES PARFAITES DE `dessin.primitive`.
+ *
+ * La LISTE est la source, le TYPE en est dérivé — comme `CODES_ERREUR`, et pour
+ * la même raison : un type TypeScript s'évapore au build, une liste survit et
+ * peut être citée par un message d'erreur (leçon n°79).
+ */
+export const FORMES = [
+  'ligne', 'polyligne', 'polygone', 'rectangle', 'carre',
+  'ellipse', 'cercle', 'arc', 'etoile', 'bezier',
+] as const
+export type Forme = (typeof FORMES)[number]
+
+/**
+ * LES CHAMPS OBLIGATOIRES PAR FORME. Une table et non un `switch` : c'est elle
+ * que le message d'erreur cite, donc la liste que le modèle lit est LA liste
+ * que le code exige — pas une seconde énumération à tenir d'accord (n°79).
+ *
+ * ⚠️ `rectangle` PREND SES DEUX COINS et non un centre plus une taille : c'est
+ * la signature de `rectPoints` dans `src/primitives.ts`, et l'API n'invente pas
+ * un second paramétrage de la même forme. `carre`, lui, prend un centre et un
+ * côté — parce que c'est ainsi qu'on le nomme, et parce que la conversion tient
+ * en une ligne au site d'appel.
+ *
+ * ⚠️ CETTE TABLE NE REMPLACE PAS LE SCHÉMA, elle le COMPLÈTE. Le schéma dit ce
+ * qu'un champ a le droit de valoir (`cotes` entier de 3 à 64, `coins` ≥ 0) et
+ * refuse tout champ qu'il ne connaît pas ; la table dit lesquels une forme
+ * DONNÉE exige. Un schéma seul ne sait pas dire « `r` est obligatoire pour un
+ * cercle et interdit de sens pour une ligne » — c'est une contrainte entre
+ * champs, et elle vit ici.
+ */
+export const REQUIS_PAR_FORME: Readonly<Record<Forme, readonly string[]>> = {
+  ligne: ['x1', 'y1', 'x2', 'y2'],
+  polyligne: ['sommets'],
+  polygone: ['cx', 'cy', 'r', 'cotes'],
+  rectangle: ['x1', 'y1', 'x2', 'y2'],
+  carre: ['cx', 'cy', 'cote'],
+  ellipse: ['cx', 'cy', 'rx', 'ry'],
+  cercle: ['cx', 'cy', 'r'],
+  arc: ['cx', 'cy', 'r', 'a0', 'a1'],
+  etoile: ['cx', 'cy', 'rExt', 'rInt', 'branches'],
+  bezier: ['x1', 'y1', 'cx1', 'cy1', 'cx2', 'cy2', 'x2', 'y2'],
+}
+
+/**
+ * ⚠️ LES BORNES DE CE SCHÉMA SONT CE QUI REND LA COMMANDE ATOMIQUE. `executer`
+ * est réservé à ce qui est borné par construction (contrat de `file.ts`) : ici,
+ * `cotes` ≤ 64, `branches` ≤ 32 et `sommets` ≤ 256 plafonnent le nombre de
+ * points qu'un générateur peut rendre, donc le coût de la commande est connu à
+ * l'écriture du schéma. Les DEUX plafonds de côtés sont ceux des générateurs
+ * (`polygonePoints`, `etoilePoints`) : les recopier plus haut ferait passer par
+ * la façade une demande que le générateur refuserait ensuite en `RangeError`,
+ * c'est-à-dire un refus deux fois écrit et une fois faux.
+ */
+export const SCHEMA_PRIMITIVE: Schema = {
+  t: 'objet',
+  champs: {
+    cadre: S_CADRE,
+    calqueId: { t: 'nombre', entier: true, min: 0 },
+    objet: { t: 'texte', max: 120 },
+    forme: { t: 'enum', valeurs: FORMES },
+    ...S_PROFIL_STYLE,
+    /**
+     * ⚠️ UN NOMBRE, ET NON LE PROFIL DE `dessin.chemins`. Les générateurs de
+     * `src/primitives.ts` portent UNE pression, recopiée dans chaque point :
+     * accepter ici le `{ t: 'pression' }` des chemins — une rampe, une liste de
+     * paires — laisserait la façade dire oui à une variation qu'elle
+     * remplacerait ensuite par 0,5 en silence. Un schéma qui promet plus que le
+     * code ne tient est pire qu'un schéma étroit.
+     */
+    pression: { t: 'nombre', min: 0, max: 1 },
+    x1: { t: 'nombre' }, y1: { t: 'nombre' }, x2: { t: 'nombre' }, y2: { t: 'nombre' },
+    cx1: { t: 'nombre' }, cy1: { t: 'nombre' }, cx2: { t: 'nombre' }, cy2: { t: 'nombre' },
+    cx: { t: 'nombre' }, cy: { t: 'nombre' },
+    r: { t: 'nombre', min: 1e-6 }, rx: { t: 'nombre', min: 1e-6 }, ry: { t: 'nombre', min: 1e-6 },
+    cote: { t: 'nombre', min: 1e-6 },
+    /** Rayon des coins arrondis d'un `rectangle` ou d'un `carre`. `0` = coins
+     * vifs ; au-delà de la moitié du plus petit côté, `rectArrondiPoints`
+     * ÉCRÊTE — la forme reste dans sa boîte au lieu de se croiser elle-même. */
+    coins: { t: 'nombre', min: 0 },
+    cotes: { t: 'nombre', entier: true, min: 3, max: 64 },
+    branches: { t: 'nombre', entier: true, min: 3, max: 32 },
+    rExt: { t: 'nombre', min: 1e-6 }, rInt: { t: 'nombre', min: 1e-6 },
+    /**
+     * Degrés — l'unité qu'un modèle écrit. Convertis en radians au seul site
+     * d'appel des générateurs, qui eux travaillent en radians comme tout
+     * `src/primitives.ts`.
+     *
+     * ⚠️ `rotation` PIVOTE AUTOUR DU CENTRE DE LA FORME, **sauf pour une
+     * `polyligne`, qui pivote autour de son PREMIER SOMMET**. Ce n'est pas un
+     * oubli : une polyligne ouverte n'a pas de centre — ni centroïde de sommets
+     * ni milieu de boîte ne décrivent quoi que ce soit qu'un modèle ait
+     * demandé —, alors que son premier sommet est le point qu'il a écrit en
+     * premier et qu'il voit. Un modèle qui attendrait le centroïde recevrait
+     * une figure déplacée sans savoir pourquoi ; il le lit ici.
+     *
+     * `cercle` IGNORE `rotation` (il est invariant par rotation autour de son
+     * centre, et le faire tourner quand même changerait ses OCTETS sans changer
+     * sa géométrie — leçon n°76). `arc` la prend comme un vrai pivot, en plus
+     * de ses `a0`/`a1`.
+     */
+    a0: { t: 'nombre' }, a1: { t: 'nombre' }, rotation: { t: 'nombre' },
+    /**
+     * ⚠️ 256 SOMMETS ET NON 512, et le chiffre se calcule : `polyPoints`
+     * densifie à seize échantillons par segment, donc 256 sommets font
+     * 4 081 points — juste sous `POINTS_MAX_BEZIER`. Annoncer 512 laisserait la
+     * moitié du domaine déclaré se faire refuser en `budget` après coup,
+     * c'est-à-dire un mur d'usage à l'intérieur du contrat (leçon n°48). Une
+     * polyligne plus longue se pose par `dessin.chemins`, dont la densité suit
+     * la taille de brosse au lieu d'être fixe.
+     */
+    sommets: { t: 'liste', min: 2, max: 256, de: { t: 'liste', min: 2, max: 2, de: { t: 'nombre' } } },
+  },
+  requis: ['forme'],
+}
+
+/**
+ * LA DESCRIPTION DE `dessin.primitive`, écrite UNE fois. La table des schémas
+ * et la commande elle-même la citent toutes deux : deux rédactions du même
+ * texte divergeraient au premier ajout de forme, et c'est celle de la table
+ * qu'un modèle lirait.
+ */
+export const DESCRIPTION_PRIMITIVE =
+  'Pose une forme parfaite : ligne, polyligne, polygone régulier, rectangle ' +
+  '(coins arrondis et rotation possibles), carré, ellipse, cercle, arc, étoile, ' +
+  'bézier cubique. Angles en degrés. Les mêmes générateurs que ceux de la main.'
+
+/**
  * LA TABLE. Une entrée par commande ; elle est remplie tranche par tranche.
  * `mutante` y figure parce que c'est ce que le sous-projet 2 lira pour décider
  * s'il faut demander une confirmation avant d'appeler.
@@ -304,6 +431,11 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
     entree: SCHEMA_CHEMINS,
     description:
       'Pose un ou plusieurs traits décrits en chemins SVG (M L H V C S Q T A Z) dans le cadre. Un trait = un `d`. `objet` nomme d’un coup tout ce qui est posé.',
+    mutante: true,
+  },
+  'dessin.primitive': {
+    entree: SCHEMA_PRIMITIVE,
+    description: DESCRIPTION_PRIMITIVE,
     mutante: true,
   },
   'dessin.trait': {

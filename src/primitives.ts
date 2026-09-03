@@ -164,8 +164,25 @@ export function boiteDuGestePlat(
     dx = dx < 0 ? -m : m
     dy = dy < 0 ? -m : m
   }
-  out.length = 0
-  out.push(centre ? x0 - dx : x0, centre ? y0 - dy : y0, x0 + dx, y0 + dy)
+  /**
+   * ⚠️ ÉCRITURES INDEXÉES, ET LA LONGUEUR FIXÉE UNE FOIS À LA FIN — jamais
+   * `length = 0` suivi de quatre `push`. Cette fonction tourne à chaque
+   * `pointermove` d'un glisser de marquee, jusqu'à 120 fois par seconde, et
+   * remettre la longueur à zéro fait vider le stockage du tableau pour le faire
+   * regrandir aussitôt, quatre fois. Ici la taille est CONNUE : quatre nombres,
+   * toujours. Les mêmes expressions dans le même ordre, donc les mêmes octets.
+   *
+   * `out.length = 4` reste NÉCESSAIRE, et ce n'est pas une réduction gratuite :
+   * le tampon peut sortir d'un usage plus long, et sans cette ligne il
+   * garderait une queue de valeurs périmées que ses lecteurs prendraient pour
+   * de la géométrie. La longueur n'est jamais mise à zéro, elle est mise à la
+   * bonne valeur.
+   */
+  out[0] = centre ? x0 - dx : x0
+  out[1] = centre ? y0 - dy : y0
+  out[2] = x0 + dx
+  out[3] = y0 + dy
+  out.length = 4
   return out
 }
 
@@ -189,8 +206,20 @@ export function boiteDuGeste(
  * Écrit dans `out` et le rend ; n'alloue rien.
  */
 export function rectPlat(out: number[], x0: number, y0: number, x1: number, y1: number): number[] {
-  out.length = 0
-  out.push(x0, y0, x1, y0, x1, y1, x0, y1)
+  // Écritures indexées et longueur fixée une fois — même raison de chemin chaud
+  // que `boiteDuGestePlat`, et même taille connue d'avance : huit nombres.
+  // C'est le tampon de la marquee, réécrit jusqu'à 120 fois par seconde, et il
+  // peut sortir d'une ellipse à 256 nombres — d'où la longueur, qui n'est
+  // jamais mise à zéro mais toujours mise à la bonne valeur.
+  out[0] = x0
+  out[1] = y0
+  out[2] = x1
+  out[3] = y0
+  out[4] = x1
+  out[5] = y1
+  out[6] = x0
+  out[7] = y1
+  out.length = 8
   return out
 }
 

@@ -1,4 +1,16 @@
-import { SCHEMA_CHEMINS, SCHEMA_TRAIT, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
+import {
+  DESCRIPTION_PRIMITIVE, REQUIS_PAR_FORME, SCHEMA_CHEMINS, SCHEMA_PRIMITIVE, SCHEMA_TRAIT,
+  erreur, type Cadre, type CadreResolu, type Commande, type Forme,
+} from '../schema'
+/**
+ * ⚠️ TOUTE LA GÉOMÉTRIE DE `dessin.primitive` VIENT D'ICI. Cette liste
+ * d'imports EST la preuve lisible de la propriété que la tranche annonce : rien
+ * dans ce fichier ne construit un point de forme, il n'y a que des appels.
+ */
+import {
+  POINTS_MAX_BEZIER, TOL_PRIMITIVE, arcPoints, bezierPoints, ellipsePoints, etoilePoints,
+  linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints, tournerPoints,
+} from '../../primitives'
 import { estApiErreur } from '../file'
 import { resoudreCadre, triadePourAddStroke, versCadre } from '../cadre'
 import { echantillonnerChemin, type ProfilPression } from '../chemin'
@@ -31,6 +43,30 @@ interface EntreeTrait {
   opacite?: number
   profil?: Record<string, unknown>
   calqueId?: number
+}
+
+/**
+ * L'ENTRÉE DE `dessin.primitive`, TELLE QUE LE SCHÉMA L'A DÉJÀ VALIDÉE.
+ *
+ * Tous les champs géométriques y sont optionnels, et ce n'est pas un relâchement
+ * : c'est `REQUIS_PAR_FORME` qui dit lesquels sont obligatoires, forme par
+ * forme, et le type ne sait pas exprimer cette dépendance. Les déclarer requis
+ * ici obligerait à en fournir dix pour poser une ligne.
+ */
+interface EntreePrimitive {
+  cadre?: Cadre
+  calqueId?: number
+  objet?: string
+  forme: Forme
+  style?: string
+  brosse?: string
+  taille?: number
+  couleur?: string
+  opacite?: number
+  pression?: number
+  coins?: number
+  rotation?: number
+  sommets?: number[][]
 }
 
 /**
@@ -275,6 +311,198 @@ export function commandesDessin(
           annule() {
             return { ids: [...ids], poses: ids.length, demandes: e.chemins.length }
           },
+        }
+      },
+    },
+    {
+      nom: 'dessin.primitive', mutante: true,
+      entree: SCHEMA_PRIMITIVE,
+      description: DESCRIPTION_PRIMITIVE,
+      /**
+       * ATOMIQUE, ET BORNÉE PAR SON SCHÉMA — même contrat que `dessin.trait`.
+       * `cotes` ≤ 64, `branches` ≤ 32 et `sommets` ≤ 256 plafonnent ce qu'un
+       * générateur peut rendre ; seule la bézier a une sortie que la tolérance
+       * gouverne, et elle est bornée par `POINTS_MAX_BEZIER` dans le générateur
+       * lui-même. UN trait, jamais un lot : rien à découper.
+       */
+      executer: (e: EntreePrimitive) => {
+        /**
+         * LES CHAMPS OBLIGATOIRES, LUS DANS LA TABLE QUE LE MESSAGE CITE.
+         *
+         * `hasOwnProperty` et non `in` : `'constructor' in e` vaut `true` sur
+         * tout objet, et un `e.constructor` hérité aurait fait passer une forme
+         * incomplète pour complète (le même piège que la fermeture des schémas
+         * de la T1). Et `undefined` compte comme absent : `{ r: undefined }`
+         * est un champ que le modèle croit avoir donné.
+         */
+        const requis = REQUIS_PAR_FORME[e.forme]
+        const brut = e as unknown as Record<string, unknown>
+        for (const champ of requis) {
+          if (!Object.prototype.hasOwnProperty.call(brut, champ) || brut[champ] === undefined) {
+            throw erreur('entree-invalide',
+              `${champ} : obligatoire pour la forme « ${e.forme} » — elle exige ${requis.join(', ')}`)
+          }
+        }
+        const r = resoudreCadre(e.cadre ?? session.cadre, hote)
+        // L'API NE PEUT PAS FAIRE CE QUE LA MAIN NE PEUT PAS : même butée de
+        // zoom que `dessin.chemins` et `dessin.trait`.
+        refuserZoomHorsButee(r)
+        // Le nœud est matérialisé par `addStroke`, à la naissance du trait —
+        // voir la note de `dessin.chemins`. Le faire ici laisserait un nœud vide
+        // au fichier quand la commande échoue.
+        const layerId = calqueVise(e.calqueId)
+        const profil = profilDuStyle(kit(), e, hote)
+        const p = e.pression ?? 0.5
+        const deg = (v: number): number => (v * Math.PI) / 180
+        const rot = e.rotation === undefined ? 0 : deg(e.rotation)
+        const n = (c: string): number => brut[c] as number
+        const arrondi = e.coins ?? 0
+        /**
+         * ⚠️ TOUT SORT DE `src/primitives.ts`, SANS EXCEPTION. Cette commande
+         * n'est qu'un aiguillage : elle lit les champs, convertit les degrés en
+         * radians, et appelle. Une seule ligne de géométrie écrite ici ferait de
+         * l'API le quatrième producteur que les tranches P1 à P5 viennent de
+         * supprimer (leçon n°66).
+         *
+         * ⚠️ ET UNE `RangeError` D'UN GÉNÉRATEUR DEVIENT UN REFUS TYPÉ. Les
+         * générateurs lèvent en français sur un nombre de côtés impossible ;
+         * laissée passer, cette exception ressortirait en `interne` — c'est-à-dire
+         * « la façade a un bug » — alors que c'est l'entrée qui est fautive, et
+         * le modèle n'aurait pas la phrase qui le lui dit.
+         */
+        let pts: number[][]
+        let centreRot: [number, number] = [0, 0]
+        try {
+          switch (e.forme) {
+            case 'ligne':
+              pts = linePoints(n('x1'), n('y1'), n('x2'), n('y2'), p)
+              centreRot = [(n('x1') + n('x2')) / 2, (n('y1') + n('y2')) / 2]
+              break
+            case 'polyligne': {
+              const som = e.sommets!.map((s) => [s[0]!, s[1]!, p])
+              pts = polyPoints(som, false, p)
+              centreRot = [som[0]![0]!, som[0]![1]!]
+              break
+            }
+            case 'polygone':
+              pts = polygonePoints(n('cx'), n('cy'), n('r'), n('cotes'), rot, p)
+              centreRot = [n('cx'), n('cy')]
+              break
+            case 'rectangle':
+              pts = arrondi > 0
+                ? rectArrondiPoints(n('x1'), n('y1'), n('x2'), n('y2'), arrondi, p)
+                : rectPoints(n('x1'), n('y1'), n('x2'), n('y2'), p)
+              centreRot = [(n('x1') + n('x2')) / 2, (n('y1') + n('y2')) / 2]
+              break
+            case 'carre': {
+              const d = n('cote') / 2
+              pts = arrondi > 0
+                ? rectArrondiPoints(n('cx') - d, n('cy') - d, n('cx') + d, n('cy') + d, arrondi, p)
+                : rectPoints(n('cx') - d, n('cy') - d, n('cx') + d, n('cy') + d, p)
+              centreRot = [n('cx'), n('cy')]
+              break
+            }
+            case 'ellipse':
+              pts = ellipsePoints(n('cx'), n('cy'), n('rx'), n('ry'), 0, 1, p, rot)
+              centreRot = [n('cx'), n('cy')]
+              break
+            case 'cercle':
+              // LE MÊME GÉNÉRATEUR QUE L'ELLIPSE, avec `rx === ry` : un cercle
+              // n'est pas une seconde forme, c'est une ellipse dont on a dit
+              // le rayon une fois. `rot` n'y est pas passé — faire tourner un
+              // cercle autour de son centre ne change rien à sa géométrie mais
+              // changerait ses OCTETS (leçon n°76 : le neutre se prouve).
+              pts = ellipsePoints(n('cx'), n('cy'), n('r'), n('r'), 0, 1, p, 0)
+              centreRot = [n('cx'), n('cy')]
+              break
+            case 'arc':
+              pts = arcPoints(n('cx'), n('cy'), n('r'), deg(n('a0')), deg(n('a1')), p)
+              centreRot = [n('cx'), n('cy')]
+              break
+            case 'etoile':
+              pts = etoilePoints(n('cx'), n('cy'), n('rExt'), n('rInt'), n('branches'), rot, p)
+              centreRot = [n('cx'), n('cy')]
+              break
+            case 'bezier':
+              pts = bezierPoints(
+                n('x1'), n('y1'), n('cx1'), n('cy1'), n('cx2'), n('cy2'), n('x2'), n('y2'),
+                p, Math.max(TOL_PRIMITIVE, profil.brosse.size * 0.01))
+              centreRot = [(n('x1') + n('x2')) / 2, (n('y1') + n('y2')) / 2]
+              break
+          }
+        } catch (boum) {
+          if (boum instanceof RangeError) throw erreur('entree-invalide', boum.message)
+          throw boum
+        }
+        /**
+         * LA ROTATION EST APPLIQUÉE UNE SEULE FOIS, ET SEULEMENT AUX FORMES QUI
+         * N'ONT PAS DE PARAMÈTRE `rot`. `polygone`, `ellipse` et `etoile` l'ont
+         * reçu dans leur générateur (elles savent tourner sans déformation) ;
+         * les autres passent par `tournerPoints`, le rotateur commun. La
+         * tourner deux fois serait un doublement silencieux — d'où cette liste
+         * explicite, écrite en négatif de ce que le `switch` vient de faire.
+         *
+         * `cercle` et `arc` n'y figurent pas et c'est exact : le premier est
+         * invariant par rotation autour de son centre, le second porte déjà ses
+         * deux angles — `rotation` y est donc un vrai pivot, pas un doublon.
+         */
+        const dejaTournee = e.forme === 'polygone' || e.forme === 'ellipse' || e.forme === 'etoile'
+        if (rot !== 0 && !dejaTournee) pts = tournerPoints(pts, centreRot[0], centreRot[1], rot)
+        /**
+         * LA COURBE SORTIE TRONQUÉE EST REFUSÉE — le MÊME test que
+         * `verserCourbe` (`src/api/chemin.ts`), au caractère près, et pour la
+         * même raison : `bezierPoints` cesse d'émettre à `POINTS_MAX_BEZIER`
+         * puis ajoute son point d'arrivée, si bien qu'une courbe tronquée
+         * compte EXACTEMENT `POINTS_MAX_BEZIER + 1` points et remplace la fin
+         * de son parcours par un segment droit. C'est le seul signal que le
+         * générateur donne, et il est muet si personne ne le lit — une
+         * géométrie fausse posée avec l'aplomb d'un calcul juste (leçon n°48).
+         *
+         * `=== plafond + 1` et surtout pas `≥ plafond`, qui déclarerait tronquée
+         * une récursion terminée d'elle-même sur sa 4 096ᵉ feuille.
+         *
+         * ⚠️ ET IL NE VAUT QUE POUR LA BÉZIER. Toutes les autres formes ont un
+         * compte que leur SCHÉMA borne — `cotes` ≤ 64 fait 1 025 points,
+         * `branches` ≤ 32 en fait autant, `sommets` ≤ 256 en fait 4 081, le
+         * rectangle arrondi 257 — donc le domaine annoncé est exactement celui
+         * qu'elles savent servir. Écrire ici un plafond commun ferait refuser en
+         * `budget` des entrées que le schéma déclare acceptables, c'est-à-dire
+         * un mur d'usage à l'intérieur du contrat (leçon n°48).
+         */
+        if (e.forme === 'bezier' && pts.length === POINTS_MAX_BEZIER + 1) {
+          throw erreur('budget',
+            `bezier : cette courbe dépasse ${POINTS_MAX_BEZIER} points d’échantillonnage — rapproche ses points de contrôle ou découpe-la`)
+        }
+        const t = triadePourAddStroke(r, pts)
+        const id = hote.poserTrait({
+          points: t.points, ox: t.ox, oy: t.oy, drawZoom: t.drawZoom,
+          brosse: profil.brosse, couleur: profil.couleur, alpha: profil.alpha, layerId, nd: t.nd,
+        })
+        try {
+          noterAjout(id)
+          compteurs.trait()
+          if (e.objet !== undefined && nommer !== null) nommer([id], e.objet)
+          return { ids: [id], boite: boiteDesTraits(hote, [id], r), opId: id }
+        } finally {
+          /**
+           * L'ENTRETIEN NE PARLE PAS PLUS FORT QUE LE TRAVAIL — même doctrine
+           * que `dessin.chemins`, et deux `try` pour la même raison : une panne
+           * de tuile ne doit pas coûter la repeinture, qui est le geste le
+           * moins cher et le plus visible des deux.
+           */
+          try {
+            const s = hote.strokes[id]
+            if (s !== undefined) {
+              hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, layerId })
+            }
+          } catch (entretien) {
+            console.warn('[encre] dessin.primitive : invalidation d’emprise en échec', entretien)
+          }
+          try {
+            hote.repeindre()
+          } catch (entretien) {
+            console.warn('[encre] dessin.primitive : repeinture refusée', entretien)
+          }
         }
       },
     },
