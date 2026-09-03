@@ -843,7 +843,16 @@ export class Exporteur {
     return [p[0]!, p[1]!, p[2]!, p[3]!]
   }
 
-  /** Dimensions de la dernière image capturée (banc). */
+  /**
+   * Dimensions de la dernière image capturée (banc).
+   *
+   * ⚠️ `null` NE VEUT PAS DIRE « RIEN N'A ÉTÉ CAPTURÉ ». Cet emplacement est
+   * partagé avec `pixel()` et avec `reprendreDernier()`, et ce dernier le VIDE
+   * en rendant l'image — une capture de la façade de pilotage passe par là.
+   * Une sonde de banc qui lirait `null` après une capture d'API lirait donc un
+   * emplacement REPRIS, pas un export en échec (leçon n°85 : deux causes qui
+   * répondent la même chose ne se séparent pas).
+   */
   dernieres(): { w: number; h: number } | null {
     return this.dernier ? { w: this.dernier.width, h: this.dernier.height } : null
   }

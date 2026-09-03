@@ -808,7 +808,7 @@ function enteteDossier(d: DossierRepere, membres: number): HTMLElement {
  * regardant le DOM — seul un compteur le dit (leçon n°104 : une règle non
  * comptée n'est qu'une intention).
  */
-export let rendus = 0
+let rendus = 0
 
 /** Le rappel de reconstruction programmé, ou `0`. */
 let rendreHandle = 0

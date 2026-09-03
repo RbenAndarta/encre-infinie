@@ -235,6 +235,18 @@ export function commandesVision(
     let echec: string | null = null
     let debutEncodage = 0
     return {
+      /**
+       * ⚠️ `finMs` N'EST PAS DÉCLARÉ, ET C'EST UN CHOIX QUI SE DIT ICI. Le
+       * contrat de `file.ts` passe la borne de la frame à `pas`, pour qu'une
+       * commande travaille jusqu'à elle puis rende la main. Aucun des quatre
+       * pas ci-dessous ne sait s'arrêter en cours de route : un rendu ne se
+       * scinde pas, un `toBlob` ne se met pas en pause. Le découpage est donc
+       * ENTRE les pas, jamais dedans — chacun rend `false` sitôt fini, et la
+       * file passe à la frame suivante. Ce qui les tient sous la frame n'est
+       * pas la borne, ce sont leurs propres budgets : `DRAIN_CAPTURE_MS` pour
+       * la cuisson, la taille de l'image (≤ 2048 px) pour le rendu,
+       * `ENCODAGE_MAX_MS` pour l'attente.
+       */
       pas(): boolean {
         if (etape === 0) {
           plan = preparer(e, cadreForce)

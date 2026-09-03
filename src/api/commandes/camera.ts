@@ -141,8 +141,21 @@ export function commandesCamera(hote: ApiHote, session: Session): Commande<never
        */
       executer: (e: { nom?: string }) => {
         const r = hote.creerRepere(e.nom)
+        /**
+         * ⚠️ DEUX CAUSES AU `null`, ET ELLES N'ONT PAS LE MÊME CODE.
+         * `ajouterRepere` refuse quand un geste est en cours (l'appelant
+         * réessaie : `verrou`) ET quand le panneau des repères n'a pas d'hôte
+         * (rien à réessayer, c'est un défaut de montage : `interne`). Un seul
+         * message disant « un geste est PEUT-ÊTRE en cours » couvrait la
+         * première et devinait la seconde — et « peut-être » n'est pas une
+         * information (leçon n°78). La question se pose à la porte que la
+         * façade a déjà, `gesteEnCours`, dans la même tâche : la réponse est
+         * donc celle du refus qu'on vient de recevoir, pas une supposition.
+         */
         if (r === null) {
-          throw erreur('verrou', 'le repère n’a pas pu être posé — un geste est peut-être en cours')
+          throw hote.gesteEnCours()
+            ? erreur('verrou', 'Termine le geste avant de poser un repère')
+            : erreur('interne', 'le panneau des repères n’est pas monté — le repère n’a pas pu être posé')
         }
         return r
       },

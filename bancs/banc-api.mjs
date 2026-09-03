@@ -2161,28 +2161,40 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * redimensionnement, et il chiffre les deux plafonds.
      */
     const tropHaut = await page.evaluate(async () => {
-      const t = () => ({ w: window.__encre.app.renderer.screen.width, h: window.__encre.app.renderer.screen.height })
-      const avant = t()
+      const avant = window.__encre.repeinturesCapture()
       const r = await window.encre.appeler('vision.capturer', {
         cadre: { type: 'boite', x: 0, y: 0, w: 1, h: 1e6 },
         largeurPx: 2048,
       })
-      return { r, avant, apres: t() }
+      return { r, avant, apres: window.__encre.repeinturesCapture() }
     })
     /**
-     * ⚠️ « AVANT LE REDIMENSIONNEMENT » ET « CHIFFRÉ » SONT DEUX AFFIRMATIONS,
-     * et le titre les faisait toutes les deux sans qu'aucune assertion ne les
-     * porte. L'ANTÉRIORITÉ se lit sur la taille du renderer, inchangée : si le
-     * refus était venu après, l'écran serait passé par 2048 × 2 048 000 000. Le
-     * CHIFFRE se lit dans le message, qui doit contenir la taille demandée.
+     * ⚠️ « AVANT LE REDIMENSIONNEMENT » EST UNE AFFIRMATION SUR CE QUI SE PASSE
+     * **PENDANT** L'APPEL, ET UNE SONDE POSÉE AUTOUR NE PEUT PAS LA PORTER.
+     *
+     * Ce cas lisait la taille du renderer avant et après. Elle est identique
+     * dans les DEUX mondes : un refus prononcé après le redimensionnement
+     * serait suivi du `finally` qui restaure la taille, et la sonde ne verrait
+     * rien passer. Une mesure qui répond la même chose dans les deux cas ne les
+     * sépare pas (leçon n°85) — le cas était vert pour une raison qui n'avait
+     * rien à voir avec son titre.
+     *
+     * LE COMPTEUR DE REPEINTURES, LUI, SÉPARE. Un refus au PAS 1 n'appelle
+     * jamais `capturerCadre`, donc rien n'est épinglé, redimensionné ni rendu :
+     * delta 0. Un refus prononcé après le redimensionnement passe forcément par
+     * le `finally` qui répare l'écran : delta ≥ 1. C'est une trace que le
+     * monde fautif LAISSE et que le monde correct ne laisse pas.
      */
-    j.cas('T7 · un cadre trop allongé est refusé AVANT le redimensionnement, et le refus CHIFFRE la demande',
-      'code "budget" · message contenant « 2048 × 2048000000 » · taille du renderer inchangée',
+    const deltaTropHaut = tropHaut.apres - tropHaut.avant
+    j.cas('T7 · un cadre trop allongé est refusé AVANT tout redimensionnement, et le refus CHIFFRE la demande',
+      'code "budget" · message contenant « 2048 × 2048000000 » · 0 repeinture (rien n’a été touché)',
       `code ${tropHaut.r.erreur?.code} · ${(tropHaut.r.erreur?.message ?? '').slice(0, 80)}` +
-        ` · renderer ${tropHaut.avant.w}×${tropHaut.avant.h} → ${tropHaut.apres.w}×${tropHaut.apres.h}`,
+        ` · repeintures ${tropHaut.avant} → ${tropHaut.apres} (delta ${deltaTropHaut})`,
       tropHaut.r.ok === false && tropHaut.r.erreur.code === 'budget' &&
-        tropHaut.r.erreur.message.includes('2048 × 2048000000') &&
-        tropHaut.avant.w === tropHaut.apres.w && tropHaut.avant.h === tropHaut.apres.h)
+        tropHaut.r.erreur.message.includes('2048 × 2048000000') && deltaTropHaut === 0)
+    j.cas('contre-preuve · « le refus arrive APRÈS le redimensionnement » doit TOMBER',
+      'au moins une repeinture, donc un écran réparé après coup',
+      `delta ${deltaTropHaut}`, deltaTropHaut >= 1, { contrePreuve: true })
 
     /**
      * `vision.vue` EST LA VUE : il n'accepte pas de `cadre` qu'il remplacerait
