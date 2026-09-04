@@ -865,13 +865,15 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       'l’oracle rend « visible » sur un nœud caché',
       `présent ${masqueALaMain.present} · visible ${masqueALaMain.visible}`,
       masqueALaMain.visible === true, { contrePreuve: true })
-    // RANGÉ : on rend au nœud l'état que le CODE lui avait donné, sinon le cas
-    // d'Échap ci-dessous mesurerait une disparition que la contre-preuve aurait
-    // faite à sa place (leçon n°102).
-    await page.evaluate(() => {
+    // RANGÉ : on rend au nœud l'état que le CODE lui avait donné — celui qu'on
+    // vient de MESURER, pas `false` en dur, sinon la remise en état allumerait
+    // un nœud que le code aurait laissé éteint (sous une démolition de
+    // `montrerCristallisation`) et le cas d'Échap ci-dessous mesurerait une
+    // disparition que la contre-preuve aurait faite à sa place (leçon n°102).
+    await page.evaluate((v) => {
       const el = document.getElementById('qs-indic')
-      if (el !== null) el.hidden = false
-    })
+      if (el !== null) el.hidden = !v
+    }, pendant.visible)
 
     // ÉCHAP refuse la forme ET le trait : c'est la sortie du constat D4.
     const nAvant = await page.evaluate(() =>
@@ -957,6 +959,84 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       `plein écran ${avantPE}`, avantPE === true, { contrePreuve: true })
     // RANGÉ (leçon n°102) : le mode s'éteint, sinon il fixe la prémisse de tout
     // ce qui sera joué ensuite sur cette page.
+    if (await pleinEcran()) await page.keyboard.press('Shift+F')
+
+    /* ───── T4 · et sur un trait ORDINAIRE, le plein écran L'ANNONCE ─────
+     *
+     * Constat I1 de la revue. Le hissage donne à Échap DEUX sens plausibles au
+     * même instant dans ce mode — annuler le trait, ou sortir du mode que
+     * `#sortie-plein-ecran` rappelle en haut à gauche — et sans forme
+     * cristallisée, aucune pastille ne dit lequel a gagné : le trait
+     * disparaissait sans un mot. Ailleurs, rien ne change (le geste sous la
+     * pointe est son propre indicateur, comme la gomme).
+     *
+     * TRAIT ORDINAIRE = pas de `maintenirPointe` : sans les 1 000 ms de
+     * maintien, `quickShapeArme()` ne se lève pas et rien ne cristallise.
+     *
+     * L'ORDRE DES DEUX MOITIÉS COMPTE : le cas HORS plein écran passe en
+     * premier, parce qu'un toast dure 2 400 ms et que l'inverse ferait lire à
+     * la contre-preuve le toast du cas précédent (leçon n°120).
+     */
+    const toastVu = () => page.evaluate(() => {
+      const el = document.getElementById('toast')
+      if (el === null) return { visible: false, texte: '' }
+      const affiche = typeof el.checkVisibility === 'function'
+        ? el.checkVisibility()
+        : el.getClientRects().length > 0
+      // `visible` est une CLASSE ici, pas un `display` : `#toast` vit à
+      // `opacity: 0` en permanence et ne s'allume que par elle. `checkVisibility`
+      // ne regarde pas l'opacité — il faut les deux, l'un pour les ancêtres
+      // (le voile du plein écran), l'autre pour l'allumage.
+      return { visible: affiche && el.classList.contains('visible'), texte: el.textContent ?? '' }
+    })
+
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await page.keyboard.press('Escape')
+    await frame(page, 3)
+    const toastHorsPE = await toastVu()
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 2)
+
+    await page.keyboard.press('Shift+F')
+    await frame(page, 2)
+    const nAvantOrd = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).length)
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await page.keyboard.press('Escape')
+    await frame(page, 3)
+    const toastPE = await toastVu()
+    const modeApresOrd = await pleinEcran()
+    const indicOrd = await indic()
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 3)
+    const nApresOrd = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).length)
+
+    j.cas('prémisse · trait ORDINAIRE : rien n’a cristallisé, l’indicateur est muet',
+      'masqué', `visible ${indicOrd.visible}`, indicOrd.visible === false)
+    j.cas('plein écran · Échap sur un trait ordinaire ANNULE le trait',
+      `${nAvantOrd} trait(s) vivants`, `${nApresOrd} trait(s) vivants`, nApresOrd === nAvantOrd)
+    j.cas('plein écran · … et le MODE reste',
+      'data-plein-ecran = 1', `plein écran ${modeApresOrd}`, modeApresOrd === true)
+    j.cas('plein écran · … et un TOAST l’annonce, avec la sortie du mode',
+      'toast visible, « annulé » et « plein écran »',
+      `visible ${toastPE.visible} · « ${toastPE.texte} »`,
+      toastPE.visible === true && /annulé/i.test(toastPE.texte) && /plein écran/i.test(toastPE.texte))
+
+    /**
+     * CONTRE-PREUVE — le MÊME geste, la MÊME touche, HORS plein écran : aucun
+     * toast. Elle saborde l'instrument (leçon n°104) en lui demandant de voir
+     * une annonce là où le code n'en émet aucune ; un oracle qui rendrait
+     * « visible » sur un toast éteint rendrait le cas ci-dessus vert sans que
+     * la ligne conditionnelle existe. Mesure capturée à SON instant.
+     */
+    j.cas('contre-preuve · hors plein écran, le même Échap NE dit rien',
+      'l’oracle voit un toast là où le code se tait',
+      `visible ${toastHorsPE.visible} · « ${toastHorsPE.texte} »`,
+      toastHorsPE.visible === true, { contrePreuve: true })
+    // RANGÉ (leçon n°102) : le mode s'éteint.
     if (await pleinEcran()) await page.keyboard.press('Shift+F')
   } finally {
     // RANGÉ (leçon n°102) : `setMagnetisme` écrit dans `localStorage`, donc un

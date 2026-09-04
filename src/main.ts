@@ -23702,11 +23702,17 @@ window.addEventListener('keydown', (e) => {
      * Le hissage suit l'ordre que ce bloc revendique déjà — on quitte le plus
      * INTÉRIEUR d'abord : un geste tenu sous la main est plus intérieur qu'un
      * mode d'affichage persistant. `closeQuick` et `fermerPanneauxPleins`
-     * passent derrière pour la même raison, et sans rien changer en pratique :
-     * ouvrir le QuickMenu ou un panneau plein demande un clic ou une touche que
-     * `gestureActive()` refuse pendant un geste. Effet assumé et unique : en
-     * plein écran, Échap pendant un trait annule le trait, et le mode reste
-     * joignable par la MÊME touche dès la pointe levée.
+     * passent derrière pour la même raison, et sans presque rien changer en
+     * pratique : ouvrir le QuickMenu demande une touche que `gestureActive()`
+     * refuse pendant un geste (`:23538`, et le refus est annoncé). UNE
+     * EXCEPTION, nommée parce qu'elle est réelle : l'aide-mémoire s'ouvre par
+     * `?` SANS garde (`:23542`), donc pointe posée + `?` + Échap annule le trait
+     * et laisse l'aide ouverte, alors que son bouton annonce « Fermer (Échap) ».
+     * Le correctif propre est côté `?` (une garde `gestureActive()` comme celle
+     * de `q`), pas côté chaîne d'Échap : il est DIFFÉRÉ, pas oublié.
+     *
+     * Effet assumé et unique : en plein écran, Échap pendant un trait annule le
+     * trait, et le mode reste joignable par la MÊME touche dès la pointe levée.
      *
      * Les quatre modes au-dessus (sous-mode d'ajustement, ajustement, choix de
      * région, ajustement de référence) ne bougent pas : ils tiennent le posé du
@@ -23715,6 +23721,20 @@ window.addEventListener('keydown', (e) => {
      */
     if (drawing) {
       cancelStroke()
+      /**
+       * ET EN PLEIN ÉCRAN, ON LE DIT (revue A11, I1). Là seulement : c'est le
+       * seul mode où Échap a DEUX sens plausibles au même instant — annuler le
+       * trait, ou sortir du mode, que `#sortie-plein-ecran` rappelle en haut à
+       * gauche. Le résultat ne disait pas lequel avait gagné, et le trait
+       * disparaissait sans un mot (leçon n°64 : un geste dont l'effet ne se
+       * distingue pas d'un autre est un bug). Le toast dit les deux : ce qui
+       * vient d'être fait, et par où sortir du mode.
+       *
+       * Hors plein écran, RIEN — comme la gomme juste en dessous : un geste
+       * tenu sous la pointe est son propre indicateur, et Échap n'y a qu'un
+       * sens. Un toast à chaque annulation de trait serait du bruit.
+       */
+      if (pleinEcranActif()) toast('Trait annulé — ⇧F ou le bouton pour quitter le plein écran')
       return
     }
     // PLEIN ÉCRAN (T7) — la sortie la plus attendue, donc tôt dans la chaîne :
