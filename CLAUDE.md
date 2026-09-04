@@ -118,6 +118,13 @@ et leur dernier résultat ; le chemin du dernier compte-rendu dans
 `docs/archives-campagnes/campagne-finalisation/`. Après compaction : relire ce
 compte-rendu avant tout geste.
 
+## Commandes longues (règle de Reda, 2026-09-04)
+
+Toute commande qui peut dépasser ~30 s (banc, build, attente sur un fichier,
+serveur) se lance EN ARRIÈRE-PLAN d'office (`run_in_background`) — Reda ne
+doit jamais avoir à faire ctrl+B. On n'attend jamais un sous-agent par une
+boucle d'attente : sa fin réveille la session toute seule.
+
 ## Commandes
 
 - `npm run dev` — serveur local (http://localhost:5173)
