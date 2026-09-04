@@ -601,17 +601,33 @@ await jouer(
        * Une phrase juste écrite dans un panneau masqué ne prévient personne,
        * et c'est précisément le défaut que cette tranche corrige : le tester sur
        * la fonction et non sur le DOM le laisserait passer une seconde fois.
+       *
+       * `checkVisibility()` ET NON `getComputedStyle(el).display` — première
+       * version de ce banc, et elle ne mesurait pas ce qu'elle annonçait :
+       * `display` ne s'hérite pas, si bien qu'un `<p>` logé dans un popover
+       * `display: none` résout toujours `block`. Or `#tx-note` est un enfant
+       * direct de `#texte.popover` (`index.html:5019`), que seule la classe
+       * `ouvert` affiche (`index.html:852` et `:863`) : l'oracle répondait
+       * « visible » sur un panneau absent de l'écran, sa branche « note
+       * MASQUÉE » était morte, et les cas ci-dessous auraient été verts sur le
+       * défaut même que la tranche corrige. `checkVisibility()` remonte la
+       * chaîne des ancêtres ; le repli `getClientRects()` couvre un moteur qui
+       * ne l'implémenterait pas.
        */
       const noteLue = () => page.evaluate(() => {
         const n = document.getElementById('tx-note')
         const vide = document.getElementById('tx-vide')
         const corps = document.getElementById('tx-corps')
-        const visible = (el) => el !== null && getComputedStyle(el).display !== 'none'
+        const visible = (el) =>
+          el !== null &&
+          (typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0)
         return {
           note: n === null ? null : n.textContent,
           noteVisible: visible(n),
           videVisible: visible(vide),
           corpsVisible: visible(corps),
+          // La source de vérité du panneau, celle que `togglePopover` écrit.
+          panneauOuvert: document.getElementById('texte')?.classList.contains('ouvert') === true,
         }
       })
 
@@ -619,12 +635,29 @@ await jouer(
         const E = window.__encre
         await E.texteOps.pretes()
         E.texteOps.reset()
-        E.texteOps.ouvrir(300, 500)
-        E.texteOps.taper('Bonjour')
       })
+      /**
+       * LE VRAI CHEMIN D'INTERFACE, et c'est lui le sujet du cas : `#btn-texte`
+       * ouvre le POPOVER *et* la composition d'un même appui
+       * (`src/texte.ts:2254-2266`). C'est le geste de Reda, et la seule façon
+       * d'avoir la note SOUS LES YEUX — `texteOps.ouvrir()`, qu'on pilotait
+       * jusqu'ici, ouvre la composition en laissant le panneau masqué.
+       *
+       * UN SEUL appui, jamais une boucle de rattrapage : sous une composition
+       * déjà ouverte, le MÊME bouton POSE le bloc (la branche `else` du même
+       * gestionnaire), donc réappuyer en aveugle changerait le document au lieu
+       * d'ouvrir le panneau. Si un appui ne suffit pas, la prémisse le dit.
+       */
+      await page.click('#btn-texte')
+      await page.waitForTimeout(150)
+      await page.evaluate(() => window.__encre.texteOps.taper('Bonjour'))
       await frame(page, 2)
       const lu = await noteLue()
 
+      j.cas('prémisse · le panneau Texte est OUVERT, la note est donc À L’ÉCRAN',
+        'popover `ouvert` et #tx-note visible, ancêtres compris',
+        `panneau ${lu.panneauOuvert} · noteVisible ${lu.noteVisible}`,
+        lu.panneauOuvert === true && lu.noteVisible === true)
       j.cas('prémisse · la composition est ouverte, donc `#tx-vide` est masqué',
         'corps visible, vide masqué',
         `corps ${lu.corpsVisible} · vide ${lu.videVisible}`,
@@ -648,10 +681,13 @@ await jouer(
           ? `contour@${iContour} · fiche@${iFiche} · « ${noteTexte.slice(0, 90)}… »`
           : 'note MASQUÉE',
         lu.noteVisible === true && iContour >= 0 && iFiche >= 0 && iContour < iFiche)
+      // MÊME GARDE DE VISIBILITÉ que le cas frère, et pour la même raison : sans
+      // elle, ce cas resterait vert panneau fermé (vérifié au run saboté), donc
+      // il prouverait le contenu d'une phrase que personne ne peut lire.
       j.cas('A15 · elle dit aussi ce que ça n’est PAS (des lettres pleines)',
         'la note contient « plein »',
-        `« ${String(lu.note).slice(0, 120)}… »`,
-        /plein/i.test(String(lu.note)))
+        lu.noteVisible ? `« ${noteTexte.slice(0, 120)}… »` : 'note MASQUÉE',
+        lu.noteVisible === true && /plein/i.test(noteTexte))
 
       // Le toast de POSE le redit une fois — la dernière occasion de le lire.
       await page.evaluate(() => window.__encre.texteOps.poser())
@@ -662,20 +698,35 @@ await jouer(
 
       /**
        * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
-       * `noteLue()` (ruling 12), pas par une chaîne littérale : on FERME la
-       * composition (le panneau retombe alors sur `#tx-vide`, dont la note n'est
-       * plus celle qu'on teste) et on exige de l'oracle qu'il rende
-       * `noteVisible: false` pour `#tx-note`. S'il rendait « visible » sur un
-       * nœud masqué, tous les cas ci-dessus seraient verts sans rien prouver —
-       * c'est exactement le défaut que cette tranche corrige.
+       * `noteLue()`, pas par une chaîne littérale : on FERME le panneau, et on
+       * exige de l'oracle qu'il rende `noteVisible: false` sur `#tx-note` —
+       * dont AUCUNE règle propre n'a changé, seul un ancêtre est masqué. C'est
+       * exactement ce que la version précédente de ce banc ne savait pas voir,
+       * et tant qu'elle ne le voyait pas, les cas ci-dessus étaient verts sans
+       * rien prouver. L'assertion et cette phrase disent donc la même chose.
+       *
+       * La fermeture passe par le GESTE QUI FERME RÉELLEMENT un panneau : le
+       * premier contact sur le canvas (`src/tools.ts:881`, règle Procreate) —
+       * il est CONSOMMÉ et ne pose aucun trait. Le bouton `#btn-texte`, lui,
+       * rouvrirait une composition en même temps qu'il referme le popover.
        */
-      await page.evaluate(() => window.__encre.texteOps.annuler())
+      const TAPS = [[900, 600], [980, 640], [700, 300]]
+      let tap = null
+      for (const [x, y] of TAPS) {
+        const pts = [[x, y, 0.5], [x + 2, y + 1, 0.5], [x + 4, y + 2, 0.5]]
+        if ((await obstacle(page, pts)) === null) { tap = pts; break }
+      }
+      if (tap === null) throw new Error('aucune zone de canvas libre pour refermer le panneau')
+      await geste(cdp, tap)
       await frame(page, 2)
       const ferme = await noteLue()
-      j.cas('contre-preuve · composition fermée, l’oracle DOIT voir la note du corps masquée',
-        'l’oracle voit encore la note du corps visible',
-        `noteVisible ${ferme.noteVisible} · corpsVisible ${ferme.corpsVisible}`,
-        ferme.corpsVisible === true, { contrePreuve: true })
+      j.cas('prémisse · le contact sur le canvas a bien REFERMÉ le panneau Texte',
+        'la classe `ouvert` est retirée', `panneau ${ferme.panneauOuvert}`,
+        ferme.panneauOuvert === false)
+      j.cas('contre-preuve · panneau FERMÉ, l’oracle DOIT voir `#tx-note` masquée',
+        'l’oracle voit encore #tx-note visible',
+        `panneau ${ferme.panneauOuvert} · noteVisible ${ferme.noteVisible} · corpsVisible ${ferme.corpsVisible}`,
+        ferme.noteVisible === true, { contrePreuve: true })
 
       /* ── CONTRE-PREUVE n°1 : « le lissage a été désactivé PARTOUT » ── */
       j.cas(
