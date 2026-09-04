@@ -1787,18 +1787,31 @@ export async function ecrireSecours(base: string, nom: string): Promise<InfoSeco
 }
 
 /**
- * PUBLIE la copie en attente : elle devient la réserve, et l'ancienne est
- * effacée. Appelée UNIQUEMENT après une destruction réussie.
+ * PUBLIE la copie en attente de la base `base` : elle devient la réserve, et
+ * l'ancienne est effacée. Appelée UNIQUEMENT après une destruction réussie.
+ *
+ * ⚠️ `base` EST UNE VÉRIFICATION, pas un confort. Il n'y a qu'UNE attente, et
+ * deux suppressions peuvent se croiser : A refusée (attente = A), puis B
+ * supprimé (l'attente devient B), puis la fenêtre qui bloquait A se ferme et la
+ * destruction de A aboutit. Publier « l'attente » à cet instant publierait la
+ * copie de B au nom de A — un filet qui ne nomme pas ce qu'il contient, et deux
+ * toasts faux en sens inverse. On REFUSE, on le trace, et l'appelant le dit.
  *
  * Une transaction courte : deux écritures de fiche et un effacement de plage,
  * aucun enregistrement recopié — promouvoir ne doit pas coûter une seconde
  * copie du document.
  */
-export async function promouvoirSecours(): Promise<void> {
+export async function promouvoirSecours(base: string): Promise<void> {
   const db = await ouvrirSecours()
   try {
     const attente = ficheValide(await lireFiche(db, FICHE_ATTENTE))
     if (attente === null) throw new Error('aucune copie en attente à publier')
+    if (attente.base !== base) {
+      console.warn(
+        `[encre] secours : publication refusée — l’attente est celle de « ${attente.nom} » (${attente.base}), pas de ${base}`,
+      )
+      throw new Error(`la copie en attente est celle de « ${attente.nom} », pas celle de ce document`)
+    }
     const publiee = ficheValide(await lireFiche(db, FICHE_COURANT))
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction([STORE_COPIES, STORE_INFOS], 'readwrite')
@@ -1820,8 +1833,15 @@ export async function promouvoirSecours(): Promise<void> {
 }
 
 /**
- * JETTE la copie en attente : la réserve publiée n'a pas bougé. Appelée quand
- * la destruction a échoué — c'est elle qui tient la promesse du constat 2.
+ * JETTE la copie en attente : la réserve publiée n'a pas bougé.
+ *
+ * ⚠️ SANS APPELANT depuis le fix round 1 : la Galerie GARDE désormais l'attente
+ * quand `deleteDatabase` rapporte un refus, parce que la requête peut aboutir
+ * plus tard et que le document aurait alors besoin de sa copie. Une attente
+ * jamais promue est invisible de `infoSecours` et son emplacement est repris au
+ * prochain `ecrireSecours` : rien ne s'accumule. La fonction reste, parce que
+ * T8 aura une raison de jeter explicitement — et elle est comptée comme non
+ * exercée, au même titre que `restaurerSecours`.
  */
 export async function abandonnerSecours(): Promise<void> {
   const db = await ouvrirSecours()
@@ -1858,9 +1878,19 @@ export async function infoSecours(): Promise<InfoSecours | null> {
       console.warn('[encre] secours : la fiche de la réserve est illisible — ignorée', brut)
       return null
     }
-    // La fiche ne suffit pas : on exige que l'emplacement porte réellement des
-    // enregistrements. `count` sur la plage les dit sans en désérialiser un
-    // seul (leçon n°48 — la fiche est un rendu, les enregistrements la vérité).
+    // La fiche ne suffit pas : on exige que l'emplacement porte EXACTEMENT le
+    // nombre d'enregistrements qu'elle annonce. `count` sur la plage les compte
+    // sans en désérialiser un seul (leçon n°48 — la fiche est un rendu, les
+    // enregistrements la vérité), et comparer à la somme plutôt qu'à zéro fait
+    // dire à la garantie « il y a TOUT » au lieu de « il y a quelque chose ».
+    const attendus = fiche.stores.reduce((n, s) => n + s.compte, 0)
+    if (attendus === 0) {
+      // UNE RÉSERVE VIDE N'EST PAS UN FILET (G4). La copie d'une base sans
+      // aucun enregistrement est fidèle, mais elle n'a rien à rendre : l'offrir
+      // ferait proposer « restaurer » un document qui ne contient rien. C'est
+      // aussi le comportement d'avant la comparaison exacte, gardé exprès.
+      return null
+    }
     const presents = await new Promise<number>((resolve, reject) => {
       const tx = db.transaction(STORE_COPIES, 'readonly')
       const c = tx.objectStore(STORE_COPIES).count(plageSlot(fiche.slot))
@@ -1868,8 +1898,10 @@ export async function infoSecours(): Promise<InfoSecours | null> {
       tx.onerror = () => reject(refusBase(tx.error, 'lecture de la réserve refusée'))
       tx.onabort = () => reject(refusBase(tx.error, 'lecture de la réserve interrompue'))
     })
-    if (presents === 0) {
-      console.warn('[encre] secours : une fiche sans aucun enregistrement en réserve — ignorée')
+    if (presents !== attendus) {
+      console.warn(
+        `[encre] secours : la réserve porte ${presents} enregistrement(s) pour ${attendus} annoncé(s) — copie incomplète, ignorée`,
+      )
       return null
     }
     return { base: fiche.base, nom: fiche.nom, quand: fiche.quand, traits: fiche.traits }
@@ -1904,6 +1936,10 @@ export async function restaurerSecours(vers: string): Promise<{ traits: number }
     const req = indexedDB.open(vers, copie.version)
     let neuve = false
     let existeDeja = false
+    // Même discipline que `ouvrirSecours`/`ouvrirSource` : une connexion arrivée
+    // APRÈS un refus est fermée, sinon elle tiendrait `vers` pour la session et
+    // bloquerait toute tentative suivante sur ce nom.
+    let regle = false
     const refusExiste = (): Error =>
       new Error(`la base « ${vers} » existe déjà — une restauration n’écrase jamais un document`)
     req.onupgradeneeded = (ev) => {
@@ -1925,18 +1961,29 @@ export async function restaurerSecours(vers: string): Promise<{ traits: number }
       }
     }
     req.onsuccess = () => {
-      if (!neuve) {
+      if (regle || !neuve) {
         req.result.close()
-        reject(refusExiste())
+        if (!regle) {
+          regle = true
+          reject(refusExiste())
+        }
         return
       }
+      regle = true
       resolve(req.result)
     }
     // L'abandon ci-dessus arrive ICI (`AbortError`) : le refus doit garder son
     // vrai motif, pas celui de l'abandon qui l'a exécuté.
-    req.onerror = () =>
+    req.onerror = () => {
+      if (regle) return
+      regle = true
       reject(existeDeja ? refusExiste() : refusBase(req.error, `la base « ${vers} » a refusé de s’ouvrir`))
-    req.onblocked = () => reject(new Error(`la base « ${vers} » est tenue par une autre fenêtre`))
+    }
+    req.onblocked = () => {
+      if (regle) return
+      regle = true
+      reject(new Error(`la base « ${vers} » est tenue par une autre fenêtre`))
+    }
   })
   try {
     const noms = copie.stores.map((s) => s.nom)

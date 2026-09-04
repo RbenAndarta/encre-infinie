@@ -40,6 +40,10 @@ const TRAITS_BLOQUE = 2
 /** Et celui qu'on supprime APRÈS l'échec, pour prouver que la réserve se remet
  * bien à jour — un abandon ne doit pas coincer la mécanique. */
 const TRAITS_APRES = 1
+/** Les deux documents des suppressions CROISÉES — deux comptes de plus, tous
+ * distincts : c'est le seul moyen de dire LAQUELLE des copies la réserve porte. */
+const TRAITS_CROISE_A = 4
+const TRAITS_CROISE_B = 5
 /** Débounce de `persist` (`persist.ts`), en ms. On attend toujours plus que lui
  * avant de conclure sur le disque : conclure plus tôt mesurerait le minuteur. */
 const DEBOUNCE_MS = 800
@@ -68,20 +72,41 @@ const tenirBase = (page, base) =>
       new Promise((r) => {
         const req = indexedDB.open(b)
         req.onsuccess = () => {
-          window.__tenue = req.result
+          window.__tenues = window.__tenues ?? {}
+          window.__tenues[b] = req.result
           r(true)
         }
         req.onerror = () => r(false)
       }),
     base,
   )
-const relacherBase = (page) =>
-  page.evaluate(() => {
-    if (window.__tenue) {
-      window.__tenue.close()
-      window.__tenue = null
+/** Relâche UNE base, ou toutes si aucune n'est nommée. Les suppressions
+ * croisées en tiennent deux à la fois et n'en relâchent qu'une. */
+const relacherBase = (page, base = null) =>
+  page.evaluate((b) => {
+    const t = window.__tenues ?? {}
+    for (const nom of b === null ? Object.keys(t) : [b]) {
+      if (t[nom]) {
+        t[nom].close()
+        delete t[nom]
+      }
     }
-  })
+  }, base)
+/** Les bases RÉELLEMENT présentes — la seule façon de dire « ce document est
+ * détruit » sans passer par le catalogue, qui n'en est que le reflet. */
+const basesPresentes = (page) =>
+  page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
+/** Attend qu'une entrée quitte le catalogue, SANS jeter si elle reste : un cas
+ * qui expire doit rendre un verdict lisible, pas faire tomber le banc entier. */
+async function attendreRetrait(page, id, ms = 8000) {
+  const t0 = Date.now()
+  for (;;) {
+    const g = await etatGalerie(page)
+    if (!g.docs.some((d) => d.id === id)) return true
+    if (Date.now() - t0 > ms) return false
+    await page.waitForTimeout(250)
+  }
+}
 
 /** Crée un document, y pose `n` traits, revient au document `retour`. Rend son
  * entrée de catalogue. */
@@ -242,14 +267,46 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
         reserveApresEchec.traits === TRAITS,
     )
     j.cas(
-      'contre-preuve n°1 · « la réserve nomme le document dont la suppression a ÉCHOUÉ » doit TOMBER',
+      'contre-preuve n°1 · la lecture d’AVANT le relâchement, soumise au test de la destruction tardive, doit TOMBER',
       `base de la copie = ${bloque.base} (ou ${TRAITS_BLOQUE} traits)`,
       `copie ${reserveApresEchec?.base} · ${reserveApresEchec?.traits} traits`,
       reserveApresEchec !== null &&
         (reserveApresEchec.base === bloque.base || reserveApresEchec.traits === TRAITS_BLOQUE),
       { contrePreuve: true },
     )
+
+    /* ══ … MAIS LA DESTRUCTION TARDIVE, ELLE, GARDE SON FILET ══
+     *
+     * Relâcher la connexion laisse aboutir le `deleteDatabase` resté en
+     * attente : la base MEURT alors pour de bon, après que l'application a dit
+     * « suppression impossible ». C'est le seul instant où la copie sert, et
+     * c'est celui que le banc mesurait le moins — il jouait le scénario sans
+     * regarder ce qu'il produisait. */
     await relacherBase(page)
+    const retire = await attendreRetrait(page, bloque.id)
+    const bases = await basesPresentes(page)
+    const tardif = await toastVu(page)
+    const reserveTardive = await info(page)
+    j.cas(
+      'la base du document « bloqué » est RÉELLEMENT détruite une fois la connexion relâchée (le refus ne l’avait pas sauvée)',
+      `${bloque.base} absente des bases`,
+      bases.includes(bloque.base) ? 'encore présente' : 'détruite',
+      !bases.includes(bloque.base),
+    )
+    j.cas(
+      'et LA COPIE DE CE DOCUMENT-LÀ est publiée : une destruction tardive ne laisse pas le document sans filet',
+      `base ${bloque.base} · ${TRAITS_BLOQUE} traits`,
+      JSON.stringify(reserveTardive),
+      reserveTardive !== null &&
+        reserveTardive.base === bloque.base &&
+        reserveTardive.traits === TRAITS_BLOQUE,
+    )
+    j.cas(
+      'le catalogue suit la destruction tardive, et elle s’ANNONCE (le panneau ne garde pas la carte d’un document mort)',
+      'entrée retirée, toast « supprimé tardivement »',
+      `retirée ${retire} · ${tardif.visible ? `« ${tardif.texte} »` : 'aucun toast'}`,
+      retire === true && tardif.visible === true && /tardivement/i.test(tardif.texte),
+    )
 
     /* ══ … ET L'ABANDON NE COINCE PAS LA MÉCANIQUE ══ */
     const galApresBlocage = await etatGalerie(page)
@@ -267,14 +324,70 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
         reserveSuivante.traits === TRAITS_APRES,
     )
 
+    /* ══ DEUX SUPPRESSIONS QUI SE CROISENT (re-garde 2, G2) ══
+     *
+     * Il n'y a qu'UNE copie en attente. A est refusée (attente = A), puis B est
+     * refusée à son tour (l'attente devient B), puis la fenêtre qui bloquait A
+     * se ferme et la destruction de A aboutit. Publier « l'attente » à cet
+     * instant publierait la copie de B au nom de A. */
+    const galAvantCroise = await etatGalerie(page)
+    const croiseA = await documentJetable(page, cdp, TRAITS_CROISE_A, galAvantCroise.courant, j, 'croisé A')
+    aRanger.push(croiseA)
+    const galEntreCroise = await etatGalerie(page)
+    const croiseB = await documentJetable(page, cdp, TRAITS_CROISE_B, galEntreCroise.courant, j, 'croisé B')
+    aRanger.push(croiseB)
+    const tenues =
+      (await tenirBase(page, croiseA.base)) && (await tenirBase(page, croiseB.base))
+    await page.evaluate((id) => window.__encre.galerieOps.supprimer(id), croiseA.id)
+    await page.evaluate((id) => window.__encre.galerieOps.supprimer(id), croiseB.id)
+    j.cas(
+      'prémisse · deux suppressions refusées coup sur coup, les deux bases tenues (l’attente ne peut porter que la SECONDE)',
+      'deux connexions tenues, deux entrées encore au catalogue',
+      `tenues ${tenues} · A listé ${(await etatGalerie(page)).docs.some((d) => d.id === croiseA.id)}`,
+      tenues === true && (await etatGalerie(page)).docs.some((d) => d.id === croiseA.id),
+    )
+    await relacherBase(page, croiseA.base)
+    const retireA = await attendreRetrait(page, croiseA.id)
+    const toastA = await toastVu(page)
+    const reserveApresA = await info(page)
+    j.cas(
+      'la destruction tardive de A ne publie PAS la copie de B (une copie doit nommer le document qu’elle sauve)',
+      `réserve inchangée : ${suivant.base} · ${TRAITS_APRES} trait(s)`,
+      JSON.stringify(reserveApresA),
+      reserveApresA !== null &&
+        reserveApresA.base === suivant.base &&
+        reserveApresA.traits === TRAITS_APRES,
+    )
+    j.cas(
+      '… et le toast de A ne PRÉTEND PAS garder sa copie (le refus se dit, il ne se devine pas)',
+      'toast « supprimé tardivement » ET « aucune copie »',
+      `retirée ${retireA} · ${toastA.visible ? `« ${toastA.texte} »` : 'aucun toast'}`,
+      retireA === true &&
+        toastA.visible === true &&
+        /tardivement/i.test(toastA.texte) &&
+        /aucune copie/i.test(toastA.texte),
+    )
+    await relacherBase(page, croiseB.base)
+    const retireB = await attendreRetrait(page, croiseB.id)
+    const reserveApresB = await info(page)
+    j.cas(
+      '… mais la copie de B, elle, EST publiée quand SA destruction aboutit (la garde ne bloque pas tout)',
+      `base ${croiseB.base} · ${TRAITS_CROISE_B} traits`,
+      `retirée ${retireB} · ${JSON.stringify(reserveApresB)}`,
+      retireB === true &&
+        reserveApresB !== null &&
+        reserveApresB.base === croiseB.base &&
+        reserveApresB.traits === TRAITS_CROISE_B,
+    )
+
     /* ══ CONTRE-PREUVES ══ */
     const galFinale = await etatGalerie(page)
     const courantFinal = galFinale.docs.find((d) => d.id === galFinale.courant) ?? null
     j.cas(
       'contre-preuve n°2 · « la réserve contient le document COURANT » doit TOMBER (sinon elle copie n’importe quoi)',
       `base de la copie = ${courantFinal?.base}`,
-      `copie ${reserveSuivante?.base} vs courant ${courantFinal?.base}`,
-      reserveSuivante !== null && reserveSuivante.base === courantFinal?.base,
+      `copie ${reserveApresB?.base} vs courant ${courantFinal?.base}`,
+      reserveApresB !== null && reserveApresB.base === courantFinal?.base,
       { contrePreuve: true },
     )
     await oublier(page)

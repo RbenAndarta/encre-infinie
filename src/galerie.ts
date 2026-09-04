@@ -1,4 +1,4 @@
-import { BASE_DEFAUT, SecoursSansSource, abandonnerSecours, ecrireSecours, promouvoirSecours } from './persist'
+import { BASE_DEFAUT, SecoursSansSource, ecrireSecours, promouvoirSecours } from './persist'
 import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
 
@@ -413,9 +413,20 @@ async function copierBase(src: string, dst: string): Promise<number> {
   return traits.length
 }
 
-/** `deleteDatabase`, avec ses deux issues nommées. Une base tenue par un autre
- * onglet BLOQUE : on ne fait pas semblant d'avoir supprimé. */
-function supprimerBase(nom: string): Promise<{ ok: boolean; erreur: string | null }> {
+/**
+ * `deleteDatabase`, avec ses deux issues nommées. Une base tenue par un autre
+ * onglet BLOQUE : on ne fait pas semblant d'avoir supprimé.
+ *
+ * ⚠️ `ok: false` NE VEUT PAS DIRE « rien n'a été détruit ». Sur `blocked` comme
+ * sur le délai de 3 s, la requête reste VIVANTE : elle aboutira quand la
+ * connexion adverse se fermera, peut-être une seconde plus tard, peut-être
+ * jamais. `surSuccesTardif` est le rappel de ce moment-là — sans lui, la
+ * destruction arrivait en silence, après que l'appelant a conclu au refus.
+ */
+function supprimerBase(
+  nom: string,
+  surSuccesTardif?: () => void,
+): Promise<{ ok: boolean; erreur: string | null }> {
   return new Promise((resolve) => {
     let fini = false
     const rendre = (r: { ok: boolean; erreur: string | null }): void => {
@@ -424,7 +435,15 @@ function supprimerBase(nom: string): Promise<{ ok: boolean; erreur: string | nul
       resolve(r)
     }
     const req = indexedDB.deleteDatabase(nom)
-    req.onsuccess = () => rendre({ ok: true, erreur: null })
+    req.onsuccess = () => {
+      if (fini) {
+        // Le refus a déjà été rapporté et la base vient de mourir quand même :
+        // c'est LE cas où le document a besoin de son filet.
+        surSuccesTardif?.()
+        return
+      }
+      rendre({ ok: true, erreur: null })
+    }
     req.onerror = () => rendre({ ok: false, erreur: String(req.error?.message ?? 'refus de la base') })
     req.onblocked = () => {
       // Pas une erreur en soi : la suppression se fera quand la connexion
@@ -851,15 +870,59 @@ async function dupliquerDoc(source: DocEntree): Promise<void> {
   }
 }
 
-/** Jette la copie prise pour une suppression qui n'a pas abouti. Un échec
- * d'abandon ne doit PAS remplacer, dans le toast, la raison pour laquelle la
- * suppression a échoué : il se trace, il ne parle pas. */
-async function jeterAttente(nom: string): Promise<void> {
-  try {
-    await abandonnerSecours()
-  } catch (err) {
-    console.warn(`[encre] galerie : la copie en attente de « ${nom} » n’a pas pu être jetée`, err)
+/**
+ * LA DESTRUCTION QUI ABOUTIT APRÈS COUP. `supprimerBase` a rapporté un refus
+ * (`blocked`, ou 3 s sans réponse), l'utilisateur a lu « Suppression
+ * impossible », puis la fenêtre adverse s'est fermée et la base est morte pour
+ * de bon. Le document n'existe plus : la copie gardée en attente est PUBLIÉE,
+ * l'entrée quitte le catalogue, et le geste s'annonce — sans quoi la
+ * destruction se ferait en silence, sur un panneau qui affiche encore la carte
+ * d'un document détruit.
+ *
+ * Le cas où le document a été ROUVERT entre-temps est le seul qu'on refuse de
+ * traiter : on le trace et on ne touche à rien — la copie en attente reste
+ * invisible et sera reprise au prochain `ecrireSecours`.
+ *
+ * ⚠️ CE REFUS EST UN ARBITRAGE OUVERT, VERSÉ À LA TASK 8 (re-garde 2, G3), et
+ * il n'est peut-être pas dans le bon sens : la plateforme met la réouverture EN
+ * FILE derrière la destruction en cours, donc le document rouvert est sur le
+ * point d'être VIDE, et la copie en attente est alors tout ce qui reste de son
+ * contenu. Les deux issues à trancher avec Reda : publier la copie et le dire,
+ * ou empêcher de rouvrir un document dont la destruction est en vol. Rien n'est
+ * changé ici — le cas n'existait pas avant ce round, et le régler par un
+ * commentaire serait pire que le poser.
+ */
+async function succesTardif(e: DocEntree, enAttente: boolean): Promise<void> {
+  if (e.id === courantId) {
+    console.warn(`[encre] galerie : « ${e.nom} » détruit tardivement alors qu’il vient d’être rouvert — rien touché`)
+    return
   }
+  let copiePrise = false
+  if (enAttente) {
+    try {
+      await promouvoirSecours(e.base)
+      copiePrise = true
+    } catch (err) {
+      console.warn(`[encre] galerie : la copie tardive de « ${e.nom} » n’a pas pu être publiée`, err)
+    }
+  }
+  try {
+    await ecrireIndex((docs) => docs.delete(e.id))
+  } catch (err) {
+    console.warn(`[encre] galerie : « ${e.nom} » détruit, entrée non retirée du catalogue`, err)
+  }
+  entrees = entrees.filter((x) => x.id !== e.id)
+  // CE RAPPEL TIRE À UN INSTANT QUE PERSONNE NE CHOISIT — peut-être pendant un
+  // trait. `rendre()` reconstruit toute la grille, une vignette par document :
+  // on ne le paye que si le panneau est OUVERT (motif de `rafraichirCourant`).
+  // Fermé, la grille sera de toute façon recalculée à la prochaine ouverture,
+  // et `entrees` est déjà à jour.
+  if (ouvert) rendre()
+  hote?.toast(
+    copiePrise
+      ? `« ${e.nom} » supprimé tardivement — une copie de secours est gardée`
+      : `« ${e.nom} » supprimé tardivement — aucune copie de secours n’a pu être gardée`,
+  )
 }
 
 /**
@@ -934,13 +997,19 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
         }
         console.warn(`[encre] galerie : « ${e.nom} » supprimé sans copie —`, err)
       }
-      const r = await supprimerBase(e.base)
+      const r = await supprimerBase(e.base, () => {
+        void succesTardif(e, enAttente)
+      })
       if (!r.ok) {
-        // RIEN N'A ÉTÉ DÉTRUIT (autre onglet, ou base muette) : la copie prise
-        // à l'instant est jetée et la réserve PRÉCÉDENTE reste celle qu'elle
-        // était. Sacrifier le filet d'un geste destructeur à un geste qui n'a
-        // rien détruit serait le pire des échanges.
-        if (enAttente) await jeterAttente(e.nom)
+        /**
+         * LA COPIE EST GARDÉE, et c'est le correctif : la plateforme NE
+         * GARANTIT PAS que rien n'a été détruit. Sur `blocked` comme sur le
+         * délai, la requête reste vivante et la base peut mourir une seconde
+         * plus tard — jeter la copie ici, c'est désarmer le filet juste avant
+         * le moment où il sert. Elle ne coûte rien : `infoSecours` ne lit que
+         * la fiche publiée, donc une attente qui ne sera jamais promue reste
+         * invisible, et le prochain `ecrireSecours` vide son emplacement.
+         */
         hote?.toast(`Suppression impossible — ${r.erreur ?? 'raison inconnue'}`)
         return
       }
@@ -949,7 +1018,7 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
         // publication laisse le document détruit sans filet — il se DIT, mais
         // il ne peut plus rien annuler.
         try {
-          await promouvoirSecours()
+          await promouvoirSecours(e.base)
           copiePrise = true
         } catch (err) {
           console.warn(`[encre] galerie : la copie de « ${e.nom} » n’a pas pu être publiée`, err)
