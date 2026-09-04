@@ -277,6 +277,28 @@ async function tracerPuisLacherShift(page, cdp, pts) {
 }
 
 /**
+ * ⇧ PRESSÉ *APRÈS* LE POSÉ — l'autre moitié de la preuve du latch (revue, fix
+ * round 1). Le posé ne porte AUCUN modificateur ; tous les mouvements en
+ * portent un. Un modificateur lu sur l'ÉVÉNEMENT (comme ⇧/⌥ du marquee ou ⌥ du
+ * cutter) ferait basculer le trait en ligne au premier mouvement ; un LATCH
+ * n'entend rien. C'est le seul chemin par lequel un lecteur d'événement se
+ * glisserait plus tard dans ce gestionnaire sans qu'un banc bronche.
+ */
+async function tracerPuisPresserShift(page, cdp, pts) {
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  // Un seul point : `geste` ne dispatche alors que le POSÉ, sans modificateur.
+  await geste(cdp, pts.slice(0, 1), { sansRelache: true })
+  for (let i = 1; i < pts.length; i++) {
+    await bougerPointe(cdp, pts[i][0], pts[i][1], { pression: pts[i][2], modif: { shift: true } })
+  }
+  const d = pts[pts.length - 1]
+  await relacher(cdp, d[0], d[1])
+  await frame(page, 3)
+  return dernierTrait(page)
+}
+
+/**
  * LE GESTE DE QUICKSHAPE : un cercle grossier, PUIS le maintien, PUIS le
  * relâché. Rend le verrou lu PENDANT le maintien (avant le relâché, qui
  * l'éteint) et le trait rangé.
@@ -457,6 +479,25 @@ await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
       lache === null ? 'aucun trait' : `${eLache.n} points · ${eLache.changements} changements`,
       lache !== null && eLache.n === LIGNE_PTS && eLache.changements <= DROITE_CAP_MAX)
 
+    /**
+     * L'AUTRE MOITIÉ DU LATCH — ⇧ pressé APRÈS le posé ne fait RIEN.
+     *
+     * Le cas ci-dessus prouve qu'un ⇧ relâché ne rend pas la main ; celui-ci
+     * prouve qu'un ⇧ pressé ne la prend pas. Ensemble, ils disent « lu une
+     * fois, au posé » — et ils tomberaient tous les deux le jour où quelqu'un
+     * remplacerait le latch par une lecture sur l'événement.
+     */
+    const apres = await tracerPuisPresserShift(page, cdp, sinusoide())
+    const eApres = empreinte(apres)
+    const memeQueTemoin = base !== null && apres !== null
+      && JSON.stringify(apres.pts) === JSON.stringify(base.neutre.pts)
+    j.cas('latch · ⇧ pressé APRÈS le posé ne fait RIEN — le trait reste un tracé libre',
+      `${eBase === null ? '?' : eBase.n} points et ≥ ${ONDULE_MIN} changements de cap`,
+      apres === null ? 'aucun trait'
+        : `${eApres.n} points · ${eApres.changements} changements · étendue ${eApres.etendue} · octets ${memeQueTemoin ? 'identiques au témoin' : 'divergents'}`,
+      apres !== null && eBase !== null && eApres.n === eBase.n
+        && eApres.changements >= ONDULE_MIN && eApres.etendue > 0)
+
     /* ── 5. QUICKSHAPE NE CRISTALLISE PAS UNE LIGNE DÉJÀ DROITE ── */
     const qsLigne = await tracerPuisMaintenir(page, cdp, cercle(), { shift: true })
     j.cas('QuickShape · un trait ARMÉ EN LIGNE ne se cristallise pas, même après un maintien d’une seconde',
@@ -479,6 +520,20 @@ await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
     j.cas('contre-preuve · l’oracle du compte DOIT refuser 18 points là où il en attend 17',
       `${LIGNE_PTS + 1} accepté comme ${LIGNE_PTS}`, `${LIGNE_PTS + 1} vs ${LIGNE_PTS}`,
       LIGNE_PTS + 1 === LIGNE_PTS, { contrePreuve: true })
+
+    /**
+     * …ET LA CONTRE-PREUVE DE CE CAS-LÀ, sur des données RÉELLES : le trait de
+     * ⇧-après-posé comparé à celui de ⇧-au-posé DOIT tomber. Elle exerce le
+     * comparateur d'octets sur deux mesures que le banc vient de prendre —
+     * contrairement à la contre-preuve de compte ci-dessus, qui n'est qu'une
+     * inégalité littérale (défaut mineur n°3 de la revue, laissé tel quel : le
+     * brief demandait cette forme au mot près).
+     */
+    j.cas('contre-preuve · le tracé libre de ⇧-après-posé confondu avec la LIGNE DOIT tomber',
+      'l’oracle accepte une ligne là où il attend un tracé libre',
+      `${apres === null ? '?' : eApres.n} vs ${ligne === null ? '?' : eLigne.n} points`,
+      apres !== null && ligne !== null && JSON.stringify(apres.pts) === JSON.stringify(ligne.pts),
+      { contrePreuve: true })
 
     const amputes = base === null ? [] : base.neutre.pts.slice(3)
     j.cas('contre-preuve · un témoin AMPUTÉ de son premier point DOIT faire tomber la comparaison du neutre',

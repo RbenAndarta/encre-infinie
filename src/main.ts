@@ -17167,8 +17167,17 @@ surface.addEventListener('pointerdown', (e) => {
    * ⚠️ APRÈS `livePoints = [ingerer(…)]`, jamais avant : `ligneDownP` lit la
    * LARGEUR déjà filtrée du premier point, celle que le trait portera de toute
    * façon. Le bloc du Ruler Snap qui sépare les deux ne touche que les canaux
-   * 0 et 1 du point, jamais le 2 — et il est délibérément ignoré ici, la ligne
-   * ne s'accroche à rien (cf. la liste du `pointermove`).
+   * 0 et 1 du point, jamais le 2 : le canal que `ligneDownP` lit est intact
+   * quel que soit l'état de l'accroche.
+   *
+   * ⚠️ CE POSÉ-CI RESTE ACCROCHÉ, ET C'EST UNE PRÉCISION, PAS UN OUBLI (revue,
+   * fix round 1). Le latch est écrit APRÈS le bloc d'accroche, donc il ne peut
+   * pas l'empêcher. Sur un geste RÉEL c'est sans effet : le premier
+   * `pointermove` remplace `livePoints` par une ligne partant de `ligneDownX/Y`,
+   * c'est-à-dire du `clientX/clientY` BRUT. Mais sur un TAP sous ⇧ — posé,
+   * relâché, aucun mouvement — le dab reste à la position ACCROCHÉE. La ligne
+   * ne s'accroche donc pas au relâché (cf. le garde d'`endStroke`) ; elle
+   * s'accroche encore au posé quand le geste n'a pas bougé.
    *
    * LA PRESSION EST CONSTANTE SUR TOUTE LA LIGNE, et c'est exactement ce que la
    * ligne cristallisée de QuickShape fait depuis l'étape 4
@@ -17642,8 +17651,19 @@ surface.addEventListener('pointermove', (e) => {
    *   3. la STABILISATION (4.6) et le lissage de VITESSE (4.5), tous deux dans
    *      `ingerer` : sans objet sur une droite, mais il faut le dire ;
    *   4. la PRÉDICTION d'entrée (4.14) : elle n'a rien à extrapoler ;
-   *   5. le DRAWING ASSIST (8.5), qui vit lui aussi dans `ingerer` : une ligne
-   *      armée ignore donc le guide et la symétrie ;
+   *   5. le GUIDE du DRAWING ASSIST (8.5) — `assistPoint`, qui vit lui aussi
+   *      dans `ingerer` : une ligne armée ne suit donc aucun guide.
+   *      ⚠️ LA SYMÉTRIE, ELLE, S'APPLIQUE ENTIÈREMENT, et c'est un correctif de
+   *      cette phrase (revue, fix round 1) : elle ne passe PAS par `ingerer` —
+   *      « la symétrie n'en a pas [de géométrie à suivre], elle RÉPLIQUE », dit
+   *      ce fichier quinze lignes au-dessus du latch. Les répliques du ruban
+   *      vif sont posées par frame depuis `livePoints` (`majRepliquesVives`,
+   *      appelée au ticker) et les répliques persistées à la finalisation
+   *      (`emettreRepliques`), aucune des deux ne portant de terme
+   *      `ligneArmee`. Une ligne tenue à ⇧ est donc bien répliquée, pendant le
+   *      geste ET après. Annoncer le contraire ici ferait ouvrir à Reda un KO
+   *      qui n'en est pas un — c'est exactement ce que cette liste existe pour
+   *      empêcher ;
    *   6. la COULEUR DYNAMIQUE par pression (T9) : `cumulPression` se somme dans
    *      `ingerer`, donc la ligne garde la couleur de son posé ;
    *   7. `debug.sample` — l'overlay d'entrée (touche `d`) ne compte pas les
