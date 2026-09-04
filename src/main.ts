@@ -5788,6 +5788,29 @@ let vifPoseX = 0
 let vifPoseY = 0
 let vifPoseZoom = 0
 let vifPoseAngle = 0
+let vifPoseW = 0
+let vifPoseH = 0
+/**
+ * LE PORTEUR SENTINELLE DU TRAIT VIF — un `pointerId` qui n'existera jamais.
+ *
+ * ⚠️ IL FERME LA PLUS GROSSE FUITE DE LA TRANCHE. Les trois filtres de
+ * propriété du fichier (`pointermove`, `pointerup`, `pointercancel`) ont tous
+ * la même forme : « refuse si le pointeur DIFFÈRE du porteur, ET qu'il y a un
+ * porteur ». Tant que `vifDebut` laissait `gesturePointer` à −1, il n'y avait
+ * pas de porteur : chaque mouvement de souris SANS bouton au-dessus du canevas
+ * — ou un stylet Wacom en simple survol — traversait le filtre, tombait dans la
+ * branche `drawing` et POUSSAIT UN POINT à la position du curseur dans le ruban
+ * de l'API. Le trait sortait avec un pic vers le curseur, boîte fausse, `ok:
+ * true` — et c'est le premier geste que Reda ferait au gate, sa souris posée
+ * sur le canevas pendant qu'il regarde l'IA dessiner. Aucun banc ne pouvait
+ * l'atteindre : tout geste simulé commence par un posé, qui abandonne le vif.
+ *
+ * `-2` et non un id réel : les `pointerId` du navigateur sont positifs, donc
+ * aucun événement ne peut se prétendre porteur, et `-1` garde son sens de
+ * « personne ». Les trois filtres redeviennent actifs D'UN COUP, sans une
+ * ligne ajoutée dans aucun handler — le chemin de la main ne paie rien.
+ */
+const VIF_PORTEUR = -2
 let liveType = 'mouse'
 let liveDirty = false
 let drawing = false
@@ -17597,19 +17620,23 @@ function endStroke(): void {
  *     doctrine du fichier), et le pilote rend `annule` avec les ids qu'il
  *     connaît — le trait à moitié dessiné, lui, est au document et ⌘Z le
  *     retire comme n'importe quel autre.
- *  6. Une exception dans le pilote (cadre illisible, caméra qui bouge) : son
- *     `pas` appelle `vifAnnuler` avant de relancer.
- *  7. Un `pointercancel` ÉTRANGER — un doigt posé au bord que l'OS reprend, un
- *     contact fantôme. Son filtre de propriété exige `gesturePointer !== -1`,
- *     or le vif ne prend jamais le porteur : l'annulation passe donc, et
- *     `abortGestures()` FINALISE le trait de l'API. Documenté plutôt que
- *     corrigé : poser un porteur factice ferait mentir toutes les gardes de
- *     pointeur du fichier pour couvrir un contact fantôme, et le résultat
- *     (l'encre déjà dessinée reste, la commande rend `annule` avec ses ids)
- *     est le même que pour `window.blur`.
+ *  6. Une exception dans le pilote (cadre illisible, caméra qui bouge, fenêtre
+ *     redimensionnée) : son `pas` appelle `vifAnnuler` avant de relancer.
+ *
+ * ⚠️ **ET CE QUI N'EST PAS UNE SORTIE, DEPUIS LE PORTEUR SENTINELLE.** Tant que
+ * le vif ne se déclarait pas porteur, TROIS chemins étrangers l'atteignaient
+ * sans en avoir le droit : un `pointermove` de simple survol (qui ÉCRIVAIT
+ * dans le ruban — cf. `VIF_PORTEUR`), un `pointerup` étranger (relâché sur le
+ * canevas après un appui hors surface, qui appelait `endStroke`), et un
+ * `pointercancel` étranger (contact fantôme, qui finalisait par
+ * `abortGestures`). Les trois filtres de propriété du fichier les refusent
+ * maintenant tous les trois, sans une ligne ajoutée nulle part — et les
+ * comptent dans `gestureRefusals`, qui gonfle donc pendant un trait vif si la
+ * souris bouge : c'est le refus, et il est visible.
  *
  * Aucun de ces chemins n'a une ligne à ajouter chez lui : c'est l'IDENTITÉ du
- * tableau qui répond, pas un drapeau qu'il faudrait penser à baisser.
+ * tableau qui répond au ruban, et le PORTEUR qui répond aux pointeurs — jamais
+ * un drapeau qu'il faudrait penser à baisser.
  */
 function vifTientLeRuban(): boolean {
   return drawing && vifRuban !== null && livePoints === vifRuban
@@ -17626,6 +17653,8 @@ function vifTientLeRuban(): boolean {
  */
 function vifCameraImmobile(): boolean {
   if (camera.node !== vifPoseNd || camera.angle !== vifPoseAngle) return false
+  // LE VIEWPORT AUSSI : `noeudVersEcran` ajoute `viewW / 2` et `viewH / 2`.
+  if (camera.viewW !== vifPoseW || camera.viewH !== vifPoseH) return false
   if (!camera.noeudVersEcran(0, 0, vifPoseNd)) return false
   return camera.vueX === vifPoseX && camera.vueY === vifPoseY && camera.vueZoom === vifPoseZoom
 }
@@ -17653,6 +17682,14 @@ function cameraAuRepos(): boolean {
  * les six chemins ci-dessus, et deux fois d'affilée ne coûte rien. */
 function vifLiberer(): void {
   vifRuban = null
+  /**
+   * LE PORTEUR SENTINELLE MEURT AVEC LE RUBAN (leçon n°71). `cancelStroke` et
+   * `endStroke` le rendent déjà par leurs propres chemins, mais `vifLiberer`
+   * est aussi appelée quand le ruban ne nous appartient PLUS (la main l'a pris)
+   * : là, `gesturePointer` porte déjà l'id de la main, et l'écraser à −1
+   * casserait ses filtres. D'où la garde — on ne rend que ce qu'on a posé.
+   */
+  if (gesturePointer === VIF_PORTEUR) gesturePointer = -1
   const rendre = vifRendreCalque
   vifRendreCalque = null
   rendre?.()
@@ -17739,7 +17776,15 @@ function vifDebut(o: {
   vifPoseX = camera.vueX
   vifPoseY = camera.vueY
   vifPoseZoom = camera.vueZoom
+  // LE VIEWPORT EN FAIT PARTIE : la projection ajoute `viewW / 2` et
+  // `viewH / 2`, donc un redimensionnement de fenêtre décale TOUS les points
+  // suivants — une marche, plus un décalage global, sous un `ok: true`.
+  vifPoseW = camera.viewW
+  vifPoseH = camera.viewH
   livePoints = vifRuban
+  // LE PORTEUR SENTINELLE (voir `VIF_PORTEUR`) : c'est lui qui rend les trois
+  // filtres de propriété actifs pendant le trait vif.
+  gesturePointer = VIF_PORTEUR
   drawing = true
   liveDirty = true
   return null
@@ -20988,6 +21033,7 @@ async function exporterEncre(telecharger = true): Promise<{
     toast(`${nom} — ${nTraits(src.strokes.length)}, ${(octets.length / 1048576).toFixed(2).replace('.', ',')} Mo`)
   }
   derniersOctets = octets
+  derniersOctetsGen++
   return {
     ok: true, refus: null, nom, octets: octets.length,
     traits: src.strokes.length, ms: +(performance.now() - t0).toFixed(1),
@@ -20995,10 +21041,38 @@ async function exporterEncre(telecharger = true): Promise<{
 }
 /** Dernier fichier écrit — le banc le relit sans passer par le disque. */
 let derniersOctets: Uint8Array | null = null
+/**
+ * LA GÉNÉRATION DE `derniersOctets` — incrémentée à CHAQUE écriture, à la ligne
+ * d'à côté pour qu'on ne puisse pas écrire l'un sans l'autre.
+ *
+ * ⚠️ ELLE EXISTE PARCE QUE L'ENCODAGE DE LA FAÇADE S'ÉTALE MAINTENANT SUR
+ * PLUSIEURS FRAMES. Tant que la façade lisait ces octets d'un bloc juste après
+ * son `await`, il n'y avait aucune fenêtre. Depuis le découpage en tranches, il
+ * y en a une de ~30 frames — et QUATRE chemins réécrivent `derniersOctets` hors
+ * de la file : le bouton « Exporter » du panneau, l'export du bandeau « sans
+ * sauvegarde », la sonde `encreExporter`, et l'export de la façade lui-même
+ * (le seul sérialisé). Reda cliquant « Exporter » pendant qu'un agent exporte
+ * faisait concaténer les octets de DEUX fichiers, sous les `octets` et les
+ * `traits` du premier et un `ok: true` : un `.encre` illisible présenté comme
+ * valide, c'est-à-dire la pire forme de la leçon n°78.
+ *
+ * Un compteur, jamais un verrou : la façade CAPTURE la génération à la
+ * résolution de son écriture et la compare à chaque tranche — une comparaison
+ * d'entier — puis refuse en le nommant.
+ */
+let derniersOctetsGen = 0
 
-/** Base64 par TRANCHES : `String.fromCharCode(...u8)` sur un fichier de
- * plusieurs mégaoctets dépasse la limite d'arguments et jette. Fenêtres de
- * bancs uniquement — rien dans l'interface ne les appelle. */
+/**
+ * Base64 par fenêtres : `String.fromCharCode(...u8)` sur un fichier de
+ * plusieurs mégaoctets dépasse la limite d'arguments et jette.
+ *
+ * ⚠️ ELLE N'EST PLUS « POUR LES BANCS UNIQUEMENT » : `octetsBase64Tranche` —
+ * la porte que la façade appelle pour rendre un `.encre` à l'appelant —
+ * l'utilise sur chaque tranche. Les fenêtres de 32 ko qu'elle découpe sont
+ * INTERNES à un `btoa` (elles évitent le dépassement d'arguments) ; le
+ * découpage qui, lui, rend la main entre deux frames est celui de la façade,
+ * et son grain est un multiple de 3 pour que les `btoa` se concatènent.
+ */
 function base64Octets(u8: Uint8Array): string {
   let s = ''
   const PAS = 0x8000
@@ -24181,7 +24255,27 @@ const api = creerApi({
    */
   exporterDocument: () => exporterEncre(false),
   importerDocument: (octets) => importerEncre(octets),
-  octetsBase64: () => (derniersOctets === null ? null : base64Octets(derniersOctets)),
+  octetsGeneration: () => derniersOctetsGen,
+  octetsLongueur: () => derniersOctets?.length ?? 0,
+  /**
+   * UNE TRANCHE DU DERNIER EXPORT, EN BASE64.
+   *
+   * ⚠️ ELLE EXISTE PARCE QUE `btoa` NE SE DÉCOUPE PAS TOUT SEUL, et le coût est
+   * mesuré : 0,7 ms pour 32 ko, 19,7 ms pour 1 Mo, **77,8 ms pour 4 Mo** — cinq
+   * frames perdues d'un coup, dans une microtâche, hors du budget de la file et
+   * hors de sa garde de geste. La façade encode donc tranche par tranche, sous
+   * la borne de la frame.
+   *
+   * ⚠️ `longueur` DOIT ÊTRE UN MULTIPLE DE 3 (sauf pour la dernière tranche) :
+   * `btoa` remplit son dernier groupe avec des `=`, et deux tranches mal
+   * découpées se concatèneraient en un base64 invalide. La constante vit chez
+   * l'appelant, qui seul décide du grain — et le banc compare le résultat à un
+   * `btoa` direct, ce qui prouve la découpe plutôt que de la promettre.
+   */
+  octetsBase64Tranche: (debut, longueur) => {
+    if (derniersOctets === null) return ''
+    return base64Octets(derniersOctets.subarray(debut, Math.min(debut + longueur, derniersOctets.length)))
+  },
 })
 ;(window as unknown as Record<string, unknown>).encre = api
 /**

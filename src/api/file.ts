@@ -53,6 +53,8 @@ export const BUDGET_MS = 3
 
 export interface EtatFile {
   enAttente: number
+  /** Commandes SORTIES de la file par le drainage — rendues ou refusées. Ce
+   * que « Couper » retire n'en fait pas partie. */
   drainees: number
   execMaxMs: number
   framesSautees: number
@@ -200,14 +202,26 @@ export class FileCommandes {
       this.framesSautees++
       return
     }
-    this.framesDrainees++
     const fin = nowMs + BUDGET_MS
+    /**
+     * ⚠️ `framesDrainees` NE SE COMPTE QU'UNE FOIS UN PAS ENGAGÉ. Il était
+     * incrémenté AVANT la boucle, donc il comptait aussi les frames où la garde
+     * de tête de boucle refuse tout (un geste, ou une tête en vol) : le
+     * compteur disait « j'ai drainé » sur une frame où rien n'a tourné, et son
+     * complément `framesSautees` ne le rattrapait pas. Deux compteurs qui
+     * décrivent la même frame doivent la décrire pareil.
+     */
+    let compte = false
     while (this.attente.length > 0 && performance.now() < fin) {
       const e = this.attente[0]!
       // LE GARDE, sur l'entrée qui va vraiment travailler — voir ci-dessus.
       if (this.gesteEnCours() && !e.vivante) return
       // La tête attend une promesse : rien derrière elle ne passe (cf. `enVol`).
       if (e.enVol) return
+      if (!compte) {
+        compte = true
+        this.framesDrainees++
+      }
       const t0 = performance.now()
       try {
         /**
@@ -276,7 +290,21 @@ export class FileCommandes {
           this.rendre(e, e.commande.executer!(e.valide.valeur as never))
         }
       } catch (err) {
+        /**
+         * ⚠️ UN REFUS COMPTE COMME UNE COMMANDE DRAINÉE. Ce `drainees++`
+         * manquait : le chemin synchrone ne comptait que les succès, tandis que
+         * le chemin asynchrone (`rendre`) comptait les deux. Le même nom
+         * portait donc deux sens selon la façon dont une commande finissait, et
+         * `perf.mesurer` rendait un compte qui dépendait de la proportion de
+         * refus — un chiffre juste-en-apparence (leçon n°78).
+         *
+         * LE SENS RETENU, ÉCRIT UNE FOIS : `drainees` compte les commandes qui
+         * SORTENT de la file par le drainage, rendues ou refusées. Ce que
+         * « Couper » retire n'en fait pas partie : ce n'est pas le drainage qui
+         * les a sorties, et `annulerTout` rend déjà son propre compte.
+         */
         this.attente.shift()
+        this.drainees++
         e.rejeter(estApiErreur(err) ? err : erreur('interne', String(err instanceof Error ? err.message : err)))
       }
       this.noterCout(e, performance.now() - t0)

@@ -232,8 +232,14 @@ await encre.appeler('perf.mesurer', { dureeMs: 1000 })
 // → { frames, fps, frameMaxMs, framesSautees, commandesDrainees, dureeMs }
 ```
 
+`commandesDrainees` compte les commandes **sorties de la file** pendant la
+fenêtre — rendues ou refusées, les deux. Ce que « Couper » retire n'en fait pas
+partie.
+
 Elle **observe pendant que le reste travaille** : elle ne passe pas par la file
-(voir § 5). `dureeMs` va de 100 à **15 000** : au-delà, la fenêtre du chrono
+(voir § 5). Elle **n'allume pas le badge** — une mesure n'est pas un état : elle
+ne change rien, elle n'empêche rien, il n'y a rien à couper. Quinze secondes de
+mesure sont donc silencieuses. `dureeMs` va de 100 à **15 000** : au-delà, la fenêtre du chrono
 (2 048 frames, soit ~17 s à 120 Hz) déborderait et le `fps` rendu serait faussé
 vers le bas sans rien dire.
 
@@ -241,15 +247,23 @@ vers le bas sans rien dire.
 
 ```js
 const exp = await encre.appeler('fichiers.exporter', { format: 'encre' })
-// → { format, nom, octets, traits, base64, raison }
+// → { format, nom, octets, traits, base64, tranches, raison }
 await encre.appeler('fichiers.importer', { encre: exp.sortie.base64 })
 // → { traits, calques, avertissements, copie }
 ```
 
 `fichiers.exporter` **ne télécharge rien** : le fichier est écrit en mémoire et
-ses octets reviennent en base64. Au-delà de 4 Mo, `base64` vaut `null` et
-`raison` donne les deux chiffres — l'encodage d'un gros document mangerait la
-frame.
+ses octets reviennent en base64. `nom` est donc **le nom qu'aurait le fichier**
+si tu l'enregistrais — il n'y a pas de fichier sur le disque. L'encodage est **découpé par tranches de
+32 ko**, une poignée par frame : d'un seul bloc, 4 Mo coûteraient 78 ms, soit
+cinq frames perdues sous la pointe. Au-delà de 4 Mo, `base64` vaut `null` et
+`raison` donne les deux chiffres. `tranches` dit en combien de morceaux
+l'encodage s'est fait.
+
+Parce que l'encodage s'étale, un **autre export lancé pendant** — un clic sur
+« Exporter » dans le panneau, par exemple — fait refuser la commande par un
+`verrou` qui le nomme. Rappelle-la : les octets rendus sont toujours ceux d'un
+seul fichier.
 
 `fichiers.importer` **REMPLACE** le document courant, historique compris. Une
 copie de sécurité du document remplacé est téléchargée d'abord ; si cette copie
@@ -310,15 +324,23 @@ main : ce n'est pas un trait « comme » un trait de la main, c'en est un.
 Sinon la commande **retombe sur `instant` et le dit** : la sortie porte
 `rythme: 'instant'` et une `raison` en clair. Elle ne refuse pas, elle pose.
 
-**La main gagne toujours.** Tout geste de l'utilisateur sur le canevas arrête le
-trait vif : une pointe posée, un lasso, une gomme, un pan, un zoom, une
-rotation. La commande rend alors `annule` en nommant la cause, et le geste de
-l'utilisateur est intact.
+**La main gagne toujours.** Tout **posé** de l'utilisateur sur le canevas arrête
+le trait vif : une pointe, un lasso, une gomme, un pan ou une rotation au
+pointeur. La commande rend alors `annule` en nommant la cause, et le geste de
+l'utilisateur est intact. La **molette**, elle, est neutralisée pendant un trait
+vif comme pendant un trait de la main : elle ne l'arrête pas parce qu'elle ne
+fait rien.
 
-**La caméra doit rester immobile.** Le ruban est en pixels d'écran et la fin de
-trait le convertit avec la caméra de la fin : un pan ou un zoom au milieu
-mettrait une marche dans l'encre. Le trait vif refuse donc dès que la caméra
-bouge. Et il ne **démarre pas** sur une caméra qui glisse encore : la commande
+**Un simple survol, lui, est ignoré.** Promener la souris ou un stylet au-dessus
+du canevas pendant qu'un trait vif se dessine ne l'arrête pas et n'y écrit rien :
+le trait est son propre propriétaire, et les mouvements de pointeur qui ne lui
+appartiennent pas sont refusés. Il en va de même d'un relâché ou d'une
+annulation système venant d'un autre pointeur.
+
+**La caméra doit rester immobile — et la fenêtre aussi.** Le ruban est en pixels
+d'écran et la fin de trait le convertit avec la caméra de la fin : un pan, un
+zoom, une rotation ou un **redimensionnement de la fenêtre** au milieu mettrait
+une marche dans l'encre. Le trait vif refuse donc dès que l'un des six change. Et il ne **démarre pas** sur une caméra qui glisse encore : la commande
 retombe alors sur `instant` et le dit.
 
 **Ce qu'une interruption laisse.** Une perte de focus ou un `pointercancel`
@@ -326,6 +348,12 @@ système **finalisent** le demi-trait au lieu de le jeter : l'encre déjà
 dessinée reste au document. Elle est alors listée dans `erreur.detail.ids`, et
 `⌘Z` la retire comme n'importe quel trait. Une pointe posée, un pan ou
 « Couper », eux, **abandonnent** le demi-trait : il n'en reste rien.
+
+**Le calque visé devient ACTIF le temps du trait**, puis le calque de départ est
+rendu — sélection multiple comprise. Si tu vises un autre calque que celui de
+l'utilisateur, il verra donc le panneau des calques changer sous ses yeux
+pendant le trait, puis revenir. C'est le chemin du bouton, et il n'y en a pas
+d'autre : la fin de trait pose l'encre dans le calque actif.
 
 Un trait vif hérite des réglages de matière de la main — Thickness Lock, Alpha
 Lock du calque, symétrie — puisqu'il passe par le même chemin. Trois exceptions

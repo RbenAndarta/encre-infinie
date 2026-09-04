@@ -255,7 +255,16 @@ export function commandesDessin(
      */
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
     const cam = hote.camera
-    for (const [fx, fy] of [[0, 0], [1000, 0], [1000, r.hUnites], [0, r.hUnites]] as const) {
+    /**
+     * LES QUATRE COINS SANS GABARIT : le tableau littéral était alloué — avec
+     * ses quatre paires — à CHAQUE appel, c'est-à-dire une fois par commande
+     * vivante et une fois par sous-chemin. Deux ternaires coûtent moins qu'un
+     * tableau de tableaux, et le motif est celui de tout le fichier.
+     * k : 0 → (0, 0), 1 → (1000, 0), 2 → (1000, h), 3 → (0, h).
+     */
+    for (let k = 0; k < 4; k++) {
+      const fx = k === 1 || k === 2 ? 1000 : 0
+      const fy = k >= 2 ? r.hUnites : 0
       versMondeDans(r, fx, fy)
       if (!hote.mondeVersEcran(mondeX, mondeY, r.nd)) {
         return 'le cadre ne se projette pas à l’écran — pose instantanée'
@@ -331,6 +340,24 @@ export function commandesDessin(
 
     const avancer = (): boolean => {
       const now = performance.now()
+      /**
+       * ⚠️ UN GESTE DE LA MAIN ENTRE DEUX SOUS-CHEMINS, ET ON S'ARRÊTE AVANT
+       * DE TRAVAILLER.
+       *
+       * L'entrée reste `vivante` tant que la commande est en tête, donc la
+       * garde de geste de la file la laisse passer — c'est ce qui permet au
+       * ruban d'avancer. Mais entre deux sous-chemins il n'y a PAS de ruban :
+       * la frame du posé de Reda voyait alors `echantillonnerChemin` tourner
+       * sur le chemin suivant (jusqu'à 4 096 points) avant que `vifDebut` ne
+       * refuse — du travail sur la frame qu'il fallait laisser tranquille, et
+       * un `verrou` là où tous les autres abandons par la main sont `annule`.
+       *
+       * Le test ne vaut QUE hors ruban : pendant un trait vif, `gesteEnCours()`
+       * est vrai à cause du vif lui-même.
+       */
+      if (!commence && hote.gesteEnCours()) {
+        throw erreur('annule', 'un geste de la main a commencé — le trait vif s’arrête ici')
+      }
       /**
        * ⚠️ LA CAMÉRA A-T-ELLE BOUGÉ SOUS NOUS ? C'EST LA GARDE D'UNITÉS DE
        * CETTE TRANCHE (n°50), et elle ne porte pas que sur le NŒUD.
@@ -423,7 +450,14 @@ export function commandesDessin(
           const d = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!)
           if (d > reste) break
           reste -= d
-          if (!ecran(b) || !hote.vifPoint(cam.ecrX, cam.ecrY, b[2] ?? 0.5)) {
+          // DEUX CAUSES, DEUX MESSAGES : « le nœud n'est plus projetable » et
+          // « le ruban ne nous appartient plus » ne se corrigent pas pareil, et
+          // les fondre sous un seul texte envoyait chercher le mauvais coupable.
+          if (!ecran(b)) {
+            throw erreur('annule',
+              `le point du chemin ne se projette plus à l’écran — le nœud ${r.nd} a quitté la chaîne de la caméra`)
+          }
+          if (!hote.vifPoint(cam.ecrX, cam.ecrY, b[2] ?? 0.5)) {
             throw erreur('annule', 'le ruban vif s’est refermé pendant l’avance du trait')
           }
           compteurs.point()

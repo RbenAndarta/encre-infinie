@@ -35,6 +35,20 @@ import type { ApiHote } from '../hote'
  */
 const OCTETS_EN_LIGNE_MAX = 4 * 1024 * 1024
 
+/**
+ * LA TRANCHE D'ENCODAGE, EN OCTETS — et **c'est un multiple de 3**, parce que
+ * `btoa` remplit son dernier groupe avec des `=` : deux tranches mal découpées
+ * se concatèneraient en un base64 invalide. 32 766 = 3 × 10 922, soit « 32 ko
+ * arrondi au groupe base64 inférieur ».
+ *
+ * Le grain vient de la mesure, pas d'une intuition : 0,7 ms pour une tranche,
+ * donc quatre tiennent dans le budget de 3 ms de la file, et le pas rend la
+ * main entre deux. Sans découpe, les 4 Mo du plafond coûtaient **77,8 ms** en
+ * une fois — cinq frames, dans une microtâche, hors budget et hors garde de
+ * geste, c'est-à-dire potentiellement sous la pointe de Reda.
+ */
+const TRANCHE_B64 = 32766
+
 export function commandesFichiers(hote: ApiHote): Commande<never, unknown>[] {
   return [
     {
@@ -42,29 +56,107 @@ export function commandesFichiers(hote: ApiHote): Commande<never, unknown>[] {
       entree: SCHEMAS['fichiers.exporter']!.entree,
       description: SCHEMAS['fichiers.exporter']!.description,
       /**
-       * ATOMIQUE ET ASYNCHRONE : la façade rend la PROMESSE, et la file la
-       * chaîne pour l'appelant en gardant la commande en tête jusqu'à ce
-       * qu'elle soit tenue (`file.ts`, `rendre`). Rien de ce qui suit ne
-       * double un export en cours.
+       * DÉCOUPABLE EN TROIS TEMPS, et chacun a sa raison :
+       *
+       *  1. **LANCER** la compression du document. Elle est asynchrone (le
+       *     moteur passe par un flux de compression) : le pas se contente de
+       *     la démarrer et rend la main.
+       *  2. **ATTENDRE** — un test de champ par frame, rien d'autre. Tant que
+       *     la commande est en tête de file, rien derrière elle ne double
+       *     l'export.
+       *  3. **ENCODER PAR TRANCHES**, sous la borne de la frame. C'est le
+       *     correctif de garde : `btoa` sur les 4 Mo du plafond coûte 77,8 ms
+       *     d'un bloc (mesuré), et il s'exécutait dans une microtâche APRÈS
+       *     l'`await` — donc hors du budget de la file ET hors de sa garde de
+       *     geste, c'est-à-dire potentiellement sous la pointe.
        */
-      executer: async (): Promise<unknown> => {
-        // Seconde garde : la première est la file, qui ne draine pas pendant
-        // un geste. Celle-ci couvre le jour où une commande arriverait par un
-        // autre chemin — et l'écriture est asynchrone, donc un geste peut
-        // aussi commencer PENDANT (le moteur refuse alors lui-même).
-        if (hote.gesteEnCours()) throw erreur('verrou', 'Termine le geste avant d’exporter')
-        const r = await hote.exporterDocument()
-        if (!r.ok) throw erreur('interne', r.refus ?? 'l’écriture du document a échoué sans motif')
-        const enLigne = r.octets <= OCTETS_EN_LIGNE_MAX
+      demarrer: () => {
+        let etape = 0
+        let ecrit: { ok: boolean; refus: string | null; nom: string | null; octets: number; traits: number } | null = null
+        let echec: string | null = null
+        let i = 0
+        let tranches = 0
+        /**
+         * LA GÉNÉRATION DES OCTETS, CAPTURÉE À LA RÉSOLUTION DE NOTRE ÉCRITURE
+         * — dans le `then` lui-même, et pas au pas suivant : c'est le seul
+         * instant où l'on sait que `derniersOctets` est bien le nôtre (le
+         * moteur vient de l'écrire, dans la tâche qui résout cette promesse).
+         */
+        let gen = -1
+        const morceaux: string[] = []
         return {
-          format: 'encre',
-          nom: r.nom,
-          octets: r.octets,
-          traits: r.traits,
-          base64: enLigne ? hote.octetsBase64() : null,
-          raison: enLigne
-            ? null
-            : `${r.octets} octets dépassent les ${OCTETS_EN_LIGNE_MAX} rendus en ligne — le fichier est écrit, ses octets ne sont pas dans cette réponse`,
+          pas(finMs: number): boolean {
+            if (etape === 0) {
+              // Seconde garde : la première est la file, qui ne draine pas
+              // pendant un geste. Celle-ci couvre le jour où une commande
+              // arriverait par un autre chemin.
+              if (hote.gesteEnCours()) throw erreur('verrou', 'Termine le geste avant d’exporter')
+              hote.exporterDocument().then(
+                (r) => { ecrit = r; gen = hote.octetsGeneration() },
+                (e: unknown) => { echec = e instanceof Error ? e.message : String(e) },
+              )
+              etape = 1
+              return false
+            }
+            if (etape === 1) {
+              if (echec !== null) throw erreur('interne', echec)
+              if (ecrit === null) return false // la compression court encore
+              if (!ecrit.ok) {
+                throw erreur('interne', ecrit.refus ?? 'l’écriture du document a échoué sans motif')
+              }
+              etape = 2
+              // Trop gros pour être rendu en ligne : il n'y a rien à encoder.
+              return ecrit.octets > OCTETS_EN_LIGNE_MAX
+            }
+            /**
+             * ⚠️ LES OCTETS SONT-ILS ENCORE LES NÔTRES ? Ils vivent dans une
+             * variable de module que QUATRE chemins réécrivent hors de la file
+             * — le bouton « Exporter » du panneau, le bandeau « sans
+             * sauvegarde », une sonde, un autre export de la façade. Tant que
+             * la lecture était d'un bloc, il n'y avait pas de fenêtre ; depuis
+             * le découpage, il y en a une de ~30 frames. Sans cette
+             * comparaison, un clic sur « Exporter » pendant qu'un agent exporte
+             * faisait concaténer les octets de DEUX fichiers, sous les `octets`
+             * et les `traits` du premier et un `ok: true` — un `.encre`
+             * illisible présenté comme valide.
+             *
+             * `verrou` : rien n'est mal formé, c'est le monde qui a bougé sous
+             * la commande. Une comparaison d'entier par tranche.
+             */
+            if (hote.octetsGeneration() !== gen) {
+              throw erreur('verrou',
+                'un autre export a remplacé les octets pendant l’encodage — rappelle la commande')
+            }
+            const n = hote.octetsLongueur()
+            while (i < n) {
+              morceaux.push(hote.octetsBase64Tranche(i, TRANCHE_B64))
+              i += TRANCHE_B64
+              tranches++
+              if (performance.now() >= finMs) return i >= n
+            }
+            return true
+          },
+          sortie() {
+            const r = ecrit!
+            const enLigne = r.octets <= OCTETS_EN_LIGNE_MAX
+            return {
+              format: 'encre',
+              nom: r.nom,
+              octets: r.octets,
+              traits: r.traits,
+              base64: enLigne ? morceaux.join('') : null,
+              tranches,
+              raison: enLigne
+                ? null
+                : `${r.octets} octets dépassent les ${OCTETS_EN_LIGNE_MAX} rendus en ligne — le fichier est écrit, ses octets ne sont pas dans cette réponse`,
+            }
+          },
+          /** « Couper » en pleine écriture : le fichier est écrit ou en train
+           * de l'être, mais rien n'a touché au document — il n'y a donc aucun
+           * bilan à rendre au-delà de ce qui a été encodé. */
+          annule() {
+            return { octets: ecrit?.octets ?? 0, tranchesEncodees: tranches }
+          },
         }
       },
     },

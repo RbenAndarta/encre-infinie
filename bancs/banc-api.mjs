@@ -4214,22 +4214,29 @@ await jouer('BANC — API interne window.encre', async (j) => {
       // Cadre de VUE : le rythme vivant exige que le cadre soit à l'écran, et
       // qu'il soit dans le nœud de la caméra — sinon il n'y a rien à regarder.
       cadre: { type: 'vue' },
-      chemins: [{ d: 'M 20 500 L 1020 500', brosse: 'pen', taille: 6, couleur: '#8a2be2' }],
+      // 2 000 unités EXACTEMENT (600 + 400 + 600 + 400), comme la spec § 9 le
+      // demande : à 1 500 u/s, cela fait 1,33 s. Un rectangle plutôt qu'un
+      // aller-retour, pour que la BOÎTE rendue soit une grandeur à part.
+      chemins: [{
+        d: 'M 100 100 L 700 100 L 700 500 L 100 500 L 100 100',
+        brosse: 'pen', taille: 6, couleur: '#8a2be2',
+      }],
     })
     const dureeVif = Date.now() - t0Vif
     const vifApres = await page.evaluate(() => window.encre.etat().file)
-    j.cas('T10 · banc 9 · un chemin de ~1 000 unités posé au rythme vivant prend ≈ 0,67 s',
-      '670 ms ± 20 % (soit 536-804 ms)', `${dureeVif} ms · ok ${vif.ok} · ${vif.erreur?.message ?? ''}`,
-      vif.ok === true && dureeVif >= 536 && dureeVif <= 804)
+    j.cas('T10 · banc 9 · un chemin de 2 000 unités posé au rythme vivant prend ≈ 1,33 s',
+      '1333 ms ± 20 % (soit 1067-1600 ms)', `${dureeVif} ms · ok ${vif.ok} · ${vif.erreur?.message ?? ''}`,
+      vif.ok === true && dureeVif >= 1067 && dureeVif <= 1600)
     j.cas('T10 · banc 9 · le RUBAN PROVISOIRE est bien passé par là (le même pipeline que la main)',
       'vifPoints ≥ 20 · vifTraits +1',
       `vifPoints +${vifApres.vifPoints - vifAvant.vifPoints} · vifTraits +${vifApres.vifTraits - vifAvant.vifTraits}`,
       vifApres.vifPoints - vifAvant.vifPoints >= 20 && vifApres.vifTraits - vifAvant.vifTraits === 1)
     j.cas('T10 · banc 9 · le trait vif est un trait ORDINAIRE du document, avec sa boîte',
-      'un id rendu · boîte large de ~1 000 unités',
+      'un id rendu · boîte de ~600 × 400 unités',
       `ids ${JSON.stringify(vif.sortie?.ids)} · boite ${JSON.stringify(vif.sortie?.boite)} · rythme ${vif.sortie?.rythme}`,
       vif.ok === true && vif.sortie.ids.length === 1 && vif.sortie.rythme === 'vivant' &&
-        vif.sortie.boite !== null && Math.abs(vif.sortie.boite.w - 1000) < 30)
+        vif.sortie.boite !== null && Math.abs(vif.sortie.boite.w - 600) < 30 &&
+        Math.abs(vif.sortie.boite.h - 400) < 30)
     j.cas('T10 · contre-preuve · « le vivant est instantané » doit TOMBER',
       'durée < 100 ms', `${dureeVif} ms`, dureeVif < 100, { contrePreuve: true })
 
@@ -4382,6 +4389,77 @@ await jouer('BANC — API interne window.encre', async (j) => {
     j.cas('T10 · contre-preuve · « Couper laisse un ruban vif ouvert pour la session » doit TOMBER',
       'le trait vif suivant est refusé', `ok ${vifApresCoupure.ok} · ${vifApresCoupure.erreur?.code}`,
       vifApresCoupure.ok === false, { contrePreuve: true })
+    await appeler(page, 'session.rythme', { rythme: 'instant' })
+
+    /**
+     * ═══ LE SURVOL N'ÉCRIT PAS DANS LE RUBAN VIF ═══
+     * (revue T10, critical 1 — le défaut le plus atteignable de la tranche)
+     *
+     * Les trois filtres de propriété de `main.ts` ont la forme « refuse si le
+     * pointeur diffère du porteur, ET qu'il y a un porteur ». Tant que le vif
+     * ne se déclarait pas porteur, un simple `pointermove` SANS BOUTON — une
+     * souris posée sur le canevas, un stylet en survol — traversait et
+     * poussait un point à la position du curseur dans le ruban de l'API.
+     *
+     * La preuve est la BOÎTE du trait, pas un compteur : un pic vers le curseur
+     * la fait grandir en hauteur. On trace donc une ligne HORIZONTALE et on
+     * promène le curseur 400 px plus bas.
+     */
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 200 })
+    const vifSurvole = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 100 200 L 900 200', brosse: 'pen', taille: 6, couleur: '#e67e22' }],
+    }))
+    await frame(page, 12)
+    for (const x of [300, 400, 500, 600, 700]) {
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x, y: 700, button: 'none', buttons: 0, pointerType: 'pen', force: 0,
+      })
+      await frame(page, 3)
+    }
+    const survole = await vifSurvole
+    await frame(page, 4)
+    // Le trait horizontal fait 800 unités de large ; sa hauteur ne doit être
+    // que son épaisseur. Un pic vers y = 700 px écran vaudrait ~390 unités.
+    const hSurvol = survole.sortie?.boite?.h ?? -1
+    j.cas('T10 · revue · un SURVOL de souris pendant un trait vif n’écrit rien dans le ruban',
+      'ok true · boîte haute d’au plus 30 unités (l’épaisseur du trait)',
+      `ok ${survole.ok} · boite ${JSON.stringify(survole.sortie?.boite)} · ${survole.erreur?.message ?? ''}`,
+      survole.ok === true && hSurvol >= 0 && hSurvol < 30)
+    j.cas('T10 · contre-preuve · « le survol ajoute un pic vers le curseur » doit TOMBER',
+      'boîte haute de plus de 100 unités', `h ${hSurvol}`,
+      hSurvol > 100, { contrePreuve: true })
+
+    /**
+     * ═══ UN REDIMENSIONNEMENT DE FENÊTRE ARRÊTE LE TRAIT VIF ═══
+     * (revue T10, important 2)
+     *
+     * La projection ajoute `viewW / 2` et `viewH / 2` : changer la taille de la
+     * fenêtre décale TOUS les points suivants, donc une marche PLUS un décalage
+     * global, sous un `ok: true`. Le viewport est figé au départ du trait au
+     * même titre que la pose.
+     */
+    const traitsAvantResize = await page.evaluate(() => window.__encre.strokes.length)
+    const vifResize = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 100 250 L 900 250', brosse: 'pen', taille: 6, couleur: '#e67e22' }],
+    }))
+    await frame(page, 12)
+    await page.setViewportSize({ width: 1100, height: 700 })
+    await frame(page, 8)
+    const refusResize = await vifResize
+    const traitsApresResize = await page.evaluate(() => window.__encre.strokes.length)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await frame(page, 8)
+    j.cas('T10 · revue · un REDIMENSIONNEMENT pendant un trait vif le refuse, en nommant la caméra',
+      'ok false · code "annule" · aucun trait décalé au document',
+      `ok ${refusResize.ok} · code ${refusResize.erreur?.code} · ` +
+        `document ${traitsAvantResize} → ${traitsApresResize}`,
+      refusResize.ok === false && refusResize.erreur.code === 'annule' &&
+        traitsApresResize === traitsAvantResize)
+    j.cas('T10 · contre-preuve · « le trait vif survit à un redimensionnement » doit TOMBER',
+      'ok true malgré le resize', `ok ${refusResize.ok}`,
+      refusResize.ok === true, { contrePreuve: true })
     await appeler(page, 'session.rythme', { rythme: 'instant' })
 
     /**
@@ -4620,6 +4698,40 @@ await jouer('BANC — API interne window.encre', async (j) => {
       'aucune commande drainée pendant la fenêtre', `${pendantRafale.sortie?.commandesDrainees}`,
       pendantRafale.ok === true && pendantRafale.sortie.commandesDrainees === 0, { contrePreuve: true })
 
+    /**
+     * ═══ « DRAINÉES » A UN SEUL SENS ═══
+     * (revue T10, mineur 5)
+     *
+     * Le compteur ne comptait les REFUS que sur le chemin asynchrone : le même
+     * nom portait donc deux sens selon la façon dont une commande finissait, et
+     * `perf.mesurer` rendait un chiffre qui dépendait de la proportion d'échecs.
+     * Une rafale entièrement REFUSÉE est la façon la plus nette de le voir.
+     */
+    const refusDrainees = await page.evaluate(async () => {
+      const rafale = []
+      for (let i = 0; i < 12; i++) {
+        rafale.push(window.encre.appeler('dessin.chemins', {
+          cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 },
+          calqueId: 9999,
+          chemins: [{ d: 'M 0 0 L 10 10', brosse: 'pen', taille: 4, couleur: '#000000' }],
+        }))
+      }
+      const m = await window.encre.appeler('perf.mesurer', { dureeMs: 400 })
+      const faits = await Promise.all(rafale)
+      return { m, refusees: faits.filter((f) => f.ok === false).length }
+    })
+    j.cas('T10 · prémisse · les 12 commandes de la rafale ont bien été REFUSÉES',
+      '12 refus (calque inconnu)', `${refusDrainees.refusees} refus`,
+      refusDrainees.refusees === 12)
+    j.cas('T10 · revue · « drainées » compte AUSSI les commandes refusées',
+      'commandesDrainees ≥ 12 sur une rafale entièrement refusée',
+      `drainees ${refusDrainees.m.sortie?.commandesDrainees}`,
+      refusDrainees.m.ok === true && refusDrainees.m.sortie.commandesDrainees >= 12)
+    j.cas('T10 · contre-preuve · « un refus ne sort pas de la file » doit TOMBER',
+      'commandesDrainees nul malgré 12 refus',
+      `${refusDrainees.m.sortie?.commandesDrainees}`,
+      refusDrainees.m.sortie?.commandesDrainees === 0, { contrePreuve: true })
+
     /** BANC 10 — LES FICHIERS : l'aller-retour complet, export puis import. */
     const exp = await appeler(page, 'fichiers.exporter', { format: 'encre' })
     j.cas('T10 · fichiers.exporter « encre » rend un nom, des octets et un compte de traits',
@@ -4632,6 +4744,29 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `${exp.sortie?.base64 === null ? 'null' : `${exp.sortie?.base64?.length} car.`} pour ${exp.sortie?.octets} o`,
       exp.ok === true && typeof exp.sortie.base64 === 'string' &&
         Math.abs(exp.sortie.base64.length - Math.ceil(exp.sortie.octets / 3) * 4) <= 4)
+    /**
+     * L'ENCODAGE EST DÉCOUPÉ (revue T10, important 4) : `btoa` coûte 77,8 ms
+     * sur les 4 Mo du plafond — mesuré — et il tournait dans une microtâche
+     * APRÈS l'`await`, donc hors du budget de la file et hors de sa garde de
+     * geste. Deux preuves, et la seconde est la seule qui compte : le nombre
+     * de tranches suit le poids, et le résultat concaténé est IDENTIQUE au
+     * `btoa` d'un seul bloc (le découpage sur un multiple de 3 se prouve, il
+     * ne se promet pas).
+     */
+    const b64Direct = await page.evaluate(() => window.__encre.encreOctets())
+    const tranchesAttendues = Math.ceil((exp.sortie?.octets ?? 0) / 32766)
+    j.cas('T10 · revue · l’encodage base64 est DÉCOUPÉ en tranches, une par pas de file',
+      `${tranchesAttendues} tranche(s) pour ${exp.sortie?.octets} octets`,
+      `${exp.sortie?.tranches} tranche(s)`,
+      exp.ok === true && exp.sortie.tranches === tranchesAttendues && tranchesAttendues >= 2)
+    j.cas('T10 · revue · … et le résultat concaténé est IDENTIQUE à un btoa d’un seul bloc',
+      'même chaîne, au caractère près',
+      `${exp.sortie?.base64?.length} car. contre ${b64Direct?.length} · ` +
+        `${exp.sortie?.base64 === b64Direct ? 'identiques' : 'DIFFÉRENTS'}`,
+      typeof b64Direct === 'string' && exp.sortie?.base64 === b64Direct)
+    j.cas('T10 · contre-preuve · « la découpe casse le base64 » doit TOMBER',
+      'chaînes différentes', `${exp.sortie?.base64 === b64Direct ? 'identiques' : 'différentes'}`,
+      exp.sortie?.base64 !== b64Direct, { contrePreuve: true })
 
     const traitsAvantImport = await page.evaluate(() =>
       window.__encre.strokes.filter((s) => !s.deleted).length)
@@ -4665,24 +4800,74 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * qui va au bout — et sur un IMPORT, cela voudrait dire « annulé » pendant
      * que le document est remplacé dans la seconde qui suit.
      */
-    const coupeExport = await page.evaluate(async () => {
-      const p = window.encre.appeler('fichiers.exporter', { format: 'encre' })
+    const coupeImport = await page.evaluate(async (b64) => {
+      const p = window.encre.appeler('fichiers.importer', { encre: b64 })
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       const enFile = window.encre.etat().file.enAttente
       document.getElementById('pilotage-couper').click()
       return { r: await p, enFile }
-    })
-    j.cas('T10 · prémisse · l’export était bien EN VOL au moment du « Couper »',
+    }, exp.sortie?.base64 ?? '')
+    j.cas('T10 · prémisse · l’import était bien EN VOL au moment du « Couper »',
       'une commande encore en file (partie, pas rendue)',
-      `enAttente ${coupeExport.enFile}`, coupeExport.enFile === 1)
+      `enAttente ${coupeImport.enFile}`, coupeImport.enFile === 1)
     j.cas('T10 · « Couper » sur une commande déjà partie rend un « verrou » qui le DIT',
       'code "verrou" · message « ira au bout »',
-      `ok ${coupeExport.r.ok} · code ${coupeExport.r.erreur?.code} · ${coupeExport.r.erreur?.message ?? ''}`,
-      coupeExport.r.ok === false && coupeExport.r.erreur.code === 'verrou' &&
-        coupeExport.r.erreur.message.includes('ira au bout'))
-    j.cas('T10 · contre-preuve · « Couper annonce « annulé » sur un travail qui va au bout » doit TOMBER',
-      'code "annule" sur la commande partie', `code ${coupeExport.r.erreur?.code}`,
-      coupeExport.r.erreur?.code === 'annule', { contrePreuve: true })
+      `ok ${coupeImport.r.ok} · code ${coupeImport.r.erreur?.code} · ${coupeImport.r.erreur?.message ?? ''}`,
+      coupeImport.r.ok === false && coupeImport.r.erreur.code === 'verrou' &&
+        coupeImport.r.erreur.message.includes('ira au bout'))
+    j.cas('T10 · contre-preuve · « Couper annonce « annulé » sur un import qui va au bout » doit TOMBER',
+      'code "annule" sur la commande partie', `code ${coupeImport.r.erreur?.code}`,
+      coupeImport.r.erreur?.code === 'annule', { contrePreuve: true })
+
+    /**
+     * ═══ UN AUTRE EXPORT PENDANT L'ENCODAGE NE MÉLANGE PAS LES OCTETS ═══
+     * (garde T10, 3e passe — bloquant ouvert PAR le découpage)
+     *
+     * Les octets du dernier export vivent dans une variable de module que
+     * QUATRE chemins réécrivent hors de la file. Tant que la façade les lisait
+     * d'un bloc juste après son `await`, il n'y avait pas de fenêtre ; depuis
+     * le découpage en tranches, il y en a une de plusieurs dizaines de frames.
+     * Reda cliquant « Exporter » pendant qu'un agent exporte concaténait les
+     * octets de DEUX fichiers, sous les `octets` et les `traits` du premier et
+     * un `ok: true`.
+     *
+     * Le document est GONFLÉ d'abord : il faut que l'encodage dure assez pour
+     * qu'un export concurrent tombe dedans. Vingt-quatre traits de 4 096 points
+     * ALÉATOIRES — le hasard ne se comprime pas, et c'est ce qu'on veut ici.
+     */
+    await page.evaluate(async () => {
+      for (let k = 0; k < 24; k++) {
+        const pts = []
+        for (let i = 0; i < 4096; i++) {
+          pts.push([Math.random() * 1000, Math.random() * 1000, Math.random()])
+        }
+        await window.encre.appeler('dessin.trait', {
+          cadre: { type: 'boite', x: 0, y: 0, w: 100000, h: 100000 },
+          points: pts, brosse: 'pen', taille: 2, couleur: '#123456',
+        })
+      }
+    })
+    const course = await page.evaluate(async () => {
+      const notre = window.encre.appeler('fichiers.exporter', { format: 'encre' })
+      let concurrentFini = false
+      for (let k = 0; k < 3; k++) {
+        await new Promise((r) => requestAnimationFrame(r))
+        void window.__encre.encreExporter(false).then(() => { concurrentFini = true })
+      }
+      const r = await notre
+      return { r, concurrentFiniAvant: concurrentFini, octets: r.sortie?.octets ?? 0 }
+    })
+    j.cas('T10 · prémisse · un export CONCURRENT a bien réécrit les octets avant la fin du nôtre',
+      'au moins un export du panneau terminé pendant l’encodage',
+      `concurrent fini avant ${course.concurrentFiniAvant}`, course.concurrentFiniAvant === true)
+    j.cas('T10 · garde · un autre export pendant l’encodage fait REFUSER, il ne mélange pas les octets',
+      'ok false · code "verrou" · message citant l’autre export',
+      `ok ${course.r.ok} · code ${course.r.erreur?.code} · ${course.r.erreur?.message ?? `${course.octets} o rendus`}`,
+      course.r.ok === false && course.r.erreur.code === 'verrou' &&
+        course.r.erreur.message.includes('export'))
+    j.cas('T10 · contre-preuve · « l’encodage concatène les octets de deux fichiers » doit TOMBER',
+      'ok true malgré la réécriture', `ok ${course.r.ok}`,
+      course.r.ok === true, { contrePreuve: true })
 
     /** LA TAILLE DU BUNDLE ne se mesure pas depuis la page. */
     j.nonJoue('taille du bundle principal (+30 ko gzip max)',

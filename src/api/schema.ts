@@ -837,7 +837,8 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
   },
   'session.etat': {
     entree: VIDE,
-    description: 'File, badge, lot ouvert, cadre courant, rythme, clients connectés.',
+    description:
+      'File (en attente, sorties de la file, pire pas, frames drainées et sautées, points et traits du rythme vivant), badge, lot ouvert, cadre courant, rythme, clients connectés.',
     mutante: false,
   },
   'dessin.chemins': {
@@ -1043,7 +1044,7 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
       requis: ['dureeMs'],
     },
     description:
-      'Mesure une fenêtre (100 à 15000 ms) : frames, fps, pire frame, frames sautées, commandes drainées. Elle OBSERVE pendant que le reste travaille — elle ne passe pas par la file.',
+      'Mesure une fenêtre (100 à 15000 ms) : frames, fps, pire frame, frames sautées, commandes sorties de la file (rendues ou refusées). Elle OBSERVE pendant que le reste travaille — elle ne passe pas par la file, et elle n’allume pas le badge : une lecture n’est pas un état.',
     mutante: false,
   },
   'fichiers.exporter': {

@@ -349,6 +349,15 @@ export function creerApi(hote: ApiHote): EncreApi {
          * ⚠️ ET ELLE N'ÉCRIT RIEN. Elle lit deux fois `file.etat()` et une
          * fenêtre du chrono ; aucun compteur qu'elle rend n'est alimenté par
          * elle, donc elle ne peut pas se mesurer elle-même.
+         *
+         * ⚠️ ELLE N'ALLUME PAS LE BADGE, ET C'EST VOULU — **une mesure n'est
+         * pas un état**. La règle UX de Reda demande qu'un état ait un
+         * indicateur et une sortie ; une LECTURE PURE n'en est pas un : elle ne
+         * change rien, elle n'empêche rien, et il n'y a rien à couper. Quinze
+         * secondes de `perf.mesurer` sont donc silencieuses, exactement comme
+         * un `document.infos` l'est pendant sa milliseconde. Écrit dans
+         * `docs/api.md` pour que l'appelant ne cherche pas un badge qui ne
+         * viendra pas.
          */
         if (nom === 'perf.mesurer') {
           const v = valider(c.entree, entreeBrute ?? {})

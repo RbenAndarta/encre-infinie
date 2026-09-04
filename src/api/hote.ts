@@ -460,8 +460,27 @@ export interface ApiHote {
     ok: boolean; refus: string | null; cause: string | null
     traits: number; calques: number; avertissements: string[]; copie: string | null
   }>
-  /** Les octets du dernier export, en base64, ou `null`. */
-  octetsBase64(): string | null
+  /**
+   * LA GÉNÉRATION DES OCTETS DU DERNIER EXPORT — un compteur incrémenté à
+   * chaque écriture, par QUI QUE CE SOIT (le bouton du panneau, le bandeau
+   * « sans sauvegarde », une sonde, la façade).
+   *
+   * ⚠️ ELLE EXISTE PARCE QUE L'ENCODAGE S'ÉTALE SUR PLUSIEURS FRAMES : sans
+   * elle, un export déclenché à la main pendant qu'un agent exporte ferait
+   * concaténer les octets de deux fichiers sous un `ok: true`. La façade la
+   * capture à la résolution de son écriture et la compare à chaque tranche.
+   */
+  octetsGeneration(): number
+  /** La taille du dernier export, en octets. `0` s'il n'y en a pas eu. */
+  octetsLongueur(): number
+  /**
+   * UNE TRANCHE du dernier export, en base64 — parce que `btoa` ne se découpe
+   * pas tout seul et qu'il coûte 77,8 ms sur 4 Mo (mesuré), soit cinq frames
+   * hors budget. `longueur` doit être un MULTIPLE DE 3, sauf pour la dernière
+   * tranche : sinon `btoa` remplit son groupe de `=` et la concaténation est
+   * invalide.
+   */
+  octetsBase64Tranche(debut: number, longueur: number): string
 }
 
 /**
