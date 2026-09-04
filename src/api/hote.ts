@@ -272,6 +272,9 @@ export interface ApiHote {
   modifierCalque(o: {
     id: number; visible?: boolean; opacite?: number; fusion?: string; actif?: boolean
   }): { id: number; opId: number | null } | null
+  /** Combien de traits VIVANTS ce calque porte — lu sur le document, pour
+   * refuser une suppression trop grosse AVANT d'en retirer le premier. */
+  traitsDuCalque(id: number): number
   /** `null` = calque inconnu, verrouillé, ou dernier de la pile. */
   supprimerCalque(id: number): { traits: number; opId: number } | null
   /** `null` = la liste ne décrit pas exactement la pile. */
@@ -284,8 +287,15 @@ export interface ApiHote {
    * réponse dit donc si le calque a VRAIMENT disparu : sans ça,
    * `brouillon.valider` aurait annoncé une fusion qui n'a pas eu lieu et
    * refermé le lot sur un calque de brouillon resté là — un état sans sortie.
+   *
+   * ⚠️ ET ELLE REND LA CIBLE, lue AVANT la fusion. « Vers le bas » désigne le
+   * calque d'en dessous dans l'ordre COURANT de la pile, pas celui qu'un
+   * appelant visait plus tôt : un réordonnancement entre les deux fait verser
+   * ailleurs, et l'annoncer d'après l'intention serait un chiffre
+   * juste-en-apparence (leçon n°78). `null` = il n'y a pas de calque en
+   * dessous, donc rien à fusionner.
    */
-  fusionnerVersLeBas(layerId: number): boolean
+  fusionnerVersLeBas(layerId: number): { fusionne: boolean; cible: number | null }
   /** Ce calque existe-t-il encore dans la pile ? */
   calqueExiste(id: number): boolean
 

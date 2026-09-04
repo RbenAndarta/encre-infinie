@@ -535,18 +535,41 @@ export const SCHEMA_CAPTURE_VUE: Schema = {
 const S_NOM_OBJET: Schema = { t: 'texte', max: 120 }
 
 /**
- * LE PLAFOND DE MEMBRES D'UN OBJET, et il est DÉRIVÉ, pas choisi : c'est
- * exactement ce que `dessin.chemins` peut poser en un appel — 64 chemins de 64
- * sous-chemins au plus (bornes de `SCHEMA_CHEMINS` et du parseur). Nommer d'un
- * coup ce qu'on vient de poser ne peut donc jamais buter dessus, et une entrée
- * qui le dépasse demande à grouper plus que la façade n'a jamais posé.
+ * LE PLAFOND DE MEMBRES D'UN OBJET — combien de traits une commande de la
+ * façade groupe, déplace, recolore ou efface **en un seul pas**.
  *
- * Il borne aussi le COÛT : `objets.nommer` est atomique (`executer`), et ce qui
- * la garde sous le budget de 3 ms est la taille bornée de ce qu'elle touche —
- * une écriture de champ et une marque de disque par trait (contrat de
- * `file.ts`).
+ * ⚠️ CE CHIFFRE EST MESURÉ, PAS DÉRIVÉ, et il a changé pour cette raison. Il
+ * valait d'abord `64 × 64` = 4 096, « ce que `dessin.chemins` peut poser en un
+ * appel » — une dérivation élégante et fausse : elle décrivait ce qu'on peut
+ * POSER, alors que ce plafond borne ce qu'on peut RETOUCHER, et les deux n'ont
+ * pas le même coût. Au banc, sur un document d'environ 4 500 traits dont les
+ * tuiles sont cuites, un objet de 4 096 traits coûtait 98 puis 108 ms au temps
+ * mur pour un simple déplacement : au niveau d'une capture d'image, c'est-à-dire
+ * du pas le plus cher de toute la façade.
+ *
+ * À 2 048, la même mesure donne **65 ms pour un déplacement et 74 ms pour une
+ * suppression** (temps mur, donc plancher compris : aller-retour de pilotage
+ * plus une frame de drainage). Le cas de banc les tient sous 100 ms.
+ *
+ * ⚠️ LE FACTEUR DOMINANT N'EST PAS LE NOMBRE DE TRAITS, c'est le nombre de
+ * TUILES CUITES : `moveStrokes` invalide les tuiles trait par trait, et sur un
+ * document jamais capturé les mêmes 4 096 traits ne coûtent que 21 ms. Le
+ * plafond borne donc le pire cas, pas le cas courant — et c'est bien le pire
+ * cas qu'une commande atomique doit tenir.
+ *
+ * ⚠️ IL EST FRANCHISSABLE PAR ACCUMULATION, et c'est assumé. `dessin.chemins
+ * { objet }` (jusqu'à 4 096 traits en un appel) puis `objets.nommer` sous le
+ * même nom ajoutent au MÊME groupe : un objet peut donc dépasser ce plafond et
+ * devenir irretouchable d'un bloc. La sortie est celle que la convention de
+ * nommage offre déjà — renommer un sous-ensemble sous `nom/partie` —, et c'est
+ * exactement ce que le refus indique.
+ *
+ * ⚠️ `?legacy=1` (l'ancien moteur, un mesh par trait) n'entre pas dans ce
+ * chiffre : c'est un repli de secours, et le `mounted.indexOf` de `removeStroke`
+ * y rend une suppression de masse quadratique. Hors périmètre de la façade,
+ * dit ici pour que personne ne prenne la mesure ci-dessus pour universelle.
  */
-export const OBJET_MEMBRES_MAX = 64 * 64
+export const OBJET_MEMBRES_MAX = 2048
 
 export const SCHEMA_OBJET_NOMMER: Schema = {
   t: 'objet',
@@ -783,7 +806,7 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
   'objets.nommer': {
     entree: SCHEMA_OBJET_NOMMER,
     description:
-      'Groupe des traits et leur donne un nom. Le « / » y fait une hiérarchie PLATE (maison/toit) : une convention de lecture, pas un arbre. Un nom déjà pris est remplacé.',
+      'Groupe des traits et leur donne un nom. Le « / » y fait une hiérarchie PLATE (maison/toit) : une convention de lecture, pas un arbre. Un nom déjà pris garde son groupe, donc rappeler la commande AJOUTE des traits à l’objet. ⚠️ Un trait n’appartient qu’à UN objet : nommer des traits déjà membres d’un autre les lui RETIRE, et la sortie liste les objets ainsi amputés dans `retiresDe`.',
     mutante: true,
   },
   'objets.modifier': {

@@ -179,7 +179,7 @@ export function commandesDessin(
    * faut annuler DEUX fois pour atteindre. Sous un lot, les deux valent
    * l'identifiant du lot et le choix ne change rien.
    */
-  nommer: ((ids: number[], nom: string) => number) | null,
+  nommer: ((ids: number[], nom: string) => number | null) | null,
   /**
    * Les deux compteurs du rythme vivant (branchés plus tard). Ils vivent sur la
    * file, parce que c'est elle que le banc interroge — et une règle non comptée

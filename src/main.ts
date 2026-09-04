@@ -23707,6 +23707,11 @@ const api = creerApi({
     if (opaciteChangee) panelRef?.refresh()
     return { id: o.id, opId }
   },
+  traitsDuCalque: (id) => {
+    let n = 0
+    for (const s of strokes) if (s.layerId === id && !s.deleted) n++
+    return n
+  },
   supprimerCalque: (id) => {
     // LES DEUX REFUS DU PANNEAU, dans le même ordre : un calque verrouillé, et
     // le dernier de la pile (un document sans calque n'existe pas).
@@ -23739,8 +23744,12 @@ const api = creerApi({
      * de la pile ? (leçon n°48 : la vérité est dans le document, pas dans ce
      * qu'on croit avoir demandé.)
      */
+    // LA CIBLE SE LIT AVANT, pendant que la pile est encore celle que la fusion
+    // va consulter — après, le calque source a disparu et l'index a bougé.
+    const idx = stack.orderIndex(layerId)
+    const cible = idx > 0 ? (stack.layers()[idx - 1]?.id ?? null) : null
     layerOps.onMergeDown(layerId)
-    return !stack.has(layerId)
+    return { fusionne: !stack.has(layerId), cible }
   },
   calqueExiste: (id) => stack.has(id),
 

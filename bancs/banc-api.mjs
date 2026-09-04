@@ -2692,6 +2692,28 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * C'est exactement le mélange qu'il existe pour éviter.
      */
     const execAvantCommandesT8 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    /**
+     * ═══ LE CHRONO DES COMMANDES DE T8, AU TEMPS MUR ═══
+     *
+     * ⚠️ IL REMPLACE UNE MESURE QUI NE POUVAIT PAS TOMBER. Le cas de budget
+     * comparait `execMaxMs` avant et après le bloc ; or `execMaxMs` est le
+     * MAXIMUM de la session, et la capture de référence l'avait déjà porté à
+     * ~200 ms. Aucune commande de T8 ne pouvait donc le faire monter, et le cas
+     * répondait « delta 0 » quoi qu'il arrive — un vert qui ne prouvait rien
+     * (leçon n°95).
+     *
+     * Le temps MUR, lui, se mesure commande par commande et peut rougir. Il
+     * contient l'aller-retour CDP et l'attente d'au moins une frame de drainage
+     * — une quinzaine de millisecondes de plancher —, ce qui est exactement ce
+     * qu'on veut : le seuil est calibré sur ce plancher, pas sur zéro.
+     */
+    const chronos = []
+    const chrono = async (label, nom, entree) => {
+      const t0 = Date.now()
+      const r = await appeler(page, nom, entree)
+      chronos.push({ label, ms: Date.now() - t0 })
+      return r
+    }
 
     /** CONTRE-PREUVE HORS LOT : 3 chemins hors lot = 3 pas d'annulation. */
     const avantHorsLot = await vivants()
@@ -2779,14 +2801,14 @@ await jouer('BANC — API interne window.encre', async (j) => {
         brosse: 'pen', taille: 4, couleur: '#2a4d8f',
       })),
     })
-    const val = await appeler(page, 'brouillon.valider')
+    const val = await chrono('brouillon.valider (fusion de 20 traits)', 'brouillon.valider')
     const apresValider = { traits: await vivants(), calques: await nbCalques() }
     j.cas('T8 · brouillon.valider fusionne dans la cible et referme le calque de brouillon',
       `${avantBrouillon.traits + 20} traits · ${avantBrouillon.calques} calques`,
       `${apresValider.traits} traits · ${apresValider.calques} calques · ok ${val.ok} · ${val.sortie?.operations} opérations`,
       val.ok === true && apresValider.traits === avantBrouillon.traits + 20 &&
         apresValider.calques === avantBrouillon.calques)
-    await appeler(page, 'historique.annuler')
+    await chrono('historique.annuler (lot de 22 ops)', 'historique.annuler')
     const apresUndoLot = { traits: await vivants(), calques: await nbCalques() }
     j.cas('T8 · BANC 6 · UN SEUL annuler retire les 20 chemins ET le calque de brouillon',
       `${avantBrouillon.traits} traits · ${avantBrouillon.calques} calques`,
@@ -2797,7 +2819,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `${apresUndoLot.traits} traits (attendu ${avantBrouillon.traits}) · ${apresUndoLot.calques} calques`,
       apresUndoLot.traits !== avantBrouillon.traits || apresUndoLot.calques !== avantBrouillon.calques,
       { contrePreuve: true })
-    const retabli = await appeler(page, 'historique.retablir')
+    const retabli = await chrono('historique.retablir (lot de 22 ops)', 'historique.retablir')
     const apresRedo = { traits: await vivants(), calques: await nbCalques() }
     j.cas('T8 · et UN SEUL rétablir les remet, fusion comprise',
       `${apresValider.traits} traits · ${apresValider.calques} calques`,
@@ -2805,13 +2827,49 @@ await jouer('BANC — API interne window.encre', async (j) => {
       retabli.ok === true && apresRedo.traits === apresValider.traits &&
         apresRedo.calques === apresValider.calques)
 
+    /**
+     * ═══ M5 · LA CIBLE RENDUE EST CELLE OÙ L'ENCRE A VRAIMENT VERSÉ ═══
+     *
+     * « Fusionner vers le bas » désigne le calque D'EN DESSOUS dans l'ordre
+     * COURANT de la pile, pas celui qu'on visait à l'ouverture. Un
+     * `calques.reordonner` entre les deux fait donc verser ailleurs, et
+     * `brouillon.valider` annonçait quand même la cible DEMANDÉE — un chiffre
+     * juste-en-apparence (leçon n°78). La sortie porte maintenant la cible
+     * réelle, plus `cibleDemandee` quand les deux diffèrent.
+     *
+     * On fabrique l'état par les portes ordinaires : un calque de plus sous le
+     * brouillon, puis un réordonnancement qui le glisse entre les deux.
+     */
+    const socle = await appeler(page, 'calques.creer', { nom: 'Socle' })
+    const ouvM5 = await appeler(page, 'brouillon.ouvrir', { calqueCible: cibleT8, nom: 'derive' })
+    const pileM5 = (await appeler(page, 'calques.lister')).sortie.calques.map((c) => c.id)
+    // Le socle passe juste SOUS le brouillon : c'est lui qui recevra l'encre.
+    const sansBrouillon = pileM5.filter((id) => id !== ouvM5.sortie.calqueId && id !== socle.sortie.id)
+    await appeler(page, 'calques.reordonner', {
+      ordre: [...sansBrouillon, socle.sortie.id, ouvM5.sortie.calqueId],
+    })
+    await appeler(page, 'dessin.chemins', {
+      chemins: [{ d: 'M 200 640 L 400 640', brosse: 'tech', taille: 2, couleur: '#337799' }],
+    })
+    const valM5 = await appeler(page, 'brouillon.valider')
+    j.cas('T8 · M5 · un réordonnancement entre l’ouverture et la validation change la cible, et la sortie le DIT',
+      `calqueCible = le socle (${socle.sortie?.id}) · cibleDemandee = ${cibleT8}`,
+      `ok ${valM5.ok} · calqueCible ${valM5.sortie?.calqueCible} · cibleDemandee ${valM5.sortie?.cibleDemandee}`,
+      valM5.ok === true && valM5.sortie.calqueCible === socle.sortie.id &&
+        valM5.sortie.cibleDemandee === cibleT8)
+    j.cas('T8 · contre-preuve · « la cible annoncée est celle demandée à l’ouverture » doit TOMBER',
+      `calqueCible = ${cibleT8}`, `calqueCible ${valM5.sortie?.calqueCible}`,
+      valM5.sortie?.calqueCible === cibleT8, { contrePreuve: true })
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'calques.supprimer', { id: socle.sortie.id })
+
     /** BANC 6 (suite) — REJETER ne laisse NI trait NI calque. */
     const avantRejet = { traits: await vivants(), calques: await nbCalques() }
     await appeler(page, 'brouillon.ouvrir', { calqueCible: cibleT8 })
     await appeler(page, 'dessin.chemins', {
       chemins: [{ d: 'M 200 200 L 800 800', brosse: 'pen', taille: 6, couleur: '#c02040' }],
     })
-    const rej = await appeler(page, 'brouillon.rejeter')
+    const rej = await chrono('brouillon.rejeter', 'brouillon.rejeter')
     const apresRejet = {
       traits: await vivants(),
       calques: await nbCalques(),
@@ -2874,7 +2932,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
 
     const larg = (await boiteDe()).w
     const dzAvant = await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])
-    await appeler(page, 'objets.modifier', { nom: 'maison/toit', echelle: { k: 2 } })
+    await chrono('objets.modifier échelle ×2', 'objets.modifier', { nom: 'maison/toit', echelle: { k: 2 } })
     const larg2 = (await boiteDe()).w
     const dzApres = await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])
     j.cas('T8 · objets.modifier · échelle ×2 double la largeur de la boîte ET la largeur du trait',
@@ -2889,7 +2947,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
       largRendue === larg &&
         (await page.evaluate((id) => window.__encre.strokes[id].drawZoom, maison.sortie.ids[0])) === dzAvant)
 
-    const supp = await appeler(page, 'objets.supprimer', { nom: 'maison/toit' })
+    const supp = await chrono('objets.supprimer', 'objets.supprimer', { nom: 'maison/toit' })
     const visibleApresSuppr = await page.evaluate((id) => !window.__encre.strokes[id].deleted, maison.sortie.ids[0])
     await appeler(page, 'historique.annuler')
     const visibleApresUndo = await page.evaluate((id) => !window.__encre.strokes[id].deleted, maison.sortie.ids[0])
@@ -3026,7 +3084,56 @@ await jouer('BANC — API interne window.encre', async (j) => {
       apresUnAnnuler.traits < vivantsApresPose, { contrePreuve: true })
     await appeler(page, 'historique.annuler')
     await appeler(page, 'historique.annuler')
-    await appeler(page, 'objets.supprimer', { nom: 'jeton/opid' })
+    /**
+     * ⚠️ CE REFUS EST ATTENDU, DONC IL EST COMPTÉ. Les deux annulations
+     * ci-dessus ont retiré le groupe PUIS le trait : l'objet « jeton/opid »
+     * existe encore au registre mais ne désigne plus rien de vivant. Appeler
+     * `objets.supprimer` dessus « pour nettoyer » avalait un refus sans le
+     * compter — un banc qui laisse passer une erreur qu'il n'a pas nommée finit
+     * par en laisser passer une qu'il ne voulait pas.
+     */
+    const nettoyageJeton = await appeler(page, 'objets.supprimer', { nom: 'jeton/opid' })
+    j.cas('T8 · un objet dont toute l’encre a été annulée refuse la suppression, en le disant',
+      'code "inconnu" · message « ne contient plus aucun trait vivant »',
+      `ok ${nettoyageJeton.ok} · code ${nettoyageJeton.erreur?.code} · ${nettoyageJeton.erreur?.message}`,
+      nettoyageJeton.ok === false && nettoyageJeton.erreur.code === 'inconnu' &&
+        nettoyageJeton.erreur.message.includes('vivant'))
+
+    /**
+     * ═══ M1 · NOMMER PEUT AMPUTER UN AUTRE OBJET, ET LA SORTIE LE DIT ═══
+     *
+     * Un trait n'appartient qu'à UN groupe (règle du moteur) : le ranger sous un
+     * nom le retire de celui qu'il portait. C'était silencieux — le modèle
+     * devait relister pour s'en apercevoir. `retiresDe` le NOMME dans la sortie
+     * de l'appel qui l'a fait.
+     */
+    const paire = await appeler(page, 'dessin.chemins', {
+      chemins: [
+        { d: 'M 150 700 L 350 700', brosse: 'tech', taille: 2, couleur: '#556677' },
+        { d: 'M 150 730 L 350 730', brosse: 'tech', taille: 2, couleur: '#556677' },
+      ],
+    })
+    await appeler(page, 'objets.nommer', { ids: paire.sortie.ids, nom: 'volé/source' })
+    const vol = await appeler(page, 'objets.nommer', { ids: [paire.sortie.ids[0]], nom: 'volé/preneur' })
+    const restes = (await appeler(page, 'objets.lister')).sortie.objets
+    const source = restes.find((o) => o.nom === 'volé/source')
+    j.cas('T8 · M1 · nommer un trait déjà membre d’un autre objet NOMME l’objet amputé',
+      'retiresDe = ["volé/source"] · la source ne garde qu’un trait',
+      `ok ${vol.ok} · retiresDe ${JSON.stringify(vol.sortie?.retiresDe)} · source ${source?.ids.length} trait(s)`,
+      vol.ok === true && Array.isArray(vol.sortie.retiresDe) &&
+        vol.sortie.retiresDe.includes('volé/source') && source.ids.length === 1)
+    const sansVol = await appeler(page, 'objets.nommer', {
+      ids: [paire.sortie.ids[1]], nom: 'volé/source',
+    })
+    j.cas('T8 · garde de prémisse · nommer sans rien voler rend `retiresDe` VIDE',
+      'retiresDe = []', `retiresDe ${JSON.stringify(sansVol.sortie?.retiresDe)}`,
+      sansVol.ok === true && Array.isArray(sansVol.sortie.retiresDe) &&
+        sansVol.sortie.retiresDe.length === 0)
+    j.cas('T8 · contre-preuve · « retiresDe est toujours vide » doit TOMBER',
+      'aucun objet nommé sur le vol', `${JSON.stringify(vol.sortie?.retiresDe)}`,
+      (vol.sortie?.retiresDe ?? []).length === 0, { contrePreuve: true })
+    await appeler(page, 'objets.supprimer', { nom: 'volé/preneur' })
+    await appeler(page, 'objets.supprimer', { nom: 'volé/source' })
 
     /**
      * ═══ MINEUR 4 · UNE COULEUR QUI NE CHANGE RIEN NE COÛTE PAS UN PAS ═══
@@ -3149,7 +3256,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
         ordreRendu.join() === ordreAvant.join())
 
     const traitsAvantSuppr = await vivants()
-    const supprCalque = await appeler(page, 'calques.supprimer', { id: cree.sortie.id })
+    const supprCalque = await chrono('calques.supprimer', 'calques.supprimer', { id: cree.sortie.id })
     const calquesApresSuppr = await nbCalques()
     await appeler(page, 'historique.annuler')
     j.cas('T8 · calques.supprimer retire le calque, et l’annulation le rend avec son encre',
@@ -3160,52 +3267,18 @@ await jouer('BANC — API interne window.encre', async (j) => {
     await appeler(page, 'calques.supprimer', { id: cree.sortie.id })
 
     /**
-     * ═══ LE BUDGET DE FRAME DES COMMANDES DE T8 ═══
+     * ═══ LA SECONDE CAPTURE NUE, APRÈS LES COMMANDES DE T8 ═══
      *
-     * ⚠️ MESURÉ **AVANT** LES DEUX CAPTURES QUI SUIVENT, et l'ordre est ce qui
-     * rend ce cas honnête. `execMaxMs` est un MAXIMUM de session : mélanger les
-     * captures ici ferait dire à ce cas « la retouche d'un objet coûte 150 ms »
-     * alors que ce chiffre serait celui d'une commande de T7, dont le pas le
-     * plus cher a déjà son propre cas quelques lignes plus haut — et dont le
-     * coût suit la charge du document, pas cette tranche-ci.
+     * ⚠️ ICI, ET PAS PLUS BAS. Les cas qui suivent ajoutent volontairement du
+     * lest au document — 257 objets pour faire tomber le plafond d'étiquettes,
+     * 300 traits pour faire tomber celui de retouche : une capture jouée après
+     * eux serait légitimement plus chère, et le cas accuserait la tranche d'un
+     * coût que le BANC vient d'ajouter. À cet endroit, tout le travail de T8 a
+     * eu lieu et le document est celui du début à une vingtaine de traits près.
      *
-     * Ce que ce cas prouve, lui : le lot, le brouillon, la retouche d'objet et
-     * les calques sont ATOMIQUES — ce qui les garde bornés est le plafond de
-     * retouche (`OBJET_RETOUCHE_MAX`) et non une découpe — et aucun d'eux ne
-     * porte de terme comparable à une capture.
-     */
-    const execApresT8 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
-    j.cas('T8 · lot, brouillon, retouche d’objet et calques ne portent aucun terme lourd',
-      'le pire pas de la session ne bouge pas de plus de 10 ms sur tout T8 (captures exclues)',
-      `execMaxMs ${execAvantCommandesT8} → ${execApresT8} ms (delta ${(execApresT8 - execAvantCommandesT8).toFixed(1)})`,
-      execApresT8 - execAvantCommandesT8 <= 10)
-    j.cas('T8 · contre-preuve · « aucun pas de la session ne dépasse 1 ms » doit TOMBER (garde de prémisse)',
-      'execMaxMs ≤ 1 ms', `execMaxMs ${execApresT8} ms`,
-      execApresT8 <= 1, { contrePreuve: true })
-
-    /**
-     * L'ANNOTATION DES OBJETS — le seul cas qui prouve que la fabrique
-     * d'étiquettes est BRANCHÉE (elle valait `null` jusqu'ici, et une image nue
-     * aurait été un succès muet). EN DERNIER, parce qu'une capture est le pas le
-     * plus cher de la façade et qu'elle brouillerait le cas ci-dessus.
-     */
-    const captObj = await capturerAvecReprise(page, 'vision.capturer', {
-      cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png', annoter: { objets: true },
-    })
-    const captNue = await capturerAvecReprise(page, 'vision.capturer', {
-      cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png',
-    })
-    j.cas('T8 · la capture « objets: true » ajoute l’étiquette de l’objet À L’IMAGE',
-      'image annotée ≠ image nue',
-      `ok ${captObj.ok}/${captNue.ok} · identiques ${captObj.sortie?.image === captNue.sortie?.image}`,
-      captObj.ok === true && captNue.ok === true && captObj.sortie.image !== captNue.sortie.image)
-
-    /**
-     * ═══ LA SECONDE CAPTURE NUE, APRÈS TOUT T8 ET APRÈS AVOIR LAISSÉ CUIRE ═══
-     *
-     * Les cas de calques ci-dessus appellent `tiles.clear()` (opacité, ordre) :
-     * le champ lointain est jeté, et la capture qui suit paie sa cuisson. Trente
-     * frames suffisent à la rendre. Si le chiffre retombe au niveau de la
+     * Les cas de calques appellent `tiles.clear()` (opacité, ordre) : le champ
+     * lointain est jeté, et la capture qui suit paierait sa cuisson. Trente
+     * frames suffisent à le rendre — si le chiffre retombe au niveau de la
      * première capture, la hausse observée n'était pas dans le diff.
      */
     await frame(page, 30)
@@ -3218,6 +3291,245 @@ await jouer('BANC — API interne window.encre', async (j) => {
         `${captureApresT8.ms} ms au mur, ${captureApresT8.essais} essai(s)`,
       captureAvantT8.ok === true && captureApresT8.ok === true &&
         captureAvantT8.delta > 0 && captureApresT8.delta === 0)
+
+    /**
+     * ═══ LE BUDGET DE FRAME DES COMMANDES DE T8 ═══
+     *
+     * ⚠️ MESURÉ AU TEMPS MUR, COMMANDE PAR COMMANDE — et c'est un correctif.
+     * La version d'avant comparait `execMaxMs` avant et après le bloc ; or
+     * c'est le MAXIMUM de la session, et la capture de référence l'avait déjà
+     * porté à ~200 ms. Aucune commande de T8 ne pouvait plus le faire monter :
+     * le cas répondait « delta 0 » quoi qu'il arrive, un vert qui ne prouvait
+     * rien (leçon n°95). Le temps mur, lui, est par commande, donc il rougit.
+     *
+     * Le seuil est celui d'une capture — le pas le plus cher de la façade, 178
+     * à 249 ms au mur sur cette machine. Le plancher est d'une quinzaine de
+     * millisecondes : aller-retour CDP plus une frame de drainage.
+     *
+     * Ce que ce cas prouve, lui : le lot, le brouillon, la retouche d'objet et
+     * les calques sont ATOMIQUES — ce qui les garde bornés est le plafond de
+     * retouche (`OBJET_RETOUCHE_MAX`) et non une découpe — et aucun d'eux ne
+     * porte de terme comparable à une capture.
+     */
+    const execApresT8 = await page.evaluate(() => window.encre.etat().file.execMaxMs)
+    const pire = chronos.reduce((a, b) => (b.ms > a.ms ? b : a), { label: '(aucune)', ms: 0 })
+    j.cas('T8 · aucune commande de T8 n’approche le coût d’une capture',
+      'la plus lente des commandes chronométrées reste sous 100 ms au mur',
+      `${chronos.length} commandes · la plus lente : ${pire.label} à ${pire.ms} ms · ` +
+        chronos.map((c) => `${c.label} ${c.ms}`).join(' · ') + ` · execMaxMs de session ${execApresT8}`,
+      chronos.length >= 7 && pire.ms < 100)
+    j.cas('T8 · contre-preuve · « une commande de T8 coûte autant qu’une capture » doit TOMBER',
+      'la plus lente dépasse 150 ms au mur', `${pire.label} à ${pire.ms} ms`,
+      pire.ms >= 150, { contrePreuve: true })
+
+    /**
+     * ═══ C1 · DÉPLACER **ET** METTRE À L'ÉCHELLE EN UN SEUL APPEL ═══
+     *
+     * ⚠️ LE DÉFAUT QUE CE CAS FERME ÉTAIT SILENCIEUX ET DOUBLAIT LE
+     * DÉPLACEMENT. La boîte est lue AVANT que le déplacement soit appliqué —
+     * tout ce qui peut refuser se calcule d'abord — et le centre d'échelle par
+     * défaut en était tiré tel quel : on mettait donc à l'échelle autour du
+     * centre d'AVANT le déplacement, ce qui envoie la boîte à c₀ + k·d au lieu
+     * de c₀ + d. À k = 2 et d = 120, l'objet partait à +240, en répondant `ok`.
+     *
+     * Les deux cas précédents ne pouvaient pas l'attraper : ils testaient
+     * `deplacer` et `echelle` dans DEUX appels séparés, avec une annulation
+     * entre. C'est la combinaison en UN appel qui révèle le centre périmé.
+     */
+    const centreDe = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+    const c0 = centreDe(await boiteDe())
+    await appeler(page, 'objets.modifier', {
+      nom: 'maison/toit', deplacer: { dx: 120, dy: -40 }, echelle: { k: 2 },
+    })
+    const c1 = centreDe(await boiteDe())
+    j.cas('T8 · C1 · déplacer ET mettre à l’échelle en UN appel déplace de d, pas de k×d',
+      'centre à c₀ + (120, −40) ± 0,5 — et surtout PAS à c₀ + 2×(120, −40)',
+      `c₀ (${c0.x.toFixed(1)}, ${c0.y.toFixed(1)}) → (${c1.x.toFixed(1)}, ${c1.y.toFixed(1)})` +
+        ` · écart (${(c1.x - c0.x).toFixed(2)}, ${(c1.y - c0.y).toFixed(2)})`,
+      Math.abs(c1.x - c0.x - 120) < 0.5 && Math.abs(c1.y - c0.y + 40) < 0.5)
+    j.cas('T8 · contre-preuve · « l’échelle double le déplacement du même appel » doit TOMBER',
+      'écart de (240, −80), le défaut d’origine',
+      `(${(c1.x - c0.x).toFixed(2)}, ${(c1.y - c0.y).toFixed(2)})`,
+      Math.abs(c1.x - c0.x - 240) < 1, { contrePreuve: true })
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'historique.annuler')
+
+    /** Le même piège avec une ROTATION : elle aussi pivote autour du centre. */
+    const c2 = centreDe(await boiteDe())
+    await appeler(page, 'objets.modifier', {
+      nom: 'maison/toit', deplacer: { dx: 60, dy: 30 }, rotation: 90,
+    })
+    const c3 = centreDe(await boiteDe())
+    j.cas('T8 · C1 · déplacer ET tourner en UN appel pivote autour du centre APRÈS le déplacement',
+      'centre à c₂ + (60, 30) ± 1 — une rotation autour de son propre centre ne le bouge pas',
+      `écart (${(c3.x - c2.x).toFixed(2)}, ${(c3.y - c2.y).toFixed(2)})`,
+      Math.abs(c3.x - c2.x - 60) < 1 && Math.abs(c3.y - c2.y - 30) < 1)
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'historique.annuler')
+
+    /**
+     * UN CENTRE EXPLICITE, LUI, NE SUIT PAS LE DÉPLACEMENT — c'est un point du
+     * CADRE, pas un point de l'objet. La garde de prémisse de la règle
+     * ci-dessus : sans elle, « le centre suit » serait indiscernable de « le
+     * centre suit TOUJOURS », qui serait faux.
+     */
+    const c4 = centreDe(await boiteDe())
+    await appeler(page, 'objets.modifier', {
+      nom: 'maison/toit', deplacer: { dx: 100, dy: 0 }, echelle: { k: 2, cx: 0, cy: 0 },
+    })
+    const c5 = centreDe(await boiteDe())
+    j.cas('T8 · C1 · un centre EXPLICITE reste un point du cadre, il ne suit pas le déplacement',
+      'centre à 2 × (c₄ + (100, 0)), l’échelle étant prise autour de l’origine du cadre',
+      `c₄ (${c4.x.toFixed(1)}, ${c4.y.toFixed(1)}) → (${c5.x.toFixed(1)}, ${c5.y.toFixed(1)})` +
+        ` · attendu (${(2 * (c4.x + 100)).toFixed(1)}, ${(2 * c4.y).toFixed(1)})`,
+      Math.abs(c5.x - 2 * (c4.x + 100)) < 1 && Math.abs(c5.y - 2 * c4.y) < 1)
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'historique.annuler')
+
+    /**
+     * ═══ I1 · DEUX PLAFONDS, ET CHACUN MESURE CE QU'IL COÛTE ═══
+     *
+     * `dessin.chemins { objet }` peut poser jusqu'à 4 096 traits sous un nom.
+     * Les soumettre tous au plafond de RETOUCHE (256) rendait un tel objet ni
+     * déplaçable ni SUPPRIMABLE par son nom — et le refus lui conseillait de
+     * « nommer en morceaux », ce qui ne veut rien dire pour une suppression.
+     * Seules l'échelle et la rotation re-tessellent chaque trait ; elles seules
+     * gardent le petit plafond.
+     */
+    const grosObjet = await page.evaluate(async () => {
+      const cadre = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000, nd: 0 }
+      const ids = []
+      for (let lot = 0; lot < 5; lot++) {
+        const n = lot === 4 ? 44 : 64
+        const r = await window.encre.appeler('dessin.chemins', {
+          cadre,
+          chemins: Array.from({ length: n }, (_, k) => {
+            const i = lot * 64 + k
+            return { d: `M 700 ${5 + i * 2} L 760 ${5 + i * 2}`, brosse: 'tech', taille: 1, couleur: '#c0c0c0' }
+          }),
+        })
+        if (r.ok !== true) return { refus: r.erreur }
+        ids.push(...r.sortie.ids)
+      }
+      const nomme = await window.encre.appeler('objets.nommer', { ids, nom: 'gros/objet' })
+      return { poses: ids.length, nomme: nomme.ok, membres: nomme.sortie?.ids?.length ?? 0 }
+    })
+    j.cas('T8 · prémisse · un objet de plus de 256 traits existe, et se nomme sans refus',
+      '300 traits sous un seul nom',
+      `${grosObjet.poses} posés · nommé ${grosObjet.nomme} · ${grosObjet.membres} membres`,
+      grosObjet.nomme === true && grosObjet.membres === 300)
+    const grosDeplace = await appeler(page, 'objets.modifier', {
+      nom: 'gros/objet', deplacer: { dx: 5, dy: 0 },
+    })
+    const grosEchelle = await appeler(page, 'objets.modifier', { nom: 'gros/objet', echelle: { k: 1.1 } })
+    j.cas('T8 · I1 · un objet de 300 traits se DÉPLACE (une écriture par trait), il ne bute pas',
+      'ok true', `ok ${grosDeplace.ok} · ${grosDeplace.erreur?.message ?? `${grosDeplace.sortie?.operations} opération(s)`}`,
+      grosDeplace.ok === true)
+    j.cas('T8 · I1 · … mais sa MISE À L’ÉCHELLE est refusée, chiffrée, et dit quoi faire',
+      'code "budget" · message citant 300, 256 et la découpe par le « / »',
+      `ok ${grosEchelle.ok} · code ${grosEchelle.erreur?.code} · ${grosEchelle.erreur?.message}`,
+      grosEchelle.ok === false && grosEchelle.erreur.code === 'budget' &&
+        grosEchelle.erreur.message.includes('300') && grosEchelle.erreur.message.includes('256'))
+    j.cas('T8 · contre-preuve · « déplacer un gros objet est refusé comme l’échelle » doit TOMBER',
+      'ok false sur le déplacement', `ok ${grosDeplace.ok}`,
+      grosDeplace.ok === false, { contrePreuve: true })
+    const grosSupprime = await appeler(page, 'objets.supprimer', { nom: 'gros/objet' })
+    j.cas('T8 · I1 · … et il se SUPPRIME par son nom (gomme logique, rien n’est re-tessellé)',
+      'ok true · 300 traits effacés',
+      `ok ${grosSupprime.ok} · ${grosSupprime.sortie?.traits ?? grosSupprime.erreur?.message} trait(s)`,
+      grosSupprime.ok === true && grosSupprime.sortie.traits === 300)
+    await appeler(page, 'historique.annuler')
+    await appeler(page, 'historique.annuler')
+
+    /**
+     * L'ANNOTATION DES OBJETS — le seul cas qui prouve que la fabrique
+     * d'étiquettes est BRANCHÉE (elle valait `null` jusqu'ici, et une image nue
+     * aurait été un succès muet). EN DERNIER, parce qu'une capture est le pas le
+     * plus cher de la façade et qu'elle brouillerait le cas ci-dessus.
+     */
+    const LARGEUR_ANNOTEE = 400
+    const captObj = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: CADRE_T8, largeurPx: LARGEUR_ANNOTEE, fond: true, format: 'png', annoter: { objets: true },
+    })
+    const captNue = await capturerAvecReprise(page, 'vision.capturer', {
+      cadre: CADRE_T8, largeurPx: LARGEUR_ANNOTEE, fond: true, format: 'png',
+    })
+    j.cas('T8 · la capture « objets: true » change l’image',
+      'image annotée ≠ image nue',
+      `ok ${captObj.ok}/${captNue.ok} · identiques ${captObj.sortie?.image === captNue.sortie?.image}`,
+      captObj.ok === true && captNue.ok === true && captObj.sortie.image !== captNue.sortie.image)
+
+    /**
+     * ═══ … ET L'ÉTIQUETTE EST AU BON ENDROIT, MESURÉE SUR LES PIXELS ═══
+     *
+     * ⚠️ « L'IMAGE A CHANGÉ » NE DIT PAS « LE NOM EST AU BON ENDROIT ». Une
+     * fabrique qui aurait encadré n'importe quoi, ou tout décalé d'un facteur
+     * d'échelle, aurait passé le cas ci-dessus sans un mot — et c'est
+     * exactement ce que la spec §9 demande de prouver.
+     *
+     * On DÉCODE donc les deux PNG dans la page et on lit les pixels au BORD de
+     * la boîte que `objets.lister` annonce, convertie en pixels d'image par la
+     * seule conversion de la chaîne (`largeurPx / 1000`, la convention du cadre
+     * « mille »). `annoter` y trace le rectangle en rouge vif (255, 45, 85) :
+     * la teinte est donc le témoin, et elle doit être ABSENTE de l'image nue au
+     * même endroit. Un coin éloigné sert de contre-épreuve.
+     */
+    const boiteToit = (await appeler(page, 'objets.lister')).sortie.objets
+      .find((o) => o.nom === 'maison/toit').boite
+    const pixels = await page.evaluate(async ([annotee, nue, b, largeurPx]) => {
+      const lire = (url) => new Promise((res, rej) => {
+        const img = new Image()
+        img.onload = () => {
+          const c = document.createElement('canvas')
+          c.width = img.width
+          c.height = img.height
+          const ctx = c.getContext('2d')
+          ctx.drawImage(img, 0, 0)
+          res({ ctx, w: img.width, h: img.height })
+        }
+        img.onerror = () => rej(new Error('image illisible'))
+        img.src = url
+      })
+      const a = await lire(annotee)
+      const n = await lire(nue)
+      const k = largeurPx / 1000
+      // Le rouge de l'étiquette : rgba(255, 45, 85). On le cherche le long du
+      // BORD SUPÉRIEUR du rectangle, en balayant sa largeur — le trait fait un
+      // pixel, on ne peut pas viser une colonne au hasard.
+      const rouge = (ctx, x0, x1, y) => {
+        let vus = 0
+        for (let x = Math.max(0, Math.round(x0)); x <= Math.min(ctx.canvas.width - 1, Math.round(x1)); x++) {
+          for (const dy of [-1, 0, 1]) {
+            const yy = Math.round(y) + dy
+            if (yy < 0 || yy >= ctx.canvas.height) continue
+            const d = ctx.getImageData(x, yy, 1, 1).data
+            if (d[0] > 180 && d[1] < 120 && d[2] < 140 && d[0] - d[1] > 90) vus++
+          }
+        }
+        return vus
+      }
+      const y = b.y * k
+      const x0 = b.x * k
+      const x1 = (b.x + b.w) * k
+      return {
+        largeur: a.w,
+        hauteur: a.h,
+        rougeAnnotee: rouge(a.ctx, x0, x1, y),
+        rougeNue: rouge(n.ctx, x0, x1, y),
+        // Un coin éloigné de la boîte : les deux images doivent y être IDENTIQUES.
+        coinAnnotee: [...a.ctx.getImageData(2, a.h - 3, 1, 1).data],
+        coinNue: [...n.ctx.getImageData(2, n.h - 3, 1, 1).data],
+      }
+    }, [captObj.sortie.image, captNue.sortie.image, boiteToit, LARGEUR_ANNOTEE])
+    j.cas('T8 · l’étiquette est tracée AU BORD DE LA BOÎTE que objets.lister annonce',
+      'des pixels rouges (255, 45, 85) sur le bord haut de la boîte dans l’image ANNOTÉE, aucun dans la nue',
+      `boîte ${JSON.stringify(boiteToit)} → image ${pixels.largeur}×${pixels.hauteur}` +
+        ` · rouges annotée ${pixels.rougeAnnotee} · rouges nue ${pixels.rougeNue}`,
+      pixels.rougeAnnotee > 0 && pixels.rougeNue === 0)
+    j.cas('T8 · contre-preuve · « l’annotation repeint toute l’image » doit TOMBER',
+      'un coin éloigné de la boîte diffère entre les deux images',
+      `annotée ${JSON.stringify(pixels.coinAnnotee)} · nue ${JSON.stringify(pixels.coinNue)}`,
+      JSON.stringify(pixels.coinAnnotee) !== JSON.stringify(pixels.coinNue), { contrePreuve: true })
 
     /**
      * ═══ MINEUR 9 · LE PLAFOND D'ÉTIQUETTES, ENFIN ATTEIGNABLE ═══
@@ -3257,7 +3569,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `${foule.poses} traits posés · ${foule.nommes} nommés · ${totalObjets} objets au total`,
       totalObjets > 256)
     const tropDEtiquettes = await appeler(page, 'vision.capturer', {
-      cadre: CADRE_T8, largeurPx: 800, fond: true, format: 'png', annoter: { objets: true },
+      cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png', annoter: { objets: true },
     })
     /**
      * LE COMPTE ANNONCÉ EST CELUI DES ÉTIQUETTES, PAS CELUI DU REGISTRE, et
@@ -3278,7 +3590,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
       'la capture annotée passe malgré 257 objets', `ok ${tropDEtiquettes.ok}`,
       tropDEtiquettes.ok === true, { contrePreuve: true })
     const memeCaptureSansObjets = await capturerAvecReprise(page, 'vision.capturer', {
-      cadre: CADRE_T8, largeurPx: 800, fond: true, format: 'png',
+      cadre: CADRE_T8, largeurPx: 400, fond: true, format: 'png',
     })
     j.cas('T8 · garde de prémisse · c’est bien `annoter.objets` qui refuse, pas le cadre',
       'la MÊME capture SANS annotation passe',
@@ -3333,6 +3645,121 @@ await jouer('BANC — API interne window.encre', async (j) => {
       'la couleur du trait vaut #ff00ff malgré ok:false',
       `${couleurApresRefus}`,
       couleurApresRefus.toLowerCase() === '#ff00ff', { contrePreuve: true })
+
+    /**
+     * ═══ I3 · SUPPRIMER UN CALQUE TROP CHARGÉ REFUSE, IL NE SE DÉCOUPE PAS ═══
+     *
+     * La commande reste ATOMIQUE : vider un calque en plusieurs frames
+     * laisserait un calque à moitié vidé sans op d'historique qui le décrive —
+     * de l'encre perdue pour ⌘Z (leçon n°36). C'est donc son ENTRÉE qui est
+     * bornée, et le refus NOMME les trois sorties.
+     *
+     * ⚠️ EN AVANT-DERNIER, ET C'EST UNE CONTRAINTE DE PLACEMENT. Le cas doit
+     * charger un calque de plus de 4 096 traits ; les poser plus tôt ferait
+     * payer ce lest à tous les cas suivants, et un refus qui ne mordrait PAS
+     * supprimerait un calque dont tout le reste du bloc dépend. Ici, l'import
+     * `.encre` qui suit remet le document à zéro de toute façon.
+     */
+    const calqueCharge = await appeler(page, 'calques.creer', { nom: 'Charge' })
+    const charge = await page.evaluate(async (layerId) => {
+      const cadre = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000, nd: 0 }
+      let poses = 0
+      for (let d = 0; d < 4160; d += 64) {
+        const r = await window.encre.appeler('dessin.chemins', {
+          cadre,
+          calqueId: layerId,
+          chemins: Array.from({ length: 64 }, (_, i) => ({
+            d: `M 10 ${((d + i) % 950) + 5} L 60 ${((d + i) % 950) + 5}`,
+            brosse: 'tech', taille: 1, couleur: '#e8e8e8',
+          })),
+        })
+        if (r.ok !== true) return { refus: r.erreur, poses }
+        poses += r.sortie.ids.length
+      }
+      return { poses }
+    }, calqueCharge.sortie.id)
+    const traitsCharges = await page.evaluate(
+      (id) => window.__encre.strokes.filter((s) => !s.deleted && s.layerId === id).length,
+      calqueCharge.sortie.id)
+    const supprCharge = await appeler(page, 'calques.supprimer', { id: calqueCharge.sortie.id })
+    const calqueLeger = await appeler(page, 'calques.creer', { nom: 'Léger' })
+    const supprLeger = await appeler(page, 'calques.supprimer', { id: calqueLeger.sortie.id })
+    /**
+     * ⚠️ L'ORDRE DES REFUS SE MESURE, il ne se lit pas. Sur un calque à la fois
+     * CHARGÉ et dernier de la pile, tester le budget en premier conseillait
+     * deux sorties fermées — la gomme et le panneau refusent tous deux le
+     * dernier calque. On fabrique l'état en supprimant tous les autres, puis on
+     * vérifie que le refus parle du DERNIER CALQUE et non du plafond.
+     */
+    const pileAvantVidage = (await appeler(page, 'calques.lister')).sortie.calques.map((c) => c.id)
+    for (const id of pileAvantVidage) {
+      if (id !== calqueCharge.sortie.id) await appeler(page, 'calques.supprimer', { id })
+    }
+    const dernierDense = await appeler(page, 'calques.supprimer', { id: calqueCharge.sortie.id })
+    const traitsDuDernier = await page.evaluate(
+      (id) => window.__encre.strokes.filter((s) => !s.deleted && s.layerId === id).length,
+      calqueCharge.sortie.id)
+    j.cas('T8 · un calque à la fois CHARGÉ et dernier de la pile refuse pour le VERROU, pas pour le budget',
+      'code "verrou" · message « dernier de la pile », jamais le plafond de traits',
+      `${traitsDuDernier} traits · ok ${dernierDense.ok} · code ${dernierDense.erreur?.code} · ${dernierDense.erreur?.message}`,
+      dernierDense.ok === false && dernierDense.erreur.code === 'verrou' &&
+        dernierDense.erreur.message.includes('dernier de la pile') &&
+        !dernierDense.erreur.message.includes('2048'))
+    j.cas('T8 · contre-preuve · « le budget est annoncé avant la cause structurelle » doit TOMBER',
+      'code "budget" sur un calque qui est de toute façon le dernier',
+      `code ${dernierDense.erreur?.code}`,
+      dernierDense.erreur?.code === 'budget', { contrePreuve: true })
+
+    /**
+     * ═══ M2 · LE PLAFOND DE 4 096 SE MESURE, IL NE SE POSTULE PAS ═══
+     *
+     * Les plafonds de I1 et I3 valaient seize fois ce que le chrono mesurait
+     * jusqu'ici (300 traits au plus). Le chiffre est donc pris SUR PLACE, sur le
+     * calque de charge que le cas précédent vient de remplir — et il a fait
+     * BAISSER le plafond : à 4 096, le déplacement coûtait 98 puis 108 ms, au
+     * niveau d'une capture. À 2 048, il tient. La mesure est reportée dans le
+     * commentaire de `OBJET_MEMBRES_MAX`.
+     */
+    const idsDuCalqueCharge = await page.evaluate(
+      (id) => window.__encre.strokes.filter((s) => !s.deleted && s.layerId === id).map((s) => s.id).slice(0, 2048),
+      calqueCharge.sortie.id)
+    const nomPlafond = await appeler(page, 'objets.nommer', { ids: idsDuCalqueCharge, nom: 'plafond/objet' })
+    const tDeplace = Date.now()
+    const deplacePlafond = await appeler(page, 'objets.modifier', {
+      nom: 'plafond/objet', deplacer: { dx: 1, dy: 1 },
+    })
+    const msDeplace = Date.now() - tDeplace
+    const tSupprime = Date.now()
+    const supprPlafond = await appeler(page, 'objets.supprimer', { nom: 'plafond/objet' })
+    const msSupprime = Date.now() - tSupprime
+    j.cas('T8 · prémisse · l’objet de mesure porte bien 4 096 traits, le plafond exact',
+      '2048 membres', `${nomPlafond.sortie?.ids?.length} membres · ok ${nomPlafond.ok}`,
+      nomPlafond.ok === true && nomPlafond.sortie.ids.length === 2048)
+    j.cas('T8 · M2 · déplacer et supprimer AU PLAFOND restent sous le coût d’une capture',
+      'les deux sous 100 ms au mur, comme les autres commandes de T8',
+      `deplacer ${msDeplace} ms · supprimer ${msSupprime} ms (2 048 traits, le plafond) · ` +
+        `ok ${deplacePlafond.ok}/${supprPlafond.ok} · ${supprPlafond.sortie?.traits} traits effacés`,
+      deplacePlafond.ok === true && supprPlafond.ok === true &&
+        supprPlafond.sortie.traits === 2048 && msDeplace < 100 && msSupprime < 100)
+    j.cas('T8 · contre-preuve · « une commande au plafond coûte autant qu’une capture » doit TOMBER',
+      'l’une des deux dépasse 150 ms au mur', `deplacer ${msDeplace} · supprimer ${msSupprime}`,
+      msDeplace >= 150 || msSupprime >= 150, { contrePreuve: true })
+    j.cas('T8 · prémisse · le calque de charge porte bien plus de 4 096 traits',
+      '> 4096 traits sur un seul calque',
+      `${charge.poses} posés · ${traitsCharges} vivants sur le calque ${calqueCharge.sortie?.id}`,
+      traitsCharges > 4096)
+    j.cas('T8 · I3 · supprimer un calque trop chargé REFUSE, en chiffrant et en disant quoi faire',
+      'code "budget" · message citant le compte, le plafond 2048, et le panneau',
+      `ok ${supprCharge.ok} · code ${supprCharge.erreur?.code} · ${supprCharge.erreur?.message}`,
+      supprCharge.ok === false && supprCharge.erreur.code === 'budget' &&
+        supprCharge.erreur.message.includes(String(traitsCharges)) &&
+        supprCharge.erreur.message.includes('2048') && supprCharge.erreur.message.includes('panneau'))
+    j.cas('T8 · garde de prémisse · un calque LÉGER se supprime toujours (la commande n’est pas cassée)',
+      'ok true', `ok ${supprLeger.ok} · ${supprLeger.erreur?.message ?? `${supprLeger.sortie?.traits} trait(s)`}`,
+      supprLeger.ok === true)
+    j.cas('T8 · contre-preuve · « le plafond de suppression ne se déclenche jamais » doit TOMBER',
+      'le calque chargé se supprime', `ok ${supprCharge.ok}`,
+      supprCharge.ok === true, { contrePreuve: true })
 
     /**
      * ═══ LE REGISTRE D'OBJETS NE SURVIT PAS À UN REMPLACEMENT DE DOCUMENT ═══

@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
+import { OBJET_MEMBRES_MAX, SCHEMAS, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
 import { boiteDesTraits, resoudreCadre } from '../cadre'
 import type { RegistreObjets } from '../objets'
 import type { ApiHote } from '../hote'
@@ -35,7 +35,7 @@ export function commandesObjets(
    * NOMMÉS et CHIFFRÉS, parce qu'ils se corrigent différemment : relire la
    * liste des objets, redessiner, ou découper le nom.
    */
-  const idsDe = (nom: string, retouche: boolean): { ids: number[]; groupId: number } => {
+  const idsDe = (nom: string, retessellation: boolean): { ids: number[]; groupId: number } => {
     const o = registre().parNom(nom)
     if (o === null) {
       const connus = registre().lister().map((x) => x.nom)
@@ -44,10 +44,28 @@ export function commandesObjets(
     }
     const ids = hote.idsParGroupe([o.groupId]).get(o.groupId) ?? []
     if (ids.length === 0) throw erreur('inconnu', `l’objet « ${nom} » ne contient plus aucun trait vivant`)
-    if (retouche && ids.length > OBJET_RETOUCHE_MAX) {
-      throw erreur('budget',
-        `l’objet « ${nom} » porte ${ids.length} traits, au-delà des ${OBJET_RETOUCHE_MAX} qu’une retouche réécrit en un pas — ` +
-        'nomme-le en morceaux (le « / » est fait pour ça : ' + nom + '/haut, ' + nom + '/bas) et retouche-les l’un après l’autre')
+    /**
+     * ⚠️ DEUX PLAFONDS, ET CHACUN MESURE CE QU'IL COÛTE. Le petit
+     * (`OBJET_RETOUCHE_MAX`) ne vaut QUE pour l'échelle et la rotation, qui
+     * re-tessellent chaque trait ; la couleur, le déplacement et la suppression
+     * coûtent une écriture de champ par trait et vivent sous le plafond de
+     * MEMBRES, celui-là même que `objets.nommer` accepte.
+     *
+     * Les appliquer tous les deux au petit chiffre avait une conséquence
+     * absurde : `dessin.chemins { objet }` peut poser jusqu'à
+     * `OBJET_MEMBRES_MAX` traits sous un nom — le commentaire de cette
+     * constante le bénit —, et l'objet ainsi créé n'était ensuite ni
+     * déplaçable ni SUPPRIMABLE par son nom. Le refus lui conseillait même de
+     * « nommer en morceaux », ce qui ne veut rien dire pour une suppression.
+     */
+    const plafond = retessellation ? OBJET_RETOUCHE_MAX : OBJET_MEMBRES_MAX
+    if (ids.length > plafond) {
+      throw erreur('budget', retessellation
+        ? `l’objet « ${nom} » porte ${ids.length} traits, au-delà des ${plafond} qu’une mise à l’échelle ou une rotation ` +
+          `redessine en un pas — nomme-le en morceaux (le « / » est fait pour ça : ${nom}/haut, ${nom}/bas) et ` +
+          'transforme-les l’un après l’autre'
+        : `l’objet « ${nom} » porte ${ids.length} traits, au-delà des ${plafond} qu’une commande touche en un pas — ` +
+          'découpe-le en plusieurs objets nommés, ou agis calque par calque')
     }
     return { ids, groupId: o.groupId }
   }
@@ -139,10 +157,35 @@ export function commandesObjets(
          */
         const existant = registre().parNom(e.nom)
         const gid = existant?.groupId ?? hote.nouveauGroupe()
+        /**
+         * ⚠️ NOMMER PEUT AMPUTER UN AUTRE OBJET, ET IL FAUT LE DIRE. Un trait
+         * n'appartient qu'à UN groupe (règle du moteur, `types.ts`) : le ranger
+         * ici le retire de là-bas, et l'objet d'origine perd des membres —
+         * silencieusement jusqu'ici, ce qui obligeait le modèle à relister pour
+         * s'en apercevoir.
+         *
+         * Relevé AVANT le groupement, sur les groupes que les traits portent
+         * encore. Le champ reste VIDE dans le cas courant, qui est celui de
+         * traits jamais nommés.
+         */
+        const amputes = new Set<number>()
+        for (const id of vivants) {
+          const g = hote.strokes[id]?.groupId
+          if (g !== undefined && g !== gid) amputes.add(g)
+        }
+        const retiresDe = amputes.size === 0
+          ? []
+          : registre().lister().filter((o) => amputes.has(o.groupId)).map((o) => o.nom)
         const opId = hote.grouperTraits(vivants, gid)
         registre().nommer(e.nom, gid, e.tags ?? existant?.tags ?? [])
         enregistrer()
-        return { nom: e.nom, ids: hote.idsParGroupe([gid]).get(gid) ?? [], poses: vivants.length, opId }
+        return {
+          nom: e.nom,
+          ids: hote.idsParGroupe([gid]).get(gid) ?? [],
+          poses: vivants.length,
+          retiresDe,
+          opId,
+        }
       },
     },
     {
@@ -161,7 +204,9 @@ export function commandesObjets(
           throw erreur('entree-invalide',
             'objets.modifier : donne au moins couleur, deplacer, echelle ou rotation')
         }
-        const { ids } = idsDe(e.nom, true)
+        // Le petit plafond ne vaut QUE si une échelle ou une rotation est
+        // demandée : elles seules re-tessellent chaque trait.
+        const { ids } = idsDe(e.nom, e.echelle !== undefined || e.rotation !== undefined)
         const r = resoudreCadre(session.cadre, hote)
         /**
          * ⚠️ TOUT CE QUI PEUT REFUSER SE CALCULE ICI, AVANT LA PREMIÈRE
@@ -222,7 +267,29 @@ export function commandesObjets(
         if (e.echelle !== undefined || e.rotation !== undefined) {
           const b = boiteDesTraits(hote, ids, r)
           if (b === null) throw erreur('inconnu', `l’objet « ${e.nom} » n’a pas de boîte mesurable dans ce cadre`)
-          const cf = { x: e.echelle?.cx ?? b.x + b.w / 2, y: e.echelle?.cy ?? b.y + b.h / 2 }
+          /**
+           * ⚠️ LE CENTRE PAR DÉFAUT SUIT LE DÉPLACEMENT DU MÊME APPEL, et c'est
+           * un correctif, pas un raffinement. La boîte est lue AVANT que le
+           * déplacement soit appliqué (tout ce qui peut refuser se calcule
+           * d'abord) ; s'en servir telle quelle faisait tourner et grossir
+           * l'objet autour d'un centre PÉRIMÉ, celui d'avant le déplacement.
+           * `{ deplacer: { dx: 120 }, echelle: { k: 2 } }` envoyait alors la
+           * boîte à c₀ + 2·120 au lieu de c₀ + 120 — le double du déplacement
+           * demandé, en répondant `ok`, sans un mot.
+           *
+           * `b` et `deplacer` sont tous deux en unités de CADRE : l'addition est
+           * homogène, et elle a lieu AVANT toute écriture, donc la propriété
+           * « toutes les gardes avant la première mutation » tient toujours.
+           *
+           * ⚠️ UN CENTRE EXPLICITE, LUI, NE BOUGE PAS. `cx`/`cy` désignent un
+           * point du CADRE, pas un point de l'objet : le modèle qui écrit
+           * `cx: 500` veut dire « autour de l'abscisse 500 », et le déplacement
+           * qu'il demande dans le même appel n'y change rien.
+           */
+          const cf = {
+            x: e.echelle?.cx ?? b.x + b.w / 2 + (e.deplacer?.dx ?? 0),
+            y: e.echelle?.cy ?? b.y + b.h / 2 + (e.deplacer?.dy ?? 0),
+          }
           const centre = {
             x: r.xm + (cf.x * co + cf.y * si) * r.u,
             y: r.ym + (cf.y * co - cf.x * si) * r.u,
@@ -263,7 +330,8 @@ export function commandesObjets(
       entree: SCHEMAS['objets.supprimer']!.entree,
       description: SCHEMAS['objets.supprimer']!.description,
       executer: (e: { nom: string }) => {
-        const { ids } = idsDe(e.nom, true)
+        // Gomme LOGIQUE : rien n'est re-tessellé, donc le plafond de MEMBRES.
+        const { ids } = idsDe(e.nom, false)
         const opId = hote.effacerTraits(ids)
         /**
          * LE NOM PART, L'ENCRE REVIENT AVEC ⌘Z, ET LE NOM NE REVIENT PAS.

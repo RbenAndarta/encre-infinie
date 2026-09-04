@@ -8,6 +8,30 @@ export interface Brouillon {
   nom: string
 }
 
+/**
+ * LE BROUILLON RÉELLEMENT OUVERT, ou `null` — et il se corrige en passant.
+ *
+ * ⚠️ EXPORTÉE, ET C'EST LE POINT. `courant` est un pense-bête, pas une vérité :
+ * sa validité se DÉDUIT du document (le lot est-il encore ouvert, le calque
+ * existe-t-il encore ?). Tant que la déduction vivait à l'intérieur de ce
+ * fichier, le bouton « Couper » de `index.ts` lisait le drapeau NU — le seul
+ * endroit du sous-projet qui croyait encore le pense-bête, donc le seul qui
+ * pouvait annoncer « brouillon rejeté » pour un brouillon détruit par un ⌘Z au
+ * clavier. Une règle, un écrivain.
+ */
+export function brouillonOuvert(
+  hote: Pick<ApiHote, 'history' | 'calqueExiste'>,
+  etat: { courant: Brouillon | null },
+): Brouillon | null {
+  const b = etat.courant
+  if (b === null) return null
+  if (hote.history.lotOuvert() === null || !hote.calqueExiste(b.calqueId)) {
+    etat.courant = null
+    return null
+  }
+  return b
+}
+
 /** Le nom par défaut du calque de brouillon — et il dit ce qu'il est, en
  * français, dans la langue du panneau. Jamais « Endless Paper », jamais un
  * anglicisme : l'utilisateur voit ce calque apparaître dans sa pile. */
@@ -59,16 +83,7 @@ export function commandesHistorique(
     return opId
   }
 
-  /** Le brouillon RÉELLEMENT ouvert, ou `null` — et il se corrige en passant. */
-  const ouvert = (): Brouillon | null => {
-    const b = etatBrouillon.courant
-    if (b === null) return null
-    if (hote.history.lotOuvert() === null || !hote.calqueExiste(b.calqueId)) {
-      etatBrouillon.courant = null
-      return null
-    }
-    return b
-  }
+  const ouvert = (): Brouillon | null => brouillonOuvert(hote, etatBrouillon)
 
   return [
     {
@@ -202,14 +217,33 @@ export function commandesHistorique(
          * On garde donc le brouillon OUVERT sur un refus, et on nomme les deux
          * gestes qui débloquent.
          */
-        if (!hote.fusionnerVersLeBas(b.calqueId)) {
+        const fusion = hote.fusionnerVersLeBas(b.calqueId)
+        if (!fusion.fusionne) {
           throw erreur('verrou',
-            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${b.cible} a été refusée — le message du panneau dit laquelle des trois causes (écrêtage, effets, masque) ; le brouillon reste ouvert, tu peux le rejeter`)
+            `la fusion du brouillon (calque ${b.calqueId}) dans le calque ${fusion.cible ?? b.cible} a été refusée — le message du panneau dit laquelle des trois causes (écrêtage, effets, masque) ; le brouillon reste ouvert, tu peux le rejeter`)
         }
         const r = hote.history.fermerLot()
         etatBrouillon.courant = null
         hote.repeindre()
-        return { fusionne: true, operations: r?.n ?? 0, calqueCible: b.cible, opId: r?.opId ?? null }
+        /**
+         * ⚠️ LA CIBLE RENDUE EST CELLE OÙ L'ENCRE A RÉELLEMENT VERSÉ. « Fusionner
+         * vers le bas » désigne le calque D'EN DESSOUS dans l'ordre COURANT de
+         * la pile, pas celui qu'on visait à l'ouverture : un `calques.reordonner`
+         * entre les deux fait verser ailleurs. Rendre `b.cible` était donc un
+         * chiffre juste-en-apparence, du même genre que la pose d'un voyage qui
+         * n'a pas eu lieu (leçon n°78).
+         *
+         * `cibleDemandee` n'apparaît QUE si les deux diffèrent : le dire à
+         * chaque appel noierait le cas normal sous un champ toujours redondant.
+         */
+        const cible = fusion.cible ?? b.cible
+        return {
+          fusionne: true,
+          operations: r?.n ?? 0,
+          calqueCible: cible,
+          ...(cible === b.cible ? {} : { cibleDemandee: b.cible }),
+          opId: r?.opId ?? null,
+        }
       },
     },
     {

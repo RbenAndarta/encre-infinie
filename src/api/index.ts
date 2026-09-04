@@ -7,7 +7,7 @@ import { SESSION_DEFAUT, commandesSession, type Session } from './commandes/sess
 import { commandesDessin } from './commandes/dessin'
 import { commandesVision } from './commandes/vision'
 import { commandesCamera } from './commandes/camera'
-import { commandesHistorique, type Brouillon } from './commandes/historique'
+import { brouillonOuvert, commandesHistorique, type Brouillon } from './commandes/historique'
 import { commandesObjets } from './commandes/objets'
 import { commandesCalques } from './commandes/calques'
 import { boiteDesTraits, resoudreCadre } from './cadre'
@@ -134,7 +134,12 @@ export function creerApi(hote: ApiHote): EncreApi {
    * capture (leçon n°11 : le typecheck ne voit pas cette classe de piège).
    */
   function rejeterBrouillonOuvert(): 'brouillon' | 'lot' | null {
-    const avaitBrouillon = brouillon.courant !== null
+    // LA DÉDUCTION, PAS LE DRAPEAU. `courant` est un pense-bête qui peut avoir
+    // survécu à ce qu'il décrit (un ⌘Z au clavier ferme le lot et retire le
+    // calque sans passer par ici) : le lire nu faisait annoncer « brouillon
+    // rejeté » pour un brouillon qui n'existait plus. C'était le seul endroit
+    // du sous-projet à ne pas passer par `brouillonOuvert`.
+    const avaitBrouillon = brouillonOuvert(hote, brouillon) !== null
     if (!avaitBrouillon && hote.history.lotOuvert() === null) return null
     const r = hote.history.fermerLot()
     brouillon.courant = null
@@ -227,7 +232,18 @@ export function creerApi(hote: ApiHote): EncreApi {
    * deux. Le plafond de membres, lui, ne peut pas être atteint d'ici — 64
    * chemins de 64 sous-chemins font exactement `OBJET_MEMBRES_MAX`.
    */
-  const nommer = (ids: number[], nom: string): number => {
+  const nommer = (ids: number[], nom: string): number | null => {
+    /**
+     * ⚠️ AUCUN TRAIT POSÉ ⇒ AUCUN OBJET. Un `d` qui ne rend pas un seul
+     * sous-chemin (« M 100 100 » seul) laisse `ids` vide : grouper le vide
+     * aurait poussé une op `group` qui ne décrit rien et inscrit dans la méta un
+     * objet sans membre, que `objets.modifier` refuserait ensuite par « ne
+     * contient plus aucun trait vivant » — un nom qui existe sans jamais avoir
+     * rien désigné. `objets.nommer` refuse le même cas, en le disant ; ici,
+     * l'appelant n'a rien demandé de plus que de poser des chemins, donc on se
+     * tait et on ne rend pas d'`opId`.
+     */
+    if (ids.length === 0) return null
     const reg = metas().registre
     const existant = reg.parNom(nom)
     const gid = existant?.groupId ?? hote.nouveauGroupe()

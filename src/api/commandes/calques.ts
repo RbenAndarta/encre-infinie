@@ -1,5 +1,31 @@
-import { SCHEMAS, erreur, type Commande } from '../schema'
+import { OBJET_MEMBRES_MAX, SCHEMAS, erreur, type Commande } from '../schema'
 import type { ApiHote } from '../hote'
+
+/**
+ * COMBIEN DE TRAITS UNE SUPPRESSION DE CALQUE RETIRE EN UN PAS.
+ *
+ * ⚠️ CE PLAFOND EXISTE PARCE QUE LA DÉCOUPE EST INTERDITE ICI. Vider un calque
+ * en plusieurs frames laisserait un calque à moitié vidé sans op d'historique
+ * qui le décrive — de l'encre perdue pour ⌘Z, exactement ce que la leçon n°36
+ * défend. La commande reste donc ATOMIQUE, et c'est son ENTRÉE qui est bornée :
+ * le seul moyen de tenir le contrat de `file.ts` (« une commande atomique a un
+ * coût connu à l'écriture du schéma ») sans mentir sur l'annulation.
+ *
+ * La valeur est celle du plafond de membres d'un objet, et pour la même raison
+ * : c'est ce qu'une commande de la façade efface en un pas sans approcher le
+ * coût d'une capture — 74 ms au temps mur pour 2 048 traits, mesuré au banc sur
+ * un document dont les tuiles sont cuites. Le bouton du panneau, lui, n'a pas
+ * de plafond : il part d'un clic délibéré sur un calque qu'on regarde, pas d'un
+ * modèle qui enchaîne.
+ *
+ * La sortie est nommée par le refus : vider à la gomme, supprimer en plusieurs
+ * fois, ou le faire à la main dans le panneau — et elle est nommée APRÈS les
+ * refus structurels, sans quoi un calque verrouillé ou dernier de sa pile se
+ * verrait conseiller deux portes fermées.
+ *
+ * `OBJET_MEMBRES_MAX` porte le détail de la mesure et la réserve sur `?legacy=1`.
+ */
+export const CALQUE_TRAITS_MAX = OBJET_MEMBRES_MAX
 
 /**
  * LES CALQUES — la pile, telle que le panneau la montre.
@@ -67,19 +93,46 @@ export function commandesCalques(hote: ApiHote): Commande<never, unknown>[] {
       entree: SCHEMAS['calques.supprimer']!.entree,
       description: SCHEMAS['calques.supprimer']!.description,
       /**
-       * ATOMIQUE, ET SON COÛT EST CELUI DE CE QU'ON SUPPRIME — le même que le
-       * bouton du panneau, sur le même chemin. Le découper laisserait un calque
-       * à moitié vidé sans op d'historique qui le décrive, c'est-à-dire de
-       * l'encre perdue pour ⌘Z : la borne de `file.ts` cède ici devant celle de
-       * la leçon n°36, et c'est écrit plutôt que subi.
+       * ATOMIQUE, ET BORNÉE PAR SON ENTRÉE — voir `CALQUE_TRAITS_MAX`. La
+       * découpe est interdite ici (elle laisserait un calque à moitié vidé sans
+       * op d'historique), donc c'est le nombre de traits qui refuse.
        */
       executer: (e: { id: number }) => {
-        if (!hote.calqueExiste(e.id)) throw erreur('inconnu', `aucun calque ${e.id}`)
-        const r = hote.supprimerCalque(e.id)
-        if (r === null) {
+        /**
+         * ⚠️ LES REFUS STRUCTURELS D'ABORD, LE BUDGET EN DERNIER — l'ordre est
+         * un correctif, pas une préférence. Le plafond de traits était testé en
+         * premier : sur un calque chargé QUI EST AUSSI verrouillé ou le dernier
+         * de la pile, le message conseillait deux sorties FERMÉES — la gomme
+         * refuse un calque verrouillé, et le panneau refuse le verrou comme le
+         * dernier calque. On envoyait donc l'appelant contre deux murs.
+         *
+         * Un refus doit nommer une sortie qui existe. Et les deux causes
+         * structurelles sont DISTINGUÉES, comme la revue T7 l'a fait pour les
+         * deux refus d'un repère : elles ne se corrigent pas pareil
+         * (déverrouiller ; créer un calque de plus).
+         */
+        const pile = hote.calques()
+        const rec = pile.find((l) => l.id === e.id)
+        if (rec === undefined) throw erreur('inconnu', `aucun calque ${e.id}`)
+        if (rec.verrouille) {
           throw erreur('verrou',
-            `le calque ${e.id} ne peut pas être supprimé : il est verrouillé, ou c’est le dernier de la pile`)
+            `le calque ${e.id} « ${rec.nom} » est verrouillé — déverrouille-le pour pouvoir le supprimer`)
         }
+        if (pile.length <= 1) {
+          throw erreur('verrou',
+            `le calque ${e.id} « ${rec.nom} » est le dernier de la pile — un document a toujours au moins un calque ; crées-en un autre avant de supprimer celui-ci`)
+        }
+        const n = hote.traitsDuCalque(e.id)
+        if (n > CALQUE_TRAITS_MAX) {
+          throw erreur('budget',
+            `le calque ${e.id} porte ${n} traits, au-delà des ${CALQUE_TRAITS_MAX} qu’une suppression retire en un ` +
+            'pas d’annulation — efface-en une partie d’abord, ou supprime le calque depuis le panneau, ' +
+            'où le geste part d’un clic et peut prendre son temps')
+        }
+        const r = hote.supprimerCalque(e.id)
+        // Les trois causes connues ont été écartées au-dessus : un `null` ici
+        // ne peut venir que d'un état que la façade ne sait pas nommer.
+        if (r === null) throw erreur('interne', `le calque ${e.id} a refusé d’être supprimé, sans cause connue`)
         hote.repeindre()
         return { supprime: e.id, traits: r.traits, opId: r.opId }
       },
