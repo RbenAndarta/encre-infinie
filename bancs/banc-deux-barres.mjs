@@ -51,8 +51,26 @@ const AVANT = [
   'btn-sel-recentrer', 'btn-sel-simplifier', 'btn-sel-meme-couleur', 'btn-sel-meme-brosse',
   'btn-sel-meme-calque', 'btn-sel-inverser',
 ]
-/** Les trois arrivées : deux sorties écrites + la porte du menu. */
-const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus']
+/**
+ * LES ARRIVÉES, chacune datée de la tranche qui l'a posée.
+ *
+ * Trois de cette tranche-ci : deux sorties écrites + la porte du menu.
+ * `btn-sel-zone` est la QUATRIÈME et vient d'ailleurs — la Task 10 du tas 2
+ * (`f27150a`, les sélections nommées) l'a ajoutée au menu « Plus ⋯ » sans
+ * toucher à ce recensement, et le cas 1 rougissait depuis (`dom 39` contre 38
+ * attendus) en accusant une perte qui n'existait pas. Un compte qui tombe faux
+ * ne dit pas QUI est en trop : c'est pourquoi l'oracle ci-dessous nomme
+ * désormais les deux sens — les attendus absents ET les présents inconnus.
+ */
+const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus', 'btn-sel-zone']
+
+/** Le recensement complet de `#selection-bar`, par NOM. Un bouton ajouté à la
+ * barre sans passer par ici se nomme au cas 1 au lieu de faire tomber un
+ * compte. ⚠️ Il ne couvre QUE cette barre : les bascules de la sidebar
+ * (`btn-epaisseur`, `btn-accroche`, `btn-ligne`) vivent dans `#sidebar` et
+ * n'entrent pas dans ce `querySelectorAll` — le cas le mesure plutôt que de le
+ * supposer. */
+const ATTENDUS = [...AVANT, ...NOUVEAUX]
 
 /** Le CONTENU attendu du menu « Plus ⋯ » (maquette n°31 § MENU). */
 const DANS_PLUS = [
@@ -225,14 +243,25 @@ await jouer('BANC DEUX BARRES — une barre par outil, l’ancien modal en préf
 
     /* ── 1. AUCUN BOUTON PERDU — le compte se prend sur le DOCUMENT ── */
     {
-      const inventaire = await page.evaluate(() =>
-        [...document.getElementById('selection-bar').querySelectorAll('button')].map((b) => b.id))
-      const manquants = AVANT.filter((k) => !inventaire.includes(k))
+      const releve = await page.evaluate(() => ({
+        barre: [...document.getElementById('selection-bar').querySelectorAll('button')].map((b) => b.id),
+        // Où vivent les bascules de la sidebar, MESURÉ et non supposé : le cas
+        // 1 ne recense qu'une barre, et il doit dire laquelle.
+        ligneDansLaBarre: document.getElementById('selection-bar')
+          .querySelector('#btn-ligne') !== null,
+        ligneDansLaSidebar: document.getElementById('sidebar')
+          .querySelector('#btn-ligne') !== null,
+      }))
+      const inventaire = releve.barre
+      const manquants = ATTENDUS.filter((k) => !inventaire.includes(k))
+      const inconnus = inventaire.filter((k) => !ATTENDUS.includes(k))
       const arrivees = NOUVEAUX.filter((k) => inventaire.includes(k))
-      j.cas('1 · les 35 boutons d’avant sont TOUS là, plus les 3 arrivées (Valider, Annuler, Plus)',
-        '35 + 3 = 38, aucun id perdu',
-        { dom: inventaire.length, manquants, arrivees },
-        inventaire.length === 38 && manquants.length === 0 && arrivees.length === 3)
+      j.cas('1 · les 35 boutons d’avant sont TOUS là, plus les 4 arrivées (Valider, Annuler, Plus, Zone) — et AUCUN inconnu',
+        `${AVANT.length} + ${NOUVEAUX.length} = ${ATTENDUS.length}, aucun id perdu, aucun id de trop`,
+        { dom: inventaire.length, manquants, inconnus, arrivees },
+        inventaire.length === ATTENDUS.length && manquants.length === 0
+          && inconnus.length === 0 && arrivees.length === NOUVEAUX.length)
+      j.note(`portée du recensement : \`#btn-ligne\` (mode ligne, A8b) est dans la sidebar (${releve.ligneDansLaSidebar}) et JAMAIS dans la barre de sélection (${releve.ligneDansLaBarre}) — il n'entre donc pas dans ce compte ; son bouton est mesuré par banc:mode-ligne`)
     }
 
     /* ── 2. SOUS S, SANS SÉLECTION : les modes et les booléens, rien d'autre ── */

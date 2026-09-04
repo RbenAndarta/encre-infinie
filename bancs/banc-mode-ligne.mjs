@@ -1,5 +1,12 @@
 /**
- * BANC — ⇧ TENU AU POSÉ TRACE UNE LIGNE (A8a).
+ * BANC — ⇧ TENU AU POSÉ TRACE UNE LIGNE (A8a) · ET LE MODE PERSISTANT (A8b).
+ *
+ * Le § 6 est la seconde tranche : le MODE (touche `a`, bouton `#btn-ligne`),
+ * son INDICATEUR et ses TROIS SORTIES. Ce qu'il défend en plus du reste : un
+ * mode est un état, donc il se VOIT (le bouton allumé, mesuré sur le fond
+ * CALCULÉ et pas seulement sur un attribut) et il se QUITTE (la même touche, le
+ * même bouton, Échap) — règle UX de Reda. Et il ne survit pas à un
+ * rechargement, ce qui est une décision et non un oubli.
  *
  * ═══════════════════ CE QUE CE BANC DÉFEND EN PREMIER ═══════════════════
  *
@@ -46,7 +53,7 @@ import { execSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
-import { bougerPointe, choisirOutil, maintenirPointe, obstacle } from './pilote.mjs'
+import { bougerPointe, choisirOutil, maintenirPointe, obstacle, recharger } from './pilote.mjs'
 
 // `fileURLToPath` et JAMAIS `.pathname` : le dépôt vit dans un chemin à
 // ESPACES, et `%20` a déjà rendu un banc aveugle sur cinq cas (leçon n°128).
@@ -316,6 +323,134 @@ async function tracerPuisMaintenir(page, cdp, pts, modif) {
   return { verrou: v, trait: await dernierTrait(page) }
 }
 
+/* ───────────────────── le MODE (A8b) : sondes et gestes ───────────────────── */
+
+/**
+ * L'ÉTAT DU MODE, LU DES DEUX CÔTÉS À LA FOIS — c'est tout l'objet du § 6.
+ *
+ * Le MODÈLE (`__encre.modeLigne()`, une lecture) et l'INDICATEUR (la classe,
+ * l'attribut ARIA et le FOND CALCULÉ). Le fond est là parce qu'un attribut peut
+ * mentir : `.actif` n'est un indicateur que si la règle de feuille
+ * `#sidebar button.actif` le peint vraiment, et c'est le bug 9bis qui a appris
+ * à ne pas croire une classe sur parole.
+ */
+const etatMode = (page) =>
+  page.evaluate(() => {
+    const b = document.getElementById('btn-ligne')
+    return {
+      // TOLÉRANT À L'ABSENCE, motif de `verrou` ci-dessous : « sonde absente »
+      // est une MESURE, pas un saut. C'est ce qui permet au banc de se jouer
+      // ENTIER sur l'arbre nu — un banc qui lève une exception au premier cas
+      // ne montre pas que les suivants tombent, il montre qu'ils n'ont pas
+      // tourné.
+      modele: typeof window.__encre.modeLigne === 'function'
+        ? window.__encre.modeLigne()
+        : 'sonde absente',
+      present: b !== null,
+      actif: b !== null && b.classList.contains('actif'),
+      aria: b === null ? null : b.getAttribute('aria-pressed'),
+      fond: b === null ? null : getComputedStyle(b).backgroundColor,
+    }
+  })
+
+/** Le modèle et l'indicateur disent-ils LA MÊME CHOSE ? C'est la propriété que
+ * le point d'écriture unique existe pour tenir : un bouton qui ne connaîtrait
+ * que ses propres clics divergerait dès la première touche. */
+const accorde = (e) =>
+  e.present === true
+  && e.actif === e.modele
+  && e.aria === (e.modele ? 'true' : 'false')
+
+/** LA TOUCHE — celle que l'aide-mémoire et le titre du bouton annoncent. */
+async function taperMode(page) {
+  await page.keyboard.press('a')
+  await frame(page, 2)
+  return etatMode(page)
+}
+
+/**
+ * LE BOUTON — le chemin de la souris, celui qui n'a pas de lettre à connaître.
+ *
+ * ⚠️ LA SOURIS EST ÉLOIGNÉE AVANT LA MESURE DU FOND, et c'est un CONSTAT, pas
+ * une commodité : `#sidebar button:hover:not(:disabled)` (0,3,1) l'emporte en
+ * spécificité sur `#sidebar button.actif` (0,1,1), donc TANT QUE LE CURSEUR
+ * RESTE SUR LE BOUTON, l'état allumé ne se voit pas — le fond de survol le
+ * recouvre. Le défaut est PRÉEXISTANT et partagé par les trois bascules de la
+ * sidebar (verrou d'épaisseur, accroche, mode ligne) : cette tranche le MESURE
+ * et le signale, elle ne le corrige pas (un diff = un sujet). Le fond relevé
+ * sous le curseur est rendu à part, pour que le rapport le porte.
+ */
+async function cliquerMode(page) {
+  // Le bouton ABSENT est une MESURE : on rend l'état tel quel plutôt que
+  // d'attendre trente secondes qu'un sélecteur inexistant apparaisse.
+  const la = await page.evaluate(() => document.getElementById('btn-ligne') !== null)
+  if (!la) return etatMode(page)
+  await page.click('#btn-ligne')
+  await page.waitForTimeout(80)
+  await frame(page, 2)
+  const sousCurseur = await etatMode(page)
+  await page.mouse.move(640, 740)
+  await page.waitForTimeout(60)
+  await frame(page, 1)
+  return { ...(await etatMode(page)), fondSousCurseur: sousCurseur.fond }
+}
+
+/** ÉCHAP — la troisième porte, et la seule qui ne demande pas de se souvenir
+ * d'où l'on est entré. */
+async function echapper(page) {
+  await page.keyboard.press('Escape')
+  await frame(page, 2)
+  return etatMode(page)
+}
+
+/**
+ * ÉCHAP *PENDANT* UN TRAIT — l'ordre que la chaîne d'Échap revendique : le plus
+ * INTÉRIEUR d'abord. Le trait tombe, le mode reste. Rend le compte de traits
+ * avant/après (vérité DOCUMENT, leçon n°48) et l'état du mode lu pendant que la
+ * pointe est encore posée.
+ */
+async function tracerPuisEchap(page, cdp, pts) {
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  const avant = await dernierTrait(page)
+  await geste(cdp, pts, { sansRelache: true })
+  await page.keyboard.press('Escape')
+  await frame(page, 2)
+  const mode = await etatMode(page)
+  const d = pts[pts.length - 1]
+  await relacher(cdp, d[0], d[1])
+  await frame(page, 3)
+  const apres = await dernierTrait(page)
+  return {
+    mode,
+    traitsAvant: avant === null ? 0 : avant.n,
+    traitsApres: apres === null ? 0 : apres.n,
+  }
+}
+
+/**
+ * LE MODE BASCULÉ *PENDANT* LE GESTE — la preuve du latch, côté mode.
+ *
+ * Le posé décide, une fois. Le geste continue ensuite avec le mode inversé : le
+ * trait rangé doit être celui qu'annonçait le POSÉ, jamais celui de l'état
+ * courant. Écrit comme `tracerPuisPresserShift` — posé seul, puis les
+ * mouvements un à un — pour que la touche tombe au MILIEU du geste.
+ */
+async function tracerPuisBasculerMode(page, cdp, pts) {
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  await geste(cdp, pts.slice(0, 1), { sansRelache: true })
+  const coupe = Math.floor(pts.length / 2)
+  for (let i = 1; i < pts.length; i++) {
+    if (i === coupe) await page.keyboard.press('a')
+    await bougerPointe(cdp, pts[i][0], pts[i][1], { pression: pts[i][2] })
+  }
+  const d = pts[pts.length - 1]
+  await relacher(cdp, d[0], d[1])
+  await frame(page, 3)
+  return { trait: await dernierTrait(page), mode: await etatMode(page) }
+}
+
 const identite = () => ({
   build: execSync('git rev-parse --short HEAD').toString().trim(),
   propre: execSync('git status --porcelain -- src').toString().trim() === '',
@@ -516,7 +651,198 @@ await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
     j.cas('polarité · SANS ⇧, le même cercle maintenu se cristallise bien (sinon l’absence ne dirait rien)',
       'verrou vrai', JSON.stringify(qsNu.verrou), qsNu.verrou === true)
 
-    /* ── 6. LES CONTRE-PREUVES (leçon n°95) ── */
+    /* ══════════ 6. LE MODE PERSISTANT (A8b) : trois portes, un indicateur ══════════ */
+
+    /**
+     * PRÉMISSE — le mode est ÉTEINT à l'ouverture, et les deux côtés le disent.
+     * C'est aussi le premier des deux cas qui prouvent la NON-PERSISTANCE : ici
+     * sur un onglet neuf, plus bas après un rechargement explicite.
+     */
+    const m0 = await etatMode(page)
+    j.cas('mode · prémisse — éteint à l’ouverture, modèle et indicateur d’accord',
+      'modèle false · bouton présent, sans classe `actif`, aria-pressed="false"',
+      JSON.stringify(m0),
+      m0.present && m0.modele === false && accorde(m0))
+
+    /**
+     * PRÉMISSE D'ATTEIGNABILITÉ — un indicateur hors de l'écran n'en est pas un.
+     * La sidebar est une colonne centrée : chaque bouton ajouté la fait grandir
+     * de 44 px (34 de bouton + 10 de gouttière), 22 de chaque côté. Le cas
+     * mesure le rectangle RÉEL plutôt que de raisonner sur le CSS.
+     */
+    const rect = await page.evaluate(() => {
+      const s = document.getElementById('sidebar')
+      const b = document.getElementById('btn-ligne')
+      const r = s === null ? null : s.getBoundingClientRect()
+      const rb = b === null ? null : b.getBoundingClientRect()
+      return {
+        haut: r === null ? NaN : r.top,
+        bas: r === null ? NaN : r.bottom,
+        h: window.innerHeight,
+        bx: rb === null ? NaN : rb.x,
+        by: rb === null ? NaN : rb.y,
+        bw: rb === null ? 0 : rb.width,
+      }
+    })
+    j.cas('mode · le bouton est ATTEIGNABLE — la sidebar tient entièrement dans la fenêtre',
+      `0 ≤ haut et bas ≤ ${rect.h} · bouton de largeur > 0`,
+      `sidebar [${rect.haut.toFixed(0)} ; ${rect.bas.toFixed(0)}] · bouton (${rect.bx.toFixed(0)}, ${rect.by.toFixed(0)}) l=${rect.bw.toFixed(0)}`,
+      rect.haut >= 0 && rect.bas <= rect.h && rect.bw > 0)
+
+    /* ── 6.1 LA TOUCHE ── */
+    const mTouche = await taperMode(page)
+    j.cas('mode · la touche `a` ARME le mode, et le bouton s’allume avec lui',
+      'modèle true · classe `actif` · aria-pressed="true" · fond CHANGÉ',
+      `${JSON.stringify(mTouche)} (fond éteint ${m0.fond})`,
+      mTouche.modele === true && accorde(mTouche) && mTouche.fond !== m0.fond)
+
+    const ligneMode = await tracer(page, cdp, sinusoide(), {})
+    const eLigneMode = empreinte(ligneMode)
+    j.cas('mode · armé, le MÊME geste sinueux SANS ⇧ range les 17 points d’une droite',
+      `${LIGNE_PTS} points et ≤ ${DROITE_CAP_MAX} changement de cap`,
+      ligneMode === null ? 'aucun trait' : `${eLigneMode.n} points · ${eLigneMode.changements} changements · étendue ${eLigneMode.etendue}`,
+      ligneMode !== null && eLigneMode.n === LIGNE_PTS && eLigneMode.changements <= DROITE_CAP_MAX)
+
+    const mTouche2 = await taperMode(page)
+    j.cas('mode · la MÊME touche en sort — la sortie que la règle UX exige',
+      'modèle false · bouton éteint · fond revenu à celui de l’état éteint',
+      JSON.stringify(mTouche2),
+      mTouche2.modele === false && accorde(mTouche2) && mTouche2.fond === m0.fond)
+
+    /**
+     * ET LE NEUTRE TIENT *APRÈS* AVOIR ÉTÉ ALLUMÉ — le cas de non-régression qui
+     * compte le plus pour cette tranche. Le § 1 mesure le neutre d'un onglet qui
+     * n'a jamais connu le mode ; celui-ci mesure qu'ÉTEINDRE rend exactement le
+     * chemin d'avant, au bit, et pas « presque ».
+     */
+    const apresExtinction = await tracer(page, cdp, sinusoide(), {})
+    const eApresExt = empreinte(apresExtinction)
+    j.cas('mode · ÉTEINT après usage, le tracé sinueux range de nouveau les octets du TÉMOIN, au bit',
+      eBase === null ? '(pas de témoin)' : `${eBase.n} points, identiques au bit`,
+      apresExtinction === null ? 'aucun trait' : `${eApresExt.n} points · ${
+        base === null ? 'sans témoin'
+          : JSON.stringify(apresExtinction.pts) === JSON.stringify(base.neutre.pts) ? 'identiques' : 'DIVERGENTS'}`,
+      base !== null && apresExtinction !== null
+        && JSON.stringify(apresExtinction.pts) === JSON.stringify(base.neutre.pts))
+
+    /* ── 6.2 LE BOUTON — la seconde porte, et le MÊME modèle ── */
+    const mBouton = await cliquerMode(page)
+    j.cas('mode · le BOUTON arme le même modèle que la touche (un seul écrivain), et peint le même fond',
+      'modèle true · bouton allumé · MÊME fond que par la touche',
+      JSON.stringify(mBouton),
+      mBouton.modele === true && accorde(mBouton) && mBouton.fond === mTouche.fond)
+    j.note(`survol : sous le curseur, le bouton fraîchement cliqué rend ${mBouton.fondSousCurseur} au lieu de ${mBouton.fond} — \`#sidebar button:hover:not(:disabled)\` (0,3,1) bat \`.actif\` (0,1,1). Défaut PRÉEXISTANT des trois bascules de la sidebar, signalé et non corrigé ici (un diff = un sujet)`)
+
+    const ligneBouton = await tracer(page, cdp, sinusoide(), {})
+    const eLigneBouton = empreinte(ligneBouton)
+    j.cas('mode · armé PAR LE BOUTON, le tracé sans ⇧ est une droite lui aussi',
+      `${LIGNE_PTS} points et ≤ ${DROITE_CAP_MAX} changement de cap`,
+      ligneBouton === null ? 'aucun trait' : `${eLigneBouton.n} points · ${eLigneBouton.changements} changements`,
+      ligneBouton !== null && eLigneBouton.n === LIGNE_PTS && eLigneBouton.changements <= DROITE_CAP_MAX)
+
+    const mBouton2 = await cliquerMode(page)
+    j.cas('mode · le MÊME bouton en sort',
+      'modèle false · bouton éteint', JSON.stringify(mBouton2),
+      mBouton2.modele === false && accorde(mBouton2))
+
+    /* ── 6.3 ÉCHAP — la troisième porte, et son ORDRE ── */
+    const mAvantEchap = await taperMode(page)
+    const mEchap = await echapper(page)
+    j.cas('mode · ÉCHAP hors trait en sort, et éteint le bouton avec',
+      'armé avant, modèle false et bouton éteint après',
+      `avant ${mAvantEchap.modele} → après ${JSON.stringify(mEchap)}`,
+      mAvantEchap.modele === true && mEchap.modele === false && accorde(mEchap))
+
+    /**
+     * L'ORDRE, MESURÉ (constat D4) : Échap défait le plus INTÉRIEUR d'abord. Un
+     * trait sous la pointe est plus intérieur qu'un mode d'outil, donc un Échap
+     * PENDANT un trait annule le trait ET GARDE le mode — c'est le second coup
+     * qui quitterait le mode.
+     */
+    await taperMode(page)
+    const pendant = await tracerPuisEchap(page, cdp, sinusoide())
+    j.cas('mode · ÉCHAP pendant un trait annule LE TRAIT et GARDE le mode (le plus intérieur d’abord)',
+      'aucun trait ajouté au document ET modèle toujours true',
+      `traits ${pendant.traitsAvant} → ${pendant.traitsApres} · mode ${JSON.stringify(pendant.mode)}`,
+      pendant.traitsApres === pendant.traitsAvant
+        && pendant.mode.modele === true && accorde(pendant.mode))
+
+    const mSecondEchap = await echapper(page)
+    j.cas('mode · …et le SECOND Échap, pointe levée, quitte bien le mode',
+      'modèle false · bouton éteint', JSON.stringify(mSecondEchap),
+      mSecondEchap.modele === false && accorde(mSecondEchap))
+
+    /* ── 6.4 LE LATCH — basculer PENDANT un geste ne change pas CE geste ── */
+    const basculeEteint = await tracerPuisBasculerMode(page, cdp, sinusoide())
+    const eBasculeEteint = empreinte(basculeEteint.trait)
+    j.cas('latch · le mode ÉTEINT au posé puis armé en cours — le trait reste un tracé libre',
+      `≥ ${ONDULE_MIN} changements de cap, et le mode est bien armé au relâché`,
+      basculeEteint.trait === null ? 'aucun trait'
+        : `${eBasculeEteint.n} points · ${eBasculeEteint.changements} changements · mode ${basculeEteint.mode.modele}`,
+      basculeEteint.trait !== null && eBasculeEteint.changements >= ONDULE_MIN
+        && basculeEteint.mode.modele === true)
+
+    const basculeArme = await tracerPuisBasculerMode(page, cdp, sinusoide())
+    const eBasculeArme = empreinte(basculeArme.trait)
+    j.cas('latch · le mode ARMÉ au posé puis éteint en cours — le trait reste une DROITE',
+      `${LIGNE_PTS} points et ≤ ${DROITE_CAP_MAX} changement, et le mode est bien éteint au relâché`,
+      basculeArme.trait === null ? 'aucun trait'
+        : `${eBasculeArme.n} points · ${eBasculeArme.changements} changements · mode ${basculeArme.mode.modele}`,
+      basculeArme.trait !== null && eBasculeArme.n === LIGNE_PTS
+        && eBasculeArme.changements <= DROITE_CAP_MAX && basculeArme.mode.modele === false)
+
+    /**
+     * ── 6.5 LE MODE NE SURVIT PAS À UN RECHARGEMENT, et c'est une DÉCISION ──
+     *
+     * C'est un mode de GESTE, pas une préférence : retrouver sa brosse en mode
+     * ligne à la session suivante, sans se souvenir de l'avoir armé, serait un
+     * état sans cause visible. Le verrou d'épaisseur fait le choix inverse et
+     * c'est cohérent — lui décrit une propriété du DESSIN.
+     *
+     * ⚠️ CAS DESTRUCTEUR, DONC EN DERNIER (leçon n°143) : il remplace le
+     * document. Tout ce qui suit ne lit plus que des mesures déjà prises.
+     */
+    const mAvantRechargement = await taperMode(page)
+    await recharger(page, { query: SEMIS })
+    const mApresRechargement = await etatMode(page)
+    j.cas('mode · il NE SURVIT PAS à un rechargement (mode de geste, pas préférence)',
+      'armé avant, éteint après — modèle et bouton',
+      `avant ${mAvantRechargement.modele} → après ${JSON.stringify(mApresRechargement)}`,
+      mAvantRechargement.modele === true
+        && mApresRechargement.modele === false && accorde(mApresRechargement))
+
+    /* ── 7. LES CONTRE-PREUVES (leçon n°95) ── */
+
+    /**
+     * L'ORACLE DE L'INDICATEUR, SABORDÉ (leçon n°104) : on lui présente un
+     * bouton VOISIN de la sidebar, éteint, en prétendant qu'il porte le mode.
+     * S'il l'accepte, `accorde` ne mesure pas ce qu'il prétend et les huit cas
+     * du § 6 ne prouvent rien.
+     */
+    const voisin = await page.evaluate(() => {
+      const b = document.getElementById('btn-accroche')
+      return {
+        modele: true, // on lui MENT : « le mode est armé »
+        present: b !== null,
+        actif: b !== null && b.classList.contains('actif'),
+        aria: b === null ? null : b.getAttribute('aria-pressed'),
+      }
+    })
+    j.cas('contre-preuve · l’oracle de l’indicateur DOIT refuser un bouton qui ne porte pas `actif`',
+      'l’oracle accorde un bouton éteint à un modèle armé', JSON.stringify(voisin),
+      accorde(voisin), { contrePreuve: true })
+
+    /**
+     * ET L'ORACLE DU FOND, sabordé de même : le fond de l'état ÉTEINT confondu
+     * avec celui de l'état ALLUMÉ doit tomber. Sans lui, « fond CHANGÉ » serait
+     * vrai d'une règle de feuille qui ne peint rien.
+     */
+    j.cas('contre-preuve · le fond du bouton ÉTEINT confondu avec celui de l’ALLUMÉ DOIT tomber',
+      'l’oracle voit un changement de fond là où il n’y en a pas',
+      `les DEUX mesures éteintes : ${m0.fond} vs ${mTouche2.fond} (allumé : ${mTouche.fond})`,
+      m0.fond !== mTouche2.fond, { contrePreuve: true })
+
+    /* ── 7bis. LES CONTRE-PREUVES DE LA TRANCHE A8a ── */
     j.cas('contre-preuve · l’oracle du compte DOIT refuser 18 points là où il en attend 17',
       `${LIGNE_PTS + 1} accepté comme ${LIGNE_PTS}`, `${LIGNE_PTS + 1} vs ${LIGNE_PTS}`,
       LIGNE_PTS + 1 === LIGNE_PTS, { contrePreuve: true })

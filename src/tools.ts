@@ -762,6 +762,11 @@ export interface ShellHooks {
    * bouton, QuickMenu) : ce crochet ne fait que le DEMANDER, le reflet revient
    * par `setThicknessLock`. */
   onToggleThickness(): void
+  /** Bascule le MODE LIGNE (A8b). Même contrat que le verrou juste au-dessus :
+   * l'état vit dans main.ts — il est lu au posé de chaque trait —, il a trois
+   * entrées (touche `a`, ce bouton, Échap) et ce crochet ne fait que le
+   * DEMANDER ; le reflet revient par `setModeLigne`. */
+  onToggleModeLigne(): void
 }
 
 // `sel-reglages` (vague 6, T8) entre ici et nulle part ailleurs : ouverture,
@@ -1114,6 +1119,12 @@ export class Tools {
    * elle passait un jour à `true`, ce mémo verrait la différence et corrigerait
    * le DOM. */
   private lockMemo = false
+  private ligneBtn!: HTMLButtonElement
+  /** Miroir du MODE LIGNE (A8b) — mémoïsé exactement comme `lockMemo`, et
+   * initialisé à `false` en accord avec le HTML (`aria-pressed="false"`, pas de
+   * classe `actif`) ET avec la valeur de départ de main.ts, qui le pousse
+   * explicitement après l'installation. */
+  private ligneMemo = false
   /** Pastille flottante de valeur, UNE PAR CURSEUR. `owner` = le pointeur qui
    * l'a allumée (aucun autre ne peut l'éteindre) ; `rect` = le rectangle du
    * curseur, lu UNE fois au posé (la sidebar est fixe pendant le geste), donc
@@ -1587,6 +1598,10 @@ export class Tools {
     // haute — pas de rafale (une bascule ne se répète pas).
     this.lockBtn = document.getElementById('btn-epaisseur') as HTMLButtonElement
     press(this.lockBtn, shell.onToggleThickness)
+    // Mode ligne (A8b) : même `press` que le verrou d'à côté, pour la même
+    // raison — une bascule ne se répète pas.
+    this.ligneBtn = document.getElementById('btn-ligne') as HTMLButtonElement
+    press(this.ligneBtn, shell.onToggleModeLigne)
 
     // ——— popover brosses ———
     const host = document.getElementById('brosses') as HTMLDivElement
@@ -1965,6 +1980,22 @@ export class Tools {
     this.lockMemo = on
     this.lockBtn.classList.toggle('actif', on)
     this.lockBtn.setAttribute('aria-pressed', on ? 'true' : 'false')
+  }
+
+  /**
+   * Reflet du MODE LIGNE (A8b) — le motif du verrou juste au-dessus, ligne pour
+   * ligne, et pour ses raisons : POUSSÉ par main.ts, jamais déduit ici (`a` et
+   * Échap le basculent sans passer par le bouton, et un indicateur qui ne
+   * connaîtrait que ses propres clics mentirait dès la première touche), et
+   * l'état actif passe par la RÈGLE DE FEUILLE (`#sidebar button.actif`),
+   * jamais par un `cssText` — c'était exactement le bug 9bis, où un fond écrit
+   * à la main battait la règle.
+   */
+  setModeLigne(on: boolean): void {
+    if (on === this.ligneMemo) return
+    this.ligneMemo = on
+    this.ligneBtn.classList.toggle('actif', on)
+    this.ligneBtn.setAttribute('aria-pressed', on ? 'true' : 'false')
   }
 
   setHistoryState(canUndo: boolean, canRedo: boolean): void {

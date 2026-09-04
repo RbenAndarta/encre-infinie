@@ -5821,6 +5821,46 @@ function setThicknessLock(on: boolean): void {
 }
 
 /**
+ * MODE LIGNE (A8b) — la brosse trace des lignes droites tant qu'il est armé.
+ *
+ * Déclaré ICI pour la raison du verrou juste au-dessus : le bouton de la
+ * sidebar est ensemencé au retour de `tools.install`, et une variable que le
+ * couloir `tools.install → clearSelection` peut atteindre et qui serait
+ * déclarée plus bas est en zone morte temporelle (leçon n°11, trois récidives,
+ * que le typecheck ne voit PAS).
+ *
+ * ⚠️ IL NE SE PERSISTE PAS, et c'est une décision. C'est un mode de GESTE, pas
+ * une préférence : retrouver sa brosse en mode ligne à la session suivante
+ * serait un état sans cause visible. Le verrou d'épaisseur (`k`) fait le choix
+ * inverse et c'est cohérent — lui décrit une propriété du DESSIN, celui-ci
+ * décrit ce que la main est en train de faire. Aucun appel à `persist` ni à
+ * `localStorage` dans cette tranche : le rechargement l'éteint par construction,
+ * et un cas de banc le mesure.
+ */
+let modeLigne = false
+
+/**
+ * SEUL ÉCRIVAIN du mode (doctrine 4.9, celle de `setThicknessLock` juste
+ * au-dessus, de `setEraserAllLayers` et de `setSelMode`) : la touche, le bouton
+ * de la sidebar et Échap passent tous par ici, donc l'indicateur ne peut pas
+ * diverger du modèle. Un bouton qui ne connaîtrait que ses propres clics
+ * mentirait dès la première touche.
+ *
+ * La garde d'égalité est ce qui rend l'appel IDEMPOTENT — Échap l'appelle sans
+ * savoir si le mode était allumé, et un toast à chaque Échap serait du bruit.
+ * C'est aussi pourquoi l'ensemencement de l'indicateur, plus bas, pousse
+ * `tools.setModeLigne` en direct : passer par ici serait un no-op.
+ */
+function setModeLigne(on: boolean): void {
+  if (on === modeLigne) return
+  modeLigne = on
+  tools.setModeLigne(on)
+  toast(on
+    ? 'Mode ligne — chaque trait est une droite (A ou Échap pour sortir)'
+    : 'Mode ligne quitté')
+}
+
+/**
  * Les crochets de la coquille, NOMMÉS pour la même raison que `layerOps`
  * (tranche 4.10) : le QuickMenu doit annuler et rétablir par le chemin qui
  * porte DÉJÀ le verrou de geste et son message, jamais par un `history.undo()`
@@ -5873,6 +5913,10 @@ const shellHooks: ShellHooks = {
       return false
     },
     onToggleThickness: () => setThicknessLock(!thicknessLock),
+    // MÊME motif que le verrou juste au-dessus (A8b) : le bouton DEMANDE la
+    // bascule, il ne décide pas — l'état vit ici, il est lu au posé de chaque
+    // trait, et son reflet revient par `tools.setModeLigne`.
+    onToggleModeLigne: () => setModeLigne(!modeLigne),
 }
 tools.install(() => {
   updateEraserCursor(-100, -100)
@@ -5887,6 +5931,12 @@ tools.install(() => {
 // variable), pas deux. Si quelqu'un la met un jour à `true`, le bouton suivra
 // sans qu'on ait à penser à modifier aussi le HTML.
 setThicknessLock(thicknessLock)
+// Le mode ligne s'ensemence de même, mais SANS passer par `setModeLigne` : sa
+// garde d'égalité en ferait un no-op, et le bouton ne serait jamais poussé. Le
+// reflet a donc une source unique (cette variable) comme le verrou, et un
+// `modeLigne` initialisé à `true` un jour allumerait le bouton sans qu'on ait à
+// toucher au HTML. Aucun toast : `toast` lit `toastEl`, déclaré plus bas.
+tools.setModeLigne(modeLigne)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
@@ -17164,6 +17214,13 @@ surface.addEventListener('pointerdown', (e) => {
    * dans ce fichier, à la branche du marquee. Le cutter, lui, emploie ⌥ PENDANT
    * le tracé, ce qui est une autre question.
    *
+   * ⚠️ DEUX PORTES, UN SEUL LATCH (A8b) : le MODE (`modeLigne`, touche `a` ou
+   * bouton) et ⇧ TENU mènent au même drapeau, et le mode ne change RIEN au coût
+   * par frame — c'est toujours une seule lecture au posé, pas une lecture par
+   * `pointermove`. ⇧ reste utilisable mode éteint (un trait droit sans armer
+   * quoi que ce soit) ; basculer le mode PENDANT un trait ne change pas ce
+   * trait-là, puisque le latch est déjà pris. Les deux cas sont au banc.
+   *
    * ⚠️ APRÈS `livePoints = [ingerer(…)]`, jamais avant : `ligneDownP` lit la
    * LARGEUR déjà filtrée du premier point, celle que le trait portera de toute
    * façon. Le bloc du Ruler Snap qui sépare les deux ne touche que les canaux
@@ -17190,7 +17247,7 @@ surface.addEventListener('pointerdown', (e) => {
    * géométrie parfaite sans qu'on puisse la voir serait un état sans indicateur
    * (règle UX de Reda). Même raisonnement que son exclusion du Ruler Snap.
    */
-  ligneArmee = !liveIsErase && e.shiftKey
+  ligneArmee = !liveIsErase && (modeLigne || e.shiftKey)
   ligneDownX = e.clientX
   ligneDownY = e.clientY
   ligneDownP = livePoints[0]![2]!
@@ -24109,6 +24166,26 @@ window.addEventListener('keydown', (e) => {
   // Même filtre que `q` vingt lignes plus bas, pour la même raison.
   if (e.key === 'k' && !e.repeat) setThicknessLock(!thicknessLock)
   /**
+   * `a` — MODE LIGNE (A8b), « Aligné ». Même filtre `!e.repeat` que `k`, et
+   * pour la même raison : maintenue, la touche inverserait l'état trente fois
+   * par seconde et l'indicateur clignoterait.
+   *
+   * ⚠️ CE N'EST PAS `r`, ET C'EST UN ÉCART AU BRIEF ARGUMENTÉ. `r` est PRISE :
+   * `nav.ts` (T24) arme `rotHeld` sur `e.code === 'KeyR'` sans modificateur —
+   * `R` tenu + glisser TOURNE le canevas, et l'aide-mémoire l'annonce
+   * (« R + glisser »). Le grep du brief ne cherchait que `e.key === 'r'`, qui
+   * ne voit pas un écouteur écrit en `e.code`. La partager aurait fait basculer
+   * le mode à CHAQUE rotation à la souris — le double raccourci silencieux que
+   * le brief demande justement d'éviter. `a` est libre (le `⌘A` de « tout
+   * sélectionner » sort au-dessus sur `metaKey`), atteignable de la main gauche
+   * pendant que la droite tient le stylet, et porte un sens : le trait est
+   * ALIGNÉ sur une droite. La lettre reste un arbitrage pour Reda au gate.
+   *
+   * Minuscule seulement, comme `k` : `A` (⇧ tenu) ne bascule rien — et sous ⇧
+   * le trait est déjà une ligne sans armer quoi que ce soit.
+   */
+  if (e.key === 'a' && !e.repeat) setModeLigne(!modeLigne)
+  /**
    * `⇧R` : REDRESSER le canevas (T24) — le jumeau clavier de la pastille, même
    * chemin, même message. `r` seul reste LIBRE pour la rotation à la souris
    * (`nav.ts` n'arme son latch que sans modificateur), donc les deux touches
@@ -24493,6 +24570,32 @@ window.addEventListener('keydown', (e) => {
       syncBoolButtons()
       toast('Composition désarmée')
     }
+    /**
+     * LE MODE LIGNE (A8b) SORT PAR ÉCHAP — ici, et pas plus haut.
+     *
+     * ORDRE : Échap défait toujours le plus INTÉRIEUR d'abord. Un trait sous la
+     * pointe est plus intérieur qu'un mode d'outil, donc le `if (drawing)`
+     * ci-dessus garde son `return` : ÉCHAP PENDANT UN TRAIT ANNULE LE TRAIT ET
+     * GARDE LE MODE. Les gestes tenus (gomme, transformation, tracé de lasso,
+     * lame) et les modes qui recouvrent l'écran passent devant pour la même
+     * raison.
+     *
+     * ⚠️ SANS `return`, ET C'EST UN ÉCART AU BRIEF ARGUMENTÉ. Le brief écrivait
+     * ce bloc avec un `return` « avant la désélection ». Placé là, il aurait
+     * volé le `clearSelection` que les deux blocs juste au-dessus attendent :
+     * `lassoActive` et `cutActive` s'éteignent SANS return précisément pour
+     * tomber dedans, et un Échap sur un tracé de lasso mode ligne allumé aurait
+     * cessé de vider la sélection — une régression conditionnée par un état
+     * d'outil, invisible tant que le mode est éteint. Le motif employé est
+     * celui des autres états ARMÉS de cette fin de chaîne (`selBool`
+     * juste au-dessus, `pipetteArmed` juste en dessous) : on désarme, on ne
+     * consomme pas la touche.
+     *
+     * Conséquence assumée, à porter au gate : mode allumé, un Échap éteint le
+     * mode EN MÊME TEMPS qu'il désélectionne et referme les popovers. Le toast
+     * de `setModeLigne` et l'extinction du bouton le disent tous les deux.
+     */
+    if (modeLigne) setModeLigne(false)
     /**
      * ET C'EST ELLE QUI ÉTEINT LES GESTES — six d'un coup, sans qu'aucun soit
      * nommé ici. La liste est écrite parce qu'elle s'est déjà fait lire de
@@ -26756,6 +26859,14 @@ app.ticker.add(
    * Un succès indiscernable d'un échec est un bug (leçon n°64).
    */
   quickShapeVerrou: () => quickShaped,
+  /**
+   * LE MODÈLE DU MODE LIGNE (A8b) — une LECTURE, et rien d'autre : le banc le
+   * bascule par la touche et par le bouton, c'est-à-dire par les chemins de
+   * l'utilisateur (un banc ne doit jamais pouvoir prouver un chemin qu'il n'a
+   * pas). Elle existe pour que « le bouton dit vrai » soit mesurable : sans le
+   * modèle en face, l'indicateur ne pourrait être comparé qu'à lui-même.
+   */
+  modeLigne: () => modeLigne,
   guides: () => guidesLecture(),
   guidesOps: guidesBanc,
   /**

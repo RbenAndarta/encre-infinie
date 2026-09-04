@@ -4272,6 +4272,14 @@
       <button id="btn-epaisseur" title="Verrou d'épaisseur — garder le trait à la même épaisseur à l'écran quel que soit le zoom (k)" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="1.6"/><path d="M7.2 9V6.9a2.8 2.8 0 0 1 5.6 0V9"/><path d="M7.6 12.8h4.8" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
+      <!-- MODE LIGNE (tas 2, A8b) : ⇧ tenu au posé convient à UN trait, pas à
+           vingt. Ici parce que c'est un comportement du TRAIT, comme le verrou
+           d'épaisseur juste au-dessus. Un mode est un état : le bouton allumé
+           EST son indicateur (classe `actif`, jamais de style écrit à la main —
+           bug 9bis), et le titre porte sa touche ET ses sorties. Règle. -->
+      <button id="btn-ligne" title="Mode ligne (A) — chaque trait est une droite. A ou Échap pour sortir" aria-pressed="false">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.2 14 7.4 5.6h5.2l4.2 8.4z"/><path d="M3.2 14h13.6" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
       <!-- ACCROCHER LES TRAITS (vague 6, T19) — le « Ruler Snap » d'Endless
            Paper : le PREMIER point d'un tracé s'aimante au trait voisin, et le
            DERNIER au relâché. Ici parce que c'est un comportement du TRAIT,
@@ -5561,6 +5569,11 @@
             <dd>Opacité −5 % / +5 %</dd>
             <dt>k</dt>
             <dd>Verrou d'épaisseur</dd>
+            <dt>A</dt>
+            <dd>Mode ligne — chaque trait est une droite (A ou Échap pour
+              sortir)</dd>
+            <dt>⇧ tenu au posé</dt>
+            <dd>Ce trait-là est une droite, sans armer le mode</dd>
             <dt>Échap</dt>
             <dd>Pendant un trait : annuler le trait — forme QuickShape
               comprise, c'est ainsi qu'on refuse une forme qui vient de
