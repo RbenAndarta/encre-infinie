@@ -1708,8 +1708,11 @@ export function poserLeBloc(): void {
   // CE QUI N'A PAS ÉTÉ POSÉ se dit AVEC ce qui l'a été : un bloc où il manque
   // la moitié des signes ne doit pas sortir sous un message de succès nu.
   const manquant = ennuis()
+  // A15 — « en contours » se redit ICI, au seul endroit où l'utilisateur
+  // regarde forcément après avoir cliqué « Terminé » : la dernière occasion de
+  // lire ce que le bloc est devenu.
   hote?.toast(
-    `Texte posé — ${n} trait${n > 1 ? 's' : ''} (un seul ⌘Z les retire)` +
+    `Texte posé en contours — ${n} trait${n > 1 ? 's' : ''} (un seul ⌘Z les retire)` +
       (manquant === null ? '' : ` · ${manquant}`),
   )
   fermerComposition()
@@ -2223,6 +2226,15 @@ function phrase(): string {
   const nGlyphes = mise.poses.length
   const mal = ennuis()
   return (
+    // A15 (constat n°13) — L'ANNONCE VIENT EN TÊTE, avant la fiche technique.
+    // Elle était écrite dans `#tx-vide`, que `majPanneau` masque dès qu'une
+    // composition s'ouvre : elle ne prévenait donc que ceux qui n'avaient pas
+    // encore de texte. Ce que Reda a vu (« il se vectorise de manière très
+    // sale ») n'est pas un défaut de rendu, c'est le CONTOUR de la 8.7 —
+    // annoncé après coup par le bandeau, jamais avant. Un refus muet est
+    // indiscernable d'un bug (leçon n°64) ; un refus annoncé APRÈS l'est
+    // presque autant.
+    `Posé en CONTOURS — chaque lettre devient des traits, pas des lettres pleines. ` +
     `${p.famille} ${p.style}, ${etat.taille} px de dessin, contour de ${etat.epaisseur} px. ` +
     `${composition.texte.length} caractère${composition.texte.length > 1 ? 's' : ''}, ` +
     `${mise.lignes.length} ligne${mise.lignes.length > 1 ? 's' : ''}, ${nGlyphes} glyphe${nGlyphes > 1 ? 's' : ''} ` +

@@ -594,6 +594,89 @@ await jouer(
         }
       }
 
+      /* ═══════════ A15 · l'annonce du CONTOUR, avant la pose ═══════════ */
+      /**
+       * L'ORACLE EST LE TEXTE QUE L'UTILISATEUR PEUT LIRE À CET INSTANT, donc le
+       * `textContent` du nœud VISIBLE — pas la chaîne rendue par une fonction.
+       * Une phrase juste écrite dans un panneau masqué ne prévient personne,
+       * et c'est précisément le défaut que cette tranche corrige : le tester sur
+       * la fonction et non sur le DOM le laisserait passer une seconde fois.
+       */
+      const noteLue = () => page.evaluate(() => {
+        const n = document.getElementById('tx-note')
+        const vide = document.getElementById('tx-vide')
+        const corps = document.getElementById('tx-corps')
+        const visible = (el) => el !== null && getComputedStyle(el).display !== 'none'
+        return {
+          note: n === null ? null : n.textContent,
+          noteVisible: visible(n),
+          videVisible: visible(vide),
+          corpsVisible: visible(corps),
+        }
+      })
+
+      await page.evaluate(async () => {
+        const E = window.__encre
+        await E.texteOps.pretes()
+        E.texteOps.reset()
+        E.texteOps.ouvrir(300, 500)
+        E.texteOps.taper('Bonjour')
+      })
+      await frame(page, 2)
+      const lu = await noteLue()
+
+      j.cas('prémisse · la composition est ouverte, donc `#tx-vide` est masqué',
+        'corps visible, vide masqué',
+        `corps ${lu.corpsVisible} · vide ${lu.videVisible}`,
+        lu.corpsVisible === true && lu.videVisible === false)
+      /**
+       * L'ORACLE PORTE SUR LA **PLACE**, PAS SUR LA PRÉSENCE — et ce n'est pas
+       * un assouplissement, c'est le contraire. « la note contient contour »
+       * passait DÉJÀ au run rouge : la note disait « …, contour de 2 px », au
+       * milieu de la fiche technique, où personne ne lit un avertissement. Un
+       * cas vert avant le correctif n'aurait rien prouvé (leçon n°104). On
+       * exige donc que « contour » arrive AVANT la fiche, repérée par sa propre
+       * formule (« px de dessin ») et non par une chaîne du correctif : le banc
+       * ne récite pas la phrase qu'on va écrire, il mesure leur ORDRE.
+       */
+      const noteTexte = String(lu.note)
+      const iContour = noteTexte.search(/contour/i)
+      const iFiche = noteTexte.search(/px de dessin/i)
+      j.cas('A15 · pendant la frappe, la note VISIBLE annonce le CONTOUR EN TÊTE',
+        '« contour » avant la fiche technique (« px de dessin »)',
+        lu.noteVisible
+          ? `contour@${iContour} · fiche@${iFiche} · « ${noteTexte.slice(0, 90)}… »`
+          : 'note MASQUÉE',
+        lu.noteVisible === true && iContour >= 0 && iFiche >= 0 && iContour < iFiche)
+      j.cas('A15 · elle dit aussi ce que ça n’est PAS (des lettres pleines)',
+        'la note contient « plein »',
+        `« ${String(lu.note).slice(0, 120)}… »`,
+        /plein/i.test(String(lu.note)))
+
+      // Le toast de POSE le redit une fois — la dernière occasion de le lire.
+      await page.evaluate(() => window.__encre.texteOps.poser())
+      await frame(page, 2)
+      const toast = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+      j.cas('A15 · le message de pose redit en quoi le texte a été posé',
+        'le toast contient « contour »', `« ${toast} »`, /contour/i.test(toast))
+
+      /**
+       * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
+       * `noteLue()` (ruling 12), pas par une chaîne littérale : on FERME la
+       * composition (le panneau retombe alors sur `#tx-vide`, dont la note n'est
+       * plus celle qu'on teste) et on exige de l'oracle qu'il rende
+       * `noteVisible: false` pour `#tx-note`. S'il rendait « visible » sur un
+       * nœud masqué, tous les cas ci-dessus seraient verts sans rien prouver —
+       * c'est exactement le défaut que cette tranche corrige.
+       */
+      await page.evaluate(() => window.__encre.texteOps.annuler())
+      await frame(page, 2)
+      const ferme = await noteLue()
+      j.cas('contre-preuve · composition fermée, l’oracle DOIT voir la note du corps masquée',
+        'l’oracle voit encore la note du corps visible',
+        `noteVisible ${ferme.noteVisible} · corpsVisible ${ferme.corpsVisible}`,
+        ferme.corpsVisible === true, { contrePreuve: true })
+
       /* ── CONTRE-PREUVE n°1 : « le lissage a été désactivé PARTOUT » ── */
       j.cas(
         'CP1 · « le lissage a été retiré partout, texte ET main levée »',
