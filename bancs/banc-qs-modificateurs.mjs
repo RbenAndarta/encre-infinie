@@ -19,7 +19,9 @@
  * et appartiennent au gate de Reda.
  */
 import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
-import { bougerPointe, choisirOutil, maintenirPointe, recharger } from './pilote.mjs'
+import {
+  bougerPointe, choisirOutil, contour, maintenirPointe, obstacle, recharger, reglerMagnetisme,
+} from './pilote.mjs'
 
 /** Le déclencheur, GRAVÉ ici pour que ce banc échoue si quelqu'un le change
  * sans le dire (leçon n°116). 1 000 ms, décision de Reda du 2026-08-19. */
@@ -37,6 +39,82 @@ const TOL_DEG = 0.05
 /** Une ligne franche, tracée de biais pour qu'AUCUN cran ne soit atteint par
  * hasard : 300 px à 21,8°, soit 6,8° du cran de 15° et 8,2° de celui de 30°. */
 const LIGNE = { x0: 400, y0: 500, x1: 700, y1: 380 }
+
+/* ───────────── le décor du BALAYAGE DE L'AIMANT (constat 1 de la revue) ───── */
+
+/** Le triangle témoin, centré et de rayon circonscrit connu : une forme que le
+ * classifieur rend en `poly` (3 sommets, dans la plage 3-8 de `quickshape.ts`)
+ * et dont la rotation est une SIMILITUDE — donc l'angle d'un point autour du
+ * centroïde vaut `angle de base + rot` EXACTEMENT, à toute échelle. */
+const TRI_CX = 640
+const TRI_CY = 400
+const TRI_R = 150
+
+/** Le rayon auquel la pointe fait tourner la forme. Grand devant l'écart entre
+ * le centroïde VRAI (celui de la forme simplifiée, que le banc ne connaît pas)
+ * et le centre supposé : à 380 px, 30 px d'écart déforment les pas de moins de
+ * 8 %, ce qui ne peut ni sauter une fenêtre d'entrée ni en inventer une —
+ * le banc n'utilise de toute façon que les rotations MESURÉES, jamais les
+ * demandées. */
+const ROT_R = 380
+/** Où la pointe SAISIT la forme (degrés autour du centre supposé). Le premier
+ * mouvement sous ⇧ fixe `rotStart` : c'est l'origine des rotations. */
+const ROT_A_DEG = 180
+/** Le balayage : 9 pas de 2°, de −45° à −61° de rotation.
+ *
+ * ⚠️ TROIS CHIFFRES, TROIS RAISONS. (a) Le pas de 2° est SOUS la largeur d'une
+ * fenêtre d'entrée (2 × 1,5° = 3°) : tout intervalle de 3° contient donc au
+ * moins un pas. (b) La plage de 16° DÉPASSE la période des crans (15°) : elle
+ * traverse forcément une fenêtre, quelle que soit l'orientation de base — c'est
+ * ce qui permet de ne rien viser et de ne rien asservir. (c) Le départ à −45°,
+ * et pas à 0° : le premier mouvement sous ⇧ demande `rot = 0`, qui EST un
+ * multiple de 15° et arme donc le cran 0 ; il faut s'en éloigner de plus de 3°
+ * (le seuil de SORTIE) pour que l'hystérésis le relâche et que l'ENTRÉE joue
+ * seule. −45° en est à quinze fois la distance. */
+const ROT_DEP_DEG = -45
+const ROT_PAS_DEG = -2
+const ROT_N = 9
+
+/** Le seuil d'ENTRÉE de l'aimant, en degrés — `ROT_AIMANT_ENTREE` de
+ * `main.ts` lu en degrés. GRAVÉ ici pour que ce banc échoue si quelqu'un le
+ * change sans le dire (leçon n°116). */
+const AIMANT_ENTREE_DEG = 1.5
+/** Le seuil de SORTIE, en degrés — `ROT_AIMANT_SORTIE`. Au-delà, un angle qui
+ * n'est pas dans une fenêtre d'entrée doit rester LIBRE. */
+const AIMANT_SORTIE_DEG = 3
+
+/** Le tracé du triangle, arête par arête — un vrai geste, pas trois sommets
+ * téléportés (`contour` de `pilote.mjs`). */
+function traceDeTriangle() {
+  const s = []
+  for (let i = 0; i <= 3; i++) {
+    const a = ((90 + i * 120) * Math.PI) / 180
+    s.push([TRI_CX + Math.cos(a) * TRI_R, TRI_CY + Math.sin(a) * TRI_R])
+  }
+  return contour(s, 14)
+}
+
+/** Un point du cercle de rotation, en px de viewport. */
+function pointDeRotation(deg) {
+  const a = (deg * Math.PI) / 180
+  return [TRI_CX + Math.cos(a) * ROT_R, TRI_CY + Math.sin(a) * ROT_R]
+}
+
+/** Ramène un écart d'angle dans ]−180, 180] degrés — deux mesures d'angle
+ * absolu ne se soustraient pas sans ça. */
+function normaliserDeg(d) {
+  let x = ((d + 180) % 360 + 360) % 360 - 180
+  if (x <= -180) x += 360
+  return x
+}
+
+/** L'écart SIGNÉ au multiple de 15° le plus proche, en degrés.
+ *
+ * Nommée avec son unité, et PAS `ecartAuCran` : le cas de ⇧ plus bas déclare une
+ * variable locale de ce nom, qui masquerait la fonction dans tout le bloc. */
+function ecartAuCranDeg(deg) {
+  return normaliserDeg(deg - Math.round(deg / CRAN_DEG) * CRAN_DEG)
+}
 
 /** Le geste : une ligne franche, puis la pointe TENUE à son extrémité. */
 function traceDeLigne(n = 24) {
@@ -78,6 +156,72 @@ async function longueurDuDernierTrait(page) {
     const n = p.length / 3
     return Math.hypot(p[(n - 1) * 3] - p[0], p[(n - 1) * 3 + 1] - p[1])
   })
+}
+
+/**
+ * L'ANGLE DU PREMIER POINT RANGÉ AUTOUR DU CENTROÏDE DU TRAIT, en degrés.
+ *
+ * C'est l'oracle de la ROTATION, et il est exact pour les formes que l'édition
+ * transforme par SIMILITUDE (`poly`, `arc`) : `out = c + R(rot)·k·(p − c)`, donc
+ * la moyenne des points rangés vaut `c` quelle que soit l'échelle `k`, et
+ * l'angle de n'importe quel point autour d'elle vaut `angle de base + rot`
+ * EXACTEMENT. Mesurer premier point → dernier point ne marcherait pas ici : un
+ * polygone FERMÉ ramène son dernier point sur le premier, et `atan2(0, 0)`
+ * rendrait 0 sans le dire.
+ *
+ * Unité annoncée (leçons n°50 et n°140) : degrés, sur un document au repos
+ * (`?seed=`, zoom 1) où px de dessin = px écran. L'angle et le centroïde sont
+ * tous deux relatifs, donc l'origine du trait ne les touche pas.
+ */
+async function angleAuCentroide(page) {
+  return page.evaluate(() => {
+    const vivants = window.__encre.strokes.filter((s) => s && !s.deleted)
+    const s = vivants[vivants.length - 1]
+    if (!s) return null
+    const p = s.points
+    const n = p.length / 3
+    let cx = 0
+    let cy = 0
+    for (let i = 0; i < n; i++) {
+      cx += p[i * 3]
+      cy += p[i * 3 + 1]
+    }
+    cx /= n
+    cy /= n
+    return (Math.atan2(p[1] - cy, p[0] - cx) * 180) / Math.PI
+  })
+}
+
+/**
+ * UN GESTE DE ROTATION COMPLET sur un triangle cristallisé, et RANGÉ.
+ *
+ * `visee` en degrés = de combien on demande à la forme de tourner ; `null` =
+ * on ne tourne pas du tout (c'est la pose de RÉFÉRENCE, celle qui donne
+ * l'orientation de base). Rend l'angle mesuré au centroïde, en degrés.
+ *
+ * ⚠️ DEUX mouvements sous ⇧, et c'est le mécanisme, pas une précaution : le
+ * PREMIER fixe `rotStart` (la forme ne tourne pas encore), le SECOND produit la
+ * rotation. Un seul mouvement rendrait toujours `rot = 0`.
+ */
+async function tournerTriangle(page, cdp, visee) {
+  const pts = traceDeTriangle()
+  await geste(cdp, pts, { sansRelache: true })
+  const d = pts[pts.length - 1]
+  await maintenirPointe(cdp, Math.round(d[0]), Math.round(d[1]), MAINTIEN_MS)
+  await frame(page, 2)
+  const forme = await page.evaluate(() => window.__encre.quickShapeVu())
+  let fin = [Math.round(d[0]), Math.round(d[1])]
+  if (visee !== null) {
+    const a = pointDeRotation(ROT_A_DEG)
+    await bougerPointe(cdp, a[0], a[1], { modif: { shift: true } })
+    const b = pointDeRotation(ROT_A_DEG + visee)
+    await bougerPointe(cdp, b[0], b[1], { modif: { shift: true } })
+    await frame(page, 2)
+    fin = b
+  }
+  await relacher(cdp, fin[0], fin[1])
+  await frame(page, 3)
+  return { forme, angle: await angleAuCentroide(page) }
 }
 
 /**
@@ -165,16 +309,133 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       `${angHorsCran.toFixed(3)}° · écart au cran ${ecartFaux.toFixed(3)}°`,
       ecartFaux <= TOL_DEG, { contrePreuve: true })
 
-    /**
-     * NON JOUÉ, déclaré plutôt que tu (leçon n°122) : l'HYSTÉRÉSIS de l'aimant
-     * doux sur `st.rot` (entrée à 1,5°, sortie à 3°) demande de balayer un angle
-     * par pas de 0,1° pendant que la forme est tenue, et de lire le cran retenu
-     * à chaque pas. `__encre.transform().cranRotationDeg` expose celui de la
-     * TRANSFORMATION, pas celui de QuickShape.
+    /* ═══════════ T1 · L'AIMANT DE ROTATION, mesuré par DIFFÉRENTIEL ═══════════
+     *
+     * Il n'est pas visé, il est BALAYÉ. Le banc ne connaît pas le centroïde de
+     * la forme simplifiée, donc il ne sait pas convertir un déplacement de la
+     * pointe en degrés de rotation à mieux que quelques pour cent — mais il n'en
+     * a pas besoin : il joue la MÊME série de gestes deux fois, magnétisme
+     * éteint puis allumé, et compare les rotations MESURÉES. La série couvre
+     * 16°, soit plus que la période des crans (15°), donc elle traverse une
+     * fenêtre d'entrée quelle que soit l'orientation de base — et le banc
+     * l'assert avant de conclure quoi que ce soit (leçon n°102).
      */
-    j.nonJoue('l’aimant DOUX sur la rotation d’une forme colle à 1,5° et lâche à 3°',
-      '`__encre` n’expose pas `qsRotCran` — pour monter ce cas, publier une lecture seule à côté de `quickShapeVu()`, puis balayer l’angle par pas de 0,1° sous `magnetisme` allumé')
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+
+    /* ── prémisse a : le geste atteint le canvas, du tracé au point le plus haut ── */
+    const viseesRot = []
+    for (let k = 0; k < ROT_N; k++) viseesRot.push(ROT_DEP_DEG + k * ROT_PAS_DEG)
+    const geneRot = await obstacle(page, [
+      ...traceDeTriangle(),
+      pointDeRotation(ROT_A_DEG),
+      ...viseesRot.map((v) => pointDeRotation(ROT_A_DEG + v)),
+    ])
+    j.cas('prémisse · le triangle et tout le cercle de rotation sont sur le CANVAS',
+      'aucun élément ne couvre le canvas', String(geneRot), geneRot === null)
+
+    /* ── prémisse b : la forme mord, et en POLY ── */
+    const ref0 = await tournerTriangle(page, cdp, null)
+    j.cas('prémisse · le triangle cristallise bien en POLY',
+      'poly:…', String(ref0.forme), String(ref0.forme).startsWith('poly'))
+
+    /**
+     * ── prémisse c : LA POSE DE RÉFÉRENCE EST RÉPÉTABLE ──
+     *
+     * Tout le différentiel repose sur `rot = angle mesuré − angle de base`, donc
+     * sur l'idée que le MÊME tracé rend la MÊME orientation de base. Ce n'est
+     * pas gratuit : l'ingestion lisse selon la vitesse, et les horodatages de
+     * CDP varient d'un run à l'autre. Si la base bouge de plus que la tolérance,
+     * aucun cas d'aimant ci-dessous ne prouve quoi que ce soit — et c'est ce cas
+     * qui doit le dire, pas un seuil élargi après coup (leçon n°104).
+     */
+    const ref1 = await tournerTriangle(page, cdp, null)
+    const ref2 = await tournerTriangle(page, cdp, null)
+    const bases = [ref0.angle, ref1.angle, ref2.angle]
+    const etendueBase = Math.max(...bases.map((a) => Math.abs(normaliserDeg(a - bases[0]))))
+    j.cas('prémisse · la pose de référence est RÉPÉTABLE (le différentiel a un sens)',
+      `étendue ≤ ${TOL_DEG}° sur 3 poses`, `${etendueBase.toFixed(4)}°`,
+      etendueBase <= TOL_DEG)
+    const angleBase = bases[0]
+
+    /* ── le balayage, ÉTEINT puis ALLUMÉ ── */
+    const balayer = async () => {
+      const out = []
+      for (const v of viseesRot) {
+        const r = await tournerTriangle(page, cdp, v)
+        out.push(normaliserDeg(r.angle - angleBase))
+      }
+      return out
+    }
+
+    const eteint = await reglerMagnetisme(page, false)
+    j.cas('prémisse · le magnétisme est bien ÉTEINT pour la série de référence',
+      'magnetisme = false', JSON.stringify(eteint), eteint.ok === true)
+    const rotLibre = await balayer()
+
+    const allume = await reglerMagnetisme(page, true)
+    j.cas('prémisse · le magnétisme est bien ALLUMÉ pour la série mesurée',
+      'magnetisme = true', JSON.stringify(allume), allume.ok === true)
+    const rotAimant = await balayer()
+
+    /* ── prémisse d : la série a TRAVERSÉ une fenêtre d'entrée ── */
+    const dedans = []
+    const dehors = []
+    for (let k = 0; k < ROT_N; k++) {
+      const e = Math.abs(ecartAuCranDeg(rotLibre[k]))
+      if (e <= AIMANT_ENTREE_DEG) dedans.push(k)
+      else if (e > AIMANT_SORTIE_DEG) dehors.push(k)
+    }
+    j.cas('prémisse · le balayage libre TRAVERSE bien une fenêtre d’entrée (sinon rien n’est exercé)',
+      `≥ 1 pas à ≤ ${AIMANT_ENTREE_DEG}° d’un cran, sur ${ROT_N}`,
+      `${dedans.length} dedans · ${dehors.length} au-delà de la sortie · libres = [${rotLibre.map((r) => r.toFixed(2)).join(', ')}]`,
+      dedans.length >= 1 && dehors.length >= 1)
+
+    /* ── LE CAS : l'ENTRÉE de l'aimant mord ── */
+    const rates = dedans.filter((k) => Math.abs(ecartAuCranDeg(rotAimant[k])) > TOL_DEG)
+    j.cas('AIMANT · sous magnétisme, tout pas à ≤ 1,5° d’un cran y tombe EXACTEMENT',
+      `${dedans.length}/${dedans.length} collés`,
+      `${dedans.length - rates.length}/${dedans.length} collés · aimantés = [${dedans.map((k) => rotAimant[k].toFixed(3)).join(', ')}]`,
+      dedans.length >= 1 && rates.length === 0)
+
+    /* ── LE CONTRE-CAS : hors de portée, l'angle reste libre ── */
+    const collesAtort = dehors.filter((k) => Math.abs(normaliserDeg(rotAimant[k] - rotLibre[k])) > TOL_DEG)
+    j.cas('AIMANT · au-delà de 3° d’un cran, l’angle reste celui de la main',
+      `${dehors.length}/${dehors.length} libres`,
+      `${dehors.length - collesAtort.length}/${dehors.length} libres · écarts = [${dehors.map((k) => normaliserDeg(rotAimant[k] - rotLibre[k]).toFixed(3)).join(', ')}]`,
+      dehors.length >= 1 && collesAtort.length === 0)
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104). Le différentiel
+     * ne prouve l'aimant que s'il est capable de dire « pas de cran ici » : si
+     * la série ÉTEINTE tombait elle aussi sur des crans, la série allumée n'y
+     * tomberait pas grâce à l'aimant mais grâce à la géométrie du balayage, et
+     * les deux cas ci-dessus ne mesureraient rien. Elle passe par les MÊMES
+     * fonctions (`ecartAuCranDeg`, la même série `rotLibre`) que le cas qu'elle
+     * garde.
+     */
+    const libresSurCran = rotLibre.filter((r) => Math.abs(ecartAuCranDeg(r)) <= TOL_DEG).length
+    j.cas('contre-preuve · magnétisme ÉTEINT, la même série tombe elle aussi sur des crans',
+      'l’instrument voit des crans là où aucun aimant n’agit',
+      `${libresSurCran}/${ROT_N} pas libres à ≤ ${TOL_DEG}° d’un cran`,
+      libresSurCran > 0, { contrePreuve: true })
+
+    /**
+     * NON JOUÉ, déclaré plutôt que tu (leçon n°122), et réduit à ce qui reste
+     * hors de portée : l'ENTRÉE de l'aimant est mesurée ci-dessus, mais son
+     * HYSTÉRÉSIS ne l'est pas. Prouver « on colle à 1,5° et on ne lâche qu'à
+     * 3° » demande de lire le cran TENU pendant que la forme est tenue, pas
+     * après le relâché — la géométrie rangée d'un geste ne dit pas si l'angle
+     * était collé ou libre au milieu du parcours. `__encre.accrochage()` publie
+     * `cranRotationDeg` pour `xRotCran`, pas pour `qsRotCran`.
+     */
+    j.nonJoue('l’HYSTÉRÉSIS de l’aimant sur une forme : on ne lâche le cran qu’à 3°, pas à 1,5°',
+      'la géométrie RANGÉE ne dit pas quel cran était tenu en cours de geste — pour monter ce cas, publier `qsRotCran` en lecture seule à côté de `cranRotationDeg`, puis balayer l’angle par pas de 0,1° sans relâcher la pointe')
   } finally {
+    // RANGÉ (leçon n°102) : `setMagnetisme` écrit dans `localStorage`, donc un
+    // magnétisme laissé allumé fixerait silencieusement la prémisse du banc
+    // suivant joué sur ce port.
+    await reglerMagnetisme(page, false)
     await fermer()
   }
 })

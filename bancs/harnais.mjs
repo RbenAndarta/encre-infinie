@@ -94,6 +94,25 @@ export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}
 /* ───────────────────────────── gestes ───────────────────────────── */
 
 /**
+ * LA table nom → bit des modificateurs de CDP, et il n'y en a qu'une.
+ *
+ * `Input.dispatchMouseEvent` prend un entier ; l'ordre alt/ctrl/meta/shift =
+ * 1/2/4/8 est celui du protocole, pas un choix. Exportée parce que `pilote.mjs`
+ * en a besoin pour ses gestes maintenus : trois copies de la même table auraient
+ * divergé le jour où `meta` demande un traitement à part sur macOS (leçon n°66).
+ *
+ * @param {{alt?: boolean, ctrl?: boolean, meta?: boolean, shift?: boolean}} [modif]
+ */
+export function bitsModif(modif = {}) {
+  let m = 0
+  if (modif.alt) m |= 1
+  if (modif.ctrl) m |= 2
+  if (modif.meta) m |= 4
+  if (modif.shift) m |= 8
+  return m
+}
+
+/**
  * Un geste de pointeur complet, DE CONFIANCE.
  *
  * @param {object} cdp
@@ -107,12 +126,7 @@ export async function ouvrir({ query = '', w = 1280, h = 800, base = BASE } = {}
  */
 export async function geste(cdp, pts, o = {}) {
   const { type = 'pen', pression = 0.5, sansRelache = false, modif = {} } = o
-  let m = 0
-  if (modif.alt) m |= 1
-  if (modif.ctrl) m |= 2
-  if (modif.meta) m |= 4
-  if (modif.shift) m |= 8
-
+  const m = bitsModif(modif)
   const commun = { button: 'left', buttons: 1, clickCount: 1, pointerType: type, modifiers: m }
   const p = (pt) => (pt.length > 2 ? pt[2] : pression)
 

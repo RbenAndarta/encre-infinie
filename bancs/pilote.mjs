@@ -32,7 +32,7 @@
  * deux sont rendus côte à côte pour qu'une divergence se voie).
  */
 
-import { frame } from './harnais.mjs'
+import { bitsModif, frame } from './harnais.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 
@@ -395,11 +395,7 @@ export function contour(sommets, parArete = 12) {
  */
 export async function maintenirPointe(cdp, x, y, dureeMs, o = {}) {
   const { type = 'pen', modif = {}, trembleMs = 15 } = o
-  let m = 0
-  if (modif.alt) m |= 1
-  if (modif.ctrl) m |= 2
-  if (modif.meta) m |= 4
-  if (modif.shift) m |= 8
+  const m = bitsModif(modif)
   const t0 = Date.now()
   for (let i = 0; Date.now() - t0 < dureeMs; i++) {
     await cdp.send('Input.dispatchMouseEvent', {
@@ -414,13 +410,38 @@ export async function maintenirPointe(cdp, x, y, dureeMs, o = {}) {
  * d'une forme cristallisée se pilote par là. */
 export async function bougerPointe(cdp, x, y, o = {}) {
   const { type = 'pen', modif = {}, pression = 0.5 } = o
-  let m = 0
-  if (modif.alt) m |= 1
-  if (modif.ctrl) m |= 2
-  if (modif.meta) m |= 4
-  if (modif.shift) m |= 8
+  const m = bitsModif(modif)
   await cdp.send('Input.dispatchMouseEvent', {
     type: 'mouseMoved', button: 'left', buttons: 1, clickCount: 1,
     pointerType: type, modifiers: m, x, y, force: pression,
   })
+}
+
+/**
+ * ALLUME OU ÉTEINT LE MAGNÉTISME, et VÉRIFIE que ça a pris.
+ *
+ * Le bouton `btn-sel-magnet` écoute `pointerdown`, pas `click` (`main.ts`, la
+ * rangée de la barre de sélection) : un `.click()` ne déclencherait rien et le
+ * banc croirait avoir allumé. Il est présent dans le DOM même sans sélection —
+ * c'est la BARRE qui se masque, pas le bouton.
+ *
+ * ⚠️ `setMagnetisme` ÉCRIT dans `localStorage` : ce réglage survit au
+ * rechargement et se partage entre bancs du même port. Tout banc qui l'allume
+ * doit l'éteindre dans son `finally` (leçon n°102).
+ *
+ * Rend `{ ok, etat }` lu par `__encre.accrochage()` — l'appelant peut donc en
+ * faire une prémisse au lieu d'un espoir.
+ */
+export async function reglerMagnetisme(page, on) {
+  return page.evaluate((vise) => {
+    const el = document.getElementById('btn-sel-magnet')
+    if (el === null) return { ok: false, etat: null }
+    // Deux tentatives au plus : le bouton BASCULE, il ne pose pas. Une seule
+    // suffit si l'état diffère ; zéro si le réglage est déjà le bon.
+    for (let i = 0; i < 2 && window.__encre.accrochage().magnetisme !== vise; i++) {
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    }
+    const etat = window.__encre.accrochage().magnetisme
+    return { ok: etat === vise, etat }
+  }, on)
 }
