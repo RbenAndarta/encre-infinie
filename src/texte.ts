@@ -1731,10 +1731,11 @@ export type RefusTexte = 'entree-invalide' | 'verrou' | 'interne'
  * LA LARGEUR UTILE D'UN BLOC POSÉ PAR L'API, quand l'appelant n'en donne pas.
  *
  * Elle est DÉRIVÉE du texte et du corps, jamais fixe : le schéma promet que
- * `x/y` est le CENTRE du bloc, et une largeur arbitraire ferait mentir cette
- * promesse d'autant plus que le texte est court (avec l'alignement à gauche, le
- * texte commence au bord de la boîte). Une boîte serrée autour du texte rend le
- * centre du bloc et le centre du texte à peu près confondus.
+ * `x` est le CENTRE HORIZONTAL de la colonne (`y`, lui, est la ligne de
+ * départ), et une largeur arbitraire ferait mentir cette promesse d'autant plus
+ * que le texte est court — avec l'alignement à gauche, le texte commence au
+ * bord de la boîte. Une boîte serrée autour du texte rend le centre de la
+ * colonne et le centre du texte à peu près confondus.
  *
  * 0,6 cadratin par caractère est la largeur moyenne d'une lettre latine — une
  * APPROXIMATION, et elle est là pour ça : la mise en page exacte appartient à
@@ -1772,8 +1773,11 @@ function largeurParDefaut(texte: string, tailleMonde: number): number {
  * range ce qu'il a sorti).
  */
 export function poserTexteApi(o: {
-  /** Centre du bloc, en unités MONDE de la RACINE (le texte n'y vit pas
-   * ailleurs — voir la note du poseur, `main.ts`). */
+  /** `x` = centre HORIZONTAL de la colonne, `y` = LIGNE DE DÉPART, en unités
+   * MONDE de la RACINE (le texte n'y vit pas ailleurs — voir la note du poseur,
+   * `main.ts`). La hauteur d'un bloc ne se connaît qu'après sa mise en page :
+   * promettre un centre vertical obligerait l'appelant à deviner son nombre de
+   * lignes. */
   centre: { x: number; y: number }
   texte: string
   police?: string

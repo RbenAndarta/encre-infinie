@@ -3872,8 +3872,58 @@ await jouer('BANC — API interne window.encre', async (j) => {
     const ecart = relu.ok && rejoue.ok
       ? await mesurerEcart(page, sourceT9.sortie.ids[0], rejoue.sortie.ids[0])
       : Infinity
-    j.cas('T9 · banc 5 · l’aller-retour `document.trait` → `dessin.chemins` tient à 0,5 unité près',
-      'écart maximal ≤ 0,5 unité de cadre', `${ecart.toFixed(3)} unité(s)`, ecart <= 0.5)
+    j.cas('T9 · banc 5 · l’aller-retour `document.trait` → `dessin.chemins`, BROSSE REDONNÉE, tient à 0,5 unité près',
+      'écart maximal ≤ 0,5 unité de cadre (le rejeu redonne `pen`, que la relecture ne restitue pas)',
+      `${ecart.toFixed(3)} unité(s)`, ecart <= 0.5)
+    /**
+     * ⚠️ CE QUE LE BANC 5 NE PROUVE PAS, ET QUI DOIT ÊTRE DIT. Les deux appels
+     * codent `pen` : l'aller-retour mesure la GÉOMÉTRIE, jamais la restitution
+     * de la brosse — que le document ne garde pas (`StrokeRec.brush` est une
+     * géométrie sans nom). Le cas ci-dessous FIGE cette limite : le jour où la
+     * brosse deviendra restituable, il tombera, et c'est ce qui rappellera de
+     * le reclasser.
+     */
+    const aideTrait = await appeler(page, 'api.aide', { commande: 'document.trait' })
+    const aideTraits = await appeler(page, 'api.aide', { commande: 'document.traits' })
+    j.cas('T9 · … et la relecture NE RESTITUE PAS la brosse : les DEUX descriptions préviennent',
+      'aucun champ `brosse` dans la sortie · `document.trait` ET `document.traits` disent « redonne-la au rejeu »',
+      `brosse ${JSON.stringify(relu.sortie?.brosse)} · trait ` +
+        `${aideTrait.sortie?.description?.includes('redonne-la au rejeu')} · traits ` +
+        `${aideTraits.sortie?.description?.includes('redonne-la au rejeu')}`,
+      relu.ok === true && relu.sortie.brosse === undefined &&
+        aideTrait.ok === true && aideTrait.sortie.description.includes('redonne-la au rejeu') &&
+        aideTraits.ok === true && aideTraits.sortie.description.includes('redonne-la au rejeu'))
+
+    /**
+     * ═══ LA TAILLE RENDUE EST EN UNITÉS DU CADRE DE LECTURE ═══
+     *
+     * `StrokeRec.brush.size` est en px de DESSIN au `drawZoom` DU TRAIT ; le
+     * `taille` que `dessin.chemins` accepte est en unités du cadre de l'APPEL.
+     * Les deux ne coïncident que si le trait a été posé ET relu dans le même
+     * cadre — le protocole de tous les autres cas d'ici, qui ne pouvaient donc
+     * pas voir la différence. On pose dans un cadre DEUX FOIS PLUS LARGE et on
+     * relit dans le cadre mille : 20 unités du grand cadre valent 40 du petit.
+     */
+    const CADRE_LARGE = { type: 'boite', x: 0, y: 0, w: 2000, h: 2000 }
+    const traitLarge = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_LARGE,
+      chemins: [{ d: 'M 100 100 L 400 100', brosse: 'pen', taille: 20, couleur: '#996633' }],
+    })
+    const luDansMille = await appeler(page, 'document.trait', {
+      id: traitLarge.sortie?.ids?.[0] ?? 0, cadre: CADRE_MILLE,
+    })
+    const luDansLarge = await appeler(page, 'document.trait', {
+      id: traitLarge.sortie?.ids?.[0] ?? 0, cadre: CADRE_LARGE,
+    })
+    j.cas('T9 · la taille rendue suit le CADRE DE LECTURE, comme la boîte et le `d`',
+      '20 unités posées dans un cadre de 2000 → 40 relues dans le cadre mille, 20 dans le sien',
+      `dans le cadre mille ${luDansMille.sortie?.taille} · dans son cadre ${luDansLarge.sortie?.taille}`,
+      luDansMille.ok === true && Math.abs(luDansMille.sortie.taille - 40) <= 0.4 &&
+        luDansLarge.ok === true && Math.abs(luDansLarge.sortie.taille - 20) <= 0.2)
+    j.cas('T9 · contre-preuve · « la taille est rendue BRUTE, en px de dessin du trait » doit TOMBER',
+      'la même valeur (20) dans les deux cadres',
+      `${luDansMille.sortie?.taille} et ${luDansLarge.sortie?.taille}`,
+      luDansMille.sortie?.taille === luDansLarge.sortie?.taille, { contrePreuve: true })
     /**
      * LA CONTRE-PREUVE MESURE, elle ne postule pas. Le même instrument, sur le
      * MÊME trait source, contre une copie délibérément décalée de 7 unités :
@@ -3966,7 +4016,7 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * L'écriture applique le profil sur la LONGUEUR du sous-chemin
      * (`appliquerPression`, src/api/chemin.ts) : la relecture doit lire la même
      * grandeur. Le trait ci-dessous est délibérément SUR-ÉCHANTILLONNÉ sur sa
-     * première moitié — 180 points sur 250 unités, puis 21 sur les 250
+     * première moitié — 180 points sur 250 unités, puis 20 sur les 250
      * suivantes, ce que produit un geste rapide-puis-lent. « Le point du
      * milieu » y est à 28 % du trajet, pas à 50.
      */

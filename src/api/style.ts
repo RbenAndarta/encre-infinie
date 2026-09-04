@@ -92,6 +92,7 @@ export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): v
   if (typeof src.presets !== 'object' || src.presets === null) return
   let ignores = 0
   let repares = 0
+  let ecrases = 0
   for (const [nom, brut] of Object.entries(src.presets as Record<string, unknown>)) {
     if (typeof brut !== 'object' || brut === null) {
       ignores++
@@ -112,12 +113,23 @@ export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): v
     const couleur = typeof p.couleur === 'string' && HEX.test(p.couleur) ? p.couleur : '#000000'
     const brosse = typeof p.brosse === 'string' && BROSSES_CONNUES.has(p.brosse) ? p.brosse : 'pen'
     if (taille !== p.taille || opacite !== p.opacite || couleur !== p.couleur || brosse !== p.brosse) repares++
-    kit.presets[nom.slice(0, NOM_MAX)] = { brosse, taille, couleur, opacite }
+    /**
+     * ⚠️ LA TRONCATURE PEUT FAIRE COLLISION, ET ELLE SE COMPTE. Deux noms de
+     * plus de 64 caractères qui partagent leur préfixe deviennent la MÊME clef :
+     * le second écrase le premier. C'est rare et sans gravité — le kit reste
+     * cohérent — mais un preset qui disparaît sans un mot est exactement ce que
+     * cette relecture existe pour ne plus faire (n°64).
+     */
+    const clef = nom.slice(0, NOM_MAX)
+    if (Object.hasOwn(kit.presets, clef)) ecrases++
+    kit.presets[clef] = { brosse, taille, couleur, opacite }
   }
   // UN SEUL avertissement pour tout le chargement, comme le registre d'objets :
   // une méta trafiquée de mille entrées ne doit pas produire mille lignes.
-  if (ignores > 0 || repares > 0) {
-    console.warn(`[encre] style : ${ignores} preset(s) ignoré(s), ${repares} champ(s) remis à l’usine`)
+  if (ignores > 0 || repares > 0 || ecrases > 0) {
+    console.warn(
+      `[encre] style : ${ignores} preset(s) ignoré(s), ${repares} champ(s) remis à l’usine,` +
+      ` ${ecrases} nom(s) écrasé(s) par troncature à ${NOM_MAX} caractères`)
   }
 }
 

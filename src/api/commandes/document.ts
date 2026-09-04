@@ -31,6 +31,7 @@ import type { Session } from './session'
  */
 const TOL_RELECTURE = 0.25
 
+
 /**
  * LE PLAFOND DE POINTS D'UN `d` RENDU — et c'est LA SYMÉTRIE qui le fixe, pas
  * le confort.
@@ -156,14 +157,37 @@ export function commandesDocument(
    * le ticker de drainage. C'est la même raison qui a donné sa forme plurielle
    * à `idsParGroupe` (`hote.ts`).
    */
-  const tableDesNoms = (): Map<number, string> => {
-    const m = new Map<number, string>()
-    for (const o of registre().lister()) m.set(o.groupId, o.nom)
-    return m
-  }
+  const tableDesNoms = (): Map<number, string> => registre().nomsParGroupe()
+  /**
+   * LE NOM D'UN SEUL GROUPE — une recherche directe, et non la table ci-dessus.
+   *
+   * `tableDesNoms` existe parce que `document.traits` pose la question des
+   * milliers de fois ; la construire pour UN `get` allouerait une `Map` de tous
+   * les objets du document à chaque `document.trait`. Le bon choix dépend du
+   * nombre de questions, pas du goût : une fois, on cherche ; mille fois, on
+   * indexe.
+   */
+  const nomDuGroupe = (groupId: number | undefined): string | null =>
+    groupId === undefined ? null : registre().nomDuGroupe(groupId)
+
   /** Un trait VIVANT au sens du document : ni annulé, ni gomme. */
   const vivant = (s: { deleted: boolean; erase: boolean }): boolean => !s.deleted && !s.erase
 
+  /**
+   * ⚠️ LA BROSSE NE SE RELIT PAS, ET LES DEUX DESCRIPTIONS LE DISENT.
+   *
+   * La spec la liste dans les résumés, mais la donnée N'EXISTE PAS : un
+   * `StrokeRec` porte un `BrushOptions` — une géométrie (taille, amincissement,
+   * fuseaux) — et non le NOM de la brosse qui l'a produite. Aucun `BrushKind`
+   * n'est rangé sur le trait ni dans le format d'enregistrement, et l'y ajouter
+   * serait un changement de moteur ET de format, hors de cette tranche.
+   *
+   * On l'ÉCRIT donc dans la description que `api.schemas` et `api.aide` servent au
+   * modèle, plutôt que de la deviner à sa place : rendre `brosse: "pen"` par
+   * défaut aurait fait rejouer à la plume ce qui avait été tracé au fusain, en
+   * répondant « ok » (leçon n°78). Le coût, annoncé, est que le rejeu demande de
+   * redonner la brosse ; le banc 5 le dit dans son libellé.
+   */
   return [
     {
       nom: 'document.infos', mutante: false,
@@ -250,7 +274,7 @@ export function commandesDocument(
       nom: 'document.traits', mutante: false,
       entree: SCHEMA_DOC_TRAITS,
       description:
-        'Résumés des traits visibles dans le cadre : id, calque, objet, couleur, opacité, taille, boîte en unités de cadre, nombre de points. `max` plafonne la réponse (200 par défaut) et `tronque` dit si elle a été coupée.',
+        'Résumés des traits visibles dans le cadre : id, calque, objet, couleur, opacité, taille, boîte en unités de cadre, nombre de points. La BROSSE n’est pas restituable — le document ne garde pas son nom — donc redonne-la au rejeu. `max` plafonne la réponse (200 par défaut) et `tronque` dit si elle a été coupée.',
       /**
        * DÉCOUPABLE, PARCE QUE LE COÛT SUIT LE DOCUMENT ET NON L'ENTRÉE.
        *
@@ -304,7 +328,10 @@ export function commandesDocument(
                 objet: s.groupId === undefined ? null : noms.get(s.groupId) ?? null,
                 couleur: s.color,
                 opacite: s.alpha,
-                taille: s.brush.size,
+                // EN UNITÉS DE CADRE, comme la boîte — voir la note de
+                // `document.trait` : `s.brush.size` est en px de dessin du
+                // TRAIT, et les deux ne coïncident que dans son cadre de pose.
+                taille: +(s.brush.size / (s.drawZoom * r.u)).toFixed(4),
                 boite: b,
                 nbPoints: s.points.length / 3,
               })
@@ -329,7 +356,7 @@ export function commandesDocument(
       nom: 'document.trait', mutante: false,
       entree: SCHEMA_DOC_TRAIT,
       description:
-        'Un trait, RE-EXPRIMÉ en chemin SVG dans le cadre, avec son profil de pression approché (`null` sur un trait à rayon baké, comme le texte). Le modèle relit dans le langage où il écrit. Un trait très dense est DÉCIMÉ pour que le `d` reste rejouable — `decime` et `nbPointsOrigine` le disent.',
+        'Un trait, RE-EXPRIMÉ en chemin SVG dans le cadre, avec son profil de pression approché (`null` sur un trait à rayon baké, comme le texte). Le modèle relit dans le langage où il écrit. La BROSSE n’est pas restituable — le document ne garde pas son nom — donc redonne-la au rejeu. Un trait très dense est DÉCIMÉ pour que le `d` reste rejouable (`decime`, `nbPointsOrigine`) ; `degenere` dit qu’un `d` d’un seul sommet ne se rejoue pas.',
       /**
        * DÉCOUPABLE, PARCE QUE LE COÛT SUIT LE TRAIT ET NON L'ENTRÉE.
        *
@@ -422,10 +449,23 @@ export function commandesDocument(
             return {
               id: e.id,
               calqueId: s.layerId,
-              objet: s.groupId === undefined ? null : tableDesNoms().get(s.groupId) ?? null,
+              objet: nomDuGroupe(s.groupId),
               couleur: s.color,
               opacite: s.alpha,
-              taille: s.brush.size,
+              /**
+               * ⚠️ LA TAILLE EST CONVERTIE, comme la boîte et le `d`.
+               *
+               * `s.brush.size` est en px de DESSIN au `drawZoom` DU TRAIT ;
+               * `taille` de `dessin.chemins`, lui, est en unités du cadre de
+               * l'appel. Les deux ne coïncident que si `s.drawZoom · u = 1`,
+               * c'est-à-dire quand le trait a été posé ET relu dans le MÊME
+               * cadre. Rendre la valeur brute donnait donc 8 pour une vérité de
+               * 10,2 sur un trait tracé à la main relu par un cadre de vue :
+               * un rejeu 28 % trop fin, et d'un facteur arbitraire dès que le
+               * zoom a changé (leçon n°78). La normalisation est la même que
+               * celle du plancher de tolérance, plus haut.
+               */
+              taille: +(s.brush.size / (s.drawZoom * r.u)).toFixed(4),
               erase: s.erase,
               boite: boiteDesTraits(hote, [e.id], r),
               d,

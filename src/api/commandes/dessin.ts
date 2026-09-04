@@ -640,7 +640,7 @@ export function commandesDessin(
       nom: 'dessin.texte', mutante: true,
       entree: SCHEMA_TEXTE,
       description:
-        'Pose un texte en CONTOURS de glyphes. `x`/`y` sont le centre du bloc, `taille` son corps et `largeur` sa colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
+        'Pose un texte en CONTOURS de glyphes. `x` est le centre horizontal de la colonne, `y` la ligne de DÉPART ; `taille` est le corps et `largeur` la colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
       /**
        * ATOMIQUE, ET C'EST LE CHAMP `texte` DE `SCHEMA_TEXTE` QUI LE PAIE. Un
        * bloc ne se coupe pas en deux — la mise en page d'un texte est un tout,

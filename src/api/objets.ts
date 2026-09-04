@@ -87,6 +87,27 @@ export class RegistreObjets {
     return [...this.parNomMap.values()].sort((a, b) => a.cree - b.cree || a.nom.localeCompare(b.nom))
   }
 
+  /**
+   * LE NOM POSÉ SUR UN GROUPE, ou `null`.
+   *
+   * ⚠️ ELLE PARCOURT LA TABLE VIVANTE, là où `lister()` copie tout et TRIE
+   * (`localeCompare` sur chaque paire). Ce tri sert à qui affiche une liste
+   * stable ; l'appelant qui cherche UN nom le payait pour rien, et le doc de
+   * son site promettait justement une « recherche directe ».
+   */
+  nomDuGroupe(groupId: number): string | null {
+    for (const o of this.parNomMap.values()) if (o.groupId === groupId) return o.nom
+    return null
+  }
+
+  /** Groupe → nom, en UN balayage et sans tri — pour qui pose la question des
+   * milliers de fois (`document.traits`). */
+  nomsParGroupe(): Map<number, string> {
+    const m = new Map<number, string>()
+    for (const o of this.parNomMap.values()) m.set(o.groupId, o.nom)
+    return m
+  }
+
   parNom(nom: string): Objet | null {
     return this.parNomMap.get(nom) ?? null
   }
