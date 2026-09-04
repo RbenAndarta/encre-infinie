@@ -11991,6 +11991,43 @@ function toutSelectionner(): void {
   )
 }
 
+/**
+ * SÉLECTIONNER LE CONTENU D'UN CALQUE DÉSIGNÉ (A18) — le geste de Procreate,
+ * qui part DU CALQUE et non de la sélection. ⌘A ne sait parler que de l'actif ;
+ * ici la rangée désignée est n'importe laquelle, et c'était les trois gestes
+ * (activer, quitter le panneau, ⌘A) qu'il fallait faire jusqu'ici.
+ *
+ * ⚠️ IL ACTIVE LE CALQUE D'ABORD, et ce n'est pas un raccourci d'écriture :
+ * `dansCalqueActif` — le prédicat de ⌘A, et le seul du fichier qui dise ce
+ * qu'« appartenir au calque » veut dire — se lit sur `stack.activeId`. En
+ * écrire un second, paramétré par un `id`, ferait deux définitions de la même
+ * appartenance, et elles divergeraient au premier correctif appliqué à une
+ * seule. C'est aussi ce que la main attend : une sélection portée par un calque
+ * qui n'est pas l'actif serait un état qu'aucune barre ne sait décrire.
+ *
+ * LES DEUX REFUS SE DISENT (leçon n°64) — un menu qui ne ferait rien serait
+ * indiscernable d'un bug. Le verrou passe par `refuseCalqueVerrouille`, la
+ * porte NOMMÉE que partagent déjà « le vider », « le remplir » et la fusion.
+ * L'invisibilité se lit par `alphaOf`, LA MÊME grandeur que `dansCalqueActif`
+ * filtre (œil, Solo, opacité 0, base masquée d'un écrêtage) : sans ce refus, un
+ * calque plein mais masqué s'entendrait dire qu'il est « vide » — faux dans le
+ * document, et c'est exactement la confusion de la leçon n°48.
+ */
+function selectionnerContenuCalque(id: number): void {
+  if (!stack.has(id)) return
+  if (refuseCalqueVerrouille(id, 'sélectionner son contenu')) return
+  if (stack.alphaOf(id) <= 0) {
+    const rec = stack.layers().find((l) => l.id === id)
+    toast(`« ${rec?.name ?? 'Calque'} » est masqué — l’afficher rend son contenu sélectionnable`)
+    return
+  }
+  // La sélection en cours meurt ici comme dans `onActivate`, mais par la porte
+  // de `toutSelectionner` : son `clearSelection` s'exécute dans la même tâche,
+  // donc aucune frame ne voit une sélection accrochée à l'ancien calque actif.
+  if (stack.activeId !== id) stack.setActive(id)
+  toutSelectionner()
+}
+
 // ——————————————— VERROUS D'OBJET (T15) ———————————————
 
 /**
@@ -19488,6 +19525,7 @@ const layerOps: LayerPanelHooks = {
     if (refuseCalqueVerrouille(id, 'le remplir')) return
     fillLayer(id)
   },
+  onSelectContents: (id) => selectionnerContenuCalque(id),
   onDeleteMany: (ids) => {
     if (ids.length === 0) return
     clearSelection()

@@ -25,6 +25,12 @@ export interface LayerPanelHooks {
   onDuplicate(id: number): void
   onMergeDown(id: number): void
   onClear(id: number): void
+  /**
+   * SÉLECTIONNER LE CONTENU du calque (A18) — le « Select Layer Contents » de
+   * Procreate. Le panneau ne sait pas ce qu'est un trait : il désigne un
+   * calque, l'hôte fait le reste (et c'est lui qui l'active, cf. main.ts).
+   */
+  onSelectContents(id: number): void
   /** Solo (maintien sur la case de visibilité, façon Procreate). */
   onSolo(id: number): void
   /** Bascule l'Alpha Lock du calque. */
@@ -357,6 +363,12 @@ export function installLayerPanel(
   fillBtn.title =
     'Remplit de la couleur courante — Alpha Lock actif : recolore l’encre existante, sinon remplit la vue'
   menuItem('Solo — afficher seul (re-cliquer : sortir)', (id) => hooks.onSolo(id))
+  // AVANT les deux destructives : l'ordre du menu va du moins au plus
+  // destructif, et prendre le contenu d'un calque ne détruit rien. Jamais
+  // grisé sur un calque verrouillé — un bouton éteint sans un mot est un refus
+  // muet (leçon n°64) ; il reste cliquable et l'hôte DIT pourquoi.
+  const selBtn = menuItem('Sélectionner le contenu', (id) => hooks.onSelectContents(id))
+  selBtn.title = 'Sélectionne tous les traits de ce calque, bandes de gomme comprises — le calque devient actif'
   menuItem('Vider le calque', (id) => hooks.onClear(id))
   const delBtn = menuItem('Supprimer', (id) => {
     // clic droit sur un calque de la sélection multiple : tout supprimer
@@ -750,9 +762,25 @@ export function installLayerPanel(
       clipBtn.disabled = displayIndex >= total - 1 // rangée du bas : pas de base
       clipBtn.textContent = rec.clip ? 'Masque d’écrêtage ✓ (désactiver)' : 'Masque d’écrêtage'
       fillBtn.textContent = rec.alphaLock ? 'Remplir l’encre (Alpha Lock)' : 'Remplir le calque'
+      /**
+       * LE DÉBORD SE MESURE, IL NE SE DEVINE PLUS. Les deux constantes nues
+       * (190 × 210) mentaient depuis la 11ᵉ entrée du menu : un clic droit près
+       * du bas de la fenêtre en sortait les dernières lignes. On lit donc la
+       * taille RÉELLE après `display = 'block'` — une lecture de layout sur un
+       * clic droit, jamais sur le chemin du pointeur.
+       *
+       * ⚠️ REMIS EN (0, 0) AVANT LA MESURE : le menu est en `position: fixed`
+       * sans largeur, donc sa largeur d'ajustement dépend de la place restante
+       * à sa droite — mesuré à son ANCIENNE pose, il se replierait, grandirait
+       * en hauteur, et la mesure décrirait un autre menu que celui qu'on pose.
+       */
+      menu.style.left = '0px'
+      menu.style.top = '0px'
       menu.style.display = 'block'
-      menu.style.left = `${Math.min(e.clientX, innerWidth - 190)}px`
-      menu.style.top = `${Math.min(e.clientY, innerHeight - 210)}px`
+      const mw = menu.offsetWidth
+      const mh = menu.offsetHeight
+      menu.style.left = `${Math.max(0, Math.min(e.clientX, innerWidth - mw - 8))}px`
+      menu.style.top = `${Math.max(0, Math.min(e.clientY, innerHeight - mh - 8))}px`
     })
 
     // clic = activer ; glisser verticalement = réordonner (façon Procreate).

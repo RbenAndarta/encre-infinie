@@ -305,6 +305,177 @@ async function gommeDesigne(page, cdp, x, y) {
   return disparu(avant, await doc(page))
 }
 
+/* ───────── A18 · « Sélectionner le contenu » depuis le menu du calque ───────── */
+
+/**
+ * LA GOMME AU PASSAGE, PORTÉE « CALQUE ACTIF » — et les deux réglages sont
+ * posés ICI, par les vrais boutons, parce qu'aucun des deux n'est acquis :
+ * `eraserMode` et la portée sont MÉMORISÉS dans le `localStorage`
+ * (`tools.ts` ~3329), que le rechargement de `recharger` ne vide pas — la
+ * scène 3 de ce banc laisse justement la portée sur « tous les calques ».
+ * Sans ce réglage explicite, la gomme déposerait des bandes SŒURS sur les
+ * autres calques et le lot du calque visé ne serait plus celui qu'on annonce.
+ *
+ * Elle rend ce qu'elle a OBTENU (mode + réglage) : l'appelant compare, il ne
+ * suppose pas. Titres relevés dans `tools.ts` (~1698 et ~1729).
+ */
+const TITRE_PIXEL = 'Efface au passage, comme un pinceau (façon Procreate)'
+const TITRE_ACTIF = 'La gomme ne touche que le calque actif (comportement par défaut)'
+async function gommePixel(page) {
+  await choisirOutil(page, 'gomme')
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
+  await page.click(`button[title="${TITRE_PIXEL}"]`)
+  await page.waitForTimeout(120)
+  await page.click(`button[title="${TITRE_ACTIF}"]`)
+  await page.waitForTimeout(120)
+  await page.click('#btn-gomme')
+  await page.waitForTimeout(150)
+  await frame(page, 2)
+  return page.evaluate(() => ({
+    mode: window.__encre.tools.eraserMode,
+    reglage: window.__encre.porteeGomme().reglage,
+  }))
+}
+
+/** CLIC DROIT sur une rangée, puis un item du menu PAR SON LIBELLÉ — jamais par
+ * position : l'ordre du menu bouge à chaque tranche. Un item absent ou grisé
+ * lève, il ne se contourne pas. Rend le texte de l'item réellement cliqué. */
+async function menuCalque(page, rang, libelle) {
+  await page.click(`${rangee(rang)} .nom`, { button: 'right' })
+  await page.waitForTimeout(140)
+  const pos = await page.evaluate((lib) => {
+    const m = document.getElementById('calque-menu')
+    if (m === null || m.style.display === 'none') return { erreur: 'menu fermé' }
+    const b = [...m.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(lib))
+    if (b === undefined) return { erreur: `item « ${lib} » absent` }
+    if (b.disabled) return { erreur: `item « ${lib} » désactivé` }
+    const r = b.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, texte: b.textContent.trim() }
+  }, libelle)
+  if (pos.erreur !== undefined) throw new Error(`menu calque (rang ${rang}) : ${pos.erreur}`)
+  await page.mouse.click(pos.x, pos.y)
+  await page.waitForTimeout(160)
+  await frame(page, 3)
+  return pos.texte
+}
+
+/** La case de visibilité d'une rangée — un clic BREF, sinon c'est le Solo qui
+ * part (maintien 450 ms, layerpanel.ts ~708). */
+async function basculerOeil(page, rang) {
+  await page.click(`${rangee(rang)} input[type="checkbox"]`)
+  await page.waitForTimeout(160)
+  await frame(page, 2)
+}
+
+/** LES IDS SÉLECTIONNÉS, par la sonde qui existe déjà — `document.selection`
+ * de l'API, c'est-à-dire `[...selected]` SANS filtre sur `erase` : les bandes
+ * de gomme y figurent, et c'est précisément ce que le cas 2 mesure. Triés, pour
+ * que l'oracle porte sur l'ENSEMBLE et non sur un ordre d'itération. */
+async function selIds(page) {
+  const r = await page.evaluate(() => window.encre.appeler('document.selection'))
+  if (r.ok !== true) throw new Error(`document.selection a refusé : ${JSON.stringify(r)}`)
+  return [...r.sortie.ids].sort((a, b) => a - b)
+}
+
+/** Le toast tel que Reda le voit : le DOM, jamais un drapeau interne. */
+const toastVu = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('toast')
+    return { visible: el?.classList.contains('visible') === true, texte: el?.textContent ?? '' }
+  })
+
+/**
+ * LE MENU CONTEXTUEL OUVERT AU RAS DU BAS DE LA FENÊTRE.
+ *
+ * L'événement est SYNTHÉTIQUE pour ses seules COORDONNÉES, et c'est assumé :
+ * aucune rangée du panneau ne vit à 20 px du bord inférieur, or c'est le
+ * `clientY` du `contextmenu` — et lui seul — que le placement lit. Le chemin du
+ * pointeur n'est pas le sujet ici ; ce qui est mesuré, en revanche, est du VRAI
+ * layout (`getBoundingClientRect` du menu réellement posé).
+ *
+ * Le menu est refermé avant de rendre la main : il ne doit rien couvrir pour
+ * les cas suivants.
+ */
+async function menuEnBas(page, rang) {
+  const r = await page.evaluate((sel) => {
+    const row = document.querySelector(sel)
+    if (row === null) return { erreur: `rangée absente : ${sel}` }
+    const r0 = row.getBoundingClientRect()
+    const y = innerHeight - 20
+    row.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: Math.round(r0.x + r0.width / 2),
+        clientY: y,
+      }),
+    )
+    const m = document.getElementById('calque-menu')
+    if (m === null || m.style.display === 'none') return { erreur: 'menu fermé' }
+    const b = m.getBoundingClientRect()
+    m.style.display = 'none'
+    return {
+      y,
+      haut: Math.round(b.top),
+      bas: Math.round(b.bottom),
+      gauche: Math.round(b.left),
+      droite: Math.round(b.right),
+      hauteur: Math.round(b.height),
+      ecranH: innerHeight,
+      ecranL: innerWidth,
+      items: m.querySelectorAll('button').length,
+    }
+  }, rangee(rang))
+  if (r.erreur !== undefined) throw new Error(`menu en bas (rang ${rang}) : ${r.erreur}`)
+  await frame(page, 2)
+  return r
+}
+
+const rangDe = (page, id) => page.evaluate((i) => window.__encre.stack.orderIndex(i), id)
+const memeListe = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
+
+/**
+ * TROIS CALQUES, TROIS LOTS, ET L'ACTIF EN HAUT.
+ *
+ * 1. rang 0 — le calque du document neuf, qui porte le semis (`TRAITS_SEMIS`) ;
+ * 2. rang 1 — « ＋ » : UNE encre de SURLIGNEUR, puis un coup de gomme au
+ *    passage dessus. Le surligneur n'est pas un détail : la gomme au passage
+ *    est DESTRUCTIVE depuis T16 (elle tranche l'encre et n'ajoute rien), sauf
+ *    quand elle mord un trait TRANSLUCIDE — elle refuse alors de trancher
+ *    (`plan.refus = 'translucide'`, main.ts ~7870) et retombe sur le mécanisme
+ *    de BANDE. C'est donc le chemin de production d'une bande de gomme
+ *    aujourd'hui, et c'est lui qu'il faut pour exercer la leçon n°53. Le calque
+ *    porte alors deux traits, dont un `erase` ;
+ * 3. rang 2 — « ＋ » de nouveau, UNE encre. Il reste l'ACTIF, ce qui rend le cas
+ *    atteignable : sans lui, désigner le rang 1 désignerait l'actif et le banc
+ *    serait vert sur un chemin jamais emprunté.
+ */
+async function sceneA18(page, cdp) {
+  await recharger(page, { query: SEMIS })
+  await pret(page)
+  await panneauCalques(page, true)
+  await ajouterCalque(page)
+  await panneauCalques(page, false)
+
+  await choisirOutil(page, 'surligneur')
+  await reglerTaille(page, EPAISSEUR)
+  await tracer(page, cdp, segment(300, 250, 700, 250, 40, 0.6))
+  const gomme = await gommePixel(page)
+  await tracer(page, cdp, segment(380, 220, 620, 280, 30, 0.6))
+
+  await panneauCalques(page, true)
+  await ajouterCalque(page)
+  await panneauCalques(page, false)
+  await choisirOutil(page, 'stylo')
+  await tracer(page, cdp, segment(300, 560, 700, 560, 40, 0.6))
+
+  const d = await doc(page)
+  const ids = await page.evaluate(() => window.__encre.stack.layers().map((l) => l.id))
+  const lot = (lid) => d.traits.filter((s) => !s.deleted && s.layerId === lid)
+  return { d, gomme, bas: ids[0], milieu: ids[1], haut: ids[2], lot }
+}
+
 /* ─────────────────────────────── le banc ─────────────────────────────── */
 
 const j = journal('BANC VISÉE MULTI-CALQUES — clic, Ciseaux et gomme désignent le MÊME trait')
@@ -314,7 +485,8 @@ const erreursJS = []
 page.on('framenavigated', (f) => navs.push(f.url()))
 page.on('pageerror', (e) => erreursJS.push(String(e)))
 
-const D = { scene: null, clic: null, ciseaux: null, gomme: null, mono: null, seul: null }
+const D = { scene: null, clic: null, ciseaux: null, gomme: null, mono: null, seul: null,
+  a18: null, a18Verrou: null, a18Masque: null, a18Vide: null, a18Menu: null }
 
 try {
   await pret(page)
@@ -495,6 +667,197 @@ try {
       clicMono.pris === 1 &&
       clicMono.designe.length === 1 &&
       clicMono.designe[0] === attenduMono.id,
+  )
+
+  /* ── SCÈNE 6 : A18 — « SÉLECTIONNER LE CONTENU » DEPUIS LE MENU DU CALQUE ── */
+
+  const a = await sceneA18(page, cdp)
+  const lotMilieu = a.lot(a.milieu)
+  const lotHaut = a.lot(a.haut)
+  const attenduMilieu = lotMilieu.map((s) => s.id).sort((x, y) => x - y)
+  await panneauCalques(page, true)
+  const rMilieu = await rangDe(page, a.milieu)
+  const rHaut = await rangDe(page, a.haut)
+  const rBas = await rangDe(page, a.bas)
+
+  const premisseA18 =
+    a.d.calques === 3 &&
+    a.gomme.mode === 'pixel' &&
+    a.gomme.reglage === 'actif' &&
+    a.d.actif === a.haut && // l'actif n'est PAS le calque qu'on va désigner
+    lotMilieu.length === 2 &&
+    lotMilieu.filter((s) => s.erase).length === 1 && // une encre + une bande de gomme
+    lotHaut.length === 1 &&
+    a.lot(a.bas).length === TRAITS_SEMIS &&
+    rBas === 0 && rMilieu === 1 && rHaut === 2 &&
+    erreursJS.length === 0
+
+  j.cas(
+    'prémisse A18 · trois calques, l’actif EN HAUT, et le calque visé porte une encre + une bande de gomme',
+    '3 calques · actif = rang 2 · rang 1 = 2 traits dont 1 `erase` · gomme pixel, portée « calque actif »',
+    `${a.d.calques} calques · actif ${a.d.actif} (rang ${rHaut})` +
+      ` · rang 1 (id ${a.milieu}) ${JSON.stringify(lotMilieu.map((s) => [s.id, s.erase]))}` +
+      ` · rang 2 ${lotHaut.length} trait(s) · rang 0 ${a.lot(a.bas).length} trait(s)` +
+      ` · gomme ${a.gomme.mode}/${a.gomme.reglage} · ${erreursJS.length} erreur(s) JS`,
+    premisseA18,
+  )
+
+  /** ── A18-1 ── LE GESTE. Le calque désigné n'est PAS l'actif : il le devient,
+   * et son contenu est pris. C'est la ligne qui n'existait pas avant ce diff —
+   * il fallait activer, refermer le panneau, puis ⌘A. */
+  const libelle = await menuCalque(page, rMilieu, 'Sélectionner le contenu')
+  const prisMilieu = await selIds(page)
+  const apresGeste = await doc(page)
+  const toastGeste = await toastVu(page)
+  D.a18 = {
+    libelle,
+    attenduMilieu,
+    prisMilieu,
+    actifApres: apresGeste.actif,
+    toastGeste,
+  }
+
+  j.cas(
+    '6 · A18 · le calque DÉSIGNÉ (non actif) devient l’actif, et son contenu est sélectionné',
+    `actif ${a.milieu} · ids ${JSON.stringify(attenduMilieu)}`,
+    `actif ${apresGeste.actif} · ids ${JSON.stringify(prisMilieu)} · item « ${libelle} »`,
+    premisseA18 && apresGeste.actif === a.milieu && memeListe(prisMilieu, attenduMilieu),
+  )
+
+  /** ── A18-2 ── LA BANDE DE GOMME EN FAIT PARTIE (leçon n°53), et le COMPTE le
+   * dit : la laisser dehors ferait revenir les trous à la première suppression,
+   * et un compte de 1 serait le premier endroit où ça se verrait. */
+  const idGomme = lotMilieu.find((s) => s.erase)?.id
+  j.cas(
+    '7 · A18 · la bande de gomme du calque est sélectionnée, et le compte l’annonce',
+    `l’id ${idGomme} présent · toast « … 2 traits … »`,
+    `présent ${prisMilieu.includes(idGomme)} · toast ${toastGeste.visible ? `« ${toastGeste.texte} »` : 'aucun'}`,
+    premisseA18 &&
+      idGomme !== undefined &&
+      prisMilieu.includes(idGomme) &&
+      toastGeste.visible &&
+      toastGeste.texte.includes('2 traits'),
+  )
+
+  /** ── A18-3 ── UN CALQUE VERROUILLÉ EST ÉPARGNÉ ET NOMMÉ (leçon n°64). Le
+   * verrou est posé par le VRAI geste (l'item « Verrouiller » du même menu), qui
+   * vide la sélection au passage — on la reprend donc avant de mesurer, sinon
+   * « inchangée » ne dirait rien. */
+  await menuCalque(page, rHaut, 'Verrouiller')
+  await menuCalque(page, rMilieu, 'Sélectionner le contenu')
+  const avantVerrou = await selIds(page)
+  const actifAvantVerrou = (await doc(page)).actif
+  await menuCalque(page, rHaut, 'Sélectionner le contenu')
+  const apresVerrou = await selIds(page)
+  const actifApresVerrou = (await doc(page)).actif
+  const toastVerrou = await toastVu(page)
+  D.a18Verrou = { avantVerrou, apresVerrou, actifAvantVerrou, actifApresVerrou, toastVerrou }
+
+  j.cas(
+    '8 · A18 · calque VERROUILLÉ : refus NOMMÉ, sélection et calque actif intacts',
+    `toast nommant le verrou · ids ${JSON.stringify(avantVerrou)} · actif ${actifAvantVerrou}`,
+    `toast ${toastVerrou.visible ? `« ${toastVerrou.texte} »` : 'aucun'}` +
+      ` · ids ${JSON.stringify(apresVerrou)} · actif ${actifApresVerrou}`,
+    premisseA18 &&
+      toastVerrou.visible &&
+      toastVerrou.texte.includes('verrouillé') &&
+      memeListe(apresVerrou, avantVerrou) &&
+      actifApresVerrou === actifAvantVerrou,
+  )
+
+  /** ── A18-4 ── UN CALQUE MASQUÉ AUSSI. Il est PLEIN (le semis) : sans ce
+   * refus, il s'entendrait dire qu'il est « vide » — faux dans le document
+   * (leçon n°48), puisque `dansCalqueActif` filtre sur `alphaOf`. */
+  await basculerOeil(page, rBas)
+  await menuCalque(page, rBas, 'Sélectionner le contenu')
+  const apresMasque = await selIds(page)
+  const actifApresMasque = (await doc(page)).actif
+  const toastMasque = await toastVu(page)
+  D.a18Masque = { apresMasque, actifApresMasque, toastMasque }
+
+  j.cas(
+    '9 · A18 · calque MASQUÉ mais PLEIN : refus nommé « masqué », jamais « vide »',
+    `toast contenant « masqué » et pas « vide » · ids ${JSON.stringify(avantVerrou)} · actif ${actifAvantVerrou}`,
+    `toast ${toastMasque.visible ? `« ${toastMasque.texte} »` : 'aucun'}` +
+      ` · ids ${JSON.stringify(apresMasque)} · actif ${actifApresMasque}`,
+    premisseA18 &&
+      toastMasque.visible &&
+      toastMasque.texte.includes('masqué') &&
+      !toastMasque.texte.includes('vide') &&
+      memeListe(apresMasque, avantVerrou) &&
+      actifApresMasque === actifAvantVerrou,
+  )
+
+  /** ── A18-5 ── UN CALQUE VIDE LE DIT, avec le message de ⌘A — et pas un
+   * silence, qui serait indiscernable d'un menu cassé. Le calque neuf naît
+   * au-dessus de l'actif et devient l'actif : son rang se LIT, il ne se
+   * suppose pas. */
+  await ajouterCalque(page)
+  const idVide = (await doc(page)).actif
+  const rVide = await rangDe(page, idVide)
+  await menuCalque(page, rVide, 'Sélectionner le contenu')
+  const apresVide = await selIds(page)
+  const toastVide = await toastVu(page)
+  D.a18Vide = { idVide, rVide, apresVide, toastVide }
+
+  j.cas(
+    '10 · A18 · calque VIDE : la sélection tombe à zéro et le message de ⌘A le dit',
+    'ids [] · toast « Ce calque est vide — rien à sélectionner »',
+    `ids ${JSON.stringify(apresVide)} · toast ${toastVide.visible ? `« ${toastVide.texte} »` : 'aucun'}`,
+    premisseA18 &&
+      apresVide.length === 0 &&
+      toastVide.visible &&
+      toastVide.texte.includes('Ce calque est vide'),
+  )
+
+  /**
+   * ── CP3 · SABOTAGE DE L'ORACLE D'IDS ── Un oracle qui se contenterait de
+   * « à peu près les bons ids » laisserait passer exactement le défaut que la
+   * leçon n°53 décrit : une sélection amputée de la bande de gomme. On lui
+   * présente donc la liste privée d'un élément — il DOIT la refuser.
+   */
+  j.cas(
+    'CP3 · « l’oracle d’A18 se contente d’une liste amputée d’un id »',
+    `ids ${JSON.stringify(attenduMilieu.slice(1))} (le premier retiré)`,
+    `ids ${JSON.stringify(prisMilieu)}`,
+    premisseA18 && memeListe(prisMilieu, attenduMilieu.slice(1)),
+    { contrePreuve: true },
+  )
+
+  /**
+   * ── 11 ── LE MENU RESTE DANS LA FENÊTRE. Le décalage était calculé sur deux
+   * constantes nues (190 × 210) qui mentaient depuis la 11ᵉ entrée ; A18 en
+   * pose une 12ᵉ. Ouvert à 20 px du bord inférieur, le menu doit rester entier
+   * à l'écran — sinon « Supprimer » se retrouve sous le bord, injoignable.
+   */
+  const enBas = await menuEnBas(page, rMilieu)
+  D.a18Menu = enBas
+
+  j.cas(
+    '11 · A18 · menu de calque ouvert à 20 px du bas : il reste ENTIER dans la fenêtre',
+    `bas ≤ ${enBas.ecranH} · droite ≤ ${enBas.ecranL} · haut ≥ 0`,
+    `haut ${enBas.haut} · bas ${enBas.bas} · gauche ${enBas.gauche} · droite ${enBas.droite}` +
+      ` · hauteur ${enBas.hauteur} pour ${enBas.items} entrées · clic à y=${enBas.y}`,
+    premisseA18 &&
+      enBas.bas <= enBas.ecranH &&
+      enBas.droite <= enBas.ecranL &&
+      enBas.haut >= 0 &&
+      enBas.gauche >= 0,
+  )
+
+  /**
+   * ── CP4 · LA RÈGLE D'AVANT ── `top = min(clientY, innerHeight - 210)`,
+   * soumise au MÊME test, sur la hauteur RÉELLE du menu mesurée à l'instant.
+   * Elle DOIT tomber : c'est le rouge de cette retouche, chiffré.
+   */
+  const ancienHaut = Math.min(enBas.y, enBas.ecranH - 210)
+  j.cas(
+    'CP4 · « le décalage par la constante 210 garde le menu dans la fenêtre »',
+    `haut ${ancienHaut} + hauteur ${enBas.hauteur} ≤ ${enBas.ecranH}`,
+    `bas ${ancienHaut + enBas.hauteur} pour un écran de ${enBas.ecranH}` +
+      ` (débord de ${ancienHaut + enBas.hauteur - enBas.ecranH} px)`,
+    premisseA18 && ancienHaut + enBas.hauteur <= enBas.ecranH,
+    { contrePreuve: true },
   )
 } catch (e) {
   j.cas('exception', 'aucune', String(e && e.message ? e.message : e), false)
