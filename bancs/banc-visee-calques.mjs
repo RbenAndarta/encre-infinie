@@ -433,6 +433,14 @@ async function menuEnBas(page, rang) {
 }
 
 const rangDe = (page, id) => page.evaluate((i) => window.__encre.stack.orderIndex(i), id)
+
+/** LES NOMS DES CALQUES, par id — c'est la propriété que les deux refus doivent
+ * porter : « le refus se dit, il ne se devine pas » (leçon n°64) veut dire qu'il
+ * NOMME le calque, pas seulement qu'il prononce le mot « verrouillé ». */
+const nomsCalques = (page) =>
+  page.evaluate(() =>
+    Object.fromEntries(window.__encre.stack.layers().map((l) => [l.id, l.name])),
+  )
 const memeListe = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
 
 /**
@@ -676,6 +684,7 @@ try {
   const lotHaut = a.lot(a.haut)
   const attenduMilieu = lotMilieu.map((s) => s.id).sort((x, y) => x - y)
   await panneauCalques(page, true)
+  const noms = await nomsCalques(page)
   const rMilieu = await rangDe(page, a.milieu)
   const rHaut = await rangDe(page, a.haut)
   const rBas = await rangDe(page, a.bas)
@@ -690,15 +699,23 @@ try {
     lotHaut.length === 1 &&
     a.lot(a.bas).length === TRAITS_SEMIS &&
     rBas === 0 && rMilieu === 1 && rHaut === 2 &&
+    // LES DEUX NOMS DOIVENT ÊTRE DISTINCTS ET NON EMBOÎTÉS, sinon l'oracle des
+    // refus ne prouverait rien : « Calque 1 » est un préfixe de « Calque 11 »,
+    // et un `includes` ne saurait plus dire QUEL calque le toast a nommé.
+    noms[a.haut] !== undefined && noms[a.bas] !== undefined &&
+    !noms[a.haut].includes(noms[a.bas]) &&
+    !noms[a.bas].includes(noms[a.haut]) &&
     erreursJS.length === 0
 
   j.cas(
     'prémisse A18 · trois calques, l’actif EN HAUT, et le calque visé porte une encre + une bande de gomme',
-    '3 calques · actif = rang 2 · rang 1 = 2 traits dont 1 `erase` · gomme pixel, portée « calque actif »',
+    '3 calques · actif = rang 2 · rang 1 = 2 traits dont 1 `erase` · gomme pixel, portée « calque actif »,' +
+      ' noms distincts et non emboîtés',
     `${a.d.calques} calques · actif ${a.d.actif} (rang ${rHaut})` +
       ` · rang 1 (id ${a.milieu}) ${JSON.stringify(lotMilieu.map((s) => [s.id, s.erase]))}` +
       ` · rang 2 ${lotHaut.length} trait(s) · rang 0 ${a.lot(a.bas).length} trait(s)` +
-      ` · gomme ${a.gomme.mode}/${a.gomme.reglage} · ${erreursJS.length} erreur(s) JS`,
+      ` · gomme ${a.gomme.mode}/${a.gomme.reglage} · noms ${JSON.stringify([noms[a.bas], noms[a.milieu], noms[a.haut]])}` +
+      ` · ${erreursJS.length} erreur(s) JS`,
     premisseA18,
   )
 
@@ -755,12 +772,14 @@ try {
 
   j.cas(
     '8 · A18 · calque VERROUILLÉ : refus NOMMÉ, sélection et calque actif intacts',
-    `toast nommant le verrou · ids ${JSON.stringify(avantVerrou)} · actif ${actifAvantVerrou}`,
+    `toast visible disant « verrouillé » ET nommant « ${noms[a.haut]} »` +
+      ` · ids ${JSON.stringify(avantVerrou)} · actif ${actifAvantVerrou}`,
     `toast ${toastVerrou.visible ? `« ${toastVerrou.texte} »` : 'aucun'}` +
       ` · ids ${JSON.stringify(apresVerrou)} · actif ${actifApresVerrou}`,
     premisseA18 &&
       toastVerrou.visible &&
       toastVerrou.texte.includes('verrouillé') &&
+      toastVerrou.texte.includes(noms[a.haut]) &&
       memeListe(apresVerrou, avantVerrou) &&
       actifApresVerrou === actifAvantVerrou,
   )
@@ -777,15 +796,34 @@ try {
 
   j.cas(
     '9 · A18 · calque MASQUÉ mais PLEIN : refus nommé « masqué », jamais « vide »',
-    `toast contenant « masqué » et pas « vide » · ids ${JSON.stringify(avantVerrou)} · actif ${actifAvantVerrou}`,
+    `toast disant « masqué », PAS « vide », et nommant « ${noms[a.bas]} »` +
+      ` · ids ${JSON.stringify(avantVerrou)} · actif ${actifAvantVerrou}`,
     `toast ${toastMasque.visible ? `« ${toastMasque.texte} »` : 'aucun'}` +
       ` · ids ${JSON.stringify(apresMasque)} · actif ${actifApresMasque}`,
     premisseA18 &&
       toastMasque.visible &&
       toastMasque.texte.includes('masqué') &&
+      toastMasque.texte.includes(noms[a.bas]) &&
       !toastMasque.texte.includes('vide') &&
       memeListe(apresMasque, avantVerrou) &&
       actifApresMasque === actifAvantVerrou,
+  )
+
+  /**
+   * ── CP5 · SABOTAGE DE L'ORACLE DES REFUS ── Les deux toasts relus par un
+   * prédicat portant sur l'AUTRE nom. Sans elle, `includes(nom)` passerait aussi
+   * bien sur un message qui ne nomme rien du tout mais dont le texte contiendrait
+   * le nom par hasard — ou, pire, sur un refus qui nommerait le mauvais calque.
+   * Le `||` est délibéré : la contre-preuve ne tombe que si les DEUX oracles
+   * refusent le mauvais nom.
+   */
+  j.cas(
+    'CP5 · « les refus d’A18 nomment n’importe quel calque »',
+    `verrou nommant « ${noms[a.bas]} » ou masque nommant « ${noms[a.haut]} »`,
+    `verrou « ${toastVerrou.texte} » · masque « ${toastMasque.texte} »`,
+    premisseA18 &&
+      (toastVerrou.texte.includes(noms[a.bas]) || toastMasque.texte.includes(noms[a.haut])),
+    { contrePreuve: true },
   )
 
   /** ── A18-5 ── UN CALQUE VIDE LE DIT, avec le message de ⌘A — et pas un
