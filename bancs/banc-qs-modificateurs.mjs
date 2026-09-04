@@ -36,6 +36,27 @@ const CRAN_DEG = 15
  * reste 300 fois plus fin que le cran mesuré. */
 const TOL_DEG = 0.05
 
+/* ─────────── les seuils du FIX ROUND 1 (échelle et relâché de ⌥) ─────────── */
+
+/** La montée, et la dérive latérale, jouées sous ⌥ — en px écran.
+ * 100 px : assez pour que `u` s'écarte franchement de 1 (×1,49) sans sortir la
+ * pointe du canvas depuis l'ovale, qui est à 420 px du haut. */
+const DERIVE_PX = 100
+/** Le facteur d'échelle attendu pour une montée de `DERIVE_PX`, DÉRIVÉ de la
+ * formule du code (`Math.exp(-dyv / 250)`, `main.ts`, branches ellipse et poly)
+ * et non recopié : si la course de 250 px change, ce banc suit. Sans unité. */
+const U_ATTENDU = Math.exp(DERIVE_PX / 250)
+/** Tolérance RELATIVE sur ce facteur. 1,5 % = presque quatre fois l'effet d'un
+ * px d'imprécision sur `dyv` (`exp(1/250) − 1` = 0,40 %), et vingt-deux fois
+ * moins que ce que coûterait le défaut visé : une implémentation sans `* u`
+ * rendrait un rapport de 1,000 au lieu de 1,492, soit −33 %. */
+const TOL_ECHELLE = 0.015
+/** Tolérance ABSOLUE sur un rapport d'axes (sans unité). 0,05 sur un rapport
+ * de 1,82, quand le défaut visé — le canal horizontal qui accumule sous ⌥ et
+ * se vide au relâché — le multiplie par `exp(100/350)²` = 1,77, soit un écart
+ * de 1,41 : vingt-huit fois la tolérance. */
+const TOL_RAPPORT = 0.05
+
 /** Une ligne franche, tracée de biais pour qu'AUCUN cran ne soit atteint par
  * hasard : 300 px à 21,8°, soit 6,8° du cran de 15° et 8,2° de celui de 30°. */
 const LIGNE = { x0: 400, y0: 500, x1: 700, y1: 380 }
@@ -553,6 +574,150 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       'l’oracle voit rx = ry sur une ellipse 200 × 110',
       `rx ${rL.rx.toFixed(2)} · ry ${rL.ry.toFixed(2)} px de dessin`,
       Math.abs(rL.rx - rL.ry) <= 0.5, { contrePreuve: true })
+
+    /* ══════════ T2 · fix round 1 — ce que `k = u = 1` ne piquait pas ══════════
+     *
+     * Les six cas ci-dessus tiennent la pointe puis la bougent aux MÊMES
+     * coordonnées : `dyv = 0`, donc `u = k = 1`. Une implémentation qui aurait
+     * oublié `* u` ou `* k` les passait tous. Ceux qui suivent DÉPLACENT la
+     * pointe, et mesurent le facteur d'échelle par rapport aux deux poses de
+     * référence déjà rangées (`rC` pour le cercle, `rR` pour le carré) : c'est
+     * le même différentiel que la série d'aimant de T1 — aucune valeur absolue
+     * n'est écrite à la main, donc l'ajustement de la forme ne s'y invite pas.
+     */
+
+    /* Le magnétisme est laissé ALLUMÉ par la série d'aimant de T1 : les cas de
+     * rotation ci-dessous le liraient. On le RANGE avant de s'en servir plutôt
+     * que d'espérer qu'il ne morde pas (leçon n°102). */
+    const eteintT2 = await reglerMagnetisme(page, false)
+    j.cas('prémisse · le magnétisme est ÉTEINT pour les cas de ⇧ du fix round 1',
+      'magnetisme = false', JSON.stringify(eteintT2), eteintT2.ok === true)
+
+    /** Trace l'ovale, le laisse cristalliser, joue une SUITE de mouvements
+     * (`[x, y, modif]`), relâche, et rend les deux rayons rangés. Quatre cas
+     * jouent la même partition à la modif près : l'écrire une fois évite quatre
+     * copies qui divergeraient (leçon n°66). */
+    async function ovalePuisMouvements(mouvements) {
+      await recharger(page)
+      await choisirOutil(page, 'stylo')
+      await geste(cdp, ellipseGeste(ELL.cx, ELL.cy, ELL.rx, ELL.ry), { sansRelache: true })
+      await maintenirPointe(cdp, ELL.cx + ELL.rx, ELL.cy, MAINTIEN_MS)
+      await frame(page, 2)
+      let fin = [ELL.cx + ELL.rx, ELL.cy]
+      for (const m of mouvements) {
+        await bougerPointe(cdp, m[0], m[1], { modif: m[2] })
+        await frame(page, 2)
+        fin = [m[0], m[1]]
+      }
+      await relacher(cdp, fin[0], fin[1])
+      await frame(page, 3)
+      return rayonsDuDernierTrait(page)
+    }
+
+    /* ── l'ÉCHELLE du cercle : le rayon suit `u`, il n'est pas figé ── */
+    const rU = await ovalePuisMouvements([
+      [ELL.cx + ELL.rx, ELL.cy - DERIVE_PX, { alt: true }],
+    ])
+    j.cas('⌥ + montée de 100 px · le rayon du CERCLE suit u = exp(Δy/250)',
+      `${U_ATTENDU.toFixed(4)} × le cercle de référence, à ${(TOL_ECHELLE * 100).toFixed(1)} % près`,
+      `${(rU.rx / rC.rx).toFixed(4)} × (${rU.rx.toFixed(2)} px de dessin contre ${rC.rx.toFixed(2)}) · rx − ry = ${(rU.rx - rU.ry).toFixed(3)}`,
+      Math.abs(rU.rx / rC.rx - U_ATTENDU) <= TOL_ECHELLE * U_ATTENDU)
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) : elle fait relire
+     * au MÊME test le rapport de la pose de référence sur elle-même, qui vaut 1.
+     * C'est EXACTEMENT ce que rendrait une implémentation sans `* u` — le défaut
+     * que le cas ci-dessus est là pour attraper. S'il l'acceptait, il ne
+     * mesurerait rien.
+     */
+    j.cas('contre-preuve · un rayon FIGÉ (rapport 1,000) DOIT échouer au test d’échelle du cercle',
+      'le test accepte un cercle qui n’a pas suivi la main',
+      `${(rC.rx / rC.rx).toFixed(4)} × attendu ${U_ATTENDU.toFixed(4)}`,
+      Math.abs(rC.rx / rC.rx - U_ATTENDU) <= TOL_ECHELLE * U_ATTENDU, { contrePreuve: true })
+
+    /* ── l'ÉCHELLE du carré : le côté suit `k` ── */
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await geste(cdp, rectGeste(RECT.x0, RECT.y0, RECT.x1, RECT.y1), { sansRelache: true })
+    await maintenirPointe(cdp, RECT.x0, RECT.y0, MAINTIEN_MS)
+    await frame(page, 2)
+    await bougerPointe(cdp, RECT.x0, RECT.y0 - DERIVE_PX, { modif: { alt: true } })
+    await frame(page, 2)
+    await relacher(cdp, RECT.x0, RECT.y0 - DERIVE_PX)
+    await frame(page, 3)
+    const rK = await rayonsDuDernierTrait(page)
+    j.cas('⌥ + montée de 100 px · le côté du CARRÉ suit k = exp(Δy/250)',
+      `${U_ATTENDU.toFixed(4)} × le carré de référence, à ${(TOL_ECHELLE * 100).toFixed(1)} % près`,
+      `${(rK.rx / rR.rx).toFixed(4)} × (${(rK.rx * 2).toFixed(2)} px de dessin contre ${(rR.rx * 2).toFixed(2)}) · largeur − hauteur = ${((rK.rx - rK.ry) * 2).toFixed(3)}`,
+      Math.abs(rK.rx / rR.rx - U_ATTENDU) <= TOL_ECHELLE * U_ATTENDU)
+
+    j.cas('contre-preuve · un côté FIGÉ (rapport 1,000) DOIT échouer au test d’échelle du carré',
+      'le test accepte un carré qui n’a pas suivi la main',
+      `${(rR.rx / rR.rx).toFixed(4)} × attendu ${U_ATTENDU.toFixed(4)}`,
+      Math.abs(rR.rx / rR.rx - U_ATTENDU) <= TOL_ECHELLE * U_ATTENDU, { contrePreuve: true })
+
+    /* ── le RELÂCHÉ de ⌥ après une dérive latérale : rien n'a été accumulé ──
+     *
+     * La pointe dérive de 100 px SUR LE CÔTÉ pendant que ⌥ est tenu — le canal
+     * horizontal est censé être muet — puis ⌥ est relâché et la pointe bouge
+     * encore. Si la référence horizontale était restée à sa valeur de
+     * cristallisation, `h = exp(100/350)` s'appliquerait d'un coup et rendrait
+     * un ovale au rapport d'axes multiplié par 1,77.
+     */
+    const rApres = await ovalePuisMouvements([
+      [ELL.cx + ELL.rx + DERIVE_PX, ELL.cy, { alt: true }],
+      [ELL.cx + ELL.rx + DERIVE_PX, ELL.cy, {}],
+    ])
+    const rapportOrigine = rL.rx / rL.ry
+    j.cas('relâché de ⌥ · après 100 px de dérive latérale, l’ovale D’ORIGINE revient',
+      `rapport d’axes ${rapportOrigine.toFixed(3)} ± ${TOL_RAPPORT}`,
+      `${(rApres.rx / rApres.ry).toFixed(3)} (${rApres.rx.toFixed(2)} × ${rApres.ry.toFixed(2)} px de dessin)`,
+      Math.abs(rApres.rx / rApres.ry - rapportOrigine) <= TOL_RAPPORT)
+
+    /**
+     * CONTRE-PREUVE — le test ci-dessus ne vaut que si l'oracle SAIT voir un
+     * rapport d'axes qui a bougé. On lui donne le CERCLE réellement posé plus
+     * haut (rapport 1,000) et on exige qu'il le refuse.
+     */
+    j.cas('contre-preuve · le CERCLE (rapport 1,000) relu par ce test DOIT échouer',
+      'le test accepte une forme dont le rapport d’axes a changé',
+      `${(rC.rx / rC.ry).toFixed(3)} contre ${rapportOrigine.toFixed(3)}`,
+      Math.abs(rC.rx / rC.ry - rapportOrigine) <= TOL_RAPPORT, { contrePreuve: true })
+
+    /* ── ⇧ PUIS ⌥ : le cercle arrive à l'appui de ⌥, pas au relâché de ⇧ ──
+     *
+     * Les deux mouvements sont sur l'axe horizontal de l'ovale, donc l'angle de
+     * rotation vaut 0 dans les deux cas : ce que ces deux poses comparent est
+     * l'effet de ⌥ AJOUTÉ à ⇧, rien d'autre. Le second point diffère du premier
+     * (845 au lieu de 840) parce qu'un `mouseMoved` à coordonnées identiques
+     * n'est pas un mouvement.
+     */
+    const SUR_AXE = [ELL.cx + ELL.rx, ELL.cx + ELL.rx + 5]
+    const rS = await ovalePuisMouvements([
+      [SUR_AXE[0], ELL.cy, { shift: true }],
+      [SUR_AXE[1], ELL.cy, { shift: true }],
+    ])
+    j.cas('⇧ seul · la forme tournée reste ALLONGÉE (non-régression de la 8.6)',
+      'rx / ry ≥ 1,6', `${(rS.rx / rS.ry).toFixed(3)}`, rS.rx / rS.ry >= 1.6)
+
+    const rSA = await ovalePuisMouvements([
+      [SUR_AXE[0], ELL.cy, { shift: true }],
+      [SUR_AXE[1], ELL.cy, { shift: true, alt: true }],
+    ])
+    j.cas('⇧ PUIS ⌥ · le cercle arrive à l’appui de ⌥, sans qu’on lâche ⇧',
+      'rx = ry à 0,5 px de dessin près, ⇧ toujours tenu au relâché',
+      `${rSA.rx.toFixed(2)} × ${rSA.ry.toFixed(2)} px de dessin`,
+      Math.abs(rSA.rx - rSA.ry) <= 0.5)
+
+    /**
+     * CONTRE-PREUVE — l'oracle d'isotropie doit REFUSER la pose ⇧ SEUL, qui est
+     * la même partition à une touche près et qui vient d'être posée pour de
+     * vrai. Sans elle, « rx = ry » ne prouverait pas que c'est ⌥ qui a mordu.
+     */
+    j.cas('contre-preuve · la pose ⇧ SEUL, relue par le test d’isotropie, DOIT échouer',
+      'l’oracle voit rx = ry sur la forme tournée non contrainte',
+      `${rS.rx.toFixed(2)} × ${rS.ry.toFixed(2)} px de dessin`,
+      Math.abs(rS.rx - rS.ry) <= 0.5, { contrePreuve: true })
 
     /**
      * NON JOUÉ, déclaré (leçon n°122) : ce banc mesure la BOÎTE de la forme,

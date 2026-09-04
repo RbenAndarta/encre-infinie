@@ -17169,11 +17169,37 @@ surface.addEventListener('pointermove', (e) => {
       let rot = st.rotBase + (a - st.rotStart)
       if (magnetisme) rot = aimanterQuickShape(rot)
       st.rot = rot
-      livePoints = ellipsePoints(st.ex, st.ey, st.curRx, st.curRy, st.a0, st.dir, st.press, st.rot)
+      /**
+       * ⌥ EST HONORÉ ICI AUSSI (fix round 1) — ⇧ et ⌥ se COMPOSENT sur
+       * l'ellipse comme ils se composent déjà sur le rectangle, et dans les
+       * DEUX ordres d'appui.
+       *
+       * Sans cette lecture, cette branche sortait sans jamais regarder
+       * `e.altKey` : dans l'ordre ⇧ puis ⌥ il ne se passait rien à l'appui de
+       * ⌥, et l'ovale sautait au cercle au RELÂCHÉ DE ⇧ — 45 px de demi-axe en
+       * une frame sur un 200 × 110, une cause et un effet désaccordés, ce que
+       * la main lit comme un défaut.
+       *
+       * L'égalisation est LOCALE, `st.curRx`/`st.curRy` ne sont pas mutés :
+       * ⌥ est une contrainte de RENDU, pas une écriture d'état — relâcher ⌥
+       * sans lâcher ⇧ rend l'ovale au même instant, exactement comme relâcher
+       * ⌥ rend le rectangle sous la même touche. Un `st.curRx = moy` aurait
+       * écrasé la forme de base et rendu le geste irréversible.
+       *
+       * `moy` est en px ÉCRAN comme les deux rayons dont elle est la moyenne
+       * (leçon n°50) ; aucune allocation, une addition et une division.
+       */
+      let rxRendu = st.curRx
+      let ryRendu = st.curRy
+      if (e.altKey) {
+        const moy = (rxRendu + ryRendu) / 2
+        rxRendu = moy
+        ryRendu = moy
+      }
+      livePoints = ellipsePoints(st.ex, st.ey, rxRendu, ryRendu, st.a0, st.dir, st.press, st.rot)
     } else {
       st.rotating = false
       const dyv = e.clientY - st.snapY
-      const dxv = e.clientX - st.snapX
       const u = Math.exp(-dyv / 250) // monter = agrandir, descendre = rétrécir
       /**
        * ⌥ = CERCLE PARFAIT (A6). Le canal HORIZONTAL — celui qui élargit et
@@ -17192,14 +17218,30 @@ surface.addEventListener('pointermove', (e) => {
        * `st.rx` / `st.ry` sont la BASE et ne sont jamais mutés : relâcher ⌥
        * rend l'ellipse d'origine mise à l'échelle courante, au même instant.
        *
+       * ⚠️ ET C'EST `st.snapX = e.clientX` QUI REND CETTE PHRASE VRAIE (fix
+       * round 1). `st.snapX` n'était écrit qu'à la cristallisation : sous ⌥,
+       * `dxv` continuait de grossir avec la main sans que personne le consomme,
+       * et le relâché de ⌥ appliquait TOUT l'écart d'un coup — 100 px de dérive
+       * latérale rendaient un ovale au rapport d'axes multiplié par 1,77, en
+       * une frame. Ré-ancrer la référence à chaque mouvement sous ⌥ est le
+       * court-circuit complet : le canal horizontal ne se contente pas d'être
+       * muet, il ne mémorise plus rien. Ce n'est pas un état transitoire de
+       * plus — `snapX` existe déjà, il change simplement de valeur, et aucune
+       * sortie de geste n'a rien à remettre à faux (leçon n°49).
+       *
+       * `dxv` n'est calculé QUE dans la voie qui le consomme : le lire sous ⌥
+       * était le symptôme visible de l'accumulation silencieuse.
+       *
        * Toutes les grandeurs sont en px ÉCRAN (`st.rx`, `st.ry`, `e.clientX/Y`,
        * `st.snapX/Y`) et `u` est un rapport sans unité (leçon n°50).
        */
       if (e.altKey) {
+        st.snapX = e.clientX
         const r = Math.max(4, ((st.rx + st.ry) / 2) * u)
         st.curRx = r
         st.curRy = r
       } else {
+        const dxv = e.clientX - st.snapX
         const h = Math.exp(dxv / 350) // droite = élargir, gauche = aplatir
         st.curRx = Math.max(4, st.rx * u * h)
         st.curRy = Math.max(4, st.ry * (u / h))
