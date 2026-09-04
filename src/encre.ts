@@ -187,10 +187,9 @@ export interface EncreManifeste {
   /**
    * LES QUATRE MÉTAS DE LA FAÇADE (`CLES_META_API`, `persist.ts`) — objets
    * nommés, kit de style, prompt du canevas, zones nommées. Champs OPTIONNELS,
-   * quatrième
-   * application de la règle de `bookmarks` : leur usine a un sens (aucun objet,
-   * aucun preset, pas de prompt), donc leur absence est un document sans eux et
-   * non un document abîmé. Un fichier écrit avant ce bloc se relit sans eux, et
+   * quatrième application de la règle de `bookmarks` : leur usine a un sens
+   * (aucun objet, aucun preset, pas de prompt, aucune zone), donc leur absence
+   * est un document sans eux et non un document abîmé. Un fichier écrit avant ce bloc se relit sans eux, et
    * un document QUI N'EN A PAS n'écrit pas les clefs — son manifeste est alors
    * identique à l'octet près à celui d'avant.
    *

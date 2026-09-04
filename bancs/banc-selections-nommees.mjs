@@ -434,6 +434,66 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       apresAnneau.length === 1 && apresAnneau[0].nom === 'toit' && ditAnneau.includes('se réduit à une ligne'),
     )
 
+    /* ══ 3ter. LE CHEMIN NOMINAL DU PLAFOND — simplifier et GARDER ══
+     * `sousLePlafond` a deux issues, et le bloc précédent ne joue que le refus :
+     * sans ce cas-ci, `simplifierPlat` — le seul producteur de géométrie neuf de
+     * la tranche — ne rendrait jamais un résultat non nul dans l'état sain, et
+     * une erreur de conversion (indice, parité, ordre des sommets) passerait.
+     * L'ORACLE est en IDS et pas en sommets : un contour simplifié qui aurait
+     * perdu sa forme ne reprendrait pas les mêmes traits, alors qu'un compte de
+     * sommets, lui, resterait plausible. */
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await frame(page, 2)
+    const dense = reechantillonner(ellipseDense(510, 380, 200, 140), PAS_LENT)
+    await geste(cdp, dense.pts.map((p) => [p[0], p[1], 0.5]))
+    await frame(page, 3)
+    const sommetsDense = await frontiere(page)
+    const idsDense = await selection(page)
+    j.cas(
+      'prémisse · un lasso franchement COURBE de plus de 512 sommets, qui entoure les trois traits',
+      `plus de ${SOMMETS_MAX} sommets · 3 traits pris`,
+      `${sommetsDense} sommets (périmètre ${Math.round(dense.perimetre)} px) · [${idsDense.join(', ')}]`,
+      sommetsDense > SOMMETS_MAX && idsDense.length === 3,
+    )
+    await repondrePrompt(page, 'dense')
+    await ouvrirPlus(page)
+    await page.click('#btn-sel-zone')
+    await frame(page, 3)
+    const apresDense = await zones(page)
+    const zoneDense = apresDense.find((z) => z.nom === 'dense')
+    const ditDense = await toastVu(page)
+    j.cas(
+      'plafond · le contour est SIMPLIFIÉ et gardé : la zone existe, elle tient sous le plafond, et l’app dit qu’elle a simplifié',
+      `3 ≤ sommets ≤ ${SOMMETS_MAX}, strictement moins que ${sommetsDense} · un toast qui l’annonce`,
+      `${zoneDense?.sommets} sommets · « ${ditDense.trim()} »`,
+      zoneDense !== undefined &&
+        zoneDense.sommets >= 3 &&
+        zoneDense.sommets <= SOMMETS_MAX &&
+        zoneDense.sommets < sommetsDense &&
+        ditDense.includes('simplifié depuis'),
+    )
+    const priseDense = await page.evaluate((id) => window.__encre.zoneRecharger(id), zoneDense?.id)
+    j.cas(
+      'plafond · … et le contour simplifié désigne le MÊME ensemble de traits que la frontière d’origine (l’oracle qui tombe si la conversion mélange les sommets)',
+      `[${idsDense.join(', ')}]`,
+      `[${priseDense.join(', ')}]`,
+      priseDense.length === idsDense.length && idsDense.every((id) => priseDense.includes(id)),
+    )
+    // On retire « dense » : les blocs suivants comptent sur une liste à une
+    // seule zone, et un banc qui laisse son montage à moitié défait mesure
+    // autre chose que ce qu'il annonce.
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
+    const apresRetraitDense = await zones(page)
+    j.cas(
+      'plafond · démontage : « dense » retirée, la liste revient à « toit » seule',
+      '1 zone « toit »',
+      JSON.stringify(apresRetraitDense.map((z) => z.nom)),
+      apresRetraitDense.length === 1 && apresRetraitDense[0].nom === 'toit',
+    )
+
     /* ══ 4. ALLER-RETOUR DISQUE EXACT ══ */
     await page.evaluate(() => window.__encre.flushEcritures())
     await page.waitForTimeout(DEBOUNCE_MS + 300)
@@ -454,11 +514,10 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
     )
 
     /* ══ 5. RECHARGER LA ZONE — les mêmes ids, par le vrai bouton ══
-     * ⚠️ IL FAUT D'ABORD UNE SÉLECTION VIVANTE : « Plus ⋯ » vit dans le groupe
-     * `#sel-actions`, que `syncSelectionBar` ne montre qu'avec une sélection
-     * (constat n°31). On en fait donc une AUTRE — un seul trait — avant
-     * d'ouvrir le menu : c'est le chemin réel, et c'est un oracle plus fort
-     * (le rappel doit REMPLACER cette sélection-là, pas s'y ajouter). */
+     * ON FAIT D'ABORD UNE AUTRE SÉLECTION — un seul trait — parce que c'est
+     * l'oracle le plus fort : le rappel doit REMPLACER cette sélection-là, pas
+     * s'y ajouter. (Depuis le ruling B, le menu s'ouvre AUSSI sans sélection
+     * quand une zone existe ; ce chemin-là est mesuré au bloc 8.) */
     const idZone = apresDisque[0]?.id
     await choisirOutil(page, 'lasso')
     const petit = reechantillonner(rectDense(390, 290, 470, 470), PAS_ORDINAIRE)
@@ -576,11 +635,27 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
     const zoneVisible = await visibleReel(page, '#sel-zones')
     const enrVisible = await visibleReel(page, '#btn-sel-zone')
     const grouperVisible = await visibleReel(page, '#btn-sel-grouper')
+    // ⚠️ « SUPPRIMER » EST LE CAS QUI COMPTE, et il relève de l'AUTRE règle :
+    // `#btn-sel-zone` et `#btn-sel-grouper` vivent dans `#sel-plus`, donc tous
+    // deux couverts par `#sel-plus > *:not(#sel-zones)`. « Supprimer »,
+    // « Copier → calque », « Couper → calque » et « Inverser » sont voisins de
+    // « Plus ⋯ » DANS `#sel-actions` : sans ce test, une régression ferait
+    // apparaître un bouton Supprimer sans rien à supprimer — le « bouton qui
+    // ment » que ce projet refuse partout ailleurs.
+    const supprVisible = await visibleReel(page, '#btn-sel-suppr')
+    const copierVisible = await visibleReel(page, '#btn-sel-copier')
+    const inverserVisible = await visibleReel(page, '#btn-sel-inverser')
     j.cas(
       'zones seules · le menu n’offre QUE la liste — « Zone… » et les actions de sélection sont retirées (elles n’auraient rien sur quoi agir)',
       'liste visible · « Zone… » et « Grouper » invisibles',
       `liste ${zoneVisible} · Zone… ${enrVisible} · Grouper ${grouperVisible}`,
       zoneVisible === true && enrVisible === false && grouperVisible === false,
+    )
+    j.cas(
+      'zones seules · les VOISINS de « Plus ⋯ » dans `#sel-actions` restent cachés — pas de bouton Supprimer sans rien à supprimer',
+      'Supprimer, Copier → calque et Inverser invisibles',
+      `Supprimer ${supprVisible} · Copier ${copierVisible} · Inverser ${inverserVisible}`,
+      supprVisible === false && copierVisible === false && inverserVisible === false,
     )
     await page.click('#sel-zones button')
     await frame(page, 3)
@@ -590,6 +665,13 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       '4 traits pris',
       `[${priseDepuisRien.join(', ')}]`,
       priseDepuisRien.length === 4,
+    )
+    const supprAvecSel = await visibleReel(page, '#btn-sel-suppr')
+    j.cas(
+      'zones seules · … et le régime se DÉFAIT dans la foulée : la sélection existe, « Supprimer » revient',
+      'Supprimer visible',
+      `Supprimer ${supprAvecSel}`,
+      supprAvecSel === true,
     )
 
     /* Constat 2 de la garde : en « classique », `#sel-actions` ne revient PAS —
@@ -807,6 +889,20 @@ await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui
       '0 avertissement sur l’entrée tronquée',
       `${r2.av.length} avertissement(s)`,
       r2.av.length === 0,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°8 · « le contour brut tient sous le plafond » doit tomber (sinon la simplification n’aurait rien eu à faire)',
+      `le lasso dense mesuré à ${sommetsDense} sommets passe pour ≤ ${SOMMETS_MAX}`,
+      `${sommetsDense} sommets`,
+      sommetsDense <= SOMMETS_MAX,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°9 · « Supprimer reste caché même avec une sélection vivante » doit tomber',
+      'bouton invisible alors que 4 traits sont pris',
+      `Supprimer ${supprAvecSel}`,
+      supprAvecSel === false,
       { contrePreuve: true },
     )
     j.cas(
