@@ -13,8 +13,8 @@ import {
   linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints, tournerPoints,
 } from '../../primitives'
 import { estApiErreur } from '../file'
-import { boiteDesTraits, resoudreCadre, triadePourAddStroke, versMonde } from '../cadre'
-import { echantillonnerChemin, type ProfilPression } from '../chemin'
+import { boiteDesTraits, mondeX, mondeY, resoudreCadre, triadePourAddStroke, versMonde, versMondeDans } from '../cadre'
+import { echantillonnerChemin, type CheminEchantillonne, type ProfilPression } from '../chemin'
 import { profilDuStyle, type Kit } from '../style'
 import type { ApiHote, BrushOptions } from '../hote'
 import type { Session } from './session'
@@ -154,6 +154,14 @@ function avecIds(err: unknown, ids: readonly number[]): unknown {
   return { ...err, detail: { ...detail, ids: [...ids] } }
 }
 
+/**
+ * LE PAS DE TEMPS MAXIMAL D'UNE FRAME DU RYTHME VIVANT, en ms — la même valeur
+ * que le `maxElapsedMS` du ticker de Pixi (minFPS 10), et pour la même raison :
+ * après un hoquet, on ÉTIRE le mouvement dans le temps au lieu de le rattraper
+ * d'un bond.
+ */
+const DT_MAX_MS = 100
+
 /** « 10^N » au-delà de 10⁴ — la même lecture que le toast de butée du moteur. */
 function echelle(z: number): string {
   if (!Number.isFinite(z)) return '∞'
@@ -215,6 +223,274 @@ export function commandesDessin(
     }
   }
 
+  /**
+   * POURQUOI CE CADRE NE PEUT PAS SE DESSINER AU RYTHME VIVANT — ou `null`
+   * quand il le peut. Les deux refus sont des impossibilités, et le message
+   * les dit à l'appelant plutôt que de le laisser deviner un ralenti absent.
+   */
+  const refusDuVivant = (r: CadreResolu): string | null => {
+    /**
+     * ⚠️ LA CAMÉRA DOIT ÊTRE AU REPOS, ET C'EST LA PREMIÈRE CONDITION.
+     *
+     * Le trait vif fige la pose au départ et refuse dès qu'elle bouge (sinon
+     * l'encre sortirait avec une marche). Or une caméra qui vient d'être
+     * pannée GLISSE encore pendant ~90 ms, et une qui vient d'être visée
+     * converge sur plusieurs frames : démarrer là-dedans ferait échouer le
+     * premier pas À COUP SÛR, avec un `annule` que l'appelant n'a rien fait
+     * pour mériter. On retombe donc sur `instant` — la commande POSE, elle ne
+     * refuse pas — et on dit pourquoi.
+     */
+    if (!hote.cameraAuRepos()) {
+      return 'la caméra bouge encore (voyage ou inertie) — pose instantanée, réessaie quand elle est arrivée'
+    }
+    const nd = hote.noeudCourant()
+    if (r.nd !== nd) {
+      return `le cadre est dans le nœud ${r.nd}, la caméra dans le nœud ${nd} — pose instantanée`
+    }
+    /**
+     * ⚠️ LA VISIBILITÉ SE MESURE SUR LES QUATRE COINS, pas sur le centre : un
+     * cadre plus grand que l'écran a son centre dehors aussi souvent que
+     * dedans. On projette la boîte du cadre et on demande si elle CROISE la
+     * fenêtre — c'est la question qu'on pose vraiment.
+     */
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    const cam = hote.camera
+    for (const [fx, fy] of [[0, 0], [1000, 0], [1000, r.hUnites], [0, r.hUnites]] as const) {
+      versMondeDans(r, fx, fy)
+      if (!hote.mondeVersEcran(mondeX, mondeY, r.nd)) {
+        return 'le cadre ne se projette pas à l’écran — pose instantanée'
+      }
+      if (cam.ecrX < x0) x0 = cam.ecrX
+      if (cam.ecrX > x1) x1 = cam.ecrX
+      if (cam.ecrY < y0) y0 = cam.ecrY
+      if (cam.ecrY > y1) y1 = cam.ecrY
+    }
+    if (x1 < 0 || y1 < 0 || x0 > cam.viewW || y0 > cam.viewH) {
+      return 'le cadre est hors de la vue — le rythme vivant existe pour être regardé, pose instantanée'
+    }
+    return null
+  }
+
+  /**
+   * LE PILOTE DU RYTHME VIVANT.
+   *
+   * Il avance le long du chemin DÉJÀ ÉCHANTILLONNÉ, à `vitesse` unités de
+   * cadre par seconde, et pousse chaque position atteinte dans le ruban
+   * PROVISOIRE — le même que la main. Arrivé au bout d'un sous-chemin, il
+   * appelle la fin de trait ORDINAIRE. Le trait qui en sort n'est pas « comme »
+   * un trait de la main : c'en est un, avec son fondu, son Ruler Snap, sa
+   * symétrie et son op d'historique — celle que la fin de trait pousse
+   * elle-même, et c'est pourquoi ce pilote n'appelle JAMAIS `noterAjout` (elle
+   * pousserait une seconde op `add` pour le même trait, et il faudrait deux ⌘Z
+   * pour le retirer).
+   *
+   * ⚠️ IL TRAVAILLE EN PX ÉCRAN, parce que c'est l'unité du ruban. La
+   * conversion passe par `versMonde` puis `mondeVersEcran`, dans le nœud du
+   * cadre — qui est celui de la caméra, `refusDuVivant` l'a vérifié, et le
+   * pilote le REVÉRIFIE à chaque frame parce que la caméra peut descendre d'un
+   * étage entre deux (n°50, sous sa forme la plus coûteuse).
+   *
+   * ⚠️ IL REND LA MAIN À CHAQUE FRAME SANS CONSOMMER LE BUDGET : le vif est une
+   * ATTENTE, pas un travail. Une commande vivante ne peut donc pas faire
+   * dépasser les 3 ms — elle pousse quelques points, puis rend `false`.
+   *
+   * ⚠️ ET UN TRAIT PAR FRAME AU PLUS : un `d` en seize morceaux se dessine en
+   * seize gestes, pas en un seul éclair suivi d'une attente.
+   */
+  function pilotageVivant(
+    e: EntreeChemins, r: CadreResolu, layerId: number, ids: number[],
+  ): { pas(): boolean; sortie(): unknown; annule(): unknown; vivante: boolean } {
+    let iChemin = 0
+    let sous: CheminEchantillonne[] | null = null
+    let profil: { brosse: BrushOptions; couleur: string; alpha: number } | null = null
+    let iSous = 0
+    let iPoint = 0
+    let commence = false
+    let dernierT = 0
+    let reste = 0
+    let opId: number | null = null
+    /**
+     * LA LONGUEUR DE `strokes` AU DÉPART DU TRAIT EN COURS — pour retrouver ce
+     * qu'une interruption a laissé au document. `window.blur` FINALISE le
+     * demi-trait (l'encre posée n'est jamais jetée) : sans ce repère, il
+     * n'entrerait ni dans `ids` ni dans le `detail` du refus, et l'appelant
+     * aurait un trait au document que rien ne nomme (règle UX de Reda).
+     */
+    let avantTrait = -1
+
+    /**
+     * CADRE → PX ÉCRAN, **SANS ALLOUER** : deux conversions partagées, lues
+     * tout de suite dans `cam.ecrX/ecrY`. Appelée une fois par point poussé —
+     * un objet par point est ce que le chemin chaud n'accepte pas.
+     */
+    const cam = hote.camera
+    const ecran = (p: readonly number[]): boolean => {
+      versMondeDans(r, p[0]!, p[1]!)
+      return hote.mondeVersEcran(mondeX, mondeY, r.nd)
+    }
+
+    const avancer = (): boolean => {
+      const now = performance.now()
+      /**
+       * ⚠️ LA CAMÉRA A-T-ELLE BOUGÉ SOUS NOUS ? C'EST LA GARDE D'UNITÉS DE
+       * CETTE TRANCHE (n°50), et elle ne porte pas que sur le NŒUD.
+       *
+       * `livePoints` est en px ÉCRAN, et la fin de trait convertit avec la
+       * caméra de LA FIN. Un pan, une rotation, un zoom ou même la glisse
+       * d'inertie entre deux frames font que les points poussés avant et après
+       * désignent des endroits différents du papier : le trait sort avec une
+       * MARCHE, et la sortie dit « ok ». Sous la main, l'invariant tient tout
+       * seul ; ici le trait reste ouvert des secondes, les mains libres.
+       *
+       * Deux formes, selon qu'un ruban court ou non : tant qu'il court, on
+       * compare à la pose FIGÉE au départ ; entre deux traits, on repose les
+       * conditions d'entrée du vivant, qui incluent le repos et la visibilité.
+       */
+      if (commence ? !hote.vifCameraImmobile() : refusDuVivant(r) !== null) {
+        throw erreur('annule',
+          'la caméra a bougé pendant le trait vif (pan, zoom, rotation ou inertie) — rappelle la commande')
+      }
+      while (iChemin < e.chemins.length) {
+        const c = e.chemins[iChemin]!
+        if (sous === null) {
+          profil = profilDuStyle(kit(), c, hote)
+          sous = echantillonnerChemin(c.d, {
+            taille: profil.brosse.size, pression: c.pression ?? 0.5,
+          })
+          iSous = 0
+          commence = false
+        }
+        if (iSous >= sous.length) {
+          sous = null
+          iChemin++
+          continue
+        }
+        const pts = sous[iSous]!.points
+        // Un sous-chemin sans point ne se dessine pas : `M 100 100` seul en
+        // produit un, et poser la pointe dessus laisserait un ruban ouvert.
+        if (pts.length === 0) {
+          iSous++
+          commence = false
+          continue
+        }
+        if (!commence) {
+          if (!ecran(pts[0]!)) {
+            throw erreur('interne', 'le premier point du chemin ne se projette pas à l’écran')
+          }
+          avantTrait = hote.strokes.length
+          // LE REFUS VIENT DE L'HÔTE, NOMMÉ : « geste en cours » et « calque
+          // verrouillé » ne se corrigent pas pareil (leçon n°78).
+          const refus = hote.vifDebut({
+            x: cam.ecrX, y: cam.ecrY, p: pts[0]![2] ?? 0.5,
+            brosse: profil!.brosse, couleur: profil!.couleur, alpha: profil!.alpha, layerId,
+          })
+          if (refus !== null) throw erreur('verrou', refus)
+          compteurs.point()
+          commence = true
+          iPoint = 1
+          reste = 0
+          dernierT = now
+          // La pointe est POSÉE, et rien d'autre : une main marque un temps
+          // avant de partir, et la frame suivante mesurera une vraie durée.
+          return false
+        }
+        /**
+         * LE RUBAN EST-IL ENCORE LE NÔTRE ? C'est LA question de l'état
+         * transitoire de cette tranche. La main peut l'avoir repris (une
+         * pointe posée pendant le vif), ou le moteur l'avoir refermé sans
+         * nous (Échap, `window.blur`, `pointercancel`). Continuer à pousser
+         * écrirait nos points dans le trait de quelqu'un d'autre.
+         */
+        if (!hote.vifTientLeRuban()) {
+          throw erreur('annule',
+            'le trait vif a été interrompu — un geste de la main a repris le canevas (pointe posée, lasso, Échap, perte de focus)')
+        }
+        /**
+         * ⚠️ LE DELTA EST ÉCRÊTÉ À 100 ms, comme le `maxElapsedMS` du ticker de
+         * Pixi. Après un onglet masqué, un GC ou une frame de plusieurs
+         * secondes, `now - dernierT` vaut la pause ENTIÈRE : une seule frame
+         * consommerait tout le sous-chemin (jusqu'à 4 096 points), c'est-à-dire
+         * exactement le trait posé d'un bloc que le rythme vivant existe pour
+         * ne pas faire — et un pas de file arbitrairement long avec. Le sens
+         * conservateur est le bon : mieux vaut un trait qui a l'air de repartir
+         * qu'un trait qui se téléporte.
+         */
+        reste += (Math.min(now - dernierT, DT_MAX_MS) / 1000) * session.vitesse
+        dernierT = now
+        while (iPoint < pts.length) {
+          const a = pts[iPoint - 1]!
+          const b = pts[iPoint]!
+          const d = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!)
+          if (d > reste) break
+          reste -= d
+          if (!ecran(b) || !hote.vifPoint(cam.ecrX, cam.ecrY, b[2] ?? 0.5)) {
+            throw erreur('annule', 'le ruban vif s’est refermé pendant l’avance du trait')
+          }
+          compteurs.point()
+          iPoint++
+        }
+        if (iPoint < pts.length) return false // on reprend à la frame suivante
+        const fait = hote.vifFin()
+        if (fait === null) {
+          throw erreur('annule', 'la fin du trait vif a été refusée — le ruban n’était plus le sien')
+        }
+        compteurs.trait()
+        // ⚠️ LES IDS SE LISENT SUR LE DOCUMENT, jamais sur le ruban (n°48) :
+        // c'est la fin de trait qui sait combien de traits elle a posés (une
+        // symétrie active en pose plusieurs).
+        for (const id of fait.ids) ids.push(id)
+        if (fait.opId !== null) opId = fait.opId
+        avantTrait = -1
+        iSous++
+        commence = false
+        return false
+      }
+      return true
+    }
+
+    return {
+      vivante: true,
+      pas(): boolean {
+        try {
+          return avancer()
+        } catch (err) {
+          /**
+           * ⚠️ ON RAMASSE D'ABORD CE QUE L'INTERRUPTION A LAISSÉ AU DOCUMENT.
+           * `window.blur` et `pointercancel` passent par `abortGestures()`, qui
+           * FINALISE le demi-trait : l'encre est posée, annulable par ⌘Z, et
+           * sans ces lignes elle n'apparaîtrait ni dans `ids` ni dans le
+           * `detail` du refus — un trait au document que rien ne nomme, donc
+           * l'état sans sortie que la règle UX interdit.
+           */
+          if (avantTrait >= 0) {
+            for (let id = avantTrait; id < hote.strokes.length; id++) {
+              if (!hote.strokes[id]!.deleted) ids.push(id)
+            }
+            avantTrait = -1
+          }
+          // TOUT CHEMIN D'ERREUR REND LE RUBAN ET LE CALQUE EMPRUNTÉ. Sans
+          // cette ligne, un refus laisserait un trait vif ouvert sans personne
+          // pour le finir — l'état de geste sans sortie de la leçon n°49.
+          hote.vifAnnuler()
+          throw avecIds(err, ids)
+        }
+      },
+      sortie() {
+        const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
+        hote.repeindre()
+        return {
+          ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? opId,
+          rythme: 'vivant', raison: null,
+        }
+      },
+      /** « Couper » du badge : le ruban en cours meurt avec la commande. */
+      annule() {
+        hote.vifAnnuler()
+        return { ids: [...ids], poses: ids.length, demandes: e.chemins.length }
+      },
+    }
+  }
+
   return [
     {
       nom: 'dessin.chemins', mutante: true,
@@ -247,6 +523,21 @@ export function commandesDessin(
         const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         refuserZoomHorsButee(r)
         /**
+         * LE RYTHME VIVANT NE S'APPLIQUE QUE SI LE CADRE EST DEVANT NOUS.
+         *
+         * Deux conditions, et chacune est une impossibilité, pas une frilosité :
+         *  · le cadre doit être dans le nœud de la CAMÉRA — la fin de trait
+         *    convertit l'écran vers le nœud du REGARD, donc poser un ruban
+         *    d'un autre nœud écrirait l'encre à 2³² de sa place (n°50) ;
+         *  · le cadre doit être à l'écran — le rythme vivant existe pour être
+         *    REGARDÉ, et l'appliquer hors champ ne fait qu'attendre.
+         *
+         * Sinon on retombe sur `instant` et on le DIT dans la sortie (règle UX
+         * de Reda : un comportement dégradé s'annonce, il ne se devine pas).
+         */
+        const raisonInstant = session.rythme !== 'vivant' ? null : refusDuVivant(r)
+        const vivant = session.rythme === 'vivant' && raisonInstant === null
+        /**
          * ⚠️ PAS DE `materialiserNoeud` ICI. `addStroke` le fait lui-même à la
          * naissance de chaque trait (main.ts), et le faire AVANT matérialiserait
          * le nœud même quand le lot échoue en entier — c'est-à-dire la traînée
@@ -272,6 +563,7 @@ export function commandesDessin(
          */
         let opId: number | null = null
         let i = 0
+        if (vivant) return pilotageVivant(e, r, layerId, ids)
         return {
           pas(finMs: number): boolean {
             /**
@@ -362,7 +654,10 @@ export function commandesDessin(
             // APRÈS celles des traits, donc c'est elle que `historique.annuler`
             // retire en premier.
             const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
-            return { ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? opId }
+            return {
+              ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? opId,
+              rythme: 'instant', raison: raisonInstant,
+            }
           },
           /** Ce que la file met dans le refus quand « Couper » vide la file. */
           annule() {

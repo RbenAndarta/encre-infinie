@@ -135,13 +135,30 @@ export function boiteDesTraits(
   return x1 > x0 ? { x: +x0.toFixed(3), y: +y0.toFixed(3), w: +(x1 - x0).toFixed(3), h: +(y1 - y0).toFixed(3) } : null
 }
 
-export function versMonde(r: CadreResolu, fx: number, fy: number): { x: number; y: number } {
+/**
+ * CADRE → MONDE **SANS ALLOUER** : le résultat s'écrit dans `mondeX`/`mondeY`.
+ *
+ * ⚠️ ELLE EXISTE POUR LE RUBAN VIF, appelée une fois par point poussé, et
+ * c'est le motif de tout le moteur (`camera.ptX/ptY`, `camera.ecrX/ecrY`, la
+ * sortie partagée de la stabilisation) : un objet par point est exactement ce
+ * que le chemin chaud n'accepte pas. La sortie est PARTAGÉE et réécrite au
+ * prochain appel — on la lit tout de suite, comme partout ailleurs.
+ *
+ * `versMonde` ci-dessous l'appelle et emballe : **une seule formule**, jamais
+ * deux qui divergeraient au premier correctif (leçon n°66).
+ */
+export let mondeX = 0
+export let mondeY = 0
+export function versMondeDans(r: CadreResolu, fx: number, fy: number): void {
   const co = Math.cos(r.a)
   const si = Math.sin(r.a)
-  return {
-    x: r.xm + (fx * co + fy * si) * r.u,
-    y: r.ym + (fy * co - fx * si) * r.u,
-  }
+  mondeX = r.xm + (fx * co + fy * si) * r.u
+  mondeY = r.ym + (fy * co - fx * si) * r.u
+}
+
+export function versMonde(r: CadreResolu, fx: number, fy: number): { x: number; y: number } {
+  versMondeDans(r, fx, fy)
+  return { x: mondeX, y: mondeY }
 }
 
 export function versCadre(r: CadreResolu, wx: number, wy: number): { x: number; y: number } {

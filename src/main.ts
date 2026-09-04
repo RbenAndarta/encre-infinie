@@ -5747,6 +5747,47 @@ setThicknessLock(thicknessLock)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
 let livePoints: number[][] = []
+/**
+ * LE RUBAN DU RYTHME VIVANT (API interne, T10) — le TABLEAU que la façade a
+ * posé dans `livePoints`, ou `null` quand aucun trait vif ne court.
+ *
+ * ⚠️ C'EST UNE IDENTITÉ, PAS UN BOOLÉEN, et c'est tout le mécanisme. Un
+ * `pointerdown` de la main pendant un trait vif REMPLACE `livePoints` par un
+ * tableau neuf : `drawing` reste vrai, mais le ruban appartient désormais à la
+ * pointe. Un drapeau « un vif est en cours » aurait continué de dire vrai, et
+ * la façade aurait poussé ses points dans le trait de Reda. La comparaison de
+ * référence, elle, couvre d'un coup TOUS les chemins qui retirent le ruban —
+ * pointe posée, fin de trait, abandon, `abortGestures`, `window.blur` — sans
+ * qu'aucun d'eux ait une ligne à ajouter, donc sans qu'aucun puisse être
+ * oublié par la prochaine tranche (leçon n°49).
+ *
+ * Coût sur le chemin chaud : une comparaison de référence par frame de tracé,
+ * dans la détection QuickShape. Rien par `pointermove`.
+ */
+let vifRuban: number[][] | null = null
+/** Ce que rend le calque emprunté par le trait vif — `null` hors trait vif. */
+let vifRendreCalque: (() => void) | null = null
+/**
+ * LA POSE DE CAMÉRA AU DÉPART DU TRAIT VIF — cinq scalaires, jamais un objet.
+ *
+ * ⚠️ ELLE EXISTE PARCE QUE `livePoints` EST EN PX ÉCRAN et que la fin de trait
+ * convertit avec la caméra de LA FIN. Sous la main, l'invariant « la caméra ne
+ * bouge pas pendant un trait » tient tout seul (la molette est neutralisée
+ * pendant qu'on dessine, et une main n'a pas trois doigts libres). Sous le vif,
+ * le trait reste ouvert plusieurs secondes AVEC LES MAINS LIBRES : un pan au
+ * bouton du milieu, une rotation, ou même la simple GLISSE d'inertie qui suit
+ * un pan (~90 ms de convergence) suffisent à ce que les points poussés avant et
+ * après désignent des endroits différents du papier — et le trait sortirait
+ * avec une marche, sous un `ok: true`.
+ *
+ * Comparées à chaque frame (`vifCameraImmobile`) : cinq comparaisons de
+ * flottants et une projection, zéro allocation.
+ */
+let vifPoseNd = 0
+let vifPoseX = 0
+let vifPoseY = 0
+let vifPoseZoom = 0
+let vifPoseAngle = 0
 let liveType = 'mouse'
 let liveDirty = false
 let drawing = false
@@ -16061,6 +16102,41 @@ function estMarquee(m: SelMode): boolean {
 }
 
 surface.addEventListener('pointerdown', (e) => {
+  /**
+   * LA MAIN GAGNE — LE TRAIT VIF DE LA FAÇADE MEURT ICI (T10, API interne).
+   *
+   * Un trait vif tient le ruban PROVISOIRE et le calque qu'il a emprunté. Ce
+   * posé-ci est un geste RÉEL, quel qu'il soit : brosse, gomme, lasso, lame,
+   * poignée de transformation, nœud de guide, pipette. Tous prennent le posé,
+   * plusieurs lisent `stack.active`, et aucun ne doit trouver la façade en
+   * travers.
+   *
+   * ⚠️ **EN TÊTE, ET NON DANS LA BRANCHE DES BROSSES.** Seule celle-ci
+   * remplace `livePoints`, donc seule elle serait détectée par la comparaison
+   * de référence du pilote : un LASSO tracé pendant un trait vif laisserait la
+   * façade pousser ses points et le tessellateur refaire son ruban à chaque
+   * frame, c'est-à-dire du travail de rendu pendant le geste que la règle 3 de
+   * la file existe pour protéger. Ici, tout geste réel abandonne le trait vif,
+   * rend le calque emprunté, et le pilote lit `annule` à sa frame suivante.
+   *
+   * ⚠️ **ABANDON ET NON FINALISATION** : l'encre à moitié dessinée disparaît.
+   * C'est la divergence assumée avec `window.blur` (qui, lui, finalise) — le
+   * geste de Reda n'a pas à hériter d'un demi-trait qu'il n'a pas voulu, et la
+   * commande le DIT en refusant.
+   *
+   * ⚠️ **AU-DESSUS MÊME DU FILTRE DE BOUTON ET DE `nav.capturesPointer`**, et
+   * c'est un correctif de garde. Ces deux-là sortent AVANT tout le reste : un
+   * pan au bouton du milieu, un pan-Espace, un pincement à deux doigts et une
+   * rotation ne seraient jamais passés par ici. Or ce sont exactement les
+   * gestes qui DÉPLACENT LA CAMÉRA, c'est-à-dire ceux qui rendraient l'encre
+   * du trait vif fausse (voir `vifCameraImmobile`). Le pilote finirait par
+   * s'en apercevoir à sa frame suivante ; le tuer tout de suite coûte un test
+   * à `null` et évite une frame de ruban dans un référentiel qui a bougé.
+   *
+   * Coût : une comparaison à `null` par posé de pointeur. Rien par frame, rien
+   * par `pointermove`.
+   */
+  if (vifRuban !== null) vifAnnuler()
   if (e.button !== 0 || nav.capturesPointer(e)) return
 
   // Pipette : alt+clic, ou armée par le bouton du popover de brosse.
@@ -17282,7 +17358,13 @@ function endStroke(): void {
      * (`linePoints`, `ellipsePoints`), et lui tirer un bout vers un voisin la
      * rendrait imparfaite — c'est-à-dire lui retirer sa seule raison d'être.
      */
-    if (accrocheTraits && !liveIsErase && !quickShaped && livePoints.length > 1) {
+    // `vifRuban === null` (T10) : le RULER SNAP est un aide de la MAIN, qui
+    // devine une intention. Un chemin SVG, lui, DIT la sienne — tirer son
+    // dernier point vers un voisin déplacerait une géométrie que l'appelant a
+    // écrite au dixième d'unité, et la sortie rendrait une boîte qui ne serait
+    // plus celle qu'il a demandée. Même exclusion que QuickShape, et pour la
+    // même raison.
+    if (accrocheTraits && !liveIsErase && !quickShaped && vifRuban === null && livePoints.length > 1) {
       const p = livePoints[livePoints.length - 1]!
       const a = accrocherAuVoisin(p[0]!, p[1]!)
       if (a !== null) {
@@ -17487,6 +17569,224 @@ function endStroke(): void {
   // avant le ferait accrocher le bout d'une ellipse à un voisin.
   finQuickShape()
 }
+
+/**
+ * ═══════════ LE RUBAN VIF, PILOTÉ PAR LA FAÇADE (API interne, T10) ═══════════
+ *
+ * LE RYTHME `vivant` : la façade écrit dans `livePoints`, le bloc par frame
+ * reconstruit `liveMesh`, et `endStroke` finalise. C'EST LE MÊME PIPELINE QUE
+ * LA MAIN, et c'est tout l'intérêt — un ruban parallèle aurait sa propre
+ * latence, son propre fondu, sa propre tessellation et ses propres bugs, et il
+ * divergerait à la première tranche de sensation. Le trait qui en sort n'est
+ * pas « comme » un trait de la main : c'en est un.
+ *
+ * ⚠️ **LES SIX CHEMINS QUI RETIRENT LE RUBAN AU VIF**, et comment chacun est
+ * honoré (leçon n°49 — l'exhaustivité des sorties d'un état de geste) :
+ *
+ *  1. `vifFin` → `endStroke()`, la fin ORDINAIRE. Nominale.
+ *  2. `vifAnnuler` → `cancelStroke()`. C'est « Couper » du badge, et c'est
+ *     aussi ce que le pilote appelle sur toute erreur.
+ *  3. Une POINTE RÉELLE posée pendant le vif. Le `pointerdown` remplace
+ *     `livePoints` par un tableau neuf ; `vifTientLeRuban()` devient faux à la
+ *     comparaison de référence, le pilote rend `annule`, et le calque emprunté
+ *     est rendu DÈS LE POSÉ (cf. la note du `pointerdown`).
+ *  4. Échap → `abortGestures(true)` → `cancelStroke()` : `livePoints = []`,
+ *     donc la même comparaison tombe.
+ *  5. `window.blur` et `pointercancel` → `abortGestures()` → `endStroke()` :
+ *     le trait entamé est FINALISÉ (l'encre déjà posée n'est jamais jetée,
+ *     doctrine du fichier), et le pilote rend `annule` avec les ids qu'il
+ *     connaît — le trait à moitié dessiné, lui, est au document et ⌘Z le
+ *     retire comme n'importe quel autre.
+ *  6. Une exception dans le pilote (cadre illisible, caméra qui bouge) : son
+ *     `pas` appelle `vifAnnuler` avant de relancer.
+ *  7. Un `pointercancel` ÉTRANGER — un doigt posé au bord que l'OS reprend, un
+ *     contact fantôme. Son filtre de propriété exige `gesturePointer !== -1`,
+ *     or le vif ne prend jamais le porteur : l'annulation passe donc, et
+ *     `abortGestures()` FINALISE le trait de l'API. Documenté plutôt que
+ *     corrigé : poser un porteur factice ferait mentir toutes les gardes de
+ *     pointeur du fichier pour couvrir un contact fantôme, et le résultat
+ *     (l'encre déjà dessinée reste, la commande rend `annule` avec ses ids)
+ *     est le même que pour `window.blur`.
+ *
+ * Aucun de ces chemins n'a une ligne à ajouter chez lui : c'est l'IDENTITÉ du
+ * tableau qui répond, pas un drapeau qu'il faudrait penser à baisser.
+ */
+function vifTientLeRuban(): boolean {
+  return drawing && vifRuban !== null && livePoints === vifRuban
+}
+
+/**
+ * LA CAMÉRA EST-ELLE RESTÉE EXACTEMENT OÙ ELLE ÉTAIT AU DÉPART DU TRAIT VIF ?
+ *
+ * Comparaison EXACTE, sans tolérance : un trait vif dure au plus quelques
+ * secondes et la caméra, au repos, ne dérive pas d'un bit — une tolérance ne
+ * ferait qu'ouvrir la porte à la marche qu'on refuse. On compare la
+ * PROJECTION (le nœud, l'angle, et la pose que `poserVue` en dérive), c'est-à-
+ * dire exactement ce qui gouverne la conversion des px écran du ruban.
+ */
+function vifCameraImmobile(): boolean {
+  if (camera.node !== vifPoseNd || camera.angle !== vifPoseAngle) return false
+  if (!camera.noeudVersEcran(0, 0, vifPoseNd)) return false
+  return camera.vueX === vifPoseX && camera.vueY === vifPoseY && camera.vueZoom === vifPoseZoom
+}
+
+/**
+ * LA CAMÉRA EST-ELLE AU REPOS — arrivée, et sans inertie ?
+ *
+ * ⚠️ LE PRÉDICAT VIT DANS `Camera`, ET NON ICI, parce qu'il doit lire les
+ * champs LOCAUX : les getters `x`/`tx`/`zoom`/`tzoom` rendent des valeurs
+ * COMPOSÉES, dans lesquelles un écart local de convergence disparaît au nœud
+ * profond. Écrit dehors, il aurait répondu « au repos » pendant que la caméra
+ * converge — et le rythme vivant serait parti pour se faire refuser à la frame
+ * suivante par `vifCameraImmobile`, c'est-à-dire l'`annule` non mérité que ce
+ * prédicat existe pour éviter, dans le régime profond qui est l'argument du
+ * projet.
+ *
+ * Lu UNE fois par commande vivante, jamais par frame : c'est la façade qui
+ * décide, avant de démarrer, si le rythme vivant a un sens maintenant.
+ */
+function cameraAuRepos(): boolean {
+  return camera.auRepos
+}
+
+/** Rend le ruban et le calque emprunté. Idempotente — elle est appelée depuis
+ * les six chemins ci-dessus, et deux fois d'affilée ne coûte rien. */
+function vifLiberer(): void {
+  vifRuban = null
+  const rendre = vifRendreCalque
+  vifRendreCalque = null
+  rendre?.()
+}
+
+/**
+ * POSE LA POINTE. Refuse si un geste RÉEL est en cours — la main a toujours la
+ * priorité, et c'est la règle n°1 du projet appliquée à la lettre.
+ */
+function vifDebut(o: {
+  x: number; y: number; p: number
+  brosse: BrushOptions; couleur: string; alpha: number; layerId: number
+}): string | null {
+  /**
+   * ⚠️ ELLE REND LE REFUS, PAS UN BOOLÉEN (garde T10, mineur 9). Un `false`
+   * couvrait DEUX causes qui ne se corrigent pas pareil — « un geste réel est
+   * en cours » (attends) et « ce calque est verrouillé » (déverrouille-le) —
+   * et l'appelant les annonçait toutes les deux comme la première. Un refus
+   * déjà écrit et déjà nommé ne se réécrit pas plus mal (leçon n°78).
+   */
+  if (gestureActive() || vifRuban !== null) {
+    return 'un geste réel est en cours — le rythme vivant attend la main'
+  }
+  const refusCalque = refusDeCalqueApi(o.layerId)
+  if (refusCalque !== null) return refusCalque
+  // Le calque D'ABORD : les lignes qui suivent lisent `stack.active`, et la fin
+  // de trait y posera l'encre.
+  vifRendreCalque = emprunterCalqueApi(o.layerId)
+  liveIsErase = false
+  eraseScope = null
+  liveLocked = stack.active.alphaLock === true
+  ;(liveMesh as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
+  liveType = 'pen'
+  liveBrush = o.brosse
+  liveAlpha = o.alpha
+  // Le canal de pression du ruban vient du PROFIL du chemin, pas d'un capteur :
+  // la simulation d'entrée n'a rien à ajouter par-dessus.
+  livePressureOn = false
+  liveColor = o.couleur
+  appliquerEncreVive(liveColor)
+  /**
+   * MÊME BLOC QUE LE POSÉ DE PINCEAU, à la ligne près (constat n°33) :
+   * `liveMesh` est un objet de SESSION réutilisé, et les DEUX branches doivent
+   * écrire `alpha` et `filters` — sinon un trait vif hérite de l'opacité ou du
+   * filtre du trait précédent (leçon n°49).
+   */
+  if (liveLocked) {
+    liveMesh.filters = []
+    liveMesh.alpha = liveAlpha
+  } else {
+    liveMesh.alpha = 1
+    liveMesh.filters = liveAlpha < 1 ? [alphaFilterFor(liveAlpha)] : []
+  }
+  // Les drapeaux de geste partent tous à zéro, comme au posé : aucun ne doit
+  // survivre au geste précédent (leçon n°49).
+  cumulPression = 0
+  nbPtsPression = 0
+  cumulPressionActif = false
+  /**
+   * DRAWING ASSIST ÉTEINT POUR LE VIF (garde T10, mineur 10), et c'est la même
+   * doctrine que QuickShape et le Ruler Snap : l'assistance CONTRAINT le trait
+   * sur la géométrie d'un guide, donc elle réécrirait le chemin SVG que
+   * l'appelant a donné. Le vif hérite en revanche de tout ce qui décrit la
+   * MATIÈRE et le calque — Thickness Lock, Alpha Lock, symétrie —, parce que
+   * là il n'y a rien à trahir. Écrit dans `docs/api.md`.
+   *
+   * LA PRÉDICTION D'ENTRÉE, elle, ne s'exclut pas : elle se tait toute seule.
+   * `suffixePrediction` lit la vitesse du suivi du canvas, que la fin du trait
+   * PRÉCÉDENT a remise à zéro (`finPred`) et qu'aucun `ingerer` ne réalimente
+   * ici — elle rend donc 0 sans qu'on ait à le lui demander. C'est un accident
+   * heureux, pas une garantie : si un jour le suffixe se met à extrapoler sur
+   * un ruban vif, il faudra l'exclure explicitement comme les trois autres.
+   */
+  assistArme = false
+  quickShaped = false
+  shapeState = null
+  vifRuban = [[o.x, o.y, o.p]]
+  // LA POSE DE RÉFÉRENCE, prise ici et relue à chaque frame. `noeudVersEcran`
+  // remplit `vueX/vueY/vueZoom` pour ce nœud — c'est la projection ELLE-MÊME
+  // qu'on fige, pas une pose racine qu'il faudrait recomposer.
+  vifPoseNd = camera.node
+  vifPoseAngle = camera.angle
+  camera.noeudVersEcran(0, 0, vifPoseNd)
+  vifPoseX = camera.vueX
+  vifPoseY = camera.vueY
+  vifPoseZoom = camera.vueZoom
+  livePoints = vifRuban
+  drawing = true
+  liveDirty = true
+  return null
+}
+
+/** Un point de plus dans le ruban. `false` = il ne nous appartient plus. */
+function vifPoint(x: number, y: number, p: number): boolean {
+  if (!vifTientLeRuban()) return false
+  vifRuban!.push([x, y, p])
+  liveDirty = true
+  return true
+}
+
+/**
+ * LA FIN ORDINAIRE, celle du relâché de la main. Rien d'autre — et surtout pas
+ * un second chemin de finalisation.
+ *
+ * Les ids et l'`opId` se lisent APRÈS, sur le DOCUMENT (leçon n°48) : c'est
+ * `endStroke` qui sait combien de traits elle a posés (une symétrie active en
+ * pose plusieurs) et qui a poussé leur op — la façade n'en pousse aucune, sans
+ * quoi il faudrait deux ⌘Z pour retirer un trait.
+ */
+function vifFin(): { ids: number[]; opId: number | null } | null {
+  if (!vifTientLeRuban()) {
+    vifLiberer()
+    return null
+  }
+  const avant = strokes.length
+  endStroke()
+  const ids: number[] = []
+  for (let id = avant; id < strokes.length; id++) {
+    if (!strokes[id]!.deleted) ids.push(id)
+  }
+  // `dernierPas()` ne vaut que LU APRÈS la poussée — et seulement si quelque
+  // chose a été posé : sinon il désignerait le pas précédent, c'est-à-dire un
+  // chiffre juste-en-apparence (leçon n°78).
+  const opId = strokes.length > avant ? history.dernierPas() : null
+  vifLiberer()
+  return { ids, opId }
+}
+
+/** Abandonne le trait vif s'il court encore, et rend le calque emprunté. */
+function vifAnnuler(): void {
+  if (vifTientLeRuban()) cancelStroke()
+  vifLiberer()
+}
+
 
 surface.addEventListener('pointerup', (e) => {
   handlePointerUp(e)
@@ -19510,7 +19810,14 @@ app.ticker.add(() => {
   // cadre (constat n°19) et celui d'une main qui avance à moins de 3,0 px/s
   // (= QS_IMMOBILE_PX / QS_MAINTIEN_MS — la vitesse critique suit le seuil)
   // (D1, même horloge périmée par l'autre bout).
-  if (drawing && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+  /**
+   * ⚠️ `vifRuban === null` : QUICKSHAPE EST UN GESTE DE LA MAIN. Un trait vif
+   * qui marque une pause (vitesse lente, frame longue) laissait
+   * `quickShapeArme()` répondre vrai dès que la pointe de Reda avait bougé
+   * ailleurs — et le chemin SVG qu'il venait de demander se serait cristallisé
+   * en ligne ou en ellipse parfaite, sans qu'un mot le dise.
+   */
+  if (drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
     const shaped = quickShape(livePoints)
     if (shaped) {
@@ -20771,6 +21078,19 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
       )
     }
   }
+  /**
+   * ⚠️ TROISIÈME TEST DE GESTE, ET IL EST OBLIGATOIRE (garde T10, mineur 2).
+   *
+   * Les deux précédents encadrent la LECTURE du fichier ; entre le second et
+   * cette ligne il reste l'écriture de la copie de sécurité, un `await` qui
+   * compresse le document ENTIER — la fenêtre la plus longue de la fonction.
+   * Un posé qui y tombe fait vider le document sous un geste ouvert : `drawing`
+   * reste vrai, et le lâcher pose l'encre dans le document NEUF à l'origine et
+   * au zoom de naissance de l'ANCIEN, c'est-à-dire n'importe où. Le défaut
+   * préexistait ; `fichiers.importer` le rend DÉCLENCHABLE À DISTANCE, donc il
+   * se ferme ici.
+   */
+  if (gestureActive()) return echec("Terminez le geste avant d'importer un document")
   const bilan = remplacerDocument(doc)
   for (const a of doc.avertissements) console.warn(`[encre] import : ${a}`)
   toast(
@@ -23231,6 +23551,48 @@ function repereApi(r: Readonly<Repere>): RepereApi {
   }
 }
 
+/**
+ * LES DEUX REFUS D'UN CALQUE POUR LA FAÇADE — les MÊMES que le posé de pinceau
+ * et que le texte, par la même porte : une exception ici serait une exception à
+ * retenir, et un refus muet serait indiscernable d'un bug.
+ *
+ * Déclaration de FONCTION, donc hissée : le ruban vif l'appelle depuis
+ * `vifDebut`, écrit bien plus haut dans le module (leçon n°11).
+ */
+function refusDeCalqueApi(layerId: number): string | null {
+  const rec = stack.layers().find((l) => l.id === layerId)
+  if (rec === undefined) return `Calque ${layerId} inconnu`
+  if (stack.isLocked(layerId)) return `Calque ${layerId} verrouillé — déverrouille-le pour y poser de l’encre`
+  if (!stack.effVisible(rec)) return `Calque ${layerId} masqué — rends-le visible pour y poser de l’encre`
+  return null
+}
+
+/**
+ * EMPRUNTE LE CALQUE ACTIF, et rend la fonction qui remet TOUT en place.
+ *
+ * ⚠️ ELLE REND UNE FONCTION, ET NON UN SIMPLE `setActive`, PARCE QUE
+ * `setActive` DÉTRUIT DE L'ÉTAT AU PASSAGE : il retire le calque visé de la
+ * SÉLECTION SECONDAIRE de l'utilisateur (« le Primary n'est jamais aussi
+ * Secondary »). Sans cette copie, un `dessin.texte` — ou un trait vif — visant
+ * un calque que l'utilisateur avait en sélection multiple l'en sortirait
+ * définitivement.
+ *
+ * Hissée pour la même raison que `refusDeCalqueApi` : `vifDebut` l'appelle.
+ */
+function emprunterCalqueApi(id: number): () => void {
+  const avant = stack.activeId
+  if (id === avant || !stack.has(id)) return () => {}
+  const secondaires = [...stack.secondary]
+  stack.setActive(id)
+  return () => {
+    // Les secondaires D'ABORD, l'actif ENSUITE : `setActive` retire l'actif
+    // de `secondary` et notifie, donc l'invariant « le Primary n'est jamais
+    // aussi Secondary » est rétabli par le même appel, en UNE notification.
+    for (const s of secondaires) stack.secondary.add(s)
+    stack.setActive(avant)
+  }
+}
+
 const api = creerApi({
   build: __ENCRE_BUILD__,
   gesteEnCours: gestureActive,
@@ -23303,16 +23665,7 @@ const api = creerApi({
   },
   repereParId: (id) => repereParId(id),
   calqueCourant: () => stack.activeId,
-  refusDeCalque: (layerId) => {
-    // LES MÊMES DEUX REFUS que le posé de pinceau et que le texte, par la même
-    // porte : une exception ici serait une exception à retenir, et un refus
-    // muet serait indiscernable d'un bug.
-    const rec = stack.layers().find((l) => l.id === layerId)
-    if (rec === undefined) return `Calque ${layerId} inconnu`
-    if (stack.isLocked(layerId)) return `Calque ${layerId} verrouillé — déverrouille-le pour y poser de l’encre`
-    if (!stack.effVisible(rec)) return `Calque ${layerId} masqué — rends-le visible pour y poser de l’encre`
-    return null
-  },
+  refusDeCalque: refusDeCalqueApi,
   marquerSale: (id) => persist.markDirty(id),
 
   /* ─────────────────────── LES PORTES DE T7 : VOIR ET CADRER ─────────────── */
@@ -23782,25 +24135,7 @@ const api = creerApi({
     return { ...r, opId: opTexteApi }
   },
   preparerPolices,
-  emprunterCalque: (id) => {
-    const avant = stack.activeId
-    if (id === avant || !stack.has(id)) return () => {}
-    /**
-     * LA SÉLECTION SECONDAIRE EST MÉMORISÉE PARCE QUE `setActive` LA MORD :
-     * il retire le calque qu'il active de `secondary`. Sans cette copie, un
-     * `dessin.texte` visant un calque que l'utilisateur avait en sélection
-     * multiple l'en sortirait définitivement.
-     */
-    const secondaires = [...stack.secondary]
-    stack.setActive(id)
-    return () => {
-      // Les secondaires D'ABORD, l'actif ENSUITE : `setActive` retire l'actif
-      // de `secondary` et notifie, donc l'invariant « le Primary n'est jamais
-      // aussi Secondary » est rétabli par le même appel, en UNE notification.
-      for (const s of secondaires) stack.secondary.add(s)
-      stack.setActive(avant)
-    }
-  },
+  emprunterCalque: emprunterCalqueApi,
   selection: () => [...selected].filter((s) => !s.deleted).map((s) => s.id),
   /**
    * LE NOM VIENT DE LA GALERIE, la seule qui le connaisse — et il est lu par
@@ -23819,6 +24154,34 @@ const api = creerApi({
     persist.markMetaApi(cle, v)
   },
   jetonDocument: () => jetonDocument,
+
+  /* ─────────── LES PORTES DE T10 : LE RUBAN VIF ET LES FICHIERS ─────────── */
+
+  vifDebut,
+  vifPoint,
+  vifFin,
+  vifAnnuler,
+  vifTientLeRuban,
+  vifCameraImmobile,
+  cameraAuRepos,
+  noeudCourant: () => camera.node,
+  /**
+   * ⚠️ ELLE REND UN BOOLÉEN ET N'ALLOUE RIEN, comme `noeudVersEcran` dont elle
+   * n'est que le passe-plat : l'appelant lit `camera.ecrX/ecrY`. Elle rendait
+   * `{ x, y }`, soit un objet par POINT poussé dans le ruban vif — le motif que
+   * tout ce fichier bannit du chemin chaud (`ptX/ptY`, `ecrX/ecrY`, la sortie
+   * partagée de la stabilisation).
+   */
+  mondeVersEcran: (wx, wy, nd) => camera.noeudVersEcran(wx, wy, nd),
+  /**
+   * L'EXPORT PAR LA FAÇADE — le format NATIF, par le chemin du bouton, mais
+   * SANS téléchargement : un modèle qui capture son travail ne doit pas semer
+   * des fichiers dans le dossier de Reda. Les octets restent lisibles par
+   * `octetsBase64` ci-dessous, exactement comme pour les bancs.
+   */
+  exporterDocument: () => exporterEncre(false),
+  importerDocument: (octets) => importerEncre(octets),
+  octetsBase64: () => (derniersOctets === null ? null : base64Octets(derniersOctets)),
 })
 ;(window as unknown as Record<string, unknown>).encre = api
 /**

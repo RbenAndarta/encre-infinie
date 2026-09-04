@@ -310,6 +310,20 @@ export class History {
     return { nom: l.nom, n: l.ops.length, opId: l.ops.length > 0 ? l.id : null }
   }
 
+  /**
+   * L'IDENTIFIANT DU PAS QUE LE DERNIER `push` A ALIMENTÉ — l'id du LOT s'il y
+   * en a un d'ouvert, sinon celui de l'op qui vient d'être empilée.
+   *
+   * ⚠️ IL SE LIT APRÈS LA POUSSÉE, ET SEULEMENT LÀ. Avant, il désigne le pas
+   * PRÉCÉDENT. Il existe pour les mutations que la façade ne pousse pas
+   * elle-même — la fin de trait ordinaire empile son `add` toute seule, et
+   * l'API doit pourtant rendre l'`opId` que `historique.annuler` défera.
+   * Rendre un identifiant deviné aurait été un chiffre faux (leçon n°78).
+   */
+  dernierPas(): number {
+    return this.lot !== null ? this.lot.id : this.seq
+  }
+
   /** Le nom du lot ouvert, ou `null`. */
   lotOuvert(): string | null {
     return this.lot === null ? null : this.lot.nom

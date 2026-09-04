@@ -370,6 +370,98 @@ export interface ApiHote {
    * (leçon n°11).
    */
   jetonDocument(): number
+
+  /* ────── T10 : le ruban vif, la mesure, les fichiers ────── */
+
+  /**
+   * LE RUBAN VIF, PILOTÉ — le rythme `vivant`.
+   *
+   * ⚠️ C'EST LE MÊME PIPELINE QUE LA MAIN, et c'est tout l'intérêt : ces
+   * quatre portes écrivent dans le ruban PROVISOIRE de `main.ts`, le bloc par
+   * frame le tessellle, et la fin de trait ORDINAIRE le finalise. Aucun second
+   * chemin de rendu, aucune seconde fin de trait — un ruban parallèle aurait
+   * sa propre latence, son propre fondu et ses propres bugs, et il divergerait
+   * à la première tranche de sensation. Le trait qui en sort n'est pas
+   * « comme » un trait de la main : c'en est un.
+   *
+   * `vifDebut` REFUSE quand un geste réel est en cours : la main a toujours la
+   * priorité. Elle rend le REFUS, jamais une exception — voir juste en dessous.
+   */
+  /**
+   * `null` quand la pointe est posée ; sinon **le refus, en clair**. Deux
+   * causes qui ne se corrigent pas pareil — un geste réel (attends) et un
+   * calque verrouillé ou masqué (déverrouille-le) — donc jamais un booléen
+   * qui les fondrait sous un seul message (leçon n°78).
+   */
+  vifDebut(o: {
+    /** px ÉCRAN — l'unité du ruban provisoire. */
+    x: number
+    y: number
+    /** Pression du premier point, dans [0, 1]. */
+    p: number
+    brosse: BrushOptions
+    couleur: string
+    alpha: number
+    layerId: number
+  }): string | null
+  /** Pousse un point dans le ruban. `false` = le ruban n'est plus le nôtre. */
+  vifPoint(x: number, y: number, p: number): boolean
+  /**
+   * LA FIN ORDINAIRE, celle du relâché de la main. Rend les ids des traits nés
+   * et l'`opId` de leur pas d'annulation — lus APRÈS la pose, sur le document.
+   * `null` quand le ruban n'était plus le nôtre.
+   */
+  vifFin(): { ids: number[]; opId: number | null } | null
+  /** Abandonne le trait vif s'il court encore, et rend le calque emprunté. */
+  vifAnnuler(): void
+  /**
+   * LE RUBAN EST-IL ENCORE CELUI DU VIF ?
+   *
+   * ⚠️ CE N'EST PAS « DESSINE-T-ON ? ». Un `pointerdown` de la main pendant un
+   * trait vif REMPLACE le ruban : `drawing` reste vrai, mais les points qui y
+   * entrent appartiennent désormais à la pointe. Le pilote interroge donc
+   * l'IDENTITÉ du ruban, pas l'état du dessin — sinon il continuerait à
+   * pousser ses points dans le trait de Reda.
+   */
+  vifTientLeRuban(): boolean
+  /**
+   * LA CAMÉRA EST-ELLE RESTÉE EXACTEMENT OÙ ELLE ÉTAIT AU DÉPART DU TRAIT VIF ?
+   *
+   * ⚠️ SANS ELLE, UN PAN PENDANT UN TRAIT VIF REND UNE ENCRE FAUSSE SOUS UN
+   * `ok: true`. Le ruban est en px ÉCRAN et la fin de trait convertit avec la
+   * caméra de LA FIN : un déplacement en cours de route met une marche dans le
+   * trait, une rotation le tord. Sous la main l'invariant tient tout seul ; un
+   * trait vif dure des secondes, les mains libres.
+   */
+  vifCameraImmobile(): boolean
+  /** La caméra est-elle arrivée ET sans inertie ? Lu avant de démarrer un
+   * rythme vivant : une caméra qui glisse encore ferait refuser le premier pas. */
+  cameraAuRepos(): boolean
+  /** Le nœud de la caméra — celui dans lequel une fin de trait convertit. */
+  noeudCourant(): number
+  /**
+   * Monde → px écran dans le nœud `nd`. **Rend un booléen et n'alloue rien** :
+   * le résultat se lit dans `camera.ecrX` / `camera.ecrY`, exactement comme
+   * chez l'appelant du moteur. Appelée une fois par point poussé dans le ruban
+   * vif, elle ne peut pas rendre d'objet (leçon du chemin chaud). `false` = le
+   * nœud n'est pas dans la chaîne de la caméra.
+   */
+  mondeVersEcran(wx: number, wy: number, nd: number): boolean
+  /**
+   * ÉCRIT LE DOCUMENT AU FORMAT NATIF et rend son poids, son nom et ses
+   * octets en base64. Asynchrone : la compression ne tient pas dans une frame.
+   */
+  exporterDocument(): Promise<{
+    ok: boolean; refus: string | null; nom: string | null; octets: number; traits: number
+  }>
+  /** REMPLACE le document par ces octets. Asynchrone, et il incrémente le
+   * jeton de document — la garde de reprise de la file s'en charge. */
+  importerDocument(octets: Uint8Array): Promise<{
+    ok: boolean; refus: string | null; cause: string | null
+    traits: number; calques: number; avertissements: string[]; copie: string | null
+  }>
+  /** Les octets du dernier export, en base64, ou `null`. */
+  octetsBase64(): string | null
 }
 
 /**

@@ -12,6 +12,9 @@ import { commandesObjets } from './commandes/objets'
 import { commandesCalques } from './commandes/calques'
 import { commandesStyle } from './commandes/style'
 import { commandesDocument } from './commandes/document'
+import { commandesFichiers } from './commandes/fichiers'
+import { commandesPerf } from './commandes/perf'
+import { valider } from './valider'
 import { boiteDesTraits, resoudreCadre } from './cadre'
 import { RegistreObjets } from './objets'
 import { chargerKit, kitVide, type Kit } from './style'
@@ -255,10 +258,14 @@ export function creerApi(hote: ApiHote): EncreApi {
 
   inscrire(commandesMeta(hote.build, schemasDeLaTable, fiche))
   inscrire(commandesSession(session, etat, (c) => resoudreCadre(c, hote)))
-  inscrire(commandesDessin(hote, session, () => metas().kit, noterAjout, nommer, {
-    point: () => {},
-    trait: () => {},
-  }))
+  /**
+   * LES DEUX COMPTEURS DU VIF, branchés sur la file — c'est elle que le banc
+   * interroge, et une règle non comptée par l'instrument n'est qu'une intention
+   * (leçon n°104). Déclarés AVANT les inscriptions, parce que `commandesDessin`
+   * les capture.
+   */
+  const compteurs = { point: () => file.vifPoints++, trait: () => file.vifTraits++ }
+  inscrire(commandesDessin(hote, session, () => metas().kit, noterAjout, nommer, compteurs))
   inscrire(commandesHistorique(hote, brouillon))
   inscrire(commandesObjets(hote, session, () => metas().registre, enregistrerObjets))
   inscrire(commandesCalques(hote))
@@ -284,6 +291,8 @@ export function creerApi(hote: ApiHote): EncreApi {
   inscrire(commandesCamera(hote, session))
   inscrire(commandesStyle(hote, () => metas().kit))
   inscrire(commandesDocument(hote, session, () => metas().registre, () => metas().kit))
+  inscrire(commandesFichiers(hote))
+  inscrire(commandesPerf())
 
   /**
    * LES FONTES SONT CHARGÉES AU PREMIER `dessin.texte`, ET PAS AU DÉMARRAGE :
@@ -324,6 +333,45 @@ export function creerApi(hote: ApiHote): EncreApi {
          * — la condition est une comparaison de chaîne.
          */
         if (nom === 'dessin.texte') await assurerPolices()
+        /**
+         * `perf.mesurer` NE PASSE PAS PAR LA FILE, et c'est délibéré : la file
+         * est un FIFO, donc y mettre une mesure de fenêtre la ferait attendre
+         * derrière le travail qu'elle est censée mesurer, puis mesurer le
+         * silence qui suit. Ici elle OBSERVE pendant que le reste draine —
+         * c'est ce qui en fait un instrument et pas un chronomètre de salle
+         * d'attente.
+         *
+         * ⚠️ ELLE VALIDE ELLE-MÊME SON ENTRÉE, parce que la validation est
+         * ailleurs un pas DRAINÉ : la sauter ici rendrait `dureeMs` libre, donc
+         * un `setTimeout` d'une heure au bout d'une faute de frappe. Le schéma
+         * est un objet à un champ — son coût est celui de deux comparaisons.
+         *
+         * ⚠️ ET ELLE N'ÉCRIT RIEN. Elle lit deux fois `file.etat()` et une
+         * fenêtre du chrono ; aucun compteur qu'elle rend n'est alimenté par
+         * elle, donc elle ne peut pas se mesurer elle-même.
+         */
+        if (nom === 'perf.mesurer') {
+          const v = valider(c.entree, entreeBrute ?? {})
+          if (!v.ok) return { ok: false, erreur: v.erreur }
+          const dureeMs = (v.valeur as { dureeMs: number }).dureeMs
+          const avant = file.etat()
+          const t0 = performance.now()
+          await new Promise<void>((r) => setTimeout(r, dureeMs))
+          const t1 = performance.now()
+          const f = chrono.fenetre(t0, t1)
+          const apres = file.etat()
+          return {
+            ok: true,
+            sortie: {
+              frames: f.frames,
+              fps: +((f.frames * 1000) / Math.max(1, t1 - t0)).toFixed(1),
+              frameMaxMs: f.frameMaxMs,
+              framesSautees: apres.framesSautees - avant.framesSautees,
+              commandesDrainees: apres.drainees - avant.drainees,
+              dureeMs: +(t1 - t0).toFixed(1),
+            },
+          }
+        }
         /**
          * L'ENTRÉE PART BRUTE. La validation est un pas DRAINÉ (`file.ts`,
          * règle 1) : elle a lieu sous la garde de geste et sous le budget, pas

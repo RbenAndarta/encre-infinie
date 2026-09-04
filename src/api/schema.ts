@@ -163,6 +163,12 @@ export interface Commande<E, S> {
      * dans le `detail` de l'erreur `annule`.
      */
     annule?(): unknown
+    /**
+     * CE TRAVAIL PILOTE LE RUBAN VIF (rythme `vivant`). La file en a besoin
+     * pour ne pas se bloquer sur son propre geste : pendant le vivant,
+     * `gesteEnCours()` répond vrai parce que la façade EST le geste.
+     */
+    vivante?: boolean
   }
 }
 
@@ -1019,6 +1025,45 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
     },
     description:
       'Réordonne la pile, du bas vers le haut. La liste doit contenir tous les ids de la pile, une fois chacun.',
+    mutante: true,
+  },
+  /* ──────────── T10 — mesurer, écrire et relire le document ────────────── */
+  'perf.mesurer': {
+    entree: {
+      t: 'objet',
+      /**
+       * ⚠️ 15 s ET NON 30, ET C'EST LA CAPACITÉ DU CHRONO QUI LE DIT. Sa
+       * fenêtre glissante garde 2 048 horodatages, soit ~17 s à 120 Hz : une
+       * fenêtre plus longue ne compterait que les 2 048 dernières frames et
+       * rendrait un `fps` faussé VERS LE BAS, sans un mot (leçon n°78 — un
+       * chiffre faux est pire qu'un chiffre absent). La borne du schéma est la
+       * seule chose qui rende cette limite lisible par l'appelant.
+       */
+      champs: { dureeMs: { t: 'nombre', entier: true, min: 100, max: 15000 } },
+      requis: ['dureeMs'],
+    },
+    description:
+      'Mesure une fenêtre (100 à 15000 ms) : frames, fps, pire frame, frames sautées, commandes drainées. Elle OBSERVE pendant que le reste travaille — elle ne passe pas par la file.',
+    mutante: false,
+  },
+  'fichiers.exporter': {
+    entree: {
+      t: 'objet',
+      champs: { format: { t: 'enum', valeurs: ['encre'] } },
+      requis: ['format'],
+    },
+    description:
+      'Écrit le document au format natif « encre » : nom, poids et octets en base64, sans rien télécharger. Pour une IMAGE, passe par vision.capturer ; SVG et PDF ne passent pas encore par la façade.',
+    mutante: false,
+  },
+  'fichiers.importer': {
+    entree: {
+      t: 'objet',
+      champs: { encre: { t: 'texte', max: 80_000_000 } },
+      requis: ['encre'],
+    },
+    description:
+      'Importe un « encre » donné en base64. Il REMPLACE le document courant, historique compris, après avoir téléchargé une copie de sécurité du précédent.',
     mutante: true,
   },
 }

@@ -4196,6 +4196,498 @@ await jouer('BANC — API interne window.encre', async (j) => {
         oubliInconnu.erreur.message.includes('jamais-defini') &&
         !oubliInconnu.erreur.message.includes('commande inconnue'))
 
+    /* ───── T10 — rythme vivant, instrument de mesure, fichiers (bancs 9 et 10) ── */
+
+    /**
+     * BANC 9 — LE RYTHME VIVANT.
+     *
+     * Un chemin de 1 000 unités de cadre à 1 500 u/s dure ≈ 0,67 s. Ce que le
+     * cas prouve n'est pas la durée pour elle-même : c'est que la commande
+     * ATTEND, donc qu'elle n'a pas posé son trait d'un bloc. La seconde moitié
+     * de la preuve est le COMPTEUR du ruban — sans lui, un faux vivant qui
+     * poserait le trait puis dormirait 670 ms passerait le premier cas.
+     */
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 1500 })
+    const vifAvant = await page.evaluate(() => window.encre.etat().file)
+    const t0Vif = Date.now()
+    const vif = await appeler(page, 'dessin.chemins', {
+      // Cadre de VUE : le rythme vivant exige que le cadre soit à l'écran, et
+      // qu'il soit dans le nœud de la caméra — sinon il n'y a rien à regarder.
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 20 500 L 1020 500', brosse: 'pen', taille: 6, couleur: '#8a2be2' }],
+    })
+    const dureeVif = Date.now() - t0Vif
+    const vifApres = await page.evaluate(() => window.encre.etat().file)
+    j.cas('T10 · banc 9 · un chemin de ~1 000 unités posé au rythme vivant prend ≈ 0,67 s',
+      '670 ms ± 20 % (soit 536-804 ms)', `${dureeVif} ms · ok ${vif.ok} · ${vif.erreur?.message ?? ''}`,
+      vif.ok === true && dureeVif >= 536 && dureeVif <= 804)
+    j.cas('T10 · banc 9 · le RUBAN PROVISOIRE est bien passé par là (le même pipeline que la main)',
+      'vifPoints ≥ 20 · vifTraits +1',
+      `vifPoints +${vifApres.vifPoints - vifAvant.vifPoints} · vifTraits +${vifApres.vifTraits - vifAvant.vifTraits}`,
+      vifApres.vifPoints - vifAvant.vifPoints >= 20 && vifApres.vifTraits - vifAvant.vifTraits === 1)
+    j.cas('T10 · banc 9 · le trait vif est un trait ORDINAIRE du document, avec sa boîte',
+      'un id rendu · boîte large de ~1 000 unités',
+      `ids ${JSON.stringify(vif.sortie?.ids)} · boite ${JSON.stringify(vif.sortie?.boite)} · rythme ${vif.sortie?.rythme}`,
+      vif.ok === true && vif.sortie.ids.length === 1 && vif.sortie.rythme === 'vivant' &&
+        vif.sortie.boite !== null && Math.abs(vif.sortie.boite.w - 1000) < 30)
+    j.cas('T10 · contre-preuve · « le vivant est instantané » doit TOMBER',
+      'durée < 100 ms', `${dureeVif} ms`, dureeVif < 100, { contrePreuve: true })
+
+    /**
+     * LES DEUX REFUS DU VIVANT, chacun avec sa PRÉMISSE mesurée — sans elles,
+     * un cadre qui se trouverait par hasard dans le nœud de la caméra rendrait
+     * le cas vert pour la mauvaise raison.
+     */
+    const camNd = await page.evaluate(() => window.__encre.camera.node)
+    // Le nœud AUTRE : la racine si la caméra n'y est pas, sinon celui du
+    // repère profond posé en T7.
+    const ndAutre = camNd === 0 ? (rep.sortie?.nd ?? 0) : 0
+    j.cas('T10 · prémisse · le cadre du refus vit bien dans un AUTRE nœud que la caméra',
+      'nœud du cadre ≠ nœud de la caméra',
+      `caméra ${camNd} · cadre ${ndAutre}`, ndAutre !== camNd)
+    const vifAutreNoeud = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', nd: ndAutre, x: 0, y: 0, w: 1000, h: 1000 },
+      chemins: [{ d: 'M 100 200 L 900 200', brosse: 'pen', taille: 6, couleur: '#8a2be2' }],
+    })
+    j.cas('T10 · le rythme vivant retombe sur « instant » hors du nœud de la caméra, et le DIT',
+      'ok true · rythme "instant" · raison citant les deux nœuds',
+      `ok ${vifAutreNoeud.ok} · rythme ${vifAutreNoeud.sortie?.rythme} · ${vifAutreNoeud.sortie?.raison ?? vifAutreNoeud.erreur?.message}`,
+      vifAutreNoeud.ok === true && vifAutreNoeud.sortie.rythme === 'instant' &&
+        typeof vifAutreNoeud.sortie.raison === 'string' &&
+        vifAutreNoeud.sortie.raison.includes('nœud'))
+    j.cas('T10 · contre-preuve · « un cadre d’un autre nœud se dessine quand même au rythme vivant » doit TOMBER',
+      'rythme "vivant" sur le cadre d’un autre nœud', `${vifAutreNoeud.sortie?.rythme}`,
+      vifAutreNoeud.sortie?.rythme === 'vivant', { contrePreuve: true })
+
+    /** LE SECOND REFUS : le bon nœud, mais très loin de ce qu'on regarde. */
+    const t0Loin = Date.now()
+    const vifHorsVue = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', nd: camNd, x: 1e7, y: 1e7, w: 100000, h: 100000 },
+      chemins: [{ d: 'M 100 200 L 900 200', brosse: 'pen', taille: 6, couleur: '#8a2be2' }],
+    })
+    const dureeLoin = Date.now() - t0Loin
+    j.cas('T10 · … et il retombe aussi sur « instant » quand le cadre est HORS DE LA VUE',
+      'ok true · rythme "instant" · pose immédiate (< 200 ms)',
+      `ok ${vifHorsVue.ok} · rythme ${vifHorsVue.sortie?.rythme} · ${dureeLoin} ms · ${vifHorsVue.sortie?.raison ?? vifHorsVue.erreur?.message}`,
+      vifHorsVue.ok === true && vifHorsVue.sortie.rythme === 'instant' &&
+        typeof vifHorsVue.sortie.raison === 'string' && dureeLoin < 200)
+    j.cas('T10 · contre-preuve · « le vivant s’applique à un cadre hors champ » doit TOMBER',
+      'rythme "vivant" hors de la vue', `${vifHorsVue.sortie?.rythme}`,
+      vifHorsVue.sortie?.rythme === 'vivant', { contrePreuve: true })
+    await appeler(page, 'session.rythme', { rythme: 'instant' })
+
+    /**
+     * ═══ LA MAIN GAGNE — LE SEUL CAS QUI COMPTE VRAIMENT ═══
+     *
+     * Un trait vif tient le ruban PROVISOIRE, celui de la main. Reda pose sa
+     * pointe pendant ce temps : le `pointerdown` remplace `livePoints` par un
+     * tableau neuf, et le pilote doit s'en apercevoir AU LIEU DE CONTINUER À
+     * POUSSER SES POINTS DEDANS. C'est la règle n°1 du projet prise à
+     * l'endroit exact où cette tranche pouvait la casser.
+     *
+     * Ce que le cas mesure : la commande vivante rend `annule`, et le trait de
+     * la main existe — donc il n'a été ni volé, ni tronqué, ni mélangé.
+     */
+    await choisirOutil(page, 'pinceau')
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 200 })
+    const traitsAvantReprise = await page.evaluate(() => window.__encre.strokes.length)
+    const vifInterrompu = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 60 300 L 940 300', brosse: 'pen', taille: 8, couleur: '#c0392b' }],
+    }))
+    await frame(page, 20) // le ruban vif court depuis ~300 ms
+    await geste(cdp, segment(200, 640, 520, 690, 20))
+    const refusVif = await vifInterrompu
+    await frame(page, 6)
+    const traitsApresReprise = await page.evaluate(() => window.__encre.strokes.length)
+    j.cas('T10 · une POINTE POSÉE pendant un trait vif reprend le ruban, et la commande le DIT',
+      'ok false · code "annule" · message citant l’interruption',
+      `ok ${refusVif.ok} · code ${refusVif.erreur?.code} · ${refusVif.erreur?.message}`,
+      refusVif.ok === false && refusVif.erreur.code === 'annule')
+    j.cas('T10 · … et le trait de la MAIN est bien posé, entier, à sa place',
+      'au moins un trait de plus au document',
+      `${traitsAvantReprise} → ${traitsApresReprise}`,
+      traitsApresReprise > traitsAvantReprise)
+    j.cas('T10 · contre-preuve · « le pilote continue de pousser dans le ruban de la main » doit TOMBER',
+      'la commande vivante rend ok true malgré la pointe posée', `ok ${refusVif.ok}`,
+      refusVif.ok === true, { contrePreuve: true })
+
+    /**
+     * ═══ … ET UN GESTE QUI NE DESSINE PAS L'ARRÊTE AUSSI ═══
+     *
+     * Le LASSO ne touche pas au ruban provisoire : la comparaison de référence
+     * du pilote ne l'aurait donc PAS vu, et la façade aurait continué de
+     * pousser ses points — donc de faire retessellier le ruban à chaque frame
+     * — pendant que Reda trace sa sélection. C'est précisément le travail de
+     * rendu pendant le geste que la règle 3 de la file existe pour empêcher.
+     */
+    await choisirOutil(page, 'lasso')
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 200 })
+    const vifSousLasso = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 60 340 L 940 340', brosse: 'pen', taille: 8, couleur: '#8e44ad' }],
+    }))
+    await frame(page, 20)
+    await geste(cdp, segment(250, 700, 450, 740, 16))
+    const refusLasso = await vifSousLasso
+    await frame(page, 4)
+    j.cas('T10 · un LASSO tracé pendant un trait vif l’abandonne aussi, et le DIT',
+      'ok false · code "annule"',
+      `ok ${refusLasso.ok} · code ${refusLasso.erreur?.code} · ${refusLasso.erreur?.message}`,
+      refusLasso.ok === false && refusLasso.erreur.code === 'annule')
+    j.cas('T10 · contre-preuve · « seul un posé de BROSSE arrête le trait vif » doit TOMBER',
+      'la commande vivante survit au lasso', `ok ${refusLasso.ok}`,
+      refusLasso.ok === true, { contrePreuve: true })
+    await choisirOutil(page, 'pinceau')
+
+    /**
+     * ═══ « COUPER » REFERME LE RUBAN VIF ═══
+     *
+     * Le badge est la SORTIE du pilotage (règle UX de Reda). Vider la file en
+     * laissant un trait vif ouvert laisserait `drawing` levé pour la session :
+     * plus aucun geste ne pourrait commencer, et rien ne le dirait.
+     *
+     * La preuve n'est pas un drapeau interne, c'est un COMPORTEMENT : après
+     * « Couper », un nouveau trait vif doit pouvoir démarrer. S'il restait un
+     * ruban ouvert, `vifDebut` refuserait et la commande rendrait « verrou ».
+     */
+    const vifCoupe = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 60 380 L 940 380', brosse: 'pen', taille: 8, couleur: '#16a085' }],
+    }))
+    await frame(page, 15)
+    await page.evaluate(() => document.getElementById('pilotage-couper').click())
+    await frame(page, 6)
+    const coupeVive = await vifCoupe
+    const apresCoupure = await page.evaluate(() => ({
+      enAttente: window.encre.etat().file.enAttente,
+      badge: document.getElementById('pilotage').hidden,
+    }))
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 4000 })
+    const vifApresCoupure = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 200 420 L 400 420', brosse: 'pen', taille: 6, couleur: '#16a085' }],
+    })
+    j.cas('T10 · « Couper » pendant un trait vif rend un refus « annule » chiffré, et vide la file',
+      'code "annule" · detail.poses · file vide · badge éteint',
+      `code ${coupeVive.erreur?.code} · poses ${coupeVive.erreur?.detail?.poses} · ` +
+        `file ${apresCoupure.enAttente} · badge caché ${apresCoupure.badge}`,
+      coupeVive.ok === false && coupeVive.erreur.code === 'annule' &&
+        typeof coupeVive.erreur.detail?.poses === 'number' &&
+        apresCoupure.enAttente === 0 && apresCoupure.badge === true)
+    j.cas('T10 · … et le ruban est bien REFERMÉ : un trait vif redémarre juste après',
+      'ok true · rythme "vivant"',
+      `ok ${vifApresCoupure.ok} · rythme ${vifApresCoupure.sortie?.rythme} · ${vifApresCoupure.erreur?.message ?? ''}`,
+      vifApresCoupure.ok === true && vifApresCoupure.sortie.rythme === 'vivant')
+    j.cas('T10 · contre-preuve · « Couper laisse un ruban vif ouvert pour la session » doit TOMBER',
+      'le trait vif suivant est refusé', `ok ${vifApresCoupure.ok} · ${vifApresCoupure.erreur?.code}`,
+      vifApresCoupure.ok === false, { contrePreuve: true })
+    await appeler(page, 'session.rythme', { rythme: 'instant' })
+
+    /**
+     * ═══ CE QU'UNE PERTE DE FOCUS LAISSE AU DOCUMENT ═══
+     * (garde T10, mineur 6)
+     *
+     * `window.blur` passe par `abortGestures()`, qui **FINALISE** le trait au
+     * lieu de le jeter : l'encre à moitié dessinée reste au document. Elle doit
+     * donc être NOMMÉE dans le refus — sinon l'appelant a un trait qu'il ne
+     * peut pas désigner, c'est-à-dire l'état sans sortie que la règle UX
+     * interdit. C'est le seul chemin d'interruption où l'encre survit.
+     */
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 150 })
+    const traitsAvantBlur = await page.evaluate(() => window.__encre.strokes.length)
+    const vifBlur = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 60 180 L 940 180', brosse: 'pen', taille: 6, couleur: '#7f8c8d' }],
+    }))
+    await frame(page, 20)
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await frame(page, 8)
+    const refusBlur = await vifBlur
+    const traitsApresBlur = await page.evaluate(() => window.__encre.strokes.length)
+    j.cas('T10 · une PERTE DE FOCUS finalise le demi-trait vif — et le refus le NOMME',
+      'code "annule" · detail.ids listant le trait resté au document',
+      `code ${refusBlur.erreur?.code} · ids ${JSON.stringify(refusBlur.erreur?.detail?.ids)} · ` +
+        `document ${traitsAvantBlur} → ${traitsApresBlur}`,
+      refusBlur.ok === false && refusBlur.erreur.code === 'annule' &&
+        Array.isArray(refusBlur.erreur.detail?.ids) &&
+        refusBlur.erreur.detail.ids.length === traitsApresBlur - traitsAvantBlur &&
+        traitsApresBlur > traitsAvantBlur)
+    j.cas('T10 · contre-preuve · « le demi-trait laissé par un blur n’est nommé nulle part » doit TOMBER',
+      'detail.ids vide alors que le document a grossi',
+      `${refusBlur.erreur?.detail?.ids?.length ?? 'absent'} id(s) pour ${traitsApresBlur - traitsAvantBlur} trait(s)`,
+      (refusBlur.erreur?.detail?.ids?.length ?? 0) === 0 && traitsApresBlur > traitsAvantBlur,
+      { contrePreuve: true })
+
+    /**
+     * ═══ LA FILE NE DOIT PAS DRAINER LA COMMANDE SUIVANTE SUR LA FRAME DU POSÉ ═══
+     * (garde T10, bloquant 1)
+     *
+     * Une entrée VIVANTE est en tête, une commande ORDINAIRE derrière. Reda
+     * pose sa pointe : le pilote lève `annule`, la file retire l'entrée — et
+     * si la garde de geste n'était lue qu'AVANT la boucle, la tête suivante
+     * (soixante-quatre `addStroke` et leur tessellation) tomberait sur la
+     * PREMIÈRE frame du geste. La pointe reste POSÉE tout du long : ce que le
+     * cas mesure, c'est qu'aucun trait n'entre au document pendant ce temps.
+     */
+    await appeler(page, 'session.rythme', { rythme: 'vivant', vitesse: 150 })
+    const traitsAvantGarde = await page.evaluate(() => window.__encre.strokes.length)
+    const paireGarde = page.evaluate(() => {
+      const vivante = window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'vue' },
+        chemins: [{ d: 'M 60 260 L 940 260', brosse: 'pen', taille: 6, couleur: '#d35400' }],
+      })
+      const ordinaire = window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'boite', x: 0, y: 0, w: 4000, h: 4000 },
+        chemins: Array.from({ length: 64 }, (_, i) => ({
+          d: `M ${100 + i * 10} 3200 L ${140 + i * 10} 3260`,
+          brosse: 'pen', taille: 4, couleur: '#d35400',
+        })),
+      })
+      return Promise.all([vivante, ordinaire])
+    })
+    await frame(page, 20) // le ruban vif court
+    await geste(cdp, segment(300, 560, 340, 600, 8), { sansRelache: true })
+    await frame(page, 8)
+    const traitsPendantPose = await page.evaluate(() => window.__encre.strokes.length)
+    await relacher(cdp, 340, 600)
+    await frame(page, 30)
+    const [vivanteGarde, ordinaireGarde] = await paireGarde
+    await frame(page, 20)
+    const traitsApresGarde = await page.evaluate(() => window.__encre.strokes.length)
+    j.cas('T10 · garde · POINTE POSÉE : la commande SUIVANTE ne draine pas non plus, même frame',
+      'aucun trait de plus au document tant que la pointe est posée',
+      `${traitsAvantGarde} → ${traitsPendantPose} pendant la pose · vivante ${vivanteGarde.erreur?.code}`,
+      traitsPendantPose === traitsAvantGarde &&
+        vivanteGarde.ok === false && vivanteGarde.erreur.code === 'annule')
+    j.cas('T10 · garde · … et la commande ordinaire pose bien ses 64 chemins UNE FOIS la pointe levée',
+      'ok true · 64 ids',
+      `ok ${ordinaireGarde.ok} · ${ordinaireGarde.sortie?.ids?.length} ids · document ${traitsApresGarde}`,
+      ordinaireGarde.ok === true && ordinaireGarde.sortie.ids.length === 64 &&
+        traitsApresGarde > traitsPendantPose)
+    j.cas('T10 · contre-preuve · « la file draine la tête suivante sur la frame du posé » doit TOMBER',
+      'des traits entrent au document pendant que la pointe est posée',
+      `${traitsAvantGarde} → ${traitsPendantPose}`,
+      traitsPendantPose > traitsAvantGarde, { contrePreuve: true })
+
+    /**
+     * ═══ LA CAMÉRA NE DOIT PAS BOUGER SOUS UN TRAIT VIF ═══
+     * (garde T10, bloquant 2)
+     *
+     * `livePoints` est en px ÉCRAN et la fin de trait convertit avec la caméra
+     * de LA FIN : un zoom au milieu du trait mettrait une MARCHE dans l'encre,
+     * sous un `ok: true`. Le trait entamé est ABANDONNÉ — c'est pourquoi le
+     * document ne bouge pas d'un trait.
+     */
+    const traitsAvantZoom = await page.evaluate(() => window.__encre.strokes.length)
+    const vifZoome = page.evaluate(() => window.encre.appeler('dessin.chemins', {
+      cadre: { type: 'vue' },
+      chemins: [{ d: 'M 60 220 L 940 220', brosse: 'pen', taille: 6, couleur: '#2980b9' }],
+    }))
+    await frame(page, 20)
+    await page.evaluate(() => {
+      const c = window.__encre.camera
+      c.zoomAtDirect(c.viewW / 2, c.viewH / 2, 1.5)
+    })
+    await frame(page, 8)
+    const refusZoom = await vifZoome
+    const traitsApresZoom = await page.evaluate(() => window.__encre.strokes.length)
+    await page.evaluate(() => {
+      const c = window.__encre.camera
+      c.zoomAtDirect(c.viewW / 2, c.viewH / 2, 1 / 1.5)
+    })
+    await frame(page, 6)
+    j.cas('T10 · garde · un ZOOM pendant un trait vif le refuse, en nommant la caméra',
+      'ok false · code "annule" · message citant la caméra',
+      `ok ${refusZoom.ok} · code ${refusZoom.erreur?.code} · ${refusZoom.erreur?.message}`,
+      refusZoom.ok === false && refusZoom.erreur.code === 'annule' &&
+        refusZoom.erreur.message.includes('caméra'))
+    j.cas('T10 · garde · … et AUCUN trait à marche n’entre au document',
+      'document inchangé', `${traitsAvantZoom} → ${traitsApresZoom}`,
+      traitsApresZoom === traitsAvantZoom)
+    j.cas('T10 · contre-preuve · « le trait vif survit à un zoom et pose son encre » doit TOMBER',
+      'ok true malgré le zoom', `ok ${refusZoom.ok} · document ${traitsAvantZoom} → ${traitsApresZoom}`,
+      refusZoom.ok === true || traitsApresZoom > traitsAvantZoom, { contrePreuve: true })
+
+    /**
+     * ═══ ET UNE CAMÉRA QUI GLISSE ENCORE NE DÉMARRE PAS DE VIVANT ═══
+     *
+     * L'inertie qui suit un pan dure ~320 ms de constante de temps : démarrer
+     * là-dedans ferait échouer le premier pas à coup sûr, avec un `annule` que
+     * l'appelant n'a rien fait pour mériter. On retombe donc sur `instant` — la
+     * commande POSE — et on le DIT. La glisse est posée directement pour que le
+     * cas ne dépende pas d'un timing de geste.
+     */
+    const vifPendantGlisse = await page.evaluate(() => {
+      window.__encre.camera.gvx = 2
+      return window.encre.appeler('dessin.chemins', {
+        cadre: { type: 'vue' },
+        chemins: [{ d: 'M 200 200 L 400 200', brosse: 'pen', taille: 6, couleur: '#2980b9' }],
+      })
+    })
+    await page.evaluate(() => {
+      window.__encre.camera.gvx = 0
+      window.__encre.camera.gvy = 0
+    })
+    await frame(page, 6)
+    j.cas('T10 · garde · une caméra qui GLISSE encore retombe sur « instant », et le DIT',
+      'ok true · rythme "instant" · raison citant la caméra',
+      `ok ${vifPendantGlisse.ok} · rythme ${vifPendantGlisse.sortie?.rythme} · ` +
+        `${vifPendantGlisse.sortie?.raison ?? vifPendantGlisse.erreur?.message}`,
+      vifPendantGlisse.ok === true && vifPendantGlisse.sortie.rythme === 'instant' &&
+        typeof vifPendantGlisse.sortie.raison === 'string' &&
+        vifPendantGlisse.sortie.raison.includes('caméra'))
+    j.cas('T10 · contre-preuve · « le vivant démarre sur une caméra en inertie » doit TOMBER',
+      'rythme "vivant" pendant la glisse', `${vifPendantGlisse.sortie?.rythme}`,
+      vifPendantGlisse.sortie?.rythme === 'vivant', { contrePreuve: true })
+    await appeler(page, 'session.rythme', { rythme: 'instant' })
+
+    /**
+     * BANC 10 — `perf.mesurer` CONTRE UN ORACLE INDÉPENDANT (un rAF compté).
+     *
+     * L'oracle tourne dans la page, sans rien demander à la façade : deux
+     * instruments qui comptent la même chose, et l'un des deux n'appartient
+     * pas au sujet mesuré.
+     */
+    const oracle = await page.evaluate(async () => {
+      let n = 0
+      const t0 = performance.now()
+      await new Promise((r) => {
+        const tic = () => {
+          n++
+          if (performance.now() - t0 >= 1000) r()
+          else requestAnimationFrame(tic)
+        }
+        requestAnimationFrame(tic)
+      })
+      return { frames: n, ms: performance.now() - t0 }
+    })
+    const mesure = await appeler(page, 'perf.mesurer', { dureeMs: 1000 })
+    j.cas('T10 · banc 10 · perf.mesurer compte les mêmes frames qu’un rAF indépendant',
+      `${oracle.frames} frames ± 15 %`,
+      `perf ${mesure.sortie?.frames} · oracle ${oracle.frames} · fps ${mesure.sortie?.fps}`,
+      mesure.ok === true &&
+        Math.abs(mesure.sortie.frames - oracle.frames) <= Math.max(3, oracle.frames * 0.15))
+    const mesureTropLongue = await appeler(page, 'perf.mesurer', { dureeMs: 20000 })
+    j.cas('T10 · perf.mesurer REFUSE une fenêtre plus longue que la mémoire du chrono',
+      'code "entree-invalide" · message citant le plafond 15000',
+      `code ${mesureTropLongue.erreur?.code} · ${mesureTropLongue.erreur?.message}`,
+      mesureTropLongue.ok === false && mesureTropLongue.erreur.code === 'entree-invalide' &&
+        mesureTropLongue.erreur.message.includes('15000'))
+    j.cas('T10 · contre-preuve · « une fenêtre de 20 s passe et rend un fps crédible » doit TOMBER',
+      'ok true sur dureeMs 20000', `ok ${mesureTropLongue.ok}`,
+      mesureTropLongue.ok === true, { contrePreuve: true })
+    j.cas('T10 · banc 10 · perf.mesurer rend aussi la pire frame et les frames sautées',
+      'frameMaxMs > 0 · framesSautees ≥ 0 · dureeMs ≈ 1000',
+      `frameMaxMs ${mesure.sortie?.frameMaxMs} · framesSautees ${mesure.sortie?.framesSautees} · dureeMs ${mesure.sortie?.dureeMs}`,
+      mesure.ok === true && mesure.sortie.frameMaxMs > 0 && mesure.sortie.framesSautees >= 0 &&
+        mesure.sortie.dureeMs >= 950)
+    j.cas('T10 · contre-preuve · « perf.mesurer répond n’importe quoi » doit TOMBER',
+      'écart > 50 % avec l’oracle',
+      `|${mesure.sortie?.frames} − ${oracle.frames}|`,
+      Math.abs((mesure.sortie?.frames ?? 0) - oracle.frames) > oracle.frames * 0.5,
+      { contrePreuve: true })
+
+    /**
+     * `perf.mesurer` NE PASSE PAS PAR LA FILE, et c'est ce cas-ci qui le prouve
+     * : on soumet une rafale de commandes ET la mesure dans la même tâche. Si
+     * la mesure était drainée, elle attendrait derrière la rafale et
+     * `commandesDrainees` vaudrait zéro — elle aurait mesuré le silence qui
+     * suit le travail au lieu du travail.
+     */
+    const pendantRafale = await page.evaluate(async () => {
+      const rafale = []
+      for (let i = 0; i < 24; i++) {
+        rafale.push(window.encre.appeler('dessin.primitive', {
+          cadre: { type: 'boite', x: 0, y: 0, w: 4000, h: 4000 },
+          forme: 'cercle', cx: 100 + i * 20, cy: 3000, r: 40,
+          brosse: 'pen', taille: 4, couleur: '#3a7d44',
+        }))
+      }
+      const m = await window.encre.appeler('perf.mesurer', { dureeMs: 400 })
+      const faits = await Promise.all(rafale)
+      return { ...m, posees: faits.filter((f) => f.ok === true).length, premier: faits[0] }
+    })
+    j.cas('T10 · prémisse · la rafale de 24 primitives a bien été POSÉE (sinon rien n’est drainé)',
+      '24 primitives acceptées',
+      `${pendantRafale.posees} posée(s) · ${pendantRafale.premier?.ok === true ? 'ok' : pendantRafale.premier?.erreur?.message}`,
+      pendantRafale.posees === 24)
+    j.cas('T10 · banc 10 · perf.mesurer OBSERVE pendant que la file draine (elle n’attend pas son tour)',
+      'commandesDrainees > 0 pendant la fenêtre',
+      `drainees ${pendantRafale.sortie?.commandesDrainees} · frames ${pendantRafale.sortie?.frames}`,
+      pendantRafale.ok === true && pendantRafale.sortie.commandesDrainees > 0)
+    j.cas('T10 · contre-preuve · « perf.mesurer attend son tour dans la file » doit TOMBER',
+      'aucune commande drainée pendant la fenêtre', `${pendantRafale.sortie?.commandesDrainees}`,
+      pendantRafale.ok === true && pendantRafale.sortie.commandesDrainees === 0, { contrePreuve: true })
+
+    /** BANC 10 — LES FICHIERS : l'aller-retour complet, export puis import. */
+    const exp = await appeler(page, 'fichiers.exporter', { format: 'encre' })
+    j.cas('T10 · fichiers.exporter « encre » rend un nom, des octets et un compte de traits',
+      'octets > 0 · traits > 0 · nom en .encre',
+      `ok ${exp.ok} · ${exp.ok ? `${exp.sortie.nom} · ${exp.sortie.octets} o · ${exp.sortie.traits} traits` : exp.erreur.message}`,
+      exp.ok === true && exp.sortie.octets > 0 && exp.sortie.traits > 0 &&
+        typeof exp.sortie.nom === 'string' && exp.sortie.nom.endsWith('.encre'))
+    j.cas('T10 · fichiers.exporter rend AUSSI les octets, en base64, sans rien télécharger',
+      'base64 non vide, de longueur cohérente avec le poids annoncé',
+      `${exp.sortie?.base64 === null ? 'null' : `${exp.sortie?.base64?.length} car.`} pour ${exp.sortie?.octets} o`,
+      exp.ok === true && typeof exp.sortie.base64 === 'string' &&
+        Math.abs(exp.sortie.base64.length - Math.ceil(exp.sortie.octets / 3) * 4) <= 4)
+
+    const traitsAvantImport = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => !s.deleted).length)
+    const imp = await appeler(page, 'fichiers.importer', { encre: exp.sortie?.base64 ?? '' })
+    await frame(page, 4)
+    const traitsApresImport = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('T10 · fichiers.importer REMPLACE le document par les octets rendus par l’export',
+      `ok true · ${exp.sortie?.traits} traits restitués`,
+      `ok ${imp.ok} · ${imp.ok ? `${imp.sortie.traits} traits · ${imp.sortie.calques} calque(s)` : imp.erreur?.message} · ` +
+        `document ${traitsAvantImport} → ${traitsApresImport}`,
+      imp.ok === true && imp.sortie.traits === exp.sortie.traits &&
+        traitsApresImport === exp.sortie.traits)
+    const impPourri = await appeler(page, 'fichiers.importer', { encre: 'bWF1dmFpcyBmaWNoaWVy' })
+    j.cas('T10 · fichiers.importer REFUSE un fichier illisible, sous un code typé, sans toucher au document',
+      'ok false · code typé · document inchangé',
+      `code ${impPourri.erreur?.code} · ${impPourri.erreur?.message} · ` +
+        `document ${await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)}`,
+      impPourri.ok === false &&
+        ['entree-invalide', 'verrou', 'interne'].includes(impPourri.erreur.code))
+    j.cas('T10 · contre-preuve · « n’importe quels octets passent pour un document » doit TOMBER',
+      'ok true sur « mauvais fichier »', `ok ${impPourri.ok}`,
+      impPourri.ok === true, { contrePreuve: true })
+
+    /**
+     * ═══ « COUPER » NE RATTRAPE PAS UNE COMMANDE DÉJÀ PARTIE ═══
+     * (garde T10, mineur 1)
+     *
+     * Un export a rendu la main au moteur : la compression court, et rien ne
+     * l'arrête. Lui répondre `annule` aurait annoncé « annulé » sur un travail
+     * qui va au bout — et sur un IMPORT, cela voudrait dire « annulé » pendant
+     * que le document est remplacé dans la seconde qui suit.
+     */
+    const coupeExport = await page.evaluate(async () => {
+      const p = window.encre.appeler('fichiers.exporter', { format: 'encre' })
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const enFile = window.encre.etat().file.enAttente
+      document.getElementById('pilotage-couper').click()
+      return { r: await p, enFile }
+    })
+    j.cas('T10 · prémisse · l’export était bien EN VOL au moment du « Couper »',
+      'une commande encore en file (partie, pas rendue)',
+      `enAttente ${coupeExport.enFile}`, coupeExport.enFile === 1)
+    j.cas('T10 · « Couper » sur une commande déjà partie rend un « verrou » qui le DIT',
+      'code "verrou" · message « ira au bout »',
+      `ok ${coupeExport.r.ok} · code ${coupeExport.r.erreur?.code} · ${coupeExport.r.erreur?.message ?? ''}`,
+      coupeExport.r.ok === false && coupeExport.r.erreur.code === 'verrou' &&
+        coupeExport.r.erreur.message.includes('ira au bout'))
+    j.cas('T10 · contre-preuve · « Couper annonce « annulé » sur un travail qui va au bout » doit TOMBER',
+      'code "annule" sur la commande partie', `code ${coupeExport.r.erreur?.code}`,
+      coupeExport.r.erreur?.code === 'annule', { contrePreuve: true })
+
+    /** LA TAILLE DU BUNDLE ne se mesure pas depuis la page. */
+    j.nonJoue('taille du bundle principal (+30 ko gzip max)',
+      'à mesurer hors navigateur : `npm run build`, comparer la colonne `gzip` du plus gros chunk à la référence notée au commit de la Task 1')
+
     // On ne laisse pas la page au fond du zoom : le cas « page saine » qui suit
     // se lit mieux depuis la surface, et la caméra est un état partagé.
     await appeler(page, 'camera.zoomer', { facteur: 1e-9 })

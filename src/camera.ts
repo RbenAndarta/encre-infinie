@@ -1483,6 +1483,26 @@ export class Camera {
    * La décision et la sonde lisent la MÊME expression : une recopie ici serait
    * un jumeau qui dérive (n°66).
    */
+  /**
+   * LA POSE A-T-ELLE CONVERGÉ, ET SANS INERTIE ?
+   *
+   * ⚠️ ELLE LIT LES CHAMPS **LOCAUX**, et c'est tout l'intérêt de la mettre ici
+   * plutôt que chez l'appelant. Les getters `x`/`tx`/`zoom`/`tzoom` rendent des
+   * valeurs COMPOSÉES (`composer`, `facteurRacine`) : à un nœud profond, un
+   * écart local de convergence disparaît dans la composition, si bien qu'un
+   * prédicat écrit dehors répondrait « au repos » pendant que la caméra
+   * converge encore. C'est la MÊME expression que le court-circuit d'`update`,
+   * écrite une seule fois (leçon n°66).
+   *
+   * `gvx/gvy` est le second terme, et c'est celui qu'on oublie : la glisse
+   * d'inertie pousse la pose ET la cible ensemble, donc elles sont égales à
+   * chaque frame pendant qu'elle dérive.
+   */
+  get auRepos(): boolean {
+    return this.gvx === 0 && this.gvy === 0 &&
+      this._x === this._tx && this._y === this._ty && this._z === this._tz
+  }
+
   get produitRebase(): number {
     const m = Math.max(Math.abs(this._x), Math.abs(this._y), Math.abs(this._tx), Math.abs(this._ty))
     return m * Math.max(this._z, this._tz)

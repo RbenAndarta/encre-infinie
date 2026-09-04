@@ -57,6 +57,18 @@ export interface EtatFile {
   execMaxMs: number
   framesSautees: number
   framesDrainees: number
+  /**
+   * LES DEUX COMPTEURS DU RYTHME VIVANT — points poussés dans le ruban
+   * PROVISOIRE de la main, et traits vifs terminés.
+   *
+   * Ils vivent sur la file et non dans `commandes/dessin.ts` parce que c'est la
+   * file que le banc interroge, et parce qu'ils sont la seule preuve
+   * MESURABLE que le vivant emprunte le pipeline de la main plutôt qu'un
+   * second chemin de rendu : une règle non comptée par l'instrument n'est
+   * qu'une intention (leçon n°104).
+   */
+  vifPoints: number
+  vifTraits: number
 }
 
 interface Entree {
@@ -69,7 +81,23 @@ interface Entree {
   rejeter(e: ApiErreur): void
   commande: Commande<never, unknown>
   /** Créé au premier pas d'une commande découpable, `null` pour une atomique. */
-  travail: { pas(finMs: number): boolean; sortie(): unknown; annule?(): unknown } | null
+  travail: { pas(finMs: number): boolean; sortie(): unknown; annule?(): unknown; vivante?: boolean } | null
+  /**
+   * CE TRAVAIL PILOTE-T-IL LE RUBAN VIF ? Lu par la garde de geste : pendant
+   * le rythme `vivant`, la façade est elle-même l'auteur du geste, et la
+   * règle 3 bloquerait la file sur sa PROPRE commande.
+   */
+  vivante: boolean
+  /**
+   * LA COMMANDE A RENDU UNE PROMESSE ET ELLE N'EST PAS ENCORE TENUE.
+   *
+   * ⚠️ ELLE RESTE EN TÊTE, ET RIEN NE LA DOUBLE. Une commande asynchrone
+   * (export, import) tient la file jusqu'à ce qu'elle soit réglée : la
+   * résoudre en laissant passer la suite ferait exécuter un `dessin.chemins`
+   * AVANT que l'import qui le précède ait remplacé le document — un FIFO qui
+   * n'ordonne plus rien, dans le seul cas où l'ordre est tout.
+   */
+  enVol: boolean
   /**
    * LE JETON DE DOCUMENT AU MOMENT OÙ LE TRAVAIL A COMMENCÉ. `-1` tant qu'il
    * n'a pas commencé — voir la garde de reprise dans `drainer`.
@@ -84,12 +112,12 @@ export class FileCommandes {
   private framesSautees = 0
   private framesDrainees = 0
   /**
-   * LE VIF TIENT LA MAIN. Pendant le rythme `vivant`, la façade est
-   * elle-même l'auteur du geste : `gesteEnCours()` répond vrai, et la règle 3
-   * bloquerait la file sur sa PROPRE commande. Ce drapeau est local à la file,
-   * et il ne peut donc jamais masquer un geste de la main.
+   * LES DEUX COMPTEURS DU VIF, incrémentés par le pilote du rythme `vivant`
+   * (`commandes/dessin.ts`) à travers les rappels que `creerApi` lui passe.
+   * Publics parce que `EtatFile` les publie ; écrits par un seul appelant.
    */
-  vif = false
+  vifPoints = 0
+  vifTraits = 0
   /** Notifié à chaque changement de longueur — le badge s'y accroche. */
   onChange: (() => void) | null = null
 
@@ -109,6 +137,7 @@ export class FileCommandes {
     return new Promise((resoudre, rejeter) => {
       this.attente.push({
         nom: commande.nom, entreeBrute, valide: null, commande, travail: null, jetonAuDebut: -1,
+        vivante: false, enVol: false,
         resoudre, rejeter: (e) => rejeter(e),
       })
       this.onChange?.()
@@ -143,7 +172,31 @@ export class FileCommandes {
   drainer(nowMs: number): void {
     this.mesurer(nowMs)
     if (this.attente.length === 0) return
-    if (this.gesteEnCours() && !this.vif) {
+    /**
+     * ⚠️ LA GARDE DE GESTE EST UNE PROPRIÉTÉ DE L'ENTRÉE, ET ELLE SE RELIT À
+     * CHAQUE TOUR DE BOUCLE — c'est un correctif de garde (T10).
+     *
+     * Pendant le rythme `vivant`, la façade EST l'auteur du geste : `drawing`
+     * est vrai, donc `gesteEnCours()` aussi, et la règle 3 bloquerait la file
+     * sur sa propre commande — blocage définitif, puisque seul le drainage
+     * peut faire avancer le trait vif. La question ne peut donc plus être
+     * « y a-t-il un geste ? » mais « y a-t-il un geste que CETTE commande-ci
+     * n'a pas produit ? ».
+     *
+     * ⚠️ ET LA POSER UNE SEULE FOIS AVANT LA BOUCLE NE SUFFIT PAS. Déroulé
+     * mesuré au diff : entrée vivante en tête, Reda pose sa pointe, le trait
+     * vif est abandonné et le pilote lève `annule` — le `catch` retire l'entrée
+     * et **la boucle continue** sur la tête suivante, qui est une commande
+     * ORDINAIRE. Jusqu'à 3 ms de `dessin.chemins` (soixante-quatre `addStroke`,
+     * leur tessellation, leur enrôlement, l'invalidation de tuiles) tombaient
+     * alors sur la PREMIÈRE frame du geste de la main — exactement ce que la
+     * règle 3 existe pour empêcher, et un défaut NEUF (avant T10, aucune entrée
+     * ne pouvait être `vivante`).
+     *
+     * Le test d'avant-boucle ne sert donc plus qu'à COMPTER la frame sautée ;
+     * celui de la boucle est le garde.
+     */
+    if (this.gesteEnCours() && !this.attente[0]!.vivante) {
       this.framesSautees++
       return
     }
@@ -151,6 +204,10 @@ export class FileCommandes {
     const fin = nowMs + BUDGET_MS
     while (this.attente.length > 0 && performance.now() < fin) {
       const e = this.attente[0]!
+      // LE GARDE, sur l'entrée qui va vraiment travailler — voir ci-dessus.
+      if (this.gesteEnCours() && !e.vivante) return
+      // La tête attend une promesse : rien derrière elle ne passe (cf. `enVol`).
+      if (e.enVol) return
       const t0 = performance.now()
       try {
         /**
@@ -168,6 +225,10 @@ export class FileCommandes {
           if (e.travail === null) {
             e.travail = e.commande.demarrer(e.valide.valeur as never)
             e.jetonAuDebut = this.jetonDocument()
+            // Une commande qui pilote le ruban vif le DÉCLARE : c'est ce que
+            // lit la garde de geste en tête de boucle, et c'est la seule chose
+            // que la file sait du vif.
+            e.vivante = e.travail.vivante === true
           } else if (e.jetonAuDebut !== this.jetonDocument()) {
             /**
              * ⚠️ LE DOCUMENT A CHANGÉ ENTRE DEUX PAS — bascule de Galerie,
@@ -207,28 +268,78 @@ export class FileCommandes {
           }
           const finiPas = e.travail.pas(fin)
           if (!finiPas) {
-            const dt = performance.now() - t0
-            if (dt > this.execMaxMs) this.execMaxMs = Math.round(dt * 1000) / 1000
+            this.noterCout(e, performance.now() - t0)
             return // la frame est finie, la commande reprend à la suivante
           }
-          const sortie = e.travail.sortie()
-          this.attente.shift()
-          this.drainees++
-          e.resoudre(sortie)
+          this.rendre(e, e.travail.sortie())
         } else {
-          const sortie = e.commande.executer!(e.valide.valeur as never)
-          this.attente.shift()
-          this.drainees++
-          e.resoudre(sortie)
+          this.rendre(e, e.commande.executer!(e.valide.valeur as never))
         }
       } catch (err) {
         this.attente.shift()
         e.rejeter(estApiErreur(err) ? err : erreur('interne', String(err instanceof Error ? err.message : err)))
       }
-      const dt = performance.now() - t0
-      if (dt > this.execMaxMs) this.execMaxMs = Math.round(dt * 1000) / 1000
+      this.noterCout(e, performance.now() - t0)
       this.onChange?.()
     }
+  }
+
+  /**
+   * LE PIRE PAS, ET IL NE COMPTE QUE CE QUI TRAVAILLE.
+   *
+   * ⚠️ LES PAS VIVANTS EN SONT EXCLUS (garde T10, mineur 11). Un pas du rythme
+   * `vivant` ne fait pas un travail : il pousse quelques points puis ATTEND la
+   * frame suivante. Le compter aurait fait dire à `execMaxMs` — la grandeur
+   * qu'un appelant lit pour savoir si la façade coûte cher — la durée d'une
+   * attente qu'on a délibérément demandée. Le prix de l'exclusion est un angle
+   * mort assumé : le `demarrer` d'une commande vivante n'est jamais mesuré non
+   * plus, puisqu'il est compté dans le même `dt` que son premier pas.
+   */
+  private noterCout(e: Entree, dt: number): void {
+    if (e.vivante) return
+    if (dt > this.execMaxMs) this.execMaxMs = Math.round(dt * 1000) / 1000
+  }
+
+  /**
+   * REND SA SORTIE À UNE COMMANDE — et CHAÎNE la promesse quand c'en est une.
+   *
+   * ⚠️ UNE COMMANDE PEUT ÊTRE ASYNCHRONE (export et import passent par la
+   * compression et par IndexedDB). Résoudre l'appelant avec l'objet `Promise`
+   * lui rendrait un objet vide en JSON ; et la retirer de la file avant
+   * qu'elle soit réglée laisserait la commande SUIVANTE s'exécuter d'abord.
+   * Elle reste donc en tête, marquée `enVol`, jusqu'à ce que la promesse
+   * tienne.
+   */
+  private rendre(e: Entree, sortie: unknown): void {
+    if (!(sortie instanceof Promise)) {
+      this.attente.shift()
+      this.drainees++
+      e.resoudre(sortie)
+      return
+    }
+    e.enVol = true
+    const partir = (): boolean => {
+      const i = this.attente.indexOf(e)
+      // `annulerTout` a pu la retirer entre-temps : elle a déjà été rejetée, et
+      // une promesse réglée ignore ce qui vient après.
+      if (i < 0) return false
+      this.attente.splice(i, 1)
+      this.drainees++
+      this.onChange?.()
+      return true
+    }
+    sortie.then(
+      (v) => {
+        if (partir()) e.resoudre(v)
+      },
+      (err: unknown) => {
+        if (partir()) {
+          e.rejeter(estApiErreur(err)
+            ? err
+            : erreur('interne', String(err instanceof Error ? err.message : err)))
+        }
+      },
+    )
   }
 
   /**
@@ -251,6 +362,22 @@ export class FileCommandes {
        * file et le bouton de sortie serait cassé par ce qu'il devait couper.
        * Un bilan indisponible se dit ; il ne bloque rien.
        */
+      /**
+       * ⚠️ UNE COMMANDE DÉJÀ PARTIE NE SE COUPE PAS, ET LE REFUS LE DIT.
+       *
+       * Une entrée `enVol` a rendu sa promesse au moteur — l'écriture d'un
+       * `.encre`, ou sa relecture, qui finira par appeler `remplacerDocument`.
+       * « Couper » ne peut pas la rattraper : lui rendre un `annule` nu aurait
+       * annoncé « annulé » à l'appelant pendant que son document était REMPLACÉ
+       * dans la seconde qui suit — un succès et un échec sur le même geste, ce
+       * qui est pire que les deux. `verrou`, donc, et le message dit exactement
+       * ce qui va se passer. La file est vidée derrière elle comme le reste.
+       */
+      if (e.enVol) {
+        e.rejeter(erreur('verrou',
+          `« ${e.nom} » est déjà partie (écriture ou lecture du document) — « Couper » ne la rattrape pas, elle ira au bout`))
+        continue
+      }
       let fait: unknown
       try {
         fait = e.travail?.annule?.()
@@ -260,7 +387,6 @@ export class FileCommandes {
       e.rejeter(erreur('annule', 'file coupée par « Couper » du badge de pilotage', fait))
     }
     this.attente.length = 0
-    this.vif = false
     this.onChange?.()
     return n
   }
@@ -272,6 +398,8 @@ export class FileCommandes {
       execMaxMs: this.execMaxMs,
       framesSautees: this.framesSautees,
       framesDrainees: this.framesDrainees,
+      vifPoints: this.vifPoints,
+      vifTraits: this.vifTraits,
     }
   }
 }

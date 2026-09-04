@@ -323,9 +323,23 @@ export async function jouer(titre, fn) {
   const b = j.bilan()
   console.log(b.texte)
   if (boom) console.error(boom)
-  // `b.code` et non `b.vert ? 0 : 1` : identique pour tout banc qui ne déclare
-  // aucun non-joué (0 vert / 1 rouge), et 3 pour celui qui en déclare — sans
-  // quoi un banc incomplet sortirait en 0 après l'avoir écrit à l'écran.
-  process.exitCode = b.code
+  /**
+   * `b.code` et non `b.vert ? 0 : 1` : identique pour tout banc qui ne déclare
+   * aucun non-joué (0 vert / 1 rouge), et 3 pour celui qui en déclare — sans
+   * quoi un banc incomplet sortirait en 0 après l'avoir écrit à l'écran.
+   *
+   * ⚠️ **LE PIRE VERDICT GAGNE, et c'est un correctif (T10, API interne).**
+   * L'affectation était NUE : dans un fichier qui ouvre deux fois (`banc-api`
+   * en a deux, un par base de persistance), le SECOND `jouer` écrasait le
+   * verdict du premier. Un rouge suivi d'un vert sortait donc en 0 — le banc
+   * l'écrivait à l'écran et le processus disait « tout va bien », ce qui est
+   * exactement le vert-qui-ment de la leçon n°109, à l'échelle du fichier.
+   *
+   * L'ordre de gravité n'est PAS l'ordre des nombres : 1 (rouge) prime sur
+   * 3 (incomplet), qui prime sur 0. Un `Math.max` aurait fait sortir 3 un banc
+   * rouge, donc dégradé un échec en avertissement.
+   */
+  const gravite = (c) => (c === 1 ? 2 : c === 3 ? 1 : 0)
+  if (gravite(b.code) > gravite(process.exitCode ?? 0)) process.exitCode = b.code
   return b
 }
