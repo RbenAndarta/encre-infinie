@@ -27,7 +27,7 @@
  *   • le DOM du toast — ce que Reda VOIT au moment où il supprime (leçon n°93).
  */
 
-import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 
 /** Le compte de traits posés dans le document sacrifié. C'est LA grandeur qui
  * distingue « une copie » de « une copie DU BON document » : un nombre que
@@ -44,6 +44,10 @@ const TRAITS_APRES = 1
  * distincts : c'est le seul moyen de dire LAQUELLE des copies la réserve porte. */
 const TRAITS_CROISE_A = 4
 const TRAITS_CROISE_B = 5
+/** Le document que la Task 8 fait REVENIR — un sixième compte distinct, parce
+ * que c'est lui qui prouve qu'on a restauré CE document-là et pas un résidu
+ * d'un cas précédent. */
+const TRAITS_PERDU = 6
 /** Débounce de `persist` (`persist.ts`), en ms. On attend toujours plus que lui
  * avant de conclure sur le disque : conclure plus tôt mesurerait le minuteur. */
 const DEBOUNCE_MS = 800
@@ -96,6 +100,60 @@ const relacherBase = (page, base = null) =>
  * détruit » sans passer par le catalogue, qui n'en est que le reflet. */
 const basesPresentes = (page) =>
   page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
+/**
+ * LA LIGNE « COPIE DE SECOURS » DU PANNEAU, telle que Reda la voit. On lit le
+ * DOM et pas un état interne : la Task 8 livre une SORTIE, et une sortie qui
+ * n'est pas affichée n'existe pas (règle UX de Reda).
+ */
+const ligneSecours = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('gal-secours')
+    if (el === null) return { present: false, texte: '', boutons: [] }
+    return {
+      // `hidden` ET la mesure : un noeud présent mais replié ne se voit pas.
+      present: el.hidden !== true && el.getClientRects().length > 0,
+      texte: el.textContent ?? '',
+      boutons: Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? ''),
+    }
+  })
+/**
+ * Le vrai bouton, cliqué. Pas de `pointerdown` synthétique (leçon n°22) et
+ * SURTOUT pas d'appel direct à la fonction : c'est le câblage du bouton qu'on
+ * doit prouver, pas la fonction qu'il appelle.
+ */
+const cliquerSecours = (page, debut) =>
+  page.evaluate((d) => {
+    const b = Array.from(document.querySelectorAll('#gal-secours button')).find((x) =>
+      (x.textContent ?? '').startsWith(d),
+    )
+    if (b === undefined) return false
+    b.click()
+    return true
+  }, debut)
+/**
+ * L'ÉTAT CALCULÉ des boutons de la ligne. La classe ne suffit pas : une classe
+ * qu'aucun sélecteur n'atteint est une intention, pas un indicateur — c'est le
+ * constat 3 de la garde. On lit donc `getComputedStyle`, c'est-à-dire ce que
+ * Reda voit.
+ */
+const styleSecours = (page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('#gal-secours button')).map((b) => ({
+      texte: b.textContent ?? '',
+      arme: b.classList.contains('arme'),
+      bord: getComputedStyle(b).borderTopColor,
+    })),
+  )
+/** Attend qu'une condition devienne vraie, SANS jeter : même discipline
+ * qu'`attendreRetrait`, pour une condition quelconque. */
+async function attendreQue(page, fn, ms = 10000) {
+  const t0 = Date.now()
+  for (;;) {
+    if (await fn()) return true
+    if (Date.now() - t0 > ms) return false
+    await page.waitForTimeout(200)
+  }
+}
 /** Attend qu'une entrée quitte le catalogue, SANS jeter si elle reste : un cas
  * qui expire doit rendre un verdict lisible, pas faire tomber le banc entier. */
 async function attendreRetrait(page, id, ms = 8000) {
@@ -401,14 +459,220 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
       { contrePreuve: true },
     )
 
+    /* ══ TASK 8 — LA SORTIE : LA RÉSERVE SE VOIT, SE RESTAURE, SE JETTE ══
+     *
+     * La réserve vient d'être VIDÉE par le rangement du cas précédent : tout ce
+     * qui suit part donc de zéro, et la ligne qu'on va lire ne peut pas être un
+     * reste. On sacrifie un sixième document, et cette fois on regarde le
+     * PANNEAU — c'est là que la copie devient une sauvegarde. */
+    const galAvantT8 = await etatGalerie(page)
+    const abri = galAvantT8.courant
+    const perdu = await documentJetable(page, cdp, TRAITS_PERDU, abri, j, 'document à récupérer')
+    aRanger.push(perdu)
+    await page.evaluate((id) => window.__encre.galerieOps.supprimer(id), perdu.id)
+    await frame(page, 3)
+    // Le panneau s'ouvre : c'est SON ouverture qui relit la réserve (le cache
+    // d'interface n'est jamais alimenté depuis le rendu de la grille).
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    const vue = await attendreQue(page, async () => (await ligneSecours(page)).present === true)
+    const ligne = await ligneSecours(page)
+    j.cas(
+      'LA LIGNE DE SECOURS EXISTE dans le panneau (une copie que personne ne voit n’est pas une sauvegarde)',
+      'un noeud #gal-secours visible',
+      `présente ${vue} · « ${ligne.texte.trim()} »`,
+      vue === true && ligne.present === true,
+    )
+    j.cas(
+      '… et elle NOMME le document perdu, son compte QUALIFIÉ et sa date (« une copie existe » ne dirait pas laquelle)',
+      `le nom « ${perdu.nom} », ${TRAITS_PERDU} enregistrement(s), une date`,
+      `« ${ligne.texte.trim()} »`,
+      ligne.texte.includes(perdu.nom) &&
+        new RegExp(`${TRAITS_PERDU}\\s*enregistrement`).test(ligne.texte) &&
+        /\d{2}\/\d{2}\/\d{4}/.test(ligne.texte),
+    )
+    j.cas(
+      '… et ses DEUX boutons annoncent ce qu’ils font (« Restaurer » nu laisserait croire à un retour en arrière)',
+      '« Restaurer dans un nouveau document » et « Jeter »',
+      JSON.stringify(ligne.boutons),
+      ligne.boutons.length === 2 &&
+        /Restaurer dans un nouveau document/.test(ligne.boutons[0]) &&
+        /Jeter/.test(ligne.boutons[1]),
+    )
+
+    /* ── RESTAURER : un document NEUF, et la copie reste ── */
+    const clicR = await cliquerSecours(page, 'Restaurer')
+    const nomRestaure = `${perdu.nom} (restauré)`
+    const revenu = await attendreQue(page, async () =>
+      (await etatGalerie(page)).docs.some((d) => d.nom === nomRestaure),
+    )
+    const galRestauree = await etatGalerie(page)
+    const restaure = galRestauree.docs.find((d) => d.nom === nomRestaure) ?? null
+    if (restaure !== null) aRanger.push(restaure)
+    j.cas(
+      'RESTAURER fait revenir le document, sous un nom NEUF et dans une base NEUVE (la base d’origine est détruite)',
+      `une entrée « ${nomRestaure} », base ≠ ${perdu.base}`,
+      `clic ${clicR} · revenu ${revenu} · base ${restaure?.base}`,
+      clicR === true && revenu === true && restaure !== null && restaure.base !== perdu.base,
+    )
+    const reserveApresRestaure = await info(page)
+    j.cas(
+      '… et la copie de secours EST GARDÉE (une restauration ne consomme pas le filet — seul « Jeter » le vide)',
+      `réserve toujours sur ${perdu.base} · ${TRAITS_PERDU} enregistrement(s)`,
+      JSON.stringify(reserveApresRestaure),
+      reserveApresRestaure !== null &&
+        reserveApresRestaure.base === perdu.base &&
+        reserveApresRestaure.traits === TRAITS_PERDU,
+    )
+
+    /* ── L'ORACLE : le compte, lu sur le document ROUVERT (leçon n°48) ── */
+    await page.evaluate((id) => window.__encre.galerieOps.ouvrir(id), restaure?.id ?? '')
+    await frame(page, 3)
+    const traitsRestaures = await traitsVivants(page)
+    const galOuverte = await etatGalerie(page)
+    j.cas(
+      'LE DOCUMENT RESTAURÉ S’OUVRE AVEC SES TRAITS — l’oracle est le compte lu sur le DOCUMENT, pas sur le catalogue',
+      `${TRAITS_PERDU} trait(s) vivant(s), et c’est lui le courant`,
+      `${traitsRestaures} trait(s) · courant ${galOuverte.courant === restaure?.id}`,
+      traitsRestaures === TRAITS_PERDU && galOuverte.courant === restaure?.id,
+    )
+    j.cas(
+      'contre-preuve n°4 · « le document restauré est vide » doit TOMBER (sinon l’oracle accepterait une base neuve et creuse)',
+      '0 trait dans le document restauré',
+      `${traitsRestaures} trait(s)`,
+      traitsRestaures === 0,
+      { contrePreuve: true },
+    )
+
+    /* ── JETER : deux temps, comme la suppression ── */
+    await page.evaluate((id) => window.__encre.galerieOps.ouvrir(id), abri)
+    await frame(page, 3)
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    await attendreQue(page, async () => (await ligneSecours(page)).present === true)
+    const clicJ1 = await cliquerSecours(page, 'Jeter')
+    await frame(page, 2)
+    const ligneArmee = await ligneSecours(page)
+    const reserveUnClic = await info(page)
+    j.cas(
+      'UN SEUL CLIC SUR « JETER » NE DÉTRUIT RIEN : le bouton demande confirmation, la copie est toujours là',
+      '« Confirmer » affiché ET la réserve intacte',
+      `clic ${clicJ1} · boutons ${JSON.stringify(ligneArmee.boutons)} · réserve ${JSON.stringify(reserveUnClic)}`,
+      clicJ1 === true &&
+        ligneArmee.boutons.some((b) => /Confirmer/.test(b)) &&
+        reserveUnClic !== null &&
+        reserveUnClic.base === perdu.base,
+    )
+
+    /* ── C3 (garde) — L'ARMEMENT SE VOIT, il ne se devine pas ──
+     *
+     * Le libellé change, mais un geste IRRÉVERSIBLE doit aussi se signaler comme
+     * sur les cartes. La classe seule ne prouve rien : un sélecteur qui ne
+     * l'atteint pas la laisse décorative. L'oracle est donc la bordure CALCULÉE,
+     * comparée à celle du bouton voisin, qui, lui, n'est pas armé. */
+    const styles = await styleSecours(page)
+    const bArme = styles.find((b) => /Confirmer/.test(b.texte)) ?? null
+    const bVoisin = styles.find((b) => /Restaurer/.test(b.texte)) ?? null
+    j.cas(
+      'le bouton ARMÉ porte sa classe ET une bordure RÉELLEMENT différente de son voisin (une classe qu’aucun sélecteur n’atteint n’est pas un indicateur)',
+      'classe « arme » ET border-color ≠ celle de « Restaurer »',
+      `armé ${bArme?.arme} · bord ${bArme?.bord} vs voisin ${bVoisin?.bord}`,
+      bArme !== null && bVoisin !== null && bArme.arme === true && bArme.bord !== bVoisin.bord,
+    )
+    j.cas(
+      'contre-preuve n°6 · « les deux boutons ont la même bordure » doit TOMBER (sinon l’oracle validerait une classe morte)',
+      'bordures identiques',
+      `${bArme?.bord} vs ${bVoisin?.bord}`,
+      bArme !== null && bVoisin !== null && bArme.bord === bVoisin.bord,
+      { contrePreuve: true },
+    )
+
+    /* ── C1 (garde) — « CONFIRMER » PENDANT UN TRAIT NE JETTE RIEN ──
+     *
+     * Le filet de `pointerdown` du panneau empêche un geste de DÉMARRER quand il
+     * est ouvert, pas d'être DÉJÀ en cours quand il s'ouvre : au stylet sur la
+     * tablette, la main gauche peut ouvrir la Galerie au trackpad. Vider une base
+     * IndexedDB et reconstruire deux fois la grille pendant que le trait doit
+     * rester sous la pointe est exactement ce que le protocole interdit. */
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    await frame(page, 2)
+    await geste(cdp, segment(320, 300, 520, 480, 18, 0.6), { type: 'pen', sansRelache: true })
+    await frame(page, 2)
+    // TÉMOIN INDÉPENDANT du geste en vol : une AUTRE commande du panneau, gardée
+    // par le même prédicat depuis la 7.4, doit refuser pour la même raison.
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    await attendreQue(page, async () => (await ligneSecours(page)).present === true)
+    await page.evaluate(() => window.__encre.galerieOps.nouveau())
+    const temoinGeste = await toastVu(page)
+    j.cas(
+      'prémisse · le geste est RÉELLEMENT en vol — une commande déjà gardée depuis la 7.4 le dit',
+      'toast « Termine le geste avant de créer un document »',
+      temoinGeste.visible ? `« ${temoinGeste.texte} »` : 'aucun toast',
+      temoinGeste.visible === true && /Termine le geste/i.test(temoinGeste.texte),
+    )
+    const clicG1 = await cliquerSecours(page, 'Jeter')
+    const clicG2 = await cliquerSecours(page, 'Confirmer')
+    await frame(page, 2)
+    const refusGeste = await toastVu(page)
+    const reservePendantGeste = await info(page)
+    j.cas(
+      'C1 · « Confirmer » PENDANT un trait est REFUSÉ et NOMMÉ, la copie est intacte',
+      'toast « Termine le geste avant de jeter la copie de secours » ET la réserve toujours là',
+      `clics ${clicG1}/${clicG2} · ${refusGeste.visible ? `« ${refusGeste.texte} »` : 'aucun toast'} · réserve ${JSON.stringify(reservePendantGeste)}`,
+      clicG1 === true &&
+        clicG2 === true &&
+        refusGeste.visible === true &&
+        /Termine le geste/i.test(refusGeste.texte) &&
+        /copie de secours/i.test(refusGeste.texte) &&
+        reservePendantGeste !== null &&
+        reservePendantGeste.base === perdu.base,
+    )
+    j.cas(
+      'contre-preuve n°7 · « la réserve a été vidée par ce clic » doit TOMBER (sinon le refus n’en serait pas un)',
+      'réserve = null pendant le geste',
+      JSON.stringify(reservePendantGeste),
+      reservePendantGeste === null,
+      { contrePreuve: true },
+    )
+    // Le trait est RELÂCHÉ, puis le panneau refermé et rouvert : c'est le geste
+    // qu'un humain fait, et il remet la ligne dans un état propre (le refus a
+    // désarmé sans redessiner — même comportement que les cartes depuis la 7.4).
+    await relacher(cdp, 520, 480)
+    await frame(page, 3)
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    await frame(page, 2)
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+    await attendreQue(page, async () => (await ligneSecours(page)).present === true)
+    await cliquerSecours(page, 'Jeter')
+    await frame(page, 2)
+    const clicJ2 = await cliquerSecours(page, 'Confirmer')
+    const vide = await attendreQue(page, async () => (await info(page)) === null)
+    const ligneApresJet = await ligneSecours(page)
+    j.cas(
+      'le SECOND clic jette RÉELLEMENT la copie, et la ligne disparaît (jamais un bandeau « aucune copie » en permanence)',
+      'réserve = null ET ligne absente du panneau',
+      `clic ${clicJ2} · vide ${vide} · ligne présente ${ligneApresJet.present}`,
+      clicJ2 === true && vide === true && ligneApresJet.present === false,
+    )
+    j.cas(
+      'contre-preuve n°5 · « la ligne est encore affichée après le rejet » doit TOMBER (sinon le panneau proposerait de restaurer du vide)',
+      'ligne encore présente',
+      `présente ${ligneApresJet.present} · « ${ligneApresJet.texte.trim()} »`,
+      ligneApresJet.present === true,
+      { contrePreuve: true },
+    )
+    await page.evaluate(() => window.__encre.galerieOps.panneau())
+
     /* ══ CE QU'ON NE JOUE PAS, ET POURQUOI ══ */
     j.nonJoue(
       'la copie est fidèle AU BIT (et pas seulement au compte)',
       'le banc compare un COMPTE ; monter le cas demanderait de relire les enregistrements des deux côtés, ce que `infoSecours` n’expose pas — il faudrait une sonde qui ouvre la base de secours et la base source et les compare enregistrement par enregistrement',
     )
     j.nonJoue(
-      'restaurerSecours() rend la copie dans une base neuve',
-      'aucune porte ne la déclenche encore : l’orchestrateur a spécifié une sonde à deux commandes (`info`, `oublier`). C’est la Task 8 qui donne à la restauration son bouton, son geste et son banc',
+      'C2 · la base restaurée mais NON cataloguée est effacée (constat 2 de la garde)',
+      'le cas exige que `ecrireSecours`/`restaurerSecours` réussisse et que l’écriture de l’INDEX échoue juste après — le seul déclencheur réel est le quota disque, et rien depuis la page ne permet de faire échouer une transaction de l’index sans saboter `ecrireIndex` en dur (ce serait mesurer le sabotage). Le correctif est appliqué et raisonné, pas mesuré',
+    )
+    j.nonJoue(
+      'la restauration d’un GROS document (plusieurs lots de 500 enregistrements)',
+      'les cas ci-dessus restaurent 6 enregistrements, donc UN seul lot : la boucle de `restaurerSecours` est exercée, sa RELANCE (borne de plage, second tour) ne l’est pas. Monter le cas demanderait de poser ~600 traits dans le document sacrifié, soit plusieurs minutes de banc pour une garantie que seul le volume distingue',
     )
 
     j.cas('page saine', '0 erreur JS remontée', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)

@@ -1675,9 +1675,12 @@ function ficheValide(brut: unknown): FicheSecours | null {
  * Copie la base `base` dans la base de secours, EN ATTENTE de publication.
  * Rend l'info écrite, ou JETTE.
  *
- * ⚠️ L'APPELANT DOIT CONCLURE : `promouvoirSecours()` quand la destruction a
- * réussi, `abandonnerSecours()` quand elle a échoué. Sans quoi la copie reste
- * en attente — invisible de `infoSecours`, et écrasée à la tentative suivante.
+ * ⚠️ L'APPELANT DOIT CONCLURE PAR `promouvoirSecours(base)` — mais SEULEMENT
+ * quand la destruction a réussi, et il n'y a rien à faire quand elle échoue.
+ * Le seul appelant (`supprimerDoc`) GARDE l'attente sur un refus, parce que
+ * `deleteDatabase` peut aboutir plus tard : elle est alors publiée par
+ * `succesTardif`. Une attente jamais promue reste invisible de `infoSecours` et
+ * son emplacement est repris au prochain appel — rien ne s'accumule.
  * C'est le prix de la garantie du constat 2 : la réserve publiée n'est jamais
  * touchée par une suppression qui n'aboutit pas.
  *
@@ -1919,8 +1922,12 @@ export async function infoSecours(): Promise<InfoSecours | null> {
  * sur `oldVersion === 0` et non sur la simple venue d'`upgradeneeded`, qui se
  * déclenche AUSSI pour la migration d'une base existante (constat 4).
  *
- * ⚠️ NON EXERCÉE par le banc de cette tranche : aucune porte ne la déclenche
- * encore. C'est la Task 8 qui lui donne sa porte, son banc et son geste.
+ * SA PORTE est `restaurerCopie` (`galerie.ts`), derrière le bouton « Restaurer
+ * dans un nouveau document » de la ligne de secours de la Galerie, et c'est ce
+ * bouton que `bancs/banc-secours.mjs` clique (A27b). Restent NON exercés : la
+ * relance de la boucle par lots (les cas du banc tiennent dans un seul lot), le
+ * chemin d'erreur avec nettoyage de la cible, et le refus « la base existe
+ * déjà ».
  */
 export async function restaurerSecours(vers: string): Promise<{ traits: number }> {
   const db = await ouvrirSecours()

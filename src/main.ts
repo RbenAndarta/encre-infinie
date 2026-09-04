@@ -26113,11 +26113,12 @@ app.ticker.add(
   galerieOps: galerieBanc,
   /**
    * LA COPIE DE SECOURS (A27) — lecture de la réserve et rejet. Ce sont les
-   * fonctions de `persist.ts` elles-mêmes, celles que la sortie de la Task 8
-   * appellera, jamais un chemin parallèle : un banc ne doit pas pouvoir prouver
-   * un chemin que l'utilisateur n'a pas. La sonde n'expose PAS
-   * `restaurerSecours` : rien ne la déclenche encore, et une sonde qui offrirait
-   * une porte inexistante ferait exactement ce mensonge-là.
+   * fonctions de `persist.ts` elles-mêmes, jamais un chemin parallèle : un banc
+   * ne doit pas pouvoir prouver un chemin que l'utilisateur n'a pas. La sonde
+   * n'expose toujours PAS `restaurerSecours` — depuis A27b elle a une VRAIE
+   * porte (le bouton « Restaurer dans un nouveau document » de la Galerie), et
+   * c'est ce bouton que le banc clique : l'ajouter ici rouvrirait le chemin
+   * parallèle que la ligne du dessus interdit.
    *
    * `info()` lit LE DISQUE à chaque appel — c'est ce qui rend la survie à la
    * session mesurable (la copie de bascule, elle, vivait en mémoire de session

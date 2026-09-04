@@ -3683,6 +3683,30 @@
         font-size: 0.875rem;
         line-height: 1;
       }
+      /* LIGNE DE SECOURS (tas 2, A27b) — sur le motif des alertes de la Galerie
+         (`--abime-*`, comme `.gal-alerte`) : c'est le signal d'un accident, pas
+         une commande de plus. Elle n'existe QUE s'il y a une copie en réserve,
+         d'où l'attribut `hidden` — et sa règle explicite, sans laquelle
+         `display: flex` l'emporterait sur `hidden` et laisserait une bande vide
+         en haut du panneau en permanence. */
+      #galerie .gal-secours {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--separateur);
+        background: var(--surface-creuse);
+        color: var(--abime-texte);
+        font-size: 0.6875rem;
+        line-height: 1.35;
+        flex: none;
+      }
+      #galerie .gal-secours[hidden] {
+        display: none;
+      }
+      #galerie .gal-secours-txt {
+        flex: 1 1 auto;
+      }
       #galerie .gal-grille {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -3767,7 +3791,12 @@
         flex: 1 1 auto;
         padding: 3px 4px;
       }
-      #galerie .gal-boutons button.arme {
+      /* L'ARMEMENT D'UN GESTE IRRÉVERSIBLE SE VOIT — sur les cartes comme sur la
+         ligne de secours. Le second sélecteur n'est pas décoratif : le bouton
+         « Confirmer » de la ligne est un enfant DIRECT de `.gal-secours`, donc la
+         règle des cartes ne l'atteignait pas et sa classe restait morte. */
+      #galerie .gal-boutons button.arme,
+      #galerie .gal-secours button.arme {
         border-color: var(--arme-bord);
         color: var(--arme-texte);
       }
@@ -5618,6 +5647,12 @@
           <button id="gal-fermer" title="Fermer (Échap)">×</button>
         </div>
       </div>
+      <!-- COPIE DE SECOURS (tas 2, A27b) : garnie par src/galerie.ts, et MASQUÉE
+           tant que la réserve est vide. Une ligne « aucune copie » en
+           permanence serait du bruit pour une fonction qui ne sert qu'après un
+           accident ; la ligne, elle, NOMME ce qu'on a perdu et propose ses deux
+           sorties (restaurer, jeter). -->
+      <div class="gal-secours" id="gal-secours" hidden></div>
       <div class="gal-grille" id="gal-grille"></div>
       <p class="gal-note" id="gal-note"></p>
     </div>

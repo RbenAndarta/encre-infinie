@@ -1,4 +1,7 @@
-import { BASE_DEFAUT, SecoursSansSource, ecrireSecours, promouvoirSecours } from './persist'
+import {
+  BASE_DEFAUT, SecoursSansSource, ecrireSecours, infoSecours, oublierSecours,
+  promouvoirSecours, restaurerSecours, type InfoSecours,
+} from './persist'
 import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
 
@@ -126,6 +129,7 @@ let el: HTMLDivElement | null = null
 let grilleEl: HTMLElement | null = null
 let compteEl: HTMLElement | null = null
 let noteEl: HTMLElement | null = null
+let secoursEl: HTMLElement | null = null
 let btnGalerie: HTMLButtonElement | null = null
 let hote: GalerieHote | null = null
 let ouvert = false
@@ -140,6 +144,25 @@ let occupe = false
  * carte dit « Confirmer », et rien ne part sur un clic distrait. */
 let supprArmee: string | null = null
 let supprTimer: ReturnType<typeof setTimeout> | null = null
+/**
+ * A27b — CE QU'ON SAIT DE LA RÉSERVE DE SECOURS, en cache d'INTERFACE.
+ *
+ * `infoSecours()` rouvre la base de secours à chaque appel : elle se lit à des
+ * MOMENTS (ouverture du panneau, chaque sortie de `supprimerDoc`, destruction
+ * tardive, restauration, rejet), jamais depuis `rendre()`, qui reconstruit la
+ * grille à chaque geste du panneau. Une lecture de base par rendu serait le
+ * travail répété que ce dépôt refuse partout ailleurs.
+ */
+let secoursConnu: InfoSecours | null = null
+/**
+ * Le rejet de la copie est armé DANS `supprArmee`, sous cette clef, plutôt que
+ * dans un second drapeau : ses sorties (second clic, minuterie de 4 s,
+ * fermeture du panneau, n'importe quelle autre commande du panneau) sont déjà
+ * écrites et déjà honorées par `desarmerSuppr`. Aucun identifiant de document
+ * ne peut valoir `@secours` — `nouvelId()` les fait tous commencer par `d` —
+ * donc aucune carte ne peut se croire armée à sa place.
+ */
+const CLEF_JET = '@secours'
 
 // ------------------------------------------------------------ index (base à part)
 
@@ -514,6 +537,11 @@ export function toggleGalerie(): void {
   // asynchrone du point de vue de l'affichage — la grille est déjà là, elle se
   // redessine quand l'image arrive.
   void rafraichirCourant()
+  // La réserve se relit à l'OUVERTURE, une fois, et jamais par rendu : la ligne
+  // apparaît quand la lecture revient, exactement comme la vignette du courant.
+  void relireSecours().then(() => {
+    if (ouvert) rendre()
+  })
 }
 
 /** Met à jour l'entrée du document COURANT : vignette et date d'écriture
@@ -673,8 +701,90 @@ function carte(e: DocEntree): HTMLElement {
   return c
 }
 
+/**
+ * RELIT LA RÉSERVE SUR LE DISQUE et met le cache à jour. Ne redessine rien :
+ * chaque appelant sait quand il redessine, et un rendu de plus par lecture en
+ * ferait deux par suppression.
+ *
+ * UNE LECTURE QUI ÉCHOUE NE REMET PAS LE CACHE À `null` : « il n'y a pas de
+ * copie » et « je n'ai pas pu savoir » ne sont pas la même chose (leçon n°48).
+ * On garde la dernière bonne valeur, comme les vignettes, et on NOMME l'échec.
+ */
+async function relireSecours(): Promise<void> {
+  try {
+    secoursConnu = await infoSecours()
+  } catch (err) {
+    console.warn('[encre] galerie : la réserve de secours est illisible — dernière valeur connue gardée', err)
+  }
+}
+
+/**
+ * LA LIGNE « COPIE DE SECOURS ». Elle n'apparaît QUE s'il y a une copie : une
+ * ligne « aucune copie » permanente serait du bruit pour une fonction qui ne
+ * sert qu'après un accident. Elle NOMME le document et sa date — « une copie
+ * existe » ne dirait pas laquelle — et chacun de ses deux boutons annonce ce
+ * qu'il fait.
+ */
+function rendreSecours(): void {
+  const zone = secoursEl
+  if (zone === null) return
+  zone.textContent = ''
+  const c = secoursConnu
+  zone.hidden = c === null
+  if (c === null) return
+  const txt = document.createElement('div')
+  txt.className = 'gal-secours-txt'
+  /**
+   * DES ENREGISTREMENTS, ET ON LE DIT. `InfoSecours.traits` compte les
+   * enregistrements du store `strokes`, les effacés compris (le chargement les
+   * purge) : écrire « 42 traits » promettrait un document que la restauration
+   * ne rendra pas forcément (leçon n°48 — un compte de réserve et un compte de
+   * document ne sont pas la même grandeur).
+   */
+  txt.textContent =
+    `⟲ Copie de secours — « ${c.nom} » · ${c.traits} enregistrement${c.traits > 1 ? 's' : ''}` +
+    ` (gommages compris) · copiée le ${jour(c.quand)}`
+  zone.appendChild(txt)
+  const bouton = (libelle: string, titre: string, action: () => void): HTMLButtonElement => {
+    const b = document.createElement('button')
+    b.textContent = libelle
+    b.title = titre
+    b.disabled = occupe
+    b.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+    b.addEventListener('click', action)
+    zone.appendChild(b)
+    return b
+  }
+  bouton(
+    'Restaurer dans un nouveau document',
+    `Recréer « ${c.nom} » comme un document NEUF — la copie de secours est gardée`,
+    () => void restaurerCopie(),
+  )
+  const arme = supprArmee === CLEF_JET
+  const jeter = bouton(
+    arme ? 'Confirmer' : 'Jeter',
+    arme
+      ? 'Un second clic efface définitivement cette copie'
+      : 'Effacer la copie de secours — un second clic confirmera',
+    () => {
+      if (supprArmee === CLEF_JET) {
+        desarmerSuppr(false)
+        void jeterCopie()
+        return
+      }
+      desarmerSuppr(false)
+      supprArmee = CLEF_JET
+      supprTimer = setTimeout(() => desarmerSuppr(), 4000)
+      hote?.toast(`Jeter la copie de secours de « ${c.nom} » ? Clique « Confirmer » — elle sera perdue`)
+      rendre()
+    },
+  )
+  if (arme) jeter.classList.add('arme')
+}
+
 function rendre(): void {
   if (grilleEl === null || compteEl === null || noteEl === null) return
+  rendreSecours()
   grilleEl.textContent = ''
   for (const e of entrees) grilleEl.appendChild(carte(e))
   compteEl.textContent = occupe
@@ -879,24 +989,17 @@ async function dupliquerDoc(source: DocEntree): Promise<void> {
  * destruction se ferait en silence, sur un panneau qui affiche encore la carte
  * d'un document détruit.
  *
- * Le cas où le document a été ROUVERT entre-temps est le seul qu'on refuse de
- * traiter : on le trace et on ne touche à rien — la copie en attente reste
- * invisible et sera reprise au prochain `ecrireSecours`.
- *
- * ⚠️ CE REFUS EST UN ARBITRAGE OUVERT, VERSÉ À LA TASK 8 (re-garde 2, G3), et
- * il n'est peut-être pas dans le bon sens : la plateforme met la réouverture EN
- * FILE derrière la destruction en cours, donc le document rouvert est sur le
- * point d'être VIDE, et la copie en attente est alors tout ce qui reste de son
- * contenu. Les deux issues à trancher avec Reda : publier la copie et le dire,
- * ou empêcher de rouvrir un document dont la destruction est en vol. Rien n'est
- * changé ici — le cas n'existait pas avant ce round, et le régler par un
- * commentaire serait pire que le poser.
+ * LE DOCUMENT ROUVERT ENTRE-TEMPS (A27b, arbitrage G3 tranché) : la copie est
+ * PUBLIÉE quand même, et on le DIT. La plateforme met la réouverture EN FILE
+ * derrière la destruction en vol : quand ce rappel tire, la base rouverte a été
+ * recréée VIDE, et la copie en attente est tout ce qui reste de l'ancien
+ * contenu. La refuser en silence — ce que faisait la Task 7 — jetait le filet
+ * au seul instant où il servait. L'entrée du catalogue, elle, RESTE : elle
+ * désigne le document ouvert, et la retirer laisserait le moteur sur un
+ * document que plus rien ne catalogue.
  */
 async function succesTardif(e: DocEntree, enAttente: boolean): Promise<void> {
-  if (e.id === courantId) {
-    console.warn(`[encre] galerie : « ${e.nom} » détruit tardivement alors qu’il vient d’être rouvert — rien touché`)
-    return
-  }
+  const rouvert = e.id === courantId
   let copiePrise = false
   if (enAttente) {
     try {
@@ -906,22 +1009,28 @@ async function succesTardif(e: DocEntree, enAttente: boolean): Promise<void> {
       console.warn(`[encre] galerie : la copie tardive de « ${e.nom} » n’a pas pu être publiée`, err)
     }
   }
-  try {
-    await ecrireIndex((docs) => docs.delete(e.id))
-  } catch (err) {
-    console.warn(`[encre] galerie : « ${e.nom} » détruit, entrée non retirée du catalogue`, err)
+  if (!rouvert) {
+    try {
+      await ecrireIndex((docs) => docs.delete(e.id))
+    } catch (err) {
+      console.warn(`[encre] galerie : « ${e.nom} » détruit, entrée non retirée du catalogue`, err)
+    }
+    entrees = entrees.filter((x) => x.id !== e.id)
   }
-  entrees = entrees.filter((x) => x.id !== e.id)
   // CE RAPPEL TIRE À UN INSTANT QUE PERSONNE NE CHOISIT — peut-être pendant un
-  // trait. `rendre()` reconstruit toute la grille, une vignette par document :
-  // on ne le paye que si le panneau est OUVERT (motif de `rafraichirCourant`).
-  // Fermé, la grille sera de toute façon recalculée à la prochaine ouverture,
-  // et `entrees` est déjà à jour.
+  // trait. `rendre()` reconstruit toute la grille, une vignette par document, et
+  // `relireSecours` rouvre une base : on ne les paye que si le panneau est
+  // OUVERT (motif de `rafraichirCourant`). Fermé, la grille sera recalculée à la
+  // prochaine ouverture, qui relit aussi la réserve.
+  if (ouvert) await relireSecours()
   if (ouvert) rendre()
+  const fin = copiePrise
+    ? 'une copie de secours est gardée'
+    : 'aucune copie de secours n’a pu être gardée'
   hote?.toast(
-    copiePrise
-      ? `« ${e.nom} » supprimé tardivement — une copie de secours est gardée`
-      : `« ${e.nom} » supprimé tardivement — aucune copie de secours n’a pu être gardée`,
+    rouvert
+      ? `« ${e.nom} » a finalement été détruit après le refus — ${fin}${copiePrise ? ', restaure-la depuis la Galerie' : ''}`
+      : `« ${e.nom} » supprimé tardivement — ${fin}`,
   )
 }
 
@@ -990,8 +1099,14 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
         enAttente = true
       } catch (err) {
         if (!(err instanceof SecoursSansSource)) {
+          // LE REFUS DIT SA SORTIE. Le cas le plus probable est le disque plein
+          // (la réserve occupe jusqu'à deux fois le document pendant la copie) :
+          // la ligne « Copie de secours », en haut de ce panneau, jette la copie
+          // déjà en réserve et rend sa place. Un refus sans issue enfermerait
+          // l'utilisateur avec un document qu'il ne peut plus supprimer.
           hote?.toast(
-            `Suppression annulée — la copie de secours a échoué (${err instanceof Error ? err.message : String(err)})`,
+            `Suppression annulée — la copie de secours a échoué (${err instanceof Error ? err.message : String(err)})` +
+              ` — jette la copie déjà en réserve (ligne « Copie de secours », en haut) pour faire de la place`,
           )
           return
         }
@@ -1035,6 +1150,127 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
   } catch (err) {
     hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
   } finally {
+    // DANS LE `finally`, donc sur TOUTES les sorties (succès, copie refusée,
+    // destruction refusée, exception) : le cache de la ligne de secours ne doit
+    // jamais survivre d'un geste au suivant, et c'est la seule place qui les
+    // couvre toutes sans les énumérer.
+    await relireSecours()
+    occupe = false
+    rendre()
+  }
+}
+
+/**
+ * RESTAURER — la copie repart dans un document NEUF, et c'est le seul geste
+ * possible : la base d'origine a été détruite, la réécrire sous son nom ferait
+ * croire à un retour en arrière alors que c'est une COPIE qui revient. Le
+ * document restauré entre au catalogue et attend dans la grille ; on ne bascule
+ * pas dessus, parce qu'une restauration et un changement de document sont deux
+ * opérations structurelles et qu'on n'en enchaîne pas deux sur un clic.
+ *
+ * LA COPIE N'EST PAS JETÉE. Une restauration qui consommerait le filet ferait
+ * du premier essai le seul ; c'est « Jeter », explicite et en deux temps, qui
+ * vide la réserve.
+ */
+async function restaurerCopie(): Promise<void> {
+  if (refuse('restaurer la copie de secours')) return
+  const c = secoursConnu
+  if (c === null) return
+  desarmerSuppr(false)
+  occupe = true
+  rendre()
+  const e: DocEntree = {
+    id: nouvelId(),
+    nom: `${c.nom} (restauré)`.slice(0, NOM_MAX),
+    base: '',
+    cree: Date.now(),
+    modifie: Date.now(),
+    vignette: null,
+  }
+  e.base = nomBasePour(e.id)
+  /** La base a-t-elle été ÉCRITE ? Elle décide du nettoyage : `restaurerSecours`
+   * efface elle-même la base qu'elle n'a pas su remplir, donc n'effacer que si
+   * elle a RÉUSSI — sinon on détruirait deux fois, ou pire, une base qu'un autre
+   * appel vient de créer sous le même nom. */
+  let ecrite = false
+  try {
+    // La base D'ABORD, le catalogue ENSUITE : une entrée qui désignerait une
+    // base que la restauration n'a pas pu écrire serait une ligne fantôme de
+    // plus (le motif inverse de `nouveauDoc`, où c'est la bascule qui décide).
+    const { traits } = await restaurerSecours(e.base)
+    ecrite = true
+    await ecrireIndex((docs) => docs.put({ ...e }))
+    entrees.unshift(e)
+    hote?.toast(
+      `« ${e.nom} » restauré — ${traits} enregistrement${traits > 1 ? 's' : ''} ; la copie de secours est gardée`,
+    )
+  } catch (err) {
+    /**
+     * PAS D'ORPHELINE. Si la restauration a réussi et que c'est le CATALOGUE qui
+     * a refusé (son cas d'échec le plus probable est le quota, celui-là même
+     * qu'on essaie de libérer), la base est sur le disque et plus rien ne la
+     * désigne : aucun geste de l'interface ne peut la retrouver, et chaque
+     * nouvel essai en créerait une de plus. On l'efface, en écoutant les TROIS
+     * issues ; et si l'effacement échoue à son tour, on la NOMME dans le toast
+     * plutôt que dans une console que personne ne lit (motif de `restaurerSecours`).
+     */
+    let suite = ''
+    if (ecrite) {
+      const dite = `la base « ${e.base} », restaurée mais NON cataloguée,`
+      await new Promise<void>((fini) => {
+        const sup = indexedDB.deleteDatabase(e.base)
+        sup.onsuccess = () => fini()
+        sup.onerror = () => {
+          suite = ` (et ${dite} n’a pas pu être effacée)`
+          fini()
+        }
+        sup.onblocked = () => {
+          suite = ` (et ${dite} est restée : une autre fenêtre la tient)`
+          fini()
+        }
+      })
+      if (suite !== '') console.warn(`[encre] galerie : restauration ratée${suite}`)
+    }
+    hote?.toast(`Restauration impossible — ${err instanceof Error ? err.message : String(err)}${suite}`)
+  } finally {
+    await relireSecours()
+    occupe = false
+    rendre()
+  }
+}
+
+/**
+ * JETER — la SORTIE de la réserve, et elle est irréversible : deux temps, comme
+ * la suppression d'un document (c'est la dernière copie d'un document déjà
+ * détruit).
+ *
+ * Elle ne passe PAS par `refuse()` : celui-ci exige un index de galerie vivant,
+ * or jeter la réserve n'écrit pas une ligne de catalogue. Un index mort
+ * interdirait la seule sortie d'un état — exactement ce que la règle UX de Reda
+ * refuse, et c'est aussi ce qu'on propose quand le disque est plein. Mais ne pas
+ * appeler `refuse()` n'autorise pas à lâcher ses DEUX AUTRES verrous : le filet
+ * de `pointerdown` du panneau empêche un geste de DÉMARRER, pas d'être DÉJÀ en
+ * cours quand le panneau s'ouvre (stylet dans une main, trackpad dans l'autre —
+ * la machine de Reda). Vider une base et reconstruire deux fois la grille
+ * pendant que le trait doit rester sous la pointe est exactement l'interdit.
+ */
+async function jeterCopie(): Promise<void> {
+  if (hote === null || occupe) return
+  if (hote.gesteActif()) {
+    hote.toast('Termine le geste avant de jeter la copie de secours')
+    return
+  }
+  const c = secoursConnu
+  if (c === null) return
+  occupe = true
+  rendre()
+  try {
+    await oublierSecours()
+    hote.toast(`Copie de secours de « ${c.nom} » jetée — sa place est rendue`)
+  } catch (err) {
+    hote.toast(`Rejet impossible — ${err instanceof Error ? err.message : String(err)}`)
+  } finally {
+    await relireSecours()
     occupe = false
     rendre()
   }
@@ -1048,6 +1284,9 @@ export function installGalerie(h: GalerieHote): void {
   grilleEl = document.getElementById('gal-grille')
   compteEl = document.getElementById('gal-compte')
   noteEl = document.getElementById('gal-note')
+  // La ligne de secours n'est pas un gardien : absente du DOM, la Galerie
+  // s'ouvre quand même (`rendreSecours` sort tout de suite).
+  secoursEl = document.getElementById('gal-secours')
   btnGalerie = document.getElementById('btn-galerie') as HTMLButtonElement | null
   if (el === null || grilleEl === null || compteEl === null || noteEl === null || btnGalerie === null) {
     console.warn('[encre] Galerie : coquille absente du DOM')
