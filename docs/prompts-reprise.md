@@ -1,5 +1,26 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🟣 2026-09-04 (~06:00) — ÉTAT DU RUN : API T1→T10 CODÉES, REVUE FINALE EN COURS, TAS 2 ET MCP PLANIFIÉS
+>
+> **Sous-projet 1 (API interne) : les dix tâches sont committées** sur
+> `vague10-theme` (HEAD b82a5a7 côté code ; commits docs c52f695 leçon 142,
+> c1eafca/c0ba7a9 plan tas 2). banc:api 267 OK · 94 contre-preuves ; gzip
+> 357,25 ko = +1,57 au-dessus du plafond 355,68, ACCEPTÉ par ruling (≤ 2 ko,
+> surcoût en refus nommés). `main` intact. Registre complet (rulings, mineurs
+> différés, signaux gate) : `.superpowers/sdd/2026-09-02-api-interne/progress.md`
+> (dernière ligne = l'étape en cours). **Revue finale de branche** (agent
+> `revue-finale`, Opus, 0da15cc..b82a5a7) en cours → UNE vague de correctifs
+> + une re-revue scopée → sous-projet 1 CLOS.
+> **Tas 2 (UX outils)** : plan ÉCRIT et amendé après pré-scan
+> (`docs/superpowers/plans/2026-09-04-tas2-ux-outils.md`, 12 tâches ;
+> registre `.superpowers/sdd/2026-09-04-tas2-ux-outils/progress.md` avec ses
+> 15 rulings) — démarre par SDD dès que le sous-projet 1 est clos (référence
+> gzip relevée sur arbre propre, budget +8 ko).
+> **MCP** : plan en cours d'écriture par `plan-mcp` (Opus) →
+> `docs/superpowers/plans/2026-09-04-mcp.md` (à committer, puis pré-scan, puis SDD).
+> Leçons 139-142 versées. Reprise après /clear : même prompt d'une ligne
+> qu'en dessous, en remplaçant le registre par celui de la phase en cours.
+
 > # 🟣 2026-09-02 (soir) — CHANTIER « DESSINER AVEC L'IA » : RUN AUTONOME PRÉPARÉ, DÉMARRE SUR LE « GO » DE REDA
 >
 > **Décision de Reda (02/09 soir)** : « je suis tes recommandations […]
