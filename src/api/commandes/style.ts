@@ -1,5 +1,5 @@
-import { SCHEMA_STYLE_DEFINIR, SCHEMA_STYLE_OUBLIER, SCHEMA_STYLE_PROMPT, VIDE, erreur, type Commande } from '../schema'
-import { PROMPT_MAX, aPreset, serialiserKit, type Kit } from '../style'
+import { fiche, erreur, type Commande } from '../schema'
+import { PRESETS_MAX, PROMPT_MAX, aPreset, serialiserKit, type Kit } from '../style'
 import type { ApiHote } from '../hote'
 
 /**
@@ -18,36 +18,47 @@ import type { ApiHote } from '../hote'
  * un RÉGLAGE DE CANEVAS, persisté comme les guides ou les réglages de texte, et
  * ceux-là non plus ne sont pas dans la pile d'undo (leçon n°36 : jamais d'op
  * d'historique inventée).
+ *
+ * ⚠️ MAIS « NON MUTANTE » NE VOULAIT PAS DIRE « SANS CONSÉQUENCE », ET LA
+ * REVUE FINALE A EXIGÉ QU'ON LE DISE. `style.oublier` et `style.promptDefinir`
+ * écrivent sur le DISQUE et rien ne les défait : un modèle qui lisait le seul
+ * `mutante: false` les croyait aussi anodines qu'un `style.kit`. Les trois
+ * écritures portent donc `durable: true` dans la table, et c'est ce booléen-là
+ * — non `mutante` — que le MCP lira pour demander une confirmation.
  */
 export function commandesStyle(hote: ApiHote, kit: () => Kit): Commande<never, unknown>[] {
   /** LE SEUL ÉCRIVAIN DU KIT SUR LE DISQUE. Les deux commandes qui touchent
    * aux presets passent par ici : une écriture oubliée d'un côté aurait donné
    * un preset qui vit jusqu'au rechargement puis disparaît (leçon n°80). */
   const enregistrer = (): void => hote.ecrireMeta('style', serialiserKit(kit()))
-  const lecture = (): { presets: Kit['presets']; palette: string[] } =>
-    ({ presets: { ...kit().presets }, palette: [...kit().palette] })
+  const lecture = (): { presets: Kit['presets'] } => ({ presets: { ...kit().presets } })
   return [
     {
-      nom: 'style.kit', mutante: false,
-      entree: VIDE,
-      description: 'Le kit du canevas : les presets nommés et la palette.',
+      ...fiche('style.kit'),
       executer: () => lecture(),
     },
     {
-      nom: 'style.definir', mutante: false,
-      entree: SCHEMA_STYLE_DEFINIR,
-      description:
-        'Définit un preset nommé, rangé avec le document. Un chemin dira `style: "<nom>"` au lieu de quatre paramètres.',
+      ...fiche('style.definir'),
       executer: (e: { nom: string; brosse: string; taille: number; couleur: string; opacite?: number }) => {
+        /**
+         * LE PLAFOND REFUSE UNE ENTRÉE NEUVE, JAMAIS UNE MISE À JOUR. Redéfinir
+         * un preset qui existe ne fait pas grossir le kit : le refuser au
+         * plafond bloquerait la seule action qui aide — corriger une couleur —
+         * exactement quand le kit est plein. Le message NOMME la sortie, qui est
+         * `style.oublier` et non « recommence ».
+         */
+        if (!aPreset(kit(), e.nom) && Object.keys(kit().presets).length >= PRESETS_MAX) {
+          throw erreur('budget',
+            `le kit porte déjà ${PRESETS_MAX} presets, le plafond d’un canevas — ` +
+            'oublies-en un (style.oublier), ou redéfinis un preset existant')
+        }
         kit().presets[e.nom] = { brosse: e.brosse, taille: e.taille, couleur: e.couleur, opacite: e.opacite ?? 1 }
         enregistrer()
         return { nom: e.nom, presets: Object.keys(kit().presets) }
       },
     },
     {
-      nom: 'style.oublier', mutante: false,
-      entree: SCHEMA_STYLE_OUBLIER,
-      description: 'Retire un preset du kit du canevas.',
+      ...fiche('style.oublier'),
       executer: (e: { nom: string }) => {
         /**
          * UN OUBLI QUI N'OUBLIE RIEN EST UN ÉCHEC, ET IL SE DIT. Rendre « ok »
@@ -65,15 +76,11 @@ export function commandesStyle(hote: ApiHote, kit: () => Kit): Commande<never, u
       },
     },
     {
-      nom: 'style.prompt', mutante: false,
-      entree: VIDE,
-      description: 'Le prompt système propre à ce canevas.',
+      ...fiche('style.prompt'),
       executer: () => ({ texte: kit().prompt }),
     },
     {
-      nom: 'style.promptDefinir', mutante: false,
-      entree: SCHEMA_STYLE_PROMPT,
-      description: 'Écrit le prompt système propre à ce canevas. Persisté avec le document.',
+      ...fiche('style.promptDefinir'),
       executer: (e: { texte: string }) => {
         /**
          * SA PROPRE CLEF DE MÉTA, et non un champ du kit : un prompt de

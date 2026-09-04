@@ -1,7 +1,7 @@
 import { installBadge } from './badge'
 import { FileCommandes, estApiErreur, type EtatFile } from './file'
 import { Chrono } from './perf'
-import { erreur, type ApiErreur, type Commande, type Reponse, type Schema } from './schema'
+import { erreur, type ApiErreur, type Commande, type Reponse } from './schema'
 import { commandesMeta, VERSION_API, type FicheCommande } from './commandes/meta'
 import { SESSION_DEFAUT, commandesSession, type Session } from './commandes/session'
 import { commandesDessin } from './commandes/dessin'
@@ -34,7 +34,7 @@ export interface EtatApi {
 export interface EncreApi {
   version: string
   appeler(nom: string, entree?: unknown): Promise<Reponse>
-  schemas(): Record<string, { entree: Schema; description: string; mutante: boolean }>
+  schemas(): Record<string, FicheCommande>
   aide(nom: string): string | null
   etat(): EtatApi
   /** Appelé une fois par frame par `main.ts`, APRÈS le rendu. */
@@ -47,6 +47,15 @@ export interface EncreApi {
    * (leçon n°79). Ils appellent `appeler`, donc ils héritent de la validation,
    * de la file et de l'enveloppe `{ ok, … }` — ce ne sont pas une seconde
    * porte, juste une autre façon d'écrire la même.
+   *
+   * ⚠️ LA SIGNATURE D'INDEX EST LE PRIX DE CETTE DÉRIVATION, ET ON L'ASSUME.
+   * `[famille: string]: unknown` fait qu'`encre.dessn.chemins` ne lève rien au
+   * typecheck — mais les familles NAISSENT d'une boucle sur les noms de la
+   * table, donc les énumérer dans le type serait la seconde énumération que la
+   * dérivation existe pour supprimer (leçon n°79) : elle divergerait au premier
+   * ajout, et c'est le TYPE qu'on croirait. Le consommateur qui veut un contrôle
+   * de nom passe par `appeler`, qui refuse en NOMMANT la commande inconnue et
+   * en listant les connues — un refus lisible vaut mieux qu'un type faux.
    */
   [famille: string]: unknown
 }
@@ -60,6 +69,32 @@ export function creerApi(hote: ApiHote): EncreApi {
   const chrono = new Chrono()
   const file = new FileCommandes(
     () => hote.gesteEnCours(), (now) => chrono.frame(now), () => hote.jetonDocument())
+
+  /**
+   * LES FONTES SONT CHARGÉES AU PREMIER `dessin.texte`, ET PAS AU DÉMARRAGE :
+   * personne ne doit payer 176 ko de fontes pour une façade dont il n'utilisera
+   * jamais le texte — c'est la règle n°1 du projet (rien ne ralentit le premier
+   * trait), et c'est déjà celle du bouton Texte.
+   *
+   * ⚠️ ATTENDRE EST LE CONTRAT, ET NON UNE PRÉCAUTION. `poserLeBloc` refuse
+   * tant que les fontes ne sont pas là : sans cette attente, le PREMIER appel
+   * d'une session rendrait « les polices ne sont pas encore chargées » et le
+   * second passerait — un refus qui dépend de l'ordre d'arrivée est
+   * indiscernable d'un bug (leçon n°64). Le verrou n'a qu'une direction et rien
+   * à honorer en sortie : la promesse elle-même est mémoïsée par `texte.ts`.
+   *
+   * ⚠️ MAIS ELLE N'EST PLUS ATTENDUE ICI. `appeler` faisait un `await` AVANT la
+   * mise en file, et ce `await` rendait la main : une commande soumise après
+   * `dessin.texte` entrait en file AVANT lui, donc s'exécutait avant lui. La
+   * file promet l'ordre de SOUMISSION ; ce point-ci le cassait, une fois par
+   * session, au premier texte. `dessin.texte` reçoit donc cette fonction et
+   * l'attend DANS son pas (`commandes/dessin.ts`), où rien ne le double.
+   */
+  let policesDemandees: Promise<void> | null = null
+  const assurerPolices = (): Promise<void> => {
+    policesDemandees ??= hote.preparerPolices()
+    return policesDemandees
+  }
 
   const table = new Map<string, Commande<never, unknown>>()
   const inscrire = (cs: Commande<never, unknown>[]): void => {
@@ -80,12 +115,16 @@ export function creerApi(hote: ApiHote): EncreApi {
    */
   const schemasDeLaTable = (): Record<string, FicheCommande> => {
     const out: Record<string, FicheCommande> = {}
-    for (const [nom, c] of table) out[nom] = { entree: c.entree, description: c.description, mutante: c.mutante }
+    for (const [nom, c] of table) {
+      out[nom] = { entree: c.entree, description: c.description, mutante: c.mutante, durable: c.durable }
+    }
     return out
   }
   const fiche = (nom: string): FicheCommande | undefined => {
     const c = table.get(nom)
-    return c === undefined ? undefined : { entree: c.entree, description: c.description, mutante: c.mutante }
+    return c === undefined
+      ? undefined
+      : { entree: c.entree, description: c.description, mutante: c.mutante, durable: c.durable }
   }
 
   const etat = (): EtatApi => ({
@@ -179,7 +218,7 @@ export function creerApi(hote: ApiHote): EncreApi {
   }
   file.onChange = rafraichirBadge
 
-  /** LE KIT DE STYLE DU CANEVAS — presets nommés, palette et prompt système,
+  /** LE KIT DE STYLE DU CANEVAS — presets nommés et prompt système,
    * rangés avec le document dans les métas `style` et `promptCanevas`
    * (`CLES_META_API`). Chargé paresseusement par `metas()`, comme le registre
    * d'objets et par le même jeton. */
@@ -232,8 +271,20 @@ export function creerApi(hote: ApiHote): EncreApi {
    *
    * ⚠️ MÊME RÈGLE QUE `objets.nommer`, ET PAR LE MÊME CHEMIN : un nom déjà pris
    * garde son groupe, donc deux appels sous le même nom font UN objet et non
-   * deux. Le plafond de membres, lui, ne peut pas être atteint d'ici — 64
-   * chemins de 64 sous-chemins font exactement `OBJET_MEMBRES_MAX`.
+   * deux.
+   *
+   * ⚠️ ET LE PLAFOND DE MEMBRES SE FRANCHIT D'ICI — ce commentaire disait le
+   * contraire, sur une arithmétique périmée. 64 chemins de 64 sous-chemins font
+   * 4 096 traits, soit DEUX FOIS `OBJET_MEMBRES_MAX` depuis que ce plafond est
+   * passé de 4 096 à 2 048 (il est MESURÉ, voir sa note dans `schema.ts`). Un
+   * seul `dessin.chemins { objet }` peut donc créer un objet que `objets.
+   * modifier` et `objets.supprimer` refuseront ensuite de toucher d'un bloc.
+   *
+   * On ne refuse PAS ici, et c'est délibéré : la pose a réussi, l'encre est au
+   * document, et rendre un refus après coup ne la retirerait pas. La sortie est
+   * celle que la convention de nommage offre déjà — renommer un sous-ensemble
+   * sous `nom/partie` avec `objets.nommer` —, et c'est exactement ce que le
+   * refus de `commandes/objets.ts` indique quand il arrive.
    */
   const nommer = (ids: number[], nom: string): number | null => {
     /**
@@ -265,7 +316,7 @@ export function creerApi(hote: ApiHote): EncreApi {
    * les capture.
    */
   const compteurs = { point: () => file.vifPoints++, trait: () => file.vifTraits++ }
-  inscrire(commandesDessin(hote, session, () => metas().kit, noterAjout, nommer, compteurs))
+  inscrire(commandesDessin(hote, session, () => metas().kit, noterAjout, nommer, compteurs, assurerPolices))
   inscrire(commandesHistorique(hote, brouillon))
   inscrire(commandesObjets(hote, session, () => metas().registre, enregistrerObjets))
   inscrire(commandesCalques(hote))
@@ -294,25 +345,6 @@ export function creerApi(hote: ApiHote): EncreApi {
   inscrire(commandesFichiers(hote))
   inscrire(commandesPerf())
 
-  /**
-   * LES FONTES SONT CHARGÉES AU PREMIER `dessin.texte`, ET PAS AU DÉMARRAGE :
-   * personne ne doit payer 176 ko de fontes pour une façade dont il n'utilisera
-   * jamais le texte — c'est la règle n°1 du projet (rien ne ralentit le premier
-   * trait), et c'est déjà celle du bouton Texte.
-   *
-   * ⚠️ ATTENDRE EST LE CONTRAT, ET NON UNE PRÉCAUTION. `poserLeBloc` refuse
-   * tant que les fontes ne sont pas là : sans cette attente, le PREMIER appel
-   * d'une session rendrait « les polices ne sont pas encore chargées » et le
-   * second passerait — un refus qui dépend de l'ordre d'arrivée est
-   * indiscernable d'un bug (leçon n°64). Le verrou n'a qu'une direction et rien
-   * à honorer en sortie : la promesse elle-même est mémoïsée par `texte.ts`.
-   */
-  let policesDemandees: Promise<void> | null = null
-  const assurerPolices = (): Promise<void> => {
-    policesDemandees ??= hote.preparerPolices()
-    return policesDemandees
-  }
-
   const api: EncreApi = {
     version: VERSION_API,
     async appeler(nom: string, entreeBrute?: unknown): Promise<Reponse> {
@@ -326,13 +358,6 @@ export function creerApi(hote: ApiHote): EncreApi {
         return { ok: false, erreur: erreur('inconnu', `commande inconnue : ${nom}`, { connues: [...table.keys()] }) }
       }
       try {
-        /**
-         * L'ATTENTE DES FONTES A LIEU AVANT LA MISE EN FILE, et c'est le seul
-         * endroit possible : un pas drainé tourne sous un budget de 3 ms et ne
-         * peut pas attendre un `fetch`. Elle ne coûte rien aux autres commandes
-         * — la condition est une comparaison de chaîne.
-         */
-        if (nom === 'dessin.texte') await assurerPolices()
         /**
          * `perf.mesurer` NE PASSE PAS PAR LA FILE, et c'est délibéré : la file
          * est un FIFO, donc y mettre une mesure de fenêtre la ferait attendre

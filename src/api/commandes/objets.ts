@@ -1,4 +1,4 @@
-import { OBJET_MEMBRES_MAX, SCHEMAS, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
+import { OBJET_MEMBRES_MAX, fiche, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
 import { boiteDesTraits, resoudreCadre } from '../cadre'
 import type { RegistreObjets } from '../objets'
 import type { ApiHote } from '../hote'
@@ -8,7 +8,7 @@ import type { Session } from './session'
  * LE PLAFOND DE RETOUCHE — combien de traits une commande d'objet accepte de
  * réécrire d'un coup.
  *
- * ⚠️ IL EST PLUS BAS QUE `OBJET_MEMBRES_MAX` (4 096) PARCE QU'IL MESURE AUTRE
+ * ⚠️ IL EST PLUS BAS QUE `OBJET_MEMBRES_MAX` (2 048) PARCE QU'IL MESURE AUTRE
  * CHOSE. Nommer coûte une écriture de champ par trait ; retoucher coûte une
  * RE-TESSELLATION par trait (`setStrokeGeometry`), c'est-à-dire deux ordres de
  * grandeur de plus. Le contrat de `file.ts` demande que le coût d'une commande
@@ -52,10 +52,10 @@ export function commandesObjets(
      * MEMBRES, celui-là même que `objets.nommer` accepte.
      *
      * Les appliquer tous les deux au petit chiffre avait une conséquence
-     * absurde : `dessin.chemins { objet }` peut poser jusqu'à
-     * `OBJET_MEMBRES_MAX` traits sous un nom — le commentaire de cette
-     * constante le bénit —, et l'objet ainsi créé n'était ensuite ni
-     * déplaçable ni SUPPRIMABLE par son nom. Le refus lui conseillait même de
+     * absurde : `dessin.chemins { objet }` peut poser en un appel jusqu'à
+     * 64 × 64 = 4 096 traits sous un nom, soit DEUX FOIS `OBJET_MEMBRES_MAX` —
+     * et l'objet ainsi créé n'était ensuite ni déplaçable ni SUPPRIMABLE par
+     * son nom. Le refus lui conseillait même de
      * « nommer en morceaux », ce qui ne veut rien dire pour une suppression.
      */
     const plafond = retessellation ? OBJET_RETOUCHE_MAX : OBJET_MEMBRES_MAX
@@ -112,9 +112,7 @@ export function commandesObjets(
 
   return [
     {
-      nom: 'objets.lister', mutante: false,
-      entree: SCHEMAS['objets.lister']!.entree,
-      description: SCHEMAS['objets.lister']!.description,
+      ...fiche('objets.lister'),
       executer: (e: { cadre?: Cadre }) => {
         const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         const objets = registre().lister()
@@ -139,9 +137,7 @@ export function commandesObjets(
       },
     },
     {
-      nom: 'objets.nommer', mutante: true,
-      entree: SCHEMAS['objets.nommer']!.entree,
-      description: SCHEMAS['objets.nommer']!.description,
+      ...fiche('objets.nommer'),
       executer: (e: { ids: number[]; nom: string; tags?: string[] }) => {
         const vivants = e.ids.filter((id) => {
           const s = hote.strokes[id]
@@ -189,10 +185,9 @@ export function commandesObjets(
       },
     },
     {
-      nom: 'objets.modifier', mutante: true,
-      entree: SCHEMAS['objets.modifier']!.entree,
-      description: SCHEMAS['objets.modifier']!.description,
+      ...fiche('objets.modifier'),
       executer: (e: {
+        cadre?: Cadre
         nom: string
         couleur?: string
         deplacer?: { dx: number; dy: number }
@@ -207,7 +202,14 @@ export function commandesObjets(
         // Le petit plafond ne vaut QUE si une échelle ou une rotation est
         // demandée : elles seules re-tessellent chaque trait.
         const { ids } = idsDe(e.nom, e.echelle !== undefined || e.rotation !== undefined)
-        const r = resoudreCadre(session.cadre, hote)
+        /**
+         * LE CADRE DE L'APPEL L'EMPORTE SUR CELUI DE LA SESSION, sans le
+         * changer — la règle d'`objets.lister` et de `document.*`, appliquée
+         * ici parce que le refus de nœud y ENVOIE : « donne un cadre de ce
+         * nœud-là ». `session.cadre` ne sait pas désigner un nœud profond sans
+         * devenir le cadre par défaut de tout ce qui suit.
+         */
+        const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         /**
          * ⚠️ TOUT CE QUI PEUT REFUSER SE CALCULE ICI, AVANT LA PREMIÈRE
          * ÉCRITURE — les deux gardes ET les trois conversions.
@@ -326,9 +328,7 @@ export function commandesObjets(
       },
     },
     {
-      nom: 'objets.supprimer', mutante: true,
-      entree: SCHEMAS['objets.supprimer']!.entree,
-      description: SCHEMAS['objets.supprimer']!.description,
+      ...fiche('objets.supprimer'),
       executer: (e: { nom: string }) => {
         // Gomme LOGIQUE : rien n'est re-tessellé, donc le plafond de MEMBRES.
         const { ids } = idsDe(e.nom, false)

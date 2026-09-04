@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Cadre, type Commande } from '../schema'
+import { fiche, erreur, type Cadre, type Commande } from '../schema'
 import { resoudreCadre } from '../cadre'
 import type { ApiHote } from '../hote'
 import type { Session } from './session'
@@ -23,15 +23,11 @@ const MARGE_DEFAUT = 0.05
 export function commandesCamera(hote: ApiHote, session: Session): Commande<never, unknown>[] {
   return [
     {
-      nom: 'camera.pose', mutante: false,
-      entree: SCHEMAS['camera.pose']!.entree,
-      description: SCHEMAS['camera.pose']!.description,
+      ...fiche('camera.pose'),
       executer: () => hote.poseCourante(),
     },
     {
-      nom: 'camera.allerRepere', mutante: false,
-      entree: SCHEMAS['camera.allerRepere']!.entree,
-      description: SCHEMAS['camera.allerRepere']!.description,
+      ...fiche('camera.allerRepere'),
       executer: (e: { id: number; instantane?: boolean }) => {
         const r = hote.repereParId(e.id)
         /**
@@ -76,9 +72,7 @@ export function commandesCamera(hote: ApiHote, session: Session): Commande<never
       },
     },
     {
-      nom: 'camera.cadrer', mutante: false,
-      entree: SCHEMAS['camera.cadrer']!.entree,
-      description: SCHEMAS['camera.cadrer']!.description,
+      ...fiche('camera.cadrer'),
       executer: (e: { cadre?: Cadre; marge?: number }) => {
         const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         // La marge est une FRACTION DE LA LARGEUR DU CADRE, donc une longueur
@@ -113,24 +107,18 @@ export function commandesCamera(hote: ApiHote, session: Session): Commande<never
       },
     },
     {
-      nom: 'camera.zoomer', mutante: false,
-      entree: SCHEMAS['camera.zoomer']!.entree,
-      description: SCHEMAS['camera.zoomer']!.description,
+      ...fiche('camera.zoomer'),
       executer: (e: { facteur: number }) => {
         hote.zoomer(e.facteur)
         return hote.poseCourante()
       },
     },
     {
-      nom: 'reperes.lister', mutante: false,
-      entree: SCHEMAS['reperes.lister']!.entree,
-      description: SCHEMAS['reperes.lister']!.description,
+      ...fiche('reperes.lister'),
       executer: () => ({ reperes: hote.reperes() }),
     },
     {
-      nom: 'reperes.creer', mutante: true,
-      entree: SCHEMAS['reperes.creer']!.entree,
-      description: SCHEMAS['reperes.creer']!.description,
+      ...fiche('reperes.creer'),
       /**
        * ⚠️ PAS D'`opId`, et c'est délibéré. Les commandes de dessin en rendent
        * un parce qu'elles poussent une op dans l'historique ; un repère ne

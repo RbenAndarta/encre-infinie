@@ -20602,6 +20602,19 @@ function documentPourEncre(): EncreSource {
      * lui, est déjà dans `strokes` (c'est toute la décision E).
      */
     texte: texteEnregistrement(),
+    /**
+     * LES TROIS MÉTAS DE LA FAÇADE — objets nommés, kit de style, prompt du
+     * canevas. `?? null` fait que ce qui n'existe pas n'écrit PAS sa clef : un
+     * document jamais piloté sort exactement comme avant ce bloc.
+     *
+     * ⚠️ ELLES PARTENT PARCE QU'UN `.encre` EST LE DOCUMENT, PAS SEULEMENT SON
+     * ENCRE. Sans elles, exporter puis réimporter rendait les traits et perdait
+     * les noms qui les désignent : « agrandis maison/toit » ne trouvait plus
+     * rien, et `fichiers.ts` promettait pourtant que le format natif les rend.
+     */
+    objets: metasApi.objets ?? null,
+    style: metasApi.style ?? null,
+    promptCanevas: metasApi.promptCanevas ?? null,
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -20874,17 +20887,27 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
   persist.markGrain(grainEnregistrement())
   /**
    * MÉTAS DE LA FAÇADE (T8) — même contrat, CINQUIÈME application, et la seule
-   * dont la valeur juste est l'ABSENCE. Le format `.encre` ne porte aucune de
-   * ces clefs : un remplacement doit donc les EFFACER du disque, et pas
-   * seulement de la mémoire (`viderDocument` s'en charge, lui). Sans ces
-   * lignes, le registre d'objets de A restait dans la base après l'import de B
-   * et revenait au rechargement suivant — une contamination qui se répare
-   * toute seule à chaque ouverture.
+   * qui ait changé de valeur juste. Tant que le format `.encre` ne les portait
+   * pas, la seule réponse possible était de les EFFACER, sur le disque autant
+   * qu'en mémoire (`viderDocument` fait la seconde moitié) — sans quoi le
+   * registre d'objets de A restait dans la base après l'import de B, et ses
+   * `groupId` désignaient l'encre de B.
+   *
+   * ⚠️ DEPUIS QUE LE MANIFESTE LES TRANSPORTE, LA RÈGLE EST « CELLES DU
+   * FICHIER », ET L'EFFACEMENT N'EN EST QUE LE CAS LIMITE. Une clef présente
+   * REMPLACE ; une clef absente — un fichier écrit avant, ou un document qui
+   * n'a jamais été piloté — efface, exactement comme avant. La contamination
+   * reste donc fermée : dans les deux branches, ce qui survit à l'import vient
+   * du fichier importé et de lui seul.
    *
    * `undefined` = « efface la clef », la convention de `markMetaApi`, la même
    * que celle des guides et du texte.
    */
-  for (const cle of CLES_META_API) persist.markMetaApi(cle, undefined)
+  for (const cle of CLES_META_API) {
+    const v = doc.manifeste[cle]
+    metasApi[cle] = v ?? null
+    persist.markMetaApi(cle, v)
+  }
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   /**
@@ -23671,7 +23694,6 @@ const api = creerApi({
   build: __ENCRE_BUILD__,
   gesteEnCours: gestureActive,
   camera,
-  stack,
   history,
   strokes,
   repeindre: () => {

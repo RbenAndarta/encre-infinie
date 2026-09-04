@@ -117,6 +117,28 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `ok ${v.ok} · ${JSON.stringify(v.sortie ?? v.erreur)}`,
       v.ok === true && v.sortie.version === '1')
 
+    /**
+     * ⚠️ UN `.encre` SANS AUCUNE MÉTA DE FAÇADE, CAPTURÉ ICI ET PAS AILLEURS.
+     *
+     * Depuis I1, le manifeste TRANSPORTE `objets`, `style` et `promptCanevas` :
+     * un aller-retour les rend, ce qui est le correctif. Mais l'autre moitié du
+     * contrat — « une clef absente EFFACE la méta » — ne se mesure qu'avec un
+     * fichier qui n'en porte aucune, c'est-à-dire un fichier écrit AVANT le
+     * premier nommage de la session (ou par une version d'avant le bloc). On le
+     * prend donc maintenant, où le registre et le kit sont vides par
+     * construction, et on l'importera à la toute fin, quand ils ne le seront
+     * plus. Le prendre après aurait mesuré une tautologie.
+     */
+    const encreSansMetas = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      return exp.ok === true ? E.encreOctets() : null
+    })
+    j.cas('I1 · prémisse · un `.encre` d’avant tout nommage a bien été capturé',
+      'des octets base64 non vides',
+      encreSansMetas === null ? 'export refusé' : `${encreSansMetas.length} caractères`,
+      typeof encreSansMetas === 'string' && encreSansMetas.length > 0)
+
     const inconnu = await appeler(page, 'api.nexistepas')
     j.cas('une commande inconnue rend une erreur TYPÉE, jamais une exception',
       'ok false · code "inconnu"',
@@ -1589,6 +1611,17 @@ await jouer('BANC — API interne window.encre', async (j) => {
      * `L·cos30 + l·sin30` pour un rectangle tourné de 30°, `r(1 − cos144°)` pour
      * la largeur d'une étoile à cinq branches.
      */
+    /**
+     * ⚠️ TROIS COMPTES SONT `null`, ET C'EST UN CONTRAT PLUS FORT, PAS PLUS
+     * FAIBLE. L'ellipse, le cercle et l'arc valaient 65, 65 et 49 points —
+     * `ellipsePoints` et `arcPoints` posaient 64 et 48 segments EN DUR, quelle
+     * que soit la taille de la forme. Depuis la revue finale, ils reçoivent
+     * leur densité d'`ellipseSegments`, qui la calcule pour une erreur de flèche
+     * donnée : un compte figé n'est donc plus la propriété à mesurer. Ce qui
+     * l'est — l'étendue EXACTE, l'isotropie au bit, et le fait que la densité
+     * SUIVE vraiment le rayon — se mesure dans le bloc « densité adaptative »
+     * juste après cette boucle.
+     */
     const PRIMITIVES = [
       { nom: 'ligne', e: { forme: 'ligne', x1: 100, y1: 100, x2: 900, y2: 300 }, n: 17, w: 800, h: 200 },
       { nom: 'polyligne à 4 sommets', e: { forme: 'polyligne', sommets: [[100, 400], [300, 500], [500, 400], [700, 520]] }, n: 49, w: 600, h: 120 },
@@ -1597,9 +1630,9 @@ await jouer('BANC — API interne window.encre', async (j) => {
       { nom: 'rectangle à coins arrondis', e: { forme: 'rectangle', x1: 300, y1: 400, x2: 700, y2: 600, coins: 40 }, n: null, w: 400, h: 200 },
       { nom: 'rectangle tourné de 30°', e: { forme: 'rectangle', x1: 300, y1: 400, x2: 700, y2: 600, rotation: 30 }, n: 65, w: 400 * Math.cos(Math.PI / 6) + 200 * Math.sin(Math.PI / 6), h: 400 * Math.sin(Math.PI / 6) + 200 * Math.cos(Math.PI / 6) },
       { nom: 'carré', e: { forme: 'carre', cx: 500, cy: 500, cote: 300 }, n: 65, w: 300, h: 300 },
-      { nom: 'ellipse', e: { forme: 'ellipse', cx: 500, cy: 500, rx: 300, ry: 150 }, n: 65, w: 600, h: 300 },
-      { nom: 'cercle', e: { forme: 'cercle', cx: 500, cy: 500, r: 220 }, n: 65, w: 440, h: 440 },
-      { nom: 'arc de 120°', e: { forme: 'arc', cx: 500, cy: 500, r: 250, a0: 0, a1: 120 }, n: 49, w: 250 * (1 + 0.5), h: 250 },
+      { nom: 'ellipse', e: { forme: 'ellipse', cx: 500, cy: 500, rx: 300, ry: 150 }, n: null, w: 600, h: 300 },
+      { nom: 'cercle', e: { forme: 'cercle', cx: 500, cy: 500, r: 220 }, n: null, w: 440, h: 440 },
+      { nom: 'arc de 120°', e: { forme: 'arc', cx: 500, cy: 500, r: 250, a0: 0, a1: 120 }, n: null, w: 250 * (1 + 0.5), h: 250 },
       { nom: 'étoile à 5 branches', e: { forme: 'etoile', cx: 500, cy: 500, rExt: 250, rInt: 110, branches: 5 }, n: 161, w: 250 * (1 - Math.cos((144 * Math.PI) / 180)), h: 2 * 250 * Math.sin((72 * Math.PI) / 180) },
     ]
     /** Tolérance des étendues, en unités de cadre : les points sont rangés en
@@ -1618,6 +1651,135 @@ await jouer('BANC — API interne window.encre', async (j) => {
         r.ok ? `${r.sortie.ids.length} id · ${g.n} pts · ${g.w.toFixed(3)} × ${g.h.toFixed(3)}` : `${r.erreur.code} · ${r.erreur.message}`,
         r.ok === true && r.sortie.ids.length === 1 && bonN && bonW)
     }
+
+    /**
+     * ═══ M5 · LA DENSITÉ DES COURBES SUIT LE RAYON, ET LE CERCLE RESTE ROND ═══
+     *
+     * `ellipsePoints` et `arcPoints` posaient 64 et 48 segments en dur : une
+     * ellipse de cinq unités recevait autant de sommets qu'une de cinq mille,
+     * alors qu'`ellipseSegments` — dans le MÊME module — savait déjà calculer le
+     * bon nombre. Trois propriétés se mesurent ici, et la troisième est celle
+     * que le banc a fait tomber en premier.
+     */
+    const ptsDuCercle = async (r) => {
+      const rep = await appeler(page, 'dessin.primitive', {
+        cadre: CADRE_T6, forme: 'cercle', cx: 500, cy: 500, r,
+        brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+      })
+      if (rep.ok !== true) return { n: -1, refus: rep.erreur.message }
+      const g = await geometrie(rep)
+      return { n: g.n, w: g.w, h: g.h }
+    }
+    const petitCercle = await ptsDuCercle(12)
+    const grandCercle = await ptsDuCercle(900)
+    j.cas('M5 · la densité d’un cercle SUIT son rayon (elle n’est plus figée à 64 segments)',
+      'le grand cercle a strictement plus de points que le petit, et les deux restent bornés [25, 257]',
+      `r = 12 → ${petitCercle.n} pts · r = 900 → ${grandCercle.n} pts`,
+      petitCercle.n > 24 && grandCercle.n > petitCercle.n && grandCercle.n <= 257)
+    j.cas('M5 · contre-preuve · « la densité est la même quel que soit le rayon » doit TOMBER',
+      'doit tomber : les deux cercles ont le même compte',
+      `${petitCercle.n} vs ${grandCercle.n}`,
+      petitCercle.n === grandCercle.n, { contrePreuve: true })
+    /**
+     * ⚠️ L'ISOTROPIE EST LA PROPRIÉTÉ QUE L'ADAPTATIF A FAILLI COÛTER, et c'est
+     * ce cas-ci qui l'a dit. Un nombre de segments quelconque ne fait tomber
+     * aucun échantillon sur les demi-axes : un cercle de rayon 220 sortait alors
+     * 439,960 × 439,980 — une ellipse qu'on avait demandée ronde. Le compte est
+     * arrondi au multiple de 4 supérieur, et les deux étendues redeviennent
+     * exactes. Un compte ≡ 1 (mod 4) EST cette garantie, mesurée sur la sortie.
+     */
+    j.cas('M5 · le compte reste un multiple de 4 PLUS UN — c’est ce qui pose un point sur chaque demi-axe',
+      'les deux comptes valent 1 modulo 4',
+      `${petitCercle.n} % 4 = ${petitCercle.n % 4} · ${grandCercle.n} % 4 = ${grandCercle.n % 4}`,
+      petitCercle.n % 4 === 1 && grandCercle.n % 4 === 1)
+    j.cas('M5 · … et les deux cercles adaptatifs sont isotropes AU BIT',
+      'w === h sur les deux, égalité stricte',
+      `${petitCercle.w} vs ${petitCercle.h} · ${grandCercle.w} vs ${grandCercle.h}`,
+      petitCercle.w === petitCercle.h && grandCercle.w === grandCercle.h)
+    /**
+     * L'ARC D'OUVERTURE NULLE — deux nombres finis, deux champs obligatoires
+     * présents, aucun champ de trop : il passait TOUTES les gardes et posait
+     * quarante-neuf points confondus, c'est-à-dire un pâté au rayon de la
+     * brosse sous un `ok: true`.
+     */
+    const arcSansOuverture = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'arc', cx: 500, cy: 500, r: 200, a0: 45, a1: 45,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('M5 · un arc d’ouverture NULLE est REFUSÉ, et le refus nomme la sortie',
+      'code "entree-invalide" · message citant « cercle »',
+      `ok ${arcSansOuverture.ok} · ${arcSansOuverture.erreur?.code} · ${arcSansOuverture.erreur?.message}`,
+      arcSansOuverture.ok === false && arcSansOuverture.erreur.code === 'entree-invalide' &&
+        arcSansOuverture.erreur.message.includes('cercle'))
+    j.cas('M5 · contre-preuve · « un arc a0 === a1 pose un trait » doit TOMBER',
+      'doit tomber : la commande répond ok', `ok ${arcSansOuverture.ok}`,
+      arcSansOuverture.ok === true, { contrePreuve: true })
+    /** Un arc de 120° coûte environ le tiers d'un cercle de même rayon : la
+     * densité suit l'OUVERTURE, pas seulement le rayon. */
+    const arcTiers = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'arc', cx: 500, cy: 500, r: 900, a0: 0, a1: 120,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const nArc = arcTiers.ok ? (await geometrie(arcTiers)).n : -1
+    j.cas('M5 · un arc de 120° prend environ le TIERS des points du cercle de même rayon',
+      `entre 25 % et 40 % de ${grandCercle.n}`,
+      `${nArc} pts, soit ${grandCercle.n > 0 ? ((100 * nArc) / grandCercle.n).toFixed(1) : '—'} %`,
+      nArc > 0 && nArc >= grandCercle.n * 0.25 && nArc <= grandCercle.n * 0.4)
+    /**
+     * ⚠️ LA DÉGÉNÉRESCENCE N'EST PAS UNE ÉGALITÉ DE FLOTTANTS, C'EST UNE
+     * LONGUEUR. `a0 === a1` ne fermait le trou qu'à l'égalité EXACTE : un `a1`
+     * distant de 1e-15 degré passait, l'arc retombait sur son plancher de deux
+     * points confondus, et la commande répondait `ok` avec l'`ids` d'un trait —
+     * exactement le pâté que le refus existe pour interdire. Le critère est
+     * désormais `|a1 − a0| (rad) × r` sous `TOL_PRIMITIVE`, la MÊME tolérance
+     * que les générateurs, et c'est ce cas-ci qui le prouve.
+     */
+    const arcInfinitesimal = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'arc', cx: 500, cy: 500, r: 200, a0: 0, a1: 1e-15,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('M5 · un arc d’ouverture INFINITÉSIMALE (a1 = a0 + 1e-15) est REFUSÉ, comme l’ouverture nulle',
+      'code "entree-invalide" · message citant « cercle »',
+      `ok ${arcInfinitesimal.ok} · ${arcInfinitesimal.erreur?.code} · ${arcInfinitesimal.erreur?.message}`,
+      arcInfinitesimal.ok === false && arcInfinitesimal.erreur.code === 'entree-invalide' &&
+        arcInfinitesimal.erreur.message.includes('cercle'))
+    j.cas('M5 · contre-preuve · « seule l’égalité EXACTE des angles est refusée » doit TOMBER',
+      'doit tomber : l’arc de 1e-15 degré pose un trait', `ok ${arcInfinitesimal.ok}`,
+      arcInfinitesimal.ok === true, { contrePreuve: true })
+    /**
+     * ⚠️ L'AUTRE BOUT DU DOMAINE : DIX TOURS, ACCEPTÉS, ET BORNÉS. La densité de
+     * l'arc est une FRACTION de celle d'un cercle, donc elle suit l'ouverture —
+     * sans plafond, un span de dix tours demandait dix fois la densité d'un
+     * cercle dans une commande ATOMIQUE que la file ne sait pas découper (et un
+     * `a1` de 1e300 en demandait 10²⁹⁹, c'est-à-dire l'onglet). Le générateur
+     * plafonne à QUATRE tours de densité, soit 4 × 256 + 1 points, et le schéma
+     * borne les angles à ±3 600° par-dessus. Le cas mesure le plafond du
+     * GÉNÉRATEUR : il tient même si le schéma s'élargit un jour.
+     */
+    const PTS_MAX_ARC = 4 * 256 + 1
+    const arcDixTours = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'arc', cx: 500, cy: 500, r: 900, a0: 0, a1: 3600,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    const nDixTours = arcDixTours.ok === true ? (await geometrie(arcDixTours)).n : -1
+    j.cas('M5 · un arc de DIX TOURS est accepté, et son compte de points reste borné',
+      `ok · plus de points que l’arc de 120°, et au plus ${PTS_MAX_ARC}`,
+      `ok ${arcDixTours.ok} · ${nDixTours} pts (arc de 120° : ${nArc})`,
+      arcDixTours.ok === true && nDixTours > nArc && nDixTours <= PTS_MAX_ARC)
+    /** Au-delà du domaine déclaré, c'est le SCHÉMA qui refuse, et il NOMME le
+     * champ — un refus lisible plutôt qu'un onglet mort. */
+    const arcMillionDegres = await appeler(page, 'dessin.primitive', {
+      cadre: CADRE_T6, forme: 'arc', cx: 500, cy: 500, r: 900, a0: 0, a1: 1e6,
+      brosse: 'tech', taille: TAILLE_T6, couleur: '#101010',
+    })
+    j.cas('M5 · un arc de 1e6 degrés est REFUSÉ par le schéma, qui nomme le champ',
+      'code "entree-invalide" · message citant « a1 »',
+      `ok ${arcMillionDegres.ok} · ${arcMillionDegres.erreur?.code} · ${arcMillionDegres.erreur?.message}`,
+      arcMillionDegres.ok === false && arcMillionDegres.erreur.code === 'entree-invalide' &&
+        arcMillionDegres.erreur.message.includes('a1'))
+    j.cas('M5 · contre-preuve · « un angle de 1e6 degrés est accepté » doit TOMBER',
+      'doit tomber : la commande répond ok', `ok ${arcMillionDegres.ok}`,
+      arcMillionDegres.ok === true, { contrePreuve: true })
 
     /**
      * LA BÉZIER À PART, parce que son compte de points n'est pas un contrat : il
@@ -3801,51 +3963,6 @@ await jouer('BANC — API interne window.encre', async (j) => {
       'le calque chargé se supprime', `ok ${supprCharge.ok}`,
       supprCharge.ok === true, { contrePreuve: true })
 
-    /**
-     * ═══ LE REGISTRE D'OBJETS NE SURVIT PAS À UN REMPLACEMENT DE DOCUMENT ═══
-     *
-     * ⚠️ EN DERNIER, PARCE QU'IL DÉTRUIT LE DOCUMENT. Un aller-retour `.encre`
-     * par les MÊMES portes que les deux boutons (`encreExporter` /
-     * `encreImporter`, donc `remplacerDocument`) — le seul des deux chemins de
-     * remplacement qui ne passe PAS par `appliquerBase`, et donc celui où le
-     * registre survivait.
-     *
-     * CE QUE CE CAS EMPÊCHE DE REVENIR : les `groupId` sont de petits entiers,
-     * réattribués document par document. Un registre hérité de A désigne donc de
-     * l'encre de B, et « agrandis maison/toit » agrandit un autre dessin en
-     * répondant `ok: true`. Le fichier réimporté est ici le document LUI-MÊME,
-     * ce qui rend le cas plus dur, pas plus facile : le contenu est identique,
-     * seule la remise à zéro du registre peut faire la différence.
-     */
-    const nomsAvantImport = (await appeler(page, 'objets.lister')).sortie.objets.map((o) => o.nom)
-    const allerRetour = await page.evaluate(async () => {
-      const E = window.__encre
-      const exp = await E.encreExporter(false)
-      if (exp.ok !== true) return { etape: 'export', ok: false }
-      const b64 = E.encreOctets()
-      if (b64 === null) return { etape: 'octets', ok: false }
-      const imp = await E.encreImporter(b64)
-      return { etape: 'import', ok: imp.ok === true, refus: imp.refus, traits: imp.traits }
-    })
-    const nomsApresImport = (await appeler(page, 'objets.lister')).sortie.objets.map((o) => o.nom)
-    j.cas('T8 · prémisse · un objet est bien nommé AVANT le remplacement (sinon le cas ne teste rien)',
-      'au moins « maison/toit »',
-      `${nomsAvantImport.length} objet(s), dont maison/toit ${nomsAvantImport.includes('maison/toit')}`,
-      nomsAvantImport.includes('maison/toit'))
-    j.cas('T8 · un import `.encre` remplace le document ET vide le registre d’objets',
-      'import ok · objets.lister vide',
-      `étape ${allerRetour.etape} · ok ${allerRetour.ok} · refus ${allerRetour.refus ?? '—'}` +
-        ` · ${nomsAvantImport.length} objet(s) avant → ${nomsApresImport.length} après`,
-      allerRetour.ok === true && nomsApresImport.length === 0)
-    j.cas('T8 · contre-preuve · « le nom SURVIT au remplacement de document » doit TOMBER',
-      'un objet du document précédent encore listé après l’import',
-      `${nomsApresImport.length} objet(s) après import`,
-      nomsApresImport.includes('maison/toit'), { contrePreuve: true })
-    const retoucheApresImport = await appeler(page, 'objets.modifier', { nom: 'maison/toit', echelle: { k: 2 } })
-    j.cas('T8 · … et retoucher un nom du document précédent REFUSE, au lieu d’agrandir un autre dessin',
-      'code "inconnu"',
-      `ok ${retoucheApresImport.ok} · code ${retoucheApresImport.erreur?.code} · ${retoucheApresImport.erreur?.message}`,
-      retoucheApresImport.ok === false && retoucheApresImport.erreur.code === 'inconnu')
 
     /* ─────────── T9 — kit de style, texte, lecture du document ─────────── */
 
@@ -4792,6 +4909,45 @@ await jouer('BANC — API interne window.encre', async (j) => {
       impPourri.ok === true, { contrePreuve: true })
 
     /**
+     * ═══ UN BASE64 COUPÉ EN LIGNES SE REFUSE, ET LE REFUS NOMME LA CAUSE ═══
+     * (garde de la revue finale, réserve 3)
+     *
+     * `atob` implémente le *forgiving-base64 decode* : il RETIRE les blancs
+     * avant de décoder. Le décodage étant désormais découpé, `TRANCHE_B64_CAR`
+     * n'est un multiple de 4 qu'en caractères BRUTS : un base64 MIME sur 76
+     * colonnes — ce que rend n'importe quel encodeur en ligne de commande, ou
+     * un copier-coller depuis un fichier texte — fait décoder à chaque tranche
+     * MOINS d'octets que prévu, et tout ce qui suit est décalé. Le document
+     * ressortait « illisible » sans que rien ne nomme la cause, et le
+     * dessinateur n'avait aucun moyen de savoir quoi corriger.
+     *
+     * ⚠️ LE DOCUMENT SE PROUVE SUR `strokes[]`, pas sur le code du refus : un
+     * refus rendu APRÈS un remplacement partiel serait indiscernable ici sans
+     * ce compte (leçon n°48).
+     */
+    const b64EnLignes = (exp.sortie?.base64 ?? '').replace(/(.{76})/g, '$1\n')
+    const traitsAvantLignes = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => !s.deleted).length)
+    const impLignes = await appeler(page, 'fichiers.importer', { encre: b64EnLignes })
+    await frame(page, 2)
+    const traitsApresLignes = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('T10 · prémisse · le base64 mis en lignes est bien LE MÊME contenu, aux retours à la ligne près',
+      'même chaîne une fois les blancs retirés, et plus longue que la tranche de décodage',
+      `${b64EnLignes.length} car. dont ${b64EnLignes.length - (exp.sortie?.base64?.length ?? 0)} retours à la ligne`,
+      b64EnLignes.replace(/\n/g, '') === exp.sortie?.base64 && b64EnLignes.length > 43688)
+    j.cas('T10 · un base64 coupé en lignes est REFUSÉ, la cause est NOMMÉE, et le document est intact',
+      'code "entree-invalide" · message citant les retours à la ligne · document inchangé',
+      `code ${impLignes.erreur?.code} · ${impLignes.erreur?.message} · ` +
+        `document ${traitsAvantLignes} → ${traitsApresLignes}`,
+      impLignes.ok === false && impLignes.erreur.code === 'entree-invalide' &&
+        impLignes.erreur.message.includes('retours à la ligne') &&
+        traitsApresLignes === traitsAvantLignes && traitsAvantLignes > 0)
+    j.cas('T10 · contre-preuve · « un base64 en lignes se décode quand même » doit TOMBER',
+      'ok true sur la chaîne mise en lignes', `ok ${impLignes.ok}`,
+      impLignes.ok === true, { contrePreuve: true })
+
+    /**
      * ═══ « COUPER » NE RATTRAPE PAS UNE COMMANDE DÉJÀ PARTIE ═══
      * (garde T10, mineur 1)
      *
@@ -4868,6 +5024,109 @@ await jouer('BANC — API interne window.encre', async (j) => {
     j.cas('T10 · contre-preuve · « l’encodage concatène les octets de deux fichiers » doit TOMBER',
       'ok true malgré la réécriture', `ok ${course.r.ok}`,
       course.r.ok === true, { contrePreuve: true })
+
+    /**
+     * ═══ I1 · LE `.encre` PORTE LES MÉTAS DE LA FAÇADE, ET IL EN EST LA SEULE
+     * SOURCE ═══
+     *
+     * ⚠️ EN DERNIER, PARCE QUE ÇA DÉTRUIT LE DOCUMENT — et « en dernier » veut
+     * dire APRÈS les cas de la T10 : le second import remplace le document par
+     * le fichier minuscule du début, et tout ce qui suivrait (le nœud profond
+     * de la T7, un fichier assez gros pour être découpé en tranches, un import
+     * assez long pour être « en vol ») mesurerait un autre document que celui
+     * qu'il croit. Deux imports par les
+     * MÊMES portes que les deux boutons (`encreExporter` / `encreImporter`, donc
+     * `remplacerDocument`) — le seul des deux chemins de remplacement qui ne
+     * passe PAS par `appliquerBase`.
+     *
+     * DEUX MOITIÉS, ET IL FAUT LES DEUX :
+     *
+     *  1. **UN FICHIER QUI PORTE LES MÉTAS LES RAPPORTE.** `fichiers.ts`
+     *     annonçait que le format natif « rend les métas de la façade » ; il ne
+     *     les portait pas. Exporter puis réimporter rendait donc l'encre et
+     *     perdait les NOMS qui la désignent : « agrandis maison/toit » ne
+     *     trouvait plus rien, sur un document pourtant identique.
+     *  2. **UN FICHIER QUI N'EN PORTE AUCUNE LES EFFACE.** C'est elle qui ferme
+     *     la contamination : les `groupId` sont de petits entiers, réattribués
+     *     document par document, donc un registre hérité de A désignerait de
+     *     l'encre de B et « agrandis maison/toit » agrandirait un autre dessin
+     *     en répondant `ok: true`. Le fichier utilisé ici est celui capturé au
+     *     TOUT DÉBUT du banc, avant le premier nommage.
+     */
+    /**
+     * L'OBJET QU'ON RETOUCHE APRÈS L'ALLER-RETOUR DOIT AVOIR DE L'ENCRE VIVANTE
+     * AVANT — sinon le refus « ne contient plus aucun trait vivant » mesurerait
+     * l'histoire du banc et pas le fichier. Et cette histoire est réelle : les
+     * suppressions au plafond de la T8 ont légitimement effacé l'encre des 260
+     * objets nommés (les noms restent, c'est la divergence écrite en T8). Un
+     * objet TÉMOIN est donc posé ICI, juste avant l'aller-retour.
+     */
+    const temoinI1 = await appeler(page, 'dessin.chemins', {
+      cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }, objet: 'i1/temoin',
+      chemins: [{ d: 'M 100 100 L 500 100', brosse: 'pen', taille: 6, couleur: '#ff0000' }],
+    })
+    const objetsAvantImport = (await appeler(page, 'objets.lister')).sortie.objets
+    const nomsAvantImport = objetsAvantImport.map((o) => o.nom)
+    const objetVivant = objetsAvantImport.find((o) => o.nom === 'i1/temoin' && o.ids.length > 0) ??
+      objetsAvantImport.find((o) => o.ids.length > 0)
+    const nomVivant = objetVivant?.nom ?? 'i1/temoin'
+    j.cas('I1 · prémisse · un objet nommé a bien de l’encre VIVANTE avant l’aller-retour',
+      '« i1/temoin » posé (ok true) et listé avec ids.length > 0',
+      `pose ok ${temoinI1.ok} · ${objetVivant === undefined ? 'aucun objet vivant' : `« ${nomVivant} » · ${objetVivant.ids.length} trait(s)`}`,
+      temoinI1.ok === true && objetVivant !== undefined)
+    const allerRetour = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      if (exp.ok !== true) return { etape: 'export', ok: false }
+      const b64 = E.encreOctets()
+      if (b64 === null) return { etape: 'octets', ok: false }
+      const imp = await E.encreImporter(b64)
+      return { etape: 'import', ok: imp.ok === true, refus: imp.refus, traits: imp.traits }
+    })
+    const nomsApresAllerRetour = (await appeler(page, 'objets.lister')).sortie.objets.map((o) => o.nom)
+    j.cas('T8 · prémisse · un objet est bien nommé AVANT le remplacement (sinon le cas ne teste rien)',
+      'au moins « maison/toit »',
+      `${nomsAvantImport.length} objet(s), dont maison/toit ${nomsAvantImport.includes('maison/toit')}`,
+      nomsAvantImport.includes('maison/toit'))
+    j.cas('I1 · un aller-retour `.encre` RAPPORTE le registre d’objets — le fichier EST le document',
+      `${nomsAvantImport.length} objet(s) avant, autant après, dont maison/toit`,
+      `étape ${allerRetour.etape} · ok ${allerRetour.ok} · refus ${allerRetour.refus ?? '—'}` +
+        ` · ${nomsAvantImport.length} → ${nomsApresAllerRetour.length}`,
+      allerRetour.ok === true && nomsApresAllerRetour.length === nomsAvantImport.length &&
+        nomsApresAllerRetour.includes('maison/toit'))
+    /** ET LE NOM DÉSIGNE ENCORE DE L'ENCRE : un registre restitué qui ne
+     * pointerait plus sur rien passerait le cas ci-dessus et serait inutile. */
+    const retoucheApresAllerRetour = await appeler(page, 'objets.modifier',
+      { nom: nomVivant, couleur: '#123456' })
+    j.cas('I1 · … et le nom restitué désigne toujours de l’encre retouchable',
+      `objets.modifier { nom: "${nomVivant}" } répond ok`,
+      `ok ${retoucheApresAllerRetour.ok} · ${retoucheApresAllerRetour.erreur?.message ?? `${retoucheApresAllerRetour.sortie?.ids?.length} trait(s)`}`,
+      retoucheApresAllerRetour.ok === true && retoucheApresAllerRetour.sortie.ids.length > 0)
+    j.cas('I1 · contre-preuve · « le fichier natif perd les noms d’objets » doit TOMBER',
+      'doit tomber : aucun objet listé après l’aller-retour',
+      `${nomsApresAllerRetour.length} objet(s)`,
+      nomsApresAllerRetour.length === 0, { contrePreuve: true })
+
+    const importSansMetas = await page.evaluate(
+      async (b64) => {
+        const imp = await window.__encre.encreImporter(b64)
+        return { ok: imp.ok === true, refus: imp.refus }
+      }, encreSansMetas)
+    const nomsApresImport = (await appeler(page, 'objets.lister')).sortie.objets.map((o) => o.nom)
+    j.cas('I1 · un `.encre` SANS métas les EFFACE — c’est la clef absente qui décide, pas l’import',
+      'import ok · objets.lister vide',
+      `ok ${importSansMetas.ok} · refus ${importSansMetas.refus ?? '—'}` +
+        ` · ${nomsApresAllerRetour.length} objet(s) avant → ${nomsApresImport.length} après`,
+      importSansMetas.ok === true && nomsApresImport.length === 0)
+    j.cas('T8 · contre-preuve · « le nom SURVIT à un fichier qui ne le porte pas » doit TOMBER',
+      'un objet du document précédent encore listé après l’import',
+      `${nomsApresImport.length} objet(s) après import`,
+      nomsApresImport.includes('maison/toit'), { contrePreuve: true })
+    const retoucheApresImport = await appeler(page, 'objets.modifier', { nom: 'maison/toit', echelle: { k: 2 } })
+    j.cas('T8 · … et retoucher un nom du document précédent REFUSE, au lieu d’agrandir un autre dessin',
+      'code "inconnu"',
+      `ok ${retoucheApresImport.ok} · code ${retoucheApresImport.erreur?.code} · ${retoucheApresImport.erreur?.message}`,
+      retoucheApresImport.ok === false && retoucheApresImport.erreur.code === 'inconnu')
 
     /** LA TAILLE DU BUNDLE ne se mesure pas depuis la page. */
     j.nonJoue('taille du bundle principal (+30 ko gzip max)',
@@ -4947,6 +5206,28 @@ await jouer('BANC — API interne : le kit de style survit au rechargement', asy
     j.cas('T9 · banc 8 · le prompt du canevas survit au rechargement',
       'texte restitué', String(prompt.sortie?.texte),
       prompt.ok === true && prompt.sortie.texte === 'Palette ocre, formes pleines.')
+    /**
+     * ⚠️ LE KIT N'A PAS DE CLÉ `palette`, ET C'EST L'ABSENCE QUI SE MESURE. Le
+     * champ existait, il était relu du disque, sérialisé et rendu ici — et
+     * aucune commande ne l'écrivait jamais : il valait `[]` en permanence. Un
+     * modèle y aurait lu « ce canevas n'a pas de couleurs », alors que la
+     * façade ne sait pas répondre à la question. Assertion sur `Object.hasOwn`
+     * et non sur la longueur : une liste vide et une clé absente sont deux
+     * choses, et c'est la seconde qui est le contrat (leçon n°48).
+     */
+    const clesDuKit = Object.keys(kit.sortie ?? {}).sort()
+    j.cas('T9 · L27 · la sortie de style.kit n’a PAS de clé palette (elle n’a que ses presets)',
+      'clés = ["presets"]', JSON.stringify(clesDuKit),
+      kit.ok === true && Object.hasOwn(kit.sortie, 'presets') && !Object.hasOwn(kit.sortie, 'palette'))
+    j.cas('T9 · contre-preuve · « style.kit rend une palette » doit TOMBER',
+      'doit tomber : la clé palette est là', `clés ${JSON.stringify(clesDuKit)}`,
+      Object.hasOwn(kit.sortie ?? {}, 'palette'), { contrePreuve: true })
+    const infosSansPalette = await appeler2('document.infos')
+    j.cas('T9 · L27 · document.infos ne rend pas non plus de palette dans son kit',
+      'kit présent, sans clé palette',
+      JSON.stringify(Object.keys(infosSansPalette.sortie?.kit ?? {}).sort()),
+      infosSansPalette.ok === true && infosSansPalette.sortie.kit !== undefined &&
+        !Object.hasOwn(infosSansPalette.sortie.kit, 'palette'))
     const objetsApresReload = await appeler2('objets.lister')
     j.cas('T9 · prémisse · la troisième clef de méta (les objets, T8) fait le même aller-retour',
       'maison/mur listé',
@@ -5184,33 +5465,53 @@ await jouer('BANC — API interne : le kit de style survit au rechargement', asy
      * par AUCUN banc : `?seed=1` coupe la persistance, donc l'oubli sur le
      * disque n'avait jamais été observé, seulement écrit.
      */
+    /**
+     * ⚠️ LE FICHIER EST CAPTURÉ AVANT LE PRESET (I1, revue finale) : un `.encre`
+     * porte désormais le kit et le prompt, et un fichier qui les porte les
+     * RAPPORTE. Exporter après `style.definir` ferait donc revenir « ocre » par
+     * le fichier lui-même, et le cas conclurait à tort que l'oubli ne marche
+     * pas. C'est le fichier SANS métas — un kit vide écrit dedans — qui prouve
+     * l'effacement sur le disque.
+     */
+    const kitDuFichier = await appeler2('style.kit')
+    const promptDuFichier = await appeler2('style.prompt')
+    const b64SansKit = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      return exp.ok === true ? E.encreOctets() : null
+    })
     await appeler2('style.definir', { nom: 'ocre', brosse: 'plume', taille: 4, couleur: '#804000' })
     await appeler2('style.promptDefinir', { texte: 'À effacer par le remplacement.' })
     await page.waitForTimeout(1400)
     const avantRemplacement = await appeler2('style.kit')
-    const importe = await page.evaluate(async () => {
-      const E = window.__encre
-      const exp = await E.encreExporter(false)
-      if (exp.ok !== true) return { etape: 'export', ok: false }
-      const b64 = E.encreOctets()
-      if (b64 === null) return { etape: 'octets', ok: false }
-      const imp = await E.encreImporter(b64)
+    const importe = await page.evaluate(async (b64) => {
+      if (b64 === null) return { etape: 'export', ok: false }
+      const imp = await window.__encre.encreImporter(b64)
       return { etape: 'import', ok: imp.ok === true, refus: imp.refus }
-    })
+    }, b64SansKit)
     await recharger()
     const apresRemplacement = await appeler2('style.kit')
     const promptApresRemplacement = await appeler2('style.prompt')
     j.cas('T9 · prémisse · le preset et le prompt étaient bien écrits AVANT le remplacement',
       'ocre présent', JSON.stringify(Object.keys(avantRemplacement.sortie?.presets ?? {})),
       avantRemplacement.sortie?.presets?.ocre !== undefined)
-    j.cas('T9 · un remplacement de document EFFACE les métas de la façade SUR LE DISQUE',
-      'kit vide et prompt vide après import puis rechargement',
-      `étape ${importe.etape} · ok ${importe.ok} · ` +
-        `${Object.keys(apresRemplacement.sortie?.presets ?? {}).length} preset(s) · ` +
+    /**
+     * LA PROPRIÉTÉ EST CELLE DU FICHIER, PAS DU VIDE : le kit du bloc 2 n'est
+     * jamais vide (les cas précédents y ont écrit), donc « kit vide » mesurerait
+     * le hasard de l'ordre des cas. Ce qui doit tenir : après import PUIS
+     * rechargement, le disque porte EXACTEMENT les métas du fichier — sans
+     * « ocre », sans le prompt écrit après la capture.
+     */
+    const presetsDuFichier = Object.keys(kitDuFichier.sortie?.presets ?? {}).sort()
+    const presetsApres = Object.keys(apresRemplacement.sortie?.presets ?? {}).sort()
+    j.cas('T9 · un remplacement de document REMET les métas de la façade à celles du FICHIER, sur le disque',
+      `presets ${JSON.stringify(presetsDuFichier)} sans « ocre » · prompt « ${promptDuFichier.sortie?.texte} » après import puis rechargement`,
+      `étape ${importe.etape} · ok ${importe.ok} · presets ${JSON.stringify(presetsApres)} · ` +
         `prompt « ${promptApresRemplacement.sortie?.texte} »`,
-      importe.ok === true && apresRemplacement.ok === true &&
-        Object.keys(apresRemplacement.sortie.presets).length === 0 &&
-        promptApresRemplacement.sortie.texte === '')
+      importe.ok === true && apresRemplacement.ok === true && !presetsDuFichier.includes('ocre') &&
+        JSON.stringify(presetsApres) === JSON.stringify(presetsDuFichier) &&
+        promptApresRemplacement.sortie.texte === promptDuFichier.sortie?.texte &&
+        promptApresRemplacement.sortie.texte !== 'À effacer par le remplacement.')
     j.cas('T9 · contre-preuve · « la méta du document précédent revient au rechargement » doit TOMBER',
       'ocre encore là après import + rechargement',
       JSON.stringify(Object.keys(apresRemplacement.sortie?.presets ?? {})),

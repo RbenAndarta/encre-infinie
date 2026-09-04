@@ -2,13 +2,29 @@ import { POINTS_MAX_BEZIER } from '../primitives'
 import { SHADER_MODE } from '../blendmodes'
 
 /**
- * LES SCHÉMAS DE LA FAÇADE — source UNIQUE.
+ * LES SCHÉMAS DE LA FAÇADE — source UNIQUE, et elle l'est VRAIMENT depuis la
+ * revue finale.
  *
  * Ils servent trois consommateurs : la validation d'entrée (`valider.ts`),
  * `api.schemas` (ce que le sous-projet 2 donnera à Claude comme définitions
  * d'outils) et `api.aide`. Écrits une fois, jamais traduits : une seconde
  * description des mêmes commandes divergerait au premier ajout (leçon n°79 —
  * dériver de la structure, jamais réénumérer).
+ *
+ * ⚠️ « SOURCE UNIQUE » A ÉTÉ UNE INTENTION AVANT D'ÊTRE UN FAIT, ET C'EST
+ * L'ÉCART QUE CE BLOC FERME. La table ne portait que 36 des 46 commandes —
+ * `dessin.texte`, les quatre `document.*` et les cinq `style.*` déclaraient
+ * leur schéma et leur description DANS leur fichier de commande — et trois
+ * commandes de dessin en avaient DEUX, dont deux descriptions divergentes. Or
+ * c'est `api.schemas` que le MCP donnera au modèle comme définitions d'outils :
+ * une commande absente de la table y aurait été invisible, et une description
+ * en double aurait laissé le modèle apprendre celle des deux qui n'est pas
+ * servie. Les treize fichiers de commandes LISENT désormais cette table-ci
+ * (`SCHEMAS['x']!.entree` / `.description`) et n'écrivent plus une ligne de
+ * schéma ni de description ; les constantes de schéma ne sortent plus de ce
+ * fichier, ce qui rend le contournement impossible et non plus seulement
+ * déconseillé. Le banc a un cas STRUCTUREL : toute commande inscrite a son
+ * entrée ici, et `api.aide` sert la description de la table.
  *
  * Ils sont FERMÉS par construction : une clé absente de `champs` est une
  * erreur qui la NOMME. Un modèle qui invente `opacité` au lieu d'`opacite`
@@ -134,6 +150,43 @@ export interface Commande<E, S> {
    * l'en avertissait.
    */
   mutante: boolean
+  /**
+   * DURABLE = ELLE ÉCRIT UNE DONNÉE PERSISTÉE QUE L'HISTORIQUE NE DÉFAIT PAS.
+   *
+   * ⚠️ IL EXISTE PARCE QUE `mutante` AVAIT PRIS DEUX SENS. Le sien est
+   * mécanique et se vérifie (« elle rend un `opId` et alimente le lot ») ; on
+   * lui faisait porter en plus une question d'USAGE — « faut-il demander une
+   * confirmation ? » —, et les deux ne coïncident pas. `style.oublier` et
+   * `style.promptDefinir` ne poussent aucun pas d'annulation, donc
+   * `mutante: false` est JUSTE ; mais elles écrivent sur le disque, ⌘Z ne les
+   * défait pas, et un modèle qui lisait « non mutante » les croyait sans
+   * conséquence. Le kit d'un canevas partait alors sans que rien ne puisse le
+   * rendre.
+   *
+   * Les deux booléens sont donc INDÉPENDANTS, et les quatre combinaisons
+   * existent : `dessin.chemins` est mutante et non durable (⌘Z la défait
+   * entièrement) ; `style.definir` est durable et non mutante ;
+   * `objets.nommer` est les deux (son op de groupe s'annule, le NOM qu'elle
+   * inscrit au registre ne revient pas — voir `objets.supprimer`) ;
+   * `document.traits` n'est ni l'un ni l'autre.
+   *
+   * ⚠️ UNE DONNÉE DU DOCUMENT, ET NON LA VUE. Ce qui décrit où l'on REGARDE —
+   * la pose de caméra, persistée elle aussi hors historique — n'est pas une
+   * donnée du document : `camera.pose`, `camera.cadrer`, `camera.zoomer` et
+   * `camera.allerRepere` ne sont donc PAS durables, bien qu'elles partent sur
+   * le disque par `persist.markCamera`. Sans cette phrase, la définition
+   * mécanique les inclut, et le prochain lecteur tranche dans l'autre sens —
+   * ce qui ferait demander une confirmation avant de bouger une vue, alors que
+   * rien n'est perdu : le dessin est intact, et un second appel revient.
+   *
+   * ⚠️ ET IL DÉCRIT CE QUE LA COMMANDE FAIT TOUJOURS, pas ce qu'elle peut
+   * faire. `dessin.chemins { objet }` inscrit un nom au registre, donc laisse
+   * cette trace-là ; `dessin.chemins` sans `objet` n'écrit rien de durable. Un
+   * booléen par commande ne sait pas dire « selon le champ » : il est déclaré
+   * `false`, qui est vrai de l'usage ordinaire, et c'est écrit ici pour que
+   * personne ne le lise comme une garantie sur le champ `objet`.
+   */
+  durable: boolean
   entree: Schema
   description: string
   /** Exécution ATOMIQUE : rend la sortie ou jette une `ApiErreur`. */
@@ -276,7 +329,7 @@ export const S_PROFIL_BRUT: Schema = {
  */
 export const D_MAX = 20000
 
-export const SCHEMA_CHEMINS: Schema = {
+const SCHEMA_CHEMINS: Schema = {
   t: 'objet',
   champs: {
     cadre: S_CADRE,
@@ -294,7 +347,7 @@ export const SCHEMA_CHEMINS: Schema = {
   requis: ['chemins'],
 }
 
-export const SCHEMA_TRAIT: Schema = {
+const SCHEMA_TRAIT: Schema = {
   t: 'objet',
   champs: {
     cadre: S_CADRE,
@@ -440,7 +493,7 @@ export const CHAMPS_PAR_FORME: Readonly<Record<Forme, ReadonlySet<string>>> = ((
  * la façade une demande que le générateur refuserait ensuite en `RangeError`,
  * c'est-à-dire un refus deux fois écrit et une fois faux.
  */
-export const SCHEMA_PRIMITIVE: Schema = {
+const SCHEMA_PRIMITIVE: Schema = {
   t: 'objet',
   champs: {
     cadre: S_CADRE,
@@ -487,7 +540,21 @@ export const SCHEMA_PRIMITIVE: Schema = {
      * sa géométrie — leçon n°76). `arc` la prend comme un vrai pivot, en plus
      * de ses `a0`/`a1`.
      */
-    a0: { t: 'nombre' }, a1: { t: 'nombre' }, rotation: { t: 'nombre' },
+    /**
+     * ⚠️ ±3 600°, ET CE PLAFOND EST UNE GARDE DE COÛT, PAS UN GOÛT. La densité
+     * d'un `arc` est une FRACTION de celle d'un cercle (`nArc`,
+     * `commandes/dessin.ts`) : elle suit l'ouverture, donc un `a1` de 10⁶ ou de
+     * 10³⁰⁰ demanderait un nombre de points du même ordre, dans une commande
+     * ATOMIQUE que la file ne sait pas découper. Dix tours de part et d'autre
+     * couvrent tout ce qu'un arc décrit, et le refus NOMME le champ au lieu de
+     * laisser l'onglet mourir. Le générateur porte le MÊME plafond de son côté,
+     * parce qu'un plafond de schéma ne protège que cet appelant-ci.
+     *
+     * `rotation` n'en a pas besoin : elle ne gouverne aucune densité, elle
+     * tourne des points déjà comptés.
+     */
+    a0: { t: 'nombre', min: -3600, max: 3600 }, a1: { t: 'nombre', min: -3600, max: 3600 },
+    rotation: { t: 'nombre' },
     /**
      * ⚠️ 256 SOMMETS ET NON 512, et le chiffre se calcule : `polyPoints`
      * densifie à seize échantillons par segment, donc 256 sommets font
@@ -501,17 +568,6 @@ export const SCHEMA_PRIMITIVE: Schema = {
   },
   requis: ['forme'],
 }
-
-/**
- * LA DESCRIPTION DE `dessin.primitive`, écrite UNE fois. La table des schémas
- * et la commande elle-même la citent toutes deux : deux rédactions du même
- * texte divergeraient au premier ajout de forme, et c'est celle de la table
- * qu'un modèle lirait.
- */
-export const DESCRIPTION_PRIMITIVE =
-  'Pose une forme parfaite : ligne, polyligne, polygone régulier, rectangle ' +
-  '(coins arrondis et rotation possibles), carré, ellipse, cercle, arc, étoile, ' +
-  'bézier cubique. Angles en degrés. Les mêmes générateurs que ceux de la main.'
 
 /**
  * L'ENTRÉE DES DEUX COMMANDES DE VISION (T7), écrite UNE fois : `vision.vue`
@@ -544,7 +600,7 @@ const CHAMPS_CAPTURE_VUE: Readonly<Record<string, Schema>> = {
   },
 }
 
-export const SCHEMA_CAPTURE: Schema = {
+const SCHEMA_CAPTURE: Schema = {
   t: 'objet',
   champs: { cadre: S_CADRE, ...CHAMPS_CAPTURE_VUE },
   requis: [],
@@ -557,7 +613,7 @@ export const SCHEMA_CAPTURE: Schema = {
  * façade refuse partout ailleurs : deux façons de dire la même chose dont une
  * seule gagne, en silence. Ici la clé est refusée en NOMMANT `vision.capturer`.
  */
-export const SCHEMA_CAPTURE_VUE: Schema = {
+const SCHEMA_CAPTURE_VUE: Schema = {
   t: 'objet',
   champs: CHAMPS_CAPTURE_VUE,
   requis: [],
@@ -610,7 +666,7 @@ const S_NOM_OBJET: Schema = { t: 'texte', max: 120 }
  */
 export const OBJET_MEMBRES_MAX = 2048
 
-export const SCHEMA_OBJET_NOMMER: Schema = {
+const SCHEMA_OBJET_NOMMER: Schema = {
   t: 'objet',
   champs: {
     ids: { t: 'liste', min: 1, max: OBJET_MEMBRES_MAX, de: { t: 'nombre', entier: true, min: 0 } },
@@ -646,11 +702,25 @@ export const SCHEMA_OBJET_NOMMER: Schema = {
  */
 const S_LONGUEUR_CADRE: Schema = { t: 'nombre', min: -1e12, max: 1e12 }
 
-export const SCHEMA_OBJET_MODIFIER: Schema = {
+const SCHEMA_OBJET_MODIFIER: Schema = {
   t: 'objet',
   champs: {
+    /**
+     * ⚠️ LE CADRE EST ICI PARCE QUE LE REFUS DE LA COMMANDE LE CONSEILLAIT
+     * DÉJÀ. Un objet dont les traits sont nés dans un nœud profond fait refuser
+     * `objets.modifier` — les unités de deux référentiels ne s'additionnent
+     * pas —, et le message dit « donne un cadre de ce nœud-là (cadre.nd) ». Le
+     * schéma, lui, était FERMÉ sans champ `cadre` : suivre le conseil rendait
+     * « clé inconnue : cadre ». Deux refus qui se contredisent valent moins
+     * qu'un seul, et c'est celui de la commande qui avait raison.
+     *
+     * `objets.lister`, `document.traits` et `document.trait` le prennent tous
+     * de la même façon — un cadre d'appel qui l'emporte sur celui de la
+     * session, sans le changer.
+     */
+    cadre: S_CADRE,
     nom: S_NOM_OBJET,
-    couleur: { t: 'texte', max: 9, motif: '^#[0-9a-fA-F]{6}$' },
+    couleur: { t: 'texte', max: 9, motif: MOTIF_HEX },
     deplacer: {
       t: 'objet',
       champs: { dx: S_LONGUEUR_CADRE, dy: S_LONGUEUR_CADRE },
@@ -679,7 +749,7 @@ const S_NOM_PRESET: Schema = { t: 'texte', max: BORNES_STYLE.nom.max }
  * brosse ajoutée au moteur et déclarée là-haut est utilisable ici le même jour,
  * et il n'y a pas de seconde liste à oublier (leçon n°79).
  */
-export const SCHEMA_STYLE_DEFINIR: Schema = {
+const SCHEMA_STYLE_DEFINIR: Schema = {
   t: 'objet',
   champs: {
     nom: S_NOM_PRESET,
@@ -691,13 +761,13 @@ export const SCHEMA_STYLE_DEFINIR: Schema = {
   requis: ['nom', 'brosse', 'taille', 'couleur'],
 }
 
-export const SCHEMA_STYLE_OUBLIER: Schema = {
+const SCHEMA_STYLE_OUBLIER: Schema = {
   t: 'objet', champs: { nom: S_NOM_PRESET }, requis: ['nom'],
 }
 
 /** Le plafond du prompt du canevas — le MÊME à l'entrée et à la RELECTURE d'une
  * méta trafiquée, qui, elle, ne passe par aucun schéma (`chargerKit`). */
-export const SCHEMA_STYLE_PROMPT: Schema = {
+const SCHEMA_STYLE_PROMPT: Schema = {
   t: 'objet', champs: { texte: { t: 'texte', max: BORNES_STYLE.prompt.max } }, requis: ['texte'],
 }
 
@@ -711,7 +781,7 @@ export const SCHEMA_STYLE_PROMPT: Schema = {
  * pour deux grandeurs aurait fait apprendre au modèle la mauvaise. Un `style`
  * de preset reste accepté : il n'y sert qu'à la couleur et à l'opacité.
  */
-export const SCHEMA_TEXTE: Schema = {
+const SCHEMA_TEXTE: Schema = {
   t: 'objet',
   champs: {
     cadre: S_CADRE,
@@ -768,7 +838,7 @@ const S_BOITE_CADRE: Schema = {
   requis: ['x', 'y', 'w', 'h'],
 }
 
-export const SCHEMA_DOC_TRAITS: Schema = {
+const SCHEMA_DOC_TRAITS: Schema = {
   t: 'objet',
   champs: {
     cadre: S_CADRE,
@@ -780,7 +850,7 @@ export const SCHEMA_DOC_TRAITS: Schema = {
   requis: [],
 }
 
-export const SCHEMA_DOC_TRAIT: Schema = {
+const SCHEMA_DOC_TRAIT: Schema = {
   t: 'objet',
   champs: { id: { t: 'nombre', entier: true, min: 0 }, cadre: S_CADRE },
   requis: ['id'],
@@ -796,11 +866,57 @@ export const SCHEMA_DOC_TRAIT: Schema = {
 const S_FUSION: Schema = { t: 'enum', valeurs: Object.keys(SHADER_MODE) }
 
 /**
- * LA TABLE. Une entrée par commande ; elle est remplie tranche par tranche.
- * `mutante` y figure parce que c'est ce que le sous-projet 2 lira pour décider
- * s'il faut demander une confirmation avant d'appeler.
+ * CE QUE LA TABLE DIT D'UNE COMMANDE — les quatre champs, et LA SEULE écriture
+ * de chacun. `Commande` (plus haut) et `FicheCommande` (`commandes/meta.ts`)
+ * les reprennent ; `fiche()` juste en dessous les étale dans le littéral de la
+ * commande, si bien qu'aucun fichier de commande n'a plus à les recopier.
  */
-export const SCHEMAS: Record<string, { entree: Schema; description: string; mutante: boolean }> = {
+export interface FicheSchema {
+  entree: Schema
+  description: string
+  mutante: boolean
+}
+
+/**
+ * LES COMMANDES DURABLES — celles qui écrivent une donnée persistée que
+ * l'historique ne défait pas. Voir le champ `durable` de `Commande` pour ce que
+ * le mot dit exactement, et pourquoi il ne se confond pas avec `mutante`.
+ *
+ * ⚠️ UNE LISTE ET NON UN CHAMP PAR ENTRÉE. Sept noms se lisent d'un coup et se
+ * vérifient à l'œil ; quarante-six `durable: false` se recopient sans se
+ * relire, et le jour où l'un devrait être `true` personne ne s'en aperçoit —
+ * c'est la même raison qui fait de `CODES_ERREUR` et de `FORMES` des listes
+ * (leçon n°79 : dériver de la structure). `fiche()` la consulte, et la table
+ * ne porte donc que ce qui lui est propre.
+ */
+const DURABLES = new Set<string>([
+  // Le carnet de repères — rangé avec le document, hors de la pile d'undo.
+  'reperes.creer',
+  // Le registre des noms d'objets : l'encre revient avec ⌘Z, le nom non
+  // (voir `objets.supprimer`).
+  'objets.nommer', 'objets.supprimer',
+  // Le kit du canevas et son prompt — trois écritures disque qu'aucun ⌘Z ne
+  // rattrape, et c'est l'écart que `mutante: false` cachait.
+  'style.definir', 'style.oublier', 'style.promptDefinir',
+  // Elle REMPLACE le document, historique compris : la plus irréversible de
+  // toutes, et la seule qui soit mutante ET durable pour cette raison-là.
+  'fichiers.importer',
+])
+
+/**
+ * LA TABLE — 46 commandes, une entrée chacune, et rien nulle part ailleurs.
+ *
+ * `mutante` et `durable` y figurent parce que c'est ce que le MCP lira pour
+ * décider s'il faut demander une confirmation avant d'appeler : voir la note
+ * des deux champs sur `Commande`.
+ *
+ * ⚠️ SES CLEFS SONT LITTÉRALES (`satisfies` et non une annotation
+ * `Record<string, …>`), et c'est ce qui rend `fiche('dessin.chemin')` — la
+ * faute de frappe — une ERREUR DE COMPILATION plutôt qu'un `undefined` au
+ * chargement de la page. Une table qui prétend être la source unique doit
+ * refuser les noms qu'elle ne porte pas, à l'écriture et non à l'exécution.
+ */
+export const SCHEMAS = {
   'api.version': {
     entree: VIDE,
     description: 'Version de la façade et build de l’application.',
@@ -844,18 +960,25 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
   'dessin.chemins': {
     entree: SCHEMA_CHEMINS,
     description:
-      'Pose un ou plusieurs traits décrits en chemins SVG (M L H V C S Q T A Z) dans le cadre. Un trait = un `d`. `objet` nomme d’un coup tout ce qui est posé.',
+      'Pose un ou plusieurs traits décrits en chemins SVG (M L H V C S Q T A Z) dans le cadre. C’est la commande principale : un trait = un `d`. `objet` nomme d’un coup tout ce qui est posé.',
     mutante: true,
   },
   'dessin.primitive': {
     entree: SCHEMA_PRIMITIVE,
-    description: DESCRIPTION_PRIMITIVE,
+    description:
+      'Pose une forme parfaite : ligne, polyligne, polygone régulier, rectangle (coins arrondis et rotation possibles), carré, ellipse, cercle, arc, étoile, bézier cubique. Angles en degrés. Les mêmes générateurs que ceux de la main.',
     mutante: true,
   },
   'dessin.trait': {
     entree: SCHEMA_TRAIT,
     description:
-      'Pose UN trait à partir de points bruts [[x, y, p?], …]. Le niveau brut : rejeu de gestes et bancs bit-identiques.',
+      'Pose UN trait à partir de points bruts [[x, y, p?], …] dans le cadre. Le niveau brut : rejeu de gestes, bancs bit-identiques au semis.',
+    mutante: true,
+  },
+  'dessin.texte': {
+    entree: SCHEMA_TEXTE,
+    description:
+      'Pose un texte en CONTOURS de glyphes. `x` est le centre horizontal de la colonne, `y` la ligne de DÉPART ; `taille` est le corps et `largeur` la colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
     mutante: true,
   },
   /* ─────────────────────── T7 — voir et cadrer ─────────────────────────── */
@@ -1028,6 +1151,56 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
       'Réordonne la pile, du bas vers le haut. La liste doit contenir tous les ids de la pile, une fois chacun.',
     mutante: true,
   },
+  /* ─────── T9 — le kit de style et la relecture du document ───────────── */
+  'style.kit': {
+    entree: VIDE,
+    description: 'Le kit du canevas : les presets nommés. Il ne porte pas de palette.',
+    mutante: false,
+  },
+  'style.definir': {
+    entree: SCHEMA_STYLE_DEFINIR,
+    description:
+      'Définit un preset nommé, rangé avec le document. Un chemin dira `style: "<nom>"` au lieu de quatre paramètres.',
+    mutante: false,
+  },
+  'style.oublier': {
+    entree: SCHEMA_STYLE_OUBLIER,
+    description: 'Retire un preset du kit du canevas.',
+    mutante: false,
+  },
+  'style.prompt': {
+    entree: VIDE,
+    description: 'Le prompt système propre à ce canevas.',
+    mutante: false,
+  },
+  'style.promptDefinir': {
+    entree: SCHEMA_STYLE_PROMPT,
+    description: 'Écrit le prompt système propre à ce canevas. Persisté avec le document.',
+    mutante: false,
+  },
+  'document.infos': {
+    entree: VIDE,
+    description:
+      'Le contexte du canevas en un appel : nom, version, nombre de traits, bornes de l’encre en unités de cadre, calques, repères, objets nommés, kit de style et prompt du canevas.',
+    mutante: false,
+  },
+  'document.traits': {
+    entree: SCHEMA_DOC_TRAITS,
+    description:
+      'Résumés des traits visibles dans le cadre : id, calque, objet, couleur, opacité, taille, boîte en unités de cadre, nombre de points. La BROSSE n’est pas restituable — le document ne garde pas son nom — donc redonne-la au rejeu. `max` plafonne la réponse (200 par défaut) et `tronque` dit si elle a été coupée.',
+    mutante: false,
+  },
+  'document.trait': {
+    entree: SCHEMA_DOC_TRAIT,
+    description:
+      'Un trait, RE-EXPRIMÉ en chemin SVG dans le cadre, avec son profil de pression approché (`null` sur un trait à rayon baké, comme le texte). Le modèle relit dans le langage où il écrit. La BROSSE n’est pas restituable — le document ne garde pas son nom — donc redonne-la au rejeu. Un trait très dense est DÉCIMÉ pour que le `d` reste rejouable (`decime`, `nbPointsOrigine`) ; `degenere` dit qu’un `d` d’un seul sommet ne se rejoue pas.',
+    mutante: false,
+  },
+  'document.selection': {
+    entree: VIDE,
+    description: 'Les ids de la sélection courante de l’utilisateur.',
+    mutante: false,
+  },
   /* ──────────── T10 — mesurer, écrire et relire le document ────────────── */
   'perf.mesurer': {
     entree: {
@@ -1067,4 +1240,24 @@ export const SCHEMAS: Record<string, { entree: Schema; description: string; muta
       'Importe un « encre » donné en base64. Il REMPLACE le document courant, historique compris, après avoir téléchargé une copie de sécurité du précédent.',
     mutante: true,
   },
+} satisfies Record<string, FicheSchema>
+
+/** LE NOM D'UNE COMMANDE, dérivé de la table et non réénuméré — c'est lui qui
+ * fait refuser `fiche('dessin.chemin')` au typecheck (leçon n°79). */
+export type NomCommande = keyof typeof SCHEMAS
+
+/**
+ * L'EN-TÊTE D'UNE COMMANDE, ÉTALÉ DEPUIS LA TABLE.
+ *
+ * ⚠️ ELLE EXISTE POUR QU'IL N'Y AIT PLUS D'ENDROIT OÙ RECOPIER. Chaque
+ * commande écrivait quatre lignes — son nom, son schéma, sa description, sa
+ * mutabilité — dont trois étaient déjà dans la table ; deux descriptions
+ * avaient déjà divergé. `{ ...fiche('objets.nommer'), executer }` ne laisse
+ * plus qu'UN endroit où le nom est écrit dans le fichier de commande, et ce
+ * nom est vérifié par le typecheck. Le corollaire est la propriété que le banc
+ * assert : toute commande inscrite a une entrée dans la table, par
+ * construction et non par surveillance.
+ */
+export function fiche(nom: NomCommande): FicheSchema & { nom: string; durable: boolean } {
+  return { nom, ...SCHEMAS[nom], durable: DURABLES.has(nom) }
 }

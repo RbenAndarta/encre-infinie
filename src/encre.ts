@@ -184,6 +184,30 @@ export interface EncreManifeste {
    * celui d'avant la tranche.
    */
   texte?: unknown
+  /**
+   * LES TROIS MÉTAS DE LA FAÇADE (`CLES_META_API`, `persist.ts`) — objets
+   * nommés, kit de style, prompt du canevas. Champs OPTIONNELS, quatrième
+   * application de la règle de `bookmarks` : leur usine a un sens (aucun objet,
+   * aucun preset, pas de prompt), donc leur absence est un document sans eux et
+   * non un document abîmé. Un fichier écrit avant ce bloc se relit sans eux, et
+   * un document QUI N'EN A PAS n'écrit pas les clefs — son manifeste est alors
+   * identique à l'octet près à celui d'avant.
+   *
+   * ⚠️ ILS ENTRENT PARCE QUE LE FICHIER LES PERDAIT EN SILENCE. `fichiers.ts`
+   * annonçait que le format natif « rend les métas de la façade » ; il ne les
+   * portait pas. Un `.encre` exporté puis réimporté rendait donc l'encre, les
+   * calques et les repères — et laissait tomber les noms d'objets, les presets
+   * et le prompt, c'est-à-dire tout ce qui permet à un modèle de reprendre le
+   * canevas là où il l'avait laissé (« agrandis le toit » ne désignait plus
+   * rien).
+   *
+   * OPAQUES ICI, comme les repères et les guides : ce module les transporte, il
+   * ne les comprend pas. Leur relecture défensive vit chez ceux qui les
+   * protègent — `RegistreObjets.charger` et `chargerKit` (`src/api/`).
+   */
+  objets?: unknown
+  style?: unknown
+  promptCanevas?: unknown
 }
 
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
@@ -207,6 +231,11 @@ export interface EncreSource {
   guides?: unknown
   /** Réglages de texte (8.7) — opaques ici aussi : `texte.ts` valide. */
   texte?: unknown
+  /** Les trois métas de la façade (`CLES_META_API`) — opaques ici aussi :
+   * `RegistreObjets.charger` et `chargerKit` valident à la relecture. */
+  objets?: unknown
+  style?: unknown
+  promptCanevas?: unknown
 }
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -333,6 +362,11 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     ...(src.guides === undefined || src.guides === null ? {} : { guides: src.guides }),
     // Idem pour le texte : réglages d'usine, pas de clef.
     ...(src.texte === undefined || src.texte === null ? {} : { texte: src.texte }),
+    // Idem pour les trois métas de la façade : pas d'objet nommé, pas de clef.
+    ...(src.objets === undefined || src.objets === null ? {} : { objets: src.objets }),
+    ...(src.style === undefined || src.style === null ? {} : { style: src.style }),
+    ...(src.promptCanevas === undefined || src.promptCanevas === null
+      ? {} : { promptCanevas: src.promptCanevas }),
   }
   let json = new TextEncoder().encode(JSON.stringify(manifeste))
   // Padding à 4 octets : la région binaire doit être alignée pour que la
@@ -446,6 +480,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
     'bookmarks', 'guides', 'texte', 'noeuds',
+    'objets', 'style', 'promptCanevas',
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -723,6 +758,13 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     ...(m.guides === undefined ? {} : { guides: m.guides }),
     // Idem pour les réglages de texte : `texte.ts` valide.
     ...(m.texte === undefined ? {} : { texte: m.texte }),
+    // Idem pour les trois métas de la façade. Absent → absent, jamais `null` :
+    // « pas de clef » (fichier d'avant ce bloc) et « la valeur est vide » sont
+    // deux faits différents, et c'est `remplacerDocument` qui les distingue —
+    // le premier EFFACE la méta, le second la remplace.
+    ...(m.objets === undefined ? {} : { objets: m.objets }),
+    ...(m.style === undefined ? {} : { style: m.style }),
+    ...(m.promptCanevas === undefined ? {} : { promptCanevas: m.promptCanevas }),
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.

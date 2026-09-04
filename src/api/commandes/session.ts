@@ -1,4 +1,4 @@
-import { SCHEMAS, type Cadre, type Commande } from '../schema'
+import { fiche, type Cadre, type Commande } from '../schema'
 
 /** L'état de session de la façade : ce qui persiste d'un appel à l'autre. */
 export interface Session {
@@ -24,9 +24,7 @@ export function commandesSession(
 ): Commande<never, unknown>[] {
   return [
     {
-      nom: 'session.cadre', mutante: false,
-      entree: SCHEMAS['session.cadre']!.entree,
-      description: SCHEMAS['session.cadre']!.description,
+      ...fiche('session.cadre'),
       /**
        * ⚠️ ON RÉSOUT AVANT D'ENREGISTRER, et l'ordre est le correctif : en T1,
        * `session.cadre` posait le cadre PUIS le résolvait. Un repère qui
@@ -42,9 +40,7 @@ export function commandesSession(
       },
     },
     {
-      nom: 'session.rythme', mutante: false,
-      entree: SCHEMAS['session.rythme']!.entree,
-      description: SCHEMAS['session.rythme']!.description,
+      ...fiche('session.rythme'),
       executer: (e: { rythme: 'instant' | 'vivant'; vitesse?: number }) => {
         session.rythme = e.rythme
         if (e.vitesse !== undefined) session.vitesse = e.vitesse
@@ -52,9 +48,7 @@ export function commandesSession(
       },
     },
     {
-      nom: 'session.etat', mutante: false,
-      entree: SCHEMAS['session.etat']!.entree,
-      description: SCHEMAS['session.etat']!.description,
+      ...fiche('session.etat'),
       executer: () => etatComplet(),
     },
   ] as Commande<never, unknown>[]

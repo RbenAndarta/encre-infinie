@@ -1,5 +1,5 @@
 import {
-  D_MAX, SCHEMA_DOC_TRAIT, SCHEMA_DOC_TRAITS, VIDE, erreur,
+  D_MAX, fiche, erreur,
   type Cadre, type CadreResolu, type Commande,
 } from '../schema'
 import { TOL_PRIMITIVE } from '../../primitives'
@@ -190,10 +190,7 @@ export function commandesDocument(
    */
   return [
     {
-      nom: 'document.infos', mutante: false,
-      entree: VIDE,
-      description:
-        'Le contexte du canevas en un appel : nom, version, nombre de traits, bornes de l’encre en unités de cadre, calques, repères, objets nommés, kit de style et prompt du canevas.',
+      ...fiche('document.infos'),
       executer: () => {
         /**
          * ⚠️ LE CADRE DE SESSION PEUT ÊTRE DEVENU INVALIDE — un repère supprimé
@@ -265,16 +262,13 @@ export function commandesDocument(
           calques: hote.calques(),
           reperes: hote.reperes(),
           objets: registre().lister().map((o) => o.nom),
-          kit: { presets: { ...kit().presets }, palette: [...kit().palette] },
+          kit: { presets: { ...kit().presets } },
           promptCanevas: kit().prompt,
         }
       },
     },
     {
-      nom: 'document.traits', mutante: false,
-      entree: SCHEMA_DOC_TRAITS,
-      description:
-        'Résumés des traits visibles dans le cadre : id, calque, objet, couleur, opacité, taille, boîte en unités de cadre, nombre de points. La BROSSE n’est pas restituable — le document ne garde pas son nom — donc redonne-la au rejeu. `max` plafonne la réponse (200 par défaut) et `tronque` dit si elle a été coupée.',
+      ...fiche('document.traits'),
       /**
        * DÉCOUPABLE, PARCE QUE LE COÛT SUIT LE DOCUMENT ET NON L'ENTRÉE.
        *
@@ -353,10 +347,7 @@ export function commandesDocument(
       },
     },
     {
-      nom: 'document.trait', mutante: false,
-      entree: SCHEMA_DOC_TRAIT,
-      description:
-        'Un trait, RE-EXPRIMÉ en chemin SVG dans le cadre, avec son profil de pression approché (`null` sur un trait à rayon baké, comme le texte). Le modèle relit dans le langage où il écrit. La BROSSE n’est pas restituable — le document ne garde pas son nom — donc redonne-la au rejeu. Un trait très dense est DÉCIMÉ pour que le `d` reste rejouable (`decime`, `nbPointsOrigine`) ; `degenere` dit qu’un `d` d’un seul sommet ne se rejoue pas.',
+      ...fiche('document.trait'),
       /**
        * DÉCOUPABLE, PARCE QUE LE COÛT SUIT LE TRAIT ET NON L'ENTRÉE.
        *
@@ -497,9 +488,7 @@ export function commandesDocument(
       },
     },
     {
-      nom: 'document.selection', mutante: false,
-      entree: VIDE,
-      description: 'Les ids de la sélection courante de l’utilisateur.',
+      ...fiche('document.selection'),
       executer: () => ({ ids: hote.selection() }),
     },
   ] as Commande<never, unknown>[]

@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Commande } from '../schema'
+import { fiche, erreur, type Commande } from '../schema'
 import type { ApiHote } from '../hote'
 
 /** Le brouillon ouvert : son calque, sa cible, et le nom de son lot. */
@@ -87,9 +87,7 @@ export function commandesHistorique(
 
   return [
     {
-      nom: 'historique.annuler', mutante: true,
-      entree: SCHEMAS['historique.annuler']!.entree,
-      description: SCHEMAS['historique.annuler']!.description,
+      ...fiche('historique.annuler'),
       executer: () => {
         /**
          * ON FERME LE LOT ICI, EXPLICITEMENT, avant de regarder s'il y a
@@ -111,9 +109,7 @@ export function commandesHistorique(
       },
     },
     {
-      nom: 'historique.retablir', mutante: true,
-      entree: SCHEMAS['historique.retablir']!.entree,
-      description: SCHEMAS['historique.retablir']!.description,
+      ...fiche('historique.retablir'),
       executer: () => {
         if (!hote.history.canRedo()) throw erreur('inconnu', 'rien à rétablir')
         hote.history.redo()
@@ -122,9 +118,7 @@ export function commandesHistorique(
       },
     },
     {
-      nom: 'historique.lot.ouvrir', mutante: false,
-      entree: SCHEMAS['historique.lot.ouvrir']!.entree,
-      description: SCHEMAS['historique.lot.ouvrir']!.description,
+      ...fiche('historique.lot.ouvrir'),
       /**
        * NON MUTANTE, et ce n'est pas une subtilité : ouvrir un lot ne change
        * pas une ligne du document. C'est `mutante` que le sous-projet 2 lira
@@ -141,9 +135,7 @@ export function commandesHistorique(
       },
     },
     {
-      nom: 'historique.lot.fermer', mutante: true,
-      entree: SCHEMAS['historique.lot.fermer']!.entree,
-      description: SCHEMAS['historique.lot.fermer']!.description,
+      ...fiche('historique.lot.fermer'),
       executer: () => {
         /**
          * UN BROUILLON OUVERT A SES DEUX SORTIES, ET CE N'EST PAS CELLE-CI.
@@ -162,9 +154,7 @@ export function commandesHistorique(
       },
     },
     {
-      nom: 'brouillon.ouvrir', mutante: true,
-      entree: SCHEMAS['brouillon.ouvrir']!.entree,
-      description: SCHEMAS['brouillon.ouvrir']!.description,
+      ...fiche('brouillon.ouvrir'),
       executer: (e: { calqueCible?: number; nom?: string }) => {
         const dejaLa = ouvert()
         if (dejaLa !== null) {
@@ -199,9 +189,7 @@ export function commandesHistorique(
       },
     },
     {
-      nom: 'brouillon.valider', mutante: true,
-      entree: SCHEMAS['brouillon.valider']!.entree,
-      description: SCHEMAS['brouillon.valider']!.description,
+      ...fiche('brouillon.valider'),
       executer: () => {
         const b = ouvert()
         if (b === null) throw erreur('inconnu', 'aucun brouillon ouvert')
@@ -247,9 +235,7 @@ export function commandesHistorique(
       },
     },
     {
-      nom: 'brouillon.rejeter', mutante: true,
-      entree: SCHEMAS['brouillon.rejeter']!.entree,
-      description: SCHEMAS['brouillon.rejeter']!.description,
+      ...fiche('brouillon.rejeter'),
       executer: () => {
         const b = ouvert()
         if (b === null) throw erreur('inconnu', 'aucun brouillon ouvert')

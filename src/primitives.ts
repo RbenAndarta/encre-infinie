@@ -70,6 +70,16 @@ export function linePoints(
   return out
 }
 
+/**
+ * ⚠️ `n` SUIT LA MÊME RÈGLE QUE CELUI DE `linePoints`, ET POUR LA MÊME RAISON.
+ * Il vaut 64 par défaut — le chiffre que la marquee et QuickShape posaient en
+ * dur, donc leur tracé reste identique au bit —, mais il est DÉSORMAIS un
+ * paramètre : `ellipseSegments` vit dans ce module et calculait déjà le bon
+ * nombre pour une erreur de flèche donnée, sans qu'aucun poseur d'ellipse ne
+ * l'appelle. Une ellipse de cinq unités recevait donc autant de sommets qu'une
+ * de cinq mille, ce qui est trop cher d'un côté et trop grossier de l'autre.
+ * La fonction, elle, ne choisit toujours pas : elle interpole.
+ */
 export function ellipsePoints(
   ex: number,
   ey: number,
@@ -79,12 +89,13 @@ export function ellipsePoints(
   dir: number,
   press: number,
   rot = 0,
+  n = 64,
 ): number[][] {
   const cr = Math.cos(rot)
   const sr = Math.sin(rot)
   const out: number[][] = []
-  for (let i = 0; i <= 64; i++) {
-    const a = a0 + dir * (i / 64) * Math.PI * 2
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + dir * (i / n) * Math.PI * 2
     const px = Math.cos(a) * rx
     const py = Math.sin(a) * ry
     out.push([ex + px * cr - py * sr, ey + px * sr + py * cr, press])
@@ -92,7 +103,8 @@ export function ellipsePoints(
   return out
 }
 
-/** Échantillonne un arc de cercle. */
+/** Échantillonne un arc de cercle. `n` : même règle que celui d'`ellipsePoints`
+ * — 48 par défaut, ce que QuickShape posait en dur. */
 export function arcPoints(
   cx: number,
   cy: number,
@@ -100,10 +112,11 @@ export function arcPoints(
   a0: number,
   a1: number,
   press: number,
+  n = 48,
 ): number[][] {
   const out: number[][] = []
-  for (let i = 0; i <= 48; i++) {
-    const a = a0 + ((a1 - a0) * i) / 48
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n
     out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, press])
   }
   return out

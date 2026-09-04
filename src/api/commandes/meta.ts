@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Schema, type Commande } from '../schema'
+import { fiche, erreur, type Schema, type Commande } from '../schema'
 
 export const VERSION_API = '1'
 
@@ -6,7 +6,11 @@ export const VERSION_API = '1'
 export interface FicheCommande {
   entree: Schema
   description: string
+  /** Elle pousse un pas d'annulation et alimente le lot ouvert. */
   mutante: boolean
+  /** Elle écrit une donnée persistée que l'historique ne défait pas — les deux
+   * booléens sont indépendants, voir leur note sur `Commande` (`schema.ts`). */
+  durable: boolean
 }
 
 /**
@@ -22,10 +26,18 @@ export interface FicheCommande {
  * dans `SCHEMAS` serait INVISIBLE, et une entrée sans commande ferait inventer
  * un appel qui répond `inconnu`.
  *
- * D'où ces deux accesseurs : `schemas()` et `fiche(nom)` lisent la table des
+ * D'où ces deux accesseurs : `schemas()` et `ficheDe(nom)` lisent la table des
  * commandes inscrites, exactement comme les méthodes homonymes de la façade.
  * Il n'y a plus qu'une table, donc plus de divergence possible — pas « pas
  * encore constatée » : impossible (leçon n°79).
+ *
+ * ⚠️ ET LA REVUE FINALE A FERMÉ L'AUTRE MOITIÉ. La table des commandes
+ * inscrites ne pouvait garantir la cohérence que de ce qu'elle portait : dix
+ * commandes déclaraient leur schéma CHEZ ELLES, donc `SCHEMAS` — la table que
+ * le MCP servira — les ignorait. Depuis, chaque commande s'ouvre sur
+ * `...fiche('son.nom')` (`schema.ts`), qui étale les quatre champs de la
+ * table : il n'y a plus d'endroit où écrire une description qui ne soit pas
+ * celle-là.
  *
  * Effet de bord heureux : la lecture passe par une `Map`, qui n'a pas de
  * chaîne de prototypes. Le trou de `SCHEMAS['toString']` — qui rendait la
@@ -35,31 +47,28 @@ export interface FicheCommande {
 export function commandesMeta(
   build: string,
   schemas: () => Record<string, FicheCommande>,
-  fiche: (nom: string) => FicheCommande | undefined,
+  ficheDe: (nom: string) => FicheCommande | undefined,
 ): Commande<never, unknown>[] {
   return [
     {
-      nom: 'api.version', mutante: false,
-      entree: SCHEMAS['api.version']!.entree,
-      description: SCHEMAS['api.version']!.description,
+      ...fiche('api.version'),
       executer: () => ({ version: VERSION_API, build }),
     },
     {
-      nom: 'api.schemas', mutante: false,
-      entree: SCHEMAS['api.schemas']!.entree,
-      description: SCHEMAS['api.schemas']!.description,
+      ...fiche('api.schemas'),
       executer: () => ({ version: VERSION_API, schemas: schemas() }),
     },
     {
-      nom: 'api.aide', mutante: false,
-      entree: SCHEMAS['api.aide']!.entree,
-      description: SCHEMAS['api.aide']!.description,
+      ...fiche('api.aide'),
       executer: (e: { commande: string }) => {
-        const f = fiche(e.commande)
+        const f = ficheDe(e.commande)
         if (f === undefined) {
           throw erreur('inconnu', `commande inconnue : ${e.commande}`, { connues: Object.keys(schemas()) })
         }
-        return { commande: e.commande, description: f.description, entree: f.entree, mutante: f.mutante }
+        return {
+          commande: e.commande, description: f.description, entree: f.entree,
+          mutante: f.mutante, durable: f.durable,
+        }
       },
     },
   ] as Commande<never, unknown>[]

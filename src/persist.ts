@@ -178,6 +178,13 @@ export interface SavedCamera {
  * texte — un registre vidé ne doit pas laisser sa méta derrière lui. C'est la
  * PRÉSENCE dans la `Map` qui dit « à écrire », jamais la valeur.
  */
+/**
+ * LE PLAFOND D'ATTENTE DU DÉBOUNCE, en millisecondes — le pire délai entre une
+ * marque et son écriture disque. Sa justification vit sur `schedule`, qui est
+ * le seul lecteur.
+ */
+const ATTENTE_MAX_MS = 5000
+
 export const CLES_META_API = ['objets', 'style', 'promptCanevas'] as const
 export type CleMetaApi = (typeof CLES_META_API)[number]
 
@@ -330,6 +337,11 @@ export class Persistence {
    */
   private metaApiDirty = new Map<CleMetaApi, unknown>()
   private timer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * L'INSTANT DE LA PREMIÈRE MARQUE DEPUIS LE DERNIER FLUSH (`0` = aucune) —
+   * c'est lui qui borne l'attente, voir `ATTENTE_MAX_MS` et `schedule`.
+   */
+  private premiereMarque = 0
   /** Désactivée en mode semis (?seed=) : canvas de test, pas de sauvegarde. */
   enabled = true
   /** Base OUVERTE (T4). Lue par la Galerie pour refuser de supprimer le
@@ -998,10 +1010,45 @@ export class Persistence {
     if (noeuds !== undefined) tx.objectStore('meta').put(noeuds, 'noeuds')
   }
 
+  /**
+   * LE DÉBOUNCE A UN PLAFOND, ET SANS LUI IL N'EN AVAIT AUCUN.
+   *
+   * ⚠️ UN DÉBOUNCE PUR REPOUSSE À L'INFINI. Chaque marque relançait les 800 ms :
+   * une salve régulière plus rapide que ça — vingt `style.definir` espacés de
+   * 300 ms, ce qu'un agent fait sans y penser en réglant un kit — repoussait
+   * l'écriture indéfiniment, ET AVEC ELLE les traits que la MAIN venait de
+   * poser, qui attendent dans la même file. Le pilotage pouvait donc retarder
+   * la sauvegarde du dessin de Reda aussi longtemps qu'il parlait, sans qu'un
+   * seul indicateur ne le dise. C'est la leçon n°36 par un chemin nouveau : le
+   * document et son disque divergent, et rien ne l'annonce.
+   *
+   * `ATTENTE_MAX_MS` est le pire délai qu'on accepte entre une marque et son
+   * écriture. Cinq secondes : six fois le débounce, assez pour que la salve la
+   * plus dense n'écrive pas à chaque frappe, très en deçà du temps qu'il faut à
+   * quelqu'un pour fermer un onglet — et la fermeture propre, elle, passe par
+   * `flushNow`, qui ne dépend pas de ce chiffre.
+   *
+   * ⚠️ AU-DELÀ DU PLAFOND ON NE FLUSHE PAS ICI : ON CESSE DE REPOUSSER. Appeler
+   * `flush()` depuis `schedule()` mettrait une transaction IndexedDB dans la
+   * tâche de l'appelant, et `schedule` est appelé par une vingtaine de sites
+   * dont certains touchent au relâché du pinceau — exactement ce que le
+   * débounce existe pour tenir hors du chemin chaud. Le minuteur déjà armé fait
+   * le travail : l'écriture a donc lieu au plus tard `ATTENTE_MAX_MS + 800` ms
+   * après la première marque, et jamais dans une tâche qu'on n'a pas choisie.
+   */
   private schedule(): void {
-    if (this.timer !== null) clearTimeout(this.timer)
+    const now = performance.now()
+    if (this.timer === null) {
+      this.premiereMarque = now
+    } else if (now - this.premiereMarque >= ATTENTE_MAX_MS) {
+      // Le minuteur en cours arrive à échéance : on le laisse écrire.
+      return
+    } else {
+      clearTimeout(this.timer)
+    }
     this.timer = setTimeout(() => {
       this.timer = null
+      this.premiereMarque = 0
       this.flush()
     }, 800)
   }
@@ -1027,6 +1074,8 @@ export class Persistence {
       clearTimeout(this.timer)
       this.timer = null
     }
+    // L'attente repart de zéro : ce qui suivra est une nouvelle salve.
+    this.premiereMarque = 0
     /**
      * ⚠️ LA PERTE SILENCIEUSE DE LA BASCULE (réserve 2 de la garde). Sous
      * connexion perdue, `flush` rend `null` exactement comme s'il n'y avait rien

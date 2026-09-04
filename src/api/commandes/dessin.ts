@@ -1,6 +1,5 @@
 import {
-  CHAMPS_PAR_FORME, DESCRIPTION_PRIMITIVE, REQUIS_PAR_FORME, SCHEMA_CHEMINS, SCHEMA_PRIMITIVE,
-  SCHEMA_TEXTE, SCHEMA_TRAIT, erreur, geometrieDe,
+  CHAMPS_PAR_FORME, REQUIS_PAR_FORME, fiche, erreur, geometrieDe,
   type Cadre, type CadreResolu, type Commande, type Forme,
 } from '../schema'
 /**
@@ -9,8 +8,9 @@ import {
  * dans ce fichier ne construit un point de forme, il n'y a que des appels.
  */
 import {
-  POINTS_MAX_BEZIER, TOL_PRIMITIVE, arcPoints, bezierPoints, ellipsePoints, etoilePoints,
-  linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints, tournerPoints,
+  POINTS_MAX_BEZIER, TOL_PRIMITIVE, arcPoints, bezierPoints, ellipsePoints, ellipseSegments,
+  etoilePoints, linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints,
+  tournerPoints,
 } from '../../primitives'
 import { estApiErreur } from '../file'
 import { boiteDesTraits, mondeX, mondeY, resoudreCadre, triadePourAddStroke, versMonde, versMondeDans } from '../cadre'
@@ -168,6 +168,29 @@ function echelle(z: number): string {
   return z < 1e4 ? String(Math.round(z * 1000) / 1000) : `10^${Math.round(Math.log10(z))}`
 }
 
+/**
+ * COMBIEN DE TEMPS `dessin.texte` ATTEND SES POLICES AVANT DE REFUSER.
+ *
+ * ⚠️ L'ATTENTE A CHANGÉ DE PLACE, ET C'EST TOUT L'OBJET DE CE CHIFFRE. Elle
+ * avait lieu dans `appeler`, AVANT la mise en file : le `await` rendait la main
+ * à la boucle d'événements, si bien qu'un `dessin.texte` soumis avant un
+ * `dessin.chemins` entrait en file APRÈS lui. La file est un FIFO, elle promet
+ * l'ordre de SOUMISSION, et le premier appel d'une session — celui qui paie les
+ * 176 ko de fontes — le cassait silencieusement : le texte se posait sous les
+ * traits censés venir après, avec des `opId` dans le désordre. Un ordre qui
+ * dépend du cache du navigateur est indiscernable d'un bug (leçon n°64).
+ *
+ * L'attente est donc DANS le pas, où elle ne double personne. Elle a un délai
+ * maximal parce qu'un pas ne peut pas attendre indéfiniment : un `fetch` de
+ * fontes qui ne revient jamais tiendrait la tête de file pour toujours, et la
+ * file entière avec elle. Cinq secondes : les fontes sont EMBARQUÉES (aucun
+ * réseau tiers), donc ce délai n'est pas un budget de téléchargement mais une
+ * borne de panne — au-delà, quelque chose est cassé et le dire vaut mieux que
+ * de se taire. `budget` et non `interne` : la façade n'a pas de bug, elle n'a
+ * pas eu ce qu'il lui faut à temps, et le message dit de rappeler.
+ */
+const POLICES_ATTENTE_MAX_MS = 5000
+
 export function commandesDessin(
   hote: ApiHote,
   session: Session,
@@ -196,6 +219,12 @@ export function commandesDessin(
    * fonctions vides, le rythme `vivant` n'existant pas encore.
    */
   compteurs: { point(): void; trait(): void },
+  /**
+   * LES POLICES EMBARQUÉES, DEMANDÉES ET MÉMOÏSÉES PAR `creerApi`. Appelée par
+   * `dessin.texte` DEPUIS SON PAS, jamais depuis `appeler` — voir la note de
+   * `POLICES_ATTENTE_MAX_MS`.
+   */
+  polices: () => Promise<void>,
 ): Commande<never, unknown>[] {
   const calqueVise = (demande: number | undefined): number => {
     const id = demande ?? hote.calqueCourant()
@@ -527,10 +556,7 @@ export function commandesDessin(
 
   return [
     {
-      nom: 'dessin.chemins', mutante: true,
-      entree: SCHEMA_CHEMINS,
-      description:
-        'Pose un ou plusieurs traits décrits en chemins SVG (M L H V C S Q T A Z) dans le cadre. C’est la commande principale : un trait = un `d`.',
+      ...fiche('dessin.chemins'),
       /**
        * DÉCOUPABLE AU GRAIN DU CHEMIN. Un `addStroke` ne se coupe pas en deux —
        * il écrirait un enregistrement à moitié fait dans le document. Un chemin
@@ -701,15 +727,15 @@ export function commandesDessin(
       },
     },
     {
-      nom: 'dessin.primitive', mutante: true,
-      entree: SCHEMA_PRIMITIVE,
-      description: DESCRIPTION_PRIMITIVE,
+      ...fiche('dessin.primitive'),
       /**
-       * ATOMIQUE, ET BORNÉE PAR SON SCHÉMA — même contrat que `dessin.trait`.
-       * `cotes` ≤ 64, `branches` ≤ 32 et `sommets` ≤ 256 plafonnent ce qu'un
-       * générateur peut rendre ; seule la bézier a une sortie que la tolérance
-       * gouverne, et elle est bornée par `POINTS_MAX_BEZIER` dans le générateur
-       * lui-même. UN trait, jamais un lot : rien à découper.
+       * ATOMIQUE, ET SA SORTIE EST BORNÉE FORME PAR FORME — même contrat que
+       * `dessin.trait`. `cotes` ≤ 64, `branches` ≤ 32 et `sommets` ≤ 256
+       * plafonnent ce que les générateurs à côtés peuvent rendre ; les courbes,
+       * dont la densité suit une tolérance, sont bornées dans le générateur
+       * (`POINTS_MAX_BEZIER` pour la bézier) ou au site d'appel
+       * (`ellipseSegments` clampé à 256, `nArc` à son quadruple). UN trait,
+       * jamais un lot : rien à découper.
        */
       executer: (e: EntreePrimitive) => {
         /**
@@ -758,6 +784,47 @@ export function commandesDessin(
               `${champ} : n’a pas de sens pour la forme « ${e.forme} » — elle lit ${geometrieDe(e.forme)}, plus les champs de cadrage et de style`)
           }
         }
+        /**
+         * UN ARC TROP COURT POUR ÊTRE UN ARC SE REFUSE ICI, ET LE CRITÈRE EST
+         * UNE LONGUEUR.
+         *
+         * ⚠️ UNE OUVERTURE NULLE PASSAIT TOUTES LES GARDES : deux nombres
+         * finis, deux champs obligatoires présents, aucun champ de trop.
+         * `arcPoints` rendait alors quarante-neuf points CONFONDUS, et le
+         * tessellateur recevait quarante-huit segments de direction indéfinie —
+         * un `0/0` par normale. Ce que ça pose est un pâté au rayon de la
+         * brosse, sous un `ok: true` et un `ids` d'un trait : le modèle croit
+         * avoir tracé un arc.
+         *
+         * ⚠️ MAIS `a0 === a1` NE FERMAIT LA DÉGÉNÉRESCENCE QU'À L'ÉGALITÉ
+         * EXACTE : `a1 = a0 + 1e-15` passait, et reposait les mêmes points
+         * confondus sous le même `ok`. Le critère juste est la LONGUEUR de
+         * l'arc — `|a1 − a0|` en radians × `r` — comparée à `TOL_PRIMITIVE`,
+         * la tolérance d'aplatissement des générateurs : sous elle, deux
+         * échantillons voisins sont le MÊME point pour tout le reste de la
+         * chaîne. C'est LA MÊME constante, et surtout pas une seconde écrite ici
+         * (leçon n°79). Les unités sont homogènes : un rayon d'entrée est en
+         * unités de cadre, et `TOL_PRIMITIVE` vaut « deux centièmes de l'unité
+         * de l'appelant » — la même que celle d'`errFleche` plus bas
+         * (leçon n°50).
+         *
+         * ⚠️ LA CONVERSION EST ÉCRITE EN CLAIR ET NON PAR `deg()` : celui-ci
+         * est déclaré plus bas, avec le reste du décodage des champs, et
+         * l'appeler d'ici serait une TDZ que le typecheck ne voit pas
+         * (leçon n°11). Remonter sa déclaration déplacerait le problème sans
+         * rien gagner : cette garde doit rester AVANT `resoudreCadre`.
+         *
+         * `entree-invalide` : c'est la demande qui ne peut pas être honorée
+         * telle qu'elle est écrite, et la corriger appartient à l'appelant. Le
+         * message dit la sortie : un tour complet se demande par `cercle`, qui
+         * existe pour ça.
+         */
+        if (e.forme === 'arc' && (Math.abs(e.a1! - e.a0!) * Math.PI * e.r!) / 180 < TOL_PRIMITIVE) {
+          throw erreur('entree-invalide',
+            `a0 = ${e.a0} et a1 = ${e.a1} : au rayon ${e.r}, cet arc est plus court que ` +
+            `${TOL_PRIMITIVE} unité de cadre et ne pose que des points confondus — écarte les ` +
+            'deux angles, agrandis le rayon, ou demande la forme « cercle »')
+        }
         const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         // L'API NE PEUT PAS FAIRE CE QUE LA MAIN NE PEUT PAS : même butée de
         // zoom que `dessin.chemins` et `dessin.trait`.
@@ -780,6 +847,43 @@ export function commandesDessin(
          */
         const n = (c: ChampNombre): number => e[c] as number
         const arrondi = e.coins ?? 0
+        /**
+         * LA DENSITÉ DES COURBES, CALCULÉE ET NON FIGÉE.
+         *
+         * ⚠️ L'ERREUR DE FLÈCHE EST CELLE DE LA BÉZIER, MOT POUR MOT — la même
+         * expression qu'à `case 'bezier'` un peu plus bas. C'est le point : une
+         * ellipse et une bézier posées par le même appel, avec la même brosse,
+         * n'ont aucune raison d'être échantillonnées à deux précisions
+         * différentes. `TOL_PRIMITIVE` est le plancher (la précision du trait) ;
+         * un centième de la taille de brosse le relève quand la brosse est
+         * large, parce qu'un écart plus fin que ça ne se voit pas sous l'encre.
+         *
+         * ⚠️ LES UNITÉS SONT HOMOGÈNES, ET C'EST CE QUI REND LE CALCUL LICITE :
+         * dans le cadre « mille », une unité de cadre EST un pixel de dessin
+         * (voir `CadreResolu`), donc le rayon, la tolérance et `size` se
+         * comparent sans conversion (leçon n°50).
+         *
+         * ⚠️ `nMax = 256` ET NON LES 128 PAR DÉFAUT. Le plafond MORD — c'est
+         * écrit dans `ellipseSegments` — et à cette erreur-là il mordrait dès
+         * une centaine d'unités de rayon, c'est-à-dire sur la plupart des
+         * cercles qu'un modèle dessine dans un cadre de mille. 256 est le même
+         * ordre que le plafond de sommets d'une polyligne, et reste seize fois
+         * sous `POINTS_MAX_BEZIER`.
+         */
+        const errFleche = Math.max(TOL_PRIMITIVE, profil.brosse.size * 0.01)
+        /**
+         * ⚠️ ARRONDI AU MULTIPLE DE 4 SUPÉRIEUR, ET C'EST UNE PROPRIÉTÉ, PAS UN
+         * ARRONDI DE CONFORT. `ellipsePoints` échantillonne aux angles
+         * `i · 2π / n` : quand `n` est multiple de 4, un échantillon tombe
+         * EXACTEMENT sur chacun des quatre demi-axes, donc la boîte de la forme
+         * est celle de ses rayons et un cercle est isotrope AU BIT. Le 64 figé
+         * d'hier l'était par accident ; un nombre adaptatif ne l'est pas, et le
+         * banc l'a dit tout de suite — un cercle de rayon 220 rendait
+         * 439,960 × 439,980, c'est-à-dire une ellipse qu'on avait demandée ronde
+         * (leçon n°76 : le neutre se prouve).
+         */
+        const segments = (rayon: number): number =>
+          Math.ceil(ellipseSegments(rayon, errFleche, 1, 256) / 4) * 4
         /**
          * ⚠️ TOUT SORT DE `src/primitives.ts`, SANS EXCEPTION. Cette commande
          * n'est qu'un aiguillage : elle lit les champs, convertit les degrés en
@@ -826,7 +930,10 @@ export function commandesDessin(
               break
             }
             case 'ellipse':
-              pts = ellipsePoints(n('cx'), n('cy'), n('rx'), n('ry'), 0, 1, p, rot)
+              // Le rayon qui gouverne la densité est le GRAND : c'est lui qui
+              // porte la plus grande flèche, donc lui qui décide.
+              pts = ellipsePoints(n('cx'), n('cy'), n('rx'), n('ry'), 0, 1, p, rot,
+                segments(Math.max(n('rx'), n('ry'))))
               centreRot = [n('cx'), n('cy')]
               break
             case 'cercle':
@@ -835,13 +942,42 @@ export function commandesDessin(
               // le rayon une fois. `rot` n'y est pas passé — faire tourner un
               // cercle autour de son centre ne change rien à sa géométrie mais
               // changerait ses OCTETS (leçon n°76 : le neutre se prouve).
-              pts = ellipsePoints(n('cx'), n('cy'), n('r'), n('r'), 0, 1, p, 0)
+              pts = ellipsePoints(n('cx'), n('cy'), n('r'), n('r'), 0, 1, p, 0, segments(n('r')))
               centreRot = [n('cx'), n('cy')]
               break
-            case 'arc':
-              pts = arcPoints(n('cx'), n('cy'), n('r'), deg(n('a0')), deg(n('a1')), p)
+            case 'arc': {
+              /**
+               * ⚠️ UN ARC N'EST PAS UN TOUR COMPLET, DONC SA DENSITÉ EST UNE
+               * FRACTION. `segments()` rend le nombre pour 2π ; on en prend la
+               * part que l'arc balaie, avec un plancher de 2 (un arc a au moins
+               * un segment, donc deux points). Le prendre entier aurait donné à
+               * un arc de dix degrés la densité d'un cercle entier, c'est-à-dire
+               * trente-six fois trop de points.
+               *
+               * ⚠️ ET LA FRACTION EST PLAFONNÉE, PARCE QUE `span` NE L'EST PAS
+               * PAR LUI-MÊME. Le schéma borne `a0` et `a1` à ±3 600°, mais un
+               * plafond de schéma ne protège que CET appelant-ci : le générateur
+               * doit tenir seul. Sans ce `min`, un span de dix tours demande dix
+               * fois la densité d'un cercle — dans une commande ATOMIQUE, que la
+               * file ne peut plus découper une fois lancée (contrat de
+               * `file.ts` : ce qui peut coûter plus que le budget doit être
+               * découpable).
+               *
+               * QUATRE TOURS DE DENSITÉ, et le chiffre se justifie : passé UN
+               * tour, l'arc se recouvre lui-même et un point de plus ne dessine
+               * rien. Le quadruple laisse donc toute la marge utile et borne la
+               * sortie à 4 × 256 + 1 = 1 025 points, l'ordre de grandeur des
+               * autres formes (leçon n°48 : la borne est dehors du domaine réel,
+               * pas dedans).
+               */
+              const span = Math.abs(deg(n('a1')) - deg(n('a0')))
+              const nArc = Math.min(
+                4 * segments(n('r')),
+                Math.max(2, Math.round((segments(n('r')) * span) / (Math.PI * 2))))
+              pts = arcPoints(n('cx'), n('cy'), n('r'), deg(n('a0')), deg(n('a1')), p, nArc)
               centreRot = [n('cx'), n('cy')]
               break
+            }
             case 'etoile':
               pts = etoilePoints(n('cx'), n('cy'), n('rExt'), n('rInt'), n('branches'), rot, p)
               centreRot = [n('cx'), n('cy')]
@@ -885,10 +1021,14 @@ export function commandesDessin(
          * une récursion terminée d'elle-même sur sa 4 096ᵉ feuille.
          *
          * ⚠️ ET IL NE VAUT QUE POUR LA BÉZIER. Toutes les autres formes ont un
-         * compte que leur SCHÉMA borne — `cotes` ≤ 64 fait 1 025 points,
+         * compte BORNÉ, par deux mécanismes selon la forme. Celles qui comptent
+         * des côtés le tiennent de leur SCHÉMA — `cotes` ≤ 64 fait 1 025 points,
          * `branches` ≤ 32 en fait autant, `sommets` ≤ 256 en fait 4 081, le
-         * rectangle arrondi 257 — donc le domaine annoncé est exactement celui
-         * qu'elles savent servir. Écrire ici un plafond commun ferait refuser en
+         * rectangle arrondi 257. Celles dont la densité suit le RAYON le
+         * tiennent d'`ellipseSegments`, qui clampe dans [24, 256] segments :
+         * c'est le cas de l'ellipse et du cercle, et de l'arc au QUADRUPLE de ce
+         * plafond (`nArc`), soit 1 025 points au plus. Dans les deux cas le
+         * domaine annoncé est exactement celui qu'elles savent servir. Écrire ici un plafond commun ferait refuser en
          * `budget` des entrées que le schéma déclare acceptables, c'est-à-dire
          * un mur d'usage à l'intérieur du contrat (leçon n°48).
          */
@@ -966,132 +1106,173 @@ export function commandesDessin(
       },
     },
     {
-      nom: 'dessin.texte', mutante: true,
-      entree: SCHEMA_TEXTE,
-      description:
-        'Pose un texte en CONTOURS de glyphes. `x` est le centre horizontal de la colonne, `y` la ligne de DÉPART ; `taille` est le corps et `largeur` la colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
+      ...fiche('dessin.texte'),
       /**
-       * ATOMIQUE, ET C'EST LE CHAMP `texte` DE `SCHEMA_TEXTE` QUI LE PAIE. Un
-       * bloc ne se coupe pas en deux — la mise en page d'un texte est un tout,
-       * et une reprise à l'intérieur laisserait la moitié d'un mot au document
-       * — donc le coût doit tenir dans une frame par CONSTRUCTION. Le plafond
-       * de ce champ n'est pas un chiffre rond : il est MESURÉ, et la table des
-       * mesures vit à côté de lui dans `schema.ts`.
+       * LA POSE EST ATOMIQUE ; L'ATTENTE DES POLICES NE L'EST PAS.
+       *
+       * ⚠️ LA POSE reste d'un bloc, et c'est le champ `texte` de `SCHEMA_TEXTE`
+       * qui le paie : une mise en page ne se coupe pas en deux, une reprise à
+       * l'intérieur laisserait la moitié d'un mot au document, donc le coût doit
+       * tenir dans une frame par CONSTRUCTION. Le plafond de ce champ n'est pas
+       * un chiffre rond : il est MESURÉ, et la table des mesures vit à côté de
+       * lui dans `schema.ts`.
+       *
+       * ⚠️ MAIS ELLE PASSE PAR `demarrer` QUAND MÊME, POUR L'ORDRE DE LA FILE.
+       * L'attente des fontes se faisait dans `appeler`, avant la mise en file :
+       * son `await` laissait passer les commandes soumises après elle. Ici, la
+       * commande entre en file à sa place, et c'est son PAS qui attend — voir
+       * `POLICES_ATTENTE_MAX_MS`. Les pas d'attente ne coûtent rien (deux
+       * lectures de champ) et n'écrivent rien, d'où l'absence d'`annule()`.
        */
-      executer: (e: {
+      demarrer: (e: {
         cadre?: Cadre; x: number; y: number; texte: string
         police?: string; taille: number; largeur?: number
         couleur?: string; style?: string; opacite?: number
         alignement?: 'gauche' | 'centre' | 'droite' | 'justifie'
         calqueId?: number; objet?: string
       }) => {
-        const r = resoudreCadre(e.cadre ?? session.cadre, hote)
         /**
-         * ⚠️ LE TEXTE VIT EN REPÈRE DE RACINE, et c'est le moteur qui le dit :
-         * le poseur de bloc écrit `nd = 0` en dur, jamais le nœud du regard,
-         * parce que la boîte de composition tout entière (son ancre, son
-         * `zoomBase`, ses projections) est exprimée en racine. Un cadre profond
-         * ne peut donc pas encore recevoir de texte, et on le DIT plutôt que de
-         * poser les glyphes à 2³² de leur place.
-         *
-         * `budget` et non `verrou` : rien n'est verrouillé, c'est une portée que
-         * le module de texte n'a pas encore. Le message donne la RÈGLE et la
-         * SORTIE, pas seulement le refus (leçon n°64).
+         * LA DEMANDE PART AU PREMIER PAS, ET ELLE EST MÉMOÏSÉE CHEZ L'APPELANT
+         * (`creerApi`) : dix `dessin.texte` ne font qu'un chargement. Le
+         * `then` n'écrit que deux champs locaux — rien de ce qu'il touche ne
+         * survit à la commande.
          */
-        if (r.nd !== 0) {
-          throw erreur('budget',
-            `dessin.texte : texte en racine seulement — le module de texte vit en repère de racine, et ce cadre est dans le nœud ${r.nd}. Utilise dessin.chemins, ou un cadre de racine.`)
+        const debut = performance.now()
+        let pretes = false
+        let echec: string | null = null
+        void polices().then(
+          () => { pretes = true },
+          (err: unknown) => { echec = err instanceof Error ? err.message : String(err) },
+        )
+        /** Nommée `pose` et non `res` : `poser()` déclare son propre `res`
+         * (le bilan du module de texte), et deux `res` imbriqués sont un piège
+         * que le typecheck ne voit pas (leçon n°11). */
+        let pose: unknown = null
+        const poser = (): unknown => {
+          const r = resoudreCadre(e.cadre ?? session.cadre, hote)
+          /**
+           * ⚠️ LE TEXTE VIT EN REPÈRE DE RACINE, et c'est le moteur qui le dit :
+           * le poseur de bloc écrit `nd = 0` en dur, jamais le nœud du regard,
+           * parce que la boîte de composition tout entière (son ancre, son
+           * `zoomBase`, ses projections) est exprimée en racine. Un cadre profond
+           * ne peut donc pas encore recevoir de texte, et on le DIT plutôt que de
+           * poser les glyphes à 2³² de leur place.
+           *
+           * `budget` et non `verrou` : rien n'est verrouillé, c'est une portée que
+           * le module de texte n'a pas encore. Le message donne la RÈGLE et la
+           * SORTIE, pas seulement le refus (leçon n°64).
+           */
+          if (r.nd !== 0) {
+            throw erreur('budget',
+              `dessin.texte : texte en racine seulement — le module de texte vit en repère de racine, et ce cadre est dans le nœud ${r.nd}. Utilise dessin.chemins, ou un cadre de racine.`)
+          }
+          const layerId = calqueVise(e.calqueId)
+          const centre = versMonde(r, e.x, e.y)
+          /**
+           * LE PRESET N'EST LU QUE POUR SA COULEUR ET SON OPACITÉ, et le schéma
+           * dit déjà pourquoi : un contour de glyphe est posé avec une brosse fixe
+           * à rayon baké, pas avec celle du dessinateur. `profilDuStyle` est quand
+           * même le chemin — c'est lui qui REFUSE un preset inconnu en nommant les
+           * connus, et se le réécrire ici en aurait fait un second refus à tenir
+           * d'accord (leçon n°79). Sans `style`, on ne l'appelle pas : il exigerait
+           * une brosse et une taille que cette commande n'a pas.
+           */
+          const preset = e.style === undefined ? null : profilDuStyle(kit(), { style: e.style }, hote)
+          const n0 = hote.strokes.length
+          /**
+           * LE POSEUR DE BLOC ÉCRIT DANS LE CALQUE ACTIF (c'est le chemin du
+           * bouton, et on ne s'en écarte pas) : un `calqueId` demandé ne peut donc
+           * être honoré qu'en empruntant l'actif le temps de l'appel.
+           *
+           * L'EMPRUNT REND UNE FONCTION, ET ELLE EST APPELÉE DANS UN `finally` :
+           * elle remet l'actif ET la sélection secondaire que `setActive` mord au
+           * passage. Tout se passe dans la même tâche JS, sans frame entre les
+           * deux — mais un refus qui laisserait le calque courant déplacé
+           * changerait l'outil du dessinateur sous sa main (leçon n°49).
+           */
+          const rendreLeCalque = hote.emprunterCalque(layerId)
+          let res: ReturnType<ApiHote['poserTexte']>
+          try {
+            res = hote.poserTexte({
+              centre,
+              texte: e.texte,
+              police: e.police,
+              /**
+               * ⚠️ LE CORPS PART EN UNITÉS MONDE, et la conversion vers les px de
+               * dessin appartient au module de texte — lui seul connaît le zoom
+               * que la composition va figer. `e.taille` est en unités de cadre,
+               * `r.u` est le facteur monde-par-unité-de-cadre : le produit est une
+               * longueur de MONDE, et c'est la seule grandeur qui traverse la
+               * porte sans ambiguïté (leçon n°50).
+               */
+              tailleMonde: e.taille * r.u,
+              // La largeur suit la MÊME conversion que le corps : unités de cadre
+              // → monde par `r.u`. C'est elle qui rend la césure indépendante du
+              // zoom auquel l'utilisateur regardait.
+              largeurMonde: e.largeur === undefined ? undefined : e.largeur * r.u,
+              alignement: e.alignement,
+              // Sans couleur ni preset, le module de texte prend la couleur ACTIVE
+              // de la palette — le comportement du bouton, et donc le seul que
+              // l'utilisateur reconnaîtra.
+              couleur: e.couleur ?? preset?.couleur,
+              opacite: e.opacite ?? preset?.alpha,
+            })
+          } finally {
+            rendreLeCalque()
+          }
+          /**
+           * LE REFUS DU MODULE DE TEXTE EST RENDU TEL QU'IL EST NÉ, code compris.
+           * Le réécrire en `interne` aurait dit « la façade a un bug » pour un
+           * corps hors bornes ou un calque verrouillé — deux refus que l'appelant
+           * corrige, et qu'un code fourre-tout lui aurait cachés (leçon n°78 : un
+           * refus déjà chiffré ne se réécrit pas plus mal).
+           */
+          if (!res.ok) throw erreur(res.code ?? 'interne', `texte refusé — ${res.raison ?? 'raison inconnue'}`)
+          /**
+           * LES IDS SONT LUS SUR LE DOCUMENT, jamais comptés d'après ce qu'on
+           * croit avoir demandé : c'est le poseur qui décide combien de contours
+           * un « É » fait (leçon n°48).
+           */
+          const ids: number[] = []
+          for (let id = n0; id < hote.strokes.length; id++) {
+            if (!hote.strokes[id]!.deleted) ids.push(id)
+          }
+          /**
+           * ⚠️ AUCUNE OP D'HISTORIQUE N'EST POUSSÉE ICI. Le poseur de bloc en a
+           * déjà poussé UNE — un `batch` qui retire tout le bloc d'un seul ⌘Z —
+           * et en ajouter une seconde ferait diverger la pile du document (leçon
+           * n°36). L'`opId` rendu est celui de CE pas-là, que l'hôte remonte ;
+           * sous un lot ouvert, c'est celui du lot, comme partout ailleurs. Et
+           * l'op du NOMMAGE gagne quand elle existe : elle est poussée après, donc
+           * c'est elle que le premier `historique.annuler` retire.
+           */
+          const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
+          hote.repeindre()
+          return { ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? res.opId }
         }
-        const layerId = calqueVise(e.calqueId)
-        const centre = versMonde(r, e.x, e.y)
-        /**
-         * LE PRESET N'EST LU QUE POUR SA COULEUR ET SON OPACITÉ, et le schéma
-         * dit déjà pourquoi : un contour de glyphe est posé avec une brosse fixe
-         * à rayon baké, pas avec celle du dessinateur. `profilDuStyle` est quand
-         * même le chemin — c'est lui qui REFUSE un preset inconnu en nommant les
-         * connus, et se le réécrire ici en aurait fait un second refus à tenir
-         * d'accord (leçon n°79). Sans `style`, on ne l'appelle pas : il exigerait
-         * une brosse et une taille que cette commande n'a pas.
-         */
-        const preset = e.style === undefined ? null : profilDuStyle(kit(), { style: e.style }, hote)
-        const n0 = hote.strokes.length
-        /**
-         * LE POSEUR DE BLOC ÉCRIT DANS LE CALQUE ACTIF (c'est le chemin du
-         * bouton, et on ne s'en écarte pas) : un `calqueId` demandé ne peut donc
-         * être honoré qu'en empruntant l'actif le temps de l'appel.
-         *
-         * L'EMPRUNT REND UNE FONCTION, ET ELLE EST APPELÉE DANS UN `finally` :
-         * elle remet l'actif ET la sélection secondaire que `setActive` mord au
-         * passage. Tout se passe dans la même tâche JS, sans frame entre les
-         * deux — mais un refus qui laisserait le calque courant déplacé
-         * changerait l'outil du dessinateur sous sa main (leçon n°49).
-         */
-        const rendreLeCalque = hote.emprunterCalque(layerId)
-        let res: ReturnType<ApiHote['poserTexte']>
-        try {
-          res = hote.poserTexte({
-            centre,
-            texte: e.texte,
-            police: e.police,
-            /**
-             * ⚠️ LE CORPS PART EN UNITÉS MONDE, et la conversion vers les px de
-             * dessin appartient au module de texte — lui seul connaît le zoom
-             * que la composition va figer. `e.taille` est en unités de cadre,
-             * `r.u` est le facteur monde-par-unité-de-cadre : le produit est une
-             * longueur de MONDE, et c'est la seule grandeur qui traverse la
-             * porte sans ambiguïté (leçon n°50).
-             */
-            tailleMonde: e.taille * r.u,
-            // La largeur suit la MÊME conversion que le corps : unités de cadre
-            // → monde par `r.u`. C'est elle qui rend la césure indépendante du
-            // zoom auquel l'utilisateur regardait.
-            largeurMonde: e.largeur === undefined ? undefined : e.largeur * r.u,
-            alignement: e.alignement,
-            // Sans couleur ni preset, le module de texte prend la couleur ACTIVE
-            // de la palette — le comportement du bouton, et donc le seul que
-            // l'utilisateur reconnaîtra.
-            couleur: e.couleur ?? preset?.couleur,
-            opacite: e.opacite ?? preset?.alpha,
-          })
-        } finally {
-          rendreLeCalque()
+        return {
+          pas(): boolean {
+            if (echec !== null) {
+              throw erreur('interne', `dessin.texte : polices illisibles — ${echec}`)
+            }
+            if (!pretes) {
+              const attendu = performance.now() - debut
+              if (attendu > POLICES_ATTENTE_MAX_MS) {
+                throw erreur('budget',
+                  `dessin.texte : polices pas prêtes après ${Math.round(attendu)} ms ` +
+                  `(plafond ${POLICES_ATTENTE_MAX_MS}) — rappelle la commande`)
+              }
+              return false
+            }
+            pose = poser()
+            return true
+          },
+          sortie: () => pose,
         }
-        /**
-         * LE REFUS DU MODULE DE TEXTE EST RENDU TEL QU'IL EST NÉ, code compris.
-         * Le réécrire en `interne` aurait dit « la façade a un bug » pour un
-         * corps hors bornes ou un calque verrouillé — deux refus que l'appelant
-         * corrige, et qu'un code fourre-tout lui aurait cachés (leçon n°78 : un
-         * refus déjà chiffré ne se réécrit pas plus mal).
-         */
-        if (!res.ok) throw erreur(res.code ?? 'interne', `texte refusé — ${res.raison ?? 'raison inconnue'}`)
-        /**
-         * LES IDS SONT LUS SUR LE DOCUMENT, jamais comptés d'après ce qu'on
-         * croit avoir demandé : c'est le poseur qui décide combien de contours
-         * un « É » fait (leçon n°48).
-         */
-        const ids: number[] = []
-        for (let id = n0; id < hote.strokes.length; id++) {
-          if (!hote.strokes[id]!.deleted) ids.push(id)
-        }
-        /**
-         * ⚠️ AUCUNE OP D'HISTORIQUE N'EST POUSSÉE ICI. Le poseur de bloc en a
-         * déjà poussé UNE — un `batch` qui retire tout le bloc d'un seul ⌘Z —
-         * et en ajouter une seconde ferait diverger la pile du document (leçon
-         * n°36). L'`opId` rendu est celui de CE pas-là, que l'hôte remonte ;
-         * sous un lot ouvert, c'est celui du lot, comme partout ailleurs. Et
-         * l'op du NOMMAGE gagne quand elle existe : elle est poussée après, donc
-         * c'est elle que le premier `historique.annuler` retire.
-         */
-        const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
-        hote.repeindre()
-        return { ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? res.opId }
       },
     },
     {
-      nom: 'dessin.trait', mutante: true,
-      entree: SCHEMA_TRAIT,
-      description:
-        'Pose UN trait à partir de points bruts [[x, y, p?], …] dans le cadre. Le niveau brut : rejeu de gestes, bancs bit-identiques au semis.',
+      ...fiche('dessin.trait'),
       /**
        * ATOMIQUE, ET BORNÉ PAR SON SCHÉMA. `executer` est réservé à ce qui est
        * borné par construction (contrat de `file.ts`) : `points` porte son

@@ -1,4 +1,4 @@
-import { OBJET_MEMBRES_MAX, SCHEMAS, erreur, type Commande } from '../schema'
+import { OBJET_MEMBRES_MAX, fiche, erreur, type Commande } from '../schema'
 import type { ApiHote } from '../hote'
 
 /**
@@ -46,15 +46,11 @@ export const CALQUE_TRAITS_MAX = OBJET_MEMBRES_MAX
 export function commandesCalques(hote: ApiHote): Commande<never, unknown>[] {
   return [
     {
-      nom: 'calques.lister', mutante: false,
-      entree: SCHEMAS['calques.lister']!.entree,
-      description: SCHEMAS['calques.lister']!.description,
+      ...fiche('calques.lister'),
       executer: () => ({ calques: hote.calques(), actif: hote.calqueCourant() }),
     },
     {
-      nom: 'calques.creer', mutante: true,
-      entree: SCHEMAS['calques.creer']!.entree,
-      description: SCHEMAS['calques.creer']!.description,
+      ...fiche('calques.creer'),
       executer: (e: { nom?: string; auDessusDe?: number }) => {
         const sous = e.auDessusDe ?? hote.calqueCourant()
         // LE REFUS AVANT LA CRÉATION, et il distingue ses deux causes : un
@@ -68,9 +64,7 @@ export function commandesCalques(hote: ApiHote): Commande<never, unknown>[] {
       },
     },
     {
-      nom: 'calques.modifier', mutante: true,
-      entree: SCHEMAS['calques.modifier']!.entree,
-      description: SCHEMAS['calques.modifier']!.description,
+      ...fiche('calques.modifier'),
       executer: (e: { id: number; visible?: boolean; opacite?: number; fusion?: string; actif?: boolean }) => {
         if (
           e.visible === undefined && e.opacite === undefined &&
@@ -89,9 +83,7 @@ export function commandesCalques(hote: ApiHote): Commande<never, unknown>[] {
       },
     },
     {
-      nom: 'calques.supprimer', mutante: true,
-      entree: SCHEMAS['calques.supprimer']!.entree,
-      description: SCHEMAS['calques.supprimer']!.description,
+      ...fiche('calques.supprimer'),
       /**
        * ATOMIQUE, ET BORNÉE PAR SON ENTRÉE — voir `CALQUE_TRAITS_MAX`. La
        * découpe est interdite ici (elle laisserait un calque à moitié vidé sans
@@ -138,9 +130,7 @@ export function commandesCalques(hote: ApiHote): Commande<never, unknown>[] {
       },
     },
     {
-      nom: 'calques.reordonner', mutante: true,
-      entree: SCHEMAS['calques.reordonner']!.entree,
-      description: SCHEMAS['calques.reordonner']!.description,
+      ...fiche('calques.reordonner'),
       executer: (e: { ordre: number[] }) => {
         const opId = hote.reordonnerCalques(e.ordre)
         if (opId === null) {

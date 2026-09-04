@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Commande } from '../schema'
+import { fiche, erreur, type Commande } from '../schema'
 
 /**
  * `perf.mesurer` EST TRAITÉE HORS FILE — l'interception vit dans `creerApi`.
@@ -17,9 +17,7 @@ import { SCHEMAS, erreur, type Commande } from '../schema'
 export function commandesPerf(): Commande<never, unknown>[] {
   return [
     {
-      nom: 'perf.mesurer', mutante: false,
-      entree: SCHEMAS['perf.mesurer']!.entree,
-      description: SCHEMAS['perf.mesurer']!.description,
+      ...fiche('perf.mesurer'),
       executer: () => {
         throw erreur('interne', 'perf.mesurer est traitée hors file — ce chemin est inatteignable')
       },

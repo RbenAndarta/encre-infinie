@@ -8,9 +8,20 @@ export interface Preset {
   opacite: number
 }
 
+/**
+ * ⚠️ PAS DE `palette` ICI, ET C'EST UN RETRAIT ASSUMÉ. Le champ existait, il
+ * était relu du disque, sérialisé, rendu par `style.kit` et par
+ * `document.infos` — et AUCUNE commande ne l'écrivait jamais. Il valait donc
+ * `[]` en permanence : un modèle y aurait lu une donnée vivante et vide,
+ * c'est-à-dire « ce canevas n'a pas de couleurs », alors que la façade ne sait
+ * simplement pas répondre à la question (leçon n°48 — ce qu'on affirme se
+ * prouve, et une sortie toujours vide n'affirme rien). Une clé `palette`
+ * présente dans un vieux `.encre` est TOLÉRÉE et ignorée en silence : elle
+ * n'est pas une erreur du dessinateur, et l'avertir d'un champ qu'il n'a jamais
+ * rempli ne l'aiderait pas.
+ */
 export interface Kit {
   presets: Record<string, Preset>
-  palette: string[]
   prompt: string
 }
 
@@ -27,7 +38,7 @@ export interface Kit {
  * indexée par des noms libres la rouvre. Sans prototype, une clef est une clef.
  */
 export function kitVide(): Kit {
-  return { presets: Object.create(null) as Record<string, Preset>, palette: [], prompt: '' }
+  return { presets: Object.create(null) as Record<string, Preset>, prompt: '' }
 }
 
 /** Ce nom désigne-t-il un preset RÉELLEMENT défini ? `Object.hasOwn` et non une
@@ -48,6 +59,28 @@ const HEX = new RegExp(MOTIF_HEX)
 
 /** Le plafond du NOM d'un preset — celui du schéma, LU chez lui. */
 const NOM_MAX = BORNES_STYLE.nom.max
+
+/**
+ * COMBIEN DE PRESETS UN KIT PORTE — et c'est un plafond, pas une suggestion.
+ *
+ * ⚠️ IL N'Y EN AVAIT AUCUN. `style.definir` écrit une clef dans un objet et
+ * range le kit entier à chaque appel : mille appels faisaient mille presets,
+ * un kit sérialisé de plusieurs dizaines de kilooctets réécrit à CHAQUE
+ * autosave, et une méta qui grossit sans borne dans un document qu'on ne peut
+ * plus alléger que preset par preset. Rien n'y refusait, donc rien ne le
+ * disait.
+ *
+ * 64 : c'est l'ordre de grandeur des autres plafonds de collection de la façade
+ * (64 calques, 64 chemins par appel, 64 côtés d'un polygone), et très au-delà de
+ * ce qu'un canevas nomme — une palette de dessinateur tient en une douzaine de
+ * styles. Un kit qui le dépasse ne décrit plus une intention, il accumule.
+ *
+ * ⚠️ IL S'APPLIQUE AUX DEUX PORTES, comme les bornes de champ : `style.definir`
+ * refuse en le NOMMANT, et `chargerKit` — la relecture d'une méta qui ne passe
+ * par aucun schéma — coupe au même chiffre en le disant dans la console. Une
+ * seule borne, deux portes (le motif de `NOM_MAX` et de `PROMPT_MAX`).
+ */
+export const PRESETS_MAX = 64
 
 /**
  * REMET LE KIT DANS L'ÉTAT DU DOCUMENT OUVERT — appelée par la façade à chaque
@@ -71,10 +104,9 @@ const NOM_MAX = BORNES_STYLE.nom.max
  */
 export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): void {
   kit.presets = Object.create(null) as Record<string, Preset>
-  kit.palette = []
   kit.prompt = typeof brutPrompt === 'string' ? brutPrompt.slice(0, PROMPT_MAX) : ''
   if (typeof brutStyle !== 'object' || brutStyle === null) return
-  const src = brutStyle as { v?: unknown; presets?: unknown; palette?: unknown }
+  const src = brutStyle as { v?: unknown; presets?: unknown }
   /**
    * ⚠️ LE NUMÉRO DE FORME EST RELU, sinon il ne sert à rien. `serialiserKit`
    * écrit `v: 1` pour qu'une relecture future sache ce qu'elle lit : ne jamais
@@ -86,13 +118,13 @@ export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): v
     console.warn(`[encre] style : forme de kit inconnue (v = ${String(src.v)}) — kit ignoré`)
     return
   }
-  if (Array.isArray(src.palette)) {
-    kit.palette = src.palette.filter((c): c is string => typeof c === 'string' && HEX.test(c))
-  }
+  // Une `palette` écrite par une version antérieure est LUE ET JETÉE ici, sans
+  // un mot : voir la note de `Kit`. Elle n'empêche pas le reste du kit d'ouvrir.
   if (typeof src.presets !== 'object' || src.presets === null) return
   let ignores = 0
   let repares = 0
   let ecrases = 0
+  let trop = 0
   for (const [nom, brut] of Object.entries(src.presets as Record<string, unknown>)) {
     if (typeof brut !== 'object' || brut === null) {
       ignores++
@@ -122,14 +154,22 @@ export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): v
      */
     const clef = nom.slice(0, NOM_MAX)
     if (Object.hasOwn(kit.presets, clef)) ecrases++
+    // LE PLAFOND VAUT AUSSI À LA RELECTURE : une méta écrite par une version
+    // sans borne, ou trafiquée, ne doit pas rentrer par la porte de derrière ce
+    // que `style.definir` refuse à l'entrée.
+    if (!Object.hasOwn(kit.presets, clef) && Object.keys(kit.presets).length >= PRESETS_MAX) {
+      trop++
+      continue
+    }
     kit.presets[clef] = { brosse, taille, couleur, opacite }
   }
   // UN SEUL avertissement pour tout le chargement, comme le registre d'objets :
   // une méta trafiquée de mille entrées ne doit pas produire mille lignes.
-  if (ignores > 0 || repares > 0 || ecrases > 0) {
+  if (ignores > 0 || repares > 0 || ecrases > 0 || trop > 0) {
     console.warn(
       `[encre] style : ${ignores} preset(s) ignoré(s), ${repares} champ(s) remis à l’usine,` +
-      ` ${ecrases} nom(s) écrasé(s) par troncature à ${NOM_MAX} caractères`)
+      ` ${ecrases} nom(s) écrasé(s) par troncature à ${NOM_MAX} caractères,` +
+      ` ${trop} au-delà du plafond de ${PRESETS_MAX}`)
   }
 }
 
@@ -142,8 +182,8 @@ export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): v
  * (`promptCanevas`), parce qu'un prompt de plusieurs milliers de caractères
  * réécrit à chaque frappe n'a pas à faire repartir tout le kit avec lui.
  */
-export function serialiserKit(kit: Kit): { v: 1; presets: Record<string, Preset>; palette: string[] } {
-  return { v: 1, presets: { ...kit.presets }, palette: [...kit.palette] }
+export function serialiserKit(kit: Kit): { v: 1; presets: Record<string, Preset> } {
+  return { v: 1, presets: { ...kit.presets } }
 }
 
 /**

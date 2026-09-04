@@ -124,7 +124,7 @@ le `reste` de traits non cuits d'une capture refusée, la `cause` d'un import.
 | commande | entrée | sortie |
 |---|---|---|
 | `api.version` | — | `{ version, build }` |
-| `api.schemas` | — | la table complète : `{ entree, description, mutante }` par commande |
+| `api.schemas` | — | la table complète : `{ entree, description, mutante, durable }` par commande — `mutante` : la commande rend un `opId` et entre dans un lot ; `durable` : elle écrit sur le disque **hors historique** (`style.definir`, `style.oublier`, `style.promptDefinir`, `objets.nommer`…), donc `⌘Z` ne la rend pas |
 | `api.aide` | `{ commande }` | la description d'une commande |
 
 ### `session.*` — le contexte
@@ -267,7 +267,16 @@ seul fichier.
 
 `fichiers.importer` **REMPLACE** le document courant, historique compris. Une
 copie de sécurité du document remplacé est téléchargée d'abord ; si cette copie
-échoue, l'import est annulé et rien n'est touché.
+échoue, l'import est annulé et rien n'est touché. Le décodage est **découpé
+par tranches** comme l'encodage, une poignée par frame : un fichier de 80 Mo
+ne bloque pas la pointe.
+
+**Le fichier EST le document, métas comprises.** Un `.encre` porte le registre
+d'objets, le kit de style et le prompt du canevas : exporter puis réimporter
+rend des noms qui désignent encore leur encre. Et un `.encre` qui **ne porte
+pas** ces clés — un fichier d'avant cette version, ou d'une autre application —
+les **efface** à l'import : c'est la clé absente qui décide, jamais l'état
+d'avant. Sans cela, un registre hérité désignerait l'encre d'un autre dessin.
 
 ---
 
@@ -412,6 +421,7 @@ pendant qu'un lot est ouvert, ses traits entrent dans le même pas d'annulation.
 | membres d'un objet pour une **échelle ou une rotation** | 256 |
 | traits d'un calque supprimable en un pas | 2 048 |
 | calques | 64 |
+| presets d'un kit | 64 — le plafond refuse une entrée **neuve**, jamais la mise à jour d'un preset existant |
 | octets d'un `.encre` importé | 80 Mo (base64) |
 | octets d'un `.encre` rendus en ligne à l'export | 4 Mo |
 
@@ -446,8 +456,19 @@ découpable, donc c'est la taille bornée des schémas qui la garde sous les 3 m
   document ne le garde pas. Redonne-la au rejeu.
 - **`objets.supprimer` oublie le nom**, et `⌘Z` ne le rend pas : l'encre revient,
   le nom non. Renomme-le si tu en as besoin.
-- **La `palette` du kit est toujours vide** pour l'instant : seuls les presets
-  et le prompt y vivent.
+- **Le kit n'a pas de `palette`.** Aucune commande n'en écrit une, donc
+  `style.kit` ne la rend pas et le fichier ne la porte pas ; une clé `palette`
+  lue dans un vieux `.encre` est tolérée et ignorée. Seuls les presets et le
+  prompt vivent dans le kit.
+- **`session.etat` rend `clients`, et il vaut toujours `0`** : c'est la couture
+  du pont MCP, que personne n'écrit encore dans l'onglet seul.
+- **Un `arc` d'ouverture nulle (`a0 === a1`) est refusé**, en `entree-invalide`
+  et en nommant la sortie : il ne poserait qu'un point. Cercles, ellipses et
+  arcs sont échantillonnés **selon leur rayon** (un point par demi-axe garanti,
+  compte borné) — deux cercles de même rayon ont exactement les mêmes points.
+- **L'autosave a un plafond d'attente.** Un modèle qui écrit une méta plus
+  souvent que toutes les 800 ms ne repousse plus l'écriture du disque
+  indéfiniment : elle a lieu au plus tard ~6 s après la première marque.
 - **`camera.allerRepere` sans `instantane` GLISSE** sur plusieurs frames. La
   pose rendue est alors la pose **visée**, et `enCoursDAtteinte` vaut vrai.
   Rappelle `camera.pose` pour lire la pose réellement atteinte.

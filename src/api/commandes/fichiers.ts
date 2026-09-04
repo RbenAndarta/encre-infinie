@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Commande } from '../schema'
+import { fiche, erreur, type ApiErreur, type Commande } from '../schema'
 import type { ApiHote } from '../hote'
 
 /**
@@ -49,12 +49,89 @@ const OCTETS_EN_LIGNE_MAX = 4 * 1024 * 1024
  */
 const TRANCHE_B64 = 32766
 
+/**
+ * LA TRANCHE DE DÉCODAGE, EN CARACTÈRES — et **c'est un multiple de 4**, parce
+ * qu'`atob` lit le base64 par groupes de quatre caractères : une tranche mal
+ * découpée décalerait tout ce qui suit d'un ou deux bits, et rendrait un
+ * fichier illisible sans qu'aucun refus ne le dise.
+ *
+ * ⚠️ ELLE EST DÉRIVÉE DE `TRANCHE_B64`, PAS CHOISIE. Quatre caractères font
+ * trois octets : `32 766 / 3 × 4` = 43 688 caractères produisent exactement les
+ * 32 766 octets que l'encodage consomme par tranche. Les deux sens de la
+ * conversion coûtent donc le même travail par pas, et il n'y a qu'UN chiffre à
+ * régler le jour où la mesure changera (leçon n°79). Écrire « 32 766 » ici
+ * aurait été plus symétrique à l'œil et faux : 32 766 n'est pas un multiple
+ * de 4.
+ *
+ * ⚠️ SEULE LA DERNIÈRE TRANCHE PEUT NE PAS L'ÊTRE, et c'est correct : le reste
+ * de la chaîne est son dernier groupe, avec ou sans son `=` de bourrage —
+ * `atob` accepte les deux, et il n'y a rien derrière lui à décaler.
+ */
+const TRANCHE_B64_CAR = (TRANCHE_B64 / 3) * 4
+
+/**
+ * LE REFUS D'UNE TRANCHE DE BASE64, ET IL NOMME LA CAUSE LA PLUS PROBABLE.
+ *
+ * `atob` implémente le *forgiving-base64 decode* : il RETIRE d'abord tous les
+ * blancs ASCII. Un base64 MIME sur 76 colonnes — ce que rend n'importe quel
+ * encodeur en ligne de commande, ou un copier-coller depuis un fichier texte —
+ * est donc parfaitement décodable D'UN BLOC, mais plus par TRANCHES : la
+ * longueur EFFECTIVE de chaque tranche n'est plus un multiple de 4, et selon le
+ * nombre de blancs qu'elle porte, `atob` jette ou décode moins d'octets que
+ * prévu en décalant tout ce qui suit. Les deux issues arrivaient sous le même
+ * « ce n'est pas du base64 valide », ou pire, plus loin, sous un « fichier
+ * illisible » qui ne disait pas quoi corriger.
+ *
+ * ⚠️ LE TEST DE BLANCS NE TOURNE QUE SUR LE CHEMIN DE REFUS, jamais dans la
+ * boucle de décodage : une commande qui réussit ne le paie pas. Et la chaîne
+ * n'est pas nettoyée à l'entrée — ce serait un parcours de plus sur 80 Mo, dans
+ * un pas budgété à 3 ms, pour un cas d'usage que le message suffit à corriger.
+ */
+function refusTranche(tranche: string): ApiErreur {
+  return /\s/.test(tranche)
+    ? erreur('entree-invalide',
+      'encre : le base64 contient des espaces ou des retours à la ligne — envoie-le d’un seul tenant')
+    : erreur('entree-invalide', 'encre : ce n’est pas du base64 valide')
+}
+
+/**
+ * LE BILAN DU MOTEUR, TRADUIT EN L'UN DES SIX CODES.
+ *
+ * ⚠️ UN REFUS EST UNE ERREUR, JAMAIS UNE SORTIE `{ ok: false }`. Le moteur, lui,
+ * parle en toasts et rend un bilan ; la façade doit rendre l'un des six codes,
+ * sans quoi un appelant qui aiguille sur `ok` croirait avoir importé.
+ *
+ * TROIS CAUSES, TROIS CODES, et le tri se lit sur `cause` :
+ *  · `null` — le SEUL refus du moteur qui n'en porte pas est celui du geste en
+ *    cours (« termine le geste »), et il est testé trois fois, dont une APRÈS
+ *    l'écriture asynchrone de la copie. C'est un `verrou` : rien n'est mal
+ *    formé, il faut réessayer.
+ *  · `copie` — la sauvegarde du document REMPLACÉ a échoué, donc rien n'a été
+ *    touché : panne d'entretien, `interne`.
+ *  · tout le reste — le fichier lui-même : `entree-invalide`.
+ *
+ * Hors de la commande parce que `sortie()` la CHAÎNE sur la promesse de
+ * l'import : une fonction nommée s'y lit mieux qu'un `then` de vingt lignes.
+ */
+function traduire(r: {
+  ok: boolean; refus: string | null; cause: string | null
+  traits: number; calques: number; avertissements: string[]; copie: string | null
+}): unknown {
+  if (!r.ok) {
+    throw erreur(
+      r.cause === null ? 'verrou' : r.cause === 'copie' ? 'interne' : 'entree-invalide',
+      r.refus ?? 'import refusé sans motif', { cause: r.cause })
+  }
+  return {
+    traits: r.traits, calques: r.calques,
+    avertissements: r.avertissements, copie: r.copie,
+  }
+}
+
 export function commandesFichiers(hote: ApiHote): Commande<never, unknown>[] {
   return [
     {
-      nom: 'fichiers.exporter', mutante: false,
-      entree: SCHEMAS['fichiers.exporter']!.entree,
-      description: SCHEMAS['fichiers.exporter']!.description,
+      ...fiche('fichiers.exporter'),
       /**
        * DÉCOUPABLE EN TROIS TEMPS, et chacun a sa raison :
        *
@@ -161,46 +238,105 @@ export function commandesFichiers(hote: ApiHote): Commande<never, unknown>[] {
       },
     },
     {
-      nom: 'fichiers.importer', mutante: true,
-      entree: SCHEMAS['fichiers.importer']!.entree,
-      description: SCHEMAS['fichiers.importer']!.description,
-      executer: async (e: { encre: string }): Promise<unknown> => {
+      ...fiche('fichiers.importer'),
+      /**
+       * DÉCOUPABLE, ET C'EST LE MIROIR EXACT DE L'EXPORT.
+       *
+       * ⚠️ ELLE L'EST PARCE QUE SON SCHÉMA ACCEPTE 80 Mo DE BASE64. Le décodage
+       * était SYNCHRONE dans le pas : `atob` sur la chaîne entière, puis un
+       * `charCodeAt` par octet — 99 ms au plafond du schéma (mesuré), soit six
+       * frames mangées d'un bloc, sous le budget de 3 ms que la file promet.
+       * C'était la panne symétrique de celle que la garde de T10 a fermée du
+       * côté de l'écriture, et elle était restée ouverte pour la seule raison
+       * qu'on regardait l'export.
+       *
+       * TROIS TEMPS, comme l'export :
+       *
+       *  1. **DÉCODER PAR TRANCHES**, sous la borne de la frame. Rien n'est
+       *     écrit nulle part : une reprise coupée ici ne laisse aucune trace au
+       *     document, d'où l'absence d'`annule()`.
+       *  2. **LANCER** l'import, en rendant sa promesse depuis `sortie()`. La
+       *     file la marque alors `enVol` : elle reste en tête, rien ne la
+       *     double, et « Couper » ne la rattrape pas — il le DIT (« elle ira au
+       *     bout »), ce qui reste exactement vrai.
+       *  3. **TRADUIRE LE REFUS** du moteur en l'un des six codes.
+       *
+       * ⚠️ LA GARDE DE JETON DE LA FILE COUVRE LA PHASE 1 SANS UNE LIGNE ICI :
+       * un document qui bascule pendant le décodage fait refuser la reprise en
+       * `verrou`, et rien n'a été touché. Elle ne couvre pas la phase 2, et
+       * c'est juste : à partir de là, c'est l'import LUI-MÊME qui change le
+       * document.
+       */
+      demarrer: (e: { encre: string }) => {
         if (hote.gesteEnCours()) throw erreur('verrou', 'Termine le geste avant d’importer')
-        let octets: Uint8Array
-        try {
-          const brut = atob(e.encre)
-          octets = new Uint8Array(brut.length)
-          for (let i = 0; i < brut.length; i++) octets[i] = brut.charCodeAt(i)
-        } catch {
-          // `atob` jette une `DOMException` sur du base64 mal formé : elle ne
-          // traverse pas la façade (spec §5), et le code est celui de l'entrée
-          // — c'est le champ qui est faux, pas le document.
-          throw erreur('entree-invalide', 'encre : ce n’est pas du base64 valide')
-        }
-        const r = await hote.importerDocument(octets)
-        if (!r.ok) {
-          /**
-           * UN REFUS EST UNE ERREUR, JAMAIS UNE SORTIE `{ ok: false }`. Le
-           * moteur, lui, parle en toasts et rend un bilan ; la façade doit
-           * rendre l'un des six codes, sans quoi un appelant qui aiguille sur
-           * `ok` croirait avoir importé.
-           *
-           * TROIS CAUSES, TROIS CODES, et le tri se lit sur `cause` :
-           *  · `null` — le SEUL refus du moteur qui n'en porte pas est celui du
-           *    geste en cours (« termine le geste »), et il est testé trois
-           *    fois, dont une APRÈS l'écriture asynchrone de la copie. C'est un
-           *    `verrou` : rien n'est mal formé, il faut réessayer.
-           *  · `copie` — la sauvegarde du document REMPLACÉ a échoué, donc rien
-           *    n'a été touché : panne d'entretien, `interne`.
-           *  · tout le reste — le fichier lui-même : `entree-invalide`.
-           */
-          throw erreur(
-            r.cause === null ? 'verrou' : r.cause === 'copie' ? 'interne' : 'entree-invalide',
-            r.refus ?? 'import refusé sans motif', { cause: r.cause })
-        }
+        const n = e.encre.length
+        /**
+         * ALLOUÉ UNE FOIS, AU PLUS LARGE — quatre caractères font au plus trois
+         * octets, et le bourrage `=` n'en retire qu'un ou deux à la toute fin.
+         * L'alternative (un tableau de morceaux concaténé à la fin) doublerait
+         * la mémoire au pic sur un fichier de soixante mégaoctets, ce que la
+         * machine plancher ne pardonne pas.
+         *
+         * ⚠️ ET C'EST 60 Mo ALLOUÉS D'UN COUP AU PLAFOND DU SCHÉMA (80 Mo de
+         * base64), dans le PREMIER pas drainé — un tampon que le moteur
+         * zéro-remplit, donc une frame possiblement sautée sur la machine
+         * plancher. C'est assumé et non une distraction : le gain net est contre
+         * les 99 ms synchrones de l'ancien décodage en une fois, l'alternative
+         * par morceaux doublerait le pic mémoire, et la garde de geste
+         * (`file.ts`) empêche que ça tombe pendant un trait.
+         */
+        const octets = new Uint8Array(Math.ceil(n / 4) * 3)
+        let i = 0
+        let ecrit = 0
         return {
-          traits: r.traits, calques: r.calques,
-          avertissements: r.avertissements, copie: r.copie,
+          pas(finMs: number): boolean {
+            while (i < n) {
+              // La DERNIÈRE tranche est tout ce qui reste : c'est elle, et elle
+              // seule, qui a le droit de ne pas être un multiple de 4.
+              const fin = Math.min(n, i + TRANCHE_B64_CAR)
+              const tranche = e.encre.slice(i, fin)
+              let brut: string
+              try {
+                brut = atob(tranche)
+              } catch {
+                // `atob` jette une `DOMException` sur du base64 mal formé : elle
+                // ne traverse pas la façade (spec §5), et le code est celui de
+                // l'entrée — c'est le champ qui est faux, pas le document.
+                throw refusTranche(tranche)
+              }
+              /**
+               * LA TRANCHE A-T-ELLE RENDU CE QU'ELLE DEVAIT ? UNE COMPARAISON,
+               * ET ELLE FERME UN DÉCALAGE SILENCIEUX.
+               *
+               * `atob` ne jette que si la longueur EFFECTIVE de la tranche vaut
+               * 1 modulo 4 : avec un autre nombre de blancs dedans, il décode
+               * sans se plaindre, MOINS d'octets que prévu, et tout ce qui suit
+               * est décalé d'un ou deux octets — un fichier illisible que rien
+               * n'expliquait. Le `try` ci-dessus n'attrape donc qu'une partie du
+               * cas ; c'est cette comparaison qui le ferme.
+               *
+               * L'attendu se calcule sans parcours : trois octets pour quatre
+               * caractères, moins le bourrage `=` — que SEULE la dernière
+               * tranche peut porter, puisque les autres font exactement
+               * `TRANCHE_B64_CAR` caractères d'un flux valide.
+               */
+              const bourrage = e.encre.charCodeAt(fin - 1) === 61
+                ? (e.encre.charCodeAt(fin - 2) === 61 ? 2 : 1)
+                : 0
+              if (brut.length !== Math.floor(((fin - i - bourrage) * 3) / 4)) throw refusTranche(tranche)
+              for (let k = 0; k < brut.length; k++) octets[ecrit + k] = brut.charCodeAt(k)
+              ecrit += brut.length
+              i = fin
+              if (performance.now() >= finMs) return i >= n
+            }
+            return true
+          },
+          /** LA PROMESSE PART D'ICI, et la file la reconnaît : `rendre` la
+           * chaîne au lieu de la rendre telle quelle, et l'entrée reste en tête
+           * jusqu'à ce qu'elle tienne. */
+          sortie(): Promise<unknown> {
+            return hote.importerDocument(octets.subarray(0, ecrit)).then(traduire)
+          },
         }
       },
     },

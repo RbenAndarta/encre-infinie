@@ -8,14 +8,6 @@
 
 const CAPACITE = 2048
 
-export interface Mesure {
-  frames: number
-  fps: number
-  frameMaxMs: number
-  framesSautees: number
-  commandesDrainees: number
-}
-
 export class Chrono {
   private t = new Float64Array(CAPACITE)
   private n = 0

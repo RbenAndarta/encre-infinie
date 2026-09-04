@@ -1,4 +1,4 @@
-import { SCHEMAS, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
+import { fiche, erreur, type Cadre, type CadreResolu, type Commande } from '../schema'
 import { resoudreCadre, versMonde } from '../cadre'
 import {
   ETIQUETTES_MAX, LIGNES_MAX, PAS_GRADUATION, PAS_MIN_PX, annoter,
@@ -317,15 +317,11 @@ export function commandesVision(
 
   return [
     {
-      nom: 'vision.capturer', mutante: false,
-      entree: SCHEMAS['vision.capturer']!.entree,
-      description: SCHEMAS['vision.capturer']!.description,
+      ...fiche('vision.capturer'),
       demarrer: (e: EntreeCapture) => travail(e, null),
     },
     {
-      nom: 'vision.vue', mutante: false,
-      entree: SCHEMAS['vision.vue']!.entree,
-      description: SCHEMAS['vision.vue']!.description,
+      ...fiche('vision.vue'),
       demarrer: (e: EntreeCapture) => travail(e, { type: 'vue' }),
     },
   ] as Commande<never, unknown>[]

@@ -1,6 +1,5 @@
 import type { BrushOptions } from '../tessellate'
 import type { Camera } from '../camera'
-import type { LayerStack } from '../layers'
 import type { History, HistoryOp } from '../history'
 import type { CleMetaApi } from '../persist'
 import type { StrokeRec } from '../types'
@@ -21,10 +20,33 @@ export interface ApiHote {
   build: string
   /** Un geste RÉEL est-il en cours ? (`gestureActive()` de main.ts.) */
   gesteEnCours(): boolean
+  /**
+   * DEUX OBJETS VIVANTS DU MOTEUR, ET LA FAÇADE NE LES LIT QUE POUR CE QUE
+   * LEUR NOM DIT — c'est une portée écrite, pas une promesse.
+   *
+   * `camera` sert à UNE chose (`cadre.ts` : lire la pose pour résoudre le cadre
+   * « vue ») ; tout déplacement passe par `allerA`, `cadrerRectangle` ou
+   * `zoomer`, qui savent, eux, ce qu'il faut invalider. `history` porte les
+   * lots et l'annulation, dont la façade est un appelant ordinaire — au même
+   * titre que ⌘Z.
+   *
+   * ⚠️ ILS RESTENT MUTABLES parce qu'`History` EST une API d'écriture (`push`,
+   * `undo`, `ouvrirLot`) : la marquer `Readonly` mentirait sur ce que la façade
+   * en fait. `Camera`, elle, est lue seule ici, mais son type porte des champs
+   * publics que le moteur écrit à chaque frame — la figer côté façade
+   * n'apporterait qu'un `as` de plus au site de l'hôte.
+   *
+   * `stack` a été RETIRÉ : `src/api/` ne l'a jamais lu. Une porte ouverte que
+   * personne n'emprunte est une portée annoncée plus large qu'elle n'est.
+   */
   camera: Camera
-  stack: LayerStack
   history: History
-  strokes: StrokeRec[]
+  /** LE DOCUMENT, EN LECTURE SEULE. La façade le parcourt (`document.*`,
+   * `objets.*`, `cadre.ts`) ; elle n'y écrit que par `poserTrait` et les portes
+   * nommées ci-dessous, qui seules savent ce qu'il faut ré-enrôler et
+   * invalider. `readonly` est ce qui l'empêche de pousser un `StrokeRec` à la
+   * main dans un tableau que le moteur indexe (leçon n°36). */
+  strokes: readonly StrokeRec[]
   /** La frame courante est périmée. */
   repeindre(): void
   toast(msg: string): void
@@ -519,13 +541,6 @@ export interface RepereApi {
   nd?: number
   /** L'étage du nœud du repère, ou `null` si ce nœud est inconnu du document. */
   etage: number | null
-}
-
-/** Un profil de dessin complet, prêt pour `addStroke`. */
-export interface ProfilTrait {
-  brosse: BrushOptions
-  couleur: string
-  alpha: number
 }
 
 export type { BrushOptions, HistoryOp }

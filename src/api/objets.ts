@@ -13,9 +13,10 @@
  * Le `/` du nom est une HIÉRARCHIE PLATE (`maison/toit`) : une convention de
  * lecture, jamais un arbre. Un arbre demanderait une navigation — entrer,
  * sortir, montrer où l'on est — que rien ne réclame ici, exactement comme les
- * groupes de traits n'ont qu'un seul niveau. C'est aussi la réponse au plafond
- * de retouche (`OBJET_RETOUCHE_MAX`, `commandes/objets.ts`) : un dessin trop
- * gros pour être retouché d'un bloc se découpe en sous-noms.
+ * groupes de traits n'ont qu'un seul niveau. C'est aussi la réponse aux deux
+ * plafonds — celui de RETOUCHE (`OBJET_RETOUCHE_MAX`, 256, `commandes/objets.ts`)
+ * et celui de MEMBRES (`OBJET_MEMBRES_MAX`, 2 048, `schema.ts`) : un dessin
+ * trop gros pour être touché d'un bloc se découpe en sous-noms.
  */
 export interface Objet {
   nom: string
@@ -112,11 +113,28 @@ export class RegistreObjets {
     return this.parNomMap.get(nom) ?? null
   }
 
-  /** Pose (ou repose) un nom sur un groupe. Renommer n'existe pas : nommer à
+  /**
+   * Pose (ou repose) un nom sur un groupe. Renommer n'existe pas : nommer à
    * nouveau le même groupe suffit, et un nom déjà pris est REMPLACÉ — c'est ce
-   * que « appelle ça la maison » veut dire. */
+   * que « appelle ça la maison » veut dire.
+   *
+   * ⚠️ UN GROUPE N'A QU'UN NOM, ET C'EST CETTE LIGNE QUI LE TIENT. Sans elle,
+   * `objets.nommer` sur un groupe DÉJÀ nommé laissait les deux entrées vivre
+   * côte à côte, et les deux lecteurs du registre ne répondaient alors pas la
+   * même chose : `nomDuGroupe` (recherche directe, `document.trait`) rend le
+   * PREMIER inscrit, `nomsParGroupe` (table, `document.traits`) le DERNIER,
+   * puisqu'il écrase. Le même trait s'appelait donc « toit » dans une commande
+   * et « toiture » dans l'autre, sans qu'aucun refus ne le dise — deux vérités
+   * sur la même chose, la forme la plus coûteuse de la leçon n°79. Le nom qu'on
+   * vient de poser gagne, l'ancien part, et les deux lecteurs redeviennent
+   * d'accord par construction.
+   */
   nommer(nom: string, groupId: number, tags: string[]): Objet {
-    const o: Objet = { nom: nom.slice(0, NOM_MAX), groupId, tags: [...tags], cree: Date.now() }
+    const clef = nom.slice(0, NOM_MAX)
+    for (const [k, v] of this.parNomMap) {
+      if (v.groupId === groupId && k !== clef) this.parNomMap.delete(k)
+    }
+    const o: Objet = { nom: clef, groupId, tags: [...tags], cree: Date.now() }
     this.parNomMap.set(o.nom, o)
     return o
   }

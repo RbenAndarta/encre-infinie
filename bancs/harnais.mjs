@@ -194,7 +194,15 @@ export function segment(x0, y0, x1, y1, n = 24, pression = 0.5) {
  *    en dette.
  */
 export function journal(titre) {
-  const lignes = []
+  /**
+   * `ENCRE_LIVE=1` : chaque ligne est AUSSI écrite sur stderr au moment où le
+   * cas se joue — le bilan, lui, ne change pas. Sans ça, un banc de 270 cas qui
+   * cale au 200e reste muet vingt minutes, et rien ne dit OÙ il cale.
+   */
+  const lignes = process.env.ENCRE_LIVE === '1'
+    ? { push: (l) => { console.error(l); return brut.push(l) }, get length() { return brut.length }, [Symbol.iterator]: () => brut[Symbol.iterator]() }
+    : []
+  const brut = []
   let ok = 0, ko = 0, cp = 0, cpRatee = 0, rougeConnu = 0, detteSoldee = 0, nonJoues = 0
 
   const fmt = (v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))
