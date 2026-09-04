@@ -17096,11 +17096,14 @@ surface.addEventListener('pointermove', (e) => {
           st.rotBase = st.rot
         }
         rot = st.rotBase + (a - st.rotStart)
-        // AIMANT DOUX sur l'angle, et seulement sous `magnetisme` — la même
-        // condition qu'aux deux sites de la boîte de transformation
-        // (`main.ts`, `else if (magnetisme) ang = aimanterAngle(ang)`). Éteint
-        // par défaut : cette tranche ne change AUCUN comportement que Reda n'a
-        // pas allumé lui-même. Les deux membres sont en RADIANS.
+        // AIMANT DOUX sur l'angle, et seulement sous `magnetisme` — le même
+        // aimant qu'aux deux sites de la boîte de transformation, mais PAS sous
+        // la même condition : là-bas ⇧ EXCLUT l'aimant (`if (shift) … else if
+        // (magnetisme)`, crans durs de 15° contre collage doux) ; ICI ⇧ est ce
+        // qui ARME la rotation, donc les deux se COMPOSENT — l'aimant est le
+        // seul collage que cette branche connaisse. Éteint par défaut : cette
+        // tranche ne change AUCUN comportement que Reda n'a pas allumé
+        // lui-même. Les deux membres sont en RADIANS.
         if (magnetisme) rot = aimanterQuickShape(rot)
         st.rot = rot
         k = st.echelle
@@ -17110,6 +17113,37 @@ surface.addEventListener('pointermove', (e) => {
         // pour que la main n'ait pas deux réflexes à retenir.
         k = Math.max(0.05, Math.exp(-(e.clientY - st.snapY) / 250))
         st.echelle = k
+      }
+      /**
+       * ⌥ = CARRÉ PARFAIT (A6), et seulement pour un rectangle — la seule
+       * forme de cette branche qui ait deux degrés de liberté. Un triangle, un
+       * arc, un polygone régulier et une étoile n'en ont qu'un : leur édition
+       * EST déjà une similitude isotrope, et y câbler ⌥ écrirait un
+       * modificateur qui ne pourrait pas mordre (leçon n°48).
+       *
+       * LA GÉOMÉTRIE VIENT DE `src/primitives.ts`, comme partout : `rectPoints`
+       * puis `tournerPoints`, exactement les deux fonctions que `regulariser` a
+       * employées pour construire la forme. Aucun point n'est calculé ici.
+       *
+       * Le centre est `st.cx0/cy0` — le centroïde, celui autour duquel la voie
+       * SANS ⌥ tourne et met à l'échelle — et non `st.rect.cx/cy`, qui en
+       * diffère de la fraction que le point de fermeture de `polyPoints` ajoute
+       * au barycentre. Les deux voies partagent donc leur centre : tenir puis
+       * relâcher ⌥ ne fait pas sauter la forme.
+       *
+       * Unités (leçon n°50) : `r.w`, `r.h`, `st.cx0/cy0` sont en px ÉCRAN comme
+       * tout le reste de l'édition de forme, `k` est un rapport sans unité, et
+       * `r.rot` comme `rot` sont des RADIANS.
+       */
+      const r = st.kind === 'poly' ? st.rect : undefined
+      if (e.altKey && r !== undefined) {
+        const c = ((r.w + r.h) / 2) * k
+        livePoints = tournerPoints(
+          rectPoints(st.cx0 - c / 2, st.cy0 - c / 2, st.cx0 + c / 2, st.cy0 + c / 2, st.press),
+          st.cx0, st.cy0, r.rot + rot,
+        )
+        liveDirty = true
+        return
       }
       const co = Math.cos(rot)
       const si = Math.sin(rot)
@@ -17141,9 +17175,35 @@ surface.addEventListener('pointermove', (e) => {
       const dyv = e.clientY - st.snapY
       const dxv = e.clientX - st.snapX
       const u = Math.exp(-dyv / 250) // monter = agrandir, descendre = rétrécir
-      const h = Math.exp(dxv / 350) // droite = élargir, gauche = aplatir
-      st.curRx = Math.max(4, st.rx * u * h)
-      st.curRy = Math.max(4, st.ry * (u / h))
+      /**
+       * ⌥ = CERCLE PARFAIT (A6). Le canal HORIZONTAL — celui qui élargit et
+       * aplatit — est COURT-CIRCUITÉ, pas neutralisé : sous ⌥ on ne calcule pas
+       * `h` du tout, et les deux rayons partent du MÊME nombre. Écrire
+       * `h = 1` aurait laissé `rx * u * 1` et `ry * (u / 1)` produire deux
+       * rayons différents dès que l'ellipse d'origine était allongée — c'est-
+       * à-dire tout le temps (leçon n°76 : le neutre est un court-circuit,
+       * jamais une machinerie réglée à zéro).
+       *
+       * Le rayon est la MOYENNE des deux rayons d'origine : prendre le plus
+       * grand ferait grossir la forme au moment où on la contraint, prendre le
+       * plus petit la ferait rétrécir. La moyenne garde l'aire du même ordre,
+       * donc la forme reste où la main l'a laissée.
+       *
+       * `st.rx` / `st.ry` sont la BASE et ne sont jamais mutés : relâcher ⌥
+       * rend l'ellipse d'origine mise à l'échelle courante, au même instant.
+       *
+       * Toutes les grandeurs sont en px ÉCRAN (`st.rx`, `st.ry`, `e.clientX/Y`,
+       * `st.snapX/Y`) et `u` est un rapport sans unité (leçon n°50).
+       */
+      if (e.altKey) {
+        const r = Math.max(4, ((st.rx + st.ry) / 2) * u)
+        st.curRx = r
+        st.curRy = r
+      } else {
+        const h = Math.exp(dxv / 350) // droite = élargir, gauche = aplatir
+        st.curRx = Math.max(4, st.rx * u * h)
+        st.curRy = Math.max(4, st.ry * (u / h))
+      }
       livePoints = ellipsePoints(st.ex, st.ey, st.curRx, st.curRy, st.a0, st.dir, st.press, st.rot)
     }
     liveDirty = true

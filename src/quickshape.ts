@@ -69,6 +69,19 @@ export type ShapeResult =
       sommets: number[][]
       ferme: boolean
       press: number
+      /**
+       * LES PARAMÈTRES DU RECTANGLE, pour `forme: 'rectangle' | 'carre'` et
+       * pour eux seuls — centre, côtés et orientation, en unités de l'appelant.
+       *
+       * ⚠️ ILS NE SONT PAS UN DOUBLON DE `sommets` : ce sont les nombres que
+       * `regulariser` a DÉJÀ calculés pour appeler `rectPoints`, et les jeter
+       * obligerait tout consommateur qui veut contraindre la forme (le carré
+       * sous ⌥) à les re-dériver de quatre points — c'est-à-dire à réécrire une
+       * boîte orientée, donc à redevenir un second producteur de rectangle
+       * (leçon n°66). Une forme qui SAIT ce qu'elle est le dit ; elle ne laisse
+       * pas ses lecteurs le deviner.
+       */
+      rect?: { cx: number; cy: number; w: number; h: number; rot: number }
     }
   | {
       kind: 'arc'
@@ -452,9 +465,13 @@ function regulariser(points: number[][], idx: number[], press: number): ShapeRes
     // `primitives.ts`, aucune géométrie écrite ici.
     const pts = tournerPoints(
       rectPoints(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, press), cx, cy, rot)
+    // `w` et `h` portent les côtés EFFECTIVEMENT dessinés — ceux d'APRÈS
+    // l'égalisation du carré juste au-dessus, pas ceux du tracé : le
+    // consommateur doit pouvoir reconstruire la forme qu'il voit.
     return {
       kind: 'poly', forme: estCarre ? 'carre' : 'rectangle',
       points: pts, sommets: sommetsDe(pts, 4), ferme: true, press,
+      rect: { cx, cy, w, h, rot },
     }
   }
   // m ≥ 5 : polygone régulier ou étoile, ou rien.

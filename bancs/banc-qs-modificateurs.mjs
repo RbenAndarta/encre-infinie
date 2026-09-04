@@ -2,8 +2,8 @@
  * BANC — LES MODIFICATEURS DE QUICKSHAPE (tas 2).
  *
  * Il GRANDIT tranche après tranche : Task 1 (crans 15° et hystérésis de la
- * rotation), Task 2 (isotropie de l'ellipse sous ⌥), Task 4 (l'indicateur et le
- * refus), Task 5 (les seuils réglés en préférences).
+ * rotation), Task 2 (⌥ contraint l'ellipse en cercle et le rectangle en carré),
+ * Task 4 (l'indicateur et le refus), Task 5 (les seuils réglés en préférences).
  *
  * ─────────────────────────────── L'ORACLE ───────────────────────────────
  *
@@ -431,6 +431,137 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
      */
     j.nonJoue('l’HYSTÉRÉSIS de l’aimant sur une forme : on ne lâche le cran qu’à 3°, pas à 1,5°',
       'la géométrie RANGÉE ne dit pas quel cran était tenu en cours de geste — pour monter ce cas, publier `qsRotCran` en lecture seule à côté de `cranRotationDeg`, puis balayer l’angle par pas de 0,1° sans relâcher la pointe')
+
+    /* ═══════════════ T2 · ⌥ CONTRAINT le cercle et le carré ═══════════════ */
+
+    /** Une ELLIPSE franchement allongée : 200 × 110, donc rx/ry = 1,82 — bien
+     * au-delà de tout ce qu'une contrainte pourrait produire par hasard. */
+    function ellipseGeste(cx, cy, rx, ry, n = 56) {
+      const out = []
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2
+        out.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, 0.5])
+      }
+      return out
+    }
+
+    /** Les DEUX rayons du dernier trait rangé, en px de dessin : demi-étendues
+     * de sa boîte. Pour un cercle, les deux sont égaux ; pour l'ellipse
+     * d'origine, ils sont dans un rapport de 1,82. */
+    async function rayonsDuDernierTrait(page) {
+      return page.evaluate(() => {
+        const vivants = window.__encre.strokes.filter((s) => s && !s.deleted)
+        const s = vivants[vivants.length - 1]
+        if (!s) return null
+        const p = s.points
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (let i = 0; i < p.length; i += 3) {
+          if (p[i] < x0) x0 = p[i]
+          if (p[i] > x1) x1 = p[i]
+          if (p[i + 1] < y0) y0 = p[i + 1]
+          if (p[i + 1] > y1) y1 = p[i + 1]
+        }
+        return { rx: (x1 - x0) / 2, ry: (y1 - y0) / 2 }
+      })
+    }
+
+    const ELL = { cx: 640, cy: 420, rx: 200, ry: 110 }
+
+    // — l'ellipse mord, puis on tient ⌥ SANS bouger la pointe : elle devient
+    //   un cercle. Le geste ne doit rien déplacer d'autre.
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await geste(cdp, ellipseGeste(ELL.cx, ELL.cy, ELL.rx, ELL.ry), { sansRelache: true })
+    await maintenirPointe(cdp, ELL.cx + ELL.rx, ELL.cy, MAINTIEN_MS)
+    await frame(page, 2)
+    const formeE = await page.evaluate(() => window.__encre.quickShapeVu())
+    j.cas('prémisse · le maintien cristallise bien une ELLIPSE',
+      'ellipse', String(formeE), formeE === 'ellipse')
+    await bougerPointe(cdp, ELL.cx + ELL.rx, ELL.cy, { modif: { alt: true } })
+    await frame(page, 2)
+    await relacher(cdp, ELL.cx + ELL.rx, ELL.cy)
+    await frame(page, 3)
+    const rC = await rayonsDuDernierTrait(page)
+    j.cas('⌥ · l’ellipse devient un CERCLE — les deux rayons sont égaux',
+      'rx = ry à 0,5 px de dessin près',
+      `rx ${rC.rx.toFixed(2)} · ry ${rC.ry.toFixed(2)} px de dessin`,
+      Math.abs(rC.rx - rC.ry) <= 0.5)
+    j.cas('⌥ · et le rayon est la MOYENNE des deux, pas le plus grand ni le plus petit',
+      `${((ELL.rx + ELL.ry) / 2).toFixed(0)} px de dessin ± 3`,
+      `${rC.rx.toFixed(2)} px de dessin`,
+      Math.abs(rC.rx - (ELL.rx + ELL.ry) / 2) <= 3)
+
+    // — SANS ⌥, l'ellipse reste allongée : la non-régression, mesurée.
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await geste(cdp, ellipseGeste(ELL.cx, ELL.cy, ELL.rx, ELL.ry), { sansRelache: true })
+    await maintenirPointe(cdp, ELL.cx + ELL.rx, ELL.cy, MAINTIEN_MS)
+    await frame(page, 2)
+    await relacher(cdp, ELL.cx + ELL.rx, ELL.cy)
+    await frame(page, 3)
+    const rL = await rayonsDuDernierTrait(page)
+    j.cas('sans ⌥ · l’ellipse garde son allongement (rapport 1,82)',
+      'rx / ry ≥ 1,6', `${(rL.rx / rL.ry).toFixed(3)}`, rL.rx / rL.ry >= 1.6)
+
+    // — le RECTANGLE : 300 × 160, régularisé, puis contraint carré sous ⌥.
+    function rectGeste(x0, y0, x1, y1, parCote = 14) {
+      const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+      const out = []
+      for (let s = 0; s < 4; s++) {
+        for (let i = 0; i < parCote; i++) {
+          const u = i / parCote
+          out.push([
+            coins[s][0] + (coins[s + 1][0] - coins[s][0]) * u,
+            coins[s][1] + (coins[s + 1][1] - coins[s][1]) * u,
+            0.5,
+          ])
+        }
+      }
+      out.push([x0, y0, 0.5])
+      return out
+    }
+    const RECT = { x0: 420, y0: 340, x1: 720, y1: 500 } // 300 × 160
+
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await geste(cdp, rectGeste(RECT.x0, RECT.y0, RECT.x1, RECT.y1), { sansRelache: true })
+    await maintenirPointe(cdp, RECT.x0, RECT.y0, MAINTIEN_MS)
+    await frame(page, 2)
+    const formeR = await page.evaluate(() => window.__encre.quickShapeVu())
+    j.cas('prémisse · le maintien cristallise bien un RECTANGLE',
+      'poly:rectangle', String(formeR), formeR === 'poly:rectangle')
+    await bougerPointe(cdp, RECT.x0, RECT.y0, { modif: { alt: true } })
+    await frame(page, 2)
+    await relacher(cdp, RECT.x0, RECT.y0)
+    await frame(page, 3)
+    const rR = await rayonsDuDernierTrait(page)
+    j.cas('⌥ · le rectangle devient un CARRÉ — largeur et hauteur égales',
+      'largeur = hauteur à 0,5 px de dessin près',
+      `${(rR.rx * 2).toFixed(2)} × ${(rR.ry * 2).toFixed(2)} px de dessin`,
+      Math.abs(rR.rx - rR.ry) <= 0.5)
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
+     * `rayonsDuDernierTrait` (ruling 12) : comparer deux nombres écrits à la
+     * main ne prouverait que `Math.abs`. L'entrée fabriquée est l'ELLIPSE
+     * ALLONGÉE que le cas « sans ⌥ » vient de poser — un trait réel, dont les
+     * deux rayons sont dans un rapport de 1,82 — et l'oracle d'isotropie doit
+     * la REFUSER. S'il l'acceptait, aucun des cas de contrainte ne prouverait
+     * rien.
+     */
+    j.cas('contre-preuve · l’ellipse allongée, relue par l’oracle, DOIT échouer au test d’isotropie',
+      'l’oracle voit rx = ry sur une ellipse 200 × 110',
+      `rx ${rL.rx.toFixed(2)} · ry ${rL.ry.toFixed(2)} px de dessin`,
+      Math.abs(rL.rx - rL.ry) <= 0.5, { contrePreuve: true })
+
+    /**
+     * NON JOUÉ, déclaré (leçon n°122) : ce banc mesure la BOÎTE de la forme,
+     * pas ses angles. Un « carré » dont les quatre coins auraient dérivé de
+     * quelques degrés aurait la même boîte. La preuve directe demanderait de
+     * lire `shapeState.rect` — que `__encre` n'expose pas.
+     */
+    j.nonJoue('les quatre angles du carré valent exactement 90°',
+      '`__encre` n’expose pas `shapeState.rect` — pour monter ce cas, publier une lecture seule à côté de `quickShapeVu()` et comparer les quatre angles internes des sommets lus par `sommetsDe(points, 4)`')
   } finally {
     // RANGÉ (leçon n°102) : `setMagnetisme` écrit dans `localStorage`, donc un
     // magnétisme laissé allumé fixerait silencieusement la prémisse du banc
