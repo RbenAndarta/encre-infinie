@@ -1,0 +1,46 @@
+{
+ "build": "df2618e",
+ "propre": true,
+ "quand": "2026-09-04T15:48:00.021Z",
+ "armee": {
+  "rangee": "absente",
+  "mode": "stroke",
+  "echelle": null
+ },
+ "zoomsPoses": {
+  "micro (×64 — 6 octaves plus fin)": 64,
+  "courant (×1)": 1,
+  "macro (×1/64 — 6 octaves plus gros)": 0.015625
+ },
+ "zoomGomme": 1,
+ "dz": {
+  "micro (×64 — 6 octaves plus fin)": [
+   64
+  ],
+  "courant (×1)": [
+   1
+  ],
+  "macro (×1/64 — 6 octaves plus gros)": [
+   0.015625
+  ]
+ },
+ "verrous": {
+  "micro (×64 — 6 octaves plus fin)": false,
+  "courant (×1)": false,
+  "macro (×1/64 — 6 octaves plus gros)": false
+ },
+ "ids": {
+  "micro (×64 — 6 octaves plus fin)": {
+   "poses": 5,
+   "effaces": "1,2,3,4,5"
+  },
+  "courant (×1)": {
+   "poses": 5,
+   "effaces": "6,7,8,9,10"
+  },
+  "macro (×1/64 — 6 octaves plus gros)": {
+   "poses": 5,
+   "effaces": "11,12,13,14,15"
+  }
+ }
+}

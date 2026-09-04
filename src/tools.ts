@@ -122,6 +122,8 @@ export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
 const LS_SELMODE = 'encre-selmode-v1'
 /** Portée de la gomme (T16) : « actif » (défaut) ou « tous ». */
 const LS_ERASER_SCOPE = 'encre-gomme-portee-v1'
+/** Portée d'ÉCHELLE de la gomme (A20) : « toutes » (défaut) ou « cette ». */
+const LS_ERASER_ECHELLE = 'encre-gomme-echelle-v1'
 
 interface BrushDef {
   /**
@@ -1034,6 +1036,21 @@ export class Tools {
    * portée d'un coup de gomme se décide une fois, jamais par point.
    */
   eraserAllLayers = false
+  /**
+   * PORTÉE D'ÉCHELLE DE LA GOMME (A20) — `false` = toutes les échelles,
+   * c'est-à-dire TOUT le comportement d'avant la tranche.
+   *
+   * À `true`, la gomme ne mord que l'encre tracée à moins de trois octaves de
+   * zoom de l'échelle courante. C'est la seule fonction d'Endless Paper conçue
+   * pour un canvas infini : sans elle, un coup de gomme donné en vue globale
+   * détruit du micro-détail qu'on ne voit même pas — et l'undo ne le rend qu'à
+   * qui s'est aperçu de la perte.
+   *
+   * Lu par `main.ts` au POSÉ du geste, qui le LATCHE pour toute sa durée, comme
+   * `eraserAllLayers` juste au-dessus : l'échelle d'un coup de gomme se décide
+   * une fois, jamais par point.
+   */
+  eraserEchelle = false
   /** Mode de l'outil de sélection (T4) — lu par `main.ts` au POSÉ du geste, qui
    * le latche pour toute sa durée. Persisté (cf. `LS_SELMODE`). */
   selMode: SelMode = 'lasso'
@@ -1079,6 +1096,8 @@ export class Tools {
   private selModeButtons = new Map<SelMode, HTMLButtonElement>()
   private eraserScopeRow!: HTMLDivElement
   private eraserScopeButtons: Array<[HTMLButtonElement, boolean]> = []
+  private eraserEchelleRow!: HTMLDivElement
+  private eraserEchelleButtons: Array<[HTMLButtonElement, boolean]> = []
   private sizeSlider!: HTMLInputElement
   private opacitySlider!: HTMLInputElement
   private streamlineSlider!: HTMLInputElement
@@ -1277,6 +1296,7 @@ export class Tools {
     this.loadPresets()
     this.loadSelMode()
     this.loadEraserScope()
+    this.loadEraserEchelle()
     const press = (el: HTMLElement, fn: () => void): void => {
       el.addEventListener('pointerdown', (ev) => {
         ev.stopPropagation()
@@ -1721,6 +1741,39 @@ export class Tools {
     }
     this.eraserScopeRow.append(scopeLab, scopeActif, scopeTous)
     host.appendChild(this.eraserScopeRow)
+
+    // ÉCHELLE DE LA GOMME (A20) — la rangée SŒUR de celle de la portée juste
+    // au-dessus : même conteneur, même `className`, même idiome de bascule à
+    // deux boutons dont l'ACTIF se voit par la feuille de style (leçon n°83,
+    // jamais un fond en ligne). Deux questions différentes sur deux rangées :
+    // sur quels CALQUES la gomme mord, à quelles ÉCHELLES elle mord.
+    this.eraserEchelleRow = document.createElement('div')
+    this.eraserEchelleRow.className = 'reglage'
+    const echLab = document.createElement('label')
+    echLab.textContent = 'Échelle'
+    echLab.title = 'À quelles échelles de zoom la gomme mord'
+    const echToutes = document.createElement('button')
+    // ⚠️ DES IDS EXPLICITES, contrairement aux boutons de la rangée de portée
+    // qui n'en ont pas : le banc les CLIQUE, et un banc qui viserait par
+    // position dans le DOM casserait au premier bouton inséré à côté.
+    echToutes.id = 'btn-gomme-echelle-toutes'
+    echToutes.textContent = 'Toutes'
+    echToutes.title = 'La gomme efface l’encre de toutes les échelles (comportement par défaut)'
+    const echCette = document.createElement('button')
+    echCette.id = 'btn-gomme-echelle-cette'
+    echCette.textContent = 'Cette échelle'
+    echCette.title =
+      'La gomme n’efface que l’encre tracée à moins de trois octaves de zoom de l’échelle courante — le détail plus fin et le décor plus gros sont épargnés'
+    this.eraserEchelleButtons = [
+      [echToutes, false],
+      [echCette, true],
+    ]
+    for (const [btn, cette] of this.eraserEchelleButtons) {
+      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      press(btn, () => this.setEraserEchelle(cette))
+    }
+    this.eraserEchelleRow.append(echLab, echToutes, echCette)
+    host.appendChild(this.eraserEchelleRow)
 
     /**
      * ——— mémoire de brosse : 4 emplacements + retour à l'usine (4.9) ———
@@ -3254,6 +3307,8 @@ export class Tools {
 
   setEraserMode(mode: 'pixel' | 'stroke'): void {
     this.eraserMode = mode
+    // `refreshControls` recopie TOUT le modèle de la gomme, rangée d'échelle
+    // comprise (A20 : elle ne vit que sous « Trait ») — rien à écrire ici.
     this.refreshControls()
     this.changed()
   }
@@ -3289,6 +3344,45 @@ export class Tools {
       if (brut === 'tous') this.eraserAllLayers = true
       else if (brut !== 'actif') {
         console.warn(`[encre] portée de gomme inconnue au stockage : « ${brut} » — calque actif`)
+      }
+    } catch {
+      // stockage inaccessible : défaut
+    }
+  }
+
+  /** SEUL écrivain de la portée d'ÉCHELLE (A20) — les deux boutons et la
+   * relecture du stockage passent par ici, donc l'indicateur ne peut pas
+   * diverger du modèle (doctrine 4.9). Écriture disque immédiate : une bascule
+   * se tape, elle ne se glisse pas (même raison que `setEraserAllLayers`). */
+  setEraserEchelle(cette: boolean): void {
+    this.eraserEchelle = cette
+    this.saveEraserEchelle()
+    this.refreshControls()
+    this.changed()
+  }
+
+  private saveEraserEchelle(): void {
+    try {
+      localStorage.setItem(LS_ERASER_ECHELLE, this.eraserEchelle ? 'cette' : 'toutes')
+    } catch {
+      // navigation privée, quota : l'échelle vit le temps de la session
+    }
+  }
+
+  /** Relecture DÉFENSIVE : rien, une valeur d'une version future ou une chaîne
+   * trafiquée ⇒ toutes les échelles, le comportement que Reda connaît depuis
+   * toujours. Le doute retombe ici du côté qui n'ÉPARGNE rien de neuf : un
+   * stockage illisible ne doit pas changer ce qu'un geste destructif atteint,
+   * ni dans un sens ni dans l'autre — une gomme qui cesserait soudain de mordre
+   * la moitié du dessin serait tout aussi surprenante qu'une gomme qui mord
+   * trop, et elle se nomme (même règle que la portée juste au-dessus). */
+  private loadEraserEchelle(): void {
+    try {
+      const brut = localStorage.getItem(LS_ERASER_ECHELLE)
+      if (brut === null) return
+      if (brut === 'cette') this.eraserEchelle = true
+      else if (brut !== 'toutes') {
+        console.warn(`[encre] échelle de gomme inconnue au stockage : « ${brut} » — toutes les échelles`)
       }
     } catch {
       // stockage inaccessible : défaut
@@ -3457,11 +3551,25 @@ export class Tools {
     // popover : mêmes valeurs
     this.eraserRow.style.display = kind === 'eraser' ? '' : 'none'
     this.eraserScopeRow.style.display = kind === 'eraser' ? '' : 'none'
+    // ÉCHELLE (A20) — sous la gomme « Trait » SEULEMENT, là où la rangée de
+    // portée juste au-dessus vaut pour les deux modes : le filtre d'échelle
+    // compare le `drawZoom` d'un TRAIT au zoom de la vue, et la gomme pixel
+    // n'a pas de trait à comparer (elle sculpte l'encre par la profondeur, sans
+    // jamais désigner d'objet). Un réglage montré là où il n'agit pas est
+    // exactement l'état sans indicateur que la règle UX de Reda interdit.
+    // ⚠️ UN SEUL ÉCRIVAIN, et c'est celui-ci : `setEraserMode` rappelle
+    // `refreshControls`, donc la bascule pixel ↔ trait montre ou masque la
+    // rangée aussitôt. Y réécrire ce `display` ferait une seconde vérité.
+    this.eraserEchelleRow.style.display =
+      kind === 'eraser' && this.eraserMode === 'stroke' ? '' : 'none'
     if (kind === 'eraser') {
       this.eraserPixelBtn.classList.toggle('actif', this.eraserMode === 'pixel')
       this.eraserStrokeBtn.classList.toggle('actif', this.eraserMode === 'stroke')
       for (const [btn, tous] of this.eraserScopeButtons) {
         btn.classList.toggle('actif', tous === this.eraserAllLayers)
+      }
+      for (const [btn, cette] of this.eraserEchelleButtons) {
+        btn.classList.toggle('actif', cette === this.eraserEchelle)
       }
       this.sizeSlider.min = String(ERASER_DEF.min)
       this.sizeSlider.max = String(ERASER_DEF.max)

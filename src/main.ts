@@ -6656,6 +6656,7 @@ function cancelStroke(): void {
   drawing = false
   liveIsErase = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
+  echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
   // Les suivis de geste (4.5 vitesse, 4.6 stabilisation, 4.14 prédiction) se
   // ferment sur CHAQUE sortie du trait, pas seulement la nominale (leçon n°49) :
   // leurs `debut…` les rouvriront de toute façon, mais un suivi laissé ouvert
@@ -7455,6 +7456,40 @@ let lastEraseY = 0
 let eraseScope: number[] | null = null
 
 /**
+ * FACTEUR D'ÉCHELLE DE LA GOMME (A20) — 8, c'est-à-dire **2³, trois octaves de
+ * zoom** de part et d'autre de l'échelle courante.
+ *
+ * **Source du chiffre.** Un trait vu à trois octaves de son zoom de tracé
+ * apparaît à un huitième de son épaisseur : une brosse de 4 px de dessin y rend
+ * un demi-pixel écran. C'est exactement la frontière de visibilité que ce dépôt
+ * emploie déjà ailleurs (`MARQUEE_ERR_PX` : « un demi-pixel — sous le pixel
+ * d'affichage, donc sous le rayon de la plus fine brosse »). Au-delà, l'encre
+ * n'est plus quelque chose qu'on peut VISER — et détruire ce qu'on ne peut pas
+ * viser est précisément ce que ce filtre refuse.
+ *
+ * Écrit en FACTEUR et non en octaves parce que c'est ainsi qu'il est employé :
+ * deux comparaisons de flottants, sans `Math.log2` — cette boucle tourne par
+ * `pointermove` (leçon n°78 : la grandeur s'écrit dans l'unité où elle sert).
+ */
+const ECHELLE_FACTEUR = 8
+
+/**
+ * LE FILTRE D'ÉCHELLE EST-IL ARMÉ POUR CE GESTE ? — latché au posé, comme
+ * `eraseScope` juste au-dessus et pour les trois mêmes raisons : une seule
+ * vérité par coup de gomme, aucune lecture d'interface par `pointermove`, et
+ * `false` comme COURT-CIRCUIT (leçon n°76) qui rend le chemin d'avant le diff,
+ * au bit — un banc le compare à un témoin relevé avant la tranche.
+ *
+ * Remis à `false` sur CHAQUE sortie de geste, exactement aux CINQ endroits où
+ * `eraseScope` retourne à `null` (leçon n°49) : `cancelStroke`, `finGomme`, les
+ * DEUX sorties d'`endStroke` (sa sortie anticipée quand la gomme destructive a
+ * été matérialisée, puis sa fin nominale), et l'ouverture du ruban vif de la
+ * façade (`vifDebut`). Cinq, et pas trois : le compte est celui du `grep`, pas
+ * celui d'une liste de mémoire.
+ */
+let echelleGomme = false
+
+/**
  * FERME LA GOMME AU TRAIT — le drapeau, la portée, et le pas d'annulation de ce
  * qu'elle a DÉJÀ effacé. Les trois vont ensemble, et c'est toute la raison de
  * cette porte : l'op était poussée au RELÂCHÉ seulement, si bien que toute
@@ -7469,6 +7504,7 @@ let eraseScope: number[] | null = null
 function finGomme(): void {
   erasing = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
+  echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
   if (eraseHits.length > 0) history.push({ type: 'erase', ids: eraseHits })
   eraseHits = []
 }
@@ -8162,6 +8198,15 @@ function eraseAt(px: number, py: number): void {
       const wx = camera.ptX
       const wy = camera.ptY
       const rw = tools.eraserSize / camera.vueZoom
+      /**
+       * LE ZOOM DU NŒUD, CAPTURÉ ICI — même précaution que `rw` juste au-dessus,
+       * et pour la même raison : `camera.vueZoom` est RÉÉCRIT par
+       * `ecranVersNoeud`, `noeudVersEcran` et `poserVue`, donc le relire dans le
+       * callback de `query` le ferait parler d'un autre nœud le jour où l'un de
+       * ces trois est appelé entre-temps. Il est posé par l'`ecranVersNoeud`
+       * trois lignes plus haut, dans les unités de `nd`.
+       */
+      const zNd = camera.vueZoom
       indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
       if (s.erase || s.layerId !== stack.activeId) return
@@ -8169,6 +8214,31 @@ function eraseAt(px: number, py: number): void {
       // rejets : un trait qu'on n'a pas le droit de toucher ne mérite pas un
       // `strokeHitAt`.
       if (estVerrouille(s)) return
+      /**
+       * FILTRE D'ÉCHELLE (A20) — deux comparaisons, et elles sont placées ICI,
+       * avant `strokeHitAt` : un candidat qui ne peut plus être mordu ne mérite
+       * pas le seul coût par point non trivial de cette boucle (même
+       * raisonnement que les rejets qui l'encadrent). Éteint, le booléen
+       * court-circuite tout : la gomme retrouve son chemin d'avant le diff.
+       *
+       * ⚠️ LES DEUX ZOOMS SORTENT DU MÊME NŒUD, et c'est toute la correction du
+       * motif B42 : `zNd` vient d'`ecranVersNoeud(px, py, nd)`, et `s`
+       * appartient à l'index de ce même `nd`. Leur rapport est donc sans unité
+       * et il a un sens — c'est exactement celui d'`etendueEcran`. Lire
+       * `camera.zoom` (le zoom de CAMÉRA, composé jusqu'à la racine) ferait
+       * comparer deux grandeurs de repères différents, ce que la leçon n°50
+       * interdit.
+       *
+       * ⚠️ LES TRAITS À ÉPAISSEUR VERROUILLÉE SONT TOUJOURS DANS LA PORTÉE :
+       * `thicknessLocked` veut dire « ce trait garde son épaisseur À L'ÉCRAN
+       * quel que soit le zoom » (`types.ts`), donc son `drawZoom` ne dit plus
+       * rien de ce qu'on VOIT. Les filtrer sur un rapport qui ne les décrit pas
+       * les ferait disparaître de la gomme sans raison lisible.
+       */
+      if (echelleGomme && !s.thicknessLocked) {
+        const r = zNd / s.drawZoom
+        if (r > ECHELLE_FACTEUR || r < 1 / ECHELLE_FACTEUR) return
+      }
       // Écarté AVANT le test de recouvrement, comme ci-dessous : un candidat
       // qui ne peut plus gagner ne mérite pas un `strokeHitAt` (le seul coût
       // par point non trivial de cette boucle).
@@ -8210,12 +8280,46 @@ function eraseAt(px: number, py: number): void {
       const wx = camera.ptX
       const wy = camera.ptY
       const rw = tools.eraserSize / camera.vueZoom
+      /**
+       * LE ZOOM DU NŒUD, CAPTURÉ ICI — même précaution que `rw` juste au-dessus,
+       * et pour la même raison : `camera.vueZoom` est RÉÉCRIT par
+       * `ecranVersNoeud`, `noeudVersEcran` et `poserVue`, donc le relire dans le
+       * callback de `query` le ferait parler d'un autre nœud le jour où l'un de
+       * ces trois est appelé entre-temps. Il est posé par l'`ecranVersNoeud`
+       * trois lignes plus haut, dans les unités de `nd`.
+       */
+      const zNd = camera.vueZoom
       indexFor(nd).query(wx - rw, wy - rw, wx + rw, wy + rw, 0, (id) => {
       const s = strokes[id]!
       if (s.erase || !scope.includes(s.layerId)) return
       // BRANCHE 2/2 — le MÊME verrou. Deux boucles, deux écritures : c'est la
       // leçon n°105, et elle se paie ici en une ligne plutôt qu'en une session.
       if (estVerrouille(s)) return
+      /**
+       * FILTRE D'ÉCHELLE (A20) — deux comparaisons, et elles sont placées ICI,
+       * avant `strokeHitAt` : un candidat qui ne peut plus être mordu ne mérite
+       * pas le seul coût par point non trivial de cette boucle (même
+       * raisonnement que les rejets qui l'encadrent). Éteint, le booléen
+       * court-circuite tout : la gomme retrouve son chemin d'avant le diff.
+       *
+       * ⚠️ LES DEUX ZOOMS SORTENT DU MÊME NŒUD, et c'est toute la correction du
+       * motif B42 : `zNd` vient d'`ecranVersNoeud(px, py, nd)`, et `s`
+       * appartient à l'index de ce même `nd`. Leur rapport est donc sans unité
+       * et il a un sens — c'est exactement celui d'`etendueEcran`. Lire
+       * `camera.zoom` (le zoom de CAMÉRA, composé jusqu'à la racine) ferait
+       * comparer deux grandeurs de repères différents, ce que la leçon n°50
+       * interdit.
+       *
+       * ⚠️ LES TRAITS À ÉPAISSEUR VERROUILLÉE SONT TOUJOURS DANS LA PORTÉE :
+       * `thicknessLocked` veut dire « ce trait garde son épaisseur À L'ÉCRAN
+       * quel que soit le zoom » (`types.ts`), donc son `drawZoom` ne dit plus
+       * rien de ce qu'on VOIT. Les filtrer sur un rapport qui ne les décrit pas
+       * les ferait disparaître de la gomme sans raison lisible.
+       */
+      if (echelleGomme && !s.thicknessLocked) {
+        const r = zNd / s.drawZoom
+        if (r > ECHELLE_FACTEUR || r < 1 / ECHELLE_FACTEUR) return
+      }
       const rang = stack.orderIndex(s.layerId)
       // Écarté AVANT le test de recouvrement : un candidat qui ne peut plus
       // gagner ne mérite pas un `strokeHitAt` (le seul coût par point non trivial
@@ -16498,6 +16602,11 @@ surface.addEventListener('pointerdown', (e) => {
   // dont la durée de vie se démontre par énumération des sorties (leçon n°71).
   // Ici elle se lit sur cette ligne.
   eraseScope = tools.tool === 'eraser' ? porteeGomme() : null
+  // ÉCHELLE DE LA GOMME (A20), latchée sur la MÊME ligne et pour les mêmes
+  // raisons : un coup de gomme garde l'échelle qu'il avait au départ, et le
+  // chemin chaud ne relit jamais l'interface. Écrite — vraie comme fausse — à
+  // CHAQUE posé, jamais seulement quand la gomme est active.
+  echelleGomme = tools.tool === 'eraser' && tools.eraserEchelle
   if (tools.tool === 'eraser' && tools.eraserMode === 'stroke') {
     erasing = true
     gesturePointer = e.pointerId // porteur du geste (1bis) — cf. `gesturePointer`
@@ -17811,6 +17920,18 @@ function endStroke(): void {
         cacherRepliquesVives()
         liveIsErase = false
         eraseScope = null
+        /**
+         * L'ÉCHELLE MEURT ICI AUSSI, et ce site est celui qu'il fallait regarder
+         * de près : c'est la SORTIE ANTICIPÉE d'`endStroke` — la gomme
+         * destructive a été matérialisée, la fonction rend la main ici et
+         * n'atteindra jamais sa fin nominale, qui porte l'autre remise à zéro de
+         * cette même fonction. Un latch oublié sur ce chemin survivrait donc à tout
+         * coup de gomme au passage RÉUSSI — c'est-à-dire au cas courant — et
+         * armerait le filtre du geste SUIVANT sans que personne l'ait demandé
+         * (leçon n°49). Le brief annonçait ici « l'échec de `planifierGomme` » :
+         * le code dit l'inverse, ce bloc est gardé par `plan.refus === null`.
+         */
+        echelleGomme = false
         liveDirty = false
         cumulPressionActif = false
         // Les deux dernières lignes de cette fonction, littéralement — pas une
@@ -17893,6 +18014,7 @@ function endStroke(): void {
   cacherRepliquesVives()
   liveIsErase = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
+  echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
   liveDirty = false
   // T9 : le drapeau de Color Pressure retombe sur CHAQUE sortie du trait, ici et
   // dans `cancelStroke` (leçon n°49). Il serait de toute façon réécrit au posé
@@ -18032,6 +18154,7 @@ function vifDebut(o: {
   vifRendreCalque = emprunterCalqueApi(o.layerId)
   liveIsErase = false
   eraseScope = null
+  echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
   liveLocked = stack.active.alphaLock === true
   ;(liveMesh as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
   liveType = 'pen'
