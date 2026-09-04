@@ -17154,99 +17154,100 @@ surface.addEventListener('pointermove', (e) => {
         out.push([st.cx0 + dx * co - dy * si, st.cy0 + dx * si + dy * co, p[2]!])
       }
       livePoints = out
-    } else if (e.shiftKey || e.ctrlKey) {
-      // Shift/Ctrl maintenu : la pointe fait TOURNER la forme autour de son
-      // centre (l'orientation demandée par Reda).
-      const a = Math.atan2(e.clientY - st.ey, e.clientX - st.ex)
-      if (!st.rotating) {
-        st.rotating = true
-        st.rotStart = a
-        st.rotBase = st.rot
-      }
-      // Le MÊME aimant que la branche poly/arc, sous la MÊME condition : les
-      // deux familles de formes tournent avec la même grammaire, elles doivent
-      // coller avec le même aimant (leçon n°66).
-      let rot = st.rotBase + (a - st.rotStart)
-      if (magnetisme) rot = aimanterQuickShape(rot)
-      st.rot = rot
+    } else {
       /**
-       * ⌥ EST HONORÉ ICI AUSSI (fix round 1) — ⇧ et ⌥ se COMPOSENT sur
-       * l'ellipse comme ils se composent déjà sur le rectangle, et dans les
-       * DEUX ordres d'appui.
+       * L'ELLIPSE — DEUX VOIES QUI N'ÉCRIVENT QUE DE L'ÉTAT, PUIS UN SEUL RENDU.
        *
-       * Sans cette lecture, cette branche sortait sans jamais regarder
-       * `e.altKey` : dans l'ordre ⇧ puis ⌥ il ne se passait rien à l'appui de
-       * ⌥, et l'ovale sautait au cercle au RELÂCHÉ DE ⇧ — 45 px de demi-axe en
-       * une frame sur un 200 × 110, une cause et un effet désaccordés, ce que
-       * la main lit comme un défaut.
-       *
-       * L'égalisation est LOCALE, `st.curRx`/`st.curRy` ne sont pas mutés :
-       * ⌥ est une contrainte de RENDU, pas une écriture d'état — relâcher ⌥
-       * sans lâcher ⇧ rend l'ovale au même instant, exactement comme relâcher
-       * ⌥ rend le rectangle sous la même touche. Un `st.curRx = moy` aurait
-       * écrasé la forme de base et rendu le geste irréversible.
-       *
-       * `moy` est en px ÉCRAN comme les deux rayons dont elle est la moyenne
-       * (leçon n°50) ; aucune allocation, une addition et une division.
+       * ⇧ tourne, sans ⇧ redimensionne ; chacune écrit ce qui la concerne
+       * (`st.rot` d'un côté, `st.curRx`/`st.curRy` de l'autre) et AUCUNE ne
+       * fabrique de points. La géométrie sort d'un unique `ellipsePoints`, en
+       * bas de ce bloc, parce que la règle de ⌥ vaut pour les deux voies : deux
+       * appels auraient été deux endroits où l'oublier (leçon n°66 — la
+       * trilogie des « deux constructeurs » du dépôt).
        */
-      let rxRendu = st.curRx
-      let ryRendu = st.curRy
+      if (e.shiftKey || e.ctrlKey) {
+        // Shift/Ctrl maintenu : la pointe fait TOURNER la forme autour de son
+        // centre (l'orientation demandée par Reda).
+        const a = Math.atan2(e.clientY - st.ey, e.clientX - st.ex)
+        if (!st.rotating) {
+          st.rotating = true
+          st.rotStart = a
+          st.rotBase = st.rot
+        }
+        // Le MÊME aimant que la branche poly/arc, sous la MÊME condition : les
+        // deux familles de formes tournent avec la même grammaire, elles doivent
+        // coller avec le même aimant (leçon n°66).
+        let rot = st.rotBase + (a - st.rotStart)
+        if (magnetisme) rot = aimanterQuickShape(rot)
+        st.rot = rot
+      } else {
+        st.rotating = false
+        const dyv = e.clientY - st.snapY
+        const u = Math.exp(-dyv / 250) // monter = agrandir, descendre = rétrécir
+        /**
+         * LE CANAL HORIZONTAL EST COURT-CIRCUITÉ SOUS ⌥, pas neutralisé : `h`
+         * n'est pas calculé, et `st.snapX` SUIT la pointe. `st.snapX` n'était
+         * écrit qu'à la cristallisation : sous ⌥, l'écart latéral grossissait
+         * avec la main sans que personne le consomme, et le relâché de ⌥
+         * appliquait tout d'un coup — 100 px de dérive rendaient un ovale au
+         * rapport d'axes multiplié par 1,77, en une frame (fix round 1). Le
+         * court-circuit est complet : le canal ne se contente pas d'être muet,
+         * il ne mémorise plus rien (leçon n°76 — un neutre est un
+         * court-circuit, jamais une machinerie réglée à zéro). Ce n'est pas un
+         * état de plus : `snapX` existe déjà et change de valeur, donc aucune
+         * sortie de geste n'a rien à remettre à faux (leçon n°49).
+         *
+         * ⚠️ CES DEUX CHAMPS PORTENT L'OVALE NON CONTRAINT, MÊME SOUS ⌥ (fix
+         * round 2). Y écrire le cercle rendait ⌥ irréversible dans l'ordre
+         * ⌥ puis ⇧ — et pire : au relâché de ⇧ cette voie repart de la BASE,
+         * donc le rendu sautait du cercle à l'ovale EN UNE FRAME (77,5 → 100 et
+         * 77,5 → 55 px sur un 200 × 110), déclenché par le relâché de ⇧ alors
+         * que la contrainte relâchée était ⌥. Une cause et un effet
+         * désaccordés, exactement le défaut que le fix round 1 a supprimé dans
+         * l'autre ordre. La contrainte vit donc au RENDU, jamais dans l'état.
+         *
+         * Toutes les grandeurs sont en px ÉCRAN (`st.rx`, `st.ry`,
+         * `e.clientX/Y`, `st.snapX/Y`) ; `u` et `h` sont des rapports sans
+         * unité (leçon n°50).
+         */
+        let h = 1
+        if (e.altKey) st.snapX = e.clientX
+        else h = Math.exp((e.clientX - st.snapX) / 350) // droite = élargir, gauche = aplatir
+        st.curRx = st.rx * u * h
+        st.curRy = st.ry * (u / h)
+      }
+      /**
+       * ⌥ = CERCLE PARFAIT (A6), ET C'EST UNE CONTRAINTE DE RENDU.
+       *
+       * Le rayon est la MOYENNE des deux rayons courants : prendre le plus
+       * grand ferait grossir la forme au moment où on la contraint, prendre le
+       * plus petit la ferait rétrécir. La moyenne garde l'aire du même ordre,
+       * donc la forme reste où la main l'a laissée. Et parce que
+       * `((rx + ry) / 2) · u` vaut `(rx·u + ry·u) / 2`, égaliser ici rend
+       * exactement ce que la voie de redimensionnement rendait quand elle
+       * égalisait elle-même.
+       *
+       * Rien n'est muté : relâcher ⌥ rend l'ovale au même instant, dans les
+       * DEUX ordres d'appui et sous ⇧ tenu comme sans lui — la symétrie que le
+       * rectangle a déjà, lui qui repart toujours de `r.w`/`r.h` sans les
+       * écrire.
+       *
+       * LE PLANCHER DE 4 px EST ICI, sur les rayons RENDUS : c'est le
+       * tessellateur qui a besoin d'un rayon non dégénéré, pas l'état. Appliqué
+       * avant la moyenne, il garantit les deux rayons ≥ 4 px écran.
+       *
+       * Coût : deux locales scalaires, une addition et une division sous ⌥.
+       * Aucune allocation, un seul appel à `ellipsePoints` (leçon n°50 : `moy`
+       * est en px écran comme les deux rayons dont elle est la moyenne).
+       */
+      let rxRendu = Math.max(4, st.curRx)
+      let ryRendu = Math.max(4, st.curRy)
       if (e.altKey) {
         const moy = (rxRendu + ryRendu) / 2
         rxRendu = moy
         ryRendu = moy
       }
       livePoints = ellipsePoints(st.ex, st.ey, rxRendu, ryRendu, st.a0, st.dir, st.press, st.rot)
-    } else {
-      st.rotating = false
-      const dyv = e.clientY - st.snapY
-      const u = Math.exp(-dyv / 250) // monter = agrandir, descendre = rétrécir
-      /**
-       * ⌥ = CERCLE PARFAIT (A6). Le canal HORIZONTAL — celui qui élargit et
-       * aplatit — est COURT-CIRCUITÉ, pas neutralisé : sous ⌥ on ne calcule pas
-       * `h` du tout, et les deux rayons partent du MÊME nombre. Écrire
-       * `h = 1` aurait laissé `rx * u * 1` et `ry * (u / 1)` produire deux
-       * rayons différents dès que l'ellipse d'origine était allongée — c'est-
-       * à-dire tout le temps (leçon n°76 : le neutre est un court-circuit,
-       * jamais une machinerie réglée à zéro).
-       *
-       * Le rayon est la MOYENNE des deux rayons d'origine : prendre le plus
-       * grand ferait grossir la forme au moment où on la contraint, prendre le
-       * plus petit la ferait rétrécir. La moyenne garde l'aire du même ordre,
-       * donc la forme reste où la main l'a laissée.
-       *
-       * `st.rx` / `st.ry` sont la BASE et ne sont jamais mutés : relâcher ⌥
-       * rend l'ellipse d'origine mise à l'échelle courante, au même instant.
-       *
-       * ⚠️ ET C'EST `st.snapX = e.clientX` QUI REND CETTE PHRASE VRAIE (fix
-       * round 1). `st.snapX` n'était écrit qu'à la cristallisation : sous ⌥,
-       * `dxv` continuait de grossir avec la main sans que personne le consomme,
-       * et le relâché de ⌥ appliquait TOUT l'écart d'un coup — 100 px de dérive
-       * latérale rendaient un ovale au rapport d'axes multiplié par 1,77, en
-       * une frame. Ré-ancrer la référence à chaque mouvement sous ⌥ est le
-       * court-circuit complet : le canal horizontal ne se contente pas d'être
-       * muet, il ne mémorise plus rien. Ce n'est pas un état transitoire de
-       * plus — `snapX` existe déjà, il change simplement de valeur, et aucune
-       * sortie de geste n'a rien à remettre à faux (leçon n°49).
-       *
-       * `dxv` n'est calculé QUE dans la voie qui le consomme : le lire sous ⌥
-       * était le symptôme visible de l'accumulation silencieuse.
-       *
-       * Toutes les grandeurs sont en px ÉCRAN (`st.rx`, `st.ry`, `e.clientX/Y`,
-       * `st.snapX/Y`) et `u` est un rapport sans unité (leçon n°50).
-       */
-      if (e.altKey) {
-        st.snapX = e.clientX
-        const r = Math.max(4, ((st.rx + st.ry) / 2) * u)
-        st.curRx = r
-        st.curRy = r
-      } else {
-        const dxv = e.clientX - st.snapX
-        const h = Math.exp(dxv / 350) // droite = élargir, gauche = aplatir
-        st.curRx = Math.max(4, st.rx * u * h)
-        st.curRy = Math.max(4, st.ry * (u / h))
-      }
-      livePoints = ellipsePoints(st.ex, st.ey, st.curRx, st.curRy, st.a0, st.dir, st.press, st.rot)
     }
     liveDirty = true
     return

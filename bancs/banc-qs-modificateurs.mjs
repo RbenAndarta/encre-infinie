@@ -692,7 +692,7 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
      * (845 au lieu de 840) parce qu'un `mouseMoved` à coordonnées identiques
      * n'est pas un mouvement.
      */
-    const SUR_AXE = [ELL.cx + ELL.rx, ELL.cx + ELL.rx + 5]
+    const SUR_AXE = [ELL.cx + ELL.rx, ELL.cx + ELL.rx + 5, ELL.cx + ELL.rx + 10]
     const rS = await ovalePuisMouvements([
       [SUR_AXE[0], ELL.cy, { shift: true }],
       [SUR_AXE[1], ELL.cy, { shift: true }],
@@ -718,6 +718,50 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       'l’oracle voit rx = ry sur la forme tournée non contrainte',
       `${rS.rx.toFixed(2)} × ${rS.ry.toFixed(2)} px de dessin`,
       Math.abs(rS.rx - rS.ry) <= 0.5, { contrePreuve: true })
+
+    /* ── ⌥ PUIS ⇧ : relâcher ⌥ sans lâcher ⇧ rend l'OVALE (fix round 2) ──
+     *
+     * L'ordre INVERSE du cas précédent, et c'est là que la contrainte était
+     * écrite dans l'état : la voie de redimensionnement rangeait le cercle dans
+     * les rayons courants, donc ⌥ relâché sous ⇧ tenu gardait le cercle — puis
+     * la forme SAUTAIT à l'ovale au relâché de ⇧, quand cette voie repartait de
+     * la base. Une cause et un effet désaccordés, comme au round 1.
+     *
+     * Les trois mouvements restent sur l'axe horizontal de l'ovale : l'angle de
+     * rotation vaut 0 partout, donc ce que ces poses comparent est l'effet des
+     * touches, rien d'autre.
+     */
+    const rOSA = await ovalePuisMouvements([
+      [SUR_AXE[0], ELL.cy, { alt: true }],
+      [SUR_AXE[1], ELL.cy, { shift: true, alt: true }],
+      [SUR_AXE[2], ELL.cy, { shift: true, alt: true }],
+    ])
+    j.cas('⌥ puis ⇧ · ⌥ TENU, le cercle reste un cercle sous ⇧',
+      'rx = ry à 0,5 px de dessin près',
+      `${rOSA.rx.toFixed(2)} × ${rOSA.ry.toFixed(2)} px de dessin`,
+      Math.abs(rOSA.rx - rOSA.ry) <= 0.5)
+
+    const rOS = await ovalePuisMouvements([
+      [SUR_AXE[0], ELL.cy, { alt: true }],
+      [SUR_AXE[1], ELL.cy, { shift: true, alt: true }],
+      [SUR_AXE[2], ELL.cy, { shift: true }],
+    ])
+    j.cas('⌥ puis ⇧ · relâcher ⌥ en gardant ⇧ rend l’OVALE, à l’instant du relâché',
+      `rapport d’axes ${rapportOrigine.toFixed(3)} ± ${TOL_RAPPORT}`,
+      `${(rOS.rx / rOS.ry).toFixed(3)} (${rOS.rx.toFixed(2)} × ${rOS.ry.toFixed(2)} px de dessin)`,
+      Math.abs(rOS.rx / rOS.ry - rapportOrigine) <= TOL_RAPPORT)
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) avec un trait
+     * RÉEL de la même famille : le cercle que la pose ⌥ TENU vient de poser,
+     * par les MÊMES mouvements à une touche près. Si le test de l'ovale
+     * l'acceptait, il ne pourrait pas dire que ⌥ a été rendu — c'est-à-dire
+     * qu'il ne mesurerait rien du fix round 2.
+     */
+    j.cas('contre-preuve · le cercle de la pose ⌥ TENU, relu par le test de l’ovale, DOIT échouer',
+      'le test accepte un cercle là où il exige un ovale',
+      `${(rOSA.rx / rOSA.ry).toFixed(3)} contre ${rapportOrigine.toFixed(3)}`,
+      Math.abs(rOSA.rx / rOSA.ry - rapportOrigine) <= TOL_RAPPORT, { contrePreuve: true })
 
     /**
      * NON JOUÉ, déclaré (leçon n°122) : ce banc mesure la BOÎTE de la forme,
