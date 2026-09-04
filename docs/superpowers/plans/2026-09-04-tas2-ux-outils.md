@@ -53,6 +53,10 @@ Ces contraintes valent pour **chaque** tâche. Elles ne sont pas répétées tâ
 - **Français partout**, avec tous les accents : symboles, commentaires, messages d'erreur, libellés d'UI, lignes de banc.
 - **Rien de nouveau dans `package.json` `dependencies`.**
 
+### Les quinze rulings du pré-scan sont intégrés à ce plan
+
+Le plan a été scanné avant lancement (`.superpowers/sdd/2026-09-04-tas2-ux-outils/prescan.md`, 15 conflits) et l'orchestrateur les a tous tranchés (`progress.md`, « Ruling: 1 » à « 15 »). **Les corrections sont appliquées dans les tâches ci-dessous, à l'endroit exact où elles mordent**, et repérables par la mention `(ruling N)`. Un implémenteur n'a donc pas à lire le pré-scan : il lui suffit de ne pas défaire ces passages. Les cinq qui changent quelque chose au code : le garde `vifRuban === null` conservé dans la condition QuickShape (1), les deux sondes de banc renommées (2), la rangée de gomme construite en JS (3), le jeton CSS `--panneau` (4), et la conversion autour de `simplifier` (5).
+
 ### Ce qu'il faut savoir avant de toucher `src/main.ts`
 
 Le fichier fait **25 440 lignes** et un implémenteur de l'API travaille peut-être encore dedans (tâche T10 : rythme vivant, `fichiers.*`, documentation). **Avant chaque tranche : `git log --oneline -3` et `git status --porcelain`.** Si l'arbre a bougé, re-localiser les sites par `grep -n` sur le SYMBOLE cité — jamais par le numéro de ligne de ce plan, qui est un repère et non une adresse.
@@ -78,14 +82,14 @@ Le fichier fait **25 440 lignes** et un implémenteur de l'API travaille peut-ê
 
 | Fichier | Modification |
 |---|---|
-| `src/main.ts` | Task 1 : `aimanterDepuis` extraite de `aimanterAngle` (bit-identique), `qsRotCran`, crans 15° dans la branche `line` (`:16879`) et aimant doux sur `st.rot` (`:16889`, `:16932`). Task 2 : `e.altKey` dans la branche ellipse (`:16945`). Task 4 : `montrerCristallisation` / `masquerCristallisation` et leurs quatre sorties. Task 5 : trois latches lus au `pointerdown` (`:16655`). Task 6 : `echelleGomme` latché au posé (`:16250`) et le filtre dans les DEUX branches d'`eraseAt` (`:7990`, `:8055`). Task 9 : `selectionnerContenuCalque`. Task 10 : câblage de `src/selections.ts`. Tasks 11-12 : `ligneArmee`, `ligneDown{X,Y,P}`, la branche de ligne dans `pointermove` et le court-circuit du déclencheur QuickShape. |
+| `src/main.ts` | Task 7 : la sonde de banc `secoursOps` (motif `texteOps` / `guidesOps` — `galerieOps` existe déjà à `:25472`). Task 1 : `aimanterDepuis` extraite de `aimanterAngle` (bit-identique), `qsRotCran`, crans 15° dans la branche `line` (`:16879`) et aimant doux sur `st.rot` (`:16889`, `:16932`). Task 2 : `e.altKey` dans la branche ellipse (`:16945`). Task 4 : `montrerCristallisation` / `masquerCristallisation` et leurs TROIS sorties (les trois `shapeState = null`, comme la Task 1). Task 5 : trois latches lus au `pointerdown` (`:16655`). Task 6 : `echelleGomme` latché au posé et le filtre dans les DEUX branches d'`eraseAt`, éteint aux CINQ sites `eraseScope = null`. Task 9 : `selectionnerContenuCalque`. Task 10 : câblage de `src/selections.ts`. Tasks 11-12 : `ligneArmee`, `ligneDown{X,Y,P}`, la branche de ligne dans `pointermove` et le court-circuit du déclencheur QuickShape. |
 | `src/prefs.ts` | Task 5 : trois champs (`qsMaintienMs`, `qsImmobilePx`, `quickShape`) dans `Prefs`, `USINE`, `DOMAINE` — les trois tables que `tsc` force à remplir — plus trois accesseurs scalaires sur le modèle de `rafaleDelaiMs()` et deux cas dans `prefsSelfTest`. |
 | `src/texte.ts` | Task 3 : `phrase()` ouvre par l'annonce du contour ; le toast de `poserLeBloc` la redit une fois. |
-| `src/tools.ts` | Task 6 : `eraserEchelle` + `setEraserEchelle` + relecture défensive du stockage, sur le motif exact de `eraserAllLayers` (`:3264-3295`) ; la rangée de boutons dans `refreshControls` (`:3462`). Task 12 : rien — le mode ligne a son propre bouton, il ne change pas d'outil. |
+| `src/tools.ts` | Task 6 : `eraserEchelle` + `setEraserEchelle` + relecture défensive du stockage, sur le motif exact de `eraserAllLayers` (`:3264-3295`) ; **la rangée construite en JS** à côté de `eraserScopeRow` (`:1702-1723`, `className = 'reglage'`, deux boutons à ids explicites), plus son reflet dans `refreshControls` (`:3462`). Task 12 : le bouton du mode ligne et son état actif, sur le motif de `setThicknessLock`. |
 | `src/layerpanel.ts` | Task 9 : `onSelectContents(id)` dans `LayerPanelHooks` et un `menuItem` de plus. |
 | `src/galerie.ts` | Tasks 7-8 : la copie de secours écrite sur disque avant `deleteDatabase` et avant `changerBase` ; la ligne « Copie de secours » du panneau, avec Restaurer et Jeter. |
 | `src/persist.ts` | Task 7 : `ecrireSecours` / `lireSecours` / `oublierSecours` sur une base dédiée `encre-secours`. Task 10 : `'selections'` ajouté à `CLES_META_API` (`:181`) — une ligne, jamais une copie du motif. |
-| `index.html` | Task 4 : `#qs-indic`, sur le modèle exact de `#sans-sauvegarde` (`:1828`). Task 5 : trois réglages dans le panneau Préférences. Task 6 : la rangée d'échelle de la gomme. Tasks 10-12 : la liste des sélections nommées, le bouton du mode ligne, et les deux lignes d'aide-mémoire (`#aide`). |
+| `index.html` | Task 4 : `#qs-indic`, sur le modèle exact de `#sans-sauvegarde` (`:1828`), avec les jetons `--panneau` / `--texte` / `--bord` qui, eux, existent. Task 5 : trois réglages dans le panneau Préférences. Tasks 10-12 : la liste des sélections nommées, le bouton du mode ligne, et les deux lignes d'aide-mémoire (`#aide`). **Pas la Task 6** : la rangée d'échelle de la gomme se construit en JS dans `tools.ts`, comme son modèle. |
 | `package.json` | Cinq scripts : `banc:qs-modif`, `banc:gomme-echelle`, `banc:capture-gomme`, `banc:secours`, `banc:selections`, `banc:mode-ligne`, `banc:capture-ligne`. |
 
 ---
@@ -124,18 +128,20 @@ Le fichier fait **25 440 lignes** et un implémenteur de l'API travaille peut-ê
 
 ---
 
-- [ ] **Step 1 : mesurer le bundle AVANT la première ligne du tas**
+- [ ] **Step 1 : mesurer le bundle sur un arbre PROPRE, avant la première ligne du tas**
 
-Le budget « +8 ko pour tout le tas 2 » n'a de sens que contre un point de départ mesuré, et ce point de départ est ici.
+Le budget « +8 ko pour tout le tas 2 » n'a de sens que contre un point de départ mesuré, et un budget mesuré contre du travail non committé ne borne rien.
+
+⚠️ **PRÉMISSE BLOQUANTE (ruling 13).** Cette mesure se relève **après le commit de la Task 10 du sous-projet 1 (API) et sa revue finale**, sur un arbre où `git status --porcelain` est **VIDE**. Au moment de l'écriture de ce plan, dix fichiers étaient modifiés dont `src/main.ts` et cinq de `src/api/` : mesurer là aurait inscrit comme référence un bundle qui contient du travail non livré. **Le tas 2 ne démarre pas avant.** Si l'arbre n'est pas propre, ne pas contourner par un `git stash` silencieux : le dire à l'orchestrateur et attendre.
 
 ```bash
 cd "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper"
 git log --oneline -3
-git status --porcelain
+git status --porcelain          # DOIT être vide — sinon on n'y va pas
 npm run build 2>&1 | grep -E "dist/assets/.*\.js"
 ```
 
-Attendu : une ligne de la forme `dist/assets/index-XXXX.js   1,234.56 kB │ gzip: 355.68 kB`. **Noter le chiffre `gzip`** dans le message de commit de cette tâche sous la forme `gzip 355,68 ko (référence du tas 2, +8 ko de budget)`. C'est ce chiffre que les onze tâches suivantes comparent.
+Attendu : une ligne de la forme `dist/assets/index-XXXX.js   1,234.56 kB │ gzip: 355.68 kB`. **Noter le chiffre `gzip`** dans le message de commit de cette tâche sous la forme `gzip 355,68 ko (référence du tas 2 relevée sur arbre propre, +8 ko de budget)`. C'est ce chiffre que les onze tâches suivantes comparent.
 
 - [ ] **Step 2 : poser les deux helpers de geste maintenu dans `bancs/pilote.mjs`**
 
@@ -358,15 +364,23 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       '−40° ± 0,5', `${angLibre.toFixed(3)}°`, Math.abs(angLibre + 40) <= 0.5)
 
     /**
-     * CONTRE-PREUVE — elle saborde l'INSTRUMENT, pas le défaut (leçon n°104) :
-     * on demande à l'oracle d'accepter un angle qu'il devrait refuser. Elle
-     * interroge la capacité du banc à VOIR un écart de cran, jamais l'état de
-     * QuickShape, donc elle survit à tous les correctifs.
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT, pas le défaut (leçon n°104),
+     * et elle passe PAR LA FONCTION D'ORACLE (ruling 12). Refaire l'écart au
+     * cran à la main ne prouverait que `Math.abs` ; ici on pose un trait
+     * FABRIQUÉ dont l'angle est délibérément hors cran, on le fait lire par
+     * `angleDuDernierTrait` — la fonction même dont dépendent les cas
+     * ci-dessus — et on exige qu'elle le voie. Si elle ne le voit pas, aucun
+     * des cas de cran ne prouve quoi que ce soit.
      */
-    const faux = angLibre + 7.3
-    const ecartFaux = Math.abs(faux - Math.round(faux / CRAN_DEG) * CRAN_DEG)
-    j.cas('contre-preuve · un angle décalé de 7,3° DOIT échouer au test de cran',
-      'l’oracle accepte un angle hors cran', `écart ${ecartFaux.toFixed(3)}°`,
+    // L'ENTRÉE FABRIQUÉE est le trait RÉEL que le cas précédent vient de poser
+    // à −40°, relu par `angleDuDernierTrait` — la fonction d'oracle elle-même,
+    // sur un document réel. Aucune sonde neuve, aucun nombre inventé : si le
+    // test de cran acceptait CET angle-là, il accepterait n'importe lequel.
+    const angHorsCran = await angleDuDernierTrait(page)
+    const ecartFaux = Math.abs(angHorsCran - Math.round(angHorsCran / CRAN_DEG) * CRAN_DEG)
+    j.cas('contre-preuve · l’angle LIBRE de −40°, relu par l’oracle, DOIT échouer au test de cran',
+      'l’oracle voit un cran là où il n’y en a pas',
+      `${angHorsCran.toFixed(3)}° · écart au cran ${ecartFaux.toFixed(3)}°`,
       ecartFaux <= TOL_DEG, { contrePreuve: true })
 
     /**
@@ -541,13 +555,15 @@ Et dans la branche ellipse (~`:16932`), même geste :
 
 - [ ] **Step 8 : ranger le cran à CHAQUE sortie du geste (leçon n°49)**
 
-`qsRotCran` est un état transitoire de geste. Lister ses sorties par `grep -n "quickShaped = false" src/main.ts` : il y en a trois (`resetGeste`/`abortGestures` ~`:6579`, la fin de trait ~`:16658`, le posé ~`:16655`). Ajouter `qsRotCran = null` **partout où `shapeState = null` est écrit**, et nulle part ailleurs — les deux meurent ensemble.
+`qsRotCran` est un état transitoire de geste. Il meurt exactement là où `shapeState` meurt :
 
 ```bash
 grep -n "shapeState = null" src/main.ts
 ```
 
-Attendu : chaque occurrence trouvée est suivie de `qsRotCran = null`. Un cran laissé armé ferait coller la première rotation du geste suivant, ce qui est exactement le genre de défaut qui ne se voit qu'à la main.
+Attendu : **TROIS occurrences** (relevées au scan : `:6621` la réinitialisation de geste, `:16735` le posé, `:17718` la fin de trait). `abortGestures` n'en est pas une quatrième — elle passe par `cancelStroke`. Ajouter `qsRotCran = null` à **chacune des trois**, et nulle part ailleurs : les deux meurent ensemble.
+
+⚠️ **TROIS, ET LA TASK 4 DIRA TROIS AUSSI** (ruling 7). Annoncer un compte différent d'une tranche à l'autre ferait chercher à un implémenteur une ligne qui n'existe pas — et il en inventerait une. Un cran laissé armé ferait coller la première rotation du geste suivant, ce qui est exactement le genre de défaut qui ne se voit qu'à la main.
 
 - [ ] **Step 9 : rejouer le banc — les crans mordent, le reste ne bouge pas**
 
@@ -603,6 +619,8 @@ MSG
 ```
 
 **Signaux pour le gate :** tracer une ligne, la laisser cristalliser, tenir ⇧ — la ligne doit sauter aux horizontales, verticales et diagonales et **garder sa longueur** ; relâcher ⇧ la rend libre au même instant. Avec le magnétisme allumé, la rotation d'un triangle ou d'une étoile doit « tenir » aux quinzièmes de tour sans vibrer au bord du seuil.
+
+⚠️ **Une question de ressenti à porter au gate, et à ne pas trancher ici** (ruling 9) : la Task 11 fait de ⇧ **au posé** un tracé droit immédiat. Les deux tranches sont livrées toutes les deux, parce que la spec en fait deux items distincts (§ C.2.1 pour A7, § C.2.11 pour A8) sans arbitrage entre eux. La question pour Reda est donc : **« maintenant que ⇧ trace droit dès le posé, à quoi sert le cran de ⇧ sur une forme déjà cristallisée ? »** Si sa réponse est « à rien », c'est une tranche à retirer — et c'est le seul coût de l'avoir livrée.
 
 ---
 
@@ -749,13 +767,18 @@ Ajouter dans `bancs/banc-qs-modificateurs.mjs`, après les cas T1, ce bloc et se
       Math.abs(rR.rx - rR.ry) <= 0.5)
 
     /**
-     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) : l'oracle
-     * « deux demi-étendues égales » doit refuser une paire délibérément
-     * inégale. Elle ne redit pas le défaut, elle interroge la mesure.
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
+     * `rayonsDuDernierTrait` (ruling 12) : comparer deux nombres écrits à la
+     * main ne prouverait que `Math.abs`. L'entrée fabriquée est l'ELLIPSE
+     * ALLONGÉE que le cas « sans ⌥ » vient de poser — un trait réel, dont les
+     * deux rayons sont dans un rapport de 1,82 — et l'oracle d'isotropie doit
+     * la REFUSER. S'il l'acceptait, aucun des cas de contrainte ne prouverait
+     * rien.
      */
-    j.cas('contre-preuve · une paire de rayons inégale DOIT échouer au test d’isotropie',
-      'l’oracle accepte 100 vs 160', '|100 − 160| = 60 px de dessin',
-      Math.abs(100 - 160) <= 0.5, { contrePreuve: true })
+    j.cas('contre-preuve · l’ellipse allongée, relue par l’oracle, DOIT échouer au test d’isotropie',
+      'l’oracle voit rx = ry sur une ellipse 200 × 110',
+      `rx ${rL.rx.toFixed(2)} · ry ${rL.ry.toFixed(2)} px de dessin`,
+      Math.abs(rL.rx - rL.ry) <= 0.5, { contrePreuve: true })
 
     /**
      * NON JOUÉ, déclaré (leçon n°122) : ce banc mesure la BOÎTE de la forme,
@@ -993,13 +1016,21 @@ Ajouter à `bancs/banc-texte.mjs`, dans un bloc nommé, en réutilisant le pilot
       'le toast contient « contour »', `« ${toast} »`, /contour/i.test(toast))
 
     /**
-     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) : on demande à
-     * l'oracle de trouver « contour » dans une chaîne qui ne le contient pas.
-     * Si elle passait, c'est que le test de contenu ne teste rien.
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
+     * `noteLue()` (ruling 12), pas par une chaîne littérale : on FERME la
+     * composition (le panneau retombe alors sur `#tx-vide`, dont la note n'est
+     * plus celle qu'on teste) et on exige de l'oracle qu'il rende
+     * `noteVisible: false` pour `#tx-note`. S'il rendait « visible » sur un
+     * nœud masqué, tous les cas ci-dessus seraient verts sans rien prouver —
+     * c'est exactement le défaut que cette tranche corrige.
      */
-    j.cas('contre-preuve · une note sans le mot DOIT faire tomber la recherche',
-      'l’oracle trouve « contour » dans « Aucun bloc en cours. »',
-      'chaîne témoin', /contour/i.test('Aucun bloc en cours.'), { contrePreuve: true })
+    await page.evaluate(() => window.__encre.texteOps.annuler())
+    await frame(page, 2)
+    const ferme = await noteLue()
+    j.cas('contre-preuve · composition fermée, l’oracle DOIT voir la note du corps masquée',
+      'l’oracle voit encore la note du corps visible',
+      `noteVisible ${ferme.noteVisible} · corpsVisible ${ferme.corpsVisible}`,
+      ferme.corpsVisible === true, { contrePreuve: true })
 ```
 
 - [ ] **Step 2 : jouer — les trois cas A15 doivent rougir**
@@ -1158,16 +1189,22 @@ Ajouter dans `bancs/banc-qs-modificateurs.mjs` :
       'masqué', `visible ${apresPose.visible}`, apresPose.visible === false)
 
     /**
-     * CONTRE-PREUVE — elle saborde l'INSTRUMENT : un nœud absent du DOM doit
-     * faire répondre « non visible » à l'oracle, et non « visible » par défaut.
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
+     * `indic()` (ruling 12) : on MASQUE le nœud à la main (`el.hidden = true`)
+     * alors qu'aucune sortie de geste n'est passée, puis on demande à l'oracle
+     * de le voir visible. C'est la fonction même dont dépendent les six cas
+     * ci-dessus qui est interrogée — un oracle qui rendrait « visible » sur un
+     * nœud caché les rendrait tous verts sans rien prouver.
      */
-    const fantome = await page.evaluate(() => {
-      const el = document.getElementById('qs-indic-inexistant')
-      return el !== null && el.hidden === false
+    await page.evaluate(() => {
+      const el = document.getElementById('qs-indic')
+      if (el !== null) el.hidden = true
     })
-    j.cas('contre-preuve · un nœud INEXISTANT ne doit jamais être vu « visible »',
-      'l’oracle rend visible pour un nœud absent', String(fantome),
-      fantome === true, { contrePreuve: true })
+    const masqueALaMain = await indic()
+    j.cas('contre-preuve · nœud masqué à la main, l’oracle DOIT le voir masqué',
+      'l’oracle rend « visible » sur un nœud caché',
+      `présent ${masqueALaMain.present} · visible ${masqueALaMain.visible}`,
+      masqueALaMain.visible === true, { contrePreuve: true })
 ```
 
 - [ ] **Step 2 : jouer — tout ce qui touche `#qs-indic` doit rougir**
@@ -1199,7 +1236,7 @@ Sur le modèle exact de `#sans-sauvegarde` (`index.html:1828`) — même couloir
         padding: 6px 12px;
         border-radius: 999px;
         font: 500 12px/1.4 system-ui, sans-serif;
-        background: var(--panneau-fond);
+        background: var(--panneau);
         color: var(--texte);
         border: 1px solid var(--bord);
         box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
@@ -1214,7 +1251,7 @@ Sur le modèle exact de `#sans-sauvegarde` (`index.html:1828`) — même couloir
     <div id="qs-indic" hidden></div>
 ```
 
-⚠️ Vérifier les noms de variables CSS **dans cet arbre** (`grep -n "\-\-panneau-fond\|--bord\|--texte" index.html | head`) et employer ceux qui existent : une variable inventée rendrait un badge transparent en thème clair, et personne ne le verrait.
+⚠️ **Les trois jetons employés existent, vérifiés au scan** (ruling 4) : `--panneau` (`index.html:51`), `--texte` (`:63`), `--bord` (`:89`). Le jeton `--panneau-fond` **n'existe pas** — l'employer rendrait un badge transparent en thème clair, c'est-à-dire un indicateur invisible, l'inverse exact de la tranche. Si l'arbre a bougé, re-vérifier par `grep -n "\-\-panneau:\|--texte:\|--bord:" index.html` avant d'écrire.
 
 - [ ] **Step 4 : montrer, nommer, et rappeler la sortie**
 
@@ -1260,7 +1297,8 @@ function montrerCristallisation(r: ShapeResult): void {
   qsIndicEl.hidden = false
 }
 
-/** ET IL MEURT AVEC SON GESTE (leçon n°49) : quatre sorties, pas trois. */
+/** ET IL MEURT AVEC SON GESTE (leçon n°49) : les TROIS sorties de `shapeState`,
+ * et il n'y en a pas de quatrième — `abortGestures` passe par `cancelStroke`. */
 function masquerCristallisation(): void {
   if (qsIndicEl !== null) qsIndicEl.hidden = true
 }
@@ -1279,15 +1317,17 @@ Puis, dans le ticker (~`:19516`), à l'intérieur du `if (shaped)` :
 
 ⚠️ **DANS le `if (shaped)`, jamais avant** : `quickShaped` passe à vrai même quand le classifieur ne reconnaît rien (c'est le verrou du constat D3, `__encre.quickShapeVerrou()`). Annoncer une forme qui n'existe pas serait pire que se taire.
 
-- [ ] **Step 5 : les quatre sorties (leçon n°49)**
+- [ ] **Step 5 : les TROIS sorties (leçon n°49, ruling 7)**
 
-L'indicateur meurt exactement là où `shapeState` meurt. Les localiser :
+L'indicateur meurt exactement là où `shapeState` meurt — **aux trois mêmes lignes que `qsRotCran` de la Task 1**, et il n'y en a pas une quatrième :
 
 ```bash
 grep -n "shapeState = null" src/main.ts
 ```
 
-Ajouter `masquerCristallisation()` à **chacune** : la fin de trait (`endStroke`), l'annulation (`cancelStroke`, appelée par Échap, par `abortGestures`, par le second doigt), le posé du geste suivant, et la réinitialisation de geste (~`:6579`). Le compter : le message de commit doit dire **combien** de sorties ont été honorées, pas « toutes ».
+Attendu : **TROIS occurrences** (relevées au scan : `:6621` la réinitialisation de geste, `:16735` le posé du geste suivant, `:17718` la fin de trait). `abortGestures`, Échap et le second doigt n'en sont pas d'autres : ils passent tous par `cancelStroke`. Ajouter `masquerCristallisation()` à **chacune des trois**.
+
+⚠️ **Le message de commit dit TROIS**, pas « toutes » et pas « quatre » : un compte annoncé faux enverrait le prochain implémenteur chercher une ligne qui n'existe pas, et il en inventerait une.
 
 Et ajouter la ligne d'aide-mémoire dans `index.html`, section « Brosse » de `#aide` :
 
@@ -1422,16 +1462,18 @@ Ajouter dans `bancs/banc-qs-modificateurs.mjs`. **La sonde de réglage est `__en
       'line', String(vuUsine), vuUsine === 'line')
 
     // — LA RELECTURE DÉFENSIVE, aux cinq régimes, par l'auto-test du module.
-    const auto = await page.evaluate(() => window.__encre.prefsSelfTest(0))
+    // La sonde s'appelle `prefs`, pas `prefsSelfTest` (ruling 2) — relevée à
+    // `main.ts:24597` : `prefs: (saboter = 0) => prefsSelfTest(saboter)`.
+    const auto = await page.evaluate(() => window.__encre.prefs(0))
     j.cas('relecture défensive · l’auto-test des préférences passe en entier',
       '0 échec', `${auto.echecs} échec(s) sur ${auto.total}`, auto.echecs === 0)
-    const sabote = await page.evaluate(() => window.__encre.prefsSelfTest(1))
+    const sabote = await page.evaluate(() => window.__encre.prefs(1))
     j.cas('contre-preuve · SABOTÉ, l’auto-test doit tomber (sinon il ne teste rien)',
       'l’auto-test saboté passe', `${sabote.echecs} échec(s)`,
       sabote.echecs === 0, { contrePreuve: true })
 ```
 
-⚠️ Vérifier le nom de la sonde d'auto-test avant d'écrire : `grep -n "prefsSelfTest" src/main.ts`. Si `__encre` ne l'expose pas, **l'exposer** à côté des autres lectures — c'est une fonction pure, elle ne donne au banc aucun pouvoir que l'utilisateur n'ait.
+⚠️ **La sonde EXISTE et s'appelle `prefs`** (ruling 2, relevé à `src/main.ts:24597` : `prefs: (saboter = 0) => prefsSelfTest(saboter)`). Ne pas en publier une seconde sous le nom de la fonction interne : un banc qui appelle `window.__encre.prefsSelfTest(0)` jette au premier cas, et **un banc qui jette ne rougit pas, il ne prouve rien**.
 
 - [ ] **Step 2 : jouer — tous les cas T5 rougissent**
 
@@ -1544,13 +1586,21 @@ Dans le `pointerdown` de dessin, à côté des deux horloges (~`:16655`, juste a
 
 Dans `quickShapeArme()` (~`:16012`) : `now - lastInputT > qsMaintienLatch`.
 Dans le `pointermove` (~`:16988`) : `> qsImmobileLatch`.
-Dans le ticker (~`:19513`), **le court-circuit en TÊTE de la conjonction** :
+Dans le ticker (`grep -n "quickShapeArme()" src/main.ts`, ~`:19807`), **le court-circuit en TÊTE de la conjonction** :
 
 ```ts
   // `qsActifLatch` EN PREMIER (leçon n°76) : QuickShape éteint, la condition
   // sort sur une lecture de booléen — pas d'appel à `quickShapeArme()`, donc
   // pas de `performance.now()`, et le verrou de geste n'est jamais levé.
-  if (qsActifLatch && drawing && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+  //
+  // ⚠️ `vifRuban === null` RESTE, ET IL EST ÉCRIT ICI EN TOUTES LETTRES
+  // (ruling 1). C'est un garde du sous-projet 1, livré et commenté quatre
+  // lignes plus haut : sans lui, un chemin SVG que l'API vient de poser au
+  // rythme « vivant » se cristallise en ligne ou en ellipse parfaite, sans
+  // qu'un mot le dise. Cette tranche ajoute un terme à la conjonction, elle
+  // n'en retire aucun — et la spec ne demande nulle part d'y toucher (§ B.1
+  // A12 ne parle que des seuils).
+  if (qsActifLatch && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
 ```
 
 ⚠️ Compléter l'import de `./prefs` en tête de `main.ts` — **jamais un second import du même module** (`grep -n "from './prefs'" src/main.ts`).
@@ -1605,8 +1655,9 @@ git commit -m "QuickShape A12 — les deux seuils et l'interrupteur passent aux 
 **Files:**
 - Modify: `src/tools.ts` — `eraserEchelle`, `setEraserEchelle`, sa relecture défensive, sa rangée de boutons
 - Modify: `src/main.ts` — `ECHELLE_FACTEUR`, `echelleGomme` latché au posé (~`:16250`), le filtre dans les **deux** branches d'`eraseAt` (~`:7995` et ~`:8060`)
-- Modify: `index.html` — la rangée « Échelle » du popover de gomme, sur le modèle de `eraserScopeRow`
 - Create: `bancs/banc-gomme-echelle.mjs`, `bancs/ligne-de-base-gomme.json` (le témoin, **committé avec la tranche**)
+
+⚠️ **`index.html` n'est PAS dans cette liste, et c'est un correctif** (ruling 3) : le modèle invoqué, `eraserScopeRow`, est **construit en JS** dans `src/tools.ts:1702-1723` (`className = 'reglage'`), pas déclaré dans `index.html`. La rangée d'échelle se construit au même endroit et de la même façon.
 - Modify: `package.json` — `banc:gomme-echelle`, `banc:capture-gomme`
 
 **Interfaces:**
@@ -1677,11 +1728,18 @@ const identite = () => ({
 })
 
 /**
- * TROIS FAMILLES AU MÊME ENDROIT, à trois zooms séparés de six octaves.
- * Posées par l'API interne (`dessin.chemins`) plutôt qu'à la main : le zoom
- * de dessin d'un trait ne se règle pas au geste, et un banc qui zoomerait
- * entre deux tracés mesurerait aussi le rebasage. Le zoom est réglé par
- * `camera.zoomer`, et la pose se fait à la souris pour rester le VRAI chemin.
+ * ⚠️ UN SEUL DOCUMENT, TROIS FAMILLES, UN SEUL PASSAGE DE GOMME (ruling 10).
+ *
+ * La première version de ce banc rechargeait la page entre chaque famille : un
+ * document ne contenait alors JAMAIS qu'une seule échelle, et « le micro-détail
+ * est épargné » se mesurait sur un document SANS encre de l'échelle courante —
+ * c'est-à-dire sur un cas où un filtre qui refuserait TOUT serait vert lui
+ * aussi. C'est précisément ce que la docstring ci-dessus s'engage à écarter
+ * (leçon n°117, les deux polarités). Les trois familles vivent donc au MÊME
+ * endroit, dans le MÊME document, et un seul coup de gomme les traverse toutes.
+ *
+ * `drawZoom` se fixe au moment du tracé : on règle donc le zoom AVANT chaque
+ * famille, à la souris et par la façade — jamais en rechargeant.
  */
 const ZOOMS = [
   { nom: 'micro (×64 — 6 octaves plus fin)', zoom: 64 },
@@ -1689,38 +1747,67 @@ const ZOOMS = [
   { nom: 'macro (×1/64 — 6 octaves plus gros)', zoom: 1 / 64 },
 ]
 
+/**
+ * POSE UNE PROFONDEUR DE ZOOM ABSOLUE.
+ *
+ * ⚠️ La sonde s'appelle `allerA`, pas `camera.setZoom` (ruling 2) : `__encre`
+ * expose `allerA(pose, instantane)` (`main.ts:23823`) et `zoomer(facteur)`
+ * (`:23846`), et ce dernier est RELATIF (il compose un facteur). Pour poser un
+ * zoom ABSOLU, c'est `allerA` — le même chemin que le saut vers un repère,
+ * donc un chemin que l'utilisateur a. Vérifier les deux noms par
+ * `grep -n "allerA:\|zoomer:" src/main.ts` avant de lancer.
+ */
+const poserZoom = (page, z) =>
+  page.evaluate((k) => window.__encre.allerA({ x: 0, y: 0, zoom: k, angle: 0 }, true), z)
+
 /** Le relevé, une seule fonction pour les deux côtés. `echelle` = le réglage
  * de la rangée « Échelle » de la gomme. */
 async function relever({ echelle }) {
   const { page, cdp, fermer } = await ouvrir({ query: '?seed=0' })
   try {
-    const ids = {}
+    await choisirOutil(page, 'stylo')
+    // ——— LES TROIS FAMILLES, dans le MÊME document ———
+    const poses = {}
     for (const z of ZOOMS) {
-      await recharger(page, { query: '?seed=0' })
-      await choisirOutil(page, 'stylo')
-      // Le zoom AVANT le tracé : c'est lui qui fixe `drawZoom`.
-      await page.evaluate((k) => window.__encre.camera.setZoom(k), z.zoom)
+      await poserZoom(page, z.zoom)
       await frame(page, 2)
-      // Cinq traits courts, tous sous le futur passage de gomme.
+      const avantFamille = await page.evaluate(() =>
+        window.__encre.strokes.filter((s) => s && !s.deleted).map((s) => s.id))
+      // Cinq traits courts, tous sous le futur passage de gomme. Les
+      // coordonnées sont en px ÉCRAN et ne changent pas d'une famille à
+      // l'autre : c'est le zoom qui change, donc l'échelle de l'encre.
       for (let i = 0; i < 5; i++) {
         const y = 380 + i * 12
         await geste(cdp, [[560, y, 0.5], [600, y, 0.5], [640, y, 0.5]], { type: 'mouse' })
       }
-      // Retour au zoom de GOMMAGE — ×1 pour tous les cas : c'est le point du
-      // banc, la gomme travaille à une échelle et l'encre vient de trois.
-      await page.evaluate(() => window.__encre.camera.setZoom(1))
       await frame(page, 2)
-      await choisirOutil(page, 'gomme')
-      if (echelle) await page.click('#btn-gomme-echelle-cette')
-      await frame(page, 2)
-      const avant = await page.evaluate(() =>
-        window.__encre.strokes.filter((s) => s && !s.deleted).map((s) => s.id).sort((a, b) => a - b))
-      await geste(cdp, [[540, 400, 0.5], [580, 410, 0.5], [660, 415, 0.5]], { type: 'mouse' })
-      await frame(page, 3)
-      const apres = await page.evaluate(() =>
-        window.__encre.strokes.filter((s) => s && !s.deleted).map((s) => s.id).sort((a, b) => a - b))
-      const efface = avant.filter((id) => !apres.includes(id))
-      ids[z.nom] = { poses: avant.length, effaces: efface.join(',') }
+      const apresFamille = await page.evaluate(() =>
+        window.__encre.strokes.filter((s) => s && !s.deleted).map((s) => s.id))
+      // À QUELLE FAMILLE APPARTIENT CHAQUE ID — sans ça, « épargné » ne
+      // pourrait pas être attribué à une échelle plutôt qu'à une autre.
+      poses[z.nom] = apresFamille.filter((id) => !avantFamille.includes(id))
+    }
+    // ——— LE ZOOM DE GOMMAGE : ×1, l'échelle de la famille « courante » ———
+    await poserZoom(page, 1)
+    await frame(page, 2)
+    await choisirOutil(page, 'gomme')
+    if (echelle) await page.click('#btn-gomme-echelle-cette')
+    await frame(page, 2)
+    const avant = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).map((s) => s.id).sort((a, b) => a - b))
+    // ——— UN SEUL PASSAGE, qui traverse les trois familles à la fois ———
+    await geste(cdp, [[540, 400, 0.5], [580, 410, 0.5], [660, 415, 0.5]], { type: 'mouse' })
+    await frame(page, 3)
+    const apres = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).map((s) => s.id).sort((a, b) => a - b))
+    const efface = new Set(avant.filter((id) => !apres.includes(id)))
+    const ids = {}
+    for (const z of ZOOMS) {
+      const miens = poses[z.nom] ?? []
+      ids[z.nom] = {
+        poses: miens.length,
+        effaces: miens.filter((id) => efface.has(id)).join(','),
+      }
     }
     return { ...identite(), ids }
   } finally {
@@ -1806,7 +1893,7 @@ Ajouter dans `package.json` :
     "banc:capture-gomme": "node bancs/banc-gomme-echelle.mjs --capture"
 ```
 
-⚠️ **Trois choses à vérifier au code avant de lancer**, et non à supposer : le nom de la sonde de zoom (`grep -n "setZoom\|camera" src/main.ts | grep __encre`) — si `__encre` n'expose pas de réglage de zoom direct, employer celui qui existe et **jamais en ajouter un second** ; le nom du bouton (`#btn-gomme-echelle-cette`) doit être celui que le Step 4 déclare ; et `?seed=0` doit bien rendre un document VIDE (`grep -n "seed" src/seed.ts`).
+⚠️ **Trois choses vérifiées au scan, à re-vérifier si l'arbre a bougé** : la sonde de zoom est `__encre.allerA(pose, instantane)` (`main.ts:23823`) — **`camera.setZoom` n'existe pas** (ruling 2), et `__encre.zoomer(facteur)` est relatif, donc inutilisable pour poser une profondeur absolue ; le bouton `#btn-gomme-echelle-cette` doit porter **exactement** l'id que le Step 3 lui donne en JS ; et `?seed=0` doit bien rendre un document VIDE (`grep -n "seed" src/seed.ts`).
 
 - [ ] **Step 2 : relever la ligne de base sur l'arbre NU**
 
@@ -1848,19 +1935,43 @@ Attendu : `ligne de base ÉCRITE`, `arbre PROPRE`. Reporter le commit dans `BASE
 
 plus `saveEraserEchelle` / `loadEraserEchelle` sur le motif de `saveEraserScope` / `loadEraserScope` (clef `LS_ERASER_ECHELLE = 'encre-gomme-echelle-v1'`), avec le même commentaire de doute : **une valeur illisible retombe sur `false`**, c'est-à-dire du côté qui n'épargne rien de neuf et ne surprend personne — le doute ne doit jamais changer ce qu'un geste destructif atteint.
 
-Et la rangée dans `refreshControls` (~`:3462`), à côté de `eraserScopeRow` : `this.eraserEchelleRow.style.display = kind === 'eraser' ? '' : 'none'` puis le reflet `classList.toggle('actif', cette === this.eraserEchelle)` sur les deux boutons.
+**LA RANGÉE SE CONSTRUIT EN JS, DANS `tools.ts`, JUSTE APRÈS `eraserScopeRow`** (ruling 3) — et non dans `index.html` : son modèle est bâti à l'exécution (`src/tools.ts:1702-1723`), avec `className = 'reglage'` et un `press(btn, …)` par bouton. Le recopier au bon endroit, c'est le contrat du dépôt ; l'écrire en HTML avec des classes inventées (`pop-rangée`, `pop-étiquette` — **aucune des deux n'existe**) donnerait une rangée non stylée.
 
-Dans `index.html`, la rangée, sur le modèle exact de celle de la portée :
-
-```html
-        <div class="pop-rangée" id="gomme-echelle-rangée">
-          <span class="pop-étiquette">Échelle</span>
-          <button id="btn-gomme-echelle-toutes" title="La gomme efface l’encre de toutes les échelles">Toutes</button>
-          <button id="btn-gomme-echelle-cette" title="La gomme n’efface que l’encre tracée près de l’échelle courante (± 3 octaves de zoom) — le détail plus fin et le décor plus gros sont épargnés">Cette échelle</button>
-        </div>
+```ts
+    // ÉCHELLE DE LA GOMME (A20) — la rangée SŒUR de `eraserScopeRow` juste
+    // au-dessus : même conteneur, même `className`, même idiome de bascule à
+    // deux boutons dont l'ACTIF se voit par la feuille de style (leçon n°83,
+    // jamais un fond en ligne).
+    this.eraserEchelleRow = document.createElement('div')
+    this.eraserEchelleRow.className = 'reglage'
+    const echLab = document.createElement('label')
+    echLab.textContent = 'Échelle'
+    echLab.title = 'À quelles échelles de zoom la gomme mord'
+    const echToutes = document.createElement('button')
+    // ⚠️ DES IDS EXPLICITES, contrairement aux boutons de `eraserScopeRow` qui
+    // n'en ont pas : le banc les CLIQUE, et un banc qui viserait par position
+    // dans le DOM casserait au premier bouton inséré à côté.
+    echToutes.id = 'btn-gomme-echelle-toutes'
+    echToutes.textContent = 'Toutes'
+    echToutes.title = 'La gomme efface l’encre de toutes les échelles (comportement par défaut)'
+    const echCette = document.createElement('button')
+    echCette.id = 'btn-gomme-echelle-cette'
+    echCette.textContent = 'Cette échelle'
+    echCette.title =
+      'La gomme n’efface que l’encre tracée à moins de trois octaves de zoom de l’échelle courante — le détail plus fin et le décor plus gros sont épargnés'
+    this.eraserEchelleButtons = [
+      [echToutes, false],
+      [echCette, true],
+    ]
+    for (const [btn, cette] of this.eraserEchelleButtons) {
+      btn.style.cssText = 'flex:1;padding:4px 0;font-size:12px'
+      press(btn, () => this.setEraserEchelle(cette))
+    }
+    this.eraserEchelleRow.append(echLab, echToutes, echCette)
+    host.appendChild(this.eraserEchelleRow)
 ```
 
-⚠️ Reprendre les CLASSES réellement employées par la rangée de portée (`grep -n "eraserScopeRow" src/tools.ts` puis lire son HTML) : une classe inventée donnerait une rangée non stylée.
+Et dans `refreshControls` (~`:3462`), à côté de la rangée de portée : `this.eraserEchelleRow.style.display = kind === 'eraser' ? '' : 'none'`, puis le reflet `btn.classList.toggle('actif', cette === this.eraserEchelle)` sur les deux boutons — exactement la boucle que `eraserScopeButtons` reçoit déjà.
 
 - [ ] **Step 4 : le filtre, latché au posé et testé avant le hit-test**
 
@@ -1935,7 +2046,13 @@ Puis, dans `eraseAt`, **dans les DEUX branches** (leçon n°105 : « deux boucle
 
 ⚠️ `camera.vueZoom` est relu **dans** le callback de `query` : vérifier qu'aucun appel intermédiaire ne l'a réécrit entre `ecranVersNoeud` et ce point (`camera.vueZoom` est réécrit par `ecranVersNoeud`, `noeudVersEcran` et `poserVue`). Le code d'origine capture déjà `rw` avant la boucle pour cette raison exacte : **capturer aussi le zoom**, `const zNd = camera.vueZoom`, à côté de `const rw = tools.eraserSize / camera.vueZoom`, et lire `zNd` dans le filtre. C'est la même précaution, au même endroit.
 
-Et les sorties : `grep -n "eraseScope = null" src/main.ts` → ajouter `echelleGomme = false` à **chacune** (elles sont trois : `cancelStroke`, `finGomme`, la réinitialisation de geste). Les compter dans le message de commit.
+Et les sorties — **CINQ, pas trois** (ruling 6) :
+
+```bash
+grep -n "eraseScope = null" src/main.ts
+```
+
+Attendu : cinq occurrences, relevées au scan à `:6550`, `:7354`, `:17478`, `:17560`, `:17672`. Ajouter `echelleGomme = false` à **chacune**, et **regarder `:17478` de près avant d'écrire** : c'est l'échec de `planifierGomme` **en cours de geste** — une sortie de PORTÉE sans fin de geste, donc le seul site où l'on pourrait défendre que `echelleGomme` survive. Il ne le doit pas : ce bloc éteint aussi `liveIsErase` et appelle `finQuickShape()`, c'est-à-dire qu'il **referme le geste de gomme** même si la fonction ne s'appelle pas ainsi. Le message de commit dit **cinq**, et nomme le cas de `:17478` — un compte annoncé faux enverrait le prochain implémenteur en chercher un sixième.
 
 - [ ] **Step 5 : rejouer — le neutre au bit, le filtre qui mord des deux côtés**
 
@@ -1979,6 +2096,7 @@ git commit -m "Gomme A20 — un filtre d'échelle éteint par défaut : la gomme
 **Files:**
 - Modify: `src/persist.ts` — `ecrireSecours`, `lireSecours`, `oublierSecours`, `infoSecours`
 - Modify: `src/galerie.ts` — `supprimerDoc` prend une copie avant de détruire
+- Modify: `src/main.ts` — la sonde de banc `__encre.secoursOps`, sur le motif de `texteOps` et de `guidesOps`
 - Create: `bancs/banc-secours.mjs` ; Modify: `package.json` — `banc:secours`
 
 **Interfaces:**
@@ -1999,6 +2117,18 @@ git commit -m "Gomme A20 — un filtre d'échelle éteint par défaut : la gomme
   export function restaurerSecours(vers: string): Promise<{ traits: number }>
   /** Jette la copie. Appelée par la Task 8, jamais automatiquement. */
   export function oublierSecours(): Promise<void>
+  ```
+  ```ts
+  // src/main.ts — LA SONDE DE BANC, produite par CETTE tâche (ruling 8) : le
+  // squelette commun des bancs de persistance en dépend, et aucune autre tâche
+  // ne la produit. Motif de `texteOps` (`src/texte.ts:2436`) et de `guidesOps`
+  // (`src/main.ts`) : elle passe par LES MÊMES fonctions que l'interface,
+  // jamais par un chemin parallèle — un banc ne doit pas pouvoir prouver un
+  // chemin que l'utilisateur n'a pas.
+  secoursOps: {
+    info: () => Promise<InfoSecours | null>,
+    oublier: () => Promise<void>,
+  }
   ```
 
 ---
@@ -2362,12 +2492,51 @@ Deux points où ce module **doit** diverger, et les écrire :
 ```
 
 ```ts
-/** Plafond de sommets d'une zone enregistrée, et il MORD : un lasso à main
- * levée en pose des centaines, et une méta de document n'est pas un endroit où
- * verser un tracé complet. 512 sommets — au-delà, la zone est SIMPLIFIÉE par
- * `simplifier` de `src/quickshape.ts` (le simplificateur du dépôt, jamais une
- * copie) et l'enregistrement DIT qu'il a simplifié. */
+/**
+ * PLAFOND DE SOMMETS d'une zone enregistrée, et il MORD.
+ *
+ * ⚠️ **À MESURER AVANT D'ÉCRIRE LE CHIFFRE** (ruling 11, leçon n°99). Le tas 2
+ * a pour item phare une constante non sourcée devenue réglage (A12) : il ne
+ * peut pas en introduire une. L'implémenteur trace **trois lassos à main levée
+ * typiques** (un contour d'objet, un tour de zone, un tracé rapide), relève le
+ * nombre de sommets de `selLassoWorld` pour chacun (`poly.length / 2`), et
+ * écrit ici le chiffre AVEC sa mesure et son unité — par exemple :
+ * « 512 sommets ; mesuré : 180, 310 et 470 sommets sur trois lassos à main
+ * levée, donc le plafond ne mord que sur un tracé plus long que tous les
+ * trois ». À défaut de pouvoir mesurer, écrire l'aveu : « valeur héritée, non
+ * sourcée, à mesurer » — jamais une justification reconstruite après coup.
+ *
+ * Au-delà du plafond, la zone est SIMPLIFIÉE par `simplifier` de
+ * `src/quickshape.ts` — le simplificateur du dépôt, jamais une copie — et
+ * l'enregistrement DIT qu'il a simplifié.
+ */
 const SOMMETS_MAX = 512
+```
+
+⚠️ **`simplifier` n'a PAS la forme que cette phrase suppose** (ruling 5) : sa signature réelle est `simplifier(points: number[][], tol: number): number[]` — elle prend des **points** et rend des **indices**, alors que `poly` est un tableau **plat** (`x0, y0, x1, y1, …`). La conversion s'écrit donc ici, explicitement, et **l'algorithme ne se recopie jamais** (leçon n°96 : les jumeaux se déplacent, jamais ne se recopient) :
+
+```ts
+/**
+ * SIMPLIFIE UN POLYGONE PLAT, par le simplificateur du dépôt.
+ *
+ * Trois conversions, et elles sont écrites parce qu'elles sont réelles :
+ * `simplifier` parle en `number[][]` et rend des INDICES ; `poly` est plat.
+ * Les recopier chaque fois qu'on en a besoin ferait diverger deux formats ;
+ * réimplémenter Douglas-Peucker ici ferait un second producteur.
+ *
+ * `tol` est en unités de MONDE, comme `poly` — ce module n'a pas d'autre
+ * repère, et un pixel d'écran n'y voudrait rien dire (leçon n°50).
+ */
+function simplifierPlat(poly: number[], tol: number): number[] {
+  const pts: number[][] = []
+  for (let i = 0; i + 1 < poly.length; i += 2) pts.push([poly[i]!, poly[i + 1]!])
+  const idx = simplifier(pts, tol)
+  const out: number[] = []
+  for (const i of idx) {
+    out.push(pts[i]![0]!, pts[i]![1]!)
+  }
+  return out
+}
 ```
 
 - [ ] **Step 3 : la méta, en une ligne**
@@ -2375,11 +2544,23 @@ const SOMMETS_MAX = 512
 Dans `src/persist.ts`, ajouter la clef à la table dérivée — **jamais une quatrième copie du motif `xxxDirty` / `xxxSale`** :
 
 ```ts
-/** Les métas OPAQUES du document, écrites et relues par une table dérivée
+/**
+ * Les métas OPAQUES du document, écrites et relues par une table dérivée
  * plutôt que par une branche chacune. `selections` (tas 2, A19) rejoint les
  * trois métas de la façade : c'est une donnée du même genre — une liste que
  * `persist.ts` transporte sans jamais l'interpréter — et lui donner son propre
- * couple de champs privés aurait recopié le motif une quatrième fois. */
+ * couple de champs privés aurait recopié le motif une quatrième fois.
+ *
+ * ⚠️ CE QUE CETTE LIGNE DONNE À L'API, ASSUMÉ PLUTÔT QUE TACITE (ruling 14). `CleMetaApi`
+ * est le type des métas de la FAÇADE (`src/api/hote.ts`) : entrer dans cette
+ * table rend `selections` lisible ET écrivable par `hote.lireMeta` /
+ * `hote.ecrireMeta`. C'est voulu — une zone nommée est précisément ce que le
+ * tas 3 veut faire désigner par un modèle (« retouche la zone du toit »), et
+ * l'y cacher aujourd'hui obligerait à l'y remettre demain. Le prix : un appel
+ * d'API mal formé peut abîmer la liste des zones, et c'est la relecture
+ * défensive de `chargerSelections` qui l'absorbe — elle rend des
+ * avertissements, jamais une exception.
+ */
 export const CLES_META_API = ['objets', 'style', 'promptCanevas', 'selections'] as const
 ```
 
@@ -2513,14 +2694,31 @@ Dans le `pointermove` de dessin, **juste après** le `return` de la branche d'é
    *
    * ⚠️ COURT-CIRCUIT EN TÊTE (leçon n°76) : éteint, ce bloc coûte UNE lecture
    * de booléen déjà en cache, et rien du chemin d'avant ne change — le banc le
-   * prouve au bit contre un témoin. Armé, il REMPLACE le corps du gestionnaire :
-   * pas de `getCoalescedEvents`, pas d'`ingerer`, pas de stabilisation ni de
-   * prédiction, donc moins de travail qu'un tracé ordinaire, pas plus.
+   * prouve au bit contre un témoin.
    *
-   * ⚠️ ET IL SORT PAR `return`, comme la branche d'édition de forme juste
-   * au-dessus : les deux horloges de QuickShape ne sont donc pas alimentées, ce
-   * qui est cohérent — un trait qui est DÉJÀ une ligne n'a rien à cristalliser,
-   * et le déclencheur est de toute façon court-circuité au ticker (Step 5).
+   * ⚠️ ARMÉ, IL SORT PAR `return` — ET VOICI LA LISTE EXACTE DE CE QU'IL
+   * N'ATTEINT PLUS (ruling 15). Dire « moins de travail » sans l'énumérer
+   * laisserait Reda sentir une absence sans pouvoir la nommer :
+   *   1. `getCoalescedEvents` — les échantillons intermédiaires du stylet ;
+   *   2. `ingerer` — donc la LARGEUR par point (`canalLargeur`) : la ligne
+   *      porte la pression du POSÉ, constante, comme la ligne cristallisée ;
+   *   3. la STABILISATION (4.6) et le lissage de vitesse (4.5) : sans objet
+   *      sur une droite, mais il faut le dire ;
+   *   4. la PRÉDICTION d'entrée (4.14) : elle n'a rien à extrapoler ;
+   *   5. le DRAWING ASSIST (8.5), qui vit dans `ingerer` : une ligne armée
+   *      ignore donc le guide et la symétrie ;
+   *   6. l'ACCROCHE AUX TRAITS du Ruler Snap (`accrocherAuVoisin`, ~`:17367`) :
+   *      une ligne ne se colle pas au trait voisin ;
+   *   7. l'alimentation de `lastMoveT`, `holdX`/`holdY` et `lastInputT`
+   *      (~`:17061-17067`) : les deux horloges de QuickShape ne battent pas —
+   *      cohérent, un trait DÉJÀ droit n'a rien à cristalliser, et le
+   *      déclencheur est de toute façon court-circuité au ticker (Step 5) ;
+   *   8. la COULEUR DYNAMIQUE par pression (T9, `cumulPression`) : elle se
+   *      somme dans `ingerer`, donc une ligne garde la couleur de son posé.
+   *
+   * Les points 5, 6 et 8 sont des ABSENCES DE FONCTION, pas des économies :
+   * ils entrent dans les signaux pour le gate, et Reda tranche s'il en veut
+   * une de retour (chacune se rebranche, au prix d'un appel par frame).
    *
    * `linePoints` vient de `src/primitives.ts`, comme toute géométrie de ce
    * dépôt : aucun point n'est calculé ici (leçon n°66).
@@ -2534,14 +2732,18 @@ Dans le `pointermove` de dessin, **juste après** le `return` de la branche d'é
 
 - [ ] **Step 5 : QuickShape ne cristallise pas une ligne déjà droite**
 
-Dans le ticker (~`:19513`), ajouter le terme au court-circuit posé par la Task 5 :
+Dans le ticker (`grep -n "quickShapeArme()" src/main.ts`), ajouter le terme au court-circuit posé par la Task 5 :
 
 ```ts
   // `!ligneArmee` : un trait tracé EN LIGNE n'a rien à cristalliser, et laisser
   // le déclencheur partir dessus lèverait `quickShaped` pour rien — c'est-à-dire
   // couperait la prédiction d'entrée et le Ruler Snap du relâché sans qu'aucune
   // forme ne change (le verrou muet du constat D3).
-  if (qsActifLatch && !ligneArmee && drawing && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+  //
+  // ⚠️ `vifRuban === null` RESTE, ÉCRIT EN TOUTES LETTRES (ruling 1) : c'est le
+  // garde du sous-projet 1 qui empêche un chemin SVG posé par l'API de se
+  // cristalliser. Cette tranche ajoute un terme, elle n'en retire aucun.
+  if (qsActifLatch && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
 ```
 
 - [ ] **Step 6 : les sorties (leçon n°49)**
@@ -2575,7 +2777,9 @@ git add src/main.ts bancs/banc-mode-ligne.mjs bancs/ligne-de-base-ligne.json pac
 git commit -m "Brosse A8a — ⇧ tenu au posé trace une LIGNE dès le premier pixel : la géométrie vient de primitives.ts et le chemin ordinaire est inchangé au bit"
 ```
 
-**Signaux pour le gate :** tenir ⇧ et tracer — le trait est droit sous la pointe, sans attendre une seconde. Relâcher ⇧ en cours de geste ne rend pas la main au tracé libre, et c'est assumé. Ce que Reda doit trancher : la pression constante de la ligne est-elle acceptable, ou faut-il une rampe du départ vers l'arrivée ?
+**Signaux pour le gate :** tenir ⇧ et tracer — le trait est droit sous la pointe, sans attendre une seconde. Relâcher ⇧ en cours de geste ne rend pas la main au tracé libre, et c'est assumé.
+
+**Et ce que la ligne N'A PLUS**, à regarder explicitement parce que c'est le genre d'absence qui se sent sans se nommer (ruling 15) : elle porte la **pression du posé, constante** (pas de dynamique de largeur) ; elle **garde la couleur du posé** (pas de couleur dynamique par pression) ; elle **ignore le Drawing Assist** (guide et symétrie) ; et elle **ne s'accroche pas au trait voisin** (Ruler Snap). Ce que Reda doit trancher : la pression constante suffit-elle, ou faut-il une rampe du départ vers l'arrivée ? Et faut-il rendre à la ligne l'une de ces quatre fonctions — chacune se rebranche, au prix d'un appel par frame.
 
 ---
 
@@ -2652,6 +2856,14 @@ Dans le posé, `ligneArmee` lit les deux portes :
 ```ts
   ligneArmee = !liveIsErase && (modeLigne || e.shiftKey)
 ```
+
+⚠️ **CETTE TRANCHE NE RETOUCHE PAS LA CONDITION DU DÉCLENCHEUR QUICKSHAPE** (ruling 1) : elle n'ajoute qu'une porte à `ligneArmee`, et le terme `!ligneArmee` y est déjà depuis la Task 11. La condition doit donc rester **exactement** celle que la Task 11 a laissée, `vifRuban === null` compris :
+
+```ts
+  if (qsActifLatch && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+```
+
+Le vérifier avant de committer (`grep -n "quickShapeArme()" src/main.ts`) : un terme perdu en chemin ferait cristalliser les chemins SVG posés par l'API, sans qu'un mot le dise.
 
 Et dans la chaîne d'Échap (`src/main.ts:22924`), **après** l'annulation du trait en cours et avant la désélection :
 
@@ -2801,7 +3013,7 @@ await jouer('BANC — <le titre de la tranche>', async (j) => {
 })
 ```
 
-⚠️ **`galerieOps` et `secoursOps` n'existent pas encore.** Les deux sont des sondes de banc à publier avec leur tranche, sur le motif de `texteOps` et de `guidesOps` (`src/main.ts`) : elles passent par **les mêmes fonctions que les boutons**, jamais par un chemin parallèle — un banc ne doit jamais pouvoir prouver un chemin que l'utilisateur n'a pas. Relever d'abord ce que `__encre` expose déjà (`grep -n "galerie\|secours" src/main.ts | grep -n "Ops\|=>"`) et n'ajouter que ce qui manque.
+⚠️ **`galerieOps` EXISTE DÉJÀ** (`src/main.ts:25472`, `galerieOps: galerieBanc`) — ne pas en publier une seconde. **`secoursOps` n'existe pas** et c'est **la Task 7 qui la produit** (ruling 8), sur le motif de `texteOps` (`src/texte.ts:2436`) et de `guidesOps` : elle passe par **les mêmes fonctions que les boutons**, jamais par un chemin parallèle — un banc ne doit jamais pouvoir prouver un chemin que l'utilisateur n'a pas. Avant d'écrire, relever ce que `galerieBanc` expose réellement (`grep -n "galerieBanc" src/*.ts`) et n'employer que ces méthodes ; si `lister`/`supprimer` y portent d'autres noms, employer **les leurs**.
 
 ### Une note sur les comptes de cas annoncés
 
@@ -2843,6 +3055,8 @@ Le tas 2 de la spec compte seize entrées ; ce plan en traite dix. Voici les six
 **Les questions que seul Reda peut trancher**, à porter au gate et non à résoudre avant :
 
 - **Q1 (déjà posée)** — un repère créé rejoint-il le dossier ouvert ou la racine ? Elle bloque A24 **et** A22.
+- **⇧ porte deux sens, et c'est assumé** (ruling 9) : cran d'une forme **déjà cristallisée** (Task 1) et tracé droit **dès le posé** (Task 11). Les deux sont livrés parce que la spec en fait deux items distincts sans arbitrage. La question : **« maintenant que ⇧ trace droit dès le posé, à quoi sert le cran de ⇧ sur une forme cristallisée ? »** Si la réponse est « à rien », la Task 1 est une tranche à retirer.
+- **Ce que la ligne n'a plus** — pression constante, couleur du posé, pas de Drawing Assist, pas d'accroche au trait voisin : laquelle faut-il lui rendre ?
 - La fenêtre de la gomme par échelle : **trois octaves** est-elle la bonne largeur, et le réglage doit-il rester éteint par défaut ?
 - La rotation d'une forme doit-elle coller aux 15° **même magnétisme éteint** ?
 - `R` est-elle la bonne lettre pour le mode ligne, et le mode doit-il valoir aussi pour la gomme ?
