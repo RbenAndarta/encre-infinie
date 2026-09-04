@@ -1,0 +1,851 @@
+/**
+ * BANC DES SÉLECTIONS NOMMÉES (tas 2, A19).
+ *
+ * CE QU'IL PROUVE. Une zone enregistrée est un POLYGONE, pas une liste d'ids :
+ * elle survit au disque avec le même nombre de sommets, elle se rappelle d'un
+ * clic, et — la propriété qui la distingue — elle attrape ce qui se trouve dans
+ * son contour MAINTENANT, un trait ajouté depuis compris. Il prouve aussi que
+ * la relecture d'une méta abîmée rend des AVERTISSEMENTS et jamais une
+ * exception (cinq régimes), et qu'une zone dont le référentiel a bougé se
+ * REFUSE en le disant.
+ *
+ * ⚠️ IL TOURNE SANS `?seed=` — la persistance y est coupée, et un banc de
+ * persistance joué sous `?seed=` mesurerait le vide en étant vert. Le contexte
+ * Playwright fournit une IndexedDB VIERGE et ÉPHÉMÈRE : le document de Reda,
+ * qui vit dans son profil Chrome, n'est jamais touché. Technique reprise du
+ * second `jouer` de `banc-api.mjs`, de `banc-pannes-persistance` et de
+ * `banc-secours`.
+ *
+ * OÙ IL LIT. Trois instruments, jamais un seul :
+ *   • le MODÈLE des zones (`__encre.zones()`), qui vit dans `selections.ts` —
+ *     jamais le DOM, qui n'en est que le reflet (leçon n°48) ;
+ *   • le DOCUMENT (`__encre.selectionIds()`), qui dit quels traits sont pris ;
+ *   • le DOM du menu « Plus ⋯ », parce que c'est ce que Reda VOIT et que le
+ *     câblage d'un bouton se prouve en le cliquant, jamais en appelant la
+ *     fonction qu'il appelle (leçon n°93, motif de `banc-secours`).
+ */
+
+import { frame, geste, jouer, ouvrir } from './harnais.mjs'
+import { choisirOutil } from './pilote.mjs'
+
+/** Débounce de `persist` (`persist.ts`), en ms. On attend toujours plus que lui
+ * avant de conclure sur le disque : conclure plus tôt mesurerait le minuteur. */
+const DEBOUNCE_MS = 800
+
+/**
+ * LE MODÈLE D'ÉCHANTILLONNAGE, ET IL EST SOURCÉ DANS LE DÉPÔT (ruling 11).
+ *
+ * Un sommet de lasso = un `pointermove` (`main.ts`, la branche `lassoActive`
+ * pousse `e.clientX/Y` sans seuil ni décimation). Le nombre de sommets d'un
+ * lasso à main levée est donc « périmètre ÷ distance parcourue entre deux
+ * échantillons », et les deux facteurs sont déjà écrits ailleurs :
+ *   • stylet de référence 240 Hz — `HZ_REF`, `src/stabilize.ts:508` ;
+ *   • vitesse de main — le calibrage de `VITESSE_REF`, `src/dynamics.ts:105` :
+ *     « un tracé posé couvre ~200-600 px en 300-600 ms, soit 0,3 à 2 px/ms ».
+ * D'où 1,25 px/sommet (main lente), 4,17 (ordinaire) et 8,33 (geste lancé).
+ * UNITÉ : PIXEL ÉCRAN — c'est celle de `lassoPts`, et la seule qui ait un sens
+ * pour une main.
+ */
+const PAS_LENT = 1000 / 240 * 0.3
+const PAS_ORDINAIRE = 1000 / 240 * 1.0
+const PAS_RAPIDE = 1000 / 240 * 2.0
+/** Le plafond de `src/selections.ts` — recopié ici parce qu'un banc ne peut pas
+ * importer un module TypeScript ; s'il change là-bas, ce cas-ci le dira. */
+const SOMMETS_MAX = 512
+
+/* ───────────────────────── géométrie des gestes ───────────────────────── */
+
+/** Rééchantillonne une polyligne fermée à un pas CONSTANT — c'est ce que fait
+ * une main à vitesse constante devant un appareil à cadence constante. Rend
+ * aussi le périmètre mesuré, qui est la grandeur qu'on rapporte. */
+function reechantillonner(dense, pas) {
+  let perimetre = 0
+  const cum = [0]
+  for (let i = 1; i < dense.length; i++) {
+    perimetre += Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1])
+    cum.push(perimetre)
+  }
+  const out = []
+  let k = 1
+  for (let d = 0; d < perimetre; d += pas) {
+    while (k < cum.length - 1 && cum[k] < d) k++
+    const t = (d - cum[k - 1]) / Math.max(1e-9, cum[k] - cum[k - 1])
+    out.push([
+      dense[k - 1][0] + (dense[k][0] - dense[k - 1][0]) * t,
+      dense[k - 1][1] + (dense[k][1] - dense[k - 1][1]) * t,
+    ])
+  }
+  return { pts: out, perimetre }
+}
+
+function ellipseDense(cx, cy, a, b, n = 4000) {
+  const out = []
+  for (let i = 0; i <= n; i++) {
+    const u = (i / n) * Math.PI * 2
+    out.push([cx + a * Math.cos(u), cy + b * Math.sin(u)])
+  }
+  return out
+}
+
+/** Un tracé quasi RECTILIGNE, avec juste assez de tremblement pour ne pas être
+ * une droite parfaite : le geste qui fait chuter `simplifier` à deux sommets. */
+function ligneDense(x0, y0, x1, y1, tremble, n = 4000) {
+  const out = []
+  for (let i = 0; i <= n; i++) {
+    const u = i / n
+    out.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + Math.sin(u * 37) * tremble])
+  }
+  return out
+}
+
+function rectDense(x0, y0, x1, y1, n = 1000) {
+  const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+  const out = []
+  for (let c = 0; c < 4; c++) {
+    for (let i = 0; i < n; i++) {
+      const t = i / n
+      out.push([
+        coins[c][0] + (coins[c + 1][0] - coins[c][0]) * t,
+        coins[c][1] + (coins[c + 1][1] - coins[c][1]) * t,
+      ])
+    }
+  }
+  out.push([x0, y0])
+  return out
+}
+
+/* ───────────────────────── sondes ───────────────────────── */
+
+const zones = (page) => page.evaluate(() => window.__encre.zones())
+const frontiere = (page) => page.evaluate(() => window.__encre.frontiere())
+const selection = (page) => page.evaluate(() => window.__encre.selectionIds())
+const traitsVivants = (page) =>
+  page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).map((s) => s.id))
+
+/** Les rangées TELLES QUE REDA LES VOIT — le DOM, pas le modèle. */
+const rangees = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('sel-zones')
+    if (el === null) return null
+    return Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? '')
+  })
+
+/** Visible AU SENS DE CHROME (`checkVisibility`) : une classe posée que rien
+ * n'affiche est une intention, pas un indicateur (leçon n°83). */
+const visibleReel = (page, sel) =>
+  page.evaluate((s) => {
+    const el = document.querySelector(s)
+    return el !== null && el.checkVisibility()
+  }, sel)
+
+const toastVu = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('toast')
+    return el === null ? '' : (el.textContent ?? '')
+  })
+
+/** Remplace `window.prompt` — le bouton « Zone… » en dépend, et un banc ne peut
+ * pas répondre à une boîte native. Le CÂBLAGE reste celui de production : on
+ * clique le vrai bouton. */
+const repondrePrompt = (page, reponse) =>
+  page.evaluate((r) => {
+    window.prompt = () => r
+  }, reponse)
+
+async function rechargerPage(page) {
+  await page.reload({ waitUntil: 'load' })
+  await page.waitForFunction(() => typeof window.__encre === 'object' && window.__encre !== null, null, {
+    timeout: 20000,
+  })
+  await frame(page, 3)
+}
+
+/**
+ * ÉCRIT LA MÉTA `selections` DIRECTEMENT SUR LE DISQUE, sans passer par une
+ * porte de l'application. C'est ce à quoi ressemble une méta abîmée pour de
+ * vrai — un `.encre` d'une version future, un appel d'API mal formé, un
+ * enregistrement tronqué — et c'est le seul instrument qui ne suppose pas que
+ * l'app sait déjà écrire ce qu'on veut lui faire relire.
+ */
+const ecrireMetaDisque = (page, base, valeur) =>
+  page.evaluate(
+    ({ b, v }) =>
+      new Promise((res, rej) => {
+        const req = indexedDB.open(b)
+        req.onsuccess = () => {
+          const db = req.result
+          const tx = db.transaction(['meta'], 'readwrite')
+          const st = tx.objectStore('meta')
+          if (v === undefined) st.delete('selections')
+          else st.put(v, 'selections')
+          tx.oncomplete = () => {
+            db.close()
+            res(true)
+          }
+          tx.onerror = () => {
+            db.close()
+            rej(new Error('transaction refusée'))
+          }
+        }
+        req.onerror = () => rej(new Error('base illisible'))
+      }),
+    { b: base, v: valeur },
+  )
+
+/** Écrit la méta `selections` telle quelle, recharge, et rend ce que la
+ * relecture défensive a produit : la liste retenue ET les avertissements
+ * console. C'est l'instrument des cinq régimes. */
+async function relireMeta(page, base, valeur) {
+  // La file débouncée d'abord : une écriture en vol écraserait le sabotage.
+  await page.evaluate(() => window.__encre.flushEcritures())
+  await page.waitForTimeout(DEBOUNCE_MS + 200)
+  await ecrireMetaDisque(page, base, valeur)
+  const av = []
+  const onMsg = (m) => {
+    const t = m.text()
+    if (t.includes('[encre] zones')) av.push(t)
+  }
+  page.on('console', onMsg)
+  await rechargerPage(page)
+  await page.waitForTimeout(300)
+  page.off('console', onMsg)
+  return { zones: await zones(page), av }
+}
+
+/**
+ * BASCULE LA PRÉFÉRENCE DE BARRE par le vrai réglage du hub.
+ *
+ * Même séquence de clics que `banc-deux-barres.mjs:182` — quatre clics sur des
+ * ids, pas un algorithme recopié. La factoriser dans `pilote.mjs` toucherait un
+ * banc hors du périmètre de cette tranche ; la dette est petite et nommée.
+ */
+async function reglerPreferenceBarre(page, choix) {
+  await page.click('#btn-actions')
+  await page.waitForTimeout(160)
+  await page.click('#hub-tab-prefs')
+  await page.waitForTimeout(120)
+  await page.click(`[data-barre-choix="${choix}"]`)
+  await page.waitForTimeout(160)
+  await page.click('#btn-actions')
+  await page.waitForTimeout(160)
+  await frame(page, 2)
+  return page.evaluate((c) => document.getElementById('selection-bar').dataset.barres === c, choix)
+}
+
+/** Ouvre le menu « Plus ⋯ » s'il ne l'est pas déjà. */
+async function ouvrirPlus(page) {
+  const vu = await page.evaluate(() => {
+    const el = document.getElementById('sel-plus')
+    if (el === null) return false
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0
+  })
+  if (vu) return
+  await page.click('#btn-sel-plus')
+  await page.waitForTimeout(160)
+}
+
+await jouer('BANC — les zones NOMMÉES : un contour persisté, rejoué, et qui suit le document', async (j) => {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: '' })
+  try {
+    /* ══ 1. PRÉMISSE — la persistance est VIVANTE dans cet onglet ══ */
+    const ecr = await page.evaluate(() => window.__encre.ecriture())
+    j.cas(
+      'prémisse · cet onglet DÉTIENT le verrou d’écriture (sans quoi tout ce qui suit serait vert sur un document qui ne s’écrit pas)',
+      'enabled = true, verrou = true, base nommée',
+      `enabled ${ecr.enabled} · verrou ${ecr.verrou} · base ${ecr.base}`,
+      ecr.enabled === true && ecr.verrou === true && typeof ecr.base === 'string' && ecr.base.length > 0,
+    )
+    const vide = await zones(page)
+    j.cas(
+      'prémisse · aucune zone au départ (sans quoi les oracles ci-dessous ne prouveraient rien)',
+      '0 zone',
+      `${vide.length} zone(s)`,
+      vide.length === 0,
+    )
+
+    /* ══ 2. MESURE — combien de sommets fait un lasso à main levée ? ══
+     * Trois gestes JOUÉS par le vrai chemin (CDP → pointermove → lassoPts →
+     * selLassoWorld), chacun rééchantillonné au pas du modèle sourcé ci-dessus.
+     * Ce que la mesure établit et qu'aucun raisonnement ne remplace : l'app
+     * retient UN sommet par événement, sans décimation — donc le compte suit le
+     * périmètre et la vitesse de main, et le plafond peut être comparé à eux. */
+    await choisirOutil(page, 'lasso')
+    /* Ruling B, moitié négative : SANS zone et SANS sélection, la porte du menu
+     * n'existe pas — sans ce cas, « le bouton est là » ne prouverait rien. */
+    const plusSansZone = await visibleReel(page, '#btn-sel-plus')
+    j.cas(
+      'zones seules · SANS zone et sans sélection, le bouton « Plus ⋯ » n’est pas affiché (rien à ouvrir)',
+      'invisible',
+      `checkVisibility ${plusSansZone}`,
+      plusSansZone === false,
+    )
+    const gestes = [
+      { nom: 'contour d’objet (main LENTE, 1,25 px/sommet)', dense: ellipseDense(560, 400, 120, 75), pas: PAS_LENT },
+      { nom: 'tour de zone (main ORDINAIRE, 4,17 px/sommet)', dense: rectDense(300, 250, 800, 570), pas: PAS_ORDINAIRE },
+      { nom: 'tracé RAPIDE (8,33 px/sommet)', dense: ellipseDense(600, 400, 180, 110), pas: PAS_RAPIDE },
+    ]
+    const mesures = []
+    for (const g of gestes) {
+      const { pts, perimetre } = reechantillonner(g.dense, g.pas)
+      await geste(cdp, pts.map((p) => [p[0], p[1], 0.5]))
+      await frame(page, 2)
+      const s = await frontiere(page)
+      mesures.push({ nom: g.nom, perimetre: Math.round(perimetre), envoyes: pts.length, sommets: s })
+      j.cas(
+        `mesure · ${g.nom} : la frontière retient UN sommet par événement`,
+        `${pts.length} sommets (périmètre mesuré ${Math.round(perimetre)} px)`,
+        `${s} sommets`,
+        s === pts.length,
+      )
+    }
+    const pire = Math.max(...mesures.map((m) => m.sommets))
+    j.note(
+      `SOMMETS_MAX : ${mesures.map((m) => `${m.sommets} (${m.perimetre} px)`).join(' · ')} — pire cas ${pire}, plafond ${SOMMETS_MAX}`,
+    )
+    j.cas(
+      'mesure · le plafond SOMMETS_MAX est AU-DESSUS des trois lassos mesurés (il ne mord sur aucun geste de la plage documentée)',
+      `pire cas < ${SOMMETS_MAX}`,
+      `pire cas ${pire}`,
+      pire < SOMMETS_MAX,
+    )
+    j.cas(
+      'mesure · …et il reste ATTEIGNABLE (un plafond hors du domaine réel ne protège de rien, leçon n°48)',
+      `pire cas mesuré > ${SOMMETS_MAX} / 2`,
+      `pire cas ${pire}`,
+      pire > SOMMETS_MAX / 2,
+    )
+
+    /* ══ 3. ENREGISTRER — trois traits, un lasso autour, le vrai bouton ══ */
+    await choisirOutil(page, 'pinceau')
+    for (let i = 0; i < 3; i++) {
+      const x = 420 + i * 90
+      await geste(cdp, [[x, 320, 0.6], [x + 10, 360, 0.6], [x, 400, 0.6], [x + 8, 440, 0.6]])
+      await frame(page, 2)
+    }
+    const troisTraits = await traitsVivants(page)
+    j.cas(
+      'prémisse · trois traits posés (vérité DOCUMENT, jamais le rendu)',
+      '3 traits vivants',
+      `${troisTraits.length} : [${troisTraits.join(', ')}]`,
+      troisTraits.length === 3,
+    )
+    await choisirOutil(page, 'lasso')
+    const lasso = reechantillonner(rectDense(370, 270, 660, 490), PAS_ORDINAIRE)
+    await geste(cdp, lasso.pts.map((p) => [p[0], p[1], 0.5]))
+    await frame(page, 3)
+    const prisAuLasso = await selection(page)
+    j.cas(
+      'prémisse · le lasso prend les trois traits (c’est la sélection qu’on va nommer)',
+      '3 traits pris',
+      `[${prisAuLasso.join(', ')}]`,
+      prisAuLasso.length === 3,
+    )
+    const sommetsVifs = await frontiere(page)
+    /* Le `.encre` de CE document, écrit AVANT qu'une zone existe : c'est le
+     * fichier « sans la clef » du ruling F, et il porte les mêmes traits — sans
+     * quoi « 0 zone après import » serait indiscernable d'« un document vide ». */
+    const encreSansZones = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      return exp.ok === true ? E.encreOctets() : null
+    })
+    j.cas(
+      'prémisse · un `.encre` du même document, exporté AVANT toute zone (le témoin « sans la clef »)',
+      'une chaîne base64 non vide',
+      encreSansZones === null ? 'export refusé' : `${encreSansZones.length} caractères`,
+      typeof encreSansZones === 'string' && encreSansZones.length > 0,
+    )
+    await repondrePrompt(page, 'toit')
+    await ouvrirPlus(page)
+    await page.click('#btn-sel-zone')
+    await frame(page, 3)
+    const apres = await zones(page)
+    j.cas(
+      'enregistrer · le vrai bouton « Zone… » du menu « Plus ⋯ » range la zone sous son nom',
+      '1 zone nommée « toit »',
+      `${apres.length} zone(s) : ${JSON.stringify(apres.map((z) => z.nom))}`,
+      apres.length === 1 && apres[0].nom === 'toit',
+    )
+    j.cas(
+      'enregistrer · la zone porte le contour de la sélection, sommet pour sommet (pas de perte à l’écriture)',
+      `${sommetsVifs} sommets`,
+      `${apres[0]?.sommets} sommets`,
+      apres[0]?.sommets === sommetsVifs,
+    )
+    const dom = await rangees(page)
+    j.cas(
+      'enregistrer · la rangée est VISIBLE dans le menu, avec son nom et son compte de sommets (règle UX de Reda)',
+      'une rangée « toit · N », un ✎ et un ×',
+      JSON.stringify(dom),
+      dom !== null && dom.length === 3 && dom[0] === `toit · ${sommetsVifs}` && dom[1] === '✎' && dom[2] === '×',
+    )
+
+    /* ══ 3bis. UN CONTOUR QUI SE RÉDUIRAIT À UNE LIGNE EST REFUSÉ ══
+     * Constat 1 de la garde : au-delà du plafond, `simplifier` rend les deux
+     * seules extrémités dès que la tolérance dépasse l'écart des points à leur
+     * CORDE. Le geste qui le produit vraiment est un lasso quasi RECTILIGNE —
+     * chaque point est alors à moins de `diag / 1000` de la corde, et la chute
+     * à deux sommets arrive au premier tour.
+     *
+     * ⚠️ MESURÉ, PAS SUPPOSÉ : un anneau très plat (ellipse 800 × 0,8 px) tombe
+     * à TROIS sommets et non deux — sa corde a une longueur nulle, donc
+     * `simplifier` mesure la distance au point de départ et garde le point le
+     * plus loin. Trois sommets passent le garde `poly.length >= 6` et ne
+     * disparaissent donc pas au chargement : c'est une zone inutile mais
+     * HONNÊTE, hors du périmètre de ce correctif (voir la réserve du rapport).
+     * Enregistrer DEUX sommets, en revanche, donnait une zone que le chargement
+     * suivant effaçait en silence. */
+    // ⚠️ LE MENU EST OUVERT, et depuis le constat n°32 le premier geste sur le
+    // canvas est DÉPENSÉ à le refermer sans rien sélectionner. Sans ces deux
+    // Échap, le cas mesurait la frontière du lasso PRÉCÉDENT et rendait 245
+    // sommets — mesuré, pas supposé. La prémisse ci-dessous ferme la question
+    // pour de bon : une frontière à zéro AVANT le geste.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await frame(page, 2)
+    const avantAnneau = await frontiere(page)
+    j.cas(
+      'prémisse · la frontière est RETOMBÉE à zéro avant le geste (sans quoi on mesurerait le lasso d’avant)',
+      '0 sommet',
+      `${avantAnneau} sommets`,
+      avantAnneau === 0,
+    )
+    const anneau = reechantillonner(ligneDense(200, 400, 1000, 400, 0.2), PAS_LENT)
+    await geste(cdp, anneau.pts.map((p) => [p[0], p[1], 0.5]))
+    await frame(page, 3)
+    const sommetsAnneau = await frontiere(page)
+    j.cas(
+      'prémisse · le lasso quasi rectiligne dépasse bien le plafond (sinon la simplification ne serait même pas tentée)',
+      `plus de ${SOMMETS_MAX} sommets`,
+      `${sommetsAnneau} sommets (parcours ${Math.round(anneau.perimetre)} px, écart à la corde ≤ 0,2 px)`,
+      sommetsAnneau > SOMMETS_MAX,
+    )
+    await repondrePrompt(page, 'anneau')
+    await ouvrirPlus(page)
+    await page.click('#btn-sel-zone')
+    await frame(page, 3)
+    const apresAnneau = await zones(page)
+    const ditAnneau = await toastVu(page)
+    j.cas(
+      'dégénéré · le contour est REFUSÉ en le disant, et RIEN n’est enregistré (pas de zone fantôme effacée au chargement suivant)',
+      '1 zone (« toit » seule) · un toast qui nomme la réduction à une ligne',
+      `${JSON.stringify(apresAnneau.map((z) => z.nom))} · « ${ditAnneau.trim()} »`,
+      apresAnneau.length === 1 && apresAnneau[0].nom === 'toit' && ditAnneau.includes('se réduit à une ligne'),
+    )
+
+    /* ══ 4. ALLER-RETOUR DISQUE EXACT ══ */
+    await page.evaluate(() => window.__encre.flushEcritures())
+    await page.waitForTimeout(DEBOUNCE_MS + 300)
+    await rechargerPage(page)
+    const apresDisque = await zones(page)
+    j.cas(
+      'disque · la zone survit au rechargement AVEC le même nombre de sommets (l’oracle qui bouge si la sérialisation perd un nombre)',
+      `1 zone « toit » · ${sommetsVifs} sommets`,
+      `${apresDisque.length} zone(s) : ${JSON.stringify(apresDisque.map((z) => `${z.nom}·${z.sommets}`))}`,
+      apresDisque.length === 1 && apresDisque[0].nom === 'toit' && apresDisque[0].sommets === sommetsVifs,
+    )
+    const traitsApresDisque = await traitsVivants(page)
+    j.cas(
+      'disque · les trois traits sont revenus aussi (sans quoi « les mêmes ids » ci-dessous serait vide des deux côtés)',
+      '3 traits',
+      `[${traitsApresDisque.join(', ')}]`,
+      traitsApresDisque.length === 3,
+    )
+
+    /* ══ 5. RECHARGER LA ZONE — les mêmes ids, par le vrai bouton ══
+     * ⚠️ IL FAUT D'ABORD UNE SÉLECTION VIVANTE : « Plus ⋯ » vit dans le groupe
+     * `#sel-actions`, que `syncSelectionBar` ne montre qu'avec une sélection
+     * (constat n°31). On en fait donc une AUTRE — un seul trait — avant
+     * d'ouvrir le menu : c'est le chemin réel, et c'est un oracle plus fort
+     * (le rappel doit REMPLACER cette sélection-là, pas s'y ajouter). */
+    const idZone = apresDisque[0]?.id
+    await choisirOutil(page, 'lasso')
+    const petit = reechantillonner(rectDense(390, 290, 470, 470), PAS_ORDINAIRE)
+    await geste(cdp, petit.pts.map((p) => [p[0], p[1], 0.5]))
+    await frame(page, 3)
+    const avantRappel = await selection(page)
+    j.cas(
+      'prémisse · une AUTRE sélection est vivante avant le rappel (un seul trait) — sans quoi le menu « Plus ⋯ » n’existe pas',
+      'exactement 1 trait pris',
+      `[${avantRappel.join(', ')}]`,
+      avantRappel.length === 1,
+    )
+    await ouvrirPlus(page)
+    await page.click('#sel-zones button')
+    await frame(page, 3)
+    const reprise = await selection(page)
+    j.cas(
+      'recharger · un clic sur la rangée « toit » REMPLACE la sélection par les MÊMES traits, après un rechargement complet',
+      `[${troisTraits.join(', ')}]`,
+      `[${reprise.join(', ')}]`,
+      reprise.length === troisTraits.length && troisTraits.every((id) => reprise.includes(id)),
+    )
+    j.cas(
+      'recharger · et la frontière vive est de nouveau posée (la zone rendue est une sélection comme les autres, avec son contour)',
+      `${sommetsVifs} sommets`,
+      `${await frontiere(page)} sommets`,
+      (await frontiere(page)) === sommetsVifs,
+    )
+
+    /* ══ 6. UNE ZONE SUIT LE DOCUMENT, PAS LE PASSÉ ══ */
+    await choisirOutil(page, 'pinceau')
+    await geste(cdp, [[560, 330, 0.6], [570, 370, 0.6], [560, 410, 0.6], [568, 450, 0.6]])
+    await frame(page, 3)
+    const quatre = await traitsVivants(page)
+    const neuf = quatre.filter((id) => !troisTraits.includes(id))
+    j.cas(
+      'prémisse · un quatrième trait posé DANS le contour de la zone',
+      '4 traits, 1 nouvel id',
+      `[${quatre.join(', ')}] · neuf [${neuf.join(', ')}]`,
+      quatre.length === 4 && neuf.length === 1,
+    )
+    const priseVivante = await page.evaluate((id) => window.__encre.zoneRecharger(id), idZone)
+    j.cas(
+      'zone VIVANTE · rappeler la zone prend le trait ajouté depuis — c’est la propriété qui distingue une ZONE d’une liste d’ids',
+      `4 traits, dont le neuf ${neuf[0]}`,
+      `[${priseVivante.join(', ')}]`,
+      priseVivante.length === 4 && priseVivante.includes(neuf[0]),
+    )
+
+    /* ══ 7. RENOMMER ET SUPPRIMER — les deux sorties de la liste ══
+     * Règle UX de Reda : jamais d'état sans sortie. Une zone qu'on ne peut ni
+     * renommer ni retirer serait un nom qu'il faut avoir eu juste du premier
+     * coup. Les deux passent par les VRAIS boutons de la rangée, sur une
+     * SECONDE zone — « toit » doit survivre pour le cas du rebasage. */
+    await repondrePrompt(page, 'essai')
+    await ouvrirPlus(page)
+    await page.click('#btn-sel-zone')
+    await frame(page, 3)
+    const deuxZones = await zones(page)
+    j.cas(
+      'prémisse · une seconde zone « essai » enregistrée, en TÊTE de liste (la dernière posée est celle qu’on cherche)',
+      '2 zones, « essai » en tête',
+      JSON.stringify(deuxZones.map((z) => z.nom)),
+      deuxZones.length === 2 && deuxZones[0].nom === 'essai',
+    )
+    await repondrePrompt(page, 'essai bis')
+    await page.click('#sel-zones button:nth-child(2)')
+    await frame(page, 2)
+    const apresRenom = await zones(page)
+    const domRenom = await rangees(page)
+    j.cas(
+      'renommer · le ✎ de la rangée change le nom, dans le modèle ET dans ce que Reda voit',
+      'zone « essai bis » dans les deux',
+      `modèle ${JSON.stringify(apresRenom.map((z) => z.nom))} · DOM ${JSON.stringify(domRenom)}`,
+      apresRenom.length === 2 &&
+        apresRenom[0].nom === 'essai bis' &&
+        (domRenom ?? []).some((t) => t.startsWith('essai bis ·')),
+    )
+    await page.click('#sel-zones button:nth-child(3)')
+    await frame(page, 2)
+    const apresSuppr = await zones(page)
+    const domSuppr = await rangees(page)
+    const traitsApresSuppr = await traitsVivants(page)
+    j.cas(
+      'supprimer · le × retire CETTE zone de la liste et de l’écran, laisse l’autre, et ne touche PAS au dessin',
+      '1 zone « toit » · 3 boutons au DOM · 4 traits intacts',
+      `${JSON.stringify(apresSuppr.map((z) => z.nom))} · ${JSON.stringify(domSuppr)} · ${traitsApresSuppr.length} trait(s)`,
+      apresSuppr.length === 1 &&
+        apresSuppr[0].nom === 'toit' &&
+        (domSuppr ?? []).length === 3 &&
+        traitsApresSuppr.length === 4,
+    )
+
+    /* ══ 8. ZONES SEULES — la liste s'atteint SANS sélection (ruling B) ══
+     * C'est le besoin premier : rappeler une zone arrive précisément quand rien
+     * n'est sélectionné. Le menu doit alors n'offrir QUE la liste. */
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    // L'OUTIL DE SÉLECTION, parce que c'est la condition du régime : sous une
+    // brosse, la barre entière n'a pas lieu d'être (le bloc précédent a fini
+    // sous le pinceau). Le geste réel est le même — on reprend S pour rappeler
+    // une zone.
+    await choisirOutil(page, 'lasso')
+    await frame(page, 2)
+    const selVideAvant = await selection(page)
+    const plusAvecZone = await visibleReel(page, '#btn-sel-plus')
+    const titrePlus = await page.evaluate(() => document.getElementById('btn-sel-plus')?.title ?? '')
+    j.cas(
+      'zones seules · sélection VIDÉE mais une zone enregistrée : le bouton « Plus ⋯ » est là, et son titre dit ce qu’il ouvre',
+      'visible · titre qui nomme les zones',
+      `sélection [${selVideAvant.join(', ')}] · visible ${plusAvecZone} · « ${titrePlus} »`,
+      selVideAvant.length === 0 && plusAvecZone === true && titrePlus.includes('Zones enregistrées'),
+    )
+    await ouvrirPlus(page)
+    const zoneVisible = await visibleReel(page, '#sel-zones')
+    const enrVisible = await visibleReel(page, '#btn-sel-zone')
+    const grouperVisible = await visibleReel(page, '#btn-sel-grouper')
+    j.cas(
+      'zones seules · le menu n’offre QUE la liste — « Zone… » et les actions de sélection sont retirées (elles n’auraient rien sur quoi agir)',
+      'liste visible · « Zone… » et « Grouper » invisibles',
+      `liste ${zoneVisible} · Zone… ${enrVisible} · Grouper ${grouperVisible}`,
+      zoneVisible === true && enrVisible === false && grouperVisible === false,
+    )
+    await page.click('#sel-zones button')
+    await frame(page, 3)
+    const priseDepuisRien = await selection(page)
+    j.cas(
+      'zones seules · un clic sur la rangée CRÉE la sélection à partir de rien — c’est ce à quoi la liste sert',
+      '4 traits pris',
+      `[${priseDepuisRien.join(', ')}]`,
+      priseDepuisRien.length === 4,
+    )
+
+    /* Constat 2 de la garde : en « classique », `#sel-actions` ne revient PAS —
+     * le menu y est déjà à plat, et c'est lui qui porte la liste. La règle CSS
+     * qui prétendait le cacher était morte (un style inline la battait) ; c'est
+     * `syncSelectionBar` qui décide, et ce cas le mesure dans les deux modes. */
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await choisirOutil(page, 'lasso')
+    await frame(page, 2)
+    const poseClassique = await reglerPreferenceBarre(page, 'classique')
+    const actionsClassique = await visibleReel(page, '#sel-actions')
+    const listeClassique = await visibleReel(page, '#sel-zones')
+    j.cas(
+      'zones seules · en « classique », le menu à plat porte la liste et `#sel-actions` ne revient pas',
+      'jeton « classique » · #sel-actions invisible · la liste visible',
+      `jeton ${poseClassique} · #sel-actions ${actionsClassique} · #sel-zones ${listeClassique}`,
+      poseClassique === true && actionsClassique === false && listeClassique === true,
+    )
+    const retourDeux = await reglerPreferenceBarre(page, 'deux')
+    j.cas(
+      'zones seules · retour à la présentation d’usine (sans quoi les cas suivants mesureraient un autre mode)',
+      'jeton « deux »',
+      `jeton ${retourDeux}`,
+      retourDeux === true,
+    )
+
+    /* ══ 9. ALLER-RETOUR `.encre` — le fichier EST le document (ruling F) ══ */
+    const idAvantAR = (await zones(page))[0]?.id
+    const zoneAvantAR = (await zones(page))[0]
+    const polyAvantAR = await page.evaluate((id) => window.__encre.zonePoly(id), idAvantAR)
+    const allerRetour = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      if (exp.ok !== true) return { etape: 'export', ok: false, b64: null }
+      const b64 = E.encreOctets()
+      if (b64 === null) return { etape: 'octets', ok: false, b64: null }
+      const imp = await E.encreImporter(b64)
+      return { etape: 'import', ok: imp.ok === true, refus: imp.refus, traits: imp.traits, b64 }
+    })
+    await frame(page, 3)
+    const zonesApresAR = await zones(page)
+    const polyApresAR = await page.evaluate(
+      (id) => window.__encre.zonePoly(id),
+      zonesApresAR[0]?.id,
+    )
+    const memeBit =
+      Array.isArray(polyAvantAR) &&
+      Array.isArray(polyApresAR) &&
+      polyAvantAR.length === polyApresAR.length &&
+      polyAvantAR.every((v, i) => Object.is(v, polyApresAR[i]))
+    j.cas(
+      'encre · un aller-retour `.encre` RAPPORTE les zones, contour au BIT et référentiel compris',
+      `1 zone « ${zoneAvantAR?.nom} » · ${polyAvantAR?.length} coordonnées identiques · origine (${zoneAvantAR?.origineX}, ${zoneAvantAR?.origineY})`,
+      `étape ${allerRetour.etape} · ok ${allerRetour.ok} · ${zonesApresAR.length} zone(s) · au bit ${memeBit}` +
+        ` · origine (${zonesApresAR[0]?.origineX}, ${zonesApresAR[0]?.origineY})`,
+      allerRetour.ok === true &&
+        zonesApresAR.length === 1 &&
+        zonesApresAR[0].nom === zoneAvantAR?.nom &&
+        memeBit &&
+        zonesApresAR[0].origineX === zoneAvantAR?.origineX &&
+        zonesApresAR[0].origineY === zoneAvantAR?.origineY,
+    )
+    const priseApresAR = await page.evaluate(
+      (id) => window.__encre.zoneRecharger(id),
+      zonesApresAR[0]?.id,
+    )
+    j.cas(
+      'encre · … et la zone restituée désigne toujours de l’encre : elle reprend les quatre traits du fichier',
+      '4 traits pris',
+      `[${priseApresAR.join(', ')}]`,
+      priseApresAR.length === 4,
+    )
+    const importSansZones = await page.evaluate(async (b64) => {
+      const imp = await window.__encre.encreImporter(b64)
+      return { ok: imp.ok === true, refus: imp.refus, traits: imp.traits }
+    }, encreSansZones)
+    await frame(page, 3)
+    const zonesSansClef = await zones(page)
+    const traitsSansClef = await traitsVivants(page)
+    j.cas(
+      'encre · un `.encre` SANS la clef EFFACE les zones — c’est le fichier qui décide, et il rapporte quand même son encre',
+      'import ok · 0 zone · 3 traits (le fichier d’avant le 4e)',
+      `ok ${importSansZones.ok} · refus ${importSansZones.refus ?? '—'} · ${zonesSansClef.length} zone(s) · ${traitsSansClef.length} trait(s)`,
+      importSansZones.ok === true && zonesSansClef.length === 0 && traitsSansClef.length === 3,
+    )
+    // On remet le document AVEC ses zones : les cas suivants en ont besoin, et
+    // un banc qui laisse le montage à moitié défait mesure autre chose.
+    const retour = await page.evaluate(async (b64) => {
+      const imp = await window.__encre.encreImporter(b64)
+      return imp.ok === true
+    }, allerRetour.b64)
+    await frame(page, 3)
+    const zonesRemises = await zones(page)
+    j.cas(
+      'encre · remontage : le document AVEC sa zone est réimporté (sans quoi les cas suivants mesureraient un autre document)',
+      'import ok · 1 zone',
+      `ok ${retour} · ${zonesRemises.length} zone(s)`,
+      retour === true && zonesRemises.length === 1,
+    )
+
+    /* ══ 10. LE RÉFÉRENTIEL A BOUGÉ : LA ZONE SE REFUSE ══ */
+    const reb = await page.evaluate(() => window.__encre.rebaser())
+    if (reb.rebase !== true) {
+      j.nonJoue(
+        'une zone enregistrée AVANT un rebasage se refuse',
+        `\`__encre.rebaser()\` n'a pas rebasé sur ce document (raison « ${reb.raison} », produit ${reb.produit} / seuil ${reb.seuil}) : le rite est refusé par le jugement de l'encre. Monter le cas demande la sonde d'origine flottante de \`banc-origines-distinctes.mjs\` — lui reprendre son montage « encre posée PRÈS de l'origine, caméra portée au-delà du seuil », qui rend le rebasage acceptable`,
+      )
+    } else {
+      const zAvant = await zones(page)
+      const idRefus = zAvant[0]?.id
+      const oCourante = await page.evaluate(() => window.__encre.origineZones())
+      j.cas(
+        'rebasage · PRÉMISSE mesurée : l’origine du modèle a bougé, celle de la zone non (sans ce cas, « 0 trait pris » aurait deux causes)',
+        'origine courante ≠ origine enregistrée sur la zone',
+        `courante (${oCourante.x}, ${oCourante.y}) · zone (${zAvant[0]?.origineX}, ${zAvant[0]?.origineY})`,
+        (oCourante.x !== zAvant[0]?.origineX || oCourante.y !== zAvant[0]?.origineY) &&
+          (oCourante.x !== 0 || oCourante.y !== 0),
+      )
+      const avantRefus = await selection(page)
+      const priseRefus = await page.evaluate((id) => window.__encre.zoneRecharger(id), idRefus)
+      const dit = await toastVu(page)
+      j.cas(
+        'rebasage · un refus NE DÉTRUIT PAS la sélection en cours — une commande refusée ne prend rien à l’utilisateur',
+        `sélection inchangée [${avantRefus.join(', ')}]`,
+        `[${priseRefus.join(', ')}]`,
+        priseRefus.length === avantRefus.length && avantRefus.every((id) => priseRefus.includes(id)),
+      )
+      // …et, la sélection VIDÉE, le refus ne sélectionne rien : les deux
+      // moitiés sont mesurées, parce qu'une seule laisserait « refusé » et
+      // « a repris l'ancienne sélection » indiscernables (leçon n°96 — une
+      // métrique d'union est aveugle à une paire de défauts symétriques).
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Escape')
+      await frame(page, 2)
+      const videAvant = await selection(page)
+      const priseRefusVide = await page.evaluate((id) => window.__encre.zoneRecharger(id), idRefus)
+      j.cas(
+        'rebasage · sur une sélection VIDE, la zone refusée ne sélectionne RIEN — elle ne désigne pas du vide en silence',
+        '0 trait pris (sélection vidée avant)',
+        `avant [${videAvant.join(', ')}] · après [${priseRefusVide.join(', ')}]`,
+        videAvant.length === 0 && priseRefusVide.length === 0,
+      )
+      j.cas(
+        'rebasage · …et le refus est DIT, avec son motif (leçon n°64 : un refus muet est indiscernable d’une panne)',
+        'un toast qui nomme le rebasage',
+        `« ${dit.trim()} »`,
+        dit.includes('rebasage') || dit.includes('repère du dessin a changé'),
+      )
+    }
+
+    /* ══ 11. RELECTURE DÉFENSIVE — cinq régimes, aucun ne jette ══ */
+    const bonne = (extra = {}) => ({
+      id: 1,
+      nom: 'toit',
+      poly: [0, 0, 100, 0, 100, 100, 0, 100],
+      origineX: 0,
+      origineY: 0,
+      cree: 1,
+      ...extra,
+    })
+    const r1 = await relireMeta(page, ecr.base, undefined)
+    j.cas(
+      'défensif 1/5 · méta ABSENTE : liste vide, aucun avertissement, aucune exception',
+      '0 zone · 0 avertissement',
+      `${r1.zones.length} zone(s) · ${r1.av.length} avertissement(s)`,
+      r1.zones.length === 0 && r1.av.length === 0,
+    )
+    const r2 = await relireMeta(page, ecr.base, { nextId: 3, origineX: 0, origineY: 0, selections: [bonne(), { id: 2, nom: 'tronquée' }] })
+    j.cas(
+      'défensif 2/5 · entrée TRONQUÉE (aucun contour) : nommée et écartée, la bonne survit',
+      '1 zone retenue · 1 avertissement nommant le contour',
+      `${r2.zones.length} zone(s) · ${JSON.stringify(r2.av)}`,
+      r2.zones.length === 1 && r2.av.length === 1 && r2.av[0].includes('contour illisible'),
+    )
+    const r3 = await relireMeta(page, ecr.base, { selections: [bonne({ id: 2, nom: 'impaire', poly: [0, 0, 10, 0, 10] }), bonne()] })
+    j.cas(
+      'défensif 3/5 · contour à nombre IMPAIR de coordonnées : écarté en le disant, la bonne survit',
+      '1 zone retenue · avertissement « nombre impair »',
+      `${r3.zones.length} zone(s) · ${JSON.stringify(r3.av)}`,
+      r3.zones.length === 1 && r3.av.some((a) => a.includes('nombre impair')),
+    )
+    const r4 = await relireMeta(page, ecr.base, { selections: [bonne({ nom: '' })] })
+    j.cas(
+      'défensif 4/5 · nom VIDE : la zone est gardée sous un nom d’usine, et l’avertissement le dit',
+      '1 zone nommée · avertissement « nom vide »',
+      `${JSON.stringify(r4.zones.map((z) => z.nom))} · ${JSON.stringify(r4.av)}`,
+      r4.zones.length === 1 && r4.zones[0].nom.length > 0 && r4.av.some((a) => a.includes('nom vide')),
+    )
+    const r5 = await relireMeta(page, ecr.base, { selections: [bonne({ couleurDeZone: '#f00' })] })
+    j.cas(
+      'défensif 5/5 · entrée d’une version FUTURE (champ inconnu) : gardée, le champ est nommé et ignoré',
+      '1 zone gardée · avertissement « champ inconnu »',
+      `${r5.zones.length} zone(s) · ${JSON.stringify(r5.av)}`,
+      r5.zones.length === 1 && r5.av.some((a) => a.includes('champ inconnu') && a.includes('couleurDeZone')),
+    )
+
+    /* ══ 12. CONTRE-PREUVES — l’instrument sait encore dire non ══ */
+    j.cas(
+      'contre-preuve n°1 · la comparaison d’ids doit REFUSER une liste amputée',
+      'une liste privée d’un id passe pour « les mêmes »',
+      `attendu [${troisTraits.join(', ')}] vs amputé [${troisTraits.slice(1).join(', ')}]`,
+      troisTraits.every((id) => troisTraits.slice(1).includes(id)),
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°2 · « la zone prend un trait tracé HORS de son contour » doit tomber',
+      'un id absent du document compté comme pris',
+      `pris [${priseVivante.join(', ')}] · id fantôme 99999`,
+      priseVivante.includes(99999),
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°3 · « une méta abîmée ne rend AUCUN avertissement » doit tomber',
+      '0 avertissement sur l’entrée tronquée',
+      `${r2.av.length} avertissement(s)`,
+      r2.av.length === 0,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°7 · « le contour dégénéré a quand même été enregistré » doit tomber',
+      'une seconde zone « anneau » dans la liste',
+      `${JSON.stringify(apresAnneau.map((z) => z.nom))}`,
+      apresAnneau.some((z) => z.nom === 'anneau'),
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°5 · « le bouton « Plus ⋯ » est là même sans aucune zone » doit tomber (sinon « zones seules » ne serait qu’un mot)',
+      'bouton visible sur un document sans zone',
+      `checkVisibility ${plusSansZone}`,
+      plusSansZone === true,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°6 · « le fichier natif perd les zones » doit tomber',
+      'aucune zone après l’aller-retour `.encre`',
+      `${zonesApresAR.length} zone(s)`,
+      zonesApresAR.length === 0,
+      { contrePreuve: true },
+    )
+    j.cas(
+      'contre-preuve n°4 · « le plafond de sommets est inatteignable » doit tomber (un seuil hors du domaine réel, leçon n°48)',
+      `pire cas mesuré ≥ 10 × ${SOMMETS_MAX}`,
+      `pire cas ${pire}`,
+      pire >= SOMMETS_MAX * 10,
+      { contrePreuve: true },
+    )
+
+    /* ══ 13. CE QU'ON NE JOUE PAS ══ */
+    j.nonJoue(
+      'une zone rappelée à un ZOOM très différent de celui de son tracé',
+      'le rappel fait monde → écran → monde, un aller-retour dont la précision se dégrade quand le zoom composé est grand (la réserve déjà écrite sur `selectByLasso`). Monter le cas demande le montage de `banc-zoom-profond` — descendre de plusieurs paliers entre l’enregistrement et le rappel, puis comparer les ids pris',
+    )
+
+    j.cas('page saine', '0 erreur JS remontée', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
+  } finally {
+    await fermer()
+  }
+})

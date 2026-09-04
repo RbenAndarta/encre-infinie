@@ -185,7 +185,29 @@ export interface SavedCamera {
  */
 const ATTENTE_MAX_MS = 5000
 
-export const CLES_META_API = ['objets', 'style', 'promptCanevas'] as const
+/**
+ * ⚠️ CE QUE LA QUATRIÈME CLEF DONNE À L'API, ASSUMÉ PLUTÔT QUE TACITE
+ * (ruling 14). `selections` (tas 2, A19 — les zones nommées) rejoint la table
+ * plutôt que de payer un quatrième couple de champs privés : c'est une donnée
+ * du même genre, une liste que `persist.ts` transporte sans jamais
+ * l'interpréter. Mais `CleMetaApi` est le type des métas de la FAÇADE
+ * (`src/api/hote.ts`) : y entrer rend `selections` lisible ET écrivable par
+ * `hote.lireMeta` / `hote.ecrireMeta`. C'est VOULU — une zone nommée est
+ * précisément ce que le tas 3 veut faire désigner par un modèle (« retouche la
+ * zone du toit »), et l'y cacher aujourd'hui obligerait à l'y remettre demain.
+ *
+ * ⚠️ MAIS L'ÉCRITURE N'EST PAS ENCORE CÂBLÉE, et cette phrase est au FUTUR
+ * exprès (constat 3 de la garde). Aujourd'hui `hote.ecrireMeta` écrit la méta
+ * et le disque, sans rappeler `chargerSelections` ni rafraîchir la liste — et
+ * personne n'écrit `selections` par cette porte. Quand le tas 3 le fera, il
+ * devra ajouter ces deux appels dans `ecrireMeta` (`src/main.ts`) : sans eux,
+ * le prochain `enregistrerZones()` écraserait l'écriture de l'API par un modèle
+ * périmé. Le prix qui, lui, est déjà payé : un appel d'API mal formé peut
+ * abîmer la liste sur le disque, et c'est la relecture défensive de
+ * `chargerSelections` (`src/selections.ts`) qui l'absorbe au chargement
+ * suivant — elle rend des avertissements, jamais une exception.
+ */
+export const CLES_META_API = ['objets', 'style', 'promptCanevas', 'selections'] as const
 export type CleMetaApi = (typeof CLES_META_API)[number]
 
 /** Fond de canvas (3B.2) — meta 'background'. */

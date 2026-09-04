@@ -394,6 +394,18 @@ import {
   type Repere,
 } from './reperes'
 import {
+  ajouterSelection,
+  chargerSelections,
+  etatSelections,
+  nombreSelections,
+  noterRebasage,
+  origineSelections,
+  renommerSelection,
+  selectionParId,
+  supprimerSelection,
+  zoneDansLeReferentiel,
+} from './selections'
+import {
   assistContraint,
   assistDebut,
   assistFin,
@@ -5322,6 +5334,11 @@ const selBar = document.getElementById('selection-bar') as HTMLDivElement
  * doivent être là AVANT qu'on sélectionne quoi que ce soit — on choisit sa
  * géométrie puis on trace, jamais l'inverse. Deux visibilités, deux mémos. */
 const selActions = document.getElementById('sel-actions') as HTMLDivElement
+/** Le bouton du menu « Plus ⋯ » — son `title` change quand le menu ne sert
+ * plus qu'aux zones (ruling B) : un bouton qui n'ouvre plus la même chose ne
+ * doit pas continuer d'annoncer l'ancienne (règle UX de Reda). */
+const btnSelPlus = document.getElementById('btn-sel-plus') as HTMLButtonElement
+const TITRE_PLUS = btnSelPlus.title
 /** Les onglets de MODE et les booléens : ils ne pilotent que le LASSO. Sous les
  * Ciseaux (T10), qui n'ont ni géométrie ni composition, ils resteraient affichés
  * en pilotant un outil absent — un contrôle qui ne commande rien est un mensonge
@@ -5557,6 +5574,9 @@ let marqueCadreVu: boolean | null = null
 let selVerrouilles = -1
 let selBarShown = false
 let selActionsShown = true
+/** Mémo du régime « zones seules » (ruling B) — comme les autres reflets de
+ * cette barre, écrit une fois par transition et pas à chaque appel. */
+let selZonesSeulesVu = false
 let selModesShown = true
 let selJoinShown = true
 let selDegrouperShown = true
@@ -5577,6 +5597,15 @@ let selASelection = false
  * intérieurs le seront) : tout test « il y a une sélection » passe par ici. */
 function hasSelection(): boolean {
   return selected.size > 0 || pendingSplits.size > 0
+}
+/**
+ * LES IDS DE LA SÉLECTION, les effacés exclus — UNE écriture pour ses deux
+ * lecteurs : la façade de pilotage (`creerApi`, `hote.selection`) et la fenêtre
+ * de banc. Les deux avaient la même expression à deux endroits ; les jumeaux se
+ * déplacent, jamais ne se recopient (leçon n°96).
+ */
+function idsSelectionnes(): number[] {
+  return [...selected].filter((s) => !s.deleted).map((s) => s.id)
 }
 function syncSelectionBar(): void {
   // Le mémo de bakage de Simplifier (T16b) décrit UNE sélection : tout
@@ -5613,6 +5642,27 @@ function syncSelectionBar(): void {
    * gardant EXACTEMENT la condition qu'avaient ses boutons avant la tranche.
    */
   const deux = barreSelection() === 'deux'
+  /**
+   * LE RÉGIME « ZONES SEULES » (ruling B). Rappeler une zone est le besoin
+   * PREMIER, et il arrive précisément quand rien n'est sélectionné : sans
+   * cette branche, la liste des zones vivait dans un menu qui n'existe qu'avec
+   * une sélection, c'est-à-dire l'inverse de ce à quoi elle sert.
+   *
+   * Le constat n°31 reste tenu : AUCUNE seconde barre. C'est `#sel-actions` qui
+   * revient, avec un seul de ses boutons visible — la feuille cache les autres
+   * sur la classe `zones-seules`, et le menu n'offre alors que la liste.
+   *
+   * `nombreSelections()` et non `etatSelections()` : cette fonction est
+   * appelée à chaque changement de sélection et d'outil, cloner tous les
+   * polygones pour lire une longueur serait O(sommets) pour un booléen.
+   */
+  const zonesSeules = modes && !sel && nombreSelections() > 0
+  // `&& deux` (constat 2 de la garde) : en « classique » le menu est déjà à
+  // plat, c'est LUI que la feuille montre, et `#sel-actions` n'a rien à
+  // rouvrir. Sans ce terme, le style inline écrit ici battait la règle CSS
+  // qui prétendait le cacher — une règle morte que le rapport décrivait
+  // comme la mécanique du mode. Le JS est propriétaire de cette visibilité.
+  const voirActions = sel || (zonesSeules && deux)
   const vueXform = deux && tools.selBarre === 'transform' && sel
   const voirSel = deux ? !vueXform : true
   const voirXform = deux ? vueXform : sel
@@ -5694,14 +5744,21 @@ function syncSelectionBar(): void {
    * `ouvert` sur `sel-plus` implique qu'il est le dernier basculé, les popovers
    * s'excluant mutuellement.
    */
-  if ((!sel || !deux || vueXform) && selPlus.classList.contains('ouvert')) togglePopover(null)
+  // `voirActions` et non `sel` (ruling B) : sous « zones seules » le bouton est
+  // toujours là, donc son menu n'est pas orphelin et n'a pas à se fermer.
+  if ((!voirActions || !deux || vueXform) && selPlus.classList.contains('ouvert')) togglePopover(null)
   if (want !== selBarShown) {
     selBarShown = want
     selBar.style.display = want ? 'flex' : 'none'
   }
-  if (sel !== selActionsShown) {
-    selActionsShown = sel
-    selActions.style.display = sel ? 'flex' : 'none'
+  if (voirActions !== selActionsShown) {
+    selActionsShown = voirActions
+    selActions.style.display = voirActions ? 'flex' : 'none'
+  }
+  if (zonesSeules !== selZonesSeulesVu) {
+    selZonesSeulesVu = zonesSeules
+    selBar.classList.toggle('zones-seules', zonesSeules)
+    btnSelPlus.title = zonesSeules ? 'Zones enregistrées — rappeler, renommer, supprimer' : TITRE_PLUS
   }
   if (modes !== selModesShown) {
     selModesShown = modes
@@ -18886,6 +18943,17 @@ function appliquerBase(
   jetonDocument++
   for (const cle of CLES_META_API) metasApi[cle] = savedMetaApi[cle] ?? null
   /**
+   * LES ZONES NOMMÉES (A19), RELUES DÈS QUE LEUR MÉTA EST LÀ. Elles ne sont pas
+   * qu'une méta opaque de plus : `selections.ts` en tient un modèle, et ce
+   * modèle décrirait le document PRÉCÉDENT si on ne le rechargeait pas ici.
+   * Relecture DÉFENSIVE — les avertissements partent en console, jamais en
+   * exception : des zones abîmées ne valent pas qu'on refuse d'ouvrir un
+   * dessin. Une méta absente vide la liste, et c'est ce qu'il faut à la bascule
+   * de document.
+   */
+  for (const a of chargerSelections(metasApi.selections)) console.warn(`[encre] zones : ${a}`)
+  rendreZones()
+  /**
    * LA TABLE DES NŒUDS, AVANT LES TRAITS — sans quoi un trait restauré avec un
    * `nd` ne trouverait pas son nœud et serait rabattu sur la racine à tort.
    *
@@ -19697,6 +19765,158 @@ panelRef = panel
 stack.onChange = () => panel.refresh()
 panel.refresh()
 
+/* ═════════ LES ZONES NOMMÉES (tas 2, A19) — `src/selections.ts` ═════════ */
+
+/**
+ * PERSISTE LA LISTE, par la table des métas et pas par un huitième couple de
+ * champs privés (`CLES_META_API`). `null` quand il n'y a rien : la clef reste
+ * alors absente du disque comme du `.encre`, et un document qui n'a jamais eu
+ * de zone s'écrit exactement comme avant la tranche.
+ *
+ * Hors chemin chaud par construction : appelée par un clic, jamais par frame ni
+ * par `pointermove`.
+ */
+function enregistrerZones(): void {
+  const e = etatSelections()
+  const v = e.selections.length === 0 ? null : e
+  metasApi.selections = v
+  persist.markMetaApi('selections', v ?? undefined)
+}
+
+/**
+ * LA LISTE, TELLE QUE REDA LA VOIT — reconstruite aux MUTATIONS (enregistrer,
+ * supprimer, changer de document) et nulle part ailleurs. Pas au survol, pas à
+ * l'ouverture du menu, jamais par frame : le contenu ne change qu'à ces
+ * moments-là, et un rendu accroché à l'ouverture serait un coût par clic pour
+ * un résultat identique.
+ *
+ * L'élément est relu à chaque appel plutôt que mémorisé en tête de module : la
+ * fonction est atteinte au chargement, avant que les `const` du bas de module
+ * n'existent (leçon n°11, le piège TDZ du couloir d'installation).
+ */
+function rendreZones(): void {
+  const hote = document.getElementById('sel-zones')
+  if (hote === null) return
+  hote.textContent = ''
+  for (const z of etatSelections().selections) {
+    const b = document.createElement('button')
+    b.textContent = `${z.nom} · ${z.poly.length / 2}`
+    b.title = `Rappeler « ${z.nom} » — reprend ce qui s'y trouve MAINTENANT, pas les traits d'alors`
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (gestureActive()) return
+      rechargerZone(z.id)
+    })
+    // RENOMMER — une zone qu'on ne peut pas renommer est un nom qu'il faut
+    // avoir eu juste du premier coup (règle UX de Reda : jamais d'état sans
+    // sortie). Un bouton visible plutôt qu'un geste caché.
+    const r = document.createElement('button')
+    r.textContent = '✎'
+    r.title = `Renommer « ${z.nom} »`
+    r.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (gestureActive()) return
+      const nom = window.prompt('Nouveau nom de la zone', z.nom)
+      if (nom === null || !renommerSelection(z.id, nom)) return
+      enregistrerZones()
+      rendreZones()
+    })
+    const x = document.createElement('button')
+    x.textContent = '×'
+    x.title = `Supprimer « ${z.nom} » — le dessin n'est pas touché`
+    x.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      if (gestureActive()) return
+      if (!supprimerSelection(z.id)) return
+      enregistrerZones()
+      rendreZones()
+      toast(`Zone « ${z.nom} » supprimée`)
+    })
+    hote.append(b, r, x)
+  }
+  // LA BARRE DOIT SAVOIR (ruling B) : enregistrer la première zone la fait
+  // apparaître sans sélection, supprimer la dernière la fait disparaître. Sans
+  // cet appel, le bouton resterait sur l'état d'avant la mutation — un
+  // indicateur qui ment (leçon n°83). `syncSelectionBar` ne rappelle pas
+  // `rendreZones` : aucune boucle.
+  syncSelectionBar()
+}
+
+/**
+ * ENREGISTRER LA SÉLECTION COURANTE COMME ZONE.
+ *
+ * ⚠️ IL FAUT UNE FRONTIÈRE, ET LE REFUS LE DIT. Une sélection faite par ⌘A, par
+ * « Même calque » ou par un clic n'a PAS de contour — elle a des traits, et
+ * `selLassoWorld` est nul. Enregistrer « la zone » d'un jeu de traits n'aurait
+ * aucun sens géométrique ; on refuse en nommant le geste qui débloque (leçon
+ * n°64 : un refus muet est indiscernable d'une panne).
+ */
+function enregistrerZone(): void {
+  if (gestureActive()) {
+    toast('Termine le geste avant d’enregistrer la zone')
+    return
+  }
+  const w = selLassoWorld
+  if (w === null || w.length < 6) {
+    toast('Cette sélection n’a pas de contour — trace un lasso ou un rectangle pour pouvoir l’enregistrer comme zone')
+    return
+  }
+  const nom = window.prompt('Nom de la zone', `Zone ${etatSelections().selections.length + 1}`)
+  // Annulé : rien n'est écrit, et surtout pas une zone au nom d'usine que
+  // personne n'a demandée.
+  if (nom === null) return
+  const o = origineSelections()
+  const z = ajouterSelection(nom, w, o.x, o.y)
+  // LE REFUS NOMME SA CAUSE (constat 1 de la garde). Arrivé ici, `w` a au moins
+  // trois sommets : le seul refus possible est celui du plafond, quand ramener
+  // le contour sous 512 sommets le réduirait à une ligne. Rien n'est
+  // enregistré — mieux vaut ça qu'une zone qui ne sélectionne rien et
+  // disparaît au chargement suivant.
+  if (z === null) {
+    toast('Ce contour se réduit à une ligne une fois simplifié — rien n’a été enregistré. Retrace la zone plus large.')
+    return
+  }
+  enregistrerZones()
+  rendreZones()
+  // L'enregistrement DIT qu'il a simplifié : un contour rendu à 512 sommets
+  // alors que la main en a tracé 3 000 est une transformation du travail de
+  // l'utilisateur, pas un détail d'implémentation.
+  const n = z.poly.length / 2
+  toast(
+    `Zone « ${z.nom} » enregistrée (${n} sommets)` +
+      (n < w.length / 2 ? ` — contour simplifié depuis ${w.length / 2}` : ''),
+  )
+}
+
+/**
+ * RAPPELER UNE ZONE — c'est un LASSO rejoué, pas un état restauré.
+ *
+ * `cheminVersEcran` puis `selectByLasso` : exactement le chemin d'un lasso à
+ * main levée, à la conversion près. C'est ce qui fait qu'une zone attrape ce
+ * qui s'y trouve MAINTENANT — un trait posé depuis en fait partie, un trait
+ * découpé depuis y entre par ses morceaux (ids neufs, leçon n°61). Aucune
+ * seconde vérité sur ce que « sélectionner » veut dire (leçon n°79).
+ *
+ * ⚠️ LE REFUS DE RÉFÉRENTIEL EST ICI. `selLassoWorld` n'est pas décalé par le
+ * rite de rebasage (dette du registre `docs/dettes-zoom-phase2.md`) : une zone
+ * enregistrée avant un rebasage désigne un endroit vide. On le DIT plutôt que
+ * de sélectionner du vide en silence.
+ */
+function rechargerZone(id: number): void {
+  const z = selectionParId(id)
+  if (z === null) return
+  if (!zoneDansLeReferentiel(z)) {
+    toast(`Zone « ${z.nom} » : le repère du dessin a changé depuis (rebasage d’origine) — elle ne désigne plus rien. Refais-la.`)
+    return
+  }
+  selectByLasso(cheminVersEcran(z.poly))
+  camera.dirty = true
+  toast(`Zone « ${z.nom} » — ${nTraits(selected.size)} pris`)
+}
+
 // ——— barre de sélection (3C) : copier/couper vers un calque, supprimer ———
 for (const [bid, fn] of [
   ['btn-sel-copier', () => copySelectionToNewLayer(false)],
@@ -19742,6 +19962,10 @@ for (const [bid, fn] of [
   ['btn-sel-meme-couleur', () => selectionnerMeme('couleur')],
   ['btn-sel-meme-brosse', () => selectionnerMeme('brosse')],
   ['btn-sel-meme-calque', () => selectionnerMeme('calque')],
+  // ZONES NOMMÉES (tas 2, A19) : une ACTION, donc ici — il faut une sélection
+  // vivante ET une frontière pour avoir quelque chose à enregistrer, et le
+  // refus le dit quand la frontière manque.
+  ['btn-sel-zone', () => enregistrerZone()],
   // BOOLÉENS (T7) : les trois toggles s'arment SANS sélection (on arme, puis on
   // trace), donc ils vivent dans le groupe des MODES — mais ils passent par ce
   // câblage-ci, parce que l'état qu'ils touchent est celui de la sélection et
@@ -20210,6 +20434,20 @@ app.ticker.add(() => {
      * visible avant le premier rebasage spontané, donc très loin de sa cause.
      */
     shiftReperes(shift.dx, shift.dy)
+    /**
+     * LES ZONES NOMMÉES (A19) NE SE DÉCALENT PAS — elles NOTENT le rebasage, et
+     * c'est délibéré. Leur polygone est une copie de `selLassoWorld`, qui n'est
+     * lui-même pas dans cette boucle (dette du registre
+     * `docs/dettes-zoom-phase2.md`, nommée dans `selectByLasso`) : appliquer le
+     * décalage ici corrigerait les zones enregistrées et laisserait la
+     * frontière VIVE fausse, soit deux vérités sur le même référentiel. On
+     * avance donc l'origine, et le rappel d'une zone d'avant se REFUSE en
+     * nommant son motif plutôt que de sélectionner du vide (leçon n°64).
+     *
+     * L'écriture est CONDITIONNELLE : sans zone, la méta reste absente et le
+     * document s'écrit comme avant la tranche.
+     */
+    if (noterRebasage(shift.dx, shift.dy)) enregistrerZones()
     // La RÉGION D'EXPORT (7.8) est un détenteur de coordonnées monde comme les
     // repères : hors de cette boucle, elle cadrerait après coup un tout autre
     // endroit du dessin. Même règle, même ligne.
@@ -21109,6 +21347,10 @@ function documentPourEncre(): EncreSource {
     objets: metasApi.objets ?? null,
     style: metasApi.style ?? null,
     promptCanevas: metasApi.promptCanevas ?? null,
+    // La QUATRIÈME (A19) — les zones nommées partent avec le document pour la
+    // même raison que les trois autres : sans elles, exporter puis réimporter
+    // rendrait l'encre et perdrait ce qui la désigne.
+    selections: metasApi.selections ?? null,
     strokes: vivants.map((s) => ({
       order: s.order,
       layerId: s.layerId,
@@ -21246,6 +21488,11 @@ function viderDocument(): number[] {
    */
   jetonDocument++
   for (const cle of CLES_META_API) metasApi[cle] = null
+  // Le MODÈLE des zones se vide avec sa méta (A19) : les deux chemins de
+  // remplacement le rechargent ensuite, mais entre les deux la liste ne doit
+  // pas décrire le document qu'on vient de quitter.
+  chargerSelections(null)
+  rendreZones()
   return anciensIds
 }
 
@@ -21402,6 +21649,11 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
     metasApi[cle] = v ?? null
     persist.markMetaApi(cle, v)
   }
+  // LES ZONES DU FICHIER (A19), relues comme les repères juste au-dessus : leurs
+  // avertissements entrent au BILAN D'IMPORT et non en console — ici, c'est un
+  // fichier que l'utilisateur vient de choisir, il doit savoir ce qu'il a perdu.
+  for (const a of chargerSelections(metasApi.selections)) doc.avertissements.push(`zones : ${a}`)
+  rendreZones()
   const c = doc.manifeste.camera
   camera.setAngle(c.angle)
   /**
@@ -24769,7 +25021,7 @@ const api = creerApi({
   },
   preparerPolices,
   emprunterCalque: emprunterCalqueApi,
-  selection: () => [...selected].filter((s) => !s.deleted).map((s) => s.id),
+  selection: () => idsSelectionnes(),
   /**
    * LE NOM VIENT DE LA GALERIE, la seule qui le connaisse — et il est lu par
    * la MÊME porte que le panneau (`galerieEtat`), jamais par une seconde
@@ -24782,6 +25034,16 @@ const api = creerApi({
   },
 
   lireMeta: (cle) => metasApi[cle] ?? null,
+  /**
+   * ⚠️ CE QUE CETTE PORTE NE FAIT PAS ENCORE, POUR `selections` (constat 3 de
+   * la garde). Elle écrit la méta et le disque, et rien d'autre — elle ne
+   * rappelle NI `chargerSelections` NI `rendreZones`. Aucun appelant n'écrit
+   * `selections` aujourd'hui, donc rien n'est cassé ; mais le jour où le tas 3
+   * câblera l'écriture des zones par la façade, il DEVRA ajouter ces deux
+   * appels ici : sans eux, le modèle du module et la liste affichée resteraient
+   * sur l'ancienne valeur, et le prochain `enregistrerZones()` — un simple
+   * rebasage suffit — écraserait l'écriture de l'API par ce modèle périmé.
+   */
   ecrireMeta: (cle, v) => {
     metasApi[cle] = v
     persist.markMetaApi(cle, v)
@@ -26268,6 +26530,40 @@ app.ticker.add(
    */
   reperes: () => reperesEtat(),
   reperesOps: reperesBanc,
+  /**
+   * ZONES NOMMÉES (tas 2, A19). Trois LECTURES et une commande, toutes prises
+   * là où la vérité est : `frontiere()` lit `selLassoWorld` — c'est la grandeur
+   * dont dépend le refus « cette sélection n'a pas de contour », et c'est aussi
+   * l'instrument de la mesure de `SOMMETS_MAX` ; `zones()` lit le MODÈLE
+   * (`selections.ts`), jamais le DOM, qui n'en est que le reflet ;
+   * `rechargerZone` est la fonction du bouton, pas une seconde écriture.
+   *
+   * L'ENREGISTREMENT N'EST PAS ICI, VOLONTAIREMENT : il passe par
+   * `window.prompt`, donc par le vrai bouton `#btn-sel-zone` que le banc clique
+   * après avoir remplacé `prompt` — c'est le CÂBLAGE qu'on doit prouver, pas la
+   * fonction qu'il appelle (même règle que `banc-secours`).
+   */
+  frontiere: () => (selLassoWorld === null ? 0 : selLassoWorld.length / 2),
+  zones: () =>
+    etatSelections().selections.map((z) => ({
+      id: z.id,
+      nom: z.nom,
+      sommets: z.poly.length / 2,
+      origineX: z.origineX,
+      origineY: z.origineY,
+    })),
+  zoneRecharger: (id: number) => {
+    rechargerZone(id)
+    return idsSelectionnes()
+  },
+  selectionIds: () => idsSelectionnes(),
+  /** L'origine flottante que le modèle des zones porte MAINTENANT — sans elle,
+   * « la zone se refuse » serait indiscernable de « la zone ne trouve rien
+   * là-bas », deux causes pour un même zéro (leçon n°64). */
+  origineZones: () => origineSelections(),
+  /** Le POLYGONE d'une zone, pour comparer un aller-retour `.encre` au BIT —
+   * un compte de sommets égal ne prouve pas que les nombres sont les mêmes. */
+  zonePoly: (id: number) => selectionParId(id)?.poly.slice() ?? null,
   /** Repeintures d'entretien après capture, depuis le chargement (T7). */
   repeinturesCapture: () => repeinturesCapture,
   /**

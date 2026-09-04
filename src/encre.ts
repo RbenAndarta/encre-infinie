@@ -185,8 +185,9 @@ export interface EncreManifeste {
    */
   texte?: unknown
   /**
-   * LES TROIS MÉTAS DE LA FAÇADE (`CLES_META_API`, `persist.ts`) — objets
-   * nommés, kit de style, prompt du canevas. Champs OPTIONNELS, quatrième
+   * LES QUATRE MÉTAS DE LA FAÇADE (`CLES_META_API`, `persist.ts`) — objets
+   * nommés, kit de style, prompt du canevas, zones nommées. Champs OPTIONNELS,
+   * quatrième
    * application de la règle de `bookmarks` : leur usine a un sens (aucun objet,
    * aucun preset, pas de prompt), donc leur absence est un document sans eux et
    * non un document abîmé. Un fichier écrit avant ce bloc se relit sans eux, et
@@ -203,11 +204,22 @@ export interface EncreManifeste {
    *
    * OPAQUES ICI, comme les repères et les guides : ce module les transporte, il
    * ne les comprend pas. Leur relecture défensive vit chez ceux qui les
-   * protègent — `RegistreObjets.charger` et `chargerKit` (`src/api/`).
+   * protègent — `RegistreObjets.charger` et `chargerKit` (`src/api/`), et
+   * `chargerSelections` (`src/selections.ts`) pour la quatrième.
+   *
+   * ⚠️ `selections` (A19) ENTRE ICI PARCE QU'ELLE EST DANS `CLES_META_API`, et
+   * les deux chemins de remplacement de `main.ts` itèrent sur cette table :
+   * l'oublier au manifeste aurait rendu une zone écrite sur le disque, relue à
+   * l'ouverture, et perdue au premier aller-retour `.encre` — le pire des deux
+   * mondes. ⚠️ SES COORDONNÉES sont dans le MÊME référentiel que les `ox/oy`
+   * des traits (la convention inscrite dans `origine` les couvre), et l'entrée
+   * porte EN PLUS son origine flottante : c'est ce qui lui permet de se refuser
+   * plutôt que de désigner du vide (voir `src/selections.ts`).
    */
   objets?: unknown
   style?: unknown
   promptCanevas?: unknown
+  selections?: unknown
 }
 
 /** Ce que `main.ts` fournit pour écrire. Les points sont donnés tels quels. */
@@ -231,11 +243,13 @@ export interface EncreSource {
   guides?: unknown
   /** Réglages de texte (8.7) — opaques ici aussi : `texte.ts` valide. */
   texte?: unknown
-  /** Les trois métas de la façade (`CLES_META_API`) — opaques ici aussi :
-   * `RegistreObjets.charger` et `chargerKit` valident à la relecture. */
+  /** Les quatre métas de la façade (`CLES_META_API`) — opaques ici aussi :
+   * `RegistreObjets.charger`, `chargerKit` et `chargerSelections` valident à la
+   * relecture. */
   objets?: unknown
   style?: unknown
   promptCanevas?: unknown
+  selections?: unknown
 }
 
 /** Ce que la lecture rend : le manifeste validé + les points reliés. */
@@ -362,11 +376,13 @@ export async function ecrireEncre(src: EncreSource): Promise<Uint8Array> {
     ...(src.guides === undefined || src.guides === null ? {} : { guides: src.guides }),
     // Idem pour le texte : réglages d'usine, pas de clef.
     ...(src.texte === undefined || src.texte === null ? {} : { texte: src.texte }),
-    // Idem pour les trois métas de la façade : pas d'objet nommé, pas de clef.
+    // Idem pour les quatre métas de la façade : pas d'objet nommé, pas de clef.
     ...(src.objets === undefined || src.objets === null ? {} : { objets: src.objets }),
     ...(src.style === undefined || src.style === null ? {} : { style: src.style }),
     ...(src.promptCanevas === undefined || src.promptCanevas === null
       ? {} : { promptCanevas: src.promptCanevas }),
+    ...(src.selections === undefined || src.selections === null
+      ? {} : { selections: src.selections }),
   }
   let json = new TextEncoder().encode(JSON.stringify(manifeste))
   // Padding à 4 octets : la région binaire doit être alignée pour que la
@@ -480,7 +496,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     'format', 'version', 'app', 'build', 'date', 'layout', 'corbeille', 'origine',
     'camera', 'background', 'theme', 'nextOrder', 'pointsFnv', 'layers', 'groups', 'strokes',
     'bookmarks', 'guides', 'texte', 'noeuds',
-    'objets', 'style', 'promptCanevas',
+    'objets', 'style', 'promptCanevas', 'selections',
   ])
   for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
 
@@ -758,13 +774,14 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     ...(m.guides === undefined ? {} : { guides: m.guides }),
     // Idem pour les réglages de texte : `texte.ts` valide.
     ...(m.texte === undefined ? {} : { texte: m.texte }),
-    // Idem pour les trois métas de la façade. Absent → absent, jamais `null` :
+    // Idem pour les quatre métas de la façade. Absent → absent, jamais `null` :
     // « pas de clef » (fichier d'avant ce bloc) et « la valeur est vide » sont
     // deux faits différents, et c'est `remplacerDocument` qui les distingue —
     // le premier EFFACE la méta, le second la remplace.
     ...(m.objets === undefined ? {} : { objets: m.objets }),
     ...(m.style === undefined ? {} : { style: m.style }),
     ...(m.promptCanevas === undefined ? {} : { promptCanevas: m.promptCanevas }),
+    ...(m.selections === undefined ? {} : { selections: m.selections }),
     // Le manifeste RENDU ne porte que les métadonnées : les points vivent dans
     // `doc.strokes`, en vue sur le tampon. Deux structures, un seul tableau
     // d'octets — recopier les points ici doublerait la mémoire du document lu.

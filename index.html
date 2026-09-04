@@ -2622,6 +2622,34 @@
       #selection-bar[data-barres='classique'] #btn-sel-plus {
         display: none;
       }
+      /* LA LISTE DES ZONES NOMMÉES (A19) : une rangée à elle, en fin de menu.
+         `:empty` la replie tant qu'aucune zone n'existe — un titre suivi de
+         rien serait un indicateur qui n'indique rien. Elle réutilise le style
+         de bouton de la barre : rien de propre à styler. */
+      #sel-zones {
+        flex: 1 0 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      #sel-zones:empty {
+        display: none;
+      }
+      /* RÉGIME « ZONES SEULES » (ruling B) : outil de sélection, RIEN de
+         sélectionné, au moins une zone. `#sel-actions` revient — mais un seul
+         de ses boutons, et le menu ne montre que la liste : « Enregistrer »
+         n'aurait rien à enregistrer. Aucune seconde barre, donc le constat n°31
+         tient. En « classique » le menu est déjà à plat : c'est LUI qu'on
+         montre, et `#sel-actions` ne revient pas du tout — c'est `syncSelectionBar`
+         qui le décide (`zonesSeules && deux`), pas une règle d'ici, qu'un style
+         inline battrait. */
+      #selection-bar.zones-seules #sel-actions > *:not(#btn-sel-plus),
+      #selection-bar.zones-seules #sel-plus > *:not(#sel-zones) {
+        display: none;
+      }
+      #selection-bar.zones-seules[data-barres='classique'] #sel-plus {
+        display: flex;
+      }
       /* Champ d'angle (T17) : la lecture de la 3E devenue saisissable. Largeur
          fixe et chiffres tabulaires — un champ qui s'élargit à « 180 » ferait
          danser toute la rangée pendant une rotation. */
@@ -5478,6 +5506,14 @@
         >
           Même calque
         </button>
+        <span class="sel-sep"></span>
+        <button
+          id="btn-sel-zone"
+          title="Enregistrer la sélection comme zone nommée — on garde le CONTOUR, pas les traits : la rappeler reprendra ce qui s'y trouve alors"
+        >
+          Zone…
+        </button>
+        <div id="sel-zones"></div>
       </div>
     </div>
     <!-- Aide-mémoire (touche ?) : DOM pur, écrit en dur — aucun coût tant
