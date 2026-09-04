@@ -166,7 +166,10 @@ export interface Commande<E, S> {
   }
 }
 
-const VIDE: Schema = { t: 'objet', champs: {}, requis: [] }
+/** Le schéma d'une commande SANS entrée — une seule écriture pour toutes.
+ * Fermé comme les autres : une clef passée à une commande qui n'en attend
+ * aucune est REFUSÉE et nommée, pas ignorée. */
+export const VIDE: Schema = { t: 'objet', champs: {}, requis: [] }
 
 /** Le cadre, en schéma. Réutilisé par toutes les commandes géométriques. */
 export const S_CADRE: Schema = {
@@ -197,19 +200,40 @@ export const S_CADRE: Schema = {
  * brosse ajoutée au moteur et oubliée ici sera REFUSÉE par la façade, bruyamment
  * — jamais acceptée puis silencieusement remplacée.
  */
+export const BROSSES = [
+  'pen', 'paint', 'tech', 'highlight', 'crayon', 'crayonGras', 'fusain', 'bille',
+  'plume', 'calligraphie', 'monoligne', 'traceur', 'marqueur', 'feutre',
+  'pinceauSouple', 'pinceauSec',
+] as const
+
+/**
+ * LES BORNES DU PROFIL, EXPORTÉES — parce que la RELECTURE d'un kit de style
+ * rangé sur le disque ne passe par aucun schéma et doit pourtant appliquer les
+ * mêmes (`chargerKit`, `src/api/style.ts`). Deux jeux de bornes auraient laissé
+ * entrer par le disque ce que la façade refuse à l'entrée : un preset de brosse
+ * inconnue traverse alors jusqu'à `brushParams`, qui jette — et un problème de
+ * DONNÉES ressortirait en `interne`, c'est-à-dire « la façade a un bug ».
+ */
+export const BORNES_STYLE = {
+  taille: { min: 0.1, max: 4000 },
+  opacite: { min: 0.01, max: 1 },
+  nom: { max: 64 },
+  /** Le prompt système du canevas. Il est ici et non dans `style.ts` parce que
+   * ce module-ci ne peut pas importer celui-là (le cycle) alors que l'inverse
+   * marche : la valeur vit du côté qui peut être LU par les deux. */
+  prompt: { max: 8000 },
+} as const
+
+/** Le motif d'une couleur hex — une seule écriture pour le schéma et pour la
+ * relecture défensive du kit. */
+export const MOTIF_HEX = '^#[0-9a-fA-F]{6}$'
+
 const S_PROFIL_STYLE: Readonly<Record<string, Schema>> = {
-  style: { t: 'texte', max: 64 },
-  brosse: {
-    t: 'enum',
-    valeurs: [
-      'pen', 'paint', 'tech', 'highlight', 'crayon', 'crayonGras', 'fusain', 'bille',
-      'plume', 'calligraphie', 'monoligne', 'traceur', 'marqueur', 'feutre',
-      'pinceauSouple', 'pinceauSec',
-    ],
-  },
-  taille: { t: 'nombre', min: 0.1, max: 4000 },
-  couleur: { t: 'texte', max: 9, motif: '^#[0-9a-fA-F]{6}$' },
-  opacite: { t: 'nombre', min: 0.01, max: 1 },
+  style: { t: 'texte', max: BORNES_STYLE.nom.max },
+  brosse: { t: 'enum', valeurs: BROSSES },
+  taille: { t: 'nombre', ...BORNES_STYLE.taille },
+  couleur: { t: 'texte', max: 9, motif: MOTIF_HEX },
+  opacite: { t: 'nombre', ...BORNES_STYLE.opacite },
 }
 
 /** `BrushOptions` en schéma — l'échappatoire brute de `dessin.trait`. */
@@ -237,6 +261,15 @@ export const S_PROFIL_BRUT: Schema = {
  * la MÊME constante que celle qui borne la sortie du générateur de courbes,
  * lue et non réécrite (leçon n°66).
  */
+/**
+ * LE PLAFOND D'UN CHEMIN SVG, en caractères — et il est EXPORTÉ parce que
+ * `document.trait` doit rendre un `d` que `dessin.chemins` accepte. La symétrie
+ * lecture/écriture que la spec promet n'est pas une intention : elle est bornée
+ * par ce nombre-ci, et le relecteur le LIT au lieu d'en recopier un second qui
+ * divergerait au premier ajustement (leçon n°79).
+ */
+export const D_MAX = 20000
+
 export const SCHEMA_CHEMINS: Schema = {
   t: 'objet',
   champs: {
@@ -247,7 +280,7 @@ export const SCHEMA_CHEMINS: Schema = {
       t: 'liste', min: 1, max: 64,
       de: {
         t: 'objet',
-        champs: { d: { t: 'texte', max: 20000 }, ...S_PROFIL_STYLE, pression: { t: 'pression' } },
+        champs: { d: { t: 'texte', max: D_MAX }, ...S_PROFIL_STYLE, pression: { t: 'pression' } },
         requis: ['d'],
       },
     },
@@ -625,6 +658,126 @@ export const SCHEMA_OBJET_MODIFIER: Schema = {
     rotation: { t: 'nombre', min: -3600, max: 3600 },
   },
   requis: ['nom'],
+}
+
+/* ─────────── T9 : le kit de style, le texte, la lecture du document ─────────── */
+
+/** Le NOM d'un preset. Son plafond est celui que `chargerKit` applique à la
+ * relecture (`NOM_MAX`, `src/api/style.ts`) : une seule borne, deux portes. */
+const S_NOM_PRESET: Schema = { t: 'texte', max: BORNES_STYLE.nom.max }
+
+/**
+ * UN PRESET SE DÉFINIT AVEC LES CHAMPS DU PROFIL DE STYLE, ET AVEC EUX SEULS —
+ * `brosse`, `taille`, `couleur` et `opacite` sont LUS dans `S_PROFIL_STYLE`,
+ * jamais recopiés. La liste des seize brosses n'existe donc qu'une fois : une
+ * brosse ajoutée au moteur et déclarée là-haut est utilisable ici le même jour,
+ * et il n'y a pas de seconde liste à oublier (leçon n°79).
+ */
+export const SCHEMA_STYLE_DEFINIR: Schema = {
+  t: 'objet',
+  champs: {
+    nom: S_NOM_PRESET,
+    brosse: S_PROFIL_STYLE.brosse!,
+    taille: S_PROFIL_STYLE.taille!,
+    couleur: S_PROFIL_STYLE.couleur!,
+    opacite: S_PROFIL_STYLE.opacite!,
+  },
+  requis: ['nom', 'brosse', 'taille', 'couleur'],
+}
+
+export const SCHEMA_STYLE_OUBLIER: Schema = {
+  t: 'objet', champs: { nom: S_NOM_PRESET }, requis: ['nom'],
+}
+
+/** Le plafond du prompt du canevas — le MÊME à l'entrée et à la RELECTURE d'une
+ * méta trafiquée, qui, elle, ne passe par aucun schéma (`chargerKit`). */
+export const SCHEMA_STYLE_PROMPT: Schema = {
+  t: 'objet', champs: { texte: { t: 'texte', max: BORNES_STYLE.prompt.max } }, requis: ['texte'],
+}
+
+/**
+ * LE TEXTE.
+ *
+ * ⚠️ IL NE PREND NI `brosse` NI la `taille` DU PROFIL DE STYLE, et l'omission
+ * est le contrat : un contour de glyphe est posé avec une brosse fixe à rayon
+ * baké (`main.ts`, le poseur de bloc), pas avec une brosse du dessinateur.
+ * `taille` désigne donc ici le CORPS du texte, en unités de cadre — un même mot
+ * pour deux grandeurs aurait fait apprendre au modèle la mauvaise. Un `style`
+ * de preset reste accepté : il n'y sert qu'à la couleur et à l'opacité.
+ */
+export const SCHEMA_TEXTE: Schema = {
+  t: 'objet',
+  champs: {
+    cadre: S_CADRE,
+    calqueId: { t: 'nombre', entier: true, min: 0 },
+    objet: { t: 'texte', max: 120 },
+    x: { t: 'nombre' },
+    /**
+     * ⚠️ `y` EST LA PREMIÈRE LIGNE, PAS LE CENTRE DU BLOC — et c'est délibéré.
+     * La hauteur d'un bloc ne se connaît qu'APRÈS sa mise en page (elle dépend
+     * de la police, de l'interligne et de la césure) : promettre un centre
+     * obligerait l'appelant à deviner combien de lignes son texte fera pour
+     * savoir où il atterrira. `y` est donc la ligne de DÉPART, prévisible sans
+     * rien composer ; `x`, lui, est bien le centre horizontal de la colonne.
+     */
+    y: { t: 'nombre' },
+    /**
+     * LE PLAFOND D'UN BLOC POSÉ PAR L'API, ET IL EST MESURÉ.
+     *
+     * `dessin.texte` est ATOMIQUE — une mise en page ne se coupe pas en deux, et
+     * une reprise à l'intérieur laisserait la moitié d'un mot au document — donc
+     * son coût doit tenir dans une frame par CONSTRUCTION, et non par chance.
+     * Mesuré au banc sur le MacBook Air (le plancher de conception), en lisant
+     * le PAS de la file et non le temps mur : 60 caractères = 3,9 ms, 120 = 5,2,
+     * 180 = 6,5, 240 = 8,4, 300 = 8,9. Soit ~2,6 ms fixes et 0,021 ms par
+     * caractère, donc ~11 ms à 400 — sous les 16 ms d'une frame, avec la marge
+     * qu'un document plus dense demandera.
+     *
+     * Le module de texte, lui, accepte mille caractères au clavier : là, les
+     * glyphes arrivent un par un et rien n'est atomique. Un texte plus long se
+     * pose en plusieurs appels.
+     */
+    texte: { t: 'texte', max: 400 },
+    police: { t: 'texte', max: 64 },
+    /** Le CORPS, en unités de cadre. Les bornes serrées vivent dans
+     * `TEXTE_BORNES` et s'appliquent après conversion en px de dessin — elles
+     * dépendent du zoom courant, donc elles ne peuvent pas s'écrire ici. */
+    taille: { t: 'nombre', min: 0.01, max: 1e6 },
+    /** Largeur utile du bloc, en unités de cadre — c'est elle qui décide du
+     * retour à la ligne. Absente, elle serre le texte autour de `x`. */
+    largeur: { t: 'nombre', min: 0.01, max: 1e6 },
+    alignement: { t: 'enum', valeurs: ['gauche', 'centre', 'droite', 'justifie'] },
+    style: S_PROFIL_STYLE.style!,
+    couleur: S_PROFIL_STYLE.couleur!,
+    opacite: S_PROFIL_STYLE.opacite!,
+  },
+  requis: ['x', 'y', 'texte', 'taille'],
+}
+
+/** Le filtre de `document.traits` : une boîte EN UNITÉS DE CADRE, dans laquelle
+ * le trait doit avoir quelque chose. Absente, c'est le cadre entier. */
+const S_BOITE_CADRE: Schema = {
+  t: 'objet',
+  champs: { x: S_LONGUEUR_CADRE, y: S_LONGUEUR_CADRE, w: { t: 'nombre', min: 0, max: 1e12 }, h: { t: 'nombre', min: 0, max: 1e12 } },
+  requis: ['x', 'y', 'w', 'h'],
+}
+
+export const SCHEMA_DOC_TRAITS: Schema = {
+  t: 'objet',
+  champs: {
+    cadre: S_CADRE,
+    boite: S_BOITE_CADRE,
+    calqueId: { t: 'nombre', entier: true, min: 0 },
+    objet: S_NOM_OBJET,
+    max: { t: 'nombre', entier: true, min: 1, max: 5000 },
+  },
+  requis: [],
+}
+
+export const SCHEMA_DOC_TRAIT: Schema = {
+  t: 'objet',
+  champs: { id: { t: 'nombre', entier: true, min: 0 }, cadre: S_CADRE },
+  requis: ['id'],
 }
 
 /**

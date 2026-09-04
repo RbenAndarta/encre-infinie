@@ -10,6 +10,8 @@ import { commandesCamera } from './commandes/camera'
 import { brouillonOuvert, commandesHistorique, type Brouillon } from './commandes/historique'
 import { commandesObjets } from './commandes/objets'
 import { commandesCalques } from './commandes/calques'
+import { commandesStyle } from './commandes/style'
+import { commandesDocument } from './commandes/document'
 import { boiteDesTraits, resoudreCadre } from './cadre'
 import { RegistreObjets } from './objets'
 import { chargerKit, kitVide, type Kit } from './style'
@@ -53,7 +55,8 @@ export interface EncreApi {
 export function creerApi(hote: ApiHote): EncreApi {
   const session: Session = { ...SESSION_DEFAUT }
   const chrono = new Chrono()
-  const file = new FileCommandes(() => hote.gesteEnCours(), (now) => chrono.frame(now))
+  const file = new FileCommandes(
+    () => hote.gesteEnCours(), (now) => chrono.frame(now), () => hote.jetonDocument())
 
   const table = new Map<string, Commande<never, unknown>>()
   const inscrire = (cs: Commande<never, unknown>[]): void => {
@@ -173,11 +176,10 @@ export function creerApi(hote: ApiHote): EncreApi {
   }
   file.onChange = rafraichirBadge
 
-  /**
-   * LE KIT DE STYLE — en mémoire seulement en T2. Sa persistance et les
-   * commandes `style.*` arrivent en T9 ; jusque-là il est vide, et un
-   * `style: "…"` rend `inconnu` en NOMMANT les presets connus (aucun).
-   */
+  /** LE KIT DE STYLE DU CANEVAS — presets nommés, palette et prompt système,
+   * rangés avec le document dans les métas `style` et `promptCanevas`
+   * (`CLES_META_API`). Chargé paresseusement par `metas()`, comme le registre
+   * d'objets et par le même jeton. */
   const kit = kitVide()
   /** LE REGISTRE DES OBJETS NOMMÉS — rangé avec le document, dans la méta
    * `objets` (`CLES_META_API`). Chargé paresseusement par `metas()`. */
@@ -205,9 +207,7 @@ export function creerApi(hote: ApiHote): EncreApi {
     if (j !== jetonCharge) {
       jetonCharge = j
       registre.charger(hote.lireMeta('objets'))
-      // `null, null` et non `lireMeta('style')` : ces deux métas n'existent
-      // qu'en T9, et `CleMetaApi` refuse de faire semblant du contraire.
-      chargerKit(kit, null, null)
+      chargerKit(kit, hote.lireMeta('style'), hote.lireMeta('promptCanevas'))
     }
     return { registre, kit }
   }
@@ -282,6 +282,27 @@ export function creerApi(hote: ApiHote): EncreApi {
     })
   }))
   inscrire(commandesCamera(hote, session))
+  inscrire(commandesStyle(hote, () => metas().kit))
+  inscrire(commandesDocument(hote, session, () => metas().registre, () => metas().kit))
+
+  /**
+   * LES FONTES SONT CHARGÉES AU PREMIER `dessin.texte`, ET PAS AU DÉMARRAGE :
+   * personne ne doit payer 176 ko de fontes pour une façade dont il n'utilisera
+   * jamais le texte — c'est la règle n°1 du projet (rien ne ralentit le premier
+   * trait), et c'est déjà celle du bouton Texte.
+   *
+   * ⚠️ ATTENDRE EST LE CONTRAT, ET NON UNE PRÉCAUTION. `poserLeBloc` refuse
+   * tant que les fontes ne sont pas là : sans cette attente, le PREMIER appel
+   * d'une session rendrait « les polices ne sont pas encore chargées » et le
+   * second passerait — un refus qui dépend de l'ordre d'arrivée est
+   * indiscernable d'un bug (leçon n°64). Le verrou n'a qu'une direction et rien
+   * à honorer en sortie : la promesse elle-même est mémoïsée par `texte.ts`.
+   */
+  let policesDemandees: Promise<void> | null = null
+  const assurerPolices = (): Promise<void> => {
+    policesDemandees ??= hote.preparerPolices()
+    return policesDemandees
+  }
 
   const api: EncreApi = {
     version: VERSION_API,
@@ -296,6 +317,13 @@ export function creerApi(hote: ApiHote): EncreApi {
         return { ok: false, erreur: erreur('inconnu', `commande inconnue : ${nom}`, { connues: [...table.keys()] }) }
       }
       try {
+        /**
+         * L'ATTENTE DES FONTES A LIEU AVANT LA MISE EN FILE, et c'est le seul
+         * endroit possible : un pas drainé tourne sous un budget de 3 ms et ne
+         * peut pas attendre un `fetch`. Elle ne coûte rien aux autres commandes
+         * — la condition est une comparaison de chaîne.
+         */
+        if (nom === 'dessin.texte') await assurerPolices()
         /**
          * L'ENTRÉE PART BRUTE. La validation est un pas DRAINÉ (`file.ts`,
          * règle 1) : elle a lieu sous la garde de geste et sous le budget, pas

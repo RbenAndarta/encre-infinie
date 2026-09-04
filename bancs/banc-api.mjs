@@ -47,6 +47,46 @@ const appeler = (page, nom, entree) =>
  * Rend la réponse ET le nombre d'essais : un banc qui masquerait la reprise
  * cacherait justement ce qu'il faut regarder.
  */
+/**
+ * L'ÉCART DE FORME ENTRE DEUX TRAITS, en unités de cadre (T9, banc 5).
+ *
+ * ⚠️ CHAQUE POINT DE B CONTRE LE SEGMENT LE PLUS PROCHE DE A, jamais « point i
+ * contre point i » : les deux tracés n'ont pas le même échantillonnage, et
+ * comparer les indices mesurerait cette différence-là au lieu de l'écart de
+ * FORME (leçon n°85). Les deux traits sont lus sur `strokes[]`, la vérité du
+ * document, et ramenés en unités de cadre — ici le cadre fait 1000 unités pour
+ * 1000 de large, donc le facteur vaut 1, et on l'écrit quand même.
+ */
+const mesurerEcart = (page, idA, idB) =>
+  page.evaluate(([a, b]) => {
+    const E = window.__encre
+    const pts = (id) => {
+      const s = E.strokes[id]
+      const out = []
+      for (let i = 0; i < s.points.length / 3; i++) {
+        out.push([s.originX + s.points[i * 3] / s.drawZoom, s.originY + s.points[i * 3 + 1] / s.drawZoom])
+      }
+      return out
+    }
+    const A = pts(a)
+    const B = pts(b)
+    let pire = 0
+    for (const p of B) {
+      let d = Infinity
+      for (let i = 0; i < A.length - 1; i++) {
+        const [x0, y0] = A[i]
+        const [x1, y1] = A[i + 1]
+        const dx = x1 - x0
+        const dy = y1 - y0
+        const l2 = dx * dx + dy * dy
+        const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - x0) * dx + (p[1] - y0) * dy) / l2))
+        d = Math.min(d, Math.hypot(p[0] - (x0 + dx * t), p[1] - (y0 + dy * t)))
+      }
+      if (d > pire) pire = d
+    }
+    return pire * (1000 / 1000)
+  }, [idA, idB])
+
 const capturerAvecReprise = async (page, nom, entree, essais = 10) => {
   let r = null
   for (let i = 1; i <= essais; i++) {
@@ -3807,10 +3847,647 @@ await jouer('BANC — API interne window.encre', async (j) => {
       `ok ${retoucheApresImport.ok} · code ${retoucheApresImport.erreur?.code} · ${retoucheApresImport.erreur?.message}`,
       retoucheApresImport.ok === false && retoucheApresImport.erreur.code === 'inconnu')
 
+    /* ─────────── T9 — kit de style, texte, lecture du document ─────────── */
+
+    /**
+     * BANC 5 (spec §9) — L'ALLER-RETOUR : `document.trait` rend un `d` que
+     * `dessin.chemins` rejoue en redonnant le MÊME trait.
+     */
+    const CADRE_MILLE = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }
+    const poserUn = (d) => appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE,
+      chemins: [{ d, brosse: 'pen', taille: 8, couleur: '#1a5f3c' }],
+    })
+    const sourceT9 = await poserUn('M 120 620 C 320 420 620 820 880 560')
+    const relu = await appeler(page, 'document.trait', {
+      id: sourceT9.sortie?.ids?.[0] ?? 0, cadre: CADRE_MILLE,
+    })
+    j.cas('T9 · document.trait rend un chemin SVG et un profil de pression',
+      'd commençant par « M » · profil d’au moins 2 points',
+      `${relu.ok ? relu.sortie.d.slice(0, 26) : `${relu.erreur?.code} ${relu.erreur?.message}`}` +
+        ` · profil ${relu.ok ? relu.sortie.pression?.length : 0}`,
+      relu.ok === true && typeof relu.sortie.d === 'string' && relu.sortie.d.startsWith('M') &&
+        Array.isArray(relu.sortie.pression) && relu.sortie.pression.length >= 2)
+    const rejoue = await poserUn(relu.ok ? relu.sortie.d : 'M 0 0 L 1 1')
+    const ecart = relu.ok && rejoue.ok
+      ? await mesurerEcart(page, sourceT9.sortie.ids[0], rejoue.sortie.ids[0])
+      : Infinity
+    j.cas('T9 · banc 5 · l’aller-retour `document.trait` → `dessin.chemins` tient à 0,5 unité près',
+      'écart maximal ≤ 0,5 unité de cadre', `${ecart.toFixed(3)} unité(s)`, ecart <= 0.5)
+    /**
+     * LA CONTRE-PREUVE MESURE, elle ne postule pas. Le même instrument, sur le
+     * MÊME trait source, contre une copie délibérément décalée de 7 unités :
+     * s'il rendait 0 ici, le cas vert au-dessus ne prouverait rien (leçon n°85
+     * — une grandeur qui ne sépare pas les cas qu'elle prétend distinguer ne
+     * mesure rien).
+     */
+    const translate = await poserUn('M 127 620 C 327 420 627 820 887 560')
+    const ecartTranslate = sourceT9.ok && translate.ok
+      ? await mesurerEcart(page, sourceT9.sortie.ids[0], translate.sortie.ids[0])
+      : 0
+    j.cas('T9 · contre-preuve · « l’instrument ne voit aucun écart sur une source translatée de 7 » doit TOMBER',
+      'écart ≤ 0,5 sur un trait pourtant décalé de 7 unités',
+      `${ecartTranslate.toFixed(3)} unité(s)`,
+      ecartTranslate <= 0.5, { contrePreuve: true })
+    j.cas('T9 · garde de prémisse · l’instrument SÉPARE bien les deux cas',
+      'écart translaté ≥ 6,5 unités', `${ecartTranslate.toFixed(3)} unité(s)`,
+      ecartTranslate >= 6.5)
+
+    const traitAbsent = await appeler(page, 'document.trait', { id: 999999 })
+    j.cas('T9 · document.trait REFUSE un id inconnu, en le nommant',
+      'code "inconnu"', `${traitAbsent.erreur?.code} · ${traitAbsent.erreur?.message}`,
+      traitAbsent.ok === false && traitAbsent.erreur.code === 'inconnu')
+
+    /** `document.traits` : les résumés, filtrés, plafonnés, tronqués. */
+    /**
+     * ═══ B1 · UN TRAIT DENSE : DÉCIMÉ, REJOUABLE, ET DÉCOUPÉ EN FRAMES ═══
+     *
+     * Un trait de GESTE n'a aucun plafond de points (un `pointermove` par
+     * événement), et Douglas-Peucker est quadratique dans son pire cas — une
+     * quasi-droite BRUITÉE, c'est-à-dire un trait de règle tremblé. Mesuré hors
+     * navigateur sur le simplificateur du dépôt à tolérance 0,25 : 700 points =
+     * 6,78 ms, 50 000 points = 26,6 s. Le trait ci-dessous est fabriqué à ce
+     * pire cas exact, au plafond que `dessin.trait` accepte (4 096 points).
+     */
+    /**
+     * ⚠️ LE BRUIT EST CALIBRÉ SUR LE PAS DE DÉCIMATION, sinon le cas ne mesure
+     * rien. 4 096 points décimés à 700 donnent un pas de 6 : une alternance de
+     * période 2 tomberait toujours du même côté après décimation, et le banc
+     * chronométrerait un tracé LISSE en croyant tenir le pire cas (leçon n°85).
+     * L'alternance porte donc sur le point DÉCIMÉ (`i / 6`), à ±0,26 unité —
+     * juste au-dessus de la tolérance de 0,25, ce qui force Douglas-Peucker à
+     * garder chaque point et à dégénérer en `n` niveaux d'un point.
+     */
+    const pointsDenses = Array.from({ length: 4096 }, (_, i) => (
+      [100 + i * 0.2, 500 + (Math.floor(i / 6) % 2 === 0 ? -0.26 : 0.26), 0.5]
+    ))
+    const dense = await appeler(page, 'dessin.trait', { cadre: CADRE_MILLE, points: pointsDenses, brosse: 'pen', taille: 4, couleur: '#883322' })
+    const fileAvantRelecture = await page.evaluate(() => window.encre.etat().file.framesDrainees)
+    const relectureDense = await appeler(page, 'document.trait', { id: dense.sortie?.id ?? 0, cadre: CADRE_MILLE })
+    j.cas('T9 · B1 · un trait dense est DÉCIMÉ, et la sortie le DIT',
+      `decime true · nbPointsOrigine 4096 · nbPoints ≤ 700`,
+      `ok ${relectureDense.ok} · decime ${relectureDense.sortie?.decime} · origine ${relectureDense.sortie?.nbPointsOrigine} · rendus ${relectureDense.sortie?.nbPoints}`,
+      relectureDense.ok === true && relectureDense.sortie.decime === true &&
+        relectureDense.sortie.nbPointsOrigine === 4096 && relectureDense.sortie.nbPoints <= 700)
+    j.cas('T9 · B1 · … et son `d` tient sous le plafond que dessin.chemins accepte',
+      'd ≤ 20 000 caractères', `${relectureDense.sortie?.d?.length} caractères`,
+      relectureDense.ok === true && relectureDense.sortie.d.length <= 20000)
+    const rejeuDense = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE,
+      chemins: [{ d: relectureDense.ok ? relectureDense.sortie.d : 'M 0 0', brosse: 'pen', taille: 4, couleur: '#883322' }],
+    })
+    j.cas('T9 · B1 · la SYMÉTRIE tient sur un trait dense : le `d` relu repasse dans dessin.chemins',
+      'ok true', `ok ${rejeuDense.ok} · ${rejeuDense.ok ? `${rejeuDense.sortie.ids.length} trait(s)` : `${rejeuDense.erreur.code} ${rejeuDense.erreur.message.slice(0, 90)}`}`,
+      rejeuDense.ok === true && rejeuDense.sortie.ids.length >= 1)
+    /**
+     * LA DÉCOUPE SE MESURE SOUS CHARGE, et c'est le seul moyen honnête : un
+     * appel isolé de 2,4 ms tient dans une frame, découpé ou non. Quatre
+     * relectures soumises ENSEMBLE demandent ~9,4 ms de travail au pire, donc
+     * plus que le budget de 3 ms d'une frame : si le pas n'était pas repris, la
+     * file les ferait toutes dans la même frame.
+     */
+    const framesAvant = await page.evaluate(() => window.encre.etat().file.framesDrainees)
+    await page.evaluate((id) => Promise.all(
+      [0, 1, 2, 3].map(() => window.encre.appeler('document.trait',
+        { id, cadre: { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 } })),
+    ), dense.sortie?.id ?? 0)
+    const framesApres = await page.evaluate(() => window.encre.etat().file.framesDrainees)
+    j.cas('T9 · B1 · quatre relectures denses SOUMISES ENSEMBLE sont reprises sur plusieurs frames',
+      'framesDrainees augmente de plus de 1',
+      `${framesAvant} → ${framesApres} (delta ${framesApres - framesAvant}) · une relecture seule : ${fileAvantRelecture} avant`,
+      framesApres - framesAvant > 1)
+    j.cas('T9 · B1 · contre-preuve · « la relecture est atomique, tout tient en une frame » doit TOMBER',
+      'framesDrainees augmente d’au plus 1', `delta ${framesApres - framesAvant}`,
+      framesApres - framesAvant <= 1, { contrePreuve: true })
+
+    /**
+     * ═══ LE PROFIL DE PRESSION SE LIT PAR ABSCISSE CURVILIGNE ═══
+     *
+     * L'écriture applique le profil sur la LONGUEUR du sous-chemin
+     * (`appliquerPression`, src/api/chemin.ts) : la relecture doit lire la même
+     * grandeur. Le trait ci-dessous est délibérément SUR-ÉCHANTILLONNÉ sur sa
+     * première moitié — 180 points sur 250 unités, puis 21 sur les 250
+     * suivantes, ce que produit un geste rapide-puis-lent. « Le point du
+     * milieu » y est à 28 % du trajet, pas à 50.
+     */
+    const ptsIrreguliers = []
+    for (let i = 0; i < 180; i++) {
+      const x = 100 + (i / 179) * 250
+      ptsIrreguliers.push([x, 500, +((x - 100) / 500).toFixed(4)])
+    }
+    for (let i = 1; i <= 20; i++) {
+      const x = 350 + (i / 20) * 250
+      ptsIrreguliers.push([x, 500, +((x - 100) / 500).toFixed(4)])
+    }
+    const irregulier = await appeler(page, 'dessin.trait', {
+      cadre: CADRE_MILLE, points: ptsIrreguliers, brosse: 'pen', taille: 4, couleur: '#225577',
+    })
+    const profilRelu = await appeler(page, 'document.trait', { id: irregulier.sortie?.id ?? 0, cadre: CADRE_MILLE })
+    const auMilieu = profilRelu.ok ? profilRelu.sortie.pression?.[2]?.[1] : null
+    const ecartProfil = profilRelu.ok
+      ? Math.max(...profilRelu.sortie.pression.map(([q, p]) => Math.abs(p - q)))
+      : Infinity
+    j.cas('T9 · le profil de pression relu suit l’ABSCISSE CURVILIGNE, pas l’index',
+      'les 5 abscisses à 0,02 près de la rampe posée',
+      `${JSON.stringify(profilRelu.sortie?.pression)} · écart max ${ecartProfil === Infinity ? '—' : ecartProfil.toFixed(4)}`,
+      ecartProfil <= 0.02)
+    j.cas('T9 · contre-preuve · « le profil est pris au POINT du milieu » doit TOMBER',
+      'pression ≈ 0,28 au milieu (l’index médian d’un tracé sur-échantillonné)',
+      `p(0,5) = ${auMilieu}`,
+      typeof auMilieu === 'number' && auMilieu < 0.35, { contrePreuve: true })
+
+    /**
+     * ═══ LES NOMS DE PRESETS SONT DES CLEFS, PAS DES PROPRIÉTÉS ═══
+     *
+     * Les noms viennent du modèle. Sur une table à prototype, `__proto__` ne
+     * s'écrit pas (il remplace le prototype) et `toString` se lit déjà : un
+     * preset qu'on croit défini n'existe pas, un preset jamais défini s'oublie
+     * indéfiniment, et `style: "constructor"` rend le mauvais message.
+     */
+    const protoDefini = await appeler(page, 'style.definir', { nom: '__proto__', brosse: 'plume', taille: 3, couleur: '#123456' })
+    /**
+     * ⚠️ LA PREUVE EST L'USAGE, PAS LA LISTE. Lire la table rendue ne prouverait
+     * rien ici : `__proto__` ne survit pas à la sérialisation d'un OBJET entre
+     * la page et le banc, et le cas mesurerait le transport au lieu du code
+     * (leçon n°85). Un chemin qui CITE le preset, lui, prend vraiment sa brosse.
+     */
+    const parProto = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE, chemins: [{ d: 'M 200 950 L 800 950', style: '__proto__' }],
+    })
+    const profilProto = parProto.ok
+      ? await page.evaluate((id) => {
+        const t = window.__encre.strokes[id]
+        return { size: t.brush.size, couleur: t.color }
+      }, parProto.sortie.ids[0])
+      : null
+    j.cas('T9 · un preset nommé « __proto__ » est une CLEF ordinaire, et il POSE l’encre qu’il décrit',
+      'listé par style.definir · un chemin qui le cite prend plume 3 #123456',
+      `ok ${protoDefini.ok} · listé ${JSON.stringify(protoDefini.sortie?.presets)} · ` +
+        `${profilProto === null ? `refus ${parProto.erreur?.message}` : `size ${profilProto.size} · ${profilProto.couleur}`}`,
+      protoDefini.ok === true && protoDefini.sortie.presets.includes('__proto__') &&
+        profilProto !== null && profilProto.size === 3 && profilProto.couleur.toLowerCase() === '#123456')
+    j.cas('T9 · contre-preuve · « __proto__ remplace le prototype au lieu d’être une clef » doit TOMBER',
+      'un chemin qui cite « __proto__ » est refusé',
+      `ok ${parProto.ok} · ${parProto.erreur?.message ?? ''}`,
+      parProto.ok === false, { contrePreuve: true })
+    const oubliToString = await appeler(page, 'style.oublier', { nom: 'toString' })
+    j.cas('T9 · … et un nom HÉRITÉ du prototype n’est pas un preset : « toString » se refuse',
+      'code "inconnu"', `${oubliToString.erreur?.code} · ${oubliToString.erreur?.message}`,
+      oubliToString.ok === false && oubliToString.erreur.code === 'inconnu')
+    j.cas('T9 · contre-preuve · « toString est un preset qu’on peut oublier » doit TOMBER',
+      'style.oublier { nom: "toString" } réussit', `ok ${oubliToString.ok}`,
+      oubliToString.ok === true, { contrePreuve: true })
+    const styleHerite = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE, chemins: [{ d: 'M 0 0 L 10 10', style: 'constructor' }],
+    })
+    j.cas('T9 · … et `style: "constructor"` rend le refus de preset, jamais une fonction héritée',
+      'code "inconnu" · message de preset', `${styleHerite.erreur?.code} · ${styleHerite.erreur?.message}`,
+      styleHerite.ok === false && styleHerite.erreur.code === 'inconnu' &&
+        styleHerite.erreur.message.includes('constructor'))
+    await appeler(page, 'style.oublier', { nom: '__proto__' })
+
+    /**
+     * ═══ UNE TAPE SE LIT, ET SON `d` S'ANNONCE COMME NON REJOUABLE ═══
+     *
+     * `dessin.chemins` exige deux points distincts par sous-chemin. Un trait
+     * d'un seul point — une tape — rend donc un `d` que la commande d'écriture
+     * refuse : le drapeau `degenere` est ce qui évite au modèle de se cogner à
+     * un refus qu'il ne pouvait pas prévoir sur un trait pourtant bien lu.
+     */
+    const tape = await appeler(page, 'dessin.trait', {
+      cadre: CADRE_MILLE, points: [[420, 480, 0.5]], brosse: 'pen', taille: 6, couleur: '#557799',
+    })
+    const tapeRelue = await appeler(page, 'document.trait', { id: tape.sortie?.id ?? 0, cadre: CADRE_MILLE })
+    const rejeuTape = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE,
+      chemins: [{ d: tapeRelue.ok ? tapeRelue.sortie.d : 'M 0 0 L 1 1', brosse: 'pen', taille: 6, couleur: '#557799' }],
+    })
+    j.cas('T9 · une tape se lit, et sa sortie ANNONCE que son `d` ne se rejoue pas',
+      'degenere true · le trait reste décrit (couleur, taille, boîte)',
+      `ok ${tapeRelue.ok} · degenere ${tapeRelue.sortie?.degenere} · d « ${tapeRelue.sortie?.d} » · ` +
+        `${tapeRelue.sortie?.couleur} taille ${tapeRelue.sortie?.taille}`,
+      tapeRelue.ok === true && tapeRelue.sortie.degenere === true &&
+        tapeRelue.sortie.couleur.toLowerCase() === '#557799' && tapeRelue.sortie.boite !== null)
+    j.cas('T9 · … et le drapeau dit VRAI : ce `d`-là est bien refusé par dessin.chemins',
+      'ok false sur le rejeu', `ok ${rejeuTape.ok} · ${rejeuTape.erreur?.message ?? ''}`,
+      rejeuTape.ok === false)
+    j.cas('T9 · contre-preuve · « degenere est posé sur tous les traits » doit TOMBER',
+      'le trait dense, lui, est marqué dégénéré',
+      `dense degenere ${relectureDense.sortie?.degenere}`,
+      relectureDense.sortie?.degenere === true, { contrePreuve: true })
+
+    const listeTraits = await appeler(page, 'document.traits', { cadre: CADRE_MILLE, max: 2 })
+    j.cas('T9 · document.traits plafonne à `max` et le DIT',
+      '2 résumés · tronque true',
+      `${listeTraits.sortie?.traits?.length} résumé(s) · tronque ${listeTraits.sortie?.tronque}`,
+      listeTraits.ok === true && listeTraits.sortie.traits.length === 2 &&
+        listeTraits.sortie.tronque === true)
+    const unResume = listeTraits.sortie?.traits?.[0]
+    j.cas('T9 · un résumé porte id, calque, couleur, boîte en unités de cadre et nb de points',
+      'les cinq champs présents',
+      JSON.stringify(unResume ?? null).slice(0, 150),
+      unResume !== undefined && typeof unResume.id === 'number' &&
+        typeof unResume.calqueId === 'number' && typeof unResume.couleur === 'string' &&
+        unResume.boite !== null && typeof unResume.nbPoints === 'number')
+
+    /** `document.infos` : tout le contexte du canevas en UN appel. */
+    const infos = await appeler(page, 'document.infos')
+    j.cas('T9 · document.infos rend version, nbTraits, calques, repères, objets, kit et prompt',
+      'versionApi "1" · nbTraits > 0 · calques ≥ 1 · kit présent',
+      `v${infos.sortie?.versionApi} · ${infos.sortie?.nbTraits} traits · ` +
+        `${infos.sortie?.calques?.length} calque(s) · kit ${infos.sortie?.kit !== undefined}`,
+      infos.ok === true && infos.sortie.versionApi === '1' && infos.sortie.nbTraits > 0 &&
+        infos.sortie.calques.length >= 1 && infos.sortie.kit !== undefined &&
+        typeof infos.sortie.promptCanevas === 'string')
+
+    const selection = await appeler(page, 'document.selection')
+    j.cas('T9 · document.selection rend la liste des ids sélectionnés',
+      'un tableau', JSON.stringify(selection.sortie?.ids ?? null),
+      selection.ok === true && Array.isArray(selection.sortie.ids))
+
+    /**
+     * BANC 8, PREMIÈRE MOITIÉ — le preset se définit et s'utilise. Sa
+     * PERSISTANCE se prouve dans le second `jouer` : cet onglet-ci tourne sous
+     * `?seed=1`, qui coupe la persistance, et un cas de survie posé ici
+     * mesurerait la mémoire de la session sans rien prouver du disque.
+     */
+    await appeler(page, 'style.definir', {
+      nom: 'trait-fin', brosse: 'plume', taille: 2, couleur: '#101014', opacite: 1,
+    })
+    const parPreset = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE,
+      chemins: [{ d: 'M 150 900 L 850 900', style: 'trait-fin' }],
+    })
+    const profilPose = parPreset.ok
+      ? await page.evaluate((id) => {
+        const s = window.__encre.strokes[id]
+        return { size: s.brush.size, couleur: s.color, alpha: s.alpha }
+      }, parPreset.sortie.ids[0])
+      : null
+    j.cas('T9 · style · un chemin qui cite un preset prend sa brosse, sa taille et sa couleur',
+      'size 2 · #101014 · alpha 1',
+      profilPose === null ? `refus ${parPreset.erreur?.message}`
+        : `size ${profilPose.size} · ${profilPose.couleur} · alpha ${profilPose.alpha}`,
+      profilPose !== null && profilPose.size === 2 &&
+        profilPose.couleur.toLowerCase() === '#101014' && profilPose.alpha === 1)
+    const presetInconnu = await appeler(page, 'dessin.chemins', {
+      cadre: CADRE_MILLE, chemins: [{ d: 'M 0 0 L 10 10', style: 'nexistepas' }],
+    })
+    j.cas('T9 · style · un preset inconnu est refusé et la liste des connus est donnée',
+      'code "inconnu" · message contenant "trait-fin"',
+      `${presetInconnu.erreur?.code} · ${presetInconnu.erreur?.message}`,
+      presetInconnu.ok === false && presetInconnu.erreur.code === 'inconnu' &&
+        presetInconnu.erreur.message.includes('trait-fin'))
+    const oubliInconnu = await appeler(page, 'style.oublier', { nom: 'jamais-defini' })
+    j.cas('T9 · style.oublier REFUSE un preset qui n’existe pas, en le NOMMANT',
+      'code "inconnu" · message citant « jamais-defini », jamais « commande inconnue »',
+      `${oubliInconnu.erreur?.code} · ${oubliInconnu.erreur?.message}`,
+      oubliInconnu.ok === false && oubliInconnu.erreur.code === 'inconnu' &&
+        oubliInconnu.erreur.message.includes('jamais-defini') &&
+        !oubliInconnu.erreur.message.includes('commande inconnue'))
+
     // On ne laisse pas la page au fond du zoom : le cas « page saine » qui suit
     // se lit mieux depuis la surface, et la caméra est un état partagé.
     await appeler(page, 'camera.zoomer', { facteur: 1e-9 })
     await frame(page, 3)
+
+    j.cas('page saine', '0 erreur JS remontée',
+      erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
+  } finally {
+    await fermer()
+  }
+})
+
+/**
+ * SECONDE OUVERTURE, BASE RÉELLE (aucun `?seed=`) — BANC 8 (spec §9).
+ *
+ * Le kit de style et le prompt du canevas se rangent AVEC le document : leur
+ * preuve est donc un ALLER-RETOUR DISQUE, jamais l'état de la session. La
+ * persistance a deux moitiés et rien n'oblige la relecture à suivre l'écriture
+ * (leçon n°80) — c'est exactement ce que la T8 avait laissé en dette, faute
+ * d'un banc où la persistance soit vivante.
+ *
+ * ⚠️ Le contexte Playwright fournit une IndexedDB VIERGE et ÉPHÉMÈRE : le
+ * document de Reda, qui vit dans son profil Chrome, n'est jamais touché.
+ *
+ * Le texte est joué ICI et pas dans le premier `jouer` parce que c'est le même
+ * onglet à polices chargées, et qu'un second chargement de fontes n'aurait rien
+ * prouvé de plus.
+ */
+/**
+ * LE PLAFOND DE `dessin.texte`, tel que `SCHEMA_TEXTE` le déclare. Écrit ici
+ * pour que le banc MESURE le contrat au lieu de mesurer une longueur choisie
+ * au hasard : si le schéma change, ce nombre doit changer avec lui, et le cas
+ * « un caractère de plus est refusé » le dit tout de suite.
+ */
+const TEXTE_MAX_ATTENDU = 400
+
+await jouer('BANC — API interne : le kit de style survit au rechargement', async (j) => {
+  const { page, erreurs, fermer } = await ouvrir({ query: '' })
+  try {
+    const appeler2 = (nom, entree) =>
+      page.evaluate(([n, e]) => window.encre.appeler(n, e), [nom, entree ?? {}])
+    /** L'autosave est débouncée de 800 ms : on la laisse écrire, puis on relit
+     * le DISQUE par un vrai rechargement de page. */
+    const recharger = async () => {
+      await page.waitForTimeout(1400)
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForFunction(() => typeof window.encre === 'object' && window.encre !== null,
+        null, { timeout: 20000 })
+    }
+    const CADRE_MILLE = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }
+
+    const trait = await appeler2('dessin.chemins', {
+      cadre: CADRE_MILLE, objet: 'maison/mur',
+      chemins: [{ d: 'M 200 200 L 800 200', brosse: 'pen', taille: 6, couleur: '#333333' }],
+    })
+    await appeler2('style.definir', { nom: 'aplat', brosse: 'marqueur', taille: 30, couleur: '#c8a03c', opacite: 0.6 })
+    await appeler2('style.promptDefinir', { texte: 'Palette ocre, formes pleines.' })
+    j.cas('T9 · prémisse · le trait, l’objet, le preset et le prompt sont bien posés AVANT le rechargement',
+      'chemin posé', `ok ${trait.ok} · ${trait.sortie?.ids?.length} trait(s)`,
+      trait.ok === true && trait.sortie.ids.length >= 1)
+    await recharger()
+
+    const kit = await appeler2('style.kit')
+    const prompt = await appeler2('style.prompt')
+    j.cas('T9 · banc 8 · le preset survit au rechargement, avec ses quatre champs',
+      'aplat = marqueur 30 #c8a03c 0,6',
+      JSON.stringify(kit.sortie?.presets?.aplat ?? null),
+      kit.ok === true && kit.sortie.presets.aplat !== undefined &&
+        kit.sortie.presets.aplat.brosse === 'marqueur' && kit.sortie.presets.aplat.taille === 30 &&
+        kit.sortie.presets.aplat.couleur.toLowerCase() === '#c8a03c' &&
+        kit.sortie.presets.aplat.opacite === 0.6)
+    j.cas('T9 · banc 8 · le prompt du canevas survit au rechargement',
+      'texte restitué', String(prompt.sortie?.texte),
+      prompt.ok === true && prompt.sortie.texte === 'Palette ocre, formes pleines.')
+    const objetsApresReload = await appeler2('objets.lister')
+    j.cas('T9 · prémisse · la troisième clef de méta (les objets, T8) fait le même aller-retour',
+      'maison/mur listé',
+      JSON.stringify((objetsApresReload.sortie?.objets ?? []).map((o) => o.nom)),
+      (objetsApresReload.sortie?.objets ?? []).some((o) => o.nom === 'maison/mur'))
+    /** Le preset RECHARGÉ pose vraiment de l'encre : une relecture qui rendrait
+     * un objet inerte passerait les trois cas ci-dessus. */
+    const parPresetRecharge = await appeler2('dessin.chemins', {
+      cadre: CADRE_MILLE, chemins: [{ d: 'M 200 400 L 800 400', style: 'aplat' }],
+    })
+    const profilRecharge = parPresetRecharge.ok
+      ? await page.evaluate((id) => {
+        const s = window.__encre.strokes[id]
+        return { size: s.brush.size, couleur: s.color, alpha: s.alpha }
+      }, parPresetRecharge.sortie.ids[0])
+      : null
+    j.cas('T9 · banc 8 · le preset relu du disque POSE l’encre qu’il décrit',
+      'size 30 · #c8a03c · alpha 0,6',
+      profilRecharge === null ? `refus ${parPresetRecharge.erreur?.message}`
+        : `size ${profilRecharge.size} · ${profilRecharge.couleur} · alpha ${profilRecharge.alpha}`,
+      profilRecharge !== null && profilRecharge.size === 30 &&
+        profilRecharge.couleur.toLowerCase() === '#c8a03c' && profilRecharge.alpha === 0.6)
+
+    await appeler2('style.oublier', { nom: 'aplat' })
+    await recharger()
+    const apresOubli = await appeler2('style.kit')
+    j.cas('T9 · banc 8 · l’oubli survit aussi au rechargement (les DEUX valeurs exercées)',
+      'aplat absent', JSON.stringify(Object.keys(apresOubli.sortie?.presets ?? {})),
+      apresOubli.ok === true && apresOubli.sortie.presets.aplat === undefined)
+    j.cas('T9 · contre-preuve · « le preset est encore là » doit TOMBER après oubli + rechargement',
+      'aplat présent', String(apresOubli.sortie?.presets?.aplat !== undefined),
+      apresOubli.sortie?.presets?.aplat !== undefined, { contrePreuve: true })
+
+    /** LE TEXTE, dans le même onglet à polices chargées. */
+    const txt = await appeler2('dessin.texte', {
+      cadre: { type: 'vue' }, x: 200, y: 300, texte: 'Encre', taille: 90, couleur: '#202020',
+    })
+    j.cas('T9 · dessin.texte pose des contours de glyphes, en UN pas d’annulation',
+      'au moins 5 traits',
+      `ok ${txt.ok} · ${txt.ok ? `${txt.sortie.ids.length} trait(s)` : `${txt.erreur.code} ${txt.erreur.message}`}`,
+      txt.ok === true && txt.sortie.ids.length >= 5)
+    const avantUndo = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    await appeler2('historique.annuler')
+    const apresUndo = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+    j.cas('T9 · un seul annuler retire tout le bloc de texte',
+      `${avantUndo - (txt.sortie?.ids?.length ?? 0)} traits`, String(apresUndo),
+      txt.ok === true && apresUndo === avantUndo - txt.sortie.ids.length)
+    const reglagesApres = await page.evaluate(() => window.__encre.texte().etat)
+    j.cas('T9 · dessin.texte RANGE ce qu’il a sorti : les réglages de texte sont ceux d’avant',
+      'taille 64 (l’usine), alignement gauche',
+      `taille ${reglagesApres?.taille} · alignement ${reglagesApres?.alignement}`,
+      reglagesApres?.taille === 64 && reglagesApres?.alignement === 'gauche')
+    const texteEnGeste = await page.evaluate(() => window.__encre.texte().actif)
+    j.cas('T9 · … et il ne laisse AUCUNE composition ouverte derrière lui',
+      'aucune saisie de texte active', String(texteEnGeste), texteEnGeste === false)
+
+    /**
+     * LE COÛT D'UN TEXTE LONG, MESURÉ AU TEMPS MUR. `dessin.texte` est ATOMIQUE
+     * — un bloc ne se coupe pas en deux — donc son plafond de coût est celui du
+     * bloc lui-même. Le chiffre est pris ici plutôt que postulé : une commande
+     * dont personne ne mesure le pire cas n'a pas de budget, elle a une
+     * intention (leçon n°104).
+     */
+    const PHRASE = 'Le canevas infini garde son encre vivante a tout zoom, et la facade parle SVG. '
+    /**
+     * ⚠️ LE COÛT SE LIT SUR `execMaxMs`, PAS AU TEMPS MUR. Un appel de la façade
+     * attend son DRAINAGE, donc au moins une frame : le mur d'un `dessin.texte`
+     * vaut ~19 ms quelle que soit la longueur du texte, et 18 de ces 19 sont de
+     * l'attente. Mesuré au mur, un texte de 60 caractères paraîtrait aussi cher
+     * qu'un de 300 — une grandeur qui ne sépare pas les cas qu'elle prétend
+     * distinguer ne mesure rien (leçon n°85). `execMaxMs` est le pire PAS de la
+     * file ; il ne fait que monter, donc son delta sur une suite de longueurs
+     * CROISSANTES donne bien le coût de chacune.
+     */
+    const pireePas = () => page.evaluate(() => window.encre.etat().file.execMaxMs)
+    const mesurerTexte = async (n) => {
+      const avant = await pireePas()
+      const t = Date.now()
+      const r = await appeler2('dessin.texte', {
+        cadre: { type: 'vue' }, x: 500, y: 500, taille: 20, couleur: '#404040',
+        texte: PHRASE.repeat(6).slice(0, n),
+      })
+      const ms = Date.now() - t
+      const pas = await pireePas()
+      if (r.ok) await appeler2('historique.annuler')
+      return { n, ms, pas, monte: +(pas - avant).toFixed(2), contours: r.ok ? r.sortie.ids.length : -1, refus: r.erreur?.message }
+    }
+    const mesures = []
+    for (const n of [60, 120, 180, 240, 300]) mesures.push(await mesurerTexte(n))
+    j.note(`coût de dessin.texte par longueur : ${mesures.map((m) => `${m.n} car → pas ${m.pas} ms (mur ${m.ms}, ${m.contours} contours)`).join(' · ')}`)
+    const auPlafond = await mesurerTexte(TEXTE_MAX_ATTENDU)
+    j.cas('T9 · dessin.texte AU PLAFOND de son schéma tient sous une frame',
+      `${TEXTE_MAX_ATTENDU} caractères : le PAS de la file sous 16 ms`,
+      `${auPlafond.contours} contour(s) · pas ${auPlafond.pas} ms (mur ${auPlafond.ms} ms, dont ~18 d’attente de frame)`,
+      auPlafond.contours > 0 && auPlafond.pas < 16)
+    const troplong = await appeler2('dessin.texte', {
+      cadre: { type: 'vue' }, x: 500, y: 500, taille: 20, texte: PHRASE.repeat(6).slice(0, TEXTE_MAX_ATTENDU + 1),
+    })
+    j.cas('T9 · … et un caractère de plus est REFUSÉ par le schéma, qui donne le plafond',
+      `code "entree-invalide" · message citant ${TEXTE_MAX_ATTENDU}`,
+      `${troplong.erreur?.code} · ${troplong.erreur?.message}`,
+      troplong.ok === false && troplong.erreur.code === 'entree-invalide' &&
+        troplong.erreur.message.includes(String(TEXTE_MAX_ATTENDU)))
+    j.cas('T9 · contre-preuve · « le plafond du texte ne se déclenche jamais » doit TOMBER',
+      'un texte au-delà du plafond passe', `ok ${troplong.ok}`,
+      troplong.ok === true, { contrePreuve: true })
+    const texteHorsBornes = await appeler2('dessin.texte', {
+      cadre: { type: 'vue' }, x: 500, y: 500, texte: 'trop petit', taille: 0.5,
+    })
+    j.cas('T9 · un corps hors des bornes du texte est REFUSÉ, chiffré et sous le BON code',
+      'code "entree-invalide" · message citant le corps converti et les bornes [6, 800]',
+      `ok ${texteHorsBornes.ok} · code ${texteHorsBornes.erreur?.code} · ${texteHorsBornes.erreur?.message}`,
+      texteHorsBornes.ok === false && texteHorsBornes.erreur.code === 'entree-invalide' &&
+        texteHorsBornes.erreur.message.includes('800') &&
+        texteHorsBornes.erreur.message.includes('px de dessin'))
+    j.cas('T9 · contre-preuve · « le corps est clampé en silence » doit TOMBER',
+      'un corps de 0,5 unité passe et pose du texte', `ok ${texteHorsBornes.ok}`,
+      texteHorsBornes.ok === true, { contrePreuve: true })
+
+    /**
+     * ═══ B2 · LE BLOC DE TEXTE NE DÉPEND PLUS DE LA CAMÉRA ═══
+     *
+     * `ouvrirTexte` est le chemin du BOUTON : sa boîte fait 460 px ÉCRAN, donc
+     * sa largeur en monde — et avec elle la CÉSURE, et la position du texte sous
+     * un alignement à gauche — changeait avec le zoom. Le même appel ne rendait
+     * pas le même dessin selon ce que l'utilisateur regardait. On pose deux fois
+     * le MÊME appel, à deux zooms séparés d'un facteur 4, dans un cadre BOÎTE
+     * (donc indépendant de la caméra), et on compare les boîtes en unités de
+     * cadre.
+     */
+    const CADRE_TEXTE = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }
+    const poserPhrase = () => appeler2('dessin.texte', {
+      cadre: CADRE_TEXTE, x: 500, y: 400, taille: 40, couleur: '#204060',
+      texte: 'un bloc de texte assez long pour se replier sur plusieurs lignes',
+    })
+    const zoomDe = async () => (await appeler2('camera.pose')).sortie?.zoom
+    const zoom1 = await zoomDe()
+    const bloc1 = await poserPhrase()
+    await appeler2('historique.annuler')
+    await appeler2('camera.zoomer', { facteur: 4 })
+    await frame(page, 60)
+    const zoom2 = await zoomDe()
+    const bloc2 = await poserPhrase()
+    await appeler2('historique.annuler')
+    const ecartBoite = bloc1.ok && bloc2.ok && bloc1.sortie.boite !== null && bloc2.sortie.boite !== null
+      ? Math.max(
+        Math.abs(bloc1.sortie.boite.x - bloc2.sortie.boite.x),
+        Math.abs(bloc1.sortie.boite.y - bloc2.sortie.boite.y),
+        Math.abs(bloc1.sortie.boite.w - bloc2.sortie.boite.w),
+        Math.abs(bloc1.sortie.boite.h - bloc2.sortie.boite.h))
+      : Infinity
+    j.cas('T9 · prémisse · les deux poses ont bien eu lieu à des ZOOMS différents',
+      'facteur ≈ 4 entre les deux zooms',
+      `${zoom1} puis ${zoom2} (rapport ${zoom1 ? (zoom2 / zoom1).toFixed(2) : '—'})`,
+      typeof zoom1 === 'number' && typeof zoom2 === 'number' && zoom2 / zoom1 > 3.5)
+    j.cas('T9 · B2 · le même appel pose le MÊME bloc aux deux zooms, en unités de cadre',
+      'écart maximal sur la boîte ≤ 0,5 unité',
+      `${ecartBoite === Infinity ? 'une pose a échoué' : ecartBoite.toFixed(3)} · ` +
+        `${JSON.stringify(bloc1.sortie?.boite)} vs ${JSON.stringify(bloc2.sortie?.boite)}`,
+      ecartBoite <= 0.5)
+    j.cas('T9 · contre-preuve · « la géométrie du bloc suit la caméra » doit TOMBER',
+      'écart > 0,5 unité entre les deux zooms',
+      `${ecartBoite === Infinity ? '—' : ecartBoite.toFixed(3)}`,
+      ecartBoite > 0.5, { contrePreuve: true })
+    await appeler2('camera.zoomer', { facteur: 0.25 })
+    await frame(page, 60)
+
+    /**
+     * ═══ B3 · LE TEXTE DE L'API PART DE L'USINE, PAS DU PANNEAU ═══
+     *
+     * Les réglages de texte sont persistés PAR DOCUMENT et invisibles pour le
+     * modèle : un panneau laissé en « majuscules » aurait rendu EN CAPITALES un
+     * texte qu'il croyait minuscule, sans qu'aucun refus ne le dise. Le nombre
+     * de CONTOURS sépare les deux cas (« abc » en fait 5, « ABC » en fait 6) —
+     * une grandeur qui distingue vraiment ce qu'elle prétend distinguer.
+     */
+    const contoursDe = async () => {
+      const r = await appeler2('dessin.texte', { cadre: CADRE_TEXTE, x: 300, y: 700, taille: 60, texte: 'abc' })
+      await appeler2('historique.annuler')
+      return r.ok ? r.sortie.ids.length : -1
+    }
+    const contoursUsine = await contoursDe()
+    await page.evaluate(() => window.__encre.texteOps.majuscules(true))
+    const contoursPanneauMaj = await contoursDe()
+    const majApres = await page.evaluate(() => window.__encre.texte().etat.majuscules)
+    await page.evaluate(() => window.__encre.texteOps.majuscules(false))
+    j.cas('T9 · B3 · un panneau réglé en MAJUSCULES ne change pas le texte de l’API',
+      `${contoursUsine} contours dans les deux cas`,
+      `usine ${contoursUsine} · panneau en majuscules ${contoursPanneauMaj}`,
+      contoursUsine > 0 && contoursPanneauMaj === contoursUsine)
+    j.cas('T9 · B3 · … et le réglage du dessinateur est RENDU intact après l’appel',
+      'majuscules toujours true', String(majApres), majApres === true)
+    j.cas('T9 · contre-preuve · « le texte de l’API hérite du panneau » doit TOMBER',
+      'un nombre de contours différent sous le réglage majuscules',
+      `usine ${contoursUsine} · majuscules ${contoursPanneauMaj}`,
+      contoursPanneauMaj !== contoursUsine, { contrePreuve: true })
+
+    /**
+     * ═══ B4 · L'EMPRUNT DE CALQUE REND LA SÉLECTION MULTIPLE ═══
+     *
+     * `LayerStack.setActive` retire de la sélection SECONDAIRE le calque qu'il
+     * active (« le Primary n'est jamais aussi Secondary ») : un `dessin.texte`
+     * visant un calque que l'utilisateur avait en sélection multiple l'en
+     * sortait, et rendre le seul calque ACTIF ne le réparait pas.
+     */
+    // DEUX calques : `calques.creer` rend actif celui qu'il crée, et le Primary
+    // ne se met pas en sélection secondaire (c'est la règle du ⌘clic). Le second
+    // prend donc l'actif, et c'est le PREMIER qu'on met en multiple.
+    const autreCalque = await appeler2('calques.creer', { nom: 'Cible' })
+    await appeler2('calques.creer', { nom: 'Ailleurs' })
+    const secondAvant = await page.evaluate((id) => window.__encre.calquesSecondaires(id), autreCalque.sortie?.id ?? 0)
+    const texteAilleurs = await appeler2('dessin.texte', {
+      cadre: CADRE_TEXTE, x: 500, y: 800, taille: 50, texte: 'ici', calqueId: autreCalque.sortie?.id,
+    })
+    const secondApres = await page.evaluate(() => window.__encre.calquesSecondaires())
+    j.cas('T9 · prémisse · le calque visé est bien EN SÉLECTION MULTIPLE avant l’appel',
+      'le calque « Cible » est dans les secondaires',
+      JSON.stringify(secondAvant),
+      Array.isArray(secondAvant) && secondAvant.includes(autreCalque.sortie?.id))
+    j.cas('T9 · B4 · dessin.texte sur un calque en sélection multiple la REND intacte',
+      'les mêmes secondaires après qu’avant',
+      `${JSON.stringify(secondAvant)} → ${JSON.stringify(secondApres)} · pose ok ${texteAilleurs.ok}`,
+      texteAilleurs.ok === true && JSON.stringify(secondAvant) === JSON.stringify(secondApres))
+    j.cas('T9 · contre-preuve · « l’emprunt de calque mange la sélection multiple » doit TOMBER',
+      'un secondaire perdu après la pose',
+      `${secondAvant?.length} → ${secondApres?.length}`,
+      JSON.stringify(secondAvant) !== JSON.stringify(secondApres), { contrePreuve: true })
+    await appeler2('historique.annuler')
+
+    /**
+     * L'EFFACEMENT SUR LE DISQUE — la seconde moitié de la dette de T8.
+     *
+     * `remplacerDocument` (l'import d'un `.encre`) efface les trois clefs par
+     * `markMetaApi(cle, undefined)`. Sans ce cas, cette ligne-là n'était jouée
+     * par AUCUN banc : `?seed=1` coupe la persistance, donc l'oubli sur le
+     * disque n'avait jamais été observé, seulement écrit.
+     */
+    await appeler2('style.definir', { nom: 'ocre', brosse: 'plume', taille: 4, couleur: '#804000' })
+    await appeler2('style.promptDefinir', { texte: 'À effacer par le remplacement.' })
+    await page.waitForTimeout(1400)
+    const avantRemplacement = await appeler2('style.kit')
+    const importe = await page.evaluate(async () => {
+      const E = window.__encre
+      const exp = await E.encreExporter(false)
+      if (exp.ok !== true) return { etape: 'export', ok: false }
+      const b64 = E.encreOctets()
+      if (b64 === null) return { etape: 'octets', ok: false }
+      const imp = await E.encreImporter(b64)
+      return { etape: 'import', ok: imp.ok === true, refus: imp.refus }
+    })
+    await recharger()
+    const apresRemplacement = await appeler2('style.kit')
+    const promptApresRemplacement = await appeler2('style.prompt')
+    j.cas('T9 · prémisse · le preset et le prompt étaient bien écrits AVANT le remplacement',
+      'ocre présent', JSON.stringify(Object.keys(avantRemplacement.sortie?.presets ?? {})),
+      avantRemplacement.sortie?.presets?.ocre !== undefined)
+    j.cas('T9 · un remplacement de document EFFACE les métas de la façade SUR LE DISQUE',
+      'kit vide et prompt vide après import puis rechargement',
+      `étape ${importe.etape} · ok ${importe.ok} · ` +
+        `${Object.keys(apresRemplacement.sortie?.presets ?? {}).length} preset(s) · ` +
+        `prompt « ${promptApresRemplacement.sortie?.texte} »`,
+      importe.ok === true && apresRemplacement.ok === true &&
+        Object.keys(apresRemplacement.sortie.presets).length === 0 &&
+        promptApresRemplacement.sortie.texte === '')
+    j.cas('T9 · contre-preuve · « la méta du document précédent revient au rechargement » doit TOMBER',
+      'ocre encore là après import + rechargement',
+      JSON.stringify(Object.keys(apresRemplacement.sortie?.presets ?? {})),
+      apresRemplacement.sortie?.presets?.ocre !== undefined, { contrePreuve: true })
 
     j.cas('page saine', '0 erreur JS remontée',
       erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)

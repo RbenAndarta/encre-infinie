@@ -416,6 +416,8 @@ import {
   installTexte,
   majCouleurTexte,
   oublierTexte,
+  poserTexteApi,
+  preparerPolices,
   texteActif,
   texteBanc,
   texteEnregistrement,
@@ -21730,6 +21732,12 @@ installGuides(
   },
 )
 
+/** Voir le `push` du poseur de bloc : l'identifiant du dernier pas
+ * d'annulation qu'un texte a créé, pour la façade seule (T9). Un seul
+ * écrivain — le `push` ci-dessous — et un seul lecteur, qui le vide avant
+ * d'appeler. */
+let opTexteApi: number | null = null
+
 /**
  * TEXTE (vague 8, T7 — décision E). Le seul verbe que `texte.ts` ne sait pas
  * conjuguer est POSER : il compose des contours, `main.ts` les fait entrer dans
@@ -21822,7 +21830,16 @@ installTexte(
       }
       if (ops.length === 0) return 0
       stack.touch(stack.activeId)
-      history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+      /**
+       * L'`opId` DU BLOC EST RETENU POUR LA FAÇADE (T9). `poserLeBloc` ne rend
+       * rien — c'est un chemin de bouton, et un bouton n'a pas d'appelant à qui
+       * répondre —, mais `dessin.texte` doit dire quel pas d'annulation son
+       * appel a créé (contrat d'`opId`, `src/api/schema.ts`). Il est écrit ICI,
+       * au site du `push`, et lu une seule fois par `poserTexte` qui l'a remis à
+       * `null` juste avant d'appeler : un pense-bête à UN écrivain et à un
+       * lecteur qui le vide, jamais un état partagé.
+       */
+      opTexteApi = history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
       // USAGE ENGAGÉ de la couleur (vague 5, T5), au même titre qu'un trait :
       // le texte est posé, la couleur a servi.
       paletteApi.noterUsage(couleur)
@@ -23753,6 +23770,49 @@ const api = creerApi({
   },
   calqueExiste: (id) => stack.has(id),
 
+  poserTexte: (o) => {
+    /**
+     * LE PENSE-BÊTE EST VIDÉ AVANT L'APPEL, jamais après : c'est ce qui
+     * garantit que l'`opId` rendu vient de CE texte-ci et non du précédent. Un
+     * refus (calque verrouillé, polices absentes, corps hors bornes) laisse
+     * donc `null`, ce que le contrat d'`opId` demande.
+     */
+    opTexteApi = null
+    const r = poserTexteApi(o)
+    return { ...r, opId: opTexteApi }
+  },
+  preparerPolices,
+  emprunterCalque: (id) => {
+    const avant = stack.activeId
+    if (id === avant || !stack.has(id)) return () => {}
+    /**
+     * LA SÉLECTION SECONDAIRE EST MÉMORISÉE PARCE QUE `setActive` LA MORD :
+     * il retire le calque qu'il active de `secondary`. Sans cette copie, un
+     * `dessin.texte` visant un calque que l'utilisateur avait en sélection
+     * multiple l'en sortirait définitivement.
+     */
+    const secondaires = [...stack.secondary]
+    stack.setActive(id)
+    return () => {
+      // Les secondaires D'ABORD, l'actif ENSUITE : `setActive` retire l'actif
+      // de `secondary` et notifie, donc l'invariant « le Primary n'est jamais
+      // aussi Secondary » est rétabli par le même appel, en UNE notification.
+      for (const s of secondaires) stack.secondary.add(s)
+      stack.setActive(avant)
+    }
+  },
+  selection: () => [...selected].filter((s) => !s.deleted).map((s) => s.id),
+  /**
+   * LE NOM VIENT DE LA GALERIE, la seule qui le connaisse — et il est lu par
+   * la MÊME porte que le panneau (`galerieEtat`), jamais par une seconde
+   * lecture de l'index. `''` quand l'index ne dit rien : un champ vide vaut
+   * mieux qu'un nom inventé (leçon n°78).
+   */
+  nomDocument: () => {
+    const g = galerieEtat()
+    return g.docs.find((d) => d.id === g.courant)?.nom ?? ''
+  },
+
   lireMeta: (cle) => metasApi[cle] ?? null,
   ecrireMeta: (cle, v) => {
     metasApi[cle] = v
@@ -23865,6 +23925,25 @@ app.ticker.add(
   }),
   strokes,
   mounted: () => mounted.length,
+  /**
+   * LA SÉLECTION MULTIPLE DE CALQUES (le ⌘clic du panneau) — lecture, et
+   * bascule quand `id` est donné.
+   *
+   * Elle existe pour le banc de la façade, qui doit prouver qu'un EMPRUNT de
+   * calque la rend intacte : `LayerStack.setActive` retire de `secondary` le
+   * calque qu'il active (« le Primary n'est jamais aussi Secondary »), donc un
+   * `dessin.texte` visant un calque en sélection multiple l'en sortait sans que
+   * rien ne le dise. La bascule est écrite comme le ⌘clic de `layerpanel.ts`,
+   * au caractère près, Primary protégé compris : elle FABRIQUE l'état du cas,
+   * elle ne prouve aucun chemin.
+   */
+  calquesSecondaires: (id?: number): number[] => {
+    if (id !== undefined && id !== stack.activeId) {
+      if (stack.secondary.has(id)) stack.secondary.delete(id)
+      else stack.secondary.add(id)
+    }
+    return [...stack.secondary]
+  },
   /**
    * SONDE DES TUILES — le nombre de cuissons ABANDONNÉES et le nombre de traits
    * récents épinglés contre la purge. Les deux servent au banc de la façade :

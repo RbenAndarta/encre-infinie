@@ -299,6 +299,63 @@ export interface ApiHote {
   /** Ce calque existe-t-il encore dans la pile ? */
   calqueExiste(id: number): boolean
 
+  /* ─────────── T9 : le texte, et la lecture du document ─────────── */
+
+  /**
+   * POSE UN TEXTE SANS CLAVIER — par la composition ORDINAIRE, jamais par un
+   * second chemin de glyphes (`poserTexteApi`, `src/texte.ts`).
+   *
+   * ⚠️ `centre` EST EN UNITÉS MONDE DE LA RACINE et `tailleMonde` EN UNITÉS
+   * MONDE, pas en px de dessin : le module de texte fige le zoom de la vue à
+   * l'ouverture de sa composition, et lui seul peut donc convertir un corps
+   * (leçon n°50 — la conversion vit là où les deux unités sont connues). La
+   * façade refuse d'ailleurs tout cadre hors racine avant d'arriver ici.
+   *
+   * Rend un refus NOMMÉ plutôt qu'une exception (le module de texte parle en
+   * toasts), et l'`opId` du pas d'annulation que le poseur a poussé — un seul
+   * `batch` pour tout le bloc. `null` quand rien n'a été posé.
+   */
+  poserTexte(o: {
+    centre: { x: number; y: number }
+    texte: string
+    police?: string
+    tailleMonde: number
+    largeurMonde?: number
+    alignement?: 'gauche' | 'centre' | 'droite' | 'justifie'
+    couleur?: string
+    opacite?: number
+  }): { ok: boolean; raison: string | null; code: 'entree-invalide' | 'verrou' | 'interne' | null; opId: number | null }
+  /** Les polices EMBARQUÉES, prêtes. Attendue avant le premier `dessin.texte` :
+   * un refus rendu au modèle doit être une vraie impossibilité, pas une course
+   * perdue au premier appel. */
+  preparerPolices(): Promise<void>
+  /**
+   * EMPRUNTE LE CALQUE ACTIF, et rend la fonction qui remet TOUT en place.
+   *
+   * La façade s'en sert pour un `dessin.texte` visant un autre calque : le
+   * poseur de bloc écrit dans le calque ACTIF, c'est le chemin du bouton, et on
+   * ne s'en écarte pas.
+   *
+   * ⚠️ ELLE REND UNE FONCTION, ET NON UN SIMPLE `setActive`, PARCE QUE
+   * `setActive` DÉTRUIT DE L'ÉTAT AU PASSAGE : il retire le calque visé de la
+   * SÉLECTION SECONDAIRE de l'utilisateur (« le Primary n'est jamais aussi
+   * Secondary »). Rendre l'actif ne suffit donc pas — le calque emprunté serait
+   * sorti de la sélection multiple sans que rien ne le dise. La restauration
+   * vit ICI, au site qui connaît l'état détruit, plutôt que recopiée à chaque
+   * emprunt (leçon n°79).
+   *
+   * Emprunter le calque DÉJÀ actif ne fait rien du tout, et rend une fonction
+   * qui ne fait rien non plus : un aller-retour sur soi-même re-parenterait les
+   * conteneurs vifs et notifierait le panneau pour rien.
+   */
+  emprunterCalque(id: number): () => void
+  /** Les ids de la sélection courante de l'utilisateur, les effacés exclus. */
+  selection(): number[]
+  /** Le nom du document ouvert, tel que la Galerie l'affiche. `''` quand
+   * l'index de la Galerie ne dit rien — un champ vide vaut mieux qu'un nom
+   * inventé (leçon n°78). */
+  nomDocument(): string
+
   /**
    * LES MÉTAS DE LA FAÇADE, rangées avec le document. `objets` en T8 ; `style`
    * et `promptCanevas` en T9 — la table des clés vit dans `persist.ts`

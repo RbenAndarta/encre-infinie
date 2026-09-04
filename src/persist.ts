@@ -163,14 +163,22 @@ export interface SavedCamera {
  * table des nœuds sa reprise). La façade en ajoute trois : les faire passer par
  * une table les fait passer par les sept endroits À LA FOIS, ou par aucun.
  *
- * T8 n'en pose qu'une, `objets` ; T9 y ajoutera `style` et `promptCanevas` en
- * changeant CETTE ligne, et rien d'autre.
+ * T8 n'en posait qu'une, `objets`. T9 y ajoute `style` (le kit de presets) et
+ * `promptCanevas` (le prompt système propre au canevas) EN CHANGEANT CETTE
+ * LIGNE, ET RIEN D'AUTRE — la promesse de T8 tenue, et vérifiée : les sept
+ * endroits (le champ privé, `markMetaApi`, la lecture d'`init`, sa remise à
+ * zéro, l'entrée du `Lot`, la reprise, `rienAEcrire`, le flush) itèrent tous
+ * sur cette constante ou sur la `Map` qu'elle gouverne.
+ *
+ * ⚠️ CLEFS PUREMENT ADDITIVES, sans bump de `DB_VERSION` : un document écrit
+ * avant ce diff n'en a aucune, `init` lit `undefined` et rend `null`, et la
+ * relecture est identique au bit à ce qu'elle était.
  *
  * ⚠️ `undefined` VEUT DIRE « EFFACE LA CLEF », comme pour les guides et le
  * texte — un registre vidé ne doit pas laisser sa méta derrière lui. C'est la
  * PRÉSENCE dans la `Map` qui dit « à écrire », jamais la valeur.
  */
-export const CLES_META_API = ['objets'] as const
+export const CLES_META_API = ['objets', 'style', 'promptCanevas'] as const
 export type CleMetaApi = (typeof CLES_META_API)[number]
 
 /** Fond de canvas (3B.2) — meta 'background'. */

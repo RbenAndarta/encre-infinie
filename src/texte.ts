@@ -328,6 +328,19 @@ function chargerEmbarquees(): Promise<void> {
   return chargement
 }
 
+/**
+ * LES POLICES EMBARQUÉES, PRÊTES — rendue pour la façade (sous-projet 1).
+ *
+ * Elle doit ATTENDRE avant de poser du texte : `poserLeBloc` refuse tant que
+ * les fontes ne sont pas là, et un refus rendu au modèle doit être une vraie
+ * impossibilité, pas une course perdue au premier appel. Aucun second chemin de
+ * chargement : c'est la MÊME promesse, mémoïsée, que celle qu'`ouvrirTexte`
+ * lance sans l'attendre.
+ */
+export function preparerPolices(): Promise<void> {
+  return chargerEmbarquees()
+}
+
 function trouverPolice(cle: string): Police | null {
   for (const p of polices) if (p.cle === cle) return p
   return null
@@ -1708,6 +1721,229 @@ export function annulerTexte(): void {
   if (composition === null) return
   fermerComposition()
   hote?.toast('Texte annulé')
+}
+
+/** La nature d'un refus de pose, dans le vocabulaire de la façade — les trois
+ * seuls codes que cette porte peut produire. */
+export type RefusTexte = 'entree-invalide' | 'verrou' | 'interne'
+
+/**
+ * LA LARGEUR UTILE D'UN BLOC POSÉ PAR L'API, quand l'appelant n'en donne pas.
+ *
+ * Elle est DÉRIVÉE du texte et du corps, jamais fixe : le schéma promet que
+ * `x/y` est le CENTRE du bloc, et une largeur arbitraire ferait mentir cette
+ * promesse d'autant plus que le texte est court (avec l'alignement à gauche, le
+ * texte commence au bord de la boîte). Une boîte serrée autour du texte rend le
+ * centre du bloc et le centre du texte à peu près confondus.
+ *
+ * 0,6 cadratin par caractère est la largeur moyenne d'une lettre latine — une
+ * APPROXIMATION, et elle est là pour ça : la mise en page exacte appartient à
+ * `composer`, et qui veut une colonne précise passe `largeur`. Le plafond de 60
+ * caractères est la longueur de ligne au-delà de laquelle un texte cesse d'être
+ * lisible : au-delà, le bloc se replie plutôt que de s'étirer.
+ */
+function largeurParDefaut(texte: string, tailleMonde: number): number {
+  let pire = 0
+  for (const ligne of texte.split('\n')) if (ligne.length > pire) pire = ligne.length
+  return Math.max(1, Math.min(pire, 60)) * 0.6 * tailleMonde
+}
+
+/**
+ * POSER UN TEXTE SANS CLAVIER (API interne, sous-projet 1).
+ *
+ * ⚠️ ELLE N'OUVRE AUCUN SECOND CHEMIN DE GLYPHES. Elle ouvre la composition
+ * ORDINAIRE, y écrit le texte, appelle `poserLeBloc()` — le même code que le
+ * bouton « Poser » — puis rend les réglages du dessinateur tels qu'elle les a
+ * trouvés. Un module de texte parallèle aurait sa propre mise en page, son
+ * propre crénage et ses propres bugs (leçon n°66).
+ *
+ * ⚠️ `tailleMonde` EST EN UNITÉS MONDE, ET C'EST ELLE QUI PORTE LA CONVERSION.
+ * `etat.taille` est un corps en px de DESSIN, c'est-à-dire relatif au
+ * `zoomBase` que la composition fige à son ouverture — le zoom COURANT de la
+ * vue, jamais le `drawZoom` d'un cadre d'API. L'appelant ne peut donc pas
+ * convertir seul : il donne une longueur de monde, et cette fonction la
+ * multiplie par le zoom qu'`ouvrirTexte` lira dans la même tâche JS (leçon
+ * n°50 — la conversion vit là où les deux unités sont connues).
+ *
+ * ⚠️ ELLE RESTAURE `etat` DANS UN `finally`, sur TOUS les chemins de sortie,
+ * exception comprise. Ces réglages sont ceux du dessinateur, et ils sont
+ * persistés : les laisser modifiés parce qu'un modèle a demandé un texte en
+ * corps 90 changerait son outil sous sa main (leçon n°49 — un état transitoire
+ * range ce qu'il a sorti).
+ */
+export function poserTexteApi(o: {
+  /** Centre du bloc, en unités MONDE de la RACINE (le texte n'y vit pas
+   * ailleurs — voir la note du poseur, `main.ts`). */
+  centre: { x: number; y: number }
+  texte: string
+  police?: string
+  /** Corps, en unités MONDE. */
+  tailleMonde: number
+  /** Largeur utile du bloc, en unités MONDE — c'est elle qui décide du retour à
+   * la ligne. Absente, elle est DÉRIVÉE du corps et de la longueur du texte
+   * (voir `largeurParDefaut`). */
+  largeurMonde?: number
+  alignement?: Alignement
+  couleur?: string
+  opacite?: number
+}): { ok: boolean; raison: string | null; code: RefusTexte | null } {
+  /**
+   * UN REFUS EST NOMMÉ **ET CHIFFRÉ**. Le code voyage avec la phrase parce que
+   * la façade doit le traduire en code d'erreur typé : un corps hors bornes est
+   * une entrée à corriger, un calque verrouillé est un état de l'application, et
+   * les rendre tous les deux sous `interne` ferait croire au modèle que la
+   * façade a un bug quand c'est son entrée qui est fautive.
+   */
+  const refus = (code: RefusTexte, raison: string): { ok: false; raison: string; code: RefusTexte } =>
+    ({ ok: false, raison, code })
+  // `texteActif()` et non `composition !== null` : le second RÉTRÉCIRAIT le
+  // type de `composition` à `null` pour tout le reste de la fonction, et le
+  // test qui suit l'ouverture ne compilerait plus.
+  if (texteActif()) return refus('verrou', 'une saisie de texte est déjà ouverte — pose-la ou annule-la d’abord')
+  if (hote !== null && hote.gesteActif()) return refus('verrou', 'termine le geste avant de poser du texte')
+  if (!policesPretes) return refus('interne', 'les polices ne sont pas encore chargées')
+  if (o.texte.trim() === '') return refus('entree-invalide', 'texte vide')
+  if (o.texte.length > TEXTE_MAX) {
+    return refus('entree-invalide', `texte de ${o.texte.length} caractères — le plafond d’un bloc est ${TEXTE_MAX}`)
+  }
+  if (!Number.isFinite(o.centre.x) || !Number.isFinite(o.centre.y)) {
+    return refus('entree-invalide', `centre non fini (${o.centre.x}, ${o.centre.y}) — rien n’a été posé`)
+  }
+  if (o.police !== undefined && trouverPolice(o.police) === null) {
+    return refus('entree-invalide',
+      `police « ${o.police} » inconnue — connues : ${polices.map((p) => p.cle).join(', ') || '(aucune)'}`)
+  }
+  /**
+   * LE CORPS EST BORNÉ APRÈS CONVERSION, ET LE REFUS DONNE LES DEUX CHIFFRES.
+   * `setTailleTexte` CLAMPE en silence : le laisser faire poserait un texte
+   * d'un corps que personne n'a demandé et répondrait « ok » (leçon n°64). Les
+   * bornes dépendent du zoom courant, donc aucun schéma ne peut les écrire.
+   */
+  const zoom = hote?.zoom() ?? 1
+  const px = o.tailleMonde * zoom
+  if (!Number.isFinite(px) || px < TEXTE_BORNES.taille.min || px > TEXTE_BORNES.taille.max) {
+    return refus('entree-invalide',
+      `corps de ${Math.round(px * 100) / 100} px de dessin, hors des bornes du texte [${TEXTE_BORNES.taille.min}, ${TEXTE_BORNES.taille.max}]` +
+      ` — le corps demandé est converti au zoom courant (×${Math.round(zoom * 1e6) / 1e6}) ; change la taille, ou zoome`)
+  }
+  const avant: EtatTexte = { ...etat }
+  try {
+    /**
+     * ⚠️ LA BASE EST L'USINE, JAMAIS L'ÉTAT DU PANNEAU.
+     *
+     * Les réglages de texte sont persistés PAR DOCUMENT : le dessinateur peut y
+     * avoir laissé « majuscules », un soulignement, une approche de +200 ou une
+     * épaisseur de contour de 12. Ils sont INVISIBLES pour un modèle qui appelle
+     * `dessin.texte` — rien dans sa réponse ne les nomme — et le texte qu'il
+     * croit avoir demandé sortirait EN CAPITALES SOULIGNÉES sans qu'aucun refus
+     * ne le dise. Un appel d'API doit rendre le même dessin quel que soit l'état
+     * du panneau ; ce qu'on veut de différent, on le demande explicitement.
+     *
+     * `etat` reste restauré au `finally` : le dessinateur retrouve ses réglages
+     * intacts, y compris ceux que cet appel n'a pas touchés.
+     */
+    Object.assign(etat, USINE)
+    /**
+     * ⚠️ ÉCRITURES DIRECTES, ET NON LES SETTERS DU PANNEAU. Chaque setter
+     * appelle `apresReglage()`, donc `hote.enregistrer()` : régler cinq champs
+     * pour un appel déclenchait cinq marques de persistance sur des valeurs
+     * TEMPORAIRES, chacune repoussant l'autosave débouncé de 800 ms. Ici rien
+     * n'est notifié : `etat` est écrit, lu par la composition, puis rendu tel
+     * qu'il était. Les valeurs sont déjà validées plus haut (la police existe,
+     * le corps est dans les bornes) et `borner` couvre le reste.
+     */
+    if (o.police !== undefined) etat.policeCle = o.police
+    etat.taille = px
+    /**
+     * ⚠️ L'ÉPAISSEUR DU CONTOUR SUIT LE CORPS, et sans ça l'invariance au zoom
+     * est fausse d'un cheveu qui se voit.
+     *
+     * `etat.epaisseur` est en px de DESSIN, donc relative au zoom que la
+     * composition fige : le même appel rendait un contour de 2 unités monde à
+     * zoom 1 et de 0,5 à zoom 4 — mesuré au banc, 3 unités d'écart sur la boîte
+     * du bloc, pour une géométrie de glyphes pourtant identique au centième. Le
+     * rapport d'usine (2 px de contour pour un corps de 64) est conservé : un
+     * texte deux fois plus grand a un contour deux fois plus épais, ce qui est
+     * exactement ce que fait le curseur du panneau quand on grossit le corps.
+     */
+    etat.epaisseur = borner(
+      (px * USINE.epaisseur) / USINE.taille, TEXTE_BORNES.epaisseur.min, TEXTE_BORNES.epaisseur.max)
+    if (o.alignement !== undefined) etat.alignement = o.alignement
+    if (o.opacite !== undefined) {
+      etat.opacite = borner(o.opacite, TEXTE_BORNES.opacite.min, TEXTE_BORNES.opacite.max)
+    }
+    ouvrirTexte(o.centre)
+    // `ouvrirTexte` se TAIT quand il refuse (geste en cours) : son verdict se
+    // lit sur la composition, jamais sur ce qu'on croit avoir demandé.
+    if (composition === null) return refus('verrou', 'la composition n’a pas pu s’ouvrir')
+    /**
+     * ⚠️ LA BOÎTE EST RÉÉCRITE EN UNITÉS MONDE, ET C'EST LE CORRECTIF.
+     *
+     * `ouvrirTexte` est le chemin du BOUTON : il ouvre une boîte de 460 px
+     * ÉCRAN, donc `bx = centre.x − 230/zoom` et `bl = 460/zoom`. Pour une main
+     * qui vient de cliquer, c'est juste — la boîte doit faire la même taille à
+     * l'écran quel que soit le zoom. Pour un APPEL, c'est faux deux fois : le
+     * bloc n'est plus centré sur `x` (230 unités d'écart à zoom 1, 2 300 à zoom
+     * 0,1, avec l'alignement à gauche), et la CÉSURE change avec le zoom, donc
+     * le même appel ne rend pas le même dessin selon ce que l'utilisateur
+     * regardait.
+     *
+     * `by`, lui, est DÉJÀ juste et n'est pas touché : `ouvrirTexte` l'écrit
+     * `centre.y − etat.taille/2/zoom`, et comme `etat.taille` vaut
+     * `tailleMonde × zoom`, le zoom s'annule.
+     */
+    const largeurMonde = o.largeurMonde ?? largeurParDefaut(o.texte, o.tailleMonde)
+    composition.bx = o.centre.x - largeurMonde / 2
+    composition.bl = largeurMonde
+    composition.texte = o.texte
+    composition.caret = o.texte.length
+    if (o.couleur !== undefined) couleurLue = o.couleur
+    poserLeBloc()
+    /**
+     * `poserLeBloc` REFERME LA COMPOSITION AU SUCCÈS et la LAISSE OUVERTE sur
+     * un refus (son contrat avec l'hôte, pour que le texte ne disparaisse pas
+     * sans avoir été posé) : c'est donc elle, et non un booléen, qui porte le
+     * verdict. On rend au modèle la MÊME phrase que le toast (`ennuis`), jamais
+     * une seconde formulation.
+     */
+    if (composition !== null) {
+      const pourquoi = ennuis()
+      annulerTexte()
+      return refus('verrou',
+        pourquoi ?? 'aucun contour à poser — calque verrouillé ou masqué, ou caractères absents de la police')
+    }
+    // `null` et non un code de repli : un succès n'a pas de nature de refus,
+    // et en inventer une la ferait lire un jour comme un verdict.
+    return { ok: true, raison: null, code: null }
+  } finally {
+    /**
+     * L'ORDRE COMPTE : les réglages du dessinateur d'abord, la fermeture
+     * ensuite. `annulerTexte` rafraîchit le panneau, et le faire avant la
+     * restauration l'aurait montré une frame durant avec les réglages
+     * TEMPORAIRES de cet appel.
+     */
+    Object.assign(etat, avant)
+    /**
+     * ⚠️ AUCUNE COMPOSITION NE SURVIT À CET APPEL, EXCEPTION COMPRISE.
+     *
+     * Les deux chemins de refus la referment déjà ; celui qui manquait est
+     * l'EXCEPTION — si `poserLeBloc` jette, la composition reste ouverte avec
+     * son curseur qui clignote et le clavier capturé, et l'utilisateur se
+     * retrouve en saisie de texte qu'il n'a pas demandée (leçon n°49 : un état
+     * transitoire range ce qu'il a sorti). Idempotent : sur les chemins de refus
+     * ordinaires, `texteActif()` est déjà faux ici.
+     */
+    if (texteActif()) annulerTexte()
+    /**
+     * ⚠️ PAS DE `hote.enregistrer()` ICI, et c'est le pendant des écritures
+     * directes ci-dessus : `etat` est revenu à l'identique, donc il n'y a RIEN
+     * à persister. Marquer quand même aurait repoussé l'autosave débouncé de
+     * 800 ms à chaque texte posé — une commande de lecture pour le disque.
+     */
+    memo = null
+    majPanneau()
+    hote?.repeindre()
+  }
 }
 
 /** Le bouton de la barre : ouvrir, ou poser si une composition vit. */

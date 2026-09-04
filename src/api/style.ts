@@ -1,4 +1,4 @@
-import { erreur } from './schema'
+import { BORNES_STYLE, BROSSES, MOTIF_HEX, erreur } from './schema'
 import type { ApiHote, BrushOptions } from './hote'
 
 export interface Preset {
@@ -14,32 +14,124 @@ export interface Kit {
   prompt: string
 }
 
+/**
+ * ⚠️ `Object.create(null)` ET NON `{}` — LA TABLE DES PRESETS EST UN
+ * DICTIONNAIRE, PAS UN OBJET.
+ *
+ * Les noms de presets viennent du modèle. Sur un objet ordinaire,
+ * `style.definir { nom: "__proto__" }` n'écrit pas une entrée : il remplace le
+ * prototype, répond « ok », et le preset n'existe pas — pendant que
+ * `style.oublier` le trouve indéfiniment et que `style: "constructor"` rend un
+ * message qui parle d'une fonction héritée. C'est la classe de trou que la T4 a
+ * fermée dans la validation (les `Map`, la note d'`api.aide`), et une table
+ * indexée par des noms libres la rouvre. Sans prototype, une clef est une clef.
+ */
 export function kitVide(): Kit {
-  return { presets: {}, palette: [], prompt: '' }
+  return { presets: Object.create(null) as Record<string, Preset>, palette: [], prompt: '' }
 }
+
+/** Ce nom désigne-t-il un preset RÉELLEMENT défini ? `Object.hasOwn` et non une
+ * lecture nue : la garde vaut même si un kit venait d'ailleurs qu'ici. */
+export function aPreset(kit: Kit, nom: string): boolean {
+  return Object.hasOwn(kit.presets, nom)
+}
+
+const borner = (v: number, min: number, max: number): number => (v < min ? min : v > max ? max : v)
+const BROSSES_CONNUES = new Set<string>(BROSSES)
+
+/** Le plafond du prompt du canevas, LU chez le schéma — la relecture d'une méta
+ * trafiquée ne passe par aucun schéma et doit pourtant appliquer la même borne
+ * que l'entrée. */
+export const PROMPT_MAX = BORNES_STYLE.prompt.max
+
+const HEX = new RegExp(MOTIF_HEX)
+
+/** Le plafond du NOM d'un preset — celui du schéma, LU chez lui. */
+const NOM_MAX = BORNES_STYLE.nom.max
 
 /**
  * REMET LE KIT DANS L'ÉTAT DU DOCUMENT OUVERT — appelée par la façade à chaque
  * bascule de document, repérée par le jeton (`ApiHote.jetonDocument`).
  *
- * ⚠️ EN T8 ELLE NE FAIT QUE VIDER, ET C'EST DÉJÀ LE COMPORTEMENT JUSTE. Les
- * presets et la palette ne sont pas encore persistés (T9 les range dans les
- * métas `style` et `promptCanevas`) : ce qu'un document neuf doit hériter du
- * précédent est donc RIEN, exactement comme les repères, les guides et le texte
- * que `appliquerBase` recharge inconditionnellement. Elle est écrite ici, au
- * jour où la persistance n'existe pas, précisément pour que T9 n'ait qu'à
- * remplir ce corps — et non à trouver l'endroit où brancher l'oubli.
+ * RELECTURE DÉFENSIVE, CHAMP PAR CHAMP, ET PAR LES MÊMES BORNES QUE L'ÉCRITURE
+ * — même doctrine que `RegistreObjets.charger` et que `SavedStroke.nd` : une
+ * méta illisible ne doit jamais empêcher un document de s'ouvrir, et un preset
+ * dont la taille serait devenue `NaN` sur le disque ne doit pas poser un trait
+ * de largeur inconnue. Le preset fautif est NOMMÉ dans la console et son champ
+ * remplacé par sa valeur d'usine ; on n'expulse pas le dessinateur pour la
+ * ligne oubliée d'un développeur (leçon n°80).
  *
- * Elle MUTE le kit au lieu d'en rendre un neuf : la façade en a distribué la
+ * ⚠️ ELLE MUTE le kit au lieu d'en rendre un neuf : la façade en a distribué la
  * référence aux commandes de dessin, et remplacer l'objet laisserait celles-ci
  * lire l'ancien.
+ *
+ * ⚠️ ELLE COMMENCE PAR VIDER, INCONDITIONNELLEMENT. Ce qu'un document neuf doit
+ * hériter du précédent est RIEN : les presets d'un canevas désignent son style,
+ * pas celui du suivant.
  */
 export function chargerKit(kit: Kit, brutStyle: unknown, brutPrompt: unknown): void {
-  void brutStyle
-  void brutPrompt
-  kit.presets = {}
+  kit.presets = Object.create(null) as Record<string, Preset>
   kit.palette = []
-  kit.prompt = ''
+  kit.prompt = typeof brutPrompt === 'string' ? brutPrompt.slice(0, PROMPT_MAX) : ''
+  if (typeof brutStyle !== 'object' || brutStyle === null) return
+  const src = brutStyle as { v?: unknown; presets?: unknown; palette?: unknown }
+  /**
+   * ⚠️ LE NUMÉRO DE FORME EST RELU, sinon il ne sert à rien. `serialiserKit`
+   * écrit `v: 1` pour qu'une relecture future sache ce qu'elle lit : ne jamais
+   * le regarder ferait interpréter une forme 2 avec les règles de la 1 — des
+   * champs lus de travers, en silence. Une forme inconnue laisse le kit VIDE et
+   * le DIT : mieux vaut un canevas sans presets qu'un canevas aux presets faux.
+   */
+  if (src.v !== 1) {
+    console.warn(`[encre] style : forme de kit inconnue (v = ${String(src.v)}) — kit ignoré`)
+    return
+  }
+  if (Array.isArray(src.palette)) {
+    kit.palette = src.palette.filter((c): c is string => typeof c === 'string' && HEX.test(c))
+  }
+  if (typeof src.presets !== 'object' || src.presets === null) return
+  let ignores = 0
+  let repares = 0
+  for (const [nom, brut] of Object.entries(src.presets as Record<string, unknown>)) {
+    if (typeof brut !== 'object' || brut === null) {
+      ignores++
+      continue
+    }
+    const p = brut as Record<string, unknown>
+    /**
+     * ⚠️ LES MÊMES BORNES QUE LE SCHÉMA, LUES CHEZ LUI. Un `brosse: "bidon"`
+     * relu tel quel descend jusqu'à `brushParams`, qui jette : la façade rendrait
+     * alors `interne` — « j'ai un bug » — pour un problème de DONNÉES, et le
+     * dessinateur n'aurait aucun moyen de savoir quel preset corriger. Les
+     * nombres sont CLAMPÉS et la brosse retombe à l'usine, en le disant.
+     */
+    const taille = typeof p.taille === 'number' && Number.isFinite(p.taille)
+      ? borner(p.taille, BORNES_STYLE.taille.min, BORNES_STYLE.taille.max) : 6
+    const opacite = typeof p.opacite === 'number' && Number.isFinite(p.opacite)
+      ? borner(p.opacite, BORNES_STYLE.opacite.min, BORNES_STYLE.opacite.max) : 1
+    const couleur = typeof p.couleur === 'string' && HEX.test(p.couleur) ? p.couleur : '#000000'
+    const brosse = typeof p.brosse === 'string' && BROSSES_CONNUES.has(p.brosse) ? p.brosse : 'pen'
+    if (taille !== p.taille || opacite !== p.opacite || couleur !== p.couleur || brosse !== p.brosse) repares++
+    kit.presets[nom.slice(0, NOM_MAX)] = { brosse, taille, couleur, opacite }
+  }
+  // UN SEUL avertissement pour tout le chargement, comme le registre d'objets :
+  // une méta trafiquée de mille entrées ne doit pas produire mille lignes.
+  if (ignores > 0 || repares > 0) {
+    console.warn(`[encre] style : ${ignores} preset(s) ignoré(s), ${repares} champ(s) remis à l’usine`)
+  }
+}
+
+/**
+ * CE QUI PART SUR LE DISQUE. `v` est le numéro de FORME, pas une date : une
+ * relecture future saura ce qu'elle lit sans le deviner (motif de
+ * `RegistreObjets.serialiser`).
+ *
+ * ⚠️ LE PROMPT N'EST PAS DEDANS : il a sa propre clef de méta
+ * (`promptCanevas`), parce qu'un prompt de plusieurs milliers de caractères
+ * réécrit à chaque frappe n'a pas à faire repartir tout le kit avec lui.
+ */
+export function serialiserKit(kit: Kit): { v: 1; presets: Record<string, Preset>; palette: string[] } {
+  return { v: 1, presets: { ...kit.presets }, palette: [...kit.palette] }
 }
 
 /**
@@ -70,7 +162,9 @@ export function profilDuStyle(
 ): { brosse: BrushOptions; couleur: string; alpha: number } {
   let base: Preset | null = null
   if (e.style !== undefined) {
-    const p = kit.presets[e.style]
+    // `hasOwn` et non une lecture nue : sans lui, `style: "constructor"` sur un
+    // kit à prototype rendrait une fonction héritée au lieu du refus attendu.
+    const p = aPreset(kit, e.style) ? kit.presets[e.style] : undefined
     if (p === undefined) {
       throw erreur('inconnu',
         `style : preset « ${e.style} » inconnu — définis-le avec style.definir. Connus : ${Object.keys(kit.presets).join(', ') || '(aucun)'}`)

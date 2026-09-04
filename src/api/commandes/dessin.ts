@@ -1,6 +1,7 @@
 import {
   CHAMPS_PAR_FORME, DESCRIPTION_PRIMITIVE, REQUIS_PAR_FORME, SCHEMA_CHEMINS, SCHEMA_PRIMITIVE,
-  SCHEMA_TRAIT, erreur, geometrieDe, type Cadre, type CadreResolu, type Commande, type Forme,
+  SCHEMA_TEXTE, SCHEMA_TRAIT, erreur, geometrieDe,
+  type Cadre, type CadreResolu, type Commande, type Forme,
 } from '../schema'
 /**
  * ⚠️ TOUTE LA GÉOMÉTRIE DE `dessin.primitive` VIENT D'ICI. Cette liste
@@ -12,7 +13,7 @@ import {
   linePoints, polyPoints, polygonePoints, rectArrondiPoints, rectPoints, tournerPoints,
 } from '../../primitives'
 import { estApiErreur } from '../file'
-import { boiteDesTraits, resoudreCadre, triadePourAddStroke } from '../cadre'
+import { boiteDesTraits, resoudreCadre, triadePourAddStroke, versMonde } from '../cadre'
 import { echantillonnerChemin, type ProfilPression } from '../chemin'
 import { profilDuStyle, type Kit } from '../style'
 import type { ApiHote, BrushOptions } from '../hote'
@@ -633,6 +634,128 @@ export function commandesDessin(
             console.warn('[encre] dessin.primitive : repeinture refusée', entretien)
           }
         }
+      },
+    },
+    {
+      nom: 'dessin.texte', mutante: true,
+      entree: SCHEMA_TEXTE,
+      description:
+        'Pose un texte en CONTOURS de glyphes. `x`/`y` sont le centre du bloc, `taille` son corps et `largeur` sa colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
+      /**
+       * ATOMIQUE, ET C'EST LE CHAMP `texte` DE `SCHEMA_TEXTE` QUI LE PAIE. Un
+       * bloc ne se coupe pas en deux — la mise en page d'un texte est un tout,
+       * et une reprise à l'intérieur laisserait la moitié d'un mot au document
+       * — donc le coût doit tenir dans une frame par CONSTRUCTION. Le plafond
+       * de ce champ n'est pas un chiffre rond : il est MESURÉ, et la table des
+       * mesures vit à côté de lui dans `schema.ts`.
+       */
+      executer: (e: {
+        cadre?: Cadre; x: number; y: number; texte: string
+        police?: string; taille: number; largeur?: number
+        couleur?: string; style?: string; opacite?: number
+        alignement?: 'gauche' | 'centre' | 'droite' | 'justifie'
+        calqueId?: number; objet?: string
+      }) => {
+        const r = resoudreCadre(e.cadre ?? session.cadre, hote)
+        /**
+         * ⚠️ LE TEXTE VIT EN REPÈRE DE RACINE, et c'est le moteur qui le dit :
+         * le poseur de bloc écrit `nd = 0` en dur, jamais le nœud du regard,
+         * parce que la boîte de composition tout entière (son ancre, son
+         * `zoomBase`, ses projections) est exprimée en racine. Un cadre profond
+         * ne peut donc pas encore recevoir de texte, et on le DIT plutôt que de
+         * poser les glyphes à 2³² de leur place.
+         *
+         * `budget` et non `verrou` : rien n'est verrouillé, c'est une portée que
+         * le module de texte n'a pas encore. Le message donne la RÈGLE et la
+         * SORTIE, pas seulement le refus (leçon n°64).
+         */
+        if (r.nd !== 0) {
+          throw erreur('budget',
+            `dessin.texte : texte en racine seulement — le module de texte vit en repère de racine, et ce cadre est dans le nœud ${r.nd}. Utilise dessin.chemins, ou un cadre de racine.`)
+        }
+        const layerId = calqueVise(e.calqueId)
+        const centre = versMonde(r, e.x, e.y)
+        /**
+         * LE PRESET N'EST LU QUE POUR SA COULEUR ET SON OPACITÉ, et le schéma
+         * dit déjà pourquoi : un contour de glyphe est posé avec une brosse fixe
+         * à rayon baké, pas avec celle du dessinateur. `profilDuStyle` est quand
+         * même le chemin — c'est lui qui REFUSE un preset inconnu en nommant les
+         * connus, et se le réécrire ici en aurait fait un second refus à tenir
+         * d'accord (leçon n°79). Sans `style`, on ne l'appelle pas : il exigerait
+         * une brosse et une taille que cette commande n'a pas.
+         */
+        const preset = e.style === undefined ? null : profilDuStyle(kit(), { style: e.style }, hote)
+        const n0 = hote.strokes.length
+        /**
+         * LE POSEUR DE BLOC ÉCRIT DANS LE CALQUE ACTIF (c'est le chemin du
+         * bouton, et on ne s'en écarte pas) : un `calqueId` demandé ne peut donc
+         * être honoré qu'en empruntant l'actif le temps de l'appel.
+         *
+         * L'EMPRUNT REND UNE FONCTION, ET ELLE EST APPELÉE DANS UN `finally` :
+         * elle remet l'actif ET la sélection secondaire que `setActive` mord au
+         * passage. Tout se passe dans la même tâche JS, sans frame entre les
+         * deux — mais un refus qui laisserait le calque courant déplacé
+         * changerait l'outil du dessinateur sous sa main (leçon n°49).
+         */
+        const rendreLeCalque = hote.emprunterCalque(layerId)
+        let res: ReturnType<ApiHote['poserTexte']>
+        try {
+          res = hote.poserTexte({
+            centre,
+            texte: e.texte,
+            police: e.police,
+            /**
+             * ⚠️ LE CORPS PART EN UNITÉS MONDE, et la conversion vers les px de
+             * dessin appartient au module de texte — lui seul connaît le zoom
+             * que la composition va figer. `e.taille` est en unités de cadre,
+             * `r.u` est le facteur monde-par-unité-de-cadre : le produit est une
+             * longueur de MONDE, et c'est la seule grandeur qui traverse la
+             * porte sans ambiguïté (leçon n°50).
+             */
+            tailleMonde: e.taille * r.u,
+            // La largeur suit la MÊME conversion que le corps : unités de cadre
+            // → monde par `r.u`. C'est elle qui rend la césure indépendante du
+            // zoom auquel l'utilisateur regardait.
+            largeurMonde: e.largeur === undefined ? undefined : e.largeur * r.u,
+            alignement: e.alignement,
+            // Sans couleur ni preset, le module de texte prend la couleur ACTIVE
+            // de la palette — le comportement du bouton, et donc le seul que
+            // l'utilisateur reconnaîtra.
+            couleur: e.couleur ?? preset?.couleur,
+            opacite: e.opacite ?? preset?.alpha,
+          })
+        } finally {
+          rendreLeCalque()
+        }
+        /**
+         * LE REFUS DU MODULE DE TEXTE EST RENDU TEL QU'IL EST NÉ, code compris.
+         * Le réécrire en `interne` aurait dit « la façade a un bug » pour un
+         * corps hors bornes ou un calque verrouillé — deux refus que l'appelant
+         * corrige, et qu'un code fourre-tout lui aurait cachés (leçon n°78 : un
+         * refus déjà chiffré ne se réécrit pas plus mal).
+         */
+        if (!res.ok) throw erreur(res.code ?? 'interne', `texte refusé — ${res.raison ?? 'raison inconnue'}`)
+        /**
+         * LES IDS SONT LUS SUR LE DOCUMENT, jamais comptés d'après ce qu'on
+         * croit avoir demandé : c'est le poseur qui décide combien de contours
+         * un « É » fait (leçon n°48).
+         */
+        const ids: number[] = []
+        for (let id = n0; id < hote.strokes.length; id++) {
+          if (!hote.strokes[id]!.deleted) ids.push(id)
+        }
+        /**
+         * ⚠️ AUCUNE OP D'HISTORIQUE N'EST POUSSÉE ICI. Le poseur de bloc en a
+         * déjà poussé UNE — un `batch` qui retire tout le bloc d'un seul ⌘Z —
+         * et en ajouter une seconde ferait diverger la pile du document (leçon
+         * n°36). L'`opId` rendu est celui de CE pas-là, que l'hôte remonte ;
+         * sous un lot ouvert, c'est celui du lot, comme partout ailleurs. Et
+         * l'op du NOMMAGE gagne quand elle existe : elle est poussée après, donc
+         * c'est elle que le premier `historique.annuler` retire.
+         */
+        const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
+        hote.repeindre()
+        return { ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? res.opId }
       },
     },
     {

@@ -70,6 +70,11 @@ interface Entree {
   commande: Commande<never, unknown>
   /** Créé au premier pas d'une commande découpable, `null` pour une atomique. */
   travail: { pas(finMs: number): boolean; sortie(): unknown; annule?(): unknown } | null
+  /**
+   * LE JETON DE DOCUMENT AU MOMENT OÙ LE TRAVAIL A COMMENCÉ. `-1` tant qu'il
+   * n'a pas commencé — voir la garde de reprise dans `drainer`.
+   */
+  jetonAuDebut: number
 }
 
 export class FileCommandes {
@@ -91,12 +96,19 @@ export class FileCommandes {
   constructor(
     private gesteEnCours: () => boolean,
     private mesurer: (nowMs: number) => void,
+    /**
+     * LE JETON DU DOCUMENT OUVERT — voir la garde de reprise dans `drainer`.
+     * Il vit ICI et non dans chaque commande découpable : la panne qu'il ferme
+     * est la même pour toutes, et un garde recopié dans chacune serait oublié
+     * par la prochaine (leçon n°79).
+     */
+    private jetonDocument: () => number,
   ) {}
 
   soumettre(commande: Commande<never, unknown>, entreeBrute: unknown): Promise<unknown> {
     return new Promise((resoudre, rejeter) => {
       this.attente.push({
-        nom: commande.nom, entreeBrute, valide: null, commande, travail: null,
+        nom: commande.nom, entreeBrute, valide: null, commande, travail: null, jetonAuDebut: -1,
         resoudre, rejeter: (e) => rejeter(e),
       })
       this.onChange?.()
@@ -153,7 +165,46 @@ export class FileCommandes {
           e.valide = { valeur: v.valeur }
         }
         if (e.commande.demarrer !== undefined) {
-          if (e.travail === null) e.travail = e.commande.demarrer(e.valide.valeur as never)
+          if (e.travail === null) {
+            e.travail = e.commande.demarrer(e.valide.valeur as never)
+            e.jetonAuDebut = this.jetonDocument()
+          } else if (e.jetonAuDebut !== this.jetonDocument()) {
+            /**
+             * ⚠️ LE DOCUMENT A CHANGÉ ENTRE DEUX PAS — bascule de Galerie,
+             * import d'un `.encre`, vidage. La reprise décrirait ou modifierait
+             * un AUTRE document avec l'état qu'elle a capturé du précédent : un
+             * cadre résolu sur une caméra qui n'existe plus, des ids de traits
+             * réattribués, un calque disparu. C'est la panne dont T8 a montré
+             * la forme sur le registre d'objets (« agrandis maison/toit »
+             * agrandissait un autre dessin en répondant `ok`).
+             *
+             * Le garde est ICI parce que la panne est celle de TOUTES les
+             * commandes découpées, et non d'une seule : `dessin.chemins`,
+             * `document.traits` et `document.trait` en profitent sans une ligne
+             * chacune, et celle qui viendra aussi.
+             *
+             * `verrou` : rien n'est mal formé, c'est le monde qui a bougé sous
+             * la commande. Le message dit quoi faire — rappeler.
+             */
+            /**
+             * ⚠️ ET IL PORTE LE BILAN, exactement comme « Couper ». Une
+             * `dessin.chemins` coupée au trentième chemin en a laissé
+             * vingt-neuf au document PRÉCÉDENT, chacun avec son op : un refus
+             * nu laisserait l'appelant devant un dessin à moitié posé sans
+             * savoir lequel, c'est-à-dire l'état sans sortie que la règle UX
+             * interdit. Même `try` que là-bas, et pour la même raison : un
+             * bilan qui jetterait remplacerait le refus que l'appelant doit
+             * lire par une panne d'entretien.
+             */
+            let fait: unknown
+            try {
+              fait = e.travail.annule?.()
+            } catch {
+              fait = { bilanIndisponible: true }
+            }
+            throw erreur('verrou',
+              `le document a changé pendant « ${e.nom} » — rappelle la commande sur le document ouvert`, fait)
+          }
           const finiPas = e.travail.pas(fin)
           if (!finiPas) {
             const dt = performance.now() - t0

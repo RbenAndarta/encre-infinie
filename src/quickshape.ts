@@ -88,8 +88,14 @@ export type ShapeResult =
  * sur le tracé RÉEL de l'utilisateur, pas sur un cas d'école.
  *
  * Rend les indices des sommets retenus, premier et dernier inclus.
+ *
+ * EXPORTÉE DEPUIS LE SOUS-PROJET 1 : `document.trait` re-exprime un trait du
+ * document en chemin SVG et doit le simplifier avec EXACTEMENT ce
+ * simplificateur-ci. Une copie divergerait au premier correctif (leçon n°96 :
+ * les jumeaux se déplacent, jamais ne se recopient), et l'aller-retour promis
+ * par le banc 5 cesserait d'être mesurable.
  */
-function simplifier(points: number[][], tol: number): number[] {
+export function simplifier(points: number[][], tol: number): number[] {
   const n = points.length
   if (n <= 2) return n === 2 ? [0, 1] : [0]
   const garde = new Uint8Array(n)
