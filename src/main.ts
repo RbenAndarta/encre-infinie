@@ -323,6 +323,9 @@ import {
   pleinEcranActif,
   prefsCourantes,
   prefsSelfTest,
+  qsImmobilePx,
+  qsMaintienMs,
+  quickShapeActif,
   setPleinEcran,
   sortirPleinEcran,
 } from './prefs'
@@ -16080,33 +16083,53 @@ function fillLayer(layerId: number): void {
  * comportement DESTRUCTIF (la forme cristallisée REMPLACE le tracé de la main)
  * et qu'aucun d'eux n'avait de justification écrite (constat D8).
  *
- * `QS_IMMOBILE_PX` reste une VALEUR HÉRITÉE, NON SOURCÉE : ni le handbook
- * Procreate ni `docs/recherche-procreate.md` ne donnent de chiffre, et rien
- * dans l'historique du dépôt ne dit d'où elle vient. Elle est laissée telle
- * quelle — la changer serait un autre diff, à mesurer au ressenti de Reda —
- * mais elle est NOMMÉE : le prochain qui la touche saura qu'il touche à une
- * constante sans source.
+ * DEUX D'ENTRE EUX SONT DEVENUS DES RÉGLAGES (A12) : leurs valeurs vivent
+ * désormais dans les préférences (`src/prefs.ts`, `qsMaintienMs` /
+ * `qsImmobilePx`), avec leur source, leur domaine et leur raison — et
+ * `quickShape` leur a été ajouté, l'interrupteur qui manquait à un geste
+ * destructif. Les valeurs d'usine SONT les deux constantes d'avant la tranche.
  *
- * `QS_MAINTIEN_MS`, elle, EN A UNE MAINTENANT — voir sa ligne.
+ * `qsImmobilePx` reste une VALEUR D'USINE HÉRITÉE, NON SOURCÉE : ni le handbook
+ * Procreate ni `docs/recherche-procreate.md` ne donnent de chiffre, et rien
+ * dans l'historique du dépôt ne dit d'où elle vient. L'aveu reste écrit, il
+ * n'est pas remplacé par une justification reconstruite (leçon n°99) — la
+ * rendre réglable est exactement ce qu'une constante sans source doit devenir,
+ * et c'est le ressenti de Reda qui tranchera son chiffre.
+ *
+ * `qsMaintienMs`, elle, A UNE SOURCE : décision de Reda, 2026-08-19,
+ * « ressenti Procreate ~1 s ». Elle valait 550 ms, héritées de nulle part
+ * (constat D8) ; 550 ms était court pour un geste DESTRUCTIF — une hésitation
+ * d'une demi-seconde en fin de trait suffisait à le déclencher.
  */
 /**
- * MAINTIEN AVANT CRISTALLISATION.
+ * LES SEUILS DE QUICKSHAPE, LATCHÉS AU POSÉ (A12).
  *
- * **Source : décision de Reda, 2026-08-19 — « ressenti Procreate ~1 s ».**
+ * ⚠️ LATCHÉS, ET C'EST UNE CONTRAINTE DE CHEMIN CHAUD. `quickShapeArme()`
+ * tourne dans le ticker à CHAQUE frame tant qu'un trait est en cours ; y lire
+ * les préférences ferait un appel par frame, et `prefsCourantes()` y ferait une
+ * allocation par frame (elle rend `{ ...valeurs }`). Une lecture par GESTE, au
+ * posé — exactement le motif de `eraseScope` et de `lassoMode`, et la même
+ * sémantique : un geste garde le réglage qu'il avait au départ, même si un
+ * second doigt ouvre le panneau en cours de route.
  *
- * C'est la première justification que cette constante ait jamais eue. Elle
- * valait 550 ms, héritées de nulle part (constat D8, leçon n°99 : une constante
- * sans source est un défaut qui attend) ; 550 ms était court pour un geste
- * DESTRUCTIF — la forme cristallisée REMPLACE le tracé de la main, et une
- * hésitation d'une demi-seconde en fin de trait suffisait à la déclencher.
+ * ⚠️ CES TROIS INITIALISATEURS NE SONT PAS UNE SECONDE COPIE DE L'USINE, et
+ * aucun ne décide de quoi que ce soit : les deux nombres ne sont lus que sous
+ * `drawing`, donc après un `pointerdown` qui vient de les écrire ; le booléen
+ * est lu en tête du déclencheur, mais la conjonction y tombe de toute façon sur
+ * `drawing` tant qu'aucun trait n'a commencé. Ils existent pour que le type
+ * soit inféré, et `true` est la valeur qui ne change rien (leçon n°76 : le
+ * neutre est un court-circuit, jamais un calcul).
  *
- * Ce que le chiffre change, et rien d'autre : il faut tenir la pointe immobile
- * DEUX FOIS plus longtemps pour que QuickShape morde. Le geste volontaire ne
- * s'en aperçoit pas (on tient jusqu'à ce que ça change, pas un chrono fixe) ;
- * l'hésitation involontaire, si.
+ * TDZ (leçon n°11) : déclarés ici, au milieu du module, exactement comme les
+ * six variables de geste qui les entourent (`holdX`, `lastInputT`,
+ * `quickShaped`…) et pour la même raison — `tools.install()` (`:5816`) et son
+ * `clearSelection` n'en touchent aucune, et leurs trois seuls lecteurs (le
+ * `pointerdown` du canvas, son `pointermove`, le ticker) ne peuvent pas
+ * s'exécuter avant la fin de l'évaluation du module.
  */
-const QS_MAINTIEN_MS = 1000
-const QS_IMMOBILE_PX = 3
+let qsMaintienLatch = 1000
+let qsImmobileLatch = 3
+let qsActifLatch = true
 /**
  * PRÉSENCE DE LA POINTE (constat n°19 + D1) — le seul chiffre de ce trio qui
  * ait une raison, et la voici.
@@ -16135,7 +16158,7 @@ let holdY = 0
  * DEUX HORLOGES, et c'est tout le correctif du n°19 : elles ne mesurent pas la
  * même chose et une seule ne pouvait pas répondre aux deux questions.
  *
- * - `lastInputT` = dernier vrai DÉPLACEMENT (> `QS_IMMOBILE_PX`). Elle répond à
+ * - `lastInputT` = dernier vrai DÉPLACEMENT (> `qsImmobileLatch`). Elle répond à
  *   « la pointe est-elle IMMOBILE ? ».
  * - `lastMoveT` = dernier `pointermove` reçu, quel que soit son déplacement.
  *   Elle répond à « la pointe est-elle encore LÀ ? ».
@@ -16187,7 +16210,7 @@ let shapeState:
  * LA SOURIS EST EXEMPTÉE DE LA PRÉSENCE, et c'est une propriété du matériel,
  * pas une commodité. Un stylet ou un doigt TENUS immobiles émettent quand même :
  * le numériseur échantillonne, et le tremblement de la main produit des
- * `pointermove` sous le seuil de `QS_IMMOBILE_PX`. Une souris qu'on ne bouge
+ * `pointermove` sous le seuil de `qsImmobileLatch`. Une souris qu'on ne bouge
  * pas n'émet RIEN — son silence est donc indiscernable de celui d'un stylet
  * sorti de proximité, alors que pour le stylet les deux sont distinguables.
  *
@@ -16201,7 +16224,9 @@ function quickShapeArme(): boolean {
   const now = performance.now()
   return (
     (liveType === 'mouse' || now - lastMoveT < QS_PRESENCE_MS) &&
-    now - lastInputT > QS_MAINTIEN_MS
+    // Deux ms, deux `performance.now()` : `qsMaintienLatch` est en
+    // MILLISECONDES comme l'écart d'horloge qu'il borne (leçon n°50).
+    now - lastInputT > qsMaintienLatch
   )
 }
 
@@ -16886,6 +16911,11 @@ surface.addEventListener('pointerdown', (e) => {
   masquerCristallisation() // et l'indicateur avec (A11) : le posé ouvre un geste neuf
   holdX = e.clientX
   holdY = e.clientY
+  // Les trois réglages de QuickShape pour CE geste — une lecture chacun, ici
+  // et nulle part ailleurs (A12). Trois appels par TRAIT, aucun par frame.
+  qsActifLatch = quickShapeActif()
+  qsMaintienLatch = qsMaintienMs()
+  qsImmobileLatch = qsImmobilePx()
   // Les DEUX horloges partent du posé : un trait qui vient de naître a une
   // pointe présente par construction, et `lastMoveT` laissé à zéro ferait
   // refuser le tout premier maintien du geste.
@@ -17362,7 +17392,11 @@ surface.addEventListener('pointermove', (e) => {
   lastMoveT = performance.now()
   // le chrono QuickShape ne repart que sur un vrai déplacement (pas le
   // tremblement naturel de la pointe)
-  if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > QS_IMMOBILE_PX) {
+  // `qsImmobileLatch` est en px ÉCRAN, comme `clientX/clientY` dont on prend
+  // l'hypoténuse — même unité, même référentiel (leçon n°50). Rien à convertir :
+  // ce seuil mesure le tremblement de la MAIN, pas une distance de dessin, donc
+  // il ne suit pas le zoom.
+  if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > qsImmobileLatch) {
     holdX = e.clientX
     holdY = e.clientY
     lastInputT = lastMoveT
@@ -20128,12 +20162,14 @@ app.ticker.add(() => {
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
   // pointillés montrent le résultat au repos).
   if (!lassoActive) drawSelectionLasso()
-  // QuickShape : la pointe est PRÉSENTE et immobile depuis > QS_MAINTIEN_MS
-  // (1 000 ms, sourcé — décision Reda 2026-08-19) → forme
-  // parfaite. Les deux moitiés de la condition sont dans `quickShapeArme` —
-  // « immobile » sans « présente » cristallisait le trait d'un stylet sorti du
-  // cadre (constat n°19) et celui d'une main qui avance à moins de 3,0 px/s
-  // (= QS_IMMOBILE_PX / QS_MAINTIEN_MS — la vitesse critique suit le seuil)
+  // QuickShape : la pointe est PRÉSENTE et immobile depuis > `qsMaintienLatch`
+  // (usine 1 000 ms, sourcé — décision Reda 2026-08-19 ; réglable depuis A12)
+  // → forme parfaite. Les deux moitiés de la condition sont dans
+  // `quickShapeArme` — « immobile » sans « présente » cristallisait le trait
+  // d'un stylet sorti du cadre (constat n°19) et celui d'une main qui avance à
+  // moins de 3,0 px/s aux valeurs d'usine
+  // (= `qsImmobileLatch` / `qsMaintienLatch` — la vitesse critique suit les
+  // deux seuils, donc elle suit aussi leurs réglages)
   // (D1, même horloge périmée par l'autre bout).
   /**
    * ⚠️ `vifRuban === null` : QUICKSHAPE EST UN GESTE DE LA MAIN. Un trait vif
@@ -20142,7 +20178,16 @@ app.ticker.add(() => {
    * ailleurs — et le chemin SVG qu'il venait de demander se serait cristallisé
    * en ligne ou en ellipse parfaite, sans qu'un mot le dise.
    */
-  if (drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+  /**
+   * `qsActifLatch` EN PREMIER (A12, leçon n°76) : QuickShape éteint, la
+   * condition sort sur une lecture de booléen — pas d'appel à
+   * `quickShapeArme()`, donc pas de `performance.now()`, et le verrou de geste
+   * (`quickShaped`) n'est jamais levé. Le tracé de la main est rangé tel quel.
+   *
+   * ⚠️ `vifRuban === null` RESTE, et il est ci-dessus en toutes lettres. Cette
+   * tranche AJOUTE un terme à la conjonction, elle n'en retire aucun.
+   */
+  if (qsActifLatch && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
     const shaped = quickShape(livePoints)
     if (shaped) {

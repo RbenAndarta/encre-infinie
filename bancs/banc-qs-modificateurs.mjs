@@ -1038,11 +1038,188 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
       toastHorsPE.visible === true, { contrePreuve: true })
     // RANGÉ (leçon n°102) : le mode s'éteint.
     if (await pleinEcran()) await page.keyboard.press('Shift+F')
+
+    /* ═══════════ T5 · les seuils de QuickShape, réglés ═══════════ */
+    /**
+     * ON RÈGLE PAR LE DISQUE PUIS ON RECHARGE, et c'est le chemin RÉEL :
+     * `assurerCharge()` lit `localStorage` à la première demande. Une sonde qui
+     * écrirait `valeurs` en mémoire prouverait un chemin que l'utilisateur n'a
+     * pas (doctrine des sondes complices : un banc ne doit jamais pouvoir
+     * prouver un chemin qui n'existe pas pour la main).
+     */
+    async function reglerPrefs(page, patch) {
+      await page.evaluate((p) => {
+        const brut = localStorage.getItem('encre-prefs-v1')
+        const obj = brut === null ? { v: 1 } : JSON.parse(brut)
+        localStorage.setItem('encre-prefs-v1', JSON.stringify({ ...obj, ...p }))
+      }, patch)
+      await recharger(page)
+      await choisirOutil(page, 'stylo')
+    }
+
+    // — QUICKSHAPE DÉSACTIVÉ : le maintien ne cristallise plus rien.
+    await reglerPrefs(page, { quickShape: 'inactif' })
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await maintenirPointe(cdp, LIGNE.x1, LIGNE.y1, MAINTIEN_MS)
+    await frame(page, 2)
+    const vuOff = await page.evaluate(() => window.__encre.quickShapeVu())
+    const verrouOff = await page.evaluate(() => window.__encre.quickShapeVerrou())
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 3)
+    j.cas('QuickShape désactivé · rien ne cristallise',
+      'aucune forme', String(vuOff), vuOff === null)
+    j.cas('QuickShape désactivé · et le geste n’est même pas VERROUILLÉ (le court-circuit est en amont)',
+      'verrou faux', String(verrouOff), verrouOff === false)
+    const ondule = await page.evaluate(() => {
+      const v = window.__encre.strokes.filter((s) => s && !s.deleted)
+      return v.length > 0 ? v[v.length - 1].points.length / 3 : 0
+    })
+    /**
+     * 17 POINTS, ET LE SEUIL PORTE SES DEUX MESURES (leçon n°99, un chiffre dit
+     * d'où il vient) : la LIGNE cristallisée que ce même geste produit quand
+     * QuickShape mord en range exactement 17 (mesuré au RED de cette tranche),
+     * le tracé de la main en range 66. Le seuil sépare donc les deux d'un
+     * facteur 3,9 côté vert et il est STRICT côté défaut — un `>` sur la valeur
+     * exacte du cas qu'il doit refuser.
+     */
+    j.cas('QuickShape désactivé · le tracé de la main est rangé TEL QUEL (plus de 17 points)',
+      '> 17 points (la ligne cristallisée en range 17)', `${ondule} points`, ondule > 17)
+
+    // — MAINTIEN RALLONGÉ : le même maintien ne suffit plus.
+    await reglerPrefs(page, { quickShape: 'actif', qsMaintienMs: 3000 })
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await maintenirPointe(cdp, LIGNE.x1, LIGNE.y1, MAINTIEN_MS)
+    await frame(page, 2)
+    const vuLong = await page.evaluate(() => window.__encre.quickShapeVu())
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 3)
+    j.cas(`maintien réglé à 3 000 ms · ${MAINTIEN_MS} ms ne suffisent plus`,
+      'aucune forme', String(vuLong), vuLong === null)
+
+    // — RETOUR À L'USINE : le comportement d'avant la tranche, au geste près.
+    await reglerPrefs(page, { qsMaintienMs: 1000 })
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await maintenirPointe(cdp, LIGNE.x1, LIGNE.y1, MAINTIEN_MS)
+    await frame(page, 2)
+    const vuUsine = await page.evaluate(() => window.__encre.quickShapeVu())
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 3)
+    j.cas('usine 1 000 ms · le comportement d’avant la tranche est retrouvé',
+      'line', String(vuUsine), vuUsine === 'line')
+
+    // — LA RELECTURE DÉFENSIVE, aux cinq régimes, par l'auto-test du module.
+    // La sonde s'appelle `prefs`, pas `prefsSelfTest` (ruling 2) — relevée à
+    // `main.ts` : `prefs: (saboter = 0) => prefsSelfTest(saboter)`.
+    const auto = await page.evaluate(() => window.__encre.prefs(0))
+    j.cas('relecture défensive · l’auto-test des préférences passe en entier',
+      '0 échec', `${auto.echecs} échec(s) sur ${auto.total}`, auto.echecs === 0)
+    const sabote = await page.evaluate(() => window.__encre.prefs(1))
+    j.cas('contre-preuve · SABOTÉ, l’auto-test doit tomber (sinon il ne teste rien)',
+      'l’auto-test saboté passe', `${sabote.echecs} échec(s)`,
+      sabote.echecs === 0, { contrePreuve: true })
+
+    /* ───── T5 · LE PANNEAU, et le piège du bouton « Valeurs d'usine » ─────
+     *
+     * Le bouton écrit toutes les clefs puis appelle `refleter()` — qui, avant
+     * cette tranche, ne reflétait QUE la rafale. Trois curseurs neufs qui ne
+     * s'y raccrocheraient pas resteraient figés sur l'ancienne valeur après un
+     * retour à l'usine : un panneau qui ment sur son propre modèle, et
+     * exactement ce que la règle UX de Reda interdit (un réglage se voit, et se
+     * remet à l'usine).
+     *
+     * LE CHEMIN EST CELUI DE LA MAIN : hub Actions → onglet Préférences → le
+     * bouton radio et le bouton d'usine sont de VRAIS clics. Le curseur, lui,
+     * est poussé en écrivant `value` puis en émettant `input` — c'est
+     * littéralement l'événement que le navigateur émet à chaque échantillon
+     * d'un glissement, et c'est le seul que le code écoute ; aucune fonction du
+     * module n'est appelée depuis le banc.
+     */
+    await recharger(page)
+    const lireQs = () => page.evaluate(() => ({
+      maintien: document.getElementById('pref-qs-maintien').value,
+      maintienTexte: document.getElementById('pref-qs-maintien-val').textContent,
+      immobile: document.getElementById('pref-qs-immobile').value,
+      immobileTexte: document.getElementById('pref-qs-immobile-val').textContent,
+      actif: document.querySelector('[data-qs-choix="actif"]').getAttribute('aria-checked'),
+    }))
+    await page.click('#btn-actions')
+    await page.waitForTimeout(160)
+    await page.click('#hub-tab-prefs')
+    await page.waitForTimeout(120)
+    await page.click('[data-qs-choix="inactif"]')
+    await page.waitForTimeout(120)
+    await page.evaluate(() => {
+      for (const [id, v] of [['pref-qs-maintien', '2500'], ['pref-qs-immobile', '9']]) {
+        const el = document.getElementById(id)
+        el.value = v
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })
+    await page.waitForTimeout(120)
+    const regle = await lireQs()
+    j.cas('panneau · les trois contrôles PRENNENT le réglage, et le disent avec leur unité',
+      '2500 / « 2500 ms » · 9 / « 9 px écran » · Actif non coché',
+      `${regle.maintien} / « ${regle.maintienTexte} » · ${regle.immobile} / « ${regle.immobileTexte} » · actif aria-checked=${regle.actif}`,
+      regle.maintien === '2500' && regle.maintienTexte === '2500 ms'
+      && regle.immobile === '9' && regle.immobileTexte === '9 px écran'
+      && regle.actif === 'false')
+
+    await page.click('#pref-usine')
+    await page.waitForTimeout(160)
+    const apresUsine = await lireQs()
+    const testUsine = (x) =>
+      x.maintien === '1000' && x.maintienTexte === '1000 ms'
+      && x.immobile === '3' && x.immobileTexte === '3 px écran'
+      && x.actif === 'true'
+    j.cas('panneau · « Valeurs d’usine » ramène les TROIS contrôles, curseurs ET libellés',
+      '1000 / « 1000 ms » · 3 / « 3 px écran » · Actif coché',
+      `${apresUsine.maintien} / « ${apresUsine.maintienTexte} » · ${apresUsine.immobile} / « ${apresUsine.immobileTexte} » · actif aria-checked=${apresUsine.actif}`,
+      testUsine(apresUsine))
+    /**
+     * CONTRE-PREUVE — la lecture d'AVANT le bouton, soumise au MÊME test.
+     * Capturée à SON instant (leçon n°120), elle saborde l'instrument : un
+     * oracle qui l'accepterait rendrait le cas ci-dessus vert sur un panneau
+     * qui n'aurait jamais rien remis à l'usine.
+     */
+    j.cas('contre-preuve · la lecture d’AVANT le bouton, relue par le test d’usine, DOIT échouer',
+      'l’oracle voit l’usine sur un panneau réglé à 2500 ms / 9 px / Inactif',
+      `${regle.maintien} / « ${regle.maintienTexte} » · ${regle.immobile} · actif=${regle.actif}`,
+      testUsine(regle), { contrePreuve: true })
+    await page.click('#btn-actions') // le hub se referme par le bouton qui l'a ouvert
+    await page.waitForTimeout(160)
   } finally {
     // RANGÉ (leçon n°102) : `setMagnetisme` écrit dans `localStorage`, donc un
     // magnétisme laissé allumé fixerait silencieusement la prémisse du banc
     // suivant joué sur ce port.
     await reglerMagnetisme(page, false)
+    /**
+     * RANGÉ (leçon n°102) : les trois réglages de QuickShape sont PERSISTÉS,
+     * et ce banc les a poussés à 3 000 ms / « inactif ».
+     *
+     * ⚠️ CE QUE CE RANGEMENT PROTÈGE, ET CE QU'IL NE PROTÈGE PAS — mesuré, pas
+     * supposé : `ouvrir()` crée un `newContext()` NEUF à chaque run
+     * (`harnais.mjs`), donc le `localStorage` meurt avec le navigateur et aucun
+     * autre banc ne peut hériter d'ici. Le rangement est un FILET pour le jour
+     * où le harnais gagnera un profil persistant : sans lui, un
+     * `qsMaintienMs: 3000` oublié ferait rougir `banc:quickshape`, qui grave
+     * 1 000 ms, sans qu'une ligne de production ait bougé.
+     *
+     * On RETIRE les clefs au lieu d'y réécrire l'usine : « champ absent →
+     * usine » est exactement le chemin que la lecture défensive garantit, donc
+     * le rangement ne dépend d'aucun chiffre recopié. Et on RECHARGE derrière :
+     * sans ça, le modèle en mémoire de la page garderait les valeurs du dernier
+     * cas et son filet `pagehide` les réécrirait en refermant.
+     */
+    await page.evaluate(() => {
+      const brut = localStorage.getItem('encre-prefs-v1')
+      if (brut === null) return
+      const obj = JSON.parse(brut)
+      delete obj.qsMaintienMs
+      delete obj.qsImmobilePx
+      delete obj.quickShape
+      localStorage.setItem('encre-prefs-v1', JSON.stringify(obj))
+    })
+    await recharger(page)
     await fermer()
   }
 })

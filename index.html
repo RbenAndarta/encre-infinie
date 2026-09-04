@@ -4608,6 +4608,37 @@
           200 ms pour que la rafale ne tombe jamais dans la durée d’un tap, et
           le chiffre affiché le dit.
         </p>
+        <hr class="exp-sep" />
+        <!-- QUICKSHAPE (A12). Deux seuils et un interrupteur, parce que ces
+             chiffres arbitrent un geste DESTRUCTIF : la forme cristallisée
+             REMPLACE le tracé de la main. Les valeurs d’usine sont les
+             constantes d’avant la tranche (1 000 ms, 3 px), donc qui n’ouvre
+             pas cet onglet ne voit rien changer. Chaque libellé porte son
+             UNITÉ : des millisecondes, et des px ÉCRAN — le référentiel dans
+             lequel le seuil est réellement comparé (leçons n°50, n°78). -->
+        <div class="pop-titre">QuickShape</div>
+        <div class="hub-onglets" id="pref-quickshape" role="radiogroup" aria-label="QuickShape">
+          <button data-qs-choix="actif" role="radio" aria-checked="true" title="Tenir la pointe immobile en fin de trait propose une forme parfaite">Actif</button>
+          <button data-qs-choix="inactif" role="radio" aria-checked="false" title="Aucune forme n’est proposée : le tracé de la main est toujours gardé tel quel">Inactif</button>
+        </div>
+        <label class="sel-rgl">
+          <span>Maintien avant cristallisation <b id="pref-qs-maintien-val">1000 ms</b></span>
+          <input id="pref-qs-maintien" type="range" min="300" max="3000" step="50" value="1000" />
+        </label>
+        <label class="sel-rgl">
+          <span>Tremblement toléré <b id="pref-qs-immobile-val">3 px écran</b></span>
+          <input id="pref-qs-immobile" type="range" min="1" max="12" step="1" value="3" />
+        </label>
+        <p class="sel-rgl-note">
+          Tenir la pointe <b>immobile</b> en fin de trait remplace le tracé par
+          une <b>forme parfaite</b> (ligne, ellipse, rectangle…). Le
+          <b>maintien</b> dit combien de temps il faut tenir ; le
+          <b>tremblement toléré</b> dit de combien la pointe a le droit de bouger
+          sans que le chrono reparte — au stylet, la main tremble toujours un
+          peu. <b>Échap</b> annule un trait cristallisé. Le réglage vaut pour les
+          traits <b>suivants</b> : un trait garde les seuils qu’il avait à sa
+          naissance.
+        </p>
         <button
           id="pref-usine"
           class="pop-action sobre"

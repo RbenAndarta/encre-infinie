@@ -111,6 +111,32 @@ export interface Prefs {
    * la marche arrière, pas le défaut.
    */
   barreSelection: 'deux' | 'classique'
+  /**
+   * QUICKSHAPE (A12) — les deux seuils qui règlent un geste DESTRUCTIF, et
+   * l'interrupteur qui manquait.
+   *
+   * `qsMaintienMs` : combien de temps la pointe doit rester immobile avant que
+   * la forme remplace le tracé. **Source de l'usine : décision de Reda,
+   * 2026-08-19, « ressenti Procreate ~1 s ».** Domaine 300 à 3 000 ms : sous
+   * 300 ms, une hésitation ordinaire de fin de trait déclencherait la
+   * cristallisation (c'est le défaut que la décision de Reda a corrigé en
+   * passant de 550 à 1 000) ; au-delà de 3 000 ms, le geste cesse d'être
+   * tenable à la main.
+   *
+   * `qsImmobilePx` : de combien la pointe a le droit de trembler sans que le
+   * chrono reparte, en px ÉCRAN. **VALEUR D'USINE HÉRITÉE, NON SOURCÉE**
+   * (leçon n°99) — ni le handbook Procreate ni `docs/recherche-procreate.md`
+   * n'en donnent : elle est reprise telle quelle et devient réglable, ce qui
+   * est exactement ce qu'une constante sans source doit devenir. Domaine 1 à
+   * 12 px : à 0 le moindre bruit du numériseur relancerait le chrono, au-delà
+   * de 12 px la « pointe immobile » couvrirait un vrai déplacement.
+   *
+   * `quickShape` : ACTIF d'usine — la tranche ne retire rien à personne. Sa
+   * sortie est ce qui manquait le plus : un geste destructif sans interrupteur.
+   */
+  qsMaintienMs: number
+  qsImmobilePx: number
+  quickShape: 'actif' | 'inactif'
 }
 
 /**
@@ -149,6 +175,11 @@ const USINE: Required<Prefs> = {
   echelleTexte: 1,
   annonceCouleur: 'inactif',
   barreSelection: 'deux',
+  // Les CONSTANTES D'AUJOURD'HUI, recopiées sans être touchées : c'est ce qui
+  // rend la tranche neutre par construction (même geste que `rafaleDelaiMs`).
+  qsMaintienMs: 1000,
+  qsImmobilePx: 3,
+  quickShape: 'actif',
 }
 
 /**
@@ -181,6 +212,9 @@ const DOMAINE: Record<keyof Prefs, Domaine> = {
   echelleTexte: { type: 'nombre', min: 0.8, max: 1.6, pas: 0.1 },
   annonceCouleur: { type: 'choix', valeurs: ['actif', 'inactif'] },
   barreSelection: { type: 'choix', valeurs: ['deux', 'classique'] },
+  qsMaintienMs: { type: 'nombre', min: 300, max: 3000, pas: 50 },
+  qsImmobilePx: { type: 'nombre', min: 1, max: 12, pas: 1 },
+  quickShape: { type: 'choix', valeurs: ['actif', 'inactif'] },
 }
 
 const LS_PREFS = 'encre-prefs-v1'
@@ -418,6 +452,19 @@ const abonnesBarre: Array<() => void> = []
 export function onBarreSelection(fn: () => void): void {
   abonnesBarre.push(fn)
 }
+
+/**
+ * LES TROIS LECTEURS DE QUICKSHAPE (A12) — des SCALAIRES, et c'est une
+ * contrainte de chemin chaud, pas un goût. `prefsCourantes()` rend une COPIE
+ * de l'objet ; l'appeler depuis le ticker allouerait par frame. Ces trois-là
+ * rendent un nombre ou un booléen derrière un `assurerCharge()` déjà passé.
+ *
+ * Leur appelant les lit UNE FOIS PAR GESTE, au posé — pas ici : c'est
+ * `main.ts` qui latche, comme il latche déjà la portée de la gomme.
+ */
+export function qsMaintienMs(): number { assurerCharge(); return valeurs.qsMaintienMs }
+export function qsImmobilePx(): number { assurerCharge(); return valeurs.qsImmobilePx }
+export function quickShapeActif(): boolean { assurerCharge(); return valeurs.quickShape === 'actif' }
 
 /**
  * Période de la rafale, une fois enclenchée. ~13,3 coups/s : le pas de 90 ms
@@ -897,6 +944,58 @@ export function installPrefs(infosDoc?: InfosDoc): void {
       setPleinEcran(false)
     })
 
+  /**
+   * QUICKSHAPE (A12). Deux curseurs et un interrupteur, sur le motif des
+   * sections au-dessus — un reflet, deux événements (`input` applique, `change`
+   * enregistre), zéro construction de DOM.
+   *
+   * ⚠️ `majQs()` est appelée par `refleter()` juste en dessous, et c'est la
+   * partie qui compte : le bouton « Valeurs d'usine » écrit toutes les clefs
+   * puis n'appelle QUE `refleter()`. Trois curseurs qui ne s'y raccrocheraient
+   * pas resteraient figés sur l'ancienne valeur après un retour à l'usine —
+   * un panneau qui ment sur son propre modèle.
+   *
+   * Les libellés portent leur UNITÉ (leçons n°50 et n°78) : des millisecondes
+   * pour le maintien, des px ÉCRAN pour le tremblement — le référentiel dans
+   * lequel le seuil est réellement comparé, et pas le px de dessin, qui vaudrait
+   * autre chose à chaque zoom.
+   */
+  const qsMaintienEl = document.getElementById('pref-qs-maintien') as HTMLInputElement | null
+  const qsMaintienVal = document.getElementById('pref-qs-maintien-val')
+  const qsImmobileEl = document.getElementById('pref-qs-immobile') as HTMLInputElement | null
+  const qsImmobileVal = document.getElementById('pref-qs-immobile-val')
+  const majQs = (): void => {
+    if (qsMaintienEl !== null) qsMaintienEl.value = String(valeurs.qsMaintienMs)
+    if (qsMaintienVal !== null) qsMaintienVal.textContent = `${valeurs.qsMaintienMs} ms`
+    if (qsImmobileEl !== null) qsImmobileEl.value = String(valeurs.qsImmobilePx)
+    if (qsImmobileVal !== null) qsImmobileVal.textContent = `${valeurs.qsImmobilePx} px écran`
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-qs-choix]')) {
+      const actif = b.dataset.qsChoix === valeurs.quickShape
+      b.classList.toggle('actif', actif)
+      b.setAttribute('aria-checked', actif ? 'true' : 'false')
+    }
+  }
+  majQs()
+  qsMaintienEl?.addEventListener('input', () => {
+    reglerPref('qsMaintienMs', Number(qsMaintienEl.value))
+    majQs()
+  })
+  qsMaintienEl?.addEventListener('change', enregistrerPrefs)
+  qsImmobileEl?.addEventListener('input', () => {
+    reglerPref('qsImmobilePx', Number(qsImmobileEl.value))
+    majQs()
+  })
+  qsImmobileEl?.addEventListener('change', enregistrerPrefs)
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-qs-choix]')) {
+    b.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation()
+      ev.preventDefault()
+      reglerPref('quickShape', b.dataset.qsChoix as 'actif' | 'inactif')
+      majQs()
+      enregistrerPrefs()
+    })
+  }
+
   const rafale = document.getElementById('pref-rafale') as HTMLInputElement | null
   const rafaleVal = document.getElementById('pref-rafale-val') as HTMLElement | null
   const usine = document.getElementById('pref-usine') as HTMLButtonElement | null
@@ -908,6 +1007,10 @@ export function installPrefs(infosDoc?: InfosDoc): void {
   const refleter = (): void => {
     rafale.value = String(valeurs.rafaleDelaiMs)
     rafaleVal.textContent = libelleRafale()
+    // Les trois de QuickShape avec (A12) : `refleter()` est ce que le bouton
+    // « Valeurs d'usine » appelle, et un contrôle qu'il oublierait garderait à
+    // l'écran une valeur que le modèle n'a plus.
+    majQs()
   }
   refleter()
 
@@ -1014,6 +1117,16 @@ export function prefsSelfTest(saboter = 0): {
   verifier('apparence valide → relue', String(lu('{"v":1,"apparence":"clair"}').apparence), 'clair')
   verifier('apparence inconnue → usine', String(lu('{"v":1,"apparence":"sombree"}').apparence), 'sombre')
   verifier('apparence numérique → usine', String(lu('{"v":1,"apparence":3}').apparence), 'sombre')
+
+  /**
+   * 17-20 : QUICKSHAPE (A12) — un nombre borné, un nombre sur grille, un choix.
+   * Les trois seuls réglages de ce module qui arbitrent un geste DESTRUCTIF :
+   * une base abîmée y coûterait un tracé, pas un détail d'interface.
+   */
+  verifier('qsMaintien absent → usine', lu('{"v":1}').qsMaintienMs, 1000)
+  verifier('qsMaintien sous la borne → borné', lu('{"v":1,"qsMaintienMs":10}').qsMaintienMs, 300)
+  verifier('qsImmobile hors grille → sur grille', lu('{"v":1,"qsImmobilePx":4.6}').qsImmobilePx, 5)
+  verifier('quickShape inconnu → usine', String(lu('{"v":1,"quickShape":"peut-être"}').quickShape), 'actif')
 
   return { saboter, total: details.length, echecs: details.filter((d) => !d.ok).length, details }
 }
