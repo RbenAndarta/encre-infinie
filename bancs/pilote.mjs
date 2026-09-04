@@ -374,3 +374,53 @@ export function contour(sommets, parArete = 12) {
   }
   return out
 }
+
+/**
+ * MAINTIENT LA POINTE POSÉE, en tremblant — le geste qui fait mordre QuickShape.
+ *
+ * Un `pointermove` de 1 px (sous `QS_IMMOBILE_PX` = 3, donc l'horloge
+ * d'immobilité ne repart pas) toutes les `trembleMs`, ce qu'un stylet posé
+ * produit naturellement. L'espacement est SOUS `QS_PRESENCE_MS` (100 ms) : c'est
+ * la condition « la pointe est encore là », et un banc dont la cadence la
+ * raterait déclarerait QuickShape cassé par sa propre lenteur. 15 ms = 6,7× de
+ * marge, ce qui tient sur le MacBook Air 8 Go chargé (le plancher de conception).
+ *
+ * ⚠️ `modif` est porté par CHAQUE événement, pas seulement le premier : les
+ * modificateurs de l'édition de forme sont lus sur l'ÉVÉNEMENT (comme ⇧/⌥ du
+ * marquee et ⌥ du cutter), donc un banc qui ne les porterait qu'au posé ne
+ * testerait rien.
+ *
+ * Déplacée depuis `banc-quickshape.mjs` (tas 2, Task 1) : elle y était locale et
+ * cinq bancs en avaient besoin.
+ */
+export async function maintenirPointe(cdp, x, y, dureeMs, o = {}) {
+  const { type = 'pen', modif = {}, trembleMs = 15 } = o
+  let m = 0
+  if (modif.alt) m |= 1
+  if (modif.ctrl) m |= 2
+  if (modif.meta) m |= 4
+  if (modif.shift) m |= 8
+  const t0 = Date.now()
+  for (let i = 0; Date.now() - t0 < dureeMs; i++) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', button: 'left', buttons: 1, clickCount: 1,
+      pointerType: type, modifiers: m, x: x + (i % 2), y, force: 0.5,
+    })
+    await new Promise((r) => setTimeout(r, trembleMs))
+  }
+}
+
+/** UN SEUL mouvement de la pointe posée, modificateurs compris — l'édition
+ * d'une forme cristallisée se pilote par là. */
+export async function bougerPointe(cdp, x, y, o = {}) {
+  const { type = 'pen', modif = {}, pression = 0.5 } = o
+  let m = 0
+  if (modif.alt) m |= 1
+  if (modif.ctrl) m |= 2
+  if (modif.meta) m |= 4
+  if (modif.shift) m |= 8
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', button: 'left', buttons: 1, clickCount: 1,
+    pointerType: type, modifiers: m, x, y, force: pression,
+  })
+}

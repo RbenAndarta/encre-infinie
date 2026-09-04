@@ -49,7 +49,7 @@ import { fileURLToPath } from 'node:url'
 import { mkdirSync } from 'node:fs'
 
 import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
-import { recharger, choisirOutil, etat, obstacle } from './pilote.mjs'
+import { recharger, choisirOutil, etat, maintenirPointe, obstacle } from './pilote.mjs'
 
 /* ─────────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────────── */
 
@@ -103,20 +103,6 @@ const QS_MAINTIEN_MS = 1000
  * la même, exprimée sur le nouveau chiffre.
  */
 const MAINTIEN_MS = Math.round(QS_MAINTIEN_MS * 1.36)
-/**
- * Espacement des `pointermove` de tremblement pendant le maintien.
- *
- * Sous les 100 ms de `QS_PRESENCE_MS` — c'est LA condition que le correctif
- * ajoute, et un banc qui la raterait déclarerait le neutre cassé par sa propre
- * cadence. 35 ms ne laissaient que 2,9× de marge : sur le MacBook Air 8 Go
- * CHARGÉ (le plancher de conception du projet), un `setTimeout(35)` plus un
- * aller-retour CDP peut franchir les 100 ms et faire rougir le neutre SANS
- * régression. Un neutre qui clignote finit par être lu comme un bug — donc
- * 15 ms, soit 6,7× de marge, et l'intervalle RÉEL est mesuré puis déclaré dans
- * le cas 4 : un banc qui annonce sa propre cadence ne peut plus mentir sur la
- * cause de sa chute.
- */
-const TREMBLE_MS = 15
 
 /** D1 : la pointe qui avance à 4 px/s à l'écran, sans jamais s'arrêter. */
 const LENT_N = 12
@@ -248,30 +234,6 @@ async function gesteAvecTrou(page, cdp, pts, trouMs) {
   const d = pts[pts.length - 1]
   await relacher(cdp, d[0], d[1])
   await frame(page, 3)
-}
-
-/**
- * MAINTIEN À LA POINTE POSÉE — le geste que QuickShape attend.
- *
- * Un `pointermove` de 1 px toutes les `TREMBLE_MS`, exactement ce qu'un stylet
- * pose sur le numériseur quand la main croit ne plus bouger. Rend l'instant où
- * le maintien s'est achevé.
- */
-async function maintenir(cdp, x, y, dureeMs) {
-  const t0 = Date.now()
-  for (let i = 0; Date.now() - t0 < dureeMs; i++) {
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      button: 'left',
-      buttons: 1,
-      clickCount: 1,
-      pointerType: 'pen',
-      x: x + (i % 2),
-      y,
-      force: 0.5,
-    })
-    await new Promise((r) => setTimeout(r, TREMBLE_MS))
-  }
 }
 
 /** Une marche lente et CONTINUE : `n` pas de `pas` px espacés de `ms`. */
@@ -470,7 +432,7 @@ await jouer('BANC QUICKSHAPE — présence de la pointe (n°19, D1-D4, D8)', asy
         if (gene !== null) throw new Error(`cercle masqué : ${gene}`)
         await geste(cdp, pts, { sansRelache: true })
         const d = pts[pts.length - 1]
-        await maintenir(cdp, Math.round(d[0]), Math.round(d[1]), MAINTIEN_MS)
+        await maintenirPointe(cdp, Math.round(d[0]), Math.round(d[1]), MAINTIEN_MS)
         neutreForme = await forme(page)
         const v = await verrou(page)
         await relacher(cdp, Math.round(d[0]), Math.round(d[1]))

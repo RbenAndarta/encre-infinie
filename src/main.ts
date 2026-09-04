@@ -2758,6 +2758,21 @@ let snapScanMs = 0
  * C'est l'hystérésis : on colle à ±1,5° d'un multiple de 15°, on ne lâche qu'à
  * ±3° — sans quoi l'angle vibrerait entre collé et libre au bord du seuil. */
 let xRotCran: number | null = null
+/** Cran de rotation TENU par l'aimant pendant l'édition d'une forme
+ * cristallisée (radians), `null` = libre. Séparé de `xRotCran` : voir
+ * `aimanterQuickShape`. Remis à `null` sur CHAQUE sortie du trait
+ * (leçon n°49) — un cran qui survivrait à son geste collerait le suivant. */
+let qsRotCran: number | null = null
+/**
+ * SORTIE de `aimanterDepuis` — le cran retenu après l'appel, écrit sans
+ * allouer (même motif que `snapDX`/`snapGagnantV`, et même raison : ces
+ * fonctions tournent par `pointermove`, un objet de retour y serait une
+ * allocation par frame de glissement).
+ *
+ * Déclaré ICI, au-dessus de `tools.install`, par la même précaution que tout
+ * ce qui vit en tête de module (leçon n°11) — le typecheck ne voit pas la TDZ.
+ */
+let aimantCran: number | null = null
 const CRAN_15 = Math.PI / 12
 const ROT_AIMANT_ENTREE = (1.5 * Math.PI) / 180
 const ROT_AIMANT_SORTIE = (3 * Math.PI) / 180
@@ -6642,6 +6657,11 @@ function abandonGeste(): void {
 function finQuickShape(): void {
   quickShaped = false
   shapeState = null
+  // Le cran de l'aimant de QuickShape meurt AVEC la forme qu'il tenait : les
+  // trois sites de `shapeState = null` sont ses trois sorties, et il n'en a pas
+  // d'autre (leçon n°49). Un cran resté armé collerait la première rotation du
+  // geste suivant, sans que rien ne l'explique.
+  qsRotCran = null
 }
 
 /**
@@ -13366,26 +13386,61 @@ function corrigerSnapBoite(dx: number, dy: number, alt: boolean): void {
 }
 
 /**
- * L'AIMANT DE ROTATION (T19) — l'angle « colle » aux multiples de 15°.
+ * L'AIMANT DE ROTATION (T19), SANS ÉTAT PROPRE — l'angle « colle » aux
+ * multiples de 15°, ne se laisse attirer qu'à ±1,5° d'un multiple et
+ * n'échappe qu'à ±3°. Sans l'hystérésis, l'angle vibrerait entre collé et
+ * libre pile au bord du seuil : un aimant qui claque au lieu de tenir.
  *
- * Distinct des crans de ⇧ (3E), qui QUANTIFIENT : ici l'angle reste continu et
- * ne se laisse attirer qu'à ±1,5° d'un multiple, avec échappement à ±3°. Sans
- * l'hystérésis, l'angle vibrerait entre collé et libre pile au bord du seuil —
- * un aimant qui claque au lieu de tenir.
+ * Distinct des crans de ⇧ (3E), qui QUANTIFIENT : ici l'angle reste continu.
+ *
+ * ⚠️ EXTRACTION BIT-IDENTIQUE (tas 2, Task 1) : mêmes opérations, même ordre,
+ * mêmes constantes. Le cran TENU entre en paramètre et le cran RETENU sort par
+ * `aimantCran`, ce qui permet à deux gestes qui ne se rencontrent jamais — la
+ * rotation d'une sélection, la rotation d'une forme cristallisée — de partager
+ * l'algorithme sans partager la variable. Deux copies de l'hystérésis auraient
+ * divergé au premier réglage appliqué à une seule (leçon n°66).
+ *
+ * La version d'origine remettait le porteur à `null` AVANT de tester l'entrée
+ * (`xRotCran = null` puis, le cas échéant, `xRotCran = cran`) ; ici le porteur
+ * n'est écrit qu'une fois, par l'appelant. Aucun code ne s'exécute entre les
+ * deux écritures — `aimanterDepuis` ne lit que son paramètre —, donc les trois
+ * sorties rendent exactement la même valeur et laissent exactement le même
+ * cran tenu.
  */
-function aimanterAngle(ang: number): number {
-  if (xRotCran !== null) {
-    const e = ang - xRotCran
-    if ((e < 0 ? -e : e) <= ROT_AIMANT_SORTIE) return xRotCran
-    xRotCran = null
+function aimanterDepuis(ang: number, cranTenu: number | null): number {
+  if (cranTenu !== null) {
+    const e = ang - cranTenu
+    if ((e < 0 ? -e : e) <= ROT_AIMANT_SORTIE) {
+      aimantCran = cranTenu
+      return cranTenu
+    }
   }
   const cran = Math.round(ang / CRAN_15) * CRAN_15
   const d = ang - cran
   if ((d < 0 ? -d : d) <= ROT_AIMANT_ENTREE) {
-    xRotCran = cran
+    aimantCran = cran
     return cran
   }
+  aimantCran = null
   return ang
+}
+
+/** L'aimant de la BOÎTE DE TRANSFORMATION — le porteur d'état d'origine, et
+ * ses deux appelants (`boxrot`, `rotate`) n'ont pas changé d'une ligne. */
+function aimanterAngle(ang: number): number {
+  const a = aimanterDepuis(ang, xRotCran)
+  xRotCran = aimantCran
+  return a
+}
+
+/** Le MÊME aimant, sur le cran de QUICKSHAPE — un second porteur, jamais un
+ * second algorithme. Les deux gestes s'excluent (l'un tient une sélection,
+ * l'autre tient un trait en cours), mais partager la variable ferait qu'une
+ * forme relâchée sur un cran collerait la rotation suivante d'une sélection. */
+function aimanterQuickShape(ang: number): number {
+  const a = aimanterDepuis(ang, qsRotCran)
+  qsRotCran = aimantCran
+  return a
 }
 
 /**
@@ -16756,6 +16811,7 @@ surface.addEventListener('pointerdown', (e) => {
   liveDirty = true
   quickShaped = false
   shapeState = null
+  qsRotCran = null // le cran de l'aimant meurt avec la forme (leçon n°49)
   holdX = e.clientX
   holdY = e.clientY
   // Les DEUX horloges partent du posé : un trait qui vient de naître a une
@@ -16976,7 +17032,43 @@ surface.addEventListener('pointermove', (e) => {
   if (quickShaped && shapeState) {
     const st = shapeState
     if (st.kind === 'line') {
-      livePoints = linePoints(st.x0, st.y0, e.clientX, e.clientY, st.press)
+      /**
+       * ⇧ (ou Ctrl) = CRANS DE 15° SUR L'ANGLE — la convention 3E du dépôt,
+       * la même que `boxrot` et `rotate` (`main.ts`, deux `Math.round(ang /
+       * CRAN_15) * CRAN_15`). Une ligne cristallisée n'avait jusqu'ici AUCUN
+       * modificateur : la mettre à l'horizontale demandait une main parfaite.
+       *
+       * ⚠️ C'EST L'ANGLE QUI EST CRANTÉ, PAS LE POINT. La longueur du geste est
+       * conservée et l'extrémité tourne autour de l'ancre : projeter la pointe
+       * sur la droite crantée (l'autre implémentation possible) raccourcirait
+       * la ligne à mesure qu'on s'écarte du cran, ce qui donne l'impression que
+       * la forme rétrécit quand on tient ⇧.
+       *
+       * Le modificateur est lu sur l'ÉVÉNEMENT, jamais latché au posé : il
+       * s'applique et se retire en cours de geste, comme ⇧/⌥ du marquee et ⌥ du
+       * cutter. Le prix est nul — cette branche sort par `return` bien avant le
+       * code d'ingestion, donc rien n'est ajouté au tracé ordinaire.
+       *
+       * Toutes les grandeurs sont en px ÉCRAN (`e.clientX/Y` comme `st.x0/y0`,
+       * l'édition de forme travaille dans ce référentiel) et l'angle en
+       * RADIANS, comme `CRAN_15` (leçon n°50).
+       *
+       * Longueur nulle gardée explicitement : `atan2(0, 0)` rend 0, donc une
+       * pointe revenue exactement sur l'ancre sauterait à l'horizontale.
+       */
+      let lx = e.clientX
+      let ly = e.clientY
+      if (e.shiftKey || e.ctrlKey) {
+        const dx = lx - st.x0
+        const dy = ly - st.y0
+        const l = Math.hypot(dx, dy)
+        if (l > 0) {
+          const a = Math.round(Math.atan2(dy, dx) / CRAN_15) * CRAN_15
+          lx = st.x0 + Math.cos(a) * l
+          ly = st.y0 + Math.sin(a) * l
+        }
+      }
+      livePoints = linePoints(st.x0, st.y0, lx, ly, st.press)
     } else if (st.kind === 'poly' || st.kind === 'arc') {
       /**
        * LES FORMES DE LA 8.6 s'éditent par une SIMILITUDE autour de leur
@@ -17004,6 +17096,12 @@ surface.addEventListener('pointermove', (e) => {
           st.rotBase = st.rot
         }
         rot = st.rotBase + (a - st.rotStart)
+        // AIMANT DOUX sur l'angle, et seulement sous `magnetisme` — la même
+        // condition qu'aux deux sites de la boîte de transformation
+        // (`main.ts`, `else if (magnetisme) ang = aimanterAngle(ang)`). Éteint
+        // par défaut : cette tranche ne change AUCUN comportement que Reda n'a
+        // pas allumé lui-même. Les deux membres sont en RADIANS.
+        if (magnetisme) rot = aimanterQuickShape(rot)
         st.rot = rot
         k = st.echelle
       } else {
@@ -17031,7 +17129,12 @@ surface.addEventListener('pointermove', (e) => {
         st.rotStart = a
         st.rotBase = st.rot
       }
-      st.rot = st.rotBase + (a - st.rotStart)
+      // Le MÊME aimant que la branche poly/arc, sous la MÊME condition : les
+      // deux familles de formes tournent avec la même grammaire, elles doivent
+      // coller avec le même aimant (leçon n°66).
+      let rot = st.rotBase + (a - st.rotStart)
+      if (magnetisme) rot = aimanterQuickShape(rot)
+      st.rot = rot
       livePoints = ellipsePoints(st.ex, st.ey, st.curRx, st.curRy, st.a0, st.dir, st.press, st.rot)
     } else {
       st.rotating = false
@@ -17766,6 +17869,7 @@ function vifDebut(o: {
   assistArme = false
   quickShaped = false
   shapeState = null
+  qsRotCran = null // le cran de l'aimant meurt avec la forme (leçon n°49)
   vifRuban = [[o.x, o.y, o.p]]
   // LA POSE DE RÉFÉRENCE, prise ici et relue à chaque frame. `noeudVersEcran`
   // remplit `vueX/vueY/vueZoom` pour ce nœud — c'est la projection ELLE-MÊME
