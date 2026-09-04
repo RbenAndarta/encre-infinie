@@ -1,4 +1,4 @@
-import { BASE_DEFAUT } from './persist'
+import { BASE_DEFAUT, SecoursSansSource, abandonnerSecours, ecrireSecours, promouvoirSecours } from './persist'
 import { enregistrerPanneauPlein, fermerPanneauxPleins } from './panneaux'
 import { closeQuick } from './quickmenu'
 
@@ -851,6 +851,17 @@ async function dupliquerDoc(source: DocEntree): Promise<void> {
   }
 }
 
+/** Jette la copie prise pour une suppression qui n'a pas abouti. Un échec
+ * d'abandon ne doit PAS remplacer, dans le toast, la raison pour laquelle la
+ * suppression a échoué : il se trace, il ne parle pas. */
+async function jeterAttente(nom: string): Promise<void> {
+  try {
+    await abandonnerSecours()
+  } catch (err) {
+    console.warn(`[encre] galerie : la copie en attente de « ${nom} » n’a pas pu être jetée`, err)
+  }
+}
+
 /**
  * SUPPRESSION — refusée sur le document OUVERT, et c'est un choix.
  *
@@ -884,17 +895,74 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
   }
   occupe = true
   rendre()
+  /** Une copie de secours a-t-elle été prise pour CETTE suppression ? Une
+   * variable locale, et pas un état de module : elle ne survit pas à l'appel,
+   * donc aucune sortie de geste n'a à la remettre à faux. Elle ne sert qu'à
+   * dire la vérité dans le toast — « supprimé » ne dit pas la même chose selon
+   * qu'il reste une copie ou non. */
+  let copiePrise = false
   try {
     if (e.base !== '') {
+      /**
+       * A27 — LA COPIE AVANT LA DESTRUCTION, et c'est le seul geste de cette
+       * application qui détruise un document pour de bon. La bascule prend déjà
+       * une copie depuis la 7.4 (en mémoire de session, ce qui suffit là où
+       * rien n'est détruit) ; la suppression, elle, appelait `deleteDatabase`
+       * sans rien laisser derrière — le mur n°7 de la vague 7, et la leçon n°36
+       * a déjà coûté un trait à Reda.
+       *
+       * Un ÉCHEC DE COPIE ANNULE LA SUPPRESSION. C'est l'ordre qui fait la
+       * garantie : détruire d'abord et copier ensuite serait une copie de ce
+       * qui n'existe plus, et copier « au mieux » sans vérifier serait une
+       * promesse qu'on ne tient pas.
+       *
+       * L'EXCEPTION, et elle est nommée : une base ABSENTE n'est pas un échec
+       * de copie, c'est une absence de sujet. Refuser d'y toucher enfermerait
+       * l'utilisateur avec une ligne fantôme qu'aucun geste ne peut plus
+       * retirer. On supprime alors le catalogue, et on le DIT.
+       */
+      let enAttente = false
+      try {
+        await ecrireSecours(e.base, e.nom)
+        enAttente = true
+      } catch (err) {
+        if (!(err instanceof SecoursSansSource)) {
+          hote?.toast(
+            `Suppression annulée — la copie de secours a échoué (${err instanceof Error ? err.message : String(err)})`,
+          )
+          return
+        }
+        console.warn(`[encre] galerie : « ${e.nom} » supprimé sans copie —`, err)
+      }
       const r = await supprimerBase(e.base)
       if (!r.ok) {
+        // RIEN N'A ÉTÉ DÉTRUIT (autre onglet, ou base muette) : la copie prise
+        // à l'instant est jetée et la réserve PRÉCÉDENTE reste celle qu'elle
+        // était. Sacrifier le filet d'un geste destructeur à un geste qui n'a
+        // rien détruit serait le pire des échanges.
+        if (enAttente) await jeterAttente(e.nom)
         hote?.toast(`Suppression impossible — ${r.erreur ?? 'raison inconnue'}`)
         return
+      }
+      if (enAttente) {
+        // La base n'existe plus : la copie devient la réserve. Un échec de
+        // publication laisse le document détruit sans filet — il se DIT, mais
+        // il ne peut plus rien annuler.
+        try {
+          await promouvoirSecours()
+          copiePrise = true
+        } catch (err) {
+          console.warn(`[encre] galerie : la copie de « ${e.nom} » n’a pas pu être publiée`, err)
+        }
       }
     }
     await ecrireIndex((docs) => docs.delete(e.id))
     entrees = entrees.filter((x) => x.id !== e.id)
-    hote?.toast(`« ${e.nom} » supprimé`)
+    hote?.toast(
+      copiePrise
+        ? `« ${e.nom} » supprimé — une copie de secours est gardée jusqu’à la prochaine suppression`
+        : `« ${e.nom} » supprimé — aucune copie de secours n’a pu être gardée`,
+    )
   } catch (err) {
     hote?.toast(`Suppression impossible — ${err instanceof Error ? err.message : String(err)}`)
   } finally {

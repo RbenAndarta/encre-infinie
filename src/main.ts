@@ -448,6 +448,7 @@ import {
 import { History, type HistoryHooks, type HistoryOp, type StrokeGeom } from './history'
 import {
   CLES_META_API, Persistence, detientVerrouEcriture, prendreVerrouEcriture, OuvertureBloquee,
+  infoSecours, oublierSecours,
   type CleMetaApi,
 } from './persist'
 import {
@@ -26110,6 +26111,22 @@ app.ticker.add(
    */
   galerie: () => galerieEtat(),
   galerieOps: galerieBanc,
+  /**
+   * LA COPIE DE SECOURS (A27) — lecture de la réserve et rejet. Ce sont les
+   * fonctions de `persist.ts` elles-mêmes, celles que la sortie de la Task 8
+   * appellera, jamais un chemin parallèle : un banc ne doit pas pouvoir prouver
+   * un chemin que l'utilisateur n'a pas. La sonde n'expose PAS
+   * `restaurerSecours` : rien ne la déclenche encore, et une sonde qui offrirait
+   * une porte inexistante ferait exactement ce mensonge-là.
+   *
+   * `info()` lit LE DISQUE à chaque appel — c'est ce qui rend la survie à la
+   * session mesurable (la copie de bascule, elle, vivait en mémoire de session
+   * et ne survivait pas à un rechargement).
+   */
+  secoursOps: {
+    info: () => infoSecours(),
+    oublier: () => oublierSecours(),
+  },
   /**
    * T5a — L'ÉTAT D'ÉCRITURE de la session (le banc de persistance en vit) :
    * qui écrit, pourquoi pas, et le compte des préservés — la vérité que le

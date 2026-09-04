@@ -1346,3 +1346,715 @@ export function prendreVerrouEcriture(base: string): Promise<boolean> {
 export function detientVerrouEcriture(): boolean {
   return relacherVerrou !== null
 }
+
+/* ═══════════ LA COPIE DE SECOURS SUR DISQUE (tas 2, A27) ═══════════ */
+
+/**
+ * COPIE BRUTE D'UNE BASE, store à store — et non un `.encre`.
+ *
+ * `copieSecurite()` de `main.ts` sérialise le document EN MÉMOIRE : elle ne
+ * peut donc copier que le document OUVERT. La suppression, elle, détruit un
+ * document qui n'est PAS ouvert (la Galerie la refuse sur le courant), et il
+ * n'existe aucun moyen d'en obtenir un `.encre` sans l'ouvrir — c'est-à-dire
+ * sans faire, pour sauvegarder, exactement le geste risqué qu'on veut éviter.
+ *
+ * Une copie d'enregistrements bruts n'a pas ce problème et n'invente aucun
+ * format : ce qui sort de `getAll` rentre par `put`, et une base restaurée est
+ * celle qui a été copiée. Le prix est nommé : la copie ne SAIT pas ce qu'elle
+ * contient au-delà du compte d'enregistrements, et elle ne se relit donc pas
+ * comme un document tant qu'elle n'est pas restaurée.
+ *
+ * ⚠️ UN ENREGISTREMENT PAR ENREGISTREMENT, jamais une valeur unique qui les
+ * porterait tous (constat 1 de la garde). La sérialisation structurée d'une
+ * valeur IndexedDB se fait SYNCHRONEMENT sur le thread principal : un document
+ * de 240 Mo écrit en un seul `put` gèlerait l'onglet le temps de la
+ * sérialisation, paierait deux fois le document en mémoire, et se ferait
+ * refuser par Chromium bien avant le quota, sous un nom d'erreur qui ne parle
+ * pas de place. Un `put` par enregistrement, c'est exactement ce que fait
+ * `copierBase` (`galerie.ts`) depuis la 7.4.
+ *
+ * ⚠️ HORS DU CHEMIN CHAUD, par construction : rien ici n'est appelé par un
+ * handler de pointeur, par le ticker ni par la tessellation. Le seul appelant
+ * de `ecrireSecours` est `supprimerDoc` (galerie.ts), c'est-à-dire un clic sur
+ * un panneau modal qui a déjà arrêté le dessin.
+ */
+
+/** La base de la réserve. Une base À PART, et c'est délibéré : la copie ne doit
+ * vivre ni dans la base qu'on s'apprête à détruire, ni dans l'index de la
+ * Galerie — qui peut lui-même être abîmé (`alertesIndex`) et qui n'est qu'un
+ * catalogue. */
+export const BASE_SECOURS = 'encre-secours'
+const SECOURS_VERSION = 1
+/** Le store des enregistrements copiés, clefs `[slot, nomStore, rang]`. */
+const STORE_COPIES = 'copies'
+/**
+ * … et celui des FICHES, une par emplacement (`'courant'`, `'attente'`).
+ *
+ * DEUX stores et non un seul : `infoSecours()` est une lecture d'affichage
+ * (« y a-t-il quelque chose en réserve, et quoi ? »). Rangée avec les
+ * enregistrements, la fiche aurait obligé à les parcourir tous pour lire quatre
+ * champs. Elle est écrite et effacée dans les MÊMES transactions qu'eux, donc
+ * ils ne peuvent pas diverger ; et `infoSecours` ne croit la fiche que si le
+ * store des copies porte réellement quelque chose (leçon n°48 : la fiche est un
+ * rendu, les enregistrements sont la vérité).
+ */
+const STORE_INFOS = 'infos'
+/** La fiche PUBLIÉE : celle d'une copie dont la suppression a réussi. */
+const FICHE_COURANT = 'courant'
+/**
+ * La fiche EN ATTENTE : celle d'une copie prise, dont la suppression n'a pas
+ * encore abouti. Elle ne devient jamais visible de `infoSecours`.
+ *
+ * ⚠️ C'EST LE CŒUR DU CONSTAT 2 DE LA GARDE. `supprimerBase` peut échouer (un
+ * autre onglet tient la base, ou elle ne répond pas en 3 s) : le document n'est
+ * alors PAS détruit. Écrire la copie directement en `'courant'` aurait, dans ce
+ * cas, effacé la copie de secours de la suppression PRÉCÉDENTE — c'est-à-dire
+ * sacrifié le seul filet d'un geste destructeur à un geste qui n'a rien
+ * détruit. On écrit donc à côté, et on ne promeut qu'après le `deleteDatabase`
+ * réussi.
+ */
+const FICHE_ATTENTE = 'attente'
+/**
+ * Les DEUX emplacements d'enregistrements, et il n'en faut pas plus : la
+ * réserve publiée occupe l'un, la copie en attente occupe l'autre, et une copie
+ * neuve prend toujours celui que la fiche courante n'utilise pas. Deux noms
+ * fixes plutôt qu'un jeton unique : rien à faire expirer, rien à purger, et
+ * l'emplacement repris est vidé avant d'être réécrit — un abandon qui aurait
+ * laissé des enregistrements derrière lui ne peut donc pas s'accumuler.
+ */
+const SLOTS = ['a', 'b'] as const
+type Slot = (typeof SLOTS)[number]
+/** Le store dont le compte fait le `traits` de la fiche : c'est la seule chose
+ * qu'une copie brute sache dire d'elle-même sans être restaurée. */
+const STORE_TRAITS = 'strokes'
+/** Enregistrements relus d'un coup par `restaurerSecours`. Un plafond de
+ * MÉMOIRE, pas un réglage de vitesse : c'est ce qui borne le pic d'une
+ * restauration de gros document. */
+const LOT_RESTAURATION = 500
+
+export interface InfoSecours {
+  /** Le nom de la base copiée. */
+  base: string
+  /** Le nom du document, tel que la Galerie l'affiche. */
+  nom: string
+  /** `Date.now()` de la copie. */
+  quand: number
+  /**
+   * Enregistrements du store `strokes` — un COMPTE, pas une taille.
+   *
+   * ⚠️ Des ENREGISTREMENTS, donc les effacés compris (`deleted: true`, que le
+   * chargement purge) : c'est le compte de ce que la copie CONTIENT, pas celui
+   * des traits qu'un document rouvert montrerait. Le dire ici est la moitié du
+   * travail ; la Task 8, qui l'affiche, doit le formuler sans promettre l'autre
+   * chiffre (leçon n°48 — un compte de rendu et un compte de document ne sont
+   * pas la même grandeur).
+   */
+  traits: number
+}
+
+/** Un enregistrement copié, AVEC sa clef : les stores à clef externe (`meta`)
+ * la perdraient sinon, et une méta sans sa clef n'est plus une méta. */
+interface EnregSecours {
+  clef: IDBValidKey
+  valeur: unknown
+}
+
+/** Un store copié, avec de quoi le RECRÉER à l'identique. `keyPath` décide, à
+ * la restauration, entre `put(valeur)` et `put(valeur, clef)` : se tromper
+ * ferait rejeter tout le lot par la base. */
+interface DescStore {
+  nom: string
+  keyPath: string | string[] | null
+  autoIncrement: boolean
+  /** Enregistrements écrits pour ce store — le banc et la restauration s'y
+   * fient plutôt que de recompter les clefs. */
+  compte: number
+}
+
+/** La FICHE : tout ce qu'on sait d'une copie sans lire ses enregistrements. */
+interface FicheSecours {
+  base: string
+  nom: string
+  quand: number
+  traits: number
+  /** La version de la base SOURCE, pour rouvrir la restaurée à l'identique.
+   * Aujourd'hui toujours `DB_VERSION`, mais la copie ne le suppose pas. */
+  version: number
+  /** L'emplacement où vivent ses enregistrements. */
+  slot: Slot
+  /** TOUS les stores de la source, ÉNUMÉRÉS (`objectStoreNames`) et jamais
+   * nommés en dur : le jour où le format gagne un store, une copie qui
+   * connaîtrait la liste par cœur le laisserait derrière elle en silence. */
+  stores: DescStore[]
+}
+
+/**
+ * LA BASE À COPIER N'EXISTE PAS — distinct d'un échec de copie, et il faut
+ * bien les distinguer : une entrée de catalogue qui désigne une base absente
+ * (base jamais créée, ou détruite par ailleurs) doit rester SUPPRIMABLE.
+ * Refuser sa suppression au motif qu'on n'a pas pu copier ce qui n'existe pas
+ * enfermerait l'utilisateur avec une ligne fantôme qu'il ne peut plus retirer.
+ */
+export class SecoursSansSource extends Error {}
+
+/**
+ * TOUTES LES CLEFS D'UN EMPLACEMENT, en une plage.
+ *
+ * L'ordre des clefs d'IndexedDB fait le travail : un tableau plus court vient
+ * avant son prolongement (`['a'] < ['a', 'strokes', 0]`) et un tableau vient
+ * après toute chaîne (`['a', 'strokes', 0] < ['a', []]`). La plage couvre donc
+ * exactement les enregistrements de `slot`, et jamais ceux de l'autre.
+ */
+const plageSlot = (slot: Slot): IDBKeyRange => IDBKeyRange.bound([slot], [slot, []])
+
+/**
+ * LE REFUS D'UNE BASE, DIT EN FRANÇAIS ET AVEC SA SORTIE.
+ *
+ * Le message finit dans un toast de la Galerie : y laisser passer le
+ * `DOMException` du navigateur donnerait « la copie de secours a échoué (The
+ * quota has been exceeded.) », une phrase anglaise qui ne dit pas quoi faire.
+ * Le nom technique est gardé entre parenthèses — il sert au diagnostic, il ne
+ * porte pas le message.
+ */
+function refusBase(err: unknown, defaut: string): Error {
+  const nom = err instanceof DOMException || err instanceof Error ? err.name : ''
+  if (nom === 'QuotaExceededError') {
+    return new Error(
+      'il n’y a plus de place pour la copie de secours — libère de l’espace disque, puis réessaie',
+    )
+  }
+  if (nom === 'VersionError') {
+    return new Error('ce document a été écrit par une version plus récente de l’application')
+  }
+  if (nom === 'InvalidStateError' || nom === 'TransactionInactiveError') {
+    return new Error('la connexion à la base a été fermée en cours de route — recharge la page, puis réessaie')
+  }
+  if (nom === 'UnknownError') {
+    return new Error('le navigateur a refusé d’écrire sur le disque (espace insuffisant ?) — libère de la place, puis réessaie')
+  }
+  return new Error(nom === '' ? defaut : `${defaut} (${nom})`)
+}
+
+/**
+ * L'OUVERTURE DE LA RÉSERVE. Elle ne passe pas par `openDb` pour deux raisons :
+ * `openDb` crée `strokes`/`meta`, qui n'ont rien à faire ici, et c'est le
+ * chemin d'ouverture du DOCUMENT au démarrage — on ne l'élargit pas pour une
+ * réserve. La discipline, elle, est la même (trois sorties, `onblocked`
+ * obligatoire) : une promesse qui ne se règle jamais n'est pas une attente,
+ * c'est une panne muette.
+ */
+function ouvrirSecours(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(BASE_SECOURS, SECOURS_VERSION)
+    let regle = false
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(STORE_COPIES)) db.createObjectStore(STORE_COPIES)
+      if (!db.objectStoreNames.contains(STORE_INFOS)) db.createObjectStore(STORE_INFOS)
+    }
+    req.onsuccess = () => {
+      if (regle) {
+        req.result.close()
+        return
+      }
+      regle = true
+      resolve(req.result)
+    }
+    req.onerror = () => {
+      if (regle) return
+      regle = true
+      reject(refusBase(req.error, 'la base de secours a refusé de s’ouvrir'))
+    }
+    req.onblocked = () => {
+      if (regle) return
+      regle = true
+      reject(new Error('la base de secours est tenue par une autre fenêtre — ferme les autres onglets'))
+    }
+  })
+}
+
+/**
+ * OUVRIR LA SOURCE, SANS LA CRÉER. `indexedDB.open` créerait une base vide si
+ * elle n'existe pas : on la détecte (`upgradeneeded` sur une base qu'on n'a pas
+ * demandé de migrer), on efface ce qu'on vient de faire naître — EN ATTENDANT
+ * QUE L'EFFACEMENT ABOUTISSE (constat 6 de la garde : une base vide restée là
+ * ferait passer la copie suivante pour valide, avec ses zéro store et ses zéro
+ * trait) — et on le DIT. Copier une base fantôme rendrait une réserve vide qui
+ * se prendrait pour une sauvegarde.
+ *
+ * Aucune version demandée : la source s'ouvre à celle qu'elle a. Exiger un
+ * numéro ferait échouer l'ouverture d'une base plus récente (`VersionError`) —
+ * c'est-à-dire refuser de copier précisément un document qu'on ne sait pas lire.
+ */
+function ouvrirSource(nom: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(nom)
+    let creee = false
+    let regle = false
+    req.onupgradeneeded = () => {
+      creee = true
+    }
+    req.onsuccess = () => {
+      if (regle) {
+        req.result.close()
+        return
+      }
+      regle = true
+      if (!creee) {
+        resolve(req.result)
+        return
+      }
+      req.result.close()
+      const sup = indexedDB.deleteDatabase(nom)
+      const fini = (suite: string): void => {
+        reject(new SecoursSansSource(`la base « ${nom} » est introuvable${suite}`))
+      }
+      sup.onsuccess = () => fini('')
+      sup.onerror = () =>
+        fini(` (et la base vide créée en la cherchant n’a pas pu être effacée : ${sup.error?.name ?? 'refus'})`)
+      sup.onblocked = () => fini(' (et la base vide créée en la cherchant est restée, tenue par une autre fenêtre)')
+    }
+    req.onerror = () => {
+      if (regle) return
+      regle = true
+      reject(refusBase(req.error, `la base « ${nom} » a refusé de s’ouvrir`))
+    }
+    req.onblocked = () => {
+      if (regle) return
+      regle = true
+      reject(new Error(`la base « ${nom} » est tenue par une autre fenêtre — ferme-la puis réessaie`))
+    }
+  })
+}
+
+/** La fiche d'un emplacement, telle qu'elle est sur le disque (non validée). */
+function lireFiche(db: IDBDatabase, cle: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_INFOS, 'readonly')
+    const g = tx.objectStore(STORE_INFOS).get(cle)
+    tx.oncomplete = () => resolve(g.result as unknown)
+    tx.onerror = () => reject(refusBase(tx.error, 'lecture de la réserve refusée'))
+    tx.onabort = () => reject(refusBase(tx.error, 'lecture de la réserve interrompue'))
+  })
+}
+
+/** Relecture DÉFENSIVE d'une fiche (leçon n°80) : ce qui vient du disque est
+ * une donnée étrangère, y compris quand c'est nous qui l'avons écrite. */
+function ficheValide(brut: unknown): FicheSecours | null {
+  if (typeof brut !== 'object' || brut === null) return null
+  const o = brut as Record<string, unknown>
+  if (typeof o.base !== 'string' || typeof o.nom !== 'string') return null
+  if (typeof o.quand !== 'number' || typeof o.traits !== 'number') return null
+  if (typeof o.version !== 'number' || o.version < 1) return null
+  if (typeof o.slot !== 'string' || !SLOTS.includes(o.slot as Slot)) return null
+  if (!Array.isArray(o.stores)) return null
+  const stores: DescStore[] = []
+  for (const s of o.stores as unknown[]) {
+    if (typeof s !== 'object' || s === null) return null
+    const t = s as Record<string, unknown>
+    if (typeof t.nom !== 'string' || typeof t.compte !== 'number') return null
+    const kp = t.keyPath
+    const keyPath =
+      typeof kp === 'string' || (Array.isArray(kp) && kp.every((x) => typeof x === 'string'))
+        ? (kp as string | string[])
+        : null
+    stores.push({ nom: t.nom, keyPath, autoIncrement: t.autoIncrement === true, compte: t.compte })
+  }
+  return {
+    base: o.base,
+    nom: o.nom,
+    quand: o.quand,
+    traits: o.traits,
+    version: o.version,
+    slot: o.slot as Slot,
+    stores,
+  }
+}
+
+/**
+ * Copie la base `base` dans la base de secours, EN ATTENTE de publication.
+ * Rend l'info écrite, ou JETTE.
+ *
+ * ⚠️ L'APPELANT DOIT CONCLURE : `promouvoirSecours()` quand la destruction a
+ * réussi, `abandonnerSecours()` quand elle a échoué. Sans quoi la copie reste
+ * en attente — invisible de `infoSecours`, et écrasée à la tentative suivante.
+ * C'est le prix de la garantie du constat 2 : la réserve publiée n'est jamais
+ * touchée par une suppression qui n'aboutit pas.
+ *
+ * ⚠️ La source est refermée AVANT que l'appelant ne détruise quoi que ce soit :
+ * une connexion laissée ouverte ferait BLOQUER le `deleteDatabase` qui suit, et
+ * la suppression échouerait à cause de sa propre sauvegarde.
+ */
+export async function ecrireSecours(base: string, nom: string): Promise<InfoSecours> {
+  try {
+    const src = await ouvrirSource(base)
+    const stores: DescStore[] = []
+    const enregs = new Map<string, EnregSecours[]>()
+    const version = src.version
+    try {
+      const noms = Array.from(src.objectStoreNames)
+      // Une transaction de portée VIDE jette : une base sans aucun store se
+      // copie en zéro store, ce qui est fidèle.
+      if (noms.length > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const tx = src.transaction(noms, 'readonly')
+          const attente: Array<{
+            d: DescStore
+            valeurs: IDBRequest<unknown[]>
+            clefs: IDBRequest<IDBValidKey[]>
+          }> = []
+          for (const n of noms) {
+            const st = tx.objectStore(n)
+            const d: DescStore = {
+              nom: n,
+              // `keyPath` est typé non-nul par le DOM alors qu'il vaut `null`
+              // sur un store à clef externe (`meta`) : la lecture est ramenée
+              // à la vérité d'exécution.
+              keyPath: (st.keyPath as string | string[] | null) ?? null,
+              autoIncrement: st.autoIncrement,
+              compte: 0,
+            }
+            stores.push(d)
+            // Les deux requêtes parcourent le MÊME store dans l'ordre croissant
+            // des clefs : leurs index se correspondent un à un.
+            attente.push({ d, valeurs: st.getAll(), clefs: st.getAllKeys() })
+          }
+          tx.oncomplete = () => {
+            for (const a of attente) {
+              const v = (a.valeurs.result as unknown[] | undefined) ?? []
+              const k = a.clefs.result ?? []
+              if (v.length !== k.length) {
+                console.warn(
+                  `[encre] secours : ${a.d.nom} — ${v.length} valeur(s) pour ${k.length} clef(s), la copie est tronquée`,
+                )
+              }
+              const c = Math.min(v.length, k.length)
+              const lot: EnregSecours[] = []
+              for (let i = 0; i < c; i++) lot.push({ clef: k[i]!, valeur: v[i] })
+              a.d.compte = lot.length
+              enregs.set(a.d.nom, lot)
+            }
+            resolve()
+          }
+          tx.onerror = () => reject(refusBase(tx.error, 'lecture de la base refusée'))
+          tx.onabort = () => reject(refusBase(tx.error, 'lecture de la base interrompue'))
+        })
+      }
+    } finally {
+      src.close()
+    }
+    const db = await ouvrirSecours()
+    try {
+      // L'emplacement NEUF est celui que la réserve publiée n'occupe pas : la
+      // copie précédente reste lisible pendant toute l'écriture de la nouvelle.
+      const publiee = ficheValide(await lireFiche(db, FICHE_COURANT))
+      const slot: Slot = publiee !== null && publiee.slot === 'a' ? 'b' : 'a'
+      const fiche: FicheSecours = {
+        base,
+        nom,
+        quand: Date.now(),
+        traits: stores.find((s) => s.nom === STORE_TRAITS)?.compte ?? 0,
+        version,
+        slot,
+        stores,
+      }
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORE_COPIES, STORE_INFOS], 'readwrite')
+        const cop = tx.objectStore(STORE_COPIES)
+        // L'emplacement repris est VIDÉ d'abord, dans la même transaction : une
+        // tentative abandonnée n'y laisse jamais de restes qui s'ajouteraient
+        // aux enregistrements neufs.
+        cop.delete(plageSlot(slot))
+        for (const d of stores) {
+          const lot = enregs.get(d.nom) ?? []
+          // UN `put` PAR ENREGISTREMENT (constat 1) : N sérialisations
+          // indépendantes, comme `copierBase`, et jamais une valeur géante.
+          for (let i = 0; i < lot.length; i++) cop.put(lot[i], [slot, d.nom, i])
+        }
+        tx.objectStore(STORE_INFOS).put(fiche, FICHE_ATTENTE)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(refusBase(tx.error, 'écriture de la copie refusée'))
+        tx.onabort = () => reject(refusBase(tx.error, 'écriture de la copie interrompue'))
+      })
+      return { base: fiche.base, nom: fiche.nom, quand: fiche.quand, traits: fiche.traits }
+    } finally {
+      db.close()
+    }
+  } catch (err) {
+    console.warn(`[encre] secours : la copie de « ${base} » a échoué`, err)
+    throw err
+  }
+}
+
+/**
+ * PUBLIE la copie en attente : elle devient la réserve, et l'ancienne est
+ * effacée. Appelée UNIQUEMENT après une destruction réussie.
+ *
+ * Une transaction courte : deux écritures de fiche et un effacement de plage,
+ * aucun enregistrement recopié — promouvoir ne doit pas coûter une seconde
+ * copie du document.
+ */
+export async function promouvoirSecours(): Promise<void> {
+  const db = await ouvrirSecours()
+  try {
+    const attente = ficheValide(await lireFiche(db, FICHE_ATTENTE))
+    if (attente === null) throw new Error('aucune copie en attente à publier')
+    const publiee = ficheValide(await lireFiche(db, FICHE_COURANT))
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_COPIES, STORE_INFOS], 'readwrite')
+      const inf = tx.objectStore(STORE_INFOS)
+      inf.put(attente, FICHE_COURANT)
+      inf.delete(FICHE_ATTENTE)
+      // L'ancienne réserve part APRÈS que la neuve soit publiée, dans la même
+      // transaction : à aucun instant observable il n'y a zéro copie.
+      if (publiee !== null && publiee.slot !== attente.slot) {
+        tx.objectStore(STORE_COPIES).delete(plageSlot(publiee.slot))
+      }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(refusBase(tx.error, 'publication de la copie refusée'))
+      tx.onabort = () => reject(refusBase(tx.error, 'publication de la copie interrompue'))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * JETTE la copie en attente : la réserve publiée n'a pas bougé. Appelée quand
+ * la destruction a échoué — c'est elle qui tient la promesse du constat 2.
+ */
+export async function abandonnerSecours(): Promise<void> {
+  const db = await ouvrirSecours()
+  try {
+    const attente = ficheValide(await lireFiche(db, FICHE_ATTENTE))
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_COPIES, STORE_INFOS], 'readwrite')
+      tx.objectStore(STORE_INFOS).delete(FICHE_ATTENTE)
+      if (attente !== null) tx.objectStore(STORE_COPIES).delete(plageSlot(attente.slot))
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(refusBase(tx.error, 'abandon de la copie refusé'))
+      tx.onabort = () => reject(refusBase(tx.error, 'abandon de la copie interrompu'))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * L'info de la copie en réserve, ou `null` s'il n'y en a pas.
+ *
+ * `null` veut dire « rien en réserve », et RIEN D'AUTRE : une réserve
+ * illisible se NOMME (`console.warn`) puis se rend `null` faute de pouvoir en
+ * faire une offre, mais une réserve qu'on n'a pas pu OUVRIR jette — dire
+ * « aucune copie » quand on n'en sait rien serait le mensonge de la leçon n°48.
+ */
+export async function infoSecours(): Promise<InfoSecours | null> {
+  const db = await ouvrirSecours()
+  try {
+    const brut = await lireFiche(db, FICHE_COURANT)
+    if (brut === undefined) return null
+    const fiche = ficheValide(brut)
+    if (fiche === null) {
+      console.warn('[encre] secours : la fiche de la réserve est illisible — ignorée', brut)
+      return null
+    }
+    // La fiche ne suffit pas : on exige que l'emplacement porte réellement des
+    // enregistrements. `count` sur la plage les dit sans en désérialiser un
+    // seul (leçon n°48 — la fiche est un rendu, les enregistrements la vérité).
+    const presents = await new Promise<number>((resolve, reject) => {
+      const tx = db.transaction(STORE_COPIES, 'readonly')
+      const c = tx.objectStore(STORE_COPIES).count(plageSlot(fiche.slot))
+      tx.oncomplete = () => resolve(c.result)
+      tx.onerror = () => reject(refusBase(tx.error, 'lecture de la réserve refusée'))
+      tx.onabort = () => reject(refusBase(tx.error, 'lecture de la réserve interrompue'))
+    })
+    if (presents === 0) {
+      console.warn('[encre] secours : une fiche sans aucun enregistrement en réserve — ignorée')
+      return null
+    }
+    return { base: fiche.base, nom: fiche.nom, quand: fiche.quand, traits: fiche.traits }
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Réécrit la copie en réserve dans une base NEUVE `vers`. Rend le compte.
+ *
+ * ⚠️ La cible doit être NEUVE, et le refus est la garantie : restaurer
+ * PAR-DESSUS un document existant en écraserait une partie sans le dire (les
+ * clefs communes seulement — la leçon n°36, à la lettre). « Neuve » se mesure
+ * sur `oldVersion === 0` et non sur la simple venue d'`upgradeneeded`, qui se
+ * déclenche AUSSI pour la migration d'une base existante (constat 4).
+ *
+ * ⚠️ NON EXERCÉE par le banc de cette tranche : aucune porte ne la déclenche
+ * encore. C'est la Task 8 qui lui donne sa porte, son banc et son geste.
+ */
+export async function restaurerSecours(vers: string): Promise<{ traits: number }> {
+  const db = await ouvrirSecours()
+  let fiche: FicheSecours | null = null
+  try {
+    fiche = ficheValide(await lireFiche(db, FICHE_COURANT))
+  } finally {
+    db.close()
+  }
+  if (fiche === null) throw new Error('aucune copie de secours exploitable en réserve')
+  const copie = fiche
+  const cible = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(vers, copie.version)
+    let neuve = false
+    let existeDeja = false
+    const refusExiste = (): Error =>
+      new Error(`la base « ${vers} » existe déjà — une restauration n’écrase jamais un document`)
+    req.onupgradeneeded = (ev) => {
+      neuve = ev.oldVersion === 0
+      if (!neuve) {
+        // ABANDONNER LA TRANSACTION DE VERSION, et pas seulement refuser plus
+        // tard : la laisser aboutir monterait la base EXISTANTE à
+        // `copie.version` sans la migrer, et la rendrait inouvrable par le
+        // reste de l'application — un refus qui abîme ce qu'il refuse.
+        existeDeja = true
+        req.transaction?.abort()
+        return
+      }
+      const d = req.result
+      for (const s of copie.stores) {
+        if (!d.objectStoreNames.contains(s.nom)) {
+          d.createObjectStore(s.nom, { keyPath: s.keyPath, autoIncrement: s.autoIncrement })
+        }
+      }
+    }
+    req.onsuccess = () => {
+      if (!neuve) {
+        req.result.close()
+        reject(refusExiste())
+        return
+      }
+      resolve(req.result)
+    }
+    // L'abandon ci-dessus arrive ICI (`AbortError`) : le refus doit garder son
+    // vrai motif, pas celui de l'abandon qui l'a exécuté.
+    req.onerror = () =>
+      reject(existeDeja ? refusExiste() : refusBase(req.error, `la base « ${vers} » a refusé de s’ouvrir`))
+    req.onblocked = () => reject(new Error(`la base « ${vers} » est tenue par une autre fenêtre`))
+  })
+  try {
+    const noms = copie.stores.map((s) => s.nom)
+    if (noms.length > 0) {
+      const source = await ouvrirSecours()
+      try {
+        /**
+         * PAR LOTS, ET C'EST UNE OBLIGATION DE LA PLATEFORME autant qu'une
+         * question de mémoire. Une transaction IndexedDB se referme dès qu'elle
+         * n'a plus de requête en cours et que la main revient à la boucle
+         * d'événements : un curseur qui lit la RÉSERVE en nourrissant une
+         * transaction ouverte sur la CIBLE aurait trouvé cette dernière déjà
+         * commitée au premier enregistrement. Chaque lot est donc lu dans sa
+         * transaction, puis écrit dans la sienne, toutes requêtes émises d'un
+         * bloc — et jamais plus de `LOT_RESTAURATION` enregistrements en
+         * mémoire à la fois.
+         */
+        let borne: IDBValidKey | null = null
+        for (;;) {
+          const lot = await new Promise<Array<{ cle: IDBValidKey; enr: EnregSecours }>>((resolve, reject) => {
+            const plage =
+              borne === null
+                ? plageSlot(copie.slot)
+                : IDBKeyRange.bound(borne, [copie.slot, []], true, false)
+            const tx = source.transaction(STORE_COPIES, 'readonly')
+            const st = tx.objectStore(STORE_COPIES)
+            const valeurs = st.getAll(plage, LOT_RESTAURATION)
+            const clefs = st.getAllKeys(plage, LOT_RESTAURATION)
+            tx.oncomplete = () => {
+              const v = (valeurs.result as unknown[] | undefined) ?? []
+              const k = clefs.result ?? []
+              const out: Array<{ cle: IDBValidKey; enr: EnregSecours }> = []
+              for (let i = 0; i < Math.min(v.length, k.length); i++) {
+                out.push({ cle: k[i]!, enr: v[i] as EnregSecours })
+              }
+              resolve(out)
+            }
+            tx.onerror = () => reject(refusBase(tx.error, 'lecture de la réserve refusée'))
+            tx.onabort = () => reject(refusBase(tx.error, 'lecture de la réserve interrompue'))
+          })
+          if (lot.length === 0) break
+          await new Promise<void>((resolve, reject) => {
+            const tx = cible.transaction(noms, 'readwrite')
+            for (const { cle, enr } of lot) {
+              const nomStore = String((cle as IDBValidKey[])[1])
+              const d = copie.stores.find((s) => s.nom === nomStore)
+              if (d === undefined) continue
+              const st = tx.objectStore(nomStore)
+              // Clef INTERNE (`keyPath`) : la passer en second argument ferait
+              // rejeter le `put` par la base. Clef externe : l'omettre le ferait
+              // aussi. C'est pour cette décision que `keyPath` est copié.
+              if (d.keyPath === null) st.put(enr.valeur, enr.clef)
+              else st.put(enr.valeur)
+            }
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => reject(refusBase(tx.error, 'écriture de la restauration refusée'))
+            tx.onabort = () => reject(refusBase(tx.error, 'écriture de la restauration interrompue'))
+          })
+          borne = lot[lot.length - 1]!.cle
+        }
+      } finally {
+        source.close()
+      }
+    }
+  } catch (err) {
+    /**
+     * UNE RESTAURATION RATÉE NE LAISSE PAS DE FANTÔME (constat 5). `vers` a été
+     * CRÉÉE avec ses stores avant l'écriture : la laisser à moitié remplie
+     * rendrait ce nom refusé pour toujours, sans que rien ne dise pourquoi.
+     */
+    cible.close()
+    let suite = ''
+    await new Promise<void>((fini) => {
+      const sup = indexedDB.deleteDatabase(vers)
+      sup.onsuccess = () => fini()
+      sup.onerror = () => {
+        suite = ` (et la base « ${vers} » à moitié restaurée n’a pas pu être effacée : ${sup.error?.name ?? 'refus'})`
+        fini()
+      }
+      sup.onblocked = () => {
+        suite = ` (et la base « ${vers} » à moitié restaurée est restée, tenue par une autre fenêtre)`
+        fini()
+      }
+    })
+    // Le nettoyage raté part AVEC le message, comme dans `ouvrirSource` : un
+    // fantôme resté sur le disque change ce que l'appelant peut retenter, et
+    // une console que personne ne lit ne le lui dira pas.
+    if (suite !== '') {
+      console.warn(`[encre] secours : restauration ratée${suite}`)
+      throw new Error((err instanceof Error ? err.message : String(err)) + suite)
+    }
+    throw err
+  }
+  cible.close()
+  return { traits: copie.stores.find((s) => s.nom === STORE_TRAITS)?.compte ?? 0 }
+}
+
+/**
+ * Jette la copie. Appelée par la Task 8 (et par le rangement des bancs), jamais
+ * automatiquement. Elle vide TOUT — la réserve publiée comme une éventuelle
+ * copie en attente.
+ *
+ * Les stores sont VIDÉS, la base n'est pas détruite : `deleteDatabase` BLOQUE
+ * tant qu'une connexion traîne, et un « oublier » qui ne peut pas aboutir est
+ * pire qu'une base vide de trois kilo-octets. L'espace, lui, est bien rendu.
+ */
+export async function oublierSecours(): Promise<void> {
+  const db = await ouvrirSecours()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_COPIES, STORE_INFOS], 'readwrite')
+      tx.objectStore(STORE_COPIES).clear()
+      tx.objectStore(STORE_INFOS).clear()
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(refusBase(tx.error, 'effacement de la réserve refusé'))
+      tx.onabort = () => reject(refusBase(tx.error, 'effacement de la réserve interrompu'))
+    })
+  } finally {
+    db.close()
+  }
+}
