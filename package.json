@@ -70,7 +70,9 @@
     "banc:capture-primitives": "node bancs/banc-primitives.mjs --capture",
     "banc:selection-marquee": "node bancs/banc-selection-marquee.mjs",
     "banc:selections-nommees": "node bancs/banc-selections-nommees.mjs",
-    "banc:capture-marquee": "node bancs/banc-selection-marquee.mjs --capture"
+    "banc:capture-marquee": "node bancs/banc-selection-marquee.mjs --capture",
+    "banc:mode-ligne": "node bancs/banc-mode-ligne.mjs",
+    "banc:capture-ligne": "node bancs/banc-mode-ligne.mjs --capture"
   },
   "dependencies": {
     "perfect-freehand": "^1.2.2",

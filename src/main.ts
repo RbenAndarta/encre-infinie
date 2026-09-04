@@ -5959,6 +5959,38 @@ let liveDirty = false
 let drawing = false
 /** Trait en cours = gomme pixel (aperçu sur liveEraseMesh, finalisé erase). */
 let liveIsErase = false
+/**
+ * MODE LIGNE (A8a) — CE GESTE-CI TRACE UNE LIGNE, latché au posé.
+ *
+ * ⚠️ DÉCLARÉ ICI, avec `drawing` et `liveIsErase`, et pas « avec ses copines
+ * thématiques » près des latchs de QuickShape : `cancelStroke` l'éteint, et
+ * `cancelStroke` vit huit cents lignes plus haut qu'eux. Une variable écrite
+ * par une fonction d'init ou de sortie se déclare en tête, jamais au milieu
+ * (leçon n°11, trois récidives). Le typecheck ne le voit PAS.
+ *
+ * `false` est le COURT-CIRCUIT (leçon n°76) : désarmé, le `pointermove` du
+ * tracé lit un booléen déjà en cache et repart sur le chemin d'avant la
+ * tranche, au bit — un banc le compare à un témoin relevé avant elle.
+ *
+ * Remis à `false` sur CHAQUE sortie où `drawing` tombe (leçon n°49) :
+ * `cancelStroke`, les DEUX sorties d'`endStroke`, et l'ouverture du ruban vif
+ * de la façade (`vifDebut`). Quatre, et c'est le compte du `grep`, pas celui
+ * d'une liste de mémoire.
+ */
+let ligneArmee = false
+/**
+ * L'ANCRE DE LA LIGNE — en px ÉCRAN, comme `e.clientX/clientY` dont elle sort
+ * et comme `livePoints`, qui vit dans ce référentiel jusqu'à `endStroke`.
+ *
+ * ⚠️ `ligneDownP` N'EST PAS UNE PRESSION BRUTE : c'est le 3ᵉ canal d'un point
+ * de `livePoints`, c'est-à-dire une LARGEUR déjà ingérée (courbe de pression,
+ * vitesse, inclinaison). La lire sur `e.pressure` mettrait deux référentiels
+ * dans le même nombre (leçons n°50 et n°60), et la ligne ne porterait pas la
+ * même grandeur que le trait qu'elle remplace.
+ */
+let ligneDownX = 0
+let ligneDownY = 0
+let ligneDownP = 0.5
 /** Trait en cours sous Alpha Lock (capturé au départ). */
 let liveLocked = false
 // `thicknessLock` vivait ICI ; remonté au-dessus de `tools.install` (leçon n°11).
@@ -6715,6 +6747,7 @@ function cancelStroke(): void {
   liveIsErase = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
+  ligneArmee = false // le mode ligne (A8a) meurt avec le geste, comme l'échelle
   // Les suivis de geste (4.5 vitesse, 4.6 stabilisation, 4.14 prédiction) se
   // ferment sur CHAQUE sortie du trait, pas seulement la nominale (leçon n°49) :
   // leurs `debut…` les rouvriront de toute façon, mais un suivi laissé ouvert
@@ -17120,6 +17153,38 @@ surface.addEventListener('pointerdown', (e) => {
   qsActifLatch = quickShapeActif()
   qsMaintienLatch = qsMaintienMs()
   qsImmobileLatch = qsImmobilePx()
+  /**
+   * MODE LIGNE (A8a) — LATCHÉ AU POSÉ, comme tous les réglages de geste de ce
+   * fichier (`lassoMode`, `lassoBehind`, `eraseScope`, `echelleGomme`, les trois
+   * seuils de QuickShape juste au-dessus) : une seule lecture du modificateur
+   * pour tout le geste.
+   *
+   * ⚠️ ⇧ ET PAS ⌥ : alt+clic est la pipette depuis l'étape 4, donc ⌥ n'est pas
+   * disponible AU POSÉ pour la brosse — la divergence est déjà écrite plus haut
+   * dans ce fichier, à la branche du marquee. Le cutter, lui, emploie ⌥ PENDANT
+   * le tracé, ce qui est une autre question.
+   *
+   * ⚠️ APRÈS `livePoints = [ingerer(…)]`, jamais avant : `ligneDownP` lit la
+   * LARGEUR déjà filtrée du premier point, celle que le trait portera de toute
+   * façon. Le bloc du Ruler Snap qui sépare les deux ne touche que les canaux
+   * 0 et 1 du point, jamais le 2 — et il est délibérément ignoré ici, la ligne
+   * ne s'accroche à rien (cf. la liste du `pointermove`).
+   *
+   * LA PRESSION EST CONSTANTE SUR TOUTE LA LIGNE, et c'est exactement ce que la
+   * ligne cristallisée de QuickShape fait depuis l'étape 4
+   * (`linePoints(st.x0, st.y0, …, st.press)`) : une seule mécanique, un seul
+   * rendu. Une rampe du départ vers l'arrivée serait plus vivante — c'est une
+   * piste pour Reda, pas cette tranche : elle demanderait un second
+   * échantillonneur, donc un second producteur de géométrie (leçon n°66).
+   *
+   * ⚠️ LA GOMME EST EXCLUE : une bande de gomme est INVISIBLE, et lui donner une
+   * géométrie parfaite sans qu'on puisse la voir serait un état sans indicateur
+   * (règle UX de Reda). Même raisonnement que son exclusion du Ruler Snap.
+   */
+  ligneArmee = !liveIsErase && e.shiftKey
+  ligneDownX = e.clientX
+  ligneDownY = e.clientY
+  ligneDownP = livePoints[0]![2]!
   // Les DEUX horloges partent du posé : un trait qui vient de naître a une
   // pointe présente par construction, et `lastMoveT` laissé à zéro ferait
   // refuser le tout premier maintien du geste.
@@ -17558,6 +17623,60 @@ surface.addEventListener('pointermove', (e) => {
     liveDirty = true
     return
   }
+  /**
+   * MODE LIGNE (A8a) — LE TRAIT *EST* UNE LIGNE, de l'ancre du posé à la pointe.
+   *
+   * ⚠️ COURT-CIRCUIT EN TÊTE (leçon n°76) : désarmé, ce bloc coûte UNE lecture
+   * de booléen déjà en cache, et rien du chemin d'avant la tranche ne change —
+   * le banc `banc:mode-ligne` le prouve au bit contre un témoin relevé avant
+   * elle. Il est placé APRÈS le `return` de l'édition de forme et AVANT la
+   * lecture des événements coalescés : c'est la frontière où le tracé
+   * ordinaire commence à travailler.
+   *
+   * ⚠️ ARMÉ, IL SORT PAR `return` — ET VOICI LA LISTE EXACTE DE CE QU'IL
+   * N'ATTEINT PLUS. Dire « moins de travail » sans l'énumérer laisserait Reda
+   * sentir une absence sans pouvoir la nommer :
+   *   1. `getCoalescedEvents` — les échantillons intermédiaires du stylet ;
+   *   2. `ingerer`, donc la LARGEUR par point (`canalLargeur`) : la ligne porte
+   *      la largeur du POSÉ, constante, comme la ligne cristallisée ;
+   *   3. la STABILISATION (4.6) et le lissage de VITESSE (4.5), tous deux dans
+   *      `ingerer` : sans objet sur une droite, mais il faut le dire ;
+   *   4. la PRÉDICTION d'entrée (4.14) : elle n'a rien à extrapoler ;
+   *   5. le DRAWING ASSIST (8.5), qui vit lui aussi dans `ingerer` : une ligne
+   *      armée ignore donc le guide et la symétrie ;
+   *   6. la COULEUR DYNAMIQUE par pression (T9) : `cumulPression` se somme dans
+   *      `ingerer`, donc la ligne garde la couleur de son posé ;
+   *   7. `debug.sample` — l'overlay d'entrée (touche `d`) ne compte pas les
+   *      événements d'un geste armé en ligne : ses compteurs events/s et
+   *      points/s restent muets, et c'est visible pour qui l'ouvre ;
+   *   8. l'alimentation de `lastMoveT`, `holdX`/`holdY` et `lastInputT` : les
+   *      deux horloges de QuickShape ne battent pas — cohérent, un trait DÉJÀ
+   *      droit n'a rien à cristalliser, et le déclencheur est de toute façon
+   *      court-circuité au ticker ;
+   *   9. la contre-preuve `accrocheSabotage` du Ruler Snap : un banc qui
+   *      l'armerait pendant une ligne ne verrait pas son compteur battre.
+   *
+   * ⚠️ CE QUE CE `return` NE COUPE PAS, contrairement à ce que le brief
+   * annonçait : l'ACCROCHE aux traits voisins ne vit PAS dans ce gestionnaire
+   * (`grep accrocherAuVoisin` : le posé et `endStroke`, plus le sabotage
+   * ci-dessus). Elle est exclue à sa source, au relâché, exactement comme
+   * QuickShape l'est déjà — cf. le garde d'`endStroke`.
+   *
+   * Les points 5, 6 et l'accroche sont des ABSENCES DE FONCTION, pas des
+   * économies : ils entrent dans les signaux pour le gate, et Reda tranche s'il
+   * en veut une de retour (chacune se rebranche, au prix d'un appel par frame).
+   *
+   * `linePoints` vient de `src/primitives.ts`, comme toute géométrie de ce
+   * dépôt : aucun point n'est calculé ici (leçon n°66). Coût par `pointermove`
+   * armé : UN tableau de 17 tableaux de 3 nombres — c'est-à-dire ce que la
+   * branche `line` de l'édition de forme alloue déjà à chaque frame depuis
+   * l'étape 4, et MOINS que le trait ordinaire au-delà de 17 points.
+   */
+  if (ligneArmee) {
+    livePoints = linePoints(ligneDownX, ligneDownY, e.clientX, e.clientY, ligneDownP)
+    liveDirty = true
+    return
+  }
   const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : []
   if (coalesced.length > 0) {
     // Transformation sur CHAQUE échantillon coalescé, pas sur l'événement qui
@@ -17903,7 +18022,13 @@ function endStroke(): void {
     // écrite au dixième d'unité, et la sortie rendrait une boîte qui ne serait
     // plus celle qu'il a demandée. Même exclusion que QuickShape, et pour la
     // même raison.
-    if (accrocheTraits && !liveIsErase && !quickShaped && vifRuban === null && livePoints.length > 1) {
+    // `!ligneArmee` (A8a) : une ligne tenue à ⇧ est la MÊME géométrie
+    // synthétisée que la ligne cristallisée juste au-dessus — le même
+    // `linePoints`, au même appel près. Elle est donc exclue par la MÊME raison,
+    // écrite deux lignes plus haut : tirer son dernier point vers un voisin lui
+    // retirerait sa seule raison d'être. Le brief situait cette exclusion dans
+    // le `pointermove` ; le `grep` la met ici, et c'est ici qu'elle mord.
+    if (accrocheTraits && !liveIsErase && !quickShaped && !ligneArmee && vifRuban === null && livePoints.length > 1) {
       const p = livePoints[livePoints.length - 1]!
       const a = accrocherAuVoisin(p[0]!, p[1]!)
       if (a !== null) {
@@ -18027,6 +18152,11 @@ function endStroke(): void {
          * le code dit l'inverse, ce bloc est gardé par `plan.refus === null`.
          */
         echelleGomme = false
+        // A8a : INATTEIGNABLE avec `ligneArmee` vrai (le latch exclut la gomme
+        // au posé), et écrit quand même — c'est la sortie ANTICIPÉE d'`endStroke`,
+        // celle qui n'atteint jamais la fin nominale, et un drapeau de geste ne
+        // se laisse pas dépendre d'un raisonnement de portée (leçon n°49).
+        ligneArmee = false
         liveDirty = false
         cumulPressionActif = false
         // Les deux dernières lignes de cette fonction, littéralement — pas une
@@ -18110,6 +18240,7 @@ function endStroke(): void {
   liveIsErase = false
   eraseScope = null // portée du geste (T16a) : elle meurt avec lui (leçon n°49)
   echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
+  ligneArmee = false // le mode ligne (A8a) meurt avec le geste, comme l'échelle
   liveDirty = false
   // T9 : le drapeau de Color Pressure retombe sur CHAQUE sortie du trait, ici et
   // dans `cancelStroke` (leçon n°49). Il serait de toute façon réécrit au posé
@@ -18250,6 +18381,7 @@ function vifDebut(o: {
   liveIsErase = false
   eraseScope = null
   echelleGomme = false // l'échelle du geste (A20) meurt avec lui, comme sa portée
+  ligneArmee = false // le mode ligne (A8a) meurt avec le geste, comme l'échelle
   liveLocked = stack.active.alphaLock === true
   ;(liveMesh as unknown as { blendMode: string }).blendMode = liveLocked ? 'alpha-lock' : 'inherit'
   liveType = 'pen'
@@ -20587,7 +20719,18 @@ app.ticker.add(() => {
    * ⚠️ `vifRuban === null` RESTE, et il est ci-dessus en toutes lettres. Cette
    * tranche AJOUTE un terme à la conjonction, elle n'en retire aucun.
    */
-  if (qsActifLatch && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
+  /**
+   * `!ligneArmee` (A8a) : un trait tracé EN LIGNE n'a rien à cristalliser, et
+   * laisser le déclencheur partir dessus lèverait `quickShaped` pour rien —
+   * c'est-à-dire couperait l'exclusion du Ruler Snap au relâché et poserait un
+   * `shapeState` d'édition sur une forme que personne n'a demandée, sans
+   * qu'aucun pixel ne change (le verrou muet du constat D3).
+   *
+   * ⚠️ `vifRuban === null` RESTE, ÉCRIT EN TOUTES LETTRES : c'est le garde du
+   * sous-projet 1 qui empêche un chemin SVG posé par l'API de se cristalliser.
+   * Cette tranche ajoute un terme, elle n'en retire aucun.
+   */
+  if (qsActifLatch && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
     const shaped = quickShape(livePoints)
     if (shaped) {

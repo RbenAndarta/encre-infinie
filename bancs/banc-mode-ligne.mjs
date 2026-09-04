@@ -1,0 +1,500 @@
+/**
+ * BANC — ⇧ TENU AU POSÉ TRACE UNE LIGNE (A8a).
+ *
+ * ═══════════════════ CE QUE CE BANC DÉFEND EN PREMIER ═══════════════════
+ *
+ * La règle n°1 du projet, pas la fonctionnalité. Cette tranche est la seule du
+ * tas 2 qui touche le `pointermove` du TRACÉ : le cas qui compte le plus est
+ * donc le NEUTRE — un tracé sinueux SANS ⇧ range EXACTEMENT les mêmes octets
+ * qu'avant la tranche. Il se mesure contre un TÉMOIN relevé sur l'arbre nu,
+ * jamais contre une attente écrite à la main (doctrine de `banc-etage.mjs` et
+ * de `banc-gomme-echelle.mjs`).
+ *
+ * ═══════════════════ L'ORACLE ═══════════════════
+ *
+ * Les POINTS DU TRAIT, lus sur le DOCUMENT (`strokes[].points`) — jamais un
+ * pixel, jamais une structure de rendu (leçon n°48). Trois lectures :
+ *
+ *   • les octets EUX-MÊMES pour le neutre (bit-identité contre le témoin) ;
+ *   • `changementsDirection` — le cap de chaque segment, quantifié par pas de
+ *     5°, motif repris de `banc-quickshape.mjs`. Une droite en a UN seul, donc
+ *     ZÉRO changement ; une sinusoïde en a des dizaines ;
+ *   • `pression` — l'étendue du 3ᵉ canal. Une ligne porte la pression du POSÉ,
+ *     constante : étendue nulle, une seule valeur distincte.
+ *
+ * ⚠️ LES POINTS STOCKÉS SONT DES DELTAS EN PX ÉCRAN, à l'échelle de naissance
+ * près. `endStroke` écrit `pts[i] = livePoints[i] − livePoints[0]` (dé-rotés si
+ * le canevas est tourné), et `originX/originY` portent la position monde du
+ * premier point. Ce banc pose donc en prémisse `camera.angle === 0` : sans ça,
+ * comparer un delta stocké à un delta d'écran mélangerait deux référentiels
+ * (leçon n°50).
+ *
+ * ═══════════════════ LA POLARITÉ (leçon n°117) ═══════════════════
+ *
+ * « QuickShape ne cristallise pas une ligne armée » est vrai aussi d'un
+ * QuickShape cassé. Le même maintien, sur le même geste, SANS ⇧, doit donc
+ * cristalliser — sinon l'absence ne dirait rien.
+ *
+ * COMMENT ON LE JOUE, dans l'ordre :
+ *   1. sur le build NU (le commit parent, `src` PROPRE) :
+ *        ENCRE_URL=http://localhost:5174 npm run banc:capture-ligne
+ *      → écrit bancs/ligne-de-base-ligne.json
+ *   2. après la tranche :
+ *        ENCRE_URL=http://localhost:5174 npm run banc:mode-ligne
+ */
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { frame, geste, jouer, ouvrir, relacher } from './harnais.mjs'
+import { bougerPointe, choisirOutil, maintenirPointe, obstacle } from './pilote.mjs'
+
+// `fileURLToPath` et JAMAIS `.pathname` : le dépôt vit dans un chemin à
+// ESPACES, et `%20` a déjà rendu un banc aveugle sur cinq cas (leçon n°128).
+const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-ligne.json', import.meta.url))
+/** Le commit du relevé : le PARENT de cette tranche. À renseigner au relevé. */
+const BASE_ATTENDUE = '5a3d796'
+
+/**
+ * ⚠️ `?seed=1` ET SURTOUT PAS `?seed=0` — `?seed=N` ne coupe la persistance que
+ * pour N ≥ 1 (`main.ts` : le `persist.enabled = false` vit dans la branche
+ * `count > 0`). Avec `?seed=0` l'app ouvre la galerie, charge la base IndexedDB
+ * de Reda et en PREND LE VERROU D'ÉCRITURE : le banc dessinerait dans son
+ * document. Le semis d'un trait vit à ~9 000 px monde de la zone du banc : il
+ * ne croise aucun geste d'ici, et les traits du banc sont relevés par
+ * DIFFÉRENCE avant/après.
+ */
+const SEMIS = '?seed=1'
+
+const LARGEUR = 1280
+const HAUTEUR = 800
+
+/* ───────────────────────── les deux gestes du banc ───────────────────────── */
+
+/**
+ * LA SINUSOÏDE — le geste sinueux, celui qui doit rester lui-même au neutre et
+ * devenir une droite sous ⇧. Reprise de `banc-quickshape.mjs` (mêmes chiffres :
+ * 160 échantillons ≈ ce qu'une Wacom à 200 Hz produit en 0,8 s), avec sa
+ * pression qui VARIE explicitement.
+ *
+ * ⚠️ Sans ce troisième membre, tout point synthétique porterait `pressure = 0`,
+ * que `e.pressure || 0.5` rattrape en silence — le banc mesurerait alors une
+ * constante des deux côtés et ne saurait plus rien dire de la pression.
+ */
+const SIN_X0 = 300
+const SIN_X1 = 980
+const SIN_Y = 400
+const SIN_AMP = 60
+const SIN_PERIODES = 2
+const SIN_N = 160
+function sinusoide() {
+  const out = []
+  for (let i = 0; i <= SIN_N; i++) {
+    const u = i / SIN_N
+    out.push([
+      SIN_X0 + (SIN_X1 - SIN_X0) * u,
+      SIN_Y + SIN_AMP * Math.sin(2 * Math.PI * SIN_PERIODES * u),
+      // Trois cycles de pression contre deux d'ondulation : les deux canaux ne
+      // sont pas en phase, donc aucun ne peut être déduit de l'autre.
+      0.2 + 0.35 * (1 + Math.sin(2 * Math.PI * 3 * u)),
+    ])
+  }
+  return out
+}
+
+/** Le cercle grossier du cas QuickShape — assez de points pour que la
+ * simplification rende plus de 5 sommets, sans quoi le classifieur en ferait un
+ * QUADRILATÈRE avant même de tester l'ellipse (`banc-quickshape.mjs`). */
+const CERCLE_CX = 700
+const CERCLE_CY = 430
+const CERCLE_R = 130
+const CERCLE_N = 56
+function cercle() {
+  const out = []
+  for (let i = 0; i <= CERCLE_N; i++) {
+    const a = (i / CERCLE_N) * Math.PI * 2
+    out.push([CERCLE_CX + Math.cos(a) * CERCLE_R, CERCLE_CY + Math.sin(a) * CERCLE_R, 0.5])
+  }
+  return out
+}
+
+/* ───────────────────────── les seuils, sourcés ───────────────────────── */
+
+/** `linePoints(…, n = 16)` rend `n + 1` points (`src/primitives.ts`). C'est le
+ * défaut que la ligne cristallisée de QuickShape emploie depuis l'étape 4 : la
+ * ligne armée doit rendre EXACTEMENT le même compte, ou les deux mécaniques
+ * auraient divergé. */
+const LIGNE_PTS = 17
+
+/** Ce que le trait ONDULÉ doit garder de changements de cap. Très en dessous de
+ * ce que la sinusoïde produit vraiment (~100), comme dans `banc-quickshape` :
+ * le seuil dit « c'est une vague », il ne décrit pas la vague. */
+const ONDULE_MIN = 50
+
+/**
+ * Ce qu'une DROITE peut porter de changements de cap. Zéro par construction :
+ * tous ses segments ont le même vecteur directeur. La tolérance à 1 couvre le
+ * seul aléa de l'instrument — le cap d'une droite peut tomber PILE sur une
+ * frontière de casier de 5°, et l'arrondi f32 des points le fait alors osciller
+ * entre deux casiers voisins. Elle ne couvre AUCUNE courbure : la sinusoïde en
+ * rend plus de cinquante.
+ */
+const DROITE_CAP_MAX = 1
+
+/** Écart toléré entre l'ancre demandée et l'ancre rangée, en px ÉCRAN. 1 px :
+ * le pixel d'affichage, la plus petite grandeur que la main puisse viser. */
+const ANCRE_TOL_PX = 1
+
+/**
+ * LE DÉCLENCHEUR DE QUICKSHAPE, gravé ici pour que ce banc échoue si quelqu'un
+ * le change sans le dire (leçon n°116). 1 000 ms depuis la décision de Reda du
+ * 2026-08-19. Le maintien joué garde le rapport 1,36 de `banc-quickshape`.
+ */
+const QS_MAINTIEN_MS = 1000
+const MAINTIEN_MS = Math.round(QS_MAINTIEN_MS * 1.36)
+
+/* ───────────────────── les deux grandeurs, calculées ici ───────────────────── */
+
+/** Casier de cap, par pas de 5° — le pas de `banc-quickshape.mjs`. */
+const CASIER_DEG = 5
+
+/**
+ * Nombre de fois où le cap change de casier le long du trait.
+ *
+ * Les segments de longueur nulle sont SAUTÉS et non comptés comme un cap :
+ * `atan2(0, 0)` rend 0, ce qui inventerait un virage vers l'est à chaque point
+ * doublé.
+ */
+function changementsDirection(pts) {
+  let precedent = null
+  let n = 0
+  for (let i = 1; i < pts.length / 3; i++) {
+    const dx = pts[i * 3] - pts[(i - 1) * 3]
+    const dy = pts[i * 3 + 1] - pts[(i - 1) * 3 + 1]
+    if (Math.hypot(dx, dy) < 1e-6) continue
+    const casier = Math.round((Math.atan2(dy, dx) * 180) / Math.PI / CASIER_DEG)
+    if (precedent !== null && casier !== precedent) n++
+    precedent = casier
+  }
+  return n
+}
+
+/** Étendue et nombre de valeurs distinctes du 3ᵉ canal. */
+function pression(pts) {
+  let min = Infinity
+  let max = -Infinity
+  const vues = new Set()
+  for (let i = 0; i < pts.length / 3; i++) {
+    const p = pts[i * 3 + 2]
+    if (p < min) min = p
+    if (p > max) max = p
+    vues.add(p)
+  }
+  return { etendue: +(max - min).toFixed(4), distinctes: vues.size }
+}
+
+/** L'empreinte d'un trait — ce que le témoin range et ce que les cas lisent. */
+function empreinte(t) {
+  if (t === null) return null
+  return {
+    n: t.pts.length / 3,
+    changements: changementsDirection(t.pts),
+    ...pression(t.pts),
+    // Le PREMIER point est (0, 0) par construction (`endStroke` soustrait
+    // `livePoints[0]`) ; c'est le DERNIER qui porte le vecteur du geste.
+    dernier: [+t.pts[t.pts.length - 3].toFixed(3), +t.pts[t.pts.length - 2].toFixed(3)],
+    // L'ancre, PROJETÉE en px écran depuis le monde : c'est la seule façon de
+    // prouver que la ligne part du POSÉ et pas d'un point voisin.
+    ancre: [+t.ancre[0].toFixed(3), +t.ancre[1].toFixed(3)],
+  }
+}
+
+/* ───────────────────────── sondes de la page ───────────────────────── */
+
+/**
+ * LE DERNIER TRAIT du document, en clair. Vérité DOCUMENT (leçon n°48).
+ *
+ * `ancre` est l'origine du trait REPROJETÉE en px écran par la caméra
+ * (`worldToScreenX/Y`, la projection du moteur lui-même) : les points, eux,
+ * sont des deltas depuis cette origine.
+ */
+const dernierTrait = (page) =>
+  page.evaluate(() => {
+    const vivants = window.__encre.strokes.filter((s) => !s.deleted && !s.erase)
+    if (vivants.length === 0) return null
+    const s = vivants[vivants.length - 1]
+    const c = window.__encre.camera
+    return {
+      n: vivants.length,
+      pts: Array.from(s.points),
+      ancre: [c.worldToScreenX(s.originX, s.originY), c.worldToScreenY(s.originX, s.originY)],
+    }
+  })
+
+/** Le verrou de geste de QuickShape, TOLÉRANT À SON ABSENCE (motif de
+ * `banc-quickshape.mjs`) : `'sonde absente'` est une MESURE, pas un saut. */
+const verrou = (page) =>
+  page.evaluate(() =>
+    typeof window.__encre.quickShapeVerrou === 'function'
+      ? window.__encre.quickShapeVerrou()
+      : 'sonde absente',
+  )
+
+/** La caméra du banc — prémisse des unités (leçon n°50). */
+const poseCamera = (page) =>
+  page.evaluate(() => ({ angle: window.__encre.camera.angle, zoom: window.__encre.camera.zoom }))
+
+/* ───────────────────────── les gestes joués ───────────────────────── */
+
+/** Un tracé complet, modificateurs portés par CHAQUE événement (posé compris —
+ * c'est tout l'objet de cette tranche : ⇧ est lu AU POSÉ). */
+async function tracer(page, cdp, pts, modif) {
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  await geste(cdp, pts, { modif })
+  await frame(page, 3)
+  return dernierTrait(page)
+}
+
+/**
+ * ⇧ AU POSÉ, PUIS RELÂCHÉ EN COURS DE GESTE.
+ *
+ * La première moitié porte le modificateur, la seconde ne le porte plus, et le
+ * relâché non plus. C'est le geste qui distingue un LATCH (lu une fois au posé)
+ * d'une lecture par événement comme celle du marquee ou du cutter.
+ */
+async function tracerPuisLacherShift(page, cdp, pts) {
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  const coupe = Math.floor(pts.length / 2)
+  await geste(cdp, pts.slice(0, coupe), { sansRelache: true, modif: { shift: true } })
+  for (let i = coupe; i < pts.length; i++) {
+    await bougerPointe(cdp, pts[i][0], pts[i][1], { pression: pts[i][2] })
+  }
+  const d = pts[pts.length - 1]
+  await relacher(cdp, d[0], d[1])
+  await frame(page, 3)
+  return dernierTrait(page)
+}
+
+/**
+ * LE GESTE DE QUICKSHAPE : un cercle grossier, PUIS le maintien, PUIS le
+ * relâché. Rend le verrou lu PENDANT le maintien (avant le relâché, qui
+ * l'éteint) et le trait rangé.
+ */
+async function tracerPuisMaintenir(page, cdp, pts, modif) {
+  const gene = await obstacle(page, pts)
+  if (gene !== null) throw new Error(`tracé masqué : ${gene}`)
+  await geste(cdp, pts, { sansRelache: true, modif })
+  await maintenirPointe(cdp, pts[pts.length - 1][0], pts[pts.length - 1][1], MAINTIEN_MS, { modif })
+  await frame(page, 2)
+  const v = await verrou(page)
+  const d = pts[pts.length - 1]
+  await relacher(cdp, d[0], d[1])
+  await frame(page, 3)
+  return { verrou: v, trait: await dernierTrait(page) }
+}
+
+const identite = () => ({
+  build: execSync('git rev-parse --short HEAD').toString().trim(),
+  propre: execSync('git status --porcelain -- src').toString().trim() === '',
+  quand: new Date().toISOString(),
+})
+
+/**
+ * LE RELEVÉ DU NEUTRE — un onglet, un geste, rien d'autre. C'est la seule
+ * mesure que le témoin porte : les autres cas décrivent un comportement qui
+ * n'existe pas encore sur l'arbre nu, ils n'ont rien à comparer.
+ */
+async function releverNeutre() {
+  const { page, cdp, fermer } = await ouvrir({ query: SEMIS, w: LARGEUR, h: HAUTEUR })
+  try {
+    await choisirOutil(page, 'stylo')
+    const camera = await poseCamera(page)
+    const trait = await tracer(page, cdp, sinusoide(), {})
+    return { ...identite(), camera, neutre: trait }
+  } finally {
+    await fermer()
+  }
+}
+
+/* ═══════════ MODE CAPTURE — `npm run banc:capture-ligne` ═══════════ */
+if (process.argv.includes('--capture')) {
+  const out = await releverNeutre()
+  writeFileSync(FICHIER_BASE, JSON.stringify(out, null, 1))
+  const e = empreinte(out.neutre)
+  console.log(`\n══ ligne de base ÉCRITE — ${FICHIER_BASE}`)
+  console.log(`  build ${out.build} · arbre ${out.propre ? 'PROPRE' : '⚠️ MODIFIÉ'}`)
+  console.log(`  caméra : angle ${out.camera.angle} · zoom ${out.camera.zoom}`)
+  console.log(`  sinusoïde neutre : ${e.n} points · ${e.changements} changements de cap · pression étendue ${e.etendue} (${e.distinctes} distinctes)`)
+  console.log(`\n  → renseigne BASE_ATTENDUE = '${out.build}' dans bancs/banc-mode-ligne.mjs`)
+  process.exit(out.propre ? 0 : 1)
+}
+
+/* ═══════════════════════ MODE ORDINAIRE ═══════════════════════ */
+const base = existsSync(FICHIER_BASE) ? JSON.parse(readFileSync(FICHIER_BASE, 'utf8')) : null
+
+await jouer('BANC — ⇧ tenu au posé trace une LIGNE (A8a)', async (j) => {
+  j.cas('prémisse · ligne de base présente, relevée sur le bon commit et sur un `src` PROPRE',
+    `fichier présent · build ${BASE_ATTENDUE} · src propre au relevé`,
+    base === null
+      ? `ABSENT — joue « npm run banc:capture-ligne » sur ${BASE_ATTENDUE} nu`
+      : `build ${base.build} · arbre ${base.propre ? 'propre' : '⚠️ MODIFIÉ'} · ${base.quand}`,
+    base !== null && base.build === BASE_ATTENDUE && base.propre === true)
+
+  const { page, cdp, fermer } = await ouvrir({ query: SEMIS, w: LARGEUR, h: HAUTEUR })
+  try {
+    await choisirOutil(page, 'stylo')
+
+    /**
+     * PRÉMISSE D'UNITÉS (leçon n°50) — le canevas n'est PAS tourné. Les points
+     * rangés sont alors des deltas en px écran, ce que tous les cas d'ancre et
+     * de vecteur ci-dessous supposent. Sous un canevas tourné, `endStroke`
+     * dé-rote : la comparaison mélangerait deux référentiels.
+     */
+    const cam = await poseCamera(page)
+    j.cas('prémisse · le canevas n’est pas tourné (les points rangés sont des deltas en px ÉCRAN)',
+      'angle = 0', JSON.stringify(cam), cam.angle === 0)
+
+    /* ── 1. LE NEUTRE, AU BIT — le cas qui garde la règle n°1 ── */
+    const neutre = await tracer(page, cdp, sinusoide(), {})
+    const eNeutre = empreinte(neutre)
+    const eBase = empreinte(base === null ? null : base.neutre)
+
+    j.cas('neutre · le tracé sinueux SANS ⇧ range EXACTEMENT les mêmes octets qu’avant la tranche',
+      eBase === null ? '(pas de témoin)' : `${eBase.n} points, identiques au bit`,
+      neutre === null ? 'aucun trait' : `${eNeutre.n} points · ${
+        base === null ? 'sans témoin'
+          : JSON.stringify(neutre.pts) === JSON.stringify(base.neutre.pts) ? 'identiques' : 'DIVERGENTS'}`,
+      base !== null && neutre !== null && JSON.stringify(neutre.pts) === JSON.stringify(base.neutre.pts))
+
+    j.cas('neutre · le tracé sinueux garde sa MAIN — des dizaines de changements de cap et une pression qui vit',
+      `≥ ${ONDULE_MIN} changements de cap ET pression d’étendue > 0`,
+      neutre === null ? 'aucun trait' : JSON.stringify(eNeutre),
+      neutre !== null && eNeutre.changements >= ONDULE_MIN && eNeutre.etendue > 0)
+
+    /* ── 2. ⇧ AU POSÉ : le même geste devient une DROITE ── */
+    const ligne = await tracer(page, cdp, sinusoide(), { shift: true })
+    const eLigne = empreinte(ligne)
+
+    j.cas('⇧ au posé · le MÊME geste sinueux range exactement les 17 points de `linePoints`',
+      `${LIGNE_PTS} points`, ligne === null ? 'aucun trait' : `${eLigne.n} points`,
+      ligne !== null && eLigne.n === LIGNE_PTS)
+
+    j.cas('⇧ au posé · c’est une DROITE — un seul cap sur toute sa longueur',
+      `≤ ${DROITE_CAP_MAX} changement de cap`,
+      ligne === null ? 'aucun trait' : `${eLigne.changements} changements`,
+      ligne !== null && eLigne.changements <= DROITE_CAP_MAX)
+
+    j.cas('⇧ au posé · elle porte la pression du POSÉ, CONSTANTE (comme la ligne cristallisée de QuickShape)',
+      'étendue 0 · 1 valeur distincte',
+      ligne === null ? 'aucun trait' : `étendue ${eLigne.etendue} · ${eLigne.distinctes} distincte(s)`,
+      ligne !== null && eLigne.etendue === 0 && eLigne.distinctes === 1)
+
+    /* ── 3. LA LIGNE VA DE L'ANCRE À LA POINTE ── */
+    const pts = sinusoide()
+    const ancreVisee = [pts[0][0], pts[0][1]]
+    const pointeVisee = [pts[pts.length - 1][0], pts[pts.length - 1][1]]
+    const ecartAncre = ligne === null ? Infinity
+      : Math.hypot(eLigne.ancre[0] - ancreVisee[0], eLigne.ancre[1] - ancreVisee[1])
+    // Le dernier point rangé est un DELTA depuis l'ancre : on lui rajoute
+    // l'ancre pour le comparer à la pointe, dans le même référentiel.
+    const ecartPointe = ligne === null ? Infinity
+      : Math.hypot(
+        eLigne.ancre[0] + eLigne.dernier[0] - pointeVisee[0],
+        eLigne.ancre[1] + eLigne.dernier[1] - pointeVisee[1],
+      )
+
+    j.cas('⇧ au posé · le PREMIER point de la ligne est le point du POSÉ',
+      `à ≤ ${ANCRE_TOL_PX} px de [${ancreVisee}]`,
+      ligne === null ? 'aucun trait' : `[${eLigne.ancre}] · écart ${ecartAncre.toFixed(3)} px`,
+      ecartAncre <= ANCRE_TOL_PX)
+
+    j.cas('⇧ au posé · le DERNIER point de la ligne est la dernière position de la pointe',
+      `à ≤ ${ANCRE_TOL_PX} px de [${pointeVisee}]`,
+      ligne === null ? 'aucun trait'
+        : `[${(eLigne.ancre[0] + eLigne.dernier[0]).toFixed(3)},${(eLigne.ancre[1] + eLigne.dernier[1]).toFixed(3)}] · écart ${ecartPointe.toFixed(3)} px`,
+      ecartPointe <= ANCRE_TOL_PX)
+
+    /**
+     * …ET ENTRE LES DEUX BOUTS, `linePoints` ET RIEN D'AUTRE.
+     *
+     * Les deux cas ci-dessus ne lient que les EXTRÉMITÉS — et le tracé
+     * ordinaire les satisfait déjà (il part aussi du posé et finit à la
+     * pointe), donc ils ne discriminent rien seuls. Celui-ci compare les 17
+     * points rangés à l'interpolation uniforme que `src/primitives.ts` produit :
+     * un seul producteur de géométrie, prouvé point par point.
+     */
+    const ecartLigne = ligne === null ? Infinity : (() => {
+      const dx = eLigne.dernier[0]
+      const dy = eLigne.dernier[1]
+      let pire = 0
+      for (let i = 0; i < LIGNE_PTS; i++) {
+        const u = i / (LIGNE_PTS - 1)
+        pire = Math.max(pire,
+          Math.abs(ligne.pts[i * 3] - dx * u),
+          Math.abs(ligne.pts[i * 3 + 1] - dy * u))
+      }
+      return pire
+    })()
+    j.cas('⇧ au posé · les 17 points sont EXACTEMENT l’interpolation uniforme de `linePoints`',
+      `écart maximal ≤ ${ANCRE_TOL_PX} px sur les ${LIGNE_PTS} points`,
+      ligne === null ? 'aucun trait' : `écart max ${ecartLigne.toFixed(4)} px`,
+      ligne !== null && eLigne.n === LIGNE_PTS && ecartLigne <= ANCRE_TOL_PX)
+
+    /* ── 4. ⇧ RELÂCHÉ EN COURS : LA LIGNE RESTE UNE LIGNE (le LATCH) ── */
+    const lache = await tracerPuisLacherShift(page, cdp, sinusoide())
+    const eLache = empreinte(lache)
+
+    /**
+     * DIVERGENCE ASSUMÉE AVEC LE CUTTER (`main.ts`, ⌥ de la lame droite), qui
+     * REPREND le tracé libre au relâché du modificateur. Le cutter accumule un
+     * chemin ; la brosse repart d'une ANCRE, et rendre la main au milieu
+     * produirait un trait moitié droit moitié courbe accroché à un point que la
+     * main a quitté depuis longtemps. Le banc le mesure, le commit le dit.
+     */
+    j.cas('latch · ⇧ relâché EN COURS de geste — la ligne RESTE une ligne jusqu’au relâché',
+      `${LIGNE_PTS} points et ≤ ${DROITE_CAP_MAX} changement de cap`,
+      lache === null ? 'aucun trait' : `${eLache.n} points · ${eLache.changements} changements`,
+      lache !== null && eLache.n === LIGNE_PTS && eLache.changements <= DROITE_CAP_MAX)
+
+    /* ── 5. QUICKSHAPE NE CRISTALLISE PAS UNE LIGNE DÉJÀ DROITE ── */
+    const qsLigne = await tracerPuisMaintenir(page, cdp, cercle(), { shift: true })
+    j.cas('QuickShape · un trait ARMÉ EN LIGNE ne se cristallise pas, même après un maintien d’une seconde',
+      'verrou faux', JSON.stringify(qsLigne.verrou), qsLigne.verrou === false)
+    j.cas('QuickShape · …et le trait rangé est bien la ligne, pas le cercle',
+      `${LIGNE_PTS} points`,
+      qsLigne.trait === null ? 'aucun trait' : `${empreinte(qsLigne.trait).n} points`,
+      qsLigne.trait !== null && empreinte(qsLigne.trait).n === LIGNE_PTS)
+
+    /**
+     * POLARITÉ (leçon n°117) — le MÊME geste, le MÊME maintien, SANS ⇧, DOIT
+     * cristalliser. Sans ce cas, « QuickShape ne se déclenche pas » serait vrai
+     * d'un QuickShape simplement cassé par ailleurs.
+     */
+    const qsNu = await tracerPuisMaintenir(page, cdp, cercle(), {})
+    j.cas('polarité · SANS ⇧, le même cercle maintenu se cristallise bien (sinon l’absence ne dirait rien)',
+      'verrou vrai', JSON.stringify(qsNu.verrou), qsNu.verrou === true)
+
+    /* ── 6. LES CONTRE-PREUVES (leçon n°95) ── */
+    j.cas('contre-preuve · l’oracle du compte DOIT refuser 18 points là où il en attend 17',
+      `${LIGNE_PTS + 1} accepté comme ${LIGNE_PTS}`, `${LIGNE_PTS + 1} vs ${LIGNE_PTS}`,
+      LIGNE_PTS + 1 === LIGNE_PTS, { contrePreuve: true })
+
+    const amputes = base === null ? [] : base.neutre.pts.slice(3)
+    j.cas('contre-preuve · un témoin AMPUTÉ de son premier point DOIT faire tomber la comparaison du neutre',
+      'l’oracle accepte un témoin amputé',
+      `${amputes.length / 3} points vs ${eBase === null ? '?' : eBase.n}`,
+      neutre !== null && JSON.stringify(neutre.pts) === JSON.stringify(amputes),
+      { contrePreuve: true })
+
+    /**
+     * CE QUE CE BANC NE VOIT PAS, déclaré plutôt que tu (leçon n°122).
+     */
+    j.nonJoue('le coût ajouté par `pointermove` quand le mode est ÉTEINT',
+      'la branche éteinte coûte UNE lecture de booléen déjà en cache — trop petit pour sortir du bruit d’un chronomètre de navigateur ; pour monter ce cas il faudrait un `performance.measure` autour du gestionnaire, moyenné sur 200 mouvements, comparé armé/désarmé')
+    j.nonJoue('l’exclusion de la GOMME (`!liveIsErase`) — ⇧ + gomme pixel ne trace pas une bande droite',
+      'la gomme destructive ne laisse RIEN dans `strokes[]` au relâché quand la matérialisation réussit (`endStroke`, sortie anticipée : « RIEN N’EST AJOUTÉ AU DOCUMENT ») — il n’y a donc aucun trait à lire ; pour monter ce cas, publier `livePoints.length` sur `__encre` (il n’est aujourd’hui exposé qu’à l’overlay de debug) et le lire AVANT le relâché')
+  } finally {
+    await fermer()
+  }
+})
