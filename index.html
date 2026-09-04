@@ -1887,6 +1887,45 @@
       body.sans-sauvegarde #toast {
         top: 100px;
       }
+      /* INDICATEUR DE CRISTALLISATION (A11) — QuickShape est un geste
+         DESTRUCTIF (la forme remplace le tracé de la main) et il n'avait
+         jusqu'ici aucun signe visible : la règle UX de Reda interdit un état
+         sans indicateur ni sortie. Même couloir que `#toast` et
+         `#sans-sauvegarde`, mais EN HAUT : il parle d'un geste en cours, pas
+         d'un événement passé, et il ne doit pas recouvrir le message de la
+         dernière action. */
+      #qs-indic {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 40;
+        padding: 6px 12px;
+        border-radius: 999px;
+        /* UNE SEULE LIGNE, ET BORNÉE. Le libellé le plus long
+           (« Quadrilatère — Échap pour annuler le trait ») passerait sur deux
+           lignes dans une fenêtre étroite ou à grande échelle d'interface, et
+           déborderait sous la barre de 44 px qu'il partage. `max-width` est
+           celle de `#sans-sauvegarde`, son voisin de couloir. */
+        white-space: nowrap;
+        max-width: 92vw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        /* `rem` et pas `px` : la racine porte l'échelle d'interface
+           (`font-size: calc(16px * var(--echelle-texte))`), et 0,75 rem vaut
+           les 12 px voulus à l'échelle 1 — la taille de `#toast`, son voisin
+           de couloir. Un px en dur laisserait cette seule pastille immobile
+           pendant que tout le reste grandit. */
+        font: 500 0.75rem/1.4 -apple-system, sans-serif;
+        background: var(--panneau);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+        pointer-events: none; /* il annonce, il ne se clique pas */
+      }
+      #qs-indic[hidden] {
+        display: none !important;
+      }
       /* BADGE DE PILOTAGE (API interne, sous-projet 1). Même matériau et même
          couloir que `#sans-sauvegarde`, mais à DROITE : les deux peuvent être
          là en même temps, et deux messages centrés au même `top` sont un seul
@@ -3937,7 +3976,11 @@
        *     indicateurs d'état persistant `#pastille-rot` (canevas tourné) et
        *     `#xform-angle` (lecture d'angle). Un mode OUVERT qui perd son
        *     indicateur, c'est le posé qui règle au lieu de dessiner sans que
-       *     rien ne le dise — la règle UX de Reda à la lettre. (Le bandeau de
+       *     rien ne le dise — la règle UX de Reda à la lettre. `#qs-indic`
+       *     (A11) est de cette famille : il dit qu'une forme vient de REMPLACER
+       *     le tracé de la main. Le masquer ici rendrait le geste destructif
+       *     muet exactement là où l'utilisateur a le moins de repères, et le
+       *     mode plein écran est celui où l'on dessine. (Le bandeau de
        *     raccourcis que cette liste excluait n'existe plus : la T9 l'a
        *     retiré, et son information a une adresse — hub Actions, onglet
        *     Aide.)
@@ -3951,7 +3994,7 @@
        * Placé en fin de feuille, comme tout bloc conditionnel — et ici ça compte
        * doublement : il doit battre les `display` des panneaux ouverts.
        */
-      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
+      html[data-plein-ecran='1'] body > *:not(#app, #sortie-plein-ecran, #toast, #ajust-barre, #selection-bar, #pastille-rot, #xform-angle, #qs-indic, #rejeu-voile, #rejeu-bandeau, #sans-sauvegarde, #pilotage) {
         display: none !important;
       }
       /* L'INDICATEUR : un état qui masque toute l'interface DOIT se nommer et
@@ -5028,6 +5071,18 @@
          message d'encre ne doit pas couper la lecture en cours ; `atomic` pour
          que le message soit lu ENTIER et non par le fragment qui a changé. -->
     <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    <!-- INDICATEUR DE CRISTALLISATION (A11) — la forme QuickShape qui vient de
+         mordre se NOMME, et rappelle la touche qui la refuse. Le seul geste
+         destructif du dessin qui n'avait aucun signe visible : sa seule lecture
+         était une sonde de debug (`__encre.quickShapeVu()`). Le texte est écrit
+         par `montrerCristallisation` (src/main.ts), une fois par geste ; le
+         style est ici et nulle part ailleurs.
+
+         `polite` comme `#toast` et non `assertive` comme `#sans-sauvegarde` :
+         c'est un état de dessin qui s'annonce, pas une promesse qui tombe — il
+         ne doit pas couper la lecture en cours. Un indicateur d'état qu'un
+         lecteur d'écran n'annonce pas n'est pas un indicateur. -->
+    <div id="qs-indic" role="status" aria-live="polite" hidden></div>
     <!-- ENREGISTREMENT SUSPENDU (vague 11, ID-02) — le seul état GLOBAL du
          projet qui pouvait vivre sans indicateur. Quand IndexedDB refuse au
          démarrage ou qu'une bascule de document échoue des DEUX côtés, le code
@@ -5410,6 +5465,10 @@
             <dd>Opacité −5 % / +5 %</dd>
             <dt>k</dt>
             <dd>Verrou d'épaisseur</dd>
+            <dt>Échap</dt>
+            <dd>Pendant un trait : annuler le trait — forme QuickShape
+              comprise, c'est ainsi qu'on refuse une forme qui vient de
+              mordre</dd>
           </dl>
           <p class="note">
             Clavier français : les crochets sont les touches <b>^</b> et <b>$</b>.

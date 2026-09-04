@@ -771,6 +771,193 @@ await jouer('BANC — les modificateurs de QuickShape (tas 2)', async (j) => {
      */
     j.nonJoue('les quatre angles du carré valent exactement 90°',
       '`__encre` n’expose pas `shapeState.rect` — pour monter ce cas, publier une lecture seule à côté de `quickShapeVu()` et comparer les quatre angles internes des sommets lus par `sommetsDe(points, 4)`')
+
+    /* ═══════════ T4 · l'INDICATEUR de cristallisation ═══════════ */
+    /**
+     * L'ORACLE EST CE QUE L'ŒIL PEUT LIRE : le nœud `#qs-indic`, sa visibilité
+     * et son texte. Une sonde qui dirait « la forme a mordu » ne prouverait pas
+     * qu'un utilisateur le SAIT — et c'est tout l'objet de la tranche
+     * (leçon n°64 : un succès indiscernable d'un échec est un bug).
+     *
+     * `checkVisibility()` ET NON `getComputedStyle(el).display` : `display` ne
+     * s'hérite pas, donc un nœud logé sous un ancêtre masqué (ici le voile du
+     * mode plein écran) résoudrait toujours `block` — c'est le défaut que le
+     * fix round 1 du banc du texte a payé. Le repli `getClientRects()` couvre
+     * un moteur qui n'implémenterait pas la méthode.
+     */
+    const indic = () => page.evaluate(() => {
+      const el = document.getElementById('qs-indic')
+      if (el === null) return { present: false, visible: false, texte: null }
+      return {
+        present: true,
+        visible: typeof el.checkVisibility === 'function'
+          ? el.checkVisibility()
+          : el.getClientRects().length > 0,
+        texte: el.textContent,
+      }
+    })
+
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    const avant = await indic()
+    j.cas('au repos · l’indicateur est ABSENT de l’écran',
+      'masqué', `présent ${avant.present} · visible ${avant.visible}`,
+      avant.present === true && avant.visible === false)
+
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await maintenirPointe(cdp, LIGNE.x1, LIGNE.y1, MAINTIEN_MS)
+    await frame(page, 2)
+    const pendant = await indic()
+    j.cas('quand la forme MORD · l’indicateur se montre et NOMME la forme',
+      'visible, contient « Ligne »', `visible ${pendant.visible} · « ${pendant.texte} »`,
+      pendant.visible === true && /ligne/i.test(String(pendant.texte)))
+    /**
+     * LA SORTIE, ET CE QU'ELLE FAIT VRAIMENT. Le libellé doit nommer la touche
+     * ET son effet réel : Échap passe par `cancelStroke`, qui jette le trait
+     * ENTIER. Le premier jet disait « Échap pour garder le tracé de la main »,
+     * ce que le code ne fait pas — l'oracle exige donc « annuler », sans quoi
+     * il serait satisfait par n'importe quelle phrase citant la touche.
+     */
+    const rappelleLaSortie = (t) => /échap/i.test(String(t)) && /annuler/i.test(String(t))
+    j.cas('… et il rappelle la SORTIE, avec ce qu’elle FAIT (règle UX : jamais d’état sans sortie)',
+      'contient « Échap » ET « annuler »', `« ${pendant.texte} »`, rappelleLaSortie(pendant.texte))
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) : on ÉCRIT dans le
+     * nœud l'ANCIEN libellé, celui qui promettait « garder le tracé de la main »
+     * alors qu'Échap jette le trait, on le relit par `indic()` et on le passe au
+     * MÊME prédicat que le cas ci-dessus. Un oracle qui se contenterait du mot
+     * « Échap » l'accepterait — et le cas d'au-dessus ne prouverait plus que le
+     * libellé dit vrai, seulement qu'il cite une touche.
+     */
+    await page.evaluate(() => {
+      const el = document.getElementById('qs-indic')
+      if (el !== null) el.textContent = 'Ligne — Échap pour garder le tracé de la main'
+    })
+    const ancienLibelle = await indic()
+    j.cas('contre-preuve · l’ANCIEN libellé (« garder le tracé »), relu par l’oracle, DOIT échouer',
+      'le test de la sortie accepte une phrase qui cite Échap sans dire ce qu’il fait',
+      `« ${ancienLibelle.texte} »`, rappelleLaSortie(ancienLibelle.texte), { contrePreuve: true })
+    // RANGÉ (leçon n°102) : le nœud reprend le texte que le CODE y avait écrit.
+    await page.evaluate((t) => {
+      const el = document.getElementById('qs-indic')
+      if (el !== null) el.textContent = t
+    }, pendant.texte)
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT (leçon n°104) et elle passe PAR
+     * `indic()`, la fonction même dont dépendent les cas ci-dessus : on masque à
+     * la main le nœud que la ligne précédente vient de lire VISIBLE, et on
+     * demande à l'oracle de le voir visible quand même. Un oracle qui rendrait
+     * « visible » sur un nœud caché rendrait verts tous les cas de disparition
+     * sans rien prouver — et un nœud ABSENT les rendrait verts par accident.
+     *
+     * Elle est ici, et pas à la fin du bloc : elle porte sur SA mesure, prise à
+     * l'instant où l'indicateur est réellement allumé (leçon n°120). Sur un
+     * nœud déjà masqué par une sortie de geste, elle ne saborderait rien.
+     */
+    await page.evaluate(() => {
+      const el = document.getElementById('qs-indic')
+      if (el !== null) el.hidden = true
+    })
+    const masqueALaMain = await indic()
+    j.cas('contre-preuve · nœud masqué à la main, l’oracle DOIT le voir masqué',
+      'l’oracle rend « visible » sur un nœud caché',
+      `présent ${masqueALaMain.present} · visible ${masqueALaMain.visible}`,
+      masqueALaMain.visible === true, { contrePreuve: true })
+    // RANGÉ : on rend au nœud l'état que le CODE lui avait donné, sinon le cas
+    // d'Échap ci-dessous mesurerait une disparition que la contre-preuve aurait
+    // faite à sa place (leçon n°102).
+    await page.evaluate(() => {
+      const el = document.getElementById('qs-indic')
+      if (el !== null) el.hidden = false
+    })
+
+    // ÉCHAP refuse la forme ET le trait : c'est la sortie du constat D4.
+    const nAvant = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).length)
+    await page.keyboard.press('Escape')
+    await frame(page, 3)
+    const apresEchap = await indic()
+    // La pointe se lève APRÈS, comme dans la vraie vie : le refus doit survivre
+    // au relâché, que `handlePointerUp` traverse sans rien poser.
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 3)
+    const nApres = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).length)
+    j.cas('Échap · l’indicateur disparaît',
+      'masqué', `visible ${apresEchap.visible}`, apresEchap.visible === false)
+    j.cas('Échap · et AUCUN trait n’est rangé (le tracé est refusé, pas figé)',
+      `${nAvant} trait(s) vivants`, `${nApres} trait(s) vivants`, nApres === nAvant)
+
+    // RELÂCHÉ NOMINAL : l'indicateur meurt aussi avec un geste qui RÉUSSIT —
+    // c'est l'autre moitié de la leçon n°49 (toutes les sorties, pas la seule
+    // qui a motivé la tranche).
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await cristalliserPuisEditer(page, cdp, { vers: null })
+    const apresPose = await indic()
+    j.cas('relâché nominal · l’indicateur disparaît aussi (leçon n°49 : toutes les sorties)',
+      'masqué', `visible ${apresPose.visible}`, apresPose.visible === false)
+
+    /* ───── T4 · EN PLEIN ÉCRAN, la touche promise doit FAIRE ce qu'elle dit ───
+     *
+     * Constat de la garde. `#qs-indic` survit au mode plein écran — c'est
+     * voulu, c'est le mode où l'on dessine — mais la chaîne d'Échap consommait
+     * la touche par `sortirPleinEcran()` AVANT d'atteindre le trait : la
+     * pastille promettait « Échap pour annuler le trait » pendant qu'Échap
+     * sortait du mode et laissait la forme se poser au lâcher. Un indicateur
+     * qui promet ce que la touche ne fait pas est pire que pas d'indicateur
+     * (leçon n°64).
+     *
+     * ⇧F est le raccourci RÉEL du mode (`main.ts`, `e.shiftKey` sur `F`), pas
+     * une sonde : le banc entre dans le mode comme Reda y entre.
+     */
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    const pleinEcran = () => page.evaluate(() =>
+      document.documentElement.dataset.pleinEcran === '1')
+    const avantPE = await pleinEcran()
+    await page.keyboard.press('Shift+F')
+    await frame(page, 2)
+    j.cas('prémisse · ⇧F allume le mode PLEIN ÉCRAN',
+      'data-plein-ecran = 1', `plein écran ${await pleinEcran()}`, (await pleinEcran()) === true)
+
+    const nAvantPE = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).length)
+    await geste(cdp, traceDeLigne(), { sansRelache: true })
+    await maintenirPointe(cdp, LIGNE.x1, LIGNE.y1, MAINTIEN_MS)
+    await frame(page, 2)
+    const pendantPE = await indic()
+    j.cas('prémisse · en plein écran, l’indicateur est BIEN LÀ (c’est lui qui promet)',
+      'visible', `visible ${pendantPE.visible} · « ${pendantPE.texte} »`,
+      pendantPE.visible === true && rappelleLaSortie(pendantPE.texte))
+    await page.keyboard.press('Escape')
+    await frame(page, 3)
+    const modeApresEchap = await pleinEcran()
+    await relacher(cdp, LIGNE.x1, LIGNE.y1)
+    await frame(page, 3)
+    const nApresPE = await page.evaluate(() =>
+      window.__encre.strokes.filter((s) => s && !s.deleted).length)
+    j.cas('plein écran · Échap pendant une forme cristallisée ANNULE le trait',
+      `${nAvantPE} trait(s) vivants`, `${nApresPE} trait(s) vivants`, nApresPE === nAvantPE)
+    j.cas('plein écran · … et le MODE reste (un seul Échap ne fait qu’une chose)',
+      'data-plein-ecran = 1', `plein écran ${modeApresEchap}`, modeApresEchap === true)
+
+    /**
+     * CONTRE-PREUVE — elle saborde l'INSTRUMENT du mode (leçon n°104), pas le
+     * défaut : la mesure prise AVANT ⇧F, sur la même page et par la même
+     * lecture, est soumise au même test « le mode est actif ». Si l'oracle
+     * l'acceptait, « le mode reste » serait vert sur n'importe quoi — y compris
+     * sur un mode jamais allumé. Capturée à SON instant, pas relue en fin de
+     * banc (leçon n°120).
+     */
+    j.cas('contre-preuve · la lecture d’AVANT ⇧F, relue par le test du mode, DOIT échouer',
+      'l’oracle voit le plein écran actif alors qu’il ne l’est pas',
+      `plein écran ${avantPE}`, avantPE === true, { contrePreuve: true })
+    // RANGÉ (leçon n°102) : le mode s'éteint, sinon il fixe la prémisse de tout
+    // ce qui sera joué ensuite sur cette page.
+    if (await pleinEcran()) await page.keyboard.press('Shift+F')
   } finally {
     // RANGÉ (leçon n°102) : `setMagnetisme` écrit dans `localStorage`, donc un
     // magnétisme laissé allumé fixerait silencieusement la prémisse du banc

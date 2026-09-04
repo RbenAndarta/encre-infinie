@@ -2764,6 +2764,73 @@ let xRotCran: number | null = null
  * (leçon n°49) — un cran qui survivrait à son geste collerait le suivant. */
 let qsRotCran: number | null = null
 /**
+ * LE NOM DE CHAQUE FORME, en français — un seul producteur de vocabulaire
+ * (leçon n°66). Le jour où une septième forme entre au classifieur, `tsc` ne
+ * dira rien : la table retombe donc sur un libellé neutre plutôt que sur
+ * `undefined`, et le banc lit le libellé, pas la clef.
+ */
+const NOM_FORME: Readonly<Record<string, string>> = {
+  line: 'Ligne',
+  ellipse: 'Ellipse',
+  arc: 'Arc',
+  'poly:polyline': 'Polyligne',
+  'poly:triangle': 'Triangle',
+  'poly:quad': 'Quadrilatère',
+  'poly:rectangle': 'Rectangle',
+  'poly:carre': 'Carré',
+  'poly:polygone': 'Polygone',
+  'poly:etoile': 'Étoile',
+}
+/**
+ * LE NŒUD DE L'INDICATEUR (A11), pris UNE FOIS — le style vit dans
+ * `index.html`, rien n'est fabriqué ici.
+ *
+ * Déclaré ICI, au-dessus de `tools.install`, comme `qsRotCran` juste au-dessus
+ * et pour la même raison : `masquerCristallisation` est appelée depuis
+ * `finQuickShape`, qui vit très haut dans ce module, et le typecheck ne voit
+ * pas la TDZ (leçon n°11, trois récidives).
+ */
+const qsIndicEl = document.getElementById('qs-indic') as HTMLDivElement | null
+
+/**
+ * LA FORME VIENT DE MORDRE, ET ON LE DIT (A11).
+ *
+ * Appelée UNE FOIS PAR GESTE, depuis le ticker, à l'instant précis où
+ * `quickShaped` passe à vrai — jamais par frame, jamais par `pointermove`.
+ * Deux écritures DOM par trait cristallisé, sur un nœud déclaré dans
+ * `index.html` : aucun style n'est fabriqué ici.
+ *
+ * Le texte porte les DEUX choses qu'un état doit porter (règle UX de Reda) :
+ * ce qu'il est, et comment on en sort. Échap annulait déjà le trait en cours
+ * depuis le constat D4 — personne ne le savait.
+ *
+ * ⚠️ « ANNULER LE TRAIT », et surtout pas « garder le tracé de la main » :
+ * Échap passe par `cancelStroke`, qui jette le trait ENTIER. Un indicateur qui
+ * promet ce que la touche ne fait pas est pire que pas d'indicateur — c'est la
+ * leçon n°64 prise par l'autre bout.
+ *
+ * DÉVOILER PUIS ÉCRIRE, dans cet ordre, et c'est le motif de `montrerBandeau`
+ * (`:6467`) : le nœud porte `aria-live="polite"`, et un texte écrit pendant que
+ * la région est en `display: none` n'est pas une mutation observable — le
+ * lecteur d'écran ne dirait rien.
+ */
+function montrerCristallisation(r: ShapeResult): void {
+  if (qsIndicEl === null) return
+  const cle = r.kind === 'poly' ? `poly:${r.forme}` : r.kind
+  qsIndicEl.hidden = false
+  qsIndicEl.textContent = `${NOM_FORME[cle] ?? 'Forme'} — Échap pour annuler le trait`
+}
+
+/** ET IL MEURT AVEC SON GESTE (leçon n°49) : les TROIS sorties de `shapeState`,
+ * et il n'y en a pas de quatrième — `abortGestures`, Échap et le second doigt
+ * passent tous par `cancelStroke`, donc par `finQuickShape`. */
+function masquerCristallisation(): void {
+  // La garde `!hidden` la rend GRATUITE au posé d'un trait ordinaire — le cas
+  // courant, où aucune forme n'a mordu : deux à trois appels par trait qui ne
+  // paient plus qu'une lecture de booléen au lieu d'une invalidation de style.
+  if (qsIndicEl !== null && !qsIndicEl.hidden) qsIndicEl.hidden = true
+}
+/**
  * SORTIE de `aimanterDepuis` — le cran retenu après l'appel, écrit sans
  * allouer (même motif que `snapDX`/`snapGagnantV`, et même raison : ces
  * fonctions tournent par `pointermove`, un objet de retour y serait une
@@ -6662,6 +6729,10 @@ function finQuickShape(): void {
   // d'autre (leçon n°49). Un cran resté armé collerait la première rotation du
   // geste suivant, sans que rien ne l'explique.
   qsRotCran = null
+  // L'indicateur suit la MÊME liste (A11) : c'est ici qu'il meurt pour Échap,
+  // le second doigt, `abortGestures` et la fin ordinaire du trait, qui passent
+  // tous par `cancelStroke` ou `endStroke`.
+  masquerCristallisation()
 }
 
 /**
@@ -16812,6 +16883,7 @@ surface.addEventListener('pointerdown', (e) => {
   quickShaped = false
   shapeState = null
   qsRotCran = null // le cran de l'aimant meurt avec la forme (leçon n°49)
+  masquerCristallisation() // et l'indicateur avec (A11) : le posé ouvre un geste neuf
   holdX = e.clientX
   holdY = e.clientY
   // Les DEUX horloges partent du posé : un trait qui vient de naître a une
@@ -17973,6 +18045,7 @@ function vifDebut(o: {
   quickShaped = false
   shapeState = null
   qsRotCran = null // le cran de l'aimant meurt avec la forme (leçon n°49)
+  masquerCristallisation() // et l'indicateur avec (A11) : le vif prend la main
   vifRuban = [[o.x, o.y, o.p]]
   // LA POSE DE RÉFÉRENCE, prise ici et relue à chaque frame. `noeudVersEcran`
   // remplit `vueX/vueY/vueZoom` pour ce nœud — c'est la projection ELLE-MÊME
@@ -20074,6 +20147,13 @@ app.ticker.add(() => {
     const shaped = quickShape(livePoints)
     if (shaped) {
       livePoints = shaped.points
+      /**
+       * DANS le `if (shaped)`, jamais avant (A11) : `quickShaped` passe à vrai
+       * même quand le classifieur ne reconnaît rien (le verrou du constat D3,
+       * `__encre.quickShapeVerrou()`). Annoncer une forme qui n'existe pas
+       * serait pire que se taire. Deux écritures DOM, une fois par geste.
+       */
+      montrerCristallisation(shaped)
       shapeState = {
         ...shaped,
         snapX: holdX,
@@ -23589,16 +23669,6 @@ window.addEventListener('keydown', (e) => {
       toast('Ajustement de la référence terminé')
       return
     }
-    // PLEIN ÉCRAN (T7) — la sortie la plus attendue, donc tôt dans la chaîne :
-    // masquer toute l'interface est l'état le plus "intérieur" qu'Échap puisse
-    // avoir à défaire, et le rendre avant de toucher à la sélection évite qu'un
-    // seul Échap fasse deux choses.
-    if (sortirPleinEcran()) return
-    if (closeQuick()) return
-    // Les panneaux PLEINS ensuite : Échap referme ce qui flotte PAR-DESSUS
-    // avant de toucher au document. Le registre (7.4) les tient tous — l'aide,
-    // le Studio, la Galerie — et rend vrai s'il avait quelque chose à fermer.
-    if (fermerPanneauxPleins()) return
     /**
      * LE TRAIT DE BROSSE S'ANNULE ICI (constat D4) — et c'est neuf.
      *
@@ -23619,11 +23689,44 @@ window.addEventListener('keydown', (e) => {
      *
      * Le relâché qui suivra traverse `handlePointerUp` sans rien poser : plus de
      * `drawing`, donc plus aucune branche, et `endStroke` sort à sa garde.
+     *
+     * ⚠️ AVANT LE PLEIN ÉCRAN, ET C'EST UN CORRECTIF (garde de la tranche A11).
+     * `sortirPleinEcran()` rend vrai dès que le mode est actif, sans regarder
+     * `drawing` : il consommait donc la touche pendant qu'une forme QuickShape
+     * était sous la pointe, et l'indicateur — que la A11 garde justement visible
+     * en plein écran — promettait « Échap pour annuler le trait » là où Échap
+     * sortait du mode et laissait la forme se poser au lâcher. Un indicateur qui
+     * promet ce que la touche ne fait pas est pire que pas d'indicateur
+     * (leçon n°64).
+     *
+     * Le hissage suit l'ordre que ce bloc revendique déjà — on quitte le plus
+     * INTÉRIEUR d'abord : un geste tenu sous la main est plus intérieur qu'un
+     * mode d'affichage persistant. `closeQuick` et `fermerPanneauxPleins`
+     * passent derrière pour la même raison, et sans rien changer en pratique :
+     * ouvrir le QuickMenu ou un panneau plein demande un clic ou une touche que
+     * `gestureActive()` refuse pendant un geste. Effet assumé et unique : en
+     * plein écran, Échap pendant un trait annule le trait, et le mode reste
+     * joignable par la MÊME touche dès la pointe levée.
+     *
+     * Les quatre modes au-dessus (sous-mode d'ajustement, ajustement, choix de
+     * région, ajustement de référence) ne bougent pas : ils tiennent le posé du
+     * canvas, leur ordre relatif est d'une autre tranche, et rien dans ce
+     * constat ne les met en cause.
      */
     if (drawing) {
       cancelStroke()
       return
     }
+    // PLEIN ÉCRAN (T7) — la sortie la plus attendue, donc tôt dans la chaîne :
+    // masquer toute l'interface est l'état le plus "intérieur" qu'Échap puisse
+    // avoir à défaire APRÈS le geste en cours (voir ci-dessus), et le rendre
+    // avant de toucher à la sélection évite qu'un seul Échap fasse deux choses.
+    if (sortirPleinEcran()) return
+    if (closeQuick()) return
+    // Les panneaux PLEINS ensuite : Échap referme ce qui flotte PAR-DESSUS
+    // avant de toucher au document. Le registre (7.4) les tient tous — l'aide,
+    // le Studio, la Galerie — et rend vrai s'il avait quelque chose à fermer.
+    if (fermerPanneauxPleins()) return
     /**
      * LA GOMME AU TRAIT SORT PAR LA MÊME TOUCHE, et c'était le seul geste du
      * projet à n'en avoir aucune : ni Échap ni ⌘Z (verrouillé par
